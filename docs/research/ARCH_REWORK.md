@@ -1,5 +1,8 @@
 # Main-loop architecture rework
 
+> **Status (2026-12-13):** phase 1, E1, E2 and step 4 (overdraw) are done (`k2/arch-e1`); E3's key queue is in
+> `src/core/main_loop.cpp`. Steps 5 to 7 are open.
+
 Phase 1 is measurement and design only: the firmware behaves as before, apart from the counters below. Phase 2 is the
 plan at the end. Its steps are ordered so that each one keeps the firmware working and testable through the world
 replay.

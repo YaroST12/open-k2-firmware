@@ -1,5 +1,8 @@
 # I/O speedups on the K2 (research, 2026-12-12)
 
+> **Status (2026-12-13):** A, the bench, C and F are merged (section 9); the staging store of section 10 shipped as the
+> journal stage ring (ROADMAP). Sections 7 and 11 are plans: check ROADMAP before acting on them.
+
 Branch `k2/io-speed`, base `713d3141` (code equal to the flashed `bd24e3a6`: `git diff bd24e3a6 713d3141` is ROADMAP only).
 Host-only work: no K2 was touched. No product code changed; the host experiments run from
 `docs/research/io-speedups.patch` (see "Reproduce").

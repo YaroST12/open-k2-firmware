@@ -1,5 +1,7 @@
 # K2 memory system: measured facts (AT32F403A)
 
+> **Status:** decided 2026-12-13. The facts are in [hardware/K2.md](../hardware/K2.md); this is the measurement record.
+
 Question: is moving the SRAM/window split from 96 KB RAM + 256 KB zero-wait window to 224 KB + 128 KB worth it?
 Decision (user, 2026-12-13): the split stays at 96 KB RAM + 256 KB window; no option byte is ever written (option
 bytes below). The study's answer for that window: placement, not size, limits speed today. A 128 KB window filled from a

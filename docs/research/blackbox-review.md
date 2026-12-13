@@ -1,5 +1,8 @@
 # Black Box review (2026-12-12)
 
+> **Status:** applied in 1.4.3 (flash persistence removed, captures RAM only); the Black Box page went 2026-12-12
+> (web download only).
+
 Investigation only, no code change. Base: main 713d3141 (same code as the 1.4.2-611-bd24e3a6 image). Host only, no K2.
 
 ## Answer

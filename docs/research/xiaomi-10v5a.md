@@ -1,5 +1,8 @@
 # How a Mi 11 gets 10 V / 5 A over USB-C PD: what Xiaomi's kernel shows
 
+> **Status:** applied: the K2 runs the 0x2717 auth chain (the charger test's "Mi" rows). Open: verification on the
+> CUKTECH 10 with its 6 A cable (ROADMAP "Next up").
+
 Research date: 2026-11-07. Source: https://github.com/micode/xiaomi_kernel_opensource, shallow sparse clones under
 `runs/xiaomi-kernel/` (gitignored):
 
