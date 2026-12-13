@@ -363,6 +363,14 @@ static void test_diag_row() {
         CHECK_EQ(r.no_pd, true);
         CHECK_EQ(format_diag(Mode::Live, r, d), false);
     }
+    // The whole capture of that day (OnePlus 120W over its USB-A to C cable, a Deep charger test then PD Spec): QC3 took VBUS to ~11 V,
+    // the test's units cycled the Rd 8x, the K2 sent a Hard Reset and a Get_Source_Cap; nothing was heard back. No PD, no Diag word.
+    {
+        const pd::diag::Report r = diag_fixture::report("tests/fixtures/bbdiag/oneplus_usba_nopd.raw");
+        CHECK_EQ(r.empty, false);
+        CHECK_EQ(r.no_pd, true);
+        CHECK_EQ(format_diag(Mode::Live, r, d), false);
+    }
 }
 
 // The LAST snapshot keeps a reading only when it held for a window: a falling VBUS or a released contract is no snapshot.

@@ -935,6 +935,7 @@ void test_no_pd_k2_frames_into_a_silent_port() {
     run.go(t);
     CHECK_EQ(run.r.no_pd, true);
     EXPECT_NO(run, Code::HardReset);
+    EXPECT_NO(run, Code::TxFail);   // nothing heard: no link findings either
     CHECK_STR(run.lines[0].c_str(), "No PD seen, VBUS 5.3 V");
     // the same frames answered (a GoodCRC to the Get_Source_Cap) are PD
     Trace u = t;

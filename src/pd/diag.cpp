@@ -1031,9 +1031,10 @@ Report evaluate(const Session& s, const TwinHint* twin, std::uint32_t now_ms) {
     r.dur_ms = end - s.start_ms;
     r.lanes = s.link.link();
     if (s.eusb_refused) r.lanes.eusb = false;   // seen, not agreed
-    // PD seen: anything heard from the partner (a frame, a GoodCRC to the K2's), its caps, a counted Hard Reset; VBUS above 5 V means
-    // a contract was made earlier. The K2's own unanswered frames (a Get_Source_Cap, a Hard Reset into a USB-A port) are not PD.
-    r.no_pd = !s.heard && s.caps == 0 && s.hard == 0 && s.up_mv == 0;
+    // PD seen: anything heard from the partner (a frame, a GoodCRC to the K2's), its caps, a counted Hard Reset. VBUS above 5 V is no
+    // proof (QC, AFC, FCP, SCP and VOOC raise it), nor are the K2's own unanswered frames (a Get_Source_Cap, a Hard Reset into a USB-A
+    // port): with nothing heard the session is no PD (coordinator decision 2026-12-13).
+    r.no_pd = !s.heard && s.caps == 0 && s.hard == 0;
     auto at = [&](std::uint32_t ms) { return at_off(s, ms); };
 
     r.offer_mw = s.offer_mw;
@@ -1153,14 +1154,16 @@ Report evaluate(const Session& s, const TwinHint* twin, std::uint32_t now_ms) {
         {&Session::rx_bad, nullptr, 1, 3, Sev::Info, Sev::Warn, Group::Link, Code::RxBad},
     };
     const unsigned n0 = r.n;
-    eval_rules(r, s, kContract1, 2);
-    if (s.caps >= 3 && !s.sink_answered) add(r, fmeta(Sev::Fail, Group::Contract, Code::CapsUnanswered), 0, s.caps);
-    if (s.soft) add_x(r, fmeta(s.soft > 2 ? Sev::Fail : Sev::Warn, Group::Contract, Code::SoftReset), at(s.soft_ms),
-                      s.soft, s.soft_k2);
-    eval_rules(r, s, kContract2, 4);
-    if (s.late_accept_ms) add(r, fmeta(Sev::Warn, Group::Contract, Code::LateAccept), 0, s.late_accept_ms);
-    if (s.late_psrdy_ms) add_x(r, fmeta(Sev::Warn, Group::Contract, Code::LatePsRdy), 0, s.late_psrdy_ms, s.epr ? 1 : 0);
-    if (s.req_fixed >= kManyRequests) add(r, fmeta(Sev::Warn, Group::Contract, Code::ManyRequests), 0, s.req_fixed);
+    if (!r.no_pd) {   // nothing heard: the K2's own resets, re-attaches and unanswered frames say nothing about the charger's PD
+        eval_rules(r, s, kContract1, 2);
+        if (s.caps >= 3 && !s.sink_answered) add(r, fmeta(Sev::Fail, Group::Contract, Code::CapsUnanswered), 0, s.caps);
+        if (s.soft) add_x(r, fmeta(s.soft > 2 ? Sev::Fail : Sev::Warn, Group::Contract, Code::SoftReset), at(s.soft_ms),
+                          s.soft, s.soft_k2);
+        eval_rules(r, s, kContract2, 4);
+        if (s.late_accept_ms) add(r, fmeta(Sev::Warn, Group::Contract, Code::LateAccept), 0, s.late_accept_ms);
+        if (s.late_psrdy_ms) add_x(r, fmeta(Sev::Warn, Group::Contract, Code::LatePsRdy), 0, s.late_psrdy_ms, s.epr ? 1 : 0);
+        if (s.req_fixed >= kManyRequests) add(r, fmeta(Sev::Warn, Group::Contract, Code::ManyRequests), 0, s.req_fixed);
+    }
     r.quiet_contract = r.n == n0;
 
     // -- power quality --
@@ -1174,7 +1177,7 @@ Report evaluate(const Session& s, const TwinHint* twin, std::uint32_t now_ms) {
 
     // -- link quality --
     const unsigned n2 = r.n;
-    eval_rules(r, s, kLinkRules, 4);
+    if (!r.no_pd) eval_rules(r, s, kLinkRules, 4);
     r.quiet_link = r.n == n2;
     if (s.gaps) add(r, fmeta(Sev::Info, Group::Link, Code::CaptureGap), 0, s.gaps);
 
