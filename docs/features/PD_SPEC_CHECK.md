@@ -1,18 +1,19 @@
 # PD Spec Check
 
-**Build: `K2_PDSPEC=1`** (the default since 2026-11-19; `make docker-build K2_PDSPEC=0` leaves it out, `include/k2/core/build_config.h`). The
-host tests always build it.
+**Build: `K2_PDSPEC=1`** (the default since 2026-11-19). `make docker-build K2_PDSPEC=0` leaves it out (`include/k2/core/build_config.h`). The host tests always build it.
 
-**Opt-in: `K2_SPECROWS=1`** (needs `K2_PDSPEC=1`; off by default since 2026-11-17) adds the engine's per-transition rows and the remote `0x0B [8]`
-form. The Tools > PD Spec page does not read the rows (its Results are the summary table), so the form now answers total 0. The host tests
-run both ways (`make test`, `make test-specrows`).
+**Opt-in: `K2_SPECROWS=1`** (needs `K2_PDSPEC=1`; off by default since 2026-11-17) adds the engine's per-transition rows and the remote `0x0B [8]` form. The Tools > PD Spec page does not read the rows (its Results are the summary table), so the form now answers total 0. The host tests run both ways (`make test`, `make test-specrows`).
 
-PD Spec Check runs a no-load conformance pass over the attached PD charger: it steps the charger through every pair of its fixed levels,
-up and down, sweeps its PPS and SPR AVS outputs (PPS 20 / 100 / 500 mV steps, AVS 100 / 500 / 1000 mV, then the slams from the
-window's minimum to its maximum and back) and asks Get_PPS_Status, lets the PPS and EPR keep-alives lapse, sends a Hard Reset and takes its Rd away, and
-judges what VBUS and the charger's messages did against the USB PD timing and voltage limits. Each check ends as pass, fail or skip (with
-the reason), and the run gets a penalty score, **0 = ideal**. It grew out of PD Stress (appendix below), which renegotiated hard and
-counted events; PD Spec Check is polite and judges every measurement against a named limit.
+Updated 2026-12-13: prose pass
+
+PD Spec Check runs a no-load conformance pass over the attached PD charger.
+- It steps the charger through every pair of its fixed levels, up and down.
+- It sweeps the PPS and SPR AVS outputs: PPS 20 / 100 / 500 mV steps, AVS 100 / 500 / 1000 mV, then the slams from the window's minimum to its maximum and back.
+- It asks Get_PPS_Status and lets the PPS and EPR keep-alives lapse.
+- It sends a Hard Reset and takes its Rd away.
+- It judges what VBUS and the charger's messages did against the USB PD timing and voltage limits.
+
+Each check ends as pass, fail or skip (with the reason). The run gets a penalty score, **0 = ideal**. The tool grew out of PD Stress (appendix below), which renegotiated hard and counted events. PD Spec Check is polite and judges every measurement against a named limit.
 
 Source of truth: `include/k2/pdspec/` (`plan.hpp` the levels and the walk, `analyze.hpp` the capture analysis, `engine.hpp` the
 state machine over an `Env` seam, `result.hpp` the checks, limits, weights and the result blob), the limits in
@@ -23,24 +24,23 @@ state machine over an `Env` seam, `result.hpp` the checks, limits, weights and t
 
 ## What it is and is not
 
-- In-protocol only. Every Request goes through the sink's own guards (TX-OK gate, one Request at a time, the monitor ceiling), only
-  for advertised levels, never more current than advertised. The keep-alive checks stop sending a keep-alive the source asked for,
-  which the spec allows a sink to do (the source answers with a Hard Reset); the sink bounds that silence itself.
-- No load. Nothing is drawn from the output; a current above 100 mA for 5 polls stops the run ("load on the output").
-- Not a certification tool. The figures are the K2's own measurements from its INA226 (about 4.5 ms per sample) and the transition
-  capture; every timed value carries the uncertainty of its sample spacing, and a measurement only fails when the whole bracket lies
-  outside the limit.
-- One run owns the link. It is refused while another tool holds the ports.
+- In-protocol only.
+  - Every Request goes through the sink's own guards (TX-OK gate, one Request at a time, the monitor ceiling). It asks only for advertised levels, with no more current than advertised.
+  - The keep-alive checks stop sending a keep-alive the source asked for. The spec allows a sink to do that, and the source answers with a Hard Reset. The sink bounds that silence itself.
+- No load. The run draws nothing from the output. A current above 100 mA for 5 polls stops the run ("load on the output").
+- Not a certification tool.
+  - The figures are the K2's own measurements from its INA226 (about 4.5 ms per sample) and the transition capture.
+  - Every timed value carries the uncertainty of its sample spacing. A measurement fails only when the whole bracket lies outside the limit.
+- One run owns the link. The tool refuses to start while another tool holds the ports.
 
 ## Families and checks
 
-A run goes through the families in this order; the operator picks any subset (Setup on the K2, `--families` on the host). A family left
-out reads "not selected"; every family ends back at a 5 V contract.
+A run goes through the families in this order. The operator picks any subset (Setup on the K2, `--families` on the host). A family left out reads "not selected". Every family ends back at a 5 V contract.
 
 | Family | What the K2 does | Checks |
 |---|---|---|
-| Transitions | one walk over every ordered pair of fixed levels, starting and ending at 5 V (an Euler circuit: 4 levels give 12 steps, 7 give 42, at most 8 levels and 56 steps); EPR fixed levels at or below the monitor ceiling join with the cable proof | `accept_time` `ps_rdy_time` `src_start` `ps_rdy_early` `ps_rdy_low` `rise_time` `fall_time` `overshoot` `accuracy` |
-| PPS/AVS | per SPR PPS and SPR AVS APDO (at most 4 windows) one pass per step size and one of slams, each from the window's minimum up to its maximum and back down (see "Programmable sweep" below); a PPS pass asks Get_PPS_Status at its top and at its end; then the probes (see "Probes") | `pps_monotonic` `pps_accuracy` `pps_settle` `pps_band` `pps_ps_rdy` `pps_rdy_spec` `pps_overshoot` `pps_transient` `pps_track` `pps_status` `pps_status_time` `pps_stable` `pps_gain` `pps_step` `pps_range` `pps_rdy_early` `pps_toggle` `pps_backlash`; the `avs_*` set (no status); `apdo_entry` `apdo_handoff` |
+| Transitions | One walk over every ordered pair of fixed levels, starting and ending at 5 V (an Euler circuit: 4 levels give 12 steps, 7 give 42, at most 8 levels and 56 steps). EPR fixed levels at or below the monitor ceiling join with the cable proof | `accept_time` `ps_rdy_time` `src_start` `ps_rdy_early` `ps_rdy_low` `rise_time` `fall_time` `overshoot` `accuracy` |
+| PPS/AVS | Per SPR PPS and SPR AVS APDO (at most 4 windows): one pass per step size and one of slams. Each pass runs from the window's minimum up to its maximum and back down (see "Programmable sweep" below). A PPS pass asks Get_PPS_Status at its top and at its end. Then the probes run (see "Probes") | `pps_monotonic` `pps_accuracy` `pps_settle` `pps_band` `pps_ps_rdy` `pps_rdy_spec` `pps_overshoot` `pps_transient` `pps_track` `pps_status` `pps_status_time` `pps_stable` `pps_gain` `pps_step` `pps_range` `pps_rdy_early` `pps_toggle` `pps_backlash`; the `avs_*` set (no status); `apdo_entry` `apdo_handoff` |
 | PPS timeout | a PPS contract with the sink's re-Request held back: when does the source Hard Reset | `pps_keepalive` |
 | EPR timeout | EPR mode with the sink's EPR_KeepAlive held back (needs EPR, the cable proof and an EPR fixed level at or below the ceiling, from the live list or the EPR list the run asks for; "no EPR proof" = no EPR cable, "no EPR" = no list or no level under the ceiling) | `epr_keepalive` |
 | Hard Reset | the K2 sends a Hard Reset from the top fixed level and follows VBUS down, dark, back up and the first capabilities | `hr_safe0v` `hr_recover` `hr_turn_on` `hr_caps` |
@@ -92,34 +92,34 @@ is sure and a fail can be over-reported by that much at most (conservative).
 
 | Key | Check | Measured | Limit |
 |---|---|---|---|
-| C10 | `pdo_order` | the Source_Capabilities PDO order, once at the start (the SPR list and the EPR list when the sink holds one) | in the order of USB PD R3.2 6.4.1.1 / 6.5.18; the SPR AVS listed after a PPS is a fail only when the source reports Revision 3.2 or later, else a note (unverified, see "PDO order"); from a reported R3.3 an EPR list with no EPR object needs no padding and no EPR AVS (R3.3 6.5.18) |
+| C10 | `pdo_order` | The Source_Capabilities PDO order, once at the start (the SPR list, and the EPR list when the sink holds one) | The order of USB PD R3.2 6.4.1.1 / 6.5.18. An SPR AVS listed after a PPS is a fail only when the source reports Revision 3.2 or later, else a note (unverified, see "PDO order"). From a reported R3.3, an EPR list with no EPR object needs no padding and no EPR AVS (R3.3 6.5.18) |
 | C20 | `pdp_fixed` | the fixed PDOs against the Port PDP, once at the start | USB PD R3.2 Table 3.1 / 3.2 / 3.3 and 3.2.5.1: every required voltage offered at its minimum current, no fixed voltage the PDP has no place for (see "Caps power rules") |
 | C30 | `pdp_avs` | the SPR AVS APDO | Table 3.2 notes, 6.4.1.3.10: only beside a 15 V fixed PDO; maximum 15 V up to 45 W, else 20 V; its 9-15 V current = the 15 V fixed current, its 15-20 V current = the 20 V fixed current |
 | C40 | `pdp_pps` | each PPS APDO | Table 3.4 / 4.2: the Prog the PDP allows; its current RoundDown(PDP / V) to 50 mA, at least 3 A, above 3 A only with a 5 A cable; from a reported R3.3 also the SPR AVS APDO beside it (R3.3 3.2.5.2 item 2) and R3.3's Table 3.4 / 3.5 relaxations |
 | C50 | `pdp_epr` | the EPR caps (when the sink holds them) | 3.2.5.3 / Table 3.6: 20 V 5 A at 100 W and up; a PPS source keeps the 20 V fixed and the 20 V Prog; the EPR AVS PDP field matches the top EPR fixed PDO |
-| T10 | `accept_time` | Request TX start to the Accept | tReceiverResponse (15 ms) + 2 ms on the wire, derived from the frame lengths at 300 kbit/s: Request 189 bits 0.63 ms, the K2's tTransmit under 0.2 ms, GoodCRC 149 bits 0.50 ms, the Accept 0.50 ms, 1.8 ms rounded up. Conservative (the Anker IQ4 reads 7.3-7.6 ms). The diagnostics' late-Accept flag and PD Stress keep tSenderResponse (50 ms + 2) |
+| T10 | `accept_time` | Request TX start to the Accept | tReceiverResponse (15 ms) + 2 ms on the wire. The 2 ms derives from the frame lengths at 300 kbit/s: Request 189 bits 0.63 ms, the K2's tTransmit under 0.2 ms, GoodCRC 149 bits 0.50 ms, the Accept 0.50 ms, 1.8 ms rounded up. Conservative (the Anker IQ4 reads 7.3-7.6 ms). The diagnostics' late-Accept flag and PD Stress keep tSenderResponse (50 ms + 2) |
 | T20 | `ps_rdy_time` | Accept to PS_RDY | tSrcTransReq: 325 ms SPR, 760 ms EPR |
 | T30 | `src_start` | Accept to VBUS starting to move | no earlier than tSrcTransition min (25 ms) |
 | T40, T50 | `rise_time`, `fall_time` | Accept to VBUS inside vSrcNew | tSrcTransition max + tSrcSettle: 310 ms SPR, 735 ms EPR (derived); a fall that outlasts the capture window is followed live |
-| T60 | `apdo_entry` | run by the PPS/AVS family: from a fixed 5 V contract straight to the APDO's middle and its top; value = fault bits (1 Reject or Wait, 2 PS_RDY late or missing, 4 level outside +-5 %, 8 the contract lost, 16 the level more than two programming steps off the one the same Request gives again), filed under the APDO | a PDO change: Accept as `accept_time`, PS_RDY within tSrcTransReq (325 ms SPR), the level inside vPpsNew / vAvsNew, no reset |
+| T60 | `apdo_entry` | Run by the PPS/AVS family: from a fixed 5 V contract straight to the APDO's middle and its top. Value = fault bits: 1 Reject or Wait, 2 PS_RDY late or missing, 4 level outside +-5 %, 8 the contract lost, 16 the level more than two programming steps off the one the same Request gives again. Filed under the APDO | A PDO change: Accept as `accept_time`, PS_RDY within tSrcTransReq (325 ms SPR), the level inside vPpsNew / vAvsNew, no reset |
 | T70 | `apdo_handoff` | APDO to APDO with no 5 V between (PPS to PPS, PPS to AVS and back), middle to middle; the same fault bits, filed under the APDO asked for | as `apdo_entry` |
 | F10 | `accuracy` | the settled fixed level | inside vSrcNew (+-5 %) |
 | F20 | `overshoot` | the peak (up) or the dip (down) after the Accept | inside vSrcNew widened by vSrcValid (0.5 V) |
 | F30 | `ps_rdy_low` | up-step: VBUS when PS_RDY arrives (the first capture sample at or after its edge: VBUS only rises, so a gap in the K2's samples never fails a source) | at or over the new level's vSrcNew bottom (nominal - 5 %) |
 | F40 | `ps_rdy_early` | down-step: VBUS when PS_RDY arrives (the first sample at or after its edge, as F30) | at or under the new level's vSrcNew top (nominal + 5 %) |
 | P10, A10, E10 | `pps_accuracy`, `avs_accuracy`, `eavs_accuracy` | each settled level | inside vPpsNew (requested +-5 %) / vAvsNew (requested +-5 %) |
-| P20, A20, E20 | `pps_stable`, `avs_stable`, `eavs_stable` | each measured level: max - min of the mean of four samples, from the step's transition limit and the ramp's end (the mean's first arrival at the final level or the request, a 20 mV turn against the step, or 20 ms flat within 150 mV of the request) to the window's end, plus the hold when the K2 watched it longer | 50 mV PPS, 250 mV AVS and EPR AVS: 2.5 programming steps (20 / 100 mV), inferred: no specification figure; a clean step spreads 9-20 mV with the monitor's scatter |
-| P25, A25, E25 | `pps_toggle`, `avs_toggle`, `eavs_toggle` | each measured level of a pass: its residual (mean - request) against the median residual of its 7 neighbours each side within 700 mV (fewer than 4: not judged), and its spread (`include/k2/pdspec/toggle.hpp`); a hit is looked at again (see "Toggle map") | inferred (K2 figures, judged like `*_stable`, weight 3): a steady offset over 60 mV either way (PPS and AVS; a steady 30-40 mV offset is inside accuracy), or a spread over 30 mV PPS / 60 mV AVS (a held level's from its hold; a level in doubt the pass's holds no longer reach is not judged on spread: it may still be settling). The cell keeps whichever is nearer its limit. Meter drift moves the neighbours too and stays quiet |
-| P30, A30, E30 | `pps_monotonic`, `avs_monotonic`, `eavs_monotonic` | each measured move whose level held still: the new settled level against the last one | same or higher on a move up, same or lower on a move down; 8 mV the wrong way is allowed (monitor noise, inferred). A level that failed `*_stable` is not judged, and neither is the move after it: the stable check owns that finding (see "Stable levels") |
-| P15, A15, E15 | `pps_gain`, `avs_gain`, `eavs_gain` | per pass of classes 0-2: a least-squares line of the settled level on the request over the pass's steady levels (at least 4 over 1 V); the gain error (0.01 %) and the line's offset at 0 V | gain within +-2 % and offset within +-150 mV, inferred (an INA226 gain error is about 0.1 %, its slow drift over a window about 20 mV). An AVS line at -20 % or +25 % (+-3 %) is named "units bug" (20 mV and 25 mV units mixed up) |
-| P35, A35, E35 | `pps_step`, `avs_step`, `eavs_step` | each compared move of a pass (classes 0-2; not the slams, not a pass's first landing): the settled level's change in the step's direction, in mV (the cell keeps whole mV: unit `mv1`). After an unsteady level the move is judged from the last steady level of the pass, against the request between the two (8.1 -> 8.0 V toggles, 7.9 V lands high: 8.1 -> 7.9 V asked 200 mV fails, not the correct 7.8 V); the bridge holds along one run of requests in one direction. The step after a failed one is not judged: its base level was off | fine steps: PPS 20 mV -8..40 mV (-8: monitor noise as `*_monotonic`; 40: one LSB of programming error past the step), AVS 100 mV 50..150 mV; coarse steps: PPS 100 / 500 mV the request +-50 mV (about 10x the meter noise; a 2 % gain error on 500 mV is 10 mV), AVS 500 / 1000 mV the request +-100 mV (coarser regulation); inferred; a step cut at the window's end takes its own size. Catches a source that lands a crossing high (a move down across 8.0 V landing +100 mV until the next request). The fine pass's effective resolution and flat runs are logged (see "Pass shape") |
-| P40, A40, E40 | `pps_track`, `avs_track`, `eavs_track` | per programmable pass of classes 0-2, the first upward step whose settled level fell behind its request: how far the offset (request - settled) grew over that step | min(step + 50, 150) mV, so a fold (settled falls by more than 50 mV on a move up) and a track break (offset jumps by more than 150 mV between neighbours) both fail; inferred noise margins, see "Programmable sweep" |
-| P45, A45, E45 | `pps_range`, `avs_range`, `eavs_range` | per upward pass of classes 0-2 that is one sweep (not the three 20 mV windows): the effective top, the last request the output followed (moved by a quarter of its step or more past the last steady level and any bridged requests, or landed within that of its request) | at most one step (the pass's step) under the advertised maximum, inferred. Read as `adv 5.0-21.0 V, eff 5.0-20.9 V`; `adv` is the swept window, the APDO's range clipped to the K2's monitor ceiling and the host floor (a 48 V EPR AVS on a 36 V K2 reads `adv 15.0-36.0 V`); a short top is named a plateau (two or more moves under a quarter of the request after it) or a fold (the output fell by more than 50 mV after it; `*_track` fails that too) |
+| P20, A20, E20 | `pps_stable`, `avs_stable`, `eavs_stable` | Each measured level: max - min of the mean of four samples. The span runs from the step's transition limit and the ramp's end to the window's end, plus the hold when the K2 watched it longer. The ramp's end is the mean's first arrival at the final level or the request, a 20 mV turn against the step, or 20 ms flat within 150 mV of the request | 50 mV PPS, 250 mV AVS and EPR AVS: 2.5 programming steps (20 / 100 mV). Inferred, no specification figure. A clean step spreads 9-20 mV with the monitor's scatter |
+| P25, A25, E25 | `pps_toggle`, `avs_toggle`, `eavs_toggle` | Each measured level of a pass: its residual (mean - request) against the median residual of its 7 neighbours each side within 700 mV (fewer than 4: not judged), and its spread (`include/k2/pdspec/toggle.hpp`). A hit is looked at again (see "Toggle map") | Inferred (K2 figures, judged like `*_stable`, weight 3). A steady offset over 60 mV either way (PPS and AVS) fails. A steady 30-40 mV offset is inside accuracy. A spread over 30 mV PPS / 60 mV AVS fails (a held level's from its hold). A level in doubt that the pass's holds no longer reach is not judged on spread, because it may still be settling. The cell keeps whichever is nearer its limit. Meter drift moves the neighbours too and stays quiet |
+| P30, A30, E30 | `pps_monotonic`, `avs_monotonic`, `eavs_monotonic` | Each measured move whose level held still: the new settled level against the last one | Same or higher on a move up, same or lower on a move down. 8 mV the wrong way is allowed (monitor noise, inferred). A level that failed `*_stable` is not judged, and neither is the move after it: the stable check owns that finding (see "Stable levels") |
+| P15, A15, E15 | `pps_gain`, `avs_gain`, `eavs_gain` | Per pass of classes 0-2: a least-squares line of the settled level on the request over the pass's steady levels (at least 4 over 1 V). The cell shows the gain error (0.01 %) and the line's offset at 0 V | Gain within +-2 % and offset within +-150 mV, inferred (an INA226 gain error is about 0.1 %, its slow drift over a window about 20 mV). An AVS line at -20 % or +25 % (+-3 %) is named "units bug" (20 mV and 25 mV units mixed up) |
+| P35, A35, E35 | `pps_step`, `avs_step`, `eavs_step` | Each compared move of a pass (classes 0-2; not the slams, not a pass's first landing): the settled level's change in the step's direction, in mV (the cell keeps whole mV: unit `mv1`). After an unsteady level the move is judged from the last steady level of the pass, against the request between the two. Example: 8.1 -> 8.0 V toggles and 7.9 V lands high, so 8.1 -> 7.9 V asked 200 mV fails, and the correct 7.8 V does not. The bridge holds along one run of requests in one direction. The step after a failed one is not judged, because its base level was off | Fine steps: PPS 20 mV -8..40 mV (-8: monitor noise as `*_monotonic`; 40: one LSB of programming error past the step), AVS 100 mV 50..150 mV. Coarse steps: PPS 100 / 500 mV the request +-50 mV (about 10x the meter noise; a 2 % gain error on 500 mV is 10 mV), AVS 500 / 1000 mV the request +-100 mV (coarser regulation). Inferred. A step cut at the window's end takes its own size. The check catches a source that lands a crossing high (a move down across 8.0 V landing +100 mV until the next request). The log records the fine pass's effective resolution and flat runs (see "Pass shape") |
+| P40, A40, E40 | `pps_track`, `avs_track`, `eavs_track` | Per programmable pass of classes 0-2: the first upward step whose settled level fell behind its request, and how far the offset (request - settled) grew over that step | min(step + 50, 150) mV. A fold (settled falls by more than 50 mV on a move up) and a track break (offset jumps by more than 150 mV between neighbours) both fail. Inferred noise margins, see "Programmable sweep" |
+| P45, A45, E45 | `pps_range`, `avs_range`, `eavs_range` | Per upward pass of classes 0-2 that is one sweep (not the three 20 mV windows): the effective top, meaning the last request the output followed. It followed a request when it moved by a quarter of its step or more past the last steady level and any bridged requests, or landed within that of its request | At most one step (the pass's step) under the advertised maximum, inferred. The cell reads `adv 5.0-21.0 V, eff 5.0-20.9 V`. `adv` is the swept window: the APDO's range clipped to the K2's monitor ceiling and the host floor (a 48 V EPR AVS on a 36 V K2 reads `adv 15.0-36.0 V`). A short top is named a plateau (two or more moves under a quarter of the request after it) or a fold (the output fell by more than 50 mV after it; `*_track` fails that too) |
 | P50, A50, E50 | `pps_band`, `avs_band`, `eavs_band` | 100 / 500 mV PPS steps, all AVS steps, the slams: Accept to VBUS inside vPpsNew / vAvsNew | tPpsSrcTransSmall 25 ms for a step up to vPpsSmallStep (500 mV), tPpsSrcTransLarge 275 ms above; tAvsSrcTransSmall 50 ms up to vAvsSmallStep (1000 mV), tAvsSrcTransLarge 325 ms (SPR) above |
-| P55, A55, E55 | `pps_backlash`, `avs_backlash`, `eavs_backlash` | every request both legs of a pass reach (100 mV grid): the level on the way down against the level on the way up; and at two levels a third and two thirds into the window, the request reached from one programming step above and one below, five times each: max - min of the levels it gave (see "Probes") | 40 mV PPS, 200 mV AVS (two programming steps), inferred (judged, weight 3) |
-| P60, A60, E60 | `pps_ps_rdy`, `avs_ps_rdy`, `eavs_ps_rdy` | Accept to PS_RDY on every measured move | a PPS step up to vPpsSmallStep (500 mV, the 20 mV steps too): tSrcTransReq 325 ms + 2 ms on the wire (327 ms), the compliance test's limit (CTS TEST.PD.PS.SRC.2 #2; #9 checks only VBUS on a small step); the spec figure, tPpsSrcTransSmall, is P61's note. A larger PPS step: tPpsSrcTransLarge 275 + 2 ms (277 ms; #10 checks VBUS and PS_RDY). AVS and EPR AVS: the band's small / large limit + 2 ms. The 2 ms: the K2 stamps PS_RDY once it is received, so the reading carries the PS_RDY frame (149 bits, 0.50 ms), the K2's turnaround (under 0.2 ms) and its GoodCRC (0.50 ms), 1.2 ms rounded up as for `accept_time` (derived, `kPsRdyWireOverheadMs`). The band check keeps the bare limit (a meter sample, not a message). Records written before 2026-12-12 judged a small PPS step at 27 ms |
-| P61 | `pps_rdy_spec` | Accept to PS_RDY on a PPS step up to vPpsSmallStep, the moves P60 judged (a main-loop read over the limit is left out: it may be the K2's own delay) | tPpsSrcTransSmall 25 ms + 2 ms (27 ms), the spec figure (PD R3.3 4.5.2.1; SPT 7.1.4.2.1 #11). A note: weight 0, never a fail, no penalty; fails = the moves over it, worst = the latest. The results page names the figure on the P60 row |
-| P65, A65, E65 | `pps_rdy_early`, `avs_rdy_early`, `eavs_rdy_early` | every measured move with a level: VBUS when PS_RDY arrives (the first capture sample at or after its edge: the bracket's favourable end, so a gap before PS_RDY never fails a source; UGREEN 65W 2026-12-11: APDO 6 slams send PS_RDY 56-96 ms into 5 -> 21 V with VBUS at 13.3-19.3 V, 74 ms into 21 -> 5 V at 9.9 V, band at 100-107 ms, samples 1-3 ms apart around PS_RDY: a real early PS_RDY, not a capture artefact) against the settled level, how far it still had to go in the move's direction | the request's vPpsNew / vAvsNew half width (5 %): the source sends PS_RDY once the output is in range. The programmable counterpart of F40, judged both ways and against the level the output took (its offset is `*_accuracy`'s finding), inferred |
+| P55, A55, E55 | `pps_backlash`, `avs_backlash`, `eavs_backlash` | Every request both legs of a pass reach (100 mV grid): the level on the way down against the level on the way up. At two levels, a third and two thirds into the window, the request reached from one programming step above and one below, five times each: max - min of the levels it gave (see "Probes") | 40 mV PPS, 200 mV AVS (two programming steps), inferred (judged, weight 3) |
+| P60, A60, E60 | `pps_ps_rdy`, `avs_ps_rdy`, `eavs_ps_rdy` | Accept to PS_RDY on every measured move | A PPS step up to vPpsSmallStep (500 mV, the 20 mV steps too): tSrcTransReq 325 ms + 2 ms on the wire (327 ms), the compliance test's limit (CTS TEST.PD.PS.SRC.2 #2; #9 checks only VBUS on a small step). The spec figure, tPpsSrcTransSmall, is P61's note. A larger PPS step: tPpsSrcTransLarge 275 + 2 ms (277 ms; #10 checks VBUS and PS_RDY). AVS and EPR AVS: the band's small / large limit + 2 ms. The 2 ms is derived (`kPsRdyWireOverheadMs`): the K2 stamps PS_RDY once it is received, so the reading carries the PS_RDY frame (149 bits, 0.50 ms), the K2's turnaround (under 0.2 ms) and its GoodCRC (0.50 ms), 1.2 ms rounded up as for `accept_time`. The band check keeps the bare limit (a meter sample, not a message). Records written before 2026-12-12 judged a small PPS step at 27 ms |
+| P61 | `pps_rdy_spec` | Accept to PS_RDY on a PPS step up to vPpsSmallStep, the moves P60 judged (a main-loop read over the limit is left out, because it may be the K2's own delay) | tPpsSrcTransSmall 25 ms + 2 ms (27 ms), the spec figure (PD R3.3 4.5.2.1; SPT 7.1.4.2.1 #11). A note: weight 0, never a fail, no penalty. Fails = the moves over it, worst = the latest. The results page names the figure on the P60 row |
+| P65, A65, E65 | `pps_rdy_early`, `avs_rdy_early`, `eavs_rdy_early` | Every measured move with a level: VBUS when PS_RDY arrives (the first capture sample at or after its edge, the bracket's favourable end, so a gap before PS_RDY never fails a source), against the settled level: how far it still had to go in the move's direction. Evidence (UGREEN 65W 2026-12-11): APDO 6 slams send PS_RDY 56-96 ms into 5 -> 21 V with VBUS at 13.3-19.3 V, and 74 ms into 21 -> 5 V at 9.9 V. The band comes at 100-107 ms, with samples 1-3 ms apart around PS_RDY. So the early PS_RDY is real, not a capture artefact | The request's vPpsNew / vAvsNew half width (5 %): the source sends PS_RDY once the output is in range. The programmable counterpart of F40, judged both ways and against the level the output took (its offset is `*_accuracy`'s finding), inferred |
 | P70 | `pps_settle` | 20 mV steps: Accept to the settled level, the first sample from which the mean of the last four samples stays within 10 mV of the final level | tPpsSrcTransSmall (25 ms): unverified (a 20 mV step is under the meter's resolution, see Measurement) |
 | P80, A80, E80 | `pps_overshoot`, `avs_overshoot`, `eavs_overshoot` | the peak (up) or the dip (down) after the Accept | inside vPpsNew widened by vPpsValid (100 mV) / vAvsNew widened by vAvsValid (500 mV), on the side the move goes to |
 | P90, A90, E90 | `pps_transient`, `avs_transient`, `eavs_transient` | after VBUS first entered the band: the longest stretch it left it again | tPpsTransient 150 ms (load under 60 mA, which no load is) / tAvsTransient 5 ms |
@@ -133,7 +133,7 @@ is sure and a fail can be over-reported by that much at most (conservative).
 | R80 | `reattach_caps` | vSafe5V after the re-attach to the first Source_Capabilities | tFirstSourceCap, 250 ms |
 | K10 | `pps_keepalive` | the last PPS Request's TX start (the Accept's time less the Request-to-Accept span; the specification starts at that Request's GoodCRC, under 1 ms later) to the source's Hard Reset | tPPSTimeout, 12 to 15 s; no Hard Reset by 20 s fails ("not seen") |
 | K20 | `epr_keepalive` | the last EPR_KeepAlive to the source's Hard Reset | tSourceEPRKeepAlive, 750 to 1000 ms; no Hard Reset by 3 s fails |
-| X10 | `pps_status` | each Get_PPS_Status answer (PPS passes only, never during the PPS timeout check): fault bits | 0. Output Voltage within +-3 % of the requested level (rounded to 20 mV) or 0xFFFF; Output Current 0..3 (no load, 50 mA units) or 0xFF; Real Time Flags bit 0 = 0, OMF = 0, bits 7..4 = 0 (PTF may read 0 or 1). Not_Supported and no answer are faults (Get_PPS_Status is required of a PPS source) |
+| X10 | `pps_status` | Each Get_PPS_Status answer (PPS passes only, never during the PPS timeout check): fault bits | 0. Output Voltage within +-3 % of the requested level (rounded to 20 mV) or 0xFFFF. Output Current 0..3 (no load, 50 mA units) or 0xFF. Real Time Flags bit 0 = 0, OMF = 0, bits 7..4 = 0 (PTF may read 0 or 1). Not_Supported and no answer are faults (Get_PPS_Status is required of a PPS source) |
 | X20 | `pps_status_time` | Get_PPS_Status TX start to the PPS_Status | tReceiverResponse (15 ms) + 2 ms on the wire, as `accept_time` |
 
 A check is judged per measurement and aggregated: count, fails, and the worst value with the limit it was judged against and where it
@@ -161,91 +161,84 @@ applies once its limit has a source). A check of weight 0 (P61) is a note: over 
 
 ## 1.4.0: families, cable, notes, result versions
 
-- **Families** (`kFam*` in `result.hpp`, a u16 mask, all on by default, bit 15 marks the new form; a mask without it is the old 6-bit unit mask and
-  runs every caps family): Fixed 1, PPS 2, PPS timeout 4, EPR timeout 8, Hard Reset 16, Detach 32, AVS 64, EPR AVS 128, and one caps family per PD
-  revision R2.0 / R3.0 / R3.1 / R3.2 / R3.3 (0x100 to 0x1000). A caps rule runs for the revisions selected; the PDO order is judged when any caps
-  family is. A family left out reads "not selected".
-- **Caps by revision** (`k2/pdspec-caps`). The caps findings read as one family per PD revision, "Caps R2.0" to "Caps R3.3", plus "Caps order" (the PDO
-  order). A finding counts under the first revision of its rule (`CapsWord::rev` through `caps_rev_index`; a rev-0 note word goes with R3.2); one that names
-  two revisions counts under the newest; a check counts once per family (up to 4 PDP checks, not per word). The engine splits a cell with `caps_judge` /
-  `caps_split(check, bits, heard)` (`result.hpp`); the record carries no new field (the cells' value bits, the heard revision and the families mask
-  are enough), so the decoders derive the split (`caps_families` in `pdspec_blob.py` and `k2proto.js`), locked to the engine by
-  `tests/fixtures/pdspec/caps_families.tsv` (`K2_WRITE_CAPS_FIXTURE=1 ./host-build/test_pdspec_plan` rewrites it). A fail the words do not explain goes
-  to the revision of the first set bit's word (R3.2 with no word). Shown in `pd_spec.py` and `k2_remote` summaries, the Markdown (`Caps family` table), the
-  results page ("Caps by PD revision", one tile per family) and the dashboard Results. The device keeps its Results layout; a caps row's toast shows the value and limit, not the
-  revision. The card's section carries no heard revision, so the card decoders show no split.
-- **SCE is final.** A PD 3 source that does not answer Get_Source_Cap_Extended (Not_Supported or silence) has no SCE: its PDP rules read SKIP
-  "no SCE" and PD 2.0 is judged on the PDOs.
-- **Notes.** An offer out of spec but good to have is a note, never a fail: "<what> out of spec (R3.x)". Notes are counted apart (the group
-  summary's `note`, the result's `notes`).
-- **Cable presented** (the engine's input, stored in the result): off, 3 A, 5 A, EPR 50V 5A (default) or a vendor identity, from the charger
-  test's spoof list. Off or 3 A: an offer above the cable's current is a fail (`# over cable`); an EPR flag behind a 3 A cable is a note. The cable
-  caps the PDP "wanted" currents. Off and refused judge the physical cable when the K2 read its e-marker on this attach (a cold START's
-  scan, the settle read, a reading kept across the K2's own re-attach; `fusb302::physical_cable`): the run's cable line gives its
-  current and voltage, and the log says `[PDSPEC] cable: e-marker read on this attach`. With none read (a warm START on a line the K2
-  never scanned, a captive cable) the K2 does not guess: the result stores the cable as 0 A / 0 V (`Cable::unread`, cable line
-  `off (no cable read: cable rules are notes)`, log `cable: none read on this attach, cable rules are notes`), an offer above 3 A reads the
-  note `cable not read` (`pdp_fixed` 256, `pdp_avs` 64, `pdp_pps` 512, `pdp_epr` 256; no penalty, never a fail), the EPR flag note
-  is not set, and the PPS upper bound takes the 5 A row (the source saw the real cable). 3 A keeps assuming 3 A / 20 V when nothing was
-  read. Results stored before 2026-12-12 carry 3 A / 20 V for an unread Off cable and keep their verdicts. A tool START on a charger
-  that is already attached and a spoof
-  picked (not Off / 3 A) re-attaches through the Ra mode (the Rd and wait of a cold START), so the charger reads the presented cable fresh; a
-  K2 powered by the charger starts as before with the cable rules off. A Ra mode that refuses (a live contract, no source) or a START that cannot
-  present the spoof runs with the cable rules off and records cable id 6 "refused" (the physical cable's e-marker, with its current and voltage,
-  when the K2 read one, else 3 A / 20 V); the log says why (`[PDSPEC] cable not presented`). The remote START is the device START: it goes through
-  `start_waiting` (Ra re-attach, caps wait); the status block reads Idle with flags bit 1 while it waits (a late refusal is in `start`), which
-  `k2_remote`, `pd_spec.py` and the web page show as "waiting". A run's end, an unplug included, frees the forced attach line (`set_force_line(0)`)
-  and its Ra claim; a spoof armed from Tools stays armed. An overvoltage stop logs `[PDSPEC] overV site= ph= vbus= limit=` (site 1 monitor
-  ceiling, 2 the step's limit for several polls, 3 a level that never settled).
-- **Source list settle window and list-change stop** (`k2/pdspec-capsguard`, `k2/pdspec-relist`). A source may send its list again after the first one: the UGREEN Nexode Air sends 6 PDOs,
-  then 7 (AVS added) about 390 ms after START, and again around the Detach re-attach. The run therefore plans on a *settled* list.
-  - **Settle window** (`Ph::CapsWait`): after START (after the cable, SCEDB and EPR list stages) and after every Hard Reset or re-attach (keep-alive Hard Reset, Detach, the Hard Reset
-    run unit, a lost contract that recovers) the engine waits until the list has been unchanged for 1000 ms (`kCapsSettleMs`; the cap is `kCapsSettleMaxMs` = 5 s; the quiet timer
-    restarts when the list's content changes, a list sent again unchanged does not). Lists inside the window are normal and never a finding. The plan, the findings and every limit come from the settled list.
-    A window that sees the line drop goes back to the recovery wait (its own time bound still applies). A list that never settles ends the run, "source list changed", why "never settled".
-  - **After the window**: the run's list is the settled one. A later valid list is compared slot by slot: the same voltages with the same or more current continue silently (Xiaomi 5 -> 6 A); less current,
-    a voltage or type change, or a PDO added or removed stops the run (`Stop::CapsChanged`, "source list changed"). After a Hard Reset or re-attach the new settled list is compared with the run's list the same way.
-  - **A corrupt list** (`pd/caps_sane.hpp`: PDO 1 not 5 V, a fixed object outside 5-20 V in the SPR slots or 28-48 V in the EPR slots, a bad PPS / AVS / variable range, 0 A, over 6 A) is never planned from or judged
-    against: START refuses it (`bad source list`, retry); one that stays corrupt after the window, or arrives later, stops with the same wording (why "corrupt", the fault named). The EPR list (its own store) gets the same checks.
-  - **The record** (blob "PSC3", header byte 23 = 1, a 68-byte trailer after the pass records, only for this stop): why, fault, PDO position, EPR flag, family and item, when (ms into the run), the run's list (7 raw PDOs)
-    and the new list (7 raw PDOs; an EPR list: its positions 8-11). `pd-spec result` (`k2_remote.py`, `tools/pdspec_blob.py`) prints it as three lines; the web viewer shows "List changed", "Run list", "New list" rows. Every
-    other blob is byte for byte what it was. The card / QR record only saves finished runs, so it is not affected (no wire bump).
-  - **Logs**: `[PDSPEC] caps settle: N lists, M ms` (N = lists that arrived inside the window, so a clean charger logs `0 lists, 0 ms`; M = ms from the window's start to the last change of the list), `[PDSPEC] caps refused: <why> pdo=N` (START), `[PDSPEC] caps changed: <why> pdo=N fault=<f> at_ms=T`
-    (`<why>`: corrupt, voltage, less current, PDO added, PDO removed, never settled; fault: empty, pdo1, fixed-v, zero-a, over-a, range). The cause of the corrupt lists the guard was first built for was a
-    Source_Capabilities read out of the RX FIFO before its last byte arrived; the driver now waits for CRC_CHK and checks every frame's CRC (ROADMAP), so a cut frame never reaches the engine.
-- **EPR list.** At stage start a source that flags EPR behind an EPR cable gets EPR_Get_Source_Cap, and `pdp_epr` is judged on the real list.
-  An unanswered list reads "no EPR".
-- **EPR AVS** is its own family (the `eavs_*` checks, group "EPR AVS walk"): it runs when the source offers EPR AVS and an EPR cable is presented.
-- **Self-powered K2**: the Hard Reset, Detach and keep-alive checks that cut VBUS read SKIP "self-powered" (the run goes on with the rest).
-  Surviving the reset and resuming them is specified work (ROADMAP).
-- **Results.** The tool's grid has 51 checks in 8 groups (Caps 5, Fixed 9, PPS 10, AVS 7, Timeout 2, Reset 8, EPR AVS 7, Stable 3; the K2's Results page uses those short labels, the host summaries, `k2_remote pd-spec`, `pd_spec.py` and the web page the family names: Caps, Fixed steps, PPS walk, AVS walk, Timeouts, Hard Reset, EPR AVS walk, Stable levels; the K2's own Results view lists each stable check after its kind's tracking check). The blob is `PSC3`
-  (24-byte header with the families, cable, revision heard and notes; `PSC1` / `PSC2` still decode), the on-device wire v3 (590 B, plus 2 B for each fail count past 255 and
-  a store sequence number; v2 = 587 B and v1 = 495 B still read; 1.4.3 writes v5: the 48 cells and the trailer where v3 had them, the
-three stable cells after the trailer (626 B), v6 with the provenance; a v3 / v4 record reads with its stable cells pending, and its QR
-record keeps 48 cells (the record carries its cell count); the card keeps the true fail counts, `k2/pdspec-caps`), old cards show unchanged. The remote result blob ends with the charger fingerprint (FNV-1a u32, the cards' one; length-gated, decoders accept blobs without it), then the provenance and the probe lists (each length-gated); the QR record is unchanged. Per group the decoders give the counts, penalty
-  (weight x fails), notes and the worst finding. The single-QR share (type PDS, `docs/features/QR_SHARE.md`) carries the same per check, as the K2 data frame and as a one-code link (kind `s` / `S`) that opens the results page `docs/site/r/`. The results page and the dashboard draw it with one renderer (`tools/web/k2report.js`): a row per check with the verdict, what was measured, the pass window, where, the fail count and a one-line why, grouped by family, plus the caps change when the source changed its list; two runs of one charger compare check by check.
-- **Host**: `pd_spec.py run --families fixed,pps,caps --cable off|3a|5a|epr|vendor:N|saved:N`, `k2_remote pd-spec start --families ... --cable ...`;
-  `k2_remote pd-spec start` without them runs every family on the EPR cable. The status block still answers total 0 when there are no rows.
+- **Families** (`kFam*` in `result.hpp`, a u16 mask, all on by default).
+  - Bit 15 marks the new form. A mask without it is the old 6-bit unit mask and runs every caps family.
+  - Bits: Fixed 1, PPS 2, PPS timeout 4, EPR timeout 8, Hard Reset 16, Detach 32, AVS 64, EPR AVS 128, and one caps family per PD revision R2.0 / R3.0 / R3.1 / R3.2 / R3.3 (0x100 to 0x1000).
+  - A caps rule runs for the revisions selected. The PDO order is judged when any caps family is.
+  - A family left out reads "not selected".
+- **Caps by revision** (`k2/pdspec-caps`). The caps findings read as one family per PD revision, "Caps R2.0" to "Caps R3.3", plus "Caps order" (the PDO order).
+  - A finding counts under the first revision of its rule (`CapsWord::rev` through `caps_rev_index`; a rev-0 note word goes with R3.2).
+  - A finding that names two revisions counts under the newest. A check counts once per family (up to 4 PDP checks, not per word).
+  - The engine splits a cell with `caps_judge` / `caps_split(check, bits, heard)` (`result.hpp`). The record carries no new field, because the cells' value bits, the heard revision and the families mask are enough. So the decoders derive the split (`caps_families` in `pdspec_blob.py` and `k2proto.js`), locked to the engine by `tests/fixtures/pdspec/caps_families.tsv` (`K2_WRITE_CAPS_FIXTURE=1 ./host-build/test_pdspec_plan` rewrites it).
+  - A fail the words do not explain goes to the revision of the first set bit's word (R3.2 with no word).
+  - Shown in `pd_spec.py` and `k2_remote` summaries, the Markdown (`Caps family` table), the results page ("Caps by PD revision", one tile per family) and the dashboard Results.
+  - The device keeps its Results layout. A caps row's toast shows the value and limit, not the revision.
+  - The card's section carries no heard revision, so the card decoders show no split.
+- **SCE is final.** A PD 3 source that does not answer Get_Source_Cap_Extended (Not_Supported or silence) has no SCE. Its PDP rules read SKIP "no SCE", and PD 2.0 is judged on the PDOs.
+- **Notes.** An offer out of spec but good to have is a note, never a fail: "<what> out of spec (R3.x)". Notes are counted apart (the group summary's `note`, the result's `notes`).
+- **Cable presented** (the engine's input, stored in the result): off, 3 A, 5 A, EPR 50V 5A (default) or a vendor identity, from the charger test's spoof list.
+  - Off or 3 A: an offer above the cable's current is a fail (`# over cable`). An EPR flag behind a 3 A cable is a note. The cable caps the PDP "wanted" currents.
+  - Off and refused judge the physical cable when the K2 read its e-marker on this attach (a cold START's scan, the settle read, a reading kept across the K2's own re-attach; `fusb302::physical_cable`). The run's cable line gives its current and voltage, and the log says `[PDSPEC] cable: e-marker read on this attach`.
+  - With none read (a warm START on a line the K2 never scanned, a captive cable), the K2 does not guess.
+    - The result stores the cable as 0 A / 0 V (`Cable::unread`, cable line `off (no cable read: cable rules are notes)`, log `cable: none read on this attach, cable rules are notes`).
+    - An offer above 3 A reads the note `cable not read` (`pdp_fixed` 256, `pdp_avs` 64, `pdp_pps` 512, `pdp_epr` 256; no penalty, never a fail).
+    - The EPR flag note is not set, and the PPS upper bound takes the 5 A row (the source saw the real cable).
+    - 3 A keeps assuming 3 A / 20 V when nothing was read.
+    - Results stored before 2026-12-12 carry 3 A / 20 V for an unread Off cable and keep their verdicts.
+  - A tool START on a charger that is already attached, with a spoof picked (not Off / 3 A), re-attaches through the Ra mode (the Rd and wait of a cold START). The charger then reads the presented cable fresh. A K2 powered by the charger starts as before, with the cable rules off.
+  - A Ra mode that refuses (a live contract, no source), or a START that cannot present the spoof, runs with the cable rules off and records cable id 6 "refused". It stores the physical cable's e-marker with its current and voltage when the K2 read one, else 3 A / 20 V. The log says why (`[PDSPEC] cable not presented`).
+  - The remote START is the device START: it goes through `start_waiting` (Ra re-attach, caps wait). While it waits, the status block reads Idle with flags bit 1 (a late refusal is in `start`), which `k2_remote`, `pd_spec.py` and the web page show as "waiting".
+  - A run's end, an unplug included, frees the forced attach line (`set_force_line(0)`) and its Ra claim. A spoof armed from Tools stays armed.
+  - An overvoltage stop logs `[PDSPEC] overV site= ph= vbus= limit=`. Site 1 is the monitor ceiling, 2 the step's limit for several polls, 3 a level that never settled.
+- **Source list settle window and list-change stop** (`k2/pdspec-capsguard`, `k2/pdspec-relist`). A source may send its list again after the first one. The UGREEN Nexode Air sends 6 PDOs, then 7 (AVS added) about 390 ms after START, and again around the Detach re-attach. So the run plans on a *settled* list.
+  - **Settle window** (`Ph::CapsWait`): the engine waits until the list has been unchanged for 1000 ms (`kCapsSettleMs`; the cap is `kCapsSettleMaxMs` = 5 s).
+    - The window runs after START (after the cable, SCEDB and EPR list stages) and after every Hard Reset or re-attach (keep-alive Hard Reset, Detach, the Hard Reset run unit, a lost contract that recovers).
+    - The quiet timer restarts when the list's content changes. A list sent again unchanged does not restart it.
+    - Lists inside the window are normal and never a finding. The plan, the findings and every limit come from the settled list.
+    - A window that sees the line drop goes back to the recovery wait (its own time bound still applies).
+    - A list that never settles ends the run, "source list changed", why "never settled".
+  - **After the window**: the run's list is the settled one. A later valid list is compared slot by slot.
+    - The same voltages with the same or more current continue silently (Xiaomi 5 -> 6 A).
+    - Less current, a voltage or type change, or a PDO added or removed stops the run (`Stop::CapsChanged`, "source list changed").
+    - After a Hard Reset or re-attach, the new settled list is compared with the run's list the same way.
+  - **A corrupt list** (`pd/caps_sane.hpp`: PDO 1 not 5 V, a fixed object outside 5-20 V in the SPR slots or 28-48 V in the EPR slots, a bad PPS / AVS / variable range, 0 A, over 6 A) is never planned from or judged against.
+    - START refuses it (`bad source list`, retry).
+    - A list that stays corrupt after the window, or arrives later, stops with the same wording (why "corrupt", the fault named).
+    - The EPR list (its own store) gets the same checks.
+  - **The record** (blob "PSC3", header byte 23 = 1, a 68-byte trailer after the pass records, only for this stop): why, fault, PDO position, EPR flag, family and item, when (ms into the run), the run's list (7 raw PDOs) and the new list (7 raw PDOs; an EPR list: its positions 8-11).
+    - `pd-spec result` (`k2_remote.py`, `tools/pdspec_blob.py`) prints it as three lines. The web viewer shows "List changed", "Run list", "New list" rows.
+    - Every other blob is byte for byte what it was. The card / QR record saves finished runs only, so it is unaffected (no wire bump).
+  - **Logs**:
+    - `[PDSPEC] caps settle: N lists, M ms`. N = lists that arrived inside the window, so a clean charger logs `0 lists, 0 ms`. M = ms from the window's start to the last change of the list.
+    - `[PDSPEC] caps refused: <why> pdo=N` (START).
+    - `[PDSPEC] caps changed: <why> pdo=N fault=<f> at_ms=T`. `<why>`: corrupt, voltage, less current, PDO added, PDO removed, never settled. Fault: empty, pdo1, fixed-v, zero-a, over-a, range.
+  - The guard was first built for corrupt lists. Their cause was a Source_Capabilities read out of the RX FIFO before its last byte arrived. The driver now waits for CRC_CHK and checks every frame's CRC (ROADMAP), so a cut frame never reaches the engine.
+- **EPR list.** At stage start, a source that flags EPR behind an EPR cable gets EPR_Get_Source_Cap, and `pdp_epr` is judged on the real list. An unanswered list reads "no EPR".
+- **EPR AVS** is its own family (the `eavs_*` checks, group "EPR AVS walk"). It runs when the source offers EPR AVS and an EPR cable is presented.
+- **Self-powered K2**: the Hard Reset, Detach and keep-alive checks that cut VBUS read SKIP "self-powered", and the run goes on with the rest. Surviving the reset and resuming them is specified work (ROADMAP).
+- **Results.** The tool's grid has 51 checks in 8 groups: Caps 5, Fixed 9, PPS 10, AVS 7, Timeout 2, Reset 8, EPR AVS 7, Stable 3.
+  - The K2's Results page uses those short labels. The host summaries, `k2_remote pd-spec`, `pd_spec.py` and the web page use the family names: Caps, Fixed steps, PPS walk, AVS walk, Timeouts, Hard Reset, EPR AVS walk, Stable levels.
+  - The K2's own Results view lists each stable check after its kind's tracking check.
+  - The blob is `PSC3` (24-byte header with the families, cable, revision heard and notes; `PSC1` / `PSC2` still decode).
+  - The on-device wire is v3 (590 B, plus 2 B for each fail count past 255 and a store sequence number; v2 = 587 B and v1 = 495 B still read). 1.4.3 writes v5: the 48 cells and the trailer where v3 had them, then the three stable cells after the trailer (626 B). v6 adds the provenance.
+  - A v3 / v4 record reads with its stable cells pending, and its QR record keeps 48 cells (the record carries its cell count). The card keeps the true fail counts (`k2/pdspec-caps`), and old cards show unchanged.
+  - The remote result blob ends with the charger fingerprint (FNV-1a u32, the cards' one; length-gated, decoders accept blobs without it), then the provenance and the probe lists (each length-gated). The QR record is unchanged.
+  - Per group the decoders give the counts, penalty (weight x fails), notes and the worst finding.
+  - The single-QR share (type PDS, `docs/features/QR_SHARE.md`) carries the same per check, as the K2 data frame and as a one-code link (kind `s` / `S`) that opens the results page `docs/site/r/`.
+  - The results page and the dashboard draw it with one renderer (`tools/web/k2report.js`): a row per check with the verdict, what was measured, the pass window, where, the fail count and a one-line why, grouped by family. It adds the caps change when the source changed its list. Two runs of one charger compare check by check.
+- **Host**: `pd_spec.py run --families fixed,pps,caps --cable off|3a|5a|epr|vendor:N|saved:N`, `k2_remote pd-spec start --families ... --cable ...`. `k2_remote pd-spec start` without them runs every family on the EPR cable. The status block still answers total 0 when there are no rows.
 
 ## Measurement
 
-Each fixed step and each measured programmable move arms the transition capture (`k2::transcap`, the 1 kHz VBUS ring with the PD edge
-markers) and triggers it at the Request with a post window (1.5 s for a fixed step, 300 ms for a small programmable step, 700 ms for a
-large one: over vPpsSmallStep / vAvsSmallStep, the slams); the analysis runs in place on the frozen ring. When the capture is held by someone else, the run goes on without it: the times come from the sink's edge stamps and live VBUS
-polling, each widened by the monitor's sample age (5 ms) and the poll spacing, and the checks that need the waveform read "capture
-busy". A run overwrites the last transition capture (`pd_trace.py transition`).
+Each fixed step and each measured programmable move arms the transition capture (`k2::transcap`, the 1 kHz VBUS ring with the PD edge markers) and triggers it at the Request with a post window. The window is 1.5 s for a fixed step, 300 ms for a small programmable step, and 700 ms for a large one (over vPpsSmallStep / vAvsSmallStep, the slams). The analysis runs in place on the frozen ring.
 
-The PPS settle time is a measurement-floor case. A 20 mV step is two of the monitor's noise widths: single INA226 samples at 1 kHz
-scatter by about 3.5 mV (sd) around a steady level and single ones by up to 13 mV. Judged sample by sample against +-10 mV, a step
-"settled" at the last noise spike of its 300 ms window: the Anker IQ4 read 183-268 ms for a level that arrived 5 ms after the Accept
-(`tests/fixtures/pdspec/iq4_pps_7000_7020.csv`). The settle is therefore judged on the mean of the last four samples (about 2 ms of
-lag), and the check stays unverified while its limit is inferred.
+When someone else holds the capture, the run goes on without it. The times then come from the sink's edge stamps and live VBUS polling, each widened by the monitor's sample age (5 ms) and the poll spacing. The checks that need the waveform read "capture busy". A run overwrites the last transition capture (`pd_trace.py transition`).
 
-Two figures the specification gives are not measured. The PPS slew rate is not measurable: with no load and a monitor whose noise is a
-large part of a 20 mV step, the 1 kHz samples do not resolve a rate. And the band time of a small step is trivially 0 on most levels:
-a step smaller than 5 % of its target (100 mV at 5 V, 500 mV above 10 V) starts inside vPpsNew, so `pps_band` reads 0 ms for it and
-only the steps that start outside the band (the larger steps at low levels, the slams) measure a real entry time; `pps_ps_rdy` is
-measured on every move.
+The PPS settle time is a measurement-floor case. A 20 mV step is two of the monitor's noise widths: single INA226 samples at 1 kHz scatter by about 3.5 mV (sd) around a steady level, and single ones by up to 13 mV. Judged sample by sample against +-10 mV, a step "settled" at the last noise spike of its 300 ms window. The Anker IQ4 read 183-268 ms for a level that arrived 5 ms after the Accept (`tests/fixtures/pdspec/iq4_pps_7000_7020.csv`). So the settle is judged on the mean of the last four samples (about 2 ms of lag), and the check stays unverified while its limit is inferred.
+
+Two figures the specification gives are not measured.
+- The PPS slew rate is not measurable. With no load and a monitor whose noise is a large part of a 20 mV step, the 1 kHz samples do not resolve a rate.
+- The band time of a small step is trivially 0 on most levels. A step smaller than 5 % of its target (100 mV at 5 V, 500 mV above 10 V) starts inside vPpsNew, so `pps_band` reads 0 ms for it. Only the steps that start outside the band (the larger steps at low levels, the slams) measure a real entry time. `pps_ps_rdy` is measured on every move.
 
 ### Programmable sweep
 
@@ -266,41 +259,38 @@ over 6.6-11 V and 13.6-21 V, where phones park, to those zones (the top 2 V is w
 `--pps-full`. An APDO whose minimum is under 5 V runs its passes from 5 V up first, then the same passes under 5 V, then the slams over
 the whole window: a source that misbehaves at the low end cannot cut the rest of the APDO short.
 
-A step that does not fit whole at the top is cut to the maximum (and likewise at the bottom), so every pass touches both ends. The
-floor is the APDO's own minimum (3.3 V on the Anker IQ4): the K2 is never powered by the charger in a run (refused at the start), so a
-level under 5 V cannot brown it out. A source that latches its output off at the low end of its own window shows as a level refused or
-a stuck step, and the run stops there; the floor is therefore the APDO's, not a K2 margin. Each measured move is a fresh Request, and
-the sink's own PPS re-Request (every 5 s, under the 10 s the specification allows) keeps the contract alive through the waits.
-A move whose VBUS is neither in the band nor still on a level at the end of its window (an unloaded fall slower than the window) waits
-in place until it settles, and its level is not used for accuracy or as the reference for the next monotonic check.
-The same holds for a point reached by a move that is not one of the pass's own steps: the start of a pass at the window's minimum and the
-setup moves between the 20 mV windows (a large jump) are only places to start from. The first in-window step's result is the first
-reference of the `*_monotonic` and `*_track` comparison, and that first step itself is not compared. Reason: a source may land a large
-jump up to vPpsValid off and hold the landing until the next request (UGREEN Nexode Air: 10.80 V requested after a jump, 10.895 V held,
-the next 20 mV request 10.82 V settles at 10.815 V), which is a landing, not a fold; comparing the first step with it failed both checks
-on a clean source. A fold between two in-window points (FH22, 19.98 V to 20.00 V) and the 100 / 500 / 1000 mV passes are still judged.
+A step that does not fit whole at the top is cut to the maximum (and likewise at the bottom), so every pass touches both ends.
+- The floor is the APDO's own minimum (3.3 V on the Anker IQ4). A run never powers the K2 from the charger (refused at the start), so a level under 5 V cannot brown it out.
+- A source that latches its output off at the low end of its own window shows as a level refused or a stuck step, and the run stops there. The floor is therefore the APDO's, not a K2 margin.
+- Each measured move is a fresh Request. The sink's own PPS re-Request (every 5 s, under the 10 s the specification allows) keeps the contract alive through the waits.
+- A move whose VBUS is neither in the band nor still on a level at the end of its window (an unloaded fall slower than the window) waits in place until it settles. Its level is not used for accuracy or as the reference for the next monotonic check.
+- The same holds for a point reached by a move that is not one of the pass's own steps: the start of a pass at the window's minimum and the setup moves between the 20 mV windows (a large jump). They are only places to start from.
+- The first in-window step's result is the first reference of the `*_monotonic` and `*_track` comparison. That first step itself is not compared.
+- Reason: a source may land a large jump up to vPpsValid off and hold the landing until the next request. UGREEN Nexode Air: 10.80 V requested after a jump, 10.895 V held, and the next 20 mV request 10.82 V settles at 10.815 V. That is a landing, not a fold. Comparing the first step with it failed both checks on a clean source.
+- A fold between two in-window points (FH22, 19.98 V to 20.00 V) and the 100 / 500 / 1000 mV passes are still judged.
 
 Get_PPS_Status is asked twice per PPS pass, at the top (before the first move down) and at the end, never during the PPS timeout check.
 The sink queues it like any other message; the answer is timed from the Get_PPS_Status TX start to the PPS_Status RX edge.
 
-**Stable levels** (`pps_stable`, `avs_stable`, `eavs_stable`; `analyze_step` and `HoldTrack` in `include/k2/pdspec/analyze.hpp`, the
-hold in `Engine::judge_prog` / `hold_poll`). One tail mean per step cannot tell a held level from one that toggles: the UGREEN 65W's
-PPS output at 7.92-8.02 V, reached from above, toggles between the request and +100 mV with a period of about 0.3-1 s, and
-`pps_monotonic`, judging the 50 ms tail, passed 2 runs in 7 on the same charger. Each measured level now has a spread: the max - min
-of the four-sample mean over its settled part, from the step's transition limit (25 / 275 ms PPS, 50 / 325 ms AVS) and from the
-ramp's end: the mean's first arrival within 10 mV of the final level or of the request, its first turn back against the step by
-20 mV, or 20 ms flat within 150 mV of the request. A ramp still on its way is the band check's finding, not this one; a level that
-toggles once in its window, from either phase, still shows the edge. A level the window leaves in doubt is watched longer at poll
-pace (the monitor's last sample, about every 20 ms), without lengthening the other steps:
+**Stable levels** (`pps_stable`, `avs_stable`, `eavs_stable`; `analyze_step` and `HoldTrack` in `include/k2/pdspec/analyze.hpp`, the hold in `Engine::judge_prog` / `hold_poll`).
+
+One tail mean per step cannot tell a held level from one that toggles. The UGREEN 65W's PPS output at 7.92-8.02 V, reached from above, toggles between the request and +100 mV with a period of about 0.3-1 s. `pps_monotonic`, judging the 50 ms tail, passed 2 runs in 7 on the same charger.
+
+Each measured level now has a spread: the max - min of the four-sample mean over its settled part. The part starts at the later of the step's transition limit (25 / 275 ms PPS, 50 / 325 ms AVS) and the ramp's end. The ramp's end is the mean's first arrival within 10 mV of the final level or of the request, its first turn back against the step by 20 mV, or 20 ms flat within 150 mV of the request.
+
+A ramp still on its way is the band check's finding, not this one. A level that toggles once in its window, from either phase, still shows the edge.
+
+A level the window leaves in doubt is watched longer at poll pace (the monitor's last sample, about every 20 ms), without lengthening the other steps:
 - a spread over half the limit (25 mV PPS): 1 s more;
 - a level that moved the wrong way (the monotonic check would fail on it): 3 s more (the toggle can sit on one phase for about 2 s);
 - either hold ends as soon as the spread passes the limit; at most 8 holds per pass (a source unsteady everywhere fails anyway).
 
-The judged value is the level's worst spread (window and hold), with its place ("APDO 5 20 mV down to 8.0 V"). An unsteady level has no
-one value: its monotonic and track steps are not judged, nor is the next level compared with it (`*_step` judges the next level from
-the last steady one instead; the step after a failed `*_step` is not judged: its base was off, so its move is off by as much), so the toggle fails `pps_stable` in
-every run where the output moves while the K2 is on a level (step window or hold), and `pps_monotonic` stays a fixed verdict. Host model (`test_pdspec_engine`; the monitor's scatter, VBUS polled every 20 ms;
-a clean PPS-only run takes 65.7 s there):
+The judged value is the level's worst spread (window and hold), with its place ("APDO 5 20 mV down to 8.0 V"). An unsteady level has no single value.
+- Its monotonic and track steps are not judged, and the next level is not compared with it.
+- `*_step` judges the next level from the last steady one instead. The step after a failed `*_step` is not judged, because its base was off and its move is off by as much.
+- So the toggle fails `pps_stable` in every run where the output moves while the K2 is on a level (step window or hold), and `pps_monotonic` stays a fixed verdict.
+
+Host model (`test_pdspec_engine`; the monitor's scatter, VBUS polled every 20 ms; a clean PPS-only run takes 65.7 s there):
 - a free-running toggle of 300-1000 ms, 30-70 % high, every phase: all 120 runs fail `pps_stable` and pass `pps_monotonic` (the same
   model on 1.4.2: 10 pass, 110 fail), 0-1 holds, at most 0.4 s added;
 - the measured reads replayed (4 per level, 2 passes on each APDO, as 250 / 500 ms slots, 75 phases): every run in which the output
@@ -317,34 +307,25 @@ the right way; and a phase held longer than the 3 s hold, after a change between
 **Pass shape** (`pps_gain`, `pps_step`, `pps_range`, `pps_rdy_early` and their `avs_` / `eavs_` counterparts; `include/k2/pdspec/prog_shape.hpp`,
 `Engine::judge_level` / `judge_pass`, host-tested in `tests/test_pdspec_shape.cpp` and `tests/test_pdspec_engine.cpp` `shape_*`). Judged from
 the levels a pass already measured: no extra request, no extra time. The engine keeps running sums per pass, not the levels (about 90 B):
-- Gain: the steady levels of a pass (a level that failed `*_stable` is left out) feed a least-squares fit of the residual (settled -
-  request) on the request (10 mV units from the window's minimum), so the slope is the gain error itself. 64-bit sums; the numerator and
-  the divisor are shifted down together until the divisor fits 31 bits, then one 64-by-32 division (`math::div_i64_to_i32`): a whole
-  20 mV sweep (about 1800 levels) keeps 0.01 %. The offset is the line at 0 V. One measurement per pass of classes 0-2; a slam makes no
-  line. The cell keeps the gain error as its value and the offset in `b` (10 mV, signed, +-1.27 V), and fails on either.
-- Step: every compared move of a pass (the slams and a pass's first landing aside) against its class's limits; the step after a failed
-  one is not judged (`shape_step_crossing_lands_high`: the crossing fails, the steps after it pass). A move after an unsteady level is
-  judged from the last steady level, against the request between the two, while the levels since it follow one run of requests in one
-  direction (no turn, unmeasured jump or move with no level); else it is a fresh start (`StepBase`, `shape_step_unsteady_base_bridged`:
-  the UGREEN crossing with its 8.0 V toggle fails on the high landing, 7980 / 7900 / 7500 mV, not on the correct level after it).
-  `*_monotonic` and `*_track` keep skipping the level after an unsteady one: they compare output with output, so the next level's
-  verdict is the same with or without the skip, which can hide a finding on the skipped level (a wrong-way landing) but moves none. The fine pass's (20 mV PPS, 100 mV
-  AVS) effective resolution is the median of the
-  moves of at least half a step, from a 16-bin histogram a quarter step wide over 0..4 steps: a DAC moves by a few fixed sizes, so the
-  median is exact to the bin (5 mV PPS, 25 mV AVS) in 32 B whatever the pass's length. A move under half a step is flat; the longest run
-  of flat moves that a jump (over the step's upper limit) ended is the coarse DAC's signature, two flat steps then 60 mV. A run does not
-  span an unmeasured jump or the pass's turn. The resolution, the run and its jump are in the log per pass (`[PDSPEC] shape APDO 5 c0:
-  res 22 mV, flat 0 then 0 mV, gain 0 e-4, offset 0 mV`); the record keeps the worst step.
-- Range: the upward moves of a pass that is one sweep (the 100 / 500 mV passes, the 20 mV pass with `--pps-full`, every AVS pass). The
-  effective range runs from the first request the output followed to the last; a floor shows as the moves under it that did not follow.
-  Each steady level is compared with the pass's last steady level, so an unsteady level (or one with no level) is bridged, not the end
-  of the range: the requests bridged count in full and only the level's own step gets the quarter (a plateau right behind an unsteady
-  level stays a plateau). A level within a quarter of its own step of its request follows too (after a high landing the next request
-  lands on itself). UGREEN 65W APDO 5: 10.0 -> 10.5 V lands at 10.49 V and steps to 10.59 V ~35 ms later
-  (unsteady); 11.0 V is judged from 10.0 V (`shape_range_unsteady_level_bridged`; it read `eff 5.0-10.0 V (plateau)` before).
-  The cell's value is the effective top, `lo` the advertised top less one step (the limit), `hi` the advertised bottom, `b` the effective
-  bottom (100 mV), `a` bits 4-5 the class, bit 6 the window cut at the K2's monitor ceiling (readers add "K2 max"; the K2 toast reads
-  `K2 max 36.0V, eff 15.0-35.0V`, its 30 cells hold no more), bit 7 a fold.
+- Gain: the steady levels of a pass (a level that failed `*_stable` is left out) feed a least-squares fit of the residual (settled - request) on the request (10 mV units from the window's minimum). The slope is the gain error itself.
+  - The sums are 64-bit. The numerator and the divisor shift down together until the divisor fits 31 bits, then one 64-by-32 division (`math::div_i64_to_i32`) runs. A whole 20 mV sweep (about 1800 levels) keeps 0.01 %.
+  - The offset is the line at 0 V.
+  - One measurement per pass of classes 0-2. A slam makes no line.
+  - The cell keeps the gain error as its value and the offset in `b` (10 mV, signed, +-1.27 V), and fails on either.
+- Step: every compared move of a pass (the slams and a pass's first landing aside) is judged against its class's limits.
+  - The step after a failed one is not judged (`shape_step_crossing_lands_high`: the crossing fails, the steps after it pass).
+  - A move after an unsteady level is judged from the last steady level, against the request between the two. This holds while the levels since it follow one run of requests in one direction (no turn, unmeasured jump or move with no level). Otherwise it is a fresh start (`StepBase`, `shape_step_unsteady_base_bridged`). Example: the UGREEN crossing with its 8.0 V toggle fails on the high landing (7980 / 7900 / 7500 mV), not on the correct level after it.
+  - `*_monotonic` and `*_track` keep skipping the level after an unsteady one. They compare output with output, so the next level's verdict is the same with or without the skip. The skip can hide a finding on the skipped level (a wrong-way landing) but moves none.
+  - The fine pass's (20 mV PPS, 100 mV AVS) effective resolution is the median of the moves of at least half a step.
+    - It comes from a 16-bin histogram a quarter step wide over 0..4 steps. A DAC moves by a few fixed sizes, so the median is exact to the bin (5 mV PPS, 25 mV AVS) in 32 B whatever the pass's length.
+    - A move under half a step is flat. The longest run of flat moves that a jump (over the step's upper limit) ended is the coarse DAC's signature: two flat steps, then 60 mV. A run does not span an unmeasured jump or the pass's turn.
+    - The log shows the resolution, the run and its jump per pass (`[PDSPEC] shape APDO 5 c0: res 22 mV, flat 0 then 0 mV, gain 0 e-4, offset 0 mV`). The record keeps the worst step.
+- Range: the upward moves of a pass that is one sweep (the 100 / 500 mV passes, the 20 mV pass with `--pps-full`, every AVS pass).
+  - The effective range runs from the first request the output followed to the last. A floor shows as the moves under it that did not follow.
+  - Each steady level is compared with the pass's last steady level. So an unsteady level (or one with no level) is bridged and does not end the range. The requests bridged count in full, and only the level's own step gets the quarter (a plateau right behind an unsteady level stays a plateau).
+  - A level within a quarter of its own step of its request follows too (after a high landing the next request lands on itself).
+  - Example, UGREEN 65W APDO 5: 10.0 -> 10.5 V lands at 10.49 V and steps to 10.59 V ~35 ms later (unsteady). 11.0 V is judged from 10.0 V (`shape_range_unsteady_level_bridged`; it read `eff 5.0-10.0 V (plateau)` before).
+  - The cell's value is the effective top. `lo` is the advertised top less one step (the limit), `hi` the advertised bottom, `b` the effective bottom (100 mV). `a` bits 4-5 are the class, bit 6 the window cut at the K2's monitor ceiling (readers add "K2 max"; the K2 toast reads `K2 max 36.0V, eff 15.0-35.0V`, its 30 cells hold no more), bit 7 a fold.
 - PS_RDY early: the capture's first sample at or after the PS_RDY edge (as F30 / F40), on every move with a level, slams included.
 - An AVS source that reads 25 mV units as 20 mV runs at 1.25 x its request: the step guard (the level + 10 % + 1 V) stops the run on its
   first AVS move (11.25 V for 9 V), so only the 0.80 case reaches the gain check (`shape_avs_units_bug`). The guard stays as it is.
@@ -367,12 +348,11 @@ move, at the turn of a pass and at a resume, so a level is compared only with le
 200 mV) of each other join one window per APDO (at most 4 windows an APDO and 8 a run; the rest are counted). After the window's passes:
 - a hit from a 100 mV PPS pass with no 20 mV level near it gets a zoom: 20 mV levels from 100 mV over it to 100 mV under it,
   from above, through the same detector (at most 2 per APDO; not with `--pps-full`);
-- every window is looked at again from above (five programming steps over it, then the level, read 3 s): spread over 30 mV (AVS 60)
-  is `toggling`, a level held more than 60 mV off its neighbours' trend `stuck high` / `stuck low`, else `quiet` (at most 4 per APDO).
-Each window is reported once, at its APDO's end, as a `[PDSPEC] toggle APDO <n> <lo>-<hi> mV at <level>: <size> mV, trend <t>,
-<phase>, <off> of <looks> looks` log line (`Engine::toggles()`, `toggles_dropped()`); every hit is logged as it comes
-(`[PDSPEC] toggle hit APDO <n> <mV>: <size> mV`, `, list full` past the caps), the up/down levels over P55's limit alike. A default run
-reports what its zones and coarse passes land on; `--pps-full` is the complete map.
+- Every window is looked at again from above: five programming steps over it, then the level, read 3 s (at most 4 per APDO).
+  - A spread over 30 mV (AVS 60) is `toggling`. A level held more than 60 mV off its neighbours' trend is `stuck high` / `stuck low`. Anything else is `quiet`.
+  - Each window is reported once, at its APDO's end, as a `[PDSPEC] toggle APDO <n> <lo>-<hi> mV at <level>: <size> mV, trend <t>, <phase>, <off> of <looks> looks` log line (`Engine::toggles()`, `toggles_dropped()`).
+  - Every hit is logged as it comes (`[PDSPEC] toggle hit APDO <n> <mV>: <size> mV`, `, list full` past the caps). The up/down levels over P55's limit are logged alike.
+  - A default run reports what its zones and coarse passes land on. `--pps-full` is the complete map.
 
 **Probe lists** (`pdspec::ProbeLists`, `toggle.hpp`): the toggle windows and P55's up/down spans, with the counts past the caps, ride
 in the version 7 record (flags bit 2, between the cells and the matrix: `docs/features/QR_SHARE.md`) and as the result blob's last tail, after
@@ -394,9 +374,7 @@ start or resume takes it back and drops PD Spec's finished result first.
   first one gave moves nothing, so its level is the source's own for that request and the difference is the offset the move left. A source whose offset holds until the next Request (the UGREEN 65W lands +100 mV after a downward crossing of 8.0 or
   14.0 V: a handoff from AVS 14.5 V to PPS 13.0 V) shows it here, free of the meter's gain error. The value is the bits, filed under
   the APDO asked for; EPR AVS needs EPR mode first and is not entered.
-- **Backlash** (`pps_backlash`, `avs_backlash`, `eavs_backlash`, P55 / A55 / E55): at a third and two thirds of the window (of its part from 5 V up), the
-  centre reached from one programming step above, then one below, five times each (20 mV PPS, 100 mV AVS); the value is max - min of
-  the ten levels read (each the mean of the last 120 ms PPS / 150 ms AVS). Limit two programming steps, inferred.
+- **Backlash** (`pps_backlash`, `avs_backlash`, `eavs_backlash`, P55 / A55 / E55): at a third and two thirds of the window (of its part from 5 V up), the centre is reached from one programming step above, then one below, five times each (20 mV PPS, 100 mV AVS). The value is max - min of the ten levels read, each the mean of the last 120 ms PPS / 150 ms AVS. The limit is two programming steps, inferred.
 - **Up/down** (P55 / A55 / E55 too, no extra moves): every pass (not the slams) keeps, on its way up, the residual (level - request)
   of each request on a 100 mV grid from its minimum (5 bits, +-15 units of 10 mV PPS / 20 mV AVS, relative to its first level:
   `Engine::updown`); on the way down the same request's residual is compared with it. Each pair is a measurement (|down - up|, the
@@ -405,24 +383,23 @@ start or resume takes it back and drops PD Spec's finished result first.
   level under 8.0 V and 14.0 V on the way down lands +100 mV (down leg high), the first over 10.03 V and 16.03 V on the way up +90 mV
   (up leg high); each lasts until the next Request.
 
-**Resume after a reset.** A Hard Reset in the programmable family (the source's, or the K2's own after a missing PS_RDY) no longer ends
-it on a host-powered K2: the level is noted (`[PDSPEC] reset at PDO <n> <mV>: resume <k>`), the K2 waits for 5 V and the settled list,
-and goes on from the next step of the pass, reached by a setup move (the level that reset is not asked again). At most 2 resumes per
-pass (and per window's probes); the third reset ends the family as before. `source_reset` counts every one. A self-powered K2 and an
-EPR AVS window keep the old way (the family ends at the first). In a probe stage the third reset ends that stage, not the family: the entry and handoff give way
-to the passes, a window's probes to the next window.
+**Resume after a reset.** A Hard Reset in the programmable family (the source's, or the K2's own after a missing PS_RDY) ends the family on a host-powered K2 only after the resume budget runs out.
+- The K2 notes the level (`[PDSPEC] reset at PDO <n> <mV>: resume <k>`) and waits for 5 V and the settled list.
+- It goes on from the next step of the pass, reached by a setup move. The level that reset is not asked again.
+- At most 2 resumes per pass (and per window's probes). The third reset ends the family. `source_reset` counts every one.
+- A self-powered K2 and an EPR AVS window keep the old way: the family ends at the first reset.
+- In a probe stage the third reset ends that stage, not the family. The entry and handoff give way to the passes, and a window's probes to the next window.
 
-**Fold and track break** (`pps_track`, `avs_track`; rule and helper in `include/k2/pd/prog_track.hpp`, shared with the charger test's deep sweep). On an upward step of classes 0-2 the growth of the offset is
-`behind = (request - previous request) - (settled - base)`, the base being the previous settled level, or the previous request when the output sat above
-it (an overshoot is no level the output fell from: coming back to the request is tracking); the check measures `behind` against `min(step + 50, 150)` mV, once per pass (the
-first offender, so a plateau at a coarse step is not counted again). A *fold* is the case where the settled level itself fell by more than 50 mV below the base on a move
-up (the source dropped to another setpoint: Baseus FH22, every request of 20.0 V or more lands at 19.40-19.43 V); a *track break* is a jump of the offset
-by more than 150 mV with the level still rising (only visible at steps of 500 mV and up). Downward steps and the slams are not judged; the per-step
-checks (`*_accuracy`, `*_monotonic`) are unchanged, so a folding source fails `pps_monotonic` as well, and `pps_track` is the one that names the request.
-Each step is judged on its own here; the charger test's deep sweep (`pd::TrackScan`) also withdraws a finding the output recovers from, since its
-caution names a fold that stays down.
-The 20 mV and 100 mV classes fold at 20.0 V on the FH22 (hardware check pending), the 500 mV and 1000 mV classes break there. Fixture-tested on the FH22 PPS / AVS sweeps and the
-UGREEN AVS sweep (clean within 70 mV).
+**Fold and track break** (`pps_track`, `avs_track`; rule and helper in `include/k2/pd/prog_track.hpp`, shared with the charger test's deep sweep).
+- On an upward step of classes 0-2 the growth of the offset is `behind = (request - previous request) - (settled - base)`. The base is the previous settled level, or the previous request when the output sat above it. An overshoot is no level the output fell from: coming back to the request is tracking.
+- The check measures `behind` against `min(step + 50, 150)` mV, once per pass (the first offender, so a plateau at a coarse step is not counted again).
+- A *fold* is the case where the settled level itself fell by more than 50 mV below the base on a move up. The source dropped to another setpoint: Baseus FH22, every request of 20.0 V or more lands at 19.40-19.43 V.
+- A *track break* is a jump of the offset by more than 150 mV with the level still rising (only visible at steps of 500 mV and up).
+- Downward steps and the slams are not judged.
+- The per-step checks (`*_accuracy`, `*_monotonic`) are unchanged, so a folding source fails `pps_monotonic` as well. `pps_track` is the one that names the request.
+- Each step is judged on its own here. The charger test's deep sweep (`pd::TrackScan`) also withdraws a finding the output recovers from, since its caution names a fold that stays down.
+- The 20 mV and 100 mV classes fold at 20.0 V on the FH22 (hardware check pending), and the 500 mV and 1000 mV classes break there.
+- Fixture-tested on the FH22 PPS / AVS sweeps and the UGREEN AVS sweep (clean within 70 mV).
 
 AVS is **host-tested only**: no charger on the bench offers SPR AVS (the Anker IQ4 has PPS only), so the `avs_*` checks read "no AVS"
 on hardware so far.
@@ -431,13 +408,14 @@ on hardware so far.
 allowed before PD R3.3", "PPS + AVS present", "AVS without PPS" or "no PPS, no AVS". It is printed with the result and carried in
 the blob.
 
-**PDO order** (`pdo_order`, weight 3; `pdo_order()` in `plan.hpp`, a pure function over the two lists). Rules of USB PD R3.2
-6.4.1.1 / 6.5.18 (R3.3: an EPR list with no EPR object needs no padding and no EPR AVS; judged again on the source's answer): vSafe5V fixed first; the type order fixed, battery, variable, SPR AVS, PPS; fixed and PPS by ascending maximum voltage, battery
-and variable by ascending minimum; no duplicate object and at most one SPR AVS; in the EPR list, the EPR objects from position 8 with the SPR part zero-filled up to
-it, fixed 28 / 36 / 48 V ascending, then at most one EPR AVS. The check's value is the finding bits (`kOrd*` in `result.hpp`: AVS
-after PPS 1, vSafe5V not first 2, type out of order 4, voltage out of order 8, duplicate 16, EPR part 32; 0 = in order), `a` the
-first PDO position at fault, `b` the source's revision (major << 4 | minor, 0 = not known). The SPR part of an EPR list is not
-compared with the SPR list itself.
+**PDO order** (`pdo_order`, weight 3; `pdo_order()` in `plan.hpp`, a pure function over the two lists). The rules come from USB PD R3.2 6.4.1.1 / 6.5.18. R3.3: an EPR list with no EPR object needs no padding and no EPR AVS, judged again on the source's answer.
+- vSafe5V fixed comes first.
+- The type order is fixed, battery, variable, SPR AVS, PPS.
+- Fixed and PPS go by ascending maximum voltage, battery and variable by ascending minimum.
+- No duplicate object, and at most one SPR AVS.
+- In the EPR list, the EPR objects start at position 8 with the SPR part zero-filled up to it. Fixed 28 / 36 / 48 V ascend, then at most one EPR AVS.
+
+The check's value is the finding bits (`kOrd*` in `result.hpp`: AVS after PPS 1, vSafe5V not first 2, type out of order 4, voltage out of order 8, duplicate 16, EPR part 32; 0 = in order). `a` is the first PDO position at fault, `b` the source's revision (major << 4 | minor, 0 = not known). The SPR part of an EPR list is not compared with the SPR list itself.
 
 The SPR AVS after a PPS is legal before R3.2, so the revision decides: from 3.2 on it fails; with 3.1 or no answer it is a note (verdict
 unverified, no penalty; the device's footer reads "PDO ord: note, R3.2 rule", the detail's verdict "Note"). The source's RMDO from
@@ -459,17 +437,14 @@ Still nothing heard: every caps rule reads `no SCE` (bit 16, `kCapsNoSce`; the d
 bound, not a verdict, so each finding stays as a note (unverified, no penalty), never a fail on a smaller PDP. The skips (`no AVS`, `no EPR`) are unchanged.
 A **5 A cable** is the e-marker the K2 read on the port, or an armed spoof identity rated 5 A.
 
-- `pdp_fixed`: a required voltage (5 V; 9 V above 15 W; 15 V above 27 W; 20 V above 45 W, by the Max PDP) missing (`no 9V fixed`;
-  at a Present PDP up to 15 W only 5 V is required); a required one under min(3 A, Present PDP / V) to 10 mA (`needs 2.2A`; 20 V:
-  PDP / 20 up to 3 A, 5 A only with a 5 A cable and not from an EPR source in SPR mode, so a >3 A 20 V offer limited by the cable is
-  not a fail); a Table 3.1 voltage the Max PDP has no place for (`20V not allowed`, e.g. 20 V at 45 W or less): a fail from an R3.2
-  source. An optional voltage (one not in Table 3.1) above 9 V, above the top required voltage, or from an EPR-capable source
-  (3.2.5.1 items 1, 3 and 5) reads `12V out of spec` (`# out of spec`, `note = true`): **a note at every revision** (user decision
-  2026-11-29: out of spec but useful to have; `rev = 0x32` records which revision's rule it is). It is a caps finding, so it asks
-  the Revision like the others.
-- `pdp_avs`: `no 15V fixed`, `max V want 20V` (15 V up to 45 W, else 20 V, except R3.3 Table 3.2 when a >45 W non-EPS source is
-  throttled to <= 27 W Present PDP and omits 20 V fixed; the 15-20 V current field is 0 when the maximum is 15 V),
-  `9-15V want 3A` / `15-20V want 5A` (the fixed PDO's current). No SPR AVS: skipped ("no AVS").
+- `pdp_fixed`:
+  - A required voltage is missing (`no 9V fixed`). The requirement by Max PDP: 5 V; 9 V above 15 W; 15 V above 27 W; 20 V above 45 W. At a Present PDP up to 15 W only 5 V is required.
+  - A required voltage offers under min(3 A, Present PDP / V) to 10 mA (`needs 2.2A`). For 20 V the figure is PDP / 20 up to 3 A. 5 A counts only with a 5 A cable and not from an EPR source in SPR mode, so a >3 A 20 V offer limited by the cable is not a fail.
+  - A Table 3.1 voltage the Max PDP has no place for (`20V not allowed`, e.g. 20 V at 45 W or less) is a fail from an R3.2 source.
+  - An optional voltage (one not in Table 3.1) above 9 V, above the top required voltage, or from an EPR-capable source (3.2.5.1 items 1, 3 and 5) reads `12V out of spec` (`# out of spec`, `note = true`). It is **a note at every revision** (user decision 2026-11-29: out of spec but useful to have; `rev = 0x32` records which revision's rule it is).
+  - It is a caps finding, so it asks the Revision like the others.
+- `pdp_avs`: `no 15V fixed`, `max V want 20V`, `9-15V want 3A` / `15-20V want 5A` (the fixed PDO's current). No SPR AVS: skipped ("no AVS").
+  - The maximum voltage wanted is 15 V up to 45 W, else 20 V. The exception is R3.3 Table 3.2: a >45 W non-EPS source throttled to <= 27 W Present PDP may omit 20 V fixed. The 15-20 V current field is 0 when the maximum is 15 V.
 - `pdp_pps`: `9V Prog barred` (9 V Prog only between 15 and 45 W, 15 V between 27 and 60 W, 20 V above 45 W; the Prog is the APDO's
   maximum voltage class 11 / 16 / 21 V); `needs 3A` (RoundDown(PDP / V) to 50 mA where Table 3.4 divides, else at least 3 A
   and above 3 A only with a 5 A cable). No PPS: skipped ("no PPS").
@@ -479,30 +454,37 @@ A **5 A cable** is the e-marker the K2 read on the port, or an armed spoof ident
   it), `AVS PDP want 140W` (Table 3.6: the top EPR fixed PDO fixes the PDP to the watt, or bounds it when under 5 A). The EPR PDP is the
   EPR AVS's PDP field, else the SCEDB's EPR PDP, else the largest EPR fixed PDO. No EPR caps held: skipped ("no EPR").
 
-**A cable that stops at 3 A** (`pdp_epr` `20V fixed want 5A` and `AVS PDP want`'s under-5 A branch): a 3 A cable limits the *Present* PDP
-to 60 W while the Max PDP stays (R3.2 3.2.2 item 2a, 3.2.3 item 4a; R3.3 the same), so a 100 W source on it has no 5 A to offer and
-the 5 A wants are not due. The rule is a **ceiling**, not a new word or footer: the 5 A bits are skipped when the K2 has no 5 A cable
-(`cable5` false: no e-marker read, or one that says 3 A), the Max PDP is over 60 W and **no** Fixed or PPS offer in the SPR part of the
-live or the EPR list is above 3 A (an offer over 3 A means the source saw a 5 A cable: then the 20 V 3 A offer is a real fail). EPR
-objects (28 V and up) are left out of that test on purpose: an EPR 28 V at 5 A beside a 3 A SPR part is the source's own inconsistency, and
-the EPR rows judge it. The under-5 A branch of `AVS PDP want` is gated by the same ceiling (a top EPR fixed PDO at 3 A bounds nothing). "No e-marker" and
-"3 A e-marker" give the same verdict at this level; only a 5 A e-marker brings the wants back. A ceiling was chosen over a "3A cable" note
-because the spec text sets the Present PDP itself, so the offer is correct, not merely unverified. `pdp_fixed` and `pdp_pps` already
-judged a 3 A ceiling when `cable5` is false (their currents above 3 A need a 5 A cable). `9V Prog barred` is **not** a cable effect:
-it is Table 3.4 on the Max PDP (a 9 V Prog only between 15 and 45 W; R3.3 Table 3.5 relaxes it on a port whose Guaranteed PDP is lower),
-so a 100 W source fails it on R3.2 whether or not the cable is 3 A, and the footer's revision gate shows which rule set judged it. The
-PDO order's "at" reads "the source, rev 3.2" on a pass too (the Python text, the web results and the site viewer; the on-device detail
-column is unchanged, its width is fixed).
+**A cable that stops at 3 A** (`pdp_epr` `20V fixed want 5A` and the under-5 A branch of `AVS PDP want`): a 3 A cable limits the *Present* PDP to 60 W while the Max PDP stays (R3.2 3.2.2 item 2a, 3.2.3 item 4a; R3.3 the same). A 100 W source on it has no 5 A to offer, so the 5 A wants are not due.
 
-Each check's value is its finding bits (`kCapsWords` in `result.hpp`, one bit per row above); the lowest bit set names the cell
-(the grid, the detail's Worst, the footer; a tool run names the bit lo keeps instead, see Cell naming below), `a` is the PDO it names and `b` the value it wants (V whole volts, A 50 mA steps, W
-whole watts). No bit set reads `fits PDP`. A word with rev 0 (`caps_soft`: only `pdp_pps` bit 8 now) is the highest bit of its check: it alone
-gives hi = 8 (value <= hi passes, a note), any other bit gives hi = 0. Each word names the first revision that makes it a fail (`CapsWord::rev`; 0 = a note at every revision, `caps_soft`): from a
-source reporting that revision or later a finding fails, else it is a note (unverified, no penalty; the footer names the word's own
-revision, "AVS PDP: note, R3.2 rule", "PPS PDP: note, R3.3 rule"; host tools: "(a fail from PD R3.3 on)", "(a note at every
-revision)"; a lost SCEDB: "no SCE"). They take part in the one Get_Revision the order check may send; a list with PPS and no SPR AVS asks too.
+The rule is a **ceiling**, not a new word or footer. The 5 A bits are skipped when all three hold:
+- The K2 has no 5 A cable (`cable5` false: no e-marker read, or one that says 3 A).
+- The Max PDP is over 60 W.
+- **No** Fixed or PPS offer in the SPR part of the live or the EPR list is above 3 A. An offer over 3 A means the source saw a 5 A cable, and then the 20 V 3 A offer is a real fail.
 
-**Cell naming** (tool runs): a caps cell keeps one PDO / value pair (a, b). A run of the tool keeps them for the bit it names, picked by rank: a fail at the claim, then the `cable not read` note, then a judged bit, then a soft one (out of spec, `no SCE`), the lowest bit of a rank; caps_meas keeps that bit in lo bits 10..13 as its index + 1 (`caps_named_lo`, `caps_named_bit`). The cell, Worst and the claim headline name it (`3.35A over cable`, not `12V out of spec` beside it; `cable not read` ahead of `12V out of spec`). Lo bits 10..13 at 0 (an older run, or the charger test's Deep stage, whose card forms carry no lo): the lowest bit names the cell, as before. A missed rule whose value the cell does not keep reads `?`.
+Further points:
+- EPR objects (28 V and up) are left out of that test on purpose. An EPR 28 V at 5 A beside a 3 A SPR part is the source's own inconsistency, and the EPR rows judge it.
+- The same ceiling gates the under-5 A branch of `AVS PDP want` (a top EPR fixed PDO at 3 A bounds nothing).
+- "No e-marker" and "3 A e-marker" give the same verdict at this level. Only a 5 A e-marker brings the wants back.
+- A ceiling was chosen over a "3A cable" note because the spec text sets the Present PDP itself, so the offer is correct, not merely unverified.
+- `pdp_fixed` and `pdp_pps` already judged a 3 A ceiling when `cable5` is false (their currents above 3 A need a 5 A cable).
+- `9V Prog barred` is **not** a cable effect. It is Table 3.4 on the Max PDP: a 9 V Prog only between 15 and 45 W (R3.3 Table 3.5 relaxes it on a port whose Guaranteed PDP is lower). So a 100 W source fails it on R3.2 whether or not the cable is 3 A, and the footer's revision gate shows which rule set judged it.
+- The PDO order's "at" reads "the source, rev 3.2" on a pass too (the Python text, the web results and the site viewer). The on-device detail column is unchanged, because its width is fixed.
+
+Each check's value is its finding bits (`kCapsWords` in `result.hpp`, one bit per row above).
+- The lowest bit set names the cell (the grid, the detail's Worst, the footer). A tool run names the bit lo keeps instead (see Cell naming below).
+- `a` is the PDO it names and `b` the value it wants (V whole volts, A 50 mA steps, W whole watts).
+- No bit set reads `fits PDP`.
+- A word with rev 0 (`caps_soft`: only `pdp_pps` bit 8 now) is the highest bit of its check. It alone gives hi = 8 (value <= hi passes, a note). Any other bit gives hi = 0.
+- Each word names the first revision that makes it a fail (`CapsWord::rev`; 0 = a note at every revision, `caps_soft`). From a source reporting that revision or later, a finding fails. Otherwise it is a note (unverified, no penalty).
+- The footer names the word's own revision ("AVS PDP: note, R3.2 rule", "PPS PDP: note, R3.3 rule"). Host tools say "(a fail from PD R3.3 on)" or "(a note at every revision)". A lost SCEDB reads "no SCE".
+- The caps checks take part in the one Get_Revision the order check may send. A list with PPS and no SPR AVS asks too.
+
+**Cell naming** (tool runs): a caps cell keeps one PDO / value pair (a, b).
+- A run of the tool keeps them for the bit it names, picked by rank. The order is: a fail at the claim, then the `cable not read` note, then a judged bit, then a soft one (out of spec, `no SCE`). Within a rank the lowest bit wins.
+- caps_meas keeps that bit in lo bits 10..13 as its index + 1 (`caps_named_lo`, `caps_named_bit`).
+- The cell, Worst and the claim headline name it (`3.35A over cable`, not `12V out of spec` beside it; `cable not read` ahead of `12V out of spec`).
+- Lo bits 10..13 at 0 (an older run, or the charger test's Deep stage, whose card forms carry no lo): the lowest bit names the cell, as before.
+- A missed rule whose value the cell does not keep reads `?`.
 
 **USB PD R3.3 V1.0** (Oct 2026; host-tested, not HW verified). Rules the K2 judges from a source that reports Revision 3.3 or later
 (`rev_at_least(rev, 0x33)` in `plan.hpp`; with no Revision heard the R3.2 set stands, every finding a note):
@@ -512,21 +494,23 @@ revision)"; a lost SCEDB: "no SCE"). They take part in the one Get_Revision the 
   bit), and then Shall include it. So the fail needs evidence: the live list came after the K2 answered a Get_Sink_Cap_Extended with
   its SKEDB (AVS bit set; `pd::Sink::caps_after_skedb()`, cleared by a Hard Reset or a detach). Without it the finding is bit 8
   `no AVS yet`, a note at every revision. Below R3.3 nothing is set: the caps note "PPS without AVS: allowed before PD R3.3" says it.
-- Relaxed on R3.3: a 9 V Prog at exactly 45 W (Table 3.4 row 27 < x <= 45 W); a 9 V Prog above 45 W and a 15 V Prog at 60 W and up
-  are not judged (Table 3.5 allows them on a port whose Guaranteed PDP is under its Max PDP, which the caps do not tell); the PPS
-  current passes on either basis, the Max PDP or the Port Reported PDP (Table 3.4 note 1, the largest fixed PDO in whole watts); a
-  missing 15 V / 20 V fixed PDO at a Present PDP of 15-27 W is not judged (Table 3.2 note 4: required of an EPS only), and when 20 V
-  fixed is omitted there, 15 V SPR AVS is allowed (Table 3.2: SPR AVS Max Voltage = Max Fixed PDO Voltage); an EPR list with
-  no EPR object at all is in order (6.5.18 items 2-3, 3.2.5.3: a 100 W EPR source may stay at 20 V).
+- Relaxed on R3.3:
+  - A 9 V Prog at exactly 45 W (Table 3.4 row 27 < x <= 45 W).
+  - A 9 V Prog above 45 W and a 15 V Prog at 60 W and up are not judged. Table 3.5 allows them on a port whose Guaranteed PDP is under its Max PDP, which the caps do not tell.
+  - The PPS current passes on either basis, the Max PDP or the Port Reported PDP (Table 3.4 note 1, the largest fixed PDO in whole watts).
+  - A missing 15 V / 20 V fixed PDO at a Present PDP of 15-27 W is not judged (Table 3.2 note 4: required of an EPS only). When 20 V fixed is omitted there, 15 V SPR AVS is allowed (Table 3.2: SPR AVS Max Voltage = Max Fixed PDO Voltage).
+  - An EPR list with no EPR object at all is in order (6.5.18 items 2-3, 3.2.5.3: a 100 W EPR source may stay at 20 V).
 - Optional fixed voltages (`# out of spec`, `note = true`) stay a note at every revision (3.2.5.1; R3.1 10.2.3.1 already bars them
   on an EPR source — out of spec, but useful to have).
-- Not judged (candidates): SPR AVS required of every EPS (Table 3.1 note 3; the K2 cannot tell an EPS from the caps), the Fixed
-  PDO power order (3.2.1 item 2, a R3.2 rule not yet checked), the first caps' 5 V current against Rp (3.2.1 item 5), the periodic
-  Source_Capabilities of the Update Capabilities ECN, tSrcTransition and the transition-requirement ECNs (timing), Source_Info PDP
-  fields, Source_Capabilities_Extended required of a source with batteries (Get_Source_Cap_Extended answer), and the R3.3 Sink EPR
-  AVS APDO minimum voltage field widened to bits 16..8 (Table 6.17; Source EPR AVS APDO Table 6.16 keeps bit 16 Reserved and bits
-  15..8 for minimum voltage). Known limits: the PDP basis rides in the detail only (not the card); the fixed-set currents are
-  judged at the Present PDP, so an SCEDB PDP above the largest fixed PDO is not flagged as a 20 V current shortfall.
+- Not judged (candidates):
+  - SPR AVS required of every EPS (Table 3.1 note 3). The K2 cannot tell an EPS from the caps.
+  - The Fixed PDO power order (3.2.1 item 2, a R3.2 rule not yet checked).
+  - The first caps' 5 V current against Rp (3.2.1 item 5).
+  - The periodic Source_Capabilities of the Update Capabilities ECN, tSrcTransition and the transition-requirement ECNs (timing).
+  - Source_Info PDP fields.
+  - Source_Capabilities_Extended required of a source with batteries (Get_Source_Cap_Extended answer).
+  - The R3.3 Sink EPR AVS APDO minimum voltage field widened to bits 16..8 (Table 6.17). Source EPR AVS APDO Table 6.16 keeps bit 16 Reserved and bits 15..8 for minimum voltage.
+- Known limits: the PDP basis rides in the detail only (not the card). The fixed-set currents are judged at the Present PDP, so an SCEDB PDP above the largest fixed PDO is not flagged as a 20 V current shortfall.
 
 Bench readings (host tests, `tests/test_pdspec_plan.cpp` `caps_rules_*`, the rules alone: in a run a source that answers no Get_Source_Cap_Extended reads these findings as notes, "no SCE"): a 100 W GaN brick (5/9/12/15 V 3 A, 20 V 5 A, PPS
 5-11 V 5 A, SPR AVS 3 A / 3 A, no SCEDB): `12V out of spec` (PDO 3, note), `9V out of spec` (PDO 6, note), `15-20V want 5A` (PDO 7). UGREEN 65 W
@@ -578,9 +562,12 @@ Enforced by the engine and the session, not by the operator:
    and VBUS above the step's own highest level + 10 % + 1 V for 3 polls in a row stops it too ("VBUS over the limit"; a shorter
    overshoot spike is a measurement, not a stop).
 2. No load: more than 100 mA on the output for 5 polls stops the run ("load on the output").
-3. Refused at start: another tool on the ports ("ports busy": the charger test, PD Stress, a twin run, a trigger, a hold), no power
-   monitor, an inline link (a sink behind the K2), no PD source, and a **K2 powered by the charger under test** ("K2 powered by the
-   charger"): the Hard Reset and Detach families would cut its own supply.
+3. Refused at start:
+   - Another tool on the ports ("ports busy": the charger test, PD Stress, a twin run, a trigger, a hold).
+   - No power monitor.
+   - An inline link (a sink behind the K2).
+   - No PD source.
+   - A **K2 powered by the charger under test** ("K2 powered by the charger"). The Hard Reset and Detach families would cut its own supply.
 4. The return to 5 V. Every family ends at a 5 V contract, and every stop (done, stop command, BACK on the K2, the one-call `stop`
    0x4B, the monitor going offline, the loop guard) does the same, in this order: the keep-alives come back, the Rd is
    back on, the capture is released, the sink is asked for PDO 1. The restore is confirmed when VBUS is at or under 5.5 V (12 s at
@@ -664,32 +651,39 @@ to fit the PD Spec image in flash. Every value they carried is in the blob, so `
 
 ### Remote protocol
 
-Command 0x5A (`Cmd::PdSpec`, `include/k2/core/remote_proto.hpp`): op 0 status, 1 start (args: families mask, flags; bit 0 of the flags
-is the confirm, required: NeedConfirm without it; bit 1 asks for the full 20 mV PPS sweep, bit 3 for the phone bands (bit 2 is retired); a mask beyond 0x3F or an unknown flag is
-BadArg; Busy when another tool owns the
-ports, other refusals in the status block's `start` byte), 2 read (offset u16; reply offset, total, n, data, 48-byte chunks; with no run
-in RAM, the newest saved run), 3 stop (never refused), 4 saved (card u16, offset u16: the run saved with that card, 0 = the newest; total 0
-when it keeps none). A Done run is saved with its card: the section, then the blob in `/rc/NNNN.psc` for the 4 newest cards
-(`report_card::kMaxRuns`), so a reboot or flash keeps it. Only a card a charger test made keeps the blob; a card the tool made from the
-identity keeps the section ("Run a charger test first"). A re-run with the stored run's outcome (every check: same verdict and skip,
-worst within a tenth of its limit, at least 0.5 ms / 2 ms / 50 mV, counts exact; `pdspec::same_agg`) writes nothing but its count in
-`/rc/NNNN.pss` ("Same as saved run xN"); a different outcome replaces the run. Op 5 seen (card u16, 0 = the newest) answers 16
-bytes: card, times (0 = no run kept, 1 = never repeated), the last repeat's boot counter u16 and uptime s u32, the K2's boot counter
-u16 and uptime s u32 now (older firmware: BadArg). The card's PD SPEC section shows the count on a third head line ("Seen 3x, last
-2 boots ago"); `pd-spec result` and the web PD Spec page show it for a saved run. The 19-byte status block (17 on older firmware): state (0 idle, 1 running, 2 finished), stop, start, family, item, items, families, fails,
-passes, skips (unverified checks are counted in none of the three; the blob has them), flags (bit 0: return to 5 V not confirmed; bit 1: START waiting for the charger, state reads idle; bit 7: the finished run was not saved
-whole to its card),
-score u16, elapsed s u16, blob length u16, save (0 none, 1 pending, 2 saved, 3 same as saved, 4 summary only, 5 failed, 6 partial),
-seen (save 3: how often that outcome was seen).
+Command 0x5A (`Cmd::PdSpec`, `include/k2/core/remote_proto.hpp`) takes these ops:
+- Op 0, status.
+- Op 1, start.
+  - Args: families mask, flags. Bit 0 of the flags is the confirm, required: without it the answer is NeedConfirm. Bit 1 asks for the full 20 mV PPS sweep, bit 3 for the phone bands (bit 2 is retired).
+  - A mask beyond 0x3F or an unknown flag is BadArg. The answer is Busy when another tool owns the ports. Other refusals appear in the status block's `start` byte.
+- Op 2, read (offset u16). The reply holds offset, total, n and data, in 48-byte chunks. With no run in RAM, it reads the newest saved run.
+- Op 3, stop (never refused).
+- Op 4, saved (card u16, offset u16): the run saved with that card, 0 = the newest. Total is 0 when the card keeps none.
+- Op 5, seen (card u16, 0 = the newest). It answers 16 bytes: card, times (0 = no run kept, 1 = never repeated), the last repeat's boot counter u16 and uptime s u32, then the K2's boot counter u16 and uptime s u32 now. Older firmware answers BadArg.
 
-The result blob (`result.hpp`, magic `PSC2`): a 16-byte header (state, stop, transition and pass record counts, score, elapsed,
-flags, then byte 13 the number of checks, byte 14 the caps note, byte 15 the options: bit 0 full 20 mV sweep, bit 2 the phone bands), one 20-byte check
-aggregate per check (41 now; verdict, skip reason, where, count, fails, worst, low and high limit), 32 bytes of timer numbers (PPS and
-EPR timeout, the Hard Reset and detach times), then one 20-byte record per fixed transition (Accept, PS_RDY, start and band times,
-VBUS at PS_RDY, peak, final, sample gap, flags) and one 28-byte record per programmable pass (`PassRec`, at most 16: APDO, class with
-bit 7 for AVS, moves, window, worst band / PS_RDY / out-of-band times in 0.1 ms, worst level error, monotonic delta and overshoot in mV,
-six fail counters, the PPS_Status fault bits, byte 27 the track flag: this pass already reported its track finding). `pdspec_blob.py` still reads `PSC1` blobs (21 checks, 14-byte PPS points). The K2 never holds the blob:
-`BlobReader` streams it from the engine's state.
+Saving and repeats:
+- A Done run is saved with its card: the section, then the blob in `/rc/NNNN.psc` for the 4 newest cards (`report_card::kMaxRuns`). A reboot or flash keeps it.
+- Only a card a charger test made keeps the blob. A card the tool made from the identity keeps the section ("Run a charger test first").
+- A re-run with the stored run's outcome writes nothing but its count in `/rc/NNNN.pss` ("Same as saved run xN"). "Same outcome" means every check has the same verdict and skip, the worst within a tenth of its limit (at least 0.5 ms / 2 ms / 50 mV), and exact counts (`pdspec::same_agg`). A different outcome replaces the run.
+- The card's PD SPEC section shows the count on a third head line ("Seen 3x, last 2 boots ago"). `pd-spec result` and the web PD Spec page show it for a saved run.
+
+The 19-byte status block (17 on older firmware) holds, in order:
+- state: 0 idle, 1 running, 2 finished.
+- stop, start, family, item, items, families.
+- fails, passes, skips. Unverified checks are counted in none of the three, and the blob has them.
+- flags: bit 0 return to 5 V not confirmed; bit 1 START waiting for the charger (state reads idle); bit 7 the finished run was not saved whole to its card.
+- score u16, elapsed s u16, blob length u16.
+- save: 0 none, 1 pending, 2 saved, 3 same as saved, 4 summary only, 5 failed, 6 partial.
+- seen: how often that outcome was seen (save 3).
+
+The result blob (`result.hpp`, magic `PSC2`) holds, in order:
+- A 16-byte header: state, stop, transition and pass record counts, score, elapsed, flags. Byte 13 is the number of checks, byte 14 the caps note, byte 15 the options (bit 0 full 20 mV sweep, bit 2 the phone bands).
+- One 20-byte check aggregate per check (41 now): verdict, skip reason, where, count, fails, worst, low and high limit.
+- 32 bytes of timer numbers: PPS and EPR timeout, the Hard Reset and detach times.
+- One 20-byte record per fixed transition: Accept, PS_RDY, start and band times, VBUS at PS_RDY, peak, final, sample gap, flags.
+- One 28-byte record per programmable pass (`PassRec`, at most 16): APDO, class with bit 7 for AVS, moves, window, worst band / PS_RDY / out-of-band times in 0.1 ms, worst level error, monotonic delta and overshoot in mV, six fail counters, the PPS_Status fault bits, and byte 27 the track flag (this pass already reported its track finding).
+
+`pdspec_blob.py` still reads `PSC1` blobs (21 checks, 14-byte PPS points). The K2 never holds the blob: `BlobReader` streams it from the engine's state.
 
 ## Phase 2 (design hooks only, nothing built)
 
@@ -782,11 +776,19 @@ Pacing:
 
 ### Stop rules
 
-A run ends on the first of: `Done` (every selected sequence finished), `Cancelled` (stop), the run-time cap (`--max-s`, default 900 s), the transition
-cap (`--max-trans`, default 1200), a second Hard Reset from the source, a second Hard Reset sent by the K2, `Overvoltage`, `Load`, `NoRecovery` (VBUS
-below 1000 mV and not back above 4000 mV within 10 s: the charger needs a replug), `Stuck` (a step not resolved in 10 s, or the Request kept busy 3 s),
-`NoPd` (no contract in 10 s, or the 5 V Request refused), `Inline` (a cable inline), `TooManyLosses` (the 4th reboot of a self-powered K2). Two
-consecutive refusals of a PPS level end that sequence ("needs load"); one Reject never drops a PPS level.
+A run ends on the first of these:
+- `Done`: every selected sequence finished.
+- `Cancelled`: stop.
+- The run-time cap (`--max-s`, default 900 s) and the transition cap (`--max-trans`, default 1200).
+- A second Hard Reset from the source, or a second Hard Reset sent by the K2.
+- `Overvoltage`, `Load`.
+- `NoRecovery`: VBUS below 1000 mV and not back above 4000 mV within 10 s. The charger needs a replug.
+- `Stuck`: a step not resolved in 10 s, or the Request kept busy 3 s.
+- `NoPd`: no contract in 10 s, or the 5 V Request refused.
+- `Inline`: a cable inline.
+- `TooManyLosses`: the 4th reboot of a self-powered K2.
+
+Two consecutive refusals of a PPS level end that sequence ("needs load"). One Reject never drops a PPS level.
 
 ### Score
 
