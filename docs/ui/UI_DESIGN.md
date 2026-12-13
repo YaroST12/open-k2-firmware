@@ -121,6 +121,24 @@ the restored sensor and rotated controller offsets still need hardware validatio
 Grid, bands, type and colour tokens: [UI_SYSTEM.md](UI_SYSTEM.md) sections 2 to 4, values in `kit.hpp`, `ui_style.hpp` and
 `theme.hpp`. The shared components (the kit) are UI_SYSTEM.md section 5. What stays here is why the kit is built the way it is.
 
+### 3.3 Colour and menu selection language
+- Colour is never the only signal (WCAG 1.4.1): every state also has a shape (check, cross, warning icon, arrow
+  direction) and a word (`READY`, `NO PD`, `LAST`). Flow uses one colour for both directions; direction is shape.
+- Focus is the cyan-tinted row and cyan left rail; it moves with short +/- and is not an applied
+  setting. OK performs the action named on the physical button strip; BACK retreats or stops as
+  specified below. Keep text left aligned and reserve the right edge for the scrollbar.
+- A persistent enabled/selected state uses green text **and a word**, independent of focus:
+  charger algorithms use `ON` / `OFF` / `PART` and counts, cable identities (wizard and Tools -> Spoof,
+  one list) use `USE` for the selected row and the amber `ARMED` for the identity answering now, and
+  Autorotate uses `ACTIVE`. A selected identity is not necessarily armed; an active spoof may use a
+  different identity (the card then reads "external identity"). Green indicates state, not permission to energize or proof of cable capabilities.
+- Fit names within the available row width with the existing text fitter, leaving state prefixes
+  visible. No checkbox or leading selection arrow is needed in these menus. Explicit warning and
+  result icons remain appropriate elsewhere. USB Link shows `ON`/`OFF` as a right-aligned value (RowList tail), not a pill.
+- Home, Tools, Who's attached and PD trigger remain the visual references. E-marker actions,
+  FC protocol choices, charger setup, Spoof and settings now use the same focus treatment;
+  read-only lists use scrolling rather than a false selectable focus.
+
 ### 3.4 Primitives and their drawing cost (no framebuffer)
 
 The firmware draws through one 240-px line buffer (`gfx.hpp`): it opens a window, computes a row,
@@ -192,7 +210,7 @@ Rules:
 | Spoof | `wiz3_rot*_spoof_*` | pick an identity from the shared cable list (Off, built-in chips, saved clones) and turn the SOP' answer on or off; the footer reads `Spoof on` / `Spoof off` style facts. Kit RowList (radio marker; the amber `ARMED` pill is the only tail pill, saved clones carry a dim `saved` tail) under a two-row KvTable (State; Asked / Replied counts) at y 24..76, list from y 76. Not verified on hardware |
 | Report cards | `cards_empty/list/detail/detail_worst/detail_fail/confirm` (+ rot90/180/270) | the charger report cards saved by the charger test (section 4.4). Not verified on hardware |
 
-### 4.0a Home 2c (current Home; replaces Home v7 and the layouts below where they differ)
+### 4.0a Home 2c
 
 Hierarchy changed from Home v7 (V and A heroes) to one W hero with a ledger and cycling cards, per user decision
 2026-11-12 (lab `runs/ui-home/w-hero-lab.html`, variant M64; renders in `runs/ui-home/2c/`). Code: `src/ui/ui_home.cpp`,
@@ -201,7 +219,7 @@ geometry in `include/k2/ui/home_model.hpp`, the pure logic (ledger, extremes, sa
 
 Bands from the top: the hero (status edge, label and trend span, digits, unit, `max` badge, contract bar), a 2 px rule, the
 ledger (the two quantities that are not the hero) beside two card cells, a 2 px rule, the InfoBlock. The y bands and x
-positions are `home_model.hpp` and `ui_home.cpp` constants; the hero digits are `kHero` (48 px since the layout reorg). Rules
+positions are `home_model.hpp` and `ui_home.cpp` constants; the hero digits are `kHero` (48 px, `ui_style.hpp`). Rules
 must keep a physical row in landscape, which squeezes 240 logical rows into 224 (`test_ui_home_landscape`).
 
 - **Hero cycle.** Long BACK cycles the hero W → V → A and the choice is kept across boots (`uiprefs` bits 5..6, default
