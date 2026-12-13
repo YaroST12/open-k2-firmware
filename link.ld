@@ -67,6 +67,8 @@ SECTIONS
     __hot_start = .;
     /* K2_HOT_BLOCK_BEGIN: the Makefile drops everything up to the matching END marker for K2_HOT_BLOCK=0 builds */
     INCLUDE zw_pins.ld
+    /* K2_SELFTEST=1 window canaries (math_selftest.cpp ws_fast, rd_fast): the checks fail unless they run zero-wait */
+    *(.text.hot.selftest_probe_ws .text.hot.selftest_probe_rd)
     /* UI fonts and 12x12 icon table (zero-wait reads speed up glyph decode and badge paints) */
     *(.rodata._ZN2k29kIconBitsE*)
     *(.rodata._ZN2k27font_12E* .rodata._ZN2k27font_16E* .rodata._ZN2k27font_24E* .rodata._ZN2k27font_48E* .rodata._ZN2k27font_64E*)
