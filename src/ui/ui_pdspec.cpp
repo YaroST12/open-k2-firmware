@@ -556,8 +556,22 @@ void PdSpecSession::wait_release() {
 // The list the charger offers against its card's last (same stable id and cable class `cls`): a difference holds the START (no Rd, spoof or
 // run owner is given up; an after-wait hold keeps the Rd and the owner the wait took) until list_continue() / list_abort() (the page's keys, or a
 // remote START). The wording and the page are the charger test's.
+std::uint32_t PdSpecSession::saved_run_fp(std::uint16_t no) {
+    std::array<std::uint8_t, sc::kBlobHeader> h{};
+    if (report_card::hw::run_read(no, 0, h) != h.size() || std::memcmp(h.data(), "PSC3", 4) != 0) return 0;
+    std::array<std::uint8_t, sc::kFpBytes> f{};
+    if (report_card::hw::run_read(no, sc::blob_len(h[6], h[7], h[23] == 1) - sc::kFpBytes, f) != f.size()) return 0;   // older blobs: no fp
+    return std::uint32_t(f[0]) | std::uint32_t(f[1]) << 8 | std::uint32_t(f[2]) << 16 | std::uint32_t(f[3]) << 24;
+}
+
 bool PdSpecSession::list_hold(std::uint8_t cls, std::uint16_t families, std::uint8_t opts, bool after_wait) {
     if (!live_list_changed(cls, warn_)) return false;
+    {   // The charger's card keeps the charger test's list; its kept PD Spec run on this list is no change for this tool.
+        const report_card::Identity id = live_card_identity();
+        std::uint16_t no = 0;
+        const std::uint32_t fp = report_card::hw::card_of(id, no) && no != 0 ? saved_run_fp(no) : 0;
+        if (fp != 0 && (fp == id.fp || fp == id.fp_alt)) return false;
+    }
     K2LOG("[PDSPEC] list changed since the card's last run: %uW now, %uW before\n", unsigned(warn_.now_w), unsigned(warn_.last_w));
     if (chained_) {   // nobody may be at the K2 to answer the warning: the chain ends here (the charger test's Results say so)
         K2LOG("[CT] then PD Spec cancelled: list changed\n");

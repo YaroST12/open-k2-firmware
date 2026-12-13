@@ -249,6 +249,8 @@ private:
     bool try_save_run(std::uint32_t now_ms);   // RunPending: the result blob into the card's run file
     // The run file of card `no` holds this run's outcome (the same blob form, every check within pdspec::same_agg).
     [[gnu::noinline]] bool same_as_saved(std::uint16_t no) const;
+    // The list fingerprint the kept PD Spec run of card `no` ran on (its blob's fp tail), 0 when none.
+    static std::uint32_t saved_run_fp(std::uint16_t no);
     // The charger's identity and manufacturer text as the run starts (and the vendor, once the run has heard it): what the card is made
     // from, as the charger test takes it at START. At the save the run's resets have cleared the info and moved the PDO0 flags.
     [[gnu::noinline]] void note_identity(bool first);

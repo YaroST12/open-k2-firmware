@@ -1819,6 +1819,10 @@ void test_start_reads_the_vid_first() {
         for (int i = 0; i < 600 && g_stub.reread_starts == 0; ++i) run(ui, 10);
         CHECK_EQ(g_stub.reread_starts, 1);
         CHECK_EQ(s.waiting(), true); CHECK_EQ(s.running(), false);
+        const int asks = g_stub.refresh_asks;
+        run(ui, 500);
+        CHECK_EQ(g_stub.refresh_asks, asks);   // the list ask is not sent again while the read runs
+        CHECK_EQ(g_stub.reread_starts, 1);
         g_stub.reread_st.state = RS::Done;
         run(ui, 50);
         CHECK_EQ(s.waiting(), false); CHECK_EQ(s.running(), true);
@@ -1826,8 +1830,48 @@ void test_start_reads_the_vid_first() {
     }
 }
 
+// 2026-12-12 at session level: the charger test's card (list A, tagged with the charger's id), then PD Spec on list B of the same lane:
+// one warning, the run saved to that card with its run file, and the next START (and a chained one) goes on without a warning.
+void test_another_list_joins_the_charger_tests_card() {
+    const std::uint8_t pps = 1u << int(sc::Family::Pps);
+    std::array<std::uint16_t, 8> nums{};
+    fixture(); stub_cards_reset(); set_known_charger(); g_now = 1000;
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    s.set_cable(sc::kPickOff);
+    const report_card::ListTag a = live_list(report_card::kClsPlain);
+    report_card::Card c;
+    c.id = live_card_identity(); c.id.list = &a; c.num_pdos = 4; c.spec_rev = 2;
+    CHECK_EQ(c.id.sid != 0, true);
+    c.group[0] = {report_card::GV::Pass, 9000, 0, 0};
+    CHECK_EQ(int(report_card::hw::put(c)), int(report_card::Err::Ok));
+    run(ui, 200);   // the idle poll writes its list tag
+    set_20v(2250);  // list B: 20 V at 2.25 A
+    CHECK_EQ(int(s.start_waiting(pps, g_now)), int(sc::StartResult::Ok));
+    CHECK_EQ(s.list_held(), true);   // a list the card never ran on
+    s.list_continue(g_now);
+    for (int i = 0; i < 400 && s.running(); i++) run(ui, 200);
+    run(ui, 600);
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::Saved));   // the run file too: the card has its charger test
+    CHECK_EQ(s.card_no(), c.card_no);
+    CHECK_EQ(report_card::hw::all_numbers(nums), 1u);
+    std::uint32_t sid = 0; report_card::ListTag t;
+    CHECK_EQ(report_card::hw::list_of(c.card_no, sid, t), true);
+    CHECK_EQ(t.same_list(a), true);   // the card keeps the charger test's list
+    CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));   // PD Spec ran on this list: no warning
+    CHECK_EQ(s.list_held(), false);
+    CHECK_EQ(s.running(), true);
+    s.cancel(); finish(ui);
+    CHECK_EQ(int(s.start_chained(g_now, sc::kPickOff, c.card_no)), int(sc::StartResult::Ok));
+    run(ui, 400);
+    CHECK_EQ(int(s.chain_out()) != int(PdSpecSession::kChainCancelled), true);
+    CHECK_EQ(s.list_held(), false);
+    s.cancel(); finish(ui);
+}
+
 int main() {
     test_start_reads_the_vid_first();
+    test_another_list_joins_the_charger_tests_card();
     test_warm_start_real_rd_off_gap();
     test_warm_start_asks_the_cable_gated_list();
     test_warm_start_gap_fallback_hard_reset();
