@@ -27,6 +27,8 @@
 #include "k2/core/hot.h"
 #include "k2/core/scratch.hpp"
 #include "k2/core/version.hpp"
+#include "k2/chargertest/charger_test.hpp"
+#include "k2/chargertest/result_layout.hpp"
 #include "k2/core/zw_test.hpp"
 #include "k2/drivers/adc_calc.hpp"
 #include "k2/drivers/buttons.hpp"
@@ -59,12 +61,24 @@
 
 #if defined(__arm__) && !defined(__unix__)
 #include "k2/core/fs.hpp"
+#include "k2/core/main_loop.hpp"
+#include "k2/core/trace_stream.hpp"
 #include "k2/drivers/adc.hpp"
 #include "k2/drivers/fs_flash.hpp"
+#include "k2/drivers/i2c.hpp"
 #include "k2/drivers/power_monitor.hpp"
+#include "k2/drivers/regs.hpp"
 #include "k2/drivers/systick.hpp"
+#include "k2/pd/pdtrace.hpp"
+#include "k2/ui/ui.hpp"
 #include "tusb.h"
-#define K2_SELFTEST_TUFIFO 1   // the device-only checks: tu_fifo, systick, ina_read, adc_poll, lfs_read (the host links none)
+extern "C" std::uint32_t k2_stack_free_bytes();   // startup.cpp: the PSP stack's unpainted bytes (the heartbeat's stack_free)
+extern std::uint32_t _eguard;                      // link.ld: the PSP stack's low end (above its guard)
+namespace k2::mainloop::detail {
+extern Context* g_ctx;                             // main_loop.cpp: the running loop's context (the Ui the paint check restores)
+}  // namespace k2::mainloop::detail
+// The device-only checks: tu_fifo, systick and the hardware reads (ina_read ... lcd_paint); the host links none of them.
+#define K2_SELFTEST_TUFIFO 1
 #else
 #define K2_SELFTEST_TUFIFO 0
 #endif
@@ -947,8 +961,8 @@ K2_ST_BODY("02_pd_codec") bool check_pd_codec(Out& o) {
 }
 
 // PD sink planning: Request decisions over a SourceCaps, RDO encoders, lookup and the Sink Capabilities Extended block.
-// The pd_sink rig built in the arena with every constructor inlined here (flatten): the shipping image builds its one Sink
-// in place, so it has no out-of-line Sink constructor for this to call.
+// The pd_sink rig (and the result_rows grid) built in the arena with every constructor inlined here (flatten): the shipping
+// image builds its one Sink in place and inlines the grid's constructor, so it has no out-of-line constructor for this to call.
 // Out of line and outside the slack (its section is cold): the constructors are setup, not the code the check times.
 template <class R>
 [[gnu::noinline, gnu::flatten]] K2_ST_COLD("pd_sink_rig") R& make_rig() {
@@ -1160,6 +1174,80 @@ K2_ST_BODY("12_buttons") bool check_buttons(Out& o) {
     return ok;
 }
 
+// result_rows: result_layout::row_tokens, the Results grid's row builder (the charger-test page calls it for every row it paints),
+// over a canned compact grid: the PD row of a 5-level fixed + 2-APDO PPS charger (test_result_layout's baseus fixture, its PD
+// steps), an FCP legacy row, a folded "Skipped" row and a header. build_compact, which makes the grid from the steps, ships
+// only as a clone bound to its callers (.constprop), so the grid is written here as build_compact writes it for these steps.
+// The sum hashes the fields (label, tones, each token's text, tone, chip, kind, level), not the struct bytes: no padding in it.
+namespace rl_fixture {
+using A = charger_test::Algorithm;
+using V = charger_test::Verdict;
+using G = charger_test::Group;
+constexpr charger_test::Step step(A a, unsigned mv, V v, std::uint8_t pos = 0, std::uint32_t pdo = 0,
+                                  charger_test::Reason r = charger_test::Reason::None) {
+    charger_test::Step s;
+    s.group = a == A::Qc2 ? G::Qc2 : a == A::Qc3 ? G::Qc3 : a == A::Fcp ? G::Fcp : G::Pd;   // charger_test::group(), for these
+    s.algorithm = a;
+    s.pos = pos;
+    s.mv = static_cast<std::uint16_t>(mv);
+    s.verdict = v;
+    s.reason = r;
+    s.pdo = pdo;
+    return s;
+}
+constexpr charger_test::Step kSteps[] = {
+    step(A::Pd3Fixed, 5000, V::Pass, 1, 167874860u),   step(A::Pd3Fixed, 9000, V::Pass, 2, 184620u),
+    step(A::Pd3Fixed, 12000, V::Fail, 3, 246060u),     step(A::Pd3Fixed, 15000, V::Pass, 4, 307500u),
+    step(A::Pd3Fixed, 20000, V::Skip, 5, 409935u, charger_test::Reason::CableLimit),
+    step(A::Pps, 5000, V::Pass, 6, 3235656292u),       step(A::Pps, 8000, V::Fail, 6, 3235656292u),
+    step(A::Pps, 11000, V::Pass, 6, 3235656292u),      step(A::Pps, 5000, V::Pass, 7, 3248763456u),
+    step(A::Pps, 21000, V::Pass, 7, 3248763456u),
+    step(A::Qc2, 5000, V::Skip, 0, 0, charger_test::Reason::PdActive),
+    step(A::Qc3, 5000, V::Skip, 0, 0, charger_test::Reason::PdActive),
+    step(A::Fcp, 5000, V::Pass),                       step(A::Fcp, 9000, V::Fail),
+};
+}  // namespace rl_fixture
+
+K2_ST_COLD("result_rows") bool check_result_rows(Out& o) {
+    namespace rl = result_layout;
+    using rl_fixture::A;
+    if (scratch::held()) return false;
+    const scratch::Lease lease("selftest");
+    struct Rig {
+        rl::CompactGrid g;
+        rl::RowTokens rt;
+    };
+    static_assert(sizeof(Rig) <= scratch::kSize, "the grid and one row's tokens fit the arena");
+    Rig& r = make_rig<Rig>();   // the grid's constructor ships inlined only: built in the flattened helper
+    r.g.rows[0] = {rl::CompactKind::Header, static_cast<std::uint8_t>(rl::Section::UsbPd), 0, 0, 0};
+    r.g.rows[1] = {rl::CompactKind::Pd, 0, 0, 0, 0};
+    r.g.rows[2] = {rl::CompactKind::Header, static_cast<std::uint8_t>(rl::Section::Huawei), 0, 0, 0};
+    r.g.rows[3] = {rl::CompactKind::Legacy, static_cast<std::uint8_t>(A::Fcp), 0, 0, 0};
+    r.g.rows[4] = {rl::CompactKind::Collapsed, static_cast<std::uint8_t>(rl::Tone::Caution), 1, 0, 0};
+    r.g.collapsed_masks[1] = charger_test::bit(A::Qc2) | charger_test::bit(A::Qc3);
+    r.g.row_count = 5;
+    const std::span<const charger_test::Step> steps(rl_fixture::kSteps);
+    std::uint32_t acc = kFnvBasis;
+    bool ok = true;
+    for (std::size_t row = 0; row < r.g.row_count; ++row) {
+        opaque(&rl::row_tokens)(r.g, row, steps, ctsweep::View{}, r.rt);
+        acc = fnv_step(acc, (static_cast<std::uint32_t>(r.rt.count) << 8) | static_cast<std::uint32_t>(r.rt.label_tone) |
+                                (r.rt.label_sweep ? 0x10000u : 0u));
+        for (const char* p = r.rt.label; *p; ++p) acc = fnv_step(acc, static_cast<std::uint8_t>(*p));
+        for (std::size_t k = 0; k < r.rt.count; ++k) {
+            const rl::Token& t = r.rt.toks[k];
+            for (const char* p = t.text; *p; ++p) acc = fnv_step(acc, static_cast<std::uint8_t>(*p));
+            acc = fnv_step(acc, static_cast<std::uint32_t>(t.tone) | (t.chip ? 0x100u : 0u) | (t.glue ? 0x200u : 0u) |
+                                    (t.epr ? 0x400u : 0u) | (static_cast<std::uint32_t>(t.kind) << 12) |
+                                    (static_cast<std::uint32_t>(t.sweep) << 16) | (static_cast<std::uint32_t>(t.mv) << 20));
+        }
+        ok = ok && (row == 0 || row == 2 || r.rt.count > 0);   // every non-header row says something
+    }
+    touch(o, &rl::row_tokens);
+    o.crc = acc;
+    return ok;
+}
+
 #if K2_SELFTEST_TUFIFO
 // ---------------------------------------------------------------------------------------------------------------------
 // Hardware reads (class io: the bus sets the time, so the gate judges their placement, zw, not their cycles). Reads only: no
@@ -1199,6 +1287,82 @@ K2_ST_COLD("lfs_read") bool check_lfs_read(Out& o) {
     touch_member(o, &fs::Fs::read_file);
     o.crc = fnv_step(fnv_step(kFnvBasis, static_cast<std::uint32_t>(e)), static_cast<std::uint32_t>(n));
     return (e == fs::Err::Ok && n > 0) || e == fs::Err::NotFound;
+}
+
+// stack_free: k2_stack_free_bytes(), the heartbeat's stack watermark: a scan of the PSP stack's painted words from its low end.
+// Invariants: a whole number of words, more than none, and no more than lies below this frame. Its cycles follow the watermark
+// (the scan stops at the first used word), so they change with what ran before: class io (zw judged, cycles info).
+K2_ST_COLD("stack_free") bool check_stack_free(Out& o) {
+    const std::uint32_t free = opaque(&k2_stack_free_bytes)();
+    std::uint32_t sp;
+    __asm volatile("mov %0, sp" : "=r"(sp));
+    const std::uint32_t below = sp - static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(&_eguard));
+    touch(o, &k2_stack_free_bytes);
+    o.crc = free;
+    return free > 0 && free % 4u == 0 && free <= below;
+}
+
+// trace_body: trace_stream::Streamer::next_body over the live PD trace ring (pdtrace::live_ring(), read only), from the oldest
+// record to the head: the Start body, then Data bodies of up to two records each, as the CDC and HID trace streams send them.
+// IRQs are masked, so the ring holds still; the Data bodies must carry exactly the ring's bytes. seal_frame (the CRC framing)
+// ships only as a clone bound to its caller (.constprop) and is not called. The ring's fill sets the cycles: class io. The sum
+// is the record count.
+K2_ST_COLD("trace_body") bool check_trace_body(Out& o) {
+    constexpr std::size_t kChunk = trace_stream::kChunk;
+    const auto next = opaque_m(&trace_stream::Streamer::next_body<pdtrace::kRingBytes>);
+    const pdtrace::Ring<pdtrace::kRingBytes>& ring = pdtrace::live_ring();
+    trace_stream::Streamer s;
+    s.start(ring, true);
+    std::array<std::uint8_t, 4 + kChunk> pl{};
+    const std::uint32_t span = ring.head() - ring.tail();
+    std::uint32_t frames = 0, data = 0;
+    bool ok = true;
+    for (;;) {
+        const trace_stream::Streamer::Body b = (s.*next)(ring, pl.data(), kChunk);
+        if (b.len == 0) break;
+        if (frames == 0) ok = ok && b.kind == trace_stream::Kind::Start && b.len == 13;
+        else if (b.kind == trace_stream::Kind::Data) data += static_cast<std::uint32_t>(b.len - 4);
+        else ok = false;   // a Lost body: the ring moved under masked IRQs
+        if (++frames > pdtrace::kRingBytes / 4) { ok = false; break; }
+    }
+    touch_member(o, &trace_stream::Streamer::next_body<pdtrace::kRingBytes>);
+    o.crc = s.stats().records;
+    return ok && frames > 0 && data == span;
+}
+
+// fusb_read: three register reads of the FUSB302 over its bit-banged I2C bus (i2c::read), with IRQs on as the main loop reads
+// it: DEVICE_ID twice (the driver's bus check: not 0, not 0xFF, the same twice) and STATUS0..1. None of them clears on a read
+// (the three interrupt registers do, and stay unread) and nothing is written. Bus-bound: class io.
+K2_ST_COLD("fusb_read") bool check_fusb_read(Out& o) {
+    constexpr std::uint8_t kFusb = 0x22, kDeviceId = 0x01, kStatus0 = 0x40;   // the chip's address, its two read-only registers
+    const auto rd = opaque(&i2c::read);
+    std::array<std::uint8_t, 1> id{}, again{};
+    std::array<std::uint8_t, 2> status{};
+    const bool got = rd(i2c::Bus::Fusb, kFusb, kDeviceId, id) && rd(i2c::Bus::Fusb, kFusb, kDeviceId, again) &&
+                     rd(i2c::Bus::Fusb, kFusb, kStatus0, status);
+    touch(o, &i2c::read);
+    o.crc = id[0];
+    return got && id[0] != 0 && id[0] != 0xFF && again[0] == id[0];
+}
+
+// lcd_paint: one full-panel lcd::fill_rect over SPI3 + DMA, then Ui::repaint(), which puts the current page back the way the
+// main loop paints it (lcd::stream_pixels / stream_fill, dma_wait). Runs with IRQs on: dma_wait serves USB and the idle hook
+// while the wire runs, and its stall timeout reads millis(). The screen flickers once. The time is the wire's (about 31 ms for
+// the fill at the 30 MHz SPI clock) plus ISRs and idle-hook rounds: class io, a placement guard (zw), never a cycle limit.
+K2_ST_COLD("lcd_paint") bool check_lcd_paint(Out& o) {
+    mainloop::Context* const ctx = mainloop::detail::g_ctx;
+    if (!ctx) return false;
+    opaque(&lcd::fill_rect)(0, 0, 240, 240, 0x0000u);
+    const auto repaint = opaque_m(&Ui::repaint);
+    (ctx->ui.*repaint)(systick::millis());
+    touch(o, &lcd::fill_rect);
+    touch(o, &lcd::stream_fill);
+    touch(o, &lcd::stream_pixels);
+    touch_member(o, &reg::Pin::set);
+    touch_member(o, &reg::Pin::clear);
+    touch_member(o, &Ui::repaint);
+    o.crc = fnv_step(kFnvBasis, 1u);
+    return true;
 }
 #endif
 
@@ -1499,6 +1663,7 @@ bool run_math(WriteFn write, void* ctx, Summary* out) {
         bool (*fn)(Out&);
         std::uint32_t gold;
         bool tol;
+        bool irq_on = false;   // runs with IRQs on (a check that waits on DMA and millis(): lcd_paint, fusb_read)
     };
     static constexpr Case kCases[] = {
         {"adc_calc", check_adc, 0x1706B4F5u, false},
@@ -1522,6 +1687,7 @@ bool run_math(WriteFn write, void* ctx, Summary* out) {
         {"fc_classify", check_fc_classify, 0x9000DB2Eu, false},
         {"ufcs_codec", check_ufcs_codec, 0xCDFA2E27u, false},
         {"fc_proto", check_fc_proto, 0xE9AB8120u, false},
+        {"result_rows", check_result_rows, 0x05E003CDu, false},
         {"rd_fast", check_rd_fast, 0x901113A5u, false},
         {"rd_slow", check_rd_slow, 0x901113A5u, false},
 #if K2_SELFTEST_TUFIFO
@@ -1533,6 +1699,10 @@ bool run_math(WriteFn write, void* ctx, Summary* out) {
         {"ina_read", check_ina_read, 0u, true},   // device only, io: reads the INA226 (invariants: the read answers)
         {"adc_poll", check_adc_poll, 0u, true},   // device only, io: averages the live ADC ring
         {"lfs_read", check_lfs_read, 0u, true},   // device only, io: reads a littlefs file (invariants: Ok or NotFound)
+        {"stack_free", check_stack_free, 0u, true},       // device only, io: the stack watermark scan (invariants)
+        {"trace_body", check_trace_body, 0u, true},       // device only, io: trace bodies of the live PD ring (invariants)
+        {"fusb_read", check_fusb_read, 0u, true, true},   // device only, io, IRQs on: FUSB302 ID and status reads
+        {"lcd_paint", check_lcd_paint, 0u, true, true},   // device only, io, IRQs on: a panel fill and the page repaint
 #endif
         {"ws_fast", check_ws_fast, 0x7B1CE946u, false},
         {"ws_slow", check_ws_slow, 0x7B1CE946u, false},   // bank 2 (.cold_probe sits at the end of .text)
@@ -1597,7 +1767,8 @@ bool run_math(WriteFn write, void* ctx, Summary* out) {
         Out res;
 #if defined(__arm__)
         std::uint32_t primask;
-        __asm volatile("mrs %0, primask\n cpsid i" : "=r"(primask)::"memory");
+        __asm volatile("mrs %0, primask" : "=r"(primask)::"memory");
+        if (!c.irq_on) __asm volatile("cpsid i" ::: "memory");
 #endif
         const std::uint32_t t0 = read_cycles();
         const bool ran = c.fn(res);
