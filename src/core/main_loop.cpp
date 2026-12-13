@@ -242,7 +242,7 @@ constexpr uint32_t kEraseQuietMs = 1000;
     mark(Stage::RdComeback);
     k2::rdcomeback::poll();                 // the Rd intent marker (/rd.rec) in step with the session, written on a quiet link
     mark(Stage::Handback);
-    // The hand-back: automatic on the inline latch's edge, or the remote's lab arm (k2/core/handback.hpp).
+    // The hand-back: automatic while the inline latch holds, or the remote's lab arm (k2/core/handback.hpp).
     if (k2::handback::poll(now, c.ui.ports_busy()) == k2::handback::Note::HandedBack) c.ui.note_handback(now);
     c.ui.set_replug_hint(k2::handback::replug_hint());
     mark(Stage::Rescan);

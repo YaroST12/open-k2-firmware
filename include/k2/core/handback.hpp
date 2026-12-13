@@ -22,12 +22,14 @@ namespace k2::handback {
 inline constexpr std::uint32_t kRecordWaitMs = 10000;   // the follower scrubs /rd.rec on the inline latch; past this the sequence gives up WITHOUT a reset
 inline constexpr std::uint32_t kResultMs = 60000;       // the [LINK] handback result line comes this long after the reset
 inline constexpr std::uint32_t kGoneMs = pd::kHandbackQuietMs;   // the inline latch off this long (and no driver silence) = a new attach
-inline constexpr std::uint32_t kBusyGraceMs = 2000;     // a run that owned the ports this recently still counts (the latch may end it first)
+inline constexpr std::uint32_t kBusyGraceMs = 2000;     // a run that owned the ports this recently still counts (it stops, then releases the line)
 
-// The automatic trigger: the inline latch's rising edge, once per far-sink attach, never while (or just after) a run
-// owns the ports. One attach = the latch on, through any flap shorter than kGoneMs (the reset's own VBUS gap, a
-// session bump), until it has been off for kGoneMs and the driver's silence (fusb302::handback_silent) is over. Edge only:
-// a latch refused at its edge (a run, no contract, a far Request) stays refused for that attach. The contract counts as
+// The automatic trigger: while the inline latch holds, the verdict is asked every pass and the hand-back fires the first
+// pass it is allowed, once per far-sink attach, never while (or within kBusyGraceMs after) a run owns the ports. A run the
+// latch stopped (charger test Reason::Inline, PD Spec Stop::Inline) thus hands back once it has stopped and released
+// (coordinator decision 2026-12-13), unless the far sink made its own Request meanwhile. One attach = the latch on,
+// through any flap shorter than kGoneMs (the reset's own VBUS gap, a session bump), until it has been off for kGoneMs
+// and the driver's silence (fusb302::handback_silent) is over. The contract counts as
 // owned when the K2 held it on the last pass before the latch: the driver drops its sink state on the latch itself
 // (downstream_edge), while the source still holds the contract.
 struct Gate {
@@ -36,8 +38,9 @@ struct Gate {
     std::uint32_t off_since = 0, busy_at = 0;
     bool busy_seen = false;
     bool owned_before = false;    // the K2 owned a contract on the last pass before the latch
+    pd::HandbackVerdict last = pd::HandbackVerdict::RefusedNotInline;
 
-    struct Edge { bool edge; pd::HandbackVerdict verdict; };
+    struct Edge { bool changed; pd::HandbackVerdict verdict; };   // changed: a new verdict this pass (the binder logs it)
     // One pass. f.inline_mode = the latch now; f.charger_test_busy = a run owns the ports now; f.handback_done is ours.
     // `silent` = the driver still keeps the hand-back's silence (fusb302::handback_silent).
     Edge tick(std::uint32_t now, pd::HandbackFacts f, bool silent = false) {
@@ -48,13 +51,16 @@ struct Gate {
             prev_inline = false;
             owned_before = f.contract_owned;
             if (handed && !silent && now - off_since >= kGoneMs) handed = false;
-            return {false, pd::HandbackVerdict::RefusedNotInline};
+            last = pd::HandbackVerdict::RefusedNotInline;
+            return {false, last};
         }
-        const bool edge = !prev_inline;
         prev_inline = true;
         f.contract_owned = f.contract_owned || owned_before;
         f.handback_done = handed;
-        return {edge, pd::handback_verdict(f, true)};
+        const pd::HandbackVerdict v = pd::handback_verdict(f, true);
+        const bool changed = v != last;
+        last = v;
+        return {changed, v};
     }
     void mark() { handed = true; }
 };
@@ -104,7 +110,7 @@ struct Seq {
     }
 };
 
-// Firmware binder (src/core/handback.cpp), polled from the main loop. Armed by the Gate on the inline latch's edge, or
+// Firmware binder (src/core/handback.cpp), polled from the main loop. Armed by the Gate while the inline latch holds, or
 // by the remote `pd handback --confirm` (Cmd::PdHandback) after pd::handback_verdict allowed it.
 enum class Note : std::uint8_t { None, HandedBack };   // HandedBack: the Hard Reset went out (the Ui shows its toast)
 void arm(std::uint32_t now);

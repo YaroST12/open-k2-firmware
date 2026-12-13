@@ -993,12 +993,13 @@ and the hardware check). A row leaves this list when its fix is merged and the h
     (truth table, step order, dispatch, driver-level reset-on-the-chip, CLI). Step 0 hardware check (hand back once,
     watch the phone 60 s) still owed to the k2-hw pass.
   - ~~Phase 2, tester UI (countdown notice, OK / Back)~~ replaced by the automatic hand-back (user decision 2026-12-13:
-    "it's fine if we hard reset and go silent"). On the inline latch's rising edge, when `pd::handback_verdict` allows
-    it (contract owned + inline, no far Request this attach, first hand-back this attach), the K2 runs the phase-1
-    sequence with no prompt, then stays silent for the rest of the attach. Never while a run owns the ports
-    (`Ui::ports_busy`: charger test, PD Spec, PD Stress, twin proof, loop probe, FC release) or within 2 s after one:
-    those runs end on the latch as before (charger test `Reason::Inline`, PD Spec `Stop::Inline`) and leave the
-    contract where it is. Edge only: a latch refused at its edge stays refused for that attach. The contract counts when the K2 held it on the
+    "it's fine if we hard reset and go silent"). While the inline latch holds, the verdict is asked every pass; the first
+    pass `pd::handback_verdict` allows it (contract owned + inline, no far Request this attach, first hand-back this
+    attach), the K2 runs the phase-1 sequence with no prompt, then stays silent for the rest of the attach. Never while
+    a run owns the ports (`Ui::ports_busy`: charger test, PD Spec, PD Stress, twin proof, loop probe, FC release) or
+    within 2 s after one. A run the latch stops (charger test `Reason::Inline`, PD Spec `Stop::Inline`, as before)
+    is handed back once it has stopped and released, unless the far sink made its own Request meanwhile (level, not
+    edge: coordinator decision 2026-12-13). The contract counts when the K2 held it on the
     pass before the latch: the driver drops its sink state on the latch itself (`downstream_edge`), so the phase-1 lab
     command read "no contract owned" after every latch until now. Silence: after the reset the driver counts as downstream
     (`fusb302::handback_silence`: no Rd, no self-hold, no Request, tools refused) until a detach at least 5 s after the
@@ -1010,7 +1011,8 @@ and the hardware check). A row leaves this list when its fix is merged and the h
     reset's VBUS gap and comes back as a passive plain boot: no toast, no result line, no hint. The lab command arms
     the same sequence early, or refuses "already handed back this attach". Done in bbc1a2cd, not verified on hardware.
     Host-tested (`tests/test_handback.cpp`: fires once on the latch with a contract; not with no contract, a far
-    Request, a second latch in the same attach, or during or just after a run; record gone before the reset; 10 s
+    Request, a second latch in the same attach, or during or just after a run; exactly one after a run the latch
+    stopped, none if the far sink asked meanwhile; record gone before the reset; 10 s
     record-wait and a far sink leaving abort without a reset; the contract held just before the latch; the replug hint),
     `tests/test_fusb302_scan.cpp` (`test_handback_silence_keeps_the_pin_off_until_a_real_detach`),
     `tests/test_ui_connection_page.cpp` (`test_replug_hint_on_the_sink_slice`).
@@ -1021,7 +1023,7 @@ and the hardware check). A row leaves this list when its fix is merged and the h
     its own contract (`pd_trace.py dump`: its Request above 5 V), or with HID power the toast, the result line and
     the replug hint show; no further K2 TX for the attach. HID-less: the K2 comes back as a passive plain boot
     (`pin=0,0,0,0`, no marker). Repeat with a charger test running when the phone is plugged: the run ends on the
-    latch, no reset.
+    latch, then exactly one hand-back about 2 s after it stopped (none if the phone made its own Request).
 - **Home footer shows "PD 0V5.82A" for a sniffed PPS contract when the K2 missed the caps** (2026-11-10,
   05b1703): fixed in 27255b3 (red tests in 39ca0e4), hardware check
   pending. The K2 booted ~1 s after VBUS returned, so the Baseus's

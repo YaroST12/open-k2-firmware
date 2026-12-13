@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // The hand-back binder: the pure Gate and Seq (include/k2/core/handback.hpp) over the volume, the FUSB302 and the main
-// loop. Armed automatically on the inline latch's edge (user decision 2026-12-13: the one inline TX the K2 makes on its
+// loop. Armed automatically while the inline latch holds (user decision 2026-12-13: the one inline TX the K2 makes on its
 // own) or by the remote `pd handback --confirm` (Cmd::PdHandback, src/core/remote.cpp); never from the shell or a run.
 #include "k2/core/handback.hpp"
 #include "k2/core/log.hpp"
@@ -35,11 +35,10 @@ Note poll(std::uint32_t now, bool ports_busy) {
     const pd::HandbackFacts f = facts(ports_busy);
     const Gate::Edge e = g_gate.tick(now, f, fusb302::handback_silent());
     if (!g_gate.handed) g_seq.replug_hint = false;   // the far sink left: its hint goes with it
-    if (e.edge) {
+    if (e.changed)   // one line per new verdict while latched, not per pass
         K2LOG("[LINK] handback auto: verdict=%s (busy=%d contract=%d far_req=%d done=%d)\n", pd::handback_verdict_name(e.verdict),
               int(f.charger_test_busy), int(f.contract_owned), int(f.far_request_seen), int(g_gate.handed));
-        if (e.verdict == pd::HandbackVerdict::Allowed) arm(now);
-    }
+    if (e.verdict == pd::HandbackVerdict::Allowed) arm(now);   // level: the first pass it is allowed (then RefusedAgain)
     if (g_seq.step == Step::Idle && !g_seq.replug_hint) return Note::None;
     const bool present = g_seq.step == Step::WaitRecord && fs::instance().exists(rdintent::kPath);
     const pd::Contract& c = fusb302::contract();

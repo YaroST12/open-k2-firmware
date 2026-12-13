@@ -245,7 +245,7 @@ constexpr AttachStep attach_step(bool caps_valid, std::uint8_t num_pdos) {
 // The hand-back (ROADMAP 2026-11-10 "An inline latch leaves the far sink on Type-C current"): hand the contract back
 // with ONE Hard Reset - allowed only when the K2 owns an explicit contract (self-hold, a request) while a sink is
 // latched inline, the far sink sent no Request of its own this attach, and no hand-back was done this attach yet;
-// refused while a run owns the link. Automatic on the inline latch's edge (k2::handback::Gate, confirm implied; user
+// refused while a run owns the link. Automatic while the inline latch holds (k2::handback::Gate, confirm implied; user
 // decision 2026-12-13); the lab `k2_remote.py pd handback --confirm` asks the same table with --confirm required.
 // After the hand-back's Hard Reset the K2 stays silent (no Rd, no self-hold, no Request) until a detach this long after the
 // reset: the reset's own VBUS gap (~1.5 s) is no detach. Also how long the inline latch must stay off for a new attach.
