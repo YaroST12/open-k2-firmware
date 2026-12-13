@@ -127,6 +127,12 @@ RESOLVE = [
     (r"k2::ChargerTestSession::poll", r"k2::fs::.*cb_(read|prog|erase|sync)\(", ("lfs",)),
     (r"k2::fs::.*cb_(read|prog|erase|sync)\(", r"k2::fs::BlockDevice::(read|prog|erase)\(", ("flash",)),
     (r"k2::systick::tick\(", r"k2::load::.*tick_hook", ("hook",)),
+    # The tier-0 ISR callbacks of the SuperVOOC trigger: the D+/D- edge hook (dpsniff::hook_listen) and the one-shot
+    # timer's handler (oneshot::arm_us). Unresolved, the EXTI and TMR7 chains (and so the MSP need) were a lower bound.
+    (r"k2::dpsniff::isr_body\(", r"k2::svooc_trig::.*on_edge\(", ("hook",)),
+    (r"^TMR7_GLOBAL_IRQHandler$|k2::oneshot::isr_body\(", r"k2::svooc_trig::.*on_timer\(", ("hook",)),
+    # TinyUSB's SOF dispatch to a class driver's sof(): only the audio class has one, and it is off (tusb_config.h).
+    (r"^dcd_event_handler", r"(?!)", ("hook", "*empty")),
     # The loop's Context hooks (main.cpp fills them): reboot (the OK + Back chord from Ui::tick, REBOOT) and DFU.
     (r"k2::mainloop::", r"(^|::)(reboot_now|dfu_now)\(", ("hook",)),
     (r"k2::systick::delay_ms\(", r"k2::boottrace\w*::.*poll|^k2::mainloop::.*wait_hook\(", ("hook",)),
