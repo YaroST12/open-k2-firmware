@@ -389,6 +389,11 @@ test("pdspec: the caps split by revision is the engine's (caps_families.tsv, wri
   const g = P.pdSpecCapsFamilies([order(0x33), pps("fail")], { revision: 0x33, families: 0 });
   assert.deepEqual(g.map((x) => x.fail), [0, 0, 0, 0, 0, 1]);
   assert.deepEqual([g[5].worst.text, g.every((x) => x.selected)], ["no SPR AVS", true]);
+  // a fail and notes of other revisions in one cell (Baseus 65W strip, cable off): R3.0's worst is its own finding (tests/test_pd_spec.py)
+  const h = P.pdSpecCapsFamilies([{ key: "pdo_order", label: "PDO order", unit: "count", verdict: "pass", worst: 0, lo: 48, b: 0, n: 1 },
+    { key: "pdp_pps", label: "PPS per PDP", unit: "count", verdict: "fail", worst: 800, lo: 9537, b: 20 }], { revision: 0x30, families: 0x9F00 });
+  assert.deepEqual(h.map((x) => [x.fail, x.notes]), [[0, 0], [0, 1], [1, 0], [0, 0], [0, 1], [0, 0]]);
+  assert.equal(h[2].worst.text, "no 20V Prog");
 });
 
 test("pdspec: the family, cable and tool tables are the firmware's own", () => {
