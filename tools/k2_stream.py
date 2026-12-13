@@ -7,11 +7,11 @@ The firmware pushes log entries, PD black box records, power/CC samples, charger
 a heartbeat down the CDC shell as framed records (include/k2/core/dbg_stream.hpp). The CDC port needs no
 device lock, so this runs next to ct_start.py and k2_remote.py (they use the HID link).
 
-  k2_stream.py record --out runs/NAME [--kinds all|log,trace,power=50,run] [--old] [--seconds N]
+  k2_stream.py record --out runs/<name> [--kinds all|log,trace,power=50,run] [--old] [--seconds N]
                       [--until-run-end] [--port /dev/serial/by-id/usb-...-ifNN] [--echo run,log,gap | --quiet]
                       [--reconnect-wait S] [--silence S]
-  k2_stream.py view runs/NAME [--kind run,log] [--grep REGEX] [--from MS] [--to MS] [--wall] [--summary]
-  k2_stream.py replies runs/NAME [--limit-ms 10] [--ignore TEXT] [--json]
+  k2_stream.py view runs/<name> [--kind run,log] [--grep REGEX] [--from MS] [--to MS] [--wall] [--summary]
+  k2_stream.py replies runs/<name> [--limit-ms 10] [--ignore TEXT] [--json]
 
 `record` writes one folder: one jsonl per kind (trace, log, power, run, beat, gaps, boot), trace.raw
 (`pd_trace.py decode` reads it), meta.json (firmware hash, mapping of the K2 clock to wall time, the
@@ -20,7 +20,7 @@ time in ms since the K2 booted). A flash, reboot or replug mid-recording is foll
 rows (with the new boot's index and reset cause) mark the gap and the recording goes on in the same files. `view` rebuilds that timeline from the jsonl files and filters it.
 Every timeline line starts with the time and the kind, so grep works:
 
-    grep -E ' RUN | GAP ' runs/NAME/timeline.txt
+    grep -E ' RUN | GAP ' runs/<name>/timeline.txt
 """
 import argparse
 import json
@@ -841,7 +841,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("record", help="stream everything from the CDC shell into a session folder")
-    r.add_argument("--out", required=True, help="session folder, e.g. runs/ct-2026-11-07")
+    r.add_argument("--out", required=True, help="session folder, e.g. runs/ct-<name>")
     r.add_argument("--port", default=None,
                    help="the K2 debug shell (default: the /dev/serial/by-id entry of the Open-K2 Logger's CDC "
                         "interface, else " + FALLBACK_PORT + "); after a link loss the by-id entry is tried first, "

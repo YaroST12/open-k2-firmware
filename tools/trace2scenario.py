@@ -344,9 +344,7 @@ def build(rec: Path, template: Path | None, name: str):
 
 
 def short(p: Path) -> str:
-    s = str(p.resolve())
-    i = s.rfind("/runs/")
-    return s[i + 1:] if i >= 0 else p.name
+    return p.resolve().name   # the folder's base name: runs/ is local, its paths mean nothing in the tree
 
 
 def main(argv=None):

@@ -1,5 +1,5 @@
 {
- "generator": "runs/web-report/gen_transcap_golden.py",
+ "generator": "gen_transcap_golden.py",
  "streams": [
   {
    "name": "ramp_300_markers",

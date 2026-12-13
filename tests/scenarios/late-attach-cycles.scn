@@ -1,6 +1,6 @@
 scenario 1
 name late-attach-cycles
-recording runs/2026-11-11-late-attach/cycles fw v1.0-519-g6cbb12bf
+recording cycles fw v1.0-519-g6cbb12bf
 mode inline
 # vbus <t_ms> <mV>: linear between points
 vbus 162298.000 0

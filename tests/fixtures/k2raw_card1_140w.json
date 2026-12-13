@@ -1,5 +1,5 @@
 {
- "about": "The K2's CARDS / PD_SPEC answers for card 1 (Baseus 140W, a Deep run, 1.4.2-237), read 2026-12-09 (runs/issue-form2/fetch.py, read-only); key cmd:request hex",
+ "about": "The K2's CARDS / PD_SPEC answers for card 1 (Baseus 140W, a Deep run, 1.4.2-237), read 2026-12-09 (fetch.py, read-only); key cmd:request hex",
  "no": 1,
  "answers": {
   "98:01010000": {
