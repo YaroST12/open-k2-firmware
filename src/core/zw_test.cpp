@@ -240,6 +240,13 @@ void alias_scan(std::span<char> line, const auto& out) {
             if (++ranges <= 12) out(fmt::format(line, "zwalias answers: %08X..%08X\r\n", unsigned(first << 20), unsigned((mb << 20) - 1)));
         }
     }
+    // What the answering blocks past the flash return (the scan above only tells fault from no fault).
+    static constexpr std::uint32_t kPeek[] = {0x08100000u, 0x08400000u, 0x08400100u, 0x08800000u, 0x10000000u, 0x18000000u,
+                                              0x1FFF0000u, 0x1FFFB000u, 0x1FFFF800u};
+    for (const std::uint32_t a : kPeek) {
+        const std::uint32_t v = guarded_read(a, cfsr), w = guarded_read(a + 4, cfsr);
+        out(fmt::format(line, "zwalias peek %08X: %08X %08X bfsr=%02X\r\n", unsigned(a), unsigned(v), unsigned(w), unsigned(cfsr >> 8)));
+    }
     std::uint32_t c0 = 0, c8 = 0;
     const std::uint32_t v0 = guarded_read(0, c0), v8 = guarded_read(0x08000000u, c8);
     out(fmt::format(line, "zwalias 0x00000000=%08X (bfsr %02X) 0x08000000=%08X ranges=%u\r\n", unsigned(v0), unsigned(c0 >> 8),

@@ -1,10 +1,11 @@
 # K2 memory system: measured facts (AT32F403A)
 
 Question: is moving the SRAM/window split from 96 KB RAM + 256 KB zero-wait window to 224 KB + 128 KB worth it?
-Answer (measured 2026-12-13): the window size is not what limits speed today; placement is. A 128 KB window filled
-from a whole-run profile painted 5 % faster than today's hand-curated 256 KB block, with equal PD timing and charger-test
-verdicts. Force-keeping whole PD and FC modules in that 128 KB instead cost 9.5 %. The split itself still means an
-option-byte rewrite on a part whose flash access protection is on. Recommendation and plan at the end.
+Decision (user, 2026-12-13): the split stays at 96 KB RAM + 256 KB window; no option byte is ever written (option
+bytes below). The study's answer for that window: placement, not size, limits speed today. A 128 KB window filled from a
+whole-run profile painted 5 % faster than today's hand-curated 256 KB block, with equal PD timing and charger-test
+verdicts. Force-keeping whole PD and FC modules in that 128 KB cost 9.5 % instead. The plan is C: narrow deadline pins,
+then today's 256 KB filled by the profile ranking (end of this document).
 
 Study k2/hw-zw-study. Every number below was measured on the K2 unless marked otherwise; core clock 240 MHz, so
 1 us = 240 cycles (DWT cycle counter). Run directories are in the main checkout's `runs/`.
@@ -68,6 +69,9 @@ register's bit 1 is set: flash access protection is on. Every other byte of the 
 part runs the 96 KB SRAM + 256 KB window split (the probe above), so the extended option byte is in its erased state.
 Changing it means erasing and reprogramming this block, which also holds the protection byte.
 
+Decision (user, 2026-12-13): the split is not changed and no option byte is written, ever. Rewriting the block with flash
+access protection on is too risky for what the RAM would buy. No option byte was written in this study.
+
 ## Wait states (2026-12-13, `runs/2026-12-12-hwstudy/probe/selftest.txt`)
 
 Build 1.4.2-686-21c64b01, `K2_SELFTEST=1 K2_PDSPEC=0 K2_SCREENSHOT=0 EXTRA_CFLAGS=-DK2_SELFTEST_COLD=1` (on main a
@@ -113,7 +117,10 @@ bank 1 and bank 2.
 
 The code region was scanned with fault-proof reads: one per 1 MB block, plus an SRAM marker word looked up through every
 64 KB base. Only 0x00000000..0x000FFFFF (the boot alias of flash: 0x0 reads 0x20000660, the same as 0x08000000),
-0x08000000..0x080FFFFF and 0x08400000..0x1FFFFFFF answer. The marker shows through no base: SRAM has no alias in the
+0x08000000..0x080FFFFF and 0x08400000..0x1FFFFFFF answer. That scan logged only fault or no fault, not the values,
+so nothing is known yet about what 0x08400000..0x1FFFFFFF returns (zeros, a pattern, a mirror). Do not treat it as
+memory; the probe now also prints the words at nine fixed points of the range (K2_ZWTEST, `zwalias peek`
+lines) for the next run. The marker shows through no base: SRAM has no alias in the
 code region, so SRAM code always fetches over the system bus. A remap selected at reset by the boot pins was not
 tested.
 
@@ -188,42 +195,54 @@ medium charger test, and the full PD Spec (`pd_spec.py run --families all --cabl
   pushes the paint code out of a 128 KB window. Its PD timing is no better than B2's, because the PD paths that run were
   already sampled and kept.
 
-**Not covered by this A/B:** SVOOC trigger (no VOOC charger), EPR keep-alive and EPR AVS (the UGREEN has no EPR), PD
-Stress (off in the default build), inline sniffing (dpsniff), and Black Box/QR Share. B2 demotes 47 KB of
-latency-class code from today's hot block (`runs/hw-zw-study/latency.py`): fusb302 8.8 + 5.3 KB, fc::Engine 8.0 KB,
-pd_sink 4.3 KB, dpsniff 3.4 KB, pd_engine 2.3 KB, ufcs 2.1 KB, tud_task 2.0 KB, pd::Sink/Limiter/Link 4.2 KB, pdtrace
-1.5 KB. The parts of that code that ran in this workload were sampled and kept. The rest is rare paths, and their
-deadlines need a check before any plan demotes them.
+### Not yet exercised
 
-### Latency pins (code kept for a deadline, not for heat)
+What B2 demoted was only checked on paths this workload ran. Each item below needs its hardware check on a ranked build
+(C, or B4 if a 128 KB layout is ever tried again) before ranked placement ships.
 
-Any profile-driven plan, at 256 KB or 128 KB, must pin these by name (`zw_plan.py --force`). Sizes are from today's
-build.
+| Path | Why untested | Check |
+| :--- | :--- | :--- |
+| SVOOC trigger (`svooc_trig`, 4.5 KB) | no VOOC charger in the run | SVOOC detection run on the OnePlus 120W (detection only, per the VOOC rule), compared with A |
+| EPR keep-alive, EPR AVS | the UGREEN has no EPR | PD Spec with EPR families on the Baseus 140W: `epr_keepalive` and the eavs rows, A vs ranked |
+| PD Stress | off in the default build | `K2_PDSTRESS=1` build of each layout, one stress run, penalty score and reboot count A vs ranked |
+| Inline sniffing (dpsniff) | no inline device | inline capture of one phone negotiation, message count and drops A vs ranked |
+| QR Share, Black Box download | not in the page loop | one share and one download, paint and loop peak |
+| UFCS, QC, FCP, SCP, AFC | ran (all verdicts equal), but only on one charger | a second FC charger, charger-test verdicts |
 
-| Path | Deadline | Code | Bytes |
-| :--- | :--- | :--- | ---: |
-| PD RX/TX and FUSB302 alert, Hard Reset | GoodCRC is the FUSB302's own (auto-CRC); Request within about 25 ms of Source_Capabilities | the tier-0 closure (already kept) + the K2_HOT parts of fusb302, pd_sink and pd_engine, `pd::Sink` | 26 000 |
-| SVOOC trigger | sub-millisecond bit timing | `svooc_trig` | 4 472 |
-| UFCS, QC/AFC/FCP handshakes, the FC trigger | bit and byte timing on D+/D- | `ufcs`, `qc`, `afc`, `accp`, `fc::Engine`, fctrig's K2_HOT part | 10 600 |
-| EPR keep-alive, PPS keep-alive | 0.5 s / 10 s windows (loose) | pd_sink keep-alive timers | in pd_sink |
-| USB ISR | tier 4, no hard deadline | the K2_HOT part of usb, `dcd_`, `tu_fifo`, `tu_edpt` | 4 400 |
-| Inline sniffing | per-message capture | dpsniff | 4 200 |
+### Latency pins (narrow)
 
-The pins regex (`runs/2026-12-12-hwstudy/prof/pins-regex.txt`) matches 49 916 B, against 87 KB for
-B3's module-wide set: the unsampled non-K2_HOT code of fusb302, pdtrace, the I2C and ADC drivers and the rest of the
-USB stack is left out. A 128 KB plan with these pins keeps 98.5 % of the busy samples (`prof/rank-pins.txt`). The
-predicted cost against the all-window ideal is +0.4 to +1.5 % per workload, against +0.1 to +0.6 % for B2. This is
-not measured; the prediction undershoots paint (it gave B3 +2 to +4 %, and B3 measured +15 % against B2), so a pinned
-plan needs its own A/B.
+Code kept in the window for a deadline, whatever its heat. B3 showed that pinning whole modules (87 KB) pushes paint
+code out and costs more than it saves, so this list names functions. Sizes and samples are from the profile build's
+map and run (`runs/hw-zw-study/pins.py`, regex in `runs/2026-12-12-hwstudy/prof/pins-regex.txt`).
 
-## Recommendation and plan
+| Pin | Deadline | Bytes | Sampled by the profile? |
+| :--- | :--- | ---: | :--- |
+| Tier-0 interrupt closure (EXTI15_10 FUSB302 alert, TMR7 one-shot, SysTick and what they call) | interrupt latency | 2 544 | no: same priority as the sampler, kept by the call graph |
+| FUSB302 register I/O and its interrupt path: `i2c` bit-bang, `wr`/`rd`/`rd_int`/`rd_ia`, FIFO read/write, `rx_take`, `tx_frame`, `transmit`, `handle_frame`, `poll`, `service` | alert to FIFO read before the next message; GoodCRC itself is the FUSB302's auto-CRC | 16 652 | 14 of 27 sections (10 318 B, 35 751 samples); 6 334 B never sampled |
+| PD message and timer handling: `Engine::on_message`/`apply_rdo`, `plan_request`, `Sink::queue`/`send_request`/`do_hard_reset`/`after_ps_rdy`/`tick` (PPS and EPR keep-alive are sent from `tick`), `decode_pdo`/`decode_rdo`, one-shot | Request within about 25 ms of Source_Capabilities, Hard Reset, PS_RDY follow-up, keep-alive at 10 s (PPS) and 0.5 s (EPR) | 5 066 | 2 of 10 (1 468 B); 3 598 B never sampled |
+| Fast-charge edges: `dpdm` drive/wait/edge-count, SVOOC `on_edge`/`arm_timer`/`on_timer`/`act`/`apply`, `qc2_levels`, the D+/D- drivers of fctrig, UFCS send/receive and frame encode/decode/CRC | sub-millisecond D+/D- edges and UART bytes | 4 750 | 8 of 30 (1 138 B); 3 612 B never sampled |
+| UFCS keep-alive (`fc::Engine::keep_alive`) | UFCS keep-alive interval | 252 | no |
+| **Total** | | **29 264** | 14 210 B never sampled |
 
-1. **Profile-guided placement, now, at today's 256 KB window.** Generate the hot block and fill from a whole-run
-   profile with `tools/zw_plan.py`, plus the latency pins above, instead of curating by hand. Today's block holds
-   143 KB that was never sampled, while 113.5 KB of sampled code runs past the window. Expected gain: at least B2's
-   (paint -5 %, pages loop peak -20 %, a third fewer charger-test stalls), because at 256 KB every sampled section (208 KB),
-   the block's data (16.4 KB) and the pins fit with about 20 KB to spare. Bytes freed: none needed. Do this first. It needs a profile refresh per release
-   (one `K2_PCPROF=2` run, about 15 min) and a link.ld generator step in place of the hand-kept `hotfill.py` list.
+**B4 = B2 + pins** (128 KB, not built): `zw_plan.py rank --force <pins>` (`prof/rank-B4.txt`) keeps 113 602 B
+of the 113 612 B budget, of which 29.3 KB are pins and 16.4 KB the hot block's data. That holds 99.2 % of the busy
+samples; the predicted cost is +0.1 to +1.2 % per workload against the all-window ideal. It matters only if a 128 KB
+window ever returns. The split decision rules that out, so C below is the build to try.
+
+## Recommendation and plan (the split stays: 96 KB RAM + 256 KB window)
+
+1. **C: pins + ranked fill, in today's 256 KB window. The next build to A/B.**
+   - Layout: the pins above (29.3 KB), the hot block's data (16.4 KB, fonts included), then every sampled section,
+     hottest per byte first. `zw_plan.py rank --force <pins> --end 0x08040000` (`prof/rank-C.txt`): 240 862 B kept
+     of the 244 684 B window, 3.8 KB to spare, 100 % of the busy samples in the window. Today's block keeps 143 KB never
+     sampled, and 113.5 KB of sampled code runs past the window.
+   - Expected: at least B2's gain over A (paint -5 %, pages loop peak -20 %, a third fewer charger-test stages over
+     20 ms), since C holds B2's set and more. Predicted cost of what C leaves out: 0.
+   - A/B: A vs C with this study's workload (idle, pages, medium charger test, full PD Spec), plus the "Not yet
+     exercised" checks.
+   - Upkeep: one `K2_PCPROF=2` run per release (about 15 min). A generator step replaces the hand-kept list. The
+     fill takes the hottest first, so code growth evicts the coldest sampled code first; with 3.8 KB to spare, the
+     next releases will start evicting.
 2. **Hot/cold splitting inside functions: not worth it now.**
    - GCC 14.2 (`arm-none-eabi` 14.2.rel1) with `-freorder-blocks-and-partition` and no profile split only 3
      sections; the hot block grew 1.2 KB and the image 4.2 KB. GCC also never partitions functions that carry an
@@ -233,27 +252,19 @@ plan needs its own A/B.
      create_gcov expects perf data with branch records, which we lack. It is untested with LTO on Cortex-M.
    - Upper bound on what splitting could move: of the 100 KB of kept code, 48 % of the 32-byte chunks got at least one
      sample. At 250 samples per second an unsampled chunk is not proof of cold code, so the real cold share is unknown
-     and smaller than 52 KB.
-   - gcov instrumentation (`-fprofile-generate`) cannot run on the K2. It needs a 64-bit counter per arc: the image
-     has 26 963 conditional branches, so 215-320 KB of RAM for counters (96 KB exists), and it adds about 10 B of code
-     per counter, about 300 KB more than the 18 KB of free flash.
+     and smaller than 52 KB. With C the window holds all sampled code anyway; splitting would only buy spare room.
+   - gcov instrumentation (`-fprofile-generate`) cannot run on the K2. It needs a 64-bit counter per arc: 26 963
+     conditional branches mean 215-320 KB of RAM (96 KB exists), plus about 10 B of code per counter, about 300 KB
+     against 18 KB of free flash.
+   - GCC does not need patching for any of this.
 3. **Data placement by the measured ratios** (load from SRAM 0.92, window 1.0, flash past the window 1.35, about 4
    extra cycles per load):
    - The fonts and glyph tables (13.8 KB) and `kCrcByte` (1 KB) stay in the window: every pixel of a paint and every
-     littlefs byte reads them, and SRAM would save only 8 %.
-   - No hot table belongs in SRAM at 96 KB.
-   - Hot tables past the window go into the window by the same profile, as data heat (PC samples cannot see loads; the
-     selftest `rd_` checks and the paint benchmark can).
-4. **Code in RAM only where it must run while flash is busy:** today's two flash helpers (420 B). SRAM code costs 2.6x
-   (above), so no hot code moves there.
-5. **The 224 KB RAM split:** speed no longer argues against it, given B2 and the pins estimate. The blocker is the
-   option-byte rewrite with access protection on (option bytes above). That decision is the user's and needs:
-   - proof of what the bootloader does with an unprotected or re-protected part;
-   - a tested way back to the image and calibration that the flasher backs up;
-   - a recovery plan if the block is left erased.
-   No option byte was written in this study.
-
-GCC does not need patching for any of this.
+     littlefs byte reads them, and SRAM would save only 8 % on loads at a RAM cost the part cannot pay.
+   - Hot tables past the window go into C's window by data heat. PC samples cannot see loads, so use the selftest
+     `rd_` checks and the paint benchmark.
+4. **Code in RAM only where it must run while flash is busy:** today's two flash helpers (420 B). SRAM code costs 2.6x,
+   so no hot code moves there.
 
 ## RAM audit (96 KB, default build 1.4.2-692)
 
@@ -293,22 +304,28 @@ Top 20 objects:
 | `_vendord_itf` | 500 | WebUSB | always live |
 | `g_line` / `g_fast_line` | 480 + 480 | paint lines | live during paints only |
 
-The candidates add up to about 4-5 KB (diag live 1.5, the fctrig pair 1.3, boottrace 0.7, the ext buffer 0.5, part of
-the ping buffer), each pending a lifetime check. The overlay and the page arena already take the large tenants. With
-224 KB, none of this sharing is needed.
+### Savings, ranked (RAM stays 96 KB)
 
-## What 128 KB more RAM would buy (estimates from today's numbers)
+Every byte freed in .bss, .data or .noinit goes to the PSP, the application stack. The PSP is the binding limit: 1 056 B
+free after the worst static path, against the gate's 1 024 B floor.
 
-- **Stack margin.** The gate's 1 KB floor would stop being the binding limit. Moving the 16 KB mode overlay to
-  dedicated buffers would end the one-tenant-per-session refusals.
-- **littlefs caches.** Today the read, program and file caches are 256 B each. A card save reads about 85 KB of flash
-  to write a few hundred bytes, mostly re-reading the same 2 KB metadata blocks. Its split is busy 27 ms = read 4 +
-  CRC 2 + other 19. Caches of one block (+3.5 KB) would serve those re-reads from RAM. Upper bound on the saving: the
-  read share plus part of the CRC share, about 20 % of a save. littlefs's own CPU time stays.
-- **In-RAM index of the stores** (cards, cables, twins): a few KB. It replaces directory walks; `fs check` walks
-  34.7 ms today.
-- **Black Box.** A larger retained ring is possible. RAM staging of a run in progress is not: SRAM does not hold over a
-  0.5 s power cut, so the pre-erased flash ring stays.
+| Rank | Saving | Bytes | Cost or risk |
+| ---: | :--- | ---: | :--- |
+| 1 | `pd::diag::live::g_st` into the page arena (it lives with its page) | 1 528 | the page arena must cover it at its largest page; check the arena size |
+| 2 | `fctrig::g_engine` + `g_prober` into the mode overlay (live only during FC tests) | 1 288 | the overlay's tenants must not run with an FC test (dpsniff, transcap) |
+| 3 | `lcd::g_ping` and the paint line buffers `g_line`/`g_fast_line` share one buffer (all live only while painting) | up to 960 | only if no paint streams a line while a DMA half is in flight; needs a lifetime check |
+| 4 | MSP reservation 1 664 B down to the gate's current need (1 276 B) plus 64 B | 320 | the 236 B margin was kept for a 692 B nested-ISR path (link.ld); dropping it needs that path gone for good |
+| 5 | `boottrace::g_st` released to the scratch arena once the boot report is read | 712 | the remote reads it on demand; needs a "reported" state |
+| 6 | the report-card text buffer `ext()` (a static local) into the scratch arena | 505 | the arena is 3 432 B; check the lease overlap with the card save |
+| 7 | littlefs caches 256 B to 128 B (read, program, file, fl_cache) | 512 | more reads per commit: the CRC and read shares of a save grow; measure the `[FS] write` split first. Not recommended |
+| - | .data to const | 0 | .data is 980 B: initialised mutable state and the two flash helpers that must run from RAM; no const table found |
+| - | Black Box ring `pdtrace::g_nv` (10 360 B, .noinit) | 0 | size is the user's decision (Black Box web-only, 2026-12-12) |
+| - | PSP reservation | 0 | it is the remainder; it grows with every byte above |
+
+Ranks 1, 2, 4 and 5 are about 3.8 KB together, each pending the check in its row.
+
+One line on the declined option: a 224 KB split would have removed all of this sharing and bought block-sized
+littlefs caches (about 20 % off a card save). The user declined it on 2026-12-13 (option bytes above).
 
 ## Tools (all off by default)
 
