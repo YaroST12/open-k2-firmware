@@ -10,7 +10,7 @@
 // host-build/test_qrshare_link` rewrites it (review the diff before committing). `K2_QRCORPUS_DUMP=<path>` writes the corpus
 // rows (name, type, v1 record hex, v2 hex, v2 link) that tools/qr_corpus.py --v2-check compares against its Python prototype.
 //
-// The two-part links (a record past one code, docs/QR_SHARE.md "Two-part link") have their own golden file,
+// The two-part links (a record past one code, docs/features/QR_SHARE.md "Two-part link") have their own golden file,
 // tests/fixtures/qrlink_parts.tsv: name, packed (0/1), the record hex as carried, part 1's link, part 2's link. The records are
 // real version 7 PD Spec records past one code: the all-wide worst this writer makes, and a dense run with 20 check ids from 200 up
 // (a newer writer's, which the readers skip). The stored records are frozen; `K2_QRLINK_PARTS_WRITE=1` rewrites them.
@@ -131,7 +131,7 @@ static void test_text_and_refusals() {
     CHECK_EQ(lk::encode(qs::Type::Card, rec, false, small), 0u);           // an output too small is a refusal, not a cut link
 }
 
-// The kind letters of docs/QR_SHARE.md: lower case = as built (or the v2 record), upper case = the LZ4 block; the card keeps c / z.
+// The kind letters of docs/features/QR_SHARE.md: lower case = as built (or the v2 record), upper case = the LZ4 block; the card keeps c / z.
 static void test_kind_letters() {
     const Bytes rec = pattern(40);
     const struct { qs::Type t; char plain, packed; } k[] = {{qs::Type::Card, 'c', 'z'}, {qs::Type::Emarker, 'e', 'E'},

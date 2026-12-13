@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // On-device selftest and DWT cycle benchmark of the hot paths (math, formatting, text and fill, mem*, PD codec and planner,
-// PD trace ring, TinyUSB FIFO, flash placement), callable from the USB shell. See docs/MATH_SELFTEST.md.
+// PD trace ring, TinyUSB FIFO, flash placement), callable from the USB shell. See docs/dev/MATH_SELFTEST.md.
 // Every check runs the production function on deterministic input, validates it, and compares its sum with a golden harvested
 // on the host (float checks use a tolerance); drawing goes to a RAM sink, never to the panel.
 #pragma once

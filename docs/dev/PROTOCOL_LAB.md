@@ -19,7 +19,7 @@ Status: built and host-tested, NOT yet verified on hardware.
 - Lab commands (not `fc trigger`) abort at 12 V VBUS and drop the lines; the INA ceiling applies as for `dp`/`dm`.
 - A session drop (port closed, USB lost) sends `fc reset` and releases D+/D- to HiZ.
 - The shell (and so `tools/proto_lab.py`) never arms the HID dead-man lease: only a HID/HTTP command accepted by the
-  dispatcher does (`pd request` / `pd attach` / `fc trigger` above 5 V, `fc scan`; see docs/ARCHITECTURE.md, LEASE 0x4C).
+  dispatcher does (`pd request` / `pd attach` / `fc trigger` above 5 V, `fc scan`; see docs/architecture/ARCHITECTURE.md, LEASE 0x4C).
   A lab session that also holds a voltage armed through `k2_remote.py` must keep talking over HID (`--hold`) or the K2
   stops after the lease (30 s by default); closing the shell port releases only what the shell started and neither
   stops the lease nor a charger test.
@@ -103,7 +103,7 @@ Parsed but answered `err: not implemented in this firmware`: `pd softreset|raw`,
 
 Renegotiation stress with a score is its own tool, not a lab sequence: `pdstress start ... confirm | status | result | stop` on the shell,
 `k2_remote.py pd-stress ...` and `tools/pd_stress.py run|rescore|report` on the host. It stays inside the PD protocol (legal probes only) and
-never adds load. See [`PD_SPEC_CHECK.md`](PD_SPEC_CHECK.md), appendix PD Stress.
+never adds load. See [`PD_SPEC_CHECK.md`](../features/PD_SPEC_CHECK.md), appendix PD Stress.
 
 ## Scripts (tools/proto_lab.py)
 

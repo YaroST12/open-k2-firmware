@@ -17,7 +17,7 @@
 // Inline (set_inline(true), decided by pd::Link from the measured current and the sink's Request)
 // only gates the active tools: they refuse, or need a confirm. It does not touch the chip: the
 // passive profile never ACKs anyway.
-// The auto fast-charge detector is owned by the fast-charge work (docs/FASTCHARGE_PROTOCOLS.md), not by this driver.
+// The auto fast-charge detector is owned by the fast-charge work (docs/protocols/FASTCHARGE_PROTOCOLS.md), not by this driver.
 #include "k2/core/hot.h"
 #include "k2/core/log.hpp"
 #include "k2/drivers/fusb302.hpp"

@@ -1,6 +1,6 @@
 # Coding standards
 
-Short rules for everyone who writes code in this repository. Design and module map: `docs/ARCHITECTURE.md`. Feature
+Short rules for everyone who writes code in this repository. Design and module map: `docs/architecture/ARCHITECTURE.md`. Feature
 status: `docs/ROADMAP.md`.
 
 1. **Self-contained drivers.** One header plus one .cpp per driver, in its own `k2::` namespace. A driver owns its pins,
@@ -26,7 +26,7 @@ status: `docs/ROADMAP.md`.
    perf check (device selftest; SKIPPED without a matching K2). Text growth over 1024 B since the last passing gate
    is a WARNING: explain it in the commit body. All host, Python and node tests always run; `make K2_NET=1 gate` /
    `make K2_SPECROWS=1 gate` add that firmware variant's build. Commit format: `type(scope): summary` plus Summary / Rationale / Key Changes sections
-   ([agents/COMMITS.md](agents/COMMITS.md)).
+   ([agents/COMMITS.md](COMMITS.md)).
 6a. **Text literals are packed.** Every text literal of 5 or more characters in `src/` and `include/k2/` is `K2_P("...")`
    (`include/k2/core/strpack.hpp`, about 38 % smaller in flash). Sinks decode: `gfx_text` and the fit/width helpers,
    `StrBuf::put`, `fmt`, `K2_TPUT`, K2LOG `%s` arguments, shell output, remote wire text, `strpack::for_chars` copiers.

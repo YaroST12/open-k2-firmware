@@ -158,7 +158,7 @@ range. A run with no range measured keeps form 27, the format 12 layout. The wor
 
 ### Card format 15: the PDO order cell
 
-Format 15 (2026-11-28) adds the 28th spec cell, `pdo_order` (`docs/PD_SPEC_CHECK.md`, "PDO order"), coded as the other cells. The cell
+Format 15 (2026-11-28) adds the 28th spec cell, `pdo_order` (`docs/features/PD_SPEC_CHECK.md`, "PDO order"), coded as the other cells. The cell
 count u5 picks the form: 27 = 27 cells, 28 = 27 cells + ranges (formats 11 to 14), 29 = 28 cells, 30 = 28 cells + ranges. A failed or
 noted cell's worst value is the finding bits, its where the PDO position and the source revision. The worst blob is 3853 bits = 484 B
 (`kMaxBits`, `kMaxBlob`). Forms 27 and 28 still read, with `pdo_order` absent. Readers: `tools/report_card.py`, `docs/site/r/deep.js`
@@ -167,7 +167,7 @@ noted cell's worst value is the finding bits, its where the PDO position and the
 
 ### Card format 16: the caps power rule cells
 
-Format 16 (2026-11-28) adds the four caps power rule cells (`pdp_fixed`, `pdp_avs`, `pdp_pps`, `pdp_epr`; `docs/PD_SPEC_CHECK.md`,
+Format 16 (2026-11-28) adds the four caps power rule cells (`pdp_fixed`, `pdp_avs`, `pdp_pps`, `pdp_epr`; `docs/features/PD_SPEC_CHECK.md`,
 "Caps power rules"). The u5 form ran out, so form 31 (`kSpecFormExt`) is followed by the cell count u6 and the ranges bit u1; a longer
 check list needs no new form. In form 31 a noted (unverified) cell of a check that reads in words (the PDO order, the caps rules) keeps
 its place bytes a u8 and b u8 too, so a note names its PDO and the value it wants. A failed caps cell reads "15-20V want 5A at PDO 7".
@@ -246,7 +246,7 @@ Golden vectors with the flag: `emk_rows_lz`, `card_lz` in `tests/fixtures/qrshar
 
 ### Loop probe record
 
-The result of the HID-cable loop probe (`docs/LOOP_PROBE.md`), the same bytes the K2 keeps in `/lp/last.rec` behind an 8-byte
+The result of the HID-cable loop probe (`docs/features/LOOP_PROBE.md`), the same bytes the K2 keeps in `/lp/last.rec` behind an 8-byte
 file head (`LPR`, version, length u16, CRC-16/CCITT-FALSE u16). Raw readings only, little endian, exactly 399 bytes:
 
 | Field | Layout |
@@ -266,7 +266,7 @@ field with its unit in the key name (`tools/loop_probe_rec.py`, the same decoder
 
 ### PD Spec record
 
-One Tools > PD Spec run (`docs/PD_SPEC_CHECK.md`), schema 1. Long OK on the Results page opens the share view. Since version 7 the
+One Tools > PD Spec run (`docs/features/PD_SPEC_CHECK.md`), schema 1. Long OK on the Results page opens the share view. Since version 7 the
 record is the same bytes the card keeps as its PD Spec section (`include/k2/chargertest/spec_record.hpp`, `rec::write` from the engine:
 `specsec::rec_from_engine`), less the provenance. Little endian.
 
@@ -275,7 +275,7 @@ record is the same bytes the card keeps as its PD Spec section (`include/k2/char
 | Field | Layout |
 |---|---|
 | head (13 B) | `ver` u8 (7), `end` u8 (bits 6:0 how the run ended: 0 not run, 1 done, 2 cancelled, 3 fault, 4 refused; bit 7 the return to 5 V was not confirmed), `why` u8 (the stop or start refusal code), `families` u16 (the family mask, bit 15 = the new form), `cable` u8 (0 unset, 1 off, 2 3 A, 3 5 A, 4 EPR, 5 vendor), `cable_ma50` u8, `cable_mv1000` u8, `rev` u8 (the PD revision heard, major << 4 \| minor; 0 not heard), `notes` u8, `flags` u8 (bit 0 provenance follows, bit 1 matrix follows, bit 2 probe lists follow), `seq` u16 (the card store's order; 0 in a link record) |
-| ids | `nid` u8 (the writer's id count / 8, rounded up: 7 for 51 checks; a reader takes up to 32, every u8 id), then `nid` bytes of presence bits: bit i = the record holds check id i (the wire id, `docs/PD_SPEC_CHECK.md` "Keys and ids"). A pending check is left out. |
+| ids | `nid` u8 (the writer's id count / 8, rounded up: 7 for 51 checks; a reader takes up to 32, every u8 id), then `nid` bytes of presence bits: bit i = the record holds check id i (the wire id, `docs/features/PD_SPEC_CHECK.md` "Keys and ids"). A pending check is left out. |
 | column kinds (3 B) | the kind of PDO 1..11, 2 bits each from bit 0: 0 none, 1 fixed, 2 PPS, 3 AVS (from PDO 8 on: EPR AVS) |
 | provenance (30 B) | when `flags` bit 0: the run's build and cable (the card's section only) |
 | cell, per present id, in id order | `code` u8 (verdict \| skip reason << 3; 0 pending, 1 pass, 2 fail, 3 skip, 4 unverified). A skipped cell ends here. Else `fails` (LEB128 of the engine's u16 count), `fields` u8 (bit 0 value, 1 lo, 2 hi, 3 count, 4 a, 5 b; bits 7:6 = k > 0: lo and hi are the check's k-th common limit, bits 1 and 2 clear), then each present field: value, lo, hi as zigzag LEB128 of the i16 (quantized: us in 100 us, mV in 10 mV, ms; 32767 = never seen / open side), count as LEB128, a and b as u8 |
@@ -362,7 +362,7 @@ geometry"): a version 12 frame is a 219 px box at 3 px per module, centred.
   A link of more than 644 characters (version 18 and up) first wipes the panel and says `Preparing code...` in the middle,
   then encodes with the generator's poll hook set to `lcd::pump` (USB and the idle hook are served once per mask candidate,
   eight times), wipes and draws the code.
-- **Long OK = Share** (`docs/UI_DESIGN.md`) on: a saved cable (Who's attached, Actions, Saved cables), the Who's attached Source tab, a report
+- **Long OK = Share** (`docs/ui/UI_DESIGN.md`) on: a saved cable (Who's attached, Actions, Saved cables), the Who's attached Source tab, a report
   card (Tools, Report cards, detail), the charger test Results page (the card of that run), the Diag page (the log) and the
   Loop probe page (Tools, Loop probe: the last result; a finished run opens the share view by itself).
   A record that LZ4 shrinks by 25 % or more goes out packed (the flag above); the share view packs in place in the scratch arena.
@@ -384,7 +384,7 @@ geometry"): a version 12 frame is a 219 px box at 3 px per module, centred.
   one link (the log) has no link form and no toggle: it opens as the K2 data frames, as before. The card and the cable go out
   as version '2' links (their schema 2 record, packed in place in the share record buffer); the other kinds stay version '1'.
 - **Boot info**: a key-mode boot whose key (PLUS or OK) is held 3 s from the plug-in shows the BI record as a QR code on the boot
-  screen (`docs/ui_mockups/bootscreen.png`); a key released sooner goes straight to the normal UI, and a comeback boot (no key)
+  screen (`docs/img/ui/bootscreen.png`); a key released sooner goes straight to the normal UI, and a comeback boot (no key)
   never shows it. The remote `bootinfo` command has the record either way. It stays
   the K2 data frame: the boot info as a link is 290 characters, QR version 11, which is 61 modules, and at the screen's 3 px
   per module that is 207 px beside the 40 px text block, over the 240 px panel. The results page reads that data frame: scan it
@@ -542,14 +542,14 @@ Measured (byte mode, level L; box = (modules + 8) x 2 px):
   version '1' link text of its payload, so it shares like a scanned one; a PD Spec run read from the K2 is saved as `K2B.s.<base64url blob>`
   (the whole PSC blob, more than its QR record), which only the two pages read.
 - A card holds no date. The page shows the card number, run number, boot count and K2 uptime instead. A charger tested again with
-  the same result (`docs/CHARGER_TEST_FLOW.md`, "Repeated runs") keeps one card; the Run section then adds a "Same result" row
+  the same result (`docs/features/CHARGER_TEST_FLOW.md`, "Repeated runs") keeps one card; the Run section then adds a "Same result" row
   (`N runs, last at boot B, up <time>`) and the header says `same result xN`. The repeat count is the most the format keeps (255).
 - **QR scan test.** The `qrtest` remote command (`tools/k2_remote.py qrtest list` prints the fit table — version, px, quiet
   zone, box size, byte-mode characters, record bytes; `qrtest <version> <px> [quiet]` shows a full-screen code of that
   geometry, `qrtest stop` ends it) fills the panel with a valid max-length kind-'t' link: the record is the ASCII text
   `QR scan test v<NN> <N>px` NUL-padded to the version's record cap, so the link is exactly the longest one that version
   holds and the page (which reads the text up to the first NUL) labels it. Scan each row of the table with a phone and note
-  which read and from how far; the owner's scan matrix is in `docs/HW_TEST_PROCEDURES.md`.
+  which read and from how far; the owner's scan matrix is in `docs/dev/HW_TEST_PROCEDURES.md`.
 - Decoders: `docs/site/r/card.js` (the link, LZ4, the version '2' expansion, the card) and `docs/site/r/records.js` (the other
   kinds, the 't' text) are the JavaScript
   twins of `tools/k2_qr.py`, key for key. Golden vectors: `tests/fixtures/qrlink.tsv` (written by `tests/test_qrshare_link.cpp`

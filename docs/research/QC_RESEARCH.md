@@ -1,7 +1,7 @@
 # Quick Charge (HVDCP) reverse-engineered notes vs the K2 implementation
 
 Reverse-engineered data on Quick Charge sink behaviour (QC2, QC3, QC3+, QC4/QC4+/QC5), compared with our
-implementation. Date 2026-11-04. Compared with: `docs/FASTCHARGE_PROTOCOLS.md` (§1), `docs/CHARGER_QUIRKS.md`,
+implementation. Date 2026-11-04. Compared with: `docs/protocols/FASTCHARGE_PROTOCOLS.md` (§1), `docs/features/CHARGER_QUIRKS.md`,
 `include/k2/fastcharge/qc.hpp`, `src/fastcharge/fc_engine.cpp`.
 
 Tags: "RE" = reverse-engineered sink behaviour; "inferred" = reasoning, not observed; "unknown" = not recovered.

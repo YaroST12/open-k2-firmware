@@ -114,7 +114,7 @@ static void battery_frames(Ui& ui, uint32_t& t, const char* prefix) {
     stub_battery_reset();
 }
 
-// The ring (docs/UI_SYSTEM.md 0.2): every page in the ring view (numbered masthead, ring strip), then entered, then the
+// The ring (docs/ui/UI_SYSTEM.md 0.2): every page in the ring view (numbered masthead, ring strip), then entered, then the
 // action rows of the places. Frames: ring<NN>_<name>, ring<NN>_<name>_in, ring<NN>_<name>_act; the K2 page also scrolled to its
 // Long Back row.
 static void ring_frames(Ui& ui, uint32_t& t) {
@@ -708,7 +708,7 @@ int main() {
         g_stub.adc.reset();
     }
 
-    // The Link overview after an unplug: the held session stays readable, grey, with LAST pills (docs/UI_SYSTEM.md).
+    // The Link overview after an unplug: the held session stays readable, grey, with LAST pills (docs/ui/UI_SYSTEM.md).
     {
         fixture();
         static Ui gone;
@@ -728,7 +728,7 @@ int main() {
         render(gone, tg, "ring05_link_last");
     }
 
-    // The Link overview's Stack slices (docs/UI_SYSTEM.md 5.17) on the worst cases: a 140 W EPR + AVS charger with an active
+    // The Link overview's Stack slices (docs/ui/UI_SYSTEM.md 5.17) on the worst cases: a 140 W EPR + AVS charger with an active
     // 240 W cable and a laptop asking EPR 28 V; a Xiaomi 120 W with four PPS ranges on a low live 20 V 1.35 A, a request alone;
     // a 45 W port with a phone on PPS and a plain cable. Frames: link_stack_140w, link_stack_mi120, link_stack_pps.
     {
@@ -889,7 +889,7 @@ int main() {
         g_stub.session = ++sess;
     }
 
-    // The PD limit (docs/UI_SYSTEM.md 5.4, 6.5, 7.4, 7.9): the Tools row armed, the picker for a 100 W and a 65 W charger,
+    // The PD limit (docs/ui/UI_SYSTEM.md 5.4, 6.5, 7.4, 7.9): the Tools row armed, the picker for a 100 W and a 65 W charger,
     // the LINK chip and the Home protocol suffix. Frames: pdlimit_*.
     {
         fixture();

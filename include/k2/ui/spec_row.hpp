@@ -31,7 +31,7 @@ namespace k2::spectext {
     out.cells[0] = {k, shown, {}};
 }
 
-// ---- the revision claim (docs/PD_SPEC_RULES.md "The claim"): the Results line over the grid and the Claim row first in CAPS ----------
+// ---- the revision claim (docs/features/PD_SPEC_RULES.md "The claim"): the Results line over the grid and the Claim row first in CAPS ----------
 inline constexpr const char* kClaimFrom[] = {"", K2_P(" (header)"), K2_P(" (Revision)"), K2_P(" (EPR)")};   // by sc::ClaimFrom
 inline void put_rev(StrBufBase& s, std::uint8_t code) { s.put_char('R').put_u32(code >> 4u).put_char('.').put_u32(code & 15u); }
 // "Claims R3.2 (Revision): meets", "Claims R3.0 (header): 2 missed", "No claim. Caps not judged" (no caps heard, or the caps rules not

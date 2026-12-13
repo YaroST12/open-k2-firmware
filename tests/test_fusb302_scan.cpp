@@ -8525,7 +8525,7 @@ void test_stress_soft_reset_to_a_silent_source_asks_for_the_caps_with_rd_kept() 
 }
 
 
-// ---- One pass (docs/PD_SINK_REPLIES.md): a request that service() reads is answered by that same service() call. A reply's latency
+// ---- One pass (docs/protocols/PD_SINK_REPLIES.md): a request that service() reads is answered by that same service() call. A reply's latency
 // is therefore the main loop's own (until service() reads the frame) plus one pass; nothing waits for a later tick. Discover Modes
 // for an SVID the K2 does not list (0x05AC: 23 of 25 went unanswered on hardware, 2026-11-15) leaves as a NAK in that pass, and a
 // PD 3 request the K2 does not support (Get_Status) as Not_Supported.

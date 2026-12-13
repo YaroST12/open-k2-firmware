@@ -8,7 +8,7 @@
 // CLASSIFIER RULES ARE UNVERIFIED GUESSES: no real capture of any host was available when they were written. They encode
 // commonly described enumeration habits (first GET_DESCRIPTOR(Device) length, the second bus reset before SET_ADDRESS, the
 // MS OS 1.0 string 0xEE, the device qualifier, string request lengths, strings read again after SET_CONFIGURATION) and must be
-// re-derived from real traces (docs/LOOP_PROBE.md, "Host report", hardware plan) before anyone trusts a label.
+// re-derived from real traces (docs/features/LOOP_PROBE.md, "Host report", hardware plan) before anyone trusts a label.
 #pragma once
 
 #include <array>

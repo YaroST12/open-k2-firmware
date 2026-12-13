@@ -681,7 +681,7 @@ struct RunWindow {
 };
 // The charger test, painted half: built when the page comes on screen, destroyed when it leaves. Everything here is a repaint
 // cache or the layout of the stored run; the state lives in the ChargerTestSession it reads through the references below.
-// (The shared UI kit, docs/UI_DESIGN.md "Charger test": one painter per stage, each in its own small frame.)
+// (The shared UI kit, docs/ui/UI_DESIGN.md "Charger test": one painter per stage, each in its own small frame.)
 // RowList stages (Tests, Custom, Group, Cable, Steps, Warning, Resume, Changes) are described by row_fn(); the dense stages
 // (Review, Waiting, Running, Results, Detail) lay their static part out once (laid_) and then repaint only what changed.
 class ChargerTestPage final : public PageBase {
@@ -813,7 +813,7 @@ private:
     bool hero_fine_ = false;               // Running: ... and is shown to the mV (a walk or sweep row)
     uint32_t level_ms_ = 0;                // Running: when that step, phase or level came on screen
     CableIdentityList::Row row_;           // the Cable list's row being painted (RowSpec points into it)
-    StrBuf<40> row_text_;                  // shared row-text buffers: row specs are consumed at once (docs/UI_DESIGN.md)
+    StrBuf<40> row_text_;                  // shared row-text buffers: row specs are consumed at once (docs/ui/UI_DESIGN.md)
     StrBuf<16> row_tail_;
     StrBuf<48> row_note_;
     uint32_t foot_sig_ = 0;                // the footer (tone + text) last shown as a toast; 0 = not drawn

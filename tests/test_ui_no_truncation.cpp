@@ -5,7 +5,7 @@
 // gfx_text's surface clip) fails the test through the recorder in tests/trunc_log.cpp. test_report() prints each string, its
 // box width and the call site, and the label set here ("conn-sink rot 1 epr11") says which screen it was on.
 // External data (saved names, vendor strings, PDO lists read off the device) uses fit_data and is only counted.
-// A truncation is fixed by rewording the copy (docs/UI_DESIGN.md section 6), not by hiding it here.
+// A truncation is fixed by rewording the copy (docs/ui/UI_DESIGN.md section 6), not by hiding it here.
 #include "test_util.h"
 #include "k2/core/strpack.hpp"
 #include "card_fixtures.h"

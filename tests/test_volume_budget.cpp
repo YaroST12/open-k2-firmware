@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Volume budget (docs/ARCHITECTURE.md "Volume budget"): what every store of the littlefs volume costs at its cap, and what
+// Volume budget (docs/architecture/ARCHITECTURE.md "Volume budget"): what every store of the littlefs volume costs at its cap, and what
 // the debug ring beside it holds. Each littlefs store is filled alone on a large RAM disk (so none runs out) and must stay
 // within its row of the table below, the same numbers as the document: a store that grows goes red here first. Then every
 // store is filled on one volume of the ring layout (flash::kFsVolumeBlocks, 89 blocks), in the order the device fills it,
@@ -40,7 +40,7 @@ namespace ct = k2::charger_test;
 
 namespace {
 
-// The small records stay inline (no data block of their own, docs/ARCHITECTURE.md "Volume budget").
+// The small records stay inline (no data block of their own, docs/architecture/ARCHITECTURE.md "Volume budget").
 static_assert(twin::kMaxFileBytes <= fs::kInlineMax);
 static_assert(rdintent::kSize <= fs::kInlineMax);
 static_assert(emlib::kFileSize <= fs::kInlineMax);
@@ -230,10 +230,10 @@ bool fill_journal(fs::Fs& f) {
 struct Row {
     const char* name;
     bool (*fill)(fs::Fs&);
-    std::uint32_t budget;   // worst-case blocks, docs/ARCHITECTURE.md "Volume budget"
+    std::uint32_t budget;   // worst-case blocks, docs/architecture/ARCHITECTURE.md "Volume budget"
     bool pdstress = false;  // a PD Stress store: on the device only in a K2_PDSTRESS=1 build (off by default since 2026-11-12)
 };
-// The table of docs/ARCHITECTURE.md, in the order the stores are filled on the shared volume (small first).
+// The table of docs/architecture/ARCHITECTURE.md, in the order the stores are filled on the shared volume (small first).
 const Row kRows[] = {
     {"settings (usb/cable/prefs/rd/.legacy)", fill_settings, 0},
     {"/log.txt", fill_log, 1},
@@ -256,7 +256,7 @@ std::uint32_t measure(const Row& r) {
     const std::uint32_t n = v.used() - v.empty;
     std::printf("[budget] %-42s %3u blocks (budget %u)\n", r.name, n, r.budget);
     CHECK_EQ(ok, 1);
-    if (n > r.budget) std::printf("  %s grew past its budget row: update docs/ARCHITECTURE.md \"Volume budget\"\n", r.name);
+    if (n > r.budget) std::printf("  %s grew past its budget row: update docs/architecture/ARCHITECTURE.md \"Volume budget\"\n", r.name);
     CHECK_EQ(n <= r.budget, 1);
     return n;
 }
@@ -327,7 +327,7 @@ const Row* all_stores_on(std::uint32_t blocks, std::uint32_t& free, bool pdstres
 // not proven free) holds them all as well, with less to spare.
 void test_all_stores_on_one_volume() {
     std::uint32_t free = 0;
-    // Recorded with docs/ARCHITECTURE.md ("Measured by the test"), 2026-12-11, PD Spec sections at the 1200 B card section with the
+    // Recorded with docs/architecture/ARCHITECTURE.md ("Measured by the test"), 2026-12-11, PD Spec sections at the 1200 B card section with the
     // probe lists: 21 free, 9 with PD Stress. A store change that moves them updates both.
     CHECK_EQ(all_stores_on(kVolume, free) == nullptr, 1);
     CHECK_EQ(free >= 8, 1);

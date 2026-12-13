@@ -4,10 +4,10 @@ What each of the K2's USB-C connections (top plug, bottom receptacle, left PC po
 firmware. Written 2026-11-05.
 
 Sources: our firmware (`src/pd/emk_spoof.cpp`, `src/drivers/fusb302.cpp`, `include/k2/drivers/pins.hpp`), hardware runs
-2026-11-04/05 (`docs/CHARGER_QUIRKS.md`; top-port evidence is the local run recording `runs/emk-top/`, which is not in the repository).
+2026-11-04/05 (`docs/features/CHARGER_QUIRKS.md`; top-port evidence is the local run recording `runs/emk-top/`, which is not in the repository).
 
 The per-combination ground truth (power, partners, cables, orientation, with a status per row) is
-[`CONNECTION_MATRIX.md`](CONNECTION_MATRIX.md); where this page disagrees with it, the matrix wins.
+[`CONNECTION_MATRIX.md`](../features/CONNECTION_MATRIX.md); where this page disagrees with it, the matrix wins.
 
 Evidence tags used below: **[measured]** hardware log or run, **[code]** our source, **[inferred]** reasoning with
 no direct witness.
@@ -205,7 +205,7 @@ spoof requests=0, replies=0. **That run was blind** (ENSOP1 off under Auto-CRC),
 charger stayed silent; the post-fix runs above do. Its caps list of 6 PDOs (5/9/12/15/20 V 3 A + PPS
 3.3-11 V 3 A) means **no EPR PDOs in the SPR capability list** — the old wording "no EPR" was wrong: the
 charger sets the EPR bit in PDO1 and offers EPR (28 V 5 A, PDO8) over a path where it is satisfied about the
-cable (`docs/CHARGER_QUIRKS.md`, Baseus 140W). 28 V is reached when the charger accepts the cable
+cable (`docs/features/CHARGER_QUIRKS.md`, Baseus 140W). 28 V is reached when the charger accepts the cable
 check; with the captive plug it answers Enter_Failed data 2. QC2/QC3 over D+/D- pass at 5/9/12 V and do
 not change the PD caps. Report card 28 (v5) records the cable block as not observed, default limit
 20000 mV / 3000 mA.
@@ -275,7 +275,7 @@ component value below is therefore **[inferred]** unless tagged.
 - **PDWN1/2**: Rd 5.1 kΩ on a line, 1.68 V at 3 A Rp. Rd on both lines is a debug-accessory pattern, not
   Rd + Ra [code, inferred].
 - **PLUS key (CC2 only)**: pressed with an Apple 60 W attached (1.5 A Rp, BC_LVL 2 before), CC2 sagged to
-  477 mV (BC_LVL 1) [measured, `docs/CHARGER_QUIRKS.md`]. With a 180 µA source that is Rd || R = 2.65 kΩ,
+  477 mV (BC_LVL 1) [measured, `docs/features/CHARGER_QUIRKS.md`]. With a 180 µA source that is Rd || R = 2.65 kΩ,
   so the key's coupling is roughly 5.5 kΩ [inferred from one number], an extra Rd-class pull-down, **not
   1 kΩ**. Alone in parallel with PDWN2 it gives about 2.7 kΩ = 0.88 V at 330 µA, just above the Ra band
   of a 3 A source, so not a dependable Ra. A K2 held-PLUS boot on the bottom port stays powered "only while
@@ -312,7 +312,7 @@ Proposed sequence (a proposal; no device was used):
 5. Pass: a charger-initiated SOP' Discover Identity is received and answered, VBUS stays up. Fail: no SOP'
    within 3 s, then record both nets' mV. Abort: condition 4.
 6. Repeat once with OK held and Rd on CC1 (`0x01`); then record the null result in
-   `docs/CHARGER_QUIRKS.md` so the question is closed.
+   `docs/features/CHARGER_QUIRKS.md` so the question is closed.
 
 Unknowns only a schematic or a probe on the board can close: series resistor in front of PA4/PA5, which
 side of PC14/PC15 the ADC taps, the analog switch's rating, the PLUS coupling resistance, whether PC13
@@ -351,7 +351,7 @@ source, file:line given), **[measured]** (a hardware number from the 2026-11-11 
 
 **Where the CC2 idle level (1.67-1.71 V) comes from**
 - The PLUS key (PA13) is hard-wired to the CC2 net. The ~1.7 V on an unplugged CC2 is that net's own bias, not the K2's measure, pull-up
-  or Rd (`docs/CHARGER_QUIRKS.md`, "PLUS key is coupled to CC2", the 2026-11-10 bullet) [measured]. CC1 has no such net and idles at
+  or Rd (`docs/features/CHARGER_QUIRKS.md`, "PLUS key is coupled to CC2", the 2026-11-10 bullet) [measured]. CC1 has no such net and idles at
   6-9 mV [measured]. A chipless C-to-C cable moves it only to 1.67-1.675 V [measured].
 - Holding PLUS pulls an unplugged CC2 hard low (~2 mV) [measured], which fakes the CC2 idle collapse a cable chip's pull-down also
   causes. The classifier therefore also needs the VCONN sign: a ~5 kohm-class PLUS coupling barely loads the source (~45 mV), a cable's ~1 kohm
@@ -394,7 +394,7 @@ source, file:line given), **[measured]** (a hardware number from the 2026-11-11 
 | PD sink (Rd presented, trigger/requests) | yes | yes | Boot modes: PLUS held = Rd on CC2, OK held = Rd on CC1; run START presents Rd on the Rp line |
 | PD passive sniffing | yes | yes | FUSB302 on the active line |
 | E-marker read (SOP'/SOP'' interrogation) | yes | yes | VCONN on the inactive CC (PC13). SOP'' is received (CONTROL1 0x67 for the whole read) but never answered. |
-| Cable sniff (charger's own SOP' exchange, no VCONN) | untested | untested | S7 built the counters-free measurement: `pd_trace.py live` shows every Rx with its SOP kind. Procedure in `docs/agents/DETECTION_IMPLEMENTATION_PLAN.md` S7; replace "untested" with the result |
+| Cable sniff (charger's own SOP' exchange, no VCONN) | untested | untested | S7 built the counters-free measurement: `pd_trace.py live` shows every Rx with its SOP kind. To measure: charger -> e-marked EPR cable -> K2 passive inline -> laptop, `pd_trace.py live` from before plug-in to 10 s after VBUS; count (a) SOP' Discover Identity REQs, (b) SOP' ACKs with the cable's ID header, (c) SOP'' frames; replace "untested" with the answers |
 | E-marker spoof | yes | yes | Only in response to a charger SOP'; on the top plug none seen (see above) |
 | QC2/QC3/AFC/FCP/SCP/VOOC on D+/D- | yes | yes | `dpdm` switch network |
 | VBUS/current measure | yes | yes | INA226 (36 V ceiling) / INA228/237 (48 V) |
@@ -406,7 +406,7 @@ source, file:line given), **[measured]** (a hardware number from the 2026-11-11 
 
 - The **PLUS button (PA13) is galvanically coupled to the CC2 net** — presses pull CC2 toward 0 V
   (hard low unplugged, ~480-660 mV sag with a charger attached). Runtime firmware has no PLUS-to-CC
-  logic; CC2 readings glitch on every PLUS press (details + measurements: `docs/CHARGER_QUIRKS.md`,
+  logic; CC2 readings glitch on every PLUS press (details + measurements: `docs/features/CHARGER_QUIRKS.md`,
   "PLUS key is coupled to CC2"). CC1 is unaffected.
 
 ## Hardware findings: PB13, PB15, PC14/PC15, VCONN, and Baseus 140W CC detach (2026-12-06/07)

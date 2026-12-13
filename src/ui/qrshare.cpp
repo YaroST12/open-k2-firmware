@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// QR share framework (see k2/ui/qrshare.hpp and docs/QR_SHARE.md).
+// QR share framework (see k2/ui/qrshare.hpp and docs/features/QR_SHARE.md).
 #include "k2/ui/qrshare.hpp"
 
 #include <cstring>

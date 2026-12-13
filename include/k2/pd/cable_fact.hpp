@@ -6,7 +6,7 @@
 //   Read        the cable answered (an e-marker is held)
 //   ChipSilent  no answer, but a chip is there: its pull-down sits on a CC line (alone scan, Ra probe) or it acknowledged
 //               a query (GoodCRC) without answering. Not "no e-marker": it answers once a source powers it
-//               (docs/CHARGER_QUIRKS.md, cable-chip-silent-alone).
+//               (docs/features/CHARGER_QUIRKS.md, cable-chip-silent-alone).
 //   NoChip      probed alone, no pull-down on either line: a chipless cable (or nothing connected)
 //   NotRead     nothing can be said: a source was attached (no probe), the probe was refused or unclear, no read yet
 //   VconnOcp    the read was cut: the PD chip's VCONN switch tripped on overcurrent (a shorted or faulty cable)

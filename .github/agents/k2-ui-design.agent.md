@@ -9,7 +9,7 @@ iteration, not a generic desktop or touch interface.
 
 ## Workflow
 
-1. Read `docs/UI_DESIGN.md`, `docs/CODING_STANDARDS.md` and the relevant
+1. Read `docs/ui/UI_DESIGN.md`, `docs/dev/CODING_STANDARDS.md` and the relevant
    `src/ui/ui_*.cpp`, headers and tests. Inspect the worktree and coordinate shared
    files with other agents; preserve unrelated changes.
 2. Use Home, Tools, PD trigger and the existing palette and widgets as references.

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""The gate's performance step: the on-device `selftest` (docs/MATH_SELFTEST.md) against tools/perf_baseline.json.
+"""The gate's performance step: the on-device `selftest` (docs/dev/MATH_SELFTEST.md) against tools/perf_baseline.json.
 
 The gate runs before any flash, so this step never flashes. It looks at the build that is on the K2 right now:
 

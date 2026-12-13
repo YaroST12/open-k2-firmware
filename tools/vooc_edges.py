@@ -5,7 +5,7 @@
 
 The K2 timestamps every D+ / D- edge with the 240 MHz cycle counter (64-cycle units, 0.267 us) and
 stores them as Type::Edges records (include/k2/fastcharge/edges.hpp). This tool unpacks them and decodes the
-framing observed on a OnePlus 15 + SUPERVOOC 120 W pair (docs/FASTCHARGE_PROTOCOLS.md):
+framing observed on a OnePlus 15 + SUPERVOOC 120 W pair (docs/protocols/FASTCHARGE_PROTOCOLS.md):
 
   - D+ idles high; the adapter clocks the exchange with 9 low pulses (25-40 us wide), spaced
     0.46 / 0.54 ms alternately (about 2 kHz), frames separated by more than 2 ms;

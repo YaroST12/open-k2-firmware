@@ -12,7 +12,7 @@ python3 tools/ct_start.py --wait 560                                      # term
 python3 tools/k2_stream.py view runs/ct-NAME --kind run,gap               # afterwards
 ```
 
-The stream needs the debug shell (CDC), which exists in the HID and WebUSB modes (`docs/ARCHITECTURE.md`, "Debug
+The stream needs the debug shell (CDC), which exists in the HID and WebUSB modes (`docs/architecture/ARCHITECTURE.md`, "Debug
 shell"). Left port, C-to-A cable. The CDC port takes no device lock (`/tmp/k2-device.lock` guards HID only), so the
 recorder runs next to `ct_start.py`, `k2_remote.py` and `pd_trace.py`. Since 2026-12-04 the stream is started and
 stopped over HID (remote 0x2C CDC_STREAM, one short call that takes the lock): start the recorder before `ct_start.py`
@@ -228,7 +228,7 @@ python3 tools/k2_stream.py view runs/NAME --kind run,gap           # one kind at
 python3 tools/k2_stream.py view runs/NAME --grep 'row 7|reason='   # regex over the timeline lines
 python3 tools/k2_stream.py view runs/NAME --from 62000 --to 65000 --wall
 python3 tools/k2_stream.py view runs/NAME --summary                # completeness only
-python3 tools/k2_stream.py replies runs/NAME                       # the K2's answers to the source: owed, given, latency (docs/PD_SINK_REPLIES.md)
+python3 tools/k2_stream.py replies runs/NAME                       # the K2's answers to the source: owed, given, latency (docs/protocols/PD_SINK_REPLIES.md)
 grep -E ' RUN | GAP ' runs/NAME/timeline.txt                       # plain grep works: every line starts with time and kind
 ```
 

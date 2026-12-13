@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// k2::BinLog: the binary K2LOG ring the QR share record "LOG" carries. Entry layout (docs/QR_SHARE.md):
+// k2::BinLog: the binary K2LOG ring the QR share record "LOG" carries. Entry layout (docs/features/QR_SHARE.md):
 //   len u8 (body length), dt varint (ms since the previous entry), id varint, then one value per argument kind:
 //   signed = zigzag varint, unsigned = varint, string = len u8 + bytes (cut to kStrMax).
 #include <cstdarg>

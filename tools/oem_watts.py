@@ -9,7 +9,7 @@ says "claimed". A protocol whose exchange names no current (AFC, FCP, VIVO, QC) 
 """
 import step_label
 
-# (family, word, mV, mA, watts, the ceiling stage can claim it). Sources: docs/CHARGING_PROTOCOL_MAP.md section 2 (inferred),
+# (family, word, mV, mA, watts, the ceiling stage can claim it). Sources: docs/protocols/CHARGING_PROTOCOL_MAP.md section 2 (inferred),
 # the OnePlus 120 W adapter's rating (factory) and its 11.02 V x 10.9 A ceiling claim on hardware (2026-11-15).
 LEVELS = [
     ("vooc", "VOOC", 5000, 4000, 20, False),

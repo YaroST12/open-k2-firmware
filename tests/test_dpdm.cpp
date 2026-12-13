@@ -43,7 +43,7 @@ static void test_dm_drive_truth_table() {
     CHECK_EQ(d(Drive::Listen).kind == Kind::Analog, true);   // D- has no listen state: released
 }
 
-// The QC2 voltage codes and the HVDCP entry window, from docs/agents/QC_RESEARCH.md section 1-2.
+// The QC2 voltage codes and the HVDCP entry window, from docs/research/QC_RESEARCH.md section 1-2.
 static void test_qc2_codes_and_entry_window() {
     using dpdm::Drive; using dpdm::Pair;
     CHECK_EQ(dpdm::qc2_code(Pair{Drive::V0p6, Drive::V0}), true);      // 5 V

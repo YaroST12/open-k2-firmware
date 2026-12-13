@@ -4,7 +4,7 @@
 """Bank-2 reads from interrupt handlers: prints every function an interrupt handler can reach (the call graph of
 tools/stack_depth.py over build/cg) that lies in bank 2 (0x08080000..) or holds a bank-2 address in its literal pool, with
 the symbol that address belongs to. With k2::flash::set_irq_wait on, handlers run during a bank-2 erase / program, so the
-list must be empty (docs/agents/research/io-speedups.md section 9). Exit 1 when it is not.
+list must be empty (docs/research/io-speedups.md section 9). Exit 1 when it is not.
 
   python3 tools/isr_bank2_scan.py [build/open_k2.elf]     (runs nm / objdump in the builder image)"""
 import pathlib, re, subprocess, sys

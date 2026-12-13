@@ -9,7 +9,7 @@
 //   VCONN2 : the same on CC2: ~3.27 V bare, ~2.64 V through a cable Ra
 // This header is the pure part (plan, refusals, guards, wire result); the register work is fusb302::ra_probe() in
 // src/drivers/fusb302.cpp and the verdict is k2/pd/ra_class.hpp. Host-tested in tests/test_ra_probe.cpp. The levels
-// come from docs/K2_PORTS_SPEC.md ("The CC front end", measured 2026-11-11) and are tunable constants, not facts.
+// come from docs/hardware/PORTS.md ("The CC front end", measured 2026-11-11) and are tunable constants, not facts.
 #pragma once
 #include <array>
 #include <cstddef>

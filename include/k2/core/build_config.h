@@ -21,13 +21,13 @@
  *                  ROADMAP). The Tools list ends at Loop probe, the remote and the shell answer "unsupported". The host tests
  *                  pass -DK2_PDSTRESS=1 so the logic keeps compiling; `make K2_PDSTRESS=1` builds the tool back.
  *
- * K2_PDSPEC  1 = the no-load PD conformance check (docs/PD_SPEC_CHECK.md) is built in: the charger test's Deep level runs it as
+ * K2_PDSPEC  1 = the no-load PD conformance check (docs/features/PD_SPEC_CHECK.md) is built in: the charger test's Deep level runs it as
  *               one more section (the results grid, the journal and the web grid carry it), and the remote command (0x5A)
  *               starts it alone. There is no Tools page.
  *            0 = none of it (the default while flash is short): the remote answers UnknownCmd, a Deep run has no spec section.
  *                The host tests pass -DK2_PDSPEC=1; `make K2_PDSPEC=1` builds it in.
  *
- * K2_LOOPPROBE  1 = Tools > Loop probe (the HID-cable loop probe, docs/LOOP_PROBE.md): its page, session, stored result and
+ * K2_LOOPPROBE  1 = Tools > Loop probe (the HID-cable loop probe, docs/features/LOOP_PROBE.md): its page, session, stored result and
  *                   the remote command 0x57 (LOOP_PROBE) are built in.
  *               0 = none of it (the default while flash is short): the remote answers UnknownCmd, the Bench has no Loop probe row.
  *                   The host tests pass -DK2_LOOPPROBE=1; `make K2_LOOPPROBE=1` builds the tool in.
@@ -76,7 +76,7 @@
  *                0 = none of it (the default: saves the 1920 B strip buffer and ~3 KB Flash). Remote answers UnknownCmd
  *                    and screenshot_enabled() returns false. The host tests pass -DK2_SCREENSHOT=1 explicitly;
  *                    `make K2_SCREENSHOT=1` builds screenshot capture back in. */
-/* K2_SELFTEST  1 = the on-device math selftest (src/core/math_selftest.cpp, docs/MATH_SELFTEST.md) is linked: the shell `selftest`
+/* K2_SELFTEST  1 = the on-device math selftest (src/core/math_selftest.cpp, docs/dev/MATH_SELFTEST.md) is linked: the shell `selftest`
  *                  command, the cycle benchmark behind `make perf-check`, the link.ld placement canaries.
  *              0 = none of it (the default: 12 KB flash, pre-release builds only): the shell answers "selftest not available" and the
  *                  perf gate reports SKIPPED. The host tests pass -DK2_SELFTEST=1; `make K2_SELFTEST=1` builds it in. */
@@ -139,7 +139,7 @@
 #endif
 
 /* K2_LAB  1 = the CDC command shell (src/core/shell.cpp parser, shell_hw.cpp backend) and its lab families (accp, qc2, cc, pd
- *             silent, dp/dm, sniff, ...; docs/PROTOCOL_LAB.md) are built in.
+ *             silent, dp/dm, sniff, ...; docs/dev/PROTOCOL_LAB.md) are built in.
  *         0 = none of it (the default): the CDC port carries the log tap and the debug stream only; tools/k2sh.py runs the
  *             shipping shell words over HID remote ids. K2_SELFTEST=1 builds the parser only (its selftest),
  *             no lab families and no raw dp/dm, cc open, pd silent/rescan or sniff. */
@@ -147,7 +147,7 @@
 #define K2_LAB 0
 #endif
 
-/* K2_HOST_REPORT  1 = the loop probe's Host report prototype (docs/LOOP_PROBE.md): src/loopprobe/host_report_hw.cpp, the
+/* K2_HOST_REPORT  1 = the loop probe's Host report prototype (docs/features/LOOP_PROBE.md): src/loopprobe/host_report_hw.cpp, the
  *                     FUSB302 loop-host line, the USB enumeration tap and the Loop probe page's Host view.
  *                 0 = none of it (the default). The pure half (host_report.cpp, usb_fp.cpp) is host-tested either way. */
 #ifndef K2_HOST_REPORT

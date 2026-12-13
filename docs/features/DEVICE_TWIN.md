@@ -59,7 +59,7 @@ The prediction is a PD contract. It cannot say anything about:
 
 - **Proprietary fast-charge.** A phone that charges faster over a vendor protocol (a proprietary Xiaomi 6 A mode, OPPO SVOOC, Apple's own charging steps) may get more than the PD contract says. The twin predicts the *standard* PD result only.
 - **Battery-state-dependent PPS.** A phone's PPS current follows its battery temperature and state of charge; the twin predicts the contract at its best, not what the phone will pull at 80 %.
-- **Any charger quirk** that depends on timing or history. That belongs to the charger test (`docs/CHARGER_QUIRKS.md`), not to a profile.
+- **Any charger quirk** that depends on timing or history. That belongs to the charger test (`docs/features/CHARGER_QUIRKS.md`), not to a profile.
 
 ## 4. Learning a twin
 
@@ -107,7 +107,7 @@ CANON_V3  (65 B) 4b3254030619000000000000020243616e6f6e0000000000000000000000000
 
 ### On the screen
 
-Tools > Device twins (layout and wording: `docs/UI_SYSTEM.md` section 9). Two views on one page.
+Tools > Device twins (layout and wording: `docs/ui/UI_SYSTEM.md` section 9). Two views on one page.
 
 **List.** One row per twin, its full name, with a 12 px shape marker for the prediction against this charger: solid = full power, half = limited, hollow = 5 V only (half and hollow in caution ink). Once a live proof ran on this charger the marker is a verdict cell. The focused row opens a note: "gets 33W, full", "gets 36 of 55W, cable", "5V only, device", or the proof result ("proved 33W", "charger refused 11V"). The last row is "Learn from device". Footer: the charger's top offer and the count ("PD 20V3A: 2 of 5 full"), after proofs "1 of 2 proved", or "No twin yet. Learn one", "No charger. No predictions".
 
@@ -317,7 +317,7 @@ Pass: every verdict matches the prediction table above for the chargers and cabl
 
 ## 11. Related
 
-- `docs/ARCHITECTURE.md`: module map (Device twin row).
+- `docs/architecture/ARCHITECTURE.md`: module map (Device twin row).
 - `docs/USER_GUIDE.md`: the Tools reference.
-- `docs/CHARGER_QUIRKS.md` and `docs/CHARGER_TEST_FLOW.md`: charger behaviour is detected by signature, never by VID:PID; a twin's VID labels a device, it never drives behaviour.
+- `docs/features/CHARGER_QUIRKS.md` and `docs/features/CHARGER_TEST_FLOW.md`: charger behaviour is detected by signature, never by VID:PID; a twin's VID labels a device, it never drives behaviour.
 - Reused building blocks: Identify (`include/k2/pd/pd_identify.hpp`), `fusb302::sink_request`, `pd_sink`, `pd::plan_request`, the e-marker library's storage and UI pattern, the Who's attached match view.

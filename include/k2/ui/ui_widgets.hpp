@@ -322,7 +322,7 @@ void draw_top_pager(const Surface &s, int count, int current);
 
 // Text that fits in `max_px` with font `f`: the text itself, or its start plus "..." written into `buf`.
 // Characters are whole UTF-8 sequences; with no room for even the dots the result is as many dots as fit.
-// This is the last-resort safety net for OUR copy: no on-screen text may be cut (docs/UI_DESIGN.md section 6), so
+// This is the last-resort safety net for OUR copy: no on-screen text may be cut (docs/ui/UI_DESIGN.md section 6), so
 // host builds report every cut to the no-truncation gate (trunc.hpp) and the test that drove it fails. Constant
 // copy is checked at compile time with fits_px / all_fit. External data (names, vendor strings) uses fit_data.
 constexpr size_t kFitBuf = 48;

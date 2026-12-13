@@ -37,7 +37,7 @@ enum class Tone : uint8_t { Pass, Fail, Partial, Pending, Dim, Caution, Skip, No
 // The shape that says the verdict without the colour: check (pass), cross (fail), tilde (mixed), dash (skip), dot (pending).
 // '\x01' / '\x02' are the in-text check / cross markers of k2::draw_marked_text (include/k2/ui/text.hpp); a plain token has none (' ').
 char mark(Tone);
-// The tone rules, one table for every chip (fixed, range and legacy; docs/UI_DESIGN.md "Charger test"). A chip covers one or
+// The tone rules, one table for every chip (fixed, range and legacy; docs/ui/UI_DESIGN.md "Charger test"). A chip covers one or
 // more steps: a fixed level is one, a PPS / AVS range is all the steps sampling it, a legacy level is its up and down steps.
 //   a step still to run                  -> Pending   dim
 //   nothing sampled (every step skipped) -> Skip      grey, the glued tag says why
@@ -158,7 +158,7 @@ inline constexpr Metrics kGridMetrics{.adv = 8, .pad = 2, .gap = 1, .avail = 153
 
 // Results-tab sections. The finished grid (OemNotes::fold) draws them in display order (user, 2026-12-10): USB PD, QC / UFCS (QC2,
 // QC2B, QC3, QC3B, QC3+, UFCS), then the vendor modes Huawei (FCP, SCP), Samsung (AFC), Xiaomi, OPPO (the VOOC family, vivo), then the
-// identity facts of a PD source, then the folded rows. The Running grid keeps the run order (docs/CHARGER_TEST_FLOW.md: the D+/D-
+// identity facts of a PD source, then the folded rows. The Running grid keeps the run order (docs/features/CHARGER_TEST_FLOW.md: the D+/D-
 // vendor modes run before PD) so its live row never jumps. Row labels hold 8 characters, so the headers are the short forms of the
 // wizard's family names.
 enum class Section : uint8_t { Huawei = 0, Samsung, Oppo, Xiaomi, OemPd, UsbPd, Qc, Count };

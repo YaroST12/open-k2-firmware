@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""The results link a K2 shows (src/ui/qrshare_link.cpp, docs/QR_SHARE.md "Link form") read back in Python.
+"""The results link a K2 shows (src/ui/qrshare_link.cpp, docs/features/QR_SHARE.md "Link form") read back in Python.
 
 tests/fixtures/qrlink.tsv is written by tests/test_qrshare_link.cpp from the firmware's own encoder: record hex, the link text
 and the card as the firmware's JSON renderer writes it. Here the link is decoded with tools/k2_qr.py (versions '1' and '2', every
@@ -295,7 +295,7 @@ QR_V20_BYTES = 858   # version 20 (97 modules): a part link's cap, its "1 of 2" 
 
 
 class TwoPartLink(unittest.TestCase):
-    """A record past one code (docs/QR_SHARE.md "Two-part link"): two links, joined in any order, never across runs."""
+    """A record past one code (docs/features/QR_SHARE.md "Two-part link"): two links, joined in any order, never across runs."""
 
     def test_both_orders_give_the_record(self):
         for name, g in load_parts().items():

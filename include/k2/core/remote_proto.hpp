@@ -455,7 +455,7 @@
 //                                      ports refuse it now (a charger test running).
 //                                    op 2 stop: rsp showing(1) = 1 when a test screen was on the stack and is popped now.
 //                                    Wrong length BadLength, unknown op BadArg.
-// ---- PD Stress (k2/pdstress, docs/PD_SPEC_CHECK.md) ---------------------------------------------------------------------------------
+// ---- PD Stress (k2/pdstress, docs/features/PD_SPEC_CHECK.md) ---------------------------------------------------------------------------------
 //   0x55 PD_STRESS   req op(1) [args]  rsp per op
 //                                    The PD renegotiation stress tool. Only advertised PDOs and APDO ranges, never more current than
 //                                    advertised, no load, requests capped at the monitor ceiling. Status block (19 bytes): state(1: 0 idle,
@@ -474,7 +474,7 @@
 //                                      BadArg for off > total.
 //                                    op 3 stop: the run ends at the next poll with the source released to 5 V; rsp the status block.
 //                                      Never refused for a busy port: it is the way out of a run.
-// ---- PD Spec Check (k2/pdspec, docs/PD_SPEC_CHECK.md) ----------------------------------------------------------------------------
+// ---- PD Spec Check (k2/pdspec, docs/features/PD_SPEC_CHECK.md) ----------------------------------------------------------------------------
 //   0x5A PD_SPEC     req op(1) [args]  rsp per op
 //                                    The no-load PD conformance check of the attached source: transitions between every pair of
 //                                    advertised levels, PPS steps, the keep-alive timers, a Hard Reset and a detach. Only advertised
@@ -510,7 +510,7 @@
 //                                      as the card's saved run: counted, nothing written, 4 summary only: the card has no charger
 //                                      test, so only the section is kept, 5 failed, 6 partial: the section only) seen(1: save 3,
 //                                      how often the saved run's outcome was seen, saturating at 255; else 0).
-// ---- Loop probe (k2/loopprobe, docs/LOOP_PROBE.md) -------------------------------------------------------------------------------
+// ---- Loop probe (k2/loopprobe, docs/features/LOOP_PROBE.md) -------------------------------------------------------------------------------
 //   0x57 LOOP_PROBE  req off(2) [sel(1)] rsp off(2) total(2) n(1) data(n), n <= kLoopProbeChunk (48)
 //                                    Read-only: the HID-cable loop probe's last result as its flash file holds it (/lp/last.rec: "LPR",
 //                                    version, length u16, CRC-16 u16, then the 399-byte record of k2/loopprobe/loop_probe.hpp).
@@ -519,7 +519,7 @@
 //                                    sel (optional, 0 = the above): 1 = the Host report file (/lp/host.rec: "LPH", version, length
 //                                    u16, CRC-16 u16, then the record of k2/loopprobe/host_report.hpp; total 0 when none is stored or
 //                                    the build has K2_HOST_REPORT=0). Any other sel: BadArg.
-// ---- Battery efficiency recorder (k2/battery, docs/BATTERY_RECORDER.md) ---------------------------------------------------------
+// ---- Battery efficiency recorder (k2/battery, docs/features/BATTERY_RECORDER.md) ---------------------------------------------------------
 //   0x58 BATTERY     req op(1) [args]  rsp per op (pure handler: k2/battery/battery_wire.hpp)
 //                                    Status block (40 bytes): state(1: 0 idle, 1 measuring, 2 between the round trip's phases,
 //                                    3 done) mode(1: 0 charge, 1 discharge, 2 round trip) wiring(1: 0 same port, 1 moved)

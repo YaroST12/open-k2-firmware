@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The K2 UI component kit (docs/UI_DESIGN.md "Component kit", skill k2-micro-gui section 6): one implementation of every
+// The K2 UI component kit (docs/ui/UI_DESIGN.md "Component kit", skill k2-micro-gui section 6): one implementation of every
 // shared piece, so a page states WHAT it shows and never how to draw it. Painters are stateless; the few caches
 // (RowList, ActionCell, ProgressBar) are small value types that skip a repaint when nothing changed.
 //
@@ -282,7 +282,7 @@ void draw_marker(const Surface &s, int16_t x, int16_t y, const RowSpec &r, uint1
 void draw_drill(const Surface &s, int16_t right, int16_t cy, uint16_t color);
 
 // Browse: the ring view shows a page that is not entered. Then no list row and no ActionCell shows focus (no tint, bar, note
-// or open row); the selection is kept and lights again on entering (docs/UI_SYSTEM.md 0.2). Ui sets it with the ring state.
+// or open row); the selection is kept and lights again on entering (docs/ui/UI_SYSTEM.md 0.2). Ui sets it with the ring state.
 void set_browse(bool on);
 bool browsing();
 

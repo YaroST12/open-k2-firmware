@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Battery efficiency recorder, pure logic (docs/BATTERY_RECORDER.md): what flows into and out of a power bank over hours,
+// Battery efficiency recorder, pure logic (docs/features/BATTERY_RECORDER.md): what flows into and out of a power bank over hours,
 // phase by phase, from the power monitor's samples. No hardware: the K2 glue is k2/battery/battery_hw.hpp, the host tests drive
 // the same classes with made-up samples.
 //
@@ -214,7 +214,7 @@ static_assert(std::is_trivially_copyable_v<Recorder>);
 // ---- the stored runs: /bt/<id>.rec, the newest kKeep kept ---------------------------------------------------------------
 // Inline files (250 B each) in their own directory: its pair (2 blocks) takes the progress saves, so the root (the superblock
 // pair, which littlefs never relocates) stays quiet and the /bt pair is levelled every block_cycles erases
-// (tests/test_volume_budget.cpp, docs/ARCHITECTURE.md).
+// (tests/test_volume_budget.cpp, docs/architecture/ARCHITECTURE.md).
 namespace store {
 inline constexpr const char *kDir = "/bt";
 inline constexpr int kKeep = 3;

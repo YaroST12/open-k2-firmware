@@ -5,7 +5,7 @@
 //
 // Why it exists. A K2 that lives on the measured charger's VBUS dies whenever that charger cuts VBUS: a charger's Hard Reset, and
 // the VBUS dark of a planned re-attach (the charger reads the cable only at a real attach, and only when an Ra is on CC1 at the
-// Rd edge: docs/CHARGER_QUIRKS.md `cable-look-at-attach`). The K2 comes back COLD (a power-on, no backup-register state: the pin
+// Rd edge: docs/features/CHARGER_QUIRKS.md `cable-look-at-attach`). The K2 comes back COLD (a power-on, no backup-register state: the pin
 // mark of k2/core/bootmode.hpp survives warm resets only), and a cold plain boot presents no Rd, so the charger sees nothing to
 // serve and the K2 stays dead. A flash record outlives the dark. The comeback keeps its Rd from the first write only when the
 // record says it was meant to:
@@ -125,7 +125,7 @@ constexpr Verdict judge(const Watch& w) {
 
 // Is the source's offer held down by the cable it read? Behaviour, never identity: a charger that claims more power than it
 // offers, while no level exceeds 3 A (the plain 3 A cable ceiling), has priced the cable in; it reads the cable again at a real
-// attach (docs/CHARGER_QUIRKS.md `cable-look-at-attach`) and a spoofed 5 A identity then lifts the offer. A charger that is just a
+// attach (docs/features/CHARGER_QUIRKS.md `cable-look-at-attach`) and a spoofed 5 A identity then lifts the offer. A charger that is just a
 // smaller charger (a 30 W brick offering 30 W of 30 W) has nothing to lift.
 //
 // The claim is the Source_Caps_Ext PDP in whole watts (0 = not asked or not answered). The best offer is the largest whole-watt

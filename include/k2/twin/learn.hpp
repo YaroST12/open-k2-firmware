@@ -238,7 +238,7 @@ constexpr SaveFrom save_from(bool identify_current, bool iq_current, bool sniffe
     return inline_link ? SaveFrom::Ask : SaveFrom::Nothing;
 }
 
-// The merge key: is `in` a new observation of the saved twin's device? (docs/DEVICE_TWIN.md section 4, "Same device")
+// The merge key: is `in` a new observation of the saved twin's device? (docs/features/DEVICE_TWIN.md section 4, "Same device")
 //  1. Both carry an identity (VID != 0): the same VID and PID, nothing else.
 //  2. One carries an identity, the other not: never. A sink PDO list or a Request is no proof of WHICH identified device it
 //     was (two Google phones list the same PDOs; two phones ask the same charger for the same 9 V 3 A).

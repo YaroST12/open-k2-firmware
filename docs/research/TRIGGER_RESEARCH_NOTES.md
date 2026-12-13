@@ -1,9 +1,9 @@
 # Trigger Research Notes — OEM Fast-Charge Trigger Playbooks
 
-> **Review status (2026-11-07):** written by another model and reviewed against the code and hardware results in
-> `docs/agents/DETECTION_IMPLEMENTATION_PLAN.md` §1. Where they disagree, the plan wins. Known corrections: Xiaomi 120 W needs the
+> **Status (2026-11-07, public sources): reviewed; the gaps it raised are built.** Where it disagrees with
+> `docs/protocols/FASTCHARGE_PROTOCOLS.md` or the code, they win. Known corrections: Xiaomi 120 W needs the
 > SVID 0x2717 auth chain (the 6 A APDOs appear only after it); VOOC clocks without a load (frames are 9 clocks, accept
-> 0x04D); UFCS: D+/D- on USB-A (what the K2 implements, USART2) and CC/BMC on USB-C per docs/CHARGING_PROTOCOL_MAP.md §14; DR_Swap/PR_Swap are control types 9/10; several file:line citations moved.
+> 0x04D); UFCS: D+/D- on USB-A (what the K2 implements, USART2) and CC/BMC on USB-C per docs/protocols/CHARGING_PROTOCOL_MAP.md §14; DR_Swap/PR_Swap are control types 9/10; several file:line citations moved.
 
 
 Public-source research to complement `FASTCHARGE_PROTOCOLS.md` (which holds the wire-level facts the K2 firmware implements and the captures made with it — **not duplicated here**). This file covers what that document does *not* contain, with a focus on exact trigger sequences a tester/spoofer must perform, organized per protocol as **Trigger sequence → Expected response → Gotchas**. Community/unverified claims are marked **[uncertain]**.

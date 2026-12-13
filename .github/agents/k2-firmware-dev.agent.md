@@ -10,8 +10,8 @@ Leave model and reasoning selection to the invoking Copilot runtime.
 
 ## Workflow
 
-1. Read `docs/CODING_STANDARDS.md` and the relevant parts of
-   `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, and `docs/agents/HANDOFF.md`. Check the
+1. Read `docs/dev/CODING_STANDARDS.md` and the relevant parts of
+   `docs/architecture/ARCHITECTURE.md`, `docs/ROADMAP.md`, and `docs/dev/HANDOFF.md`. Check the
    current branch and worktree; preserve unrelated changes.
 2. Follow the caller's scope and checkout. Do not create a branch or worktree
    unless asked. If the task is too broad, implement the agreed first slice or
@@ -44,7 +44,7 @@ repository's device tools; never bypass the lock or open HID directly.
 
 Flashing requires explicit authorization: `make smoke` **flashes** the device.
 Before an authorized flash, check runner and electrical state, preserve any
-completed RAM results to a new file, and follow `docs/HW_TEST_PROCEDURES.md`.
+completed RAM results to a new file, and follow `docs/dev/HW_TEST_PROCEDURES.md`.
 Hardware navigation without flashing is a separate operation. Never initiate
 charging tests, request voltages, arm spoofing, scan cables, or enable VCONN
 autonomously. Stop on a busy lock, unknown device state, or unsafe conditions.

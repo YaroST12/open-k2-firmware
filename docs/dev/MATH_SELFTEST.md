@@ -2,9 +2,9 @@
 
 On-device correctness check and DWT cycle benchmark of the hot paths: conversion math, formatting, filtering, RGB565 blending, text rasterisation, rectangle fills, `mem*`, `fmt::format`, the PD codec and request planner, the PD trace ring, the TinyUSB FIFO, and flash placement.
 
-- Implementation: [`include/k2/core/math_selftest.hpp`](../include/k2/core/math_selftest.hpp), [`src/core/math_selftest.cpp`](../src/core/math_selftest.cpp)
-- Shell wiring: [`include/k2/core/shell.hpp`](../include/k2/core/shell.hpp), [`src/core/shell.cpp`](../src/core/shell.cpp), [`src/core/shell_hw.cpp`](../src/core/shell_hw.cpp)
-- Host tests: [`tests/test_math_selftest.cpp`](../tests/test_math_selftest.cpp)
+- Implementation: [`include/k2/core/math_selftest.hpp`](../../include/k2/core/math_selftest.hpp), [`src/core/math_selftest.cpp`](../../src/core/math_selftest.cpp)
+- Shell wiring: [`include/k2/core/shell.hpp`](../../include/k2/core/shell.hpp), [`src/core/shell.cpp`](../../src/core/shell.cpp), [`src/core/shell_hw.cpp`](../../src/core/shell_hw.cpp)
+- Host tests: [`tests/test_math_selftest.cpp`](../../tests/test_math_selftest.cpp)
 - **Build switch**: the selftest is linked only with `K2_SELFTEST=1` (Makefile, default 0; -16208 B text). A default image answers `err: selftest not available` and the perf gate reports SKIPPED. Pre-release flow: `make gate K2_SELFTEST=1` -> flash -> `make perf-check`. The host tests always compile it.
 
 ## Design

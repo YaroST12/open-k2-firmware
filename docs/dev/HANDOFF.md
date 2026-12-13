@@ -4,8 +4,8 @@
 
 Entry point for a new contributor: how to build, test, flash and debug, the hardware facts the firmware relies
 on, and the open issues. Feature status and what is verified on hardware: [`ROADMAP.md`](../ROADMAP.md). Code layout,
-flash map, USB modes, PD driver model: [`ARCHITECTURE.md`](../ARCHITECTURE.md). Screen design:
-[`UI_DESIGN.md`](../UI_DESIGN.md). Rules: [`CODING_STANDARDS.md`](../CODING_STANDARDS.md).
+flash map, USB modes, PD driver model: [`ARCHITECTURE.md`](../architecture/ARCHITECTURE.md). Screen design:
+[`UI_DESIGN.md`](../ui/UI_DESIGN.md). Rules: [`CODING_STANDARDS.md`](CODING_STANDARDS.md).
 
 ## Hardware summary
 
@@ -23,7 +23,7 @@ flash map, USB modes, PD driver model: [`ARCHITECTURE.md`](../ARCHITECTURE.md). 
 
 Flash layout: the bootloader owns `0x08000000..0x08003800`; the application is linked at `0x08003800`
 (vector table), with the layout markers in `link.ld`. The writable regions and the read-only device storage are in
-`include/k2/drivers/flash_map.hpp` and `docs/ARCHITECTURE.md` ("Flash map").
+`include/k2/drivers/flash_map.hpp` and `docs/architecture/ARCHITECTURE.md` ("Flash map").
 
 ## First contact with a new K2 (read before the first flash)
 
@@ -70,9 +70,9 @@ Reads up to 0x08100000 are proven by complete full backups; whether the bootload
    test kept; `transition decode FILE` for a raw dump). About 1 kHz, 1.92 s window.
    **Whole-run record** (log, PD records, power samples, charger-test run events, heartbeat, in one timeline, no
    device lock, runs next to `ct_start.py`): `python3 tools/k2_stream.py record --out runs/NAME --until-run-end`,
-   read with `k2_stream.py view runs/NAME`; see `docs/DEBUG_STREAMING.md` (also the inventory of every source the
+   read with `k2_stream.py view runs/NAME`; see `docs/architecture/DEBUG_STREAMING.md` (also the inventory of every source the
    device holds) and `HW_TEST_PROCEDURES.md` T25. Hardware test procedures (safety rules, setup, one section per
-   protocol or feature, results log): `docs/HW_TEST_PROCEDURES.md`.
+   protocol or feature, results log): `docs/dev/HW_TEST_PROCEDURES.md`.
    **Interactive terminal**: `python3 tools/k2sh.py` (prompt `k2> `, history `~/.k2sh_history`, Tab completion
    from the k2_remote argparse tree). Every k2_remote subcommand runs in-process; each one opens the link and takes
    the device lock for itself, so other tools run between commands and a replugged K2 is picked up. `help [cmd]`,
@@ -138,7 +138,7 @@ resistance meter was removed in 1.4.)
 
 ## Protocol and format references
 
-[`FASTCHARGE_PROTOCOLS.md`](../FASTCHARGE_PROTOCOLS.md) (D+/D- and UFCS: decisions and measurements),
-[`K2_PORTS_SPEC.md`](../K2_PORTS_SPEC.md), [`EMARKER_JSON.md`](../EMARKER_JSON.md),
-[`FEATURE_PROTOTYPES.md`](FEATURE_PROTOTYPES.md), [`CHARGER_QUIRKS.md`](../CHARGER_QUIRKS.md). Where the hardware
+[`FASTCHARGE_PROTOCOLS.md`](../protocols/FASTCHARGE_PROTOCOLS.md) (D+/D- and UFCS: decisions and measurements),
+[`PORTS.md`](../hardware/PORTS.md), [`EMARKER_JSON.md`](../features/EMARKER_JSON.md),
+[`CHARGER_QUIRKS.md`](../features/CHARGER_QUIRKS.md). Where the hardware
 knowledge comes from: [`PROVENANCE.md`](../../PROVENANCE.md).

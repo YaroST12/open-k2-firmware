@@ -10,7 +10,7 @@ size check against `tools/size_baseline.txt`. Rules for writing host tests are i
 `tests/test_world_replay.cpp` runs the real main loop (`src/core/main_loop.cpp`), the real FUSB302 and
 power-monitor drivers and the whole UI against a modelled world (`tests/world_sim.{h,cpp}`) on a virtual clock. A
 repaint costs the time it costs on the K2, so a frame that arrives during a long Home repaint is lost here as it
-was on the bench. Structure: [ARCHITECTURE.md](ARCHITECTURE.md) "World replay (host)".
+was on the bench. Structure: [ARCHITECTURE.md](../architecture/ARCHITECTURE.md) "World replay (host)".
 
 It has two modes:
 
@@ -43,7 +43,7 @@ K2_WORLD_ONLY=hr-session:bpr-lost K2_WORLD_LOG=1 ./host-build/test_world_replay 
   PD service gap histograms over the episode window. The report ends with a table per scenario, episode and page
   against the ceilings (20 ms pass, 10 ms PD service). Today the table is report-only; `K2_GAP_GATE=1` makes it fail.
   `./host-build/test_paint_survey` times every UI call per page and state (`runs/paint-survey/report.txt`) under the
-  same variable. Both are described in `docs/ARCH_REWORK.md`.
+  same variable. Both are described in `docs/research/ARCH_REWORK.md`.
 
 ### Making a scenario (one command)
 

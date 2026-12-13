@@ -5327,7 +5327,7 @@ static void test_sink_twin_save_asks_after_confirm() {
     }
 }
 
-// The Stack slices (docs/UI_SYSTEM.md 5.17): the live contract is always a row with the compat mark, pinned into the last item
+// The Stack slices (docs/ui/UI_SYSTEM.md 5.17): the live contract is always a row with the compat mark, pinned into the last item
 // slot when the offers overflow ("+N more" under it), and a reading tick repaints only the "now" watts, not the slice.
 static void test_overview_stack_pins_live_row_and_repaints_now_alone() {
     Ui &ui = fresh_ui();

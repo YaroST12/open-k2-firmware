@@ -1009,7 +1009,7 @@ void caps_rules_cable_unread() {
     CHECK_COND(!(Cable{kCable3A, 0, 0}).unread());
 }
 
-// Each rule against the revision heard (docs/PD_SPEC_RULES.md): a fail from its first revision (to its last), a note below it, a note
+// Each rule against the revision heard (docs/features/PD_SPEC_RULES.md): a fail from its first revision (to its last), a note below it, a note
 // with no Revision answer; a pass when the list keeps the rule.
 void caps_rules_by_revision() {
     const auto v = [](const CapsRules& r, std::size_t i, std::uint8_t h) { return int(caps_verdict(r, i, h ? rev(h >> 4, h & 15) : pd::Revision{})); };
@@ -1138,7 +1138,7 @@ void word_verdict_fixture() {
     CHECK_COND(have == out);   // a rule moved: rewrite the fixture (K2_WRITE_CAPS_FIXTURE=1) and the Python / JS twins follow
 }
 
-// The header is a claim too (2.0 claims R2.0, 3.x R3.0); the Revision answer raises it (docs/PD_SPEC_RULES.md "The claim").
+// The header is a claim too (2.0 claims R2.0, 3.x R3.0); the Revision answer raises it (docs/features/PD_SPEC_RULES.md "The claim").
 void claim_from_header() {
     CHECK_EQ(int(header_claim(1)), 0x20); CHECK_EQ(int(header_claim(2)), 0x30); CHECK_EQ(int(header_claim(0)), 0);
     Claim c = claim_of(0x32, 0x30, 0x32);

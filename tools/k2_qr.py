@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""Decode and encode the K2 QR share records (docs/QR_SHARE.md), with no device and no USB.
+"""Decode and encode the K2 QR share records (docs/features/QR_SHARE.md), with no device and no USB.
 
   k2_qr.py decode TEXT...            parts in any order ("-" reads stdin lines, "@file" reads a file's lines); Markdown out
                                      (tools/qr_markdown.py: a header line, then tables), --json for the raw structure

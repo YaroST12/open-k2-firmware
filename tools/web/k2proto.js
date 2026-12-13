@@ -3,7 +3,7 @@
 "use strict";
 // Open-K2 remote protocol for the WebHID dashboard: plain JS, no dependencies, no DOM.
 // Mirrors tools/k2_remote.py (the reference); layouts are in include/k2/core/remote_proto.hpp and
-// docs/ARCHITECTURE.md. tools/web/k2.html embeds this file verbatim in <script id="k2proto">
+// docs/architecture/ARCHITECTURE.md. tools/web/k2.html embeds this file verbatim in <script id="k2proto">
 // (`make web-sync` refreshes it); tests/test_k2proto.mjs loads it under Node.
 var K2Proto = (function () {
   var FRAME_SIZE = 64, REQ_HEADER = 5, RSP_HEADER = 6;
@@ -2457,7 +2457,7 @@ var K2Proto = (function () {
     return out;
   };
 
-  // ---- PD Spec Check (command 0x5A, docs/PD_SPEC_CHECK.md): status / start / stop / the result blob ----------------------
+  // ---- PD Spec Check (command 0x5A, docs/features/PD_SPEC_CHECK.md): status / start / stop / the result blob ----------------------
   // Names in the order of include/k2/pdspec/engine.hpp and result.hpp (tests/test_k2tools.mjs reads both headers and compares).
   var PDSPEC_STATES = ["idle", "running", "finished"];
   var PDSPEC_SAVES = ["none", "pending", "saved", "same", "summary", "failed", "partial"];   // status byte 17 (PdSpecSession::kSave*)
@@ -2666,7 +2666,7 @@ var K2Proto = (function () {
   // The caps power rules' findings (result.hpp kCapsWords): [key, bit, unit of '#' (b: V whole volts, A 50 mA steps, W whole watts;
   // "" = no '#'), text, the first PD revision it fails on (major << 4 | minor; 0 = never, a note), note (a note at every revision), hard
   // (a fail at every revision: the cable), until (the last revision it fails on, a rule a later one replaced; 0 = none)]; the lowest
-  // set bit names the value, none reads PDSPEC_CAPS_PASS. docs/PD_SPEC_RULES.md lists the spec sections.
+  // set bit names the value, none reads PDSPEC_CAPS_PASS. docs/features/PD_SPEC_RULES.md lists the spec sections.
   var PDSPEC_CAPS_WORDS = [
     ["pdp_fixed", 1, "V", "no # fixed", 0x20], ["pdp_fixed", 2, "A", "needs #", 0x20], ["pdp_fixed", 4, "V", "# not allowed", 0x32],
     ["pdp_fixed", 8, "V", "# out of spec", 0x32, true], ["pdp_fixed", 16, "", "no SCE", 0], ["pdp_fixed", 32, "A", "# over cable", 0x20, false, true],

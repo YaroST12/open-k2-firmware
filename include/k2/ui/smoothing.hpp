@@ -35,7 +35,7 @@ struct Params {
     float d_cutoff_hz;     // cutoff of the derivative's own low-pass
 };
 
-// Preset table. Measured with 50 Hz samples, +-20 mV uniform jitter on a 9 V rail (docs/ARCHITECTURE.md,
+// Preset table. Measured with 50 Hz samples, +-20 mV uniform jitter on a 9 V rail (docs/architecture/ARCHITECTURE.md,
 // "Display smoothing"). noise = output rms / input rms of the jitter, step = fraction of a 0.5 V step shown
 // after the 1st / 2nd sample (20 / 40 ms):
 //     Off     identity

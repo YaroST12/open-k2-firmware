@@ -146,7 +146,7 @@ the logic in prose and does not copy the GPL source.
   is the battery ID (`venus:qti_battery_charger.c:160`).
 - **Our own hardware evidence, not the kernel:** chargers send Xiaomi-specific requests to SOP'.
   - CUKTECH C1 sent Xiaomi-specific SOP' requests to a VID-0x2717 cable clone and capped at 5 A when the clone did not
-    answer. The built-in CUKTECH 6 A identity unlocked 6 A (`docs/CHARGER_QUIRKS.md:164-168`).
+    answer. The built-in CUKTECH 6 A identity unlocked 6 A (`docs/features/CHARGER_QUIRKS.md:164-168`).
   - CUKTECH capped at 5 A over an EPR cable read as "Xiaomi 5 A" and gave 6 A over a cable with no readable e-marker
     (`CHARGER_QUIRKS.md:150`).
   - So a source can gate **6 A** on a vendor SOP' exchange. For **5 A** the standard e-marker VBUS-current field should
@@ -169,7 +169,7 @@ the logic in prose and does not copy the GPL source.
   that matters is on the source side, against our own records:
   - the e-marker Cable VDO VBUS-current field (bits 6..5: 01 = 3 A, 10 = 5 A);
   - the cable VID in the ID Header VDO (CUKTECH/Xiaomi-ecosystem 0x2B01; the Kowsi "Mi 6A" clone uses 0x2717);
-  - whether the source sends vendor SOP' VDMs to the cable (`docs/CHARGER_QUIRKS.md:150, 164-168`, where CUKTECH's
+  - whether the source sends vendor SOP' VDMs to the cable (`docs/features/CHARGER_QUIRKS.md:150, 164-168`, where CUKTECH's
     6 A depends on such an exchange).
   - **Inferred:** the 20K bank needs only the 5 A current field for a 5 A APDO, if it has a 5 A mode at all.
 
@@ -236,7 +236,7 @@ The chain itself is consistent with Xiaomi's protocol.
    violation, and the Hard Reset is the correct answer. To reproduce a Mi 11, the K2 must get the source to *advertise*
    ≥ 5 A and then request inside that APDO.
 2. **The bank's list probably reflects the cable, not the auth.** The Xiaomi 20K advertised 3 A everywhere,
-   PPS 5-11 V 3 A and 5-20 V 2 A (`docs/CHARGER_QUIRKS.md:101-104`), and the runs used no e-marked cable. A compliant
+   PPS 5-11 V 3 A and 5-20 V 2 A (`docs/features/CHARGER_QUIRKS.md:101-104`), and the runs used no e-marked cable. A compliant
    source must cap at 3 A without a 5 A e-marker. **Inferred:** that cap, not a failed auth, is why the post-chain list
    did not change. If the bank's top mode is 3 A only, then no unlock exists on it.
 3. **No 5 A cable or spoof was used on the bank.** The top-port 5 A e-marker spoof (memory `emk-top-port-parked`)
@@ -279,7 +279,7 @@ Put all artefacts in `runs/xiaomi20k-5a/`.
    or Hard Reset). Record which one. This calibrates the `hard-reset-on-6a-over-offer` pattern against a plain 1-step
    over-offer.
 7. **If nothing gives > 3 A:** read the bank's label or manual for its PPS rating. If it is a 33 W / 45 W bank, record
-   in `docs/CHARGER_QUIRKS.md` that it has no 5 A mode. That is a property of the device, not an unlock failure.
+   in `docs/features/CHARGER_QUIRKS.md` that it has no 5 A mode. That is a property of the device, not an unlock failure.
 
 ## Open questions (not answerable from these trees)
 

@@ -1314,7 +1314,7 @@ void Engine::poll() {
         acked_ = true;
     } else if (ok_sends_ == 0) {
         // No slave ping to the first exchange: one retry once D- has sat low for a while, then the source is not answering
-        // (a QC front end follows the ping level on its own, see docs/CHARGER_QUIRKS.md qc-follows-ping-level).
+        // (a QC front end follows the ping level on its own, see docs/features/CHARGER_QUIRKS.md qc-follows-ping-level).
         if (afc_retried_) return abort(Fail::NoResponse);
         afc_retried_ = true;
         due_ms_ = env_.now_ms() + kAfcRetryLowMs;

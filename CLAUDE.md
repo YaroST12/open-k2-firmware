@@ -5,7 +5,7 @@ Instructions for Claude Code sessions and their subagents. Claude Code loads thi
 ## Orientation
 
 - Load the skills `k2-firmware-standards` and `k2-micro-gui` before code or UI work; the k2-dev, k2-qa and k2-qa-hw runbooks hold each role's steps.
-- Docs, read on demand: `docs/ROADMAP.md` (features, bugs, next work; 1,600+ lines, find sections with `rg -n`), `docs/agents/HANDOFF.md` (build, gate, debug, hardware), `docs/CODING_STANDARDS.md`, `docs/agents/COMMITS.md`, `docs/UI_DESIGN.md`, `docs/HW_TEST_PROCEDURES.md`.
+- Docs, read on demand: `docs/ROADMAP.md` (features, bugs, next work; 1,600+ lines, find sections with `rg -n`), `docs/dev/HANDOFF.md` (build, gate, debug, hardware), `docs/dev/CODING_STANDARDS.md`, `docs/dev/COMMITS.md`, `docs/ui/UI_DESIGN.md`, `docs/dev/HW_TEST_PROCEDURES.md`.
 - Host tests: `make K2_WERROR=1 host-build/<test>`, then `./host-build/<test>`. Firmware: `make docker-build K2_WERROR=1` (no host ARM toolchain).
 - ROADMAP is the shared record: search it before starting work; after work, mark items with the commit hash and add new bugs under `## Current bugs`. Mark an item verified only after seeing it on a real K2, with date, setup and evidence; host tests alone leave it `not verified`.
 

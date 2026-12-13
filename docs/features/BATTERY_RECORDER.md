@@ -113,7 +113,7 @@ The same bytes are the flash file, the remote's `read` payload and the QR share 
   Lost (an older firmware's start write).
 - An empty run (under 1 mWh in and out: `0.000Wh` both ways) is not saved: no file, no kept run pruned for it. The footer
   says `Empty run, not saved`; `battery status` says `empty run, not saved` (status flag 16). Budget: 2 blocks, the `/bt` pair (`tests/test_volume_budget.cpp`, the volume
-  table in `docs/ARCHITECTURE.md`).
+  table in `docs/architecture/ARCHITECTURE.md`).
 - Writes happen at a phase boundary (a phase end, the discharge's start, the finish; not the start, so a run takes a
   slot only once it measured something) and every 10 s (`kSaveMs`) while a phase measures and holds energy, and only
   when the main loop allows an erase (no charger test or PD Stress run owns the ports, the PD link quiet for the erase

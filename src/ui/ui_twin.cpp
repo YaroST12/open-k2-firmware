@@ -42,17 +42,17 @@ constexpr const char *kFooters[] = {
     K2_P("Reading the device"), K2_P("Device did not answer"), K2_P("Deletes this twin"), K2_P("Twin deleted"), K2_P("Saved as another twin"),
     K2_P("Basis: its sink caps"), K2_P("Basis: sniffed Request"), K2_P("No charger. No prediction"), K2_P("Twin not deleted"),
     K2_P("Live proof running"),
-    // A charger that has not offered: the wake (docs/UI_SYSTEM.md 9.9). The K2 presents Rd only after the confirm.
+    // A charger that has not offered: the wake (docs/ui/UI_SYSTEM.md 9.9). The K2 presents Rd only after the confirm.
     K2_P("Wakes charger. Confirm"), K2_P("Waking charger"), K2_P("Charger has not offered"), K2_P("Charger did not offer"),
     K2_P("Stopped. Charger released"),
-    // Learning a device inline: the K2 resets the link and asks the device itself (docs/DEVICE_TWIN.md section 9).
+    // Learning a device inline: the K2 resets the link and asks the device itself (docs/features/DEVICE_TWIN.md section 9).
     K2_P("Resets the link. Confirm"), K2_P("Resetting the link"), K2_P("Asking the device"), K2_P("Stopped. Link reset"), K2_P("Learned. Contract changed"),
     K2_P("K2 runs on this VBUS"), K2_P("K2 holds the contract"), K2_P("No power. Add a charger"),
-    // The source Hard Resets on the first question: asking through this charger is not possible (docs/DEVICE_TWIN.md 9.1).
+    // The source Hard Resets on the first question: asking through this charger is not possible (docs/features/DEVICE_TWIN.md 9.1).
     K2_P("Charger resets when asked"),
     // The same through a source that re-negotiates after the first question (a laptop port).
     K2_P("Charger restarts if asked"),
-    // A device inline, no charger list: the Hard Reset makes the charger list again (docs/DEVICE_TWIN.md section 5).
+    // A device inline, no charger list: the Hard Reset makes the charger list again (docs/features/DEVICE_TWIN.md section 5).
     K2_P("Asking the charger again"), K2_P("Charger offered again"), K2_P("Reset not sent"),
     K2_P("Storage full"),
     // A charger on the plug that is asleep (Rp, VBUS dark): Learn wakes it with the K2's own Rd, never inline.
@@ -97,7 +97,7 @@ kit::Verdict cell_of(live::Verdict v) {
 
 constexpr uint32_t kLearnWaitMs = 15000;   // an alone-Identify: contract wait (~650 ms) + the VDMs; generous
 
-// Detail geometry (docs/UI_SYSTEM.md 9.2): body lines from kBodyY, the action box under them.
+// Detail geometry (docs/ui/UI_SYSTEM.md 9.2): body lines from kBodyY, the action box under them.
 constexpr int16_t kNameH = 20, kGetsH = 26, kBarLineH = 6, kContractH = 20, kRuleH = 4;
 constexpr int16_t kLeft = 6, kRight = 202;
 constexpr const char *kSourceWord = K2_P("Source");   // over the charger's side of the header
@@ -387,7 +387,7 @@ void TwinPage::build_list_row(int index, bool focused, kit::RowSpec &out) {
     out.note = row_note_.view();
 }
 
-// The Details page (docs/UI_SYSTEM.md 9.10): the dim key, its value as the tail; a key-less row of its own text (the name, the
+// The Details page (docs/ui/UI_SYSTEM.md 9.10): the dim key, its value as the tail; a key-less row of its own text (the name, the
 // vendor) is external data, fitted by fit_data.
 int TwinPage::details_rows() const {
     twin_rows::Row r;

@@ -251,7 +251,7 @@ Strip PageBase::base_labels() const {
 
 // ---------------------------------------------------------------------------------------
 // Home v2: chips bar, three badge + D48 + gauge rows, the flow rail, lines and totals cards, footer.
-// Pixel positions come from docs/ui_mockups/screens.md (home_live).
+// Pixel positions come from the v2 mockups (docs/ui/render_mockups.py renders them, home_live).
 // ---------------------------------------------------------------------------------------
 
 void fc_pill_text(fastcharge::Protocol p, StrBuf<6> &out) {

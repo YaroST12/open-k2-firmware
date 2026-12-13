@@ -70,7 +70,7 @@ the APDO asked for, and the toggle and backlash checks their own kind's APDOs. A
 (nothing measured there). The run checks (C and R) are not tied to a PDO: their column is the check's own verdict. Decided by the user
 on 2026-12-10: the target PDO for a fixed step, keep-alives at their level, the K family, and record version 7 for both the QR and the
 stored form (the QR numbering skips 4-6; readers keep QR 1-3 and stored 1-6).
-The version 7 record (`docs/QR_SHARE.md` "PD Spec record") carries the matrix, 2 bits per cell. The results page (`/r/`) and the
+The version 7 record (`docs/features/QR_SHARE.md` "PD Spec record") carries the matrix, 2 bits per cell. The results page (`/r/`) and the
 dashboard draw it at the top of a run, rows in key order; a cell opens its check with the run's worst value, limit and fails, and a
 compare of two runs marks the cells that differ.
 
@@ -223,7 +223,7 @@ applies once its limit has a source). A check of weight 0 (P61) is a note: over 
   a store sequence number; v2 = 587 B and v1 = 495 B still read; 1.4.3 writes v5: the 48 cells and the trailer where v3 had them, the
 three stable cells after the trailer (626 B), v6 with the provenance; a v3 / v4 record reads with its stable cells pending, and its QR
 record keeps 48 cells (the record carries its cell count); the card keeps the true fail counts, `k2/pdspec-caps`), old cards show unchanged. The remote result blob ends with the charger fingerprint (FNV-1a u32, the cards' one; length-gated, decoders accept blobs without it), then the provenance and the probe lists (each length-gated); the QR record is unchanged. Per group the decoders give the counts, penalty
-  (weight x fails), notes and the worst finding. The single-QR share (type PDS, `docs/QR_SHARE.md`) carries the same per check, as the K2 data frame and as a one-code link (kind `s` / `S`) that opens the results page `docs/site/r/`. The results page and the dashboard draw it with one renderer (`tools/web/k2report.js`): a row per check with the verdict, what was measured, the pass window, where, the fail count and a one-line why, grouped by family, plus the caps change when the source changed its list; two runs of one charger compare check by check.
+  (weight x fails), notes and the worst finding. The single-QR share (type PDS, `docs/features/QR_SHARE.md`) carries the same per check, as the K2 data frame and as a one-code link (kind `s` / `S`) that opens the results page `docs/site/r/`. The results page and the dashboard draw it with one renderer (`tools/web/k2report.js`): a row per check with the verdict, what was measured, the pass window, where, the fail count and a one-line why, grouped by family, plus the caps change when the source changed its list; two runs of one charger compare check by check.
 - **Host**: `pd_spec.py run --families fixed,pps,caps --cable off|3a|5a|epr|vendor:N|saved:N`, `k2_remote pd-spec start --families ... --cable ...`;
   `k2_remote pd-spec start` without them runs every family on the EPR cable. The status block still answers total 0 when there are no rows.
 
@@ -375,7 +375,7 @@ Each window is reported once, at its APDO's end, as a `[PDSPEC] toggle APDO <n> 
 reports what its zones and coarse passes land on; `--pps-full` is the complete map.
 
 **Probe lists** (`pdspec::ProbeLists`, `toggle.hpp`): the toggle windows and P55's up/down spans, with the counts past the caps, ride
-in the version 7 record (flags bit 2, between the cells and the matrix: `docs/QR_SHARE.md`) and as the result blob's last tail, after
+in the version 7 record (flags bit 2, between the cells and the matrix: `docs/features/QR_SHARE.md`) and as the result blob's last tail, after
 the provenance (length-gated: older readers stop at the provenance). 4 B, then 11 B a window and 7 B a span (148 B at most). The web
 report lists them after the matrix with `+N more`; `tools/pdspec_blob.py` (`k2_remote pd-spec`, `pd_spec.py`) prints them under the
 checks. A record too long for its buffer drops the lists first (the blob keeps them). The detector, the map, the spans and the up/down
@@ -474,7 +474,7 @@ A **5 A cable** is the e-marker the K2 read on the port, or an armed spoof ident
   maximum voltage class 11 / 16 / 21 V); `needs 3A` (RoundDown(PDP / V) to 50 mA where Table 3.4 divides, else at least 3 A
   and above 3 A only with a 5 A cable). No PPS: skipped ("no PPS").
 - Rules per PD revision (R2.0..R3.3) and the newer words (`# over PDP`, `# W > next V`, `Prog want #`, `no # Prog`,
-  `# EPR barred`): docs/PD_SPEC_RULES.md.
+  `# EPR barred`): docs/features/PD_SPEC_RULES.md.
 - `pdp_epr`: `no 20V fixed` (a PPS source, or 100 W and up), `20V fixed want 5A` (100 W and up), `no 20V Prog` (a PPS source keeps
   it), `AVS PDP want 140W` (Table 3.6: the top EPR fixed PDO fixes the PDP to the watt, or bounds it when under 5 A). The EPR PDP is the
   EPR AVS's PDP field, else the SCEDB's EPR PDP, else the largest EPR fixed PDO. No EPR caps held: skipped ("no EPR").
@@ -563,7 +563,7 @@ The IQ4's level is in band within 2-9 ms of the Accept, but its PS_RDY comes 22-
 tPpsSrcTransSmall (25 ms) on 100 and 500 mV steps in both runs. These runs judged PS_RDY against the bare 25 ms; since then the
 limit carries the 2 ms wire allowance (27 ms, see the limits table). The 20 mV worst (25.5 ms, run 1) passes under it; the 100 and
 500 mV worsts (29.7-32.7 ms) still fail: a real finding, pending a `pd_trace` cross-check (`late-ps-rdy-small-pps-step` in
-`docs/CHARGER_QUIRKS.md`). Since 2026-12-12 P60 judges small PPS steps at the compliance test's 327 ms, so these moves pass and P61 notes them. The blob keeps the worst per pass, not every move, so the fail counts under 27 ms are not known. A Get_PPS_Status answer is timed only when both edge stamps are real; 1-2 of
+`docs/features/CHARGER_QUIRKS.md`). Since 2026-12-12 P60 judges small PPS steps at the compliance test's 327 ms, so these moves pass and P61 notes them. The blob keeps the worst per pass, not every move, so the fail counts under 27 ms are not known. A Get_PPS_Status answer is timed only when both edge stamps are real; 1-2 of
 the 8 per run were not, and are judged on content only. The `report.txt` files in these two directories are re-rendered with the fixed decoder
 (`accept_time` at "APDO 6 20 mV down to 3.3 V", not "PDO 134 to 33"; the originals are `report.orig.txt`); the K2's Detail page had
 the same label and reads "APDO 6 c0 dn 3.3V" since then. The web PD Spec page decodes the same PSC2 blob (`tools/web/k2proto.js`,
@@ -617,9 +617,9 @@ charger itself is refused (`StartResult::SelfPowered`, START dim). Computer tool
 starts the same run.
 
 The charger test's Deep level no longer runs the checks (until 2026-11-28 it ran a polite 32-check stage after its PD unit; the stage, its
-Running rows, its grid section and the journal's spec rows are gone; see `docs/CHARGER_TEST_FLOW.md`).
+Running rows, its grid section and the journal's spec rows are gone; see `docs/features/CHARGER_TEST_FLOW.md`).
 
-- **Pages** (`PdSpecPage`, kit parts only; `docs/UI_SYSTEM.md` 7.4): Review (a KvTable: Charger, Checks, Output; START with the two-press
+- **Pages** (`PdSpecPage`, kit parts only; `docs/ui/UI_SYSTEM.md` 7.4): Review (a KvTable: Charger, Checks, Output; START with the two-press
   confirm; under it the "Last result" row, tail the card's name: Plus focuses it, OK opens that card's PD SPEC section on the Cards page, BACK
   comes back; absent while no card has a section; so results are reachable after a restart) -> Waiting (the Rd is on, VBUS at 48 px, the give-up clock and a three-line checklist; BACK gives up) -> Running (family and item over
   a ProgressBar, pass / fail / skip counters, VBUS at 48 px with a word for the keep-alive and reset families, the item's min / elapsed / max;
@@ -744,7 +744,7 @@ A clean charger scores 0.00. Source of truth: `include/k2/pdstress/` (engine, pl
 3. The monitor ceiling is the voltage cap: Requests stay at or below 36 V on an INA226 (the per-device ceiling), and a measured VBUS above
    `pd::overcap_abort_mv(cap)`, or settled more than 10 % above the target, aborts the run (stop "VBUS over the limit").
 4. EPR only with the cable proof (P9, opt-in), never by default. 48 V is skipped on a 36 V K2.
-5. Charger quirks found here are written as behaviour patterns into `docs/CHARGER_QUIRKS.md`, never as a VID:PID table; behaviour is detected by
+5. Charger quirks found here are written as behaviour patterns into `docs/features/CHARGER_QUIRKS.md`, never as a VID:PID table; behaviour is detected by
    signature.
 6. `stop` is never refused: any host can end a run at any time and the K2 releases to its normal state. The one-call `stop` (HID `Cmd::Stop`
    0x4B, the shell `stop`, `k2_remote stop`) ends a PD Stress run exactly like a charger test (`Ui::cancel_runs`) and reports it in the "test" bit
@@ -794,7 +794,7 @@ Penalty, **0 = ideal**. Every event the run sees has one weight; `score = total 
 100 transitions, stored as hundredths in the result (`score_cp`, 1234 = 12.34). A transition is a Request, a Get_Source_Cap or a Soft_Reset exchange that
 the K2 sent. The denominator floor of 10 stops one event in a handful of transitions from reading as hundreds of points.
 
-The weights are **provisional** (operator decision 2026-11-11, "provisional, see docs/PD_STRESS.md"): starting values, to be settled after validation
+The weights are **provisional** (operator decision 2026-11-11, "provisional", recorded then in a PD Stress doc now folded into this appendix): starting values, to be settled after validation
 runs on several chargers.
 
 | Event (report name) | Weight | Counted when |

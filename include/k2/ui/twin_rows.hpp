@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // The device twin's texts for its pages, pure (host-tested in tests/test_twin_rows.cpp): one PDO in the twin's words, the
-// range cell of the detail's facts rows, and the read-only Details page as key / value rows (docs/UI_SYSTEM.md 9.2, 9.10).
+// range cell of the detail's facts rows, and the read-only Details page as key / value rows (docs/ui/UI_SYSTEM.md 9.2, 9.10).
 #pragma once
 
 #include <array>
@@ -24,7 +24,7 @@ const char *tag(pd::PdoType t);
 // pass `max_cells` characters, so the range itself always shows.
 void put_range(StrBufBase &b, const pd::Pdo &p, std::size_t max_cells);
 
-// The sink PDOs on the Details page as the charger results' ResultGrid (docs/UI_SYSTEM.md 9.10): "PD" fixed levels five to a
+// The sink PDOs on the Details page as the charger results' ResultGrid (docs/ui/UI_SYSTEM.md 9.10): "PD" fixed levels five to a
 // line ("5V" over a "3A" bracket per run of equal current), then a line per range kind ("PPS", "AVS", "Var", "Bat") with two
 // ranges to a line, a section rule above each kind. Every cell is Noted: a capability the device listed, not a verdict.
 struct GridText {

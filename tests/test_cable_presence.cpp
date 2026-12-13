@@ -105,7 +105,7 @@ static void test_a_gap_in_the_calls_restarts() {
     CHECK_COND(w.take(Seen::Absent));
 }
 
-// The verdict and level mappings, on the measured levels (docs/K2_PORTS_SPEC.md: bias 1635-1712 mV, collapsed 0 mV).
+// The verdict and level mappings, on the measured levels (docs/hardware/PORTS.md: bias 1635-1712 mV, collapsed 0 mV).
 static void test_the_mappings() {
     CHECK_EQ(int(cablepres::seen(PullDown::Cc1)), int(Seen::Present));
     CHECK_EQ(int(cablepres::seen(PullDown::Cc2)), int(Seen::Present));

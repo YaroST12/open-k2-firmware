@@ -1,7 +1,7 @@
 # Charging protocol map: proprietary fast-charge families vs. open standards
 
 A vendor-by-vendor map of the fast-charging protocol **families** in the phone/laptop ecosystem, written for the
-K2 tester and spoofer. Where `docs/FASTCHARGE_PROTOCOLS.md` covers the **wire-level**
+K2 tester and spoofer. Where `docs/protocols/FASTCHARGE_PROTOCOLS.md` covers the **wire-level**
 D+/D- protocols the K2 speaks, this document maps the **families**: who owns them, what transport they run on,
 their power tiers, and — critically for a tester — whether they need a special cable or are just PD/PPS in disguise.
 
@@ -53,7 +53,7 @@ against a primary or reputable secondary source is marked *(uncertain)*. Compile
 - **Transport on USB-C**: still **D+/D-** (the USB 2.0 pair exists in C-to-C cables): OPPO's own technical paper
   states "D+ 用于传输握手信号的 CLK 数据，D– 用于传输握手信号的 DATA" — charger clocks D+, phone answers on
   D-. Confirmed on our hardware: 71k-edge D+/D- capture of a OnePlus 15 on a SUPERVOOC 120W brick
-  (`docs/FASTCHARGE_PROTOCOLS.md` §3). The brick also advertises PD on CC (capped at 65W: 20V/3.25A +
+  (`docs/protocols/FASTCHARGE_PROTOCOLS.md` §3). The brick also advertises PD on CC (capped at 65W: 20V/3.25A +
   PPS 5–21V/3.25A — oneplus.com, ChargerLAB teardown of OSABBCBBAC) and lists **SVID 0x22D9** on Discover SVIDs
   *(HW capture, OSABBCBBAE)*; **no public source documents a 0x22D9 VDM unlock** — realme's GPL kernel
   (`oppo_vooc.c`) has no PD-VDM path, so treat 0x22D9 as discovery-only *(uncertain, open item §18.5)*.
@@ -89,7 +89,7 @@ against a primary or reputable secondary source is marked *(uncertain)*. Compile
 - **FCP** (Fast Charge Protocol, 9V/2A) and **SCP** (SuperCharge Protocol) run a **D+/D- ACCP single-wire
   register protocol** (D+ held 0.6V at BC1.2 entry, frames on D-, 160µs UI, odd parity, CRC-8/0x39; regs 0x80 =
   SCP-supported, 0xA0 = control (0xC0 = output enable), 0xB0/B1 = voltage boundary mV, 0xB8/B9 = applied voltage mV (multi-byte write 0x1B on the FH22), 0xB2/B3 = current mA) — the K2 spec
-  covers the wire patterns (`docs/FASTCHARGE_PROTOCOLS.md` §2) and the register map is now public in
+  covers the wire patterns (`docs/protocols/FASTCHARGE_PROTOCOLS.md` §2) and the register map is now public in
   [Huawei's GPL kernel `adapter_protocol_scp.c`](https://github.com/Huawei-Dev/android_kernel_huawei_kirin970),
   the public [CCSA draft App. B](https://qxb-img-osscache.qixin.com/standards/cffee4628ca228767edbc6482c25ca32.pdf)
   and [kralonur/embedded-charging-protocols-rs](https://github.com/kralonur/embedded-charging-protocols-rs).
@@ -125,7 +125,7 @@ against a primary or reputable secondary source is marked *(uncertain)*. Compile
   [ChargerLAB 120W teardown](https://www.chargerlab.com/teardown-of-vivo-iqoo-120w-flash-charge-gan-charger-v12060l1b0-cn/)).
 - USB-A bricks use **D+/D- UART** (the K2 spec §7 covers the vivo/UFCS UART-on-D+/D- pattern). The exact VFCP
   wire format on USB-C is **not publicly documented** *(uncertain — open item §18.5)*; VIVO VFC is a
-  115200-8N1 UART on D+/D- *(HW)*, see `docs/FASTCHARGE_PROTOCOLS.md` §5. Charger side is measurable: 120W bricks also do PD 20V/5A,
+  115200-8N1 UART on D+/D- *(HW)*, see `docs/protocols/FASTCHARGE_PROTOCOLS.md` §5. Charger side is measurable: 120W bricks also do PD 20V/5A,
   PPS 5–20V/5A and UFCS 33–44W ([tinkervault VFCP](https://www.tinkervault.com/usb-fast-charging-protocols/vfcp)).
   0x2D95 is vivo's **USB VID** (usb.ids); no PD SVID documented.
 - **Cable**: 120W+ needs vivo's **10A-rated proprietary C-to-C cable**; 200W marketing bundles a 10A cable.
@@ -142,7 +142,7 @@ against a primary or reputable secondary source is marked *(uncertain)*. Compile
   100W GaN ("MOTO Max 105W", ChargerLAB) implement the MOTO mode ([tinkervault moto-turbopower](https://www.tinkervault.com/usb-fast-charging-protocols/moto-turbopower)).
   → **PD PPS + private >5A extension; 6.5A cable for full 125W.** Lenovo Legion Y90 phone is 68W-tier, not 100W.
 - Lenovo laptop side: proprietary **slim-tip (rectangular yellow-tip) connector**, not USB-C PD — noted in the K2
-  quirks log as `proprietary-power-path` (`docs/CHARGER_QUIRKS.md`). USB-C Lenovo laptops are plain PD.
+  quirks log as `proprietary-power-path` (`docs/features/CHARGER_QUIRKS.md`). USB-C Lenovo laptops are plain PD.
 
 ## 8. Honor Magic Power / SuperCharge
 
@@ -180,7 +180,7 @@ against a primary or reputable secondary source is marked *(uncertain)*. Compile
 
 ## 12. Qualcomm Quick Charge 2.0 → 5
 
-(Also covered in `docs/agents/QC_RESEARCH.md`; the QC3 stepping loop in `docs/FASTCHARGE_PROTOCOLS.md` §1.)
+(Also covered in `docs/research/QC_RESEARCH.md`; the QC3 stepping loop in `docs/protocols/FASTCHARGE_PROTOCOLS.md` §1.)
 
 - **QC 2.0** (2013): HVDCP on **D+/D-**, fixed 5/9/12/20V. **QC 3.0** (2015): same D+/D- but **200mV steps**
   3.6–12V (Class A) / up to 20V (Class B). **QC 3+** (2020): **20mV steps**.
@@ -214,7 +214,7 @@ against a primary or reputable secondary source is marked *(uncertain)*. Compile
   and USB-C ports** — the standard states devices communicate over the D+/D- channel (8N1 frame, 115200 bps
   default; the 2022 revision adds 57600/38400 fallbacks). CC is *not* used by UFCS; on C ports, plain PD/PPS runs
   on CC alongside. This matches what the K2 implements: UFCS on USART2 (PA2/PA3 = D-/D+, 115200 8N1) —
-  `docs/FASTCHARGE_PROTOCOLS.md` §4. *(Earlier revision of this doc said "CC-line BMC" — that was wrong.)*
+  `docs/protocols/FASTCHARGE_PROTOCOLS.md` §4. *(Earlier revision of this doc said "CC-line BMC" — that was wrong.)*
 - Voltage档: **5V: 3.4–5.5V, 10V: 5.5–12V, 20V: 12–21V, 30V: 21–36V** (30V档 reserved for >200W supplies) —
   per the T/TAF 083 standard text.
 - **Authentication**: per the standard, when UFCS power exceeds a vendor-set threshold the sink must perform
@@ -322,7 +322,7 @@ version of the research brief; every claim was re-checked by a dedicated subagen
   protocol ICs); whatcable e-marker reports (#525 OPPO 0x22D9; #138/#540/#628 Zimi 0x2B01).
 - Forums: 4PDA 1102294/1062207, XDA 4659776, r/Xiaomi, r/PocoPhones, r/oneplus, r/UsbCHardware, r/motorola,
   r/RedMagic, CSDN UFCS dissection.
-- Our own: `docs/FASTCHARGE_PROTOCOLS.md`, `docs/CHARGER_QUIRKS.md`, `docs/agents/research/xiaomi-10v5a.md`,
+- Our own: `docs/protocols/FASTCHARGE_PROTOCOLS.md`, `docs/features/CHARGER_QUIRKS.md`, `docs/research/xiaomi-10v5a.md`,
   `docs/captures/` [HW].
 
 ### 18.5 Cable marking for >5A (Q5) + validation log + open items
@@ -396,4 +396,4 @@ version of the research brief; every claim was re-checked by a dedicated subagen
   [Motorola 6.5A e-marked cable P/N 78811036](https://www.motorola.com/us/p/motoaccessories/power-charging/78811036),
   [mi.com 120W combo specs (11V/6A, 20V/6A)](https://www.mi.com/global/product/xiaomi-120w-charging-combo-type-a/specs/),
   [tinkervault: hypercharge](https://www.tinkervault.com/usb-fast-charging-protocols/hypercharge) [moto-turbopower](https://www.tinkervault.com/usb-fast-charging-protocols/moto-turbopower) [ufcs](https://www.tinkervault.com/usb-fast-charging-protocols/ufcs) [samsung-afc-sfc](https://www.tinkervault.com/usb-fast-charging-protocols/samsung-afc-sfc) [huawei-fcp-scp](https://www.tinkervault.com/usb-fast-charging-protocols/huawei-fcp-scp) [vfcp](https://www.tinkervault.com/usb-fast-charging-protocols/vfcp)
-- Repo-internal: `docs/FASTCHARGE_PROTOCOLS.md`, `docs/agents/QC_RESEARCH.md`, `docs/CHARGER_QUIRKS.md`, `docs/agents/research/xiaomi-10v5a.md`
+- Repo-internal: `docs/protocols/FASTCHARGE_PROTOCOLS.md`, `docs/research/QC_RESEARCH.md`, `docs/features/CHARGER_QUIRKS.md`, `docs/research/xiaomi-10v5a.md`

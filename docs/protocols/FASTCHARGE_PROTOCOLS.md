@@ -203,7 +203,7 @@ below, reachable from the HID remote only.
 - Outcomes: opener -> "detected"; only idle or no frames after both wakes -> `NoAnswer` ("no answer", a skip in the
   charger test, not a fail: it reads "no answer to either wake, unloaded" in the summaries; wire value 13, once "needs
   load"); frames but no opener -> `NoResponse`. Rules for the charger-test rows:
-  `docs/CHARGER_TEST_FLOW.md`.
+  `docs/features/CHARGER_TEST_FLOW.md`.
 - Not done: telling VOOC from SVOOC from SVOOC 65 W (needs answers), any voltage step.
 
 ### Inline monitor, passive (k2/vooc-detect, 2026-11-11)
@@ -495,7 +495,7 @@ Ping `AA 20 08 00 63` was ACKed `AA 40 08 01 DF`; Get_Output_Capabilities `AA 22
 `AA 24 09 02 08 ...` was ACKed `AA 44 08 01 59` and answered with Accept `AA 42 08 03 CE`. Every byte is
 reproduced by `tests/test_ufcs_frame.cpp`.
 
-**Hardware status.** Verified on a Baseus FH22 charger (docs/CHARGER_QUIRKS.md): handshake, framing,
+**Hardware status.** Verified on a Baseus FH22 charger (docs/features/CHARGER_QUIRKS.md): handshake, framing,
 Output_Capabilities, Request, Accept, Power_Ready and the keep-alive, with 5, 9, 11 V and back to 5 V passing in
 one session; and on a CUKTECH 10 charger's C1 up to 20 V at 3 A (60 W, the Request current is set per row).
 

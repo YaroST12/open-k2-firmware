@@ -104,7 +104,7 @@ static_assert(kSecHeader + kRowBytes * charger_test::kMaxSteps <= fs::kBlockSize
 const char* section_path(Section s);
 const char* section_name(Section s);
 
-// The unit-to-section map (docs/CHARGER_TEST_FLOW.md): a row belongs to the section of its algorithm; a Xiaomi row (Step::hunt:
+// The unit-to-section map (docs/features/CHARGER_TEST_FLOW.md): a row belongs to the section of its algorithm; a Xiaomi row (Step::hunt:
 // the 0x2717 chain row and its mode rows) is a vendor mode wherever it sits in the plan, so it goes to oem.
 Section section_of(const charger_test::Step& s);
 
@@ -384,7 +384,7 @@ private:
 // (runs/ugreen-qa/r2-stream: Get_Sink_Cap mid-write, answered 14.8 ms after the frame). A write starts once the link was quiet
 // for kWriteQuietMs AND the last Accept / PS_RDY is kAfterContractMs old, or after `max_wait_ms` of waiting whatever the link
 // does (a source that never goes quiet must not keep the records out for ever). A request a source makes later than that, or
-// during a forced write, still waits for the write: no time gate can bound it (docs/PD_SINK_REPLIES.md).
+// during a forced write, still waits for the write: no time gate can bound it (docs/protocols/PD_SINK_REPLIES.md).
 inline constexpr std::uint32_t kWriteQuietMs = 80;
 inline constexpr std::uint32_t kAfterContractMs = 600;
 constexpr bool write_ok(std::uint32_t since_activity_ms, std::uint32_t contract_age_ms, std::uint32_t waited_ms,

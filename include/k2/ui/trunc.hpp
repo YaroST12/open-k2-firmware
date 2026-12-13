@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// No-truncation gate, two layers (docs/UI_DESIGN.md section 6, rule "Copy must fit").
+// No-truncation gate, two layers (docs/ui/UI_DESIGN.md section 6, rule "Copy must fit").
 //
 // Layer 1, compile time: `fits_px` and `all_fit` check a constant string table against the box it is drawn into,
 // so a table entry that is too long is a compile error (static_assert next to the table).

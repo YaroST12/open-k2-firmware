@@ -5,10 +5,10 @@ The person who owns the device runs them: **the K2 is a shared device with one o
 nothing here changes VBUS without someone watching.
 
 Every command below exists in the CLI (`python3 tools/k2_remote.py <command> --help`,
-`python3 tools/pd_trace.py <command> --help`) and every menu name is the one on the device (`docs/UI_DESIGN.md`,
+`python3 tools/pd_trace.py <command> --help`) and every menu name is the one on the device (`docs/ui/UI_DESIGN.md`,
 section 5, and `src/ui/ui_pages.cpp`). Where the CLI or menu does not exist, the section says so.
-Status per feature is kept in [`ROADMAP.md`](ROADMAP.md); this file holds the "how" and the results log
-(section 3). Protocol background: [`FASTCHARGE_PROTOCOLS.md`](FASTCHARGE_PROTOCOLS.md).
+Status per feature is kept in [`ROADMAP.md`](../ROADMAP.md); this file holds the "how" and the results log
+(section 3). Protocol background: [`FASTCHARGE_PROTOCOLS.md`](../protocols/FASTCHARGE_PROTOCOLS.md).
 
 Shorthand: `R` = `python3 tools/k2_remote.py`, `T` = `python3 tools/pd_trace.py`.
 
@@ -491,7 +491,7 @@ coverage must demonstrate real measured transitions, not merely a reset log.
 - **Steps, on-device:** Charger test tab, select the UFCS group, review, confirm. Expect rows UFCS 5/9/12/5 V.
 - **Expected on a UFCS source:** log `[FC] start UFCS ...`, then `Active` at 5 V (the first row), 9 V and 12 V
   within the capability list, VBUS within 10 % of the target, a ping about every 100 ms; the final row returns to 5 V.
-  Capture the wire with the Black Box and compare against `docs/FASTCHARGE_PROTOCOLS.md` §4.
+  Capture the wire with the Black Box and compare against `docs/protocols/FASTCHARGE_PROTOCOLS.md` §4.
 - **First things to check on hardware** (unconfirmed): the handshake reads (D+ polarity), the
   keepalive command number (0 in our sender), whether the source accepts 8N2, and that a 5 V Request
   followed by the bus reset releases the source.
@@ -564,7 +564,7 @@ coverage must demonstrate real measured transitions, not merely a reset log.
 - **Risk:** read VCONN 5 V on CC; save/rename/delete **FLASH**; Spoof **HV** (a faked 5 A / 50 V cable).
   **Status:** read and save **verified** (2026-11-01). Rename and delete: library code
   **verified**, remote paths not run as a dedicated test. Spoof acceptance by a charger: **verified** on the top
-  plug (2026-11-06: a Baseus 140 W offered 5 A and EPR 28 V with no e-marked cable; `K2_PORTS_SPEC.md`).
+  plug (2026-11-06: a Baseus 140 W offered 5 A and EPR 28 V with no e-marked cable; `hardware/PORTS.md`).
 - **Prerequisites:** an e-marked 5 A USB-C cable and, for the Spoof part, a PD charger and a **non-e-marked**
   cable. Read: the cable alone, **no charger**.
 - **Read, on-device:** Tools, `E-marker`; connect the cable between the two ports (the K2 powers VCONN);
@@ -594,7 +594,7 @@ coverage must demonstrate real measured transitions, not merely a reset log.
   M replies`.
 - **Pass:** read and save as above (done); spoof counts `Replied` equal to `Asked` and the charger offers
   its 5 A / higher PDOs (compare `R pdos` with and without Spoof). **Fail:** `Replied` 0 (an early reply-timing
-  problem; the top-plug Ra mode in `K2_PORTS_SPEC.md` is the working recipe), or a charger Hard Reset after the reply.
+  problem; the top-plug Ra mode in `hardware/PORTS.md` is the working recipe), or a charger Hard Reset after the reply.
 - **Cleanup:** `R emarker spoof off`; delete test entries if you saved extras.
 
 ### T16 (retired)
@@ -689,7 +689,7 @@ Pass: legacy rows get a verdict on a charger that falls back; no step requests a
 
 #### T20b The Xiaomi unit (SVID 0x2717)
 
-Use with a source that lists SVID 0x2717 (`docs/CHARGER_TEST_FLOW.md`, "Xiaomi unit"). No load; PD unit only is enough
+Use with a source that lists SVID 0x2717 (`docs/features/CHARGER_TEST_FLOW.md`, "Xiaomi unit"). No load; PD unit only is enough
 (`python3 tools/ct_start.py --units pd --wait 560`). Three cases:
 
 1. Xiaomi 20K bank on a 5 A cable (or the EPR 50V 5A spoof): the Xiaomi row reads `55W` alone (PPS 5-11 V 3 A -> 5 A,
@@ -708,7 +708,7 @@ listed that the before / after lists do not show, or a "cable limit" skip on a c
 
 ### T21 Charger test: reboot-resume journal
 
-Purpose: a handover or PD reset can cut VBUS and reboot a K2 that is powered from VBUS. The run is journaled on the littlefs volume (/jr, CRC-framed record files, see docs/ARCHITECTURE.md) and offered for resume after boot.
+Purpose: a handover or PD reset can cut VBUS and reboot a K2 that is powered from VBUS. The run is journaled on the littlefs volume (/jr, CRC-framed record files, see docs/architecture/ARCHITECTURE.md) and offered for resume after boot.
 
 Setup: Baseus EnerCore CJ21 (PD 3.0, QC 3.0, AFC, FCP, PPS; no SCP, so expect SCP skip/fail), K2 self-powered from the charger side (no separate supply), USB HID on, `python3 tools/k2_remote.py` for `charger-test results` / `screenshot` (screenshots are refused while the run sends PD messages: take them on the Resume screen or after the run; `charger-test view` reads the screen meanwhile).
 
@@ -732,7 +732,7 @@ Setup: charger on the TOP plug, HID unplugged, K2 unpowered. Afterwards read the
 A. Boot: hold PLUS, plug the charger, release PLUS after the logo. Pass: VBUS stays up after the release (no drop, no reboot), the K2 shows the meter, log `[BOOT] mode=...` then (after HID is plugged in later) the boottrace power trace shows no gap. Fail: VBUS falls when PLUS is released.
    A key mode presents ONE Rd (PLUS = CC2, OK = CC1) and never Rd on both lines: Rd/Rd is the Debug Accessory signature, which makes a OnePlus 120W brick turn its Rp off until a physical re-plug (hardware 2026-11-06; the first version widened to both lines 300 ms after reset). The boot trace must show SWITCHES0 0x02 (PLUS) or 0x01 (OK) in every `sw0=` write and never 0x03, and VBUS up within ~150-300 ms on a direct plug. If the charger is on the other orientation (cc on the pinned line ~0 V, Rp ~3.3 V on the other), 600 ms after reset the log shows `[BOOT] no VBUS after 600 ms, Rp only on the other line: Rd moved to CC<n>` once and VBUS follows; the move happens at most once per boot. Run with the HID cable attached (C-to-A) for the trace, with the brick on the top plug, both orientations of the plug.
    A2. `k2_remote pd-reread --wait 20` on the same brick afterwards: the caps are acked by Auto-CRC and a Request must follow within ~2 ms (`[PD] acked caps: request PDO 1 err=0` or the run-start / resume line, the Black Box shows the Request right after the caps), no Hard Reset (`python3 tools/pd_trace.py dump | grep -i hard`), VBUS stays at ~5.2 V throughout (no dip to 0.4 V).
-B0. The 5 V contract at boot (host-tested only, see `docs/CHARGER_QUIRKS.md`, `caps-retry-window`): OnePlus 120W brick on the TOP plug, PLUS-boot as in part A, HID plugged only after 30 s (or read the Black Box afterwards from `pd_trace.py captures`). Expect, in the Black Box / log, the first Source_Capabilities, then a Request for PDO 1 within ~5 ms (GoodCRC from Auto-CRC), Accept, PS_RDY, `SINK state=ready`; no Hard Reset, VBUS ~5.2 V throughout, the brick never goes quiet: wait 30 s (the brick's give-up was 7-10 s) and run `k2_remote pdos`: the list is held (`pdo_count` > 0). A START (all units) then plans its PD rows from those caps. Pass: contract within one caps-to-Request gap, still Ready at 30 s, PD rows present. Fail: no Request, `pdo_count 0` at 30 s (the old fault), a Hard Reset, or VBUS below 4 V. Also run once with the brick unplugged and replugged WITHOUT PLUS (HID-powered K2): the boot must stay passive (no Request, no GoodCRC; T24).
+B0. The 5 V contract at boot (host-tested only, see `docs/features/CHARGER_QUIRKS.md`, `caps-retry-window`): OnePlus 120W brick on the TOP plug, PLUS-boot as in part A, HID plugged only after 30 s (or read the Black Box afterwards from `pd_trace.py captures`). Expect, in the Black Box / log, the first Source_Capabilities, then a Request for PDO 1 within ~5 ms (GoodCRC from Auto-CRC), Accept, PS_RDY, `SINK state=ready`; no Hard Reset, VBUS ~5.2 V throughout, the brick never goes quiet: wait 30 s (the brick's give-up was 7-10 s) and run `k2_remote pdos`: the list is held (`pdo_count` > 0). A START (all units) then plans its PD rows from those caps. Pass: contract within one caps-to-Request gap, still Ready at 30 s, PD rows present. Fail: no Request, `pdo_count 0` at 30 s (the old fault), a Hard Reset, or VBUS below 4 V. Also run once with the brick unplugged and replugged WITHOUT PLUS (HID-powered K2): the boot must stay passive (no Request, no GoodCRC; T24).
    B0b. Gave up anyway: if a source stops announcing mid-attach, START with a PD unit shows the skip reason "PD gave up before START" (not "not advertised"); the card says the same. Needs a source that does that (the old OnePlus fault before this change); otherwise only the host test covers it.
    B0c. Boot Ra: run B on the brick with a cable identity chosen in the Cable list (pick a cable, then PLUS-boot: choose it in the wizard's Cable step or Tools -> Spoof, unplug, replug with PLUS held; the selection is remembered in `/cable.cfg` and read back at boot, so the boot arms it with no run started and no resume needed. A saved clone deleted since reads as Off, a HID-powered boot restores the selection but does not arm). Expect `[BOOTRA] arm cc1=<~3300> pin=2 journaled=1` and `[EMKRA] on` before the first `[PD]` caps line, the boot info text (Tools, boot QR, or `k2_remote bootinfo`) with `ra=1:arm`, and PC13 in the first boot notes (`n=` entry `c<mask+4>`, e.g. `c6`). Fail: `ra=0:noread` (no ADC reading at that moment, the resume's own re-arm then does it), `ra=0:cable` on a direct brick (the cc1 level read below 2400 mV), or VBUS dropping when the Ra goes on. Answered 2026-11-09 (CUKTECH 120 W C1, `runs/selfpwr-6a/`): the brick reads the cable only at its own attach and only when the Ra was already there, so a boot-armed Ra on a self-powered K2 gets no SOP' and no 6 A caps (pattern `cable-look-at-attach`). Still record, per brick, whether it sends SOP' Discover Identity after this boot arming.
    B0d. Planned re-attach (host-tested only; recipe measured by hand 2026-11-09, `runs/selfpwr-drop/e8/`): CUKTECH 10 GaN Ultra 120 W on the TOP plug, PLUS-boot, USB unplugged, the 6 A cable in the Cable list (the built-in "CUKTECH 6A"), no load. The Review confirmation footer reads "Press again. K2 blinks once". START (all units). Expect: `[TEST] journal armed in N ms`, then `[RDI] ...` / `[TEST] planned re-attach` lines, ONE blink-off of the K2 (the screen goes dark about 165 ms of VBUS dark and returns), then `[RDI] comeback boot: reattach pin=2 cable=...`, the charger's SOP' Discover Identity about 136 ms into the new uptime (Black Box: `pd_trace.py captures`), caps with PPS 6 A after the 0x2717 chain, the journal resuming the run (card "resumed 1") and the marker written back as a session (`[RDI] marker written: session`). Pass: one blink, the 6 A rows run, no second reboot. Also: a charger that offers all it claims (an Apple-like PD 2.0 charger, the ASUS 30 W) shows the plain "Press again to start", no blink, and a mid-run VBUS loss comes back pinned with the journal auto-resuming (`[RDI] comeback boot: session`); a bare unplug of a charger after a run leaves a stale marker that the next plain boot releases within 1.5 s (`[RDI] comeback released after N ms`); a short PLUS plug-in shows no boot-info QR, a 3 s hold does. Fail: a second blink, the K2 staying dark, or a plain boot that keeps an Rd for more than 1.5 s with nothing attached.
@@ -742,7 +742,7 @@ B. Full run, VBUS kept up (built on the host only, 2026-11-06; the first hardwar
    2. Unit boundaries: no detach and no Rd drop. Black Box / log: `[TEST] unit hold: Rd kept, Soft_Reset` with `[PD] Unit hold: Soft_Reset, Rd kept` before the Pd unit, then one Get_Source_Cap and a Request for PDO 1 within ~25 ms of the caps; `[TEST] unit hold: Rd kept, PD-silent` with `[PD] Unit hold: PD-silent, Rd kept` before the first Legacy unit; NO hold between two Legacy units; one more Soft_Reset hold at the end of a run (or a Cancel) that ended after a Legacy unit. No `Detach` / `Attach` state, no `pd-reread`, no `[PD] attach` with CC open, and no Hard Reset (`python3 tools/pd_trace.py dump | grep -i hard`).
    3. VBUS never leaves ~5 V between units: the INA226 min over the run stays above 4.0 V (`k2_remote` state samples, or the Black Box VBUS column). K2 uptime from `ping` equals the wall-clock time since the PLUS boot (no reboot).
    4. The low-voltage programmable rows (PPS / SPR AVS / EPR AVS below 5 V) are skipped with the reason "needs external power" (card line "skipped, needs external power"); nothing else is skipped for that reason.
-   5. Charger quirks to record, not to fix: a Legacy unit entered straight from a live PD contract goes PD-silent without a Soft_Reset (some sources Hard Reset there; the run survives it through suspend/resume, see B2), and some chargers disable D+/D- while a PD contract exists, so a Legacy row can skip as "blocked by PD" or fail. Write each into docs/CHARGER_QUIRKS.md as a signature, not a VID.
+   5. Charger quirks to record, not to fix: a Legacy unit entered straight from a live PD contract goes PD-silent without a Soft_Reset (some sources Hard Reset there; the run survives it through suspend/resume, see B2), and some chargers disable D+/D- while a PD contract exists, so a Legacy row can skip as "blocked by PD" or fail. Write each into docs/features/CHARGER_QUIRKS.md as a signature, not a VID.
    Pass: the run reaches Done with no reboot, VBUS minimum above 4.0 V, every unit boundary as in step 2, the card header ends in "self-powered" and the Cards page stats line says "self-powered". Fail: any reboot, a `Detach` state, VBUS dark between units, or a Legacy unit skipped for any reason other than a charger behaviour that is also recorded in CHARGER_QUIRKS.md.
    B2. VBUS lost anyway: with a run going on the same setup, unplug the brick for 2 s and replug it (the pin goes with it, so this is a real power loss: hold PLUS at the replug). Pass: the page opens "Resume run?" with the status "Self-powered, paused" and resumes by itself once VBUS has been steady 0.5 s (no OK press); `k2_remote charger-test status` never reads "stopped (source lost)" for this run, only "resumed N" with N > 0 on the card; steps already done keep their verdicts, the interrupted one is asked again. If the loss does NOT reboot the K2 (a Hard Reset dip with the pin kept), the page shows the same prompt in place and resumes at 0.5 s of steady VBUS with no reboot. Fail: "stopped (source lost)", 35 steps skipped "source lost", or a resume that needs an OK press.
 C. Result: read the card over HID. Pass: all steps present, same verdicts as an uninterrupted run, footer "resumed N" with N > 0 after real power losses. A unit that took the K2 down 3 times shows its remaining rows "skipped, rebooted 3x" and the run goes on with the next unit.
@@ -771,7 +771,7 @@ Never run `k2_remote fault`, never drive CC or D+/D- by hand, and stop and inves
 
 ### T22 Charger report card (save and delta)
 
-Purpose: every finished charger-test run is saved to the littlefs volume (/cards/<fingerprint>.card, newest card per charger, at most 64 chargers; see docs/ARCHITECTURE.md). Built on the host only; the Tools page and remote commands are not implemented yet.
+Purpose: every finished charger-test run is saved to the littlefs volume (/cards/<fingerprint>.card, newest card per charger, at most 64 chargers; see docs/architecture/ARCHITECTURE.md). Built on the host only; the Tools page and remote commands are not implemented yet.
 
 Setup: a PD charger (CJ21), USB HID on, log via `k2_remote.py`.
 
@@ -785,7 +785,7 @@ Pass: card saved on every Done run, delta lines match the earlier run, nothing s
 
 ### T25 Record everything while running a charger test (the debug stream)
 
-Purpose: one recorded log of a run (run events with verdicts and reasons, K2LOG lines, every PD message, VBUS/IBUS/CC/D+/D- samples, heartbeat) that you read afterwards, instead of polling rings that wrap. Built on the host and in the firmware; hardware-verification pending (`docs/DEBUG_STREAMING.md`).
+Purpose: one recorded log of a run (run events with verdicts and reasons, K2LOG lines, every PD message, VBUS/IBUS/CC/D+/D- samples, heartbeat) that you read afterwards, instead of polling rings that wrap. Built on the host and in the firmware; hardware-verification pending (`docs/architecture/DEBUG_STREAMING.md`).
 
 Setup: the charger test setup of T20, USB HID enabled in Tools and the K2 on the left port with a C-to-A cable (the debug shell, a serial port, exists in HID and WebUSB modes). The recorder uses the CDC port and takes no device lock, so it runs in parallel with `ct_start.py` and `k2_remote.py` (HID). Output goes under `runs/` (gitignored). Never run a second reader on the CDC port (`sniff stream`, `trace stream`, `picocom`) at the same time: they share a 16 B endpoint.
 

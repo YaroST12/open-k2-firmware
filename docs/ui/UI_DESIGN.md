@@ -3,15 +3,12 @@
 The screen design of the firmware: geometry, palette, components, navigation and the layout of every page. Last
 reviewed against the code on 2026-11-08 (`include/k2/ui/`, `src/ui/`). The host capture harness
 `tests/test_ui_capture.cpp` pins the layouts. Where this document and the code differ, the code is right; the
-deliberate differences from the mock-ups are recorded in section 6. The first design (text-led, with IN/OUT port
-naming) is kept in `ui_mockups/v1/`.
+deliberate differences from the mock-ups are recorded in section 6.
 
-- Mockups: `docs/ui_mockups/*.png`, 32 screens at 240 x 240, saved at x2. They are rendered from the
-  repo's JetBrains Mono TTF by `render_mockups.py`, with ligatures off as on the device.
-- `ui_mockups/screens.md` is generated. For every screen it holds a grid sketch and a pixel table
-  (x, y, w, h, font or corner radius, token). That file is the pixel-accurate part of the spec.
+- Mockups: `python3 docs/ui/render_mockups.py` renders the 2026-11-08 v2 screens (240 x 240, saved at x2) and
+  their pixel tables into `runs/ui_mockups/`. The pages have moved on since; the host renders below are current.
 - This document holds the system, the rules, the reasons and the change list.
-- Re-render on the host with `python3 docs/ui_mockups/render_mockups.py`. It never touches the device.
+- Re-render on the host with `python3 docs/ui/render_mockups.py`. It never touches the device.
 
 Changes from v1, driven by user feedback:
 1. **More shape, less prose.** Outlined icon badges, pills, cards with accent stripes, gauges,
@@ -76,7 +73,7 @@ chord (the gesture needs the physical keys). While a remote +/- is held, the str
 key that carries that action in the current rotation. Physical keys keep the rules above.
 
 **Settings > Smoothing** (fifth row, below Screenshot) calms the readouts and graphs with a One Euro
-filter (docs/ARCHITECTURE.md, "Display smoothing"). OK cycles Off, Low, Medium (default), High; the
+filter (docs/architecture/ARCHITECTURE.md, "Display smoothing"). OK cycles Off, Low, Medium (default), High; the
 hint under the title names the active one (`OFF: raw readings`, `LOW: light calming`, `MEDIUM:
 balanced`, `HIGH: steady, slower`). The choice applies at once, is remembered across boots, and
 touches only what the screen shows: VBUS, current and power on Home and the
@@ -245,7 +242,7 @@ Rules:
 | **Pill** | 14 px, r 3, S12; *solid* = state you should notice, *tint* = attribute | ok / caution / error / quantity / dim |
 | **Card** | `surface`, r 5, optional 3 px accent stripe (colour = section meaning) | |
 | **RowList** (kit) | `include/k2/ui/kit.hpp`, one shared instance `ctx_.rows` in the `UiContext` (one page is visible at a time; a page binds it with `init(surface, y, row_fn, ctx)` and re-applies count and selection in `update()`). 26 px rows, hairline at the row top, 12 px marker at x 8 (none / radio / box / check / verdict / icon), 16 px text at x 28, value or count right-aligned to x 214 (S16, 112 px max) or a drill chevron; selected = `focus_t` fill + 3 px cyan bar at x 0..2 and, when the row has a note, it opens to 40 px with a 12 px dim note line (rows below shift down, the thumb lane is the full width until the list overflows). `RowFn` fills a `RowSpec` per row (`data = true` makes the text a data cell: it is cut with `fit_data` and, past the width, ends in an ellipsis instead of failing the no-truncation gate; used for user-named identities and cable names). A focus move repaints the two rows involved, a value change one, idle writes nothing. Built on `ListView` (`set_focus_extra`, `set_full_lane`, `set_offset`) | selected / idle |
-| **KvTable / VerdictCell / AlertBand / ActionCell / ProgressBar / InfoBlock / TopBar** (kit) | same header: `kv_static` + `kv_cells` (hairline rows, dim key, fixed value cell, optional per-cell width), `draw_verdict` (pass / partial / fail / none / skip / stopped / pending / running; partial = amber tint, ink and a 2 px bar under a label, a tilde as a glyph; skip = dim ink struck through by a 1 px line under a label, a dash as a glyph; `strike_px` is its extra cost, `draw_struck_text` the same strike for a name; running = the pending look plus a steady 5 x 5 px `kFocus` dot against the cell's top-right corner, clear of the label, `dot_px` its cost, 25 px, and `ResultGrid::sync_dots` moves it from cell to cell without repainting the rows), `draw_alert_band`, `ActionCell` (idle / armed with draining bar), `ProgressBar`, `draw_info_row`, `draw_top_bar` + `draw_progress_rule`. Footers use `draw_footer_cached`. The charger test adds three more: `ResultGrid` (60 px label strip, up to 5 verdict cells per row, 40 px rows carry current brackets, signature-cached slots, scroll by pixel height), `Ladder` (Running: a volts axis zoomed on the step, the pass window as a bracket, the target tick and the live VBUS needle; docs/UI_SYSTEM.md 5.13) and `HeroReadout` (one big value with its unit, repainted only when the text or colour changes). `RowSpec` has a second column (`col2`) and a pill tail (the ARMED cable) | |
+| **KvTable / VerdictCell / AlertBand / ActionCell / ProgressBar / InfoBlock / TopBar** (kit) | same header: `kv_static` + `kv_cells` (hairline rows, dim key, fixed value cell, optional per-cell width), `draw_verdict` (pass / partial / fail / none / skip / stopped / pending / running; partial = amber tint, ink and a 2 px bar under a label, a tilde as a glyph; skip = dim ink struck through by a 1 px line under a label, a dash as a glyph; `strike_px` is its extra cost, `draw_struck_text` the same strike for a name; running = the pending look plus a steady 5 x 5 px `kFocus` dot against the cell's top-right corner, clear of the label, `dot_px` its cost, 25 px, and `ResultGrid::sync_dots` moves it from cell to cell without repainting the rows), `draw_alert_band`, `ActionCell` (idle / armed with draining bar), `ProgressBar`, `draw_info_row`, `draw_top_bar` + `draw_progress_rule`. Footers use `draw_footer_cached`. The charger test adds three more: `ResultGrid` (60 px label strip, up to 5 verdict cells per row, 40 px rows carry current brackets, signature-cached slots, scroll by pixel height), `Ladder` (Running: a volts axis zoomed on the step, the pass window as a bracket, the target tick and the live VBUS needle; docs/ui/UI_SYSTEM.md 5.13) and `HeroReadout` (one big value with its unit, repainted only when the text or colour changes). `RowSpec` has a second column (`col2`) and a pill tail (the ARMED cable) | |
 | **ListRow2** | outlined 24 x 24 icon badge, B16 name, S12 hint; selected = `focus_t` rounded fill + 3 px focus bar + solid status pill, otherwise an 8 px state dot (superseded everywhere by the kit `RowList`) | ready / caution / error |
 | **Checklist** | ✓ (ok) or ✗ (error/caution) icon + B16 text ≤ 12 chars; met items dimmed | |
 | **StepCard** | 22 x 22 numbered tile (ok = done, caution = to do) + S12 overline + B16 value | |
@@ -253,7 +250,7 @@ Rules:
 | **Sparkline** | `bg` box, 3 `rule` grid lines, 25 % fill + 1 px line | |
 | **Footer** | 12 px icon (✓ ⚠ ⚡ ⏲) in the state colour + S12 message | |
 | **HoldCard** | 200 x 84 overlay, 2 px error frame, ⚠ + `Reboot in N`, `Release to cancel`, 6 px progress; shown from 1 s of the OK + BACK chord, reboot at 3 s | |
-| **Icons** | 25 glyphs, 12 x 12 1-bit (300 B): bolt, cable, phone, plug, ohm, therm, warn, check, cross, clock, chip, pc, brick, anon, pd, res, ... plus emark, blackbox, report, ghost, usb, rotate, keys, camera, wave for the Tools and Settings rows. Source: `ICONS` in `docs/ui_mockups/render_mockups.py`, generated by `tools/gen_icons.py` | |
+| **Icons** | 25 glyphs, 12 x 12 1-bit (300 B): bolt, cable, phone, plug, ohm, therm, warn, check, cross, clock, chip, pc, brick, anon, pd, res, ... plus emark, blackbox, report, ghost, usb, rotate, keys, camera, wave for the Tools and Settings rows. Source: `ICONS` in `docs/ui/render_mockups.py`, generated by `tools/gen_icons.py` | |
 
 ### 3.6 UI Reuse Rule (Anti-Pattern: Single-Use Elements)
 
@@ -274,7 +271,7 @@ Rules:
 | | `home_stale` | unplugged: grey values kept, LAST0:42 pill, the A badge back to "A", sparkline frozen |
 | | `home_error` | no meter: dashes, red footer |
 | | `home_reboot_hold` | OK + BACK held: HoldCard |
-| Who's attached | `conn_gal_rot{0,3}_<scene>` (`docs/ui_review_2026-11-06/connection/`; scenes source/cable/sink `_filled`, `_popup`, and the port-aware `_empty` variants) | header "Who's attached", tab strip Source / Cable / Sink, label/value rows, bottom status bar; see 5.1 |
+| Who's attached | `conn_gal_rot{0,3}_<scene>` (host render; scenes source/cable/sink `_filled`, `_popup`, and the port-aware `_empty` variants) | header "Who's attached", tab strip Source / Cable / Sink, label/value rows, bottom status bar; see 5.1 |
 | Diag | `diag` | kit KvTable of nine rows at a 22 px pitch (26 px would not fit above the footer; the one pitch deviation), S12 keys, S16 values, a verdict marker per group (USB / PD / SYS); the footer gives the worst state; reached from Tools |
 | Lines | `lines` | D+/D-/CC1/CC2 tags + 0..3.3 V bars with 0.4 V and 2.0 V ticks; the decoded result in pills (a PD source's summary goes there), then Rp, D+/D- and VREF as a kit KvTable. The D+/D- row is the pair alone (`fastcharge::lines()`: QC, DCP, Apple, USB data, `none`), never the PD summary; footer via the shared cache |
 | Tools | `tools_ready` / `tools_caution` / `tools_blocked` | RowList, 26 px rows (7 visible plus a thumb), icon marker per tool, a chevron when ready, otherwise the readiness tag as value; the footer gives the reason |
@@ -288,7 +285,7 @@ Rules:
 | Saved cables | `em_saved*`, `emarker_none` | RowList of saved cable identities (marker, name as a data cell, rating tail); the detail is a KvTable (+/- step the cables, OK opens its Actions RowList: Compat, Delete cable), a delete confirmation and an empty state are AlertBand pages; the e-marker live scan is on the Who's attached Cable tab, not here |
 | Black Box | removed 2026-12-12 | no K2 page: the web dashboard (Log > Black Box captures) and `k2_remote.py blackbox` read the captures |
 | PD diagnosis | `diagnosis_case1` (`_r1`..`_r6` focus each row), `diagnosis_ramp/stress/last/empty`, `home_diag_*`, `pd_source_diag_case1` | the passive Black Box diagnosis of the PD session (ARCHITECTURE "Diagnosis"): kit RowList, findings first with a verdict cell (Fail red, Warn amber, Info none) and the event time as the tail, healthy lines with the pass cell, the data-lane row with the USB icon and no verdict; the focused row opens its evidence note; the footer is the verdict in the worst finding's tone; LAST pill for a finished session; one waiting row before any. Home row 1 shows `Diag <word>` in the same tones (never green); the Who's attached Source footer shows the verdict of an open session. Not verified on hardware |
-| Spoof | `docs/ui_review_2026-11-06/wizard3/wiz3_rot*_spoof_*` | pick an identity from the shared cable list (Off, built-in chips, saved clones) and turn the SOP' answer on or off; the footer reads `Spoof on` / `Spoof off` style facts. Kit RowList (radio marker; the amber `ARMED` pill is the only tail pill, saved clones carry a dim `saved` tail) under a two-row KvTable (State; Asked / Replied counts) at y 24..76, list from y 76. Not verified on hardware |
+| Spoof | `wiz3_rot*_spoof_*` | pick an identity from the shared cable list (Off, built-in chips, saved clones) and turn the SOP' answer on or off; the footer reads `Spoof on` / `Spoof off` style facts. Kit RowList (radio marker; the amber `ARMED` pill is the only tail pill, saved clones carry a dim `saved` tail) under a two-row KvTable (State; Asked / Replied counts) at y 24..76, list from y 76. Not verified on hardware |
 | Report cards | `cards_empty/list/detail/detail_worst/detail_fail/confirm` (+ rot90/180/270) | the charger report cards saved by the charger test (section 4.4). Not verified on hardware |
 
 ### 4.0a Home 2c (current Home; replaces Home v7 and the layouts below where they differ)
@@ -496,7 +493,7 @@ host-render audit, not a claim that every dynamic state was visually checked on 
 | USB Link; Autorotate | Focus is separate from ON/OFF or ACTIVE; pending USB changes retain the replug warning. |
 | Charger test detail | A failed step with a stored transition capture swaps its last two info lines (forced-revision note, PASS rule) for a 192 x 26 VBUS range trace at y 167 (Peak V + capture reason below, amber mark = first PD Accept, red = the failure trigger). No new buttons; steps without a capture keep the 7 text lines. Not verified on hardware. |
 | Charger test | Every stage is on the kit: the top bar carries the title (12 px chrome, shortened) and the three-step rule, rows are `RowList` rows (radio marker for a pick, `ON` / `OFF` / `PART` tails on the family lists, a verdict marker on the Steps lead), the Results are a `ResultGrid`, Running and Waiting are a `HeroReadout` (VBUS) with a `Ladder` / timeout bar. Text is fitted in pixels; a cut is a test failure. Warning and result colors remain semantic. |
-| Charger test, result tones | One table (`result_layout::roll_up`, `Tone`) colours every Results chip, fixed, range and legacy alike: **every sampled step passed = green** (`kOkT`); **some passed, or the output capped = amber** (`kCautionT` tint, `kCaution` ink, and a 2 px bar under the label: never colour alone); **none passed = red** (solid `kError`); **all skipped = grey with the reason**. A pass with a skip and no fail is amber too (the row is only partly proven). A range chip keeps the advertised range text ("5-21V 3.2A"); how far it got is said where there is room: the Results footer for the focused row ("PPS: caps 19.4V of 21V", "max 13V of 21V", "reached 5-21V", "none reached", at most 27 cells), the Steps lead cell (amber for a Capped step) and the step's toast ("Reached 3.3-19.4V of 21V"). A Capped step does not end its chain: the levels after it still run. Every one of these strings is width-tested (`test_ui_no_truncation`). A Light run (it requests nothing but PDO 1 at 5 V) draws what the PD family advertises green with the word "advertised" (a pass look; the counts say "listed"); legacy listings stay Noted (docs/UI_SYSTEM.md 5.9). Not verified on hardware. |
+| Charger test, result tones | One table (`result_layout::roll_up`, `Tone`) colours every Results chip, fixed, range and legacy alike: **every sampled step passed = green** (`kOkT`); **some passed, or the output capped = amber** (`kCautionT` tint, `kCaution` ink, and a 2 px bar under the label: never colour alone); **none passed = red** (solid `kError`); **all skipped = grey with the reason**. A pass with a skip and no fail is amber too (the row is only partly proven). A range chip keeps the advertised range text ("5-21V 3.2A"); how far it got is said where there is room: the Results footer for the focused row ("PPS: caps 19.4V of 21V", "max 13V of 21V", "reached 5-21V", "none reached", at most 27 cells), the Steps lead cell (amber for a Capped step) and the step's toast ("Reached 3.3-19.4V of 21V"). A Capped step does not end its chain: the levels after it still run. Every one of these strings is width-tested (`test_ui_no_truncation`). A Light run (it requests nothing but PDO 1 at 5 V) draws what the PD family advertises green with the word "advertised" (a pass look; the counts say "listed"); legacy listings stay Noted (docs/ui/UI_SYSTEM.md 5.9). Not verified on hardware. |
 | Charger test, Running while the engine holds a pulse | The page never stops for the QC2 / QC3 / QC3+ handshake: the LCD idle hook runs `fctrig::service_hs()` every hook round (about 0.5 to 2.2 ms), so a pulse edge slips by one round at most and the clock and hero keep painting (hardware 2026-11-11: the screen froze 1.4 s on QC2 and 3.1 s on QC3 before). The screen still sits out the windows the hook does not serve (`Engine::paint_critical`: FCP handshake, SCP wake, VOOC slices, UFCS open, vivo frames). It says why first: the step chip reads `FCP: handshake`, `SCP: handshake`, `VOOC: listening`, `UFCS: handshake` or `VIVO: handshake`, painted in the tick before the engine starts (`ChargerTestPage::kAnnouncePx` = the chip, 132 x 24, the one paint the in-flight budget does not count) and replaced by the step's own name when the window ends. The longest still time of each row is on its `[CT] gap ... blocked=Nms` line. |
 | FC trigger | Protocol picker now has the reference focus rail and neutral scroll thumb. Draft, review, live and cleanup retain their established measured/requested and warning layouts. |
 | E-marker (Saved cables) | Kit RowList with the focus rail and fitted names; detail is a KvTable, delete confirmation and the empty state are AlertBands. |
@@ -571,11 +568,11 @@ RAM: the page lives in the page arena (1184 B on the target, below `LoopProbePag
   `PPS 20V 5A`, `PPS 11→8V` (a ramp row), `EPR 28V 5A`, `AVS 15V`, `Mi 55W` (a Xiaomi mode, named by the watts it asks), `QC3 12V`, `SCP 10V 2.25A`, `VOOC 5V`,
   `PD3.1 rev`. Amps appear only when the step has a meaningful one, never invented; the PDO position is not in the row
   text (it stays on the detail page). A Running/Steps row is the label (`data=true` text, shortened to fit), the measured
-  voltage as the tail and the verdict marker. Gallery: `docs/ui_review_2026-11-06/labels/`.
+  voltage as the tail and the verdict marker.
   The Spoof cable step and Tools -> Spoof are the same list (`CableIdentityList`): one set of rows (`Off (real cable)` — no rating
   column, its note says what it means —, built-in chips, saved clones), one selection, one armed marker. A row is a short name with its rating in a second column; the solid square marks
   the pick, the amber `ARMED` pill the identity answering right now (the only tail pill), and a saved clone carries its
-  library name in data colour with a dim `saved` tail. Captures: docs/ui_review_2026-11-06/wizard3/ (older rows).
+  library name in data colour with a dim `saved` tail.
   Results, step list and changes scroll like every other list: [+]/[-] move the
   highlight one row and the view scrolls only when the highlight would leave it; OK opens the detail of that row. The
   Results screen is the kit `ResultGrid`: counters (`16 pass` kOk, `4 fail` kError, `3 skip` kDim, each led by its
@@ -624,7 +621,7 @@ RAM: the page lives in the page arena (1184 B on the target, below `LoopProbePag
          newest log entries as a LOG record; the label reads "Share*", short OK does nothing). The view
          shows the title, one QR code and "part i/n"; a record over one frame is several parts that cycle by
          themselves (about 1.5 s); long [+] / [-] page and stop the cycling, OK holds / resumes it, BACK returns.
-         The screen repaints only when the part changes. Format and tools: docs/QR_SHARE.md.
+         The screen repaints only when the part changes. Format and tools: docs/features/QR_SHARE.md.
   Settings: short -/+ selects; OK opens USB Link or Autorotate, toggles Rotate buttons,
             Screenshot and Wake sleeping port, cycles Smoothing (Off / Low / Medium / High).
             BACK returns to Settings (selection kept).
@@ -709,10 +706,10 @@ One page for "what is plugged in": Tools -> Who's attached (menu page 16). Pure 
   operation (host-tested per combination in `tests/test_ui_connection_page.cpp`, counters of Ra, Rd, scan,
   hard reset and capability requests stay at 0).
   **Limit:** which side of the CC analog switches the ADC taps is not hardware-proven
-  (`docs/K2_PORTS_SPEC.md`, Q1), and the classification is passive, so "top port" / "via cable" is the likely
+  (`docs/hardware/PORTS.md`, Q1), and the classification is passive, so "top port" / "via cable" is the likely
   reading of the Rp pattern, not a measurement of the port.
-- **Images:** `docs/ui_review_2026-11-06/connection/conn_gal_rot{0,3}_*.png` (three tabs filled and empty,
-  pop-ups, Tools). Regenerate with `K2_DUMP` on `host-build/test_ui_capture`.
+- **Images:** `conn_gal_rot{0,3}_*` (three tabs filled and empty, pop-ups, Tools): render with `K2_DUMP` on
+  `host-build/test_ui_capture`.
 
 `charger-test status` / `charger-test results` read the existing RAM run without changing the
 page, selection, confirmation or cleanup; entering the page and reading/capturing it remain passive.

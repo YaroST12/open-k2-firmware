@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Design renders for docs/agents/prog-unify.md: two ways the Deep run's merged PPS / AVS checks could sit on the Results grid, painted
+// Design renders for docs/research/prog-unify.md: two ways the Deep run's merged PPS / AVS checks could sit on the Results grid, painted
 // with the kit (draw_result_row, draw_footer) over the real Results page in all four rotations. Not a regression test, and nothing
 // here is linked into the firmware; a label the kit cuts still fails the run (test_report).
 //   A "spec row per range": the PD spec section keeps Transitions and the observer, the PPS / AVS checks become one row per APDO

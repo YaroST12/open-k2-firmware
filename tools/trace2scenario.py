@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
 """Turn a bench recording (tools/k2_stream.py output dir: trace.jsonl, power.jsonl, log.jsonl) into a PD world
-scenario for the host world-replay test (tests/test_world_replay.cpp, docs/TESTING.md "World replay").
+scenario for the host world-replay test (tests/test_world_replay.cpp, docs/dev/TESTING.md "World replay").
 
 A scenario is the world the K2 sat in, not what the K2 did: VBUS over time, the CC level the measure block saw on
 each line (the comparator truth), the ADC levels of CC1/CC2/D+/D-, and every PD frame on the wire with its line and

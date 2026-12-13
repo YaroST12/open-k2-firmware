@@ -85,7 +85,7 @@ constexpr std::uint32_t band_mv(std::uint32_t target_mv) { return target_mv * kV
 inline constexpr std::uint32_t kHardResetRecoveryMs = 1960;
 inline constexpr std::uint32_t kHardResetRecoveryMaxMs = 2200;
 
-// ---- PD Spec Check (k2/pdspec, docs/PD_SPEC_CHECK.md) ----------------------------------------------------------------------------
+// ---- PD Spec Check (k2/pdspec, docs/features/PD_SPEC_CHECK.md) ----------------------------------------------------------------------------
 // The figures below come from the 2026-11-11 renegotiation research (the PD R3.2 tables, named by symbol). The reference point of each
 // one is stated, because the check measures from the K2's own edges: the Request's TX start, the Accept's and the PS_RDY's RX edge.
 //

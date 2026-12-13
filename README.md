@@ -17,7 +17,7 @@ components and their licences.
 - **USB-PD analyzer**: passive by default; decodes the charger's offers (Fixed, PPS, AVS, EPR; PD 2.0–3.3), the cable's e-marker and the device's request, inline or standalone. **PD Trigger** asks for a PDO or a PPS/AVS voltage; **PD Limit** narrows what an inline device is offered.
 - **Fast-charge triggers** on D+/D-: QC, AFC, FCP/SCP, VOOC and an auto detector.
 - **Charger test**: guided no-load tests of every PD, PPS, AVS and legacy mode, with per-step results saved in the Charger library and shared as a QR code. **PD Spec** checks a PD charger against the specification limits. The K2 shows verdicts and short toasts; the full report (windows, reasons) is on the browser dashboard and the QR results page, and the dashboard adds live step curves.
-- **Cables**: e-marker read and save, cable-identity Spoof. The HID-cable Loop probe is a build option (`K2_LOOPPROBE=1`, see `docs/LOOP_PROBE.md`).
+- **Cables**: e-marker read and save, cable-identity Spoof. The HID-cable Loop probe is a build option (`K2_LOOPPROBE=1`, see `docs/features/LOOP_PROBE.md`).
 - **Devices**: Sink library (twins) and **Compat** (offline Charger + Cable + Sink prediction) checked against the attached charger or saved lists.
 - **Battery**: charge, discharge and round-trip efficiency of a power bank.
 - **Black Box**: a PD trace recorder with trigger-frozen captures that survive a reboot or a crash.
@@ -25,7 +25,7 @@ components and their licences.
 
 How to use all of it: **[`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)**, with a short Getting started part and a full reference of every page, tool and setting.
 Feature status, with what is verified on hardware and what is not, is in `docs/ROADMAP.md`.
-Step-by-step hardware test procedures for every protocol and feature, with a results log: `docs/HW_TEST_PROCEDURES.md`.
+Step-by-step hardware test procedures for every protocol and feature, with a results log: `docs/dev/HW_TEST_PROCEDURES.md`.
 
 ## UI walkthrough
 
@@ -122,7 +122,7 @@ Ten pages in one loop: **Home, Lines, Numbers, Graph, Ripple, Link, Tools, Batte
 | Black Box | the PD trace recorder: trigger-frozen captures that survive a reboot or a crash |
 | Sink library | saved devices: what each would get from the charger attached now, plus Compat checks |
 
-A row the current setup blocks is grey with a short reason (for example `load`: unplug the load first). PD Stress (`K2_PDSTRESS=1`) and Loop probe (`K2_LOOPPROBE=1`, see `docs/LOOP_PROBE.md`) are build options and not in the default image.
+A row the current setup blocks is grey with a short reason (for example `load`: unplug the load first). PD Stress (`K2_PDSTRESS=1`) and Loop probe (`K2_LOOPPROBE=1`, see `docs/features/LOOP_PROBE.md`) are build options and not in the default image.
 
 ### Charger test
 
@@ -190,7 +190,7 @@ Start it from **Link > Charger > Test charger**, with **nothing on the output** 
 </tr>
 </table>
 
-**Tools > PD Spec** runs a no-load conformance pass over the attached PD charger, judged against the PD specification limits: offer order, PDP rules, timing of Accept and PS_RDY, VBUS transitions. The results are grouped under headings, one verdict per check; **OK** shows the check's worst value and, where it fits, its limit (or why it was skipped) as a toast. It never asks for more than the charger advertises. The results are added to the charger's card in Charger library. Details: `docs/PD_SPEC_CHECK.md`.
+**Tools > PD Spec** runs a no-load conformance pass over the attached PD charger, judged against the PD specification limits: offer order, PDP rules, timing of Accept and PS_RDY, VBUS transitions. The results are grouped under headings, one verdict per check; **OK** shows the check's worst value and, where it fits, its limit (or why it was skipped) as a toast. It never asks for more than the charger advertises. The results are added to the charger's card in Charger library. Details: `docs/features/PD_SPEC_CHECK.md`.
 
 ### Charger library
 
@@ -223,7 +223,7 @@ One card per charger, titled by its name, else vendor and power (`ANKER 100W N3`
 - Records what flows into and out of a power bank, in the background while other pages are in use.
 - **Start charge**, **Start discharge**, or **Start round trip** (charge, wait, discharge; reports Wh out / Wh in).
 - **Wiring**: **Same port** (the bank stays on the output and feeds a load on the input) or **Moved** (the bank moves to the input).
-- A phase ends when the current stays under **End below** (50 mA) for **End after** (60 s), or by hand. The newest three runs are kept and shareable as QR. Remote: `tools/k2_remote.py battery`; rules in [`docs/BATTERY_RECORDER.md`](docs/BATTERY_RECORDER.md).
+- A phase ends when the current stays under **End below** (50 mA) for **End after** (60 s), or by hand. The newest three runs are kept and shareable as QR. Remote: `tools/k2_remote.py battery`; rules in [`docs/features/BATTERY_RECORDER.md`](docs/features/BATTERY_RECORDER.md).
 
 ### Log and K2
 
@@ -290,7 +290,7 @@ What the host pictures cannot show: LCD timing and SPI glitches, real readings, 
 - **Buttons**: PB14 BACK, PA14 MINUS, PA9 OK, PA13 PLUS. The pin map is `include/k2/drivers/pins.hpp`.
 - **Buses**: FUSB302 on PB10/PB11, power monitor (INA226 on this unit) on PB8/PB9, both bit-banged I2C.
 - **Debugging**: no debugger (SWJ is off, its pins are buttons and LCD lines). The channels are USB log lines (`[TAG] ...`), the Black Box and the screen.
-- **Flash**: `0x08000000..0x08003800` is the bootloader and is never written. The app is linked at `0x08003800`; the layout rules and the writable regions are in `docs/ARCHITECTURE.md` (code: `include/k2/drivers/flash_map.hpp`).
+- **Flash**: `0x08000000..0x08003800` is the bootloader and is never written. The app is linked at `0x08003800`; the layout rules and the writable regions are in `docs/architecture/ARCHITECTURE.md` (code: `include/k2/drivers/flash_map.hpp`).
 
 ---
 
@@ -388,12 +388,12 @@ Everything the K2 keeps is read over the remote (HID or WebUSB) or the browser d
 In the network mode (a `make docker-build K2_NET=1` image only; Settings > USB Link > Network, replug) the K2 serves the dashboard itself: open http://192.168.7.1/ (the host gets 192.168.7.2 by DHCP; Linux, macOS and Windows 11 need no driver).
 
 - Live readings and the log: `python3 tools/k2_remote.py state`, `log`
-- Saved cables (JSON, see `docs/EMARKER_JSON.md`): `python3 tools/k2_remote.py emarker list | save | rename <id> "<name>" | delete <id> --confirm | spoof <id>|builtin:<id|name>|off`
+- Saved cables (JSON, see `docs/features/EMARKER_JSON.md`): `python3 tools/k2_remote.py emarker list | save | rename <id> "<name>" | delete <id> --confirm | spoof <id>|builtin:<id|name>|off`
 - Charger library: `python3 tools/k2_remote.py cards list | show <id> | export --out cards.json`
 - Black Box captures: `python3 tools/pd_trace.py captures`
 - The saved log (`store save-log` writes it): `python3 tools/k2_remote.py store read-log --out log.txt`, or SAVED LOG on the dashboard's K2 page
 
-Save the cable currently read by the K2 with `python3 tools/k2_remote.py store save-emarker` (same as `emarker save`), list with `store list`. The firmware never addresses the native pages at 0x080E3000/0x080E3800 itself; they lie inside the volume. Flash is written only by these commands. Details: `docs/ARCHITECTURE.md`, section "Flash store".
+Save the cable currently read by the K2 with `python3 tools/k2_remote.py store save-emarker` (same as `emarker save`), list with `store list`. The firmware never addresses the native pages at 0x080E3000/0x080E3800 itself; they lie inside the volume. Flash is written only by these commands. Details: `docs/architecture/ARCHITECTURE.md`, section "Flash store".
 
 ---
 
@@ -442,7 +442,7 @@ and the curves the K2 stored.
   their pages; PD Stress and Loop probe are not on the web yet and say so.
 - **Linux**: WebHID needs a udev rule for the hidraw node (`SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0716", MODE="0666"`), WebUSB one for the USB node (`SUBSYSTEM=="usb", ATTR{idVendor}=="0716", ATTR{idProduct}=="5060", TAG+="uaccess"`). Only one program can hold the K2: close `k2_remote.py` and the flasher first.
 
-Details: `docs/ARCHITECTURE.md`, section "WebHID dashboard".
+Details: `docs/architecture/ARCHITECTURE.md`, section "WebHID dashboard".
 
 ### WebHID flasher (GitHub Pages)
 
@@ -476,7 +476,7 @@ server; the page is static, loads only its own files and works offline once open
 - **Copy text / Share link** hand the card to another device: copy on the phone, paste into **Paste** on the PC (here or
   in the dashboard) to see it on a large screen.
 
-<img src="docs/img/web/r-phone.png" width="210" alt="Results page on a phone"> Format and golden tests: `docs/QR_SHARE.md`, `tests/test_cardpage.mjs`. `make site` stages the whole tree under
+<img src="docs/img/web/r-phone.png" width="210" alt="Results page on a phone"> Format and golden tests: `docs/features/QR_SHARE.md`, `tests/test_cardpage.mjs`. `make site` stages the whole tree under
 `build/site/` the way the workflow does.
 
 ---

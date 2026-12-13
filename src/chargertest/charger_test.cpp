@@ -546,7 +546,7 @@ bool class_a_only(const Step& s, std::span<const Step> steps, uint8_t detail) {
     if (s.algorithm == Algorithm::Qc3ClassB && (detail == uint8_t(fc::Fail::NoHandshake) || qc3_short_of_12v(steps))) return false;
     return is_class_b_peak(s) && !(s.algorithm == Algorithm::Qc2ClassB && never_handshook(steps, Algorithm::Qc2));
 }
-// The default order is the company-family order of the wizard (docs/CHARGER_TEST_FLOW.md): the OEM vendor fast modes first
+// The default order is the company-family order of the wizard (docs/features/CHARGER_TEST_FLOW.md): the OEM vendor fast modes first
 // (Huawei / Honor: FCP, SCP; Samsung: AFC; OPPO / OnePlus / vivo: VOOC, SVOOC, SVOOC65, VIVO), then USB PD (its rows end with the
 // Xiaomi Mi 6A hunts), then the legacy / standard D+/D- protocols (UFCS, QC2, QC3, QC3+), and the risky low PPS/AVS rows last of
 // all. The order within each family is kept.
@@ -2303,7 +2303,7 @@ void Runner::ride_session(size_t i, Unit u, const Input& in) {
     request(in);
 }
 // The run's one scheduler: the unit in progress goes on with its next row; when it has none left it ends with its detach, and
-// the next detached state starts the next unit (docs/CHARGER_TEST_FLOW.md).
+// the next detached state starts the next unit (docs/features/CHARGER_TEST_FLOW.md).
 // The VOOC family's units wear the OPPO cable identity from their attach on (Env::identity_oppo): the identity can only change at
 // an attach, so (when the identity is available) a Legacy -> Legacy hand-over into or out of the family detaches and attaches again
 // instead of keeping the session.

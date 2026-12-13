@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The sink's answer to a request it has no handler of its own for (docs/PD_SINK_REPLIES.md has the whole table, one row per
+// The sink's answer to a request it has no handler of its own for (docs/protocols/PD_SINK_REPLIES.md has the whole table, one row per
 // message). Pure: the header (and the first data byte that matters) in, the answer out, so the table is host-tested message
 // by message. pd::Sink calls these after its own handlers (Get_Sink_Cap, Get_Sink_Cap_Extended, the swaps, Soft_Reset,
 // Get_Revision, EPR_Get_Sink_Cap, the VDMs it speaks, Source_Capabilities); everything else a source may send ends here.

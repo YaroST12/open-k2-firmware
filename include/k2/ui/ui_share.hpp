@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // The share view: one record (a saved cable, the source's PDOs, a report card) as the QR code(s) of the generic share frame
-// (k2/ui/qrshare.hpp), a page of its own opened from a Share action (long OK) elsewhere. See docs/QR_SHARE.md.
+// (k2/ui/qrshare.hpp), a page of its own opened from a Share action (long OK) elsewhere. See docs/features/QR_SHARE.md.
 //
 // The opener builds its record straight into Ui::share_buffer() (k2/ui/qrshare_records.hpp), then Ui::open_share() names it
 // (ShareRecord::begin) and pushes the page. begin() re-packs a card or cable record to schema v2 in place in the record buffer

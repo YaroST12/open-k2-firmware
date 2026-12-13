@@ -11,7 +11,7 @@ namespace k2 {
 
 // RGB565 palette tokens. The values are the one palette's (k2/ui/theme.hpp, Classic): each name is a compile-time
 // constant. The legacy names (kText, kVolt, kFocusT ...) are the firmware's own colours; new code uses the Fieldbook
-// names below them (docs/UI_SYSTEM.md "Palette").
+// names below them (docs/ui/UI_SYSTEM.md "Palette").
 #define K2_TOKEN(name, field) inline constexpr uint16_t name = theme::pal.field;
 K2_TOKEN(kBg, bg)
 K2_TOKEN(kSurface, surface)     // cards, flow-diagram panel

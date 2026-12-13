@@ -158,7 +158,7 @@ duration.
 - On the K2: Tools > Loop probe shows each step's state; the full numbers go out as the QR record.
 - QR: the share view shows a `K2:` data frame of type LOOP (one or two parts; the record is LZ4-packed when that saves a
   quarter). Scan every part and run `python3 tools/k2_qr.py decode '<part 1>' '<part 2>'` (tables) or add `--json`: the JSON names every value
-  with its unit (`_mv`, `_ma`, `_ms`, `_raw` for 12-bit counts). The layout is in `docs/QR_SHARE.md`, "Loop probe record".
+  with its unit (`_mv`, `_ma`, `_ms`, `_raw` for 12-bit counts). The layout is in `docs/features/QR_SHARE.md`, "Loop probe record".
 - Flash: `python3 tools/k2_remote.py loop-probe` (command 0x57) reads `/lp/last.rec` and prints the same JSON;
   `{"loop_probe": null}` when there is no result.
 - Log lines: `[LPRB] start result=<n>`, `[LPRB] end step=<name> status=<n> why=<text> ms=<n>`,

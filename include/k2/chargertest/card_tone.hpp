@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The tones of a saved report card, by the Results grid's own table (result_layout::roll_up, docs/UI_DESIGN.md "Charger test"):
+// The tones of a saved report card, by the Results grid's own table (result_layout::roll_up, docs/ui/UI_DESIGN.md "Charger test"):
 // green all passed, amber some passed or the source capped, red none passed, grey nothing offered or nothing ran.
 // A card stores no per-step verdicts, so each row is turned back into the tally its steps would have had, then rolled up:
 //   range   no failure and the top reached        -> pass; the top (within the 5 % VBUS tolerance) never exercised -> pass + skip

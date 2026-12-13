@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 "use strict";
-// K2Kit: the dashboard's share of the K2's own UI language (docs/UI_SYSTEM.md), as small self-contained renderers.
+// K2Kit: the dashboard's share of the K2's own UI language (docs/ui/UI_SYSTEM.md), as small self-contained renderers.
 // Each returns an HTML string from plain data and knows no page: the look comes from tools/web/k2kit.css (custom
 // properties named after the device tokens, light and dark in one place). Embedded into k2.html by
 // tools/web/sync_proto.py; keep it free of a literal script-close tag.

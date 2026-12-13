@@ -2,7 +2,7 @@
 
 Branch `k2/io-speed`, base `713d3141` (code equal to the flashed `bd24e3a6`: `git diff bd24e3a6 713d3141` is ROADMAP only).
 Host-only work: no K2 was touched. No product code changed; the host experiments run from
-`docs/agents/research/io-speedups.patch` (see "Reproduce").
+`docs/research/io-speedups.patch` (see "Reproduce").
 
 Every number carries its source:
 
@@ -294,7 +294,7 @@ Every run starts with `python3 tools/k2_stream.py record --out <main checkout>/r
 ## 8. Reproduce the host experiments
 
 ```sh
-git apply docs/agents/research/io-speedups.patch     # local only: K2_EXP_* hooks, RAM-disk blank-erase count
+git apply docs/research/io-speedups.patch     # local only: K2_EXP_* hooks, RAM-disk blank-erase count
 v=base; d=host-build/exp-$v; mkdir -p $d            # variants: -DK2_EXP_CACHE=512, -DK2_EXP_MDMAX=1024|512, -DK2_EXP_BC=-1
 CXX="g++ -std=c++23 -O1 -w -Iinclude -Itests -Ithird_party/littlefs -DK2_PDSPEC=1 -DK2_TWIN=1"
 CC="gcc -O2 -w -Iinclude -Ithird_party/littlefs -include k2/core/lfs_cfg.h"
@@ -305,7 +305,7 @@ AGE=100 $d/tp | grep -E 'stepped saves|EXP'; AGE=100 PREERASE=1 $d/tp | grep EXP
 BLOCKS=89 FILL=70 AGE=2 PREERASE=1 SCRUB_EVERY=64 $d/tp | grep EXP    # near-full volume, rare idle time
 $CXX tests/exp_mountcompat.cpp $d/fs.o $d/strpack.o $d/ringlog.o $d/lfs.o $d/lfs_util.o -o $d/mc && $d/mc w $d/v.img && $d/mc r $d/v.img
 # mount check: write the image with the base build, read it with a variant's mc (same -D flags as its fs.o)
-git apply -R docs/agents/research/io-speedups.patch
+git apply -R docs/research/io-speedups.patch
 ```
 
 The bank table came from `tools/stack_depth.py`'s `Graph` over `build/cg` and `arm-none-eabi-nm -S` of

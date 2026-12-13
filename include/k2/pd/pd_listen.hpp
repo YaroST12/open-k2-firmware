@@ -26,7 +26,7 @@ inline constexpr std::uint8_t kListenMaxSecs = 30;
 inline constexpr std::int32_t kListenVSafe0Mv = 800;      // the source's VBUS counts as gone below this (vSafe0V)
 inline constexpr std::uint32_t kListenDropMaxMs = 1500;   // the longest the detach waits for it
 
-// Which port the charger sits on. Only a label: the top plug and the bottom receptacle share their CC nets (K2_PORTS_SPEC.md),
+// Which port the charger sits on. Only a label: the top plug and the bottom receptacle share their CC nets (docs/hardware/PORTS.md),
 // so one Rd listens on both; the log line and the status carry what the operator said.
 inline constexpr std::uint8_t kListenPortAuto = 0, kListenPortTop = 1, kListenPortBottom = 2;
 

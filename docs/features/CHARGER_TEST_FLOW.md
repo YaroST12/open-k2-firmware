@@ -2,7 +2,7 @@
 
 How the charger test is organised: independent units, each with a session mode (Pd or Legacy, PD-silent), the order they
 run in, how the results grid and the flash journal work. Code: `src/chargertest/charger_test.cpp`; the unit lifecycle
-is also summarised in `docs/ARCHITECTURE.md`. Hardware-verified on a Lenovo C135 (QC2/QC3 pass in the PD-silent session).
+is also summarised in `docs/architecture/ARCHITECTURE.md`. Hardware-verified on a Lenovo C135 (QC2/QC3 pass in the PD-silent session).
 Exactly one owner of the Request exists in Pd mode, and all Legacy units share one PD-silent attach.
 
 ## Why
@@ -66,7 +66,7 @@ another. The runner does this:
 - Whatever starts a D+/D- detection (a unit, the remote trigger, a retry, a scan) finds both lines held at 0 V for at
   least 500 ms after the previous session's release: the engine itself stamps the release and lengthens the discharge
   wait, so this does not depend on the runner's gap.
-- QC3 / QC3+ rows run a closed loop (docs/FASTCHARGE_PROTOCOLS.md section 1): VBUS must be stable after each batch,
+- QC3 / QC3+ rows run a closed loop (docs/protocols/FASTCHARGE_PROTOCOLS.md section 1): VBUS must be stable after each batch,
   single pulses for the last QC3 steps, aim at target - 100 mV, pass band -300 / +150 mV, a level above the expected
   pulse count is an overvoltage abort. Every batch writes a Black Box `qc3-batch` mark.
 - A QC3+ attempt where VBUS never leaves ~5 V (100 pulses, still within 150 mV of the entry level) is "no QC3+
@@ -92,7 +92,7 @@ another. The runner does this:
   PS_RDY) has `kAttachContractMs` (3000 ms). When it runs out, the cases are told apart: no caps at all means the
   unit's rows fail with `Reason::NoReattach` ("no PD after re-attach"), but a granted PDO 1 contract (PS_RDY seen)
   with VBUS outside vSafe5V fails with `Reason::WrongVoltage` ("wrong voltage on 5V contract", reason 43, pattern
-  `shared-bus-split` in `docs/CHARGER_QUIRKS.md`) and the row's measured value is the HIGHEST VBUS seen during the
+  `shared-bus-split` in `docs/features/CHARGER_QUIRKS.md`) and the row's measured value is the HIGHEST VBUS seen during the
   wait, not the reading at the timeout. A source-side Rp drop during the wait (caps gone, no active CC) restarts the
   wait once (`slow-rp-wake`: the standby pull-up answers ~1.1-1.7 s after a steady Rd) instead of letting the timer
   run on.
@@ -106,7 +106,7 @@ another. The runner does this:
   The Steps list stays in execution order. Host tests: `test_fixed_pd_rows_are_requested_from_the_top_voltage_down` (`test_charger_test`),
   `test_fixed_chips_read_ascending_whatever_the_plan_order` (`test_result_layout`).
 - A **programmable row dropped at no load** is a skip, not a failure (pattern `pps-off-at-no-load`, suspected, in
-  `docs/CHARGER_QUIRKS.md`). The runner latches per Request: the sink was Accepted (it waited in Transition), PS_RDY
+  `docs/features/CHARGER_QUIRKS.md`). The runner latches per Request: the sink was Accepted (it waited in Transition), PS_RDY
   was never seen for the row's own PDO and level, and the highest current the port drew. A PPS / SPR AVS / EPR AVS row
   whose source is then lost (after the one retry) with VBUS under 85 % of the row's level and a current under
   `kNeedsLoadMaxMa` (50 mA) ends `Verdict::Skip` / `Reason::NeedsLoad` ("needs load", reason 44), measured = the
@@ -271,7 +271,7 @@ Host tests: `test_oem_watts` (C++ and Python, one golden), `test_result_layout` 
 
 ## A port that cuts its own 5 V rail: retry within a window (2026-11-15, host-tested, hardware check pending)
 
-Pattern `usb-a-no-load-auto-off` (`docs/CHARGER_QUIRKS.md`): a USB-A port with no load cuts VBUS every ~7.0 s at 5 V (to ~2 V for about
+Pattern `usb-a-no-load-auto-off` (`docs/features/CHARGER_QUIRKS.md`): a USB-A port with no load cuts VBUS every ~7.0 s at 5 V (to ~2 V for about
 1 s, then back at 5.1 V) and never cuts above 5 V (CUKTECH 120W A port, A-to-C cable, `runs/cuktech-usba/`). Without a rule, every
 legacy row that was in flight at a cut reads "source lost" (SCP 5 V, VOOC, SVOOC, QC2 5 V) and the rows that straddle the dip read
 "no response" or "timeout". These rows say nothing about the charger, so the Runner treats them as casualties of the cut, not verdicts.
@@ -607,7 +607,7 @@ the pick that was made.
    special handling of those causes and the usb-a waiver is redundant for it (see the SuperVOOC stage). Accepted
    tradeoff: a K2 inserted into a live but silent link (no current, no sink message yet) is no longer protected; the
    START hint "other port must be empty" is the only protection. Hardware reason: the K2 reads about 1.75 V on CC2 with nothing plugged in, so a
-   far Rd latched with an empty top port on the CUKTECH USB-A port (`docs/CHARGER_QUIRKS.md`).
+   far Rd latched with an empty top port on the CUKTECH USB-A port (`docs/features/CHARGER_QUIRKS.md`).
 
 Back is always `Back` and retreats one level: Group -> Custom -> Tests, Cable -> Tests (cursor on the preset in force),
 Review -> Cable (cursor on the identity in force), Results -> Tests. Running (5), Results (6), Steps (7), Detail (8),
@@ -718,7 +718,7 @@ asks the page for it while detached, right before `attach(mode)` with `mode != L
 | `end_legacy` closing Pd attach | no call: the run is over |
 | Self-powered or bus-powered K2 | no call, ever: the pinned Rd cannot be opened between units, so the Ra armed at boot stays for the whole run |
 
-Why: keep the identity scoped to the units it serves (PD). The default EPR identity follows the same rule. Note: the Baseus 70W evidence first read as `ra-disables-legacy` was really `legacy-off-on-direct-plug` (docs/CHARGER_QUIRKS.md);
+Why: keep the identity scoped to the units it serves (PD). The default EPR identity follows the same rule. Note: the Baseus 70W evidence first read as `ra-disables-legacy` was really `legacy-off-on-direct-plug` (docs/features/CHARGER_QUIRKS.md);
 the Baseus 70W run with the EPR identity for the whole run went from 27 pass to 1 pass. The card header and the journal keep
 the chosen identity (`run_cable_`) for the whole run; only the electrical state follows the unit.
 
@@ -888,7 +888,7 @@ pseudo-row, `Changes` (`N changed`), follows the units when the run saw the sour
 
 The Deep run has no spec stage any more: `State::Spec`, the stage's Running ladder rows, its grid section and `spec_planned` are gone, and
 the Deep preset no longer counts a spec stage in its steps. The 41 PD spec checks are the **Tools > PD Spec** page
-(`docs/PD_SPEC_CHECK.md`; `PdSpecSession` + `PdSpecPage`), which runs them on a charger the same way: Review, Waiting, Running, Results, Detail.
+(`docs/features/PD_SPEC_CHECK.md`; `PdSpecSession` + `PdSpecPage`), which runs them on a charger the same way: Review, Waiting, Running, Results, Detail.
 Its results go on the same charger card in their own section ("PD SPEC", the card's section header; the list tail reads T, S or T+S for a
 charger test, a spec run or both) and Charger results shows the section. A run's journal no longer records spec rows: journal format 6 skips an
 old spec record on replay and the next arm sweeps the old spec files. Remote `0x5A` (spec tool) and the `k2_remote` spec commands read the
@@ -976,7 +976,7 @@ uses these boundaries instead. Nothing in this table touches CC, the pinned Rd o
 | Legacy retry after "blocked by PD" | one retry after a detach | none: the unit is skipped "blocked by PD" (a retry needs a detach) |
 
 **Held caps and the PD give-up.** A self-powered K2 takes a plain 5 V contract as soon as the source's caps arrive and stays in
-it (the self-hold, see `docs/CHARGER_QUIRKS.md`, `caps-retry-window`), so at START the Runner plans its PD rows from the caps the sink already holds
+it (the self-hold, see `docs/features/CHARGER_QUIRKS.md`, `caps-retry-window`), so at START the Runner plans its PD rows from the caps the sink already holds
 instead of asking a quiet source again, and the `hold(Pd)` Soft_Reset at a unit boundary works from that live contract. If the
 list is gone at START although PD was heard earlier in this attach (`Input::pd_seen_attach`, `fusb302::pd_seen_attach()`), the
 PD rows are skipped with the reason "PD gave up before START" (`Reason::PdGaveUp`; the source stopped announcing and only a

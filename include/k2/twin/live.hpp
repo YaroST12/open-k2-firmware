@@ -29,7 +29,7 @@
 //  charger's picture of its sink is the K2's again. cancel() skips that last attach: it asks for 5 V, clears the impersonation
 //  and ends; the charger keeps the twin's words until the next attach of any kind.
 //
-// WHAT CANNOT BE IMPERSONATED (reverse-engineered limits, kept honest in docs/DEVICE_TWIN.md)
+// WHAT CANNOT BE IMPERSONATED (reverse-engineered limits, kept honest in docs/features/DEVICE_TWIN.md)
 //  - the PD revision of every message (the K2 answers in the revision the charger announced; the twin's own is stored but
 //    not spoken), the Sink_Capabilities_Extended block (the K2's own SKEDB, the twin keeps none), and the RDO: plan_request
 //    builds it without Capability Mismatch, whatever the device would set;
