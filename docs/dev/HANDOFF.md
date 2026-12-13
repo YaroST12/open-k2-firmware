@@ -9,21 +9,11 @@ flash map, USB modes, PD driver model: [`ARCHITECTURE.md`](../architecture/ARCHI
 
 ## Hardware summary
 
-| Item | Value |
-|---|---|
-| MCU | Artery AT32F403AVGT7, Cortex-M4F, 1 MB flash. 8 MHz HEXT through the PLL to 240 MHz (HICK fallback), APB2 120 MHz, APB1 120 MHz (both /2: SPI3 and USART2 sit on APB1; `src/drivers/crm.cpp`) |
-| Pins | `include/k2/drivers/pins.hpp` (the single pin map) |
-| PD controller | FUSB302 on the bit-banged I2C bus PB10/PB11, address 0x22 (`include/k2/drivers/fusb302.hpp`) |
-| Power monitor | INA226 at 0x40 on the bit-banged bus PB8/PB9; INA228 and INA237 are auto-detected (`include/k2/drivers/power_monitor.hpp`) |
-| Accelerometer | LIS2DH12 (id 0x33) or SC7A20 (id 0x11) at 0x18 on the PB8/PB9 bus |
-| Display | ST7789V 240x240 on SPI3, CS PA15, 8-bit simplex TX, backlight PB7 as a plain GPIO |
-| D+/D- | analog switch matrix PA7/PB0 (D+) and PB1/PB2 (D-); USART2 PA2 (TX to D-) and PA3 (RX from D+) for UFCS/VIVO |
-| USB | full-speed device, packet memory at 0x40006000, HID logger VID 0x0716 / PID 0x5060; off by default (runtime setting) |
-| Buttons | PA13/PA14/PA15-class lines are shared with the debug port, so SWJ is disabled and there is no debugger |
-
-Flash layout: the bootloader owns `0x08000000..0x08003800`; the application is linked at `0x08003800`
-(vector table), with the layout markers in `link.ld`. The writable regions and the read-only device storage are in
-`include/k2/drivers/flash_map.hpp` and `docs/architecture/STORAGE.md` ("Flash map").
+The board, with measured numbers and gotchas: [`hardware/K2.md`](../hardware/K2.md); the ports and the CC front end:
+[`hardware/PORTS.md`](../hardware/PORTS.md); every pin: `include/k2/drivers/pins.hpp`. For working on it, three facts matter
+most: there is no debugger (PA13/PA14 are keys and PA15/PB3/PB4 drive the LCD, so SWJ is off), USB is off by default
+(Settings > USB Link), and the bootloader owns 0x08000000..0x08003800 (the app starts at 0x08003800; flash map:
+`include/k2/drivers/flash_map.hpp`, [`architecture/STORAGE.md`](../architecture/STORAGE.md)).
 
 ## First contact with a new K2 (read before the first flash)
 
@@ -45,9 +35,9 @@ Reads up to 0x08100000 are proven by complete full backups; whether the bootload
 
 ## How to work
 
-1. **Set up a worktree**: `git worktree add ../open-k2-<topic> -b k2/<topic> main`, then copy
-   `third_party/tinyusb` and `third_party/lwip` from a populated checkout (they are submodule gitlinks and arrive
-   empty; see Open issues). `third_party/fonts` is tracked. Without them the build fails.
+1. **Set up a worktree**: `git worktree add .claude/worktrees/<topic> -b k2/<topic> main`, then fill
+   `third_party/tinyusb` and `third_party/lwip` (submodules that arrive empty): `git submodule update --init` (needs the
+   network), or copy them from a populated checkout. `third_party/fonts` is tracked. Without them the build fails.
 2. **Build**: `make docker-build` (needs the `open-k2-builder` image, `make docker-image` once). The host has no
    ARM toolchain.
 3. **Gate**: `make gate` = build with -Werror, layout invariants, map check, command-id uniqueness, all tests,
@@ -59,7 +49,7 @@ Reads up to 0x08100000 are proven by complete full backups; whether the bootload
 5. **Flash by hand**: `python3 tools/k2_flasher.py flash build/open_k2.k2 --auto-dfu` (app running, no button). If
    the app does not answer, hold MINUS while plugging in USB. Log: `build/k2_flasher.log`.
 6. **UI check**: the `k2-qa` agent drives `tools/k2_remote.py` (press, `page home|pd|diag|lines|tools`,
-   screenshots) against `UI_DESIGN.md`. It never flashes and never triggers voltages.
+   screenshots) against `ui/UI_SYSTEM.md` and the `k2-micro-gui` rules. It never flashes and never triggers voltages.
 7. **Debugging PD**: there is no debugger. Use the Black Box: `python3 tools/pd_trace.py live` (or `dump`,
    `captures`, `capture N`, `decode FILE`) shows every PD message, FUSB302 event and VBUS/IBUS sample with
    timestamps; trigger-frozen captures survive a reboot or a fault (RAM, `.noinit`), not a power-off. Add a `[TAG] ...` log line to make a hypothesis
@@ -117,24 +107,14 @@ Delete the profile's `DevToolsActivePort` before each start: a stale one from th
 client that reads it hangs. Pressing Disconnect in that profile forgets the K2 (repeat step 1). No frame counts on this
 path; use the relay for the library checks.
 
-## Verified on hardware vs not
-
-Verified: PD trigger (fixed) and PPS on a lone charger; Identify on a Pixel; e-marker read and save; Black Box
-capture (flash persistence retired in 1.4.3); the inline-load loop fix; the charger test on the author's chargers (per-charger
-evidence in `CHARGER_QUIRKS.md`).
-
-Not verified: Spoof acceptance by a charger; Pixel replug after Identify; PPS step-down; WebHID in Chrome. (The cable
-resistance meter was removed in 1.4.)
-
 ## Open issues, each with the next step
+
+The full list is [`ROADMAP.md`](../ROADMAP.md) (Current bugs, Not verified). The RAM budget and what could be saved:
+[`research/hw-memory.md`](../research/hw-memory.md) "RAM audit".
 
 | Issue | State | Next step |
 |---|---|---|
 | Self-powered boot (PLUS held at plug-in) | `bootmode` presents Rd on CC2 (PLUS) or CC1 (OK) and shows a `SELF-PWR` chip. Hardware result (2026-11-01, charger alone on the bottom port): the K2 runs only while PLUS is held and dies on release. `SELF-PWR` only stays up when the K2 is plugged into a laptop's USB-C port (which supplies 5 V on its own). A key mode pins one Rd and moves it once; Rd on both lines is never presented (it is the Debug Accessory signature, and a OnePlus brick latched its Rp off). A warm reset keeps the pin only when the pin mark (backup register DR21, written by a pinned boot) says the K2 was pinned; the chip register is never read. HID-powered regression check: T24. A charger run survives power loss by resuming from the `/jr` journal (`mt.rec` = self-supplied flag, units, cable, seq; `at.rec` = per-unit loss count; a reboot always auto-resumes after 0.5 s of steady VBUS, the 3rd loss in one unit skips it as "rebooted 3x" and the run goes on; BACK at boot cancels; a K2 running from the measured port's VBUS with no key is "bus-powered" (`power_source`, `[PWR] supply:`) and runs like a self-powered one). Procedure: `HW_TEST_PROCEDURES.md` T23. | Run the boot power trace (`[BOOT] t=.. vbus=.. cc1=.. cc2=..`, `[SESS] last boot trace`) with PLUS held, with the HID cable attached through a C-to-A cable whose 5 V is cut (data only), so the trace is visible while the charger is the only supply. Open question: whether the charger ever sees our Rd on the bottom port and whether the K2's supply runs from that port's VBUS at all. |
-| Spoof timing | Replies are sent from the 20 ms `poll()`; a source's tVDMSenderResponse is about 30 ms, and the FUSB302 cannot present Ra on the second CC (unknown whether `cc_vconn_gnd` can) | Move the SOP' reply into the FUSB302 interrupt path or poll at 1 ms during an armed spoof; capture a real charger's query with the Black Box to see whether it ever asks without Ra. |
-| `third_party` not in git | `tinyusb` and `lwip` are gitlinks (mode 160000) whose contents are absent in a fresh worktree; the build fails until they are copied in | `git submodule update --init` needs the submodule URLs recorded in `.gitmodules` and network; either record them and pin the commits, or vendor both trees. Until then, copy from a populated checkout. |
-| Pixel replug after Identify | not verified | Replug a Pixel after Identify with `pd_trace.py live` running and check that the link guard releases. |
-| RAM footprint ideas (reviewed 2026-11-07, not taken) | The default build (K2_NET=0) has about 17.7 KB free above `.bss` and 11.5 KB of PSP spare; the K2_NET=1 build about 9.3 KB free (floor 8192) and 2.3 KB of PSP spare, so RAM only matters for the network build. Rejected: a union of the Tools menu pages inside `Ui` (loses per-page selection state, skips `leave()` of stacked menus); shrinking the Black Box ring, captures, the HID log ring, the HID TX queue, BinLog, ADC sweeps and ripple samples (all take from the diagnostic channels); the lwIP pool shrink (about 3 KB, unverified against HTTP throughput); serving the dashboard from littlefs instead of `.rodata`. | If the net build runs short of RAM: the lwIP pool shrink first (measure a dashboard load with `pd_trace.py` idle), then move `pdtrace` captures into the overlay. |
 
 ## Protocol and format references
 
