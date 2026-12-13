@@ -923,6 +923,7 @@ private:
     int16_t slice_y_[7] = {-1, -1, -1, -1, -1, -1, -1};
     uint32_t slice_sig_[7] = {};
     int8_t painted_cursor_[3] = {-1, -1, -1};
+    uint16_t painted_steps_[3] = {};                  // per slot: sw_[].steps the panel's sweep shows (catch_up_steps)
     uint8_t slice_dirty_ = 0;
     uint8_t rr_slot_ = 0;                             // round-robin cursor across 7 home surfaces (prevents starvation)
     uint32_t slice_parts_[3][4] = {};                 // head, arrow, bar, Max/Peak text signatures when qty slice started
