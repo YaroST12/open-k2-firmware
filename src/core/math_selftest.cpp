@@ -139,7 +139,7 @@ struct Out {
     std::uint8_t in = 0;
 };
 
-inline void touch_at(Out& o, std::uintptr_t a) {
+[[gnu::always_inline]] inline void touch_at(Out& o, std::uintptr_t a) {
     ++o.n;
     if (a < kZeroWaitEnd) ++o.in;
 }
