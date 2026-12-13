@@ -130,7 +130,9 @@ struct UiContext {
         } pdspec;
         std::array<uint8_t, bench::kPlaces> place_sel K2_BSS_ZERO;  // each place's last action: repeating a job is OK, OK, OK
         uint8_t link_tab K2_BSS_INIT(0);                  // Link: the card (conn::Tab) last left, which the ring rebuilds on
+#if K2_PDLIMIT
         bool lim_keep_cut K2_BSS_INIT(false);             // PD Limit: Cut choice (drop vs keep) preserved across off/on cycles
+#endif
         struct Ripple {                                              // Meter > Ripple: persisted scope settings across face flips
             uint8_t timebase K2_BSS_INIT(0);                         // 0 = Auto, 1..7 = fixed kTimebases[timebase - 1]
             uint8_t scale K2_BSS_INIT(0);                            // 0 = Auto
@@ -1462,8 +1464,11 @@ private:
 // Ring position 7 TOOLS: PD tools (Trigger, PD Limit, PD Spec, PD Stress) and Other tools (Battery, ...).
 class ToolsPage final : public PageBase {
 public:
-    static constexpr int kLimitRow = 1;                         // item index right after Trigger (item 0)
-    static constexpr int kPdItems = bench::kToolsPdBase + 1;    // Trigger + PD Limit + PD Spec + PD Stress
+    // PD Limit is item 1 (right after Trigger) only in a K2_PDLIMIT=1 build; otherwise there is no such row (kLimitRow -1).
+    static constexpr int kLimRows = K2_PDLIMIT ? 1 : 0;
+    static constexpr int kLimitRow = K2_PDLIMIT ? 1 : -1;
+    static constexpr int kPdItems = bench::kToolsPdBase + kLimRows;    // Trigger [+ PD Limit] + PD Spec + PD Stress
+    static constexpr int tool_index(int item) { return item > kLimitRow ? item - kLimRows : item; }   // list item -> bench::tools() index
     static constexpr int visual_row(int item) { return item < kPdItems ? item + 1 : item + 2; }
     static constexpr int row_to_item(int row) { return row == 0 || row == kPdItems + 1 ? -1 : row < kPdItems + 1 ? row - 1 : row - 2; }
     explicit ToolsPage(UiContext &c) : PageBase(c, Page::Count, rail::kTools, Icon::Bolt), sel_(c.keep.tools_sel) {}
@@ -1473,7 +1478,11 @@ public:
     bool on_event(Event e) override;
     Strip labels() const override;
     kit::OppRailSpec opp_rail() const override;
+#if K2_PDLIMIT
     void invalidate() override { ctx_.rows.invalidate(); lim_inval(); }
+#else
+    void invalidate() override { ctx_.rows.invalidate(); }
+#endif
     ListState list_state() const { return view_ == View::List ? ctx_.rows.state() : ListState{}; }
     int selected() const { return sel_; }
     // PD Limit (src/ui/ui_limit.cpp): one overview of badge rows (Fixed, PPS, SPR AVS, Apply[, Reset link]) edited in place
@@ -1482,13 +1491,16 @@ public:
     enum class Edit : uint8_t { None, Volts, Amps };
     View view() const { return view_; }
     Edit edit() const { return edit_; }
+#if K2_PDLIMIT
     int limit_focus() const { return view_ == View::Confirm ? csel_ : lrow_; }
     const pd::LimConfig &draft() const { return draft_; }
+#endif
 private:
     static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
-    void show(View v);
     int items() const;
     int rows() const;
+#if K2_PDLIMIT
+    void show(View v);
     void list_limit_row(bool focused, kit::RowSpec &out) const;
     // the limit editor
     bool lim_caps() const;
@@ -1507,9 +1519,11 @@ private:
     bool confirmed_for(uint32_t key) const { return confirm_until_ != 0 && confirm_key_ == key && int32_t(confirm_until_ - ctx_.now) > 0; }
     void ask_confirm(uint32_t key);
     void drop_confirm();   // the window ends: its "OK again" toast goes with it
+#endif  // K2_PDLIMIT
     int &sel_;
     View view_ = View::List;
     Edit edit_ = Edit::None;
+#if K2_PDLIMIT
     uint8_t lrow_ = 0;           // overview focus: 0 Fixed, 1 PPS, 2 SPR AVS, 3 Apply, 4 Reset link
     uint8_t csel_ = 0;           // Confirm focus: 0 CONFIRM, 1 OFF
     int step_ = 0;               // the edit's step index
@@ -1526,6 +1540,7 @@ private:
     kit::ActionCell go_, off_;
     mutable StrBuf<12> tail_;
     mutable StrBuf<30> note_;
+#endif  // K2_PDLIMIT
 };
 
 // The QR scan-test screen (remote Cmd::QrTest op 1; the model is k2/ui/ui_qrtest.hpp): ONE full-screen QR over the

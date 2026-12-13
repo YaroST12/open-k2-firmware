@@ -1015,10 +1015,12 @@ void HomePage::paint_info(const Frame &f) {
             pkind = kit::kind_of_word(pt.tag.view());
             const uint8_t cc = fusb302::active_cc();
             if (cc == 1 || cc == 2) pt.value.put("CC").put_char(static_cast<char>('0' + cc));
+#if K2_PDLIMIT
             if (live) {   // the armed PD limit: the amber pill Link shows too (the K2 is altering the offer)
                 const pd::LimStatus &ls = fusb302::limit_status();
                 if (ls.state != pd::LimState::Off) put_lim_chip(lim, ls.cfg);
             }
+#endif
         } else if (!pt.tag.view().empty()) {
             // Non-PD: tag + short value ("CC 3A"); a fast-charge tag is the blue badge before the value ([QC2] 9V)
             fcw = kit::fc_badge_word(pt.tag.view());

@@ -466,6 +466,7 @@ void interrogate_abort();
 bool interrogate_running();
 const pd::IqStatus& interrogate_status();   // the latest run's, kept until the next start
 
+#if K2_PDLIMIT   // the PD limiter is built only with K2_PDLIMIT=1 (Makefile)
 // PD limiter (k2/pd/pd_limiter.hpp): inline, the sink is sent the charger's own Source_Capabilities clamped to `limit_mw`, spoken
 // as the source (the second inline transmitter, never beside an interrogation or another owner). RAM only. `outside`: another
 // owner busy, as the caller knows it; the driver adds its own engines. Returns the refusal (None = armed). Armed with nothing
@@ -481,6 +482,7 @@ bool limit_armed();
 const pd::LimStatus& limit_status();   // kept after the stop: state off and why
 bool limit_holds_sink();   // a forged list is still the sink's (armed or not): ending the limit takes a reset
 bool limit_seed_ready();   // the sniffer holds this attach's whole contract: an arm limits it with no reset
+#endif
 // Quick source probe for the charger report card (k2/pd/pd_probe.hpp): Discover Identity, Get_Manufacturer_Info and
 // Get_Source_Cap_Extended on SOP, one try each, over within ~1 s whatever the charger does. False when refused
 // (no CC, inline, or the sink / Identify is busy). The answers land in vdm() and ext(); probe_status() says which.

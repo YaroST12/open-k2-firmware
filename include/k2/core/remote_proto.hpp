@@ -1916,7 +1916,9 @@ size_t encode_apple_read(std::span<uint8_t> out, const AppleReadInfo &i, uint8_t
 size_t encode_oppo(std::span<uint8_t> out, const OppoView &v, uint8_t part);   // part 0 header, 1..5 one word list each
 #endif
 size_t encode_stop(std::span<uint8_t> out, const StopInfo &s);   // 6 bytes: active, vbus_mv i32 LE, fc_release_busy
+#if K2_PDLIMIT
 size_t encode_pd_limit(std::span<uint8_t> out, const LimitView &v);   // kLimitRspBytes: armed, state, why, injections, rejects, ignores, forged_n, req_pos | u32 limit_mw, req_mw, req_rdo | 7 x u32 forged PDOs (unused slots 0)
+#endif
 size_t encode_lease(std::span<uint8_t> out, const LeaseInfo &l);   // 6 bytes: armed, left_s u16 LE, length_s u16 LE, ended
 size_t encode_adc_raw(std::span<uint8_t> out, const AdcRawSnapshot &a);
 size_t encode_vconn(std::span<uint8_t> out, const VconnSnapshot &v);
@@ -2067,7 +2069,9 @@ concept Backend = requires(B &b, uint8_t u8, uint16_t u16, bool on) {
     { b.ripple_info() } -> std::same_as<RippleInfo>;
     { b.identify_device(u8) } -> std::same_as<IdentifyResult>;
     { b.reread(u8, u8) } -> std::same_as<RereadResult>;   // op (0 status, 1 start, 2 abort), step mask
+#if K2_PDLIMIT
     { b.pd_limit(u8, std::declval<const pd::LimConfig &>()) } -> std::same_as<LimitView>;   // op 0 status, 1/3 arm, 2 off
+#endif
     { b.apple_read(u8) } -> std::same_as<AppleReadResult>;   // lab-only: op 0 status, 1 arm + re-request the current contract
 #if K2_OPPO_PROBE
     { b.oppo_probe(u8, std::declval<const pd::oppo::Config &>()) } -> std::same_as<OppoView>;   // lab-only: op 0 status, 1 start, 2 stop
@@ -2540,6 +2544,9 @@ template <Backend B>
         return reply_ok(f, encode_apple_read(f.span(), res.info, part));
     }
     case Cmd::PdLimit: {
+#if !K2_PDLIMIT
+        return reply_status(f, Status::UnknownCmd);   // the PD limiter is built only with K2_PDLIMIT=1
+#else
         const uint8_t op = p[0];
         if (op > kLimitConfig) return reply_bad_arg(f);
         const size_t want_len = op == kLimitArm ? 5u : op == kLimitArmCfg ? kLimitCfgBytes : 1u;
@@ -2561,6 +2568,7 @@ template <Backend B>
         const LimitView v = backend.pd_limit(op, cfg);
         if (v.status != Status::Ok) return reply_byte(f, v.status, v.refusal);
         return reply_ok(f, encode_pd_limit(f.span(), v));
+#endif
     }
     case Cmd::OppoProbe: {
 #if !K2_OPPO_PROBE

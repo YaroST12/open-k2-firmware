@@ -64,7 +64,9 @@ pd::Identify& ident();
 pd::Probe& probe();
 pd::Reread& reread();
 pd::Interrogate& iq();
+#if K2_PDLIMIT
 pd::Limiter& lim();
+#endif
 bool ident_running();
 bool probe_running();
 bool reread_running();
@@ -129,7 +131,9 @@ void log_cable(const pd::Emarker& e);
 void log_trigger(const pd::Choice& c, pd::Err e);
 void log_boot_notes();
 void iq_report();
+#if K2_PDLIMIT
 void lim_report();
+#endif
 pd::RereadLink reread_link();
 void reread_housekeeping(std::uint32_t now);
 void ident_wait_refuse();
@@ -288,8 +292,10 @@ struct State {
     pd::IqPhase iq_phase{};
     pd::IqStep iq_step{};
     bool iq_inited = false;
+#if K2_PDLIMIT
     bool lim_inited = false;
     bool lim_on = false;   // the PD limiter is armed, has a stop to report or its list is still the sink's: the hot paths feed it then
+#endif
     bool seek_passive = false;
     std::uint8_t sw0 = 0;          // the last SWITCHES0 written: whether the K2 itself pulls a CC line down (PDWN1/PDWN2)
     bool down_prev = false;
@@ -319,9 +325,11 @@ struct State {
     bool drp_seen = false;          // the port toggled as a dual-role one since it was last empty or a steady Rp (set_wait_kind)
     bool listen_wiring = false;     // listen_start's own unit_detach / unit_attach calls are not "another owner"
     std::uint8_t iq_closed = 0;
+#if K2_PDLIMIT
     // PD limiter state the log has caught up with ([LIM] lines are written when the status moves).
     pd::LimState lim_logged = pd::LimState::Off;
     std::uint8_t lim_logged_inj = 0, lim_logged_ref = 0;
+#endif
     bool ident_gone_timing = false;
     std::uint16_t mark_raw = 0;
     std::uint16_t rx_crc_bad = 0, rx_aged = 0;
@@ -351,7 +359,9 @@ struct State {
     std::uint32_t vconn_on_ms = 0;  // when VCONN went on; the settled reading is logged ~5 ms later
     std::uint32_t ident_blocked_log_ms = 0;   // active_tick(): the last "[ID] blocked" line (one a second)
     std::uint32_t rx_wait_ms = 0;
+#if K2_PDLIMIT
     std::uint32_t lim_logged_rdo = 0;
+#endif
     std::uint32_t ident_gone_since = 0;
     pd::DetachTracker detach{};
     pd::LineFallback linefb{};
@@ -398,7 +408,9 @@ struct State {
     alignas(pd::Identify) std::uint8_t ident_raw[sizeof(pd::Identify)]{};
     alignas(pd::Reread) std::uint8_t reread_raw[sizeof(pd::Reread)]{};   // source-cap re-read (after-contract conversation); never retries, ends within kRereadTotalMs
     alignas(pd::Probe) std::uint8_t probe_raw[sizeof(pd::Probe)]{};   // report-card source probe: never retries, ends within kProbeTotalMs
+#if K2_PDLIMIT
     alignas(pd::Limiter) std::uint8_t lim_raw[sizeof(pd::Limiter)]{};  // PD limiter: the other inline transmitter; one forged list per kLimGapMs, at most kLimMaxInjections per arm
+#endif
     alignas(pd::Interrogate) std::uint8_t iq_raw[sizeof(pd::Interrogate)]{};  // inline interrogation: an inline transmitter, ends within pd::kIqTotalMs plus its resets
 };
 static_assert(sizeof(State) - sizeof(State::iq_raw) < 4096, "every State member must start in reach of a 12-bit offset");
