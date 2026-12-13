@@ -7,6 +7,8 @@ section 5.
 
 Written 2026-11-09 against build `v1.0-101-gb00178c` (the `public` branch). Each verified row quotes its witness lines. Where a captured file does not carry the firmware hash, the row says so.
 
+Updated 2026-12-13: prose pass
+
 Related: [`PORTS.md`](../hardware/PORTS.md) (port capabilities), [`SOURCE_SINK_DETECTION.md`](../protocols/SOURCE_SINK_DETECTION.md)
 (how the firmware classifies a link), [`CHARGER_QUIRKS.md`](CHARGER_QUIRKS.md) (behaviour patterns),
 [`HW_TEST_PROCEDURES.md`](../dev/HW_TEST_PROCEDURES.md) (step-by-step procedures), [`ROADMAP.md`](../ROADMAP.md) (Current bugs).
@@ -18,10 +20,9 @@ at a time. It has no firmware Rp. Its only Rd is the FUSB302 pull-down (`SWITCHE
 Its only Ra is a mode of the PC13 pin (Ra on CC1, Rd on CC2). CC1 is read on ADC PA4, CC2 on PA5; both saturate
 at 3.3 V.
 
-Ports. The **top plug** is a captive male Type-C connector and the **bottom port** is a Type-C receptacle. They
-share one CC network and one VBUS rail, so a source or a sink behaves the same on either; the matrix collapses a
-row to one port unless the evidence differs, and says so. The **left port** is the USB-C receptacle that carries
-HID (a C-to-C or C-to-A cable to a host; the 2026-10-31 "C-to-C does not enumerate" reading was a fluke, 2026-11-11); it is not a CC port and is only a power and log input.
+Ports.
+- The **top plug** is a captive male Type-C connector. The **bottom port** is a Type-C receptacle. They share one CC network and one VBUS rail, so a source or a sink behaves the same on either. The matrix collapses a row to one port unless the evidence differs, and says so.
+- The **left port** is the USB-C receptacle that carries HID (a C-to-C or C-to-A cable to a host). The 2026-10-31 "C-to-C does not enumerate" reading was a fluke (2026-11-11). It is no CC port and serves only as a power and log input.
 
 ### 1.1 K2 power
 
@@ -76,9 +77,9 @@ caps by 1500 ms = released (Rd, Ra, spoof and the record dropped).
 - `CC1` / `CC2`: which line carries the far device's Rp (or Rd). A direct receptacle reads Rp on both lines; a cable
   reads it on one (`include/k2/pd/ra_guard.hpp`, host test `tests/test_ra_guard.cpp`).
 - Float levels: waiting charger Rp 3.2-3.3 V; idle CC2 net about 1.7 V (PLUS coupling), Ra 0.3 V, idle CC1 0 V.
-- The PLUS key is coupled to the CC2 net: idle 1.707 V, pressed with a charger attached it sags to 480-660 mV; held
-  for 5 s against a 3 A Rp the coupling alone looks like an Rd (about 5.2 kOhm) and the source raised VBUS (row P3).
-  The OK key has no effect.
+- The PLUS key is coupled to the CC2 net: idle 1.707 V. Pressed with a charger attached, it sags to 480-660 mV.
+  - Held for 5 s against a 3 A Rp, the coupling alone looks like an Rd (about 5.2 kOhm), and the source raised VBUS (row P3).
+  - The OK key has no effect.
 
 ## 2. The matrix
 
@@ -115,7 +116,7 @@ Evidence and witness lines are in section 3 by id.
 | H19 | PDsrc | none | `usb3` / `usb2` | lanes not visible on CC | no change in CC behaviour; e-marker speed field only | U |
 | H20 | any | via | `spoof`, a refusing state (inline, live contract that is not the self-hold, Busy, CC1 pin, VCONN) | Ra refused | footers "Live sink. Unplug load", "Ra refused. Contract live"; no Ra | VH |
 | H21 | PDsrc (Baseus 140 W) | none | `spoof` on the bottom receptacle | the spoof is only proven on the top plug | Ra on CC1, Rd on CC2, the charger reads the cable at attach | U |
-| H22 | PDsrc (Anker IQ4) | sink (Pixel), VBUS dark | `via` / `via`, CC wires on different pins (crossed) | crossed CC through the K2: charger Rp loaded only by a cable's Ra on one line (steady 0.2-0.8 V) and a dual-role toggle on the other, or a steady Rp and a toggle; nothing on the other line gives a hint | passive (no Rd, no TX); VBUS < 1 V for >= 1 s; Source tab and bar "CC CROSSED - flip one cable" (hint: "Flip a cable?"), `state` crossed / flip_hint, one `[LINK] cc cross=` line per edge; never inline, with a contract, with a K2 Rd/Ra, or with the Wake sleeping port holding a line; a charger alone or a dual-role phone alone does not read crossed | U |
+| H22 | PDsrc (Anker IQ4) | sink (Pixel), VBUS dark | `via` / `via`, CC wires on different pins (crossed) | Crossed CC through the K2. Either the charger Rp is loaded only by a cable's Ra on one line (steady 0.2-0.8 V) with a dual-role toggle on the other, or a steady Rp sits beside a toggle. Nothing on the other line gives a hint | Passive (no Rd, no TX). VBUS < 1 V for >= 1 s. Source tab and bar "CC CROSSED - flip one cable" (hint: "Flip a cable?"), `state` crossed / flip_hint, one `[LINK] cc cross=` line per edge. It never runs inline, with a contract, with a K2 Rd/Ra, or with the Wake sleeping port holding a line. A charger alone or a dual-role phone alone does not read crossed | U |
 
 ### 2.2 VBUS-powered plain boot
 
@@ -179,19 +180,17 @@ Timeline: `877440.000 ms POWER VBUS 7435 mV IBUS 2418 mA CC1 1 CC2 1670`; no `TX
 
 ### H11: legacy via a C-to-A cable (2026-11-06, build unstamped; the source is not named)
 
-Summary: `- QC2: 5V, 9V, 12V, all pass (5.03-12.05 V measured)`, `- QC3: 5V ok, 9V ok, 12V ok, 9V ok, 5V ok`,
-`Run 1 · unknown · 0 PDOs · cable not read, default limit 20 V/3 A · SPOOF ON`. A second capture on an A-port
-(2026-11-06) fails every row with `PD or load active at 5.11 V`; the records do not
-say what differed, see X9 in section 5.
+Summary: `- QC2: 5V, 9V, 12V, all pass (5.03-12.05 V measured)`, `- QC3: 5V ok, 9V ok, 12V ok, 9V ok, 5V ok`, `Run 1 · unknown · 0 PDOs · cable not read, default limit 20 V/3 A · SPOOF ON`.
+
+A second capture on an A-port (2026-11-06) fails every row with `PD or load active at 5.11 V`. The records do not say what differed, see X9 in section 5.
 
 ### H15 / H16 / H17: e-marker reads (2026-11-06 02:23-02:35, builds unstamped)
 
-OnePlus C-to-C cable: `e-marker valid=True ... vid=0x22D9 pid=0x6116 speed='USB 2.0 (480M)'`,
-`30 V 5 A 100 W  VDOs: 0xFF00A041 0x180022D9 ...` (before the 01b fix; now `20 V 5 A 100 W`), `SOP' PD 3.x VDO v0 ... Passive (VCONN required)`.
-CUKTECH 6 A cable: `e-marker valid=True active=False ... vid=0x2B01 pid=0x4051`, `50 V 5 A 240 W ... EPR cable`
-(the record is named after the identity that was saved; the cable it read is an EPR 5 A one; the brief's "CUKTECH 6 A cable has no readable e-marker" is
-therefore about the 6 A chain, not about this cable. Listed as an open question in section 5).
-OnePlus C-to-A cable: `e-marker valid=False active=False vid=0x0000 pid=0x0000`, `none PD None VDO v0`.
+- OnePlus C-to-C cable: `e-marker valid=True ... vid=0x22D9 pid=0x6116 speed='USB 2.0 (480M)'`, `30 V 5 A 100 W  VDOs: 0xFF00A041 0x180022D9 ...` (before the 01b fix; now `20 V 5 A 100 W`), `SOP' PD 3.x VDO v0 ... Passive (VCONN required)`.
+- CUKTECH 6 A cable: `e-marker valid=True active=False ... vid=0x2B01 pid=0x4051`, `50 V 5 A 240 W ... EPR cable`.
+  - The record is named after the identity that was saved. The cable it read is an EPR 5 A one.
+  - So the brief's "CUKTECH 6 A cable has no readable e-marker" is about the 6 A chain, not about this cable. It is an open question in section 5.
+- OnePlus C-to-A cable: `e-marker valid=False active=False vid=0x0000 pid=0x0000`, `none PD None VDO v0`.
 
 ### P1: self-powered PLUS boot with spoof (2026-11-09, build v1.0-77-g1e3b67b)
 
@@ -254,7 +253,10 @@ exception in section 5).
 | I11 | A comeback marker is bounded: judged at 500 / 1500 ms, released when no caps | C1, C2, C5 | C4, H6 (a marker that survives a host-powered boot) |
 | I12 | A dumb Rd-only top plug gets no SOP' from a charger; only the spoof's Ra on CC1 draws a cable look | H4, H3 | `hardware/PORTS.md` "Present Ra: no firmware path" (disproven, section 5) |
 
-The one documented exception to I1 and H2 is the opt-in setting Settings > Wake sleeping port (default off, remembered in `/prefs.cfg`): only with it on does a plain idle K2 hold its Rd, one line at a time, on a line that reads the standby signature open (`pd::IdleWake`); with it off I1 / H2 hold as written. With it on, a passive attach that stays dark (VBUS below 3 V, no PD message) for 3 s is released so the hold can run (`IdleWake::dark_attach`).
+The one documented exception to I1 and H2 is the opt-in setting Settings > Wake sleeping port (default off, remembered in `/prefs.cfg`).
+- With it on, a plain idle K2 holds its Rd, one line at a time, on a line that reads the standby signature open (`pd::IdleWake`).
+- With it on, a passive attach that stays dark (VBUS below 3 V, no PD message) for 3 s is released so the hold can run (`IdleWake::dark_attach`).
+- With it off, I1 / H2 hold as written.
 
 ## 5. Exceptions
 
@@ -262,17 +264,17 @@ Every exception has a disposition (fix, disprove, quirk) and a next action.
 
 | Id | Rows | Claim vs evidence | Disposition | Next action |
 |---|---|---|---|---|
-| X1 | H6, H7, C4 | **A plain boot is passive** is contradicted by 2026-11-09 `bb1.txt`: Rd on CC2 from 30 ms on a plain HID-powered boot, then a K2 Request 1.6 ms after caps while a Pixel was behind it (the Pixel's own Request collided at 3071 ms). Mechanism (inferred, not proven): a `/rd.rec` marker survived, `reads_marker` is `Plain && !warm` with no host test (`src/core/rd_comeback.cpp:64-74` reads regardless of a USB host), and `bootinfo` shows `pin=2,2,2,0` with `mk=-`, the same signature as the legitimate comeback boot C1 | `exception: bug`. ROADMAP row "Stale Rd marker (accepted for now)" understates it: it said "Rd for 0.5-1.5 s then released", the capture shows 12 Requests over 3 s and a collision | Fix: a host-powered boot never reads the marker; if the marker is read, no Request while a foreign Request may arrive; owned by the `k2/inline-passive` work. Re-run H6 / H7 after |
+| X1 | H6, H7, C4 | **A plain boot is passive** is contradicted by 2026-11-09 `bb1.txt`. Rd sat on CC2 from 30 ms on a plain HID-powered boot, then a K2 Request went out 1.6 ms after caps while a Pixel was behind it (the Pixel's own Request collided at 3071 ms). Mechanism (inferred, not proven): a `/rd.rec` marker survived. `reads_marker` is `Plain && !warm` with no host test (`src/core/rd_comeback.cpp:64-74` reads regardless of a USB host). `bootinfo` shows `pin=2,2,2,0` with `mk=-`, the same signature as the legitimate comeback boot C1 | `exception: bug`. ROADMAP row "Stale Rd marker (accepted for now)" understates it. It said "Rd for 0.5-1.5 s then released", and the capture shows 12 Requests over 3 s and a collision | Fix: a host-powered boot never reads the marker. If the marker is read, no Request goes out while a foreign Request may arrive. The `k2/inline-passive` work owns it. Re-run H6 / H7 after |
 | X2 | H7 | **An inline K2 never answers sink messages** is contradicted by `bb3.txt`: a held contract with PS_RDY, VDMs answered, `Not_Supported` from the hub, inline flapping nine times, source Hard Resets | `exception: bug` | Fix in the inline-passive work; a K2 that latched inline must stop its Requests and VDM answers |
 | X3 | C3 | Refresh on a self-powered K2: the bridged cycle (`CycleBridged`) is the fix for the K2 killing itself | `exception: bug` ("Connection -> Source -> Refresh kills a self-powered K2", fixed, hardware check pending) | Run T23 B with the Rescan comeback (section 6) |
 | X4 | H5 | Passive pick on the wrong CC line behind a source that shows Rp only on one line after an Rd | `exception: bug` ("Passive pick on the wrong CC line", fixed in d615f3e, partial hardware). Also a quirk: `rp-after-rd-on-cc1` in `docs/features/CHARGER_QUIRKS.md` | Catch the exact case live (section 6) |
 | X5 | P5 | Self-powered source loss at the legacy -> PD boundary (Apple PD 2.0, step 16/49 on 091e80e) | `exception: bug` ("Self-powered source loss at the legacy -> PD boundary", cause unproven) | Black Box capture on VBUS loss |
 | X6 | P3 | PLUS held with a charger waiting looks like an Rd (about 5.2 kOhm at 3 A Rp) and a source raised VBUS to 5.12 V at no load | `exception: quirk` ("Hardware quirk: PLUS key is coupled to CC2", `docs/features/CHARGER_QUIRKS.md`; evidence 2026-11-05, Baseus 140 W on the top plug) | None: documented hardware, no firmware handling |
-| X7 | the Ra rows | `docs/hardware/PORTS.md` line "Present Ra to a charger ... no firmware path" and the line that says an e-marker spoof on the top plug sees no SOP' are older than the working Ra mode | `exception: disproven`: the K2 does present Ra (PC13 = Ra on CC1 plus Rd on CC2) and the top-plug spoof works (H3: `spoof ARMED id 0 requests=1 replies=1`). Both statements are true of different configurations: a dumb plug with no Ra still gets no SOP' (H4) | Edit `hardware/PORTS.md` (done in this commit: a pointer to this matrix) |
+| X7 | the Ra rows | `docs/hardware/PORTS.md` line "Present Ra to a charger ... no firmware path" and the line that says an e-marker spoof on the top plug sees no SOP' are older than the working Ra mode | `exception: disproven`. The K2 does present Ra (PC13 = Ra on CC1 plus Rd on CC2), and the top-plug spoof works (H3: `spoof ARMED id 0 requests=1 replies=1`). Both statements are true of different configurations: a dumb plug with no Ra still gets no SOP' (H4) | Edit `hardware/PORTS.md` (done in this commit: a pointer to this matrix) |
 | X8 | `SW_RES` window | A 0.13 ms interval with both pull-downs (0x03) during the FUSB302 soft reset on a pinned boot, below every debounce | `exception: bug` ("Both Rd for 0.13 ms at SW_RES", not seen to matter) | Fix in the driver: skip `SW_RES` on a pinned boot or write `SWITCHES0` in the same burst |
 | X9 | H11 | One 2026-11-06 capture reads every row as `PD or load active at 5.11 V` on a C-to-A attach, while another passes QC2 / QC3 on the same cable type. The A-port source and the K2's own state differ between the runs and the records do not say which | open question, not yet an exception | Re-run H11 and name the source and the K2 power state |
 | X10 | H16 | The brief calls the CUKTECH 6 A cable unreadable, but a 2026-11-06 read of that cable reads valid EPR 50 V 5 A for a cable saved under that label | open question | Re-run Read cable with the CUKTECH 6 A cable alone |
-| X11 | inline rows | The **inline interrogation** (Device twins > Learn, `twin learn inline confirm`, `twin learn inline --confirm`, `pd interrogate --inline --confirm`) transmits on SOP while inline: a Hard Reset, questions to the device as its source (Auto-CRC off, no GoodCRC from the K2), a final Hard Reset (`docs/features/DEVICE_TWIN.md` section 9.1). Since 2026-11-13 it also asks EPR_Get_Sink_Cap (PD 3.x devices) and, with `--spoof TARGET`, **answers the charger's SOP' Discover Identity** (cable read) for the run only: Auto-CRC on and the spoof replying inside a 300 ms window (60 ms after a reply, 1500 ms cap), in the two sniff phases and the settle, never while asking as source. The spoof is armed after a successful start and disarmed when the run ends by any route; `emarker spoof` outside the run stays refused inline. User decision 2026-11-13: device ID may interrogate inline | `exception: by design`, the one inline TX path; it needs a confirm on every surface and is refused while anything else owns the ports, while the K2 holds its own contract, or when the K2 lives on that VBUS. Host only: `tests/test_pd_interrogate.cpp`, `tests/test_fusb302_scan.cpp` (`test_inline_interrogation_asks_once_per_question_without_auto_crc`) | Hardware: a phone behind a bench charger, `pd interrogate --inline --confirm`; `pd_trace.py dump` must show exactly two K2 Hard Resets, one TX per question attempt, and the phone's contract back after the second reset. With `--spoof`: the charger's SOP' query, the K2's GoodCRC and the reply after it, the summary's `sopp_queries` / `sopp_replies`, and no broken contract (unverified: the GoodCRC may collide with the device's own on the shared wire). A source that Hard Resets within 150 ms of the first question (a laptop): `[IQ] end ... ` with why `charger resets when asked`, one reset seen, none sent by the K2. A source that re-sends Source_Capabilities within 400 ms of a question ends with `charger restarts when asked`. A device's own VCONN_Swap to the charger gets no K2 answer (no sink-role frame on the wire; `test_inline_interrogation_never_answers_a_device_vconn_swap`), and a reset after it is not blamed on the question. With `--spoof` and a real e-marked cable on the charger side, the cable answers, the spoof stays silent and the summary says so. The spoof also answers the **device's** cable query (the laptop as VCONN source: SOP' Soft_Reset, then Discover Identity; the CC wire is shared) inside the same window, which a SOP' Soft_Reset opens too (`test_inline_interrogation_spoof_answers_the_devices_cable_query`). A renegotiation after the device spoke first (its own VDM, VCONN_Swap, Soft_Reset) is not blamed on a question (`charger restarts when asked` needs a quiet device). The K2 cannot make the charger ask inline: its Ra (PC13) is on the CC1 net only, the ports share the CC nets, so it is either across the live CC wire (a detach to the charger) or on a VCONN net a chipless cable does not carry, and `ra_set` stays refused inline |
+| X11 | inline rows | The **inline interrogation** (Device twins > Learn, `twin learn inline confirm`, `twin learn inline --confirm`, `pd interrogate --inline --confirm`) transmits on SOP while inline. It sends a Hard Reset, asks the device questions as its source (Auto-CRC off, no GoodCRC from the K2), then sends a final Hard Reset (`docs/features/DEVICE_TWIN.md` section 9.1). Since 2026-11-13 it also asks EPR_Get_Sink_Cap (PD 3.x devices). With `--spoof TARGET` it **answers the charger's SOP' Discover Identity** (cable read) for the run only: Auto-CRC on and the spoof replying inside a 300 ms window (60 ms after a reply, 1500 ms cap), in the two sniff phases and the settle, never while asking as source. The spoof is armed after a successful start and disarmed when the run ends by any route. `emarker spoof` outside the run stays refused inline. User decision 2026-11-13: device ID may interrogate inline | `exception: by design`, the one inline TX path. It needs a confirm on every surface. It is refused while anything else owns the ports, while the K2 holds its own contract, or when the K2 lives on that VBUS. Host only: `tests/test_pd_interrogate.cpp`, `tests/test_fusb302_scan.cpp` (`test_inline_interrogation_asks_once_per_question_without_auto_crc`) | Hardware: a phone behind a bench charger, `pd interrogate --inline --confirm`. `pd_trace.py dump` must show exactly two K2 Hard Resets, one TX per question attempt, and the phone's contract back after the second reset. With `--spoof`: the charger's SOP' query, the K2's GoodCRC and the reply after it, the summary's `sopp_queries` / `sopp_replies`, and an unbroken contract (unverified: the GoodCRC may collide with the device's own on the shared wire). A source that Hard Resets within 150 ms of the first question (a laptop): `[IQ] end ... ` with why `charger resets when asked`, one reset seen, none sent by the K2. A source that re-sends Source_Capabilities within 400 ms of a question ends with `charger restarts when asked`. A device's own VCONN_Swap to the charger gets no K2 answer (no sink-role frame on the wire; `test_inline_interrogation_never_answers_a_device_vconn_swap`), and a reset after it is not blamed on the question. With `--spoof` and a real e-marked cable on the charger side, the cable answers, the spoof stays silent and the summary says so. The spoof also answers the **device's** cable query (the laptop as VCONN source: SOP' Soft_Reset, then Discover Identity; the CC wire is shared) inside the same window, which a SOP' Soft_Reset opens too (`test_inline_interrogation_spoof_answers_the_devices_cable_query`). A renegotiation after the device spoke first (its own VDM, VCONN_Swap, Soft_Reset) is not blamed on a question (`charger restarts when asked` needs a quiet device). The K2 cannot make the charger ask inline. Its Ra (PC13) is on the CC1 net only, and the ports share the CC nets. So it sits either across the live CC wire (a detach to the charger) or on a VCONN net a chipless cable does not carry. `ra_set` stays refused inline |
 
 Related older claims and where they stand:
 
