@@ -37,7 +37,8 @@
 
  13 selftest the K2_SELFTEST=1 image (the perf gate's, docs/dev/MATH_SELFTEST.md) in build-selftest/, its zero-wait fill
             copied from build/ (tools/zw_place.py --match): -Werror build, layout invariants, stack, map, hot block; fails
-            when a function the selftest measures sits on another side of 0x08040000 than in build/, or under 512 B free
+            when a function out of line in both images sits on another side of 0x08040000 than in build/ (the
+            measured ones are counted apart), or under 512 B free
             (a WARNING under 4096 B). Not in --ci. `make gate K2_SELFTEST=1` is the same gate
 
   Each only when its own flag is given (`make K2_NET=1 gate`, `make K2_SPECROWS=1 gate`, or the env); the flag then
@@ -298,13 +299,15 @@ def selftest_measured(edges):
 def check_selftest_placement(ship_nm, st_nm, measured):
     """(info lines, errors): the K2_SELFTEST=1 image measures the shipping image's placement, so each measured function
     that is out of line in both images lies on the same side of the zero-wait window end (its start and its end) in
-    both. "nm -S" output of each; `measured` from selftest_measured. A function out of line only in the selftest image
-    (the shipping image inlines it) is counted as info: it has no shipping place to keep."""
+    both. "nm -S" output of each; `measured` from selftest_measured, or None for every function (the gate's choice: a check
+    that calls through a pointer, as qr_encode does, leaves no call edge). A function out of line only in the selftest
+    image (the shipping image inlines it) is counted as info: it has no shipping place to keep."""
     def sides(text):
         out = {}
         for line in text.splitlines():
             f = line.split()
-            if len(f) == 4 and f[2] in "tTwW" and f[3].split(".")[0] in measured:
+            if len(f) == 4 and f[2] in "tTwW" and (f[3].split(".")[0] in measured if measured is not None
+                                                   else "selftest" not in f[3]):
                 a, s = int(f[0], 16) & ~1, int(f[1], 16)
                 out.setdefault(f[3].split(".")[0], []).append((a < FAST_FLASH_END, a + s <= FAST_FLASH_END))
         return {n: sorted(v) for n, v in out.items()}
@@ -314,7 +317,8 @@ def check_selftest_placement(ship_nm, st_nm, measured):
     errs = [f"{n}: {', '.join(side[x] for x in ship[n])} in the shipping image, {', '.join(side[x] for x in st[n])} "
             "in the selftest image" for n in both if ship[n] != st[n]]
     only = len(set(st) - set(ship))
-    info = [f"  selftest placement: {len(both)} measured functions out of line in both images, {len(errs)} on another "
+    what = "measured functions" if measured is not None else "functions"
+    info = [f"  selftest placement: {len(both)} {what} out of line in both images, {len(errs)} on another "
             f"side of 0x{FAST_FLASH_END:08x}; {only} out of line only in the selftest image (inlined in shipping)"]
     return info, errs
 
@@ -771,8 +775,9 @@ def step_selftest_variant():
     measured = selftest_measured(load_text(p.read_text(errors="replace") for p in files)[2])
     if not measured:
         raise GateError(f"no selftest check in the call graph of {SELFTEST_BUILD}/ (cg files missing?)")
-    info, errs = check_selftest_placement(docker_tool("arm-none-eabi-nm", "-S", ELF), docker_tool("arm-none-eabi-nm", "-S", elf),
-                                          measured)
+    ship_nm, st_nm = docker_tool("arm-none-eabi-nm", "-S", ELF), docker_tool("arm-none-eabi-nm", "-S", elf)
+    info, errs = check_selftest_placement(ship_nm, st_nm, None)
+    info += check_selftest_placement(ship_nm, st_nm, measured)[0]
     line, low, fail = image_free(parse_symbols(docker_tool("arm-none-eabi-nm", elf)))
     print("\n".join(info + [line.replace("image free", "selftest image free", 1)]))
     print(f"  K2_SELFTEST=1 variant ({elf}): " + parse_size_line(docker_tool("arm-none-eabi-size", elf)))
