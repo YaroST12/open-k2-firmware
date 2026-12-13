@@ -1007,6 +1007,20 @@ void caps_rules_cable_unread() {
     CHECK_COND((Cable{kCableRefused, 0, 0}).unread());
     CHECK_COND(!(Cable{kCableOff, 5000, 20000}).unread());
     CHECK_COND(!(Cable{kCable3A, 0, 0}).unread());
+    // End to end on the 67 W captive list (engine.cpp feeds CapsIn from the session's Cable): no cable read is the note, a read
+    // 3 A e-marker under Off and the 3 A pick (assumed 3 A / 20 V) keep the "over cable" fail.
+    struct Case { Cable cable; bool fail; };
+    for (const Case &k : {Case{{kCableOff, 0, 0}, false}, Case{{kCableRefused, 0, 0}, false}, Case{{kCableOff, 3000, 20000}, true},
+                          Case{{kCable3A, 3000, 20000}, true}}) {
+        CapsIn ci{&c67, nullptr, 67, 0, false, rev(3, 1), true};
+        ci.cable_id = k.cable.id;
+        ci.cable_ma = k.cable.max_ma;
+        ci.cable_unread = k.cable.unread();
+        const CapsRules cr = caps_rules(ci);
+        CHECK_EQ(cr.f[0].bits & (32 | 256), k.fail ? 32 : 256);
+        CHECK_EQ(cr.f[2].bits & (64 | 512), k.fail ? 64 : 512);
+        CHECK_EQ(int(caps_verdict(cr, 0, rev(3, 1))), int(k.fail ? Verdict::Fail : Verdict::Unverified));
+    }
 }
 
 // Each rule against the revision heard (docs/features/PD_SPEC_RULES.md): a fail from its first revision (to its last), a note below it, a note

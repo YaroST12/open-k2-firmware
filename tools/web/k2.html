@@ -15293,7 +15293,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function paintLimit() {
     var s = K.lim, c = K.limCfg, d = limDraft(), p = S.pdos || [], h;
     if (!S.k2) h = noteHtml("Not connected.");
-    else if (K.limOk === false) h = noteHtml("This firmware has no PD limit command.");
+    else if (K.limOk === false) h = noteHtml("This firmware has no PD Limit (built with K2_PDLIMIT=0).");
     else if (!s) h = noteHtml("Reading the limiter.");
     else {
       var lim = Math.round(s.limit_mw / 1000);

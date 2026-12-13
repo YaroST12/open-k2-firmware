@@ -142,6 +142,7 @@ pd::Interrogate& iq() {
     }
     return *std::launder(reinterpret_cast<pd::Interrogate*>(g_st.iq_raw));
 }
+#if K2_PDLIMIT
 pd::Limiter& lim() {
     if (!g_st.lim_inited) {
         new (g_st.lim_raw) pd::Limiter();
@@ -149,6 +150,7 @@ pd::Limiter& lim() {
     }
     return *std::launder(reinterpret_cast<pd::Limiter*>(g_st.lim_raw));
 }
+#endif
 bool ident_running() { return g_st.ident_inited && ident().running(); }
 bool probe_running() { return g_st.probe_inited && probe().running(); }
 bool reread_running() { return g_st.reread_inited && reread().running(); }
@@ -622,7 +624,9 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
     // fresh contract can skip its first reset.
     if (wire) {
         iq().on_message(sop, header, payload, systick::millis());
+#if K2_PDLIMIT
         if (g_st.lim_on) lim().on_message(sop, header, payload, systick::millis());
+#endif
     }
     // First capabilities after a re-attach: drop the previous charger's data so two sources never mix.
     if (g_st.new_source && sop == pd::Sop::Sop &&
@@ -1034,7 +1038,10 @@ K2_HOT void active_tick() {
         // The TX choke point's input: the same demand that drives Auto-CRC (plus the explicit hard-reset tool).
         // transmit() refuses everything while this is false, so a passive K2 can never put a frame on CC.
         // A running inline interrogation may transmit too, without Auto-CRC (it is no part of the CRC demand).
-        g_st.tx_allowed = (raw_crc && !hold_crc) || g_st.hr_tool_armed || iq_running() || (g_st.lim_on && lim().wants_tx());
+        g_st.tx_allowed = (raw_crc && !hold_crc) || g_st.hr_tool_armed || iq_running();
+#if K2_PDLIMIT
+        g_st.tx_allowed = g_st.tx_allowed || (g_st.lim_on && lim().wants_tx());
+#endif
         if (ready && !counts) contract_expired(now);
     }
     pd::TxMsg m;
@@ -1063,6 +1070,7 @@ K2_HOT void active_tick() {
             sent = true;
         }
     }
+#if K2_PDLIMIT
     if (g_st.lim_on) {   // the limiter's forged list: only for a far sink's Request, quiet line with no unread RX frame
         lim().tick(now);
         if (!sent && !g_st.rx_nonempty && far_sink_seen() && lim().take_tx(m, now)) {
@@ -1070,6 +1078,7 @@ K2_HOT void active_tick() {
             sent = true;
         }
     }
+#endif
     trace_sink();
     const pd::SinkState ss = sink().status().state;
     const bool sink_quiet = ss == pd::SinkState::Idle || ss == pd::SinkState::Ready || ss == pd::SinkState::Failed;
@@ -1323,7 +1332,9 @@ K2_HOT void service() {
             probe().abort(pd::IdOut::Reset);
             reread().on_link_reset();   // an attach still waiting for its contract goes on: the sink re-requests after a hard reset
             iq().on_hard_reset(systick::millis());   // the charger's or the device's: a run sniffs the renegotiation and goes on
+#if K2_PDLIMIT
             if (g_st.lim_on) lim().on_hard_reset(systick::millis());
+#endif
         }
 
         g_st.rx_nonempty = false;
@@ -1384,7 +1395,9 @@ K2_HOT void service() {
     else if (g_st.active_cc != 0) active_tick();
     else if (reread_running()) reread().tick(systick::millis(), false, reread_link());   // an attach whose source has not shown yet: its wait still ends
     if (g_st.iq_inited) iq_report();   // also after a detach ended a run
+#if K2_PDLIMIT
     if (g_st.lim_on) lim_report();
+#endif
     if (g_st.reread_log_pending || g_st.reread_owns_rd || g_st.reread_made_contract) reread_housekeeping(systick::millis());
     ident_result_gate(systick::millis());
     if (g_st.ident_wait || g_st.ident_was_running || g_st.ident_owns_rd) ident_service(systick::millis());

@@ -4,7 +4,9 @@
 #include "k2/battery/battery_hw.hpp"
 #include "k2/core/gap_meter.hpp"
 #include "k2/core/held.hpp"
+#if K2_PDLIMIT
 #include "k2/core/lim_comeback.hpp"
+#endif
 #include "k2/core/log.hpp"
 #include "k2/core/loop_guard.hpp"
 #include "k2/core/paint_meter.hpp"
@@ -414,6 +416,7 @@ pd::SvWhy Ui::auto_read_block(bool asked, bool spoof_ok) const {
     return pd::SvWhy::None;
 }
 
+#if K2_PDLIMIT
 pd::LimRefusal Ui::pd_limit_arm(const pd::LimConfig &cfg, bool seed) const {
     pd::LimFacts f;
     f.busy = port_owner_busy();
@@ -512,6 +515,7 @@ void Ui::lim_refused_poll() {
 Ui::LimitSet Ui::pd_limit_set(uint32_t limit_mw, bool confirmed, uint32_t now_ms) {
     return pd_limit_set(limit_mw == 0 ? pd::LimConfig{} : pd::lim_config_watts(limit_mw), limit_mw == 0, confirmed, now_ms);
 }
+#endif  // K2_PDLIMIT
 
 bool Ui::twin_live_busy() const {
 #if K2_TWIN

@@ -6,7 +6,9 @@
 #include <cstdint>
 
 #include "k2/core/boottrace_store.hpp"
+#if K2_PDLIMIT
 #include "k2/core/lim_comeback.hpp"
+#endif
 #include "k2/core/log.hpp"
 #include "k2/core/rd_comeback.hpp"
 #include "k2/core/rd_intent.hpp"
@@ -30,8 +32,10 @@ namespace {
             if (rdcomeback::pending() && rdcomeback::judge_step(t - t0)) break;   // released: an ordinary plain boot from here
             if (fusb302::sink_status().state == pd::SinkState::Ready) break;
         } else {
+#if K2_PDLIMIT
             const pd::LimState st = fusb302::limit_status().state;
             if (st == pd::LimState::Limited || st == pd::LimState::Off) break;
+#endif
         }
     }
     const std::uint32_t dt = systick::millis() - t0;
@@ -40,9 +44,11 @@ namespace {
               fusb302::sink_status().state == pd::SinkState::Ready ? K2_P("contract ready") : K2_P("no contract"),
               static_cast<unsigned>(dt));
     } else {
+#if K2_PDLIMIT
         K2LOG("[LIM] comeback bring-up: state=%s after %u ms\n",
               pd::lim_state_name(fusb302::limit_status().state),
               static_cast<unsigned>(dt));
+#endif
     }
 }
 }  // namespace
@@ -78,12 +84,14 @@ Early early(bootmode::Mode keys, bool warm) {
         self_power_bringup();
         return {mode, true};
     }
+#if K2_PDLIMIT
     if (limcomeback::begin(keys, warm)) {
         fusb302::init();
         fusb302::limit_arm(limcomeback::config(), {}, false);
         bringup_loop(1500, false);
         return {mode, true};
     }
+#endif
     return {mode, false};
 }
 
