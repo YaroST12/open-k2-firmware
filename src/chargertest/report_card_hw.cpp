@@ -164,9 +164,11 @@ bool get(std::uint16_t card_no, Card& c) {
     return g_store.get(card_no, c);
 }
 std::span<const std::uint8_t> ext(std::uint16_t card_no) {
-    static std::array<std::uint8_t, deep::kMaxBlob> buf;   // the share view packs it after the lease is gone
-    K2_CARD_LEASE(K2_P("card.ext"), {});
-    return g_store.ext(card_no, buf);
+    if (!scratch::held()) {   // the block lives in the caller's lease: without one it would outlive the arena's contract
+        K2LOG("[CARD] Deep block read refused: no scratch lease held\n");
+        return {};
+    }
+    return g_store.ext(card_no, {scratch::arena() + kExtOff, deep::kMaxBlob});
 }
 std::span<const std::uint8_t> steps_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) {
     K2_CARD_LEASE(K2_P("card.sblob"), {});

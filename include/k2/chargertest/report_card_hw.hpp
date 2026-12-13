@@ -12,7 +12,10 @@
 
 #include "k2/chargertest/report_card.hpp"
 #include "k2/chargertest/report_card_store.hpp"
+#include "k2/chargertest/report_card_deep.hpp"
+#include "k2/chargertest/report_card_steps.hpp"
 #include "k2/core/packstore.hpp"
+#include "k2/core/scratch.hpp"
 
 namespace k2::report_card::hw {
 
@@ -37,7 +40,12 @@ Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {}, 
 bool prov_of(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> out, bool spec = false);   // spec: the PD Spec section's
 // The charger-test identity record of a card (Store::ident_of); false when it has none or the arena is held.
 bool ident_of(std::uint16_t card_no, std::span<std::uint8_t, kSideIdent> out);
-// The Deep block stored with a card (a copy, valid until the next ext call), empty when none.
+// Where ext() puts the Deep block in the scratch arena: past the store's work area (its read lands there) and past a share's
+// steps blob (encoded at the arena start after the read), so a share stages both under one lease.
+inline constexpr std::size_t kExtOff = kWork > steps::kMaxBlob ? kWork : steps::kMaxBlob;
+static_assert(kExtOff + deep::kMaxBlob <= scratch::kSize, "a card's Deep block and a share's steps blob fit the scratch arena");
+// The Deep block stored with a card, copied into the scratch arena at kExtOff: valid only under the caller's lease, which it
+// needs (without one: a [CARD] line and empty). Empty when none.
 std::span<const std::uint8_t> ext(std::uint16_t card_no);
 // The encoded per-step blob copied into `buf` (>= kMaxStepsStore bytes), empty when none.
 std::span<const std::uint8_t> steps_blob(std::uint16_t card_no, std::span<std::uint8_t> buf);

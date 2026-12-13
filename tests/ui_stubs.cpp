@@ -1499,10 +1499,9 @@ bool load_caps(std::uint16_t no, pd::SourceCaps& out, std::uint16_t& pdp_w) {
 std::uint32_t generation() { return g_card_gen; }
 bool find(std::uint32_t fp, Card& c) { return !scratch::held() && g_cf->store.find(fp, c); }
 bool get(std::uint16_t no, Card& c) { ++k2_stub_card_gets; return !scratch::held() && g_cf->store.get(no, c); }
-std::span<const std::uint8_t> ext(std::uint16_t no) {
-    static std::array<std::uint8_t, deep::kMaxBlob> buf;
-    if (scratch::held()) return {};
-    return g_cf->store.ext(no, buf);
+std::span<const std::uint8_t> ext(std::uint16_t no) {   // as report_card_hw.cpp: under the caller's lease, at kExtOff
+    if (!scratch::held()) return {};
+    return g_cf->store.ext(no, {scratch::arena() + kExtOff, deep::kMaxBlob});
 }
 std::span<const std::uint8_t> steps_blob(std::uint16_t no, std::span<std::uint8_t> buf) {
     if (scratch::held()) return {};
