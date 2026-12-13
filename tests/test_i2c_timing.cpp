@@ -27,5 +27,17 @@ int main() {
     CHECK_EQ(cycles_ceil(0), 0u);
     CHECK_EQ(cycles_ceil(1), 1u);
     CHECK_EQ(ns_floor(cycles_ceil(500)) >= 500, true);
+    // Asymmetric FUSB302B Fm+ timing: SCL low >= tLOW+tf, high >= tHIGH+tr, full period <= 1 MHz.
+    const std::uint32_t low_ns = ns_floor(kLowCycles - kSkewCycles);
+    const std::uint32_t high_ns = ns_floor(kHighCycles - kSkewCycles);
+    CHECK_EQ(low_ns >= kTLow + kTf, true);
+    CHECK_EQ(low_ns >= kTVdDat + kTSuDat, true);
+    CHECK_EQ(high_ns >= kTHigh + kTr, true);
+    CHECK_EQ(high_ns >= kTHdSta && high_ns >= kTSuSta && high_ns >= kTSuSto, true);
+    CHECK_EQ(2 * high_ns >= kTBuf, true);
+    CHECK_EQ(low_ns + high_ns >= kPeriod, true);
+    CHECK_EQ(kLowCycles + kHighCycles < 2 * kHalfBitCycles, true);
+    // INA 2 us half-bit on DWT cyc().
+    CHECK_EQ(ns_floor(kInaHalfBitCycles - kSkewCycles) >= 2000, true);
     return test_report("test_i2c_timing");
 }

@@ -39,9 +39,20 @@ inline constexpr std::uint32_t kNeedNs =
            max_of(max_of(kTSuSto, kTSuDat + kTr), max_of(max_of((kTBuf + 1) / 2, (kPeriod + 1) / 2), kTVdDat + kTSuDat)));
 // Two APB2 cycles (120 MHz bus, 2 core cycles each): two posted GPIO writes can land that much closer than they were issued.
 inline constexpr std::uint32_t kSkewCycles = 2;
-// The delay is a DWT cycle-counter wait (i2c.cpp), so it lasts at least this many core cycles whatever the compiler does, and
-// longer under interrupts, wait states or an AHB divider (all only slow the bus).
+// Symmetric half-bit delay (used by recover() / bus_free()).
 inline constexpr std::uint32_t kHalfBitCycles = cycles_ceil(kNeedNs) + kSkewCycles;
+
+// Asymmetric bit timing for FUSB302B Fm+: SCL low period must cover tLOW + tf (620 ns -> 151 cycles) and
+// tVD;DAT + tSU;DAT (500 ns), while SCL high / START / STOP only need tHIGH + tr / tSU;STA / tSU;STO (380 ns)
+// and enough total period so tLOW_eff + tHIGH_eff >= kPeriod (1000 ns -> 1 MHz max).
+inline constexpr std::uint32_t kLowCycles = cycles_ceil(kTLow + kTf) + kSkewCycles;
+inline constexpr std::uint32_t kHighNeedNs =
+    max_of(max_of(max_of(kTHigh + kTr, kTHdSta), max_of(kTSuSta, kTSuSto)),
+           max_of(kTSuDat + kTr, kPeriod - ns_floor(kLowCycles - kSkewCycles)));
+inline constexpr std::uint32_t kHighCycles = cycles_ceil(kHighNeedNs) + kSkewCycles;
+
+// INA bus (INA226/INA228/INA237): 2 us minimum half-bit (~200 kHz with line-write overhead), timed on DWT cyc().
+inline constexpr std::uint32_t kInaHalfBitCycles = cycles_ceil(2000) + kSkewCycles;
 
 static_assert(ns_floor(kHalfBitCycles - kSkewCycles) >= kTLow + kTf, "SCL low period");
 static_assert(ns_floor(kHalfBitCycles - kSkewCycles) >= kTHigh && ns_floor(kHalfBitCycles - kSkewCycles) >= kTHdSta &&
@@ -51,6 +62,18 @@ static_assert(2 * ns_floor(kHalfBitCycles - kSkewCycles) >= kTBuf, "bus free tim
 static_assert(2 * ns_floor(kHalfBitCycles - kSkewCycles) >= kPeriod, "fSCL <= 1 MHz");
 static_assert(ns_floor(kHalfBitCycles - kSkewCycles) >= kTVdDat + kTSuDat, "slave data valid before SCL rises");
 static_assert(ns_floor(kHalfBitCycles - kSkewCycles - 1) < kNeedNs, "one cycle less would break a limit: this is the fastest count");
+
+static_assert(ns_floor(kLowCycles - kSkewCycles) >= kTLow + kTf, "asymmetric SCL low period");
+static_assert(ns_floor(kLowCycles - kSkewCycles) >= kTVdDat + kTSuDat, "asymmetric slave data valid before SCL rises");
+static_assert(ns_floor(kHighCycles - kSkewCycles) >= kTHigh + kTr, "asymmetric SCL high period");
+static_assert(ns_floor(kHighCycles - kSkewCycles) >= kTHdSta && ns_floor(kHighCycles - kSkewCycles) >= kTSuSta &&
+              ns_floor(kHighCycles - kSkewCycles) >= kTSuSto, "asymmetric START / STOP");
+static_assert(ns_floor(kHighCycles - kSkewCycles) >= kTSuDat + kTr, "asymmetric SDA settles before SCL rises");
+static_assert(2 * ns_floor(kHighCycles - kSkewCycles) >= kTBuf, "asymmetric bus free time");
+static_assert(ns_floor(kLowCycles - kSkewCycles) + ns_floor(kHighCycles - kSkewCycles) >= kPeriod, "asymmetric fSCL <= 1 MHz");
+static_assert(ns_floor(kLowCycles - kSkewCycles - 1) < kTLow + kTf, "asymmetric low count is minimal");
+static_assert(ns_floor(kHighCycles - kSkewCycles - 1) < kHighNeedNs, "asymmetric high count is minimal");
+static_assert(ns_floor(kInaHalfBitCycles - kSkewCycles) >= 2000, "INA half-bit >= 2 us");
 
 // The fallback keeps the old bit-bang: 30 passes of a volatile-counter loop with a nop (about 11 core cycles a pass in the
 // shipping build, so about 1.4 us a delay, about 350 kHz).

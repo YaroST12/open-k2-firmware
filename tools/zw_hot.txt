@@ -7,7 +7,8 @@ P 259.0 100 _ZN2k24dpdm7wait_dmEbm
 P 0.0 84 _ZN2k24dpdm7wait_dpEbm
 P 0.0 16 _ZN2k24dpdm12_GLOBAL__N_13clkEv
 P 0.0 100 _ZN2k27fusb30212_GLOBAL__N_18tx_frameEtRKNS_2pd5TxMsgERSt5arrayIhLj38EE
-P 3372.0 80 _ZN2k23i2c12_GLOBAL__N_116scl_high_stretchENS0_3BusE
+P 0.0 28 _ZN2k23i2c12_GLOBAL__N_121count_stretch_timeoutENS0_3BusE
+P 0.0 46 _ZN2k23i2c12_GLOBAL__N_113half_bit_slowENS0_3BusE
 P 0.0 44 TMR7_GLOBAL_IRQHandler
 P 36.0 368 _ZN2k22pd10decode_pdoEm
 P 0.0 288 _ZN2k24dpdm10rx_commandEm
