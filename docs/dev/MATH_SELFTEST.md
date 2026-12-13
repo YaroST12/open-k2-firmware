@@ -18,7 +18,7 @@ Every check calls the production function (not a copy), feeds it deterministic i
 - **Golden sums**: a deterministic check passes only when its sum equals the golden in the `kCases` table. The goldens were harvested from the host build of the same source (the host test prints the report with `K2_SELFTEST_REPORT=1`), and `tests/test_math_selftest.cpp` asserts the same constants. A device FAIL (the report adds a `want=0x...` line) therefore means a real host/target difference. `tu_fifo` exists only on the target; its golden is computed from the byte pattern.
 - **Tolerance checks** (float state may round differently): `fpu_sqrt` is judged by the `512.71765 +/- 0.01` sum range (its printed `qsum` is not compared), `one_euro` by its final `vbus`/`current` ranges (host finals 5003 mV / 1997 mA, window +/-3).
 - **No hardware side effects**: nothing touches the LCD, SPI, I2C, USB or FUSB302, and no flash is written. Drawing goes to a `PixelSink` over the scratch arena through `lcd::set_sink`, and `SinkGuard` puts the previous sink back when the check ends. The PD trace check works on a local ring, not the live black box. The arena checks (`text_aa`, `text_big`, `gfx_fill`, `mem_ops`, `pdtrace_ring`, `tu_fifo`) need the scratch arena free and the main-loop context. With the arena held they report FAIL instead of using it.
-- **`zw=1` / `zw=0`**: the highest address among the production functions the check called is below `0x08040000` (zero-wait flash) or not. A `zw=0` check runs part of its path with flash wait states; see Known gaps.
+- **`zw=k/n`**: `k` of the `n` production functions the check names with `touch()` (the canaries: their own loop or table) sit below `0x08040000` (zero-wait flash). A check that names none reports its own body, where its inlined code runs (`1/1` or `0/1`). `k < n`: part of the path runs with flash wait states; see Known gaps.
 
 ## Running on the K2
 
@@ -34,30 +34,30 @@ selftest
 
 ```text
 math selftest (arch=m4f opt=Os math_errno=off hot=1 fw=1.0.1-105-aaaa1111):
-  [PASS] scale_div    sum=0xXXXXXXXX  cyc=... zw=1
-  [PASS] adc_calc     sum=0xXXXXXXXX  cyc=... zw=1
-  [PASS] power_calc   sum=0xXXXXXXXX  cyc=... zw=1
-  [PASS] math_opt     sum=0xXXXXXXXX  cyc=... zw=1
-  [PASS] readout_fmt  sum=0xXXXXXXXX  cyc=... zw=1
-  [PASS] fpu_sqrt     sum=0xXXXXXXXX  cyc=... zw=1
-  [PASS] one_euro     sum=0xXXXXXXXX  cyc=... zw=1
-  [PASS] blend565     sum=0xXXXXXXXX  cyc=... zw=1
-  [PASS] text_aa      sum=0xXXXXXXXX  cyc=... zw=1
-  [PASS] text_big     sum=0xXXXXXXXX  cyc=... zw=1
-  [PASS] gfx_fill     sum=0xXXXXXXXX  cyc=... zw=1
-  [PASS] mem_ops      sum=0xXXXXXXXX  cyc=... zw=1
-  [PASS] fmt_line     sum=0xXXXXXXXX  cyc=... zw=1
-  [PASS] pd_codec     sum=0xXXXXXXXX  cyc=... zw=1
-  [PASS] pd_sink      sum=0xXXXXXXXX  cyc=... zw=1
-  [PASS] pdtrace_ring sum=0xXXXXXXXX  cyc=... zw=1
-  [PASS] tu_fifo      sum=0xXXXXXXXX  cyc=... zw=1
-  [PASS] qr_encode    sum=0xXXXXXXXX  cyc=... zw=?
-  [PASS] lz_pack      sum=0xXXXXXXXX  cyc=... zw=?
-  [PASS] sweep_sum    sum=0xXXXXXXXX  cyc=... zw=?
-  [PASS] rd_fast      sum=0xXXXXXXXX  cyc=... zw=1
-  [PASS] rd_slow      sum=0xXXXXXXXX  cyc=... zw=0
-  [PASS] ws_fast      sum=0xXXXXXXXX  cyc=... zw=1
-  [PASS] ws_slow      sum=0xXXXXXXXX  cyc=... zw=0
+  [PASS] scale_div    sum=0xXXXXXXXX  cyc=... zw=1/1
+  [PASS] adc_calc     sum=0xXXXXXXXX  cyc=... zw=1/1
+  [PASS] power_calc   sum=0xXXXXXXXX  cyc=... zw=1/1
+  [PASS] math_opt     sum=0xXXXXXXXX  cyc=... zw=1/1
+  [PASS] readout_fmt  sum=0xXXXXXXXX  cyc=... zw=1/1
+  [PASS] fpu_sqrt     sum=0xXXXXXXXX  cyc=... zw=1/1
+  [PASS] one_euro     sum=0xXXXXXXXX  cyc=... zw=1/1
+  [PASS] blend565     sum=0xXXXXXXXX  cyc=... zw=1/1
+  [PASS] text_aa      sum=0xXXXXXXXX  cyc=... zw=1/1
+  [PASS] text_big     sum=0xXXXXXXXX  cyc=... zw=1/1
+  [PASS] gfx_fill     sum=0xXXXXXXXX  cyc=... zw=1/1
+  [PASS] mem_ops      sum=0xXXXXXXXX  cyc=... zw=1/1
+  [PASS] fmt_line     sum=0xXXXXXXXX  cyc=... zw=1/1
+  [PASS] pd_codec     sum=0xXXXXXXXX  cyc=... zw=1/1
+  [PASS] pd_sink      sum=0xXXXXXXXX  cyc=... zw=1/1
+  [PASS] pdtrace_ring sum=0xXXXXXXXX  cyc=... zw=1/1
+  [PASS] tu_fifo      sum=0xXXXXXXXX  cyc=... zw=1/1
+  [PASS] qr_encode    sum=0xXXXXXXXX  cyc=... zw=?/1
+  [PASS] lz_pack      sum=0xXXXXXXXX  cyc=... zw=?/1
+  [PASS] sweep_sum    sum=0xXXXXXXXX  cyc=... zw=?/1
+  [PASS] rd_fast      sum=0xXXXXXXXX  cyc=... zw=1/1
+  [PASS] rd_slow      sum=0xXXXXXXXX  cyc=... zw=0/1
+  [PASS] ws_fast      sum=0xXXXXXXXX  cyc=... zw=1/1
+  [PASS] ws_slow      sum=0xXXXXXXXX  cyc=... zw=0/1
 PASS 24/24 checks, total_cyc=...
 ```
 
@@ -78,7 +78,7 @@ A check the build cannot run prints `  [SKIP] name` (for example `math_opt` on a
 - **What it measures**: the shipping code where the shipping image puts it. `tools/zw_place.py --match` (Makefile `K2_ZW_REF`, default `build`) fills the zero-wait window with the functions that start in `build/`'s window, in `build/`'s order, puts the one that crosses `0x08040000` at its `build/` address, and pads the rest of the window, so nothing else enters it. The padding first takes the out-of-line copies of `K2_HOT` code that the shipping image inlines and the checks reach (the selftest forces the copies), as many as fit, the ones most checks reach first. `link.ld` asserts that this set ends inside the window. The gate then compares both images: every function out of line in both must sit on the same side of `0x08040000` in both (start and end); its line also counts the ones the checks reach (the call-graph closure of the `check_*` functions). The hot block is the same list of pins plus the two canaries (128 B).
 - **Why the copy is needed**: the selftest's extra callers change GCC's inlining and cloning, so code before the window end shrinks or grows by a few hundred bytes (2026-12-13: pins -222 B, ranked fill -538 B). The window end falls inside unlisted `K2_HOT` code, so with the hot list alone `fmt::vformat`, `pd::cable_limits` and `power::sample_now` ran zero-wait in the selftest image and not in the shipping one.
 - **What it leaves out**: Device twins (`K2_TWIN=0`, 38 KB; the Makefile refuses `K2_TWIN=1` with `K2_SELFTEST=1`) and every CDC shell word but `selftest` (the parser and its words, about 14 KB; `K2_LAB=1` still builds the whole shell). The checks measure neither. The stored `/twin` library stays (by code reading: `K2_TWIN` gates the page, remote, shell and store calls; the file system's mount migration and scrub, `src/drivers/fs_flash.cpp`, handle the twin store in every build). Compare `k2_remote twin list` before and after the round trip.
-- **Check bodies**: cold (`K2_HOT` dropped in `math_selftest.cpp`; `K2_SELFTEST_COLD=0` in `EXTRA_CFLAGS` keeps them hot for studies). As `K2_HOT` code they joined the fill's catch-all and pushed shipping code past the window.
+- **Check bodies**: in `.text.selftest_body.<rank>_<name>` sections (`K2_ST_BODY` in `math_selftest.cpp`), not `K2_HOT`: as `K2_HOT` code they joined the fill's catch-all and pushed shipping code past the window. `zw_place.py --match` puts them in the window slack after the `K2_HOT` copies, in rank order, skipping one that does not fit for a smaller one after it. Rank: `fnv_step` (the hash helper most loops call), then the least real work first (the 2026-12-06 all-zero-wait cycles: fc_proto, fpu_sqrt, ufcs_codec, math_opt, one_euro, ...), where the harness's wait states hide the most of the measured code. 2026-12-13: `fnv_step`, fc_proto, fpu_sqrt and ufcs_codec fit (1600 B, 156 B left); the other 20 run with wait states, so their cycles carry a fixed harness share and a regression in the measured code shows smaller in percent. The gate's selftest step lists them. The link iterates (at most three links) until the placement is stable, so a fresh build and an incremental one place the same bodies. `K2_SELFTEST_COLD=0` in `EXTRA_CFLAGS` makes them `K2_HOT` for studies.
 - **Study builds** that change the window themselves (`K2_ZWTEST=1`, a `K2_LINK_LD` script) pass `K2_ZW_REF=` to use the hot list instead.
 - **Size, 2026-12-13** (main 744ec346): shipping text 787608 B, 26784 B free; selftest image text 770732 B, 43660 B free (the gate's "image free"); 7 `K2_HOT` copies in the window slack, 1768 B of padding left.
 
@@ -138,10 +138,10 @@ The same `src/core/math_selftest.cpp` compiles on three trees, so one suite comp
 
 `make hard-gate` ends with a `perf` step that guards against swings in the per-check cycle counts of the selftest image (`make perf-check` runs it alone). The step never flashes. It runs only when a K2 answers on `/dev/ttyACM0` (override with `K2_PORT`) and its `fw=` equals the version of the image the gate just built. Otherwise the step prints `SKIPPED (reason)`, and the gate summary repeats it under `*** SKIPPED`. Skip reasons: `unseeded` (no baseline yet), `no device`, `version mismatch`, `device busy` (another tool holds `/tmp/k2-device.lock`), `not built into this image` (the K2 runs the shipping image: flash `build-selftest/open_k2.k2`). The selftest image carries the version of `build/`, so a version match means "the selftest image of this tree".
 
-- **Baseline**: `tools/perf_baseline.json`, per check the minimum `cyc` over the baseline runs, its `zw`, and an optional `tol` (twice the run-to-run spread when that exceeds the default). Default tolerance: the larger of 2 % and 50 cycles.
+- **Baseline**: `tools/perf_baseline.json`, per check the minimum `cyc` over the baseline runs, its `zw` and `zw_n`, and an optional `tol` (twice the run-to-run spread when that exceeds the default). Default tolerance: the larger of 2 % and 50 cycles.
 - **Measure**: 3 runs under the device lock, per-check minimum, compared with the baseline.
-- **Fails on**: any `[FAIL]` row or a run that does not reach its summary line; a check that is `SKIP` or missing against the baseline; `zw` 1 -> 0; a check slower than baseline + tolerance.
-- **Notices (no failure)**: a check faster than baseline - tolerance (refresh the baseline), a check not in the baseline yet.
+- **Fails on**: any `[FAIL]` row or a run that does not reach its summary line; a check that is `SKIP` or missing against the baseline; a `zw` count below the baseline's (same `n`); a check slower than baseline + tolerance.
+- **Notices (no failure)**: a check faster than baseline - tolerance (refresh the baseline), a check not in the baseline yet, a check that names another number of functions than the baseline. A baseline `zw` without `zw_n` (the old 0/1 flag, before 2026-12-13) is not compared.
 - **Refresh**: flash the selftest image (`build-selftest/open_k2.k2`), then `make perf-baseline` (5 runs, minimum; refuses unless the device runs the built image and every run passes). Commit the file in its own commit, with the reason.
 - **Check without a full gate**: `make gate` (or `make docker-build` then `make docker-build K2_SELFTEST=1`), flash `build-selftest/open_k2.k2`, `make perf-check` (`python3 tools/gate.py --perf-only`), then flash `build/open_k2.k2` back.
 - The baseline is seeded from the device, not from the host: host `cyc` is 0. An `unseeded` file keeps the step at `SKIPPED (unseeded)`.

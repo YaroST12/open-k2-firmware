@@ -327,6 +327,18 @@ def check_selftest_placement(ship_nm, st_nm, measured):
     return info, errs
 
 
+def selftest_bodies(st_nm):
+    """(in the window, past it): the selftest's check bodies (check_* in k2::selftest) by where they run, "nm -S" output.
+    tools/zw_place.py --match puts what fits of them in the window slack, the least real work first."""
+    hot, cold = [], []
+    for line in st_nm.splitlines():
+        f = line.split()
+        m = re.fullmatch(r"_ZN2k28selftest12_GLOBAL__N_1\d+check_(\w+)ERNS1_3OutE", f[-1]) if len(f) == 4 else None
+        if m and not m.group(1).startswith(("ws_", "rd_")):   # the canaries are placed by their own probe sections
+            (hot if int(f[0], 16) + int(f[1], 16) <= FAST_FLASH_END else cold).append(m.group(1))
+    return sorted(hot), sorted(cold)
+
+
 def selftest_slow_checks(edges, selftest_src, ship_nm, st_nm):
     """{check name: [functions]}: per selftest check (kCases in src/core/math_selftest.cpp), the functions it reaches that
     the shipping image has no out-of-line copy of (it inlines them) and whose selftest copy runs past the zero-wait window,
@@ -821,6 +833,8 @@ def step_selftest_variant():
     slow = selftest_slow_checks(edges, (ROOT / "src/core/math_selftest.cpp").read_text(), ship_nm, st_nm)
     (ROOT / SELFTEST_BUILD / "selftest_ws.json").write_text(json.dumps(
         {"version": perf_gate.image_version(ROOT / SELFTEST_BUILD / "open_k2.bin"), "checks": slow}, indent=1) + "\n")
+    hot, cold = selftest_bodies(st_nm)
+    info.append(f"  selftest bodies in the window slack: {', '.join(hot) or 'none'}; cold: {len(cold)}")
     fns = sorted({f for v in slow.values() for f in v})
     info.append(f"  selftest: {len(fns)} functions inlined in shipping still run with wait states here, so "
                 f"{len(slow)} checks may read slow (perf-check marks them): " + (", ".join(sorted(slow)) or "none"))

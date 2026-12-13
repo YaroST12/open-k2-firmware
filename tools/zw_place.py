@@ -191,6 +191,7 @@ def fragment(head, sections, idx):
 
 
 ZW_END = 0x08040000
+BODY = ".text.selftest_body."   # the selftest's timed check bodies (src/core/math_selftest.cpp K2_ST_BODY)
 
 
 def measured_closure(edges):
@@ -245,7 +246,11 @@ def match_fill(ref_text, sections, funcs, pins, ranked, text_start, edges=None, 
     if "__zw_match_inside_end" in syms:
         room = limit - syms["__zw_match_inside_end"] - 16
     elif "__hot_fill_start" in syms:
-        room = limit - syms["__hot_fill_start"] - sum((sections[i][2] + 3) & ~3 for i in inside) - 16
+        # A link without this placement (a fresh build links once with empty fragments): add the pins its hot block does
+        # not hold yet (their addresses in this map), and keep a wider margin for alignment.
+        hot = range(syms.get("__hot_start", 0), syms.get("__hot_end", 0))
+        unplaced = sum((sections[i][2] + 3) & ~3 for i in pins if sections[i][1] not in hot)
+        room = limit - syms["__hot_fill_start"] - unplaced - sum((sections[i][2] + 3) & ~3 for i in inside) - 64
     else:
         room = 0
     ref_names = {base(n) for _, _, n in ref_funcs}
@@ -262,17 +267,30 @@ def match_fill(ref_text, sections, funcs, pins, ranked, text_start, edges=None, 
         else:
             left.append(i)
     taken.update(copies)
+    # Then the selftest's own timed bodies (.text.selftest_body.<rank>_<name>, src/core/math_selftest.cpp), in rank order:
+    # wait states in the harness hide the measured code, so these raise what a check can see. A body that does not fit is
+    # skipped for a smaller one after it.
+    bodies, cold = [], []
+    for i in sorted((i for i, s in enumerate(sections) if s[0].startswith(BODY) and i not in taken),
+                    key=lambda i: sections[i][0]):
+        size = (sections[i][2] + 3) & ~3
+        if size <= room:
+            bodies.append(i)
+            room -= size
+        else:
+            cold.append(i)
+    taken.update(bodies)
 
     # Offsets from the start of .text (a '.' assignment inside an output section is one): ABSOLUTE(.) here left ld's
     # first sizing pass with a huge pad, and its long-branch veneers stayed in the image (calls through 8-byte stubs);
     # ADDR(.text) is refused there.
     def upto(addr):
         return f". = MAX(., 0x{addr - text_start:x});   /* 0x{addr:08x} */"
-    items = inside + ["__zw_match_inside_end = .;"] + copies
+    items = inside + ["__zw_match_inside_end = .;"] + copies + bodies
     items += ["__zw_match_end = .;   /* link.ld asserts it inside the window */"]
     items += ([upto(across_at)] + across if across else []) + [upto(ZW_END)]
     items += [i for i in ranked if i not in taken]
-    return items, len(inside) + len(across), missing, len(copies), len(left)
+    return items, len(inside) + len(across), missing, (len(copies), len(left)), (len(bodies), len(cold))
 
 
 def main(argv=None):
@@ -294,11 +312,12 @@ def main(argv=None):
     pathlib.Path(a.pins).write_text(fragment("pins, tier-0 closure and their lambdas", sections, pins))
     if a.match:
         text_start = int(re.search(r"^\.text\s+0x([0-9a-f]+)", map_text, re.M).group(1), 16)
-        fill, n, lost, placed, left = match_fill(pathlib.Path(a.match).read_text(), sections, funcs, pins, ranked,
+        fill, n, lost, (placed, left), (bodies, cold) = match_fill(pathlib.Path(a.match).read_text(), sections, funcs, pins, ranked,
                                                  text_start, edges, syms)
         pathlib.Path(a.fill).write_text(fragment("the shipping image's window fill (--match), then the list", sections, fill))
         print(f"  ZW    match: {n} sections of the shipping window, {lost} of its functions not out of line here; "
-              f"{placed} copies of inlined hot code in its slack, {left} past it", file=sys.stderr)
+              f"{placed} copies of inlined hot code in its slack, {left} past it; {bodies} selftest bodies in it, "
+              f"{cold} past it", file=sys.stderr)
     else:
         pathlib.Path(a.fill).write_text(fragment("sampled code, hottest per byte first", sections, ranked))
     print(f"  ZW    pins {len(pins)} sections {sum(sections[i][2] for i in pins)} B, ranked {len(ranked)} sections "

@@ -118,7 +118,10 @@ class Match(unittest.TestCase):
            "08040100 00000010 t far\n")             # past the window in the reference: not copied
 
     # a K2_HOT copy the reference inlines (no _ZN2k23cpyEv there), reached from a selftest check
+    # and two selftest bodies, rank 01 too big for a tight slack, rank 02 small
     MAP2 = MAP.replace(".preinit_array", " .text.hot.b.cpp:2\n                0x080048e0       0x1e /tmp/cc1.ltrans0.ltrans.o\n"
+                       " .text.selftest_body.02_b\n                0x08004900       0x40 /tmp/cc1.ltrans0.ltrans.o\n"
+                       " .text.selftest_body.01_a\n                0x08004940      0x300 /tmp/cc1.ltrans0.ltrans.o\n"
                        ".preinit_array")
     NM2 = NM + "080048e0 0000001e t _ZN2k23cpyEv\n"
     EDGES = {"_ZN2k28selftest12_GLOBAL__N_19check_xERNS1_3OutE": ["_ZN2k23cpyEv", "small"]}
@@ -127,20 +130,39 @@ class Match(unittest.TestCase):
         funcs, _ = z.parse_nm(self.NM2)
         secs = sorted(z.parse_map(self.MAP2), key=lambda s: (s[1], s[0]))
         pins, ranked, _ = z.resolve(z.read_list(LIST), secs, funcs)
-        items, n, lost, placed, left = z.match_fill(self.REF, secs, funcs, pins, ranked, 0x08004404, self.EDGES, syms)
+        items, n, lost, (placed, left), self.bodies = z.match_fill(self.REF, secs, funcs, pins, ranked, 0x08004404,
+                                                                   self.EDGES, syms)
         return z.fragment("x", secs, items).splitlines()[1:], n, lost, placed, left
+
+    def test_bodies_follow_the_copies_in_rank_order_skipping_what_does_not_fit(self):
+        # room 0x68 after the fill of the last link (16 B margin): the 0x20 copy, then 01_a (0x300) skipped, 02_b placed
+        lines, _, _, placed, left = self.fill({"__zw_match_inside_end": 0x0803ff00 - 0x10 - 0x68})
+        self.assertEqual((placed, left, self.bodies), (1, 0, (1, 1)))
+        self.assertEqual(lines[2:5], ["__zw_match_inside_end = .;", "*(.text.hot.b.cpp?2)", "*(.text.selftest_body.02_b)"])
 
     def test_no_room_known_leaves_the_copies_out(self):
         _, _, _, placed, left = self.fill()
         self.assertEqual((placed, left), (0, 1))
         _, _, _, placed, left = self.fill({"__hot_fill_start": 0x0803ff00 - 0x210 - 0x20})
-        self.assertEqual((placed, left), (0, 1))    # 0x210 of fill, 16 B margin: 30 B (32 rounded) do not fit
+        self.assertEqual((placed, left), (0, 1))    # 0x210 of fill, 64 B margin on a fresh link: 30 B do not fit
+
+    def test_a_fresh_link_counts_the_pins_it_has_not_placed(self):
+        # pins: .text.hot.a.cpp:1 (0x40, inside NM's hot block) and the lambda (0x10, at 0x080046d0, outside it).
+        # room 0x38 after 0x210 of fill and the 64 B margin, less the lambda: 0x28, the 0x20 copy fits
+        base = {"__hot_fill_start": 0x0803ff00 - 0x210 - 0x40 - 0x38, "__hot_start": 0x08004434}
+        _, _, _, placed, _ = self.fill(dict(base, __hot_end=0x08004474))
+        self.assertEqual(placed, 1)
+        base["__hot_fill_start"] += 0x10                                  # 0x18 left
+        _, _, _, placed, _ = self.fill(dict(base, __hot_end=0x08004474))
+        self.assertEqual(placed, 0)
+        _, _, _, placed, _ = self.fill(dict(base, __hot_end=0x08004700))  # the lambda inside too: 0x28 again
+        self.assertEqual(placed, 1)
 
     def test_reference_order_then_padding_then_the_list(self):
         lines, n, lost, placed, left = self.fill({"__hot_fill_start": 0x0800f000})
-        self.assertEqual((placed, left), (1, 0))
+        self.assertEqual((placed, left, self.bodies), (1, 0, (2, 0)))
         self.assertEqual(lines, ["*(.text.small)", "*(.text._ZN2k23foo4pollEv)", "__zw_match_inside_end = .;",
-                                 "*(.text.hot.b.cpp?2)",
+                                 "*(.text.hot.b.cpp?2)", "*(.text.selftest_body.01_a)", "*(.text.selftest_body.02_b)",
                                  "__zw_match_end = .;   /* link.ld asserts it inside the window */",
                                  ". = MAX(., 0x3bafc);   /* 0x0803ff00 */", "*(.text.big)",
                                  ". = MAX(., 0x3bbfc);   /* 0x08040000 */", "*(.text.shared)",

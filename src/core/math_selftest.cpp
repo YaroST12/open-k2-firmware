@@ -90,15 +90,25 @@ extern "C" const std::uint8_t __ws_ramcode_end[];
 #define K2_RAM_CODE
 #endif
 
-// The checks themselves are cold (K2_HOT dropped below): as K2_HOT code they joined the zero-wait fill's catch-all and pushed
-// shipping code across 0x08040000, so the image would no longer measure the shipping placement. Only the wait-state and
-// data-read canaries below keep their own window sections. K2_SELFTEST_COLD=0 (EXTRA_CFLAGS, study builds) keeps them K2_HOT.
+// The checks are not K2_HOT (dropped below): as K2_HOT code they joined the zero-wait fill's catch-all and pushed shipping
+// code across 0x08040000, so the image would no longer measure the shipping placement. Their bodies go to K2_ST_BODY sections
+// instead (below); the wait-state and data-read canaries keep their own window sections. K2_SELFTEST_COLD=0 (EXTRA_CFLAGS,
+// study builds) keeps them all K2_HOT.
 #if defined(__arm__) && K2_HOT_BLOCK
 #define K2_PROBE_HOT_WS [[gnu::section(".text.hot.selftest_probe_ws")]]
 #define K2_PROBE_HOT_RD [[gnu::section(".text.hot.selftest_probe_rd")]]
 #else
 #define K2_PROBE_HOT_WS
 #define K2_PROBE_HOT_RD
+#endif
+// Check bodies (the timed loops and their setup, with the production code they inline) and fnv_step, the helper most of them
+// call, sit in ".text.selftest_body.<rank>_<name>": tools/zw_place.py --match puts them in the zero-wait slack after the
+// K2_HOT copies, in rank order, as many as fit (the rest stay in wait-state flash). Rank: the least real work first (the
+// 2026-12-06 all-zero-wait cycles), where the harness's wait states hide the most of the measured code.
+#if defined(__arm__) && K2_HOT_BLOCK && (!defined(K2_SELFTEST_COLD) || K2_SELFTEST_COLD)
+#define K2_ST_BODY(rank) [[gnu::section(".text.selftest_body." rank)]]
+#else
+#define K2_ST_BODY(rank) K2_HOT
 #endif
 #if !defined(K2_SELFTEST_COLD) || K2_SELFTEST_COLD
 #undef K2_HOT
@@ -116,19 +126,22 @@ using kit::fill_except;
 constexpr std::uint32_t kFnvBasis = 2166136261u;
 constexpr std::uintptr_t kZeroWaitEnd = 0x08040000u;
 
-// What a check hands back: its sum, and the highest address among the production functions it called (zero-wait check).
+// What a check hands back: its sum, and how many of the production functions (or the canary's table) it names with touch()
+// sit in the zero-wait window: zw=in/n. A check that names none reports its own body, where its inlined code runs.
 struct Out {
     std::uint32_t crc = 0;
-    std::uintptr_t top = 0;
+    std::uint8_t n = 0;
+    std::uint8_t in = 0;
 };
 
 template <class F>
 inline void touch(Out& o, F* fn) {
     const auto a = reinterpret_cast<std::uintptr_t>(fn);
-    if (a > o.top) o.top = a;
+    ++o.n;
+    if (a < kZeroWaitEnd) ++o.in;
 }
 
-K2_HOT inline std::uint32_t fnv_step(std::uint32_t h, std::uint32_t v) {
+K2_ST_BODY("00_fnv_step") inline std::uint32_t fnv_step(std::uint32_t h, std::uint32_t v) {
     for (int i = 0; i < 4; ++i) {
         h ^= (v & 0xFFu);
         h *= 16777619u;
@@ -181,7 +194,7 @@ inline std::uint32_t read_cycles() {
 // ---------------------------------------------------------------------------------------------------------------------
 // scale_div, adc_calc, power_calc: the original arithmetic checks
 
-K2_HOT bool check_scale_div(Out& o) {
+K2_ST_BODY("16_scale_div") bool check_scale_div(Out& o) {
     bool ok = true;
     char buf[20];
     // Verify exact arithmetic across readout::power_half (32-bit and high-power cases) & fmt3.
@@ -204,7 +217,7 @@ K2_HOT bool check_scale_div(Out& o) {
     return ok && acc != 0u;
 }
 
-K2_HOT bool check_adc(Out& o) {
+K2_ST_BODY("13_adc") bool check_adc(Out& o) {
     bool ok = true;
     ok = ok && adc::to_mv(2048u, 2400u) == 1024;
     ok = ok && adc::vdd_mv(1489u) == 3300;
@@ -233,7 +246,7 @@ K2_HOT bool check_adc(Out& o) {
     return ok;
 }
 
-K2_HOT bool check_power(Out& o) {
+K2_ST_BODY("09_power") bool check_power(Out& o) {
     bool ok = true;
     ok = ok && power::implied_shunt_uohm(power::Chip::Ina226) == power::kShuntUohm;
     ok = ok && power::implied_shunt_uohm(power::Chip::Ina228) == power::kShuntUohm;
@@ -308,7 +321,7 @@ K2_HOT bool check_power(Out& o) {
 
 #if K2_SELFTEST_MATH_OPT
 // math_opt: the 64-bit divide helpers the loops above stay clear of.
-K2_HOT bool check_math_opt(Out& o) {
+K2_ST_BODY("04_math_opt") bool check_math_opt(Out& o) {
     struct Div {
         u64 n;
         std::uint32_t d;
@@ -352,7 +365,7 @@ K2_HOT bool check_math_opt(Out& o) {
 }
 #endif
 
-K2_HOT bool check_readout_fmt(Out& o) {
+K2_ST_BODY("07_readout_fmt") bool check_readout_fmt(Out& o) {
     bool ok = true;
     char buf[16];
     ok = ok && readout::fmt3(buf, 15000, 'V') == 5 && std::strcmp(buf, "15.0V") == 0;
@@ -388,7 +401,7 @@ inline float fsqrt(float x) {
 #endif
 }
 
-K2_HOT bool check_fpu_sqrt(Out& o) {
+K2_ST_BODY("02_fpu_sqrt") bool check_fpu_sqrt(Out& o) {
     auto close = [](float a, float b) { return std::fabs(a - b) <= 1e-4f; };
     bool ok = true;
     ok = ok && close(fsqrt(keep(3.0f) * 3.0f + keep(4.0f) * 4.0f), 5.0f);
@@ -408,7 +421,7 @@ K2_HOT bool check_fpu_sqrt(Out& o) {
     return ok;
 }
 
-K2_HOT bool check_one_euro(Out& o) {
+K2_ST_BODY("05_one_euro") bool check_one_euro(Out& o) {
     smoothing::Readout ro;
     ro.set(smoothing::Preset::Low);
     std::uint32_t acc = kFnvBasis;
@@ -425,7 +438,7 @@ K2_HOT bool check_one_euro(Out& o) {
     return ok;
 }
 
-K2_HOT bool check_blend565(Out& o) {
+K2_ST_BODY("06_blend565") bool check_blend565(Out& o) {
     constexpr std::uint16_t kColors[6] = {0x0000u, 0xFFFFu, 0xF800u, 0x07E0u, 0x001Fu, 0x52AAu};
     bool ok = true;
     auto ref_ch = [](unsigned f, unsigned b, unsigned a) { return (f * a + b * (15u - a) + 7u) / 15u; };
@@ -537,7 +550,7 @@ K2_HOT bool run_text(std::uint32_t& acc, const Font& f, std::string_view text, u
 constexpr void (*kGfxTextView)(const Surface &, const Font &, std::int16_t, std::int16_t, std::string_view, std::uint16_t, std::uint16_t,
                                std::int16_t K2_TRUNC_DEF) = &gfx_text;
 
-K2_HOT bool check_text_aa(Out& o) {
+K2_ST_BODY("22_text_aa") bool check_text_aa(Out& o) {
     if (scratch::held()) return false;
     const scratch::Lease lease("selftest");
     Px& buf = big_buffer<Px>();
@@ -554,7 +567,7 @@ K2_HOT bool check_text_aa(Out& o) {
     return ok;
 }
 
-K2_HOT bool check_text_big(Out& o) {
+K2_ST_BODY("21_text_big") bool check_text_big(Out& o) {
     if (scratch::held()) return false;
     const scratch::Lease lease("selftest");
     Px& buf = big_buffer<Px>();
@@ -570,7 +583,7 @@ K2_HOT bool check_text_big(Out& o) {
     return ok;
 }
 
-K2_HOT bool check_gfx_fill(Out& o) {
+K2_ST_BODY("20_gfx_fill") bool check_gfx_fill(Out& o) {
     if (scratch::held()) return false;
     const scratch::Lease lease("selftest");
     Px& buf = big_buffer<Px>();
@@ -637,7 +650,7 @@ K2_HOT bool check_gfx_fill(Out& o) {
 // memcpy / memmove / memset / strlen: small and ~1 KB, aligned and not. The reference is a volatile byte loop (a plain one
 // would be turned back into a mem* call).
 
-K2_HOT bool check_mem_ops(Out& o) {
+K2_ST_BODY("19_mem_ops") bool check_mem_ops(Out& o) {
     if (scratch::held()) return false;
     const scratch::Lease lease("selftest");
     // Two halves of the arena. The checks below touch at most 1035 B of each, so a smaller arena (2816 B before the
@@ -757,7 +770,7 @@ K2_HOT bool fmt_is(const char* want, const char* f, A... a) {
     return n == std::strlen(want) && std::strcmp(b, want) == 0;
 }
 
-K2_HOT bool check_fmt_line(Out& o) {
+K2_ST_BODY("18_fmt_line") bool check_fmt_line(Out& o) {
     bool ok = true;
     ok = ok && fmt_is("-5", "%d", keep(-5));
     ok = ok && fmt_is("   42|", "%5d|", keep(42));
@@ -838,7 +851,7 @@ K2_HOT void make_caps(pd::SourceCaps& caps, unsigned n, unsigned id) {
     pd::decode_source_caps(caps, caps_header(n, id), std::span<const std::uint8_t>(payload, 4u * n), 1);
 }
 
-K2_HOT bool check_pd_codec(Out& o) {
+K2_ST_BODY("14_pd_codec") bool check_pd_codec(Out& o) {
     bool ok = true;
     std::uint32_t acc = kFnvBasis;
 
@@ -947,7 +960,7 @@ K2_HOT bool check_pd_codec(Out& o) {
 }
 
 // PD sink planning: Request decisions over a SourceCaps, RDO encoders, lookup and the Sink Capabilities Extended block.
-K2_HOT bool check_pd_sink(Out& o) {
+K2_ST_BODY("10_pd_sink") bool check_pd_sink(Out& o) {
     bool ok = true;
     std::uint32_t acc = kFnvBasis;
 
@@ -1065,7 +1078,7 @@ K2_HOT bool check_pd_sink(Out& o) {
 // ---------------------------------------------------------------------------------------------------------------------
 // PD trace ring and collapse on a local ring (the live black box is not touched)
 
-K2_HOT bool check_pdtrace_ring(Out& o) {
+K2_ST_BODY("17_pdtrace_ring") bool check_pdtrace_ring(Out& o) {
     if (scratch::held()) return false;
     const scratch::Lease lease("selftest");
     struct Trace {
@@ -1155,7 +1168,7 @@ K2_HOT bool check_pdtrace_ring(Out& o) {
 
 #if K2_SELFTEST_TUFIFO
 // TinyUSB's FIFO (the HID log / CDC path): config, wrap-around write and read, overflow refused.
-K2_HOT bool check_tu_fifo(Out& o) {
+K2_ST_BODY("08_tu_fifo") bool check_tu_fifo(Out& o) {
     if (scratch::held()) return false;
     const scratch::Lease lease("selftest");
     struct Buf {
@@ -1207,7 +1220,7 @@ F* opaque(F* f) {
 // qr_encode: the share page's encoder (qr::encode_placed, with the vendored generator under it, every one of its eight mask
 // candidates) on a 14-byte text: a version 1 symbol (21 modules), the smallest full pass, so the IRQ-masked window stays
 // short. The work grows with the module count: a share link (version 13..21, 69..101 modules) costs about 10..25 times this.
-K2_HOT bool check_qr_encode(Out& o) {
+K2_ST_BODY("23_qr_encode") bool check_qr_encode(Out& o) {
     if (scratch::held()) return false;
     const scratch::Lease lease("selftest");
     constexpr std::size_t kLen = qr::buf_len_for(21);   // the share link's buffers (version 21): each must hold that version
@@ -1228,7 +1241,7 @@ K2_HOT bool check_qr_encode(Out& o) {
 
 // lz_pack: the share record packer (lz::compress, qrshare.cpp) on 512 bytes shaped like a record (16-byte entries, a
 // running timestamp, a few kinds, repeated words): the size of the largest share records.
-K2_HOT bool check_lz_pack(Out& o) {
+K2_ST_BODY("11_lz_pack") bool check_lz_pack(Out& o) {
     if (scratch::held()) return false;
     const scratch::Lease lease("selftest");
     constexpr std::size_t kIn = 512;
@@ -1256,7 +1269,7 @@ K2_HOT bool check_lz_pack(Out& o) {
 
 // sweep_sum: the deep-sweep summary of a 3.3-21 V PPS APDO (178 points, ctsweep::summarize) and its result line
 // (format_summary), the FH22 shape: tracks -150 mV, peaks at 19.9 V, folds back to 19.42 V from 20.0 V.
-K2_HOT bool check_sweep_sum(Out& o) {
+K2_ST_BODY("12_sweep_sum") bool check_sweep_sum(Out& o) {
     constexpr unsigned kLo = 3300, kN = 178;
     std::array<std::int16_t, kN> err{};
     for (unsigned i = 0; i < kN; ++i) {
@@ -1287,7 +1300,7 @@ K2_HOT bool check_sweep_sum(Out& o) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Charging-protocol hot paths: passive D+/D- classifier, UFCS frame codec/cap picker, and ACCP/QC/AFC protocol math.
 
-K2_HOT bool check_fc_classify(Out& o) {
+K2_ST_BODY("15_fc_classify") bool check_fc_classify(Out& o) {
     bool ok = true;
     std::uint32_t acc = kFnvBasis;
 
@@ -1338,7 +1351,7 @@ K2_HOT bool check_fc_classify(Out& o) {
     return ok;
 }
 
-K2_HOT bool check_ufcs_codec(Out& o) {
+K2_ST_BODY("03_ufcs_codec") bool check_ufcs_codec(Out& o) {
     bool ok = true;
     std::uint32_t acc = kFnvBasis;
 
@@ -1387,7 +1400,7 @@ K2_HOT bool check_ufcs_codec(Out& o) {
     return ok;
 }
 
-K2_HOT bool check_fc_proto(Out& o) {
+K2_ST_BODY("01_fc_proto") bool check_fc_proto(Out& o) {
     bool ok = true;
     std::uint32_t acc = kFnvBasis;
 
@@ -1550,7 +1563,7 @@ K2_HOT bool check_ws_ram(Out& o) {
     asm volatile("dsb\n isb" ::: "memory");
     const auto fn = reinterpret_cast<std::uint32_t (*)(std::uint32_t)>(reinterpret_cast<std::uintptr_t>(dst) | 1u);
     o.crc = fn(keep(4096u));
-    o.top = reinterpret_cast<std::uintptr_t>(dst);   // zw=0: not in flash
+    touch(o, dst);   // zw=0/1: SRAM, not the window
     return true;
 #else
     o.crc = ws_ram_fn(keep(4096u));
@@ -1564,7 +1577,7 @@ K2_HOT bool check_rd_ram(Out& o) {
     std::memcpy(a, kRdHot.data(), kRdBytes);
     o.crc = rd_sum(keep(static_cast<const std::uint8_t*>(a)), keep(std::uint32_t{kRdPasses}));
 #if defined(__arm__)
-    o.top = reinterpret_cast<std::uintptr_t>(a);
+    touch(o, a);
 #endif
     return true;
 }
@@ -1675,7 +1688,6 @@ bool run_math(WriteFn write, void* ctx, Summary* out) {
             continue;
         }
         Out res;
-        res.top = reinterpret_cast<std::uintptr_t>(c.fn);
 #if defined(__arm__)
         std::uint32_t primask;
         __asm volatile("mrs %0, primask\n cpsid i" : "=r"(primask)::"memory");
@@ -1693,8 +1705,9 @@ bool run_math(WriteFn write, void* ctx, Summary* out) {
         const std::size_t nl = std::strlen(c.name);
         for (std::size_t i = 0; i < 12u; ++i) name_pad[i] = i < nl ? c.name[i] : ' ';
         name_pad[12] = '\0';
-        const unsigned zw = (res.top != 0 && res.top < kZeroWaitEnd) ? 1u : 0u;
-        emit(fmt::format(line, "  [%s] %s sum=0x%08X  cyc=%u zw=%u\r\n", ok ? "PASS" : "FAIL", name_pad, res.crc, cyc, zw));
+        if (res.n == 0) touch(res, c.fn);   // nothing named: the body's own placement
+        emit(fmt::format(line, "  [%s] %s sum=0x%08X  cyc=%u zw=%u/%u\r\n", ok ? "PASS" : "FAIL", name_pad, res.crc, cyc,
+                         unsigned(res.in), unsigned(res.n)));
         if (ran && !c.tol && res.crc != c.gold) emit(fmt::format(line, "         want=0x%08X\r\n", c.gold));
     }
 
