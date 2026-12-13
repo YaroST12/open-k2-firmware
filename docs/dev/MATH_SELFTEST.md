@@ -1,5 +1,7 @@
 # Selftest (`selftest`)
 
+Updated 2026-12-13: prose pass.
+
 On-device correctness check and DWT cycle benchmark of the hot paths: conversion math, formatting, filtering, RGB565 blending, text rasterisation, rectangle fills, `mem*`, `fmt::format`, the PD codec and request planner, the PD trace ring, the TinyUSB FIFO, and flash placement.
 
 - Implementation: [`include/k2/core/math_selftest.hpp`](../../include/k2/core/math_selftest.hpp), [`src/core/math_selftest.cpp`](../../src/core/math_selftest.cpp)
@@ -15,20 +17,20 @@ Every check calls the production function (not a copy), feeds it deterministic i
 - **Constant-folding barriers**: `keep()` uses `asm volatile("" : "+r"(v) :: "memory")` (values up to 4 B) or a `volatile` copy, so every loop iteration runs at run time.
 - **Golden sums**: a deterministic check passes only when its sum equals the golden in the `kCases` table. The goldens were harvested from the host build of the same source (the host test prints the report with `K2_SELFTEST_REPORT=1`), and `tests/test_math_selftest.cpp` asserts the same constants. A device FAIL (the report adds a `want=0x...` line) therefore means a real host/target difference. `tu_fifo` exists only on the target; its golden is computed from the byte pattern.
 - **Tolerance checks** (float state may round differently): `fpu_sqrt` is judged by the `512.71765 +/- 0.01` sum range (its printed `qsum` is not compared), `one_euro` by its final `vbus`/`current` ranges (host finals 5003 mV / 1997 mA, window +/-3).
-- **No hardware side effects**: nothing touches the LCD, SPI, I2C, USB or FUSB302, and no flash is written. Drawing goes to a `PixelSink` over the scratch arena through `lcd::set_sink`; the previous sink is put back when the check ends (`SinkGuard`). The PD trace check works on a local ring, not the live black box. The arena checks (`text_aa`, `text_big`, `gfx_fill`, `mem_ops`, `pdtrace_ring`, `tu_fifo`) need the scratch arena free and the main-loop context; with the arena held they report FAIL instead of using it.
+- **No hardware side effects**: nothing touches the LCD, SPI, I2C, USB or FUSB302, and no flash is written. Drawing goes to a `PixelSink` over the scratch arena through `lcd::set_sink`, and `SinkGuard` puts the previous sink back when the check ends. The PD trace check works on a local ring, not the live black box. The arena checks (`text_aa`, `text_big`, `gfx_fill`, `mem_ops`, `pdtrace_ring`, `tu_fifo`) need the scratch arena free and the main-loop context. With the arena held they report FAIL instead of using it.
 - **`zw=1` / `zw=0`**: the highest address among the production functions the check called is below `0x08040000` (zero-wait flash) or not. A `zw=0` check runs part of its path with flash wait states; see Known gaps.
 
 ## Running on the K2
 
-1. Ensure the K2 USB mode includes the CDC debug shell (**HID** or **WebUSB** in **Settings > USB Link**).
-2. Disconnect any non-essential power source / load setup as required by your A/B protocol, and make sure no other CDC stream reader (`picocom`, `sniff stream`, etc.) holds the serial port.
+1. Set the K2 USB mode to **HID** or **WebUSB** in **Settings > USB Link**, so the CDC debug shell exists.
+2. Disconnect non-essential power sources and loads as your A/B protocol requires, and check that no other CDC stream reader (`picocom`, `sniff stream`, etc.) holds the serial port.
 3. Send `selftest` over the USB CDC serial port (e.g. `/dev/ttyACM0`), from the main loop context with no menu holding the scratch arena:
 
 ```text
 selftest
 ```
 
-### Example Output Format
+### Example output format
 
 ```text
 math selftest (arch=m4f opt=Os math_errno=off hot=1 fw=1.0.1-105-aaaa1111):
@@ -59,9 +61,17 @@ math selftest (arch=m4f opt=Os math_errno=off hot=1 fw=1.0.1-105-aaaa1111):
 PASS 24/24 checks, total_cyc=...
 ```
 
-The `zw` values above are what the placement is expected to give, not measurements (`?`: the fast-flash candidates report where link order put them; they are not pinned unless a row below says so). The header prints `arch` (`m4f` / `host`), TU optimization macro (`Os` / `O2+` / `O0`), `math_errno` (`off` when compiled with `-fno-math-errno`, `on` otherwise), `hot` (`1` when the hot block is linked in, `0` for a `K2_HOT_BLOCK=0` image) and `fw` (the firmware version of the running image; the shell has no version command, so the perf gate and the bench tools identify the build from this field). A check the build cannot run prints `  [SKIP] name` (for example `math_opt` on a tree older than `math_opt.hpp`) and the summary reads `PASS 18/18 checks (1 skipped), total_cyc=...`.
+The `zw` values above are what the placement is expected to give, not measurements (`?`: the fast-flash candidates report where link order put them; they are not pinned unless a row below says so). The header prints:
 
-## Kernel Coverage
+- `arch` (`m4f` / `host`);
+- the TU optimization macro (`Os` / `O2+` / `O0`);
+- `math_errno` (`off` when compiled with `-fno-math-errno`, `on` otherwise);
+- `hot` (`1` when the hot block is linked in, `0` for a `K2_HOT_BLOCK=0` image);
+- `fw` (the firmware version of the running image; the shell has no version command, so the perf gate and the bench tools identify the build from this field).
+
+A check the build cannot run prints `  [SKIP] name` (for example `math_opt` on a tree older than `math_opt.hpp`), and the summary reads `PASS 18/18 checks (1 skipped), total_cyc=...`.
+
+## Kernel coverage
 
 | Kernel | What it verifies and benchmarks | Hot path covered |
 |---|---|---|
@@ -94,7 +104,7 @@ The `zw` values above are what the placement is expected to give, not measuremen
 - Pinned into the hot block (K2_HOT, or a section-name pattern in `link.ld` for header-inline code): `fmt::format` and its helpers, the codec in `pd.cpp` / `pd_vdm.cpp`, `plan_request` / `rdo_*` / `make_skedb` in `pd_sink.cpp`, and all of `k2::math` (`.text._ZN2k24math*`, including `div_u64_u32_slow`). `zw` is expected to read 1 for every check; a `zw=0` after a later change means a production function has slipped out of the block. `ws_slow` reads 0 on purpose. `systick::delay_*` stays unpinned: its timing is calibrated against flash speed.
 - Goldens come from the host. A mismatch on the device is a finding about host versus target, not a flaw of the check.
 
-## A/B Comparison Workflow
+## A/B comparison workflow
 
 1. Flash the baseline build and run `selftest`: record `math_errno`, per-kernel `cyc`, `zw`, `total_cyc`.
 2. Flash the build under test and run `selftest`: confirm `PASS n/n checks` (the goldens must match without edits), then compare per-kernel `cyc` and `total_cyc`. A check that appears only on one side is new coverage, not a regression.
@@ -114,7 +124,7 @@ The same `src/core/math_selftest.cpp` compiles on three trees, so one suite comp
 
 ### Perf gate
 
-`make gate` ends with a `perf` step that guards against swings in the per-check cycle counts of the default build. It never flashes. It runs only when a K2 answers on `/dev/ttyACM0` (override with `K2_PORT`) and its `fw=` equals the version of the image the gate just built; otherwise the step prints `SKIPPED (reason)` and the gate summary repeats it under `*** SKIPPED`. Skip reasons: `unseeded` (no baseline yet), `no device`, `version mismatch`, `device busy` (another tool holds `/tmp/k2-device.lock`), `not built into this image` (the K2 runs a default build: build with `K2_SELFTEST=1`).
+`make gate` ends with a `perf` step that guards against swings in the per-check cycle counts of the default build. The step never flashes. It runs only when a K2 answers on `/dev/ttyACM0` (override with `K2_PORT`) and its `fw=` equals the version of the image the gate just built. Otherwise the step prints `SKIPPED (reason)`, and the gate summary repeats it under `*** SKIPPED`. Skip reasons: `unseeded` (no baseline yet), `no device`, `version mismatch`, `device busy` (another tool holds `/tmp/k2-device.lock`), `not built into this image` (the K2 runs a default build: build with `K2_SELFTEST=1`).
 
 - **Baseline**: `tools/perf_baseline.json`, per check the minimum `cyc` over the baseline runs, its `zw`, and an optional `tol` (twice the run-to-run spread when that exceeds the default). Default tolerance: the larger of 2 % and 50 cycles.
 - **Measure**: 3 runs under the device lock, per-check minimum, compared with the baseline.
