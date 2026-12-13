@@ -6,7 +6,7 @@
 > 0x04D); UFCS: D+/D- on USB-A (what the K2 implements, USART2) and CC/BMC on USB-C per docs/protocols/CHARGING_PROTOCOL_MAP.md §14; DR_Swap/PR_Swap are control types 9/10; several file:line citations moved.
 
 
-Public-source research to complement `FASTCHARGE_PROTOCOLS.md` (which holds the wire-level facts the K2 firmware implements and the captures made with it — **not duplicated here**). This file covers what that document does *not* contain, with a focus on exact trigger sequences a tester/spoofer must perform, organized per protocol as **Trigger sequence → Expected response → Gotchas**. Community/unverified claims are marked **[uncertain]**.
+Public-source research to complement `FASTCHARGE_PROTOCOLS.md` (which holds the wire-level facts the K2 firmware implements and the captures made with it, **not duplicated here**). This file covers what that document does *not* contain, with a focus on exact trigger sequences a tester/spoofer must perform, organized per protocol as **Trigger sequence → Expected response → Gotchas**. Community/unverified claims are marked **[uncertain]**.
 
 Sources used: TinkerVault protocol pages, ChargerLAB teardowns, kodikion substack, usbconnectioninformation.com measured guides, HandWiki, OPPO technical paper, Reddit r/UsbCHardware / r/AskElectronics, USB-IF PD spec.
 
@@ -32,9 +32,9 @@ Exact nominal is usually quoted as **2.75 V** (≈2.7 V bucket) and **2.0 V**; t
 - **Modern USB-C MacBooks do NOT recognize the Apple divider codes** — through a USB-A→C adapter they fall back to BC 1.2 DCP and cap at **7.5 W** regardless of brick rating (measured on M1 MacBook Air with 5/10/12 W bricks, [usbconnectioninformation](https://usbconnectioninformation.com/guides/charge-macbook-with-old-apple-ipad-charger/)).
 
 ### Gotchas
-- Voltages must be stable DC, not pulsed — Apple devices sample continuously; pulsing D+/D- is interpreted as other protocols.
+- Voltages must be stable DC, not pulsed, Apple devices sample continuously; pulsing D+/D- is interpreted as other protocols.
 - 2.0 V vs 2.7 V discrimination is tight (~0.7 V apart); use the K2's 2.0 V and 2.7 V divider rails, not 3.3 V.
-- BC 1.2 DCP (D+/D- short) gives only 1.5 A to Apple devices — Apple codes are strictly better when emulated.
+- BC 1.2 DCP (D+/D- short) gives only 1.5 A to Apple devices, Apple codes are strictly better when emulated.
 
 ---
 
@@ -43,7 +43,7 @@ Exact nominal is usually quoted as **2.75 V** (≈2.7 V bucket) and **2.0 V**; t
 ### Trigger sequence
 - **Plain USB PD only.** iPhone (15+), iPad Pro/mini and Apple Silicon MacBooks negotiate charging purely over **standard USB PD on CC** — Source_Capabilities → Request → PS_RDY. No proprietary handshake is required or used for power negotiation. (Consensus across [HandWiki](https://handwiki.org/wiki/Engineering:VOOC) comparisons, [usbconnectioninformation](https://usbconnectioninformation.com/guides/charge-macbook-with-old-apple-ipad-charger/), r/UsbCHardware threads.)
 - Apple VID **0x05AC** exists in the USB-IF SVID registry ([Infineon community thread](https://community.infineon.com/t5/USB-EZ-PD-Type-C/Discover-SVIDs-Command-response-for-Power-Delivery/td-p/80097)), and Apple devices do answer Discover Identity with modal operation, but **no Apple-specific VDM is used for optimized charging** on MacBooks — charging is standard PD up to the negotiated PDO (e.g. 20 V/5 A = 100 W on M1/M2 Pro/Max via 96/140 W bricks; the 140 W brick needs an EPR 240 W cable). **[uncertain]** whether any recent Mac firmware uses 0x05AC VDMs for anything power-related; none is required to trigger charging.
-- Apple Silicon MacBook "reset": if a Mac stops charging, the documented user-level fix is an **SMC reset** (Apple Silicon: shut down, hold power 10 s, or just power-cycle — no cable magic); on the PD side the equivalent is a **hard reset / cable re-plug**, which re-runs the full PD contract. There is no secret CC-level reset sequence; treat "reset" as re-enumeration (Source_Capabilities after tTypeCSinkWaitCap or Hard_Reset).
+- Apple Silicon MacBook "reset": if a Mac stops charging, the documented user-level fix is an **SMC reset** (Apple Silicon: shut down, hold power 10 s, or just power-cycle, no cable magic); on the PD side the equivalent is a **hard reset / cable re-plug**, which re-runs the full PD contract. There is no secret CC-level reset sequence; treat "reset" as re-enumeration (Source_Capabilities after tTypeCSinkWaitCap or Hard_Reset).
 
 ### Expected response
 - Standard PD: `Source_Capabilities` → `Request(RDO)` → `Accept` → `PS_RDY`, then steady VBUS at the contracted PDO. Nothing Apple-proprietary on the wire.
@@ -70,11 +70,11 @@ Exact nominal is usually quoted as **2.75 V** (≈2.7 V bucket) and **2.0 V**; t
 - If the slave answer is wrong/absent, the adapter stays at 5 V (K2: "no response", next frame reads 0xFF).
 
 ### Gotchas
-- **Cable is part of the auth**: SVOOC high power is only granted with the original BBK high-current cable (6 A/10 A/12 A USB-A→C, or 6 A USB-C→C). With a standard 5 A cable a 120 W charger caps at 100 W. **[uncertain]** whether the check is an e-marker read or a proprietary cable-ID resistor on CC — community believes resistor/e-marker hybrid; not publicly decoded.
+- **Cable is part of the auth**: SVOOC high power is only granted with the original BBK high-current cable (6 A/10 A/12 A USB-A→C, or 6 A USB-C→C). With a standard 5 A cable a 120 W charger caps at 100 W. **[uncertain]** whether the check is an e-marker read or a proprietary cable-ID resistor on CC, community believes resistor/e-marker hybrid; not publicly decoded.
 - The D+ clock only starts after a **VBUS load pulse**; without it the charger sleeps (this is exactly the K2 "needs load" failure).
-- Frame timing is tight: arm frame start after **0.7 ms of D+ high**, listen in **15 ms slices**, commands arrive **20–30 ms after each reply**, and **D- must float (Hi-Z) while listening** — a pull-down corrupts rising bits (0x98 read as 0x88). K2 capture lessons 2026-11-02.
+- Frame timing is tight: arm frame start after **0.7 ms of D+ high**, listen in **15 ms slices**, commands arrive **20–30 ms after each reply**, and **D- must float (Hi-Z) while listening**, a pull-down corrupts rising bits (0x98 read as 0x88). K2 capture lessons 2026-11-02.
 - The standard **TLC 016-2019** defines VOOC but is paywalled — most public detail is teardown-derived; the kodikion "Deconstructing SuperVOOC" writeup exists ([kodikion.substack.com](https://kodikion.substack.com/p/deconstructing-supervooc)) but is Cloudflare-gated for scraping. **[uncertain]** details from it are not independently verified here.
-- The K2 implements only the 5 V handshake — higher levels need the authenticated phone-side exchange.
+- The K2 implements only the 5 V handshake, higher levels need the authenticated phone-side exchange.
 
 ---
 
@@ -92,9 +92,9 @@ Exact nominal is usually quoted as **2.75 V** (≈2.7 V bucket) and **2.0 V**; t
 
 ### Gotchas
 - Frames must be retried: K2 sends each AFC/FCP command **3 times, 10 ms apart, all three must succeed**; a malformed frame (wrong parity/inter-byte rule) makes the charger ignore the whole exchange.
-- **Watchdog**: SCP has a watchdog (reg 0xA2 bit 2) — if the master stops writing, the charger drops back to 5 V. Keepalive = periodic V/I writes.
+- **Watchdog**: SCP has a watchdog (reg 0xA2 bit 2), if the master stops writing, the charger drops back to 5 V. Keepalive = periodic V/I writes.
 - Reset: pulling **D+ = D- = 0 V for 500 ms** returns the charger to 5 V.
-- Huawei chargers are tolerant of the D+ 0.6 V bias being present for a long time, but AFC and FCP/SCP share the same physical layer — don't interleave.
+- Huawei chargers are tolerant of the D+ 0.6 V bias being present for a long time, but AFC and FCP/SCP share the same physical layer, don't interleave.
 
 ---
 
@@ -112,7 +112,7 @@ Exact nominal is usually quoted as **2.75 V** (≈2.7 V bucket) and **2.0 V**; t
 - Trigger = ordinary PD: request the PPS APDO with the desired voltage/current inside the advertised range.
 
 ### Gotchas
-- AFC is USB-A only; on USB-C Samsung phones use PD PPS (SFC). AFC ping timing: master ping 2570 µs, bit 162 µs — marginal timing causes silent drops.
+- AFC is USB-A only; on USB-C Samsung phones use PD PPS (SFC). AFC ping timing: master ping 2570 µs, bit 162 µs, marginal timing causes silent drops.
 - Samsung phones accept QC as a fallback on many models, but SFC proper is PPS.
 
 ---
@@ -121,14 +121,14 @@ Exact nominal is usually quoted as **2.75 V** (≈2.7 V bucket) and **2.0 V**; t
 
 ### Trigger sequence
 - **USB-C 120 W HyperCharge is plain PD PPS, gated by the cable**: the charger advertises **PPS 5–11 V @ 6 A** and **5–20 V @ 6 A** (120 W = 20 V/6 A or 11 V/6 A ≈ 66–120 W), but only offers the 6 A APDOs when the attached cable's **e-marker reports a 6 A cable** ([tinkervault HyperCharge](https://www.tinkervault.com/usb-fast-charging-protocols/hypercharge): "up to 120 W with a compatible 6 A USB-C→C cable; with a standard 5 A cable, capped at 100 W"). No proprietary PD VDM is needed for C-to-C; request the 6 A PPS APDO like any other PPS. **[uncertain]** community reports of Xiaomi-specific VDMs exist but none are required for 120 W on USB-C — the 6 A e-marker is the gate.
-- **USB-A 120 W/90 W HyperCharge is proprietary on D+/D-** and requires Xiaomi's special **6 A USB-A→C cable** (the cable carries an ID chip/resistor; a generic A→C cable gets only ~20 W even on a Samsung phone per r/UsbCHardware). The exact D+/D- encoding of the A-port protocol is **not publicly decoded** — treat as **[uncertain]**; K2-style approach would be passive sniffing of a genuine Xiaomi A-cable session.
+- **USB-A 120 W/90 W HyperCharge is proprietary on D+/D-** and requires Xiaomi's special **6 A USB-A→C cable** (the cable carries an ID chip/resistor; a generic A→C cable gets only ~20 W even on a Samsung phone per r/UsbCHardware). The exact D+/D- encoding of the A-port protocol is **not publicly decoded**, treat as **[uncertain]**; K2-style approach would be passive sniffing of a genuine Xiaomi A-cable session.
 - MiPPS / Surge Charge (33–67 W range) is PPS-based: **3.6–11 V @ 6.1 A (67 W)**, **3.6–20 V @ 4–4.5 A (90 W A-port)** ([tinkervault](https://www.tinkervault.com/usb-fast-charging-protocols/hypercharge)).
 
 ### Expected response
 - 120 W Xiaomi C charger + 6 A cable + Xiaomi phone: PD contract on **20 V/6 A (PPS 5–20 V 6 A)** reaching ~117–120 W at the wall. Non-Xiaomi phone on same charger: standard PD/PPS only (no 6 A unless cable allows; phone limits anyway).
 
 ### Gotchas
-- The **6 A e-marker is mandatory**: spoofing 6 A without a 6 A cable risks overheating connectors — the source deliberately limits current to the cable rating. This is a source-side check the K2 must respect when *spoofing*.
+- The **6 A e-marker is mandatory**: spoofing 6 A without a 6 A cable risks overheating connectors, the source deliberately limits current to the cable rating. This is a source-side check the K2 must respect when *spoofing*.
 - 210 W HyperCharge (Redmi Note 12 Discovery) uses 5 V/… high-current + proprietary; **[uncertain]** public trigger details.
 
 ---
@@ -146,5 +146,5 @@ Exact nominal is usually quoted as **2.75 V** (≈2.7 V bucket) and **2.0 V**; t
 2. **VOOC needs a VBUS load pulse to wake the charger clock**; QC/AFC/FCP/SCP need the **D+ 0.6 V HVDCP entry** first. Wrong preamble = charger stays at 5 V.
 3. **Timeouts/retries**: AFC/FCP/SCP commands are sent 3× with 10 ms spacing and all must ACK (K2 firmware behavior); VOOC sessions time out in seconds if the slave stops answering ("no response" on 0xFF).
 4. **Keepalives**: SCP watchdog (reg 0xA2) drops the charger to 5 V if writes stop; VOOC needs continuous frame answers; PD needs periodic PD traffic or the source may hard-reset.
-5. **Reset**: D+/D- = 0 V for 500 ms resets HVDCP/AFC/FCP/SCP chargers to 5 V; PD reset = Hard_Reset or re-plug. Apple Silicon Mac "reset" = SMC/power cycle, i.e. plain re-enumeration — no proprietary CC sequence.
-6. **Voltage-bucket ambiguity**: 0.6 V on D+ is shared by HVDCP/QC/AFC/FCP/SCP — always verify the *response* (bus voltage change or slave ping), not just the line state, before claiming a protocol (K2 classifier does exactly this).
+5. **Reset**: D+/D- = 0 V for 500 ms resets HVDCP/AFC/FCP/SCP chargers to 5 V; PD reset = Hard_Reset or re-plug. Apple Silicon Mac "reset" = SMC/power cycle, i.e. plain re-enumeration, no proprietary CC sequence.
+6. **Voltage-bucket ambiguity**: 0.6 V on D+ is shared by HVDCP/QC/AFC/FCP/SCP, always verify the *response* (bus voltage change or slave ping), not just the line state, before claiming a protocol (K2 classifier does exactly this).

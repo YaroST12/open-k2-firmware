@@ -26,7 +26,7 @@ Every number carries its source:
 | `[PDSPEC] save end: 9 passes, worst 58.8 ms` | [cyc] (stage meter) | the whole pass, erase included |
 | `bbpersist` pass 80 ms, ring maintenance erase ~70 ms | [cyc] | one erase + the pass's other work |
 
-**Superseded 2026-12-12** (cycle counter, `runs/2026-12-12-io/combined`): an erase is 42-49 ms, a half-word program 9.7 us
+**Superseded 2026-12-12** (cycle counter): an erase is 42-49 ms, a half-word program 9.7 us
 (a word program 9.3 us), and one card write (`[FS] write card 58 ms erases=1 bytes=1208`, now on the save clock that counts
 erases) is a 49 ms erase, about 6 ms of programs and about 3 ms of everything else. The all-in figures below came from older
 firmware on the erase-blind clock.
@@ -215,7 +215,7 @@ Axes: **stall** = worst single main-loop stall (the PD answer window is ~25 ms),
 | B | Pre-erase free blocks when idle, skip the erase of a block this boot's own erase blanked | data passes: erase (50-70 ms) -> one window (13-26 ms); 66-95 % of save erases gone | -erases x 50-70 ms | - | low-medium | ~12 B .bss bitmap, ~400 B text |
 | C | Interrupts on while a bank-2 erase/program waits (PRIMASK only around the start) | none for the loop; ISRs, SysTick, load timeout and INT_N stamps stay on time | - | - | medium (RWW unverified) | ~0 B |
 
-C on the K2 (2026-12-12, `runs/2026-12-12-io/combined/io-measure.json`): no gain. With `irq both` the bench erase (bank 2)
+C on the K2 (2026-12-12): no gain. With `irq both` the bench erase (bank 2)
 still lost 38-43 ms of SysTick. `erase_us/1000 - lost_ms` is 2 on all ten runs against 1 masked: one interrupt entered and
 stalled until the erase ended, then the re-pended tick. Fetches from bank 1, the zero-wait window included, stall while bank
 2 erases, so D (serve PD from a bank-1 loop) would stall the same way. Only code and vectors in RAM would run.
@@ -338,7 +338,7 @@ The bank table came from `tools/stack_depth.py`'s `Graph` over `build/cg` and `a
 
 ### Device steps (coordinator)
 
-Start the stream recorder first; same setup as `runs/2026-12-12-io/m0-m5.txt`.
+Start the stream recorder first; same setup as the 2026-12-12 m0-m5 measurements.
 
 1. **M1**: `debug flash reset`, then let one save happen (save a card, or M2's scrub if the user agrees), then
    `k2_remote.py --json debug lcd`: `erase_ms / erases` is one erase, `prog_ms * 1000 / prog_hw` one half-word all-in,
@@ -412,14 +412,13 @@ runs before the app on every reset and zeroes 0x2000013C-0x2000065F, which cover
 reads `sr=0`, whatever the reset: 664 `K2B1` lines in `runs/` (525 software resets, 72 watchdog, 67 power-on), none
 above 0. Two of them:
 
-- Warm: `runs/2026-12-11-shapefix-hw/stream/timeline.txt:7179`: `fw=1.4.2-520-c3902301 ... rf=14000000 w=1 ... sr=0 bp=12:1`.
-- Dark: `runs/cuktech-mi6a/deep1/stream/timeline.txt:28968`: `fw=1.0.2-168-8090d079 ... vb=0 rf=C000000 w=0 ri=0 sr=0 bp=3:1`
+- Warm (2026-12-11 stream timeline): `fw=1.4.2-520-c3902301 ... rf=14000000 w=1 ... sr=0 bp=12:1`.
+- Dark (CUKTECH 6 A run stream timeline): `fw=1.0.2-168-8090d079 ... vb=0 rf=C000000 w=0 ri=0 sr=0 bp=3:1`
   (power-on flag set, backup session kept: a short dark).
 
-The 2026-11-11 figure "0 of 32 after a 1 s dark" (commit 7c035f66, `runs/2026-11-11-iq4-bridge`, a directory no longer in
-`runs/`) was the same zeroing, not decay.
+The 2026-11-11 figure "0 of 32 after a 1 s dark" (commit 7c035f66) was the same zeroing, not decay.
 
-**Measured 2026-12-12** (1.4.2-658-4d012861, `.noinit` moved to 0x20012C70, `runs/2026-12-12-io/dark/A.txt`): a warm
+**Measured 2026-12-12** (1.4.2-658-4d012861, `.noinit` moved to 0x20012C70): a warm
 reboot reads `sr=32`, so the probe works. Then every cable was pulled for about 0.5 s and the PC cable put back. The boot
 read `rf=C000000 w=0 ... sr=0 bp=13:1`: a cold reset, all 32 SRAM words lost, and the backup-register session kept.
 SRAM does not ride out even a short dark; the backup registers do.
@@ -448,7 +447,7 @@ erase and 9.7 us per half-word (flash only: the CPU around it is not in the mode
 | **Inside the run** | **17** | **15,157** | **0.91 s** | the Black Box adds 0 erases and 290 half-words |
 
 The 3.6 s this table gave before 2026-12-12 came from the old 0.2 ms a half-word, about 20 times the measured program time.
-The device does more than the model: the arm logged `[TEST] journal armed in 336 ms` (2026-12-12, `runs/2026-12-12-io/combined`)
+The device does more than the model: the arm logged `[TEST] journal armed in 336 ms` (2026-12-12)
 against 155 ms of flash, so about 180 ms of the arm is CPU (being split on the K2).
 
 ### Options
@@ -578,7 +577,7 @@ which is never a free block, so B cannot take it.
     unused). Of the 13 left, 12 erase a block that was in the tree before the call: a metadata pair's other block,
     compacted. B cannot take those. One erases a free block freed during the run itself; no pre-erase runs during a test.
     The expectation above was wrong.
-  - **Card saves are the case B covers.** One card write on the K2 (2026-12-12, `runs/2026-12-12-io/combined`) is
+  - **Card saves are the case B covers.** One card write on the K2 (2026-12-12) is
     `[FS] write card 58 ms erases=1 bytes=1208`: a 49 ms erase, about 6 ms of programs (604 half-words at 9.7 us), and about
     3 ms of CPU. Its one erase is the new data block, which B pre-erases.
 - **Staging ring:** with B in, folding the ring's records into `/jr` at idle (section 10, option 3) costs programs only.

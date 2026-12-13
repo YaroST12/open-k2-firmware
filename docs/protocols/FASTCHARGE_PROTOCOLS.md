@@ -139,7 +139,7 @@ What an active engine needs (not done, needs an unplugged-phone test):
 
 ### OnePlus 15 + OnePlus 120 W, USB-A port, inline capture (2026-11-11)
 
-Source: `runs/2026-11-11-op15-svooc/cap1.edges` (81,980 D+/D- edges over 95 s, 0 overruns, recorded passively with
+Source: a local capture, `cap1.edges` (81,980 D+/D- edges over 95 s, 0 overruns, recorded passively with
 `tools/sniff_stream.py`; the phone at ~85 % plugged in twice, the brick's own A-to-C cable, K2 inline: charger on the
 bottom port, phone on the top plug), `power.tsv` (VBUS, current and line levels every ~0.4 s). Committed slices:
 `tests/fixtures/op15_svooc_entry.edges` (0-17.5 s, entry and handshake) and `op15_svooc_replug.edges` (57.5-63.6 s,

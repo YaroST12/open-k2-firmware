@@ -3,8 +3,7 @@
 > **Status:** applied: the K2 runs the 0x2717 auth chain (the charger test's "Mi" rows). Open: verification on the
 > CUKTECH 10 with its 6 A cable (ROADMAP "Next up").
 
-Research date: 2026-11-07. Source: https://github.com/micode/xiaomi_kernel_opensource, shallow sparse clones under
-`runs/xiaomi-kernel/` (gitignored):
+Research date: 2026-11-07. Source: https://github.com/micode/xiaomi_kernel_opensource, shallow sparse clones:
 
 | branch | phone | SoC | commit |
 |---|---|---|---|
@@ -260,7 +259,7 @@ The chain itself is consistent with Xiaomi's protocol.
 
 ## 7. Test plan: K2 against the Xiaomi 20K bank
 
-Put all artefacts in `runs/xiaomi20k-5a/`.
+Put all artefacts in `runs/<topic>/`.
 
 1. **Baseline caps, no auth relevance.** Use a plain C-to-C cable and `--units pd`. Record PDOs and confirm the known
    list: PPS 11 V 3 A, PPS 20 V 2 A.

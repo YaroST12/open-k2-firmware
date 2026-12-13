@@ -110,7 +110,7 @@ EPR mode: tests/test_pd_sink_replies.cpp.
 | Legacy (PD-silent) charger-test units, passive boot | no GoodCRC, no answers: the source hears nothing, so nothing is owed | same gate (`g_legacy_only`, Auto-CRC off) |
 | Get_Sink_Cap_Extended mode Silent / Not_Supported (lab, `k2_remote pd-reread --sink-cap-ext`) | that one answer withheld or refused | pd_sink.cpp:1078, test_lab_modes_keep_their_own_answers |
 | PD Spec Check keep-alive silence | our PPS / EPR keep-alive held back (not a reply) | `Sink::silence_keepalive` |
-| PD Stress | deliberately aggressive requests; its own journal writes (src/pdstress/journal_hw.cpp) are not gated and stall replies (10.1 to 11.6 ms Source_Capabilities -> Request after its Soft_Resets, 7 on record in runs/2026-11-11-integ-hw/pd-stress) | the tool's own budget |
+| PD Stress | deliberately aggressive requests; its own journal writes (src/pdstress/journal_hw.cpp) are not gated and stall replies (10.1 to 11.6 ms Source_Capabilities -> Request after its Soft_Resets, 7 recorded on 2026-11-11) | the tool's own budget |
 | Device twin | Get_Sink_Cap and EPR_Get_Sink_Cap carry the twin's PDOs | `set_sink_cap_override`, src/twin/twin_hw.cpp |
 | Xiaomi chain (unstructured 0x2717), armed Apple readout (0x05AC) | the script owns the reply | pd_sink.cpp:1407, 1445 |
 
@@ -157,7 +157,7 @@ read-while-write (the app in one bank) or a write split into sub-10 ms pieces wo
 
 ```
 python3 tools/k2_stream.py replies runs/NAME                  # one k2_stream session folder
-python3 tools/pd_reply_audit.py runs/A runs/B/trace.jsonl     # several; --files LIST, --limit-ms N, --ignore TEXT, --json
+python3 tools/pd_reply_audit.py <run dir A> <run dir B>/trace.jsonl     # several; --files LIST, --limit-ms N, --ignore TEXT, --json
 ```
 
 Per message: replies owed, given, min / median / max latency (frame stamp to the reply's TX_START), and MISSING / WRONG / LATE

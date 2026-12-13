@@ -353,7 +353,7 @@ python3 tools/loop_survey.py                      # home detail chargertest line
 python3 tools/loop_survey.py --dwell 20 --pages home,detail
 ```
 
-- Output goes to `runs/loop-survey/<git>/survey.json` and `report.md`.
+- Output goes to `runs/<topic>/<git>/survey.json` and `report.md`.
 - A mid-run reboot (uptime against the wall clock) fails the run, with a note.
 - For a single reading: `python3 tools/k2_remote.py --json debug loop --page 1 [--reset]`.
 

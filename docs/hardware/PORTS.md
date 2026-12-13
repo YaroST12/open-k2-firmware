@@ -4,7 +4,7 @@ What each of the K2's USB-C connections (top plug, bottom receptacle, left PC po
 firmware. Written 2026-11-05.
 
 Sources: our firmware (`src/pd/emk_spoof.cpp`, `src/drivers/fusb302.cpp`, `include/k2/drivers/pins.hpp`), hardware runs
-2026-11-04/05 (`docs/features/CHARGER_QUIRKS.md`; top-port evidence is the local run recording `runs/emk-top/`, which is not in the repository).
+2026-11-04/05 (`docs/features/CHARGER_QUIRKS.md`).
 
 The per-combination ground truth (power, partners, cables, orientation, with a status per row) is
 [`CONNECTION_MATRIX.md`](../features/CONNECTION_MATRIX.md); where this page disagrees with it, the matrix wins.
@@ -17,14 +17,12 @@ no direct witness.
 Verdict: PC13 puts an Ra of about 1 kOhm on CC1 (cc1 about 322 mV with the charger waiting and the K2
 passive, as a real cable's Ra). With it high before Rd appears on CC2 alone, a source sees a sink plus a
 powered cable, sends SOP' Discover Identity, and the armed e-marker spoof answers on the Rd line
-[measured 2026-11-06, local run recording `runs/emk-ra/`].
+[measured 2026-11-06].
 - Recipe (Ra mode: `fusb302::ra_set(true)`, then `rd_for_run(true)`): PC13 high, then Rd on CC2 only; the
   e-marker scan is skipped (VCONN would fight the Ra); spoof armed; the VCONN switches never close. Ra
   survives the units' detach/attach cycles until the run ends. `k2_remote pd-reread --ra on|off` is the
   manual route. Refused with a sink inline, in a contract (the K2's own self-hold contract of a pinned Rd does not count; `fusb302::ra_refusal()` names the reason and `emkra::refuse_footer` words it), while busy, with a boot pin that reaches CC1 (OK key) or VCONN applied. A PLUS pin (Rd on CC2 alone) is the very Rd this mode presents, so a charger-powered run may spoof; the Ra guard cannot judge a PLUS boot (PLUS pulls CC2 down, the lines never both read Rp) and assumes a direct receptacle charger on the top plug. Caveat: a charger that reads the cable at its attach (`cable-look-at-attach`) never sees an Ra raised by a K2 that boots from its VBUS, so on a PLUS boot the spoof reaches only a charger that looks later, unless the charger test plans a re-attach (the Rd drops for 30 ms with the Ra kept, the K2 dies in the VBUS dark and the comeback boot answers the charger's fresh attach; `/rd.rec`, `k2/core/rd_comeback.hpp`). `k2_remote pd-reread --pin N` / `--relook` / `--rd-glitch MS` are the lab ops for measuring this.
-- Evidence: Baseus 140 W run with the spoof armed passes "EPR fixed: 28 V, all pass" (28.28 V measured,
-  `runs/emk-ra/c3/ct.txt`); the same trigger on the bottom/passive path negotiates 28 V 5 A
-  (`runs/emk-ra/b/run4.txt`).
+- Evidence: Baseus 140 W run with the spoof armed passes "EPR fixed: 28 V, all pass" (28.28 V measured); the same trigger on the bottom/passive path negotiates 28 V 5 A.
 - UI, one identity list in the wizard's Cable step (step 3 of 5): rows Next, OFF, the four captured built-ins
   below (their chip labels), then one row per saved clone in the e-marker library. The built-ins are always
   there, even with an empty library. The chosen row wears the "USE" pill; OK on a row only selects it, nothing is
@@ -110,7 +108,7 @@ Routes considered at the time:
 1. Bottom port, CUKTECH + a cable known to have no e-marker, spoof armed. This settles the unlogged
    2026-11-04 "CUKTECH sent SOP', spoof answered" report and proves the spoof end to end.
 2. TRIED 2026-11-05, no route: the keys cannot present Ra. Baseus on the top plug, K2 passive, polled
-   with raw ADC and VBUS (`runs/epr/buttons/hold2.tsv`) [measured]: at rest cc1 = cc2 = about 3.2 V (the
+   with raw ADC and VBUS [measured]: at rest cc1 = cc2 = about 3.2 V (the
    3 A Rp). PLUS held about 5 s: CC2 steady 1.72 V, CC1 unchanged at 3.2 V, about 5.2 kOhm against the
    3 A Rp (330 uA), i.e. an Rd. The Baseus took it as a sink and raised VBUS to 5.12 V with no load, and
    fell back on release. OK held: no change on either net (minimum 3199 / 3200 mV). The earlier
@@ -122,9 +120,9 @@ Routes considered at the time:
 
 ## Connector gender
 
-- **Top port: captive male USB-C plug** on the K2's own lead — the charger plugs into it directly, no
+- **Top port: captive male USB-C plug** on the K2's own lead, the charger plugs into it directly, no
   intermediate cable. The "cable e-marker" the charger sees is whatever chip is in that captive plug.
-- **Bottom port: female USB-C receptacle** — takes any cable; the charger sees that cable's e-marker.
+- **Bottom port: female USB-C receptacle**, takes any cable; the charger sees that cable's e-marker.
 
 The spoof rule below therefore applies with the captive top plug as the "cable" on the top port.
 
@@ -140,7 +138,7 @@ Both USB-C ports are **electrically identical** from firmware's point of view:
   about 3.2 V each (Baseus 3208 mV, CUKTECH saturated at the 3.3 V ADC limit) [measured].
 - **The FUSB302B's VBUSOK comparator does not see the bottom receptacle's VBUS** [measured 2026-11-11, NOVOO RG100 on
   the bottom receptacle, K2 sink contracts at 5.10 V and 19.96 V]: STATUS0 stayed 0x23 / 0x33 (COMP, BC_LVL) and the trace
-  logged no VBUSOK change, while the power monitor read the full voltage (`runs/2026-11-11-novoo-alone/b6-vbusok/`).
+  logged no VBUSOK change, while the power monitor read the full voltage.
   The chip's VBUS pin is not wired to this port's VBUS (top plug not checked). The power monitor is the only VBUS source
   of truth; VBUSOK stays an extra "VBUS present" sign in the CC and Ra probes (`cc_probe.hpp` `vbus_abort`), where a
   0 only removes one refusal reason, never adds one.
@@ -203,7 +201,7 @@ plug-in, Hard Reset (`pd reset`), Get_Caps reread (`pd-reread`), `debug detach`/
 `debug cc-matrix` CC pulses (both orientations, 0.3-1.5 s low), and a full QC2+QC3 run. Result every time:
 spoof requests=0, replies=0. **That run was blind** (ENSOP1 off under Auto-CRC), so it does not show the
 charger stayed silent; the post-fix runs above do. Its caps list of 6 PDOs (5/9/12/15/20 V 3 A + PPS
-3.3-11 V 3 A) means **no EPR PDOs in the SPR capability list** — the old wording "no EPR" was wrong: the
+3.3-11 V 3 A) means **no EPR PDOs in the SPR capability list**, the old wording "no EPR" was wrong: the
 charger sets the EPR bit in PDO1 and offers EPR (28 V 5 A, PDO8) over a path where it is satisfied about the
 cable (`docs/features/CHARGER_QUIRKS.md`, Baseus 140W). 28 V is reached when the charger accepts the cable
 check; with the captive plug it answers Enter_Failed data 2. QC2/QC3 over D+/D- pass at 5/9/12 V and do
@@ -404,7 +402,7 @@ source, file:line given), **[measured]** (a hardware number from the 2026-11-11 
 
 ## Known port-specific quirk
 
-- The **PLUS button (PA13) is galvanically coupled to the CC2 net** — presses pull CC2 toward 0 V
+- The **PLUS button (PA13) is galvanically coupled to the CC2 net**, presses pull CC2 toward 0 V
   (hard low unplugged, ~480-660 mV sag with a charger attached). Runtime firmware has no PLUS-to-CC
   logic; CC2 readings glitch on every PLUS press (details + measurements: `docs/features/CHARGER_QUIRKS.md`,
   "PLUS key is coupled to CC2"). CC1 is unaffected.
@@ -413,9 +411,9 @@ source, file:line given), **[measured]** (a hardware number from the 2026-11-11 
 
 - **`PB13` must stay low (`OutPp50`)**: driving `PB13` high at boot biases `D+`, `D-`, `CC1`, and `CC2` up to ~1.71–1.99 V (`dp`/`dm`/`cc1`/`cc2`), triggering false `active_cc=1`, false `wake-sniff`, and probe refusals (`emarker probe`, `cc-probe`, pull-down probe) with no e-marker read benefit.
 - **`PB15` high + `PC14`/`PC15` `Mode::Analog` standalone VCONN boost**: during standalone (`!attached`) VCONN e-marker scans, driving `PB15` high (`OutPp50`) and floating `PC14`/`PC15` (`Mode::Analog`) prevents the 3.3 V push-pull drivers from clamping the CC switch gates, raising measured VCONN by `+405 mV` (`VCONN_CC2` `2.64 V -> 3.04 V` (`cc2_raw=3775`), `VCONN_CC1` `2.87 V -> 3.28 V` (`cc1_raw=4067`)). Driving `PC14`/`PC15` push-pull low disconnects the FUSB302 from CC and causes `SOP' RETRYFAIL`.
-- **The `PB15` boost on an attached read does nothing** (2026-12-07, build `92f711a9` with the boost forced on for `plan.attached`, Baseus 140W + `CONVPOWER` 240W cable, K2 on HID, `pd attach 5000`): `sw0=0x1A` (VCONN on CC1, Rd on CC2) still got `SOP' RETRYFAIL` on all 3 variants, the same as without it; the CC cycle then read the cable as before. Evidence `runs/emk-boost/`. The boost stays standalone only.
+- **The `PB15` boost on an attached read does nothing** (2026-12-07, build `92f711a9` with the boost forced on for `plan.attached`, Baseus 140W + `CONVPOWER` 240W cable, K2 on HID, `pd attach 5000`): `sw0=0x1A` (VCONN on CC1, Rd on CC2) still got `SOP' RETRYFAIL` on all 3 variants, the same as without it; the CC cycle then read the cable as before. The boost stays standalone only.
 - **`systick::delay_ms()` cause**: `delay_us()` (0x08054584, wait-state flash) is a 60-iterations-per-us nop loop, and `delay_ms()` runs `usb::service()` and two hooks after every 1000 us. The earlier measurement was `delay_ms(1)` ~2.7 ms (2026-11-13, `fusb302.cpp` inline TX wait). Not a regression: `delay_us` was never in the zero-wait block.
-- **Standalone `Ra`-on-`CC2` `SOP' RETRYFAIL` checks**: on `CONVPOWER` (`315C:0000`) 240W, `ra-probe` (`0x44`/`0x88`) measured `cc1_st0=0x23 cc2_st0=0x01` (`Ra` on `CC2`) with the cable plugged in vs `0x23/0x23` unplugged (confirming `Ra` is the cable, not a board load). Ruled out on hardware: `SWITCHES0=0x65` (`PU_EN1|PDWN1`, `180 uA`), `PC14`/`PC15` push-pull low, `PB13` high, and `POWER=0x07` / `CONTROL3=0x06` / `CONTROL1=0x03` / `RESET=0x03` — all still returned `SOP' RETRYFAIL` standalone (requires scope/logic-analyzer capture on `CC1`/`CC2`).
+- **Standalone `Ra`-on-`CC2` `SOP' RETRYFAIL` checks**: on `CONVPOWER` (`315C:0000`) 240W, `ra-probe` (`0x44`/`0x88`) measured `cc1_st0=0x23 cc2_st0=0x01` (`Ra` on `CC2`) with the cable plugged in vs `0x23/0x23` unplugged (confirming `Ra` is the cable, not a board load). Ruled out on hardware: `SWITCHES0=0x65` (`PU_EN1|PDWN1`, `180 uA`), `PC14`/`PC15` push-pull low, `PB13` high, and `POWER=0x07` / `CONTROL3=0x06` / `CONTROL1=0x03` / `RESET=0x03`, all still returned `SOP' RETRYFAIL` standalone (requires scope/logic-analyzer capture on `CC1`/`CC2`).
 - **`systick::delay_ms()` vs `systick::millis()` timing**: blocking `systick::delay_ms()` runs ~5.25x longer than nominal (`delay_ms(300)` held CC open for ~1.58 s real time). `fusb302::cc_open()` now times the open window with `systick::millis()` on target builds.
 - **Baseus 140W (`Rp = 3.0 A`, `vOPEN = 2.60 V`) detach thresholds (`131cff7b`)**:
   - `rd_glitch` (`SWITCHES0 = 0`, `PC14`/`PC15` closed) at `30 ms`, `60 ms`, and `150 ms`: VBUS remained `4996..5003 mV` (`0 ms` below 4 V), no detach.

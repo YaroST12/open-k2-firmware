@@ -72,13 +72,13 @@ are not equally removable:
 - Forensics:
   - Every Black Box finding in CHARGER_QUIRKS and ROADMAP (hard-reset-on-late-request, epr-entry, avs-after-skedb,
     budget-reannounce-mid-run, the PD Stress soft-reset unplug, and others) came from a live-ring dump or a RAM capture
-    read while the K2 was up (runs/*/bb*.txt, runs/ct-dialog/captures*.txt, runs/kowsi/capture_*.txt).
+    read while the K2 was up (local run folders).
   - No identifiable finding used a flash-reloaded capture. A reloaded slot has `at_ms = 0`, so reloaded slots in one
-    listing share one `age_ms`. Of the 11 capture listings in runs/, only fh22-final/s1/bb_captures.json shows it (two
-    `vbus_dip` at 36960 ms). The FH22 record in CHARGER_QUIRKS cites the ring dump from that folder, not those
-    captures. The one boot line with stored entries (`[BBSTORE] ring=1 entries=15`, runs/2026-12-10-recorder-hw) is a
+    listing share one `age_ms`. Of the 11 local capture listings, only the FH22 final run's `bb_captures.json` shows it (two
+    `vbus_dip` at 36960 ms). The FH22 record in CHARGER_QUIRKS cites the ring dump from that run, not those
+    captures. The one boot line with stored entries (`[BBSTORE] ring=1 entries=15`, 2026-12-10 recorder run) is a
     feature check.
-  - The self-powered VBUS-loss study (runs/2026-11-09-vbus-loss/analysis.md) found that persistence cannot cover the
+  - The self-powered VBUS-loss study (2026-11-09) found that persistence cannot cover the
     case it would matter for. A save needs the 500 ms post window, then 300 ms of quiet, and a held run defers
     `VbusDip` to the run's end. A self-powered K2 dies first.
   - Remote tools cannot even tell a reloaded capture apart: the cap list has no stored flag, and its age reads as

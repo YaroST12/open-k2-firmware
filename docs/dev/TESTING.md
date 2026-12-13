@@ -113,8 +113,7 @@ the last round, checked inside DMA waits and after every stream call (`lcd::Serv
 
 **Calibration.**
 
-- The CPU share per pixel was fitted to the Home repaint at the VBUS rise of the 421.4 s attach in
-  `runs/2026-11-11-late-attach/cycles`.
+- The CPU share per pixel was fitted to the Home repaint at the VBUS rise of the 421.4 s attach (recorded 2026-11-11).
 - The model gives 151.1 ms.
 - The recording bounds that repaint to between about 132 ms and 152.5 ms. The bounds come from the frames the K2 did
   and did not hear around it.
@@ -184,14 +183,14 @@ Model parameters. All are inferred; the hardware row says where a number comes f
 | reset to `boot()` | 1 ms | |
 | ADC first readings | 15 ms after the life's first `adc::init` | the first DMA ring |
 | Backup registers across a dark | kept up to `bpr_hold_ms` = 5000 ms (the dark is counted from the brown-out to the next reset), zeros beyond; `hr-session` variants set 0 to lose them | hardware: kept over a 1 s dark, lost after a minutes-long unplug; the actual limit is unmeasured |
-| SRAM (`.noinit`) across a dark | lost (`sram_kept` switch, off) | hardware: 0 of 32 probe words after a 0.5 s power cut (`runs/2026-12-12-io/dark`, `.noinit` above the bootloader's zeroed range); the 2026-11-11 figure came from a probe inside that range |
+| SRAM (`.noinit`) across a dark | lost (`sram_kept` switch, off) | hardware: 0 of 32 probe words after a 0.5 s power cut (2026-12-12, `.noinit` above the bootloader's zeroed range); the 2026-11-11 figure came from a probe inside that range |
 | Rd on the charger's line | the chip's PDWN bits (switch closed only while a life runs), the PLUS key on CC2 while held (~5.2 kΩ, CONNECTION_MATRIX), the HID port's Rd (loop variants) | |
 | charger tCCDebounce | 150 ms Rd → VBUS on | |
 | charger tPDDebounce | 15 ms without Rd → detach, VBUS off (counted from vSafe5V) | |
 | VBUS slew | +250 mV/ms on, −20 mV/ms off (the K2 as load) | CHARGER_QUIRKS: 0 V ~300 ms after a cut |
 | caps | first 100 ms after vSafe5V, every 150 ms, 50 times | |
 | tSenderResponse | 27 ms, else Hard Reset | |
-| Accept / PS_RDY | 6 ms / 90 ms after the Request | `runs/selfpwr-drop/e8`: 5.9 ms, 90.1 ms |
+| Accept / PS_RDY | 6 ms / 90 ms after the Request | measured 2026-11-09, self-powered CUKTECH 120 W re-attach: 5.9 ms, 90.1 ms |
 | Hard Reset | VBUS off 800 ms, back without a CC check | |
 | K2 TX | TXSENT 1.2 ms after TX_START if the charger hears it, else RETRYFAIL at 4 ms | |
 
