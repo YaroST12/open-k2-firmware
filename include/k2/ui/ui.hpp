@@ -308,6 +308,11 @@ public:
     // `ext`: a Deep card's block (report_card::deep, outside share_buffer()), packed into its link.
     bool open_share(qrshare::Type type, std::uint8_t schema, std::string_view title, std::size_t len, uint32_t now_ms,
                     std::span<const std::uint8_t> ext = {}, std::span<const std::uint8_t> steps_blk = {});
+    // open_share() in two halves for an opener whose `ext` / `steps_blk` sit in the scratch arena: stage_share() under its lease
+    // (the only reader of both), show_share() after the lease is dropped (it packs and paints, which lease the arena themselves).
+    void stage_share(qrshare::Type type, std::uint8_t schema, std::string_view title, std::size_t len,
+                     std::span<const std::uint8_t> ext = {}, std::span<const std::uint8_t> steps_blk = {});
+    bool show_share(std::size_t len, uint32_t now_ms);
     // The open Share view (host tests); it exists only while Menu::Share is on the stack.
     const SharePage &share() const { return *find<SharePage>(Menu::Share); }
     // The open QR scan-test page (host tests); it exists only while Menu::QrTest is on the stack.

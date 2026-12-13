@@ -3546,17 +3546,22 @@ void ChargerTestPage::share_card() {
     report_card::Card card;
     if (!report_card::hw::get(s_.card_no_, card)) return;
     const std::size_t len = qrshare::records::card(card, ctx_.ui->share_buffer());
-    const auto ext = report_card::hw::ext(s_.card_no_);
-    // The steps block rides along when the scratch arena is free; one open_share call either way (the lease spans it).
-    std::span<const std::uint8_t> blk;
-    const bool lease = !s_.runner_.steps().empty() && !scratch::held();
-    if (lease) {
-        scratch::acquire(K2_P("ct.share"));
-        const std::span<std::uint8_t> sbuf(scratch::arena(), report_card::steps::kMaxBlob);
-        blk = sbuf.first(report_card::steps::encode(s_.runner_.steps(), sbuf));
+    const char *const title = s_.card_name_[0] ? s_.card_name_ : "Card";
+    if (scratch::held()) {   // no Deep block nor steps without the arena: the plain card, as before
+        ctx_.ui->open_share(qrshare::Type::Card, qrshare::kSchemaCard, title, len, ctx_.now);
+        return;
     }
-    ctx_.ui->open_share(qrshare::Type::Card, qrshare::kSchemaCard, s_.card_name_[0] ? s_.card_name_ : "Card", len, ctx_.now, ext, blk);
-    if (lease) scratch::release();
+    {   // one lease: the Deep block (at kExtOff) and the steps blob (arena start), read only by stage_share()
+        const scratch::Lease lease(K2_P("ct.share"));
+        const auto ext = report_card::hw::ext(s_.card_no_);
+        std::span<const std::uint8_t> blk;
+        if (!s_.runner_.steps().empty()) {
+            const std::span<std::uint8_t> sbuf(scratch::arena(), report_card::steps::kMaxBlob);
+            blk = sbuf.first(report_card::steps::encode(s_.runner_.steps(), sbuf));
+        }
+        ctx_.ui->stage_share(qrshare::Type::Card, qrshare::kSchemaCard, title, len, ext, blk);
+    }
+    ctx_.ui->show_share(len, ctx_.now);
 }
 
 void ChargerTestPage::draw_static() {

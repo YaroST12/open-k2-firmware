@@ -311,6 +311,13 @@ std::string_view cards_note_label(NoteKind k) {
 }
 
 namespace {
+// The card's Xiaomi section, parsed from its Deep block under a lease of its own (the block lives in the arena at kExtOff);
+// a held arena reads as no section, as the card reads do.
+rc::deep::MiSection read_card_mi(std::uint16_t card_no) {
+    if (scratch::held()) return rc::deep::read_mi({});
+    const scratch::Lease lease(K2_P("card.mi"));
+    return rc::deep::read_mi(rc::hw::ext(card_no));
+}
 bool mi_done(const rc::deep::MiSection &m) { return m.chain == mi_unlock::kCodeVerified || m.chain == mi_unlock::kCodeFinished; }
 kit::Verdict mi_mode_verdict(const rc::deep::MiMode &m) {
     const auto v = static_cast<charger_test::Verdict>(m.verdict);
@@ -727,7 +734,7 @@ void CardsPage::load_cur() {
     }
     grid_no_ = cur_no_;
     cur_has_spec_ = rc::hw::has_spec(cur_.card_no);
-    mi_ = rc::deep::read_mi(rc::hw::ext(cur_.card_no));
+    mi_ = read_card_mi(cur_.card_no);
     steps_clobbered_ = false;
     spec_no_ = 0;
     rows_ok_ = false;   // steps_ holds the list's row records until now
@@ -752,16 +759,21 @@ void CardsPage::share_cur() {
     StrBuf<32> title;
     cards_title_text(cur_, title);
     const std::size_t len = qrshare::records::card(cur_, ctx_.ui->share_buffer());
-    const auto ext = rc::hw::ext(cur_.card_no);
-    if (steps_n_ > 0 && !scratch::held()) {
-        const scratch::Lease lease(K2_P("card.share"));
-        static_assert(rc::steps::kMaxBlob <= scratch::kSize, "steps blob fits scratch arena");
-        const std::span<std::uint8_t> sbuf(scratch::arena(), rc::steps::kMaxBlob);
-        const std::size_t sn = rc::steps::encode(std::span<const charger_test::Step>(steps_.data(), steps_n_), sbuf);
-        ctx_.ui->open_share(qrshare::Type::Card, qrshare::kSchemaCard, title.view(), len, ctx_.now, ext, sbuf.first(sn));
+    if (scratch::held()) {   // no Deep block nor steps without the arena: the plain card, as before
+        ctx_.ui->open_share(qrshare::Type::Card, qrshare::kSchemaCard, title.view(), len, ctx_.now);
         return;
     }
-    ctx_.ui->open_share(qrshare::Type::Card, qrshare::kSchemaCard, title.view(), len, ctx_.now, ext);
+    {   // one lease: the Deep block (at kExtOff) and the steps blob (arena start), read only by stage_share()
+        const scratch::Lease lease(K2_P("card.share"));
+        const auto ext = rc::hw::ext(cur_.card_no);
+        std::span<const std::uint8_t> blk;
+        if (steps_n_ > 0) {
+            const std::span<std::uint8_t> sbuf(scratch::arena(), rc::steps::kMaxBlob);
+            blk = sbuf.first(rc::steps::encode(std::span<const charger_test::Step>(steps_.data(), steps_n_), sbuf));
+        }
+        ctx_.ui->stage_share(qrshare::Type::Card, qrshare::kSchemaCard, title.view(), len, ext, blk);
+    }
+    ctx_.ui->show_share(len, ctx_.now);
 }
 
 void CardsPage::enter() {
