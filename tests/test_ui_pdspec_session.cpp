@@ -1648,12 +1648,12 @@ void test_start_warns_when_the_list_changed() {
     CHECK_EQ(s2.active(), false);
     CHECK_EQ(g_stub.requests, 0);
     CHECK_EQ(int(s2.status(g_now).flags), 0);
-    // Start anyway: the run, its result a second list on the same card
+    // Start anyway: the run, its result on the same card (one card per charger, user 2026-12-13), which now holds the new list
     CHECK_EQ(int(s2.start_waiting(pps, g_now)), int(sc::StartResult::Ok));
     CHECK_EQ(s2.list_held(), true);
     run_and_save(ui2, s2, true);
     CHECK_EQ(report_card::hw::numbers(nums), 1u);
-    CHECK_EQ(report_card::hw::all_numbers(nums), 2u);
+    CHECK_EQ(report_card::hw::all_numbers(nums), 1u);
     // the last list is now 2.25 A: it goes on; the 3 A list warns again, and a second START goes past the warning
     CHECK_EQ(int(s2.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
     CHECK_EQ(s2.list_held(), false);
@@ -1745,7 +1745,89 @@ void test_wait_start_holds_after_the_caps() {
     finish(ui2);
 }
 
+// START reads the VID first when none is decoded (the charger test's read, kVidReadMs bound): the card is keyed by the charger's
+// VID:PID (user 2026-12-13), and the OnePlus 120W answers no Source_Cap_Extended, so only its Discover Identity names it.
+void test_start_reads_the_vid_first() {
+    using RS = pd::RereadState;
+    {   // the direct START (Off, the source up): held while the read runs, then the run with the VID it brought
+        fixture(); stub_cards_reset(); g_now = 1000;
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        s.set_cable(sc::kPickOff);
+        g_stub.reread_st.state = RS::Running;
+        CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+        CHECK_EQ(g_stub.reread_starts, 1);
+        CHECK_EQ(s.waiting(), true); CHECK_EQ(s.running(), false); CHECK_EQ(s.active(), true);
+        CHECK_EQ(int(s.status(g_now).flags) & 2, 2);
+        CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Running));   // a second START while it reads
+        run(ui, 500);
+        CHECK_EQ(s.running(), false);
+        g_stub.vdm.identity.valid = true; g_stub.vdm.identity.vid = 0x22D9; g_stub.vdm.identity.pid = 0x0015;
+        g_stub.reread_st.state = RS::Done;
+        run(ui, 20);
+        CHECK_EQ(s.waiting(), false); CHECK_EQ(s.running(), true);
+        CHECK_EQ(int(live_card_identity().vid), 0x22D9);
+        s.cancel(); finish(ui);
+        CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));   // the VID known: no read
+        CHECK_EQ(s.running(), true); CHECK_EQ(g_stub.reread_starts, 1);
+        s.cancel(); finish(ui);
+    }
+    {   // no answer: the run starts after the bound, the VID still unknown (the fingerprint keys the card)
+        fixture(); stub_cards_reset(); g_now = 1000;
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        s.set_cable(sc::kPickOff);
+        g_stub.reread_st.state = RS::Running;
+        CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+        run(ui, kVidReadMs - 200);
+        CHECK_EQ(s.waiting(), true); CHECK_EQ(s.running(), false);
+        run(ui, 300);
+        CHECK_EQ(s.waiting(), false); CHECK_EQ(s.running(), true);
+        s.cancel(); finish(ui);
+    }
+    {   // refused: the run at once
+        fixture(); stub_cards_reset(); g_now = 1000;
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        s.set_cable(sc::kPickOff);
+        g_stub.reread_start_ok = false;
+        CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+        CHECK_EQ(g_stub.reread_starts, 1);
+        CHECK_EQ(s.running(), true);
+        s.cancel(); finish(ui);
+    }
+    {   // BACK while it reads: nothing starts
+        fixture(); stub_cards_reset(); g_now = 1000;
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        s.set_cable(sc::kPickOff);
+        g_stub.reread_st.state = RS::Running;
+        CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+        s.cancel();
+        CHECK_EQ(s.waiting(), false); CHECK_EQ(s.active(), false);
+        g_stub.reread_st.state = RS::Done;
+        run(ui, 200);
+        CHECK_EQ(s.running(), false); CHECK_EQ(g_stub.requests, 0);
+    }
+    {   // the warm re-attach forgets the identity: the read comes after the cable read and the list ask, before the run
+        warm_fixture();
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        s.set_cable(sc::kPickEpr);
+        g_stub.reread_st.state = RS::Running;
+        CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));
+        for (int i = 0; i < 600 && g_stub.reread_starts == 0; ++i) run(ui, 10);
+        CHECK_EQ(g_stub.reread_starts, 1);
+        CHECK_EQ(s.waiting(), true); CHECK_EQ(s.running(), false);
+        g_stub.reread_st.state = RS::Done;
+        run(ui, 50);
+        CHECK_EQ(s.waiting(), false); CHECK_EQ(s.running(), true);
+        s.cancel(); finish(ui);
+    }
+}
+
 int main() {
+    test_start_reads_the_vid_first();
     test_warm_start_real_rd_off_gap();
     test_warm_start_asks_the_cable_gated_list();
     test_warm_start_gap_fallback_hard_reset();

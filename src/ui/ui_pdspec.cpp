@@ -458,7 +458,7 @@ sc::StartResult PdSpecSession::run_now(std::uint16_t families, std::uint32_t now
 // zero-length Rd-off, the old blink, was never a detach to UGREEN, the Xiaomi bank and OnePlus). A K2 the charger powers cannot do that
 // (it would go dark), and a Ra mode that refuses leaves the cable unknown: both are start() as before.
 sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
-    if (!warn_hold_ && !waiting_ && !running()) { chained_ = false; chain_pick_ = 0; chain_card_ = 0; }
+    if (!warn_hold_ && !waiting_ && !vid_hold_ && !running()) { chained_ = false; chain_pick_ = 0; chain_card_ = 0; }
     return wait_start(families, now_ms, opts);
 }
 sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
@@ -466,7 +466,8 @@ sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t 
         list_continue(now_ms);
         return sc::StartResult::Ok;
     }
-    if (waiting_) return sc::StartResult::Running;
+    if (waiting_ || vid_hold_) return sc::StartResult::Running;
+    vid_read_ = 0;
     reattach_ = false;
     cable_why_ = 0;
     {   // a source that never offered PD (a USB-A port, a plain Type-C Rp): a Hard Reset cannot make it ask the cable (hardware 2026-12-13)
@@ -487,8 +488,13 @@ sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t 
         if (!free || pick == sc::kPickOff || pick == sc::kPick3A) {
             const auto& p = fusb302::physical_cable();   // the class the run's card will carry (cable_real's)
             const bool five = (p.observed ? p.max_ma : 3000u) > report_card::kClampMa;
-            return list_hold(five ? report_card::kClsFiveA : report_card::kClsPlain, families, opts, false) ? sc::StartResult::Ok
-                                                                                                                   : run_now(families, now_ms, opts);
+            const std::uint8_t cls = five ? report_card::kClsFiveA : report_card::kClsPlain;
+            if (free && vid_poll(now_ms)) {   // the VID first (the list check and the card know the charger by it): vid_hold_poll goes on
+                vid_hold_ = true; vid_cls_ = cls; wait_families_ = families; wait_opts_ = opts; last_start_ = 0;
+                fusb302::set_run_owner(true);
+                return sc::StartResult::Ok;
+            }
+            return list_hold(cls, families, opts, false) ? sc::StartResult::Ok : run_now(families, now_ms, opts);
         }
         present_cable(true);
         // A contract the K2 does not hold itself (`pd attach`, a lab hold) or a re-read keeps the Ra off: the K2 detaches the charger
@@ -533,6 +539,7 @@ sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t 
 }
 
 void PdSpecSession::wait_abort() {
+    if (vid_hold_) { vid_hold_ = false; fusb302::set_run_owner(false); return; }   // nothing was taken but the owner
     if (!waiting_) return;
     waiting_ = false;
     wake_ = Wake::None;
@@ -813,6 +820,7 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
         // The source read the presented cable: a cable-gated list answers only a later Get_Source_Cap (OnePlus 120W, 2026-12-12), asked
         // before the list check and the plan.
         if (st == State::Ready && fresh_poll(now)) return;
+        if (st == State::Ready && vid_poll(now)) return;   // after the re-attach (it forgets the identity) and the list ask
     }
     waiting_ = false;
     wake_ = Wake::None;
@@ -826,6 +834,32 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
         if (chained_) { chained_ = false; chain_out_ = kChainRefused; }   // no run: status bit0 off, the chain says refused
         wait_refused();
     }
+}
+bool PdSpecSession::vid_poll(std::uint32_t now) {
+    if (vid_read_ == 2) return false;
+    if (vid_read_ == 1) {
+        if (vid_read_busy(now - vid_t0_)) return true;
+        vid_read_ = 2;
+        K2LOG("[PDSPEC] VID read: 0x%04X (%u ms)\n", unsigned(live_card_identity().vid), unsigned(now - vid_t0_));
+        return false;
+    }
+    vid_read_ = 2;
+    const VidRead g = vid_read_start();
+    if (g == VidRead::Refused) K2LOG("[PDSPEC] VID read refused\n");
+    if (g != VidRead::Started) return false;
+    vid_read_ = 1;
+    vid_t0_ = now;
+    return true;
+}
+void PdSpecSession::vid_hold_poll(std::uint32_t now) {
+    fusb302::set_run_owner(true);   // after ChargerTestSession::poll, which clears it when no test runs
+    if (!ctx_.inline_mode && vid_poll(now)) return;
+    vid_hold_ = false;
+    fusb302::set_run_owner(false);
+    const sc::StartResult r = ctx_.inline_mode ? sc::StartResult::Inline
+                            : list_hold(vid_cls_, wait_families_, wait_opts_, false) ? sc::StartResult::Ok : run_now(wait_families_, now, wait_opts_);
+    if (r == sc::StartResult::Inline) last_start_ = static_cast<std::uint8_t>(r);
+    if (r != sc::StartResult::Ok && chained_) { chained_ = false; chain_out_ = kChainRefused; }
 }
 void PdSpecSession::wait_refused() {
     if (wait_warm_ && !ctx_.inline_mode && ctx_.vbus_fast_mv >= pd::kStartVbusMv) {
@@ -920,7 +954,7 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
 }
 
 void PdSpecSession::cancel() {
-    if (waiting_) { wait_abort(); return; }
+    if (waiting_ || vid_hold_) { wait_abort(); return; }
     if (warn_hold_) { list_abort(); return; }
     if (!running()) return;
     cancel_asked_ = true;
@@ -1138,6 +1172,7 @@ void PdSpecSession::poll(std::uint32_t now_ms) {
     if (engine_ && !engine_->running() && (ctx_.ui->charger_test_busy() || ctx_.ui->pdstress_active())) yield_record();
     if (!waiting_ && gap_.active()) dark_gap_poll(now_ms);
     if (waiting_) wait_poll(now_ms);
+    if (vid_hold_) vid_hold_poll(now_ms);
     if (warn_hold_) {
         if (ctx_.inline_mode) list_abort();                          // a load latched during the warning: nothing starts
         else if (warn_wait_) fusb302::set_run_owner(true);           // after ChargerTestSession::poll, which clears it when no test runs
@@ -1207,7 +1242,7 @@ PdSpecSession::Status PdSpecSession::status(std::uint32_t now_ms) const {
     const bool unsaved = save_ == Save::Failed || save_ == Save::Partial;   // bit7: the finished run was not saved whole
     const auto cf = static_cast<std::uint8_t>((reattach_ ? 8u : 0u) | (cable_why_ & 7u) << 4 | (unsaved ? 0x80u : 0u));   // bit3 re-attached, bits4-6 the cable's refusal
     if (warn_hold_) { s.flags = 6 | cf; return s; }   // a wait (bit1) held at the list warning (bit2)
-    if (waiting_) { s.flags = 2 | cf; return s; }   // the wait is no run, and the result of an earlier one is not this START's
+    if (waiting_ || vid_hold_) { s.flags = 2 | cf; return s; }   // the wait is no run, and the result of an earlier one is not this START's
     s.flags = cf;
     if (!started()) return s;
     const sc::Engine& e = *engine_;

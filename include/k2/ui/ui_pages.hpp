@@ -308,6 +308,13 @@ report_card::ListTag live_list(std::uint8_t cls);
 // True when the charger the link holds (a decoded identity) lists other PDOs than its card's last list of cable class `cls`; `w` then says how.
 // The charger test's START and the PD Spec tool's START both warn on it.
 bool live_list_changed(std::uint8_t cls, report_card::ListWarn& w);
+// START's VID read on a PD source whose VID is not decoded yet (Discover Identity, Source_Capabilities_Extended), shared by the charger
+// test and the PD Spec tool: Skip (no caps, the VID known, or nothing to ask), Refused (the re-read engine said no), Started.
+enum class VidRead : std::uint8_t { Skip, Refused, Started };
+VidRead vid_read_start();
+// The read is still under way and inside its kVidReadMs bound (elapsed_ms since vid_read_start).
+inline constexpr std::uint32_t kVidReadMs = 4000;
+bool vid_read_busy(std::uint32_t elapsed_ms);
 
 // The charger test, resident half: the runner, the options, the wizard stage and cursor, the journal, the Ra guard, the
 // identity a run presents and the results of the last run. It lives in Ui for as long as the K2 runs, so a run keeps going

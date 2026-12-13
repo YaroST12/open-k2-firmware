@@ -77,7 +77,7 @@ public:
     // the charger test's own path (CableIdentityList::present) at the START and taken off at the end of the run.
     void set_cable(std::uint8_t pick) { cable_pick_ = pick; }
     std::uint8_t cable_pick() const { return cable_pick_; }
-    bool waiting() const { return waiting_; }
+    bool waiting() const { return waiting_ || vid_hold_; }
     void wait_abort();
     std::uint32_t wait_total_ms() const { return wait_total_; }
     std::uint32_t wait_left_ms(std::uint32_t now_ms) const {   // the give-up clock (a retry's Rd-off reads empty)
@@ -96,7 +96,7 @@ public:
     [[gnu::noinline]] bool save_poll(std::uint32_t now_ms, bool may_write);
 
     bool running() const { return engine_ && engine_->running(); }
-    bool active() const { return running() || waiting_ || warn_hold_; }
+    bool active() const { return running() || waiting_ || vid_hold_ || warn_hold_; }
     // A finished run whose result the tool page can show (not a dropped one).
     bool result_ready() const { return engine_ && engine_->finished(); }
     bool self_supplied() const;   // the K2 is fed by the source under test (a run is refused)
@@ -242,6 +242,8 @@ private:
     bool started() const { return engine_ && (engine_->running() || engine_->finished()); }
     void update_footer();
     void wait_poll(std::uint32_t now_ms);
+    bool vid_poll(std::uint32_t now_ms);        // START's VID read: true while it reads
+    void vid_hold_poll(std::uint32_t now_ms);   // the no-wait START held for it: the list check and the run once it is in
     bool save_step(std::uint32_t now_ms, bool may_write);   // save_poll's work, one flash step
     [[gnu::noinline]] bool try_save(std::uint32_t now_ms);   // Pending: the card (when new), then the section; true: touched the flash
     bool try_save_run(std::uint32_t now_ms);   // RunPending: the result blob into the card's run file
@@ -274,6 +276,12 @@ private:
     std::uint32_t wake_req0_ K2_BSS_INIT(0);   // emk_spoof::requests() when the Hard Reset went out / the warm gap ended
     std::uint16_t wait_families_ K2_BSS_INIT(0);
     std::uint8_t wait_opts_ K2_BSS_INIT(0);
+    // START's VID read (vid_read_start, the charger test's): the card is keyed by the charger's VID:PID (user 2026-12-13), and a re-attach
+    // forgets what was decoded. 0 not asked, 1 reading, 2 done (wait_start clears it).
+    std::uint8_t vid_read_ K2_BSS_ZERO;
+    bool vid_hold_ K2_BSS_ZERO;            // a START with no wait, held for the VID read alone; vid_cls_: its list check's cable class
+    std::uint8_t vid_cls_ K2_BSS_ZERO;
+    std::uint32_t vid_t0_ K2_BSS_ZERO;
     // The cable: the pick, what the run presents (pdspec::Cable, limits in 50 mA / V) and whether this tool armed the spoof.
     std::uint8_t cable_pick_ K2_BSS_INIT(0), cable_id_ K2_BSS_INIT(0), cable_ma50_ K2_BSS_INIT(60), cable_v_ K2_BSS_INIT(20);
     bool cable_own_ K2_BSS_ZERO;
