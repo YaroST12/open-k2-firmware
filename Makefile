@@ -508,17 +508,11 @@ ZW_PLACE = $(K2_HOT_BLOCK)
 # K2_SELFTEST=1: the shipping image whose window fill this one copies (zw_place.py --match), checked to carry this version.
 ZW_REF_ELF = $(if $(K2_ZW_REF),$(K2_ZW_REF)/$(TARGET).elf)
 
-$(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld tools/zw_place.py tools/zw_hot.txt $(CFG_STAMP) $(wildcard $(ZW_REF_ELF))
+$(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld tools/zw_place.py tools/zw_link.py tools/zw_hot.txt $(CFG_STAMP) $(wildcard $(ZW_REF_ELF))
 	$(if $(wildcard $(PRIV_DIR)/xiaomi_keys_priv.h),,$(warning xiaomi_keys_priv.h not found$(if $(PRIV_DIR), in $(PRIV_DIR), (no priv/ directory)); building firmware with zero-stub Xiaomi auth keys))
 	@echo "  LD    $@"
 	@mkdir -p $(CG_DIR) && rm -f $(CG_DIR)/*.ci
 	@touch $(ZW_PINS_LD) $(ZW_FILL_LD)
-ifeq ($(ZW_PLACE),1)
-	@$(CXX) $(OBJS) $(LDFLAGS) -o $@.tmp || { echo "  LD    $@ (the last zero-wait placement no longer links: relink without it)"; \
-	  : > $(ZW_PINS_LD); : > $(ZW_FILL_LD); $(CXX) $(OBJS) $(LDFLAGS) -o $@.tmp; }
-else
-	@$(CXX) $(OBJS) $(LDFLAGS) -o $@.tmp
-endif
 ifeq ($(ZW_PLACE),1)
 ifneq ($(K2_ZW_REF),)
 	@test "$(abspath $(K2_ZW_REF))" != "$(abspath $(BUILD_DIR))" || { echo "K2_ZW_REF: the shipping image's build dir, not this one"; exit 1; }
@@ -526,18 +520,15 @@ ifneq ($(K2_ZW_REF),)
 	  || { echo "K2_ZW_REF: no shipping image of $(K2_FW_VERSION) in $(K2_ZW_REF)/ (make docker-build first, same tree)"; exit 1; }
 	@$(NM) -S -n $(ZW_REF_ELF) > $(BUILD_DIR)/zw_ref.nm
 endif
-	@# Up to two relinks: a placement read from a link that did not have it yet (a fresh build, or --match sizing its
-	@# slack from an estimate) settles on the next one. Placement depends only on the previous link, so it is then stable.
-	@for pass in second third; do \
-	  $(NM) -S -n $@.tmp > $(BUILD_DIR)/zw_place.nm || exit 1; \
-	  $(PYTHON) tools/zw_place.py --list tools/zw_hot.txt --map $(BUILD_DIR)/$(TARGET).map --nm $(BUILD_DIR)/zw_place.nm \
-	    --cg $(CG_DIR) --pins $(ZW_PINS_LD).new --fill $(ZW_FILL_LD).new $(if $(K2_ZW_REF),--match $(BUILD_DIR)/zw_ref.nm) || exit 1; \
-	  if cmp -s $(ZW_PINS_LD).new $(ZW_PINS_LD) && cmp -s $(ZW_FILL_LD).new $(ZW_FILL_LD); then \
-	    rm -f $(ZW_PINS_LD).new $(ZW_FILL_LD).new; break; fi; \
-	  mv $(ZW_PINS_LD).new $(ZW_PINS_LD) && mv $(ZW_FILL_LD).new $(ZW_FILL_LD) \
-	    && echo "  LD    $@ (zero-wait placement changed: $$pass link)" && rm -f $(CG_DIR)/*.ci \
-	    && $(CXX) $(OBJS) $(LDFLAGS) -o $@.tmp || exit 1; \
-	done
+	@# Link, place, relink until the placement is stable; a placement that no longer links (stale in an incremental dir,
+	@# or read from a link that had one) is dropped and the loop starts again from a link without it (tools/zw_link.py).
+	@$(PYTHON) tools/zw_link.py --target $@ --pins $(ZW_PINS_LD) --fill $(ZW_FILL_LD) \
+	  --link 'rm -f $(CG_DIR)/*.ci && $(CXX) $(OBJS) $(LDFLAGS) -o $@.tmp' \
+	  --place '$(NM) -S -n $@.tmp > $(BUILD_DIR)/zw_place.nm && $(PYTHON) tools/zw_place.py --list tools/zw_hot.txt \
+	    --map $(BUILD_DIR)/$(TARGET).map --nm $(BUILD_DIR)/zw_place.nm --cg $(CG_DIR) --pins $(ZW_PINS_LD).new \
+	    --fill $(ZW_FILL_LD).new $(if $(K2_ZW_REF),--match $(BUILD_DIR)/zw_ref.nm)'
+else
+	@$(CXX) $(OBJS) $(LDFLAGS) -o $@.tmp
 endif
 	@mv $@.tmp $@
 	@$(SIZE) $@
