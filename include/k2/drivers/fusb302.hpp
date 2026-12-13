@@ -134,7 +134,8 @@ std::uint32_t pd_quiet_ms();
 // The caller (Ui, through pd::Link) tells the driver a real sink is attached. While inline every
 // active tool (trigger, Identify, Get_Source_Cap, the VCONN e-marker scan, the VDM probe) refuses -
 // a confirm does not override that: an inline K2 has no PD role of its own and any message it sends
-// is a second sink talking out of sequence on a live wire (2026-11-10).
+// is a second sink talking out of sequence on a live wire (2026-11-10). The one exception is the hand-back's single
+// Hard Reset (k2/core/handback.hpp, sink_hard_reset(true)), once per attach when the K2 owns a contract (2026-12-13).
 // Inline does not change the chip: it is passive (Auto-CRC off) except during an active operation.
 void set_inline(bool on);
 bool inline_mode();

@@ -63,7 +63,7 @@ CMD_USB_LINK = 0x46  # USB / Thunderbolt link from sniffed PD
 CMD_PD_REREAD = 0x47  # [op, mask] source-cap re-read (PD mode): 0 status, 1 start + mask, 2 abort, 5 Ra mode on/off
 CMD_PD_RELEASE = 0x44       # back to 5 V
 CMD_PD_ATTACH = 0x48       # [target_mv u16] [target_ma u16] [flags: bit0 confirm] -> trigger snapshot; default 5000 mV, above that needs the flag; refused inline / busy = status + [pd::Err]
-CMD_PD_HANDBACK = 0x49     # optional [flags]: bit0 confirm -> [HandbackVerdict]; phase-1 lab hand-back
+CMD_PD_HANDBACK = 0x49     # optional [flags]: bit0 confirm -> [HandbackVerdict]; lab hand-back (arms the automatic one early)
 CMD_APPLE_READ = 0x4A      # lab-only Apple charger readout (SVID 0x05AC): [1] arm + re-request the current contract, [0, part] header (part 0) or one field (1..6)
 CMD_STOP = 0x4B            # no payload, no confirm: cancel a charger test, stop FC (measured 5 V release), release PD, disarm a spoof -> [active mask, vbus_mv i32, fc_release_busy]
 CMD_OPPO_PROBE = 0x4D      # lab-only OPPO / OnePlus probe (SVID 0x22D9): [0, part] status, [1, flags, steps, 4 x u32] start, [2] stop, [3, flags, mv u16, ma u16] request an advertised point
@@ -6132,7 +6132,7 @@ def cmd_pd(link, a):
         flags = (1 if getattr(a, "confirm", False) else 0) | (2 if getattr(a, "inline", False) else 0)
         link.call(CMD_PD_RESET, bytes([flags]) if flags else b"")
     elif sub == "handback":
-        # Phase-1 lab op (ROADMAP "An inline latch leaves the far sink on Type-C current"): the whole Fix
+        # Lab op (ROADMAP "An inline latch leaves the far sink on Type-C current"; the K2 also runs it on its own): the whole Fix
         # sequence - wait for /rd.rec to be gone, drop the Rd, ONE Hard Reset - runs on the K2 only when the
         # decision allows it (contract owned + inline, no far Request this attach, first hand-back this attach);
         # otherwise the reply's verdict byte says why. Refused during a charger test; needs --confirm.
@@ -6958,7 +6958,7 @@ def _render(name, r):
             return (f"oppo-power pdo={r['pos']} {r['mv'] / 1000:g} V {r['ma'] / 1000:g} A: {r['err']}; "
                     f"trigger {t['state']} result={t['result']} pdo={t['pos']} {t['mv'] / 1000:g} V {t['ma'] / 1000:g} A")
         if r.get("pd_cmd") == "handback":
-            return f"handback {r['verdict']}"   # the phase-1 lab op's verdict: allowed, or why it was refused
+            return f"handback {r['verdict']}"   # the lab op's verdict: allowed, or why it was refused
         # Inline the K2 is not the sink: the live contract is the one it observed, not its own trigger's snapshot.
         pdo = (f"contract pdo={r['obs_pos']} {r['obs_mv'] / 1000:g} V {r['obs_ma'] / 1000:g} A (observed inline)" if r.get("observed")
                else f"pdo={r['pos']} {r['mv'] / 1000:g} V {r['ma'] / 1000:g} A")
@@ -7462,7 +7462,7 @@ def build_parser():
                     help="lab only: send one Hard Reset even while a live sink is attached inline (needs --confirm); "
                          "refused while a charger test runs and logged as a lab op on the K2. Never reachable from the "
                          "UI, the shell or the charger test")
-    sh = spds.add_parser("handback", help="lab only (phase 1): hand the contract back - wait for /rd.rec to be gone, "
+    sh = spds.add_parser("handback", help="lab: arm the automatic hand-back early - wait for /rd.rec to be gone, "
                                           "drop the Rd, send ONE Hard Reset; only when the K2 owns a contract while "
                                           "inline and the far sink sent no Request this attach; refused during a "
                                           "charger test. Never reachable from the UI, the shell or the charger test")

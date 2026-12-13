@@ -928,10 +928,10 @@ remote::PdOpResult Remote::pd_hard_reset(uint8_t flags) {
 }
 
 remote::HandbackResult Remote::pd_handback(uint8_t flags) {
-    // Phase-1 lab hand-back (ROADMAP 2026-11-10 "An inline latch leaves the far sink on Type-C current", phase 1
-    // lab only): the whole Fix sequence - wait for /rd.rec to be gone, drop the Rd, one Hard Reset - is armed in
-    // k2::handback only when the decision allows it; otherwise the refusal reason goes on the wire (the verdict
-    // byte) and in the log. `pd reset --inline --confirm` stays the raw single reset.
+    // Lab hand-back (ROADMAP 2026-11-10 "An inline latch leaves the far sink on Type-C current"): the same sequence the
+    // inline latch arms on its own (k2/core/handback.hpp) - wait for /rd.rec to be gone, drop the Rd, one Hard Reset -
+    // armed early here when the decision allows it; after the automatic one it refuses "already handed back". The
+    // refusal reason goes on the wire (the verdict byte) and in the log. `pd reset --inline --confirm` stays the raw reset.
     const bool confirm = (flags & remote::kPdFlagConfirm) != 0;
     const pd::SinkStatus& sk = fusb302::sink_status();
     const pd::HandbackFacts facts{ui_.charger_test_busy(), ui_.link().inline_mode(),

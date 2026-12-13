@@ -98,11 +98,107 @@ static void test_handback_result_without_any_far_request() {
     CHECK_EQ(s.far_max_mv, 0u);   // "no Request: Type-C current"
 }
 
+// ---- the automatic trigger (user decision 2026-12-13: hard reset and go silent) ----
+static pd::HandbackFacts live(bool busy = false, bool inl = true, bool contract = true, bool far = false) {
+    return {busy, inl, contract, far, false};
+}
+
+static void test_auto_fires_once_on_the_latch_with_a_contract() {
+    handback::Gate g;
+    CHECK_EQ(g.tick(0, live(false, false)).edge, false);          // not inline yet
+    const auto e = g.tick(100, live());                           // the latch fires: the K2 owns a contract, no far Request
+    CHECK_EQ(e.edge, true);
+    CHECK_EQ(int(e.verdict), int(pd::HandbackVerdict::Allowed));
+    g.mark();
+    CHECK_EQ(g.tick(200, live()).edge, false);                    // the latch holding is no new edge
+}
+
+static void test_auto_refuses_without_a_contract_or_with_a_far_request() {
+    handback::Gate g;
+    auto e = g.tick(100, live(false, true, false));
+    CHECK_EQ(e.edge, true);
+    CHECK_EQ(int(e.verdict), int(pd::HandbackVerdict::RefusedNoContract));
+    handback::Gate g2;
+    e = g2.tick(100, live(false, true, true, true));
+    CHECK_EQ(int(e.verdict), int(pd::HandbackVerdict::RefusedFarRequest));   // the far end has its own contract
+    // edge only: the contract that turns up later in the same latch fires nothing
+    CHECK_EQ(g.tick(200, live()).edge, false);
+}
+
+static void test_auto_never_during_or_just_after_a_run() {
+    handback::Gate g;
+    auto e = g.tick(100, live(true));                             // a charger test / PD Spec run owns the ports
+    CHECK_EQ(e.edge, true);
+    CHECK_EQ(int(e.verdict), int(pd::HandbackVerdict::RefusedBusy));
+    // the run's own end on the latch: busy one pass before the edge is seen still counts
+    handback::Gate g2;
+    g2.tick(0, live(true, false));
+    e = g2.tick(50, live(false));
+    CHECK_EQ(e.edge, true);
+    CHECK_EQ(int(e.verdict), int(pd::HandbackVerdict::RefusedBusy));
+    handback::Gate g3;
+    g3.tick(0, live(true, false));
+    e = g3.tick(handback::kBusyGraceMs + 1, live(false));         // long after the run: a fresh latch is allowed
+    CHECK_EQ(int(e.verdict), int(pd::HandbackVerdict::Allowed));
+}
+
+static void test_auto_second_latch_same_attach_is_refused() {
+    handback::Gate g;
+    CHECK_EQ(int(g.tick(100, live()).verdict), int(pd::HandbackVerdict::Allowed));
+    g.mark();
+    // the reset's own VBUS gap (or a session bump) drops the latch for less than kGoneMs: the same attach
+    g.tick(200, live(false, false));
+    auto e = g.tick(200 + handback::kGoneMs - 1, live());
+    CHECK_EQ(e.edge, true);
+    CHECK_EQ(int(e.verdict), int(pd::HandbackVerdict::RefusedAgain));
+    // the far sink left for real (latch off kGoneMs), a new one latches with a contract again: a new attach
+    g.tick(10000, live(false, false));
+    g.tick(10000 + handback::kGoneMs, live(false, false));
+    e = g.tick(10000 + handback::kGoneMs + 10, live());
+    CHECK_EQ(int(e.verdict), int(pd::HandbackVerdict::Allowed));
+}
+
+static void test_sequence_sink_left_before_reset_sends_none() {
+    g_calls.clear(); g_send_ok = true;
+    handback::Seq s;
+    s.arm(0, 0);
+    CHECK_EQ(int(s.poll(10, true, 0, 0, drop_rd, send_reset, false)), int(handback::Ev::SinkLeft));
+    CHECK_EQ(g_calls.empty(), true);
+}
+
+static void test_replug_hint_after_no_request_until_the_far_sink_asks() {
+    g_calls.clear(); g_send_ok = true;
+    handback::Seq s;
+    s.arm(0, 3);
+    s.poll(10, false, 3, 0, drop_rd, send_reset);
+    CHECK_EQ(s.replug_hint, false);
+    CHECK_EQ(int(s.poll(10 + handback::kResultMs, false, 3, 0, drop_rd, send_reset)), int(handback::Ev::Result));
+    CHECK_EQ(s.replug_hint, true);                                // stayed on Type-C current: hint the replug
+    CHECK_EQ(int(s.poll(70000, false, 3, 0, drop_rd, send_reset)), int(handback::Ev::None));
+    CHECK_EQ(s.replug_hint, true);
+    s.poll(80000, false, 4, 9000, drop_rd, send_reset);          // it asked after all
+    CHECK_EQ(s.replug_hint, false);
+    // a Request within the window: no hint
+    handback::Seq t;
+    t.arm(0, 0);
+    t.poll(10, false, 0, 0, drop_rd, send_reset);
+    t.poll(2000, false, 1, 9000, drop_rd, send_reset);
+    t.poll(10 + handback::kResultMs, false, 1, 9000, drop_rd, send_reset);
+    CHECK_EQ(t.replug_hint, false);
+    CHECK_EQ(g_calls.size(), 4u);                                 // one drop + one reset per sequence, nothing more
+}
+
 int main() {
     test_handback_verdict_truth_table();
     test_handback_sequence_order_record_before_reset();
     test_handback_sequence_record_timeout_sends_no_reset();
     test_handback_sequence_reset_refused_by_the_driver();
     test_handback_result_without_any_far_request();
+    test_auto_fires_once_on_the_latch_with_a_contract();
+    test_auto_refuses_without_a_contract_or_with_a_far_request();
+    test_auto_never_during_or_just_after_a_run();
+    test_auto_second_latch_same_attach_is_refused();
+    test_sequence_sink_left_before_reset_sends_none();
+    test_replug_hint_after_no_request_until_the_far_sink_asks();
     return test_report("test_handback");
 }

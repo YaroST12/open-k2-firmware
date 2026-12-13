@@ -3,6 +3,7 @@
 // The PD world of tests/world_sim.h: virtual clock, FUSB302 / INA226 / ADC fakes, the scenario reader, and the reboot world
 // (a charger on one CC line, the K2's supply rail, brown-out and power-on of the MCU and the FUSB302).
 #include "world_sim.h"
+#include "k2/core/handback.hpp"
 
 #include <elf.h>
 #include <link.h>
@@ -1211,7 +1212,7 @@ void poll() {}
 namespace power_source { void poll(std::uint32_t) {} }
 namespace net { void log_stats() {} }
 namespace http_server { void service() {} void log_stats() {} }
-namespace handback { void poll(std::uint32_t) {} }
+namespace handback { Note poll(std::uint32_t, bool) { return Note::None; } bool replug_hint() { return false; } }
 #ifndef K2_WORLD_SVOOC   // the SuperVOOC world (tests/world_svooc.cpp) runs the trigger's glue: its fctrig hands on to it
 namespace fctrig { void service_ufcs() {} void service_hs() {} }
 #endif
