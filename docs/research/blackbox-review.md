@@ -1,5 +1,7 @@
 # Black Box review (2026-12-12)
 
+Updated 2026-12-13: prose pass.
+
 > **Status:** applied in 1.4.3 (flash persistence removed, captures RAM only); the Black Box page went 2026-12-12
 > (web download only).
 
@@ -64,7 +66,7 @@ are not equally removable:
 - k2_stream: the `trace` kind streams every ring record (dbg_stream_hw.cpp:96,111). A capture is a copy of ring
   records (1.5 KB before the trigger plus 500 ms after), so a recorded run already holds every capture's content. The
   exception is Edges, which only reach the slot or virtual slot 3. That holds only while the stream keeps up with the
-  4 KB ring; captures exist to survive a wrap. On record, every stream heartbeat in runs/ (294,101 lines) reads
+  4 KB ring; captures exist to survive a wrap. On record, every recorded stream heartbeat (294,101 lines) reads
   `lost: trace=0`. The standing rule (record before HW runs) makes the stream the primary record. Captures matter when
   no host records.
 - PD Spec, charger test, PD Stress: no verdict reads a pdtrace capture. Their timing comes from INT_N stamps and
@@ -74,14 +76,14 @@ are not equally removable:
     budget-reannounce-mid-run, the PD Stress soft-reset unplug, and others) came from a live-ring dump or a RAM capture
     read while the K2 was up (local run folders).
   - No identifiable finding used a flash-reloaded capture. A reloaded slot has `at_ms = 0`, so reloaded slots in one
-    listing share one `age_ms`. Of the 11 local capture listings, only the FH22 final run's `bb_captures.json` shows it (two
+    listing share one `age_ms`. Of the 11 local capture listings, only the one from the FH22 final run shows it (two
     `vbus_dip` at 36960 ms). The FH22 record in CHARGER_QUIRKS cites the ring dump from that run, not those
     captures. The one boot line with stored entries (`[BBSTORE] ring=1 entries=15`, 2026-12-10 recorder run) is a
     feature check.
   - The self-powered VBUS-loss study (2026-11-09) found that persistence cannot cover the
     case it would matter for. A save needs the 500 ms post window, then 300 ms of quiet, and a held run defers
     `VbusDip` to the run's end. A self-powered K2 dies first.
-  - Remote tools cannot even tell a reloaded capture apart: the cap list has no stored flag, and its age reads as
+  - Remote tools cannot tell a reloaded capture apart: the cap list has no stored flag, and its age reads as
     uptime (`at_ms = 0` on restore).
 
 ## 3. Options
@@ -91,18 +93,20 @@ are not equally removable:
 | (a) `K2_BLACKBOX=0` default-off flag (captures + page + persist) | -12.3 KB text, -6.3 KB RAM | Standalone capture viewing on the K2 and web; lab sniff needs its edges rerouted to virtual slot 3 only; one more gate variant |
 | (b) RAM-only captures, persist removed, ring + slots in `.noinit`, a Reboot capture after a warm reset | ~-2.1 KB text net (-2.4 KB measured, plus ~0.3 KB for the noinit restore), -156 B RAM, -948 B zero-wait, the 70-80 ms stalls and the START erases | Captures across a power-off (no finding ever used one). Gains: the last PD exchange before a fault, reboot chord or remote reset, which today is lost unless a save finished 800 ms earlier |
 | (c) Persist only on a trigger | Little: today already writes only triggered captures | Keeps the stall (still needs a stepped write) and all the code |
-| (d) Smaller slots / sampling | 2 slots: -2072 B RAM; 1.5 KB slots: -1.5 KB RAM but a shorter pre-window | Evictions: Contract captures already crowd out rare ones (ct-dialog: 2 of 3 slots `contract`). Collapse and the VBUS gate already sample |
+| (d) Smaller slots / sampling | 2 slots: -2072 B RAM; 1.5 KB slots: -1.5 KB RAM but a shorter pre-window | Evictions: Contract captures already crowd out rare ones (a charger-test dialog recording: 2 of 3 slots `contract`). Collapse and the VBUS gate already sample |
 | (e) Remove all | Not possible for layer 1 | Stream, Diagnosis, transcap PD markers, the idle gate |
 
 ## Recommendation: (b)
 
-`.noinit` does not survive a dark: 0 of 32 probe words after a 0.5 s power cut (2026-12-12, `.noinit` above the bootloader's zeroed RAM below 0x20000660; the 2026-11-11 figure came from a probe inside that range). The
-reset paths that keep it are the fault handler (fault.cpp:59) and the reboot chord (main.cpp:126), both plain
-SYSRESETREQ. Assumption, not yet measured: the 32-word probe is the only proof that SRAM survives a warm reset, and a
-bootloader runs before the app (it starts at 0x08003800). Nothing shows the bootloader leaves a 10 KB region alone, so
-the first hardware step checks that. So (b) covers exactly the crash and reboot
-case. DFU entry wipes SRAM (dfu.cpp:66), so a flash starts clean. Flash persistence never covered a power loss
-before the save either.
+`.noinit` does not survive a dark: 0 of 32 probe words after a 0.5 s power cut (2026-12-12). `.noinit` sits above the
+bootloader's zeroed RAM below 0x20000660; the 2026-11-11 figure came from a probe inside that range.
+The reset paths that keep it are the fault handler (fault.cpp:59) and the reboot chord (main.cpp:126), both plain
+SYSRESETREQ.
+Assumption, not yet measured: the 32-word probe is the only proof that SRAM survives a warm reset, and a bootloader
+runs before the app (it starts at 0x08003800). Nothing shows the bootloader leaves a 10 KB region alone, so the first
+hardware step checks that.
+So (b) covers exactly the crash and reboot case. DFU entry wipes SRAM (dfu.cpp:66), so a flash starts clean. Flash
+persistence never covered a power loss before the save either.
 
 ### Design points settled
 
