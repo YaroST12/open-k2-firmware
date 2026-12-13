@@ -4,34 +4,27 @@ The caps rules PD Spec judges (`include/k2/pdspec/result.hpp` kCapsWords, kOrdWo
 the section that states each one in every revision we have. Sources: R2.0 V1.3, R3.0 V2.0 (V1.1 where it differs), R3.1 V1.6,
 R3.2 V1.2, R3.3 V1.0 (with its ECNs). Our wording; the spec text stays out of the tree.
 
+Updated 2026-12-13: prose pass
+
 ## The claim
 
 The check asks whether a charger meets the revision it says it speaks.
 
-- **Claim** = the source's Revision answer (Get_Revision, R3.1 6.3.24), kept in the PDO order cell's b. With no answer, the message
-  header claims it: 2.0 claims R2.0, 3.x claims R3.0 (the header cannot say 3.1 or later), kept in the order cell's lo
-  (`header_claim`). Records from before the claim keep no lo: their revision byte (ToolMeta rev, the blob's revision) is the header's.
-- **EPR** raises the claim to R3.1 at least ("(EPR; header says R3.0)"): an EPR list heard whole (kept as 0x100 in the order cell's lo),
-  or on any record an EPR check measured (EPR caps rule, EPR keep-alive, the EPR AVS walk; `result.hpp epr_check`).
-- A finding **fails** when claim >= its first revision (and <= its last one, for a rule a later revision replaced). Above the claim it
-  is a **note**. Rules of R3.1 and later stay notes until a Revision answer or EPR raises the claim.
+- **Claim** = the source's Revision answer (Get_Revision, R3.1 6.3.24), kept in the PDO order cell's b.
+  - With no answer, the message header claims it: 2.0 claims R2.0, 3.x claims R3.0 (the header cannot say 3.1 or later). The order cell's lo keeps it (`header_claim`).
+  - Records from before the claim keep no lo. Their revision byte (ToolMeta rev, the blob's revision) is the header's.
+- **EPR** raises the claim to R3.1 at least ("(EPR; header says R3.0)"). Two things count: an EPR list heard whole (kept as 0x100 in the order cell's lo), or, on any record, an EPR check measured (EPR caps rule, EPR keep-alive, the EPR AVS walk; `result.hpp epr_check`).
+- A finding **fails** when claim >= its first revision (and <= its last one, for a rule a later revision replaced). Above the claim it is a **note**. Rules of R3.1 and later stay notes until a Revision answer or EPR raises the claim.
 - **R3.0**: where V1.1 and V2.0 differ, whatever either allows passes (the PPS current: V2.0's table or V1.1's "3 A or PDP / V").
 - **Header and Revision disagree** (a 2.0 header with a Revision answer): the answer is the claim, and the claim line says so.
-- **No claim known**: no caps heard (nothing judged), or a Deep section of a run from before the claim (no header kept): a caps finding is a note, a PDO order finding
-  up to R3.1 fails (as before the claim).
-- **Runs from before the claim** judged at a header claim: their caps bits came from the strictest rules (R3.2's Max PDP basis, its PPS
-  currents and rows), so fixed bit 1 and PPS bits 2, 128 and 256 stay notes there (`claim_loose`). The web judges such a run again
-  over its kept list when it can (then they count).
+- **No claim known**: no caps heard (nothing judged), or a Deep section of a run from before the claim (no header kept). A caps finding is then a note, and a PDO order finding up to R3.1 fails (as before the claim).
+- **Runs from before the claim** judged at a header claim: their caps bits came from the strictest rules (R3.2's Max PDP basis, its PPS currents and rows). So fixed bit 1 and PPS bits 2, 128 and 256 stay notes there (`claim_loose`). The web judges such a run again over its kept list when it can (then they count).
 - **Hard** (the cable limit) fails at every revision. **Note** words are notes at every revision.
-- **Claim line**: "Claims R3.2 (Revision): 2 of R3.2's rules missed, first: <rule>" or "Claims R3.0 (header): meets R3.0"; a run
-  whose PDP rules were skipped says so ("PDP rules not judged (no SCE)"). The K2 shows "Claims R3.2 (Revision): 2 missed" between the
-  Results counters and the grid, and a Claim row first in CAPS (OK: the first rule missed). It fails when a rule the claim requires is missed. It counts
-  the failed finding bits of the word checks; it is not a check of its own and is not in the tally or the score.
-- The K2, the web (`tools/web/k2proto.js` pdSpecRejudge, pdSpecClaimSum) and `tools/pdspec_blob.py` (rejudge, claim_sum) judge from
-  the bits and the claim with these tables at display, so stored runs and published files follow a re-tag without a re-run.
-  `tests/fixtures/pdspec/word_verdicts.tsv` locks the three together.
-- The web also judges a stored run's fixed and PPS cells again over the list kept beside it (`k2proto.js` pdSpecCapsRules, locked
-  to `caps_rules` by `tests/fixtures/pdspec/caps_lists.tsv`), only when the list gives back the bits the run kept.
+- **Claim line**: "Claims R3.2 (Revision): 2 of R3.2's rules missed, first: <rule>" or "Claims R3.0 (header): meets R3.0". A run whose PDP rules were skipped says so ("PDP rules not judged (no SCE)").
+  - The K2 shows "Claims R3.2 (Revision): 2 missed" between the Results counters and the grid, and a Claim row first in CAPS (OK: the first rule missed).
+  - It fails when a rule the claim requires is missed. It counts the failed finding bits of the word checks. It is not a check of its own and is not in the tally or the score.
+- The K2, the web (`tools/web/k2proto.js` pdSpecRejudge, pdSpecClaimSum) and `tools/pdspec_blob.py` (rejudge, claim_sum) judge from the bits and the claim with these tables at display. Stored runs and published files follow a re-tag without a re-run. `tests/fixtures/pdspec/word_verdicts.tsv` locks the three together.
+- The web also judges a stored run's fixed and PPS cells again over the list kept beside it (`k2proto.js` pdSpecCapsRules, locked to `caps_rules` by `tests/fixtures/pdspec/caps_lists.tsv`). It does so only when the list gives back the bits the run kept.
 
 ## PDO order (Check pdo_order)
 
@@ -92,13 +85,21 @@ cable: hard. Bit 64 cable not read (no cable read, as pdp_fixed's 256): a note.
 
 ## Not judged
 
-Variable and battery PDOs against the PDP (R2.0 10.2.3, R3.2 3.2.5.1 (2, 4c, 4d)); the 5 V current against Rp in the first caps
-(R3.2 3.2.1 (5)); the EPR fixed levels a Max PDP requires and their minimum currents (R3.1 T10-9, R3.2 T3.5 / T3.6); the EPR AVS
-maximum voltage against the top EPR fixed PDO (R3.2 3.2.5.3); the 5 V Prog column (R3.0 / R3.1 T10-7). New rules on stored runs: the web
-adds the fixed and PPS ones from the kept list; the EPR one (no EPR PDP kept) and the K2 (no list beside the run) judge new runs only.
+New rules and what they judge:
+- Variable and battery PDOs against the PDP (R2.0 10.2.3, R3.2 3.2.5.1 (2, 4c, 4d)).
+- The 5 V current against Rp in the first caps (R3.2 3.2.1 (5)).
+- The EPR fixed levels a Max PDP requires and their minimum currents (R3.1 T10-9, R3.2 T3.5 / T3.6).
+- The EPR AVS maximum voltage against the top EPR fixed PDO (R3.2 3.2.5.3).
+- The 5 V Prog column (R3.0 / R3.1 T10-7).
 
-R3.3 and its ECNs, not observable from the caps or not asked by the K2: T3.5's rows by Port Guaranteed PDP (Source_Info, not read; the
-rules above take what T3.4 and T3.5 share), the EPS-only fixed and AVS rows (T3.1 note 3, T3.2 note 4; the source category is not
-known), the APDO deferral (3.2.4 (3), 3.2.5.2 (3)), no APDOs to a PD 2.0 partner, a 0 W offer after a contract above 0 W (7.9.1.5),
-Source_Capabilities_Extended from a source with batteries, the periodic Source_Capabilities resend, and the responder rows of Table 7.4
-(Get_Revision, Get_Source_Info): a claim above R3.0 exists only when the Revision was answered.
+On stored runs, the web adds the fixed and PPS ones from the kept list. The EPR one (no EPR PDP kept) and the K2 (no list beside the run) judge new runs only.
+
+R3.3 and its ECNs, not observable from the caps or not asked by the K2:
+- T3.5's rows by Port Guaranteed PDP (Source_Info, not read). The rules above take what T3.4 and T3.5 share.
+- The EPS-only fixed and AVS rows (T3.1 note 3, T3.2 note 4). The source category is not known.
+- The APDO deferral (3.2.4 (3), 3.2.5.2 (3)).
+- No APDOs to a PD 2.0 partner.
+- A 0 W offer after a contract above 0 W (7.9.1.5).
+- Source_Capabilities_Extended from a source with batteries.
+- The periodic Source_Capabilities resend.
+- The responder rows of Table 7.4 (Get_Revision, Get_Source_Info). A claim above R3.0 exists only when the Revision was answered.

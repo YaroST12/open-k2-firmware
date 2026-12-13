@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""Render the UI design v2 mockups (2026-11-08; the pages have moved on since) into runs/ui_mockups: one
-240x240 PNG per screen state (saved at x2) and an ASCII sketch + element table per screen (screens.md).
-Still the source of the 12x12 icon masks (tools/gen_icons.py) and the v2 token table (tests/test_ui_tokens.py).
+"""Render the UI design v2 mockups into runs/ui_mockups. The pages have moved on since 2026-11-08.
+The script writes one 240x240 PNG per screen state (saved at x2) and an ASCII sketch plus element table per screen (screens.md).
+It is still the source of the 12x12 icon masks (tools/gen_icons.py) and the v2 token table (tests/test_ui_tokens.py).
 
-Design reference only; nothing here runs on the device. Uses the repo's JetBrains Mono TTF with
-ligatures off, so glyph metrics match tools/gen_font.py (12/16/24 px full ASCII, 48 px digits only;
-16/24 px also carry ° · Ω ← ↑ → ↓). Icons, badges, pills, gauges, sparklines and the port/flow
-diagram are drawn primitives (rects with clipped corners, 1-bit 12x12 masks, 1-px columns), all
-renderable row by row through the firmware's single 240-px line buffer (gfx.hpp).
+Updated 2026-12-13: prose pass
 
-Physical layout (screen upright): TOP edge = male USB-C (power path), BOTTOM edge = female USB-C
-(power path), LEFT edge = female USB-C for the PC (HID/logging, not in the power path), RIGHT edge =
-BACK, -, OK, + buttons. Power flows between TOP and BOTTOM in either direction, so every flow
-indicator in these mockups is vertical: ↑ = bottom→top, ↓ = top→bottom.
+Design reference only. Nothing here runs on the device.
+- Fonts: the repo's JetBrains Mono TTF with ligatures off, so glyph metrics match tools/gen_font.py. It has 12/16/24 px full ASCII and 48 px digits only. The 16/24 px sizes also carry ° · Ω ← ↑ → ↓.
+- Drawing: icons, badges, pills, gauges, sparklines and the port/flow diagram are drawn primitives (rects with clipped corners, 1-bit 12x12 masks, 1-px columns).
+- Every primitive renders row by row through the firmware's single 240-px line buffer (gfx.hpp).
+
+Physical layout (screen upright):
+- TOP edge: male USB-C (power path).
+- BOTTOM edge: female USB-C (power path).
+- LEFT edge: female USB-C for the PC (HID/logging, not in the power path).
+- RIGHT edge: BACK, -, OK, + buttons.
+
+Power flows between TOP and BOTTOM in either direction, so every flow indicator in these mockups is vertical: ↑ = bottom→top, ↓ = top→bottom.
 
     python3 docs/ui/render_mockups.py
 """
@@ -265,7 +269,7 @@ def check_row(sc, x, y, ok, t, tok=None):
 
 def flow_diagram(sc, y, top_role, bot_role, flow, ttok="dim", btok="dim", mid=None, mtok="text", h=72):
     """Vertical port diagram, x 0..63, y..y+h. The male TOP port and the female BOTTOM port sit where the
-    connectors physically are; chevrons between point from source to sink. flow: 'up' | 'down' | None."""
+    connectors physically are. Chevrons between them point from source to sink. flow: 'up' | 'down' | None."""
     sc.rect(0, y, 64, h, "surface", "flow diagram", r=6)
     port_male(sc, 6, y + 5, ttok); port_female(sc, 6, y + h - 13, btok)
     if top_role: pill(sc, 28, y + 2, top_role[:4], ttok, name="top role")

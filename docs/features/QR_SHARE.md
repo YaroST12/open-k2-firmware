@@ -5,6 +5,8 @@ that a phone can scan and a host tool can decode back into the record, with no U
 format and the record schemas. Code: `include/k2/ui/qrshare.hpp` (frame, base45, CRC, parser), `include/k2/ui/qrview.hpp` (layout and
 drawing), `include/k2/ui/qr.hpp` (the symbol generator).
 
+Updated 2026-12-13: prose pass
+
 ## Text form
 
 Every QR symbol carries one ASCII line, alphanumeric mode (the 45-character QR set):
@@ -80,19 +82,23 @@ packing in place never grows the record. The full layout is the comment at the t
 (`pack_v2`), with host twins `expand_card_v2` / `expand_emk_v2` in `tools/k2_qr.py` and in `docs/site/r/card.js` (the results
 page). Summary:
 
-- **Card v2** (replaces the 204 B schema 1 record): schema u8 = 2; `fp` u32, `vid` u16, `pid` u16; varint `card_no`, `runs`,
-  `boots`, `uptime_s`; `fw` u32; varint `handover_ds`; `spec_rev` u2, `num_pdos` u4, `handover` u3, `state` u4, `reason` u6;
-  `n_ranges` u3, `ev_flags` u8; `name_len` u5 (at most 20) and the name as u7 chars; `pdp_w` u8, `name_auto` u1, `pd_ma50` u7;
-  12 group results (verdict u2, reason u6, detail u6, has_max u1 [+ max_dv u9], has_fail u1 [+ fail_dv u9]); `n_ranges` ranges
-  (alg u5, pos u8, lo_dv u9, hi_dv u9, max_dv u9, fail_dv u9, ma50 u7); 3 EPR slots (dv code u2: 0 none, 1 = 280, 2 = 360,
-  3 = 480, then a group result); `cable_present` u1 [+ varint seq, vid u16, pid u16, max_mv u16, max_ma u16, kind code u3
-  (0 = 0, 1 = 1, 2 = 2, 3 = 4, 4 = 0xFF), flags u8, resumed u8, src_flags u8]; `n_ufcs` u3 and its modes (lo_dv u8, hi_dv u9,
-  ma50 u7); varint times [+ last_boots u16, last_uptime_s u24 when times > 1]; varint rebalanced (v8: the source's mid-run re-balance count, 0 on a format-7 record); crc16 u16 of the v1 record.
-  The `reason` u6 fields hold the `ct::Reason` index (6 bits, so up to 64 codes; 45 are defined, 0..44, listed in the
-  REASONS table of `tools/report_card.py`; 42 = "withdrawn by source", a row the source's mid-run re-announce dropped,
-  pattern `budget-reannounce-mid-run`; 43 = "wrong voltage on 5V contract", a granted 5 V contract (PS_RDY at PDO 1)
-  held at another voltage on VBUS when the attach wait ran out, pattern `shared-bus-split`; 44 = "needs load", a
-  programmable level the source accepted and dropped at no load, a skip, pattern `pps-off-at-no-load`).
+- **Card v2** (replaces the 204 B schema 1 record). Fields in order:
+  - schema u8 = 2; `fp` u32, `vid` u16, `pid` u16.
+  - varint `card_no`, `runs`, `boots`, `uptime_s`; `fw` u32; varint `handover_ds`.
+  - `spec_rev` u2, `num_pdos` u4, `handover` u3, `state` u4, `reason` u6; `n_ranges` u3, `ev_flags` u8.
+  - `name_len` u5 (at most 20) and the name as u7 chars; `pdp_w` u8, `name_auto` u1, `pd_ma50` u7.
+  - 12 group results: verdict u2, reason u6, detail u6, has_max u1 [+ max_dv u9], has_fail u1 [+ fail_dv u9].
+  - `n_ranges` ranges: alg u5, pos u8, lo_dv u9, hi_dv u9, max_dv u9, fail_dv u9, ma50 u7.
+  - 3 EPR slots: dv code u2 (0 none, 1 = 280, 2 = 360, 3 = 480), then a group result.
+  - `cable_present` u1 [+ varint seq, vid u16, pid u16, max_mv u16, max_ma u16, kind code u3 (0 = 0, 1 = 1, 2 = 2, 3 = 4, 4 = 0xFF), flags u8, resumed u8, src_flags u8].
+  - `n_ufcs` u3 and its modes (lo_dv u8, hi_dv u9, ma50 u7).
+  - varint times [+ last_boots u16, last_uptime_s u24 when times > 1].
+  - varint rebalanced (v8: the source's mid-run re-balance count, 0 on a format-7 record).
+  - crc16 u16 of the v1 record.
+  - The `reason` u6 fields hold the `ct::Reason` index (6 bits, so up to 64 codes). 45 are defined, 0..44, listed in the REASONS table of `tools/report_card.py`.
+    - 42 = "withdrawn by source": a row the source's mid-run re-announce dropped (pattern `budget-reannounce-mid-run`).
+    - 43 = "wrong voltage on 5V contract": a granted 5 V contract (PS_RDY at PDO 1) held at another voltage on VBUS when the attach wait ran out (pattern `shared-bus-split`).
+    - 44 = "needs load": a programmable level the source accepted and dropped at no load, a skip (pattern `pps-off-at-no-load`).
 - **E-marker v2** (replaces 91 + 3 + 52 per quirk row B): schema u8 = 2; `name_len` u5 (at most 24) and the name as u7 chars;
   flags u8; the e-marker record: `name_len` u5 (at most 20) and its name as u7 chars, `spec_rev` u2, five VDOs u32, checksum u8;
   `has_quirks` u1 [+ flags u2, unmatched u2, count u4, then per row: sop u2, kind u2, nreq u2, nrep u3, mask_is_standard u1,
@@ -133,28 +139,35 @@ made. The layout is the comment at the top of `include/k2/chargertest/report_car
   two u4 spreads at an adaptive step, which keeps 32. The spreads are coarser than the mean once the scale is above 1 mV.
 ### Card format 12: the Xiaomi section
 
-Format 12 lets a card of any level carry a block, and adds the **Xiaomi section** at the block's tail: present when bits are left
-after the sweeps (a format 11 block ends there). Chain u5 (`mi_unlock` chain code: 2 no answer, 4..13 stalled, 20 verified, 21
-done via 020A), modes u3 (at most 4), then per mode in plan order: the PDO before the chain u32 (0 = a new PDO, 0xFFFFFFFF = not
-known, a resumed run), the PDO after u32, the level asked mv u9 (100 mV) and ma u7 (50 mA), the row's verdict u3 and reason u6
-(89 bits a mode). A source that never listed SVID 0x2717 gets no section, so an ordinary Medium card carries no block. A Medium or
-Light card with a block writes its level byte as 0 so the block has its place behind it. The worst blob (format 11's worst plus
-four modes) is 3638 bits = 457 B; a block that would push the packed record past `kMaxCardDeepV2` (659 B, one code) is left out
-whole (a worst Deep card with four Xiaomi modes sheds its block in the link; the K2 keeps it). The card record itself carries no
-Xiaomi row. Readers: `tools/report_card.py` (`deep.xiaomi`), `tools/charger_summary.py` (a Xiaomi line with each mode
-"Mi 55W: before → after ✓"), `docs/site/r/deep.js` / `card.js` (a "Xiaomi" section). The store's repeat check also compares the
-Xiaomi sections, so a re-run with other modes is a new save.
+Format 12 lets a card of any level carry a block, and adds the **Xiaomi section** at the block's tail. The section is present when bits are left after the sweeps (a format 11 block ends there).
+- Chain u5 (`mi_unlock` chain code: 2 no answer, 4..13 stalled, 20 verified, 21 done via 020A), modes u3 (at most 4), then per mode in plan order:
+  - the PDO before the chain u32 (0 = a new PDO, 0xFFFFFFFF = not known, a resumed run);
+  - the PDO after u32;
+  - the level asked: mv u9 (100 mV) and ma u7 (50 mA);
+  - the row's verdict u3 and reason u6.
+  - A mode takes 89 bits.
+- A source that never listed SVID 0x2717 gets no section, so an ordinary Medium card carries no block.
+- A Medium or Light card with a block writes its level byte as 0, so the block has its place behind it.
+- The worst blob (format 11's worst plus four modes) is 3638 bits = 457 B.
+- A block that would push the packed record past `kMaxCardDeepV2` (659 B, one code) is left out whole. A worst Deep card with four Xiaomi modes sheds its block in the link, and the K2 keeps it.
+- The card record itself carries no Xiaomi row.
+- Readers: `tools/report_card.py` (`deep.xiaomi`), `tools/charger_summary.py` (a Xiaomi line with each mode "Mi 55W: before → after ✓"), `docs/site/r/deep.js` / `card.js` (a "Xiaomi" section).
+- The store's repeat check also compares the Xiaomi sections, so a re-run with other modes is a new save.
 
 ### Card format 13: each range's spec word
 
-Format 13 (2026-11-19, results layout B) lets the spec part carry each PPS / AVS range's own verdicts. The cell count u5 reads 28
-(form 28) instead of 27: the 27 cells follow as before, then the range count u3, the grid's split (PPS u1, AVS u1: the merged block the
-K2's Results grid left to the range lines), then per range its APDO position u4, avs u1, tone u2 (none, pass, caution, fail), group u2
-(level, timing, shape) and 11 slot verdicts u3 (`specsec::kApdoPps` / `kApdoAvs`; an AVS range's 3 unused slots read pending): 42 bits a
-range. A run with no range measured keeps form 27, the format 12 layout. The worst blob is 3811 bits = 479 B. Readers:
-`tools/report_card.py` (`spec.split`, `spec.ranges` with pos, kind, tone, word and cells), `docs/site/r/deep.js` (the same keys) and
-`card.js` (one "PPS PDO #5" row per range in "PD spec check", the split block's failures moved to it); a format 12 reader cannot read the card
-(a version '2' link fails its CRC there, a version '1' record reads as newer). Golden block: `tests/fixtures/deep_form28.hex` (`test_report_card_deep`).
+Format 13 (2026-11-19, results layout B) lets the spec part carry each PPS / AVS range's own verdicts.
+- The cell count u5 reads 28 (form 28) instead of 27. The 27 cells follow as before.
+- Then come the range count u3 and the grid's split (PPS u1, AVS u1: the merged block the K2's Results grid left to the range lines).
+- Then per range, 42 bits: its APDO position u4, avs u1, tone u2 (none, pass, caution, fail), group u2 (level, timing, shape) and 11 slot verdicts u3 (`specsec::kApdoPps` / `kApdoAvs`; an AVS range's 3 unused slots read pending).
+- A run with no range measured keeps form 27, the format 12 layout.
+- The worst blob is 3811 bits = 479 B.
+- Readers:
+  - `tools/report_card.py` (`spec.split`, `spec.ranges` with pos, kind, tone, word and cells).
+  - `docs/site/r/deep.js` (the same keys).
+  - `card.js` (one "PPS PDO #5" row per range in "PD spec check", with the split block's failures moved to it).
+- A format 12 reader cannot read the card: a version '2' link fails its CRC there, and a version '1' record reads as newer.
+- Golden block: `tests/fixtures/deep_form28.hex` (`test_report_card_deep`).
 
 ### Card format 15: the PDO order cell
 
@@ -179,12 +192,12 @@ The worst blob is 4020 bits = 505 B. Forms 27 to 30 still read. Readers: `tools/
   its block (`maintain()`), and a save retries without the block when the ring is full, so a block never costs a card. The remote
   card read (`GET`) stays the 250 B payload; CARDS op 7 reads the Deep block in 48 B chunks (`k2_remote.py cards deep <id>`). The sweep data is taken at run end, while it is still in RAM. `render_json(card, deep, out)`
   (`report_card_json.hpp`) appends `"deep":"<base64url of the blob>"` for the export path that holds the block; the one-argument overload is unchanged.
-- **The page** (`docs/site/r/`) adds a "Deep run details" section after the protocol sections: the spec summary (pass / fail / skip
-  counts, each failing check with its worst value and where, the unverified checks, the skip reasons), the SVOOC ceiling, and per swept
-  range a graph of the mean error with its min..max band and the two limit lines (+-100 mV green, +-300 mV amber, the Running view's
-  limits), with the setpoint span, the error band, the bucket with the largest mean, and the resolution as rows. A block it cannot read
-  gives "Not shown" with the reason and leaves the rest of the card as it was. The graph is drawn as SVG built through the DOM (the
-  page's content security policy has no inline script).
+- **The page** (`docs/site/r/`) adds a "Deep run details" section after the protocol sections. It shows:
+  - the spec summary: pass / fail / skip counts, each failing check with its worst value and where, the unverified checks, the skip reasons;
+  - the SVOOC ceiling;
+  - per swept range, a graph of the mean error with its min..max band and the two limit lines (+-100 mV green, +-300 mV amber, the Running view's limits), with the setpoint span, the error band, the bucket with the largest mean, and the resolution as rows.
+  - A block the page cannot read gives "Not shown" with the reason, and the rest of the card stays as it was.
+  - The graph is SVG built through the DOM, because the page's content security policy has no inline script.
 
 ### Log record
 
@@ -232,17 +245,19 @@ Question: does a compressor pay for a 330 B QR part? Candidates measured on real
 | log, 510 B record | 499 | 260 | 220 | 217 |
 | log, 1024 B ring (second capture) | 1013 | 445 | 327 | 358 |
 
-Decision: **LZ4 behind the frame flag, per record, only when it saves at least 25 %.** The K2 already links an LZ4 block
-coder (`k2/core/lz.hpp`, used by the Black Box store), so no library flash is added; the host inflater is 25 lines of Python
-(`tools/k2_qr.py`, no new pip dependency). deflate is the reference ceiling, 15 to 30 % smaller than LZ4 on the large records,
-but the K2 has no deflate encoder and would need a vendored one. heatshrink lands within 10 to 25 % of deflate (and beats it on
-one log capture) but is another vendored library, its flash would go over the text headroom, and it saves only about 20 to 60 B
-over LZ4 on a payload that already fits; tamp was not adopted for the same reason. Domain encoding does most of the work
-already: the log record's ids, varints and zigzag arguments shrink the log before any compressor sees it, and the e-marker
-record is a binary struct. Small records (boot info, identity, PDC) stay plain: LZ4 does not pay there and the 75 % rule keeps
-them so. The two that pack are the EMK record with quirks (510 to 239 B: two parts of 415 characters become one of 391, QR version 11 to 10)
-and the card (format 8: 204 to 109 B, 338 to 197 characters, QR version 10 to 7; the format 5 card was 184 to 107 B, 309 to 194 characters).
-Golden vectors with the flag: `emk_rows_lz`, `card_lz` in `tests/fixtures/qrshare.tsv`.
+Decision: **LZ4 behind the frame flag, per record, only when it saves at least 25 %.**
+- The K2 already links an LZ4 block coder (`k2/core/lz.hpp`, used by the Black Box store), so no library flash is added.
+- The host inflater is 25 lines of Python (`tools/k2_qr.py`, no new pip dependency).
+- Alternatives:
+  - deflate is the reference ceiling, 15 to 30 % smaller than LZ4 on the large records. The K2 has no deflate encoder and would need a vendored one.
+  - heatshrink lands within 10 to 25 % of deflate (and beats it on one log capture). It is another vendored library, its flash would go over the text headroom, and it saves only about 20 to 60 B over LZ4 on a payload that already fits.
+  - tamp was not adopted for the same reason.
+- Domain encoding does most of the work already. The log record's ids, varints and zigzag arguments shrink the log before any compressor sees it, and the e-marker record is a binary struct.
+- Small records (boot info, identity, PDC) stay plain, because LZ4 does not pay there and the 75 % rule keeps them so.
+- Two records pack:
+  - The EMK record with quirks: 510 to 239 B. Two parts of 415 characters become one of 391, and QR version 11 becomes 10.
+  - The card (format 8): 204 to 109 B, 338 to 197 characters, QR version 10 to 7. The format 5 card was 184 to 107 B, 309 to 194 characters.
+- Golden vectors with the flag: `emk_rows_lz`, `card_lz` in `tests/fixtures/qrshare.tsv`.
 
 ### Loop probe record
 
@@ -287,16 +302,25 @@ listed for the host decoders in `tools/pdspec_limits.tsv` (written and checked b
 cell of an id it does not know (its bytes are self-delimiting) but stops reading the matrix there: its rows come after. The run column
 of the matrix (checks not tied to a PDO) is the cell's own verdict.
 
-Sizes (`tests/test_spec_record.cpp`, `tests/test_pdspec_engine.cpp`): a fake run over 5 fixed levels, PPS, EPR 28 V and EPR AVS is
-462 B (32 of 46 limits by index); a dense run with every check measured, two-byte values, n and fails and an 11-PDO matrix 869 B (778 B
-before the probes P25..T70, 630 B before the pass-shape checks P15..E65); the all-wide worst 1433 B (1463 B with the provenance); the
-probe lists add up to 148 B. A dense check costs about 11 B: since
-the pass-shape checks a dense run is past one code's 659 B; a typical run (360-480 B) fits one. One link code holds 659 B, a two-part
-link 1200 B (lent by the page arena; "Two-part link" below) and the card's section 1200 B (`kMaxSpecStore`, written straight into the
-store's staging buffer; a dense run with the probes is ~870-1100 B): a run past either is written without its probe lists, then
-without its matrix, and past that keeps the older form there (link: version 3 below; card: version 6). So the Share view tries, in order: the
-record with its matrix in one code; in two parts; without the matrix in one code or two parts; version 3. An LZ4 block that saves a
-quarter goes first in each (`ShareRecord::begin`), so a record that packs under 659 B stays one code.
+Sizes (`tests/test_spec_record.cpp`, `tests/test_pdspec_engine.cpp`):
+- A fake run over 5 fixed levels, PPS, EPR 28 V and EPR AVS is 462 B (32 of 46 limits by index).
+- A dense run with every check measured, two-byte values, n and fails and an 11-PDO matrix is 869 B (778 B before the probes P25..T70, 630 B before the pass-shape checks P15..E65).
+- The all-wide worst is 1433 B (1463 B with the provenance). The probe lists add up to 148 B.
+- A dense check costs about 11 B. Since the pass-shape checks, a dense run is past one code's 659 B. A typical run (360-480 B) fits one.
+
+The limits:
+- One link code holds 659 B.
+- A two-part link holds 1200 B (lent by the page arena; "Two-part link" below).
+- The card's section holds 1200 B (`kMaxSpecStore`, written straight into the store's staging buffer; a dense run with the probes is ~870-1100 B).
+- A run past either limit is written without its probe lists, then without its matrix. Past that it keeps the older form there (link: version 3 below; card: version 6).
+
+So the Share view tries, in order:
+1. The record with its matrix in one code.
+2. The same record in two parts.
+3. The record without the matrix, in one code or two parts.
+4. Version 3.
+
+An LZ4 block that saves a quarter goes first in each (`ShareRecord::begin`), so a record that packs under 659 B stays one code.
 
 The common-limit table (`kCommonLimits`, `tools/pdspec_limits.tsv`) is append-only per check, and each check's matrix columns (`cols`
 in `kDefs`) are frozen once released: stored and shared records hold the index and the row widths.
@@ -342,26 +366,20 @@ geometry"): a version 12 frame is a 219 px box at 3 px per module, centred.
 
 ## On the K2
 
-- **Share view** (`Menu::Share`, remote page 18, `src/ui/ui_share.cpp`): one QR code, full screen and centred on the whole panel
-  (the page hides the button strip, `PageIf::hides_strip`), the smallest version that holds the text, at the module size the
-  look policy gives that version. The caption (the title and `part i/n` for a K2 data frame, `Scan: ...` for a link) sits in the
-  margin under the code when that holds a 14 px line (versions up to 11 and 14 to 20; not at 12, 13 or 21); otherwise it is
-  left out and **long OK** shows a text view instead (what the code is, its QR version and module size, the wide-camera hint
-  for a code that needs it, the keys); long OK or BACK returns to the code, any other key acts on it. The parts of a multi
-  part record cycle every 1.5 s; [+] / [-] page and stop the cycling, OK holds or resumes it, BACK returns. The screen repaints
-  only when the part changes. The record lives in a static 659 byte buffer (`ShareRecord::kBuffer`). A record past one code (a dense
-  PD Spec run, up to 1200 B, `ShareRecord::kLend`) is built in the last 1200 B of the page arena instead (`Ui::share_lend()`), which
-  are idle while the Share view is the top page: the PD Spec chain under it uses at most about 3 KB of the 7 KB arena (a static_assert
-  in `ui.hpp` keeps it so). A page pushed over the Share view that would reach into them is refused (the arena's limit stops short
-  of the lent bytes); the bytes, and the record with them, go back when the Share view is destroyed or its open fails, so a
-  two-part record is not kept for a later view. No .bss for the two-part link. The scratch arena could not lend them: a lease
-  ends with its call, and every paint of the view leases it. Each paint encodes its part in the shared scratch
-  arena and gives it back: no heap, no page member for the encoder. The arena holds, per paint, either a link (code and temp,
-  2 x 1280 B, the link text built at the front of temp and the pixel line over temp after the encode) or a K2 data frame (its
-  text, code and temp, about 1.6 KB); a union of the two, 2560 B of the 2816 B arena, so bss is unchanged.
-  A link of more than 644 characters (version 18 and up) first wipes the panel and says `Preparing code...` in the middle,
-  then encodes with the generator's poll hook set to `lcd::pump` (USB and the idle hook are served once per mask candidate,
-  eight times), wipes and draws the code.
+- **Share view** (`Menu::Share`, remote page 18, `src/ui/ui_share.cpp`): one QR code, full screen and centred on the whole panel.
+  - The page hides the button strip (`PageIf::hides_strip`). The code is the smallest version that holds the text, at the module size the look policy gives that version.
+  - The caption (the title and `part i/n` for a K2 data frame, `Scan: ...` for a link) sits in the margin under the code when that holds a 14 px line (versions up to 11 and 14 to 20; not at 12, 13 or 21).
+  - Otherwise the caption is left out and **long OK** shows a text view instead: what the code is, its QR version and module size, the wide-camera hint for a code that needs it, the keys. Long OK or BACK returns to the code, and any other key acts on it.
+  - The parts of a multi part record cycle every 1.5 s. [+] / [-] page and stop the cycling, OK holds or resumes it, BACK returns. The screen repaints only when the part changes.
+- **Memory:**
+  - The record lives in a static 659 byte buffer (`ShareRecord::kBuffer`).
+  - A record past one code (a dense PD Spec run, up to 1200 B, `ShareRecord::kLend`) is built in the last 1200 B of the page arena instead (`Ui::share_lend()`). Those bytes are idle while the Share view is the top page: the PD Spec chain under it uses at most about 3 KB of the 7 KB arena (a static_assert in `ui.hpp` keeps it so).
+  - A page pushed over the Share view that would reach into them is refused (the arena's limit stops short of the lent bytes).
+  - The bytes, and the record with them, go back when the Share view is destroyed or its open fails, so a two-part record is not kept for a later view.
+  - The two-part link needs no .bss. The scratch arena could not lend the bytes: a lease ends with its call, and every paint of the view leases it.
+  - Each paint encodes its part in the shared scratch arena and gives it back. No heap and no page member serve the encoder.
+  - Per paint the arena holds either a link (code and temp, 2 x 1280 B; the link text built at the front of temp and the pixel line over temp after the encode) or a K2 data frame (its text, code and temp, about 1.6 KB). It is a union of the two, 2560 B of the 2816 B arena, so bss is unchanged.
+- A link of more than 644 characters (version 18 and up) first wipes the panel and says `Preparing code...` in the middle. It then encodes with the generator's poll hook set to `lcd::pump` (USB and the idle hook are served once per mask candidate, eight times), wipes and draws the code.
 - **Long OK = Share** (`docs/ui/UI_DESIGN.md`) on: a saved cable (Who's attached, Actions, Saved cables), the Who's attached Source tab, a report
   card (Tools, Report cards, detail), the charger test Results page (the card of that run), the Diag page (the log) and the
   Loop probe page (Tools, Loop probe: the last result; a finished run opens the share view by itself).
@@ -452,12 +470,14 @@ A record past one link code goes out as two links, each a whole address a phone 
   links into the Paste box, one per line. Readers: `docs/site/r/card.js` `splitPart` / `joinParts`, `tools/web/k2report.js`
   `shareText`, `tools/k2_qr.py` `split_part` / `join_parts` / `decode_links` (`decode-link P1 P2`, any order; exit 1 names a
   missing part).
-- **Tests.** `tests/test_qrshare_link.cpp` (the rule, the encoder, every part a version 20 code the independent reader returns,
-  the goldens `tests/fixtures/qrlink_parts.tsv`, frozen bytes: the all-wide worst version 7 record, 979 B, LZ4 724 B; a dense run
-  with 20 check ids from 200 up, past any table for a while, 820 B; a longer check table moves neither, and the builders leave out
-  their highest ids to stay two parts), `tests/test_ui_share.cpp` (the share view in four rotations), `tests/test_qrlink.py`,
-  `tests/test_linkparts.mjs` (the page's readers against `tests/fixtures/qrlink_parts_decoded.json`, and headless Chrome with the two
-  parts in two tabs, both orders).
+- **Tests.**
+  - `tests/test_qrshare_link.cpp` covers the rule, the encoder, every part a version 20 code the independent reader returns, and the goldens `tests/fixtures/qrlink_parts.tsv` (frozen bytes).
+    - Frozen: the all-wide worst version 7 record, 979 B, LZ4 724 B.
+    - Frozen: a dense run with 20 check ids from 200 up (past any table for a while), 820 B.
+    - A longer check table moves neither, and the builders leave out their highest ids to stay two parts.
+  - `tests/test_ui_share.cpp`: the share view in four rotations.
+  - `tests/test_qrlink.py`.
+  - `tests/test_linkparts.mjs`: the page's readers against `tests/fixtures/qrlink_parts_decoded.json`, and headless Chrome with the two parts in two tabs, both orders.
 
 Measured (byte mode, level L; box = (modules + 8) x 2 px):
 
@@ -492,24 +512,30 @@ Measured (byte mode, level L; box = (modules + 8) x 2 px):
   | `s` / `S` | PD Spec run (the type 9 record as built, ver 1 to 3; link version '1' only) | PDS |
   | `t` | a plain ASCII text record, NUL padded, read up to the first NUL; version '1' only, never packed — the code of the QR scan test (below) | – |
 
-- Which records get a link form is one rule (`qrshare::link::fits()`): the record that goes into the link (packed or not, or
-  already a v2 record) must make a link of at most 929 characters, the byte-mode capacity of QR version 21 at level L (101
-  modules, 2 px each on the panel, read by the main camera in the owner's scans). The base (with the `#`) is 47 characters and `<version><kind>.` 3,
-  which leaves 879 characters of base64url: at most 659 record bytes. A larger record (a dense PD Spec run, up to the 1200 bytes
-  the page arena lends) goes out as a two-part link (above); the largest one-code link of the other kinds is the 510 byte cable record as
-  held, 730 characters, QR version 19. (Before the
-  look policy the limit was one version 11 code, 321 characters and 203 bytes: a cable with many quirk rows, a 510 byte
-  record, had no link until now.) That holds for the card (as a version '2' link: 68 to 109 B for the golden and captured cards,
-  141 to 196 characters, and 187 B, 300 characters, in the synthetic all-limits worst case, so the v2 card always fits with
-  room; as a version '1' link the format-8 card is 204 B and makes a 322 character link, one character to spare, and formats
-  3 to 6 were at most 196 B, 312 characters, and still decode), the identity (at most 64 B), the PDOs (at most 50 B), the boot info (about 180 B, 290 characters) and a
-  cable with up to 8 quirk rows (189 B as a version '2' record, a 302 character link; as a version '1' link a cable with up to
-  4 quirk rows is 261 characters packed) and a PD Spec run (the golden 48-cell run is 344 B, a 509 character link; a run up to 659 B is one code of at most 929 characters, QR version 21; a run past it, up to 1200 B, is a two-part link). The log has no link form. The text is built at paint time in the share view's
-  scratch text buffer: no new resident buffer.
+- Which records get a link form is one rule (`qrshare::link::fits()`). The record that goes into the link (packed or not, or already a v2 record) must make a link of at most 929 characters, the byte-mode capacity of QR version 21 at level L (101 modules, 2 px each on the panel, read by the main camera in the owner's scans).
+  - The base (with the `#`) is 47 characters and `<version><kind>.` 3, which leaves 879 characters of base64url: at most 659 record bytes.
+  - A larger record (a dense PD Spec run, up to the 1200 bytes the page arena lends) goes out as a two-part link (above).
+  - The largest one-code link of the other kinds is the 510 byte cable record as held, 730 characters, QR version 19.
+  - Before the look policy the limit was one version 11 code, 321 characters and 203 bytes. A cable with many quirk rows, a 510 byte record, had no link until now.
+  - What fits:
+    - The card as a version '2' link: 68 to 109 B for the golden and captured cards (141 to 196 characters), and 187 B (300 characters) in the synthetic all-limits worst case. The v2 card always fits with room.
+    - The card as a version '1' link: the format-8 card is 204 B and makes a 322 character link, one character to spare. Formats 3 to 6 were at most 196 B (312 characters) and still decode.
+    - The identity (at most 64 B), the PDOs (at most 50 B), the boot info (about 180 B, 290 characters).
+    - A cable with up to 8 quirk rows: 189 B as a version '2' record (a 302 character link). As a version '1' link, a cable with up to 4 quirk rows is 261 characters packed.
+    - A PD Spec run: the golden 48-cell run is 344 B (a 509 character link). A run up to 659 B is one code of at most 929 characters, QR version 21. A run past it, up to 1200 B, is a two-part link.
+  - The log has no link form.
+  - The text is built at paint time in the share view's scratch text buffer, so no new resident buffer exists.
 - The page (`docs/site/r/`) reads the fragment and shows, for every kind, a header, a row of tiles and a full view in sections:
-  - PD Spec run (`s` / `S`): one tile per family (Caps order and Caps R2.0 to R3.3, then Fixed, PPS, AVS, Timeout, Reset, EPR AVS) with its counts and worst finding, then "The run" (how it ended, families, the cable presented, the source revision heard, the score, the record version) a "Caps by PD revision" section, and one section per family with every check (verdict, worst, limit, where seen, count, fails, penalty, a caps note). The page reads the check table from the site's `k2proto.js` (`docs/site/r/pdspec.js` on `decodePdSpecRecord`, `pdSpecLimit`, `pdSpecAt`), loaded only for this kind; `tests/test_recordspage.mjs` holds it against the Python decoder's golden (`tests/fixtures/qrlink_decoded.json`)
-  - card (version '1' or '2' — both give the same view): titled with the K2's card name (the typed name, else the vendor or
-    VID:PID and the power, then the number: `ANKER 100W N3`); one badge per capability (what the charger achieved, with a glyph and a word besides the colour) above the full results; the ResultGrid adds the K2's OEM line (Lenovo, HP, Xiaomi), the notes use the K2's words, and each step carries its judged window, the reading, a UFCS mode and a Xiaomi mode's before and after; a Deep card (format 11) adds the "Deep run details" section (see "Card format 11");
+  - PD Spec run (`s` / `S`): one tile per family (Caps order and Caps R2.0 to R3.3, then Fixed, PPS, AVS, Timeout, Reset, EPR AVS) with its counts and worst finding. Then:
+    - "The run": how it ended, families, the cable presented, the source revision heard, the score, the record version.
+    - A "Caps by PD revision" section.
+    - One section per family with every check: verdict, worst, limit, where seen, count, fails, penalty, a caps note.
+    - The page reads the check table from the site's `k2proto.js` (`docs/site/r/pdspec.js` on `decodePdSpecRecord`, `pdSpecLimit`, `pdSpecAt`), loaded only for this kind. `tests/test_recordspage.mjs` holds it against the Python decoder's golden (`tests/fixtures/qrlink_decoded.json`).
+  - Card (version '1' or '2', both give the same view): titled with the K2's card name (the typed name, else the vendor or VID:PID and the power, then the number: `ANKER 100W N3`).
+    - One badge per capability (what the charger achieved, with a glyph and a word besides the colour) sits above the full results.
+    - The ResultGrid adds the K2's OEM line (Lenovo, HP, Xiaomi). The notes use the K2's words.
+    - Each step carries its judged window, the reading, a UFCS mode and a Xiaomi mode's before and after.
+    - A Deep card (format 11) adds the "Deep run details" section (see "Card format 11");
   - cable (version '1' or '2'): name, type, maker, current, voltage, USB speed, EPR, whether the record check value matches, the five identity words, and
     the quirk policy and rows when the cable has them;
   - source: the offers table (PDP, revision, header, fingerprint, every PDO with its flags and raw word, the R3.2 / R3.3 caps rules);

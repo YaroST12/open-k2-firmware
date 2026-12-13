@@ -4,6 +4,8 @@ What flows into and out of a power bank over hours, phase by phase, from the pow
 the time, and for a round trip the efficiency Wh out / Wh in. It runs in the background on every page; the screen opens from
 **Tools > Other > Battery** (`Menu::Battery` wire ID preserved).
 
+Updated 2026-12-13: prose pass
+
 | Part | Where |
 | :--- | :--- |
 | Pure logic: integrator, phase end rule, curve, record, totals | `include/k2/battery/battery.hpp`, `src/battery/battery.cpp`; host tests `tests/test_battery.cpp`, `tests/test_battery_synth.cpp` (synthetic runs against closed forms, the real curves replayed) |
@@ -33,10 +35,8 @@ only says which way the bank's outflow runs relative to its charge, which a roun
 
 - The samples keep the power monitor's sign: positive current = bottom port to top port (`k2/drivers/power_calc.hpp`,
   `direction` "up"). The record's curve keeps that sign; only the totals are mapped to the bank's in and out.
-- The sign does not say which port the bank is on, so each phase takes the direction that carried more energy as its own:
-  in for a charge, out for a discharge (the two columns swap, Wh and mAh together, when the other direction overtakes). A
-  round trip's discharge waits for the outflow in the direction the charge and the wiring give (after a cold boot, the
-  record's direction bit; a version 1 record's from the sign of its curve).
+- The sign does not say which port the bank is on. So each phase takes the direction that carried more energy as its own: in for a charge, out for a discharge. The two columns swap (Wh and mAh together) when the other direction overtakes.
+- A round trip's discharge waits for the outflow in the direction the charge and the wiring give. After a cold boot it uses the record's direction bit (a version 1 record's from the sign of its curve).
 - Every main-loop pass takes the latest sample (`power::read_raw()`, the monitor's 10 mA dead band already applied) and
   integrates the step since the previous one: trapezoid over the real time (mW x ms = uJ, mA x ms = uC). A step whose
   current changes sign is split at the zero crossing, so the two directions never cancel.
@@ -51,15 +51,15 @@ only says which way the bank's outflow runs relative to its charge, which a roun
   100 / 200 / 500 mA, `End after` 10 s .. 10 min; the remote takes any value in 20..2000 mA and 10..3600 s). They apply to
   the running run at once and to the next one; they are RAM-only and come back to 50 mA / 60 s at boot.
 - By hand: `End charge` / `End discharge` on the Battery place (OK, then OK again within 5 s), or `k2_remote.py battery end`.
-- A round trip waits after its charge (nothing counted) until `Start discharge` (OK), or until the current flows out of the
-  bank at the end threshold for 5 s after the swap was seen (same port: a quiet moment first; moved: VBUS under 1 V, the
-  bank unplugged); those seconds count into the discharge. `Finish run` ends a round trip after its charge alone.
+- A round trip waits after its charge (nothing counted) until `Start discharge` (OK), or until the current flows out of the bank at the end threshold for 5 s after the swap was seen. After the swap, same port: a quiet moment first. Moved: VBUS under 1 V, the bank unplugged. Those seconds count into the discharge.
+- `Finish run` ends a round trip after its charge alone.
 
 ## Continue
 
-A run that ended too early (the end rule closed a phase while the bank paused or was replugged, `End` pressed too soon, or
-a phase marked Lost / `Cut short` by an older firmware) goes on with `Continue run` (OK, then OK again within 5 s) or
-`k2_remote.py battery continue [id]`.
+A run that ended too early goes on with `Continue run` (OK, then OK again within 5 s) or `k2_remote.py battery continue [id]`. Too early means one of these:
+- The end rule closed a phase while the bank paused or was replugged.
+- `End` was pressed too soon.
+- An older firmware marked a phase Lost / `Cut short`.
 
 - Only the newest run: the ended run in RAM, else the newest file on flash (after a boot). Refused while a run measures or
   waits between its phases (`busy`), without the power monitor, for an older id (`not-newest`), or with no run
@@ -74,9 +74,7 @@ a phase marked Lost / `Cut short` by an older firmware) goes on with `Continue r
 
 ## The curve
 
-60 points of 3 bytes (VBUS in 10 mV, 12 bits; the signed current in 4 mA, 12 bits), each the average of an interval that
-starts at 10 s and doubles (pairs averaged) whenever the buffer fills, so any run length fits. Only measured time feeds
-it, not the wait between two phases; `split` marks the discharge's first point.
+60 points of 3 bytes (VBUS in 10 mV, 12 bits; the signed current in 4 mA, 12 bits). Each point is the average of an interval that starts at 10 s and doubles (pairs averaged) whenever the buffer fills, so any run length fits. Only measured time feeds it, not the wait between two phases. `split` marks the discharge's first point.
 
 ## The record (250 bytes, little endian)
 
@@ -114,19 +112,15 @@ The same bytes are the flash file, the remote's `read` payload and the QR share 
 - An empty run (under 1 mWh in and out: `0.000Wh` both ways) is not saved: no file, no kept run pruned for it. The footer
   says `Empty run, not saved`; `battery status` says `empty run, not saved` (status flag 16). Budget: 2 blocks, the `/bt` pair (`tests/test_volume_budget.cpp`, the volume
   table in `docs/architecture/STORAGE.md`).
-- Writes happen at a phase boundary (a phase end, the discharge's start, the finish; not the start, so a run takes a
-  slot only once it measured something) and every 10 s (`kSaveMs`) while a phase measures and holds energy, and only
-  when the main loop allows an erase (no charger test or PD Stress run owns the ports, the PD link quiet for the erase
-  window); a refused save goes out at the next allowed pass. A failed write is retried every 10 s; the footer says
-  `Run not saved to flash`.
-- Every write rewrites the run's file in place (`Fs::rewrite_file`: one metadata commit, no `.tmp` and rename; a power
-  cut leaves the old record or the new one). Cost, measured in `tests/test_battery.cpp` (24 h of saves on the device's
-  root: settings, the six store directories, `/log.txt`; two kept runs): 360 saves an hour, ~380 B programmed per save,
-  72 erases an hour of the `/bt` pair (36 per 2 KB block), about 16 s of flash time an hour (~45 ms per save, more when
-  the save compacts the pair).
-- Wear levelling: the root (the superblock pair, blocks 0 and 1) is never erased by the saves. littlefs relocates the
-  `/bt` pair every 500 erases (`block_cycles`, about 14 h of recording) onto free blocks: in 24 h 1728 erases over 5
-  blocks, at most 501 on one, blocks in use unchanged (17 -> 17), no superblock expansion.
+- Writes happen at a phase boundary (a phase end, the discharge's start, the finish) and every 10 s (`kSaveMs`) while a phase measures and holds energy. The start does not write, so a run takes a slot only once it measured something.
+  - A write needs the main loop to allow an erase: no charger test or PD Stress run owns the ports, and the PD link is quiet for the erase window. A refused save goes out at the next allowed pass.
+  - A failed write is retried every 10 s. The footer says `Run not saved to flash`.
+- Every write rewrites the run's file in place (`Fs::rewrite_file`: one metadata commit, no `.tmp` and rename). A power cut leaves the old record or the new one.
+  - Cost, measured in `tests/test_battery.cpp` (24 h of saves on the device's root: settings, the six store directories, `/log.txt`; two kept runs):
+    - 360 saves an hour, ~380 B programmed per save.
+    - 72 erases an hour of the `/bt` pair (36 per 2 KB block).
+    - About 16 s of flash time an hour (~45 ms per save, more when the save compacts the pair).
+- Wear levelling: the saves never erase the root (the superblock pair, blocks 0 and 1). littlefs relocates the `/bt` pair every 500 erases (`block_cycles`, about 14 h of recording) onto free blocks. In 24 h that is 1728 erases over 5 blocks, at most 501 on one, blocks in use unchanged (17 -> 17), no superblock expansion.
 - A save waits while the main loop forbids an erase (a port owner, or PD traffic in the last second), so the flash copy
   can be older than 10 s at a cut. A run cut before its first save (the first 10 s, or under 1 mWh) is not on flash.
 - A new run waits for the previous run's write: `start` refuses with Busy while that record is unwritten and a write is not
@@ -154,13 +148,14 @@ round-trip efficiency of their own. The K2 pairs them over the kept runs (`view:
   a phase split over several runs (a charge stopped and started again as a new run) counts whole.
 - Efficiency = Wh out of the discharge stretch / Wh in of the charge stretch, in either order (discharged first, then
   recharged, or the other way).
-- A round trip ends the scan (it has its own efficiency); a `Cut short` run inside a stretch voids the pair (its energy is
-  short by what it lost), so does a run still measuring (its progress save lists like a done run); an empty run is skipped.
-  Over 100 % the chip is outlined (only part of a phase was measured).
+- A round trip ends the scan (it has its own efficiency).
+  - A `Cut short` run inside a stretch voids the pair (its energy is short by what it lost). So does a run still measuring (its progress save lists like a done run).
+  - An empty run is skipped.
+  - Over 100 % the chip is outlined (only part of a phase was measured).
 - Only the 3 kept runs count: once a fourth run prunes the other kind's last run, there is no pair. Two charges in a row
   count as one split charge; use `Continue run` for a split phase and start a new run only for a new phase.
 
-Example (runs/battery, 2026-11-24): discharge 3 (30.994 Wh), charges 4 and 5 (23.804 + 13.076 Wh) -> 84.0 %. After 4
+Example (2026-11-24): discharge 3 (30.994 Wh), charges 4 and 5 (23.804 + 13.076 Wh) -> 84.0 %. After 4
 alone it reads 130.2 % (half the charge measured); after the later charge 6 the discharge is pruned: no pair.
 
 Screen: Saved runs heads the pair: `84.0%` with a chip `#3-5` (the ids it spans) and `30.99Wh out / 36.88Wh in`.
@@ -170,26 +165,25 @@ Shell: `battery list` and `battery read --all` add `battery_pair` (`from_id`, `t
 ## Synthetic tests
 
 `tests/test_battery_synth.cpp` feeds the recorder made-up V/I streams and checks Wh, mAh and time against closed forms:
-constant power (exact to 1 uWh), V and I ramps (22.5 Wh within 2 mWh: rounding plus the dead band), CC/CV with an
-exponential taper and the auto end, pauses longer and shorter than the end time, both signs and wirings, a loop stall
-(gap), a continue, a round trip (80.0 %), the pair rule, and the real curves of runs 3..6 replayed point by point (within
-1.5 % of the recorded totals: the points average V and I apart and are quantised).
+- constant power (exact to 1 uWh);
+- V and I ramps (22.5 Wh within 2 mWh: rounding plus the dead band);
+- CC/CV with an exponential taper and the auto end;
+- pauses longer and shorter than the end time;
+- both signs and wirings;
+- a loop stall (gap), a continue, a round trip (80.0 %), the pair rule;
+- the real curves of runs 3..6 replayed point by point (within 1.5 % of the recorded totals: the points average V and I apart and are quantised).
 
 ## Screen (`Tools > Battery`)
 
 - Bench row: `No run`, `Charging 1h05m, 12.34Wh`, `Charged 12.34Wh, waiting`, `Round trip 80.0%`, `Discharged 9.87Wh`,
   `Cut short, 12.34Wh`. A solid node while a run exists since boot.
-- Place page: the identity block (headline `Charging` / `Discharging` / `Charged` / the efficiency / the Wh, a chip `1 of 2`,
-  `Round trip` or `Cut short`, one line with the wiring, the time and the energy), then the rows: the facts (In, Out, Time,
-  Efficiency) and what can be done now (Start charge / discharge / round trip, Wiring, End below, End after, Saved runs,
-  Share as QR, and Continue run under the facts of an ended run; while a run is in progress End charge or End discharge,
-  Start discharge, Finish run). Saved runs lists the stored runs newest first (tail: the Wh, the efficiency of a round
-  trip, `cut`; focused note: a round trip's Wh in and out, else the other unit and the time) and heads the pair of separate
-  runs when there is one; OK opens one (its identity, facts and Share as QR; the newest also Continue run while nothing
-  measures). BACK steps back out, then leaves the place.
-- Fit: the identity line holds 32 cells (`kit::kIdLineCells`) and is painted through `fit_data`, which counts a cut but
-  does not fail the walk, so `test_ui_battery` checks its longest texts (`Same port, 99h59m59s, 123.4Wh`); the walks of
-  `test_ui_no_truncation` and `test_ui_battery` cover 3-digit ids, 123.4 Wh, 99999 mAh and 99h59m59s in all rotations.
+- Place page: the identity block, then the rows.
+  - The identity block: the headline (`Charging` / `Discharging` / `Charged` / the efficiency / the Wh), a chip (`1 of 2`, `Round trip` or `Cut short`), and one line with the wiring, the time and the energy.
+  - The rows: the facts (In, Out, Time, Efficiency), then what can be done now: Start charge / discharge / round trip, Wiring, End below, End after, Saved runs, Share as QR, and Continue run under the facts of an ended run. While a run is in progress the rows are End charge or End discharge, Start discharge, Finish run.
+  - Saved runs lists the stored runs newest first. The tail shows the Wh, the efficiency of a round trip, or `cut`. The focused note shows a round trip's Wh in and out, else the other unit and the time. It heads the pair of separate runs when there is one.
+  - OK opens one run (its identity, facts and Share as QR). The newest also offers Continue run while nothing measures.
+  - BACK steps back out, then leaves the place.
+- Fit: the identity line holds 32 cells (`kit::kIdLineCells`) and is painted through `fit_data`, which counts a cut but does not fail the walk. So `test_ui_battery` checks its longest texts (`Same port, 99h59m59s, 123.4Wh`). The walks of `test_ui_no_truncation` and `test_ui_battery` cover 3-digit ids, 123.4 Wh, 99999 mAh and 99h59m59s in all rotations.
 - Running indicator: while a run measures or waits, a 5 x 5 accent dot sits in the content's top-right corner on every page
   but a QR code; when the run stops the page repaints whole once.
 
