@@ -21,8 +21,10 @@ Overrides built-in parallel pre-reading and whole-file reading defaults. Keep wo
 
 Open only the doc section relevant to the current task:
 
-- Feature status, known bugs, and next-up priorities: `docs/ROADMAP.md` (1,400+ lines — search with `rg -n` and read only relevant sections)
-- Build, gate, debug, and hardware summary: `docs/dev/HANDOFF.md`
+- Feature status, known bugs, and next-up priorities: `docs/ROADMAP.md` (2,700 lines — search with `rg -n` and read only relevant sections)
+- Doc index: `docs/README.md`
+- Build, gate and debug: `docs/dev/HANDOFF.md`
+- The board (MCU, memory, pins, ports): `docs/hardware/K2.md`
 - Coding standards: `docs/dev/CODING_STANDARDS.md`
 - Commit message format: `docs/dev/CODING_STANDARDS.md` rule 6b
 - UI layout & design spec: `docs/ui/UI_DESIGN.md`
@@ -43,4 +45,5 @@ Every agent working on this repository must reference and maintain `docs/ROADMAP
 - **Physical K2 hardware (strict)**:
   - **Always ask the user first** before flashing, rebooting, or running `tools/k2_remote.py`, `tools/k2_flasher.py`, or `make smoke` against a connected K2 — the device may be in active use.
   - **Never pass `--no-backup`** to `tools/k2_flasher.py`.
+- **Public tree**: keep vendor docs, stock-firmware mentions, personal details and home paths out of it. Spec text only in the spec references in `docs/protocols/` (`*_SPEC_REFERENCE.md`), which may quote the public specs. Name docs by theme; dated names only in `docs/handoff/`.
 - **Git hygiene**: Never `git push`, create tags, or stage `.claude/` / `.agents/`. Always use explicit `git add <paths>`.

@@ -7,6 +7,8 @@
 2. Every relative Markdown link in a tracked .md file resolves to a tracked file or directory.
 3. A doc path followed by a quoted heading ("docs/<doc>.md \"World replay\"", or a **bold** item title) or a section number
    ("docs/<doc>.md 9.2", "docs/<doc>.md section 9") names a heading that X.md has.
+4. Reference docs are named by theme: a tracked docs/ path with a date in it (2026-12-13, 20261213) fails, except under
+   docs/handoff/ (dated handoffs and working notes) and the data folders (captures, charger tests and cards).
 Exit 1 with one line per dead reference."""
 import os, re, subprocess, sys
 
@@ -80,6 +82,12 @@ for f in files:
                 p = os.path.normpath(os.path.join(os.path.dirname(f), t))
                 if not exists(p):
                     bad.append(f"{f}:{n}: dead link: {t}")
+# 4. Dated names: dates go inside a reference doc (status line, "measured on"), never in its path.
+DATED = re.compile(r"(?<!\d)(?:19|20)\d\d-?[01]\d-?[0-3]\d(?!\d)")
+DATED_OK = ("docs/handoff/", "docs/captures/") + RUNTIME
+for t in sorted(tracked):
+    if t.startswith("docs/") and not t.startswith(DATED_OK) and DATED.search(t):
+        bad.append(f"{t}: dated name outside docs/handoff/: name a reference doc by its theme, put the date inside")
 if bad:
     print("\n".join(bad), file=sys.stderr)
     sys.exit(1)

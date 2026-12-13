@@ -4,6 +4,10 @@ Start here to find the doc for a job. The project overview, build, flash and rec
 [`README.md`](../README.md). Where a doc and the code disagree, the code is right; numbers that live in the code
 (pins, geometry, colours, opcodes) are pointed to, not copied.
 
+Naming: a reference doc is named by its theme and holds facts; dates go inside it (a status line, "measured on", a
+short changelog line in its header). Dated names (handoffs, working notes) live only in [`handoff/`](handoff/);
+`tools/check_doc_links.py` (gate step "doc links") fails a dated name anywhere else under `docs/` except the data folders.
+
 ## Hardware
 
 | Document | Read it when |
@@ -43,10 +47,10 @@ Start here to find the doc for a job. The project overview, build, flash and rec
 | [`protocols/CHARGING_PROTOCOL_MAP.md`](protocols/CHARGING_PROTOCOL_MAP.md) | You need which fast-charge family uses which transport and power tier |
 | [`protocols/SOURCE_SINK_DETECTION.md`](protocols/SOURCE_SINK_DETECTION.md) | You work on what-is-attached detection per port |
 | [`protocols/PD_SINK_REPLIES.md`](protocols/PD_SINK_REPLIES.md) | You change how the K2 answers as a PD sink |
-| [`PD_EMARKER_SPEC_REFERENCE.md`](PD_EMARKER_SPEC_REFERENCE.md) | (under review) e-marker values with spec section numbers |
-| [`PD_PPS_AVS_SPEC_REFERENCE.md`](PD_PPS_AVS_SPEC_REFERENCE.md) | (under review) PPS / AVS values with spec section numbers |
-| [`PD_TYPEC_BC12_SPEC_REFERENCE.md`](PD_TYPEC_BC12_SPEC_REFERENCE.md) | (under review) Type-C and BC1.2 values with spec section numbers |
-| [`UFCS_SPEC_REFERENCE.md`](UFCS_SPEC_REFERENCE.md) | (under review) UFCS values with standard section numbers |
+| [`protocols/PD_EMARKER_SPEC_REFERENCE.md`](protocols/PD_EMARKER_SPEC_REFERENCE.md) | You need an e-marker / cable VDO field or limit, quoted from the public PD and Type-C specs with section numbers |
+| [`protocols/PD_PPS_AVS_SPEC_REFERENCE.md`](protocols/PD_PPS_AVS_SPEC_REFERENCE.md) | You need a PPS / AVS voltage, timing or status limit, quoted from the PD spec |
+| [`protocols/PD_TYPEC_BC12_SPEC_REFERENCE.md`](protocols/PD_TYPEC_BC12_SPEC_REFERENCE.md) | You need a Type-C attach / detach or BC1.2 timing or level, quoted from the specs |
+| [`protocols/UFCS_SPEC_REFERENCE.md`](protocols/UFCS_SPEC_REFERENCE.md) | You need a UFCS frame, timing or limit, quoted from the T/TAF standards |
 
 ## UI
 
@@ -73,7 +77,8 @@ Start here to find the doc for a job. The project overview, build, flash and rec
 |---|---|
 | [`ROADMAP.md`](ROADMAP.md) | You pick or finish work: open bugs, specified work, what is and is not verified on hardware |
 | [`ROADMAP_DONE.md`](ROADMAP_DONE.md) | You look for a feature verified more than a week ago (one line each, with its commit) |
-| [`research/`](research/) | You need the background of a decision: dated studies, each with a status line |
+| [`research/`](research/) | You need the background of a decision: studies, each with a status line |
+| [`handoff/`](handoff/) | You hand work over or keep working notes (dated names allowed here only) |
 
 ## For users and the web
 

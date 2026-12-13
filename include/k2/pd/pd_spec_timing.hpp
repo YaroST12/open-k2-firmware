@@ -14,7 +14,7 @@ namespace k2::pd::spec {
 // Message handshakes (ms).
 // tReceiverResponse: the responder's answer (Accept / Reject / Wait to a Request, PPS_Status to a Get_PPS_Status, ...) starts within this
 // after the last bit of the GoodCRC that acknowledged the message (PD R3.3 Table 7.10, CTS COMMON.CHECK.PD.4#1;
-// docs/PD_TYPEC_BC12_SPEC_REFERENCE.md B.1). tSenderResponse below is the ASKING side's give-up timer, not the source's limit.
+// docs/protocols/PD_TYPEC_BC12_SPEC_REFERENCE.md B.1). tSenderResponse below is the ASKING side's give-up timer, not the source's limit.
 inline constexpr std::uint32_t kReceiverResponseMs = 15;
 inline constexpr std::uint32_t kSenderResponseMinMs = 27;     // tSenderResponse: the source's Accept / Reject / Wait after a Request
 inline constexpr std::uint32_t kSenderResponseMaxMs = 50;
@@ -59,7 +59,7 @@ inline constexpr std::uint32_t kAvsStepMv = 100;              // AVS resolution
 inline constexpr std::uint32_t kAvsSmallStepMv = 1000;        // AVS: a step up to this is "small": kAvsSmallStepMs, bigger kAvsLargeStepMs
 inline constexpr std::uint32_t kAvsSmallStepMs = 50;          // tAvsSrcTransSmall, VBUS in vAvsNew and PS_RDY (PD R3.3 4.5.1.2)
 // A large AVS step is an ordinary transition in PD R3.3: tSrcTransition + tSrcReady (35 + 285 ms) for the level, tSrcTransReq (325 ms) for
-// PS_RDY; the check takes 325 ms for both (derived, docs/PD_PPS_AVS_SPEC_REFERENCE.md section 4).
+// PS_RDY; the check takes 325 ms for both (derived, docs/protocols/PD_PPS_AVS_SPEC_REFERENCE.md section 4).
 inline constexpr std::uint32_t kAvsLargeStepMs = 325;
 // The same in EPR mode (an EPR AVS APDO): tSrcTransReq EPR (760 ms) for both, over tSrcTransition + tSrcReady EPR (35 + 720 ms) (derived).
 inline constexpr std::uint32_t kAvsLargeStepEprMs = kSrcTransReqEprMs;
@@ -113,7 +113,7 @@ inline constexpr std::uint32_t kSrcRecoverEprMaxMs = 1425;
 inline constexpr std::uint32_t kSrcTurnOnMs = 275;            // tSrcTurnOn
 inline constexpr std::uint32_t kFirstSourceCapMs = 250;       // tFirstSourceCap
 // A sink detach (Rd removed): the source sees SRC.Open within tSRCDisconnect (0-20 ms) and VBUS reaches vSafe0V within tVBUSOFF
-// (0-650 ms) (Type-C R2.5 Tables 4-34 / 4-32; docs/PD_TYPEC_BC12_SPEC_REFERENCE.md). The check allows both: 670 ms.
+// (0-650 ms) (Type-C R2.5 Tables 4-34 / 4-32; docs/protocols/PD_TYPEC_BC12_SPEC_REFERENCE.md). The check allows both: 670 ms.
 inline constexpr std::uint32_t kVbusOffMs = 650;
 inline constexpr std::uint32_t kSrcDisconnectMaxMs = 20;
 // Rd back: the source debounces it (tCCDebounce 100-200 ms), has its bulk capacitor ready (tBulkDischarge, 275 ms after a level up to

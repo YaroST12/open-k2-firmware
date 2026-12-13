@@ -8,14 +8,14 @@ All findings are marked **verified** (directly read in extracted official USB-IF
 
 ## 1. Sources & Version Baseline
 
-| Short Ref | Document Title | Revision / Version | Issue / Release Date | Local Path | Status |
-|---|---|---|---|---|---|
-| **PD R3.3** | *Universal Serial Bus Power Delivery Specification* | Release 3.3, Version 1.0 (`r3.3 v1.0`) | October 16, 2026 | `/tmp/usb_specs/pd33.txt` | **verified** |
-| **PD R3.2** | *Universal Serial Bus Power Delivery Specification* | Release 3.2, Version 1.2 (`r3.2 v1.2`) | August 19, 2026 | `/tmp/usb_specs/pd32.txt` | **verified** |
-| **USB-C R2.5** | *Universal Serial Bus Type-C Cable and Connector Specification* | Release 2.5 | March 2026 | `/tmp/usb_specs/typec25.txt` | **verified** |
-| **PD CTS** | *USB Power Delivery Compliance Test Specification* | Q4, 2026 OR | October 10, 2026 | `/tmp/usb_specs/pd3_cts.txt` | **verified** |
-| **SPT CTS** | *USB Type-C and PD Source Power Requirements CTS* | Revision 1.2 | November 4, 2026 | `/tmp/usb_specs/spt_v12.txt` | **verified** |
-| **PD R3.0 / R3.1** | *USB PD Specification Rev 3.0 / Rev 3.1* | Historical releases | Pre-2026 | Not present locally | Legacy VDO formats **verified** via PD R3.3 Section 6.4.12.3 legacy tables (ECN #22), USB-C R2.5 Annex F, and PD CTS PD2/PD3 rules; intermediate R3.0 `30V`/`40V` labels are **unverified** against original R3.0 PDF. |
+| Short Ref | Document Title | Revision / Version | Issue / Release Date | Status |
+|---|---|---|---|---|
+| **PD R3.3** | *Universal Serial Bus Power Delivery Specification* | Release 3.3, Version 1.0 (`r3.3 v1.0`) | October 16, 2026 | **verified** |
+| **PD R3.2** | *Universal Serial Bus Power Delivery Specification* | Release 3.2, Version 1.2 (`r3.2 v1.2`) | August 19, 2026 | **verified** |
+| **USB-C R2.5** | *Universal Serial Bus Type-C Cable and Connector Specification* | Release 2.5 | March 2026 | **verified** |
+| **PD CTS** | *USB Power Delivery Compliance Test Specification* | Q4, 2026 OR | October 10, 2026 | **verified** |
+| **SPT CTS** | *USB Type-C and PD Source Power Requirements CTS* | Revision 1.2 | November 4, 2026 | **verified** |
+| **PD R3.0 / R3.1** | *USB PD Specification Rev 3.0 / Rev 3.1* | Historical releases | Pre-2026 | Legacy VDO formats **verified** via PD R3.3 Section 6.4.12.3 legacy tables (ECN #22), USB-C R2.5 Annex F, and PD CTS PD2/PD3 rules; intermediate R3.0 `30V`/`40V` labels are **unverified** against original R3.0 PDF. |
 
 ---
 
@@ -301,11 +301,11 @@ All findings are marked **verified** (directly read in extracted official USB-IF
 
 ## 7. URLs Used
 
-| URL / Local Cache Source | Outcome | Notes |
+| URL | Outcome | Notes |
 |---|---|---|
-| `https://usb.org/sites/default/files/USB_PD_R3.3_V1.0.zip` (`/tmp/usb_specs/pd33.txt`) | Succeeded | Official USB PD Specification R3.3 V1.0 (Oct 16, 2026) |
-| `/tmp/usb_specs/pd32.txt` (from prior USB-IF fetch) | Succeeded | Official USB PD Specification R3.2 V1.2 (Aug 19, 2026) |
-| `https://www.usb.org/sites/default/files/USB%20Type-C%202.5%20Release%20202603.zip` (`/tmp/usb_specs/typec25.txt`) | Succeeded | Official USB Type-C Spec R2.5 (March 2026) |
-| `https://www.usb.org/sites/default/files/USB%20PD3%20CTS%20Q4%202026%20OR.zip` (`/tmp/usb_specs/pd3_cts.txt`) | Succeeded | Official USB PD3 CTS Q4 2026 OR (Oct 10, 2026) |
-| `https://www.usb.org/sites/default/files/USB-C%20Source%20Power%20Test%20Specification%20V1.2%202026%2011%2004.pdf` (`/tmp/usb_specs/spt_v12.txt`) | Succeeded | Official Source Power Requirements CTS V1.2 (Nov 4, 2026) |
+| `https://usb.org/sites/default/files/USB_PD_R3.3_V1.0.zip` | Succeeded | Official USB PD Specification R3.3 V1.0 (Oct 16, 2026) |
+| R3.2 V1.2 PDF inside `USB_PD_R3.3_V1.0.zip` | Succeeded | Official USB PD Specification R3.2 V1.2 (Aug 19, 2026) |
+| `https://www.usb.org/sites/default/files/USB%20Type-C%202.5%20Release%20202603.zip` | Succeeded | Official USB Type-C Spec R2.5 (March 2026) |
+| `https://www.usb.org/sites/default/files/USB%20PD3%20CTS%20Q4%202026%20OR.zip` | Succeeded | Official USB PD3 CTS Q4 2026 OR (Oct 10, 2026) |
+| `https://www.usb.org/sites/default/files/USB-C%20Source%20Power%20Test%20Specification%20V1.2%202026%2011%2004.pdf` | Succeeded | Official Source Power Requirements CTS V1.2 (Nov 4, 2026) |
 | `https://www.usb.org/sites/default/files/D2T2-1%20-%20USB%20Power%20Delivery.pdf` | Redirected via search | USB-IF presentation URL surfaced during search for PD R3.0 `30V`/`40V` encoding; not downloaded separately since PD R3.3 ECN #22 already provides legacy SVDM 1.0 & v1.0/v1.2 VDO tables. |

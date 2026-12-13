@@ -33,4 +33,4 @@ Instructions for Claude Code sessions and their subagents. Claude Code loads thi
 - Push: coordinator only, a gated `main`, after merging the bot's `charger: publish` commits:
   `git fetch -q origin main && git merge --no-edit origin/main && git push origin main`
 - Tags and force-pushes are the user's. Stage with explicit `git add <paths>`; `.claude/` and `.agents/` stay local.
-- The tree is public: keep vendor docs, stock-firmware mentions, USB PD spec text, personal details and home paths out of it.
+- The tree is public: keep vendor docs, stock-firmware mentions, personal details and home paths out of it. Spec text only in the spec references in `docs/protocols/` (`*_SPEC_REFERENCE.md`), which may quote the public specs (user decision 2026-12-13).

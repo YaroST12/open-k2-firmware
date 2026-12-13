@@ -78,7 +78,7 @@ compare of two runs marks the cells that differ.
 
 Every limit is a named figure of the USB PD R3.2 / R3.3 or USB Type-C specification, or a sum of named figures ("derived"), or a K2
 figure where the specification names none ("inferred"). Only rows tagged verified in the two spec references are used:
-`docs/PD_PPS_AVS_SPEC_REFERENCE.md` (PPS and AVS) and `docs/PD_TYPEC_BC12_SPEC_REFERENCE.md` (Type-C attach and detach). A check
+`docs/protocols/PD_PPS_AVS_SPEC_REFERENCE.md` (PPS and AVS) and `docs/protocols/PD_TYPEC_BC12_SPEC_REFERENCE.md` (Type-C attach and detach). A check
 whose whole limit is inferred (`pps_settle`; `inferred` in `kDefs`) is measured and reported but never judged: its verdict
 reads **unverified**, with the value and the count over the inferred limit, and it adds nothing to the score. The exceptions are
 noise margins around a finding far larger than them, which are judged: the track margins, the stable limits and the pass shape

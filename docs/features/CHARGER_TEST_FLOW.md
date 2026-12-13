@@ -453,7 +453,7 @@ on the APDO's range chip, never a chip of its own. The note reads "steps 100mV, 
 
 **Transition check (Deep only, user decision 2026-11-18).** Each PPS / AVS level row of a Deep run records its own request at 1 kHz
 (the transition recorder, triggered as the hold begins) and judges the capture against the PD spec's limits
-(`include/k2/chargertest/prog_check.hpp`, `docs/PD_PPS_AVS_SPEC_REFERENCE.md`): overshoot past the new level's valid band, a band entry later than
+(`include/k2/chargertest/prog_check.hpp`, `docs/protocols/PD_PPS_AVS_SPEC_REFERENCE.md`): overshoot past the new level's valid band, a band entry later than
 the source transition time, a transient out of the band again, a final level more than 5 % off the request. A finding is a caution, never a
 fail: the row stays a Pass with `Reason::ProgCheck` (the 54th reason, "transition check") and `detail` = the flag bits (1 overshoot,
 2 slow rise, 4 transient, 8 level off), amber on the APDO's range chip with the first finding in the footer ("overshoot +1"). The numbers go

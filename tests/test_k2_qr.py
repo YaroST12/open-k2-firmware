@@ -1005,7 +1005,7 @@ def emrec(vdos, spec=2):
 
 
 class EmarkerSpecLayout(unittest.TestCase):
-    """The cable VDO read as the firmware reads it (src/pd/pd.cpp, docs/PD_EMARKER_SPEC_REFERENCE.md): the deprecated 30 V /
+    """The cable VDO read as the firmware reads it (src/pd/pd.cpp, docs/protocols/PD_EMARKER_SPEC_REFERENCE.md): the deprecated 30 V /
     40 V codes and every SVDM 1.0 answer are 20 V; EPR needs bit 17 (passive v1.0, active v1.3 with VBUS through), 5 A, 50 V."""
     PASSIVE = 0x18002B01
     ACTIVE = 0x20002B01
