@@ -71,9 +71,21 @@ K2_HOT Sample sample() {
     return s;
 }
 
-K2_HOT std::uint32_t ticks() { return ticks_of(sample(), cur_div()); }
+K2_HOT std::uint32_t ticks() {
+    const Sample s = sample();
+    if (g_st.div_m1 == 0) [[likely]] {
+        return (s.ms + (s.pending ? 1u : 0u)) * kReload + (kReload - 1u - s.val);
+    }
+    return ticks_of(s, cur_div());
+}
 
-K2_HOT std::uint32_t micros() { return micros_of(sample(), cur_div()); }
+K2_HOT std::uint32_t micros() {
+    const Sample s = sample();
+    if (g_st.div_m1 == 0) [[likely]] {
+        return (s.ms + (s.pending ? 1u : 0u)) * 1000u + div240_fast(kReload - 1u - s.val);
+    }
+    return micros_of(s, cur_div());
+}
 
 void wait_reload() {
     auto& st = reg::systick();

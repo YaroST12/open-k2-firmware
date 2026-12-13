@@ -94,6 +94,7 @@ struct ModuleState {
     uint8_t btn_head = 0;
     uint8_t btn_tail = 0;
     uint8_t btn_count = 0;
+    uint8_t stack_tick = 0;
     uint32_t press_count = 0;
     uint32_t last_ms = 0;
     uint32_t last_btn_ms = 0;
@@ -365,9 +366,12 @@ void begin(Context& ctx) {
     k2::transcap::poll();                       // transition capture: one VBUS/CC sample when due (no-op unless armed)
 
     const uint32_t now = k2::systick::millis();
-    if (now != g_st.last_ms) {                     // PD service once per millisecond
-        g_st.last_ms = now;
-        k2::loopstat::stats.service.note(now);
+    const bool tick_due = (now != g_st.last_ms);
+    if (tick_due || k2::fusb302::irq_pending()) {      // PD service once per ms, or at once on INT_N wake
+        if (tick_due) {
+            g_st.last_ms = now;
+            k2::loopstat::stats.service.note(now);
+        }
         mark(Stage::Service);
         k2::fusb302::service();
     }
@@ -397,8 +401,11 @@ void begin(Context& ctx) {
     if (now - g_st.last_loop_ms >= kLoopMs) {
         g_st.last_loop_ms = now;
         slow_tasks(now);
-        mark(Stage::Stack);
-        watch_stack(g_stack_lowest);
+        if (++g_st.stack_tick >= 5) {
+            g_st.stack_tick = 0;
+            mark(Stage::Stack);
+            watch_stack(g_stack_lowest);
+        }
         k2::pcprof::drain();   // K2_PCPROF=1 builds only
     } else if (c.ui.painting() && !c.bootscreen.showing()) {
         // A sliced paint goes on at the pass rate: waiting for the next 20 ms tick between slices would stretch a page

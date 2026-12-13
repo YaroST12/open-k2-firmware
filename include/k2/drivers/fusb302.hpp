@@ -270,6 +270,8 @@ const pd::Listen& listen_status();
 
 // INT_N (PB12, EXTI12 falling edge): the ISR only calls this; service() does the work.
 void on_int_n();
+// True when an EXTI12 edge or low INT_N pin indicates the FUSB302 needs service() now.
+bool irq_pending();
 
 // The next Source_Capabilities on SOP clears the previous source's caps, identity and contract.
 void new_source();

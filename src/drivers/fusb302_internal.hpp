@@ -361,6 +361,7 @@ struct State {
     std::uint32_t vconn_on_ms = 0;  // when VCONN went on; the settled reading is logged ~5 ms later
     std::uint32_t ident_blocked_log_ms = 0;   // active_tick(): the last "[ID] blocked" line (one a second)
     std::uint32_t rx_wait_ms = 0;
+    std::uint32_t last_rx_poll_ms = 0;
 #if K2_PDLIMIT
     std::uint32_t lim_logged_rdo = 0;
 #endif

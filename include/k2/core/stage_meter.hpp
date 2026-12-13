@@ -92,15 +92,24 @@ class Meter {
 public:
     void reset(std::uint32_t cyc, std::uint32_t ms) {
         worst_ = {};
+        update_thresh();
         win_ms_ = ms;
         if (cur_ != Id::None) { start_cyc_ = cyc; start_ms_ = ms; }
     }
     void mark(Id next, std::uint32_t cyc, std::uint32_t ms) {
         if (cur_ != Id::None) {
-            const std::uint32_t us = (cyc - start_cyc_) / kCyclesPerUs;
-            if (us > worst_.us) worst_ = {cur_, us, start_ms_ - win_ms_ < 0x80000000u ? start_ms_ - win_ms_ : 0u, ms - start_ms_};
-            if (cur_ == Id::SpecSave && us > spec_us_) spec_us_ = us;
-            if (us > floor_us_ && cur_ != Id::Idle) note(us);
+            const std::uint32_t dc = cyc - start_cyc_;
+            if (dc >= thresh_cyc_ || cur_ == Id::SpecSave) [[unlikely]] {
+                const std::uint32_t us = dc / kCyclesPerUs;
+                if (us > worst_.us) {
+                    worst_ = {cur_, us, start_ms_ - win_ms_ < 0x80000000u ? start_ms_ - win_ms_ : 0u, ms - start_ms_};
+                    update_thresh();
+                }
+                if (cur_ == Id::SpecSave && us > spec_us_) spec_us_ = us;
+                if (us > floor_us_ && cur_ != Id::Idle) note(us);
+            }
+        } else {
+            update_thresh();
         }
         cur_ = next;
         start_cyc_ = cyc;
@@ -112,12 +121,14 @@ public:
         peak_ = {};
         long_ = {};
         floor_us_ = 0;
+        update_thresh();
     }
     Peak peak() const { return peak_; }
     std::uint8_t long_count(Id id) const { return long_[static_cast<unsigned>(id)]; }
     void run_reset() {
         run_ = {};
         floor_us_ = 0;
+        update_thresh();
     }
     Peak run_worst() const { return run_; }
     std::uint32_t stalls() const { return stalls_; }
@@ -126,6 +137,10 @@ public:
     std::uint32_t spec_worst() const { return spec_us_; }
 
 private:
+    void update_thresh() {
+        const std::uint32_t lo = worst_.us < floor_us_ ? worst_.us : floor_us_;
+        thresh_cyc_ = (lo + 1u) * kCyclesPerUs;
+    }
     // Rare: a stage longer than one window's longest so far, or a long one.
     [[gnu::noinline]] void note(std::uint32_t us) {
         if (us > peak_.us) peak_ = {cur_, us};
@@ -135,11 +150,13 @@ private:
         if (us > kLongUs && n < 0xFF) ++n;
         floor_us_ = peak_.us < run_.us ? peak_.us : run_.us;
         if (floor_us_ > kStallUs) floor_us_ = kStallUs;
+        update_thresh();
     }
 
     Id cur_ = Id::None;
     std::uint32_t start_cyc_ = 0, start_ms_ = 0, win_ms_ = 0;
     std::uint32_t floor_us_ = 0;   // below this a stage changes none of the windows below
+    std::uint32_t thresh_cyc_ = 0;
     std::uint32_t stalls_ = 0;
     std::uint32_t spec_us_ = 0;
     Worst worst_{};

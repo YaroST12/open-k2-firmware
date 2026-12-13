@@ -93,6 +93,63 @@ static void test_average() {
     CHECK_EQ(a.mean(), 4950);
 }
 
+static void test_average_oracle() {
+    Average a;
+    std::array<std::int32_t, kAvgLen> ref{};
+    std::size_t head = 0, count = 0;
+    auto ref_mean = [&]() -> std::int32_t {
+        if (count == 0) return 0;
+        std::int64_t sum = 0;
+        for (std::size_t i = 0; i < count; i++) sum += ref[i];
+        return static_cast<std::int32_t>(sum / static_cast<std::int64_t>(count));
+    };
+    auto push_both = [&](std::int32_t v) {
+        a.push(v);
+        ref[head] = v;
+        head = (head + 1) % kAvgLen;
+        if (count < kAvgLen) count++;
+        CHECK_EQ(a.count(), count);
+        CHECK_EQ(a.mean(), ref_mean());
+    };
+    auto reset_both = [&]() {
+        a.reset();
+        head = count = 0;
+        CHECK_EQ(a.count(), 0u);
+        CHECK_EQ(a.mean(), 0);
+    };
+    auto restart_both = [&](std::int32_t v) {
+        a.restart(v);
+        ref[0] = v;
+        head = 1;
+        count = 1;
+        CHECK_EQ(a.count(), 1u);
+        CHECK_EQ(a.mean(), v);
+    };
+
+    CHECK_EQ(a.mean(), 0);
+    std::uint32_t rng = 0x12345678u;
+    auto next_val = [&]() -> std::int32_t {
+        rng = rng * 1664525u + 1013904223u;
+        return static_cast<std::int32_t>(rng);
+    };
+
+    // Extremes and alternating signs across multiple wraps
+    for (int i = 0; i < 300; i++) {
+        std::int32_t v = next_val();
+        if (i % 17 == 0) v = INT32_MIN;
+        else if (i % 19 == 0) v = INT32_MAX;
+        else if (i % 7 == 0) v = -(v & 0xFFFFF);
+        push_both(v);
+    }
+    restart_both(-1234567);
+    for (int i = 0; i < 200; i++) push_both((i & 1) ? INT32_MAX : INT32_MIN);
+    reset_both();
+    for (int i = 0; i < 200; i++) push_both(next_val() >> 4);
+    restart_both(INT32_MIN);
+    push_both(INT32_MIN);
+    reset_both();
+}
+
 static void test_names() {
     CHECK_STR(name(Chip::Ina228), "INA228");
     CHECK_STR(name(Chip::Ina226), "INA226");
@@ -216,6 +273,7 @@ int main() {
     test_clamp();
     test_power();
     test_average();
+    test_average_oracle();
     test_names();
     test_vbus_ceiling();
     test_shunt_is_3_mohm();

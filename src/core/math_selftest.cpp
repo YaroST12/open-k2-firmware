@@ -1359,7 +1359,6 @@ K2_ST_COLD("lcd_paint") bool check_lcd_paint(Out& o) {
     touch(o, &lcd::stream_fill);
     touch(o, &lcd::stream_pixels);
     touch_member(o, &reg::Pin::set);
-    touch_member(o, &reg::Pin::clear);
     touch_member(o, &Ui::repaint);
     o.crc = fnv_step(kFnvBasis, 1u);
     return true;

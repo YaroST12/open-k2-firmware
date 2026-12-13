@@ -18,13 +18,26 @@ constexpr std::uint32_t kPullUpOhm = 10000;
 }  // namespace
 
 K2_HOT void average_sweeps(std::span<const std::uint16_t> dma, Raw& out) {
+    static_assert(kSlots == 8);
     out.fill(0);
     const std::size_t sweeps = dma.size() / kSlots;
     if (sweeps == 0) return;
-    std::array<std::uint32_t, kSlots> sum{};
-    for (std::size_t i = 0; i < sweeps * kSlots; i++) sum[i % kSlots] += dma[i];
-    for (std::size_t s = 0; s < kSlots; s++)
-        out[s] = static_cast<std::uint16_t>((sum[s] + sweeps / 2) / sweeps);
+    std::uint32_t s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0, s6 = 0, s7 = 0;
+    const std::uint16_t* p = dma.data();
+    for (std::size_t n = sweeps; n--; p += kSlots) {
+        s0 += p[0]; s1 += p[1]; s2 += p[2]; s3 += p[3];
+        s4 += p[4]; s5 += p[5]; s6 += p[6]; s7 += p[7];
+    }
+    const std::uint32_t half = static_cast<std::uint32_t>(sweeps) / 2u;
+    const std::uint32_t sw = static_cast<std::uint32_t>(sweeps);
+    out[0] = static_cast<std::uint16_t>((s0 + half) / sw);
+    out[1] = static_cast<std::uint16_t>((s1 + half) / sw);
+    out[2] = static_cast<std::uint16_t>((s2 + half) / sw);
+    out[3] = static_cast<std::uint16_t>((s3 + half) / sw);
+    out[4] = static_cast<std::uint16_t>((s4 + half) / sw);
+    out[5] = static_cast<std::uint16_t>((s5 + half) / sw);
+    out[6] = static_cast<std::uint16_t>((s6 + half) / sw);
+    out[7] = static_cast<std::uint16_t>((s7 + half) / sw);
 }
 
 K2_HOT std::int32_t to_mv(std::uint16_t raw, std::uint16_t vref_raw) {

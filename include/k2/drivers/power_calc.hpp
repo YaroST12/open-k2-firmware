@@ -82,11 +82,12 @@ constexpr std::uint32_t probe_period_ms(std::uint32_t since_init_ms) { return si
 
 // Sliding average of raw counts over the last kAvgLen samples (one ring per quantity).
 inline constexpr std::size_t kAvgLen = 128;
+static_assert((kAvgLen & (kAvgLen - 1)) == 0 && kAvgLen == 128);
 
 class Average {
 public:
-    void reset() { *this = Average{}; }
-    void restart(std::int32_t v) { reset(); push(v); }   // forget the window, start from one fresh sample
+    void reset() { head_ = 0; count_ = 0; sum_ = 0; }
+    void restart(std::int32_t v) { buf_[0] = v; head_ = 1; count_ = 1; sum_ = v; }   // forget the window, start from one fresh sample
     void push(std::int32_t v);
     std::int32_t mean() const;  // 0 when empty
     std::size_t count() const { return count_; }
@@ -94,6 +95,7 @@ public:
 private:
     std::array<std::int32_t, kAvgLen> buf_{};
     std::size_t head_ = 0, count_ = 0;
+    std::int64_t sum_ = 0;
 };
 
 }  // namespace k2::power
