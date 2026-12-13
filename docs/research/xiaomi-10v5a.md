@@ -1,9 +1,11 @@
 # How a Mi 11 gets 10 V / 5 A over USB-C PD: what Xiaomi's kernel shows
 
+Updated 2026-12-13: prose pass.
+
 > **Status:** applied: the K2 runs the 0x2717 auth chain (the charger test's "Mi" rows). Open: verification on the
 > CUKTECH 10 with its 6 A cable (ROADMAP "Next up").
 
-Research date: 2026-11-07. Source: https://github.com/micode/xiaomi_kernel_opensource, shallow sparse clones:
+Research date: 2026-11-07. Source: https://github.com/micode/xiaomi_kernel_opensource. The clones are shallow and sparse:
 
 | branch | phone | SoC | commit |
 |---|---|---|---|
@@ -180,7 +182,7 @@ the logic in prose and does not copy the GPL source.
 - **Source side:** it is enough for a source that follows the standard e-marker rule and has a 5 A mode at all. It is
   not enough if the source also wants the Xiaomi SOP' extension; CUKTECH does that for 6 A.
 - **Caveat:** the K2 spoof answers SOP' only on the **top port**, the one that faces the source
-  (`memory: emk-top-port-parked`).
+  (`docs/hardware/PORTS.md`).
 
 ## 4. Timing and ordering
 
@@ -241,7 +243,7 @@ The chain itself is consistent with Xiaomi's protocol.
    PPS 5-11 V 3 A and 5-20 V 2 A (`docs/features/CHARGER_QUIRKS.md:101-104`), and the runs used no e-marked cable. A compliant
    source must cap at 3 A without a 5 A e-marker. **Inferred:** that cap, not a failed auth, is why the post-chain list
    did not change. If the bank's top mode is 3 A only, then no unlock exists on it.
-3. **No 5 A cable or spoof was used on the bank.** The top-port 5 A e-marker spoof (memory `emk-top-port-parked`)
+3. **No 5 A cable or spoof was used on the bank.** The top-port 5 A e-marker spoof (`docs/hardware/PORTS.md`)
    or a real 5 A / 6 A cable has not been tried against it.
 4. **Our identity answers differ from a phone's.** The courbet phone answers a source's Discover Identity/SVIDs with
    Not_Supported/NAK (`policy_engine.c:2196-2211`) and has no Xiaomi identity of its own. We answer with a Xiaomi
@@ -263,7 +265,7 @@ Put all artefacts in `runs/<topic>/`.
 
 1. **Baseline caps, no auth relevance.** Use a plain C-to-C cable and `--units pd`. Record PDOs and confirm the known
    list: PPS 11 V 3 A, PPS 20 V 2 A.
-2. **5 A cable, real.** Repeat with a real 5 A e-marked cable (the Baseus EPR cable from `chargers-on-hand`), then with the
+2. **5 A cable, real.** Repeat with a real 5 A e-marked cable (the Baseus EPR cable), then with the
    Mi 11 6 A cable if available. Record `pdos` before and after `0x2717020A` (`pd-reread`).
    - Pass: any APDO > 3 A appears, before or after the auth.
    - If the 5 A shows up before the auth, the auth is not what unlocks it.
