@@ -1,0 +1,113 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Yaraslau Furman
+"""tools/zw_place.py: map / nm parsing, the hot-list match and the two linker fragments."""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import zw_place as z  # noqa: E402
+
+MAP = """
+.isr_vector     0x08003800      0x130
+ *(.isr_vector)
+.text           0x08004404    0x10000
+ .fwid          0x08004404       0x30 /tmp/cc1.ltrans0.ltrans.o
+ .text.hot.a.cpp:1
+                0x08004434       0x40 /tmp/cc1.ltrans0.ltrans.o
+ .text.big      0x08004500      0x100 /tmp/cc1.ltrans0.ltrans.o
+ .text.small    0x08004600       0x10 /tmp/cc1.ltrans0.ltrans.o
+ .text.shared   0x08004610       0x20 /tmp/cc1.ltrans0.ltrans.o
+ .text._ZN2k27systick8delay_usEm
+                0x08004630       0x30 /tmp/cc1.ltrans0.ltrans.o
+ .text.startup.main
+                0x08004660       0x20 /tmp/cc1.ltrans0.ltrans.o
+ .text          0x08004680       0x40 /usr/lib/gcc/arm-none-eabi/14.2.1/thumb/libgcc.a(_udivsi3.o)
+ .text.far      0x080046c0       0x10 /tmp/cc1.ltrans0.ltrans.o
+ .text._ZZ3hotvENKUlvE_clEv
+                0x080046d0       0x10 /tmp/cc1.ltrans0.ltrans.o
+ .text.zero     0x080046e0        0x0 /tmp/cc1.ltrans0.ltrans.o
+ .text._ZN2k23foo4pollEv
+                0x080046e0      0x200 /tmp/cc1.ltrans0.ltrans.o
+.preinit_array  0x08014404        0x0
+ .text.notme    0x08014404       0x10 x.o
+"""
+
+NM = """08004434 T __hot_start
+08004474 T __hot_end
+08004434 00000040 T _Z3hotv
+08004500 00000100 t big
+08004600 00000010 t small
+08004610 00000020 t shared
+08004630 00000030 t _ZN2k27systick8delay_usEm
+08004660 00000020 T main
+08004680 00000040 T __udivsi3
+080046c0 00000010 t far
+080046d0 00000010 t _ZZ3hotvENKUlvE_clEv
+080046e0 00000200 T _ZN2k23foo4pollEv
+"""
+
+
+LIST = """# comment
+P 0.0 64 _Z3hotv
+H 9.0 16 small   # trailing comment
+H 5.0 32 shared.lto_priv.3
+H 4.0 48 _ZN2k27systick8delay_usEm
+H 3.0 32 main
+H 2.0 64 __udivsi3
+H 1.0 8 gone
+H 0.5 64 _Z3hotv
+"""
+
+
+class Parse(unittest.TestCase):
+    def test_map_reads_the_text_section_only_with_split_lines(self):
+        secs = z.parse_map(MAP)
+        names = [s[0] for s in secs]
+        self.assertEqual(names[:2], [".fwid", ".text.hot.a.cpp:1"])
+        self.assertNotIn(".text.zero", names)
+        self.assertNotIn(".text.notme", names)
+        self.assertIn((".text._ZN2k27systick8delay_usEm", 0x08004630, 0x30, "/tmp/cc1.ltrans0.ltrans.o"), secs)
+
+    def test_patterns(self):
+        secs = {s[0] if s[0] != ".text" else "lib": s for s in z.parse_map(MAP)}
+        self.assertEqual(z.pattern(secs["lib"]), "*libgcc.a:_udivsi3.o(.text)")
+        self.assertEqual(z.pattern(secs[".text.big"]), "*(.text.big)")
+        self.assertEqual(z.pattern(secs[".text.hot.a.cpp:1"]), "*(.text.hot.a.cpp?1)")
+        self.assertIsNone(z.pattern((".fwid", 0, 4, "/tmp/cc1.ltrans0.ltrans.o")))
+
+    def test_list_reads_kinds_and_skips_comments(self):
+        entries = z.read_list(LIST)
+        self.assertEqual(entries[0], ("P", 0.0, 64, "_Z3hotv"))
+        self.assertEqual(entries[1], ("H", 9.0, 16, "small"))
+        self.assertEqual(len(entries), 8)
+
+
+class Resolve(unittest.TestCase):
+    def run_it(self, extra=()):
+        funcs, _ = z.parse_nm(NM)
+        secs = sorted(z.parse_map(MAP), key=lambda s: (s[1], s[0]))
+        pins, ranked, missing = z.resolve(z.read_list(LIST), secs, funcs, extra)
+        return secs, [secs[i][0] for i in pins], [secs[i][0] for i in ranked], missing
+
+    def test_pins_take_their_lambdas_and_ranked_keeps_list_order(self):
+        _, pins, ranked, missing = self.run_it()
+        self.assertEqual(pins, [".text.hot.a.cpp:1", ".text._ZZ3hotvENKUlvE_clEv"])
+        # suffix-free match (shared.lto_priv.3), delay_us and .text.startup never placed, a pin not repeated in the fill
+        self.assertEqual(ranked, [".text.small", ".text.shared", ".text"])
+        self.assertEqual([m[3] for m in missing], ["_ZN2k27systick8delay_usEm", "main", "gone"])
+
+    def test_tier0_names_join_the_pins(self):
+        _, pins, ranked, _ = self.run_it(extra={"far"})
+        self.assertIn(".text.far", pins)
+        self.assertNotIn(".text.far", ranked)
+
+    def test_fragment_dedupes_and_escapes(self):
+        secs, _, _, _ = self.run_it()
+        idx = [i for i, s in enumerate(secs) if s[0] in (".text.hot.a.cpp:1", ".text.big")]
+        text = z.fragment("x", secs, idx + idx)
+        self.assertEqual(text.splitlines()[1:], ["*(.text.hot.a.cpp?1)", "*(.text.big)"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
 import zw_plan
 
-# (name, address, size, file) as hotfill.parse_map returns them, address-sorted
+# (name, address, size, file) as zw_place.parse_map returns them, address-sorted
 SECS = [
     (".text.hot.kit.cpp:12", 0x08004440, 0x100, "a.o"),
     (".rodata.hot.text.cpp:3", 0x08004540, 0x40, "a.o"),

@@ -275,7 +275,7 @@ endif
 LDFLAGS += -T$(LINK_LD) -Wl,--gc-sections -nostartfiles
 LDFLAGS += -Wl,--wrap=sqrtf -Wl,--wrap=__aeabi_ldivmod -Wl,--wrap=__aeabi_uldivmod
 LDFLAGS += -Wl,-Map=$(BUILD_DIR)/$(TARGET).map
-# Zero-wait fill: link.ld INCLUDEs $(BUILD_DIR)/hotfill.ld (tools/hotfill.py) right after the hot block.
+# Zero-wait placement: link.ld INCLUDEs $(BUILD_DIR)/zw_pins.ld and zw_fill.ld (tools/zw_place.py).
 LDFLAGS += -L$(BUILD_DIR)
 
 # Link-time optimisation. The USB Net overlay (link.ld .mode_net) selects its .bss by object
@@ -472,24 +472,27 @@ $(BUILD_DIR)/lwip/%.o: $(LWIP_DIR)/%.c $(CFG_STAMP) | $(BUILD_DIR)
 $(BUILD_DIR)/link_nohot.ld: link.ld | $(BUILD_DIR)
 	@sed -e '/K2_HOT_BLOCK_BEGIN/,/K2_HOT_BLOCK_END/d' -e '/K2_HOT_FILL_BEGIN/,/K2_HOT_FILL_END/d' $< > $@
 
-# The zero-wait window past the hot block is filled with the cold code the hot block calls, ranked by
-# tools/hotfill.py from this link's call graph into $(HOTFILL_LD). The list depends on the code only, not on
-# placement, so the link is repeated only when the list changed (a clean tree links twice). Never gated: what does not
-# fit runs on past the window. K2_HOT_BLOCK=0 has no fill.
-HOTFILL_LD = $(BUILD_DIR)/hotfill.ld
-HOTFILL = $(K2_HOT_BLOCK)
+# Zero-wait placement: tools/zw_place.py resolves the tracked hot list (tools/zw_hot.txt, from a K2_PCPROF=2 profile)
+# against this link into $(ZW_PINS_LD) (the hot block's pins, asserted inside the window) and $(ZW_FILL_LD) (the
+# sampled code, hottest first; what does not fit runs on past the window). The output depends on the code only, not
+# on placement, so the link is repeated only when it changed (a clean tree links twice). K2_HOT_BLOCK=0 has neither.
+ZW_PINS_LD = $(BUILD_DIR)/zw_pins.ld
+ZW_FILL_LD = $(BUILD_DIR)/zw_fill.ld
+ZW_PLACE = $(K2_HOT_BLOCK)
 
-$(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld tools/hotfill.py $(CFG_STAMP)
+$(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld tools/zw_place.py tools/zw_hot.txt $(CFG_STAMP)
 	$(if $(wildcard $(PRIV_DIR)/xiaomi_keys_priv.h),,$(warning xiaomi_keys_priv.h not found$(if $(PRIV_DIR), in $(PRIV_DIR), (no priv/ directory)); building firmware with zero-stub Xiaomi auth keys))
 	@echo "  LD    $@"
 	@mkdir -p $(CG_DIR) && rm -f $(CG_DIR)/*.ci
-	@touch $(HOTFILL_LD)
+	@touch $(ZW_PINS_LD) $(ZW_FILL_LD)
 	@$(CXX) $(OBJS) $(LDFLAGS) -o $@.tmp
-ifeq ($(HOTFILL),1)
-	@$(NM) -S -n $@.tmp > $(BUILD_DIR)/hotfill.nm
-	@$(PYTHON) tools/hotfill.py --map $(BUILD_DIR)/$(TARGET).map --nm $(BUILD_DIR)/hotfill.nm --cg $(CG_DIR) -o $(HOTFILL_LD).new
-	@if cmp -s $(HOTFILL_LD).new $(HOTFILL_LD); then rm -f $(HOTFILL_LD).new; else mv $(HOTFILL_LD).new $(HOTFILL_LD) \
-	  && echo "  LD    $@ (zero-wait fill list changed: second link)" && rm -f $(CG_DIR)/*.ci \
+ifeq ($(ZW_PLACE),1)
+	@$(NM) -S -n $@.tmp > $(BUILD_DIR)/zw_place.nm
+	@$(PYTHON) tools/zw_place.py --list tools/zw_hot.txt --map $(BUILD_DIR)/$(TARGET).map --nm $(BUILD_DIR)/zw_place.nm \
+	  --cg $(CG_DIR) --pins $(ZW_PINS_LD).new --fill $(ZW_FILL_LD).new
+	@if cmp -s $(ZW_PINS_LD).new $(ZW_PINS_LD) && cmp -s $(ZW_FILL_LD).new $(ZW_FILL_LD); then rm -f $(ZW_PINS_LD).new $(ZW_FILL_LD).new; \
+	  else mv $(ZW_PINS_LD).new $(ZW_PINS_LD) && mv $(ZW_FILL_LD).new $(ZW_FILL_LD) \
+	  && echo "  LD    $@ (zero-wait placement changed: second link)" && rm -f $(CG_DIR)/*.ci \
 	  && $(CXX) $(OBJS) $(LDFLAGS) -o $@.tmp; fi
 endif
 	@mv $@.tmp $@

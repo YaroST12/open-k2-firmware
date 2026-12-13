@@ -3,10 +3,10 @@
 /* Zero-wait flash placement markers (C and C++).
  *
  * The AT32F403A runs the first 256 KB of flash (0x08000000..0x0803FFFF) with zero wait states; everything above
- * it pays wait states on every fetch. The application is larger than the window, so the linker script
- * (link.ld) puts one curated "hot block" right after the firmware ID: every input section named
- * `.text.hot.*` / `.rodata.hot.*`, then the pinned libc helpers, ending at `__hot_end`. The gate
- * (tools/gate.py, step "hot") fails when `__hot_end` passes 0x08040000 and prints the headroom.
+ * it pays wait states on every fetch. The window is filled from a profile (tools/zw_hot.txt, tools/zw_place.py):
+ * its pins and the hot tables (`.rodata.hot.*` among them) form the asserted hot block, then its sampled code,
+ * hottest first. `.text.hot.*` code the list does not name follows in the window while room is left, and its
+ * file is compiled for speed (Makefile HOT_SRC_FILES). Deadline code belongs in the list as a pin.
  *
  *   K2_HOT       before a function: `K2_HOT void f();` or `K2_HOT static int g() {...}`, also on templates,
  *                member functions and extern "C" ISRs; on a lambda it follows the parameter list:
@@ -16,8 +16,7 @@
  *
  * Why a per-use section name: GCC rejects one shared section name across a COMDAT (template, inline, in-class)
  * function and an ordinary one ("section type conflict"). `<file>:<line>` is unique per use and, being a
- * `.text.hot.` prefix, still matches the linker pattern. Do not mark whole files or init code: the block has
- * to stay a curated set (budget about 120 KB; the window is shared with everything that happens to link below it).
+ * `.text.hot.` prefix, still matches the linker pattern. Do not mark whole files or init code.
  *
  * Off the target (host tests) both markers expand to nothing. */
 #ifndef K2_CORE_HOT_H_

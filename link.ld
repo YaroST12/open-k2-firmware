@@ -59,128 +59,21 @@ SECTIONS
     . = ALIGN(4);
     KEEP(*(.fwid))          /* 48-byte "K2FW" version record at 0x08004404 (src/core/version.cpp) */
 
-    /* Hot block: the curated set that must run with zero flash wait states. The AT32F403A flash is zero-wait
-     * only below 0x08040000 (first 256 KB); the application is larger, so what lands there would otherwise be
-     * decided by link order. Functions marked K2_HOT / tables marked K2_HOT_DATA (include/k2/core/hot.h)
-     * come first, then the libc string helpers the hot paths call. `__hot_end` must stay <= 0x08040000;
-     * tools/gate.py (step "hot") reports the size and the headroom and the ASSERT below stops the link. */
+    /* Hot block: code that must run with zero flash wait states, whatever the profile says. The AT32F403A flash is
+     * zero-wait only below 0x08040000 (first 256 KB). tools/zw_place.py writes $(BUILD_DIR)/zw_pins.ld from the P entries
+     * of tools/zw_hot.txt (deadline code: FUSB302 I/O and interrupt path, PD message and timer handling, fast-charge
+     * edges), the tier-0 interrupt closure and their lambdas; the tables below follow (PC samples cannot see data reads).
+     * `__hot_end` must stay <= 0x08040000; tools/gate.py (step "hot") reports the size and the ASSERT below stops the link. */
     __hot_start = .;
     /* K2_HOT_BLOCK_BEGIN: the Makefile drops everything up to the matching END marker for K2_HOT_BLOCK=0 builds */
-    *(.text.hot .text.hot.*)
-    /* TinyUSB is third-party C that cannot carry K2_HOT: pin its USB interrupt and transfer path by the
-     * per-function section name (-ffunction-sections; clones keep the name plus a .constprop/.isra suffix). */
-    *(.text.dcd_int_handler .text.dcd_int_handler.*)
-    *(.text.dcd_event_handler .text.dcd_event_handler.*)
-    *(.text.dcd_transmit_packet .text.dcd_transmit_packet.*)
-    *(.text.handle_bus_reset .text.handle_bus_reset.*)
-    *(.text.edpt_xfer .text.edpt_xfer.*)
-    *(.text.usbd_edpt_xfer .text.usbd_edpt_xfer.*)
-    *(.text.usbd_edpt_claim .text.usbd_edpt_claim.*)
-    *(.text.tud_task_ext .text.tud_task_ext.*)
-    *(.text.hidd_xfer_cb .text.hidd_xfer_cb.*)
-    *(.text.hidd_control_xfer_cb .text.hidd_control_xfer_cb.*)
-    *(.text.cdcd_xfer_cb .text.cdcd_xfer_cb.*)
-    *(.text.cdcd_control_xfer_cb .text.cdcd_control_xfer_cb.*)
-    *(.text.tud_control_xfer .text.tud_control_xfer.*)
-    *(.text.tud_control_status .text.tud_control_status.*)
-    *(.text.tu_fifo_read_n_access_mode .text.tu_fifo_read_n_access_mode.*)
-    *(.text.tu_fifo_write_n_access_mode .text.tu_fifo_write_n_access_mode.*)
-    *(.text.tu_edpt_stream_write .text.tu_edpt_stream_write.*)
-    *(.text.tu_edpt_stream_write_xfer .text.tu_edpt_stream_write_xfer.*)
-    *(.text.tu_edpt_stream_read_xfer .text.tu_edpt_stream_read_xfer.*)
-    *(.text.tu_edpt_stream_write_available .text.tu_edpt_stream_write_available.*)
-    /* Header-inline hot helpers (include/k2/ui/blend.hpp, readout_fmt.hpp, smoothing.hpp): under LTO the
-     * K2_HOT section attribute is dropped from an inline (COMDAT) function that is emitted out of line,
-     * so these are pinned by their mangled -ffunction-sections names instead. */
-    *(.text._ZN2k28blend565E* .text._ZN2k214make_blend_lutE*)
-    *(.text._ZN2k27readout* .text._ZZN2k27readout*)
-    *(.text._ZN2k29smoothing* .text._ZZN2k29smoothing*)
-    /* pdtrace ring / collapse / capture templates (include/k2/pd/pdtrace.hpp): same COMDAT case, on the PD path */
-    *(.text._ZNK2k27pdtrace4Ring* .text._ZN2k27pdtrace4Ring* .text._ZN2k27pdtrace8Collapse* .text._ZN2k27pdtrace8Captures*)
-    /* 64-bit division slow path (include/k2/core/math_opt.hpp): inline + noinline, so a COMDAT section that cannot carry K2_HOT */
-    *(.text._ZN2k24math*)
-    /* Other header-inline helpers that run per PD message or per paint (caps_log_gate.hpp, pd_interrogate.hpp, lcd.hpp,
-     * lcd.cpp PaintTimer) and the TinyUSB FIFO copy loops the hidd/cdcd transfer path calls */
-    *(.text._ZN2k22pd18caps_content_hash* .text._ZNK2k22pd11Interrogate7running*)
-    *(.text._ZN2k23lcd12clip_to_band* .text._ZN2k23lcd12_GLOBAL__N_110PaintTimer*)
-    /* K2_HOT header-inline classes and the small out-of-line helpers of the PD decoders, the power average, the scratch
-     * lease and string compares (selftest gfx_fill, pd_codec, pd_sink, power_calc reach them per call) */
-    *(.text._ZN2k29PixelSink* .text._ZNK2k29PixelSink* .text._ZN2k25power7Average* .text._ZNK2k25power7Average*)
-    *(.text._ZN2k22pd12_GLOBAL__N_14le32* .text._ZN2k27scratch7acquire* .text._ZN2k27scratch5arena*)
-    *(.text._ZSt3minIjET_St16initializer_listIS0_E* .text._ZSt6copy_nIN9__gnu_cxx17__normal_iteratorIPKmSt4span*)
-    *(.text._ZNSt7__equalILb1EE5equalIcEEbPKT_S4_S4_*)
-    *(.text.tu_hwfifo_write .text.tu_hwfifo_write.* .text.tu_hwfifo_read .text.tu_hwfifo_read.*)
-    /* QR encoder (src/ui/qr.cpp over the vendored generator): the share page encodes a version 13..21 symbol in one
-     * blocking call, the largest compute block on a user path (selftest qr_encode). The generator is third-party C,
-     * so its entry point, its static helpers (as named by -ffunction-sections, with any .constprop/.isra suffix) and
-     * its two block tables are pinned by section name. Without the pin the helpers land in the window by link order
-     * and the entry point past it. */
-    *(.text.qrcodegen_* .text._ZN2k22qr13encode_placed*)
-    *(.text.appendBitsToBuffer .text.appendBitsToBuffer.* .text.addEccAndInterleave .text.addEccAndInterleave.*)
-    *(.text.getNumDataCodewords .text.getNumDataCodewords.* .text.getNumRawDataModules .text.getNumRawDataModules.*)
-    *(.text.finiteFieldMultiply .text.finiteFieldMultiply.* .text.initializeFunctionModules .text.initializeFunctionModules.*)
-    *(.text.drawWhiteFunctionModules .text.drawWhiteFunctionModules.* .text.drawFormatBits .text.drawFormatBits.*)
-    *(.text.getAlignmentPatternPositions .text.getAlignmentPatternPositions.* .text.fillRectangle .text.fillRectangle.*)
-    *(.text.drawCodewords .text.drawCodewords.* .text.applyMask .text.applyMask.*)
-    *(.text.hasFinderLikePattern .text.hasFinderLikePattern.* .text.getModule .text.getModule.*)
-    *(.text.setModule .text.setModule.* .text.setModuleBounded .text.setModuleBounded.*)
-    *(.text.getTotalBits .text.getTotalBits.* .text.numCharCountBits .text.numCharCountBits.*)
-    *(.rodata.ECC_CODEWORDS_PER_BLOCK .rodata.ECC_CODEWORDS_PER_BLOCK.* .rodata.NUM_ERROR_CORRECTION_BLOCKS .rodata.NUM_ERROR_CORRECTION_BLOCKS.*)
-    /* littlefs's read path (third-party C, pinned by section name like TinyUSB): the K2 PC profile of store saves and journal
-     * pumps (runs/2026-12-12-io/pcprof) put about half of their samples in these, running from wait-state flash. */
-    *(.text.lfs_bd_read .text.lfs_bd_read.* .text.lfs_bd_cmp .text.lfs_bd_cmp.* .text.lfs_bd_crc .text.lfs_bd_crc.*)
-    *(.text.lfs_bd_read4 .text.lfs_bd_read4.* .text.lfs_k2_map .text.lfs_k2_map.*)
-    *(.text.lfs_dir_fetchmatch .text.lfs_dir_fetchmatch.* .text.lfs_dir_fetch .text.lfs_dir_fetch.*)
-    *(.text.lfs_dir_traverse .text.lfs_dir_traverse.* .text.lfs_dir_traverse_filter .text.lfs_dir_traverse_filter.*)
-    *(.text.lfs_dir_getslice .text.lfs_dir_getslice.* .text.lfs_dir_getread .text.lfs_dir_getread.* .text.lfs_dir_get .text.lfs_dir_get.*)
-    *(.text.lfs_dir_find .text.lfs_dir_find.* .text.lfs_dir_find_match .text.lfs_dir_find_match.* .text.lfs_tag_dsize .text.lfs_tag_dsize.*)
-    *(.text.lfs_file_flushedread .text.lfs_file_flushedread.* .text.lfs_ctz_find .text.lfs_ctz_find.*)
-    /* Hot entry points of mostly-cold modules (keeps cold helpers under -Oz COLD_SIZE_FLAGS) */
-    *(.text._ZNK2k22pd11Interrogate11sopp_window* .text._ZNK2k22pd11Interrogate7settled* .text._ZN2k22pd11Interrogate7on_sopp*)
-    *(.text._ZN2k28transcap4pollEv* .text._ZN2k28transcap6sampleEv* .text._ZN2k28transcap12_GLOBAL__N_19poll_onceEv*)
-    *(.text._ZN2k26rescan4pollEv*)
+    INCLUDE zw_pins.ld
     /* UI fonts and 12x12 icon table (zero-wait reads speed up glyph decode and badge paints) */
     *(.rodata._ZN2k29kIconBitsE*)
     *(.rodata._ZN2k27font_12E* .rodata._ZN2k27font_16E* .rodata._ZN2k27font_24E* .rodata._ZN2k27font_48E* .rodata._ZN2k27font_64E*)
     *(.rodata._ZN2k212_GLOBAL__N_1L6bitmapE* .rodata._ZN2k212_GLOBAL__N_1L6glyphsE*)
-    /* Real-time PD link/sink/limiter/passive/interrogate/reread, FUSB302 service, fastcharge protocols, compression, sweep, formatting, DSP, and UI kit primitives. */
-    *(.text._ZN2k22pd4Link* .text._ZNK2k22pd4Link* .text._ZN2k22pd4Sink* .text._ZNK2k22pd4Sink* .text._ZN2k22pd7Passive* .text._ZNK2k22pd7Passive*)
-    *(.text._ZN2k22pd7Limiter* .text._ZNK2k22pd7Limiter* .text._ZZN2k22pd7Limiter* .text._ZZNK2k22pd7Limiter*)
-    *(.text._ZN2k22pd11Interrogate10on_message* .text._ZN2k22pd11Interrogate4tick* .text._ZN2k22pd11Interrogate13on_hard_reset* .text._ZN2k22pd11Interrogate14attempt_failed* .text._ZN2k22pd11Interrogate4stop* .text._ZN2k22pd11Interrogate10modes_next* .text._ZN2k22pd11Interrogate5close*)
-    *(.text._ZN2k22pd6Reread4tick* .text._ZN2k22pd6Reread10query_done* .text._ZN2k22pd6Reread9step_done* .text._ZN2k22pd12AppleReadout6on_vdm* .text._ZN2k22pd12AppleReadout4tick*)
-    *(.text._ZN2k27fusb3026detail21detect_cc_orientation* .text._ZN2k27fusb3026detail12detach_reset* .text._ZN2k27fusb3026detail17cc_window_recheck* .text._ZN2k27fusb3026detail13ident_service* .text._ZN2k27fusb3026detail15apply_cc_choice* .text._ZN2k27fusb3026detail13request_inner* .text._ZN2k27fusb3026detail11listen_tick* .text._ZN2k27fusb3026detail17configure_passive* .text._ZN2k27fusb3026detail8apply_rd* .text._ZN2k27fusb3026detail19reread_housekeeping* .text._ZN2k27fusb3026detail9iq_report* .text._ZN2k27fusb3026detail10lim_report* .text._ZN2k27fusb3028usb_link* .text._ZN2k27fusb3029cc_detach* .text._ZN2k27fusb30212sink_request* .text._ZN2k27fusb30216epr_info_request*)
-    *(.text._ZN2k22fc6Engine* .text._ZZN2k22fc6Engine*)
-    *(.text._ZN2k24ufcs* .text._ZZN2k24ufcs* .rodata._ZN2k24ufcs7kFieldsE*)
-    *(.text._ZN2k22qc* .text._ZZN2k22qc* .text._ZN2k23afc* .text._ZN2k24accp*)
-    *(.text._ZN2k23adc9summarize* .text._ZN2k25power7abs_sat*)
-    *(.text._ZN2k22lz* .text._ZZN2k22lz* .text._ZN2k27ctsweep* .text._ZNK2k27ctsweep* .text._ZZN2k27ctsweep* .text._ZZNK2k27ctsweep*)
-    /* Cold-file callees of the sweep line and the PD decoders (selftest sweep_sum, pd_codec, pd_sink): the packed-string
-     * reader with its pair table, the card's text writer the sweep line writes through, the vendor, SVID and Apple model
-     * names of a parsed e-marker and the byte compare of the SKEDB check */
-    *(.text._ZN2k27strpack* .text._ZNK2k27strpack* .text._ZZN2k27strpack* .rodata._ZN2k27strpack5table5kPairE*)
-    *(.text._ZN2k22pd11vendor_name* .text._ZN2k22pd9svid_name* .text._ZN2k22pd10VendorNameC*)
-    *(.text._ZN2k211report_card6detail3Out1uE* .text._ZN2k211report_card6detail3Out2chE* .text._ZN2k211report_card6detail3Out3strE*)
-    *(.text._ZN2k22pd11vendor_find* .text._ZN2k22pd11apple_model*)
-    *(.text._ZNSt7__equalILb1EE5equalIhEEbPKT_S4_S4_*)
-    *(.text._ZN2k210StrBufBase* .text._ZN2k27mix_u32* .text._ZN2k23mixE* .text._ZN2k22pg8mix_cstr* .text._ZN2k22pg8mix_u32s* .text._ZN2k22pg8mix_u16s* .text._ZN2k22pg9mix_bytes* .text._ZN2k27fmt_fit* .text._ZN2k27fmt_u32* .text._ZN2k29fmt_fixed* .text._ZN2k213fmt_abs_fixed*)
-    *(.text._ZN2k210fastcharge* .text._ZN2k27dpsniff* .text._ZN2k26fctrig4poll* .text._ZN2k26fctrig5start* .text._ZN2k26fctrig10set_target* .text._ZN2k26fctrig8ufcs_set* .text._ZN2k26fctrig10scan_start* .text._ZN2k27battery* .text._ZN2k26ripple*)
-    *(.text._ZZN2k210fastcharge* .text._ZZN2k27dpsniff* .text._ZZN2k26fctrig4poll* .text._ZZN2k27battery* .text._ZZN2k26ripple*)
-    *(.text._ZN2k23lcd* .text._ZN2k23kit* .text._ZNK2k23kit* .text._ZZN2k23lcd* .text._ZZN2k23kit* .text._ZZNK2k23kit*)
-    /* Live screen update/paint paths and bezel layout helpers */
-    *(.text._ZN2k213opp_slot_rect* .text._ZN2k213panel_text_dir* .text._ZN2k212opp_reversed* .text._ZN2k212_GLOBAL__N_115build_opp_cells*)
-    *(.text._ZN2k28HomePage* .text._ZNK2k28HomePage* .text._ZN2k24home* .text._ZZN2k28HomePage* .text._ZZNK2k28HomePage* .text._ZZN2k24home*)
-    *(.text._ZN2k214ConnectionPage* .text._ZNK2k214ConnectionPage* .text._ZZN2k214ConnectionPage* .text._ZZNK2k214ConnectionPage*)
-    *(.text._ZN2k210DetailPage* .text._ZNK2k210DetailPage* .text._ZN2k29LinesPage* .text._ZNK2k29LinesPage* .text._ZN2k210RipplePage* .text._ZNK2k210RipplePage* .text._ZN2k210GraphsPage* .text._ZNK2k210GraphsPage* .text._ZN2k211BatteryPage* .text._ZNK2k211BatteryPage*)
-    *(.text._ZZN2k210DetailPage* .text._ZZNK2k210DetailPage* .text._ZZN2k29LinesPage* .text._ZZNK2k29LinesPage* .text._ZZN2k210RipplePage* .text._ZZNK2k210RipplePage* .text._ZZN2k210GraphsPage* .text._ZZNK2k210GraphsPage* .text._ZZN2k211BatteryPage* .text._ZZNK2k211BatteryPage*)
-    *(.text._ZN2k215ChargerTestPage13paint_running* .text._ZZN2k215ChargerTestPage13paint_running*)
-    *(.text._ZN2k28ListView4draw* .text._ZN2k213draw_pill_box* .text._ZN2k27pdtrace4view7LinkAcc12feed_message*)
-    *(.text._ZNK2k210StackArenaINS_6PageIfE*2atEj*)
-    *libc.a:libc_a-memcpy.o(.text .text.*)
-    *libc.a:libc_a-memmove.o(.text .text.*)
-    *libc.a:libc_a-memset.o(.text .text.*)
-    *(.text.strlen .text.strlen.*)
-    *libc.a:libc_a-strlen.o(.text .text.*)
-    *(.text.strcmp .text.strcmp.* .text.memcmp .text.memcmp.*)
+    /* The QR generator's block tables, the UFCS field table and the packed-string pair table */
+    *(.rodata.ECC_CODEWORDS_PER_BLOCK .rodata.ECC_CODEWORDS_PER_BLOCK.* .rodata.NUM_ERROR_CORRECTION_BLOCKS .rodata.NUM_ERROR_CORRECTION_BLOCKS.*)
+    *(.rodata._ZN2k24ufcs7kFieldsE* .rodata._ZN2k27strpack5table5kPairE*)
     *(.rodata.hot .rodata.hot.*)
     /* Constants an interrupt handler reads: kept off bank 2, so a bank-2 erase or program with interrupts on
        (k2::flash::set_irq_wait) never stalls or faults a handler on them (USB class table, the load's cut-off pin). */
@@ -195,12 +88,13 @@ SECTIONS
     KEEP(*(.zw_loops_w))
     __zw_page_end = .;
 
-    /* Zero-wait fill: the rest of the window takes the cold functions the hot block calls, best first, as ranked by
-     * tools/hotfill.py into $(BUILD_DIR)/hotfill.ld (Makefile link rule). Not part of the hot block and not asserted:
-     * what does not fit runs on past 0x08040000. tools/gate.py (step "hot") reports how much of the window it fills. */
+    /* Zero-wait fill: the sampled code of tools/zw_hot.txt, hottest per byte first ($(BUILD_DIR)/zw_fill.ld, written by
+     * tools/zw_place.py), then K2_HOT code the list misses (new since the last profile). Not asserted: code growth pushes
+     * the coldest past 0x08040000 first. tools/gate.py (step "hot") reports the list's coverage of the window. */
     __hot_fill_start = .;
     /* K2_HOT_FILL_BEGIN: dropped with the hot block for K2_HOT_BLOCK=0 builds */
-    INCLUDE hotfill.ld
+    INCLUDE zw_fill.ld
+    *(.text.hot .text.hot.*)
     /* K2_HOT_FILL_END */
     __hot_fill_end = .;
 
