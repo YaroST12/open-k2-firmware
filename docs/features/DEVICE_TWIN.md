@@ -310,7 +310,7 @@ For the main session; the K2 is on PC power, USB HID enabled, left port with a C
 3. `python3 tools/k2_remote.py twin run --confirm --wait 60`. Expect each twin `Granted` with `ok 11.0V` (within the band), the contract back at 5 V after, and `twin status` listing `#N <name>  PPS ok 11.0V`.
 4. Check mid-run: `ping` uptime against wall-clock (a reboot means stop and investigate).
 5. `twin run 1 --confirm` with a charger alone on the plug (passive boot, VBUS 0 V, Rp steady) wakes it: `twin status` shows `waking`, then the proof runs. With nothing on the plug or a dual-role phone it must return `NoSource`; with a device inline it must return `Inline`.
-6. Screen: `k2_remote.py page twin`, `screenshot --scale 2`; compare with the mock set in `runs/ui-twin/` of the main checkout.
+6. Screen: `k2_remote.py page twin`, `screenshot --scale 2`; compare with the mock set of the Twin page.
 7. Never request above 36 V; a 48 V prediction must show `Skipped` with its reason.
 
 Pass: every verdict matches the prediction table above for the chargers and cable on the desk, no reboot, 5 V restored, no hard reset except the one a refused request causes.

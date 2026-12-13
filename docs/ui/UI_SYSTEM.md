@@ -5,7 +5,7 @@ The design language of the K2 screen, measured from the charger test.
 - **Reference.** The charger-test flow is the language every page speaks. The user named it the reference.
 - **Sources.** Geometry and colours come from the code: `include/k2/ui/kit.hpp`, `src/ui/kit.cpp`,
   `include/k2/ui/ui_style.hpp`, `include/k2/ui/ui_widgets.hpp`, `src/ui/ui_charger_test.cpp`.
-- **Renders.** `runs/ui-all/png/*.png`, 2x scale. Names in this file are files in that folder.
+- **Renders.** 2x scale PNGs; names in this file are render file names.
 - **Where a render and the code disagree, the code wins.** Section 8 lists every disagreement found.
 - **Related.** `docs/ui/UI_DESIGN.md` holds the hardware facts, the navigation map and the input language.
   The skill `k2-micro-gui` holds the work loop and the paint budgets.
@@ -14,7 +14,7 @@ All coordinates are logical content pixels: x 0..207 on twin-rail pages and x 0.
 
 ## 0 Fieldbook (2026-11-12)
 
-The Fieldbook rework (concept `runs/ui-rework-fable/CONCEPT.md`, branch `k2/fieldbook`) replaced the paging hub with a
+The Fieldbook rework (concept, branch `k2/fieldbook`) replaced the paging hub with a
 Meter and six places (seven since the Battery place, 2026-11-13); the Bench list itself became the ring of 0.2 on 2026-11-20. Where this section and a later one differ, this section is current; the later sections
 keep the measured geometry of the parts that did not change.
 
@@ -515,7 +515,7 @@ Seen in: `b_ct_algorithms.png` (radio, count tail, note, chevron), `b_ct_cable.p
 | Others | 2 px frame (`kRule`; `kFocus` when the control holds the cursor), normal ink; the frame is painted after the word so a landscape mapping that loses rows never opens it |
 | Focused | the whole block takes the RowList focus look (`kFocusFill` ground, the 3 px `kFocusBar`); OK steps to the next segment and wraps, the footer says what the pick does |
 | Repaints | the block (224 x 34) when the pick or the focus changes; the page caches it by signature |
-| Seen in | the charger test's Review (`runs/ui-sweep-hero/review-*.png`); Settings > Test level is still a list row |
+| Seen in | the charger test's Review; Settings > Test level is still a list row |
 
 ### 5.6 ActionCell: `kit::ActionCell`
 
@@ -756,7 +756,7 @@ both mappings by `static_assert`).
 
 ### 5.17 Stack slice (Link Overview): `kit::Stack`, `kit::paint_stack`
 
-A Link Overview slice with data (lab `runs/ui-link-offers/lab.html`, variant "A Stack"; constants `kStack*` in `kit.hpp`).
+A Link Overview slice with data (lab, variant "A Stack"; constants `kStack*` in `kit.hpp`).
 
 | part | geometry |
 |---|---|
@@ -985,7 +985,7 @@ shows the survey word). PD and EPR PDOs are grouped by current
 is rated in watts (`15-28V 140W`, `kWatt`). The row's tail run is drawn from the head's origin with a native pixel offset
 (`kit::TextRun::dx`): the landscape map stretches run origins, not glyphs, so a tail placed by its own origin drifted right.
 The old `PD`, `Ext` and `EPR` detail rows are folded in (the Ext row survives only as `PDP nW EPR mW` when an EPR rating exists);
-the Sink tab's PDO rows share the same builders. Renders: `runs/charger-offers/png/charger_tab_{bank,epr}_rot{0,1}.png`.
+the Sink tab's PDO rows share the same builders.
 
 Renders: `mock_pd_source.png`, `mock_pd_sink.png`, `mock_pd_cable.png`, `mock_pd_cable_no_chip.png`,
 `mock_pd_cable_not_probed.png`, `mock_pd_cable_chip_silent.png`.
@@ -1017,7 +1017,7 @@ kit parts only, the charger test's flow without its Steps stage (grouping B: the
 | Detail | verdict band + the check's worst value, limit, count and place; Up / Dn step through the checks | Up / Dn |
 
 The card's PD SPEC section (Charger library) paints the same rows with the same grid painter; the list tail reads T (charger test), S (spec) or
-T+S. A Deep charger test has no spec stage any more. Renders: `runs/pdspec-tool/png/` (`pdspec_*_r0..3`, `cards_spec_*`, two contact sheets).
+T+S. A Deep charger test has no spec stage any more. Renders: (`pdspec_*_r0..3`, `cards_spec_*`, two contact sheets).
 
 **PD limit row** (last row of the page, no tool slot, `ToolsPage::limit_row`): name "PD limit", tail the armed value
 (`27W`, amber) or `Off` (dim). The focused row's note reads "hides offers above 27W" (armed) or "hides offers above a limit".
@@ -1027,7 +1027,7 @@ distinct power level of the charger's real offer list below its maximum (fixed P
 OK picks and applies at once through `Ui::pd_limit_arm`, the path of the remote command (`Cmd::PdLimit`), and returns to the
 list; Back returns to the list without a change. A refusal or an empty list is a toast (`No charger offers yet`,
 `Port in use. Stop it first`, ...). When the limiter gives up (rate, charger or sink resets, sink ignores it, EPR) the
-Tools page shows "Limit off: <why>" once, if visible. Renders: `runs/pd-limit-ui/png0/mock_pdlimit_tools_armed.png`,
+Tools page shows "Limit off: <why>" once, if visible.
 `mock_pdlimit_picker_100w.png`, `mock_pdlimit_picker_65w.png`.
 
 While armed the LINK page marks it on the CHARGER slice: an amber chip `LIM 27W` (`SliceSpec::Warn`, first chip), gone
@@ -1055,7 +1055,7 @@ Already speaks the language: KvTable, ActionCell, arm and confirm, ProgressBar a
 
 ### 7.6 Trigger, Spoof
 
-No current render in `runs/ui-all`. Read from the code and the 2026-11-08 renders in `runs/user-guide/`.
+No current render. Read from the code and the 2026-11-08 renders.
 
 | page | diverges | proposal |
 |---|---|---|
@@ -1129,7 +1129,7 @@ Renders (`test_ui_mockup`): `settings`, `settings_ct`, `k2_autorotate`, `setting
 
 ### 7.10a Charger test settings (`CtSettingsPage`, masthead `CT SETUP`)
 
-Lab `runs/ui-ct-settings/lab.html` (user 2026-12-05). One page, two entries: the K2 page's `Charger test` row and the charger
+Lab (user 2026-12-05). One page, two entries: the K2 page's `Charger test` row and the charger
 test's Tests `Settings` row; it is a menu (`Menu::CtSettings`, remote page `ctsettings`, `settings/ctsettings`) pushed over
 the opener, so BACK returns to the row that opened it. By name (remote) it opens over the K2 page on its Charger test row.
 
@@ -1163,7 +1163,7 @@ Renders: `mock_diag.png`, `mock_diagnosis_case1.png`, `mock_diagnosis_case1_r3.p
 
 ### 7.12 Black Box (page removed 2026-12-12), Report cards, Saved cables
 
-No current render in `runs/ui-all`. From the 2026-11-08 renders in `runs/user-guide/`.
+No current render. From the 2026-11-08 renders.
 
 | page | diverges | proposal |
 |---|---|---|
@@ -1196,7 +1196,7 @@ Scope: every interactive page takes the unified design; the read-only instrument
      would repeat the band);
    - long OK still shares (QR).
    `K2_WHOS_ATTACHED=1` brings the tabbed page back behind the three rows; the host tests build with it and switch the
-   single tools on with `Ui::set_single_tools`. Renders: `runs/ui-split/sheet.png`.
+   single tools on with `Ui::set_single_tools`.
    Rows stay 20 px in the single tools too (user, 2026-11-12): nine results and one action row show before scrolling.
 
 ## 8 Code against renders, labs and the old skill
@@ -1210,7 +1210,7 @@ Scope: every interactive page takes the unified design; the read-only instrument
 | Review keys | Tests, **Spoof**, then the **Level** SegmentedControl (2026-11-15: Level took Header's place; Peak and Power dropped for the other-port warning; 2026-11-16: a segment bar) | the skill said Cable |
 | Step 2 title | `2/3 Spoof cable` | the skill said Cable |
 | Cable warning | band `Cable connected`; choices `Start anyway`, `Start, skip spoof`; BACK cancels | the skill said `Cable on plug` and a `Cancel` row |
-| List warning | stage `ListWarn` (Charger test and PD Spec, same layout as Cable warning): band `List changed`, two font-12 lines (power now against the card's last run; the changed PDO with the most power, `20V 3A -> 20V 2.25A`, plus `+N`), choices `Start anyway`, `Cancel` (a remote START confirms it too); toast `Other port in use?`; BACK cancels and gives Rd back; reached after the caps arrive, when the charger has a card (its id decoded, or a stored list of the same voltage shape: no id needed) (2026-11-29, `k2/card-lists`; worst text rendered in 4 rotations, `runs/card-lists/png/list_warn_apdo*.png`) | new |
+| List warning | stage `ListWarn` (Charger test and PD Spec, same layout as Cable warning): band `List changed`, two font-12 lines (power now against the card's last run; the changed PDO with the most power, `20V 3A -> 20V 2.25A`, plus `+N`), choices `Start anyway`, `Cancel` (a remote START confirms it too); toast `Other port in use?`; BACK cancels and gives Rd back; reached after the caps arrive, when the charger has a card (its id decoded, or a stored list of the same voltage shape: no id needed) (2026-11-29, `k2/card-lists`; worst text rendered in 4 rotations) | new |
 | Card NOTES rows | only Xiaomi (a card without steps), Firmware and Cable (user, 2026-12-10: the Handover, QC, OPPO, SCP and Lists rows are gone; a handover fault or reboot is the head's kError line); the list row, auto-name and T/S icons show the lead list | new |
 | Step detail rows | Target, Measured, Window or Reached, Reason, Header or Mode (a `Revision` row, caution ink, `3.1 < AVS 3.2`, when the answer is under the offer), Scope | the skill listed a `Settled` row |
 | Results best line | no `Best:` word; the PD version leads: `PD3.0  PPS 11V 5A  Mi 55W` | the skill said `Best: ...` |

@@ -260,7 +260,7 @@ coordinator decides otherwise: this plan needs that decision first.
 
 1. Build `K2_HOST_REPORT=1`, commit, flash. HID on. Loop cable from the PD-bus output into the HID port.
 2. Per run: arm (Loop probe, MINUS, PLUS twice), replug the phone end, wait for `[LPHR] done`, read
-   `k2_remote.py loop-probe --host --json` into `runs/`, `k2_remote ping` uptime against the wall clock.
+   `k2_remote.py loop-probe --host --json` into `runs/<topic>/`, `k2_remote ping` uptime against the wall clock.
 3. Pass per run: no VBUS drop the K2 caused (uptime continuous after the session start; `hard_resets` 0 or the host's
    own), contract at 5 V only, every question answered or refused with a reason, the DR_Swap back answered when a swap
    was made, the phone still charging-or-host afterwards.

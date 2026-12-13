@@ -272,7 +272,7 @@ Host tests: `test_oem_watts` (C++ and Python, one golden), `test_result_layout` 
 ## A port that cuts its own 5 V rail: retry within a window (2026-11-15, host-tested, hardware check pending)
 
 Pattern `usb-a-no-load-auto-off` (`docs/features/CHARGER_QUIRKS.md`): a USB-A port with no load cuts VBUS every ~7.0 s at 5 V (to ~2 V for about
-1 s, then back at 5.1 V) and never cuts above 5 V (CUKTECH 120W A port, A-to-C cable, `runs/cuktech-usba/`). Without a rule, every
+1 s, then back at 5.1 V) and never cuts above 5 V (CUKTECH 120W A port, A-to-C cable). Without a rule, every
 legacy row that was in flight at a cut reads "source lost" (SCP 5 V, VOOC, SVOOC, QC2 5 V) and the rows that straddle the dip read
 "no response" or "timeout". These rows say nothing about the charger, so the Runner treats them as casualties of the cut, not verdicts.
 
@@ -1022,7 +1022,7 @@ bounded by `kMaxResumes` (16 per run).
 
 **A cable identity cannot reach a charger that reads it at attach.** A self-powered K2 boots from the charger's VBUS, which
 exists only after the charger decided on its attach; the Ra (PC13 high, CC1) can only follow. Measured on the CUKTECH 10
-GaN Ultra 120 W (`runs/selfpwr-6a`): the SOP' Discover Identity comes about 213 ms after the attach and only when the Ra
+GaN Ultra 120 W: the SOP' Discover Identity comes about 213 ms after the attach and only when the Ra
 was there first; a Ra raised 160 ms after the Rd, 12 s into a live contract or after a Soft_Reset re-announce gives no
 cable look, and the charger offers the 3 A caps of an unmarked cable. An automatic warm reboot (the pin is kept, so there
 is no fresh attach) and a guided replug holding PLUS (the same order) cannot change that, so neither is built. What does work

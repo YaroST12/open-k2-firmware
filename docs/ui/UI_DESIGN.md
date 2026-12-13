@@ -7,7 +7,7 @@ costs, the Home decisions, the charger-test screens, keys, interaction and copy 
 and the code differ, the code is right. Host renders: `tests/test_ui_capture.cpp` with `K2_DUMP`.
 
 The first two designs (v1 text-led, v2 shapes and gauges, 2026-11-08) are history: `python3 docs/ui/render_mockups.py`
-still renders v2 into `runs/ui_mockups/` and holds the 12 x 12 icon masks (`tools/gen_icons.py`). What v2 decided and
+still renders v2 into and holds the 12 x 12 icon masks (`tools/gen_icons.py`). What v2 decided and
 still holds: shape over prose, no IN/OUT port names (direction is an arrow between the physical top and bottom ports).
 
 ---
@@ -213,7 +213,7 @@ Rules:
 ### 4.0a Home 2c
 
 Hierarchy changed from Home v7 (V and A heroes) to one W hero with a ledger and cycling cards, per user decision
-2026-11-12 (lab `runs/ui-home/w-hero-lab.html`, variant M64; renders in `runs/ui-home/2c/`). Code: `src/ui/ui_home.cpp`,
+2026-11-12 (lab, variant M64). Code: `src/ui/ui_home.cpp`,
 geometry in `include/k2/ui/home_model.hpp`, the pure logic (ledger, extremes, sag, card cycler) in
 `include/k2/ui/home_cards.hpp` (host-tested in `tests/test_home_cards.cpp`).
 
@@ -252,7 +252,7 @@ must keep a physical row in landscape, which squeezes 240 logical rows into 224 
   back to the next finding or the state word (`Healthy`, `K2 is the sink`, ...). The same event recurring (its count
   or level moves) shows again for one dwell; a new session starts afresh. A condition (power short, mismatch flag,
   pinned at the limit, 5 V only, offer unanswered, cable limit 3A) stays while it holds. The Diag page lists every
-  finding, always. Renders: `runs/bugbatch/item1/`.
+  finding, always.
 - **Labels.** Home BACK = `Back` / `Hero`; OK = `Zoom` / `Reset`.
 - **Reboot.** OK + BACK held together for 3 s reboots from any page; the HoldCard shows from 1 s with `Release to
   cancel`. Releasing either key cancels. While the chord is held, both keys' own short and long actions are

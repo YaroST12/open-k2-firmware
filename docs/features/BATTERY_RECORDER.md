@@ -160,7 +160,7 @@ round-trip efficiency of their own. The K2 pairs them over the kept runs (`view:
 - Only the 3 kept runs count: once a fourth run prunes the other kind's last run, there is no pair. Two charges in a row
   count as one split charge; use `Continue run` for a split phase and start a new run only for a new phase.
 
-Example (runs/battery, 2026-11-24): discharge 3 (30.994 Wh), charges 4 and 5 (23.804 + 13.076 Wh) -> 84.0 %. After 4
+Example (2026-11-24): discharge 3 (30.994 Wh), charges 4 and 5 (23.804 + 13.076 Wh) -> 84.0 %. After 4
 alone it reads 130.2 % (half the charge measured); after the later charge 6 the discharge is pruned: no pair.
 
 Screen: Saved runs heads the pair: `84.0%` with a chip `#3-5` (the ids it spans) and `30.99Wh out / 36.88Wh in`.
