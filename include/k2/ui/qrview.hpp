@@ -60,6 +60,9 @@ constexpr Look look_for(int version) {
 constexpr int box_of(int version, const Look& l) { return (modules_of(version) + 2 * l.quiet) * l.px; }
 // True when the margin below a centred box holds a text line of `text_h` pixels (the caption sits there, never over the code).
 constexpr bool caption_fits(int box, int text_h) { return (kPanelPx - box) / 2 >= text_h; }
+// The line to centre with the box as one block (0: the box alone): a box whose centred margin holds no line (versions 12, 21,
+// 22) moves up to make room for one under it when box and line fit the panel; it keeps its whole quiet zone.
+constexpr int caption_block_h(int box, int text_h) { return !caption_fits(box, text_h) && box + text_h <= kPanelPx ? text_h : 0; }
 
 // Streams the symbol of `w` (n modules per side) into the area as plan_in() lays it out, over what is there: the caller clears
 // the area first when the old box may be bigger. `line` is a kPanelPx-pixel work row. Returns the panel y where the text

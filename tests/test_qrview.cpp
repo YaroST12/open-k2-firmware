@@ -163,6 +163,12 @@ static void test_look_policy_table() {
     CHECK_EQ(qrview::caption_fits(qrview::box_of(12, qrview::look_for(12)), qrview::kLineH + 2) ? 1 : 0, 0);   // 219
     CHECK_EQ(qrview::caption_fits(qrview::box_of(20, qrview::look_for(20)), qrview::kLineH + 2) ? 1 : 0, 1);   // 210
     CHECK_EQ(qrview::caption_fits(qrview::box_of(21, qrview::look_for(21)), qrview::kLineH + 2) ? 1 : 0, 0);   // 218
+    // no line in the centred margin: box and caption centred as one block where both fit (12, 21, 22), never at 13 (231 px), 23 or 24
+    for (const int v : {11, 12, 13, 20, 21, 22, 23, 24}) {
+        const int box = qrview::box_of(v, qrview::look_for(v));
+        const int want = v == 12 || v == 21 || v == 22 ? qrview::kLineH + 2 : 0;
+        CHECK_EQ(qrview::caption_block_h(box, qrview::kLineH + 2), want);
+    }
 }
 
 // Every (version, px, quiet) the policy can pick is centred on the whole panel within 1 px on both axes (the centring bug:

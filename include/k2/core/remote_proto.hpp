@@ -963,7 +963,7 @@ inline constexpr size_t kCardsNameMax = 20, kCardsChunks = 6;   // 250 bytes / 4
 //   (SAVE, DELETE, RENAME and LEARN save are refused with status Busy + [kEmErrBusy] while a charger test or an FC
 //   release owns the link: the flash is shared with the test's own card save)
 //   RENAME  req [4, seq u16, name]  rsp [err, seq u16]            name 1..24 chars of [A-Za-z0-9 -_.]
-//   SPOOF   req [5, 0]              rsp [err, active, requests u16, replies u16, seq u16] (8 bytes)  status
+//   SPOOF   req [5, 0]              rsp [err, active, requests u16, replies u16, seq u16, built-in id + 1] (9 bytes; 8 before)  status
 //           req [5, 1, seq u16]     arm that cable;  req [5, 2]   disarm (same response)
 //           req [5, 3, id]          arm a built-in cable (emrec::builtin_cable ids: 0 generic 5 A/20 V, 1 EPR 50V 5A,
 //                                   2 Xiaomi 6A, 4 OnePlus 100W; 3 is the retired OnePlus 100W (mag) and arms 4; 5, 6
