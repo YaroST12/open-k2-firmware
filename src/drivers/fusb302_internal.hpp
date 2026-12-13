@@ -264,6 +264,8 @@ struct State {
     bool tx_allowed = false;
     bool cable_read = false;
     bool hr_tool_armed = false;
+    bool handed_back = false;          // the hand-back's reset went out: downstream until a real detach (handback_silence)
+    std::uint32_t handed_at = 0;
     bool caps_acked = false;
     bool scanned_valid = false;
     bool physical_valid = false;   // physical_cable holds a wire ACK of physical_session (else that session reads as unknown)

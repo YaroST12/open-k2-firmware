@@ -134,7 +134,8 @@ std::uint32_t pd_quiet_ms();
 // The caller (Ui, through pd::Link) tells the driver a real sink is attached. While inline every
 // active tool (trigger, Identify, Get_Source_Cap, the VCONN e-marker scan, the VDM probe) refuses -
 // a confirm does not override that: an inline K2 has no PD role of its own and any message it sends
-// is a second sink talking out of sequence on a live wire (2026-11-10).
+// is a second sink talking out of sequence on a live wire (2026-11-10). The one exception is the hand-back's single
+// Hard Reset (k2/core/handback.hpp, sink_hard_reset(true)), once per attach when the K2 owns a contract (2026-12-13).
 // Inline does not change the chip: it is passive (Auto-CRC off) except during an active operation.
 void set_inline(bool on);
 bool inline_mode();
@@ -152,6 +153,10 @@ bool caps_this_attach();
 // Link has a tick to latch). While true the K2 presents no Rd, sends no Request and no reply for the device behind it, and
 // opens no CC line. The far-sink half ends with the attach; the latch is the Link's to clear.
 bool sink_downstream();
+// The hand-back's Hard Reset went out (k2/core/handback.hpp): the K2 counts as downstream (no Rd, no self-hold, no Request,
+// tools refused) until a detach at least pd::kHandbackQuietMs after it, so the latch clearing alone never brings the pin back.
+void handback_silence();
+bool handback_silent();
 
 // A run start (charger test START, PD trigger / request) presents Rd itself while no sink is inline: on the
 // line that sees Rp, both lines while none is detected, so a charger alone on the bottom port turns VBUS on

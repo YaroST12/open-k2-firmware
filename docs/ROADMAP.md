@@ -993,14 +993,38 @@ and the hardware check). A row leaves this list when its fix is merged and the h
     reset, one reset via `fusb302::sink_hard_reset(lab_inline=true)`, one result line 60 s later); host-tested
     (truth table, step order, dispatch, driver-level reset-on-the-chip, CLI). Step 0 hardware check (hand back once,
     watch the phone 60 s) still owed to the k2-hw pass.
-  - Phase 2, tester UI (after phase 1 is verified on hardware): when the decision fires on its own, a notice "Hand
-    control back to the charger?" with a countdown; OK = hand back now, Back = keep as is (the far sink stays on Type-C
-    current, the notice offers "Replug the phone for fast charge"). Timeout = hand back (operator decision
-    2026-11-10: the devices get control back unless the user presses Back; the reset cuts the far sink's power for
-    ~1.5 s, so the countdown is visible on screen). One notice per attach; never during a charger-test run.
+  - ~~Phase 2, tester UI (countdown notice, OK / Back)~~ replaced by the automatic hand-back (user decision 2026-12-13:
+    "it's fine if we hard reset and go silent"). While the inline latch holds, the verdict is asked every pass; the first
+    pass `pd::handback_verdict` allows it (contract owned + inline, no far Request this attach, first hand-back this
+    attach), the K2 runs the phase-1 sequence with no prompt, then stays silent for the rest of the attach. Never while
+    a run owns the ports (`Ui::ports_busy`: charger test, PD Spec, PD Stress, twin proof, loop probe, FC release) or
+    within 2 s after one. A run the latch stops (charger test `Reason::Inline`, PD Spec `Stop::Inline`, as before)
+    is handed back once it has stopped and released, unless the far sink made its own Request meanwhile (level, not
+    edge: coordinator decision 2026-12-13). The contract counts when the K2 held it on the
+    pass before the latch: the driver drops its sink state on the latch itself (`downstream_edge`), so the phase-1 lab
+    command read "no contract owned" after every latch until now. Silence: after the reset the driver counts as downstream
+    (`fusb302::handback_silence`: no Rd, no self-hold, no Request, tools refused) until a detach at least 5 s after the
+    reset, so a latch that clears with the far sink still there does not bring the pinned Rd back; one attach = until
+    then (and the latch off 5 s).
+    The one exception to the inline do-not-disturb rule. Display: toast "Handed back to the charger" when the reset
+    goes out; 60 s later the `[LINK] handback result` line; if the far sink made no Request, the Sink slice's second
+    line says "Replug for fast charge" (a hint, no band, no TX) until it asks or leaves. A self-powered K2 dies in the
+    reset's VBUS gap and comes back as a passive plain boot: no toast, no result line, no hint. The lab command arms
+    the same sequence early, or refuses "already handed back this attach". Done in bbc1a2cd, not verified on hardware.
+    Host-tested (`tests/test_handback.cpp`: fires once on the latch with a contract; not with no contract, a far
+    Request, a second latch in the same attach, or during or just after a run; exactly one after a run the latch
+    stopped, none if the far sink asked meanwhile; record gone before the reset; 10 s
+    record-wait and a far sink leaving abort without a reset; the contract held just before the latch; the replug hint),
+    `tests/test_fusb302_scan.cpp` (`test_handback_silence_keeps_the_pin_off_until_a_real_detach`),
+    `tests/test_ui_connection_page.cpp` (`test_replug_hint_on_the_sink_slice`).
   - Validate: host tests (red first) on the decision: contract owned + inline -> record removed before the reset is
-    queued; no contract / far Request seen / second latch -> no reset. Hardware: repeat P4 HID-less, the black box of the
-    comeback shows the phone's own Request above 5 V and no K2 TX; repeat with HID, the K2 stays up and passive.
+    queued; no contract / far Request seen / second latch -> no reset. Hardware (automatic hand-back): PLUS-boot (or
+    self-hold) K2 on the Baseus 140W, a phone plugged on the bottom port, `k2_stream record` running. Expect
+    `[LINK] handback auto: verdict=allowed` and exactly one K2 Hard Reset after the latch, then the phone negotiates
+    its own contract (`pd_trace.py dump`: its Request above 5 V), or with HID power the toast, the result line and
+    the replug hint show; no further K2 TX for the attach. HID-less: the K2 comes back as a passive plain boot
+    (`pin=0,0,0,0`, no marker). Repeat with a charger test running when the phone is plugged: the run ends on the
+    latch, then exactly one hand-back about 2 s after it stopped (none if the phone made its own Request).
 - **Home footer shows "PD 0V5.82A" for a sniffed PPS contract when the K2 missed the caps** (2026-11-10,
   05b1703): fixed in 27255b3 (red tests in 39ca0e4), hardware check
   pending. The K2 booted ~1 s after VBUS returned, so the Baseus's
