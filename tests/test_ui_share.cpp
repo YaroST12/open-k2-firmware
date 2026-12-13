@@ -24,6 +24,7 @@
 #include "k2/ui/qrview.hpp"
 #include "k2/ui/ui_qrtest.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
+#include "k2/core/scratch.hpp"
 #include "qr_decode.hpp"
 #include "qrshare_fixtures.h"
 #include "test_util.h"
@@ -394,7 +395,7 @@ static void test_emarker_opener() {
     CHECK(n == en && std::memcmp(got.data(), exp.data(), en) == 0);
     CHECK(!last_packed);                                     // no LZ4 block: the v2 record is the smaller form
 
-    if (const char* d = std::getenv("K2_DUMP")) {   // the two-part code of a saved clone, for docs/ui_mockups/share_cable.png
+    if (const char* d = std::getenv("K2_DUMP")) {   // the two-part code of a saved clone, for a render
         while (ui.share().index() != 0) ui.on_button(Button::Plus, ButtonEvent::Short, 22000);
         char path[256];
         std::snprintf(path, sizeof path, "%s/k2_share_cable.panel", d);
@@ -556,7 +557,14 @@ static void test_charger_results_opener() {
     const std::size_t wl = rec::card(cards[0], want);
     std::array<std::uint8_t, rc::kMaxStepsStore> sbuf{};
     const auto sb = report_card::hw::steps_blob(cards[0].card_no, sbuf);
-    const auto ext = report_card::hw::ext(cards[0].card_no);
+    std::array<std::uint8_t, rc::deep::kMaxBlob> ext_buf{};   // the Deep block, read under a lease as the K2's share does
+    std::span<const std::uint8_t> ext;
+    {
+        const scratch::Lease lease("test.ext");
+        const auto e = report_card::hw::ext(cards[0].card_no);
+        if (!e.empty()) std::memcpy(ext_buf.data(), e.data(), e.size());   // memcpy takes no null source, even for 0 bytes
+        ext = std::span<const std::uint8_t>(ext_buf.data(), e.size());
+    }
     CHECK(ui.share().link());
     std::array<std::uint8_t, rec::kMaxCardDeepV2> exp{};
     const std::size_t en = ui.share().v2()

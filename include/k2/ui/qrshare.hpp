@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // QR share framework: one way to put any K2 record (boot info, an e-marker clone, source capabilities, a report card,
 // the identity) into one or more QR codes, and to read the parts back (host tools today, an import on the K2 later).
-// Pure code over spans; no display, no heap. The format is documented in docs/QR_SHARE.md and decoded by tools/k2_qr.py.
+// Pure code over spans; no display, no heap. The format is documented in docs/features/QR_SHARE.md and decoded by tools/k2_qr.py.
 //
 // A record is a byte string owned by its type (the schema number says which layout): the payload reuses the serialisers the
 // firmware already has (emrec / emk_quirk blocks, the report card record, raw PDO words), so a later import calls the

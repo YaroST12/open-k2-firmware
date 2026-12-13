@@ -1,4 +1,4 @@
-# Zero-wait hot list, read by tools/zw_place.py at link time (docs/agents/HANDOFF.md, zero-wait placement).
+# Zero-wait hot list, read by tools/zw_place.py at link time (docs/dev/HANDOFF.md, zero-wait placement).
 # from prof (220713 samples, --b1 3.07)
 # kind (P pin, H sampled) heat (window-speed samples) bytes function
 P 0.0 104 _ZN2k24dpdm6set_dpENS0_5DriveE

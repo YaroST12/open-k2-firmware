@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // VIVO FlashCharge serial frames, pure code. USART2 115200 8N2 on PA2/PA3. PA7/PB0 (the D+/D-
 // dividers) are left as analog inputs and PB1/PB2 are released, so there is no D+/D- handshake:
-// the UART is simply claimed with the data lines high-Z. Frame format: docs/FASTCHARGE_PROTOCOLS.md.
+// the UART is simply claimed with the data lines high-Z. Frame format: docs/protocols/FASTCHARGE_PROTOCOLS.md.
 //
 //   frame  = 0xAA, n, data[n], sum        sum = (0x56 + every byte before it) & 0xFF
 //   reply  = AA n 0x08 <echo of the command> ...      (byte 3 is compared with the command

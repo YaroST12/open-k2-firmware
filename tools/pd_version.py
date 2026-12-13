@@ -5,7 +5,7 @@ tests/fixtures/pd_versions.txt (shared with the firmware test and tools/web/ctgr
 
 The offer proves a version (SPR AVS APDO 3.2, any EPR 3.1, PPS 3.0, a 3.x header 3.0, a 2.0 header 2.0, no PD nothing). A
 Get_Revision answer wins when it is as high; Revision is itself a 3.1 message, so an answer under 3.1 is under the proof too.
-An answer under the proof shows the proof, marked "*" (docs/CHARGER_QUIRKS.md revision-below-offer)."""
+An answer under the proof shows the proof, marked "*" (docs/features/CHARGER_QUIRKS.md revision-below-offer)."""
 
 _BASIS_TEXT = {"spr_avs": "offers SPR AVS", "epr": "offers EPR"}
 

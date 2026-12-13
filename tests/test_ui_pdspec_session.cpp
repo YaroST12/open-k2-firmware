@@ -307,7 +307,7 @@ void test_the_result_goes_on_the_card() {
         CHECK_EQ(int(f), 624);
         agg.n = 0; agg.fails = 0;
     }
-    // The fallback chain (docs/QR_SHARE.md "PD Spec record"): the record with its matrix as long as the buffer holds it, then without
+    // The fallback chain (docs/features/QR_SHARE.md "PD Spec record"): the record with its matrix as long as the buffer holds it, then without
     // the matrix, then version 3. The PD Spec page builds it in the page arena's lent tail, a two-part link's 1200 B.
     {
         CHECK_EQ(ShareRecord::kLend, qrshare::link::kMaxPartsRecord);

@@ -78,7 +78,7 @@ test("blanks around a pasted part are ignored, the spaces inside it are kept", (
 });
 
 // The page reads the kinds of KIND only. The log (6), the loop probe (7) and the battery run (8) are K2 data frames for
-// tools/k2_qr.py (docs/QR_SHARE.md, docs/BATTERY_RECORDER.md): the firmware gives them no link kind and the page refuses them.
+// tools/k2_qr.py (docs/features/QR_SHARE.md, docs/features/BATTERY_RECORDER.md): the firmware gives them no link kind and the page refuses them.
 test("every single-part golden frame gives the firmware's record and the page's own kind", () => {
   for (const [name, fx] of Object.entries(fix)) {
     if (fx.parts.length !== 1 || !((fx.type & 0x7F) in KIND)) continue;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The record layouts the QR share system carries (k2/ui/qrshare.hpp is the frame around them; docs/QR_SHARE.md lists them).
+// The record layouts the QR share system carries (k2/ui/qrshare.hpp is the frame around them; docs/features/QR_SHARE.md lists them).
 // Each builder serialises one thing the firmware already holds into `out` and returns the length, 0 when `out` is too small
 // or there is nothing to share. Pure code, host-tested (tests/test_qrshare_records.cpp); tools/k2_qr.py reads them back.
 //

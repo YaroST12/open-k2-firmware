@@ -70,7 +70,7 @@ static void test_empty_states() {
     CHECK_STR(e(Tab::Source, Topology::CableSingleCc).title, "No charger");
     // Sink
     CHECK_STR(e(Tab::Sink, Topology::DirectReceptacle).title, "No sink");
-    // The two ports share one CC network and one rail (docs/K2_PORTS_SPEC.md): no copy names a port as "the" device port.
+    // The two ports share one CC network and one rail (docs/hardware/PORTS.md): no copy names a port as "the" device port.
     CHECK_STR(e(Tab::Sink, Topology::DirectReceptacle).hint, "Plug into the other port");
     CHECK_STR(e(Tab::Sink, Topology::CableSingleCc).title, "No sink");
     CHECK_STR(e(Tab::Sink, Topology::CableSingleCc).hint, "Charger only in this setup");

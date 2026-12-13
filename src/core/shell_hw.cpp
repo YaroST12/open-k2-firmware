@@ -875,7 +875,7 @@ const char* lab_run(const lab::Cmd& c) {
     case I::PdRequest: case I::PdPps: case I::PdAvs: case I::PdEpr: case I::PdGet: case I::PdReread: case I::PdVdm: return lab_pd(c);
     case I::PdHardReset:
         return g_st.remote->pd_hard_reset().status == remote::Status::Ok ? nullptr : K2_P("refused (sink attached or busy)");
-    default: return K2_P("not implemented in this firmware (see docs/PROTOCOL_LAB.md)");
+    default: return K2_P("not implemented in this firmware (see docs/dev/PROTOCOL_LAB.md)");
     }
 }
 #endif  // K2_LAB

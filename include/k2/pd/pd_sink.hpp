@@ -313,7 +313,7 @@ constexpr bool run_left_hold(const SinkStatus& s, bool run_left) {
 }
 
 // What the sink saw of the Xiaomi (SVID 0x2717) chain and what its last Request met, kept for the charger test's "hunt evidence"
-// (docs/CHARGER_TEST_FLOW.md): a refused 6 A request is explained from it, not guessed. Times are the sink's `now` stamps; 0 =
+// (docs/features/CHARGER_TEST_FLOW.md): a refused 6 A request is explained from it, not guessed. Times are the sink's `now` stamps; 0 =
 // did not happen. The Request half records EVERY Request that went on the wire (not only a Xiaomi source's); the chain half stays
 // empty on a source that never listed the SVID. Cleared on a Hard Reset and a detach, with the rest of the Xiaomi state.
 enum class ReqAnswer : std::uint8_t { None, Accept, Reject, Wait };

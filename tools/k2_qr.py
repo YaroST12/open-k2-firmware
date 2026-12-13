@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""Decode and encode the K2 QR share records (docs/QR_SHARE.md), with no device and no USB.
+"""Decode and encode the K2 QR share records (docs/features/QR_SHARE.md), with no device and no USB.
 
   k2_qr.py decode TEXT...            parts in any order ("-" reads stdin lines, "@file" reads a file's lines); Markdown out
                                      (tools/qr_markdown.py: a header line, then tables), --json for the raw structure
@@ -257,7 +257,7 @@ def decode_emrec(r):
            "vid": f"0x{idh & 0xFFFF:04X}", "pid": f"0x{product >> 16:04X}",
            "product_type": PRODUCT_TYPE.get(idh >> 27 & 7, "reserved")}
     if (idh >> 27 & 7) in (3, 4):
-        # As src/pd/pd.cpp parse_emarker (docs/PD_EMARKER_SPEC_REFERENCE.md): the VDM header's SVDM version picks the layout;
+        # As src/pd/pd.cpp parse_emarker (docs/protocols/PD_EMARKER_SPEC_REFERENCE.md): the VDM header's SVDM version picks the layout;
         # the deprecated 30 V / 40 V codes and every SVDM 1.0 answer are 20 V; EPR needs bit 17 (passive VDO v1.0, active
         # VDO1 v1.3 with VBUS through, bit 4) with 5 A and 50 V.
         svdm2 = (vdos[0] >> 13 & 3) != 0

@@ -9,7 +9,7 @@
 // from the volume (the follower scrubs it on the inline latch), (2) drop the Rd, (3) send ONE Hard Reset through
 // the e12dcee driver path (fusb302::sink_hard_reset(lab_inline=true), which returns whether it went out). A reset
 // before the record is gone brings a self-powered K2 back with Rd from the first write and it fights the far sink
-// (X1 in docs/CONNECTION_MATRIX.md). 60 s after the reset one [LINK] handback result line: the far sink's highest
+// (X1 in docs/features/CONNECTION_MATRIX.md). 60 s after the reset one [LINK] handback result line: the far sink's highest
 // Request voltage seen, or "no Request: Type-C current".
 #pragma once
 #include <cstdint>

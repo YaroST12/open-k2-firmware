@@ -64,12 +64,12 @@ namespace k2 {
 namespace {
 namespace ct = charger_test;
 using A = ct::Algorithm;
-// Run events for the live debug stream (docs/DEBUG_STREAMING.md, k2/chargertest/run_events.hpp): the row whose RowStart went out last, so a
+// Run events for the live debug stream (docs/architecture/DEBUG_STREAMING.md, k2/chargertest/run_events.hpp): the row whose RowStart went out last, so a
 // row that starts without a hook of its own (the 5 V rows) is still announced exactly once.
 constexpr uint16_t kNoRow = 0xFFFF;
 uint16_t g_ev_row = kNoRow;
 uint8_t ev8(size_t v) { return static_cast<uint8_t>(std::min<size_t>(v, 255)); }
-// The families, in the default run order (docs/CHARGER_TEST_FLOW.md): OEM vendor modes by company, then USB PD, then the
+// The families, in the default run order (docs/features/CHARGER_TEST_FLOW.md): OEM vendor modes by company, then USB PD, then the
 // legacy / standard D+/D- protocols. Xiaomi / Redmi has no algorithm bit of its own: its rows (the SVID 0x2717 chain row and the
 // modes it unlocks) are planned inside the PD unit, so its row follows the PD selection and cannot be toggled alone.
 constexpr int kFamHuawei = 0, kFamSamsung = 1, kFamOppo = 2, kFamXiaomi = 3, kFamPd = 4;
@@ -385,7 +385,7 @@ fc::Fail ChargerTestSession::join_fc(fc::Proto p, int mv, int ma) {
 void ChargerTestSession::fc_keep(bool on) { fctrig::keep(on); }
 void ChargerTestSession::legacy_only(bool on) { fusb302::legacy_only(on); }
 void ChargerTestSession::pd_rescan() { fusb302::rescan(); }
-// One unit's ends (docs/CHARGER_TEST_FLOW.md): detach = Rd off, the 5 V default, VBUS dark; attach = Rd on as a fresh attach, the
+// One unit's ends (docs/features/CHARGER_TEST_FLOW.md): detach = Rd off, the 5 V default, VBUS dark; attach = Rd on as a fresh attach, the
 // sink either PD-active (the next caps get the automatic PDO 1 request, the START path) or PD-silent (legacy units).
 void ChargerTestSession::detach() {
     K2LOG("[TEST] unit detach: Rd off, waiting for VBUS to go dark\n");
@@ -459,7 +459,7 @@ void ChargerTestSession::release(bool pd) {
     if (pd) fusb302::sink_release();
     else fctrig::stop();
 }
-// The SVOOC ceiling stage (docs/CHARGER_TEST_FLOW.md): the no-load trigger with the Probe responder (the 0x86 ladder asked
+// The SVOOC ceiling stage (docs/features/CHARGER_TEST_FLOW.md): the no-load trigger with the Probe responder (the 0x86 ladder asked
 // of the adapter, never answered with a draw). `ports_busy` is false: this session is the owner and has released the family
 // session before it asks. The trigger's own guards (50 mA, 5 V, the far-sink check, no PD) refuse by themselves.
 uint8_t ChargerTestSession::ceiling_start() {
@@ -1477,7 +1477,7 @@ void ChargerTestSession::identity(bool on) {
     else K2LOG("[TEST] cable identity: could not be re-armed for the Pd unit\n");
 }
 // The OPPO units (VOOC family, D+/D-) always present the built-in OnePlus cable (VID 22D9, 20 V 5 A) on SOP', whatever the run's
-// cable step picked (docs/CHARGER_TEST_FLOW.md). Called by the runner while detached, like identity(). run_cable_, run_facts_
+// cable step picked (docs/features/CHARGER_TEST_FLOW.md). Called by the runner while detached, like identity(). run_cable_, run_facts_
 // and the card header's name stay the run's own: the next identity(true) / identity(false) puts the run's choice back.
 // The charger's SOP' AUTH challenge stays unanswered (no keys); the spoof counts the ones it sees.
 bool ChargerTestSession::oppo_available() const { return !ctx_.inline_mode; }
@@ -2172,7 +2172,7 @@ ChargerTestSession::Proposal ChargerTestSession::proposal(ct::Input in) const {
 }
 
 // ====================================================================================================================
-// The view (docs/UI_DESIGN.md "Charger test"): the shared kit, one painter per stage.
+// The view (docs/ui/UI_DESIGN.md "Charger test"): the shared kit, one painter per stage.
 // ====================================================================================================================
 namespace {
 // ---- copy that is not a preset (every 12 px note fits the kit's 190 px note box; the assert below pins it)
@@ -3546,17 +3546,23 @@ void ChargerTestPage::share_card() {
     report_card::Card card;
     if (!report_card::hw::get(s_.card_no_, card)) return;
     const std::size_t len = qrshare::records::card(card, ctx_.ui->share_buffer());
-    const auto ext = report_card::hw::ext(s_.card_no_);
-    // The steps block rides along when the scratch arena is free; one open_share call either way (the lease spans it).
-    std::span<const std::uint8_t> blk;
-    const bool lease = !s_.runner_.steps().empty() && !scratch::held();
-    if (lease) {
-        scratch::acquire(K2_P("ct.share"));
-        const std::span<std::uint8_t> sbuf(scratch::arena(), report_card::steps::kMaxBlob);
-        blk = sbuf.first(report_card::steps::encode(s_.runner_.steps(), sbuf));
+    const char *const title = s_.card_name_[0] ? s_.card_name_ : "Card";
+    if (scratch::held()) {   // no Deep block nor steps without the arena: the plain card, as before
+        K2LOG("[SHARE] card without its Deep block and steps: scratch held by %s\n", scratch::owner() ? scratch::owner() : "?");
+        ctx_.ui->open_share(qrshare::Type::Card, qrshare::kSchemaCard, title, len, ctx_.now);
+        return;
     }
-    ctx_.ui->open_share(qrshare::Type::Card, qrshare::kSchemaCard, s_.card_name_[0] ? s_.card_name_ : "Card", len, ctx_.now, ext, blk);
-    if (lease) scratch::release();
+    {   // one lease: the Deep block (at kExtOff) and the steps blob (arena start), read only by stage_share()
+        const scratch::Lease lease(K2_P("ct.share"));
+        const auto ext = report_card::hw::ext(s_.card_no_);
+        std::span<const std::uint8_t> blk;
+        if (!s_.runner_.steps().empty()) {
+            const std::span<std::uint8_t> sbuf(scratch::arena(), report_card::steps::kMaxBlob);
+            blk = sbuf.first(report_card::steps::encode(s_.runner_.steps(), sbuf));
+        }
+        ctx_.ui->stage_share(qrshare::Type::Card, qrshare::kSchemaCard, title, len, ext, blk);
+    }
+    ctx_.ui->show_share(len, ctx_.now);
 }
 
 void ChargerTestPage::draw_static() {

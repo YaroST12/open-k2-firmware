@@ -10,7 +10,7 @@
 // follows the meter's slow gain drift (-40 mV at 5 V to -20 mV at 21 V on the K2), which a global line fit does not. Streaming: a level
 // is judged once kToggleNb levels after it are in, or when its run of levels is cut. A run is cut at a jump (the first level after
 // one is a landing and is left out: a source may land a jump 95 mV high and hold it until the next request), at the turn of a pass and
-// at a resume. Prototype and data: docs/CHARGER_QUIRKS.md `pps-100mv-toggle-near-8v`.
+// at a resume. Prototype and data: docs/features/CHARGER_QUIRKS.md `pps-100mv-toggle-near-8v`.
 #pragma once
 
 #include <array>

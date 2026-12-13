@@ -91,7 +91,7 @@ def load_tables():
     res, eng = _read("result.hpp"), _read("engine.hpp")
     check_names = _enum_names(res, "Check")
     rows = re.search(r"kDefs\s*\{\{(.*?)\n\}\};", res, re.S).group(1)
-    # key: the JSON name (accept_time); ref: the check's key (T10, docs/PD_SPEC_CHECK.md), fam its family letter; id: the wire id
+    # key: the JSON name (accept_time); ref: the check's key (T10, docs/features/PD_SPEC_CHECK.md), fam its family letter; id: the wire id
     # cols: the matrix columns it takes (kCol* bits: 1 fixed, 2 PPS, 4 AVS, 8 EPR AVS; 0 = a run check)
     col_bits = {n: int(v) for n, v in re.findall(r"\b(kCol\w+) = (\d+)", res)}
     defs = parse_defs(rows, col_bits)
@@ -1386,7 +1386,7 @@ def render_text(r):
     """A readable report: header, one line per check, then the timers, transitions and PPS points."""
     tl = r["tally"]
     lines = [f"PD Spec Check {r['state']}: {r['stop']}; {r['elapsed_s']} s",
-             f"score {r['score']} (penalty, 0 = ideal; weights provisional, see docs/PD_SPEC_CHECK.md)  "
+             f"score {r['score']} (penalty, 0 = ideal; weights provisional, see docs/features/PD_SPEC_CHECK.md)  "
              f"pass {tl['pass']}  fail {tl['fail']}  skip {tl['skip']}  unverified {tl['unverified']}"]
     m = r.get("meta")
     if m:

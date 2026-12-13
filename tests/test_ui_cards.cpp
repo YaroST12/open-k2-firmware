@@ -1747,7 +1747,71 @@ static void test_card_vooc_cell_names_the_unit() {
     CHECK_STR(grid_unit(c, g, u, notes).c_str(), "VOOC/F");
 }
 
+// Long OK on a Deep card with steps: the Deep block (read into the scratch arena at kExtOff) and the steps blob (the arena start) go
+// into the v2 record under one lease, byte for byte as packed straight from the store; a Deep block read needs that lease.
+static void test_share_deep_card_with_steps() {
+    stub_cards_reset();
+    auto steps = stepsfx::example_100w();   // plus a Xiaomi unlock (its Deep section, as the 20K bank's card)
+    ct::Step m0{}, m1{};
+    m0.group = ct::Group::Pd; m0.hunt = true; m0.verdict = ct::Verdict::Pass; m0.detail = mi_unlock::kCodeVerified;
+    m1.group = ct::Group::Pd; m1.algorithm = ct::Algorithm::Pps; m1.hunt = true; m1.pos = 6;
+    m1.pdo = 0xC0DC3264u; m1.mv = 11000; m1.ma = 5000; m1.verdict = ct::Verdict::Pass;
+    steps.push_back(m0);
+    steps.push_back(m1);
+    ct::Evidence ev;
+    ev.wire_rev = 3; ev.num_pdos = 6; ev.flags = ct::PpsOffer; ev.cable_mv = 50000; ev.cable_ma = 5000;
+    ev.mi_n = 1; ev.mi[0] = {0xC0DC323Cu, 0xC0DC3264u, 6};
+    rc::Card c = rc::build(steps, ev, {}, {.fp = 0x6B8A1F3C, .vid = 0x2B01, .pid = 0x0001, .pdp_w = 100},
+                           {.fw = 0x0FCB3128, .boots = 41, .uptime_s = 905}, ct::State::Done, ct::Reason::None);
+    std::strcpy(c.name, "Deep");
+    std::array<uint8_t, rc::deep::kMaxBlob> blk{};
+    const std::size_t bn = rc::deep::build(c, steps, ev, {}, blk);
+    CHECK_EQ(bn > 2, true);
+    rc::Card prev;
+    bool had = false;
+    CHECK_EQ(int(rc::hw::put(c, prev, had, std::span<const uint8_t>(blk.data(), bn), steps)), int(rc::Err::Ok));
+
+    CHECK_EQ(rc::hw::ext(c.card_no).empty(), true);   // no lease: refused
+    rc::Card got;
+    CHECK_EQ(rc::hw::get(c.card_no, got), true);
+    std::array<uint8_t, ShareRecord::kBuffer> v1{};
+    const std::size_t n1 = qrshare::records::card(got, v1);
+    std::array<ct::Step, ct::kMaxSteps> st{};
+    const std::size_t sn = rc::hw::steps(c.card_no, st);
+    std::array<uint8_t, rc::steps::kMaxBlob> sb{};
+    const std::size_t sbn = rc::steps::encode(std::span<const ct::Step>(st.data(), sn), sb);
+    std::array<uint8_t, ShareRecord::kBuffer> want{}, bare{};
+    const std::size_t wn = qrshare::records::pack_v2(qrshare::Type::Card, {v1.data(), n1}, want, {blk.data(), bn}, {sb.data(), sbn});
+    const std::size_t bare_n = qrshare::records::pack_v2(qrshare::Type::Card, {v1.data(), n1}, bare, {}, {sb.data(), sbn});
+    CHECK_EQ(wn > 0 && bare_n > 0, true);
+
+    Ui &ui = open_cards(200000);
+    ui.on_button(Button::Ok, ButtonEvent::Short, 200200); ui.tick(200250);   // Mode::Detail
+    ui.on_button(Button::Ok, ButtonEvent::Long, 200400);                     // Share
+    CHECK_EQ(ui.menu() == Menu::Share, true);
+    CHECK_EQ(ui.share_rec().v2(), true);
+    CHECK_EQ(scratch::held(), false);
+    const auto rec = ui.share_rec().record();
+    CHECK_EQ(rec.size(), wn);
+    CHECK_EQ(rec.size() == wn && std::memcmp(rec.data(), want.data(), wn) == 0, true);
+    CHECK_EQ(rec.size() == bare_n && std::memcmp(rec.data(), bare.data(), bare_n) == 0, false);   // the block rode along
+    for (uint32_t t = 200500; t < 203000; t += 100) ui.tick(t);   // the share view paints (its own lease)
+    ui.on_button(Button::Back, ButtonEvent::Short, 203100);
+    for (uint32_t t = 203200; t < 204000; t += 100) ui.tick(t);
+
+    // The arena held (a stream between two loop passes): the plain card is shared, and a line says what was left out and why.
+    g_stub.log_text.clear();
+    {
+        const scratch::Lease held("test.hold");
+        ui.on_button(Button::Ok, ButtonEvent::Long, 204100);
+    }
+    CHECK_EQ(ui.menu() == Menu::Share, true);
+    CHECK_EQ(g_stub.log_text.find("[SHARE] card without its Deep block and steps: scratch held by test.hold") != std::string::npos, true);
+    stub_cards_reset();
+}
+
 int main() {
+    test_share_deep_card_with_steps();
     test_card_vooc_cell_names_the_unit();
     test_delete_one_list();
     test_grid_cells();

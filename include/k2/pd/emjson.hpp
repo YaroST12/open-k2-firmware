@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // JSON text of one saved cable, generated on read from the binary library entry (the flash format
-// stays binary). Layout and field meanings: docs/EMARKER_JSON.md. Pure logic, host-tested.
+// stays binary). Layout and field meanings: docs/features/EMARKER_JSON.md. Pure logic, host-tested.
 #pragma once
 #include <cstddef>
 #include <span>

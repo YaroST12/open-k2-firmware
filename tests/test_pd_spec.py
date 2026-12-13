@@ -321,7 +321,7 @@ class Decode(unittest.TestCase):
             self.assertEqual(out, {"fw": r["fw"], "cable_seen": r["cable_seen"], "fp": 0})
 
     def test_phone_key_only_when_set(self):
-        # additive (docs/PD_SPEC_CHECK.md): the phone preset (opts bit 2) adds "phone"; a run without it has no such key
+        # additive (docs/features/PD_SPEC_CHECK.md): the phone preset (opts bit 2) adds "phone"; a run without it has no such key
         self.assertNotIn("phone", self.r)
         b = bytearray(self.blob)
         b[15] |= 4

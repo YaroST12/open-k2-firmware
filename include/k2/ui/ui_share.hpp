@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // The share view: one record (a saved cable, the source's PDOs, a report card) as the QR code(s) of the generic share frame
-// (k2/ui/qrshare.hpp), a page of its own opened from a Share action (long OK) elsewhere. See docs/QR_SHARE.md.
+// (k2/ui/qrshare.hpp), a page of its own opened from a Share action (long OK) elsewhere. See docs/features/QR_SHARE.md.
 //
 // The opener builds its record straight into Ui::share_buffer() (k2/ui/qrshare_records.hpp), then Ui::open_share() names it
 // (ShareRecord::begin) and pushes the page. begin() re-packs a card or cable record to schema v2 in place in the record buffer
@@ -72,6 +72,11 @@ public:
     // `ext` is the Deep card's block (report_card::deep, length prefix included; outside the buffer): the v2 card carries it.
     bool begin(qrshare::Type type, std::uint8_t schema, std::string_view title, std::size_t len, std::span<const std::uint8_t> ext = {},
                std::span<const std::uint8_t> steps_blk = {});
+    // begin() in two halves: stage() is the only one that reads `ext` and `steps_blk` (so they may sit in the scratch arena under
+    // the caller's lease); finish() may lease the arena itself (the LZ4 pass), so it runs after that lease is dropped.
+    void stage(qrshare::Type type, std::uint8_t schema, std::string_view title, std::size_t len, std::span<const std::uint8_t> ext = {},
+               std::span<const std::uint8_t> steps_blk = {});
+    bool finish();
 
     qrshare::Type type() const { return type_; }
     std::uint8_t schema() const { return schema_; }

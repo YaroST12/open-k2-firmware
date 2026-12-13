@@ -4,7 +4,7 @@
 // FUSB302 driver, the real power-monitor driver, the real UI and the real main loop (src/core/main_loop.cpp) on a virtual clock
 // (tests/world_sim.h), on Home and on Detail, at ten loop phases. A run passes when the K2 heard what the expectations of its
 // episode say (first SOP message, capabilities count, the [LINK] verdict). Each run is a fork of this process, so every run boots
-// a fresh firmware state. The report goes to runs/world-replay/report.txt; docs/TESTING.md "World replay" explains the model.
+// a fresh firmware state. The report goes to runs/world-replay/report.txt; docs/dev/TESTING.md "World replay" explains the model.
 //
 // Environment: K2_WORLD_ONLY=<scenario>[:<episode>[:<page>[:<phase>]]] picks runs, K2_WORLD_LOG=1 prints the firmware log of
 // each picked run, K2_WORLD_PX_CPU_US overrides the calibrated rendering cost, K2_WORLD_SCENARIOS a scenario directory.
@@ -58,7 +58,7 @@ bool Remote::button_down(Button, uint32_t) { return false; }
 
 namespace {
 
-// Calibrated on the 421.4 s Home repaint of runs/2026-11-11-late-attach/cycles (docs/TESTING.md "World replay").
+// Calibrated on the 421.4 s Home repaint of runs/2026-11-11-late-attach/cycles (docs/dev/TESTING.md "World replay").
 constexpr double kPxCpuUs = 1.65;
 // Loop phase against the world: boot 0..477 ms later in 53 ms steps, which spreads the runs over the 500 ms scan period and
 // lands each on a different millisecond of the 20 ms slow-task tick and the 10 ms poll (50 ms steps hit only two).
@@ -226,7 +226,7 @@ std::string line_of(const Job& j, const Result& r) {
     return b;
 }
 
-// ---- loop gap survey (docs/ARCH_REWORK.md) ----
+// ---- loop gap survey (docs/research/ARCH_REWORK.md) ----
 // Every run's episode window as the firmware's own counters saw it (include/k2/core/loop_stats.hpp): the gap between two
 // main-loop passes and between two 1 ms PD services (the pass or the LCD idle hook). The child writes one "  gaps" line, the
 // parent sums them per scenario and page. Ceilings: a pass gap of one slow-task period (main_loop.cpp kLoopMs: power, PD poll and
@@ -305,7 +305,7 @@ std::string gap_table(const std::vector<GapAgg>& aggs, bool gate, unsigned& over
 
 // ---- reboot bridging ----
 // The reboot world (tests/world_sim.h): a charger that turns VBUS on only for a valid Rd, the K2's rail, brown-out and the cold
-// boot through the real boot path. Each case says what the firmware does across the power loss; docs/TESTING.md "Reboot world"
+// boot through the real boot path. Each case says what the firmware does across the power loss; docs/dev/TESTING.md "Reboot world"
 // lists the model's numbers and where they come from.
 struct LogWant { int life; const char* text; };
 struct RebootCase {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Who's attached copy: every fixed string the page shows, in one place, each table checked against the box it is drawn into.
-// Layout and rules: docs/UI_SYSTEM.md 5.8 (verdict band), 6 (copy), 7.13 (decisions). An empty tab is a verdict band (a
+// Layout and rules: docs/ui/UI_SYSTEM.md 5.8 (verdict band), 6 (copy), 7.13 (decisions). An empty tab is a verdict band (a
 // dash and the word in font 24 from x32) over ONE line of font 16 at x6; footers state a fact and never name a key.
 #pragma once
 #include "k2/ui/trunc.hpp"

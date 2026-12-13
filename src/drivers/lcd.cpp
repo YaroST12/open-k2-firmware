@@ -265,7 +265,7 @@ void pwm_stop() {
     g_st.applied = 0;
 }
 
-// The service cadence (lcd_timing.hpp kServiceUs, docs/ARCH_REWORK.md E1) on the core-cycle clock. systick::ticks() is
+// The service cadence (lcd_timing.hpp kServiceUs, docs/research/ARCH_REWORK.md E1) on the core-cycle clock. systick::ticks() is
 // SysTick VAL plus the millisecond count, so it is correct with IRQs enabled (the pending bit covers a wrap not yet counted).
 constexpr std::uint32_t kServiceTicks = kServiceUs * (systick::kSysclkHz / 1'000'000u);
 ServicePacer g_pacer{kServiceTicks};

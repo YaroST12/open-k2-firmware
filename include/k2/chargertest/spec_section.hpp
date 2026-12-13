@@ -126,7 +126,7 @@ constexpr Cell cell_of(sc::Check c, const sc::Agg& a) {
 }
 
 // A word check's cell judged again from its finding bits and the revision claimed (pdspec::word_verdict, pdspec::claim_of): a stored run
-// follows a re-tag of the rule tables (docs/PD_SPEC_RULES.md) without a re-run. Cells without their detail stay as kept.
+// follows a re-tag of the rule tables (docs/features/PD_SPEC_RULES.md) without a re-run. Cells without their detail stay as kept.
 constexpr void rejudge(sc::Check c, Cell& cell, const sc::Claim& claim) {
     if (!sc::word_check(c) || !cell.measured() || !cell.detailed()) return;
     const sc::Verdict v = sc::word_verdict(c, cell.value, claim.code, claim.legacy);

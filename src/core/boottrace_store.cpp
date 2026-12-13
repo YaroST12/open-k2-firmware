@@ -57,7 +57,7 @@ struct ModuleState {
     Trace trace{};
     bootmode::Mode mode = bootmode::Mode::Plain;
     std::size_t taken{}, printed{};
-    std::array<Sample, kMaxSamples> samples{};    // this boot, one per period
+    std::array<Kept, kMaxSamples> samples{};      // this boot, one per period (8 B each, exact)
 };
 constinit ModuleState g_st;
 bootinfo::Move g_move;                         // the rule's inputs at the move, for `bootinfo`
@@ -113,7 +113,7 @@ void poll() {
     g_st.busy = true;
     g_st.next_sample_ms += kPeriodMs;
     const Sample s = measure();
-    if (g_st.taken < kMaxSamples) g_st.samples[g_st.taken++] = s;
+    if (g_st.taken < kMaxSamples) g_st.samples[g_st.taken++] = keep(s);
     g_st.trace.push(s);
     store(g_st.trace);
     // A key mode asks for VBUS with ONE Rd (PLUS: CC2, OK: CC1). No VBUS after kMoveAfterMs, no Rp on that line and an Rp on the
@@ -137,7 +137,7 @@ void poll() {
 
 void flush_log() {
     for (int n = 0; n < 2 && g_st.printed < g_st.taken; n++, g_st.printed++) {
-        const Sample& s = g_st.samples[g_st.printed];
+        const Sample s = unkeep(g_st.samples[g_st.printed]);
         // The sample rides as numbers: fixed phrases stay in the format string, a %s is cut at 12 bytes.
         K2LOG("[BOOT] t=%ums vbus=%u aux=%u plus=%u cc1=%u cc2=%u\n",
               static_cast<unsigned>(std::uint32_t(g_st.printed) * kPeriodMs), unsigned(s.vbus_mv), unsigned(s.aux_mv),
@@ -156,7 +156,7 @@ void flush_log() {
 
 std::size_t sample_count() { return g_st.taken; }
 
-Sample sample_at(std::size_t i) { return i < g_st.taken ? g_st.samples[i] : Sample{}; }
+Sample sample_at(std::size_t i) { return i < g_st.taken ? unkeep(g_st.samples[i]) : Sample{}; }
 
 bootinfo::Move move_record() { return g_move; }
 

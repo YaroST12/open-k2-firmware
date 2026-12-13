@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The binary K2LOG ring: every K2LOG call as one small entry, kept for the QR share record "LOG" (docs/QR_SHARE.md).
+// The binary K2LOG ring: every K2LOG call as one small entry, kept for the QR share record "LOG" (docs/features/QR_SHARE.md).
 // Pure and allocation free; usb::log_packed feeds it, the Share log entry reads a snapshot.
 //
 // An entry is   len u8 | dt varint | id varint | one value per argument

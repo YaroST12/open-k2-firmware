@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Board-level switch GPIOs whose circuit is still unknown (no schematic). Measured on hardware 2026-12-06/07
-// (docs/K2_PORTS_SPEC.md, "Hardware findings: PB13, PB15 ..."):
+// (docs/hardware/PORTS.md, "Hardware findings: PB13, PB15 ..."):
 // - PB13: driven low at start-up and never touched again. High biases D+, D-, CC1 and CC2 to ~1.7-2.0 V with nothing
 //   plugged in: false active_cc / wake-sniff hits, the idle CC and pull-down probes refuse, and no e-marker read improves.
 //   No use found; keep it low.

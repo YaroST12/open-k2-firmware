@@ -281,7 +281,7 @@ A row the setup blocks is grey with a short tail (for example `load`) and says w
 
 ![Charger test, Tests step](img/ui/ct-tests.png)
 
-Start it from **Link > Charger > Test charger** (enter Link, select the Charger slice, OK, Test charger). A guided, no-load test of what a charger really negotiates: fixed PDOs, PPS and AVS ranges and the legacy protocols. It checks **voltage negotiation**, not maximum current or loaded power. Full description of the units and their order: [`CHARGER_TEST_FLOW.md`](CHARGER_TEST_FLOW.md). Status: **partly verified** (PD and several legacy units were run on real chargers; not every unit on every charger).
+Start it from **Link > Charger > Test charger** (enter Link, select the Charger slice, OK, Test charger). A guided, no-load test of what a charger really negotiates: fixed PDOs, PPS and AVS ranges and the legacy protocols. It checks **voltage negotiation**, not maximum current or loaded power. Full description of the units and their order: [`CHARGER_TEST_FLOW.md`](features/CHARGER_TEST_FLOW.md). Status: **partly verified** (PD and several legacy units were run on real chargers; not every unit on every charger).
 
 Steps of the wizard:
 
@@ -380,7 +380,7 @@ Each tool opens from **Tools** or from a slice's actions on **Link** (Test charg
 
 Opens from **Tools > Other > FC Trigger**.
 
-**Puts voltage on the output.** Requests a voltage over D+/D- from fast-charge chargers. Protocol facts: [`FASTCHARGE_PROTOCOLS.md`](FASTCHARGE_PROTOCOLS.md) (Quick Charge is its section 1). Status: **not verified on hardware in this build** (VOOC and related modes need a load to be meaningful); UFCS handshake verified on one charger.
+**Puts voltage on the output.** Requests a voltage over D+/D- from fast-charge chargers. Protocol facts: [`FASTCHARGE_PROTOCOLS.md`](protocols/FASTCHARGE_PROTOCOLS.md) (Quick Charge is its section 1). Status: **not verified on hardware in this build** (VOOC and related modes need a load to be meaningful); UFCS handshake verified on one charger.
 
 Stages: **Pick**, **Edit**, **Review**, **Live**.
 
@@ -428,7 +428,7 @@ Status: **partly verified** (a 100 W charger with a laptop inline).
 
 Opens from **Tools > Spoof**, or **Link > Cable > Spoof as...** for a saved cable.
 
-Makes the K2 answer a charger's cable query (SOP') as if it were a chosen cable, so you can see how a charger reacts to, say, a 5 A or EPR cable without owning one. Facts and measurements: [`K2_PORTS_SPEC.md`](K2_PORTS_SPEC.md). Status: **verified** on the top port with a charger and no cable (a 5 A and an EPR 28 V contract were obtained with a spoofed identity).
+Makes the K2 answer a charger's cable query (SOP') as if it were a chosen cable, so you can see how a charger reacts to, say, a 5 A or EPR cable without owning one. Facts and measurements: [`hardware/PORTS.md`](hardware/PORTS.md). Status: **verified** on the top port with a charger and no cable (a 5 A and an EPR 28 V contract were obtained with a spoofed identity).
 
 The page shows State (OFF or ARMED) and the cable list: "Off (real cable)", built-ins (EPR 50 V 5 A, Xiaomi 6A, OnePlus 100W), then your saved cables (marked "saved"). OK = **Arm**, **Disarm** or **Off**. The armed row wears an amber ARMED pill. How many cable queries the charger sent and the K2 answered: `k2_remote.py emarker spoof status`. Arm first, then plug the charger in alone, so the identity is presented at attach. Refused while a live sink is inline. Do not use with a phone or laptop attached.
 
@@ -436,7 +436,7 @@ The page shows State (OFF or ARMED) and the cable list: "Off (real cable)", buil
 
 ![Cable spec sheet](guide/img/cable-sheet.png)
 
-The [Link](#link) page holds the three records: **Charger** (the source), **Cable** (the e-marker) and **Sink** (the device on the other port). **Spec & offers**, **Read e-marker** and **Sink details** open the full sheet of a record; long OK shares the offers or the cable record as a QR code. Background: [`SOURCE_SINK_DETECTION.md`](SOURCE_SINK_DETECTION.md).
+The [Link](#link) page holds the three records: **Charger** (the source), **Cable** (the e-marker) and **Sink** (the device on the other port). **Spec & offers**, **Read e-marker** and **Sink details** open the full sheet of a record; long OK shares the offers or the cable record as a QR code. Background: [`SOURCE_SINK_DETECTION.md`](protocols/SOURCE_SINK_DETECTION.md).
 
 - **The offers** (Charger). The headline is the charger's rated watts (its extended capabilities' PDP, the EPR rating when it has one), else its best offer; the line under it counts the offers and says what the identity read found. Then one group per kind, always in this order: **SPR** (the fixed voltages up to 20 V, grouped by current: `5/9/15V 3A`, `20V 5A`), **EPR** (28 V and up), **PPS** (one row per range: `3.3-21V 5A`) and **AVS** (`15-28V 140W`, rated in watts). A kind the charger does not offer reads a dim `none`; EPR on a charger that can do it but was not read yet says why (the survey's word) instead. Then the contract in use and the identity rows.
 - **On attach** the K2 asks the charger for its identity, vendor name, modes and extended capabilities by itself, once, when it holds the contract and nothing else uses the link. A toast shows "Reading charger 3/5", then "Read: 4 got, 1 unsupported", while the rows fill in. Load current or another device's request stops it; the rows then say `inline: blocked`. Rows never asked read `not asked`. Reset & re-read asks everything again.
@@ -454,7 +454,7 @@ Reached from **Link > Cable > Saved cables**. A list of your library, which hold
 
 ![Saved cable detail](guide/img/saved-cable-detail.png)
 
-The name, then VID:PID, Vendor, PD (version), Rating (for example "5A 50V"), Type and Speed. The raw VDOs are in the exported JSON. In the detail, **OK deletes the cable** (after a Confirm view) and long OK shares it. The library is exported as JSON and managed with `k2_remote.py emarker`; format: [`EMARKER_JSON.md`](EMARKER_JSON.md). Saving and deleting write flash.
+The name, then VID:PID, Vendor, PD (version), Rating (for example "5A 50V"), Type and Speed. The raw VDOs are in the exported JSON. In the detail, **OK deletes the cable** (after a Confirm view) and long OK shares it. The library is exported as JSON and managed with `k2_remote.py emarker`; format: [`EMARKER_JSON.md`](features/EMARKER_JSON.md). Saving and deleting write flash.
 
 ### Black Box
 
@@ -466,7 +466,7 @@ The K2 has no Black Box page (removed 2026-12-12). Read it on the web dashboard,
 - **Download file**: a `k2-blackbox` JSON file, the raw records plus a decoded copy. `python3 tools/pd_trace.py decode FILE` (or `diagnose FILE`) and `python3 tools/k2_remote.py blackbox decode FILE` read it, with no K2 attached.
 - **Shell**: `k2_remote.py blackbox captures` lists them, `blackbox save 0|1|2|live --out FILE` writes the same file, `blackbox noinit` says what the last reboot kept, `blackbox clear-captures` drops them.
 
-For the raw trace use `python3 tools/pd_trace.py live | dump | captures | capture N`. See [`DEBUG_STREAMING.md`](DEBUG_STREAMING.md). Status: capture **verified**; the reboot capture is **not verified**. To keep a run, record it: `python3 tools/k2_stream.py record`.
+For the raw trace use `python3 tools/pd_trace.py live | dump | captures | capture N`. See [`DEBUG_STREAMING.md`](architecture/DEBUG_STREAMING.md). Status: capture **verified**; the reboot capture is **not verified**. To keep a run, record it: `python3 tools/k2_stream.py record`.
 
 ### Charger library
 
@@ -486,7 +486,7 @@ Every charger test run is stored as a card for that charger. The list shows the 
 | Card | + past the last row | Delete page: OK arms, OK again deletes |
 | Card | BACK | Step back |
 
-Cards are saved in flash and exported with `k2_remote.py cards list | show | export | rename | delete`. Format: [`QR_SHARE.md`](QR_SHARE.md).
+Cards are saved in flash and exported with `k2_remote.py cards list | show | export | rename | delete`. Format: [`QR_SHARE.md`](features/QR_SHARE.md).
 
 ### Device twins
 
@@ -498,7 +498,7 @@ Opens from **Tools > Other > Sink library** or **Link > Sink > Library**.
 - **Learn with the device inline** (the device charging from its charger through the K2): OK shows "Resets the link. Confirm"; a second OK lets the K2 reset the link, ask the device itself (identity, what it can take, its PD revision) and reset the link again, so the device's charging stops for a moment twice. A toast follows it ("Resetting the link", "Asking the device"); BACK stops it. It is refused while a test or tool runs, while the K2 holds its own contract, or when the K2 is powered from that line. From the shell or host: `twin learn inline confirm` / `twin learn inline --confirm`.
 - **Ask charger again** (a device inline, but the K2 never saw the charger's list, so the page says "No charger. No predictions"): the last row of the list. OK shows "Resets the link. Confirm"; a second OK sends one Hard Reset, the charger restarts and lists again ("Asking the charger again", then "Charger offered again"), and the predictions fill in. The device's charging stops for a moment. It is refused while a test or tool runs.
 - **Prove live** (OK on a twin opens it: its predicted contract, the charger's and the device's levels, then Details, Prove live, Re-learn from device and Delete twin; OK on Prove live, OK again within 5 s): the K2 answers the charger as that device, sends the Request it predicted and checks that the charger accepts it and VBUS settles. It needs a PD charger attached and the K2 as an active sink (not inline with a live device), asks for a confirmation (the contract changes), and returns to 5 V when done. BACK stops it.
-- A twin cannot predict vendor fast-charge modes or what a battery will pull; see [`DEVICE_TWIN.md`](DEVICE_TWIN.md) for the rules, the record format, the USB data a twin keeps and the limits.
+- A twin cannot predict vendor fast-charge modes or what a battery will pull; see [`DEVICE_TWIN.md`](features/DEVICE_TWIN.md) for the rules, the record format, the USB data a twin keeps and the limits.
 
 Shell: `twin list | predict | run n confirm | status | cancel | learn | rename | delete`. Host: `k2_remote.py twin ...`; `k2_remote.py twin show N` also gives the request position and the modes, which the K2 leaves out.
 
@@ -508,13 +508,13 @@ Opens from a saved **Charger card** (Compat before Delete), **Saved cable** Deta
 
 ### PD Stress
 
-A separate tool, started from the computer (a build made with `K2_PDSTRESS=1` also lists **PD Stress** in Tools and the Charger actions): it renegotiates the attached charger hard, inside the PD protocol and with nothing on the output, and scores the result (0 = ideal). While it runs, a one-line note on whatever page is up shows the sequence. Start it with `python3 tools/pd_stress.py run --charger NAME --confirm`. Sequences, safety rules, the score table and how to retune it: [`PD_SPEC_CHECK.md`](PD_SPEC_CHECK.md), appendix PD Stress.
+A separate tool, started from the computer (a build made with `K2_PDSTRESS=1` also lists **PD Stress** in Tools and the Charger actions): it renegotiates the attached charger hard, inside the PD protocol and with nothing on the output, and scores the result (0 = ideal). While it runs, a one-line note on whatever page is up shows the sequence. Start it with `python3 tools/pd_stress.py run --charger NAME --confirm`. Sequences, safety rules, the score table and how to retune it: [`PD_SPEC_CHECK.md`](features/PD_SPEC_CHECK.md), appendix PD Stress.
 
 ### PD Spec
 
 ![PD Spec results](img/ui/pdspec-results.png)
 
-Opens from **Tools > PD Spec** (in the default build; `K2_PDSPEC=0` leaves it out). A no-load conformance pass over the attached PD charger: it steps through every pair of fixed levels up and down, steps PPS by 20 mV, lets the PPS and EPR keep-alives lapse, sends a Hard Reset and takes its Rd away, and judges each measurement against the USB PD limit it names. Review shows the charger and the number of checks and asks for a two-press START, Waiting wakes the charger, Running shows the family, VBUS and the counts (BACK stops and returns the charger to 5 V), and Results groups the checks under headings, each a pass, fail or skip. OK on a check shows its worst value and, where it fits, the limit (or why it was skipped) as a toast; long OK shares the result. The full report, with the one-line why, the measured value and the window of every check, is on the dashboard's PD Spec page and the QR results page. The score is a penalty: 0 = ideal. Nothing may be on the output, and the K2 must not be powered by the charger under test (refused). From the computer: `python3 tools/pd_spec.py run --charger NAME --confirm`, or `k2_remote.py pd-spec start --confirm | status | result | stop`. Checks, limits, weights and the safety rules: [`PD_SPEC_CHECK.md`](PD_SPEC_CHECK.md).
+Opens from **Tools > PD Spec** (in the default build; `K2_PDSPEC=0` leaves it out). A no-load conformance pass over the attached PD charger: it steps through every pair of fixed levels up and down, steps PPS by 20 mV, lets the PPS and EPR keep-alives lapse, sends a Hard Reset and takes its Rd away, and judges each measurement against the USB PD limit it names. Review shows the charger and the number of checks and asks for a two-press START, Waiting wakes the charger, Running shows the family, VBUS and the counts (BACK stops and returns the charger to 5 V), and Results groups the checks under headings, each a pass, fail or skip. OK on a check shows its worst value and, where it fits, the limit (or why it was skipped) as a toast; long OK shares the result. The full report, with the one-line why, the measured value and the window of every check, is on the dashboard's PD Spec page and the QR results page. The score is a penalty: 0 = ideal. Nothing may be on the output, and the K2 must not be powered by the charger under test (refused). From the computer: `python3 tools/pd_spec.py run --charger NAME --confirm`, or `k2_remote.py pd-spec start --confirm | status | result | stop`. Checks, limits, weights and the safety rules: [`PD_SPEC_CHECK.md`](features/PD_SPEC_CHECK.md).
 
 ### Diag
 
@@ -537,7 +537,7 @@ It opens from **Tools > Other > Battery**. It measures what flows into and out o
 - The page starts with the identity block (the last result, or "No run"), then the facts of the run (**In**, **Out**, **Time**, **Efficiency**) and the actions: **Start charge**, **Start discharge**, **Start round trip**, **Wiring**, **End below**, **End after**, **Saved runs** and **Share as QR**.
 - **Wiring**: **Same port** (the charger on the input and the bank on the output; to discharge, the bank stays on the output and feeds a load on the input) or **Moved** (to discharge, the bank moves to the input and feeds a load on the output). The K2 reads the direction of the current to tell energy in from energy out, so set it before you start.
 - A phase ends by itself when the current stays under **End below** (default 50 mA) for **End after** (default 60 s). By hand: **End charge** or **End discharge** (OK, then OK again within 5 s); **Finish run** ends a round trip after its charge alone. A round trip waits after its charge until you press **Start discharge** or the bank starts feeding current out.
-- The newest three runs are kept. **Share as QR** shows a run as a QR code. Shell: `k2_remote.py battery ...`. Rules, the record format and the wiring table: [`BATTERY_RECORDER.md`](BATTERY_RECORDER.md).
+- The newest three runs are kept. **Share as QR** shows a run as a QR code. Shell: `k2_remote.py battery ...`. Rules, the record format and the wiring table: [`BATTERY_RECORDER.md`](features/BATTERY_RECORDER.md).
 
 ---
 
@@ -548,7 +548,7 @@ Any "Share (QR)" action opens a QR screen. The code fills the whole screen, cent
 - **Link form** (charger cards, cable records, source offers): a phone camera opens a page on the project's site (`https://yarost12.github.io/open-k2-firmware/r/#1<kind>.<data>`). All data is after the `#`, so it never reaches the server; the page works offline once opened. OK toggles **Link** and **K2 data**; K2 data is the raw frame that `tools/k2_qr.py` imports.
 - **Multi-part** (for example the log): the QR is several frames. OK cycles **Auto** and **Hold**; +/- go to the previous or next frame; BACK returns.
 
-Captions say what the code contains: "Scan: full results" (card), "Scan: cable details", "Scan: charger offers", "Scan: firmware info". A caption shows under the code only when the margin has room for it. **Long OK** shows a text view instead (what the code is, its QR version and module size, the keys); long OK or BACK returns to the code, any other key acts on it. A code too dense for the main camera says "Use the wide camera" there (none of today's records need it). Format: [`QR_SHARE.md`](QR_SHARE.md).
+Captions say what the code contains: "Scan: full results" (card), "Scan: cable details", "Scan: charger offers", "Scan: firmware info". A caption shows under the code only when the margin has room for it. **Long OK** shows a text view instead (what the code is, its QR version and module size, the keys); long OK or BACK returns to the code, any other key acts on it. A code too dense for the main camera says "Use the wide camera" there (none of today's records need it). Format: [`QR_SHARE.md`](features/QR_SHARE.md).
 
 ---
 
@@ -618,7 +618,7 @@ With HID on, from a computer:
 
 ![Dashboard: Charger library (simulated K2)](img/web/results.png)
 
-The browser dashboard `tools/web/k2.html` mirrors the K2 ring in Chrome or Edge, desktop or Android: Home, Lines, Numbers, Graph, Ripple, Link (Charger, Cable, Sink), Tools, Log, K2 and Settings, plus Battery, PD Limit, Sink library and a web-only **Terminal** (the `k2_remote.py` commands with help, Tab completion, history and watch). Open it at <https://yarost12.github.io/open-k2-firmware/k2.html> (desktop Chrome offers it when a K2 with WebUSB on is plugged in), or run `make web` and open http://localhost:8765/k2.html. **Connect** uses WebHID, **Connect via WebUSB** the vendor interface. The web adds what the K2 screen leaves out: Twins with Position, SVID numbers and Modes, the spoof's asked / replied counts, each charger-test step's window and reading. PD Limit (state, both lists, the cut, two-press ARM and OFF), Sink library (save, rename, delete, `ASK DEVICE` and inline twin learning with live phase/step status, plus `SAVE AS TWIN` on `#sink`) and Battery (run, totals, phases; start and end stay on the K2) are web pages; only PD Stress and Loop probe, off in the default build, say "not on web yet". The web **Settings** page reads and writes every K2 Settings row (stored on the K2 as if set there); a USB Link mode that would drop the page's own connection asks for a second press, and the change applies at the next replug. Charger, Cable and Sink carry **Reset & re-read** (two presses: a Hard Reset, charging stops briefly). `k2_remote.py settings` and `settings set KEY VALUE` do the same from a shell. On Linux, WebHID needs a udev rule for the hidraw node (`MODE="0666"` for VID 0716) and WebUSB one for the USB node (`TAG+="uaccess"`). Details: [`ARCHITECTURE.md`](ARCHITECTURE.md).
+The browser dashboard `tools/web/k2.html` mirrors the K2 ring in Chrome or Edge, desktop or Android: Home, Lines, Numbers, Graph, Ripple, Link (Charger, Cable, Sink), Tools, Log, K2 and Settings, plus Battery, PD Limit, Sink library and a web-only **Terminal** (the `k2_remote.py` commands with help, Tab completion, history and watch). Open it at <https://yarost12.github.io/open-k2-firmware/k2.html> (desktop Chrome offers it when a K2 with WebUSB on is plugged in), or run `make web` and open http://localhost:8765/k2.html. **Connect** uses WebHID, **Connect via WebUSB** the vendor interface. The web adds what the K2 screen leaves out: Twins with Position, SVID numbers and Modes, the spoof's asked / replied counts, each charger-test step's window and reading. PD Limit (state, both lists, the cut, two-press ARM and OFF), Sink library (save, rename, delete, `ASK DEVICE` and inline twin learning with live phase/step status, plus `SAVE AS TWIN` on `#sink`) and Battery (run, totals, phases; start and end stay on the K2) are web pages; only PD Stress and Loop probe, off in the default build, say "not on web yet". The web **Settings** page reads and writes every K2 Settings row (stored on the K2 as if set there); a USB Link mode that would drop the page's own connection asks for a second press, and the change applies at the next replug. Charger, Cable and Sink carry **Reset & re-read** (two presses: a Hard Reset, charging stops briefly). `k2_remote.py settings` and `settings set KEY VALUE` do the same from a shell. On Linux, WebHID needs a udev rule for the hidraw node (`MODE="0666"` for VID 0716) and WebUSB one for the USB node (`TAG+="uaccess"`). Details: [`ARCHITECTURE.md`](architecture/ARCHITECTURE.md).
 
 **Reports and Saved results.** Tools > Charger library shows the selected card in full: the results grid as the K2 draws it (a handover fault or reboot in red where the best line stands), groups, ranges, every step with set and measured volts, the source lists. PD Spec shows each check with what was measured, the pass window, where and why, and with newer firmware the VBUS curve of each fixed transition (and of a PPS/AVS pass's hold) as the run goes. Charger > Offer details decodes every PDO (flags, raw words, caps rules, fingerprint). Everything the dashboard reads is saved in the browser: Tools > **Saved results** lists it by charger, opens it again without a K2, compares two runs of one charger and takes a pasted result text or results link (from the phone's **Copy text** on the results page). With newer firmware the Charger test page also draws the VBUS curve of each fixed step after the step.
 
@@ -701,11 +701,11 @@ The bootloader area (0x08000000 to 0x080037FF) is never written by this firmware
 | **VDM / SVID** | Vendor Defined Message, and the Standard or Vendor ID that names a protocol or vendor. |
 | **Alt mode** | An extra function on the USB-C pins, such as DisplayPort. |
 | **Hard reset** | A PD signal that drops the supply back to 5 V. |
-| **QC, AFC, FCP, SCP, VOOC, UFCS** | Older and vendor fast-charge protocols that negotiate voltage on D+/D- (or, for UFCS, a separate data channel): Quick Charge, Adaptive Fast Charging, Fast Charge Protocol, Super Charge Protocol, VOOC flash charge, Universal Fast Charging Specification. See [`FASTCHARGE_PROTOCOLS.md`](FASTCHARGE_PROTOCOLS.md). |
+| **QC, AFC, FCP, SCP, VOOC, UFCS** | Older and vendor fast-charge protocols that negotiate voltage on D+/D- (or, for UFCS, a separate data channel): Quick Charge, Adaptive Fast Charging, Fast Charge Protocol, Super Charge Protocol, VOOC flash charge, Universal Fast Charging Specification. See [`FASTCHARGE_PROTOCOLS.md`](protocols/FASTCHARGE_PROTOCOLS.md). |
 | **Class B** | The QC voltage class that includes 20 V. |
 | **Passive** | The K2 is not driving CC; it only measures and listens. |
 | **Sink / Source** | The device that takes power, and the charger that gives it. |
 | **Inline** | The K2 between a charger and a device. |
 | **INA226 / INA228 / INA237** | The power monitor chips the firmware auto-detects (voltage, current, power). |
 
-For charger-specific behaviour and quirks seen in testing: [`CHARGER_QUIRKS.md`](CHARGER_QUIRKS.md). For the build and architecture: [`ARCHITECTURE.md`](ARCHITECTURE.md).
+For charger-specific behaviour and quirks seen in testing: [`CHARGER_QUIRKS.md`](features/CHARGER_QUIRKS.md). For the build and architecture: [`ARCHITECTURE.md`](architecture/ARCHITECTURE.md).

@@ -41,7 +41,7 @@ struct SourceCaps {
 
 // Cable identity from the Discover Identity ACK (VDM header, ID header, cert stat, product,
 // cable VDO 1 [, active cable VDO 2]). Missing VDOs, and a VPD or non-cable product type, leave the defaults:
-// 3 A / 20 V / 60 W, USB 2.0. Field layouts: docs/PD_EMARKER_SPEC_REFERENCE.md 2.4 (passive), 2.5 (active), current and
+// 3 A / 20 V / 60 W, USB 2.0. Field layouts: docs/protocols/PD_EMARKER_SPEC_REFERENCE.md 2.4 (passive), 2.5 (active), current and
 // legacy (SVDM 1.0 / PD 2.0, chosen by the answer's VDM header version).
 struct Emarker {
     bool valid = false;

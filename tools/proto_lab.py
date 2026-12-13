@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""Protocol lab client for the K2 CDC shell (docs/PROTOCOL_LAB.md).
+"""Protocol lab client for the K2 CDC shell (docs/dev/PROTOCOL_LAB.md).
 
   proto_lab.py list
   proto_lab.py script accp-dump [--port /dev/ttyACM0]

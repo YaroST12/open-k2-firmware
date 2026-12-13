@@ -5,7 +5,7 @@
 //   GainFit    a least-squares line of the output on the request: gain error and offset (*_gain, P15 / A15 / E15);
 //   StepStats  the fine steps' moves: the effective resolution and the longest flat run before a jump (*_step, P35, reported);
 //   RangeTrack the effective range of an upward pass, a plateau told from a fold (*_range, P45).
-// The limits are the K2's own (no specification figure, docs/PD_SPEC_CHECK.md "Limits": inferred), judged like *_track and *_stable:
+// The limits are the K2's own (no specification figure, docs/features/PD_SPEC_CHECK.md "Limits": inferred), judged like *_track and *_stable:
 // the findings they are for (a units bug, a coarse DAC, a top that never comes) are far larger than the meter's noise.
 // Host-tested in tests/test_pdspec_shape.cpp.
 #pragma once

@@ -3,7 +3,7 @@
 // Tools -> PD Stress: the painted half of the renegotiation stress tool. The run itself lives in PdStressSession (resident in Ui), so a
 // run goes on while the page is closed; this page only picks the options, starts the run, follows it and shows the results.
 //
-// Stages (kit components only, docs/UI_DESIGN.md):
+// Stages (kit components only, docs/ui/UI_DESIGN.md):
 //   Setup   "1/2 Sequences": a RowList of P1..P12 (checkboxes, the focused row shows its note), then Cycles, Pace and Done, then the
 //           saved results ("Result #N"). Footer "N of 12 picked".
 //   Review  "2/2 Review": a KvTable (Tests, Cycles, Pace, Charger, Output) and the START ActionCell with the two-press confirm. START calls
@@ -37,7 +37,7 @@ public:
     static constexpr int kCyclesRow = kSeqRows, kPaceRow = kSeqRows + 1, kDoneRow = kSeqRows + 2, kSavedRow0 = kSeqRows + 3;
     static constexpr int kDetailRows = 7, kDetailPages = 2;
     static constexpr int kCountCells = 6;   // Running: Transitions, Hard resets, Soft resets | Rej / Wait, Out of band, Reboots
-    // Running paints at most kRunBudgetPx a tick after its layout (docs/UI_DESIGN.md paint budgets); the TopBar readout and the
+    // Running paints at most kRunBudgetPx a tick after its layout (docs/ui/UI_DESIGN.md paint budgets); the TopBar readout and the
     // footer (kChromePx: both lines, 224 x 21 + 224 x 18) are the chrome every page pays on top.
     static constexpr int kRunBudgetPx = 6000;
     static constexpr int kChromePx = 224 * 21 + 224 * 18;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // The Link's "Read as EPR cable" (and a Refresh with a spoof armed): the charger reads the cable only at an attach
-// (docs/CHARGER_QUIRKS.md cable-look-at-attach), so the armed identity is presented by a re-attach with the Ra up, then the
+// (docs/features/CHARGER_QUIRKS.md cable-look-at-attach), so the armed identity is presented by a re-attach with the Ra up, then the
 // Ra goes and the survey reads the new contract. Pure sequencing; Ui::present_poll does the wire work for each act.
 //   Gap      the Rd off and the CC path open for pd::kRdOffGapMs (a host-powered K2: the source sees a clean detach)
 //   Wait     the Rd back (the re-read's attach): until the K2 holds a Ready contract, the re-read is over and the charger's SOP'

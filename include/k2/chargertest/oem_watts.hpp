@@ -37,12 +37,12 @@ struct Level {
 };
 
 // The level table, one row per level in ascending watts within a family. Sources (provenance tags only, no vendor documents):
-//   VOOC   20W  5 V 4 A    low-voltage high-current VOOC (docs/CHARGING_PROTOCOL_MAP.md section 2; inferred)
+//   VOOC   20W  5 V 4 A    low-voltage high-current VOOC (docs/protocols/CHARGING_PROTOCOL_MAP.md section 2; inferred)
 //   SVOOC  50W  10 V 5 A   SuperVOOC (same; inferred)
 //   SVOOC  65W  10 V 6.5 A SuperVOOC 2.0 (same; inferred)
 //   SVOOC 100W  10 V 10 A  (same; inferred)
-//   SVOOC 120W  11 V 11 A  the OnePlus 120 W adapter's own rating (docs/CHARGER_QUIRKS.md; factory); the ceiling stage claimed it on
-//                          hardware at 11.02 V x 10.9 A (2026-11-15, docs/FASTCHARGE_PROTOCOLS.md section 3)
+//   SVOOC 120W  11 V 11 A  the OnePlus 120 W adapter's own rating (docs/features/CHARGER_QUIRKS.md; factory); the ceiling stage claimed it on
+//                          hardware at 11.02 V x 10.9 A (2026-11-15, docs/protocols/FASTCHARGE_PROTOCOLS.md section 3)
 // Left out: VOOC 30W (5 V 6 A, never asked: it would only ever read "not tested"), an 80W level (no voltage / current pair in
 // the tree's notes), 150W and 240W (20 V levels, above the ceiling stage's 12 V guard: never askable).
 inline constexpr std::array<Level, 5> kLevels{{

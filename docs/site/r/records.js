@@ -10,7 +10,7 @@
 // tests/fixtures/qrlink.tsv, and tests/test_cardpage.mjs requires this file to give the same. A version "2" link (the card and
 // the cable) is already expanded back to its version "1" record by card.js splitLink() (the twin of expand_card_v2 /
 // expand_emk_v2 there), so the decoders below see the same bytes whatever the version digit was. Record layouts are in
-// docs/QR_SHARE.md and include/k2/ui/qrshare_records.hpp. The views at the end turn the decoded record into what a phone shows,
+// docs/features/QR_SHARE.md and include/k2/ui/qrshare_records.hpp. The views at the end turn the decoded record into what a phone shows,
 // in the shape of a card's view (header, tiles, sections) so view.js draws every kind the same way.
 // Loaded by the page as a script (window.K2Records, after card.js) and by Node as a module (module.exports).
 var K2Records = (function () {

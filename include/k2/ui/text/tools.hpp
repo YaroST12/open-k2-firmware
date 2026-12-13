@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Tools hub copy: every string the hub shows, in one place, each table checked against the box it is drawn into.
-// Layout and rules: docs/UI_SYSTEM.md 6 (copy) and 7.4 / 7.13.3 (blocked rows: a dim lower-case tail, the footer alone red).
+// Layout and rules: docs/ui/UI_SYSTEM.md 6 (copy) and 7.4 / 7.13.3 (blocked rows: a dim lower-case tail, the footer alone red).
 #pragma once
 #include "k2/ui/font_aa.hpp"
 #include "k2/ui/kit.hpp"

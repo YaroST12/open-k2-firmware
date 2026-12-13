@@ -236,7 +236,7 @@ def write_list(sections, h, funcs, pins, out, head, extra_pins=()):
     at = {}
     for a, size, nm in funcs:
         at.setdefault(a & ~1, base(nm))     # Thumb functions carry bit 0
-    lines = ["# Zero-wait hot list, read by tools/zw_place.py at link time (docs/agents/HANDOFF.md, zero-wait placement).",
+    lines = ["# Zero-wait hot list, read by tools/zw_place.py at link time (docs/dev/HANDOFF.md, zero-wait placement).",
              "# " + head, "# kind (P pin, H sampled) heat (window-speed samples) bytes function"]
     done = set()
     order = sorted(pins, key=lambda i: sections[i][1]) + sorted(

@@ -2676,7 +2676,7 @@ static void test_steps_rows_show_whole_labels() {
 }
 // The step-label gallery at the four rotations: a Running screen and the Steps list of a source that offers fixed 5/9/15/20 V,
 // two PPS ranges, SPR AVS and EPR fixed 28 V. K2_DUMP=dir host-build/test_ui_charger_test writes dir/k2_labels_rot<r>_<scene>.panel,
-// then `tools/panel2png.py dir out <names>` makes the PNGs (docs/ui_review_2026-11-06/labels/). Without K2_DUMP it only checks that
+// then `tools/panel2png.py dir out <names>` makes the PNGs. Without K2_DUMP it only checks that
 // the scenes are reachable.
 static void dump_panel(const char* name) {
     const char* dir = std::getenv("K2_DUMP");
@@ -6457,7 +6457,7 @@ static void test_ra_guard_lets_a_direct_charger_through() {
     }
 }
 // A K2 that runs on the measured port (PLUS boot: pinned Rd; or bus-powered) is attached to the charger before it can show a
-// cable, and a charger that reads the e-marker does so at its attach (docs/CHARGER_QUIRKS.md `cable-look-at-attach`). There is no
+// cable, and a charger that reads the e-marker does so at its attach (docs/features/CHARGER_QUIRKS.md `cable-look-at-attach`). There is no
 // warning for that any more: START with an identity goes straight on, with the identity armed and no Refuse stage. Only the
 // topology-based "Cable connected" refusal keeps its own screen. The planned re-attach (below) is a footer note, not a stage.
 static void self_supplied_start(Ui& ui, bool plus) {
@@ -7105,6 +7105,12 @@ static void scp_deep_run(Ui& ui, uint32_t& t) {
     }
     g_stub.pm.vbus_mv = 5000;
 }
+// A card's Deep block as the K2's readers get it: under a scratch lease (report_card::hw::ext), copied out before it ends.
+static std::vector<uint8_t> card_ext(uint16_t card_no) {
+    const scratch::Lease lease("test.ext");
+    const auto e = report_card::hw::ext(card_no);
+    return {e.begin(), e.end()};
+}
 static void test_chained_spec_borrows_the_sweep_buffer_safely() {
     fixture(); stub_cards_reset(); g_stub.prefs.spec_after = true;
     g_stub.fc_caps.scp = {.min_mv = 3400, .max_mv = 11000, .min_ma = 1000, .max_ma = 4000, .valid = true};
@@ -7120,8 +7126,7 @@ static void test_chained_spec_borrows_the_sweep_buffer_safely() {
     CHECK_EQ(card != 0, true);
     CHECK_EQ(ui.charger_test_results().sweep_view().points.empty(), false);
     CHECK_EQ(ui.pd_spec().active(), false);
-    const auto e0 = report_card::hw::ext(card);
-    const std::vector<uint8_t> block(e0.begin(), e0.end());
+    const std::vector<uint8_t> block = card_ext(card);
     CHECK_EQ(block.empty(), false);   // the SCP sweep's graph rides in it
     for (int i = 0; i < 5 && !ui.pd_spec().active(); i++) ui.tick(t += 100);
     CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainStarted);
@@ -7134,15 +7139,14 @@ static void test_chained_spec_borrows_the_sweep_buffer_safely() {
     for (int i = 0; i < 3000 && ui.pd_spec().active(); i++) ui.tick(t += 200);
     for (int i = 0; i < 10; i++) ui.tick(t += 100);
     CHECK_EQ(ui.pd_spec().blob_len() > 0, true);   // finished, its result still in the borrowed buffer
-    const auto e1 = report_card::hw::ext(card);
-    CHECK_EQ(std::vector<uint8_t>(e1.begin(), e1.end()) == block, true);   // the chained save kept the charger test's block
+    CHECK_EQ(card_ext(card) == block, true);   // the chained save kept the charger test's block
     const auto blob = spec_blob(ui);
     CHECK_EQ(blob.size() > 0, true);
     // the card opened and saved again (the Cards page's read, a rename's put): PD Spec's result is untouched
     report_card::Card c;
     CHECK_EQ(report_card::hw::get(card, c), true);
     CHECK_EQ(int(report_card::hw::put(c)), int(report_card::Err::Ok));
-    CHECK_EQ(report_card::hw::ext(card).size(), block.size());
+    CHECK_EQ(card_ext(card).size(), block.size());
     for (int i = 0; i < 5; i++) ui.tick(t += 100);
     CHECK_EQ(spec_blob(ui) == blob, true);
     // the next charger test run takes the buffer back: PD Spec's result is gone before the run's first tick

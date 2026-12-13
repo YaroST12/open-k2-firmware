@@ -182,7 +182,7 @@ size_t refusal_footer_text(Reason r, int vbus_mv, std::span<char> out);
 // The sink holds a contract at PDO 1 (PS_RDY seen, contract position 1): the START's own 5 V Request was granted.
 inline bool pdo1_contract(const pd::SinkStatus& pd) { return pd.state == pd::SinkState::Ready && pd.pos == 1; }
 
-// A test unit is one attach of the charger from start to detach (docs/CHARGER_TEST_FLOW.md). The ids are the remote wire
+// A test unit is one attach of the charger from start to detach (docs/features/CHARGER_TEST_FLOW.md). The ids are the remote wire
 // numbering (Cmd::ChargerUnits): the first twelve equal the Group values, PdLow is the risky tail of the PD rows.
 enum class Unit : uint8_t { Pd, Qc2, Qc3, Qc3Plus, Afc, Fcp, Scp, Vooc, SuperVooc, SuperVooc65, Ufcs, Vivo, PdLow, Count };
 static_assert(unsigned(Unit::Vivo) + 1 == unsigned(Group::Count));
@@ -701,7 +701,7 @@ struct Env {
     // the Runner opens the row's own session with request_fc as before.
     virtual fc::Fail join_fc(fc::Proto, int /*mv*/, int /*ma*/) { return fc::Fail::Unsupported; }
     virtual void release(bool pd) = 0;
-    // One unit's attach (docs/CHARGER_TEST_FLOW.md). detach(): Rd off, the 5 V default, the source sees a detach and drops its
+    // One unit's attach (docs/features/CHARGER_TEST_FLOW.md). detach(): Rd off, the 5 V default, the source sees a detach and drops its
     // output. attach(mode): Rd on again as a fresh attach, the sink PD-active (Pd: caps, an immediate PDO 1 request) or PD-silent
     // (Legacy: caps are heard, never acknowledged). The runner watches VBUS itself.
     virtual void detach() {}

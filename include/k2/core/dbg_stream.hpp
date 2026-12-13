@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The multiplexed live debug stream over the CDC shell (`stream on [log|trace|power[=Hz]|run|all]`, docs/DEBUG_STREAMING.md,
+// The multiplexed live debug stream over the CDC shell (`stream on [log|trace|power[=Hz]|run|all]`, docs/architecture/DEBUG_STREAMING.md,
 // tools/k2_stream.py). One framing, the one `trace stream` already used (trace_stream.hpp: 0xA6, kind, len, payload, crc16),
 // with more kinds. Pure code over the rings and a Probe: no hardware, host-tested in tests/test_dbg_stream.cpp.
 //
@@ -8,7 +8,7 @@
 // behind costs the device nothing, and what the ring overwrote becomes an explicit Gap (or Lost) frame with the exact
 // count. The one source without a ring, the power samples, folds into a window instead (min/max over the window).
 // No compression: records are domain encoded (ids, delta timestamps, varints) and sent as they happen, so a crash loses
-// nothing but the last frame and one lost frame is one lost record, never a block (docs/DEBUG_STREAMING.md).
+// nothing but the last frame and one lost frame is one lost record, never a block (docs/architecture/DEBUG_STREAMING.md).
 //
 // Kinds (all multi-byte fields little endian; Start/Data/Lost are trace_stream.hpp's, unchanged):
 //   Hello(4)  ver(1) mask(1) power_hz(2) ms(4) flags(1: bit0 history from the oldest) hash(ascii, up to 24)

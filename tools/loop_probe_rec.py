@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""The HID-cable loop probe result (include/k2/loopprobe/loop_probe.hpp, docs/LOOP_PROBE.md) -> JSON-ready dict.
+"""The HID-cable loop probe result (include/k2/loopprobe/loop_probe.hpp, docs/features/LOOP_PROBE.md) -> JSON-ready dict.
 
 Two entry points: decode_record() for the 399-byte record a LOOP QR share carries (tools/k2_qr.py), decode_file() for the
 flash file /lp/last.rec that `k2_remote.py loop-probe` reads ("LPR" + version, length u16, CRC-16 u16, the record).

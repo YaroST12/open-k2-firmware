@@ -61,7 +61,7 @@
   function problem(msg) { var p = $("r-problem"); p.hidden = !msg; p.textContent = msg || ""; }
 
   // ---- a two-part link: the parts meet here ---------------------------------------------------------------------------------
-  // A record past one code comes as two links (docs/QR_SHARE.md "Two-part link"). A phone camera opens each in a new tab, so the
+  // A record past one code comes as two links (docs/features/QR_SHARE.md "Two-part link"). A phone camera opens each in a new tab, so the
   // parts meet in localStorage (one per site, shared by its tabs; sessionStorage is per tab), keyed by the run's id and kept
   // PART_TTL. The set complete, the joined record is an ordinary one-code text ("1s.<...>"): history, Copy, Share link, the
   // address and Compare take it like any reading. Parts of two runs have two ids and never join.

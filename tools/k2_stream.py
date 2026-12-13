@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""Records and reads the K2's multiplexed live debug stream (docs/DEBUG_STREAMING.md).
+"""Records and reads the K2's multiplexed live debug stream (docs/architecture/DEBUG_STREAMING.md).
 
 The firmware pushes log entries, PD black box records, power/CC samples, charger-test run events and
 a heartbeat down the CDC shell as framed records (include/k2/core/dbg_stream.hpp). The CDC port needs no

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""The loop probe's Host report (include/k2/loopprobe/host_report.hpp, docs/LOOP_PROBE.md "Host report") -> JSON-ready dict.
+"""The loop probe's Host report (include/k2/loopprobe/host_report.hpp, docs/features/LOOP_PROBE.md "Host report") -> JSON-ready dict.
 
 decode_file() takes the flash file /lp/host.rec that `k2_remote.py loop-probe --host` reads ("LPH" + version, length u16,
 CRC-16 u16, the 529-byte record); decode_record() the record alone. Raw numbers plus the firmware's names for its enums;

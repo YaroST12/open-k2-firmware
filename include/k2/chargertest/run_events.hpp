@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Charger-test run events for the live debug stream (docs/DEBUG_STREAMING.md): stage changes, row start and end with the
+// Charger-test run events for the live debug stream (docs/architecture/DEBUG_STREAMING.md): stage changes, row start and end with the
 // verdict and reason, unit attach/detach, identity arm/disarm, suspend/resume. Each is one 12 byte record in a small ring
 // that the main loop writes (ui_charger_test.cpp) and the stream reads (k2/core/dbg_stream.hpp), so nothing here runs in an ISR.
 //

@@ -137,7 +137,7 @@ static void test_summary_of_a_clean_track_names_peak_and_errors() {
     CHECK_STR(std::string(buf, n).c_str(), "peak 20.85 V at 21.0 V");
 }
 
-// The FH22 shape (runs/2026-11-10-merge2-hw/fh22-sweep.tsv, pattern in docs/CHARGER_QUIRKS.md): tracks about -150 mV
+// The FH22 shape (runs/2026-11-10-merge2-hw/fh22-sweep.tsv, pattern in docs/features/CHARGER_QUIRKS.md): tracks about -150 mV
 // up to 19.75 V delivered at the 19.9 V request, then every request >= 20.0 V folds back to 19.42 V. The sweep does
 // NOT stop at the first out-of-band point: all 161 points are recorded, the summary names the peak and the fold-back.
 static void test_fh22_fold_back_is_recorded_not_a_stop() {

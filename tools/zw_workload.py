@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""Zero-wait placement workload: timed phases on a connected K2 with paint, loop and LCD readouts (docs/agents/HANDOFF.md).
+"""Zero-wait placement workload: timed phases on a connected K2 with paint, loop and LCD readouts (docs/dev/HANDOFF.md).
 
     python3 tools/zw_workload.py --out RUN/work [--phases idle,pages,ct,ctm,pdspec] [--charger NAME]
 

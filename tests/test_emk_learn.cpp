@@ -15,7 +15,7 @@ using emk_learn::Step;
 namespace q = emk_quirk;
 
 // The firmware keeps one Result in static RAM next to the stack: it borrows the record and the quirk table (from
-// the spoof) and holds only a packed transcript, so it stays small (docs/ARCHITECTURE.md, RAM).
+// the spoof) and holds only a packed transcript, so it stays small (docs/architecture/ARCHITECTURE.md, RAM).
 static_assert(sizeof(emk_learn::Result) <= 380, "emk_learn::Result must stay small");
 
 enum class How { Ack, Nak, Busy, NotSupported };

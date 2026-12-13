@@ -3,7 +3,7 @@
 // UFCS request arithmetic and wire frames, pure (reverse-engineered). Frame: sync 0xAA,
 // 16-bit header, message code, [length, payload], CRC-8 poly 0x29 over everything after the
 // sync. The byte vectors in tests/test_ufcs_frame.cpp
-// come from a real source (Baseus FH22 charger). docs/FASTCHARGE_PROTOCOLS.md section 4 has the summary.
+// come from a real source (Baseus FH22 charger). docs/protocols/FASTCHARGE_PROTOCOLS.md section 4 has the summary.
 #pragma once
 #include <array>
 #include <cstddef>

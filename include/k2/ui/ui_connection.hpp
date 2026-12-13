@@ -9,7 +9,7 @@
 //     charger straight on the top port, Rp on one line = a cable in between). It is valid only while the
 //     K2 is passive and VBUS is down (a charger waiting for a sink); anything else is Unknown.
 //   - the inline-sink detector (pd::Link::inline_mode) and the e-marker data held in the driver.
-// Which side the ADC taps is not hardware-proven (docs/K2_PORTS_SPEC.md), so the words below name what the
+// Which side the ADC taps is not hardware-proven (docs/hardware/PORTS.md), so the words below name what the
 // lines show ("top port", "via cable"), and the Unknown topology gets a generic hint that names no port.
 #pragma once
 #include <array>
@@ -219,7 +219,7 @@ constexpr const char *topology_word(Topology t) {
 // Empty state of a tab: the verdict band's word and the one line under it (text::conn, width-checked there).
 struct Empty { const char *title; const char *hint; };
 
-// The two ports share one CC network and one rail (docs/K2_PORTS_SPEC.md), so no text names one port as the device's.
+// The two ports share one CC network and one rail (docs/hardware/PORTS.md), so no text names one port as the device's.
 // A K2 that is possibly inline (a live line it did not make: VBUS or a sink's Rd on the far side, no contract of its own)
 // never says "no device" or "no charger": something is on the line, the K2 just cannot see it talk.
 constexpr Empty empty_state(Tab t, const Facts &f) {

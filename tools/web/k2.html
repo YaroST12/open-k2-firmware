@@ -12,7 +12,7 @@
 <style id="k2kit">
 /* SPDX-License-Identifier: GPL-3.0-or-later
    Copyright (C) 2026 Yaraslau Furman */
-/* K2Kit: the K2's UI language (docs/UI_SYSTEM.md, "K2 industrial") for the dashboard: its components and its colour roles.
+/* K2Kit: the K2's UI language (docs/ui/UI_SYSTEM.md, sections 4 and 5) for the dashboard: its components and its colour roles.
    One place for the tokens (--k-*, named after include/k2/ui/ui_style.hpp), light and dark, and the styles of
    the kit's components (tools/web/k2kit.js). A page sizes a component (--k-rg-max); it never restyles one.
    Embedded into k2.html by tools/web/sync_proto.py. */
@@ -1193,7 +1193,7 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
 "use strict";
 // Open-K2 remote protocol for the WebHID dashboard: plain JS, no dependencies, no DOM.
 // Mirrors tools/k2_remote.py (the reference); layouts are in include/k2/core/remote_proto.hpp and
-// docs/ARCHITECTURE.md. tools/web/k2.html embeds this file verbatim in <script id="k2proto">
+// docs/architecture/REMOTE.md. tools/web/k2.html embeds this file verbatim in <script id="k2proto">
 // (`make web-sync` refreshes it); tests/test_k2proto.mjs loads it under Node.
 var K2Proto = (function () {
   var FRAME_SIZE = 64, REQ_HEADER = 5, RSP_HEADER = 6;
@@ -3647,7 +3647,7 @@ var K2Proto = (function () {
     return out;
   };
 
-  // ---- PD Spec Check (command 0x5A, docs/PD_SPEC_CHECK.md): status / start / stop / the result blob ----------------------
+  // ---- PD Spec Check (command 0x5A, docs/features/PD_SPEC_CHECK.md): status / start / stop / the result blob ----------------------
   // Names in the order of include/k2/pdspec/engine.hpp and result.hpp (tests/test_k2tools.mjs reads both headers and compares).
   var PDSPEC_STATES = ["idle", "running", "finished"];
   var PDSPEC_SAVES = ["none", "pending", "saved", "same", "summary", "failed", "partial"];   // status byte 17 (PdSpecSession::kSave*)
@@ -3856,7 +3856,7 @@ var K2Proto = (function () {
   // The caps power rules' findings (result.hpp kCapsWords): [key, bit, unit of '#' (b: V whole volts, A 50 mA steps, W whole watts;
   // "" = no '#'), text, the first PD revision it fails on (major << 4 | minor; 0 = never, a note), note (a note at every revision), hard
   // (a fail at every revision: the cable), until (the last revision it fails on, a rule a later one replaced; 0 = none)]; the lowest
-  // set bit names the value, none reads PDSPEC_CAPS_PASS. docs/PD_SPEC_RULES.md lists the spec sections.
+  // set bit names the value, none reads PDSPEC_CAPS_PASS. docs/features/PD_SPEC_RULES.md lists the spec sections.
   var PDSPEC_CAPS_WORDS = [
     ["pdp_fixed", 1, "V", "no # fixed", 0x20], ["pdp_fixed", 2, "A", "needs #", 0x20], ["pdp_fixed", 4, "V", "# not allowed", 0x32],
     ["pdp_fixed", 8, "V", "# out of spec", 0x32, true], ["pdp_fixed", 16, "", "no SCE", 0], ["pdp_fixed", 32, "A", "# over cable", 0x20, false, true],
@@ -5422,7 +5422,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 "use strict";
-// K2Kit: the dashboard's share of the K2's own UI language (docs/UI_SYSTEM.md), as small self-contained renderers.
+// K2Kit: the dashboard's share of the K2's own UI language (docs/ui/UI_SYSTEM.md), as small self-contained renderers.
 // Each returns an HTML string from plain data and knows no page: the look comes from tools/web/k2kit.css (custom
 // properties named after the device tokens, light and dark in one place). Embedded into k2.html by
 // tools/web/sync_proto.py; keep it free of a literal script-close tag.
@@ -7527,7 +7527,7 @@ var K2Report = (function () {
   function g2(n, a, b, cls) { return '<div class="' + (n ? "k-stk" : cls || "r-g2") + '"><div class="k-stk">' + a + '</div><div class="k-stk">' + b + "</div></div>"; }
 
   // ---- PD Spec ---------------------------------------------------------------------------------------------------------------------
-  // The one-line why of each check by its key (docs/PD_SPEC_CHECK.md "Keys and ids"), from the limits table there; at most 52
+  // The one-line why of each check by its key (docs/features/PD_SPEC_CHECK.md "Keys and ids"), from the limits table there; at most 52
   // characters so a 420 px row holds it.
   var WHY = {
     C10: "PDOs in the order R3.2 6.4.1.1 sets",
@@ -8616,7 +8616,7 @@ var K2Report = (function () {
 
   // ---- sharing --------------------------------------------------------------------------------------------------------------------
   // The text a K2 QR carries, from a pasted link, a #fragment or the bare text: "2c.AbC..." or the K2: frame lines. null when none.
-  // A part of a two-part link ("1s12.<...>", docs/QR_SHARE.md) is its fragment. Several part links (one per line, pasted) that make
+  // A part of a two-part link ("1s12.<...>", docs/features/QR_SHARE.md) is its fragment. Several part links (one per line, pasted) that make
   // one record are that record's one-code text; else their fragments one per line, which /r/ gathers (docs/site/r/view.js).
   var PART_TEXT = /^\d[a-zA-Z][1-9][2-9]\.[A-Za-z0-9_\-]*$/;
   function partText(line) {
@@ -8929,7 +8929,7 @@ var K2Report = (function () {
     return new Uint8Array(out);
   }
   // A card the K2 sent over the link (its payload) as the version-1 link text "1c.<record>", the text its QR would carry:
-  // 0xA6, type 4, length, 0, payload, CRC-16 (docs/QR_SHARE.md). /r/ and every K2 link reader take it.
+  // 0xA6, type 4, length, 0, payload, CRC-16 (docs/features/QR_SHARE.md). /r/ and every K2 link reader take it.
   function cardText(payload) {
     var n = payload.length, rec = new Uint8Array(n + 6);
     rec[0] = 0xA6; rec[1] = 4; rec[2] = n; rec[3] = 0; rec.set(payload, 4);
@@ -9777,7 +9777,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Deep;
 "use strict";
 // The Open-K2 results viewer, logic only: no DOM, no network, no dependencies. view.js draws what this file works out.
 //
-// Reads the link a K2 shows as a QR code (docs/QR_SHARE.md, "Link form"):
+// Reads the link a K2 shows as a QR code (docs/features/QR_SHARE.md, "Link form"):
 //
 //   <this page>#<version><kind>.<base64url record>
 //     version "1": the record as the K2 data frame carries it; kind "c" the plain record, "z" its LZ4 block, the other
@@ -10154,7 +10154,7 @@ var K2Card = (function () {
 
   // ---- the K2 data frame ("K2:<tag><schema>:<base45 frame>") ------------------------------------------------------------
   // What the QR on the K2's boot screen (and the Share view's "K2 data" code) carries instead of a link. The JavaScript twin of
-  // tools/k2_qr.py (b45decode, parse_part, assemble, decode_texts) and of include/k2/ui/qrshare.hpp: docs/QR_SHARE.md has the
+  // tools/k2_qr.py (b45decode, parse_part, assemble, decode_texts) and of include/k2/ui/qrshare.hpp: docs/features/QR_SHARE.md has the
   // frame. One part or several, one text per line; the record comes out at the version "1" shape, like a link's.
   var B45 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
   var FRAME_TAGS = {BI: 1, EMK: 2, PDC: 3, CARD: 4, ID: 5, LOG: 6};
@@ -10580,7 +10580,7 @@ var K2Card = (function () {
 
   // ---- the two-part link ---------------------------------------------------------------------------------------------
 
-  // A record past one code goes out as parts (docs/QR_SHARE.md "Two-part link"): "<version><kind><i><n>.<base64url>", the bytes
+  // A record past one code goes out as parts (docs/features/QR_SHARE.md "Two-part link"): "<version><kind><i><n>.<base64url>", the bytes
   // being the record's CRC-32 (u32, little endian: the run's id) and the part's slice; i = 1..n. The twin of tools/k2_qr.py
   // split_part() / join_parts().
   var PART_RE = /^(\d)([a-zA-Z])([1-9])([2-9])\.([A-Za-z0-9_\-]*)$/;
@@ -11317,7 +11317,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2PdSpec;
 // tests/fixtures/qrlink.tsv, and tests/test_cardpage.mjs requires this file to give the same. A version "2" link (the card and
 // the cable) is already expanded back to its version "1" record by card.js splitLink() (the twin of expand_card_v2 /
 // expand_emk_v2 there), so the decoders below see the same bytes whatever the version digit was. Record layouts are in
-// docs/QR_SHARE.md and include/k2/ui/qrshare_records.hpp. The views at the end turn the decoded record into what a phone shows,
+// docs/features/QR_SHARE.md and include/k2/ui/qrshare_records.hpp. The views at the end turn the decoded record into what a phone shows,
 // in the shape of a card's view (header, tiles, sections) so view.js draws every kind the same way.
 // Loaded by the page as a script (window.K2Records, after card.js) and by Node as a module (module.exports).
 var K2Records = (function () {
@@ -13974,7 +13974,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     return guarded("memory", async function () { renderMemory(await S.k2.memory()); }, true);
   }
 
-  // ---- kit pages: PD, Fast charge, Spec check and Cables, in the K2's own UI language (docs/UI_SYSTEM.md) ---------------------------
+  // ---- kit pages: PD, Fast charge, Spec check and Cables, in the K2's own UI language (docs/ui/UI_SYSTEM.md) ---------------------------
   // One shared arm (a single confirm window, like the device), one footer band, one topbar. A painter builds an HTML string from the
   // state and the kit renderers; setHtml replaces a panel only when its markup changed and keeps keyboard focus. Anything that raises
   // VBUS or changes what the charger is asked needs two presses inside 5 s; lowering to 5 V, releasing and read-only calls run at once.

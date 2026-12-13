@@ -24,7 +24,7 @@ endif
 endif
 
 # One firmware image serves every USB link mode (off, HID, WebUSB, HID+WebUSB); the mode is the stored USB link
-# setting, chosen at boot (see docs/ARCHITECTURE.md).
+# setting, chosen at boot (see docs/architecture/REMOTE.md).
 #
 # K2_NET=1 adds the network function (HID+Net: lwIP, TinyUSB's CDC-NCM class, the DHCP and HTTP servers and the web
 # dashboard of tools/web). It is OFF by default: its RAM overlay (link.ld .mode_net) is the largest member of the
@@ -41,11 +41,11 @@ K2_WEBUSB ?= 1
 # (HOST_CXXFLAGS) so its logic keeps compiling. See include/k2/core/build_config.h.
 K2_PDSTRESS ?= 0
 # K2_PDSPEC=1 builds the no-load PD conformance check in (the charger test's Deep PD spec section, the remote command 0x5A
-# and the [6, off] read of the section; docs/PD_SPEC_CHECK.md). No Tools page since 2026-11-16. On by default since
+# and the [6, off] read of the section; docs/features/PD_SPEC_CHECK.md). No Tools page since 2026-11-16. On by default since
 # 2026-11-19 (20.4 KB); the host tests always build it (HOST_CXXFLAGS).
 K2_PDSPEC ?= 1
 # K2_LOOPPROBE=1 builds Tools > Loop probe in (the HID-cable loop probe: its page, session, stored result and the remote command
-# 0x57; docs/LOOP_PROBE.md). Off by default since 2026-11-16 (flash); the host tests always build it (HOST_CXXFLAGS).
+# 0x57; docs/features/LOOP_PROBE.md). Off by default since 2026-11-16 (flash); the host tests always build it (HOST_CXXFLAGS).
 K2_LOOPPROBE ?= 0
 # K2_TWIN=1 builds Device twins (TwinPage, twin_hw, /twin library, remote Cmd::Twin, shell `twin`). Default 1
 # (fits since the app region grew to 750 KB, now 798 KB); K2_TWIN=0 drops it.
@@ -85,23 +85,23 @@ K2_STACKPROBE ?= 0
 # of .bss come out of the stack; give the build its own BUILD_DIR).
 K2_PCPROF ?= 0
 # K2_SELFTEST=1 builds the on-device math selftest in (src/core/math_selftest.cpp, the shell `selftest` command, the
-# link.ld placement canaries; docs/MATH_SELFTEST.md): the perf gate's data source. Off by default (12 KB flash): the shipping
+# link.ld placement canaries; docs/dev/MATH_SELFTEST.md): the perf gate's data source. Off by default (12 KB flash): the shipping
 # image answers "selftest not available". Pre-release flow: make gate K2_SELFTEST=1 -> flash -> make perf-check.
 # The host tests always compile it.
 K2_SELFTEST ?= 0
 # K2_HOST_REPORT=1 builds the loop probe's Host report prototype (the PD interrogation of a USB-C host port through the HID
-# loop, docs/LOOP_PROBE.md): its K2 binding, the FUSB302 loop-host line, the USB enumeration tap and the Loop probe page's
+# loop, docs/features/LOOP_PROBE.md): its K2 binding, the FUSB302 loop-host line, the USB enumeration tap and the Loop probe page's
 # Host view. Off by default (flash). Its pure logic is host-tested either way (TEST_CXX_LIB).
 K2_HOST_REPORT ?= 0
 # K2_LAB=1 builds the CDC command shell back in: its parser, its backend and the lab families (accp, qc2, cc open, pd silent,
-# dp/dm, sniff, ...; docs/PROTOCOL_LAB.md, tools/proto_lab.py). Off by default since 2026-12-04 (about 21 KB): the CDC port
+# dp/dm, sniff, ...; docs/dev/PROTOCOL_LAB.md, tools/proto_lab.py). Off by default since 2026-12-04 (about 21 KB): the CDC port
 # carries the log and the debug stream, tools/k2sh.py runs the shell words over HID. K2_SELFTEST=1 keeps
 # the parser for its selftest command (not the lab). The host tests always build it (HOST_CXXFLAGS).
 K2_LAB ?= 0
 
 # K2_HOT_BLOCK=0 builds without the zero-wait flash placement (include/k2/core/hot.h): K2_HOT expands to nothing and
 # the linker script loses the hot block and its name pins (link.ld between K2_HOT_BLOCK_BEGIN and _END; the Makefile
-# links a filtered copy, $(BUILD_DIR)/link_nohot.ld). Meant for A/B performance comparison (docs/MATH_SELFTEST.md); the
+# links a filtered copy, $(BUILD_DIR)/link_nohot.ld). Meant for A/B performance comparison (docs/dev/MATH_SELFTEST.md); the
 # gate's "hot block" step is skipped for it. Default 1. Give such a build its own BUILD_DIR and K2_FW_VERSION suffix.
 K2_HOT_BLOCK ?= 1
 export K2_HOT_BLOCK
@@ -302,7 +302,7 @@ CG_DIR = $(BUILD_DIR)/cg
 CFLAGS += -fcallgraph-info=su,da
 LDFLAGS += -fcallgraph-info=su,da -dumpdir $(CG_DIR)/
 
-# Stack budget (docs/ARCHITECTURE.md "Stack"). Frames are sized when the LTO ltrans partitions are compiled, so
+# Stack budget (docs/architecture/ARCHITECTURE.md "Stack"). Frames are sized when the LTO ltrans partitions are compiled, so
 # the warnings belong on the link line (the per-file compile of an LTO object has no frame yet). A frame over
 # FRAME_MAX trips -Wframe-larger-than / -Wstack-usage; under K2_WERROR=1 (the gate) it is an error. No third_party
 # function is anywhere near the limit (largest 300 B), so the link-wide flag only ever names our own code.
@@ -678,7 +678,7 @@ $(HOST_DIR)/test_fusb302_scan: $(OBJ_DIR)/tests/test_fusb302_scan.o $(SCAN_OBJS)
 $(HOST_DIR)/test_power_monitor: $(OBJ_DIR)/tests/test_power_monitor.o $(OBJ_DIR)/lib/$(SRC_DIR)/drivers/power_monitor.o $(OBJ_DIR)/lib/$(SRC_DIR)/drivers/power_calc.o
 	@$(HOST_CXX) $(HOST_CXXFLAGS) $^ -o $@
 
-# The PD world replay (tests/test_world_replay.cpp, docs/TESTING.md "World replay") runs the real main loop, FUSB302 and
+# The PD world replay (tests/test_world_replay.cpp, docs/dev/TESTING.md "World replay") runs the real main loop, FUSB302 and
 # power-monitor drivers and the whole UI against tests/world_sim.cpp. Its objects come FIRST on the link line: they are built
 # with -DK2_HOST_PINS, so their copies of the inline pin accessors win over the lib set's. ui_stubs.cpp is rebuilt with
 # -DK2_WORLD_STUBS (no clock, FUSB302, power, ADC or Rd-comeback stand-ins). The reboot world boots each life through the real

@@ -1253,7 +1253,7 @@ remote::Status Remote::debug_cc_probe(const ccprobe::Args &a, ccprobe::Result &o
     return remote::Status::Ok;
 }
 
-// The silent-cable-chip probe (docs/K2_PORTS_SPEC.md, k2/pd/ra_probe.hpp). Raw samples only; the verdict is the classifier's.
+// The silent-cable-chip probe (docs/hardware/PORTS.md, k2/pd/ra_probe.hpp). Raw samples only; the verdict is the classifier's.
 remote::Status Remote::ra_probe(const raprobe::Args &a, raprobe::Result &out) {
     if (debug_busy_refuse()) {
         out.refusal = static_cast<uint8_t>(raprobe::Refusal::Running);

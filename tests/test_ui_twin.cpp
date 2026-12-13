@@ -1017,7 +1017,7 @@ void test_footer_note_times_out() {
     CHECK_STR(footer_of(ui).c_str(), "No twin yet. Learn one");
 }
 
-// ---- wake on prove (docs/UI_SYSTEM.md 9.9) ----
+// ---- wake on prove (docs/ui/UI_SYSTEM.md 9.9) ----
 // A charger that has not offered: its Rp sits steady on CC1, VBUS is dark, nothing was listed. g_stub.twin_offer is what it lists
 // once the K2 presents Rd (the stub's Env::wake delivers it after g_stub.twin_wake_ms).
 void make_waiting(Ui &ui) {

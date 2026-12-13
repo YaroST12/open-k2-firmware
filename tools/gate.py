@@ -33,7 +33,7 @@
             K2 answers, the K2 runs another build than the one just built, the baseline is unseeded, or the image has no
             selftest (default build; pre-release: `make gate K2_SELFTEST=1`).
             `make perf-check` (`gate.py --perf-only`) runs just this step after a flash; `make perf-baseline`
-            (`gate.py --perf-baseline`) re-takes the baseline (5 runs); see tools/perf_gate.py, docs/MATH_SELFTEST.md
+            (`gate.py --perf-baseline`) re-takes the baseline (5 runs); see tools/perf_gate.py, docs/dev/MATH_SELFTEST.md
 
   Each only when its own flag is given (`make K2_NET=1 gate`, `make K2_SPECROWS=1 gate`, or the env); the flag then
   reaches only its variant step, the steps above still check the default image:
@@ -271,7 +271,7 @@ def list_coverage(nm_sized, list_text):
              f"{int(past_b)} B past it; {100 * kept_heat / total:.1f} % of the profile's samples in the window"]
     if missing:
         lines.append(f"  WARNING (info only): {missing} hot-list names match nothing ({100 * missing_heat / total:.1f} % of "
-                     "the samples): renamed or removed since the profile (refresh: docs/agents/HANDOFF.md)")
+                     "the samples): renamed or removed since the profile (refresh: docs/dev/HANDOFF.md)")
     if pins_out:
         lines.append(f"  WARNING (info only): {pins_out} pins lie past the window")
     return lines
@@ -527,6 +527,12 @@ def step_ids():
         raise GateError("remote command ids collide:\n  " + r.stderr.strip().replace("\n", "\n  "))
 
 
+def step_doclinks():
+    r = run([sys.executable, "tools/check_doc_links.py"])
+    if r.returncode:
+        raise GateError("dead doc links (fix the path or the heading):\n  " + (r.stderr or r.stdout).strip().replace("\n", "\n  "))
+
+
 def step_strings():
     r = run([sys.executable, "tools/check_strings.py"])
     if r.returncode:
@@ -762,7 +768,7 @@ LAB = _take_flag("K2_LAB") or HARD             # the K2_LAB=1 variant: opt-in on
 STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invariants", step_invariants),
          ("stack budget", step_stack), ("map: no malloc / operator new / __cxa_ / 64-bit divmod", step_map),
          ("hot block inside the zero-wait flash window", step_hot), ("remote command ids", step_ids),
-         ("plain string literal guard", step_strings),
+         ("plain string literal guard", step_strings), ("doc links", step_doclinks),
          ("tests (C++, Python, node)", step_tests),
          ("sanitizers: host tests under ASan/UBSan (docker)", step_sanitize), ("size report", step_size)] + (
          [("perf (device selftest vs tools/perf_baseline.json; skipped without a matching device)", step_perf)] if HARD else []) + (

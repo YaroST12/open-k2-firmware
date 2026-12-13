@@ -17,7 +17,7 @@
 // "unclear" and never a verdict. The line that is NOT driven is never judged: with a CUKTECH 6 A cable on CC1 the
 // undriven CC2 read 1255-1264 mV instead of ~3278 mV, with a Baseus cable it read 3278 (CC1 chip) or 0 (CC2 chip).
 //
-// Provenance: measured, 2026-11-11, build 1.0.0-509, each cable alone in the bottom port (docs/K2_PORTS_SPEC.md, "The CC front
+// Provenance: measured, 2026-11-11, build 1.0.0-509, each cable alone in the bottom port (docs/hardware/PORTS.md, "The CC front
 // end"): an empty port, a chipless C-to-C cable, a Baseus 5 A cable in both orientations (chip on CC1, chip on CC2) and a
 // CUKTECH 6 A cable (chip on CC1). tests/test_ra_class.cpp holds the raw counts of all five runs.
 #pragma once

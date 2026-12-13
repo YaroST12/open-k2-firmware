@@ -75,7 +75,7 @@ var K2Report = (function () {
   function g2(n, a, b, cls) { return '<div class="' + (n ? "k-stk" : cls || "r-g2") + '"><div class="k-stk">' + a + '</div><div class="k-stk">' + b + "</div></div>"; }
 
   // ---- PD Spec ---------------------------------------------------------------------------------------------------------------------
-  // The one-line why of each check by its key (docs/PD_SPEC_CHECK.md "Keys and ids"), from the limits table there; at most 52
+  // The one-line why of each check by its key (docs/features/PD_SPEC_CHECK.md "Keys and ids"), from the limits table there; at most 52
   // characters so a 420 px row holds it.
   var WHY = {
     C10: "PDOs in the order R3.2 6.4.1.1 sets",
@@ -1164,7 +1164,7 @@ var K2Report = (function () {
 
   // ---- sharing --------------------------------------------------------------------------------------------------------------------
   // The text a K2 QR carries, from a pasted link, a #fragment or the bare text: "2c.AbC..." or the K2: frame lines. null when none.
-  // A part of a two-part link ("1s12.<...>", docs/QR_SHARE.md) is its fragment. Several part links (one per line, pasted) that make
+  // A part of a two-part link ("1s12.<...>", docs/features/QR_SHARE.md) is its fragment. Several part links (one per line, pasted) that make
   // one record are that record's one-code text; else their fragments one per line, which /r/ gathers (docs/site/r/view.js).
   var PART_TEXT = /^\d[a-zA-Z][1-9][2-9]\.[A-Za-z0-9_\-]*$/;
   function partText(line) {
@@ -1477,7 +1477,7 @@ var K2Report = (function () {
     return new Uint8Array(out);
   }
   // A card the K2 sent over the link (its payload) as the version-1 link text "1c.<record>", the text its QR would carry:
-  // 0xA6, type 4, length, 0, payload, CRC-16 (docs/QR_SHARE.md). /r/ and every K2 link reader take it.
+  // 0xA6, type 4, length, 0, payload, CRC-16 (docs/features/QR_SHARE.md). /r/ and every K2 link reader take it.
   function cardText(payload) {
     var n = payload.length, rec = new Uint8Array(n + 6);
     rec[0] = 0xA6; rec[1] = 4; rec[2] = n; rec[3] = 0; rec.set(payload, 4);
