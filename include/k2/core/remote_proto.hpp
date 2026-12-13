@@ -727,7 +727,7 @@ enum class Cmd : uint8_t {
     UsbLink = 0x46,         // USB / Thunderbolt link classified from sniffed PD -> UsbLinkSnapshot (see encode_usb_link)
     PdReread = 0x47,        // [op, mask] source-cap re-read: 0 status, 1 start, 2 abort (releases the lab attach whoever made it; Busy = a run or a far sink owns the line, nothing changed), 3 sink-cap-ext mode, ..., 8 Rd glitch of mask x 10 ms -> RereadInfo (see above)
     PdAttach = 0x48,        // [target_mv u16] [target_ma u16] [flags] -> PdTriggerSnapshot; mv 0 = 5000 mV, clamped to 36000 mV; flags bit0 = confirm (needed above 5000 mV); refused inline / busy = status + err byte
-    PdHandback = 0x49,      // optional [flags]: bit0 confirm (kPdFlagConfirm) -> [HandbackVerdict]; phase-1 lab hand-back (see k2/core/handback.hpp)
+    PdHandback = 0x49,      // optional [flags]: bit0 confirm (kPdFlagConfirm) -> [HandbackVerdict]; lab hand-back, arms the automatic one early (see k2/core/handback.hpp)
     AppleRead = 0x4A,       // lab-only Apple charger readout (SVID 0x05AC, k2/pd/apple_readout.hpp): [op] 0 status, 1 arm + re-request the current contract -> AppleReadInfo; a refusal carries its pd::AppleRefusal as the one-byte payload
     Stop = 0x4B,            // no payload, no confirm (the safe direction): cancel a charger test, stop FC with the measured 5 V release, release PD, disarm a spoof -> [active mask (k2/core/stop.hpp), vbus_mv i32 LE, fc_release_busy]
     OppoProbe = 0x4D,       // lab-only OPPO / OnePlus probe (SVID 0x22D9, k2/pd/oppo_probe.hpp): [0, part] status, [1, flags, steps, 4 x u32 challenge] start, [2] stop -> encode_oppo part; [3, flags, mv u16, ma u16] request an advertised point -> [err, why, pos, mv u16, ma u16]; a refusal carries its pd::oppo::Refusal
@@ -1586,7 +1586,7 @@ struct IdentitySnapshot {
 // Result of a trigger operation: the status the dispatcher answers with and the pd::Err value.
 // `why` (pd::BusyWhy, 0 = none) is the optional second PD_REQUEST payload byte of a Busy refusal.
 struct PdOpResult { Status status = Status::Ok; uint8_t err = 0; uint8_t why = 0; };
-// Result of the phase-1 lab hand-back: the verdict (pd::HandbackVerdict) rides the reply payload, allowed or refused.
+// Result of the lab hand-back: the verdict (pd::HandbackVerdict) rides the reply payload, allowed or refused.
 struct HandbackResult { Status status = Status::Ok; uint8_t verdict = 0; };
 struct PdTriggerSnapshot {
     uint8_t state = 0, result = 0, held = 0, epr = 0, pos = 0;

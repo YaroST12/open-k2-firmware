@@ -1085,6 +1085,26 @@ static uint32_t run_ticks(Ui &ui, uint32_t t, int n) {
 // One wake ask, whichever path made it: a dark port with no contract presents Rd (reread_start), anything else is the Refresh's rescan.
 static int wake_asks() { return g_stub.rescan_requests + g_stub.reread_starts; }
 
+// The hand-back's replug hint (k2/core/handback.hpp): the Sink slice's second line appears with the flag and goes with it,
+// without a cut (every UI test fails on a truncation), and showing it sends nothing.
+static void test_replug_hint_on_the_sink_slice() {
+    Ui &ui = fresh_ui();
+    set_cc(3300, 3300);
+    make_inline(ui, 20000);
+    g_stub.pm.vbus_mv = 5000;                                    // the far sink on Type-C current after the hand-back
+    uint32_t t = open_overview(ui, 20400);                       // the Who's attached overview: its Sink slice
+    CHECK_EQ(int(cp(ui).view()), int(ConnectionPage::View::Overview));
+    std::vector<uint16_t> before(g_panel, g_panel + LCD_WIDTH * LCD_HEIGHT);
+    const int base = acts();
+    ui.set_replug_hint(true);
+    for (int i = 0; i < 10; i++) ui.tick(t += 100);
+    CHECK_EQ(std::equal(before.begin(), before.end(), g_panel), false);   // the hint line painted
+    ui.set_replug_hint(false);
+    for (int i = 0; i < 10; i++) ui.tick(t += 100);
+    CHECK_EQ(std::equal(before.begin(), before.end(), g_panel), true);    // and gone again
+    CHECK_EQ(acts(), base);
+}
+
 static void test_auto_wake_once_on_the_charger_overview() {
     Ui &ui = fresh_ui();
     asleep_port(ui);
@@ -5393,6 +5413,7 @@ static void test_overview_stack_pins_live_row_and_repaints_now_alone() {
 }
 
 int main() {
+    test_replug_hint_on_the_sink_slice();
     test_emarker_reboot_alert();
     test_emarker_read_is_stepped();
     test_sink_twin_save_row();

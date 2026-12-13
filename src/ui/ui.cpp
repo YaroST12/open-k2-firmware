@@ -36,6 +36,7 @@
 #include "k2/loopprobe/loop_probe_hw.hpp"
 #endif
 #include "k2/ui/kit.hpp"
+#include "k2/ui/text/connection.hpp"
 #include "k2/ui/readout_fmt.hpp"
 #include "k2/ui/text.hpp"
 #include "k2/ui/ui_calc.hpp"
@@ -2204,6 +2205,11 @@ void Ui::draw_release_notice() {
     // A battery run in progress: the 5 x 5 accent dot (the charger test's running dot) in the content's top-right corner, on
     // every page but a QR code (it could land on the code).
     if (battery_dot()) gfx_fill(ctx_.content, static_cast<int16_t>(ctx_.content.w - kBattDot), 0, kBattDot, kBattDot, kFocus);
+}
+
+void Ui::note_handback(uint32_t now_ms) {
+    static_assert(fits_px_p(kLabelAdv, text::conn::kHandedBackToast, kToastTextPx), "the hand-back toast is wider than the pill");
+    ctx_.toast.show(FooterTone::Info, text::conn::kHandedBackToast, now_ms);
 }
 
 bool Ui::battery_dot() const {

@@ -569,6 +569,11 @@ public:
     bool run_busy() const { return charger_test_busy() || pdstress_active() || pdspec_active(); }
     // A control command from the shell (Remote::shell_control_seen): the PC-link icon turns to the hourglass, and stays for a run the shell started.
     void shell_control(uint32_t now_ms) { shell_.control(now_ms); }
+    // The hand-back (k2/core/handback.hpp), fed by the main loop: the toast when its Hard Reset went out, and the Sink
+    // slice's "Replug for fast charge" hint while the far sink stays on Type-C current after it.
+    void note_handback(uint32_t now_ms);
+    void set_replug_hint(bool on) { replug_hint_ = on; }
+    bool replug_hint() const { return replug_hint_; }
     pclink::State pc_link() const { return pc_state_; }
     // Whether the page shows the opposite telemetry rail (where the PC-link icon rides); Home at its root has none.
     bool uses_opp_rail() const { return !current().hides_strip() && (depth_ > 0 || page_ != Page::Home); }
@@ -814,6 +819,7 @@ private:
     bool clear_full_lcd_ K2_BSS_INIT(false);
     bool chrome_gaps_pending_ K2_BSS_INIT(false);
     bool toast_clear_pending_ K2_BSS_INIT(false);
+    bool replug_hint_ K2_BSS_INIT(false);       // set_replug_hint: the hand-back's "no Request" result, this attach
     bool capture_state_ K2_BSS_INIT(false);
     bool capture_toast_visible_ K2_BSS_INIT(false);
     bool capture_paint_critical_ K2_BSS_INIT(false);

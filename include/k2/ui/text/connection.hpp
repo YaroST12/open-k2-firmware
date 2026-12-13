@@ -31,6 +31,9 @@ inline constexpr const char *kNoCharger = K2_P("No charger"),        *kNoCharger
 inline constexpr const char *kDevInUse = K2_P("Device in use"),      *kDevInUseL = K2_P("Ask to identify device");
 inline constexpr const char *kDualRoleSinkL = K2_P("Ask to identify device");
 inline constexpr const char *kNoDevice = K2_P("No sink");
+// After the hand-back's Hard Reset the far sink made no Request (k2/core/handback.hpp): only a replug lets it ask.
+inline constexpr const char *kReplugFastL = K2_P("Replug for fast charge");
+inline constexpr std::string_view kHandedBackToast = K2_PSV("Handed back to the charger");
 inline constexpr const char *kNoDevDirectL = K2_P("Plug into the other port"), *kNoDevViaL = K2_P("Charger only in this setup"),
                             *kNoDevL = K2_P("Plug into either port");
 // Cable tab (Cable and Sink heads in sentence case, user 2026-11-29; one word for one state: "Not read")
@@ -51,7 +54,7 @@ inline constexpr const char *kBandWords[] = {kOffersNone, kCableNone, kLineInUse
                                              kNoDevice, kCableNotRead, kChipSilent, kNoChip, kNoCable, kNoCableRead};
 static_assert(all_fit_p(kBandWords, 12, kBandWordPx), "a Who's attached band word is wider than the band");
 inline constexpr const char *kLines[] = {kOffersNoneL, kCableNoneL, kLineInUseL, kCrossedL, kFlipL, kAsleepL, kWaitingL, kDualRoleL, kNoChargerL,
-                                         kDevInUseL, kDualRoleSinkL, kNoDevDirectL, kNoDevViaL, kNoDevL, kReplugToRead, kCableResetL,
+                                         kDevInUseL, kDualRoleSinkL, kNoDevDirectL, kNoDevViaL, kNoDevL, kReplugToRead, kReplugFastL, kCableResetL,
                                          kChipSilentL, kNoChipL, kNoCableL, kNoCableReadL, kVconnOcpL, kChipHotL};
 static_assert(all_fit_p(kLines, 8, kLinePx), "a Who's attached line is wider than 26 cells");
 

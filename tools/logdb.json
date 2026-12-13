@@ -1037,8 +1037,11 @@
   "1040": "[CARD] spec joins card %u of the charger: its list kept\n",
   "1041": "[PDSPEC] VID read: 0x%04X (%u ms)\n",
   "1042": "[PDSPEC] VID read refused\n",
-  "1043": "[CARD] merge %u into %u -> %d\n",
-  "1044": "[CARD] merge %u into %u refused: cards %u and %u are the same list and cable\n",
-  "1045": "[CARD] merge %u into %u refused: %u lists, a charger keeps %u\n"
+  "1043": "[LINK] handback auto: verdict=%s (busy=%d contract=%d far_req=%d done=%d)\n",
+  "1044": "[LINK] handback aborted: the far sink left before the reset, none sent\n",
+  "1045": "[PD] hand-back silence over: detach\n",
+  "1046": "[CARD] merge %u into %u -> %d\n",
+  "1047": "[CARD] merge %u into %u refused: cards %u and %u are the same list and cable\n",
+  "1048": "[CARD] merge %u into %u refused: %u lists, a charger keeps %u\n"
  }
 }

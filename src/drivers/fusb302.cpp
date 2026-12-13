@@ -527,7 +527,7 @@ std::uint8_t idle_rd() {
 }
 
 bool inline_now() { return g_st.is_inline; }
-bool downstream_now() { return (g_st.is_inline && !g_st.lh) || far_sink_seen(); }
+bool downstream_now() { return (g_st.is_inline && !g_st.lh) || far_sink_seen() || g_st.handed_back; }
 
 }  // namespace detail
 
@@ -836,6 +836,12 @@ void handle_frame_entry(pd::Sop sop, std::uint16_t header, std::span<const std::
 
 bool inline_mode() { return inline_now(); }
 bool sink_downstream() { return downstream_now(); }
+void handback_silence() {
+    g_st.handed_back = true;
+    g_st.handed_at = systick::millis();
+    apply_rd();
+}
+bool handback_silent() { return g_st.handed_back; }
 
 namespace {
 

@@ -242,12 +242,14 @@ constexpr AttachStep attach_step(bool caps_valid, std::uint8_t num_pdos) {
     return caps_valid && num_pdos != 0 ? AttachStep::SelectPdo : AttachStep::PresentRd;
 }
 
-// The phase-1 lab hand-back (`k2_remote.py pd handback --confirm`, ROADMAP 2026-11-10 "An inline latch leaves the
-// far sink on Type-C current", phase 1 lab only): hand the contract back with ONE Hard Reset - allowed only when the
-// K2 owns an explicit contract (self-hold, a request) while a sink is latched inline, the far sink sent no Request
-// of its own this attach, and no hand-back was done this attach yet. Same lab gating shape as --over-load /
-// `pd reset --inline`: refused while a charger test runs (the run owns the link) and it needs --confirm. Never
-// reachable from the UI, the shell or the charger test: only the remote `pd handback` subparser carries the flag.
+// The hand-back (ROADMAP 2026-11-10 "An inline latch leaves the far sink on Type-C current"): hand the contract back
+// with ONE Hard Reset - allowed only when the K2 owns an explicit contract (self-hold, a request) while a sink is
+// latched inline, the far sink sent no Request of its own this attach, and no hand-back was done this attach yet;
+// refused while a run owns the link. Automatic while the inline latch holds (k2::handback::Gate, confirm implied; user
+// decision 2026-12-13); the lab `k2_remote.py pd handback --confirm` asks the same table with --confirm required.
+// After the hand-back's Hard Reset the K2 stays silent (no Rd, no self-hold, no Request) until a detach this long after the
+// reset: the reset's own VBUS gap (~1.5 s) is no detach. Also how long the inline latch must stay off for a new attach.
+inline constexpr std::uint32_t kHandbackQuietMs = 5000;
 enum class HandbackVerdict : std::uint8_t {
     Allowed, RefusedBusy, NeedConfirm, RefusedNotInline, RefusedNoContract, RefusedFarRequest, RefusedAgain
 };

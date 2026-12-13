@@ -3174,6 +3174,10 @@ bool set_rd_for_run(bool on, bool keep_scan) {
 
 void detach_reset(std::uint8_t status0) {
     pdtrace::cc(pdtrace::CcEvent::Detach, g_st.active_cc, status0);
+    if (g_st.handed_back && systick::millis() - g_st.handed_at >= pd::kHandbackQuietMs) {   // a real detach, not the reset's gap
+        g_st.handed_back = false;
+        K2LOG("[PD] hand-back silence over: detach\n");
+    }
     g_st.scan_pace.scanned(systick::millis());
     if (g_st.ra && !emkra::survives_detach(g_st.ra_run)) {
         g_st.ra = false;
