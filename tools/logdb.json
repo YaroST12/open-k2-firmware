@@ -1033,6 +1033,8 @@
   "1036": "[SHARE] card %u: Deep block left out, needs %u bits, one code holds %u\n",
   "1037": "[SHARE] card %u: steps left out, needs %u bits, one code holds %u\n",
   "1038": "[PDSPEC] hr for cable skipped: source never offered PD\n",
-  "1039": "[PDSPEC] give up: source up, Rd kept, no PD: Get_Source_Cap skipped\n"
+  "1039": "[PDSPEC] give up: source up, Rd kept, no PD: Get_Source_Cap skipped\n",
+  "1040": "[LINK] handback auto: verdict=%s (busy=%d contract=%d far_req=%d done=%d)\n",
+  "1041": "[LINK] handback aborted: the far sink left before the reset, none sent\n"
  }
 }
