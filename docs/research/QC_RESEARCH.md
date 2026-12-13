@@ -1,10 +1,12 @@
 # Quick Charge (HVDCP) reverse-engineered notes vs the K2 implementation
 
+Updated 2026-12-13: prose pass.
+
 > **Status:** reference notes from 2026-11-04. Where they disagree with `docs/protocols/FASTCHARGE_PROTOCOLS.md` or the
 > code (`qc.hpp`, `fc_engine.cpp`), those win.
 
-Reverse-engineered data on Quick Charge sink behaviour (QC2, QC3, QC3+, QC4/QC4+/QC5), compared with our
-implementation. Date 2026-11-04. Compared with: `docs/protocols/FASTCHARGE_PROTOCOLS.md` (§1), `docs/features/CHARGER_QUIRKS.md`,
+This file compares reverse-engineered Quick Charge sink behaviour (QC2, QC3, QC3+, QC4/QC4+/QC5) with our
+implementation (2026-11-04). The comparison covers `docs/protocols/FASTCHARGE_PROTOCOLS.md` (§1), `docs/features/CHARGER_QUIRKS.md`,
 `include/k2/fastcharge/qc.hpp`, `src/fastcharge/fc_engine.cpp`.
 
 Tags: "RE" = reverse-engineered sink behaviour; "inferred" = reasoning, not observed; "unknown" = not recovered.
@@ -75,7 +77,7 @@ K2 side: pulse 2250 us, gap 2250 us (`qc.hpp`: "not in the spec: set equal to pu
 | QC5 | PD PPS | fine-step input regulation by the upstream supply | RE |
 | Proprietary handshake | none found | no VDM, SVID, vendor PDO or extended message | RE |
 
-Conclusion: QC4 and later are not D+/D- protocols; they are PD 3.0 PPS adapters plus sink-side optimisation. Inferred:
+Conclusion: QC4 and later are PD 3.0 PPS adapters plus sink-side optimisation, not D+/D- protocols. Inferred:
 any Qualcomm-specific part would be a vendor VDM or a PPS-range property; nothing confirms one.
 
 ## 5. Causes of QC3 overshoot and QC3+ 9 V timeouts (all inferred)
