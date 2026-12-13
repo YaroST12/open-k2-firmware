@@ -9,7 +9,7 @@ The gate runs before any flash, so this step never flashes. It looks at the buil
   - the device runs another build than the one just built (version in the selftest header, `fw=`) -> SKIPPED
   - otherwise: `selftest` x3 under the device lock, per-check minimum cycles against the baseline.
 
-It FAILS on a FAIL line, an unfinished run, a `zw` that went 1 -> 0, a missing check, or a check slower than
+It FAILS on a FAIL line, an unfinished run, a `zw` (in-window count of the functions a check names) that went down, a missing check, or a check slower than
 baseline + tolerance. Faster than baseline - tolerance only prints a notice (refresh the baseline). A skip is never a
 failure, but gate.py repeats it after "GATE PASSED" so nobody reads a skipped step as a passed one.
 
@@ -53,7 +53,7 @@ NOT_BUILT = ("the selftest is not built into this image (K2_SELFTEST=0): flash b
 
 HEADER_RE = re.compile(r"^math selftest \((?P<kv>[^)]*)\):\s*$", re.M)
 CHECK_RE = re.compile(r"^\s*\[(?P<st>PASS|FAIL|SKIP)\]\s+(?P<name>\w+)"
-                      r"(?:\s+sum=0x(?P<sum>[0-9A-Fa-f]+)\s+cyc=(?P<cyc>\d+)\s+zw=(?P<zw>\d))?\s*$", re.M)
+                      r"(?:\s+sum=0x(?P<sum>[0-9A-Fa-f]+)\s+cyc=(?P<cyc>\d+)\s+zw=(?P<zw>\d+)(?:/(?P<zwn>\d+))?)?\s*$", re.M)
 SUMMARY_RE = re.compile(r"^(?P<st>PASS|FAIL) (?P<p>\d+)/(?P<t>\d+) checks(?: \((?P<s>\d+) skipped\))?, "
                         r"total_cyc=(?P<cyc>\d+)\s*$", re.M)
 
@@ -78,7 +78,8 @@ def parse_selftest(text):
     for m in CHECK_RE.finditer(text):
         c = {"status": m.group("st"), "sum": m.group("sum"),
              "cyc": int(m.group("cyc")) if m.group("cyc") else None,
-             "zw": int(m.group("zw")) if m.group("zw") else None}
+             "zw": int(m.group("zw")) if m.group("zw") else None,
+             "zw_n": int(m.group("zwn")) if m.group("zwn") else None}
         res["checks"][m.group("name")] = c
         res["order"].append(m.group("name"))
     s = SUMMARY_RE.search(text)
@@ -101,7 +102,7 @@ def merge_runs(runs):
     for r in runs:
         for name in r["order"]:
             c = r["checks"][name]
-            m = out.setdefault(name, {"status": "PASS", "cyc": None, "cyc_max": None, "zw": None, "n": 0})
+            m = out.setdefault(name, {"status": "PASS", "cyc": None, "cyc_max": None, "zw": None, "zw_n": None, "n": 0})
             m["n"] += 1
             for worse in ("FAIL", "SKIP"):
                 if c["status"] == worse or m["status"] == worse:
@@ -112,6 +113,7 @@ def merge_runs(runs):
                 m["cyc_max"] = c["cyc"] if m["cyc_max"] is None else max(m["cyc_max"], c["cyc"])
             if c["zw"] is not None:
                 m["zw"] = c["zw"] if m["zw"] is None else min(m["zw"], c["zw"])
+                m["zw_n"] = c.get("zw_n")
     return out
 
 
@@ -147,8 +149,14 @@ def compare(baseline, runs):
             continue
         if m["status"] == "FAIL" or m["cyc"] is None:
             continue
-        if b.get("zw") == 1 and m["zw"] == 0:
-            errs.append(f"{name}: zw 1 -> 0, a function slipped out of the zero-wait flash window (hot block)")
+        # zw = how many of the zw_n functions the check names sit in the zero-wait window. A baseline without zw_n holds
+        # the old 0/1 flag (the highest address of the check and its callees), which is not comparable: not checked.
+        if b.get("zw_n") is not None and m["zw"] is not None:
+            if m["zw_n"] != b["zw_n"]:
+                notes.append(f"{name}: names {m['zw_n']} functions, the baseline {b['zw_n']}: refresh with `make perf-baseline`")
+            elif m["zw"] < b["zw"]:
+                errs.append(f"{name}: zw {b['zw']}/{b['zw_n']} -> {m['zw']}/{m['zw_n']}, a function slipped out of the "
+                            f"zero-wait flash window")
         tol = tolerance(b)
         d = m["cyc"] - b["cyc"]
         pct = 100.0 * d / b["cyc"] if b["cyc"] else 0.0
@@ -174,7 +182,7 @@ def make_baseline(runs, version, today=None):
         if m["status"] != "PASS" or m["cyc"] is None:
             continue
         spread = (m["cyc_max"] or m["cyc"]) - m["cyc"]
-        e = {"cyc": m["cyc"], "zw": m["zw"]}
+        e = {"cyc": m["cyc"], "zw": m["zw"], "zw_n": m["zw_n"]}
         floor = tolerance({"cyc": m["cyc"]})
         if 2 * spread > floor:
             e["tol"] = 2 * spread

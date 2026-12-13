@@ -91,14 +91,18 @@ int main() {
     CHECK_COND(report.find("[PASS] fpu_sqrt") != std::string::npos);
     CHECK_COND(report.find("[PASS] blend565") != std::string::npos);
 
-    // Every check is reported, with a sum, a cycle count and the zero-wait flag.
+    // Every check is reported, with a sum, a cycle count and its zero-wait count zw=in/n (n >= 1: a check that names no
+    // function reports its own body).
     for (const char* name : kNames) {
         const std::string line = line_of(report, name);
         CHECK_COND(!line.empty());
         CHECK_COND(line.find("sum=0x") != std::string::npos);
         CHECK_COND(line.find("cyc=") != std::string::npos);
-        const bool zw = line.size() > 5 && (line.compare(line.size() - 5, 5, " zw=0") == 0 || line.compare(line.size() - 5, 5, " zw=1") == 0);
-        CHECK_COND(zw);
+        const std::size_t at = line.rfind(" zw=");
+        CHECK_COND(at != std::string::npos);
+        unsigned in = 99, n = 0;
+        CHECK_COND(at != std::string::npos && std::sscanf(line.c_str() + at, " zw=%u/%u", &in, &n) == 2);
+        CHECK_COND(n >= 1 && in <= n);
         CHECK_COND(line.find("PASS") == std::string::npos);   // the tag is before the matched "] name"
     }
     for (const char* name : kNames) CHECK_COND(report.find(std::string("[PASS] ") + name) != std::string::npos);

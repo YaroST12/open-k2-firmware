@@ -555,6 +555,12 @@ class HotBlock(unittest.TestCase):
         moved = g.check_selftest_placement("0803ffe0 00000040 t a\n", "0803ffe8 00000040 t a\n", None)[1]
         self.assertEqual(len(moved), 1)     # the crossing function keeps its address too
 
+    def test_selftest_bodies_by_side(self):
+        nm = ("0803f90c 000001d4 t _ZN2k28selftest12_GLOBAL__N_114check_fc_protoERNS1_3OutE\n"
+              "0805f170 00000140 t _ZN2k28selftest12_GLOBAL__N_117check_readout_fmtERNS1_3OutE\n"
+              "0803f8f4 00000018 t _ZN2k28selftest12_GLOBAL__N_18fnv_stepEmm\n")
+        self.assertEqual(g.selftest_bodies(nm), (["fc_proto"], ["readout_fmt"]))
+
     def test_selftest_slow_checks_names_wait_state_copies_of_inlined_code(self):
         src = '{"pd_codec", check_pd_codec, 0x1u, false},\n{"fmt_line", check_fmt_line, 0x2u, false},\n'
         edges = {"_ZN2k28selftest12_GLOBAL__N_114check_pd_codecERNS1_3OutE": ["dec", "hot_inl", "cold_inl"],
@@ -604,8 +610,9 @@ import perf_gate as pg
 
 # `selftest` output as the shell prints it (CRLF, the shell's own `err:` echo line first, a FAIL's want= row), numbers
 # from the hot-text device runs; the header carries the build (fw=) since the perf step needs it.
-ROWS = [("scale_div", 59172, 1), ("adc_calc", 41540, 1), ("power_calc", 17403, 1), ("readout_fmt", 17579, 1),
-        ("fpu_sqrt", 3354, 1), ("one_euro", 15826, 1), ("blend565", 18420, 1), ("ws_fast", 20100, 1), ("ws_slow", 61020, 0)]
+ROWS = [("scale_div", 59172, "1/1"), ("adc_calc", 41540, "1/1"), ("power_calc", 17403, "2/2"), ("readout_fmt", 17579, "1/1"),
+        ("fpu_sqrt", 3354, "1/1"), ("one_euro", 15826, "1/1"), ("blend565", 18420, "1/1"), ("ws_fast", 20100, "1/1"),
+        ("ws_slow", 61020, "0/1")]
 
 
 def selftest_text(fw="1.0.1-105-aaaa1111", rows=ROWS, hot=1, fail=(), skip=(), summary=True, scale=None):
@@ -650,14 +657,14 @@ class PerfParse(unittest.TestCase):
         r = pg.parse_selftest(selftest_text())
         self.assertEqual((r["fw"], r["hot"], r["arch"]), ("1.0.1-105-aaaa1111", 1, "m4f"))
         self.assertEqual(r["order"][0], "scale_div")
-        self.assertEqual(r["checks"]["ws_slow"], {"status": "PASS", "sum": "7EF9EC51", "cyc": 61020, "zw": 0})
+        self.assertEqual(r["checks"]["ws_slow"], {"status": "PASS", "sum": "7EF9EC51", "cyc": 61020, "zw": 0, "zw_n": 1})
         self.assertEqual(r["summary"]["passed"], 9)
         self.assertEqual(r["summary"]["total"], 9)
 
     def test_fail_skip_and_missing_summary(self):
         r = pg.parse_selftest(selftest_text(fail=("adc_calc",), skip=("one_euro",), summary=False))
         self.assertEqual(r["checks"]["adc_calc"]["status"], "FAIL")
-        self.assertEqual(r["checks"]["one_euro"], {"status": "SKIP", "sum": None, "cyc": None, "zw": None})
+        self.assertEqual(r["checks"]["one_euro"], {"status": "SKIP", "sum": None, "cyc": None, "zw": None, "zw_n": None})
         self.assertIsNone(r["summary"])
         r = pg.parse_selftest(selftest_text(skip=("one_euro",)))
         self.assertEqual(r["summary"]["skipped"], 1)
@@ -706,10 +713,21 @@ class PerfCompare(unittest.TestCase):
         self.assertIn("make perf-baseline", notes[0])
 
     def test_zw_drop_fails(self):
-        rows = [(n, c, 0 if n == "power_calc" else z) for n, c, z in ROWS]
+        rows = [(n, c, "1/2" if n == "power_calc" else z) for n, c, z in ROWS]
         errs, _, _ = pg.compare(seeded_baseline(), self.runs(rows=rows))
         self.assertEqual(len(errs), 1)
-        self.assertIn("power_calc: zw 1 -> 0", errs[0])
+        self.assertIn("power_calc: zw 2/2 -> 1/2", errs[0])
+
+    def test_zw_count_change_is_a_notice_and_the_old_flag_is_not_compared(self):
+        rows = [(n, c, "1/3" if n == "power_calc" else z) for n, c, z in ROWS]
+        errs, notes, _ = pg.compare(seeded_baseline(), self.runs(rows=rows))
+        self.assertEqual(errs, [])
+        self.assertTrue(any("power_calc: names 3 functions, the baseline 2" in n for n in notes))
+        base = seeded_baseline()
+        for e in base["checks"].values():
+            e.pop("zw_n")
+        rows = [(n, c, "0/1") for n, c, z in ROWS]
+        self.assertEqual(pg.compare(base, self.runs(rows=rows))[0], [])
 
     def test_zw_zero_in_the_baseline_may_stay_zero(self):
         errs, _, _ = pg.compare(seeded_baseline(), self.runs())     # ws_slow is 0 on purpose
@@ -814,10 +832,10 @@ class PerfStep(unittest.TestCase):
 
     def test_zw_drop_raises(self):
         self.seed(seeded_baseline())
-        rows = [(n, c, 0) for n, c, z in ROWS]
+        rows = [(n, c, "0/1") for n, c, z in ROWS]
         with self.assertRaises(pg.PerfError) as cm:
             self.check("1.0.1-105-aaaa1111", lambda: selftest_text(rows=rows))
-        self.assertIn("zw 1 -> 0", str(cm.exception))
+        self.assertIn("zw 1/1 -> 0/1", str(cm.exception))
 
     def test_fail_line_raises(self):
         self.seed(seeded_baseline())
