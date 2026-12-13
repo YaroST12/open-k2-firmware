@@ -41,7 +41,7 @@
     "fmt_line": "cold",
     "sweep_sum": "cold",
     "fc_proto": "cold",
-    "result_rows": "cold",
+    "result_rows": "hot",
     "rd_fast": "canary",
     "rd_slow": "canary",
     "rd_b1": "canary",

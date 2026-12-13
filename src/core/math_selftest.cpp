@@ -1177,7 +1177,7 @@ K2_ST_BODY("12_buttons") bool check_buttons(Out& o) {
 // result_rows: result_layout::row_tokens, the Results grid's row builder (the charger-test page calls it for every row it paints),
 // over a canned compact grid: the PD row of a 5-level fixed + 2-APDO PPS charger (test_result_layout's baseus fixture, its PD
 // steps), an FCP legacy row, a folded "Skipped" row and a header. build_compact, which makes the grid from the steps, ships
-// only as a clone bound to its callers (.constprop), so the grid is written here as build_compact writes it for these steps.
+// only as a clone bound to its callers (.constprop), so the grid is written by hand here, in build_compact's row format.
 // The sum hashes the fields (label, tones, each token's text, tone, chip, kind, level), not the struct bytes: no padding in it.
 namespace rl_fixture {
 using A = charger_test::Algorithm;
@@ -1208,7 +1208,7 @@ constexpr charger_test::Step kSteps[] = {
 };
 }  // namespace rl_fixture
 
-K2_ST_COLD("result_rows") bool check_result_rows(Out& o) {
+K2_ST_BODY("14_result_rows") bool check_result_rows(Out& o) {
     namespace rl = result_layout;
     using rl_fixture::A;
     if (scratch::held()) return false;
@@ -1699,10 +1699,10 @@ bool run_math(WriteFn write, void* ctx, Summary* out) {
         {"ina_read", check_ina_read, 0u, true},   // device only, io: reads the INA226 (invariants: the read answers)
         {"adc_poll", check_adc_poll, 0u, true},   // device only, io: averages the live ADC ring
         {"lfs_read", check_lfs_read, 0u, true},   // device only, io: reads a littlefs file (invariants: Ok or NotFound)
-        {"stack_free", check_stack_free, 0u, true},       // device only, io: the stack watermark scan (invariants)
         {"trace_body", check_trace_body, 0u, true},       // device only, io: trace bodies of the live PD ring (invariants)
         {"fusb_read", check_fusb_read, 0u, true, true},   // device only, io, IRQs on: FUSB302 ID and status reads
         {"lcd_paint", check_lcd_paint, 0u, true, true},   // device only, io, IRQs on: a panel fill and the page repaint
+        {"stack_free", check_stack_free, 0u, true},       // device only, io: the stack watermark, after lcd_paint's deep repaint
 #endif
         {"ws_fast", check_ws_fast, 0x7B1CE946u, false},
         {"ws_slow", check_ws_slow, 0x7B1CE946u, false},   // bank 2 (.cold_probe sits at the end of .text)
