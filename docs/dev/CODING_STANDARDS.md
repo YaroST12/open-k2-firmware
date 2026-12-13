@@ -1,12 +1,15 @@
 # Coding standards
 
+Updated 2026-12-13: prose pass.
+
 Short rules for everyone who writes code in this repository. Design and module map: `docs/architecture/ARCHITECTURE.md`. Feature
 status: `docs/ROADMAP.md`.
 
 1. **Self-contained drivers.** One header plus one .cpp per driver, in its own `k2::` namespace. A driver owns its pins,
-   registers, clocks, DMA and IRQ setup and exposes a small init/poll/read API. Other code uses only that API; reaching into
+   registers, clocks, DMA and IRQ setup and exposes a small init/poll/read API. Other code uses only that API, and reaching into
    another driver's registers or globals is a bug. A module keeps its mutable state in one zero-initialised `constinit` struct
-   (`st.x`), not loose file-scope globals: smaller and faster code (one base register); new state is a new member. Protocol and calculation logic is pure code over buffers and values.
+   (`st.x`) and avoids loose file-scope globals: the code is smaller and faster (one base register), and new state is a new member.
+   Protocol and calculation logic is pure code over buffers and values.
 2. **C++23 bare metal.** Flags `-std=c++23 -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-use-cxa-atexit`. No
    `new`/`delete`, no heap, no `<vector>`, `<string>`, `<iostream>`, `<format>`, `std::function`. Registers through
    `constexpr` addresses. ISRs, the vector table and meta objects keep `extern "C"` plus their `section`/`used` attributes.
@@ -18,14 +21,22 @@ status: `docs/ROADMAP.md`.
    add new entries, do not reorder, rename or reformat existing ones. Keeps parallel branches mergeable.
 5. **Tests first for pure logic.** Decoders, parsers, formatters and state machines get a host test under `tests/` before
    the change (`make test`: C++, Python, node). Hardware-facing code is verified on the device.
-6. **`make gate` before every commit, after the last commit.** Its 12 steps: build with `-Werror` on our sources, section
-   layout and four symbols, stack budget (worst call depth against the PSP/MSP, no interrupt priorities), map (no
-   `malloc` / `operator new` / `__cxa_` / 64-bit divmod), hot block inside the zero-wait flash window, command ids,
-   64-bit integer guard, the plain string literal guard, the host tests, the ASan/UBSan host tests (g++ and clang), the size step (image free,
-   deltas against the branch's last passing gate and HEAD~1's snapshot, `tools/size_baseline.txt` as the release reference), and the
-   perf check (device selftest; SKIPPED without a matching K2). Text growth over 1024 B since the last passing gate
-   is a WARNING: explain it in the commit body. All host, Python and node tests always run; `make K2_NET=1 gate` /
-   `make K2_SPECROWS=1 gate` add that firmware variant's build.
+6. **`make gate` before every commit, after the last commit.** The gate has 12 steps, and a commit is ready when all pass:
+   1. build with `-Werror` on our sources;
+   2. section layout and four symbols;
+   3. stack budget (worst call depth against the PSP/MSP, no interrupt priorities);
+   4. map (no `malloc` / `operator new` / `__cxa_` / 64-bit divmod);
+   5. hot block inside the zero-wait flash window;
+   6. command ids;
+   7. 64-bit integer guard;
+   8. the plain string literal guard;
+   9. the host tests;
+   10. the ASan/UBSan host tests (g++ and clang);
+   11. the size step (image free, deltas against the branch's last passing gate and HEAD~1's snapshot, `tools/size_baseline.txt` as the release reference);
+   12. the perf check (device selftest; SKIPPED without a matching K2).
+
+   Text growth over 1024 B since the last passing gate is a WARNING: explain it in the commit body. All host, Python and
+   node tests always run. `make K2_NET=1 gate` / `make K2_SPECROWS=1 gate` add that firmware variant's build.
 6b. **Commit messages.** Header `<type>(<scope>): <summary>`, at most 72 characters, imperative. Body: Summary (what
    changed), Rationale (the problem, what was measured or seen on the wire, why this change), Key Changes (register
    names, bits and formulas where they matter). Trailer: a `Co-Authored-By:` line naming the model that wrote the
