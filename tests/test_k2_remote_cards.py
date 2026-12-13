@@ -165,6 +165,20 @@ class Cards(unittest.TestCase):
             with self.assertRaises(kr.FcRefused):
                 run(["cards", "set-id", "3", "--vid", bad, "--pid", "1"], [])
 
+    def test_merge(self):   # op 10 [10, src u16, dst u16, 1]
+        with self.assertRaises(kr.FcRefused):
+            run(["cards", "merge", "1", "19"], [])
+        with self.assertRaises(kr.FcRefused):
+            run(["cards", "merge", "19", "19", "--confirm"], [])
+        r, l = run(["cards", "merge", "1", "19", "--confirm"], [bytes([0, 19, 0])] + chunks() + NOTAG)
+        self.assertEqual(l.sent[0], (0x62, bytes([10, 1, 0, 19, 0, 1])))
+        self.assertEqual(l.sent[1], (0x62, bytes([1, 19, 0, 0])))
+        self.assertIn("merged card 1 into card 19: Desk 65W", kr.render("cards", r))
+        for code, words in ((4, "at most 3 lists"), (1, "same list"), (5, "pending")):
+            with self.assertRaises(kr.CardsFailed) as e:
+                run(["cards", "merge", "1", "19", "--confirm"], [bytes([code])])
+            self.assertIn(words, str(e.exception))
+
     def test_delete_needs_confirm(self):
         with self.assertRaises(kr.FcRefused):
             run(["cards", "delete", "3"], [])

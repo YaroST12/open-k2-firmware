@@ -1113,6 +1113,10 @@ Status validate_cards(std::span<const uint8_t> p, bool &needs_write) {
     case kCardsSetId:
         needs_write = true;
         return p.size() == 7 ? Status::Ok : Status::BadLength;
+    case kCardsMerge:
+        needs_write = true;
+        if (p.size() != 6) return Status::BadLength;
+        return p[5] == 1 ? Status::Ok : Status::BadArg;
     default:
         return Status::BadArg;
     }

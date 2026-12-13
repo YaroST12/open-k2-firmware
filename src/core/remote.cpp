@@ -1856,6 +1856,7 @@ struct CardsApi {
     report_card::Err rename(uint16_t n, std::string_view v) { return report_card::hw::rename(n, v); }
     report_card::Err remove(uint16_t n) { return report_card::hw::remove(n); }
     report_card::Err set_id(uint16_t n, uint16_t v, uint16_t p) { return report_card::hw::set_id(n, v, p); }
+    report_card::Err merge_into(uint16_t src, uint16_t dst) { return report_card::hw::merge_into(src, dst); }
     report_card::Err steps_chunk(uint16_t n, uint8_t chunk, std::size_t chunk_sz, std::span<uint8_t> out, std::size_t& n_out) {
         return report_card::hw::steps_chunk(n, chunk, chunk_sz, out, n_out);
     }
@@ -1879,7 +1880,8 @@ struct CardsApi {
 };
 static_assert(remote::kCardsSetId == report_card::remote::kSetId && remote::kCardsSteps == report_card::remote::kSteps &&
               remote::kCardsTag == report_card::remote::kTag && remote::kCardsDeep == report_card::remote::kDeep &&
-              remote::kCardsProv == report_card::remote::kProv && remote::kCardsIdent == report_card::remote::kIdent);
+              remote::kCardsProv == report_card::remote::kProv && remote::kCardsIdent == report_card::remote::kIdent &&
+              remote::kCardsMerge == report_card::remote::kMerge);
 static_assert(remote::kCardsList == report_card::remote::kList && remote::kCardsGet == report_card::remote::kGet &&
               remote::kCardsRename == report_card::remote::kRename && remote::kCardsDelete == report_card::remote::kDelete &&
               remote::kCardsChunks == report_card::remote::kChunks &&

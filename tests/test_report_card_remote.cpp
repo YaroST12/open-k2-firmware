@@ -41,6 +41,7 @@ struct Api {
     rc::Err rename(uint16_t n, std::string_view v) { return s.rename(n, v); }
     rc::Err remove(uint16_t n) { return s.remove(n); }
     rc::Err set_id(uint16_t n, uint16_t v, uint16_t p) { return s.set_id(n, v, p); }
+    rc::Err merge_into(uint16_t a, uint16_t b) { return s.merge_into(a, b); }
     rc::Err steps_chunk(uint16_t n, uint8_t chunk, std::size_t chunk_sz, std::span<uint8_t> out, std::size_t& n_out) {
         return s.steps_chunk(n, chunk, chunk_sz, out, n_out);
     }
@@ -141,6 +142,20 @@ static void test_rename_and_delete() {
     CHECK_EQ(call(api, {rr::kDelete, 1, 0, 1})[0], 0);
     CHECK_EQ(call(api, {rr::kDelete, 1, 0, 1})[0], int(rc::Err::NotFound));
     CHECK_EQ(call(api, {rr::kList})[1], 0);
+}
+
+// MERGE [10, src u16, dst u16, 1] -> [err, dst u16]: two cards of one charger become one row (LIST), both kept (LIST flags bit0).
+static void test_merge() {
+    FakeFlash f; Store s(f); Api api{s};
+    rc::Card a = card(7), b = card(8);
+    s.put(a); s.put(b);
+    CHECK_EQ(call(api, {rr::kList})[1], 2);
+    auto r = call(api, {rr::kMerge, 2, 0, 1, 0, 1});
+    CHECK_EQ(r.size(), 3u); CHECK_EQ(r[0], 0); CHECK_EQ(r[1], 1);
+    CHECK_EQ(call(api, {rr::kList})[1], 1);
+    CHECK_EQ(call(api, {rr::kList, 0, 1})[1], 2);
+    CHECK_EQ(call(api, {rr::kMerge, 1, 0, 1, 0, 1})[0], int(rc::Err::Invalid));
+    CHECK_EQ(call(api, {rr::kMerge, 9, 0, 1, 0, 1})[0], int(rc::Err::NotFound));
 }
 
 // SET_ID [4, no u16, vid u16, pid u16] -> [err, no u16]: fills a card saved without a charger identity.
@@ -369,6 +384,7 @@ int main() {
     test_steps_chunks();
     test_deep_chunks();
     test_set_id();
+    test_merge();
     test_list_newest_first();
     test_list_pages();
     test_get_chunks_reassemble_the_payload();

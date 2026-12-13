@@ -317,6 +317,13 @@ Err set_id(std::uint16_t card_no, std::uint16_t vid, std::uint16_t pid) {
     K2_CARD_WRITE(K2_P("card.set_id"), written(Err::Flash));
     return written(g_store.set_id(card_no, vid, pid));
 }
+Err merge_into(std::uint16_t src, std::uint16_t dst) {
+    if (!g_st.ready || !g_quiet) return written(Err::Busy);
+    K2_CARD_WRITE(K2_P("card.merge"), written(Err::Busy));
+    const Err e = g_store.merge_into(src, dst);
+    K2LOG("[CARD] merge %u into %u -> %d\n", unsigned(src), unsigned(dst), int(e));
+    return written(e);
+}
 Info info() {
     Info i;
     K2_CARD_LEASE(K2_P("card.info"), i);

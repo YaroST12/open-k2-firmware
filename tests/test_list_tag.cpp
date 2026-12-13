@@ -87,6 +87,19 @@ static void test_stable_id() {
     CHECK_EQ(rc::stable_id(0x2FE6, 0, 77, true), 0u);
     CHECK_COND(rc::stable_id(0x2FE6, 0x0101, 77, true) != 0);
     CHECK_EQ(rc::stable_id(0x2FE6, 0x0101, 77, true) != rc::stable_id(0x2FE6, 0x0101, 78, true), 1);
+    // PID 0, no XID: the VID and the normalised SPR list (the cable's currents and the EPR part out)
+    rc::ListTag a, b, c;
+    a.n = b.n = c.n = 2;
+    a.pdo[0] = b.pdo[0] = c.pdo[0] = 0x0801912Cu;                             // 5 V 3 A
+    a.pdo[1] = 0x0002D000u | 300u; b.pdo[1] = 0x0002D000u | 500u;             // 9 V 3 A, 9 V 5 A: one list (currents clamped at 3 A)
+    c.pdo[1] = 0x0002D000u | 150u;                                             // 9 V 1.5 A: another model
+    CHECK_COND(rc::stable_id(0x2B01, 0, 0, false, &a) != 0);
+    CHECK_EQ(rc::stable_id(0x2B01, 0, 0, false, &a), rc::stable_id(0x2B01, 0, 0, false, &b));
+    CHECK_COND(rc::stable_id(0x2B01, 0, 0, false, &a) != rc::stable_id(0x2B01, 0, 0, false, &c));
+    CHECK_COND(rc::stable_id(0x2B01, 0, 0, false, &a) != rc::stable_id(0x2B02, 0, 0, false, &a));
+    CHECK_EQ(rc::stable_id(0x2B01, 0x0101, 0, false, &a), s);   // a PID: the list does not count
+    rc::ListTag none;
+    CHECK_EQ(rc::stable_id(0x2B01, 0, 0, false, &none), 0u);
 }
 
 static void test_sidecar_round_trip() {

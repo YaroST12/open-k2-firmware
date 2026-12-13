@@ -3440,7 +3440,8 @@ def _card_tag(link, no):
     return {"cls": CARD_CLS[p[1]] if p[1] < len(CARD_CLS) else str(p[1]), "n": n, "fp": int.from_bytes(p[4:8], "little"),
             "sid": int.from_bytes(p[8:12], "little"), "w": int.from_bytes(p[12:14], "little"),
             "pdos": [int.from_bytes(p[14 + 4 * i:18 + 4 * i], "little") for i in range(n)],
-            **({"listed": True} if n > 7 and p[3] & 1 else {})}   # the EPR list heard in SPR mode only (list_tag.hpp header byte 3); absent = entered
+            **({"listed": True} if n > 7 and p[3] & 1 else {}),   # the EPR list heard in SPR mode only (list_tag.hpp header byte 3); absent = entered
+            **({"merged": True} if p[3] & 2 else {})}   # joined its charger by cards merge (byte 3 bit 1)
 
 
 def _card_prov(link, no, part):
@@ -3611,6 +3612,19 @@ def cmd_cards(link, a):
             raise FcRefused("name is 1..20 characters of A-Z a-z 0-9 space - _ .")
         _cards(link, [2, a.id & 255, a.id >> 8] + list(name), "rename")
         return {"cards": "rename", "no": a.id, "card": _card_get(link, a.id)}
+    if c == "merge":   # op 10: card src into card dst; src is removed once dst holds its data
+        if not a.confirm:
+            raise FcRefused("merge rewrites card dst and removes card src: add --confirm")
+        if a.src == a.dst:
+            raise FcRefused("merge needs two different cards")
+        try:
+            _cards(link, [10, a.src & 255, a.src >> 8, a.dst & 255, a.dst >> 8, 1], "merge")
+        except CardsFailed as e:
+            why = {"Full": "a charger keeps at most 3 lists", "Invalid": "two of the lists are the same list through the same cable: delete one",
+                   "Busy": "a charger test runs or its save is still pending: try again when it is idle"}
+            k = next((k for k in why if f": {k}" in str(e)), None)
+            raise CardsFailed(f"cards merge: {k}: {why[k]}" if k else str(e)) from None
+        return {"cards": "merge", "src": a.src, "no": a.dst, "card": _card_with_tag(link, a.dst)}
     if c == "set-id":   # fills only a card saved without a charger VID/PID (op 4)
         vid, pid = int(a.vid, 0), int(a.pid, 0)
         if not (0 < vid < 0xFFFF and 0 <= pid <= 0xFFFF):
@@ -7059,6 +7073,8 @@ def _render(name, r):
             return f"wrote {r['count']} cards to {r['file']}"
         if k == "delete":
             return f"deleted card {r['no']}"
+        if k == "merge":
+            return f"merged card {r['src']} into card {r['no']}: {report_card.title(r['card'])}, runs={r['card']['runs']}"
         if k == "set-id":
             return f"card {r['no']} charger id {r['card']['vid']:04X}:{r['card']['pid']:04X} ({r['card']['name']})"
         if k == "steps":
@@ -7413,6 +7429,10 @@ def build_parser():
     sd = scs.add_parser("delete", help="delete one card (one PDO list of a charger; the charger goes with its last list)")
     sd.add_argument("id", type=int)
     sd.add_argument("--confirm", action="store_true")
+    sm = scs.add_parser("merge", help="merge card src into card dst (one charger saved twice); src goes once dst holds its data")
+    sm.add_argument("src", type=int)
+    sm.add_argument("dst", type=int)
+    sm.add_argument("--confirm", action="store_true")
     si = scs.add_parser("set-id", help="fill the charger VID/PID of a card saved without one")
     si.add_argument("id", type=int)
     si.add_argument("--vid", required=True)

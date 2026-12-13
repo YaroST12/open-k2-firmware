@@ -538,7 +538,7 @@ static void test_cards() {
         CHECK_EQ(run(f, v, r), 1);
         check_header(r, 0x62, 11, Status::BadLength, 0);
     }
-    CHECK_EQ(run(f, request(0x62, 12, {10}), r), 1);                    // unknown op
+    CHECK_EQ(run(f, request(0x62, 12, {11}), r), 1);                    // unknown op
     check_header(r, 0x62, 12, Status::BadArg, 0);
 }
 
@@ -766,7 +766,7 @@ static void test_store_cards_writes_refused_while_busy() {
     CHECK_EQ(run(f, request(0x60, 50, {0}), r), 1);                  // list stays open
     check_header(r, 0x60, 50, Status::Ok, 8);
     CHECK_EQ(f.store_calls, 1);
-    const std::vector<std::vector<uint8_t>> card_writes = {{3, 1, 0, 1}, {2, 1, 0, 'A'}, {4, 1, 0, 1, 0x2B, 0, 0}};
+    const std::vector<std::vector<uint8_t>> card_writes = {{3, 1, 0, 1}, {2, 1, 0, 'A'}, {4, 1, 0, 1, 0x2B, 0, 0}, {10, 1, 0, 19, 0, 1}};
     uint8_t seq = 60;
     for (const auto& w : card_writes) {
         f.calls = 0;
@@ -4479,7 +4479,14 @@ static void test_cards_tag_request() {
     CHECK_EQ(w, false);
     const uint8_t ident_long[] = {k2::remote::kCardsIdent, 3, 0, 0};
     CHECK_EQ(int(k2::remote::detail::validate_cards(ident_long, w)), int(k2::remote::Status::BadLength));
-    const uint8_t unknown[] = {k2::remote::kCardsIdent + 1, 3, 0};
+    const uint8_t merge[] = {k2::remote::kCardsMerge, 1, 0, 19, 0, 1};   // MERGE [10, src u16, dst u16, 1]: a write
+    CHECK_EQ(int(k2::remote::detail::validate_cards(merge, w)), int(k2::remote::Status::Ok));
+    CHECK_EQ(w, true);
+    const uint8_t merge_unconfirmed[] = {k2::remote::kCardsMerge, 1, 0, 19, 0, 0};
+    CHECK_EQ(int(k2::remote::detail::validate_cards(merge_unconfirmed, w)), int(k2::remote::Status::BadArg));
+    const uint8_t merge_short[] = {k2::remote::kCardsMerge, 1, 0, 19, 0};
+    CHECK_EQ(int(k2::remote::detail::validate_cards(merge_short, w)), int(k2::remote::Status::BadLength));
+    const uint8_t unknown[] = {k2::remote::kCardsMerge + 1, 3, 0};
     CHECK_EQ(int(k2::remote::detail::validate_cards(unknown, w)), int(k2::remote::Status::BadArg));
 }
 
