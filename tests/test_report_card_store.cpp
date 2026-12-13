@@ -2743,7 +2743,8 @@ static void test_pid0_chargers_of_one_vid_stay_apart() {
     CHECK_EQ(int(s.put(y)), 0); s.flush_tag();
     CHECK_COND(x.card_no != y.card_no);
     CHECK_EQ(nums(s).size(), 2u);
-    rc::Card o = old_pid0(lt(30), 0x300, kIsVid);   // an old card of a third model: its own row after the mount too
+    const auto c = lt(30);   // named: the card keeps a pointer to its list until put()
+    rc::Card o = old_pid0(c, 0x300, kIsVid);   // an old card of a third model: its own row after the mount too
     CHECK_EQ(int(s.put(o)), 0); s.flush_tag();
     v.reboot();
     CHECK_EQ(nums(*v.s).size(), 3u);
