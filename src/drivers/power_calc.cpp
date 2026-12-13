@@ -183,7 +183,7 @@ K2_HOT std::int32_t Average::mean() const {
     const std::int64_t sum = sum_;
     const std::uint64_t mag = sum < 0 ? 0ULL - static_cast<std::uint64_t>(sum) : static_cast<std::uint64_t>(sum);
     const std::uint64_t q = (count_ == kAvgLen) ? (mag >> 7) : udiv64_by_u16(mag, static_cast<std::uint16_t>(count_));
-    return sum < 0 ? -static_cast<std::int32_t>(q) : static_cast<std::int32_t>(q);
+    return sum < 0 ? static_cast<std::int32_t>(0ULL - q) : static_cast<std::int32_t>(q);
 }
 
 }  // namespace k2::power
