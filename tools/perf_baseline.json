@@ -5,10 +5,48 @@
   "runs": 5,
   "taken": "2026-12-13",
   "tolerance_default": {
-    "pct": 2.0,
+    "pct": 2,
     "min_cycles": 50
   },
-  "note": "per-check minimum cycles of the default build; entries with `tol` override the default tolerance (twice the spread seen over the runs). Refresh: make perf-baseline (needs the K2 on this build).",
+  "tolerance_deadline": {
+    "pct": 1,
+    "min_cycles": 25
+  },
+  "note": "per-check minimum cycles of the default build; `classes` (deadline, hot, canary, cold) sets how each check is judged (tools/perf_gate.py, docs/dev/MATH_SELFTEST.md), is set by hand and survives a refresh; entries with `tol` override the class tolerance (twice the spread seen over the runs). Refresh: make perf-baseline (needs the K2 on this build).",
+  "classes": {
+    "pd_sink": "deadline",
+    "pd_codec": "deadline",
+    "ufcs_codec": "deadline",
+    "systick": "hot",
+    "power_calc": "hot",
+    "mem_ops": "hot",
+    "adc_calc": "hot",
+    "tu_fifo": "hot",
+    "fc_classify": "hot",
+    "text_aa": "hot",
+    "text_big": "hot",
+    "buttons": "hot",
+    "qr_encode": "hot",
+    "scale_div": "cold",
+    "math_opt": "cold",
+    "readout_fmt": "cold",
+    "one_euro": "cold",
+    "blend565": "cold",
+    "gfx_fill": "cold",
+    "fmt_line": "cold",
+    "pdtrace_ring": "cold",
+    "lz_pack": "cold",
+    "sweep_sum": "cold",
+    "fc_proto": "cold",
+    "rd_fast": "canary",
+    "rd_slow": "canary",
+    "rd_b1": "canary",
+    "rd_ram": "canary",
+    "ws_fast": "canary",
+    "ws_slow": "canary",
+    "ws_b1": "canary",
+    "ws_ram": "canary"
+  },
   "checks": {
     "scale_div": {
       "cyc": 104485,
@@ -33,11 +71,6 @@
     "readout_fmt": {
       "cyc": 37636,
       "zw": 0,
-      "zw_n": 1
-    },
-    "fpu_sqrt": {
-      "cyc": 3221,
-      "zw": 1,
       "zw_n": 1
     },
     "one_euro": {

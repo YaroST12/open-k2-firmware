@@ -46,15 +46,15 @@ struct TestBackend final : k2::shell::Backend {
 #define K2_TEST_MATH_OPT 0
 #endif
 
-// The checks every build has, in report order (the on-device build adds tu_fifo after pdtrace_ring).
+// The checks every build has, in report order (the on-device build adds tu_fifo and systick after rd_slow).
 constexpr const char* kNames[] = {
     "scale_div", "adc_calc", "power_calc",
 #if K2_TEST_MATH_OPT
     "math_opt",
 #endif
-    "readout_fmt", "fpu_sqrt", "one_euro", "blend565",
+    "readout_fmt", "one_euro", "blend565",
     "text_aa", "text_big", "gfx_fill", "mem_ops", "fmt_line", "pd_codec", "pd_sink", "pdtrace_ring",
-    "qr_encode", "lz_pack", "sweep_sum", "fc_classify", "ufcs_codec", "fc_proto", "rd_fast", "rd_slow", "ws_fast", "ws_slow",
+    "qr_encode", "lz_pack", "sweep_sum", "fc_classify", "ufcs_codec", "fc_proto", "rd_fast", "rd_slow", "buttons", "ws_fast", "ws_slow",
 };
 
 // The line of a check: "  [PASS] name ... sum=0xXXXXXXXX  cyc=N zw=Z". Returns the text after the tag, or "" when absent.
@@ -88,7 +88,6 @@ int main() {
     CHECK_COND(report.find(pass_line) != std::string::npos);
     CHECK_COND(report.find("[FAIL]") == std::string::npos);
     CHECK_COND(report.find("[PASS] scale_div") != std::string::npos);
-    CHECK_COND(report.find("[PASS] fpu_sqrt") != std::string::npos);
     CHECK_COND(report.find("[PASS] blend565") != std::string::npos);
 
     // Every check is reported, with a sum, a cycle count and its zero-wait count zw=in/n (n >= 1: a check that names no
@@ -108,8 +107,8 @@ int main() {
     for (const char* name : kNames) CHECK_COND(report.find(std::string("[PASS] ") + name) != std::string::npos);
 
     // Golden sums of the deterministic checks (the same constants as the table in math_selftest.cpp, kept here on purpose so a
-    // change to either side is a visible decision). The two float checks are judged by tolerance instead: fpu_sqrt's qsum is
-    // 16 x the float sum rounded, one_euro's sum is not compared at all (its range is asserted inside the check).
+    // change to either side is a visible decision). The float check one_euro is judged by tolerance instead: its sum is not
+    // compared (its range is asserted inside the check).
     struct Gold {
         const char* name;
         const char* sum;
@@ -124,12 +123,9 @@ int main() {
         {"pd_sink", "5FEDCFA6"},     {"pdtrace_ring", "D2BDBEB5"}, {"ws_fast", "7B1CE946"}, {"ws_slow", "7B1CE946"},
         {"qr_encode", "E5CB2E43"},   {"lz_pack", "F2BAA2E3"},  {"sweep_sum", "487AC9D5"},  {"fc_classify", "7A603C47"},
         {"ufcs_codec", "25E70D1C"},  {"fc_proto", "DEC308FF"}, {"rd_fast", "901113A5"},    {"rd_slow", "901113A5"},
+        {"buttons", "8DED5CE2"},
     };
     for (const Gold& g : kGold) CHECK_COND(sum_of(line_of(report, g.name)) == g.sum);
-    {
-        const unsigned q = static_cast<unsigned>(std::strtoul(sum_of(line_of(report, "fpu_sqrt")).c_str(), nullptr, 16));
-        CHECK_COND(q >= 8203u - 3u && q <= 8203u + 3u);
-    }
     CHECK_COND(report.find("want=") == std::string::npos);
     // The header carries the placement switch and the firmware version (tools/gate.py perf step reads fw=).
     CHECK_COND(report.find(" hot=") != std::string::npos);

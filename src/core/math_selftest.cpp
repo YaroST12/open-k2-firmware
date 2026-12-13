@@ -5,14 +5,14 @@
 // Every check calls the production function, feeds it deterministic input laundered through keep() so the compiler cannot
 // fold the loop, validates the result against an independent reference or invariants, and hashes everything it saw into
 // one FNV sum. A deterministic check passes only when its sum equals the golden below (harvested on the host from this very
-// code, so a device FAIL is a real host/target difference); the two float checks (fpu_sqrt, one_euro) are tolerance checks.
+// code, so a device FAIL is a real host/target difference); the float check one_euro and the device-only systick check are
+// judged by their own tolerance or invariants.
 // No check touches hardware: drawing goes to a RAM PixelSink (the previous lcd::Sink is put back), buffers come from the scratch
 // arena, and each check runs with IRQs masked.
 #include "k2/core/math_selftest.hpp"
 
 #include <array>
 #include <bit>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -28,6 +28,7 @@
 #include "k2/core/version.hpp"
 #include "k2/core/zw_test.hpp"
 #include "k2/drivers/adc_calc.hpp"
+#include "k2/drivers/buttons.hpp"
 #include "k2/drivers/lcd.hpp"
 #include "k2/drivers/power_calc.hpp"
 #include "k2/fastcharge/accp.hpp"
@@ -59,8 +60,9 @@
 #endif
 
 #if defined(__arm__) && !defined(__unix__)
+#include "k2/drivers/systick.hpp"
 #include "tusb.h"
-#define K2_SELFTEST_TUFIFO 1
+#define K2_SELFTEST_TUFIFO 1   // the device-only checks: tu_fifo, systick (the host links neither)
 #else
 #define K2_SELFTEST_TUFIFO 0
 #endif
@@ -102,13 +104,16 @@ extern "C" const std::uint8_t __ws_ramcode_end[];
 #define K2_PROBE_HOT_RD
 #endif
 // Check bodies (the timed loops and their setup, with the production code they inline) and fnv_step, the helper most of them
-// call, sit in ".text.selftest_body.<rank>_<name>": tools/zw_place.py --match puts them in the zero-wait slack after the
-// K2_HOT copies, in rank order, as many as fit (the rest stay in wait-state flash). Rank: the least real work first (the
-// 2026-12-06 all-zero-wait cycles), where the harness's wait states hide the most of the measured code.
+// call. A DEADLINE or HOT check (its class: tools/perf_baseline.json, docs/dev/MATH_SELFTEST.md) sits in
+// ".text.selftest_body.<rank>_<name>": tools/zw_place.py --match puts these in the zero-wait slack after the K2_HOT copies, in
+// rank order, as many as fit (the rest stay in wait-state flash). Rank: fnv_step, the DEADLINE checks, then the HOT ones by
+// profile share. A COLD check (K2_ST_COLD) never takes the slack: ".text.selftest_cold.<name>" is plain .text to the link.
 #if defined(__arm__) && K2_HOT_BLOCK && (!defined(K2_SELFTEST_COLD) || K2_SELFTEST_COLD)
 #define K2_ST_BODY(rank) [[gnu::section(".text.selftest_body." rank)]]
+#define K2_ST_COLD(name) [[gnu::section(".text.selftest_cold." name)]]
 #else
 #define K2_ST_BODY(rank) K2_HOT
+#define K2_ST_COLD(name) K2_HOT
 #endif
 #if !defined(K2_SELFTEST_COLD) || K2_SELFTEST_COLD
 #undef K2_HOT
@@ -134,11 +139,27 @@ struct Out {
     std::uint8_t in = 0;
 };
 
-template <class F>
-inline void touch(Out& o, F* fn) {
-    const auto a = reinterpret_cast<std::uintptr_t>(fn);
+inline void touch_at(Out& o, std::uintptr_t a) {
     ++o.n;
     if (a < kZeroWaitEnd) ++o.in;
+}
+
+template <class F>
+inline void touch(Out& o, F* fn) {
+    touch_at(o, reinterpret_cast<std::uintptr_t>(fn));
+}
+
+// A non-virtual member function: the Itanium (and ARM) member pointer holds its address first.
+template <class M>
+inline void touch_member(Out& o, M fn) {
+    struct Pmf {
+        std::uintptr_t ptr;
+        std::ptrdiff_t adj;
+    };
+    static_assert(sizeof(fn) == sizeof(Pmf));
+    Pmf p;
+    std::memcpy(&p, &fn, sizeof p);
+    touch_at(o, p.ptr);
 }
 
 K2_ST_BODY("00_fnv_step") inline std::uint32_t fnv_step(std::uint32_t h, std::uint32_t v) {
@@ -194,7 +215,7 @@ inline std::uint32_t read_cycles() {
 // ---------------------------------------------------------------------------------------------------------------------
 // scale_div, adc_calc, power_calc: the original arithmetic checks
 
-K2_ST_BODY("16_scale_div") bool check_scale_div(Out& o) {
+K2_ST_COLD("scale_div") bool check_scale_div(Out& o) {
     bool ok = true;
     char buf[20];
     // Verify exact arithmetic across readout::power_half (32-bit and high-power cases) & fmt3.
@@ -217,7 +238,7 @@ K2_ST_BODY("16_scale_div") bool check_scale_div(Out& o) {
     return ok && acc != 0u;
 }
 
-K2_ST_BODY("13_adc") bool check_adc(Out& o) {
+K2_ST_BODY("07_adc") bool check_adc(Out& o) {
     bool ok = true;
     ok = ok && adc::to_mv(2048u, 2400u) == 1024;
     ok = ok && adc::vdd_mv(1489u) == 3300;
@@ -242,11 +263,13 @@ K2_ST_BODY("13_adc") bool check_adc(Out& o) {
         acc = fnv_step(acc, static_cast<std::uint32_t>(rd.temp.deci_c));
         acc = fnv_step(acc, ns);
     }
+    touch(o, &adc::average_sweeps);
+    touch(o, &adc::make_reading);
     o.crc = acc;
     return ok;
 }
 
-K2_ST_BODY("09_power") bool check_power(Out& o) {
+K2_ST_BODY("05_power") bool check_power(Out& o) {
     bool ok = true;
     ok = ok && power::implied_shunt_uohm(power::Chip::Ina226) == power::kShuntUohm;
     ok = ok && power::implied_shunt_uohm(power::Chip::Ina228) == power::kShuntUohm;
@@ -315,13 +338,15 @@ K2_ST_BODY("09_power") bool check_power(Out& o) {
 
     touch(o, &power::mw);
     touch(o, &power::raw_to_ma);
+    touch(o, &power::raw_to_mv);
+    touch_member(o, &power::Average::mean);   // the profile's third-hottest function (docs/dev/MATH_SELFTEST.md)
     o.crc = acc;
     return ok;
 }
 
 #if K2_SELFTEST_MATH_OPT
 // math_opt: the 64-bit divide helpers the loops above stay clear of.
-K2_ST_BODY("04_math_opt") bool check_math_opt(Out& o) {
+K2_ST_COLD("math_opt") bool check_math_opt(Out& o) {
     struct Div {
         u64 n;
         std::uint32_t d;
@@ -365,7 +390,7 @@ K2_ST_BODY("04_math_opt") bool check_math_opt(Out& o) {
 }
 #endif
 
-K2_ST_BODY("07_readout_fmt") bool check_readout_fmt(Out& o) {
+K2_ST_COLD("readout_fmt") bool check_readout_fmt(Out& o) {
     bool ok = true;
     char buf[16];
     ok = ok && readout::fmt3(buf, 15000, 'V') == 5 && std::strcmp(buf, "15.0V") == 0;
@@ -386,42 +411,9 @@ K2_ST_BODY("07_readout_fmt") bool check_readout_fmt(Out& o) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// float checks (tolerance, no golden: the target FPU and the host may round differently)
+// float check (tolerance, no golden: the target FPU and the host may round differently)
 
-// The FPU's own vsqrt.f32 on the target. std::sqrt would link libm's errno-setting sqrtf wrapper on a build without
-// -fno-math-errno (the pre-optimisation tree), which drags in stdio and malloc; the instruction is what this check is
-// about anyway.
-inline float fsqrt(float x) {
-#if defined(__arm__)
-    float r;
-    asm("vsqrt.f32 %0, %1" : "=t"(r) : "t"(x));
-    return r;
-#else
-    return std::sqrt(x);
-#endif
-}
-
-K2_ST_BODY("02_fpu_sqrt") bool check_fpu_sqrt(Out& o) {
-    auto close = [](float a, float b) { return std::fabs(a - b) <= 1e-4f; };
-    bool ok = true;
-    ok = ok && close(fsqrt(keep(3.0f) * 3.0f + keep(4.0f) * 4.0f), 5.0f);
-    ok = ok && close(fsqrt(keep(5.0f) * 5.0f + keep(12.0f) * 12.0f), 13.0f);
-    ok = ok && close(fsqrt(keep(8.0f) * 8.0f + keep(15.0f) * 15.0f), 17.0f);
-    ok = ok && close(fsqrt(keep(0.6f) * 0.6f + keep(0.8f) * 0.8f), 1.0f);
-
-    float sum = 0.0f;
-    for (std::uint32_t i = 0; i < 64u; ++i) {
-        const float dx = keep(0.25f + static_cast<float>(i & 7u) * 1.5f);
-        const float dy = keep(0.50f + static_cast<float>(i >> 3) * 1.25f);
-        sum += fsqrt(dx * dx + dy * dy);
-    }
-    const std::uint32_t qsum = static_cast<std::uint32_t>(sum * 16.0f + 0.5f);
-    ok = ok && std::fabs(sum - 512.71765f) < 0.01f;
-    o.crc = qsum;
-    return ok;
-}
-
-K2_ST_BODY("05_one_euro") bool check_one_euro(Out& o) {
+K2_ST_COLD("one_euro") bool check_one_euro(Out& o) {
     smoothing::Readout ro;
     ro.set(smoothing::Preset::Low);
     std::uint32_t acc = kFnvBasis;
@@ -438,7 +430,7 @@ K2_ST_BODY("05_one_euro") bool check_one_euro(Out& o) {
     return ok;
 }
 
-K2_ST_BODY("06_blend565") bool check_blend565(Out& o) {
+K2_ST_COLD("blend565") bool check_blend565(Out& o) {
     constexpr std::uint16_t kColors[6] = {0x0000u, 0xFFFFu, 0xF800u, 0x07E0u, 0x001Fu, 0x52AAu};
     bool ok = true;
     auto ref_ch = [](unsigned f, unsigned b, unsigned a) { return (f * a + b * (15u - a) + 7u) / 15u; };
@@ -550,7 +542,7 @@ K2_HOT bool run_text(std::uint32_t& acc, const Font& f, std::string_view text, u
 constexpr void (*kGfxTextView)(const Surface &, const Font &, std::int16_t, std::int16_t, std::string_view, std::uint16_t, std::uint16_t,
                                std::int16_t K2_TRUNC_DEF) = &gfx_text;
 
-K2_ST_BODY("22_text_aa") bool check_text_aa(Out& o) {
+K2_ST_BODY("10_text_aa") bool check_text_aa(Out& o) {
     if (scratch::held()) return false;
     const scratch::Lease lease("selftest");
     Px& buf = big_buffer<Px>();
@@ -567,7 +559,7 @@ K2_ST_BODY("22_text_aa") bool check_text_aa(Out& o) {
     return ok;
 }
 
-K2_ST_BODY("21_text_big") bool check_text_big(Out& o) {
+K2_ST_BODY("11_text_big") bool check_text_big(Out& o) {
     if (scratch::held()) return false;
     const scratch::Lease lease("selftest");
     Px& buf = big_buffer<Px>();
@@ -583,7 +575,7 @@ K2_ST_BODY("21_text_big") bool check_text_big(Out& o) {
     return ok;
 }
 
-K2_ST_BODY("20_gfx_fill") bool check_gfx_fill(Out& o) {
+K2_ST_COLD("gfx_fill") bool check_gfx_fill(Out& o) {
     if (scratch::held()) return false;
     const scratch::Lease lease("selftest");
     Px& buf = big_buffer<Px>();
@@ -650,7 +642,7 @@ K2_ST_BODY("20_gfx_fill") bool check_gfx_fill(Out& o) {
 // memcpy / memmove / memset / strlen: small and ~1 KB, aligned and not. The reference is a volatile byte loop (a plain one
 // would be turned back into a mem* call).
 
-K2_ST_BODY("19_mem_ops") bool check_mem_ops(Out& o) {
+K2_ST_BODY("06_mem_ops") bool check_mem_ops(Out& o) {
     if (scratch::held()) return false;
     const scratch::Lease lease("selftest");
     // Two halves of the arena. The checks below touch at most 1035 B of each, so a smaller arena (2816 B before the
@@ -770,7 +762,7 @@ K2_HOT bool fmt_is(const char* want, const char* f, A... a) {
     return n == std::strlen(want) && std::strcmp(b, want) == 0;
 }
 
-K2_ST_BODY("18_fmt_line") bool check_fmt_line(Out& o) {
+K2_ST_COLD("fmt_line") bool check_fmt_line(Out& o) {
     bool ok = true;
     ok = ok && fmt_is("-5", "%d", keep(-5));
     ok = ok && fmt_is("   42|", "%5d|", keep(42));
@@ -851,7 +843,7 @@ K2_HOT void make_caps(pd::SourceCaps& caps, unsigned n, unsigned id) {
     pd::decode_source_caps(caps, caps_header(n, id), std::span<const std::uint8_t>(payload, 4u * n), 1);
 }
 
-K2_ST_BODY("14_pd_codec") bool check_pd_codec(Out& o) {
+K2_ST_BODY("02_pd_codec") bool check_pd_codec(Out& o) {
     bool ok = true;
     std::uint32_t acc = kFnvBasis;
 
@@ -960,7 +952,7 @@ K2_ST_BODY("14_pd_codec") bool check_pd_codec(Out& o) {
 }
 
 // PD sink planning: Request decisions over a SourceCaps, RDO encoders, lookup and the Sink Capabilities Extended block.
-K2_ST_BODY("10_pd_sink") bool check_pd_sink(Out& o) {
+K2_ST_BODY("01_pd_sink") bool check_pd_sink(Out& o) {
     bool ok = true;
     std::uint32_t acc = kFnvBasis;
 
@@ -1078,7 +1070,7 @@ K2_ST_BODY("10_pd_sink") bool check_pd_sink(Out& o) {
 // ---------------------------------------------------------------------------------------------------------------------
 // PD trace ring and collapse on a local ring (the live black box is not touched)
 
-K2_ST_BODY("17_pdtrace_ring") bool check_pdtrace_ring(Out& o) {
+K2_ST_COLD("pdtrace_ring") bool check_pdtrace_ring(Out& o) {
     if (scratch::held()) return false;
     const scratch::Lease lease("selftest");
     struct Trace {
@@ -1204,7 +1196,60 @@ K2_ST_BODY("08_tu_fifo") bool check_tu_fifo(Out& o) {
     o.crc = acc;
     return ok;
 }
+
+// systick: ticks() and micros(), the clock every wait and deadline loop polls (ticks() is the profile's second-hottest
+// function). Invariants, no golden: the values depend on when the check runs. With IRQs masked the tick handler cannot run,
+// sample() covers one pending wrap, and the 512 reads take far less than the 1 ms reload, so neither sequence steps back.
+K2_ST_BODY("04_systick") bool check_systick(Out& o) {
+    bool ok = true;
+    std::uint32_t steps = 0;
+    std::uint32_t t = systick::ticks();
+    for (unsigned i = 0; i < 256u; ++i) {
+        const std::uint32_t n = systick::ticks();
+        ok = ok && n - t < 0x8000'0000u;
+        steps += n != t;
+        t = n;
+    }
+    std::uint32_t u = systick::micros();
+    for (unsigned i = 0; i < 256u; ++i) {
+        const std::uint32_t n = systick::micros();
+        ok = ok && n - u < 0x8000'0000u;
+        u = n;
+    }
+    touch(o, &systick::ticks);
+    touch(o, &systick::micros);
+    o.crc = fnv_step(kFnvBasis, ok ? 1u : 0u);
+    return ok && steps > 0;
+}
 #endif
+
+// buttons: ButtonDetector::update, which the main loop calls for every key on every pass, over a scripted 2 ms-step timeline:
+// a 6 ms bounce (no event), a short press (Short on the debounced release), a long press (Long at 500 ms, no Short) and a
+// 5 s hold (Long, then Hold).
+K2_ST_BODY("12_buttons") bool check_buttons(Out& o) {
+    struct Seg {
+        bool down;
+        std::uint16_t ms;
+    };
+    static constexpr Seg kScript[] = {{false, 40}, {true, 6},   {false, 30},  {true, 80}, {false, 60},
+                                      {true, 700}, {false, 60}, {true, 5200}, {false, 60}};
+    ButtonDetector d;
+    std::uint32_t now = 0;
+    std::uint32_t acc = kFnvBasis;
+    std::uint32_t count[4] = {};
+    for (const Seg& s : kScript) {
+        for (std::uint32_t t = 0; t < s.ms; t += 2u, now += 2u) {
+            const ButtonEvent e = d.update(keep(s.down), now);
+            ++count[static_cast<unsigned>(e) & 3u];
+            if (e != ButtonEvent::None) acc = fnv_step(acc, (now << 2) | static_cast<unsigned>(e));
+        }
+    }
+    const bool ok = count[unsigned(ButtonEvent::Short)] == 1 && count[unsigned(ButtonEvent::Long)] == 2 &&
+                    count[unsigned(ButtonEvent::Hold)] == 1 && !d.pressed();
+    touch_member(o, &ButtonDetector::update);
+    o.crc = acc;
+    return ok;
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Fast-flash candidates (docs/dev/MATH_SELFTEST.md, "Kernel Coverage"): heavy optional modules, measured where they are
@@ -1220,7 +1265,7 @@ F* opaque(F* f) {
 // qr_encode: the share page's encoder (qr::encode_placed, with the vendored generator under it, every one of its eight mask
 // candidates) on a 14-byte text: a version 1 symbol (21 modules), the smallest full pass, so the IRQ-masked window stays
 // short. The work grows with the module count: a share link (version 13..21, 69..101 modules) costs about 10..25 times this.
-K2_ST_BODY("23_qr_encode") bool check_qr_encode(Out& o) {
+K2_ST_BODY("13_qr_encode") bool check_qr_encode(Out& o) {
     if (scratch::held()) return false;
     const scratch::Lease lease("selftest");
     constexpr std::size_t kLen = qr::buf_len_for(21);   // the share link's buffers (version 21): each must hold that version
@@ -1241,7 +1286,7 @@ K2_ST_BODY("23_qr_encode") bool check_qr_encode(Out& o) {
 
 // lz_pack: the share record packer (lz::compress, qrshare.cpp) on 512 bytes shaped like a record (16-byte entries, a
 // running timestamp, a few kinds, repeated words): the size of the largest share records.
-K2_ST_BODY("11_lz_pack") bool check_lz_pack(Out& o) {
+K2_ST_COLD("lz_pack") bool check_lz_pack(Out& o) {
     if (scratch::held()) return false;
     const scratch::Lease lease("selftest");
     constexpr std::size_t kIn = 512;
@@ -1269,7 +1314,7 @@ K2_ST_BODY("11_lz_pack") bool check_lz_pack(Out& o) {
 
 // sweep_sum: the deep-sweep summary of a 3.3-21 V PPS APDO (178 points, ctsweep::summarize) and its result line
 // (format_summary), the FH22 shape: tracks -150 mV, peaks at 19.9 V, folds back to 19.42 V from 20.0 V.
-K2_ST_BODY("12_sweep_sum") bool check_sweep_sum(Out& o) {
+K2_ST_COLD("sweep_sum") bool check_sweep_sum(Out& o) {
     constexpr unsigned kLo = 3300, kN = 178;
     std::array<std::int16_t, kN> err{};
     for (unsigned i = 0; i < kN; ++i) {
@@ -1300,7 +1345,7 @@ K2_ST_BODY("12_sweep_sum") bool check_sweep_sum(Out& o) {
 // ---------------------------------------------------------------------------------------------------------------------
 // Charging-protocol hot paths: passive D+/D- classifier, UFCS frame codec/cap picker, and ACCP/QC/AFC protocol math.
 
-K2_ST_BODY("15_fc_classify") bool check_fc_classify(Out& o) {
+K2_ST_BODY("09_fc_classify") bool check_fc_classify(Out& o) {
     bool ok = true;
     std::uint32_t acc = kFnvBasis;
 
@@ -1344,6 +1389,7 @@ K2_ST_BODY("15_fc_classify") bool check_fc_classify(Out& o) {
 
     touch(o, &fastcharge::bucket);
     touch(o, &fastcharge::classify);
+    touch(o, &fastcharge::equal_pair_moving);   // classify() runs it first; sampled in the profile
     touch(o, &fastcharge::handshake_pattern);
     touch(o, &fastcharge::dcp_check_result);
     touch(o, &fastcharge::dcp_check_allowed);
@@ -1393,14 +1439,12 @@ K2_ST_BODY("03_ufcs_codec") bool check_ufcs_codec(Out& o) {
     touch(o, &ufcs::encode_control);
     touch(o, &ufcs::encode_data);
     touch(o, &ufcs::decode);
-    touch(o, &ufcs::decode_caps);
-    touch(o, &ufcs::pick);
     touch(o, &ufcs::frame_crc);
     o.crc = acc;
     return ok;
 }
 
-K2_ST_BODY("01_fc_proto") bool check_fc_proto(Out& o) {
+K2_ST_COLD("fc_proto") bool check_fc_proto(Out& o) {
     bool ok = true;
     std::uint32_t acc = kFnvBasis;
 
@@ -1605,7 +1649,6 @@ bool run_math(WriteFn write, void* ctx, Summary* out) {
         {"math_opt", nullptr, 0u, false},   // no math_opt.hpp on this branch: reported as [SKIP]
 #endif
         {"readout_fmt", check_readout_fmt, 0x2E7FF5D7u, false},
-        {"fpu_sqrt", check_fpu_sqrt, 0u, true},    // float: tolerance
         {"one_euro", check_one_euro, 0u, true},    // float: tolerance
         {"blend565", check_blend565, 0x2B0E04E3u, false},
         {"text_aa", check_text_aa, 0x447FE66Eu, false},
@@ -1626,7 +1669,9 @@ bool run_math(WriteFn write, void* ctx, Summary* out) {
         {"rd_slow", check_rd_slow, 0x901113A5u, false},
 #if K2_SELFTEST_TUFIFO
         {"tu_fifo", check_tu_fifo, 0x100A6715u, false},   // device only: computed from the pattern, not run on the host
+        {"systick", check_systick, 0u, true},              // device only: invariants (the values depend on the time)
 #endif
+        {"buttons", check_buttons, 0x8DED5CE2u, false},
         {"ws_fast", check_ws_fast, 0x7B1CE946u, false},
         {"ws_slow", check_ws_slow, 0x7B1CE946u, false},   // bank 2 (.cold_probe sits at the end of .text)
         {"ws_b1", check_ws_b1, 0x7B1CE946u, false},

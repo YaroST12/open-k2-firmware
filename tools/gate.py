@@ -834,7 +834,13 @@ def step_selftest_variant():
     (ROOT / SELFTEST_BUILD / "selftest_ws.json").write_text(json.dumps(
         {"version": perf_gate.image_version(ROOT / SELFTEST_BUILD / "open_k2.bin"), "checks": slow}, indent=1) + "\n")
     hot, cold = selftest_bodies(st_nm)
-    info.append(f"  selftest bodies in the window slack: {', '.join(hot) or 'none'}; cold: {len(cold)}")
+    # By class (tools/perf_baseline.json): the deadline and hot bodies rank for the slack, the cold ones never do.
+    src = (ROOT / "src/core/math_selftest.cpp").read_text()
+    check_of = {fn[len("check_"):]: name for name, fn in re.findall(r'\{"(\w+)", (check_\w+),', src)}
+    classes = perf_gate.load_baseline().get("classes", {})
+    ranked_out = [b for b in cold if classes.get(check_of.get(b, b)) in ("deadline", "hot")]
+    info.append(f"  selftest bodies in the window slack: {', '.join(hot) or 'none'}; deadline/hot bodies past it (wait "
+                f"states): {', '.join(ranked_out) or 'none'}; {len(cold) - len(ranked_out)} other bodies past it")
     fns = sorted({f for v in slow.values() for f in v})
     info.append(f"  selftest: {len(fns)} functions inlined in shipping still run with wait states here, so "
                 f"{len(slow)} checks may read slow (perf-check marks them): " + (", ".join(sorted(slow)) or "none"))

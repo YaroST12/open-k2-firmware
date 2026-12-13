@@ -9,12 +9,23 @@ The gate runs before any flash, so this step never flashes. It looks at the buil
   - the device runs another build than the one just built (version in the selftest header, `fw=`) -> SKIPPED
   - otherwise: `selftest` x3 under the device lock, per-check minimum cycles against the baseline.
 
-It FAILS on a FAIL line, an unfinished run, a `zw` (in-window count of the functions a check names) that went down, a missing check, or a check slower than
-baseline + tolerance. Faster than baseline - tolerance only prints a notice (refresh the baseline). A skip is never a
-failure, but gate.py repeats it after "GATE PASSED" so nobody reads a skipped step as a passed one.
+Every check fails on a FAIL line, an unfinished run, a SKIP or a missing row. Beyond that each check is judged by its class
+(`class` in tools/perf_baseline.json, from the zero-wait profile; docs/dev/MATH_SELFTEST.md):
 
-With IRQs masked the cycle counts are deterministic to a few cycles, so the tolerance is small: per check the larger of
-PCT % of the baseline value and MIN_CYCLES, and at `make perf-baseline` also twice the spread seen over its 5 runs.
+  deadline  code pinned for its timing (PD, UFCS): zw (in-window count of the functions it names) must be n/n, cycles
+            within a tight tolerance (DEADLINE_PCT %, DEADLINE_MIN_CYCLES)
+  hot       code with a real profile share, or pinned for speed: zw must not drop below the baseline, cycles within the
+            normal tolerance (PCT %, MIN_CYCLES)
+  canary    the flash-timing probes (ws_*, rd_*): judged as hot
+  cold      no real profile share: cycles and zw are info only, never a failure; a change past COLD_NOTICE_X times the
+            baseline (either way) prints a notice
+A check without a class is judged as hot, with a notice. Faster than baseline - tolerance only prints a notice (refresh the
+baseline). A skip is never a failure, but gate.py repeats it after "GATE PASSED" so nobody reads a skipped step as a passed
+one.
+
+With IRQs masked the cycle counts are deterministic to a few cycles, so the tolerance is small: per check the larger of its
+class's percentage of the baseline value and cycle floor, and at `make perf-baseline` also twice the spread seen over its
+5 runs.
 
 Intended flow: `make gate` -> flash build-selftest/open_k2.k2 (the K2_SELFTEST=1 image the gate builds; its version is build/'s)
 -> `make perf-check` (= `python3 tools/gate.py --perf-only`) -> flash build/open_k2.k2 back.
@@ -45,6 +56,11 @@ GATE_RUNS = 3
 BASELINE_RUNS = 5
 PCT = 2.0                 # default tolerance: PCT % of the baseline value ...
 MIN_CYCLES = 50           # ... or this many cycles, whichever is larger
+DEADLINE_PCT = 1.0        # deadline checks: half of it (the code under test runs zero-wait, so its cycles barely move) ...
+DEADLINE_MIN_CYCLES = 25  # ... with half the floor
+COLD_NOTICE_X = 2.0       # cold checks: a notice when the cycles change by more than this factor
+CLASSES = ("deadline", "hot", "canary", "cold")
+DEFAULT_CLASS = "hot"     # a check without a class: never the lenient cold
 SERIAL_TIMEOUT_S = 15.0
 # The shell's answer from an image built without K2_SELFTEST=1 (shell.hpp Backend::selftest default).
 NOT_AVAILABLE = "selftest not available"
@@ -117,11 +133,18 @@ def merge_runs(runs):
     return out
 
 
-def tolerance(entry):
-    """Allowed slowdown in cycles for one baseline entry: its own `tol`, else max(PCT %, MIN_CYCLES)."""
+def check_class(baseline, name):
+    """The class of a check (the baseline's `classes` map); DEFAULT_CLASS when it has none or an unknown one."""
+    c = baseline.get("classes", {}).get(name)
+    return c if c in CLASSES else DEFAULT_CLASS
+
+
+def tolerance(entry, cls=DEFAULT_CLASS):
+    """Allowed slowdown in cycles for one baseline entry: its own `tol`, else its class's max(percentage, cycle floor)."""
     if entry.get("tol") is not None:
         return int(entry["tol"])
-    return max(int(math.ceil(entry["cyc"] * PCT / 100.0)), MIN_CYCLES)
+    pct, floor = (DEADLINE_PCT, DEADLINE_MIN_CYCLES) if cls == "deadline" else (PCT, MIN_CYCLES)
+    return max(int(math.ceil(entry["cyc"] * pct / 100.0)), floor)
 
 
 def compare(baseline, runs):
@@ -149,20 +172,34 @@ def compare(baseline, runs):
             continue
         if m["status"] == "FAIL" or m["cyc"] is None:
             continue
+        cls = check_class(baseline, name)
+        if baseline.get("classes", {}).get(name) not in CLASSES:
+            notes.append(f"{name}: no class in the baseline, judged as {DEFAULT_CLASS} (set `class` in tools/perf_baseline.json)")
+        d = m["cyc"] - b["cyc"]
+        pct = 100.0 * d / b["cyc"] if b["cyc"] else 0.0
+        zw = f"zw {m['zw']}/{m['zw_n']}" if m["zw"] is not None and m["zw_n"] is not None else "zw ?"
+        if cls == "cold":
+            line = f"  {name:13} {m['cyc']:8} cyc (baseline {b['cyc']:8}, {d:+d}, {pct:+.1f} %, cold: info) {zw}"
+            if b["cyc"] and (m["cyc"] > COLD_NOTICE_X * b["cyc"] or COLD_NOTICE_X * m["cyc"] < b["cyc"]):
+                notes.append(f"{name}: cold check moved past {COLD_NOTICE_X:g}x: {m['cyc']} cyc vs {b['cyc']} (info only)")
+                line += "  MOVED"
+            info.append(line)
+            continue
         # zw = how many of the zw_n functions the check names sit in the zero-wait window. A baseline without zw_n holds
         # the old 0/1 flag (the highest address of the check and its callees), which is not comparable: not checked.
+        if cls == "deadline" and m["zw"] is not None and m["zw_n"] is not None and m["zw"] < m["zw_n"]:
+            errs.append(f"{name}: deadline check at zw {m['zw']}/{m['zw_n']}: every function it names must run zero-wait")
         if b.get("zw_n") is not None and m["zw"] is not None:
             if m["zw_n"] != b["zw_n"]:
                 notes.append(f"{name}: names {m['zw_n']} functions, the baseline {b['zw_n']}: refresh with `make perf-baseline`")
             elif m["zw"] < b["zw"]:
                 errs.append(f"{name}: zw {b['zw']}/{b['zw_n']} -> {m['zw']}/{m['zw_n']}, a function slipped out of the "
                             f"zero-wait flash window")
-        tol = tolerance(b)
-        d = m["cyc"] - b["cyc"]
-        pct = 100.0 * d / b["cyc"] if b["cyc"] else 0.0
-        line = f"  {name:13} {m['cyc']:8} cyc (baseline {b['cyc']:8}, {d:+d}, {pct:+.1f} %, tol {tol})"
+        tol = tolerance(b, cls)
+        line = f"  {name:13} {m['cyc']:8} cyc (baseline {b['cyc']:8}, {d:+d}, {pct:+.1f} %, tol {tol}, {cls}) {zw}"
         if d > tol:
-            errs.append(f"{name}: slower than the baseline: {m['cyc']} cyc vs {b['cyc']} (+{d}, {pct:+.1f} %, tolerance {tol})")
+            errs.append(f"{name}: slower than the baseline: {m['cyc']} cyc vs {b['cyc']} (+{d}, {pct:+.1f} %, tolerance {tol}, "
+                        f"{cls})")
             line += "  SLOWER"
         elif -d > tol:
             notes.append(f"{name}: faster than the baseline by {-d} cyc ({pct:+.1f} %): refresh with `make perf-baseline`")
@@ -174,16 +211,18 @@ def compare(baseline, runs):
     return errs, notes, info
 
 
-def make_baseline(runs, version, today=None):
-    """A seeded baseline dict from parsed runs (per-check minimum, tolerance from the observed spread)."""
+def make_baseline(runs, version, today=None, prev=None):
+    """A seeded baseline dict from parsed runs (per-check minimum, tolerance from the observed spread). The `classes` map
+    is carried over from `prev` (the baseline it replaces): it is set by hand, from the profile."""
     merged = merge_runs(runs)
+    classes = dict((prev or {}).get("classes", {}))
     checks = {}
     for name, m in merged.items():
         if m["status"] != "PASS" or m["cyc"] is None:
             continue
         spread = (m["cyc_max"] or m["cyc"]) - m["cyc"]
         e = {"cyc": m["cyc"], "zw": m["zw"], "zw_n": m["zw_n"]}
-        floor = tolerance({"cyc": m["cyc"]})
+        floor = tolerance({"cyc": m["cyc"]}, classes.get(name, DEFAULT_CLASS))
         if 2 * spread > floor:
             e["tol"] = 2 * spread
         checks[name] = e
@@ -191,9 +230,12 @@ def make_baseline(runs, version, today=None):
     return {"status": "seeded", "version": version, "hot": first["hot"], "runs": len(runs),
             "taken": (today or datetime.date.today()).isoformat(),
             "tolerance_default": {"pct": PCT, "min_cycles": MIN_CYCLES},
-            "note": "per-check minimum cycles of the default build; entries with `tol` override the default tolerance "
-                    "(twice the spread seen over the runs). Refresh: make perf-baseline (needs the K2 on this build).",
-            "checks": checks}
+            "tolerance_deadline": {"pct": DEADLINE_PCT, "min_cycles": DEADLINE_MIN_CYCLES},
+            "note": "per-check minimum cycles of the default build; `classes` (deadline, hot, canary, cold) sets how each "
+                    "check is judged (tools/perf_gate.py, docs/dev/MATH_SELFTEST.md), is set by hand and survives a refresh; "
+                    "entries with `tol` override the class tolerance (twice the spread seen over the runs). Refresh: make "
+                    "perf-baseline (needs the K2 on this build).",
+            "classes": classes, "checks": checks}
 
 
 UNSEEDED = {"status": "unseeded", "version": None, "hot": None, "checks": {},
@@ -383,9 +425,12 @@ def perf_baseline(built_version=None, baseline_path=BASELINE, say=print, runner=
         raise PerfError(f"runs {bad} did not PASS: not taking a baseline from a failing selftest")
     if any(r["fw"] != first["fw"] for r in runs):
         raise PerfError("the version changed between runs (the K2 rebooted or was reflashed)")
-    b = make_baseline(runs, first["fw"])
+    b = make_baseline(runs, first["fw"], prev=load_baseline(baseline_path))
     Path(baseline_path).write_text(json.dumps(b, indent=2) + "\n")
     say(f"  baseline written: {len(b['checks'])} checks from {first['fw']} ({len(runs)} runs, minimum)")
+    unclassed = sorted(n for n in b["checks"] if b["classes"].get(n) not in CLASSES)
+    if unclassed:
+        say(f"  NOTICE no class (judged as {DEFAULT_CLASS}): {', '.join(unclassed)}; set `class` in {baseline_path}")
     return b
 
 
