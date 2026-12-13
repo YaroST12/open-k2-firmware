@@ -253,7 +253,7 @@ void SharePage::paint_info() {
     qrview::draw_line_in(a, y, link_ ? caption(text, shown_caption()) : K2_P("K2 data code"));
     y += kPitch;
     const qrshare::records::LeftOut &l = r_.left_out();
-    if (l.any()) qrview::draw_line_in(a, 16 + 4 * kPitch, left_note(l.deep, l.steps).data());   // a fixed row, under the hint's
+    if (l.any()) qrview::draw_line_in(a, 16 + 4 * kPitch, left_note(l.deep, l.steps, l.busy).data());   // a fixed row, under the hint's
     if (n_ > 0) {
         fmt::format(text, K2_P("QR version %d, %d px modules"), version(), look_.px);
         qrview::draw_line_in(a, y, text);

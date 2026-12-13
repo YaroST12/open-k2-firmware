@@ -3549,7 +3549,7 @@ void ChargerTestPage::share_card() {
     const char *const title = s_.card_name_[0] ? s_.card_name_ : "Card";
     if (scratch::held()) {   // no Deep block nor steps without the arena: the plain card, as before
         K2LOG("[SHARE] card without its Deep block and steps: scratch held by %s\n", scratch::owner() ? scratch::owner() : "?");
-        ctx_.ui->open_share(qrshare::Type::Card, qrshare::kSchemaCard, title, len, ctx_.now);
+        ctx_.ui->open_share_busy(qrshare::Type::Card, qrshare::kSchemaCard, title, len, ctx_.now);
         return;
     }
     {   // one lease: the Deep block (at kExtOff) and the steps blob (arena start), read only by stage_share()

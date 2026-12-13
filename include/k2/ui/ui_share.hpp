@@ -89,6 +89,8 @@ public:
     unsigned link_parts() const { return parts_ != 0 ? qrshare::link::link_parts(type_, len_) : 0; }
     // What the v2 card packing left out for room (stage(); none for any other record): logged and shown on the share screen.
     const qrshare::records::LeftOut& left_out() const { return left_; }
+    // After stage(): the opener could not read the Deep block and steps (scratch held), so the card went without them.
+    void mark_busy() { left_.deep = left_.steps = left_.busy = true; }
 
 private:
     std::uint8_t* data() { return lent_ ? lent_ : rec_.data(); }
@@ -149,9 +151,10 @@ public:
         return deep && steps ? "Scan: results w/o Deep, steps" : deep ? "Scan: results w/o Deep data" : "Scan: results w/o steps";
         // k2-plain-end
     }
-    static constexpr std::string_view left_note(bool deep, bool steps) {
+    static constexpr std::string_view left_note(bool deep, bool steps, bool busy = false) {
         // k2-plain-begin: string_view note
-        return deep && steps ? "Deep data, steps left out. Too big" : deep ? "Deep data left out. Too big" : "Steps left out. Too big";
+        return busy ? "Deep data and steps left out. Busy"
+             : deep && steps ? "Deep data, steps left out. Too big" : deep ? "Deep data left out. Too big" : "Steps left out. Too big";
         // k2-plain-end
     }
 
@@ -225,7 +228,7 @@ static_assert(SharePage::left_caption(true, true).size() <= 37 && SharePage::lef
                   SharePage::left_caption(false, true).size() <= 37 && SharePage::left_caption(true, true).starts_with(SharePage::kScanPrefix),
               "a left-out caption fits the 224 px line and reads like a link caption");
 static_assert(SharePage::left_note(true, true).size() <= 37 && SharePage::left_note(true, false).size() <= 37 &&
-                  SharePage::left_note(false, true).size() <= 37,
+                  SharePage::left_note(false, true).size() <= 37 && SharePage::left_note(true, true, true).size() <= 37,
               "a left-out note fits one text-view line");
 
 // A two-part link's codes are at most version 20, where the "Scan 1 of 2: ..." caption still fits under the box.

@@ -1235,6 +1235,53 @@ static void test_left_out_caption(uint8_t rotation) {
     g_stub = old;
 }
 
+// The Cards share with the scratch arena held (another holder mid-work): the plain card goes out, and the screen says it went
+// without its Deep block and steps ("Scan: results w/o Deep, steps"; long OK "Deep data and steps left out. Busy").
+static void test_cards_opener_busy() {
+    const auto old = g_stub;
+    g_stub = {};
+    stub_cards_reset();
+    rc::Card c;
+    c.id = {0x1A2B3C4D, 0x0B05, 0x1234};
+    c.num_pdos = 5; c.spec_rev = 2; c.boots = 4; c.fw = 0x0FF2C610; c.uptime_s = 300;
+    c.level = charger_test::Level::Deep;
+    c.group[0] = {rc::GV::Pass, 20000, 0, 0};
+    rc::set_name(c, "Anker 735");
+    CHECK_EQ(int(rc::hw::put(c)), int(rc::Err::Ok));
+    static Ui ui;
+    ui.init(1000); ui.tick(1000);
+    ui.goto_page(uint8_t(Page::Lines), 1050);
+    ui.push_menu(Menu::Cards, 1100);
+    ui.tick(1150);
+    ui.on_button(Button::Ok, ButtonEvent::Short, 1300);      // the card
+    ui.tick(1350);
+    static unsigned refused = 0;
+    refused = 0;
+    scratch::set_violation_handler([](const scratch::Violation&) { refused++; });   // the share's own paint lease is granted anyway
+    scratch::acquire("test.busy");
+    ui.on_button(Button::Ok, ButtonEvent::Long, 1400);       // Share while the arena is held
+    scratch::release();
+    scratch::set_violation_handler(nullptr);
+    for (uint32_t ts = 1402; ui.painting(); ts += 2) ui.tick(ts);
+    CHECK(ui.menu() == Menu::Share);
+    const qs::records::LeftOut& lo = ui.share_rec().left_out();
+    CHECK(lo.busy && lo.deep && lo.steps);
+    CHECK(ui.share().link());
+    ui.repaint(1500);   // the first paint ran beside the test's lease: draw it clean
+    for (uint32_t ts = 1502; ui.painting(); ts += 2) ui.tick(ts);
+    CHECK(ui.share().caption_shown());
+    check_panel_line(ui.share().plan().y0 + ui.share().plan().box + 2, "Scan: results w/o Deep, steps");
+    dump_panel("k2_share_left_busy");
+    ui.on_button(Button::Ok, ButtonEvent::Long, 1600);
+    CHECK(ui.share().info());
+    check_panel_line(16 + 4 * (qrview::kLineH + 4), "Deep data and steps left out. Busy");
+    dump_panel("k2_share_left_busy_info");
+    ui.on_button(Button::Ok, ButtonEvent::Long, 1700);
+    ui.on_button(Button::Back, ButtonEvent::Short, 1800);
+    ui.on_button(Button::Back, ButtonEvent::Short, 1900);
+    g_stub = old;
+}
+
 // ---- the two-part link --------------------------------------------------------------------------------------------------------
 
 // The record of a row of tests/fixtures/qrlink_parts.tsv (test_qrshare_link writes it from the firmware's encoder): a real version
@@ -1435,6 +1482,7 @@ int main() {
     test_one_part_and_refusals();
     test_emarker_opener();
     test_cards_opener();
+    test_cards_opener_busy();
     test_pd_opener();
     test_charger_results_opener();
     test_log_opener();

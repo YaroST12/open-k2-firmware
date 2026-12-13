@@ -120,6 +120,7 @@ bool valid_v1(Type type, std::span<const std::uint8_t> rec);
 struct LeftOut {
     bool deep = false;
     bool steps = false;
+    bool busy = false;   // left out because the scratch arena was held (the opener could not read them), not for room
     std::uint16_t card_no = 0;
     std::uint16_t deep_need_bits = 0, steps_need_bits = 0, cap_bits = 0;
     bool any() const { return deep || steps; }
