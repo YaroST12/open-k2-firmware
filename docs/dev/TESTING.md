@@ -10,7 +10,7 @@ size check against `tools/size_baseline.txt`. Rules for writing host tests are i
 `tests/test_world_replay.cpp` runs the real main loop (`src/core/main_loop.cpp`), the real FUSB302 and
 power-monitor drivers and the whole UI against a modelled world (`tests/world_sim.{h,cpp}`) on a virtual clock. A
 repaint costs the time it costs on the K2, so a frame that arrives during a long Home repaint is lost here as it
-was on the bench. Structure: [ARCHITECTURE.md](../architecture/ARCHITECTURE.md) "World replay (host)".
+was on the bench. Its parts are under "Structure" below.
 
 It has two modes:
 
@@ -20,6 +20,26 @@ It has two modes:
   Source_Capabilities decoded, and the `[LINK]` verdict token.
 - **Reboot.** The K2 lives on a modelled charger's VBUS. It dies below brown-out, boots cold through the real boot
   path, and the charger serves VBUS only to a valid Rd (see "Reboot world" below).
+
+### Structure
+
+| Part | What it is | Where |
+| :--- | :--- | :--- |
+| Firmware under test | the real `mainloop::pass()` and LCD idle hook, `bootmode::decide`, `bootpd::early/late`, `rdcomeback`, the FUSB302 and power-monitor drivers, the whole UI, the fs volume | `src/core/main_loop.cpp`, `src/core/boot_pd.cpp`, `src/core/rd_comeback.cpp`, `src/drivers/fusb302.cpp`, ... |
+| The world | chips and nets, never firmware: a FUSB302 register file with a routed RX FIFO and TX, an INA226, the ADC nets, VBUS, the CC levels, a virtual nanosecond clock with per-call costs | `tests/world_sim.{h,cpp}` |
+| LCD cost | wire time per pixel plus a calibrated CPU share, with the real idle hook inside the paint | `tests/fake_lcd.{h,cpp}` (`LcdTiming`) |
+| Scenarios | a bench recording turned into the world the K2 sat in (VBUS, Rp levels, ADC, every PD frame) with per-episode expectations | `tools/trace2scenario.py` → `tests/scenarios/*.scn` |
+| Driver | one forked process per run (scenario × episode × page × loop phase); the reboot cases fork one process per firmware life | `tests/test_world_replay.cpp` |
+
+Build: the world objects are compiled with `-DK2_HOST_PINS -DK2_WORLD_STUBS` and come first on the link line;
+`tests/ui_stubs.cpp` leaves out its clock, FUSB302, power, ADC and Rd-comeback stand-ins under `K2_WORLD_STUBS`.
+What a power loss keeps is modelled as the hardware keeps it: the flash volume and the backup registers (session record
+and pin mark, up to a hold time per scenario; the host world supplies `session::init` / `backup_alive` over the same
+record) survive a dark; SRAM does not (the `.noinit` probe reads back as garbage; hardware: 0 of 32 words after a 0.5 s power cut, 2026-12-12). The Rd marker's voucher
+(`session::backup_alive`) is thus decided by the firmware itself, see "Reboot world" below.
+The world must stay a model of hardware: any firmware logic the test needs is called, never copied. When a test needs a
+firmware sequence that only exists inline in `main.cpp`, move it behind a function both call (as `main_loop` and
+`boot_pd` were).
 
 ### Running it
 

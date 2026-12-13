@@ -697,7 +697,7 @@ Open defects, newest first. A row leaves this list when its fix is merged and se
   **Hardware 1.0.0-606-d3bc07ea (CUKTECH USB-A, cutting): passes.** `[BB] skipped=12..19 last=2-3ms max=3ms`; Home
   PD-service gap max 87 ms -> 8 ms, gaps over 10 ms 8 -> 0 (`runs/loop-survey/v1.0-606-gd3bc07ea/`). (2) The
   space: open, decision pending. A 256 B inline card file does not solve it (64 inline cards still take 54-74 blocks
-  after re-tests, the metadata pairs split); the caps sum to 215 of 90 blocks (docs/architecture/ARCHITECTURE.md "Volume budget",
+  after re-tests, the metadata pairs split); the caps sum to 215 of 90 blocks (docs/architecture/STORAGE.md "Volume budget",
   `tests/test_volume_budget.cpp`). Options: several cards per file, or lower caps. Also fixed there: v8/v9 card files
   (212/228 B) were not listed (b4c391fc); `cards list` may show more cards after the update. **That fix has a
   regression on 1.0.0-606:** 69 card files, and the index takes the first 64 in name order, so five of the newest cards

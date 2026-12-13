@@ -1193,7 +1193,7 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
 "use strict";
 // Open-K2 remote protocol for the WebHID dashboard: plain JS, no dependencies, no DOM.
 // Mirrors tools/k2_remote.py (the reference); layouts are in include/k2/core/remote_proto.hpp and
-// docs/architecture/ARCHITECTURE.md. tools/web/k2.html embeds this file verbatim in <script id="k2proto">
+// docs/architecture/REMOTE.md. tools/web/k2.html embeds this file verbatim in <script id="k2proto">
 // (`make web-sync` refreshes it); tests/test_k2proto.mjs loads it under Node.
 var K2Proto = (function () {
   var FRAME_SIZE = 64, REQ_HEADER = 5, RSP_HEADER = 6;

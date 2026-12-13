@@ -708,7 +708,7 @@ listed that the before / after lists do not show, or a "cable limit" skip on a c
 
 ### T21 Charger test: reboot-resume journal
 
-Purpose: a handover or PD reset can cut VBUS and reboot a K2 that is powered from VBUS. The run is journaled on the littlefs volume (/jr, CRC-framed record files, see docs/architecture/ARCHITECTURE.md) and offered for resume after boot.
+Purpose: a handover or PD reset can cut VBUS and reboot a K2 that is powered from VBUS. The run is journaled on the littlefs volume (/jr, CRC-framed record files, see docs/architecture/STORAGE.md) and offered for resume after boot.
 
 Setup: Baseus EnerCore CJ21 (PD 3.0, QC 3.0, AFC, FCP, PPS; no SCP, so expect SCP skip/fail), K2 self-powered from the charger side (no separate supply), USB HID on, `python3 tools/k2_remote.py` for `charger-test results` / `screenshot` (screenshots are refused while the run sends PD messages: take them on the Resume screen or after the run; `charger-test view` reads the screen meanwhile).
 
@@ -771,7 +771,7 @@ Never run `k2_remote fault`, never drive CC or D+/D- by hand, and stop and inves
 
 ### T22 Charger report card (save and delta)
 
-Purpose: every finished charger-test run is saved to the littlefs volume (/cards/<fingerprint>.card, newest card per charger, at most 64 chargers; see docs/architecture/ARCHITECTURE.md). Built on the host only; the Tools page and remote commands are not implemented yet.
+Purpose: every finished charger-test run is saved to the littlefs volume (/cards/<fingerprint>.card, newest card per charger, at most 64 chargers; see docs/architecture/STORAGE.md). Built on the host only; the Tools page and remote commands are not implemented yet.
 
 Setup: a PD charger (CJ21), USB HID on, log via `k2_remote.py`.
 

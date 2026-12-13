@@ -290,7 +290,7 @@ What the host pictures cannot show: LCD timing and SPI glitches, real readings, 
 - **Buttons**: PB14 BACK, PA14 MINUS, PA9 OK, PA13 PLUS. The pin map is `include/k2/drivers/pins.hpp`.
 - **Buses**: FUSB302 on PB10/PB11, power monitor (INA226 on this unit) on PB8/PB9, both bit-banged I2C.
 - **Debugging**: no debugger (SWJ is off, its pins are buttons and LCD lines). The channels are USB log lines (`[TAG] ...`), the Black Box and the screen.
-- **Flash**: `0x08000000..0x08003800` is the bootloader and is never written. The app is linked at `0x08003800`; the layout rules and the writable regions are in `docs/architecture/ARCHITECTURE.md` (code: `include/k2/drivers/flash_map.hpp`).
+- **Flash**: `0x08000000..0x08003800` is the bootloader and is never written. The app is linked at `0x08003800`; the layout rules and the writable regions are in `docs/architecture/STORAGE.md` (code: `include/k2/drivers/flash_map.hpp`).
 
 ---
 
@@ -442,7 +442,7 @@ and the curves the K2 stored.
   their pages; PD Stress and Loop probe are not on the web yet and say so.
 - **Linux**: WebHID needs a udev rule for the hidraw node (`SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0716", MODE="0666"`), WebUSB one for the USB node (`SUBSYSTEM=="usb", ATTR{idVendor}=="0716", ATTR{idProduct}=="5060", TAG+="uaccess"`). Only one program can hold the K2: close `k2_remote.py` and the flasher first.
 
-Details: `docs/architecture/ARCHITECTURE.md`, section "WebHID dashboard".
+Details: `docs/architecture/REMOTE.md`, section "WebHID dashboard".
 
 ### WebHID flasher (GitHub Pages)
 

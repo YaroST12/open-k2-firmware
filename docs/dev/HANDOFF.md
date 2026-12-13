@@ -23,7 +23,7 @@ flash map, USB modes, PD driver model: [`ARCHITECTURE.md`](../architecture/ARCHI
 
 Flash layout: the bootloader owns `0x08000000..0x08003800`; the application is linked at `0x08003800`
 (vector table), with the layout markers in `link.ld`. The writable regions and the read-only device storage are in
-`include/k2/drivers/flash_map.hpp` and `docs/architecture/ARCHITECTURE.md` ("Flash map").
+`include/k2/drivers/flash_map.hpp` and `docs/architecture/STORAGE.md` ("Flash map").
 
 ## First contact with a new K2 (read before the first flash)
 

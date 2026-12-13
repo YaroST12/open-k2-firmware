@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Append-only ring log on raw flash sectors: the store of the report cards and the Black Box captures (docs/architecture/ARCHITECTURE.md
+// Append-only ring log on raw flash sectors: the store of the report cards and the Black Box captures (docs/architecture/STORAGE.md
 // "Ring logs"). Pure logic over a three-call seam (Io: memory-mapped view, half-word program, sector erase), so the host
 // tests run it on a RAM image that can lose power at any call (tests/test_ringlog.cpp); the real seam is the guarded
 // k2::flash store API.

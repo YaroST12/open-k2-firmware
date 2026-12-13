@@ -264,7 +264,7 @@ void test_bad_crc_is_counted() {
     CHECK_EQ(st.records, 29u);
 }
 
-// What saves cost at the stores' caps (printed for docs/architecture/ARCHITECTURE.md "Volume budget"); the worst stays under ~280 ms.
+// What saves cost at the stores' caps (printed for docs/architecture/STORAGE.md "Volume budget"); the worst stays under ~280 ms.
 struct Worst { double ms = 0; const char* what = ""; double move = 0; };
 void cost_case(const char* store, unsigned cap, std::size_t len, Worst& w) {
     Vol v;

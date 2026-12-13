@@ -5,8 +5,8 @@
 1. Every "docs/<path>" written in a tracked text file names a tracked file or directory.
    A path that goes on with "-", "<", "{", "*" or "$" is a pattern and is skipped.
 2. Every relative Markdown link in a tracked .md file resolves to a tracked file or directory.
-3. A doc path followed by a quoted heading ("docs/X.md \"World replay\"", or a **bold** item title) or a section number
-   ("docs/X.md 9.2", "docs/X.md section 9") names a heading that X.md has.
+3. A doc path followed by a quoted heading ("docs/<doc>.md \"World replay\"", or a **bold** item title) or a section number
+   ("docs/<doc>.md 9.2", "docs/<doc>.md section 9") names a heading that X.md has.
 Exit 1 with one line per dead reference."""
 import os, re, subprocess, sys
 

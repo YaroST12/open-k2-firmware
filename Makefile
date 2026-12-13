@@ -24,7 +24,7 @@ endif
 endif
 
 # One firmware image serves every USB link mode (off, HID, WebUSB, HID+WebUSB); the mode is the stored USB link
-# setting, chosen at boot (see docs/architecture/ARCHITECTURE.md).
+# setting, chosen at boot (see docs/architecture/REMOTE.md).
 #
 # K2_NET=1 adds the network function (HID+Net: lwIP, TinyUSB's CDC-NCM class, the DHCP and HTTP servers and the web
 # dashboard of tools/web). It is OFF by default: its RAM overlay (link.ld .mode_net) is the largest member of the

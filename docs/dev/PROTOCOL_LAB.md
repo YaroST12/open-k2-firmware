@@ -19,7 +19,7 @@ Status: built and host-tested, NOT yet verified on hardware.
 - Lab commands (not `fc trigger`) abort at 12 V VBUS and drop the lines; the INA ceiling applies as for `dp`/`dm`.
 - A session drop (port closed, USB lost) sends `fc reset` and releases D+/D- to HiZ.
 - The shell (and so `tools/proto_lab.py`) never arms the HID dead-man lease: only a HID/HTTP command accepted by the
-  dispatcher does (`pd request` / `pd attach` / `fc trigger` above 5 V, `fc scan`; see docs/architecture/ARCHITECTURE.md, LEASE 0x4C).
+  dispatcher does (`pd request` / `pd attach` / `fc trigger` above 5 V, `fc scan`; see docs/architecture/REMOTE.md, LEASE 0x4C).
   A lab session that also holds a voltage armed through `k2_remote.py` must keep talking over HID (`--hold`) or the K2
   stops after the lease (30 s by default); closing the shell port releases only what the shell started and neither
   stops the lease nor a charger test.

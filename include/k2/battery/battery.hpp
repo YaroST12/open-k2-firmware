@@ -214,7 +214,7 @@ static_assert(std::is_trivially_copyable_v<Recorder>);
 // ---- the stored runs: /bt/<id>.rec, the newest kKeep kept ---------------------------------------------------------------
 // Inline files (250 B each) in their own directory: its pair (2 blocks) takes the progress saves, so the root (the superblock
 // pair, which littlefs never relocates) stays quiet and the /bt pair is levelled every block_cycles erases
-// (tests/test_volume_budget.cpp, docs/architecture/ARCHITECTURE.md).
+// (tests/test_volume_budget.cpp, docs/architecture/STORAGE.md).
 namespace store {
 inline constexpr const char *kDir = "/bt";
 inline constexpr int kKeep = 3;
