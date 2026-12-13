@@ -365,9 +365,12 @@ void begin(Context& ctx) {
     k2::transcap::poll();                       // transition capture: one VBUS/CC sample when due (no-op unless armed)
 
     const uint32_t now = k2::systick::millis();
-    if (now != g_st.last_ms) {                     // PD service once per millisecond
-        g_st.last_ms = now;
-        k2::loopstat::stats.service.note(now);
+    const bool tick_due = (now != g_st.last_ms);
+    if (tick_due || k2::fusb302::irq_pending()) {      // PD service once per ms, or at once on INT_N wake
+        if (tick_due) {
+            g_st.last_ms = now;
+            k2::loopstat::stats.service.note(now);
+        }
         mark(Stage::Service);
         k2::fusb302::service();
     }

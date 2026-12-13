@@ -1141,6 +1141,22 @@ K2_HOT void active_tick() {
     }
 }
 
+K2_HOT inline bool int_n_asserted() {
+#ifdef K2_HOST_PINS
+    return true;   // host tests drive RX FIFO directly without toggling PB12
+#else
+    return !pins::fusb_int.read();
+#endif
+}
+
+K2_HOT bool irq_pending() {
+#ifdef K2_HOST_PINS
+    return g_st.irq;
+#else
+    return g_st.irq || !pins::fusb_int.read();
+#endif
+}
+
 K2_HOT void on_int_n() {
     g_st.rxstamp.edge(systick::micros());   // ISR-safe, one timestamp: all the ISR adds (the budget is checked in the gate's stack report)
     g_st.irq = true;
@@ -1304,98 +1320,119 @@ K2_HOT void service() {
     // Legacy-only: a source that kept announcing during its give-up cycle refilled the caps; once it has
     // been quiet they are stale and would make the inline guard refuse every legacy trigger (PdContract).
     if (g_st.legacy_only && g_st.engine.caps.valid && pd_quiet_ms() >= link::kCapsStaleMs) g_st.engine.reset_source();
-    // INT_N (or the 1 ms fallback) brings us here. Drain while the chip signalled again during the
-    // pass or the RX FIFO was not empty; bounded so a stuck line cannot starve the main loop.
-    for (int pass = 0; pass < 8; pass++) {
-        g_st.irq = false;  // cleared first: an edge during this pass sets it again
-        std::uint8_t ia = 0;  // a hard reset from the source shows up here, or was latched by an earlier clear_irqs() / transmit() read
-        bool hard_reset = false;
-        if (g_st.active_cc != 0) {
-            if (rd_ia(ia) && (ia & kIntHardRst)) { hard_reset = true; pdtrace::irq(ia, 0, 0); }
-            if (g_st.hr_latched) hard_reset = true;
-        }
-        g_st.hr_latched = false;
-        if (hard_reset) {
-            pdtrace::reset(pdtrace::ResetKind::HardRx);
-            K2LOG("[PD] t=%u Hard reset received from the source\n", unsigned(systick::millis()));
-            g_st.prep.abort();
-            vconn_force_off(pd::VconnWhy::Abort);   // a hard reset ends the VCONN role (the source drops VBUS and every role)
-            wr(kReset, kPdReset);
-            flush_fifos();
-            g_st.msg_id = 0;
-            g_st.new_source = true;
-            if (!inline_now()) g_st.detach.hard_reset(systick::millis());   // the source resets our link: its VBUS gap is no detach
-            sink().on_hard_reset_rx(systick::millis());
-            sync_role();
+    // INT_N (EXTI12 falling edge or pin low) triggers an immediate drain; when quiet, poll every
+    // kRxFallbackPollMs (8 ms, well inside tSenderResponse ~24-30 ms) so an unmasked edge is never missed.
+    constexpr std::uint32_t kRxFallbackPollMs = 8;
+    const std::uint32_t svc_now = systick::millis();
+    const bool poll_due = g_st.irq ||
+                          int_n_asserted() ||
+                          g_st.rx_held.valid ||
+                          g_st.hr_latched ||
+                          g_st.rx_wait_on ||
+                          vconn_switch_on() ||
+                          g_st.bus_guard.stepped ||
+                          g_st.bus_guard.streak != 0 ||
+                          static_cast<std::uint32_t>(svc_now - g_st.last_rx_poll_ms) >= kRxFallbackPollMs;
+    if (poll_due) {
+        g_st.last_rx_poll_ms = svc_now;
+        for (int pass = 0; pass < 8; pass++) {
+            g_st.irq = false;  // cleared first: an edge during this pass sets it again
+            std::uint8_t ia = 0;  // a hard reset from the source shows up here, or was latched by an earlier clear_irqs() / transmit() read
+            bool hard_reset = false;
+            if (g_st.active_cc != 0) {
+                if (rd_ia(ia) && (ia & kIntHardRst)) { hard_reset = true; pdtrace::irq(ia, 0, 0); }
+                if (g_st.hr_latched) hard_reset = true;
+            }
+            g_st.hr_latched = false;
+            if (hard_reset) {
+                pdtrace::reset(pdtrace::ResetKind::HardRx);
+                K2LOG("[PD] t=%u Hard reset received from the source\n", unsigned(systick::millis()));
+                g_st.prep.abort();
+                vconn_force_off(pd::VconnWhy::Abort);   // a hard reset ends the VCONN role (the source drops VBUS and every role)
+                wr(kReset, kPdReset);
+                flush_fifos();
+                g_st.msg_id = 0;
+                g_st.new_source = true;
+                if (!inline_now()) g_st.detach.hard_reset(systick::millis());   // the source resets our link: its VBUS gap is no detach
+                sink().on_hard_reset_rx(systick::millis());
+                sync_role();
 #if K2_HOST_REPORT
-            if (g_st.lh) {   // the host's Hard Reset: both ends are back to their default roles (UFP)
-                g_st.lh_dfp = false;
-                write_sw1();
-                g_st.lh->on_hard_reset(systick::millis());
-            }
+                if (g_st.lh) {   // the host's Hard Reset: both ends are back to their default roles (UFP)
+                    g_st.lh_dfp = false;
+                    write_sw1();
+                    g_st.lh->on_hard_reset(systick::millis());
+                }
 #endif
-            ident().abort(pd::IdWhy::HardReset);
-            probe().abort(pd::IdOut::Reset);
-            reread().on_link_reset();   // an attach still waiting for its contract goes on: the sink re-requests after a hard reset
-            iq().on_hard_reset(systick::millis());   // the charger's or the device's: a run sniffs the renegotiation and goes on
+                ident().abort(pd::IdWhy::HardReset);
+                probe().abort(pd::IdOut::Reset);
+                reread().on_link_reset();   // an attach still waiting for its contract goes on: the sink re-requests after a hard reset
+                iq().on_hard_reset(systick::millis());   // the charger's or the device's: a run sniffs the renegotiation and goes on
 #if K2_PDLIMIT
-            if (g_st.lim_on) lim().on_hard_reset(systick::millis());
+                if (g_st.lim_on) lim().on_hard_reset(systick::millis());
 #endif
-        }
-
-        g_st.rx_nonempty = false;
-        bool deferred = false;   // a frame is still arriving: its INT_N edge (CRC good) or the next poll brings the next look
-        bool rx_failed = false;  // I2C NACK on STATUS1/FIFO: do not treat as non-empty, poison quiet_since, trace poll_gap, or spin passes
-        for (int pkt = 0; pkt < 4; pkt++) {
-            // A frame transmit() took out of the FIFO comes first (rx_ack_peek), then the FIFO.
-            const bool held = g_st.rx_held.valid;
-            std::array<std::uint8_t, 3> pre;  // token, PD header
-            std::array<std::uint8_t, 36> body;  // data objects + 4 CRC bytes
-            const Rx rx = held ? Rx::Ok : rx_take(pre, body);
-            if (rx == Rx::Fail) { rx_failed = true; break; }
-            // The streak is the RX look's own (STATUS1, then the FIFO): a good read of another register does not end it.
-            if (!held && g_st.bus_guard.ok()) bus_fast_again();
-            if (rx == Rx::Empty) break;
-            g_st.rx_nonempty = true;
-            g_st.last_rx_ms = systick::millis();
-            if (rx == Rx::Wait) { deferred = true; break; }
-            std::uint32_t edge_us = 0;
-            if (pkt == 0) {
-                if (g_st.rxstamp.take(edge_us) && rx == Rx::Ok) pdtrace::stamp_rx(edge_us);   // the INT_N edge, not this read (a dropped frame spends it)
-                pdtrace::poll_gap();
-            }
-            if (rx != Rx::Ok) break;   // dropped with the FIFO (rx_take traced it)
-            if (held) {
-                pre = g_st.rx_held.pre;
-                body = g_st.rx_held.body;
-                g_st.rx_held.valid = false;
-            }
-            const std::uint16_t header = pre[1] | (pre[2] << 8);
-            const unsigned num_do = (header >> 12) & 7;
-
-            pdtrace::rx(pre[0], header, {body.data(), num_do * 4 + 4});
-            if (num_do == 0 && !(header & 0x8000) && (header & 0x1F) == pd::kCtlSoftReset) pdtrace::reset(pdtrace::ResetKind::SoftRx);
-            clear_irqs();
-            // A Hard Reset caught by that read: this frame is the old link's (the Baseus sent it after a caps nobody
-            // answered in time). Drop it; the next pass resets the engine and the FIFO.
-            if (g_st.hr_latched) break;
-            // Lab listen attach: the frame is in the trace; nothing acknowledges, answers or queues it (a PD frame still counts as the
-            // source's traffic, so the Rd seek and the dark-attach rule leave the line alone).
-            if (g_st.listen.running()) {
-                g_st.listen.frame();
-                g_st.pd_traffic = true;
-                continue;
             }
 
-            sink().set_stamp_us(edge_us);   // consumed by the sink's on_message if this frame reaches it
-            handle_frame(sop_from_token(pre[0]), header, {body.data(), num_do * 4});
-            sink().set_stamp_us(0);
+            g_st.rx_nonempty = false;
+            bool deferred = false;   // a frame is still arriving: its INT_N edge (CRC good) or the next poll brings the next look
+            bool rx_failed = false;  // I2C NACK on STATUS1/FIFO: do not treat as non-empty, poison quiet_since, trace poll_gap, or spin passes
+            for (int pkt = 0; pkt < 4; pkt++) {
+                // A frame transmit() took out of the FIFO comes first (rx_ack_peek), then the FIFO.
+                const bool held = g_st.rx_held.valid;
+                std::array<std::uint8_t, 3> pre;  // token, PD header
+                std::array<std::uint8_t, 36> body;  // data objects + 4 CRC bytes
+                const Rx rx = held ? Rx::Ok : rx_take(pre, body);
+                if (rx == Rx::Fail) { rx_failed = true; break; }
+                // The streak is the RX look's own (STATUS1, then the FIFO): a good read of another register does not end it.
+                if (!held && g_st.bus_guard.ok()) bus_fast_again();
+                if (rx == Rx::Empty) break;
+                g_st.rx_nonempty = true;
+                g_st.last_rx_ms = systick::millis();
+                if (rx == Rx::Wait) { deferred = true; break; }
+                std::uint32_t edge_us = 0;
+                if (pkt == 0) {
+                    if (g_st.rxstamp.take(edge_us) && rx == Rx::Ok) pdtrace::stamp_rx(edge_us);   // the INT_N edge, not this read (a dropped frame spends it)
+                    pdtrace::poll_gap();
+                }
+                if (rx != Rx::Ok) break;   // dropped with the FIFO (rx_take traced it)
+                if (held) {
+                    pre = g_st.rx_held.pre;
+                    body = g_st.rx_held.body;
+                    g_st.rx_held.valid = false;
+                }
+                const std::uint16_t header = pre[1] | (pre[2] << 8);
+                const unsigned num_do = (header >> 12) & 7;
+
+                pdtrace::rx(pre[0], header, {body.data(), num_do * 4 + 4});
+                if (num_do == 0 && !(header & 0x8000) && (header & 0x1F) == pd::kCtlSoftReset) pdtrace::reset(pdtrace::ResetKind::SoftRx);
+                clear_irqs();
+                // A Hard Reset caught by that read: this frame is the old link's (the Baseus sent it after a caps nobody
+                // answered in time). Drop it; the next pass resets the engine and the FIFO.
+                if (g_st.hr_latched) break;
+                // Lab listen attach: the frame is in the trace; nothing acknowledges, answers or queues it (a PD frame still counts as the
+                // source's traffic, so the Rd seek and the dark-attach rule leave the line alone).
+                if (g_st.listen.running()) {
+                    g_st.listen.frame();
+                    g_st.pd_traffic = true;
+                    continue;
+                }
+
+                sink().set_stamp_us(edge_us);   // consumed by the sink's on_message if this frame reaches it
+                handle_frame(sop_from_token(pre[0]), header, {body.data(), num_do * 4});
+                sink().set_stamp_us(0);
+            }
+            if (rx_failed) {
+                if (g_st.bus_guard.fail(systick::millis())) bus_nack_recover();
+                break;
+            }
+#ifndef K2_HOST_PINS
+            // Clear stale INTERRUPT flags (e.g. I_CRC_CHK from an auto-consumed GoodCRC) so INT_N releases high.
+            if (!g_st.rx_nonempty && !hard_reset && !deferred && !pins::fusb_int.read()) {
+                std::uint8_t dummy = 0;
+                rd_int(dummy);
+            }
+#endif
+            if (!g_st.irq && (!g_st.rx_nonempty || deferred)) break;
         }
-        if (rx_failed) {
-            if (g_st.bus_guard.fail(systick::millis())) bus_nack_recover();
-            break;
-        }
-        if (!g_st.irq && (!g_st.rx_nonempty || deferred)) break;
     }
     if (g_st.listen.running()) g_st.tx_allowed = false;   // the choke point stays shut: no sink engine runs, nothing is sent
     else if (g_st.active_cc != 0) active_tick();
