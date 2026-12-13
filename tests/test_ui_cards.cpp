@@ -1796,6 +1796,17 @@ static void test_share_deep_card_with_steps() {
     CHECK_EQ(rec.size() == wn && std::memcmp(rec.data(), want.data(), wn) == 0, true);
     CHECK_EQ(rec.size() == bare_n && std::memcmp(rec.data(), bare.data(), bare_n) == 0, false);   // the block rode along
     for (uint32_t t = 200500; t < 203000; t += 100) ui.tick(t);   // the share view paints (its own lease)
+    ui.on_button(Button::Back, ButtonEvent::Short, 203100);
+    for (uint32_t t = 203200; t < 204000; t += 100) ui.tick(t);
+
+    // The arena held (a stream between two loop passes): the plain card is shared, and a line says what was left out and why.
+    g_stub.log_text.clear();
+    {
+        const scratch::Lease held("test.hold");
+        ui.on_button(Button::Ok, ButtonEvent::Long, 204100);
+    }
+    CHECK_EQ(ui.menu() == Menu::Share, true);
+    CHECK_EQ(g_stub.log_text.find("[SHARE] card without its Deep block and steps: scratch held by test.hold") != std::string::npos, true);
     stub_cards_reset();
 }
 

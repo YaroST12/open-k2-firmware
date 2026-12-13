@@ -1027,6 +1027,8 @@
   "1030": "[TEST] last run not saved: the stage did not clear in %u steps\n",
   "1031": "[TEST] last run saved in %u ms\n",
   "1032": "[TEST] saving last run before the arm\n",
-  "1033": "[CARD] Deep block read refused: no scratch lease held\n"
+  "1033": "[CARD] Deep block read refused: no scratch lease held\n",
+  "1034": "[CARD] Xiaomi section not read: scratch held by %s\n",
+  "1035": "[SHARE] card without its Deep block and steps: scratch held by %s\n"
  }
 }

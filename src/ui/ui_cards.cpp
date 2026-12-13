@@ -11,6 +11,7 @@
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/chargertest/step_label.hpp"
 #include "k2/drivers/fs_flash.hpp"
+#include "k2/core/log.hpp"
 #include "k2/core/scratch.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/ui/spec_row.hpp"
@@ -314,7 +315,10 @@ namespace {
 // The card's Xiaomi section, parsed from its Deep block under a lease of its own (the block lives in the arena at kExtOff);
 // a held arena reads as no section, as the card reads do.
 rc::deep::MiSection read_card_mi(std::uint16_t card_no) {
-    if (scratch::held()) return rc::deep::read_mi({});
+    if (scratch::held()) {
+        K2LOG("[CARD] Xiaomi section not read: scratch held by %s\n", scratch::owner() ? scratch::owner() : "?");
+        return rc::deep::read_mi({});
+    }
     const scratch::Lease lease(K2_P("card.mi"));
     return rc::deep::read_mi(rc::hw::ext(card_no));
 }
@@ -760,6 +764,7 @@ void CardsPage::share_cur() {
     cards_title_text(cur_, title);
     const std::size_t len = qrshare::records::card(cur_, ctx_.ui->share_buffer());
     if (scratch::held()) {   // no Deep block nor steps without the arena: the plain card, as before
+        K2LOG("[SHARE] card without its Deep block and steps: scratch held by %s\n", scratch::owner() ? scratch::owner() : "?");
         ctx_.ui->open_share(qrshare::Type::Card, qrshare::kSchemaCard, title.view(), len, ctx_.now);
         return;
     }

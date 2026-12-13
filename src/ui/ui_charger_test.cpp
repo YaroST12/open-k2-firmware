@@ -3548,6 +3548,7 @@ void ChargerTestPage::share_card() {
     const std::size_t len = qrshare::records::card(card, ctx_.ui->share_buffer());
     const char *const title = s_.card_name_[0] ? s_.card_name_ : "Card";
     if (scratch::held()) {   // no Deep block nor steps without the arena: the plain card, as before
+        K2LOG("[SHARE] card without its Deep block and steps: scratch held by %s\n", scratch::owner() ? scratch::owner() : "?");
         ctx_.ui->open_share(qrshare::Type::Card, qrshare::kSchemaCard, title, len, ctx_.now);
         return;
     }
