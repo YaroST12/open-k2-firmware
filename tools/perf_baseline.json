@@ -1,6 +1,6 @@
 {
   "status": "seeded",
-  "version": "1.4.2-885-c3af2b19",
+  "version": "1.4.2-894-c73e8199",
   "hot": 1,
   "runs": 5,
   "taken": "2026-12-13",
@@ -61,158 +61,185 @@
   },
   "checks": {
     "adc_calc": {
-      "cyc": 31018,
+      "cyc": 31017,
       "zw": 1,
       "zw_n": 1
     },
     "power_calc": {
-      "cyc": 55894,
+      "cyc": 55936,
       "zw": 4,
       "zw_n": 4
     },
     "math_opt": {
-      "cyc": 46215,
+      "cyc": 46544,
       "zw": 1,
       "zw_n": 4
     },
     "one_euro": {
-      "cyc": 23734,
+      "cyc": 23547,
       "zw": 1,
       "zw_n": 1
     },
     "blend565": {
-      "cyc": 24841,
+      "cyc": 25567,
       "zw": 1,
       "zw_n": 1
     },
     "text_aa": {
-      "cyc": 735001,
+      "cyc": 748078,
       "zw": 1,
       "zw_n": 1
     },
     "text_big": {
-      "cyc": 1122291,
+      "cyc": 1147832,
       "zw": 1,
       "zw_n": 1
     },
     "gfx_fill": {
-      "cyc": 757867,
+      "cyc": 763906,
       "zw": 2,
       "zw_n": 2
     },
     "mem_ops": {
-      "cyc": 766297,
+      "cyc": 759280,
       "zw": 4,
       "zw_n": 4
     },
     "fmt_line": {
-      "cyc": 207901,
+      "cyc": 257313,
       "zw": 0,
       "zw_n": 1
     },
     "pd_codec": {
-      "cyc": 102939,
+      "cyc": 104147,
       "zw": 2,
       "zw_n": 3
     },
     "pd_sink": {
-      "cyc": 106248,
+      "cyc": 72221,
       "zw": 3,
       "zw_n": 4
     },
     "qr_encode": {
-      "cyc": 2053207,
+      "cyc": 2057191,
       "zw": 0,
       "zw_n": 1
     },
     "sweep_sum": {
-      "cyc": 70613,
+      "cyc": 70797,
       "zw": 0,
       "zw_n": 1
     },
     "fc_classify": {
-      "cyc": 42711,
+      "cyc": 42894,
       "zw": 1,
       "zw_n": 1
     },
     "ufcs_codec": {
-      "cyc": 23725,
+      "cyc": 23539,
       "zw": 2,
       "zw_n": 2
     },
     "fc_proto": {
-      "cyc": 10740,
+      "cyc": 11954,
       "zw": 1,
       "zw_n": 4
     },
+    "result_rows": {
+      "cyc": 75351,
+      "zw": 1,
+      "zw_n": 1
+    },
     "rd_fast": {
-      "cyc": 42395,
+      "cyc": 42394,
       "zw": 1,
       "zw_n": 1
     },
     "rd_slow": {
-      "cyc": 56889,
+      "cyc": 56888,
       "zw": 0,
       "zw_n": 1
     },
     "tu_fifo": {
-      "cyc": 52724,
+      "cyc": 54077,
       "zw": 2,
       "zw_n": 2
     },
     "systick": {
-      "cyc": 51920,
+      "cyc": 51574,
       "zw": 2,
       "zw_n": 2
     },
     "buttons": {
-      "cyc": 387427,
+      "cyc": 387426,
       "zw": 1,
       "zw_n": 1
     },
     "ina_read": {
-      "cyc": 144128,
+      "cyc": 145348,
       "zw": 1,
       "zw_n": 2,
-      "tol": 4666
+      "tol": 3502
     },
     "adc_poll": {
-      "cyc": 13568,
+      "cyc": 13565,
       "zw": 1,
       "zw_n": 1
     },
     "lfs_read": {
-      "cyc": 46818,
+      "cyc": 47173,
       "zw": 0,
       "zw_n": 1
     },
+    "trace_body": {
+      "cyc": 30628,
+      "zw": 1,
+      "zw_n": 1,
+      "tol": 8716
+    },
+    "fusb_read": {
+      "cyc": 77013,
+      "zw": 1,
+      "zw_n": 1,
+      "tol": 6654
+    },
+    "lcd_paint": {
+      "cyc": 7525688,
+      "zw": 5,
+      "zw_n": 6
+    },
+    "stack_free": {
+      "cyc": 22808,
+      "zw": 1,
+      "zw_n": 1
+    },
     "ws_fast": {
-      "cyc": 42208,
+      "cyc": 42391,
       "zw": 1,
       "zw_n": 1
     },
     "ws_slow": {
-      "cyc": 129155,
+      "cyc": 129338,
       "zw": 0,
       "zw_n": 1
     },
     "ws_b1": {
-      "cyc": 129246,
+      "cyc": 129245,
       "zw": 0,
       "zw_n": 1
     },
     "ws_ram": {
-      "cyc": 117192,
+      "cyc": 117702,
       "zw": 0,
       "zw_n": 1
     },
     "rd_b1": {
-      "cyc": 57286,
+      "cyc": 57101,
       "zw": 0,
       "zw_n": 1
     },
     "rd_ram": {
-      "cyc": 39434,
+      "cyc": 40813,
       "zw": 0,
       "zw_n": 1
     }
