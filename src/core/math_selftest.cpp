@@ -26,6 +26,7 @@
 #include "k2/core/lz.hpp"
 #include "k2/core/scratch.hpp"
 #include "k2/core/version.hpp"
+#include "k2/core/zw_test.hpp"
 #include "k2/drivers/adc_calc.hpp"
 #include "k2/drivers/lcd.hpp"
 #include "k2/drivers/power_calc.hpp"
@@ -73,6 +74,34 @@
 #else
 #define K2_COLD_PROBE
 #define K2_COLD_DATA
+#endif
+
+// The other memories (ws_b1, ws_ram, rd_b1, rd_ram): link.ld puts .ws_probe_b1 right after the zero-wait fill, which always
+// runs on past 0x08040000, so it sits in bank 1 past the window; .ws_ramcode is only the flash copy of a loop the check copies
+// into the scratch arena and runs from SRAM (no .data cost: the image has no RAM to spare).
+#if defined(__arm__)
+#define K2_B1_PROBE [[gnu::section(".ws_probe_b1")]]
+#define K2_B1_DATA [[gnu::section(".ws_probe_b1.data")]]
+#define K2_RAM_CODE [[gnu::section(".ws_ramcode")]]
+extern "C" const std::uint8_t __ws_ramcode_end[];
+#else
+#define K2_B1_PROBE
+#define K2_B1_DATA
+#define K2_RAM_CODE
+#endif
+
+// K2_SELFTEST_COLD=1 (EXTRA_CFLAGS, study builds only): the checks themselves leave the zero-wait window, for images whose hot
+// block cannot take them; the wait-state and data-read canaries below keep their own window sections.
+#if defined(__arm__) && K2_HOT_BLOCK
+#define K2_PROBE_HOT_WS [[gnu::section(".text.hot.selftest_probe_ws")]]
+#define K2_PROBE_HOT_RD [[gnu::section(".text.hot.selftest_probe_rd")]]
+#else
+#define K2_PROBE_HOT_WS
+#define K2_PROBE_HOT_RD
+#endif
+#if defined(K2_SELFTEST_COLD) && K2_SELFTEST_COLD
+#undef K2_HOT
+#define K2_HOT
 #endif
 
 namespace k2::selftest {
@@ -1415,7 +1444,7 @@ constexpr std::array<std::uint8_t, kRdBytes> make_rd_table() {
 K2_HOT_DATA const std::array<std::uint8_t, kRdBytes> kRdHot = make_rd_table();
 K2_COLD_DATA const std::array<std::uint8_t, kRdBytes> kRdCold = make_rd_table();
 
-[[gnu::noinline]] K2_HOT std::uint32_t rd_sum(const std::uint8_t* t, std::uint32_t passes) {
+[[gnu::noinline]] K2_PROBE_HOT_RD std::uint32_t rd_sum(const std::uint8_t* t, std::uint32_t passes) {
     std::uint32_t h = kFnvBasis;
     for (std::uint32_t p = 0; p < passes; ++p)
         for (std::size_t i = 0; i < kRdBytes; ++i) h = (h ^ t[i]) * 16777619u;
@@ -1450,7 +1479,10 @@ K2_HOT bool check_rd_slow(Out& o) {
     return h;
 }
 
-[[gnu::noinline]] K2_HOT std::uint32_t ws_fast_fn(std::uint32_t n) { return ws_body(0xC0FFEEu, n); }
+[[gnu::noinline]] K2_PROBE_HOT_WS std::uint32_t ws_fast_fn(std::uint32_t n) { return ws_body(0xC0FFEEu, n); }
+[[gnu::noipa, gnu::aligned(16)]] K2_B1_PROBE std::uint32_t ws_b1_fn(std::uint32_t n) { return ws_body(0xC0FFEEu, n); }
+// Copied byte for byte into SRAM (literal pool included: the section holds this function alone), so no clone and no call.
+[[gnu::noipa, gnu::aligned(16)]] K2_RAM_CODE std::uint32_t ws_ram_fn(std::uint32_t n) { return ws_body(0xC0FFEEu, n); }
 // Pinned: slow-flash fetch time depends on the address mod 16 (1168 drift = +6.5 %).
 [[gnu::noinline, gnu::aligned(16)]] K2_COLD_PROBE std::uint32_t ws_slow_fn(std::uint32_t n) { return ws_body(0xC0FFEEu, n); }
 
@@ -1478,6 +1510,62 @@ K2_HOT bool check_ws_slow(Out& o) {
     o.crc = ws_slow_fn(keep(4096u));
     touch(o, &ws_slow_fn);
     return placed_ok(false, reinterpret_cast<std::uintptr_t>(&ws_slow_fn));
+}
+
+// Bank 1 past the window: [0x08040000, 0x08080000). Not asserted without the hot block (nothing then places the fill).
+bool in_bank1_slow(std::uintptr_t addr) {
+#if defined(__arm__)
+    return !K2_HOT_BLOCK || (addr >= kZeroWaitEnd && addr < 0x08080000u);
+#else
+    (void)addr;
+    return true;
+#endif
+}
+
+K2_B1_DATA const std::array<std::uint8_t, kRdBytes> kRdB1 = make_rd_table();
+
+K2_HOT bool check_ws_b1(Out& o) {
+    o.crc = ws_b1_fn(keep(4096u));
+    touch(o, &ws_b1_fn);
+    return in_bank1_slow(reinterpret_cast<std::uintptr_t>(&ws_b1_fn));
+}
+
+K2_HOT bool check_rd_b1(Out& o) {
+    o.crc = rd_sum(keep(kRdB1.data()), keep(std::uint32_t{kRdPasses}));
+    touch(o, kRdB1.data());
+    return in_bank1_slow(reinterpret_cast<std::uintptr_t>(kRdB1.data()));
+}
+
+// SRAM: the copy (a few hundred bytes, about 0.3 % of the cycles) is inside the timed call.
+K2_HOT bool check_ws_ram(Out& o) {
+#if defined(__arm__)
+    const std::uintptr_t from = reinterpret_cast<std::uintptr_t>(&ws_ram_fn) & ~std::uintptr_t{1};
+    const std::size_t n = reinterpret_cast<std::uintptr_t>(__ws_ramcode_end) - from;
+    if (n == 0 || n + 16 > scratch::kSize) return false;
+    scratch::Lease lease("selftest");
+    std::uint8_t* const a = scratch::arena();
+    std::uint8_t* const dst = a + ((16u - (reinterpret_cast<std::uintptr_t>(a) & 15u)) & 15u);   // same alignment as in flash
+    std::memcpy(dst, reinterpret_cast<const void*>(from), n);
+    asm volatile("dsb\n isb" ::: "memory");
+    const auto fn = reinterpret_cast<std::uint32_t (*)(std::uint32_t)>(reinterpret_cast<std::uintptr_t>(dst) | 1u);
+    o.crc = fn(keep(4096u));
+    o.top = reinterpret_cast<std::uintptr_t>(dst);   // zw=0: not in flash
+    return true;
+#else
+    o.crc = ws_ram_fn(keep(4096u));
+    return true;
+#endif
+}
+
+K2_HOT bool check_rd_ram(Out& o) {
+    scratch::Lease lease("selftest");
+    std::uint8_t* const a = scratch::arena();
+    std::memcpy(a, kRdHot.data(), kRdBytes);
+    o.crc = rd_sum(keep(static_cast<const std::uint8_t*>(a)), keep(std::uint32_t{kRdPasses}));
+#if defined(__arm__)
+    o.top = reinterpret_cast<std::uintptr_t>(a);
+#endif
+    return true;
 }
 
 }  // namespace
@@ -1526,7 +1614,11 @@ bool run_math(WriteFn write, void* ctx, Summary* out) {
         {"tu_fifo", check_tu_fifo, 0x100A6715u, false},   // device only: computed from the pattern, not run on the host
 #endif
         {"ws_fast", check_ws_fast, 0x7B1CE946u, false},
-        {"ws_slow", check_ws_slow, 0x7B1CE946u, false},
+        {"ws_slow", check_ws_slow, 0x7B1CE946u, false},   // bank 2 (.cold_probe sits at the end of .text)
+        {"ws_b1", check_ws_b1, 0x7B1CE946u, false},
+        {"ws_ram", check_ws_ram, 0x7B1CE946u, false},
+        {"rd_b1", check_rd_b1, 0x901113A5u, false},
+        {"rd_ram", check_rd_ram, 0x901113A5u, false},
     };
 
 #if defined(__OPTIMIZE_SIZE__)
@@ -1556,8 +1648,17 @@ bool run_math(WriteFn write, void* ctx, Summary* out) {
 
     // fw= is how tools/gate.py (perf step) and the bench scripts know which image produced the numbers; hot= says whether
     // the zero-wait placement (K2_HOT_BLOCK) was built in.
+    zwtest::run(write, ctx);   // K2_ZWTEST=1 study builds only
     emit(fmt::format(line, "math selftest (arch=%s opt=%s math_errno=%s hot=%d fw=%s):\r\n", kArch, kOpt, kErrno,
                      int(K2_HOT_BLOCK), kFw));
+#if defined(__arm__) && !defined(__unix__)
+    {   // the option bytes (user system data at 0x1FFFF800, read only) and the flash controller's loaded copy (USD register)
+        const auto* u = reinterpret_cast<const volatile std::uint32_t*>(0x1FFFF800u);
+        const auto usd = *reinterpret_cast<const volatile std::uint32_t*>(0x4002201Cu);
+        emit(fmt::format(line, "  usd %08X %08X %08X %08X %08X %08X %08X %08X reg=%08X\r\n", unsigned(u[0]), unsigned(u[1]),
+                         unsigned(u[2]), unsigned(u[3]), unsigned(u[4]), unsigned(u[5]), unsigned(u[6]), unsigned(u[7]), unsigned(usd)));
+    }
+#endif
 
     std::uint8_t passed = 0;
     std::uint8_t skipped = 0;

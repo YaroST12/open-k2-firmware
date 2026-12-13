@@ -189,6 +189,12 @@ SECTIONS
     . = ALIGN(4);
     __hot_end = .;
 
+    /* K2_ZWTEST=1 study builds: one reserved 2 KB page of the window, taken from the fill below (src/core/zw_test.cpp; empty
+     * in every other build, so no padding there either) */
+    KEEP(*(.zw_page))
+    KEEP(*(.zw_loops_w))
+    __zw_page_end = .;
+
     /* Zero-wait fill: the rest of the window takes the cold functions the hot block calls, best first, as ranked by
      * tools/hotfill.py into $(BUILD_DIR)/hotfill.ld (Makefile link rule). Not part of the hot block and not asserted:
      * what does not fit runs on past 0x08040000. tools/gate.py (step "hot") reports how much of the window it fills. */
@@ -197,6 +203,14 @@ SECTIONS
     INCLUDE hotfill.ld
     /* K2_HOT_FILL_END */
     __hot_fill_end = .;
+
+    /* Selftest probes of the other memories (src/core/math_selftest.cpp ws_b1/rd_b1/ws_ram; empty unless K2_SELFTEST=1): the
+     * fill above always runs on past 0x08040000, so these sit in bank 1 past the window (the checks fail if not). */
+    KEEP(*(.ws_probe_b1))
+    KEEP(*(.zw_loops_b1))
+    KEEP(*(.ws_probe_b1.data))
+    KEEP(*(.ws_ramcode))
+    __ws_ramcode_end = .;
 
     *(.text)
     *(.text*)
@@ -352,6 +366,7 @@ SECTIONS
   }
 
   ASSERT(__hot_end <= 0x08040000, "hot block (K2_HOT) overflows the zero-wait flash window (0x08000000..0x0803FFFF)")
+  ASSERT(__zw_page_end <= 0x08040000, "the K2_ZWTEST page (.zw_page) is not inside the zero-wait window")
   ASSERT(__cold_probe_start >= 0x08040000, "cold probe (.cold_probe) landed inside the zero-wait window: the placement canary would measure nothing")
   ASSERT(_snoinit >= ORIGIN(RAM) + 0x660, ".noinit inside the RAM the bootloader zeroes at every reset (below 0x20000660)")
   ASSERT(_eguard <= _psp_top, "RAM overflow: .bss reaches the application stack")

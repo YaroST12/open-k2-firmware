@@ -21,7 +21,7 @@ FLASH_BASE = 0x08000000
 ZERO_WAIT_END = 0x08040000
 RAM_BASE = 0x20000000   # RAM functions (the flash wait loop): neither window nor wait-state flash
 MARK, ISR = 0xE0000000, 0xF0000000
-KINDS = {1: "store", 2: "journal"}
+KINDS = {1: "store", 2: "journal", 3: "loop"}
 LINE = re.compile(r"\[PROF\] (\d+)((?: [0-9A-Fa-f]+){8})\s*$")
 DROP = re.compile(r"\[PROF\] dropped (\d+)")
 INSN = re.compile(r"^\s*([0-9a-f]{7,8}):\s+(\S+)")
@@ -56,7 +56,7 @@ def parse(lines):
         at = int(m.group(1))
         if at not in (0, expect):
             missing += 1   # a line the stream lost (or the ring restarted mid-window)
-        expect = at + 8
+        expect = (at + 8) & 0xFFFF   # the K2 counts the words it logged since boot, mod 65536
         for w in (int(x, 16) for x in m.group(2).split()):
             if w == 0:
                 continue
