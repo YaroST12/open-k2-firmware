@@ -203,7 +203,7 @@ PanelLabels resolve(const Strip &s);
 // paging press). OK is left empty for the page to fill in.
 constexpr Strip nav_strip() { return {{sl::Back, sl::Up, sl::None, sl::Dn}}; }
 
-// The strip vocabulary (docs/UI_DESIGN.md 6, "Strip vocabulary"):
+// The strip vocabulary (docs/ui/UI_DESIGN.md 6, "Strip vocabulary"):
 //  * BACK is "Back" everywhere ("Stop" only while a fast-charge run is live: there it stops the output); Flow, with no
 //    level above it, leaves the short press blank and shows its long "Hero".
 //  * [-] / [+] move through a list as "Up" / "Dn", and change a value as "-" / "+". On a two-view ring page [+] names the

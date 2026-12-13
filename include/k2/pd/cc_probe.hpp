@@ -9,7 +9,7 @@
 //   bit6 PU_EN1, bit7 PU_EN2 (the chip's own Rp pull-ups, which the K2 never drives).
 // The knob only closes a VCONN switch while PC13 is low. PC13 high is an Ra on the CC1 net, not a rail switch
 // (k2/pd/emk_ra.hpp), and the 2026-11-11 runs showed ~2.87 V on a bare CC1 with PC13 low, so the chip's VCONN switch
-// does source the pin. What it does to the CC line is the measurement (docs/K2_PORTS_SPEC.md, "The CC front end").
+// does source the pin. What it does to the CC line is the measurement (docs/hardware/PORTS.md, "The CC front end").
 #pragma once
 #include <array>
 #include <cstddef>
@@ -24,7 +24,7 @@ constexpr std::uint16_t kModesKeep = 0xFFFF;           // `modes`: leave the PC1
 constexpr std::int32_t kVbusLimitMv = 1000;            // the probe runs below it and aborts above it
 constexpr std::uint8_t kStatus0VbusOk = 1u << 7;       // STATUS0: VBUS above the chip's ~4 V comparator. Reads 0 on
                                                         // this board even at 20 V on the bottom receptacle (its VBUS pin
-                                                        // does not see that port, docs/K2_PORTS_SPEC.md): an extra sign only
+                                                        // does not see that port, docs/hardware/PORTS.md): an extra sign only
 constexpr std::uint8_t kSw0PullUps = 0xC0;             // PU_EN1 | PU_EN2
 constexpr std::uint8_t kSw0Measure = pd::phy::kMeasCc1 | pd::phy::kMeasCc2;
 constexpr std::uint8_t kSw0Vconn = pd::phy::kVconnCc1 | pd::phy::kVconnCc2;

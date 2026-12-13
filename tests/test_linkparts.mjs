@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The two-part link (docs/QR_SHARE.md "Two-part link"): a record past one code comes as two links. The page's reader
+// The two-part link (docs/features/QR_SHARE.md "Two-part link"): a record past one code comes as two links. The page's reader
 // (docs/site/r/card.js splitPart / joinParts, tools/web/k2report.js shareText) against the firmware's goldens
 // (tests/fixtures/qrlink_parts.tsv, written by tests/test_qrshare_link.cpp) and what the Python twin decodes from them
 // (tests/fixtures/qrlink_parts_decoded.json, tests/test_qrlink.py): both orders, mixed runs refused, one-code links unchanged.

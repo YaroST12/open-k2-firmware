@@ -4,7 +4,7 @@
 
 Overrides built-in parallel pre-reading and whole-file reading defaults. Keep working context lean and preserve prompt cache.
 
-- **Narrow search, focused reading (no blanket pre-reading)**: To locate code, first use `rg -l` / `rg -n` to pin down exact files and line numbers, then read only the files to be modified or their direct call chain. No speculative batch parallel `read_file` calls (`<= 3` uncertain files read in parallel per turn), and never bulk-read a directory or `docs/agents/` up front.
+- **Narrow search, focused reading (no blanket pre-reading)**: To locate code, first use `rg -l` / `rg -n` to pin down exact files and line numbers, then read only the files to be modified or their direct call chain. No speculative batch parallel `read_file` calls (`<= 3` uncertain files read in parallel per turn), and never bulk-read a directory or `docs/research/` up front.
 - **Read large files in sections**: For files over 200 lines, never call `read_file` without `StartLine` and `EndLine`. First locate target lines with `rg -n`, then read only the needed range (`<= 200` lines per read). Only read top-of-file includes/declarations when edits require them.
 - **Limit `run_command` output**:
   - Scope searches to relevant trees (`src/ include/ tests/ tools/`) and skip noisy paths (`third_party/`, `build*/`, `host-build*/`, `runs/`, e.g. `-g '!third_party/**'`).
@@ -21,12 +21,14 @@ Overrides built-in parallel pre-reading and whole-file reading defaults. Keep wo
 
 Open only the doc section relevant to the current task:
 
-- Feature status, known bugs, and next-up priorities: `docs/ROADMAP.md` (1,400+ lines — search with `rg -n` and read only relevant sections)
-- Build, gate, debug, and hardware summary: `docs/agents/HANDOFF.md`
-- Coding standards: `docs/CODING_STANDARDS.md`
-- Commit message format: `docs/agents/COMMITS.md`
-- UI layout & design spec: `docs/UI_DESIGN.md`
-- Hardware test procedures: `docs/HW_TEST_PROCEDURES.md`
+- Feature status, known bugs, and next-up priorities: `docs/ROADMAP.md` (2,700 lines — search with `rg -n` and read only relevant sections)
+- Doc index: `docs/README.md`
+- Build, gate and debug: `docs/dev/HANDOFF.md`
+- The board (MCU, memory, pins, ports): `docs/hardware/K2.md`
+- Coding standards: `docs/dev/CODING_STANDARDS.md`
+- Commit message format: `docs/dev/CODING_STANDARDS.md` rule 6b
+- UI layout & design spec: `docs/ui/UI_DESIGN.md`
+- Hardware test procedures: `docs/dev/HW_TEST_PROCEDURES.md`
 
 ## Roadmap Tracking (`docs/ROADMAP.md`)
 
@@ -43,4 +45,5 @@ Every agent working on this repository must reference and maintain `docs/ROADMAP
 - **Physical K2 hardware (strict)**:
   - **Always ask the user first** before flashing, rebooting, or running `tools/k2_remote.py`, `tools/k2_flasher.py`, or `make smoke` against a connected K2 — the device may be in active use.
   - **Never pass `--no-backup`** to `tools/k2_flasher.py`.
+- **Public tree**: keep vendor docs, stock-firmware mentions, personal details and home paths out of it. Spec text only in the spec references in `docs/protocols/` (`*_SPEC_REFERENCE.md`), which may quote the public specs. Name docs by theme; dated names only in `docs/handoff/`.
 - **Git hygiene**: Never `git push`, create tags, or stage `.claude/` / `.agents/`. Always use explicit `git add <paths>`.

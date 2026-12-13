@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Loop probe "Host report", pure half: the PD interrogation of a USB-C host port, its record, the record's versioned layout
 // and journal, and the start refusal. Host-tested in tests/test_host_report.cpp; the K2 binding is
-// k2/loopprobe/host_report_hw.hpp (built with K2_HOST_REPORT=1 only). Prototype: docs/LOOP_PROBE.md, "Host report".
+// k2/loopprobe/host_report_hw.hpp (built with K2_HOST_REPORT=1 only). Prototype: docs/features/LOOP_PROBE.md, "Host report".
 //
 // Setup: host USB-C port -> the K2's measured path -> a cable -> the K2's own HID (device) port. The HID port has a fixed Rd and
 // no PD controller (only D+/D- reach the MCU), so the host sees one sink, settles as source + DFP, powers the K2 and enumerates

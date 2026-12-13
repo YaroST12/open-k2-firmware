@@ -128,7 +128,7 @@ RA_PROBE_ARG_ERRORS = ["", "vconn_pc above 7", "vconn_pc has PC13 set (an Ra on 
 RA_PROBE_PHASES = ["idle", "vconn_cc1", "vconn_cc2"]
 RA_PROBE_SAMPLE_MS = [2, 10, 100]      # k2::raprobe::kSampleMs, per phase
 RA_PROBE_TIMEOUT_S = 3.0               # the K2 blocks for the ~330 ms plan
-# ---- PD Stress (docs/PD_SPEC_CHECK.md): constants ----
+# ---- PD Stress (docs/features/PD_SPEC_CHECK.md): constants ----
 CMD_PD_STRESS = 0x55      # PD Stress: status / start / result (chunked) / stop (k2/core/remote_proto.hpp, tools/pd_stress.py)
 PDS_STATUS, PDS_START, PDS_READ, PDS_STOP = 0, 1, 2, 3
 PDS_CHUNK = 48
@@ -141,7 +141,7 @@ PDS_STOPS = ["running", "done", "cancelled", "run time cap", "transition cap", "
              "VBUS over the limit", "load on the output", "no recovery without a replug", "step stuck", "no PD contract",
              "link inline", "too many K2 reboots"]
 # ---- end PD Stress constants ----
-# ---- PD Spec Check (docs/PD_SPEC_CHECK.md): constants ----
+# ---- PD Spec Check (docs/features/PD_SPEC_CHECK.md): constants ----
 CMD_PD_SPEC = 0x5A        # PD Spec Check: status / start / result (chunked) / stop (k2/core/remote_proto.hpp, tools/pd_spec.py)
 CMD_CHARGER_LEVEL = 0x5B  # [level(1)] the level of the next charger run (0 medium, 1 light, 2 deep); Deep sets both deep sweeps
 CMD_CHARGER_SWEEP_DEPTH = 0x5D  # [] reads, [depth(1)] sets the deep-sweep step of the next charger run (0 100 mV, 1 200 mV, 2 phone, 3 20 mV)
@@ -175,7 +175,7 @@ PSC_STOPS = ["running", "done", "cancelled", "VBUS over the limit", "load on the
 PSC_FAMILIES = ["Transitions", "PPS/AVS", "PPS timeout", "EPR timeout", "Hard Reset", "Detach"]
 PSC_FAMILY_ALIASES = {"pps-steps": "pps"}   # older names of the PPS walk
 # ---- end PD Spec Check constants ----
-# ---- Loop probe (docs/LOOP_PROBE.md): constants ----
+# ---- Loop probe (docs/features/LOOP_PROBE.md): constants ----
 CMD_LOOP_PROBE = 0x57     # loop probe: the stored result file /lp/last.rec, chunked read only (k2/loopprobe/loop_probe_hw.hpp)
 LOOP_CHUNK = 48           # remote::kLoopProbeChunk
 CMD_BATTERY = 0x58        # battery efficiency recorder: status / start / end / next / finish / config / list / read / continue (k2/battery)
@@ -4406,7 +4406,7 @@ def decode_fc(p):
 
 # --- vooc-monitor (k2/vooc-detect) ---
 # FC op 4: the inline VOOC monitor (passive, never drives D+/D-). Page 0 is the summary, pages 1 / 2 the command
-# rows (8 each). Reply words are raw 10-bit values printed in hex; the command names in docs/FASTCHARGE_PROTOCOLS.md
+# rows (8 each). Reply words are raw 10-bit values printed in hex; the command names in docs/protocols/FASTCHARGE_PROTOCOLS.md
 # are guesses, and no reply word is turned into volts or amps here.
 VOOC_SUMMARY_BYTES = 57
 VOOC_ROWS_PER_PAGE = 8
@@ -5198,7 +5198,7 @@ def render_pd_limit(r):
 # ---- end PD limiter ----
 
 
-# ---- PD Stress (docs/PD_SPEC_CHECK.md): CMD_PD_STRESS 0x55 ----
+# ---- PD Stress (docs/features/PD_SPEC_CHECK.md): CMD_PD_STRESS 0x55 ----
 def decode_pdstress_status(p):
     """19-byte status block: state stop start seq_idx seq_total seq_cur reboots (u8), transitions u16, elapsed_ms u32,
     score_cp u32 (hundredths of a point per 100 transitions), blob_len u16."""
@@ -5269,7 +5269,7 @@ def cmd_pd_stress(link, a):
 # ---- end PD Stress ----
 
 
-# ---- PD Spec Check (docs/PD_SPEC_CHECK.md): CMD_PD_SPEC 0x5A ----
+# ---- PD Spec Check (docs/features/PD_SPEC_CHECK.md): CMD_PD_SPEC 0x5A ----
 def decode_pdspec_status(p):
     """17-byte status block: state stop start family item items families fails passes skips flags (u8), score u16 (penalty points,
     0 = ideal), elapsed_s u16, blob_len u16. flags bit0: the end-of-run return to 5 V was not confirmed; bit1: the START is waiting for the
@@ -5495,7 +5495,7 @@ def cmd_pd_spec(link, a):
 # ---- end PD Spec Check ----
 
 
-# ---- Loop probe (docs/LOOP_PROBE.md): CMD_LOOP_PROBE 0x57 ----
+# ---- Loop probe (docs/features/LOOP_PROBE.md): CMD_LOOP_PROBE 0x57 ----
 def loop_probe_read_file(link, sel=0):
     """The stored result file /lp/last.rec (sel 0) or the Host report's /lp/host.rec (sel 1), read in LOOP_CHUNK pieces;
     b"" when the K2 holds none (a K2_HOST_REPORT=0 build answers total 0 for sel 1)."""
@@ -5513,7 +5513,7 @@ def loop_probe_read_file(link, sel=0):
     return bytes(out)
 
 
-# ---- Battery efficiency recorder (docs/BATTERY_RECORDER.md): CMD_BATTERY 0x58 ----
+# ---- Battery efficiency recorder (docs/features/BATTERY_RECORDER.md): CMD_BATTERY 0x58 ----
 BATTERY_OPS = {"status": 0, "start": 1, "end": 2, "next": 3, "finish": 4, "config": 5, "list": 6, "read": 7, "continue": 8}
 
 
@@ -7801,7 +7801,7 @@ def build_parser():
     spl.add_argument("--keep-cut-low", action="store_true",
                      help="keep fixed objects over the limit at 0.25 A when an APDO follows (else the list ends there)")
     spl.add_argument("--watts", type=float, default=None, help="optional overall watt cap 5..100")
-    # ---- PD Stress (docs/PD_SPEC_CHECK.md): parser ----
+    # ---- PD Stress (docs/features/PD_SPEC_CHECK.md): parser ----
     sps = sub.add_parser("pd-stress", help="PD Stress: renegotiation stress run on the attached charger (inside the PD rules, "
                          "no load); score 0 = ideal. Start, watch, read the raw result, stop; tools/pd_stress.py records and rescored runs")
     spss = sps.add_subparsers(dest="pdstress_cmd", required=True)
@@ -7816,7 +7816,7 @@ def build_parser():
     spss.add_parser("result", help="the raw result: per-sequence counters and distributions, per-event points, the score")
     spss.add_parser("stop", help="stop the run (never refused)")
     # ---- end PD Stress parser ----
-    # ---- PD Spec Check (docs/PD_SPEC_CHECK.md): parser ----
+    # ---- PD Spec Check (docs/features/PD_SPEC_CHECK.md): parser ----
     spc = sub.add_parser("pd-spec", help="PD Spec Check: no-load conformance run on the attached charger (level steps up and down, "
                          "PPS/AVS sweeps and slams, keep-alive timeouts, Hard Reset and detach recovery); pass/fail/skip per check, score "
                          "0 = ideal. tools/pd_spec.py records a run with its report")
@@ -7843,7 +7843,7 @@ def build_parser():
                          "starts on the K2, Tools > Loop probe); raw values with --json")
     slp.add_argument("--host", action="store_true", help="the Host report instead (/lp/host.rec, K2_HOST_REPORT=1 builds)")
     sbat = sub.add_parser("battery", help="battery efficiency recorder (Bench > Battery): status, start, end, next, finish, "
-                          "config, list, read, continue; raw values with --json (docs/BATTERY_RECORDER.md)")
+                          "config, list, read, continue; raw values with --json (docs/features/BATTERY_RECORDER.md)")
     sbats = sbat.add_subparsers(dest="battery_cmd", required=True)
     sbats.add_parser("status", help="state, phase, Wh and mAh in/out, time, efficiency, end rule")
     sbst = sbats.add_parser("start", help="start a run: charge, discharge or round-trip (refused while one runs)")

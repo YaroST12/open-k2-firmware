@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Tools -> Device twins: what each stored device would get from the charger on the port, and the live proof of it.
-// Layout and wording: docs/UI_SYSTEM.md section 9 (the user's design, 2026-11-12).
+// Layout and wording: docs/ui/UI_SYSTEM.md section 9 (the user's design, 2026-11-12).
 //
 // Two views on one page.
 //  List: a kit RowList, a row per twin (its full name, never cut) with a shape marker for the prediction against this charger

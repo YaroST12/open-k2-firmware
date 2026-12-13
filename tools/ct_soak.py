@@ -11,7 +11,7 @@ Stops at the first reboot (a mid-run reboot is a finding to read at once). One s
     python3 tools/ct_soak.py 30 --units fcp,scp,afc,qc2,qc3 --knobs   # legacy only, random legacy timing knobs
     python3 tools/ct_soak.py 5 --level deep --min 1 --max 3 --seed 7
 
-Needs a charger on the K2 (docs/HW_TEST_PROCEDURES.md "Charger-test soak"); never part of make gate.
+Needs a charger on the K2 (docs/dev/HW_TEST_PROCEDURES.md "Charger-test soak"); never part of make gate.
 Output: runs/soak-<MMDD-HHMM>/ (summary.tsv, log, run-NN/{ct.log,stream/}).
 """
 import argparse

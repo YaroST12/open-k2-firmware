@@ -16,7 +16,7 @@ atkinson-hyperlegible-mono/  Atkinson Hyperlegible Mono (variable, wght axis 200
   scaled to the same cell width. Every other glyph of the firmware set is Atkinson's own.
 
 jetbrains-mono/  JetBrains Mono 2.304, SIL OFL 1.1 (OFL.txt). Used for the borrowed arrows only
-  (U+2190..U+2193) and by docs/ui_mockups/render_mockups*.py.
+  (U+2190..U+2193) and by docs/ui/render_mockups.py.
   zip sha256 6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf (details in SOURCE.txt)
 
 spleen/          Spleen 2.2.0, BSD-2-Clause (LICENSE), (C) 2018-2026 Frederic Cambus. Fallback source

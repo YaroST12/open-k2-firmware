@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Main-loop stall counters: what a long LCD paint costs the cooperative loop (docs/ARCH_REWORK.md). Instrumentation only, it
+// Main-loop stall counters: what a long LCD paint costs the cooperative loop (docs/research/ARCH_REWORK.md). Instrumentation only, it
 // changes no behaviour. src/core/main_loop.cpp notes
 //   - `loop`: the top of every pass (a healthy gap is 1 ms: SysTick ends the wfi), as a histogram with its maximum;
 //   - `service`: every 1 ms PD service (fusb302::service from the pass and from the LCD idle hook), the cadence PD sees;

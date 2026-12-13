@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // The link form of a shared record: a web address a phone camera opens, with the record after the "#". The page there
 // (docs/site/r/) decodes it in the browser; the fragment never reaches a server. Pure code over spans, no display, no heap.
-// The format is documented in docs/QR_SHARE.md.
+// The format is documented in docs/features/QR_SHARE.md.
 //
 //   <kBase><version><kind>.<base64url of the record bytes, no padding>
 //
@@ -72,7 +72,7 @@ static_assert(records::kMaxCard <= kMaxRecord && records::kMaxPdCaps <= kMaxReco
                   records::kMaxEmarker <= kMaxRecord,
               "a card, the cable (as held, v1 with every quirk row), the source caps and the identity always have a link form");
 
-// A record past one code goes out as a two-part link (docs/QR_SHARE.md "Two-part link"): each part is a link of its own,
+// A record past one code goes out as a two-part link (docs/features/QR_SHARE.md "Two-part link"): each part is a link of its own,
 //   <kBase><version><kind><i><n>.<base64url of: id u32 LE | the part's slice>
 // i = 1..n, n = 2; id = CRC-32 (qrshare::crc32) of the whole record as carried, which names the run and checks the join. Slices
 // are equal, as in the K2 data frame: S = ceil(len / n), part i carries [(i-1)*S, min(i*S, len)). The digits after the kind break

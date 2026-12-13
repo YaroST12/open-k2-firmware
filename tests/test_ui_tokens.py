@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
 """The Classic theme (include/k2/ui/theme.hpp, classic()) resolves the legacy colour tokens of
-include/k2/ui/ui_style.hpp to the design table in docs/ui_mockups/render_mockups.py (UI design v2,
+include/k2/ui/ui_style.hpp to the design table in docs/ui/render_mockups.py (UI design v2,
 section 3.3): Classic is the first firmware palette, kept as is. kWatt stays out of warnings."""
 import re
 import unittest
@@ -10,7 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 STYLE = (ROOT / "include/k2/ui/ui_style.hpp").read_text()
 THEME = (ROOT / "include/k2/ui/theme.hpp").read_text()
-MOCK = (ROOT / "docs/ui_mockups/render_mockups.py").read_text()
+MOCK = (ROOT / "docs/ui/render_mockups.py").read_text()
 
 # firmware name -> mockup token
 PAIRS = {

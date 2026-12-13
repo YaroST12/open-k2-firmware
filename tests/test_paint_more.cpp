@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Sliced paint on the main loop (docs/ARCH_REWORK.md): a page switch paints in slices, and a slice must not wait for the next
+// Sliced paint on the main loop (docs/research/ARCH_REWORK.md): a page switch paints in slices, and a slice must not wait for the next
 // 20 ms slow-task tick to follow the one before it. Ui::paint_more() continues a pending paint from every other 1 ms main-loop
 // pass; Ui::tick() (the 20 ms one) still does the rest of the UI's work. The panel is the survey's model at the shipped /4
 // divider (wire 0.5333 us/px, calibrated 1.65 us/px of CPU per rendered pixel), with a virtual clock only the LCD moves.

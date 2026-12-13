@@ -8,7 +8,7 @@
 // itself (inside the 195 us the bit-banged I2C could never meet), and SOP' receive enabled
 // (CONTROL1 ENSOP1, which this driver always sets). A live sink on the line (inline mode) turns
 // Auto-CRC off, so arming is refused then. The source only asks a cable that it believes is
-// e-marked (Ra on the second CC); see docs/ARCHITECTURE.md.
+// e-marked (Ra on the second CC); see docs/hardware/PORTS.md.
 #pragma once
 #include <array>
 #include <cstddef>

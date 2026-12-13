@@ -3,7 +3,7 @@
 "use strict";
 // The Open-K2 results viewer, logic only: no DOM, no network, no dependencies. view.js draws what this file works out.
 //
-// Reads the link a K2 shows as a QR code (docs/QR_SHARE.md, "Link form"):
+// Reads the link a K2 shows as a QR code (docs/features/QR_SHARE.md, "Link form"):
 //
 //   <this page>#<version><kind>.<base64url record>
 //     version "1": the record as the K2 data frame carries it; kind "c" the plain record, "z" its LZ4 block, the other
@@ -380,7 +380,7 @@ var K2Card = (function () {
 
   // ---- the K2 data frame ("K2:<tag><schema>:<base45 frame>") ------------------------------------------------------------
   // What the QR on the K2's boot screen (and the Share view's "K2 data" code) carries instead of a link. The JavaScript twin of
-  // tools/k2_qr.py (b45decode, parse_part, assemble, decode_texts) and of include/k2/ui/qrshare.hpp: docs/QR_SHARE.md has the
+  // tools/k2_qr.py (b45decode, parse_part, assemble, decode_texts) and of include/k2/ui/qrshare.hpp: docs/features/QR_SHARE.md has the
   // frame. One part or several, one text per line; the record comes out at the version "1" shape, like a link's.
   var B45 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
   var FRAME_TAGS = {BI: 1, EMK: 2, PDC: 3, CARD: 4, ID: 5, LOG: 6};
@@ -806,7 +806,7 @@ var K2Card = (function () {
 
   // ---- the two-part link ---------------------------------------------------------------------------------------------
 
-  // A record past one code goes out as parts (docs/QR_SHARE.md "Two-part link"): "<version><kind><i><n>.<base64url>", the bytes
+  // A record past one code goes out as parts (docs/features/QR_SHARE.md "Two-part link"): "<version><kind><i><n>.<base64url>", the bytes
   // being the record's CRC-32 (u32, little endian: the run's id) and the part's slice; i = 1..n. The twin of tools/k2_qr.py
   // split_part() / join_parts().
   var PART_RE = /^(\d)([a-zA-Z])([1-9])([2-9])\.([A-Za-z0-9_\-]*)$/;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Host tests for the sink's answers to the requests a source makes (docs/PD_SINK_REPLIES.md, one row per message): every SOP
+// Host tests for the sink's answers to the requests a source makes (docs/protocols/PD_SINK_REPLIES.md, one row per message): every SOP
 // request gets its reply from the engine itself, in the pass that received it, in SPR and in EPR mode. Structured VDM requests
 // the K2 does not support are NAKed, unsupported PD 3 requests get Not_Supported, PD 2.0 requests the revision defines get
 // Reject, informational messages and replies get nothing, and a K2 that is not the line's only sink stays silent.
@@ -466,7 +466,7 @@ void test_an_epr_reannounce_without_the_held_level_falls_back_to_pdo1() {
 }
 
 
-// ---- The deliberate exceptions keep their own answers (docs/PD_SINK_REPLIES.md, "exception" rows) ----
+// ---- The deliberate exceptions keep their own answers (docs/protocols/PD_SINK_REPLIES.md, "exception" rows) ----
 
 void test_lab_modes_keep_their_own_answers() {
     {   // the remote's Get_Sink_Cap_Extended mode Silent (a lab test of the source's timeout): no Not_Supported slips in

@@ -395,7 +395,7 @@ static void test_emarker_opener() {
     CHECK(n == en && std::memcmp(got.data(), exp.data(), en) == 0);
     CHECK(!last_packed);                                     // no LZ4 block: the v2 record is the smaller form
 
-    if (const char* d = std::getenv("K2_DUMP")) {   // the two-part code of a saved clone, for docs/ui_mockups/share_cable.png
+    if (const char* d = std::getenv("K2_DUMP")) {   // the two-part code of a saved clone, for a render
         while (ui.share().index() != 0) ui.on_button(Button::Plus, ButtonEvent::Short, 22000);
         char path[256];
         std::snprintf(path, sizeof path, "%s/k2_share_cable.panel", d);

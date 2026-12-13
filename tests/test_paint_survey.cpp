@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Paint stall survey (docs/ARCH_REWORK.md): every page in the states that matter, each UI call (tick, button, page switch,
+// Paint stall survey (docs/research/ARCH_REWORK.md): every page in the states that matter, each UI call (tick, button, page switch,
 // forced repaint) timed with the world replay's LCD cost model (tests/fake_lcd.h LcdTiming: wire 1.0667 us/px at /8 plus the
 // calibrated 1.65 us/px CPU share). A UI call runs inside one main-loop pass, so its length is a lower bound on that pass's
 // gap. Per state the survey prints the calls, the worst call (ms and px), how many calls passed the ceiling, and the longest

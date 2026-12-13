@@ -6,7 +6,7 @@
 // A check is judged per measurement and aggregated: n measured, fails, the worst value with the limit it was judged against and the
 // item it came from. Verdict: Skip when nothing was measured (with the reason), Fail when any measurement failed, else Pass; a check
 // whose limit is inferred (no figure in the specification) is Unverified once measured: reported, never judged, no penalty.
-// Score = sum of weight x fails over the judged checks: a penalty, 0 = ideal. The weights are provisional (docs/PD_SPEC_CHECK.md "Score").
+// Score = sum of weight x fails over the judged checks: a penalty, 0 = ideal. The weights are provisional (docs/features/PD_SPEC_CHECK.md "Score").
 #pragma once
 
 #include <array>
@@ -136,7 +136,7 @@ using CheckKey = const char*;
 #endif
 
 // A check has two more names. The wire id is its Check value (the kDefs index): appended in order, never reused or
-// reordered, so every record carries cells by id. The key (docs/PD_SPEC_CHECK.md) is a family letter and a number spaced by 10 (T10, P35
+// reordered, so every record carries cells by id. The key (docs/features/PD_SPEC_CHECK.md) is a family letter and a number spaced by 10 (T10, P35
 // slots in between later); a released key is never renamed or reused, and the display order follows it (kKeyFamilies, then the number).
 // Families: C offers and power, T fixed-level timing, F fixed levels, P PPS, A AVS, E EPR AVS, R resets and detach, K keep-alive
 // timeouts, X protocol answers. The P, A and E numbers name the same measurement (P10 / A10 / E10 the level's accuracy).
@@ -351,7 +351,7 @@ inline constexpr std::int32_t kPsCurrent = 8;        // Output Current neither 0
 inline constexpr std::int32_t kPsOmf = 16;           // OMF set: current limit mode at no load
 inline constexpr std::int32_t kPsFlags = 32;         // reserved flag bits (bit 0, bits 4..7) set, or PTF = 2 / 3
 
-// PdoOrder finding bits (the check's value; 0 = in order). Each bit's first revision is in kOrdWords (docs/PD_SPEC_RULES.md); the
+// PdoOrder finding bits (the check's value; 0 = in order). Each bit's first revision is in kOrdWords (docs/features/PD_SPEC_RULES.md); the
 // judgement is order_fail_bits.
 inline constexpr std::int32_t kOrdAvsPps = 1;   // the SPR AVS APDO after a PPS APDO (6.4.1.1 item 5)
 inline constexpr std::int32_t kOrdFirst = 2;    // PDO 1 is not the vSafe5V Fixed Supply
@@ -407,7 +407,7 @@ struct CapsWord {
     std::uint8_t until = 0;   // the last revision it fails on (a later one replaced the rule); 0 = every one from rev on
 };
 inline constexpr std::array kCapsWords{
-    // docs/PD_SPEC_RULES.md: the section of every revision, and why each rev / until.
+    // docs/features/PD_SPEC_RULES.md: the section of every revision, and why each rev / until.
     CapsWord{Check::PdpFixed, 1, 'V', K2_P("no # fixed"), 0x20},          // a voltage the Max PDP requires is missing (R2.0 Table 10-2, R3.2 Table 3.1)
     CapsWord{Check::PdpFixed, 2, 'A', K2_P("needs #"), 0x20},       // below min(3 A, Present PDP / V); 20 V: PDP / 20, the cable's 3 A
     CapsWord{Check::PdpFixed, 4, 'V', K2_P("# not allowed"), 0x32},       // a Table 3.1 voltage the Max PDP has no place for (Table 3.1 "-")
@@ -820,7 +820,7 @@ constexpr Verdict word_verdict(Check c, std::int32_t bits, std::uint8_t heard, b
     return word_fail_bits(c, bits, heard, legacy) ? Verdict::Fail : bits ? Verdict::Unverified : Verdict::Pass;
 }
 
-// The revision the source claims (docs/PD_SPEC_RULES.md "The claim"): its Revision answer, else its message header (2.0 claims R2.0, 3.x
+// The revision the source claims (docs/features/PD_SPEC_RULES.md "The claim"): its Revision answer, else its message header (2.0 claims R2.0, 3.x
 // R3.0 at least: the header cannot say 3.1 or later); an EPR list (or EPR mode) raises it to R3.1 at least. Judged against every rule of
 // that revision and the ones before it.
 enum class ClaimFrom : std::uint8_t { None, Header, Revision, Epr };

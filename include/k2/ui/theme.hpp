@@ -6,7 +6,7 @@
 // token of ui_style.hpp reads straight from flash.
 //
 // Two kinds of token live in the one table:
-//  - the Fieldbook tokens (docs/UI_SYSTEM.md "Palette"): ground, inks, spot fills and the role tokens the kit names
+//  - the Fieldbook tokens (docs/ui/UI_SYSTEM.md section 4): ground, inks, spot fills and the role tokens the kit names
 //    (focus, accent, cap, ticket, chip, watt). New code names these (ui_style.hpp kInk, kAccent, ...).
 //  - the legacy tokens of ui_style.hpp (kText, kVolt, kFocusT ...): the firmware's own colours since before Fieldbook.
 // The values are RGB565-exact. tests/test_theme.cpp pins them.

@@ -3,7 +3,7 @@
 // The phase-1 lab hand-back (ROADMAP "An inline latch leaves the far sink on Type-C current: hand the contract
 // back with a Hard Reset", phase 1 lab only): the decision truth table (pd::handback_verdict) and the sequence's
 // step ORDER (k2::handback::Seq) - the comeback record must be gone before the Hard Reset is queued (X1 in
-// docs/CONNECTION_MATRIX.md).
+// docs/features/CONNECTION_MATRIX.md).
 #include "test_util.h"
 #include "k2/core/handback.hpp"
 #include "k2/pd/pd_passive.hpp"

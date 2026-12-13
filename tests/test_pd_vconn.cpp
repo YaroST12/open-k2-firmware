@@ -100,7 +100,7 @@ static void test_not_source_refuses_partner_swap() {
     CHECK_EQ(int(v.state()), int(VconnState::Off));
 }
 
-// PD 2.0 has no Not_Supported: the same refusal goes out as Reject (docs/PD_SINK_REPLIES.md)
+// PD 2.0 has no Not_Supported: the same refusal goes out as Reject (docs/protocols/PD_SINK_REPLIES.md)
 static void test_not_source_refuses_partner_swap_pd2() {
     Vconn v;
     v.on_control(kCtlVconnSwap, 0);

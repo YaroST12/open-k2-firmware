@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // k2::raclass: the verdict on the silent-cable-chip probe's raw samples (none / pull-down on CC1 / pull-down on CC2 /
-// unclear). kHw holds the raw counts of the six 2026-11-11 hardware runs (docs/K2_PORTS_SPEC.md, "The CC front end"); the
+// unclear). kHw holds the raw counts of the six 2026-11-11 hardware runs (docs/hardware/PORTS.md, "The CC front end"); the
 // synthetic rows below are built from the same measured levels (bare CC1 2870 mV, bare CC2 3275 mV, loaded 2642 mV).
 #include "k2/pd/ra_class.hpp"
 #include <cstdio>

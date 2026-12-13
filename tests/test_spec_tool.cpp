@@ -234,7 +234,7 @@ void old_records_still_read() {
 
 }  // namespace
 
-// A stored run follows the rule tables (docs/PD_SPEC_RULES.md): its caps cells are judged again from their bits and the revision the
+// A stored run follows the rule tables (docs/features/PD_SPEC_RULES.md): its caps cells are judged again from their bits and the revision the
 // PdoOrder cell heard. "needs #" (fixed current) was an R3.2 rule when the run was kept, a note on an R3.1 source; it is an R2.0 rule now.
 void a_stored_caps_cell_is_judged_again() {
     using namespace k2::specsec;
@@ -259,7 +259,7 @@ void a_stored_caps_cell_is_judged_again() {
     }
 }
 
-// The header is the claim when no Revision answer came (docs/PD_SPEC_RULES.md "The claim"): the trailer's revision byte on a record
+// The header is the claim when no Revision answer came (docs/features/PD_SPEC_RULES.md "The claim"): the trailer's revision byte on a record
 // from before the claim (its strict bits, claim_loose, stay notes), the order cell's lo on one since.
 void a_stored_record_is_judged_at_the_header_claim() {
     using namespace k2::specsec;

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""Audits the K2's answers to what a source asks, from Black Box traces (docs/PD_SINK_REPLIES.md has the table).
+"""Audits the K2's answers to what a source asks, from Black Box traces (docs/protocols/PD_SINK_REPLIES.md has the table).
 
   pd_reply_audit.py runs/NAME [runs/OTHER/trace.jsonl ...] [--files LIST] [--limit-ms 10] [--examples 4] [--json]
   k2_stream.py replies runs/NAME [--limit-ms 10] [--json]        (the same, on one k2_stream session folder)

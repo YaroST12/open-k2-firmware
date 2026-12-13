@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Firmware side of the multiplexed live debug stream (k2/core/dbg_stream.hpp, docs/DEBUG_STREAMING.md): the one Mux instance,
+// Firmware side of the multiplexed live debug stream (k2/core/dbg_stream.hpp, docs/architecture/DEBUG_STREAMING.md): the one Mux instance,
 // the probe that feeds it the clock, the power/CC readings and the boot header, and the start/stop/service entry points the
 // CDC shell calls. It writes nothing itself; the shell hands service() a function that puts a whole frame into the CDC FIFO.
 #pragma once

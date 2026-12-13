@@ -35,7 +35,7 @@ Each entry was checked against the licence file in the tree, not against upstrea
   the copyright lines are `Copyright 2020-2024 The Atkinson Hyperlegible Mono Project Authors` and
   `Copyright 2020 The JetBrains Mono Project Authors`. Neither OFL file declares a Reserved Font Name.
   Spleen is kept as a 1-bit fallback source (`tools/gen_font.py --source spleen`); its BDF files are not
-  linked into the default image. JetBrains Mono is also used by `docs/ui_mockups/render_mockups*.py` to
+  linked into the default image. JetBrains Mono is also used by `docs/ui/render_mockups.py` to
   draw mockups.
   Provenance and checksums: `third_party/fonts/PINNED.txt`.
 - **Not in the tree.** The Python tools use ordinary PyPI packages (for example Pillow,

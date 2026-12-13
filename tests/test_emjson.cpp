@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The JSON of a saved cable (docs/EMARKER_JSON.md): exact text for a known cable, the escape of
+// The JSON of a saved cable (docs/features/EMARKER_JSON.md): exact text for a known cable, the escape of
 // the user name, and that a too-small buffer is cut off without overrunning.
 #include <array>
 #include <cstring>

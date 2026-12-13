@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The Battery place (Bench > Battery): the battery efficiency recorder's page (docs/BATTERY_RECORDER.md). A place page over
+// The Battery place (Bench > Battery): the battery efficiency recorder's page (docs/features/BATTERY_RECORDER.md). A place page over
 // the Bench, built like the Connection places: the identity block (what is measuring, or the result) over a kit RowList, the
 // footer under it. The recorder itself runs in k2::battery::hw whether or not this page is shown; the page only reads it and
 // starts, ends or finishes a run.

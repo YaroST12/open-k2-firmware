@@ -60,7 +60,7 @@ static void test_dma_threshold() {
 }
 
 static void test_service_pacer() {
-    // The paint service cadence (docs/ARCH_REWORK.md E1) runs on elapsed time: one round once kServiceUs has passed since
+    // The paint service cadence (docs/research/ARCH_REWORK.md E1) runs on elapsed time: one round once kServiceUs has passed since
     // the last round ended, however many pixels or windows went out in between. Clock in microseconds here.
     CHECK_EQ(kServiceUs, 1000u);
     ServicePacer p(kServiceUs);

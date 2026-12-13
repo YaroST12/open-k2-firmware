@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""Main-loop stall survey on the K2 (docs/ARCH_REWORK.md, phase 1): how long each page's paints hold the loop.
+"""Main-loop stall survey on the K2 (docs/research/ARCH_REWORK.md, phase 1): how long each page's paints hold the loop.
 
 For every page: zero the firmware's stall counters (`debug loop --reset`), switch to the page (`page NAME`), sit there for
 --dwell seconds while the page ticks, then read

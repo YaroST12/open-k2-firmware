@@ -32,7 +32,7 @@ constexpr std::uint32_t wire_us(std::uint32_t px, SpiDiv div) {
                                       (std::uint64_t{kApb1Hz}));
 }
 
-// The service cadence of a paint (docs/ARCH_REWORK.md E1): one usb::service() + idle-hook round once kServiceUs has passed
+// The service cadence of a paint (docs/research/ARCH_REWORK.md E1): one usb::service() + idle-hook round once kServiceUs has passed
 // since the last round ended. lcd.cpp checks after every stream call's pixels (each polled run, each 256-px fill piece, the
 // end of a DMA wait) and while it spins in a DMA wait. Elapsed time, not pixels: a paint of many short windows (text fields)
 // is served like one long fill, whatever the divider. The longest stretch without a round is kServiceUs plus the round

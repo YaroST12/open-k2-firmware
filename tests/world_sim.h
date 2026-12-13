@@ -54,7 +54,7 @@ bool load_scenario(const std::string& path, Scenario& out, std::string& err);
 const char* msg_name(const std::vector<std::uint8_t>& raw);   // "Source_Capabilities", "PS_RDY", ...
 const char* sop_name(std::uint8_t token);                       // "SOP", "SOP'", "SOP''"
 
-// Timing model. Every number is in the report; see docs/TESTING.md "World replay" for where each comes from.
+// Timing model. Every number is in the report; see docs/dev/TESTING.md "World replay" for where each comes from.
 struct Timing {
     double fusb_byte_us = 43.0;     // FUSB302 bus (bit-banged ~400 kHz plus GPIO work): 1-byte write = 3 bytes ~130 us (trace)
     double ina_byte_us = 50.0;      // INA bus (~200 kHz)
@@ -120,7 +120,7 @@ void schedule_plus_pulse(double down_fw_ms, double up_fw_ms);
 // the stores), the backup registers (the session record DR22..DR37 that vouches for the marker, the DR21 pin mark) while the dark
 // is shorter than PowerModel::bpr_hold_ms, the FUSB302's registers while its own supply held, and the world itself (clock,
 // charger, VBUS, log). SRAM (.noinit, the diagnostic probe) is lost in every dark unless a scenario says otherwise. Every number
-// is in the report and in docs/TESTING.md.
+// is in the report and in docs/dev/TESTING.md.
 struct ChargerModel {               // a PD source on one CC line (its Rp), the e-marker look not modelled
     int line = 2;                   // the K2 line the charger's CC wire lands on
     std::vector<std::uint8_t> caps; // Source_Capabilities data objects, 4 bytes each
@@ -135,7 +135,7 @@ struct ChargerModel {               // a PD source on one CC line (its Rp), the 
     double accept_ms = 6, ps_rdy_ms = 90;   // Request -> Accept -> PS_RDY (runs/selfpwr-drop/e8: 5.9 ms, 90.1 ms)
     double hr_off_ms = 800;         // a Hard Reset: VBUS off, then back after tSrcRecover (0.66-1 s) without a CC check
 };
-struct PowerModel {                 // the K2's supply (all inferred, see docs/TESTING.md)
+struct PowerModel {                 // the K2's supply (all inferred, see docs/dev/TESTING.md)
     double dropout_mv = 300;        // 3.3 V rail = supply - dropout, capped at 3300
     double mcu_bor_mv = 2700;       // the MCU runs at or above this rail level (cold boot on the way up)
     double fusb_por_mv = 2000;      // the FUSB302 keeps its registers at or above this rail level; below it they are lost

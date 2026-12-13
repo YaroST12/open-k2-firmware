@@ -31,11 +31,11 @@ HELP = (
     "sniff stream | sniff stop  passive D+/D- edge stream (binary frames, tools/sniff_stream.py)\r\n"
     "trace stream [all] | trace stop   PD black box records as binary frames (tools/pd_trace.py stream)\r\n"
     "stream on [log|trace|power[=Hz]|run|all] [old] | stream off   everything, one binary stream (tools/k2_stream.py)\r\n"
-    "lab: accp|qc2|qc3|qc3+|afc|fcp|scp|vooc|ufcs|vivo|dpdm|vbus|cc rp|rd|pd caps|request|... see docs/PROTOCOL_LAB.md\r\n"
+    "lab: accp|qc2|qc3|qc3+|afc|fcp|scp|vooc|ufcs|vivo|dpdm|vbus|cc rp|rd|pd caps|request|... see docs/dev/PROTOCOL_LAB.md\r\n"
     "ufcs show|set <field> <v>|reset|probe|result   UFCS frame/timing tuner (RAM) and the 5 V probe, no confirm\r\n"
     "lcd show | lcd spi <2|4|8>    LCD SPI clock divider (RAM only, /4 = 30 MHz at boot, /2 = 60 MHz visual check) and paint "
     "totals, no confirm\r\n"
-    "twin list|predict [n]|status|cancel|learn identify|sniff [dry] [name]|rename n name   device twins (docs/DEVICE_TWIN.md)\r\n"
+    "twin list|predict [n]|status|cancel|learn identify|sniff [dry] [name]|rename n name   device twins (docs/features/DEVICE_TWIN.md)\r\n"
     "twin run [n|all] confirm | twin delete n confirm   the live proof negotiates with the charger as the twin\r\n"
     "above 5 V needs a trailing confirm; closing the port returns to 5 V\r\n")
 LAB = "LAB;"

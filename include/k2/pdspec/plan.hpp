@@ -35,7 +35,7 @@ inline constexpr std::int32_t kPpsKaMv = 5000;                    // the PPS kee
 
 enum class ProgKind : std::uint8_t { Pps, Avs };
 // The step sizes of a kind, by class (the slams have none): PPS 20 / 100 / 500 mV (resolution, a middle step, vPpsSmallStep), SPR AVS
-// 100 / 500 / 1000 mV (resolution, a middle step, vAvsSmallStep). Reference: docs/PD_PPS_AVS_SPEC_REFERENCE.md, sections 1.1 and 4.
+// 100 / 500 / 1000 mV (resolution, a middle step, vAvsSmallStep). Reference: docs/protocols/PD_PPS_AVS_SPEC_REFERENCE.md, sections 1.1 and 4.
 constexpr std::int32_t step_mv(ProgKind k, std::uint8_t cls) {
     constexpr std::int32_t pps[3] = {20, 100, 500}, avs[3] = {100, 500, 1000};
     return cls >= kSlam ? 0 : k == ProgKind::Pps ? pps[cls] : avs[cls];

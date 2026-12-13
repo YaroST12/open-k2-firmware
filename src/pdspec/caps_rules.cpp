@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// PD Spec Check, the caps power rules of USB PD R2.0 .. R3.3 (plan.hpp caps_rules; docs/PD_SPEC_RULES.md): the fixed set, the SPR AVS APDO and the PPS APDOs per Port
+// PD Spec Check, the caps power rules of USB PD R2.0 .. R3.3 (plan.hpp caps_rules; docs/features/PD_SPEC_RULES.md): the fixed set, the SPR AVS APDO and the PPS APDOs per Port
 // PDP, and the EPR mode caps. Pure code over the lists, judged once per run (cold).
 #include "k2/pdspec/plan.hpp"
 #include "k2/core/round.hpp"

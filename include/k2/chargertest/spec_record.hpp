@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The PD Spec result record, version 7: one layout for the card's PD Spec section and the QR / link record (docs/QR_SHARE.md "PD Spec
+// The PD Spec result record, version 7: one layout for the card's PD Spec section and the QR / link record (docs/features/QR_SHARE.md "PD Spec
 // record"). Cells by wire id behind a presence bitmap, so a new check costs only its own bytes; the limits a check names in
 // kCommonLimits ride as a 2-bit index; then the result matrix (pdspec::Matrix): 2 bits per (per-level check, column). Pure: host-tested
 // in tests/test_spec_record.cpp; tools/pdspec_blob.py and tools/web/k2proto.js decode the same bytes.

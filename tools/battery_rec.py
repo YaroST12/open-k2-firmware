@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""The battery efficiency recorder's run record (include/k2/battery/battery.hpp, docs/BATTERY_RECORDER.md) -> JSON-ready
+"""The battery efficiency recorder's run record (include/k2/battery/battery.hpp, docs/features/BATTERY_RECORDER.md) -> JSON-ready
 dict, and the remote status block (CMD_BATTERY 0x58, include/k2/core/remote_proto.hpp).
 
 The record (version 2: 250 bytes; version 1: 246, still read) is what /bt/<id>.rec holds, what `k2_remote.py battery read` fetches and what a BATT QR share

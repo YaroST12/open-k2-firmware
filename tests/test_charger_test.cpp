@@ -502,7 +502,7 @@ struct Fake final : ct::Env {
             jr->settle(rn->run_id(), jopts, rn->evidence(), rn->steps());
         }
     }
-    // Unit lifecycle model (docs/CHARGER_TEST_FLOW.md): detach() = Rd off, the source drops its output and its caps; attach(mode) =
+    // Unit lifecycle model (docs/features/CHARGER_TEST_FLOW.md): detach() = Rd off, the source drops its output and its caps; attach(mode) =
     // Rd on, back_ms later VBUS is 5 V with fresh caps and a new session. A Pd attach comes with a 5 V contract at once; a Legacy
     // attach is PD-silent: the charger either falls back (quiet from then on) or stays in PD (re-sends its caps, never quiet).
     int detaches = 0, attaches_pd = 0, attaches_legacy = 0, restores = 0, rescans = 0, handovers = 0;
@@ -1932,7 +1932,7 @@ static void test_qc3_rows_use_an_asymmetric_band() {
     }
 }
 // The AFC / FCP / UFCS / SCP rows above 5 V pass within 5 % of the level (150 mV at least), not 85..110 %: a 9 V row that settles
-// at 8.0 V or 9.8 V is a miss (docs/CHARGER_QUIRKS.md, pattern legacy-row-wide-band).
+// at 8.0 V or 9.8 V is a miss (docs/features/CHARGER_QUIRKS.md, pattern legacy-row-wide-band).
 static void test_legacy_rows_use_a_five_percent_band() {
     struct Case { int offset; bool pass; };
     for (auto a : {A::Afc, A::Fcp, A::Ufcs}) {
@@ -6120,7 +6120,7 @@ static void test_running_grid_follows_a_plan_that_is_rebuilt_during_the_run() {
     CHECK_EQ(grid_follows(grid, executed_keys(r)), true);
 }
 
-// ---- unit lifecycle (docs/CHARGER_TEST_FLOW.md) -----------------------------------------------
+// ---- unit lifecycle (docs/features/CHARGER_TEST_FLOW.md) -----------------------------------------------
 static std::string seq_of(const Fake& f) { return std::string(f.seq.begin(), f.seq.end()); }
 static unsigned count_unit_verdict(const ct::Runner& r, ct::Unit u, ct::Verdict v, ct::Reason why = ct::Reason::None, bool any = true) {
     unsigned n = 0;
@@ -6207,7 +6207,7 @@ static void test_usb_a_sag_dip_under_1v_inside_the_window_waits() {
     CHECK_EQ(r.state(), ct::State::Done);
     CHECK_EQ(count_unit_verdict(r, ct::Unit::Vooc, ct::Verdict::Pass) > 0, true);
 }
-// ---- pattern usb-a-no-load-auto-off (docs/CHARGER_TEST_FLOW.md "Port cuts"): retry within a window --------------------------------
+// ---- pattern usb-a-no-load-auto-off (docs/features/CHARGER_TEST_FLOW.md "A port that cuts"): retry within a window --------------------------------
 // The CUKTECH 120W USB-A port cuts its 5 V output for ~1 s every 7.0 s at no load and never above 5 V. A row that fails because a cut
 // landed in it is asked once more after the comeback; a second cut in the retry reads "port cuts without load" (a skip); a loss that
 // does not come back inside the window, or a protocol that is silent after a clean comeback, stays a failure.
@@ -6728,7 +6728,7 @@ static void test_default_unit_order_is_vendor_modes_then_pd_then_legacy() {
     CHECK_EQ(rank_of(t, ct::Unit::Pd), 0); CHECK_EQ(rank_of(t, ct::Unit::Qc2), 1);
     CHECK_EQ(rows_in_unit_order(t), true);
 }
-// The sessions (docs/CHARGER_TEST_FLOW.md): the units run in the default order and every run of consecutive Legacy units shares one
+// The sessions (docs/features/CHARGER_TEST_FLOW.md): the units run in the default order and every run of consecutive Legacy units shares one
 // PD-silent attach; a detach plus fresh attach happens only where the session mode changes.
 static void test_default_order_runs_vendor_modes_before_pd_before_legacy() {
     Fake f; ct::Runner r(f);

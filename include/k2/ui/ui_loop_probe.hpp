@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Tools -> Loop probe: the HID-cable loop probe (k2/loopprobe/loop_probe.hpp, docs/LOOP_PROBE.md) on the K2.
+// Tools -> Loop probe: the HID-cable loop probe (k2/loopprobe/loop_probe.hpp, docs/features/LOOP_PROBE.md) on the K2.
 //
 // The Review look of the charger test, nothing new: a KvTable of the five steps (key = the step, value = its state in this
 // run or the stored one: "--", "running", "done 0.7s", "skip no 5V", "stop VBUS>5.5V", "rebooted"), a rule, then the

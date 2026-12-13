@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// On-device correctness check and DWT cycle benchmark of the hot paths (see docs/MATH_SELFTEST.md).
+// On-device correctness check and DWT cycle benchmark of the hot paths (see docs/dev/MATH_SELFTEST.md).
 //
 // Every check calls the production function, feeds it deterministic input laundered through keep() so the compiler cannot
 // fold the loop, validates the result against an independent reference or invariants, and hashes everything it saw into
@@ -1193,7 +1193,7 @@ K2_HOT bool check_tu_fifo(Out& o) {
 #endif
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Fast-flash candidates (docs/MATH_SELFTEST.md, "Fast-flash candidates"): heavy optional modules, measured where they are
+// Fast-flash candidates (docs/dev/MATH_SELFTEST.md, "Kernel Coverage"): heavy optional modules, measured where they are
 // linked today. Each calls the production function through a volatile pointer, so link-time optimisation cannot fold a copy
 // of it into this (hot) check: the cycles and zw are those of the out-of-line production code.
 

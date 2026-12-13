@@ -34,7 +34,7 @@ Storage storage();
 fsmaint::Check check();
 fsmaint::Scrub scrub();
 
-// The flash bench (debug lcd op 3, measurements M3/M4 of docs/agents/research/io-speedups.md): on one blank sector of the
+// The flash bench (debug lcd op 3, measurements M3/M4 of docs/research/io-speedups.md): on one blank sector of the
 // debug ring, program 256 half-words (or, `words`, 128 32-bit words: the word-programming trial), then erase the sector
 // back through the ring, so the ring's own view stays true (blank, or dirty when that erase failed). The program and the
 // erase are timed on the cycle counter; lost_ms is what SysTick missed during the erase (0 when interrupts ran through it).

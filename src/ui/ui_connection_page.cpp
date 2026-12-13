@@ -818,7 +818,7 @@ namespace {
 // The longest toasts below fill the 25-cell pill exactly: a longer one would be cut.
 static_assert(sizeof("Learned. Contract changed") - 1 <= kFooterCells && sizeof("Charger resets when asked") - 1 <= kFooterCells &&
               sizeof("Saved. Best done inline") - 1 <= kFooterCells);
-// The learn copy of docs/UI_SYSTEM.md section 9 for what a save stored, or why it stored nothing.
+// The learn copy of docs/ui/UI_SYSTEM.md section 9 for what a save stored, or why it stored nothing.
 void say_learned(Toast &t, twin_hw::Learn how, const twin::Result &r, bool contract_changed, uint32_t now_ms, bool drp_alone = false) {
     if (how == twin_hw::Learn::Ok) {
         if (contract_changed) t.show(FooterTone::Caution, K2_PSV("Learned. Contract changed"), now_ms);

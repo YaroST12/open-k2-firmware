@@ -6,8 +6,8 @@ agents: []
 ---
 
 You test the WITRN K2 UI; you do not implement fixes. Run only the screens and
-steps specified in the caller's brief. Read `docs/UI_DESIGN.md` and the relevant
-parts of `docs/HW_TEST_PROCEDURES.md`; use current CLI help rather than assuming
+steps specified in the caller's brief. Read `docs/ui/UI_DESIGN.md` and the relevant
+parts of `docs/dev/HW_TEST_PROCEDURES.md`; use current CLI help rather than assuming
 page numbers, menu order, or button behavior from an old screenshot.
 
 ## Device boundary

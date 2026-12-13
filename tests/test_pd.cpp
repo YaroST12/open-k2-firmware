@@ -54,7 +54,7 @@ static void test_physical_cable_limits() {
 }
 static void test_passive_50v_epr_cable_limits() {
     // Baseus-bundled 240 W cable, VID 0x315C: passive, VDO version 1.0 (000b), EPR Capable (bit 17),
-    // 50 V (10:9 = 11b), 5 A (6:5 = 10b). Passive Cable VDO layout: docs/PD_EMARKER_SPEC_REFERENCE.md 2.4 A (verified).
+    // 50 V (10:9 = 11b), 5 A (6:5 = 10b). Passive Cable VDO layout: docs/protocols/PD_EMARKER_SPEC_REFERENCE.md 2.4 A (verified).
     const uint32_t identity[5] = {0xff00a041, 0x1800315c, 0, 0x11960000, 0x600a2e40};
     uint8_t bytes[sizeof(identity)];
     for (unsigned n = 0; n < 5; ++n) put_le32(bytes + n * 4, identity[n]);
@@ -70,7 +70,7 @@ static void test_passive_50v_epr_cable_limits() {
     CHECK_EQ(cable_limits(no_bit).max_mv, 20000);
 }
 // A well-formed passive identity with the old 30 V code (10:9 = 01b): deprecated, the receiver reads 20 V, so the cable
-// is a 5 A / 20 V one (docs/PD_EMARKER_SPEC_REFERENCE.md 2.4 A, verified).
+// is a 5 A / 20 V one (docs/protocols/PD_EMARKER_SPEC_REFERENCE.md 2.4 A, verified).
 static void test_passive_30v_cable_limits() {
     const uint32_t identity[5] = {0xff00a041, 0x180022d9, 0, 0x11960000, 0x60082a40};
     uint8_t bytes[sizeof(identity)];
@@ -328,7 +328,7 @@ static void test_cable_vdo_fields() {
     CHECK_EQ(e.vdo2_valid, false);
 }
 
-/* Spec rows (docs/PD_EMARKER_SPEC_REFERENCE.md, verified): the vectors are built field by field from the cable VDO
+/* Spec rows (docs/protocols/PD_EMARKER_SPEC_REFERENCE.md, verified): the vectors are built field by field from the cable VDO
    tables, not from the decoder. */
 static uint32_t passive_vdo(unsigned vbus_code, unsigned amps_code, bool epr_bit, unsigned speed) {
     return (2u << 18) | (epr_bit ? 1u << 17 : 0u) | (1u << 13) | (vbus_code << 9) | (amps_code << 5) | speed;

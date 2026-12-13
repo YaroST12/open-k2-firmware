@@ -1172,7 +1172,7 @@ std::uint32_t capture_ripple(std::span<std::uint16_t, kRippleSamples> out, std::
 // ---- the parts of the main loop the world leaves out ----
 // USB, the shell and the network have no host on the other end; the stores other than the Rd intent marker (session
 // record, black box, boot trace) have no flash here; the D+/D- side (fastcharge, dpsniff, fctrig) is not modelled yet
-// (docs/TESTING.md "World replay", sink and QC); the transition capture's poll is the delay_ms() wait hook and records nothing.
+// (docs/dev/TESTING.md "World replay", sink and QC); the transition capture's poll is the delay_ms() wait hook and records nothing.
 namespace usb { void log_stats() {} }
 // The idle glue (src/core/idle_hw.cpp drives the real backlight, panel and clock): the world keeps the screen awake. A test that
 // wants to see the main loop's swallow of a wake press sets world::idle_swallow_next; the touch / press counts show the calls.

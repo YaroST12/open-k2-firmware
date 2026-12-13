@@ -2676,7 +2676,7 @@ static void test_steps_rows_show_whole_labels() {
 }
 // The step-label gallery at the four rotations: a Running screen and the Steps list of a source that offers fixed 5/9/15/20 V,
 // two PPS ranges, SPR AVS and EPR fixed 28 V. K2_DUMP=dir host-build/test_ui_charger_test writes dir/k2_labels_rot<r>_<scene>.panel,
-// then `tools/panel2png.py dir out <names>` makes the PNGs (docs/ui_review_2026-11-06/labels/). Without K2_DUMP it only checks that
+// then `tools/panel2png.py dir out <names>` makes the PNGs. Without K2_DUMP it only checks that
 // the scenes are reachable.
 static void dump_panel(const char* name) {
     const char* dir = std::getenv("K2_DUMP");
@@ -6457,7 +6457,7 @@ static void test_ra_guard_lets_a_direct_charger_through() {
     }
 }
 // A K2 that runs on the measured port (PLUS boot: pinned Rd; or bus-powered) is attached to the charger before it can show a
-// cable, and a charger that reads the e-marker does so at its attach (docs/CHARGER_QUIRKS.md `cable-look-at-attach`). There is no
+// cable, and a charger that reads the e-marker does so at its attach (docs/features/CHARGER_QUIRKS.md `cable-look-at-attach`). There is no
 // warning for that any more: START with an identity goes straight on, with the identity armed and no Refuse stage. Only the
 // topology-based "Cable connected" refusal keeps its own screen. The planned re-attach (below) is a footer note, not a stage.
 static void self_supplied_start(Ui& ui, bool plus) {

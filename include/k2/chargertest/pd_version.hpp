@@ -8,7 +8,7 @@
 // header of spec revision 3.x with none of those is PD 3.0, a 2.0 header is PD 2.0, and no PD at all shows nothing. A
 // Get_Revision answer (RMDO) wins when it is as high as that, and Revision is itself a 3.1 message, so an answer below 3.1 is
 // also under what the charger proved by sending it. An answer under the proof shows the proof, marked "*" (a charger
-// that under-reports: docs/CHARGER_QUIRKS.md `revision-below-offer`); the detail text then says both.
+// that under-reports: docs/features/CHARGER_QUIRKS.md `revision-below-offer`); the detail text then says both.
 #pragma once
 #include <cstddef>
 #include <cstdint>

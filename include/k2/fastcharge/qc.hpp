@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Qualcomm Quick Charge 2.0 / 3.0 / 3+ (docs/FASTCHARGE_PROTOCOLS.md section 1), pure logic:
+// Qualcomm Quick Charge 2.0 / 3.0 / 3+ (docs/protocols/FASTCHARGE_PROTOCOLS.md section 1), pure logic:
 // the QC2.0 level table, the HVDCP handshake window and the QC3 pulse trains as step lists.
 #pragma once
 #include <algorithm>

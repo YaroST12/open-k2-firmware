@@ -69,7 +69,7 @@ try {
   }
 } finally { await srv.close(); }
 
-// The comparison sheet: the device's own renders (docs/UI_SYSTEM.md pages, 2x PNGs from tools/panel2png.py) beside the
+// The comparison sheet: the device's own renders (docs/ui/UI_SYSTEM.md pages, 2x PNGs from tools/panel2png.py) beside the
 // page's grid in Classic, one row per state. The device PNGs come from runs/web-ct-grid/png (see the report).
 const png = path.join(root, "runs/web-ct-grid/png");
 const row = (title, dev, a) => '<tr><td class="cap">' + title + '</td><td><img src="file://' + path.join(png, dev) + '"></td>' +

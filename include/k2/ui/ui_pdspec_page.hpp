@@ -3,7 +3,7 @@
 // Tools -> PD Spec: the painted half of the charger-vs-PD-spec tool. The run itself lives in PdSpecSession (resident in Ui), so a run
 // goes on while the page is closed; this page starts it, follows it and shows the result. No settings: every run does every family.
 //
-// Stages (kit components only, docs/UI_DESIGN.md):
+// Stages (kit components only, docs/ui/UI_DESIGN.md):
 //   Review   a KvTable (Charger, Checks, Output) and the START ActionCell with the two-press confirm. START calls
 //            PdSpecSession::start_waiting(); a refusal lands in the footer (a self-powered K2 reads START dim).
 //   Waiting  the Rd is on and the K2 waits for VBUS and the source caps (the charger test's Waiting): VBUS at 48 px, the give-up clock
@@ -34,7 +34,7 @@ public:
 
     static constexpr int kRows = static_cast<int>(specsec::kToolCells);
     static constexpr int kGridRows = kRows + 1;   // Results: the Claim row first, then a row per check
-    // Running paints at most kRunBudgetPx a tick after its layout (docs/UI_DESIGN.md paint budgets).
+    // Running paints at most kRunBudgetPx a tick after its layout (docs/ui/UI_DESIGN.md paint budgets).
     static constexpr int kRunBudgetPx = 6000;
 
     explicit PdSpecPage(UiContext &c);

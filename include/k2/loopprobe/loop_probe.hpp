@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // HID-cable loop probe, pure half: the record, its versioned binary layout, and the step runner over an Env seam.
-// Research tool (docs/LOOP_PROBE.md): the K2 sits on a charger and a cable runs from its PD-bus port back into its own
+// Research tool (docs/features/LOOP_PROBE.md): the K2 sits on a charger and a cable runs from its PD-bus port back into its own
 // HID port. The probe records raw numbers with timestamps, never a verdict. It runs at 5 V only and never asks for more:
 // it refuses to start above kMaxVbusMv on VBUS or kMaxAuxMv on the aux rail, and ends the run when either rises later.
 //

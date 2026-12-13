@@ -5,7 +5,7 @@ Instructions for Claude Code sessions and their subagents. Claude Code loads thi
 ## Orientation
 
 - Load the skills `k2-firmware-standards` and `k2-micro-gui` before code or UI work; the k2-dev, k2-qa and k2-qa-hw runbooks hold each role's steps.
-- Docs, read on demand: `docs/ROADMAP.md` (features, bugs, next work; 1,600+ lines, find sections with `rg -n`), `docs/agents/HANDOFF.md` (build, gate, debug, hardware), `docs/CODING_STANDARDS.md`, `docs/agents/COMMITS.md`, `docs/UI_DESIGN.md`, `docs/HW_TEST_PROCEDURES.md`.
+- Docs, read on demand (index: `docs/README.md`): `docs/ROADMAP.md` (features, bugs, next work; 2,700 lines, find sections with `rg -n`), `docs/dev/HANDOFF.md` (build, gate, debug), `docs/hardware/K2.md` (the board), `docs/dev/CODING_STANDARDS.md` (code and commit rules), `docs/ui/UI_SYSTEM.md`, `docs/dev/HW_TEST_PROCEDURES.md`.
 - Host tests: `make K2_WERROR=1 host-build/<test>`, then `./host-build/<test>`. Firmware: `make docker-build K2_WERROR=1` (no host ARM toolchain).
 - ROADMAP is the shared record: search it before starting work; after work, mark items with the commit hash and add new bugs under `## Current bugs`. Mark an item verified only after seeing it on a real K2, with date, setup and evidence; host tests alone leave it `not verified`.
 
@@ -33,4 +33,4 @@ Instructions for Claude Code sessions and their subagents. Claude Code loads thi
 - Push: coordinator only, a gated `main`, after merging the bot's `charger: publish` commits:
   `git fetch -q origin main && git merge --no-edit origin/main && git push origin main`
 - Tags and force-pushes are the user's. Stage with explicit `git add <paths>`; `.claude/` and `.agents/` stay local.
-- The tree is public: keep vendor docs, stock-firmware mentions, USB PD spec text, personal details and home paths out of it.
+- The tree is public: keep vendor docs, stock-firmware mentions, personal details and home paths out of it. Spec text only in the spec references in `docs/protocols/` (`*_SPEC_REFERENCE.md`), which may quote the public specs (user decision 2026-12-13).

@@ -95,7 +95,7 @@ extern "C" int k2_trunc_failures() {
     const int n = k2::trunc::failures();
     if (n) {
         k2::trunc::print_report();
-        printf("%d truncated or overlapping copy string%s: reword or re-lay to fit (docs/UI_DESIGN.md section 6), never cut with \"...\"\n", n,
+        printf("%d truncated or overlapping copy string%s: reword or re-lay to fit (docs/ui/UI_DESIGN.md section 6), never cut with \"...\"\n", n,
                n == 1 ? "" : "s");
     }
     return n;

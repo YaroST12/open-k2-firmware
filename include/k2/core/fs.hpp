@@ -34,7 +34,7 @@ inline constexpr std::uint32_t kReadSize = 2;
 inline constexpr std::uint32_t kLookahead = 16;     // allocator bitmap: 128 blocks
 // Inline file limit: a file of at most kInlineMax bytes lives inside its directory's metadata pair and takes no data block;
 // one byte more costs a whole kBlockSize block. littlefs caps it at the cache size and at an eighth of a block; the Fs
-// config sets it to this value. Small records stay at or below it (docs/ARCHITECTURE.md "Volume budget"). Inline is not
+// config sets it to this value. Small records stay at or below it (docs/architecture/STORAGE.md "Volume budget"). Inline is not
 // free: a metadata pair is two blocks and splits once its live data passes about half a block, so N inline files of S
 // bytes cost about 4*N*S bytes of blocks.
 inline constexpr std::uint32_t kInlineMax = kCache < kBlockSize / 8 ? kCache : kBlockSize / 8;
