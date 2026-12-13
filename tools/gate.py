@@ -60,6 +60,7 @@
 The printed `== gate i/N` lines count the steps that run (N = 13 on make gate, 11 on make gate-quick), not the numbers above.
 
 `python3 tools/gate.py --update-baseline` rewrites the baseline from the current build."""
+import json
 import os
 import re
 import signal
@@ -310,18 +311,52 @@ def check_selftest_placement(ship_nm, st_nm, measured):
             if len(f) == 4 and f[2] in "tTwW" and (f[3].split(".")[0] in measured if measured is not None
                                                    else "selftest" not in f[3]):
                 a, s = int(f[0], 16) & ~1, int(f[1], 16)
-                out.setdefault(f[3].split(".")[0], []).append((a < FAST_FLASH_END, a + s <= FAST_FLASH_END))
+                inside, ends = a < FAST_FLASH_END, a + s <= FAST_FLASH_END
+                out.setdefault(f[3].split(".")[0], []).append((inside, ends, a if inside and not ends else 0))
         return {n: sorted(set(v)) for n, v in out.items()}   # copies of one name (strpack, CSWTCH) may differ in count
     ship, st = sides(ship_nm), sides(st_nm)
     both = sorted(set(ship) & set(st))
-    side = {(True, True): "zero-wait", (False, False): "wait-state", (True, False): "across the window end"}
-    errs = [f"{n}: {', '.join(side[x] for x in ship[n])} in the shipping image, {', '.join(side[x] for x in st[n])} "
+    def side(x):
+        return {(True, True): "zero-wait", (False, False): "wait-state"}.get(x[:2], f"across the window end at 0x{x[2]:08x}")
+    errs = [f"{n}: {', '.join(side(x) for x in ship[n])} in the shipping image, {', '.join(side(x) for x in st[n])} "
             "in the selftest image" for n in both if ship[n] != st[n]]
     only = len(set(st) - set(ship))
     what = "measured functions" if measured is not None else "functions"
     info = [f"  selftest placement: {len(both)} {what} out of line in both images, {len(errs)} on another "
             f"side of 0x{FAST_FLASH_END:08x}; {only} out of line only in the selftest image (inlined in shipping)"]
     return info, errs
+
+
+def selftest_slow_checks(edges, selftest_src, ship_nm, st_nm):
+    """{check name: [functions]}: per selftest check (kCases in src/core/math_selftest.cpp), the functions it reaches that
+    the shipping image has no out-of-line copy of (it inlines them) and whose selftest copy runs past the zero-wait window,
+    so the check reads slower than that code runs in shipping. tools/zw_place.py --match puts the K2_HOT ones in the
+    window slack first; these are what did not fit or are not K2_HOT. "nm -S" output of each image."""
+    def placed(text):
+        out = {}
+        for line in text.splitlines():
+            f = line.split()
+            if len(f) == 4 and f[2] in "tTwW":
+                out.setdefault(f[3].split(".")[0], []).append((int(f[0], 16) & ~1) + int(f[1], 16) <= FAST_FLASH_END)
+        return out
+    ship, st = placed(ship_nm), placed(st_nm)
+    names = dict((fn, name) for name, fn in re.findall(r'\{"(\w+)", (check_\w+),', selftest_src))
+    slow = {}
+    for root in edges:
+        fn = re.search(r"(check_\w+?)E", root)
+        if "selftest" not in root or not fn or fn.group(1) not in names:
+            continue
+        seen, todo = {root}, [root]
+        while todo:
+            for t in edges.get(todo.pop(), ()):
+                if t not in seen:
+                    seen.add(t)
+                    todo.append(t)
+        hits = sorted({b for b in (s.split(".")[0] for s in seen if "selftest" not in s)
+                       if b not in ship and b in st and not all(st[b])})
+        if hits:
+            slow[names[fn.group(1)]] = hits
+    return slow
 
 
 def slow_hot_lambdas(nm_text, hot_start, hot_end, lo=FAST_FLASH_END):
@@ -776,12 +811,19 @@ def step_selftest_variant():
     elf = variant_image(SELFTEST_BUILD, "K2_SELFTEST=1", "K2_ZW_REF=build")
     step_hot(SELFTEST_BUILD)
     files = ci_files([ROOT / SELFTEST_BUILD / "cg"], ROOT / SELFTEST_BUILD)
-    measured = selftest_measured(load_text(p.read_text(errors="replace") for p in files)[2])
+    edges = load_text(p.read_text(errors="replace") for p in files)[2]
+    measured = selftest_measured(edges)
     if not measured:
         raise GateError(f"no selftest check in the call graph of {SELFTEST_BUILD}/ (cg files missing?)")
     ship_nm, st_nm = docker_tool("arm-none-eabi-nm", "-S", ELF), docker_tool("arm-none-eabi-nm", "-S", elf)
     info, errs = check_selftest_placement(ship_nm, st_nm, None)
     info += check_selftest_placement(ship_nm, st_nm, measured)[0]
+    slow = selftest_slow_checks(edges, (ROOT / "src/core/math_selftest.cpp").read_text(), ship_nm, st_nm)
+    (ROOT / SELFTEST_BUILD / "selftest_ws.json").write_text(json.dumps(
+        {"version": perf_gate.image_version(ROOT / SELFTEST_BUILD / "open_k2.bin"), "checks": slow}, indent=1) + "\n")
+    fns = sorted({f for v in slow.values() for f in v})
+    info.append(f"  selftest: {len(fns)} functions inlined in shipping still run with wait states here, so "
+                f"{len(slow)} checks read slow (perf-check marks them): " + (", ".join(sorted(slow)) or "none"))
     line, low, fail = image_free(parse_symbols(docker_tool("arm-none-eabi-nm", elf)))
     print("\n".join(info + [line.replace("image free", "selftest image free", 1)]))
     variant_size("K2_SELFTEST=1", elf)

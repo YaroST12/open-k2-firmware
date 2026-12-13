@@ -20,7 +20,9 @@ the first link put it, so a second link is needed only when it changes.
 --match REF_NM (the K2_SELFTEST=1 image; "nm -S -n" of the shipping image built from the same tree): the fill is instead the
 functions that start in the reference's window past its hot block, in the reference's order, then padding up to 0x08040000,
 then the rest of the list. A measured function then runs zero-wait in the selftest image exactly when it does in the shipping
-image, whatever the extra callers change in the code before it (LTO sizes) and whatever the image leaves out to fit.
+image, whatever the extra callers change in the code before it (LTO sizes) and whatever the image leaves out to fit. The
+slack before the crossing function takes the out-of-line copies of K2_HOT code the shipping image inlines (the selftest
+forces them by taking their address), as many as fit.
 """
 import argparse
 import bisect
@@ -191,11 +193,29 @@ def fragment(head, sections, idx):
 ZW_END = 0x08040000
 
 
-def match_fill(ref_text, sections, funcs, pins, ranked, text_start):
-    """(fill items, matched function count, reference functions with no section here): the reference image's window fill
-    (functions starting at or past its __hot_fill_start and below ZW_END, in address order; the one that crosses ZW_END
-    last, at its reference address), __zw_match_end where the code before it ends (link.ld asserts it inside the window),
-    padding to ZW_END, then the ranked sections not placed yet."""
+def measured_closure(edges):
+    """{name without clone suffix: number of selftest checks that reach it}: the call-graph closure of each k2::selftest
+    check_* (tools/gate.py selftest_measured uses the same roots), the selftest's own code left out."""
+    count = {}
+    for root in (n for n in edges if "selftest" in n and "check_" in n):
+        seen, todo = {root}, [root]
+        while todo:
+            for t in edges.get(todo.pop(), ()):
+                if t not in seen:
+                    seen.add(t)
+                    todo.append(t)
+        for n in {s.split(".")[0] for s in seen if "selftest" not in s}:
+            count[n] = count.get(n, 0) + 1
+    return count
+
+
+def match_fill(ref_text, sections, funcs, pins, ranked, text_start, edges=None, syms=None):
+    """(fill items, matched function count, reference functions with no section here, copies placed, copies left): the
+    reference image's window fill (functions starting at or past its __hot_fill_start and below ZW_END, in address order;
+    the one that crosses ZW_END last, at its reference address), padding to ZW_END, then the ranked sections not placed
+    yet. Between the fill and the crossing function, in the room the padding would take, go the K2_HOT functions the
+    selftest checks reach that the reference has no out-of-line copy of (it inlines them into its own hot code): the ones
+    most checks reach first, then the smaller. __zw_match_end (link.ld asserts it inside the window) ends that part."""
     ref_funcs, ref_syms = parse_nm(ref_text)
     if "__hot_fill_start" not in ref_syms:
         raise SystemExit("zw_place.py --match: the reference nm has no __hot_fill_start (not a placed image)")
@@ -218,15 +238,41 @@ def match_fill(ref_text, sections, funcs, pins, ranked, text_start):
             across.extend(hits)
         else:
             inside.extend(hits)
+    # Copies of inlined hot code: room = the crossing function's address minus where the fill ends. The first link of an
+    # incremental build already has this fill (__zw_match_inside_end); a fresh one counts each section rounded up to 4.
+    syms = syms or {}
+    limit = across_at
+    if "__zw_match_inside_end" in syms:
+        room = limit - syms["__zw_match_inside_end"] - 16
+    elif "__hot_fill_start" in syms:
+        room = limit - syms["__hot_fill_start"] - sum((sections[i][2] + 3) & ~3 for i in inside) - 16
+    else:
+        room = 0
+    ref_names = {base(n) for _, _, n in ref_funcs}
+    reach = measured_closure(edges or {})
+    cands = sorted({i for n, idx in by_name.items() if n in reach and n not in ref_names
+                    for i in idx if i not in taken and sections[i][0].startswith(".text.hot")},
+                   key=lambda i: (-max(reach.get(base(n), 0) for a, _, n in funcs if of(a) == i), sections[i][2], i))
+    copies, left = [], []
+    for i in cands:
+        size = (sections[i][2] + 3) & ~3
+        if size <= room:
+            copies.append(i)
+            room -= size
+        else:
+            left.append(i)
+    taken.update(copies)
+
     # Offsets from the start of .text (a '.' assignment inside an output section is one): ABSOLUTE(.) here left ld's
     # first sizing pass with a huge pad, and its long-branch veneers stayed in the image (calls through 8-byte stubs);
     # ADDR(.text) is refused there.
     def upto(addr):
         return f". = MAX(., 0x{addr - text_start:x});   /* 0x{addr:08x} */"
-    items = inside + ["__zw_match_end = .;   /* link.ld asserts it inside the window */"]
+    items = inside + ["__zw_match_inside_end = .;"] + copies
+    items += ["__zw_match_end = .;   /* link.ld asserts it inside the window */"]
     items += ([upto(across_at)] + across if across else []) + [upto(ZW_END)]
     items += [i for i in ranked if i not in taken]
-    return items, len(inside) + len(across), missing
+    return items, len(inside) + len(across), missing, len(copies), len(left)
 
 
 def main(argv=None):
@@ -240,7 +286,7 @@ def main(argv=None):
     ap.add_argument("--match", help='"nm -S -n" of the shipping image (K2_SELFTEST=1 images: its window, not the list)')
     a = ap.parse_args(argv)
     entries = read_list(pathlib.Path(a.list).read_text())
-    funcs, _ = parse_nm(pathlib.Path(a.nm).read_text())
+    funcs, syms = parse_nm(pathlib.Path(a.nm).read_text())
     map_text = pathlib.Path(a.map).read_text(errors="replace")
     sections = sorted(set(parse_map(map_text)), key=lambda s: (s[1], s[0]))
     _, _, edges = load_text(p.read_text(errors="replace") for p in ci_files([a.cg], pathlib.Path(a.cg).parent))
@@ -248,10 +294,11 @@ def main(argv=None):
     pathlib.Path(a.pins).write_text(fragment("pins, tier-0 closure and their lambdas", sections, pins))
     if a.match:
         text_start = int(re.search(r"^\.text\s+0x([0-9a-f]+)", map_text, re.M).group(1), 16)
-        fill, n, lost = match_fill(pathlib.Path(a.match).read_text(), sections, funcs, pins, ranked, text_start)
+        fill, n, lost, placed, left = match_fill(pathlib.Path(a.match).read_text(), sections, funcs, pins, ranked,
+                                                 text_start, edges, syms)
         pathlib.Path(a.fill).write_text(fragment("the shipping image's window fill (--match), then the list", sections, fill))
-        print(f"  ZW    match: {n} sections of the shipping window, {lost} of its functions not out of line here",
-              file=sys.stderr)
+        print(f"  ZW    match: {n} sections of the shipping window, {lost} of its functions not out of line here; "
+              f"{placed} copies of inlined hot code in its slack, {left} past it", file=sys.stderr)
     else:
         pathlib.Path(a.fill).write_text(fragment("sampled code, hottest per byte first", sections, ranked))
     print(f"  ZW    pins {len(pins)} sections {sum(sections[i][2] for i in pins)} B, ranked {len(ranked)} sections "

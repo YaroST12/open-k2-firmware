@@ -542,7 +542,7 @@ class HotBlock(unittest.TestCase):
         st = "0803ffe0 00000040 t a\n08040010 00000010 t b\n08050000 00000010 t c\n08050000 00000010 t d\n"
         info, errs = g.check_selftest_placement(ship, st, {"a", "b", "c", "d"})
         self.assertEqual(len(errs), 2)      # a: zero-wait -> across the end; c: zero-wait -> wait-state; b same side
-        self.assertIn("a: zero-wait in the shipping image, across the window end in the selftest image", errs[0])
+        self.assertIn("a: zero-wait in the shipping image, across the window end at 0x0803ffe0 in the selftest image", errs[0])
         self.assertIn("c: zero-wait", errs[1])
         self.assertIn("3 measured functions out of line in both images, 2 on another side", info[0])
         self.assertIn("1 out of line only in the selftest image", info[0])
@@ -552,6 +552,17 @@ class HotBlock(unittest.TestCase):
         self.assertEqual(len(errs), 2)
         self.assertIn("4 functions out of line in both images", info[0])
 
+        moved = g.check_selftest_placement("0803ffe0 00000040 t a\n", "0803ffe8 00000040 t a\n", None)[1]
+        self.assertEqual(len(moved), 1)     # the crossing function keeps its address too
+
+    def test_selftest_slow_checks_names_wait_state_copies_of_inlined_code(self):
+        src = '{"pd_codec", check_pd_codec, 0x1u, false},\n{"fmt_line", check_fmt_line, 0x2u, false},\n'
+        edges = {"_ZN2k28selftest12_GLOBAL__N_114check_pd_codecERNS1_3OutE": ["dec", "hot_inl", "cold_inl"],
+                 "_ZN2k28selftest12_GLOBAL__N_114check_fmt_lineERNS1_3OutE": ["fmt"]}
+        ship = "08050000 00000010 t dec\n08050000 00000010 t fmt\n"
+        st = ("08050000 00000010 t dec\n08050000 00000010 t fmt\n0803f000 00000010 t hot_inl\n"
+              "08060000 00000010 t cold_inl.isra.0\n")
+        self.assertEqual(g.selftest_slow_checks(edges, src, ship, st), {"pd_codec": ["cold_inl"]})
     def test_fill_is_reported_never_failed(self):
         info, errs = g.check_hot(NM_HOT.replace("0801694c T __hot_end", "0801694c T __hot_end\n0801694c T __hot_fill_start\n"
                                                 "08050000 T __hot_fill_end\n080b0000 T _etext"))
@@ -725,6 +736,19 @@ class PerfCompare(unittest.TestCase):
         errs, notes, _ = pg.compare(base, self.runs())
         self.assertEqual(errs, [])
         self.assertTrue(any("blend565: not in the baseline" in n for n in notes))
+
+
+class PerfSlowMarks(unittest.TestCase):
+    def test_marks_follow_the_notes_of_the_same_image(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "ws.json"
+            p.write_text(json.dumps({"version": "1.0.0-1-abc", "checks": {"pd_codec": ["a", "b"]}}))
+            self.assertEqual(pg.slow_checks("1.0.0-1-abc", p), {"pd_codec": ["a", "b"]})
+            self.assertEqual(pg.slow_checks("1.0.0-2-def", p), {})
+            self.assertEqual(pg.slow_checks("x", Path(d) / "none.json"), {})
+        lines = pg.mark_slow(["  pd_codec      100 cyc", "  fmt_line      200 cyc"], {"pd_codec": ["a", "b"]})
+        self.assertIn("[may read slow: 2 functions inlined in shipping", lines[0])
+        self.assertNotIn("read slow", lines[1])
 
 
 class PerfBaselineFile(unittest.TestCase):
