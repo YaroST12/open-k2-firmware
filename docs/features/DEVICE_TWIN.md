@@ -7,6 +7,8 @@ The question: **will this charger charge my device, and how fast?** The K2 learn
 
 The output is one screen (Tools > Device twins), one shell block and one JSON.
 
+Updated 2026-12-13: prose pass
+
 Status: built and host-tested (`tests/test_twin_*.cpp`, `tests/test_ui_twin.cpp`, `tests/test_twin_proto.py`). **Not yet run on hardware**; section 10 is the plan.
 
 ## 1. Where the code is
@@ -27,19 +29,41 @@ Status: built and host-tested (`tests/test_twin_*.cpp`, `tests/test_ui_twin.cpp`
 
 The rules as built (`predict.hpp`, pinned by `tests/test_twin_predict.cpp`, one test per rule):
 
-1. A fixed offer needs a sink fixed PDO **at the same voltage**, or a sink **Variable** or **Battery** PDO whose voltage range contains it (a laptop that lists a 5 V level and a 5-20 V 3.25 A Variable entry takes a 20 V level; a Battery entry gives the current as its power over the level's voltage). Both, a PPS range and the sniffed Request count toward **what the device wants**: that laptop wants 65 W, not 15 W, and against a 20 V 3 A charger gets 60 W of 65 W. Variable and Battery entries on the *charger's* side are not modelled.
+1. A fixed offer needs a sink fixed PDO **at the same voltage**, or a sink **Variable** or **Battery** PDO whose voltage range contains it.
+   - A laptop that lists a 5 V level and a 5-20 V 3.25 A Variable entry takes a 20 V level.
+   - A Battery entry gives the current as its power over the level's voltage.
+   - A PPS range and the sniffed Request both count toward **what the device wants**. That laptop wants 65 W, not 15 W, and against a 20 V 3 A charger gets 60 W of 65 W.
+   - Variable and Battery entries on the *charger's* side are not modelled.
 2. The current is `min(what the source offers after the cable, what the sink PDO says)`.
 3. A PPS offer needs a sink PPS range that overlaps; the voltage is the top of the overlap.
-4. **Kind first, then power.** A PPS level above 5 V beats every fixed level whatever the power: a device that lists a PPS range takes it (direct charge), so a PPS offer that overlaps the twin's range wins even against a fixed level of more watts (the OnePlus 15 on a 3 A charger with PPS 5-11 V is PPS, not 12 V 3 A). Inside a kind the highest power wins, then the higher voltage, then the lower position. A PPS range that tops out at 5 V is no step up and ranks with the 5 V level. A PPS answer is a **range**, not an operating point: it reads "PPS up to 33W" (the top of the overlap), because the device picks its own voltage inside it (a direct-charge phone runs near 8-9 V). The live proof asks for that top, which is always inside the charger's APDO and the twin's range.
+4. **Kind first, then power.**
+   - A PPS level above 5 V beats every fixed level whatever the power. A device that lists a PPS range takes it (direct charge). So a PPS offer that overlaps the twin's range wins even against a fixed level of more watts (the OnePlus 15 on a 3 A charger with PPS 5-11 V is PPS, not 12 V 3 A).
+   - Inside a kind, the highest power wins, then the higher voltage, then the lower position.
+   - A PPS range that tops out at 5 V is no step up and ranks with the 5 V level.
+   - A PPS answer is a **range**, not an operating point. It reads "PPS up to 33W" (the top of the overlap), because the device picks its own voltage inside it (a direct-charge phone runs near 8-9 V).
+   - The live proof asks for that top, which is always inside the charger's APDO and the twin's range.
 5. A sink whose PDO1 carries the **Higher Capability** bit and whose own PDO1 is 5 V gets `FiveV` with *mismatch*: the K2 never claims more than the device announced it can take.
 6. **None** when the source caps are invalid, the twin has no sink PDOs (and no sniffed Request), or PDO1 is not 5 V.
 7. A **sniffed Request** (what the device itself asked for on a real charger) wins over rules 4, 5 and 11 when the same shape (same kind and voltage) exists on this charger.
 8. Never above what the charger advertises. A cable that clips the current gives `Limiter::Cable`. The monitor ceiling (INA226 reads up to 36 V) is the live runner's business, not the prediction's: it is a `Skipped` verdict, never a changed prediction.
 9. **Mismatch** is set when the source current after the cable is below the twin's need, or by rule 5.
-10. **Limiter**: if the device gets what it needs, `Device` when the charger offers more (the device is the limit), else `None` ("full"); if it falls short, `Cable` when the cable clipped the offer (or the cable alone holds a bigger offer back), else `Charger`.
-11. A **learned kind preference** replaces rule 4's default order. When a sniff sees the device choose while a charger offers both a fixed level above 5 V and a PPS range above 5 V, the twin stores which kind it took (`Twin::pref`, `KindPref`). A twin that took a fixed level ranks fixed above 5 V before PPS (it still falls back to the other kind when its own has no usable level); a twin that took PPS, and a twin never seen choosing, rank PPS first. The preference applies to any charger, not only one with an exact-shape match; rule 7 still wins when it applies. Taking the 5 V level, or a charger that offers one kind only, teaches nothing and leaves the stored preference alone. The preference lives in two flag bits of the record (section 5), so it adds no bytes; the interrogation path does not learn it (it has no source list to compare against).
+10. **Limiter**:
+    - The device gets what it needs: `Device` when the charger offers more (the device is the limit), else `None` ("full").
+    - The device falls short: `Cable` when the cable clipped the offer (or the cable alone holds a bigger offer back), else `Charger`.
+11. A **learned kind preference** replaces rule 4's default order.
+    - When a sniff sees the device choose while a charger offers both a fixed level above 5 V and a PPS range above 5 V, the twin stores which kind it took (`Twin::pref`, `KindPref`).
+    - A twin that took a fixed level ranks fixed above 5 V before PPS. It still falls back to the other kind when its own has no usable level.
+    - A twin that took PPS, and a twin never seen choosing, rank PPS first.
+    - The preference applies to any charger, not only one with an exact-shape match. Rule 7 still wins when it applies.
+    - Taking the 5 V level, or a charger that offers one kind only, teaches nothing and leaves the stored preference alone.
+    - The preference lives in two flag bits of the record (section 5), so it adds no bytes.
+    - The interrogation path does not learn it, because it has no source list to compare against.
 
-`Facts` carries what the K2 knows about this link: the charger's claimed power (`claim_w`, from Get_Source_Cap_Extended) and the physical cable's current and voltage rating from its e-marker (`cable_ma`, `cable_mv`; zero means "not read", never the 3 A / 20 V default). The "held by the cable" test of rule 10 is `rdintent::offer_held_by_cable(caps, claim_w)` (`include/k2/core/rd_intent.hpp`, which wraps `cable_limited(caps, claim_w)`): the charger's own claim when there is one, else the 20 V / 3.00 A signature.
+`Facts` carries what the K2 knows about this link:
+- the charger's claimed power (`claim_w`, from Get_Source_Cap_Extended);
+- the physical cable's current and voltage rating from its e-marker (`cable_ma`, `cable_mv`). Zero means "not read" and is never the 3 A / 20 V default.
+
+The "held by the cable" test of rule 10 is `rdintent::offer_held_by_cable(caps, claim_w)` (`include/k2/core/rd_intent.hpp`, which wraps `cable_limited(caps, claim_w)`). It uses the charger's own claim when there is one, else the 20 V / 3.00 A signature.
 
 ### Prediction table, real data
 
@@ -83,7 +107,11 @@ A twin is learned from one of three observations. The record keeps only what is 
 
 What the new observation knows replaces the saved value, what it does not know leaves the saved value alone, and the saved name stays.
 
-The library holds 12 twins The library holds 12 twins, in flash files `/twin/NN.twn`, names are 1 to 24 characters, an auto name is the vendor plus the most the device asks for in whole watts ("Google 33W", "VID 1234 33W", "Device 33W"; the figure is `want_mw`, so Variable and Battery sink PDOs and the sniffed Request count), with " 2", " 3" on repeats. A saved name still in the old auto form (the watts before those counted, e.g. "Lenovo 15W" for a 65 W laptop) is corrected the next time that device is saved (any learn of it); a name the user typed never changes. A twin file written by a newer firmware is refused and never overwritten, and a damaged file is never replaced automatically.
+The library holds 12 twins, in flash files `/twin/NN.twn`.
+- Names are 1 to 24 characters.
+- An auto name is the vendor plus the most the device asks for in whole watts ("Google 33W", "VID 1234 33W", "Device 33W"), with " 2", " 3" on repeats. The figure is `want_mw`, so Variable and Battery sink PDOs and the sniffed Request count.
+- A saved name still in the old auto form (the watts before those counted, e.g. "Lenovo 15W" for a 65 W laptop) is corrected the next time that device is saved (any learn of it). A name the user typed never changes.
+- A twin file written by a newer firmware is refused and never overwritten. A damaged file is never replaced automatically.
 
 ### Record format
 
@@ -163,13 +191,35 @@ Print format of `twin predict` (identical text on the screen, the shell and the 
 #2 OP15  PPS up to 33W  limited by the cable  pos 6 11000mV 3000mA mismatch
 ```
 
-`present::summary` writes `PPS up to NNW` (a predicted PPS range: the ceiling, never an operating point), `NNW PPS` (the Request the K2 saw, repeated: a fact), `NNW NV` (fixed), `NNW of MMW` (it gets less than it wants), `5V only`, or `no contract`.
+`present::summary` writes one of these:
+- `PPS up to NNW`: a predicted PPS range (the ceiling, never an operating point).
+- `NNW PPS`: the Request the K2 saw, repeated (a fact).
+- `NNW NV`: fixed.
+- `NNW of MMW`: it gets less than it wants.
+- `5V only`, or `no contract`.
 
 ### The live proof
 
-`Runner` (`include/k2/twin/live.hpp`) refuses in this order: already running (Busy), no twin saved, a tool/test busy, a device inline, no power monitor, no source (`NoSource`: VBUS under 1 V or no valid source capabilities), and a missing confirmation (`NeedConfirm`). With no list yet, the runner **wakes the charger itself** (UI_SYSTEM.md 9.9): when a charger waits on the plug (`WaitKind::ChargerWaiting`) or VBUS is up without caps, a confirmed `twin run` (or the page's Prove live) presents Rd through `fusb302::rd_for_run(true)`, waits up to 8 s for the list (the 5 V contract is taken by that same Rd path, never more before the proof), predicts on it and goes on. No offer ends the run with reason `no offer` and Rd goes back at once; a device inline or a dual-role port (a phone toggling its Rp) is never woken and still gets `NoSource`/`Inline`. `twin status` shows `waking` during the wake. The explicit route still works: `k2_remote.py pd attach` presents Rd and returns (no request), the capabilities arrive, a second `pd attach` requests 5 V. The twin runner does not call `pd attach` itself: it re-attaches afresh with the twin's sink capabilities. A started run arms the host lease (it holds the output above 5 V); the lease settles by itself once the run has released and VBUS is back at 5 V.
+`Runner` (`include/k2/twin/live.hpp`) refuses in this order: already running (Busy), no twin saved, a tool/test busy, a device inline, no power monitor, no source (`NoSource`: VBUS under 1 V or no valid source capabilities), and a missing confirmation (`NeedConfirm`).
 
-Then per twin, in six steps (`live.hpp` header): plan (predict on the list the charger shows now; nothing usable, or a level above the monitor ceiling, ends the twin as Skipped before anything is touched), **attach afresh** with the Get_Sink_Cap answer pointed at the twin's PDOs (Rd off until VBUS is dark, then Rd on; a self-powered K2 does a Soft_Reset instead and keeps its Rd), wait for the charger's list and predict again on **that** list (a charger may list other levels for another sink; the second prediction is the one requested), send the Request (built by `pd::plan_request`, never more current than advertised), hold, release to 5 V. After the last twin the K2's own sink capabilities come back and it attaches once more, so the charger's picture of the sink is the K2's again. A cancel skips that last attach: it asks for 5 V and clears the override, and the charger keeps the twin's words until the next attach of any kind. The checks:
+With no list yet, the runner **wakes the charger itself** (UI_SYSTEM.md 9.9).
+- The wake runs when a charger waits on the plug (`WaitKind::ChargerWaiting`) or VBUS is up without caps. A confirmed `twin run` (or the page's Prove live) presents Rd through `fusb302::rd_for_run(true)`.
+- It waits up to 8 s for the list. That same Rd path takes the 5 V contract, and it asks for nothing more before the proof. The runner predicts on the list and goes on.
+- No offer ends the run with reason `no offer`, and Rd goes back at once.
+- A device inline or a dual-role port (a phone toggling its Rp) is never woken and still gets `NoSource`/`Inline`.
+- `twin status` shows `waking` during the wake.
+- The explicit route still works: `k2_remote.py pd attach` presents Rd and returns (no request), the capabilities arrive, and a second `pd attach` requests 5 V. The twin runner does not call `pd attach` itself. It re-attaches afresh with the twin's sink capabilities.
+- A started run arms the host lease (it holds the output above 5 V). The lease settles by itself once the run has released and VBUS is back at 5 V.
+
+Then per twin, in six steps (`live.hpp` header):
+1. Plan: predict on the list the charger shows now. Nothing usable, or a level above the monitor ceiling, ends the twin as Skipped before anything is touched.
+2. **Attach afresh** with the Get_Sink_Cap answer pointed at the twin's PDOs. Rd goes off until VBUS is dark, then on. A self-powered K2 does a Soft_Reset instead and keeps its Rd.
+3. Wait for the charger's list and predict again on **that** list. A charger may list other levels for another sink, so the second prediction is the one requested.
+4. Send the Request (built by `pd::plan_request`, never more current than advertised).
+5. Hold.
+6. Release to 5 V.
+
+After the last twin, the K2's own sink capabilities come back and it attaches once more, so the charger's picture of the sink is the K2's again. A cancel skips that last attach. It asks for 5 V and clears the override, and the charger keeps the twin's words until the next attach of any kind. The checks:
 
 | Verdict | Meaning |
 | :--- | :--- |
@@ -192,7 +242,12 @@ The verdicts stay in the runner until the next run; the page hides them when the
 Besides the PD contract, a twin keeps what a device says about its USB data lines. Two blocks, with different trust:
 
 - **Declared** (from Identify): product-type VDOs (Discover Identity words 4 and 5), up to six SVIDs, and the first mode VDO of the first two Discover Modes answers (DisplayPort capabilities, the Thunderbolt mode).
-- **Observed** (from messages seen on the wire while learning or sniffing): the partner VID, the family the classifier assigned (`Family`, `Tbt{None,Tbt3,Tbt4,Tbt5}`), flags, the DisplayPort pin assignment seen, the data rate the partner declared or configured (`mbps`), the Enter_USB data object and the Thunderbolt Enter mode object.
+- **Observed** (from messages seen on the wire while learning or sniffing):
+  - the partner VID;
+  - the family the classifier assigned (`Family`, `Tbt{None,Tbt3,Tbt4,Tbt5}`);
+  - flags, and the DisplayPort pin assignment seen;
+  - the data rate the partner declared or configured (`mbps`);
+  - the Enter_USB data object and the Thunderbolt Enter mode object.
 
 Decoders are in `include/k2/twin/usbdata.hpp`; the class labels are the ones `include/k2/pd/usb_link.hpp` already uses on the Connection and Black Box link views. `twin usb N [declared|observed]` and the `show` view print them; `twin export` writes the raw record hex plus the same text.
 
@@ -217,9 +272,11 @@ The provenance tag on these decodes is "inferred". A "TB4 class" device may stil
 
 ## 7. Impersonating a device (out of scope)
 
-Answering the charger with the twin's **sink capabilities** is built and is what the live proof does (a charger decides its offer from them; on a PD 3.2 charger the extended sink capabilities with Sink Modes 0x23 are what unlock SPR AVS). Claiming the device's **identity** (Discover Identity, SVIDs, Modes, as a host or a dock would) is **not built and not planned**. It would need all of the following, each a separate piece of work:
+Answering the charger with the twin's **sink capabilities** is built, and the live proof does it. A charger decides its offer from them. On a PD 3.2 charger, the extended sink capabilities with Sink Modes 0x23 unlock SPR AVS.
 
-1. A role: the K2 would have to answer as a UFP or DFP with a product type, and keep answering every structured VDM, every message ID and every retry (a wrong or silent answer makes a host drop the link).
+Claiming the device's **identity** (Discover Identity, SVIDs, Modes, as a host or a dock would) is **not built and not planned**. It would need all of the following, each a separate piece of work:
+
+1. A role: the K2 would have to answer as a UFP or DFP with a product type. It would also keep answering every structured VDM, every message ID and every retry. A wrong or silent answer makes a host drop the link.
 2. The twin's full Discover Identity words (`Identity.vdos` keeps six words today, so a third product-type VDO is lost) and its Modes beyond the first two SVIDs.
 3. Enter_Mode / Enter_USB handling and a data role swap, which means the K2 acts as a data partner, not a power sink.
 4. Safety: never with a laptop inline, never together with an active PD request on the same CC line.
@@ -238,10 +295,15 @@ This section is design. Nothing in it is built.
 **Question:** "Will this laptop show this monitor, and at what speed will this dock link?" With a twin of the laptop and a twin of the dock or monitor, the K2 can predict without either device present:
 
 - **DisplayPort pin assignment and lane count.** The laptop's DFP capability VDO (the DP capabilities word of the DP mode) lists which pin assignments it can drive, and the dock's UFP word lists which it accepts. The intersection picks the assignment; a 4-lane assignment (C/E) gives full DP bandwidth, a 2-lane one (D/F) shares lanes with USB 3.
-- **USB4 / Thunderbolt 3 from both sides plus the cable.** Both twins' USB4 or 0x8087 declarations, and the cable's e-marker (speed and active/passive) decide whether the link can reach 40G or 80G, falling back to USB 3.x, then USB 2.0.
+- **USB4 / Thunderbolt 3 from both sides plus the cable.** Both twins' USB4 or 0x8087 declarations and the cable's e-marker (speed and active/passive) decide whether the link can reach 40G or 80G. It falls back to USB 3.x, then USB 2.0.
 - The output would be one line per pair: `4-lane DP, USB4 40G` or `2-lane DP + USB 3.2 10G`, plus the limiter (laptop, dock or cable) as for power.
 
-What this needs that exists: the declared block (the DP capabilities and Thunderbolt mode VDOs) and the cable e-marker facts. What it needs that does not: a **pair view** on the screen (two twin pickers), a pure `predict_link(Twin host, Twin dock, CableFacts)` next to `predict.hpp` with its own tests, and real capture data of laptop and dock pairs to check the pin-assignment rules against.
+What this needs and already exists: the declared block (the DP capabilities and Thunderbolt mode VDOs) and the cable e-marker facts.
+
+What it needs and does not exist yet:
+- A **pair view** on the screen (two twin pickers).
+- A pure `predict_link(Twin host, Twin dock, CableFacts)` next to `predict.hpp`, with its own tests.
+- Real capture data of laptop and dock pairs, to check the pin-assignment rules against.
 
 **Replaying a twin's Discover Identity / SVIDs / Modes to a host** (making the K2 look like the dock): see section 7. It would reuse the e-marker spoof's responder shape (`k2::emk_spoof::respond()` with quirk rows) but on SOP, not SOP', and with the structured-VDM state the K2 does not keep today. It stays out until a host-side use case justifies the risk of a stuck link.
 
@@ -249,7 +311,9 @@ What this needs that exists: the declared block (the DP capabilities and Thunder
 
 Identify (Tools > Who's attached, `identify-device`, and the Learn row) is a conversation: the K2 sends Discover Identity and the later steps to the device, which means the K2 holds a port role and a contract during it.
 
-- **Device alone on the K2** (no charger): the existing Identify-alone path waits for a Ready contract with the device, presents Rd, and the Rd gate keeps the link; at the end of the run the release drops the contract and the K2 hands back to 5 V where that hand-back already works. **Dropping the device's contract for the interrogation is acceptable** (operator decision) because the device is alone and nothing is being charged.
+- **Device alone on the K2** (no charger): the existing Identify-alone path waits for a Ready contract with the device and presents Rd, and the Rd gate keeps the link.
+  - At the end of the run the release drops the contract, and the K2 hands back to 5 V where that hand-back already works.
+  - **Dropping the device's contract for the interrogation is acceptable** (operator decision), because the device is alone and nothing is being charged.
 - **Inline** (a charger and a device with the K2 between them): by default the K2 **sends nothing**; `twin learn sniff` only reads the device's Request and the Identify command is refused inline by the existing guard. The one exception is the **inline interrogation** below (user decision 2026-11-13: "for the device ID we have to be able to interrogate things"); it runs only on an explicit confirm.
 - **Physically impossible**: anything that would need VCONN is not attempted ("stop that part").
 
@@ -271,24 +335,74 @@ The pure sequencer is `pd::Interrogate` (`include/k2/pd/pd_interrogate.hpp`, hos
 Rules (all in the sequencer, each pinned by a host test):
 
 - **Roles and revision.** The K2 speaks as the source: power role source, data role DFP (or what the source's header says), the contract's revision (the lower of the device's Request and the source's header). A PD 2.0 device is asked with SVDM version 1.0 and is never asked Get_Sink_Cap_Extended or Get_Revision.
-- **MessageID.** The next ID after the newest non-GoodCRC SOP message with the source power role on the wire (the charger's or the K2's own), a fresh ID per attempt, so the device's duplicate filter never drops a question as a retransmission. Risk: the charger's own next message reuses that ID, and a device that filters strictly by ID may drop it once; the final reset makes that harmless.
+- **MessageID.** The next ID after the newest non-GoodCRC SOP message with the source power role on the wire (the charger's or the K2's own). Each attempt gets a fresh ID, so the device's duplicate filter never drops a question as a retransmission.
+  - Risk: the charger's own next message reuses that ID, and a device that filters strictly by ID may drop it once. The final reset makes that harmless.
 - **Answers.** Only a message with the sink power role answers, and only one that matches the question: Sink_Capabilities or Not_Supported for Get_Sink_Cap, Sink_Capabilities_Extended for Get_Sink_Cap_Extended, Revision for Get_Revision, a structured VDM response whose command and SVID match ours. A response to a VDM request the source sent itself just before (its own Discover Identity, answered by the device) is not ours and the step is asked again. Nothing counts after the source started a renegotiation. A step gets two attempts 200 ms apart; NAK, Not_Supported and Reject end it.
-- **Transmit.** Auto-CRC stays off (the K2 never GoodCRCs inline: the charger already does), the frame goes out once with no hardware retry (CONTROL3 retries 0 for that frame, restored after), and the transmit result does not count: the device's and the charger's GoodCRCs collide on the wire and the device answers anyway. The wait after the frame is 4 ms on the microsecond clock; it was four `delay_ms(1)` calls, each of which lasts about 2.7 ms on the chip (the delay loop is deliberately long), so the main loop was blocked about 11.8 ms while the log said 4 ms (laptop recording 2026-11-13). The `(<n> us)` of the transmit line is now the time that really passed.
+- **Transmit.**
+  - Auto-CRC stays off (the K2 never GoodCRCs inline: the charger already does).
+  - The frame goes out once with no hardware retry (CONTROL3 retries 0 for that frame, restored after).
+  - The transmit result does not count: the device's and the charger's GoodCRCs collide on the wire, and the device answers anyway.
+  - The wait after the frame is 4 ms on the microsecond clock. It was four `delay_ms(1)` calls, each of which lasts about 2.7 ms on the chip (the delay loop is deliberately long). So the main loop was blocked about 11.8 ms while the log said 4 ms (laptop recording 2026-11-13). The `(<n> us)` of the transmit line is now the time that really passed.
 - **Bounded.** 20 s of asking from the start, at most 2 Hard Resets from the charger or the device mid-run; the final reset always goes out once a question was sent, also after BACK / `twin cancel`. While a reset or its renegotiation is in flight the driver's VBUS detach rule is held off (VBUS is expected to drop); the CC rule still ends the run on a real unplug.
-- **A source that resets when asked.** A Hard Reset from the far end within 150 ms of a question we transmitted is blamed on that question (a dual-role source, such as a laptop, takes a message of the downstream-facing role as a role clash; hardware 2026-11-13: the reset came within 3 ms of our Discover Identity). The run ends at once with `charger resets when asked`: no final reset of ours, no resync, no further question, later Hard Resets ignored. One budget, never a loop. The blame has an exception: if the device itself sent a control message after our question that is not a refusal of ours (a VCONN_Swap, a Soft_Reset; hardware 2026-11-13, a laptop's VCONN_Swap 125 ms after Get_Sink_Cap), the reset belongs to the device and the charger talking to each other, and it takes the ordinary path: back to the sniff, ask again, `too many resets` after more than two. Inline the K2 also never answers the device's own conversation with the charger: its VCONN handler is not fed SOP control messages and a queued VCONN frame is dropped (that duplicate Not_Supported was what made the charger reset). Because that is the likeliest cause of a first-question reset, the vendor messages go last, so Get_Sink_Cap and its siblings are asked before a source can react to them. The twin page says "Charger resets when asked" and the shell prints the same sentence; asking through that charger is not possible, the device has to be asked on a charger that tolerates it (or alone, with Learn from a device alone).
-- **A source that renegotiates when asked.** A Source_Capabilities from the far end within 400 ms of a question we transmitted, with no Soft_Reset from it in between that it would have sent on its own, is the same disruption as a reset (laptop recording 2026-11-13: it re-sent its capabilities 130 ms after Get_Sink_Cap, and the device's later NAK answered nothing of ours). The run ends at once with `charger restarts when asked` (IqWhy 8, IqResult `charger restarted`): no further question, no resync. The twin page footer says "Charger restarts when asked"; `tools/twin_proto.py` has the same text.
-- **Each question is logged with what came back.** `[IQ] t=<ms> Q <step> id <n> try <k>: <result> (device msgs <a>, GoodCRC <0|1>, charger msgs <b>)`; the result is one of `device answered`, `device refused`, `only the charger spoke`, `device GoodCRC only`, `nothing`, `charger Hard Reset`, `charger restarted`. The log carries whole words and numbers (a binary log entry holds 63 bytes and a string 28 characters; the end of a run is three lines: `end`, `contract` with the masks, `counts`). The transmit line carries the time the frame took in microseconds. The first Canon recording (a dual-battery charger behind a PD charger) showed the device never answering Get_Sink_Cap, Get_Sink_Cap_Extended or Get_Revision while the charger's own replies reached the FIFO; these lines say per question which side spoke. The cause of that silence is not proven; a CRC-failed reply would only be visible with a further INTERRUPT read, which the driver does not do.
+- **A source that resets when asked.** A Hard Reset from the far end within 150 ms of a question we transmitted is blamed on that question. A dual-role source, such as a laptop, takes a message of the downstream-facing role as a role clash (hardware 2026-11-13: the reset came within 3 ms of our Discover Identity).
+  - The run ends at once with `charger resets when asked`. No final reset of ours, no resync, no further question, and later Hard Resets are ignored. One budget, never a loop.
+  - Exception: if the device itself sent a control message after our question that is not a refusal of ours (a VCONN_Swap, a Soft_Reset; hardware 2026-11-13, a laptop's VCONN_Swap 125 ms after Get_Sink_Cap), the reset belongs to the device and the charger talking to each other. It takes the ordinary path: back to the sniff, ask again, `too many resets` after more than two.
+  - Inline, the K2 never answers the device's own conversation with the charger. Its VCONN handler is not fed SOP control messages, and a queued VCONN frame is dropped. That duplicate Not_Supported was what made the charger reset.
+  - That is the likeliest cause of a first-question reset, so the vendor messages go last. Get_Sink_Cap and its siblings are asked before a source can react to them.
+  - The twin page says "Charger resets when asked", and the shell prints the same sentence.
+  - Asking through that charger is not possible. Ask the device on a charger that tolerates it, or alone, with Learn from a device alone.
+- **A source that renegotiates when asked.** A Source_Capabilities from the far end within 400 ms of a question we transmitted counts as the same disruption as a reset. This holds when no Soft_Reset from it came in between that it would have sent on its own (laptop recording 2026-11-13: it re-sent its capabilities 130 ms after Get_Sink_Cap, and the device's later NAK answered nothing of ours).
+  - The run ends at once with `charger restarts when asked` (IqWhy 8, IqResult `charger restarted`). No further question, no resync.
+  - The twin page footer says "Charger restarts when asked". `tools/twin_proto.py` has the same text.
+- **Each question is logged with what came back.** `[IQ] t=<ms> Q <step> id <n> try <k>: <result> (device msgs <a>, GoodCRC <0|1>, charger msgs <b>)`.
+  - The result is one of `device answered`, `device refused`, `only the charger spoke`, `device GoodCRC only`, `nothing`, `charger Hard Reset`, `charger restarted`.
+  - The log carries whole words and numbers (a binary log entry holds 63 bytes and a string 28 characters). The end of a run is three lines: `end`, `contract` with the masks, `counts`.
+  - The transmit line carries the time the frame took in microseconds.
+  - The first Canon recording (a dual-battery charger behind a PD charger) showed the device never answering Get_Sink_Cap, Get_Sink_Cap_Extended or Get_Revision, while the charger's own replies reached the FIFO. These lines say per question which side spoke.
+  - The cause of that silence is not proven. A CRC-failed reply would be visible only with a further INTERRUPT read, which the driver does not do.
 - **EPR_Get_Sink_Cap.** Asked only of a PD 3.x device, after Get_Revision. It is an Extended_Control message (ext type 16, ECDB type 2) and the answer is EPR_Sink_Capabilities (ext type 18), chunked: the K2 requests chunk 1 after chunk 0 and says how many chunks came. Only a matching answer counts; Not_Supported means the device refuses EPR (`refused`, not silent). At most two chunks are kept (52 bytes, 13 objects: the SPR PDOs first, the EPR ones after). A device that sends only the first chunk is reported `partial`. The EPR sink PDOs live in the run summary and the host output only (`twin learn inline`, `pd interrogate --inline`): they do not fit the 129-byte twin record and are not stored. `pd_trace.py` decodes the same exchange (Extended_Control `EPR_Get_Sink_Cap`, `EPR_Sink_Capabilities` PDOs).
-- **A late answer counts.** A matching answer that arrives after the step was given up as silent (after both attempts, before the end of the run) counts as answered and is marked late (`late` mask in the summary, `late:` line on the host). A late answer to one question is never taken for the answer to a later one: the match is by message type as before.
-- **The cable spoof, for the interrogation only.** `twin learn inline --confirm --spoof TARGET` (TARGET as `emarker spoof` takes it on the host: `builtin:<id|name>` or `saved:<id>`; the shell form is `twin learn inline confirm spoof lib|builtin <n>`; the lab form is `pd interrogate --inline --confirm --spoof TARGET`; wire: twin op 11 START flags bit 2 plus the target) arms the e-marker spoof for this run and nothing else; `emarker spoof` itself stays refused inline. The reason: a charger that re-reads the cable (SOP' Discover Identity) after the reset and finds no answer may limit the contract to 3 A, and the second contract would then differ for a reason that has nothing to do with the device. The first Hard Reset is **not** skipped with a spoof (the point is the charger's fresh cable read after it). The spoof is disarmed when the run ends, by any route: done, abort, `twin cancel`, BACK, detach, charger reset. The window is pure sequencer logic: a passively seen SOP' Discover Identity request counts as a query and, with a SOP' Soft_Reset (the cable query's first message, which a real cable Accepts; it is no query), opens a 300 ms window in which Auto-CRC is on and the spoof answers; our reply shortens it to 60 ms (the charger's next frame is its acknowledgement), a charger that keeps asking cannot hold it past 1500 ms from the first query. The window is allowed in Sniff1, Settle (which holds while it is open) and Sniff2, never while the K2 asks as source, and never in a run without a spoof. Whoever asks opens it: the CC wire is shared, so the device as VCONN source (hardware 2026-11-13: the laptop sent three SOP' Soft_Resets and then Discover Identity id 1..6, each frame three times, after its own VCONN_Swap) is answered like the charger, with the spoofed identity. The first query frame of a burst arrives unacknowledged (Auto-CRC was off) and only opens the window; the charger's retry gets the K2's GoodCRC and the spoof's reply. Summary: whether the charger queried SOP' (`sopp_queries`), how many replies the spoof gave (`sopp_replies`), and the contract before and after. A **real e-marked cable** on the charger side answers the query itself (hardware 2026-11-13: the charger-to-K2 cable had its own chip); the spoof then stays silent (no collision), `sopp_real` is set (wire: ID STATUS byte 51 bit 2) and the summary says "a real e-marked cable answered the charger; the spoof cannot reach it, use a cable without a chip" instead of a bare "0 replies". Nobody querying is a result in itself, and the K2 cannot make the charger ask inline: its only Ra is PC13 on the CC1 net, both ports share the CC nets, so with the through CC wire on CC1 the Ra would sit across the live CC (Ra beside the device's Rd reads as a detach to the charger and cuts the contract), and with the through wire on CC2 the Ra sits on the VCONN-pin net, which a chipless cable does not carry to the charger (and a cable that does carry it has a chip that answers itself). The charger's cable look is therefore only provoked by a real cable's Ra; `ra_set` stays refused inline. Not tried: a charger straight in the bottom receptacle with the device on the top plug (H21).
-- **Refused** while another PD tool runs (Identify, probe, re-read, trigger prepare, VCONN, an armed Get_Source_Cap, an SOP' responder such as the e-marker spoof armed before the run), without a CC line, without a device inline, while a charger test, PD Stress, the SuperVOOC trigger, the FC scan, an FC release, a loop probe or a twin proof owns the ports, while the K2 holds or makes its own contract, and when the K2 is powered from this VBUS (the reset would cut its own supply).
+- **A late answer counts.** A matching answer that arrives after the step was given up as silent (after both attempts, before the end of the run) counts as answered and is marked late (`late` mask in the summary, `late:` line on the host). The match is by message type as before, so a late answer to one question is never taken for the answer to a later one.
+- **The cable spoof, for the interrogation only.** `twin learn inline --confirm --spoof TARGET` arms the e-marker spoof for this run and nothing else. `emarker spoof` itself stays refused inline.
+  - TARGET is as `emarker spoof` takes it on the host: `builtin:<id|name>` or `saved:<id>`.
+  - The shell form is `twin learn inline confirm spoof lib|builtin <n>`. The lab form is `pd interrogate --inline --confirm --spoof TARGET`. On the wire: twin op 11 START flags bit 2 plus the target.
+  - The reason: a charger that re-reads the cable (SOP' Discover Identity) after the reset and finds no answer may limit the contract to 3 A. The second contract would then differ for a reason that has nothing to do with the device.
+  - The first Hard Reset is **not** skipped with a spoof (the point is the charger's fresh cable read after it).
+  - The spoof is disarmed when the run ends, by any route: done, abort, `twin cancel`, BACK, detach, charger reset.
+  - The window is pure sequencer logic.
+    - A passively seen SOP' Discover Identity request counts as a query. With a SOP' Soft_Reset (the cable query's first message, which a real cable Accepts; it is no query), it opens a 300 ms window in which Auto-CRC is on and the spoof answers.
+    - Our reply shortens the window to 60 ms (the charger's next frame is its acknowledgement). A charger that keeps asking cannot hold it past 1500 ms from the first query.
+    - The window is allowed in Sniff1, Settle (which holds while it is open) and Sniff2. It never opens while the K2 asks as source, and never in a run without a spoof.
+    - Whoever asks opens it. The CC wire is shared, so the device as VCONN source is answered like the charger, with the spoofed identity (hardware 2026-11-13: the laptop sent three SOP' Soft_Resets and then Discover Identity id 1..6, each frame three times, after its own VCONN_Swap).
+    - The first query frame of a burst arrives unacknowledged (Auto-CRC was off) and only opens the window. The charger's retry gets the K2's GoodCRC and the spoof's reply.
+  - Summary: whether the charger queried SOP' (`sopp_queries`), how many replies the spoof gave (`sopp_replies`), and the contract before and after.
+  - A **real e-marked cable** on the charger side answers the query itself (hardware 2026-11-13: the charger-to-K2 cable had its own chip). The spoof then stays silent (no collision) and `sopp_real` is set (wire: ID STATUS byte 51 bit 2). The summary says "a real e-marked cable answered the charger; the spoof cannot reach it, use a cable without a chip" instead of a bare "0 replies".
+  - Nobody querying is a result in itself. The K2 cannot make the charger ask inline: its only Ra is PC13 on the CC1 net, and both ports share the CC nets.
+    - With the through CC wire on CC1, the Ra would sit across the live CC. An Ra beside the device's Rd reads as a detach to the charger and cuts the contract.
+    - With the through wire on CC2, the Ra sits on the VCONN-pin net. A chipless cable does not carry that net to the charger, and a cable that does carry it has a chip that answers itself.
+    - So only a real cable's Ra provokes the charger's cable look. `ra_set` stays refused inline.
+  - Not tried: a charger straight in the bottom receptacle with the device on the top plug (H21).
+- **Refused**:
+  - while another PD tool runs (Identify, probe, re-read, trigger prepare, VCONN, an armed Get_Source_Cap, an SOP' responder such as the e-marker spoof armed before the run);
+  - without a CC line, or without a device inline;
+  - while a charger test, PD Stress, the SuperVOOC trigger, the FC scan, an FC release, a loop probe or a twin proof owns the ports;
+  - while the K2 holds or makes its own contract;
+  - when the K2 is powered from this VBUS (the reset would cut its own supply).
 - **Evidence.** `[IQ]` log lines (start, each phase, each transmitted question, the end with the asked / answered / refused / silent masks, both contracts, the answers) and a Black Box mark `interrogate` per phase change; `[TWIN] learn inline ...` for the learn.
 
 The learned twin (`twin::from_interrogated`): the identity, product-type VDOs, SVIDs and modes, the sink PDOs, the device's revision, the Request of the first contract (else the second), the Revision data object and the Sink_Capabilities_Extended block (record v3). A run that read no contract and no sink PDOs teaches nothing ("Device did not answer").
 
-On the page, a twin made from a sniffed Request alone (no sink PDOs) shows `asked 45W` (the contract's power: what the device requested, not what it draws) against a live `draws 0.3W` from the power monitor; "wants" is shown only when sink PDOs were read, never as `0W`. Inline, Connection > Read again only re-reads what the sniff holds and says `Inline. Listens only`; Ask device is what transmits.
+On the page, a twin made from a sniffed Request alone (no sink PDOs) shows `asked 45W` (the contract's power: what the device requested, not what it draws) against a live `draws 0.3W` from the power monitor. "Wants" shows only when sink PDOs were read, and never as `0W`.
 
-**Not hardware-verified.** Hardware, 2026-11-13: behind a PD charger the Canon dual-battery charger answered none of the questions (root cause not proven, see Evidence), behind a laptop the source Hard Reset at once (handled, above). First hardware check: a phone behind a bench charger, `pd interrogate --inline --confirm` (dry), then `twin learn inline --confirm`; record `ping` uptime, VBUS and both contracts, and that the phone charges again after the final reset. Second check (EPR question and spoof, both unverified): the same with `--spoof <target>` on a charger that limits an unmarked cable; the Black Box must show two K2 Hard Resets, whether SOP' Discover Identity arrived from the charger, the K2's GoodCRC and the spoof's reply after it, the EPR_Get_Sink_Cap and its chunks, the contract before and after (5 A on the second?), and the Auto-CRC window must not have broken the contract (the risk is a GoodCRC colliding with the device's own on a shared wire).
+Inline, Connection > Read again only re-reads what the sniff holds and says `Inline. Listens only`. Ask device is what transmits.
+
+**Not hardware-verified.** Hardware, 2026-11-13: behind a PD charger the Canon dual-battery charger answered none of the questions (root cause not proven, see Evidence). Behind a laptop the source Hard Reset at once (handled, above).
+- First hardware check: a phone behind a bench charger, `pd interrogate --inline --confirm` (dry), then `twin learn inline --confirm`. Record `ping` uptime, VBUS and both contracts, and whether the phone charges again after the final reset.
+- Second check (EPR question and spoof, both unverified): the same with `--spoof <target>` on a charger that limits an unmarked cable. The Black Box must show:
+  - two K2 Hard Resets;
+  - whether SOP' Discover Identity arrived from the charger, the K2's GoodCRC and the spoof's reply after it;
+  - the EPR_Get_Sink_Cap and its chunks;
+  - the contract before and after (5 A on the second?).
+- The Auto-CRC window must not have broken the contract (the risk is a GoodCRC colliding with the device's own on a shared wire).
 
 ## 10. Hardware plan
 
