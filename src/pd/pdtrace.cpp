@@ -50,9 +50,11 @@ Collapse<kRingBytes> g_collapse;
 K2_HOT bool emit(Type t, std::uint32_t ts, std::span<const std::uint8_t> p) {
     const std::uint32_t h0 = g_ring.head();
     if (!g_ring.push(t, ts, p)) return false;
-    std::array<std::uint8_t, kMaxRecord> r;   // the record just written, for the slots still filling
-    const auto n = g_ring.read(h0, r).bytes;
-    g_caps.feed(systick::millis(), {r.data(), n});
+    if (g_caps.any_filling()) [[unlikely]] {
+        std::array<std::uint8_t, kMaxRecord> r;   // the record just written, for the slots still filling
+        const auto n = g_ring.read(h0, r).bytes;
+        g_caps.feed(systick::millis(), {r.data(), n});
+    }
     return true;
 }
 K2_HOT void push(Type t, std::span<const std::uint8_t> p) {

@@ -83,6 +83,7 @@ int main() {
         CHECK_EQ(int(last_ts(h, Type::RxBad)), int(t_mark + 40));
     }
     {   // a quiet ring longer than 2^31 us (35.8 min) is no step back: the clamp froze the time for the next 35.8 min
+        g_stub.ms += 20;   // move past earlier synthetic stamp_rx() offsets (+8040 us) without relying on emit() ticking millis()
         const std::uint32_t h = live_ring().head();
         mark(5);
         fl();

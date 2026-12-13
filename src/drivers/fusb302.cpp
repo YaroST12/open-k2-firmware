@@ -90,18 +90,27 @@ void set_boot_pin(std::uint8_t pin) {
     g_st.boot_pin_rd = pin;
     pinmark::write(bootmode::pin_mark(pin));
 }
+[[gnu::noinline]] pd::RdSeek& init_rdseek() {
+    new (g_st.rdseek_raw) pd::RdSeek();
+    g_st.rdseek_inited = true;
+    return *std::launder(reinterpret_cast<pd::RdSeek*>(g_st.rdseek_raw));
+}
+[[gnu::noinline]] pd::Sink& init_sink() {
+    new (g_st.sink_raw) pd::Sink();
+    g_st.sink_inited = true;
+    return *std::launder(reinterpret_cast<pd::Sink*>(g_st.sink_raw));
+}
+[[gnu::noinline]] pd::Reread& init_reread() {
+    new (g_st.reread_raw) pd::Reread();
+    g_st.reread_inited = true;
+    return *std::launder(reinterpret_cast<pd::Reread*>(g_st.reread_raw));
+}
 K2_HOT pd::RdSeek& rdseek() {
-    if (!g_st.rdseek_inited) {
-        new (g_st.rdseek_raw) pd::RdSeek();
-        g_st.rdseek_inited = true;
-    }
+    if (!g_st.rdseek_inited) [[unlikely]] return init_rdseek();
     return *std::launder(reinterpret_cast<pd::RdSeek*>(g_st.rdseek_raw));
 }
 K2_HOT pd::Sink& sink() {
-    if (!g_st.sink_inited) {
-        new (g_st.sink_raw) pd::Sink();
-        g_st.sink_inited = true;
-    }
+    if (!g_st.sink_inited) [[unlikely]] return init_sink();
     return *std::launder(reinterpret_cast<pd::Sink*>(g_st.sink_raw));
 }
 #if K2_OPPO_PROBE
@@ -128,10 +137,7 @@ pd::Probe& probe() {
     return *std::launder(reinterpret_cast<pd::Probe*>(g_st.probe_raw));
 }
 pd::Reread& reread() {
-    if (!g_st.reread_inited) {
-        new (g_st.reread_raw) pd::Reread();
-        g_st.reread_inited = true;
-    }
+    if (!g_st.reread_inited) [[unlikely]] return init_reread();
     return *std::launder(reinterpret_cast<pd::Reread*>(g_st.reread_raw));
 }
 pd::Interrogate& iq() {
@@ -598,15 +604,15 @@ void reset_contract_linger() { g_st.contract_linger.reset(); }
 // Sink engine state changes go to the black box; called after every place the engine can move.
 K2_HOT void trace_sink() {
     const pd::SinkStatus& s = sink().status();
-    const std::uint8_t cur[5] = {std::uint8_t(s.state), std::uint8_t(s.result), std::uint8_t(s.held),
-                                 std::uint8_t(s.epr_mode), s.pos};
-    std::array<std::uint8_t, 5>& last = g_st.sink_traced;
-    for (int i = 0; i < 5; i++) {
-        if (cur[i] == std::uint8_t(i == 0 ? last[0] ^ 0xFFu : last[i])) continue;
-        for (int j = 0; j < 5; j++) last[j] = j == 0 ? std::uint8_t(cur[0] ^ 0xFFu) : cur[j];
-        pdtrace::sink(cur[0], cur[1], s.held, s.epr_mode, s.pos);
-        return;
-    }
+    const std::uint32_t packed =
+        0x80000000u |
+        static_cast<std::uint32_t>(static_cast<std::uint8_t>(s.state)) |
+        (static_cast<std::uint32_t>(static_cast<std::uint8_t>(s.result)) << 8) |
+        (static_cast<std::uint32_t>(s.pos) << 16) |
+        (static_cast<std::uint32_t>((s.held ? 1u : 0u) | (s.epr_mode ? 2u : 0u)) << 24);
+    if (packed == g_st.sink_traced) [[likely]] return;
+    g_st.sink_traced = packed;
+    pdtrace::sink(std::uint8_t(s.state), std::uint8_t(s.result), s.held, s.epr_mode, s.pos);
 }
 
 // log_pdo, log_epr_info, log_ext, log_cable live in fusb302_cold.cpp (-Oz).

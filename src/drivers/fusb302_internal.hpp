@@ -399,7 +399,7 @@ struct State {
     std::array<BootNote, kBootReadbacks> readbacks{};
     std::array<pd::CcSample, 6> scan_samples{};   // the last attach scan's comparator samples, for the Rd-window re-check
     HeldRx rx_held{};
-    std::array<std::uint8_t, 5> sink_traced{};   // trace_sink(): the last sink state sent to the black box; [0] stored XOR 0xFF
+    std::uint32_t sink_traced{};   // trace_sink(): packed last sink state sent to the black box (bit 31 set; 0 = untraced)
     pd::Identity ident_identity{};
     pd::ExtInfo ident_ext{};
     // The pure transmit-side state machines, placement-constructed on first use (their constructors must not run at boot);

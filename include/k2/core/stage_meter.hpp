@@ -97,19 +97,9 @@ public:
         if (cur_ != Id::None) { start_cyc_ = cyc; start_ms_ = ms; }
     }
     void mark(Id next, std::uint32_t cyc, std::uint32_t ms) {
-        if (cur_ != Id::None) {
-            const std::uint32_t dc = cyc - start_cyc_;
-            if (dc >= thresh_cyc_ || cur_ == Id::SpecSave) [[unlikely]] {
-                const std::uint32_t us = dc / kCyclesPerUs;
-                if (us > worst_.us) {
-                    worst_ = {cur_, us, start_ms_ - win_ms_ < 0x80000000u ? start_ms_ - win_ms_ : 0u, ms - start_ms_};
-                    update_thresh();
-                }
-                if (cur_ == Id::SpecSave && us > spec_us_) spec_us_ = us;
-                if (us > floor_us_ && cur_ != Id::Idle) note(us);
-            }
-        } else {
-            update_thresh();
+        const std::uint32_t dc = cyc - start_cyc_;
+        if (cur_ == Id::None || dc >= thresh_cyc_ || cur_ == Id::SpecSave) [[unlikely]] {
+            record_slow(dc, ms);
         }
         cur_ = next;
         start_cyc_ = cyc;
@@ -141,16 +131,28 @@ private:
         const std::uint32_t lo = worst_.us < floor_us_ ? worst_.us : floor_us_;
         thresh_cyc_ = (lo + 1u) * kCyclesPerUs;
     }
-    // Rare: a stage longer than one window's longest so far, or a long one.
-    [[gnu::noinline]] void note(std::uint32_t us) {
-        if (us > peak_.us) peak_ = {cur_, us};
-        if (us > run_.us) run_ = {cur_, us};
-        if (us > kStallUs) ++stalls_;
-        auto& n = long_[static_cast<unsigned>(cur_)];
-        if (us > kLongUs && n < 0xFF) ++n;
-        floor_us_ = peak_.us < run_.us ? peak_.us : run_.us;
-        if (floor_us_ > kStallUs) floor_us_ = kStallUs;
-        update_thresh();
+    // Rare: stage entry at None, a longer stage than a window's worst so far, or a long stage.
+    [[gnu::noinline]] void record_slow(std::uint32_t dc, std::uint32_t ms) {
+        if (cur_ == Id::None) {
+            update_thresh();
+            return;
+        }
+        const std::uint32_t us = dc / kCyclesPerUs;
+        if (us > worst_.us) {
+            worst_ = {cur_, us, start_ms_ - win_ms_ < 0x80000000u ? start_ms_ - win_ms_ : 0u, ms - start_ms_};
+            update_thresh();
+        }
+        if (cur_ == Id::SpecSave && us > spec_us_) spec_us_ = us;
+        if (us > floor_us_ && cur_ != Id::Idle) {
+            if (us > peak_.us) peak_ = {cur_, us};
+            if (us > run_.us) run_ = {cur_, us};
+            if (us > kStallUs) ++stalls_;
+            auto& n = long_[static_cast<unsigned>(cur_)];
+            if (us > kLongUs && n < 0xFF) ++n;
+            floor_us_ = peak_.us < run_.us ? peak_.us : run_.us;
+            if (floor_us_ > kStallUs) floor_us_ = kStallUs;
+            update_thresh();
+        }
     }
 
     Id cur_ = Id::None;

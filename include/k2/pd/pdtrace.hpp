@@ -449,6 +449,10 @@ public:
     }
 
     // Append a freshly recorded record (whole) to every slot still filling.
+    bool any_filling() const {
+        for (const auto& s : slots_) if (s.filling) return true;
+        return false;
+    }
     void feed(std::uint32_t now_ms, std::span<const std::uint8_t> record) {
         for (auto& s : slots_) {
             if (!s.filling) continue;
