@@ -1538,6 +1538,18 @@ class ActivePd(unittest.TestCase):
         self.assertIn("busy", str(e))
         self.assertIn("charger test", str(e))
 
+    def test_emarker_spoof_status_names_a_builtin(self):
+        # a built-in identity has no library id: byte 8 names it (id + 1); an 8-byte reply (older firmware) prints no "id 0"
+        st = kr._em_status(bytes([0, 1, 3, 0, 3, 0, 0, 0, 2]))
+        self.assertEqual(st["builtin"], 1)
+        out = kr._render("emarker", {"emlib": "spoof", **st})
+        self.assertIn("ARMED built-in EPR 50V 5A (builtin:1)", out)
+        self.assertNotIn("id 0", out)
+        old = kr._render("emarker", {"emlib": "spoof", **kr._em_status(bytes([0, 1, 3, 0, 3, 0, 0, 0]))})
+        self.assertIn("ARMED (identity not named)", old)
+        saved = kr._render("emarker", {"emlib": "spoof", **kr._em_status(bytes([0, 1, 0, 0, 0, 0, 7, 0, 0]))})
+        self.assertIn("ARMED id 7", saved)
+
     def test_store_busy_refusal_names_the_owner(self):
         # a store save during a charger test or an FC release is Busy with no payload
         e = kr.RemoteError(kr.STATUS_BUSY, kr.CMD_STORE)

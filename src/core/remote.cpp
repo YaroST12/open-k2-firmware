@@ -2155,7 +2155,10 @@ size_t Remote::emlib(std::span<const uint8_t> p, std::span<uint8_t> out) {
         wr16(&out[2], static_cast<uint16_t>(std::min<uint32_t>(emk_spoof::requests(), 0xFFFF)));
         wr16(&out[4], static_cast<uint16_t>(std::min<uint32_t>(emk_spoof::replies(), 0xFFFF)));
         wr16(&out[6], on ? spoof_seq_ : 0);
-        return 8;
+        // the built-in a user arm answers with, id + 1 (0 = a saved cable or not known); older clients read 8 bytes
+        const ctcable::Choice uc = on && !spoof_seq_ ? eekeep::spoof_user() : ctcable::Choice{};
+        out[8] = uc.kind == ctcable::Kind::Builtin ? static_cast<uint8_t>(emrec::canonical_builtin_id(uc.seq) + 1) : 0;
+        return 9;
     }
     }
 }
