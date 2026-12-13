@@ -1,5 +1,7 @@
 # I/O speedups on the K2 (research, 2026-12-12)
 
+Updated 2026-12-13: prose pass.
+
 > **Status (2026-12-13):** A, the bench, C and F are merged (section 9); the staging store of section 10 shipped as the
 > journal stage ring (ROADMAP). Sections 7 and 11 are plans: check ROADMAP before acting on them.
 
@@ -26,10 +28,10 @@ Every number carries its source:
 | `[PDSPEC] save end: 9 passes, worst 58.8 ms` | [cyc] (stage meter) | the whole pass, erase included |
 | `bbpersist` pass 80 ms, ring maintenance erase ~70 ms | [cyc] | one erase + the pass's other work |
 
-**Superseded 2026-12-12** (cycle counter): an erase is 42-49 ms, a half-word program 9.7 us
-(a word program 9.3 us), and one card write (`[FS] write card 58 ms erases=1 bytes=1208`, now on the save clock that counts
-erases) is a 49 ms erase, about 6 ms of programs and about 3 ms of everything else. The all-in figures below came from older
-firmware on the erase-blind clock.
+**Superseded 2026-12-12** (cycle counter): an erase is 42-49 ms and a half-word program 9.7 us (a word program 9.3 us).
+One card write (`[FS] write card 58 ms erases=1 bytes=1208`, now on the save clock that counts erases) is a 49 ms
+erase, about 6 ms of programs and about 3 ms of everything else. The all-in figures below came from older firmware on
+the erase-blind clock.
 
 So one 2 KB erase is about **50-70 ms [cyc]** on this K2 (an upper bound: those passes hold other work too), not the
 35 ms of the host model.
@@ -39,18 +41,18 @@ packstore CPU):
 
 - `[FS] write ... bytes=` counts the bytes handed to littlefs's prog, blank half-words included (the driver skips those),
   and a whole (non-stepped) write logs its total time; a stepped write logs its slowest pass. Almost all of the 1044
-  `[FS] write card` lines in `runs/` predate the chunked save, so they are whole writes on the erase-blind clock.
+  `[FS] write card` lines in the recorded logs predate the chunked save, so they are whole writes on the erase-blind clock.
 - 1024 B cards take 46-93 ms [ms]: 90-180 us a half-word. The fastest line (1408 B in 23 ms, 33 us a half-word) is a
   floor, not a ceiling. `tests/ramdisk.hpp`'s calibration (2026-11-08: 7.5k half-words and 9 erases in 1.47-2.18 s)
   gives 120-290 us a half-word depending on how much of it was erase.
 - So the host model's 0.2 ms a half-word is a fair **all-in** figure, and a 256 B data window (128 half-words) is about
   **13-26 ms**, not a few ms.
 
-How that splits between the controller's own program time and CPU is unknown: the card writes do not scale with their
-byte count (1408 B in 23-47 ms, 1024 B in 46-93 ms), which points at a large CPU share (littlefs lookups, the packstore
-image rebuild and hash, the per-half-word driver path), but a long hardware program time would look the same. Splitting
-a pass into erase / program / CPU on the cycle counter is measurement **M1**, and the ranking below is provisional
-until it is done.
+How that splits between the controller's own program time and CPU is unknown. The card writes do not scale with their
+byte count (1408 B in 23-47 ms, 1024 B in 46-93 ms). That points at a large CPU share (littlefs lookups, the packstore
+image rebuild and hash, the per-half-word driver path), but a long hardware program time would look the same.
+Splitting a pass into erase / program / CPU on the cycle counter is measurement **M1**. The ranking below is
+provisional until it is done.
 
 ## 2. Internal flash
 
@@ -214,11 +216,6 @@ Axes: **stall** = worst single main-loop stall (the PD answer window is ~25 ms),
 | A | Time flash ops on the cycle counter (`fs_flash.cpp` `systick::ticks` -> `dpdm::cycles`; packstore `Cost.ms` likewise) | measures it right | - | - | very low | ~0 B |
 | B | Pre-erase free blocks when idle, skip the erase of a block this boot's own erase blanked | data passes: erase (50-70 ms) -> one window (13-26 ms); 66-95 % of save erases gone | -erases x 50-70 ms | - | low-medium | ~12 B .bss bitmap, ~400 B text |
 | C | Interrupts on while a bank-2 erase/program waits (PRIMASK only around the start) | none for the loop; ISRs, SysTick, load timeout and INT_N stamps stay on time | - | - | medium (RWW unverified) | ~0 B |
-
-C on the K2 (2026-12-12): no gain. With `irq both` the bench erase (bank 2)
-still lost 38-43 ms of SysTick. `erase_us/1000 - lost_ms` is 2 on all ten runs against 1 masked: one interrupt entered and
-stalled until the erase ended, then the re-pended tick. Fetches from bank 1, the zero-wait window included, stall while bank
-2 erases, so D (serve PD from a bank-1 loop) would stall the same way. Only code and vectors in RAM would run.
 | D | Serve PD + USB from a bank-1 wait loop during an erase (like `delay_ms`: `fusb302::service` each ms, `usb::service`) | every erase, compaction included, stops stalling PD | - | - | high | pin 16+3 functions to bank 1; a reentrancy guard |
 | E | Word (32-bit) programming | at most the program share of a window halves (M1 says how big that share is) | same | - | medium (feature unverified) | ~100 B text |
 | F | CPU of a write: `lfs_crc` (+ table) into RAM or the zero-wait window, a byte table; the packstore per-pass image rebuild and hash; the flash boost bit if it exists (M7) | likely the largest non-erase term; M1 and M5 decide | same | - | low | 120 B RAM (nibble) or 1 KB (byte table) |
@@ -226,6 +223,11 @@ stalled until the erase ended, then the re-pended tick. Fetches from bank 1, the
 | H | LCD at /2 = 60 MHz | paint slices shorter | - | paint ~-35 % [estimate] | medium (signal integrity; the panel already has a hardware fault) | 0 |
 | I | INA226 at ~400 kHz | - | - | ~-1 % | medium | 0 |
 | J | Bulk (CDC) path for large remote reads | - | - | - | low | small |
+
+C on the K2 (2026-12-12): no gain. With `irq both` the bench erase (bank 2) still lost 38-43 ms of SysTick.
+`erase_us/1000 - lost_ms` is 2 on all ten runs against 1 masked: one interrupt entered and stalled until the erase
+ended, then the re-pended tick. Fetches from bank 1, the zero-wait window included, stall while bank 2 erases, so D
+(serve PD from a bank-1 loop) would stall the same way. Only code and vectors in RAM would run.
 
 Order of work: **A** first (without it the device cannot show B-G), then **C** (smallest change, fixes the clock and
 the load timeout), **B** (removes most erases from saves), then whichever of **F**, **G**, **E** M1 shows to hold the
@@ -237,8 +239,8 @@ bus; skipping the 1 ms interrupt-register read.
 
 ## 6. Device measurements (the coordinator runs them)
 
-Every run starts with `python3 tools/k2_stream.py record --out <main checkout>/runs/<date>-io/stream --kinds log,trace,run`
-(moves to the background), and only on a K2 that is free (`flock -n /tmp/k2-device.lock true`, no K2 tool process).
+Every run starts with `python3 tools/k2_stream.py record --out runs/<name>/stream --kinds log,trace,run` (moves to the
+background). Run only on a K2 that is free (`flock -n /tmp/k2-device.lock true`, no K2 tool process).
 
 - **M0 bank** (read-only): after any save this boot, `python3 tools/k2_remote.py --json store list` -> `"bank": 2` confirms
   the bank-2 register set; 1 means every bank-2 store op goes through the bank 1 registers (C and D need a rethink); 0
@@ -316,10 +318,12 @@ The bank table came from `tools/stack_depth.py`'s `Graph` over `build/cg` and `a
 
 ## 9. Built on `k2/io-speed` (A, the bench, C, F)
 
-- **A**: store erase and program timed on the cycle counter (`flash::stats`), so the masked erases count. What a masked
-  erase hid from SysTick is counted (`lost_ms`) and the save clock adds it, so `[FS] write ... ms` includes the erases;
-  `millis()` itself is unchanged (a corrected clock could fire PD timers that the stalled loop never got to answer). `debug lcd` gains `erases erase_ms erase_max_us prog_hw prog_ms prog_max_us irq_wait
-  bank lost_ms` (appended; older tools ignore them). `fs_ms` runs on the cycle counter too.
+- **A**: store erase and program timed on the cycle counter (`flash::stats`), so the masked erases count.
+  - What a masked erase hid from SysTick is counted (`lost_ms`) and the save clock adds it, so `[FS] write ... ms`
+    includes the erases.
+  - `millis()` itself is unchanged (a corrected clock could fire PD timers that the stalled loop never got to answer).
+  - `debug lcd` gains `erases erase_ms erase_max_us prog_hw prog_ms prog_max_us irq_wait bank lost_ms` (appended; older
+    tools ignore them). `fs_ms` runs on the cycle counter too.
 - **Bench** (M3/M4): `k2_remote.py debug flash bench-half --confirm` programs 256 half-words into the first blank
   debug-ring sector, then erases it back through the ring; `bench-word --confirm` does the same with 128 32-bit words.
   The reply gives `prog_us`, `erase_us` (cycles), `lost_ms` (what SysTick missed in the erase) and `bad` (words that
@@ -328,11 +332,12 @@ The bank table came from `tools/stack_depth.py`'s `Graph` over `build/cg` and `a
   blank sector or the rings down. `debug flash reset` zeroes the A totals.
 - **C**: `k2_remote.py debug flash irq off|erase|program|both`. Interrupts come back during the BSY wait of a bank-2
   erase / program issued through the bank-2 registers (`flash::wait_unmasked`, host-tested); unlock, start and lock stay
-  masked. RAM only, off at boot. A store op started while another runs is refused Busy. `ram_store_op` calls nothing
-  (disassembly checked). ISR reach on the ELF: no handler runs bank-2 code. Three read bank-2 constants: the USB
-  handlers (`_usbd_driver`), the load's SysTick cut-off (`pins::load_pwm`) and the VOOC decoder's summary reset (a
-  152-byte constant copy). `link.ld` pins the first two in the hot block, and the decoder now resets in place; the
-  literal-pool scan then finds no bank-2 address in any handler.
+  masked. RAM only, off at boot.
+  - A store op started while another runs is refused Busy. `ram_store_op` calls nothing (disassembly checked).
+  - ISR reach on the ELF: no handler runs bank-2 code. Three read bank-2 constants: the USB handlers (`_usbd_driver`),
+    the load's SysTick cut-off (`pins::load_pwm`) and the VOOC decoder's summary reset (a 152-byte constant copy).
+  - `link.ld` pins the first two in the hot block, and the decoder now resets in place. The literal-pool scan then finds
+    no bank-2 address in any handler.
 - **F**: littlefs's CRC-32 (`LFS_CRC` in `lfs_cfg.h`) and the CRC-16 run-time path (`ringlog::crc16_run`, nibble table)
   live in the zero-wait block; the CRC-16 stays bitwise at compile time. Host test: check values and bitwise equality.
 
@@ -407,9 +412,11 @@ PD Spec records, moved to the slow store when idle and kept across a reboot. Tag
 | Short VBUS dark of a self-powered K2 (handover, planned re-attach, charger reset) | **lost**: 0 of 32 after a 0.5 s dark, with the probe above the bootloader's range [measured, below] | survives [measured: power-on boots with `bp=N:1`] | survives |
 | Unplug and wait | lost | lost | survives |
 
-**The `sr=` probe is blind.** `g_probe` sits at the start of `.noinit` (0x200003C8-0x20000447 in 1.4.2). The bootloader
-runs before the app on every reset and zeroes 0x2000013C-0x2000065F, which covers the probe. So every device boot on record
-reads `sr=0`, whatever the reset: 664 `K2B1` lines in `runs/` (525 software resets, 72 watchdog, 67 power-on), none
+**The `sr=` probe is blind.** `g_probe` sits at the start of `.noinit` (0x200003C8-0x20000447 in 1.4.2).
+The bootloader
+runs before the app on every reset and zeroes 0x2000013C-0x2000065F, which covers the probe.
+So every device boot on record
+reads `sr=0`, whatever the reset: 664 `K2B1` lines in the recorded streams (525 software resets, 72 watchdog, 67 power-on), none
 above 0. Two of them:
 
 - Warm (2026-12-11 stream timeline): `fw=1.4.2-520-c3902301 ... rf=14000000 w=1 ... sr=0 bp=12:1`.
@@ -419,7 +426,9 @@ above 0. Two of them:
 The 2026-11-11 figure "0 of 32 after a 1 s dark" (commit 7c035f66) was the same zeroing, not decay.
 
 **Measured 2026-12-12** (1.4.2-658-4d012861, `.noinit` moved to 0x20012C70): a warm
-reboot reads `sr=32`, so the probe works. Then every cable was pulled for about 0.5 s and the PC cable put back. The boot
+reboot reads `sr=32`, so the probe works.
+Then every cable was pulled for about 0.5 s and the PC cable put back.
+The boot
 read `rf=C000000 w=0 ... sr=0 bp=13:1`: a cold reset, all 32 SRAM words lost, and the backup-register session kept.
 SRAM does not ride out even a short dark; the backup registers do.
 
@@ -491,9 +500,8 @@ against 155 ms of flash, so about 180 ms of the arm is CPU (being split on the K
    - They survive the 1 s dark measured so far. Longer darks and the bootloader's use of DR1-DR3 are unknown.
 
 Recommendation: option 3 with the shared debug ring, now that B is in, so the fold uses the pre-erased blocks. Option 2 is
-out (SRAM is lost over a 0.5 s dark). PD
-Spec's stepped saves (`PdSpecSession::save_poll`) already save at the end. They only need the ring if a mid-run PD Spec
-resume is wanted.
+out (SRAM is lost over a 0.5 s dark). PD Spec's stepped saves (`PdSpecSession::save_poll`) already save at the end. They
+need the ring only if a mid-run PD Spec resume is wanted.
 
 ## 11. B: patch plan on main after io-common (5d7a7be3)
 
