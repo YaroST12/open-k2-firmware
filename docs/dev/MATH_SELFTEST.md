@@ -153,7 +153,7 @@ Profile entries no check measures, by heat (share of 65151), and every pin group
 | Entry | Heat (share) | Kind | Why not measured |
 |---|---|---|---|
 | `i2c` bit-bang (`half_bit` 28447, `scl_high_stretch` 3372, `write_byte` 1841, `read_byte` 919, `start`, `stop`, `read_once`, ...) | 34934 (53.6 %) | P | run since 2026-12-13 by `ina_read` (INA bus) and `fusb_read` (FUSB302 bus); class io: its time is the wire, so its cycles are info; the gate's hot step guards the pins |
-| `reg::Pin` `clear`/`set`/`write`/`mode`/`pull_up` | 2591 (4.0 %) | H | GPIO writes only (`Pin` reads ship inlined): `set` and `clear` run under `lcd_paint` (the LCD's DC and CS lines) and are named there; `write`, `mode`, `pull_up` drive other lines |
+| `reg::Pin` `clear`/`set`/`write`/`mode`/`pull_up` | 2591 (4.0 %) | H | GPIO writes only (`Pin` reads and `clear` ship inlined): `set` runs under `lcd_paint` (the LCD's DC and CS lines) and is named there; `write`, `mode`, `pull_up` drive other lines |
 | `mainloop::pass`, `mark`, `sample_buttons`, ... | 1684 (2.6 %) | H | the main loop itself |
 | `fusb302::service`, `poll`, `detail::*` (`reread`, `sink`, `iq_running`, ...) | 2520 (3.9 %) | P and H | `service` reads the interrupt registers, which clear on a read. `detail::rd` (P) is out of line but preempts an e-marker retry that holds the chip (`retry_preempt`), so `fusb_read` calls `i2c::read` under it instead |
 | `Remote::poll`, `shell_hw::poll`, `usb::poll`, `dbg_hw` | 1073 (1.6 %) | H | USB hardware |

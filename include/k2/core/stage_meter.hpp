@@ -108,6 +108,8 @@ public:
                 if (cur_ == Id::SpecSave && us > spec_us_) spec_us_ = us;
                 if (us > floor_us_ && cur_ != Id::Idle) note(us);
             }
+        } else {
+            update_thresh();
         }
         cur_ = next;
         start_cyc_ = cyc;
@@ -154,7 +156,7 @@ private:
     Id cur_ = Id::None;
     std::uint32_t start_cyc_ = 0, start_ms_ = 0, win_ms_ = 0;
     std::uint32_t floor_us_ = 0;   // below this a stage changes none of the windows below
-    std::uint32_t thresh_cyc_ = kCyclesPerUs;
+    std::uint32_t thresh_cyc_ = 0;
     std::uint32_t stalls_ = 0;
     std::uint32_t spec_us_ = 0;
     Worst worst_{};
