@@ -34,6 +34,8 @@
             selftest (default build; pre-release: `make gate K2_SELFTEST=1`).
             `make perf-check` (`gate.py --perf-only`) runs just this step after a flash; `make perf-baseline`
             (`gate.py --perf-baseline`) re-takes the baseline (5 runs); see tools/perf_gate.py, docs/dev/MATH_SELFTEST.md
+ 16 nowebusb the K2_WEBUSB=0 variant in build-nowebusb/: -Werror build and layout invariants; on make gate and
+            hard-gate (not gate-quick), incremental after the first run
 
   Each only when its own flag is given (`make K2_NET=1 gate`, `make K2_SPECROWS=1 gate`, or the env); the flag then
   reaches only its variant step, the steps above still check the default image:
@@ -50,7 +52,7 @@
             hot, size (image free and the release reference; no last-gate or snapshot files). No host tests: the
             coordinator runs the full gate before every push
 
-The printed `== gate i/N` lines count the steps that run (N = 10 on make gate), not the numbers above.
+The printed `== gate i/N` lines count the steps that run (N = 11 on make gate), not the numbers above.
 
 `python3 tools/gate.py --update-baseline` rewrites the baseline from the current build."""
 import os
@@ -719,6 +721,17 @@ def step_selftest_variant():
     print(f"  K2_SELFTEST=1 variant ({SELFTEST_BUILD}/open_k2.elf): " + parse_size_line(docker_tool("arm-none-eabi-size", f"{SELFTEST_BUILD}/open_k2.elf")))
 
 
+NOWEBUSB_BUILD = "build-nowebusb"  # the K2_WEBUSB=0 variant's own build directory
+
+
+def step_nowebusb_variant():
+    """K2_WEBUSB=0 (no vendor interface, no WebUSB descriptors) is not shipped, so nothing else compiles it and it rotted
+    once (2026-12-12): build it in its own directory, incremental after the first run. Full gate only, not gate-quick."""
+    step_build(NOWEBUSB_BUILD, "K2_WEBUSB=0")
+    step_invariants(NOWEBUSB_BUILD)
+    print(f"  K2_WEBUSB=0 variant ({NOWEBUSB_BUILD}/open_k2.elf): " + parse_size_line(docker_tool("arm-none-eabi-size", f"{NOWEBUSB_BUILD}/open_k2.elf")))
+
+
 LAB_BUILD = "build-lab"  # the K2_LAB=1 variant's own build directory
 
 
@@ -770,7 +783,8 @@ STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invar
          ("hot block inside the zero-wait flash window", step_hot), ("remote command ids", step_ids),
          ("plain string literal guard", step_strings), ("doc links", step_doclinks),
          ("tests (C++, Python, node)", step_tests),
-         ("sanitizers: host tests under ASan/UBSan (docker)", step_sanitize), ("size report", step_size)] + (
+         ("sanitizers: host tests under ASan/UBSan (docker)", step_sanitize), ("size report", step_size),
+         ("K2_WEBUSB=0 variant (-Werror build, layout)", step_nowebusb_variant)] + (
          [("perf (device selftest vs tools/perf_baseline.json; skipped without a matching device)", step_perf)] if HARD else []) + (
          [("K2_NET=1 variant (-Werror, layout, stack, map)", step_net_variant)] if NET else []) + (
          [("K2_SPECROWS=1 variant (-Werror, layout, stack, map)", step_specrows_variant)] if SPECROWS else []) + (
@@ -790,7 +804,7 @@ def main():
         return 0
     steps = [s for s in STEPS if s[1] is step_perf] if "--perf-only" in sys.argv else STEPS   # make perf-check
     if QUICK:
-        steps = [s for s in steps if s[1] not in (step_sanitize, step_perf)]
+        steps = [s for s in steps if s[1] not in (step_sanitize, step_perf, step_nowebusb_variant)]
     if CI:
         steps = [s for s in steps if s[1] in CI_STEPS]
     steps = steps + ([("static analysers (report only: tidy, -fanalyzer, cppcheck)", step_static)] if ("--static" in sys.argv or HARD) else [])

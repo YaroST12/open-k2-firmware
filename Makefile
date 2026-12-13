@@ -515,7 +515,7 @@ $(CFG_STAMP): | $(BUILD_DIR)
 
 clean:
 	@rm -rf $(HOST_DIR)
-	@rm -rf $(BUILD_DIR) build-net build-webusb build-specrows
+	@rm -rf $(BUILD_DIR) build-net build-webusb build-nowebusb build-specrows
 	@echo "Cleaned build artifacts."
 
 # Host unit tests (pure logic only): each tests/test_*.c is one program, built with the host
