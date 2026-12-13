@@ -645,7 +645,7 @@ From the computer:
 
 ```
 python3 tools/pd_spec.py run --charger NAME --confirm [--families transitions,pps-avs,...] [--pps-full | --phone] [--wait 1500]
-python3 tools/pd_spec.py status | stop | report runs/pd-spec-NAME-STAMP/result.json [--json]
+python3 tools/pd_spec.py status | stop | report runs/pd-spec-<name>-<stamp>/result.json [--json]
 python3 tools/k2_remote.py pd-spec start --confirm [--families all|0x3f|transitions,detach] [--pps-full | --phone]
 python3 tools/k2_remote.py pd-spec status | result | stop        # --json for the raw values
 ```
@@ -818,7 +818,7 @@ The table is one constexpr array, `kWeights` in `include/k2/pdstress/score.hpp`.
 
 1. Run on the hardware; the result keeps raw counters (per sequence, per event kind), so nothing is lost by choosing the weights later.
 2. Rescore saved results on the host, no rebuild: put `{"reject": 4, "dropout": 50}` into `w.json` and run
-   `python3 tools/pd_stress.py rescore --weights w.json runs/pd-stress-*/result.json`. It prints the firmware's score and the new score side by
+   `python3 tools/pd_stress.py rescore --weights w.json runs/pd-stress-<name>-<stamp>/result.json`. It prints the firmware's score and the new score side by
    side, per charger, and the table of each event's points. An unknown event name is an error (a typo must not score nothing).
 3. When the numbers read right across the chargers on hand, copy the weights into `kWeights` and rebuild. `tests/test_pd_stress.py` parses
    `score.hpp` for the defaults of `pd_stress.py` and compares them with the compiled table, so the host and the firmware cannot drift.

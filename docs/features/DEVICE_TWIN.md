@@ -300,7 +300,7 @@ For the main session; the K2 is on PC power, USB HID enabled, left port with a C
 2. Attach the phone alone to the K2 top port. `python3 tools/k2_remote.py identify-device --wait 20` and confirm the sequence finished (Identity, SVIDs, Modes, Sink caps).
 3. `python3 tools/k2_remote.py twin learn identify --dry --name "Phone"`. Expect `twin learned (dry, not saved) #N Phone vid=... pdos=3`.
 4. Drop `--dry`: `twin learn identify --name Phone`. Expect `twin saved #1 Phone ...`; again: `... unchanged`.
-5. `twin show 1`, `twin usb 1`, `twin export --out runs/twin-phone.json`. Check record size 52 B for three sink PDOs, and the USB text prints the honesty lines.
+5. `twin show 1`, `twin usb 1`, `twin export --out runs/<name>.json`. Check record size 52 B for three sink PDOs, and the USB text prints the honesty lines.
 6. Record: `ping` before and after, VBUS and the contract at each step (`state`), and whether the phone's contract is back at 5 V or reset after the run (section 9).
 
 **B. Predict, then prove, on NOVOO RG100 and CUKTECH C1** (K2 on PC power, charger on the bottom port, no load)
