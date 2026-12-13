@@ -148,7 +148,7 @@ public:
     [[gnu::noinline]] void lease_arm();
     remote::LeaseInfo lease(uint8_t op, uint16_t secs);   // op 0 status, op 1 set the length (seconds, 0 = default)
     remote::PdOpResult pd_hard_reset(uint8_t flags = 0);   // flags: kPdFlagConfirm | kPdFlagResetInline (lab-only inline reset, remote `pd reset` only)
-    remote::HandbackResult pd_handback(uint8_t flags = 0); // flags: kPdFlagConfirm only; phase-1 lab hand-back (remote `pd handback` only), verdict in the result
+    remote::HandbackResult pd_handback(uint8_t flags = 0); // flags: kPdFlagConfirm only; lab hand-back (arms the automatic sequence early), verdict in the result
     remote::PdAttachResult pd_attach(uint16_t target_mv, uint16_t target_ma, bool confirm);   // pd::attach_verdict: 5 V default, above 5 V needs confirm, inline / busy refused
     [[gnu::noinline]] remote::PdTriggerSnapshot pd_trigger();
     remote::MatchSnapshot match_info();

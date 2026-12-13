@@ -1100,6 +1100,7 @@ struct TabData {
     usblink::Link ul;
     bool waiting, k2_sink, k2_sink_ok;
     bool in_use = false;    // possibly inline: the line is live and a device behind the K2 may be using it
+    bool replug = false;    // the hand-back left the far sink on Type-C current: the Sink slice hints a replug
     fastcharge::Protocol fc;
     int32_t vbus_mv = -1;   // the fast VBUS reading in 100 mV steps (what the Type-C row shows), -1 unknown
     int32_t ibus_ma = -1;   // debounced |IBUS| magnitude (50 mA < 1 A, 100 mA >= 1 A), -1 unknown
@@ -2590,9 +2591,11 @@ void put_device_name(StrBufBase &out, const pd::Identity &id) {
             kit::id_line_put(sl.line, (verdict == pd::PdVerdict::None && d.vbus_mv <= pd::kVSafe5MaxMv)
                                          ? " \xC2\xB7 no PD"
                                          : " \xC2\xB7 live draw");
+            if (d.replug) sl.line2.put(text::conn::kReplugFastL);   // a hint, never an alert: no TX, no band
             return;
         }
         sl.head.put(K2_P("In use"));
+        if (d.replug) sl.line2.put(text::conn::kReplugFastL);
         if (d.vbus_mv >= 1000) {
             put_v(sl.line, static_cast<uint32_t>(d.vbus_mv));
             sl.line.put_char('V');
@@ -2634,6 +2637,7 @@ void ConnectionPage::fill_tab_data(void *tab_data, const MatchResult &r, const p
     d.k2_sink_ok = fusb302::pin_rd() == 1;
     d.fc = static_cast<fastcharge::Protocol>(fc_);
     d.in_use = link.inline_mode();
+    d.replug = ctx_.ui->replug_hint();
     d.vbus_mv = vbus_;
     d.ibus_ma = ibus_;
     d.live_mw = (vbus_ >= 1000 && ibus_ >= 0) ? (static_cast<uint32_t>(vbus_) * static_cast<uint32_t>(ibus_) / 1000u) : 0u;

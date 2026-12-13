@@ -892,6 +892,42 @@ void test_inline_rd_stays_off_after_a_detach_then_comes_back() {
     fusb302::set_inline(false);
 }
 
+// The hand-back's silence (k2/core/handback.hpp, user decision 2026-12-13): after its Hard Reset a pinned K2 keeps the Rd
+// off when the inline latch clears with the far sink still there, through a detach inside the reset's gap; only a detach
+// pd::kHandbackQuietMs after the reset ends it.
+void power_cycle_forget_pin();
+void test_handback_silence_keeps_the_pin_off_until_a_real_detach() {
+    reset_world();
+    g_mark = 0;
+    fusb302::self_power_early(bootmode::Mode::PlusRdCc2, false);
+    fusb302::init();
+    g_reg[0x40] = 0x20;
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+    CHECK_EQ(usb_has("Active CC detected"), true);
+    CHECK_EQ(int(g_reg[0x02] & 3), 2);                       // the pin's Rd
+    fusb302::set_inline(true);
+    for (int i = 0; i < 5; i++) { g_ms += 20; fusb302::poll(); }
+    CHECK_EQ(int(g_reg[0x02] & 3), 0);                       // the latch drops it
+    fusb302::handback_silence();
+    fusb302::set_inline(false);                              // the latch clears, the far sink still there
+    for (int i = 0; i < 10; i++) { g_ms += 20; fusb302::poll(); }
+    CHECK_EQ(int(g_reg[0x02] & 3), 0);                       // no Rd back, so no self-hold Request
+    CHECK_EQ(fusb302::sink_downstream(), true);
+    g_reg[0x40] = 0x00;                                      // a CC loss inside the reset's gap: a detach, silence kept
+    for (int i = 0; i < 30; i++) { g_ms += 20; fusb302::poll(); }
+    CHECK_EQ(fusb302::handback_silent(), true);
+    CHECK_EQ(int(g_reg[0x02] & 3), 0);
+    g_reg[0x40] = 0x20;
+    for (int i = 0; i < 100 && fusb302::active_cc() == 0; i++) { g_ms += 20; fusb302::poll(); }
+    CHECK_EQ(int(g_reg[0x02] & 3), 0);                       // back on the line, still silent
+    g_ms += pd::kHandbackQuietMs;
+    g_reg[0x40] = 0x00;                                      // the charger side really goes: the silence ends with it
+    for (int i = 0; i < 30; i++) { g_ms += 20; fusb302::poll(); }
+    CHECK_EQ(fusb302::handback_silent(), false);
+    CHECK_EQ(int(g_reg[0x02] & 3), 2);                       // the pin is back for the next attach
+    power_cycle_forget_pin();
+}
+
 void test_inline_hold_ends_with_rd_back_even_when_nothing_is_there() {
     attach_on_cc1();
     fusb302::set_inline(true);
@@ -7602,6 +7638,7 @@ int main() {
     test_typec_only_source_after_one_second_without_caps();
     test_no_typec_only_with_pd_traffic_or_inline();
     test_inline_rd_stays_off_after_a_detach_then_comes_back();
+    test_handback_silence_keeps_the_pin_off_until_a_real_detach();
     test_inline_hold_ends_with_rd_back_even_when_nothing_is_there();
     test_source_alone_gets_rd_back_after_a_detach();
     test_good_vbus_and_rp_keep_the_attach();
