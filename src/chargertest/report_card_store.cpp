@@ -587,26 +587,29 @@ std::uint16_t run_key(const Identity& id) {
 }  // namespace
 
 int Store::find_entry(const Identity& id, bool spec) const {
-    const bool tagged = id.sid != 0 && id.list != nullptr;
+    // A list merge_into put in another charger's group: the run's id stands for that group (both tools, every lookup below).
+    std::uint32_t sid = id.sid;
+    if (const int m = sid != 0 ? find_card(id) : -1; m >= 0 && idx_[unsigned(m)].merged && idx_[unsigned(m)].sid != 0) sid = idx_[unsigned(m)].sid;
+    const bool tagged = sid != 0 && id.list != nullptr;
     const std::uint16_t lh = tagged ? list_hash(*id.list) : 0;
     const std::uint16_t vk = run_key(id);
     if (tagged && !spec) {
         for (unsigned i = 0; i < n_; ++i)
-            if (idx_[i].sid == id.sid && idx_[i].lh == lh && idx_[i].cls == id.list->cls) return int(i);
+            if (idx_[i].sid == sid && idx_[i].lh == lh && idx_[i].cls == id.list->cls) return int(i);
     }
     int i = find_card(id);
-    if (i >= 0 && id.sid != 0) {   // the same list from another charger is not its card (the default lists are shared: 5/9/15/20 V)
+    if (i >= 0 && sid != 0) {   // the same list from another charger is not its card (the default lists are shared: 5/9/15/20 V)
         const Ent& e = idx_[unsigned(i)];
-        if (e.sid != 0 ? e.sid != id.sid && !e.merged : vk != 0 && e.vk != 0 && e.vk != vk) i = -1;   // merged: its fingerprint names it
+        if (e.sid != 0 ? e.sid != sid && !e.merged : vk != 0 && e.vk != 0 && e.vk != vk) i = -1;   // merged: its fingerprint names it
     }
-    if (spec && id.sid != 0) {
+    if (spec && sid != 0) {
         // PD Spec joins the charger's card whatever list it saw (a cable-gated list, EPR on or off): the run file needs a charger test,
         // so a tested entry first, then the run's own list, then its cable class, then the newest.
         int best = -1;
         unsigned best_r = 0;
         for (unsigned k = 0; k < n_; ++k) {
             const Ent& e = idx_[k];
-            if (!of_charger(e, id.sid, vk)) continue;
+            if (!of_charger(e, sid, vk)) continue;
             const unsigned r = (e.tested ? 8u : 0u) | (tagged && e.lh == lh && e.cls == id.list->cls ? 4u : 0u) | (tagged && e.cls == id.list->cls ? 2u : 0u);
             if (best < 0 || r > best_r || (r == best_r && e.stamp > idx_[unsigned(best)].stamp)) { best = int(k); best_r = r; }
         }
@@ -1189,6 +1192,14 @@ Err Store::set_sid(unsigned i, std::uint32_t sid) {
     return Err::Ok;
 }
 
+bool Store::v1_side(unsigned i) const {
+    std::size_t n = 0;
+    ListTag t;
+    std::uint32_t fp = 0, sid = 0;
+    return db_.get(std::uint16_t(idx_[i].card_no | kSideKeyBit), steps_buf(), n, pack_work()) == packstore::Err::Ok &&
+           side_decode(steps_buf().first(n), fp, sid, t) && fp == idx_[i].fp && t.clamped;
+}
+
 bool Store::user_name(std::uint16_t no, char* out) const {
     Card c;
     const int i = by_no(no);
@@ -1218,7 +1229,7 @@ Err Store::merge_into(std::uint16_t src, std::uint16_t dst) {
         if (!in(idx_[k])) continue;
         ++n;
         for (unsigned j = k + 1; j < n_; ++j)   // two entries of one key: a re-run of the same list would find either
-            if (in(idx_[j]) && idx_[k].sid != 0 && idx_[j].sid != 0 && idx_[k].lh == idx_[j].lh && idx_[k].cls == idx_[j].cls) {
+            if (in(idx_[j]) && idx_[k].sid != 0 && idx_[j].sid != 0 && idx_[k].w != 0 && idx_[j].w != 0 && idx_[k].lh == idx_[j].lh && idx_[k].cls == idx_[j].cls) {
                 K2LOG("[CARD] merge %u into %u refused: cards %u and %u are the same list and cable\n", unsigned(src), unsigned(dst),
                       unsigned(idx_[k].card_no), unsigned(idx_[j].card_no));
                 return Err::Invalid;
@@ -1228,6 +1239,11 @@ Err Store::merge_into(std::uint16_t src, std::uint16_t dst) {
         K2LOG("[CARD] merge %u into %u refused: %u lists, a charger keeps %u\n", unsigned(src), unsigned(dst), n, kMaxLists);
         return Err::Full;
     }
+    for (unsigned k = 0; k < n_; ++k)   // a legacy v1 list cannot be written again: refused before the first write
+        if (in(idx_[k]) && idx_[k].sid != g && v1_side(k)) {
+            K2LOG("[CARD] merge %u into %u refused: card %u holds a v1 list\n", unsigned(src), unsigned(dst), unsigned(idx_[k].card_no));
+            return Err::Invalid;
+        }
     // dst first: a cut after it leaves src a row of its own, as before the merge.
     if (idx_[unsigned(di)].sid != g)
         if (const Err e = set_sid(unsigned(di), g); e != Err::Ok) return e;

@@ -303,6 +303,7 @@ private:
     [[gnu::noinline]] Err set_sid(unsigned i, std::uint32_t sid);
     // The user-given name of card `no` into out (kNameMax + 1); false when its name is automatic or empty.
     [[gnu::noinline]] bool user_name(std::uint16_t no, char* out) const;
+    [[gnu::noinline]] bool v1_side(unsigned i) const;   // entry i's sidecar is a legacy v1 list (3 A clamped)
     Err rename_one(std::uint16_t card_no, std::string_view name);
     Err rewrite(unsigned i, const Card& c);   // re-encode card idx_[i] in place: the stamp and the block stay
     // The entry with the lowest stamp among those that hold what the flags ask for (n_ when none); card `keep` is never the one.

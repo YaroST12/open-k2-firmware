@@ -174,7 +174,7 @@ class Cards(unittest.TestCase):
         self.assertEqual(l.sent[0], (0x62, bytes([10, 1, 0, 19, 0, 1])))
         self.assertEqual(l.sent[1], (0x62, bytes([1, 19, 0, 0])))
         self.assertIn("merged card 1 into card 19: Desk 65W", kr.render("cards", r))
-        for code, words in ((4, "at most 3 lists"), (1, "same list"), (5, "pending")):
+        for code, words in ((4, "at most 3 lists"), (1, "same list through the same cable"), (5, "pending")):
             with self.assertRaises(kr.CardsFailed) as e:
                 run(["cards", "merge", "1", "19", "--confirm"], [bytes([code])])
             self.assertIn(words, str(e.exception))

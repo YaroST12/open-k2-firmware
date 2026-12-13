@@ -2702,6 +2702,9 @@ static void test_pid0_pairs_group_by_their_list() {
     CHECK_COND(rc::stable_id(kMiVid, 0, 0, false, &kMiFive) != rc::stable_id(kIsVid, 0, 0, false, &kIsFive));
     CHECK_EQ(rc::stable_id(kIsVid, 0, 0, true, &kIsFive), rc::stable_id(kIsVid, 0, 0, false, &kIsFive));   // 0x2FE6 is a shared VID: the list counts the same
     CHECK_EQ(rc::stable_id(kIsVid, 0, 0, true), 0u);   // a shared VID alone names no charger
+    // pinned: the id is stored with every new save, so a change to normalise() or the hash would split these chargers again
+    CHECK_EQ(rc::stable_id(kMiVid, 0, 0, false, &kMiFive), 0x8D914E60u);
+    CHECK_EQ(rc::stable_id(kIsVid, 0, 0, false, &kIsFive), 0xB84BD25Cu);
     CHECK_EQ(rc::stable_id(kMiVid, 0, 0, false), 0u);
     Vol v;
     rc::Card c1 = old_pid0(kMiFive, 0xF9B73CB9u, kMiVid, "Baseus 140W"), c19 = old_pid0(kMiPlain, 0x3E74A691u, kMiVid);
@@ -2782,6 +2785,31 @@ static void test_merge_groups_different_lists() {
     CHECK_EQ(int(w.s->put(pq)), 0); w.s->flush_tag();
     CHECK_EQ(pq.card_no, q.card_no);
     CHECK_EQ(nums(*w.s).size(), 1u);
+    CHECK_EQ(int(w.s->merge_into(q.card_no, p.card_no)), 0);   // again: nothing to do (two empty lists are no duplicate)
+    rc::Card r3 = card(0x333);
+    CHECK_EQ(int(w.s->put(r3)), 0);
+    CHECK_EQ(int(w.s->merge_into(r3.card_no, p.card_no)), 0);   // a third list-less card joins
+    CHECK_EQ(nums(*w.s).size(), 1u); CHECK_EQ(alln(*w.s).size(), 3u);
+}
+
+// PD Spec after a merge: a run of the merged list goes to the charger's tested card (its run file is kept), not to the merged list.
+static void test_merge_then_pdspec_finds_the_tested_card() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65), b = lt(45);
+    rc::Card x = new_pid0(a, 0x650, kIsVid);
+    CHECK_EQ(int(s.put(x)), 0); s.flush_tag();
+    rc::Card sp = vseed(b, 0x450, kIsVid, 0); sp.id.sid = rc::stable_id(kIsVid, 0, 0, false, &b);
+    CHECK_EQ(int(s.put_spec(sp, spec_blob_of(1))), 0);
+    CHECK_COND(sp.card_no != x.card_no);   // another list, another id: its own card until the merge
+    CHECK_EQ(int(s.merge_into(sp.card_no, x.card_no)), int(rc::Err::Busy));   // its list tag is not written yet (the idle poll's)
+    s.flush_tag();
+    CHECK_EQ(int(s.merge_into(sp.card_no, x.card_no)), 0);
+    v.reboot();
+    rc::Card again = vseed(b, 0x450, kIsVid, 0); again.id.sid = sp.id.sid;
+    CHECK_EQ(int(v.s->card_of(again.id)), int(x.card_no));
+    CHECK_EQ(int(v.s->put_spec(again, spec_blob_of(2))), 0);
+    CHECK_EQ(again.card_no, x.card_no);
+    CHECK_EQ(nums(*v.s).size(), 1u);
 }
 
 static void test_merge_refusals() {
@@ -2819,6 +2847,7 @@ int main() {
     test_pid0_chargers_of_one_vid_stay_apart();
     test_merge_groups_different_lists();
     test_merge_refusals();
+    test_merge_then_pdspec_finds_the_tested_card();
     test_repeat_card_get_reads_one_file();
     test_listed_epr_list_saved(7);
     test_listed_epr_list_saved(0);

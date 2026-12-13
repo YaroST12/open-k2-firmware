@@ -3620,7 +3620,7 @@ def cmd_cards(link, a):
         try:
             _cards(link, [10, a.src & 255, a.src >> 8, a.dst & 255, a.dst >> 8, 1], "merge")
         except CardsFailed as e:
-            why = {"Full": "a charger keeps at most 3 lists", "Invalid": "two of the lists are the same list through the same cable: delete one",
+            why = {"Full": "a charger keeps at most 3 lists", "Invalid": "the same card, two lists that are the same list through the same cable (delete one), or an old v1 list; the K2 log says which",
                    "Busy": "a charger test runs or its save is still pending: try again when it is idle"}
             k = next((k for k in why if f": {k}" in str(e)), None)
             raise CardsFailed(f"cards merge: {k}: {why[k]}" if k else str(e)) from None
