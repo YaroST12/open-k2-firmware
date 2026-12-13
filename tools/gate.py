@@ -823,7 +823,7 @@ def step_selftest_variant():
         {"version": perf_gate.image_version(ROOT / SELFTEST_BUILD / "open_k2.bin"), "checks": slow}, indent=1) + "\n")
     fns = sorted({f for v in slow.values() for f in v})
     info.append(f"  selftest: {len(fns)} functions inlined in shipping still run with wait states here, so "
-                f"{len(slow)} checks read slow (perf-check marks them): " + (", ".join(sorted(slow)) or "none"))
+                f"{len(slow)} checks may read slow (perf-check marks them): " + (", ".join(sorted(slow)) or "none"))
     line, low, fail = image_free(parse_symbols(docker_tool("arm-none-eabi-nm", elf)))
     print("\n".join(info + [line.replace("image free", "selftest image free", 1)]))
     variant_size("K2_SELFTEST=1", elf)
