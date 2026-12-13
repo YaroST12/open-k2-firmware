@@ -1,13 +1,14 @@
 # Open-K2 Firmware
 
+Updated 2026-12-13: prose pass.
+
 **[Charger library](https://yarost12.github.io/open-k2-firmware/chargers/)** · **[Dashboard](https://yarost12.github.io/open-k2-firmware/k2.html)** (Chrome or Edge) · **[Flasher](https://yarost12.github.io/open-k2-firmware/)** (Chrome or Edge) · [Add a charger](https://github.com/YaroST12/open-k2-firmware/issues/new?template=add-charger.yml) · [Releases](https://github.com/YaroST12/open-k2-firmware/releases)
 
-Open-source bare-metal C++23 firmware for the **WITRN K2 USB-PD Analyzer / Power Meter** (Artery AT32F403A). It is flashed through the K2's own bootloader, which it never touches.
+Open-source bare-metal C++23 firmware for the **WITRN K2 USB-PD Analyzer / Power Meter** (Artery AT32F403A). You flash it through the K2's own bootloader, which the firmware never touches.
 
-Not affiliated: WITRN is a trademark of its owner, and this project is independent of it. See
-[`PROVENANCE.md`](PROVENANCE.md) for where the hardware knowledge comes from and what is (and is not)
-in this repository, and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for the bundled third-party
-components and their licences.
+Not affiliated: WITRN is a trademark of its owner, and this project is independent of it.
+[`PROVENANCE.md`](PROVENANCE.md) explains where the hardware knowledge comes from and what this repository holds and omits.
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) lists the bundled third-party components and their licences.
 
 **Jump to:** [What it does](#what-it-does) | [UI walkthrough](#ui-walkthrough) | [Hardware](#hardware) | [Download / flash](#download--flash) | [Build](#build) | [USB link modes](#usb-link-modes) | [Flashing](#flashing) | [Saved data](#saved-data) | [Browser dashboard](#browser-dashboard) | [Recovery](#recovery) | [License](#license)
 
@@ -24,14 +25,14 @@ components and their licences.
 - **USB**: remote control (`tools/k2_remote.py`, `tools/k2sh.py`), a serial shell (CDC-ACM, with HID or WebUSB on), the browser dashboard over WebHID or WebUSB, and a WebHID flasher.
 
 How to use all of it: **[`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)**, with a short Getting started part and a full reference of every page, tool and setting.
-Feature status, with what is verified on hardware and what is not, is in `docs/ROADMAP.md`.
-Step-by-step hardware test procedures for every protocol and feature, with a results log: `docs/dev/HW_TEST_PROCEDURES.md`.
+`docs/ROADMAP.md` holds feature status, with what is and is not verified on hardware.
+`docs/dev/HW_TEST_PROCEDURES.md` holds step-by-step hardware test procedures for every protocol and feature, with a results log.
 
 ## UI walkthrough
 
 The K2 has a 240x240 screen and four buttons: **BACK**, **MINUS**, **OK** and **PLUS**. A strip along the button edge always shows what each button does on the current page; a blank slot does nothing. The opposite edge carries the page name and live V, A and W.
 
-The pictures are host renders: the real UI code drawn by the host tests with stand-in readings (a 100 W PD charger and a live session; the charger-test pages use an EPR charger, the Battery pages a made-up round trip). The numbers are examples. The regeneration recipe is at the end of this section; every page is described in [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md).
+The pictures are host renders: the host tests draw the real UI code with stand-in readings (a 100 W PD charger and a live session; the charger-test pages use an EPR charger, the Battery pages a made-up round trip). The numbers are examples. The regeneration recipe ends this section. [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) describes every page.
 
 ### The page ring
 
@@ -190,7 +191,7 @@ Start it from **Link > Charger > Test charger**, with **nothing on the output** 
 </tr>
 </table>
 
-**Tools > PD Spec** runs a no-load conformance pass over the attached PD charger, judged against the PD specification limits: offer order, PDP rules, timing of Accept and PS_RDY, VBUS transitions. The results are grouped under headings, one verdict per check; **OK** shows the check's worst value and, where it fits, its limit (or why it was skipped) as a toast. It never asks for more than the charger advertises. The results are added to the charger's card in Charger library. Details: `docs/features/PD_SPEC_CHECK.md`.
+**Tools > PD Spec** runs a no-load conformance pass over the attached PD charger and judges it against the PD specification limits: offer order, PDP rules, timing of Accept and PS_RDY, VBUS transitions. The results are grouped under headings, one verdict per check. **OK** shows the check's worst value and, where it fits, its limit (or why it was skipped) as a toast. The test asks only for levels the charger advertises. The run adds its results to the charger's card in Charger library. Details: `docs/features/PD_SPEC_CHECK.md`.
 
 ### Charger library
 
@@ -279,7 +280,7 @@ The user guide's pictures in `docs/guide/img` come from the same run:
 | `spoof` | `spoof_armed_unfocused` | `test_ui_capture` |
 | `fast-charge`, `pd-request` | K2 screenshots (`k2_remote.py screenshot --scale 2`) | |
 
-`test_ui_capture` runs first: its `cards_list` frame has the same name as the guide's, which `test_ui_cards` then writes. The host tests build every opt-in tool, so a picture can show a row the default image lacks (PD Stress in `link-actions`, Network in `usblink`).
+`test_ui_capture` runs first, because its `cards_list` frame has the same name as the guide's frame, which `test_ui_cards` then writes. The host tests build every opt-in tool, so a picture can show a row the default image lacks (PD Stress in `link-actions`, Network in `usblink`).
 
 What the host pictures cannot show: LCD timing and SPI glitches, real readings, a real voltage fold and QR codes that scan.
 
@@ -296,11 +297,18 @@ What the host pictures cannot show: LCD timing and SPI glitches, real readings, 
 
 ## Download / flash
 
-- **From the browser** (Chrome or Edge, WebHID): open <https://yarost12.github.io/open-k2-firmware/>, press **Connect**, pick the K2, then **Flash release vX.Y**. The page offers the newest tagged release only; it downloads the image from the site itself and checks its SHA-256 before flashing. The K2 needs USB HID enabled (Settings > USB Link) to be sent into the bootloader without the button, or hold **MINUS** while plugging in; see "Flashing" below.
+- **From the browser** (Chrome or Edge, WebHID): open <https://yarost12.github.io/open-k2-firmware/>, press **Connect**, pick the K2, then press **Flash release vX.Y**. The page offers the newest tagged release only. It downloads the image from the site itself and checks its SHA-256 before flashing. To enter the bootloader without the button, enable USB HID (Settings > USB Link). Otherwise hold **MINUS** while plugging in; see "Flashing" below.
 - **A release asset**: every release on the [Releases page](https://github.com/YaroST12/open-k2-firmware/releases) carries `open_k2.k2` (the container to flash), `open_k2.bin`, `open_k2.elf` and `SHA256SUMS`. Flash the `.k2` with the page above (file picker) or `python3 tools/k2_flasher.py flash open_k2.k2 --auto-dfu`.
 - **CI builds** of `main` and of pull requests are workflow artifacts (Actions > ci), not releases; the flasher page never offers them.
 
-Cut a release (maintainers): `git tag vX.Y && git push origin vX.Y`. `release.yml` builds the image with the image checks of `tools/gate.py --ci` and checks the Xiaomi key table (secrets `XIAOMI_KEYS_PRIV` and `XIAOMI_VECTORS_PRIV`, both required), with the version string derived from the tag by `tools/fw_version.py` (`vX.Y` gives `X.Y.0-0-<hash>`, `vX.Y.Z` gives `X.Y.Z-0-<hash>`; builds after the tag read `X.Y.0-<commits since>-<hash>`; major and minor 0 to 15, the container stores them in one byte), creates the GitHub Release with the assets and notes, and redeploys the Pages site so the flasher follows. One-time repo setup: Settings > Pages > Source: GitHub Actions.
+Cut a release (maintainers): `git tag vX.Y && git push origin vX.Y`. `release.yml` then:
+
+- builds the image with the image checks of `tools/gate.py --ci` and checks the Xiaomi key table (secrets `XIAOMI_KEYS_PRIV` and `XIAOMI_VECTORS_PRIV`, both required);
+- derives the version string from the tag with `tools/fw_version.py` (`vX.Y` gives `X.Y.0-0-<hash>`, `vX.Y.Z` gives `X.Y.Z-0-<hash>`; builds after the tag read `X.Y.0-<commits since>-<hash>`; major and minor run 0 to 15 because the container stores them in one byte);
+- creates the GitHub Release with the assets and notes;
+- redeploys the Pages site so the flasher follows.
+
+One-time repo setup: Settings > Pages > Source: GitHub Actions.
 
 ## Build
 
@@ -313,23 +321,22 @@ make test             # host unit tests (C++, Python, node)
 make gate             # build with -Werror, invariants, map check, command ids, all tests, size
 ```
 
-`make gate` runs the whole test suite locally before every push (CI only builds the image and runs `tools/gate.py --ci`, the checks that read the ELF and map). A normal `make docker-build` is quick.
+Run `make gate` locally before every push: it runs the whole test suite. CI builds the image and runs `tools/gate.py --ci` only, the checks that read the ELF and map. A normal `make docker-build` is quick.
 
-**`third_party/` must be populated.** TinyUSB and lwIP are git submodules (`third_party/tinyusb`, `third_party/lwip`), and a fresh clone or a new git worktree has them empty, so the build fails. Run `git submodule update --init third_party/tinyusb third_party/lwip`, or in a new worktree copy them from a populated checkout: `cp -a /path/to/open-k2-firmware/third_party/{tinyusb,lwip} third_party/`.
+**`third_party/` must be populated.** TinyUSB and lwIP are git submodules (`third_party/tinyusb`, `third_party/lwip`). A fresh clone or a new git worktree has them empty, and the build then fails. Run `git submodule update --init third_party/tinyusb third_party/lwip`, or copy them from a populated checkout into a new worktree: `cp -a /path/to/open-k2-firmware/third_party/{tinyusb,lwip} third_party/`.
 
-All firmware is C++23 under `src/` and `include/` (only TinyUSB and lwIP are C). One image holds every USB mode except the network one: the web interface (lwIP, CDC-NCM, HTTP dashboard) is compiled out by default to free RAM and flash and comes back with `make docker-build K2_NET=1` (see "USB modes").
-Build identity stamps are non-intermediate: a changed git hash recompiles the version object
-even when the host-test object cache uses `.SECONDARY`.
+All firmware is C++23 under `src/` and `include/` (only TinyUSB and lwIP are C). One image holds every USB mode except the network one. The default build compiles out the web interface (lwIP, CDC-NCM, HTTP dashboard) to free RAM and flash; `make docker-build K2_NET=1` brings it back (see "USB modes").
+Build identity stamps are non-intermediate, so a changed git hash recompiles the version object even when the host-test object cache uses `.SECONDARY`.
 
 ### Code navigation (clangd, IDEs)
 
 Every build writes `compile_commands.json` at the repo root (gitignored): each compile recipe records its exact command in `<object>.cmd`, and `tools/compdb.py` merges them (`make docker-build` for `build/`, `make test` for the host tests in `host-build/`, `make compdb` to merge what exists). Firmware entries use the ARM compiler, files only the tests build (`tests/*.cpp`) use the host `g++`; a file built by both is listed once, as firmware. `build-net/` and other `BUILD_DIR`s never touch the file, and an unchanged build leaves it untouched (no reindex).
 
-The ARM compiler is not on the host, so the first `make docker-build` also copies its system headers (newlib, libstdc++, 24 MB) out of the image into `.cache/arm-none-eabi/` and `compdb.py` adds them to the firmware entries; `make nav-headers` redoes the copy after a toolchain image change. The committed `.clangd` drops the GCC-only flags clangd does not know. Open the repo with clangd from the repo root; `clangd --check=src/ui/ui_home.cpp` is the quick test (its "errors" count includes harmless "tweak: ... FAIL" probes; real parse errors are the lines without `tweak:`). A user-level `~/.config/clangd/config.yaml` that removes `-m*`/`-f*` flags makes clangd parse the firmware as armv4t instead of Thumb-2; drop that rule for exact parsing.
+The ARM compiler is not on the host. The first `make docker-build` therefore also copies its system headers (newlib, libstdc++, 24 MB) out of the image into `.cache/arm-none-eabi/`, and `compdb.py` adds them to the firmware entries. `make nav-headers` redoes the copy after a toolchain image change. The committed `.clangd` drops the GCC-only flags that clangd does not know. Open the repo with clangd from the repo root. `clangd --check=src/ui/ui_home.cpp` is the quick test: its "errors" count includes harmless "tweak: ... FAIL" probes, and real parse errors are the lines without `tweak:`. A user-level `~/.config/clangd/config.yaml` that removes `-m*`/`-f*` flags makes clangd parse the firmware as armv4t instead of Thumb-2. Drop that rule for exact parsing.
 
 ## USB link modes
 
-**USB is off by default.** After a flash the K2 does not enumerate on the HID port until you enable it on the device: Settings > USB Link. Choices, applied after a replug (kept in flash):
+**USB is off by default.** After a flash the K2 enumerates on the HID port only once you enable USB on the device (Settings > USB Link). The choices apply after a replug and persist in flash:
 
 | Mode | What the host sees |
 | :--- | :--- |
@@ -363,7 +370,7 @@ Manual stays fixed. Orientation choices last for the current boot.
    Every `flash` first makes a full backup into `runs/k2-backup-<UTC time>` (`--backup-dir DIR` to choose,
    `--no-backup` to skip; `make flash FLASH_ARGS=--no-backup` passes it on). `make smoke` flashes with `--no-backup`.
 
-The K2 is a shared device: do not run ad-hoc flash loops, and nothing that changes VBUS runs unattended.
+The K2 is a shared device. Run no ad-hoc flash loops, and attend every run that changes VBUS.
 
 ### How DFU entry works and how to recover
 
@@ -375,16 +382,14 @@ so the signature comes back with the next firmware.
 
 - The bootloader region 0x08000000-0x080037FF is never written; the write path accepts only the two
   half-words of the marker word, and only the value 0.
-- Neither state (not the app, not the bootloader): hold **MINUS** while plugging in USB, then flash.
-- If the bit-clear does not force DFU the app simply boots again (only one marker word changed). The
-  flasher then reports "the app is still answering"; next try is the commit marker 0x08004400, one
-  constant (`kDfuMarkerAddr` in `include/k2/drivers/flash.hpp`).
+- If neither the app nor the bootloader responds, hold **MINUS** while plugging in USB, then flash.
+- If the bit-clear fails to force DFU, the app boots again (only one marker word changed) and the flasher reports "the app is still answering". The next try is the commit marker 0x08004400, one constant (`kDfuMarkerAddr` in `include/k2/drivers/flash.hpp`).
 
 ---
 
 ## Saved data
 
-Everything the K2 keeps is read over the remote (HID or WebUSB) or the browser dashboard; there is no USB drive since 1.4.
+You read everything the K2 keeps over the remote (HID or WebUSB) or the browser dashboard. The USB drive is gone since 1.4.
 In the network mode (a `make docker-build K2_NET=1` image only; Settings > USB Link > Network, replug) the K2 serves the dashboard itself: open http://192.168.7.1/ (the host gets 192.168.7.2 by DHCP; Linux, macOS and Windows 11 need no driver).
 
 - Live readings and the log: `python3 tools/k2_remote.py state`, `log`
@@ -393,7 +398,7 @@ In the network mode (a `make docker-build K2_NET=1` image only; Settings > USB L
 - Black Box captures: `python3 tools/pd_trace.py captures`
 - The saved log (`store save-log` writes it): `python3 tools/k2_remote.py store read-log --out log.txt`, or SAVED LOG on the dashboard's K2 page
 
-Save the cable currently read by the K2 with `python3 tools/k2_remote.py store save-emarker` (same as `emarker save`), list with `store list`. The firmware never addresses the native pages at 0x080E3000/0x080E3800 itself; they lie inside the volume. Flash is written only by these commands. Details: `docs/architecture/ARCHITECTURE.md`, section "Flash store".
+Save the cable the K2 currently reads with `python3 tools/k2_remote.py store save-emarker` (same as `emarker save`) and list with `store list`. The native pages at 0x080E3000/0x080E3800 lie inside the volume, and the firmware never addresses them itself. Only these commands write flash. Details: `docs/architecture/ARCHITECTURE.md`, section "Flash store".
 
 ---
 
@@ -433,7 +438,7 @@ and the curves the K2 stored.
   renderer, `tools/web/k2report.js`), plus live charts of the run in progress and the stored curves of failed steps.
 - **History**: every report read is saved in the browser (IndexedDB), grouped by charger fingerprint (Tools > Saved results; it opens without a K2). Two PD Spec
   runs of one charger can be compared check by check; a value that moves by more than 5 % of its pass window is marked changed. Nothing is uploaded.
-- **Paste**: a text copied from the results page on a phone (`2c.` card or `K2B.s.` PD Spec) opens and saves here.
+- **Paste**: text copied from the results page on a phone (`2c.` card or `K2B.s.` PD Spec) opens and saves here.
 - **Settings** reads and writes the K2's settings over USB. A USB Link mode that would drop the dashboard's own
   connection asks for a confirm first.
 - **Link > Charger** adds Reset & re-read (a Hard Reset, then the offers again), the PDP, the raw PDO words and the caps
@@ -446,15 +451,28 @@ Details: `docs/architecture/REMOTE.md`, section "WebHID dashboard".
 
 ### WebHID flasher (GitHub Pages)
 
-`webhid-flasher/index.html` is a standalone firmware flasher over WebHID, no Python, no DFU button dance: pick a `.k2`/`.bin` file, press **Flash firmware**. If the app is running it is sent into the bootloader via `DFU_ENTER` first (press **Connect** again once the K2 re-enumerates as `WITRN.K2`); a K2 already in DFU (MINUS held while plugging in) is flashed directly. Same flow as `k2_flasher.py flash`: erase, write, read-back verify, commit marker, reboot. The page refuses any image whose erase span would reach the device-storage area (a flash never erases above 0x080E0000); an image that reaches the littlefs volume (0x080CB000 and up) is flashed with a note, and the K2 formats a new volume at the next boot. A flash that stops half way leaves the commit marker clear, so the K2 stays in the bootloader and the next attempt starts over.
+`webhid-flasher/index.html` is a standalone firmware flasher over WebHID, with no Python and no DFU button dance: pick a `.k2`/`.bin` file and press **Flash firmware**. If the app is running, the page first sends it into the bootloader via `DFU_ENTER` (press **Connect** again once the K2 re-enumerates as `WITRN.K2`). A K2 already in DFU (MINUS held while plugging in) is flashed directly. The flow matches `k2_flasher.py flash`: erase, write, read-back verify, commit marker, reboot. The page refuses any image whose erase span would reach the device-storage area (a flash never erases above 0x080E0000). An image that reaches the littlefs volume (0x080CB000 and up) is flashed with a note, and the K2 formats a new volume at the next boot. A flash that stops half way leaves the commit marker clear, so the K2 stays in the bootloader and the next attempt starts over.
 
-**Backup and restore.** The backup is full by default: the whole 1 MB (0x08000000..0x08100000), read twice and compared. The box **Back up this K2 first (full backup)** is ticked every time the page loads; with it ticked, **Flash** (file or release) makes the backup first, downloads it, then flashes, in one click. Unticking it shows a warning: the flash erases the firmware that is on the K2 now, and without a backup it cannot be brought back. **Back up the K2** makes a backup without flashing (the K2 goes into the bootloader the same way as for a flash). The download is one ZIP, `K2_BACKUP_<version>_<UTC time>.zip`, with `K2_RECOVERY_<version>.k2` (the file to keep), `flash.bin`, `app.bin`, `bootloader.bin`, `native_nvram.bin` and `manifest.json`; the same files are also offered one by one under "Individual files". To restore, pick the ZIP (or the `.k2` inside it) as the firmware file, or press **Restore this backup** right after the backup. The recovery image stops before the littlefs volume (0x080CB000), so restoring puts the firmware back and leaves the volume untouched. The native data area (0x080E0000, settings and e-marker records) is saved in `native_nvram.bin` but is not restored by the page; `k2_flasher.py restore-native` writes it back (see "Going back to the original firmware"). `manifest.json` has `backup_kind` (`full`, `app-only` or `partial`) and the SHA-256 of `native_nvram.bin`. If the bootloader refuses reads above 0x080E3000 the backup is marked `partial` and the page says that the device-storage part is missing. The advanced option "application area only" reads 0x08000000..0x080E3000 and says so in the result. The Python flasher does the same: `k2_flasher.py backup <folder>` is full and writes the ZIP next to the folder (`--app-only` for the application area only; `--full` is accepted and changes nothing), and `k2_flasher.py flash` makes a full backup into `runs/k2-backup-<UTC time>` (or `--backup-dir`) first unless `--no-backup` is given.
+**Backup and restore.**
+
+- The backup is full by default: the whole 1 MB (0x08000000..0x08100000), read twice and compared.
+- The box **Back up this K2 first (full backup)** is ticked every time the page loads. With it ticked, **Flash** (file or release) makes the backup first, downloads it, then flashes, in one click. Unticking it shows a warning: the flash erases the firmware that is on the K2 now, and without a backup you cannot bring it back.
+- **Back up the K2** makes a backup without flashing (the K2 goes into the bootloader the same way as for a flash).
+- The download is one ZIP, `K2_BACKUP_<version>_<UTC time>.zip`, with `K2_RECOVERY_<version>.k2` (the file to keep), `flash.bin`, `app.bin`, `bootloader.bin`, `native_nvram.bin` and `manifest.json`. The page also offers the same files one by one under "Individual files".
+- To restore, pick the ZIP (or the `.k2` inside it) as the firmware file, or press **Restore this backup** right after the backup. The recovery image stops before the littlefs volume (0x080CB000), so restoring puts the firmware back and leaves the volume untouched.
+- The native data area (0x080E0000, settings and e-marker records) is saved in `native_nvram.bin`. The page does not restore it; `k2_flasher.py restore-native` writes it back (see "Going back to the original firmware").
+- `manifest.json` has `backup_kind` (`full`, `app-only` or `partial`) and the SHA-256 of `native_nvram.bin`. If the bootloader refuses reads above 0x080E3000, the backup is marked `partial` and the page says that the device-storage part is missing. The advanced option "application area only" reads 0x08000000..0x080E3000 and says so in the result.
+- The Python flasher does the same. `k2_flasher.py backup <folder>` is full and writes the ZIP next to the folder (`--app-only` for the application area only; `--full` is accepted and changes nothing). `k2_flasher.py flash` makes a full backup into `runs/k2-backup-<UTC time>` (or `--backup-dir`) first unless you pass `--no-backup`.
 
 ```bash
 make webhid   # stages the page with tools/web/k2proto.js under build/webhid/ and serves it on http://localhost:8765/
 ```
 
-The page is published to GitHub Pages by `.github/workflows/pages.yml` on pushes to `main` and on manual runs; `release.yml` starts it on `main` after it creates a release (a deploy from a tag ref does not go live, so a release made by hand in the GitHub UI needs a manual "Run workflow" on `main`) (one-time setup: Settings → Pages → Source: GitHub Actions; the workflow stages `tools/web/k2proto.js` next to the page, so nothing is tracked twice), reachable at `https://<owner>.github.io/<repo>/`. Pages never builds firmware: it adds the newest release's `open_k2.k2` as `fw/open_k2.k2` plus `fw/latest.json` (`tools/stage_fw.py`, checked against the release's `SHA256SUMS`), and the page's release card reads them (GitHub release assets carry no CORS headers, so the page cannot fetch them from GitHub directly). Without a release there is no `fw/` and the card stays hidden; `make site` stages a local build the same way, labelled `local-<git>`. Protocol code: `webhid-flasher/k2boot.js` (bootloader protocol + `.k2` container, byte-tested against `tools/k2_flasher.py` in `tests/test_k2boot.mjs`).
+The page is published to GitHub Pages by `.github/workflows/pages.yml` on pushes to `main` and on manual runs, at `https://<owner>.github.io/<repo>/`. One-time setup: Settings → Pages → Source: GitHub Actions. The workflow stages `tools/web/k2proto.js` next to the page, so no file is tracked twice.
+
+`release.yml` starts the workflow on `main` after it creates a release. A deploy from a tag ref does not go live, so a release made by hand in the GitHub UI needs a manual "Run workflow" on `main`.
+
+Pages builds no firmware. It adds the newest release's `open_k2.k2` as `fw/open_k2.k2` plus `fw/latest.json` (`tools/stage_fw.py`, checked against the release's `SHA256SUMS`), and the page's release card reads them. GitHub release assets carry no CORS headers, so the page cannot fetch them from GitHub directly. Without a release there is no `fw/` and the card stays hidden. `make site` stages a local build the same way, labelled `local-<git>`. Protocol code: `webhid-flasher/k2boot.js` (bootloader protocol + `.k2` container, byte-tested against `tools/k2_flasher.py` in `tests/test_k2boot.mjs`).
 
 ### Site layout and the results page
 
@@ -514,8 +532,7 @@ not (see "Going back to the original firmware").
 4. If the original firmware is already on the unit: hold MINUS while plugging in, then
    `python3 tools/k2_flasher.py restore-native <backup>` (it reboots when done).
 
-Any sector the bootloader does not take is listed by page (settings, e-marker slot, e-marker library) and stops
-the flash, leaving the K2 in the bootloader.
+The flash lists any sector the bootloader rejects by page (settings, e-marker slot, e-marker library) and stops, leaving the K2 in the bootloader.
 
 ### Erase this firmware's data and leave the app
 
@@ -524,13 +541,13 @@ the flash, leaving the K2 in the bootloader.
 
 1. Flash this firmware (`make flash`) and enable USB HID in Settings > USB Link, so the remote works.
 2. `python3 tools/k2_remote.py factory-wipe --confirm`. The K2 unmounts the volume, erases its 105 sectors
-   (the bootloader, the info page and the kept top page 0x080FF800 are never touched), reads every erased one
+   (the bootloader, the info page and the kept top page 0x080FF800 stay untouched), reads every erased one
    back as 0xFF, clears its own backup registers (DR22..DR37) and enters DFU without booting the app
-   again. The command prints the sector counts and exits 0; on any erase or verify failure it exits 6, the
-   K2 stays in the app and does not enter DFU. The native pages inside that range are left erased; put them
+   again. The command prints the sector counts and exits 0. On any erase or verify failure it exits 6, and the
+   K2 stays in the app and does not enter DFU. The erase leaves the native pages inside that range blank; put them
    back with `restore-native` (above).
 3. While the K2 is in DFU, flash the next container with `python3 tools/k2_flasher.py flash <file.k2>` (no
-   `--auto-dfu`). Do not replug the K2 before this step: the app marker is already cleared, so it stays in
+   `--auto-dfu`). Flash without replugging: the app marker is already cleared, so the K2 stays in
    DFU either way.
 
 ## License
