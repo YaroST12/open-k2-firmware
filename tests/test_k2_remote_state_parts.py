@@ -181,6 +181,10 @@ class DiagDecode(unittest.TestCase):
             self.assertEqual(kr.decode_diag(DIAG + blk + bytes([byte]))["i2c"]["speed"], name)
         d = kr.decode_diag(DIAG + blk + bytes([1, 0x03, 0x02]))   # the 50-byte form: + retried-and-failed NACKs
         self.assertEqual(d["i2c"], {"nacks": 4, "stretch_timeouts": 0x0105, "speed": "fast", "nack_fail": 0x0203})
+        self.assertNotIn("i2c_ina", d)
+        d = kr.decode_diag(DIAG + blk + bytes([1, 0x03, 0x02, 0x05, 0x04]))   # the 52-byte form: + Bus::Ina NACKs
+        self.assertEqual(d["i2c_ina"], {"nacks": 0x0405})
+        self.assertNotIn("i2c_ina", kr.decode_diag(DIAG + blk + bytes([1, 0x03, 0x02, 0x05])))   # a cut field is ignored
         self.assertNotIn("nack_fail", kr.decode_diag(DIAG + blk + bytes([1, 3]))["i2c"])   # a cut field is ignored
         self.assertNotIn("pd_errors", kr.decode_diag(DIAG))   # a build before the block
         self.assertEqual(kr.decode_diag(DIAG + blk[:13] + bytes([9]) + blk[14:])["cable_read_fault"], "9")   # unknown: named

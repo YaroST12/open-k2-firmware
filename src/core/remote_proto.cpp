@@ -335,7 +335,7 @@ size_t encode_diag(std::span<uint8_t> out, const DiagInfo &s) {
         K2_F(T, loop_events, 2), K2_F(T, collisions, 2), K2_F(T, alerts, 2), K2_F(T, rx_full, 2),
         K2_F(T, retry_fail, 2), K2_F(T, tx_timeout, 2), K2_F(T, vconn_ocp, 1), K2_F(T, vconn_ovrtemp, 1),
         K2_F(T, vconn_fault, 1), K2_F(T, cable_fault, 1), K2_F(T, i2c_nacks, 2), K2_F(T, i2c_stretch, 2),
-        K2_F(T, i2c_speed, 1), K2_F(T, i2c_nack_fail, 2)>);
+        K2_F(T, i2c_speed, 1), K2_F(T, i2c_nack_fail, 2), K2_F(T, i2c_ina_nacks, 2)>);
     return w.size();
 }
 

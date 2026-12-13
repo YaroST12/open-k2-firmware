@@ -274,7 +274,7 @@ static void test_state_diag_part() {
     f.dg.loop = kLoopCertain | kLoopHost; f.dg.loop_events = 0x0102;
     f.dg.collisions = 3; f.dg.alerts = 0x0201; f.dg.rx_full = 1; f.dg.retry_fail = 7; f.dg.tx_timeout = 9;
     f.dg.vconn_ocp = 1; f.dg.vconn_ovrtemp = 0; f.dg.vconn_fault = 1; f.dg.cable_fault = 2; f.dg.i2c_nacks = 4; f.dg.i2c_stretch = 0x0105;
-    f.dg.i2c_speed = 2; f.dg.i2c_nack_fail = 0x0203;
+    f.dg.i2c_speed = 2; f.dg.i2c_nack_fail = 0x0203; f.dg.i2c_ina_nacks = 0x0405;
     CHECK_EQ(run(f, request(0x03, 50, {2}), r), 1);
     check_header(r, 0x03, 50, Status::Ok, kDiagLen);
     check_bytes(r, kRspHeader, {0x91,                          // FUSB302 device id
@@ -292,8 +292,9 @@ static void test_state_diag_part() {
                                 1, 0, 1, 2,                    // VCONN trips (OCP, overtemp), last trip, last cable read's
                                 4, 0, 0x05, 0x01,              // FUSB bus NACKs, clock-stretch timeouts
                                 2,                             // FUSB bus timing: slow (the boot check failed)
-                                0x03, 0x02});                  // FUSB bus NACKs whose retry failed too
-    CHECK_EQ(kDiagLen, 50);
+                                0x03, 0x02,                    // FUSB bus NACKs whose retry failed too
+                                0x05, 0x04});                  // INA bus NACKs
+    CHECK_EQ(kDiagLen, 52);
     CHECK_EQ(kLoopSuspected, 2); CHECK_EQ(kLoopReasonMask, 3); CHECK_EQ(kLoopHost, 8);
 }
 

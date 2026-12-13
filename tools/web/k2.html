@@ -1685,6 +1685,7 @@ var K2Proto = (function () {
       out.i2c = { nacks: v.getUint16(43, true), stretch_timeouts: v.getUint16(45, true) };
       if (p.length >= 48) out.i2c.speed = name(I2C_SPEEDS, p[47]);
       if (p.length >= 50) out.i2c.nack_fail = v.getUint16(48, true);
+      if (p.length >= 52) out.i2c_ina = { nacks: v.getUint16(50, true) };
     }
     return out;
   }

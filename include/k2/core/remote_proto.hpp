@@ -63,8 +63,9 @@
 //                                    cable_fault(1: the last cable read's, same codes) i2c_nacks(2)
 //                                    i2c_stretch_timeouts(2) (the FUSB302 bus) i2c_speed(1: the bus timing, 0 not
 //                                    checked yet 1 fast 2 slow, the old timing after a failed boot check)
-//                                    i2c_nack_fail(2: NACKs of an address or register byte whose one retry failed too);
-//                                    older builds stop at 48 (no nack_fail), at 47 (no speed), or at 29
+//                                    i2c_nack_fail(2: NACKs of an address or register byte whose one retry failed too)
+//                                    i2c_ina_nacks(2: Bus::Ina NACKs since boot); older builds stop at 50
+//                                    (no i2c_ina_nacks), 48 (no nack_fail), 47 (no speed), or at 29
 //                                    part 3, 57 bytes: flags(1: bit i button i dim, bit4 strip covered), then
 //                                    Back Minus Ok Plus x (short(7) long(7)), NUL padded ASCII
 //                                    part 4, 13 bytes: settings EEPROM calibration status(1: 0 absent,
@@ -1283,7 +1284,7 @@ size_t encode_session(std::span<uint8_t> out, const SessionInfo&);
 // [USB] heartbeat line (the driver zeroes it there), exactly what the page shows.
 // The loop byte is the HID-cable loop guard (k2/core/loop_guard.hpp): the lock reason (loopguard::Reason, bits 1:0) and the host
 // signal it reads (bit 3); bit 2 is reserved (0).
-constexpr size_t kDiagLen = 50;
+constexpr size_t kDiagLen = 52;
 constexpr uint8_t kLoopCertain = 1, kLoopSuspected = 2, kLoopReasonMask = 3, kLoopHost = 8;
 struct DiagInfo {
     uint8_t fusb_id = 0;
@@ -1297,6 +1298,7 @@ struct DiagInfo {
     uint16_t i2c_nacks = 0, i2c_stretch = 0;    // i2c::stats(Bus::Fusb)
     uint8_t i2c_speed = 0;                      // i2c::FusbSpeed
     uint16_t i2c_nack_fail = 0;                 // i2c::Stats::nack_fail: NACKs whose one retry failed too
+    uint16_t i2c_ina_nacks = 0;                 // i2c::stats(Bus::Ina).nacks
 };
 size_t encode_diag(std::span<uint8_t> out, const DiagInfo&);
 // GET_STATE part 4 (calibration): the boot-time status of the settings EEPROM calibration trims, followed by the three

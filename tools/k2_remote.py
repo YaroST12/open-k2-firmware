@@ -766,6 +766,7 @@ DIAG_LOOP_LEN = 29   # + loop(1) loop_events(2)
 DIAG_FUSB_LEN = 47   # + the FUSB302 error counts, the VCONN trips and the FUSB bus errors
 DIAG_I2C_SPEED_LEN = 48   # + the FUSB bus timing
 DIAG_I2C_NACK_FAIL_LEN = 50   # + NACKs whose one retry failed too
+DIAG_I2C_INA_LEN = 52         # + Bus::Ina NACKs
 I2C_SPEEDS = ["unchecked", "fast", "slow"]   # k2::i2c::FusbSpeed
 VCONN_FAULTS = ["none", "overcurrent", "overtemp"]   # pd::VconnFault
 LOOP_REASONS = {0: "none", 1: "certain", 2: "suspected"}   # k2::loopguard::Reason
@@ -798,6 +799,8 @@ def decode_diag(p):
             out["i2c"]["speed"] = I2C_SPEEDS[p[47]] if p[47] < len(I2C_SPEEDS) else str(p[47])   # slow = the boot check failed
         if len(p) >= DIAG_I2C_NACK_FAIL_LEN:
             out["i2c"]["nack_fail"] = u16(48)   # an address/register NAK that the one retry did not save
+        if len(p) >= DIAG_I2C_INA_LEN:
+            out["i2c_ina"] = {"nacks": u16(50)}   # the INA/accelerometer/EEPROM bus
     return out
 
 
