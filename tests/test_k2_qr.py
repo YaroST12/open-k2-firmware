@@ -51,7 +51,8 @@ class Golden(unittest.TestCase):
     def test_every_fixture_present(self):
         self.assertEqual(set(FIX), {"boot", "identity", "emk_plain", "emk_rows", "pdcaps_spr", "pdcaps_epr", "card",
                                     "log", "loop", "battery", "emk_rows_lz", "card_lz", "emk_rows_v2", "card_v2",
-                                    "card_deep_v2", "card_mi_v2", "pdspec", "pdspec_v1", "pdspec_v3", "pdspec_v7"})
+                                    "card_deep_v2", "card_mi_v2", "card_steps_v2", "pdspec", "pdspec_v1", "pdspec_v3",
+                                    "pdspec_v7"})
 
     def test_decode_joins_the_golden_record(self):
         for name, fx in FIX.items():
@@ -84,6 +85,17 @@ class Golden(unittest.TestCase):
 class SchemaV2(unittest.TestCase):
     """The schema 2 frames (the v2 rows of qrshare.tsv) carry the bit-packed record; the reader expands it to the v1 record
     and decodes it exactly like the schema 1 frame of the same record."""
+
+    def test_k2_data_frames_carry_the_steps(self):
+        # the K2 data frames hold the same v2 record as the link: decode gives the steps the link does (2026-12-13: it dropped them)
+        fx = FIX["card_steps_v2"]
+        self.assertEqual(len(fx["parts"]), 2)
+        res, code = q.decode_texts(fx["parts"])
+        self.assertEqual(code, 0)
+        link = "https://yarost12.github.io/open-k2-firmware/r/#2c." + base64.urlsafe_b64encode(fx["record"]).rstrip(b"=").decode()
+        want = q.decode_link(link)["record"]["steps"]
+        self.assertIn("steps", res["record"])
+        self.assertEqual(res["record"]["steps"], want)
 
     def test_v2_rows_are_schema_2(self):
         self.assertEqual(FIX["card_v2"]["schema"], 2)

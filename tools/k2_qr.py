@@ -828,14 +828,15 @@ def decode_texts(texts):
             info["record_len"] = len(rec)
         if info["schema"] == 2 and info["type"] in ("CARD", "EMK"):
             # a schema 2 frame carries the bit-packed v2 record: expand it to the v1 record and decode as before
-            blob = None
+            # (the steps block too: the K2 data frames carry the same v2 record as the link)
+            blob = steps_blob = None
             if info["type"] == "CARD":
-                rec, blob = expand_card_v2_deep(rec)
+                rec, blob, steps_blob = expand_card_v2_all(rec)
             else:
                 rec = expand_emk_v2(rec)
             info["v2_expanded"] = True
             info["record_hex"] = rec.hex()
-            info["record"] = decode_card(rec, blob) if info["type"] == "CARD" else DECODERS[info["type"]](rec)
+            info["record"] = decode_card(rec, blob, steps_blob) if info["type"] == "CARD" else DECODERS[info["type"]](rec)
             return info, 0
         info["record_hex"] = rec.hex()
         info["record"] = DECODERS[info["type"]](rec)
