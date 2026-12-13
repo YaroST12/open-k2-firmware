@@ -310,7 +310,7 @@ def check_selftest_placement(ship_nm, st_nm, measured):
                                                    else "selftest" not in f[3]):
                 a, s = int(f[0], 16) & ~1, int(f[1], 16)
                 out.setdefault(f[3].split(".")[0], []).append((a < FAST_FLASH_END, a + s <= FAST_FLASH_END))
-        return {n: sorted(v) for n, v in out.items()}
+        return {n: sorted(set(v)) for n, v in out.items()}   # copies of one name (strpack, CSWTCH) may differ in count
     ship, st = sides(ship_nm), sides(st_nm)
     both = sorted(set(ship) & set(st))
     side = {(True, True): "zero-wait", (False, False): "wait-state", (True, False): "across the window end"}

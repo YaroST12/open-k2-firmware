@@ -546,9 +546,11 @@ class HotBlock(unittest.TestCase):
         self.assertIn("c: zero-wait", errs[1])
         self.assertIn("3 measured functions out of line in both images, 2 on another side", info[0])
         self.assertIn("1 out of line only in the selftest image", info[0])
-        info, errs = g.check_selftest_placement(ship, st + "08000000 00000010 t _ZN2k28selftest3fooEv\n", None)
+        info, errs = g.check_selftest_placement(ship + "08050000 00000010 t CSWTCH.1\n08060000 00000010 t CSWTCH.2\n",
+                                                st + "08000000 00000010 t _ZN2k28selftest3fooEv\n08050000 00000010 t CSWTCH.1\n",
+                                                None)
         self.assertEqual(len(errs), 2)
-        self.assertIn("3 functions out of line in both images", info[0])
+        self.assertIn("4 functions out of line in both images", info[0])
 
     def test_fill_is_reported_never_failed(self):
         info, errs = g.check_hot(NM_HOT.replace("0801694c T __hot_end", "0801694c T __hot_end\n0801694c T __hot_fill_start\n"
