@@ -1,8 +1,10 @@
 # PD sink replies: what the K2 answers a source, and how fast
 
-The K2 is a sink (UFP) on its PD link. Every SOP message a source sends it that asks for an answer gets the spec's answer, from
-the PD engine itself (`pd::Sink`), in the main-loop pass that reads the frame. The source's timer is tReceiverResponse
-(15 ms from the GoodCRC of its request to the start of our answer); the K2's target is under 10 ms worst case.
+Updated 2026-12-13: prose pass.
+
+The K2 is a sink (UFP) on its PD link. The PD engine itself (`pd::Sink`) gives the spec's answer to every SOP message that
+asks for one, in the main-loop pass that reads the frame. The source's timer is tReceiverResponse (15 ms from the GoodCRC of
+its request to the start of our answer). The K2 targets under 10 ms worst case.
 This page is the table, one row per message, and the timing argument. `tools/pd_reply_audit.py` checks a recording against it.
 
 ## Who answers, and when the K2 stays silent
@@ -21,14 +23,14 @@ This page is the table, one row per message, and the timing argument. `tools/pd_
   (include/k2/pd/pd_reply.hpp:62); the sink calls them after its own handlers.
 
 Revision: PD 3 = the source's caps say PD 3.x (`rev_` 2). PD 2.0 rows are **inferred** from the revision (PD 2.0 has no
-Not_Supported and no extended messages): a request the revision defines is refused with Reject, a type it does not define is
-ignored.
+Not_Supported and no extended messages): the K2 refuses a request the revision defines with Reject and ignores a type it
+does not define.
 
 ## Table
 
 Status: **ok** (was right before this page), **fixed** (branch k2/pd-replies), **exception** (deliberately different, see below).
-Timing path: "loop" for every row, so the tables carry no column for it: every answer, VCONN_Swap's included, is queued and sent
-by the `service()` pass that reads the frame; nothing replies from an IRQ (fake-chip proof:
+Timing path: "loop" for every row, so the tables carry no column for it. The `service()` pass that reads the frame queues
+and sends every answer, VCONN_Swap's included. Nothing replies from an IRQ (fake-chip proof:
 `test_a_request_is_answered_in_the_service_pass_that_reads_it`, tests/test_fusb302_scan.cpp). Host tests for every row, SPR and
 EPR mode: tests/test_pd_sink_replies.cpp.
 
@@ -127,31 +129,34 @@ per message).
 thing in the main loop that neither returns nor calls `service()`. With nothing else running that is under 2 ms (medians
 below 3.3 ms edge to TX_START). It is NOT bounded by code alone:
 
-- **Flash writes** stop everything: program and erase run from RAM with interrupts masked (src/drivers/flash.cpp): 17 to 38 ms
+- **Flash writes** stop everything. Program and erase run from RAM with interrupts masked (src/drivers/flash.cpp): 17 to 38 ms
   per journal pump on record ("[CJRN] begin ok ... worst=21ms" to "replan ok ... worst=38ms"), more with an erase or compaction. The app spans both flash banks, so there
-  is no read-while-write. Writers that can run during a live contract: the charger journal (now gated, below), PD Stress's
+  is no read-while-write.
+  - Writers that can run during a live contract: the charger journal (now gated, below), PD Stress's
   journal (exception), the phase / attempt / finish / meta records of a charger-test run (written just before the run's own
-  Request, by design). The Rd comeback record (src/core/rd_comeback.cpp) waits for 300 ms of a quiet link (the Black Box no longer writes
-  flash); other savers were not audited here.
+  Request, by design).
+  - The Rd comeback record (src/core/rd_comeback.cpp) waits for 300 ms of a quiet link (the Black Box no longer writes
+    flash). Other savers were not audited here.
 - **`delay_ms`** waits do not call `service()` (`wait_hook`, src/core/main_loop.cpp:148, samples buttons and the transition
   capture only).
 
-**What was late, and the fixes.** `pd_reply_audit.py` over the 183 Black Box trace files under runs/ (all recorded before
+**What was late, and the fixes.** `pd_reply_audit.py` over 183 recorded Black Box trace files (all recorded before
 this branch): 797 owed replies, 42 flagged (16 over 10 ms, 26 missing). Latency is the frame's INT_N edge to the reply's TX_START:
 
 | Case | Worst | Cause | Fix |
 |---|---|---|---|
-| EPR_Source_Capabilities re-announced in EPR mode | 15.69 ms (2026-11-09-splitter/streamA6); 6 of 18 over 10 ms (11.39 to 12.4 in A2, A3, A4, A6, splitter-pps); median 8.37 ms | the engine did not answer the last chunk in Ready; the runner's next Request happened to cover it | answered by the engine in the same pass (answer_reannounce, pd_sink.cpp:958) |
-| Get_Sink_Cap 226 ms after PS_RDY | 15.66 ms (ugreen-qa/r2-stream) | the charger journal's arm wrote flash 80 ms after the link went quiet ("[CJRN] begin ... busy=128ms", a 30 ms service() gap) | writes wait for 80 ms of quiet AND 600 ms since the last Accept / PS_RDY (charger_journal::write_ok, include/k2/chargertest/charger_journal.hpp:845; src/ui/ui_charger_test.cpp:401); forced only after 1000 ms (rows) / 5000 ms (arm) |
-| Discover Identity at a run's start | 14.76 ms (spec-audit/ufcs-2) | the same journal arm ("[CJRN] begin ok ... worst=21ms") | the same gate |
-| Source_Capabilities after a PD Stress Soft_Reset | 11.58 ms (7 over 10 ms, pd-stress owner-boot / owner-fail streams) | PD Stress's own journal write | exception (PD Stress) |
+| EPR_Source_Capabilities re-announced in EPR mode | 15.69 ms (a recording of 2026-11-09 behind a splitter); 6 of 18 over 10 ms (11.39 to 12.4 ms in five recordings); median 8.37 ms | the engine did not answer the last chunk in Ready; the runner's next Request happened to cover it | answered by the engine in the same pass (answer_reannounce, pd_sink.cpp:958) |
+| Get_Sink_Cap 226 ms after PS_RDY | 15.66 ms (a UGREEN QA recording) | the charger journal's arm wrote flash 80 ms after the link went quiet ("[CJRN] begin ... busy=128ms", a 30 ms service() gap) | writes wait for 80 ms of quiet AND 600 ms since the last Accept / PS_RDY (charger_journal::write_ok, include/k2/chargertest/charger_journal.hpp:845; src/ui/ui_charger_test.cpp:401); forced only after 1000 ms (rows) / 5000 ms (arm) |
+| Discover Identity at a run's start | 14.76 ms (a PD Spec audit recording) | the same journal arm ("[CJRN] begin ok ... worst=21ms") | the same gate |
+| Source_Capabilities after a PD Stress Soft_Reset | 11.58 ms (7 over 10 ms, PD Stress owner-boot and owner-fail streams) | PD Stress's own journal write | exception (PD Stress) |
 | Discover Modes REQ (0x05AC, structured 0x2717) | never (19 + 6 missing) | no handler: silence | NAK (pd_sink.cpp:1426) |
-| Get_Sink_Cap_Extended (2026-11-11-integ-hw/fh22-5a/c2-silent) | never (1 missing) | the lab Silent mode, on purpose | exception (audit with `--ignore`) |
+| Get_Sink_Cap_Extended (2026-11-11, FH22 5 A, a Silent-mode run) | never (1 missing) | the lab Silent mode, on purpose | exception (audit with `--ignore`) |
 
 The source's own requests come a median 208 ms, 90 % within 304 ms and 95 % within 510 ms after PS_RDY (104 on record), which is
-why the journal waits 600 ms after a contract. **Residual:** a request that comes later than that (5 % on record, one at 2.9 s)
-or during a forced write still waits for the write in progress: 17 to 38 ms per journal pump on record, more with an erase or compaction. Only
-read-while-write (the app in one bank) or a write split into sub-10 ms pieces would bound it.
+why the journal waits 600 ms after a contract.
+**Residual:** a request that comes later than that (5 % on record, one at 2.9 s) or during a forced write still waits for the
+write in progress: 17 to 38 ms per journal pump on record, more with an erase or compaction. Only read-while-write (the app in
+one bank) or a write split into sub-10 ms pieces would bound it.
 
 ## Checking a recording
 
