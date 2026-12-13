@@ -76,7 +76,7 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
   - Other standalone/detached states run rescan + survey.
   - The slice's own interrogation & tool entries follow, including `Spec & offers` / `Sink details`, which open the full scrollable `View::Spec` sheet. On Cable, `Read e-marker` opens it once the read ends, also on a failed read when a cable record is held.
 - `7 TOOLS` is `ToolsPage` (`Menu::Tools`, appended right before `Menu::Count` to preserve wire page IDs): a full-height `kit::RowList` under two dim non-selectable section headers, with live readiness tags/notes.
-  - **PD**: `Trigger` (`Menu::Trigger`, rail `TRIGGER`; PD offers and FC modes in one list since 2026-12-05, `Menu::PdTrigger` kept as an alias), `PD Limit`, `PD Spec`, and opt-in `PD Stress`.
+  - **PD**: `Trigger` (`Menu::Trigger`, rail `TRIGGER`; PD offers and FC modes in one list since 2026-12-05, `Menu::PdTrigger` kept as an alias), opt-in `PD Limit` (`K2_PDLIMIT=1`, off by default since 2026-12-13), `PD Spec`, and opt-in `PD Stress`.
   - **Other**: `Battery` (`Menu::Battery`), `Spoof`, `Charger library`, `Sink library`, and opt-in `Loop probe`.
 - The Link Charger, Cable and Sink saved lists are named `Library` (they open Charger library, Saved cables and Sink library).
   - `Compat` (`Menu::Compat`, `CompatPage` in `ui_compat.hpp`) opens from the Charger card, Saved cable Detail and Sink twin Detail. It starts on a 3-slice `kit::Stack` Setup (`SOURCE` / `CABLE` / `SINK`). There is no CHECK button: it evaluates into Result once all 3 slots are filled.
@@ -1031,7 +1031,7 @@ kit parts only, the charger test's flow without its Steps stage (grouping B: the
 The card's PD SPEC section (Charger library) paints the same rows with the same grid painter; the list tail reads T (charger test), S (spec) or
 T+S. A Deep charger test has no spec stage any more. Renders: (`pdspec_*_r0..3`, `cards_spec_*`, two contact sheets).
 
-**PD limit row** (last row of the page, no tool slot, `ToolsPage::limit_row`): name "PD limit", tail the armed value
+**PD limit row** (only in a `K2_PDLIMIT=1` build since 2026-12-13; no tool slot, `ToolsPage::kLimitRow`): name "PD limit", tail the armed value
 (`27W`, amber) or `Off` (dim). The focused row's note reads "hides offers above 27W" (armed) or "hides offers above a limit".
 
 OK opens a pick-one picker (`ToolsPage::View::PickLimit`, `Radio` rows, strip Pick / Select). Its rows are `Off`, then one row per

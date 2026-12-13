@@ -508,6 +508,7 @@ public:
     // as it does not block a Refresh; inline and every tool still do.
     // spoof_ok: the caller presents the armed spoof itself (present_armed), so an armed spoof alone does not block it.
     pd::SvWhy auto_read_block(bool asked = false, bool spoof_ok = false) const;
+#if K2_PDLIMIT
     // PD limiter arm through the remote's path (same gate, same refusals); runtime state is RAM only.
     // `seed` false: the sniffer's contract is not taken (a link reset was asked for).
     pd::LimRefusal pd_limit_arm(const pd::LimConfig &cfg, bool seed = true) const;
@@ -520,6 +521,7 @@ public:
     bool pd_limit_link_live() const;   // inline with a far sink's Request or a sniffed contract
     // The shell's arm (a user action, confirmed): seeded when the sniffer holds the contract, else pd_limit_set's reset path.
     LimitSet pd_limit_shell_arm(const pd::LimConfig &cfg, uint32_t now_ms);
+#endif
     // A loop probe run (Tools -> Loop probe) drives D+/D-, the backlight and the K2's own Rd: the ports are its until it ends.
 #if K2_LOOPPROBE
     bool loop_probe_busy() const;
@@ -783,7 +785,9 @@ private:
     bool present_noisy_ K2_BSS_INIT(false);
     void present_poll(uint32_t now_ms);
     void present_say(const char *text, uint32_t now_ms);
+#if K2_PDLIMIT
     void lim_refused_poll();   // a give-up for a refusing charger: the off path hands the sink the real list
+#endif
     int8_t conn_lock_ = -1;   // open_connection / open_place -> build_menu: the place tab (Charger / Cable / Device)
     bool conn_actions_next_ K2_BSS_INIT(false);   // open_place_actions / open_connection(spoof) -> build_menu: open on Actions sub-page
     bool conn_overview_next_ K2_BSS_INIT(false);  // ring_show(Pos::Link) / open_place -> build_menu: open on 3-slice Overview
@@ -819,9 +823,11 @@ private:
     bool timing_in_flight_ K2_BSS_INIT(false);
     uint8_t panel_mask_ K2_BSS_INIT(0);
     uint8_t opp_mask_ K2_BSS_INIT(0);
+#if K2_PDLIMIT
     bool lim_comeback_scrub_ K2_BSS_INIT(false);
     uint32_t lim_comeback_scrub_at_ms_ K2_BSS_INIT(0);
     bool lim_refused_ K2_BSS_INIT(false);   // the give-up lim_refused_poll() acted on
+#endif
 };
 
 }  // namespace k2

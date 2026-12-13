@@ -77,7 +77,7 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
    Charger        Reset & re-read, Spec & offers, Test charger, PD Spec, Library
    Cable          Reset & re-read, Read e-marker, Save cable, Library, Spoof as...
    Sink           Reset & re-read, Sink details, Ask device, Save as twin, Library
- Tools ........ PD (PD Trigger, PD Limit, PD Spec, [PD Stress])
+ Tools ........ PD (PD Trigger, [PD Limit], PD Spec, [PD Stress])
                 Other (FC Trigger, Battery, Spoof,
                        Charger library, Sink library, [Loop probe])
  Log .......... the PD diagnosis
@@ -270,7 +270,7 @@ Three slices, one per party on the two ports: **Charger** (the best offer in W, 
 | :--- | :--- |
 | **PD** | |
 | PD Trigger | [PD Trigger](#pd-trigger) |
-| PD Limit | [PD Limit](#pd-limit) (tail: `Off` or the armed limit in amber) |
+| PD Limit | [PD Limit](#pd-limit) (tail: `Off` or the armed limit in amber); only in builds made with `K2_PDLIMIT=1` |
 | PD Spec | [PD Spec](#pd-spec) |
 | **Other** | |
 | FC Trigger | [FC Trigger](#fc-trigger) |
@@ -437,6 +437,8 @@ If it refuses, a checklist shows why: **Charger seen**, **PD caps read**, **Othe
 ### PD Limit
 
 ![PD Limit](guide/img/pd-limit.png)
+
+Not in the default build since 2026-12-13: build with `K2_PDLIMIT=1` to get it; without it the web page and `k2_remote pd-limit` say it is not in this build.
 
 Opens from **Tools > PD Limit**. With the K2 inline, it rewrites the charger's offers before the device sees them, so the device can only ask for what you keep. One screen, one row per kind: **Fixed** (the charger's levels), **PPS**, **SPR AVS** (a kind the charger lacks reads `not offered`), then **Apply** with the resulting list (for example `4 PDO 65W`).
 

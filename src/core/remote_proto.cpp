@@ -414,6 +414,7 @@ size_t encode_stop(std::span<uint8_t> out, const StopInfo &s) {
     return w.size();
 }
 
+#if K2_PDLIMIT
 size_t encode_pd_limit(std::span<uint8_t> out, const LimitView &v) {
     Writer w(out);
     if (v.s == nullptr) return w.size();
@@ -424,6 +425,7 @@ size_t encode_pd_limit(std::span<uint8_t> out, const LimitView &v) {
     for (const uint32_t x : s.forged) w.u32(x);
     return w.size();
 }
+#endif
 
 size_t encode_lease(std::span<uint8_t> out, const LeaseInfo &l) {
     using T = LeaseInfo;
