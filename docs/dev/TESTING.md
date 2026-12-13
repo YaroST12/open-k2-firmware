@@ -1,5 +1,7 @@
 # Testing
 
+Updated 2026-12-13: prose pass.
+
 `make gate` runs everything: the firmware build with `-Werror`, the layout invariants, the map and command-id checks,
 the host tests (`make test`: C++ under `tests/test_*.cpp`, Python `tests/test_*.py`, node `tests/*.mjs`) and the
 size check against `tools/size_baseline.txt`. Rules for writing host tests are in
@@ -31,13 +33,13 @@ It has two modes:
 | Scenarios | a bench recording turned into the world the K2 sat in (VBUS, Rp levels, ADC, every PD frame) with per-episode expectations | `tools/trace2scenario.py` → `tests/scenarios/*.scn` |
 | Driver | one forked process per run (scenario × episode × page × loop phase); the reboot cases fork one process per firmware life | `tests/test_world_replay.cpp` |
 
-Build: the world objects are compiled with `-DK2_HOST_PINS -DK2_WORLD_STUBS` and come first on the link line;
-`tests/ui_stubs.cpp` leaves out its clock, FUSB302, power, ADC and Rd-comeback stand-ins under `K2_WORLD_STUBS`.
-What a power loss keeps is modelled as the hardware keeps it: the flash volume and the backup registers (session record
-and pin mark, up to a hold time per scenario; the host world supplies `session::init` / `backup_alive` over the same
-record) survive a dark; SRAM does not (the `.noinit` probe reads back as garbage; hardware: 0 of 32 words after a 0.5 s power cut, 2026-12-12). The Rd marker's voucher
-(`session::backup_alive`) is thus decided by the firmware itself, see "Reboot world" below.
-The world must stay a model of hardware: any firmware logic the test needs is called, never copied. When a test needs a
+Build: the world objects are compiled with `-DK2_HOST_PINS -DK2_WORLD_STUBS` and come first on the link line. Under
+`K2_WORLD_STUBS`, `tests/ui_stubs.cpp` leaves out its clock, FUSB302, power, ADC and Rd-comeback stand-ins.
+A power loss keeps what the hardware keeps. The flash volume and the backup registers (session record and pin mark, up to
+a hold time per scenario; the host world supplies `session::init` / `backup_alive` over the same record) survive a dark.
+SRAM does not: the `.noinit` probe reads back as garbage (hardware figure: see the model parameters below). The firmware
+itself therefore decides the Rd marker's voucher (`session::backup_alive`), see "Reboot world" below.
+The world stays a model of hardware. Call any firmware logic the test needs and never copy it. When a test needs a
 firmware sequence that only exists inline in `main.cpp`, move it behind a function both call (as `main_loop` and
 `boot_pd` were).
 
@@ -162,9 +164,9 @@ A recording alone cannot replay a sink, because the K2's own messages change wha
   - the FUSB302 registers, while its supply held (power-on defaults after);
   - the world itself (clock, charger, VBUS, the log, tagged with the life number).
 - **What does not survive.** SRAM. `.noinit` holds the 128 B diagnostic probe (`rdcomeback::kProbeWords`), the battery
-  checkpoint and the Black Box; SRAM is lost over a power cut of 0.5 s (2026-12-12, sr=0 of 32 with .noinit above the bootloader's zeroed range); the 2026-11-11 figure came from a probe inside that range. Each life after a dark gets a fixed garbage
+  checkpoint and the Black Box. Each life after a dark gets a fixed garbage
   pattern in `.noinit`, so `boot_look().sram_words` reads 0. `PowerModel::sram_kept = true` copies the bytes across
-  instead (a switch for what-if runs; no case sets it).
+  instead (a switch for what-if runs; no case sets it). The hardware figure is in the parameter table below.
 - **The voucher.** The Rd marker (`/rd.rec`) is only a comeback's when `session::backup_alive()` is true: a valid
   session record in the backup registers, which every boot rewrites. So a short dark (the Hard Reset's) keeps the
   record and the marker is believed; a long one (an unplug and a wait) loses it and the marker is judged stale.
