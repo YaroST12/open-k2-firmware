@@ -562,7 +562,7 @@ static void test_charger_results_opener() {
     {
         const scratch::Lease lease("test.ext");
         const auto e = report_card::hw::ext(cards[0].card_no);
-        std::memcpy(ext_buf.data(), e.data(), e.size());
+        if (!e.empty()) std::memcpy(ext_buf.data(), e.data(), e.size());   // memcpy takes no null source, even for 0 bytes
         ext = std::span<const std::uint8_t>(ext_buf.data(), e.size());
     }
     CHECK(ui.share().link());
