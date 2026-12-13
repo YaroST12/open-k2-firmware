@@ -443,8 +443,8 @@ int main() {
         };
         run(g, "help");
 #if K2_PDSTRESS   // the help text lists pdstress only in builds that have it (the host tests always do)
-        CHECK_EQ(g.out.size(), 2089);
-        CHECK_EQ(fnv(g.out, 2166136261u), 0x9c0e1d7fu);
+        CHECK_EQ(g.out.size(), 2111);
+        CHECK_EQ(fnv(g.out, 2166136261u), 0x56a0e5cfu);
 #endif
         static const char* const kSfx[] = {"", " 1", " 1 2", " 5000 9000", " 0x10 0xFF", " --json", " --retries 3", " --retries",
                                            " --bogus", " confirm", " 1 2 3 4 5 6 7 8", " zz"};

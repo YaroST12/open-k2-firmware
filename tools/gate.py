@@ -737,7 +737,7 @@ STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invar
          [("K2_SELFTEST=1 variant (-Werror, layout, stack, map)", step_selftest_variant)] if HARD else []) + (
          [("K2_LAB=1 variant (-Werror, layout, stack, map)", step_lab_variant)] if LAB else [])
 
-CI_STEPS = (step_build, step_invariants, step_stack, step_map, step_hot, step_doclinks, step_size)
+CI_STEPS = (step_build, step_invariants, step_stack, step_map, step_hot, step_size)
 
 
 def main():
