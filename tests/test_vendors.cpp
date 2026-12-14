@@ -85,6 +85,8 @@ static void test_known_vendors() {
     CHECK_STR(vendor_name(0x2109).c_str(), "VIA LABS");
     CHECK_STR(vendor_name(0x2095).c_str(), "CE LINK");
     CHECK_STR(vendor_name(0x0451).c_str(), "TI");
+    CHECK_STR(vendor_name(0x0B6A).c_str(), "MAXIM");
+    CHECK_STR(vendor_name(0x2F16).c_str(), "KEJINMING");
 }
 
 // Cable e-marker ID headers carry the cable maker's VID: weak names, shared by one company's VIDs.
@@ -110,6 +112,8 @@ static void test_weak_flag() {
     vendor_find(0x0451, &weak); CHECK_EQ(weak, true);    // a chip maker
     vendor_find(0x1C7B, &weak); CHECK_EQ(weak, true);    // a cable assembler
     vendor_find(0x2B01, &weak); CHECK_EQ(weak, true);    // shared by two brands
+    vendor_find(0x0B6A, &weak); CHECK_EQ(weak, true);    // Maxim Integrated (chip maker)
+    vendor_find(0x2F16, &weak); CHECK_EQ(weak, true);    // Shenzhen Kejinming Electronic (shared OEM VID)
     vendor_find(0x1234, &weak); CHECK_EQ(weak, false);   // unknown: cleared, not left over
     CHECK_EQ(bool(vendor_find(0x291A)), true);         // the flag is optional
 }

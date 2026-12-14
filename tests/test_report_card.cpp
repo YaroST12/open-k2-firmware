@@ -784,6 +784,10 @@ static void test_weak_vendor_yields_to_the_manufacturer() {
     CHECK_STR(auto_name(0x2E87, "", 65).c_str(), "INJOINIC 65W");                   // no text: the chip maker's name
     CHECK_STR(auto_name(0x2B01, "CUKTECH", 100).c_str(), "CUKTECH 100W");
     CHECK_STR(auto_name(0x2B01, "", 100).c_str(), "ZIMI 100W");
+    CHECK_STR(auto_name(0x2F16, "NOVOO", 100).c_str(), "NOVOO 100W");
+    CHECK_STR(auto_name(0x2F16, "", 100).c_str(), "KEJINMING 100W");
+    CHECK_STR(auto_name(0x0B6A, "Acme", 65).c_str(), "Acme 65W");
+    CHECK_STR(auto_name(0x0B6A, "", 65).c_str(), "MAXIM 65W");
     CHECK_STR(auto_name(0x291A, "Someone Else", 100).c_str(), "ANKER 100W");        // a brand's VID is not overruled
     CHECK_STR(auto_name(0x291A, "", 100).c_str(), "ANKER 100W");
     CHECK_STR(auto_name(0x2E87, "///", 65).c_str(), "INJOINIC 65W");                // a manufacturer with no usable character

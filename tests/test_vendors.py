@@ -35,8 +35,12 @@ class Table(unittest.TestCase):
         by = {r.vid: r for r in self.rows}
         self.assertEqual(by[0x291A].name, "Anker")
         self.assertEqual(by[0x2E99].name, "Hynetek")
+        self.assertEqual(by[0x0B6A].name, "Maxim")
+        self.assertEqual(by[0x2F16].name, "Kejinming")
         self.assertFalse(by[0x291A].weak)
         self.assertTrue(by[0x0451].weak)
+        self.assertTrue(by[0x0B6A].weak)
+        self.assertTrue(by[0x2F16].weak)
 
     def test_committed_outputs_match_csv(self):
         for path, text in ((gen_vendors.HDR, gen_vendors.render(self.rows)), (gen_vendors.JS, gen_vendors.render_js(self.rows))):
