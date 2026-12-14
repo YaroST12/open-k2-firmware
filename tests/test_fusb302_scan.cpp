@@ -1628,6 +1628,15 @@ void test_attach_sniff_window_decodes_cable_before_caps_and_spoof_keeps_autocrc(
     CHECK_EQ(fusb302::emarker().valid, true);
     CHECK_EQ(fusb302::emarker().max_current_a, 5);
     CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0x04u);          // Auto-CRC turned on immediately for Source_Capabilities
+    fusb302::arm_attach_sniff();
+    fusb302::service();
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0u);             // arm_attach_sniff re-arms Auto-CRC hold even after wire SOP' on this attach
+    CHECK_EQ(unsigned(g_reg[0x07] & 0x01u), 1u);             // ENSOP1 stays on
+    push_frame(0xC0, std::uint16_t(0x500F | (2u << 6)),
+               {0xFF00A041u, 0x180005ACu, 0x00000000u, 0x00010001u, 0x11082048u});
+    fusb302::service();
+    CHECK_EQ(fusb302::emarker().valid, true);
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0x04u);          // Auto-CRC returns once the fresh SOP' ACK arrives
     g_txfifo.clear();
     send_caps_5v3a();
     int passes = 0;
@@ -1669,6 +1678,28 @@ void test_attach_sniff_window_decodes_cable_before_caps_and_spoof_keeps_autocrc(
     int passes3 = 0;
     while (passes3 < 10 && !request_on_the_wire()) { g_ms += 1; fusb302::service(); ++passes3; }
     CHECK_EQ(request_on_the_wire(), true);
+    end_start_test();
+}
+
+void test_reread_attach_sniffs_cable_even_after_prior_vconn_scan() {
+    reset_world();
+    fusb302::init();
+    g_cable.cc = 1;
+    CHECK_EQ(fusb302::read_emarker(false, pd::EmarkerMode::Vconn), true);
+    CHECK_EQ(fusb302::emarker().valid, true);
+    CHECK_EQ(fusb302::reread_start(pd::kRereadGetCap), true);
+    g_reg[0x40] = 0x20;
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+    CHECK_EQ(usb_has("Active CC detected"), true);
+    fusb302::service();
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0u);             // Auto-CRC stays off for SOP' even though engine.cable was already valid
+    CHECK_EQ(unsigned(g_reg[0x07] & 0x01u), 1u);             // ENSOP1 stays on
+    push_frame(0xC0, std::uint16_t(0x500F | (2u << 6)),
+               {0xFF00A041u, 0x180005ACu, 0x00000000u, 0x00010001u, 0x11082048u});
+    fusb302::service();
+    CHECK_EQ(fusb302::emarker().valid, true);
+    CHECK_EQ(fusb302::emarker().max_current_a, 5);
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0x04u);          // Auto-CRC turns on once SOP' is answered on this attach
     end_start_test();
 }
 
@@ -7511,6 +7542,36 @@ void test_stepped_scan_refusals_and_the_retry() {
     check_restored();
 }
 
+static void test_direct_retry_attached_keeps_rd_and_hr_arms_sniff() {
+    // 1. Direct retry in attached mode keeps Rd on active CC, reads cable without dropping VBUS/contract.
+    start_attach_to_ready(1);
+    g_cable.answers_pd3 = g_cable.answers_pd2 = true;
+    CHECK_EQ(fusb302::cable_retry_start(true), true);
+    CHECK_EQ((g_reg[0x02] & 0x03u) != 0, true);   // Rd kept on active CC1
+    for (int i = 0; i < 400 && fusb302::cable_retry_poll() == emk_retry::State::Running; i++) {
+        g_ms++;
+        fusb302::service();
+    }
+    CHECK_EQ(int(fusb302::cable_retry_poll()), int(emk_retry::State::Found));
+    CHECK_EQ(fusb302::cable_retry_finish(), true);
+    CHECK_EQ(fusb302::emarker().valid, true);
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+
+    // 2. sink_hard_reset(false) re-arms forced attach-sniff on the post-reset re-attach so SOP' is caught even if caps precede it later.
+    g_cable.answers_pd3 = false;
+    g_txfifo.clear();
+    CHECK_EQ(fusb302::sink_hard_reset(false), true);
+    for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(auto_crc(), false);   // attach-sniff held Auto-CRC off after tool Hard Reset
+    // Source sends SOP' Discover Identity (0xC0 SOP', header msgType=15 num_do=1) before caps -> decoded cleanly.
+    push_frame(0xC0, std::uint16_t(0x110Fu | (2u << 6)), {0xFF008001u});
+    // Cable reply (ACK Discover Identity with PD3 passive VDOs)
+    push_frame(0xC0, std::uint16_t(0x510Fu | (2u << 6)), {0xFF008041u, 0x18002E87u, 0x00000000u, 0x11082068u, 0x00000000u});
+    for (int i = 0; i < 5; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(fusb302::physical_cable().observed, true);
+    end_start_test();
+}
+
 void test_any_other_chip_access_ends_the_stepped_scan() {
     reset_world();
     g_cable.answers_pd3 = g_cable.answers_pd2 = false;
@@ -7761,6 +7822,7 @@ int main() {
     test_finished_run_stays_silent_through_a_source_hard_reset();
     test_released_trigger_stays_silent_through_a_source_hard_reset();
     test_attach_sniff_window_decodes_cable_before_caps_and_spoof_keeps_autocrc();
+    test_reread_attach_sniffs_cable_even_after_prior_vconn_scan();
     test_wake_sniff_tries_passive_rd_on_rp_line_then_falls_back_to_vconn();
     test_finished_reread_stays_silent_through_a_source_hard_reset();
     test_aborted_reread_before_any_contract_stays_silent_through_a_source_hard_reset();
@@ -7901,6 +7963,7 @@ int main() {
     test_any_other_chip_access_ends_the_stepped_scan();
     test_a_transmit_mid_read_restarts_it();
     test_cc_cycle_gap_does_not_block();
+    test_direct_retry_attached_keeps_rd_and_hr_arms_sniff();
     return test_report("test_fusb302_scan");
 }
 

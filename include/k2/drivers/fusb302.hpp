@@ -291,7 +291,7 @@ bool read_emarker(bool confirmed = false, pd::EmarkerMode mode = pd::EmarkerMode
 // it then asks the cable from service() in short slices until cable_retry_poll() says Found (cable_retry_finish() reads the rest
 // and restores, true = read) or the caller stops it. VBUS, inline, a VCONN fault, any other chip access or an owner that stops
 // polling (emk_retry::kOwnerMs) ends it by itself (Off).
-bool cable_retry_start();
+bool cable_retry_start(bool direct = false);
 emk_retry::State cable_retry_poll();
 std::uint16_t cable_retry_tries();
 bool cable_retry_running();   // the retry (or a stepped read, the CC cycle) holds the chip (readers that are not its owner: no poll, no watchdog kick)

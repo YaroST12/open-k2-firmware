@@ -1115,6 +1115,7 @@ private:
     StrBuf<40> status_txt_;                // last status string (for tests / toast mirror)
     bool em_read_pending_ = false;         // Read e-marker started a passive listen window from Actions
     bool em_retry_ = false;                // a cable-alone miss keeps asking the cable (fusb302::cable_retry_*) until it reads or stops
+    bool em_retry_attached_ = false;       // true when the active retry loop started while attached to a source
     bool em_wait_ = false;                 // Read e-marker started the stepped read: read_cable_done() when ctx.em_scanning drops
     bool reboot_ask_ = false;              // the REBOOT CHARGER alert covers the body (view_ stays what it was under it)
     Elem ask_;                             // the alert's one paint (invalidate() repaints it)

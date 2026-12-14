@@ -454,6 +454,41 @@ void test_reread_own_hold() {
     s.state = SinkState::Ready; CHECK_EQ(reread_own_hold(s, false), false);   // the flag is gone: a trigger's hold
 }
 
+static void test_sink_cap_step_for_drp_survey() {
+    Reread r;
+    RereadOpts o;
+    o.survey_order = true;
+    r.start(2, kRereadIdentity | kRereadSinkCap, 2, 0, false, o);
+    RereadLink link{};
+    link.contract = true;
+    TxMsg tx;
+    // 1. Identity first in survey order -> answer Identity.
+    r.tick(10, true, link);
+    CHECK_EQ(r.take_tx(tx), true);
+    r.on_tx_result(true, 12);
+    const std::uint8_t id_rep[4] = {0x41, 0x80, 0x00, 0xFF};
+    r.on_message(Sop::Sop, make_header(kMsgVendorDefined, 1, 2), id_rep, 15);
+    // 2. SinkCap asked next -> sends Get_Sink_Cap (ctl 8), accepts Sink_Capabilities (data 4).
+    r.tick(20, true, link);
+    CHECK_EQ(r.take_tx(tx), true);
+    CHECK_EQ(int(r.status().step), int(RereadStep::SinkCap));
+    CHECK_EQ(int(tx.header & 0x1Fu), int(kCtlGetSinkCap));
+    r.on_tx_result(true, 22);
+    const std::uint8_t sink_pdo[4] = {0x2C, 0x91, 0x01, 0x00};
+    r.on_message(Sop::Sop, make_header(kDataSinkCap, 1, 2), sink_pdo, 25);
+    CHECK_EQ(int(r.status().state), int(RereadState::Done));
+    CHECK_EQ(r.status().ok_mask, kRereadIdentity | kRereadSinkCap);
+    CHECK_EQ(r.status().notsup_mask, 0);
+    // Refusal marks notsup_mask.
+    r.start(2, kRereadSinkCap, 2, 100, false, o);
+    r.tick(105, true, link);
+    CHECK_EQ(r.take_tx(tx), true);
+    r.on_tx_result(true, 107);
+    r.on_message(Sop::Sop, make_header(kCtlNotSupported, 0, 2), {}, 110);
+    CHECK_EQ(int(r.status().state), int(RereadState::Done));
+    CHECK_EQ(r.status().notsup_mask, kRereadSinkCap);
+}
+
 }  // namespace
 
 int main() {
@@ -482,5 +517,6 @@ int main() {
     test_foreign_traffic_and_abort();
     test_avs_detection_is_the_spr_pattern_only();
     test_reread_own_hold();
+    test_sink_cap_step_for_drp_survey();
     return test_report("test_pd_reread");
 }

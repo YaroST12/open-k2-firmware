@@ -240,6 +240,7 @@ int main() {
         CHECK(w.state() == St::Idle && !w.paused() && !w.retried());
     }
     {   // pre-caps SOP' attach-sniff window
+        CHECK(kAttachSniffMs == 1000u);
         CHECK(attach_sniff_hold_crc(true, false, false, false, false, 1000, 1000));
         CHECK(attach_sniff_hold_crc(true, false, false, false, false, 1000 + kAttachSniffMs - 1, 1000));
         CHECK(!attach_sniff_hold_crc(true, false, false, false, false, 1000 + kAttachSniffMs, 1000));

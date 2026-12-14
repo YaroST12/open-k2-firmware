@@ -277,7 +277,8 @@ public:
     // em_cut(): the last read ended with no result (something else took the chip).
     bool em_cut() const { return em_cut_; }
     // The cable-alone read retry may go on: no run or other owner on the ports, not inline, no VBUS on the port.
-    bool emk_retry_ok() const;
+    bool emk_retry_ok(bool allow_attached = false) const;
+    bool emarker_is_vconn() const;
     // The retry read the cable: the bookkeeping of a VCONN read that found it (run_action's success path).
     void emk_retry_read(uint32_t now_ms);
     // Link > Charger "Read as EPR cable", and a Refresh with a spoof armed: arm `c` (remembered like a Spoof-page pick) and the Ra,

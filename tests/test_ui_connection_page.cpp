@@ -1111,7 +1111,7 @@ static void test_auto_wake_once_on_the_charger_overview() {
     uint32_t t = open_overview(ui, 20000);
     CHECK_EQ(int(cp(ui).view()), int(ConnectionPage::View::Overview));
     CHECK_EQ(wake_asks(), 1);                        // the Refresh path, by itself
-    CHECK_EQ(g_stub.survey_refreshes, 1);
+    CHECK_EQ(g_stub.survey_link_resets, 1);
     g_stub.pm.vbus_mv = 5000;                                   // our own cycle lit the rail for a blip ...
     t = run_ticks(ui, t, 10);
     g_stub.pm.vbus_mv = 0;                                      // ... and it fell asleep again: still the same episode
@@ -1304,7 +1304,7 @@ static void test_wake_any_bank_idle_port_wakes_once() {
     bank_port(ui);
     uint32_t t = open_overview(ui, 20000);
     CHECK_EQ(wake_asks(), 1);
-    CHECK_EQ(g_stub.survey_refreshes, 1);
+    CHECK_EQ(g_stub.survey_link_resets, 1);
     CHECK_STR(ui.context().toast.view().data(), "Waking charger");
     t = run_ticks(ui, t, 300);                                  // 30 s of a bank that stays silent: no second try, no loop
     CHECK_EQ(wake_asks(), 1);
@@ -1563,7 +1563,7 @@ static void test_wake_presents_rd_on_a_dark_port() {
         (void)t;
         CHECK_EQ(g_stub.reread_starts, 1);
         CHECK_EQ(g_stub.rescan_requests, 0);
-        CHECK_EQ(g_stub.survey_refreshes, 1);
+        CHECK_EQ(g_stub.survey_link_resets, 1);
         CHECK(ui.context().toast.active(t));
         CHECK_STR(ui.context().toast.view().data(), "Waking charger");
     }
@@ -1574,7 +1574,7 @@ static void test_wake_presents_rd_on_a_dark_port() {
         CHECK_EQ(ui.run_action(Action::PdRescan, 20100), true);
         CHECK_EQ(g_stub.reread_starts, 1);
         CHECK_EQ(g_stub.rescan_requests, 0);
-        CHECK_EQ(g_stub.survey_refreshes, 1);
+        CHECK_EQ(g_stub.survey_link_resets, 1);
     }
     {   // Reset & re-read with no contract: no Hard Reset, the same wake
         Ui &ui = fresh_ui();
@@ -3187,9 +3187,10 @@ static void test_emarker_read_is_stepped() {
 
 // Read cable on a cable alone that misses: the retry starts, shows "Reading. Wiggle cable" with BACK as Stop, and ends on BACK,
 // on its answer, on a page change, on VBUS or inline, or by itself; a miss that did not run alone never retries.
-static Ui &retry_scene(uint32_t &t, emk_attached::Mode mode = emk_attached::Mode::Alone, int rot = 0) {
+static Ui &retry_scene(uint32_t &t, emk_attached::Mode mode = emk_attached::Mode::Alone, int rot = 0, bool retry_ok = true) {
     Ui &ui = fresh_ui();
     if (rot) ui.set_rotation(rot, t);
+    g_stub.retry_start_ok = retry_ok;
     g_stub.pull_down = k2::raclass::PullDown::Cc2;   // the miss's verdict: a chip on CC2 that did not answer
     g_stub.em = {};
     g_stub.pm = {};
@@ -3339,18 +3340,33 @@ static void test_cable_alone_retry_renders() {
 }
 
 static void test_a_miss_not_alone_never_retries() {
-    uint32_t t = 80000;
-    Ui &ui = retry_scene(t, emk_attached::Mode::Attached);
-    CHECK_EQ(g_stub.retry_starts, 0);
-    CHECK_STR(ui.context().toast.view().data(), "Failed to read");
+    // An attached standalone VCONN miss enters the reading loop with direct retry; if refused, it shows Failed to read.
+    {
+        uint32_t t = 80000;
+        Ui &ui = fresh_ui();
+        g_stub.pm = {}; g_stub.cc = 1; g_stub.pm.vbus_mv = 5000;
+        g_stub.sink.state = k2::pd::SinkState::Ready;
+        g_stub.scan_result = false;
+        g_stub.cable_read = {emk_attached::Mode::Attached, 0};
+        ui.debug_link(true, t);
+        ui.goto_page(kConnTabAlias + 1, t += 50);
+        ui.tick(t += 50);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
+        ui.on_button(Button::Plus, ButtonEvent::Short, t += 25);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 25);
+        ui.tick(t += 50);
+        CHECK_EQ(g_stub.retry_starts, 1);
+        CHECK_EQ(g_stub.retry_direct, true);
+        CHECK_STR(ui.context().toast.view().data(), "Reading. Wiggle cable");
+    }
     uint32_t t2 = 82000;
-    g_stub.retry_start_ok = false;
-    Ui &ui2 = retry_scene(t2);
-    (void)ui2;
+    Ui &ui2 = retry_scene(t2, emk_attached::Mode::Alone, 0, false);
+    CHECK_EQ(int(g_stub.retry_state), int(emk_retry::State::Off));
+    CHECK_STR(ui2.context().toast.view().data(), "Failed to read");
 }
 
 static void test_cable_read_emarker_ux_paths() {
-    // 1. VCONN ReadCable success -> opens the chip details (Spec) (spec_mode() == true, actions_mode() == false), no error toast.
+    // 1. VCONN ReadCable success -> opens the chip details (Spec) (actions_mode() == false, spec_mode() == true), no error toast.
     {
         Ui &ui = fresh_ui();
         g_stub.em = {};
@@ -3371,28 +3387,32 @@ static void test_cable_read_emarker_ux_paths() {
         CHECK_EQ(ui.context().toast.active(20200), false);
     }
 
-    // 2. VCONN ReadCable failure, no held record -> exits Actions to Cable tab, "Failed to read" toast with FooterTone::Error.
+    // 2. VCONN ReadCable miss -> enters continuous reading loop ("Reading. Wiggle cable"), then "Failed to read" on Off.
     {
         Ui &ui = fresh_ui();
         g_stub.em = {};
         g_stub.pm = {};
         g_stub.cc = 0;
         g_stub.scan_result = false;
+        g_stub.cable_read = {emk_attached::Mode::Alone, 0};
         ui.goto_page(kConnTabAlias + 1, 30000);
         ui.tick(30050);
         ui.on_button(Button::Ok, ButtonEvent::Short, 30100);   // Spec -> Actions
         CHECK_EQ(cp(ui).actions_mode(), true);
         ui.on_button(Button::Plus, ButtonEvent::Short, 30125); // row 1 = Read e-marker
-        ui.on_button(Button::Ok, ButtonEvent::Short, 30150);   // Read e-marker (VCONN fails)
+        ui.on_button(Button::Ok, ButtonEvent::Short, 30150);   // Read e-marker (VCONN misses -> enters loop)
         ui.tick(30200);
         CHECK_EQ(int(g_stub.last_scan_mode), int(k2::pd::EmarkerMode::Vconn));
+        CHECK_EQ(g_stub.retry_starts, 1);
         CHECK_EQ(cp(ui).actions_mode(), false);
+        CHECK_STR(ui.context().toast.view().data(), "Reading. Wiggle cable");
+        g_stub.retry_state = emk_retry::State::Off;
+        for (int i = 0; i < 12; i++) ui.tick(30250 + i * 20);
         CHECK_EQ(held::cable_em().valid, false);
-        CHECK_EQ(ui.context().toast.active(30200), true);
+        CHECK_EQ(ui.context().toast.active(30470), true);
         CHECK_STR(ui.context().toast.view().data(), "Failed to read");
         CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Error));
-        CHECK_EQ(ui.context().toast.active(30150 + k2::kToastDefaultMs - 1), true);
-        CHECK_EQ(ui.context().toast.active(30150 + k2::kToastDefaultMs), false);
+        CHECK_EQ(ui.context().toast.active(30470 + k2::kToastDefaultMs), false);
     }
 
     // 3. Sniff async success (cable_seq++) -> switches to Spec (actions_mode() == false).
@@ -3460,28 +3480,29 @@ static void test_cable_read_emarker_ux_paths() {
         ui.debug_link(false, t += 100);
     }
 
-    // 5. VCONN failure with a held cable record -> clears old cable data, exits Actions, "Failed to read" in the footer.
+    // 5. VCONN miss with a held cable record -> clears old cable data, exits Actions, enters loop, then "Failed to read" on Off.
     {
         Ui &ui = fresh_ui();
         g_stub.pm = {};
         g_stub.cc = 0;
         g_stub.scan_result = false;
+        g_stub.cable_read = {emk_attached::Mode::Alone, 0};
         hold_cable(ui, 60000);
         CHECK_EQ(held::cable_em().valid, true);
         ui.goto_page(kConnTabAlias + 1, 60500);
         ui.tick(60550);
         ui.on_button(Button::Ok, ButtonEvent::Short, 60600);   // Spec -> Actions
         ui.on_button(Button::Plus, ButtonEvent::Short, 60625); // row 1 = Read e-marker
-        ui.on_button(Button::Ok, ButtonEvent::Short, 60650);   // the read fails
-        ui.tick(60700);
-        CHECK_EQ(int(g_stub.last_scan_mode), int(k2::pd::EmarkerMode::Vconn));
+        ui.on_button(Button::Ok, ButtonEvent::Short, 60650);   // misses -> enters loop
+        CHECK_EQ(held::cable_em().valid, false);
         CHECK_EQ(cp(ui).actions_mode(), false);
         CHECK_EQ(cp(ui).spec_mode(), true);
-        CHECK_EQ(ui.context().toast.active(60700), true);
+        g_stub.retry_state = emk_retry::State::Off;
+        for (int i = 0; i < 12; i++) ui.tick(60700 + i * 20);
+        CHECK_EQ(ui.context().toast.active(60920), true);
         CHECK_STR(ui.context().toast.view().data(), "Failed to read");
         CHECK_EQ(int(ui.context().toast.tone), int(k2::FooterTone::Error));
-        CHECK_EQ(held::cable_em().valid, false);
-        ui.on_button(Button::Ok, ButtonEvent::Short, 60800);   // one press from Actions again
+        ui.on_button(Button::Ok, ButtonEvent::Short, 61000);   // one press from Actions again
         CHECK_EQ(cp(ui).actions_mode(), true);
     }
 
@@ -5836,6 +5857,24 @@ int main() {
             }
         }
         g_stub.caps = {};
+    }
+    // Inline confirmed Reset & re-read invokes full link interrogation (charger offers + cable + sink) when available.
+    {
+        Ui &ui = fresh_ui();
+        uint32_t t = 28000;
+        attach_charger(ui, t);
+        make_inline(ui, t += 50);
+        ui.goto_page(kMenuPageBase + uint8_t(Menu::Connection), t += 50);
+        settle(ui, t);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);   // Overview -> Actions (row 0 = Reset & re-read)
+        settle(ui, t);
+        CHECK_EQ(int(cp(ui).item(cp(ui).action_row()).act), int(conn::Act::ResetLink));
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);   // 1st press arms confirmation
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);   // 2nd press triggers interrogate_start
+        settle(ui, t);
+        CHECK_EQ(g_stub.iq_starts, 1);
+        CHECK_EQ(g_stub.hard_resets, 0);
+        CHECK_STR(ui.context().toast.view().data(), "Resetting link...");
     }
     return test_report("test_ui_connection_page");
 }

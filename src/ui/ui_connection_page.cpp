@@ -598,10 +598,14 @@ void ConnectionPage::read_cable_done(bool ran, uint32_t done_ms) {
     } else if (ran && ctx_.em_listen_until != 0) {
         em_read_pending_ = true;
         set_op(K2_P("Listening..."), done_ms);
-    } else if (ran && fusb302::last_cable_read().mode == emk_attached::Mode::Alone && ctx_.ui->emk_retry_ok() && fusb302::cable_retry_start()) {
+    } else if (ran && ctx_.ui->emarker_is_vconn() &&
+               fusb302::last_cable_read().fault == pd::VconnFault::None &&
+               ctx_.ui->emk_retry_ok(ctx_.ui->link().attached()) &&
+               fusb302::cable_retry_start(fusb302::last_cable_read().mode != emk_attached::Mode::Alone)) {
         held::clear_cable();   // as read_failed: the Cable view shows the miss's verdict under the toast
         if (view_ == View::Actions) exit_actions();
         em_retry_ = true;
+        em_retry_attached_ = ctx_.ui->link().attached();
         set_op(K2_P("Reading. Wiggle cable"), done_ms, kRetryToastMs);
     } else {
         read_failed(done_ms);
@@ -612,11 +616,12 @@ void ConnectionPage::read_cable_done(bool ran, uint32_t done_ms) {
 // failed read; the answer is the one-shot read's success.
 void ConnectionPage::retry_tick(uint32_t now_ms) {
     const emk_retry::State s = fusb302::cable_retry_poll();
-    if (s == emk_retry::State::Running && ctx_.ui->emk_retry_ok()) {
+    if (s == emk_retry::State::Running && ctx_.ui->emk_retry_ok(em_retry_attached_)) {
         if (!ctx_.toast.active(now_ms)) set_op(K2_P("Reading. Wiggle cable"), now_ms, kRetryToastMs);
         return;
     }
     em_retry_ = false;
+    em_retry_attached_ = false;
     if (s == emk_retry::State::Found && fusb302::cable_retry_finish()) {
         ctx_.toast.clear();
         ctx_.ui->emk_retry_read(ctx_.now > now_ms ? ctx_.now : now_ms);
@@ -629,6 +634,7 @@ void ConnectionPage::retry_tick(uint32_t now_ms) {
 void ConnectionPage::retry_stop() {
     if (!em_retry_) return;
     em_retry_ = false;
+    em_retry_attached_ = false;
     fusb302::cable_retry_stop();
     ctx_.toast.clear();
 }
@@ -696,6 +702,38 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
         const bool confirmed = before(now_ms, reset_armed_until_);
         reset_armed_until_ = 0;
         if (confirmed) wake_.spend(now_ms);   // a manual re-read takes the sleeping episode
+        if (confirmed && (ctx_.ui->link().inline_mode() || ctx_.inline_mode)) {
+            held::clear_for_reset();
+            pd::IqFacts f{};
+            f.inline_link = true;
+            f.busy = ctx_.ui->ports_busy();
+            f.confirmed = true;
+            switch (fusb302::interrogate_start(f)) {
+            case pd::IqRefusal::None:
+                iq_asked_ = true;
+                iq_have_ = true;
+                iq_session_ = fusb302::session();
+#if K2_TWIN
+                twin_hw::mark_interrogated();
+#endif
+                set_op(K2_P("Resetting link..."), now_ms, 2500);
+                enter_overview(tab_);
+                return;
+            case pd::IqRefusal::SelfPowered:
+                set_op(K2_P("Power K2 via USB port"), now_ms);
+                return;
+            case pd::IqRefusal::Running:
+            case pd::IqRefusal::Busy:
+            case pd::IqRefusal::BadSpoof:
+                set_op(K2_P("Busy, retry"), now_ms, 1500);
+                return;
+            case pd::IqRefusal::NoCc:
+            case pd::IqRefusal::NotInline:
+            case pd::IqRefusal::OwnContract:
+            case pd::IqRefusal::NeedConfirm:
+                break;
+            }
+        }
         switch (ctx_.ui->link_reset(confirmed, now_ms)) {
         case Ui::LinkResetResult::NeedConfirm:
             reset_armed_until_ = now_ms + Ui::kConfirmWindowMs;
@@ -2917,7 +2955,9 @@ void ConnectionPage::paint_status(uint32_t now_ms) {
 void ConnectionPage::update(uint32_t now_ms) {
     PaintBudget *const bg = ctx_.budget;
     const pd::Link &link = ctx_.ui->link();
-    if (em_retry_) retry_tick(now_ms);
+    if (em_retry_) {
+        retry_tick(now_ms);
+    }
     if (em_wait_ && !ctx_.em_scanning) {
         em_wait_ = false;
         read_cable_done(true, ctx_.now);
@@ -2950,8 +2990,16 @@ void ConnectionPage::update(uint32_t now_ms) {
     build_items();   // the action rows and the OK verb follow the live state
     if (em_read_pending_ && ctx_.em_listen_until == 0 && !ctx_.em_scanning) {   // (the CC cycle before the window runs stepped)
         em_read_pending_ = false;
-        if (ctx_.em_quiet) {   // a listen that heard nothing: only the charger's own attach query is left to catch
-            read_failed(now_ms, text::conn::kReplugToRead);
+        if (ctx_.em_quiet) {   // a listen that heard nothing: standalone VCONN falls into the continuous loop; passive/inline replugs
+            if (ctx_.ui->emarker_is_vconn() && ctx_.ui->emk_retry_ok(ctx_.ui->link().attached()) && fusb302::cable_retry_start(true)) {
+                held::clear_cable();
+                if (view_ == View::Actions) exit_actions();
+                em_retry_ = true;
+                em_retry_attached_ = ctx_.ui->link().attached();
+                set_op(K2_P("Reading. Wiggle cable"), now_ms, kRetryToastMs);
+            } else {
+                read_failed(now_ms, text::conn::kReplugToRead);
+            }
         } else if (view_ == View::Actions) {
             exit_actions();
         }

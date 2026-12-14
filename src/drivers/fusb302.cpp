@@ -646,6 +646,7 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
         if (g_st.attach_sniff_done) return;
         g_st.attach_sniff_done = true;
         g_st.attach_sniff_forced = false;
+        g_st.hr_sniff = false;
         if (!g_st.crc_on && g_st.crc_wanted) {
             g_st.crc_on = true;
             g_st.crc.update(now_ms, true);
@@ -655,11 +656,8 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
         }
     };
     if (sop == pd::Sop::Sop && !ext && msg_type == 0x01 && num_do > 0) {
-        // Capabilities that arrive while the forced attach sniff holds Auto-CRC off got no GoodCRC: the source counts them as not
-        // delivered and sends them again. Answering this copy puts a Request on a source that is still sending capabilities
-        // (a Hard Reset, and a self-powered K2 dies), so it is dropped; the resend comes with Auto-CRC on.
-        // Only the forced sniff (arm_attach_sniff: a + boot's saved read, the e-marker CC cycle); the 95 ms window of an ordinary
-        // attach answers as before (hardware-proven, and the PHY's retries usually land after Auto-CRC is back on).
+        // Only the forced sniff (arm_attach_sniff: a + boot's saved read, the e-marker CC cycle, manual Hard Reset); an ordinary
+        // attach answers as before (and the 1000 ms window lets the charger's SOP' land first when it asks before caps).
         const bool unacked = wire && g_st.attach_sniff_forced && !g_st.crc_on && g_st.crc_wanted && !g_st.attach_sniff_done &&
                              !inline_now();
         g_st.caps_count++;
@@ -703,6 +701,7 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
         }
     }
     if (wire && !g_st.sop_prime_hook && g_st.engine.cable_acks != cable_acks) {
+        g_st.cable_this_attach = true;
         g_st.physical_cable = pd::cable_limits(g_st.engine.cable);
         g_st.physical_valid = true;
         g_st.physical_session = g_st.session.id();
@@ -1027,21 +1026,27 @@ K2_HOT void active_tick() {
         d.spoof = pd::spoof_demand(g_st.sop_prime_hook != nullptr, inline_now(), iq().sopp_window(now), pd::rd_demand(d) || own_rd());
         const bool raw_crc = pd::crc_demand(d);
         g_st.crc_wanted = raw_crc;
-        const bool sniff_eligible = g_st.active_cc != 0 && !inline_now() && g_st.rd_start && g_st.pin_rd == 0 && !reread_running();
+        const bool sniff_eligible = g_st.active_cc != 0 && !inline_now() && g_st.rd_start && g_st.pin_rd == 0 &&
+                                    (!reread_running() || reread().status().attaching);
         const bool forced_sniff = g_st.attach_sniff_forced && g_st.active_cc != 0 && !inline_now() && !reread_running() &&
                                   g_st.sop_prime_hook == nullptr && !g_st.attach_sniff_done &&
-                                  !g_st.engine.cable.valid && !g_st.caps_acked;
+                                  !g_st.cable_this_attach && !g_st.caps_acked;
         const bool forced_hold = forced_sniff && static_cast<std::uint32_t>(now - g_st.attach_at_ms) < 1500u;
-        const bool hold_crc = forced_hold || pd::attach_sniff_hold_crc(sniff_eligible,
-                                                                        g_st.sop_prime_hook != nullptr, g_st.attach_sniff_done,
-                                                                        g_st.engine.cable.valid, g_st.caps_acked, now,
-                                                                        g_st.attach_at_ms);
+        const bool hr_hold = g_st.hr_sniff && g_st.active_cc != 0 && !inline_now() && g_st.sop_prime_hook == nullptr &&
+                             !g_st.attach_sniff_done && !g_st.cable_this_attach && !g_st.caps_acked &&
+                             static_cast<std::uint32_t>(now - g_st.attach_at_ms) < 2500u;
+        const bool hold_crc = forced_hold || hr_hold ||
+                              pd::attach_sniff_hold_crc(sniff_eligible, g_st.sop_prime_hook != nullptr, g_st.attach_sniff_done,
+                                                        g_st.cable_this_attach, g_st.caps_acked, now, g_st.attach_at_ms);
         if (!hold_crc && !g_st.attach_sniff_done && !g_st.sop_prime_hook &&
             ((sniff_eligible && static_cast<std::uint32_t>(now - g_st.attach_at_ms) >= pd::kAttachSniffMs) ||
-             (g_st.attach_sniff_forced && (g_st.engine.cable.valid || g_st.caps_acked ||
-                                           static_cast<std::uint32_t>(now - g_st.attach_at_ms) >= 1500u)))) {
+             (g_st.attach_sniff_forced &&
+              (g_st.cable_this_attach || g_st.caps_acked || static_cast<std::uint32_t>(now - g_st.attach_at_ms) >= 1500u)) ||
+             (g_st.hr_sniff &&
+              (g_st.cable_this_attach || g_st.caps_acked || static_cast<std::uint32_t>(now - g_st.attach_at_ms) >= 2500u)))) {
             g_st.attach_sniff_done = true;
             g_st.attach_sniff_forced = false;
+            g_st.hr_sniff = false;
         }
         // Inline the run's spoof window must close at once when it is over: the 300 ms linger would GoodCRC the charger's
         // and the device's frames and the questions would collide with it.
@@ -1059,10 +1064,23 @@ K2_HOT void active_tick() {
     pd::TxMsg m;
     bool sent = false;
     if (sink().take_tx(m)) {
+        const bool tool_hr = m.hard_reset && g_st.hr_tool_armed;
         if (m.hard_reset) g_st.hr_tool_armed = false;   // the tool's one Hard Reset went out (or was refused)
         const bool tx_ok = transmit(m);
         sink().set_stamp_us(g_st.tx_start_us);
         sink().on_tx_result(tx_ok, now);
+        if (tool_hr && tx_ok && !inline_now() && !g_st.sop_prime_hook) {
+            g_st.engine.reset_cable();
+            g_st.cable_this_attach = false;
+            g_st.attach_sniff_done = false;
+            g_st.attach_sniff_forced = false;
+            g_st.hr_sniff = true;
+            g_st.attach_at_ms = now;
+            g_st.caps_acked = false;
+            g_st.crc.reset();
+            g_st.crc_on = false;
+            write_sw1();
+        }
         sync_role();
         sent = true;
     } else if (g_st.vconn.take_tx(m, sink().rev())) {

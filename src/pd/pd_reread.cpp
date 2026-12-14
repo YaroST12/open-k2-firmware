@@ -11,11 +11,11 @@ constexpr std::uint16_t kPdSvid = 0xFF00;
 constexpr std::uint8_t kVdmDiscoverIdentity = 1, kVdmDiscoverSvids = 2, kVdmDiscoverModes = 3;
 // The order a run asks in. Lab: the original conversation, the survey's additions last. Survey: the questions that most
 // often get an answer first, the PD3-only ones last, the plain re-read of the caps (not part of the survey) at the end.
-constexpr unsigned kSteps = unsigned(RereadStep::Done);
+constexpr unsigned kSteps = 8;
 constexpr RereadStep kLabOrder[kSteps] = {RereadStep::CapsExt, RereadStep::Identity, RereadStep::Svids, RereadStep::GetCap,
-                                          RereadStep::GetCap2, RereadStep::Modes, RereadStep::MfrInfo};
+                                          RereadStep::GetCap2, RereadStep::Modes, RereadStep::MfrInfo, RereadStep::SinkCap};
 constexpr RereadStep kSurveyOrder[kSteps] = {RereadStep::Identity, RereadStep::Svids, RereadStep::Modes, RereadStep::CapsExt,
-                                             RereadStep::MfrInfo, RereadStep::GetCap, RereadStep::GetCap2};
+                                             RereadStep::MfrInfo, RereadStep::SinkCap, RereadStep::GetCap, RereadStep::GetCap2};
 constexpr std::uint8_t kPd3Only = kRereadCapsExt | kRereadMfrInfo;   // extended messages: PD 2.0 has none
 }  // namespace
 
@@ -118,6 +118,7 @@ void Reread::build(const RereadLink& link) {
             break;
         }
         case RereadStep::MfrInfo: m = get_manufacturer_info_msg(rev_); break;
+        case RereadStep::SinkCap: m.header = make_header(kCtlGetSinkCap, 0, rev_); break;
         case RereadStep::GetCap:
         case RereadStep::GetCap2: m.header = make_header(kCtlGetSourceCap, 0, rev_); break;
         case RereadStep::Done: return;
@@ -235,6 +236,9 @@ void Reread::on_message(Sop sop, std::uint16_t header, std::span<const std::uint
         case RereadStep::GetCap:
         case RereadStep::GetCap2:
             if (!ext && type == kDataSourceCap) step_done(true);
+            break;
+        case RereadStep::SinkCap:
+            if (!ext && type == kDataSinkCap) step_done(true);
             break;
         case RereadStep::Done: break;
     }

@@ -38,6 +38,9 @@ constexpr SvField kWireFields[] = {SvField::Identity, SvField::Svids, SvField::M
 bool source_epr_capable(const pd::SourceCaps& c) {
     return c.valid && c.spec_rev == 2 && c.num_pdos && c.pdos[0].type == pd::PdoType::Fixed && (c.pdos[0].raw & (1u << 23));
 }
+bool source_drp(const pd::SourceCaps& c) {
+    return c.valid && c.num_pdos && c.pdos[0].type == pd::PdoType::Fixed && ((c.pdos[0].raw >> 29) & 1u) != 0;
+}
 
 // The facts of the source's caps, shared by a Refresh and the auto read.
 void fill_caps_facts(pd::SvCtx& c) {
@@ -57,13 +60,15 @@ void begin(SvAct a, std::uint32_t now) {
     g_st.act_at = now;
     switch (a) {
     case SvAct::Caps: break;   // the Refresh already asked; service() waits for rescan to finish
-    case SvAct::Wire:
-        g_st.wire_started = fusb302::survey_wire_start(g_st.s.wire_mask());
+    case SvAct::Wire: {
+        const std::uint8_t mask = static_cast<std::uint8_t>(g_st.s.wire_mask() | (source_drp(fusb302::caps()) ? pd::kRereadSinkCap : 0));
+        g_st.wire_started = fusb302::survey_wire_start(mask);
         if (!g_st.wire_started) {
             K2LOG("[SURVEY] wire refused\n");
             g_st.s.finish(now);
         }
         break;
+    }
     case SvAct::Epr: {
         const pd::SinkStatus& ss = fusb302::sink_status();
         if (ss.epr_info == pd::EprInfo::None && !ss.epr_mode) (void)fusb302::epr_info_request(false);   // retried in service() while the gate is busy

@@ -856,6 +856,13 @@ bool init() {
     g_st.idle_wake.reset();
     g_st.run_owner = false;
     g_st.wake_attach = false;
+    g_st.attach_sniff_done = false;
+    g_st.attach_sniff_forced = false;
+    g_st.hr_sniff = false;
+    g_st.cable_this_attach = false;
+    g_st.hr_tool_armed = false;
+    g_st.attach_at_ms = 0;
+    g_st.caps_acked = false;
     g_st.cc_open = false;   // a boot starts with the path as cc_switches below says
 
 #ifndef K2_HOST_PINS
@@ -958,6 +965,8 @@ void arm_attach_sniff() {
     g_st.engine.reset_source();
     g_st.attach_sniff_done = false;
     g_st.attach_sniff_forced = true;
+    g_st.hr_sniff = false;
+    g_st.cable_this_attach = false;
     g_st.attach_at_ms = systick::millis();
     g_st.caps_acked = false;
     g_st.engine.cable = {};
@@ -1011,7 +1020,7 @@ void quiet_wr(Reg r, std::uint8_t v) {
 
 void retry_visit(std::uint32_t now) {
     auto& r = g_st.retry;
-    const emk_attached::Step s = emk_attached::plan(false, 0).steps[r.cur.step];
+    const emk_attached::Step s = r.plan.steps[r.cur.step % r.plan.count];
     quiet_wr(kPower, kPwrAll);
     quiet_wr(kSwitches0, s.sw0);
     quiet_wr(kSwitches1, s.sw1);
@@ -1050,9 +1059,12 @@ void retry_send(std::uint32_t now) {
 bool retry_look(std::uint32_t now, er::Outcome& o) {
     auto& r = g_st.retry;
     std::uint8_t ia = 0;
-    if (!r.tx_seen && rd_ia(ia) && (ia & (kIntTxSent | kIntRetryFail))) {
-        r.tx_seen = true;
-        r.acked = (ia & kIntTxSent) != 0;
+    if ((!r.tx_seen || r.plan.attached) && rd_ia(ia)) {
+        if (ia & kIntHardRst) g_st.hr_latched = true;
+        if (!r.tx_seen && (ia & (kIntTxSent | kIntRetryFail))) {
+            r.tx_seen = true;
+            r.acked = (ia & kIntTxSent) != 0;
+        }
     }
     for (int k = 0; k < 2; k++) {
         std::array<std::uint8_t, 3> pre;
@@ -1331,7 +1343,10 @@ void retry_service() {
         return;
     }
     const bool orphan = now - r.owner_t >= er::kOwnerMs;   // the page that started it stopped polling (left without a stop)
-    if (g_st.vconn_fault != pd::VconnFault::None || g_st.vbus_mv.get() >= pd::kVSafe5MinMv || inline_now() || orphan) {
+    const bool cut = r.plan.attached
+        ? (g_st.active_cc == 0 || g_st.hr_latched || (g_st.vbus_mv.get() >= 0 && g_st.vbus_mv.get() < pd::kVSafe0Mv))
+        : (g_st.vbus_mv.get() >= pd::kVSafe5MinMv);
+    if (g_st.vconn_fault != pd::VconnFault::None || cut || inline_now() || orphan) {
         K2LOG("[EMK] retry: ended after %u tries (fault=%d vbus=%dmV inline=%d orphan=%d)\n", unsigned(r.tries), int(g_st.vconn_fault),
               int(g_st.vbus_mv.get()), int(inline_now()), int(orphan));
         g_st.read_info.fault = g_st.vconn_fault;
@@ -1355,7 +1370,7 @@ void retry_service() {
         case er::Next::Visit: retry_visit(now); break;
         case er::Next::Found:
             r.phase = er::Phase::Found;
-            g_st.answered = emk_variant::answered_from(emk_attached::plan(false, 0).steps[r.cur.step].orientation, r.cur.row);
+            g_st.answered = emk_variant::answered_from(r.plan.steps[r.cur.step % r.plan.count].orientation, r.cur.row);
             K2LOG("[EMK] retry: answered on try %u, %s\n", unsigned(r.tries), emk_variant::combo_text(g_st.answered).c_str());
             break;
         }
@@ -1395,27 +1410,37 @@ void retry_preempt(const void* by) {
 
 }  // namespace detail
 
-bool cable_retry_start() {
+bool cable_retry_start(bool direct) {
     auto& r = g_st.retry;
-    if (g_st.retry_lock != er::Lock::Off || g_st.cable_read || g_st.read_info.mode != emk_attached::Mode::Alone ||
-        g_st.read_info.fault != pd::VconnFault::None || g_st.answered.valid() || !emkra::vconn_switch_allowed(g_st.ra) || inline_now() ||
-        g_st.vbus_mv.get() >= pd::kVSafe5MinMv)
-        return false;
-    cc_open_close(false);
-    g_st.vconn_fault = pd::VconnFault::None;
-    r = {};
-    r.tx_was_allowed = g_st.tx_allowed;
-    g_st.tx_allowed = true;
-    r.pre = scan_snapshot();
-    cc_switches(false);   // the CC path closed, PC13 low (emk_attached::plan)
-    g_st.cable_read = true;
-    wr(kControl1, ctl1());
-    r.pb15 = scan_boost(true);
+    if (g_st.retry_lock != er::Lock::Off || g_st.cable_read) return false;
+    if (direct) {
+        r = {};
+        if (!scan_begin(r.pre, r.plan, r.tx_was_allowed)) return false;
+        wr(kControl1, ctl1());
+        r.pb15 = r.plan.attached ? false : scan_boost(true);
+    } else {
+        if (g_st.read_info.mode != emk_attached::Mode::Alone ||
+            g_st.read_info.fault != pd::VconnFault::None || g_st.answered.valid() ||
+            !emkra::vconn_switch_allowed(g_st.ra) || inline_now() ||
+            g_st.vbus_mv.get() >= pd::kVSafe5MinMv)
+            return false;
+        cc_open_close(false);
+        g_st.vconn_fault = pd::VconnFault::None;
+        r = {};
+        r.tx_was_allowed = g_st.tx_allowed;
+        g_st.tx_allowed = true;
+        r.pre = scan_snapshot();
+        r.plan = emk_attached::plan(false, 0);
+        cc_switches(false);   // the CC path closed, PC13 low (emk_attached::plan)
+        g_st.cable_read = true;
+        wr(kControl1, ctl1());
+        r.pb15 = scan_boost(true);
+    }
     r.id = 1;
     r.owner_t = systick::millis();
     retry_visit(r.owner_t);
     g_st.retry_lock = er::Lock::Owned;
-    K2LOG("[EMK] retry: start (cable alone)\n");
+    K2LOG("[EMK] retry: start (%s)\n", emk_attached::mode_text(g_st.read_info.mode).data());
     return true;
 }
 
@@ -1447,12 +1472,13 @@ bool cable_retry_finish() {
     g_st.cable_id2 = 0;
     full_body(nullptr);
     g_st.cable_open = false;
+    const bool was_attached = r.plan.attached;
     retry_end(true);
-    g_st.read_info = {emk_attached::Mode::Alone, 0};
+    g_st.read_info = {was_attached ? emk_attached::Mode::Attached : emk_attached::Mode::Alone, 0};
     log_found_cable();
     g_st.scanned_cable = pd::cable_limits(g_st.engine.cable);
     g_st.scanned_valid = true;
-    if (!inline_now()) emark_keep_take(g_st.scanned_cable, g_st.active_cc != 0);
+    if (!inline_now()) emark_keep_take(g_st.scanned_cable, was_attached || g_st.active_cc != 0);
     return true;
 }
 
@@ -2466,7 +2492,7 @@ pd::Err request_inner(const pd::Choice& c, bool over_load) {
                     unsigned(g_st.session.id()));
         return pd::Err::NoCaps;
     }
-    if (!g_st.caps_acked && g_st.engine.caps.valid && c.pos != 0 && c.pos <= g_st.engine.caps.num_pdos) {
+    if (!g_st.caps_acked && sink().status().state != pd::SinkState::Ready && g_st.engine.caps.valid && c.pos != 0 && c.pos <= g_st.engine.caps.num_pdos) {
         g_st.prep_choice = c;
         g_st.prep.start(systick::millis(), g_st.caps_count, false);
         K2LOG("[PD] Trigger pos %d %d mV %d mA: preparing (last caps not ACKed)\n", c.pos, c.mv, c.ma);
@@ -3014,7 +3040,8 @@ void apply_cc_choice(const pd::CcChoice& c, bool pinned, std::uint8_t rd_both, b
     g_st.attach_ms = systick::millis();
     g_st.attach_at_ms = g_st.attach_ms;
     g_st.attach_sniff_done = false;
-    if (g_st.rd_start && g_st.pin_rd == 0 && !reread_running() && !g_st.sop_prime_hook) {
+    if (!seek_move) g_st.cable_this_attach = false;
+    if (g_st.rd_start && g_st.pin_rd == 0 && (!reread_running() || reread().status().attaching) && !g_st.sop_prime_hook) {
         g_st.crc.reset();
         g_st.crc_on = false;
     }
@@ -3163,11 +3190,22 @@ bool set_rd_for_run(bool on, bool keep_scan) {
     if (on || !keep_scan) cc_open_close(false);   // a gap is over (Ra and switches back before the Rd below)
     if (g_st.rd_start == on) return true;
     if (!on) emark_keep_k2_off();   // the run's Rd off (a unit gap, a pause, the release before a chained tool): the K2's own detach
+    if (on && !g_st.legacy_only && !g_st.sop_prime_hook && g_st.pin_rd == 0) {
+        g_st.attach_at_ms = systick::millis();
+        g_st.attach_sniff_done = false;
+        g_st.attach_sniff_forced = false;
+        g_st.hr_sniff = false;
+        if (!keep_scan) g_st.cable_this_attach = false;
+        g_st.caps_acked = false;
+        g_st.crc.reset();
+        g_st.crc_on = false;
+    }
     g_st.rd_start = on;
     if (!on && !keep_scan) g_st.scanned_valid = false;
     if (on) g_st.start_requested = false;
     else if (g_st.start_requested) { g_st.start_requested = false; sink().release(systick::millis()); }
     apply_rd();
+    if (on && g_st.active_cc != 0 && !g_st.legacy_only && !g_st.sop_prime_hook && g_st.pin_rd == 0) write_sw1();
     usb::log(on ? K2_P("[PD] Run start: Rd presented\n") : keep_scan ? K2_P("[PD] Run start: Rd paused\n") : K2_P("[PD] Run start over: Rd off\n"));
     return true;
 }
@@ -3227,6 +3265,9 @@ void detach_reset(std::uint8_t status0) {
     g_st.engine.reset_cable();
     g_st.attach_at_ms = 0;
     g_st.attach_sniff_done = false;
+    g_st.attach_sniff_forced = false;
+    g_st.hr_sniff = false;
+    g_st.cable_this_attach = false;
     g_st.crc_wanted = false;
     g_st.answered = {};
     g_st.cable_full = {};

@@ -27,15 +27,17 @@ namespace k2::pd {
 
 // Modes (Discover Modes per SVID) and MfrInfo (Get_Manufacturer_Info) were added for the survey (pd_survey.hpp): the lab
 // masks (kRereadDefault, kRereadMaskAll) do not include them, and in the lab order they come after the others.
-enum class RereadStep : std::uint8_t { CapsExt, Identity, Svids, GetCap, GetCap2, Modes, MfrInfo, Done };
+enum class RereadStep : std::uint8_t { CapsExt, Identity, Svids, GetCap, GetCap2, Modes, MfrInfo, Done, SinkCap };
 enum class RereadState : std::uint8_t { Idle, Running, Done, Aborted };
 
-constexpr std::uint8_t reread_bit(RereadStep s) { return std::uint8_t(1u << unsigned(s)); }
+constexpr std::uint8_t reread_bit(RereadStep s) {
+    return s == RereadStep::SinkCap ? std::uint8_t(128) : s < RereadStep::Done ? std::uint8_t(1u << unsigned(s)) : 0;
+}
 inline constexpr std::uint8_t kRereadCapsExt = 1, kRereadIdentity = 2, kRereadSvids = 4, kRereadGetCap = 8, kRereadGetCap2 = 16,
-                              kRereadModes = 32, kRereadMfrInfo = 64;
+                              kRereadModes = 32, kRereadMfrInfo = 64, kRereadSinkCap = 128;
 inline constexpr std::uint8_t kRereadDefault = kRereadCapsExt | kRereadIdentity | kRereadSvids | kRereadGetCap;   // one Get_Source_Cap
 inline constexpr std::uint8_t kRereadMaskAll = kRereadDefault | kRereadGetCap2;
-inline constexpr std::uint8_t kRereadMaskEvery = kRereadMaskAll | kRereadModes | kRereadMfrInfo;
+inline constexpr std::uint8_t kRereadMaskEvery = kRereadMaskAll | kRereadModes | kRereadMfrInfo | kRereadSinkCap;
 inline constexpr std::uint32_t kRereadRespMs = 250, kRereadTotalMs = 2500;
 inline constexpr unsigned kRereadModeSvids = 3;   // Discover Modes goes to at most this many SVIDs of the source
 inline constexpr std::uint32_t kRereadAttachMs = 8000;   // longest wait for the contract

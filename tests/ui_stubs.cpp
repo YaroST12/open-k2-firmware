@@ -456,8 +456,9 @@ bool cable_gap_running() {
     return true;
 }
 const cable_full::Full& cable_extra() { return g_stub.cable_full; }
-bool cable_retry_start() {
+bool cable_retry_start(bool direct) {
     g_stub.retry_starts++;
+    g_stub.retry_direct = direct;
     if (!g_stub.retry_start_ok) return false;
     g_stub.retry_state = emk_retry::State::Running;
     return true;

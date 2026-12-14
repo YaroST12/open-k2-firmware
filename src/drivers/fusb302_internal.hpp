@@ -260,6 +260,8 @@ struct State {
     bool crc_wanted = false;
     bool attach_sniff_done = false;
     bool attach_sniff_forced = false;
+    bool hr_sniff = false;
+    bool cable_this_attach = false;
     std::uint32_t attach_at_ms = 0;
     bool tx_allowed = false;
     bool cable_read = false;

@@ -1480,13 +1480,7 @@ bool Ui::run_action(Action a, uint32_t now_ms, bool confirm) {
     }
     case Action::EmarkerScan: {
         if (em_step_ != EmStep::Off) return false;   // a read (or its CC cycle) in flight
-        // The method follows the link: nothing supplies VBUS, or the K2 itself owns Rd without an inline sink
-        // = inject VCONN on the idle CC and ask the cable (keeping Rd when attached); inline or passive observer
-        // = listen only. The active Vconn method is refused inline by the driver.
-        const bool own_rd = fusb302::pin_rd() != 0 || fusb302::rd_for_run_on() || fusb302::reread_own_hold() ||
-                            fusb302::sink_status().state != pd::SinkState::Idle;
-        const pd::EmarkerMode mode =
-            pd::emarker_mode(link_.attached(), ctx_.pm_online, ctx_.vbus_fast_mv, own_rd, link_.inline_mode());
+        const pd::EmarkerMode mode = emarker_is_vconn() ? pd::EmarkerMode::Vconn : pd::EmarkerMode::Sniff;
         K2LOG("[EMK] mode=%s attached=%d inline=%d stale=%d pm_online=%d vbus=%dmV cable_seq=%u seen=%u\n",
                     mode == pd::EmarkerMode::Sniff ? K2_P("sniff") : K2_P("vconn"), int(link_.attached()), int(link_.inline_mode()),
                     int(link_.cable_stale()), int(ctx_.pm_online), int(ctx_.vbus_fast_mv),
@@ -1770,8 +1764,8 @@ bool Ui::wake_source() {
     pd::set_fake(0); link_.clear_force();   // as rescan_source: a press drops a debug / forced link first
     const bool dark = ctx_.pm_online && ctx_.vbus_fast_mv >= 0 && ctx_.vbus_fast_mv < raguard::kVbusAttachedMv;
     if (dark && fusb302::sink_status().state != pd::SinkState::Ready && auto_read_block() == pd::SvWhy::None &&
-        fusb302::reread_start(pd::kRereadDefault)) {
-        if (!survey::running()) survey::on_refresh(rescan::Result::Cycled, false);   // the woken attach is a new session: the survey starts clean
+        fusb302::reread_start(pd::kRereadGetCap)) {
+        survey::on_link_reset();   // let the attach's auto-read survey query ID/SVIDs/Modes/CapsExt/Mfr/Epr/SinkCap
         return true;
     }
     return rescan_source();
@@ -1938,9 +1932,16 @@ void Ui::em_done(bool found, uint32_t now_ms, pd::EmarkerMode mode) {
     refresh_action_views(done_ms);
 }
 
-bool Ui::emk_retry_ok() const {
-    return !ports_busy() && !port_owner_busy() && !link_.inline_mode() && !ctx_.inline_mode &&
-           !(ctx_.pm_online && ctx_.vbus_fast_mv >= raguard::kVbusAttachedMv);
+bool Ui::emarker_is_vconn() const {
+    const bool own_rd = fusb302::pin_rd() != 0 || fusb302::rd_for_run_on() || fusb302::reread_own_hold() ||
+                        fusb302::sink_status().state != pd::SinkState::Idle;
+    return pd::emarker_mode(link_.attached(), ctx_.pm_online, ctx_.vbus_fast_mv, own_rd, link_.inline_mode()) ==
+           pd::EmarkerMode::Vconn;
+}
+
+bool Ui::emk_retry_ok(bool allow_attached) const {
+    return !ports_busy() && !port_owner_busy() && !link_.inline_mode() && !ctx_.inline_mode && !fusb302::ra_active() &&
+           (allow_attached || !(ctx_.pm_online && ctx_.vbus_fast_mv >= raguard::kVbusAttachedMv));
 }
 
 // No refresh_action_views: the Connection page calls this from its own update, which goes on to paint the read.
