@@ -1881,9 +1881,11 @@ bool reread_start(std::uint8_t mask) {
     pdtrace::mark(pdtrace::kMarkReread, reread().status().mask, std::uint16_t(held));
     K2LOG("[REREAD] started mask=0x%02X with %u PDOs held, contract %d\n", unsigned(reread().status().mask), held, int(have_contract));
     if (!have_contract) {
-        if (g_st.active_cc == 0) {
+        if (g_st.active_cc == 0 || !g_st.session.fresh() || !g_st.engine.caps.valid) {
             if (!g_st.rd_start && set_rd_for_run(true, false)) g_st.reread_owns_rd = g_st.reread_made_contract = true;
-            K2LOG("[REREAD] attach: no CC yet, Rd %s\n", g_st.rd_start ? K2_P("presented") : K2_P("refused"));
+            K2LOG("[REREAD] attach: %s, Rd %s\n",
+                  g_st.active_cc == 0 ? K2_P("no CC yet") : K2_P("no caps yet"),
+                  g_st.rd_start ? K2_P("presented") : K2_P("refused"));
         } else {
             const pd::Err e = request_inner({1, 0, 0}, false);
             g_st.reread_made_contract = e == pd::Err::Ok;

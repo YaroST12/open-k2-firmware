@@ -784,6 +784,9 @@ private:
     bool rotation_notice_drawn_ K2_BSS_INIT(false);
     pd::HrRecovery hr_recover_;   // link_reset's sink Hard Reset: a source that stays dark is woken once (hr_recover_poll)
     void hr_recover_poll(uint32_t now_ms);
+    bool reset_gap_ K2_BSS_INIT(false);
+    uint32_t reset_gap_until_ K2_BSS_INIT(0);
+    void reset_gap_poll(uint32_t now_ms);
     pd::PresentRead present_;     // present_cable's re-attach and survey
     uint32_t present_req0_ K2_BSS_INIT(0);   // emk_spoof::requests() when the Rd came back
     bool present_asked_ K2_BSS_INIT(false);

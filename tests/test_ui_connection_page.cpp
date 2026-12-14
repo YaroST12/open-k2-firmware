@@ -1502,6 +1502,9 @@ static Ui &ready_contract_ui(uint32_t &t) {
     g_stub.self_powered = false;
     g_stub.sink.state = pd::SinkState::Ready;
     g_stub.sink.mv = 9000;
+    g_stub.em.valid = true;
+    g_stub.em.max_current_a = 5;
+    g_stub.cable_seq++;
     t = 90000;
     for (int i = 0; i < 4; i++) ui.tick(t += 100);
     return ui;
@@ -1550,6 +1553,72 @@ static void test_link_reset_inline_never_falls_back() {
     hr_set_vbus(0);
     t = run_ticks(ui, t, 60);
     CHECK_EQ(wake_asks(), 0);
+}
+
+static void test_link_reset_live_ready_without_cable_cycles_cc_and_wakes() {
+    // 1. Live Ready contract with no cable read: cycles CC via unit_detach() + kRdOffGapMs + rd_gap_end() + reread_start().
+    {
+        Ui &ui = fresh_ui();
+        g_stub.pm_online = true; g_stub.cc = 1; g_stub.pm.vbus_mv = 9000;
+        g_stub.pm_fast_set = true; g_stub.pm_fast_mv = 9000;
+        g_stub.self_powered = false;
+        g_stub.sink.state = pd::SinkState::Ready;
+        g_stub.sink.mv = 9000;
+        uint32_t t = 93000;
+        for (int i = 0; i < 4; i++) ui.tick(t += 100);
+        CHECK_EQ(g_stub.em.valid, false);
+        CHECK_EQ(int(ui.link_reset(false, t += 50)), int(Ui::LinkResetResult::Cycled));
+        CHECK_EQ(g_stub.hard_resets, 0);
+        CHECK_EQ(g_stub.unit_detaches, 1);
+        CHECK_EQ(ui.port_owner_busy(), true);
+        CHECK_EQ(int(ui.link_reset(false, t += 50)), int(Ui::LinkResetResult::Busy));
+        CHECK_EQ(ui.wake_source(), false);
+        CHECK_EQ(g_stub.gap_ends, 0);
+        CHECK_EQ(g_stub.reread_starts, 0);
+        t += pd::kRdOffGapMs - 200;
+        ui.tick(t);
+        CHECK_EQ(g_stub.gap_ends, 0);
+        CHECK_EQ(g_stub.reread_starts, 0);
+        t += 200;
+        ui.tick(t);
+        CHECK_EQ(g_stub.gap_ends, 1);
+        CHECK_EQ(g_stub.reread_starts, 1);
+        CHECK_EQ(g_stub.survey_link_resets, 2);   // 1 at link_reset + 1 when reread_start re-arms
+        CHECK_EQ(ui.port_owner_busy(), false);
+    }
+    // 2. Live Ready contract with a stale cable read also triggers the CC cycle (and inline mid-gap cancels cleanly).
+    {
+        Ui &ui = fresh_ui();
+        g_stub.pm_online = true; g_stub.cc = 1; g_stub.pm.vbus_mv = 9000;
+        g_stub.pm_fast_set = true; g_stub.pm_fast_mv = 9000;
+        g_stub.self_powered = false;
+        g_stub.sink.state = pd::SinkState::Ready;
+        g_stub.sink.mv = 9000;
+        g_stub.em.valid = true;
+        g_stub.em.max_current_a = 5;
+        g_stub.cable_seq++;
+        uint32_t t = 96000;
+        for (int i = 0; i < 4; i++) ui.tick(t += 100);
+        CHECK_EQ(ui.link().cable_stale(), false);
+        // Simulate a failed scan leaving cable_stale() true while em.valid is held/restored.
+        g_stub.em = {};
+        g_stub.scan_result = false;
+        ui.run_action(Action::EmarkerScan, t += 100);
+        ui.tick(t += 100);
+        CHECK_EQ(ui.link().cable_stale(), true);
+        g_stub.em.valid = true;
+        g_stub.em.max_current_a = 5;
+        CHECK_EQ(int(ui.link_reset(false, t += 50)), int(Ui::LinkResetResult::Cycled));
+        CHECK_EQ(g_stub.hard_resets, 0);
+        CHECK_EQ(g_stub.unit_detaches, 1);
+        CHECK_EQ(ui.port_owner_busy(), true);
+        // Inline sink appearing mid-gap cancels the CC cycle and closes the gap without waking.
+        g_stub.inl = true;
+        ui.tick(t += 100);
+        CHECK_EQ(g_stub.gap_ends, 1);
+        CHECK_EQ(g_stub.reread_starts, 0);
+        CHECK_EQ(ui.port_owner_busy(), false);
+    }
 }
 
 // A dark port with no contract is woken by presenting Rd (fusb302::reread_start, the remote's pd-reread), never by the CC cycle that
@@ -4160,7 +4229,7 @@ static void test_link_reset_mid_session_inline_and_k2_contract() {
         CHECK_EQ(int(ui.link_reset(true, t += 50)), int(Ui::LinkResetResult::HardReset));
         CHECK_EQ(g_stub.lab_hard_resets, 1);
     }
-    // 3. Standalone K2-owned PD contract (SinkState::Ready, non-bus-powered): single press sends sink Hard Reset (lab_inline=false).
+    // 3. Standalone K2-owned PD contract (SinkState::Ready, non-bus-powered, live cable): single press sends sink Hard Reset (lab_inline=false).
     {
         Ui &ui = fresh_ui();
         g_stub.pm_online = true; g_stub.cc = 1; g_stub.pm.vbus_mv = 9000;
@@ -4168,6 +4237,9 @@ static void test_link_reset_mid_session_inline_and_k2_contract() {
         g_stub.self_powered = false;
         g_stub.sink.state = pd::SinkState::Ready;
         g_stub.sink.mv = 9000;
+        g_stub.em.valid = true;
+        g_stub.em.max_current_a = 5;
+        g_stub.cable_seq++;
         uint32_t t = 84000;
         for (int i = 0; i < 4; i++) ui.tick(t += 100);
         CHECK_EQ(ui.link_reset_inline(), false);
@@ -5458,6 +5530,7 @@ int main() {
     test_link_reset_sleeping_source_falls_back_to_one_wake();
     test_link_reset_returning_source_no_fallback();
     test_link_reset_inline_never_falls_back();
+    test_link_reset_live_ready_without_cable_cycles_cc_and_wakes();
     test_wake_presents_rd_on_a_dark_port();
     test_wake_any_bank_idle_port_wakes_once();
     test_wake_any_empty_port_one_attempt();

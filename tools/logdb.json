@@ -1044,6 +1044,10 @@
   "1047": "[CARD] merge %u into %u refused: cards %u and %u are the same list and cable\n",
   "1048": "[CARD] merge %u into %u refused: %u lists, a charger keeps %u\n",
   "1049": "[CARD] merge %u into %u refused: card %u holds a v1 list\n",
-  "1050": "[EMK] retry: start (%s)\n"
+  "1050": "[EMK] retry: start (%s)\n",
+  "1051": "[REREAD] attach: %s, Rd %s\n",
+  "1052": "[UI] link reset (CC cycle for cable): detaching %u ms\n",
+  "1053": "[UI] link reset: CC cycle cancelled\n",
+  "1054": "[UI] link reset: CC cycle done, re-read %s\n"
  }
 }

@@ -1755,6 +1755,35 @@ void test_live_hard_reset_preserves_emarker_when_source_skips_sop_prime() {
     end_start_test();
 }
 
+void test_reread_attach_on_passive_dark_line_sniffs_sop_prime_before_caps() {
+    reset_world();
+    fusb302::init();
+    for (int i = 0; i < 20; i++) { g_ms += 20; fusb302::poll(); }
+    g_reg[0x40] = 0x20;                                      // passive Rp detected while port is still dark (no caps)
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+    CHECK_EQ(usb_has("Active CC detected"), true);
+    g_ms += 8000;                                            // attach_at_ms is stale 8 s later
+    fusb302::poll();
+    fusb302::service();
+    CHECK_EQ(fusb302::reread_start(pd::kRereadGetCap), true);
+    CHECK_EQ((g_reg[0x02] & 0x03u) != 0, true);              // reread presented Rd even though active_cc != 0
+    for (int i = 0; i < 25; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }   // 500 ms VBUS/VCONN ramp
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0u);             // Auto-CRC stays off for SOP'
+    CHECK_EQ(unsigned(g_reg[0x07] & 0x01u), 1u);             // ENSOP1 stays on
+    g_txfifo.clear();
+    // Queue SOP' Discover_Identity ACK and back-to-back SOP Source_Capabilities (NOVOO 100W timing).
+    push_frame(0xC0, std::uint16_t(0x500F | (2u << 6)),
+               {0xFF00A041u, 0x180005ACu, 0x00000000u, 0x00010001u, 0x11082048u});
+    send_caps_5v3a();
+    for (int i = 0; i < 5; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(fusb302::emarker().valid, true);
+    CHECK_EQ(fusb302::emarker().max_current_a, 5);
+    CHECK_EQ(fusb302::caps().valid, true);
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0x04u);          // Auto-CRC turns on after SOP'/caps
+    CHECK_EQ(request_on_the_wire(), true);
+    end_start_test();
+}
+
 void test_wake_sniff_tries_passive_rd_on_rp_line_then_falls_back_to_vconn() {
     // 1. Sleeping source with Rp on CC2 (cc2=2728 mV, BC_LVL=2, VBUS=0): tries passive Rd on CC2 (0x0A), Auto-CRC off (0x22), ENSOP1/2 on (0x67) for full 700 ms, then falls back to VCONN scan.
     reset_world();
@@ -3814,8 +3843,11 @@ bool pdo_request_on_the_wire() {
 
 void test_acked_caps_get_a_request_when_a_reread_attaches_on_a_known_line() {
     passive_attach();                                        // the passive scan took the line; no caps in this attach yet
-    CHECK_EQ(fusb302::reread_start(1), true);                // active CC known: sink_request refuses (no caps of this attach)
+    CHECK_EQ(fusb302::reread_start(1), true);                // no caps yet: Rd goes up with attach-sniff window open
     for (int i = 0; i < 5; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    CHECK_EQ(auto_crc(), false);                             // Auto-CRC stays off for SOP' during the attach-sniff window
+    CHECK_EQ(unsigned(g_reg[0x07] & 0x01u), 1u);             // ENSOP1 stays on
+    for (int i = 0; i < 50; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }   // past pd::kAttachSniffMs
     CHECK_EQ(auto_crc(), true);                              // the reread's Identify demand: the chip GoodCRCs the caps
     g_txfifo.clear();
     send_caps_5v_9v(0);
@@ -7877,6 +7909,7 @@ int main() {
     test_reread_attach_sniffs_cable_even_after_prior_vconn_scan();
     test_sop_prime_end_attach_sniff_does_not_flush_back_to_back_caps();
     test_live_hard_reset_preserves_emarker_when_source_skips_sop_prime();
+    test_reread_attach_on_passive_dark_line_sniffs_sop_prime_before_caps();
     test_wake_sniff_tries_passive_rd_on_rp_line_then_falls_back_to_vconn();
     test_finished_reread_stays_silent_through_a_source_hard_reset();
     test_aborted_reread_before_any_contract_stays_silent_through_a_source_hard_reset();

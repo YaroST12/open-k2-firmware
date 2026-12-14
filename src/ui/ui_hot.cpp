@@ -231,6 +231,7 @@ K2_HOT UiAction Ui::tick(uint32_t now_ms) {
     ctx_.pm_avg = power::read().value_or(power::Metrics{});
     ctx_.vbus_fast_mv = power::vbus_fast_mv().value_or(ctx_.pm.vbus_mv);
     if (hr_recover_.armed()) hr_recover_poll(now_ms);
+    if (reset_gap_) [[unlikely]] reset_gap_poll(now_ms);
     if (present_.active()) present_poll(now_ms);
     if (em_step_ != EmStep::Off) [[unlikely]] em_poll(now_ms);   // Read cable in flight: its result before the page updates
 #if K2_PDLIMIT

@@ -402,7 +402,7 @@ void Ui::set_page(Page p, uint32_t now_ms) {
 }
 
 bool Ui::port_owner_busy() const {
-    return ports_busy() || fusb302::listen_active() || fctrig::status().state != fc::State::Idle || fctrig::scan_running() ||
+    return ports_busy() || reset_gap_ || fusb302::listen_active() || fctrig::status().state != fc::State::Idle || fctrig::scan_running() ||
            fctrig::ufcs_exiting() || fctrig::svooc_running() || dpsniff::armed();
 }
 
@@ -1657,7 +1657,7 @@ bool Ui::link_reset_inline() const {
 }
 
 Ui::LinkResetResult Ui::link_reset(bool confirmed, uint32_t now_ms, bool allow_bus_powered, bool inline_known) {
-    if (ports_busy()) return LinkResetResult::Busy;
+    if (ports_busy() || reset_gap_) return LinkResetResult::Busy;
     const bool inl = inline_known || link_reset_inline();
     if (inl) {
         if (!allow_bus_powered && (fusb302::self_powered() || power_source::bus_powered())) return LinkResetResult::SelfPowered;
@@ -1670,6 +1670,17 @@ Ui::LinkResetResult Ui::link_reset(bool confirmed, uint32_t now_ms, bool allow_b
     const pd::SinkStatus &sk = fusb302::sink_status();
     // An armed spoof stays out of the bare Hard Reset shortcut so PdRescan presents it via Ra + attach.
     if (!emk_spoof::active() && sk.state == pd::SinkState::Ready && !fusb302::self_powered() && !power_source::bus_powered()) {
+        const bool need_cable = !fusb302::emarker().valid || link_.cable_stale();
+        if (need_cable) {
+            held::clear_for_reset();
+            hr_recover_.cancel();
+            survey::on_link_reset();
+            fusb302::unit_detach();
+            reset_gap_ = true;
+            reset_gap_until_ = now_ms + pd::kRdOffGapMs;
+            K2LOG("[UI] link reset (CC cycle for cable): detaching %u ms\n", unsigned(pd::kRdOffGapMs));
+            return LinkResetResult::Cycled;
+        }
         held::clear_source_for_reset();
         const bool epr = sk.epr_mode;
         if (fusb302::sink_hard_reset(false)) {
@@ -1760,7 +1771,7 @@ void Ui::refresh_action_views(uint32_t now_ms) {
 }
 
 bool Ui::wake_source() {
-    if (ports_busy()) return false;
+    if (ports_busy() || reset_gap_) return false;
     pd::set_fake(0); link_.clear_force();   // as rescan_source: a press drops a debug / forced link first
     const bool dark = ctx_.pm_online && ctx_.vbus_fast_mv >= 0 && ctx_.vbus_fast_mv < raguard::kVbusAttachedMv;
     if (dark && fusb302::sink_status().state != pd::SinkState::Ready && auto_read_block() == pd::SvWhy::None &&
@@ -1776,6 +1787,22 @@ void Ui::hr_recover_poll(uint32_t now_ms) {
     if (hr_recover_.step(now_ms, ctx_.pm_online ? ctx_.vbus_fast_mv : -1, blocked) != pd::HrRecovery::Act::Wake) return;
     K2LOG("[UI] link reset: VBUS did not come back, waking the source\n");
     (void)wake_source();
+}
+
+void Ui::reset_gap_poll(uint32_t now_ms) {
+    if (!reset_gap_) return;
+    if (ports_busy() || link_.inline_mode() || fusb302::inline_mode() || fusb302::sink_downstream()) {
+        reset_gap_ = false;
+        if (!ports_busy()) fusb302::rd_gap_end();
+        K2LOG("[UI] link reset: CC cycle cancelled\n");
+        return;
+    }
+    if (static_cast<int32_t>(now_ms - reset_gap_until_) < 0) return;
+    reset_gap_ = false;
+    fusb302::rd_gap_end();
+    const bool ok = fusb302::reread_start(pd::kRereadGetCap);
+    if (ok) survey::on_link_reset();
+    K2LOG("[UI] link reset: CC cycle done, re-read %s\n", ok ? K2_P("started") : K2_P("refused"));
 }
 
 bool Ui::rescan_source() {

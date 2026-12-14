@@ -755,10 +755,12 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
             set_op(K2_P("Power K2 via USB port"), now_ms);
             break;
         case Ui::LinkResetResult::HardReset:
+            wake_.spend(now_ms);
             set_op(K2_P("Resetting link..."), now_ms, 2500);
             enter_overview(tab_);
             break;
         case Ui::LinkResetResult::Cycled:
+            wake_.spend(now_ms);
             set_op(K2_P("Rescanning..."), now_ms, 2500);
             enter_overview(tab_);
             break;
