@@ -5995,5 +5995,77 @@ int main() {
         settle(ui, t);
         CHECK_EQ(int(cp(ui).view()), int(ConnectionPage::View::Actions));
     }
+    // Lightened Link Overview with inline sink: no Charger/Sink left-column "now" wattage, no right-hand wattage on the
+    // negotiated Sink row, "Neg: XW, Act: YW" directly below it, and no "Requested" chip or "Request only" row.
+    {
+        Ui &ui = fresh_ui();
+        uint32_t t = 55000;
+        make_inline(ui, t);
+        g_stub.pm_online = true;
+        g_stub.pd_seen_attach = true;
+        g_stub.caps = {};
+        g_stub.caps.valid = true;
+        g_stub.caps.spec_rev = 2;
+        g_stub.caps.num_pdos = 2;
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0x0A01912Cu, 5000, 5000, 3000, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0x0002D12Cu, 9000, 9000, 3000, 27000};
+        g_stub.caps.raw_header = 0x1181;
+        g_stub.caps.rx_count++;
+        g_stub.contract = {};
+        g_stub.contract.valid = true;
+        g_stub.contract.ready = false;   // in-flight Request: no "Requested" chip on Sink tag line
+        g_stub.contract.pos = 2;
+        g_stub.contract.mv = 9000;
+        g_stub.contract.op_ma = g_stub.contract.max_ma = 3000;
+        g_stub.pm.vbus_mv = 9000;
+        g_stub.pm.current_ma = 2000;
+        g_stub.pm.power_mw = 18000;
+        for (int i = 0; i < 6; i++) ui.tick(t += 100);
+        ui.open_place(bench::Place::Charger, t += 100);
+        settle(ui, t);
+        CHECK_EQ(cp(ui).overview_mode(), true);
+        const int x0 = kOppRailThickness;
+        // No left-column "now" kWatt pixels on Charger (y 2+47..2+59) or Sink (y 160+47..160+59).
+        CHECK_EQ(count_px(2 + 47, 2 + 59, x0 + 8, x0 + kit::kStackRuleX, kWatt), 0);
+        CHECK_EQ(count_px(160 + 47, 160 + 59, x0 + 8, x0 + kit::kStackRuleX, kWatt), 0);
+        // No "Requested" chip on Sink tag line (to the right of "SINK" tag before drill chevron).
+        CHECK_EQ(count_px(160 + 4, 160 + 18, x0 + 40, x0 + kit::kStackChipEnd, kInk2), 0);
+        // Negotiated row (row 0 of Sink) has no right-side wattage (x = 175..205 clear of kInk2), and row 1 is Neg/Act.
+        CHECK_EQ(count_px(160 + kit::kStackRowDy, 160 + kit::kStackRowDy + kit::kStackRowH, x0 + 175, x0 + kit::kStackRight, kInk2), 0);
+        CHECK(count_px(160 + kit::kStackRowDy + kit::kStackRowH, 160 + kit::kStackRowDy + 2 * kit::kStackRowH, x0 + kit::kStackBadgeX, x0 + kit::kStackRight, kWatt) > 0);
+        // Row 2 has no "Request only" text when np == 0.
+        CHECK_EQ(stack_row_ink(2, 2), 0);
+        // Updating live power repaints only the power row + rail, not the whole slice.
+        const unsigned before_px = g_lcd_pixels;
+        g_stub.pm.current_ma = 1000;
+        g_stub.pm.power_mw = 9000;
+        for (int i = 0; i < 4; i++) ui.tick(t += 100);
+        settle(ui, t);
+        CHECK(g_lcd_pixels - before_px > 0);
+        CHECK(g_lcd_pixels - before_px < 208u * 79u);
+        // With Sink_Capabilities known (3 distinct-current PDOs: 15V 2.5A, 9V 3A live, 5V 1.5A),
+        // Neg/Act inserts at row 2 directly beneath live row 1, pushing 5V 1.5A to row 3.
+        g_stub.contract.ready = true;
+        g_stub.sink_seen.valid = true;
+        g_stub.sink_seen.n = 3;
+        g_stub.sink_seen.raw = {0x00019096u, 0x0002D12Cu, 0x0004B0FAu};
+        for (int i = 0; i < 6; i++) ui.tick(t += 100);
+        settle(ui, t);
+        CHECK(count_px(160 + kit::kStackRowDy + 2 * kit::kStackRowH, 160 + kit::kStackRowDy + 3 * kit::kStackRowH, x0 + kit::kStackBadgeX, x0 + kit::kStackRight, kWatt) > 0);
+        CHECK_EQ(count_px(160 + kit::kStackRowDy + kit::kStackRowH, 160 + kit::kStackRowDy + 2 * kit::kStackRowH, x0 + 175, x0 + kit::kStackRight, kInk2), 0);
+        CHECK(stack_row_ink(2, 3) > 0);   // 5V 1.5A row shifts below Neg/Act
+        dump_panel("k2_link_lighten_portrait");
+        ui.set_rotation(1, t += 100);
+        settle(ui, t);
+        dump_panel("k2_link_lighten_landscape");
+        ui.set_rotation(0, t += 100);
+        settle(ui, t);
+#ifdef K2_TRUNC_LOG
+        CHECK_EQ(k2::trunc::failures(), 0);
+#endif
+        g_stub.caps = {};
+        g_stub.contract = {};
+        g_stub.sink_seen = {};
+    }
     return test_report("test_ui_connection_page");
 }

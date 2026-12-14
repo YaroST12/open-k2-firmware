@@ -495,12 +495,13 @@ void ident_dash(const Surface &c, int16_t dy);
 
 // ---- Stack slice: a Link Overview slice (UI_SYSTEM 5.17, the Stack layout of the Link offers lab) -------------------
 // The tag line (the overline left, chips right-aligned before the drill lane), a left column (the hero in font 24, a dim
-// "now " + live watts, a dim foot line), a 1 px rule, then up to kStackRows rows of font 12: a filled kind badge, the value
-// (volts in kVolt, then the tail), the watts right-aligned and dim. The active row carries the compat mark (Stack::mark): a
-// 5 px bar in kOk / kCaution / kError with the matching tint fill, or a grey kInk2 bar and no tint when undecided or stale.
+// foot line), a 1 px rule, then up to kStackRows rows of font 12: a filled kind badge, the value (volts in kVolt, then
+// the tail), the watts right-aligned and dim; optionally one right-column power row (`now_row`, painted via `now_sig` as
+// "Neg: XW, Act: YW"). The active row carries the compat mark (Stack::mark): a 5 px bar in kOk / kCaution / kError with
+// the matching tint fill, or a grey kInk2 bar and no tint when undecided or stale.
 // The caller sorts the rows; a list longer than the slots ends in a "+N more" row (offers::stack_window).
 constexpr int16_t kStackRuleX = 66;                       // the divider; the hero column is x 8..65
-constexpr int16_t kStackColW = kStackRuleX - 8 - 1;       // hero / now / foot text width
+constexpr int16_t kStackColW = kStackRuleX - 8 - 1;       // hero / foot text width
 constexpr int16_t kStackRowX = kStackRuleX + 1;           // a row's left edge: the active row's bar, then its fill
 constexpr int16_t kStackBarW = 5;                        // the verdict bar (user 2026-12-01: 5 px), then 1 px clear
 constexpr int16_t kStackBadgeX = kStackRowX + kStackBarW + 1, kStackBadgeW = kBadgeW, kStackBadgeH = kBadgeH;
@@ -508,13 +509,14 @@ constexpr int16_t kStackValX = kStackBadgeX + kStackBadgeW + 3;
 constexpr int16_t kStackRight = 205;                      // the watts' right edge
 constexpr int16_t kStackRowDy = 19, kStackRowH = 14;      // the first row under the tag line; the row pitch
 constexpr int kStackRows = 4;
-constexpr int16_t kStackNowDy = 47, kStackFootDy = 61;
+constexpr int16_t kStackFootDy = 61;
 constexpr int16_t kStackChipEnd = kTailX - 6 - 4;         // the tag line's chips end before the drill chevron
 static_assert(kStackValX + 13 * 6 + 4 + 4 * 6 <= kStackRight, "a 13-cell value and 4-cell watts share a row, 4 px apart");
 static_assert(kStackBadgeX + 16 * 6 <= kStackRight, "a 16-cell row with no badge or watts fits (Active, re-timer)");
+static_assert(kStackBadgeX + 20 * 6 <= kStackRight, "Neg: 240W, Act: 240W fits in the right column");
 static_assert(kStackRowDy + kStackRows * kStackRowH <= 79 - 2, "four rows fit a 79 px slice");
 static_assert(8 + 4 * 12 <= kStackRuleX - 2, "a 4-cell hero in font 24 (240W, none) fits its column");
-static_assert(9 * 6 <= kStackColW, "a 9-cell now / foot line fits (now 36.8W, no e-mark)");
+static_assert(9 * 6 <= kStackColW, "a 9-cell foot line fits (no e-mark)");
 
 struct StackRow {
     // the badge fill: the offer kinds, then the cable's (amber 5 A, grey 3 A / USB / PAS / R, violet active); None = no badge
@@ -534,7 +536,9 @@ struct Stack {
     int n = 0;
     StrBuf<6> hero;          // 4 cells of font 24: "140W", "none"
     bool hero_faint = false;
-    StrBuf<8> now;           // the live watts after a dim "now "; empty = no line
+    StrBuf<6> neg;           // negotiated watts for the power row ("27W", "n/a")
+    StrBuf<8> now;           // actual live watts for the power row ("18W", "9.9W")
+    int8_t now_row = -1;     // right-column row index painted as "Neg: XW, Act: YW" (-1 = none)
     StrBuf<24> foot;         // dim; external names are fitted (fit_data)
     StackRow row[kStackRows];
     int rows = 0;

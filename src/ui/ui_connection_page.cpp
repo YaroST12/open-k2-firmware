@@ -2411,11 +2411,6 @@ void put_hero_w(Stack &s, uint32_t mw) {
     readout::short_watts(t, mw);
     s.hero.put(t);
 }
-void put_now(Stack &s, const TabData &d) {
-    char t[12];
-    readout::short_watts(t, d.live_mw);
-    s.now.put(t);
-}
 
 void put_offer_row(StackRow &row, const offers::StackItem &it, std::span<const pd::Pdo> p) {
     static constexpr StackRow::Badge kBadge[4] = {StackRow::Pd, StackRow::Pps, StackRow::Avs, StackRow::Epr};
@@ -2483,7 +2478,6 @@ Stack::Mark live_mark(const TabData &d) {
         if (vtxt.len) s.add(vtxt.view(), Ident::Plain);
     }
     put_hero_w(s, charger_hero_mw(d, p, limited));
-    put_now(s, d);
     const std::size_t n_offers = offers::count(caps, static_cast<std::size_t>(r.rows), held::epr_raw());
     s.foot.put_u32(static_cast<uint32_t>(n_offers)).put(n_offers == 1 ? K2_P(" offer") : K2_P(" offers"));
     // the live contract's PDO; a contract outside the listed offers gets a row of its own
@@ -2585,7 +2579,6 @@ void put_device_name(StrBufBase &out, const pd::Identity &id) {
     for (std::size_t i = 0; i < np; i++) p[i] = pd::decode_pdo(d.sink[i]);
     const std::span<const pd::Pdo> ps(p, np);
     if (fusb302::identify_current() && fusb302::identify_status().dual_role) s.add(K2_P("Dual-role"), Ident::Plain);
-    put_now(s, d);
     if (!request) {   // Identify read the device: its PDOs, none requested
         const uint32_t irev = fusb302::identify_status().revision;
         if (irev != 0) {
@@ -2601,7 +2594,7 @@ void put_device_name(StrBufBase &out, const pd::Identity &id) {
         return true;
     }
     const pd::Contract &ct = fusb302::contract();
-    if (!d.req_ready && !d.stale_sink) s.add(request_state_name(ct), Ident::Plain);
+    if (ct.rejected && !d.stale_sink) s.add(request_state_name(ct), Ident::Warn);
     s.mark = live_mark(d);
     const uint32_t mv = r.want_mv ? r.want_mv : (d.vbus_mv >= 1000 ? static_cast<uint32_t>(d.vbus_mv) : 0u);
     const uint32_t ma = r.want_ma;
@@ -2621,12 +2614,27 @@ void put_device_name(StrBufBase &out, const pd::Identity &id) {
     }
     offers::StackModel m = offers::build_stack(ps, live);
     if (live < 0 && (mv > 0 || ma > 0)) offers::stack_add(m, {request_kind(kind, mv), 0, uint16_t(ma), uint16_t(mv), mw, true});
-    put_offer_rows(s, m, ps, kit::kStackRows);
-    if (np == 0)
-        if (StackRow *row = s.add_row()) {
-            row->v.put(K2_P("Request only"));
-            row->tail = StackRow::Dim;
-        }
+    put_offer_rows(s, m, ps, kit::kStackRows - 1);
+    int live_idx = -1;
+    for (int j = 0; j < s.rows && live_idx < 0; j++)
+        if (s.row[j].live) live_idx = j;
+    if (live_idx >= 0) {
+        s.row[live_idx].w.clear();
+        const int at = live_idx + 1;
+        for (int j = s.rows; j > at; j--) s.row[j] = s.row[j - 1];
+        s.row[at] = {};
+        s.rows++;
+        s.now_row = static_cast<int8_t>(at);
+    } else if (s.rows < kit::kStackRows) {
+        s.now_row = static_cast<int8_t>(s.rows++);
+    }
+    {
+        char tw[12];
+        if (mw > 0) { readout::short_watts(tw, mw); s.neg.put(tw); }
+        else s.neg.put("n/a");
+        readout::short_watts(tw, d.live_mw);
+        s.now.put(tw);
+    }
     return true;
 }
 
