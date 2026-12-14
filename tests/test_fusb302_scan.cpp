@@ -70,6 +70,11 @@ bool g_crc_chk_off;   // STATUS0 CRC_CHK reads clear (a frame still arriving, or
 // The source's answer to an SOP frame (a PD message from transmit()) when the chip raises no TXSENT: its GoodCRC with the
 // sent MessageID lands in the RX FIFO (hardware 2026-11-12, Get_Source_Cap_Extended), or `lead` lands there instead.
 struct SrcAck { bool gcrc_rx = false; bool lead_only = false; std::uint16_t lead = 0; int acks = 0; } g_src;
+// The source's PHY retry: an SOP message the K2 did not GoodCRC (SWITCHES1 Auto-CRC off when it landed) is sent again ~1 ms later
+// (nRetryCount 2). The fake sends it once Auto-CRC is on and the FIFO has read empty once (the copy and the retry are two frames,
+// never a backlog), within kPhyRetryMs of the original; a newer SOP message or a reset of the world cancels it.
+struct PhyRetry { std::vector<std::uint8_t> bytes; std::uint32_t at_ms = 0; bool pending = false; bool seen_empty = false; int sent = 0; } g_phy;
+constexpr std::uint32_t kPhyRetryMs = 4;
 
 // The CC nets as the ADC sees them (what adc::latest_cc returns): a physical model for the silent-cable-chip probe. The
 // PLUS-coupling bias on CC2, the chip's VCONN switch (SWITCHES0 bit4 = CC1, bit5 = CC2) and a cable chip's Ra (~1 kohm)
@@ -146,6 +151,13 @@ void push_frame(std::uint8_t token, std::uint16_t header, const std::vector<std:
     for (std::size_t i = g_rx.size() - 2 - 4 * dos.size(); i < g_rx.size(); i++) crc = k2::pd::crc32_step(crc, g_rx[i]);
     crc = ~crc;
     for (int i = 0; i < 4; i++) g_rx.push_back(std::uint8_t(crc >> (8 * i)));
+    const bool good_crc = dos.empty() && (header & 0x801Fu) == 0x0001u;
+    if ((token & 0xE0) == 0xE0 && !good_crc) {   // an SOP message from the far end: the K2's chip GoodCRCs it only with Auto-CRC on
+        g_phy.pending = !(g_reg[0x03] & 0x04);
+        g_phy.seen_empty = false;
+        g_phy.at_ms = g_ms;
+        if (g_phy.pending) g_phy.bytes.assign(g_rx.end() - std::ptrdiff_t(3 + 4 * dos.size() + 4), g_rx.end());
+    }
 }
 
 // A structured request of the full read, SOP' (12 12 1B 1B) or SOP'' (12 1B 12 1B). The SOP' Discover Identity is the scan's own
@@ -326,6 +338,16 @@ bool read(Bus, std::uint8_t, std::uint8_t reg, std::span<std::uint8_t> out) {
         }
         return true;
     }
+    if (reg == 0x41 && g_rx.empty() && g_phy.pending && (g_reg[0x03] & 0x04)) {   // the PHY retry, after one empty look with Auto-CRC on
+        if (g_ms - g_phy.at_ms > kPhyRetryMs) g_phy.pending = false;   // too late: the source's retries ran out
+        else if (!g_phy.seen_empty) g_phy.seen_empty = true;
+        else {
+            g_phy.pending = false;
+            ++g_phy.sent;
+            log("PHY RETRY");
+            g_rx.insert(g_rx.end(), g_phy.bytes.begin(), g_phy.bytes.end());
+        }
+    }
     if (reg == 0x41) {   // RX_EMPTY, and the error bits the tests set
         out[0] = std::uint8_t((g_rx.empty() ? 0x20 : 0x00) | g_st1_extra | ((g_reg[0x02] & 0x30) ? g_vconn_fault_st1 : 0));
         return true;
@@ -417,6 +439,7 @@ void reset_world() {
     k2::fusb302::detail::g_st.rx_wait_on = false;
     k2::fusb302::detail::g_st.cc_open = false;                  // a detach gap an earlier test left open (a boot never has one)
     g_src = SrcAck{};
+    g_phy = PhyRetry{};
     g_reg[0x02] = 0x03;                                      // PDWN1|PDWN2 (Rd), nothing measured
     g_reg[0x03] = 0x20;                                      // passive: SPECREV=01, Auto-CRC off
 }
@@ -1659,7 +1682,7 @@ void test_attach_sniff_window_decodes_cable_before_caps_and_spoof_keeps_autocrc(
 
     // 3. Caps first, during the hold (a + boot that took a saved e-marker read, armed late): that copy had no GoodCRC, so the
     // K2 must not answer it (a Request to a source still resending capabilities: Hard Reset, VBUS cut). Auto-CRC comes on
-    // and the resend gets the Request.
+    // and the source's PHY retry gets the Request.
     reset_world();
     fusb302::init();
     CHECK_EQ(fusb302::rd_for_run(true), true);
@@ -1669,15 +1692,16 @@ void test_attach_sniff_window_decodes_cable_before_caps_and_spoof_keeps_autocrc(
     fusb302::service();
     CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0u);             // held off
     g_txfifo.clear();
+    g_log.clear();
+    const std::uint32_t caps0 = fusb302::caps_count();
     send_caps_5v3a();
     for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
     CHECK_EQ(usb_has("caps during the attach sniff had no GoodCRC"), true);
-    CHECK_EQ(request_on_the_wire(), false);
     CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0x04u);          // Auto-CRC on for the resend
-    send_caps_5v3a();
-    int passes3 = 0;
-    while (passes3 < 10 && !request_on_the_wire()) { g_ms += 1; fusb302::service(); ++passes3; }
+    CHECK_EQ(g_phy.sent, 1);
     CHECK_EQ(request_on_the_wire(), true);
+    CHECK_EQ(find_from("PHY RETRY") >= 0 && find_from("PHY RETRY") < find_from("W 06=01"), true);   // the Request answers the retry
+    CHECK_EQ(fusb302::caps_count() - caps0, 1u);             // the dropped copy is not counted
     end_start_test();
 }
 
@@ -1723,6 +1747,89 @@ void test_sop_prime_end_attach_sniff_does_not_flush_back_to_back_caps() {
     CHECK_EQ(fusb302::emarker().max_current_a, 5);
     CHECK_EQ(fusb302::caps().valid, true);
     CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0x04u);          // Auto-CRC armed right after SOP' ACK
+    // The caps copy queued behind the SOP' ACK landed with Auto-CRC off: dropped, and the Request answers the PHY retry.
+    CHECK_EQ(usb_has("caps during the attach sniff had no GoodCRC"), true);
+    CHECK_EQ(g_phy.sent, 1);
+    CHECK_EQ(request_on_the_wire(), true);
+    CHECK_EQ(find_from("PHY RETRY") >= 0 && find_from("PHY RETRY") < find_from("W 06=01"), true);
+    end_start_test();
+}
+
+void attach_for_start();
+
+// The caps of a sniffed attach (the ordinary 1000 ms window, no forced sniff) got no GoodCRC: answered, the Request met the source's
+// PHY retry and the source sent a Hard Reset ~35 ms later (Baseus 140W, 2026-12-15: Link "Reset & re-read" 3 of 3). The copy is dropped
+// uncounted, the retry gets the one Request, nothing sends or provokes a Hard Reset.
+void check_caps_answered_only_on_the_retry(std::uint32_t caps0) {
+    CHECK_EQ(usb_has("caps during the attach sniff had no GoodCRC"), true);
+    CHECK_EQ(g_phy.sent, 1);
+    CHECK_EQ(request_on_the_wire(), true);
+    const int retry = find_from("PHY RETRY"), tx = find_from("W 06=01");
+    CHECK_EQ(retry >= 0 && tx > retry, true);                // nothing went on the wire before the retry
+    CHECK_EQ(fusb302::caps_count() - caps0, 1u);             // one Source_Capabilities, not two
+    CHECK_EQ(fusb302::caps().valid, true);
+    CHECK_EQ(usb_has("Hard reset sent"), false);
+    CHECK_EQ(find_from("W 0C=02") < 0 || find_from("W 0C=02") < retry, true);   // no PD reset after it
+    CHECK_EQ(int(fusb302::sink_status().state) != int(pd::SinkState::Failed), true);
+}
+
+void test_reread_attach_on_a_dark_line_answers_only_the_caps_retry() {
+    reset_world();
+    fusb302::init();
+    CHECK_EQ(fusb302::reread_start(pd::kRereadDefault), true);   // Link "Reset & re-read" after its CC cycle: no CC yet, Rd presented
+    g_reg[0x40] = 0x20;
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+    CHECK_EQ(usb_has("Active CC detected"), true);
+    fusb302::service();
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0u);             // the attach sniff holds Auto-CRC off
+    g_ms += 250;                                             // the caps come ~256 ms after CC detect, inside the 1000 ms window
+    fusb302::service();
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0u);
+    g_txfifo.clear();
+    g_log.clear();
+    g_usb.clear();
+    const std::uint32_t caps0 = fusb302::caps_count();
+    send_caps_5v3a();
+    for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+    check_caps_answered_only_on_the_retry(caps0);
+    end_start_test();
+}
+
+void test_run_start_attach_answers_only_the_caps_retry() {
+    attach_for_start();                                      // rd_for_run: a charger-test unit attach
+    fusb302::service();
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0u);
+    g_ms += 100;
+    fusb302::service();
+    g_txfifo.clear();
+    g_log.clear();
+    g_usb.clear();
+    const std::uint32_t caps0 = fusb302::caps_count();
+    send_caps_5v3a();
+    for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+    check_caps_answered_only_on_the_retry(caps0);
+    CHECK_EQ(usb_has("run start: request PDO 1"), true);
+    end_start_test();
+}
+
+// A late main loop: the copy and the source's first retry both sit whole in the FIFO, both with no GoodCRC. Both are dropped (the
+// backlog the sniff's Auto-CRC switch found), and the Request answers the next retry, the one the chip acknowledged.
+void test_run_start_drops_a_queued_unacked_retry_too() {
+    attach_for_start();
+    fusb302::service();
+    g_ms += 100;
+    fusb302::service();
+    g_txfifo.clear();
+    g_log.clear();
+    g_usb.clear();
+    const std::uint32_t caps0 = fusb302::caps_count();
+    send_caps_5v3a();
+    send_caps_5v3a();
+    for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+    int drops = 0;
+    for (const std::string& u : g_usb) drops += u.find("caps during the attach sniff had no GoodCRC") != std::string::npos;
+    CHECK_EQ(drops, 2);
+    check_caps_answered_only_on_the_retry(caps0);
     end_start_test();
 }
 
@@ -1860,8 +1967,10 @@ void test_hard_reset_latched_by_the_post_packet_read_is_handled() {
 void test_hard_reset_seen_while_waiting_for_txsent_ends_the_wait() {
     attach_for_start();
     send_caps_5v3a();
-    // service(): pass-top, after-packet clear_irqs(), transmit's clear_irqs(), then the wait reads; the 3rd wait read has I_HARDRST
-    g_ia_script = {0x00, 0x00, 0x00, 0x00, 0x00, 0x01};
+    // service(): pass-top, after-packet clear_irqs(), transmit's clear_irqs(), then the wait reads; the 3rd wait read has I_HARDRST.
+    // The caps landed in the attach sniff (no GoodCRC): two reads come first, the dropped copy's clear_irqs() and the pass-top that
+    // finds the PHY retry.
+    g_ia_script = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01};
     g_ms += 1; fusb302::service();
     const int tx = find_from("W 06=01");
     CHECK_EQ(tx >= 0, true);
@@ -3507,7 +3616,6 @@ void test_rd_gap_is_a_real_detach_for_a_free_k2() {
     CHECK_EQ(sw0_rd(), 0u);
     const std::uint32_t t0 = g_ms;
     fusb302::set_vbus_source(gap_vbus);
-    const int cc_before = int(fusb302::active_cc());
     g_usb.clear();
     while (g_ms - t0 < 2400) {   // longer than the shared 1.5 s gap: the caller's own length rules, the safety expiry comes after it
         g_gap_vbus = g_ms - t0 < 300 ? 5000 : 0;
@@ -7982,6 +8090,9 @@ int main() {
     test_attach_sniff_window_decodes_cable_before_caps_and_spoof_keeps_autocrc();
     test_reread_attach_sniffs_cable_even_after_prior_vconn_scan();
     test_sop_prime_end_attach_sniff_does_not_flush_back_to_back_caps();
+    test_reread_attach_on_a_dark_line_answers_only_the_caps_retry();
+    test_run_start_attach_answers_only_the_caps_retry();
+    test_run_start_drops_a_queued_unacked_retry_too();
     test_live_hard_reset_preserves_emarker_when_source_skips_sop_prime();
     test_reread_attach_on_passive_dark_line_sniffs_sop_prime_before_caps();
     test_wake_sniff_tries_passive_rd_on_rp_line_then_falls_back_to_vconn();

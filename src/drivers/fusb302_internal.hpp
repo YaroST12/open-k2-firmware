@@ -261,6 +261,8 @@ struct State {
     bool attach_sniff_done = false;
     bool attach_sniff_forced = false;
     bool hr_sniff = false;
+    bool sniff_hold = false;           // an attach sniff held Auto-CRC off on the last tick
+    bool rx_pre_ack = false;           // whole frames sat in the RX FIFO when the sniff turned Auto-CRC on: none got our GoodCRC
     bool cable_this_attach = false;
     std::uint32_t attach_at_ms = 0;
     bool tx_allowed = false;

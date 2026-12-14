@@ -224,12 +224,13 @@ K2_HOT Rx rx_take(std::array<std::uint8_t, 3>& pre, std::array<std::uint8_t, 36>
     std::uint8_t st1;
     const std::uint32_t seq0 = g_st.rxstamp.seq();   // before the look: an edge racing it stays this frame's
     if (!rd_st1(st1)) return Rx::Fail;
-    if (st1 & kRxEmpty) { g_st.rx_wait_on = false; g_st.rxstamp.drained(seq0); return Rx::Empty; }   // its edges left no frame
+    if (st1 & kRxEmpty) { g_st.rx_wait_on = false; g_st.rx_pre_ack = false; g_st.rxstamp.drained(seq0); return Rx::Empty; }   // its edges left no frame
     std::uint8_t st0 = kCrcChk;   // unreadable: read as before
     rd(kStatus0, st0);
     const std::uint32_t now = systick::millis();
     if (!(st0 & kCrcChk) && (!g_st.rx_wait_on || now - g_st.rx_wait_ms < kRxWaitMs)) {
         if (!g_st.rx_wait_on) { g_st.rx_wait_on = true; g_st.rx_wait_ms = now; }
+        g_st.rx_pre_ack = false;   // the backlog is read; the frame still arriving ends after Auto-CRC came on
         return Rx::Wait;
     }
     const bool aged = g_st.rx_wait_on && !(st0 & kCrcChk);
@@ -487,7 +488,14 @@ K2_HOT void flush_rx() {
     wr(kControl1, ctl1());
     g_st.rx_held.valid = false;
     g_st.rx_wait_on = false;
+    g_st.rx_pre_ack = false;
     g_st.rxstamp.drained(seq0);   // the frames those edges were for are gone
+}
+// An attach sniff is about to turn Auto-CRC on: a whole frame already in the RX FIFO (STATUS0 CRC_CHK holds until the next SOP)
+// landed with no GoodCRC of ours, and the source's PHY is retrying it; rx_take's next empty or still-arriving look ends the backlog.
+void note_pre_ack_backlog() {
+    std::uint8_t st1 = kRxEmpty, st0 = 0;
+    g_st.rx_pre_ack = rd(kStatus1, st1) && !(st1 & kRxEmpty) && rd(kStatus0, st0) && (st0 & kCrcChk);   // plain reads: rd_st1 stays inlined in rx_take
 }
 // After anything that may have moved the sink's data role (a DR_Swap answer, its timeout, a reset): SWITCHES1 follows at once.
 #if K2_OPPO_PROBE
@@ -634,12 +642,6 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
         if (g_st.lim_on) lim().on_message(sop, header, payload, systick::millis());
 #endif
     }
-    // First capabilities after a re-attach: drop the previous charger's data so two sources never mix.
-    if (g_st.new_source && sop == pd::Sop::Sop &&
-        ((!ext && msg_type == 0x01 && num_do > 0) || (ext && msg_type == pd::kExtEprSourceCaps))) {
-        g_st.engine.reset_source();
-        g_st.new_source = false;
-    }
     if (sop == pd::Sop::Sop && !ext && msg_type == 0x01 && num_do > 0)
         pdtrace::mark(pdtrace::kMarkCaps, std::uint16_t(inline_now() ? 2 : 0), std::uint16_t(sink().status().state));
     const auto end_attach_sniff = [&](std::uint32_t now_ms) {
@@ -648,6 +650,7 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
         g_st.attach_sniff_forced = false;
         g_st.hr_sniff = false;
         if (!g_st.crc_on && g_st.crc_wanted) {
+            note_pre_ack_backlog();
             g_st.crc_on = true;
             g_st.crc.update(now_ms, true);
             write_sw1();
@@ -656,24 +659,31 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
         }
     };
     if (sop == pd::Sop::Sop && !ext && msg_type == 0x01 && num_do > 0) {
-        // Only the forced sniff (arm_attach_sniff: a + boot's saved read, the e-marker CC cycle, manual Hard Reset); an ordinary
-        // attach answers as before (and the 1000 ms window lets the charger's SOP' land first when it asks before caps).
-        const bool unacked = wire && g_st.attach_sniff_forced && !g_st.crc_on && g_st.crc_wanted && !g_st.attach_sniff_done &&
-                             !inline_now();
-        g_st.caps_count++;
-        g_st.caps_acked = g_st.crc_on;
-        g_st.session.caps_rx();
+        // Caps that landed while any attach sniff held Auto-CRC off (this copy, or one queued behind the frame that ended the sniff)
+        // got no GoodCRC: the source's PHY sends them again ~1 ms later. A Request to this copy meets a source still retrying and
+        // ends in its Hard Reset (Baseus 140W, 2026-12-15: every Link reset), so it is dropped uncounted; the retry is answered.
+        const bool unacked = wire && !inline_now() &&
+                             (g_st.rx_pre_ack || (!g_st.crc_on && g_st.crc_wanted && !g_st.attach_sniff_done));
         end_attach_sniff(systick::millis());
         if (unacked) {
             K2LOG("[PD] caps during the attach sniff had no GoodCRC: dropped, waiting for the resend\n");
             return;
         }
+        g_st.caps_count++;
+        g_st.caps_acked = g_st.crc_on;
+        g_st.session.caps_rx();
         // Source_Capabilities from another attach: the Identify result was that partner's, not this one's,
         // unless ident_alone_hold intentionally keeps a standalone DRP's Sink readout across a Charger wake.
         if (!g_st.ident_alone_hold && g_st.ident_session != 0 && g_st.session.id() != g_st.ident_session) {
             g_st.ident_result_valid = false;
             g_st.ident_alone_hold = false;
         }
+    }
+    // First capabilities after a re-attach: drop the previous charger's data so two sources never mix.
+    if (g_st.new_source && sop == pd::Sop::Sop &&
+        ((!ext && msg_type == 0x01 && num_do > 0) || (ext && msg_type == pd::kExtEprSourceCaps))) {
+        g_st.engine.reset_source();
+        g_st.new_source = false;
     }
     if (sop == pd::Sop::Sop && !ext && num_do == 0 &&
         (msg_type == pd::kCtlAccept || msg_type == pd::kCtlReject || msg_type == pd::kCtlPsRdy ||
@@ -1049,6 +1059,9 @@ K2_HOT void active_tick() {
             g_st.attach_sniff_forced = false;
             g_st.hr_sniff = false;
         }
+        // A hold that ends this tick turns Auto-CRC on: frames that landed in it are no one's to answer (see handle_frame).
+        if (g_st.sniff_hold && !hold_crc && raw_crc && !g_st.crc_on) note_pre_ack_backlog();
+        g_st.sniff_hold = hold_crc;
         // Inline the run's spoof window must close at once when it is over: the 300 ms linger would GoodCRC the charger's
         // and the device's frames and the questions would collide with it.
         if (inline_now() && g_st.sop_prime_hook != nullptr && !raw_crc) g_st.crc.reset();
