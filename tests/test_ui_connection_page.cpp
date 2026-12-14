@@ -186,7 +186,7 @@ static void test_place_items_per_tab() {
     ui.goto_page(kConnTabAlias, 20000);                              // Charger Spec
     ui.tick(20050);
     CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Source));
-    CHECK_EQ(cp(ui).item_count(), 2 + bench::actions(bench::Place::Charger).n);
+    CHECK_EQ(cp(ui).item_count(), 3 + bench::actions(bench::Place::Charger).n);
     CHECK_EQ(int(cp(ui).item(0).act), int(conn::Act::ResetLink));    // row 0: pinned Reset & re-read (includes Read again)
     CHECK_EQ(cp(ui).item(0).enabled, true);
     CHECK_EQ(int(cp(ui).item(1).act), int(conn::Act::Details));
@@ -1811,6 +1811,8 @@ static void test_survey_status_line() {
     settle(ui, t);
     CHECK(g_stub.survey.ran());
     CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Read: 1 got, 7 no answer");
+    // Finished survey must NOT pop a "Read: ..." toast on top of the screen (moved to Link -> Charger -> Log).
+    CHECK_EQ(ui.context().toast.active(t), false);
 }
 
 // The attach's auto read asks only while nothing else holds the link: a tool, the Ra mode or a legacy handshake each block it.
@@ -5875,6 +5877,50 @@ int main() {
         CHECK_EQ(g_stub.iq_starts, 1);
         CHECK_EQ(g_stub.hard_resets, 0);
         CHECK_STR(ui.context().toast.view().data(), "Resetting link...");
+    }
+    // Link -> Charger -> Log renders summary + per-command replies/unsupported rows, hides Read toast, and Back returns to Actions.
+    {
+        Ui &ui = fresh_ui();
+        uint32_t t = 30000;
+        attach_charger(ui, t);
+        g_stub.caps.valid = true;
+        g_stub.caps.spec_rev = 2;
+        g_stub.caps.num_pdos = 2;
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0x0A01912Cu, 5000, 5000, 3000, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0x000641F4u, 20000, 20000, 5000, 100000};
+        const pd::SvCtx novoo{.contract = true, .inline_sink = false, .charger_test = false, .xiaomi_chain = false, .pd20 = false, .epr_capable = false};
+        g_stub.survey.start_auto(novoo, t);
+        g_stub.survey.poll(t, true, true);
+        g_stub.survey.set(pd::SvField::Identity, pd::SvOutcome::Refused);
+        g_stub.survey.set(pd::SvField::Svids, pd::SvOutcome::Refused);
+        g_stub.survey.set(pd::SvField::Modes, pd::SvOutcome::Refused);
+        g_stub.survey.set(pd::SvField::CapsExt, pd::SvOutcome::Refused);
+        g_stub.survey.set(pd::SvField::MfrInfo, pd::SvOutcome::Refused);
+        g_stub.survey.finish(t + 100);
+        g_stub.survey.abandon();
+        CHECK(g_stub.survey.ran());
+        CHECK_EQ(g_stub.survey.got(), 1u);
+        ui.open_place_actions(bench::Place::Charger, t += 50);
+        settle(ui, t);
+        // No "Read:" completion toast.
+        CHECK_EQ(ui.context().toast.active(t), false);
+        const int log_idx = cp(ui).act_count() - 1;
+        CHECK_EQ(int(cp(ui).item(log_idx).act), int(conn::Act::ProbeLog));
+        for (int i = 0; i < log_idx; i++) {
+            ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
+            settle(ui, t);
+        }
+        CHECK_EQ(cp(ui).action_row(), log_idx);
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
+        settle(ui, t);
+        CHECK_EQ(int(cp(ui).view()), int(ConnectionPage::View::Spec));
+        CHECK_STR(std::string(cp(ui).opp_rail().title).c_str(), "LOG");
+        CHECK_EQ(place_row_value_is(0, "1 ok, 5 unsup", kText), true);
+        CHECK_EQ(place_row_value_is(1, "2 PDOs, 100W", kOk), true);
+        CHECK_EQ(place_row_value_is(2, "not supported", kFaint), true);
+        ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
+        settle(ui, t);
+        CHECK_EQ(int(cp(ui).view()), int(ConnectionPage::View::Actions));
     }
     return test_report("test_ui_connection_page");
 }

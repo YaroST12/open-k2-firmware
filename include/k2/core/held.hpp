@@ -18,6 +18,7 @@ void poll();   // main loop: keeps the driver's lists
 void poll(std::uint32_t now_ms, bool inline_mode, bool probed = false);
 void reset();   // forget the held offers and cable (host tests start from nothing)
 void clear_for_reset();
+void clear_source_for_reset();   // keeps the held cable when a live Hard Reset re-announces caps on the same CC attach
 // A new attach ends the last session: its offers go at once (not at the first new caps), its cable too unless a cable
 // read since the detach is fresher (the link's cable_stale).
 void attach_edge(bool cable_stale, bool run_tail = false);

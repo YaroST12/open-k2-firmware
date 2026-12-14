@@ -740,9 +740,10 @@ static void test_place_actions() {
     CHECK_EQ(int(act_slot(Act::ResetLink, false, false)), int(sl::Reset));
     CHECK_EQ(int(act_slot(Act::ResetLink, false, true)), int(sl::ResetShare));
 
-    // Source (Charger): 0 = Reset & re-read, 1 = Spec & offers, 2.. = Charger bench actions (Read again merged into Reset & re-read).
+    // Source (Charger): 0 = Reset & re-read, 1 = Spec & offers, 2.. = Charger bench actions, last = Log.
     int n = place_actions(Tab::Source, a, it);
-    CHECK_EQ(n, 2 + bench::actions(bench::Place::Charger).n);
+    CHECK_EQ(n, 3 + bench::actions(bench::Place::Charger).n);
+    CHECK_EQ(int(act_slot(Act::ProbeLog, false, false)), int(sl::View));
     CHECK_EQ(int(it[0].act), int(Act::ResetLink));
     CHECK_STR(it[0].label, "Reset & re-read");
     CHECK_STR(it[0].tag, "Link");
@@ -750,6 +751,8 @@ static void test_place_actions() {
     CHECK_EQ(int(it[1].act), int(Act::Details));
     CHECK_STR(it[1].label, "Spec & offers");
     CHECK_EQ(int(it[2].act), int(Act::Bench));
+    CHECK_EQ(int(it[n - 1].act), int(Act::ProbeLog));
+    CHECK_STR(it[n - 1].label, "Log");
     for (int i = 0; i < n; i++) CHECK(it[std::size_t(i)].act != Act::Refresh);
     a.reset_inline = true;
     place_actions(Tab::Source, a, it);

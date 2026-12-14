@@ -85,6 +85,11 @@ void clear_for_reset() {
     g_session = fusb302::session();
 }
 
+void clear_source_for_reset() {
+    g_held.clear();
+    g_session = fusb302::session();
+}
+
 void attach_edge(bool cable_stale, bool run_tail) {
     // A charger test's own last re-attach (run_tail) in the same driver session: the same charger, its offers stay. A replug
     // changes the session (the driver's VBUS-low detach); any other attach drops them at once.

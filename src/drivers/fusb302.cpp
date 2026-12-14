@@ -480,7 +480,7 @@ void write_sw1() {
 #else
     wr(kSwitches1, std::uint8_t(phy::sw1(g_st.active_cc, g_st.crc_on) | (g_st.lh_dfp ? phy::kSw1DataRole : 0)));
 #endif
-    wr(kControl1, ctl1());   // SOP' receive follows Auto-CRC (except while the spoof is armed)
+    wr(kControl1, std::uint8_t(ctl1() & ~phy::kRxFlush));   // never flush queued frames while toggling Auto-CRC / SOP' (flush_rx() does that)
 }
 K2_HOT void flush_rx() {
     const std::uint32_t seq0 = g_st.rxstamp.seq();
@@ -702,11 +702,11 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
     }
     if (wire && !g_st.sop_prime_hook && g_st.engine.cable_acks != cable_acks) {
         g_st.cable_this_attach = true;
+        end_attach_sniff(systick::millis());
         g_st.physical_cable = pd::cable_limits(g_st.engine.cable);
         g_st.physical_valid = true;
         g_st.physical_session = g_st.session.id();
         if (!inline_now()) emark_keep_take(g_st.physical_cable, true);
-        end_attach_sniff(systick::millis());
     }
     {
         const std::uint32_t now = systick::millis();
@@ -1070,7 +1070,6 @@ K2_HOT void active_tick() {
         sink().set_stamp_us(g_st.tx_start_us);
         sink().on_tx_result(tx_ok, now);
         if (tool_hr && tx_ok && !inline_now() && !g_st.sop_prime_hook) {
-            g_st.engine.reset_cable();
             g_st.cable_this_attach = false;
             g_st.attach_sniff_done = false;
             g_st.attach_sniff_forced = false;

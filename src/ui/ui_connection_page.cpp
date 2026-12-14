@@ -171,6 +171,7 @@ void ConnectionPage::set_overview(conn::Tab focus) {
     tab_ = focus;
     view_ = View::Overview;
     direct_spec_ = false;
+    spec_log_ = false;
     act_sel_ = -1;
     reset_armed_until_ = 0;
     iq_armed_until_ = 0;
@@ -190,6 +191,7 @@ void ConnectionPage::lock(conn::Tab t) {
     tab_ = t;
     view_ = View::Spec;
     direct_spec_ = true;
+    spec_log_ = false;
     act_sel_ = -1;
     reset_armed_until_ = 0;
     iq_armed_until_ = 0;
@@ -204,6 +206,7 @@ void ConnectionPage::lock(conn::Tab t) {
 
 void ConnectionPage::set_actions_mode(bool on) {
     reboot_ask_ = false;
+    spec_log_ = false;
     if (on) {
         if (view_ == View::Actions) return;
         view_ = View::Actions;
@@ -229,6 +232,7 @@ void ConnectionPage::enter_overview(conn::Tab t) {
     tab_ = t;
     view_ = View::Overview;
     direct_spec_ = false;
+    spec_log_ = false;
     act_sel_ = -1;
     reset_armed_until_ = 0;
     iq_armed_until_ = 0;
@@ -242,6 +246,7 @@ void ConnectionPage::enter_overview(conn::Tab t) {
 
 void ConnectionPage::enter_actions() {
     view_ = View::Actions;
+    spec_log_ = false;
     reset_armed_until_ = 0;
     iq_armed_until_ = 0;
     ts_disarm();
@@ -255,10 +260,11 @@ void ConnectionPage::enter_actions() {
     invalidate();
 }
 
-void ConnectionPage::enter_spec() {
+void ConnectionPage::enter_spec(bool log) {
     if (view_ == View::Actions) ctx_.rows.detach();
     ctx_.toast.clear();
     view_ = View::Spec;
+    spec_log_ = log;
     first_ = 0;
     act_sel_ = -1;
     reset_armed_until_ = 0;
@@ -267,7 +273,7 @@ void ConnectionPage::enter_spec() {
     em_read_pending_ = false;
     reboot_ask_ = false;
     const bench::Place p = conn::place_of(tab_);
-    title_ = rail::place(static_cast<unsigned>(p));
+    title_ = log ? rail::place(static_cast<unsigned>(bench::Place::Log)) : rail::place(static_cast<unsigned>(p));
     invalidate();
 }
 
@@ -466,6 +472,11 @@ bool ConnectionPage::on_event(Event e) {
             const conn::Item &it = items_[static_cast<std::size_t>(i)];
             if (it.act == conn::Act::Details) {
                 enter_spec();
+                update(ctx_.now);
+                return true;
+            }
+            if (it.act == conn::Act::ProbeLog) {
+                enter_spec(true);
                 update(ctx_.now);
                 return true;
             }
@@ -780,7 +791,8 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
             set_op(ctx_.ui->link().inline_mode() || ctx_.inline_mode ? K2_P("Inline. Listens only") : K2_P("Rescanning..."), now_ms, 2500);
         else set_op(K2_P("Busy, retry"), now_ms, 1500);   // a negotiation in flight: the refresh waits for it
         break;
-    case conn::Act::Details: break;
+    case conn::Act::Details:
+    case conn::Act::ProbeLog: break;
     case conn::Act::ShareCaps:
         share_caps(now_ms);
         return;
@@ -1788,6 +1800,168 @@ void word_row(Rows &R, const char *key, pd::SvField f) {
     } else word_row(R, K2_P("Modes"), pd::SvField::Modes);
 }
 
+// k2-plain-begin: constexpr fit checks over plain samples
+constexpr bool charger_log_rows_fit() {
+    for (std::string_view k : {"Read", "Caps", "ID", "SVIDs", "Modes", "Ext", "Mfr", "EPR", "Cable", "Resets"})
+        if (k.size() * 6 + 4 > static_cast<std::size_t>(kValX - kKeyX)) return false;
+    return std::string_view("8 ok, 8 unsup, 8 no").size() <= static_cast<std::size_t>(kValCells) &&
+           std::string_view("8 ok, 8 no answer").size() <= static_cast<std::size_t>(kValCells) &&
+           std::string_view("PDP 140W EPR 240W").size() <= static_cast<std::size_t>(kValCells) &&
+           std::string_view("255 tx, 255 rx").size() <= static_cast<std::size_t>(kValCells);
+}
+static_assert(charger_log_rows_fit(), "Charger Log keys and summary lines fit their columns");
+// k2-plain-end
+
+// Link -> Charger -> Log: survey summary plus per-command replies and failures so the status bar stays quiet.
+[[gnu::noinline]] void charger_log_rows(Rows &R, const TabData &d) {
+    const pd::Survey &sv = survey::state();
+    if (sv.running()) {
+        R.add(K2_P("Read"), kFocus).put(K2_P("Reading ")).put_u32(sv.resolved()).put_char('/').put_u32(sv.planned());
+    } else if (sv.ran()) {
+        const unsigned g = sv.got(), r = sv.refused(), s = sv.silent();
+        const uint16_t col = s ? kCaution : r ? kText : kOk;
+        StrBuf<28> &v = R.add(K2_P("Read"), col);
+        if (!r && !s) {
+            v.put_u32(g).put(K2_P(" replied"));
+        } else {
+            v.put_u32(g).put(K2_P(" ok, "));
+            if (r && s) v.put_u32(r).put(K2_P(" unsup, ")).put_u32(s).put(" no");
+            else if (r) v.put_u32(r).put(K2_P(" unsup"));
+            else v.put_u32(s).put(K2_P(" no answer"));
+        }
+    } else {
+        R.add(K2_P("Read"), kFaint).put(K2_P("not asked"));
+    }
+
+    auto fallback = [&](const char *key, const pd::SvEntry &e) {
+        const char *w = conn::sv_word(e);
+        const uint16_t col = e.state == pd::SvState::NoAnswer ? kCaution : e.state == pd::SvState::Pending ? kFocus : kFaint;
+        R.add(key, col).put(w[0] ? w : K2_P("not asked"));
+    };
+
+    {
+        const pd::SvEntry e = sv.entry(pd::SvField::Caps);
+        if (e.state == pd::SvState::Got) {
+            if (d.caps && d.caps->valid && d.caps->num_pdos > 0) {
+                StrBuf<28> &v = R.add(K2_P("Caps"), kOk);
+                v.put_u32(d.caps->num_pdos).put(d.caps->num_pdos == 1 ? K2_P(" PDO") : K2_P(" PDOs"));
+                if (d.r && d.r->src_max_mw) v.put(", ").put_u32(round::mw_to_w(d.r->src_max_mw)).put_char('W');
+            } else {
+                R.add(K2_P("Caps"), kOk).put(K2_P("replied"));
+            }
+        } else {
+            fallback(K2_P("Caps"), e);
+        }
+    }
+
+    const pd::VdmInfo &vdm = fusb302::vdm();
+    {
+        const pd::SvEntry e = sv.entry(pd::SvField::Identity);
+        if (e.state == pd::SvState::Got) {
+            const pd::VidPid vp = pd::resolve_vid_pid(vdm.identity, fusb302::ext());
+            if (vp.valid()) {
+                const pd::VendorName vn = (vdm.identity.valid && pd::real_vid(vdm.identity.vid))
+                                          ? vdm.identity.vendor : pd::vendor_find(vp.vid);
+                put_id(R.add("ID", kOk), vp.vid, vp.pid, vn.c_str());
+            } else {
+                R.add("ID", kOk).put(K2_P("replied"));
+            }
+        } else {
+            fallback("ID", e);
+        }
+    }
+
+    {
+        const pd::SvEntry e = sv.entry(pd::SvField::Svids);
+        if (e.state == pd::SvState::Got) {
+            if (vdm.num_svids > 0)
+                R.add(K2_P("SVIDs"), kOk).put_u32(vdm.num_svids).put(vdm.num_svids == 1 ? K2_P(" SVID") : K2_P(" SVIDs"));
+            else
+                R.add(K2_P("SVIDs"), kOk).put(K2_P("replied"));
+        } else {
+            fallback(K2_P("SVIDs"), e);
+        }
+    }
+
+    {
+        const pd::SvEntry e = sv.entry(pd::SvField::Modes);
+        if (e.state == pd::SvState::Got) {
+            if (vdm.num_modes > 0)
+                R.add(K2_P("Modes"), kOk).put_u32(vdm.num_modes).put(vdm.num_modes == 1 ? K2_P(" mode") : K2_P(" modes"));
+            else
+                R.add(K2_P("Modes"), kOk).put(K2_P("replied"));
+        } else {
+            fallback(K2_P("Modes"), e);
+        }
+    }
+
+    {
+        const pd::SvEntry e = sv.entry(pd::SvField::CapsExt);
+        if (e.state == pd::SvState::Got) {
+            const pd::SourceCapsExt &ce = fusb302::ext().caps_ext;
+            if (ce.valid && ce.epr_pdp_w) {
+                R.add("Ext", kOk).put(K2_P("PDP ")).put_u32(ce.pdp_w).put(K2_P("W EPR ")).put_u32(ce.epr_pdp_w).put_char('W');
+            } else if (ce.valid && ce.pdp_w) {
+                R.add("Ext", kOk).put(K2_P("PDP ")).put_u32(ce.pdp_w).put_char('W');
+            } else if (ce.valid && pd::real_vid(ce.vid)) {
+                put_id(R.add("Ext", kOk), ce.vid, ce.pid, nullptr);
+            } else {
+                R.add("Ext", kOk).put(K2_P("replied"));
+            }
+        } else {
+            fallback("Ext", e);
+        }
+    }
+
+    {
+        const pd::SvEntry e = sv.entry(pd::SvField::MfrInfo);
+        if (e.state == pd::SvState::Got) {
+            const pd::ManufacturerInfo &mi = fusb302::ext().mfr;
+            if (mi.valid && mi.name[0]) {
+                StrBuf<28> &v = R.add("Mfr", kOk);
+                for (std::size_t i = 0; i < sizeof mi.name && mi.name[i] && v.view().size() < static_cast<std::size_t>(kValCells); i++)
+                    v.put_char(mi.name[i]);
+            } else if (mi.valid && (mi.vid || mi.pid)) {
+                put_id(R.add("Mfr", kOk), mi.vid, mi.pid, nullptr);
+            } else {
+                R.add("Mfr", kOk).put(K2_P("replied"));
+            }
+        } else {
+            fallback("Mfr", e);
+        }
+    }
+
+    {
+        const pd::SvEntry e = sv.entry(pd::SvField::EprList);
+        if (e.state == pd::SvState::Got) {
+            const std::span<const uint32_t> epr = held::epr_raw();
+            if (epr.size() > 7)
+                R.add("EPR", kOk).put_u32(uint32_t(epr.size() - 7)).put(K2_P(" EPR PDOs"));
+            else
+                R.add("EPR", kOk).put(K2_P("replied"));
+        } else {
+            fallback("EPR", e);
+        }
+    }
+
+    {
+        const pd::SvEntry e = sv.entry(pd::SvField::Cable);
+        const pd::Emarker &em = held::cable_em();
+        if (e.state == pd::SvState::Got || (e.state == pd::SvState::NotAsked && em.valid)) {
+            if (em.valid && em.max_voltage_v && em.max_current_a)
+                R.add(K2_P("Cable"), kOk).put_u32(em.max_voltage_v).put("V ").put_u32(em.max_current_a).put_char('A');
+            else
+                R.add(K2_P("Cable"), kOk).put(K2_P("replied"));
+        } else {
+            fallback(K2_P("Cable"), e);
+        }
+    }
+
+    const pd::SinkStatus &sk = fusb302::sink_status();
+    if (sk.hard_resets > 0 || sk.source_hard_resets > 0)
+        R.add(K2_P("Resets"), kCaution).put_u32(sk.hard_resets).put(K2_P(" tx, ")).put_u32(sk.source_hard_resets).put(" rx");
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------------------
@@ -2174,9 +2348,14 @@ bool place_stale(conn::Tab tab, const TabData &d) {
 struct BodyBuildCtx {
     conn::Tab tab;
     const TabData *d;
+    bool log = false;
 };
 void build_body_rows(Rows &R, const void *p) {
     const auto &ctx = *static_cast<const BodyBuildCtx *>(p);
+    if (ctx.log && ctx.tab == conn::Tab::Source) {
+        charger_log_rows(R, *ctx.d);
+        return;
+    }
     switch (ctx.tab) {
     case conn::Tab::Source: source_rows(R, *ctx.d); if (!ctx.d->waiting) details_rows(R); break;
     case conn::Tab::Cable: cable_rows(R); break;
@@ -2768,7 +2947,7 @@ bool ConnectionPage::paint_empty(bool) {
 bool ConnectionPage::paint_body(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink,
                                 bool redraw) {
     // The no-PD gate (ROADMAP 2026-11-10, Row C): checked before allocating TabData / Rows on this frame.
-    if (no_pd_body()) {
+    if (!spec_log_ && no_pd_body()) {
         const bool done = paint_no_pd_body(r, redraw);
         if (done) g_conn_body_passes++;
         return done;
@@ -2784,11 +2963,16 @@ bool ConnectionPage::paint_body_locked(const void *tab_data) {
     const auto &d = *static_cast<const TabData *>(tab_data);
     const Surface &c = ctx_.content;
     PaintBudget *const bg = ctx_.budget;
-    open_body(Body::Rows);
-    if (!paint_place_ident(c, tab_, d, id_sig_, bg)) return false;
+    open_body(spec_log_ ? Body::Log : Body::Rows);
+    if (spec_log_ && conn::tab_empty(tab_, facts_)) {
+        const conn::Empty e = conn::empty_state(tab_, facts_);
+        if (!paint_ident_dim(c, e.title, e.hint, id_sig_, bg)) return false;
+    } else if (!paint_place_ident(c, tab_, d, id_sig_, bg)) {
+        return false;
+    }
     ListDrawState st{tail_cleared_, body_clear_y_, bg};
-    const BodyBuildCtx bctx{tab_, &d};
-    const bool dim = (tab_ == conn::Tab::Cable && d.stale_cable) || place_stale(tab_, d);   // a LAST read: every value grey, no unit colours
+    const BodyBuildCtx bctx{tab_, &d, spec_log_};
+    const bool dim = !spec_log_ && ((tab_ == conn::Tab::Cable && d.stale_cable) || place_stale(tab_, d));   // a LAST read: every value grey, no unit colours
     return paint_place_list(c, dim, {first_, res_n_, tot_n_, thumb_sig_, row_sig_, body_n_, st}, build_body_rows, &bctx);
 }
 
@@ -2848,8 +3032,9 @@ void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &ou
             strpack::assign_sv(out.tail, it.tag);
             out.tail_color = kCaution;
         }
-        out.chevron = !it.caution && (it.act == conn::Act::Details || it.act == conn::Act::Bench ||
-                                      it.act == conn::Act::SavedCables || it.act == conn::Act::SpoofAs);
+        out.chevron = !it.caution && (it.act == conn::Act::Details || it.act == conn::Act::ProbeLog ||
+                                      it.act == conn::Act::Bench || it.act == conn::Act::SavedCables ||
+                                      it.act == conn::Act::SpoofAs);
     }
     if (focused) {   // a blocked reason, else the setup a tool needs; no explainers
         if ((!it.enabled || it.caution) && it.why && it.why[0]) {
@@ -2858,6 +3043,8 @@ void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &ou
             out.note = text::conn::kNoteReadEpr;
         } else if (it.act == conn::Act::Details && p->tab_ == conn::Tab::Source) {
             out.note = text::conn::kNoteSpecOffers;
+        } else if (it.act == conn::Act::ProbeLog) {
+            out.note = text::conn::kNoteChargerLog;
         } else if (it.act == conn::Act::Bench) {
             const bench::Acts b = bench::actions(conn::place_of(p->tab_));
             if (it.arg >= 0 && it.arg < b.n) strpack::assign_sv(out.note, bench::act_hint(b.a[it.arg]));
@@ -2937,16 +3124,11 @@ void ConnectionPage::paint_status(uint32_t now_ms) {
             else if (diag_on && txt.view() == s.diag) tone = DiagnosisPage::tone_of(dr);
         }
     }
-    // The bottom bar is not painted in the twin-rail chrome: the survey's progress and summary reach the screen as a toast.
+    // The bottom bar is not painted in the twin-rail chrome: live survey progress reaches the screen as a toast,
+    // while finished query counts and per-command replies live under Link -> Charger -> Log.
     if (!before(now_ms, op_until_) && txt.view() != status_txt_.view()) {
         const pd::Survey &sv = survey::state();
-        if (sv.running()) {
-            ctx_.toast.show(FooterTone::Info, txt.view(), now_ms, 1500);
-        } else if (status_txt_.view().substr(0, 8) == "Reading " && sv.ran()) {
-            StrBuf<conn::kStatusCells + 1> sum;
-            conn::read_summary(sv, sum);
-            ctx_.toast.show(sv.silent() ? FooterTone::Caution : FooterTone::Ok, sum.view(), now_ms, 3000);
-        }
+        if (sv.running()) ctx_.toast.show(FooterTone::Info, txt.view(), now_ms, 1500);
     }
     status_txt_ = txt;
     (void)tone;
@@ -3064,7 +3246,7 @@ void ConnectionPage::update(uint32_t now_ms) {
     // No input signature: the cells are built every tick and each painter below repaints only what its own output hash says
     // moved (paint_identity, paint_stack, the place list and its thumb, RowList). A steady link writes no pixel.
     const bool empty = conn::tab_empty(tab_, facts_) && !(tab_ == conn::Tab::Sink && (k2_is_sink(link, ctx_.inline_mode) || fusb302::identify_current()));
-    if (view_ == View::Spec && empty) {
+    if (view_ == View::Spec && !spec_log_ && empty) {
         paint_empty(false);
         return;
     }

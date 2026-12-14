@@ -1049,7 +1049,7 @@ private:
     void build_items();
     void enter_overview(conn::Tab t);
     void enter_actions();
-    void enter_spec();
+    void enter_spec(bool log = false);
     void exit_actions();
     void activate(const conn::Item &it, uint32_t now_ms);
     void set_op(const char *text, uint32_t now_ms, uint32_t ms = kToastDefaultMs);
@@ -1093,6 +1093,7 @@ private:
     pd::PdNoneWhy none_why_ = pd::PdNoneWhy::None;
     View view_ = View::Overview;
     bool direct_spec_ = false;             // entered directly into Spec via open_connection() / remote alias
+    bool spec_log_ K2_BSS_INIT(false);     // View::Spec is showing Charger -> Log (survey summary + per-command replies)
     int act_sel_ = -1;                     // focused action row on Actions page, -1 when not in Actions
     int first_ = 0;                        // first fact row on Spec page (Up / Dn scroll it)
     uint8_t res_n_ = 0, tot_n_ = 0;        // fact rows and total rows of the last Spec paint
@@ -1146,7 +1147,7 @@ private:
     // What the body area shows, so a changed row repaints alone: the kind, its tab, its row count and one hash per
     // painted row (key, value, colour, cut, dim). 40 bytes, no copy of the text.
     static constexpr int kBodyRows = 9;
-    enum class Body : uint8_t { None, Rows, Empty, NoPd };
+    enum class Body : uint8_t { None, Rows, Empty, NoPd, Log };
     void open_body(Body b);
     Body body_ = Body::None;
     conn::Tab body_tab_ = conn::Tab::Source;

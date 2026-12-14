@@ -1703,6 +1703,58 @@ void test_reread_attach_sniffs_cable_even_after_prior_vconn_scan() {
     end_start_test();
 }
 
+void test_sop_prime_end_attach_sniff_does_not_flush_back_to_back_caps() {
+    reset_world();
+    fusb302::init();
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    g_reg[0x40] = 0x20;
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+    CHECK_EQ(usb_has("Active CC detected"), true);
+    fusb302::service();
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0u);             // Auto-CRC off during pre-caps sniff window
+    g_txfifo.clear();
+    // Queue SOP' Discover_Identity ACK and SOP Source_Capabilities back-to-back in the FIFO (NOVOO 100W timing):
+    // end_attach_sniff() -> write_sw1() must not write RX_FLUSH and discard Source_Capabilities.
+    push_frame(0xC0, std::uint16_t(0x500F | (2u << 6)),
+               {0xFF00A041u, 0x180005ACu, 0x00000000u, 0x00010001u, 0x11082048u});
+    send_caps_5v3a();
+    fusb302::service();
+    CHECK_EQ(fusb302::emarker().valid, true);
+    CHECK_EQ(fusb302::emarker().max_current_a, 5);
+    CHECK_EQ(fusb302::caps().valid, true);
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0x04u);          // Auto-CRC armed right after SOP' ACK
+    end_start_test();
+}
+
+void test_live_hard_reset_preserves_emarker_when_source_skips_sop_prime() {
+    reset_world();
+    fusb302::init();
+    g_auto_txsent = true;
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    g_reg[0x40] = 0x20;
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+    push_frame(0xC0, std::uint16_t(0x500F | (2u << 6)),
+               {0xFF00A041u, 0x180005ACu, 0x00000000u, 0x00010001u, 0x11082048u});
+    fusb302::service();
+    CHECK_EQ(fusb302::emarker().valid, true);
+    g_txfifo.clear();
+    send_caps_5v3a();
+    for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+    push_frame(0xE0, std::uint16_t(0x0103 | (2u << 6)), {});
+    push_frame(0xE0, std::uint16_t(0x0106 | (2u << 6) | (1u << 9)), {});
+    for (int i = 0; i < 30; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    CHECK_EQ(fusb302::sink_hard_reset(false), true);
+    for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+    send_caps_5v3a();
+    for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(fusb302::caps().valid, true);
+    CHECK_EQ(fusb302::emarker().valid, true);
+    CHECK_EQ(fusb302::emarker().max_current_a, 5);
+    g_auto_txsent = false;
+    end_start_test();
+}
+
 void test_wake_sniff_tries_passive_rd_on_rp_line_then_falls_back_to_vconn() {
     // 1. Sleeping source with Rp on CC2 (cc2=2728 mV, BC_LVL=2, VBUS=0): tries passive Rd on CC2 (0x0A), Auto-CRC off (0x22), ENSOP1/2 on (0x67) for full 700 ms, then falls back to VCONN scan.
     reset_world();
@@ -4175,7 +4227,7 @@ void test_cable_read_listens_on_sop_prime_and_sop_pp_with_auto_crc_on() {
     fusb302::rd_for_run(true);   // an Rd of ours: the armed spoof's Auto-CRC needs one
     settle_ms(2000);
     CHECK_EQ(auto_crc(), true);
-    CHECK_EQ(int(g_reg[0x07]), 0x05);
+    CHECK_EQ(int(g_reg[0x07]), 0x01);                        // write_sw1 keeps SOP' on (0x01) without flushing RX
     g_cable.cc = 1;
     g_log.clear();
     CHECK_EQ(fusb302::read_emarker(true, pd::EmarkerMode::Vconn), true);
@@ -4185,7 +4237,7 @@ void test_cable_read_listens_on_sop_prime_and_sop_pp_with_auto_crc_on() {
     for (int i = 0; i < first_tx; i++) if (g_log[i].rfind("W 07=", 0) == 0) last_ctl1 = i;
     CHECK_EQ(last_ctl1 >= 0, true);
     CHECK_EQ(g_log[last_ctl1] == "W 07=67", true);
-    CHECK_EQ(int(g_reg[0x07]), 0x05);                        // restored: Auto-CRC on, SOP' only for the armed spoof
+    CHECK_EQ(int(g_reg[0x07]), 0x05);                        // restored via ctl1(): Auto-CRC on, SOP' only for the armed spoof
     clean_up_rd_tests();
     g_reg[0x40] = 0;
     for (unsigned i = 0; i < 40; ++i) { g_ms += 20; fusb302::poll(); }
@@ -7823,6 +7875,8 @@ int main() {
     test_released_trigger_stays_silent_through_a_source_hard_reset();
     test_attach_sniff_window_decodes_cable_before_caps_and_spoof_keeps_autocrc();
     test_reread_attach_sniffs_cable_even_after_prior_vconn_scan();
+    test_sop_prime_end_attach_sniff_does_not_flush_back_to_back_caps();
+    test_live_hard_reset_preserves_emarker_when_source_skips_sop_prime();
     test_wake_sniff_tries_passive_rd_on_rp_line_then_falls_back_to_vconn();
     test_finished_reread_stays_silent_through_a_source_hard_reset();
     test_aborted_reread_before_any_contract_stays_silent_through_a_source_hard_reset();

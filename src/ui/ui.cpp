@@ -1670,7 +1670,7 @@ Ui::LinkResetResult Ui::link_reset(bool confirmed, uint32_t now_ms, bool allow_b
     const pd::SinkStatus &sk = fusb302::sink_status();
     // An armed spoof stays out of the bare Hard Reset shortcut so PdRescan presents it via Ra + attach.
     if (!emk_spoof::active() && sk.state == pd::SinkState::Ready && !fusb302::self_powered() && !power_source::bus_powered()) {
-        held::clear_for_reset();
+        held::clear_source_for_reset();
         const bool epr = sk.epr_mode;
         if (fusb302::sink_hard_reset(false)) {
             hr_recover_.arm(now_ms, epr);

@@ -403,6 +403,7 @@ inline void status_text(const StatusIn &s, StrBufBase &out) {
 // TwinSave: Sink "Save as twin" (K2_TWIN only).
 enum class Act : std::uint8_t { Refresh, ShareCaps, ReadCable, SaveCable, SpoofAs, SavedCables, ShareCable, Identify, Details, Bench, ResetLink,
                                 ReadEpr,   // Charger, cable-limited: present the EPR identity and re-attach (Ui::present_cable)
+                                ProbeLog,  // Charger: PD query summary and per-command replies
 #if K2_TWIN
                                 TwinSave,
 #endif
@@ -435,6 +436,7 @@ constexpr sl::Id act_slot(Act a, bool more, bool share) {
     switch (a) {
     case Act::Refresh: return share ? sl::RefreshShare : sl::Refresh;
     case Act::Details: return more ? (share ? sl::CancelShare : sl::Cancel) : (share ? sl::ViewShare : sl::View);
+    case Act::ProbeLog: return share ? sl::ViewShare : sl::View;
     case Act::ShareCaps: case Act::ShareCable: return share ? sl::ShareShare : sl::Share;
     case Act::ReadCable: case Act::ReadEpr: return share ? sl::ReadShare : sl::Read;
     case Act::SaveCable: return share ? sl::SaveShare : sl::Save;
@@ -499,6 +501,7 @@ inline int place_actions(Tab t, const ActFacts &a, std::array<Item, kMaxItems> &
     case Tab::Source:
         put({Act::Details, tx::kActSpecOffers, true, ""});
         for (int i = 0; i < b.n; i++) put({Act::Bench, b.a[i].name, true, "", static_cast<int8_t>(i)});
+        put({Act::ProbeLog, tx::kActChargerLog, true, ""});
         break;
     case Tab::Cable:
         put({Act::ReadCable, tx::kReadEmarker, true, ""});

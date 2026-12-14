@@ -2638,6 +2638,7 @@ void listen_rd_on() {
     g_st.crc_on = false;
     g_st.tx_allowed = false;
     write_sw1();
+    flush_rx();
 }
 }  // namespace
 namespace detail {

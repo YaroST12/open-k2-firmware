@@ -87,15 +87,17 @@ inline constexpr int kSliceLineMaxPx = 192;     // 32 cells of font 12 (x8..200 
 inline constexpr const char *kActResetLink = K2_P("Reset & re-read");
 inline constexpr const char *kActSpecOffers = K2_P("Spec & offers");
 inline constexpr const char *kActSinkDetails = K2_P("Sink details");
-inline constexpr const char *kActionLabels[] = {kActResetLink, kActSpecOffers, kActSinkDetails, kReadEmarker};
+inline constexpr const char *kActChargerLog = K2_P("Log");
+inline constexpr const char *kActionLabels[] = {kActResetLink, kActSpecOffers, kActSinkDetails, kReadEmarker, kActChargerLog};
 static_assert(all_fit_p(kActionLabels, 8, kActionLabelMaxPx), "an Actions row label is wider than the row box");
 
 inline constexpr std::string_view kNoteResetArmed = K2_PSV("Hard Reset drops VBUS ~0.8s");
 inline constexpr std::string_view kNoteReadEpr = K2_PSV("Re-attach as 5A EPR cable");
 inline constexpr std::string_view kNoteResetCharger = K2_PSV("Reset link and read offers");
 inline constexpr std::string_view kNoteSpecOffers = K2_PSV("Full PD spec and PDO list");
+inline constexpr std::string_view kNoteChargerLog = K2_PSV("PD queries and replies");
 inline constexpr std::string_view kNoteLearnInline = K2_PSV("Best inline: K2 on a charger");   // Save as twin (user 2026-12-01)
-inline constexpr std::string_view kActionNotes[] = {kNoteResetArmed, kNoteReadEpr, kNoteResetCharger, kNoteSpecOffers, kNoteLearnInline};
+inline constexpr std::string_view kActionNotes[] = {kNoteResetArmed, kNoteReadEpr, kNoteResetCharger, kNoteSpecOffers, kNoteChargerLog, kNoteLearnInline};
 static_assert(all_fit_p(kActionNotes, 6, kActionNoteMaxPx), "an Actions row note is wider than kit::kNoteMaxPx");
 
 inline constexpr const char *kSliceTagCharger = K2_P("CHARGER");

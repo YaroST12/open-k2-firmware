@@ -603,6 +603,19 @@ void walk_survey(Ui &ui, int rot, const Scenario &sc) {
                 ui.on_button(Button::Plus, ButtonEvent::Short, g_t);
                 draw_for_a_while(ui, name, rot, sc.name);
             }
+            if (tab == 0) {
+                ui.open_place_actions(bench::Place::Charger, g_t += 50);
+                draw_for_a_while(ui, name, rot, sc.name);
+                const int log_idx = ui.connection_page().act_count() - 1;
+                for (int i = 0; i < log_idx; i++) ui.on_button(Button::Plus, ButtonEvent::Short, g_t += 50);
+                draw_for_a_while(ui, name, rot, sc.name);
+                ui.on_button(Button::Ok, ButtonEvent::Short, g_t += 50);
+                draw_for_a_while(ui, "conn-charger-log", rot, sc.name);
+                ui.on_button(Button::Plus, ButtonEvent::Short, g_t += 50);
+                draw_for_a_while(ui, "conn-charger-log-scroll", rot, sc.name);
+                ui.on_button(Button::Back, ButtonEvent::Short, g_t += 50);
+                ui.on_button(Button::Back, ButtonEvent::Short, g_t += 50);
+            }
         }
     }
     g_stub.survey = pd::Survey();

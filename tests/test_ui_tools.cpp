@@ -230,7 +230,7 @@ static void test_place_actions() {
     conn::ActFacts a;
     CHECK_EQ(place_rows(conn::Tab::Source, a) == std::string("Reset & re-read:Spec & offers,Test charger") +
                                                       (K2_PDSPEC ? ",PD Spec" : "") + ",Library" +
-                                                      (K2_PDSTRESS ? ",PD Stress" : ""),
+                                                      (K2_PDSTRESS ? ",PD Stress" : "") + ",Log",
              true);
     CHECK_EQ(place_rows(conn::Tab::Cable, a) == std::string("Reset & re-read:Read e-marker") +
                                                     (K2_LOOPPROBE ? ",Loop probe" : "") + ",Save cable,Library,Spoof as...",
