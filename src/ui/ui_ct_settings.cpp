@@ -128,6 +128,7 @@ void CtSettingsPage::enter() {
 
 void CtSettingsPage::leave() {
     if (editing_) commit();
+    if (!ctx_.ui->charger_test_busy()) ctx_.ui->charger_test_set_level(level_);
 }
 
 void CtSettingsPage::sync_stored() {

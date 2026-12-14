@@ -1811,6 +1811,11 @@ void ChargerTestSession::begin_run() {
     meta.cable_kind = static_cast<uint8_t>(run_cable_.kind); meta.cable_seq = run_cable_.seq;
     meta.guard = run_guard_;   // the Ra guard's reading when the identity was started (and whether the user went on anyway)
     options_.units = {};   // an explicit unit list serves one run; the next START uses the default order
+    if (remote_level_) {   // a remote charger-level serves one run; the next on-device run uses Settings > Test level
+        remote_level_ = false;
+        const uint8_t saved = uiprefs::stored().ct_level;
+        options_ = ct::with_level(options_, saved < ct::kLevelCount ? ct::Level(saved) : ct::Level::Medium);
+    }
     invalidate_confirmation();
     if (r == ct::Reason::None || runner_.state() == ct::State::Unsafe) {
         fusb302::set_run_owner(true);   // from the START itself, not from the next tick
@@ -1864,8 +1869,9 @@ ct::Options ChargerTestSession::plan_options() const {
     if (legacy_hidden()) for (size_t n = 0; n < o.units.n; ++n) o.selected |= hidden_unit_bit(o.units.u[n]);
     return o;
 }
-void ChargerTestSession::set_level(ct::Level l) {
+void ChargerTestSession::set_level(ct::Level l, bool remote) {
     options_ = ct::with_level(options_, l);
+    remote_level_ = remote;
     invalidate_confirmation();   // the preview's step count follows the level
 }
 void ChargerTestSession::enter() {

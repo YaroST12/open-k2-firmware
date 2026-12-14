@@ -421,9 +421,9 @@ public:
                (charger_test_.scp_sweep_on() ? 1u << 27 : 0);
     }
     // The level of the next run (charger_test::Level as a byte; false for an unknown level). Sets the deep sweeps with it.
-    bool charger_test_set_level(uint8_t level) {
+    bool charger_test_set_level(uint8_t level, bool remote = false) {
         if (level >= charger_test::kLevelCount) return false;
-        charger_test_.set_level(charger_test::Level(level));
+        charger_test_.set_level(charger_test::Level(level), remote);
         return true;
     }
     // The sweep depth of the next run (ctsweep::Depth as a byte; false for an unknown depth): Settings > Sweep depth, the remote.

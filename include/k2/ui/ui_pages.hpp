@@ -400,7 +400,7 @@ public:
     // Settings > Sweep step: the deep sweeps' step. The draft keeps it (no other row changes it); the sweep rows' point counts follow it.
     ctsweep::Depth sweep_depth() const { return options_.sweep_depth; }
     void set_sweep_depth(ctsweep::Depth d) { options_.sweep_depth = d; invalidate_confirmation(); }
-    void set_level(charger_test::Level l);   // with_level: the level and both deep sweeps; a START armed on the old plan is disarmed
+    void set_level(charger_test::Level l, bool remote = false);   // with_level: the level and both deep sweeps; a START armed on the old plan is disarmed
     // Settings > Huawei/Samsung tests changed (or first read): the draft drops FCP, SCP and AFC, or takes them back when it was the default.
     void sync_legacy();
     // The options a plan is made from: the draft, plus the hidden units an explicit unit list names (remote runs still reach them).
@@ -576,6 +576,7 @@ private:
     charger_test::Options options_ = [] { charger_test::Options o; o.sweep_depth = ctsweep::Depth::Step200; return o; }();
     uint32_t run_extra_ K2_BSS_INIT(0);          // hidden-unit algorithm bits the run in flight was planned with (not in the draft; the journal header keeps them)
     bool legacy_hidden_seen_ K2_BSS_INIT(false);   // what sync_legacy() last applied to the draft (the draft starts as shown)
+    bool remote_level_ K2_BSS_INIT(false);         // remote Cmd::ChargerLevel override: serves one run, then restores uiprefs::stored().ct_level
     charger_test::Summary summary_;
     // The Tests list's preset counts (planned_tests at the chosen depth), kept until the depth, the source list or the cable changes.
     std::array<uint8_t, 4> preset_n_ K2_BSS_ZERO;

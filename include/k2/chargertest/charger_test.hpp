@@ -681,7 +681,7 @@ Unit unit_of(const Step&);
 // The order the planner takes the algorithms in inside one unit (the plan's rows are unit-major, then in this order). A resumed run's
 // rows are put back in the plan's order from it (charger_journal.hpp), so the planner and the journal read the same table.
 inline constexpr Algorithm kPlanOrder[] = {
-    Algorithm::Pd2Fixed, Algorithm::Pd3Fixed, Algorithm::Epr, Algorithm::SprAvs, Algorithm::Pps, Algorithm::EprAvs,
+    Algorithm::Pd2Fixed, Algorithm::Pd3Fixed, Algorithm::Epr, Algorithm::Pps, Algorithm::SprAvs, Algorithm::EprAvs,
     Algorithm::Pd30Revision, Algorithm::Pd31Revision, Algorithm::Pd32Revision, Algorithm::Qc2,
     Algorithm::Qc3, Algorithm::Qc3Plus, Algorithm::Afc, Algorithm::Fcp, Algorithm::Scp,
     Algorithm::Vooc, Algorithm::SuperVooc, Algorithm::SuperVooc65, Algorithm::Ufcs, Algorithm::Vivo, Algorithm::Qc2ClassB, Algorithm::Qc3ClassB

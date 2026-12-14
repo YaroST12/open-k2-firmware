@@ -2715,12 +2715,15 @@ static void test_step_label_gallery() {
         }
         start_press(ui, 1300); press(ui, Button::Ok, 1400);
         uint32_t t = 1500;
-        // Running: stop with some rows done above the one being negotiated.
+        int avs_ticks = 0;
+        // Running: stop with some rows done above the one being negotiated (give the budgeted painter a few ticks into SprAvs).
         for (; t <= 900000 && ui.charger_test_busy(); t += 100) {
             ui.tick(t);
             const auto& steps = ui.charger_test_results().steps();
             if (ui.charger_test_stage() == 5 && steps.size() > 12 &&
-                std::count_if(steps.begin(), steps.end(), [](const ct::Step& s) { return s.verdict > ct::Verdict::Running; }) >= 8) break;
+                std::any_of(steps.begin(), steps.end(), [](const ct::Step& s) {
+                    return s.algorithm == ct::Algorithm::SprAvs && s.verdict == ct::Verdict::Running;
+                }) && ++avs_ticks >= 4) break;
         }
         CHECK_EQ(ui.charger_test_stage(), 5);
         shot("running", t, false);   // mid-run: the painter is never waited for
@@ -3204,7 +3207,9 @@ static void test_readme_frames() {
             ui.tick(t);
             const auto& steps = ui.charger_test_results().steps();
             if (ui.charger_test_stage() == 5 && steps.size() > 12 &&
-                std::count_if(steps.begin(), steps.end(), [](const ct::Step& s) { return s.verdict > ct::Verdict::Running; }) >= 8) break;
+                std::any_of(steps.begin(), steps.end(), [](const ct::Step& s) {
+                    return s.algorithm == ct::Algorithm::SprAvs && s.verdict == ct::Verdict::Running;
+                })) break;
         }
         CHECK_EQ(ui.charger_test_stage(), 5);
         shot(ui, "running", t);
@@ -8820,6 +8825,51 @@ static void test_every_results_row_opens_only_its_own_steps() {
     stub_cards_reset();   // the saved card would raise the START list warning in the tests after this one
 }
 
+// A remote charger-level override (Cmd::ChargerLevel) serves one run and restores Settings > Test level afterward so Then PD Spec
+// is not silently skipped on the next on-device Deep run; leaving CtSettingsPage without starting also resyncs the draft.
+static void test_remote_level_serves_one_run_and_settings_leave_resyncs() {
+    {
+        fixture(); g_stub.fc_answers = false;
+        g_stub.prefs.ct_level = uint8_t(ct::Level::Deep);
+        g_stub.prefs.spec_after = true;
+        Ui ui; open(ui); only_vivo_review(ui);
+        CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Light), true), true);
+        CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, unsigned(ct::Level::Light));
+        start_press(ui, 1300); press(ui, Button::Ok, 1400);
+        uint32_t t = 1500;
+        for (; t <= 600000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        for (int i = 0; i < 5; i++, t += 100) ui.tick(t);
+        // The run executed as Light (Then PD Spec skipped), while the draft immediately restored to Deep + sweeps.
+        CHECK_EQ(ui.pd_spec().status(t).chained, PdSpecSession::kChainSkipped << 1);
+        CHECK_EQ(ui.charger_test_selection() >> 28, 0xEu);
+        CHECK_EQ(ui.charger_test_selection() & (1u << 27), 1u << 27);
+        // Next on-device run uses the restored Deep draft and chains PD Spec.
+        press(ui, Button::Back, t += 100); settle(ui, t);
+        CHECK_EQ(ui.charger_test_stage(), 0);
+        custom(ui, t += 100);
+        custom_done_review(ui, t += 100);
+        start_press(ui, t += 100); press(ui, Button::Ok, t += 100);
+        for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        for (int i = 0; i < 5; i++, t += 100) ui.tick(t);
+        CHECK_EQ(ui.pd_spec().chained(), true);
+        CHECK_EQ(ui.menu() == Menu::PdSpec, true);
+    }
+    {
+        fixture();
+        g_stub.prefs.ct_level = uint8_t(ct::Level::Deep);
+        Ui ui; ui.init(0); ui.set_rotation(0, 0); ui.tick(1000);
+        ui.charger_test_set_level(g_stub.prefs.ct_level);
+        CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, unsigned(ct::Level::Deep));
+        CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Medium), true), true);
+        CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, unsigned(ct::Level::Medium));
+        CHECK_EQ(ui.push_menu(Menu::CtSettings, 1100), true);
+        settle(ui, 1100);
+        press(ui, Button::Back, 1200);
+        settle(ui, 1200);
+        CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, unsigned(ct::Level::Deep));
+    }
+}
+
 int main() {
     test_a_unit_attach_that_read_the_cable_asks_for_the_list();
     overlap_enable();
@@ -9039,5 +9089,6 @@ int main() {
     test_card_keeps_the_charger_identity();
     test_start_does_not_warn_by_list_shape_without_an_id(); test_start_reads_the_id_before_the_list_check();
     test_start_compares_within_one_cable_class(); test_start_warns_across_plain_and_five_amp_cables(); test_start_warning_worst_text();
+    test_remote_level_serves_one_run_and_settings_leave_resyncs();
     return test_report("test_ui_charger_test");
 }

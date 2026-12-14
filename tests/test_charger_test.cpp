@@ -10365,7 +10365,36 @@ static void test_cable_gated_list_is_asked_after_a_hold() {
     CHECK_EQ(rows_at(r, 7, ct::Unit::Pd) > 0, true);
     CHECK_EQ(count_reason_all(r, ct::Reason::Withdrawn), 0u);
 }
+static void test_pd_plan_order_matches_grid_display_pps_before_spr_avs() {
+    for (const auto level : {ct::Level::Light, ct::Level::Medium, ct::Level::Deep}) {
+        Fake f;
+        f.caps = level_caps();
+        ct::Runner r(f);
+        ct::Options o = ct::with_level({}, level);
+        o.units.add(ct::Unit::Pd);
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        int stage = 0;   // 0 = Pd3Fixed, 1 = Pps, 2 = SprAvs
+        unsigned fixed_n = 0, pps_n = 0, avs_n = 0;
+        for (const auto& s : r.steps()) {
+            if (ct::unit_of(s) != ct::Unit::Pd || s.hunt) continue;
+            if (s.algorithm == A::Pd3Fixed) {
+                CHECK_EQ(stage, 0);
+                ++fixed_n;
+            } else if (s.algorithm == A::Pps) {
+                CHECK_EQ(stage <= 1, true);
+                stage = 1;
+                ++pps_n;
+            } else if (s.algorithm == A::SprAvs) {
+                CHECK_EQ(stage >= 1, true);
+                stage = 2;
+                ++avs_n;
+            }
+        }
+        CHECK_EQ(fixed_n > 0 && pps_n > 0 && avs_n > 0, true);
+    }
+}
 int main() {
+    test_pd_plan_order_matches_grid_display_pps_before_spr_avs();
     test_cable_gated_list_is_asked_at_every_pd_attach(); test_cable_gated_list_not_asked_without_a_read();
     test_cable_gated_list_on_the_oneplus_lists(); test_cable_gated_read_after_the_contract_is_not_asked();
     test_cable_gated_ask_costs_about_a_second_per_attach(); test_cable_gated_ask_unanswered_or_refused_is_a_note();

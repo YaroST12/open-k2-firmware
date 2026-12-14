@@ -283,7 +283,7 @@ remote::Status Remote::charger_scp_sweep(bool on) {
 
 remote::Status Remote::charger_level(uint8_t level) {
     if (ui_.charger_test_busy()) return remote::Status::Busy;
-    if (!ui_.charger_test_set_level(level)) return remote::Status::BadArg;
+    if (!ui_.charger_test_set_level(level, true)) return remote::Status::BadArg;
     return remote::Status::Ok;
 }
 
