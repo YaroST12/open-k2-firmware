@@ -1335,6 +1335,7 @@ K2_HOT void service() {
                           g_st.rx_held.valid ||
                           g_st.hr_latched ||
                           g_st.rx_wait_on ||
+                          g_st.ra ||
                           vconn_switch_on() ||
                           g_st.bus_guard.stepped ||
                           g_st.bus_guard.streak != 0 ||

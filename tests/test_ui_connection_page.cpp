@@ -3700,8 +3700,8 @@ static void test_overview_3slice_focus_and_navigation() {
     CHECK_EQ(cp(ui).action_row(), 0);
     CHECK_EQ(int(cp(ui).item(0).act), int(conn::Act::ResetLink));
     CHECK_STR(ok_label(ui), "Reset");
-    // Row 0 is focused but has no note until armed (no explainers), so it does not open: Row 1 starts at kPlaceListY + kRowH.
-    const int div_y = kit::kPlaceListY + kit::kRowH;
+    // Row 0 (Reset & re-read on Charger) opens by kFocusExtra for its help note, so Row 1 starts at kPlaceListY + kRowH + kFocusExtra.
+    const int div_y = kit::kPlaceListY + kit::kRowH + kit::kFocusExtra;
     CHECK_EQ(g_panel[div_y * LCD_WIDTH + kOppRailThickness + 20], kRule);
     CHECK_EQ(g_panel[(div_y + 1) * LCD_WIDTH + kOppRailThickness + 20], kRule);
 
@@ -5792,6 +5792,50 @@ int main() {
         CHECK(g_lcd_pixels > before_rej);
         g_stub.caps = {};
         g_stub.contract = {};
+    }
+    // Standalone Reset & re-read with Ready contract + armed spoof presents the spoof via PdRescan instead of bare Hard Reset.
+    {
+        Ui &ui = fresh_ui();
+        uint32_t t = 25000;
+        attach_charger(ui, t);
+        g_stub.sink.state = pd::SinkState::Ready;
+        g_stub.caps_this_attach = true;
+        g_stub.self_powered = false;
+        g_stub.bus_powered = false;
+        emk_spoof::arm(emrec::builtin_cable(1), {});
+        g_stub.eekeep_user = {ctcable::Kind::Builtin, 1};
+        const int gaps0 = g_stub.gap_begins;
+        const Ui::LinkResetResult res = ui.link_reset(false, t);
+        CHECK_EQ(int(res), int(Ui::LinkResetResult::Cycled));
+        CHECK(g_stub.ra_on);
+        CHECK_EQ(g_stub.gap_begins, gaps0 + 1);
+        g_stub.eekeep_user = {};
+        emk_spoof::disarm();
+    }
+    // Every selection in Link -> Charger Actions expands its focused row with a non-empty help note.
+    for (bool limited : {false, true}) {
+        Ui &ui = fresh_ui();
+        uint32_t t = 26000;
+        attach_charger(ui, t);
+        g_stub.sink.state = pd::SinkState::Ready;
+        g_stub.caps_this_attach = true;
+        g_stub.caps.pdos[0].raw = limited ? (0x0A01912Cu | (1u << 23)) : 0x0A01912Cu;
+        ui.open_place_actions(bench::Place::Charger, t);
+        settle(ui, t);
+        const int count = cp(ui).act_count();
+        CHECK(count >= 5);
+        for (int i = 0; i < count; i++) {
+            CHECK_EQ(cp(ui).action_row(), i);
+            const int fill_px = count_px(kit::kPlaceListY, kFooterY, kOppRailThickness, kOppRailThickness + 208, kFocusFill);
+            const int note_px = count_px(kit::kPlaceListY + kit::kNoteDy, kFooterY, kOppRailThickness + kit::kTextX, kOppRailThickness + 208, kOnFocusDim);
+            CHECK(fill_px > 6500);
+            CHECK(note_px > 0);
+            if (i + 1 < count) {
+                ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
+                settle(ui, t);
+            }
+        }
+        g_stub.caps = {};
     }
     return test_report("test_ui_connection_page");
 }

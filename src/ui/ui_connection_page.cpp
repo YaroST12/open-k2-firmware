@@ -2795,7 +2795,8 @@ void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &ou
         } else {
             out.text_color = kText;
             strpack::assign_sv(out.tail, it.tag);
-            out.tail_color = kDim;   // no note until armed: the row says it (explainers go, user 2026-11-29)
+            out.tail_color = kDim;
+            if (focused && p->tab_ == conn::Tab::Source) out.note = text::conn::kNoteResetCharger;
         }
         return;
     }
@@ -2815,6 +2816,10 @@ void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &ou
     if (focused) {   // a blocked reason, else the setup a tool needs; no explainers
         if ((!it.enabled || it.caution) && it.why && it.why[0]) {
             strpack::assign_sv(out.note, it.why);
+        } else if (it.act == conn::Act::ReadEpr) {
+            out.note = text::conn::kNoteReadEpr;
+        } else if (it.act == conn::Act::Details && p->tab_ == conn::Tab::Source) {
+            out.note = text::conn::kNoteSpecOffers;
         } else if (it.act == conn::Act::Bench) {
             const bench::Acts b = bench::actions(conn::place_of(p->tab_));
             if (it.arg >= 0 && it.arg < b.n) strpack::assign_sv(out.note, bench::act_hint(b.a[it.arg]));
