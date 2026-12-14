@@ -692,7 +692,13 @@ uint32_t stack_hash(const Stack &s, const IdentLayout &l) {
 }
 
 // The Sink power row ("Neg: XW, Act: YW"): its own box, so a reading tick repaints only that row, not the slice.
-void paint_stack_power_row(const Surface &c, const Stack &s, int16_t y, uint16_t ground) {
+// When `linked_above` is true, it sits directly below the active protocol row and continues its 3 px bar + tint.
+void paint_stack_power_row(const Surface &c, const Stack &s, int16_t y, uint16_t ground, bool linked_above) {
+    static constexpr uint16_t kMarkBar[4] = {kInk2, kOk, kCaution, kError};
+    static constexpr uint16_t kMarkFill[4] = {0, kOkT, kCautionT, kErrorT};
+    const int mark = s.dim ? 0 : int(s.mark);
+    const bool tint = linked_above && mark && !s.focused;
+    const uint16_t fill = tint ? kMarkFill[mark] : ground;
     const char *kNeg = K2_P("Neg: "), *kAct = K2_P(", Act: ");
     const std::string_view neg = s.neg.view(), act = s.now.view();
     const int16_t w0 = static_cast<int16_t>(text_width(kLabelFont, kNeg));
@@ -701,26 +707,33 @@ void paint_stack_power_row(const Surface &c, const Stack &s, int16_t y, uint16_t
     const int16_t w3 = static_cast<int16_t>(text_width(kLabelFont, act));
     const int16_t ty = static_cast<int16_t>(y + 1);
     const Box hole{kStackBadgeX, ty, static_cast<int16_t>(w0 + w1 + w2 + w3), static_cast<int16_t>(kLabelFont.height)};
-    fill_except(c, {kStackRowX, y, static_cast<int16_t>(c.w - kStackRowX), kStackRowH}, &hole, 1, ground);
+    if (!linked_above) {
+        fill_except(c, {kStackRowX, y, static_cast<int16_t>(c.w - kStackRowX), kStackRowH}, &hole, 1, ground);
+    } else {
+        const int16_t bar_h = static_cast<int16_t>(kStackRowH - 1);   // y .. y + 12, leaving bottom 1 px in ground
+        const int16_t bar_end = static_cast<int16_t>(kStackBarX + kStackBarW);
+        const int16_t fill_end = tint ? kStackFillEnd : static_cast<int16_t>(c.w);
+        gfx_fill(c, kStackRowX, y, static_cast<int16_t>(kStackBarX - kStackRowX), bar_h, ground);
+        gfx_fill(c, kStackBarX, y, kStackBarW, bar_h, kMarkBar[mark]);
+        gfx_fill(c, kStackRowX, static_cast<int16_t>(y + bar_h), static_cast<int16_t>(c.w - kStackRowX), 1, ground);
+        if (tint) gfx_fill(c, kStackFillEnd, y, static_cast<int16_t>(c.w - kStackFillEnd), bar_h, ground);
+        fill_except(c, {bar_end, y, static_cast<int16_t>(fill_end - bar_end), bar_h}, &hole, 1, fill);
+    }
     const uint16_t neg_ink = (s.dim || neg == "n/a") ? kInk2 : kWatt;
     const uint16_t act_ink = s.dim ? kInk2 : kWatt;
-    gfx_text(c, kLabelFont, kStackBadgeX, ty, kNeg, kInk2, ground);
-    gfx_text(c, kLabelFont, kStackBadgeX, ty, neg, neg_ink, ground, w0);
-    gfx_text(c, kLabelFont, kStackBadgeX, ty, kAct, kInk2, ground, static_cast<int16_t>(w0 + w1));
-    gfx_text(c, kLabelFont, kStackBadgeX, ty, act, act_ink, ground, static_cast<int16_t>(w0 + w1 + w2));
+    gfx_text(c, kLabelFont, kStackBadgeX, ty, kNeg, kInk2, fill);
+    gfx_text(c, kLabelFont, kStackBadgeX, ty, neg, neg_ink, fill, w0);
+    gfx_text(c, kLabelFont, kStackBadgeX, ty, kAct, kInk2, fill, static_cast<int16_t>(w0 + w1));
+    gfx_text(c, kLabelFont, kStackBadgeX, ty, act, act_ink, fill, static_cast<int16_t>(w0 + w1 + w2));
 }
 
-void paint_stack_row(const Surface &c, const Stack &s, const StackRow &r, int16_t y, uint16_t ground) {
+void paint_stack_row(const Surface &c, const Stack &s, const StackRow &r, int16_t y, uint16_t ground, bool has_now_below) {
     static constexpr uint16_t kMarkBar[4] = {kInk2, kOk, kCaution, kError};
     static constexpr uint16_t kMarkFill[4] = {0, kOkT, kCautionT, kErrorT};
     const bool live = r.live;
     const int mark = s.dim ? 0 : int(s.mark);
-    const uint16_t fill = live && mark ? kMarkFill[mark] : ground;
-    int16_t x0 = kStackRowX;
-    if (live) {
-        gfx_fill(c, kStackRowX, y, kStackBarW, kStackRowH, kMarkBar[mark]);
-        x0 = static_cast<int16_t>(kStackRowX + kStackBarW);
-    }
+    const bool tint = live && mark && !s.focused;
+    const uint16_t fill = tint ? kMarkFill[mark] : ground;
     const std::string_view v = r.v.view();
     const std::string_view v1 = v.substr(0, r.cut), v2 = v.substr(r.cut);
     const int16_t tx = r.badge == StackRow::None ? kStackBadgeX : kStackValX;
@@ -732,7 +745,24 @@ void paint_stack_row(const Surface &c, const Stack &s, const StackRow &r, int16_
     if (r.badge != StackRow::None) holes[nh++] = {kStackBadgeX, ty, kStackBadgeW, kStackBadgeH};
     if (w1 + w2) holes[nh++] = {tx, ty, static_cast<int16_t>(w1 + w2), static_cast<int16_t>(kLabelFont.height)};   // one run
     if (ww) holes[nh++] = {static_cast<int16_t>(kStackRight - ww), ty, ww, static_cast<int16_t>(kLabelFont.height)};
-    fill_except(c, {x0, y, static_cast<int16_t>(c.w - x0), kStackRowH}, holes, nh, fill);
+    if (!live) {
+        fill_except(c, {kStackRowX, y, static_cast<int16_t>(c.w - kStackRowX), kStackRowH}, holes, nh, ground);
+    } else {
+        const int16_t top = static_cast<int16_t>(y + 1);
+        const int16_t bot = static_cast<int16_t>(y + kStackRowH - (has_now_below ? 0 : 1));
+        const int16_t bar_h = static_cast<int16_t>(bot - top);
+        const int16_t bar_end = static_cast<int16_t>(kStackBarX + kStackBarW);
+        const int16_t fill_end = tint ? kStackFillEnd : static_cast<int16_t>(c.w);
+        const int16_t edge_w = tint ? static_cast<int16_t>(c.w - kStackRowX) : static_cast<int16_t>(bar_end - kStackRowX);
+        gfx_fill(c, kStackRowX, y, edge_w, 1, ground);
+        gfx_fill(c, kStackRowX, top, static_cast<int16_t>(kStackBarX - kStackRowX), bar_h, ground);
+        gfx_fill(c, kStackBarX, top, kStackBarW, bar_h, kMarkBar[mark]);
+        if (!has_now_below) gfx_fill(c, kStackRowX, bot, edge_w, 1, ground);
+        if (tint) gfx_fill(c, kStackFillEnd, top, static_cast<int16_t>(c.w - kStackFillEnd), bar_h, ground);
+        const int16_t body_top = tint ? top : y;
+        const int16_t body_h = tint ? bar_h : kStackRowH;
+        fill_except(c, {bar_end, body_top, static_cast<int16_t>(fill_end - bar_end), body_h}, holes, nh, fill);
+    }
     if (r.badge != StackRow::None)
         badge_box(c, kStackBadgeX, ty, r.badge, r.key, s.dim, fill);
     static constexpr uint16_t kTailInk[5] = {kAmp, kWatt, kInk, kInk2, kCaution};
@@ -745,7 +775,12 @@ void paint_stack_row(const Surface &c, const Stack &s, const StackRow &r, int16_
 bool paint_stack(const Surface &c, const Stack &s, bool full, uint32_t &sig, uint32_t &now_sig, PaintBudget *bg,
                  const IdentLayout &l) {
     const uint32_t h = stack_hash(s, l);
-    const uint32_t hn = mix(mix(mix_u32(uint32_t(s.dim) | (uint32_t(uint8_t(s.now_row)) << 4) | 0x400u), s.neg.view()), s.now.view()) | 1u;
+    const bool now_linked = s.now_row > 0 && s.now_row <= s.rows && s.row[s.now_row - 1].live;
+    const uint32_t hn = mix(mix(mix_u32(uint32_t(s.dim) | (uint32_t(s.focused) << 1) | (uint32_t(s.warn) << 2) |
+                                         (uint32_t(now_linked) << 3) | (uint32_t(uint8_t(s.now_row)) << 4) |
+                                         (uint32_t(s.mark) << 12) | 0x400u),
+                                s.neg.view()),
+                            s.now.view()) | 1u;
     const bool body = full || h != sig;
     if (!body && hn == now_sig) return true;
     const bool focus_bar = s.focused && kFocusBar != 0;
@@ -756,7 +791,7 @@ bool paint_stack(const Surface &c, const Stack &s, bool full, uint32_t &sig, uin
         if (s.now_row >= 0 && s.now_row < kStackRows) {
             if (bg && !bg->admit(static_cast<int>(c.w - kStackRowX) * kStackRowH, true)) return false;
             now_sig = hn;
-            paint_stack_power_row(c, s, static_cast<int16_t>(l.y + kStackRowDy + s.now_row * kStackRowH), ground);
+            paint_stack_power_row(c, s, static_cast<int16_t>(l.y + kStackRowDy + s.now_row * kStackRowH), ground, now_linked);
             return true;
         }
         now_sig = hn;
@@ -815,8 +850,8 @@ bool paint_stack(const Surface &c, const Stack &s, bool full, uint32_t &sig, uin
     // the rows, then the ground under them
     for (int i = 0; i < kStackRows; i++) {
         const int16_t y = static_cast<int16_t>(top_y + i * kStackRowH);
-        if (i == s.now_row) paint_stack_power_row(c, s, y, ground);
-        else if (i < s.rows) paint_stack_row(c, s, s.row[i], y, ground);
+        if (i == s.now_row) paint_stack_power_row(c, s, y, ground, now_linked);
+        else if (i < s.rows) paint_stack_row(c, s, s.row[i], y, ground, now_linked && i + 1 == s.now_row);
         else gfx_fill(c, kStackRowX, y, static_cast<int16_t>(c.w - kStackRowX), kStackRowH, ground);
     }
     const int16_t rows_end = static_cast<int16_t>(top_y + kStackRows * kStackRowH);

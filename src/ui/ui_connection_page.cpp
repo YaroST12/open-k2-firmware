@@ -1154,9 +1154,10 @@ struct TabData {
     bool in_use = false;    // possibly inline: the line is live and a device behind the K2 may be using it
     bool replug = false;    // the hand-back left the far sink on Type-C current: the Sink slice hints a replug
     fastcharge::Protocol fc;
-    int32_t vbus_mv = -1;   // the fast VBUS reading in 100 mV steps (what the Type-C row shows), -1 unknown
-    int32_t ibus_ma = -1;   // debounced |IBUS| magnitude (50 mA < 1 A, 100 mA >= 1 A), -1 unknown
-    uint32_t live_mw = 0;   // vbus_mv * ibus_ma / 1000 when both are known
+    int32_t vbus_mv = -1;       // the fast VBUS reading in 100 mV steps (what the Type-C row shows), -1 unknown
+    int32_t live_vbus_mv = -1;  // Settings-smoothed display VBUS (ctx_.pm, >= 1000 mV), -1 unknown
+    int32_t ibus_ma = -1;       // Settings-smoothed |IBUS| magnitude (ctx_.pm), -1 unknown
+    uint32_t live_mw = 0;       // Settings-smoothed display power (ctx_.pm) when VBUS >= 1000 mV
     uint32_t vooc = 0;      // the Sink tab's raw VOOC note (ConnectionPage::vooc_), 0 = no live session
     bool iq_ok = false;     // fusb302::interrogate_status() belongs to the current session
     // The shown data belongs to a session that ended: the charger detached, the cable was read before the last CC detach, the
@@ -2652,21 +2653,21 @@ void put_device_name(StrBufBase &out, const pd::Identity &id) {
 #endif
     const bool live_inline = f.inline_sink || d.in_use || (d.vbus_mv > pd::kVSafe5MaxMv && !d.k2_sink);
     if (live_inline) {
-        if (d.vbus_mv >= 1000 && d.live_mw >= 500u) {
+        if (d.live_vbus_mv >= 1000 && d.live_mw >= 500u) {
             put_w_hero(sl.head, d.live_mw);
-            put_va(sl.line, static_cast<uint32_t>(d.vbus_mv), static_cast<uint32_t>(d.ibus_ma));
-            kit::id_line_put(sl.line, (verdict == pd::PdVerdict::None && d.vbus_mv <= pd::kVSafe5MaxMv)
+            put_va(sl.line, static_cast<uint32_t>(d.live_vbus_mv), static_cast<uint32_t>(d.ibus_ma));
+            kit::id_line_put(sl.line, (verdict == pd::PdVerdict::None && d.live_vbus_mv <= pd::kVSafe5MaxMv)
                                          ? " \xC2\xB7 no PD seen"
                                          : " \xC2\xB7 PD missed");
             return;
         }
-        sl.dim = (d.vbus_mv < 1000);
+        sl.dim = (d.live_vbus_mv < 1000);
         sl.head.put(K2_P("Missed PD"));
-        if (d.vbus_mv >= 1000 && d.ibus_ma >= 0) {
-            put_va(sl.line, static_cast<uint32_t>(d.vbus_mv), static_cast<uint32_t>(d.ibus_ma));
+        if (d.live_vbus_mv >= 1000 && d.ibus_ma >= 0) {
+            put_va(sl.line, static_cast<uint32_t>(d.live_vbus_mv), static_cast<uint32_t>(d.ibus_ma));
             kit::id_line_put(sl.line, " \xC2\xB7 0W live");
-        } else if (d.vbus_mv >= 1000) {
-            put_v(sl.line, static_cast<uint32_t>(d.vbus_mv));
+        } else if (d.live_vbus_mv >= 1000) {
+            put_v(sl.line, static_cast<uint32_t>(d.live_vbus_mv));
             sl.line.put_char('V');
         }
         return;
@@ -2800,8 +2801,8 @@ void put_device_name(StrBufBase &out, const pd::Identity &id) {
     if (d.k2_sink) {
         sl.head.put("K2");
         sl.add("SELF", Ident::Solid);
-        if (d.vbus_mv >= 1000 && d.ibus_ma >= 0) {
-            put_va(sl.line, static_cast<uint32_t>(d.vbus_mv), static_cast<uint32_t>(d.ibus_ma));
+        if (d.live_vbus_mv >= 1000 && d.ibus_ma >= 0) {
+            put_va(sl.line, static_cast<uint32_t>(d.live_vbus_mv), static_cast<uint32_t>(d.ibus_ma));
             StrBuf<16> ws;
             put_w_hero(ws, d.live_mw);
             StrBuf<20> seg;
@@ -2812,10 +2813,10 @@ void put_device_name(StrBufBase &out, const pd::Identity &id) {
     }
     const bool live_inline = f.inline_sink || d.in_use || (d.vbus_mv > pd::kVSafe5MaxMv && !d.k2_sink);
     if (live_inline) {
-        if (d.vbus_mv >= 1000 && d.ibus_ma >= 0) {
+        if (d.live_vbus_mv >= 1000 && d.ibus_ma >= 0) {
             put_w_hero(sl.head, d.live_mw);
-            put_va(sl.line, static_cast<uint32_t>(d.vbus_mv), static_cast<uint32_t>(d.ibus_ma));
-            kit::id_line_put(sl.line, (verdict == pd::PdVerdict::None && d.vbus_mv <= pd::kVSafe5MaxMv)
+            put_va(sl.line, static_cast<uint32_t>(d.live_vbus_mv), static_cast<uint32_t>(d.ibus_ma));
+            kit::id_line_put(sl.line, (verdict == pd::PdVerdict::None && d.live_vbus_mv <= pd::kVSafe5MaxMv)
                                          ? " \xC2\xB7 no PD"
                                          : " \xC2\xB7 live draw");
             if (d.replug) sl.line2.put(text::conn::kReplugFastL);   // a hint, never an alert: no TX, no band
@@ -2823,8 +2824,8 @@ void put_device_name(StrBufBase &out, const pd::Identity &id) {
         }
         sl.head.put(K2_P("In use"));
         if (d.replug) sl.line2.put(text::conn::kReplugFastL);
-        if (d.vbus_mv >= 1000) {
-            put_v(sl.line, static_cast<uint32_t>(d.vbus_mv));
+        if (d.live_vbus_mv >= 1000) {
+            put_v(sl.line, static_cast<uint32_t>(d.live_vbus_mv));
             sl.line.put_char('V');
         } else if (verdict == pd::PdVerdict::None) {
             sl.line.put(conn::no_pd_line(conn::Tab::Sink, none_why));
@@ -2865,9 +2866,14 @@ void ConnectionPage::fill_tab_data(void *tab_data, const MatchResult &r, const p
     d.fc = static_cast<fastcharge::Protocol>(fc_);
     d.in_use = link.inline_mode();
     d.replug = ctx_.ui->replug_hint();
+    const bool pm_live = ctx_.pm_online && ctx_.pm.vbus_mv >= 1000;
     d.vbus_mv = vbus_;
-    d.ibus_ma = ibus_;
-    d.live_mw = (vbus_ >= 1000 && ibus_ >= 0) ? (static_cast<uint32_t>(vbus_) * static_cast<uint32_t>(ibus_) / 1000u) : 0u;
+    d.live_vbus_mv = pm_live ? ctx_.pm.vbus_mv : -1;
+    d.ibus_ma = ctx_.pm_online ? static_cast<int32_t>(power::magnitude(ctx_.pm.current_ma)) : -1;
+    d.live_mw = pm_live
+        ? (ctx_.pm.power_mw != 0 ? power::magnitude(ctx_.pm.power_mw)
+                                 : power::magnitude(power::mw(ctx_.pm.vbus_mv, ctx_.pm.current_ma)))
+        : 0u;
     d.vooc = vooc_;
     d.iq_ok = iq_have_ && iq_session_ == fusb302::session() && fusb302::interrogate_status().phase != pd::IqPhase::Idle;
     d.stale_cable = cable_stale_shown(link);
@@ -3222,9 +3228,9 @@ void ConnectionPage::update(uint32_t now_ms) {
         if (ul_h_.commit(uk, now_ms) == uk) ul_ = ul;
     }
     vbus_ = static_cast<int32_t>(vbus_h_.commit(uint32_t(typec_vbus_mv(ctx_.pm_online, ctx_.vbus_fast_mv)), now_ms));
-    {   // the no-PD Draw row reads the raw current taken when the quantized one commits: steady digits, no jitter
-        const auto ib = static_cast<int32_t>(ibus_h_.commit(uint32_t(typec_ibus_ma(ctx_.pm_online, ctx_.pm_avg.current_ma)), now_ms));
-        if (ib != ibus_) draw_ma_ = ctx_.pm_avg.current_ma;
+    {   // the no-PD Draw row reads the Settings-smoothed display current taken when the quantized one commits: steady digits, no jitter
+        const auto ib = static_cast<int32_t>(ibus_h_.commit(uint32_t(typec_ibus_ma(ctx_.pm_online, ctx_.pm.current_ma)), now_ms));
+        if (ib != ibus_) draw_ma_ = ctx_.pm.current_ma;
         ibus_ = ib;
     }
     if (!ctx_.vooc.seen) vooc_ = 0;   // a session end clears the note at once

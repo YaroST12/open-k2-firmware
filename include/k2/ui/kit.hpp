@@ -497,16 +497,19 @@ void ident_dash(const Surface &c, int16_t dy);
 // The tag line (the overline left, chips right-aligned before the drill lane), a left column (the hero in font 24, a dim
 // foot line), a 1 px rule, then up to kStackRows rows of font 12: a filled kind badge, the value (volts in kVolt, then
 // the tail), the watts right-aligned and dim; optionally one right-column power row (`now_row`, painted via `now_sig` as
-// "Neg: XW, Act: YW"). The active row carries the compat mark (Stack::mark): a 5 px bar in kOk / kCaution / kError with
-// the matching tint fill, or a grey kInk2 bar and no tint when undecided or stale.
+// "Neg: XW, Act: YW"). The active row carries the compat mark (Stack::mark): a 3 px bar in kOk / kCaution / kError (inset
+// 1 px from the rule, extending across `now_row` when directly below it) with the matching tint fill on unfocused slices,
+// or a grey kInk2 bar and no tint when undecided or stale.
 // The caller sorts the rows; a list longer than the slots ends in a "+N more" row (offers::stack_window).
 constexpr int16_t kStackRuleX = 66;                       // the divider; the hero column is x 8..65
 constexpr int16_t kStackColW = kStackRuleX - 8 - 1;       // hero / foot text width
-constexpr int16_t kStackRowX = kStackRuleX + 1;           // a row's left edge: the active row's bar, then its fill
-constexpr int16_t kStackBarW = 5;                        // the verdict bar (user 2026-12-01: 5 px), then 1 px clear
-constexpr int16_t kStackBadgeX = kStackRowX + kStackBarW + 1, kStackBadgeW = kBadgeW, kStackBadgeH = kBadgeH;
+constexpr int16_t kStackRowX = kStackRuleX + 1;           // a row's left edge: 1 px ground, then bar
+constexpr int16_t kStackBarX = kStackRowX + 1;            // 1 px clear of kRule so the bar does not fuse into the divider
+constexpr int16_t kStackBarW = 3;                         // streamlined 3 px verdict bar (matches kFocusBar), 2 px before badge
+constexpr int16_t kStackBadgeX = kStackBarX + kStackBarW + 2, kStackBadgeW = kBadgeW, kStackBadgeH = kBadgeH;
 constexpr int16_t kStackValX = kStackBadgeX + kStackBadgeW + 3;
 constexpr int16_t kStackRight = 205;                      // the watts' right edge
+constexpr int16_t kStackFillEnd = kStackRight + 1;        // active tint stops cleanly inside the content right edge
 constexpr int16_t kStackRowDy = 19, kStackRowH = 14;      // the first row under the tag line; the row pitch
 constexpr int kStackRows = 4;
 constexpr int16_t kStackFootDy = 61;

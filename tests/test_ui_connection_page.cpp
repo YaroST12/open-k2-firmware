@@ -5465,7 +5465,7 @@ static void test_overview_stack_pins_live_row_and_repaints_now_alone() {
     ui.open_place(bench::Place::Cable, t += 100);   // the Charger slice unfocused
     settle(ui, t);
     CHECK_EQ(cp(ui).overview_mode(), true);
-    const int x0 = kOppRailThickness, bar_x = x0 + kit::kStackRowX;
+    const int x0 = kOppRailThickness, bar_x = x0 + kit::kStackBarX;
     auto bar_rows = [&](int row) {
         const int y = 2 + kit::kStackRowDy + row * kit::kStackRowH + kit::kStackRowH / 2;
         return g_panel[y * LCD_WIDTH + bar_x] == kOk && g_panel[y * LCD_WIDTH + bar_x + kit::kStackBarW] == kOkT;   // no sink caps, mismatch clear
@@ -6030,19 +6030,62 @@ int main() {
         CHECK_EQ(count_px(160 + 47, 160 + 59, x0 + 8, x0 + kit::kStackRuleX, kWatt), 0);
         // No "Requested" chip on Sink tag line (to the right of "SINK" tag before drill chevron).
         CHECK_EQ(count_px(160 + 4, 160 + 18, x0 + 40, x0 + kit::kStackChipEnd, kInk2), 0);
+        // Focused Charger slice keeps kFocusFill on its active row and uses a 3 px bar at kStackBarX (1 px clear of kRule);
+        // while contract.ready == false, live_mark is Neutral (kInk2 bar, no verdict tint).
+        {
+            const int cy = 2 + kit::kStackRowDy + kit::kStackRowH / 2;
+            CHECK_EQ(g_panel[cy * LCD_WIDTH + x0 + kit::kStackRowX], kFocusFill);
+            CHECK_EQ(g_panel[cy * LCD_WIDTH + x0 + kit::kStackBarX], kInk2);
+            CHECK_EQ(g_panel[cy * LCD_WIDTH + x0 + kit::kStackBarX + kit::kStackBarW], kFocusFill);
+        }
         // Negotiated row (row 0 of Sink) has no right-side wattage (x = 175..205 clear of kInk2), and row 1 is Neg/Act.
         CHECK_EQ(count_px(160 + kit::kStackRowDy, 160 + kit::kStackRowDy + kit::kStackRowH, x0 + 175, x0 + kit::kStackRight, kInk2), 0);
         CHECK(count_px(160 + kit::kStackRowDy + kit::kStackRowH, 160 + kit::kStackRowDy + 2 * kit::kStackRowH, x0 + kit::kStackBadgeX, x0 + kit::kStackRight, kWatt) > 0);
+        // Unfocused Sink's live row and Neg/Act row below it share the 3 px Neutral bar (kInk2, no tint while ready == false).
+        {
+            const int y_live = 160 + kit::kStackRowDy + kit::kStackRowH / 2;
+            const int y_now = 160 + kit::kStackRowDy + kit::kStackRowH + kit::kStackRowH / 2;
+            CHECK_EQ(g_panel[y_live * LCD_WIDTH + x0 + kit::kStackRowX], kBg);
+            CHECK_EQ(g_panel[y_live * LCD_WIDTH + x0 + kit::kStackBarX], kInk2);
+            CHECK_EQ(g_panel[y_live * LCD_WIDTH + x0 + kit::kStackBarX + kit::kStackBarW], kBg);
+            CHECK_EQ(g_panel[y_now * LCD_WIDTH + x0 + kit::kStackBarX], kInk2);
+            CHECK_EQ(g_panel[y_now * LCD_WIDTH + x0 + kit::kStackBarX + kit::kStackBarW], kBg);
+        }
         // Row 2 has no "Request only" text when np == 0.
         CHECK_EQ(stack_row_ink(2, 2), 0);
-        // Updating live power repaints only the power row + rail, not the whole slice.
-        const unsigned before_px = g_lcd_pixels;
-        g_stub.pm.current_ma = 1000;
-        g_stub.pm.power_mw = 9000;
-        for (int i = 0; i < 4; i++) ui.tick(t += 100);
-        settle(ui, t);
-        CHECK(g_lcd_pixels - before_px > 0);
-        CHECK(g_lcd_pixels - before_px < 208u * 79u);
+        // Updating live power follows power::read_display() (Settings > Smoothing) on the very next tick (no 1000 ms
+        // hold or pm_avg lag) and repaints only the power row + rail, not the whole slice.
+        {
+            const uint32_t before_row_hash = [&] {
+                uint32_t h = 2166136261u;
+                for (int y = 160 + kit::kStackRowDy + kit::kStackRowH; y < 160 + kit::kStackRowDy + 2 * kit::kStackRowH; y++)
+                    for (int x = x0 + kit::kStackBadgeX; x < x0 + kit::kStackRight; x++)
+                        h = (h ^ g_panel[y * LCD_WIDTH + x]) * 16777619u;
+                return h;
+            }();
+            const unsigned before_px = g_lcd_pixels;
+            // pm_avg stays at 18W while display smoothing (pm_display) jumps to 9W; 1 tick updates Act immediately.
+            g_stub.pm_display_set = true;
+            g_stub.pm_display = g_stub.pm;
+            g_stub.pm_display.current_ma = 1000;
+            g_stub.pm_display.power_mw = 9000;
+            ui.tick(t += 100);
+            while (ui.painting()) ui.tick(t += 2);
+            CHECK(g_lcd_pixels - before_px > 0);
+            CHECK(g_lcd_pixels - before_px < 208u * 79u);
+            const uint32_t after_row_hash = [&] {
+                uint32_t h = 2166136261u;
+                for (int y = 160 + kit::kStackRowDy + kit::kStackRowH; y < 160 + kit::kStackRowDy + 2 * kit::kStackRowH; y++)
+                    for (int x = x0 + kit::kStackBadgeX; x < x0 + kit::kStackRight; x++)
+                        h = (h ^ g_panel[y * LCD_WIDTH + x]) * 16777619u;
+                return h;
+            }();
+            CHECK(after_row_hash != before_row_hash);
+            g_stub.pm_display_set = false;
+            g_stub.pm.current_ma = 1000;
+            g_stub.pm.power_mw = 9000;
+            settle(ui, t);
+        }
         // With Sink_Capabilities known (3 distinct-current PDOs: 15V 2.5A, 9V 3A live, 5V 1.5A),
         // Neg/Act inserts at row 2 directly beneath live row 1, pushing 5V 1.5A to row 3.
         g_stub.contract.ready = true;
@@ -6054,10 +6097,41 @@ int main() {
         CHECK(count_px(160 + kit::kStackRowDy + 2 * kit::kStackRowH, 160 + kit::kStackRowDy + 3 * kit::kStackRowH, x0 + kit::kStackBadgeX, x0 + kit::kStackRight, kWatt) > 0);
         CHECK_EQ(count_px(160 + kit::kStackRowDy + kit::kStackRowH, 160 + kit::kStackRowDy + 2 * kit::kStackRowH, x0 + 175, x0 + kit::kStackRight, kInk2), 0);
         CHECK(stack_row_ink(2, 3) > 0);   // 5V 1.5A row shifts below Neg/Act
+        {
+            const int cy = 2 + kit::kStackRowDy + kit::kStackRowH / 2;
+            CHECK_EQ(g_panel[cy * LCD_WIDTH + x0 + kit::kStackBarX], kCaution);
+            CHECK_EQ(g_panel[cy * LCD_WIDTH + x0 + kit::kStackBarX + kit::kStackBarW], kFocusFill);
+            CHECK_EQ(count_px(2 + kit::kStackRowDy, 2 + kit::kStackRowDy + kit::kStackRowH, x0 + kit::kStackRowX, x0 + 208, kCautionT), 0);
+            const int y_live = 160 + kit::kStackRowDy + kit::kStackRowH + kit::kStackRowH / 2;
+            const int y_now = 160 + kit::kStackRowDy + 2 * kit::kStackRowH + kit::kStackRowH / 2;
+            CHECK_EQ(g_panel[y_live * LCD_WIDTH + x0 + kit::kStackRowX], kBg);
+            CHECK_EQ(g_panel[y_live * LCD_WIDTH + x0 + kit::kStackBarX], kCaution);
+            CHECK_EQ(g_panel[y_live * LCD_WIDTH + x0 + kit::kStackBarX + kit::kStackBarW], kCautionT);
+            CHECK_EQ(g_panel[y_live * LCD_WIDTH + x0 + kit::kStackFillEnd], kBg);
+            CHECK_EQ(g_panel[y_now * LCD_WIDTH + x0 + kit::kStackBarX], kCaution);
+            CHECK_EQ(g_panel[y_now * LCD_WIDTH + x0 + kit::kStackBarX + kit::kStackBarW], kCautionT);
+            CHECK_EQ(g_panel[y_now * LCD_WIDTH + x0 + kit::kStackFillEnd], kBg);
+        }
         dump_panel("k2_link_lighten_portrait");
         ui.set_rotation(1, t += 100);
         settle(ui, t);
         dump_panel("k2_link_lighten_landscape");
+        // Also capture Sink slice focused (portrait & landscape) to inspect focused Neg/Act highlight.
+        ui.set_rotation(0, t += 100);
+        ui.open_place(bench::Place::Device, t += 100);
+        settle(ui, t);
+        {
+            const int y_live = 160 + kit::kStackRowDy + kit::kStackRowH + kit::kStackRowH / 2;
+            const int y_now = 160 + kit::kStackRowDy + 2 * kit::kStackRowH + kit::kStackRowH / 2;
+            CHECK_EQ(g_panel[y_live * LCD_WIDTH + x0 + kit::kStackBarX], kCaution);
+            CHECK_EQ(g_panel[y_live * LCD_WIDTH + x0 + kit::kStackBarX + kit::kStackBarW], kFocusFill);
+            CHECK_EQ(g_panel[y_now * LCD_WIDTH + x0 + kit::kStackBarX], kCaution);
+            CHECK_EQ(g_panel[y_now * LCD_WIDTH + x0 + kit::kStackBarX + kit::kStackBarW], kFocusFill);
+        }
+        dump_panel("k2_link_sink_focused_portrait");
+        ui.set_rotation(1, t += 100);
+        settle(ui, t);
+        dump_panel("k2_link_sink_focused_landscape");
         ui.set_rotation(0, t += 100);
         settle(ui, t);
 #ifdef K2_TRUNC_LOG
