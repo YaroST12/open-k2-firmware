@@ -354,7 +354,10 @@ void test_cells_paint_plain_words() {
     run(u2, 4000);
     trunc::set_text_hook(nullptr);
     CHECK_EQ(g_text.find("Fixed steps") != std::string::npos, true);       // Running: the family cell
-    for (const char ch : g_text) CHECK_EQ(uint8_t(ch) < 0x80, true);
+    for (std::size_t i = 0; i < g_text.size(); ++i) {
+        if (i + 1 < g_text.size() && uint8_t(g_text[i]) == 0xCE && uint8_t(g_text[i + 1]) == 0x94) { ++i; continue; }   // UTF-8 Δ
+        CHECK_EQ(uint8_t(g_text[i]) < 0x80, true);
+    }
     int lit = 0;                                                           // the last glyphs of "Fixed steps" (9th..11th) stayed on the panel
     for (int y = 20; y < 36; y++)
         for (int x = 6 + 8 * 8; x < 6 + 11 * 8; x++) lit += g_panel[y * LCD_WIDTH + x] != 0;
@@ -844,6 +847,98 @@ void test_list_warning_stage() {
     CHECK_EQ(ui.pd_spec().active(), false);
 }
 
+// Verify Engine::live() + enriched Running UI (target chip, phase/limit, bounds, HeroTail, live grid) and Results (4-col P/N/F/S, summary, where-toast).
+void test_enriched_running_and_results() {
+    for (uint8_t rot : {uint8_t{0}, uint8_t{3}}) {
+        fixture(); g_now = 1000; stub_cards_reset();
+        g_stub.accept_requests = true;
+        g_stub.caps.num_pdos = 5;
+        // PDO 5: PPS 3.3-21 V 3.0 A (APDO raw: (0x3 << 30) | (210 << 17) | (33 << 8) | 60)
+        g_stub.caps.pdos[4] = pd::decode_pdo((3u << 30) | (210u << 17) | (33u << 8) | 60u);
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        ui.set_rotation(rot, g_now);
+        ui.pd_spec().set_cable(sc::kPickOff);
+        PdSpecPage &p = open(ui);
+        CHECK_EQ(int(ui.pd_spec().start(1u << int(sc::Family::Pps), g_now)), int(sc::StartResult::Ok));
+        // Advance past CapsWait (1000 ms) into Pps family Entry/Sweep
+        run(ui, 1600);
+        CHECK_EQ(int(p.stage()), int(Stage::Running));
+        const sc::Engine *e = ui.pd_spec().engine();
+        CHECK_COND(e != nullptr && e->running());
+        const sc::Engine::Live lv = e->live();
+        CHECK_COND(lv.phase != sc::Engine::PhaseKind::None);
+        CHECK_EQ(lv.target_mv > 0, true);
+        CHECK_EQ(lv.band_hi > lv.band_lo, true);
+        // Advance into the PPS pass steps and inspect painted text + HeroTail
+        for (int i = 0; i < 200 && e->running() && (e->live().phase == sc::Engine::PhaseKind::Setup || e->live().phase == sc::Engine::PhaseKind::Probe); ++i)
+            run(ui, 100);
+        g_stub.pm.vbus_mv = static_cast<int32_t>(e->live().target_mv) + 23;
+        p.invalidate();
+        g_text.clear();
+        trunc::set_text_hook(on_text);
+        run(ui, 300);
+        trunc::set_text_hook(nullptr);
+        CHECK_EQ(g_text.find("PPS and AVS") != std::string::npos, true);
+        CHECK_EQ(g_text.find("3A max") != std::string::npos, true);
+        settle(ui);
+        dump("running_pps", rot);
+
+        // Stop and verify Results enrichment: 4-col P/N/F/S, summary line, and OK toast with put_where on Unverified / Fail
+        press(ui, Button::Back);
+        for (int i = 0; i < 200 && ui.pd_spec().active(); i++) run(ui, 200);
+        settle(ui);
+        CHECK_EQ(int(p.stage()), int(Stage::Results));
+        // Seed an AcceptTime fail with PDO 1 -> 4 and an Unverified PpsSettle cell to test 4-col + where-toast
+        auto &acc = const_cast<sc::Agg &>(e->agg(sc::Check::AcceptTime));
+        acc = {}; acc.n = 12; acc.fails = 2; acc.worst = 22000; acc.hi = 17000; acc.a = 1; acc.b = 4; acc.skip = sc::Skip::None;
+        auto &ps = const_cast<sc::Agg &>(e->agg(sc::Check::PpsSettle));
+        ps = {}; ps.n = 10; ps.worst = 19000; ps.hi = 25000; ps.a = 5 | (1 << 4); ps.b = 90; ps.skip = sc::Skip::None;
+        // Re-open Results via enter() so count() recomputes tally_note_ and res_sig_, capturing full painted text
+        ui.goto_page(uint8_t(Page::Lines), g_now);
+        g_text.clear();
+        trunc::set_text_hook(on_text);
+        PdSpecPage &p2 = open(ui);
+        settle(ui);
+        trunc::set_text_hook(nullptr);
+        CHECK_EQ(p2.tally_note() > 0, true);
+        CHECK_EQ(g_text.find("FAIL") != std::string::npos, true);
+        CHECK_EQ(g_text.find("N") != std::string::npos, true);
+        dump("results_rich", rot);
+
+        // Navigate to AcceptTime (CAPS = Claim + 5 checks -> index 6) and press OK: toast should name PDO 1 to 4
+        while (p2.result_selected() < 6) press(ui, Button::Plus);
+        press(ui, Button::Ok);
+        CHECK_EQ(ui.context().toast.active(g_now), true);
+        CHECK_EQ(std::string(ui.context().toast.view()).find("PDO 1 to 4") != std::string::npos, true);
+    }
+    // 20-char summary ("STOP  1000pt  100:00") + "  EPR" (5 chars) must omit "EPR" rather than truncating past 24 chars
+    {
+        fixture();
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        ui.pd_spec().set_cable(sc::kPickEpr);
+        open(ui);
+        CHECK_EQ(int(ui.pd_spec().start(1u << int(sc::Family::Pps), g_now)), int(sc::StartResult::Ok));
+        for (int i = 0; i < 40 && !(ui.pd_spec().engine() && ui.pd_spec().engine()->running()); ++i) run(ui, 100);
+        const sc::Engine *e = ui.pd_spec().engine();
+        CHECK_COND(e != nullptr && e->running());
+        g_now += 6000000u;
+        run(ui, 200);
+        if (ui.pd_spec().active()) press(ui, Button::Back);
+        for (int i = 0; i < 200 && ui.pd_spec().active(); i++) run(ui, 200);
+        const_cast<sc::Agg &>(e->agg(sc::Check::PpsPsRdy)).fails = 500;
+        ui.goto_page(uint8_t(Page::Lines), g_now);
+        g_text.clear();
+        trunc::set_text_hook(on_text);
+        PdSpecPage &p2 = open(ui);
+        settle(ui);
+        trunc::set_text_hook(nullptr);
+        CHECK_EQ(int(p2.stage()), int(Stage::Results));
+        CHECK_EQ(g_text.find("pt  100:") != std::string::npos, true);
+        CHECK_EQ(g_text.find("100:00  EPR") == std::string::npos, true);
+    }
+    stub_cards_reset();
+}
+
 // The warning in four rotations (K2_DUMP): the alert band, the two lines and the two choices.
 void test_dump_list_warning() {
     if (!std::getenv("K2_DUMP")) return;
@@ -862,6 +957,7 @@ int main() {
     test_chained_save_goes_to_the_charger_tests_card();
     test_dump_renders();
     test_cells_paint_plain_words();
+    test_enriched_running_and_results();
     test_tools_entry();
     test_opens_on_review();
     test_arm_and_window();

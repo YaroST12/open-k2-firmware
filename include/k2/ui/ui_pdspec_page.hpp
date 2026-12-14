@@ -53,6 +53,7 @@ public:
     bool armed() const { return confirm_until_ != 0; }
     int result_selected() const { return res_sel_; }
     unsigned tally(int i) const { return tally_[static_cast<std::size_t>(i)]; }   // pass, fail, skip
+    unsigned tally_note() const { return tally_note_; }                            // unverified + caps notes
     const specsec::ClaimSum& claim() const { return claim_; }                      // the revision claim (the line and the Claim row)
     // The rows as the ResultGrid gets them (the tests read them the same way).
     void result_row(int index, kit::ResultRowSpec &out);
@@ -67,10 +68,10 @@ private:
     void say(const char *text, uint16_t color);
     void compose_footer(uint32_t now_ms);
     bool start_run();
-    void count();                                  // the pass / fail / skip counters of the engine's result
+    void count();                                  // the pass / fail / skip / note counters of the engine's result
     specsec::Cell cell_at(int i) const;            // the cell of kToolOrder[i] (pending without an engine)
     unsigned fails_at(int i) const;                // its true fail count (the cell's saturates at 255)
-    void track();                                  // Running: the item's min / max
+    void running_row(int index, kit::ResultRowSpec &out);   // Running's bottom-right live check + tally rows
 
     [[gnu::noinline]] void paint_review(uint32_t now_ms);
     [[gnu::noinline]] void paint_waiting(uint32_t now_ms);
@@ -98,16 +99,18 @@ private:
     uint32_t confirm_until_ = 0;
     uint32_t hero_ms_ = 0;               // the last VBUS repaint (4 Hz)
     uint16_t hero_color_ = 0;
+    uint32_t hero_sig_ = 0;
+    bool hero_fine_ = false;
     bool foot_shown_ = false;            // a Caution / Error footer is on screen (its end repaints the stage)
     uint32_t clock_s_ = 0xFFFFFFFF;      // Running: the elapsed second last painted
-    int res_sel_ = 0;                    // Results: the grid's row; Detail: the open check
+    int res_sel_ = 0;                    // Results: the grid's row
     std::array<uint16_t, 3> tally_{};    // pass, fail, skip
+    uint16_t tally_note_ = 0;            // unverified + caps notes
+    uint32_t res_secs_ = 0;              // Results: elapsed seconds
+    uint32_t lad_key_ = 0;               // Running: ladder scale key
     specsec::ClaimSum claim_{};          // count(): the claim over the Caps cells
-    uint16_t claim_sig_ = 0xFFFF;        // the claim line on screen (code, from, missed)
+    uint32_t res_sig_ = 0;               // Results: summary line signature
     uint8_t res_stop_ = 0;               // pdspec::Stop of the result on show
-    // Running: the item in flight and what VBUS did in it.
-    uint8_t item_fam_ = 0xFF, item_no_ = 0xFF;
-    int32_t vmin_ = 0, vmax_ = 0;
 
     StrBuf<28> note_;                    // a refusal for a moment
     uint16_t note_color_ = 0;
@@ -117,6 +120,7 @@ private:
     Elem foot_;
 
     StrBuf<24> row_text_;                // a grid row's value text (valid until the next callback)
+    std::array<char[8], 4> run_txt_{};   // Running: live tally cell labels ("12P", "0F", "60S", "2N")
 
     uint16_t last_no_ = 0;               // "Last result": the card number (0 = no card has a section: no row)
     uint32_t last_gen_ = 0;              // the card generation last_no_ was read at
@@ -125,10 +129,12 @@ private:
     StrBuf<32> last_name_;               // that card's title
 
     Field hero_;                         // the 4 Hz VBUS hero (per-digit redraw)
-    std::array<uint32_t, 8> sig_{};      // Review 0..2, Waiting 0..2, Running 0..7, Detail 0..3
+    kit::HeroTail hero_tail_;            // Running: 24 px mV tail on PPS / AVS steps
+    std::array<uint32_t, 8> sig_{};      // Review 0..2, Waiting 0..2, Running 0..7
     kit::ActionCell action_;
     kit::ProgressBar prog_;
     kit::ResultGrid grid_;
+    kit::Ladder ladder_;
 };
 
 }  // namespace k2

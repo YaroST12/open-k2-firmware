@@ -1926,4 +1926,129 @@ void Engine::poll(std::uint32_t now) {
     }
 }
 
+Engine::Live Engine::live() const {
+    Live out;
+    if (!running_) return out;
+    const auto clamp_u16 = [](std::int32_t v) { return static_cast<std::uint16_t>(v < 0 ? 0 : v > 0xFFFF ? 0xFFFF : v); };
+    const auto set_5v = [&] {
+        out.kind = Point::Kind::Fixed;
+        out.pos = 1;
+        out.target_mv = 5000;
+        out.band_lo = clamp_u16(band_lo(5000));
+        out.band_hi = clamp_u16(band_hi(5000));
+        out.band_centred = true;
+    };
+    const auto fill_limit = [&](std::uint8_t pos, std::uint16_t mv) {
+        if (!pos) return;
+        const pd::SourceCaps& c = env_->caps();
+        const pd::SourceCaps* el = env_->epr_list();
+        const bool ok = pos <= c.num_pdos || (pos == L_.epr_ka && ka_pdo_.max_mv) || (el && pos <= el->num_pdos);
+        if (!ok) return;
+        const pd::Pdo& d = pdo(pos);
+        if (d.type == pd::PdoType::Avs && ((d.raw >> 28) & 3u) == 1u) out.limit_w = static_cast<std::uint16_t>((d.max_mw + 500u) / 1000u);
+        else if (d.type == pd::PdoType::Pps || d.type == pd::PdoType::Avs) out.limit_ma = pd::current_limit_ma(d, mv ? mv : d.max_mv);
+        else out.limit_ma = d.max_ma;
+    };
+    if (ph_ == Ph::GetCaps || ph_ == Ph::Sce || ph_ == Ph::Epr || ph_ == Ph::Revision || ph_ == Ph::CapsWait) {
+        out.phase = PhaseKind::Setup;
+        set_5v();
+        fill_limit(1, 5000);
+        return out;
+    }
+    if (ph_ == Ph::Restore || ph_ == Ph::Finishing) {
+        out.phase = PhaseKind::Restore;
+        set_5v();
+        fill_limit(1, 5000);
+        return out;
+    }
+    if (ph_ == Ph::Recover) {
+        out.phase = PhaseKind::Reset;
+        set_5v();
+        out.kind = (fam_ == Family::HardReset || fam_ == Family::Detach) ? Point::Kind::Reset : Point::Kind::Fixed;
+        fill_limit(1, 5000);
+        return out;
+    }
+    if (fam_ == Family::HardReset || fam_ == Family::Detach) {
+        out.kind = Point::Kind::Reset;
+        if (ph_ == Ph::ResetWatch) {
+            out.phase = PhaseKind::Reset;
+            if (!track_.times().up_seen) {
+                out.target_mv = 0;
+                out.band_lo = 0;
+                out.band_hi = pd::spec::kVSafe0VMaxMv;
+            } else {
+                out.target_mv = 5000;
+                out.band_lo = clamp_u16(band_lo(5000));
+                out.band_hi = clamp_u16(band_hi(5000));
+                out.band_centred = true;
+            }
+            return out;
+        }
+        if (ph_ == Ph::DetachGap) {
+            out.phase = PhaseKind::Detach;
+            out.target_mv = 0;
+            out.band_lo = 0;
+            out.band_hi = pd::spec::kVSafe0VMaxMv;
+            return out;
+        }
+        out.phase = PhaseKind::Setup;
+        out.pos = tgt_pos_ ? tgt_pos_ : 1;
+        out.target_mv = clamp_u16(level_mv(out.pos, tgt_mv_));
+        out.band_lo = clamp_u16(band_lo(out.target_mv));
+        out.band_hi = clamp_u16(band_hi(out.target_mv));
+        out.band_centred = true;
+        fill_limit(out.pos, out.target_mv);
+        return out;
+    }
+    if (!tgt_pos_) return out;
+    out.pos = tgt_pos_;
+    const pd::SourceCaps& c = env_->caps();
+    const pd::SourceCaps* el = env_->epr_list();
+    const bool valid_pos = out.pos <= c.num_pdos || (out.pos == L_.epr_ka && ka_pdo_.max_mv) || (el && out.pos <= el->num_pdos);
+    if (!valid_pos) return out;
+    const pd::Pdo& d = pdo(out.pos);
+    out.kind = d.type == pd::PdoType::Fixed ? Point::Kind::Fixed : d.type == pd::PdoType::Avs ? Point::Kind::Avs : Point::Kind::Pps;
+    out.target_mv = clamp_u16(level_mv(out.pos, tgt_mv_));
+    out.band_lo = clamp_u16(band_lo(out.target_mv));
+    out.band_hi = clamp_u16(band_hi(out.target_mv));
+    out.band_centred = true;
+    fill_limit(out.pos, out.target_mv);
+    if (fam_ == Family::PpsKeepAlive || fam_ == Family::EprKeepAlive) {
+        out.phase = ph_ == Ph::KaWait ? PhaseKind::KeepAlive : PhaseKind::Setup;
+        out.judged = ph_ == Ph::KaWait;
+        return out;
+    }
+    if (fam_ == Family::Transitions) {
+        const bool meas = ph_ == Ph::Measure || ph_ == Ph::Frozen || ph_ == Ph::LiveBand;
+        out.phase = meas ? PhaseKind::Measure : PhaseKind::Setup;
+        out.from_pos = cur_.from;
+        out.from_mv = clamp_u16(from_mv_);
+        out.judged = ph_ == Ph::LiveBand;
+        return out;
+    }
+    // Family::Pps (PPS / AVS / EPR AVS sweeps and probes)
+    if (pr_ != Pr::None || ph_ == Ph::Probe) {
+        out.phase = PhaseKind::Probe;
+        out.cls = static_cast<std::uint8_t>(pr_);
+        out.judged = ph_ == Ph::Probe && pb_ && pb_->v.judge;
+        return out;
+    }
+    out.cls = cls_;
+    if (w_ < L_.n_prog) {
+        out.lo_mv = clamp_u16(prog().lo);
+        out.hi_mv = clamp_u16(prog().hi);
+    }
+    out.pps_down = dir_ < 0;
+    if (ph_ == Ph::Hold) {
+        out.phase = PhaseKind::Hold;
+        out.judged = true;
+    } else if (ph_ == Ph::Measure || ph_ == Ph::Frozen) {
+        out.phase = PhaseKind::Measure;
+        out.from_mv = clamp_u16(from_mv_);
+    } else {
+        out.phase = PhaseKind::Setup;
+    }
+    return out;
+}
+
 }  // namespace k2::pdspec

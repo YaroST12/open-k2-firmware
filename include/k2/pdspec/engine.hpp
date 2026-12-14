@@ -445,6 +445,26 @@ public:
         return {d.type == pd::PdoType::Fixed ? Point::Kind::Fixed : d.type == pd::PdoType::Avs ? Point::Kind::Avs : Point::Kind::Pps,
                 tgt_pos_, static_cast<std::uint16_t>(level_mv(tgt_pos_, tgt_mv_))};
     }
+    enum class PhaseKind : std::uint8_t { None, Setup, Measure, Hold, KeepAlive, Reset, Detach, Restore, Probe };
+    struct Live {
+        Point::Kind kind = Point::Kind::None;
+        PhaseKind phase = PhaseKind::None;
+        std::uint8_t pos = 0;
+        std::uint8_t cls = 0;         // pass class 0..3 (3 = slam), or probe_stage() 1..5 when phase == Probe
+        std::uint8_t from_pos = 0;    // Transitions: starting PDO position
+        std::uint16_t from_mv = 0;
+        std::uint16_t target_mv = 0;
+        std::uint16_t lo_mv = 0;      // programmable window lo / hi (for sweep %)
+        std::uint16_t hi_mv = 0;
+        std::uint16_t band_lo = 0;    // pass window (band_hi < band_lo when none)
+        std::uint16_t band_hi = 0;
+        std::uint16_t limit_ma = 0;   // PDO current limit (mA)
+        std::uint16_t limit_w = 0;    // EPR AVS PDP (W)
+        bool band_centred = false;
+        bool judged = false;
+        bool pps_down = false;
+    };
+    Live live() const;
 
 private:
     enum class Ph : std::uint8_t {
