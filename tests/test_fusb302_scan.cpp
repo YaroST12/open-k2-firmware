@@ -66,6 +66,7 @@ std::uint8_t g_vconn_fault_st1;
 bool g_collide_tx;
 std::uint8_t g_st1_extra;
 int g_crc_chk_clear_reads;   // the next N STATUS0 reads show CRC_CHK clear (the frame is still arriving), then it is set
+std::deque<bool> g_crc_chk_script;   // per STATUS0 read, first: CRC_CHK set (true) or clear; then the knobs below
 bool g_crc_chk_off;   // STATUS0 CRC_CHK reads clear (a frame still arriving, or one with a bad CRC); otherwise set (the frame in the FIFO is whole)
 // The source's answer to an SOP frame (a PD message from transmit()) when the chip raises no TXSENT: its GoodCRC with the
 // sent MessageID lands in the RX FIFO (hardware 2026-11-12, Get_Source_Cap_Extended), or `lead` lands there instead.
@@ -354,7 +355,10 @@ bool read(Bus, std::uint8_t, std::uint8_t reg, std::span<std::uint8_t> out) {
     }
     log("R " + hex(reg));
     for (auto& b : out) b = g_reg[reg];
-    if (reg == 0x40 && g_crc_chk_clear_reads > 0) --g_crc_chk_clear_reads;
+    if (reg == 0x40 && !g_crc_chk_script.empty()) {
+        if (g_crc_chk_script.front()) out[0] |= 0x10;
+        g_crc_chk_script.pop_front();
+    } else if (reg == 0x40 && g_crc_chk_clear_reads > 0) --g_crc_chk_clear_reads;
     else if (reg == 0x40 && !g_crc_chk_off) out[0] |= 0x10;   // CRC_CHK
     if (reg == 0x3E && !g_ia_script.empty()) { out[0] = g_ia_script.front(); g_ia_script.pop_front(); }
     if (reg == 0x3E && g_auto_txsent) g_reg[0x3E] = 0;   // clear-on-read
@@ -435,6 +439,7 @@ void reset_world() {
     g_st1_extra = 0;
     g_crc_chk_off = false;
     g_crc_chk_clear_reads = 0;
+    g_crc_chk_script.clear();
     k2::fusb302::detail::g_st.rx_crc_bad = k2::fusb302::detail::g_st.rx_aged = 0;   // the log lines are one per power of two
     k2::fusb302::detail::g_st.rx_wait_on = false;
     k2::fusb302::detail::g_st.cc_open = false;                  // a detach gap an earlier test left open (a boot never has one)
@@ -1756,6 +1761,34 @@ void test_sop_prime_end_attach_sniff_does_not_flush_back_to_back_caps() {
 }
 
 void attach_for_start();
+
+// NOVOO timing with the caps still arriving when the SOP' ACK turns Auto-CRC on: the chip GoodCRCs it at its end, so it is answered
+// (hardware 2026-12-14 on 63268994: no Hard Reset), not dropped as backlog, and no retry comes.
+void test_caps_still_arriving_at_the_sniff_end_is_answered() {
+    reset_world();
+    fusb302::init();
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    g_reg[0x40] = 0x20;
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+    fusb302::service();
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0u);
+    g_txfifo.clear();
+    g_log.clear();
+    g_usb.clear();
+    const std::uint32_t caps0 = fusb302::caps_count();
+    push_frame(0xC0, std::uint16_t(0x500F | (2u << 6)),
+               {0xFF00A041u, 0x180005ACu, 0x00000000u, 0x00010001u, 0x11082048u});
+    send_caps_5v3a();
+    g_phy.pending = false;                                   // it ends after the flip: the chip acked it, the source sends no retry
+    g_crc_chk_script = {true, false};                        // SOP' ACK whole; at the flip the caps still arrive, whole by the next look
+    for (int i = 0; i < 5; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(fusb302::emarker().valid, true);
+    CHECK_EQ(usb_has("caps during the attach sniff had no GoodCRC"), false);
+    CHECK_EQ(fusb302::caps_count() - caps0, 1u);
+    CHECK_EQ(request_on_the_wire(), true);
+    CHECK_EQ(g_phy.sent, 0);
+    end_start_test();
+}
 
 // The caps of a sniffed attach (the ordinary 1000 ms window, no forced sniff) got no GoodCRC: answered, the Request met the source's
 // PHY retry and the source sent a Hard Reset ~35 ms later (Baseus 140W, 2026-12-15: Link "Reset & re-read" 3 of 3). The copy is dropped
@@ -8093,6 +8126,7 @@ int main() {
     test_reread_attach_on_a_dark_line_answers_only_the_caps_retry();
     test_run_start_attach_answers_only_the_caps_retry();
     test_run_start_drops_a_queued_unacked_retry_too();
+    test_caps_still_arriving_at_the_sniff_end_is_answered();
     test_live_hard_reset_preserves_emarker_when_source_skips_sop_prime();
     test_reread_attach_on_passive_dark_line_sniffs_sop_prime_before_caps();
     test_wake_sniff_tries_passive_rd_on_rp_line_then_falls_back_to_vconn();
