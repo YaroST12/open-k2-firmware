@@ -25,11 +25,12 @@ inline constexpr const char *kCrossed = K2_P("CC CROSSED"),          *kCrossedL 
 inline constexpr const char *kFlip = K2_P("FLIP A CABLE?"),          *kFlipL = K2_P("Charger waits, no answer");
 inline constexpr const char *kAsleep = K2_P("Source asleep"),        *kAsleepL = K2_P("Refresh or a test wakes it");
 inline constexpr const char *kWaiting = K2_P("Charger waiting"),     *kWaitingL = kOffersNoneL;
-inline constexpr const char *kDualRole = K2_P("Dual-role port"),     *kDualRoleL = K2_P("Toggles Rp. A phone alone?");
+inline constexpr const char *kDualRole = K2_P("Dual-role port"),     *kDualRoleL = K2_P("Actions: Read as charger");
 inline constexpr const char *kNoCharger = K2_P("No charger"),        *kNoChargerL = K2_P("Use either port");
 // Sink tab
 inline constexpr const char *kDevInUse = K2_P("Device in use"),      *kDevInUseL = K2_P("Ask to identify device");
 inline constexpr const char *kDualRoleSinkL = K2_P("Ask to identify device");
+inline constexpr const char *kDualRoleSinkHint = K2_P("Ask to read sink caps");
 inline constexpr const char *kNoDevice = K2_P("No sink");
 // After the hand-back's Hard Reset the far sink made no Request (k2/core/handback.hpp): only a replug lets it ask.
 inline constexpr const char *kReplugFastL = K2_P("Replug for fast charge");
@@ -54,7 +55,7 @@ inline constexpr const char *kBandWords[] = {kOffersNone, kCableNone, kLineInUse
                                              kNoDevice, kCableNotRead, kChipSilent, kNoChip, kNoCable, kNoCableRead};
 static_assert(all_fit_p(kBandWords, 12, kBandWordPx), "a Who's attached band word is wider than the band");
 inline constexpr const char *kLines[] = {kOffersNoneL, kCableNoneL, kLineInUseL, kCrossedL, kFlipL, kAsleepL, kWaitingL, kDualRoleL, kNoChargerL,
-                                         kDevInUseL, kDualRoleSinkL, kNoDevDirectL, kNoDevViaL, kNoDevL, kReplugToRead, kReplugFastL, kCableResetL,
+                                         kDevInUseL, kDualRoleSinkL, kDualRoleSinkHint, kNoDevDirectL, kNoDevViaL, kNoDevL, kReplugToRead, kReplugFastL, kCableResetL,
                                          kChipSilentL, kNoChipL, kNoCableL, kNoCableReadL, kVconnOcpL, kChipHotL};
 static_assert(all_fit_p(kLines, 8, kLinePx), "a Who's attached line is wider than 26 cells");
 
@@ -105,5 +106,7 @@ inline constexpr const char *kSliceTagCable = K2_P("CABLE");
 inline constexpr const char *kSliceTagSink = "SINK";
 inline constexpr const char *kSliceBottleneck = K2_P("Bottleneck: caps link");
 static_assert(fits_px_p(6, kSliceBottleneck, kSliceLineMaxPx), "an Overview slice line is wider than 32 cells");
+static_assert(fits_px_p(6, kDualRoleL, kSliceLineMaxPx) && fits_px_p(6, kDualRoleSinkHint, kSliceLineMaxPx),
+              "a DRP Overview slice line is wider than 32 cells");
 
 }  // namespace k2::text::conn

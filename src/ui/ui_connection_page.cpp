@@ -563,6 +563,7 @@ void ConnectionPage::build_items() {
     // A device alone on the K2 (a dual-role phone): offer the active Identify there too (the driver presents Rd)
     a.alone = pd::identify_alone(a.inline_sink, ctx_.pm_online, ctx_.pm_online ? ctx_.vbus_fast_mv : -1,
                                  fusb302::caps_this_attach(), link.wait_kind());
+    a.drp_source = fusb302::source_is_drp();
     a.caps_valid = held::shown_caps().valid;
     a.cable_valid = held::cable_em().valid;
     a.cable_limited = rdintent::link_cable_limited(held::shown_caps(), claim_w());
@@ -1004,7 +1005,7 @@ void ConnectionPage::sense(uint32_t now_ms) {
         guard_t_ = now_ms;
         guard_primed_ = true;
     }
-    held::poll(now_ms, link.inline_mode());
+    if (!fusb302::identify_alone_active()) held::poll(now_ms, link.inline_mode());
     if (survey::state().ran() && survey::state().got() > 0) held::mark_charger_probed();
     conn::Facts raw_f;
     conn::sense_passive(raw_f, ctx_, link, guard_);
@@ -1543,10 +1544,10 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
     const bool id_cur = fusb302::identify_current();
     const pd::ExtInfo &id_ext = fusb302::identify_ext();
 
-    // Manufacturer_Info (MIDB): from inline interrogation, live ext, or standalone Identify snapshot.
+    // Manufacturer_Info (MIDB): from inline interrogation, standalone Identify snapshot, or live ext.
     const pd::ManufacturerInfo &mfr = (iq_ok && iq.mfr.valid) ? iq.mfr
-                                    : ext.mfr.valid ? ext.mfr
-                                    : id_cur ? id_ext.mfr : ext.mfr;
+                                    : (id_cur && id_ext.mfr.valid) ? id_ext.mfr
+                                    : ext.mfr;
     if (mfr.valid && (iq_ok || id_cur || mfr.name[0])) put_mfr_row(R, "Mfr", mfr);
 
     // PD Revision (RMDO): from inline interrogation or Identify.
@@ -1621,11 +1622,11 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
 
     // Battery_Status (BSDO) + Battery_Capabilities (BCDB): live SoC % + state, and design / full / health.
     const pd::BatteryCaps &bat = (iq_ok && iq.battery.valid) ? iq.battery
-                               : ext.battery.valid ? ext.battery
-                               : id_cur ? id_ext.battery : ext.battery;
+                               : (id_cur && id_ext.battery.valid) ? id_ext.battery
+                               : ext.battery;
     const pd::BatteryStatus &bst = (iq_ok && iq.battery_status.valid) ? iq.battery_status
-                                 : ext.battery_status.valid ? ext.battery_status
-                                 : id_cur ? id_ext.battery_status : ext.battery_status;
+                                 : (id_cur && id_ext.battery_status.valid) ? id_ext.battery_status
+                                 : ext.battery_status;
     if (bst.valid && !bst.invalid_ref) {
         if (!bst.present) {
             R.add("Batt", kFaint).put(K2_P("not present"));
@@ -1676,14 +1677,14 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
 
     // Battery Manufacturer_Info (MIDB target 1).
     const pd::ManufacturerInfo &batt_mfr = (iq_ok && iq.batt_mfr.valid) ? iq.batt_mfr
-                                         : ext.batt_mfr.valid ? ext.batt_mfr
-                                         : id_cur ? id_ext.batt_mfr : ext.batt_mfr;
+                                         : (id_cur && id_ext.batt_mfr.valid) ? id_ext.batt_mfr
+                                         : ext.batt_mfr;
     if (batt_mfr.valid && (batt_mfr.name[0] || batt_mfr.vid || batt_mfr.pid)) put_mfr_row(R, K2_P("Batt mfr"), batt_mfr);
 
     // Status (SDB): internal temperature, thermal state, faults, and present power input.
     const pd::Status &st = (iq_ok && iq.status.valid) ? iq.status
-                         : ext.status.valid ? ext.status
-                         : id_cur ? id_ext.status : ext.status;
+                         : (id_cur && id_ext.status.valid) ? id_ext.status
+                         : ext.status;
     if (st.valid && (st.internal_temp_c || st.temp_status || st.present_input || st.event_flags)) {
         const bool otp_ts = st.temp_status == 3;
         const uint16_t col = (otp_ts || (st.event_flags & 0x0E) != 0) ? kError : st.temp_status == 2 ? kCaution : kText;
@@ -1702,11 +1703,13 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
         if (!sv.view().empty()) R.add(K2_P("Status"), col).put(sv.view());
     }
 
-    // SVIDs (from inline interrogation or sniffed sink_vdm).
+    // SVIDs (from inline interrogation, sniffed sink_vdm, or Identify snapshot).
     const std::uint16_t *svids = nullptr;
     unsigned n_svids = 0;
+    const std::span<const std::uint16_t> id_sv = id_cur ? fusb302::identify_svids() : std::span<const std::uint16_t>{};
     if (iq_ok && iq.num_svids > 0) { svids = iq.svids.data(); n_svids = iq.num_svids; }
     else if (fusb302::sink_vdm().num_svids > 0) { svids = fusb302::sink_vdm().svids.data(); n_svids = fusb302::sink_vdm().num_svids; }
+    else if (!id_sv.empty()) { svids = id_sv.data(); n_svids = static_cast<unsigned>(id_sv.size()); }
     else if (id_cur && fusb302::vdm().num_svids > 0) { svids = fusb302::vdm().svids.data(); n_svids = fusb302::vdm().num_svids; }
     if (n_svids > 0) {
         put_svid_list(R.add(K2_P("SVIDs"), kDim), svids, n_svids);
@@ -2833,9 +2836,11 @@ void put_device_name(StrBufBase &out, const pd::Identity &id) {
         return;
     }
     sl.dim = true;
-    if (f.wait == raguard::WaitKind::DualRolePort) {
+    const bool drp_src = f.charger && (fusb302::source_is_drp() ||
+                                       (d.caps && d.caps->valid && d.caps->num_pdos && pd::id_pdo_drp(d.caps->pdos[0].raw)));
+    if (f.wait == raguard::WaitKind::DualRolePort || drp_src) {
         sl.head.put(K2_P("Dual-role"));
-        sl.line.put(K2_P("Phone or tablet on port?"));
+        sl.line.put(text::conn::kDualRoleSinkHint);
     } else {
         sl.head.put(K2_P("No sink"));
     }

@@ -370,7 +370,8 @@ K2_HOT UiAction Ui::tick(uint32_t now_ms) {
     if (link_.take_new_source()) {
         fusb302::new_source();
         // the held offers and a maybe-swapped cable belong to the last session; a run's closing re-attach (2 s) keeps the offers
-        held::attach_edge(link_.cable_swapped(), ct_seen_ms_ != 0 && uint32_t(now_ms - ct_seen_ms_) < 2000);
+        if (!fusb302::identify_alone_active())
+            held::attach_edge(link_.cable_swapped(), ct_seen_ms_ != 0 && uint32_t(now_ms - ct_seen_ms_) < 2000);
     }
     if (fusb302::cable_seq() != cable_seq_seen_) {   // the source's own SOP' exchange was decoded
         cable_seq_seen_ = fusb302::cable_seq();

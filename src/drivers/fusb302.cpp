@@ -668,8 +668,9 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
             K2LOG("[PD] caps during the attach sniff had no GoodCRC: dropped, waiting for the resend\n");
             return;
         }
-        // Source_Capabilities from another attach: the Identify result was that partner's, not this one's.
-        if (g_st.ident_session != 0 && g_st.session.id() != g_st.ident_session) {
+        // Source_Capabilities from another attach: the Identify result was that partner's, not this one's,
+        // unless ident_alone_hold intentionally keeps a standalone DRP's Sink readout across a Charger wake.
+        if (!g_st.ident_alone_hold && g_st.ident_session != 0 && g_st.session.id() != g_st.ident_session) {
             g_st.ident_result_valid = false;
             g_st.ident_alone_hold = false;
         }
@@ -771,7 +772,7 @@ K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std:
             const pd::SinkState st = sink().status().state;
             const bool sink_idle = st == pd::SinkState::Idle || (hold && st == pd::SinkState::Failed);
             // After an alone-Identify handed the line back, a late caps message must not re-hold a contract (and the Rd).
-            if (!g_st.ident_alone_hold &&
+            if ((!g_st.ident_alone_hold || g_st.reread_owns_rd || g_st.reread_made_contract) &&
                 pd::acked_caps_need_request(g_st.caps_acked, downstream_now(), g_st.active_cc, g_st.legacy_only, sink_idle, g_st.prep.active(),
                                             requested_now)) {
                 const pd::Err e = sink().answer_5v({1, 0, hold ? pd::kSelfHoldMa : std::uint16_t(0)}, now);

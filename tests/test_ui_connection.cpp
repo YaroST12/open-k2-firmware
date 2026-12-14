@@ -789,26 +789,41 @@ static void test_place_actions() {
     CHECK_STR(it[std::size_t(save_i + 2)].tag, "load");
     a.inline_sink = false;
 
-    // Sink (Device): 0 = Reset & re-read, 1 = Sink details, 2 = Ask device (Act::Identify), 3.. = Device bench actions.
+    // Sink (Device): standalone omits ResetLink -> 0 = Ask device (Act::Identify), 1 = Sink details, 2.. = Twin / Device bench actions.
+    n = place_actions(Tab::Sink, a, it);
+    CHECK(n >= 2);
+    CHECK_EQ(int(it[0].act), int(Act::Identify));
+    CHECK_STR(it[0].label, "Ask device");
+    CHECK_EQ(it[0].enabled, true);
+    CHECK_EQ(int(it[1].act), int(Act::Details));
+    CHECK_STR(it[1].label, "Sink details");
+    a.pd_none = true;
+    place_actions(Tab::Sink, a, it);
+    CHECK_EQ(it[0].enabled, false);
+    CHECK_STR(it[0].why, kWhyNoPd);
+    a.alone = true;
+    place_actions(Tab::Sink, a, it);
+    CHECK_EQ(it[0].enabled, true);
+    a.alone = false; a.attached = false; a.drp_source = true;
+    place_actions(Tab::Sink, a, it);
+    CHECK_EQ(it[0].enabled, false);   // pd_none still blocks when not alone
+    a.pd_none = false;
+    place_actions(Tab::Sink, a, it);
+    CHECK_EQ(it[0].enabled, true);    // drp_source keeps Ask device enabled
+    a.drp_source = false;
+    place_actions(Tab::Sink, a, it);
+    CHECK_EQ(it[0].enabled, false);
+    CHECK_STR(it[0].why, "No device seen");
+
+    // Inline Sink keeps ResetLink at row 0, Sink details at row 1, Ask device at row 2.
+    a.inline_sink = true; a.attached = true;
     n = place_actions(Tab::Sink, a, it);
     CHECK(n >= 3);
     CHECK_EQ(int(it[0].act), int(Act::ResetLink));
     CHECK_EQ(int(it[1].act), int(Act::Details));
-    CHECK_STR(it[1].label, "Sink details");
     CHECK_EQ(int(it[2].act), int(Act::Identify));
-    CHECK_STR(it[2].label, "Ask device");
     CHECK_EQ(it[2].enabled, true);
-    a.pd_none = true;
-    place_actions(Tab::Sink, a, it);
-    CHECK_EQ(it[2].enabled, false);
-    CHECK_STR(it[2].why, kWhyNoPd);
-    a.alone = true;
-    place_actions(Tab::Sink, a, it);
-    CHECK_EQ(it[2].enabled, true);
-    a.alone = false; a.attached = false;
-    place_actions(Tab::Sink, a, it);
-    CHECK_EQ(it[2].enabled, false);
-    CHECK_STR(it[2].why, "No device seen");
+    a.inline_sink = false;
 
     // A blocked row carries a lower-case tail word (the blocked-row rule), an enabled one none
     a = ActFacts{};
@@ -823,8 +838,8 @@ static void test_place_actions() {
         s.attached = seen; s.pd_none = seen;
         place_actions(Tab::Sink, s, it);
         const char *want = seen ? "no PD" : "no sink";
-        CHECK_EQ(it[2].enabled, false);
-        CHECK_STR(it[2].tag, want);                                           // Ask device
+        CHECK_EQ(it[0].enabled, false);
+        CHECK_STR(it[0].tag, want);                                           // Ask device
 #if K2_TWIN
         for (int i = 0; i < kMaxItems; i++)
             if (it[std::size_t(i)].act == Act::TwinSave) { CHECK_EQ(it[std::size_t(i)].enabled, false); CHECK_STR(it[std::size_t(i)].tag, "no sink"); }   // a charger alone is no device to save
@@ -972,8 +987,8 @@ static void test_wake_candidate() {
     f = bank; f.cross = raguard::CrossKind::Crossed; CHECK_EQ(wake_candidate(f), false);   // two parties on the lines
     f = bank; f.cross = raguard::CrossKind::Hint;    CHECK_EQ(wake_candidate(f), false);
     f = bank; f.wait = raguard::WaitKind::ChargerWaiting; CHECK_EQ(wake_candidate(f), true);    // Rp at standby level, VBUS off (Xiaomi idle)
-    f = bank; f.wait = raguard::WaitKind::DualRolePort;   CHECK_EQ(wake_candidate(f), true);    // the bank idles as a DRP: our Rd makes it source
-    f.inline_sink = true;                                 CHECK_EQ(wake_candidate(f), false);   // ... but never with a sink inline
+    f = bank; f.wait = raguard::WaitKind::DualRolePort;   CHECK_EQ(wake_candidate(f), false);   // DRP is NOT auto-woken (phones stay off OTG; explicit Reset & re-read wakes it)
+    f.inline_sink = true;                                 CHECK_EQ(wake_candidate(f), false);
     f = bank; f.open_cc_mv = 2950;  CHECK_EQ(wake_candidate(f), true);            // the standby signature is one more case, not required
 }
 

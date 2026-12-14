@@ -147,6 +147,8 @@ bool own_rd();
 // toggling Rp/Rd every ~100 ms. The driver needs it for the alone-Identify decision (pd::identify_alone).
 void set_wait_kind(raguard::WaitKind kind);
 raguard::WaitKind wait_kind();
+// True when the current/recent partner advertised Dual-Role Power (toggled as DualRolePort or PDO1 bit 29).
+bool source_is_drp();
 // True when Source_Capabilities arrived in the current attach session (a source announced itself this attach).
 bool caps_this_attach();
 // A sink sits behind the K2: the inline latch, or another sink's Request on the wire in this attach (the fast proof, before the
@@ -457,10 +459,12 @@ pd::BusyWhy busy_why();
 bool identify_start(bool confirmed = false);
 void identify_abort();
 bool identify_busy();      // an Identify is in flight: running, or an alone-Identify still waiting for its Ready contract
+bool identify_alone_active();   // an alone-Identify owns Rd / waits / holds its session caps (never capture into held Charger)
 const pd::IdStatus& identify_status();
 bool identify_current();   // the latest Identify's answers are this partner's (after an alone-Identify's release too, until the port is really gone)
 const pd::Identity& identify_identity();   // the identity the latest Identify collected (kept for the release window)
 const pd::ExtInfo& identify_ext();         // the extended info (battery, mfr, rev) the latest Identify collected (kept for the release window)
+std::span<const std::uint16_t> identify_svids();   // the SVIDs the latest Identify collected
 
 // Inline interrogation (k2/pd/pd_interrogate.hpp): the one exception to "an inline K2 never transmits", for learning a device
 // twin. A Hard Reset when no fresh contract was sniffed, the device asked as its source/DFP (Discover Identity, Get_Sink_Cap,

@@ -404,6 +404,8 @@ struct State {
     std::uint32_t sink_traced{};   // trace_sink(): packed last sink state sent to the black box (bit 31 set; 0 = untraced)
     pd::Identity ident_identity{};
     pd::ExtInfo ident_ext{};
+    std::array<std::uint16_t, pd::kMaxSvids> ident_svids{};
+    std::uint8_t ident_num_svids = 0;
     // The pure transmit-side state machines, placement-constructed on first use (their constructors must not run at boot);
     // last in State, hottest first: only their addresses are taken, and each start stays below 4 KB.
     // The Rd seek (k2/pd/pd_rdseek.hpp): the line was picked by a scan that had no Rd on any line, so our later Rd on it may be on the

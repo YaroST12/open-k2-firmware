@@ -1776,7 +1776,7 @@ bool Ui::wake_source() {
     const bool dark = ctx_.pm_online && ctx_.vbus_fast_mv >= 0 && ctx_.vbus_fast_mv < raguard::kVbusAttachedMv;
     if (dark && fusb302::sink_status().state != pd::SinkState::Ready && auto_read_block() == pd::SvWhy::None &&
         fusb302::reread_start(pd::kRereadGetCap)) {
-        survey::on_link_reset();   // let the attach's auto-read survey query ID/SVIDs/Modes/CapsExt/Mfr/Epr/SinkCap
+        survey::on_link_reset();   // let the attach's auto-read survey query ID/SVIDs/Modes/CapsExt/Mfr/Epr
         return true;
     }
     return rescan_source();

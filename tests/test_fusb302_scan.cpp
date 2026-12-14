@@ -5559,8 +5559,9 @@ void test_alone_phone_identify_starts_while_still_attached() {
     CHECK_EQ(fusb302::active_cc() != 0, true);
     fusb302::set_wait_kind(raguard::WaitKind::DualRolePort);
     g_log.clear(); g_usb.clear(); g_usb_fmt.clear();
-    CHECK_EQ(fusb302::identify_start(false), true);      // alone with the line still attached (a stale CC): asks for the contract, then waits
-    CHECK_EQ(usb_has("Request PDO 1"), true);
+    CHECK_EQ(fusb302::identify_start(false), true);      // alone with the line still attached (a stale CC): presents Rd, then waits
+    CHECK_EQ(usb_has("waiting for a Ready contract"), true);
+    CHECK_EQ(usb_has("Request PDO 1"), false);
     CHECK_EQ(usb_has("TX type 15"), false);              // the first VDM still waits for Ready
     end_alone_case();
 }
@@ -5693,10 +5694,10 @@ void test_alone_identify_on_a_stale_cc_requests_pdo1_and_waits() {
     for (int i = 0; i < 15; i++) { g_ms += 20; fusb302::sink_vbus(0); fusb302::poll(); }   // 300 ms: still attached
     fusb302::set_wait_kind(raguard::WaitKind::DualRolePort);
     g_log.clear(); g_usb.clear(); g_txfifo.clear();
-    CHECK_EQ(fusb302::identify_start(false), true);       // alone with the line still attached (a stale CC)
-    CHECK_EQ(usb_has("Request PDO 1 err=1"), true);       // the ask is refused NoCaps (nothing bound this attach)...
-    CHECK_EQ(request_on_the_wire(), false);               // ...so no Request frame goes on the wire
-    CHECK_EQ(usb_has("TX type 15"), false);               // ... but the first VDM still waits for Ready
+    CHECK_EQ(fusb302::identify_start(false), true);       // alone with the line still attached (a stale CC): presents Rd, never Err::NoCaps
+    CHECK_EQ(usb_has("waiting for a Ready contract"), true);
+    CHECK_EQ(request_on_the_wire(), false);
+    CHECK_EQ(usb_has("TX type 15"), false);               // ... and the first VDM waits for Ready
     settle_ms(4100);
     CHECK_EQ(usb_has("no Ready contract"), true);         // RED: bounded timeout
     CHECK_EQ(usb_has("line released"), true);
@@ -5718,8 +5719,8 @@ void test_alone_identify_on_a_stale_cc_drops_rd_after_the_release() {
     fusb302::set_wait_kind(raguard::WaitKind::DualRolePort);
     g_log.clear(); g_usb.clear(); g_txfifo.clear();
     CHECK_EQ(fusb302::identify_start(false), true);
-    CHECK_EQ(usb_has("CC1 held"), true);
-    for (int i = 0; i < 20; i++) { g_ms += 1; fusb302::service(); }   // the Rd gate is on before the phone's caps (hw: ~500 ms)
+    CHECK_EQ(usb_has("waiting for a Ready contract"), true);
+    for (int i = 0; i < 20; i++) { g_ms += 1; fusb302::service(); }   // Rd is on before the phone's caps arrive
     drive_to_ready();
     CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
     settle_ms(300);
@@ -5727,10 +5728,10 @@ void test_alone_identify_on_a_stale_cc_drops_rd_after_the_release() {
     fusb302::identify_abort();
     settle_ms(50);
     CHECK_EQ(usb_has("line released"), true);
-    CHECK_EQ(fusb302::sink_status().held, false);        // RED: the hold outlived the release
+    CHECK_EQ(fusb302::sink_status().held, false);
     g_usb.clear();
     settle_ms(400);
-    CHECK_EQ(usb_has("Rd off (sink operation)"), true);  // RED: the Rd gate stayed on for good
+    CHECK_EQ(usb_has("Rd off"), true);
     CHECK_EQ(fusb302::identify_current(), true);         // the result survives the release
     end_alone_case();
 }
@@ -5799,6 +5800,79 @@ void test_alone_identify_wait_starts_after_the_verdict_changes() {
     CHECK_EQ(usb_has("Ready contract after"), true);
     CHECK_EQ(usb_has("no Ready contract"), false);
     end_alone_case();
+}
+
+// Guarding reread_housekeeping() with !ident_running() && !ident_wait keeps a lingering Charger wake from dropping Rd mid-Identify.
+void test_reread_housekeeping_holds_rd_while_identify_runs() {
+    attach_phone_alone_detached();
+    CHECK_EQ(fusb302::reread_start(pd::kRereadGetCap), true);
+    for (int i = 0; i < 60 && fusb302::active_cc() == 0; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    drive_to_ready();
+    for (int i = 0; i < 80 && fusb302::reread_status().state == pd::RereadState::Running; i++) {
+        g_ms += 100;
+        fusb302::service();
+    }
+    CHECK_EQ(fusb302::reread_own_hold(), true);
+    settle_ms(29000);
+    g_auto_txsent = true;
+    CHECK_EQ(fusb302::identify_start(false), true);
+    CHECK_EQ(fusb302::identify_busy(), true);
+    g_usb.clear();
+    settle_ms(1500);   // past the 30 s reread linger while Identify is still running
+    CHECK_EQ(fusb302::identify_busy(), true);
+    CHECK_EQ(usb_has("[REREAD] attach released"), false);
+    CHECK_EQ(fusb302::rd_for_run_on(), true);
+    fusb302::identify_abort();
+    settle_ms(100);
+    CHECK_EQ(usb_has("[REREAD] attach released"), true);
+    g_auto_txsent = false;
+    end_alone_case();
+    settle_ms(1000);
+    end_start_test();
+}
+
+// Alone Identify captures SVIDs into identify_svids(), suppresses Charger capture via identify_alone_active(), clears
+// engine.vdm/ext on handback, and keeps identify_current() alive across a subsequent Charger wake on the same DRP.
+void test_identify_svids_and_alone_hold_preserved_across_charger_wake() {
+    attach_phone_alone_detached();
+    CHECK_EQ(fusb302::identify_start(false), true);
+    CHECK_EQ(fusb302::identify_alone_active(), true);
+    for (int i = 0; i < 60 && fusb302::active_cc() == 0; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    drive_to_ready();
+    settle_ms(250);
+    CHECK_EQ(fusb302::identify_busy(), true);
+    // Reply to Discover Identity (ACK) and Discover SVIDs (0xFF01 DisplayPort) as DRP Source (bit 8 = 1).
+    const std::uint16_t src_vdm_hdr = std::uint16_t((2u << 6) | (1u << 8) | pd::kMsgVendorDefined);
+    push_frame(0xE0, std::uint16_t(src_vdm_hdr | (4u << 12)), {0xFF00A041u, 0x040018D1u, 0u, 0x4EE70001u});
+    settle_ms(20);
+    push_frame(0xE0, std::uint16_t(src_vdm_hdr | (2u << 12)), {0xFF00A042u, 0xFF010000u});
+    settle_ms(20);
+    fusb302::identify_abort();
+    settle_ms(50);
+    CHECK_EQ(fusb302::identify_current(), true);
+    CHECK_EQ(fusb302::identify_identity().valid, true);
+    CHECK_EQ(fusb302::identify_identity().vid, 0x18D1u);
+    CHECK_EQ(fusb302::identify_svids().size(), 1u);
+    CHECK_EQ(fusb302::identify_svids()[0], 0xFF01u);
+    CHECK_EQ(fusb302::vdm().identity.valid, false);   // alone Identify never polluted Charger engine.vdm
+    // Simulate detach back to toggling DualRolePort, then wake via Charger -> Reset & re-read (new Source_Capabilities session).
+    fusb302::set_wait_kind(raguard::WaitKind::DualRolePort);
+    g_reg[0x40] = 0x00;
+    for (int i = 0; i < 60; i++) { g_ms += 20; fusb302::sink_vbus(0); fusb302::poll(); fusb302::service(); }
+    CHECK_EQ(fusb302::identify_alone_active(), false);
+    g_reg[0x40] = 0x20;
+    CHECK_EQ(fusb302::reread_start(pd::kRereadGetCap), true);
+    for (int i = 0; i < 60 && fusb302::active_cc() == 0; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    drive_to_ready();
+    CHECK_EQ(fusb302::identify_current(), true);   // ident_alone_hold kept Sink result across Charger wake!
+    CHECK_EQ(fusb302::identify_svids().size(), 1u);
+    fusb302::reread_abort();
+    fusb302::set_wait_kind(raguard::WaitKind::NoSource);
+    settle_ms(2100);
+    CHECK_EQ(fusb302::identify_current(), false);
+    end_alone_case();
+    settle_ms(1000);
+    end_start_test();
 }
 
 // The phase-1 lab hand-back's driver steps (`k2_remote.py pd handback --confirm`, k2::handback): with the link
@@ -7981,6 +8055,8 @@ int main() {
     test_alone_identify_wait_refuses_when_inline_latches();
     test_alone_identify_wait_refuses_on_detach();
     test_alone_identify_wait_starts_after_the_verdict_changes();
+    test_reread_housekeeping_holds_rd_while_identify_runs();
+    test_identify_svids_and_alone_hold_preserved_across_charger_wake();
     test_inline_identify_refused_even_confirmed();          // last: each inline case ends with a detach
     test_inline_hard_reset_only_with_the_lab_flag();
     test_inline_handback_drops_rd_and_the_reset_reaches_the_chip();

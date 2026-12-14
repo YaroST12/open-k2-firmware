@@ -17,17 +17,19 @@ std::uint32_t g_session = 0;
 }
 
 void poll(std::uint32_t now_ms, bool inline_mode, bool probed) {
-    const pd::SourceCaps &live = fusb302::caps();
-    const pd::SourceCaps &epr_live = fusb302::epr_info_list();
-    const std::uint32_t sess = fusb302::session();
-    if (live.valid && live.num_pdos > 0 && sess != g_session) {
-        if (!g_held.in_rebalance_grace(now_ms))
-            g_held.clear();   // a brand-new attach session outside rebalance grace: drop previous charger's peak
-        g_session = sess;
+    if (!fusb302::identify_alone_active()) {
+        const pd::SourceCaps &live = fusb302::caps();
+        const pd::SourceCaps &epr_live = fusb302::epr_info_list();
+        const std::uint32_t sess = fusb302::session();
+        if (live.valid && live.num_pdos > 0 && sess != g_session) {
+            if (!g_held.in_rebalance_grace(now_ms))
+                g_held.clear();   // a brand-new attach session outside rebalance grace: drop previous charger's peak
+            g_session = sess;
+        }
+        const bool epr_pending = live.valid && live.num_pdos > 0 && ((live.pdos[0].raw >> 23) & 1u) != 0 &&
+                                 !(epr_live.valid && epr_live.num_pdos > 0);
+        g_held.capture_settled(live, epr_live, now_ms, inline_mode, probed, epr_pending);
     }
-    const bool epr_pending = live.valid && live.num_pdos > 0 && ((live.pdos[0].raw >> 23) & 1u) != 0 &&
-                             !(epr_live.valid && epr_live.num_pdos > 0);
-    g_held.capture_settled(live, epr_live, now_ms, inline_mode, probed, epr_pending);
     g_cable.capture(fusb302::emarker(), fusb302::cable_extra(), fusb302::cable_answered(), probed);
 }
 

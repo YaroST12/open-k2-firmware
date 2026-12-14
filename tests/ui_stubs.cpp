@@ -134,8 +134,16 @@ void rescan() { g_stub.rescans++; }
 void set_inline(bool on) { g_stub.inl = on; }
 bool inline_mode() { return g_stub.inl; }
 bool sink_downstream() { return g_stub.inl || g_stub.sink_downstream; }
-void set_wait_kind(k2::raguard::WaitKind kind) { g_stub.wait_kind = kind; }
+void set_wait_kind(k2::raguard::WaitKind kind) {
+    g_stub.wait_kind = kind;
+    if (kind == k2::raguard::WaitKind::DualRolePort) g_stub.drp_seen = true;
+    else if (kind == k2::raguard::WaitKind::NoSource || kind == k2::raguard::WaitKind::ChargerWaiting) g_stub.drp_seen = false;
+}
 k2::raguard::WaitKind wait_kind() { return g_stub.wait_kind; }
+bool source_is_drp() {
+    return g_stub.source_is_drp || g_stub.drp_seen ||
+           (g_stub.caps.valid && g_stub.caps.num_pdos && k2::pd::id_pdo_drp(g_stub.caps.pdos[0].raw));
+}
 bool caps_this_attach() { return g_stub.caps_this_attach; }
 void new_source() { g_stub.new_sources++; }
 void clear_source() { g_stub.clear_sources++; g_stub.caps.num_pdos = 0; }
@@ -410,7 +418,9 @@ const pd::IdStatus& identify_status() { return g_stub.ident; }
 bool identify_current() { return g_stub.ident_current; }
 const pd::Identity& identify_identity() { return g_stub.ident_identity; }
 const pd::ExtInfo& identify_ext() { return g_stub.ident_ext; }
+std::span<const std::uint16_t> identify_svids() { return {g_stub.ident_svids.data(), g_stub.ident_num_svids}; }
 bool identify_busy() { return g_stub.ident_wait || g_stub.ident.state == k2::pd::IdState::Running; }
+bool identify_alone_active() { return g_stub.ident_alone_active; }
 bool read_emarker(bool confirmed, pd::EmarkerMode mode) {
     g_stub.scans++;
     g_stub.scan_confirmed = confirmed;

@@ -125,16 +125,17 @@ struct DebouncedSense {
 };
 
 // "Try to wake anything connected" (the Charger overview's auto wake): a dark port (VBUS < kVbusAttachedMv, a monitor present)
-// with no source seen, no inline or decoded sink, no crossed / flipped lines and no idle Rd hold on a line. A waiting Rp and a
-// dual-role toggle are candidates: our Rd makes a DRP bank source, which is the intent. It carries no CC-level test on purpose: a bank that idles dark (CC1 ~0, CC2 1.55 V) reads like the empty
-// port's own bias net (CC2 1.64-1.71 V), so only the wake itself tells them apart. The standby signature is one case of it.
+// with no source seen, no inline or decoded sink, no crossed / flipped lines and no idle Rd hold on a line. A waiting Rp is
+// woken automatically; a dual-role port (phone/laptop/power bank toggling Rp) is NOT auto-woken so phones aren't forced into
+// OTG reverse-charging (explicit Charger -> Reset & re-read wakes it). It carries no CC-level test on purpose: a bank that
+// idles dark (CC1 ~0, CC2 1.55 V) reads like the empty port's own bias net (CC2 1.64-1.71 V), so only the wake itself tells
+// them apart. The standby signature is one case of it.
 constexpr bool wake_candidate(const Facts &f) {
     // Wake sleeping port on: its idle hold owns a standby line, also in the hold's 600 ms re-read gap (line 0 there).
     if (f.sink_seen || (!f.wake_port_off && (f.idle_rd_held || f.open_cc_mv >= 0))) return false;
     if (f.vbus_mv < 0 || f.vbus_mv >= raguard::kVbusAttachedMv) return false;
     const PortSense ps = classify_port_sense(f);
-    return ps == PortSense::NoCharger || ps == PortSense::SourceAsleep || ps == PortSense::ChargerWaiting ||
-           ps == PortSense::DualRolePort;
+    return ps == PortSense::NoCharger || ps == PortSense::SourceAsleep || ps == PortSense::ChargerWaiting;
 }
 
 // Wakes a dark port once per page open of the Charger overview (the same Rd wake + survey as Refresh), and once more per port
@@ -425,6 +426,7 @@ struct ActFacts {
     bool reset_inline = false;  // Reset & re-read will take the inline Hard Reset path (includes mid-session links)
     bool attached = false;      // a charger or a device answers on a port
     bool alone = false;         // a device is alone on the K2 (dual-role port, VBUS dark, no caps): active Identify is offered
+    bool drp_source = false;    // attached source advertises Dual-Role Power (DRP toggle or PDO1 bit 29)
     bool caps_valid = false;    // Source_Capabilities received
     bool cable_valid = false;   // e-marker data held
     bool pd_none = false;       // the settled verdict is "no PD this attach": a no-PD device cannot be identified
@@ -496,7 +498,9 @@ inline int place_actions(Tab t, const ActFacts &a, std::array<Item, kMaxItems> &
     const bench::Acts b = bench::actions(place_of(t));
     if (t == Tab::Source && a.cable_limited)   // inline it stays, blocked: nothing is sent past a live sink
         put({Act::ReadEpr, K2_P("Read as EPR cable"), !a.inline_sink, kWhyLiveSink, -1, false, a.inline_sink ? "load" : ""});
-    put({Act::ResetLink, tx::kActResetLink, true, "", -1, a.inline_sink || a.reset_inline, "Link"});
+    const bool sink_reset = t != Tab::Sink || a.inline_sink || a.reset_inline;
+    if (sink_reset)
+        put({Act::ResetLink, tx::kActResetLink, true, "", -1, a.inline_sink || a.reset_inline, "Link"});
     switch (t) {
     case Tab::Source:
         put({Act::Details, tx::kActSpecOffers, true, ""});
@@ -511,11 +515,18 @@ inline int place_actions(Tab t, const ActFacts &a, std::array<Item, kMaxItems> &
         put({Act::SpoofAs, K2_P("Spoof as..."), !a.inline_sink, kWhyLiveSink, -1, false, a.inline_sink ? "load" : ""});
         break;
     case Tab::Sink: {
-        const bool seen = a.attached || a.alone;
+        const bool seen = a.attached || a.alone || a.drp_source;
         const bool id_ok = seen && !(a.pd_none && !a.alone);
-        put({Act::Details, tx::kActSinkDetails, true, ""});
-        put({Act::Identify, K2_P("Ask device"), id_ok, !id_ok && seen ? kWhyNoPd : K2_P("No device seen"), -1, false,
-             id_ok ? "" : seen ? K2_P("no PD") : K2_P("no sink")});
+        const Item ask{Act::Identify, K2_P("Ask device"), id_ok, !id_ok && seen ? kWhyNoPd : K2_P("No device seen"), -1, false,
+                       id_ok ? "" : seen ? K2_P("no PD") : K2_P("no sink")};
+        const Item details{Act::Details, tx::kActSinkDetails, true, ""};
+        if (sink_reset) {
+            put(details);
+            put(ask);
+        } else {
+            put(ask);   // standalone / DRP Sink: Ask device is primary at row 0 (no Charger Reset & re-read trap)
+            put(details);
+        }
 #if K2_TWIN
         {   // a device behind the K2 or alone on it: a charger alone is no device to save
             const bool dev = a.inline_sink || a.alone;

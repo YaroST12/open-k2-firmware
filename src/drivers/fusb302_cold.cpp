@@ -686,6 +686,10 @@ void rap_verdict(raprobe::Refusal why, const raprobe::Result& res) {
 
 // Starts Identify on the partner the K2 sinks from, with what marks it dual-role before it is asked anything.
 void ident_begin(std::uint32_t now) {
+    g_st.ident_identity = {};
+    g_st.ident_ext = {};
+    g_st.ident_svids = {};
+    g_st.ident_num_svids = 0;
     const pd::SourceCaps& c = g_st.engine.caps;
     ident().start(c.valid ? c.spec_rev : 2, now, g_st.drp_seen, c.valid && c.num_pdos ? c.pdos[0].raw : 0);
 }
@@ -863,6 +867,14 @@ bool init() {
     g_st.hr_tool_armed = false;
     g_st.attach_at_ms = 0;
     g_st.caps_acked = false;
+    g_st.ident_wait = false;
+    g_st.ident_alone = false;
+    g_st.ident_owns_rd = false;
+    g_st.ident_was_running = false;
+    g_st.ident_result_valid = false;
+    g_st.ident_alone_hold = false;
+    g_st.ident_session = 0;
+    g_st.ident_num_svids = 0;
     g_st.cc_open = false;   // a boot starts with the path as cc_switches below says
 
 #ifndef K2_HOST_PINS
@@ -1815,19 +1827,19 @@ bool identify_start(bool confirmed) {
         K2LOG("[ID] Identify refused (inline: an inline K2 never transmits)\n");
         return false;
     }
+    if (ident_running() || g_st.ident_wait || probe_running() || reread_running() || g_st.prep.active()) return false;
     (void)confirmed;
     const bool alone = pd::identify_alone(false, g_st.vbus_mv.get() >= 0, g_st.vbus_mv.get(), g_st.session.fresh(), g_st.wait_kind);
-    if (g_st.active_cc == 0) {
-        if (!alone) {
-            K2LOG("[ID] Identify refused (no CC: nothing to ask)\n");
-            return false;
-        }
+    if (alone && (g_st.active_cc == 0 || !g_st.session.fresh())) {
         if (!set_rd_for_run(true, false)) {
             K2LOG("[ID] Identify refused (Rd refused: a sink is inline)\n");
             return false;
         }
         g_st.ident_owns_rd = true;
         K2LOG("[ID] alone: Rd presented, waiting for a Ready contract\n");
+    } else if (g_st.active_cc == 0) {
+        K2LOG("[ID] Identify refused (no CC: nothing to ask)\n");
+        return false;
     } else if (alone) {
         const pd::Err e = request_inner({1, 0, 0}, false);
         g_st.reread_made_contract = false;
@@ -2403,6 +2415,7 @@ void reread_housekeeping(std::uint32_t now) {
         return;
     }
     if ((g_st.reread_owns_rd || g_st.reread_made_contract) && !reread_running() && !g_st.reread_log_pending &&
+        !ident_running() && !g_st.ident_wait &&
         std::int32_t(now - g_st.reread_release_at) >= 0) {
         const pd::SinkStatus& ss = sink().status();
         const bool quiet = ss.state == pd::SinkState::Idle || ss.state == pd::SinkState::Ready || ss.state == pd::SinkState::Failed;
@@ -2412,6 +2425,8 @@ void reread_housekeeping(std::uint32_t now) {
             return;
         }
         K2LOG("[REREAD] attach released: contract %d, Rd %d\n", int(g_st.reread_made_contract), int(g_st.reread_owns_rd));
+        if (g_st.ident_result_valid && g_st.ident_session == g_st.session.id() && ident().status().dual_role != 0)
+            g_st.ident_alone_hold = true;
         if (g_st.reread_owns_rd) set_rd_for_run(false, false);
         g_st.reread_owns_rd = false; g_st.ident_owns_rd = false;
         g_st.reread_made_contract = false;
@@ -2434,6 +2449,7 @@ void ident_result_gate(std::uint32_t now) {
         if (now - g_st.ident_gone_since >= kIdentGoneMs) {
             g_st.ident_result_valid = false;
             g_st.ident_alone_hold = false;
+            g_st.ident_num_svids = 0;
             g_st.ident_gone_timing = false;
         }
     } else g_st.ident_gone_timing = false;
@@ -2459,11 +2475,18 @@ void ident_service(std::uint32_t now2) {
     if (g_st.ident_was_running && !ident_running()) {
         g_st.ident_was_running = false;
         const pd::IdStatus& st = ident().status();
+        const pd::VdmInfo& iv = inline_now() && g_st.engine.sink_vdm.num_svids ? g_st.engine.sink_vdm : g_st.engine.vdm;
         g_st.ident_identity = g_st.engine.vdm.identity.valid ? g_st.engine.vdm.identity : g_st.engine.sink_vdm.identity;
         g_st.ident_ext = g_st.engine.ext;
+        g_st.ident_num_svids = std::min<std::uint8_t>(iv.num_svids, std::uint8_t(g_st.ident_svids.size()));
+        for (std::uint8_t i = 0; i < g_st.ident_num_svids; i++) g_st.ident_svids[i] = iv.svids[i];
         K2LOG("[ID] result: state %d ok 0x%03X skipped 0x%03X retries %u why %d drp 0x%X ext %u\n", int(st.state), unsigned(st.ok_mask),
               unsigned(st.skipped_mask), unsigned(st.retries), int(st.why), unsigned(st.dual_role), unsigned(st.sink_ext_len));
-        if (g_st.ident_alone) alone_handback();
+        if (g_st.ident_alone) {
+            g_st.engine.vdm = {};
+            g_st.engine.ext = {};
+            alone_handback();
+        }
     }
     if (g_st.ident_owns_rd && !ident_running() && !g_st.ident_wait) {
         g_st.ident_owns_rd = false;
@@ -2546,6 +2569,10 @@ void set_wait_kind(raguard::WaitKind kind) {
     ident_result_gate(systick::millis());
 }
 raguard::WaitKind wait_kind() { return g_st.wait_kind; }
+bool source_is_drp() {
+    return g_st.drp_seen ||
+           (g_st.engine.caps.valid && g_st.engine.caps.num_pdos && pd::id_pdo_drp(g_st.engine.caps.pdos[0].raw));
+}
 bool caps_this_attach() { return g_st.session.fresh(); }
 
 void unit_detach() {
@@ -2875,12 +2902,18 @@ const pd::ProbeStatus& probe_status() { return probe().status(); }
 void identify_abort() { ident().abort(pd::IdWhy::Stopped); }
 const pd::IdStatus& identify_status() { return ident().status(); }
 bool identify_busy() { return g_st.ident_wait || ident_running(); }
+bool identify_alone_active() {
+    return g_st.ident_alone || g_st.ident_wait || (ident_running() && g_st.ident_owns_rd) ||
+           (g_st.ident_alone_hold && g_st.session.fresh() && g_st.session.id() == g_st.ident_session &&
+            !reread_running() && !g_st.reread_made_contract);
+}
 bool identify_current() {
     if (g_st.ident_session == 0 || !g_st.ident_result_valid) return false;
     return g_st.ident_session == g_st.session.id() || g_st.ident_alone_hold;
 }
 const pd::Identity& identify_identity() { return g_st.ident_identity; }
 const pd::ExtInfo& identify_ext() { return g_st.ident_ext; }
+std::span<const std::uint16_t> identify_svids() { return {g_st.ident_svids.data(), g_st.ident_num_svids}; }
 bool interrogate_running() { return iq_running(); }
 const pd::IqStatus& interrogate_status() { return iq().status(); }
 

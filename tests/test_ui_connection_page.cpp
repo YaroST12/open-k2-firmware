@@ -208,11 +208,10 @@ static void test_place_items_per_tab() {
     ui.goto_page(kConnTabAlias + 2, 20450);                          // Device Spec
     ui.tick(20500);
     CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Sink));
-    CHECK(cp(ui).item_count() >= 3);
-    CHECK_EQ(int(cp(ui).item(0).act), int(conn::Act::ResetLink));
+    CHECK(cp(ui).item_count() >= 2);
+    CHECK_EQ(int(cp(ui).item(0).act), int(conn::Act::Identify));     // standalone Sink: Ask device is row 0
     CHECK_EQ(int(cp(ui).item(1).act), int(conn::Act::Details));
-    CHECK_EQ(int(cp(ui).item(2).act), int(conn::Act::Identify));     // Ask device
-    CHECK_EQ(cp(ui).item(2).enabled, false);                         // no device attached
+    CHECK_EQ(cp(ui).item(0).enabled, false);                         // no device attached
     ui.on_button(Button::Back, ButtonEvent::Short, 20600);           // BACK leaves Connection
     CHECK_EQ(on_pd(ui), 0);
 }
@@ -1369,6 +1368,8 @@ static uint32_t drp_ticks(Ui &ui, uint32_t t, int n) {
     return t;
 }
 
+// A DualRolePort (phone/laptop/bank toggling Rp) is NOT auto-woken when opening Link -> Charger so phones aren't
+// forced into OTG reverse-charging; explicit Charger -> Reset & re-read still wakes it via Rd.
 static void test_wake_any_dual_role_bank_wakes_once() {
     Ui &ui = fresh_ui();
     g_stub.pm_online = true;
@@ -1377,10 +1378,14 @@ static void test_wake_any_dual_role_bank_wakes_once() {
     CHECK_EQ(int(ui.link().wait_kind()), int(raguard::WaitKind::DualRolePort));
     ui.open_place(bench::Place::Charger, t);
     t = drp_ticks(ui, t, 12);
+    CHECK_EQ(g_stub.reread_starts, 0);
+    CHECK_EQ(wake_asks(), 0);
+    t = drp_ticks(ui, t, 40);
+    CHECK_EQ(wake_asks(), 0);
+    CHECK_EQ(int(ui.link_reset(false, t += 100)), int(Ui::LinkResetResult::Cycled));
     CHECK_EQ(g_stub.reread_starts, 1);
+    CHECK_EQ(g_stub.survey_link_resets, 1);
     CHECK_EQ(g_stub.rescan_requests, 0);
-    t = drp_ticks(ui, t, 100);                                  // 10 s of a bank that stays dark: no second try
-    CHECK_EQ(wake_asks(), 1);
 }
 
 // Nothing plugged in, CC2 floating at 3.3 V (hardware 2026-12-08): the scan's Rd probe found it floating, so it is no waiting
@@ -1414,43 +1419,48 @@ static void test_wake_any_charger_waiting_wakes_once() {
     CHECK_EQ(wake_asks(), 1);
 }
 
-// A real replug inside the old 15 s gap re-arms the wake: the bank is pulled (the port reads its empty bias net) and plugged back.
+// A real replug inside the old 15 s gap re-arms the wake: a waiting charger is pulled (the port reads its empty bias net) and plugged back.
 static void test_wake_any_replug_rearms() {
     Ui &ui = fresh_ui();
     g_stub.pm_online = true;
     g_stub.rescan_result = rescan::Result::Cycled;
-    uint32_t t = drp_ticks(ui, 12000, 15);
+    set_cc(3300, 8);
+    uint32_t t = run_ticks(ui, 12000, 15);
+    CHECK_EQ(int(ui.link().wait_kind()), int(raguard::WaitKind::ChargerWaiting));
     ui.open_place(bench::Place::Charger, t);
-    t = drp_ticks(ui, t, 40);                                   // the try, then 3 s of a bank that stays dark
+    t = run_ticks(ui, t, 40);                                   // the try, then 4 s of a waiting charger
     CHECK_EQ(g_stub.reread_starts, 1);
     set_cc(8, 1690);
     t = run_ticks(ui, t, 30);                                   // pulled: 3 s of an empty port
     CHECK_EQ(g_stub.reread_starts, 1);
-    t = drp_ticks(ui, t, 30);                                   // plugged back, 10 s after the first try
+    set_cc(3300, 8);
+    t = run_ticks(ui, t, 30);                                   // plugged back, 10 s after the first try
     CHECK_EQ(g_stub.reread_starts, 2);
-    t = drp_ticks(ui, t, 200);
+    t = run_ticks(ui, t, 200);
     CHECK_EQ(g_stub.reread_starts, 2);                          // one try per replug
 }
 
-// The wake worked: our Rd lit the rail, the re-read's linger ended with our release and the bank dozes back into its toggle.
+// The wake worked: our Rd lit the rail, the re-read's linger ended with our release and the charger goes back to waiting.
 // That passage through "empty" is the K2's own doing, not a replug: no second wake.
 static void test_wake_any_own_release_is_not_a_replug() {
     Ui &ui = fresh_ui();
     g_stub.pm_online = true;
     g_stub.rescan_result = rescan::Result::Cycled;
-    uint32_t t = drp_ticks(ui, 12000, 15);
+    set_cc(3300, 8);
+    uint32_t t = run_ticks(ui, 12000, 15);
     ui.open_place(bench::Place::Charger, t);
-    t = drp_ticks(ui, t, 12);
+    t = run_ticks(ui, t, 12);
     CHECK_EQ(g_stub.reread_starts, 1);
-    g_stub.rd_run = true;                                       // our Rd: the bank sources
+    g_stub.rd_run = true;                                       // our Rd: the source powers up
     g_stub.cc = 1; g_stub.pm.vbus_mv = 5000; set_cc(1650, 0);
     t = run_ticks(ui, t, 50);
     g_stub.rd_run = false; g_stub.reread_hold = true;           // the read is done, its PDO 1 contract lingers
     t = run_ticks(ui, t, 250);
-    g_stub.reread_hold = false;                                 // released: the bank drops its rail and Rp ...
+    g_stub.reread_hold = false;                                 // released: the rail and Rp drop ...
     g_stub.cc = 0; g_stub.pm.vbus_mv = 0; set_cc(8, 1690);
     t = run_ticks(ui, t, 15);
-    t = drp_ticks(ui, t, 600);                                  // ... and toggles again for a minute
+    set_cc(3300, 8);
+    t = run_ticks(ui, t, 600);                                  // ... and waiting Rp returns for a minute
     CHECK_EQ(wake_asks(), 1);
 }
 
@@ -1985,9 +1995,9 @@ static void test_sink_tab_offers_identify_when_a_device_is_alone() {
     CHECK_EQ(int(ui.link().inline_mode()), 0);
     ui.goto_page(kConnTabAlias + 2, 13500);                  // Device Spec
     ui.tick(13550);
-    CHECK(cp(ui).item_count() >= 3);
-    CHECK_EQ(int(cp(ui).item(2).act), int(conn::Act::Identify));
-    CHECK_EQ(cp(ui).item(2).enabled, true);                  // Ask device offered: a device is alone on the K2
+    CHECK(cp(ui).item_count() >= 2);
+    CHECK_EQ(int(cp(ui).item(0).act), int(conn::Act::Identify));
+    CHECK_EQ(cp(ui).item(0).enabled, true);                  // Ask device offered at row 0: a device is alone on the K2
 }
 
 // Row B item 6 (red): the [UI] identify line keeps its fixed phrases in the format string. Today they ride a %s,
@@ -2384,16 +2394,14 @@ static void test_single_tools_lock_one_tab() {
     ui.tick(21150);
     CHECK_EQ(int(cp(ui).tab()), int(conn::Tab::Sink));
     CHECK_EQ(cp(ui).overview_mode(), true);
-    CHECK_EQ(int(cp(ui).item(0).act), int(conn::Act::ResetLink));
-    CHECK_EQ(int(cp(ui).item(1).act), int(conn::Act::Details));
-    CHECK_EQ(int(cp(ui).item(2).act), int(conn::Act::Identify));
+    CHECK_EQ(int(cp(ui).item(0).act), int(conn::Act::Identify));       // standalone Sink: Ask device at row 0
+    CHECK_EQ(int(cp(ui).item(1).act), int(conn::Act::Details));        // Sink details at row 1
     ui.on_button(Button::Ok, ButtonEvent::Short, 21160);               // Overview -> Device Actions
     CHECK_EQ(cp(ui).actions_mode(), true);
-    CHECK_EQ(cp(ui).action_row(), 0);                                  // row 0: Reset & re-read
+    CHECK_EQ(cp(ui).action_row(), 0);                                  // row 0: Ask device
+    CHECK_STR(ok_label(ui), "Ask");
     ui.on_button(Button::Plus, ButtonEvent::Short, 21165);             // row 1: Sink details
     CHECK_STR(ok_label(ui), "View");
-    ui.on_button(Button::Plus, ButtonEvent::Short, 21170);             // row 2: Ask device
-    CHECK_STR(ok_label(ui), "Ask");
     ui.on_button(Button::Back, ButtonEvent::Short, 21180);             // Short Back on Actions -> returns to Overview
     CHECK_EQ(cp(ui).overview_mode(), true);
     ui.on_button(Button::Back, ButtonEvent::Short, 21200);
@@ -5318,7 +5326,8 @@ static Ui &sink_actions_at_twin_save(bool inl, uint32_t &t) {
     ui.goto_page(kConnTabAlias + 2, t += 100);                  // Sink Spec
     settle(ui, t);
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);     // Spec -> Actions
-    for (int i = 0; i < 3; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);   // row 3
+    const int twin_row = inl ? 3 : 2;
+    for (int i = 0; i < twin_row; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 100);
     return ui;
 }
 
@@ -5333,9 +5342,9 @@ static void test_sink_twin_save_row() {
     uint32_t t = 0;
     {
         Ui &ui = sink_actions_at_twin_save(false, t);
-        CHECK_EQ(int(cp(ui).item(3).act), int(conn::Act::TwinSave));
-        CHECK_STR(cp(ui).item(3).label, "Save as twin");
-        CHECK_EQ(cp(ui).item(3).enabled, false);                // no device behind the K2
+        CHECK_EQ(int(cp(ui).item(2).act), int(conn::Act::TwinSave));
+        CHECK_STR(cp(ui).item(2).label, "Save as twin");
+        CHECK_EQ(cp(ui).item(2).enabled, false);                // no device behind the K2
         ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
         CHECK_EQ(g_stub.twin_saves, 0);
     }
@@ -6140,6 +6149,93 @@ int main() {
         g_stub.caps = {};
         g_stub.contract = {};
         g_stub.sink_seen = {};
+    }
+    {
+        // Sink -> Ask device alone on DRP does NOT populate Charger LAST (held), shows identify_svids(),
+        // and an attached DRP source shows "Dual-role" + "Ask to read sink caps" on Sink slice cleanly.
+        Ui &ui = fresh_ui();
+        g_stub.pm_online = true;
+        g_stub.pm.vbus_mv = 0;
+        uint32_t t = drp_ticks(ui, 12000, 15);
+        CHECK_EQ(int(ui.link().wait_kind()), int(raguard::WaitKind::DualRolePort));
+        ui.open_place(bench::Place::Charger, t);
+        t = drp_ticks(ui, t, 8);
+        settle(ui, t);
+        dump_panel("k2_drp_idle_overview");
+        // Switch to Sink slice and open Actions -> row 0 is Ask device.
+        ui.open_place(bench::Place::Device, t += 100);
+        t = drp_ticks(ui, t, 4);
+        CHECK_EQ(int(ui.link().wait_kind()), int(raguard::WaitKind::DualRolePort));
+        ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
+        t = drp_ticks(ui, t, 2);
+        while (ui.painting()) ui.tick(t += 2);
+        CHECK_EQ(cp(ui).action_row(), 0);
+        CHECK_STR(cp(ui).item(0).label, "Ask device");
+        CHECK_EQ(cp(ui).item(0).enabled, true);
+        dump_panel("k2_drp_sink_actions");
+        // Simulate alone Identify acquiring incidental 5V caps while ident_alone_active is true.
+        g_stub.ident_alone_active = true;
+        g_stub.cc = 1;
+        g_stub.pm.vbus_mv = 5000;
+        g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 1;
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 1500, 7500};
+        g_stub.caps.pdos[0].raw = 0x24019096u;
+        g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+        g_stub.caps_this_attach = true;
+        for (int i = 0; i < 30; i++) ui.tick(t += 100);   // 3 s (> kOfferSettleMs)
+        // Release after Identify completes: Charger LAST must remain empty!
+        g_stub.ident_alone_active = false;
+        g_stub.cc = 0; g_stub.pm.vbus_mv = 0;
+        g_stub.caps = {}; g_stub.caps_this_attach = false;
+        g_stub.ident_current = true;
+        g_stub.ident.state = pd::IdState::Done;
+        g_stub.ident.ok_mask = (1u << int(pd::IdStep::Identity)) | (1u << int(pd::IdStep::Svids)) | (1u << int(pd::IdStep::SinkCap));
+        g_stub.ident.dual_role = pd::kIdDrpToggle | pd::kIdDrpSinkPdo;
+        g_stub.ident.revision = 0x31200000u;
+        g_stub.ident.num_sink_pdos = 2;
+        g_stub.ident.sink_pdos = {0x3601912Cu, 0x0002D12Cu, 0, 0, 0, 0, 0};
+        g_stub.ident_identity.valid = true; g_stub.ident_identity.vid = 0x18D1; g_stub.ident_identity.pid = 0x4EE7;
+        g_stub.ident_identity.vendor = "Google";
+        g_stub.ident_svids[0] = 0xFF01; g_stub.ident_num_svids = 1;
+        t = drp_ticks(ui, t, 8);
+        CHECK_EQ(held::showing_held(), false);
+        CHECK_EQ(held::shown_caps().valid, false);
+        ui.on_button(Button::Back, ButtonEvent::Short, t += 100);   // back to Overview
+        settle(ui, t);
+        dump_panel("k2_drp_sink_identified");
+        // Verify Sink details uses identify_svids() when ident_current is true.
+        ui.goto_page(kConnTabAlias + 2, t += 100);
+        settle(ui, t);
+        bool saw_dp_svid = false;
+        for (int r = 0; r < cp(ui).result_rows() && r < 9; r++) {
+            if (place_row_value_is(r, "DISPLAYPORT", kDim)) saw_dp_svid = true;
+        }
+        CHECK_EQ(saw_dp_svid, true);
+
+        // Attached DRP source (Charger woke a 100 W DRP power bank): Sink slice shows Dual-role + Ask to read sink caps!
+        g_stub.ident_current = false; g_stub.ident_num_svids = 0; g_stub.ident = {}; g_stub.ident_identity = {};
+        g_stub.cc = 1; g_stub.pm.vbus_mv = 5000;
+        g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 2;
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+        g_stub.caps.pdos[0].raw = 0x2001912Cu;   // bit 29 DRP set
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 20000, 20000, 5000, 100000};
+        g_stub.caps.pdos[1].raw = 0x000641F4u;
+        g_stub.caps.raw_header = 0x2181; g_stub.caps.rx_count++;
+        g_stub.caps_this_attach = true;
+        g_stub.source_is_drp = true;
+        ui.open_place(bench::Place::Charger, t += 100);
+        for (int i = 0; i < 6; i++) ui.tick(t += 100);
+        settle(ui, t);
+        dump_panel("k2_drp_charger_awake_sink_hint");
+        ui.open_place(bench::Place::Device, t += 100);
+        settle(ui, t);
+        CHECK_EQ(int(cp(ui).item(0).act), int(conn::Act::Identify));
+        CHECK_EQ(cp(ui).item(0).enabled, true);
+        CHECK(count_px(160, 240, kOppRailThickness, kOppRailThickness + 208, kDim) > 0);
+        g_stub.source_is_drp = false; g_stub.caps = {}; g_stub.caps_this_attach = false;
+#ifdef K2_TRUNC_LOG
+        CHECK_EQ(k2::trunc::failures(), 0);
+#endif
     }
     return test_report("test_ui_connection_page");
 }

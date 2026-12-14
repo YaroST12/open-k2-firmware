@@ -235,7 +235,7 @@ static void test_place_actions() {
     CHECK_EQ(place_rows(conn::Tab::Cable, a) == std::string("Reset & re-read:Read e-marker") +
                                                     (K2_LOOPPROBE ? ",Loop probe" : "") + ",Save cable,Library,Spoof as...",
              true);
-    CHECK_EQ(place_rows(conn::Tab::Sink, a) == (K2_TWIN ? "Reset & re-read:Sink details,Ask device,Save as twin,Library" : "Reset & re-read:Sink details,Ask device"), true);
+    CHECK_EQ(place_rows(conn::Tab::Sink, a) == (K2_TWIN ? "Ask device:Sink details,Save as twin,Library" : "Ask device:Sink details"), true);
     std::array<conn::Item, conn::kMaxItems> it{};
     const int n = conn::place_actions(conn::Tab::Cable, a, it);
     const int cb_n = bench::actions(bench::Place::Cable).n;
@@ -251,11 +251,11 @@ static void test_place_actions() {
     a.inline_sink = false;
     a.attached = true;
     conn::place_actions(conn::Tab::Sink, a, it);
-    CHECK_EQ(it[2].enabled, true);                                    // Ask device: a device to ask
+    CHECK_EQ(it[0].enabled, true);                                    // Ask device: a device to ask (row 0 standalone)
     a.pd_none = true;
     conn::place_actions(conn::Tab::Sink, a, it);
-    CHECK_EQ(it[2].enabled, false);
-    CHECK_EQ(std::strcmp(it[2].why, conn::kWhyNoPd), 0);
+    CHECK_EQ(it[0].enabled, false);
+    CHECK_EQ(std::strcmp(it[0].why, conn::kWhyNoPd), 0);
 }
 
 // The shipping build has no Loop probe (K2_LOOPPROBE=0): the Cable place then shows no tools of its own, never the Device

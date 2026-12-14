@@ -245,9 +245,14 @@ struct StubState {
     k2::pd::OverLoadFacts ol_facts{};   // fusb302::over_load_facts(): .far_pd_message = the sink answered this attach
     std::uint32_t typec_ma_val = 0;     // fusb302::typec_ma(): the source's advertised Rp current
     bool ident_wait = false;      // identify_busy(): an alone-Identify still waiting for its contract
+    bool ident_alone_active = false;   // identify_alone_active(): alone-Identify active / holding Rd
     bool ident_current = false;   // identify_current(): the stored Identify answers belong to this attach
+    bool drp_seen = false;        // set_wait_kind(DualRolePort) latch
+    bool source_is_drp = false;   // source_is_drp() override
     k2::pd::Identity ident_identity{};
     k2::pd::ExtInfo ident_ext{};
+    std::array<std::uint16_t, k2::pd::kMaxSvids> ident_svids{};
+    std::uint8_t ident_num_svids = 0;
     int fc_stops = 0, fc_scans = 0;
     // The SuperVOOC trigger glue (svooc_trig, stubbed outside the SuperVOOC world): what the charger test's ceiling stage asked.
     int svooc_starts = 0, svooc_stops = 0;
