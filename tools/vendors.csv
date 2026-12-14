@@ -244,7 +244,7 @@ vid,name,cat,usbif,why
 0x2E99,Hynetek,chip,Hynetek Semiconductor Co. Ltd,PD controllers
 0x2EAB,Zong Cable,cable,Zong Cable Technology Co. Ltd.,wire & cable
 0x2ECB,Gelinte,cable,Zhejiang Quzhou Gelinte Wire and Cable Co. Ltd.,wire & cable
-0x2F16,Kejinming,shared,Shenzhen Kejinming Electronic Co. Limited,used on NOVOO chargers; OEM VID
+0x2F16,Kejinming,shared,Shenzhen Kejinming Electronic CO. Limited,used on NOVOO chargers; OEM VID
 0x2F1C,Sino Cable,cable,Liyang Sino Cable Electronics Co Ltd,wire & cable
 0x2F49,Aukey,brand,Aukey Technology Co. Ltd.,chargers/banks
 0x2FA5,Jinlai,cable,Shenzhen Jinlai Cable Co. Ltd.,wire & cable
