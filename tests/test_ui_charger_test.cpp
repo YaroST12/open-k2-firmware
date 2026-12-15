@@ -8460,6 +8460,23 @@ static void test_then_pd_spec_presents_the_runs_identity() {
         CHECK_EQ(ui.charger_test_view().stage, 6);
         CHECK_EQ(std::string_view(ui.charger_test_view().message) == "PD Spec cancelled. New list", true);
     }
+    { // The same, but the list only adds an APDO (pattern extra-apdo-on-get-source-cap, OnePlus 120W 2026-12-16: PPS 5-5.9V 3A more when
+      // asked on a held contract): the card's charger still, the chained PD Spec runs
+        rd_fixture(); stub_cards_reset(); known_charger(); set_pdos(3000); g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
+        Ui ui; CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
+        open(ui); only_vivo_review(ui);
+        CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
+        start_press(ui, 1300); confirm_press_nowait(ui, 1400); finish_wait(ui, 1400);
+        uint32_t t = g_wait_end + 100;
+        for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        CHECK_EQ(ui.charger_test_view().stage, 6);
+        g_stub.caps.num_pdos = 3;
+        g_stub.caps.pdos[2] = pd::decode_pdo(0xC0000000u | (59u << 17) | (50u << 8) | 60u);   // PPS 5-5.9V 3A
+        for (int i = 0; i < 300 && !ui.pd_spec().running(); i++, t += 100) { fusb302::service(); ui.tick(t); }
+        CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainStarted);
+        CHECK_EQ(ui.pd_spec().running(), true);
+        CHECK_EQ(ui.pd_spec().chained(), true);
+    }
 }
 // Then PD Spec after a run whose last unit was legacy (hardware 2026-12-09, Baseus 140W, last unit QC3+): at Done the run's Rd goes off
 // while VBUS still reads 5 V and no caps are valid. The chained START must not take that for a live PD line (it refused NoCaps at once):

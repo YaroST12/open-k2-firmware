@@ -322,6 +322,18 @@ std::uint16_t spr_w(const ListTag& t) {
 }
 }  // namespace
 
+bool adds_apdos_only(const ListTag& last, const ListTag& now) {
+    const unsigned ln = spr_count(last), nn = spr_count(now);
+    if (ln == 0 || nn <= ln) return false;
+    unsigned i = 0;
+    for (unsigned j = 0; j < nn; ++j) {
+        const std::uint32_t b = normalise(now.pdo[j]);
+        if (i < ln && normalise(last.pdo[i]) == b) { ++i; continue; }
+        if (b >> 30 != 3) return false;   // an extra fixed, battery or variable PDO is a real change
+    }
+    return i == ln;
+}
+
 bool make_warn(const ListTag& last, const ListTag& now, ListWarn& w) {
     if (last.same_list(now)) return false;
     w = {};

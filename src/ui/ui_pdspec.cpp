@@ -565,7 +565,14 @@ std::uint32_t PdSpecSession::saved_run_fp(std::uint16_t no) {
 }
 
 bool PdSpecSession::list_hold(std::uint8_t cls, std::uint16_t families, std::uint8_t opts, bool after_wait) {
-    if (!live_list_changed(cls, warn_)) return false;
+    bool apdos_only = false;
+    if (!live_list_changed(cls, warn_, &apdos_only)) return false;
+    // The chain starts on the list the charger test's run left asked on a held contract; a charger that lists more APDOs when asked than
+    // at its attach (pattern extra-apdo-on-get-source-cap, OnePlus 120W 2026-12-16) is still the card's charger: the run goes on.
+    if (chained_ && apdos_only) {
+        K2LOG("[CT] then PD Spec: the list adds APDOs only (%uW now, %uW on the card), run goes on\n", unsigned(warn_.now_w), unsigned(warn_.last_w));
+        return false;
+    }
     {   // The charger's card keeps the charger test's list; its kept PD Spec run on this list is no change for this tool.
         const report_card::Identity id = live_card_identity();
         std::uint16_t no = 0;
