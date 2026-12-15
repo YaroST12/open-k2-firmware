@@ -142,6 +142,13 @@ static void a_key_pin_is_one_rd_line_never_both() {
     CHECK(key_rd_lines(1, 2, 0) == 1 && key_rd_lines(2, 1, 0) == 2 && key_rd_lines(0, 2, 0) == 0);
 }
 
+static void start_scan_only_on_a_dead_line() {
+    // the START e-marker scan (VCONN + SOP' from us) only on a dead line: VBUS below vSafe0V and no Rp on the wire
+    CHECK(start_scan_wanted(0, false) && start_scan_wanted(799, false) && start_scan_wanted(-1, false));
+    CHECK(!start_scan_wanted(800, false) && !start_scan_wanted(5000, false));
+    CHECK(!start_scan_wanted(0, true) && !start_scan_wanted(100, true));   // an awake source hears our SOP' on its CC
+}
+
 int main() {
     // plain boot: never any Rd unless an explicit active operation runs, and then only the active line
     for (std::uint8_t cc = 0; cc <= 2; cc++) CHECK(rd_lines(0, false, false, cc) == 0);
@@ -159,10 +166,7 @@ int main() {
     CHECK(start_rd_lines(true, 0) == 0 && start_rd_lines(true, 2) == 0);
     CHECK(start_needs_rd(false, -1) && start_needs_rd(false, 0) && start_needs_rd(false, 4499));
     CHECK(!start_needs_rd(false, 4500) && !start_needs_rd(true, 0));
-    // the START e-marker scan (VCONN + SOP' from us) only on a dead line: VBUS below vSafe0V and no Rp on the wire
-    CHECK(start_scan_wanted(0, false) && start_scan_wanted(799, false) && start_scan_wanted(-1, false));
-    CHECK(!start_scan_wanted(800, false) && !start_scan_wanted(5000, false));
-    CHECK(!start_scan_wanted(0, true) && !start_scan_wanted(100, true));   // an awake source hears our SOP' on its CC
+    start_scan_only_on_a_dead_line();
     start_wait_services_the_pd_engine_at_the_loop_pace();
     {   // an attached charger that stays silent gets the longer wait
         VbusWait w; w.begin(1000);
