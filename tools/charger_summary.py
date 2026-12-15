@@ -98,6 +98,11 @@ def _caution_words(s):
     return s["detail_reason"] if s["detail_reason"] != "none" else s["reason"]
 
 
+def _pd_row(s):
+    """A PD row (fixed, PPS, AVS, EPR): its raw_pdo is a PDO. A legacy row's is a range word or 0."""
+    return s["protocol"].startswith(("pd", "epr", "pps", "spr"))
+
+
 def _retry(s):
     """'passed on retry N' for a PD row that took more than one attempt (the firmware counts the first attempt too), else ''."""
     n = s.get("attempts", 0) - 1
@@ -206,7 +211,9 @@ def summarize(r):
     noted = sum(s["result"] == "skip" and s["reason"] in NOTED for s in steps)
     n["skip"] -= noted + sum(_never_offered(s) for s in steps)   # the device's Results header counts neither as a skip
     cable = ev.get("physical_cable", {})
-    offered_ma = max((step_label.pdo_ma(s.get("raw_pdo", 0)) for s in steps), default=0)
+    # PD rows only: a legacy sweep's raw_pdo is its range word (hi << 16 | lo mV), which reads as a fixed PDO of lo & 0x3FF x 10 mA
+    # (the QC3 floor row 5.0-12 V read "source offers 9.04 A", OnePlus 120W 2026-12-15)
+    offered_ma = max((step_label.pdo_ma(s.get("raw_pdo", 0)) for s in steps if _pd_row(s)), default=0)
     limits = f"{_v(cable.get('max_mv', 0))} V/{cable.get('max_ma', 0) / 1000:g} A"
     if cable.get("observed"):
         cable_txt = limits
