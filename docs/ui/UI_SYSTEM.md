@@ -2,7 +2,7 @@
 
 The design language of the K2 screen, measured from the charger test.
 
-Updated 2026-12-13: prose pass
+Updated 2026-12-15: Link and Compat Setup on section text rows (5.17)
 
 - **Reference.** The charger-test flow is the language every page speaks. The user named it the reference.
 - **Sources.** Geometry and colours come from the code: `include/k2/ui/kit.hpp`, `src/ui/kit.cpp`,
@@ -62,11 +62,11 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
 - Home entered keeps Home 2c: PLUS / MINUS move the hero, OK cycles the span, long OK resets the energy, Back exits to the ring.
   Graph entered: OK = Zoom, PLUS = Ripple view.
 - `6 LINK` is `ConnectionPage` in 3-slice Overview mode (`View::Overview`): full-height `208 x 238`, no permanent bottom footer.
-  - Three equal bands: `CHARGER` 79 px, `CABLE` 79 px, `SINK` 80 px. They show consistent `W` heroes alongside `V`/`A` when known (including live debounced `W`/`V`/`A` on inline links when K2 attached mid-session without sniffing PD caps or Requests), debounced port sense, and bottleneck highlights.
+  - Four sections of text rows (5.17): `CHARGER`, `CABLE`, `SINK` and the contract. The focused one expands; the contract always shows the PDO in use and the live V A, Neg and Act watts in its heading.
   - The cable's power `LIMIT` is judged in the kind of the live contract: the best fixed offer for a fixed or no contract, the PPS / AVS APDOs for a PPS / AVS one. A cable that carries that offer by current and voltage never limits, and a 20V cable carries SPR's PPS 21V.
-  - A slice with data (the charger's offers, a read or plain cable or a direct plug, a request or an Identify read) is a Stack slice (5.17): hero column, then one badge row per offer sorted by watts, with the active mode always shown. A state slice (`No charger`, `Not read`, `Missed PD`, `Type-C` ...) keeps the identity block.
+  - A section with data (the charger's offers, a read or plain cable or a direct plug, a request or an Identify read) lists one badge row per offer sorted by watts, the active mode kept in view. A state section (`No charger`, `Not read`, `PD missed`, `Type-C` ...) shows its word and up to two dim lines.
   - Chips mark exceptions (`PEAK`, `3A?`, `LIMIT`, `LIM`, `CHIP`, `WARN`, `NO PD`) next to the plain facts (`PDx.y`, `Dual-role`, `SELF`). There is no provenance letter and no `LIVE` / `INLINE` chip, because an inline link is a normal state. The offer and e-marker source (sniffed or probed) stays in the data, the remote and the journal.
-  - Entering (`OK`) enables Direct Slice Focus: `-/+` steps across the three slices, `OK` opens that slice's `View::Actions` page.
+  - Entering (`OK`) enables Direct Slice Focus: `-/+` steps across Charger, Cable and Sink (the contract is not focusable), `OK` opens that section's `View::Actions` page.
 - A detach ends the session. The held Charger and Cable slices stay readable but stale (grey hero, a `LAST` pill
   replacing the chips, no amber or green) until the next attach, which drops the old offers, e-marker and Request at once. A
   sink that leaves while the charger stays shows its Sink slice stale the same way. `PEAK`-style peak latches live within a session only.
@@ -79,7 +79,7 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
   - **PD**: `Trigger` (`Menu::Trigger`, rail `TRIGGER`; PD offers and FC modes in one list since 2026-12-05, `Menu::PdTrigger` kept as an alias), opt-in `PD Limit` (`K2_PDLIMIT=1`, off by default since 2026-12-13), `PD Spec`, and opt-in `PD Stress`.
   - **Other**: `Battery` (`Menu::Battery`), `Spoof`, `Charger library`, `Sink library`, and opt-in `Loop probe`.
 - The Link Charger, Cable and Sink saved lists are named `Library` (they open Charger library, Saved cables and Sink library).
-  - `Compat` (`Menu::Compat`, `CompatPage` in `ui_compat.hpp`) opens from the Charger card, Saved cable Detail and Sink twin Detail. It starts on a 3-slice `kit::Stack` Setup (`SOURCE` / `CABLE` / `SINK`). There is no CHECK button: it evaluates into Result once all 3 slots are filled.
+  - `Compat` (`Menu::Compat`, `CompatPage` in `ui_compat.hpp`) opens from the Charger card, Saved cable Detail and Sink twin Detail. It starts on a 3-section `kit::Section` Setup (`SOURCE` / `CABLE` / `SINK`, 5.17). There is no CHECK button: it evaluates into Result once all 3 slots are filled.
   - Result: the kit verdict band (word + watts the sink gets), a 2-row KvTable (`Pick` without watts; `Limit`, coloured only when the cable or the charger holds the sink back) and a RowList of the offers with verdict markers, no tails and no notes (the marker is the verdict).
   - A charger with no saved PD list keeps Compat on Setup with the focus on SOURCE (the slice shows `NO PD` and `No saved PD list`). The Source and Sink slices show the name only, with no count row (user, 2026-12-04).
   - Entry points are drill-in rows: the Charger card's `Compat` stop before Delete (omitted when the card is already the third menu, PD Spec > Last result); the Saved cable's Actions list (`Compat`, `Delete cable`; in the Detail +/- step the cables and OK reads `Actions`); the twin's `Compat` action.
@@ -372,8 +372,7 @@ Rules:
 | Focus | `kFocusT` fill on the row and a 3 px `kFocus` bar at x0..2 |
 | A never-offered mode | no fill, `kDim` ink. It is never red |
 | Stale | grey everywhere plus the `LAST` pill |
-| Live-row compat mark (accepted deviation, user 2026-12-01) | The Link Stack slices' live row (5.17) wears green / amber / red as a compatibility verdict of the running contract, not an alarm: amber means the sink runs below its best PDO. Bar + tint only; the "now" watts and the rows carry the numbers |
-| Offer-kind badges (accepted deviation, user 2026-12-01; every screen since 2026-12-03) | A kind badge is filled in a fixed colour per kind, a normal state: `PD` #d9c800, `PPS` #19c7d6, `AVS` #b47cff, `EPR` #ff6f8f (`kit::kKindFill`); on the Link Stack the cable's `5A` amber, `EPR` #ff6f8f, `3A` / `USB` / `PAS` / `R` grey, `ACT` #b47cff. Black text on the fill; a stale, unused or never-offered badge is grey. Rule and placements: 5.18 |
+| Offer-kind badges (accepted deviation, user 2026-12-01; every screen since 2026-12-03) | A kind badge is filled in a fixed colour per kind, a normal state: `PD` #d9c800, `PPS` #19c7d6, `AVS` #b47cff, `EPR` #ff6f8f (`kit::kKindFill`); on the Link sections the cable's `5A` amber, `EPR` #ff6f8f, `3A` / `USB` / `PAS` / `R` grey, `ACT` #b47cff. Black text on the fill; a stale, unused or never-offered badge is grey. Rule and placements: 5.18 |
 
 ### 4.3 Footer tones (`footer_style`)
 
@@ -767,25 +766,35 @@ both mappings by `static_assert`).
 - Each level's title names what it shows. BACK goes one level up.
 - A detail page has no cursor: the PLUS and MINUS labels are blank.
 
-### 5.17 Stack slice (Link Overview): `kit::Stack`, `kit::paint_stack`
+### 5.17 Section rows (Link Overview, Compat Setup): `kit::Section`, `kit::paint_section`
 
-A Link Overview slice with data (lab, variant "A Stack"; constants `kStack*` in `kit.hpp`).
+Text rows under a heading (user 2026-12-15: layout B, focus-expand; replaces the Stack slices and their live-row compat mark of
+2026-12-01). Constants `kSec*` in `kit.hpp`.
 
 | part | geometry |
 |---|---|
-| Tag line | overline font 12 `kDim` at x8, y+5; chips (`Ident::Chip` kinds) right-aligned to `kStackChipEnd` (clear of the drill chevron), left out whole when they do not fit. Charger: `LIM`, `PEAK`, `3A?` or the revision; Cable: `LIMIT`; Sink: `Dual-role` (Identify flagged it), the request state when not ready, the Identify revision |
-| Hero column | x8..65: hero font 24 at y+19 (4 cells: `140W`, `none` faint); `now ` dim + the live watts in `kWatt` at y+47 (its own signature: a reading repaints 58 x 12 px); foot font 12 dim at y+61 (`9 offers`, the cable maker or `no e-mark`, the sink's name through `fit_data`) |
-| Divider | 1 px `kRule` at x66 over the rows |
-| Rows | 4 rows of 14 px from y+19, font 12: badge 22 x 12 at x73, value at x98 (volts `kVolt`, then the tail: amps `kAmp` (an AVS row: PDP / top volts), text `kText`, dim), watts dim right-aligned at x205. Values fit 13 cells next to 4-cell watts, 4 px apart (`static_assert`) |
-| Active row | The compat mark (`Stack::mark`, `live_compat`, "sink's best met") is a 5 px bar at x67..71 (user 2026-12-01: the dark tint alone is faint over a focused slice), with 1 px clear before the badge. It has the matching `kOkT` / `kCautionT` / `kErrorT` fill, also in a focused slice. `kOk`: judged within the requested kind, a fixed request at the sink's top fixed PDO, volts and full current; PPS/AVS in the top range of that kind at full current; with no sink PDO of that kind, the RDO's Capability Mismatch bit clear. `kCaution`: below that top (charger, cable or PD limit), or a Wait. `kError`: mismatch bit, Reject, no contract. The K2's own request is judged by the bit alone. Undecided states (Requested/Accepted before PS_RDY, mismatch bit not retained, fake PDOs) and stale rows get a `kInk2` bar and no tint. Text keeps its unit colours |
-| Order | watts first, equal watts the higher volts first (`offers::build_stack`). Fixed PDOs of one kind and current share a row, `5/9/12/15V 3A` (volts ascending, the V once, the watts of the top level), split where the text would pass 13 cells; the active fixed level is its own row |
-| Overflow | 3 rows + `+N more` (dim); the active row is pinned into the third slot when it would be hidden. A throttled charger gives its last slot to `Now offering 60W` in caution ink |
+| Heading | 15 px: the name font 12 `kDim` at x8; chips (`Ident::Chip` kinds; `Plain` reads as dim text) right-aligned to x202, to `kSecChipEnd` when focused (the drill chevron at x202), in the order added; a chip that does not fit is left out whole with the ones after it. Charger: `LIM`, `CABLE 3A`, `PEAK`, `3A?`, `N offers`, the revision; Cable: `LIMIT`, the maker (`fit_data`, 12 cells) or `no e-mark`; Sink: the request state when rejected, `Dual-role`, the Identify revision, the device's name; contract: `Neg 28W`, `Act 25W` |
+| Rows | 15 px, font 12: badge 22 x 12 at x8, value at x34 in unit colours (`draw_units_text`), watts dim right-aligned at x202; the live row a 2 px `kInk` bar at x4 (`kInk2` stale). A 28-cell row fits (`static_assert`) |
+| Gap | 3 px: ground, a `kRule` hairline, ground |
+| Focus / warn | focused: `kFocusFill` ground, the 3 px `kFocusBar`, the drill; warn (a limiting cable): `kCautionT` ground and a 3 px `kCaution` bar |
+| Stale | grey text and badges, the chips replaced by the `LAST` pill |
+| Repaint | one signature per section (content, y, row count, focus); a builder streams its rows twice (hash, then paint), so no row array sits on the stack |
 
-Rows per slice: Charger = its offers (the live contract's PDO active, a contract outside the list its own row); Cable = the
-rating (`EPR` / `5A` / `3A` badge, `20V 5A 100W`), `USB` speed (`unknown` for a plain cable), `PAS Passive` or
-`ACT Active, re-timer`, `R 42mΩ` when measured; a direct plug: hero `none`, one dim row `Direct plug`; Sink = its sink PDOs
-(Get_Sink_Cap or Identify) with the requested one active, or the request alone and a dim `Request only`. Stale: grey text
-and badges, the `LAST` pill.
+Link Overview: Charger, Cable, Sink, then the contract, from y2. Unfocused (and in the ring view) a section shows one row: the
+Charger its top offer, the Cable its rating, the Sink its live row, a state section its word (or its caution reason, the
+replug hint). The focused section takes the rows the others leave (8 in portrait and landscape), `+N more` only when its rows
+still overflow, the live row kept in view. The contract is never focused and always shows its row: the PDO in use (a range and
+its current, a fixed level) `→` the reading (`PPS 5-11V 5A → 9.02V 2.65A`); no contract: `no PD → 5.02V 1.20A` or `none`.
+
+Rows: Charger = its offers (watts first, equal watts the higher volts first, `offers::build_stack`; fixed PDOs of one kind and
+current share a row, `5/9/12/15V 3A`; a throttled charger's last row `Now offering 60W` in caution ink); Cable = the rating
+(`EPR` / `5A` / `3A` badge, `20V 5A 100W`), `USB` speed (`unknown` for a plain cable), `PAS Passive` or
+`ACT Active, re-timer`; a direct plug `Direct plug` dim; Sink = its sink PDOs (Get_Sink_Cap or Identify) with the requested
+one live. A state section: its word (`No charger`, `Not read`, `PD missed`, `Type-C 5.02V 3A 15W` ...), then up to two dim
+lines.
+
+Compat Setup: `SOURCE`, `CABLE`, `SINK`, every row shown: the saved name with its watts, the cable's rating, `Pick charger` /
+`Pick sink` dim when empty, `No saved PD list` in caution ink.
 
 ### 5.18 Kind badge: `kit::draw_kind_badge`
 
@@ -1082,12 +1091,9 @@ No current render. Read from the code and the 2026-11-08 renders.
 ### 7.7 Lines
 
 Render: `mock_lines.png`. Since 2026-12-05 the second view of the Numbers stop (strip `Numbers` on MINUS, masthead `LINES`); the only place the line volts show.
-
-| diverges | proposal |
-|---|---|
-| The four line tags are solid colour pills. A pill is for an exception | Plain font-16 tags in the line's colour at x6 |
-| A dim `...` pill stands for "no verdict yet". It reads as cut text | One row `Sees` with a dim `--`, then the verdict word |
-| `Rp` and `MCU` use font-12 keys at 26 px | font-16 keys, or fold them into InfoBlock rows |
+Since 2026-12-15 (UI slim, user) one KvTable, 8 rows of 26 px from y4: D+, D-, CC1, CC2 (volts, faint under 0.1 V), Rp,
+D+/D-, VREF (+ MCU temp), Result (the verdict word in its tone ink, its detail beside it when both fit 18 cells, else the
+detail). No bars, ticks or pills.
 
 ### 7.8 Detail
 
@@ -1337,6 +1343,8 @@ y140 +--------------------------------------------------------+
 y222 | Basis: its sink caps                                   |  Footer, Info
 y239 +--------------------------------------------------------+
 ```
+
+**Since 2026-12-15 (UI slim, user):** the block above is one KvTable of font-16 rows on the 20 px InfoBlock pitch, keys at x6 and values from x66 (17 cells): `Source` (the name), `Gets` / `Asked` / `Proved` (watts in grade ink, then the level in unit colours), `Wants` / `Draws`, `Limit` (none, device, charger, cable), `Charger` and `Device` (their fixed levels, then the range row when either side has one). The 24 px values, the bar and the split are gone; the action RowList follows the rows and they scroll off as before. The split paragraphs below describe the old block.
 
 **The split.** Under the header the block has two sides and one 1 px `kRule` hairline at x104 between them, from the
 gets line down through the bar (the bar crosses it) and the contract line to the end of the facts rows. Everything

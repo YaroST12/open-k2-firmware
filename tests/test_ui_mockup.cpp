@@ -728,7 +728,7 @@ int main() {
         render(gone, tg, "ring05_link_last");
     }
 
-    // The Link overview's Stack slices (docs/ui/UI_SYSTEM.md 5.17) on the worst cases: a 140 W EPR + AVS charger with an active
+    // The Link overview's sections (docs/ui/UI_SYSTEM.md 5.17) on the worst cases: a 140 W EPR + AVS charger with an active
     // 240 W cable and a laptop asking EPR 28 V; a Xiaomi 120 W with four PPS ranges on a low live 20 V 1.35 A, a request alone;
     // a 45 W port with a phone on PPS and a plain cable. Frames: link_stack_140w, link_stack_mi120, link_stack_pps.
     {
@@ -768,6 +768,37 @@ int main() {
         g_stub.ident.dual_role = 1;
         g_stub.ident_current = true;
         open_link(st, ts, "link_stack_140w");
+        // Each section focused in turn (the focused one fills the screen), then the ring view: every section one row.
+        st.on_button(Button::Plus, ButtonEvent::Short, ts += 100);
+        render(st, ts, "link_stack_140w_cable");
+        st.on_button(Button::Plus, ButtonEvent::Short, ts += 100);
+        render(st, ts, "link_stack_140w_sink");
+        st.on_button(Button::Back, ButtonEvent::Short, ts += 100);
+        render(st, ts, "link_stack_140w_ring");
+
+        // The longest list: 11 PDOs (7 SPR, 4 EPR positions), no two sharing a row: the focused Charger fills the screen and
+        // ends in "+N more". Frames: link_stack_11, link_stack_11_ring.
+        fixture();
+        const pd::Pdo c11[11] = {fx(5000, 3000), fx(9000, 2220), fx(12000, 2500), fx(15000, 1800), fx(20000, 5000),
+                                 pps(3300, 21000, 5000), {pd::PdoType::Avs, 0, 9000, 20000, 5000, 100000}, fx(28000, 5000),
+                                 fx(36000, 4000), fx(48000, 3000), {pd::PdoType::Avs, 0, 15000, 48000, 5000, 240000}};
+        for (int i = 0; i < 11; i++) g_stub.caps.pdos[i] = c11[i];
+        g_stub.caps.num_pdos = 11; g_stub.caps.epr = true;
+        g_stub.contract.pos = 6; g_stub.contract.mv = 9020; g_stub.contract.op_ma = g_stub.contract.max_ma = 3000;
+        g_stub.pm.vbus_mv = 9020; g_stub.pm.current_ma = 2650; g_stub.pm.power_mw = 23903;
+        static Ui u11;
+        ts = 1000;
+        open_link(u11, ts, "link_stack_11");
+        u11.on_button(Button::Back, ButtonEvent::Short, ts += 100);
+        render(u11, ts, "link_stack_11_ring");
+
+        // Nothing on the port: every section its state word, the contract "none". Frame: link_empty.
+        fixture();
+        g_stub.caps = {}; g_stub.contract = {}; g_stub.em = {}; g_stub.cc = 0;
+        g_stub.pm.vbus_mv = 0; g_stub.pm.current_ma = 0; g_stub.pm.power_mw = 0;
+        static Ui ue;
+        ts = 1000;
+        open_link(ue, ts, "link_empty");
 
         fixture();
         const pd::Pdo mi[9] = {fx(5000, 3000), fx(9000, 3000), fx(12000, 2250), fx(15000, 1800), fx(20000, 1350),
@@ -795,8 +826,8 @@ int main() {
         ts = 1000;
         open_link(p45u, ts, "link_stack_pps");
 
-        // The live row's compat mark, one scene per verdict: a bank on its best 20 V 3.25 A (green), a 65 W laptop on a 45 W
-        // charger (amber), the same with the RDO's Capability Mismatch bit (red). Frames: link_compat_ok/_short/_bad.
+        // Three requests (the frames keep their old compat-mark names): a bank on its best 20 V 3.25 A, a 65 W laptop on a
+        // 45 W charger, the same with the RDO's Capability Mismatch bit. Frames: link_compat_ok/_short/_bad.
         const pd::Pdo c45[4] = {fx(5000, 3000), fx(9000, 3000), fx(15000, 3000), fx(20000, 2250)};
         const uint32_t lap65[4] = {fxw(5000, 3000), fxw(9000, 3000), fxw(15000, 3000), fxw(20000, 3250)};
         const uint32_t bank[3] = {fxw(5000, 3000), fxw(9000, 3000), fxw(20000, 3250)};
@@ -820,18 +851,18 @@ int main() {
             Ui &cu = cus[v];
             ts = 1000;
             open_link(cu, ts, v == 0 ? "link_compat_ok" : v == 1 ? "link_compat_short" : "link_compat_bad");
-            if (v == 0) {   // unplugged with the contract still held: the stale live row keeps a grey bar, no tint
+            if (v == 0) {   // unplugged with the contract still held: grey rows, the LAST pill
                 g_stub.cc = 0; g_stub.pm.vbus_mv = 0; g_stub.pm.current_ma = 0; g_stub.pm.power_mw = 0;
                 for (int i = 0; i < 80; i++) cu.tick(ts += 100);
                 render(cu, ts, "link_compat_stale");
             }
         }
-        // A request with no sink caps: judged by the RDO's mismatch bit alone (clear: green).
+        // A request with no sink caps.
         fixture();
         static Ui ku;
         ts = 1000;
         open_link(ku, ts, "link_compat_nocaps");
-        // Undecided: the contract on fake PDOs (match_live drops it), a grey bar and no tint.
+        // The contract on fake PDOs (match_live drops it).
         fixture();
         pd::set_fake(1);
         static Ui nu;
@@ -993,6 +1024,19 @@ int main() {
         g_stub.pm.current_ma = 1834; g_stub.trig_refusal = pd::TriggerRefusal::Inline;   // a sink behind the K2
         for (int n = 0; n < 8; ++n) tg.tick(tt += 100);
         render(tg, tt, "trigger_load");
+        // The FC scan: three steps done (one gave 9 V, one no reply, one skipped), the fourth running; then all seven done.
+        g_stub.trig_refusal = {}; g_stub.pm.current_ma = 0;
+        g_stub.fc_scan_res = {{fc::Proto::Fcp, fc::Outcome::Accepted, 9010}, {fc::Proto::Scp, fc::Outcome::Rejected, 0},
+                              {fc::Proto::Afc, fc::Outcome::Skipped, 0}};
+        g_stub.fc_scanning = true; g_stub.fc_scan_step = 3;
+        for (int n = 0; n < 4; ++n) tg.tick(tt += 100);
+        render(tg, tt, "trigger_scan_running");
+        for (std::size_t k = 3; k < fc::kScanSteps; ++k)
+            g_stub.fc_scan_res.push_back({fc::kScanOrder[k], k == 4 ? fc::Outcome::Accepted : fc::Outcome::Rejected, k == 4 ? 12030 : 0});
+        g_stub.fc_scanning = false;
+        for (int n = 0; n < 4; ++n) tg.tick(tt += 100);
+        render(tg, tt, "trigger_scan_done");
+        g_stub.fc_scan_res.clear();
     }
 
     printf("mockups dumped\n");

@@ -157,21 +157,6 @@ void test_footer_and_summary() {
     match_footer(match_compute({caps_of({fixed(5000, 3000)}), want(1, 5000, 500, 500), Tri::No, sink}), s4);
     CHECK_STR(s4.c_str(), "Wants 20V, charger max 5V");
 
-    StrBuf<32> sum;
-    sink_summary(sink, sum);
-    CHECK_STR(sum.c_str(), "Sink caps 5 9 15 20V");
-    const uint32_t sink2[] = {fixed(5000, 900), fixed(9000, 2000), pps(3300, 11000, 3000)};
-    StrBuf<32> sum2;
-    sink_summary(sink2, sum2);
-    CHECK_STR(sum2.c_str(), "Sink caps 5 9V +PPS");
-    StrBuf<32> sum3;
-    sink_summary({}, sum3);
-    CHECK_STR(sum3.c_str(), "Sink caps not seen");
-    // Fractional volts keep one decimal (12.5 V is not a USB PD fixed voltage, 5.1 V is a variable one).
-    const uint32_t sink3[] = {fixed(5100, 900)};
-    StrBuf<32> sum4;
-    sink_summary(sink3, sum4);
-    CHECK_STR(sum4.c_str(), "Sink caps 5.1V");
 }
 
 // A real charger: Fixed 5/9/12/15 V at 3 A, 20 V at 3.35 A, PPS 5-11 V at 5 A, PPS 5-21 V at 3.2 A.
@@ -475,68 +460,7 @@ static void test_lim_chip() {
     CHECK_STR(s.c_str(), "LIM 27W");
 }
 
-// The Link Stack live-row mark: "sink's best met" (UI_SYSTEM 5.17).
-Compat compat_of(const pd::SourceCaps &caps, pd::Contract c, Tri mm, std::span<const uint32_t> sink, bool own = false,
-                 bool ready = true) {
-    c.ready = ready && !c.rejected;
-    const MatchResult r = match_compute({caps, c, mm, sink});
-    return live_compat({r, caps, c, mm, sink, own});
-}
-
-void test_live_compat() {
-    // a bank asking 20 V 3.25 A, its best sink PDO: green
-    auto c100 = caps_of({fixed(5000, 3000), fixed(9000, 3000), fixed(15000, 3000), fixed(20000, 5000)});
-    const uint32_t bank[] = {fixed(5000, 3000), fixed(9000, 3000), fixed(20000, 3250)};
-    CHECK_EQ((int)compat_of(c100, want(4, 20000, 3250, 3250), Tri::No, bank), (int)Compat::Ok);
-    // the same bank at 9 V: below its best
-    CHECK_EQ((int)compat_of(c100, want(2, 9000, 3000, 3000), Tri::No, bank), (int)Compat::Short);
-    // a 65 W sink on a 45 W charger: amber
-    auto c45 = caps_of({fixed(5000, 3000), fixed(9000, 3000), fixed(15000, 3000), fixed(20000, 2250)});
-    const uint32_t lap65[] = {fixed(5000, 3000), fixed(9000, 3000), fixed(15000, 3000), fixed(20000, 3250)};
-    CHECK_EQ((int)compat_of(c45, want(4, 20000, 2250, 2250), Tri::No, lap65), (int)Compat::Short);
-    // the same laptop with the mismatch bit: red
-    CHECK_EQ((int)compat_of(c45, want(4, 20000, 2250, 2250), Tri::Yes, lap65), (int)Compat::Bad);
-    // mismatch bit, no sink caps: red; mismatch clear: green; not retained: none
-    CHECK_EQ((int)compat_of(c100, want(4, 20000, 3000, 3000), Tri::Yes, {}), (int)Compat::Bad);
-    CHECK_EQ((int)compat_of(c100, want(4, 20000, 3000, 3000), Tri::No, {}), (int)Compat::Ok);
-    CHECK_EQ((int)compat_of(c100, want(4, 20000, 3000, 3000), Tri::Unknown, {}), (int)Compat::None);
-    // Reject: red; Wait: amber; Requested / Accepted before PS_RDY: no verdict (even with the mismatch bit)
-    pd::Contract rej = want(4, 20000, 3250, 3250);
-    rej.rejected = true;
-    CHECK_EQ((int)compat_of(c100, rej, Tri::No, bank), (int)Compat::Bad);
-    rej.waited = true;
-    CHECK_EQ((int)compat_of(c100, rej, Tri::No, bank), (int)Compat::Short);
-    CHECK_EQ((int)compat_of(c100, want(4, 20000, 3250, 3250), Tri::No, bank, false, false), (int)Compat::None);
-    CHECK_EQ((int)compat_of(c100, want(4, 20000, 3250, 3250), Tri::Yes, bank, false, false), (int)Compat::None);
-    CHECK_EQ((int)compat_of(c100, kNoRequest, Tri::Unknown, bank), (int)Compat::Bad);
-    // the K2's own request: judged by the bit alone, never against another device's PDOs
-    CHECK_EQ((int)compat_of(c100, want(2, 9000, 3000, 3000), Tri::No, bank, true), (int)Compat::Ok);
-    CHECK_EQ((int)compat_of(c100, want(2, 9000, 3000, 3000), Tri::Yes, bank, true), (int)Compat::Bad);
-    CHECK_EQ((int)compat_of(c100, want(2, 9000, 3000, 3000), Tri::Unknown, bank, true), (int)Compat::None);
-    // fixed 20V 5A and PPS 3.3-20V 5A: each kind's top, either one is green
-    auto c100p = caps_of({fixed(5000, 3000), fixed(20000, 5000), pps(3300, 20000, 5000)});
-    const uint32_t tie[] = {fixed(5000, 3000), fixed(20000, 5000), pps(3300, 20000, 5000)};
-    CHECK_EQ((int)compat_of(c100p, want(3, 15000, 5000, 5000), Tri::No, tie), (int)Compat::Ok);
-    CHECK_EQ((int)compat_of(c100p, want(2, 20000, 5000, 5000), Tri::No, tie), (int)Compat::Ok);
-    CHECK_EQ((int)compat_of(c100p, want(3, 15000, 4000, 4000), Tri::No, tie), (int)Compat::Short);
-    // a phone on PPS: any volts in its best range at full current is green, less current amber, a fixed level amber
-    auto cpps = caps_of({fixed(5000, 3000), fixed(9000, 3000), pps(3300, 11000, 5000)});
-    const uint32_t phone[] = {fixed(5000, 3000), fixed(9000, 3000), pps(3300, 11000, 5000)};
-    CHECK_EQ((int)compat_of(cpps, want(3, 8240, 5000, 5000), Tri::No, phone), (int)Compat::Ok);
-    CHECK_EQ((int)compat_of(cpps, want(3, 8240, 3000, 3000), Tri::No, phone), (int)Compat::Short);
-    // a fixed request is judged against the sink's top fixed PDO (9V 3A here), not its PPS range
-    CHECK_EQ((int)compat_of(cpps, want(2, 9000, 3000, 3000), Tri::No, phone), (int)Compat::Ok);
-    // a PPS ceiling above the fixed top (3.3-21V 3A 63W vs 20V 3A 60W): fixed 20V 3A is green
-    auto c100f = caps_of({fixed(5000, 3000), fixed(20000, 5000), pps(3300, 21000, 5000)});
-    const uint32_t pps63[] = {fixed(5000, 3000), fixed(20000, 3000), pps(3300, 21000, 3000)};
-    CHECK_EQ((int)compat_of(c100f, want(2, 20000, 3000, 3000), Tri::No, pps63), (int)Compat::Ok);
-    CHECK_EQ((int)compat_of(c100f, want(1, 5000, 3000, 3000), Tri::No, pps63), (int)Compat::Short);
-    // a fixed request at the right volts but less current (the PD limit): amber
-    CHECK_EQ((int)compat_of(c100, want(4, 20000, 1500, 1500), Tri::No, bank), (int)Compat::Short);
-}
-
 int main() {
-    test_live_compat();
     test_kind_best();
     test_lim_chip();
     test_agreement_badge();

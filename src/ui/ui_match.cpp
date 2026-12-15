@@ -190,36 +190,6 @@ MatchResult match_compute(const MatchInput &in) {
     return r;
 }
 
-Compat live_compat(const CompatInput &in) {
-    const MatchResult &r = in.r;
-    if (!r.request_seen || (in.ct.rejected && !in.ct.waited)) return Compat::Bad;
-    if (in.ct.waited) return Compat::Short;   // Wait: the source holds the request back
-    if (!in.ct.ready) return Compat::None;    // Requested / Accepted: no verdict until PS_RDY
-    if (in.mismatch == Tri::Yes) return Compat::Bad;
-    // Judged within the requested kind: a fixed request against the sink's top fixed PDO, a PPS / AVS request against the
-    // top PDO of that kind (offers::pdo_mw). The K2's own request is judged by the bit alone (the sink PDOs are another's).
-    const bool inside = r.want_pos > 0 && r.want_pos <= in.caps.num_pdos && r.want_pos <= int(pd::kMaxPdos);
-    const pd::PdoType kind = inside ? in.caps.pdos[r.want_pos - 1].type : pd::PdoType::Fixed;
-    const bool range = kind == pd::PdoType::Pps || kind == pd::PdoType::Avs;
-    const auto same_kind = [&](const pd::Pdo &p) {
-        return usable(p) && (range ? p.type == kind : p.type != pd::PdoType::Pps && p.type != pd::PdoType::Avs);
-    };
-    const auto mw_of = [](const pd::Pdo &p) { return p.max_mw ? p.max_mw : round::mv_ma_to_mw(p.max_mv, p.max_ma); };
-    const std::span<const uint32_t> sink = in.own ? std::span<const uint32_t>{} : in.sink;
-    uint32_t best_mw = 0;
-    for (uint32_t raw : sink)
-        if (const pd::Pdo p = pd::decode_pdo(raw); same_kind(p)) best_mw = std::max(best_mw, mw_of(p));
-    if (!best_mw) return in.mismatch == Tri::No ? Compat::Ok : Compat::None;   // no sink PDO of that kind: the bit alone
-    for (uint32_t raw : sink) {   // any PDO at the kind's top watts (two ranges may tie)
-        const pd::Pdo b = pd::decode_pdo(raw);
-        if (!same_kind(b) || mw_of(b) != best_mw) continue;
-        const uint32_t need_ma = b.max_ma ? b.max_ma : (b.max_mv ? best_mw * 1000u / b.max_mv : 0u);
-        if (r.want_ma < need_ma) continue;
-        if (range ? b.min_mv <= r.want_mv && r.want_mv <= b.max_mv : r.want_mv == b.max_mv) return Compat::Ok;   // range: the volts track the battery
-    }
-    return Compat::Short;
-}
-
 Agreement agreement(const MatchResult &r) {
     if (r.typec_ma && !r.caps_seen) return Agreement::TypeCOnly;
     if (!r.request_seen) return Agreement::NoContract;
@@ -278,28 +248,6 @@ void match_footer(const MatchResult &r, StrBuf<32> &out) {
         case Verdict::SinkUnknown: out.put(K2_P("Sink caps not seen")); break;
         case Verdict::Matches: out.put(K2_P("Request matches the offer")); break;
     }
-}
-
-void sink_summary(std::span<const uint32_t> sink, StrBuf<32> &out) {
-    out.clear();
-    bool any = false, pps = false, avs = false;
-    StrBuf<32> list;
-    for (uint32_t raw : sink) {
-        pd::Pdo p = pd::decode_pdo(raw);
-        if (!usable(p)) continue;
-        any = true;
-        if (p.type == pd::PdoType::Pps) pps = true;
-        else if (p.type == pd::PdoType::Avs) avs = true;
-        else {
-            list.put_char(' ');
-            put_volts(list, p.max_mv);
-        }
-    }
-    if (!any) { out.put(K2_P("Sink caps not seen")); return; }
-    out.put(K2_P("Sink caps")).put(list.view());
-    if (!list.view().empty()) out.put_char('V');
-    if (pps) out.put(K2_P(" +PPS"));
-    if (avs) out.put(K2_P(" +AVS"));
 }
 
 const char *request_state_name(const pd::Contract &c) {

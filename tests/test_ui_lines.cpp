@@ -1,29 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Lines page v2 pure logic: bar widths against the 0.4 V / 2.0 V ticks, the Rp advertisement read off
-// CC, and the verdict pills for each D+/D- classifier result.
+// Lines page pure logic: the Rp advertisement read off CC and the verdict words for each D+/D- classifier result.
 #include <string>
 #include "test_util.h"
 #include "k2/ui/ui_lines.hpp"
 
 using namespace k2;
 using fastcharge::Protocol;
-
-static void test_bars() {
-    CHECK_EQ(kLinesBarW, 108);              // x94..201: the track ends on the receipt values' right edge (x202)
-    CHECK_EQ(lines_bar_px(0), 0);
-    CHECK_EQ(lines_bar_px(-50), 0);
-    CHECK_EQ(lines_bar_px(600), 19);        // D+ 0.60 V fills 19 px on the 108 px track
-    CHECK_EQ(lines_bar_px(1680), 54);       // CC1 1.68 V
-    CHECK_EQ(lines_bar_px(3300), 108);
-    CHECK_EQ(lines_bar_px(5000), 108);      // clamps
-    CHECK_EQ(lines_bar_px(10) >= 2, 1);     // a visible stub for any positive reading
-    CHECK_EQ(lines_tick_px(400), 13);       // 0.4 V tick
-    CHECK_EQ(lines_tick_px(2000), 65);      // 2.0 V tick
-    // The bars are monotonic.
-    int prev = 0;
-    for (int mv = 0; mv <= 3400; mv += 10) { CHECK_EQ(lines_bar_px(mv) >= prev, 1); prev = lines_bar_px(mv); }
-}
 
 static std::string rp(int cc1, int cc2, int active = 0, bool have = true) {
     StrBuf<24> s;
@@ -68,7 +51,6 @@ static void test_verdicts() {
     CHECK_STR(v.main.c_str(), "DCP short");
     CHECK_STR(v.extra.c_str(), "");
     CHECK_EQ(static_cast<int>(v.tone), static_cast<int>(Tone::Ok));
-    CHECK_STR(v.footer.c_str(), "D+ = D-: dedicated charger");
 
     v = lines_verdict(Protocol::Apple24, true);
     CHECK_STR(v.main.c_str(), "Divider");
@@ -87,16 +69,13 @@ static void test_verdicts() {
     v = lines_verdict(Protocol::PdLikely, false);
     CHECK_EQ(static_cast<int>(v.tone), static_cast<int>(Tone::Caution));
 
-    // Every verdict fits its slots: pill 8 chars of room in the card, footer 26 chars at 7 px.
+    // Every verdict fits the Result row's 18 cells, main and extra side by side.
     for (int decoded = 0; decoded <= 1; decoded++)
         for (int p = 0; p <= static_cast<int>(Protocol::PdLikely); p++) {
             v = lines_verdict(static_cast<Protocol>(p), decoded != 0);
             CHECK_EQ(v.main.view().size() > 0 && v.main.view().size() <= 10, 1);
             CHECK_EQ(v.extra.view().size() <= 11, 1);
-            CHECK_EQ(v.footer.view().size() > 0 && v.footer.view().size() <= 26, 1);
-            // main + extra pills side by side fit the 224 px card (x 10 + pills + gap).
-            CHECK_EQ(10 + pill_width(static_cast<int>(v.main.view().size())) + 6 +
-                     pill_width(static_cast<int>(v.extra.view().size())) <= 220, 1);
+            CHECK_EQ(v.main.view().size() + 1 + v.extra.view().size() <= 18, 1);
         }
 }
 
@@ -106,11 +85,9 @@ static void test_verdict_pd_decoded() {
     LinesVerdict v = lines_verdict(Protocol::Pd, false);
     CHECK_STR(v.main.c_str(), "PD?");
     CHECK_EQ(static_cast<int>(v.tone), static_cast<int>(Tone::Caution));
-    CHECK_STR(v.footer.c_str(), "No caps seen");
     v = lines_verdict(Protocol::Pd, true);
     CHECK_STR(v.main.c_str(), "PD");
     CHECK_EQ(static_cast<int>(v.tone), static_cast<int>(Tone::Ok));
-    CHECK_STR(v.footer.c_str(), "PD: see Bench > Charger");
 
     // The other PD-family verdicts follow the same rule.
     for (Protocol p : {Protocol::PdPe, Protocol::PdMtk}) {
@@ -129,7 +106,6 @@ static void test_verdict_pd_decoded() {
         const LinesVerdict a = lines_verdict(pr, false), b = lines_verdict(pr, true);
         CHECK_STR(a.main.c_str(), b.main.c_str());
         CHECK_STR(a.extra.c_str(), b.extra.c_str());
-        CHECK_STR(a.footer.c_str(), b.footer.c_str());
         CHECK_EQ(static_cast<int>(a.tone), static_cast<int>(b.tone));
     }
 }
@@ -150,7 +126,6 @@ static void test_dpdm_word() {
 }
 
 int main() {
-    test_bars();
     test_dpdm_word();
     test_rp();
     test_mcu();

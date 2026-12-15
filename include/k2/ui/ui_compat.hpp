@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Offline compatibility checker UI (Charger x Cable x Sink): 3-slice kit::Stack Setup (no CHECK button),
+// Offline compatibility checker UI (Charger x Cable x Sink): 3-section kit::Section Setup (no CHECK button),
 // per-slot Picker RowList, auto-transition into Result when all 3 slots are filled, and Setup on SOURCE when the charger has no saved PD list.
 #pragma once
 #include <cstdint>
@@ -66,7 +66,7 @@ private:
     bool all_filled() const { return src_no_ != 0 && sink_seq_ != 0; }
     std::uint8_t first_empty_slot() const { return src_no_ == 0 ? 0 : (sink_seq_ == 0 ? 2 : 0); }
 
-    void fill_slice(int i, kit::Stack &s) const;
+    static void fill_section(kit::Section &s, kit::SecOut &o, const void *ctx);   // ctx: the page and the slot
     void paint_setup(bool full);
     void paint_result_head(bool full);
 
@@ -97,7 +97,7 @@ private:
     char sink_name_[kNameBytes]{};
 
     std::uint32_t slice_sig_[3]{};
-    std::uint32_t now_sig_[3]{};
+    std::uint32_t end_sig_ = 0;   // the ground under the sections: their end + 1
     Elem head_elem_{};
     std::uint32_t view_sig_ = 0;
 

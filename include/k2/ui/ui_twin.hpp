@@ -107,7 +107,7 @@ private:
     void delete_twin();
     void repaint();                                          // title, body and footer of the current view
     // Detail layout: the body lines (name, gets, bar, contract, rule, InfoBlock) and where the action box starts.
-    int line_count() const { return 5 + info_n_; }
+    int line_count() const { return 4 + 2 * info_n_; }
     int16_t line_h(int i) const;
     [[gnu::noinline]] void paint_line(int i, int16_t y);
     void layout_detail();                                    // first_ and the action box for the focused action

@@ -235,13 +235,13 @@ void test_detail_opens_and_closes() {
     CHECK_STR(label(ui, Button::Ok), "Open");
     press(ui, Button::Plus);
     CHECK_STR(label(ui, Button::Ok), "Learn");
-    CHECK_EQ(ui.twin_page().first_line(), 0);
+    CHECK_EQ(ui.twin_page().first_line(), 2);   // the KvTable body (8 rows of 20 px, 2026-12-15): Source and Gets scroll off
     press(ui, Button::Plus);
     CHECK_STR(label(ui, Button::Ok), "Delete");
     CHECK_EQ(ui.twin_page().action(), TwinPage::kActDelete);
-    // Five actions no longer fit under the whole body: 116 px of lines + 5 rows + the note room is 260 px of 238, so the name and
-    // "gets" lines scroll off while Delete has the focus. Up to Re-learn (four rows) nothing moves.
-    CHECK_EQ(ui.twin_page().first_line(), 2);
+    // Five actions do not fit under the whole body: 160 px of KvTable rows + 5 rows + the note room is 304 px of 238, so four
+    // lines scroll off while Delete has the focus (two from Re-learn on).
+    CHECK_EQ(ui.twin_page().first_line(), 4);
     press(ui, Button::Plus);                     // clamped
     CHECK_EQ(ui.twin_page().action(), TwinPage::kActDelete);
     for (int i = 0; i < 4; i++) press(ui, Button::Minus);
@@ -1277,7 +1277,8 @@ void test_navigation_and_detail_bounded_paint() {
     settle_ui(ui);
     const uint32_t det_move_px = g_lcd_pixels - px0;
     std::printf("detail action move: %u px\n", det_move_px);
-    CHECK_COND(det_move_px > 0 && det_move_px <= 24000);   // Re-learn has no note (2026-11-29): the focus closes, the rows below move up
+    // Re-learn scrolls two KvTable lines off (UI slim 2026-12-15, user: the action rows start lower and scroll): one body repaint
+    CHECK_COND(det_move_px > 0 && det_move_px <= 90000);
 
     // Details: open and test clamp at top (0 -> 0) = 0 px, and scroll 1 line (no full-body wipe)
     press(ui, Button::Minus);

@@ -145,6 +145,8 @@ RESOLVE = [
     (r"k2::dbg::Mux::service", r"^k2::shell_hw::poll\(\)::\{lambda", ("hook",)),
     # The paint budget's clock (Ui::set_paint_clock(systick::micros)).
     (r"k2::PaintBudget::", r"^k2::systick::micros\(", ("hook",)),
+    # The kit Section's row builder (paint_section(c, &sec_charger, ...)): the Link Overview's and Compat Setup's builders.
+    (r"k2::kit::paint_section\(", r"\(k2::kit::Section&, k2::kit::SecOut&, void const\*\)", ("section",)),
     # The kit RowList's row callback (RowList::init(..., &Page::row_fn, this)): the page that owns the list.
     (r"k2::kit::RowList::", r"^k2::\w+::\w+\(void\*, int, bool, k2::kit::RowSpec&\)", ("row",)),
     # The charger-test planner's type-erased step sink (AddRef): the Runner's plan lambdas.
