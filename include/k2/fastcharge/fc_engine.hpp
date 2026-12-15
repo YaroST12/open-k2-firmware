@@ -116,6 +116,7 @@ struct Env {
     virtual void log_afc_settle(int /*short_mv*/, int /*dm_mv*/, int /*waited_ms*/) {}
     virtual void log_reg(std::uint8_t /*reg*/, std::uint8_t /*value*/) {}   // informational register reads
     virtual void log_qc3(int /*vbus_mv*/, int /*pending_mv*/, int /*step_mv*/, int /*n*/) {}   // one line per QC3 pulse batch
+    virtual void log_qc3_floor(int /*floor_mv*/, int /*target_mv*/) {}   // QC3 down pulses stopped moving VBUS above the target
     virtual void log_qc3_coarse(int /*step_mv*/) {}   // a QC3+ session whose pulses move VBUS by QC3-sized steps (ends as no response)
     virtual void log_write(std::uint8_t /*reg*/, std::uint8_t /*value*/, bool /*acked*/) {}   // each register write and whether it was ACKed
     virtual void log_scp_join(bool /*fell_back*/, int /*vbus_mv*/) {}   // join_scp() began (false) / fell back to a fresh start (true)
@@ -247,6 +248,7 @@ public:
     int target_mv() const { return target_mv_; }
     int reached_mv() const { return reached_mv_; }   // VBUS at the last poll while running
     int adapter_mv() const { return adapter_mv_; }   // SCP: voltage the adapter reports (0 = unknown)
+    int qc3_floor_mv() const { return qc3_floor_mv_; }   // QC3: the level the charger stopped at under down pulses (0 = none seen)
     int adapter_ma() const { return adapter_ma_; }
     const Caps& caps() const { return caps_; }
 
@@ -391,10 +393,13 @@ private:
     void vooc_poll(std::uint32_t now);
     void qc3_send_pulses(qc::Mode m, int total, int cap, int vbus);
     bool qc3_poll(std::uint32_t now, int vbus, bool& rests_at_5v);
+    bool below_floor() const { return qc3_floor_mv_ && target_mv_ < qc3_floor_mv_ - qc::kBandBelowMv; }   // held at the QC3 floor
     void vooc_wake();
     std::array<std::uint8_t, 4> keep_raw_ K2_BSS_ZERO;
     int target_mv_ K2_BSS_INIT(0), applied_mv_ = 5000, prev_mv_ = 5000, entry_mv_ K2_BSS_INIT(0), reached_mv_ K2_BSS_INIT(0), dm0_mv_ K2_BSS_INIT(0), qc3_pending_mv_ K2_BSS_INIT(0), qc3_seen_mv_ K2_BSS_INIT(0), qc3_step_mv_ K2_BSS_INIT(0), qc3_base_mv_ K2_BSS_INIT(0), qc3_cmd_n_ K2_BSS_INIT(0);
     bool qc3_learned_ K2_BSS_INIT(false);
+    bool qc3_down_seen_ K2_BSS_INIT(false);                 // a down batch of this session moved VBUS (the charger answers down pulses)
+    int qc3_floor_mv_ K2_BSS_INIT(0), qc3_step_prev_ K2_BSS_INIT(0);   // the floor found (0 = none); the step before the last learn
     qc::Settle qc3_settle_;                      // is VBUS stable since the last batch?
     int qc3_nomove_ K2_BSS_INIT(0);                         // pulses commanded in a row without VBUS moving (QC3+ "no response")
     int qc3_dead_ K2_BSS_INIT(0);                           // settled up batches in a row that left VBUS in the 12 V band unmoved (a Class A top)

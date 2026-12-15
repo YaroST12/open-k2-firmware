@@ -4134,6 +4134,12 @@ static void test_trigger_state_word() {
     CHECK_STR(trigger_fc_state_word(trig::Run::Live, false), "Holding");
     CHECK_STR(trigger_fc_state_word(trig::Run::Idle, false), "Released");
     CHECK_STR(trigger_fc_state_word(trig::Run::Live, true), "Rejected");
+    // A QC3 target below the charger's floor: the State row reads "Floor 5.0V" (user 2026-12-15), not "Holding".
+    CHECK_COND(trigger_at_floor(trig::Run::Live, false, 3600, 5025));
+    CHECK_COND(!trigger_at_floor(trig::Run::Live, false, 5000, 5025));     // inside the band: a plain hold
+    CHECK_COND(!trigger_at_floor(trig::Run::Live, false, 3600, 0));        // no floor seen
+    CHECK_COND(!trigger_at_floor(trig::Run::Negotiating, false, 3600, 5025));
+    CHECK_COND(!trigger_at_floor(trig::Run::Live, true, 3600, 5025));
 }
 
 int main() {

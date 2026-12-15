@@ -376,6 +376,18 @@ def test_a_step_walk_miss_and_a_transition_flag_are_cautions():
     assert "⚠ steps 60mV, not 100mV" in charger_summary.summarize(run)
 
 
+def test_a_qc3_floor_is_a_caution_with_the_swept_range():
+    # Reason::QcFloor (user 2026-12-15): the QC3 sweep moved up to the charger's 5 V floor; its range word starts there, a caution
+    steps = [{"protocol": "qc3", "pos": 0, "result": "pass", "reason": "none", "detail_reason": "none", "target_mv": 5000,
+              "measured_mv": 5000, "continuous": True, "raw_pdo": 0, "attempts": 1},
+             {"protocol": "qc3", "pos": 0, "result": "pass", "reason": "floor above QC3 min", "detail_reason": "deep sweep (0 points)",
+              "target_mv": 5000, "measured_mv": 0, "continuous": True, "raw_pdo": (12000 << 16) | 5000, "attempts": 1, "sweep": True,
+              "detail": 161}]
+    text = charger_summary.summarize({"run_id": 1, "state": "done", "reason": "none", "evidence": {}, "steps": steps})
+    assert "sweep 5-12V ⚠ floor 5.0V (QC3 allows 3.6V)" in text, text
+    assert "1 caution" in text
+
+
 def _mi_run(*rows):
     """Mi 6 A rows, each (result, reason, detail_reason, target_mv)."""
     steps = [{"result": res, "reason": why, "detail_reason": detail, "measured_mv": mv if res == "pass" else 0, "attempts": 1,

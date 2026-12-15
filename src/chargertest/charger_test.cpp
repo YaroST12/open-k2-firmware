@@ -65,9 +65,9 @@ const char* name(Reason r) {
         K2_P("HID-cable loop: 5V lock"), K2_P("advertised"), K2_P("light run: not asked"), K2_P("port cuts without load"),
         K2_P("output folds back"), K2_P("Xiaomi chain"), K2_P("transition check"), K2_P("D+/D- open: flip or data cable"),   // flipping fixes a one-sided plug, a data cable fixes a charge-only one; 30 = the toast pill's cells
         K2_P("VID not OPPO/OnePlus/vivo"), K2_P("no VBUS with OPPO cable"), K2_P("output dips"),
-        K2_P("VBUS lost, no handshake"), K2_P("no QC2 level")
+        K2_P("VBUS lost, no handshake"), K2_P("no QC2 level"), K2_P("floor above QC3 min")
     };
-    static_assert(std::size(names) == unsigned(Reason::NoQc2Level) + 1);
+    static_assert(std::size(names) == unsigned(Reason::QcFloor) + 1);
     return names[static_cast<unsigned>(r)];
 }
 const char* refusal_words(Reason r) {
@@ -286,6 +286,10 @@ size_t caution_text(const Step& s, std::span<char> out) {
             o.u(walk_step_mv(s.algorithm));
             o.str("mV");
         }
+    } else if (s.reason == Reason::QcFloor) {   // "floor 5.0V, min 3.6V" (QC3's own min): the row's lo is the floor (rebased to it)
+        o.str(K2_P("floor "));
+        o.u(s.mv / 1000u); o.ch('.'); o.u(s.mv / 100u % 10u);
+        o.str(K2_P("V, min 3.6V"));
     } else if (s.reason == Reason::ProgCheck && s.detail) {
         o.str(progcheck::flag_text(s.detail));
         const unsigned more = unsigned(std::popcount(unsigned(s.detail))) - 1;
@@ -2137,7 +2141,7 @@ void Runner::sweep_begin(const Step& s, const Input& in) {
     sweep_mv_ = sweep_plan_.first();
     sweep_first_ = sweep_records(s) ? sweep_used_ : uint16_t(ctsweep::kMaxPoints);   // QC3 / UFCS: no cells, the summary only
     sweep_n_ = sweep_pts_ = sweep_prev_mv_ = sweep_prev_lv_ = sweep_untaken_ = 0;
-    sweep_refining_ = sweep_refined_ = false;
+    sweep_refining_ = sweep_refined_ = sweep_floor_ = false;
     sweep_scan_.clear();
     sweep_ref_ = {};
     sweep_off_ = {};
@@ -2248,6 +2252,24 @@ void Runner::sweep_untaken(const Input& in) {
     if (sweep_pts_) finish(in, Verdict::Pass, Reason::None);
     else finish(in, Verdict::Skip, Reason::Request, uint8_t(fc::Fail::SetIgnored));
 }
+// User 2026-12-15: a QC3 charger may stop above 3.6 V (OnePlus 120W at 5.025 V). The engine names that floor and holds the session there;
+// before any point was measured the row's range moves up to it (the floor to 100 mV), the sweep runs from there, and its pass carries
+// Reason::QcFloor. A floor above the row's top ends it as before (Floored, a fail).
+bool Runner::sweep_to_floor(const Input& in) {
+    auto& s = steps_[index_];
+    if (!is_qc3_sweep(s) || sweep_floor_ || sweep_pts_ || sweep_refining_ || in.fc_floor_mv <= 0 ||
+        int(sweep_mv_) >= in.fc_floor_mv - qc::kBandBelowMv)
+        return false;
+    const unsigned lo = (unsigned(in.fc_floor_mv) + ctsweep::kStepMv / 2) / ctsweep::kStepMv * ctsweep::kStepMv;
+    if (lo > sweep_hi_) { finish(in, Verdict::Fail, Reason::Floored); return true; }
+    sweep_floor_ = true;
+    sweep_lo_ = sweep_plan_.lo = uint16_t(lo);
+    s.mv = uint16_t(lo);
+    s.pdo = scp_sweep_word(lo, sweep_hi_);
+    sweep_scan_.clear();
+    sweep_ask(in, s, lo);
+    return true;
+}
 // The sweep row closed (finish()): summarize its cells into the row table (keyed by algorithm + PDO slot), so the
 // results strip and the card read one summary per APDO. Cells past the kMaxPoints budget were never recorded.
 void Runner::sweep_close(Step& s) {
@@ -2290,6 +2312,7 @@ void Runner::sweep_close(Step& s) {
         r.first = sweep_first_; r.n = uint16_t(n); r.sum = sum;
     }
     if (sum.fold_mv && s.verdict == Verdict::Pass && s.reason == Reason::None) fold_caution(s, sum);
+    else if (sweep_floor_ && s.verdict == Verdict::Pass && s.reason == Reason::None) s.reason = Reason::QcFloor;
     else if (sum.dip_mv && s.verdict == Verdict::Pass && s.reason == Reason::None) s.reason = Reason::Dips;   // a fold that stands wins
 }
 // User decision 2026-11-16: a voltage fold is a CAUTION. The sweep row that found it reads Reason::Folded on its Pass; so do the
@@ -3464,6 +3487,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         return;
     }
     if (is_scp_sweep(s) && in.fc_state == fc::State::Failed && in.fc_fail == fc::Fail::SetIgnored && in.fc_held) { sweep_untaken(in); return; }
+    if (state_ == State::Requesting && sweep_to_floor(in)) return;
     if ((s.group == Group::Pd && (in.pd.state == pd::SinkState::Failed ||
         (in.pd.state == pd::SinkState::Ready && in.pd.result != pd::SinkResult::None && in.pd.result != pd::SinkResult::Ok))) ||
         (s.group != Group::Pd && in.fc_state == fc::State::Failed)) {

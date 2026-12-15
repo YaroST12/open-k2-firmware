@@ -68,6 +68,7 @@ struct FakeCharger : k2::fc::Env {
     std::uint32_t qc5v_at = 0, continuous_at = 0;   // first D+ 0.6 / D- 0 after the short opened; first continuous-mode entry
     int vbus = 5000;               // volts the charger delivers right now
     int vbus_pending = 5000;
+    int floor_mv = 0;              // a QC3 charger's own floor above 3.6 V (OnePlus 120W holds 5.025 V)
     int rest_mv = 5000;            // where the output sits with no handshake (a bank reads 5.1-5.2 V unloaded)
     bool hold_vbus = false;        // the watchdog never drops VBUS (the charger keeps its output though it stops answering)
     std::uint32_t apply_at = 0;
@@ -190,7 +191,7 @@ struct FakeCharger : k2::fc::Env {
                 const int step = s.us >= 1000 ? qc3_step_mv : plus_step_mv;
                 if (s.dp == Drive::V3p3 && s.dm == Drive::V3p3) { vbus_pending += step; pulses_up++; }
                 else if (s.dp == Drive::V0p6 && s.dm == Drive::V0p6) { vbus_pending -= step; pulses_down++; }
-                if (vbus_pending < 3600) vbus_pending = 3600;
+                if (vbus_pending < std::max(3600, floor_mv)) vbus_pending = std::max(3600, floor_mv);   // a floor clamps, pulses below it are lost
                 if (vbus_pending > qc3_max_mv) vbus_pending = qc3_max_mv;
                 apply_at = now + qc3_delay_ms;
             }

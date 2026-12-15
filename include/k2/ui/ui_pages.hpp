@@ -1258,6 +1258,7 @@ Menu tool_menu(int i);
 // Trigger Live's State row word (ui_trigger_page.cpp): PD from the sink's state, FC from the run and a refusal.
 const char *trigger_state_word(LiveState s);
 const char *trigger_fc_state_word(trig::Run run, bool refused);
+bool trigger_at_floor(trig::Run run, bool refused, int target_mv, int floor_mv);
 const char *tool_name(int i);
 
 // Trigger (Tools; user 2026-12-05): one list of the charger's PD offers, then Scan and the nine FC modes, and one Value,

@@ -265,6 +265,9 @@ struct HwEnv final : fc::Env {
         // batch's mark carries the result, so a gap between pulses and voltage reads straight off the timeline.
         pdtrace::mark(pdtrace::kMarkQc3Batch, std::uint16_t(vbus_mv < 0 ? 0 : vbus_mv > 0xFFFF ? 0xFFFF : vbus_mv), std::uint16_t(std::int16_t(n)));
     }
+    void log_qc3_floor(int floor_mv, int target_mv) override {
+        K2LOG("[QC3] floor %d mV: down pulses no longer move VBUS (asked %d mV)\n", floor_mv, target_mv);
+    }
     void log_qc3_coarse(int step_mv) override {
         K2LOG("[QC3] coarse step ~%d mV/pulse on QC3+: charger steps like QC3\n", step_mv);
     }
@@ -657,7 +660,7 @@ Status status() {
     // otherwise show 0 mV next to a charging phone.
     const auto m = power::read();
     return {g_engine.state(), g_engine.proto(), f, g_engine.target_mv(), g_engine.vooc_tries(), m ? m->vbus_mv : g_engine.reached_mv(), g_engine.adapter_mv(),
-            int(g_engine.vooc_ident()), g_engine.held()};
+            int(g_engine.vooc_ident()), g_engine.held(), g_engine.qc3_floor_mv()};
 }
 
 const fc::Caps& caps() { return g_engine.caps(); }

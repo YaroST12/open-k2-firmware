@@ -666,6 +666,10 @@ test("the QC3 and UFCS deep sweeps mark their label like SCP: no chip, the sweep
   assert.equal(q.mark, "fail");
   const skipped = s.map((r, i) => (i === 4 ? { ...r, result: "skip", reason: REQ } : r));
   assert.equal(CtGrid.layout(skipped, { fold: false }).find((l) => l.label === "QC3").mark, undefined, "a skipped sweep leaves no mark");
+  // a QC3 charger with a floor (user 2026-12-15): the sweep ran from it and passed, a caution mark, the range from the floor
+  const floored = s.map((r, i) => (i === 4 ? { ...r, result: "pass", reason: "floor above QC3 min", target_mv: 5000, pdo: 12000 * 65536 + 5000 } : r));
+  assert.equal(CtGrid.layout(floored, { fold: false }).find((l) => l.label === "QC3").mark, "partial");
+  assert.equal(CtGrid.stepLabel({ protocol: "qc3", target_mv: 5000, detail: 0, sweep: true, raw_pdo: 12000 * 65536 + 5000 }), "QC3 5-12V");
   const u = [S("ufcs", 5000, "pass"), S("ufcs", 3600, "pass", { sweep: true, detail: 0, pdo: 11000 * 65536 + 3600 }), S("ufcs", 5000, "pass")];
   assert.equal(CtGrid.layout(u, { fold: false }).find((l) => l.label === "UFCS").mark, "pass");
   const card = s.map((r, i) => (i === 4 ? { ...r, sweep: undefined, detail: 161 } : r));   // a card's steps: the marker in the detail
