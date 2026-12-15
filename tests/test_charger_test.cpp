@@ -9590,6 +9590,26 @@ static unsigned downward_moves(const std::vector<int>& v) {
 }
 // Every Deep sweep goes up only (user 2026-12-15): PPS, AVS, SCP, QC3, UFCS step up at the run's depth. The one move down is the
 // Refiner's re-check of the last good point when a fold is found; the fold is still found on the upward pass.
+// The 200 mV step (hardware 2026-12-15, Baseus 140W: requests went out every 200 mV, the log said 61 / 161 / 131 "pts", the 100 mV
+// cells). A 5-11 V APDO swept at 200 mV asks 31 levels, upward; its row spans 61 cells, 31 measured.
+static void test_a_200mv_sweep_measures_every_other_cell() {
+    for (const auto d : {ctsweep::Depth::Step200, ctsweep::Depth::Step100}) {
+        Fake f; f.caps = pps_caps(11000, 3000);
+        ct::Runner r(f);
+        ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true; o.sweep_depth = d;
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        auto v = sweep_requests(f, r, true);
+        std::erase(v, -1);
+        CHECK_EQ(r.state(), ct::State::Done);
+        const unsigned want = d == ctsweep::Depth::Step200 ? 31u : 61u;
+        CHECK_EQ(unsigned(v.size()), want - 1);   // sweep_requests() misses the row's first request (5 V, sent on the row's first tick)
+        CHECK_EQ(downward_moves(v), 0u);
+        if (!v.empty()) { CHECK_EQ(v.front(), 5000 + (d == ctsweep::Depth::Step200 ? 200 : 100)); CHECK_EQ(v.back(), 11000); }
+        const auto* rw = r.sweep_view().find(uint8_t(A::Pps), 2, false);
+        CHECK_EQ(rw != nullptr, true);
+        if (rw) { CHECK_EQ(unsigned(rw->lo_mv), 5000u); CHECK_EQ(unsigned(rw->n), 61u); CHECK_EQ(r.sweep_view().measured(*rw), want); }
+    }
+}
 static void test_deep_sweeps_go_up_only() {
     {   // PPS, FH22 fold at 20 V on APDO 7, the 200 mV default
         Fake f; f.pd_offset_mv = -150; f.pd_fold_from_mv = 20000; f.pd_fold_to_mv = 19420;
@@ -10931,6 +10951,7 @@ int main() {
     test_qc3_sweep_skips_without_a_qc2_level();
     test_qc3_sweep_keeps_12v_without_qc2();
     test_deep_sweeps_go_up_only();
+    test_a_200mv_sweep_measures_every_other_cell();
     test_deep_legacy_sweeps_add_one_row_each();
     test_worst_deep_plan_drops_on_purpose();
     test_ufcs_sweep_follows_the_highest_mode();

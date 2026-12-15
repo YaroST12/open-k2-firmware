@@ -1052,6 +1052,7 @@
   "1055": "[CT] plan full: row dropped (unit %u, %u mV, verdict %u), %u so far\n",
   "1056": "[CT] cable check: read %u\n",
   "1057": "[CT] cable check: read %u skipped (%u)\n",
-  "1058": "[CT] cable check: read %u st=%u top=%umA epr=%u fp=%04X\n"
+  "1058": "[CT] cable check: read %u st=%u top=%umA epr=%u fp=%04X\n",
+  "1059": "[SWEEP] PDO%u %u..%umV %u pts measured of %u 100mV cells %s %s peak=%umV at=%umV fold=%umV from=%umV\n"
  }
 }

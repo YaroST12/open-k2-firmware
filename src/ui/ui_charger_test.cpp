@@ -524,8 +524,8 @@ void ChargerTestSession::record(const ct::Step& s) {
     // would ride a %s, which the binlog cuts at 12 bytes - the numbers are the log, the prose is the strip footer).
     if (ct::is_sweep(s))
         if (const auto* rw = runner_.sweep_view().find(uint8_t(s.algorithm), s.pos, ct::sweep_low(s)))
-            K2LOG("[SWEEP] PDO%u %u..%umV %u pts %s %s peak=%umV at=%umV fold=%umV from=%umV\n",
-                  unsigned(s.pos), unsigned(rw->lo_mv), unsigned(rw->hi_mv), unsigned(rw->n),
+            K2LOG("[SWEEP] PDO%u %u..%umV %u pts measured of %u 100mV cells %s %s peak=%umV at=%umV fold=%umV from=%umV\n",
+                  unsigned(s.pos), unsigned(rw->lo_mv), unsigned(rw->hi_mv), runner_.sweep_view().measured(*rw), unsigned(rw->n),
                   ct::name(s.verdict), ct::name(s.reason),
                   unsigned(rw->sum.peak_mv), unsigned(rw->sum.peak_at_mv), unsigned(rw->sum.fold_mv), unsigned(rw->sum.fold_from_mv));
     log_row_gap(idx, ctx_.now);

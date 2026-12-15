@@ -1368,7 +1368,7 @@ static void test_sweep_log_line_has_no_literal_format_bug() {
     CHECK_EQ(int(ui.charger_test_results().state()), int(ct::State::Done));
     CHECK_EQ(g_stub.log_text.find("[SWEEP]") != std::string::npos, true);
     CHECK_EQ(g_stub.log_text.find(".*s") == std::string::npos, true);       // no literal ": .*s" tail (red today)
-    CHECK_EQ(g_stub.log_text.find("11 pts") != std::string::npos, true);
+    CHECK_EQ(g_stub.log_text.find("6 pts measured of 11 100mV cells") != std::string::npos, true);   // 200 mV: every other cell
     CHECK_EQ(g_stub.log_text.find("peak=") != std::string::npos, true);     // the summary's fields ride as numbers
 }
 // Row B item 6 (red): the [TEST] state-change line keeps the state's full name in the format string - today the
