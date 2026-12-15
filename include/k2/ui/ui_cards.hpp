@@ -156,6 +156,7 @@ private:
     Mode back_mode_ = Mode::Detail; // where the Delete page came from (Detail or Spec)
     uint32_t confirm_until_ = 0;    // the Delete cell is armed until then (0: not armed)
     kit::ActionCell action_;
+    bool from_ct_ = false;          // opened on one card's charger test results (the charger test's "Last result"): BACK leaves the page
     bool from_spec_ = false;        // opened on one card's PD SPEC section ("Last result"): BACK leaves the page, no list or Detail
     uint32_t sig_ = 0;              // move signature (mode/row/idx): navigation-only repaints
     uint32_t content_sig_ = 0;      // content signature (mode/count/store generation/note): full rebuild
@@ -168,6 +169,7 @@ private:
     UnitCells cells_;               // the cells of the line grid_row_fn hands the grid (the row spec views them)
     std::array<charger_test::Step, charger_test::kMaxSteps> steps_{};
     std::size_t steps_n_ = 0;       // > 0 when per-step results are stored for cur_
+    charger_test::DeepChecks deep_{};   // the Deep-only checks the steps blob carries (format 5): the Cable, D+/D-, Switch rows
     result_layout::CompactGrid compact_{};
     std::array<result_layout::CompactLine, result_layout::kMaxLines> compact_lines_{};
     std::size_t compact_line_n_ = 0;

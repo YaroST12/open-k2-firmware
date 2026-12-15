@@ -320,6 +320,8 @@ struct View {
     // setpoint order (what the card keeps per range and the results strip shows per APDO). `first` is the high part's (the
     // parts are recorded apart, so the points are not one slice). nullopt when no part has closed.
     std::optional<RowView> apdo(uint8_t alg, uint8_t pos) const;
+    // The points a row measured: RowView::n counts the 100 mV cells it spans, a 200 mV sweep leaves every other one a kHole.
+    unsigned measured(const RowView&) const;
 };
 // "peak 19.75 V at 19.9 V, folds back to 19.42 V from 20.0 V" / "peak 21.0 V at 21.0 V" (no fold) / "no points" - mV printed at
 // 10 mV resolution with one or two decimals (19.9, 20.0, 19.75). At most 63 chars.

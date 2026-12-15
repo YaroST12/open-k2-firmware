@@ -150,6 +150,11 @@ void merge_extrema(Summary& dst, const Summary& src) {
     if (src.out_of_band) dst.out_of_band = true;
 }
 
+unsigned View::measured(const RowView& r) const {
+    unsigned m = 0;
+    for (unsigned i = 0; i < r.n && r.first + i < points.size(); ++i) m += points[r.first + i] != kHole;
+    return m;
+}
 std::optional<RowView> View::apdo(uint8_t alg, uint8_t pos) const {
     const RowView* lo = find(alg, pos, true);
     const RowView* hi = find(alg, pos, false);

@@ -35,7 +35,7 @@ Err put(Card& c);                                // see Store::put
 // A finished run's card: staged into its run file (Store::stage), merged into the database by poll() once the link is
 // quiet. prev/had: the card it replaces; blk: a Deep run's block. Busy: the scratch arena is held, the caller retries.
 Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {}, std::span<const ct::Step> steps_list = {},
-        std::span<const std::uint8_t> prov = {}, std::uint8_t dropped = 0);
+        std::span<const std::uint8_t> prov = {}, std::uint8_t dropped = 0, const ct::DeepChecks* deep = nullptr);
 // The charger-test provenance record of a card (Store::prov_of); false when it has none or the arena is held.
 bool prov_of(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> out, bool spec = false);   // spec: the PD Spec section's
 // The charger-test identity record of a card (Store::ident_of); false when it has none or the arena is held.
@@ -50,7 +50,7 @@ std::span<const std::uint8_t> ext(std::uint16_t card_no);
 // The encoded per-step blob copied into `buf` (>= kMaxStepsStore bytes), empty when none.
 std::span<const std::uint8_t> steps_blob(std::uint16_t card_no, std::span<std::uint8_t> buf);
 // Decodes the per-step record of `card_no` into `out`; returns step count (0 when none).
-std::size_t steps(std::uint16_t card_no, std::span<ct::Step> out);
+std::size_t steps(std::uint16_t card_no, std::span<ct::Step> out, ct::DeepChecks* deep = nullptr);   // deep: the blob's Deep checks
 // Copies one chunk of `card_no`'s steps blob into `out`.
 Err steps_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out);
 Err deep_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, std::span<std::uint8_t> out, std::size_t& n_out);
@@ -68,6 +68,8 @@ bool has_spec(std::uint16_t card_no);
 bool each_row(RowVisit v, void* ctx);   // Store::each_row; false when the scratch arena is held (nothing visited)
 // The card whose section was stored last (Store::last_spec; 0 = no card has one). False: the scratch arena is held, ask again later.
 bool last_spec(std::uint16_t& card_no);
+// The charger test's "Last result" card (Store::last_ct; 0 = none). False: the scratch arena is held, ask again later.
+bool last_ct(const Identity& id, std::uint16_t& card_no);
 bool writable();   // put_spec would be tried now: the volume is open, the link quiet (poll's `may_write`), the arena free (no log line, no write)
 // The full PD Spec run of a card with a section (Store::put_run), under the same rules as put_spec (Flash: not now, retry; Busy: the arena).
 // trim false: the run cap is left to trim_step.

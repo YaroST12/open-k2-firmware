@@ -47,6 +47,15 @@ test("format 4: the rows the plan dropped past kMaxSteps ride the head (tests/te
   assert.equal(K2CardSteps.decodeSteps(bytesOf("0e0132046504be0a0520c5e188645228ba49a1d8228528886e52cc52201414401929860c")).dropped, undefined);
 });
 
+test("format 5: the Deep-only checks ride the head (tests/test_card_steps.cpp)", () => {
+  const s = K2CardSteps.decodeSteps(bytesOf("59013544823181874622f0d04844b2775f0807701706400a442d2910f1a440d492020c4412290884820128230500"));
+  assert.equal(s.length, 6);
+  assert.equal(s.dropped, 9);
+  assert.equal(s[4].pdo >>> 0, 12000 * 65536 + 3600);
+  assert.deepEqual(s.deep, { divider: 4, switching: 1, sw_unit: 3, cable: [
+    { st: 1, epr: false, top_ma: 3000, fp: 0x1234 }, { st: 1, epr: false, top_ma: 3000, fp: 0x1234 }, { st: 1, epr: true, top_ma: 5000, fp: 0xBEEF }] });
+});
+
 test("golden cases: a plain number array decodes the same as a Uint8Array", () => {
   const c = golden.cases[0];
   assert.deepStrictEqual(K2CardSteps.decodeSteps(Array.from(bytesOf(c.blob_hex))), c.steps);

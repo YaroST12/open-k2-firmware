@@ -1308,7 +1308,7 @@ var K2Proto = (function () {
                       "timeout", "voltage outside band", "hard reset", "source lost", "cancelled", "5V release failed",
                       "offers changed", "PD active: use QC port", "revision cannot be forced", "select at least one test",
                       "physical cable limit", "unsupported PDO layout",
-                      "charger stayed in PD", "rebooted during request", "rebooted during handover", "EPR entry refused", "no contract", "source shut off (needs replug)", "no PD after re-attach", "VBUS cut, source recovered", "blocked by PD", "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START", "Class A only (12 V max)", "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target", "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake"];
+                      "charger stayed in PD", "rebooted during request", "rebooted during handover", "EPR entry refused", "no contract", "source shut off (needs replug)", "no PD after re-attach", "VBUS cut, source recovered", "blocked by PD", "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START", "Class A only (12 V max)", "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target", "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake", "no QC2 level"];
   var TEST_ALL = (1 << TEST_ALGORITHMS.length) - 1;
   // How the Xiaomi 0x2717 auth chain ended, from its row's detail (mi_unlock::chain_text; tools/step_label.py mi_chain_text).
   function miChainText(code) {
@@ -6673,7 +6673,7 @@ var CtGrid = (function () {
   function toneOf(s) { var t = tally(); count(t, s); return rollUp(t); }
   // A run's counts over the remote's rows, and their words in the device's order (pass, fail, caution, listed, skip): pass and fail
   // always, the others when not zero. adv is the tone's alone, never a word.
-  // A PD kind the source never offered (result_layout::never_offered, the "No offer" row) is no skip: the device's header leaves it out.
+  // A PD kind the source never offered (result_layout::never_offered, the "None" row) is no skip: the device's header leaves it out.
   // A Class A charger offers no 20 V: its QC Class B "Class A only" skips are never offered too (never a skip, never a caution).
   var CLASS_A = "Class A only (12 V max)";
   function neverOffered(s) { return s.result === "skip" && (s.reason === CLASS_A || (s.reason === "not advertised" && !s.pos && !s.hunt && isPdStep(s))); }
@@ -6737,6 +6737,42 @@ var CtGrid = (function () {
   //   oemWatts    the finished grid's VOOC family: two level rows ("VOOC" detection + 20W, "SVOOC" 50W..120W), each level claimed
   //               ("unverified" look), not reached ("none") or not tested (struck); svooc = the ceiling readout (decodeChargerSvoocCap)
   // Returns lines: [{label, section, cells: [{verdict, label, current, title}]}], the K2Kit row spec.
+  // The Deep-only checks (the steps blob's .deep, cardsteps.js) as rows of words: result_layout.cpp emit_deep.
+  var DIVIDER = ["", "none", "Apple 1A", "Apple 2.1A", "Apple 2.4A", "Samsung 2A", "DCP short"];
+  var SW_WHY = ["", "", "", "", "no legacy", "no PD src", "self pwr", "PD held", "rebooted"];
+  var SW_UNIT = ["", "PD", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO"];
+  var CABLE_ID = ["no e-marker", "3A cable", "5A EPR cable"], CABLE_TAG = ["none", "3A", "EPR"];
+  var CABLE_SKIP = ["not run", "", "e-marker answered", "Ra refused", "inline", "self-powered", "no spoof", "no list", "rebooted"];
+  function cableFlagged(c, i, pdpW) {   // charger_test cable_cell_flagged
+    if (c.st !== 1) return false;
+    if (i === 2) return pdpW > 60 && c.top_ma <= 3000;
+    return c.top_ma > 3000 || c.epr;
+  }
+  // A flagged cell is "partial" on the web (amber, the K2's Caution word); a "caution" word reads plain there.
+  function deepRows(d, pdpW) {
+    var out = [];
+    if (!d) return out;
+    var cable = d.cable || [];
+    if (cable.some(function (c) { return c.st !== 0; })) {
+      var flag = false, cells = cable.map(function (c, i) {
+        if (c.st !== 1) return ["skip " + CABLE_TAG[i], "skip", CABLE_ID[i] + ": " + (CABLE_SKIP[c.st] || "skipped")];
+        var f = cableFlagged(c, i, pdpW);
+        flag = flag || f;
+        return [(c.top_ma / 1000) + "A " + CABLE_TAG[i], f ? "partial" : "dim", CABLE_ID[i] + ": " + (c.top_ma / 1000) + "A max" + (c.epr ? ", EPR" : "")];
+      });
+      out.push({ label: "Cable", tone: flag ? "caution" : "dim", cells: cells, chips: true });
+    }
+    if (d.divider) out.push({ label: "D+/D-", tone: "dim", cells: [[DIVIDER[d.divider] || "?", "dim"]] });
+    if (d.switching) {
+      var bad = d.switching === 2 || d.switching === 3;
+      if (d.switching === 1 || bad) {
+        out.push({ label: "Switch", tone: bad ? "caution" : "dim", cells: [["PD", "pass"], [SW_UNIT[d.sw_unit] || "legacy", "pass"],
+          [d.switching === 1 ? "PD" : d.switching === 2 ? "no PD" : "PD ?V", bad ? "partial" : "pass"]] });
+      } else out.push({ label: "Switch", tone: "dim", cells: [[SW_WHY[d.switching] || "?", "skip"]] });
+    }
+    return out;
+  }
+
   function layout(wire, opts) {
     opts = opts || {};
     var steps = (wire || []).map(norm);
@@ -6960,7 +6996,7 @@ var CtGrid = (function () {
       if (has(RANGE_ALGS, x.alg) && x.pdo && rangePos[x.pos]) return false;
       return !(has(PD_FIXED, x.alg) && x.mv && !(x.alg === "epr" && x.result === "skip" && !isNoted(x)));
     }
-    // rest: with a PD block of chips, the chipless PD kinds join "Skipped" (skipped ones) or "No offer" (never offered), each kind's
+    // rest: with a PD block of chips, the chipless PD kinds join "Skipped" (skipped ones) or "None" (never offered), each kind's
     // short word once ("EPR", "AVS"; a revision row reads "PD"), at most 8 (result_layout.cpp collapsed_words).
     function restWords(none) {
       var out = [];
@@ -6984,9 +7020,17 @@ var CtGrid = (function () {
       });
       rest.forEach(function (w) { word(row, w, tone); });
     }
+    deepRows(opts.deep, opts.pdp_w || 0).forEach(function (d) {   // result_layout.cpp emit_deep: Cable, D+/D-, Switch (no steps)
+      var row = begin(d.label, null);
+      row.deep = true; row.tone = d.tone;
+      d.cells.forEach(function (c) {
+        if (d.chips) chip(row, c[0], c[1], []); else word(row, c[0], c[1]);   // Cable: the identity rides as the cell's bracket
+        if (c[2]) row.chips[row.chips.length - 1].levelTitle = c[2];
+      });
+    });
     collapsed(absent, "No reply", "dim");
     collapsed(skipped, "Skipped", "caution", restWords(false));
-    collapsed({}, "No offer", "dim", restWords(true));
+    collapsed({}, "None", "dim", restWords(true));
     collapsed(open, "No D+/D-", "caution");
 
     // A lone cell that never ran says why in words (never a bare strike through "5V"); a unit that never answered is dim, not red.
@@ -8255,7 +8299,7 @@ var K2Report = (function () {
     // in the record ("Every recorded field" below) and the K2 shell.
     var steps = o.cardSteps || null;
     if (steps && steps.length) {
-      var grid = sec("Results", "as the K2 draws them", cardGridHtml(steps));
+      var grid = sec("Results", "as the K2 draws them", cardGridHtml(steps, card.pdp_w));
       out += o.step ? '<div class="' + (n ? "k-stk" : "k-body k-gw") + '"><div class="k-stk">' + grid + '</div><div class="k-stk">' + o.step + "</div></div>" : grid;   // the picked step beside the grid
     }
     out += sec("Groups", "what this charger did", badgeTable(card, n));
@@ -8458,9 +8502,12 @@ var K2Report = (function () {
   }
   // The card page's grid metrics (result_layout kGridMetrics: 153 px of cells, 5 at most), the finished-run fold.
   var CARD_AVAIL = 153;
-  // The finished-run fold; no fact line (the K2's card page builds its grid with no facts).
-  function cardGridLines(steps) { return G().layout(cardWireRows(steps), { fold: true, avail: CARD_AVAIL }); }
-  function cardGridHtml(steps) { return K.resultGridHtml(cardGridLines(steps)); }
+  // The finished-run fold; no fact line (the K2's card page builds its grid with no facts) but the Deep checks the steps carry (.deep,
+  // format 5): Cable, D+/D-, Switch. pdpW: the card's PDP for the 5 A cable note (0 = unknown).
+  function cardGridLines(steps, pdpW) {
+    return G().layout(cardWireRows(steps), { fold: true, avail: CARD_AVAIL, deep: steps && steps.deep, pdp_w: pdpW || 0 });
+  }
+  function cardGridHtml(steps, pdpW) { return K.resultGridHtml(cardGridLines(steps, pdpW)); }
 
   // ---- any other QR record (records.js view model: header, badges, sections) ------------------------------------------------------
   function viewHtml(v, n) {
@@ -9843,7 +9890,7 @@ var K2Card = (function () {
     "charger stayed in PD", "rebooted during request", "rebooted during handover", "EPR entry refused", "no contract",
     "source shut off (needs replug)", "no PD after re-attach", "VBUS cut, source recovered", "blocked by PD",
     "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START", "Class A only (12 V max)",
-    "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target", "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake"];
+    "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target", "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake", "no QC2 level"];
   var CAPPED = "capped below target";
   var STATES = ["Setup", "Verify 5V", "Negotiating", "Hold", "Return to 5V", "Complete", "Stopped",
     "UNSAFE: unplug source", "Detach charger", "Initializing...", "SVOOC ceiling", "PD spec"];
@@ -11849,10 +11896,18 @@ var K2CardSteps = (function () {
     }
 
     var ver = get(3);
-    if (ver < 1 || ver > 4) return null;   // 2: the SCP group carries a word (the SCP sweep's range, hi << 16 | lo mV); 3: the QC3 group too
+    if (ver < 1 || ver > 5) return null;   // 2: the SCP group carries a word (the SCP sweep's range, hi << 16 | lo mV); 3: the QC3 group too
     var n = get(7);
     var nw = get(4);
     var dropped = ver >= 4 ? get(7) : 0;   // 4: rows the plan wanted past kMaxSteps (the array's .dropped)
+    var deep = null;                       // 5: the Deep-only checks (the array's .deep): divider, switching, its legacy unit, 3 cable reads
+    if (ver >= 5) {
+      deep = { divider: get(3), switching: get(4), sw_unit: get(4), cable: [] };
+      for (var ci = 0; ci < 3; ci++) {
+        var cst = get(4), cepr = get(1), ctop = get(8);
+        deep.cable.push({ st: cst, epr: !!cepr, top_ma: ctop * 50, fp: get(16) });
+      }
+    }
     if (nw > 15) return null;
     var words = [];
     for (var w = 0; w < nw; w++) {
@@ -11917,6 +11972,7 @@ var K2CardSteps = (function () {
       out.push(s);
     }
     if (!bad && dropped) out.dropped = dropped;
+    if (!bad && deep) out.deep = deep;
     return bad ? null : out;
   }
 
@@ -13064,7 +13120,7 @@ var K2Dash = (function () {
     if (c.error) return '<div class="lb-err">' + esc("Card #" + c.no + " could not be read (" + c.error + ").") + "</div>" + retryHtml();
     var m = metaOf(c.no), k = c.card, lists = c.tag ? [{ n: c.tag.n, cls: c.tag.cls, w: c.tag.w, pdos: c.tag.n, sid: c.tag.sid, words: c.tag.pdos.map(R.hex8).join(" "), listed: !!c.tag.listed }] : [];
     var steps = c.steps && c.steps.length ? c.steps : null;
-    var grid = steps ? R.cardGridHtml(steps, k.vid) : R.hint("This card keeps no steps. The full report below lists its groups.");
+    var grid = steps ? R.cardGridHtml(steps, k.pdp_w) : R.hint("This card keeps no steps. The full report below lists its groups.");
     var h = '<div class="lb-g2">' + R.sec("Charger test results", (k.level ? upFirst(k.level) + " · " : "") + runsText(k.runs), '<div class="lb-grid">' + grid + "</div>") +
       R.sec("PD Spec", m && m.spec ? "saved with this card" : "", '<div class="k-pad lb-spec">' + specSummaryHtml(m) + "</div>") + "</div>";
     h += R.sec("Source list", "offered and reached", sourceHtml(sourceRows(c.tag, steps, k), srcN));

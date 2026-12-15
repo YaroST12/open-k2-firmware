@@ -879,6 +879,7 @@ Err arm(const emrec::Record& rec, const emk_quirk::Quirks& quirks) {
     }
     return g_stub.spoof_err;
 }
+Err arm_run(const emrec::Record& rec, const emk_quirk::Quirks& quirks) { return arm(rec, quirks); }   // the run's arming: same stub
 void disarm() {
     g_stub.spoof_disarms++;
     if (g_stub.spoof_on) ++g_stub.spoof_generation;
@@ -1518,17 +1519,17 @@ std::span<const std::uint8_t> steps_blob(std::uint16_t no, std::span<std::uint8_
     if (scratch::held()) return {};
     return g_cf->store.steps_blob(no, buf);
 }
-std::size_t steps(std::uint16_t no, std::span<ct::Step> out) {
-    return scratch::held() ? 0 : g_cf->store.steps(no, out);
+std::size_t steps(std::uint16_t no, std::span<ct::Step> out, ct::DeepChecks* deep) {
+    return scratch::held() ? 0 : g_cf->store.steps(no, out, deep);
 }
 Err put(Card& c) { const Err e = g_cf->store.put(c); if (e == Err::Ok) ++g_card_gen; return e; }
 bool locked_out();
 int k2_stub_card_busy = 0;   // a test sets it: that many puts find the scratch arena held (Err::Busy)
 Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list, std::span<const std::uint8_t> prov,
-        std::uint8_t dropped) {
+        std::uint8_t dropped, const ct::DeepChecks* deep) {
     if (k2_stub_card_busy > 0) { --k2_stub_card_busy; return Err::Busy; }
     if (locked_out()) return Err::Busy;
-    const Err e = g_cf->store.put(c, prev, had, blk, steps_list, prov, dropped);
+    const Err e = g_cf->store.put(c, prev, had, blk, steps_list, prov, dropped, deep);
     if (e == Err::Ok) ++g_card_gen;
     return e;
 }
@@ -1597,6 +1598,7 @@ bool run_seen(std::uint16_t no, RunSeen& out) { return g_cf->store.run_seen(no, 
 bool has_spec(std::uint16_t no) { return !scratch::held() && g_cf->store.has_spec(no); }
 bool each_row(RowVisit v, void* ctx) { if (scratch::held()) return false; g_cf->store.each_row(v, ctx); return true; }
 bool last_spec(std::uint16_t& no) { if (scratch::held()) return false; no = g_cf->store.last_spec(); return true; }
+bool last_ct(const Identity& id, std::uint16_t& no) { if (scratch::held()) return false; no = g_cf->store.last_ct(id); return true; }
 bool card_of(const Identity& id, std::uint16_t& no) { if (scratch::held()) return false; no = g_cf->store.card_of(id); return true; }
 bool last_run(std::uint16_t& no) { if (scratch::held()) return false; no = g_cf->store.last_run(); return true; }
 Err bump_run(std::uint16_t no, RunSeen& out) {

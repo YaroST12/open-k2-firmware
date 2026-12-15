@@ -670,7 +670,7 @@ static void test_a_pd_line_owns_the_steps_behind_its_chips() {
     CHECK_EQ(skipped < n, true);
     if (skipped == n) return;
     picks.push_back(rl::collapsed_pick(g, lines[skipped].row(), s));
-    CHECK_STR(owned(3).c_str(), "16 17 23 ");   // the placeholders of a kind not offered are the "No offer" row's (user, 2026-11-28)
+    CHECK_STR(owned(3).c_str(), "16 17 23 ");   // the placeholders of a kind not offered are the "None" row's (user, 2026-11-28)
     const auto row_words = [&](size_t line) {
         rl::RowTokens rt; rl::row_tokens(g, lines[line].row(), s, {}, rt);
         std::string w;
@@ -678,13 +678,13 @@ static void test_a_pd_line_owns_the_steps_behind_its_chips() {
         return w;
     };
     CHECK_STR(row_words(skipped).c_str(), "QC2 QC3 EPR");
-    // the "No offer" row: the Epr / SPR AVS / EPR AVS placeholders, dim, never Skipped
+    // the "None" row: the Epr / SPR AVS / EPR AVS placeholders, dim, never Skipped
     size_t none = n;
     for (size_t k = 0; k < n; ++k)
         if (g.rows[lines[k].row()].kind == rl::CompactKind::Collapsed && g.rows[lines[k].row()].mv == 3) none = k;
     CHECK_EQ(none < n, true);
     if (none == n) return;
-    CHECK_STR(rl::row_label(g, lines[none].row()), "No offer");
+    CHECK_STR(rl::row_label(g, lines[none].row()), "None");
     picks.push_back(rl::collapsed_pick(g, lines[none].row(), s));
     CHECK_STR(owned(4).c_str(), "5 6 15 ");
     CHECK_STR(row_words(none).c_str(), "EPR AVS");
@@ -1459,8 +1459,8 @@ static void test_absent_protocols_fold_into_one_row() {
     CHECK_EQ(int(find(l, "No reply")->label_tone), int(rl::Tone::Dim));
     CHECK_STR(chips(l, row_of(l, "Skipped")).c_str(), "QC2 QC3");
     CHECK_EQ(int(find(l, "Skipped")->label_tone), int(rl::Tone::Caution));
-    CHECK_STR(chips(l, row_of(l, "No offer")).c_str(), "EPR AVS");   // the PD placeholders of a kind never offered: dim, not skipped
-    CHECK_EQ(int(find(l, "No offer")->label_tone), int(rl::Tone::Dim));
+    CHECK_STR(chips(l, row_of(l, "None")).c_str(), "EPR AVS");   // the PD placeholders of a kind never offered: dim, not skipped
+    CHECK_EQ(int(find(l, "None")->label_tone), int(rl::Tone::Dim));
     CHECK_EQ(find(l, "EPR") == nullptr, true);
     CHECK_EQ(find(l, "QC2") == nullptr, true);
 }
@@ -1512,7 +1512,7 @@ static void test_wrap_breaks_between_chips_and_keeps_range_with_its_chip() {
     CHECK_EQ(l.tokens[lines[3].first].kind, rl::kKindPps); CHECK_EQ(l.tokens[lines[3].first].mv, 6);
     CHECK_EQ(l.tokens[lines[4].first].mv, 7);
     CHECK_EQ(lines[5].row, 2); CHECK_EQ(lines[5].count, 2); CHECK_EQ(lines[5].head, true);   // No reply: FCP UFCS
-    CHECK_EQ(n, 8);   // header, PD 2 + 1 + 1, No reply 1, Skipped 1, No offer 1
+    CHECK_EQ(n, 8);   // header, PD 2 + 1 + 1, No reply 1, Skipped 1, None 1
 }
 static void test_wrap_never_splits_a_glued_pair() {
     rl::Layout l; auto s = baseus(); rl::build(l, s);
@@ -1631,6 +1631,73 @@ static void test_oem_notes_get_their_own_section_after_the_units() {
     CHECK_STR(l.rows[oem + 2].label, "SV cap");
     CHECK_STR(chips(l, oem + 2).c_str(), "6.3A");
     CHECK_EQ(find(l, "Xiaomi") == nullptr, true);   // no Mi Turbo fact any more
+}
+// The Deep-only checks (user 2026-12-15): Cable, D+/D-, Switch rows after the facts and before the folded rows, words only, no steps.
+static void test_deep_check_rows() {
+    ct::DeepChecks d{};
+    d.divider = ct::Divider::Apple24; d.switching = ct::Switching::Back; d.sw_unit = 1 + unsigned(ct::Unit::Qc3);
+    d.cable = {ct::CableRead{ct::CableSkip::EMarker, false, 0, 0}, ct::CableRead{ct::CableSkip::Ran, false, 65, 1},
+               ct::CableRead{ct::CableSkip::Ran, true, 100, 2}};
+    rl::OemNotes n; n.headers = false; n.rebalanced = 2; n.deep = &d; n.pdp_w = 100;
+    rl::Layout l; rl::build(l, baseus(), n);
+    const size_t c = row_of(l, "Cable"), dv = row_of(l, "D+/D-"), sw = row_of(l, "Switch");
+    CHECK_EQ(row_of(l, "SOURCE") < c && c + 1 == dv && dv + 1 == sw && sw < row_of(l, "No reply"), true);
+    CHECK_STR(chips(l, c).c_str(), "skip none 3.25A 3A 5A EPR");
+    CHECK_EQ(int(l.rows[c].label_tone), int(rl::Tone::Caution));   // 3.25 A with the 3 A identity
+    CHECK_EQ(int(l.tokens[l.rows[c].first].tone), int(rl::Tone::Skip));
+    CHECK_EQ(int(l.tokens[l.rows[c].first + 1].tone), int(rl::Tone::Partial));   // the amber cell
+    CHECK_EQ(l.tokens[l.rows[c].first + 1].chip, true);
+    CHECK_EQ(int(l.tokens[l.rows[c].first + 2].tone), int(rl::Tone::Dim));
+    CHECK_STR(chips(l, dv).c_str(), "Apple 2.4A");
+    CHECK_STR(chips(l, sw).c_str(), "PD QC3 PD");
+    CHECK_EQ(int(l.tokens[l.rows[sw].first + 2].tone), int(rl::Tone::Pass));
+    d.switching = ct::Switching::NoPd;
+    rl::build(l, baseus(), n);
+    CHECK_STR(chips(l, row_of(l, "Switch")).c_str(), "PD QC3 no PD");
+    CHECK_EQ(int(l.rows[row_of(l, "Switch")].label_tone), int(rl::Tone::Caution));
+    d.switching = ct::Switching::NoLegacy; d.divider = ct::Divider::Unknown;
+    for (auto& x : d.cable) x = {};
+    rl::build(l, baseus(), n);
+    CHECK_EQ(find(l, "Cable") == nullptr && find(l, "D+/D-") == nullptr, true);   // not read: no row
+    CHECK_STR(chips(l, row_of(l, "Switch")).c_str(), "no legacy");
+    // The card's compact grid: the same rows, none lists a step, each fits two grid lines.
+    d.switching = ct::Switching::Back; d.divider = ct::Divider::Samsung2A;
+    d.cable = {ct::CableRead{ct::CableSkip::Ran, false, 60, 1}, ct::CableRead{ct::CableSkip::Ran, false, 60, 1},
+               ct::CableRead{ct::CableSkip::Ran, true, 60, 1}};
+    rl::CompactGrid g; std::array<rl::CompactLine, rl::kMaxLines> lines;
+    const auto s = baseus();
+    const size_t ln = rl::build_compact(g, rl::kGridMetrics, lines, s, n);
+    CHECK_EQ(int(g.cuts), 0);
+    unsigned deep_rows = 0;
+    for (size_t r = 0; r < g.row_count; ++r) {
+        if (g.rows[r].kind != rl::CompactKind::Fact || !rl::deep_fact(rl::fact_of(g.rows[r]))) continue;
+        if (rl::fact_of(g.rows[r]) == rl::FactOf::Cable) {   // the regenerated cells are chips again: the label rides as the bracket
+            rl::RowTokens rt; rl::row_tokens(g, r, s, {}, rt);
+            CHECK_EQ(rt.count == 3 && rt.toks[0].chip && rt.toks[2].chip, true);
+            CHECK_STR(rt.toks[2].text, "3A EPR");
+        }
+        ++deep_rows;
+        for (const auto& x : s) CHECK_EQ(rl::row_has(g.rows[r], x), false);
+        unsigned nl = 0;
+        for (size_t i = 0; i < ln; ++i) nl += lines[i].row() == r;
+        CHECK_EQ(nl, 1u);
+    }
+    CHECK_EQ(deep_rows, 3u);
+    CHECK_EQ(ct::cable_flags(d.cable, 100), uint8_t(ct::CableNo5A));   // 5 A identity, 3 A list, 100 W charger
+    {
+        rl::Layout k; rl::build(k, s, n);
+        CHECK_EQ(int(k.rows[row_of(k, "Cable")].label_tone), int(rl::Tone::Caution));
+        CHECK_EQ(int(k.tokens[k.rows[row_of(k, "Cable")].first + 2].tone), int(rl::Tone::Partial));
+        bool fl = false;
+        CHECK_STR(rl::cable_note(d, 100, fl), "5A cable, still 3A max"); CHECK_EQ(fl, true);
+        CHECK_STR(rl::cable_note(d, 60, fl), "Offers follow the cable"); CHECK_EQ(fl, false);   // EPR only on the EPR cable
+        d.cable[2].epr = false;   // the same list on every identity
+        CHECK_STR(rl::cable_note(d, 60, fl), "Same offer on every cable"); CHECK_EQ(fl, false);
+        d.cable[1].st = ct::CableSkip::Inline; d.cable[2].st = ct::CableSkip::Inline;   // one read only: nothing to compare
+        CHECK_STR(rl::cable_note(d, 60, fl), "Offers follow the cable");
+        for (auto& x : d.cable) x.st = ct::CableSkip::NoSpoof;
+        CHECK_STR(rl::cable_note(d, 60, fl), "Cable check skipped");
+    }
 }
 static void test_empty_sections_are_omitted() {
     std::vector<ct::Step> legacy_only{step(A::Qc2, 5000, V::Pass)};
@@ -2561,6 +2628,7 @@ int main() {
     test_class_b_pass_reads_as_a_normal_pass();
     test_results_split_into_sections();
     test_oem_notes_get_their_own_section_after_the_units();
+    test_deep_check_rows();
     test_the_xiaomi_unit_is_one_row_in_its_section(); test_the_xiaomi_row_stands_where_the_plan_runs_it();
     test_the_xiaomi_row_says_how_the_chain_ended();
     test_empty_sections_are_omitted();

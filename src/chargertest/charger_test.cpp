@@ -65,9 +65,9 @@ const char* name(Reason r) {
         K2_P("HID-cable loop: 5V lock"), K2_P("advertised"), K2_P("light run: not asked"), K2_P("port cuts without load"),
         K2_P("output folds back"), K2_P("Xiaomi chain"), K2_P("transition check"), K2_P("D+/D- open: flip or data cable"),   // flipping fixes a one-sided plug, a data cable fixes a charge-only one; 30 = the toast pill's cells
         K2_P("VID not OPPO/OnePlus/vivo"), K2_P("no VBUS with OPPO cable"), K2_P("output dips"),
-        K2_P("VBUS lost, no handshake")
+        K2_P("VBUS lost, no handshake"), K2_P("no QC2 level")
     };
-    static_assert(std::size(names) == unsigned(Reason::CutNoReply) + 1);
+    static_assert(std::size(names) == unsigned(Reason::NoQc2Level) + 1);
     return names[static_cast<unsigned>(r)];
 }
 const char* refusal_words(Reason r) {
@@ -374,6 +374,30 @@ constexpr unsigned kUfcs60wMa = 3000;   // UFCS 20 V row: 20 V 3 A = 60 W
 constexpr int kUfcsLevelMa = 1000;      // the levels planned from Output_Capabilities ask 1 A (or the mode's smallest current)
 uint16_t cable_ma(const Input& in) { return epr_proven(in) ? 5000 : std::min<unsigned>(in.cable_ma, in.cable_observed ? 5000 : 3000); }
 // PDO1 of the SPR list carries "EPR Mode Capable" (bit 23): the source offers EPR PDOs only after EPR_Mode entry.
+}  // namespace
+uint16_t caps_fingerprint(const pd::SourceCaps& c) {
+    uint32_t h = 2166136261u;
+    for (size_t n = 0; c.valid && n < c.num_pdos && n < c.pdos.size(); ++n)
+        for (unsigned b = 0; b < 32; b += 8) h = (h ^ ((c.pdos[n].raw >> b) & 0xFFu)) * 16777619u;
+    return uint16_t(h ^ (h >> 16));
+}
+unsigned caps_top_ma(const pd::SourceCaps& c) {
+    unsigned top = 0;
+    for (size_t n = 0; c.valid && n < c.num_pdos && n < c.pdos.size(); ++n) top = std::max<unsigned>(top, c.pdos[n].max_ma);
+    return top;
+}
+bool cable_cell_flagged(const CableReads& r, unsigned id, unsigned pdp_w) {
+    if (id >= kCableIds || r[id].st != CableSkip::Ran) return false;
+    if (CableId(id) == CableId::Cable5AEpr) return pdp_w > kCablePdpW && unsigned(r[id].top_50ma) * 50u <= kCable3AMa;
+    return unsigned(r[id].top_50ma) * 50u > kCable3AMa || r[id].epr;
+}
+uint8_t cable_flags(const CableReads& r, unsigned pdp_w) {
+    uint8_t f = 0;
+    for (unsigned id = 0; id < kCableIds; ++id)
+        if (cable_cell_flagged(r, id, pdp_w)) f |= CableId(id) == CableId::Cable5AEpr ? CableNo5A : CableOver3A;
+    return f;
+}
+namespace {
 bool epr_capable_caps(const pd::SourceCaps& c) {
     return c.valid && c.num_pdos && c.pdos[0].type == pd::PdoType::Fixed && (c.pdos[0].raw & (1u << 23));
 }
@@ -707,13 +731,14 @@ struct PlanCtx {
 // A legacy deep sweep row (QC3, UFCS; part C, Deep only): from lo up to min(top, cap) in the unit's own session, its range in Step::pdo
 // (scp_sweep_word), the points by its kind's plan, asking `ma` (no load). An empty range is a skip with the limit's reason; lo = 0 a
 // placeholder (the adapter's limits not read yet: the unit's replan fills it in, or it skips at its turn).
-// The QC3 sweep's top (user 2026-12-15): the highest QC2 (Class A) level that passed earlier in the same run, capped at the
-// monitor; kQc3SweepTopMv, planned, stays when QC2 did not run or passed nothing.
+// The QC3 sweep's top (user 2026-12-15): the highest QC2 level that passed earlier in the same run (a Class B 20 V pass too), capped at the
+// monitor. QC2 rows that passed nothing above 5 V give 5000 (the sweep skips, Reason::NoQc2Level); no QC2 row gives 0 (kQc3SweepTopMv stays).
 [[gnu::noinline]] unsigned qc3_top_from(std::span<const Step> done) {
     unsigned top = 0;
     for (const auto& x : done)
-        if (x.algorithm == Algorithm::Qc2 && x.verdict == Verdict::Pass) top = std::max<unsigned>(top, x.mv);
-    return top;
+        if (x.algorithm == Algorithm::Qc2 || x.algorithm == Algorithm::Qc2ClassB)
+            top = std::max<unsigned>(top, x.verdict == Verdict::Pass ? std::max<unsigned>(x.mv, 5000u) : 5000u);
+    return top;   // 0 = QC2 not in the run
 }
 [[gnu::noinline]] void plan_fc_sweep(PlanCtx& ctx, Step s, unsigned lo, unsigned top, unsigned cap, unsigned ma) {
     s.detail = kDetailSweep; s.continuous = true; s.verdict = Verdict::Pending; s.reason = Reason::None; s.ma = uint16_t(ma); s.pdo = 0;
@@ -1595,16 +1620,16 @@ void Runner::request(const Input& in) {
         mi_latch(in); return;
     }
     cut_start_ms_ = cut_back_ms_ = 0; row_hi_ = 0;   // the cut clocks of a row start with its request (track_cut)
-    if (is_qc3_sweep(s) && s.pdo) qc3_sweep_top(in, s);
+    const bool no_qc2 = is_qc3_sweep(s) && s.pdo && qc3_sweep_top(in, s);
     const auto limit = limit_reason(s.mv, in, s.algorithm);
     // A PD row above 5 A (a 6.25 A APDO's full-current row, a Xiaomi 6 A mode) needs a cable vouched for above 5 A.
     const bool over5 = s.group == Group::Pd && s.ma > 5000 && over5_cable_ma(in) <= 5000;
     // Light: the backstop behind the planner. Whatever a replan left in the plan, no PD Request goes out and a legacy row asks at 5 V only.
     const bool light = opts_.level == Level::Light && (s.group == Group::Pd || s.mv != 5000);
     const bool blind = is_fc_sweep(s) && !s.pdo;   // a legacy sweep's placeholder: the adapter's limits were never read, nothing to sweep
-    if (light || blind || limit != Reason::None || over5 || ((s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) && !epr_cable(in))) {
+    if (light || blind || no_qc2 || limit != Reason::None || over5 || ((s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) && !epr_cable(in))) {
         s.verdict = Verdict::Skip;
-        s.reason = light ? (s.group == Group::Pd ? Reason::Advertised : Reason::LightLevel) : blind ? Reason::NoOffer :
+        s.reason = light ? (s.group == Group::Pd ? Reason::Advertised : Reason::LightLevel) : blind ? Reason::NoOffer : no_qc2 ? Reason::NoQc2Level :
                    limit == Reason::None ? Reason::CableLimit : limit;
         s.detail = is_fc_sweep(s) ? kDetailSweep :
                    s.reason == Reason::OverCap && (s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) ? monitor_detail(in.cap_mv) : uint8_t(0);
@@ -2139,11 +2164,13 @@ void Runner::sweep_ask(const Input& in, const Step& s, unsigned mv) {
     if (err == pd::Err::Busy) busy_retry_at_ = in.now + 200;
     else if (err != pd::Err::Ok) finish(in, Verdict::Fail, Reason::Request, 128 + static_cast<uint8_t>(err));
 }
-void Runner::qc3_sweep_top(const Input& in, Step& s) {
+bool Runner::qc3_sweep_top(const Input& in, Step& s) {
     const unsigned top = qc3_top_from(std::span<const Step>(steps_.data(), index_));
-    if (!top) return;
+    if (!top) return false;
+    if (top <= 5000) return true;
     const auto r = ctsweep::point_range(s.pdo & 0xFFFFu, top, in.cap_mv);
     if (!r.empty()) s.pdo = scp_sweep_word(r.lo, r.hi);
+    return false;
 }
 bool Runner::sweep_settled(const Input& in) const {
     return in.now - stable_ms_ >= kSweepSettleMs && walk_steady_.tail_steady(in.now, kSweepSettleMs);
@@ -2612,8 +2639,53 @@ bool Runner::switch_on() const {   // Deep, with a PD unit and a legacy unit in 
 }
 bool Runner::switch_due() const { return !selfpwr_ && evidence_.num_pdos && legacy_passes() > sw_mark_ && switch_on(); }
 void Runner::switch_result(Switching v) {
-    if (sw_armed_ && !switching_failed(evidence_.deep.switching)) evidence_.deep.switching = v;
+    if (sw_armed_ && !switching_failed(evidence_.deep.switching)) {
+        evidence_.deep.switching = v;
+        for (size_t n = count_; n-- > 0;)   // the legacy unit it followed: the latest that passed a row
+            if (steps_[n].verdict == Verdict::Pass && mode(unit_of(steps_[n])) == Mode::Legacy) { evidence_.deep.sw_unit = uint8_t(1 + unsigned(unit_of(steps_[n]))); break; }
+    }
     sw_armed_ = false;
+}
+// The cable check: Deep, a Pd-mode unit in the run, a charger that listed PD, reads left. A resumed run does not read again (restore()
+// marks what is left Resumed).
+bool Runner::cable_due() const {
+    if (!kCableCheck || opts_.level != Level::Deep || !evidence_.num_pdos || cc_next_ >= kCableIds) return false;
+    for (size_t n = 0; n < n_order_; ++n) if (mode(order_[n]) == Mode::Pd) return true;
+    return false;
+}
+void Runner::cable_next(const Input& in) {
+    (void)in;
+    while (cc_next_ < kCableIds) {
+        const CableId k = CableId(cc_next_);
+        const CableSkip why = selfpwr_ && k == CableId::None ? CableSkip::SelfPowered : env_.cable_identity(k);
+        if (why == CableSkip::Ran) {
+            cc_active_ = true;
+            K2LOG("[CT] cable check: read %u\n", unsigned(cc_next_));
+            if (selfpwr_) env_.hold(Mode::Pd); else env_.attach(Mode::Pd);
+            return;
+        }
+        evidence_.deep.cable[cc_next_].st = why;
+        K2LOG("[CT] cable check: read %u skipped (%u)\n", unsigned(cc_next_), unsigned(why));
+        ++cc_next_;
+    }
+    cc_active_ = false;   // the check is over: the unit's own attach, with the run's identity
+    if (selfpwr_) { env_.hold(mode_); return; }
+    env_.identity(true);
+    env_.attach(mode_);
+}
+void Runner::cable_record(const Input& in, const pd::SourceCaps& caps, CableSkip st) {
+    CableRead& r = evidence_.deep.cable[cc_next_];
+    r.st = st;
+    if (st == CableSkip::Ran) {
+        r.epr = epr_capable_caps(caps);
+        r.top_50ma = uint8_t(std::min(caps_top_ma(caps) / 50u, 255u));
+        r.fp = caps_fingerprint(caps);
+    }
+    K2LOG("[CT] cable check: read %u st=%u top=%umA epr=%u fp=%04X\n", unsigned(cc_next_), unsigned(st), unsigned(r.top_50ma) * 50u,
+          unsigned(r.epr), unsigned(r.fp));
+    ++cc_next_; cc_active_ = false;
+    ending_ = false;
+    begin_detach(in);   // the next read (or the unit's own attach) comes after a detach
 }
 void Runner::end_run(const Input& in) {
     if (evidence_.deep.switching == Switching::NotRun && switch_on()) {   // never ran: say why
@@ -2687,6 +2759,7 @@ void Runner::begin_attach(const Input& in) {
     detached_ = false; legacy_active_ = mode_ == Mode::Legacy;
     if (mode_ == Mode::Pd && switch_due()) { sw_armed_ = true; sw_mark_ = uint8_t(legacy_passes()); }
     wait_ = pd::VbusWait(); wait_.begin(in.now);
+    if (mode_ == Mode::Pd && (cc_active_ || cable_due())) { cable_next(in); return; }   // the cable check's own attaches come first
     if (selfpwr_) { env_.hold(mode_); return; }
     // The Ra mode + spoof only for the PD units (pattern ra-disables-legacy), except the VOOC family: it presents the OPPO cable.
     oppo_att_ = mode_ == Mode::Legacy && vooc_unit(unit_) && env_.oppo_available() && env_.identity_oppo();
@@ -2699,6 +2772,7 @@ void Runner::begin_attach(const Input& in) {
 // A PDO 1 contract whose PS_RDY was seen during the wait (contract_wrong_, latched in poll_attach) with VBUS outside vSafe5V
 // fails WrongVoltage instead (pattern shared-bus-split), with the highest VBUS seen during the wait, not the reading at the timeout.
 void Runner::fail_unit(const Input& in, const pd::SourceCaps& caps, Reason reason, int measured_mv) {
+    if (cc_active_) { cable_record(in, caps, CableSkip::NoCaps); return; }   // a cable read whose attach brought no list: a skip, the unit goes on
     // A source that never listed PD has nothing to re-attach to: the rows that are still pending (the Xiaomi chain row, which the
     // re-plan keeps) skip like the planned ones instead of failing "no PD after re-attach" (A-port, 2026-11-23).
     const bool no_pd = reason == Reason::NoReattach && !caps.valid && !evidence_.num_pdos;
@@ -2814,6 +2888,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
         if (!attach_ask(in, caps)) return;
         att_ = Att::Asked;
     }
+    if (cc_active_) { cable_record(in, caps, CableSkip::Ran); return; }   // a cable read: the list is all it wanted
     regrow_plan(caps, in);
     switch_result(Switching::Back);
     attached_ = true; session_ = in.session; resets_ = link_resets(in.pd); hot_ = false; caps_gone_ms_ = in.now; ceil_cycled_ = false;
@@ -2958,6 +3033,10 @@ void Runner::restore(const Options& o, const Evidence& e, uint32_t run_id, std::
     sweep_used_ = 0; n_sweep_rows_ = 0; sweep_n_ = 0; sweep_mv_ = sweep_lo_ = sweep_hi_ = 0;
     reset_run_state();
     sw_mark_ = uint8_t(legacy_passes());   // the switching check counts only what passes after the reboot: no tail attach again
+    // The cable check is not read again after a reboot: what it did not read yet says so.
+    cc_active_ = false; cc_next_ = 0;
+    if (cable_due()) for (auto& c : evidence_.deep.cable) if (c.st == CableSkip::NotRun) c.st = CableSkip::Resumed;
+    cc_next_ = uint8_t(kCableIds);
     epr_stage_ = 0; info_ = 0; info_rows_ = false;
     pd_skips_recorded_ = true; probe_ = Probe::Off;
     ceiling_done_ = true;
@@ -3102,6 +3181,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     rp_restart_ = contract_wrong_ = false; attach_max_mv_ = 0;
     list_tracking_ = flight_restart_ = wd_wait_ = false;
     sw_mark_ = 0; sw_armed_ = false;
+    cc_next_ = 0; cc_active_ = false;
 }
 
 [[gnu::noinline]] bool Runner::stable_tick(bool cond, uint32_t now, uint32_t gap, uint32_t hold_ms) {

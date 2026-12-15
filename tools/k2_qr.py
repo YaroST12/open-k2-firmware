@@ -352,6 +352,8 @@ def decode_card(rec, blob=None, steps_blob=None):
         dec_steps = report_card.decode_steps(steps_blob)
         if dec_steps is not None:
             out["steps"] = dec_steps
+            if report_card.steps_deep(steps_blob):   # the Deep-only checks (format 5)
+                out["deep_checks"] = report_card.steps_deep(steps_blob)
     return out
 
 

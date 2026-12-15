@@ -585,6 +585,7 @@ struct Fake final : ct::Env {
     }
     void attach(ct::Mode m) override {
         if (!alive()) return;
+        cc_serve();
         (m == ct::Mode::Pd ? attaches_pd : attaches_legacy)++; seq.push_back(m == ct::Mode::Pd ? 'P' : 'L');
         ra_at_attach.push_back(ra_on ? 'R' : '-');
         rd_on = true; rd_on_at = in.now; back_done = false; attach_mode = m; fresh = true;
@@ -595,7 +596,29 @@ struct Fake final : ct::Env {
     // request until identity(false). ra_log = the calls ('R' on, 'r' off); ra_at_attach = the Ra state each attach found.
     bool ra_on = false, ra_dead_legacy = false; int ra_dead_fc = 0;
     std::string ra_log, ra_at_attach;
-    void identity(bool on) override { if (!alive()) return; ra_on = on; ra_log.push_back(on ? 'R' : 'r'); }
+    void identity(bool on) override {
+        if (!alive()) return;
+        ra_on = on; ra_log.push_back(on ? 'R' : 'r');
+        if (on && cc_base_saved) { caps = cc_base; saved = cc_base; cc_base_saved = false; }   // the run's own identity: the list the charger gives it
+    }
+    // The cable check's identities: cable_log = the calls ('0' no e-marker, '1' 3 A, '2' 5 A EPR); cc_ret = what each answers; cc_caps =
+    // the list the charger gives that identity (null: the run's list), served from the attach (or hold) that follows.
+    std::string cable_log; std::array<ct::CableSkip, 3> cc_ret{ct::CableSkip::NoSpoof, ct::CableSkip::NoSpoof, ct::CableSkip::NoSpoof};   // default: no reads (older tests' attach counts)
+    std::array<const pd::SourceCaps*, 3> cc_caps{}; int cc_pending = -1; pd::SourceCaps cc_base{}; bool cc_base_saved = false;
+    ct::CableSkip cable_identity(ct::CableId k) override {
+        cable_log.push_back(char('0' + int(k)));
+        const auto r = cc_ret[size_t(k)];
+        if (r == ct::CableSkip::Ran) cc_pending = int(k);
+        return r;
+    }
+    void cc_serve() {
+        if (cc_pending < 0) return;
+        if (const auto* c = cc_caps[size_t(cc_pending)]) {
+            if (!cc_base_saved) { cc_base = saved.valid ? saved : caps; cc_base_saved = true; }
+            caps = *c; saved = *c;   // the comeback after the attach serves `saved`
+        }
+        cc_pending = -1;
+    }
     // The OPPO units' own identity (the built-in OnePlus cable, whatever the run picked): 'O' in ra_log; oppo_ok false = the arming was refused.
     bool oppo_ok = true, oppo_avail = false; int oppo_calls = 0;   // oppo_avail: the identity can be armed at all (off = the old shared legacy session)
     bool oppo_available() const override { return oppo_avail; }
@@ -606,6 +629,7 @@ struct Fake final : ct::Env {
     int holds = 0, holds_pd = 0, holds_legacy = 0, min_vbus = 1 << 20; bool keep_vbus = false; uint32_t hold_ms = 400;
     void hold(ct::Mode m) override {
         if (!alive()) return;
+        cc_serve();
         if (caps.valid) saved = caps;
         ++holds; (m == ct::Mode::Pd ? holds_pd : holds_legacy)++; seq.push_back(m == ct::Mode::Pd ? 'h' : 'l');
         keep_vbus = true; rd_on = true; rd_on_at = in.now; back_done = false; attach_mode = m; fresh = true;
@@ -2185,6 +2209,122 @@ static void test_divider_signature_is_deep_only() {
     CHECK_EQ(int(ct::divider_of(P::NoQuick)), int(ct::Divider::None));
     for (const auto p : {P::Pending, P::NoInput, P::Qc2_9V, P::Qc3, P::Scp, P::Pd, P::PdLikely, P::Svooc})
         CHECK_EQ(int(ct::divider_of(p)), int(ct::Divider::Unknown));
+}
+// The cable check (user 2026-12-15): a Deep run with a Pd unit reads the list under three identities before the unit (no e-marker, 3 A,
+// 5 A EPR), one attach each; the unit's own attach follows with the run's identity. Medium and a legacy-only run read none.
+static pd::SourceCaps cc_list(unsigned top_ma, bool epr) {
+    pd::SourceCaps c{}; c.valid = true; c.num_pdos = 2; c.active_cc = 1; c.spec_rev = 2;
+    c.pdos[0] = pd::decode_pdo((5000 / 50 << 10) | 300 | (epr ? (1u << 23) : 0u));
+    c.pdos[1] = pd::decode_pdo((20000 / 50 << 10) | (top_ma / 10));
+    return c;
+}
+static void test_cable_check_reads_three_identities() {
+    const auto l3 = cc_list(3000, false), l5 = cc_list(5000, true);
+    std::string medium;
+    for (const auto l : {ct::Level::Medium, ct::Level::Deep}) {
+        Fake f; f.caps = l3;
+        f.cc_ret = {ct::CableSkip::Ran, ct::CableSkip::Ran, ct::CableSkip::Ran};
+        f.cc_caps = {&l3, &l3, &l5};
+        ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed)}, l), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+        const auto& c = r.evidence().deep.cable;
+        if (l != ct::Level::Deep || !ct::kCableCheck) {
+            CHECK_STR(f.cable_log.c_str(), "");
+            CHECK_EQ(int(c[0].st), int(ct::CableSkip::NotRun));
+            medium = std::string(f.seq.begin(), f.seq.end());
+            continue;
+        }
+        CHECK_STR(f.cable_log.c_str(), "012");
+        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), ("DPDPDP" + medium).c_str());   // three reads, then the unit's own attaches
+        for (unsigned i = 0; i < 3; ++i) CHECK_EQ(int(c[i].st), int(ct::CableSkip::Ran));
+        CHECK_EQ(unsigned(c[0].top_50ma) * 50u, 3000u); CHECK_EQ(c[0].epr, false);
+        CHECK_EQ(unsigned(c[2].top_50ma) * 50u, 5000u); CHECK_EQ(c[2].epr, true);
+        CHECK_EQ(c[0].fp, c[1].fp); CHECK_EQ(c[0].fp != c[2].fp, true);
+        CHECK_EQ(c[0].fp, ct::caps_fingerprint(l3));
+        CHECK_EQ(unsigned(ct::cable_flags(c, 100)), 0u);    // the list follows the cable
+        for (const auto& s : r.steps()) CHECK_EQ(s.verdict == ct::Verdict::Pass || s.verdict == ct::Verdict::Skip, true);   // no row failed for it
+    }
+    {   // a legacy-only Deep run: nothing to read for
+        Fake f; f.cc_ret = {ct::CableSkip::Ran, ct::CableSkip::Ran, ct::CableSkip::Ran};
+        ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Qc2)}, ct::Level::Deep), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+        CHECK_STR(f.cable_log.c_str(), "");
+    }
+}
+// A reboot inside the cable check: the resumed run reads no more; what it had not read says Resumed, what it read stays.
+static void test_cable_check_is_not_read_again_after_a_reboot() {
+    if constexpr (!ct::kCableCheck) return;
+    const auto o = ct::with_level({.selected = ct::bit(A::Pd3Fixed)}, ct::Level::Deep);
+    Fake f; f.cc_ret = {ct::CableSkip::Ran, ct::CableSkip::Ran, ct::CableSkip::Ran};
+    ct::Runner r(f);
+    r.start(f.caps, o, f.in, true);
+    CHECK_EQ(run_until(f, r, [&] { return r.evidence().deep.cable[0].st == ct::CableSkip::Ran; }, 600000), true);
+    f.k2_rebooted();
+    ct::Runner r2(f);
+    r2.restore(o, r.evidence(), r.run_id(), r.steps(), ct::Phase::None, 0, 1, SIZE_MAX, 0);
+    const auto& c = r2.evidence().deep.cable;
+    CHECK_EQ(int(c[0].st), int(ct::CableSkip::Ran));
+    CHECK_EQ(int(c[1].st), int(ct::CableSkip::Resumed)); CHECK_EQ(int(c[2].st), int(ct::CableSkip::Resumed));
+}
+// The flags (notes, never a fail): an offer above 3 A or EPR with no e-marker or the 3 A identity; a 5 A identity with no offer above 3 A
+// on a charger whose PDP is above 60 W. A read the K2 cannot present is skipped with its reason and the others still run.
+static void test_cable_check_flags_and_skips() {
+    const auto l3 = cc_list(3000, false), l5 = cc_list(5000, false);
+    {   // the list ignores the cable: 5 A with no e-marker
+        Fake f; f.caps = l5;
+        f.cc_ret = {ct::CableSkip::Ran, ct::CableSkip::Ran, ct::CableSkip::Ran};
+        f.cc_caps = {&l5, &l3, &l3};
+        ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed)}, ct::Level::Deep), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+        const auto& c = r.evidence().deep.cable;
+        CHECK_EQ(unsigned(ct::cable_flags(c, 100)), unsigned(ct::CableOver3A | ct::CableNo5A));
+        CHECK_EQ(unsigned(ct::cable_flags(c, 60)), unsigned(ct::CableOver3A));   // a 60 W charger needs no more than 3 A
+        CHECK_EQ(unsigned(ct::cable_flags(c, 0)), unsigned(ct::CableOver3A));    // PDP unknown: no 5 A note
+        CHECK_EQ(ct::cable_cell_flagged(c, 0, 100), true); CHECK_EQ(ct::cable_cell_flagged(c, 1, 100), false);
+        CHECK_EQ(ct::cable_cell_flagged(c, 2, 100), true);
+    }
+    {   // a real e-marker answers: no "no e-marker" read, the other two run
+        Fake f; f.caps = l3;
+        f.cc_ret = {ct::CableSkip::EMarker, ct::CableSkip::Ran, ct::CableSkip::Ran};
+        ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed)}, ct::Level::Deep), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+        const auto& c = r.evidence().deep.cable;
+        CHECK_EQ(int(c[0].st), int(ct::CableSkip::EMarker));
+        CHECK_EQ(int(c[1].st), int(ct::CableSkip::Ran)); CHECK_EQ(int(c[2].st), int(ct::CableSkip::Ran));
+        CHECK_EQ(f.attaches_pd >= 3, true);   // two reads, then the unit
+    }
+    {   // the read's attach brings no list: a skip, the unit still runs on its own attach
+        Fake f; f.caps = l3;
+        f.cc_ret = {ct::CableSkip::Ran, ct::CableSkip::Ran, ct::CableSkip::Ran};
+        static pd::SourceCaps none{};
+        f.cc_caps = {&l3, &none, &l3};
+        ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed)}, ct::Level::Deep), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 900000), true);
+        const auto& c = r.evidence().deep.cable;
+        CHECK_EQ(int(c[1].st), int(ct::CableSkip::NoCaps));
+        CHECK_EQ(int(c[2].st), int(ct::CableSkip::Ran));
+        unsigned pass = 0;
+        for (const auto& s : r.steps()) pass += s.verdict == ct::Verdict::Pass;
+        CHECK_EQ(pass > 0, true);
+    }
+    {   // self-powered: no "no e-marker" read (the pinned Rd), the other two through holds
+        Fake f; f.caps = l3; f.in.self_powered = true; f.keep_vbus = true;
+        f.cc_ret = {ct::CableSkip::Ran, ct::CableSkip::Ran, ct::CableSkip::Ran};
+        f.cc_caps = {&l3, &l3, &l5};
+        ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed)}, ct::Level::Deep), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+        const auto& c = r.evidence().deep.cable;
+        CHECK_EQ(int(c[0].st), int(ct::CableSkip::SelfPowered));
+        CHECK_STR(f.cable_log.c_str(), "12");
+        CHECK_EQ(int(c[2].st), int(ct::CableSkip::Ran));
+        CHECK_EQ(f.detaches, 0);
+    }
 }
 // PD -> legacy -> PD (Deep, part C): the Pd attach after a passed legacy unit brings the list back; a run that ends on a legacy unit adds
 // one Pd attach with no rows for it. Light and Medium never add it.
@@ -9450,6 +9590,26 @@ static unsigned downward_moves(const std::vector<int>& v) {
 }
 // Every Deep sweep goes up only (user 2026-12-15): PPS, AVS, SCP, QC3, UFCS step up at the run's depth. The one move down is the
 // Refiner's re-check of the last good point when a fold is found; the fold is still found on the upward pass.
+// The 200 mV step (hardware 2026-12-15, Baseus 140W: requests went out every 200 mV, the log said 61 / 161 / 131 "pts", the 100 mV
+// cells). A 5-11 V APDO swept at 200 mV asks 31 levels, upward; its row spans 61 cells, 31 measured.
+static void test_a_200mv_sweep_measures_every_other_cell() {
+    for (const auto d : {ctsweep::Depth::Step200, ctsweep::Depth::Step100}) {
+        Fake f; f.caps = pps_caps(11000, 3000);
+        ct::Runner r(f);
+        ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true; o.sweep_depth = d;
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        auto v = sweep_requests(f, r, true);
+        std::erase(v, -1);
+        CHECK_EQ(r.state(), ct::State::Done);
+        const unsigned want = d == ctsweep::Depth::Step200 ? 31u : 61u;
+        CHECK_EQ(unsigned(v.size()), want - 1);   // sweep_requests() misses the row's first request (5 V, sent on the row's first tick)
+        CHECK_EQ(downward_moves(v), 0u);
+        if (!v.empty()) { CHECK_EQ(v.front(), 5000 + (d == ctsweep::Depth::Step200 ? 200 : 100)); CHECK_EQ(v.back(), 11000); }
+        const auto* rw = r.sweep_view().find(uint8_t(A::Pps), 2, false);
+        CHECK_EQ(rw != nullptr, true);
+        if (rw) { CHECK_EQ(unsigned(rw->lo_mv), 5000u); CHECK_EQ(unsigned(rw->n), 61u); CHECK_EQ(r.sweep_view().measured(*rw), want); }
+    }
+}
 static void test_deep_sweeps_go_up_only() {
     {   // PPS, FH22 fold at 20 V on APDO 7, the 200 mV default
         Fake f; f.pd_offset_mv = -150; f.pd_fold_from_mv = 20000; f.pd_fold_to_mv = 19420;
@@ -9503,6 +9663,51 @@ static void test_deep_sweeps_go_up_only() {
     }
 }
 // The QC3 sweep's top is the highest QC2 level that passed in the same run (user 2026-12-15); without QC2 it is kQc3SweepTopMv.
+// A QC2 Class B 20 V pass counts too (user 2026-12-15, Q3 = b): the QC3 sweep runs 3.6-20 V.
+static void test_qc3_sweep_tops_at_the_qc2_class_b_pass() {
+    Fake f; f.caps = {};
+    ct::Runner r(f);
+    const auto o = ct::with_level(with_units(ct::bit(A::Qc2) | ct::bit(A::Qc2ClassB) | ct::bit(A::Qc3), {ct::Unit::Qc2, ct::Unit::Qc3}), ct::Level::Deep);
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    if (rows_where(r, ct::is_qc3_sweep).empty()) return;
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 900000), true);
+    bool b20 = false;
+    for (const auto& s : r.steps()) b20 |= s.algorithm == A::Qc2ClassB && s.mv == 20000 && s.verdict == ct::Verdict::Pass;
+    CHECK_EQ(b20, true);
+    const auto sw = rows_where(r, ct::is_qc3_sweep);
+    CHECK_EQ(sw[0].pdo, (20000u << 16) | ct::kQc3SweepLoMv);
+    const auto pts = sweep_points(f, fc::Proto::Qc3, int(ct::kQc3SweepLoMv), 20000);
+    CHECK_EQ(pts.empty(), false);
+    if (!pts.empty()) CHECK_EQ(pts.back(), 20000);
+    std::printf("[qc3-top] class B: %zu points, top %d\n", pts.size(), pts.empty() ? 0 : pts.back());
+    card_steps_keep(r);
+}
+// QC2 ran and passed nothing above 5 V (user 2026-12-15, Q4): the QC3 sweep skips as "no QC2 level", nothing swept.
+static void test_qc3_sweep_skips_without_a_qc2_level() {
+    Fake f; f.caps = {}; f.qc2_refuse_above = 5000;
+    ct::Runner r(f);
+    const auto o = ct::with_level(with_units(ct::bit(A::Qc2) | ct::bit(A::Qc2ClassB) | ct::bit(A::Qc3), {ct::Unit::Qc2, ct::Unit::Qc3}), ct::Level::Deep);
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    if (rows_where(r, ct::is_qc3_sweep).empty()) return;
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 900000), true);
+    const auto sw = rows_where(r, ct::is_qc3_sweep);
+    CHECK_EQ(sw[0].verdict, ct::Verdict::Skip);
+    CHECK_EQ(sw[0].reason, ct::Reason::NoQc2Level);
+    CHECK_STR(ct::name(ct::Reason::NoQc2Level), "no QC2 level");
+    CHECK_EQ(sweep_points(f, fc::Proto::Qc3, int(ct::kQc3SweepLoMv), int(ct::kQc3SweepTopMv)).size(), 0u);
+    for (const auto& s : r.steps()) if (s.algorithm == A::Qc3 && !ct::is_qc3_sweep(s)) CHECK_EQ(s.verdict, ct::Verdict::Pass);   // the QC3 levels still run
+    card_steps_keep(r);
+}
+// QC2 not in the run: the planned 12 V top stays.
+static void test_qc3_sweep_keeps_12v_without_qc2() {
+    Fake f; f.caps = {}; ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, ct::with_level(with_units(ct::bit(A::Qc3), {ct::Unit::Qc3}), ct::Level::Deep), f.in, true), ct::Reason::None);
+    if (rows_where(r, ct::is_qc3_sweep).empty()) return;
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 900000), true);
+    const auto sw = rows_where(r, ct::is_qc3_sweep);
+    CHECK_EQ(sw[0].verdict, ct::Verdict::Pass);
+    CHECK_EQ(sw[0].pdo, (ct::kQc3SweepTopMv << 16) | ct::kQc3SweepLoMv);
+}
 static void test_qc3_sweep_tops_at_the_qc2_pass() {
     Fake f; f.caps = {}; f.qc2_refuse_above = 9000;
     ct::Runner r(f);
@@ -10739,7 +10944,14 @@ int main() {
     test_switching_tail_is_not_repeated_after_a_reboot();
     test_qc3_sweep_is_a_deep_check();
     test_qc3_sweep_tops_at_the_qc2_pass();
+    test_cable_check_reads_three_identities();
+    test_cable_check_flags_and_skips();
+    test_cable_check_is_not_read_again_after_a_reboot();
+    test_qc3_sweep_tops_at_the_qc2_class_b_pass();
+    test_qc3_sweep_skips_without_a_qc2_level();
+    test_qc3_sweep_keeps_12v_without_qc2();
     test_deep_sweeps_go_up_only();
+    test_a_200mv_sweep_measures_every_other_cell();
     test_deep_legacy_sweeps_add_one_row_each();
     test_worst_deep_plan_drops_on_purpose();
     test_ufcs_sweep_follows_the_highest_mode();

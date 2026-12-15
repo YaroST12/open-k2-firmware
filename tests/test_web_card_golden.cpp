@@ -190,7 +190,7 @@ static std::vector<ct::Step> class_a() {
     for (unsigned mv : {20000u, 12000u, 5000u}) s.push_back(stepsfx::st(A::Qc3ClassB, ct::group(A::Qc3ClassB), 0, mv, V::Skip, 0, ct::Reason::ClassAOnly, 0, 0, true));
     return s;
 }
-// PD kinds no chip stands for: EPR and both AVS never offered (placeholders, "No offer"), next to a source whose EPR 36 V level
+// PD kinds no chip stands for: EPR and both AVS never offered (placeholders, "None"), next to a source whose EPR 36 V level
 // was over the monitor cap and whose EPR AVS was refused ("Skipped").
 static std::vector<ct::Step> pd_no_offer() {
     using A = ct::Algorithm;

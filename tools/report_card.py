@@ -33,7 +33,7 @@ REASONS = ["", "disabled", "not advertised", "over voltage cap", "not implemente
            "request failed", "timeout", "voltage outside band", "hard reset", "source lost",
            "cancelled", "5V release failed", "offers changed", "PD active: use QC port",
            "revision cannot be forced", "select at least one test", "physical cable limit", "unsupported PDO layout",
-           "charger stayed in PD", "rebooted during request", "rebooted during handover", "EPR entry refused", "no contract", "source shut off (needs replug)", "no PD after re-attach", "VBUS cut, source recovered", "blocked by PD", "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START", "Class A only (12 V max)", "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target", "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake"]
+           "charger stayed in PD", "rebooted during request", "rebooted during handover", "EPR entry refused", "no contract", "source shut off (needs replug)", "no PD after re-attach", "VBUS cut, source recovered", "blocked by PD", "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START", "Class A only (12 V max)", "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target", "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake", "no QC2 level"]
 STATES = ["Setup", "Verify 5V", "Negotiating", "Hold", "Return to 5V", "Complete", "Stopped",
           "UNSAFE: unplug source", "Detach charger", "Initializing...", "SVOOC ceiling", "PD spec"]
 HANDOVER = ["not tried", "fell back", "stayed PD", "fault", "reboot", "in PD contract"]
@@ -691,6 +691,73 @@ def steps_dropped(blob: bytes) -> int:
     return (bits >> 14) & 0x7F if (bits & 7) >= 4 else 0
 
 
+def steps_deep(blob: bytes):
+    """The Deep-only checks a format 5 steps blob carries (Evidence::deep), or None: divider, switching, sw_unit (1 + the legacy Unit
+    the switching check followed, 0 none) and the three cable reads (st, epr, top_ma, fp) in the order no e-marker, 3 A, 5 A EPR."""
+    if not blob or len(blob) < 5:
+        return None
+    nbits = int.from_bytes(blob[:2], "little")
+    bits = int.from_bytes(blob[2:], "little")
+    if (bits & 7) < 5 or nbits < 21 + 98:
+        return None
+    pos = 21
+
+    def get(n):
+        nonlocal pos
+        v = (bits >> pos) & ((1 << n) - 1)
+        pos += n
+        return v
+    d = {"divider": get(3), "switching": get(4), "sw_unit": get(4), "cable": []}
+    for _ in range(3):
+        st, epr, top = get(4), get(1), get(8)
+        d["cable"].append({"st": st, "epr": bool(epr), "top_ma": top * 50, "fp": get(16)})
+    return d
+
+
+DIVIDERS = ["unknown", "none", "Apple 1A", "Apple 2.1A", "Apple 2.4A", "Samsung 2A", "DCP short"]   # charger_test::Divider
+SWITCHING = ["not run", "PD back", "no PD", "PD at the wrong voltage", "no legacy unit passed", "not a PD source", "self-powered",
+             "PD held through the legacy unit", "rebooted"]                                          # charger_test::Switching
+SW_UNITS = ["PD", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO", "PD low"]   # charger_test::Unit
+CABLE_IDS = ["no e-marker", "3A cable", "5A EPR cable"]                                             # charger_test::CableId
+CABLE_SKIPS = ["not run", "read", "e-marker answered", "Ra refused", "inline", "self-powered", "no spoof", "no list", "rebooted"]
+
+
+def cable_flagged(cable, i: int, pdp_w: int) -> bool:
+    """charger_test::cable_cell_flagged: an offer above 3 A or EPR with no e-marker or the 3 A identity; nothing above 3 A under the
+    5 A identity on a charger whose PDP is above 60 W (pdp_w 0 = unknown: no such note). A note, never a fail."""
+    c = cable[i]
+    if c["st"] != 1:
+        return False
+    if i == 2:
+        return pdp_w > 60 and c["top_ma"] <= 3000
+    return c["top_ma"] > 3000 or c["epr"]
+
+
+def deep_lines(d, pdp_w: int = 0):
+    """The Deep-only checks (steps_deep) as text lines, the K2's rows in words: Cable, D+/D-, Switch."""
+    out = []
+    if not d:
+        return out
+    cable = d.get("cable") or []
+    if any(c["st"] for c in cable):
+        cells = []
+        for i, c in enumerate(cable):
+            if c["st"] != 1:
+                cells.append(f"{CABLE_IDS[i]}: skipped ({CABLE_SKIPS[c['st']] if c['st'] < len(CABLE_SKIPS) else c['st']})")
+                continue
+            t = f"{CABLE_IDS[i]}: {c['top_ma'] / 1000:g}A" + (" EPR" if c["epr"] else "")
+            cells.append(t + (" (note: the offer does not follow the cable)" if cable_flagged(cable, i, pdp_w) else ""))
+        out.append("Cable: " + "; ".join(cells))
+    if d.get("divider"):
+        out.append("D+/D-: " + (DIVIDERS[d["divider"]] if d["divider"] < len(DIVIDERS) else str(d["divider"])))
+    sw = d.get("switching", 0)
+    if sw:
+        unit = SW_UNITS[d["sw_unit"] - 1] if 0 < d.get("sw_unit", 0) <= len(SW_UNITS) else "legacy"
+        name = SWITCHING[sw] if sw < len(SWITCHING) else str(sw)
+        out.append(f"Switch: PD, {unit}, {name}" if sw in (1, 2, 3) else f"Switch: {name}")
+    return out
+
+
 def decode_steps(blob: bytes):
     """Decodes a per-step blob (u16 LE bit count + LSB-first stream) from report_card_steps.cpp."""
     if not blob or len(blob) < 2:
@@ -732,12 +799,14 @@ def decode_steps(blob: bytes):
         return 0                    # Pd
 
     ver = get(3)
-    if ver not in (1, 2, 3, 4):   # 2: the SCP group carries a word (the SCP sweep's range, hi << 16 | lo mV); 3: the QC3 group too;
-        return None               # 4: + the rows the plan dropped past kMaxSteps (steps_dropped)
+    if ver not in (1, 2, 3, 4, 5):   # 2: the SCP group carries a word (the SCP sweep's range, hi << 16 | lo mV); 3: the QC3 group too;
+        return None                  # 4: + the rows the plan dropped past kMaxSteps (steps_dropped); 5: + the Deep checks (steps_deep)
     n = get(7)
     nw = get(4)
     if ver >= 4:
         get(7)
+    if ver >= 5:
+        get(98)
     if nw > 15:
         return None
     words = [get(16) | (get(16) << 16) for _ in range(nw)]

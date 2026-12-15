@@ -43,6 +43,27 @@ def test_steps_format_4_carries_the_dropped_rows():
     assert report_card.steps_dropped(bytes.fromhex("0e0132046504be0a0520c5e188645228ba49a1d8228528886e52cc52201414401929860c")) == 0
 
 
+def test_steps_format_5_carries_the_deep_checks():
+    # tests/test_card_steps.cpp: format 5, the Deep-only checks after the dropped count
+    blob = bytes.fromhex("59013544823181874622f0d04844b2775f0807701706400a442d2910f1a440d492020c4412290884820128230500")
+    s = report_card.decode_steps(blob)
+    assert len(s) == 6 and s[4]["pdo"] == 12000 << 16 | 3600
+    assert report_card.steps_dropped(blob) == 9
+    d = report_card.steps_deep(blob)
+    assert (d["divider"], d["switching"], d["sw_unit"]) == (4, 1, 3)
+    assert d["cable"] == [{"st": 1, "epr": False, "top_ma": 3000, "fp": 0x1234}, {"st": 1, "epr": False, "top_ma": 3000, "fp": 0x1234},
+                          {"st": 1, "epr": True, "top_ma": 5000, "fp": 0xBEEF}]
+    assert report_card.steps_deep(bytes.fromhex("f700344402c201dc85019002514b0a443c2910b5a4000391440a02a16000ca4801")) is None
+    assert report_card.deep_lines(d, 100) == ["Cable: no e-marker: 3A; 3A cable: 3A; 5A EPR cable: 5A EPR", "D+/D-: Apple 2.4A",
+                                              "Switch: PD, QC3, PD back"]
+    d["cable"][0] = {"st": 2, "epr": False, "top_ma": 0, "fp": 0}
+    d["cable"][1]["top_ma"] = 3250
+    d["switching"] = 4
+    assert report_card.deep_lines(d, 100) == ["Cable: no e-marker: skipped (e-marker answered); "
+                                              "3A cable: 3.25A (note: the offer does not follow the cable); 5A EPR cable: 5A EPR",
+                                              "D+/D-: Apple 2.4A", "Switch: no legacy unit passed"]
+
+
 def test_format_byte_matches_the_firmware():
     # "card format is newer than this decoder" on a card the same build made means the two constants drifted apart
     hpp = (ROOT / "include" / "k2" / "chargertest" / "report_card.hpp").read_text()
@@ -141,7 +162,7 @@ def test_v9_spread_decodes_per_level():
     assert c["ranges"][0]["err_mv"] == [88, 30, -17, -24]
     assert report_card.group_why("VOOC", 0, "no VBUS with OPPO cable", True) == "no VBUS"
     assert report_card.group_why("UFCS", 6, "VBUS lost, no handshake", True) == "VBUS lost"   # the cause, not "no reply"
-    assert len(report_card.REASONS) == 59 and report_card.REASONS[45:] == ["floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake"]
+    assert len(report_card.REASONS) == 60 and report_card.REASONS[45:] == ["floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake", "no QC2 level"]
     rec[33] = 8                                   # the same bytes as a v8 payload (198): no spread is read
     c8 = report_card.decode(bytes(rec[:198]))
     assert "err_mv" not in c8["ranges"][0]

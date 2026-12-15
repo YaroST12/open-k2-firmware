@@ -364,7 +364,7 @@ TEST_REASONS = ["none", "disabled", "not advertised", "over voltage cap", "not i
                 "rebooted during request", "rebooted during handover", "EPR entry refused", "no contract",
                 "source shut off (needs replug)", "no PD after re-attach", "VBUS cut, source recovered", "blocked by PD",
                 "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START", "Class A only (12 V max)",
-                "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target", "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake"]
+                "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target", "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake", "no QC2 level"]
 TEST_MAX_STEPS = 112  # Runner's bounded storage: pd::kMaxPdos * 6 + 46
 # fastcharge::Protocol in enum order (include/k2/fastcharge/fastcharge_classify.hpp)
 FC_NAMES = ["...", "NO INPUT", "NO QUICK", "DCP 5V", "QC3.0", "QC2.0 5V", "QC2.0 9V", "QC2.0 12V",
@@ -3610,6 +3610,8 @@ def cmd_cards(link, a):
         out = {"cards": "steps", "no": a.id, "steps": None if blob is None else report_card.decode_steps(blob)}
         if blob and report_card.steps_dropped(blob):   # the plan wanted more rows than the K2 holds: these were never run
             out["dropped"] = report_card.steps_dropped(blob)
+        if blob and report_card.steps_deep(blob):   # the Deep-only checks (format 5): Cable, D+/D-, Switch
+            out["deep_checks"] = report_card.steps_deep(blob)
         return out
     if c == "deep":
         return {"cards": "deep", "no": a.id, "deep": _card_deep(link, a.id)}
@@ -7096,6 +7098,7 @@ def _render(name, r):
             lines = [f"card {r['no']}: {len(steps)} steps"]
             if r.get("dropped"):
                 lines[0] += f"; warning: the plan dropped {r['dropped']} rows past the step table (never run)"
+            lines += ["  " + x for x in report_card.deep_lines(r.get("deep_checks"))]
             for i, s in enumerate(steps):
                 v = {2: "PASS", 3: "FAIL", 4: "SKIP"}.get(s["verdict"], str(s["verdict"]))
                 lines.append(f"  [{i:2}] g={s['group']} a={s['alg']} {s['mv']}mV (meas {s['measured_mv']}mV) {s['ma']}mA {v}")

@@ -248,7 +248,7 @@ var CtGrid = (function () {
   function toneOf(s) { var t = tally(); count(t, s); return rollUp(t); }
   // A run's counts over the remote's rows, and their words in the device's order (pass, fail, caution, listed, skip): pass and fail
   // always, the others when not zero. adv is the tone's alone, never a word.
-  // A PD kind the source never offered (result_layout::never_offered, the "No offer" row) is no skip: the device's header leaves it out.
+  // A PD kind the source never offered (result_layout::never_offered, the "None" row) is no skip: the device's header leaves it out.
   // A Class A charger offers no 20 V: its QC Class B "Class A only" skips are never offered too (never a skip, never a caution).
   var CLASS_A = "Class A only (12 V max)";
   function neverOffered(s) { return s.result === "skip" && (s.reason === CLASS_A || (s.reason === "not advertised" && !s.pos && !s.hunt && isPdStep(s))); }
@@ -312,6 +312,42 @@ var CtGrid = (function () {
   //   oemWatts    the finished grid's VOOC family: two level rows ("VOOC" detection + 20W, "SVOOC" 50W..120W), each level claimed
   //               ("unverified" look), not reached ("none") or not tested (struck); svooc = the ceiling readout (decodeChargerSvoocCap)
   // Returns lines: [{label, section, cells: [{verdict, label, current, title}]}], the K2Kit row spec.
+  // The Deep-only checks (the steps blob's .deep, cardsteps.js) as rows of words: result_layout.cpp emit_deep.
+  var DIVIDER = ["", "none", "Apple 1A", "Apple 2.1A", "Apple 2.4A", "Samsung 2A", "DCP short"];
+  var SW_WHY = ["", "", "", "", "no legacy", "no PD src", "self pwr", "PD held", "rebooted"];
+  var SW_UNIT = ["", "PD", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO"];
+  var CABLE_ID = ["no e-marker", "3A cable", "5A EPR cable"], CABLE_TAG = ["none", "3A", "EPR"];
+  var CABLE_SKIP = ["not run", "", "e-marker answered", "Ra refused", "inline", "self-powered", "no spoof", "no list", "rebooted"];
+  function cableFlagged(c, i, pdpW) {   // charger_test cable_cell_flagged
+    if (c.st !== 1) return false;
+    if (i === 2) return pdpW > 60 && c.top_ma <= 3000;
+    return c.top_ma > 3000 || c.epr;
+  }
+  // A flagged cell is "partial" on the web (amber, the K2's Caution word); a "caution" word reads plain there.
+  function deepRows(d, pdpW) {
+    var out = [];
+    if (!d) return out;
+    var cable = d.cable || [];
+    if (cable.some(function (c) { return c.st !== 0; })) {
+      var flag = false, cells = cable.map(function (c, i) {
+        if (c.st !== 1) return ["skip " + CABLE_TAG[i], "skip", CABLE_ID[i] + ": " + (CABLE_SKIP[c.st] || "skipped")];
+        var f = cableFlagged(c, i, pdpW);
+        flag = flag || f;
+        return [(c.top_ma / 1000) + "A " + CABLE_TAG[i], f ? "partial" : "dim", CABLE_ID[i] + ": " + (c.top_ma / 1000) + "A max" + (c.epr ? ", EPR" : "")];
+      });
+      out.push({ label: "Cable", tone: flag ? "caution" : "dim", cells: cells, chips: true });
+    }
+    if (d.divider) out.push({ label: "D+/D-", tone: "dim", cells: [[DIVIDER[d.divider] || "?", "dim"]] });
+    if (d.switching) {
+      var bad = d.switching === 2 || d.switching === 3;
+      if (d.switching === 1 || bad) {
+        out.push({ label: "Switch", tone: bad ? "caution" : "dim", cells: [["PD", "pass"], [SW_UNIT[d.sw_unit] || "legacy", "pass"],
+          [d.switching === 1 ? "PD" : d.switching === 2 ? "no PD" : "PD ?V", bad ? "partial" : "pass"]] });
+      } else out.push({ label: "Switch", tone: "dim", cells: [[SW_WHY[d.switching] || "?", "skip"]] });
+    }
+    return out;
+  }
+
   function layout(wire, opts) {
     opts = opts || {};
     var steps = (wire || []).map(norm);
@@ -535,7 +571,7 @@ var CtGrid = (function () {
       if (has(RANGE_ALGS, x.alg) && x.pdo && rangePos[x.pos]) return false;
       return !(has(PD_FIXED, x.alg) && x.mv && !(x.alg === "epr" && x.result === "skip" && !isNoted(x)));
     }
-    // rest: with a PD block of chips, the chipless PD kinds join "Skipped" (skipped ones) or "No offer" (never offered), each kind's
+    // rest: with a PD block of chips, the chipless PD kinds join "Skipped" (skipped ones) or "None" (never offered), each kind's
     // short word once ("EPR", "AVS"; a revision row reads "PD"), at most 8 (result_layout.cpp collapsed_words).
     function restWords(none) {
       var out = [];
@@ -559,9 +595,17 @@ var CtGrid = (function () {
       });
       rest.forEach(function (w) { word(row, w, tone); });
     }
+    deepRows(opts.deep, opts.pdp_w || 0).forEach(function (d) {   // result_layout.cpp emit_deep: Cable, D+/D-, Switch (no steps)
+      var row = begin(d.label, null);
+      row.deep = true; row.tone = d.tone;
+      d.cells.forEach(function (c) {
+        if (d.chips) chip(row, c[0], c[1], []); else word(row, c[0], c[1]);   // Cable: the identity rides as the cell's bracket
+        if (c[2]) row.chips[row.chips.length - 1].levelTitle = c[2];
+      });
+    });
     collapsed(absent, "No reply", "dim");
     collapsed(skipped, "Skipped", "caution", restWords(false));
-    collapsed({}, "No offer", "dim", restWords(true));
+    collapsed({}, "None", "dim", restWords(true));
     collapsed(open, "No D+/D-", "caution");
 
     // A lone cell that never ran says why in words (never a bare strike through "5V"); a unit that never answered is dim, not red.

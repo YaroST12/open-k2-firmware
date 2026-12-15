@@ -742,11 +742,12 @@ void CardsPage::load_cur() {
     steps_clobbered_ = false;
     spec_no_ = 0;
     rows_ok_ = false;   // steps_ holds the list's row records until now
-    steps_n_ = rc::hw::steps(cur_.card_no, steps_);
+    steps_n_ = rc::hw::steps(cur_.card_no, steps_, &deep_);
     compact_line_n_ = 0;
     if (steps_n_ > 0) {
         result_layout::OemNotes oem;
         oem.headers = false;
+        oem.deep = &deep_; oem.pdp_w = cur_.id.pdp_w;
         compact_line_n_ = result_layout::build_compact(compact_, result_layout::kGridMetrics, compact_lines_,
                                                        std::span<const charger_test::Step>(steps_.data(), steps_n_), oem);
     }
@@ -774,7 +775,7 @@ void CardsPage::share_cur() {
         std::span<const std::uint8_t> blk;
         if (steps_n_ > 0) {
             const std::span<std::uint8_t> sbuf(scratch::arena(), rc::steps::kMaxBlob);
-            blk = sbuf.first(rc::steps::encode(std::span<const charger_test::Step>(steps_.data(), steps_n_), sbuf));
+            blk = sbuf.first(rc::steps::encode(std::span<const charger_test::Step>(steps_.data(), steps_n_), sbuf, 0, &deep_));
         }
         ctx_.ui->stage_share(qrshare::Type::Card, qrshare::kSchemaCard, title.view(), len, ext, blk);
     }
@@ -789,6 +790,11 @@ void CardsPage::enter() {
     note_.clear();
     note_until_ = 0;
     refresh();
+    from_ct_ = false;
+    if (const uint16_t ct = take_ct_open_card(); ct != 0) {   // the charger test's "Last result": this card's results
+        for (int i = 0; i < n_; ++i)
+            if (nums_[i] == ct) { idx_ = i; row_ = 0; load_cur(); mode_ = Mode::Detail; from_ct_ = true; break; }
+    }
     const uint16_t want = ctx_.keep.pdspec.open_card;   // PD Spec's "Last result" asked for this card's section
     ctx_.keep.pdspec.open_card = 0;
     for (int i = 0; want != 0 && i < n_; ++i) {
@@ -898,7 +904,10 @@ bool CardsPage::on_event(Event e) {
             if (s.size()) ctx_.toast.show(tone, s.view(), ctx_.now, kToastDefaultMs, true);
             return true;
         }
-        if (e.button == Button::Back) { mode_ = Mode::List; painted_ = false; return true; }
+        if (e.button == Button::Back) {
+            if (from_ct_) return false;   // BACK pops to the charger test's Review
+            mode_ = Mode::List; painted_ = false; return true;
+        }
         return false;
     case Mode::Compat:
         if (e.button == Button::Ok) {
@@ -934,7 +943,7 @@ bool CardsPage::on_event(Event e) {
             const bool ok = n_ > 0 && rc::hw::remove(nums_[idx_]) == rc::Err::Ok;
             refresh();
             mode_ = Mode::List;
-            from_spec_ = false;
+            from_spec_ = from_ct_ = false;
             note_.clear();
             note_.put(ok ? (more ? K2_P("List deleted") : K2_P("Card deleted")) : K2_P("Delete failed"));
             note_color_ = ok ? kOk : kError;
@@ -1350,6 +1359,12 @@ FooterTone CardsPage::row_toast(StrBuf<48> &s) {
         const auto ln = compact_lines_[static_cast<size_t>(words)];
         if (compact_.rows[ln.row()].kind == result_layout::CompactKind::Probe && mi_.chain)
             return cards_note_toast(NoteKind::Mi, mi_, s);
+        if (compact_.rows[ln.row()].kind == result_layout::CompactKind::Fact &&
+            result_layout::fact_of(compact_.rows[ln.row()]) == result_layout::FactOf::Cable) {   // the cable reads in words
+            bool flagged = false;
+            s.put(result_layout::cable_note(deep_, cd.id.pdp_w, flagged));
+            return flagged ? FooterTone::Caution : FooterTone::Info;
+        }
         result_layout::RowTokens rt;
         result_layout::row_tokens(compact_, ln.row(), std::span<const charger_test::Step>(steps_.data(), steps_n_), {}, rt);
         s.put(result_layout::row_label(compact_, ln.row()));

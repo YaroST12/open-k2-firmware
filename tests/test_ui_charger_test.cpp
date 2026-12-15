@@ -49,6 +49,7 @@ using A = ct::Algorithm;
 static constexpr uint8_t kPdOnly[] = {uint8_t(ct::Unit::Pd), uint8_t(ct::Unit::PdLow)};   // Cmd::ChargerUnits payload
 static void fixture() {
     g_stub = {}; pd::set_fake(0);
+    stub_cards_reset();   // no card from an earlier test: Review's "Last result" row exists only where a test saves one
     g_stub.pm_online = true; g_stub.pm.vbus_mv = 5000;
     g_stub.fc_answers = true;   // a legacy unit only gets a row once the charger answered its handshake
     g_stub.caps.valid = true; g_stub.caps.num_pdos = 1; g_stub.caps.active_cc = 1; g_stub.caps.spec_rev = 2;
@@ -1141,7 +1142,7 @@ static void test_self_powered_review_note() {
         else CHECK_EQ(ui.charger_test_view().message_len, 0);   // the default Review footer is empty: no fixed warning toast
     }
 }
-constexpr int kReviewRuleY = 154, kReviewCellY = 156, kReviewCellH = 64;
+constexpr int kReviewRuleY = kit::kBodyY + 5 * kit::kRowH, kReviewCellY = kReviewRuleY + 2, kReviewCellH = 48;   // the smaller START (2026-12-15)
 // The START ticket as the kit draws it with the hint under it: compared over the cell's rows on a copy of the panel.
 static bool start_cell_says(std::string_view hint) {
     const OverlapProbe probe;   // draws on the panel to compare: invisible to the overlap guard
@@ -1295,6 +1296,56 @@ static void test_a_cable_read_once_stays_with_the_run() {
     CHECK_EQ(p.max_a, 5); CHECK_EQ(p.max_v, 50);
     CHECK_EQ(p.fw.iter, 3u);
 }
+// Review's "Last result" (user 2026-12-15): no row before any card keeps results; after a run, + moves onto it, OK opens that card's
+// results on the Cards page and BACK comes back to Review.
+static void test_review_last_result_opens_the_card() {
+    fixture();
+    Ui ui; open(ui); only_vivo_review(ui); ui.tick(1300);
+    CHECK_EQ(ui.charger_test_view().rows, 1);   // START only
+    start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t t = 1500;
+    for (; t <= 600000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+    for (int i = 0; i < 5; ++i) ui.tick(t += 100);
+    CHECK_EQ(ui.charger_test_stage(), 6);
+    press(ui, Button::Back, t += 100); ui.tick(t += 100);
+    custom(ui, t += 100); CHECK_EQ(algos(ui), ct::bit(A::Vivo));   // the pick is kept
+    custom_done_review(ui, t);
+    for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
+    CHECK_EQ(ui.charger_test_view().rows, 2);   // START, Last result
+    dump_screen("review_last_start");
+    press(ui, Button::Plus, t += 100); for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
+    CHECK_EQ(ui.charger_test_cursor(), 1);
+    CHECK_EQ(ui.charger_test_view().confirming, false);
+    dump_screen("review_last_focused");
+    press(ui, Button::Ok, t += 100); for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
+    CHECK_EQ(ui.menu() == Menu::Cards, true);
+    CHECK_EQ(ui.charger_test_busy(), false);
+    dump_screen("review_last_opened");
+    press(ui, Button::Back, t += 100); for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
+    CHECK_EQ(ui.menu() == Menu::Count, true);
+    CHECK_EQ(ui.charger_test_stage(), 4);
+    press(ui, Button::Minus, t += 100); CHECK_EQ(ui.charger_test_cursor(), 0);
+}
+// Q5 (user 2026-12-15): Review never names the rows a full plan drops; Tests counts only the rows that run. The worst all-units
+// Deep list (test_worst_deep_plan_drops_on_purpose's) keeps kMaxSteps rows and drops the rest; the count stays in the preview.
+static void test_review_counts_only_rows_that_run() {
+    fixture();
+    g_stub.caps.num_pdos = 11; g_stub.caps.epr = true;
+    for (unsigned i = 1; i < 7; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(0xc0000000 | ((3000u + 3000u * i) / 100 << 17) | (50u << 8) | 100);
+    for (unsigned i = 7; i < 11; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(0xD0000000 | (480u << 17) | (150u << 8) | 140);
+    g_stub.cable_limits.max_mv = 50000; g_stub.cable_limits.max_ma = 5000; g_stub.cable_limits.observed = true;
+    Ui ui; open(ui);
+    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
+    review(ui);
+    uint32_t t = 1300;
+    for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
+    const auto p = ui.charger_test_view().preview;
+    CHECK_EQ(p.dropped > 0, true);
+    CHECK_EQ(unsigned(p.total), unsigned(ct::kMaxSteps));
+    char want[32]; std::snprintf(want, sizeof want, "%u run, %u skip", unsigned(p.runnable), unsigned(p.skipped));
+    CHECK_EQ(unsigned(p.runnable) + p.skipped, unsigned(ct::kMaxSteps));   // the kept rows only
+    check_text_at(kSmall, review_row_y(0), want, kText, kBg, 68);
+}
 static void test_vsafe5_review() {
     {
         fixture(); g_stub.pm.vbus_mv = 5269;
@@ -1368,7 +1419,7 @@ static void test_sweep_log_line_has_no_literal_format_bug() {
     CHECK_EQ(int(ui.charger_test_results().state()), int(ct::State::Done));
     CHECK_EQ(g_stub.log_text.find("[SWEEP]") != std::string::npos, true);
     CHECK_EQ(g_stub.log_text.find(".*s") == std::string::npos, true);       // no literal ": .*s" tail (red today)
-    CHECK_EQ(g_stub.log_text.find("11 pts") != std::string::npos, true);
+    CHECK_EQ(g_stub.log_text.find("6 pts measured of 11 100mV cells") != std::string::npos, true);   // 200 mV: every other cell
     CHECK_EQ(g_stub.log_text.find("peak=") != std::string::npos, true);     // the summary's fields ride as numbers
 }
 // Row B item 6 (red): the [TEST] state-change line keeps the state's full name in the format string - today the
@@ -1957,7 +2008,7 @@ static void test_the_running_counter_counts_executed_rows_like_the_bar() {
     CHECK_EQ(checked > 3, true);
     CHECK_EQ(skips_seen > 0, true);   // the run did plan-time skips, or the check above proves nothing
 }
-// A PD kind the charger never offered (result_layout::never_offered: the "No offer" row) is no skip: the Results header's skip count
+// A PD kind the charger never offered (result_layout::never_offered: the "None" row) is no skip: the Results header's skip count
 // (and Running's strip) leaves it out (user, 2026-11-28); the row footers keep their own words.
 static void test_not_offered_steps_are_not_counted_as_skips() {
     six_pdo_fixture();   // SPR only: the EPR and EPR AVS placeholders are never offered
@@ -2247,7 +2298,7 @@ static void test_family_steps_scenes() {
                 while (first > 0 && !ln[size_t(first)].head) --first;
                 int h = 0, n = 0;
                 if (row.pd) { first = k; h = line_h(ln[size_t(k)]); n = 2; }   // the PD block's header is the opened line alone
-                if (word == "Skipped" || word == "No reply" || word == "No offer") n = 2;   // a folded row has no header
+                if (word == "Skipped" || word == "No reply" || word == "None") n = 2;   // a folded row has no header
                 while (n < 2 && first + n < int(line_n) && ln[size_t(first + n)].row == ln[size_t(first)].row && (n == 0 || !ln[size_t(first + n)].head)) h += line_h(ln[size_t(first + n++)]);
                 int y = 2;
                 while (y < 240 && PANEL[y * LCD_WIDTH + 1] != kFocus) ++y;
@@ -2325,8 +2376,10 @@ static void test_a_long_family_list_scrolls_under_its_header() {
     }
 }
 // The Deep-only checks reach the journal's meta record, the switching one too (it ends after the last phase marker).
-static void test_deep_checks_reach_the_journal_meta() {
+// v 0: every identity gets the 5A PPS range (two amber Cable cells); v 1: a 3A PPS range, so the offers follow the cable (normal).
+static void test_deep_checks_reach_the_journal_meta(int v = 0) {
     six_pdo_fixture(); g_stub.fc_lines = int(fastcharge::Protocol::Apple24);
+    if (v == 1) g_stub.caps.pdos[5] = pd::decode_pdo(0xc0000000 | (110u << 17) | (33u << 8) | 60);
     static constexpr uint8_t kPdQc2[] = {uint8_t(ct::Unit::Pd), uint8_t(ct::Unit::Qc2)};
     Ui ui; open(ui);
     CHECK_EQ(ui.charger_test_set_units(kPdQc2), true);
@@ -2347,7 +2400,21 @@ static void test_deep_checks_reach_the_journal_meta() {
     CHECK_EQ(ui.charger_test_busy(), false);
     if constexpr (ct::kDividerCheck) CHECK_EQ(int(d.divider), int(ct::Divider::Apple24));
     if constexpr (ct::kSwitchCheck) CHECK_EQ(d.switching != ct::Switching::NotRun, true);
+    if constexpr (ct::kSwitchCheck) if (d.switching == ct::Switching::Back) CHECK_EQ(int(d.sw_unit), 1 + int(ct::Unit::Qc2));
+    std::printf("[deep-meta] cable reads %u %u %u, top %u %u %u mA\n", unsigned(d.cable[0].st), unsigned(d.cable[1].st), unsigned(d.cable[2].st),
+                d.cable[0].top_50ma * 50u, d.cable[1].top_50ma * 50u, d.cable[2].top_50ma * 50u);
+    if constexpr (ct::kCableCheck) for (const auto& c : d.cable) CHECK_EQ(int(c.st), int(ct::CableSkip::Ran));   // through the session's arming
     CHECK_COND(g_stub.journal_meta.deep == d);
+    for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100);
+    if (v == 0) dump_screen("deep_results");   // K2_DUMP: the Results with the Cable, D+/D-, Switch rows
+    for (int i = 0; i < 12; i++) { press(ui, Button::Plus, t += 200); ui.tick(t += 100); }   // the grid's bottom
+    for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100);
+    dump_screen(v ? "deep_results_end_ok" : "deep_results_end");
+    for (int i = 0; i < 3; i++) { press(ui, Button::Minus, t += 200); ui.tick(t += 100); }   // None, Switch, D+/D-, Cable
+    press(ui, Button::Ok, t += 200);   // the Cable row's reads in words, as a toast
+    for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 20);
+    if constexpr (ct::kCableCheck) CHECK_STR(std::string(toast_says(ui)).c_str(), v ? "Same offer on every cable" : "Over 3A w/o e-marker");
+    dump_screen(v ? "deep_results_cable_toast_ok" : "deep_results_cable_toast");
     g_stub.fc_lines = -1;
 }
 static void test_a_voltage_fold_reads_as_a_caution() {
@@ -8770,7 +8837,7 @@ static std::vector<std::string> per_row_walk(Ui& ui, uint32_t& t, const char* ta
         } else if (fact_protocol(label) >= 0) {
             check_fact_steps(ui, t, label, steps, listed);
             opened.push_back("fact:" + label);
-        } else if (label == "No reply" || label == "Skipped" || label == "No D+/D-" || label == "No offer") {
+        } else if (label == "No reply" || label == "Skipped" || label == "No D+/D-" || label == "None") {
             if (std::find(seen_rows.begin(), seen_rows.end(), label) == seen_rows.end()) {
                 seen_rows.push_back(label);
                 for (size_t i : listed) if (ct::group(steps[i].algorithm) != ct::Group::Pd || steps[i].hunt) ++owners[i];
@@ -8908,7 +8975,7 @@ int main() {
     test_view_says_what_the_wizard_shows();
     test_view_carries_the_wait_and_the_run();
     test_then_pd_spec_chains_after_a_complete_deep_run();
-    test_deep_checks_reach_the_journal_meta();
+    test_deep_checks_reach_the_journal_meta(); test_deep_checks_reach_the_journal_meta(1);
     test_chained_spec_borrows_the_sweep_buffer_safely();
     test_waiting_plus_minus_do_nothing();
     test_waiting_footer_says_how_to_wake();
@@ -9046,7 +9113,7 @@ int main() {
     test_preset_counts_follow_the_depth();
     test_preset_counts_follow_the_unit_list();
     test_an_old_journal_resumes_without_the_default_sweep();
-    test_self_powered_review_note(); test_review_carries_the_other_port_warning(); test_review_names_the_sweep_step(); test_phantom_evidence_does_not_refuse_a_run_but_a_load_does(); test_self_powered_run_is_on_the_card(); test_card_save_retried_when_scratch_held(); test_a_cable_read_once_stays_with_the_run();
+    test_self_powered_review_note(); test_review_carries_the_other_port_warning(); test_review_names_the_sweep_step(); test_phantom_evidence_does_not_refuse_a_run_but_a_load_does(); test_self_powered_run_is_on_the_card(); test_card_save_retried_when_scratch_held(); test_a_cable_read_once_stays_with_the_run(); test_review_last_result_opens_the_card(); test_review_counts_only_rows_that_run();
     test_pps_wire_headroom_note();
     test_first_menu_and_pd_bundles();
     test_tests_step_presets();

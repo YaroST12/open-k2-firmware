@@ -95,7 +95,7 @@ test("the finished grid folds the silent and the skipped units into word rows", 
     ": PPS 5-11V/5A:partial PPS 5-21V/3.2A:pass",                          // one line per kind word (the continuation lines carry no label)
     "No reply: UFCS:none FCP:none",                                        // display order (UFCS before the vendor modes); no "None" row
     "Skipped: QC2:none QC3:none",
-    "No offer: EPR:none AVS:none",                                         // the PD kinds never offered (result_layout collapsed_words)
+    "None: EPR:none AVS:none",                                         // the PD kinds never offered (result_layout collapsed_words)
   ]);
 });
 
@@ -368,7 +368,20 @@ test("a source with no PD says it once: No reply (offered nothing) or Skipped (n
 
 test("a PD2.0 fixed-only source is one row of volt chips", () => {
   const s = [5, 9, 12].map((v, i) => S("pd2-fixed", v * 1000, "pass", { pos: i + 1, pdo: (v * 20 << 10) | 150 })).concat([S("epr", 0, "skip", { reason: NOOFFER })]);
-  assert.deepEqual(lines(s, { fold: true }), ["PD: 5V/1.5A:pass 9V/1.5A:pass 12V/1.5A:pass", "No offer: EPR:none"]);
+  assert.deepEqual(lines(s, { fold: true }), ["PD: 5V/1.5A:pass 9V/1.5A:pass 12V/1.5A:pass", "None: EPR:none"]);
+});
+
+test("the Deep checks: Cable, D+/D-, Switch rows before the folded ones (result_layout.cpp emit_deep, test_deep_check_rows)", () => {
+  const s = [5, 9].map((v, i) => S("pd2-fixed", v * 1000, "pass", { pos: i + 1, pdo: (v * 20 << 10) | 150 })).concat([S("epr", 0, "skip", { reason: NOOFFER })]);
+  const deep = { divider: 4, switching: 1, sw_unit: 3, cable: [{ st: 2, epr: false, top_ma: 0, fp: 0 }, { st: 1, epr: false, top_ma: 3250, fp: 1 },
+    { st: 1, epr: true, top_ma: 5000, fp: 2 }] };
+  assert.deepEqual(lines(s, { fold: true, deep: deep, pdp_w: 100 }), ["PD: 5V/1.5A:pass 9V/1.5A:pass", "Cable: skip/none:skip 3.25A/3A:partial 5A/EPR:none",
+    "D+/D-: Apple 2.4A:none", "Switch: PD:pass QC3:pass PD:pass", "None: EPR:none"]);
+  const t = CtGrid.layout(s, { fold: true, deep: deep, pdp_w: 100 })[1].cells.map((c) => c.title);
+  assert.deepEqual(t, ["no e-marker: e-marker answered", "3A cable: 3.25A max", "5A EPR cable: 5A max, EPR"]);
+  deep.switching = 2;
+  assert.equal(lines(s, { fold: true, deep: deep })[3], "Switch: PD:pass QC3:pass no PD:partial");
+  assert.deepEqual(lines(s, { fold: true }), ["PD: 5V/1.5A:pass 9V/1.5A:pass", "None: EPR:none"]);
 });
 
 test("the running dot lands on the range chip of the step under test", () => {
@@ -693,7 +706,7 @@ test("Light run: advertised PD/PPS/AVS steps roll up as pass, not skip; light-ru
 });
 
 test("the tally's skip leaves out the never-offered PD placeholders, as the device's Results header does", () => {
-  // baseus(): EPR, SPR AVS and EPR AVS never offered (the "No offer" row); the real skips: a PPS point, QC2, QC3, an FCP level
+  // baseus(): EPR, SPR AVS and EPR AVS never offered (the "None" row); the real skips: a PPS point, QC2, QC3, an FCP level
   const t = CtGrid.tallyOf(baseus());
   assert.equal(t.skip, 4);
   assert.equal(CtGrid.tallyText(t), "11 pass · 3 fail · 4 skip");
