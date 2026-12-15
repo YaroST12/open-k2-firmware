@@ -2203,12 +2203,25 @@ bool send_sop_prime_frame(std::span<const std::uint8_t> tokens) {
         objs = tokens.subspan(7, tokens.size() - 10);
     }
     if (!fifo_write_tx(header, objs, tokens)) {
-        // A NAK on a FIFO data byte is not retried by the I2C layer (the bytes would double): flush the partial frame and write it
-        // once more. Both writes take well under 1 ms of the source's VDM response window (tVDMSenderResponse, 24-30 ms); without
-        // it the cable read missed its answer and an EPR entry failed "cable not EPR capable" (Baseus 140W, 2026-12-15).
-        const bool ok = wr(kControl0, kTxFlush) && fifo_write_tx(header, objs, tokens);
-        K2LOG("[FUSB302] SOP' TX FIFO write NAK: flushed, retry %s\n", ok ? "ok" : K2_P("failed"));
-        if (!ok) return false;
+        // A NAK on a FIFO data byte is not retried by the I2C layer (the bytes would double). Seen so far: replies written 0.5 ms
+        // after an SOP' message, mostly a Soft_Reset (2026-12-15; a rewrite 0.1 ms later NAKed again; cause unknown): back off,
+        // flush the partial frame, write it again. At most 0.9 ms of waits, well inside
+        // the source's 24-30 ms response window; without it the cable read missed its answer and an EPR entry failed "cable not
+        // EPR capable" (Baseus 140W, 2026-12-15).
+        static constexpr std::uint16_t kBackoffUs[] = {300, 600};
+        bool ok = false;
+        unsigned tries = 1, waited = 0;
+        for (const std::uint16_t us : kBackoffUs) {
+            systick::delay_us(us);
+            waited += us;
+            ++tries;
+            if (wr(kControl0, kTxFlush) && fifo_write_tx(header, objs, tokens)) { ok = true; break; }
+        }
+        K2LOG("[FUSB302] SOP' TX FIFO write NAK: %u tries, %u us of back-off, %s\n", tries, waited, ok ? "sent" : K2_P("given up"));
+        if (!ok) {
+            wr(kControl0, kTxFlush);   // the next TX_START must not send the half frame
+            return false;
+        }
     }
     if (!wr(kControl0, kTxStart)) return false;
     if (inline_now()) iq().on_sopp_reply(systick::millis());
