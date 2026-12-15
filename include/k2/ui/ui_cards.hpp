@@ -168,6 +168,7 @@ private:
     UnitCells cells_;               // the cells of the line grid_row_fn hands the grid (the row spec views them)
     std::array<charger_test::Step, charger_test::kMaxSteps> steps_{};
     std::size_t steps_n_ = 0;       // > 0 when per-step results are stored for cur_
+    charger_test::DeepChecks deep_{};   // the Deep-only checks the steps blob carries (format 5): the Cable, D+/D-, Switch rows
     result_layout::CompactGrid compact_{};
     std::array<result_layout::CompactLine, result_layout::kMaxLines> compact_lines_{};
     std::size_t compact_line_n_ = 0;

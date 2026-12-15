@@ -459,7 +459,7 @@ var K2Dash = (function () {
     if (c.error) return '<div class="lb-err">' + esc("Card #" + c.no + " could not be read (" + c.error + ").") + "</div>" + retryHtml();
     var m = metaOf(c.no), k = c.card, lists = c.tag ? [{ n: c.tag.n, cls: c.tag.cls, w: c.tag.w, pdos: c.tag.n, sid: c.tag.sid, words: c.tag.pdos.map(R.hex8).join(" "), listed: !!c.tag.listed }] : [];
     var steps = c.steps && c.steps.length ? c.steps : null;
-    var grid = steps ? R.cardGridHtml(steps, k.vid) : R.hint("This card keeps no steps. The full report below lists its groups.");
+    var grid = steps ? R.cardGridHtml(steps, k.pdp_w) : R.hint("This card keeps no steps. The full report below lists its groups.");
     var h = '<div class="lb-g2">' + R.sec("Charger test results", (k.level ? upFirst(k.level) + " · " : "") + runsText(k.runs), '<div class="lb-grid">' + grid + "</div>") +
       R.sec("PD Spec", m && m.spec ? "saved with this card" : "", '<div class="k-pad lb-spec">' + specSummaryHtml(m) + "</div>") + "</div>";
     h += R.sec("Source list", "offered and reached", sourceHtml(sourceRows(c.tag, steps, k), srcN));

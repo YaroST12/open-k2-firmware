@@ -102,6 +102,26 @@ static void test_scp_sweep_row_round_trips() {
     CHECK_EQ(b4.size() > 2 && (b4[2] & 7u) == 4u, true);
     { std::vector<ct::Step> o4(ct::kMaxSteps); uint8_t d = 0;
       CHECK_EQ(k2::report_card::steps::decode(b4, o4, &d), q.size()); CHECK_EQ(unsigned(d), 9u); CHECK_EQ(o4[4].pdo, 12000u << 16 | 3600u); }
+    // format 5: the Deep-only checks ride the head after the dropped count
+    {
+        ct::DeepChecks d{};
+        d.divider = ct::Divider::Apple24; d.switching = ct::Switching::Back; d.sw_unit = 1 + unsigned(ct::Unit::Qc3);
+        d.cable = {ct::CableRead{ct::CableSkip::Ran, false, 60, 0x1234}, ct::CableRead{ct::CableSkip::Ran, false, 60, 0x1234},
+                   ct::CableRead{ct::CableSkip::Ran, true, 100, 0xBEEF}};
+        std::vector<uint8_t> b5(cs::kMaxBlob);
+        b5.resize(k2::report_card::steps::encode(q, b5, 9, &d));
+        CHECK_EQ(b5.size() > 2 && (b5[2] & 7u) == 5u, true);
+        std::vector<ct::Step> o5(ct::kMaxSteps); uint8_t dd = 0; ct::DeepChecks back{};
+        CHECK_EQ(k2::report_card::steps::decode(b5, o5, &dd, &back), q.size());
+        CHECK_EQ(unsigned(dd), 9u); CHECK_COND(back == d); CHECK_EQ(o5[4].pdo, 12000u << 16 | 3600u);
+        const ct::DeepChecks none{};   // no deep check ran: the format stays what the steps need
+        std::vector<uint8_t> b3(cs::kMaxBlob);
+        b3.resize(k2::report_card::steps::encode(q, b3, 0, &none));
+        CHECK_EQ(b3 == bq, true);
+        back.divider = ct::Divider::Short;
+        CHECK_EQ(k2::report_card::steps::decode(bq, o5, nullptr, &back), q.size()); CHECK_COND(back == ct::DeepChecks{});   // older: not run
+        std::printf("[card-steps] deep blob %s\n", [&] { std::string h; char x[3]; for (auto c : b5) { std::snprintf(x, 3, "%02x", c); h += x; } return h; }().c_str());
+    }
     std::printf("[card-steps] dropped blob %s\n", [&] { std::string h; char x[3]; for (auto c : b4) { std::snprintf(x, 3, "%02x", c); h += x; } return h; }().c_str());
     std::printf("[card-steps] qc3 sweep blob %s\n", [&] { std::string h; char x[3]; for (auto c : bq) { std::snprintf(x, 3, "%02x", c); h += x; } return h; }().c_str());
     // tools/report_card.py and tools/web/cardsteps.js pin this blob (tests/test_report_card_py.py, tests/test_cardsteps.mjs)

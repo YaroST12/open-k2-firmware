@@ -312,6 +312,42 @@ var CtGrid = (function () {
   //   oemWatts    the finished grid's VOOC family: two level rows ("VOOC" detection + 20W, "SVOOC" 50W..120W), each level claimed
   //               ("unverified" look), not reached ("none") or not tested (struck); svooc = the ceiling readout (decodeChargerSvoocCap)
   // Returns lines: [{label, section, cells: [{verdict, label, current, title}]}], the K2Kit row spec.
+  // The Deep-only checks (the steps blob's .deep, cardsteps.js) as rows of words: result_layout.cpp emit_deep.
+  var DIVIDER = ["", "none", "Apple 1A", "Apple 2.1A", "Apple 2.4A", "Samsung 2A", "DCP short"];
+  var SW_WHY = ["", "", "", "", "no legacy", "no PD src", "self pwr", "PD held", "rebooted"];
+  var SW_UNIT = ["", "PD", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO"];
+  var CABLE_ID = ["no e-marker", "3A cable", "5A EPR cable"];
+  var CABLE_SKIP = ["not run", "", "e-marker answered", "Ra refused", "inline", "self-powered", "no spoof", "no list", "rebooted"];
+  function cableFlagged(c, i, pdpW) {   // charger_test cable_cell_flagged
+    if (c.st !== 1) return false;
+    if (i === 2) return pdpW > 60 && c.top_ma <= 3000;
+    return c.top_ma > 3000 || c.epr;
+  }
+  // A flagged cell is "partial" on the web (amber, the K2's Caution word); a "caution" word reads plain there.
+  function deepRows(d, pdpW) {
+    var out = [];
+    if (!d) return out;
+    var cable = d.cable || [];
+    if (cable.some(function (c) { return c.st !== 0; })) {
+      var flag = false, cells = cable.map(function (c, i) {
+        if (c.st !== 1) return ["skip", "skip", CABLE_ID[i] + ": " + (CABLE_SKIP[c.st] || "skipped")];
+        var f = cableFlagged(c, i, pdpW);
+        flag = flag || f;
+        return [(c.top_ma / 1000) + "A", f ? "partial" : "dim", CABLE_ID[i] + ": " + (c.top_ma / 1000) + "A max" + (c.epr ? ", EPR" : "")];
+      });
+      out.push({ label: "Cable", tone: flag ? "caution" : "dim", cells: cells });
+    }
+    if (d.divider) out.push({ label: "D+/D-", tone: "dim", cells: [[DIVIDER[d.divider] || "?", "dim"]] });
+    if (d.switching) {
+      var bad = d.switching === 2 || d.switching === 3;
+      if (d.switching === 1 || bad) {
+        out.push({ label: "Switch", tone: bad ? "caution" : "dim", cells: [["PD", "pass"], [SW_UNIT[d.sw_unit] || "legacy", "pass"],
+          [d.switching === 1 ? "PD" : d.switching === 2 ? "no PD" : "PD ?V", bad ? "partial" : "pass"]] });
+      } else out.push({ label: "Switch", tone: "dim", cells: [[SW_WHY[d.switching] || "?", "skip"]] });
+    }
+    return out;
+  }
+
   function layout(wire, opts) {
     opts = opts || {};
     var steps = (wire || []).map(norm);
@@ -559,6 +595,11 @@ var CtGrid = (function () {
       });
       rest.forEach(function (w) { word(row, w, tone); });
     }
+    deepRows(opts.deep, opts.pdp_w || 0).forEach(function (d) {   // result_layout.cpp emit_deep: Cable, D+/D-, Switch (no steps)
+      var row = begin(d.label, null);
+      row.deep = true; row.tone = d.tone;
+      d.cells.forEach(function (c) { word(row, c[0], c[1]); if (c[2]) row.chips[row.chips.length - 1].levelTitle = c[2]; });
+    });
     collapsed(absent, "No reply", "dim");
     collapsed(skipped, "Skipped", "caution", restWords(false));
     collapsed({}, "None", "dim", restWords(true));

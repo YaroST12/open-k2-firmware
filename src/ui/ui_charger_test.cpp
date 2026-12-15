@@ -1048,7 +1048,8 @@ void ChargerTestSession::capture_identity() {
                             run_cable_.kind == ctcable::Kind::Saved ? run_cable_.seq : uint16_t(0), prov, pc.observed ? pc.max_mv : uint16_t(0),
                             pc.observed ? pc.max_ma : uint16_t(0));
     }
-    const auto err = report_card::hw::put(card_, prev, had, blk, runner_.steps(), tail, runner_.evidence().plan_dropped);
+    const auto err = report_card::hw::put(card_, prev, had, blk, runner_.steps(), tail, runner_.evidence().plan_dropped,
+                                         &runner_.evidence().deep);
     card_retry_ = err == report_card::Err::Busy;
     card_retry_blk_ = static_cast<uint16_t>(blk.size());
     if (err != report_card::Err::Ok) { if (!card_retry_) K2LOG("[CARD] save failed %d\n", int(err)); card_off_ = !report_card::hw::ready(); return; }
@@ -1965,6 +1966,8 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
     oem.headers = false;   // the grid is units only: no separator rows between the sections
     oem.rebalanced = s_.runner_.evidence().rebalanced;
     oem.caps_ask_miss = s_.runner_.evidence().caps_ask_miss;
+    oem.deep = &s_.runner_.evidence().deep;   // the Deep-only checks' rows (user 2026-12-15)
+    oem.pdp_w = s_.card_id_.pdp_w;
     char svooc_note[svooc_ceiling::kRowChars] = {};
     const auto& ev = s_.runner_.evidence();
     const svooc_ceiling::Outcome sr{ev.svooc_word, static_cast<svooc_ceiling::End>(ev.svooc_end),
@@ -3613,7 +3616,8 @@ void ChargerTestPage::share_card() {
         std::span<const std::uint8_t> blk;
         if (!s_.runner_.steps().empty()) {
             const std::span<std::uint8_t> sbuf(scratch::arena(), report_card::steps::kMaxBlob);
-            blk = sbuf.first(report_card::steps::encode(s_.runner_.steps(), sbuf, s_.runner_.evidence().plan_dropped));
+            blk = sbuf.first(report_card::steps::encode(s_.runner_.steps(), sbuf, s_.runner_.evidence().plan_dropped,
+                                                          &s_.runner_.evidence().deep));
         }
         ctx_.ui->stage_share(qrshare::Type::Card, qrshare::kSchemaCard, title, len, ext, blk);
     }

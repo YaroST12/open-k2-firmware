@@ -57,10 +57,18 @@ var K2CardSteps = (function () {
     }
 
     var ver = get(3);
-    if (ver < 1 || ver > 4) return null;   // 2: the SCP group carries a word (the SCP sweep's range, hi << 16 | lo mV); 3: the QC3 group too
+    if (ver < 1 || ver > 5) return null;   // 2: the SCP group carries a word (the SCP sweep's range, hi << 16 | lo mV); 3: the QC3 group too
     var n = get(7);
     var nw = get(4);
     var dropped = ver >= 4 ? get(7) : 0;   // 4: rows the plan wanted past kMaxSteps (the array's .dropped)
+    var deep = null;                       // 5: the Deep-only checks (the array's .deep): divider, switching, its legacy unit, 3 cable reads
+    if (ver >= 5) {
+      deep = { divider: get(3), switching: get(4), sw_unit: get(4), cable: [] };
+      for (var ci = 0; ci < 3; ci++) {
+        var cst = get(4), cepr = get(1), ctop = get(8);
+        deep.cable.push({ st: cst, epr: !!cepr, top_ma: ctop * 50, fp: get(16) });
+      }
+    }
     if (nw > 15) return null;
     var words = [];
     for (var w = 0; w < nw; w++) {
@@ -125,6 +133,7 @@ var K2CardSteps = (function () {
       out.push(s);
     }
     if (!bad && dropped) out.dropped = dropped;
+    if (!bad && deep) out.deep = deep;
     return bad ? null : out;
   }
 

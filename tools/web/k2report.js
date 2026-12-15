@@ -797,7 +797,7 @@ var K2Report = (function () {
     // in the record ("Every recorded field" below) and the K2 shell.
     var steps = o.cardSteps || null;
     if (steps && steps.length) {
-      var grid = sec("Results", "as the K2 draws them", cardGridHtml(steps));
+      var grid = sec("Results", "as the K2 draws them", cardGridHtml(steps, card.pdp_w));
       out += o.step ? '<div class="' + (n ? "k-stk" : "k-body k-gw") + '"><div class="k-stk">' + grid + '</div><div class="k-stk">' + o.step + "</div></div>" : grid;   // the picked step beside the grid
     }
     out += sec("Groups", "what this charger did", badgeTable(card, n));
@@ -1000,9 +1000,12 @@ var K2Report = (function () {
   }
   // The card page's grid metrics (result_layout kGridMetrics: 153 px of cells, 5 at most), the finished-run fold.
   var CARD_AVAIL = 153;
-  // The finished-run fold; no fact line (the K2's card page builds its grid with no facts).
-  function cardGridLines(steps) { return G().layout(cardWireRows(steps), { fold: true, avail: CARD_AVAIL }); }
-  function cardGridHtml(steps) { return K.resultGridHtml(cardGridLines(steps)); }
+  // The finished-run fold; no fact line (the K2's card page builds its grid with no facts) but the Deep checks the steps carry (.deep,
+  // format 5): Cable, D+/D-, Switch. pdpW: the card's PDP for the 5 A cable note (0 = unknown).
+  function cardGridLines(steps, pdpW) {
+    return G().layout(cardWireRows(steps), { fold: true, avail: CARD_AVAIL, deep: steps && steps.deep, pdp_w: pdpW || 0 });
+  }
+  function cardGridHtml(steps, pdpW) { return K.resultGridHtml(cardGridLines(steps, pdpW)); }
 
   // ---- any other QR record (records.js view model: header, badges, sections) ------------------------------------------------------
   function viewHtml(v, n) {

@@ -2352,6 +2352,10 @@ static void test_deep_checks_reach_the_journal_meta() {
                 d.cable[0].top_50ma * 50u, d.cable[1].top_50ma * 50u, d.cable[2].top_50ma * 50u);
     if constexpr (ct::kCableCheck) for (const auto& c : d.cable) CHECK_EQ(int(c.st), int(ct::CableSkip::Ran));   // through the session's arming
     CHECK_COND(g_stub.journal_meta.deep == d);
+    for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100);
+    dump_screen("deep_results");   // K2_DUMP: the Results with the Cable, D+/D-, Switch rows
+    for (int i = 0; i < 12; i++) { press(ui, Button::Plus, t += 200); ui.tick(t += 100); }   // the grid's bottom
+    dump_screen("deep_results_end");
     g_stub.fc_lines = -1;
 }
 static void test_a_voltage_fold_reads_as_a_caution() {

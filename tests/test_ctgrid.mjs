@@ -371,6 +371,19 @@ test("a PD2.0 fixed-only source is one row of volt chips", () => {
   assert.deepEqual(lines(s, { fold: true }), ["PD: 5V/1.5A:pass 9V/1.5A:pass 12V/1.5A:pass", "None: EPR:none"]);
 });
 
+test("the Deep checks: Cable, D+/D-, Switch rows before the folded ones (result_layout.cpp emit_deep, test_deep_check_rows)", () => {
+  const s = [5, 9].map((v, i) => S("pd2-fixed", v * 1000, "pass", { pos: i + 1, pdo: (v * 20 << 10) | 150 })).concat([S("epr", 0, "skip", { reason: NOOFFER })]);
+  const deep = { divider: 4, switching: 1, sw_unit: 3, cable: [{ st: 2, epr: false, top_ma: 0, fp: 0 }, { st: 1, epr: false, top_ma: 3250, fp: 1 },
+    { st: 1, epr: true, top_ma: 5000, fp: 2 }] };
+  assert.deepEqual(lines(s, { fold: true, deep: deep, pdp_w: 100 }), ["PD: 5V/1.5A:pass 9V/1.5A:pass", "Cable: skip:skip 3.25A:partial 5A:none",
+    "D+/D-: Apple 2.4A:none", "Switch: PD:pass QC3:pass PD:pass", "None: EPR:none"]);
+  const t = CtGrid.layout(s, { fold: true, deep: deep, pdp_w: 100 })[1].cells.map((c) => c.title);
+  assert.deepEqual(t, ["no e-marker: e-marker answered", "3A cable: 3.25A max", "5A EPR cable: 5A max, EPR"]);
+  deep.switching = 2;
+  assert.equal(lines(s, { fold: true, deep: deep })[3], "Switch: PD:pass QC3:pass no PD:partial");
+  assert.deepEqual(lines(s, { fold: true }), ["PD: 5V/1.5A:pass 9V/1.5A:pass", "None: EPR:none"]);
+});
+
 test("the running dot lands on the range chip of the step under test", () => {
   const s = [S("pd3x-fixed", 5000, "pass", { pos: 1, pdo: 0x1912c }),
              S("pps", 5000, "pending", { pos: 6, pdo: 3235656292 }), S("pps", 11000, "pending", { pos: 6, pdo: 3235656292 }),

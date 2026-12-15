@@ -182,14 +182,14 @@ Err Store::put(Card& c) {
 }
 
 Err Store::put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list,
-               std::span<const std::uint8_t> prov, std::uint8_t dropped) {
+               std::span<const std::uint8_t> prov, std::uint8_t dropped, const ct::DeepChecks* deep) {
     const std::size_t n = prepare(c, prev, had, blk, prov);
     if (n == 0) return Err::Invalid;
     const bool keep_old_steps = had && same_results(prev, c);
     if (const Err e = commit(c.card_no, n); e != Err::Ok) return e;
     apply_tag(c.card_no);
     if (!steps_list.empty()) {
-        const std::size_t sn = steps::encode(steps_list, steps_buf(), dropped);
+        const std::size_t sn = steps::encode(steps_list, steps_buf(), dropped, deep);
         if (sn != 0) return commit_steps(c.card_no, sn);
     }
     if (!keep_old_steps) {
@@ -203,7 +203,7 @@ Err Store::put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk
 }
 
 Err Store::stage(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list,
-                 std::span<const std::uint8_t> prov, std::uint8_t dropped) {
+                 std::span<const std::uint8_t> prov, std::uint8_t dropped, const ct::DeepChecks* deep) {
     // One run file: a card still staged from an earlier run (no quiet link since) goes into the database first.
     if (staged())
         if (const Err e = merge(); e != Err::Ok) return e;
@@ -216,7 +216,7 @@ Err Store::stage(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> b
     index(rec, true, c.card_no);
     bool has_steps = false;
     if (!steps_list.empty()) {
-        const std::size_t sn = steps::encode(steps_list, steps_buf(), dropped);
+        const std::size_t sn = steps::encode(steps_list, steps_buf(), dropped, deep);
         if (sn != 0 && fs_.write_file(kStepsRunPath, steps_buf().first(sn)) == fs::Err::Ok) has_steps = true;
     }
     if (!has_steps) {
@@ -309,9 +309,10 @@ std::span<const std::uint8_t> Store::steps_blob(std::uint16_t card_no, std::span
     return {};
 }
 
-std::size_t Store::steps(std::uint16_t card_no, std::span<ct::Step> out) const {
+std::size_t Store::steps(std::uint16_t card_no, std::span<ct::Step> out, ct::DeepChecks* deep) const {
     const auto b = steps_blob(card_no, steps_buf());
-    return b.empty() ? 0 : steps::decode(b, out);
+    if (deep) *deep = {};
+    return b.empty() ? 0 : steps::decode(b, out, nullptr, deep);
 }
 
 namespace {

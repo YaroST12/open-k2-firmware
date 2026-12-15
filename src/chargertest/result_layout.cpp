@@ -887,6 +887,55 @@ uint8_t display_rank(A a) {
     if (oem.svooc_cap) { b.begin(CompactKind::Fact, K2_PSV("SV cap"), Tone::Dim, A::Count); b.fact(FactOf::Vooc); b.phrase_cstr(oem.svooc_cap, Tone::Dim, false); }
 }
 
+// The Deep-only checks' rows (OemNotes::deep), in the user's order: Cable, D+/D-, Switch. Words only: a fact row of FactOf::Deep.
+[[gnu::noinline]] void emit_deep(Sink& b, const OemNotes& oem) {
+    if (!oem.deep) return;
+    const ct::DeepChecks& d = *oem.deep;
+    bool cable = false;
+    for (const auto& c : d.cable) cable |= c.st != ct::CableSkip::NotRun;
+    if (cable) {
+        const uint8_t flags = ct::cable_flags(d.cable, oem.pdp_w);
+        b.begin(CompactKind::Fact, K2_P("Cable"), flags ? Tone::Caution : Tone::Dim, A::Count);
+        b.fact(FactOf::Deep);
+        for (unsigned i = 0; i < ct::kCableIds; ++i) {
+            const auto& c = d.cable[i];
+            if (c.st != ct::CableSkip::Ran) { b.word(K2_P("skip"), Tone::Skip); continue; }
+            char t[8] = {};   // "3A", "3.25A"
+            const unsigned ma = unsigned(c.top_50ma) * 50u, cent = ma % 1000u / 10u;
+            unsigned n = 0;
+            if (ma >= 10000u) t[n++] = char('0' + ma / 10000u);
+            t[n++] = char('0' + ma / 1000u % 10u);
+            if (cent) { t[n++] = '.'; t[n++] = char('0' + cent / 10u); if (cent % 10u) t[n++] = char('0' + cent % 10u); }
+            t[n] = 'A';
+            b.word(t, ct::cable_cell_flagged(d.cable, i, oem.pdp_w) ? Tone::Caution : Tone::Dim);
+        }
+    }
+    if (d.divider != ct::Divider::Unknown) {
+        static constexpr const char* kDiv[] = {"", K2_P("none"), K2_P("Apple 1A"), K2_P("Apple 2.1A"), K2_P("Apple 2.4A"), K2_P("Samsung 2A"), K2_P("DCP short")};
+        static_assert(std::size(kDiv) == ct::kDividerMax + 1u);
+        b.begin(CompactKind::Fact, K2_P("D+/D-"), Tone::Dim, A::Count);
+        b.fact(FactOf::Deep);
+        b.word(kDiv[unsigned(d.divider)], Tone::Dim);
+    }
+    using S = ct::Switching;
+    if (d.switching == S::NotRun) return;
+    const bool bad = ct::switching_failed(d.switching);
+    b.begin(CompactKind::Fact, K2_P("Switch"), bad ? Tone::Caution : Tone::Dim, A::Count);
+    b.fact(FactOf::Deep);
+    if (d.switching == S::Back || bad) {   // [PD][<the legacy unit>][PD back]
+        static constexpr A kUnitAlg[] = {A::Count, A::Qc2, A::Qc3, A::Qc3Plus, A::Afc, A::Fcp, A::Scp, A::Vooc, A::SuperVooc, A::SuperVooc65, A::Ufcs, A::Vivo, A::Count};
+        static_assert(std::size(kUnitAlg) == unsigned(ct::Unit::Count));
+        const unsigned u = d.sw_unit ? d.sw_unit - 1u : unsigned(ct::Unit::Count);
+        b.word("PD", Tone::Pass);
+        b.word(u < std::size(kUnitAlg) && kUnitAlg[u] != A::Count ? display_name(kUnitAlg[u]) : K2_P("legacy"), Tone::Pass);
+        b.word(d.switching == S::Back ? "PD" : d.switching == S::NoPd ? K2_P("no PD") : K2_P("PD ?V"), bad ? Tone::Caution : Tone::Pass);
+        return;
+    }
+    static constexpr const char* kWhy[] = {"", "", "", "", K2_P("no legacy"), K2_P("no PD src"), K2_P("self pwr"), K2_P("PD held"), K2_P("rebooted")};
+    static_assert(std::size(kWhy) == ct::kSwitchingMax + 1u);
+    b.word(kWhy[unsigned(d.switching)], Tone::Skip);
+}
+
 // The words of a folded row: each unit of `mask` once (fold_word), in display order (display_rank), then with `rest` (the "Skipped" row of a block that
 // shows chips) the PD kinds whose steps no chip stands for, in the grid's short words ("EPR", "AVS"; a revision row reads "PD"). The build and
 // row_tokens() both call it, so the wrapped lines and the regenerated tokens agree.
@@ -1032,6 +1081,7 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
         at = end;
     }
     emit_facts(b, oem, header);
+    emit_deep(b, oem);
     // The PD steps no chip stands for (skipped EPR levels, placeholders of a kind not offered) join the "Skipped" row (slot 1).
     bool rest = false, none = false;   // the skipped ones on "Skipped", the never-offered ones on "None"
     if (oem.fold && pd_chips) {
@@ -1094,6 +1144,7 @@ static_assert(unsigned(Tone::Noted) < 8, "a fact row packs its label Tone in 3 b
 bool fact_has(FactOf f, const ct::Step& s) {
     switch (f) {
     case FactOf::Vooc: return !s.hunt && oem_watts::in_family(oem_watts::Family::Vooc, s.algorithm);
+    case FactOf::Deep: return false;
     default: return !s.hunt && ct::group(s.algorithm) == ct::Group::Pd;
     }
 }

@@ -3610,6 +3610,8 @@ def cmd_cards(link, a):
         out = {"cards": "steps", "no": a.id, "steps": None if blob is None else report_card.decode_steps(blob)}
         if blob and report_card.steps_dropped(blob):   # the plan wanted more rows than the K2 holds: these were never run
             out["dropped"] = report_card.steps_dropped(blob)
+        if blob and report_card.steps_deep(blob):   # the Deep-only checks (format 5): Cable, D+/D-, Switch
+            out["deep_checks"] = report_card.steps_deep(blob)
         return out
     if c == "deep":
         return {"cards": "deep", "no": a.id, "deep": _card_deep(link, a.id)}
@@ -7096,6 +7098,7 @@ def _render(name, r):
             lines = [f"card {r['no']}: {len(steps)} steps"]
             if r.get("dropped"):
                 lines[0] += f"; warning: the plan dropped {r['dropped']} rows past the step table (never run)"
+            lines += ["  " + x for x in report_card.deep_lines(r.get("deep_checks"))]
             for i, s in enumerate(steps):
                 v = {2: "PASS", 3: "FAIL", 4: "SKIP"}.get(s["verdict"], str(s["verdict"]))
                 lines.append(f"  [{i:2}] g={s['group']} a={s['alg']} {s['mv']}mV (meas {s['measured_mv']}mV) {s['ma']}mA {v}")

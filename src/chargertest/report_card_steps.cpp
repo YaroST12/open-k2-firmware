@@ -64,7 +64,7 @@ constexpr bool same_key(const ct::Step& a, const ct::Step& b) {
 
 }  // namespace
 
-std::size_t encode(std::span<const ct::Step> steps, std::span<std::uint8_t> out, std::uint8_t dropped) {
+std::size_t encode(std::span<const ct::Step> steps, std::span<std::uint8_t> out, std::uint8_t dropped, const ct::DeepChecks* deep) {
     if (steps.size() > ct::kMaxSteps || out.size() < 2) return 0;
     std::array<std::uint32_t, kMaxWords> words{};
     unsigned nw = 0;
@@ -78,13 +78,18 @@ std::size_t encode(std::span<const ct::Step> steps, std::span<std::uint8_t> out,
     }
     // 3 only when a QC3 row carries a word (the Deep QC3 sweep's range): a card without one stays readable by format-2 readers
     dropped = std::min<std::uint8_t>(dropped, 127);
-    const unsigned ver = dropped ? 4u : std::any_of(steps.begin(), steps.end(), [](const ct::Step& s) { return s.group == ct::Group::Qc3 && s.pdo; }) ? 3u : 2u;
+    const bool dk = deep && deep->any();
+    const unsigned ver = dk ? 5u : dropped ? 4u : std::any_of(steps.begin(), steps.end(), [](const ct::Step& s) { return s.group == ct::Group::Qc3 && s.pdo; }) ? 3u : 2u;
     std::memset(out.data(), 0, out.size());
     BitW w{out.data() + 2, unsigned(out.size() - 2) * 8u};
     w.put(ver, 3);
     w.put(unsigned(steps.size()), 7);
     w.put(nw, 4);
     if (ver >= 4) w.put(dropped, 7);
+    if (ver >= 5) {
+        w.put(unsigned(deep->divider), 3); w.put(unsigned(deep->switching), 4); w.put(deep->sw_unit, 4);
+        for (const auto& c : deep->cable) { w.put(unsigned(c.st), 4); w.put(c.epr ? 1u : 0u, 1); w.put(c.top_50ma, 8); w.put(c.fp, 16); }
+    }
     for (unsigned i = 0; i < nw; ++i) {
         w.put(words[i] & 0xFFFFu, 16);
         w.put(words[i] >> 16, 16);
@@ -159,7 +164,8 @@ std::size_t encode(std::span<const ct::Step> steps, std::span<std::uint8_t> out,
     return 2 + (w.pos + 7) / 8;
 }
 
-std::size_t decode(std::span<const std::uint8_t> blob, std::span<ct::Step> out, std::uint8_t* dropped) {
+static_assert(unsigned(ct::Unit::Count) < 16 && ct::kDividerMax < 8 && ct::kSwitchingMax < 16 && ct::kCableSkipMax < 16, "format 5 field widths");
+std::size_t decode(std::span<const std::uint8_t> blob, std::span<ct::Step> out, std::uint8_t* dropped, ct::DeepChecks* deep) {
     if (!blob_valid(blob)) return 0;
     const unsigned nbits = blob_bits(blob);
     BitR r{blob.data() + 2, nbits};
@@ -168,6 +174,19 @@ std::size_t decode(std::span<const std::uint8_t> blob, std::span<ct::Step> out, 
     const unsigned n = r.get(7), nw = r.get(4);
     const unsigned drop = ver >= 4 ? r.get(7) : 0u;
     if (dropped) *dropped = std::uint8_t(drop);
+    ct::DeepChecks dc{};
+    if (ver >= 5) {
+        const unsigned dv = r.get(3), sw = r.get(4), su = r.get(4);
+        dc.divider = dv <= ct::kDividerMax ? ct::Divider(dv) : ct::Divider::Unknown;
+        dc.switching = sw <= ct::kSwitchingMax ? ct::Switching(sw) : ct::Switching::NotRun;
+        dc.sw_unit = std::uint8_t(su <= unsigned(ct::Unit::Count) ? su : 0u);
+        for (auto& c : dc.cable) {
+            const unsigned st = r.get(4);
+            c.st = st <= ct::kCableSkipMax ? ct::CableSkip(st) : ct::CableSkip::NotRun;
+            c.epr = r.get(1) != 0; c.top_50ma = std::uint8_t(r.get(8)); c.fp = std::uint16_t(r.get(16));
+        }
+    }
+    if (deep) *deep = dc;
     if (n > out.size() || nw > kMaxWords) return 0;
     std::array<std::uint32_t, kMaxWords> words{};
     for (unsigned i = 0; i < nw; ++i) {

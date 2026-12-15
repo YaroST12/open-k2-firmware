@@ -189,6 +189,11 @@ struct OemNotes {
     // answered folds as one word. Off (the Running grid): the plan's unit rows.
     bool vooc_watts = false;
     uint16_t vooc_claims = 0;
+    // The Deep-only checks (user 2026-12-15): "Cable" (the top current offered under no e-marker, a 3 A and a 5 A EPR identity, or
+    // skip; a flagged read in Caution), "D+/D-" (the 5 V divider) and "Switch" (PD, the legacy unit, PD back) rows after the facts,
+    // before the folded rows; not openable. pdp_w: the charger's PDP for the 5 A note (0 = unknown). nullptr = none.
+    const charger_test::DeepChecks* deep = nullptr;
+    unsigned pdp_w = 0;
 };
 
 // The rows come from the steps alone. With OemNotes::fold (the finished grid) they stand in display order (the Section comment above);
@@ -304,7 +309,7 @@ size_t build_compact(CompactGrid&, const Metrics&, std::span<CompactLine> out_li
 bool row_has(const CompactRow&, const charger_test::Step&);   // as row_has(Row): what a Results row's Steps page lists
 // The protocol a fact row is about (user, 2026-11-30): its Steps page lists that protocol's steps. Pd: SOURCE (read from PD data),
 // every PD step; Vooc: SV cap, the VOOC family's units.
-enum class FactOf : uint8_t { Pd, Vooc };
+enum class FactOf : uint8_t { Pd, Vooc, Deep };   // Deep: a Deep check row, no steps of its own
 inline FactOf fact_of(const CompactRow& r) { return static_cast<FactOf>(r.algo >> 3 & 3u); }
 int row_section(const CompactGrid&, size_t row);
 const char* row_label(const CompactGrid&, size_t row);

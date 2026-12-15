@@ -1519,17 +1519,17 @@ std::span<const std::uint8_t> steps_blob(std::uint16_t no, std::span<std::uint8_
     if (scratch::held()) return {};
     return g_cf->store.steps_blob(no, buf);
 }
-std::size_t steps(std::uint16_t no, std::span<ct::Step> out) {
-    return scratch::held() ? 0 : g_cf->store.steps(no, out);
+std::size_t steps(std::uint16_t no, std::span<ct::Step> out, ct::DeepChecks* deep) {
+    return scratch::held() ? 0 : g_cf->store.steps(no, out, deep);
 }
 Err put(Card& c) { const Err e = g_cf->store.put(c); if (e == Err::Ok) ++g_card_gen; return e; }
 bool locked_out();
 int k2_stub_card_busy = 0;   // a test sets it: that many puts find the scratch arena held (Err::Busy)
 Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list, std::span<const std::uint8_t> prov,
-        std::uint8_t dropped) {
+        std::uint8_t dropped, const ct::DeepChecks* deep) {
     if (k2_stub_card_busy > 0) { --k2_stub_card_busy; return Err::Busy; }
     if (locked_out()) return Err::Busy;
-    const Err e = g_cf->store.put(c, prev, had, blk, steps_list, prov, dropped);
+    const Err e = g_cf->store.put(c, prev, had, blk, steps_list, prov, dropped, deep);
     if (e == Err::Ok) ++g_card_gen;
     return e;
 }

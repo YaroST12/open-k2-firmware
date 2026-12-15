@@ -742,11 +742,12 @@ void CardsPage::load_cur() {
     steps_clobbered_ = false;
     spec_no_ = 0;
     rows_ok_ = false;   // steps_ holds the list's row records until now
-    steps_n_ = rc::hw::steps(cur_.card_no, steps_);
+    steps_n_ = rc::hw::steps(cur_.card_no, steps_, &deep_);
     compact_line_n_ = 0;
     if (steps_n_ > 0) {
         result_layout::OemNotes oem;
         oem.headers = false;
+        oem.deep = &deep_; oem.pdp_w = cur_.id.pdp_w;
         compact_line_n_ = result_layout::build_compact(compact_, result_layout::kGridMetrics, compact_lines_,
                                                        std::span<const charger_test::Step>(steps_.data(), steps_n_), oem);
     }
@@ -774,7 +775,7 @@ void CardsPage::share_cur() {
         std::span<const std::uint8_t> blk;
         if (steps_n_ > 0) {
             const std::span<std::uint8_t> sbuf(scratch::arena(), rc::steps::kMaxBlob);
-            blk = sbuf.first(rc::steps::encode(std::span<const charger_test::Step>(steps_.data(), steps_n_), sbuf));
+            blk = sbuf.first(rc::steps::encode(std::span<const charger_test::Step>(steps_.data(), steps_n_), sbuf, 0, &deep_));
         }
         ctx_.ui->stage_share(qrshare::Type::Card, qrshare::kSchemaCard, title.view(), len, ext, blk);
     }
