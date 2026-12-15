@@ -3894,7 +3894,8 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
         } else {
             int fam = -2;
             const auto &row = layout_.rows[lines_[static_cast<size_t>(s_.selection_)].row()];
-            if (row.kind != result_layout::CompactKind::Header) {   // section headers are not openable
+            const bool deep_row = row.kind == result_layout::CompactKind::Fact && result_layout::fact_of(row) == result_layout::FactOf::Deep;
+            if (row.kind != result_layout::CompactKind::Header && !deep_row) {   // section headers and the Deep check rows are not openable
                 fam = row.kind == result_layout::CompactKind::Probe ? kFamXiaomi :
                       (row.kind == result_layout::CompactKind::Fact || row.kind == result_layout::CompactKind::Collapsed) ? -1 :
                       family(static_cast<A>(row.algo));
