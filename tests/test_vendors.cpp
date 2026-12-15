@@ -87,6 +87,7 @@ static void test_known_vendors() {
     CHECK_STR(vendor_name(0x0451).c_str(), "TI");
     CHECK_STR(vendor_name(0x0B6A).c_str(), "MAXIM");
     CHECK_STR(vendor_name(0x2F16).c_str(), "KEJINMING");
+    CHECK_STR(vendor_name(0x04A9).c_str(), "CANON");
 }
 
 // Cable e-marker ID headers carry the cable maker's VID: weak names, shared by one company's VIDs.

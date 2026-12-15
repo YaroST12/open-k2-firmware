@@ -37,6 +37,7 @@ class Table(unittest.TestCase):
         self.assertEqual(by[0x2E99].name, "Hynetek")
         self.assertEqual(by[0x0B6A].name, "Maxim")
         self.assertEqual(by[0x2F16].name, "Kejinming")
+        self.assertEqual(by[0x04A9].name, "Canon")
         self.assertFalse(by[0x291A].weak)
         self.assertTrue(by[0x0451].weak)
         self.assertTrue(by[0x0B6A].weak)

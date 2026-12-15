@@ -18,6 +18,7 @@
     {0x0483, "STMICRO"},
     {0x0486, "ASUS"},
     {0x0489, "FOXCONN"},
+    {0x04A9, "CANON"},
     {0x04B4, "CYPRESS"},
     {0x04CA, "LITE-ON"},
     {0x04D8, "MICROCHIP"},
