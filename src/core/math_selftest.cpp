@@ -1062,14 +1062,18 @@ K2_ST_BODY("01_pd_sink") bool check_pd_sink(Out& o) {
         ok = ok && (s.*trigger)(c, now) == pd::Err::NoCaps;
     }
 
-    // The held-level lookup.
+    // The held-level lookup. A table, not six unrolled calls: the body must fit the zero-wait slack (about 100 B less).
+    struct Held {
+        std::uint16_t mv;
+        pd::PdoType type;
+        std::uint8_t pos;
+    };
+    static constexpr Held kHeld[] = {
+        {15000, pd::PdoType::Fixed, 3}, {12000, pd::PdoType::Fixed, 0}, {9000, pd::PdoType::Pps, 5},
+        {25000, pd::PdoType::Pps, 0},   {20000, pd::PdoType::Avs, 8},   {40000, pd::PdoType::Avs, 0},
+    };
     const auto held = opaque(&pd::lookup_held);
-    ok = ok && held(r.caps, keep<std::uint16_t>(15000), 3000, pd::PdoType::Fixed).pos == 3;
-    ok = ok && held(r.caps, keep<std::uint16_t>(12000), 3000, pd::PdoType::Fixed).pos == 0;
-    ok = ok && held(r.caps, keep<std::uint16_t>(9000), 3000, pd::PdoType::Pps).pos == 5;
-    ok = ok && held(r.caps, keep<std::uint16_t>(25000), 3000, pd::PdoType::Pps).pos == 0;
-    ok = ok && held(r.caps, keep<std::uint16_t>(20000), 3000, pd::PdoType::Avs).pos == 8;
-    ok = ok && held(r.caps, keep<std::uint16_t>(40000), 3000, pd::PdoType::Avs).pos == 0;
+    for (const Held& h : kHeld) ok = ok && held(r.caps, keep(h.mv), 3000, h.type).pos == h.pos;
 
     touch_member(o, pd::SinkSelftest::send_request());
     touch_member(o, pd::SinkSelftest::queue());
