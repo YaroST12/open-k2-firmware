@@ -10,7 +10,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import check_quirk_guards as q
 
-MAKEFILE = """TEST_CXX_SRCS  = $(wildcard tests/test_*.cpp)
+MAKEFILE = """K2_LAB ?= 0
+HOST_K2_LAB ?= $(K2_LAB)
+HOST_CXXFLAGS  = -std=c++23 -Itests -DK2_LAB=$(HOST_K2_LAB) -DK2_ON=1
+TEST_CXX_SRCS  = $(wildcard tests/test_*.cpp)
 TEST_CXX_SRCS := $(filter-out tests/test_lab_only.cpp, $(TEST_CXX_SRCS))   # lab pass only
 """
 CPP = """// a test file
@@ -100,6 +103,9 @@ class Passes(Tree):
         errs, counts = q.Checker().run(text)
         self.assertEqual(errs, [])
         self.assertGreaterEqual(counts["pattern table"][0], 70)
+        dead, n = q.Checker().unrun()
+        self.assertEqual(dead, [])
+        self.assertGreater(n, 1000)
 
 
 class Fails(Tree):
@@ -127,7 +133,7 @@ class Fails(Tree):
         self.one("`tests/test_a.cpp: test_only_under_if`", "main() never calls it")
 
     def test_a_definition_under_an_if(self):
-        self.one("`tests/test_a.cpp: test_defined_under_if`", "defined under an #if")
+        self.one("`tests/test_a.cpp: test_defined_under_if`", "defined only under an #if the default host pass drops")
 
     def test_main_itself(self):
         self.one("`tests/test_a.cpp: main`", "cite the test function, not main()")
@@ -186,6 +192,107 @@ class Fails(Tree):
             self.assertIn("defines no function test_gone", err.getvalue())
         finally:
             q.ROOT = old
+
+
+BRANCHES = """#if K2_LAB
+void test_lab() {}
+#elif K2_ON
+void test_on() {}
+#else
+void test_neither() {}
+#endif
+#if K2_FROM_A_HEADER
+void test_unknown_macro() {}
+#endif
+void test_t1() {}
+void test_t2() {}
+void test_proto();
+static void (*const kTests[])() = {test_t1, test_t2};
+int main() {
+#if K2_LAB
+    test_lab();
+#elif K2_ON
+    test_on();
+#endif
+#if K2_FROM_A_HEADER
+    test_unknown_macro();
+#endif
+    for (auto t : kTests) t();
+}
+void test_proto() {}
+"""
+
+
+class Unrun(Tree):
+    def unrun(self, allow=None, files=None):
+        root = Path(self.root)
+        for name, text in (files or {}).items():
+            (root / "tests" / name).write_text(text)
+        if allow is not None:
+            (root / "tools").mkdir(exist_ok=True)
+            (root / q.ALLOW).write_text(allow)
+        return q.Checker(self.root).unrun()[0]
+
+    def test_every_unrun_test_is_reported(self):
+        e = self.unrun()
+        self.assertEqual(len(e), 3, e)
+        self.assertIn("tests/test_a.cpp: test_defined_under_if is defined only under an #if the default host pass drops", e[0])
+        self.assertIn("tests/test_a.cpp: test_never_called is never called from main(): the default test pass never runs it", e[1])
+        self.assertIn("tests/test_a.cpp: test_only_under_if is never called from main()", e[2])
+        self.assertIn(q.ALLOW, e[2])
+
+    def test_flag_only_tests_pass_when_allowlisted_with_their_flag(self):
+        e = self.unrun("# comment\ntests/test_a.cpp: test_only_under_if K2_LAB=1  # lab pass\n")
+        self.assertEqual(len(e), 2, e)
+        self.assertIn("test_defined_under_if", e[0])
+        self.assertIn("test_never_called", e[1])
+
+    def test_an_allowlisted_test_its_flag_does_not_run(self):
+        e = self.unrun("tests/test_a.cpp: test_never_called K2_LAB=1  # wrong\n")
+        self.assertIn(f"{q.ALLOW}:1: tests/test_a.cpp: test_never_called is not run with K2_LAB=1 either", e)
+
+    def test_a_stale_allowlist_entry(self):
+        e = self.unrun("tests/test_a.cpp: test_called K2_LAB=1  # now runs\n")
+        self.assertIn(f"{q.ALLOW}:1: tests/test_a.cpp: test_called runs in the default pass now: drop the entry", e)
+
+    def test_an_allowlist_entry_for_no_test(self):
+        e = self.unrun("tests/test_a.cpp: test_gone K2_LAB=1  # gone\n")
+        self.assertIn(f"{q.ALLOW}:1: tests/test_a.cpp: test_gone: no such test function in a default-pass test", e)
+
+    def test_a_malformed_allowlist_line(self):
+        e = self.unrun("tests/test_a.cpp: test_never_called  # no flag\n")
+        self.assertTrue(any("want" in x and q.ALLOW + ":1" in x for x in e), e)
+
+    def test_branches_tables_and_prototypes(self):
+        e = [x for x in self.unrun(files={"test_b.cpp": BRANCHES}) if "test_b.cpp" in x]
+        # #elif K2_ON runs test_on; the dropped #if / #else bodies are reported; a macro the host flags do not set keeps its
+        # branch; a function table runs its entries; a prototype is no use
+        self.assertEqual(len(e), 3, e)
+        self.assertIn("test_lab is defined only under an #if", e[0])
+        self.assertIn("test_neither is defined only under an #if", e[1])
+        self.assertIn("test_proto is never called from main()", e[2])
+
+
+class Preprocessor(unittest.TestCase):
+    MACROS = q.host_macros(MAKEFILE)
+
+    def test_host_macros_follow_the_makefile_defaults_and_overrides(self):
+        self.assertEqual(self.MACROS, {"K2_LAB": 0, "K2_ON": 1})
+        self.assertEqual(q.host_macros(MAKEFILE, {"K2_LAB": "1"})["K2_LAB"], 1)
+
+    def test_conditions(self):
+        c = lambda e: q.condition(e, self.MACROS)
+        self.assertIs(c("K2_LAB"), False)
+        self.assertIs(c("!K2_LAB && K2_ON"), True)
+        self.assertIs(c("defined(K2_ON) && K2_ON >= 1"), True)
+        self.assertIs(c("K2_LAB || 0"), False)
+        self.assertIsNone(c("K2_FROM_A_HEADER"))
+        self.assertIsNone(c("defined K2_FROM_A_HEADER"))
+
+    def test_kept_lines(self):
+        code = "a\n#if K2_LAB\nb\n#else\nc\n#endif\n#ifndef K2_ON\nd\n#endif\ne"
+        k = q.kept_lines(code, self.MACROS)
+        self.assertEqual([k[3], k[5], k[8], k[10]], [False, True, False, True])
 
 
 if __name__ == "__main__":

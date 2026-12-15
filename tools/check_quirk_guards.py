@@ -15,10 +15,13 @@ Fails when:
 2. a row has no Guard cell, an empty one, or one with neither a citation nor "none: <reason>";
 3. a citation names a file that is not a test of the default host pass (make test), or a malformed citation;
 4. a cited test function is not defined in the cited file;
-5. a cited test exists but the test binary never runs it: C/C++ not reachable from main() (calls followed through the
-   file's own functions, comments and strings ignored), or its definition or a call on the way sits under an #if;
-   Python not a method of a unittest.TestCase class (make test runs unittest discover).
+5. a cited test exists but the test binary never runs it: C/C++ not reachable from main() (uses followed through the
+   file's own functions, comments and strings ignored, #if branches judged with the host build's -D macros from the
+   Makefile: a branch the default pass drops does not count); Python not a method of a unittest.TestCase class;
+6. any test_* function of a C/C++ test in the default pass, cited or not, that its main() never reaches, unless
+   tools/check_quirk_guards_allow.txt lists it with the flags of the pass that runs it (checked under those flags).
 Exit 1 with one line per problem; prints the counts on success."""
+import bisect
 import os
 import re
 import sys
@@ -104,61 +107,153 @@ def strip_code(src):
 
 DEF = re.compile(r"^(?!(?:return|else|if|for|while|switch|case|do|using|namespace|struct|class|enum|typedef|template)\b)"
                  r"[A-Za-z_][\w:<>,&*\[\] ]*?[\s&*](\w+)\s*\(", re.M)
+ALLOW = "tools/check_quirk_guards_allow.txt"
 
 
-def functions(code):
-    """{name: (first line, body text, [lines under an #if])} of every function defined at column 0, body to the matching brace."""
-    lines = code.split("\n")
-    guarded = set()        # line numbers inside an #if / #ifdef / #ifndef region
-    depth = 0
-    for k, l in enumerate(lines, 1):
-        t = l.strip()
-        if re.match(r"#\s*if(n?def)?\b", t):
-            depth += 1
-        elif re.match(r"#\s*endif\b", t):
-            depth = max(0, depth - 1)
-        elif depth:
-            guarded.add(k)
-    offs = [0]
-    for l in lines:
-        offs.append(offs[-1] + len(l) + 1)
-    line_of = lambda pos: next(k for k in range(len(offs)) if offs[k] > pos)
-    out = {}
-    for m in DEF.finditer(code):
-        open_at = code.find("{", m.end())
-        semi = code.find(";", m.end())
-        if open_at < 0 or (0 <= semi < open_at):
-            continue           # a declaration, not a definition
-        deep, k = 0, open_at
-        while k < len(code):
-            if code[k] == "{":
-                deep += 1
-            elif code[k] == "}":
-                deep -= 1
-                if deep == 0:
-                    break
-            k += 1
-        first = line_of(m.start())
-        out.setdefault(m.group(1), (first, code[open_at:k + 1], line_of(open_at)))
-    return out, guarded
+def host_macros(makefile, extra=None):
+    """The -D macros of the host test build (HOST_CXXFLAGS), each $(VAR) resolved through the Makefile's "VAR ?= value"
+    defaults; extra overrides by macro name (the flag passes, e.g. {"K2_OPPO_PROBE": "1"}). Value: an int, or None when not
+    a number."""
+    defaults = {}
+    for m in re.finditer(r"^(\w+)\s*\?=\s*(.*?)\s*$", makefile, re.M):
+        defaults.setdefault(m.group(1), m.group(2))
+
+    def resolve(v, depth=0):
+        m = re.fullmatch(r"\$\((\w+)\)", v)
+        return resolve(defaults.get(m.group(1), ""), depth + 1) if m and depth < 8 else v
+
+    flags = re.search(r"^HOST_CXXFLAGS\s*=\s*(.*)$", makefile, re.M)
+    raw = {n: resolve(v) if v else "1" for n, v in re.findall(r"-D(\w+)(?:=(\S+))?", flags.group(1) if flags else "")}
+    raw.update(extra or {})
+    return {n: int(v) if re.fullmatch(r"-?\d+", v) else None for n, v in raw.items()}
 
 
-def reachable(funcs, guarded):
-    """Names main() reaches through the file's own functions, with the calls under an #if left out."""
-    seen, todo = set(), ["main"]
-    while todo:
-        f = todo.pop()
-        if f in seen or f not in funcs:
+def _and(a, b):
+    return False if a is False or b is False else (True if a and b else None)
+
+
+def _not(a):
+    return None if a is None else not a
+
+
+def _or(a, b):
+    return True if a is True or b is True else (False if a is False and b is False else None)
+
+
+def condition(expr, macros):
+    """An #if expression under the host macros: True, False, or None when it names a macro the host flags do not set
+    (a header may define it: the branch is kept, never judged dropped)."""
+    unknown = []
+
+    def defined(m):
+        if m.group(1) in macros:
+            return "1"
+        unknown.append(m.group(1))
+        return "0"
+
+    e = re.sub(r"\bdefined\s*\(?\s*(\w+)\s*\)?", defined, expr)
+
+    def ident(m):
+        v = macros.get(m.group(0))
+        if v is None:
+            unknown.append(m.group(0))
+            return "0"
+        return str(v)
+
+    e = re.sub(r"\b[A-Za-z_]\w*\b", ident, e)
+    if unknown:
+        return None
+    e = e.replace("&&", " and ").replace("||", " or ")
+    e = re.sub(r"!(?!=)", " not ", e)
+    try:
+        return bool(eval(e, {"__builtins__": {}}, {}))
+    except Exception:
+        return None
+
+
+def kept_lines(code, macros):
+    """Per line (1-based; index 0 unused): False when the preprocessor drops it under these macros, else True or None."""
+    out, stack, state = [True], [], True
+    for l in code.split("\n"):
+        m = re.match(r"\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)", l)
+        if m:
+            kind, rest = m.group(1), m.group(2).strip()
+            if kind == "if":
+                c = condition(rest, macros)
+                stack.append([state, c, c])
+            elif kind in ("ifdef", "ifndef"):
+                c = condition(f"defined({rest.split()[0] if rest else 'x'})", macros)
+                c = c if kind == "ifdef" else _not(c)
+                stack.append([state, c, c])
+            elif kind == "elif" and stack:
+                taken = stack[-1][1]
+                c = False if taken is True else _and(_not(taken), condition(rest, macros))
+                stack[-1][1], stack[-1][2] = _or(taken, c), c
+            elif kind == "else" and stack:
+                stack[-1][2] = _not(stack[-1][1])
+                stack[-1][1] = True
+            elif kind == "endif" and stack:
+                stack.pop()
+            out.append(stack[-1][0] if stack else True)   # the directive line itself
+            state = _and(stack[-1][0], stack[-1][2]) if stack else True
             continue
-        seen.add(f)
-        _, body, body_line = funcs[f]
-        for ln, text in enumerate(body.split("\n"), body_line):
-            if ln in guarded:
+        out.append(state)
+    return out
+
+
+class Unit:
+    """One test source under one set of host macros: its functions, which main() runs, which only a dropped branch defines."""
+
+    def __init__(self, code, macros):
+        kept = kept_lines(code, macros)
+        offs = [0]
+        for l in code.split("\n"):
+            offs.append(offs[-1] + len(l) + 1)
+        line_of = lambda pos: bisect.bisect_right(offs, pos)
+        self.funcs, self.dropped, spans = {}, set(), []
+        for m in DEF.finditer(code):
+            open_at = code.find("{", m.end())
+            semi = code.find(";", m.end())
+            if open_at < 0 or (0 <= semi < open_at):
+                continue           # a declaration, not a definition
+            deep, k = 0, open_at
+            while k < len(code):
+                if code[k] == "{":
+                    deep += 1
+                elif code[k] == "}":
+                    deep -= 1
+                    if deep == 0:
+                        break
+                k += 1
+            first, body_line, last = line_of(m.start()), line_of(open_at), line_of(k)
+            spans.append((first, last))
+            if kept[first] is False:
+                self.dropped.add(m.group(1))
+            else:
+                self.funcs.setdefault(m.group(1), (first, code[open_at:k + 1], body_line))
+        self.dropped -= set(self.funcs)
+        inside = set()
+        for a, b in spans:
+            inside.update(range(a, b + 1))
+        # A function named at file scope without a call (a table of test pointers) is run when main() runs the table; a
+        # prototype ("void test_x();") is not a use.
+        roots = {"main"}
+        for k, l in enumerate(code.split("\n"), 1):
+            if k not in inside and kept[k] is not False:
+                roots.update(n for n in re.findall(r"\b(\w+)\b(?!\s*\()", l) if n in self.funcs)
+        self.live, todo = set(), list(roots)
+        while todo:
+            f = todo.pop()
+            if f in self.live or f not in self.funcs:
                 continue
-            for c in re.findall(r"\b(\w+)\s*\(", text):
-                if c in funcs and c not in seen:
-                    todo.append(c)
-    return seen
+            self.live.add(f)
+            _, body, body_line = self.funcs[f]
+            for ln, text in enumerate(body.split("\n"), body_line):
+                if kept[ln] is False:
+                    continue
+                todo.extend(n for n in re.findall(r"\b(\w+)\b", text) if n in self.funcs and n not in self.live)
+        if "main" not in self.funcs:
+            self.live = set()
 
 
 def default_tests(root, makefile):
@@ -172,19 +267,35 @@ def default_tests(root, makefile):
     return out
 
 
+def allowlist(text):
+    """{(path, name): ({macro: value}, line)} from tools/check_quirk_guards_allow.txt, and the malformed lines."""
+    out, bad = {}, []
+    for k, l in enumerate(text.split("\n"), 1):
+        s = l.strip()
+        if not s or s.startswith("#"):
+            continue
+        m = re.fullmatch(r"(tests/\S+\.(?:c|cpp)): (\w+)((?: \w+=\w+)+)\s+#\s*\S.*", s)
+        if not m:
+            bad.append(f"{ALLOW}:{k}: want \"tests/<file>: <test> K2_FLAG=1 [...]  # why\": {s}")
+            continue
+        out[(m.group(1), m.group(2))] = (dict(f.split("=") for f in m.group(3).split()), k)
+    return out, bad
+
+
 class Checker:
     def __init__(self, root=ROOT):
         self.root = root
         self.cache = {}
         mk = os.path.join(root, "Makefile")
-        self.default = default_tests(root, read(mk)) if os.path.exists(mk) else set()
+        self.makefile = read(mk) if os.path.exists(mk) else ""
+        self.default = default_tests(root, self.makefile)
 
-    def cpp(self, path):
-        if path not in self.cache:
+    def cpp(self, path, extra=None):
+        key = (path, tuple(sorted((extra or {}).items())))
+        if key not in self.cache:
             code = strip_code(read(os.path.join(self.root, path)))
-            funcs, guarded = functions(code)
-            self.cache[path] = (funcs, guarded, reachable(funcs, guarded))
-        return self.cache[path]
+            self.cache[key] = Unit(code, host_macros(self.makefile, extra))
+        return self.cache[key]
 
     def py(self, path):
         if path not in self.cache:
@@ -214,16 +325,42 @@ class Checker:
             if name not in methods:
                 return f"{where}: {path}: {name} is not a test_ method of a unittest.TestCase class: make test never runs it"
             return None
-        funcs, guarded, live = self.cpp(path)
+        u = self.cpp(path)
         if name == "main":
             return f"{where}: {path}: cite the test function, not main()"
-        if name not in funcs:
+        if name in u.dropped:
+            return f"{where}: {path}: {name} is defined only under an #if the default host pass drops: not in the default test pass"
+        if name not in u.funcs:
             return f"{where}: {path} defines no function {name}"
-        if funcs[name][0] in guarded:
-            return f"{where}: {path}: {name} is defined under an #if: not in the default test pass"
-        if name not in live:
+        if name not in u.live:
             return f"{where}: {path}: {name} exists but main() never calls it: the test binary does not run it"
         return None
+
+    def unrun(self):
+        """Every test_* function of a C/C++ test in the default pass is run by its binary's main(), or is allowlisted with the
+        flags of the pass that runs it (and that pass's main() does). Returns (problems, test functions checked)."""
+        path = os.path.join(self.root, ALLOW)
+        allow, errs = allowlist(read(path)) if os.path.exists(path) else ({}, [])
+        n = 0
+        for f in sorted(p for p in self.default if p.endswith((".c", ".cpp"))):
+            u = self.cpp(f)
+            for name in sorted(x for x in set(u.funcs) | u.dropped if x.startswith("test_")):
+                n += 1
+                entry = allow.pop((f, name), None)
+                if name in u.live:
+                    if entry:
+                        errs.append(f"{ALLOW}:{entry[1]}: {f}: {name} runs in the default pass now: drop the entry")
+                    continue
+                if not entry:
+                    where = "is defined only under an #if the default host pass drops" if name in u.dropped else "is never called from main()"
+                    errs.append(f"{f}: {name} {where}: the default test pass never runs it (call it from main(), or list a "
+                                f"deliberate flag-only test with its flags in {ALLOW})")
+                elif name not in self.cpp(f, entry[0]).live:
+                    flags = " ".join(f"{k}={v}" for k, v in entry[0].items())
+                    errs.append(f"{ALLOW}:{entry[1]}: {f}: {name} is not run with {flags} either")
+        for (f, name), (_, line) in allow.items():
+            errs.append(f"{ALLOW}:{line}: {f}: {name}: no such test function in a default-pass test")
+        return errs, n
 
     def cell(self, where, text):
         """Problems with one Guard cell, and the number of tests it cites."""
@@ -281,11 +418,15 @@ class Checker:
 
 def main(argv=None):
     path = os.path.join(ROOT, DOC)
-    errs, counts = Checker(ROOT).run(read(path))
+    chk = Checker(ROOT)
+    errs, counts = chk.run(read(path))
+    dead, n_tests = chk.unrun()
+    errs += dead
     if errs:
         print("\n".join(errs), file=sys.stderr)
         return 1
-    print("; ".join(f"{label}: {r} rows, {c} with tests, {n} none" for label, (r, c, n) in counts.items()))
+    print("; ".join(f"{label}: {r} rows, {c} with tests, {n} none" for label, (r, c, n) in counts.items()) +
+          f"; {n_tests} C/C++ test_ functions, each run by its binary or allowlisted")
     return 0
 
 
