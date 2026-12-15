@@ -521,7 +521,7 @@ inline constexpr uint32_t kEprReadyMs = 8000;   // how long EPR entry waits for 
 // pattern epr-entry-hard-reset (Baseus 140W, 2026-11-05): the source Hard Resets in the middle of the EPR entry (after our
 // chunk-1 request, ~75 ms later). The entry is asked again after the source's SPR list and 5 V contract have been steady for
 // kEprSettleMs (a source that has just reset is still re-arming), at most kEprEntryRetries more times; each retry waits one
-// kEprSettleStepMs longer. Pattern reject-then-reset: the step after a Reject waits kRejectSettleMs before an EPR entry.
+// kEprSettleStepMs longer. Pattern reject-then-reduced-list: the step after a Reject waits kRejectSettleMs before an EPR entry.
 inline constexpr unsigned kEprEntryRetries = 2;
 inline constexpr uint32_t kEprSettleMs = 2000, kEprSettleStepMs = 2000, kRejectSettleMs = 1500;
 // The Xiaomi / CUKTECH auth chain (SVID 0x2717) finishes ~0.7 s after the contract and then the source re-announces raised limits
