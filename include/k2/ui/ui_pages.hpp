@@ -405,7 +405,7 @@ public:
     charger_test::Options plan_options() const;
     charger_test::Options journal_options() const {
         auto o = options_; o.selected |= run_extra_;
-        if (run_chain_) o.pps_sweep = o.avs_sweep = false;   // Deep + Spec planned no PD sweep
+        if (run_chain_ == kChainYes) o.pps_sweep = o.avs_sweep = false;   // Deep + Spec planned no PD sweep
         return o;
     }   // the header names what the run was planned with
     // The SVOOC ceiling stage (opt-in, Cmd::ChargerSvoocCap): Off, On (the far-sink check stays) or UsbA (waived: a legacy A port).
@@ -579,7 +579,10 @@ private:
     bool legacy_hidden_seen_ K2_BSS_INIT(false);   // what sync_legacy() last applied to the draft (the draft starts as shown)
     bool remote_level_ K2_BSS_INIT(false);         // remote Cmd::ChargerLevel override: serves one run, then restores uiprefs::stored().ct_level
     bool chain_want_ K2_BSS_INIT(false);           // the draft level is Deep + Spec (set_level)
-    bool run_chain_ K2_BSS_INIT(false);            // this run hands the charger to PD Spec when it completes (latched at START, journaled)
+    // Latched at START: kChainYes hands the charger to PD Spec when the run completes (journaled); kChainAsked = Deep + Spec picked
+    // on a K2 that cannot chain (self-powered, a cable PD Spec cannot present): the run says "skipped" at its end, never silently.
+    static constexpr uint8_t kChainYes = 1, kChainAsked = 2;
+    uint8_t run_chain_ K2_BSS_INIT(0);
     bool chain_ready() const;                      // Deep + Spec can run here: the K2 is host-powered and PD Spec can present the cable
     charger_test::Summary summary_;
     // The Tests list's preset counts (planned_tests at the chosen depth), kept until the depth, the source list or the cable changes.

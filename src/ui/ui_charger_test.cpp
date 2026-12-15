@@ -785,7 +785,7 @@ bool ChargerTestSession::boot_load(bool cancel) {
         auto_resume_ = resume_pending_;   // every interrupted run resumes by itself once VBUS has been steady (BACK at boot cancels)
         self_run_ = r.has_meta && r.meta.unattended;   // unattended is what self_powered() was when the run started
         run_guard_ = r.has_meta ? r.meta.guard : uint8_t(0);   // the guard's reading at START stays with the run (its card)
-        run_chain_ = r.has_meta && r.meta.spec_chain;           // a resumed Deep + Spec run still hands over when it completes
+        run_chain_ = r.has_meta && r.meta.spec_chain ? kChainYes : 0;           // a resumed Deep + Spec run still hands over when it completes
         resume_cable_ = r.has_meta ? ctcable::Choice{static_cast<ctcable::Kind>(r.meta.cable_kind), r.meta.cable_seq} : ctcable::Choice{};
         // The run's identity rides in the intent marker from this boot on (a second power loss before the resume re-arms it).
         if (resume_pending_) rdcomeback::set_run_cable(resume_cable_);
@@ -1200,8 +1200,9 @@ void ChargerTestSession::chain_decide() {
     spec_chain_ = false;
 #if K2_PDSPEC
     if (!run_chain_) return;
-    const auto skip = spec_chain::decide(true, runner_.level(), runner_.state(), runner_.reason(), runner_.handover().outcome);
     auto& spec = ctx_.ui->pd_spec();
+    if (run_chain_ == kChainAsked) { spec.chain_note(PdSpecSession::kChainSkipped); return; }   // said in the log at START
+    const auto skip = spec_chain::decide(true, runner_.level(), runner_.state(), runner_.reason(), runner_.handover().outcome);
     if (skip == spec_chain::Skip::None) { spec_chain_ = true; spec.chain_note(PdSpecSession::kChainPending); return; }
     K2LOG("[CT] then PD Spec skipped: %s\n", spec_chain::skip_word(skip));
     spec.chain_note(PdSpecSession::kChainSkipped);
@@ -1797,8 +1798,8 @@ void ChargerTestSession::begin_run() {
     in.src_vid = pd::real_vid(card_id_.vid) ? card_id_.vid : 0;   // the VOOC / VIVO rows' vendor gate (ct::bbk_vid)
     const auto run_options = plan_options();
     run_extra_ = run_options.selected & ~options_.selected;
-    run_chain_ = chain_ready();
-    if (chain_want_ && !run_chain_ && options_.level == ct::Level::Deep)   // Deep + Spec runs as Deep here (Review's note said so)
+    run_chain_ = chain_ready() ? kChainYes : chain_want_ && options_.level == ct::Level::Deep ? kChainAsked : 0;
+    if (run_chain_ == kChainAsked)   // Deep + Spec runs as Deep here (Review's note said so); the end says skipped
         K2LOG("[CT] then PD Spec skipped: %s\n", self_supplied() ? K2_P("self-powered") : K2_P("cable"));
     const auto r = runner_.start(fusb302::caps(), run_options, in, true);
     K2LOG("[TEST] start selected=%u units=%u level=%s -> %s\n", unsigned(run_options.selected), unsigned(options_.units.n),
@@ -1807,7 +1808,7 @@ void ChargerTestSession::begin_run() {
     meta.units = options_.units;
     meta.pps_sweep = run_options.pps_sweep;   // a resumed run re-plans the sweep rows from the journaled options
     meta.avs_sweep = run_options.avs_sweep;
-    meta.spec_chain = run_chain_;
+    meta.spec_chain = run_chain_ == kChainYes;
     meta.scp_sweep = options_.scp_sweep;
     meta.level = options_.level;           // a resumed Light run stays Light (never replanned as Medium)
     meta.unattended = self_supplied();   // the K2 runs on the measured port (pinned Rd or bus-powered): the run never detaches

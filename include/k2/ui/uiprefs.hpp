@@ -32,6 +32,7 @@
 #include <cstdint>
 #include <span>
 
+#include "k2/core/build_config.h"
 #include "k2/core/fs.hpp"
 #include "k2/ui/smoothing.hpp"
 #include "k2/ui/ui_ring.hpp"
@@ -125,9 +126,9 @@ constexpr Prefs decode(std::span<const std::uint8_t> r) {
 }
 
 // Settings > Test level as picked (charger_test::kPickDeepSpec = Deep + spec_after). A level change writes both fields, so a stale bit
-// never turns a later Deep into Deep + Spec.
+// never turns a later Deep into Deep + Spec. A build without PD Spec has no Deep + Spec: the stored pick reads Deep there.
 constexpr std::uint8_t level_pick(const Prefs& p) {
-    return p.ct_level == 2 && p.spec_after ? std::uint8_t{3} : p.ct_level < 3 ? p.ct_level : std::uint8_t{0};
+    return p.ct_level == 2 && p.spec_after && K2_PDSPEC ? std::uint8_t{3} : p.ct_level < 3 ? p.ct_level : std::uint8_t{0};
 }
 constexpr void set_level_pick(Prefs& p, std::uint8_t pick) {
     p.ct_level = pick == 3 ? std::uint8_t{2} : pick < 3 ? pick : std::uint8_t{0};

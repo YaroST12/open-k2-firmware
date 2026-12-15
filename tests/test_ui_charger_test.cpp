@@ -2334,6 +2334,12 @@ static void test_deep_spec_plans_no_pd_sweep() {
         }
         CHECK_EQ(pd > 0, true);
         CHECK_EQ(sweeps > 0, c != 1);
+        if (c != 2) continue;
+        uint32_t t = 60000;   // a self-powered Deep + Spec ends as Deep and says the chain was skipped (never silent)
+        for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        for (int i = 0; i < 5; i++) ui.tick(t += 100);
+        CHECK_EQ(ui.pd_spec().active(), false);
+        CHECK_EQ(ui.pd_spec().status(t).chained, PdSpecSession::kChainSkipped << 1);
     }
 }
 static void test_a_voltage_fold_reads_as_a_caution() {
@@ -5959,6 +5965,28 @@ static void test_resume_host_powered_presents_rd() {
     CHECK_EQ(g_stub.rd_run, true);
     CHECK_EQ(g_stub.pm.vbus_mv, 5000);
 }
+// A resumed Deep + Spec run (meta p[22] bit 0) keeps its chain: it re-plans without the PD sweeps and hands over when it completes.
+static void test_resume_keeps_the_deep_spec_chain() {
+    hid_interrupted_run(true);
+    auto& m = g_stub.journal.meta;
+    m.spec_chain = true; m.pps_sweep = m.avs_sweep = false; m.level = ct::Level::Deep;
+    g_stub.journal.options.pps_sweep = g_stub.journal.options.avs_sweep = false;
+    g_stub.journal.options.level = ct::Level::Deep;   // the replay takes the level from the meta
+    g_stub.prefs.ct_level = uint8_t(ct::Level::Medium); g_stub.prefs.spec_after = false;   // the stored level is not the run's
+    Ui ui; ui.init(0); ui.set_rotation(0, 0); ui.tick(1000);
+    CHECK_EQ(ui.charger_test_stage(), kResumeStage);
+    uint32_t t = resume_run_out(ui, 1020, 8000);
+    CHECK_EQ(ui.charger_test_stage(), kRunningStage);
+    CHECK_EQ(ui.charger_test_selection() & (3u << 30), 0u);   // no PPS / AVS sweep rows in the resumed plan
+    CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, unsigned(ct::Level::Deep));
+    for (; t <= 900000 && ui.charger_test_busy(); t += 100) { fusb302::service(); ui.tick(t); }
+    CHECK_EQ(int(ui.charger_test_results().level()), int(ct::Level::Deep));
+    CHECK_EQ(int(ui.charger_test_results().state()), int(ct::State::Done));
+    CHECK_EQ(int(ui.charger_test_results().reason()), int(ct::Reason::None));
+    for (int i = 0; i < 5; i++, t += 100) ui.tick(t);
+    CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainStarted);
+    g_stub.journal_load = false;
+}
 // BACK ends the wait for the charger: results kept, the journal closed, the Rd dropped and never presented again.
 static void test_resume_host_powered_back_drops_the_rd() {
     hid_interrupted_run(true);
@@ -8664,6 +8692,21 @@ static void test_every_results_row_opens_only_its_own_steps() {
 // A remote charger-level override (Cmd::ChargerLevel) serves one run and restores Settings > Test level afterward so Then PD Spec
 // is not silently skipped on the next on-device Deep run; leaving CtSettingsPage without starting also resyncs the draft.
 static void test_remote_level_serves_one_run_and_settings_leave_resyncs() {
+    {   // remote deep-spec (0x5B value 3) over a stored Medium: the one run chains PD Spec, then the draft is Medium again, no chain
+        fixture(); g_stub.fc_answers = false;
+        g_stub.prefs.ct_level = uint8_t(ct::Level::Medium); g_stub.prefs.spec_after = false;
+        Ui ui; open(ui); only_vivo_review(ui);
+        CHECK_EQ(ui.charger_test_set_level(ct::kPickDeepSpec, true), true);
+        CHECK_EQ(ui.charger_test_spec_chain(), true);
+        CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, unsigned(ct::Level::Deep));
+        start_press(ui, 1300); press(ui, Button::Ok, 1400);
+        uint32_t t = 1500;
+        for (; t <= 600000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+        for (int i = 0; i < 5; i++, t += 100) ui.tick(t);
+        CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainStarted);
+        CHECK_EQ(ui.charger_test_spec_chain(), false);
+        CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, unsigned(ct::Level::Medium));
+    }
     {
         fixture(); g_stub.fc_answers = false;
         g_stub.prefs.ct_level = uint8_t(ct::Level::Deep);
@@ -8762,6 +8805,7 @@ int main() {
     test_resume_waits_for_vbus_without_giving_up();
     test_resume_cancelled_by_back_at_boot();
     test_resume_host_powered_presents_rd();
+    test_resume_keeps_the_deep_spec_chain();
     test_resume_host_powered_back_drops_the_rd();
     test_a_final_stop_closes_the_journal_before_it_skips();
     test_a_row_in_flight_writes_no_journal_record(); test_a_row_in_flight_paints_inside_the_budget();
