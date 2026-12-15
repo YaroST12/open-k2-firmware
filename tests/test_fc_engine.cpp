@@ -477,6 +477,52 @@ static void qc3_without_response_keeps_the_timeout() {
     CHECK(e.state() == State::Failed && e.fail() == Fail::NoBand);
 }
 
+// A QC3 charger with a floor above 3.6 V (OnePlus 120W, 2026-12-15): asked 3.6 V from 9 V, it stops at 5.025 V and every later down
+// batch moves nothing. The engine names the floor, holds the session Active there, restores the step learned before the floor batch,
+// and a retarget up from the floor climbs as usual.
+static void qc3_floor_above_target_is_held_active() {
+    FakeCharger c;
+    Engine e(c);
+    CHECK(e.start(Proto::Qc3, 9000, true) == Fail::None);
+    c.run(e, 6000);
+    CHECK(e.state() == State::Active && e.qc3_floor_mv() == 0);
+    c.floor_mv = 5025;
+    CHECK(e.set_target(3600, true) == Fail::None);
+    c.run(e, 4000);
+    CHECK(e.state() == State::Active);
+    CHECK(e.qc3_floor_mv() >= 5000 && e.qc3_floor_mv() <= 5050);
+    const std::size_t batches = c.qc3_batches.size();
+    c.run(e, 3000);
+    CHECK(c.qc3_batches.size() == batches);   // no pulse at the floor once it is known
+    CHECK(e.state() == State::Active);
+    CHECK(e.set_target(7000, true) == Fail::None);
+    c.run(e, 6000);
+    CHECK(e.state() == State::Active);
+    CHECK(c.vbus_mv() >= 6700 && c.vbus_mv() <= 7150);
+}
+// A charger without a floor goes down to 3.6 V as before: no floor is named.
+static void qc3_without_floor_reaches_3v6() {
+    FakeCharger c;
+    Engine e(c);
+    CHECK(e.start(Proto::Qc3, 9000, true) == Fail::None);
+    c.run(e, 6000);
+    CHECK(e.set_target(3600, true) == Fail::None);
+    c.run(e, 8000);
+    CHECK(e.state() == State::Active && e.qc3_floor_mv() == 0);
+    CHECK(c.vbus_mv() >= 3300 && c.vbus_mv() <= 3750);
+}
+// QC3+ keeps its own rule (user 2026-12-15, Q2 a): no floor is named in a QC3+ session.
+static void qc3plus_names_no_floor() {
+    FakeCharger c;
+    Engine e(c);
+    CHECK(e.start(Proto::Qc3Plus, 9000, true) == Fail::None);
+    c.run(e, 8000);
+    c.floor_mv = 5025;
+    CHECK(e.set_target(3600, true) == Fail::None);
+    c.run(e, 8000);
+    CHECK(e.qc3_floor_mv() == 0);
+}
+
 // QC3+ approaches in smaller batches: the last batch before the target is at most the 10 pulse tail.
 static void qc3plus_batches_shrink_near_the_target() {
     FakeCharger c; c.qc3_delay_ms = 200; c.slew_mv_per_s = 1000;
@@ -2102,6 +2148,9 @@ static void qc3_step_not_learned_on_zero_move_or_unsettled() {
 }
 
 int main() {
+    qc3_floor_above_target_is_held_active();
+    qc3_without_floor_reaches_3v6();
+    qc3plus_names_no_floor();
     hv_lock_guard();
     state_log_words();
     paint_critical_follows_the_phase();

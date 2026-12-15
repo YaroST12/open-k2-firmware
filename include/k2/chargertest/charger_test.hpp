@@ -147,7 +147,9 @@ enum class Reason : uint8_t {
                          // back (pd::TrackScan::dipped, Summary::dip_mv). A CAUTION on the sweep row's Pass, never a fail; a fold that stands wins
     CutNoReply,          // coordinator 2026-12-10: a legacy row lost VBUS (a cut, cut_resolve) and its retry got no reply (never_answered; a silent VOOC
                          // family keeps "no answer"): a skip, the unit's rows with it. detail = the retry's engine word (as LinesOpen)
-    NoQc2Level           // user 2026-12-15: the QC3 sweep of a run whose QC2 rows passed nothing above 5 V (its top comes from QC2): a skip
+    NoQc2Level,          // user 2026-12-15: the QC3 sweep of a run whose QC2 rows passed nothing above 5 V (its top comes from QC2): a skip
+    QcFloor              // user 2026-12-15: the QC3 sweep's charger stopped above 3.6 V under down pulses (fc floor): the row swept from that
+                         // floor (Step::mv, the pdo range word) and passed. A CAUTION on its Pass; a fold that stands wins, it wins over a dip
 };
 // The vendors of the VOOC family and VIVO (OPPO, OnePlus, vivo; tools/vendors.csv). realme has no VID of its own on record.
 constexpr bool bbk_vid(uint16_t v) { return v == 0x22D9 || v == 0x2A70 || v == 0x2D95; }
@@ -528,6 +530,7 @@ struct Input {
     uint16_t src_vid = 0;   // the source's USB VID decoded before START (Discover Identity, Source_Capabilities_Extended); 0 = unknown
     uint8_t fc_ident = 0;   // fctrig::Status::ident: the VOOC family's ident command of a Detected session (0 = none)
     bool fc_held = false;   // fctrig::Status::held: an SCP session whose row ended is kept alive for the next one
+    int fc_floor_mv = 0;    // fctrig::Status::floor_mv: the QC3 floor of this session (0 = none)
     int fc_adapter_mv = 0;  // fctrig::Status::adapter_mv: the SCP adapter's own voltage readback of this session (0 = not read / not SCP)
     bool probe_done = false;   // the source probe the runner asked for has finished (answered, refused or timed out)
     bool epr_proof = false;    // set by the Runner, not the caller: the source accepted EPR entry earlier in this run (cable proven)
@@ -1286,6 +1289,7 @@ private:
     uint16_t sweep_pts_ K2_BSS_INIT(0), sweep_prev_mv_ K2_BSS_INIT(0), sweep_prev_lv_ K2_BSS_INIT(0), sweep_resume_mv_ K2_BSS_INIT(0);
     bool sweep_refining_ K2_BSS_INIT(false), sweep_refined_ K2_BSS_INIT(false);
     uint16_t sweep_untaken_ K2_BSS_INIT(0);   // SCP sweep points the adapter did not take (Summary::untaken)
+    bool sweep_floor_ K2_BSS_INIT(false);     // the QC3 sweep was moved up to the charger's floor (Reason::QcFloor at its pass)
     pd::TrackScan sweep_scan_;
     ctsweep::Refiner sweep_ref_;
     ctsweep::Summary sweep_off_ K2_BSS_ZERO;   // extrema / out-of-band / pre-onset track error from off-grid 20 mV points
@@ -1294,7 +1298,8 @@ private:
     void sweep_ask(const Input&, const Step&, unsigned mv);   // the Request of one point (or step-back point) through the gate
     bool sweep_settled(const Input&) const;   // the point's early close: steady for kSweepSettleMs since PS_RDY
     [[gnu::noinline]] void sweep_point(const Input&, const Step&);   // one granted point: record it, ask the next or finish the row
-    void sweep_untaken(const Input&);   // an SCP point held elsewhere ("set not taken"): counted, the next point
+    void sweep_untaken(const Input&);
+    bool sweep_to_floor(const Input&);   // a QC3 sweep whose first point sits below the charger's floor: start it at the floor   // an SCP point held elsewhere ("set not taken"): counted, the next point
     void sweep_close(Step&);                // finish(): summarize the row's points into sweep_.rows (and mark a fold, fold_caution)
     void fold_caution(Step& sweep, const ctsweep::Summary&);   // a fold: the sweep row and the APDO's fixed rows above it read Reason::Folded
     uint8_t drop_other_ K2_BSS_INIT(0), drop_pd_ K2_BSS_INIT(0), add_floor_ K2_BSS_INIT(0);   // rows dropped at kMaxSteps (PD rows: this plan pass)

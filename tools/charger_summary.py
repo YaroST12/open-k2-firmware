@@ -31,7 +31,8 @@ PORT_CUTS = "port cuts without load"   # Reason::PortCuts: the step lost VBUS to
 FOLDED = "output folds back"   # Reason::Folded: a pass on the folded side of a voltage fold; a caution, neither pass nor fail
 STEP_RESOLUTION, PROG_CHECK = "step resolution", "transition check"   # Reason::StepResolution / ProgCheck: more cautions on a pass
 DIPS = "output dips"   # Reason::Dips: a sweep whose output dipped at one point and climbed back; a caution on its pass
-CAUTIONS = (FOLDED, DIPS, STEP_RESOLUTION, PROG_CHECK)
+QC_FLOOR = "floor above QC3 min"   # Reason::QcFloor: a QC3 sweep moved up to the charger's floor (its raw_pdo lo); a caution on its pass
+CAUTIONS = (FOLDED, DIPS, STEP_RESOLUTION, PROG_CHECK, QC_FLOOR)
 WALK_STEP_MV = {"pps": 20}   # charger_test::walk_step_mv: a PPS walk moves in 20 mV, an AVS walk in 100 mV
 # The VOOC family's units: one shared detection, so the summary reads them as one "VOOC" line and the family's levels in watts
 # (oem_watts.LEVELS), never as three protocol versions. The card names its groups VOOC / SVOOC / SVOOC65 (report_card.GROUPS).
@@ -92,6 +93,8 @@ def _caution_words(s):
         return f"steps {mv}mV, not {WALK_STEP_MV.get(s['protocol'], 100)}mV" if mv else "steps ignored"
     if s["reason"] == DIPS:
         return "dips"   # charger_test detail_name
+    if s["reason"] == QC_FLOOR:   # the sweep's range starts at the floor
+        return f"floor {(s.get('raw_pdo', 0) & 0xFFFF) / 1000:.1f}V (QC3 allows 3.6V)"
     return s["detail_reason"] if s["detail_reason"] != "none" else s["reason"]
 
 

@@ -15,6 +15,7 @@
 #include "k2/drivers/power_calc.hpp"
 #include "k2/core/held.hpp"
 #include "k2/fastcharge/fastcharge.hpp"
+#include "k2/fastcharge/qc.hpp"
 #include "k2/pd/link.hpp"
 #include "k2/pd/pd_source.hpp"
 #include "k2/ui/text.hpp"
@@ -102,6 +103,11 @@ const char *trigger_state_word(LiveState s) {
 const char *trigger_fc_state_word(trig::Run run, bool refused) {
     if (refused) return K2_P("Rejected");
     return run == trig::Run::Negotiating ? K2_P("Requesting") : run == trig::Run::Live ? K2_P("Holding") : K2_P("Released");
+}
+
+// A live QC3 session held at the charger's floor because the target lies below it (the State row names the floor).
+bool trigger_at_floor(trig::Run run, bool refused, int target_mv, int floor_mv) {
+    return !refused && run == trig::Run::Live && floor_mv > 0 && target_mv < floor_mv - qc::kBandBelowMv;
 }
 
 // ---- state ------------------------------------------------------------------------------------------------------------
@@ -749,7 +755,10 @@ void TriggerPage::paint_live() {
     } else {
         r[1].val.put_fixed(model_.target_mv(), 2).put_char('V');
         r[3].val.put("n/a");
-        r[4].val.put(trigger_fc_state_word(run(), refused_ != fc::Fail::None));
+        // A QC3 target below the charger's floor (user 2026-12-15, no silent ignores): the engine holds the floor, the row names it.
+        if (trigger_at_floor(run(), refused_ != fc::Fail::None, model_.target_mv(), st_.floor_mv))
+            r[4].val.put(K2_P("Floor ")).put_fixed(st_.floor_mv, 1).put_char('V');
+        else r[4].val.put(trigger_fc_state_word(run(), refused_ != fc::Fail::None));
         if (refused_ != fc::Fail::None) r[4].ink = kError;
     }
     if (on) {

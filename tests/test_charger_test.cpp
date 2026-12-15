@@ -36,6 +36,7 @@ struct Fake final : ct::Env {
     ct::Input in;
     pd::SourceCaps caps;
     int pd_requests = 0, fc_requests = 0, retargets = 0, releases = 0, fc_releases = 0;
+    int qc3_floor_mv = 0;       // a QC3 charger's floor above 3.6 V: a QC3 level below it holds here, the engine names it (fc_floor_mv)
     int qc2_refuse_above = 0;   // a QC2 request above this (mV) is refused: the source's top QC2 level
     std::vector<bool> retarget_log;   // the retarget flag of each request_fc call, in order
     // The kept SCP session: fc_keep() is the Runner's wish; with model_held a NoChange end under it leaves the lines held (Input::fc_held)
@@ -387,6 +388,7 @@ struct Fake final : ct::Env {
         if (contract_blocks_legacy && !handed && !retarget) { fc_blocked++; return fc::Fail::NoHandshake; }
         if (fussy && !retarget) { if (!fresh) { ++fussy_fails; return fc::Fail::NoHandshake; } fresh = false; }
         in.fc_state = fc::State::Active; in.vbus_mv = mv > 5000 ? mv + fc_offset_mv : fc_5v_mv ? fc_5v_mv : mv;
+        if (qc3_floor_mv && p == fc::Proto::Qc3 && mv < qc3_floor_mv - 300) { in.vbus_mv = qc3_floor_mv; in.fc_floor_mv = qc3_floor_mv; }
         if (mv < 5000 && fc_low_mv) in.vbus_mv = fc_low_mv;
         in.fc_adapter_mv = p == fc::Proto::Scp ? scp_adapter_mv : 0;
         if (fc_max_mv && mv > fc_max_mv) in.vbus_mv = fc_max_mv;   // a Class A charger answers the request and stays at its top level
@@ -9726,6 +9728,29 @@ static void test_qc3_sweep_tops_at_the_qc2_pass() {
     for (const int mv : pts) CHECK_COND(mv <= 9000);
     card_steps_keep(r);   // the card's steps blob keeps the narrowed range (3.6-9 V)
 }
+// A QC3 charger with a 5 V floor (user 2026-12-15; OnePlus 120W held 5.025 V under every down pulse): the sweep moves up to the floor,
+// runs 5.0-12 V and passes with the floor caution; the card keeps the moved range. No floor: the 3.6 V sweep is unchanged (above).
+static void test_qc3_sweep_starts_at_the_chargers_floor() {
+    Fake f; f.caps = {}; f.qc3_floor_mv = 5025;
+    ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, ct::with_level(with_units(ct::bit(A::Qc3), {ct::Unit::Qc3}), ct::Level::Deep), f.in, true), ct::Reason::None);
+    if (rows_where(r, ct::is_qc3_sweep).empty()) return;
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 900000), true);
+    const auto sw = rows_where(r, ct::is_qc3_sweep);
+    CHECK_EQ(sw[0].verdict, ct::Verdict::Pass);
+    CHECK_EQ(sw[0].reason, ct::Reason::QcFloor);
+    CHECK_EQ(sw[0].mv, 5000);
+    CHECK_EQ(sw[0].pdo, (ct::kQc3SweepTopMv << 16) | 5000u);
+    const auto pts = sweep_points(f, fc::Proto::Qc3, 5000, int(ct::kQc3SweepTopMv));
+    CHECK_EQ(pts.size(), size_t((ct::kQc3SweepTopMv - 5000) / 200 + 1));   // 5.0 .. 12 V, every 200 mV
+    char t[28] = {};
+    CHECK_EQ(ct::caution_text(sw[0], t) > 0, true);
+    CHECK_STR(t, "floor 5.0V, min 3.6V");
+    CHECK_STR(ct::name(ct::Reason::QcFloor), "floor above QC3 min");
+    CHECK_EQ(k2::result_layout::caution(sw[0]), true);
+    for (const auto& s : r.steps()) if (s.algorithm == A::Qc3 && !ct::is_qc3_sweep(s)) CHECK_EQ(s.verdict, ct::Verdict::Pass);   // 5 V row inside its band
+    card_steps_keep(r);
+}
 static void test_ufcs_sweep_follows_the_highest_mode() {
     Fake f; f.caps = {};
     const auto caps = ufcs_caps_of({ufcs_mode(1, 3400, 11000, 1000, 4000), ufcs_mode(2, 5000, 20000, 1000, 3000)}); f.serve_caps = &caps;
@@ -10950,6 +10975,7 @@ int main() {
     test_qc3_sweep_tops_at_the_qc2_class_b_pass();
     test_qc3_sweep_skips_without_a_qc2_level();
     test_qc3_sweep_keeps_12v_without_qc2();
+    test_qc3_sweep_starts_at_the_chargers_floor();
     test_deep_sweeps_go_up_only();
     test_a_200mv_sweep_measures_every_other_cell();
     test_deep_legacy_sweeps_add_one_row_each();
