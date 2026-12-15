@@ -604,6 +604,7 @@ struct Evidence {
     uint16_t scp_ma = 0;   // the SCP current limit the adapter reported (0 = not read); a card keeps it in 50 mA units
     uint8_t wire_rev = 0, flags = 0, num_pdos = 0, seen = 0;
     uint8_t timing = 0;       // TimingFlag bits seen on any PD row of this run (not journaled, not on the card)
+    uint8_t plan_dropped = 0; // rows the plan wanted past kMaxSteps (Runner::add's drop order); journaled, on the card's steps blob
     uint8_t ps_rdy_max = 0;   // the worst Accept -> PS_RDY time of the run in 20 ms units, saturating at 255; 0 = none measured
     uint8_t rebalanced = 0;   // how often the source re-announced its list mid-run and the PD rows were re-planned per row (budget-reannounce-mid-run)
     // The SVOOC ceiling stage (svooc_ceiling.hpp; not journaled, not on the card): the highest 0x86 word the adapter went on under
@@ -649,6 +650,7 @@ inline pd_version::Version run_version(const Evidence& e) {
 }
 struct Summary {
     uint8_t total = 0, runnable = 0, skipped = 0;
+    uint8_t dropped = 0;   // rows past kMaxSteps the Runner drops (skips first, then the QC3 / UFCS sweeps, then the newest rows)
     uint16_t max_mv = 0;
     uint32_t estimate_ms = 500;
     Reason refusal = Reason::None;
@@ -1059,6 +1061,7 @@ public:
     }
 private:
     void add(Step);
+    void dropped(const Step&);
     void build(const pd::SourceCaps&, Options, Input);
     void caps_evidence(const pd::SourceCaps&);
     void replan_pd(const pd::SourceCaps&, Input, bool refresh_evidence);
@@ -1220,6 +1223,7 @@ private:
     void sweep_untaken(const Input&);   // an SCP point held elsewhere ("set not taken"): counted, the next point
     void sweep_close(Step&);                // finish(): summarize the row's points into sweep_.rows (and mark a fold, fold_caution)
     void fold_caution(Step& sweep, const ctsweep::Summary&);   // a fold: the sweep row and the APDO's fixed rows above it read Reason::Folded
+    uint8_t drop_other_ K2_BSS_INIT(0), drop_pd_ K2_BSS_INIT(0), add_floor_ K2_BSS_INIT(0);   // rows dropped at kMaxSteps (PD rows: this plan pass)
     uint8_t sw_mark_ K2_BSS_INIT(0); bool sw_armed_ K2_BSS_INIT(false);   // the switching check: legacy passes at the last Pd attach; armed
     bool xiaomi_seen_ K2_BSS_INIT(false), xiaomi_reset_ K2_BSS_INIT(false), x_svid_ K2_BSS_INIT(false), x_authed_ K2_BSS_INIT(false); uint32_t tail_at_ K2_BSS_INIT(0), hr_count_ K2_BSS_INIT(0);
     size_t cut_index_ = SIZE_MAX;   // a low programmable row whose source went dark: Releasing decides replug-or-carry-on

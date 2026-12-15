@@ -57,9 +57,10 @@ var K2CardSteps = (function () {
     }
 
     var ver = get(3);
-    if (ver < 1 || ver > 3) return null;   // 2: the SCP group carries a word (the SCP sweep's range, hi << 16 | lo mV); 3: the QC3 group too
+    if (ver < 1 || ver > 4) return null;   // 2: the SCP group carries a word (the SCP sweep's range, hi << 16 | lo mV); 3: the QC3 group too
     var n = get(7);
     var nw = get(4);
+    var dropped = ver >= 4 ? get(7) : 0;   // 4: rows the plan wanted past kMaxSteps (the array's .dropped)
     if (nw > 15) return null;
     var words = [];
     for (var w = 0; w < nw; w++) {
@@ -123,6 +124,7 @@ var K2CardSteps = (function () {
       }
       out.push(s);
     }
+    if (!bad && dropped) out.dropped = dropped;
     return bad ? null : out;
   }
 

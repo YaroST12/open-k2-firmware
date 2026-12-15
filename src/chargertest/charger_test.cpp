@@ -1032,7 +1032,11 @@ Summary Runner::preview(const pd::SourceCaps& caps, Options o, Input in) {
     uint32_t seen = 0;
     bool chained = false;   // the previous unit was Legacy and the next one rides its attach (continue_legacy)
     auto count = [&](const Step& s) {
-        if (out.total >= kMaxSteps) return;   // the Runner's add() drops past kMaxSteps: the preview counts the same rows
+        if (out.total >= kMaxSteps) {   // the Runner's add() drops past kMaxSteps: a skip row first, else the newest (the count is the same)
+            if (out.dropped < 255) ++out.dropped;
+            if (s.verdict != Verdict::Skip && out.skipped) { --out.skipped; ++out.runnable; }
+            return;
+        }
         // The Xiaomi chain row sends nothing: it counts as a test only on a source that lists SVID 0x2717 (its modes are found at
         // run time, so the preview cannot count them).
         const bool no_chain = is_mi_chain(s) && !in.pd.xiaomi_svid;
@@ -1081,8 +1085,29 @@ unsigned planned_tests(const pd::SourceCaps& caps, Options o, Input in) {
     const auto s = Runner::preview(caps.valid ? caps : nominal_caps(), o, in);
     return unsigned(s.runnable);
 }
+// The table holds kMaxSteps rows (one journal block). A plan that wants more drops rows on purpose, in this order: a row planned as a
+// skip (it runs nothing), then a Deep QC3 / UFCS sweep row, then the newest row. Only rows of this plan pass (from add_floor_) go; each
+// drop is counted (Evidence::plan_dropped) and logged, never silent.
+namespace {
+int drop_rank(const Step& s) { return s.verdict == Verdict::Skip ? 0 : is_qc3_sweep(s) || is_ufcs_sweep(s) ? 1 : 2; }
+}
+void Runner::dropped(const Step& s) {
+    uint8_t& n = mode(unit_of(s)) == Mode::Pd ? drop_pd_ : drop_other_;
+    if (n < 255) ++n;
+    evidence_.plan_dropped = static_cast<uint8_t>(std::min(255, drop_pd_ + drop_other_));
+    K2LOG("[CT] plan full: row dropped (unit %u, %u mV, verdict %u), %u so far\n", unsigned(unit_of(s)), unsigned(s.mv), unsigned(s.verdict),
+          unsigned(evidence_.plan_dropped));
+}
 void Runner::add(Step s) {
-    if (count_ < steps_.size()) steps_[count_++] = s;
+    if (count_ < steps_.size()) { steps_[count_++] = s; return; }
+    size_t victim = SIZE_MAX;
+    int low = drop_rank(s);
+    for (size_t n = add_floor_; n < count_; ++n)
+        if (const int k = drop_rank(steps_[n]); k < low || (victim != SIZE_MAX && k == low && k < drop_rank(s))) { low = k; victim = n; }
+    if (victim == SIZE_MAX) { dropped(s); return; }
+    dropped(steps_[victim]);
+    std::copy(steps_.begin() + std::ptrdiff_t(victim) + 1, steps_.begin() + std::ptrdiff_t(count_), steps_.begin() + std::ptrdiff_t(victim));
+    steps_[count_ - 1] = s;
 }
 // The entry's own answer lands on every EPR row. A level the charger listed (kDetailEprOffered) keeps what it was heard to offer:
 // it stays a CableLimit row and the Enter_Failed data joins its detail (kDetailEprOfferedRefused + data); any other answer
@@ -1144,6 +1169,7 @@ void Runner::build(const pd::SourceCaps& caps, Options o, Input in) {
     in.fc_caps = nullptr;   // nothing is known of this charger's SCP / UFCS limits until a row of the unit ran (replan_fc)
     fc_replanned_ = 0;
     count_ = index_ = 0;
+    drop_other_ = drop_pd_ = add_floor_ = 0;
     sweep_used_ = 0; n_sweep_rows_ = 0; sweep_n_ = 0; sweep_mv_ = sweep_lo_ = sweep_hi_ = 0;   // a fresh plan re-sweeps from scratch
     plan_units(caps, o, in, o.units, [this](Step s) { add(s); }, !caps.valid);
 }
@@ -1175,8 +1201,11 @@ void Runner::replan_pd(const pd::SourceCaps& caps, Input in, bool refresh_eviden
     size_t kept = 0;
     for (size_t n = 0; n < count_; ++n) if (mode(unit_of(steps_[n])) != Mode::Pd) steps_[kept++] = steps_[n];
     count_ = kept;
+    add_floor_ = static_cast<uint8_t>(kept); drop_pd_ = 0;   // the PD rows are this pass: the kept rows stay, the PD drops count anew
+    evidence_.plan_dropped = drop_other_;
     for (size_t n = 0; n < n_order_; ++n)
         if (mode(order_[n]) == Mode::Pd) plan_pd_unit(order_[n], caps, opts_, in, [this](Step s) { add(s); }, false);
+    add_floor_ = 0;
     auto rank = [this](const Step& s) {
         const Unit u = unit_of(s);
         for (size_t k = 0; k < n_order_; ++k) if (order_[k] == u) return k;
@@ -1218,7 +1247,11 @@ size_t Runner::replan_fc_rows(const Input& in, size_t& first_out) {
     size_t end = first;
     while (end < count_ && unit_of(steps_[end]) == u) ++end;
     const size_t tail = count_ - end, new_end = first + nf;
-    if (nf == 0 || new_end + tail > steps_.size()) return 0;
+    if (nf == 0) return 0;
+    if (new_end + tail > steps_.size()) {   // the table is full: the unit keeps its first plan, and the rows it could not take are counted
+        for (size_t n = steps_.size() - tail - first; n < nf; ++n) dropped(fresh[n]);
+        return 0;
+    }
     // The first row is the same row either way except for the UFCS mode it now names (the baseline is judged in the mode that reaches 5 V).
     bool changed = nf != end - first || fresh[0].pdo != steps_[first].pdo;
     for (size_t n = 1; !changed && n < nf; ++n)
@@ -1414,6 +1447,7 @@ Reason Runner::start(const pd::SourceCaps& caps, Options o, Input in, bool confi
     n_order_ = o.units.n; order_ = o.units.u;
     build(caps, o, in);
     evidence_ = {};
+    evidence_.plan_dropped = static_cast<uint8_t>(std::min(255, drop_pd_ + drop_other_));
     evidence_.selected = o.selected; evidence_.session = in.session; evidence_.dpdm = in.lines;
     evidence_.monitor_mv = std::min<uint32_t>(in.cap_mv, 65535); evidence_.cable_mv = used_cable_mv(in);
     evidence_.cable_ma = used_cable_ma(in);
@@ -1607,7 +1641,8 @@ void Runner::drop_row(size_t i) {
 }
 // Room for one more row at `at`: the rows from there move down one place (the inverse of drop_row).
 bool Runner::insert_row(size_t at, const Step& s) {
-    if (count_ >= kMaxSteps || at > count_) return false;
+    if (at > count_) return false;
+    if (count_ >= kMaxSteps) { dropped(s); return false; }
     for (size_t n = count_; n > at; --n) steps_[n] = steps_[n - 1];
     steps_[at] = s; ++count_;
     ++revision_; env_.plan_changed();

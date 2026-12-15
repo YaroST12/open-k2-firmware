@@ -3479,23 +3479,28 @@ def _card_with_tag(link, no):
     return c
 
 
-def _card_steps(link, no):
+def _card_steps_blob(link, no):
     raw = bytearray()
     k = 0
     while True:
         try:
             p = _cards(link, [5, no & 255, no >> 8, k], "steps")
         except CardsFailed:
-            return None if k == 0 else report_card.decode_steps(bytes(raw))
+            return None if k == 0 else bytes(raw)
         _need(p, 2, "cards steps")
         raw.extend(p[2:])
         if len(raw) >= 2:
             nbits = int.from_bytes(raw[:2], "little")
             if len(raw) >= 2 + (nbits + 7) // 8:
-                return report_card.decode_steps(bytes(raw[:2 + (nbits + 7) // 8]))
+                return bytes(raw[:2 + (nbits + 7) // 8])
         if len(p) - 2 < CARD_CHUNK:
-            return report_card.decode_steps(bytes(raw))
+            return bytes(raw)
         k += 1
+
+
+def _card_steps(link, no):
+    blob = _card_steps_blob(link, no)
+    return None if blob is None else report_card.decode_steps(blob)
 
 
 def _card_deep_raw(link, no):
@@ -3588,7 +3593,11 @@ def cmd_cards(link, a):
     if c == "show":
         return {"cards": "show", "card": _card_with_tag(link, a.id)}
     if c == "steps":
-        return {"cards": "steps", "no": a.id, "steps": _card_steps(link, a.id)}
+        blob = _card_steps_blob(link, a.id)
+        out = {"cards": "steps", "no": a.id, "steps": None if blob is None else report_card.decode_steps(blob)}
+        if blob and report_card.steps_dropped(blob):   # the plan wanted more rows than the K2 holds: these were never run
+            out["dropped"] = report_card.steps_dropped(blob)
+        return out
     if c == "deep":
         return {"cards": "deep", "no": a.id, "deep": _card_deep(link, a.id)}
     if c == "delete":

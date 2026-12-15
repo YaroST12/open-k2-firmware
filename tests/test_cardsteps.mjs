@@ -39,6 +39,14 @@ test("format 3: the Deep QC3 sweep row keeps its range word (tests/test_card_ste
   assert.deepEqual([s[4].group, s[4].pdo >>> 0, s[4].detail, s[4].mv], [2, (12000 * 65536 + 3600), 161, 3600]);
 });
 
+test("format 4: the rows the plan dropped past kMaxSteps ride the head (tests/test_card_steps.cpp)", () => {
+  const s = K2CardSteps.decodeSteps(bytesOf("f700344402c201dc85019002514b0a443c2910b5a4000391440a02a16000ca4801"));
+  assert.equal(s.length, 6);
+  assert.equal(s.dropped, 9);
+  assert.equal(s[4].pdo >>> 0, 12000 * 65536 + 3600);
+  assert.equal(K2CardSteps.decodeSteps(bytesOf("0e0132046504be0a0520c5e188645228ba49a1d8228528886e52cc52201414401929860c")).dropped, undefined);
+});
+
 test("golden cases: a plain number array decodes the same as a Uint8Array", () => {
   const c = golden.cases[0];
   assert.deepStrictEqual(K2CardSteps.decodeSteps(Array.from(bytesOf(c.blob_hex))), c.steps);

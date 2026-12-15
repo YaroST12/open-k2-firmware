@@ -683,6 +683,14 @@ def sweep_text(sw, with_fold=True):
     return t
 
 
+def steps_dropped(blob: bytes) -> int:
+    """Rows the run's plan wanted past kMaxSteps (Evidence::plan_dropped), from a steps blob's head; 0 before format 4."""
+    if not blob or len(blob) < 5:
+        return 0
+    bits = int.from_bytes(blob[2:], "little")
+    return (bits >> 14) & 0x7F if (bits & 7) >= 4 else 0
+
+
 def decode_steps(blob: bytes):
     """Decodes a per-step blob (u16 LE bit count + LSB-first stream) from report_card_steps.cpp."""
     if not blob or len(blob) < 2:
@@ -724,10 +732,12 @@ def decode_steps(blob: bytes):
         return 0                    # Pd
 
     ver = get(3)
-    if ver not in (1, 2, 3):   # 2: the SCP group carries a word (the SCP sweep's range, hi << 16 | lo mV); 3: the QC3 group too
-        return None
+    if ver not in (1, 2, 3, 4):   # 2: the SCP group carries a word (the SCP sweep's range, hi << 16 | lo mV); 3: the QC3 group too;
+        return None               # 4: + the rows the plan dropped past kMaxSteps (steps_dropped)
     n = get(7)
     nw = get(4)
+    if ver >= 4:
+        get(7)
     if nw > 15:
         return None
     words = [get(16) | (get(16) << 16) for _ in range(nw)]

@@ -1226,8 +1226,47 @@ static void test_pps_full_current_rows_never_overflow_the_plan() {
     for (const auto& s : mr.steps()) full += s.algorithm == A::Pps && !s.hunt && s.ma > 1000 && s.verdict != ct::Verdict::Skip;
     CHECK_EQ(full, 6);
 }
-// The QC3 and UFCS sweeps (part C) add one row each to their unit at Deep. A typical list at Deep with every unit fits kMaxSteps. (The
-// worst legal list at Deep with every unit wants 119 rows before them, 121 with them, over the 112: a finding of its own, ROADMAP.)
+// The QC3 and UFCS sweeps (part C) add one row each to their unit at Deep. A typical list at Deep with every unit fits kMaxSteps.
+// The worst legal list at Deep with every unit (PDO 1 + six PPS APDOs + four EPR AVS, a 50 V 5 A cable) wants 121 rows, over the 112 a
+// journal block holds. The plan drops nine on purpose, planned skips first (they run nothing), and says so: Evidence::plan_dropped,
+// the preview's dropped count, the journal header and the card's steps blob (format 4). No runnable row goes while a skip is left.
+static void test_worst_deep_plan_drops_on_purpose() {
+    Fake many; many.in.cap_mv = 15000; many.caps.num_pdos = 11; many.caps.epr = true;
+    many.caps.pdos[0] = pd::decode_pdo(((5000 / 50) << 10) | 300);
+    for (unsigned i = 1; i < 7; ++i) many.caps.pdos[i] = pd::decode_pdo(0xc0000000 | ((3000u + 3000u * i) / 100 << 17) | (50u << 8) | 100);
+    for (unsigned i = 7; i < 11; ++i) many.caps.pdos[i] = pd::decode_pdo(0xD0000000 | (480u << 17) | (150u << 8) | 140);
+    many.in.cable_mv = 50000; many.in.cable_ma = 5000; many.in.cable_observed = true;
+    const auto all = ct::with_level({.selected = ct::kAllAlgorithms}, ct::Level::Deep);
+    const auto pv = ct::Runner::preview(many.caps, all, many.in);
+    ct::Runner r(many); r.start(many.caps, all, many.in, true);
+    CHECK_EQ(r.steps().size(), ct::kMaxSteps);
+    CHECK_EQ(unsigned(pv.total), unsigned(ct::kMaxSteps));
+    const unsigned want = 121;   // the plan's rows with no table limit (measured with a larger kMaxSteps, 2026-12-15)
+    CHECK_EQ(unsigned(r.evidence().plan_dropped), want - unsigned(ct::kMaxSteps));
+    CHECK_EQ(unsigned(pv.dropped), want - unsigned(ct::kMaxSteps));
+    unsigned skips = 0, sweeps = 0;
+    for (const auto& s : r.steps()) { skips += s.verdict == ct::Verdict::Skip; sweeps += ct::is_qc3_sweep(s) || ct::is_ufcs_sweep(s); }
+    CHECK_EQ(skips, 14u - (want - unsigned(ct::kMaxSteps)));   // 14 planned skips, nine of them gone
+    CHECK_EQ(sweeps, unsigned(ct::kQc3Sweep) + unsigned(ct::kUfcsSweep));   // every runnable row stays
+    unsigned chain = 0;   // the Xiaomi chain row runs nothing on a source without SVID 0x2717: the preview counts it with the skips
+    for (const auto& s : r.steps()) chain += ct::is_mi_chain(s);
+    CHECK_EQ(unsigned(pv.runnable), unsigned(ct::kMaxSteps) - skips - chain);
+    std::array<uint8_t, 600> blob{};
+    const size_t n = k2::report_card::steps::encode(r.steps(), blob, r.evidence().plan_dropped);
+    CHECK_EQ(n > 2 && (blob[2] & 7u) == 4u, true);
+    std::array<ct::Step, ct::kMaxSteps> back{};
+    uint8_t dropped = 0;
+    CHECK_EQ(k2::report_card::steps::decode(std::span<const uint8_t>(blob.data(), n), back, &dropped), r.steps().size());
+    CHECK_EQ(unsigned(dropped), want - unsigned(ct::kMaxSteps));
+    // the run re-plans the PD rows from the attach's list (replan_pd): the count stays the plan's, not a sum
+    CHECK_EQ(run_until(many, r, [&] { return r.state() == ct::State::Done; }, 3600000), true);
+    CHECK_EQ(r.steps().size(), ct::kMaxSteps);
+    CHECK_EQ(unsigned(r.evidence().plan_dropped), want - unsigned(ct::kMaxSteps));
+    // a typical plan drops nothing and writes no count
+    Fake f; f.caps = ct::nominal_caps(); ct::Runner t(f); t.start(f.caps, all, f.in, true);
+    CHECK_EQ(unsigned(t.evidence().plan_dropped), 0u);
+    CHECK_EQ(unsigned(ct::Runner::preview(f.caps, all, f.in).dropped), 0u);
+}
 static void test_deep_legacy_sweeps_add_one_row_each() {
     Fake f; f.caps = ct::nominal_caps();
     for (const auto a : {A::Qc3, A::Ufcs}) {
@@ -10266,6 +10305,7 @@ int main() {
     test_switching_tail_is_not_repeated_after_a_reboot();
     test_qc3_sweep_is_a_deep_check();
     test_deep_legacy_sweeps_add_one_row_each();
+    test_worst_deep_plan_drops_on_purpose();
     test_ufcs_sweep_follows_the_highest_mode();
     test_pd_plan_order_matches_grid_display_pps_before_spr_avs();
     test_cable_gated_list_is_asked_at_every_pd_attach(); test_cable_gated_list_not_asked_without_a_read();

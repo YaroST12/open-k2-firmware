@@ -72,7 +72,7 @@ std::size_t encode_header(std::span<std::uint8_t> out, std::uint32_t run_id, con
     p[24] = e.wire_rev; p[25] = e.flags; p[26] = e.num_pdos;
     p[27] = std::uint8_t((e.reported.rev_major << 4) | (e.reported.rev_minor & 15));
     p[28] = std::uint8_t((e.reported.ver_major << 4) | (e.reported.ver_minor & 15));
-    p[29] = e.reported.valid ? 1 : 0;
+    p[29] = std::uint8_t((e.reported.valid ? 1 : 0) | std::min<unsigned>(e.plan_dropped, 127u) << 1);   // bits 1..7: rows past kMaxSteps (0 before)
     for (std::size_t n = 0; n < kSections; ++n) { detail::put16(p + 30 + 6 * n, si.rows[n]); detail::put32(p + 32 + 6 * n, si.sig[n]); }
     for (std::size_t n = 0; n < kOrderBytes; ++n) p[kHeaderBase + n] = si.order[n];
     return finish_record(out, Type::Header, kHeaderPayload);
@@ -538,7 +538,8 @@ void Journal::fill_section(void* ctx, std::size_t off, std::span<std::uint8_t> o
     e.cable_ma = detail::get16(p + 20); e.raw_header = detail::get16(p + 22);
     e.wire_rev = p[24]; e.flags = p[25]; e.num_pdos = p[26]; e.rebalanced = p[9];
     e.reported.rev_major = p[27] >> 4; e.reported.rev_minor = p[27] & 15;
-    e.reported.ver_major = p[28] >> 4; e.reported.ver_minor = p[28] & 15; e.reported.valid = p[29] != 0;
+    e.reported.ver_major = p[28] >> 4; e.reported.ver_minor = p[28] & 15; e.reported.valid = p[29] & 1;
+    e.plan_dropped = p[29] >> 1;
     std::size_t total = 0;
     for (std::size_t n = 0; n < kSections; ++n) {
         si.rows[n] = detail::get16(p + 30 + 6 * n); si.sig[n] = detail::get32(p + 32 + 6 * n);

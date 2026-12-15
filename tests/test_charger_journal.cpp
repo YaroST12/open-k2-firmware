@@ -89,6 +89,7 @@ static ct::Evidence evidence() {
     e.raw_header = 0x7181; e.wire_rev = 2; e.flags = 0x23; e.num_pdos = 7; e.rebalanced = 3;   // the re-plan count survives a comeback
     e.reported = {}; e.reported.valid = true; e.reported.rev_major = 3; e.reported.rev_minor = 1;
     e.reported.ver_major = 1; e.reported.ver_minor = 2;
+    e.plan_dropped = 9;   // rows the plan wanted past kMaxSteps: header byte 29 bits 1..7
     return e;
 }
 static const ct::Options kOpt{.selected = ct::kAllAlgorithms};   // every unit takes part: the replay's unit order is the default one
@@ -211,6 +212,7 @@ static void test_roundtrip() {
     CHECK_EQ(r.options.selected, ct::kAllAlgorithms);
     CHECK_EQ(r.evidence.session, 77u); CHECK_EQ(r.evidence.cable_mv, 50000); CHECK_EQ(r.evidence.flags, 0x23);
     CHECK_EQ(r.evidence.rebalanced, 3u);   // journaled in the header: the count survives the reboot
+    CHECK_EQ(r.evidence.plan_dropped, 9u);
     CHECK_EQ(r.evidence.reported.valid, true); CHECK_EQ(r.evidence.reported.rev_major, 3); CHECK_EQ(r.evidence.reported.ver_minor, 2);
     CHECK_EQ(rows_are(r, steps), true);
     CHECK_EQ(int(r.steps[0].verdict), int(ct::Verdict::Pass)); CHECK_EQ(r.steps[0].measured_mv, 5050);

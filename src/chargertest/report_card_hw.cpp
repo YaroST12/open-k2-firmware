@@ -189,12 +189,12 @@ Err deep_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, 
     return g_store.deep_chunk(card_no, chunk, chunk_sz, out, n_out);
 }
 [[gnu::noinline]] Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list,
-                          std::span<const std::uint8_t> prov) {   // the caller owns the previous Card: no second one on this stack
+                          std::span<const std::uint8_t> prov, std::uint8_t dropped) {   // the caller owns the previous Card: no second one on this stack
     if (g_st.ready && (scratch::held() || locked_out())) return Err::Busy;   // the caller keeps the card and retries on its next pass (no log per try)
     Err e = Err::Flash;
     if (g_st.ready) {
         const scratch::Lease lease(K2_P("card.put"));
-        e = g_store.stage(c, prev, had, blk, steps_list, prov);
+        e = g_store.stage(c, prev, had, blk, steps_list, prov, dropped);
     }
     K2LOG("[CARD] save #%u fp=%08x runs=%u times=%u -> %d\n", unsigned(c.card_no), unsigned(c.id.fp), unsigned(c.runs), unsigned(c.times), int(e));
     return written(e);

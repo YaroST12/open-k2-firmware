@@ -97,6 +97,12 @@ static void test_scp_sweep_row_round_trips() {
     CHECK_EQ(bq.size() > 2 && (bq[2] & 7u) == 3u, true);
     const auto oq = dec(bq);
     CHECK_EQ(oq.size() == 6 && oq[4].pdo == (12000u << 16 | 3600u) && ct::is_qc3_sweep(oq[4]), true);
+    // format 4: the rows the plan dropped past kMaxSteps ride the head
+    const auto b4 = [&] { std::vector<uint8_t> o(cs::kMaxBlob); o.resize(k2::report_card::steps::encode(q, o, 9)); return o; }();
+    CHECK_EQ(b4.size() > 2 && (b4[2] & 7u) == 4u, true);
+    { std::vector<ct::Step> o4(ct::kMaxSteps); uint8_t d = 0;
+      CHECK_EQ(k2::report_card::steps::decode(b4, o4, &d), q.size()); CHECK_EQ(unsigned(d), 9u); CHECK_EQ(o4[4].pdo, 12000u << 16 | 3600u); }
+    std::printf("[card-steps] dropped blob %s\n", [&] { std::string h; char x[3]; for (auto c : b4) { std::snprintf(x, 3, "%02x", c); h += x; } return h; }().c_str());
     std::printf("[card-steps] qc3 sweep blob %s\n", [&] { std::string h; char x[3]; for (auto c : bq) { std::snprintf(x, 3, "%02x", c); h += x; } return h; }().c_str());
     // tools/report_card.py and tools/web/cardsteps.js pin this blob (tests/test_report_card_py.py, tests/test_cardsteps.mjs)
     // format 1 (tests/fixtures/card_steps_golden.json pd_only_65w): 7 steps

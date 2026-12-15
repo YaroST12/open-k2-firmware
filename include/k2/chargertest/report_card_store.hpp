@@ -125,11 +125,11 @@ public:
     // `prov`: the run's provenance record (provenance.hpp, kSideProv bytes), written with the sidecar (flush_tag); empty keeps the stored one.
     // kSideTail bytes: the provenance, then the charger's identity record (list_tag.hpp, a version 4 sidecar).
     Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {}, std::span<const ct::Step> steps_list = {},
-            std::span<const std::uint8_t> prov = {});
+            std::span<const std::uint8_t> prov = {}, std::uint8_t dropped = 0);   // dropped: Evidence::plan_dropped, into the steps blob
     // put() into the run file instead of the database (see the header); merge() moves it. A card still staged from an
     // earlier run is merged first.
     Err stage(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk = {}, std::span<const ct::Step> steps_list = {},
-              std::span<const std::uint8_t> prov = {});
+              std::span<const std::uint8_t> prov = {}, std::uint8_t dropped = 0);
     // The charger-test provenance record of `card_no` (its sidecar's, or the one waiting for flush_tag) into `out`; false when it has none.
     bool prov_of(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> out) const;
     // The charger-test identity record of `card_no` (list_tag.hpp kSideIdent; a v4 sidecar's or the one waiting); false when it has none.

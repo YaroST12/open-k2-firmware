@@ -34,6 +34,15 @@ def test_steps_format_3_keeps_the_qc3_sweep_word():
     assert (s[4]["group"], s[4]["pdo"], s[4]["detail"], s[4]["mv"]) == (2, 12000 << 16 | 3600, 161, 3600)
 
 
+def test_steps_format_4_carries_the_dropped_rows():
+    # tests/test_card_steps.cpp: format 4, the rows the plan dropped past kMaxSteps in the head
+    blob = bytes.fromhex("f700344402c201dc85019002514b0a443c2910b5a4000391440a02a16000ca4801")
+    s = report_card.decode_steps(blob)
+    assert len(s) == 6 and s[4]["pdo"] == 12000 << 16 | 3600
+    assert report_card.steps_dropped(blob) == 9
+    assert report_card.steps_dropped(bytes.fromhex("0e0132046504be0a0520c5e188645228ba49a1d8228528886e52cc52201414401929860c")) == 0
+
+
 def test_format_byte_matches_the_firmware():
     # "card format is newer than this decoder" on a card the same build made means the two constants drifted apart
     hpp = (ROOT / "include" / "k2" / "chargertest" / "report_card.hpp").read_text()

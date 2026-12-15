@@ -64,7 +64,7 @@ constexpr bool same_key(const ct::Step& a, const ct::Step& b) {
 
 }  // namespace
 
-std::size_t encode(std::span<const ct::Step> steps, std::span<std::uint8_t> out) {
+std::size_t encode(std::span<const ct::Step> steps, std::span<std::uint8_t> out, std::uint8_t dropped) {
     if (steps.size() > ct::kMaxSteps || out.size() < 2) return 0;
     std::array<std::uint32_t, kMaxWords> words{};
     unsigned nw = 0;
@@ -77,12 +77,14 @@ std::size_t encode(std::span<const ct::Step> steps, std::span<std::uint8_t> out)
         words[nw++] = s.pdo;
     }
     // 3 only when a QC3 row carries a word (the Deep QC3 sweep's range): a card without one stays readable by format-2 readers
-    const unsigned ver = std::any_of(steps.begin(), steps.end(), [](const ct::Step& s) { return s.group == ct::Group::Qc3 && s.pdo; }) ? kVer : 2u;
+    dropped = std::min<std::uint8_t>(dropped, 127);
+    const unsigned ver = dropped ? 4u : std::any_of(steps.begin(), steps.end(), [](const ct::Step& s) { return s.group == ct::Group::Qc3 && s.pdo; }) ? 3u : 2u;
     std::memset(out.data(), 0, out.size());
     BitW w{out.data() + 2, unsigned(out.size() - 2) * 8u};
     w.put(ver, 3);
     w.put(unsigned(steps.size()), 7);
     w.put(nw, 4);
+    if (ver >= 4) w.put(dropped, 7);
     for (unsigned i = 0; i < nw; ++i) {
         w.put(words[i] & 0xFFFFu, 16);
         w.put(words[i] >> 16, 16);
@@ -157,13 +159,15 @@ std::size_t encode(std::span<const ct::Step> steps, std::span<std::uint8_t> out)
     return 2 + (w.pos + 7) / 8;
 }
 
-std::size_t decode(std::span<const std::uint8_t> blob, std::span<ct::Step> out) {
+std::size_t decode(std::span<const std::uint8_t> blob, std::span<ct::Step> out, std::uint8_t* dropped) {
     if (!blob_valid(blob)) return 0;
     const unsigned nbits = blob_bits(blob);
     BitR r{blob.data() + 2, nbits};
     const unsigned ver = r.get(3);
     if (ver < 1 || ver > kVer) return 0;
     const unsigned n = r.get(7), nw = r.get(4);
+    const unsigned drop = ver >= 4 ? r.get(7) : 0u;
+    if (dropped) *dropped = std::uint8_t(drop);
     if (n > out.size() || nw > kMaxWords) return 0;
     std::array<std::uint32_t, kMaxWords> words{};
     for (unsigned i = 0; i < nw; ++i) {
