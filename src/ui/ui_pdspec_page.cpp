@@ -14,6 +14,7 @@
 #include "k2/pd/pd_ccmode.hpp"
 #include "k2/ui/charger_line.hpp"
 #include "k2/ui/run_layout.hpp"
+#include "k2/ui/run_body.hpp"
 #include "k2/ui/run_view.hpp"
 #include "k2/ui/pd_spec_session.hpp"
 #include "k2/ui/spec_row.hpp"
@@ -77,22 +78,13 @@ static_assert(fits_px_p(kSmallAdvPx, kNoShare, kFooterTextPx), "the share footer
 static_assert(fits_px_p(kSmallAdvPx, kShareBusy, kFooterTextPx), "the share footer is wider than the footer line");
 static_assert(fits_px_p(kSmallAdvPx, kNotSaved, kFooterTextPx), "the save footer is wider than the footer line");
 
-// Waiting: the checklist (as the charger test's) and the title.
-constexpr const char *kWaitTitle = K2_P("Waiting for charger");
-constexpr const char *kChecks[] = {K2_P("Rd presented"), K2_P("VBUS up"), K2_P("Source caps")};
-static_assert(fits_px_p(kSmallAdvPx, kWaitTitle, 196) && all_fit_p(kChecks, kSmallAdvPx, 208 - 28 - 4), "a Waiting line is too wide");
-constexpr int16_t kWaitTitleY = 4, kWaitBarY = 24, kWaitLabelY = 34, kWaitHeroY = 30, kWaitRuleY = 84, kWaitRowY = 86;
 
 // Running: run_layout.hpp rows (Step, Phase, the 48 px hero + mV tail, Window + the window bar, Error) and 3 live grid rows.
 constexpr const char *kFamNames[] = {K2_P("Fixed steps"), K2_P("PPS and AVS"), K2_P("PPS keep-alive"), K2_P("EPR keep-alive"), K2_P("Hard Reset"), K2_P("Detach")};
 static_assert(std::size(kFamNames) == 6, "one name per family");
 static_assert(all_fit_p(kFamNames, kSmallAdvPx, 14 * 8), "a family name is wider than its cell");
 constexpr int16_t kRunNameX = 6, kRunItemX = 122, kRunClockX = 166;
-constexpr int16_t kRunHeroX = 186;   // Waiting's 48 px hero right edge
 constexpr unsigned kChipBigCells = runlay::kStepBigCells, kChipSmallCells = runlay::kStepSmallCells;
-constexpr const char *kRunKeys[] = {K2_P("Step"), K2_P("Phase"), "VBUS", K2_P("Window"), K2_P("Error")};
-constexpr int16_t kRunKeyY[] = {runlay::kStepY + 3, runlay::kPhaseY + 3, runlay::kHeroY + 2, runlay::kSetY + 3, runlay::kErrY + 3};
-static_assert(all_fit_p(kRunKeys, kLabelAdv, runlay::kKeyCells * kLabelAdv), "a Running key is wider than its column");
 constexpr uint32_t kHeroMs = 250;   // digits at most 4 times a second
 constexpr int kUnbounded = 1 << 30;
 constexpr int32_t kHrMv = 2000, kOffMv = 800;
@@ -425,22 +417,6 @@ bool PdSpecPage::start_run() {
 
 // ---- paint --------------------------------------------------------------------------------------------------------------------------
 
-// VBUS at 48 px, 4 times a second at most. y is the digits' top; the right edge is at kRunHeroX.
-void PdSpecPage::paint_hero(int16_t y, uint32_t now_ms, int &spent, int cap) {
-    if (hero_ms_ != 0 && now_ms - hero_ms_ < kHeroMs) return;
-    const int32_t mv = std::max<int32_t>(0, ctx_.vbus_fast_mv);
-    const uint16_t color = stage_ == Stage::Waiting ? (mv >= pd::kStartVbusMv ? kVolt : mv > 500 ? kCaution : kFaint) : kVolt;
-    StrBuf<8> t;
-    if (mv < 10000) t.put_fixed(mv, 2);
-    else t.put_fixed(mv, 1);
-    const bool full = hero_ms_ == 0 || color != hero_color_;
-    const int cost = full ? 4 * kBig.adv * kBig.height + kMid.adv * kMid.height : 4 * kBig.adv * kBig.height;
-    if (cost > cap - spent) return;
-    spent += cost;
-    kit::draw_hero(ctx_.content, hero_, kit::HeroSpec{&kBig, kRunHeroX, y, 4, color, "V"}, t.view(), full);
-    hero_color_ = color;
-    hero_ms_ = now_ms ? now_ms : 1;
-}
 
 // The card of a stored section: its title (own frame: a Card is large; noinline keeps it off the paint's stack).
 [[gnu::noinline]] static bool last_title_of(uint16_t no, StrBuf<32> &out) {
@@ -539,32 +515,19 @@ void PdSpecPage::paint_waiting(uint32_t now_ms) {
     const PdSpecSession &ss = session();
     if (!laid_) {
         if (!ctx_.blank) gfx_fill(c, 0, kit::kBelowBar, c.w, static_cast<int16_t>(kFooterY - kit::kBelowBar), kBg);
-        gfx_text(c, kSmall, 6, kWaitTitleY, kWaitTitle, kText, kBg);
-        prog_.init(c, 6, kWaitBarY, static_cast<int16_t>(c.w - 12));
-        gfx_text(c, kLabelFont, 6, kWaitLabelY, "VBUS", kDim, kBg);
-        gfx_fill(c, 0, kWaitRuleY, c.w, 2, kRule);
+        runbody::lay_wait(c);
         for (uint32_t &s : sig_) s = 0;
         hero_.invalidate();
-        hero_ms_ = 0;
         laid_ = true;
     }
-    int spent = 0;
-    paint_hero(kWaitHeroY, now_ms, spent, kUnbounded);
-    // The give-up clock drains over the wait (a retry reads empty).
-    const uint32_t total = ss.wait_total_ms() ? ss.wait_total_ms() : 1u;
-    prog_.set(static_cast<int>(std::min<uint32_t>(ss.wait_left_ms(now_ms), total) / 16u), static_cast<int>(total / 16u));
-    const int32_t vbus = ctx_.vbus_fast_mv;
-    const bool done[3] = {fusb302::rd_for_run_on(), vbus >= pd::kStartVbusMv, fusb302::caps().valid};
-    for (int i = 0; i < 3; ++i) {
-        const uint32_t s = done[i] ? 2u : 1u;
-        if (s == sig_[static_cast<std::size_t>(i)]) continue;
-        sig_[static_cast<std::size_t>(i)] = s;
-        const int16_t y = static_cast<int16_t>(kWaitRowY + i * kit::kRowH);
-        gfx_fill(c, 0, y, c.w, 25, kBg);
-        kit::draw_verdict(c, 8, static_cast<int16_t>(y + 6), 14, 14, done[i] ? kit::Verdict::Pass : kit::Verdict::None, {}, kBg);
-        gfx_text(c, kSmall, 28, static_cast<int16_t>(y + 5), kChecks[i], done[i] ? kText : kDim, kBg);
-        gfx_fill(c, 0, static_cast<int16_t>(y + 25), c.w, 1, kRule);
-    }
+    runbody::WaitIn in;   // the charger test's Waiting panel: the same hero, lines, give-up bar and checklist
+    in.total_ms = ss.wait_total_ms() ? ss.wait_total_ms() : 1u;
+    in.left_ms = ss.wait_left_ms(now_ms);
+    in.done[0] = fusb302::rd_for_run_on();
+    in.done[1] = ctx_.vbus_fast_mv >= pd::kStartVbusMv;
+    in.done[2] = fusb302::caps().valid;
+    in.rd_line = in.done[0] ? fusb302::active_cc() : 0;
+    runbody::paint_wait(ctx_, hero_, sig_.data(), in);
 }
 
 namespace {
@@ -658,10 +621,7 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
     if (!laid_) {
         if (!ctx_.blank) gfx_fill(c, 0, kit::kBelowBar, c.w, static_cast<int16_t>(kFooterY - kit::kBelowBar), kBg);
         prog_.init(c, 0, runlay::kBarY, c.w);
-        for (int i = 0; i < static_cast<int>(std::size(kRunKeys)); ++i) gfx_text(c, kLabelFont, runlay::kLabelX, kRunKeyY[i], kRunKeys[i], kDim, kBg);
-        gfx_fill(c, 0, runlay::kRule1Y, c.w, 1, kRule);
-        gfx_fill(c, 0, runlay::kRule2Y, c.w, 1, kRule);
-        gfx_fill(c, 0, runlay::kRule3Y, c.w, 2, kRule);
+        runbody::lay(c);
         grid_.init(c, runlay::kCellsY, static_cast<int16_t>(c.h), result_row_fn, this);
         grid_.pin_heading(false);
         grid_.set_first(0);
@@ -725,13 +685,10 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
         StrBuf<24> chip;
         running_chip(e, lv, chip);
         const std::string_view tv = chip.view();
-        const bool big = static_cast<unsigned>(text_cells(tv)) <= kChipBigCells;
-        const uint32_t csig = mix_u32(mix(tv), big ? 2u : 1u) | 1u;
-        if (csig != sig_[2] && b.admit(runlay::kValueW * 16)) {
+        const uint32_t csig = runbody::step_sig(tv, 0);
+        if (csig != sig_[2] && b.admit(runbody::step_px(0))) {
             sig_[2] = csig;
-            const Font &f = big ? kSmall : kLabelFont;
-            const kit::TextRun run{runlay::kValueX, static_cast<int16_t>(runlay::kStepY + (16 - f.height) / 2), &f, tv, kText};
-            kit::paint_texts(c, kit::Box{runlay::kValueX, runlay::kStepY, runlay::kValueW, 16}, &run, tv.empty() ? 0 : 1, kBg);
+            runbody::paint_step(c, tv, 0);
         }
     }
 
@@ -762,44 +719,16 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
         }
     }
 
-    // 5. The Window row (min ... set ... max), the Error row and the window bar.
+    // 5. The Window row (min ... set ... max) and the Error row.
     const ct::PassBand pb = pass_band_of(lv);
-    const bool band = pb.hi >= pb.lo;
-    const bool judged = band && lv.judged && vbus >= 0;
-    const int side = judged ? runview::side(vbus, pb) : 0;
-    const bool out_of_band = side != 0;
-    {
-        const bool offsets = lv.kind == sc::Engine::Point::Kind::Pps || lv.kind == sc::Engine::Point::Kind::Avs;
-        runview::Bounds bd;
-        runview::put_bounds(bd, lv.target_mv, pb, offsets);
-        const uint16_t lo_ink = side < 0 ? kError : kDim, hi_ink = side > 0 ? kError : kDim;
-        uint32_t wsig = mix_u32(mix_u32(mix(bd.lo.view()), mix(bd.set.view())), mix(bd.hi.view()));
-        wsig = mix_u32(wsig, static_cast<uint32_t>(lo_ink) << 16 | hi_ink) | 1u;
-        if (wsig != sig_[5] && b.admit(runlay::kValueW * kSmall.height)) {
-            sig_[5] = wsig;
-            constexpr int16_t x0 = runlay::kValueX, x1 = runlay::kValueEnd;
-            const int16_t hw = static_cast<int16_t>(text_width(kLabelFont, bd.hi.view()));
-            const int16_t sw = static_cast<int16_t>(text_width(kSmall, bd.set.view()));
-            const int16_t sx = static_cast<int16_t>(x0 + (runlay::kValueW - sw) / 2);
-            kit::TextRun runs[3];
-            int n = 0;
-            if (!bd.lo.empty()) runs[n++] = {x0, runlay::kBoundY, &kLabelFont, bd.lo.view(), lo_ink};
-            if (!bd.set.empty()) runs[n++] = {sx, runlay::kSetY, &kSmall, bd.set.view(), kText};
-            if (!bd.hi.empty()) runs[n++] = {static_cast<int16_t>(x1 - hw), runlay::kBoundY, &kLabelFont, bd.hi.view(), hi_ink};
-            kit::paint_texts(c, kit::Box{x0, runlay::kSetY, runlay::kValueW, kSmall.height}, runs, n, kBg);
-        }
-        StrBuf<16> err;
-        uint16_t eink = kFaint;
-        if (band && pb.centred && lv.target_mv > 0) {
-            if (judged) {
-                runview::put_err(err, vbus - static_cast<int>(lv.target_mv));
-                eink = side ? kError : kOk;
-            } else {
-                err.put("\xce\x94");
-            }
-        }
-        put_cell(c, kSmall, runlay::kValueX, runlay::kErrY, runlay::kErrCells, Align::Left, sig_[6], err.view(), eink, runlay::kErrCells * cell16, b);
+    runbody::Window w;
+    runbody::window_of(w, static_cast<int>(lv.target_mv), pb, lv.kind == sc::Engine::Point::Kind::Pps || lv.kind == sc::Engine::Point::Kind::Avs,
+                       lv.judged, vbus);
+    if (w.sig != sig_[5] && b.admit(runbody::kWindowPx)) {
+        sig_[5] = w.sig;
+        runbody::paint_window(c, w);
     }
+    put_cell(c, kSmall, runlay::kValueX, runlay::kErrY, runlay::kErrCells, Align::Left, sig_[6], w.err.view(), w.err_ink, runlay::kErrCells * cell16, b);
 
     // 6. The window bar: a new scale on a new point, the needle every tick.
     {
@@ -807,22 +736,9 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
                                     lv.band_hi) | 1u;
         if (lk != lad_key_) {
             lad_key_ = lk;
-            const runview::Scale s = bar_scale_of(lv, pb);
-            kit::BarModel m{};
-            m.lo_mv = s.lo_mv;
-            m.hi_mv = s.hi_mv;
-            if (pb.hi >= pb.lo) {
-                m.band_lo = pb.lo;
-                m.band_hi = pb.hi;
-            }
-            if (lv.target_mv > 0) {
-                m.mv[0] = lv.target_mv;
-                m.ink[0] = kFocus;
-                m.n = 1;
-            }
-            bar_.set(m);
+            bar_.set(runbody::bar_model(bar_scale_of(lv, pb), pb, static_cast<int>(lv.target_mv)));
         }
-        bar_.needle(vbus, out_of_band ? kError : kVolt);
+        bar_.needle(vbus, w.out ? kError : kVolt);
         const int room = b.left();
         if (room > 0) {
             const int px = bar_.paint(room);

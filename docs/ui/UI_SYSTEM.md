@@ -676,8 +676,8 @@ Values use the protocol row formats of section 6.4.
 | Timeout bar | 2 px at y138..139, `kDim` fill on `kRule`, drains to the left |
 | Checklist row | 26 px rows at y141, y167, y193. 14 x 14 VerdictCell at x8, y+6 (pass or none). Text font 16 at x28, y+5: `kText` when met, `kDim` when open |
 
-Seen in `start_waiting.png`, `wait_line_moved.png`. These are drawn by the page today. A second page that needs
-them should move them into the kit first.
+Seen in `start_waiting.png`, `wait_line_moved.png`, `pdspec_waiting_r0.png`. One painter draws them for the charger test and PD
+Spec (`runbody::lay_wait` / `paint_wait`, `include/k2/ui/run_body.hpp`).
 
 ### 5.16 Patterns
 
@@ -724,7 +724,8 @@ PPS and AVS sweep, PPS / AVS walks below and above 10 V, QC3, handshake, spec, c
 Only the unit under test: the run strip, then a key / value stack on the full width (user 2026-12-15: kit parts and text
 instead of the ladder), then the unit's cells. Keys font 12 `kDim` at x6, values at x68. Geometry in
 `include/k2/ui/run_layout.hpp` (`runlay`, `kBoxes` proven apart in both mappings by `static_assert`). PD Spec's Running uses the
-same rows under its own title strip, with its check cells in place of the unit's.
+same rows under its own title strip, with its check cells in place of the unit's; the keys, rules, Step and Window rows, the Error
+text and the bar's model are one shared painter (`include/k2/ui/run_body.hpp`).
 
 | y | part |
 |---|---|

@@ -775,7 +775,6 @@ private:
     [[gnu::noinline]] void paint_running(uint32_t now);
     [[gnu::noinline]] void paint_results();
     [[gnu::noinline]] void paint_resume();
-    [[gnu::noinline]] void paint_hero(bool full, int16_t x, int16_t y, uint8_t chars, int32_t vbus_mv, uint16_t color);
     // Running (run_layout.hpp): the keys, the rules, the window bar and the cells grid, every item dirty.
     [[gnu::noinline]] void lay_running();
     // Running's window bar: what it shows for the row in flight (a new scale only when the row changes or a walk re-anchors), and
@@ -837,7 +836,7 @@ private:
     StrBuf<16> row_tail_;
     StrBuf<48> row_note_;
     uint32_t foot_sig_ = 0;                // the footer (tone + text) last shown as a toast; 0 = not drawn
-    uint32_t hero_sig_ = 0;                // Waiting: the cached VBUS + color signature; 0 = not drawn
+    uint32_t hero_sig_ = 0;                // Running: the hero's text signature; 0 = not drawn
     uint16_t hero_color_ = 0;              // the hero's colour on screen, 0 = not drawn
     int16_t clear_y_ = kFooterY;           // progressive stage-transition wipe cursor (< kFooterY = clearing)
     GridRowBuf grid_buf_{};                // the verdict grid's cells: volts, current, and unit label
