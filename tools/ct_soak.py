@@ -25,6 +25,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+import ct_start  # noqa: E402
 import k2_remote as kr  # noqa: E402
 
 PY = sys.executable
@@ -117,6 +118,14 @@ def one_run(i, d, units, a):
     }
 
 
+def cable_keeper():
+    """KeepCable over k2_remote --json: every run sets --cable (off by default) and the device remembers it."""
+    def read():
+        r = kr_json("charger-cable")
+        return ct_start.cable_words(r) if r and "choice" in r else None
+    return ct_start.KeepCable(read, lambda w: kr_call("charger-cable", w))
+
+
 def set_knobs(values):
     for k, v in values.items():
         if not kr_call("charger-legacy-tune", k, str(v)):
@@ -151,6 +160,8 @@ def main(argv=None):
         print("no K2 answering ping", file=sys.stderr)
         return 2
     head = f"# soak {time.strftime('%Y-%m-%d %H:%M')} fw {ping.get('version')} seed {seed} level {a.level} pool {','.join(names)}"
+    keep = cable_keeper()
+    head += f" cable {keep.start() or 'unread'}"
     print(head)
     print("dir " + os.path.relpath(out, ROOT))
     cols = ["run", "units", "knobs", "exit", "wall_s", "summary", "reboot", "bad", "bad_first", "stack_low", "irq_low", "unit_ms", "dir"]
@@ -182,6 +193,9 @@ def main(argv=None):
         finally:
             if a.knobs:
                 set_knobs(KNOB_DEFAULTS)
+            cab = ct_start.keep_cable_text(keep.restore())
+            print(cab)
+            lg.write(cab + "\n")
             end = f"done; stack low {worst} B" if worst is not None else "done"
             print(end)
             lg.write(end + "\n")

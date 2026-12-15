@@ -687,5 +687,40 @@ class LockReleaseAfterStart(unittest.TestCase):
                 self.assertEqual(events[i + 1], ("R", 0))
 
 
+
+class CableChoiceTest(unittest.TestCase):
+    def test_a_remembered_off_warns_when_no_cable_was_given(self):
+        lines = ct_start.cable_identity_lines(None, {"choice": "off", "choice_seq": 0})
+        self.assertEqual(lines[0], "cable identity: off (the device's choice)")
+        self.assertTrue(lines[1].startswith("WARNING: this run has NO cable identity"))
+
+    def test_no_warning_for_the_spoof_or_an_explicit_off(self):
+        self.assertEqual(ct_start.cable_identity_lines(None, {"choice": "builtin", "choice_seq": 4}),
+                         ["cable identity: builtin:4 (the device's choice)"])
+        self.assertEqual(ct_start.cable_identity_lines("off", {"choice": "off", "choice_seq": 0}), ["cable identity: off"])
+
+    def test_keep_cable_restores_and_says_so(self):
+        dev = {"c": "builtin:4"}
+        keep = ct_start.KeepCable(lambda: dev["c"], lambda w: dev.update(c=w) or True)
+        self.assertEqual(keep.start(), "builtin:4")
+        dev["c"] = "off"
+        r = keep.restore()
+        self.assertEqual(dev["c"], "builtin:4")
+        self.assertEqual(ct_start.keep_cable_text(r), "cable choice: builtin:4 at the start, off at the end, restored to builtin:4")
+
+    def test_keep_cable_unchanged_writes_nothing_and_a_refused_write_warns(self):
+        writes = []
+        keep = ct_start.KeepCable(lambda: "saved:3", lambda w: writes.append(w) or True)
+        keep.start()
+        self.assertEqual(ct_start.keep_cable_text(keep.restore()), "cable choice: saved:3, unchanged")
+        self.assertEqual(writes, [])
+        dev = {"c": "builtin:4"}
+        keep = ct_start.KeepCable(lambda: dev["c"], lambda w: False)   # refused (a run still active)
+        keep.start()
+        dev["c"] = "off"
+        self.assertTrue(ct_start.keep_cable_text(keep.restore()).startswith("WARNING: cable choice NOT restored: builtin:4"))
+        self.assertEqual(ct_start.keep_cable_text(ct_start.KeepCable(lambda: None, None).restore()),
+                         "cable choice: not read at the start, not restored")
+
 if __name__ == "__main__":
     unittest.main()

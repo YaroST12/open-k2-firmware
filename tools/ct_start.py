@@ -33,7 +33,8 @@ captured-cable rows) or saved:<library id>. Any identity arms that spoof and run
 Rd on CC2 alone) until the run ends. Without --cable the device's own choice runs: the EPR spoof (builtin) on a K2 where nobody
 picked another, so a charger whose PDO 1 has the EPR bit gets its EPR and AVS levels tested; the choice is read back and printed
 before START, and it is whatever was picked last on the device or by an earlier --cable (the device remembers it, an explicit
---cable off included: pass --cable off again, or --cable builtin, to change it). With --cable the choice is sent before every START.
+--cable off included: pass --cable off again, or --cable builtin, to change it; a remembered off without --cable prints a
+WARNING). With --cable the choice is sent before every START; ct_soak.py and k2_mixsoak.py put the device's choice back at the end.
 A charger that is not on the plug directly (a cable in between) is refused by the Ra guard (exit 6) for any identity but off.
 A charger whose PDO list differs from its card's last run stops at the K2's "List changed" warning; the warning is printed to stderr and
 the tool presses Start anyway (the result joins the card as another list). Cancel the run from the K2 (BACK) to decline.
@@ -128,6 +129,55 @@ def cable_words(reply):
     """The device's cable choice as --cable spells it: off, builtin:<id>, saved:<id> (charger_cable's reply)."""
     kind = reply["choice"]
     return kind if kind == "off" else f"{kind}:{reply['choice_seq']}"
+
+
+def cable_identity_lines(given, now):
+    """What a run says about its cable identity: the --cable given, else the device's choice (charger_cable's reply), with a
+    WARNING when that is off. The device remembers an explicit Off, so one tool's --cable off silently strips the next run of
+    the EPR spoof that unlocks the 5 A and EPR offers."""
+    if given is not None:
+        return ["cable identity: " + given]
+    w = cable_words(now)
+    out = [f"cable identity: {w} (the device's choice)"]
+    if w == "off":
+        out.append("WARNING: this run has NO cable identity (no spoof, no Ra): the device's remembered choice is off, so offers "
+                   "gated on a 5 A or EPR cable stay hidden. Pass --cable builtin for the EPR spoof")
+    return out
+
+
+class KeepCable:
+    """Puts the device's charger-test cable choice back after a tool that sets its own (--cable off per run): the device
+    remembers the last choice, an explicit Off included. read() -> the choice as --cable spells it, or None; write(words) ->
+    True when the device took it. start() at the beginning, restore() in a finally."""
+
+    def __init__(self, read, write):
+        self.read, self.write, self.before = read, write, None
+
+    def start(self):
+        self.before = self.read()
+        return self.before
+
+    def restore(self):
+        """{"before", "left", "after", "restored"}: the choice at start(), the one the tool left, the one after the restore."""
+        if self.before is None:
+            return {"before": None, "left": None, "after": None, "restored": False}
+        left = self.read()
+        if left != self.before:
+            self.write(self.before)
+        after = self.read() if left != self.before else left
+        return {"before": self.before, "left": left, "after": after, "restored": after == self.before}
+
+
+def keep_cable_text(r):
+    """One line on what KeepCable.restore() did."""
+    if r is None or r["before"] is None:
+        return "cable choice: not read at the start, not restored"
+    if r["left"] == r["before"]:
+        return f"cable choice: {r['before']}, unchanged"
+    if r["restored"]:
+        return f"cable choice: {r['before']} at the start, {r['left']} at the end, restored to {r['before']}"
+    return (f"WARNING: cable choice NOT restored: {r['before']} at the start, {r['after'] or 'unreadable'} now "
+            f"(set it with k2_remote.py charger-cable {r['before']})")
 
 
 def run_id_of(link, tries=8, sleep=time.sleep):
@@ -393,7 +443,8 @@ def main(argv=None):
         except kr.RemoteError as e:
             print(f"could not set the cable identity: {e}", file=sys.stderr)
             return 1
-        print("cable identity: " + (a.cable if a.cable is not None else cable_words(now) + " (the device's choice)"), file=sys.stderr)
+        for line in cable_identity_lines(a.cable, now):
+            print(line, file=sys.stderr)
         before = run_id_of(link)
         if before is None:
             print("the K2 does not answer charger-test status", file=sys.stderr)

@@ -53,6 +53,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import ct_soak  # noqa: E402
+import ct_start  # noqa: E402
 import k2_remote as kr  # noqa: E402
 
 PY = sys.executable
@@ -1152,7 +1153,10 @@ def summary_md(head, records):
                             "re-attach not confirmed (no caps reference until a cold charger is woken)") + " ("
                            + ", ".join(f"{k} {v}" for k, v in head["start_clean"].items() if k != "confirmed") + ")"
                            if head.get("start_clean") else "no clean re-attach recorded (a recording before it)"),
-           f"- command: `{head.get('command', '')}`", ""]
+           f"- command: `{head.get('command', '')}`"]
+    if "cable_choice" in head:   # recorded since the restore; older recordings have neither line
+        out.append("- " + ct_start.keep_cable_text(head.get("cable")))
+    out.append("")
     reboots = [r for r in tests if (r.get("baseline") or {}).get("reboot")]
     out += ["## Reboots", ""] + ([f"- after test {r['i']} {r['kind']} ({params_text(r['params'])}): {r['baseline']['reboot']}"
                                   for r in reboots] or ["none"]) + [""]
@@ -1367,7 +1371,7 @@ def write_summary(out):
     recs = read_records(os.path.join(out, "mixsoak.jsonl"))
     head = next((r for r in recs if r.get("type") == "head"), {})
     end = next((r for r in reversed(recs) if r.get("type") == "end"), {})
-    head = {**head, "ended": end.get("reason", "unknown (no end record)")}
+    head = {**head, "ended": end.get("reason", "unknown (no end record)"), "cable": end.get("cable")}
     with open(os.path.join(out, "summary.md"), "w") as f:
         f.write(summary_md(head, recs))
     return os.path.join(out, "summary.md")
@@ -1431,6 +1435,9 @@ def main(argv=None, dev=None):
         print(f"no K2 answering ping: {ping.err}", file=sys.stderr)
         return 2
     s = Session(dev, a, a.out)
+    # the ct runs pass --cable off and the device remembers it: the choice found here is put back at the end
+    keep = ct_start.KeepCable(lambda: (lambda r: ct_start.cable_words(r.data) if r.ok and "choice" in (r.data or {}) else None)(
+        dev.k2("charger-cable")), lambda w: dev.k2("charger-cable", w).ok)
     seed = a.seed if a.seed is not None else random.randrange(1 << 30)
     base = Baseline(dev)
 
@@ -1440,6 +1447,8 @@ def main(argv=None, dev=None):
     if not a.plan_only:
         s.start_recorder()
     try:
+        if not a.plan_only:
+            keep.start()
         start_clean = {} if a.plan_only else clean_reattach(dev)
         b0 = base.check(reattach=bool(start_clean.get("confirmed")))
         caps = base.caps_list
@@ -1454,7 +1463,7 @@ def main(argv=None, dev=None):
         s.write({"type": "head", "started": time.strftime("%Y-%m-%d %H:%M"), "fw": ping.get("version"), "seed": seed,
                  "caps": caps_text(caps), "presentation": b0["pres"], "start_clean": start_clean, "planned": len(plan),
                  "skipped_kinds": skip,
-                 "variants": a.variants,
+                 "variants": a.variants, "cable_choice": keep.before,
                  "command": " ".join(["k2_mixsoak.py"] + command_args(argv))})
         s.write({"type": "baseline0", "i": 0, "kind": "start", "params": {}, "baseline": b0})
         print(f"   0 baseline        {'ok' if b0['ok'] else 'FAILED ' + ','.join(b0['failed'])}", flush=True)
@@ -1476,8 +1485,13 @@ def main(argv=None, dev=None):
                 vbus = s.cleanup()
             except DeviceAway:
                 vbus = None
+            try:
+                cable = keep.restore()
+            except DeviceAway:
+                cable = {"before": keep.before, "left": None, "after": None, "restored": False}
             s.stop_recorder()
-            s.write({"type": "end", "reason": s.stop_reason, "vbus_after_mv": vbus})
+            s.write({"type": "end", "reason": s.stop_reason, "vbus_after_mv": vbus, "cable": cable})
+            print(ct_start.keep_cable_text(cable), flush=True)
             print(f"end: {s.stop_reason}; VBUS {vbus} mV; summary {write_summary(a.out)}", flush=True)
     return 0 if s.stop_reason in ("plan done", "time budget reached") else 1
 
