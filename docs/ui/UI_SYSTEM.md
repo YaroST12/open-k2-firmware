@@ -1335,6 +1335,8 @@ y222 | Basis: its sink caps                                   |  Footer, Info
 y239 +--------------------------------------------------------+
 ```
 
+**Since 2026-12-15 (UI slim, user):** the block above is one KvTable of font-16 rows on the 20 px InfoBlock pitch, keys at x6 and values from x66 (17 cells): `Source` (the name), `Gets` / `Asked` / `Proved` (watts in grade ink, then the level in unit colours), `Wants` / `Draws`, `Limit` (none, device, charger, cable), `Charger` and `Device` (their fixed levels, then the range row when either side has one). The 24 px values, the bar and the split are gone; the action RowList follows the rows and they scroll off as before. The split paragraphs below describe the old block.
+
 **The split.** Under the header the block has two sides and one 1 px `kRule` hairline at x104 between them, from the
 gets line down through the bar (the bar crosses it) and the contract line to the end of the facts rows. Everything
 left of the hairline is the charger's (the header word `Source`), everything right of it is the device's (the header
