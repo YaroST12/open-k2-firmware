@@ -863,7 +863,7 @@ var K2Proto = (function () {
     { key: "wake_port", label: "Wake port", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
     { key: "test_level", label: "Test level", kind: "pick", min: 0, max: 2, choices: ["Medium", "Light", "Deep"] },
     { key: "legacy_units", label: "Huawei/Samsung", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
-    { key: "sweep_resolution", label: "Sweep step (retired)", kind: "pick", min: 0, max: 3, choices: ["100mV", "200mV", "Phone", "20mV"] },
+    { key: "sweep_resolution", label: "Sweep step", kind: "pick", min: 0, max: 3, choices: ["100mV", "200mV", "Phone", "20mV"] },
     { key: "long_back", label: "Long Back", kind: "pick", min: 0, max: 6,
       choices: ["Home", "Numbers", "Graphs", "Link", "Tools", "Log", "K2"] },
     { key: "home_box_1", label: "Home box 1", kind: "pick", min: 0, max: 9, choices: SET_HOME_BOXES },
@@ -903,8 +903,7 @@ var K2Proto = (function () {
     for (var i = 0; i < n && i < SETTINGS.length; i++) {
       var s = SETTINGS[i], v = p[3 + 2 * i] | (p[4 + 2 * i] << 8);
       rows.push({ key: s.key, label: s.label, value: v, text: settingText(s, v),
-                  present: (s.key !== "screenshot" || !!(build & SETTINGS_BUILD.screenshot)) && (s.key !== "spec_after" || !!(build & SETTINGS_BUILD.pdspec)) &&
-                           s.key !== "sweep_resolution" });   // retired 2026-12-15: the wire id stays, never present
+                  present: (s.key !== "screenshot" || !!(build & SETTINGS_BUILD.screenshot)) && (s.key !== "spec_after" || !!(build & SETTINGS_BUILD.pdspec)) });
     }
     return { settings: rows, usb_now: settingText(SETTINGS[0], p[2]), usb_now_flags: p[2],
              build: { screenshot: !!(build & SETTINGS_BUILD.screenshot), net: !!(build & SETTINGS_BUILD.net),
@@ -3839,7 +3838,19 @@ var K2Proto = (function () {
     return decodeChargerSvoocCap((await this.link.call(CMD.CHARGER_SVOOC_CAP, payload)).payload);
   };
 
-  // 0x5D (charger sweep depth) is retired with the Sweep step setting (2026-12-15): the K2 answers UnknownCmd.
+  // 0x5D: read (no argument) or set the deep-sweep step of the next charger-test run (k2_remote.charger_sweep_depth); the depth name back.
+  var SWEEP_DEPTHS = ["100", "200", "phone", "20"];   // ctsweep::Depth order (mV; phone = 100 mV plus 20 mV windows, PPS only)
+  K2Remote.prototype.chargerSweepDepth = async function (depth) {
+    var payload = [];
+    if (depth !== undefined) {
+      var i = SWEEP_DEPTHS.indexOf(String(depth));
+      if (i < 0) throw new RangeError("sweep depth is 100, 200, phone or 20");
+      payload = [i];
+    }
+    var p = (await this.link.call(CMD.CHARGER_SWEEP_DEPTH, payload)).payload;
+    need(p, 1, "charger sweep depth");
+    return p[0] < SWEEP_DEPTHS.length ? SWEEP_DEPTHS[p[0]] : String(p[0]);
+  };
 
   // 0x0B [4, flags] reply: result (0 accepted, 1 refused), reason (TEST_REASONS), the VBUS behind the refusal (LE16 mV).
   function decodeChargerTestStart(p) {
@@ -4193,7 +4204,7 @@ var K2Proto = (function () {
     decodeEvents: decodeEvents, changeBits: changeBits, CHANGE_BITS: CHANGE_BITS,
     isBootloaderFrame: isBootloaderFrame, classify: classify, logText: logText,
     directionOf: directionOf, decodePing: decodePing, decodePingHw: decodePingHw, decodeState: decodeState, decodeSession: decodeSession, decodeDiag: decodeDiag, decodeKeys: decodeKeys, decodePdo: decodePdo, decodeEprInfo: decodeEprInfo, decodeTransCapStatus: decodeTransCapStatus, PDP_SOURCES: PDP_SOURCES,
-    decodeChargerTest: decodeChargerTest, testRow: testRow, decodeChargerTestView: decodeChargerTestView, decodeChargerTestNow: decodeChargerTestNow, TEST_ALGORITHMS: TEST_ALGORITHMS, TEST_REASONS: TEST_REASONS, TEST_STAGES: TEST_STAGES, TEST_LEVELS: TEST_LEVELS,
+    decodeChargerTest: decodeChargerTest, testRow: testRow, decodeChargerTestView: decodeChargerTestView, decodeChargerTestNow: decodeChargerTestNow, TEST_ALGORITHMS: TEST_ALGORITHMS, TEST_REASONS: TEST_REASONS, TEST_STAGES: TEST_STAGES, TEST_LEVELS: TEST_LEVELS, SWEEP_DEPTHS: SWEEP_DEPTHS,
     TEST_STATES: TEST_STATES, CARD_STATES: CARD_STATES, TEST_UNITS: TEST_UNITS, TEST_UNIT_LABELS: TEST_UNIT_LABELS, TEST_DEFAULT_UNITS: TEST_DEFAULT_UNITS,
     CT_START_REQ: CT_START_REQ, CT_CANCEL_REQ: CT_CANCEL_REQ, CT_START_CONFIRM: CT_START_CONFIRM, CT_START_ALL_TESTS: CT_START_ALL_TESTS,
     CT_STOPPED: CT_STOPPED, CT_CABLE_KINDS: CT_CABLE_KINDS, CT_BUILTINS: CT_BUILTINS, CT_GUARD_REFUSAL: CT_GUARD_REFUSAL, CT_LIST_WARNING: CT_LIST_WARNING,

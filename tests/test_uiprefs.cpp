@@ -257,18 +257,18 @@ void test_long_back_byte() {
     CHECK_EQ(v.f.write_file(uiprefs::kPath, std::span<const std::uint8_t>(old)) == fs::Err::Ok, 1);
     CHECK_EQ(uiprefs::load(v.f).qc_after_pd, 1);
 }
-// The retired Settings > Sweep step (2026-12-15) kept the top two bits of the optional 9th byte: a file that holds a step still loads
-// (the bits ignored, the Long Back target in the low bits kept), and the record writes them 0 (the 200 mV default older firmware reads).
+// Settings > Sweep depth: the top two bits of the optional 9th byte, (depth - 1) & 3, so the default (200 mV) and every older
+// file read 200 mV and add nothing to the file; the Long Back target keeps the low bits.
 void test_sweep_depth_bits() {
     using uiprefs::Prefs;
+    CHECK_EQ(Prefs{}.sweep_depth, 1);                                  // Step200 is the default
     CHECK_EQ(uiprefs::record_len(Prefs{}), 8u);
-    CHECK_EQ(uiprefs::record_len(Prefs{.legacy_units = true}), 8u);
+    CHECK_EQ(uiprefs::record_len(Prefs{.legacy_units = true, .sweep_depth = 1}), 8u);
+    const std::array<std::uint8_t, 8> old{'K', '2', 'U', 'P', 0, 0xFF, 0, 0};
+    CHECK_EQ(uiprefs::decode(old).sweep_depth, 1);
     const std::array<std::uint8_t, 9> backed{'K', '2', 'U', 'P', 0, 0xFF, 0, 0, 5};   // an older 9-byte file: Long Back 5
+    CHECK_EQ(uiprefs::decode(backed).sweep_depth, 1);
     CHECK_EQ(uiprefs::decode(backed).long_back, int(ring::Pos::Link));
-    const std::array<std::uint8_t, 9> stepped{'K', '2', 'U', 'P', 0, 0xFF, 0, 0, 0x80 | 0x20 | 2};   // 20 mV, Long Back on the nine ring
-    CHECK_EQ(uiprefs::decode(stepped).long_back, int(uiprefs::kPosOfNine[2]));
-    CHECK_EQ(uiprefs::decode(stepped) == uiprefs::decode(std::array<std::uint8_t, 9>{'K', '2', 'U', 'P', 0, 0xFF, 0, 0, 0x20 | 2}), true);
-    CHECK_EQ(uiprefs::encode_ext(Prefs{.long_back = 3})[8] >> 6, 0);
     // A file from the ten-page ring (Battery at 7) carries no kRing9 flag: Battery moved into Tools, Log and K2 step down one.
     const auto old_lb = [](std::uint8_t v) { return int(uiprefs::decode(std::array<std::uint8_t, 9>{'K', '2', 'U', 'P', 0, 0xFF, 0, 0, v}).long_back); };
     CHECK_EQ(old_lb(1), int(ring::Pos::Numbers));   // Lines is a Numbers view since the seven-stop ring
@@ -294,12 +294,25 @@ void test_sweep_depth_bits() {
     k2.long_back = static_cast<std::uint8_t>(ring::Pos::K2);
     CHECK_EQ(uiprefs::encode_ext(k2)[8], uiprefs::kRing9 | 8);                        // today's numbering is flagged
     CHECK_EQ(int(uiprefs::decode(uiprefs::encode_ext(k2)).long_back), int(ring::Pos::K2));
-    for (std::uint8_t lb : {std::uint8_t{0}, std::uint8_t{ring::kCount - 1}}) {
-        Prefs in{};
-        in.long_back = lb;
-        CHECK_EQ(uiprefs::decode(uiprefs::encode_ext(in)) == in, 1);
-        CHECK_EQ(uiprefs::record_len(in), lb == 0 ? 8u : 9u);
+    for (std::uint8_t d = 0; d < 4; d++) {                              // Step100, Step200, Phone, Step20
+        for (std::uint8_t lb : {std::uint8_t{0}, std::uint8_t{ring::kCount - 1}}) {
+            Prefs in{};
+            in.sweep_depth = d;
+            in.long_back = lb;
+            CHECK_EQ(uiprefs::decode(uiprefs::encode_ext(in)) == in, 1);
+            CHECK_EQ(uiprefs::record_len(in), d == 1 && lb == 0 ? 8u : 9u);
+        }
     }
+    Prefs p{};
+    p.sweep_depth = 3;
+    CHECK_EQ(uiprefs::encode_ext(p)[8], 2 << 6);                        // 20 mV = (3 - 1)
+    p.sweep_depth = 0;
+    CHECK_EQ(uiprefs::encode_ext(p)[8], 3 << 6);                        // 100 mV = (0 - 1) & 3
+    Vol v;
+    CHECK_EQ(uiprefs::save(v.f, p) == true, 1);
+    CHECK_EQ(uiprefs::load(v.f).sweep_depth, 0);
+    CHECK_EQ(uiprefs::save(v.f, Prefs{}) == true, 1);                   // back to the default: the 8-byte file again
+    CHECK_EQ(uiprefs::load(v.f).sweep_depth, 1);
 }
 // Settings > Huawei/Samsung tests: orientation bit 7, stored 1 = shown so every older file and the default read hidden.
 void test_legacy_units_bit() {
@@ -326,6 +339,17 @@ void test_legacy_units_bit() {
 }
 }  // namespace
 
+// A 1.4.2-975/979 record (the Deep + Spec level, 2026-12-15): Deep stored as ct_level 2 with the spec_after bit, byte 8 bits 6..7
+// written 0 (that firmware's retired Sweep step). It loads as Deep with Then PD Spec on and the 200 mV default step.
+void test_deep_spec_record_of_975_loads() {
+    using uiprefs::Prefs;
+    const std::array<std::uint8_t, 11> rec = uiprefs::encode_ext(Prefs{.ct_level = 2, .spec_after = true});
+    CHECK_EQ(int(rec[8] >> 6), 0);   // what 975 wrote there
+    const Prefs p = uiprefs::decode(rec);
+    CHECK_EQ(int(p.ct_level), 2);
+    CHECK_EQ(p.spec_after, true);
+    CHECK_EQ(int(p.sweep_depth), 1);   // ctsweep::Depth::Step200
+}
 // Charger test settings > Then PD Spec: byte 10 bit 4, so turning it on writes the 11-byte record; older firmware masks byte 10 to
 // its low nibble (the third Home box) and older records read Off.
 void test_spec_after_bit() {
@@ -336,7 +360,7 @@ void test_spec_after_bit() {
     CHECK_EQ(r[10], uiprefs::kDefaultHomeBoxes[2] | 0x10);
     CHECK_EQ(uiprefs::decode(r).spec_after, true);
     CHECK_EQ(uiprefs::decode(r).home_boxes == uiprefs::kDefaultHomeBoxes, 1);   // the bit is not a box
-    const Prefs both{.long_back = 3, .home_boxes = {3, 4, 5}, .spec_after = true};
+    const Prefs both{.long_back = 3, .sweep_depth = 3, .home_boxes = {3, 4, 5}, .spec_after = true};
     CHECK_EQ(uiprefs::decode(uiprefs::encode_ext(both)) == both, 1);
     CHECK_EQ(uiprefs::decode(uiprefs::encode_ext(Prefs{.home_boxes = {3, 4, 5}})).spec_after, false);
     const std::array<std::uint8_t, 8> old8{'K', '2', 'U', 'P', 0, 0xFF, 0, 0};
@@ -350,6 +374,7 @@ void test_spec_after_bit() {
     CHECK_EQ(uiprefs::load(v.f).spec_after, false);
 }
 int main() {
+    test_deep_spec_record_of_975_loads();
     test_blank_is_default();
     test_save_and_reload();
     test_record_format();

@@ -2383,10 +2383,13 @@ test("charger units and cable: wire frames and the cable reply", async () => {
   assert.throws(() => P.decodeChargerCable(u8(...reply.slice(0, 29))), P.FrameError);
 });
 
-test("chargerSweepDepth is retired (0x5D reserved, the K2 answers UnknownCmd)", () => {
-  assert.equal(P.CMD.CHARGER_SWEEP_DEPTH, 0x5D);
-  assert.equal(P.SWEEP_DEPTHS, undefined);
-  assert.equal(P.K2Remote.prototype.chargerSweepDepth, undefined);
+test("chargerSweepDepth: read and set frames mirror k2_remote.charger_sweep_depth", async () => {
+  const { remote, sent } = ctRig((cmd, p) => [p.length ? p[0] : 1]);
+  assert.equal(await remote.chargerSweepDepth(), "200");
+  assert.equal(await remote.chargerSweepDepth("phone"), "phone");
+  assert.deepEqual(sent, [[0x5D, []], [0x5D, [2]]]);
+  await assert.rejects(() => remote.chargerSweepDepth("50"), RangeError);
+  assert.deepEqual(P.SWEEP_DEPTHS, ["100", "200", "phone", "20"]);
 });
 
 test("chargerSvoocCap: the ceiling words and the ident mirror k2_remote.charger_svooc_cap", async () => {
@@ -2707,7 +2710,6 @@ test("settings: read decodes every row, write packs [1, id, value, flags], 0x38"
   assert.equal(r.settings[6].text, "Deep");
   assert.equal(r.settings[8].key, "sweep_resolution");
   assert.equal(r.settings[8].text, "20mV");
-  assert.equal(r.settings[8].present, false);   // retired: never present
   assert.equal(r.settings[13].text, "80%");
   assert.equal(r.settings[15].text, "5 min");
   assert.equal(r.settings[3].present, true);

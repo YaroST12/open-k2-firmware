@@ -108,7 +108,7 @@ class Ranges(unittest.TestCase):
         header = (root / "include/k2/core/remote_proto.hpp").read_text()
         ids = re.search(r"kCmdIds\[\]\s*=\s*\{(.*?)\};", header, re.S).group(1)
         # a retired id stays in the enum (reserved, never reused) but leaves kCmdIds: the dispatcher answers UnknownCmd
-        retired = {"CABLE_R", "CHARGER_SWEEP_DEPTH"}
+        retired = {"CABLE_R"}
         self.assertCountEqual([c._snake(n) for n in re.findall(r"Cmd::(\w+)", ids)], [n for n in listed if n not in retired])
         for n in retired:
             self.assertRegex(header, r"\n\s+" + "".join(w.capitalize() for w in n.lower().split("_")) + r" = 0x[0-9A-Fa-f]+,\s+// retired")

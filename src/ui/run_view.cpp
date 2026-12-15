@@ -88,6 +88,13 @@ Scale sweep_range_scale(int lo_mv, int hi_mv) {
     const int m = std::max(200, (hi_mv - lo_mv) / 20);
     return {std::max(lo_mv - m, 0), hi_mv + m};
 }
+Scale walk_scale(int anchor_mv, unsigned step_mv) {
+    const int q = static_cast<int>(step_mv);
+    return {std::max(anchor_mv - 2 * q, 0), anchor_mv + (static_cast<int>(ct::kStepWalkCount) + 2) * q};
+}
+bool walk_fits(Scale s, int base_mv, int step_mv) {
+    return base_mv - step_mv >= s.lo_mv && base_mv + (static_cast<int>(ct::kStepWalkCount) + 1) * step_mv <= s.hi_mv;
+}
 Scale sweep_scale(int hi_mv) { return {0, std::max(hi_mv * 108 / 100, 1000)}; }
 
 bool bounds_as_offsets(const ct::Step &s) {
@@ -162,10 +169,14 @@ const char *phase_word(ct::State st, ct::Interlude il, bool sweep) {
 }
 
 int sweep_pct(int lo_mv, int hi_mv, int set_mv) { return ctsweep::range_pct(lo_mv, hi_mv, set_mv); }
-void put_phase(StrBufBase &out, ct::State st, ct::Interlude il, bool sweep, int pct) {
-    out.put(phase_word(st, il, sweep));
-    if (sweep && pct >= 0 && il == ct::Interlude::None && (st == ct::State::Requesting || st == ct::State::Holding))
-        out.put_char(' ').put_u32(static_cast<uint32_t>(pct)).put_char('%');
+void put_phase(StrBufBase &out, ct::State st, ct::Interlude il, bool sweep, const ct::WalkLive &w, int pct) {
+    if (!w.active || il != ct::Interlude::None) {
+        out.put(phase_word(st, il, sweep));
+        if (sweep && pct >= 0 && il == ct::Interlude::None && (st == ct::State::Requesting || st == ct::State::Holding))
+            out.put_char(' ').put_u32(static_cast<uint32_t>(pct)).put_char('%');
+        return;
+    }
+    out.put(K2_P("Walk ")).put_u32(w.n).put_char('/').put_u32(ct::kStepWalkCount);
 }
 
 }  // namespace k2::runview

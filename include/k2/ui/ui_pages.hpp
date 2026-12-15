@@ -397,6 +397,9 @@ public:
     bool scp_sweep_on() const { return options_.scp_sweep; }
     void set_scp_sweep(bool on) { options_.scp_sweep = on; }
     charger_test::Level level() const { return options_.level; }
+    // Settings > Sweep step: the deep sweeps' step. The draft keeps it (no other row changes it); the sweep rows' point counts follow it.
+    ctsweep::Depth sweep_depth() const { return options_.sweep_depth; }
+    void set_sweep_depth(ctsweep::Depth d) { options_.sweep_depth = d; invalidate_confirmation(); }
     void set_level(charger_test::Level l, bool remote = false);   // with_level: the level and both deep sweeps; a START armed on the old plan is disarmed
     // Settings > Huawei/Samsung tests changed (or first read): the draft drops FCP, SCP and AFC, or takes them back when it was the default.
     void sync_legacy();
@@ -570,7 +573,8 @@ private:
     // The draft starts at Medium (no deep sweeps); boot applies the stored Settings > Test level (Ui::charger_test_set_level),
     // Review's Level row and the remote (Cmd 0x5B) change it, and Deep turns both deep sweeps on (with_level). The Tests list
     // lines and the remote knob (charger-sweep, Cmd 0x0F) still toggle each sweep on its own after that.
-    charger_test::Options options_;
+    // The depth starts at 200 mV (the Options struct keeps Step100 = 0, what a journal without the field ran); boot applies the stored one.
+    charger_test::Options options_ = [] { charger_test::Options o; o.sweep_depth = ctsweep::Depth::Step200; return o; }();
     uint32_t run_extra_ K2_BSS_INIT(0);          // hidden-unit algorithm bits the run in flight was planned with (not in the draft; the journal header keeps them)
     bool legacy_hidden_seen_ K2_BSS_INIT(false);   // what sync_legacy() last applied to the draft (the draft starts as shown)
     bool remote_level_ K2_BSS_INIT(false);         // remote Cmd::ChargerLevel override: serves one run, then restores uiprefs::stored().ct_level
@@ -779,7 +783,7 @@ private:
     [[gnu::noinline]] bool paint_window(int32_t vbus, PaintSlice &bg, bool &out);
     [[gnu::noinline]] void paint_chip(PaintSlice &bg);
     uint8_t chip_text(StrBufBase &out);    // the step under test as the unit row named it, or the stage (handshake, interlude); its kit::OfferKind
-    void unit_row(int index, kit::ResultRowSpec &);   // Running's cells: the unit's lines
+    void unit_row(int index, kit::ResultRowSpec &);   // Running's cells: the unit's lines, a walk's six levels
     void list_row(int, bool, kit::RowSpec&);   // row_fn's body (fills the page's shared text buffers, consumed at once)
     void grid_row(int, kit::ResultRowSpec&);
     // Build the grid's layout and lines into layout_ / lines_. Results: once per entry of the stage, from the stored run and
@@ -831,10 +835,11 @@ private:
     GridRowBuf grid_buf_{};                // the verdict grid's cells: volts, current, and unit label
     uint8_t bar_key_ = 0;                  // the top bar drawn for this stage + 1 (0 = not drawn)
     bool laid_ = false;                   // the stage's static part is on screen
-    // Running's ladder (kit::Ladder) and what chose its scale: the row it zooms on.
+    // Running's ladder (kit::Ladder) and what chose its scale: the row it zooms on, and a walk's measured base it was checked against.
     kit::Ladder ladder_;
     int16_t rule_from_ = -1;   // Running's column rule to paint again from this row (a toast's erase), -1 = intact
     uint32_t lad_key_ = 0;
+    int32_t lad_base_ = -1;
     uint32_t window_ms_ = 0;               // when the window line last repainted in flight
     bool window_due_ = true;               // latch it again on the next tick whatever the clock (a new step, a new phase)
     bool window_paint_ = true;             // paint the latched line (a relaid stage, a refused paint)
@@ -842,7 +847,8 @@ private:
     uint8_t run_state_ = 0xFF;             // the runner state the window line was last due for
     const char *hs_ = nullptr;             // Running: the handshake the unit row names (announce), until the window is over
     int unit_line_ = 0;                    // Running: the grid line of the unit under test
-    uint8_t unit_first_ = 0, unit_n_ = 0;  // Running: the unit's lines in the cells grid
+    uint8_t unit_first_ = 0, unit_n_ = 0;  // Running: the unit's lines in the cells grid (a walk: kWalkRows rows of its own)
+    bool walk_cells_ = false;
 };
 
 // The Home protocol row's source: the one derive_proto call site. Home paints from it on every live frame, and the
@@ -1408,9 +1414,9 @@ class CtSettingsPage final : public PageBase {
 public:
     // SpecAfter ("Then PD Spec") only with PD Spec built in; it acts only while Test level is Deep (else dim, "Deep only").
 #if K2_PDSPEC
-    enum class Row : uint8_t { Level, SpecAfter, Units, Wake, Count };
+    enum class Row : uint8_t { Level, Sweep, SpecAfter, Units, Wake, Count };
 #else
-    enum class Row : uint8_t { Level, Units, Wake, Count };
+    enum class Row : uint8_t { Level, Sweep, Units, Wake, Count };
 #endif
     static constexpr int kRows = static_cast<int>(Row::Count);
     explicit CtSettingsPage(UiContext &c) : PageBase(c, Page::Count, rail::kCtSetup, Icon::Bolt) {}
@@ -1435,10 +1441,11 @@ private:
     int value_count() const;
     void step(int dir);                   // one -/+ step, applied at once (RAM only)
     void commit();                        // closes the editor; one flash write when the value changed
-    void sync_stored();                   // re-reads the stored level after a remote write
+    void sync_stored();                   // re-reads the stored level and sweep step after a remote write
     int sel_ = 0;
     bool editing_ = false;
     uint8_t level_ = 0;                   // Test level: the stored default (uiprefs::Prefs::ct_level)
+    uint8_t depth_ = 1;                   // Sweep step: the stored one (uiprefs::Prefs::sweep_depth)
     uint8_t epoch_ = 0;                   // settings::remote_epoch when those were read
     uint32_t help_sig_[kit::kHelpSlots] = {};   // the help window's slots on screen (0: paint it)
     void forget_help() { for (uint32_t &s : help_sig_) s = 0; }

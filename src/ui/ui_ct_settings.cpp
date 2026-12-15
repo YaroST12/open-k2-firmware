@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Charger test settings (CtSettingsPage, k2/ui/ui_pages.hpp): one-line rows (Test level, Then PD Spec when PD Spec is
+// Charger test settings (CtSettingsPage, k2/ui/ui_pages.hpp): one-line rows (Test level, Sweep step, Then PD Spec when PD Spec is
 // built, Huawei/Samsung, Wake port) over the kit help window. Opened from the K2
 // page's Charger test row and from the charger test's Tests > Settings; Back pops to whichever opened it.
 #include "k2/ui/ui_pages.hpp"
@@ -25,13 +25,16 @@ namespace ct = charger_test;
 // The -/+ order (the stored numbers run in another order): small to large, coarse to fine.
 constexpr uint8_t kLevelOrder[ct::kLevelCount] = {static_cast<uint8_t>(ct::Level::Light), static_cast<uint8_t>(ct::Level::Medium),
                                                   static_cast<uint8_t>(ct::Level::Deep)};
+constexpr uint8_t kDepthOrder[ctsweep::kDepthCount] = {
+    static_cast<uint8_t>(ctsweep::Depth::Step200), static_cast<uint8_t>(ctsweep::Depth::Step100), static_cast<uint8_t>(ctsweep::Depth::Phone),
+    static_cast<uint8_t>(ctsweep::Depth::Step20)};
 int order_of(const uint8_t *order, int n, uint8_t v) {
     for (int i = 0; i < n; i++)
         if (order[i] == v) return i;
     return -1;
 }
 
-constexpr const char *kNames[CtSettingsPage::kRows] = {K2_P("Test level"),
+constexpr const char *kNames[CtSettingsPage::kRows] = {K2_P("Test level"), K2_P("Sweep step"),
 #if K2_PDSPEC
                                                        K2_P("Then PD Spec"),
 #endif
@@ -42,12 +45,19 @@ constexpr const char *kLevelWords[ct::kLevelCount] = {K2_P("Light"), K2_P("Mediu
 constexpr const char *kOnOff[2] = {"Off", "On"};
 
 // What the shown value does, checked against the code: charger_test.hpp with_level (Light keeps VBUS at 5 V, Deep adds the
-// PPS / AVS deep sweeps over every APDO), the legacy families the switch hides, fusb302 set_idle_wake.
+// PPS / AVS deep sweeps over every APDO), sweep.hpp Depth and kWinMv, the legacy families the switch hides, fusb302 set_idle_wake.
 struct Text { const char *l[kit::kHelpLines]; uint8_t n; };
 constexpr Text kLevelHelp[ct::kLevelCount] = {   // kLevelOrder
     {{K2_P("Reads what the charger"), K2_P("offers. VBUS stays at 5V.")}, 2},
     {{K2_P("Asks for each advertised"), K2_P("voltage once and checks it.")}, 2},
     {{K2_P("Runs Medium, then sweeps"), K2_P("PPS/AVS over every APDO."), K2_P("Takes longest. Keep the port"), K2_P("free of any load.")}, 4},
+};
+constexpr Text kDepthHelp[ctsweep::kDepthCount] = {   // kDepthOrder
+    {{K2_P("Deep sweeps step 200mV."), K2_P("This is the fastest sweep.")}, 2},
+    {{K2_P("Deep sweeps step 100mV on"), K2_P("PPS and AVS.")}, 2},
+    {{K2_P("Steps 100mV, 20mV on PPS in"), K2_P("6.8-11V and 12.5-19V, where"), K2_P("phones fast-charge. One run"),
+      K2_P("per window, on the best APDO.")}, 4},
+    {{K2_P("Steps 20mV on PPS, 100mV on"), K2_P("AVS. It is the slowest and"), K2_P("finds small tracking breaks.")}, 3},
 };
 constexpr Text kUnitsHelp[2] = {
     {{K2_P("The test leaves out AFC,"), K2_P("FCP and SCP.")}, 2},
@@ -66,6 +76,8 @@ constexpr Text kSpecHelp[2] = {
 };
 constexpr Text kSpecDeepOnly[1] = {{{K2_P("Runs PD Spec after a test."), K2_P("Set Test level to Deep"), K2_P("to use it.")}, 3}};
 #endif
+static_assert(ctsweep::kWinMv[0][0] == 6800 && ctsweep::kWinMv[0][1] == 11000 && ctsweep::kWinMv[1][0] == 12500 &&
+              ctsweep::kWinMv[1][1] == 19000, "the Phone help names the phone windows");
 
 template <std::size_t N>
 constexpr bool all_fit(const Text (&t)[N]) {
@@ -74,7 +86,7 @@ constexpr bool all_fit(const Text (&t)[N]) {
             if (!fits_px_p(kLabelAdv, x.l[i], kit::kHelpMaxPx)) return false;
     return true;
 }
-static_assert(all_fit(kLevelHelp) && all_fit(kUnitsHelp) && all_fit(kWakeHelp), "a help line is wider than the window");
+static_assert(all_fit(kLevelHelp) && all_fit(kDepthHelp) && all_fit(kUnitsHelp) && all_fit(kWakeHelp), "a help line is wider than the window");
 #if K2_PDSPEC
 static_assert(all_fit(kSpecHelp) && all_fit(kSpecDeepOnly), "a help line is wider than the window");
 // Then PD Spec's head and row carry the 9-cell "Deep only": the head "Then PD Spec: Deep only", the row's name beside it unboxed
@@ -92,7 +104,7 @@ static_assert(all_fit_p(kNames, kSmallAdvPx, kit::kTailX - (6 * 8 + kit::kEditPa
 // Rows, then the help window, inside the body (the landscape map squeezes the same logical layout).
 static_assert(CtSettingsPage::kHelpY + kit::kHelpH <= kFooterY, "the help window fits the body");
 
-constexpr bool is_value(Row r) { return r == Row::Level; }
+constexpr bool is_value(Row r) { return r == Row::Level || r == Row::Sweep; }
 #if K2_PDSPEC
 constexpr bool is_spec(Row r) { return r == Row::SpecAfter; }
 #else
@@ -109,6 +121,7 @@ void CtSettingsPage::enter() {
     sel_ = 0;
     const auto stored = uiprefs::stored();
     level_ = stored.ct_level;
+    depth_ = stored.sweep_depth;
     epoch_ = settings::remote_epoch;
     forget_help();
 }
@@ -122,6 +135,7 @@ void CtSettingsPage::sync_stored() {
     if (epoch_ == settings::remote_epoch) return;   // the remote wrote a setting: take the stored copies again
     const auto stored = uiprefs::stored();
     level_ = stored.ct_level;
+    depth_ = stored.sweep_depth;
     epoch_ = settings::remote_epoch;
 }
 
@@ -136,12 +150,13 @@ void CtSettingsPage::draw_static() {
 bool CtSettingsPage::deep() const { return level_ == static_cast<uint8_t>(ct::Level::Deep); }
 
 int CtSettingsPage::value_count() const {
-    return row() == Row::Level ? ct::kLevelCount : 2;
+    return row() == Row::Level ? ct::kLevelCount : row() == Row::Sweep ? static_cast<int>(ctsweep::kDepthCount) : 2;
 }
 
 int CtSettingsPage::value_index() const {
     switch (row()) {
     case Row::Level: return order_of(kLevelOrder, ct::kLevelCount, level_);
+    case Row::Sweep: return order_of(kDepthOrder, ctsweep::kDepthCount, depth_);
 #if K2_PDSPEC
     case Row::SpecAfter: return uiprefs::stored().spec_after ? 1 : 0;
 #endif
@@ -159,6 +174,12 @@ CtSettingsPage::Help CtSettingsPage::help() const {
         const int k = i < 0 ? 1 : i;
         value = kLevelWords[k];
         t = &kLevelHelp[k];
+        break;
+    }
+    case Row::Sweep: {   // a stray depth reads as 200 mV, the default
+        const int k = i < 0 ? 0 : i;
+        value = ctsweep::depth_name(static_cast<ctsweep::Depth>(kDepthOrder[k]));
+        t = &kDepthHelp[k];
         break;
     }
 #if K2_PDSPEC
@@ -200,14 +221,20 @@ void CtSettingsPage::update(uint32_t) {
 
 void CtSettingsPage::step(int dir) {
     const int i = kit::edit_step(value_index(), value_count(), dir);
-    level_ = kLevelOrder[i];   // the one value row
-    if (!ctx_.ui->charger_test_busy()) ctx_.ui->charger_test_set_level(level_);
+    if (row() == Row::Level) {
+        level_ = kLevelOrder[i];
+        if (!ctx_.ui->charger_test_busy()) ctx_.ui->charger_test_set_level(level_);
+    } else {
+        depth_ = kDepthOrder[i];
+        if (!ctx_.ui->charger_test_busy()) ctx_.ui->charger_test_set_sweep_depth(depth_);
+    }
 }
 
 void CtSettingsPage::commit() {
     editing_ = false;
     uiprefs::Prefs p = uiprefs::stored();
     if (row() == Row::Level) p.ct_level = level_;
+    else if (row() == Row::Sweep) p.sweep_depth = depth_;
     store_prefs(p);
 }
 
