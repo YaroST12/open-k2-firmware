@@ -330,7 +330,7 @@ Steps of the wizard:
 5. **Running** (see the picture in the [README](../README.md#charger-test)): a run strip on top (steps done / total, pass, fail and skip counts, the clock) with the progress bar under it. Then the rows Step (for example `AVS 9-15V`), Phase, VBUS in large digits, Window (`min - set - max`) with a one-line bar (the pass band, the ticks and the VBUS needle) and Error, and the unit's cells. On a PPS or AVS sweep row the bar zooms on the set point and VBUS shows to the mV. BACK reads **Stop**: it stops the run; a BACK hold cancels too. When it ends or stops, the K2 returns to 5 V and checks it.
 
 6. **Results**: Running's run strip and a grid.
-   - Strip: steps done / total, then the pass, fail and skip counts; cautions count with the fails (an amber mark when nothing failed).
+   - Strip: steps done / total, then the pass, caution (amber, only when a step is a caution), fail and skip counts.
    - A summary strip sits above a grid of units: PD first, then QC, UFCS and the vendor modes, the "No reply" and "Skipped" rows last.
    - If the PD handover failed or rebooted the K2, the summary strip reads "Handover fault" or "Rebooted in the handover" in red.
    - Facts about the charger (QC label, vendor, SCP cap) are not on the screen. The shell and the web report keep them.

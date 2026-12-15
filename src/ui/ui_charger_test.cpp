@@ -3221,10 +3221,10 @@ void ChargerTestPage::paint_running(uint32_t now) {
     // 2. the run strip: done/total, the pass / fail / skip counters, the clock; the progress bar under it
     const auto work = result_layout::run_progress(steps);
     const Counts all = counts(r);
-    const unsigned n[3] = {all.pass, all.fail + all.caution, all.skip_cells()};
+    const unsigned n[runview::kStripSlots] = {all.pass, all.caution, all.fail, all.skip_cells()};
     const uint32_t secs = (now - s_.run_t0_) / 1000;
     const runview::Strip sl = runview::strip_layout(work.done, work.total, n, c.w);
-    const runbody::StripIn si{work.done, work.total, {n[0], n[1], n[2]}, !all.fail && all.caution ? kit::Verdict::Partial : kit::Verdict::Fail};
+    const runbody::StripIn si{work.done, work.total, {n[0], n[1], n[2], n[3]}, kit::Verdict::Partial};
     const uint32_t ssig = runbody::strip_sig(si, sl);
     StrBuf<16> t;
     if (ssig != cell_sig_[0] && bg.admit(runbody::kStripPx)) {
@@ -3404,9 +3404,9 @@ void ChargerTestPage::paint_results() {
     // The run strip as Running drew it (done/total, the pass / fail / skip counters), with no clock
     {
         const auto work = result_layout::run_progress(s_.runner_.steps());
-        const unsigned n[3] = {all.pass, all.fail + all.caution, all.skip_cells()};
+        const unsigned n[runview::kStripSlots] = {all.pass, all.caution, all.fail, all.skip_cells()};
         const runview::Strip sl = runview::strip_layout(work.done, work.total, n, c.w, false);
-        const runbody::StripIn si{work.done, work.total, {n[0], n[1], n[2]}, !all.fail && all.caution ? kit::Verdict::Partial : kit::Verdict::Fail};
+        const runbody::StripIn si{work.done, work.total, {n[0], n[1], n[2], n[3]}, kit::Verdict::Partial};
         if (const uint32_t ssig = runbody::strip_sig(si, sl); ssig != cell_sig_[0] && bg.admit(runbody::kStripPx)) {
             cell_sig_[0] = ssig;
             runbody::paint_strip(c, runlay::kStripY, si, sl);

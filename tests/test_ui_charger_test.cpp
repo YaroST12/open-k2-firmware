@@ -1653,8 +1653,8 @@ static void test_level_shows_on_review() {
     ui.charger_test_set_level(uint8_t(ct::Level::Medium)); settle(ui);
     CHECK_EQ(ui.charger_test_view().preview.runnable, medium);
 }
-// Results keeps Running's run strip with no clock: done/total, then pass / fail (cautions included, amber when only cautions failed)
-// / skip (no never-offered step, no Light listing), each count where strip_layout puts it, dim at 0.
+// Results keeps Running's run strip with no clock: done/total, then pass / caution (amber, only when any) / fail / skip (no
+// never-offered step, no Light listing), each count where strip_layout puts it, dim at 0.
 static void check_results_strip(Ui& ui) {
     const auto& r = ui.charger_test_results();
     unsigned pass = 0, fail = 0, caution = 0, skip = 0;
@@ -1664,16 +1664,18 @@ static void check_results_strip(Ui& ui) {
         skip += s.verdict == ct::Verdict::Skip && !result_layout::never_offered(s) && !result_layout::noted(s);
     }
     const auto work = result_layout::run_progress(r.steps());
-    const unsigned n[3] = {pass, fail + caution, skip};
+    const unsigned n[4] = {pass, caution, fail, skip};
     const auto sl = runview::strip_layout(work.done, work.total, n, kContent0.w, false);
+    CHECK_EQ(int(sl.glyph_x[1] >= 0), int(caution > 0));
     StrBuf<16> t;
     t.put_u32(work.done).put_char('/').put_u32(work.total);
-    check_text_at(kSmall, runlay::kStripY, t.view(), kText, kBg, runlay::kMargin);
-    const uint16_t inks[3] = {kOk, !fail && caution ? kCaution : kError, kDim};
+    check_text_at(sl.tier == 3 ? kLabelFont : kSmall, runlay::kStripY + (sl.tier == 3 ? 3 : 0), t.view(), kText, kBg, runlay::kMargin);
+    static constexpr uint16_t kInks[4] = {kOk, kCaution, kError, kDim};
     const Font& f = sl.tier ? kLabelFont : kSmall;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
+        if (sl.glyph_x[i] < 0) continue;
         t.clear(); t.put_u32(n[i]);
-        check_text_at(f, runlay::kStripY + (sl.tier ? 3 : 0), t.view(), n[i] ? inks[i] : kDim, kBg, sl.num_x[i]);
+        check_text_at(f, runlay::kStripY + (sl.tier ? 3 : 0), t.view(), n[i] ? kInks[i] : kDim, kBg, sl.num_x[i]);
     }
 }
 static void test_results_strip_is_runnings() {
@@ -1693,8 +1695,8 @@ static void test_results_strip_is_runnings() {
         // strip_layout puts them (a count of 0 dim). The run had no pass and no fail: "0" "0" "4", all dim.
         check_results_strip(ui);
         const auto work = result_layout::run_progress(ui.charger_test_results().steps());
-        const unsigned n[3] = {0, 0, 4};
-        check_text_at(kSmall, runlay::kStripY, "4", kDim, kBg, runview::strip_layout(work.done, work.total, n, kContent0.w, false).num_x[2]);
+        const unsigned n[4] = {0, 0, 0, 4};
+        check_text_at(kSmall, runlay::kStripY, "4", kDim, kBg, runview::strip_layout(work.done, work.total, n, kContent0.w, false).num_x[3]);
         no_operations();
         ct::legacy_tune_reset();
     }
@@ -2504,7 +2506,7 @@ static void test_a_voltage_fold_reads_as_a_caution() {
         CHECK_EQ(amber_chip_sweep_gap() >= kit::kSweepGap, true);
         ui.set_rotation(0, t); calm();
     }
-    // The strip: the cautions count with the fails, amber when nothing failed.
+    // The strip: the cautions have their own amber count.
     (void)caution; (void)pass;
     check_results_strip(ui);
     // Steps of the PPS row: the footer counts that family's cautions, in the caution tone ("PPS: n pass, m caution").
@@ -2634,7 +2636,7 @@ static void test_a_transition_flag_reads_as_a_caution() {
     caution_scene("AVS", ct::Algorithm::SprAvs, ct::Reason::ProgCheck, 3, "avs_prog", "overshoot +1");
 }
 // A passing sweep that tracked worse than 100 mV is a caution as well (result_layout::deviates, user decision 2026-11-16): the header's
-// fail count (amber), the Steps footer and the focused row's note count it, and the chip is amber, never red, so "0 fail" never sits over a
+// caution count, the Steps footer and the focused row's note count it, and the chip is amber, never red, so "0 fail" never sits over a
 // red cell. The host stub tracks cleanly, so the run's summaries are set to a 250 mV error on the finished run, then the grid is rebuilt.
 static void test_a_sweep_off_by_more_than_100mv_reads_as_a_caution() {
     six_pdo_fixture();
@@ -2672,7 +2674,7 @@ static void test_a_sweep_off_by_more_than_100mv_reads_as_a_caution() {
     press(ui, Button::Ok); ui.tick(t += 100); calm();   // into the Steps and back: the Results grid is rebuilt
     press(ui, Button::Back); ui.tick(t += 100); calm();
     top(ui, t); calm();
-    check_results_strip(ui);   // the strip's fail count holds the deviating sweeps
+    check_results_strip(ui);   // the strip's caution count holds the deviating sweeps
     // The PPS row's steps page lists the range steps and the APDO's sweep, and counts its deviating sweep as a caution.
     const auto sw = pick_family(ui, "PPS");
     CHECK_EQ(sw.line >= 0, true);

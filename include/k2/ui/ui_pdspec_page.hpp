@@ -105,6 +105,7 @@ private:
     int res_sel_ = 0;                    // Results: the grid's row
     std::array<uint16_t, 3> tally_{};    // pass, fail, skip
     uint16_t tally_note_ = 0;            // unverified + caps notes
+    uint16_t res_done_ = 0;              // checks with a verdict (the Results strip's done of kRows)
     uint32_t res_secs_ = 0;              // Results: elapsed seconds
     uint32_t lad_key_ = 0;               // Running: the window bar's scale key
     specsec::ClaimSum claim_{};          // count(): the claim over the Caps cells

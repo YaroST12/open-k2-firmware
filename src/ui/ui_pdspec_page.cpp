@@ -246,12 +246,15 @@ unsigned PdSpecPage::fails_at(int i) const {
 void PdSpecPage::count() {
     tally_ = {};
     tally_note_ = 0;
+    res_done_ = 0;
     // The claim from the Caps cells, raised to R3.1 by any EPR check measured (spec_tool claim_of without an array of every cell).
     std::array<specsec::Cell, specsec::kToolCaps> caps{};
     bool epr = false;
     for (int i = 0; i < kRows; i++) {
         const specsec::Cell c = cell_at(i);
-        switch (c.verdict()) {
+        const sc::Verdict v = c.verdict();
+        res_done_ += v == sc::Verdict::Pass || v == sc::Verdict::Fail || v == sc::Verdict::Skip || v == sc::Verdict::Unverified;
+        switch (v) {
         case sc::Verdict::Pass:
             tally_[0]++;
             if (i < static_cast<int>(specsec::kToolCaps) && c.value != 0) tally_note_++;
@@ -769,20 +772,9 @@ void PdSpecPage::paint_results() {
     const Surface &c = ctx_.content;
     if (!laid_) {
         if (!ctx_.blank) gfx_fill(c, 0, kit::kBelowBar, c.w, static_cast<int16_t>(kFooterY - kit::kBelowBar), kBg);
-        const kit::Verdict kinds[4] = {kit::Verdict::Pass, kit::Verdict::Noted, kit::Verdict::Fail, kit::Verdict::Skip};
-        const unsigned n4[4] = {tally_[0], tally_note_, tally_[1], tally_[2]};
-        constexpr char kLetters4[4] = {'P', 'N', 'F', 'S'};
-        const uint16_t ink4[4] = {kOk, kCaution, kError, kDim};
-        const int cols = tally_note_ ? 4 : 3, pitch = c.w / cols;
-        for (int i = 0; i < cols; ++i) {
-            const int k = tally_note_ || i < 1 ? i : i + 1;
-            const int16_t x = static_cast<int16_t>(i * pitch);
-            if (i) gfx_fill(c, static_cast<int16_t>(x - 1), 0, 1, runlay::kResBandH, kRule);
-            kit::draw_verdict(c, static_cast<int16_t>(x + 2), 6, 12, 12, kinds[k], {}, kBg);
-            StrBuf<12> t;
-            t.put_u32(n4[k]).put_char(kLetters4[k]);
-            gfx_text(c, kSmall, static_cast<int16_t>(x + 16), 4, t.view(), n4[k] ? ink4[k] : kDim, kBg);
-        }
+        // the charger test's Results strip: done/total, then pass / noted (amber, when any) / fail / skip; no clock
+        const runbody::StripIn si{res_done_, unsigned(kRows), {tally_[0], tally_note_, tally_[1], tally_[2]}, kit::Verdict::Noted};
+        runbody::paint_strip(c, runlay::kStripY, si, runview::strip_layout(si.done, si.total, si.n, c.w, false));
         gfx_fill(c, 0, runlay::kResBandH, c.w, 1, kRule);
         gfx_fill(c, 0, runlay::kResRule2Y, c.w, 2, kRule);
         grid_.init(c, runlay::kResGridY, kFooterY, result_row_fn, this);

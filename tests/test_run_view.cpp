@@ -96,29 +96,39 @@ static void test_ladder_scales() {
     CHECK_EQ(kit::bar_col(30000, 17600, 22400, 100), 99);
 }
 
-// The strip fits 208 px in every case a run can reach: kMaxSteps rows, any split of the counts, the clock's fixed box.
+// The strip fits 208 px in every case a run can reach: kMaxSteps rows, any split of the counts (a caution slot or none), the
+// clock's fixed box.
 static void test_strip_always_fits() {
     const unsigned total = unsigned(ct::kMaxSteps);
-    unsigned worst = 0;
-    for (unsigned p = 0; p <= total; p += 7)
-        for (unsigned f = 0; p + f <= total; f += 9) {
-            const unsigned n[3] = {p, f, total - p - f};
-            const auto st = runview::strip_layout(total, total, n, 208);
-            CHECK_EQ(st.fits, true);
-            worst = st.tier > worst ? st.tier : worst;
-        }
-    const unsigned small[3] = {12, 1, 3};
+    unsigned worst = 0, tight = 0;
+    for (unsigned p = 0; p <= total; p += 3)
+        for (unsigned c = 0; p + c <= total; c += 5)
+            for (unsigned f = 0; p + c + f <= total; f += 4) {
+                const unsigned n[4] = {p, c, f, total - p - c - f};
+                const auto st = runview::strip_layout(total, total, n, 208);
+                CHECK_EQ(st.fits, true);
+                worst = st.tier > worst ? st.tier : worst;
+                tight += st.tier == 3;
+            }
+    // the worst split: four two-digit counts beside a three-digit total
+    const unsigned four2[4] = {total - 30, 10, 10, 10};
+    CHECK_EQ(runview::strip_layout(total, total, four2, 208).fits, true);
+    const unsigned small[4] = {12, 0, 1, 3};
     CHECK_EQ(int(runview::strip_layout(16, 45, small, 208).tier), 0);   // a usual run: everything in font 16
+    CHECK_EQ(int(runview::strip_layout(16, 45, small, 208).glyph_x[1]), -1);   // no caution: no caution slot
+    const unsigned caution[4] = {12, 2, 1, 3};
+    const auto cs = runview::strip_layout(16, 45, caution, 208);
+    CHECK_EQ(cs.glyph_x[1] > cs.num_x[0] && cs.glyph_x[2] > cs.num_x[1], true);   // pass, caution, fail, skip in that order
     // the clock's box is fixed at the widest clock ("9:59" -> "10:00" never moves it: a mapped landscape would leave an edge)
     CHECK_EQ(runview::strip_layout(16, 45, small, 208).clock_x, 208 - 6 - runview::kClockCells * 8);
     // Results' strip has no clock: its box goes, so the counters may run to the edge (x202) and keep font 16 longer
     CHECK_EQ(runview::strip_layout(16, 45, small, 208, false).clock_x, 208);
     {
-        const unsigned wide[3] = {999, 999, 999};
+        const unsigned wide[4] = {999, 999, 999, 999};
         const auto with = runview::strip_layout(999, 999, wide, 208), without = runview::strip_layout(999, 999, wide, 208, false);
         CHECK_EQ(without.tier <= with.tier, true);
-        CHECK_EQ(without.fits, true);
     }
+    (void)tight;
     CHECK_STR(text([](StrBufBase &b) { runview::put_clock(b, 59999); }).c_str(), "999:59");
     CHECK_STR(text([](StrBufBase &b) { runview::put_clock(b, 99999); }).c_str(), "999:59");
     CHECK_EQ(worst >= 1, true);

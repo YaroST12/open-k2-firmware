@@ -98,16 +98,16 @@ void put_clock(StrBufBase &out, uint32_t secs) {
     out.put_u32(secs % 60);
 }
 
-Strip strip_layout(unsigned done, unsigned total, const unsigned (&n)[3], int w, bool clock) {
-    const int lead = 6 + (digits(done) + 1 + digits(total)) * 8;
+Strip strip_layout(unsigned done, unsigned total, const unsigned (&n)[kStripSlots], int w, bool clock) {
     Strip st;
-    for (uint8_t tier = 0; tier < 3; ++tier) {
-        const int adv = tier ? 6 : 8, gap = tier ? 4 : 8, clock_adv = tier == 2 ? 6 : 8;
-        int x = lead + gap;
-        for (int i = 0; i < 3; ++i) {
+    for (uint8_t tier = 0; tier < 4; ++tier) {
+        const int adv = tier ? 6 : 8, gap = tier == 3 ? 3 : tier ? 4 : 8, glyph = tier == 3 ? 13 : 14, clock_adv = tier >= 2 ? 6 : 8;
+        int x = 6 + (digits(done) + 1 + digits(total)) * (tier == 3 ? 6 : 8) + gap;
+        for (int i = 0; i < kStripSlots; ++i) {
+            if (i == 1 && !n[1]) { st.glyph_x[i] = st.num_x[i] = -1; continue; }
             st.glyph_x[i] = static_cast<int16_t>(x);
-            st.num_x[i] = static_cast<int16_t>(x + 14);
-            x += 14 + digits(n[i]) * adv + gap;
+            st.num_x[i] = static_cast<int16_t>(x + glyph);
+            x += glyph + digits(n[i]) * adv + gap;
         }
         st.tier = tier;
         st.clock_x = static_cast<int16_t>(clock ? w - 6 - kClockCells * clock_adv : w);
