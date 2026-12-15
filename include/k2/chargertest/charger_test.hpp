@@ -145,8 +145,9 @@ enum class Reason : uint8_t {
                          // vSafe5V min for kOppoNoVbusMs: the source keeps its output off for that cable (a PD port). A skip, the family's rows with it
     Dips,                // user decision 2026-12-10: the deep sweep's output fell more than pd::kTrackDipMv below its base at one point and climbed
                          // back (pd::TrackScan::dipped, Summary::dip_mv). A CAUTION on the sweep row's Pass, never a fail; a fold that stands wins
-    CutNoReply           // coordinator 2026-12-10: a legacy row lost VBUS (a cut, cut_resolve) and its retry got no reply (never_answered; a silent VOOC
+    CutNoReply,          // coordinator 2026-12-10: a legacy row lost VBUS (a cut, cut_resolve) and its retry got no reply (never_answered; a silent VOOC
                          // family keeps "no answer"): a skip, the unit's rows with it. detail = the retry's engine word (as LinesOpen)
+    NoQc2Level           // user 2026-12-15: the QC3 sweep of a run whose QC2 rows passed nothing above 5 V (its top comes from QC2): a skip
 };
 // The vendors of the VOOC family and VIVO (OPPO, OnePlus, vivo; tools/vendors.csv). realme has no VID of its own on record.
 constexpr bool bbk_vid(uint16_t v) { return v == 0x22D9 || v == 0x2A70 || v == 0x2D95; }
@@ -1247,7 +1248,7 @@ private:
     pd::TrackScan sweep_scan_;
     ctsweep::Refiner sweep_ref_;
     ctsweep::Summary sweep_off_ K2_BSS_ZERO;   // extrema / out-of-band / pre-onset track error from off-grid 20 mV points
-    void qc3_sweep_top(const Input&, Step&);   // request(): the QC3 sweep's top from the run's QC2 passes
+    bool qc3_sweep_top(const Input&, Step&);   // request(): the QC3 sweep's top from the run's QC2 passes; true = QC2 ran, no level above 5 V
     void sweep_begin(const Step&, const Input&);   // request(): the point range from the row's PDO word, the row's record reset
     void sweep_ask(const Input&, const Step&, unsigned mv);   // the Request of one point (or step-back point) through the gate
     bool sweep_settled(const Input&) const;   // the point's early close: steady for kSweepSettleMs since PS_RDY

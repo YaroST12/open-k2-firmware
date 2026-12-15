@@ -65,9 +65,9 @@ const char* name(Reason r) {
         K2_P("HID-cable loop: 5V lock"), K2_P("advertised"), K2_P("light run: not asked"), K2_P("port cuts without load"),
         K2_P("output folds back"), K2_P("Xiaomi chain"), K2_P("transition check"), K2_P("D+/D- open: flip or data cable"),   // flipping fixes a one-sided plug, a data cable fixes a charge-only one; 30 = the toast pill's cells
         K2_P("VID not OPPO/OnePlus/vivo"), K2_P("no VBUS with OPPO cable"), K2_P("output dips"),
-        K2_P("VBUS lost, no handshake")
+        K2_P("VBUS lost, no handshake"), K2_P("no QC2 level")
     };
-    static_assert(std::size(names) == unsigned(Reason::CutNoReply) + 1);
+    static_assert(std::size(names) == unsigned(Reason::NoQc2Level) + 1);
     return names[static_cast<unsigned>(r)];
 }
 const char* refusal_words(Reason r) {
@@ -707,13 +707,14 @@ struct PlanCtx {
 // A legacy deep sweep row (QC3, UFCS; part C, Deep only): from lo up to min(top, cap) in the unit's own session, its range in Step::pdo
 // (scp_sweep_word), the points by its kind's plan, asking `ma` (no load). An empty range is a skip with the limit's reason; lo = 0 a
 // placeholder (the adapter's limits not read yet: the unit's replan fills it in, or it skips at its turn).
-// The QC3 sweep's top (user 2026-12-15): the highest QC2 (Class A) level that passed earlier in the same run, capped at the
-// monitor; kQc3SweepTopMv, planned, stays when QC2 did not run or passed nothing.
+// The QC3 sweep's top (user 2026-12-15): the highest QC2 level that passed earlier in the same run (a Class B 20 V pass too), capped at the
+// monitor. QC2 rows that passed nothing above 5 V give 5000 (the sweep skips, Reason::NoQc2Level); no QC2 row gives 0 (kQc3SweepTopMv stays).
 [[gnu::noinline]] unsigned qc3_top_from(std::span<const Step> done) {
     unsigned top = 0;
     for (const auto& x : done)
-        if (x.algorithm == Algorithm::Qc2 && x.verdict == Verdict::Pass) top = std::max<unsigned>(top, x.mv);
-    return top;
+        if (x.algorithm == Algorithm::Qc2 || x.algorithm == Algorithm::Qc2ClassB)
+            top = std::max<unsigned>(top, x.verdict == Verdict::Pass ? std::max<unsigned>(x.mv, 5000u) : 5000u);
+    return top;   // 0 = QC2 not in the run
 }
 [[gnu::noinline]] void plan_fc_sweep(PlanCtx& ctx, Step s, unsigned lo, unsigned top, unsigned cap, unsigned ma) {
     s.detail = kDetailSweep; s.continuous = true; s.verdict = Verdict::Pending; s.reason = Reason::None; s.ma = uint16_t(ma); s.pdo = 0;
@@ -1595,16 +1596,16 @@ void Runner::request(const Input& in) {
         mi_latch(in); return;
     }
     cut_start_ms_ = cut_back_ms_ = 0; row_hi_ = 0;   // the cut clocks of a row start with its request (track_cut)
-    if (is_qc3_sweep(s) && s.pdo) qc3_sweep_top(in, s);
+    const bool no_qc2 = is_qc3_sweep(s) && s.pdo && qc3_sweep_top(in, s);
     const auto limit = limit_reason(s.mv, in, s.algorithm);
     // A PD row above 5 A (a 6.25 A APDO's full-current row, a Xiaomi 6 A mode) needs a cable vouched for above 5 A.
     const bool over5 = s.group == Group::Pd && s.ma > 5000 && over5_cable_ma(in) <= 5000;
     // Light: the backstop behind the planner. Whatever a replan left in the plan, no PD Request goes out and a legacy row asks at 5 V only.
     const bool light = opts_.level == Level::Light && (s.group == Group::Pd || s.mv != 5000);
     const bool blind = is_fc_sweep(s) && !s.pdo;   // a legacy sweep's placeholder: the adapter's limits were never read, nothing to sweep
-    if (light || blind || limit != Reason::None || over5 || ((s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) && !epr_cable(in))) {
+    if (light || blind || no_qc2 || limit != Reason::None || over5 || ((s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) && !epr_cable(in))) {
         s.verdict = Verdict::Skip;
-        s.reason = light ? (s.group == Group::Pd ? Reason::Advertised : Reason::LightLevel) : blind ? Reason::NoOffer :
+        s.reason = light ? (s.group == Group::Pd ? Reason::Advertised : Reason::LightLevel) : blind ? Reason::NoOffer : no_qc2 ? Reason::NoQc2Level :
                    limit == Reason::None ? Reason::CableLimit : limit;
         s.detail = is_fc_sweep(s) ? kDetailSweep :
                    s.reason == Reason::OverCap && (s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) ? monitor_detail(in.cap_mv) : uint8_t(0);
@@ -2139,11 +2140,13 @@ void Runner::sweep_ask(const Input& in, const Step& s, unsigned mv) {
     if (err == pd::Err::Busy) busy_retry_at_ = in.now + 200;
     else if (err != pd::Err::Ok) finish(in, Verdict::Fail, Reason::Request, 128 + static_cast<uint8_t>(err));
 }
-void Runner::qc3_sweep_top(const Input& in, Step& s) {
+bool Runner::qc3_sweep_top(const Input& in, Step& s) {
     const unsigned top = qc3_top_from(std::span<const Step>(steps_.data(), index_));
-    if (!top) return;
+    if (!top) return false;
+    if (top <= 5000) return true;
     const auto r = ctsweep::point_range(s.pdo & 0xFFFFu, top, in.cap_mv);
     if (!r.empty()) s.pdo = scp_sweep_word(r.lo, r.hi);
+    return false;
 }
 bool Runner::sweep_settled(const Input& in) const {
     return in.now - stable_ms_ >= kSweepSettleMs && walk_steady_.tail_steady(in.now, kSweepSettleMs);

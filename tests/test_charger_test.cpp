@@ -9503,6 +9503,51 @@ static void test_deep_sweeps_go_up_only() {
     }
 }
 // The QC3 sweep's top is the highest QC2 level that passed in the same run (user 2026-12-15); without QC2 it is kQc3SweepTopMv.
+// A QC2 Class B 20 V pass counts too (user 2026-12-15, Q3 = b): the QC3 sweep runs 3.6-20 V.
+static void test_qc3_sweep_tops_at_the_qc2_class_b_pass() {
+    Fake f; f.caps = {};
+    ct::Runner r(f);
+    const auto o = ct::with_level(with_units(ct::bit(A::Qc2) | ct::bit(A::Qc2ClassB) | ct::bit(A::Qc3), {ct::Unit::Qc2, ct::Unit::Qc3}), ct::Level::Deep);
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    if (rows_where(r, ct::is_qc3_sweep).empty()) return;
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 900000), true);
+    bool b20 = false;
+    for (const auto& s : r.steps()) b20 |= s.algorithm == A::Qc2ClassB && s.mv == 20000 && s.verdict == ct::Verdict::Pass;
+    CHECK_EQ(b20, true);
+    const auto sw = rows_where(r, ct::is_qc3_sweep);
+    CHECK_EQ(sw[0].pdo, (20000u << 16) | ct::kQc3SweepLoMv);
+    const auto pts = sweep_points(f, fc::Proto::Qc3, int(ct::kQc3SweepLoMv), 20000);
+    CHECK_EQ(pts.empty(), false);
+    if (!pts.empty()) CHECK_EQ(pts.back(), 20000);
+    std::printf("[qc3-top] class B: %zu points, top %d\n", pts.size(), pts.empty() ? 0 : pts.back());
+    card_steps_keep(r);
+}
+// QC2 ran and passed nothing above 5 V (user 2026-12-15, Q4): the QC3 sweep skips as "no QC2 level", nothing swept.
+static void test_qc3_sweep_skips_without_a_qc2_level() {
+    Fake f; f.caps = {}; f.qc2_refuse_above = 5000;
+    ct::Runner r(f);
+    const auto o = ct::with_level(with_units(ct::bit(A::Qc2) | ct::bit(A::Qc2ClassB) | ct::bit(A::Qc3), {ct::Unit::Qc2, ct::Unit::Qc3}), ct::Level::Deep);
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    if (rows_where(r, ct::is_qc3_sweep).empty()) return;
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 900000), true);
+    const auto sw = rows_where(r, ct::is_qc3_sweep);
+    CHECK_EQ(sw[0].verdict, ct::Verdict::Skip);
+    CHECK_EQ(sw[0].reason, ct::Reason::NoQc2Level);
+    CHECK_STR(ct::name(ct::Reason::NoQc2Level), "no QC2 level");
+    CHECK_EQ(sweep_points(f, fc::Proto::Qc3, int(ct::kQc3SweepLoMv), int(ct::kQc3SweepTopMv)).size(), 0u);
+    for (const auto& s : r.steps()) if (s.algorithm == A::Qc3 && !ct::is_qc3_sweep(s)) CHECK_EQ(s.verdict, ct::Verdict::Pass);   // the QC3 levels still run
+    card_steps_keep(r);
+}
+// QC2 not in the run: the planned 12 V top stays.
+static void test_qc3_sweep_keeps_12v_without_qc2() {
+    Fake f; f.caps = {}; ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, ct::with_level(with_units(ct::bit(A::Qc3), {ct::Unit::Qc3}), ct::Level::Deep), f.in, true), ct::Reason::None);
+    if (rows_where(r, ct::is_qc3_sweep).empty()) return;
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 900000), true);
+    const auto sw = rows_where(r, ct::is_qc3_sweep);
+    CHECK_EQ(sw[0].verdict, ct::Verdict::Pass);
+    CHECK_EQ(sw[0].pdo, (ct::kQc3SweepTopMv << 16) | ct::kQc3SweepLoMv);
+}
 static void test_qc3_sweep_tops_at_the_qc2_pass() {
     Fake f; f.caps = {}; f.qc2_refuse_above = 9000;
     ct::Runner r(f);
@@ -10739,6 +10784,9 @@ int main() {
     test_switching_tail_is_not_repeated_after_a_reboot();
     test_qc3_sweep_is_a_deep_check();
     test_qc3_sweep_tops_at_the_qc2_pass();
+    test_qc3_sweep_tops_at_the_qc2_class_b_pass();
+    test_qc3_sweep_skips_without_a_qc2_level();
+    test_qc3_sweep_keeps_12v_without_qc2();
     test_deep_sweeps_go_up_only();
     test_deep_legacy_sweeps_add_one_row_each();
     test_worst_deep_plan_drops_on_purpose();
