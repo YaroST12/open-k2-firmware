@@ -1311,6 +1311,7 @@ private:
     void hero(int32_t milli, char unit, uint16_t col, int16_t y, bool show);
     void offer_text(StrBufBase &s) const;                   // the Offer row of the open stage
     static void row_fn(void *self, int index, bool focused, kit::RowSpec &out);   // the merged list
+    static void scan_row_fn(void *self, int index, bool focused, kit::RowSpec &out);   // a scan step's verdict row
 
     View view_ = View::None;
     bool fresh_ = false;                  // the view changed this update: lay its ground
@@ -1329,7 +1330,7 @@ private:
     SmallField<8> hero_, vbus_v_;
     kit::ProgressBar range_;              // Value: where the value sits in its range
     kit::ActionCell send_;                // Confirm: SEND, then CONFIRM with the draining bar
-    std::array<uint32_t, fc::kScanSteps> tile_sig_{};   // per scan row (verdict, tail) cache
+    StrBuf<12> scan_tail_;                // the scan row being built by scan_row_fn
     trig::Model &model_ = ctx_.keep.trigger;   // the draft survives leaving the page (cancel() keeps protocol and target)
     fctrig::Status st_{};
     bool scanning_ = false;

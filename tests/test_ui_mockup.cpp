@@ -993,6 +993,19 @@ int main() {
         g_stub.pm.current_ma = 1834; g_stub.trig_refusal = pd::TriggerRefusal::Inline;   // a sink behind the K2
         for (int n = 0; n < 8; ++n) tg.tick(tt += 100);
         render(tg, tt, "trigger_load");
+        // The FC scan: three steps done (one gave 9 V, one no reply, one skipped), the fourth running; then all seven done.
+        g_stub.trig_refusal = {}; g_stub.pm.current_ma = 0;
+        g_stub.fc_scan_res = {{fc::Proto::Fcp, fc::Outcome::Accepted, 9010}, {fc::Proto::Scp, fc::Outcome::Rejected, 0},
+                              {fc::Proto::Afc, fc::Outcome::Skipped, 0}};
+        g_stub.fc_scanning = true; g_stub.fc_scan_step = 3;
+        for (int n = 0; n < 4; ++n) tg.tick(tt += 100);
+        render(tg, tt, "trigger_scan_running");
+        for (std::size_t k = 3; k < fc::kScanSteps; ++k)
+            g_stub.fc_scan_res.push_back({fc::kScanOrder[k], k == 4 ? fc::Outcome::Accepted : fc::Outcome::Rejected, k == 4 ? 12030 : 0});
+        g_stub.fc_scanning = false;
+        for (int n = 0; n < 4; ++n) tg.tick(tt += 100);
+        render(tg, tt, "trigger_scan_done");
+        g_stub.fc_scan_res.clear();
     }
 
     printf("mockups dumped\n");
