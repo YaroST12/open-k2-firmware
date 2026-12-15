@@ -125,6 +125,9 @@ struct ListWarn {
 };
 // The maximum power of a normalised PDO word in mW (currents as normalised, so within 3 A); 0 for a variable PDO.
 std::uint32_t pdo_mw(std::uint32_t word);
+// True when `now` is `last` plus programmable PDOs only: every word of last's SPR part is in now's, in order, and every extra one is an APDO
+// (pattern extra-apdo-on-get-source-cap: the OnePlus 120W lists PPS 5-5.9V 3A more when asked on a held contract than at its attach).
+bool adds_apdos_only(const ListTag& last, const ListTag& now);
 // False when the lists are the same list (nothing to warn about).
 bool make_warn(const ListTag& last, const ListTag& now, ListWarn& w);
 // "45W now, 65W last time" (power changed), else "List differs from last"; the length. `cap` >= kWarnChars + 1.
