@@ -911,7 +911,7 @@ How a PD row is judged and how long it waits. All of it is host-tested; none of 
     `Env::amend`), not while they run.
   - Counting follows Capped: a caution is tallied in the `capped` column ("~" in the summary line, "C caution" in the steps
     footer), never in pass or fail, and the run verdict reads it as the partial band, not as a failure.
-  - Surfaces: results header (a fourth cell), steps row note "CAUTION: folds back", Detail band and footer, sweep-row footer,
+  - Surfaces: results strip (an amber caution count of its own), steps row note "CAUTION: folds back", Detail band and footer, sweep-row footer,
     card row "folds to 19.4V" and sheet "Caution" with a Note row (card format v10 packs `fold_dv` / `fold_from_dv` in the sweep
     word; a card caution is `fold_dv != 0` with no range failure), `tools/charger_summary.py`, `tools/web/k2proto.js` /
     `ctgrid.js` / `k2.html` and `docs/site/r/card.js`. Wire schema 1 maps `Folded` to a plain pass; schema 2 carries the reason.
@@ -974,11 +974,11 @@ How a PD row is judged and how long it waits. All of it is host-tested; none of 
 
 ## Results grid
 
-The Results stage (stage 6) is the kit `ResultGrid` under a counters band and a one-line summary strip.
-- Counters band (y 22..46): `N pass` in kOk, `N fail` in kError, `N skip` in kDim, each led by its verdict shape. The word drops
-  when the count does not fit 7 cells.
-- Summary strip (y 47..70): the best passing mode per family, or "No passing mode".
-- The grid starts at y 72: a 60 px label strip with the unit name and up to five verdict cells per row (flex-filled, 1 px gaps).
+The Results stage (stage 6) is the kit `ResultGrid` under Running's run strip and a one-line summary strip.
+- Run strip (y 3..20, rule at y 24): done / total, then the pass, fail and skip counts, each led by its verdict glyph; no clock.
+  A caution count of its own (amber glyph) sits between pass and fail when a step is a caution, on Running too.
+- Summary strip (y 29): the best passing mode per family, or "No passing mode".
+- The grid starts at y 50: a 60 px label strip with the unit name and up to five verdict cells per row (flex-filled, 1 px gaps).
   A row whose cells carry a current is 40 px (cells 24 px plus one bracket per run of equal current), a volt-only row 26 px, and a
   family's first row opens with a 2 px section rule. A unit that never ran spells the reason as its one cell. The focused unit
   lights its label strip.

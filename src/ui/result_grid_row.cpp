@@ -91,7 +91,7 @@ void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::Re
             }
         }
         if (tk.kind && !line_kind) {
-            StrBuf<14> w;   // no label strip (Running's column, the step chip): the cell wears the badge on its leading cells
+            StrBuf<14> w;   // no label strip (Running's cells, the Step row): the cell wears the badge on its leading cells
             w.put("    ").put(volts);
             static_assert(kit::kKindCells == 4);
             put_clip(buf.txt[n][0], w.view());

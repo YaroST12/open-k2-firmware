@@ -2042,170 +2042,52 @@ void test_unit_runs() {
 }
 
 namespace {
-// The Running ladder (portrait, no viewport): the bracket, the tick and the needle land on their rows; a needle move repaints
-// only the rows it left and entered; a small budget spreads the first paint over calls; a label one row from the next drops;
-// the same scale is no rescale, a new one is.
-void test_ladder() {
+// The Running window bar (portrait, no viewport): the band, its kOk ends, the tick and the needle land on their columns; nothing
+// repaints until the model or the needle's column moves; a budget below the bar waits; a new scale counts, the same one does not.
+void test_window_bar() {
     std::fill(std::begin(g_panel), std::end(g_panel), kBase);
-    constexpr kit::LadderGeom g{4, 34, 13, 2, 7, 14, 7, 14, 2, 0, 30, 3};
-    constexpr int16_t X = 0, Y = 28, Wd = 66, H = 210;
-    kit::Ladder lad;
-    lad.bind(kSurf, X, Y, Wd, H, g);
-    kit::LadderModel m;
-    m.lo_mv = 8000; m.hi_mv = 10000; m.band_lo = 8550; m.band_hi = 9450; m.n = 1; m.dec = 1; m.mv[0] = 9000; m.ink[0] = kFocus;
-    lad.set(m);
-    lad.needle(9300, kVolt);
-    int spent = 0, calls = 0;
-    while (lad.pending() && calls < 100) { spent += lad.paint(1500); ++calls; }
-    CHECK_COND(!lad.pending());
-    CHECK_COND(calls > 1);                                 // the whole box does not fit one 1500 px slice
-    CHECK_COND(spent >= Wd * H);
-    CHECK_EQ(lad.rescales(), 0u);
-    const int bx = X + g.scale_x + g.bracket_x + 1, tx = X + g.scale_x + g.tick_x, nx = X + g.scale_x + g.needle_x + 1;
-    int blo = -1, bhi = -1;
-    for (int y = Y; y < Y + H; ++y)
-        if (px(bx, y) == kOkT || px(bx, y) == kOk) { if (blo < 0) blo = y; bhi = y; }
-    CHECK_COND(blo >= 0);
-    CHECK_COND(std::abs(blo - (Y + kit::ladder_row(9450, 8000, 10000, H))) <= 1);
-    CHECK_COND(std::abs(bhi - (Y + kit::ladder_row(8550, 8000, 10000, H))) <= 1);
-    int tick = -1, needle = -1;
-    for (int y = Y; y < Y + H; ++y) {
-        if (tick < 0 && px(tx, y) == kFocus) tick = y;
-        if (needle < 0 && px(nx, y) == kVolt) needle = y;
-    }
-    CHECK_COND(std::abs(tick - (Y + kit::ladder_row(9000, 8000, 10000, H))) <= 1);
-    CHECK_COND(std::abs(needle - (Y + kit::ladder_row(9300, 8000, 10000, H))) <= 2);
-    CHECK_COND(ink_in(X + g.label_x, X + g.scale_x, Y, Y + H, kBg) > 0);   // the 9.0 label
-    // a needle move: only the old and the new needle rows change
-    const auto before = snap();
-    lad.needle(9100, kVolt);
-    const int px_move = lad.paint(1 << 20);
-    const auto after = snap();
-    int lo = 240, hi = -1;
-    for (int y = 0; y < 240; ++y)
-        for (int x = 0; x < 240; ++x)
-            if (before[y * 240 + x] != after[y * 240 + x]) { lo = std::min(lo, y); hi = std::max(hi, y); }
-    CHECK_COND(px_move > 0 && px_move <= 2 * (g.needle_h + 2) * (Wd - g.scale_x));
-    CHECK_COND(lo >= Y + kit::ladder_row(9300, 8000, 10000, H) - 3 && hi <= Y + kit::ladder_row(9100, 8000, 10000, H) + 3);
-    CHECK_EQ(lad.paint(1 << 20), 0);                  // nothing left to paint
-    // the same scale is no rescale; a new one is, and repaints the box
-    lad.set(m);
-    CHECK_EQ(lad.rescales(), 0u);
+    constexpr int16_t X = 6, Y = 125, Wd = 196, H = 8;
+    kit::WindowBar bar;
+    bar.bind(kSurf, X, Y, Wd, H);
+    kit::BarModel m;
+    m.lo_mv = 8000; m.hi_mv = 10000; m.band_lo = 8550; m.band_hi = 9450; m.n = 1; m.mv[0] = 9000; m.ink[0] = kFocus;
+    bar.set(m);
+    bar.needle(9300, kVolt);
+    CHECK_EQ(bar.paint(Wd * H - 1), 0);          // the whole bar or nothing
+    CHECK_COND(bar.pending());
+    CHECK_EQ(bar.paint(1 << 20), Wd * H);
+    CHECK_COND(!bar.pending());
+    CHECK_EQ(bar.paint(1 << 20), 0);             // nothing moved
+    const int row = Y + 1;
+    const auto col = [&](int mv) { return X + kit::bar_col(mv, m.lo_mv, m.hi_mv, Wd); };
+    CHECK_EQ(px(col(8550), row), kOk);
+    CHECK_EQ(px(col(9450), row), kOk);
+    CHECK_EQ(px(col(8800), row), kOkT);
+    CHECK_EQ(px(col(9000), row), kFocus);
+    CHECK_EQ(px(col(9300), row), kVolt);
+    CHECK_EQ(px(col(8100), Y + H / 2), kRule);   // the track outside the band
+    CHECK_EQ(px(col(8100), Y), kBg);
+    CHECK_EQ(px(X - 1, row), kBase);             // nothing left of the box
+    bar.needle(9301, kVolt);                      // the same column: no repaint
+    CHECK_EQ(bar.paint(1 << 20), 0);
+    bar.needle(9700, kError);                     // out of the window: red, and the old column is band again
+    CHECK_EQ(bar.paint(1 << 20), Wd * H);
+    CHECK_EQ(px(col(9700), row), kError);
+    CHECK_EQ(px(col(9300), row), kOkT);
+    CHECK_EQ(bar.rescales(), 0u);
+    bar.set(m);
+    CHECK_EQ(bar.rescales(), 0u);
     m.hi_mv = 11000;
-    lad.set(m);
-    CHECK_EQ(lad.rescales(), 1u);
-    CHECK_COND(lad.pending());
-    // a new zoom repaints only what differs from the old one (the panel still holds it), and lands on the same pixels as a whole
-    // repaint of the new scale
-    const int px_zoom = lad.paint(1 << 20);
-    const auto zoomed = snap();
-    CHECK_COND(px_zoom > 0 && px_zoom < Wd * H);
-    CHECK_COND(!lad.pending());
-    lad.invalidate();
-    CHECK_COND(lad.paint(1 << 20) >= Wd * H);
-    CHECK_COND(snap() == zoomed);
-    // two marks one row apart: the second label drops
-    kit::LadderModel two = m;
-    two.n = 2; two.mv[0] = 9000; two.mv[1] = 9005; two.ink[1] = kOk;
-    int16_t tops[kit::kLadderMarks];
-    kit::ladder_label_tops(two, H, g.tick_h, tops);
-    CHECK_COND(tops[0] >= 0 || tops[1] >= 0);
-    CHECK_COND(tops[0] < 0 || tops[1] < 0);
-    two.mv[1] = 10000;                                // far apart: both stay
-    kit::ladder_label_tops(two, H, g.tick_h, tops);
-    CHECK_COND(tops[0] >= 0 && tops[1] >= 0);
-    // the scale's ends are labelled at the axis' ends; a mark's label within a line of one drops (in both heights)
-    for (const int h : {int(H), int(H) * 208 / 240}) {
-        kit::LadderModel ends = m;   // 8.0 .. 11.0 V
-        ends.n = 3; ends.mv[0] = 8050; ends.mv[1] = 9500; ends.mv[2] = 10950;
-        kit::ladder_label_tops(ends, h, g.tick_h, tops);
-        CHECK_COND(tops[0] < 0 && tops[1] >= 0 && tops[2] < 0);
-        CHECK_EQ(kit::ladder_end_top(h, true), 0);
-        CHECK_EQ(kit::ladder_end_top(h, false), h - kLabelFont.height);
-    }
-    std::fill(std::begin(g_panel), std::end(g_panel), kBase);
-    lad.bind(kSurf, X, Y, Wd, H, g);
-    lad.set(m);
-    lad.paint(1 << 20);
-    CHECK_COND(ink_in(X + g.label_x, X + g.scale_x, Y, Y + kLabelFont.height, kBg) > 0);                 // "11.0" at the top
-    CHECK_COND(ink_in(X + g.label_x, X + g.scale_x, Y + H - kLabelFont.height, Y + H, kBg) > 0);         // " 8.0" at the bottom
-    // a mark moves and the budget covers its rows but not its label: the ladder is still pending, the label lands on the next call
-    CHECK_COND(!lad.pending());
-    kit::LadderModel moved = m;
-    moved.mv[0] = 10000;
-    lad.set(moved);
-    const int rows_px = lad.paint(200);               // 4 tick rows x 32 px; a label's erase or draw is 360 px
-    CHECK_COND(rows_px > 0 && rows_px <= 200);
-    CHECK_COND(lad.pending());
-    CHECK_COND(lad.paint(1 << 20) > 0);
-    CHECK_COND(!lad.pending());
-    CHECK_EQ(lad.paint(1 << 20), 0);
-    // the page's order on a new row: the new zoom, then the needle, painted in budget slices while the needle moves on. The zoom
-    // still diffs against what the panel holds (the needle does not throw that away) and lands on a whole repaint's pixels.
-    lad.needle(9100, kVolt);
-    lad.paint(1 << 20);
-    kit::LadderModel z = moved;
-    z.lo_mv = 9000; z.hi_mv = 12000; z.band_lo = 9975; z.band_hi = 11025; z.mv[0] = 10500;
-    lad.set(z);
-    lad.needle(9600, kVolt);
-    int zoom_px = lad.paint(1500);
-    for (int tick = 0; tick < 50 && lad.pending(); ++tick) {
-        lad.set(z);
-        lad.needle(9600 + 150 * (tick + 1), kVolt);
-        zoom_px += lad.paint(1500);
-    }
-    CHECK_COND(!lad.pending());
-    const auto rezoomed = snap();
-    lad.invalidate();
-    const int whole = lad.paint(1 << 20);
-    CHECK_COND(snap() == rezoomed);
-    CHECK_COND(zoom_px < whole / 2);
-}
-// Any order of models, needles and budget slices settles on the pixels of a whole repaint (the diff never trusts a row the
-// panel no longer shows as the snapshot has it).
-void test_ladder_settles_exact() {
-    std::fill(std::begin(g_panel), std::end(g_panel), kBase);
-    constexpr kit::LadderGeom g{4, 34, 13, 2, 7, 14, 7, 14, 2, 0, 30, 3};
-    kit::Ladder lad;
-    lad.bind(kSurf, 0, 28, 66, 210, g);
-    uint32_t seed = 12345;
-    const auto rnd = [&](int n) { seed = seed * 1103515245u + 12345u; return static_cast<int>((seed >> 16) % static_cast<uint32_t>(n)); };
-    kit::LadderModel m;
-    m.dec = 1;
-    for (int round = 0; round < 400; ++round) {
-        if (rnd(4) == 0) {   // a new scale, or the same one with a moved band and tick
-            const int lo = 4000 + 500 * rnd(20);
-            if (rnd(2)) { m.lo_mv = lo; m.hi_mv = lo + 1000 + 500 * rnd(6); }
-            const int span = m.hi_mv - m.lo_mv;
-            m.band_lo = m.lo_mv + rnd(span); m.band_hi = m.band_lo + rnd(span / 2);
-            m.n = rnd(3);
-            for (int k = 0; k < m.n; ++k) { m.mv[k] = static_cast<uint16_t>(m.lo_mv + rnd(span)); m.ink[k] = k ? kOk : kFocus; }
-        }
-        lad.set(m);
-        lad.needle(rnd(5) ? m.lo_mv + rnd(m.hi_mv - m.lo_mv + 1) : -1, rnd(3) ? kVolt : kError);
-        lad.paint(rnd(3) ? 100 + rnd(3000) : 1 << 20);
-        if (rnd(8) == 0) {   // settle and compare with a whole repaint
-            while (lad.pending()) lad.paint(1 << 20);
-            const auto inc = snap();
-            lad.invalidate();
-            lad.paint(1 << 20);
-            CHECK_EQ(changed_in(inc, snap(), 0, 240), 0);
-        }
-    }
-}
-// The box shrinks (portrait 210 rows to a landscape mapping's 182) with rows still dirty: the rows past the new height are no
-// longer the ladder's, so a full paint leaves nothing pending.
-void test_ladder_shrinks_with_dirty_rows() {
-    std::fill(std::begin(g_panel), std::end(g_panel), kBase);
-    constexpr kit::LadderGeom g{4, 34, 13, 2, 7, 14, 7, 14, 2, 0, 30, 3};
-    kit::Ladder lad;
-    lad.bind(kSurf, 0, 28, 66, 210, g);               // every row dirty, none painted
-    kit::LadderModel m;
-    m.lo_mv = 8000; m.hi_mv = 10000; m.n = 1; m.mv[0] = 9000; m.ink[0] = kFocus;
-    lad.set(m);
+    bar.set(m);
+    CHECK_EQ(bar.rescales(), 1u);
+    // out of the scale: clamped to the ends
+    CHECK_EQ(kit::bar_col(0, 8000, 10000, Wd), 0);
+    CHECK_EQ(kit::bar_col(20000, 8000, 10000, Wd), Wd - 1);
+    // landscape: the stretched bar paints whole
+    bar.invalidate();
     ContentViewport viewport({0, 16, 240, 208}, 208, 240);
-    CHECK_COND(lad.paint(1 << 20) > 0);
-    CHECK_COND(!lad.pending());
+    CHECK_COND(bar.paint(1 << 20) > 0);
+    CHECK_COND(!bar.pending());
 }
 } // namespace
 
@@ -2213,9 +2095,7 @@ int main() {
     test_edit_tail();
     test_edit_tail_clears_the_note();
     test_verdict_cell_kind_badge();
-    test_ladder();
-    test_ladder_shrinks_with_dirty_rows();
-    test_ladder_settles_exact();
+    test_window_bar();
     test_unit_runs();
     test_chip_tail_erase();
     test_leader_dots_native();

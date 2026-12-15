@@ -87,6 +87,7 @@ enum class Kind : uint8_t {
     Clip,   // our copy ran off its surface and gfx_text clipped it: a gate failure
     Data,   // external or user data (saved names, vendor strings, card titles): shortened by design, only counted
     Overlap,   // two text draws that both still show ink on the final frame overlap (tests/overlap_log.cpp): a gate failure
+    Glyph,     // a code point the font has no glyph for (it draws '?'): a gate failure; the trimmed font_24 relies on it
 };
 
 #ifdef K2_TRUNC_LOG
@@ -105,6 +106,9 @@ struct Pause {
 // owns each inked pixel on the panel and fails a draw whose ink was partly overpainted by another text draw. A draw fully repainted by a later one is dead and ignored,
 // as is a draw of the same field (same font and origin: a Field redrawing changed cells).
 void note_text(const Font *f, std::string_view text, int key_x, int key_y, int nx, int ny, int w, int h, int dir);
+// Every glyph looked up (find_glyph). K2_GLYPH_CENSUS=<file>: at exit, appends "<px> <code point>" per distinct pair, so a run
+// of the UI tests lists what each font size really draws (tools/gen_font.py's trimmed sets come from it).
+void glyph_seen(const Font &f, uint32_t cp, bool found);
 // field: non-zero inside a Field redraw (FieldScope); draws of one field never damage each other (it pads and diffs its own cells).
 void set_text_hook(void (*hook)(const Font *, std::string_view, int, int, int, int, int, int, int, bool allowed, unsigned field));
 void set_frame_hook(void (*hook)());

@@ -606,7 +606,7 @@ TEST_CXX_LIB  += $(SRC_DIR)/pd/oppo_probe.cpp
 endif
 TEST_CXX_LIB  += $(SRC_DIR)/ui/ui_viewport.cpp $(SRC_DIR)/core/logfmt.cpp $(SRC_DIR)/core/scratch.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/kit.cpp $(SRC_DIR)/ui/result_grid_row.cpp
-TEST_CXX_LIB  += $(SRC_DIR)/ui/run_view.cpp
+TEST_CXX_LIB  += $(SRC_DIR)/ui/run_view.cpp $(SRC_DIR)/ui/run_body.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/home_model.cpp $(SRC_DIR)/ui/home_cell.cpp $(SRC_DIR)/ui/home_proto.cpp $(SRC_DIR)/ui/home_cards.cpp $(SRC_DIR)/ui/ui_home.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/chargertest/report_card.cpp $(SRC_DIR)/chargertest/list_tag.cpp $(SRC_DIR)/chargertest/report_card_store.cpp $(SRC_DIR)/chargertest/charger_journal_core.cpp $(SRC_DIR)/chargertest/journal_stage.cpp $(SRC_DIR)/chargertest/spec_record.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/chargertest/provenance.cpp $(SRC_DIR)/chargertest/provenance_hw.cpp

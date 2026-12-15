@@ -22,39 +22,6 @@ int digits(unsigned v) {
 }
 }  // namespace
 
-Limit limit_of(const ct::Step &s) {
-    if (s.hunt) {
-        const unsigned w = step_label::mi_watts(s);
-        return w ? Limit{LimitKind::Watts, w} : Limit{};
-    }
-    switch (s.group) {
-    case ct::Group::Pd: {
-        if (!s.pdo) return {};
-        const pd::Pdo p = pd::decode_pdo(s.pdo);
-        // An EPR AVS APDO announces its PDP in watts (bits 7:0), an SPR AVS one its current.
-        if (p.type == pd::PdoType::Avs && ((s.pdo >> 28) & 3u) == 1u) return {LimitKind::Watts, round::mw_to_w(p.max_mw)};
-        if (p.type == pd::PdoType::Fixed || p.type == pd::PdoType::Pps || p.type == pd::PdoType::Variable || p.type == pd::PdoType::Avs)
-            return p.max_ma ? Limit{LimitKind::Amps, p.max_ma} : Limit{};
-        return {};
-    }
-    case ct::Group::Ufcs: {
-        const unsigned ma = step_label::ufcs_amps_ma(s);
-        return ma ? Limit{LimitKind::Amps, ma} : Limit{};
-    }
-    case ct::Group::Scp: return s.ma ? Limit{LimitKind::Amps, s.ma} : Limit{};   // the level the charger's capability list gave
-    default: return {};
-    }
-}
-
-void put_limit(StrBufBase &out, Limit l) {
-    if (l.kind == LimitKind::None) return;   // no placeholder for an absent value: the phase line shows only the phase
-    if (l.kind == LimitKind::Amps) pg::put_exact_unit(out, l.value, 'A');
-    else out.put_u32(l.value).put_char('W');
-    out.put(K2_P(" max"));
-}
-
-int target_decimals(int set_mv, unsigned step_mv) { return step_mv < 100 || set_mv % 100 ? 2 : 1; }
-
 void put_err(StrBufBase &out, int err_mv) {
     out.put("\xce\x94");
     if (err_mv > 0) out.put_char('+');
@@ -131,19 +98,19 @@ void put_clock(StrBufBase &out, uint32_t secs) {
     out.put_u32(secs % 60);
 }
 
-Strip strip_layout(unsigned done, unsigned total, const unsigned (&n)[3], int w) {
-    const int lead = 6 + (digits(done) + 1 + digits(total)) * 8;
+Strip strip_layout(unsigned done, unsigned total, const unsigned (&n)[kStripSlots], int w, bool clock) {
     Strip st;
-    for (uint8_t tier = 0; tier < 3; ++tier) {
-        const int adv = tier ? 6 : 8, gap = tier ? 4 : 8, clock_adv = tier == 2 ? 6 : 8;
-        int x = lead + gap;
-        for (int i = 0; i < 3; ++i) {
+    for (uint8_t tier = 0; tier < 4; ++tier) {
+        const int adv = tier ? 6 : 8, gap = tier == 3 ? 3 : tier ? 4 : 8, glyph = tier == 3 ? 13 : 14, clock_adv = tier >= 2 ? 6 : 8;
+        int x = 6 + (digits(done) + 1 + digits(total)) * (tier == 3 ? 6 : 8) + gap;
+        for (int i = 0; i < kStripSlots; ++i) {
+            if (i == 1 && !n[1]) { st.glyph_x[i] = st.num_x[i] = -1; continue; }
             st.glyph_x[i] = static_cast<int16_t>(x);
-            st.num_x[i] = static_cast<int16_t>(x + 14);
-            x += 14 + digits(n[i]) * adv + gap;
+            st.num_x[i] = static_cast<int16_t>(x + glyph);
+            x += glyph + digits(n[i]) * adv + gap;
         }
         st.tier = tier;
-        st.clock_x = static_cast<int16_t>(w - 6 - kClockCells * clock_adv);
+        st.clock_x = static_cast<int16_t>(clock ? w - 6 - kClockCells * clock_adv : w);
         st.fits = x - gap + 6 <= st.clock_x;
         if (st.fits) break;
     }

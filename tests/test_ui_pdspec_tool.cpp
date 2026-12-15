@@ -879,11 +879,11 @@ void test_enriched_running_and_results() {
         run(ui, 300);
         trunc::set_text_hook(nullptr);
         CHECK_EQ(g_text.find("PPS and AVS") != std::string::npos, true);
-        CHECK_EQ(g_text.find("3A max") != std::string::npos, true);
+        CHECK_EQ(g_text.find("A max") == std::string::npos, true);   // no limit word on Running (2026-12-15): nothing is loaded
         settle(ui);
         dump("running_pps", rot);
 
-        // Stop and verify Results enrichment: 4-col P/N/F/S, summary line, and OK toast with put_where on Unverified / Fail
+        // Stop and verify Results enrichment: the strip with its noted slot, summary line, and OK toast with put_where on Unverified / Fail
         press(ui, Button::Back);
         for (int i = 0; i < 200 && ui.pd_spec().active(); i++) run(ui, 200);
         settle(ui);
@@ -902,7 +902,8 @@ void test_enriched_running_and_results() {
         trunc::set_text_hook(nullptr);
         CHECK_EQ(p2.tally_note() > 0, true);
         CHECK_EQ(g_text.find("FAIL") != std::string::npos, true);
-        CHECK_EQ(g_text.find("N") != std::string::npos, true);
+        // the strip's amber noted slot: its count drawn on its own (no letter since the strip, 2026-12-15)
+        CHECK_EQ(g_text.find("\n" + std::to_string(p2.tally_note()) + "\n") != std::string::npos, true);
         dump("results_rich", rot);
 
         // Navigate to AcceptTime (CAPS = Claim + 5 checks -> index 6) and press OK: toast should name PDO 1 to 4

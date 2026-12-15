@@ -106,12 +106,25 @@ def read_list(text):
     return out
 
 
+MERGED = re.compile(r"\.str\d+\.\d+$")   # a merged string input section (SHF_MERGE): .rodata.<fn>.str1.1
+
+
 def section_index(sections):
-    starts = [s[1] for s in sections]
+    """addr -> the index in `sections` of the input section holding it, or None. The map lists every merged string section
+    at the merged blob's address with its own input size, so that address can also be a real section's start: a merged
+    entry listed where a non-merge entry starts claims no address, and in any tie a non-merge entry wins (gate step 12,
+    2026-12-15: kMsos1 was read as fmt_line's strings)."""
+    real = {s[1] for s in sections if not MERGED.search(s[0])}
+    keep = [i for i, s in enumerate(sections) if not (MERGED.search(s[0]) and s[1] in real)]
+    keep.sort(key=lambda i: (sections[i][1], MERGED.search(sections[i][0]) is None))   # non-merge last among equal starts
+    starts = [sections[i][1] for i in keep]
 
     def of(addr):
-        i = bisect.bisect_right(starts, addr) - 1
-        return i if i >= 0 and sections[i][1] <= addr < sections[i][1] + sections[i][2] else None
+        j = bisect.bisect_right(starts, addr) - 1
+        if j < 0:
+            return None
+        i = keep[j]
+        return i if sections[i][1] <= addr < sections[i][1] + sections[i][2] else None
     return of
 
 

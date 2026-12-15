@@ -79,7 +79,6 @@ private:
     [[gnu::noinline]] void paint_results();
     [[gnu::noinline]] void paint_warning();         // the list differs from the card's last run: Start anyway / Cancel
     bool on_warning(Event e);
-    void paint_hero(int16_t y, uint32_t now_ms, int &spent, int cap);
     void put_kv(const kit::KvLayout &l, int row, int sig_idx, std::string_view text, uint16_t color, int box_px, int &spent, int cap
                 K2_TRUNC_DECL);
 
@@ -106,8 +105,9 @@ private:
     int res_sel_ = 0;                    // Results: the grid's row
     std::array<uint16_t, 3> tally_{};    // pass, fail, skip
     uint16_t tally_note_ = 0;            // unverified + caps notes
+    uint16_t res_done_ = 0;              // checks with a verdict (the Results strip's done of kRows)
     uint32_t res_secs_ = 0;              // Results: elapsed seconds
-    uint32_t lad_key_ = 0;               // Running: ladder scale key
+    uint32_t lad_key_ = 0;               // Running: the window bar's scale key
     specsec::ClaimSum claim_{};          // count(): the claim over the Caps cells
     uint32_t res_sig_ = 0;               // Results: summary line signature
     uint8_t res_stop_ = 0;               // pdspec::Stop of the result on show
@@ -130,11 +130,11 @@ private:
 
     Field hero_;                         // the 4 Hz VBUS hero (per-digit redraw)
     kit::HeroTail hero_tail_;            // Running: 24 px mV tail on PPS / AVS steps
-    std::array<uint32_t, 8> sig_{};      // Review 0..2, Waiting 0..2, Running 0..7
+    std::array<uint32_t, 10> sig_{};     // Review 0..2, Waiting 0..9 (runbody::kWaitSigs), Running 0..7
     kit::ActionCell action_;
     kit::ProgressBar prog_;
     kit::ResultGrid grid_;
-    kit::Ladder ladder_;
+    kit::WindowBar bar_;
 };
 
 }  // namespace k2

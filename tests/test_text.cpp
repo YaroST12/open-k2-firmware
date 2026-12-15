@@ -5,6 +5,7 @@
 #include "k2/ui/text.hpp"
 #include "k2/ui/font_aa.hpp"
 #include "k2/ui/blend.hpp"
+#include "k2/ui/trunc.hpp"
 #include <string>
 #include <vector>
 
@@ -37,11 +38,14 @@ static void test_lookup() {
     CHECK_EQ(find_glyph(font_12, 0x2193) != nullptr, 1);
     CHECK_EQ(find_glyph(font_12, 0x2192) != nullptr, 1);   // the ramp labels ("PPS 11→8V")
     CHECK_EQ(find_glyph(font_12, 0x2192) != find_glyph(font_12, '?'), 1);
-    // Missing code point falls back to '?'.
-    CHECK_EQ(find_glyph(font_16, 0x4E2D) == find_glyph(font_16, '?'), 1);
-    // The 48 px set is digits only: a letter falls back to nothing.
-    CHECK_EQ(find_glyph(font_48, '8') != nullptr, 1);
-    CHECK_EQ(find_glyph(font_48, 'V') == nullptr, 1);
+    {
+        K2_TRUNC_PAUSE;   // missing on purpose: no gate failure
+        // Missing code point falls back to '?'.
+        CHECK_EQ(find_glyph(font_16, 0x4E2D) == find_glyph(font_16, '?'), 1);
+        // The 48 px set is digits only: a letter falls back to nothing.
+        CHECK_EQ(find_glyph(font_48, '8') != nullptr, 1);
+        CHECK_EQ(find_glyph(font_48, 'V') == nullptr, 1);
+    }
     CHECK_EQ(text_width(font_16, "ab\xC2\xB0"), 3 * font_16.adv);
     CHECK_EQ(text_width(font_48, "20.03"), 5 * font_48.adv);
 }
@@ -188,13 +192,25 @@ static void test_rotated_orientation_of_a_glyph() {
     CHECK_EQ(first_ink, f.ascent - g->top);
 }
 
+// A glyph the font lacks fails the host gate (trunc::Kind::Glyph): the trimmed 24 px font relies on it.
+static void test_missing_glyph_fails_the_gate() {
+    const int before = trunc::failures();
+    uint16_t lut[16] = {}; uint16_t row[256];
+    render_row(font_24, "{", 10, lut, row, 256);   // dropped from the 24 px set
+    CHECK_EQ(trunc::failures(), before + 1);
+    trunc::clear();   // the hit was the point
+}
+
 static void test_missing_glyph_count() {
     // The 48 px font only has digits: letters are counted as missing glyphs, supported text is not.
     uint16_t lut[16] = {}; uint16_t row[256];
     g_missing_glyphs = 0;
     render_row(font_48, "12.5", 10, lut, row, 256);
     CHECK_EQ(g_missing_glyphs, 0u);
-    render_row(font_48, "QC2", 10, lut, row, 256);
+    {
+        K2_TRUNC_PAUSE;   // missing on purpose: no gate failure
+        render_row(font_48, "QC2", 10, lut, row, 256);
+    }
     CHECK_EQ(g_missing_glyphs > 0, 1);
     g_missing_glyphs = 0;
     render_row(font_24, "QC2 SVOOC65 AUTO-DETECT", 10, lut, row, 256);
@@ -226,7 +242,13 @@ static void test_font_tables() {
     const std::string_view extra16 = "\xC2\xB7\xC2\xB0\xC3\x97\xCE\xA9\xE2\x86\x90\xE2\x86\x91\xE2\x86\x92\xE2\x86\x93";
     CHECK_EQ(has_all(font_12, ascii), 1);   CHECK_EQ(has_all(font_12, extra12), 1);
     CHECK_EQ(has_all(font_16, ascii), 1);   CHECK_EQ(has_all(font_16, extra16), 1);
-    CHECK_EQ(has_all(font_24, ascii), 1);   CHECK_EQ(has_all(font_24, extra16), 1);
+    // 24 px is trimmed to what 24 px text draws (tools/gen_font.py SET_24): ASCII but { | }, no extras; space..z stays one dense run
+    CHECK_EQ(has_all(font_24, " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz~"), 1);
+    CHECK_EQ(int(font_24.dense), 'z' - ' ' + 1);
+    for (const std::string_view gone : {"{", "|", "}", "\xC2\xB7", "\xC2\xB0", "\xC3\x97", "\xCE\xA9", "\xE2\x86\x90",
+                                        "\xE2\x86\x91", "\xE2\x86\x92", "\xE2\x86\x93"})
+        CHECK_EQ(has_all(font_24, gone), 0);
+    CHECK_EQ(font_24.count, 92);
     CHECK_EQ(has_all(font_48, "0123456789.- "), 1);
     CHECK_EQ(font_12.adv, 6);  CHECK_EQ(font_16.adv, 8);  CHECK_EQ(font_24.adv, 12);  CHECK_EQ(font_48.adv, 24);
     // Line boxes stay within the nominal size (the 48 px digits sit on the baseline).
@@ -386,6 +408,7 @@ static void test_render_rows_fast() {
 int main() {
     test_row_span_matches_row();
     test_render_rows_fast();
+    test_missing_glyph_fails_the_gate();
     test_missing_glyph_count();
     test_rot_source_corners();
     test_rotated_matches_bitmap();

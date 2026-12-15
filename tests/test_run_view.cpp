@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Host tests for the Running view's pure part (k2/ui/run_view.hpp): limit, error, window line, ladder scales, strip, phase word.
+// Host tests for the Running view's pure part (k2/ui/run_view.hpp): error, window line, the window bar's scales, strip, phase word.
 #include <cstdlib>
 #include <string>
 
@@ -26,27 +26,6 @@ static ct::Step pd_step(ct::Algorithm a, uint32_t pdo, unsigned mv, unsigned ma 
     return s;
 }
 
-static void test_limit_is_what_the_charger_announced() {
-    using A = ct::Algorithm;
-    const uint32_t fixed20v5a = (400u << 10) | 500u;    // 20 V, 5 A
-    auto l = runview::limit_of(pd_step(A::Pd3Fixed, fixed20v5a, 20000, 3000));   // the request is cable-clamped; the PDO says 5 A
-    CHECK_EQ(int(l.kind), int(runview::LimitKind::Amps)); CHECK_EQ(l.value, 5000u);
-    const uint32_t pps = (3u << 30) | (210u << 17) | (33u << 8) | 100u;   // PPS 3.3-21 V 5 A
-    l = runview::limit_of(pd_step(A::Pps, pps, 9000, 5000));
-    CHECK_EQ(int(l.kind), int(runview::LimitKind::Amps)); CHECK_EQ(l.value, 5000u);
-    const uint32_t epr_avs = (3u << 30) | (1u << 28) | (280u << 17) | (150u << 8) | 140u;   // AVS 15-28 V 140 W
-    l = runview::limit_of(pd_step(A::EprAvs, epr_avs, 28000));
-    CHECK_EQ(int(l.kind), int(runview::LimitKind::Watts)); CHECK_EQ(l.value, 140u);
-    ct::Step mi = pd_step(A::Pd3Fixed, fixed20v5a, 11000, 6000); mi.hunt = true; mi.pos = 3;   // a Xiaomi mode: its power level
-    l = runview::limit_of(mi);
-    CHECK_EQ(int(l.kind), int(runview::LimitKind::Watts)); CHECK_EQ(l.value, 66u);
-    ct::Step qc; qc.group = ct::Group::Qc2; qc.algorithm = A::Qc2; qc.mv = 9000;   // QC announces no current
-    CHECK_EQ(int(runview::limit_of(qc).kind), int(runview::LimitKind::None));
-    CHECK_EQ(int(runview::limit_of(pd_step(A::Pd3Fixed, 0, 9000)).kind), int(runview::LimitKind::None));   // a spec point: no PDO word
-    CHECK_STR(text([&](StrBufBase &b) { runview::put_limit(b, {runview::LimitKind::Amps, 3250}); }).c_str(), "3.25A max");
-    CHECK_STR(text([&](StrBufBase &b) { runview::put_limit(b, {runview::LimitKind::Watts, 140}); }).c_str(), "140W max");
-    CHECK_STR(text([&](StrBufBase &b) { runview::put_limit(b, {}); }).c_str(), "");   // no placeholder: nothing announced, nothing shown
-}
 
 static void test_error_words() {
     const auto err = [](int e) { return text([&](StrBufBase &o) { runview::put_err(o, e); }); };
@@ -110,28 +89,46 @@ static void test_ladder_scales() {
     s = runview::sweep_range_scale(3300, 21000);
     CHECK_EQ(s.lo_mv < 3300 && s.hi_mv > 21000, true);
     CHECK_EQ(runview::sweep_range_scale(5000, 5100).lo_mv, 4800);
-    // the kit's rows over it: top = hi, bottom = lo, clamped
-    CHECK_EQ(kit::ladder_row(22400, 17600, 22400, 100), 0);
-    CHECK_EQ(kit::ladder_row(17600, 17600, 22400, 100), 99);
-    CHECK_EQ(kit::ladder_row(30000, 17600, 22400, 100), 0);
-    CHECK_EQ(kit::ladder_row(0, 17600, 22400, 100), 99);
+    // the kit's columns over it: left = lo, right = hi, clamped
+    CHECK_EQ(kit::bar_col(17600, 17600, 22400, 100), 0);
+    CHECK_EQ(kit::bar_col(22400, 17600, 22400, 100), 99);
+    CHECK_EQ(kit::bar_col(0, 17600, 22400, 100), 0);
+    CHECK_EQ(kit::bar_col(30000, 17600, 22400, 100), 99);
 }
 
-// The strip fits 208 px in every case a run can reach: kMaxSteps rows, any split of the counts, the clock's fixed box.
+// The strip fits 208 px in every case a run can reach: kMaxSteps rows, any split of the counts (a caution slot or none), the
+// clock's fixed box.
 static void test_strip_always_fits() {
     const unsigned total = unsigned(ct::kMaxSteps);
-    unsigned worst = 0;
-    for (unsigned p = 0; p <= total; p += 7)
-        for (unsigned f = 0; p + f <= total; f += 9) {
-            const unsigned n[3] = {p, f, total - p - f};
-            const auto st = runview::strip_layout(total, total, n, 208);
-            CHECK_EQ(st.fits, true);
-            worst = st.tier > worst ? st.tier : worst;
-        }
-    const unsigned small[3] = {12, 1, 3};
+    unsigned worst = 0, tight = 0;
+    for (unsigned p = 0; p <= total; p += 3)
+        for (unsigned c = 0; p + c <= total; c += 5)
+            for (unsigned f = 0; p + c + f <= total; f += 4) {
+                const unsigned n[4] = {p, c, f, total - p - c - f};
+                const auto st = runview::strip_layout(total, total, n, 208);
+                CHECK_EQ(st.fits, true);
+                worst = st.tier > worst ? st.tier : worst;
+                tight += st.tier == 3;
+            }
+    // the worst split: four two-digit counts beside a three-digit total
+    const unsigned four2[4] = {total - 30, 10, 10, 10};
+    CHECK_EQ(runview::strip_layout(total, total, four2, 208).fits, true);
+    const unsigned small[4] = {12, 0, 1, 3};
     CHECK_EQ(int(runview::strip_layout(16, 45, small, 208).tier), 0);   // a usual run: everything in font 16
+    CHECK_EQ(int(runview::strip_layout(16, 45, small, 208).glyph_x[1]), -1);   // no caution: no caution slot
+    const unsigned caution[4] = {12, 2, 1, 3};
+    const auto cs = runview::strip_layout(16, 45, caution, 208);
+    CHECK_EQ(cs.glyph_x[1] > cs.num_x[0] && cs.glyph_x[2] > cs.num_x[1], true);   // pass, caution, fail, skip in that order
     // the clock's box is fixed at the widest clock ("9:59" -> "10:00" never moves it: a mapped landscape would leave an edge)
     CHECK_EQ(runview::strip_layout(16, 45, small, 208).clock_x, 208 - 6 - runview::kClockCells * 8);
+    // Results' strip has no clock: its box goes, so the counters may run to the edge (x202) and keep font 16 longer
+    CHECK_EQ(runview::strip_layout(16, 45, small, 208, false).clock_x, 208);
+    {
+        const unsigned wide[4] = {999, 999, 999, 999};
+        const auto with = runview::strip_layout(999, 999, wide, 208), without = runview::strip_layout(999, 999, wide, 208, false);
+        CHECK_EQ(without.tier <= with.tier, true);
+    }
+    (void)tight;
     CHECK_STR(text([](StrBufBase &b) { runview::put_clock(b, 59999); }).c_str(), "999:59");
     CHECK_STR(text([](StrBufBase &b) { runview::put_clock(b, 99999); }).c_str(), "999:59");
     CHECK_EQ(worst >= 1, true);
@@ -151,8 +148,8 @@ static void test_phase_words_fit() {
         for (const bool sw : {false, true}) CHECK_EQ(text_cells(runview::phase_word(S(s), ct::Interlude::None, sw)) <= runview::kPhaseCells, true);
 }
 
-// The step walk: the phase names the level moved to out of kStepWalkCount; the ladder zooms to the walk's span (a quantum at least
-// 20 native rows on the portrait ladder) and re-anchors on the measured base only when the measured path would leave it.
+// The step walk: the phase names the level moved to out of kStepWalkCount; the bar zooms to the walk's span (a quantum at least
+// 20 px on the bar) and re-anchors on the measured base only when the measured path would leave it.
 static void test_walk_phase_and_scale() {
     using S = ct::State;
     ct::WalkLive w{true, 3, 8060, 20, 8040};
@@ -180,11 +177,12 @@ static void test_walk_phase_and_scale() {
     }
     for (const unsigned q : {ct::kStepMv, ct::kAvsStepMv}) {
         const runview::Scale sc = runview::walk_scale(8000, q);
-        for (const int H : {int(runlay::kLadderH), int(runlay::kLadderH) * 208 / 240}) {
-            const auto row = [&](int mv) { return kit::ladder_row(mv, sc.lo_mv, sc.hi_mv, H); };
-            CHECK_EQ(row(8000) - row(8000 + int(q)) >= 20, true);             // one quantum: room for a label per level
-            CHECK_EQ(row(8000 + int(ct::kStepWalkCount * q)) > 0, true);       // the last level is not clamped
-            CHECK_EQ(row(8000) < H - 1, true);
+        {
+            const int Wd = runlay::kWinBarW;
+            const auto col = [&](int mv) { return kit::bar_col(mv, sc.lo_mv, sc.hi_mv, Wd); };
+            CHECK_EQ(col(8000 + int(q)) - col(8000) >= 20, true);              // one quantum: the levels' ticks apart
+            CHECK_EQ(col(8000 + int(ct::kStepWalkCount * q)) < Wd - 1, true);  // the last level is not clamped
+            CHECK_EQ(col(8000) > 0, true);
         }
         CHECK_EQ(runview::walk_fits(sc, 8000 + int(q), int(q)), true);            // a source a quantum high stays on the scale
         CHECK_EQ(runview::walk_fits(sc, 8000 + 3 * int(q), int(q)), false);       // three quanta off: re-anchor on the measured base
@@ -192,19 +190,8 @@ static void test_walk_phase_and_scale() {
     }
 }
 
-// A walk's levels read at the step's resolution (user 2026-11-27): PPS (20 mV) always 2 decimals, AVS (100 mV) 1 on a whole
-// 100 mV level, else 2, so the ladder's labels never repeat across a 20 mV walk.
-static void test_walk_target_resolution() {
-    CHECK_EQ(runview::target_decimals(7200, ct::kStepMv), 2);
-    CHECK_EQ(runview::target_decimals(7240, ct::kStepMv), 2);
-    CHECK_EQ(runview::target_decimals(15300, ct::kAvsStepMv), 1);
-    CHECK_EQ(runview::target_decimals(15340, ct::kAvsStepMv), 2);
-}
-
 int main() {
     test_walk_phase_and_scale();
-    test_walk_target_resolution();
-    test_limit_is_what_the_charger_announced();
     test_error_words();
     test_window_line_words();
     test_ladder_scales();

@@ -8,6 +8,7 @@
 #include "k2/core/round.hpp"
 #include "k2/ui/ui_style.hpp"
 #include "k2/ui/run_layout.hpp"
+#include "k2/ui/run_body.hpp"
 #include "k2/ui/run_view.hpp"
 #include "k2/ui/ui_viewport.hpp"
 #include "k2/ui/text.hpp"
@@ -85,22 +86,18 @@ constexpr uint32_t kFamilies[] = {
 using runlay::kFamilyNames;
 // A family name is a Custom / Steps row text (16 px, x28 up to the count tail) and the Steps header title ("<name> steps").
 static_assert(all_fit(kFamilyNames, kSmallAdvPx, 112), "a family name is wider than its row");
-// Running's step chip (run_layout.hpp): the name in font 16 inside the 2 px rim with 2 px each side, else font 12; an interlude
-// or a handshake name always takes the 16 px font.
-constexpr unsigned kChipBigCells = (runlay::kRightW - 4 * kit::kRunFrame) / kSmallAdvPx;    // 15
-constexpr unsigned kChipSmallCells = (runlay::kRightW - 4 * kit::kRunFrame) / kLabelAdv;   // 20
-static_assert(step_label::kInterludeCells <= kChipBigCells, "an interlude name is wider than the chip");
-static_assert(ChargerTestPage::kAnnouncePx == runlay::kRightW * runlay::kChipH, "the announce budget is the chip");
-static_assert(runlay::kLimitCells == runview::kLimitCells && runlay::kPhaseCells == runview::kPhaseCells && runlay::kErrCells == runview::kErrCells,
-              "the run_view texts and their boxes");
+// Running's Step row (run_layout.hpp): the name in font 16 in the value column, else font 12; an interlude or a handshake name
+// always takes the 16 px font.
+constexpr unsigned kChipBigCells = runlay::kStepBigCells;     // 17
+constexpr unsigned kChipSmallCells = runlay::kStepSmallCells; // 22
+static_assert(step_label::kInterludeCells <= kChipBigCells, "an interlude name is wider than the Step row");
+static_assert(ChargerTestPage::kAnnouncePx == runlay::kValueW * 16, "the announce budget is the Step row");
+static_assert(runlay::kPhaseCells == runview::kPhaseCells && runlay::kErrCells == runview::kErrCells, "the run_view texts and their boxes");
 // A walk's six levels in the cells: two rows of three.
 constexpr int kWalkPerRow = 3, kWalkRows = (ct::kStepWalkCount + 1) / kWalkPerRow;
 static_assert(kWalkRows * kWalkPerRow == ct::kStepWalkCount + 1, "the walk's levels fill its rows");
-// The ladder's parts (run_layout.hpp: the user tunes them).
-constexpr kit::LadderGeom kLadderGeom{runlay::kLadLabelX, runlay::kLadScaleX, runlay::kLadAxisX, runlay::kLadAxisW, runlay::kLadBracketX, runlay::kLadBracketW,
-                                      runlay::kLadTickX, runlay::kLadTickW, runlay::kLadTickH, runlay::kLadNeedleX, runlay::kLadNeedleW, runlay::kLadNeedleH};
-// Running's cells grid wraps the unit's chips to the right column: the cells right of the narrowest label column.
-constexpr result_layout::Metrics kRunMetrics{.adv = 8, .pad = 2, .gap = 1, .avail = runlay::kSubW - kit::kResultLabelMinW - 1, .max_groups = 5,
+// Running's keys (font 12, dim) and its cells grid, which wraps the unit's chips to the full width right of the narrowest label column.
+constexpr result_layout::Metrics kRunMetrics{.adv = 8, .pad = 2, .gap = 1, .avail = runlay::kW - kit::kResultLabelMinW - 1, .max_groups = 5,
                                              .cells = true};
 // Tests rows (wizard step 1): 0..3 the presets, 4 "Custom...", 5 "Last results" once a run exists, then "Settings" (the charger
 // test settings page, CtSettingsPage: the same page as the K2 page's Charger test row; the level is set there, 2026-12-05).
@@ -142,10 +139,10 @@ static_assert(level_segment(ct::next_level(ct::Level::Light)) == 1 && level_segm
               level_segment(ct::next_level(ct::Level::Deep)) == 0, "OK steps the level to the right and wraps");
 static_assert(all_fit_p(kLevelItems, kSmallAdvPx, 18 * kSmallAdvPx), "a Level word is wider than its value cell");
 // A row whose engine times its own pulses stops the screen for the length of the handshake (the engine window the LCD idle hook
-// does not serve, Runner::paint_blocked; Engine::blocks_paint names the protocols). The step chip says why (announce), painted before
+// does not serve, Runner::paint_blocked; Engine::blocks_paint names the protocols). The Step row says why (announce), painted before
 // the engine starts and left alone until the window ends; never a toast over Running. Protocols with no such window say nothing: the
 // QC2 / QC3 / QC3+ handshake is served from the idle hook and never stops the screen. The chip's big font holds kChipBigCells.
-// k2-plain-begin: tests search the chip for these words
+// k2-plain-begin: tests search the Step row for these words
 constexpr const char* kFcpWords = "FCP: handshake";
 constexpr const char* kScpWords = "SCP: handshake";
 constexpr const char* kVoocWords = "OPPO: listening";
@@ -153,7 +150,7 @@ constexpr const char* kUfcsWords = "UFCS: handshake";
 constexpr const char* kVivoWords = "VIVO: handshake";
 // k2-plain-end
 constexpr const char* kHandshakeWords[] = {kFcpWords, kScpWords, kVoocWords, kUfcsWords, kVivoWords};
-static_assert(all_fit(kHandshakeWords, kSmallAdvPx, kChipBigCells * kSmallAdvPx), "a handshake line is wider than the step chip");
+static_assert(all_fit(kHandshakeWords, kSmallAdvPx, kChipBigCells * kSmallAdvPx), "a handshake line is wider than the Step row");
 const char* handshake_words(fc::Proto p) {
     switch (p) {
     case fc::Proto::Fcp: return kFcpWords;
@@ -2318,17 +2315,6 @@ kit::Verdict vmap(const ct::Step& s, const ctsweep::View& view) {
     return is_capped(s) || result_layout::caution(s, view) ? kit::Verdict::Partial : result_layout::advertised(s) ? kit::Verdict::Pass :
            result_layout::noted(s) ? kit::Verdict::Noted : vmap(s.verdict);
 }
-// A CC line's reading as the Waiting page words it (the Rp ladder of a source's pull-up; "open" = no pull-up or above it).
-std::string_view cc_word(int mv) {
-    using namespace std::string_view_literals;
-    if (mv < 0) return "n/a"sv;
-    if (mv < 200) return "open"sv;
-    if (mv < 660) return K2_PSV("Rp USB");
-    if (mv < 1230) return K2_PSV("Rp 1.5A");
-    if (mv < 2200) return K2_PSV("Rp 3A");
-    return "open"sv;
-}
-using waitplus::cc_open;   // the same ladder cut as cc_word's "open" (and the footer's choice)
 // One line of the Running grid's step counters: the unit of step `at`, and which of its steps this is.
 void unit_progress(const ct::Runner &runner, size_t at, unsigned &i, unsigned &n, const char *&unit) {
     const auto &steps = runner.steps();
@@ -2695,10 +2681,6 @@ void ChargerTestPage::paint_warning() {
 // ====================================================================================================================
 namespace {
 using result_layout::Tone;
-constexpr std::string_view kChecks[3] = {K2_PSV("Rd presented"), K2_PSV("VBUS up"), K2_PSV("Source caps")};
-static_assert(all_fit_p(kChecks, kSmallAdvPx, 190), "a Waiting checklist item is wider than its row");
-constexpr std::string_view kRdOn[2] = {K2_PSV("Rd on CC1"), K2_PSV("Rd on CC2")};   // the checklist's first row once the Rd sits on a line
-static_assert(all_fit_p(kRdOn, kSmallAdvPx, 190), "a Waiting checklist item is wider than its row");
 // The Review table: five rows of 26 px from the body top, the key at x6 and the value from x68 (17 cells).
 constexpr kit::KvLayout kKv{kit::kBodyY, kit::kRowH, 6, nullptr, nullptr, 68, 17, Align::Left};
 // Review: five kKv rows from the body top (Tests, Depth, Spoof, Peak, Power), the rule under them, the START ticket (smaller since
@@ -2848,7 +2830,7 @@ int plan_top_mv(std::span<const ct::Step> steps) {
     for (const auto &s : steps) top = std::max<int>(top, s.mv);
     return top;
 }
-// What Running's window line and ladder show: a sweep's set point and its +-kErrOkMv window (none between points), judged at every
+// What Running's Window row and window bar show: a sweep's set point and its +-kErrOkMv window (none between points), judged at every
 // point; a walk level's band, judged once its base is recorded; a row's band; the SuperVOOC ceiling, its family's range (nothing asked: no set); else the vSafe5V baseline
 // (the identity probe, the run's start), never judged. judge: the reading may be judged against it.
 using Win = RunWindow;
@@ -3002,30 +2984,20 @@ void ChargerTestPage::paint_review() {
     }
 }
 
-void ChargerTestPage::paint_hero(bool full, int16_t x, int16_t y, uint8_t chars, int32_t vbus_mv, uint16_t color) {
-    StrBuf<12> t;
-    hero_text(t, vbus_mv, chars > 5);
-    kit::draw_hero(ctx_.content, hero_, kit::HeroSpec{&kBig, x, y, chars, color, "V"}, t.view(), full);
-}
 
 void ChargerTestPage::toast_erased(int16_t band_y) {
     if (s_.stage_ != Stage::Running || !laid_) return;   // the other stages keep the band clean themselves
+    if (band_y < runlay::kCellsY) { invalidate(); return; }   // a top toast: the keys and rows under it paint again
     grid_.invalidate_from(band_y);
-    ladder_.invalidate();
-    rule_from_ = std::max<int16_t>(band_y, runlay::kColRuleY);
 }
 
 void ChargerTestPage::lay_running() {
     const Surface &c = ctx_.content;
-    const Surface sub{static_cast<int16_t>(c.x + runlay::kSubX), c.y, runlay::kSubW, c.h};
     prog_.init(c, 0, runlay::kBarY, c.w);
-    gfx_fill(c, runlay::kColRuleX, runlay::kColRuleY, 1, static_cast<int16_t>(c.h - runlay::kColRuleY), kRule);
-    gfx_fill(sub, 0, runlay::kRule2Y, sub.w, 2, kRule);
-    gfx_fill(sub, 0, runlay::kRule3Y, sub.w, 2, kRule);
-    grid_.init(sub, runlay::kCellsY, static_cast<int16_t>(c.h), &ChargerTestPage::result_row_fn, this);   // every row dirty again
+    runbody::lay(c);
+    grid_.init(c, runlay::kCellsY, static_cast<int16_t>(c.h), &ChargerTestPage::result_row_fn, this);   // every row dirty again
     grid_.set_count(0);
-    ladder_.bind(c, runlay::kLadderX, runlay::kLadderY, runlay::kLadderW, runlay::kLadderH, kLadderGeom);   // keeps its model
-    rule_from_ = -1;
+    bar_.bind(c, runlay::kWinBarX, runlay::kWinBarY, runlay::kWinBarW, runlay::kWinBarH);   // keeps its model
     window_paint_ = true;
     hero_color_ = 0;   // the next hero paints whole, at once, the reading it holds
     hero_sig_ = 0;
@@ -3034,109 +3006,43 @@ void ChargerTestPage::lay_running() {
 }
 
 void ChargerTestPage::paint_waiting(uint32_t now) {
-    const Surface &c = ctx_.content;
-    PaintBudget *const pbg = ctx_.budget;
-    Budget bg{pbg, (1 << 30)};
-    const int32_t vbus = ctx_.vbus_fast_mv;
-    const auto &caps = fusb302::caps();
     if (!laid_) {
-        if (!bg.admit(1600)) return;
-        gfx_text(c, kLabelFont, 6, 26, "VBUS", kDim, kBg);
-        gfx_fill(c, 0, 84, c.w, 2, kRule);
-        static constexpr std::string_view kTags[2][2] = {{"CC1", "CC2"}, {"D+", "D-"}};   // views: no strlen per label
-        for (int i = 0; i < 2; ++i) {
-            const int16_t y = static_cast<int16_t>(86 + i * 26);
-            gfx_text(c, kSmall, 6, static_cast<int16_t>(y + 6), kTags[i][0], kDim, kBg);
-            gfx_text(c, kSmall, 118, static_cast<int16_t>(y + 6), kTags[i][1], kDim, kBg);
-            gfx_fill(c, 112, y, 1, 25, kRule);
-            gfx_fill(c, 0, static_cast<int16_t>(y + 25), c.w, 1, kRule);
-        }
+        if (ctx_.budget && !ctx_.budget->admit(runbody::kLayWaitPx)) return;
+        runbody::lay_wait(ctx_.content);
         laid_ = true;
     }
-    const uint16_t color = vbus >= pd::kStartVbusMv ? kVolt : vbus > 500 ? kCaution : kFaint;
-    StrBuf<12> s;
-    hero_text(s, vbus, false);
-    const uint32_t hsig = mix_u32(pg::mix_str(s.view()), color) | 1u;
-    if (hsig != hero_sig_) {
-        if (!bg.admit(color != hero_color_ ? kHeroPx : 2000)) return;
-        paint_hero(color != hero_color_, 170, 34, 5, vbus, color);
-        hero_color_ = color;
-        hero_sig_ = hsig;
-    }
-
-    const int cc1 = ctx_.analog ? ctx_.analog->cc1_mv : -1, cc2 = ctx_.analog ? ctx_.analog->cc2_mv : -1;
-    const bool dv = vbus >= pd::kStartVbusMv && ctx_.analog;
-    const int vals[4] = {cc1, cc2, ctx_.analog ? ctx_.analog->dp_mv : -1, ctx_.analog ? ctx_.analog->dm_mv : -1};
-    for (int i = 0; i < 4; ++i) {
-        std::string_view sv;
-        uint16_t ink = kText;
-        s.clear();
-        if (i < 2) {
-            if (ctx_.plus_key && vals[i] >= 0) {
-                s.put_u32(static_cast<uint32_t>(vals[i])).put("mV");
-                sv = s.view();
-            } else {
-                sv = cc_word(vals[i]);
-                if (vals[i] < 0 || cc_open(vals[i])) ink = kFaint;
-            }
-        } else {
-            if (dv) s.put_fixed(std::max(vals[i], 0), 2).put_char('V');
-            else { s.put("n/a"); ink = kFaint; }
-            sv = s.view();
-        }
-        put_line(c, kSmall, static_cast<int16_t>((i & 1) ? 148 : 42), static_cast<int16_t>(i < 2 ? 92 : 118), sv, ink, 7, cell_sig_[i], false,   // 7 cells: "Rp 1.5A"; 6 px after the label
-                 false, &bg);
-    }
-
-    // The give-up clock: a 2 px bar that drains over the wait (the whole wait of the first attempt; a retry reads empty).
+    // the give-up clock: the whole wait of the first attempt; a retry reads empty
     const uint32_t total = ChargerTestSession::wait_total_ms();
     const uint32_t spent = now - s_.wait_t0_;
-    const uint32_t left = (s_.wait_.paused() || spent >= total) ? 0 : total - spent;
-    const int px = static_cast<int>(math::mul_div_u32(left, static_cast<uint32_t>(c.w), total));
-    const uint32_t bsig = mix_u32(static_cast<uint32_t>(px)) | 1u;
-    if (bsig != cell_sig_[4] && bg.admit(c.w * 2)) {
-        cell_sig_[4] = bsig;
-        if (px > 0) gfx_fill(c, 0, 138, static_cast<int16_t>(px), 2, kDim);
-        if (px < c.w) gfx_fill(c, static_cast<int16_t>(px), 138, static_cast<int16_t>(c.w - px), 2, kRule);
-    }
-
-    const bool done[3] = {true, vbus >= pd::kStartVbusMv, caps.valid};
-    // The first row names the line the Rd sits on ("Rd on CC2") once one is picked; the signature carries it, so a move repaints
-    // the row and an idle tick writes nothing.
-    const uint8_t rd_line = fusb302::active_cc();
-    for (int i = 0; i < 3; ++i) {
-        const uint32_t s = (done[i] ? 2u : 1u) | (i == 0 ? uint32_t(rd_line & 3u) << 2 : 0u);
-        if (s == cell_sig_[5 + i]) continue;
-        if (!bg.admit(static_cast<int>(c.w) * 26)) return;
-        cell_sig_[5 + i] = s;
-        const int16_t y = static_cast<int16_t>(141 + i * 26);
-        gfx_fill(c, 0, y, c.w, 25, kBg);
-        kit::draw_verdict(c, 8, static_cast<int16_t>(y + 6), 14, 14, done[i] ? kit::Verdict::Pass : kit::Verdict::None, {}, kBg);
-        gfx_text(c, kSmall, 28, static_cast<int16_t>(y + 5), i == 0 && (rd_line == 1 || rd_line == 2) ? kRdOn[rd_line - 1] : kChecks[i],
-                 done[i] ? kText : kDim, kBg);
-        gfx_fill(c, 0, static_cast<int16_t>(y + 25), c.w, 1, kRule);
-    }
+    runbody::WaitIn in;
+    in.total_ms = total;
+    in.left_ms = (s_.wait_.paused() || spent >= total) ? 0 : total - spent;
+    in.done[0] = true;
+    in.done[1] = ctx_.vbus_fast_mv >= pd::kStartVbusMv;
+    in.done[2] = fusb302::caps().valid;
+    in.rd_line = fusb302::active_cc();
+    runbody::paint_wait(ctx_, hero_, cell_sig_, in);
 }
 
-// The ladder's key: the run, and the step or interlude on screen (an interlude keeps one scale however its points move).
-static uint32_t ladder_key(const ct::Runner &r) {
+// The bar's key: the run, and the step or interlude on screen (an interlude keeps one scale however its points move).
+static uint32_t bar_key(const ct::Runner &r) {
     const ct::Interlude il = r.interlude();
     const uint32_t at = il != ct::Interlude::None ? 0x40000000u | static_cast<uint32_t>(il) : static_cast<uint32_t>(r.index());
     return mix_u32(mix_u32(r.run_id(), at), (r.sweep_live().active ? 2u : 1u) | (r.walk_live().active ? 4u : 0u)) | 1u;
 }
 
-// What the ladder shows for the row in flight. The scale is chosen when the row starts (and once more when a walk's measured base
-// leaves it); the bracket, the ticks and the needle follow every tick (kit::Ladder repaints only the rows that moved).
-void ChargerTestPage::ladder_update(int32_t vbus, bool judged_out) {
+// What the window bar shows for the row in flight. The scale is chosen when the row starts (and once more when a walk's measured
+// base leaves it); the band, the ticks and the needle follow every tick.
+void ChargerTestPage::bar_update(int32_t vbus, bool judged_out) {
     const ct::Runner &r = s_.runner_;
     const ctsweep::Live live = r.sweep_live();
     const ct::WalkLive w = r.walk_live();
     const Win &wn = win_;   // latched with this model
     const ct::PassBand b = wn.b;
-    // A sweep point zooms on its set point like a fixed row (user, 2026-11-28: the +-100 mV bracket stays readable); each point is a
-    // scale of its own, painted as the rezoom diff.
-    kit::LadderModel m = ladder_.model();
-    uint32_t key = ladder_key(r);
+    // A sweep point zooms on its set point like a fixed row (user, 2026-11-28: the +-100 mV band stays readable); each point is a
+    // scale of its own.
+    kit::BarModel m = bar_.model();
+    uint32_t key = bar_key(r);
     if (live.active) key = mix_u32(key, static_cast<uint32_t>(wn.target)) | 1u;
     runview::Scale sc{m.lo_mv, m.hi_mv};
     if (key != lad_key_) {
@@ -3150,35 +3056,23 @@ void ChargerTestPage::ladder_update(int32_t vbus, bool judged_out) {
         lad_base_ = w.base_mv;
         if (!runview::walk_fits(sc, w.base_mv, w.step_mv)) sc = runview::walk_scale(w.base_mv, w.step_mv);
     }
-    m = {};
-    m.lo_mv = sc.lo_mv;
-    m.hi_mv = sc.hi_mv;
+    m = runbody::bar_model(sc, b, wn.target);   // a sweep's set point in its zoomed window; a range with no target (VOOC) is a band alone
     if (w.active) {   // the walk's six levels: passed, the one asked, the ones to come
         m.band_lo = b.lo;
         m.band_hi = b.hi;
-        m.dec = static_cast<uint8_t>(runview::target_decimals(w.set_mv, w.step_mv));
         m.n = ct::kStepWalkCount + 1;
         for (int k = 0; k < m.n; ++k) {
             m.mv[k] = static_cast<uint16_t>(std::max(0, w.set_mv + (k - w.n) * w.step_mv));
             m.ink[k] = k < w.n ? kOk : k == w.n ? kFocus : kFaint;
         }
-    } else if (b.hi >= b.lo) {   // a sweep's set point in its zoomed window; a range with no target (VOOC) is a bracket alone
-        m.band_lo = b.lo;
-        m.band_hi = b.hi;
-        if (live.active) m.dec = 2;   // 20 mV points and an 11.02 V top: one decimals setting for the whole row
-        if (b.centred && wn.target > 0) {
-            m.mv[0] = static_cast<uint16_t>(wn.target);
-            m.ink[0] = kFocus;
-            m.n = 1;
-        }
     }
-    ladder_.set(m);
-    ladder_.needle(vbus, judged_out ? kError : kVolt);
+    bar_.set(m);
+    bar_.needle(vbus, judged_out ? kError : kVolt);
 }
 
-// The step chip: the unit row's running cell ("3.3-21V" and its kind, returned for the badge; a bare level gets the unit's word:
+// The Step row: the unit row's running cell ("3.3-21V" and its kind, returned for the badge; a bare level gets the unit's word:
 // "QC2 9V", or the PD / EPR kind), or the stage the run is in (a handshake window, an interlude, the run's start).
-uint8_t ChargerTestPage::chip_text(StrBufBase &out) {
+uint8_t ChargerTestPage::step_text(StrBufBase &out) {
     const ct::Runner &r = s_.runner_;
     const ct::Interlude il = r.interlude();
     if (hs_) { out.put(hs_); return 0; }
@@ -3200,7 +3094,7 @@ uint8_t ChargerTestPage::chip_text(StrBufBase &out) {
     uint8_t kind = 0;
     for (int i = 0; i < rs.n && cell.empty(); ++i)
         if (rs.cells[i].verdict == kit::Verdict::Running) { cell = rs.cells[i].label; kind = rs.cells[i].kind; }
-    if (!r.steps().empty() && r.index() < r.steps().size() && ct::is_fc_sweep(r.steps()[r.index()])) cell = {};   // the dot borrows 5V; the chip names the sweep
+    if (!r.steps().empty() && r.index() < r.steps().size() && ct::is_fc_sweep(r.steps()[r.index()])) cell = {};   // the dot borrows 5V; the row names the sweep
     if (cell.empty()) {   // the step has no chip of its own here (merged into a decided one): its name
         ct::Step pt;
         const ct::Step *st = shown_step(r, pt);
@@ -3223,103 +3117,44 @@ uint8_t ChargerTestPage::chip_text(StrBufBase &out) {
     return kind;
 }
 
-void ChargerTestPage::paint_chip(PaintSlice &bg) {
-    constexpr unsigned kPad = kit::kKindCells + 1;   // the badge's cells lead the text: 4 in font 16, 5 in font 12
+void ChargerTestPage::paint_step(PaintSlice &bg) {
     StrBuf<56> buf;
-    buf.put("     ");   // k2-plain: blank cells
-    const uint8_t kind = chip_text(buf);
-    std::string_view t = buf.view().substr(kPad);
-    const bool big = text_cells(t) + (kind ? kit::kKindCells : 0) <= kChipBigCells;
-    if (kind) t = buf.view().substr(big ? 1 : 0);
-    const unsigned cells = text_cells(t);
-    const uint32_t sig = mix_u32(pg::mix_str(t), (big ? 2u : 1u) | static_cast<uint32_t>(kind) << 2) | 1u;
-    if (sig == cell_sig_[3] || !bg.admit(runlay::kRightW * runlay::kChipH + (kind ? kit::kBadgeW * kit::kBadgeH : 0))) return;
+    const uint8_t kind = step_text(buf);
+    const uint32_t sig = runbody::step_sig(buf.view(), kind);
+    if (sig == cell_sig_[3] || !bg.admit(runbody::step_px(kind))) return;
     cell_sig_[3] = sig;
-    const Surface &c = ctx_.content;
-    const Font &f = big ? kSmall : kLabelFont;
-    constexpr int16_t r = kit::kRunFrame;
-    const kit::TextRun run{static_cast<int16_t>(runlay::kRightX + (runlay::kRightW - static_cast<int>(cells) * f.adv) / 2),
-                           static_cast<int16_t>(runlay::kChipY + (runlay::kChipH - f.height) / 2), &f, t, kDim};
-    kit::paint_texts(c, kit::Box{static_cast<int16_t>(runlay::kRightX + r), static_cast<int16_t>(runlay::kChipY + r),
-                                 static_cast<int16_t>(runlay::kRightW - 2 * r), static_cast<int16_t>(runlay::kChipH - 2 * r)}, &run, t.empty() ? 0 : 1, kBg);
-    if (kind) kit::draw_kind_at(c, f, run.x, run.y, 0, kit::OfferKind(kind), false, kBg);
-    kit::draw_run_mark(c, kit::CellRect{runlay::kRightX, runlay::kChipY, runlay::kRightW, runlay::kChipH}, true, kBg);
+    runbody::paint_step(ctx_.content, buf.view(), kind);
 }
 
-// A handshake window is about to open (ChargerTestSession::request_fc, before fctrig::start): the chip names it now, since the
+// A handshake window is about to open (ChargerTestSession::request_fc, before fctrig::start): the Step row names it now, since the
 // screen stays still until the window is over (kAnnouncePx).
 void ChargerTestPage::announce(const char* words) {
     if (s_.stage_ != Stage::Running || !laid_) return;
     hs_ = words;
     PaintSlice all{};
-    paint_chip(all);
+    paint_step(all);
 }
 
-// The window line: min ... set ... max (absolute bounds on a fixed-voltage row, offsets from the set on PPS / AVS rows, the
-// bounds alone on a range with no target), the crossed bound red once judged; the error under the set (green inside, red
-// outside, a dim mark before the reading is judged).
+// The Window row: min ... set ... max (absolute bounds on a fixed-voltage row, offsets from the set on PPS / AVS rows, the
+// bounds alone on a range with no target), the crossed bound red once judged; the Error row (green inside, red outside, a dim
+// mark before the reading is judged).
 bool ChargerTestPage::paint_window(int32_t vbus, PaintSlice &bg, bool &out) {
     const Surface &c = ctx_.content;
     const Win &wn = win_;
-    const int target = wn.target;
-    const ct::PassBand b = wn.b;
-    runview::Bounds bd;
-    runview::put_bounds(bd, target, b, wn.offsets);
-    const bool band = b.hi >= b.lo;
-    const bool judged = band && wn.judge && runview::judged(vbus, static_cast<ct::State>(wn.state), wn.moving);
-    const int side = judged ? runview::side(vbus, b) : 0;
-    out = side != 0;
-    const uint16_t lo_ink = side < 0 ? kError : kDim, hi_ink = side > 0 ? kError : kDim;
-    uint32_t sig = mix_u32(mix_u32(pg::mix_str(bd.lo.view()), pg::mix_str(bd.set.view())), pg::mix_str(bd.hi.view()));
-    sig = mix_u32(sig, static_cast<uint32_t>(lo_ink) << 16 | hi_ink) | 1u;
-    if (sig != cell_sig_[5] && bg.admit(runlay::kRightW * kSmall.height)) {
-        cell_sig_[5] = sig;
-        constexpr int16_t x0 = runlay::kRightX, x1 = runlay::kRightEnd, g = runlay::kLeaderGap;
-        const int16_t lw = static_cast<int16_t>(text_width(kLabelFont, bd.lo.view())), hw = static_cast<int16_t>(text_width(kLabelFont, bd.hi.view()));
-        const int16_t sw = static_cast<int16_t>(text_width(kSmall, bd.set.view())), sx = static_cast<int16_t>(x0 + (runlay::kRightW - sw) / 2);
-        kit::TextRun runs[3];
-        int n = 0;
-        if (!bd.lo.empty()) runs[n++] = {x0, runlay::kBoundY, &kLabelFont, bd.lo.view(), lo_ink};
-        if (!bd.set.empty()) runs[n++] = {sx, runlay::kSetY, &kSmall, bd.set.view(), kText};
-        if (!bd.hi.empty()) runs[n++] = {static_cast<int16_t>(x1 - hw), runlay::kBoundY, &kLabelFont, bd.hi.view(), hi_ink};
-        kit::paint_texts(c, kit::Box{x0, runlay::kSetY, runlay::kRightW, kSmall.height}, runs, n, kBg);
-        // the leaders: 1 px kOk at native size (a squeezed rotation keeps the row), from bound to set to bound
-        const auto leader = [&](int a, int e) {
-            if (e - a < 2) return;
-            const Rect nr = gfx_native_rect(c, static_cast<int16_t>(a), static_cast<int16_t>(runlay::kSetY + kSmall.ascent - 4), static_cast<int16_t>(e - a), 1);
-            if (nr.w > 0 && nr.h > 0) gfx_fill_panel(nr, kOk);
-        };
-        if (!bd.lo.empty()) {
-            if (bd.set.empty()) leader(x0 + lw + g, x1 - hw - g);
-            else {
-                leader(x0 + lw + g, sx - g);
-                leader(sx + sw + g, x1 - hw - g);
-            }
-        }
+    runbody::Window w;
+    runbody::window_of(w, wn.target, wn.b, wn.offsets, wn.judge && runview::judged(vbus, static_cast<ct::State>(wn.state), wn.moving), vbus);
+    out = w.out;
+    if (w.sig != cell_sig_[5] && bg.admit(runbody::kWindowPx)) {
+        cell_sig_[5] = w.sig;
+        runbody::paint_window(c, w);
     }
-    StrBuf<16> e;
-    uint16_t ink = kFaint;
-    if (band && b.centred && target > 0) {
-        if (judged) {
-            runview::put_err(e, vbus - target);
-            ink = side ? kError : kOk;
-        } else {
-            e.put("\xce\x94");   // the error's mark alone: not judged yet
-        }
-    }
-    StrBuf<24> line;   // centred in its kErrCells box: the blanks wipe a longer error
-    const int cells = static_cast<int>(text_cells(e.view())), pad = runlay::kErrCells - cells;
-    for (int k = 0; k < pad / 2; ++k) line.put_char(' ');
-    line.put(e.view());
-    for (int k = 0; k < pad - pad / 2; ++k) line.put_char(' ');
-    const bool err = put_line(c, kSmall, static_cast<int16_t>(runlay::kRightX + (runlay::kRightW - runlay::kErrCells * kSmall.adv) / 2), runlay::kErrY,
-                              line.view(), ink, runlay::kErrCells, cell_sig_[6], false, false, &bg);
-    return err && sig == cell_sig_[5];
+    const bool err = put_line(c, kSmall, runlay::kValueX, runlay::kErrY, w.err.view(), w.err_ink, runlay::kErrCells, cell_sig_[6], false, false, &bg);
+    return err && w.sig == cell_sig_[5];
 }
 
-// Running (run_layout.hpp): the run strip with the progress bar as its rule; the ladder on the left; the chip, the phase and
-// limit, the VBUS hero, the window line and the unit's cells on the right. Every item but the cells shares one budget in
-// flight; the cells take what is left, or a whole row on a tick where nothing else painted.
+// Running (run_layout.hpp): the run strip with the progress bar as its rule; then the Step, Phase, VBUS (hero), Window (with
+// the window bar) and Error rows, and the unit's cells. Every item but the cells shares one budget in flight; the cells take
+// what is left, or a whole row on a tick where nothing else painted.
 void ChargerTestPage::paint_running(uint32_t now) {
     const Surface &c = ctx_.content;
     const ct::Runner &r = s_.runner_;
@@ -3328,13 +3163,9 @@ void ChargerTestPage::paint_running(uint32_t now) {
     const bool flight = r.quiet() && laid_;
     Budget bg{pbg, flight ? kFlightPx : (1 << 30)};
     if (!laid_) {
-        if (!bg.admit(c.w * 4)) return;
+        if (!bg.admit(runbody::kLayPx)) return;
         lay_running();
         laid_ = true;
-    }
-    if (rule_from_ >= 0 && bg.admit(c.h - rule_from_)) {
-        gfx_fill(c, runlay::kColRuleX, rule_from_, 1, static_cast<int16_t>(c.h - rule_from_), kRule);
-        rule_from_ = -1;
     }
     ct::Step pt;
     const ct::Step *st = shown_step(r, pt);
@@ -3345,7 +3176,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
     // the cells follow the runner (rebuilt only when its revision, step or walk moved); the outline moves at once
     const uint32_t at_key = il != ct::Interlude::None ? 0x40000000u | static_cast<uint32_t>(il) : static_cast<uint32_t>(r.index());
     const uint32_t key = mix_u32(mix_u32(mix_u32(r.revision()), at_key), walk.active ? 2u : 1u) | 1u;
-    // a new sweep point is a new level: the window and the ladder's zoom follow it at once, not on the hero's next beat (a retarget
+    // a new sweep point is a new level: the window and the bar's zoom follow it at once, not on the hero's next beat (a retarget
     // inside one Requesting state left the last point's zoom up for a tick)
     if (key != step_key_ || live.set_mv != sweep_set_) {   // the model's, not the paint's: a relaid page (a screenshot) judges nothing anew
         step_key_ = key;
@@ -3372,7 +3203,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
         grid_.set_count(walk_cells_ ? kWalkRows : n);
         grid_.show(walk_cells_ ? 0 : unit_line_ - first);
     }
-    if (hs_ && !fctrig::paint_critical()) hs_ = nullptr;   // the handshake window is over: the chip names the step again
+    if (hs_ && !fctrig::paint_critical()) hs_ = nullptr;   // the handshake window is over: the Step row names the step again
     {
         const int dot_px = grid_.sync_dots();
         if (pbg) pbg->spent += dot_px;
@@ -3385,34 +3216,21 @@ void ChargerTestPage::paint_running(uint32_t now) {
         hero_stale_ = true;
         level_ms_ = now;
     }
-    // 1. the chip
-    paint_chip(bg);
+    // 1. the Step row
+    paint_step(bg);
     // 2. the run strip: done/total, the pass / fail / skip counters, the clock; the progress bar under it
     const auto work = result_layout::run_progress(steps);
     const Counts all = counts(r);
-    const unsigned n[3] = {all.pass, all.fail + all.caution, all.skip_cells()};
+    const unsigned n[runview::kStripSlots] = {all.pass, all.caution, all.fail, all.skip_cells()};
     const uint32_t secs = (now - s_.run_t0_) / 1000;
     const runview::Strip sl = runview::strip_layout(work.done, work.total, n, c.w);
-    const kit::Verdict fail_v = !all.fail && all.caution ? kit::Verdict::Partial : kit::Verdict::Fail;
-    uint32_t ssig = mix_u32(mix_u32(work.done, work.total), (uint32_t(sl.tier) << 16) | uint16_t(sl.clock_x));
-    for (unsigned v : n) ssig = mix_u32(ssig, v);
-    ssig = mix_u32(ssig, static_cast<uint32_t>(fail_v)) | 1u;
+    const runbody::StripIn si{work.done, work.total, {n[0], n[1], n[2], n[3]}, kit::Verdict::Partial};
+    const uint32_t ssig = runbody::strip_sig(si, sl);
     StrBuf<16> t;
-    if (ssig != cell_sig_[0] && bg.admit(c.w * 18 + 900)) {
+    if (ssig != cell_sig_[0] && bg.admit(runbody::kStripPx)) {
         cell_sig_[0] = ssig;
         cell_sig_[1] = 0;   // the clock paints again where the layout puts it
-        gfx_fill(c, 0, runlay::kStripY, c.w, 18, kBg);   // the clock's box too: a tier change moves it and changes its font
-        t.put_u32(work.done).put_char('/').put_u32(work.total);
-        gfx_text(c, kSmall, runlay::kMargin, runlay::kStripY, t.view(), kText, kBg);
-        static constexpr kit::Verdict kGlyph[3] = {kit::Verdict::Pass, kit::Verdict::Fail, kit::Verdict::Skip};
-        const uint16_t inks[3] = {kOk, fail_v == kit::Verdict::Partial ? kCaution : kError, kDim};
-        for (int i = 0; i < 3; ++i) {
-            kit::draw_verdict(c, sl.glyph_x[i], runlay::kStripY + 2, 12, 12, i == 1 ? fail_v : kGlyph[i], {}, kBg);
-            t.clear();
-            t.put_u32(n[i]);
-            const Font &f = sl.tier ? kLabelFont : kSmall;
-            gfx_text(c, f, sl.num_x[i], static_cast<int16_t>(runlay::kStripY + (sl.tier ? 3 : 0)), t.view(), n[i] ? inks[i] : kDim, kBg);
-        }
+        runbody::paint_strip(c, runlay::kStripY, si, sl);
     }
     t.clear();
     runview::put_clock(t, secs);
@@ -3420,24 +3238,19 @@ void ChargerTestPage::paint_running(uint32_t now) {
         put_line(c, sl.tier >= 2 ? kLabelFont : kSmall, sl.clock_x, static_cast<int16_t>(runlay::kStripY + (sl.tier >= 2 ? 3 : 0)), t.view(), kDim,
                  runview::kClockCells, cell_sig_[1], true, false, &bg);
     if (bg.admit(prog_.cost(static_cast<int>(work.done), static_cast<int>(work.total)))) prog_.set(static_cast<int>(work.done), static_cast<int>(work.total));
-    // 3. the phase line: what the run is doing (a PD retry names its try) left, the limit the charger announced right
+    // 3. the Phase row: what the run is doing (a PD retry names its try)
     {
         t.clear();
-        uint16_t pc = kDim;
+        uint16_t pc = kText;
         if (st && il == ct::Interlude::None && st->group == ct::Group::Pd && st->tries > 1 && r.state() == ct::State::Requesting) {
             t.put(K2_P("Retry ")).put_u32(st->tries - 1u);
             pc = kCaution;
         } else {
             runview::put_phase(t, r.state(), il, live.active, walk, runview::sweep_pct(live.lo_mv, live.hi_mv, live.set_mv));
+            // the Step row already says it ("Charger ID"): the Phase row stays blank
+            if (runbody::step_sig(t.view(), 0) == cell_sig_[3]) t.clear();   // cell_sig_[3]: the Step row as painted (kind 0: no badge)
         }
-        put_line(c, kLabelFont, runlay::kRightX, runlay::kPhaseY, t.view(), pc, runlay::kPhaseCells, cell_sig_[4], false, false, &bg);
-        t.clear();
-        const bool limited = st && il == ct::Interlude::None;
-        const runview::Limit lim = limited ? runview::limit_of(*st) : runview::Limit{};
-        if (limited) runview::put_limit(t, lim);
-        const uint16_t lc = lim.kind == runview::LimitKind::Amps ? kAmp : lim.kind == runview::LimitKind::Watts ? kWatt : kDim;
-        put_line(c, kLabelFont, static_cast<int16_t>(runlay::kRightEnd - runlay::kLimitCells * kLabelFont.adv), runlay::kPhaseY, t.view(), lc,
-                 runlay::kLimitCells, cell_sig_[2], true, false, &bg);
+        put_line(c, kSmall, runlay::kValueX, runlay::kPhaseY, t.view(), pc, runlay::kPhaseCells, cell_sig_[4], false, false, &bg);
     }
     // 4. VBUS (2 Hz in flight): a walk or sweep row to the mV, its tail in font 24 behind the 48 px cells. A new reading is taken on
     // the clock alone (never because the stage was relaid); otherwise the hero paints the reading it holds.
@@ -3467,7 +3280,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
             hero_color_ = kVolt;
         }
     }
-    // 5. the window line and the ladder's model, latched on the hero's beat (a new step, phase or level at once): the error, the
+    // 5. the Window and Error rows and the bar's model, latched on the hero's beat (a new step, phase or level at once): the error, the
     // crossed bound and the needle all read the value the hero shows, so the screen never disagrees with itself. A relaid stage
     // paints the latch again.
     const bool latch = window_due_ || !quiet || now - window_ms_ >= kHeroMs;
@@ -3481,17 +3294,17 @@ void ChargerTestPage::paint_running(uint32_t now) {
         const int32_t shown = hero_stale_ ? -1 : hero_mv_;   // a reading from before this step or level judges nothing
         bool out = false;   // judged outside the window: the needle turns red with the crossed bound
         window_paint_ = !paint_window(shown, bg, out);   // a line the budget refused paints on the next tick
-        if (latch) ladder_update(hero_mv_, out);
+        if (latch) bar_update(hero_mv_, out);
     }
-    // 6. the ladder's dirty rows and labels with what the budget leaves
+    // 6. the window bar with what the budget leaves
     {
-        const int room = pbg ? pbg->left() : 1 << 30;   // no budget (a capture, a host frame): the whole box, nobody would come back for it
+        const int room = pbg ? pbg->left() : 1 << 30;   // no budget (a capture, a host frame): the whole bar, nobody would come back for it
         if (room > 0) {
-            const int px = ladder_.paint(room);
+            const int px = bar_.paint(room);
             if (pbg) pbg->spent += px;
             bg.spent += px;
         }
-        if (pbg && ladder_.pending()) pbg->defer();
+        if (pbg && bar_.pending()) pbg->defer();
     }
     // 7. the cells: their share of what is left (a whole row when the tick is fresh)
     if (pbg) {
@@ -3502,8 +3315,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
     }
 }
 
-// Running's cells: the unit's lines (index from its first), without the label column or the current brackets (the limit line
-// names the current); a walk's six levels in two rows of three. Every row is a volt-only ResultGrid row.
+// Running's cells: the unit's lines (index from its first), without the label column or the current brackets; a walk's six levels in two rows of three. Every row is a volt-only ResultGrid row.
 void ChargerTestPage::unit_row(int index, kit::ResultRowSpec &out) {
     out = {};
     out.label_w = kit::kResultLabelMinW;
@@ -3528,7 +3340,7 @@ void ChargerTestPage::unit_row(int index, kit::ResultRowSpec &out) {
                          std::span<const result_layout::CompactLine>(lines_.data(), line_n_),
                          r.steps(),
                          r.sweep_view(),
-                         false,   // no label: the chip names the unit
+                         false,   // no label: the Step row names the unit
                          false,   // no focus
                          running_token(rt, layout_.rows[ln.row()], r),
                          -1,
@@ -3583,33 +3395,24 @@ void ChargerTestPage::paint_results() {
     Budget bg{pbg, (1 << 30)};
     const auto all = counts(s_.runner_);
     if (!laid_) {
-        if (!bg.admit(1600)) return;
-        // pass / fail / skip; a run that found a voltage fold adds a fourth cell, "caution" (amber tilde), between pass and fail
-        const kit::Verdict kinds[4] = {kit::Verdict::Pass, kit::Verdict::Partial, kit::Verdict::Fail, kit::Verdict::Skip};
-        const int cols = all.caution ? 4 : 3, pitch = c.w / cols;
-        for (int i = 0; i < cols; ++i) {
-            const int16_t x = static_cast<int16_t>(i * pitch);
-            if (i) gfx_fill(c, static_cast<int16_t>(x - 1), 0, 1, runlay::kResBandH, kRule);
-            kit::draw_verdict(c, static_cast<int16_t>(x + 2), 6, 12, 12, kinds[all.caution || i < 1 ? i : i + 1], {}, kBg);
-        }
+        if (!bg.admit(c.w * 3)) return;
         gfx_fill(c, 0, runlay::kResBandH, c.w, 1, kRule);
         gfx_fill(c, 0, runlay::kResRule2Y, c.w, 2, kRule);
         grid_.init(c, runlay::kResGridY, kFooterY, &ChargerTestPage::result_row_fn, this);
         laid_ = true;
     }
-    const unsigned n4[4] = {all.pass, all.caution, all.fail, all.skip_cells()};
-    static constexpr char kLetters4[4] = {'P', 'C', 'F', 'S'};   // "34P 3F 9S": a count and its letter, one style with the cards and PD Spec
-    const uint16_t ink4[4] = {kOk, kCaution, kError, kDim};
-    const int cols = all.caution ? 4 : 3, pitch = c.w / cols, chars = (pitch - 18) / kSmallAdvPx;   // the text ends 2 px short of the next cell's rule
-    for (int i = 0; i < cols; ++i) {
-        const int k = all.caution || i < 1 ? i : i + 1;   // without a caution the cell is skipped: pass, fail, skip
-        StrBuf<12> t;
-        t.put_u32(n4[k]);
-        t.put_char(kLetters4[k]);
-        const unsigned cw = std::max<unsigned>(static_cast<unsigned>(chars), static_cast<unsigned>(t.view().size()));
-        put_line(c, kSmall, static_cast<int16_t>(i * pitch + 16), 4, t.view(), ink4[k], cw, cell_sig_[i], false, false, &bg);
+    // The run strip as Running drew it (done/total, the pass / fail / skip counters), with no clock
+    {
+        const auto work = result_layout::run_progress(s_.runner_.steps());
+        const unsigned n[runview::kStripSlots] = {all.pass, all.caution, all.fail, all.skip_cells()};
+        const runview::Strip sl = runview::strip_layout(work.done, work.total, n, c.w, false);
+        const runbody::StripIn si{work.done, work.total, {n[0], n[1], n[2], n[3]}, kit::Verdict::Partial};
+        if (const uint32_t ssig = runbody::strip_sig(si, sl); ssig != cell_sig_[0] && bg.admit(runbody::kStripPx)) {
+            cell_sig_[0] = ssig;
+            runbody::paint_strip(c, runlay::kStripY, si, sl);
+        }
     }
-    // The best line ([0..3] are the header's cells, four with a caution). A kind or fast-charge word is the kit badge on the word's
+    // The best line ([0] is the strip's signature). A kind or fast-charge word is the kit badge on the word's
     // own cells; a 2-letter word ("PD", "Mi") takes a third cell when the line has one to spare.
     if (const uint32_t h = mix_u32(pg::mix_str(best_.view()), best_warn_ ? 4u : best_none_ ? 2u : 3u) | 1u;
         h != cell_sig_[4] && bg.admit(kBestChars * kSmall.adv * kSmall.height)) {

@@ -251,5 +251,48 @@ class Pin(unittest.TestCase):
         self.assertIn(".text._ZN2k23powEv", self.closure({"power"}))
 
 
+# The map lists every merged string section (.strN.M, SHF_MERGE) at the merged blob's address with its own input size, so a
+# real object can share that start (gate step 12, 2026-12-15: kMsos1 read as fmt_line's strings, outside the pinned block).
+MERGED_MAP = """
+.text           0x08004404    0x100000
+ .rodata._ZN2k26remote6detail12handle_toolsEv.str1.1
+                0x080bc9f6        0x9 /tmp/cc2.ltrans0.ltrans.o
+ .rodata._ZN12_GLOBAL__N_17dfu_nowEv.str1.1
+                0x080bc9f6       0xea /tmp/cc2.ltrans0.ltrans.o
+ .rodata.k2_webusb_msos1
+                0x080bc9f6       0xb2 /tmp/cc2.ltrans0.ltrans.o
+                0x080bc9f6                k2::webusb::kMsos1
+ .rodata._ZN2k24rail6kStepsE
+                0x080bcaa8        0x9 /tmp/cc2.ltrans0.ltrans.o
+ .rodata.selftest_cold.fmt_line.str1.1
+                0x080bc9f6       0xb7 /tmp/cc2.ltrans0.ltrans.o
+ .rodata.lone.str1.1
+                0x080bd000       0x20 /tmp/cc2.ltrans0.ltrans.o
+.preinit_array  0x08104404        0x0
+"""
+
+
+class MergedTie(unittest.TestCase):
+    def setUp(self):
+        self.secs = sorted(set(z.parse_map(MERGED_MAP)), key=lambda s: (s[1], s[0]))   # as pin_closure's callers sort them
+        self.of = z.section_index(self.secs)
+
+    def name(self, addr):
+        i = self.of(addr)
+        return None if i is None else self.secs[i][0]
+
+    def test_a_real_section_wins_its_start_over_merged_strings(self):
+        self.assertEqual(self.name(0x080bc9f6), ".rodata.k2_webusb_msos1")
+        self.assertEqual(self.name(0x080bc9f6 + 0xb1), ".rodata.k2_webusb_msos1")
+
+    def test_merged_strings_listed_at_a_real_start_claim_nothing(self):
+        # fmt_line's 0xb7 and dfu_now's 0xea would cover the bytes after kMsos1; kSteps follows it for real
+        self.assertEqual(self.name(0x080bcaa8), ".rodata._ZN2k24rail6kStepsE")
+        self.assertIsNone(self.name(0x080bcab8))
+
+    def test_a_merged_section_alone_keeps_its_address(self):
+        self.assertEqual(self.name(0x080bd000), ".rodata.lone.str1.1")
+
+
 if __name__ == "__main__":
     unittest.main()
