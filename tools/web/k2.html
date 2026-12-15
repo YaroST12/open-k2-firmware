@@ -4367,6 +4367,21 @@ var K2Proto = (function () {
     var bit = kind === 1 ? 1 : kind === 2 ? 2 : kind === 3 ? (col >= 7 ? 8 : 4) : 0;
     return !!(d.cols & bit);
   }
+  // Deep + Spec (spec_record.hpp sweep_at): per matrix column, what the Deep sweep would say about that APDO from the range, gain, step
+  // and tracking checks of its kind: "fail" when one failed, else "pass", else "skip"; null for a fixed column or no matrix.
+  function pdSpecSweepMarks(rec) {
+    var out = [], m = rec && rec.matrix;
+    for (var col = 0; col < PDSPEC_MATRIX_COLS; col++) {
+      var kind = m ? m.kinds[col] : "none", pre = kind === "pps" ? "pps_" : kind === "avs" ? (col >= 7 ? "eavs_" : "avs_") : null, w = null;
+      ["range", "gain", "step", "track"].forEach(function (k) {
+        var row = pre && m.rows[pre + k], c = row ? row[col] : null;
+        if (c === "unverified") c = "pass";
+        if (c === "fail" || (c === "pass" && w !== "fail") || (c === "skip" && !w)) w = c;
+      });
+      out.push(w);
+    }
+    return out;
+  }
   // The PD Spec QR record (type PDS): version 1-3 (qrshare_records.hpp pdspec(), cells in PDSPEC_TOOL_ORDER) or version 7
   // (spec_record.hpp: cells by id behind a presence bitmap, common limits by index, the result matrix). tools/pdspec_blob.py
   // decode_tool_record is the twin.
@@ -5393,7 +5408,7 @@ var K2Proto = (function () {
     decodeBbCaps: decodeBbCaps, decodeBbCapRead: decodeBbCapRead, parseBbRecords: parseBbRecords, pdMessageName: pdMessageName,
     formatBbDelta: formatBbDelta, bbJson: bbJson, bbFile: bbFile, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
     HANDBACK_VERDICTS: HANDBACK_VERDICTS, handbackText: handbackText, APPLE_REFUSALS: APPLE_REFUSALS, CARD_NAME_RE: CARD_NAME_RE,
-    decodePdSpecStatus: decodePdSpecStatus, decodePdSpecSeen: decodePdSpecSeen, decodePdSpecBlob: decodePdSpecBlob, decodePdSpecLists: decodePdSpecLists, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt, pdSpecRangeText: pdSpecRangeText,
+    decodePdSpecStatus: decodePdSpecStatus, decodePdSpecSeen: decodePdSpecSeen, decodePdSpecBlob: decodePdSpecBlob, decodePdSpecLists: decodePdSpecLists, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecSweepMarks: pdSpecSweepMarks, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt, pdSpecRangeText: pdSpecRangeText,
     PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_BY_KEY: PDSPEC_BY_KEY, PDSPEC_KEY_FAMILIES: PDSPEC_KEY_FAMILIES, PDSPEC_KEY_FAMILY_NAMES: PDSPEC_KEY_FAMILY_NAMES, PDSPEC_LIMITS: PDSPEC_LIMITS, PDSPEC_MATRIX_CELLS: PDSPEC_MATRIX_CELLS, pdSpecMatrixCell: pdSpecMatrixCell, pdSpecMatrixTakes: pdSpecMatrixTakes, pdSpecRef: pdSpecRef, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecCapsNamedBit: pdSpecCapsNamedBit, pdSpecCellLo: pdSpecCellLo, pdSpecCableText: pdSpecCableText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, pdSpecWordFailBits: pdSpecWordFailBits, pdSpecHeard: pdSpecHeard, pdSpecRejudge: pdSpecRejudge, pdSpecClaim: pdSpecClaim, pdSpecClaimOf: pdSpecClaimOf, pdSpecEprSeen: pdSpecEprSeen, pdSpecClaimSum: pdSpecClaimSum, pdSpecRejudgeRun: pdSpecRejudgeRun, pdSpecCapsRules: pdSpecCapsRules, PDSPEC_ORDER_REVS: PDSPEC_ORDER_REVS, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
     decodeChargerSpecSection: decodeChargerSpecSection, decodeChargerSpecRanges: decodeChargerSpecRanges, CT_SPEC_APDO: CT_SPEC_APDO,
     CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, CT_SPEC_DETAIL_HEAD: CT_SPEC_DETAIL_HEAD, specLines: specLines,

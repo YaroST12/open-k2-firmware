@@ -1241,6 +1241,19 @@ const char* line_word(const LinePick& p, std::span<const ct::Step> s) {
             if (x.algorithm == A::SprAvs && x.pdo && !x.hunt && x.pos < 16 && (p.mine >> x.pos & 1)) return "AVS";
     return a == A::Count ? "PD" : a == A::EprAvs ? K2_P("EPR AVS") : kind_word(kind_of(a));
 }
+bool apply_spec_sweep(RowTokens& row, SpecSweep s) {
+    bool set = false;
+    for (unsigned k = 0; s.any() && k < row.count; ++k) {
+        Token& t = row.toks[k];
+        if (!t.kind || t.sweep || t.mv == 0 || t.mv > 15) continue;
+        const uint16_t bit = uint16_t(1u << t.mv);
+        if (s.fail & bit) t.sweep = uint8_t(1 + unsigned(Tone::Fail));
+        else if (s.pass & bit) t.sweep = uint8_t(1 + unsigned(Tone::Pass));
+        set = set || t.sweep;
+    }
+    return set;
+}
+
 bool line_sweep(const RowTokens& row, const CompactLine& line, Tone& out) {
     bool any = false;
     for (unsigned k = line.first(); k < unsigned(line.first()) + line.count() && k < row.count; ++k) {

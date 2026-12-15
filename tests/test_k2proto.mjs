@@ -2968,3 +2968,17 @@ test("pdspec pass shape: range ends, plateau and K2 max; a step's move in whole 
   assert.equal(P.pdSpecRangeText({ ...r, a: 0x10 | 9, worst: 35600 }), "adv 15.0-36.0 V, eff 15.0-35.6 V");
   assert.equal(P.pdSpecValue("mv1", 44), "0.044 V");
 });
+
+test("Deep + Spec: the sweep marks of a real PD Spec record (PPS at 5, EPR AVS at 9 pass; fixed none; no matrix none)", () => {
+  const h = readFileSync(path.join(here, "fixtures/pdspec/tool_v7_gold.hex"), "utf8").split("\n")[0].replace(/\s+/g, "");
+  const d = P.decodePdSpecRecord(Uint8Array.from(Buffer.from(h, "hex")));
+  const m = P.pdSpecSweepMarks(d);
+  assert.equal(m.length, 11);
+  assert.equal(m[4], "pass");
+  assert.equal(m[8], "pass");
+  assert.equal(m[0], null);
+  assert.deepEqual(P.pdSpecSweepMarks({ checks: [] }), new Array(11).fill(null));
+  const f = JSON.parse(JSON.stringify(d));
+  f.matrix.rows.pps_range[4] = "fail";
+  assert.equal(P.pdSpecSweepMarks(f)[4], "fail");
+});

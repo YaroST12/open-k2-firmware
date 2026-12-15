@@ -739,10 +739,22 @@ void CardsPage::load_cur() {
     grid_no_ = cur_no_;
     cur_has_spec_ = rc::hw::has_spec(cur_.card_no);
     mi_ = read_card_mi(cur_.card_no);
+    // Deep + Spec: the section's sweep marks first, while steps_ holds it (the steps read below takes the bytes back).
+    spec_sweep_ = {};
+    if (cur_.level == charger_test::Level::Deep && cur_has_spec_ && load_spec(cur_.card_no))
+        for (std::size_t col = 0; col < pdspec::kCols; ++col) {
+            const auto m = specsec::rec::sweep_at(spec_w(), spec_n_, col);
+            const auto bit = std::uint16_t(1u << (col + 1));
+            if (m == pdspec::Mx::Fail) spec_sweep_.fail |= bit;
+            else if (m == pdspec::Mx::Pass) spec_sweep_.pass |= bit;
+        }
     steps_clobbered_ = false;
     spec_no_ = 0;
     rows_ok_ = false;   // steps_ holds the list's row records until now
     steps_n_ = rc::hw::steps(cur_.card_no, steps_);
+    spec_sweep_ = result_layout::spec_sweep_for(cur_.level == charger_test::Level::Deep,
+                                                std::any_of(steps_.begin(), steps_.begin() + std::ptrdiff_t(steps_n_), charger_test::is_pd_sweep),
+                                                spec_sweep_);
     compact_line_n_ = 0;
     if (steps_n_ > 0) {
         result_layout::OemNotes oem;
@@ -1177,7 +1189,9 @@ void CardsPage::grid_row_fn(void *self, int index, kit::ResultRowSpec &out) {
                              false,
                              true,
                              -1,
-                             p.row_};
+                             p.row_,
+                             false,
+                             p.spec_sweep_};
         build_grid_row(ga, index, p.grid_buf_, out);
         return;
     }
