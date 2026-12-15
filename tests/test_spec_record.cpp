@@ -485,45 +485,7 @@ void probe_lists_section() {
     CHECK_COND(have == out);
 }
 
-// Deep + Spec: the sweep marks a Deep card reads from its section. The golden is a real engine run (default Zones fine pass, PPS at 5,
-// EPR AVS at 9): both APDOs read pass from x45 / x15 / x35 / x40, a fixed column none; a failed range check fails the column, a skipped
-// family reads skip, and a record without its matrix reads none (no data is never a pass).
-void sweep_marks_of_a_section() {
-    std::FILE* f = std::fopen("tests/fixtures/pdspec/tool_v7_gold.hex", "r");
-    CHECK_COND(f != nullptr);
-    std::vector<std::uint8_t> w;
-    for (unsigned b = 0; f && std::fscanf(f, "%2x", &b) == 1;) w.push_back(std::uint8_t(b));
-    if (f) std::fclose(f);
-    CHECK_COND(w.size() > 100);
-    CHECK_COND(rec::sweep_at(w.data(), w.size(), 4) == Mx::Pass);
-    CHECK_COND(rec::sweep_at(w.data(), w.size(), 8) == Mx::Pass);
-    CHECK_COND(rec::sweep_at(w.data(), w.size(), 0) == Mx::Na);
-    CHECK_COND(rec::sweep_at(w.data(), w.size(), sc::kCols) == Mx::Na);
-    Cells cs;   // the matrix reads a check the record holds a cell of
-    cs.c[std::size_t(Check::PpsGain)] = judged(sc::Verdict::Pass, 1, -200, 200, 3);
-    cs.c[std::size_t(Check::PpsRange)] = judged(sc::Verdict::Fail, 1500, 2090, 330, 1);
-    cs.c[std::size_t(Check::AvsStep)] = judged(sc::Verdict::Pass, 100, 50, 150, 20);
-    cs.c[std::size_t(Check::EAvsRange)] = make_cell(sc::Verdict::Skip, sc::Skip::Stopped, 0);
-    sc::Matrix mx = list_matrix();   // PPS at 5, AVS at 6, EPR AVS at 8; a second PPS at 7
-    mx.kinds |= std::uint32_t(sc::kColKindPps) << 12;
-    mx.add(Check::PpsGain, 5, false); mx.add(Check::PpsRange, 5, true);
-    mx.add(Check::AvsStep, 6, false);
-    mx.skip_cols = 1u << 6;          // the second PPS APDO planned, never judged
-    rec::Head h;
-    h.end = End::Done; h.families = sc::kFamAll;
-    const auto r = write_v(h, cs, &mx, {});
-    CHECK_COND(!r.empty());
-    CHECK_COND(rec::sweep_at(r.data(), r.size(), 4) == Mx::Fail);
-    CHECK_COND(rec::sweep_at(r.data(), r.size(), 5) == Mx::Pass);
-    CHECK_COND(rec::sweep_at(r.data(), r.size(), 6) == Mx::Skip);
-    CHECK_COND(rec::sweep_at(r.data(), r.size(), 7) == Mx::Na);     // the EPR AVS APDO: no check of it in the record
-    const auto bare = write_v(h, cs, nullptr, {});
-    CHECK_COND(!bare.empty());
-    CHECK_COND(rec::sweep_at(bare.data(), bare.size(), 4) == Mx::Na);
-}
-
 int main() {
-    sweep_marks_of_a_section();
     inferred_check_never_fails_a_cell();
     round_trip();
     common_limits_ride_as_an_index();

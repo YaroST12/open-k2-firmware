@@ -2542,35 +2542,7 @@ static void test_fact_words_read_short() {
     CHECK_STR(b, "refused");
 }
 
-// Deep + Spec: the section's marks go onto range chips with none of their own, by APDO slot; a chip of a run that swept keeps its own,
-// and only a Deep card with no PD sweep row takes them.
-void test_spec_sweep_marks_range_chips() {
-    using result_layout::SpecSweep;
-    result_layout::RowTokens rt;
-    rt.count = 4;
-    rt.toks[0].kind = result_layout::kKindPps; rt.toks[0].mv = 5;
-    rt.toks[1].kind = result_layout::kKindSprAvs; rt.toks[1].mv = 6;
-    rt.toks[2].kind = result_layout::kKindPps; rt.toks[2].mv = 7; rt.toks[2].sweep = 1 + uint8_t(result_layout::Tone::Pass);
-    rt.toks[3].mv = 9000;   // a fixed chip
-    SpecSweep s;
-    s.fail = 1u << 5 | 1u << 7;
-    s.pass = 1u << 6;
-    CHECK_COND(!result_layout::apply_spec_sweep(rt, {}));
-    CHECK_EQ(int(rt.toks[0].sweep), 0);
-    CHECK_COND(result_layout::apply_spec_sweep(rt, s));
-    CHECK_EQ(int(rt.toks[0].sweep), 1 + int(result_layout::Tone::Fail));
-    CHECK_EQ(int(rt.toks[1].sweep), 1 + int(result_layout::Tone::Pass));
-    CHECK_EQ(int(rt.toks[2].sweep), 1 + int(result_layout::Tone::Pass));   // its own sweep
-    CHECK_EQ(int(rt.toks[3].sweep), 0);
-    result_layout::Tone t{};
-    CHECK_COND(result_layout::line_sweep(rt, result_layout::CompactLine::make(0, 0, 4, true), t) && t == result_layout::Tone::Fail);
-    CHECK_COND(result_layout::spec_sweep_for(true, false, s).any());
-    CHECK_COND(!result_layout::spec_sweep_for(true, true, s).any());    // a plain Deep run's own sweep rows
-    CHECK_COND(!result_layout::spec_sweep_for(false, false, s).any());  // Medium / Light
-}
-
 int main() {
-    test_spec_sweep_marks_range_chips();
     test_every_fact_row_fits_two_grid_lines();
     test_fact_words_read_short();
     test_run_progress_counts_executed_rows_only();

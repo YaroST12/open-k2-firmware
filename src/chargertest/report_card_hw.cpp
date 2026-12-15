@@ -252,11 +252,6 @@ bool ident_of(std::uint16_t card_no, std::span<std::uint8_t, kSideIdent> out) {
     return g_store.ident_of(card_no, out);
 }
 bool writable() { return g_st.ready && g_quiet && !scratch::held() && !locked_out(); }
-bool spec_sweep(std::uint16_t card_no, std::uint16_t& pass, std::uint16_t& fail) {
-    pass = fail = 0;
-    K2_CARD_LEASE(K2_P("card.ssweep"), false);
-    return g_store.spec_sweep(card_no, pass, fail);
-}
 bool has_spec(std::uint16_t card_no) {
     K2_CARD_LEASE(K2_P("card.hspec"), false);
     return g_store.has_spec(card_no);

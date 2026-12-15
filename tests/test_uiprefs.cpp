@@ -326,33 +326,17 @@ void test_legacy_units_bit() {
 }
 }  // namespace
 
-// Test level Deep + Spec (was Then PD Spec): byte 10 bit 4, so it writes the 11-byte record; older firmware masks byte 10 to its low
-// nibble (the third Home box) and older records read Off. The migration (user 2026-12-15): Deep with the bit is Deep + Spec, the bit
-// under another level was a switch that acted nowhere and is dropped; a level pick writes both fields.
+// Charger test settings > Then PD Spec: byte 10 bit 4, so turning it on writes the 11-byte record; older firmware masks byte 10 to
+// its low nibble (the third Home box) and older records read Off.
 void test_spec_after_bit() {
     using uiprefs::Prefs;
     CHECK_EQ(Prefs{}.spec_after, false);
-    const Prefs ds{.ct_level = 2, .spec_after = true};
-    CHECK_EQ(uiprefs::record_len(ds), 11u);
-    const auto r = uiprefs::encode_ext(ds);
+    CHECK_EQ(uiprefs::record_len(Prefs{.spec_after = true}), 11u);
+    const auto r = uiprefs::encode_ext(Prefs{.spec_after = true});
     CHECK_EQ(r[10], uiprefs::kDefaultHomeBoxes[2] | 0x10);
     CHECK_EQ(uiprefs::decode(r).spec_after, true);
-    CHECK_EQ(int(uiprefs::level_pick(uiprefs::decode(r))), 3);
     CHECK_EQ(uiprefs::decode(r).home_boxes == uiprefs::kDefaultHomeBoxes, 1);   // the bit is not a box
-    for (const std::uint8_t lv : {0, 1}) {   // the old switch On under Medium or Light: dropped on load
-        const auto m = uiprefs::encode_ext(Prefs{.ct_level = lv, .spec_after = true});
-        CHECK_EQ(m[10] & 0x10, 0x10);
-        CHECK_EQ(uiprefs::decode(m).spec_after, false);
-        CHECK_EQ(int(uiprefs::level_pick(uiprefs::decode(m))), int(lv));
-    }
-    for (std::uint8_t pick = 0; pick < 4; ++pick) {
-        Prefs p{.ct_level = 2, .spec_after = true};
-        uiprefs::set_level_pick(p, pick);
-        CHECK_EQ(int(uiprefs::level_pick(p)), int(pick));
-        CHECK_EQ(p.spec_after, pick == 3);
-        CHECK_EQ(uiprefs::decode(uiprefs::encode_ext(p)) == p, 1);
-    }
-    const Prefs both{.ct_level = 2, .long_back = 3, .home_boxes = {3, 4, 5}, .spec_after = true};
+    const Prefs both{.long_back = 3, .home_boxes = {3, 4, 5}, .spec_after = true};
     CHECK_EQ(uiprefs::decode(uiprefs::encode_ext(both)) == both, 1);
     CHECK_EQ(uiprefs::decode(uiprefs::encode_ext(Prefs{.home_boxes = {3, 4, 5}})).spec_after, false);
     const std::array<std::uint8_t, 8> old8{'K', '2', 'U', 'P', 0, 0xFF, 0, 0};
@@ -360,7 +344,7 @@ void test_spec_after_bit() {
     const auto r9 = uiprefs::encode_ext(Prefs{.long_back = 2});
     CHECK_EQ(uiprefs::decode(std::span<const std::uint8_t>(r9.data(), 9)).spec_after, false);
     Vol v;
-    CHECK_EQ(uiprefs::save(v.f, ds) == true, 1);
+    CHECK_EQ(uiprefs::save(v.f, Prefs{.spec_after = true}) == true, 1);
     CHECK_EQ(uiprefs::load(v.f).spec_after, true);
     CHECK_EQ(uiprefs::save(v.f, Prefs{}) == true, 1);
     CHECK_EQ(uiprefs::load(v.f).spec_after, false);

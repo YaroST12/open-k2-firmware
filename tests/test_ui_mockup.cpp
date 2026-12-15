@@ -278,12 +278,25 @@ int main() {
         render(ui, t, "ctset_level");                                           // Test level, Medium (the default)
         kk(Button::Ok); kk(Button::Minus); render(ui, t, "ctset_level_light_edit");
         kk(Button::Plus); render(ui, t, "ctset_level_medium_edit");
-        kk(Button::Plus); render(ui, t, "ctset_level_deep_edit");
-        kk(Button::Plus); render(ui, t, "ctset_level_deepspec_edit");           // Deep + Spec: the longest help (4 lines), + dim
-        kk(Button::Minus); kk(Button::Minus); kk(Button::Ok);                   // back to Medium
+        kk(Button::Plus); render(ui, t, "ctset_level_deep_edit");               // the longest help (3 lines), + dim
+        kk(Button::Minus); kk(Button::Ok);                                      // back to Medium
+        kk(Button::Plus); render(ui, t, "ctset_sweep");                         // Sweep step, 200mV
+        kk(Button::Ok); render(ui, t, "ctset_sweep_200_edit");
+        kk(Button::Plus); render(ui, t, "ctset_sweep_100_edit");
+        kk(Button::Plus); render(ui, t, "ctset_sweep_phone_edit");              // 4 help lines
+        kk(Button::Plus); render(ui, t, "ctset_sweep_20_edit");
+        kk(Button::Minus); kk(Button::Minus); kk(Button::Minus); kk(Button::Ok);
+        kk(Button::Plus); render(ui, t, "ctset_spec_deeponly");                 // Then PD Spec under Medium: dim, "Deep only"
+        kk(Button::Ok); render(ui, t, "ctset_spec_deeponly_toast");             // OK: nothing stored, the toast says why
+        kk(Button::Minus); kk(Button::Minus); kk(Button::Ok); kk(Button::Plus); kk(Button::Ok);   // Test level Deep
+        kk(Button::Plus); kk(Button::Plus); render(ui, t, "ctset_spec_off");    // Deep: the row is live
+        kk(Button::Ok); render(ui, t, "ctset_spec_on");                         // 4 help lines, On green
+        kk(Button::Ok);
+        kk(Button::Minus); kk(Button::Minus); kk(Button::Ok); kk(Button::Minus); kk(Button::Ok);   // back to Medium
+        kk(Button::Plus); kk(Button::Plus);
         const bool units0 = uiprefs::legacy_units_shown;
         uiprefs::legacy_units_shown = false; ui.charger_test_legacy_changed();
-        kk(Button::Plus); render(ui, t, "ctset_units_off");                     // the row under Test level
+        kk(Button::Plus); render(ui, t, "ctset_units_off");
         kk(Button::Ok); render(ui, t, "ctset_units_on");
         uiprefs::legacy_units_shown = units0; ui.charger_test_legacy_changed();
         kk(Button::Plus); render(ui, t, "ctset_wake_off");

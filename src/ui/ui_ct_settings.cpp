@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Charger test settings (CtSettingsPage, k2/ui/ui_pages.hpp): one-line rows (Test level, Huawei/Samsung, Wake port) over the
-// kit help window. Opened from the K2
+// Charger test settings (CtSettingsPage, k2/ui/ui_pages.hpp): one-line rows (Test level, Then PD Spec when PD Spec is
+// built, Huawei/Samsung, Wake port) over the kit help window. Opened from the K2
 // page's Charger test row and from the charger test's Tests > Settings; Back pops to whichever opened it.
 #include "k2/ui/ui_pages.hpp"
 
@@ -23,29 +23,31 @@ using Row = CtSettingsPage::Row;
 namespace ct = charger_test;
 
 // The -/+ order (the stored numbers run in another order): small to large, coarse to fine.
-// Deep + Spec (ct::kPickDeepSpec, K2_PDSPEC builds) is the last pick: Deep, then PD Spec on the same charger.
-constexpr uint8_t kLevelOrder[4] = {static_cast<uint8_t>(ct::Level::Light), static_cast<uint8_t>(ct::Level::Medium),
-                                    static_cast<uint8_t>(ct::Level::Deep), ct::kPickDeepSpec};
+constexpr uint8_t kLevelOrder[ct::kLevelCount] = {static_cast<uint8_t>(ct::Level::Light), static_cast<uint8_t>(ct::Level::Medium),
+                                                  static_cast<uint8_t>(ct::Level::Deep)};
 int order_of(const uint8_t *order, int n, uint8_t v) {
     for (int i = 0; i < n; i++)
         if (order[i] == v) return i;
     return -1;
 }
 
-constexpr const char *kNames[CtSettingsPage::kRows] = {K2_P("Test level"), K2_P("Huawei/Samsung"), K2_P("Wake port")};
-constexpr const char *kLevelWords[4] = {K2_P("Light"), K2_P("Medium"), "Deep", K2_P("Deep + Spec")};   // kLevelOrder
+constexpr const char *kNames[CtSettingsPage::kRows] = {K2_P("Test level"),
+#if K2_PDSPEC
+                                                       K2_P("Then PD Spec"),
+#endif
+                                                       K2_P("Huawei/Samsung"), K2_P("Wake port")};
+constexpr const char *kDeepOnly = K2_P("Deep only");                    // Then PD Spec's value while Test level is not Deep
+constexpr const char *kDeepOnlyToast = K2_P("Deep only. Set Test level");   // OK on it then (toast: [state]. [action])
+constexpr const char *kLevelWords[ct::kLevelCount] = {K2_P("Light"), K2_P("Medium"), "Deep"};   // kLevelOrder
 constexpr const char *kOnOff[2] = {"Off", "On"};
 
 // What the shown value does, checked against the code: charger_test.hpp with_level (Light keeps VBUS at 5 V, Deep adds the
 // PPS / AVS deep sweeps over every APDO), the legacy families the switch hides, fusb302 set_idle_wake.
 struct Text { const char *l[kit::kHelpLines]; uint8_t n; };
-// Deep + Spec, checked against the code: ChargerTestSession::chain_ready (no PD sweep in the plan, host-powered only) and
-// chain_spec (PdSpecSession::start_chained once the card is stored; the run's save path keeps it on the charger's card).
-constexpr Text kLevelHelp[4] = {   // kLevelOrder
+constexpr Text kLevelHelp[ct::kLevelCount] = {   // kLevelOrder
     {{K2_P("Reads what the charger"), K2_P("offers. VBUS stays at 5V.")}, 2},
     {{K2_P("Asks for each advertised"), K2_P("voltage once and checks it.")}, 2},
     {{K2_P("Runs Medium, then sweeps"), K2_P("PPS/AVS over every APDO."), K2_P("Takes longest. Keep the port"), K2_P("free of any load.")}, 4},
-    {{K2_P("Deep, then PD Spec on the"), K2_P("same charger; it sweeps"), K2_P("PPS/AVS. Self-powered:"), K2_P("Deep only.")}, 4},
 };
 constexpr Text kUnitsHelp[2] = {
     {{K2_P("The test leaves out AFC,"), K2_P("FCP and SCP.")}, 2},
@@ -55,6 +57,15 @@ constexpr Text kWakeHelp[2] = {
     {{K2_P("Refresh or a test wakes a"), K2_P("sleeping charger.")}, 2},
     {{K2_P("At idle the top port holds"), K2_P("Rd on a line that reads a"), K2_P("sleeping charger, so it"), K2_P("wakes on its own.")}, 4},
 };
+#if K2_PDSPEC
+// Then PD Spec, checked against the code: ChargerTestSession::chain_spec (spec_chain::decide: a Deep run that completed) starts
+// PdSpecSession::start_chained (every family) once the card is stored; the run's save path keeps it on the charger's card.
+constexpr Text kSpecHelp[2] = {
+    {{K2_P("PD Spec runs alone, from"), K2_P("Tools > PD Spec.")}, 2},
+    {{K2_P("After a Deep test completes,"), K2_P("PD Spec runs on the same"), K2_P("charger; its run is kept on"), K2_P("the charger's card.")}, 4},
+};
+constexpr Text kSpecDeepOnly[1] = {{{K2_P("Runs PD Spec after a test."), K2_P("Set Test level to Deep"), K2_P("to use it.")}, 3}};
+#endif
 
 template <std::size_t N>
 constexpr bool all_fit(const Text (&t)[N]) {
@@ -64,16 +75,29 @@ constexpr bool all_fit(const Text (&t)[N]) {
     return true;
 }
 static_assert(all_fit(kLevelHelp) && all_fit(kUnitsHelp) && all_fit(kWakeHelp), "a help line is wider than the window");
-// The head: "Test level: Deep + Spec" (13 cells after the name), the other rows' names with ": Medium".
-static_assert(fits_px_p(kLabelAdv, kNames[0], kit::kHelpMaxPx - 13 * static_cast<int>(kLabelAdv)), "the Test level help head is wider than the window");
+#if K2_PDSPEC
+static_assert(all_fit(kSpecHelp) && all_fit(kSpecDeepOnly), "a help line is wider than the window");
+// Then PD Spec's head and row carry the 9-cell "Deep only": the head "Then PD Spec: Deep only", the row's name beside it unboxed
+// (a toggle never opens the editor).
+static_assert(fits_px_p(kLabelAdv, kNames[static_cast<int>(Row::SpecAfter)], kit::kHelpMaxPx - 11 * static_cast<int>(kLabelAdv)),
+              "the Then PD Spec help head is wider than the window");
+static_assert(fits_px_p(kSmallAdvPx, kNames[static_cast<int>(Row::SpecAfter)], kit::kTailX - 9 * 8 - kit::kTailGap - kit::kMarkX),
+              "the Then PD Spec row touches its Deep only tail");
+static_assert(fits_px_p(kLabelAdv, kDeepOnlyToast, kToastTextPx), "the Deep only toast is wider than the pill");
+#endif
+// The head: the longest name, ": " and the longest value ("Medium") in the window.
 static_assert(all_fit_p(kNames, kLabelAdv, kit::kHelpMaxPx - 8 * static_cast<int>(kLabelAdv)), "a help head is wider than the window");
-// The rows: Test level beside its open (boxed) 11-cell value ("Deep + Spec"), the toggles beside "Off".
-static_assert(fits_px_p(kSmallAdvPx, kNames[0], kit::kTailX - (11 * 8 + kit::kEditPadW) - kit::kTailGap - kit::kMarkX), "Test level touches its value");
+// The rows: the longest name beside an open (boxed) 6-cell value ("Medium").
 static_assert(all_fit_p(kNames, kSmallAdvPx, kit::kTailX - (6 * 8 + kit::kEditPadW) - kit::kTailGap - kit::kMarkX), "a row name touches its value");
 // Rows, then the help window, inside the body (the landscape map squeezes the same logical layout).
 static_assert(CtSettingsPage::kHelpY + kit::kHelpH <= kFooterY, "the help window fits the body");
 
 constexpr bool is_value(Row r) { return r == Row::Level; }
+#if K2_PDSPEC
+constexpr bool is_spec(Row r) { return r == Row::SpecAfter; }
+#else
+constexpr bool is_spec(Row) { return false; }
+#endif
 
 void store_prefs(const uiprefs::Prefs &p) {
     if (p != uiprefs::stored()) uiprefs::set(p);   // one flash write, none when nothing changed
@@ -83,7 +107,8 @@ void store_prefs(const uiprefs::Prefs &p) {
 void CtSettingsPage::enter() {
     if (editing_) commit();
     sel_ = 0;
-    level_ = uiprefs::level_pick(uiprefs::stored());
+    const auto stored = uiprefs::stored();
+    level_ = stored.ct_level;
     epoch_ = settings::remote_epoch;
     forget_help();
 }
@@ -95,7 +120,8 @@ void CtSettingsPage::leave() {
 
 void CtSettingsPage::sync_stored() {
     if (epoch_ == settings::remote_epoch) return;   // the remote wrote a setting: take the stored copies again
-    level_ = uiprefs::level_pick(uiprefs::stored());
+    const auto stored = uiprefs::stored();
+    level_ = stored.ct_level;
     epoch_ = settings::remote_epoch;
 }
 
@@ -107,13 +133,18 @@ void CtSettingsPage::draw_static() {
     forget_help();
 }
 
+bool CtSettingsPage::deep() const { return level_ == static_cast<uint8_t>(ct::Level::Deep); }
+
 int CtSettingsPage::value_count() const {
-    return row() == Row::Level ? static_cast<int>(ct::kPickCount) : 2;
+    return row() == Row::Level ? ct::kLevelCount : 2;
 }
 
 int CtSettingsPage::value_index() const {
     switch (row()) {
-    case Row::Level: return order_of(kLevelOrder, static_cast<int>(ct::kPickCount), level_);
+    case Row::Level: return order_of(kLevelOrder, ct::kLevelCount, level_);
+#if K2_PDSPEC
+    case Row::SpecAfter: return uiprefs::stored().spec_after ? 1 : 0;
+#endif
     case Row::Units: return uiprefs::legacy_units_shown ? 1 : 0;
     default: return fusb302::idle_wake() ? 1 : 0;
     }
@@ -130,6 +161,12 @@ CtSettingsPage::Help CtSettingsPage::help() const {
         t = &kLevelHelp[k];
         break;
     }
+#if K2_PDSPEC
+    case Row::SpecAfter:   // the stored value stays; it shows (and acts) only while the level is Deep
+        if (deep()) { value = kOnOff[i]; t = &kSpecHelp[i]; }
+        else { value = kDeepOnly; t = &kSpecDeepOnly[0]; }
+        break;
+#endif
     case Row::Units: value = kOnOff[i]; t = &kUnitsHelp[i]; break;
     default: value = kOnOff[i]; t = &kWakeHelp[i]; break;
     }
@@ -141,9 +178,11 @@ void CtSettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     const int keep = self->sel_;
     self->sel_ = i;   // help() and value_index() read the focused row: borrow it for this row
     const Help h = self->help();
-    const bool on = !is_value(self->row()) && self->value_index() == 1;   // a toggle's On is green
+    const bool blocked = is_spec(self->row()) && !self->deep();   // Then PD Spec under a level that is not Deep: dim
+    const bool on = !is_value(self->row()) && !blocked && self->value_index() == 1;   // a toggle's On is green
     self->sel_ = keep;
     strpack::assign_sv(out.text, h.name);
+    if (blocked) out.text_color = kDim;
     strpack::assign_sv(out.tail, h.value);
     out.tail_color = on ? kOk : kDim;
     out.tail_edit = focused && self->editing_;
@@ -168,7 +207,7 @@ void CtSettingsPage::step(int dir) {
 void CtSettingsPage::commit() {
     editing_ = false;
     uiprefs::Prefs p = uiprefs::stored();
-    if (row() == Row::Level) uiprefs::set_level_pick(p, level_);   // both fields: no stale Deep + Spec bit under another level
+    if (row() == Row::Level) p.ct_level = level_;
     store_prefs(p);
 }
 
@@ -192,7 +231,13 @@ bool CtSettingsPage::on_event(Event e) {
     }
     if (e.button != Button::Ok) return false;   // Back: the page pops to its opener
     uiprefs::Prefs p = uiprefs::stored();
-    if (row() == Row::Units) {   // FCP, SCP and AFC leave or rejoin the presets, the Custom list and the draft
+    if (is_spec(row())) {
+        if (!deep()) {   // no silent ignore: the stored value stays, the toast says why nothing changed
+            ctx_.toast.show(FooterTone::Info, kDeepOnlyToast, ctx_.now);
+            return true;
+        }
+        p.spec_after = !p.spec_after;
+    } else if (row() == Row::Units) {   // FCP, SCP and AFC leave or rejoin the presets, the Custom list and the draft
         p.legacy_units = !uiprefs::legacy_units_shown;
         uiprefs::legacy_units_shown = p.legacy_units;
         ctx_.ui->charger_test_legacy_changed();

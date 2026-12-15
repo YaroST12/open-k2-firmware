@@ -9,7 +9,6 @@
 #include "k2/chargertest/spec_section.hpp"
 #include "k2/chargertest/svooc_ceiling.hpp"
 #include "k2/core/bss_zero.hpp"
-#include "k2/core/build_config.h"
 #include "k2/core/math_opt.hpp"
 #include "k2/chargertest/sweep.hpp"
 #include "k2/fastcharge/fastcharge_classify.hpp"
@@ -155,15 +154,6 @@ constexpr bool bbk_vid(uint16_t v) { return v == 0x22D9 || v == 0x2A70 || v == 0
 // old cards decode it (Retired), nothing selects or plans it, and the value is not reused.
 enum class Level : uint8_t { Medium = 0, Light = 1, Deep = 2, Retired = 3 };
 inline constexpr unsigned kLevelCount = 3;
-// Settings > Test level and remote charger-level as picked (user 2026-12-15): the three run levels, then Deep + Spec: a Deep run that
-// hands the charger to PD Spec (spec_chain). A pick, never a run level: records keep Deep, Level 3 stays the retired preset.
-inline constexpr uint8_t kPickDeepSpec = 3;
-#if K2_PDSPEC
-inline constexpr unsigned kPickCount = 4;
-#else
-inline constexpr unsigned kPickCount = 3;
-#endif
-constexpr Level level_of_pick(uint8_t pick) { return pick == kPickDeepSpec ? Level::Deep : pick < kLevelCount ? Level(pick) : Level::Medium; }
 // Step.detail of a step-walk row (retired 2026-12-15 with the Sweep step setting): an older journal may still hold one; the Runner runs it
 // as a plain level row (begin_step), the card decodes its StepResolution caution.
 inline constexpr uint8_t kDetailStepWalk = 160;

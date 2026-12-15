@@ -1433,12 +1433,7 @@ static void test_the_default_run_is_medium() {
     CHECK_EQ(ui.charger_test_selection() >> 28, 0x6u);                 // the AVS sweep stays, the level stays Deep
     CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Light)), true);
     CHECK_EQ(ui.charger_test_selection() >> 28, 0x1u);
-    CHECK_EQ(ui.charger_test_set_level(4), false);                     // no such level
-    CHECK_EQ(ui.charger_test_set_level(ct::kPickDeepSpec), true);      // Deep + Spec: a Deep draft that chains PD Spec
-    CHECK_EQ(ui.charger_test_selection() >> 28, 0xEu);
-    CHECK_EQ(ui.charger_test_spec_chain(), true);
-    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Light)), true);
-    CHECK_EQ(ui.charger_test_spec_chain(), false);
+    CHECK_EQ(ui.charger_test_set_level(3), false);                     // no such level
     // The SVOOC ceiling stage follows the level (Medium and Deep, not Light); a usb-a waiver survives Medium and Deep and is dropped at Light.
     CHECK_EQ(ui.charger_test_svooc_cap(), 0u);                         // Light: off
     CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
@@ -2156,52 +2151,6 @@ static void test_scp_sweep_results_scene() {
     for (int k = 0; k < 5; ++k) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
     dump_screen("scp_steps_sweep");
 }
-static void ufcs_caps_fixture(std::initializer_list<ufcs::Cap> modes);
-static ufcs::Cap ufcs_mode_cap(uint8_t pos, int lo_mv, int hi_mv, int lo_ma, int hi_ma);
-// K2_DUMP: a Deep QC3 + UFCS run with their sweeps (QA 2026-12-15): the QC3 and UFCS labels wear the sweep's "+S" on Results, as
-// the SCP label does.
-static void test_qc3_ufcs_sweep_results_scene() {
-    ufcs_caps_fixture({ufcs_mode_cap(1, 5000, 11000, 1000, 3000)});
-    stub_cards_reset();
-    constexpr uint8_t units[] = {uint8_t(ct::Unit::Qc3), uint8_t(ct::Unit::Ufcs)};
-    Ui ui; ui.init(0); ui.set_rotation(0, 900); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
-    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
-    CHECK_EQ(ui.charger_test_set_units(units), true);
-    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
-    uint32_t t = 1500;
-    for (; t <= 1800000 && ui.charger_test_busy(); t += 100) {
-        const auto& r = ui.charger_test_results();
-        const ctsweep::Live live = r.sweep_live();
-        if (live.active && live.set_mv) g_stub.pm.vbus_mv = live.set_mv + 30;
-        else if (!r.steps().empty() && r.index() < r.steps().size() && r.steps()[r.index()].mv &&
-                 (r.state() == ct::State::Requesting || r.state() == ct::State::Holding))
-            g_stub.pm.vbus_mv = r.steps()[r.index()].mv;
-        else g_stub.pm.vbus_mv = 5000;
-        ui.tick(t);
-    }
-    const auto calm = [&] { for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100); };
-    ui.tick(t += 200); calm();
-    CHECK_EQ(ui.charger_test_stage(), 6);
-    unsigned ran = 0;
-    for (const auto& s : ui.charger_test_results().steps()) ran += (ct::is_qc3_sweep(s) || ct::is_ufcs_sweep(s)) && s.verdict != ct::Verdict::Skip;
-    std::printf("[qc3-ufcs] sweeps that ran: %u\n", ran);
-    CHECK_EQ(ran, 2u);
-    top(ui, t); calm();
-    dump_screen("qc3_ufcs_results");
-    unsigned ok_label = 0;   // the "+S" in the sweeps' pass ink, in the label strip (rotation 0: right of the rail)
-    for (int y = 55; y < LCD_HEIGHT; ++y) for (int x = 16; x < 16 + kit::kResultLabelW; ++x) ok_label += PANEL[y * LCD_WIDTH + x] == kOk;   // under the counters / card head
-    CHECK_EQ(ok_label > 0, true);
-    // the saved card shows the same marks (Tools > Charger library, the run's card open; card 22 on the K2 lacked the QC3 one)
-    ui.push_menu(Menu::Cards, t += 100); ui.tick(t += 100); calm();
-    press(ui, Button::Ok, t); ui.tick(t += 100); calm();
-    dump_screen("qc3_ufcs_card");
-    for (int k = 0; k < 4; ++k) { press(ui, Button::Plus, t); ui.tick(t += 100); calm(); }
-    dump_screen("qc3_ufcs_card_down");
-    ok_label = 0;
-    for (int y = 55; y < LCD_HEIGHT; ++y) for (int x = 16; x < 16 + kit::kResultLabelW; ++x) ok_label += PANEL[y * LCD_WIDTH + x] == kOk;   // under the counters / card head
-    CHECK_EQ(ok_label > 0, true);
-    stub_cards_reset();
-}
 // The y of the first list row's top on a family Steps page: the grid header sits above it. The cursor is on the first row, so the focus
 // bar (x 0..2) starts 1 px under that row's top hairline.
 static int family_list_top() {
@@ -2358,78 +2307,6 @@ static void test_a_long_family_list_scrolls_under_its_header() {
         press(ui, Button::Back, t); calm();
         CHECK_EQ(ui.charger_test_stage(), 6);
     }
-}
-// Deep + Spec (user 2026-12-15): PD Spec's sweep is the run's one PD sweep, so Deep plans no PPS/AVS sweep rows. A self-powered K2
-// cannot chain: it runs plain Deep with its sweeps and Review says so. Plain Deep keeps them.
-static void test_deep_spec_plans_no_pd_sweep() {
-    for (unsigned c = 0; c < 3; ++c) {   // 0 Deep, 1 Deep + Spec, 2 Deep + Spec on a self-powered K2
-        six_pdo_fixture(); g_stub.self_powered = c == 2;
-        Ui ui; open(ui);
-        CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
-        CHECK_EQ(ui.charger_test_set_level(c ? ct::kPickDeepSpec : uint8_t(ct::Level::Deep)), true);
-        CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, unsigned(ct::Level::Deep));
-        review(ui);
-        if (c == 2) CHECK_EQ(footer_says("Self-powered. Deep only", kText), true);
-        start_press(ui, 1300); press(ui, Button::Ok, 1400);
-        for (uint32_t t = 1500; t < 60000 && ui.charger_test_results().steps().empty(); t += 100) ui.tick(t);
-        CHECK_EQ(ui.charger_test_results().steps().empty(), false);
-        unsigned sweeps = 0, pd = 0;
-        for (const auto& s : ui.charger_test_results().steps()) {
-            if (s.group != ct::Group::Pd) continue;
-            ++pd; sweeps += ct::is_sweep(s) ? 1u : 0u;
-        }
-        CHECK_EQ(pd > 0, true);
-        CHECK_EQ(sweeps > 0, c != 1);
-        if (c != 2) continue;
-        uint32_t t = 60000;   // a self-powered Deep + Spec ends as Deep and says the chain was skipped (never silent)
-        for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
-        for (int i = 0; i < 5; i++) ui.tick(t += 100);
-        CHECK_EQ(ui.pd_spec().active(), false);
-        CHECK_EQ(ui.pd_spec().status(t).chained, PdSpecSession::kChainSkipped << 1);
-    }
-}
-// Deep + Spec: Results and the card read the range chips' sweep marks from one source, the card's PD Spec section (QA 2026-12-15: the
-// card showed "PPS+S", Last results did not). Results read it again on entry: the chained PD Spec stores it after Results first show.
-static void test_deep_spec_results_mark_ranges_like_the_card() {
-    fixture(); stub_cards_reset();
-    const unsigned fixed_mv[] = {5000, 9000, 12000, 15000};
-    g_stub.caps.num_pdos = 5;   // the PPS APDO at position 5: column 4 of the golden PD Spec record, which passed its sweep checks
-    for (unsigned i = 0; i < 4; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(((fixed_mv[i] / 50) << 10) | 300);
-    g_stub.caps.pdos[4] = pd::decode_pdo(0xc0000000 | (110u << 17) | (33u << 8) | 100);
-    Ui ui; open(ui);
-    CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
-    CHECK_EQ(ui.charger_test_set_level(ct::kPickDeepSpec), true);
-    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
-    uint32_t t = 1500;
-    for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
-    const uint16_t card = ui.charger_test_view().card_no;
-    CHECK_EQ(card != 0, true);
-    CHECK_EQ(ui.charger_test_spec_sweep().any(), false);   // no section yet
-    for (int i = 0; i < 100 && !ui.pd_spec().active(); i++) ui.tick(t += 100);
-    for (int i = 0; i < 6000 && ui.pd_spec().active(); i++) ui.tick(t += 200);
-    for (int i = 0; i < 10; i++) ui.tick(t += 100);
-    // the section as PD Spec stores it on the run's card (the golden v7 record: PPS column 4 and EPR AVS column 8 pass)
-    std::vector<uint8_t> w;
-    if (std::FILE* f = std::fopen("tests/fixtures/pdspec/tool_v7_gold.hex", "r")) {
-        for (unsigned b = 0; std::fscanf(f, "%2x", &b) == 1;) w.push_back(uint8_t(b));
-        std::fclose(f);
-    }
-    report_card::Card seed;
-    CHECK_EQ(report_card::hw::get(card, seed), true);
-    CHECK_EQ(int(report_card::hw::put_spec(seed, w)), int(report_card::Err::Ok));
-    uint16_t pass = 0, fail = 0;
-    CHECK_EQ(report_card::hw::spec_sweep(card, pass, fail), true);
-    CHECK_EQ(unsigned(pass), (1u << 5) | (1u << 9));
-    CHECK_EQ(unsigned(fail), 0u);
-    for (int i = 0; i < 6 && ui.menu_depth(); i++) { press(ui, Button::Back, t); settle(ui, t); }
-    ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), t);
-    settle(ui, t);
-    if (ui.charger_test_stage() != 6) { top(ui, t); move(ui, 5, t); press(ui, Button::Ok, t); settle(ui, t); }   // Tests > "Last results"
-    CHECK_EQ(ui.charger_test_stage(), 6);
-    CHECK_EQ(ui.charger_test_spec_sweep().pass, pass);   // the card's marks (CardsPage::load_cur reads the same hw::spec_sweep)
-    CHECK_EQ(ui.charger_test_spec_sweep().fail, fail);
-    dump_screen("ct_deep_spec_last_results");   // K2_DUMP render: "PPS+S"
-    stub_cards_reset();
 }
 // The Deep-only checks reach the journal's meta record, the switching one too (it ends after the last phase marker).
 static void test_deep_checks_reach_the_journal_meta() {
@@ -6080,28 +5957,6 @@ static void test_resume_host_powered_presents_rd() {
     CHECK_EQ(g_stub.rd_run, true);
     CHECK_EQ(g_stub.pm.vbus_mv, 5000);
 }
-// A resumed Deep + Spec run (meta p[22] bit 0) keeps its chain: it re-plans without the PD sweeps and hands over when it completes.
-static void test_resume_keeps_the_deep_spec_chain() {
-    hid_interrupted_run(true);
-    auto& m = g_stub.journal.meta;
-    m.spec_chain = true; m.pps_sweep = m.avs_sweep = false; m.level = ct::Level::Deep;
-    g_stub.journal.options.pps_sweep = g_stub.journal.options.avs_sweep = false;
-    g_stub.journal.options.level = ct::Level::Deep;   // the replay takes the level from the meta
-    g_stub.prefs.ct_level = uint8_t(ct::Level::Medium); g_stub.prefs.spec_after = false;   // the stored level is not the run's
-    Ui ui; ui.init(0); ui.set_rotation(0, 0); ui.tick(1000);
-    CHECK_EQ(ui.charger_test_stage(), kResumeStage);
-    uint32_t t = resume_run_out(ui, 1020, 8000);
-    CHECK_EQ(ui.charger_test_stage(), kRunningStage);
-    CHECK_EQ(ui.charger_test_selection() & (3u << 30), 0u);   // no PPS / AVS sweep rows in the resumed plan
-    CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, unsigned(ct::Level::Deep));
-    for (; t <= 900000 && ui.charger_test_busy(); t += 100) { fusb302::service(); ui.tick(t); }
-    CHECK_EQ(int(ui.charger_test_results().level()), int(ct::Level::Deep));
-    CHECK_EQ(int(ui.charger_test_results().state()), int(ct::State::Done));
-    CHECK_EQ(int(ui.charger_test_results().reason()), int(ct::Reason::None));
-    for (int i = 0; i < 5; i++, t += 100) ui.tick(t);
-    CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainStarted);
-    g_stub.journal_load = false;
-}
 // BACK ends the wait for the charger: results kept, the journal closed, the Rd dropped and never presented again.
 static void test_resume_host_powered_back_drops_the_rd() {
     hid_interrupted_run(true);
@@ -7008,9 +6863,7 @@ static void test_view_carries_the_wait_and_the_run() {
 // the card. Toggle off, or a Medium run: nothing starts.
 static uint32_t vivo_run(Ui& ui, ct::Level level, void (*at_end)() = nullptr) {
     open(ui); only_vivo_review(ui);
-    // the stored Deep + Spec (prefs Deep with spec_after) is what boot picks: Deep with the chain
-    const uint8_t pick = level == ct::Level::Deep && g_stub.prefs.spec_after ? ct::kPickDeepSpec : uint8_t(level);
-    CHECK_EQ(ui.charger_test_set_level(pick), true);   // after the pick: only_vivo_review counts the Medium draft's bits
+    CHECK_EQ(ui.charger_test_set_level(uint8_t(level)), true);   // after the pick: only_vivo_review counts the Medium draft's bits
     CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, unsigned(level));
     start_press(ui, 1300); press(ui, Button::Ok, 1400);
     uint32_t t = 1500;
@@ -7054,11 +6907,11 @@ static void test_then_pd_spec_chains_after_a_complete_deep_run() {
         CHECK_EQ(ui.pd_spec().active(), false); CHECK_EQ(ui.pd_spec().status(t).chained, 0);   // nothing due, nothing said
         CHECK_EQ(ui.menu() == Menu::PdSpec, false);
     }
-    { // Medium: Deep + Spec is a level of its own now, so a Medium run never chains and says nothing (user 2026-12-15)
+    { // on, Medium: skipped (not Deep)
         fixture(); g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
         Ui ui; const uint32_t t = vivo_run(ui, ct::Level::Medium);
         CHECK_EQ(ui.pd_spec().active(), false);
-        CHECK_EQ(ui.pd_spec().status(t).chained, 0);
+        CHECK_EQ(ui.pd_spec().status(t).chained, PdSpecSession::kChainSkipped << 1);
         CHECK_EQ(ui.menu() == Menu::PdSpec, false);
     }
 }
@@ -7100,7 +6953,7 @@ static void test_chained_spec_borrows_the_sweep_buffer_safely() {
     g_stub.fc_caps.scp = {.min_mv = 3400, .max_mv = 11000, .min_ma = 1000, .max_ma = 4000, .valid = true};
     constexpr uint8_t units[] = {uint8_t(ct::Unit::Scp)};
     Ui ui; ui.init(0); ui.set_rotation(0, 900); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
-    CHECK_EQ(ui.charger_test_set_level(ct::kPickDeepSpec), true);
+    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
     CHECK_EQ(ui.charger_test_set_units(units), true);
     review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
     uint32_t t = 1500;
@@ -8074,9 +7927,9 @@ static void test_settings_row_round_trip_repaints_the_tests_list() {
     top(ui); move(ui, kSettingsRow); settle(ui);
     press(ui, Button::Ok); settle(ui);
     CHECK_EQ(ui.menu() == Menu::CtSettings, true);
-    press(ui, Button::Plus); press(ui, Button::Ok);   // Huawei/Samsung: shown -> hidden
+    press(ui, Button::Plus); press(ui, Button::Plus); press(ui, Button::Ok);   // Huawei/Samsung: shown -> hidden
     CHECK_EQ(uiprefs::legacy_units_shown, false);
-    press(ui, Button::Minus);
+    press(ui, Button::Minus); press(ui, Button::Minus);
     press(ui, Button::Ok); press(ui, Button::Plus); press(ui, Button::Ok);    // Test level: Deep
     press(ui, Button::Back); settle(ui);
     CHECK_EQ(ui.menu() == Menu::Count, true);
@@ -8322,7 +8175,7 @@ static void test_then_pd_spec_presents_the_runs_identity() {
         rd_fixture(); stub_cards_reset(); g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
         Ui ui; ui.pd_spec().set_cable(pdspec::kPickOff); CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
         open(ui); only_vivo_review(ui);
-        CHECK_EQ(ui.charger_test_set_level(ct::kPickDeepSpec), true);
+        CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
         start_press(ui, 1300); confirm_press_nowait(ui, 1400); finish_wait(ui, 1400);
         uint32_t t = g_wait_end + 100;
         for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
@@ -8342,7 +8195,7 @@ static void test_then_pd_spec_presents_the_runs_identity() {
         rd_fixture(); stub_cards_reset(); known_charger(); set_pdos(3000); g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
         Ui ui; CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
         open(ui); only_vivo_review(ui);
-        CHECK_EQ(ui.charger_test_set_level(ct::kPickDeepSpec), true);
+        CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
         start_press(ui, 1300); confirm_press_nowait(ui, 1400); finish_wait(ui, 1400);
         uint32_t t = g_wait_end + 100;
         for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
@@ -8418,7 +8271,7 @@ static void test_then_pd_spec_settles_after_a_legacy_last_unit() {
         rd_fixture(); stub_cards_reset(); g_stub.fc_answers = false; g_stub.prefs.spec_after = true;
         Ui ui; ui.pd_spec().set_cable(pdspec::kPickOff); CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
         open(ui); only_vivo_review(ui);
-        CHECK_EQ(ui.charger_test_set_level(ct::kPickDeepSpec), true);
+        CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
         start_press(ui, 1300); confirm_press_nowait(ui, 1400); finish_wait(ui, 1400);
         uint32_t t = g_wait_end + 100;
         for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
@@ -8807,21 +8660,6 @@ static void test_every_results_row_opens_only_its_own_steps() {
 // A remote charger-level override (Cmd::ChargerLevel) serves one run and restores Settings > Test level afterward so Then PD Spec
 // is not silently skipped on the next on-device Deep run; leaving CtSettingsPage without starting also resyncs the draft.
 static void test_remote_level_serves_one_run_and_settings_leave_resyncs() {
-    {   // remote deep-spec (0x5B value 3) over a stored Medium: the one run chains PD Spec, then the draft is Medium again, no chain
-        fixture(); g_stub.fc_answers = false;
-        g_stub.prefs.ct_level = uint8_t(ct::Level::Medium); g_stub.prefs.spec_after = false;
-        Ui ui; open(ui); only_vivo_review(ui);
-        CHECK_EQ(ui.charger_test_set_level(ct::kPickDeepSpec, true), true);
-        CHECK_EQ(ui.charger_test_spec_chain(), true);
-        CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, unsigned(ct::Level::Deep));
-        start_press(ui, 1300); press(ui, Button::Ok, 1400);
-        uint32_t t = 1500;
-        for (; t <= 600000 && ui.charger_test_busy(); t += 100) ui.tick(t);
-        for (int i = 0; i < 5; i++, t += 100) ui.tick(t);
-        CHECK_EQ(ui.pd_spec().chain_out(), PdSpecSession::kChainStarted);
-        CHECK_EQ(ui.charger_test_spec_chain(), false);
-        CHECK_EQ((ui.charger_test_selection() >> 28) & 3u, unsigned(ct::Level::Medium));
-    }
     {
         fixture(); g_stub.fc_answers = false;
         g_stub.prefs.ct_level = uint8_t(ct::Level::Deep);
@@ -8833,9 +8671,8 @@ static void test_remote_level_serves_one_run_and_settings_leave_resyncs() {
         uint32_t t = 1500;
         for (; t <= 600000 && ui.charger_test_busy(); t += 100) ui.tick(t);
         for (int i = 0; i < 5; i++, t += 100) ui.tick(t);
-        // The run executed as Light (no chain asked, nothing said), while the draft immediately restored to Deep + Spec.
-        CHECK_EQ(ui.pd_spec().status(t).chained, 0);
-        CHECK_EQ(ui.charger_test_spec_chain(), true);
+        // The run executed as Light (Then PD Spec skipped), while the draft immediately restored to Deep + sweeps.
+        CHECK_EQ(ui.pd_spec().status(t).chained, PdSpecSession::kChainSkipped << 1);
         CHECK_EQ(ui.charger_test_selection() >> 28, 0xEu);
         CHECK_EQ(ui.charger_test_selection() & (1u << 27), 1u << 27);
         // Next on-device run uses the restored Deep draft and chains PD Spec.
@@ -8877,9 +8714,6 @@ int main() {
     test_view_says_what_the_wizard_shows();
     test_view_carries_the_wait_and_the_run();
     test_then_pd_spec_chains_after_a_complete_deep_run();
-    test_deep_spec_plans_no_pd_sweep();
-    test_deep_spec_results_mark_ranges_like_the_card();
-    test_qc3_ufcs_sweep_results_scene();
     test_deep_checks_reach_the_journal_meta();
     test_chained_spec_borrows_the_sweep_buffer_safely();
     test_waiting_plus_minus_do_nothing();
@@ -8923,7 +8757,6 @@ int main() {
     test_resume_waits_for_vbus_without_giving_up();
     test_resume_cancelled_by_back_at_boot();
     test_resume_host_powered_presents_rd();
-    test_resume_keeps_the_deep_spec_chain();
     test_resume_host_powered_back_drops_the_rd();
     test_a_final_stop_closes_the_journal_before_it_skips();
     test_a_row_in_flight_writes_no_journal_record(); test_a_row_in_flight_paints_inside_the_budget();

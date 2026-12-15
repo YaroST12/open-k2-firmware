@@ -375,13 +375,8 @@ class LevelOption(unittest.TestCase):
         self.assertEqual(ct_start.run_level(ct_start.parse_args([])), "medium")
 
     def test_each_level_parses(self):
-        for name in ("light", "medium", "deep", "deep-spec"):
+        for name in ("light", "medium", "deep"):
             self.assertEqual(ct_start.run_level(ct_start.parse_args(["--level", name])), name)
-
-    def test_deep_spec_is_a_deep_run_for_the_ceiling_stage(self):
-        self.assertEqual(ct_start.svooc_mode(ct_start.parse_args(["--level", "deep-spec"])), "on")
-        with patch.object(ct_start.kr, "charger_level", lambda link, level: level):
-            self.assertIsNone(ct_start.send_level(None, "deep-spec"))
 
     def test_an_unknown_level_is_refused(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
@@ -440,14 +435,6 @@ class SendLevel(unittest.TestCase):
                 why = ct_start.send_level(None, "light")
             self.assertIn("could not set the level", why)
             self.assertIn("light", why)
-
-    def test_deep_spec_on_an_image_without_it_is_a_message(self):
-        def refuse(link, level):
-            raise ct_start.kr.FcRefused("deep-spec: this firmware has no Deep + Spec level (settings build bit 16 clear)")
-        with patch.object(ct_start.kr, "charger_level", refuse):
-            why = ct_start.send_level(None, "deep-spec")
-        self.assertIn("could not set the level deep-spec", why)
-        self.assertIn("build bit 16", why)
 
     def test_an_accepted_level_is_none(self):
         with patch.object(ct_start.kr, "charger_level", lambda link, level: level):

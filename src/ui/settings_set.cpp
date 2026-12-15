@@ -29,14 +29,17 @@ bool write_pref(Ui& ui, Id id, std::uint16_t v) {
         p.idle_wake = on;
         fusb302::set_idle_wake(on);
         break;
-    case Id::TestLevel:   // both fields: Deep + Spec is ct_level Deep with spec_after
-        uiprefs::set_level_pick(p, static_cast<std::uint8_t>(v));
-        if (!ui.charger_test_busy()) ui.charger_test_set_level(static_cast<std::uint8_t>(v));
+    case Id::TestLevel:
+        p.ct_level = static_cast<std::uint8_t>(v);
+        if (!ui.charger_test_busy()) ui.charger_test_set_level(p.ct_level);
         break;
-    default:   // Id::LegacyUnits
+    case Id::LegacyUnits:
         p.legacy_units = on;
         uiprefs::legacy_units_shown = on;
         ui.charger_test_legacy_changed();
+        break;
+    default:   // Id::SpecAfter: stored whatever the level: it takes effect with a Deep run
+        p.spec_after = on;
         break;
     }
     return uiprefs::set(p);
@@ -54,13 +57,14 @@ setwire::Values read(const Ui& ui) {
     const unsigned sm = static_cast<unsigned>(power::smoothing_preset());
     s.v[at(Id::Smoothing)] = static_cast<std::uint16_t>(sm < smoothing::kPresetCount ? sm : 0);
     s.v[at(Id::WakePort)] = fusb302::idle_wake() ? 1 : 0;
-    s.v[at(Id::TestLevel)] = std::min<std::uint8_t>(uiprefs::level_pick(p), charger_test::kPickCount - 1);
+    s.v[at(Id::TestLevel)] = p.ct_level < charger_test::kLevelCount ? p.ct_level : 0;
     s.v[at(Id::LegacyUnits)] = uiprefs::legacy_units_shown ? 1 : 0;
     s.v[at(Id::LongBack)] = static_cast<std::uint16_t>(ring::sanitize_target(p.long_back));
     for (std::size_t i = 0; i < 3; i++) s.v[at(Id::HomeBox1) + i] = static_cast<std::uint16_t>(home::box_from(p.home_boxes[i]));
     s.v[at(Id::Brightness)] = c.brightness;
     s.v[at(Id::DimAfter)] = c.dim_after_s;
     s.v[at(Id::ScreenOff)] = c.off_after_s;
+    s.v[at(Id::SpecAfter)] = setwire::present(Id::SpecAfter) && p.spec_after ? 1 : 0;
     return s;
 }
 

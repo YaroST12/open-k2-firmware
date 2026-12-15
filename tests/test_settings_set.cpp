@@ -140,21 +140,16 @@ static void test_each_row_writes_through_the_page_path_and_persists() {
     CHECK_EQ(int(idle_hw::config().off_after_s), 1800);
     CHECK_EQ(int(val(ui, Id::ScreenOff)), 1800);
 
-    // Deep + Spec (Test level 3, user 2026-12-15) replaces Then PD Spec: the old row is never present, a write is refused; the level
-    // writes both stored fields, so leaving Deep + Spec clears the bit and a later Deep is plain Deep
-    CHECK_EQ(setwire::present(Id::SpecAfter), false);
-    CHECK_EQ(setwire::kBuild & setwire::kBuildDeepSpec, setwire::kBuildDeepSpec);   // the reply tells tools the image takes Test level 3
-    CHECK_EQ(int(put(ui, Id::SpecAfter, 1)), int(settings::WriteErr::BadArg));
-    CHECK_EQ(int(put(ui, Id::TestLevel, 3)), int(settings::WriteErr::Ok));
-    CHECK_EQ(int(reloaded().ct_level), 2); CHECK_EQ(reloaded().spec_after, true);
-    CHECK_EQ(int(val(ui, Id::TestLevel)), 3);
+    // Then PD Spec: stored whatever the level (it takes effect with a Deep run); present only in a PD Spec build
+    CHECK_EQ(setwire::present(Id::SpecAfter), true);
+    CHECK_EQ(setwire::present(Id::SpecAfter, setwire::kBuildNet), false);
     CHECK_EQ(int(val(ui, Id::SpecAfter)), 0);
-    CHECK_EQ(ui.charger_test_spec_chain(), true);
-    CHECK_EQ(int(put(ui, Id::TestLevel, 0)), int(settings::WriteErr::Ok));
+    CHECK_EQ(int(put(ui, Id::SpecAfter, 1)), int(settings::WriteErr::Ok));
+    CHECK_EQ(reloaded().spec_after, true);
+    CHECK_EQ(int(val(ui, Id::SpecAfter)), 1);
+    CHECK_EQ(int(put(ui, Id::SpecAfter, 2)), int(settings::WriteErr::BadArg));
+    CHECK_EQ(int(put(ui, Id::SpecAfter, 0)), int(settings::WriteErr::Ok));
     CHECK_EQ(reloaded().spec_after, false);
-    CHECK_EQ(int(put(ui, Id::TestLevel, 2)), int(settings::WriteErr::Ok));
-    CHECK_EQ(reloaded().spec_after, false); CHECK_EQ(ui.charger_test_spec_chain(), false);
-    CHECK_EQ(int(val(ui, Id::TestLevel)), 2);
     // the rows nobody wrote kept their stored values all along
     CHECK_EQ(reloaded().qc_after_pd, false);
 }
@@ -163,7 +158,7 @@ static void test_bad_values_store_nothing() {
     std::unique_ptr<Ui> h; Ui& ui = *boot(h);
     const int prefs = g_stub.prefs_sets, usb = g_stub.usb_sets;
     const struct { Id id; uint16_t v; } bad[] = {
-        {Id::TestLevel, 4}, {Id::SweepRes, 1}, {Id::SpecAfter, 1}, {Id::Smoothing, 4}, {Id::Autorotate, 5}, {Id::WakePort, 2}, {Id::LongBack, 9},
+        {Id::TestLevel, 3}, {Id::SweepRes, 4}, {Id::Smoothing, 4}, {Id::Autorotate, 5}, {Id::WakePort, 2}, {Id::LongBack, 9},
         {Id::HomeBox1, 10}, {Id::Brightness, 9}, {Id::Brightness, 101}, {Id::DimAfter, 31}, {Id::ScreenOff, 60},
         {Id::UsbLink, 6}, {Id::UsbLink, 11}, {Id::UsbLink, 16}, {Id::Count, 0}};
     for (const auto& b : bad) CHECK_EQ(int(put(ui, b.id, b.v)), int(settings::WriteErr::BadArg));

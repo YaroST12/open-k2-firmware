@@ -243,10 +243,9 @@ def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     # A deep run sweeps every PPS APDO in one 250 mV pass (about 0.7 s a point: ~22 s for 3.3-11 V, ~50 s for 3.3-21 V)
     ap.add_argument("--wait", type=float, default=900)
-    ap.add_argument("--level", choices=kr.LEVEL_PICKS,
+    ap.add_argument("--level", choices=kr.TEST_LEVELS,
                     help="light: what is advertised, nothing above 5 V; medium (default): the full run, no deep sweeps; "
-                         "deep: medium plus the PPS and AVS deep sweeps; deep-spec: deep without its PD sweep, then PD Spec on the "
-                         "same charger once the card is stored (host-powered K2; ct_start returns at the charger test's end)")
+                         "deep: medium plus the PPS and AVS deep sweeps and the PD spec section")
     ap.add_argument("--path")
     sweep = ap.add_mutually_exclusive_group()
     sweep.add_argument("--sweep", action="store_true",
@@ -292,7 +291,7 @@ def svooc_mode(a):
     """The SuperVOOC ceiling mode ct_start sends after the level: --svooc-cap when given, else "on" on a deep run (so an earlier
     run's usb-a waiver never carries over unasked there); None otherwise (the level decides: the stage runs from medium up, light
     stops at the detection; usb-a runs as on anyway)."""
-    return a.svooc_cap or ("on" if run_level(a) in ("deep", "deep-spec") else None)
+    return a.svooc_cap or ("on" if run_level(a) == "deep" else None)
 
 
 def send_level(link, level):
@@ -300,7 +299,7 @@ def send_level(link, level):
     firmware without levels)."""
     try:
         kr.charger_level(link, level)
-    except (kr.RemoteError, kr.FcRefused) as e:   # FcRefused: deep-spec on an image without the level (build bit 16)
+    except kr.RemoteError as e:
         return f"could not set the level {level}: {e}"
     return None
 
@@ -356,8 +355,7 @@ def main(argv=None):
             print(why, file=sys.stderr)
             return 1
         print("level: " + level + {"light": " (what is advertised, nothing above 5 V)", "medium": " (no deep sweeps)",
-                                   "deep": " (PPS and AVS deep sweeps)",
-                                   "deep-spec": " (deep, then PD Spec on the same charger)"}[level], file=sys.stderr)
+                                   "deep": " (PPS and AVS deep sweeps, PD spec section)"}[level], file=sys.stderr)
         if pps_sweep(a) is not None:
             kr.charger_sweep(link, pps_sweep(a))
             print("PPS deep sweep: " + ("on (a 250 mV pass per PPS APDO, 1 A)" if pps_sweep(a) else "off (--no-sweep)"),
@@ -366,7 +364,7 @@ def main(argv=None):
             kr.charger_scp_sweep(link, scp_sweep(a))
             print("SCP deep sweep: " + ("on (the adapter's listed range, no load)" if scp_sweep(a) else "off (--no-scp-sweep)"),
                   file=sys.stderr)
-        if a.avs_sweep and level not in ("deep", "deep-spec"):
+        if a.avs_sweep and level != "deep":
             kr.charger_avs_sweep(link, True)
             print("AVS deep sweep: on (a 250 mV pass per AVS APDO, 1 A)", file=sys.stderr)
         if svooc_mode(a):

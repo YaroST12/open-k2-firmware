@@ -66,7 +66,7 @@
     // USB mode without HID answers NEED_CONFIRM until the confirm flag, as the firmware does for a WebHID session.
     F.settings = [1, 3, 1, 1, 2, 1, 0, 1, 2, 9, 8, 7, 6, 100, 300, 1800, 1];
     var setReply = function () {
-      var b = [F.settings.length, F.setBuild === undefined ? 31 : F.setBuild, 9];
+      var b = [F.settings.length, F.setBuild === undefined ? 15 : F.setBuild, 9];
       F.settings.forEach(function (v) { b.push(v & 255, v >> 8); });
       return P.decodeSettings(Uint8Array.from(b));
     };
