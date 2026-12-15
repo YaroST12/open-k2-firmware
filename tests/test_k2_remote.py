@@ -2083,8 +2083,9 @@ class ChargerSweepCli(unittest.TestCase):
 
     def test_level_sends_0x5b_with_the_level_index(self):
         for name, code in (("medium", 0), ("light", 1), ("deep", 2), ("deep-spec", 3)):   # 3: Deep, then PD Spec (a pick)
-            r, link = self.invoke(["charger-level", name], [bytes([code])])
-            self.assertEqual(link.sent, [(kr.CMD_CHARGER_LEVEL, bytes([code]))])
+            ask = code == 3   # deep-spec reads the Settings build byte first (bit 16: the image has the level)
+            r, link = self.invoke(["charger-level", name], ([bytes([0, 8 | kr.SETTINGS_BUILD_DEEPSPEC, 0])] if ask else []) + [bytes([code])])
+            self.assertEqual(link.sent, ([(kr.CMD_SETTINGS, b"")] if ask else []) + [(kr.CMD_CHARGER_LEVEL, bytes([code]))])
             self.assertEqual(r, {"level": name})
         self.assertEqual(kr.CMD_CHARGER_LEVEL, 0x5B)
         with self.assertRaises(SystemExit):
@@ -2939,6 +2940,28 @@ class SettingsCommand(unittest.TestCase):
     def test_build_bit_16_says_deep_spec(self):
         self.assertFalse(kr.decode_settings(self.reply(self.VALUES, build=8))["build"]["deepspec"])   # PD Spec, before Deep + Spec
         self.assertTrue(kr.decode_settings(self.reply(self.VALUES, build=8 | kr.SETTINGS_BUILD_DEEPSPEC))["build"]["deepspec"])
+
+    def test_deep_spec_level_needs_build_bit_16(self):
+        outer = self
+
+        def link(build, sent):
+            class Link:
+                def call(self, cmd, payload=b""):
+                    sent.append((cmd, bytes(payload)))
+                    if cmd == kr.CMD_SETTINGS:
+                        return kr.parse_response(rsp(cmd, 1, 0, outer.reply(list(outer.VALUES), build=build)))
+                    return kr.parse_response(rsp(cmd, 1, 0, bytes(payload[:1])))
+            return Link()
+        sent = []
+        with self.assertRaisesRegex(kr.FcRefused, "deep-spec.*build bit 16"):
+            kr.charger_level(link(8, sent), "deep-spec")
+        self.assertEqual([c for c, _ in sent], [kr.CMD_SETTINGS])   # nothing sent to the level command
+        sent = []
+        self.assertEqual(kr.charger_level(link(8 | kr.SETTINGS_BUILD_DEEPSPEC, sent), "deep-spec"), "deep-spec")
+        self.assertEqual(sent[-1], (kr.CMD_CHARGER_LEVEL, bytes([3])))
+        sent = []
+        self.assertEqual(kr.charger_level(link(8, sent), "deep"), "deep")   # the other levels ask nothing first
+        self.assertEqual([c for c, _ in sent], [kr.CMD_CHARGER_LEVEL])
 
     def test_set_by_word_or_number(self):
         sent = []

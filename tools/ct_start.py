@@ -300,7 +300,7 @@ def send_level(link, level):
     firmware without levels)."""
     try:
         kr.charger_level(link, level)
-    except kr.RemoteError as e:
+    except (kr.RemoteError, kr.FcRefused) as e:   # FcRefused: deep-spec on an image without the level (build bit 16)
         return f"could not set the level {level}: {e}"
     return None
 

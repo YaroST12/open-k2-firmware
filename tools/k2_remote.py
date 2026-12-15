@@ -2475,6 +2475,9 @@ def charger_level(link, level):
     both sweep flags on; Light and Medium turn them off), deep-spec is Deep that hands the charger to PD Spec when it completes (a
     PD Spec build; the card records Deep). Refused while a run is in progress. Returns the level name."""
     idx = LEVEL_PICKS.index(level) if isinstance(level, str) else int(level)
+    if idx == LEVEL_PICKS.index("deep-spec") and not decode_settings(link.call(CMD_SETTINGS, b"").payload)["build"]["deepspec"]:
+        # an image from before the level would take the raw 3 as something else: refuse here, the image says it lacks it
+        raise FcRefused("deep-spec: this firmware has no Deep + Spec level (settings build bit 16 clear); use deep or flash a newer image")
     p = link.call(CMD_CHARGER_LEVEL, bytes([idx])).payload
     _need(p, 1, "charger level")
     return LEVEL_PICKS[p[0]] if p[0] < len(LEVEL_PICKS) else str(p[0])
