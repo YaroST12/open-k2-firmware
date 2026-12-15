@@ -361,7 +361,7 @@ Notes:
 | :--- | :--- | :--- |
 | **Light** | Only asks the charger what it offers: Source_Capabilities, every PDO and APDO (5 V too) listed, the EPR list asked once in normal mode when the first offer is EPR-capable, identity. No PD request is sent. The legacy protocols (QC, AFC, FCP, SCP, ...) still get their 5 V handshake ("speaks it" / "no reply") | stays at 5 V: nothing above 5 V is asked |
 | **Medium** (default) | Every selected test at every level, no deep sweeps | each level the tests ask for |
-| **Deep** | Medium plus the PPS deep sweep and the AVS deep sweep over every APDO, the SCP deep sweep from 4.5 V to the adapter's listed max (at 1 A, in steps set by Settings > Sweep resolution: 200 mV by default), a step walk on every PPS and AVS APDO (five small requests; a source that moves in bigger steps turns the range amber, never red), and the SuperVOOC ceiling step on a SuperVOOC charger | the whole range of each APDO |
+| **Deep** | Medium plus the PPS deep sweep and the AVS deep sweep over every APDO, the SCP deep sweep from 4.5 V to the adapter's listed max (at 1 A, one 250 mV pass: points alternate 200 and 300 mV so each lands on a 100 mV step), and the SuperVOOC ceiling step on a SuperVOOC charger | the whole range of each APDO |
 
 - A Light run never shows a green pass for something it did not measure. On the K2, the only thing it measures is each legacy protocol's 5 V handshake, which passes as usual. Every PD offer (the 5 V one too) reads **Listed** in its step toast and a legacy level above 5 V reads **Not run**; both cells have no fill and a grey bar on their left edge. The Results counters count them with the skips, the PD group of the card reads as passed (advertised), and a listed PPS or AVS range reads "advertised". EPR levels come from the EPR list the charger sends on request; the K2 does not enter EPR mode.
 - The run summary (`charger_summary.py`) says "advertised" for a listed level and "not asked" for a legacy level above 5 V.
@@ -383,7 +383,6 @@ The **K2** page, the last of the ring. The top shows the firmware version, uptim
 | Wake port | On / Off (default Off) | across boots |
 | Test level | Light / Medium / Deep (default Medium) | across boots |
 | Huawei/Samsung | On / Off (default Off): FCP, SCP, AFC in the charger test | across boots |
-| Sweep resolution | the Deep sweep step: 200mV (default), 100mV, Phone, 20mV | across boots |
 | Long Back | the page long BACK jumps to from the ring (default Home) | across boots |
 | Home boxes | the three info boxes on Home | across boots |
 | Display | Brightness, Dim after, Screen off | across boots |
@@ -647,7 +646,6 @@ Radio rows: **Auto** (follows gravity), then **Manual** 0, 90, 180, 270 degrees.
   - With it ON, every waiting charger also sees the K2 as a sink for a moment. Turn it off again when you do not need it.
   - It never acts during a charger test or a cable/source tool. Turning it off lets go of the line at once.
 - **Test level**: the level each new charger test starts at: Light ("Checks what charger offers"), Medium ("Tests each advertised voltage", the default) or Deep ("Sweeps & voltage accuracy"). OK cycles Light, Medium, Deep. Remembered. The Depth row on the Tests step changes it too; that choice holds for every run until the next change or a reboot, which starts again from this setting. See [Test levels](#test-levels).
-- **Sweep resolution**: the step of the Deep PPS and AVS sweeps: **200mV** (default, fewest points), **100mV**, **Phone** (100 mV, 20 mV in the voltage zones phones use) or **20mV** (PPS, most points). Remembered.
 - **Long Back**: the page a long BACK jumps to from the ring view, any of the ten (default Home). Remembered.
 - **Home boxes**: what the three info boxes on Home show. Remembered.
 - **Display**: **Brightness**, **Dim after** and **Screen off** (the screen never turns off while VBUS is present). Remembered.
@@ -751,7 +749,7 @@ A sector the bootloader does not take is listed and stops the flash. Not yet che
 | Item | Where | Notes |
 | :--- | :--- | :--- |
 | USB link choice | flash, `/usb.cfg` | off by default, applies after replug |
-| Smoothing, Rotate buttons, Autorotate, Wake port, Test level, Huawei/Samsung, Sweep resolution, Long Back, Home boxes, Display | flash, `/prefs.cfg` | remembered |
+| Smoothing, Rotate buttons, Autorotate, Wake port, Test level, Huawei/Samsung, Long Back, Home boxes, Display | flash, `/prefs.cfg` | remembered |
 | Cable identity for the charger test | flash, `/cable.cfg` | remembered once picked (Off included); never written while the EPR 50 V 5 A default is in force |
 | Saved cables (up to 140) | flash | `k2_remote.py emarker` exports them as JSON |
 | Charger library (up to 64 cards) | flash | `k2_remote.py cards export` |

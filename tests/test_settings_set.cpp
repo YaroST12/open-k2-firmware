@@ -51,7 +51,7 @@ static void test_reads_every_row() {
     std::unique_ptr<Ui> h; Ui& ui = *boot(h);
     g_stub.usb_stored = {.hid = true, .webusb = true};
     usbcfg::current = {.hid = true};
-    g_stub.prefs.ct_level = 2; g_stub.prefs.sweep_depth = 3; g_stub.prefs.long_back = 4; g_stub.prefs.home_boxes = {5, 6, 9};
+    g_stub.prefs.ct_level = 2; g_stub.prefs.long_back = 4; g_stub.prefs.home_boxes = {5, 6, 9};
     g_stub.idle_wake = true;
     g_stub.smoothing_applied = smoothing::Preset::High;
     uiprefs::legacy_units_shown = false;
@@ -63,7 +63,7 @@ static void test_reads_every_row() {
     CHECK_EQ(int(s.v[size_t(Id::WakePort)]), 1);
     CHECK_EQ(int(s.v[size_t(Id::TestLevel)]), 2);
     CHECK_EQ(int(s.v[size_t(Id::LegacyUnits)]), 0);
-    CHECK_EQ(int(s.v[size_t(Id::SweepRes)]), 3);
+    CHECK_EQ(int(s.v[size_t(Id::SweepRes)]), 0);   // retired: reads 0
     CHECK_EQ(int(s.v[size_t(Id::LongBack)]), 4);
     CHECK_EQ(int(s.v[size_t(Id::HomeBox1)]), 5);
     CHECK_EQ(int(s.v[size_t(Id::HomeBox3)]), 9);
@@ -118,9 +118,8 @@ static void test_each_row_writes_through_the_page_path_and_persists() {
     CHECK_EQ(int(put(ui, Id::LegacyUnits, 1)), int(settings::WriteErr::Ok));
     CHECK_EQ(uiprefs::legacy_units_shown, true);
 
-    CHECK_EQ(int(put(ui, Id::SweepRes, 3)), int(settings::WriteErr::Ok));   // 20 mV: saved and the next run's
-    CHECK_EQ(int(reloaded().sweep_depth), 3);
-    CHECK_EQ(int(ui.charger_test_sweep_depth()), 3);
+    CHECK_EQ(setwire::present(Id::SweepRes), false);   // the retired Sweep step: never present, a write is refused
+    CHECK_EQ(int(put(ui, Id::SweepRes, 1)), int(settings::WriteErr::BadArg));
 
     CHECK_EQ(int(put(ui, Id::LongBack, 6)), int(settings::WriteErr::Ok));   // K2, the last of the seven stops
     CHECK_EQ(int(reloaded().long_back), 6);
@@ -148,7 +147,6 @@ static void test_each_row_writes_through_the_page_path_and_persists() {
     CHECK_EQ(int(put(ui, Id::SpecAfter, 1)), int(settings::WriteErr::Ok));
     CHECK_EQ(reloaded().spec_after, true);
     CHECK_EQ(int(val(ui, Id::SpecAfter)), 1);
-    CHECK_EQ(int(reloaded().sweep_depth), 3);   // its own bit: the sweep step is untouched
     CHECK_EQ(int(put(ui, Id::SpecAfter, 2)), int(settings::WriteErr::BadArg));
     CHECK_EQ(int(put(ui, Id::SpecAfter, 0)), int(settings::WriteErr::Ok));
     CHECK_EQ(reloaded().spec_after, false);
@@ -260,7 +258,6 @@ void dump_table() {
         for (unsigned v = 0; v < n; ++v) {
             const char* w = nullptr;
             if (i == static_cast<std::size_t>(Id::LongBack)) w = ring::name(static_cast<ring::Pos>(v));
-            else if (i == static_cast<std::size_t>(Id::SweepRes)) w = ctsweep::depth_name(static_cast<ctsweep::Depth>(v));
             else if (i >= static_cast<std::size_t>(Id::HomeBox1) && i <= static_cast<std::size_t>(Id::HomeBox3))
                 w = home::box_short_name(static_cast<home::BoxKind>(v));
             if (w == nullptr) break;

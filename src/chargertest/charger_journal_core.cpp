@@ -155,7 +155,7 @@ void apply(Replay& r, Type t, std::span<const std::uint8_t> p) {
         m.scp_sweep = (p[1] >> 7) & 1;
         m.cable_kind = p[18]; m.guard = p[19]; m.cable_seq = detail::get16(p.data() + 20);
         r.meta = m; r.has_meta = true; r.options.units = m.units; r.options.pps_sweep = m.pps_sweep;
-        r.options.avs_sweep = m.avs_sweep; r.options.level = m.level; r.options.sweep_depth = m.sweep_depth;
+        r.options.avs_sweep = m.avs_sweep; r.options.level = m.level;
         r.options.scp_sweep = m.scp_sweep;
         break;
     }

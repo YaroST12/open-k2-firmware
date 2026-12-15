@@ -2223,36 +2223,6 @@ static void test_ct_settings_test_level() {
     CHECK_EQ(ui.menu() == Menu::Count, true);
 }
 
-// Sweep step: 200 mV out of the box; a value editor over 200 mV, 100 mV, Phone, 20 mV. The help moves with the cursor and the value.
-static void test_ct_settings_sweep_step() {
-    Ui &ui = fresh_ui();
-    g_stub.prefs = {};
-    CHECK_EQ(ui.charger_test_sweep_depth(), 1);   // default 200 mV
-    CtSettingsPage &p = open_ct_settings(ui, kT0);
-    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 20);
-    CHECK_EQ(p.selected(), 1);
-    CHECK_STR(unpacked(p.help().name).c_str(), "Sweep step");   // the cursor moved: the help follows
-    CHECK_STR(unpacked(p.help().value).c_str(), "200mV");
-    CHECK_STR(label(ui, Button::Ok), "Set");
-    const int sets = g_stub.prefs_sets;
-    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 30);
-    CHECK_EQ(ui.labels().b[int(Button::Minus)].dim, true);   // 200 mV is the coarsest
-    static constexpr uint8_t kNext[4] = {0, 2, 3, 3};   // 100 mV, Phone, 20 mV, and it stops there
-    static constexpr const char *kWord[4] = {"100mV", "Phone", "20mV", "20mV"};
-    static constexpr int kLines[4] = {2, 4, 3, 3};
-    for (int i = 0; i < 4; i++) {
-        press(ui, Button::Plus, ButtonEvent::Short, kT0 + 40 + i * 10);
-        CHECK_EQ(ui.charger_test_sweep_depth(), kNext[i]);
-        CHECK_STR(unpacked(p.help().value).c_str(), kWord[i]);
-        CHECK_EQ(p.help().n, kLines[i]);
-    }
-    CHECK_EQ(ui.labels().b[int(Button::Plus)].dim, true);
-    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 90);
-    CHECK_EQ(g_stub.prefs.sweep_depth, 3);
-    CHECK_EQ(g_stub.prefs_sets, sets + 1);
-    press(ui, Button::Back, ButtonEvent::Short, kT0 + 100);
-}
-
 // Huawei/Samsung: FCP, SCP and AFC in the charger test. Hidden out of the box (the stored flag is off), OK flips it, stores it
 // and moves the live flag and the idle draft with it; the help says which.
 static void test_ct_settings_units() {
@@ -2264,8 +2234,7 @@ static void test_ct_settings_units() {
     CtSettingsPage &p = open_ct_settings(ui, kT0);
     press(ui, Button::Plus, ButtonEvent::Short, kT0 + 10);
     press(ui, Button::Plus, ButtonEvent::Short, kT0 + 20);
-    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 25);
-    CHECK_EQ(p.selected(), 3);
+    CHECK_EQ(p.selected(), 2);
     CHECK_STR(label(ui, Button::Ok), "Toggle");
     CHECK_STR(unpacked(p.help().value).c_str(), "Off");
     CHECK_STR(unpacked(p.help().lines[0]).c_str(), "The test leaves out AFC,");
@@ -2293,7 +2262,7 @@ static void test_ct_settings_wake() {
     g_stub.idle_wake = false;
     CtSettingsPage &p = open_ct_settings(ui, kT0);
     for (int i = 0; i < 6; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 10 + i);   // stops on the last row
-    CHECK_EQ(p.selected(), 4);
+    CHECK_EQ(p.selected(), 3);
     CHECK_EQ(ui.labels().b[int(Button::Plus)].dim, true);
     CHECK_STR(unpacked(p.help().name).c_str(), "Wake port");
     CHECK_STR(unpacked(p.help().lines[1]).c_str(), "sleeping charger.");
@@ -2316,8 +2285,7 @@ static void test_ct_settings_spec_after() {
     ui.charger_test_set_level(0);   // Medium
     CtSettingsPage &p = open_ct_settings(ui, kT0);
     press(ui, Button::Plus, ButtonEvent::Short, kT0 + 10);
-    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 20);
-    CHECK_EQ(p.selected(), 2);
+    CHECK_EQ(p.selected(), 1);
     CHECK_STR(unpacked(p.help().name).c_str(), "Then PD Spec");
     CHECK_STR(unpacked(p.help().value).c_str(), "Deep only");
     CHECK_STR(unpacked(p.help().lines[1]).c_str(), "Set Test level to Deep");
@@ -2329,14 +2297,12 @@ static void test_ct_settings_spec_after() {
     CHECK_STR(std::string(ui.context().toast.view()).c_str(), "Deep only. Set Test level");
     // Test level Deep (the editor applies live): the row comes alive, Off
     press(ui, Button::Minus, ButtonEvent::Short, kT0 + 40);
-    press(ui, Button::Minus, ButtonEvent::Short, kT0 + 50);
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 60);
     press(ui, Button::Plus, ButtonEvent::Short, kT0 + 70);
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 80);
     CHECK_EQ(g_stub.prefs.ct_level, 2);
     press(ui, Button::Plus, ButtonEvent::Short, kT0 + 90);
-    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 100);
-    CHECK_EQ(p.selected(), 2);
+    CHECK_EQ(p.selected(), 1);
     CHECK_STR(unpacked(p.help().value).c_str(), "Off");
     CHECK_STR(unpacked(p.help().lines[0]).c_str(), "PD Spec runs alone, from");
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 110);
@@ -2345,13 +2311,11 @@ static void test_ct_settings_spec_after() {
     CHECK_EQ(p.help().n, 4);
     // back to Medium: dim again, the stored On kept; Deep again shows it
     press(ui, Button::Minus, ButtonEvent::Short, kT0 + 120);
-    press(ui, Button::Minus, ButtonEvent::Short, kT0 + 130);
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 140);
     press(ui, Button::Minus, ButtonEvent::Short, kT0 + 150);
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 160);
     CHECK_EQ(g_stub.prefs.ct_level, 0);
     press(ui, Button::Plus, ButtonEvent::Short, kT0 + 170);
-    press(ui, Button::Plus, ButtonEvent::Short, kT0 + 180);
     CHECK_STR(unpacked(p.help().value).c_str(), "Deep only");
     CHECK_EQ(g_stub.prefs.spec_after, true);
     press(ui, Button::Back, ButtonEvent::Short, kT0 + 190);
@@ -4209,7 +4173,6 @@ int main() {
     test_k2_place();
     test_ct_settings_from_k2();
     test_ct_settings_test_level();
-    test_ct_settings_sweep_step();
     test_ct_settings_units();
     test_ct_settings_wake();
     test_ct_settings_spec_after();

@@ -361,7 +361,6 @@ void walk_pages(Ui &ui, int rot, const Scenario &sc) {
         uiprefs::set(saved);
         power::set_smoothing(saved.smoothing);
         ui.charger_test_set_level(saved.ct_level);
-        ui.charger_test_set_sweep_depth(saved.sweep_depth);
         ui.set_home_boxes(saved_boxes);
         ui.set_long_back(saved_back);
         idle_hw::set_config(saved_cfg);
@@ -391,7 +390,6 @@ void walk_pages(Ui &ui, int rot, const Scenario &sc) {
         uiprefs::legacy_units_shown = units0;
         ui.charger_test_legacy_changed();
         ui.charger_test_set_level(saved.ct_level);
-        ui.charger_test_set_sweep_depth(saved.sweep_depth);
     }
     // Battery: every row focused (note open) idle, then a round trip through its states (charging, the armed hand end, between
     // the phases, discharging, done), the saved runs and a stored run.

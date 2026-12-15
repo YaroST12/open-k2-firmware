@@ -13,9 +13,9 @@
 // bits 0..3 (and 4..5) of the byte, so the file reads both ways.
 // Optional 9th byte: bits 0..5 Settings > Long Back, the ring position long Back jumps to (as its nine-page index, see kNineOf;
 // 0 Home = the default);
-// bits 6..7 Settings > Sweep step, (ctsweep::Depth - 1) & 3 (0 = 200 mV, the default; 1 Phone, 2 20 mV, 3 100 mV). Written
-// only when either is not 0, so the defaults keep the 8-byte file older firmware wrote; a value past the ring reads Home. Older
-// firmware wants exactly 8 bytes: a file with a chosen target or depth is a default file to it.
+// bits 6..7 the retired Settings > Sweep step (2026-12-15: written 0, the 200 mV default older firmware reads; ignored on read). Written
+// only when long_back is not 0, so the defaults keep the 8-byte file older firmware wrote; a value past the ring reads Home. Older
+// firmware wants exactly 8 bytes: a file with a chosen target is a default file to it.
 // Orientation byte (the last byte, written 0 by older firmware and never checked by its decode, so the file reads
 // both ways): bit0..1 manual rotation 0..3 (x 90 deg), bit2 manual (0 = automatic, the default), bit3 rotate
 // buttons (Settings > Rotate buttons, default off), bit4 wake sleeping port (Settings > Wake sleeping port, default
@@ -61,7 +61,6 @@ struct Prefs {
     std::uint8_t ct_level = 0;         // Settings > Test level: the charger test's default level (charger_test::Level; 0 Medium)
     std::uint8_t long_back = 0;        // Settings > Long Back: the ring::Pos long Back jumps to (0 Home)
     bool legacy_units = false;         // Settings > Huawei/Samsung tests: FCP, SCP and AFC in the charger test (off = hidden)
-    std::uint8_t sweep_depth = 1;      // Settings > Sweep step: ctsweep::Depth of the deep sweeps (1 = Step200, the default)
     std::array<std::uint8_t, 3> home_boxes = kDefaultHomeBoxes;   // Settings > Home boxes (home::BoxKind per slot)
     bool spec_after = false;           // Charger test settings > Then PD Spec: a complete Deep run hands the charger to PD Spec (byte 10 bit 4)
     bool operator==(const Prefs&) const = default;
@@ -80,7 +79,7 @@ constexpr std::array<std::uint8_t, 8> encode(Prefs p) {
     return {kMagic[0], kMagic[1], kMagic[2], kMagic[3], f, static_cast<std::uint8_t>(~f), s, o};
 }
 
-// The record with optional bytes 8 (long_back + sweep_depth) and 9..10 (home_boxes, byte 10 bit 4 spec_after: older firmware masks
+// The record with optional bytes 8 (long_back) and 9..10 (home_boxes, byte 10 bit 4 spec_after: older firmware masks
 // byte 10 to its low nibble); record_len says how much is written.
 constexpr std::array<std::uint8_t, 11> encode_ext(Prefs p) {
     const auto r = encode(p);
@@ -89,7 +88,7 @@ constexpr std::array<std::uint8_t, 11> encode_ext(Prefs p) {
     const std::uint8_t b1 = p.home_boxes[1] < 10 ? p.home_boxes[1] : kDefaultHomeBoxes[1];
     const std::uint8_t b2 = p.home_boxes[2] < 10 ? p.home_boxes[2] : kDefaultHomeBoxes[2];
     return {r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7],
-            static_cast<std::uint8_t>(lb | (((p.sweep_depth - 1u) & 3u) << 6)),
+            lb,
             static_cast<std::uint8_t>(b0 | (b1 << 4)), static_cast<std::uint8_t>(b2 | (p.spec_after ? 0x10u : 0u))};
 }
 constexpr std::size_t record_len(Prefs p) {
@@ -105,7 +104,7 @@ constexpr std::uint8_t long_back_of(std::uint8_t b8) {
     return nine < kPosOfNine.size() ? kPosOfNine[nine] : std::uint8_t{0};
 }
 
-// 8 bytes (base record), 9 (with ring target / sweep depth), or 11 (with home boxes); any other length is no record.
+// 8 bytes (base record), 9 (with ring target), or 11 (with home boxes); any other length is no record.
 constexpr Prefs decode(std::span<const std::uint8_t> r) {
     if (r.size() != 8 && r.size() != 9 && r.size() != 11) return {};
     for (std::size_t i = 0; i < kMagic.size(); i++) if (r[i] != kMagic[i]) return {};
@@ -120,8 +119,7 @@ constexpr Prefs decode(std::span<const std::uint8_t> r) {
     return {(r[4] & 1) != 0, (r[4] & 2) == 0, sm, (r[7] & 4) != 0, static_cast<std::uint8_t>(r[7] & 3), (r[7] & 8) != 0, (r[7] & 16) != 0,
             static_cast<std::uint8_t>(((r[7] >> 5) & 3) == 3 ? 0 : (r[7] >> 5) & 3),
             static_cast<std::uint8_t>((r[6] >> 6) == 3 ? 0 : r[6] >> 6),
-            static_cast<std::uint8_t>(r.size() >= 9 ? long_back_of(r[8]) : 0), (r[7] & 128) != 0,
-            static_cast<std::uint8_t>(r.size() >= 9 ? ((r[8] >> 6) + 1u) & 3u : 1u), hb, r.size() == 11 && (r[10] & 0x10u) != 0};
+            static_cast<std::uint8_t>(r.size() >= 9 ? long_back_of(r[8]) : 0), (r[7] & 128) != 0, hb, r.size() == 11 && (r[10] & 0x10u) != 0};
 }
 
 inline Prefs load(fs::Fs& f) {

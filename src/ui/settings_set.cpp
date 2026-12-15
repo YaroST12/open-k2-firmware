@@ -38,12 +38,8 @@ bool write_pref(Ui& ui, Id id, std::uint16_t v) {
         uiprefs::legacy_units_shown = on;
         ui.charger_test_legacy_changed();
         break;
-    case Id::SpecAfter:   // stored whatever the level: it takes effect with a Deep run
+    default:   // Id::SpecAfter: stored whatever the level: it takes effect with a Deep run
         p.spec_after = on;
-        break;
-    default:   // Id::SweepRes
-        p.sweep_depth = static_cast<std::uint8_t>(v);
-        if (!ui.charger_test_busy()) ui.charger_test_set_sweep_depth(p.sweep_depth);
         break;
     }
     return uiprefs::set(p);
@@ -63,7 +59,6 @@ setwire::Values read(const Ui& ui) {
     s.v[at(Id::WakePort)] = fusb302::idle_wake() ? 1 : 0;
     s.v[at(Id::TestLevel)] = p.ct_level < charger_test::kLevelCount ? p.ct_level : 0;
     s.v[at(Id::LegacyUnits)] = uiprefs::legacy_units_shown ? 1 : 0;
-    s.v[at(Id::SweepRes)] = p.sweep_depth < ctsweep::kDepthCount ? p.sweep_depth : 1;
     s.v[at(Id::LongBack)] = static_cast<std::uint16_t>(ring::sanitize_target(p.long_back));
     for (std::size_t i = 0; i < 3; i++) s.v[at(Id::HomeBox1) + i] = static_cast<std::uint16_t>(home::box_from(p.home_boxes[i]));
     s.v[at(Id::Brightness)] = c.brightness;
