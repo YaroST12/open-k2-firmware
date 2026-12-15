@@ -580,7 +580,24 @@ void test_auto_runs_again_after_the_k2s_own_hard_reset() {
 
 }  // namespace
 
+// HW 2026-12-15 (Baseus 140W, Reset & re-read): the Charger overview's wake ran a CC-cycle Refresh inside the reset's re-read,
+// before any contract. That Refresh asked nothing, so it must not spend the auto read the reset re-armed: the contract that
+// follows is still read once (its EPR list included). A Refresh that asked its fields does spend it.
+void test_auto_refresh_that_asked_nothing_leaves_it_owed() {
+    for (bool asked : {false, true}) {
+        AutoRead a;
+        std::uint32_t now = kT0;
+        a.rearm(1);
+        AutoIn gone = owned(1);
+        gone.contract = false;   // the reset dropped the old contract
+        CHECK_EQ(int(drive(a, gone, now, 500)), int(AutoAct::None));
+        a.refresh(1, asked);
+        CHECK_EQ(int(drive(a, owned(1), now, 3000)), int(asked ? AutoAct::None : AutoAct::Start));
+    }
+}
+
 int main() {
+    test_auto_refresh_that_asked_nothing_leaves_it_owed();
     test_nothing_active_before_refresh();
     test_plan_order();
     test_wire_mask_is_the_plan_order_of_the_source_steps();

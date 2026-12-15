@@ -334,7 +334,13 @@ K2_HOT UiAction Ui::tick(uint32_t now_ms) {
     // The PD verdict's inputs (ROADMAP 2026-11-10, Row C): any PD message decoded this attach, and whether the
     // sink side answered anything (a GoodCRC / Request / caps / VDM from the far side this attach).
     in.any_pd_msg = fusb302::pd_seen_attach();
-    in.sink_answered = fusb302::over_load_facts().far_pd_message;
+    {   // the far sink's messages, or the K2's own sink that Requested an offer (it answers the caps itself); a bare held flag
+        // with no Request (a hold waiting for caps) is no answer
+        const pd::SinkStatus &sk = fusb302::sink_status();
+        const bool own_sink = in.any_pd_msg && sk.pos >= 1 &&
+                              (sk.state == pd::SinkState::Requesting || sk.state == pd::SinkState::Transition || sk.state == pd::SinkState::Ready);
+        in.sink_answered = fusb302::over_load_facts().far_pd_message || own_sink;
+    }
     in.self_supply_ma = usb::configured() ? 0 : pd::kSelfSupplyAllowanceMa;   // no USB host: the K2 may run on this VBUS
     // The waiting classifier's input: the passive CC levels and the same passive gate the connection page uses.
     // A line the scan's Rd probe found floating carries no Rp, whatever its level (CC2 floats at 1.7-3.3 V with nothing plugged in).
