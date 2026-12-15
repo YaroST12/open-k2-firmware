@@ -176,6 +176,9 @@ public:
     // The card whose PD Spec section was stored last (the section's sequence number; an older section without one ranks below every numbered
     // one, the newer card among those first): 0 when no card has a section.
     std::uint16_t last_spec() const;
+    // The charger test's "Last result": the card of `id` (find_card) when it keeps per-step results, else the newest card (save stamp)
+    // that keeps them; 0 when none does.
+    std::uint16_t last_ct(const Identity& id) const;
     // The section of `card_no` copied into `buf` (>= kMaxSpecStore bytes): the bytes it holds, empty when none.
     std::span<const std::uint8_t> spec_blob(std::uint16_t card_no, std::span<std::uint8_t> buf) const;
     // The full PD Spec run of card `card_no` (which must keep a section: put_spec first): `total` bytes from `fill` (fs::Fs::write_chunks)

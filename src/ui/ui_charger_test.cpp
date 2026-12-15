@@ -37,6 +37,7 @@
 #include "k2/chargertest/report_card_deep.hpp"
 #include "k2/chargertest/report_card_delta.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
+#include "k2/ui/ui_cards.hpp"
 #include "k2/chargertest/provenance.hpp"
 #include "k2/chargertest/run_events.hpp"
 #include "k2/ui/result_tone.hpp"
@@ -107,6 +108,18 @@ constexpr result_layout::Metrics kRunMetrics{.adv = 8, .pad = 2, .gap = 1, .avai
 constexpr int kFamilyCount = 6, kPresetFirst = 0, kPresets = 4, kCustomRow = 4, kViewRow = 5;
 constexpr int settings_row(bool has_run) { return kViewRow + (has_run ? 1 : 0); }
 // Review: only START (index 0).
+// Review's "Last result": the card and its title, read again when the card database or the charger's list changed. File scope,
+// not page members: the page is the arena's largest, and the state is a cache (enter() drops it).
+struct LastResult {
+    uint16_t no;
+    uint16_t open;     // the card the Cards page is asked to open on its results (take_ct_open_card)
+    uint32_t gen, fp;
+    bool known;
+    uint8_t len;
+    char name[32];
+    std::string_view title() const { return {name, len}; }
+};
+constinit LastResult g_last{};
 constexpr int kStartRow = 0;
 // The presets are subsets of "All tests" (the default set, Class B included): PD = the PD family (its Xiaomi rows ride
 // along), Legacy = every D+/D- family (OEM vendor modes + QC / UFCS), Vendor modes = the OEM D+/D- families only.
@@ -1937,6 +1950,7 @@ void ChargerTestSession::set_stage(Stage s, int selection) {
 // then every element of the new stage paints once. ctx_.rows is shared with the other pages, so it starts afresh too.
 
 ChargerTestPage::ChargerTestPage(UiContext& c, ChargerTestSession& s) : PageBase(c, Page::ChargerTest, rail::kTest), s_(s) {
+    g_last.known = false;   // a new page reads the card database again
     s_.bind_view(this);
 }
 void ChargerTestPage::on_stage(bool entering) {
@@ -2192,7 +2206,7 @@ int ChargerTestPage::row_count() const {
         return 2 + (pps_pts ? 1 : 0) + (avs_pts ? 1 : 0);
     }
     case Stage::Cable: return ctx_.cables.count();
-    case Stage::Review: return 1;   // START
+    case Stage::Review: return g_last.no ? 2 : 1;   // START, then "Last result" when a card has charger test results
     case Stage::Running: return static_cast<int>(s_.runner_.steps().size());
     case Stage::Results: return delta_row() + (s_.delta_n_ ? 1 : 0);
     case Stage::Changes: return static_cast<int>(s_.delta_n_);
@@ -2687,11 +2701,12 @@ constexpr std::string_view kRdOn[2] = {K2_PSV("Rd on CC1"), K2_PSV("Rd on CC2")}
 static_assert(all_fit_p(kRdOn, kSmallAdvPx, 190), "a Waiting checklist item is wider than its row");
 // The Review table: five rows of 26 px from the body top, the key at x6 and the value from x68 (17 cells).
 constexpr kit::KvLayout kKv{kit::kBodyY, kit::kRowH, 6, nullptr, nullptr, 68, 17, Align::Left};
-// Review: five kKv rows from the body top (Tests, Depth, Spoof, Peak, Power), the rule at y154 and the 64 px START ticket. The
-// other port is START's hint only (no alert band).
-constexpr int16_t kReviewRuleY = 154, kReviewCellY = 156, kReviewCellH = 64;
-static_assert(kit::kBodyY + 5 * kit::kRowH <= kReviewRuleY && kReviewCellY + kReviewCellH <= kFooterY - 2,
-              "Review: the table and START stack cleanly in 240 px");
+// Review: five kKv rows from the body top (Tests, Depth, Spoof, Peak, Power), the rule under them, the START ticket (smaller since
+// user 2026-12-15: the screen is not touch) and the "Last result" row under it, as PD Spec's. The other port is START's hint only.
+constexpr int16_t kReviewRuleY = kit::kBodyY + 5 * kit::kRowH, kReviewCellY = kReviewRuleY + 2, kReviewCellH = 48;   // 48: the landscape squeeze keeps the hint's glyphs inside it
+constexpr int16_t kReviewLastY = kReviewCellY + kReviewCellH + 4;
+constexpr const char *kLastText = K2_P("Last result");
+static_assert(kReviewLastY + kit::kRowH + kit::kFocusExtra <= kFooterY, "Review: the table, START and Last result fit 240 px");
 
 [[gnu::noinline]] void put_clip_n(char *dst, size_t cap, std::string_view s) {
     const size_t n = std::min<size_t>(s.size(), cap - 1);
@@ -2865,13 +2880,69 @@ Win window_of(const ct::Runner &r, const ct::Step *st) {
     return true;
 }
 
+uint16_t take_ct_open_card() { const uint16_t n = g_last.open; g_last.open = 0; return n; }
+
+// "Last result": the card's title (own frame: a Card is large).
+[[gnu::noinline]] static bool ct_title_of(uint16_t no, StrBuf<32> &out) {
+    report_card::Card card;
+    if (!report_card::hw::get(no, card)) return false;
+    cards_title_text(card, out);
+    return true;
+}
+// Read again when the card database was written or the charger's list changed; a held scratch arena asks again at the next paint.
+void ChargerTestPage::sync_last() {
+    const uint32_t gen = report_card::hw::generation();
+    const auto id = live_card_identity();
+    if (g_last.known && gen == g_last.gen && id.fp == g_last.fp) return;
+    uint16_t no = 0;
+    if (!report_card::hw::last_ct(id, no)) return;
+    StrBuf<32> name;
+    if (no != 0 && !ct_title_of(no, name)) return;
+    g_last.known = true;
+    g_last.gen = gen;
+    g_last.fp = id.fp;
+    if (no == g_last.no && name.view() == g_last.title()) return;
+    g_last.no = no;
+    g_last.len = static_cast<uint8_t>(std::min(name.view().size(), sizeof g_last.name));
+    std::copy_n(name.view().data(), g_last.len, g_last.name);
+    if (no == 0 && s_.selection_ > 0) s_.selection_ = 0;
+    laid_ = false;
+}
+void ChargerTestPage::last_row_fn(void *, int, bool, kit::RowSpec &out) {
+    out.marker = kit::Marker::Icon;
+    out.icon = Icon::Report;
+    out.text = kLastText;
+    out.tail = g_last.title();
+    out.tail_yields = true;   // a long name goes to the note, under the focused row
+    out.data = true;
+    constexpr int kTextPx = 11 * kSmallAdvPx;   // "Last result"
+    static_assert(fits_px_p(kSmallAdvPx, kLastText, kTextPx));
+    const bool fits = kit::kTextX + kTextPx + kit::kTailGap + static_cast<int>(g_last.len) * kSmallAdvPx <= kit::kTailX;
+    out.note = fits ? std::string_view{} : g_last.title();
+}
+bool ChargerTestPage::open_last() {
+    g_last.open = g_last.no;
+    if (ctx_.ui->push_menu(Menu::Cards, ctx_.now)) return true;
+    g_last.open = 0;
+    return false;
+}
+
 void ChargerTestPage::paint_review() {
     const Surface &c = ctx_.content;
     PaintBudget *const pbg = ctx_.budget;
+    sync_last();
     if (!laid_) {
         if (pbg && !pbg->admit(300, true)) return;
         gfx_fill(c, 0, kReviewRuleY, c.w, 1, kRule);
+        gfx_fill(c, 0, kReviewCellY + kReviewCellH, c.w, kReviewLastY - kReviewCellY - kReviewCellH, kBg);   // the gap under START
         action_.init(c, kReviewCellY, kReviewCellH);
+        if (g_last.no != 0) {
+            ctx_.rows.init(c, kReviewLastY, &ChargerTestPage::last_row_fn, this);
+            ctx_.rows.restart();
+            ctx_.rows.invalidate();
+        } else {
+            gfx_fill(c, 0, kReviewLastY, c.w, static_cast<int16_t>(kFooterY - kReviewLastY), kBg);
+        }
         laid_ = true;
     }
     StrBuf<48> buf;
@@ -2922,7 +2993,12 @@ void ChargerTestPage::paint_review() {
         action_.draw_armed(K2_PSV("CONFIRM"), buf.view(), permille, pbg);
     } else {
         action_.draw_idle("START",   // k2-plain: verb measured by the ticket
-                          K2_PSV("other port must be empty"), pbg, true);
+                          K2_PSV("other port must be empty"), pbg, s_.selection_ == 0);
+    }
+    if (g_last.no != 0) {
+        ctx_.rows.set_count(1);
+        ctx_.rows.select(s_.selection_ == 1 ? 0 : -1);
+        ctx_.rows.draw(ctx_.now, pbg);
     }
 }
 
@@ -3730,9 +3806,10 @@ bool ChargerTestPage::on_event(Event e) {
         return true;
     }
     if (e.button == Button::Plus || e.button == Button::Minus) {
-        if (s_.stage_ == Stage::Review) {
+        if (s_.stage_ == Stage::Review) {   // any key disarms START; -/+ move between START and "Last result"
             invalidate_confirmation();
             s_.message_.clear();
+            s_.selection_ = std::clamp(s_.selection_ + (e.button == Button::Plus ? 1 : -1), 0, row_count() - 1);
             update(ctx_.now);
             return true;
         }
@@ -3867,6 +3944,7 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
         set_stage(Stage::Review, kStartRow);
         break;
     case Stage::Review:
+        if (s_.selection_ == 1 && g_last.no) { open_last(); break; }   // the Cards page on that card's results
         if (confirm_live()) confirmed_start();   // the second press: guard, identity, then Rd and the wait last
         else open_confirmation();                // the first press: the confirm window, nothing touched
         break;
@@ -3894,7 +3972,14 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
         } else {
             int fam = -2;
             const auto &row = layout_.rows[lines_[static_cast<size_t>(s_.selection_)].row()];
-            const bool deep_row = row.kind == result_layout::CompactKind::Fact && result_layout::fact_of(row) == result_layout::FactOf::Deep;
+            const bool deep_row = row.kind == result_layout::CompactKind::Fact && result_layout::deep_fact(result_layout::fact_of(row));
+            if (deep_row && result_layout::fact_of(row) == result_layout::FactOf::Cable) {   // the reads in words (user 2026-12-15)
+                bool flagged = false;
+                const char *note = result_layout::cable_note(s_.runner_.evidence().deep, s_.card_id_.pdp_w, flagged);
+                StrBuf<32> t;
+                t.put(note);
+                ctx_.toast.show(flagged ? FooterTone::Caution : FooterTone::Info, t.view(), ctx_.now, kToastDefaultMs, true);
+            }
             if (row.kind != result_layout::CompactKind::Header && !deep_row) {   // section headers and the Deep check rows are not openable
                 fam = row.kind == result_layout::CompactKind::Probe ? kFamXiaomi :
                       (row.kind == result_layout::CompactKind::Fact || row.kind == result_layout::CompactKind::Collapsed) ? -1 :
@@ -3941,7 +4026,7 @@ Strip ChargerTestPage::labels() const {
             break;
         case Stage::Group: ok = sl::SetGrp; break;
         case Stage::Cable: ok = sl::Pick; break;
-        case Stage::Review: ok = s_.confirming_ ? sl::Confirm : sl::Start; break;
+        case Stage::Review: ok = s_.selection_ == 1 && g_last.no ? sl::Open : s_.confirming_ ? sl::Confirm : sl::Start; break;
         case Stage::Refuse: ok = sl::Start; break;
         case Stage::ListWarn: ok = s_.selection_ == 0 ? sl::Start : sl::Cancel; break;
         case Stage::Waiting: break;   // BACK reads Stop
@@ -3958,7 +4043,7 @@ Strip ChargerTestPage::labels() const {
     }
     Strip l = setup::labels(base_labels(), tests_stage(s_.stage_) ? setup::Step::Tests : setup::Step::Cable, ok);
     if (s_.stage_ != Stage::Running && s_.stage_ != Stage::Results) l = list_strip(l, s_.selection_, row_count());   // the cursor stops at the ends
-    if (s_.stage_ == Stage::Review || s_.stage_ == Stage::Waiting ||
+    if ((s_.stage_ == Stage::Review && row_count() < 2) || s_.stage_ == Stage::Waiting ||
         s_.stage_ == Stage::Running || (s_.stage_ == Stage::Steps && row_count() == 0)) {   // nothing to move the cursor over
         l[Button::Minus] = sl::None;
         l[Button::Plus] = sl::None;

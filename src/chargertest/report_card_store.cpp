@@ -499,6 +499,15 @@ Err Store::spec_section(std::uint16_t no, SpecFill fill, void* ctx) {
     return e;
 }
 
+std::uint16_t Store::last_ct(const Identity& id) const {
+    ensure();
+    if (const int k = id.fp ? find_card(id) : -1; k >= 0 && idx_[unsigned(k)].steps) return idx_[unsigned(k)].card_no;
+    int best = -1;
+    for (unsigned i = 0; i < n_; ++i)
+        if (idx_[i].steps && (best < 0 || idx_[i].stamp > idx_[unsigned(best)].stamp)) best = int(i);
+    return best < 0 ? 0 : idx_[unsigned(best)].card_no;
+}
+
 std::uint16_t Store::last_spec() const {
     ensure();
     return last_spec_no_;

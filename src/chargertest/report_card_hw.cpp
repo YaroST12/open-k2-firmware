@@ -261,6 +261,11 @@ bool each_row(RowVisit v, void* ctx) {
     g_store.each_row(v, ctx);
     return true;
 }
+bool last_ct(const Identity& id, std::uint16_t& card_no) {
+    K2_CARD_LEASE(K2_P("card.lct"), false);
+    card_no = g_store.last_ct(id);
+    return true;
+}
 bool last_spec(std::uint16_t& card_no) {
     K2_CARD_LEASE(K2_P("card.lspec"), false);
     card_no = g_store.last_spec();

@@ -68,6 +68,8 @@ bool has_spec(std::uint16_t card_no);
 bool each_row(RowVisit v, void* ctx);   // Store::each_row; false when the scratch arena is held (nothing visited)
 // The card whose section was stored last (Store::last_spec; 0 = no card has one). False: the scratch arena is held, ask again later.
 bool last_spec(std::uint16_t& card_no);
+// The charger test's "Last result" card (Store::last_ct; 0 = none). False: the scratch arena is held, ask again later.
+bool last_ct(const Identity& id, std::uint16_t& card_no);
 bool writable();   // put_spec would be tried now: the volume is open, the link quiet (poll's `may_write`), the arena free (no log line, no write)
 // The full PD Spec run of a card with a section (Store::put_run), under the same rules as put_spec (Flash: not now, retry; Busy: the arena).
 // trim false: the run cap is left to trim_step.

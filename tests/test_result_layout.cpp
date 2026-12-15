@@ -1642,10 +1642,11 @@ static void test_deep_check_rows() {
     rl::Layout l; rl::build(l, baseus(), n);
     const size_t c = row_of(l, "Cable"), dv = row_of(l, "D+/D-"), sw = row_of(l, "Switch");
     CHECK_EQ(row_of(l, "SOURCE") < c && c + 1 == dv && dv + 1 == sw && sw < row_of(l, "No reply"), true);
-    CHECK_STR(chips(l, c).c_str(), "skip 3.25A 5A");
+    CHECK_STR(chips(l, c).c_str(), "skip none 3.25A 3A 5A EPR");
     CHECK_EQ(int(l.rows[c].label_tone), int(rl::Tone::Caution));   // 3.25 A with the 3 A identity
     CHECK_EQ(int(l.tokens[l.rows[c].first].tone), int(rl::Tone::Skip));
-    CHECK_EQ(int(l.tokens[l.rows[c].first + 1].tone), int(rl::Tone::Caution));
+    CHECK_EQ(int(l.tokens[l.rows[c].first + 1].tone), int(rl::Tone::Partial));   // the amber cell
+    CHECK_EQ(l.tokens[l.rows[c].first + 1].chip, true);
     CHECK_EQ(int(l.tokens[l.rows[c].first + 2].tone), int(rl::Tone::Dim));
     CHECK_STR(chips(l, dv).c_str(), "Apple 2.4A");
     CHECK_STR(chips(l, sw).c_str(), "PD QC3 PD");
@@ -1669,7 +1670,12 @@ static void test_deep_check_rows() {
     CHECK_EQ(int(g.cuts), 0);
     unsigned deep_rows = 0;
     for (size_t r = 0; r < g.row_count; ++r) {
-        if (g.rows[r].kind != rl::CompactKind::Fact || rl::fact_of(g.rows[r]) != rl::FactOf::Deep) continue;
+        if (g.rows[r].kind != rl::CompactKind::Fact || !rl::deep_fact(rl::fact_of(g.rows[r]))) continue;
+        if (rl::fact_of(g.rows[r]) == rl::FactOf::Cable) {   // the regenerated cells are chips again: the label rides as the bracket
+            rl::RowTokens rt; rl::row_tokens(g, r, s, {}, rt);
+            CHECK_EQ(rt.count == 3 && rt.toks[0].chip && rt.toks[2].chip, true);
+            CHECK_STR(rt.toks[2].text, "3A EPR");
+        }
         ++deep_rows;
         for (const auto& x : s) CHECK_EQ(rl::row_has(g.rows[r], x), false);
         unsigned nl = 0;
@@ -1681,7 +1687,10 @@ static void test_deep_check_rows() {
     {
         rl::Layout k; rl::build(k, s, n);
         CHECK_EQ(int(k.rows[row_of(k, "Cable")].label_tone), int(rl::Tone::Caution));
-        CHECK_EQ(int(k.tokens[k.rows[row_of(k, "Cable")].first + 2].tone), int(rl::Tone::Caution));
+        CHECK_EQ(int(k.tokens[k.rows[row_of(k, "Cable")].first + 2].tone), int(rl::Tone::Partial));
+        bool fl = false;
+        CHECK_STR(rl::cable_note(d, 100, fl), "5A cable, still 3A max"); CHECK_EQ(fl, true);
+        CHECK_STR(rl::cable_note(d, 60, fl), "Offers follow the cable"); CHECK_EQ(fl, false);
     }
 }
 static void test_empty_sections_are_omitted() {

@@ -316,7 +316,7 @@ var CtGrid = (function () {
   var DIVIDER = ["", "none", "Apple 1A", "Apple 2.1A", "Apple 2.4A", "Samsung 2A", "DCP short"];
   var SW_WHY = ["", "", "", "", "no legacy", "no PD src", "self pwr", "PD held", "rebooted"];
   var SW_UNIT = ["", "PD", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO"];
-  var CABLE_ID = ["no e-marker", "3A cable", "5A EPR cable"];
+  var CABLE_ID = ["no e-marker", "3A cable", "5A EPR cable"], CABLE_TAG = ["none", "3A", "EPR"];
   var CABLE_SKIP = ["not run", "", "e-marker answered", "Ra refused", "inline", "self-powered", "no spoof", "no list", "rebooted"];
   function cableFlagged(c, i, pdpW) {   // charger_test cable_cell_flagged
     if (c.st !== 1) return false;
@@ -330,12 +330,12 @@ var CtGrid = (function () {
     var cable = d.cable || [];
     if (cable.some(function (c) { return c.st !== 0; })) {
       var flag = false, cells = cable.map(function (c, i) {
-        if (c.st !== 1) return ["skip", "skip", CABLE_ID[i] + ": " + (CABLE_SKIP[c.st] || "skipped")];
+        if (c.st !== 1) return ["skip " + CABLE_TAG[i], "skip", CABLE_ID[i] + ": " + (CABLE_SKIP[c.st] || "skipped")];
         var f = cableFlagged(c, i, pdpW);
         flag = flag || f;
-        return [(c.top_ma / 1000) + "A", f ? "partial" : "dim", CABLE_ID[i] + ": " + (c.top_ma / 1000) + "A max" + (c.epr ? ", EPR" : "")];
+        return [(c.top_ma / 1000) + "A " + CABLE_TAG[i], f ? "partial" : "dim", CABLE_ID[i] + ": " + (c.top_ma / 1000) + "A max" + (c.epr ? ", EPR" : "")];
       });
-      out.push({ label: "Cable", tone: flag ? "caution" : "dim", cells: cells });
+      out.push({ label: "Cable", tone: flag ? "caution" : "dim", cells: cells, chips: true });
     }
     if (d.divider) out.push({ label: "D+/D-", tone: "dim", cells: [[DIVIDER[d.divider] || "?", "dim"]] });
     if (d.switching) {
@@ -598,7 +598,10 @@ var CtGrid = (function () {
     deepRows(opts.deep, opts.pdp_w || 0).forEach(function (d) {   // result_layout.cpp emit_deep: Cable, D+/D-, Switch (no steps)
       var row = begin(d.label, null);
       row.deep = true; row.tone = d.tone;
-      d.cells.forEach(function (c) { word(row, c[0], c[1]); if (c[2]) row.chips[row.chips.length - 1].levelTitle = c[2]; });
+      d.cells.forEach(function (c) {
+        if (d.chips) chip(row, c[0], c[1], []); else word(row, c[0], c[1]);   // Cable: the identity rides as the cell's bracket
+        if (c[2]) row.chips[row.chips.length - 1].levelTitle = c[2];
+      });
     });
     collapsed(absent, "No reply", "dim");
     collapsed(skipped, "Skipped", "caution", restWords(false));

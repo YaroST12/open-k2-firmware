@@ -156,6 +156,7 @@ private:
     Mode back_mode_ = Mode::Detail; // where the Delete page came from (Detail or Spec)
     uint32_t confirm_until_ = 0;    // the Delete cell is armed until then (0: not armed)
     kit::ActionCell action_;
+    bool from_ct_ = false;          // opened on one card's charger test results (the charger test's "Last result"): BACK leaves the page
     bool from_spec_ = false;        // opened on one card's PD SPEC section ("Last result"): BACK leaves the page, no list or Detail
     uint32_t sig_ = 0;              // move signature (mode/row/idx): navigation-only repaints
     uint32_t content_sig_ = 0;      // content signature (mode/count/store generation/note): full rebuild

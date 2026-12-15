@@ -896,18 +896,27 @@ uint8_t display_rank(A a) {
     if (cable) {
         const uint8_t flags = ct::cable_flags(d.cable, oem.pdp_w);
         b.begin(CompactKind::Fact, K2_P("Cable"), flags ? Tone::Caution : Tone::Dim, A::Count);
-        b.fact(FactOf::Deep);
+        b.fact(FactOf::Cable);
+        // One chip per identity, its label under it as the PD row's current bracket (user 2026-12-15): "3A none", "3.25A 3A", "5A EPR"
+        static constexpr const char* kId[] = {"none", "3A", "EPR"};   // k2-plain: grid bracket words
+        TokenBuf tb = b.buf();
         for (unsigned i = 0; i < ct::kCableIds; ++i) {
             const auto& c = d.cable[i];
-            if (c.st != ct::CableSkip::Ran) { b.word(K2_P("skip"), Tone::Skip); continue; }
-            char t[8] = {};   // "3A", "3.25A"
-            const unsigned ma = unsigned(c.top_50ma) * 50u, cent = ma % 1000u / 10u;
+            char t[16] = {};
             unsigned n = 0;
-            if (ma >= 10000u) t[n++] = char('0' + ma / 10000u);
-            t[n++] = char('0' + ma / 1000u % 10u);
-            if (cent) { t[n++] = '.'; t[n++] = char('0' + cent / 10u); if (cent % 10u) t[n++] = char('0' + cent % 10u); }
-            t[n] = 'A';
-            b.word(t, ct::cable_cell_flagged(d.cable, i, oem.pdp_w) ? Tone::Caution : Tone::Dim);
+            if (c.st != ct::CableSkip::Ran) {
+                for (const char* p = "skip"; *p; ++p) t[n++] = *p;   // k2-plain: grid word
+            } else {   // "3A", "3.25A"
+                const unsigned ma = unsigned(c.top_50ma) * 50u, cent = ma % 1000u / 10u;
+                if (ma >= 10000u) t[n++] = char('0' + ma / 10000u);
+                t[n++] = char('0' + ma / 1000u % 10u);
+                if (cent) { t[n++] = '.'; t[n++] = char('0' + cent / 10u); if (cent % 10u) t[n++] = char('0' + cent % 10u); }
+                t[n++] = 'A';
+            }
+            t[n++] = ' ';
+            for (const char* p = kId[i]; *p; ++p) t[n++] = *p;
+            const Tone tone = c.st != ct::CableSkip::Ran ? Tone::Skip : ct::cable_cell_flagged(d.cable, i, oem.pdp_w) ? Tone::Partial : Tone::Dim;
+            if (Token* k = tb.token(true, tone)) tb.put_str(k->text, sizeof k->text, std::string_view(t, n));
         }
     }
     if (d.divider != ct::Divider::Unknown) {
@@ -936,6 +945,25 @@ uint8_t display_rank(A a) {
     b.word(kWhy[unsigned(d.switching)], Tone::Skip);
 }
 
+}  // namespace
+const char* cable_note(const ct::DeepChecks& d, unsigned pdp_w, bool& flagged) {
+    flagged = false;
+    bool ran = false;
+    for (unsigned i = 0; i < ct::kCableIds; ++i) {
+        const auto& c = d.cable[i];
+        ran |= c.st == ct::CableSkip::Ran;
+        if (!ct::cable_cell_flagged(d.cable, i, pdp_w)) continue;
+        flagged = true;
+        const bool over = unsigned(c.top_50ma) * 50u > ct::kCable3AMa;
+        switch (ct::CableId(i)) {
+        case ct::CableId::None: return over ? K2_P("Over 3A w/o e-marker") : K2_P("EPR w/o e-marker");
+        case ct::CableId::Cable3A: return over ? K2_P("Over 3A on a 3A cable") : K2_P("EPR on a 3A cable");
+        default: return K2_P("5A cable, still 3A max");
+        }
+    }
+    return ran ? K2_P("Offers follow the cable") : K2_P("Cable check skipped");
+}
+namespace {
 // The words of a folded row: each unit of `mask` once (fold_word), in display order (display_rank), then with `rest` (the "Skipped" row of a block that
 // shows chips) the PD kinds whose steps no chip stands for, in the grid's short words ("EPR", "AVS"; a revision row reads "PD"). The build and
 // row_tokens() both call it, so the wrapped lines and the regenerated tokens agree.
@@ -1144,7 +1172,7 @@ static_assert(unsigned(Tone::Noted) < 8, "a fact row packs its label Tone in 3 b
 bool fact_has(FactOf f, const ct::Step& s) {
     switch (f) {
     case FactOf::Vooc: return !s.hunt && oem_watts::in_family(oem_watts::Family::Vooc, s.algorithm);
-    case FactOf::Deep: return false;
+    case FactOf::Deep: case FactOf::Cable: return false;
     default: return !s.hunt && ct::group(s.algorithm) == ct::Group::Pd;
     }
 }
@@ -1210,6 +1238,7 @@ void row_tokens(const CompactGrid& g, size_t row, std::span<const ct::Step> step
         for (uint8_t i = 0; i < cr.count; ++i) {
             const FactToken& ft = g.fact_toks[cr.first + i];
             tb.word(std::string_view(g.pool.data() + ft.off, ft.len()), ft.tone());
+            if (fact_of(cr) == FactOf::Cable && out.count) out.toks[out.count - 1].chip = true;   // its cells carry the identity bracket
         }
         break;
     case CompactKind::Collapsed:

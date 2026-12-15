@@ -49,6 +49,7 @@ using A = ct::Algorithm;
 static constexpr uint8_t kPdOnly[] = {uint8_t(ct::Unit::Pd), uint8_t(ct::Unit::PdLow)};   // Cmd::ChargerUnits payload
 static void fixture() {
     g_stub = {}; pd::set_fake(0);
+    stub_cards_reset();   // no card from an earlier test: Review's "Last result" row exists only where a test saves one
     g_stub.pm_online = true; g_stub.pm.vbus_mv = 5000;
     g_stub.fc_answers = true;   // a legacy unit only gets a row once the charger answered its handshake
     g_stub.caps.valid = true; g_stub.caps.num_pdos = 1; g_stub.caps.active_cc = 1; g_stub.caps.spec_rev = 2;
@@ -1141,7 +1142,7 @@ static void test_self_powered_review_note() {
         else CHECK_EQ(ui.charger_test_view().message_len, 0);   // the default Review footer is empty: no fixed warning toast
     }
 }
-constexpr int kReviewRuleY = 154, kReviewCellY = 156, kReviewCellH = 64;
+constexpr int kReviewRuleY = kit::kBodyY + 5 * kit::kRowH, kReviewCellY = kReviewRuleY + 2, kReviewCellH = 48;   // the smaller START (2026-12-15)
 // The START ticket as the kit draws it with the hint under it: compared over the cell's rows on a copy of the panel.
 static bool start_cell_says(std::string_view hint) {
     const OverlapProbe probe;   // draws on the panel to compare: invisible to the overlap guard
@@ -1294,6 +1295,36 @@ static void test_a_cable_read_once_stays_with_the_run() {
     CHECK_EQ(int(p.seen), int(k2::provenance::Seen::Emarker));
     CHECK_EQ(p.max_a, 5); CHECK_EQ(p.max_v, 50);
     CHECK_EQ(p.fw.iter, 3u);
+}
+// Review's "Last result" (user 2026-12-15): no row before any card keeps results; after a run, + moves onto it, OK opens that card's
+// results on the Cards page and BACK comes back to Review.
+static void test_review_last_result_opens_the_card() {
+    fixture();
+    Ui ui; open(ui); only_vivo_review(ui); ui.tick(1300);
+    CHECK_EQ(ui.charger_test_view().rows, 1);   // START only
+    start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t t = 1500;
+    for (; t <= 600000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+    for (int i = 0; i < 5; ++i) ui.tick(t += 100);
+    CHECK_EQ(ui.charger_test_stage(), 6);
+    press(ui, Button::Back, t += 100); ui.tick(t += 100);
+    custom(ui, t += 100); CHECK_EQ(algos(ui), ct::bit(A::Vivo));   // the pick is kept
+    custom_done_review(ui, t);
+    for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
+    CHECK_EQ(ui.charger_test_view().rows, 2);   // START, Last result
+    dump_screen("review_last_start");
+    press(ui, Button::Plus, t += 100); for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
+    CHECK_EQ(ui.charger_test_cursor(), 1);
+    CHECK_EQ(ui.charger_test_view().confirming, false);
+    dump_screen("review_last_focused");
+    press(ui, Button::Ok, t += 100); for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
+    CHECK_EQ(ui.menu() == Menu::Cards, true);
+    CHECK_EQ(ui.charger_test_busy(), false);
+    dump_screen("review_last_opened");
+    press(ui, Button::Back, t += 100); for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
+    CHECK_EQ(ui.menu() == Menu::Count, true);
+    CHECK_EQ(ui.charger_test_stage(), 4);
+    press(ui, Button::Minus, t += 100); CHECK_EQ(ui.charger_test_cursor(), 0);
 }
 static void test_vsafe5_review() {
     {
@@ -2325,8 +2356,10 @@ static void test_a_long_family_list_scrolls_under_its_header() {
     }
 }
 // The Deep-only checks reach the journal's meta record, the switching one too (it ends after the last phase marker).
-static void test_deep_checks_reach_the_journal_meta() {
+// v 0: every identity gets the 5A PPS range (two amber Cable cells); v 1: a 3A PPS range, so the offers follow the cable (normal).
+static void test_deep_checks_reach_the_journal_meta(int v = 0) {
     six_pdo_fixture(); g_stub.fc_lines = int(fastcharge::Protocol::Apple24);
+    if (v == 1) g_stub.caps.pdos[5] = pd::decode_pdo(0xc0000000 | (110u << 17) | (33u << 8) | 60);
     static constexpr uint8_t kPdQc2[] = {uint8_t(ct::Unit::Pd), uint8_t(ct::Unit::Qc2)};
     Ui ui; open(ui);
     CHECK_EQ(ui.charger_test_set_units(kPdQc2), true);
@@ -2353,9 +2386,15 @@ static void test_deep_checks_reach_the_journal_meta() {
     if constexpr (ct::kCableCheck) for (const auto& c : d.cable) CHECK_EQ(int(c.st), int(ct::CableSkip::Ran));   // through the session's arming
     CHECK_COND(g_stub.journal_meta.deep == d);
     for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100);
-    dump_screen("deep_results");   // K2_DUMP: the Results with the Cable, D+/D-, Switch rows
+    if (v == 0) dump_screen("deep_results");   // K2_DUMP: the Results with the Cable, D+/D-, Switch rows
     for (int i = 0; i < 12; i++) { press(ui, Button::Plus, t += 200); ui.tick(t += 100); }   // the grid's bottom
-    dump_screen("deep_results_end");
+    for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100);
+    dump_screen(v ? "deep_results_end_ok" : "deep_results_end");
+    for (int i = 0; i < 3; i++) { press(ui, Button::Minus, t += 200); ui.tick(t += 100); }   // None, Switch, D+/D-, Cable
+    press(ui, Button::Ok, t += 200);   // the Cable row's reads in words, as a toast
+    for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 20);
+    if constexpr (ct::kCableCheck) CHECK_STR(std::string(toast_says(ui)).c_str(), v ? "Offers follow the cable" : "Over 3A w/o e-marker");
+    dump_screen(v ? "deep_results_cable_toast_ok" : "deep_results_cable_toast");
     g_stub.fc_lines = -1;
 }
 static void test_a_voltage_fold_reads_as_a_caution() {
@@ -8916,7 +8955,7 @@ int main() {
     test_view_says_what_the_wizard_shows();
     test_view_carries_the_wait_and_the_run();
     test_then_pd_spec_chains_after_a_complete_deep_run();
-    test_deep_checks_reach_the_journal_meta();
+    test_deep_checks_reach_the_journal_meta(); test_deep_checks_reach_the_journal_meta(1);
     test_chained_spec_borrows_the_sweep_buffer_safely();
     test_waiting_plus_minus_do_nothing();
     test_waiting_footer_says_how_to_wake();
@@ -9054,7 +9093,7 @@ int main() {
     test_preset_counts_follow_the_depth();
     test_preset_counts_follow_the_unit_list();
     test_an_old_journal_resumes_without_the_default_sweep();
-    test_self_powered_review_note(); test_review_carries_the_other_port_warning(); test_review_names_the_sweep_step(); test_phantom_evidence_does_not_refuse_a_run_but_a_load_does(); test_self_powered_run_is_on_the_card(); test_card_save_retried_when_scratch_held(); test_a_cable_read_once_stays_with_the_run();
+    test_self_powered_review_note(); test_review_carries_the_other_port_warning(); test_review_names_the_sweep_step(); test_phantom_evidence_does_not_refuse_a_run_but_a_load_does(); test_self_powered_run_is_on_the_card(); test_card_save_retried_when_scratch_held(); test_a_cable_read_once_stays_with_the_run(); test_review_last_result_opens_the_card();
     test_pps_wire_headroom_note();
     test_first_menu_and_pd_bundles();
     test_tests_step_presets();

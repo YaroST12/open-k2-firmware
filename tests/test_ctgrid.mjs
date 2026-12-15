@@ -375,7 +375,7 @@ test("the Deep checks: Cable, D+/D-, Switch rows before the folded ones (result_
   const s = [5, 9].map((v, i) => S("pd2-fixed", v * 1000, "pass", { pos: i + 1, pdo: (v * 20 << 10) | 150 })).concat([S("epr", 0, "skip", { reason: NOOFFER })]);
   const deep = { divider: 4, switching: 1, sw_unit: 3, cable: [{ st: 2, epr: false, top_ma: 0, fp: 0 }, { st: 1, epr: false, top_ma: 3250, fp: 1 },
     { st: 1, epr: true, top_ma: 5000, fp: 2 }] };
-  assert.deepEqual(lines(s, { fold: true, deep: deep, pdp_w: 100 }), ["PD: 5V/1.5A:pass 9V/1.5A:pass", "Cable: skip:skip 3.25A:partial 5A:none",
+  assert.deepEqual(lines(s, { fold: true, deep: deep, pdp_w: 100 }), ["PD: 5V/1.5A:pass 9V/1.5A:pass", "Cable: skip/none:skip 3.25A/3A:partial 5A/EPR:none",
     "D+/D-: Apple 2.4A:none", "Switch: PD:pass QC3:pass PD:pass", "None: EPR:none"]);
   const t = CtGrid.layout(s, { fold: true, deep: deep, pdp_w: 100 })[1].cells.map((c) => c.title);
   assert.deepEqual(t, ["no e-marker: e-marker answered", "3A cable: 3.25A max", "5A EPR cable: 5A max, EPR"]);
