@@ -649,7 +649,8 @@ std::uint8_t active_cc();  // 0 none, 1 CC1, 2 CC2
 // after the engine has seen it; SOP never. SOP'' arrives only while CONTROL1 listens on it (the passive profile and a cable
 // read; the armed spoof's Auto-CRC profile is SOP' only), so a hook that answers must check `sop`.
 // send_sop_prime_frame() writes a ready FIFO token stream (sync, PACKSYM,
-// message, JAM_CRC, EOP, TXOFF) and sets TX_START; false when no CC line is active.
+// message, JAM_CRC, EOP, TXOFF) and sets TX_START; false when no CC line is active. A FIFO write that NAKs is flushed and written
+// once more (logged); false when that fails too.
 using SopPrimeHook = void (*)(std::uint8_t sop, std::uint16_t header, std::span<const std::uint8_t> payload);
 void set_sop_prime_hook(SopPrimeHook hook);
 bool send_sop_prime_frame(std::span<const std::uint8_t> tokens);
