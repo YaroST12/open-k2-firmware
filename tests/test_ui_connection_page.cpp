@@ -5497,7 +5497,45 @@ static void test_overview_stack_pins_live_row_and_repaints_now_alone() {
     g_stub.caps = {}; g_stub.contract = {};
 }
 
+// The contract row's worst case: the longest range with its current and an unrounded reading share one row, uncut, in every
+// rotation ("3.3-21V 3.25A -> 20.04V 1.83A": the reading is shown to 10 mV / 10 mA).
+static void test_contract_row_worst_case_fits() {
+    Ui &ui = fresh_ui();
+    make_inline(ui, 50000);
+    g_stub.pm_online = true;
+    g_stub.pd_seen_attach = true;
+    g_stub.caps = {};
+    g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 2;
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+    g_stub.caps.pdos[1] = {pd::PdoType::Pps, 0, 3300, 21000, 3250, 68250};
+    g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+    g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 2;
+    g_stub.contract.mv = 20040; g_stub.contract.op_ma = g_stub.contract.max_ma = 3250;
+    g_stub.pm.vbus_mv = 20043; g_stub.pm.current_ma = 1834; g_stub.pm.power_mw = 36759;
+    uint32_t t = 51000;
+    for (int i = 0; i < 12; i++) ui.tick(t += 100);
+    ui.open_place(bench::Place::Charger, t += 100);
+    settle(ui, t);
+    CHECK_EQ(cp(ui).overview_mode(), true);
+    const int cr = sec_y(3) + kit::kSecHeadH, x0 = kOppRailThickness;
+    CHECK(count_px(cr, cr + kit::kSecRowH, x0 + 150, x0 + 208, kAmp) > 0);   // the reading's amps at the row's end
+    for (int r = 0; r < 4; r++) {
+        ui.set_rotation(r, t += 100);
+        settle(ui, t);
+        char nm[48];
+        std::snprintf(nm, sizeof nm, "k2_link_contract_worst_rot%d", r);
+        dump_panel(nm);
+    }
+    ui.set_rotation(0, t += 100);
+    settle(ui, t);
+#ifdef K2_TRUNC_LOG
+    CHECK_EQ(k2::trunc::failures(), 0);
+#endif
+    g_stub.caps = {}; g_stub.contract = {};
+}
+
 int main() {
+    test_contract_row_worst_case_fits();
     test_replug_hint_on_the_sink_slice();
     test_emarker_reboot_alert();
     test_emarker_read_is_stepped();

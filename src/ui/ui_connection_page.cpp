@@ -2861,9 +2861,9 @@ void sec_sink(Section &s, SecOut &o, const void *p) {
         row.v.put("none");
         row.ink = SecRow::Dim;
     }
-    if (reading) {
+    if (reading) {   // to 10 mV / 10 mA: "20.04V 1.83A", so the longest range and reading share the row (28 cells)
         row.v.put(" \xE2\x86\x92 ");
-        put_va(row.v, static_cast<uint32_t>(d.live_vbus_mv), static_cast<uint32_t>(d.ibus_ma));
+        put_va(row.v, round::snap_u32(static_cast<uint32_t>(d.live_vbus_mv), 10u), round::snap_u32(static_cast<uint32_t>(d.ibus_ma), 10u));
         char w[12];
         readout::short_watts(w, d.live_mw);
         StrBuf<12> act;
@@ -2922,7 +2922,8 @@ bool ConnectionPage::paint_overview(const MatchResult &r, const pd::SourceCaps &
 
     const int focus = ctx_.ui->ring_view() ? -1 : static_cast<int>(tab_);
     static constexpr kit::SecBuild kBuild[4] = {sec_charger, sec_cable, sec_sink, sec_contract};
-    const bool stale[4] = {d.stale_charger, d.stale_cable, d.stale_sink, d.stale_charger || d.stale_sink};
+    const bool held = r.request_seen || (fusb302::contract().valid && fusb302::contract().mv > 0);   // a "none" never goes LAST
+    const bool stale[4] = {d.stale_charger, d.stale_cable, d.stale_sink, held && (d.stale_charger || d.stale_sink)};
     LinkSec x{&d, &facts_, verdict_, none_why_, 1};
     int16_t y = kit::kBodyY;
     for (int i = 0; i < 4; i++) {

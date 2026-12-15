@@ -662,7 +662,7 @@ void SecOut::row(const SecRow &r) {
         return;
     }
     const Surface &c = *c_;
-    const bool dim = s_->dim;
+    const bool dim = dim_;
     const int16_t y = y_, ty = static_cast<int16_t>(y + (kSecRowH - kLabelFont.height) / 2);
     y_ = static_cast<int16_t>(y_ + kSecRowH);
     const int16_t tx = r.badge == SecRow::None ? kSecBadgeX : kSecValX;
@@ -739,13 +739,13 @@ bool paint_section(const Surface &c, SecBuild fn, const void *ctx, int16_t y, bo
     // the rows (the paint pass), then ground, the rule, ground
     SecOut p;
     p.c_ = &c;
-    p.s_ = &s;
+    p.dim_ = s.dim;
     p.y_ = static_cast<int16_t>(y + kSecHeadH);
     p.gx_ = gx;
     p.ground_ = ground;
-    Section scratch;
-    scratch.focused = focused;
-    fn(scratch, p, ctx);
+    s.n = 0;   // the heading is painted: the second build only streams its rows
+    s.dim = s.warn = false;
+    fn(s, p, ctx);
     const int16_t gy = static_cast<int16_t>(y + body_h);
     gfx_fill(c, 0, gy, c.w, 1, kBg);
     gfx_fill(c, 0, static_cast<int16_t>(gy + 1), c.w, 1, kRule);

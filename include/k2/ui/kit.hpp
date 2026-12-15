@@ -534,7 +534,7 @@ private:
     friend bool paint_section(const Surface &, void (*)(Section &, SecOut &, const void *), const void *, int16_t, bool, bool,
                               int16_t &, uint32_t &, PaintBudget *, bool);
     const Surface *c_ = nullptr;   // null: the hash pass
-    const Section *s_ = nullptr;
+    bool dim_ = false;             // the section's grey (stale) rows
     uint32_t h_ = 0;
     int n_ = 0;
     int16_t y_ = 0, gx_ = 0;
