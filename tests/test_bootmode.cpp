@@ -8,42 +8,7 @@
 
 using namespace k2::bootmode;
 
-int main() {
-    CHECK_EQ(static_cast<int>(decide(0)), static_cast<int>(Mode::Plain));
-    CHECK_EQ(static_cast<int>(decide(kOk)), static_cast<int>(Mode::OkRdCc1));
-    CHECK_EQ(static_cast<int>(decide(kPlus)), static_cast<int>(Mode::PlusRdCc2));
-    CHECK_EQ(static_cast<int>(decide(kPlus | kOk)), static_cast<int>(Mode::PlusRdCc2));  // PLUS wins
-    CHECK_EQ(static_cast<int>(decide(kBack)), static_cast<int>(Mode::Plain));
-    CHECK_EQ(static_cast<int>(decide(kBack | kPlus)), static_cast<int>(Mode::PlusRdCc2));
-    // MINUS belongs to the bootloader: it never selects an app mode.
-    CHECK_EQ(static_cast<int>(decide(kMinus)), static_cast<int>(Mode::Plain));
-    CHECK_EQ(static_cast<int>(decide(kMinus | kPlus)), static_cast<int>(Mode::PlusRdCc2));
-    CHECK_EQ(sw0(Mode::Plain), 0);
-    CHECK_EQ(sw0(Mode::OkRdCc1), 0x01);
-    CHECK_EQ(sw0(Mode::PlusRdCc2), 0x02);
-    CHECK_STR(name(Mode::Plain), "plain");
-    CHECK_STR(name(Mode::OkRdCc1), "ok-rd-cc1");
-    CHECK_STR(name(Mode::PlusRdCc2), "plus-rd-cc2");
-    CHECK_EQ(self_powered(Mode::Plain), 0);
-    CHECK_EQ(self_powered(Mode::PlusRdCc2), 1);
-    // CC analog switch routing per mode: bit0 = PC14 (CC1), bit1 = PC15 (CC2). Both switches close in every
-    // mode. PC13 is low in all.
-    CHECK_EQ(cc_mask(Mode::Plain), 3);
-    CHECK_EQ(cc_mask(Mode::OkRdCc1), 3);
-    // With PC15 open the Rd the K2 pinned on CC2 would never reach the connector, so when PLUS (which is itself an
-    // Rd on CC2) was released the charger would see no Rd and drop VBUS. Both switches stay closed.
-    CHECK_EQ(cc_mask(Mode::PlusRdCc2), 3);
-    // Rd across a reset. A key mode pins its own line. A plain boot keeps an Rd only when this firmware held a pin before the
-    // reset (the pin mark in a backup register: a charger-powered K2) AND the reset was a warm one. The chip's own SWITCHES0 is
-    // never consulted: its power-on default 0x03 and a run's or a pd-reread's Rd are no decision, so a K2 powered over HID
-    // (no pin, no mark) boots passive after a cold start, a flash, a reboot or a watchdog.
-    CHECK_EQ(initial_rd(Mode::PlusRdCc2, false, 0), 0x02);
-    CHECK_EQ(initial_rd(Mode::OkRdCc1, true, 0), 0x01);
-    CHECK_EQ(initial_rd(Mode::Plain, false, pin_mark(0x02)), 0);          // cold start: whatever the register still says
-    CHECK_EQ(initial_rd(Mode::Plain, true, 0), 0);                        // HID-powered warm reset = a detach
-    CHECK_EQ(initial_rd(Mode::Plain, true, 0x0003), 0);                   // a stray register value is no mark
-    CHECK_EQ(initial_rd(Mode::Plain, true, pin_mark(0x01)), 0x01);
-    CHECK_EQ(initial_rd(Mode::Plain, true, pin_mark(0x02)), 0x02);
+static void a_key_pin_moves_once_and_never_to_both_lines() {
     // Rd on both lines is the Type-C Debug Accessory signature: a source that sees it on a direct plug turns its Rp off and
     // stays off until a physical detach (OnePlus 120W brick, hardware 2026-11-06). No pin is ever both lines, so no mark
     // carries it either, whatever a stale register says.
@@ -82,5 +47,44 @@ int main() {
             for (std::int32_t a : {0, 150, 410, 3300})
                 for (std::int32_t b : {0, 150, 410, 3300})
                     CHECK_EQ(int(moved_pin(pin, 900, v, a, b) == 3), 0);
+}
+
+int main() {
+    CHECK_EQ(static_cast<int>(decide(0)), static_cast<int>(Mode::Plain));
+    CHECK_EQ(static_cast<int>(decide(kOk)), static_cast<int>(Mode::OkRdCc1));
+    CHECK_EQ(static_cast<int>(decide(kPlus)), static_cast<int>(Mode::PlusRdCc2));
+    CHECK_EQ(static_cast<int>(decide(kPlus | kOk)), static_cast<int>(Mode::PlusRdCc2));  // PLUS wins
+    CHECK_EQ(static_cast<int>(decide(kBack)), static_cast<int>(Mode::Plain));
+    CHECK_EQ(static_cast<int>(decide(kBack | kPlus)), static_cast<int>(Mode::PlusRdCc2));
+    // MINUS belongs to the bootloader: it never selects an app mode.
+    CHECK_EQ(static_cast<int>(decide(kMinus)), static_cast<int>(Mode::Plain));
+    CHECK_EQ(static_cast<int>(decide(kMinus | kPlus)), static_cast<int>(Mode::PlusRdCc2));
+    CHECK_EQ(sw0(Mode::Plain), 0);
+    CHECK_EQ(sw0(Mode::OkRdCc1), 0x01);
+    CHECK_EQ(sw0(Mode::PlusRdCc2), 0x02);
+    CHECK_STR(name(Mode::Plain), "plain");
+    CHECK_STR(name(Mode::OkRdCc1), "ok-rd-cc1");
+    CHECK_STR(name(Mode::PlusRdCc2), "plus-rd-cc2");
+    CHECK_EQ(self_powered(Mode::Plain), 0);
+    CHECK_EQ(self_powered(Mode::PlusRdCc2), 1);
+    // CC analog switch routing per mode: bit0 = PC14 (CC1), bit1 = PC15 (CC2). Both switches close in every
+    // mode. PC13 is low in all.
+    CHECK_EQ(cc_mask(Mode::Plain), 3);
+    CHECK_EQ(cc_mask(Mode::OkRdCc1), 3);
+    // With PC15 open the Rd the K2 pinned on CC2 would never reach the connector, so when PLUS (which is itself an
+    // Rd on CC2) was released the charger would see no Rd and drop VBUS. Both switches stay closed.
+    CHECK_EQ(cc_mask(Mode::PlusRdCc2), 3);
+    // Rd across a reset. A key mode pins its own line. A plain boot keeps an Rd only when this firmware held a pin before the
+    // reset (the pin mark in a backup register: a charger-powered K2) AND the reset was a warm one. The chip's own SWITCHES0 is
+    // never consulted: its power-on default 0x03 and a run's or a pd-reread's Rd are no decision, so a K2 powered over HID
+    // (no pin, no mark) boots passive after a cold start, a flash, a reboot or a watchdog.
+    CHECK_EQ(initial_rd(Mode::PlusRdCc2, false, 0), 0x02);
+    CHECK_EQ(initial_rd(Mode::OkRdCc1, true, 0), 0x01);
+    CHECK_EQ(initial_rd(Mode::Plain, false, pin_mark(0x02)), 0);          // cold start: whatever the register still says
+    CHECK_EQ(initial_rd(Mode::Plain, true, 0), 0);                        // HID-powered warm reset = a detach
+    CHECK_EQ(initial_rd(Mode::Plain, true, 0x0003), 0);                   // a stray register value is no mark
+    CHECK_EQ(initial_rd(Mode::Plain, true, pin_mark(0x01)), 0x01);
+    CHECK_EQ(initial_rd(Mode::Plain, true, pin_mark(0x02)), 0x02);
+    a_key_pin_moves_once_and_never_to_both_lines();
     return test_report("bootmode");
 }
