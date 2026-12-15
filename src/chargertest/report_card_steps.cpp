@@ -52,7 +52,9 @@ constexpr unsigned word_ma(std::uint32_t w) {
 }
 
 constexpr bool has_pos(ct::Group g) { return g == ct::Group::Pd; }
-constexpr bool has_word(ct::Group g, unsigned ver = kVer) { return g == ct::Group::Pd || g == ct::Group::Ufcs || (ver >= 2 && g == ct::Group::Scp); }
+constexpr bool has_word(ct::Group g, unsigned ver) {
+    return g == ct::Group::Pd || g == ct::Group::Ufcs || (ver >= 2 && g == ct::Group::Scp) || (ver >= 3 && g == ct::Group::Qc3);
+}
 constexpr unsigned widx_bits(unsigned nw) { return nw == 0 ? 0u : nw == 1 ? 1u : nw <= 3 ? 2u : nw <= 7 ? 3u : 4u; }
 
 constexpr bool same_key(const ct::Step& a, const ct::Step& b) {
@@ -74,9 +76,11 @@ std::size_t encode(std::span<const ct::Step> steps, std::span<std::uint8_t> out)
         if (nw == kMaxWords) return 0;
         words[nw++] = s.pdo;
     }
+    // 3 only when a QC3 row carries a word (the Deep QC3 sweep's range): a card without one stays readable by format-2 readers
+    const unsigned ver = std::any_of(steps.begin(), steps.end(), [](const ct::Step& s) { return s.group == ct::Group::Qc3 && s.pdo; }) ? kVer : 2u;
     std::memset(out.data(), 0, out.size());
     BitW w{out.data() + 2, unsigned(out.size() - 2) * 8u};
-    w.put(kVer, 3);
+    w.put(ver, 3);
     w.put(unsigned(steps.size()), 7);
     w.put(nw, 4);
     for (unsigned i = 0; i < nw; ++i) {
@@ -90,7 +94,7 @@ std::size_t encode(std::span<const ct::Step> steps, std::span<std::uint8_t> out)
         for (unsigned i = 0; i < nw && s.pdo; ++i)
             if (words[i] == s.pdo) widx = i + 1;
         if (s.ma % 10 || s.ma > 10230 || s.tries > 7 || s.pos > 15) return 0;
-        if ((!has_pos(s.group) && s.pos) || (!has_word(s.group) && s.pdo)) return 0;
+        if ((!has_pos(s.group) && s.pos) || (!has_word(s.group, ver) && s.pdo)) return 0;
 
         const bool k = prev && same_key(*prev, s);
         w.put(k ? 1u : 0u, 1);
@@ -103,7 +107,7 @@ std::size_t encode(std::span<const ct::Step> steps, std::span<std::uint8_t> out)
             w.put(s.continuous ? 1u : 0u, 1);
             w.put(s.avs ? 1u : 0u, 1);
             w.put(s.hunt ? 1u : 0u, 1);
-            if (has_word(s.group) && wb) w.put(widx, wb);
+            if (has_word(s.group, ver) && wb) w.put(widx, wb);
         }
 
         if (s.verdict == ct::Verdict::Pass) w.put(0, 2);
@@ -158,7 +162,7 @@ std::size_t decode(std::span<const std::uint8_t> blob, std::span<ct::Step> out) 
     const unsigned nbits = blob_bits(blob);
     BitR r{blob.data() + 2, nbits};
     const unsigned ver = r.get(3);
-    if (ver != 1 && ver != kVer) return 0;
+    if (ver < 1 || ver > kVer) return 0;
     const unsigned n = r.get(7), nw = r.get(4);
     if (n > out.size() || nw > kMaxWords) return 0;
     std::array<std::uint32_t, kMaxWords> words{};

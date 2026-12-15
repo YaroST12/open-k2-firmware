@@ -25,7 +25,8 @@ namespace k2::report_card::steps {
 
 namespace ct = k2::charger_test;
 
-inline constexpr unsigned kVer = 2, kMaxWords = 15;   // 2: the SCP group carries a word (the SCP sweep's range); 1 still decodes
+inline constexpr unsigned kVer = 3, kMaxWords = 15;   // 2: the SCP group carries a word (the SCP sweep's range); 3: the QC3 group too
+                                                      // (written only when one has a word); 1 and 2 still decode
 inline constexpr unsigned kStepMaxBits = 1 + 5 + 1 + 4 + 4 + 3 + 4 + 5 + 2 + 16 + 2 + 16 + 2 + 10 + 1 + 6 + 8 + 3;   // 93
 inline constexpr unsigned kHeadMaxBits = 3 + 7 + 4 + kMaxWords * 32;                                             // 494
 inline constexpr unsigned kMaxBits = kHeadMaxBits + ct::kMaxSteps * kStepMaxBits;                                // 10910

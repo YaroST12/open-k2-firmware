@@ -33,6 +33,12 @@ test("format 2: the SCP sweep row keeps its range word (tests/test_card_steps.cp
   assert.deepEqual(s.map((x) => x.pdo), [0, 0, 0, 0, 11000 * 65536 + 4500, 0]);
 });
 
+test("format 3: the Deep QC3 sweep row keeps its range word (tests/test_card_steps.cpp test_scp_sweep_row_round_trips)", () => {
+  const s = K2CardSteps.decodeSteps(bytesOf("f00033048403b80b032005a29614887852206a4901062289140442c100949102"));
+  assert.equal(s.length, 6);
+  assert.deepEqual([s[4].group, s[4].pdo >>> 0, s[4].detail, s[4].mv], [2, (12000 * 65536 + 3600), 161, 3600]);
+});
+
 test("golden cases: a plain number array decodes the same as a Uint8Array", () => {
   const c = golden.cases[0];
   assert.deepStrictEqual(K2CardSteps.decodeSteps(Array.from(bytesOf(c.blob_hex))), c.steps);

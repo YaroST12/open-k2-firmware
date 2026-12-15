@@ -27,6 +27,13 @@ def test_steps_format_2_keeps_the_scp_sweep_word():
     assert [x["pdo"] for x in s] == [0, 0, 0, 0, 11000 << 16 | 4500, 0]
 
 
+def test_steps_format_3_keeps_the_qc3_sweep_word():
+    # tests/test_card_steps.cpp test_scp_sweep_row_round_trips: format 3, the Deep QC3 sweep's range word
+    s = report_card.decode_steps(bytes.fromhex("f00033048403b80b032005a29614887852206a4901062289140442c100949102"))
+    assert len(s) == 6
+    assert (s[4]["group"], s[4]["pdo"], s[4]["detail"], s[4]["mv"]) == (2, 12000 << 16 | 3600, 161, 3600)
+
+
 def test_format_byte_matches_the_firmware():
     # "card format is newer than this decoder" on a card the same build made means the two constants drifted apart
     hpp = (ROOT / "include" / "k2" / "chargertest" / "report_card.hpp").read_text()
