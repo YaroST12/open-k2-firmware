@@ -243,6 +243,7 @@ SETTINGS = [
     {"key": "spec_after", "label": "Then PD Spec (retired)", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},   # now Test level Deep + Spec
 ]
 SETTINGS_BUILD_SCREENSHOT, SETTINGS_BUILD_NET, SETTINGS_BUILD_WEBUSB, SETTINGS_BUILD_PDSPEC = 1, 2, 4, 8
+SETTINGS_BUILD_DEEPSPEC = 16   # the image takes Test level 3 (Deep + Spec); older firmware lacks the bit
 # ACTION 9 (epr-read) answers Ui::PresentResult; the outcome is the K2's toast and the offers read after it.
 EPR_READ_RESULTS = ["started", "comeback (the K2 reboots through the gap)", "inline: nothing sent", "busy, retry", "refused"]
 # ACTION 8 (link-reset) answers Ui::LinkResetResult; 2 (needs the second press) comes back as the need-confirm status instead.
@@ -1504,7 +1505,8 @@ def decode_settings(p):
         rows.append({"key": s["key"], "label": s["label"], "value": v, "text": _setting_text(s, v), "present": present(s)})
     return {"settings": rows, "usb_now": _setting_text(SETTINGS[0], p[2]), "usb_now_flags": p[2],
             "build": {"screenshot": bool(build & SETTINGS_BUILD_SCREENSHOT), "net": bool(build & SETTINGS_BUILD_NET),
-                      "webusb": bool(build & SETTINGS_BUILD_WEBUSB), "pdspec": bool(build & SETTINGS_BUILD_PDSPEC)}}
+                      "webusb": bool(build & SETTINGS_BUILD_WEBUSB), "pdspec": bool(build & SETTINGS_BUILD_PDSPEC),
+                      "deepspec": bool(build & SETTINGS_BUILD_DEEPSPEC)}}
 
 
 def parse_setting_value(key, text):

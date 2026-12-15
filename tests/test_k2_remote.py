@@ -2936,6 +2936,10 @@ class SettingsCommand(unittest.TestCase):
         self.assertIn("Sweep step", out)
         self.assertIn("replug to apply", out)
 
+    def test_build_bit_16_says_deep_spec(self):
+        self.assertFalse(kr.decode_settings(self.reply(self.VALUES, build=8))["build"]["deepspec"])   # PD Spec, before Deep + Spec
+        self.assertTrue(kr.decode_settings(self.reply(self.VALUES, build=8 | kr.SETTINGS_BUILD_DEEPSPEC))["build"]["deepspec"])
+
     def test_set_by_word_or_number(self):
         sent = []
         a = kr.build_parser().parse_args(["settings", "set", "test_level", "light"])

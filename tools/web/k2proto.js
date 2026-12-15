@@ -876,7 +876,7 @@ var K2Proto = (function () {
       choices: [[0, "Never"], [120, "2 min"], [300, "5 min"], [600, "10 min"], [1800, "30 min"]] },
     { key: "spec_after", label: "Then PD Spec (retired)", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF }   // now Test level Deep + Spec
   ];
-  var SETTINGS_BUILD = { screenshot: 1, net: 2, webusb: 4, pdspec: 8 };
+  var SETTINGS_BUILD = { screenshot: 1, net: 2, webusb: 4, pdspec: 8, deepspec: 16 };   // deepspec: Test level 3 (older firmware lacks it)
   // ACTION 8 (link-reset) answers Ui::LinkResetResult; 2 (needs the second press) comes back as NEED_CONFIRM instead.
   var LINK_RESET_RESULTS = ["rescanning", "resetting link (Hard Reset)", "needs confirm", "power the K2 via its USB port",
                             "busy, retry", "no active link"];
@@ -908,7 +908,8 @@ var K2Proto = (function () {
     }
     return { settings: rows, usb_now: settingText(SETTINGS[0], p[2]), usb_now_flags: p[2],
              build: { screenshot: !!(build & SETTINGS_BUILD.screenshot), net: !!(build & SETTINGS_BUILD.net),
-                      webusb: !!(build & SETTINGS_BUILD.webusb), pdspec: !!(build & SETTINGS_BUILD.pdspec) } };
+                      webusb: !!(build & SETTINGS_BUILD.webusb), pdspec: !!(build & SETTINGS_BUILD.pdspec),
+                      deepspec: !!(build & SETTINGS_BUILD.deepspec) } };
   }
   function settingsSetBytes(key, value, confirm) {
     var i = -1;

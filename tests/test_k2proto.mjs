@@ -2712,6 +2712,9 @@ test("settings: read decodes every row, write packs [1, id, value, flags], 0x38"
   assert.equal(r.settings[15].text, "5 min");
   assert.equal(r.settings[3].present, true);
   assert.equal(r.build.net, false);
+  assert.equal(r.build.deepspec, false);   // build 5: no bit 16, firmware from before Deep + Spec
+  reply[1] = 24;
+  assert.equal(P.decodeSettings(Uint8Array.from(reply)).build.deepspec, true);
   assert.throws(() => P.decodeSettings(Uint8Array.from(reply).slice(0, 10)), P.FrameError);
   assert.deepEqual(P.settingsSetBytes("screen_off", 1800, false), [1, 15, 0x08, 0x07, 0]);
   assert.deepEqual(P.settingsSetBytes("usb_link", 1, true), [1, 0, 1, 0, 1]);

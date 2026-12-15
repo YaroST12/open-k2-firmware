@@ -2059,7 +2059,7 @@ var K2Proto = (function () {
       choices: [[0, "Never"], [120, "2 min"], [300, "5 min"], [600, "10 min"], [1800, "30 min"]] },
     { key: "spec_after", label: "Then PD Spec (retired)", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF }   // now Test level Deep + Spec
   ];
-  var SETTINGS_BUILD = { screenshot: 1, net: 2, webusb: 4, pdspec: 8 };
+  var SETTINGS_BUILD = { screenshot: 1, net: 2, webusb: 4, pdspec: 8, deepspec: 16 };   // deepspec: Test level 3 (older firmware lacks it)
   // ACTION 8 (link-reset) answers Ui::LinkResetResult; 2 (needs the second press) comes back as NEED_CONFIRM instead.
   var LINK_RESET_RESULTS = ["rescanning", "resetting link (Hard Reset)", "needs confirm", "power the K2 via its USB port",
                             "busy, retry", "no active link"];
@@ -2091,7 +2091,8 @@ var K2Proto = (function () {
     }
     return { settings: rows, usb_now: settingText(SETTINGS[0], p[2]), usb_now_flags: p[2],
              build: { screenshot: !!(build & SETTINGS_BUILD.screenshot), net: !!(build & SETTINGS_BUILD.net),
-                      webusb: !!(build & SETTINGS_BUILD.webusb), pdspec: !!(build & SETTINGS_BUILD.pdspec) } };
+                      webusb: !!(build & SETTINGS_BUILD.webusb), pdspec: !!(build & SETTINGS_BUILD.pdspec),
+                      deepspec: !!(build & SETTINGS_BUILD.deepspec) } };
   }
   function settingsSetBytes(key, value, confirm) {
     var i = -1;
@@ -15440,7 +15441,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function setPickHtml(key, title, sub, tails) {
     var d = setDef(key), r = setRow(key), arm = setArmed(), b = K.settings && K.settings.build;
     var ch = P.settingChoices(d).filter(function (c) {
-      if (key === "test_level") return c[0] < 3 || !b || b.pdspec;   // Deep + Spec needs a PD Spec build
+      if (key === "test_level") return c[0] < 3 || !!(b && b.deepspec);   // Deep + Spec: firmware that reports it
       if (key !== "usb_link" || !b) return true;
       return (b.net || !(c[0] & 4)) && (b.webusb || !(c[0] & 8));
     });
@@ -16036,8 +16037,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var tl = setRow("test_level"), now = tl ? (CT_DEPTHS[String(tl.value)] || { label: String(tl.value) }).label : "";
     put("ctr-depth-note", d.note + (now ? " · K2 now: " + now + (CT.depthDraft ? " (START writes yours)" : "") : ""));
   }
-  // Deep + Spec (Test level 3) only on a K2 that builds PD Spec in and reads Settings (older firmware: the three levels)
-  function ctDeepSpecShown() { var b = K.settings && K.settings.build; return !!(b && b.pdspec); }
+  // Deep + Spec (Test level 3) only on firmware whose Settings reply reports it (build bit 16); older firmware: the three levels
+  function ctDeepSpecShown() { var b = K.settings && K.settings.build; return !!(b && b.deepspec); }
   // Depth is a draft of this form: it follows the K2's settings until the user picks, and START writes it.
   function ctSyncSettings() {
     var tl = setRow("test_level");

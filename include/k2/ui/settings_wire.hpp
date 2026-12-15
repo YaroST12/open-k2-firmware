@@ -77,9 +77,10 @@ inline constexpr std::array<const char*, kCount> kKeys{
 // The reply's build byte: which optional rows and USB functions this image has. kBuildScreenshot named the Screenshot row; the row
 // went 2026-12-05 (screenshots always allowed), so no image sets it and hosts hide the row.
 // kBuildPdSpec: PD Spec is built in, so Test level offers Deep + Spec (3).
-inline constexpr std::uint8_t kBuildScreenshot = 1 << 0, kBuildNet = 1 << 1, kBuildWebusb = 1 << 2, kBuildPdSpec = 1 << 3;
+inline constexpr std::uint8_t kBuildScreenshot = 1 << 0, kBuildNet = 1 << 1, kBuildWebusb = 1 << 2, kBuildPdSpec = 1 << 3,
+                         kBuildDeepSpec = 1 << 4;   // Test level 3 (Deep + Spec, 2026-12-15): what a web page or tool may offer
 inline constexpr std::uint8_t kBuild = (usbcfg::kNetBuilt ? kBuildNet : 0) |
-                                       (usbcfg::kWebusbBuilt ? kBuildWebusb : 0) | (K2_PDSPEC ? kBuildPdSpec : 0);
+                                       (usbcfg::kWebusbBuilt ? kBuildWebusb : 0) | (K2_PDSPEC ? kBuildPdSpec | kBuildDeepSpec : 0);
 
 constexpr std::uint8_t usb_flags(usbcfg::Setting s) {
     return usbcfg::encode(s)[4];

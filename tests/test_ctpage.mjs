@@ -178,11 +178,16 @@ test("Deep + Spec: a fourth depth on a PD Spec K2, START writes test_level 3, an
     var P = K2Proto, R = P.K2Remote.prototype, F = __fake;
     F.settings = [1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 1, 2, 0, 100, 60, 300, 0];   // test_level Medium, spec_after Off
     F.setLog = [];
-    var reply = function () { var b = [F.settings.length, 8, 1]; F.settings.forEach(function (v) { b.push(v & 255, v >> 8); }); return P.decodeSettings(Uint8Array.from(b)); };
+    F.ctBuild = 8;   // first a PD Spec build from before Deep + Spec (no build bit 16)
+    var reply = function () { var b = [F.settings.length, F.ctBuild, 1]; F.settings.forEach(function (v) { b.push(v & 255, v >> 8); }); return P.decodeSettings(Uint8Array.from(b)); };
     R.settings = async function () { return reply(); };
     R.settingsSet = async function (key, v) { var by = P.settingsSetBytes(key, v); F.setLog.push(key + "=" + v); F.settings[by[1]] = v; return reply(); };
   })()`);
   await page.eval("document.getElementById('connect').click(); document.getElementById('connect').click()");   // reconnect: the settings are read
+  await page.until(`!!document.querySelector('#ctr-depth [data-seg="ctdepth:2"]')`, 10000, "the depth segments");
+  await new Promise(r => setTimeout(r, 1500));
+  assert.equal(await page.eval(`!!document.querySelector('#ctr-depth [data-seg="ctdepth:3"]')`), false, "older firmware: three levels only");
+  await page.eval("__fake.ctBuild = 24; document.getElementById('connect').click(); document.getElementById('connect').click()");
   await page.until(`!!document.querySelector('#ctr-depth [data-seg="ctdepth:3"]')`, 10000, "the Deep + Spec depth");
   assert.equal(await page.eval(`document.getElementById("ctr-spec")`), null, "no Then PD Spec checkbox");
   if (await page.eval(`!${$("ctr-setup")}.hidden`) === false) await page.eval(`${$("ctr-again")}.click()`);

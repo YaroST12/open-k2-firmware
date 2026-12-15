@@ -143,6 +143,7 @@ static void test_each_row_writes_through_the_page_path_and_persists() {
     // Deep + Spec (Test level 3, user 2026-12-15) replaces Then PD Spec: the old row is never present, a write is refused; the level
     // writes both stored fields, so leaving Deep + Spec clears the bit and a later Deep is plain Deep
     CHECK_EQ(setwire::present(Id::SpecAfter), false);
+    CHECK_EQ(setwire::kBuild & setwire::kBuildDeepSpec, setwire::kBuildDeepSpec);   // the reply tells tools the image takes Test level 3
     CHECK_EQ(int(put(ui, Id::SpecAfter, 1)), int(settings::WriteErr::BadArg));
     CHECK_EQ(int(put(ui, Id::TestLevel, 3)), int(settings::WriteErr::Ok));
     CHECK_EQ(int(reloaded().ct_level), 2); CHECK_EQ(reloaded().spec_after, true);
