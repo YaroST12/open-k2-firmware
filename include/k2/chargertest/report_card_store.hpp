@@ -136,6 +136,8 @@ public:
     bool ident_of(std::uint16_t card_no, std::span<std::uint8_t, kSideIdent> out) const;
     // The same of its PD Spec section (a version 4 section's); false for none or an older section.
     bool spec_prov(std::uint16_t card_no, std::span<std::uint8_t, kSideProv> out) const;
+    // The PD Spec section's sweep marks per APDO position (specsec::rec::sweep_bits); false when the card has no section.
+    bool spec_sweep(std::uint16_t card_no, std::uint16_t& pass, std::uint16_t& fail) const;
     bool staged() const;   // also true while a stepped merge is under way
     // The staged card into the database, then the run file goes. Ok when there was none.
     Err merge();

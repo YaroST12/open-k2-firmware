@@ -1028,18 +1028,34 @@ static void test_the_scp_sweep_is_a_mark_on_the_scp_label() {
         }
     }
 }
-// The QC3 deep sweep (Deep, part C): data only, no chip and no label mark yet; the level chips are the fixed rows alone.
-static void test_the_qc3_sweep_has_no_chip() {
-    std::vector<ct::Step> s;
-    for (unsigned mv : {5000u, 9000u, 12000u, 9000u}) s.push_back(step(A::Qc3, mv, V::Pass));
-    ct::Step w = step(A::Qc3, 3600, V::Fail, 0, 12000u << 16 | 3600u);
-    w.detail = ct::kDetailSweep;
-    s.push_back(w);
-    s.push_back(step(A::Qc3, 5000, V::Pass));
-    rl::Layout l; rl::build(l, s);
-    const size_t r = row_of(l, "QC3");
-    CHECK_STR(chips(l, r).c_str(), "5V 9V 12V");
-    CHECK_EQ(l.rows[r].label_sweep, false);
+// The QC3 and UFCS deep sweeps (Deep, part C) follow the SCP rule (the CT grid line rule, QA 2026-12-15 on a NOVOO card): no chip, the
+// label wears the "S" mark in the sweep's tone; a skipped sweep leaves none. The level chips are the fixed rows alone.
+static void test_the_qc3_and_ufcs_sweeps_mark_their_label() {
+    for (const A a : {A::Qc3, A::Ufcs})
+        for (const V v : {V::Pass, V::Fail, V::Skip}) {
+            std::vector<ct::Step> s;
+            for (unsigned mv : {5000u, 9000u, 12000u, 9000u}) s.push_back(step(a, mv, V::Pass));
+            ct::Step w = step(a, 3600, v, 0, 12000u << 16 | 3600u, v == V::Skip ? ct::Reason::Request : ct::Reason::None);
+            w.detail = ct::kDetailSweep;
+            s.push_back(w);
+            s.push_back(step(a, 5000, V::Pass));
+            rl::Layout l; rl::build(l, s);
+            const size_t r = row_of(l, a == A::Qc3 ? "QC3" : "UFCS");
+            if (a == A::Qc3) CHECK_STR(chips(l, r).c_str(), "5V 9V 12V");
+            CHECK_EQ(l.rows[r].label_sweep, v != V::Skip);
+            if (v != V::Skip) CHECK_EQ(int(l.rows[r].label_tone), int(v == V::Pass ? rl::Tone::Pass : rl::Tone::Fail));
+            static rl::CompactGrid g;
+            std::array<rl::CompactLine, rl::kMaxLines> ln{};
+            rl::build_compact(g, rl::kGridMetrics, ln, s);
+            bool seen = false;
+            for (size_t k = 0; k < g.row_count; ++k) {
+                if (g.rows[k].kind != rl::CompactKind::Legacy || g.rows[k].algo != uint8_t(a)) continue;
+                rl::RowTokens rt; rl::row_tokens(g, k, s, {}, rt);
+                CHECK_EQ(rt.label_sweep, v != V::Skip);
+                seen = true;
+            }
+            CHECK_EQ(seen, true);
+        }
 }
 static void test_a_legacy_chip_with_a_pass_and_a_fail_is_amber() {
     std::vector<ct::Step> s;
@@ -2611,7 +2627,7 @@ int main() {
     test_a_range_with_nothing_passed_stays_red_and_all_skipped_grey();
     test_a_legacy_chip_with_a_pass_and_a_fail_is_amber();
     test_the_scp_sweep_is_a_mark_on_the_scp_label();
-    test_the_qc3_sweep_has_no_chip();
+    test_the_qc3_and_ufcs_sweeps_mark_their_label();
     test_reach_says_what_the_source_delivered();
     test_reach_footer_says_needs_load_not_not_run();
     test_range_footer_counts_follow_the_reach();

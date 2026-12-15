@@ -65,6 +65,8 @@ Err spec_card(Card& seed, bool& wrote);
 Err spec_section(std::uint16_t card_no, SpecFill fill, void* ctx);
 Err trim_step(std::uint16_t keep);
 bool has_spec(std::uint16_t card_no);
+// Store::spec_sweep: the section's sweep marks per APDO position; false without a section or while the arena is held.
+bool spec_sweep(std::uint16_t card_no, std::uint16_t& pass, std::uint16_t& fail);
 bool each_row(RowVisit v, void* ctx);   // Store::each_row; false when the scratch arena is held (nothing visited)
 // The card whose section was stored last (Store::last_spec; 0 = no card has one). False: the scratch arena is held, ask again later.
 bool last_spec(std::uint16_t& card_no);

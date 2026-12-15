@@ -534,11 +534,12 @@ unsigned tone_rank(Tone t) {
 }
 // The VOOC family's units (one shared detection) as OEM level rows (OemNotes::vooc_watts, oem_watts.hpp).
 bool is_vooc(A a) { return a == A::Vooc || a == A::SuperVooc || a == A::SuperVooc65; }
-// The SCP row's label mark (user 2026-12-08, Q5' b): the SCP deep sweep has no chip; once it ran (not skipped) the unit label wears
-// the "S" mark in the sweep's tone, by range_row's rule for a sweep part (a fail is a fail; a pass that deviates or folds a caution).
-bool scp_sweep_mark(std::span<const ct::Step> s, const ctsweep::View& v, Tone& out) {
+// A legacy row's label mark (user 2026-12-08, Q5' b; the CT grid line rule): the SCP, QC3 and UFCS deep sweeps have no chip; once
+// unit a's sweep ran (not skipped) its label wears the "S" mark in the sweep's tone, by range_row's rule for a sweep part (a fail is a
+// fail; a pass that deviates or folds a caution).
+bool fc_sweep_mark(std::span<const ct::Step> s, const ctsweep::View& v, A a, Tone& out) {
     for (const auto& y : s) {
-        if (!ct::is_scp_sweep(y) || y.verdict == ct::Verdict::Skip) continue;
+        if (y.algorithm != a || !ct::is_fc_sweep(y) || y.verdict == ct::Verdict::Skip) continue;
         Tally w;
         if (y.verdict == ct::Verdict::Pass && caution(y, v)) ++w.capped;
         else count(w, y);
@@ -1018,7 +1019,7 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
                 continue;
             }
             b.begin(CompactKind::Legacy, display_name(a), Tone::Dim, a);
-            if (a == A::Scp && b.lrow) b.lrow->label_sweep = scp_sweep_mark(steps, sweep, b.lrow->label_tone);
+            if (b.lrow) b.lrow->label_sweep = fc_sweep_mark(steps, sweep, a, b.lrow->label_tone);
             TokenBuf tb = b.buf();
             legacy_row(tb, steps, a);
             if (b.open_tok_count() == 0 && is_skipped_only(steps, a)) {
@@ -1151,7 +1152,7 @@ void row_tokens(const CompactGrid& g, size_t row, std::span<const ct::Step> step
     case CompactKind::Word: tb.word(row_word(static_cast<A>(cr.algo)), Tone::Dim); break;
     case CompactKind::Legacy:
         legacy_row(tb, steps, static_cast<A>(cr.algo));
-        if (static_cast<A>(cr.algo) == A::Scp) out.label_sweep = scp_sweep_mark(steps, sweep, out.label_tone);
+        out.label_sweep = fc_sweep_mark(steps, sweep, static_cast<A>(cr.algo), out.label_tone);
         break;
     case CompactKind::Levels: levels_row(tb, steps, static_cast<A>(cr.algo), cr.mv, cr.first, cr.count); break;
     case CompactKind::Fact:

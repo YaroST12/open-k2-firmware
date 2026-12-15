@@ -2156,6 +2156,52 @@ static void test_scp_sweep_results_scene() {
     for (int k = 0; k < 5; ++k) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
     dump_screen("scp_steps_sweep");
 }
+static void ufcs_caps_fixture(std::initializer_list<ufcs::Cap> modes);
+static ufcs::Cap ufcs_mode_cap(uint8_t pos, int lo_mv, int hi_mv, int lo_ma, int hi_ma);
+// K2_DUMP: a Deep QC3 + UFCS run with their sweeps (QA 2026-12-15): the QC3 and UFCS labels wear the sweep's "+S" on Results, as
+// the SCP label does.
+static void test_qc3_ufcs_sweep_results_scene() {
+    ufcs_caps_fixture({ufcs_mode_cap(1, 5000, 11000, 1000, 3000)});
+    stub_cards_reset();
+    constexpr uint8_t units[] = {uint8_t(ct::Unit::Qc3), uint8_t(ct::Unit::Ufcs)};
+    Ui ui; ui.init(0); ui.set_rotation(0, 900); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
+    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
+    CHECK_EQ(ui.charger_test_set_units(units), true);
+    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t t = 1500;
+    for (; t <= 1800000 && ui.charger_test_busy(); t += 100) {
+        const auto& r = ui.charger_test_results();
+        const ctsweep::Live live = r.sweep_live();
+        if (live.active && live.set_mv) g_stub.pm.vbus_mv = live.set_mv + 30;
+        else if (!r.steps().empty() && r.index() < r.steps().size() && r.steps()[r.index()].mv &&
+                 (r.state() == ct::State::Requesting || r.state() == ct::State::Holding))
+            g_stub.pm.vbus_mv = r.steps()[r.index()].mv;
+        else g_stub.pm.vbus_mv = 5000;
+        ui.tick(t);
+    }
+    const auto calm = [&] { for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100); };
+    ui.tick(t += 200); calm();
+    CHECK_EQ(ui.charger_test_stage(), 6);
+    unsigned ran = 0;
+    for (const auto& s : ui.charger_test_results().steps()) ran += (ct::is_qc3_sweep(s) || ct::is_ufcs_sweep(s)) && s.verdict != ct::Verdict::Skip;
+    std::printf("[qc3-ufcs] sweeps that ran: %u\n", ran);
+    CHECK_EQ(ran, 2u);
+    top(ui, t); calm();
+    dump_screen("qc3_ufcs_results");
+    unsigned ok_label = 0;   // the "+S" in the sweeps' pass ink, in the label strip (rotation 0: right of the rail)
+    for (int y = 55; y < LCD_HEIGHT; ++y) for (int x = 16; x < 16 + kit::kResultLabelW; ++x) ok_label += PANEL[y * LCD_WIDTH + x] == kOk;   // under the counters / card head
+    CHECK_EQ(ok_label > 0, true);
+    // the saved card shows the same marks (Tools > Charger library, the run's card open; card 22 on the K2 lacked the QC3 one)
+    ui.push_menu(Menu::Cards, t += 100); ui.tick(t += 100); calm();
+    press(ui, Button::Ok, t); ui.tick(t += 100); calm();
+    dump_screen("qc3_ufcs_card");
+    for (int k = 0; k < 4; ++k) { press(ui, Button::Plus, t); ui.tick(t += 100); calm(); }
+    dump_screen("qc3_ufcs_card_down");
+    ok_label = 0;
+    for (int y = 55; y < LCD_HEIGHT; ++y) for (int x = 16; x < 16 + kit::kResultLabelW; ++x) ok_label += PANEL[y * LCD_WIDTH + x] == kOk;   // under the counters / card head
+    CHECK_EQ(ok_label > 0, true);
+    stub_cards_reset();
+}
 // The y of the first list row's top on a family Steps page: the grid header sits above it. The cursor is on the first row, so the focus
 // bar (x 0..2) starts 1 px under that row's top hairline.
 static int family_list_top() {
@@ -2341,6 +2387,49 @@ static void test_deep_spec_plans_no_pd_sweep() {
         CHECK_EQ(ui.pd_spec().active(), false);
         CHECK_EQ(ui.pd_spec().status(t).chained, PdSpecSession::kChainSkipped << 1);
     }
+}
+// Deep + Spec: Results and the card read the range chips' sweep marks from one source, the card's PD Spec section (QA 2026-12-15: the
+// card showed "PPS+S", Last results did not). Results read it again on entry: the chained PD Spec stores it after Results first show.
+static void test_deep_spec_results_mark_ranges_like_the_card() {
+    fixture(); stub_cards_reset();
+    const unsigned fixed_mv[] = {5000, 9000, 12000, 15000};
+    g_stub.caps.num_pdos = 5;   // the PPS APDO at position 5: column 4 of the golden PD Spec record, which passed its sweep checks
+    for (unsigned i = 0; i < 4; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(((fixed_mv[i] / 50) << 10) | 300);
+    g_stub.caps.pdos[4] = pd::decode_pdo(0xc0000000 | (110u << 17) | (33u << 8) | 100);
+    Ui ui; open(ui);
+    CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+    CHECK_EQ(ui.charger_test_set_level(ct::kPickDeepSpec), true);
+    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t t = 1500;
+    for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+    const uint16_t card = ui.charger_test_view().card_no;
+    CHECK_EQ(card != 0, true);
+    CHECK_EQ(ui.charger_test_spec_sweep().any(), false);   // no section yet
+    for (int i = 0; i < 100 && !ui.pd_spec().active(); i++) ui.tick(t += 100);
+    for (int i = 0; i < 6000 && ui.pd_spec().active(); i++) ui.tick(t += 200);
+    for (int i = 0; i < 10; i++) ui.tick(t += 100);
+    // the section as PD Spec stores it on the run's card (the golden v7 record: PPS column 4 and EPR AVS column 8 pass)
+    std::vector<uint8_t> w;
+    if (std::FILE* f = std::fopen("tests/fixtures/pdspec/tool_v7_gold.hex", "r")) {
+        for (unsigned b = 0; std::fscanf(f, "%2x", &b) == 1;) w.push_back(uint8_t(b));
+        std::fclose(f);
+    }
+    report_card::Card seed;
+    CHECK_EQ(report_card::hw::get(card, seed), true);
+    CHECK_EQ(int(report_card::hw::put_spec(seed, w)), int(report_card::Err::Ok));
+    uint16_t pass = 0, fail = 0;
+    CHECK_EQ(report_card::hw::spec_sweep(card, pass, fail), true);
+    CHECK_EQ(unsigned(pass), (1u << 5) | (1u << 9));
+    CHECK_EQ(unsigned(fail), 0u);
+    for (int i = 0; i < 6 && ui.menu_depth(); i++) { press(ui, Button::Back, t); settle(ui, t); }
+    ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), t);
+    settle(ui, t);
+    if (ui.charger_test_stage() != 6) { top(ui, t); move(ui, 5, t); press(ui, Button::Ok, t); settle(ui, t); }   // Tests > "Last results"
+    CHECK_EQ(ui.charger_test_stage(), 6);
+    CHECK_EQ(ui.charger_test_spec_sweep().pass, pass);   // the card's marks (CardsPage::load_cur reads the same hw::spec_sweep)
+    CHECK_EQ(ui.charger_test_spec_sweep().fail, fail);
+    dump_screen("ct_deep_spec_last_results");   // K2_DUMP render: "PPS+S"
+    stub_cards_reset();
 }
 // The Deep-only checks reach the journal's meta record, the switching one too (it ends after the last phase marker).
 static void test_deep_checks_reach_the_journal_meta() {
@@ -8789,6 +8878,8 @@ int main() {
     test_view_carries_the_wait_and_the_run();
     test_then_pd_spec_chains_after_a_complete_deep_run();
     test_deep_spec_plans_no_pd_sweep();
+    test_deep_spec_results_mark_ranges_like_the_card();
+    test_qc3_ufcs_sweep_results_scene();
     test_deep_checks_reach_the_journal_meta();
     test_chained_spec_borrows_the_sweep_buffer_safely();
     test_waiting_plus_minus_do_nothing();

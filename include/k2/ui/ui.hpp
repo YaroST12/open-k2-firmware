@@ -411,6 +411,10 @@ public:
     const kit::LadderModel *charger_test_ladder() const {
         return page_ == Page::ChargerTest && !depth_ ? &static_cast<const ChargerTestPage *>(pages_.at(0))->ladder_model() : nullptr;
     }
+    // The range chips' sweep marks Results shows (a Deep + Spec run: from the card's PD Spec section); none off the page.
+    result_layout::SpecSweep charger_test_spec_sweep() const {
+        return page_ == Page::ChargerTest && !depth_ ? static_cast<const ChargerTestPage *>(pages_.at(0))->spec_sweep() : result_layout::SpecSweep{};
+    }
     const charger_test::Runner& charger_test_results() const { return charger_test_.results(); }
     // The draft selection on the wire (Cmd::ChargerTest schema 2): the algorithm mask, with bit 31 = the PPS deep
     // sweep on, bit 30 = the AVS deep sweep on, bits 28..29 = the level and bit 27 = the SCP deep sweep on (Options fields,
