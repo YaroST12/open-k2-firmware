@@ -325,6 +325,7 @@ charger_test::Input ChargerTestSession::input(uint32_t now) const {
     in.fc_ident = static_cast<uint8_t>(fs.ident);
     in.fc_adapter_mv = fs.adapter_mv; in.fc_held = fs.held;
     { const auto d = fastcharge::dcp_lines(); in.lines = d == fastcharge::DcpCheck::Open ? ct::Lines::Open : d == fastcharge::DcpCheck::Shorted ? ct::Lines::Short : ct::Lines::Unknown; }
+    if constexpr (ct::kDividerCheck) in.divider = runner_.level() == ct::Level::Deep ? ct::divider_of(fastcharge::lines()) : ct::Divider::Unknown;
     in.pd_quiet_ms = fusb302::pd_quiet_ms();
     in.caps_rx = fusb302::caps_count(); in.cable_quiet = survey::sop_quiet(); in.cable_read = cable_read();
     in.probe_done = fusb302::probe_status().state != pd::ProbeState::Running;
@@ -739,6 +740,10 @@ void ChargerTestSession::note_transition(const ct::Step& s) {
 void ChargerTestSession::phase(ct::Phase p, size_t index) {
     runev::emit(runev::Code::Phase, ctx_.now, static_cast<uint8_t>(p), ev8(index));
     if (!journal_active_) return;
+    if (runner_.evidence().deep != arm_meta_.deep) {   // a Deep-only check landed: the meta record carries it (one write per change)
+        arm_meta_.deep = runner_.evidence().deep;
+        charger_journal::hw::meta(arm_meta_);
+    }
     // Written BEFORE the request / handover: the marker is what a power loss inside the exchange is told by, so it is the one
     // journal write a row makes ahead of its own protocol exchange: one small record, never a drain. The marker names the row by
     // its place in the section files, which the Runner has already waited for (journal_ready()) before an above-5 V request.

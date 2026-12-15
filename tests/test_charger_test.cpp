@@ -2108,6 +2108,24 @@ static size_t lines_open_rows(const ct::Runner& r) {
     for (const auto& s : r.steps()) n += s.verdict == ct::Verdict::Skip && s.reason == ct::Reason::LinesOpen;
     return n;
 }
+// The divider signature (Deep only): the passive reading at vSafe5V with nothing on the lines lands in the evidence once; Light and Medium
+// read none. A handshake or a PD verdict is never a divider reading.
+static void test_divider_signature_is_deep_only() {
+    for (const auto l : {ct::Level::Light, ct::Level::Medium, ct::Level::Deep}) {
+        Fake f; f.in.divider = ct::Divider::Apple24;
+        ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed)}, l), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+        CHECK_EQ(int(r.evidence().deep.divider), int(l == ct::Level::Deep && ct::kDividerCheck ? ct::Divider::Apple24 : ct::Divider::Unknown));
+    }
+    using P = fastcharge::Protocol;
+    CHECK_EQ(int(ct::divider_of(P::Apple21)), int(ct::Divider::Apple21));
+    CHECK_EQ(int(ct::divider_of(P::Sam20)), int(ct::Divider::Samsung2A));
+    CHECK_EQ(int(ct::divider_of(P::Dcp5V)), int(ct::Divider::Short));
+    CHECK_EQ(int(ct::divider_of(P::NoQuick)), int(ct::Divider::None));
+    for (const auto p : {P::Pending, P::NoInput, P::Qc2_9V, P::Qc3, P::Scp, P::Pd, P::PdLikely, P::Svooc})
+        CHECK_EQ(int(ct::divider_of(p)), int(ct::Divider::Unknown));
+}
 static void test_open_lines_give_one_cause_after_one_attempt() {
     Fake f; f.caps = {}; f.silent_legacy = true; f.in.lines = ct::Lines::Open;
     ct::Runner r(f);
@@ -10059,6 +10077,7 @@ static void test_pd_plan_order_matches_grid_display_pps_before_spr_avs() {
     }
 }
 int main() {
+    test_divider_signature_is_deep_only();
     test_pd_plan_order_matches_grid_display_pps_before_spr_avs();
     test_cable_gated_list_is_asked_at_every_pd_attach(); test_cable_gated_list_not_asked_without_a_read();
     test_cable_gated_list_on_the_oneplus_lists(); test_cable_gated_read_after_the_contract_is_not_asked();

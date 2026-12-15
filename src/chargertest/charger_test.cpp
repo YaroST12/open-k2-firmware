@@ -3252,6 +3252,10 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
     in.epr_proof = epr_proof_;
     if (in.pd.xiaomi_svid) xiaomi_seen_ = true;
     if (in.lines != Lines::Unknown) evidence_.dpdm = in.lines;   // the check lands on its own, often after the first D+/D- unit
+    // The divider signature (Deep only): the first reading with nothing on the lines (no trigger, lines released) at vSafe5V.
+    if (kDividerCheck && opts_.level == Level::Deep && evidence_.deep.divider == Divider::Unknown && in.divider != Divider::Unknown &&
+        in.fc_state == fc::State::Idle && in.lines_free && in.vbus_mv >= pd::kVSafe5MinMv && in.vbus_mv <= pd::kVSafe5MaxMv)
+        evidence_.deep.divider = in.divider;
     if (in.pd.oppo_svid) evidence_.seen |= SeenOppoSvid;   // latched: a Hard Reset in the run clears the sink's own flag
     if (link_resets(in.pd) != hr_count_) { hr_count_ = link_resets(in.pd); xiaomi_reset_ = xiaomi_seen_; }
     if (in.pd.xiaomi_authed) xiaomi_reset_ = false;   // the chain ran again: the list is the real one

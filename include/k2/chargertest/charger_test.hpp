@@ -12,6 +12,7 @@
 #include "k2/core/build_config.h"
 #include "k2/core/math_opt.hpp"
 #include "k2/chargertest/sweep.hpp"
+#include "k2/fastcharge/fastcharge_classify.hpp"
 #include "k2/fastcharge/fc_engine.hpp"
 #include "k2/pdspec/prog_judge.hpp"
 #include "k2/pd/caps_ask.hpp"
@@ -45,6 +46,28 @@ constexpr fc::Fail silent_code(Group g) {
 }
 // What the DCP check (fastcharge::dcp_lines) found on D+/D-. The wire value of Evidence::dpdm; Unknown = not checked or not readable.
 enum class Lines : uint8_t { Unknown, Open, Short };
+// The Deep-only checks (ROADMAP "Deep Charger Test and PD Spec: one sweep, two readers", part C): results kept as data (Evidence::deep,
+// the journal's meta record), no Results rows yet. Each has its own build switch, so one can go when flash runs out.
+#ifndef K2_CT_DIVIDER
+#define K2_CT_DIVIDER 1
+#endif
+inline constexpr bool kDividerCheck = K2_CT_DIVIDER != 0;
+// The 5 V D+/D- divider signature: what the pair holds with the K2 alone on the source at 5 V, from the passive classifier
+// (fastcharge::lines()). The K2 drives nothing for it. Unknown = not read; None = read, no divider.
+enum class Divider : uint8_t { Unknown, None, Apple10, Apple21, Apple24, Samsung2A, Short };
+inline constexpr uint8_t kDividerMax = uint8_t(Divider::Short);
+constexpr Divider divider_of(fastcharge::Protocol p) {
+    using P = fastcharge::Protocol;
+    switch (p) {
+        case P::NoQuick: case P::UsbData: return Divider::None;
+        case P::Apple10: return Divider::Apple10;
+        case P::Apple21: return Divider::Apple21;
+        case P::Apple24: return Divider::Apple24;
+        case P::Sam20: return Divider::Samsung2A;
+        case P::Dcp5V: return Divider::Short;
+        default: return Divider::Unknown;   // a handshake, a PD verdict or no window yet: not a divider reading
+    }
+}
 static_assert(unsigned(Algorithm::Count) < 32);
 inline constexpr uint32_t kAllAlgorithms = (1u << unsigned(Algorithm::Count)) - 1;
 inline constexpr size_t kMaxSteps = pd::kMaxPdos * 6 + 46;   // 40 + six Class B rows (Qc2ClassB 1, Qc3ClassB 3 since 2026-12-08: 2 spare); the journal's one-block section assert caps this
@@ -493,6 +516,7 @@ struct Input {
     // start check, svooc_trig::lines_free()). False for 500 ms after a legacy session's release (the engine's 0 V discharge).
     bool lines_free = true;
     Lines lines = Lines::Unknown;   // fastcharge::dcp_lines(): the verdict of the once-per-attach DCP check (kept until VBUS drops)
+    Divider divider = Divider::Unknown;   // divider_of(fastcharge::lines()): the pair as the passive classifier reads it now
 };
 // The runner waits for the source probe at most this long, so a charger that ignores it costs the run under 1 s.
 inline constexpr uint32_t kProbeMaxMs = 1000;
@@ -541,6 +565,12 @@ enum SeenFlag : uint8_t { SeenOppoSvid = 1 };
 enum TimingFlag : uint8_t { PsRdyOutOfBand = 1, PsRdyInferred = 2, PsRdyLate = 4 };
 inline constexpr uint32_t kPsRdyMaxSprMs = 550, kPsRdyMaxEprMs = 1020;
 constexpr bool ps_rdy_late(uint32_t accept_to_ps_rdy_ms, bool epr) { return accept_to_ps_rdy_ms > (epr ? kPsRdyMaxEprMs : kPsRdyMaxSprMs); }
+struct DeepChecks {
+    Divider divider = Divider::Unknown;
+    uint8_t switching = 0;   // reserved: PD -> legacy -> PD
+    uint8_t cable = 0;       // reserved: the cable identity reads
+    constexpr bool operator==(const DeepChecks&) const = default;
+};
 struct Evidence {
     uint32_t selected = 0, session = 0;
     uint16_t monitor_mv = 0, cable_mv = 20000, cable_ma = 3000, raw_header = 0;
@@ -578,6 +608,7 @@ struct Evidence {
     bool epr_list = false;   // the EPR list was heard (EPR caps or the informational list): PD3.1 in the headline; not journaled
     // The cable-gated list asks (Env::ask_caps) that ended unanswered or refused, one per attach at most; not journaled, not on the card.
     uint8_t caps_ask_miss = 0;
+    DeepChecks deep{};   // the Deep-only checks (journal meta p[22] bits 1..7, p[23]); not on the card yet
 };
 // The Results headline's PD version from what the run saw (the charger page's rule: pd_version::derive over the same proofs).
 inline pd_version::Version run_version(const Evidence& e) {

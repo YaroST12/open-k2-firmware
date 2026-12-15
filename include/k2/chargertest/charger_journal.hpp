@@ -124,6 +124,7 @@ struct RunMeta {
     charger_test::Level level = charger_test::Level::Medium;   // the run's level (meta byte p[1] bits 3..4; older journals read 0 = Medium)
     ctsweep::Depth sweep_depth = ctsweep::Depth::Step100;      // retired 2026-12-15: the old deep sweeps' step (p[1] bits 5..6); new runs write 0
     bool spec_chain = false;  // Deep + Spec: the run hands the charger to PD Spec when it completes (p[22] bit 0; older journals read 0)
+    charger_test::DeepChecks deep{};   // the Deep-only checks so far (p[22] bits 1..3 divider, 4..7 switching, p[23] cable; older read 0)
     std::uint8_t cable_kind = 0;
     std::uint16_t cable_seq = 0;
     // What the Ra guard read when an identity was started: 0 = not judged (no identity, or a journal written before this
