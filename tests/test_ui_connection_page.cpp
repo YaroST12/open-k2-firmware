@@ -5534,7 +5534,63 @@ static void test_contract_row_worst_case_fits() {
     g_stub.caps = {}; g_stub.contract = {};
 }
 
+// The contract section shows the K2's own held contract (the K2 is the sink, nothing inline) and an inline device's request:
+// the offer's badge and "Neg 15W" beside "Act", never "no PD" (QA 2026-12-15: a Baseus 140W with the K2 holding PDO 1 read
+// "no PD -> 5V 0A").
+static void test_contract_section_k2_sink_and_inline() {
+    int head_none = 0;
+    for (int scene = 0; scene < 3; scene++) {   // 0: no contract, 1: the K2's own 5V 3A, 2: an inline device's 9V 3A
+        Ui &ui = fresh_ui();
+        uint32_t t = 50000;
+        if (scene == 2) make_inline(ui, t);
+        g_stub.self_powered = scene != 2;
+        g_stub.pm_online = true;
+        g_stub.pd_seen_attach = true;
+        g_stub.caps = {};
+        g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 2;
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
+        g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+        g_stub.sink = {};
+        g_stub.contract = {};
+        if (scene == 1) {
+            g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.held = true; g_stub.sink.auto_hold = true;
+            g_stub.sink.pos = 1; g_stub.sink.mv = 5000; g_stub.sink.ma = 3000;
+        }
+        if (scene == 2) {
+            g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 2;
+            g_stub.contract.mv = 9000; g_stub.contract.op_ma = g_stub.contract.max_ma = 3000;
+        }
+        g_stub.pm.vbus_mv = scene == 2 ? 9000 : 5000;
+        g_stub.pm.current_ma = scene == 2 ? 1500 : 0;
+        g_stub.pm.power_mw = scene == 2 ? 13500 : 0;
+        t += 1000;
+        for (int i = 0; i < 12; i++) ui.tick(t += 100);
+        ui.open_place(bench::Place::Charger, t += 100);
+        settle(ui, t);
+        CHECK_EQ(cp(ui).overview_mode(), true);
+        const int y = sec_y(3), x0 = kOppRailThickness;
+        const int badge = count_px(y + kit::kSecHeadH, y + kit::kSecHeadH + kit::kSecRowH, x0 + 8, x0 + 8 + kit::kBadgeW,
+                                   kit::kKindFill[1]);
+        int head = 0;   // ink in the heading's chip lane: the Neg and Act chips
+        for (int yy = y; yy < y + kit::kSecHeadH; yy++)
+            for (int x = x0 + 60; x < x0 + 208; x++) head += g_panel[yy * LCD_WIDTH + x] != kBg;
+        char nm[48];
+        std::snprintf(nm, sizeof nm, "k2_link_contract_scene%d", scene);
+        dump_panel(nm);
+        if (scene == 0) {
+            CHECK_EQ(badge, 0);   // "no PD -> 5.00V 0.00A"
+            head_none = head;
+        } else {
+            CHECK(badge > kit::kBadgeW * kit::kBadgeH / 2);   // the PD badge of the contract's offer
+            CHECK(head > head_none + 50);                     // "Neg 15W" / "Neg 27W" beside "Act"
+        }
+    }
+    g_stub.sink = {}; g_stub.contract = {}; g_stub.caps = {}; g_stub.self_powered = false;
+}
+
 int main() {
+    test_contract_section_k2_sink_and_inline();
     test_contract_row_worst_case_fits();
     test_replug_hint_on_the_sink_slice();
     test_emarker_reboot_alert();

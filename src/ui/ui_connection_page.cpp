@@ -2828,21 +2828,26 @@ void sec_sink(Section &s, SecOut &o, const void *p) {
     const TabData &d = *static_cast<const LinkSec *>(p)->d;
     const MatchResult &r = *d.r;
     const pd::Contract &ct = fusb302::contract();
+    const pd::SinkStatus &sk = fusb302::sink_status();
     s.name = K2_P("CONTRACT");
     const bool reading = d.live_vbus_mv >= 1000 && d.ibus_ma >= 0;
-    const bool have = r.request_seen || (ct.valid && ct.mv > 0);
+    // The K2's own contract when it is the sink (no device's request seen): its trigger's or its own PDO 1 hold (QA
+    // 2026-12-15: a held 5V 3A read "no PD").
+    const bool own = !r.request_seen && (sk.state == pd::SinkState::Ready || sk.held) && sk.pos >= 1 && sk.mv > 0;
+    const bool have = r.request_seen || own || (ct.valid && ct.mv > 0);
     SecRow row;
     if (have) {
-        const uint32_t mv = r.want_mv ? r.want_mv : ct.mv;
-        const uint32_t ma = r.want_ma ? r.want_ma : ct.op_ma ? ct.op_ma : ct.max_ma;
+        const uint32_t mv = r.want_mv ? r.want_mv : own ? sk.mv : ct.mv;
+        const uint32_t ma = r.want_ma ? r.want_ma : own ? sk.ma : ct.op_ma ? ct.op_ma : ct.max_ma;
+        const uint8_t pos = own ? sk.pos : ct.pos;
         const uint32_t mw = r.want_mw ? r.want_mw : round::mv_ma_to_mw(mv, ma);
         const pd::SourceCaps &caps = *d.caps;
         const std::size_t np = std::min<std::size_t>(caps.num_pdos, caps.pdos.size());
         const std::span<const pd::Pdo> cp(caps.pdos.data(), np);
         offers::StackItem it{request_kind(pd::PdoType::Fixed, mv), 0, uint16_t(ma), uint16_t(mv), mw, true};
-        if (ct.pos > 0 && std::size_t(ct.pos) <= np) {
-            const pd::Pdo &x = cp[std::size_t(ct.pos - 1)];
-            it = {offers::stack_kind(x), uint16_t(1u << (ct.pos - 1)), x.max_ma, x.max_mv, offers::pdo_mw(x), true};
+        if (pos > 0 && std::size_t(pos) <= np) {
+            const pd::Pdo &x = cp[std::size_t(pos - 1)];
+            it = {offers::stack_kind(x), uint16_t(1u << (pos - 1)), x.max_ma, x.max_mv, offers::pdo_mw(x), true};
         }
         static constexpr const char *kKey[4] = {"PD", "PPS", "AVS", "EPR"};
         row.badge = static_cast<SecRow::Badge>(int(it.kind) + 1);
@@ -2922,7 +2927,9 @@ bool ConnectionPage::paint_overview(const MatchResult &r, const pd::SourceCaps &
 
     const int focus = ctx_.ui->ring_view() ? -1 : static_cast<int>(tab_);
     static constexpr kit::SecBuild kBuild[4] = {sec_charger, sec_cable, sec_sink, sec_contract};
-    const bool held = r.request_seen || (fusb302::contract().valid && fusb302::contract().mv > 0);   // a "none" never goes LAST
+    const pd::SinkStatus &sk = fusb302::sink_status();
+    const bool held = r.request_seen || (fusb302::contract().valid && fusb302::contract().mv > 0) ||
+                      ((sk.state == pd::SinkState::Ready || sk.held) && sk.pos >= 1 && sk.mv > 0);   // a "none" never goes LAST
     const bool stale[4] = {d.stale_charger, d.stale_cable, d.stale_sink, held && (d.stale_charger || d.stale_sink)};
     LinkSec x{&d, &facts_, verdict_, none_why_, 1};
     int16_t y = kit::kBodyY;
