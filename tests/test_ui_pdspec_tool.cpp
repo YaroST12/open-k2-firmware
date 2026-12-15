@@ -879,7 +879,7 @@ void test_enriched_running_and_results() {
         run(ui, 300);
         trunc::set_text_hook(nullptr);
         CHECK_EQ(g_text.find("PPS and AVS") != std::string::npos, true);
-        CHECK_EQ(g_text.find("3A max") != std::string::npos, true);
+        CHECK_EQ(g_text.find("A max") == std::string::npos, true);   // no limit word on Running (2026-12-15): nothing is loaded
         settle(ui);
         dump("running_pps", rot);
 

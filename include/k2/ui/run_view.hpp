@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The charger-test Running view's pure part (tests/test_run_view.cpp): the limit the charger announced, the ladder's zoom, the
+// The charger-test Running view's pure part (tests/test_run_view.cpp): the window bar's zoom, the
 // min ... set ... max line and the error, the judged rule, the run strip's layout and the phase word. Values in, text and
 // scales out; the painting is ChargerTestPage::paint_running (layout: run_layout.hpp).
 #pragma once
@@ -11,25 +11,12 @@
 
 namespace k2::runview {
 
-// The limit line: only what the charger itself announced for the level under test. Amps: a PD fixed / PPS / SPR AVS PDO's
-// current, a UFCS mode's, the SCP level's. Watts: an EPR AVS PDO's PDP, a Xiaomi mode's level. None: nothing announced (left blank).
-enum class LimitKind : uint8_t { None, Amps, Watts };
-struct Limit {
-    LimitKind kind = LimitKind::None;
-    uint32_t value = 0;   // mA or W
-};
-Limit limit_of(const charger_test::Step &s);
-void put_limit(StrBufBase &out, Limit l);   // "5A max", "3.25A max", "140W max"; nothing for None
-inline constexpr int kLimitCells = 9;       // "3.25A max", "140W max"
-
 // The error (reading - target): "Δ-12mV" under 1 V, else "Δ+1.98V" (10 mV steps).
 void put_err(StrBufBase &out, int err_mv);
 inline constexpr int kErrCells = 8;         // "Δ-12.34V"
-// A step walk's level at its quantum (the ladder's labels): PPS 20 mV: 2 decimals; AVS 100 mV: 1 on a whole 100 mV level, else 2.
-int target_decimals(int set_mv, unsigned step_mv);
 
-// The ladder's volt scale (kit::Ladder): from lo_mv (bottom) to hi_mv (top). Chosen when a row starts (a walk re-anchors once,
-// walk_fits), never per tick: a rescale repaints the whole ladder.
+// The window bar's volt scale (kit::WindowBar): from lo_mv (left) to hi_mv (right). Chosen when a row starts (a walk re-anchors once,
+// walk_fits), never per tick: a rescale moves every mark of the bar.
 struct Scale {
     int lo_mv = 0, hi_mv = 1;
 };

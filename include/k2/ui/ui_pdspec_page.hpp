@@ -107,7 +107,7 @@ private:
     std::array<uint16_t, 3> tally_{};    // pass, fail, skip
     uint16_t tally_note_ = 0;            // unverified + caps notes
     uint32_t res_secs_ = 0;              // Results: elapsed seconds
-    uint32_t lad_key_ = 0;               // Running: ladder scale key
+    uint32_t lad_key_ = 0;               // Running: the window bar's scale key
     specsec::ClaimSum claim_{};          // count(): the claim over the Caps cells
     uint32_t res_sig_ = 0;               // Results: summary line signature
     uint8_t res_stop_ = 0;               // pdspec::Stop of the result on show
@@ -134,7 +134,7 @@ private:
     kit::ActionCell action_;
     kit::ProgressBar prog_;
     kit::ResultGrid grid_;
-    kit::Ladder ladder_;
+    kit::WindowBar bar_;
 };
 
 }  // namespace k2

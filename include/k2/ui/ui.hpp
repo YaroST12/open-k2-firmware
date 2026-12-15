@@ -403,13 +403,13 @@ public:
     // True when the current page covers the strip (the QR code): its four labels are not drawn (GET_STATE part 3).
     bool strip_hidden() { return current().hides_strip(); }
     [[gnu::noinline]] bool charger_test_busy() const { return charger_test_.busy(); }   // 31 callers: one copy
-    // Host tests: how often Running's ladder took a new scale (0 off the page).
-    unsigned charger_test_ladder_rescales() const {
-        return page_ == Page::ChargerTest && !depth_ ? static_cast<const ChargerTestPage *>(pages_.at(0))->ladder_rescales() : 0;
+    // Host tests: how often Running's window bar took a new scale (0 off the page).
+    unsigned charger_test_bar_rescales() const {
+        return page_ == Page::ChargerTest && !depth_ ? static_cast<const ChargerTestPage *>(pages_.at(0))->bar_rescales() : 0;
     }
-    // Host tests: what Running's ladder shows (nullptr off the page).
-    const kit::LadderModel *charger_test_ladder() const {
-        return page_ == Page::ChargerTest && !depth_ ? &static_cast<const ChargerTestPage *>(pages_.at(0))->ladder_model() : nullptr;
+    // Host tests: what Running's window bar shows (nullptr off the page).
+    const kit::BarModel *charger_test_bar() const {
+        return page_ == Page::ChargerTest && !depth_ ? &static_cast<const ChargerTestPage *>(pages_.at(0))->bar_model() : nullptr;
     }
     const charger_test::Runner& charger_test_results() const { return charger_test_.results(); }
     // The draft selection on the wire (Cmd::ChargerTest schema 2): the algorithm mask, with bit 31 = the PPS deep

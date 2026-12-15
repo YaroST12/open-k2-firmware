@@ -22,39 +22,6 @@ int digits(unsigned v) {
 }
 }  // namespace
 
-Limit limit_of(const ct::Step &s) {
-    if (s.hunt) {
-        const unsigned w = step_label::mi_watts(s);
-        return w ? Limit{LimitKind::Watts, w} : Limit{};
-    }
-    switch (s.group) {
-    case ct::Group::Pd: {
-        if (!s.pdo) return {};
-        const pd::Pdo p = pd::decode_pdo(s.pdo);
-        // An EPR AVS APDO announces its PDP in watts (bits 7:0), an SPR AVS one its current.
-        if (p.type == pd::PdoType::Avs && ((s.pdo >> 28) & 3u) == 1u) return {LimitKind::Watts, round::mw_to_w(p.max_mw)};
-        if (p.type == pd::PdoType::Fixed || p.type == pd::PdoType::Pps || p.type == pd::PdoType::Variable || p.type == pd::PdoType::Avs)
-            return p.max_ma ? Limit{LimitKind::Amps, p.max_ma} : Limit{};
-        return {};
-    }
-    case ct::Group::Ufcs: {
-        const unsigned ma = step_label::ufcs_amps_ma(s);
-        return ma ? Limit{LimitKind::Amps, ma} : Limit{};
-    }
-    case ct::Group::Scp: return s.ma ? Limit{LimitKind::Amps, s.ma} : Limit{};   // the level the charger's capability list gave
-    default: return {};
-    }
-}
-
-void put_limit(StrBufBase &out, Limit l) {
-    if (l.kind == LimitKind::None) return;   // no placeholder for an absent value: the phase line shows only the phase
-    if (l.kind == LimitKind::Amps) pg::put_exact_unit(out, l.value, 'A');
-    else out.put_u32(l.value).put_char('W');
-    out.put(K2_P(" max"));
-}
-
-int target_decimals(int set_mv, unsigned step_mv) { return step_mv < 100 || set_mv % 100 ? 2 : 1; }
-
 void put_err(StrBufBase &out, int err_mv) {
     out.put("\xce\x94");
     if (err_mv > 0) out.put_char('+');

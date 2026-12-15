@@ -780,88 +780,46 @@ struct HeroTail {
 };
 void draw_hero(const Surface &s, Field &digits, HeroTail &tail, const HeroSpec &h, std::string_view value, bool full = false);
 
-// ---- Ladder ------------------------------------------------------------------------------------------------------------
-// The charger test's Running volts axis (run_layout.hpp): a vertical scale zoomed on the step, the pass window as a bracket
-// (kOkT fill, kOk top and bottom rules), the target tick(s) (2 px, each its own ink), the live VBUS as a horizontal needle, and
-// font-12 volt labels left of the scale (a label closer than one text line to the one below it is dropped), and the scale's two ends
-// (lo_mv, hi_mv) labelled at the axis' bottom and top (a mark's label closer than a line to an end label is dropped). It paints in
-// panel pixels (ContentViewport::Pause) on the mapped box, so a 1 px rule keeps its row when a landscape rotation squeezes the
-// content. Rows are repainted only where something moved: a needle move costs its old and new rows of the scale column, a
-// new scale (rescales()) the columns of every row that differ plus the labels that moved (the whole box, label column included,
-// after bind() or invalidate()), under the caller's budget, over several ticks if need be.
-struct LadderGeom {   // native px from the box's left edge; the parts' x and w are from scale_x
-    int16_t label_x, scale_x, axis_x, axis_w, bracket_x, bracket_w, tick_x, tick_w, tick_h, needle_x, needle_w, needle_h;
+// ---- WindowBar ---------------------------------------------------------------------------------------------------------
+// Running's one-line window bar (run_layout.hpp): a horizontal volts scale (lo_mv left .. hi_mv right) zoomed on the step, the
+// pass window as a kOkT band with kOk ends, the target tick(s) (2 px, full height, each its own ink), the live VBUS as a 3 px
+// needle over them. No labels: the Window row above names the bounds. Fills only (stretched in landscape); the whole bar repaints
+// when its model or needle moves, in one budgeted call.
+constexpr int kBarMarks = 6;
+struct BarModel {
+    int lo_mv = 0, hi_mv = 1;       // the scale: left .. right
+    int band_lo = 0, band_hi = -1;  // the pass window; hi < lo = none
+    uint8_t n = 0;                  // marks
+    uint16_t mv[kBarMarks] = {};
+    uint16_t ink[kBarMarks] = {};
 };
-constexpr int kLadderMarks = 6;
-struct LadderModel {
-    int lo_mv = 0, hi_mv = 1;       // the scale: bottom .. top
-    int band_lo = 0, band_hi = -1;  // the bracket; hi < lo = none
-    uint8_t n = 0, dec = 1;         // marks, ascending in mV; the labels' decimals
-    uint16_t mv[kLadderMarks] = {};
-    uint16_t ink[kLadderMarks] = {};
-};
-// The row of mv on an axis h rows tall (0 = top, hi_mv), clamped to it.
-constexpr int ladder_row(int mv, int lo_mv, int hi_mv, int h) {
+// The column of mv on a bar w px wide (clamped to the bar).
+constexpr int bar_col(int mv, int lo_mv, int hi_mv, int w) {
     const int span = hi_mv > lo_mv ? hi_mv - lo_mv : 1;
-    const int v = (mv < lo_mv ? lo_mv : mv > hi_mv ? hi_mv : mv) - lo_mv;
-    const int r = (h - 1) - (v * (h - 1) + span / 2) / span;
-    return r < 0 ? 0 : r > h - 1 ? h - 1 : r;
+    const int x = (mv - lo_mv) * (w - 1) / span;
+    return x < 0 ? 0 : x > w - 1 ? w - 1 : x;
 }
-// The labels' tops on an axis h rows tall, in the marks' order (-1 = dropped: closer than the font's height to the last kept or to
-// an end label).
-void ladder_label_tops(const LadderModel &m, int h, int tick_h, int16_t (&top)[kLadderMarks]);
-// The end labels' tops: hi_mv against the axis' top, lo_mv against its bottom.
-int ladder_end_top(int h, bool top);
-class Ladder {
+class WindowBar {
 public:
-    // The box in logical coordinates of s; everything repaints (labels included).
-    void bind(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, const LadderGeom &g);
-    void set(const LadderModel &m);       // what the scale shows: the rows that changed go dirty; a new scale, all of them
+    static constexpr int16_t kTickW = 2, kNeedleW = 3, kTrackH = 2;
+    void bind(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h);   // the box in logical coordinates; repaints whole
+    void set(const BarModel &m);          // a new scale counts in rescales()
     void needle(int mv, uint16_t ink);    // the live reading, -1 = none
-    int paint(int budget_px);             // the dirty rows, then the labels, within budget_px; returns the pixels painted
-    bool pending() const;
-    void invalidate() { mark_all(); }     // something else painted over the box (a toast's erase): all of it again
+    int paint(int budget_px);             // the whole bar when it changed and budget_px covers it; returns the pixels painted
+    bool pending() const { return sig() != shown_; }
+    void invalidate() { shown_ = 0; }     // something else painted over the box (a toast's erase)
     unsigned rescales() const { return rescales_; }
-    const LadderModel &model() const { return m_; }
+    const BarModel &model() const { return m_; }
 
 private:
-    void sync_size();
-    void mark(int a, int b);
-    void mark_all();
-    // What a row shows is a function of the model and the needle; `shown_` is what the panel holds where no row is dirty, so a
-    // dirty row repaints only the columns whose ink differs between the two (the needle's own columns, a tick's, a rule's).
-    struct View {
-        LadderModel m{};
-        int needle_mv = -1;
-        uint16_t needle_ink = 0;
-    };
-    View view() const { return {m_, needle_mv_, needle_ink_}; }
-    uint32_t row_key(const View &v, int r) const;
-    uint16_t ink_at(const View &v, uint32_t key, int sx) const;
-    void bracket_rows(const LadderModel &m, int &a, int &b) const;
-    void bracket_rows(int &a, int &b) const { bracket_rows(m_, a, b); }
-    int tick_top(const LadderModel &m, int mv) const;
-    int tick_top(int mv) const { return tick_top(m_, mv); }
-    int needle_top(const LadderModel &m, int mv) const;
-    int needle_top() const { return needle_top(m_, needle_mv_); }
+    uint32_t sig() const;
     Surface surf_{};
     int16_t x_ = 0, y_ = 0, w_ = 0, h_ = 0;
-    LadderGeom g_{};
-    LadderModel m_{};
-    Rect nat_{};                    // the mapped box the rows count in
+    BarModel m_{};
     int needle_mv_ = -1;
     uint16_t needle_ink_ = 0;
-    uint32_t dirty_[8] = {};        // native rows still to paint
-    uint32_t blind_[8] = {};        // rows painted since shown_ was taken (a pass the budget cut short): they show a later model
-    View shown_{};                  // what the panel shows on every row that is not dirty (valid when exact_)
-    bool exact_ = false;            // shown_ holds: dirty rows repaint only their changed columns
-    bool relabel_ = false;          // the model moved since the labels were last brought in line (pending until they are)
-    bool full_ = true;              // the label column paints with the rows, the labels after them (bind, a new scale)
-    bool scaled_ = false;           // a scale was set since bind (the next different one counts as a rescale)
-    bool labels_due_ = false;       // the budget refused a label after the rows were down: still pending()
-    static constexpr int kLabels = kLadderMarks + 2;   // the marks', then the bottom and the top end's
-    int16_t lab_top_[kLabels] = {};
-    uint32_t lab_sig_[kLabels] = {};
+    uint32_t shown_ = 0;            // the signature on the panel, 0 = nothing
+    bool scaled_ = false;
     unsigned rescales_ = 0;
 };
 

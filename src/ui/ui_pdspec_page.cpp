@@ -83,16 +83,16 @@ constexpr const char *kChecks[] = {K2_P("Rd presented"), K2_P("VBUS up"), K2_P("
 static_assert(fits_px_p(kSmallAdvPx, kWaitTitle, 196) && all_fit_p(kChecks, kSmallAdvPx, 208 - 28 - 4), "a Waiting line is too wide");
 constexpr int16_t kWaitTitleY = 4, kWaitBarY = 24, kWaitLabelY = 34, kWaitHeroY = 30, kWaitRuleY = 84, kWaitRowY = 86;
 
-// Running: run_layout.hpp ladder + right column (chip, phase/limit, 48 px hero + mV tail, bounds + error, 3 live grid rows).
+// Running: run_layout.hpp rows (Step, Phase, the 48 px hero + mV tail, Window + the window bar, Error) and 3 live grid rows.
 constexpr const char *kFamNames[] = {K2_P("Fixed steps"), K2_P("PPS and AVS"), K2_P("PPS keep-alive"), K2_P("EPR keep-alive"), K2_P("Hard Reset"), K2_P("Detach")};
 static_assert(std::size(kFamNames) == 6, "one name per family");
 static_assert(all_fit_p(kFamNames, kSmallAdvPx, 14 * 8), "a family name is wider than its cell");
 constexpr int16_t kRunNameX = 6, kRunItemX = 122, kRunClockX = 166;
 constexpr int16_t kRunHeroX = 186;   // Waiting's 48 px hero right edge
-constexpr kit::LadderGeom kLadderGeom{runlay::kLadLabelX, runlay::kLadScaleX, runlay::kLadAxisX, runlay::kLadAxisW, runlay::kLadBracketX, runlay::kLadBracketW,
-                                      runlay::kLadTickX, runlay::kLadTickW, runlay::kLadTickH, runlay::kLadNeedleX, runlay::kLadNeedleW, runlay::kLadNeedleH};
-constexpr unsigned kChipBigCells = (runlay::kRightW - 4 * kit::kRunFrame) / kSmallAdvPx;
-constexpr unsigned kChipSmallCells = (runlay::kRightW - 4 * kit::kRunFrame) / kLabelAdv;
+constexpr unsigned kChipBigCells = runlay::kStepBigCells, kChipSmallCells = runlay::kStepSmallCells;
+constexpr const char *kRunKeys[] = {K2_P("Step"), K2_P("Phase"), "VBUS", K2_P("Window"), K2_P("Error")};
+constexpr int16_t kRunKeyY[] = {runlay::kStepY + 3, runlay::kPhaseY + 3, runlay::kHeroY + 2, runlay::kSetY + 3, runlay::kErrY + 3};
+static_assert(all_fit_p(kRunKeys, kLabelAdv, runlay::kKeyCells * kLabelAdv), "a Running key is wider than its column");
 constexpr uint32_t kHeroMs = 250;   // digits at most 4 times a second
 constexpr int kUnbounded = 1 << 30;
 constexpr int32_t kHrMv = 2000, kOffMv = 800;
@@ -101,7 +101,7 @@ struct LiveChip {
     sc::Check check;
     const char *label;
 };
-// Running's bottom-right live check chips (at most 4 chars in kLabelFont per 33 px cell).
+// Running's bottom live check chips (at most 4 chars in kLabelFont per 33 px cell).
 constexpr LiveChip kChipsFixed[8] = {
     {sc::Check::AcceptTime, "Acc"},  {sc::Check::PsRdyTime, "Rdy"}, {sc::Check::SrcStart, "Go"},   {sc::Check::RiseTime, "Ris"},
     {sc::Check::FallTime, "Fal"},    {sc::Check::Overshoot, "Ovs"}, {sc::Check::Accuracy, "Lvl"},  {sc::Check::PsRdyEarly, "Erl"},
@@ -216,7 +216,7 @@ void PdSpecPage::invalidate() {
     action_.invalidate();
     prog_.invalidate();
     grid_.invalidate();
-    ladder_.invalidate();
+    bar_.invalidate();
     foot_.invalidate();
     clock_s_ = 0xFFFFFFFF;
     hero_ms_ = 0;
@@ -645,7 +645,7 @@ ct::PassBand pass_band_of(const sc::Engine::Live &lv) {
     return {static_cast<int>(lv.band_lo), static_cast<int>(lv.band_hi), lv.band_centred};
 }
 
-runview::Scale ladder_scale_of(const sc::Engine::Live &lv, ct::PassBand pb) {
+runview::Scale bar_scale_of(const sc::Engine::Live &lv, ct::PassBand pb) {
     if (lv.target_mv > 0 && pb.hi >= pb.lo) return runview::ladder_scale(lv.target_mv, pb);
     if (pb.hi >= pb.lo) return {0, 5800};   // vSafe0V wait: 0..5.8 V
     return {0, 22000};
@@ -655,18 +655,18 @@ runview::Scale ladder_scale_of(const sc::Engine::Live &lv, ct::PassBand pb) {
 
 void PdSpecPage::paint_running(uint32_t now_ms) {
     const Surface &c = ctx_.content;
-    const Surface sub{static_cast<int16_t>(c.x + runlay::kSubX), c.y, runlay::kSubW, c.h};
     if (!laid_) {
         if (!ctx_.blank) gfx_fill(c, 0, kit::kBelowBar, c.w, static_cast<int16_t>(kFooterY - kit::kBelowBar), kBg);
         prog_.init(c, 0, runlay::kBarY, c.w);
-        gfx_fill(c, runlay::kColRuleX, runlay::kColRuleY, 1, static_cast<int16_t>(c.h - runlay::kColRuleY), kRule);
-        gfx_fill(sub, 0, runlay::kRule2Y, sub.w, 2, kRule);
-        gfx_fill(sub, 0, runlay::kRule3Y, sub.w, 2, kRule);
-        grid_.init(sub, runlay::kCellsY, static_cast<int16_t>(c.h), result_row_fn, this);
+        for (int i = 0; i < static_cast<int>(std::size(kRunKeys)); ++i) gfx_text(c, kLabelFont, runlay::kLabelX, kRunKeyY[i], kRunKeys[i], kDim, kBg);
+        gfx_fill(c, 0, runlay::kRule1Y, c.w, 1, kRule);
+        gfx_fill(c, 0, runlay::kRule2Y, c.w, 1, kRule);
+        gfx_fill(c, 0, runlay::kRule3Y, c.w, 2, kRule);
+        grid_.init(c, runlay::kCellsY, static_cast<int16_t>(c.h), result_row_fn, this);
         grid_.pin_heading(false);
         grid_.set_first(0);
         grid_.set_count(3);
-        ladder_.bind(c, runlay::kLadderX, runlay::kLadderY, runlay::kLadderW, runlay::kLadderH, kLadderGeom);
+        bar_.bind(c, runlay::kWinBarX, runlay::kWinBarY, runlay::kWinBarW, runlay::kWinBarH);
         for (uint32_t &s : sig_) s = 0;
         hero_.invalidate();
         hero_tail_.n = 0;
@@ -720,41 +720,26 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
     const int pc = prog_.cost(done, total);
     if (pc == 0 || b.admit(pc)) prog_.set(done, total);
 
-    // 2. Step/target chip (y30..53, framed, plain text).
+    // 2. The Step row.
     {
         StrBuf<24> chip;
         running_chip(e, lv, chip);
         const std::string_view tv = chip.view();
         const bool big = static_cast<unsigned>(text_cells(tv)) <= kChipBigCells;
         const uint32_t csig = mix_u32(mix(tv), big ? 2u : 1u) | 1u;
-        if (csig != sig_[2] && b.admit(runlay::kRightW * runlay::kChipH)) {
+        if (csig != sig_[2] && b.admit(runlay::kValueW * 16)) {
             sig_[2] = csig;
             const Font &f = big ? kSmall : kLabelFont;
-            const unsigned cells = std::min<unsigned>(text_cells(tv), big ? kChipBigCells : kChipSmallCells);
-            const kit::TextRun run{static_cast<int16_t>(runlay::kRightX + (runlay::kRightW - static_cast<int>(cells) * f.adv) / 2),
-                                   static_cast<int16_t>(runlay::kChipY + (runlay::kChipH - f.height) / 2), &f, tv, kText};
-            constexpr int16_t r = kit::kRunFrame;
-            kit::paint_texts(c, kit::Box{static_cast<int16_t>(runlay::kRightX + r), static_cast<int16_t>(runlay::kChipY + r),
-                                         static_cast<int16_t>(runlay::kRightW - 2 * r), static_cast<int16_t>(runlay::kChipH - 2 * r)},
-                             &run, tv.empty() ? 0 : 1, kBg);
-            kit::draw_run_mark(c, kit::CellRect{runlay::kRightX, runlay::kChipY, runlay::kRightW, runlay::kChipH}, true, kBg);
+            const kit::TextRun run{runlay::kValueX, static_cast<int16_t>(runlay::kStepY + (16 - f.height) / 2), &f, tv, kText};
+            kit::paint_texts(c, kit::Box{runlay::kValueX, runlay::kStepY, runlay::kValueW, 16}, &run, tv.empty() ? 0 : 1, kBg);
         }
     }
 
-    // 3. Phase + PDO limit (y58).
+    // 3. The Phase row.
     {
         StrBuf<16> ph;
         running_phase(e, lv, vbus, ph);
-        put_cell(c, kLabelFont, runlay::kRightX, runlay::kPhaseY, runlay::kPhaseCells, Align::Left, sig_[3], ph.view(), kDim,
-                 runlay::kPhaseCells * cell12, b);
-        StrBuf<12> lm;
-        const runview::Limit lim = lv.limit_w ? runview::Limit{runview::LimitKind::Watts, lv.limit_w}
-                                 : lv.limit_ma ? runview::Limit{runview::LimitKind::Amps, lv.limit_ma}
-                                               : runview::Limit{};
-        runview::put_limit(lm, lim);
-        const uint16_t lc = lim.kind == runview::LimitKind::Amps ? kAmp : lim.kind == runview::LimitKind::Watts ? kWatt : kDim;
-        put_cell(c, kLabelFont, static_cast<int16_t>(runlay::kRightEnd - runlay::kLimitCells * kLabelFont.adv), runlay::kPhaseY,
-                 runlay::kLimitCells, Align::Right, sig_[4], lm.view(), lc, runlay::kLimitCells * cell12, b);
+        put_cell(c, kSmall, runlay::kValueX, runlay::kPhaseY, runlay::kPhaseCells, Align::Left, sig_[3], ph.view(), kText, runlay::kPhaseCells * cell16, b);
     }
 
     // 4. VBUS 48 px hero + 24 px mV tail on PPS / AVS steps (4 Hz).
@@ -777,7 +762,7 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
         }
     }
 
-    // 5. Window bounds (min ── set ── max) and live Δ error.
+    // 5. The Window row (min ... set ... max), the Error row and the window bar.
     const ct::PassBand pb = pass_band_of(lv);
     const bool band = pb.hi >= pb.lo;
     const bool judged = band && lv.judged && vbus >= 0;
@@ -790,32 +775,18 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
         const uint16_t lo_ink = side < 0 ? kError : kDim, hi_ink = side > 0 ? kError : kDim;
         uint32_t wsig = mix_u32(mix_u32(mix(bd.lo.view()), mix(bd.set.view())), mix(bd.hi.view()));
         wsig = mix_u32(wsig, static_cast<uint32_t>(lo_ink) << 16 | hi_ink) | 1u;
-        if (wsig != sig_[5] && b.admit(runlay::kRightW * kSmall.height)) {
+        if (wsig != sig_[5] && b.admit(runlay::kValueW * kSmall.height)) {
             sig_[5] = wsig;
-            constexpr int16_t x0 = runlay::kRightX, x1 = runlay::kRightEnd, g = runlay::kLeaderGap;
-            const int16_t lw = static_cast<int16_t>(text_width(kLabelFont, bd.lo.view()));
+            constexpr int16_t x0 = runlay::kValueX, x1 = runlay::kValueEnd;
             const int16_t hw = static_cast<int16_t>(text_width(kLabelFont, bd.hi.view()));
             const int16_t sw = static_cast<int16_t>(text_width(kSmall, bd.set.view()));
-            const int16_t sx = static_cast<int16_t>(x0 + (runlay::kRightW - sw) / 2);
+            const int16_t sx = static_cast<int16_t>(x0 + (runlay::kValueW - sw) / 2);
             kit::TextRun runs[3];
             int n = 0;
             if (!bd.lo.empty()) runs[n++] = {x0, runlay::kBoundY, &kLabelFont, bd.lo.view(), lo_ink};
             if (!bd.set.empty()) runs[n++] = {sx, runlay::kSetY, &kSmall, bd.set.view(), kText};
             if (!bd.hi.empty()) runs[n++] = {static_cast<int16_t>(x1 - hw), runlay::kBoundY, &kLabelFont, bd.hi.view(), hi_ink};
-            kit::paint_texts(c, kit::Box{x0, runlay::kSetY, runlay::kRightW, kSmall.height}, runs, n, kBg);
-            const auto leader = [&](int a, int end) {
-                if (end - a < 2) return;
-                const Rect nr = gfx_native_rect(c, static_cast<int16_t>(a), static_cast<int16_t>(runlay::kSetY + kSmall.ascent - 4),
-                                                static_cast<int16_t>(end - a), 1);
-                if (nr.w > 0 && nr.h > 0) gfx_fill_panel(nr, kOk);
-            };
-            if (!bd.lo.empty()) {
-                if (bd.set.empty()) leader(x0 + lw + g, x1 - hw - g);
-                else {
-                    leader(x0 + lw + g, sx - g);
-                    leader(sx + sw + g, x1 - hw - g);
-                }
-            }
+            kit::paint_texts(c, kit::Box{x0, runlay::kSetY, runlay::kValueW, kSmall.height}, runs, n, kBg);
         }
         StrBuf<16> err;
         uint16_t eink = kFaint;
@@ -827,45 +798,38 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
                 err.put("\xce\x94");
             }
         }
-        StrBuf<24> line;
-        const int cells = static_cast<int>(text_cells(err.view())), pad = runlay::kErrCells - cells;
-        for (int k = 0; k < pad / 2; ++k) line.put_char(' ');
-        line.put(err.view());
-        for (int k = 0; k < pad - pad / 2; ++k) line.put_char(' ');
-        put_cell(c, kSmall, static_cast<int16_t>(runlay::kRightX + (runlay::kRightW - runlay::kErrCells * kSmall.adv) / 2), runlay::kErrY,
-                 runlay::kErrCells, Align::Left, sig_[6], line.view(), eink, runlay::kErrCells * cell16, b);
+        put_cell(c, kSmall, runlay::kValueX, runlay::kErrY, runlay::kErrCells, Align::Left, sig_[6], err.view(), eink, runlay::kErrCells * cell16, b);
     }
 
-    // 6. Ladder (left column).
+    // 6. The window bar: a new scale on a new point, the needle every tick.
     {
         const uint32_t lk = mix_u32(mix_u32(lv.target_mv, static_cast<uint32_t>(lv.kind) | (static_cast<uint32_t>(lv.band_lo) << 8)),
                                     lv.band_hi) | 1u;
         if (lk != lad_key_) {
             lad_key_ = lk;
-            const runview::Scale sc = ladder_scale_of(lv, pb);
-            kit::LadderModel m{};
-            m.lo_mv = sc.lo_mv;
-            m.hi_mv = sc.hi_mv;
+            const runview::Scale s = bar_scale_of(lv, pb);
+            kit::BarModel m{};
+            m.lo_mv = s.lo_mv;
+            m.hi_mv = s.hi_mv;
             if (pb.hi >= pb.lo) {
                 m.band_lo = pb.lo;
                 m.band_hi = pb.hi;
             }
-            m.dec = (lv.kind == sc::Engine::Point::Kind::Pps && lv.target_mv % 100 != 0) ? 2 : 1;
             if (lv.target_mv > 0) {
                 m.mv[0] = lv.target_mv;
                 m.ink[0] = kFocus;
                 m.n = 1;
             }
-            ladder_.set(m);
+            bar_.set(m);
         }
-        ladder_.needle(vbus, out_of_band ? kError : kVolt);
+        bar_.needle(vbus, out_of_band ? kError : kVolt);
         const int room = b.left();
         if (room > 0) {
-            const int px = ladder_.paint(room);
+            const int px = bar_.paint(room);
             if (pbg) pbg->spent += px;
             b.spent += px;
         }
-        if (pbg && ladder_.pending()) pbg->defer();
+        if (pbg && bar_.pending()) pbg->defer();
     }
 
     // 7. Live check chips + run tally in bottom-right ResultGrid.
