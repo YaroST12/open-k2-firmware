@@ -122,10 +122,11 @@ constexpr std::array<std::uint8_t, kMsosSetLen> make_msos(std::uint8_t itf) {
 
 // Each in its own named section: as byte arrays, -fmerge-all-constants under LTO may pool them into whatever function's
 // .str1.1 section the partition emits first, which moves with the layout and broke the selftest's pinned block (gate step 12).
-[[gnu::section(".rodata.k2_webusb_bos")]] inline constexpr auto kBos = make_bos();
-[[gnu::section(".rodata.k2_webusb_url")]] inline constexpr auto kUrl = make_url();
-[[gnu::section(".rodata.k2_webusb_msos0")]] inline constexpr auto kMsos0 = make_msos(0);   // vendor interface 0: WebUSB alone, or with the Drive
-[[gnu::section(".rodata.k2_webusb_msos1")]] inline constexpr auto kMsos1 = make_msos(1);   // vendor interface 1: after the HID interface
+// LTO drops the section of an inline variable unless it is also `used` (measured with arm-none-eabi-g++ 14.2, 2026-12-15).
+[[gnu::section(".rodata.k2_webusb_bos"), gnu::used]] inline constexpr auto kBos = make_bos();
+[[gnu::section(".rodata.k2_webusb_url"), gnu::used]] inline constexpr auto kUrl = make_url();
+[[gnu::section(".rodata.k2_webusb_msos0"), gnu::used]] inline constexpr auto kMsos0 = make_msos(0);   // vendor interface 0: WebUSB alone, or with the Drive
+[[gnu::section(".rodata.k2_webusb_msos1"), gnu::used]] inline constexpr auto kMsos1 = make_msos(1);   // vendor interface 1: after the HID interface
 
 // The vendor function's interface number in a configuration: 0, except after the HID interface (HID + WebUSB).
 // Used by the descriptors and by the OS 2.0 set.
