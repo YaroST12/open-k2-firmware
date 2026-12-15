@@ -407,48 +407,88 @@ def caps_over_3a(caps):
     return any(float(m) > 3 for m in re.findall(r"([0-9.]+)A", caps or ""))
 
 
+# How the caps a baseline sees were read: "attach" (a fresh attach: a clean re-attach or `pd attach`) or "asked" (a
+# Get_Source_Cap on a held contract: pd-reread, and pd-rescan on a live contract). Some sources answer the two with
+# different lists, so each has its own reference. Other kinds keep the last read path, unless the list matches the
+# other path's reference (a test that re-attached on its own, a `pd attach` that kept the asked list).
+ASKED_KINDS = ("pd-reread", "pd-rescan")
+ATTACH_KINDS = ("pd-attach",)
+
+
+def caps_diff(a, b):
+    """The PDOs of caps text b missing from a (+) and of a missing from b (-), positions dropped."""
+    pa, pb = [x.split(":", 1)[-1] for x in a.split(", ")], [x.split(":", 1)[-1] for x in b.split(", ")]
+    return [f"+ {x}" for x in pb if x not in pa] + [f"- {x}" for x in pa if x not in pb]
+
+
 class CapsRef:
-    """The caps reference, one per cable presentation: the caps seen at the first clean re-attach (the start's, or a cold
-    charger woken by the baseline) in that presentation. Caps are compared only within one presentation; a presentation
-    change between two baselines, or a caps change within one, is a finding against the test between them."""
+    """The caps references, one per cable presentation and source ("attach" or "asked", ASKED_KINDS): the caps seen at
+    the first clean re-attach (the start's, or a cold charger woken by the baseline) in that presentation, and the first
+    list asked for on a held contract. Caps are compared only within one presentation and source; a presentation change
+    between two baselines, or a caps change, is a finding against the test between them, except a switch of source to a
+    list that matches that source's reference. A source that answers the two reads with different lists is a charger
+    trait (traits()), not a finding."""
 
     def __init__(self):
-        self.ref, self.last = {}, None
+        self.ref, self.last, self.src = {}, None, "attach"
 
-    def ref_for(self, label):
-        r = self.ref.get(label)
+    def ref_for(self, label, src=None):
+        r = self.ref.get((label, src or self.src))
         return r[0] if r else None
 
     def restart(self, label, caps):
         """The state after a recovery: the next baseline is compared with it, not with what the recovery undid."""
-        self.last = (label, caps or (self.last[1] if self.last else None))
+        self.last = (label, self.src, caps or (self.last[2] if self.last else None))
+
+    def traits(self):
+        """[(presentation, attach caps, asked caps)] where the two references of one presentation differ."""
+        return [(lb, r[0], self.ref[(lb, "asked")][0]) for (lb, src), r in self.ref.items()
+                if src == "attach" and (lb, "asked") in self.ref and self.ref[(lb, "asked")][0] != r[0]]
 
     def observe(self, i, kind, label, caps, reattach):
         """(ok, value, findings) for one baseline after test i of kind."""
         f = []
+        if reattach or (kind in ATTACH_KINDS and self.ref.get((label, "asked"), (None,))[0] != caps):
+            self.src = "attach"
+        elif kind in ASKED_KINDS:
+            self.src = "asked"
+        elif caps and self.src != "attach" and self.ref.get((label, "attach"), (None,))[0] == caps:
+            self.src = "attach"   # any other test may have re-attached on its own (a Hard Reset): follow the list it left
+        elif caps and self.src != "asked" and self.ref.get((label, "asked"), (None,))[0] == caps:
+            self.src = "asked"
+        src = self.src   # else the list stays as it was read last
         if not caps or caps == "none":
             return True, "not read", f
+        tag = f"presentation {label}" + (", asked on a held contract" if src == "asked" else "")
+        # an asked list's reference is taken once the presentation's attach list is known, before the change check: its first
+        # difference from the attach list is the trait, not a finding; an attach reference is compared with what came before
+        new = src == "asked" and (label, src) not in self.ref and (label, "attach") in self.ref
+        if new:
+            self.ref[(label, src)] = (caps, i)
         if self.last is not None:
-            pl, pc = self.last
+            pl, ps, pc = self.last
             known = {"unknown", "not recorded"}
+            own = self.ref.get((label, src))
             if pl != label and pl not in known and label not in known:
                 f.append({"what": "presentation", "i": i, "kind": kind, "from": pl, "to": label,
                           "text": pres_change_text(i, kind, pl, label)})
-            elif pl == label and pc != caps:
+            elif pl == label and pc != caps and not (ps != src and own and own[0] == caps):
                 hint = "; a PDO above 3 A means the source saw a 5 A cable" if caps_over_3a(pc) != caps_over_3a(caps) else ""
                 f.append({"what": "caps", "i": i, "kind": kind, "from": pc, "to": caps,
                           "text": f"caps changed after test {i} {kind} (presentation {label}"
                                   f"{', at a re-attach' if reattach else ''}{hint}): {pc} -> {caps}"})
-        self.last = (label, caps)
-        r = self.ref.get(label)
+        self.last = (label, src, caps)
+        if new:
+            return True, f"{caps} (reference, {tag})", f
+        r = self.ref.get((label, src))
         if r is None:
             if reattach:
-                self.ref[label] = (caps, i)
-                return True, f"{caps} (reference, presentation {label})", f
+                self.ref[(label, src)] = (caps, i)
+                return True, f"{caps} (reference, {tag})", f
             return True, f"{caps} (not compared: no clean re-attach yet in presentation {label})", f
         if caps == r[0]:
             return True, caps, f
-        return False, f"{caps}; reference {r[0]} (after test {r[1]}, presentation {label})", f
+        return False, f"{caps}; reference {r[0]} (after test {r[1]}, {tag})", f
 
 
 class Baseline:
@@ -458,14 +498,19 @@ class Baseline:
         self.dev = dev
         self.caps = CapsRef()
         if ref_caps is not None:   # a known reference (tests): taken as seen at a clean re-attach with the plain cable
-            self.caps.ref["plain"] = (caps_text(ref_caps), 0)
+            self.caps.ref[("plain", "attach")] = (caps_text(ref_caps), 0)
         self.label = None   # the presentation at the last baseline
         self.caps_list = []   # the caps the last baseline read, as caps_of() tuples (the plan draws from them)
         self.up = self.host = None
 
-    def ref_caps(self):
-        """The caps reference (text) of the presentation the last baseline saw, or None."""
-        return self.caps.ref_for(self.label) if self.label else None
+    def ref_caps(self, kind=None):
+        """The caps reference (text) of the presentation the last baseline saw, or None: the one a test of kind reads its
+        list against (an asked list against the asked reference, else the attach one), the current source's without kind."""
+        if not self.label:
+            return None
+        if kind in ASKED_KINDS:
+            return self.caps.ref_for(self.label, "asked") or self.caps.ref_for(self.label, "attach")
+        return self.caps.ref_for(self.label, "attach" if kind in ATTACH_KINDS else None)
 
     def uptime_check(self, up_ms):
         """None, or why the uptime says the K2 rebooted since the last check (back, or behind the host clock)."""
@@ -600,7 +645,7 @@ class Baseline:
             self.caps_list = caps_of(raw2["pdos"].data) if raw2["pdos"].ok else self.caps_list
             res["after_recovery_pres"] = self.after_recovery(pres_label(presentation_of(raw2)),
                                                              caps_text(self.caps_list) if self.caps_list else None)
-            res["after_recovery_caps"] = self.caps.last[1] if self.caps.last else None
+            res["after_recovery_caps"] = self.caps.last[2] if self.caps.last else None
         return res
 
     def after_recovery(self, label, caps):
@@ -872,7 +917,7 @@ def t_fc_scan(dev, p, d, a):
     if not r.ok:
         word = refused(r.err)
         return {"verdict": word, "items": {"fcscan:start": word}, "nums": {}, "info": {"refusal": r.err[:200]}}
-    st = poll(dev, ("fc", "status"), lambda r: (r.get("scan") or {}).get("done") and not r["scan"].get("running"), 90, 1.0)
+    st = poll(dev, ("fc", "status"), lambda r: (r.get("scan") or {}).get("done") and not r.get("scan").get("running"), 90, 1.0)
     res = (st.get("scan") or {}).get("results", [])
     items = {f"fcscan:{x['proto']}": x["outcome"] for x in res}
     back = _release_5v(dev, ("fc", "reset"))
@@ -1091,12 +1136,12 @@ def derive(records):
         r["baseline"] = b
         has_ref = caps_ref.ref_for(label) is not None
         out.append(r)
-    return out, findings, settled
+    return out, findings, settled, caps_ref.traits()
 
 
 def summary_md(head, records):
     """summary.md from the header facts and the JSONL records (re-judged by derive())."""
-    records, cfind, settled = derive(records)
+    records, cfind, settled, traits = derive(records)
     tests = [r for r in records if r.get("type") == "test"]
     bases = [r for r in records if r.get("type") == "baseline0"]
     cmp_ = compare(tests)
@@ -1137,8 +1182,8 @@ def summary_md(head, records):
     out += ["", f"Cold charger woken by the baseline after: " + (", ".join(sorted({r['kind'] for r in woke})) or "none")
             + " (observed, not a failure: the K2 idles without Rd)", ""]
     out += ["## Cable presentation and caps", "",
-            "The caps are compared only with the reference of the same presentation (the Ra mode and the e-marker spoof), taken "
-            "at a clean re-attach.", ""]
+            "The caps are compared only with the reference of the same presentation (the Ra mode and the e-marker spoof) and "
+            "source: taken at a clean re-attach, or at the first list asked for on a held contract (pd-reread, pd-rescan).", ""]
     labels = []
     for r in bases + tests:
         lb = (r.get("baseline") or {}).get("pres") or pres_label((r.get("baseline") or {}).get("presentation"))
@@ -1146,6 +1191,8 @@ def summary_md(head, records):
             labels.append((lb, r.get("i", 0)))
     out.append("- presentations: " + (", ".join(f"{lb} from test {i}" for lb, i in labels) or "none"))
     out += [f"- {x['text']}" for x in cfind] or ["- no caps or presentation change"]
+    out += [f"- charger trait (presentation {lb}): Get_Source_Cap on a held contract lists {b.count(':')} PDOs, the attach "
+            f"{a.count(':')} ({', '.join(caps_diff(a, b))})" for lb, a, b in traits]
     out += ["", "## Independence", "",
             "Runs are compared item by item with the first run of the same kind and outcome parameters (charger test: level and "
             "units; PD Spec: families and cable), only on the checks both ran. A refusal is its own verdict.", "",
@@ -1271,7 +1318,7 @@ class Session:
             n0 = len(self.log_lines())
             t0 = dev.clock()
             try:
-                res = RUNNERS[t["kind"]](dev, t["params"], d, {"ref_caps": base.ref_caps()})
+                res = RUNNERS[t["kind"]](dev, t["params"], d, {"ref_caps": base.ref_caps(t["kind"])})
             except DeviceAway:
                 raise
             except Exception as e:   # a tool bug must not end a long soak: record it as the verdict

@@ -327,8 +327,50 @@ class BaselineTest(unittest.TestCase):
         recs = [{"type": "baseline0", "i": 0, "kind": "start", "baseline": b0},
                 {"type": "test", "i": 3, "kind": "pdspec-subset", "params": {}, "baseline": b3},
                 {"type": "test", "i": 4, "kind": "read-memory", "params": {}, "baseline": b}]
-        _, found, _ = ms.derive(recs)                             # report replays the same findings
+        _, found, _, _ = ms.derive(recs)                          # report replays the same findings
         self.assertEqual([x["text"] for x in found], b3["caps_findings"])
+
+    def test_asked_caps_have_their_own_reference(self):
+        # A source whose Get_Source_Cap on a held contract lists one more PPS APDO than its attach list (seen on a 120 W
+        # charger): no caps failure while each read matches its own reference, a trait line, and a change within one fails.
+        k2 = FakeK2()
+        base = ms.Baseline(k2)
+        recs = [{"type": "baseline0", "i": 0, "kind": "start", "baseline": base.check(reattach=True)}]
+        attach = json.loads(json.dumps(k2.pdos))
+        k2.pdos["pdos"].insert(5, {"type": "pps", "min_mv": 5000, "max_mv": 5900, "max_ma": 3000})
+        self.assertEqual(base.ref_caps("pd-rescan"), ms.caps_text(CAPS))    # no asked list yet: the attach one
+        seq = [(1, "pd-reread", False), (2, "read-memory", False), (3, "pd-rescan", False), (4, "fc-scan", True),
+               (5, "pd-fixed", False)]
+        for i, kind, re_ in seq:
+            if re_:
+                k2.pdos = json.loads(json.dumps(attach))
+            b = base.check(after=(i, kind), reattach=re_)
+            self.assertNotIn("caps", b["failed"], (kind, b["checks"]["caps"]))
+            self.assertEqual(b["caps_findings"], [], kind)
+            recs.append({"type": "test", "i": i, "kind": kind, "params": {}, "baseline": b})
+        self.assertEqual(base.ref_caps("pd-reread").count(":"), 7)
+        k2.pdos["pdos"].insert(5, {"type": "pps", "min_mv": 5000, "max_mv": 5900, "max_ma": 3000})
+        b = base.check(after=(6, "pd-attach"))                     # pd attach on a held contract kept the asked list
+        self.assertNotIn("caps", b["failed"], b["checks"]["caps"])
+        k2.pdos = json.loads(json.dumps(attach))
+        b = base.check(after=(7, "pdspec-subset"))                 # a test that re-attached on its own: the attach list
+        self.assertNotIn("caps", b["failed"], b["checks"]["caps"])
+        self.assertEqual(b["caps_findings"], [])
+        self.assertEqual(base.ref_caps("pd-attach").count(":"), 6)
+        k2.pdos["pdos"][5]["max_ma"] = 2000                         # a real change within the asked reads still fails
+        b = base.check(after=(8, "pd-reread"))
+        self.assertIn("caps", b["failed"])
+        self.assertIn("asked on a held contract", b["checks"]["caps"]["value"])
+        recs.append({"type": "test", "i": 8, "kind": "pd-reread", "params": {}, "baseline": b})
+        out, found, _, traits = ms.derive(recs)
+        self.assertEqual([x["i"] for x in found], [8])
+        self.assertEqual([r["baseline"]["failed"].count("caps") for r in out], [0, 0, 0, 0, 0, 0, 1])
+        self.assertEqual(len(traits), 1)
+        md = ms.summary_md({"type": "head", "seed": 1, "fw": "x", "planned": 6}, recs)
+        self.assertIn("- charger trait (presentation plain): Get_Source_Cap on a held contract lists 7 PDOs, the attach 6 "
+                      "(+ pps 5-5.9V 3A)", md)
+        lb, a, asked = traits[0]
+        self.assertEqual((lb, ms.caps_diff(a, asked)), ("plain", ["+ pps 5-5.9V 3A"]))
 
     def test_start_takes_a_left_spoof_and_ra_off_and_reattaches(self):
         k2 = FakeK2()
@@ -634,6 +676,32 @@ class CommandArgsTest(unittest.TestCase):
         # runs/ is local: the head record keeps only the --out folder's name
         self.assertEqual(ms.command_args(["--out", "/abs/runs/soak-1/", "--seed", "7"]), ["--out", "soak-1", "--seed", "7"])
         self.assertEqual(ms.command_args(["--out=/abs/runs/soak-2"]), ["--out=soak-2"])
+
+
+class FcScanTest(unittest.TestCase):
+    """The fc-scan test reads the scan's results off fc status (a Reply: get(), no subscript; 2026-12-15 every scan ended in a
+    TypeError and left the trigger's lease for the baseline)."""
+
+    def test_scan_polls_to_done_reads_the_results_and_releases(self):
+        k2 = FakeK2()
+        reads = []
+
+        def status(k):
+            reads.append(1)
+            done = len(reads) >= 3
+            res = [{"proto": "QC2", "outcome": "accepted"}, {"proto": "UFCS", "outcome": "no_reply"}] if done else []
+            return ms.Reply(0, {"state": "idle", "vbus_mv": k.vbus, "fail": "none",
+                                "scan": {"running": not done, "done": done, "step": 2, "results": res}})
+        k2.script[("fc", "status")] = status
+        k2.script[("fc", "scan")] = ms.Reply(0, {"fc_cmd": "scan"})
+        with tempfile.TemporaryDirectory() as d:
+            out = ms.t_fc_scan(k2, {}, d, None)
+        self.assertEqual(out["verdict"], "accepted QC2")
+        self.assertEqual(out["items"]["fcscan:QC2"], "accepted")
+        self.assertEqual(out["items"]["fcscan:UFCS"], "no_reply")
+        self.assertEqual(out["items"]["fcscan:release"], "5V")
+        self.assertIn(("fc", "reset"), k2.calls)
+        self.assertGreaterEqual(len(reads), 3)
 
 
 if __name__ == "__main__":
