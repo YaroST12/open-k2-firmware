@@ -7084,6 +7084,8 @@ def _render(name, r):
             if steps is None:
                 return f"card {r['no']}: no per-step results"
             lines = [f"card {r['no']}: {len(steps)} steps"]
+            if r.get("dropped"):
+                lines[0] += f"; warning: the plan dropped {r['dropped']} rows past the step table (never run)"
             for i, s in enumerate(steps):
                 v = {2: "PASS", 3: "FAIL", 4: "SKIP"}.get(s["verdict"], str(s["verdict"]))
                 lines.append(f"  [{i:2}] g={s['group']} a={s['alg']} {s['mv']}mV (meas {s['measured_mv']}mV) {s['ma']}mA {v}")

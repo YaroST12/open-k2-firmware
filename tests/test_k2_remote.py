@@ -2941,6 +2941,12 @@ class SettingsCommand(unittest.TestCase):
         self.assertFalse(kr.decode_settings(self.reply(self.VALUES, build=8))["build"]["deepspec"])   # PD Spec, before Deep + Spec
         self.assertTrue(kr.decode_settings(self.reply(self.VALUES, build=8 | kr.SETTINGS_BUILD_DEEPSPEC))["build"]["deepspec"])
 
+    def test_cards_steps_names_the_dropped_rows(self):
+        # a card whose plan passed the step table (steps blob format 4): the plain render warns with the count
+        r = {"cards": "steps", "no": 3, "steps": [], "dropped": 9}
+        self.assertIn("dropped 9 rows", kr.render("cards", r))
+        self.assertNotIn("dropped", kr.render("cards", {"cards": "steps", "no": 3, "steps": []}))
+
     def test_deep_spec_level_needs_build_bit_16(self):
         outer = self
 
