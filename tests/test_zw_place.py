@@ -126,12 +126,12 @@ class Match(unittest.TestCase):
     NM2 = NM + "080048e0 0000001e t _ZN2k23cpyEv\n"
     EDGES = {"_ZN2k28selftest12_GLOBAL__N_19check_xERNS1_3OutE": ["_ZN2k23cpyEv", "small"]}
 
-    def fill(self, syms=None):
+    def fill(self, syms=None, pinned=()):
         funcs, _ = z.parse_nm(self.NM2)
         secs = sorted(z.parse_map(self.MAP2), key=lambda s: (s[1], s[0]))
         pins, ranked, _ = z.resolve(z.read_list(LIST), secs, funcs)
-        items, n, lost, (placed, left), self.bodies = z.match_fill(self.REF, secs, funcs, pins, ranked, 0x08004404,
-                                                                   self.EDGES, syms)
+        items, n, lost, (placed, left), self.bodies, _ = z.match_fill(self.REF, secs, funcs, pins, ranked, 0x08004404,
+                                                                      self.EDGES, syms, pinned)
         return z.fragment("x", secs, items).splitlines()[1:], n, lost, placed, left
 
     def test_bodies_follow_the_copies_in_rank_order_skipping_what_does_not_fit(self):
@@ -169,9 +169,86 @@ class Match(unittest.TestCase):
                                  "*libgcc.a:_udivsi3.o(.text)"])
         self.assertEqual((n, lost), (3, 0))
 
+    def test_the_pinned_closure_follows_the_window_on_a_boundary(self):
+        secs = sorted(z.parse_map(self.MAP2), key=lambda s: (s[1], s[0]))
+        names = [s[0] for s in secs]
+        # .text.small sits in the window (the reference's fill): dropped; .text.shared leaves the list's overflow for the block
+        lines = self.fill({"__hot_fill_start": 0x0800f000}, [names.index(".text.shared"), names.index(".text.small")])[0]
+        i = lines.index(". = MAX(., 0x3bbfc);   /* 0x08040000 */")
+        self.assertEqual(lines[i + 1:], [". = ALIGN(0x1000);   /* an absolute boundary */", "__st_pin_start = .;",
+                                         ". = ALIGN(32);", "*(.text.shared)", "__st_pin_end = .;",
+                                         "*libgcc.a:_udivsi3.o(.text)"])
+        self.assertNotIn("__st_pin_start = .;", self.fill({"__hot_fill_start": 0x0800f000})[0])
+
     def test_a_reference_without_placement_fails(self):
         with self.assertRaises(SystemExit):
             z.match_fill("08004000 00000010 t small\n", [], [], [], [], 0)
+
+
+class Pin(unittest.TestCase):
+    """The deadline checks' cold closure: calls and literal words, through code only, biased table bases included."""
+    MAP = """
+.text           0x08004404    0x50000
+ .text._ZN2k22pd4fastEv
+                0x08005000       0x10 /tmp/cc1.ltrans0.ltrans.o
+ .text.selftest_body.02_pd_codec
+                0x08040100       0x40 /tmp/cc1.ltrans0.ltrans.o
+ .text._ZN2k22pd9parse_vdmEv
+                0x08040200       0x20 /tmp/cc1.ltrans0.ltrans.o
+ .text._ZN2k22pd4coldEv
+                0x08040300       0x10 /tmp/cc1.ltrans0.ltrans.o
+ .rodata._ZN2k23tabE
+                0x08040400       0x10 /tmp/cc1.ltrans0.ltrans.o
+ .rodata._ZN2k24junkE
+                0x08040410       0x10 /tmp/cc1.ltrans0.ltrans.o
+ .text._ZN2k25otherEv
+                0x08040500       0x10 /tmp/cc1.ltrans0.ltrans.o
+ .text.selftest_body.05_power
+                0x08040600       0x20 /tmp/cc1.ltrans0.ltrans.o
+ .text._ZN2k23powEv
+                0x08040700       0x10 /tmp/cc1.ltrans0.ltrans.o
+"""
+    CODEC = "_ZN2k28selftest12_GLOBAL__N_114check_pd_codecERNS1_3OutE"
+    POWER = "_ZN2k28selftest12_GLOBAL__N_111check_powerERNS1_3OutE"
+    NM = (f"08005001 00000010 t _ZN2k22pd4fastEv\n08040101 00000040 t {CODEC}\n08040201 00000020 t _ZN2k22pd9parse_vdmEv\n"
+          "08040301 00000010 t _ZN2k22pd4coldEv\n08040400 00000010 t _ZN2k23tabE\n08040410 00000010 t _ZN2k24junkE\n"
+          f"08040501 00000010 t _ZN2k25otherEv\n08040601 00000020 t {POWER}\n08040701 00000010 t _ZN2k23powEv\n")
+    DIS = "\n".join([
+        f"08040100 <{CODEC}>:",
+        " 8040100:\tf000 f800 \tbl\t8005000 <_ZN2k22pd4fastEv>",
+        " 8040110:\t08040201 \t.word\t0x08040201",          # an opaque() call: the Thumb address
+        "",
+        "08005000 <_ZN2k22pd4fastEv>:",
+        " 8005000:\tf000 f800 \tb.w\t8040300 <_ZN2k22pd4coldEv>",
+        "",
+        "08040300 <_ZN2k22pd4coldEv>:",
+        " 804030c:\t080403fc \t.word\t0x080403fc",          # tab - 4: a biased base
+        "",
+        "08040410 <_ZN2k24junkE>:",
+        " 8040410:\tf000 f800 \tbl\t8040500 <_ZN2k25otherEv>",   # a table read as code: never followed
+        "",
+        f"08040600 <{POWER}>:",
+        " 8040600:\tf000 f800 \tbl\t8040700 <_ZN2k23powEv>",
+    ])
+
+    def closure(self, checks):
+        funcs, _ = z.parse_nm(self.NM)
+        secs = sorted(z.parse_map(self.MAP), key=lambda s: (s[1], s[0]))
+        at = {}
+        for a, _, n in funcs:
+            at.setdefault(a, n)
+            at.setdefault(a & ~1, n)
+        refs = z.code_refs(self.DIS, at, z.near_of(funcs))
+        return [secs[i][0] for i in z.pin_closure(refs, secs, funcs, checks)]
+
+    def test_deadline_closure_sorted_by_section(self):
+        self.assertEqual(self.closure({"pd_codec"}), [".rodata._ZN2k23tabE", ".text._ZN2k22pd4coldEv", ".text._ZN2k22pd4fastEv",
+                                                      ".text._ZN2k22pd9parse_vdmEv", ".text.selftest_body.02_pd_codec"])
+
+    def test_other_checks_and_data_are_not_followed(self):
+        self.assertNotIn(".text._ZN2k25otherEv", self.closure({"pd_codec", "power"}))
+        self.assertEqual(self.closure(set()), [])
+        self.assertIn(".text._ZN2k23powEv", self.closure({"power"}))
 
 
 if __name__ == "__main__":

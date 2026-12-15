@@ -71,6 +71,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import perf_gate  # noqa: E402
+import zw_place  # noqa: E402
 from stack_depth import EXC_FRAME, MAIN_ROOT, Graph, analyze, check_tiers, ci_files, load_text, source_tiers  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -376,6 +377,29 @@ def selftest_entries(disasm, at):
                         prod.add(t)
         out[m.group(1)] = sorted(prod)
     return out
+
+
+def check_selftest_pins(disasm, st_nm, map_text, checks):
+    """(info lines, errors): the deadline checks' cold closure (zw_place.pin_closure, recomputed from this image) lies in the
+    pinned block, which starts on a zw_place.PIN_ALIGN boundary (docs/dev/MATH_SELFTEST.md, "Pinned cold closure").
+    "objdump -d", "nm -S" and the map of the selftest image; `checks` the deadline check names."""
+    funcs, syms = zw_place.parse_nm(st_nm)
+    sections = sorted(set(zw_place.parse_map(map_text)), key=lambda s: (s[1], s[0]))
+    at = {}
+    for a, _, n in funcs:
+        at.setdefault(a, n)
+        at.setdefault(a & ~1, n)
+    refs = zw_place.code_refs(disasm, at, zw_place.near_of(funcs))
+    cold = [i for i in zw_place.pin_closure(refs, sections, funcs, checks) if sections[i][1] >= FAST_FLASH_END]
+    lo, hi = syms.get("__st_pin_start"), syms.get("__st_pin_end")
+    if lo is None or hi is None:
+        return [], ["no pinned block (__st_pin_start/__st_pin_end): tools/zw_place.py --dis/--classes did not run"] if cold else []
+    errs = [] if lo % zw_place.PIN_ALIGN == 0 else [f"the pinned block starts at 0x{lo:08x}, not on a 0x{zw_place.PIN_ALIGN:x} "
+                                                       "boundary"]
+    out = [sections[i][0] for i in cold if not lo <= sections[i][1] < hi]
+    errs += [f"{n}: past the window but outside the pinned block 0x{lo:08x}..0x{hi:08x}" for n in out]
+    return [f"  selftest pinned cold closure ({', '.join(sorted(checks))}): {len(cold)} sections, {hi - lo} B at "
+            f"0x{lo:08x}, {len(out)} outside it"], errs
 
 
 def selftest_entry_faults(entries, st_size, ship_size):
@@ -902,11 +926,18 @@ def step_selftest_variant():
     # Entry points: every check calls only what ships out of line, at the shipping size (docs/dev/MATH_SELFTEST.md).
     ship_at, ship_size = elf_funcs(docker_tool("arm-none-eabi-readelf", "-sW", ELF))
     st_at, st_size = elf_funcs(docker_tool("arm-none-eabi-readelf", "-sW", elf))
-    entries = selftest_entries(docker_tool("arm-none-eabi-objdump", "-d", elf), st_at)
+    disasm = docker_tool("arm-none-eabi-objdump", "-d", elf)
+    entries = selftest_entries(disasm, st_at)
     faults = selftest_entry_faults(entries, st_size, ship_size)
     info.append(f"  selftest entry points: {len({n for v in entries.values() for n in v})} shipping functions called by "
                 f"{len(entries)} checks, {sum(map(len, faults.values()))} not in the shipping image as called")
     errs += [f"{check}: {n}: {why}" for check, v in faults.items() for n, why in v]
+    # The deadline checks' cold closure at its pinned spot: their cycles move only when that code does.
+    deadline = {c for c, k in perf_gate.load_baseline().get("classes", {}).items() if k == "deadline"}
+    pin_info, pin_errs = check_selftest_pins(disasm, st_nm, (ROOT / SELFTEST_BUILD / "open_k2.map").read_text(errors="replace"),
+                                             deadline)
+    info += pin_info
+    errs += pin_errs
     hot, cold = selftest_bodies(st_nm)
     # By class (tools/perf_baseline.json): the deadline and hot bodies rank for the slack, the cold ones never do.
     src = (ROOT / "src/core/math_selftest.cpp").read_text()
