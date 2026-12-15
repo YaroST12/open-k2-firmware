@@ -27,6 +27,7 @@ vid,name,cat,usbif,why
 0x0483,STMicro,chip,STMicroelectronics,PD controllers
 0x0486,ASUS,oem,ASUS Computers Inc.,ASUS Computers
 0x0489,Foxconn,cable,Foxconn / Hon Hai,cable assembler
+0x04A9,Canon,oem,Canon Inc.,cameras (EOS R5 Mark II 04A9:3314)
 0x04B4,Cypress,chip,Cypress Semiconductor,PD controllers/e-markers
 0x04CA,Lite-On,psu,Lite-On Technology Corp.,laptop adapters
 0x04D8,Microchip,chip,Microchip Technology Inc.,PD controllers

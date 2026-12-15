@@ -32,7 +32,7 @@ data folders.
 | Document | Read it when |
 |---|---|
 | [`features/CHARGER_TEST_FLOW.md`](features/CHARGER_TEST_FLOW.md) | You work on the charger test: units, sessions, order, verdicts |
-| [`features/CHARGER_QUIRKS.md`](features/CHARGER_QUIRKS.md) | You meet odd charger behaviour: the pattern catalogue with evidence and what the firmware does |
+| [`features/CHARGER_QUIRKS.md`](features/CHARGER_QUIRKS.md) | You meet odd charger behaviour (the pattern catalogue with evidence and what the firmware does), or change PD attach, Auto-CRC, Request timing or Hard Reset handling (the conflict table) |
 | [`features/CONNECTION_MATRIX.md`](features/CONNECTION_MATRIX.md) | You check a hookup (power, partners, cables, orientation): what the K2 must do, evidence per row |
 | [`features/PD_SPEC_CHECK.md`](features/PD_SPEC_CHECK.md) | You work on Tools > PD Spec: the checks, keys and results |
 | [`features/PD_SPEC_RULES.md`](features/PD_SPEC_RULES.md) | You add or change a PD Spec rule |

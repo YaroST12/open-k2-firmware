@@ -49,7 +49,10 @@ inline constexpr std::uint32_t kLowCycles = cycles_ceil(kTLow + kTf) + kSkewCycl
 inline constexpr std::uint32_t kHighNeedNs =
     max_of(max_of(max_of(kTHigh + kTr, kTHdSta), max_of(kTSuSta, kTSuSto)),
            max_of(kTSuDat + kTr, kPeriod - ns_floor(kLowCycles - kSkewCycles)));
-inline constexpr std::uint32_t kHighCycles = cycles_ceil(kHighNeedNs) + kSkewCycles;
+// Rise-time margin on the high phase (coordinator 2026-12-15): at the bare minimum (94 cycles, ~383 ns) the FUSB302 NACKed
+// about once in 2 h of PD traffic (retried, none lost); a slower real SCL edge than tr = 120 ns eats that phase first.
+inline constexpr std::uint32_t kHighMarginNs = 110;
+inline constexpr std::uint32_t kHighCycles = cycles_ceil(kHighNeedNs + kHighMarginNs) + kSkewCycles;
 
 // INA bus (INA226 SBOS547A §7.6, INA228/INA237 SBOSA10/SBOSA11, LIS2DH12/SC7A20 at 0x18, 24C16 at 3.3 V):
 // standard I2C Fast-mode (400 kHz max), timed on DWT cyc().
@@ -92,7 +95,7 @@ static_assert(ns_floor(kHighCycles - kSkewCycles) >= kTSuDat + kTr, "asymmetric 
 static_assert(2 * ns_floor(kHighCycles - kSkewCycles) >= kTBuf, "asymmetric bus free time");
 static_assert(ns_floor(kLowCycles - kSkewCycles) + ns_floor(kHighCycles - kSkewCycles) >= kPeriod, "asymmetric fSCL <= 1 MHz");
 static_assert(ns_floor(kLowCycles - kSkewCycles - 1) < kTLow + kTf, "asymmetric low count is minimal");
-static_assert(ns_floor(kHighCycles - kSkewCycles - 1) < kHighNeedNs, "asymmetric high count is minimal");
+static_assert(ns_floor(kHighCycles - kSkewCycles - 1) < kHighNeedNs + kHighMarginNs, "asymmetric high count is minimal (with its margin)");
 static_assert(ns_floor(kInaLowCycles - kSkewCycles) >= kInaTLow + kInaTf, "INA Fast-mode SCL low period");
 static_assert(ns_floor(kInaLowCycles - kSkewCycles) >= kInaTVdDat + kInaTSuDat, "INA Fast-mode slave data valid");
 static_assert(ns_floor(kInaHighCycles - kSkewCycles) >= kInaTHigh + kInaTr, "INA Fast-mode SCL high period");

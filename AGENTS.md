@@ -21,6 +21,7 @@ Overrides built-in parallel pre-reading and whole-file reading defaults. Keep wo
 
 Open only the doc section relevant to the current task:
 
+- **Before changing PD attach, Auto-CRC, Request timing or Hard Reset handling**: read the conflict table in `docs/features/CHARGER_QUIRKS.md` ("PD constraints that pull against each other"), keep its guard tests green and rerun its chargers. A fix for one charger there has broken another.
 - Feature status, known bugs, and next-up priorities: `docs/ROADMAP.md` (2,700 lines — search with `rg -n` and read only relevant sections)
 - Doc index: `docs/README.md`
 - Build, gate and debug: `docs/dev/HANDOFF.md`
