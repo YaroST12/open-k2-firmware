@@ -644,13 +644,19 @@ test("the SCP sweep is a mark on the SCP label: no cell, the label's tone, the l
   assert.match(html, /class="k-rg-label">SCP<span class="k-rg-s k-mk-fail">\+Sweep<\/span><\/div>/);
 });
 
-test("the QC3 deep sweep (Deep, part C) is data only: no chip, no mark, the level chips unchanged", () => {
+test("the QC3 and UFCS deep sweeps mark their label like SCP: no chip, the sweep's tone (result_layout fc_sweep_mark)", () => {
   const s = [S("qc3", 5000, "pass"), S("qc3", 9000, "pass"), S("qc3", 12000, "pass"), S("qc3", 9000, "pass"),
     S("qc3", 3600, "fail", { sweep: true, detail: 0, pdo: 12000 * 65536 + 3600 }), S("qc3", 5000, "pass")];
   const g = CtGrid.layout(s, { fold: false });
   const q = g.find((l) => l.label === "QC3");
   assert.equal(fmt([q])[0], "QC3: 5V:pass 9V:pass 12V:pass");
-  assert.equal(q.mark, undefined);
+  assert.equal(q.mark, "fail");
+  const skipped = s.map((r, i) => (i === 4 ? { ...r, result: "skip", reason: REQ } : r));
+  assert.equal(CtGrid.layout(skipped, { fold: false }).find((l) => l.label === "QC3").mark, undefined, "a skipped sweep leaves no mark");
+  const u = [S("ufcs", 5000, "pass"), S("ufcs", 3600, "pass", { sweep: true, detail: 0, pdo: 11000 * 65536 + 3600 }), S("ufcs", 5000, "pass")];
+  assert.equal(CtGrid.layout(u, { fold: false }).find((l) => l.label === "UFCS").mark, "pass");
+  const card = s.map((r, i) => (i === 4 ? { ...r, sweep: undefined, detail: 161 } : r));   // a card's steps: the marker in the detail
+  assert.equal(CtGrid.layout(card, { fold: false }).find((l) => l.label === "QC3").mark, "fail");
   assert.equal(CtGrid.stepLabel({ protocol: "qc3", target_mv: 3600, detail: 0, sweep: true, raw_pdo: 12000 * 65536 + 3600 }), "QC3 3.6-12V");
   assert.equal(CtGrid.stepLabel({ protocol: "ufcs", target_mv: 5000, detail: 161, raw_pdo: 0 }), "UFCS sweep");
   // while it runs the dot rests on the closing 5V cell, never on the first pending chip (as the K2)

@@ -6624,8 +6624,8 @@ var CtGrid = (function () {
     return { i: r.index !== undefined ? r.index : i, alg: algOf(r), mv: r.target_mv || 0, pdo: (r.raw_pdo || 0) >>> 0, pos: r.pos || 0,
              result: r.result, reason: r.reason || "none", detail: r.detail || 0, hunt: isHunt(r), sweep: isSweep(r), raw: r,
              scpSweep: algOf(r) === "scp" && (r.detail === SWEEP_DETAIL || r.sweep === true),
-             // the QC3 / UFCS deep sweeps (Deep, part C): rows of data with no chip or mark yet (result_layout legacy_row)
-             fcSweep: (algOf(r) === "qc3" || algOf(r) === "ufcs") && r.sweep === true };
+             // the QC3 / UFCS deep sweeps (Deep, part C): no chip; the label's "S" mark (result_layout fc_sweep_mark)
+             fcSweep: (algOf(r) === "qc3" || algOf(r) === "ufcs") && (r.detail === SWEEP_DETAIL || r.sweep === true) };
   }
   // A pass the run marked a caution (result_layout caution): a voltage fold, a step walk the source did not follow at its quantum
   // (the detail is the measured move in mV, 0 = ignored) or a transition that broke a spec limit (the detail is progcheck's flag bits).
@@ -6880,8 +6880,9 @@ var CtGrid = (function () {
         else c = chip(row, oemChip(x.raw) || (a === "ufcs" ? ufcsLevel(x.raw) : params(x.raw)), tone, at, x.mv);   // SCP / UFCS: watts
         if (classA && !t.pass && !failed) c.note = "Class A";
       });
-      // The SCP deep sweep (result_layout scp_sweep_mark): once it ran, the label wears the "S" in its tone (a pass with a caution amber).
-      var sw = a === "scp" ? steps.filter(function (s) { return s.scpSweep && s.result !== "skip"; })[0] : null;
+      // The SCP / QC3 / UFCS deep sweep (result_layout fc_sweep_mark): once it ran, the label wears the "S" in its tone (a pass with a
+      // caution amber).
+      var sw = steps.filter(function (s) { return s.alg === a && (s.scpSweep || s.fcSweep) && s.result !== "skip"; })[0] || null;
       if (sw) {
         row.mark = sw.result === "fail" ? "fail" : sw.result === "pass" ? (isCaution(sw) ? "partial" : "pass") : "pending";
         row.markStep = sw.i;
