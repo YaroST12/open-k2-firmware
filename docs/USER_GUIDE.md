@@ -327,10 +327,10 @@ Steps of the wizard:
 
 4. **Waiting for charger**: a bar counts down while the K2 waits for a source. OK or BACK cancels. On a direct plug with no VBUS the K2 tries one CC line at a time (never both): the hint reads "CC1 picked. Waking charger", then "Now on CC2. Waking charger" after a move, and the checklist row says which line holds the Rd. If nothing wakes, it reads "No VBUS. Hold + few secs": hold PLUS for a few seconds, which wakes some chargers.
 
-5. **Running** (see the picture in the [README](../README.md#charger-test)): a run strip on top (steps done / total, pass, fail and skip counts, the clock) with the progress bar under it. On the left a **volts ladder**: a zoomed scale with its end labels, the pass bracket and the VBUS needle. On the right the step chip (for example `AVS 9-15V`), the phase and limit, VBUS in large digits, `min - set - max` with the error, and the unit's cells. On a PPS or AVS sweep row the ladder zooms on the set point and VBUS shows to the mV. BACK reads **Stop**: it stops the run; a BACK hold cancels too. When it ends or stops, the K2 returns to 5 V and checks it.
+5. **Running** (see the picture in the [README](../README.md#charger-test)): a run strip on top (steps done / total, pass, fail and skip counts, the clock) with the progress bar under it. Then the rows Step (for example `AVS 9-15V`), Phase, VBUS in large digits, Window (`min - set - max`) with a one-line bar (the pass band, the ticks and the VBUS needle) and Error, and the unit's cells. On a PPS or AVS sweep row the bar zooms on the set point and VBUS shows to the mV. BACK reads **Stop**: it stops the run; a BACK hold cancels too. When it ends or stops, the K2 returns to 5 V and checks it.
 
-6. **Results**: counters and a grid.
-   - Counters: N pass, N fail, N skip, plus a "caution" counter between pass and fail when a step is a caution.
+6. **Results**: Running's run strip and a grid.
+   - Strip: steps done / total, then the pass, fail and skip counts; cautions count with the fails (an amber mark when nothing failed).
    - A summary strip sits above a grid of units: PD first, then QC, UFCS and the vendor modes, the "No reply" and "Skipped" rows last.
    - If the PD handover failed or rebooted the K2, the summary strip reads "Handover fault" or "Rebooted in the handover" in red.
    - Facts about the charger (QC label, vendor, SCP cap) are not on the screen. The shell and the web report keep them.

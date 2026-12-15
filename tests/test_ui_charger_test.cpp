@@ -1653,7 +1653,30 @@ static void test_level_shows_on_review() {
     ui.charger_test_set_level(uint8_t(ct::Level::Medium)); settle(ui);
     CHECK_EQ(ui.charger_test_view().preview.runnable, medium);
 }
-static void test_results_counters_are_letters() {
+// Results keeps Running's run strip with no clock: done/total, then pass / fail (cautions included, amber when only cautions failed)
+// / skip (no never-offered step, no Light listing), each count where strip_layout puts it, dim at 0.
+static void check_results_strip(Ui& ui) {
+    const auto& r = ui.charger_test_results();
+    unsigned pass = 0, fail = 0, caution = 0, skip = 0;
+    for (const auto& s : r.steps()) {
+        const bool c = result_layout::caution(s, r.sweep_view());
+        caution += c; pass += s.verdict == ct::Verdict::Pass && !c; fail += s.verdict == ct::Verdict::Fail;
+        skip += s.verdict == ct::Verdict::Skip && !result_layout::never_offered(s) && !result_layout::noted(s);
+    }
+    const auto work = result_layout::run_progress(r.steps());
+    const unsigned n[3] = {pass, fail + caution, skip};
+    const auto sl = runview::strip_layout(work.done, work.total, n, kContent0.w, false);
+    StrBuf<16> t;
+    t.put_u32(work.done).put_char('/').put_u32(work.total);
+    check_text_at(kSmall, runlay::kStripY, t.view(), kText, kBg, runlay::kMargin);
+    const uint16_t inks[3] = {kOk, !fail && caution ? kCaution : kError, kDim};
+    const Font& f = sl.tier ? kLabelFont : kSmall;
+    for (int i = 0; i < 3; ++i) {
+        t.clear(); t.put_u32(n[i]);
+        check_text_at(f, runlay::kStripY + (sl.tier ? 3 : 0), t.view(), n[i] ? inks[i] : kDim, kBg, sl.num_x[i]);
+    }
+}
+static void test_results_strip_is_runnings() {
     for (unsigned kind = 0; kind < 3; ++kind) {
         fixture();
         g_stub.caps.spec_rev = kind == 0 ? 1 : 2;
@@ -1666,13 +1689,12 @@ static void test_results_counters_are_letters() {
         g_stub.pd_chatter = true;
         for (uint32_t t = 1500; t <= 120000; t += 100) ui.tick(t);
         CHECK_EQ(ui.charger_test_stage(), 6);
-        // The counters strip (y 0..23, three 69 px columns) says the totals as a count and its letter in the verdict colours: "0P  0F
-        // 4S" (one style with the cards and PD Spec), 16 px text at x = 16 + 69 * column after the verdict shape (the fail count stays kError even at 0).
-        const struct { int x; std::string_view text; uint16_t color; } words[] = {
-            {16, "0P", kOk}, {16 + 69, "0F", kError}, {16 + 138, "4S", kDim}};
-        for (const auto& w : words) {
-            check_text_at(kSmall, 4, w.text, w.color, kBg, w.x);
-        }
+        // Results keeps Running's strip with no clock: done/total at x6, then each counter's verdict glyph and its count, where
+        // strip_layout puts them (a count of 0 dim). The run had no pass and no fail: "0" "0" "4", all dim.
+        check_results_strip(ui);
+        const auto work = result_layout::run_progress(ui.charger_test_results().steps());
+        const unsigned n[3] = {0, 0, 4};
+        check_text_at(kSmall, runlay::kStripY, "4", kDim, kBg, runview::strip_layout(work.done, work.total, n, kContent0.w, false).num_x[2]);
         no_operations();
         ct::legacy_tune_reset();
     }
@@ -2030,11 +2052,8 @@ static void test_not_offered_steps_are_not_counted_as_skips() {
         else skip += s.verdict == ct::Verdict::Skip;
     }
     CHECK_EQ(none > 0, true);   // the fixture has placeholders, or the check below proves nothing
-    const unsigned n4[4] = {pass, caution, fail, skip};
-    (void)n4;
-    const int cols = caution ? 4 : 3, pitch = kTwinContentW / cols;
-    const std::string want = std::to_string(skip) + "S";   // a count and its letter in every width
-    check_text_at(kSmall, 4, want, kDim, kBg, (cols - 1) * pitch + 16);
+    (void)pass; (void)fail; (void)skip;
+    check_results_strip(ui);
 }
 // The header's S counts the steps whose VerdictCell is a skip: a Light run's listing (result_layout::noted, a Pass or Noted cell)
 // is no skip, the same count as the summary line (charger_summary.py) and the web tally (QA 2026-12-05: "1S" beside "2 skip").
@@ -2058,8 +2077,8 @@ static void test_light_listing_is_not_counted_as_skips() {
         skip += s.verdict == ct::Verdict::Skip && !result_layout::never_offered(s) && !result_layout::noted(s);
     }
     CHECK_EQ(listed > 0, true);   // the Light run listed offers, or the check below proves nothing
-    const int cols = caution ? 4 : 3, pitch = kTwinContentW / cols;
-    check_text_at(kSmall, 4, std::to_string(skip) + "S", kDim, kBg, (cols - 1) * pitch + 16);
+    (void)caution; (void)skip;
+    check_results_strip(ui);
 }
 // The family Steps pages of a source that offers fixed 5/9/15/20 V, two PPS ranges, SPR AVS and EPR fixed 28 V, behind a converter
 // that follows every request (a clean PD-only run with the sweep on): every Results line opened, at the four rotations, plus the
@@ -2485,11 +2504,9 @@ static void test_a_voltage_fold_reads_as_a_caution() {
         CHECK_EQ(amber_chip_sweep_gap() >= kit::kSweepGap, true);
         ui.set_rotation(0, t); calm();
     }
-    // The header: pass / caution / fail / skip; the caution cell is amber (four columns: the number only, behind its amber mark).
-    StrBuf<8> n; n.put_u32(caution);
-    check_text_at(kSmall, 4, n.view(), kCaution, kBg, 68);
-    n.clear(); n.put_u32(pass);
-    check_text_at(kSmall, 4, n.view(), kOk, kBg, 16);
+    // The strip: the cautions count with the fails, amber when nothing failed.
+    (void)caution; (void)pass;
+    check_results_strip(ui);
     // Steps of the PPS row: the footer counts that family's cautions, in the caution tone ("PPS: n pass, m caution").
     const auto pps = pick_family(ui, "PPS");
     CHECK_EQ(pps.line >= 0, true);
@@ -2617,7 +2634,7 @@ static void test_a_transition_flag_reads_as_a_caution() {
     caution_scene("AVS", ct::Algorithm::SprAvs, ct::Reason::ProgCheck, 3, "avs_prog", "overshoot +1");
 }
 // A passing sweep that tracked worse than 100 mV is a caution as well (result_layout::deviates, user decision 2026-11-16): the header's
-// fourth cell, the Steps footer and the focused row's note count it, and the chip is amber, never red, so "0 fail" never sits over a
+// fail count (amber), the Steps footer and the focused row's note count it, and the chip is amber, never red, so "0 fail" never sits over a
 // red cell. The host stub tracks cleanly, so the run's summaries are set to a 250 mV error on the finished run, then the grid is rebuilt.
 static void test_a_sweep_off_by_more_than_100mv_reads_as_a_caution() {
     six_pdo_fixture();
@@ -2655,10 +2672,7 @@ static void test_a_sweep_off_by_more_than_100mv_reads_as_a_caution() {
     press(ui, Button::Ok); ui.tick(t += 100); calm();   // into the Steps and back: the Results grid is rebuilt
     press(ui, Button::Back); ui.tick(t += 100); calm();
     top(ui, t); calm();
-    StrBuf<8> n; n.put_u32(caution);
-    check_text_at(kSmall, 4, n.view(), kCaution, kBg, 68);        // the header's caution cell holds the deviating sweeps
-    n.clear(); n.put_u32(pass);
-    check_text_at(kSmall, 4, n.view(), kOk, kBg, 16);
+    check_results_strip(ui);   // the strip's fail count holds the deviating sweeps
     // The PPS row's steps page lists the range steps and the APDO's sweep, and counts its deviating sweep as a caution.
     const auto sw = pick_family(ui, "PPS");
     CHECK_EQ(sw.line >= 0, true);
@@ -5567,7 +5581,7 @@ static void interludes_in_rotation(uint8_t rot) {
         }
     };
     const auto settle = [&](uint32_t& t) { for (int i = 0; i < 64 && ui.painting(); ++i) tick(t += 20); };
-    unsigned seen[4] = {}, bad_name = 0, bad_counter = 0, bad_dot = 0, bad_band = 0;
+    unsigned seen[4] = {}, bad_name = 0, bad_counter = 0, bad_dot = 0, bad_band = 0, bad_phase = 0;
     unsigned bad_window = 0, bad_rot = 0, rot_checked = 0;
     uint32_t window_hash[4] = {};
     // Everything one settled tick of the interlude must show.
@@ -5579,6 +5593,12 @@ static void interludes_in_rotation(uint8_t rot) {
         want.put_u32(work.done).put_char('/').put_u32(work.total);
         bad_name += !chip_says(name.view());     // the unit row's lone cell names the stage
         bad_counter += !counter_says(want.view());
+        if (il == ct::Interlude::Probe) {   // Step says "Charger ID", so Phase stays blank (no "Charger ID" twice)
+            unsigned ink = 0;
+            for (int y = runlay::kPhaseY; y < runlay::kPhaseY + kSmall.height; ++y)
+                for (int x = runlay::kValueX; x < runlay::kValueX + runlay::kPhaseCells * kSmall.adv; ++x) ink += g_panel[y * LCD_WIDTH + kOx + x] != kBg;
+            bad_phase += ink != 0;
+        }
         bad_dot += running_dots(0, 0, runlay::kH).size() != 0;   // no cell's rim, and none on the Step row
         // no empty bar: the probe shows the vSafe5V baseline (4.75 ... 5.00 ... 5.50), the SVOOC ceiling its family's range
         bad_band += bar_band().first < 0;
@@ -5625,6 +5645,7 @@ static void interludes_in_rotation(uint8_t rot) {
     CHECK_EQ(seen[unsigned(ct::Interlude::Probe)] > 0, true);
     CHECK_EQ(bad_name, 0u);
     CHECK_EQ(bad_counter, 0u);
+    CHECK_EQ(bad_phase, 0u);
     CHECK_EQ(bad_dot, 0u);
     CHECK_EQ(bad_band, 0u);
     CHECK_EQ(bad_window, 0u);
@@ -9032,7 +9053,7 @@ int main() {
     test_selection_and_focus_rendering();
     test_long_ok_toggles_a_group();
     test_long_identity_rendering();
-    test_results_counters_are_letters();
+    test_results_strip_is_runnings();
     test_results_grid_rows_rail_and_footer();
     test_results_cells_are_flat_fills();
     test_a_capped_range_reads_amber_and_says_how_far_it_got();

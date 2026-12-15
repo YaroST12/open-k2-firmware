@@ -3224,26 +3224,13 @@ void ChargerTestPage::paint_running(uint32_t now) {
     const unsigned n[3] = {all.pass, all.fail + all.caution, all.skip_cells()};
     const uint32_t secs = (now - s_.run_t0_) / 1000;
     const runview::Strip sl = runview::strip_layout(work.done, work.total, n, c.w);
-    const kit::Verdict fail_v = !all.fail && all.caution ? kit::Verdict::Partial : kit::Verdict::Fail;
-    uint32_t ssig = mix_u32(mix_u32(work.done, work.total), (uint32_t(sl.tier) << 16) | uint16_t(sl.clock_x));
-    for (unsigned v : n) ssig = mix_u32(ssig, v);
-    ssig = mix_u32(ssig, static_cast<uint32_t>(fail_v)) | 1u;
+    const runbody::StripIn si{work.done, work.total, {n[0], n[1], n[2]}, !all.fail && all.caution ? kit::Verdict::Partial : kit::Verdict::Fail};
+    const uint32_t ssig = runbody::strip_sig(si, sl);
     StrBuf<16> t;
-    if (ssig != cell_sig_[0] && bg.admit(c.w * 18 + 900)) {
+    if (ssig != cell_sig_[0] && bg.admit(runbody::kStripPx)) {
         cell_sig_[0] = ssig;
         cell_sig_[1] = 0;   // the clock paints again where the layout puts it
-        gfx_fill(c, 0, runlay::kStripY, c.w, 18, kBg);   // the clock's box too: a tier change moves it and changes its font
-        t.put_u32(work.done).put_char('/').put_u32(work.total);
-        gfx_text(c, kSmall, runlay::kMargin, runlay::kStripY, t.view(), kText, kBg);
-        static constexpr kit::Verdict kGlyph[3] = {kit::Verdict::Pass, kit::Verdict::Fail, kit::Verdict::Skip};
-        const uint16_t inks[3] = {kOk, fail_v == kit::Verdict::Partial ? kCaution : kError, kDim};
-        for (int i = 0; i < 3; ++i) {
-            kit::draw_verdict(c, sl.glyph_x[i], runlay::kStripY + 2, 12, 12, i == 1 ? fail_v : kGlyph[i], {}, kBg);
-            t.clear();
-            t.put_u32(n[i]);
-            const Font &f = sl.tier ? kLabelFont : kSmall;
-            gfx_text(c, f, sl.num_x[i], static_cast<int16_t>(runlay::kStripY + (sl.tier ? 3 : 0)), t.view(), n[i] ? inks[i] : kDim, kBg);
-        }
+        runbody::paint_strip(c, runlay::kStripY, si, sl);
     }
     t.clear();
     runview::put_clock(t, secs);
@@ -3260,6 +3247,8 @@ void ChargerTestPage::paint_running(uint32_t now) {
             pc = kCaution;
         } else {
             runview::put_phase(t, r.state(), il, live.active, walk, runview::sweep_pct(live.lo_mv, live.hi_mv, live.set_mv));
+            // the Step row already says it ("Charger ID"): the Phase row stays blank
+            if (runbody::step_sig(t.view(), 0) == cell_sig_[3]) t.clear();   // cell_sig_[3]: the Step row as painted (kind 0: no badge)
         }
         put_line(c, kSmall, runlay::kValueX, runlay::kPhaseY, t.view(), pc, runlay::kPhaseCells, cell_sig_[4], false, false, &bg);
     }
@@ -3406,33 +3395,24 @@ void ChargerTestPage::paint_results() {
     Budget bg{pbg, (1 << 30)};
     const auto all = counts(s_.runner_);
     if (!laid_) {
-        if (!bg.admit(1600)) return;
-        // pass / fail / skip; a run that found a voltage fold adds a fourth cell, "caution" (amber tilde), between pass and fail
-        const kit::Verdict kinds[4] = {kit::Verdict::Pass, kit::Verdict::Partial, kit::Verdict::Fail, kit::Verdict::Skip};
-        const int cols = all.caution ? 4 : 3, pitch = c.w / cols;
-        for (int i = 0; i < cols; ++i) {
-            const int16_t x = static_cast<int16_t>(i * pitch);
-            if (i) gfx_fill(c, static_cast<int16_t>(x - 1), 0, 1, runlay::kResBandH, kRule);
-            kit::draw_verdict(c, static_cast<int16_t>(x + 2), 6, 12, 12, kinds[all.caution || i < 1 ? i : i + 1], {}, kBg);
-        }
+        if (!bg.admit(c.w * 3)) return;
         gfx_fill(c, 0, runlay::kResBandH, c.w, 1, kRule);
         gfx_fill(c, 0, runlay::kResRule2Y, c.w, 2, kRule);
         grid_.init(c, runlay::kResGridY, kFooterY, &ChargerTestPage::result_row_fn, this);
         laid_ = true;
     }
-    const unsigned n4[4] = {all.pass, all.caution, all.fail, all.skip_cells()};
-    static constexpr char kLetters4[4] = {'P', 'C', 'F', 'S'};   // "34P 3F 9S": a count and its letter, one style with the cards and PD Spec
-    const uint16_t ink4[4] = {kOk, kCaution, kError, kDim};
-    const int cols = all.caution ? 4 : 3, pitch = c.w / cols, chars = (pitch - 18) / kSmallAdvPx;   // the text ends 2 px short of the next cell's rule
-    for (int i = 0; i < cols; ++i) {
-        const int k = all.caution || i < 1 ? i : i + 1;   // without a caution the cell is skipped: pass, fail, skip
-        StrBuf<12> t;
-        t.put_u32(n4[k]);
-        t.put_char(kLetters4[k]);
-        const unsigned cw = std::max<unsigned>(static_cast<unsigned>(chars), static_cast<unsigned>(t.view().size()));
-        put_line(c, kSmall, static_cast<int16_t>(i * pitch + 16), 4, t.view(), ink4[k], cw, cell_sig_[i], false, false, &bg);
+    // The run strip as Running drew it (done/total, the pass / fail / skip counters), with no clock
+    {
+        const auto work = result_layout::run_progress(s_.runner_.steps());
+        const unsigned n[3] = {all.pass, all.fail + all.caution, all.skip_cells()};
+        const runview::Strip sl = runview::strip_layout(work.done, work.total, n, c.w, false);
+        const runbody::StripIn si{work.done, work.total, {n[0], n[1], n[2]}, !all.fail && all.caution ? kit::Verdict::Partial : kit::Verdict::Fail};
+        if (const uint32_t ssig = runbody::strip_sig(si, sl); ssig != cell_sig_[0] && bg.admit(runbody::kStripPx)) {
+            cell_sig_[0] = ssig;
+            runbody::paint_strip(c, runlay::kStripY, si, sl);
+        }
     }
-    // The best line ([0..3] are the header's cells, four with a caution). A kind or fast-charge word is the kit badge on the word's
+    // The best line ([0] is the strip's signature). A kind or fast-charge word is the kit badge on the word's
     // own cells; a 2-letter word ("PD", "Mi") takes a third cell when the line has one to spare.
     if (const uint32_t h = mix_u32(pg::mix_str(best_.view()), best_warn_ ? 4u : best_none_ ? 2u : 3u) | 1u;
         h != cell_sig_[4] && bg.admit(kBestChars * kSmall.adv * kSmall.height)) {

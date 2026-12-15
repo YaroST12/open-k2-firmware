@@ -19,6 +19,17 @@ struct UiContext;
 namespace k2::runbody {
 
 // ---- Running ----
+// The run strip (Running and the charger test's Results): "done/total" in font 16 at x6, then the pass / fail / skip counters, each
+// a 12 px verdict glyph and its count (dim at 0), where runview::strip_layout puts them. The clock, when there is one, is the caller's.
+struct StripIn {
+    unsigned done = 0, total = 0;
+    unsigned n[3] = {};                          // pass, fail (cautions included), skip
+    kit::Verdict fail_v = kit::Verdict::Fail;    // Partial: only cautions failed (the amber glyph)
+};
+inline constexpr int16_t kStripH = 18;
+inline constexpr int kStripPx = 208 * kStripH + 900;
+uint32_t strip_sig(const StripIn &s, const runview::Strip &sl);
+void paint_strip(const Surface &c, int16_t y, const StripIn &s, const runview::Strip &sl);
 // The keys (font 12, kDim at x6) and the three rules: once per laid stage.
 void lay(const Surface &c);
 inline constexpr int kLayPx = 208 * 4 + 5 * 6 * 6 * 12;

@@ -98,7 +98,7 @@ void put_clock(StrBufBase &out, uint32_t secs) {
     out.put_u32(secs % 60);
 }
 
-Strip strip_layout(unsigned done, unsigned total, const unsigned (&n)[3], int w) {
+Strip strip_layout(unsigned done, unsigned total, const unsigned (&n)[3], int w, bool clock) {
     const int lead = 6 + (digits(done) + 1 + digits(total)) * 8;
     Strip st;
     for (uint8_t tier = 0; tier < 3; ++tier) {
@@ -110,7 +110,7 @@ Strip strip_layout(unsigned done, unsigned total, const unsigned (&n)[3], int w)
             x += 14 + digits(n[i]) * adv + gap;
         }
         st.tier = tier;
-        st.clock_x = static_cast<int16_t>(w - 6 - kClockCells * clock_adv);
+        st.clock_x = static_cast<int16_t>(clock ? w - 6 - kClockCells * clock_adv : w);
         st.fits = x - gap + 6 <= st.clock_x;
         if (st.fits) break;
     }

@@ -111,6 +111,14 @@ static void test_strip_always_fits() {
     CHECK_EQ(int(runview::strip_layout(16, 45, small, 208).tier), 0);   // a usual run: everything in font 16
     // the clock's box is fixed at the widest clock ("9:59" -> "10:00" never moves it: a mapped landscape would leave an edge)
     CHECK_EQ(runview::strip_layout(16, 45, small, 208).clock_x, 208 - 6 - runview::kClockCells * 8);
+    // Results' strip has no clock: its box goes, so the counters may run to the edge (x202) and keep font 16 longer
+    CHECK_EQ(runview::strip_layout(16, 45, small, 208, false).clock_x, 208);
+    {
+        const unsigned wide[3] = {999, 999, 999};
+        const auto with = runview::strip_layout(999, 999, wide, 208), without = runview::strip_layout(999, 999, wide, 208, false);
+        CHECK_EQ(without.tier <= with.tier, true);
+        CHECK_EQ(without.fits, true);
+    }
     CHECK_STR(text([](StrBufBase &b) { runview::put_clock(b, 59999); }).c_str(), "999:59");
     CHECK_STR(text([](StrBufBase &b) { runview::put_clock(b, 99999); }).c_str(), "999:59");
     CHECK_EQ(worst >= 1, true);

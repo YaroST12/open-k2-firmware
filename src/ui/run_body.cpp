@@ -13,6 +13,29 @@
 #include "k2/ui/wait_plus.hpp"
 
 namespace k2::runbody {
+
+uint32_t strip_sig(const StripIn &s, const runview::Strip &sl) {
+    uint32_t h = mix_u32(mix_u32(s.done, s.total), (uint32_t(sl.tier) << 16) | uint16_t(sl.clock_x));
+    for (unsigned v : s.n) h = mix_u32(h, v);
+    return mix_u32(h, static_cast<uint32_t>(s.fail_v)) | 1u;
+}
+
+void paint_strip(const Surface &c, int16_t y, const StripIn &s, const runview::Strip &sl) {
+    gfx_fill(c, 0, y, c.w, kStripH, kBg);   // the clock's box too: a tier change moves it and changes its font
+    StrBuf<16> t;
+    t.put_u32(s.done).put_char('/').put_u32(s.total);
+    gfx_text(c, kSmall, runlay::kMargin, y, t.view(), kText, kBg);
+    static constexpr kit::Verdict kGlyph[3] = {kit::Verdict::Pass, kit::Verdict::Fail, kit::Verdict::Skip};
+    const uint16_t inks[3] = {kOk, s.fail_v == kit::Verdict::Partial ? kCaution : kError, kDim};
+    const Font &f = sl.tier ? kLabelFont : kSmall;
+    for (int i = 0; i < 3; ++i) {
+        kit::draw_verdict(c, sl.glyph_x[i], static_cast<int16_t>(y + 2), 12, 12, i == 1 ? s.fail_v : kGlyph[i], {}, kBg);
+        t.clear();
+        t.put_u32(s.n[i]);
+        gfx_text(c, f, sl.num_x[i], static_cast<int16_t>(y + (sl.tier ? 3 : 0)), t.view(), s.n[i] ? inks[i] : kDim, kBg);
+    }
+}
+
 namespace {
 constexpr const char *kKeys[] = {K2_P("Step"), K2_P("Phase"), "VBUS", K2_P("Window"), K2_P("Error")};
 constexpr int16_t kKeyY[] = {runlay::kStepY + 3, runlay::kPhaseY + 3, runlay::kHeroY + 2, runlay::kSetY + 3, runlay::kErrY + 3};

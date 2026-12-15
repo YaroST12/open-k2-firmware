@@ -59,7 +59,7 @@ struct Strip {
 };
 inline constexpr int kClockCells = 6;               // "999:59"
 inline constexpr uint32_t kClockMaxS = 999 * 60 + 59;
-Strip strip_layout(unsigned done, unsigned total, const unsigned (&n)[3], int w);
+Strip strip_layout(unsigned done, unsigned total, const unsigned (&n)[3], int w, bool clock = true);   // no clock: the counters may run to w - 6
 void put_clock(StrBufBase &out, uint32_t secs);   // m:ss, at most 999:59
 
 // The phase line's word: what the run is doing (Request, Hold, Release, Sweep, ...); "" when nothing.

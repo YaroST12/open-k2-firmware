@@ -40,7 +40,7 @@ inline constexpr int16_t kTailCellsMax = 3;                                   //
 inline constexpr int16_t kPhaseCells = 10;                                    // "Charger ID"
 inline constexpr int16_t kKeyCells = 6;                                       // "Window"
 
-// Results: the counts band (y0..23) and its rule, the best-line row, a 2 px rule, then the grid takes the rest of the body.
+// Results: the run strip (Running's, no clock, y3..20) and its rule at y24, the best-line row, a 2 px rule, then the grid takes the rest of the body.
 // Resume: the status line (y2..25) and its three rows; Refuse: the alert band at y2, two lines, then the two choices.
 inline constexpr int16_t kResumeY = 2, kResumeRowsY = 30, kRefuseRowsY = 90;
 inline constexpr int16_t kListWarnRowsY = kRefuseRowsY + 18;   // List changed: a dim third line (the hint) above the choices

@@ -681,8 +681,8 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
     if (pc == 0 || b.admit(pc)) prog_.set(done, total);
 
     // 2. The Step row.
+    StrBuf<24> chip;
     {
-        StrBuf<24> chip;
         running_chip(e, lv, chip);
         const std::string_view tv = chip.view();
         const uint32_t csig = runbody::step_sig(tv, 0);
@@ -696,6 +696,7 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
     {
         StrBuf<16> ph;
         running_phase(e, lv, vbus, ph);
+        if (ph.view() == chip.view()) ph.clear();   // the Step row already says it
         put_cell(c, kSmall, runlay::kValueX, runlay::kPhaseY, runlay::kPhaseCells, Align::Left, sig_[3], ph.view(), kText, runlay::kPhaseCells * cell16, b);
     }
 

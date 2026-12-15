@@ -750,11 +750,11 @@ text and the bar's model are one shared painter (`include/k2/ui/run_body.hpp`).
 
 | y | part |
 |---|---|
-| 22..45 | three counter cells, 75 px pitch, rules at x74 and x149: 12 x 12 glyph at x+2, y28; `N pass`, `N fail`, `N skip` font 16 at x+16, y26 in `kOk`, `kError`, `kDim`; skip leaves out the never-offered steps (`None`, `result_layout::never_offered`) |
-| 46 | 1 px rule |
-| 51 | best line, font 16, x6, 26 characters: the PD version first, then the best modes, two spaces apart, trailing modes dropped before the version (`PD3.0  PPS 11V 5A  Mi 55W`; `PD3.2*` when the charger's Revision answer is under its offer; `PD3.0  No passing mode` in `kDim`; no version without PD). A handover fault or reboot takes its place in `kError`: `Handover fault`, `Rebooted in the handover` (`charger_test::handover_warning`, user 2026-12-10) |
-| 70..71 | 2 px rule |
-| 72..221 | ResultGrid with a unit focus |
+| 3..20 | Running's run strip with no clock (`runbody::paint_strip`): `done/total` font 16 at x6, then the pass / fail / skip counters, a 12 px verdict glyph and the count (dim at 0); fail counts the cautions too and takes the amber glyph when only cautions failed; skip leaves out the never-offered steps (`None`, `result_layout::never_offered`) |
+| 24 | 1 px rule |
+| 29 | best line, font 16, x6, 26 characters: the PD version first, then the best modes, two spaces apart, trailing modes dropped before the version (`PD3.0  PPS 11V 5A  Mi 55W`; `PD3.2*` when the charger's Revision answer is under its offer; `PD3.0  No passing mode` in `kDim`; no version without PD). A handover fault or reboot takes its place in `kError`: `Handover fault`, `Rebooted in the handover` (`charger_test::handover_warning`, user 2026-12-10) |
+| 48..49 | 2 px rule |
+| 50..239 | ResultGrid with a unit focus |
 
 - Footer: the focused unit's counts. Tone follows the unit: Caution when it has a fail.
 - OK opens the focused row's own Steps: only that row's steps, its grid lines on top (at most two, the second with no label). A folded
