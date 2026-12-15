@@ -2342,6 +2342,32 @@ static void test_deep_spec_plans_no_pd_sweep() {
         CHECK_EQ(ui.pd_spec().status(t).chained, PdSpecSession::kChainSkipped << 1);
     }
 }
+// The Deep-only checks reach the journal's meta record, the switching one too (it ends after the last phase marker).
+static void test_deep_checks_reach_the_journal_meta() {
+    six_pdo_fixture(); g_stub.fc_lines = int(fastcharge::Protocol::Apple24);
+    static constexpr uint8_t kPdQc2[] = {uint8_t(ct::Unit::Pd), uint8_t(ct::Unit::Qc2)};
+    Ui ui; open(ui);
+    CHECK_EQ(ui.charger_test_set_units(kPdQc2), true);
+    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
+    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    uint32_t t = 1500;
+    for (; t <= 1800000 && ui.charger_test_busy(); t += 100) {
+        const auto& r = ui.charger_test_results();
+        g_stub.pm.vbus_mv = !r.steps().empty() && r.index() < r.steps().size() && r.steps()[r.index()].mv &&
+                            (r.state() == ct::State::Requesting || r.state() == ct::State::Holding) ? int(r.steps()[r.index()].mv)
+                          : r.state() == ct::State::Detach ? 0 : 5000;
+        ui.tick(t);
+    }
+    for (int i = 0; i < 10; i++) ui.tick(t += 100);
+    const auto& d = ui.charger_test_results().evidence().deep;
+    std::printf("[deep-meta] divider %u switching %u, meta %u %u, %u metas\n", unsigned(d.divider), unsigned(d.switching),
+                unsigned(g_stub.journal_meta.deep.divider), unsigned(g_stub.journal_meta.deep.switching), unsigned(g_stub.journal_metas));
+    CHECK_EQ(ui.charger_test_busy(), false);
+    if constexpr (ct::kDividerCheck) CHECK_EQ(int(d.divider), int(ct::Divider::Apple24));
+    if constexpr (ct::kSwitchCheck) CHECK_EQ(d.switching != ct::Switching::NotRun, true);
+    CHECK_COND(g_stub.journal_meta.deep == d);
+    g_stub.fc_lines = -1;
+}
 static void test_a_voltage_fold_reads_as_a_caution() {
     six_pdo_fixture();
     g_stub.vbus_ceiling_mv = 36000;
@@ -8767,6 +8793,7 @@ int main() {
     test_view_carries_the_wait_and_the_run();
     test_then_pd_spec_chains_after_a_complete_deep_run();
     test_deep_spec_plans_no_pd_sweep();
+    test_deep_checks_reach_the_journal_meta();
     test_chained_spec_borrows_the_sweep_buffer_safely();
     test_waiting_plus_minus_do_nothing();
     test_waiting_footer_says_how_to_wake();

@@ -169,10 +169,11 @@ var CtGrid = (function () {
     var a = decodeApdo(raw);
     return a ? rangeText(a.lo, a.hi, a.ma) : "";
   }
+  function isFcSweep(s) { return (s.protocol === "scp" || s.protocol === "qc3" || s.protocol === "ufcs") && (s.detail === SWEEP_DETAIL || s.sweep === true); }
   function label(s, prev) {
-    if (s.protocol === "scp" && (s.detail === SWEEP_DETAIL || s.sweep === true)) {   // the SCP sweep: raw_pdo = hi << 16 | lo, 0 before the limits
-      var w = (s.raw_pdo || 0) >>> 0;
-      return w >>> 16 ? "SCP " + milli(w & 0xFFFF) + "-" + milli(w >>> 16) + "V" : "SCP sweep";
+    if (isFcSweep(s)) {   // the SCP / QC3 / UFCS sweep: raw_pdo = hi << 16 | lo, 0 before the limits ("SCP 4.5-12V", "QC3 3.6-12V")
+      var w = (s.raw_pdo || 0) >>> 0, word = s.protocol === "scp" ? "SCP" : protocolWord(s);
+      return w >>> 16 ? word + " " + milli(w & 0xFFFF) + "-" + milli(w >>> 16) + "V" : word + " sweep";
     }
     if (isSweep(s)) {   // its part of the APDO (step_label::label, ctsweep::part_range): a PPS sweep is split at 5 V ("PPS 3.3-4.9V", "PPS 5-21V")
       var a = decodeApdo(s.raw_pdo || 0);
@@ -582,8 +583,9 @@ var CtGrid = (function () {
                                    !!r.alg && !cur.hunt && !cur.sweep && r.alg === cur.alg;
           if (!owns) continue;
           var pend = r.chips.filter(function (c) { return !c.word && c.tone === "pending"; });
-          var want = cur.scpSweep ? 5000 : cur.mv;   // the SCP sweep has no cell: the dot rests on the closing 5V cell (as the K2)
-          var pick = pend.filter(function (c) { return r.pd && isRange(cur.alg) ? c.alg === cur.alg && c.mv === cur.pos : !c.alg && c.mv === want; })[0] || (cur.scpSweep ? null : pend[0]);
+          var fcs = cur.scpSweep || cur.fcSweep;
+          var want = fcs ? 5000 : cur.mv;   // an SCP / QC3 / UFCS sweep has no cell: the dot rests on the closing 5V cell (as the K2)
+          var pick = pend.filter(function (c) { return r.pd && isRange(cur.alg) ? c.alg === cur.alg && c.mv === cur.pos : !c.alg && c.mv === want; })[0] || (fcs ? null : pend[0]);
           if (pick) dot = pick;
         }
       }

@@ -527,6 +527,7 @@ private:
     void closing(charger_test::Reason) override;   // the run ends for good: the journal is closed before the rows are skipped
     void note_transition(const charger_test::Step&);   // transition capture: trigger + keep on a failed step
     void phase(charger_test::Phase, size_t) override;
+    void sync_deep();
     void attempt(size_t, uint8_t) override;
     void resume_run(uint32_t now);
     // A resume on a K2 that is not self-supplied has no Rd on the line: a USB-C source never turns VBUS on, so the gate below

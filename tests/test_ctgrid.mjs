@@ -651,6 +651,11 @@ test("the QC3 deep sweep (Deep, part C) is data only: no chip, no mark, the leve
   const q = g.find((l) => l.label === "QC3");
   assert.equal(fmt([q])[0], "QC3: 5V:pass 9V:pass 12V:pass");
   assert.equal(q.mark, undefined);
+  assert.equal(CtGrid.stepLabel({ protocol: "qc3", target_mv: 3600, detail: 0, sweep: true, raw_pdo: 12000 * 65536 + 3600 }), "QC3 3.6-12V");
+  assert.equal(CtGrid.stepLabel({ protocol: "ufcs", target_mv: 5000, detail: 161, raw_pdo: 0 }), "UFCS sweep");
+  // while it runs the dot rests on the closing 5V cell, never on the first pending chip (as the K2)
+  const live = CtGrid.layout(s.map((r, i) => ({ ...r, index: i, result: i >= 4 ? "pending" : r.result })), { live: true, current: 4 });
+  assert.deepEqual(live.flatMap((l) => l.cells).filter((c) => c.verdict === "running").map((c) => c.label), ["5V"]);
 });
 
 test("SCP and UFCS chips read the level's claimed watts", () => {

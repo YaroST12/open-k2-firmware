@@ -2478,7 +2478,7 @@ void Runner::end_run(const Input& in) {
         bool blocked = false;
         for (const auto& s : std::span<const Step>(steps_.data(), count_)) blocked |= s.reason == Reason::BlockedByPd;
         evidence_.deep.switching = selfpwr_ ? Switching::SelfPowered : !evidence_.num_pdos ? Switching::NoPdSource
-                                 : blocked ? Switching::LegacyBlocked : Switching::NoLegacy;
+                                 : blocked ? Switching::LegacyBlocked : resumed_ ? Switching::Resumed : Switching::NoLegacy;
     }
     if (lines_open_cause(in)) lines_open_sweep();
     end_legacy();
@@ -2815,6 +2815,7 @@ void Runner::restore(const Options& o, const Evidence& e, uint32_t run_id, std::
     // A resumed run re-sweeps a pending sweep row from its first point: the record starts empty, the journaled row is the plan.
     sweep_used_ = 0; n_sweep_rows_ = 0; sweep_n_ = 0; sweep_mv_ = sweep_lo_ = sweep_hi_ = 0;
     reset_run_state();
+    sw_mark_ = uint8_t(legacy_passes());   // the switching check counts only what passes after the reboot: no tail attach again
     epr_stage_ = 0; info_ = 0; info_rows_ = false;
     pd_skips_recorded_ = true; probe_ = Probe::Off;
     ceiling_done_ = true;

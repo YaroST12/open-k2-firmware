@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include "test_util.h"
 #include "k2/chargertest/charger_test.hpp"
+#include "k2/chargertest/report_card_steps.hpp"
 #include "k2/chargertest/charger_journal.hpp"
 #include "k2/chargertest/prog_check.hpp"
 #include "k2/chargertest/step_label.hpp"
@@ -2198,6 +2199,37 @@ static void test_switching_is_a_deep_check() {
         CHECK_EQ(f.seq.back(), 'P'); CHECK_EQ(f.fc_requests, 0);
         CHECK_EQ(f.attaches_pd, 2);   // the Pd unit and the run's end
         ct::legacy_tune_reset();
+    }
+}
+static unsigned count_unit_verdict(const ct::Runner& r, ct::Unit u, ct::Verdict v, ct::Reason why, bool any);
+// A reboot inside the tail attach leaves no row to resume (nothing attaches again). A reboot inside the legacy unit: the resumed run
+// counts only the passes after it, so the tail runs once at most.
+static void test_switching_tail_is_not_repeated_after_a_reboot() {
+    if constexpr (!ct::kSwitchCheck) return;
+    const auto o = ct::with_level({.selected = ct::bit(A::Pd3Fixed) | ct::bit(A::Qc2)}, ct::Level::Deep);
+    {
+        Fake f; ct::Runner r(f);
+        r.start(f.caps, o, f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return f.seq.size() >= 6 && r.state() == ct::State::Attach; }, 600000), true);
+        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), "DPDLDP");   // the tail's attach
+        f.k2_rebooted();
+        ct::Runner r2(f);
+        r2.restore(o, r.evidence(), r.run_id(), r.steps(), ct::Phase::None, 0, 1, SIZE_MAX, 0);
+        CHECK_EQ(r2.resumable(), false);
+    }
+    {
+        Fake f; ct::Runner r(f);
+        r.start(f.caps, o, f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return count_unit_verdict(r, ct::Unit::Qc2, ct::Verdict::Pass, ct::Reason::None, true) >= 1; }, 600000), true);
+        f.k2_rebooted();
+        ct::Runner r2(f);
+        r2.restore(o, r.evidence(), r.run_id(), r.steps(), ct::Phase::None, 0, 1, SIZE_MAX, 0);
+        const size_t before = f.seq.size();
+        CHECK_EQ(int(r2.resume(f.in, true)), int(ct::Reason::None));
+        CHECK_EQ(run_until(f, r2, [&] { return r2.state() == ct::State::Done; }, 600000), true);
+        const auto sw = r2.evidence().deep.switching;
+        CHECK_EQ(sw == ct::Switching::Back || sw == ct::Switching::Resumed, true);
+        CHECK_EQ(std::count(f.seq.begin() + std::ptrdiff_t(before), f.seq.end(), 'P') <= 2, true);   // the tail once, then the end
     }
 }
 static void test_open_lines_give_one_cause_after_one_attempt() {
@@ -9008,6 +9040,18 @@ static std::vector<int> sweep_points(const Fake& f, fc::Proto p, int lo, int top
             for (size_t j = i; j < all.size() && (pts.empty() || pts.back() != top); ++j) pts.push_back(all[j]);
     return pts;
 }
+// The card keeps a finished run's rows as they are (report_card_steps): the sweep rows' range words too.
+static void card_steps_keep(const ct::Runner& r) {
+    std::array<uint8_t, 600> blob{};
+    const size_t n = k2::report_card::steps::encode(r.steps(), blob);
+    CHECK_EQ(n > 0, true);
+    std::array<ct::Step, ct::kMaxSteps> back{};
+    CHECK_EQ(k2::report_card::steps::decode(std::span<const uint8_t>(blob.data(), n), back), r.steps().size());
+    for (size_t i = 0; i < r.steps().size(); ++i) {
+        CHECK_EQ(back[i].pdo, r.steps()[i].pdo);
+        CHECK_EQ(ct::is_sweep(back[i]), ct::is_sweep(r.steps()[i]));
+    }
+}
 static void test_qc3_sweep_is_a_deep_check() {
     for (const auto lv : {ct::Level::Light, ct::Level::Medium, ct::Level::Deep}) {
         Fake f; f.caps = {}; ct::Runner r(f);
@@ -9027,6 +9071,7 @@ static void test_qc3_sweep_is_a_deep_check() {
         for (size_t i = 1; i < pts.size(); ++i) CHECK_EQ(pts[i] - pts[i - 1], 200);
         CHECK_EQ(r.sweep_view().rows.size(), 0u);   // no table row, no cells
         CHECK_EQ(r.sweep_view().points.size(), 0u);
+        card_steps_keep(r);
     }
     {   // a self-powered K2 starts at 5 V (the low edge is where latch-off sources cut)
         Fake f; f.caps = {}; f.in.self_powered = true; ct::Runner r(f);
@@ -9049,6 +9094,7 @@ static void test_ufcs_sweep_follows_the_highest_mode() {
     CHECK_EQ(sw.size(), 1u);
     if (sw.empty()) return;
     CHECK_EQ(sw[0].pdo, (20000u << 16) | 5000u);
+    card_steps_keep(r);
     CHECK_EQ(sw[0].verdict, ct::Verdict::Pass);
     CHECK_EQ(sw[0].ma, 1000);
     const auto pts = sweep_points(f, fc::Proto::Ufcs, 5000, 20000);
@@ -10217,6 +10263,7 @@ static void test_pd_plan_order_matches_grid_display_pps_before_spr_avs() {
 int main() {
     test_divider_signature_is_deep_only();
     test_switching_is_a_deep_check();
+    test_switching_tail_is_not_repeated_after_a_reboot();
     test_qc3_sweep_is_a_deep_check();
     test_deep_legacy_sweeps_add_one_row_each();
     test_ufcs_sweep_follows_the_highest_mode();

@@ -737,13 +737,17 @@ void ChargerTestSession::note_transition(const ct::Step& s) {
         capture_kept_ = true;
     }
 }
+// A Deep-only check landed: the meta record carries it (one write per change). At every phase marker and once more before the
+// journal closes (the switching check ends after the last marker).
+void ChargerTestSession::sync_deep() {
+    if (runner_.evidence().deep == arm_meta_.deep) return;
+    arm_meta_.deep = runner_.evidence().deep;
+    charger_journal::hw::meta(arm_meta_);
+}
 void ChargerTestSession::phase(ct::Phase p, size_t index) {
     runev::emit(runev::Code::Phase, ctx_.now, static_cast<uint8_t>(p), ev8(index));
     if (!journal_active_) return;
-    if (runner_.evidence().deep != arm_meta_.deep) {   // a Deep-only check landed: the meta record carries it (one write per change)
-        arm_meta_.deep = runner_.evidence().deep;
-        charger_journal::hw::meta(arm_meta_);
-    }
+    sync_deep();
     // Written BEFORE the request / handover: the marker is what a power loss inside the exchange is told by, so it is the one
     // journal write a row makes ahead of its own protocol exchange: one small record, never a drain. The marker names the row by
     // its place in the section files, which the Runner has already waited for (journal_ready()) before an above-5 V request.
@@ -1335,6 +1339,7 @@ void ChargerTestSession::poll(uint32_t now) {
             if (!journal_closed_) {
                 arm_ = 0; runner_.hold(false);
                 charger_journal::hw::cancel();
+                sync_deep();
                 charger_journal::hw::finish(static_cast<uint8_t>(runner_.state()), static_cast<uint8_t>(runner_.reason()));
                 journal_closed_ = true;
             }

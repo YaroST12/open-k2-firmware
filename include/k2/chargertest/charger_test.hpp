@@ -75,8 +75,9 @@ constexpr Divider divider_of(fastcharge::Protocol p) {
 #endif
 inline constexpr bool kSwitchCheck = K2_CT_SWITCHING != 0;
 // NotRun also when the run had no PD or no legacy unit; LegacyBlocked = the charger kept PD up through a legacy attach (BlockedByPd).
-enum class Switching : uint8_t { NotRun, Back, NoPd, WrongVoltage, NoLegacy, NoPdSource, SelfPowered, LegacyBlocked };
-inline constexpr uint8_t kSwitchingMax = uint8_t(Switching::LegacyBlocked);
+// Resumed = the K2 rebooted inside the run with no switch seen yet (the legacy passes before the reboot no longer count).
+enum class Switching : uint8_t { NotRun, Back, NoPd, WrongVoltage, NoLegacy, NoPdSource, SelfPowered, LegacyBlocked, Resumed };
+inline constexpr uint8_t kSwitchingMax = uint8_t(Switching::Resumed);
 constexpr bool switching_failed(Switching s) { return s == Switching::NoPd || s == Switching::WrongVoltage; }
 static_assert(unsigned(Algorithm::Count) < 32);
 inline constexpr uint32_t kAllAlgorithms = (1u << unsigned(Algorithm::Count)) - 1;
