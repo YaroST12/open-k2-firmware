@@ -2313,6 +2313,8 @@ void Runner::next(const Input& in) {
     }
     // No PD row is pending yet, but the EPR list (heard at the Pd attach) will add some: the Pd unit still runs once.
     if (i == SIZE_MAX && epr_stage_ == 3 && unit_ != Unit::Pd && has_unit(opts_.units, Unit::Pd)) { begin_unit(Unit::Pd, in); return; }
+    // The switching check's own attach: the run ends after a legacy unit, so one Pd attach with no rows shows PD came back.
+    if (i == SIZE_MAX && switch_due()) { begin_unit(Unit::Pd, in); return; }
     if (i == SIZE_MAX) { end_run(in); return; }
     begin_unit(unit_of(steps_[i]), in);
 }
@@ -2454,7 +2456,35 @@ void Runner::end_legacy() {
     else if (legacy_active_) { env_.legacy_only(false); env_.pd_rescan(); }
     legacy_active_ = false; ending_ = false;
 }
-void Runner::end_run(const Input& in) { if (lines_open_cause(in)) lines_open_sweep(); end_legacy(); if (!pd_skips_recorded_ || pd_skips_held_) record_pd_skips(true); state_ = State::Done; }
+// The switching check (kSwitchCheck): the legacy rows that passed so far. A Pd attach arms the check when more have passed since the
+// previous one on a charger that had listed PD; its outcome (caps and the 5 V contract, or fail_unit) is the result, the worst kept.
+unsigned Runner::legacy_passes() const {
+    unsigned n = 0;
+    for (const auto& s : std::span<const Step>(steps_.data(), count_)) n += s.verdict == Verdict::Pass && mode(unit_of(s)) == Mode::Legacy;
+    return n;
+}
+bool Runner::switch_on() const {   // Deep, with a PD unit and a legacy unit in the run
+    bool pd = false, legacy = false;
+    for (size_t n = 0; n < n_order_; ++n) (mode(order_[n]) == Mode::Pd ? pd : legacy) = true;
+    return kSwitchCheck && opts_.level == Level::Deep && pd && legacy;
+}
+bool Runner::switch_due() const { return !selfpwr_ && evidence_.num_pdos && legacy_passes() > sw_mark_ && switch_on(); }
+void Runner::switch_result(Switching v) {
+    if (sw_armed_ && !switching_failed(evidence_.deep.switching)) evidence_.deep.switching = v;
+    sw_armed_ = false;
+}
+void Runner::end_run(const Input& in) {
+    if (evidence_.deep.switching == Switching::NotRun && switch_on()) {   // never ran: say why
+        bool blocked = false;
+        for (const auto& s : std::span<const Step>(steps_.data(), count_)) blocked |= s.reason == Reason::BlockedByPd;
+        evidence_.deep.switching = selfpwr_ ? Switching::SelfPowered : !evidence_.num_pdos ? Switching::NoPdSource
+                                 : blocked ? Switching::LegacyBlocked : Switching::NoLegacy;
+    }
+    if (lines_open_cause(in)) lines_open_sweep();
+    end_legacy();
+    if (!pd_skips_recorded_ || pd_skips_held_) record_pd_skips(true);
+    state_ = State::Done;
+}
 void Runner::begin_unit(Unit u, const Input& in) {
     if (selfpwr_ && self_path(u) == SelfPath::NeedsExternalPower) {   // a row that can cut the output cannot run on the output itself
         unit_ = u; skip_unit(Reason::NeedsExternalPower); next(in); return;
@@ -2513,6 +2543,7 @@ void Runner::begin_attach(const Input& in) {
     state_ = State::Attach; att_ = Att::Caps; att_ms_ = in.now; stable_ = false;
     rp_restart_ = false; contract_wrong_ = false; attach_max_mv_ = std::max(in.vbus_mv, 0);
     detached_ = false; legacy_active_ = mode_ == Mode::Legacy;
+    if (mode_ == Mode::Pd && switch_due()) { sw_armed_ = true; sw_mark_ = uint8_t(legacy_passes()); }
     wait_ = pd::VbusWait(); wait_.begin(in.now);
     if (selfpwr_) { env_.hold(mode_); return; }
     // The Ra mode + spoof only for the PD units (pattern ra-disables-legacy), except the VOOC family: it presents the OPPO cable.
@@ -2529,6 +2560,7 @@ void Runner::fail_unit(const Input& in, const pd::SourceCaps& caps, Reason reaso
     // A source that never listed PD has nothing to re-attach to: the rows that are still pending (the Xiaomi chain row, which the
     // re-plan keeps) skip like the planned ones instead of failing "no PD after re-attach" (A-port, 2026-11-23).
     const bool no_pd = reason == Reason::NoReattach && !caps.valid && !evidence_.num_pdos;
+    if (mode_ == Mode::Pd) switch_result(reason == Reason::WrongVoltage ? Switching::WrongVoltage : Switching::NoPd);
     if (late_pd_ && !caps.valid && !evidence_.num_pdos) replan_pd(caps, in, true);   // no PD source at all: the plan says NoOffer
     const int measured = reason == Reason::WrongVoltage ? std::max(attach_max_mv_, 0)
                                                         : (measured_mv >= 0 ? measured_mv : in.vbus_mv);   // -1 default: the live reading
@@ -2641,6 +2673,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
         att_ = Att::Asked;
     }
     regrow_plan(caps, in);
+    switch_result(Switching::Back);
     attached_ = true; session_ = in.session; resets_ = link_resets(in.pd); hot_ = false; caps_gone_ms_ = in.now; ceil_cycled_ = false;
     // EPR PDOs only exist after EPR entry: an EPR-capable source on an EPR cable is entered first, then the rows are rebuilt.
     // A cable that cannot carry EPR gets no entry, only the informational list (stage 4).
@@ -2925,6 +2958,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     ceiling_pending_ = ceil_stopping_ = ceil_recover_ = ceil_cycled_ = false;
     rp_restart_ = contract_wrong_ = false; attach_max_mv_ = 0;
     list_tracking_ = flight_restart_ = wd_wait_ = false;
+    sw_mark_ = 0; sw_armed_ = false;
 }
 
 [[gnu::noinline]] bool Runner::stable_tick(bool cond, uint32_t now, uint32_t gap, uint32_t hold_ms) {

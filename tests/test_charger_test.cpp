@@ -2142,6 +2142,64 @@ static void test_divider_signature_is_deep_only() {
     for (const auto p : {P::Pending, P::NoInput, P::Qc2_9V, P::Qc3, P::Scp, P::Pd, P::PdLikely, P::Svooc})
         CHECK_EQ(int(ct::divider_of(p)), int(ct::Divider::Unknown));
 }
+// PD -> legacy -> PD (Deep, part C): the Pd attach after a passed legacy unit brings the list back; a run that ends on a legacy unit adds
+// one Pd attach with no rows for it. Light and Medium never add it.
+static void test_switching_is_a_deep_check() {
+    using S = ct::Switching;
+    for (const auto l : {ct::Level::Medium, ct::Level::Deep}) {
+        Fake f; ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed) | ct::bit(A::Qc2)}, l), f.in, true);
+        const size_t rows = r.steps().size();
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+        const bool on = l == ct::Level::Deep && ct::kSwitchCheck;
+        CHECK_EQ(int(r.evidence().deep.switching), int(on ? S::Back : S::NotRun));
+        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), on ? "DPDLDPDP" : "DPDLDP");   // the tail: a Pd attach, then the run's own end
+        CHECK_EQ(r.steps().size(), rows);                    // no row of its own
+    }
+    // The Pd unit after the vendor units is the attach that counts; the standard units after it need the tail again.
+    {
+        Fake f; ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed) | ct::bit(A::Qc2) | ct::bit(A::Afc)}, ct::Level::Deep), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+        CHECK_EQ(int(r.evidence().deep.switching), int(S::Back));
+        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), "DLDPDLDPDP");
+    }
+    // The charger stays silent after the legacy unit: PD never came back.
+    {
+        Fake f; ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed) | ct::bit(A::Qc2)}, ct::Level::Deep), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return f.attaches_legacy > 0 && f.detaches > 2; }, 600000), true);
+        f.silent_after_rd = true;
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+        CHECK_EQ(int(r.evidence().deep.switching), int(S::NoPd));
+        CHECK_EQ(r.reason() == ct::Reason::None, true);
+    }
+    // Not a PD source, and a charger whose legacy units never passed: the reason, no extra attach.
+    {
+        Fake f; f.caps = {}; ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed) | ct::bit(A::Qc2)}, ct::Level::Deep), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+        CHECK_EQ(int(r.evidence().deep.switching), int(S::NoPdSource));
+    }
+    for (const uint32_t sel : {ct::bit(A::Qc2), ct::bit(A::Pd3Fixed)}) {   // one side only: the check does not apply
+        Fake f; ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = sel}, ct::Level::Deep), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+        CHECK_EQ(int(r.evidence().deep.switching), int(S::NotRun));
+        CHECK_EQ(f.seq.size() <= 4u, true);   // no extra attach
+    }
+    {
+        Fake f; ct::Runner r(f);
+        CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::QuietMs), ct::kLegacyQuietMs), true);
+        f.stays_pd = true;   // keeps PD alive: the legacy unit is blocked by PD
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed) | ct::bit(A::Qc2)}, ct::Level::Deep), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+        CHECK_EQ(int(r.evidence().deep.switching), int(S::LegacyBlocked));
+        CHECK_EQ(f.seq.back(), 'P'); CHECK_EQ(f.fc_requests, 0);
+        CHECK_EQ(f.attaches_pd, 2);   // the Pd unit and the run's end
+        ct::legacy_tune_reset();
+    }
+}
 static void test_open_lines_give_one_cause_after_one_attempt() {
     Fake f; f.caps = {}; f.silent_legacy = true; f.in.lines = ct::Lines::Open;
     ct::Runner r(f);
@@ -10158,6 +10216,7 @@ static void test_pd_plan_order_matches_grid_display_pps_before_spr_avs() {
 }
 int main() {
     test_divider_signature_is_deep_only();
+    test_switching_is_a_deep_check();
     test_qc3_sweep_is_a_deep_check();
     test_deep_legacy_sweeps_add_one_row_each();
     test_ufcs_sweep_follows_the_highest_mode();

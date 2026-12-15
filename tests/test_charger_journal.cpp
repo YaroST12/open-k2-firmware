@@ -589,7 +589,7 @@ static void test_meta_keeps_the_spec_chain() {
 static void test_meta_keeps_the_deep_checks() {
     Vol v; cj::Replay r;
     cj::RunMeta m = meta3(); m.level = ct::Level::Deep; m.spec_chain = true;
-    m.deep.divider = ct::Divider::Apple24; m.deep.switching = 9; m.deep.cable = 0xA5;
+    m.deep.divider = ct::Divider::Apple24; m.deep.switching = ct::Switching::WrongVoltage; m.deep.cable = 0xA5;
     arm(v, plan(6));
     CHECK_EQ(int(v.j->meta(m)), 0);
     v.reboot(); v.j->replay(r);

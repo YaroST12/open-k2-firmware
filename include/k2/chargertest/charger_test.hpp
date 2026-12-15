@@ -68,6 +68,16 @@ constexpr Divider divider_of(fastcharge::Protocol p) {
         default: return Divider::Unknown;   // a handshake, a PD verdict or no window yet: not a divider reading
     }
 }
+// PD -> legacy -> PD: after a legacy handshake passed on a charger that had listed PD, the next Pd attach (the Pd or PdLow unit, or one
+// extra attach with no rows at the run's end) must bring the list back with a 5 V contract. The skip values say why it did not run.
+#ifndef K2_CT_SWITCHING
+#define K2_CT_SWITCHING 1
+#endif
+inline constexpr bool kSwitchCheck = K2_CT_SWITCHING != 0;
+// NotRun also when the run had no PD or no legacy unit; LegacyBlocked = the charger kept PD up through a legacy attach (BlockedByPd).
+enum class Switching : uint8_t { NotRun, Back, NoPd, WrongVoltage, NoLegacy, NoPdSource, SelfPowered, LegacyBlocked };
+inline constexpr uint8_t kSwitchingMax = uint8_t(Switching::LegacyBlocked);
+constexpr bool switching_failed(Switching s) { return s == Switching::NoPd || s == Switching::WrongVoltage; }
 static_assert(unsigned(Algorithm::Count) < 32);
 inline constexpr uint32_t kAllAlgorithms = (1u << unsigned(Algorithm::Count)) - 1;
 inline constexpr size_t kMaxSteps = pd::kMaxPdos * 6 + 46;   // 40 + six Class B rows (Qc2ClassB 1, Qc3ClassB 3 since 2026-12-08: 2 spare); the journal's one-block section assert caps this
@@ -583,7 +593,7 @@ inline constexpr uint32_t kPsRdyMaxSprMs = 550, kPsRdyMaxEprMs = 1020;
 constexpr bool ps_rdy_late(uint32_t accept_to_ps_rdy_ms, bool epr) { return accept_to_ps_rdy_ms > (epr ? kPsRdyMaxEprMs : kPsRdyMaxSprMs); }
 struct DeepChecks {
     Divider divider = Divider::Unknown;
-    uint8_t switching = 0;   // reserved: PD -> legacy -> PD
+    Switching switching = Switching::NotRun;
     uint8_t cable = 0;       // reserved: the cable identity reads
     constexpr bool operator==(const DeepChecks&) const = default;
 };
@@ -1097,6 +1107,10 @@ private:
     bool legacy_row_cut() const;      // a Legacy row of the run failed as Lost: a row of ours already cost the source its output
     void begin_attach(const Input&);
     void end_run(const Input&);
+    unsigned legacy_passes() const;
+    bool switch_on() const;
+    bool switch_due() const;
+    void switch_result(Switching);
     void unsafe(Reason);
     void begin_unit(Unit, const Input&);
     void continue_legacy(Unit, const Input&);
@@ -1205,6 +1219,7 @@ private:
     void sweep_untaken(const Input&);   // an SCP point held elsewhere ("set not taken"): counted, the next point
     void sweep_close(Step&);                // finish(): summarize the row's points into sweep_.rows (and mark a fold, fold_caution)
     void fold_caution(Step& sweep, const ctsweep::Summary&);   // a fold: the sweep row and the APDO's fixed rows above it read Reason::Folded
+    uint8_t sw_mark_ K2_BSS_INIT(0); bool sw_armed_ K2_BSS_INIT(false);   // the switching check: legacy passes at the last Pd attach; armed
     bool xiaomi_seen_ K2_BSS_INIT(false), xiaomi_reset_ K2_BSS_INIT(false), x_svid_ K2_BSS_INIT(false), x_authed_ K2_BSS_INIT(false); uint32_t tail_at_ K2_BSS_INIT(0), hr_count_ K2_BSS_INIT(0);
     size_t cut_index_ = SIZE_MAX;   // a low programmable row whose source went dark: Releasing decides replug-or-carry-on
     State state_ K2_BSS_INIT(State::Idle);
