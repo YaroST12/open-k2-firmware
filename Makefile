@@ -508,7 +508,7 @@ ZW_PLACE = $(K2_HOT_BLOCK)
 # K2_SELFTEST=1: the shipping image whose window fill this one copies (zw_place.py --match), checked to carry this version.
 ZW_REF_ELF = $(if $(K2_ZW_REF),$(K2_ZW_REF)/$(TARGET).elf)
 
-$(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld tools/zw_place.py tools/zw_link.py tools/zw_hot.txt $(CFG_STAMP) $(wildcard $(ZW_REF_ELF))
+$(BUILD_DIR)/$(TARGET).elf: $(OBJS) $(LINK_LD) link.ld tools/zw_place.py tools/zw_link.py tools/zw_hot.txt $(CFG_STAMP) $(wildcard $(ZW_REF_ELF)) $(if $(K2_ZW_REF),tools/perf_baseline.json)
 	$(if $(wildcard $(PRIV_DIR)/xiaomi_keys_priv.h),,$(warning xiaomi_keys_priv.h not found$(if $(PRIV_DIR), in $(PRIV_DIR), (no priv/ directory)); building firmware with zero-stub Xiaomi auth keys))
 	@echo "  LD    $@"
 	@mkdir -p $(CG_DIR) && rm -f $(CG_DIR)/*.ci
@@ -524,9 +524,11 @@ endif
 	@# or read from a link that had one) is dropped and the loop starts again from a link without it (tools/zw_link.py).
 	@$(PYTHON) tools/zw_link.py --target $@ --pins $(ZW_PINS_LD) --fill $(ZW_FILL_LD) \
 	  --link 'rm -f $(CG_DIR)/*.ci && $(CXX) $(OBJS) $(LDFLAGS) -o $@.tmp' \
-	  --place '$(NM) -S -n $@.tmp > $(BUILD_DIR)/zw_place.nm && $(PYTHON) tools/zw_place.py --list tools/zw_hot.txt \
+	  --place '$(NM) -S -n $@.tmp > $(BUILD_DIR)/zw_place.nm && $(if $(K2_ZW_REF),$(OBJDUMP) -d $@.tmp > $(BUILD_DIR)/zw_place.dis &&) \
+	    $(PYTHON) tools/zw_place.py --list tools/zw_hot.txt \
 	    --map $(BUILD_DIR)/$(TARGET).map --nm $(BUILD_DIR)/zw_place.nm --cg $(CG_DIR) --pins $(ZW_PINS_LD).new \
-	    --fill $(ZW_FILL_LD).new $(if $(K2_ZW_REF),--match $(BUILD_DIR)/zw_ref.nm)'
+	    --fill $(ZW_FILL_LD).new $(if $(K2_ZW_REF),--match $(BUILD_DIR)/zw_ref.nm --dis $(BUILD_DIR)/zw_place.dis \
+	    --classes tools/perf_baseline.json)'
 else
 	@$(CXX) $(OBJS) $(LDFLAGS) -o $@.tmp
 endif

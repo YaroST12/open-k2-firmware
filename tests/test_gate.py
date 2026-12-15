@@ -865,6 +865,39 @@ class PerfClasses(unittest.TestCase):
         self.assertEqual((pg.make_baseline(self.runs(), "v")["classes"], pg.make_baseline(self.runs(), "v")["zw_gaps"]), ({}, {}))
 
 
+class SelftestPins(unittest.TestCase):
+    """The deadline checks' cold closure lies in the pinned block, which starts on a boundary (g.check_selftest_pins)."""
+    MAP = """
+.text           0x08004404    0x50000
+ .text.selftest_body.02_pd_codec
+                0x08041000       0x40 /tmp/cc1.ltrans0.ltrans.o
+ .text._ZN2k22pd9parse_vdmEv
+                0x08041040       0x20 /tmp/cc1.ltrans0.ltrans.o
+ .text._ZN2k22pd4fastEv
+                0x08005000       0x10 /tmp/cc1.ltrans0.ltrans.o
+"""
+    CODEC = "_ZN2k28selftest12_GLOBAL__N_114check_pd_codecERNS1_3OutE"
+    NM = (f"08041001 00000040 t {CODEC}\n08041041 00000020 t _ZN2k22pd9parse_vdmEv\n08005001 00000010 t _ZN2k22pd4fastEv\n")
+    DIS = "\n".join([f"08041000 <{CODEC}>:", " 8041000:\tf000 f800 \tbl\t8005000 <_ZN2k22pd4fastEv>",
+                     " 8041010:\t08041041 \t.word\t0x08041041"])
+
+    def pins(self, lo, hi, map_text=MAP):
+        syms = (f"{lo:08x} T __st_pin_start\n{hi:08x} T __st_pin_end\n" if lo else "")
+        return g.check_selftest_pins(self.DIS, self.NM + syms, map_text, {"pd_codec"})
+
+    def test_inside_the_block_passes_and_the_window_is_left_out(self):
+        info, errs = self.pins(0x08041000, 0x08041060)
+        self.assertEqual(errs, [])
+        self.assertIn("2 sections, 96 B at 0x08041000, 0 outside it", info[0])
+
+    def test_outside_misaligned_or_missing_fails(self):
+        errs = self.pins(0x08041000, 0x08041040)[1]
+        self.assertEqual(len(errs), 1)
+        self.assertIn(".text._ZN2k22pd9parse_vdmEv: past the window but outside", errs[0])
+        self.assertIn("not on a 0x1000 boundary", self.pins(0x08041001, 0x08041060)[1][0])
+        self.assertIn("no pinned block", self.pins(0, 0)[1][0])
+
+
 class SelftestEntries(unittest.TestCase):
     """The selftest calls only what ships out of line, at the shipping size (g.selftest_entries / selftest_entry_faults)."""
     CHECK = "_ZN2k28selftest12_GLOBAL__N_118check_pd_codecERNS1_3OutE"
