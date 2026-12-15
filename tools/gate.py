@@ -18,6 +18,10 @@
   7 64bit   no unallowlisted 64-bit integer types in src/ or include/k2/ (tools/check_64bit.py)
   8 strings no plain text literal in src/ or include/k2/ outside K2_P(...), a `// k2-plain: <reason>` mark or
             tools/check_strings_allow.txt (tools/check_strings.py)
+    quirks  every row of the pattern and conflict tables in docs/features/CHARGER_QUIRKS.md has a Guard cell; each cited
+            host test is defined in its file and reached from that test binary's main(); every test_* function of a C/C++
+            test is reached from its main() in the default host pass, or tools/check_quirk_guards_allow.txt names the flag
+            pass that runs it (tools/check_quirk_guards.py)
   9 tests   make test (C++, Python, node; the web page tests always run), then make test-specrows (the K2_SPECROWS=1 host pass: the
             per-transition row tests that the default pass compiles out)
  10 sanitizers  tools/static_check.sh sanitize: every host test under ASan + UBSan in the builder image, once with
@@ -57,7 +61,7 @@
             hot, size (image free and the release reference; no last-gate or snapshot files). No host tests: the
             coordinator runs the full gate before every push
 
-The printed `== gate i/N` lines count the steps that run (N = 13 on make gate, 11 on make gate-quick), not the numbers above.
+The printed `== gate i/N` lines count the steps that run (N = 14 on make gate, 12 on make gate-quick), not the numbers above.
 
 `python3 tools/gate.py --update-baseline` rewrites the baseline from the current build."""
 import json
@@ -71,6 +75,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import perf_gate  # noqa: E402
+import zw_place  # noqa: E402
 from stack_depth import EXC_FRAME, MAIN_ROOT, Graph, analyze, check_tiers, ci_files, load_text, source_tiers  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -376,6 +381,29 @@ def selftest_entries(disasm, at):
                         prod.add(t)
         out[m.group(1)] = sorted(prod)
     return out
+
+
+def check_selftest_pins(disasm, st_nm, map_text, checks):
+    """(info lines, errors): the deadline checks' cold closure (zw_place.pin_closure, recomputed from this image) lies in the
+    pinned block, which starts on a zw_place.PIN_ALIGN boundary (docs/dev/MATH_SELFTEST.md, "Pinned cold closure").
+    "objdump -d", "nm -S" and the map of the selftest image; `checks` the deadline check names."""
+    funcs, syms = zw_place.parse_nm(st_nm)
+    sections = sorted(set(zw_place.parse_map(map_text)), key=lambda s: (s[1], s[0]))
+    at = {}
+    for a, _, n in funcs:
+        at.setdefault(a, n)
+        at.setdefault(a & ~1, n)
+    refs = zw_place.code_refs(disasm, at, zw_place.near_of(funcs))
+    cold = [i for i in zw_place.pin_closure(refs, sections, funcs, checks) if sections[i][1] >= FAST_FLASH_END]
+    lo, hi = syms.get("__st_pin_start"), syms.get("__st_pin_end")
+    if lo is None or hi is None:
+        return [], ["no pinned block (__st_pin_start/__st_pin_end): tools/zw_place.py --dis/--classes did not run"] if cold else []
+    errs = [] if lo % zw_place.PIN_ALIGN == 0 else [f"the pinned block starts at 0x{lo:08x}, not on a 0x{zw_place.PIN_ALIGN:x} "
+                                                       "boundary"]
+    out = [sections[i][0] for i in cold if not lo <= sections[i][1] < hi]
+    errs += [f"{n}: past the window but outside the pinned block 0x{lo:08x}..0x{hi:08x}" for n in out]
+    return [f"  selftest pinned cold closure ({', '.join(sorted(checks))}): {len(cold)} sections, {hi - lo} B at "
+            f"0x{lo:08x}, {len(out)} outside it"], errs
 
 
 def selftest_entry_faults(entries, st_size, ship_size):
@@ -694,6 +722,14 @@ def step_doclinks():
         raise GateError("dead doc links (fix the path or the heading):\n  " + (r.stderr or r.stdout).strip().replace("\n", "\n  "))
 
 
+def step_quirkguards():
+    r = run([sys.executable, "tools/check_quirk_guards.py"])
+    if r.returncode:
+        raise GateError("quirk guards or unrun tests (docs/features/CHARGER_QUIRKS.md Guard column, tests main()):\n  " +
+                        (r.stderr or r.stdout).strip().replace("\n", "\n  "))
+    print("  " + r.stdout.strip())
+
+
 def step_strings():
     r = run([sys.executable, "tools/check_strings.py"])
     if r.returncode:
@@ -902,11 +938,18 @@ def step_selftest_variant():
     # Entry points: every check calls only what ships out of line, at the shipping size (docs/dev/MATH_SELFTEST.md).
     ship_at, ship_size = elf_funcs(docker_tool("arm-none-eabi-readelf", "-sW", ELF))
     st_at, st_size = elf_funcs(docker_tool("arm-none-eabi-readelf", "-sW", elf))
-    entries = selftest_entries(docker_tool("arm-none-eabi-objdump", "-d", elf), st_at)
+    disasm = docker_tool("arm-none-eabi-objdump", "-d", elf)
+    entries = selftest_entries(disasm, st_at)
     faults = selftest_entry_faults(entries, st_size, ship_size)
     info.append(f"  selftest entry points: {len({n for v in entries.values() for n in v})} shipping functions called by "
                 f"{len(entries)} checks, {sum(map(len, faults.values()))} not in the shipping image as called")
     errs += [f"{check}: {n}: {why}" for check, v in faults.items() for n, why in v]
+    # The deadline checks' cold closure at its pinned spot: their cycles move only when that code does.
+    deadline = {c for c, k in perf_gate.load_baseline().get("classes", {}).items() if k == "deadline"}
+    pin_info, pin_errs = check_selftest_pins(disasm, st_nm, (ROOT / SELFTEST_BUILD / "open_k2.map").read_text(errors="replace"),
+                                             deadline)
+    info += pin_info
+    errs += pin_errs
     hot, cold = selftest_bodies(st_nm)
     # By class (tools/perf_baseline.json): the deadline and hot bodies rank for the slack, the cold ones never do.
     src = (ROOT / "src/core/math_selftest.cpp").read_text()
@@ -986,6 +1029,7 @@ STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invar
          ("stack budget", step_stack), ("map: no malloc / operator new / __cxa_ / 64-bit divmod", step_map),
          ("hot block inside the zero-wait flash window", step_hot), ("remote command ids", step_ids),
          ("plain string literal guard", step_strings), ("doc links", step_doclinks),
+         ("quirk guards (CHARGER_QUIRKS.md Guard cells; every test_ function runs)", step_quirkguards),
          ("tests (C++, Python, node)", step_tests),
          ("sanitizers: host tests under ASan/UBSan (docker)", step_sanitize), ("size report", step_size),
          ("K2_SELFTEST=1 variant (-Werror, layout, stack, map, hot, placement, free)", step_selftest_variant),

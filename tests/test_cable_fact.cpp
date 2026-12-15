@@ -15,7 +15,7 @@ static Fact f(bool read, Mode m, std::uint8_t acks, PullDown p) {
     return cablefact::classify(read, emk_attached::ReadInfo{m, acks}, p);
 }
 
-int main() {
+static void a_silent_chip_is_chip_silent_not_no_emarker() {
     // A cable that answered is read, whatever else the driver filed.
     CHECK_EQ(int(f(true, Mode::Alone, 0, PullDown::None)), int(Fact::Read));
     CHECK_EQ(int(f(true, Mode::Attached, 2, PullDown::Cc2)), int(Fact::Read));
@@ -33,6 +33,10 @@ int main() {
     CHECK_EQ(int(f(false, Mode::Attached, 2, PullDown::NotProbed)), int(Fact::ChipSilent));
     // No read since the attach.
     CHECK_EQ(int(f(false, Mode::None, 0, PullDown::NotProbed)), int(Fact::NotRead));
+}
+
+int main() {
+    a_silent_chip_is_chip_silent_not_no_emarker();
     // A read the VCONN switch cut (overcurrent / chip overtemp) says so, ahead of the probe and the acknowledgements; a cable
     // that answered before the trip is still read.
     {

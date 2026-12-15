@@ -12,7 +12,7 @@
     "pct": 1.0,
     "min_cycles": 25
   },
-  "note": "per-check minimum cycles of the default build; `classes` (deadline, hot, canary, io, cold) sets how each check is judged and `zw_gaps` names a deadline check's accepted out-of-window functions (tools/perf_gate.py, docs/dev/MATH_SELFTEST.md); both are set by hand and survive a refresh; entries with `tol` override the class tolerance (twice the spread seen over the runs). Refresh: make perf-baseline (needs the K2 on this build).",
+  "note": "per-check minimum cycles of the default build; `classes` (deadline, hot, canary, io, cold) sets how each check is judged and `zw_gaps` names a deadline check's accepted out-of-window functions (tools/perf_gate.py, docs/dev/MATH_SELFTEST.md); both are set by hand and survive a refresh; entries with `tol` override the class tolerance (twice the spread seen over the runs). Refresh: make perf-baseline (needs the K2 on this build). pd_codec and pd_sink alone re-taken 2026-12-15 on 1.4.2-937 with their cold closure pinned (docs/dev/MATH_SELFTEST.md): their 1.4.2-910 numbers carried an unreproducible cold placement; every other check keeps 1.4.2-910.",
   "classes": {
     "pd_sink": "deadline",
     "pd_codec": "deadline",
@@ -111,12 +111,12 @@
       "zw_n": 1
     },
     "pd_codec": {
-      "cyc": 102255,
+      "cyc": 100004,
       "zw": 2,
       "zw_n": 3
     },
     "pd_sink": {
-      "cyc": 56645,
+      "cyc": 56472,
       "zw": 3,
       "zw_n": 4
     },

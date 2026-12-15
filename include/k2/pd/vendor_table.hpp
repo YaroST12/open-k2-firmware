@@ -5,7 +5,7 @@
 namespace k2::pd::vendor_table {
 
 inline constexpr unsigned kCount = 275;
-inline constexpr unsigned kStride = 8;   // kSkip holds the pool bit offset of every kStride-th name
+inline constexpr unsigned kStride = 4;   // kSkip holds the pool bit offset of every kStride-th name
 
 inline constexpr std::uint16_t kVid[kCount] = {
     0x03F0, 0x0403, 0x040B, 0x0416, 0x0421, 0x0424, 0x042F, 0x0438,
@@ -44,10 +44,12 @@ inline constexpr std::uint16_t kVid[kCount] = {
     0x3559, 0x35BC, 0x3619, 0x36EA, 0x3746, 0x3875, 0x38CA, 0x38D8,
     0x413C, 0x8086, 0x8087,
 };
-inline constexpr std::uint16_t kSkip[35] = {
-    0, 306, 732, 1098, 1428, 1758, 2106, 2460, 2868, 3174, 3552, 3924, 4248, 4560, 4944, 5316,
-    5700, 6072, 6498, 6870, 7212, 7632, 8010, 8388, 8730, 9126, 9462, 9852, 10182, 10578, 11004, 11442,
-    11838, 12162, 12546,
+inline constexpr std::uint16_t kSkip[69] = {
+    0, 150, 306, 522, 732, 894, 1098, 1254, 1428, 1590, 1758, 1938, 2106, 2292, 2460, 2694,
+    2868, 3012, 3174, 3390, 3552, 3738, 3924, 4080, 4248, 4422, 4560, 4722, 4944, 5112, 5316, 5496,
+    5700, 5856, 6072, 6306, 6498, 6672, 6870, 7068, 7212, 7422, 7632, 7836, 8010, 8184, 8388, 8574,
+    8730, 8910, 9126, 9306, 9462, 9696, 9852, 10020, 10182, 10380, 10578, 10794, 11004, 11238, 11442, 11640,
+    11838, 11982, 12162, 12336, 12546,
 };
 inline constexpr std::uint8_t kWeak[35] = {
     0x6E, 0x57, 0x75, 0xCC, 0x7C, 0xFB, 0xEF, 0xC1, 0xF3, 0x3F, 0xBF, 0x5F, 0xB1, 0xFF, 0x35, 0xDF,

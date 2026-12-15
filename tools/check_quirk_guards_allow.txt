@@ -1,0 +1,5 @@
+# Test functions the default host pass (make test) deliberately does not run. Each runs in the pass its flags name, and
+# tools/check_quirk_guards.py checks that pass's main() reaches it. One line each:
+#   tests/<file>: <test function> FLAG=value [FLAG=value]  # why
+tests/test_remote_proto.cpp: test_oppo_probe_wire K2_OPPO_PROBE=1  # OPPO lab probe, command 0x4D: make test K2_OPPO_PROBE=1
+tests/test_fusb302_scan.cpp: test_oppo_dr_swap_mirrors_the_data_role_into_switches1 K2_OPPO_PROBE=1  # lab probe's sink DR_Swap: make test K2_OPPO_PROBE=1

@@ -1285,8 +1285,8 @@ void Runner::regrow_plan(const pd::SourceCaps& caps, const Input& in) {
 // Anker 2-way behind a Baseus 140 W, 20 V dropped while 15 V stayed at a higher current; also reannounce-after-cable-discovery, Baseus
 // 70 W after the SOP' cable query, CUKTECH C1 after the Xiaomi auth with an APDO inserted ahead of ours; or the splitter's re-split
 // delivered as a COMPLETE EPR_Source_Capabilities, 2026-11-09 run A6). Same wire revision and none of the excluded cases (VBUS dark,
-// no list back within kCapsReturnMs, the preauth_tail window, the K2's own EPR entry (epr_stage_ == 2) or a partial EPR chunk, the
-// hunt-Reject answer): the list is re-planned PER ROW instead of the unit ending as "offers changed":
+// no list back within kCapsReturnMs, the preauth_tail window, the K2's own EPR entry (epr_stage_ == 2) or a partial EPR chunk): the
+// list is re-planned PER ROW instead of the unit ending as "offers changed":
 //  - no PD row has run yet: the PD rows are planned again from the new list (replan_pd, extra APDOs get rows);
 //  - a Pending row the new list still offers takes its new slot and PDO word; a row it no longer offers (type or voltage range gone,
 //    a lower current, a dropped PDO, EPR without the EPR bit in PDO1) is skipped as Withdrawn ("withdrawn by source"), not
@@ -1920,7 +1920,7 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
         if (s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) { retried += epr_tries_; epr_tries_ = 0; }
         s.tries = retried ? uint8_t(std::min(retried + 1u, 7u)) : uint8_t(0);
     }
-    // pattern reject-then-reset: a source that has just Rejected is still settling; the next EPR entry waits for it.
+    // pattern reject-then-reduced-list: a source that has just Rejected is still settling; the next EPR entry waits for it.
     if (s.group == Group::Pd && v == Verdict::Fail && r == Reason::Request && detail == static_cast<uint8_t>(pd::SinkResult::Rejected))
         settle_until_ = in.now + kRejectSettleMs;
     // A fixed PD row that was judged on the window mean records that mean (a Pass, the Timeout of a level that never came in band,
