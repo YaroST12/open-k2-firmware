@@ -426,25 +426,19 @@ constexpr int chip_w(std::string_view text) {
     if !consteval { K2_EXPECT_PLAIN(text); }
     return static_cast<int>(text.size()) * 6 + 8;   // font 12: 6 px a cell
 }   // font 12: 6 px a cell
-// A 1 px dashed rule (the perforation under an identity block, above a place's actions): 4 px of `ink`, 2 px of `bg`, from x0
-// to x1 (exclusive), every pixel once.
-constexpr int16_t kDashOn = 4, kDashOff = 2;
-void draw_dashed(const Surface &s, int16_t x0, int16_t x1, int16_t y, uint16_t ink, uint16_t bg);
 
-// A place page's identity block (CONCEPT 6; the Connection places and the Battery place): the band y22..67 - the headline in
-// font 24 at x8 with up to three chips beside it, one line of font 12 under it and the dashed rule - and the list under it from
-// kPlaceListY. An empty or idle state is a dim headline and the line saying what to do. A chip that does not fit is left out
-// whole.
-constexpr int16_t kIdY = kBelowBar, kIdHeadY = kIdY + 2, kIdLineY = kIdY + 30, kIdDashY = kIdY + 44;
-constexpr int16_t kPlaceListY = kIdY + 46;
+// A page's identity (the Connection places, the Battery place, the K2 page header), painted as a Section (paint_ident): the
+// name and the chips in the heading, the headline row in unit colours, the line row dim; the list under it from kPlaceListY.
+// An empty or idle state is a dim headline and the line saying what to do. A chip that does not fit is left out whole.
+constexpr int16_t kIdY = kBelowBar;
 struct Ident {
     // Last: the LAST pill of a past session's read; Warn: a caution chip; Neutral: a plain fact chip (cable R);
     // Plain: a normal state as dim text, no pill (pills are for exceptions)
     // Offer: an offer kind the source has (PPS, AVS, EPR), filled in the kind's colour like the kit badge
     enum Kind : uint8_t { Solid, Outline, Ok, Volt, Last, Warn, Neutral, Plain, Offer };
     struct Chip { StrBuf<13> t; Kind k = Solid; };   // 12 cells: "21.12V 3.25A", "3.2 Gen2 10G"
-    const char *tag = "";   // optional overline in font 12 above the headline (the K2 page header)
-    StrBuf<16> head;   // 15 cells of font 24: the longest empty-state word
+    const char *name = "";   // the heading: CHARGER, CABLE, SINK, BATTERY, K2
+    StrBuf<16> head;   // the headline row
     bool dim = false;
     Chip chip[3];
     int n = 0;
@@ -464,20 +458,9 @@ struct Ident {
     }
 };
 constexpr std::size_t kIdLineCells = 32;   // font 12 cells of the identity line; text past it is dropped whole by the caller
-static_assert(8 + kIdLineCells * 6 <= 208 - 4, "the identity line's 32 cells of font 12 fit beside a place list's scroll lane");
+static_assert(8 + kIdLineCells * 6 <= 202, "the identity line's 32 cells of font 12 fit a section row (x8..202)");
 // Appends `seg` to an identity line only when the whole line stays within kIdLineCells of font 12; false = left out whole.
 bool id_line_put(StrBufBase &line, std::string_view seg);
-// Where the block sits: the place band (y22, dashed rule under it) or the K2 page header (no rule).
-struct IdentLayout {
-    int16_t y, h;
-    bool dash = true;     // the dashed rule on the block's second last row, ground on its last
-};
-inline constexpr IdentLayout kIdBand{kIdY, static_cast<int16_t>(kPlaceListY - kIdY)};
-// Paints the block when its content hash moved from `sig` (or `full`); sig is updated.
-bool paint_identity(const Surface &c, const Ident &id, bool full, uint32_t &sig, PaintBudget *bg = nullptr,
-                    const IdentLayout &l = kIdBand);
-// The identity block's closing rows at dy: the dashed rule, then a ground row.
-void ident_dash(const Surface &c, int16_t dy);
 
 // ---- Section: text rows under a heading (UI_SYSTEM 5.17; the Link Overview and Compat Setup) -------------------------
 // A 15 px heading (the name dim at x8; chips right-aligned before the drill lane, in the order added, a chip that does not fit
@@ -541,10 +524,13 @@ private:
     uint16_t ground_ = 0;
 };
 using SecBuild = void (*)(Section &s, SecOut &o, const void *ctx);
+constexpr int16_t kPlaceListY = kIdY + section_h(2);   // under an identity section (heading, headline, line)
 // Builds the section (`stale`: make_stale after the build) and paints it at y when its content, place, size or focus moved
 // from `sig` (or `full`); h = its height. False: the budget ran out, nothing painted.
 bool paint_section(const Surface &c, SecBuild fn, const void *ctx, int16_t y, bool focused, bool stale, int16_t &h,
                    uint32_t &sig, PaintBudget *bg, bool full = false);
+// An identity as a two-row section at y (kIdY: a place's band), painted when it moved from `sig` (or `full`).
+bool paint_ident(const Surface &c, const Ident &id, bool full, uint32_t &sig, PaintBudget *bg = nullptr, int16_t y = kIdY);
 // Initialises n value cells (white on kBg) at the layout's value box of each row.
 // `chars` (optional, n entries) narrows each cell to its own worst-case width; a right-aligned cell keeps the layout's right
 // edge (value_x + value_chars * advance), so a repaint never reaches a long key to its left.

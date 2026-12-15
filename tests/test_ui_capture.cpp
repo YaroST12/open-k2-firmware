@@ -1718,7 +1718,7 @@ int main() {
         ui.tick(31950);
         test_screen(ui, "emarker_none", 32000);
         int ink = 0;
-        for (int y = kit::kIdHeadY; y < kit::kIdDashY; y++)
+        for (int y = kit::kIdY; y < kit::kPlaceListY - kit::kSecGapH; y++)
             for (int x = 8; x < 200; x++) ink += g_panel[y * 240 + x] != k2::kBg;
         CHECK_EQ(ink > 0, 1);                                  // the "Not read" identity block
         int body_ink = 0;

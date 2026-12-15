@@ -2917,7 +2917,7 @@ static void test_cable_identity_positive_chips_and_no_trunc() {
 
     auto matches_ident = [&](const kit::Ident &id) -> bool {
         uint32_t sig = 0;
-        kit::paint_identity(s, id, true, sig);
+        kit::paint_ident(s, id, true, sig);
         bool eq = true;
         for (int y = 0; y < bh && eq; y++)
             if (std::memcmp(&orig[size_t(y * bw)], &g_panel[size_t((by + y) * LCD_WIDTH + s.x)], size_t(bw) * sizeof(uint16_t)) != 0)
@@ -2928,6 +2928,7 @@ static void test_cable_identity_positive_chips_and_no_trunc() {
     };
 
     kit::Ident expected;
+    expected.name = text::conn::kSliceTagCable;
     expected.dim = ui.link().cable_stale();
     expected.head.put("5A 20V");
     expected.add("100W", kit::Ident::Solid);
@@ -2936,6 +2937,7 @@ static void test_cable_identity_positive_chips_and_no_trunc() {
     CHECK(matches_ident(expected));
 
     kit::Ident with_no_epr;
+    with_no_epr.name = text::conn::kSliceTagCable;
     with_no_epr.dim = ui.link().cable_stale();
     with_no_epr.head.put("5A 20V");
     with_no_epr.add("100W", kit::Ident::Solid);
@@ -4446,12 +4448,12 @@ static void test_charger_place_goes_stale_on_detach() {
     ui.goto_page(kConnTabAlias, t += 100);               // the Charger place's own page
     settle(ui, t);
     CHECK_EQ(cp(ui).overview_mode(), false);
-    const int px0 = kOppRailThickness, px1 = kOppRailThickness + 208, hy0 = kit::kIdHeadY, hy1 = kit::kIdHeadY + 24;
+    const int px0 = kOppRailThickness, px1 = kOppRailThickness + 208, hy0 = kit::kIdY, hy1 = kit::kIdY + kit::kSecHeadH + kit::kSecRowH;   // the heading and the headline row
     const int ly0 = kit::kPlaceListY, ly1 = kFooterY;
     auto unit_px = [&] { return count_px(ly0, ly1, px0, px1, kAmp) + count_px(ly0, ly1, px0, px1, kVolt); };
     CHECK_EQ(count_px(hy0, hy1, px0, px1, kStale), 0);
     CHECK(unit_px() > 0);
-    CHECK(count_px(hy0, hy1, px0, px1, kInk) > 0);
+    CHECK(count_px(hy0, hy1, px0, px1, kWatt) > 0);   // the headline watts in unit colour
     dump_cable_place_rotations(ui, t, "k2_charger_live");
     ui.goto_page(kConnTabAlias + 2, t += 100);           // the Device place, the same live scene
     settle(ui, t);
@@ -4463,6 +4465,7 @@ static void test_charger_place_goes_stale_on_detach() {
     CHECK_EQ(cp(ui).overview_mode(), false);
     CHECK(count_px(hy0, hy1, px0, px1, kStale) > 0);    // the LAST pill
     CHECK_EQ(count_px(hy0, hy1, px0, px1, kInk), 0);    // the head is grey
+    CHECK_EQ(count_px(hy0, hy1, px0, px1, kWatt), 0);
     CHECK_EQ(count_px(hy0, hy1, px0, px1, kChip), 0);
     CHECK_EQ(unit_px(), 0);
     dump_cable_place_rotations(ui, t, "k2_charger_last");
@@ -4671,7 +4674,7 @@ static void test_failed_cable_reread_marks_the_read_last() {
     CHECK(slice_ink(1).last > 0);
     ui.goto_page(kConnTabAlias + 1, t += 100);          // the Cable place's own page
     settle(ui, t);
-    const int hx1 = kOppRailThickness + 120, hy0 = kit::kIdHeadY, hy1 = kit::kIdHeadY + 24;
+    const int hx1 = kOppRailThickness + 120, hy0 = kit::kIdY, hy1 = kit::kIdY + kit::kSecHeadH + kit::kSecRowH;   // the heading and the headline row
     CHECK_EQ(count_px(hy0, hy1, kOppRailThickness, hx1, kInk), 0);   // the head is dim, like the stale slice
     CHECK(count_px(hy0, hy1, kOppRailThickness, hx1, kInk2) > 0);
     // Grey everywhere, like the slice: a LAST pill instead of the W/EPR chips, no unit colour in the rows.
@@ -4906,8 +4909,12 @@ static void test_charger_header_pd_label_matches_slice() {
         settle(ui, t);
         dump_panel(name);
         std::vector<uint16_t> px;
-        for (int y = 4; y < 24; y++)
-            for (int x = 64; x < 120; x++) px.push_back(g_panel[y * LCD_WIDTH + x]);
+        // The heading's first chip (the label; the chips are right-aligned, so it starts at the first ink after the name).
+        const int y0 = kit::kIdY, y1 = kit::kIdY + kit::kSecHeadH;
+        int x0 = kOppRailThickness + 60;
+        while (x0 < kOppRailThickness + 200 && count_px(y0, y1, x0, x0 + 1, kBg) == y1 - y0) x0++;
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x0 + 30; x++) px.push_back(g_panel[y * LCD_WIDTH + x]);
         g_stub.epr_info_caps = {};
         g_stub.ext = {};
         g_stub.caps = {};
@@ -5534,7 +5541,63 @@ static void test_contract_row_worst_case_fits() {
     g_stub.caps = {}; g_stub.contract = {};
 }
 
+// The contract section shows the K2's own held contract (the K2 is the sink, nothing inline) and an inline device's request:
+// the offer's badge and "Neg 15W" beside "Act", never "no PD" (QA 2026-12-15: a Baseus 140W with the K2 holding PDO 1 read
+// "no PD -> 5V 0A").
+static void test_contract_section_k2_sink_and_inline() {
+    int head_none = 0;
+    for (int scene = 0; scene < 3; scene++) {   // 0: no contract, 1: the K2's own 5V 3A, 2: an inline device's 9V 3A
+        Ui &ui = fresh_ui();
+        uint32_t t = 50000;
+        if (scene == 2) make_inline(ui, t);
+        g_stub.self_powered = scene != 2;
+        g_stub.pm_online = true;
+        g_stub.pd_seen_attach = true;
+        g_stub.caps = {};
+        g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 2;
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+        g_stub.caps.pdos[1] = {pd::PdoType::Fixed, 0, 9000, 9000, 3000, 27000};
+        g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+        g_stub.sink = {};
+        g_stub.contract = {};
+        if (scene == 1) {
+            g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.held = true; g_stub.sink.auto_hold = true;
+            g_stub.sink.pos = 1; g_stub.sink.mv = 5000; g_stub.sink.ma = 3000;
+        }
+        if (scene == 2) {
+            g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 2;
+            g_stub.contract.mv = 9000; g_stub.contract.op_ma = g_stub.contract.max_ma = 3000;
+        }
+        g_stub.pm.vbus_mv = scene == 2 ? 9000 : 5000;
+        g_stub.pm.current_ma = scene == 2 ? 1500 : 0;
+        g_stub.pm.power_mw = scene == 2 ? 13500 : 0;
+        t += 1000;
+        for (int i = 0; i < 12; i++) ui.tick(t += 100);
+        ui.open_place(bench::Place::Charger, t += 100);
+        settle(ui, t);
+        CHECK_EQ(cp(ui).overview_mode(), true);
+        const int y = sec_y(3), x0 = kOppRailThickness;
+        const int badge = count_px(y + kit::kSecHeadH, y + kit::kSecHeadH + kit::kSecRowH, x0 + 8, x0 + 8 + kit::kBadgeW,
+                                   kit::kKindFill[1]);
+        int head = 0;   // ink in the heading's chip lane: the Neg and Act chips
+        for (int yy = y; yy < y + kit::kSecHeadH; yy++)
+            for (int x = x0 + 60; x < x0 + 208; x++) head += g_panel[yy * LCD_WIDTH + x] != kBg;
+        char nm[48];
+        std::snprintf(nm, sizeof nm, "k2_link_contract_scene%d", scene);
+        dump_panel(nm);
+        if (scene == 0) {
+            CHECK_EQ(badge, 0);   // "no PD -> 5.00V 0.00A"
+            head_none = head;
+        } else {
+            CHECK(badge > kit::kBadgeW * kit::kBadgeH / 2);   // the PD badge of the contract's offer
+            CHECK(head > head_none + 50);                     // "Neg 15W" / "Neg 27W" beside "Act"
+        }
+    }
+    g_stub.sink = {}; g_stub.contract = {}; g_stub.caps = {}; g_stub.self_powered = false;
+}
+
 int main() {
+    test_contract_section_k2_sink_and_inline();
     test_contract_row_worst_case_fits();
     test_replug_hint_on_the_sink_slice();
     test_emarker_reboot_alert();

@@ -198,27 +198,27 @@ static void test_pd_tabs_text() {
     g_stub.caps.pdos[0] = pd::decode_pdo(fixed);
     ui.goto_page(kPdPage, 1100);
     ui.tick(1200);
-    // Release action focus and scroll to the top of the fact list (PD at y 46, "ID" at y 130).
+    // Release action focus and scroll to the top of the fact list (PD at y 48, "ID" at y 132).
     ui.on_button(Button::Minus, ButtonEvent::Short, 1220);
     ui.on_button(Button::Minus, ButtonEvent::Short, 1240);
     ui.tick(1300);
     for (uint8_t r = 0; r < 4; ++r) {
         ui.set_rotation(r, 1300);
         settle(ui, 1300);
-        check_text(ui, 4, 135, 50, 151, kLabelFont, "ID", kDim, kBg);   // key at x 4, row_y+5 (row 4 at y 130; rows 0-3 wear kind badges)
+        check_text(ui, 4, 137, 50, 153, kLabelFont, "ID", kDim, kBg);   // key at x 4, row_y+5 (row 4 at y 132; rows 0-3 wear kind badges)
         int pd = 0, off = 0;   // the offer keys are kind badges: PD in its colour, the three absent kinds grey
         for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; ++i) pd += g_panel[i] == kit::kKindFill[1], off += g_panel[i] == kInk2;
         CHECK_EQ(pd > kit::kBadgeW * kit::kBadgeH / 2 && pd <= kit::kBadgeW * kit::kBadgeH, true);
         CHECK_EQ(off > 3 * kit::kBadgeW * kit::kBadgeH / 2, true);
         parity(ui, 1300);
     }
-    // Cable place: no cable read, so the identity headline names it.
+    // Cable place: no cable read, so the identity headline row names it (under the CABLE heading).
     ui.goto_page(kConnTabAlias + 1, 1400);
     ui.tick(1700);
     for (uint8_t r = 0; r < 4; ++r) {
         ui.set_rotation(r, 1700);
         settle(ui, 1700);
-        check_text(ui, 8, 2, 204, 30, kMid, "Not read", kInk2, kBg);
+        check_text(ui, 8, kit::kSecHeadH + 1, 204, kit::kSecHeadH + kit::kSecRowH, kLabelFont, "Not read", kInk2, kBg);
         parity(ui, 1700);
     }
     CHECK_EQ(g_stub.requests + g_stub.scans + g_stub.rescans, 0);
@@ -239,11 +239,11 @@ static void test_source_fixed_rows_wrap() {
     for (uint8_t r = 0; r < 4; ++r) {
         ui.set_rotation(r, 1300);
         settle(ui, 1300);
-        // rows: SPR (y 46), SPR (67), EPR, PPS, AVS ...; value column x 52, text 3 px below the row top; the wrapped line's
+        // rows: SPR (y 48), SPR (69), EPR, PPS, AVS ...; value column x 52, text 3 px below the row top; the wrapped line's
         // tail continues its head at a native offset (the landscape map stretches origins, never glyph advances)
-        check_text(ui, 52, 49, 204, 69, kSmall, "5/9/12/15/18/20V", kVolt, kBg);
-        check_text(ui, 52, 49, 204, 69, kSmall, " 3A", kAmp, kBg, 0, false, 16 * kSmall.adv);
-        check_text(ui, 52, 70, 204, 90, kSmall, "24V", kVolt, kBg, 15);
+        check_text(ui, 52, 51, 204, 71, kSmall, "5/9/12/15/18/20V", kVolt, kBg);
+        check_text(ui, 52, 51, 204, 71, kSmall, " 3A", kAmp, kBg, 0, false, 16 * kSmall.adv);
+        check_text(ui, 52, 72, 204, 92, kSmall, "24V", kVolt, kBg, 15);
         parity(ui, 1300);
     }
 }

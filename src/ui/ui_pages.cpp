@@ -856,8 +856,7 @@ void SettingsPage::draw_static() {
         ctx_.rows.set_count(kK2Rows);
         ctx_.rows.select(sel_);
         foot_.invalidate();
-        id_.invalidate();
-        line_.invalidate();
+        id_sig_ = 0;
         static_step_ = 1;
     }
     if (static_step_ == 1) {
@@ -871,49 +870,30 @@ void SettingsPage::draw_static() {
     }
 }
 
-// The K2's identity: the kit block (K2 tag, version, hash chip) over y0..43, then "up 1h05m  USB HID+WebUSB" in font 12
-// (minutes, so it repaints once a minute) and the dashed rule over y44..63. Two slices: the whole is over one armed pass.
+// The K2's identity, the kit's section over y0..47: K2 and the hash chip (amber on a dirty build), the version, then
+// "up 1h05m  USB HID+WebUSB" (minutes, so it repaints once a minute).
 void SettingsPage::paint_identity() {
-    PaintBudget *const bg = ctx_.budget;
-    const Surface &c = ctx_.content;
-    id_.paint_budgeted(1u, bg, static_cast<int>(c.w) * (kIdLineY - kit::kBelowBar), [&] {
-        // "1.3.0-84" in font 24, the hash as a dim chip (amber on a dirty build): 23 characters do not fit one line.
-        const std::string_view ver(kFwVersion);
-        const std::size_t d1 = ver.find('-'), d2 = d1 == std::string_view::npos ? d1 : ver.find('-', d1 + 1);
-        kit::Ident id;
-        id.tag = "K2";
-        id.head.put(ver.substr(0, d2));
-        if (d2 != std::string_view::npos) {
-            std::string_view hash = ver.substr(d2 + 1);
-            const std::size_t d3 = hash.find('-');
-            id.add(hash.substr(0, d3), d3 == std::string_view::npos ? kit::Ident::Plain : kit::Ident::Warn);
-        }
-        uint32_t sig = 0;
-        kit::IdentLayout l{kit::kBelowBar, static_cast<int16_t>(kIdLineY - kit::kBelowBar)};
-        l.dash = false;
-        kit::paint_identity(c, id, true, sig, nullptr, l);
-    });
-    if (bg && bg->more) return;
+    const std::string_view ver(kFwVersion);
+    const std::size_t d1 = ver.find('-'), d2 = d1 == std::string_view::npos ? d1 : ver.find('-', d1 + 1);
+    kit::Ident id;
+    id.name = "K2";
+    id.head.put(ver.substr(0, d2));
+    if (d2 != std::string_view::npos) {
+        std::string_view hash = ver.substr(d2 + 1);
+        const std::size_t d3 = hash.find('-');
+        id.add(hash.substr(0, d3), d3 == std::string_view::npos ? kit::Ident::Plain : kit::Ident::Warn);
+    }
     const uint32_t up_min = ctx_.now / 60000u;
-    const usbcfg::Setting usb = usbcfg::current;
-    const uint32_t usb_mode = usb.hid + 4u * usb.net + 8u * usb.webusb;
-    line_.paint_budgeted(mix_u32(mix_u32(up_min), usb_mode), bg, static_cast<int>(c.w) * (kListY - kIdLineY), [&] {
-        StrBuf<40> line;
-        line.put("up ");
-        if (up_min >= 60) {
-            line.put_u32(up_min / 60).put_char('h');
-            if (up_min % 60 < 10) line.put_char('0');
-        }
-        line.put_u32(up_min % 60).put_char('m');
-        line.put(K2_P("  USB ")).put(usbcfg::describe(usb));   // this boot's mode, the words the USB Link note uses
-        char buf[kFitBuf];
-        const std::string_view v = fit_data(kLabelFont, line.view(), c.w - 12, buf);
-        const int16_t ty = kIdLineY + 3, lw = static_cast<int16_t>(text_width(kLabelFont, v));
-        const kit::Box hole{8, ty, lw, static_cast<int16_t>(kLabelFont.height)};
-        kit::fill_except(c, {0, kIdLineY, c.w, static_cast<int16_t>(kListY - 2 - kIdLineY)}, &hole, lw > 0 ? 1 : 0, kBg);
-        if (lw > 0) gfx_text(c, kLabelFont, 8, ty, v, kInk2, kBg);
-        kit::ident_dash(c, static_cast<int16_t>(kListY - 2));
-    });
+    StrBuf<40> line;
+    line.put("up ");
+    if (up_min >= 60) {
+        line.put_u32(up_min / 60).put_char('h');
+        if (up_min % 60 < 10) line.put_char('0');
+    }
+    line.put_u32(up_min % 60).put_char('m');
+    line.put(K2_P("  USB ")).put(usbcfg::describe(usbcfg::current));   // this boot's mode, the words the USB Link note uses
+    kit::id_line_put(id.line, line.view());
+    kit::paint_ident(ctx_.content, id, false, id_sig_, ctx_.budget, kit::kBelowBar);
 }
 
 // Boot info: the K2B1 record (the boot screen's QR) of this boot, shared as QR codes.

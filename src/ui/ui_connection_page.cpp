@@ -2093,9 +2093,8 @@ bool paint_thumb(const Surface &c, int first, int total, uint32_t &sig, PaintBud
     return true;
 }
 
-// A place page's identity block: the kit's (kit::Ident, kit::paint_identity), shared with the Battery place.
+// A place page's identity: the kit's (kit::Ident, kit::paint_ident), shared with the Battery place.
 using kit::Ident;
-using kit::paint_identity;
 
 // "2B01:0001 Anker": the ids, the vendor only when it fits the line whole.
 void put_line_id(StrBufBase &l, uint16_t vid, uint16_t pid, const char *vendor) {
@@ -2328,12 +2327,19 @@ using BuildRowsFn = void (*)(Rows &, const void *);
     return paint_thumb(c, s.first, total, s.thumb_sig, s.st.bg);
 }
 
-[[gnu::noinline]] bool paint_ident_dim(const Surface &c, const char *head, const char *line, uint32_t &sig, PaintBudget *bg) {
+// The place's heading, as the Link Overview names its section.
+const char *place_name(conn::Tab tab) {
+    return tab == conn::Tab::Source ? text::conn::kSliceTagCharger : tab == conn::Tab::Cable ? text::conn::kSliceTagCable
+                                                                                              : text::conn::kSliceTagSink;
+}
+
+[[gnu::noinline]] bool paint_ident_dim(const Surface &c, conn::Tab tab, const char *head, const char *line, uint32_t &sig, PaintBudget *bg) {
     Ident id;
+    id.name = place_name(tab);
     id.head.put(head);
     id.dim = true;
     id.line.put(line);
-    return paint_identity(c, id, false, sig, bg);
+    return kit::paint_ident(c, id, false, sig, bg);
 }
 
 // The place shows a past session's data: its head, chips and rows go grey, one LAST pill (the cable has its own, below).
@@ -2343,9 +2349,10 @@ bool place_stale(conn::Tab tab, const TabData &d) {
 
 [[gnu::noinline]] bool paint_place_ident(const Surface &c, conn::Tab tab, const TabData &d, uint32_t &sig, PaintBudget *bg) {
     Ident id;
+    id.name = place_name(tab);
     place_ident(id, tab, d);
     if (place_stale(tab, d)) id.make_stale();
-    return paint_identity(c, id, false, sig, bg);
+    return kit::paint_ident(c, id, false, sig, bg);
 }
 
 struct BodyBuildCtx {
@@ -2828,21 +2835,26 @@ void sec_sink(Section &s, SecOut &o, const void *p) {
     const TabData &d = *static_cast<const LinkSec *>(p)->d;
     const MatchResult &r = *d.r;
     const pd::Contract &ct = fusb302::contract();
+    const pd::SinkStatus &sk = fusb302::sink_status();
     s.name = K2_P("CONTRACT");
     const bool reading = d.live_vbus_mv >= 1000 && d.ibus_ma >= 0;
-    const bool have = r.request_seen || (ct.valid && ct.mv > 0);
+    // The K2's own contract when it is the sink (no device's request seen): its trigger's or its own PDO 1 hold (QA
+    // 2026-12-15: a held 5V 3A read "no PD").
+    const bool own = !r.request_seen && (sk.state == pd::SinkState::Ready || sk.held) && sk.pos >= 1 && sk.mv > 0;
+    const bool have = r.request_seen || own || (ct.valid && ct.mv > 0);
     SecRow row;
     if (have) {
-        const uint32_t mv = r.want_mv ? r.want_mv : ct.mv;
-        const uint32_t ma = r.want_ma ? r.want_ma : ct.op_ma ? ct.op_ma : ct.max_ma;
+        const uint32_t mv = r.want_mv ? r.want_mv : own ? sk.mv : ct.mv;
+        const uint32_t ma = r.want_ma ? r.want_ma : own ? sk.ma : ct.op_ma ? ct.op_ma : ct.max_ma;
+        const uint8_t pos = own ? sk.pos : ct.pos;
         const uint32_t mw = r.want_mw ? r.want_mw : round::mv_ma_to_mw(mv, ma);
         const pd::SourceCaps &caps = *d.caps;
         const std::size_t np = std::min<std::size_t>(caps.num_pdos, caps.pdos.size());
         const std::span<const pd::Pdo> cp(caps.pdos.data(), np);
         offers::StackItem it{request_kind(pd::PdoType::Fixed, mv), 0, uint16_t(ma), uint16_t(mv), mw, true};
-        if (ct.pos > 0 && std::size_t(ct.pos) <= np) {
-            const pd::Pdo &x = cp[std::size_t(ct.pos - 1)];
-            it = {offers::stack_kind(x), uint16_t(1u << (ct.pos - 1)), x.max_ma, x.max_mv, offers::pdo_mw(x), true};
+        if (pos > 0 && std::size_t(pos) <= np) {
+            const pd::Pdo &x = cp[std::size_t(pos - 1)];
+            it = {offers::stack_kind(x), uint16_t(1u << (pos - 1)), x.max_ma, x.max_mv, offers::pdo_mw(x), true};
         }
         static constexpr const char *kKey[4] = {"PD", "PPS", "AVS", "EPR"};
         row.badge = static_cast<SecRow::Badge>(int(it.kind) + 1);
@@ -2861,9 +2873,10 @@ void sec_sink(Section &s, SecOut &o, const void *p) {
         row.v.put("none");
         row.ink = SecRow::Dim;
     }
-    if (reading) {   // to 10 mV / 10 mA: "20.04V 1.83A", so the longest range and reading share the row (28 cells)
+    if (reading) {   // two decimals, as the rail: "20.04V 1.83A", so the longest range and reading share the row (28 cells)
         row.v.put(" \xE2\x86\x92 ");
-        put_va(row.v, round::snap_u32(static_cast<uint32_t>(d.live_vbus_mv), 10u), round::snap_u32(static_cast<uint32_t>(d.ibus_ma), 10u));
+        row.v.put_fixed(int32_t(round::snap_u32(static_cast<uint32_t>(d.live_vbus_mv), 10u)), 2).put("V ");
+        row.v.put_fixed(int32_t(round::snap_u32(static_cast<uint32_t>(d.ibus_ma), 10u)), 2).put_char('A');
         char w[12];
         readout::short_watts(w, d.live_mw);
         StrBuf<12> act;
@@ -2922,7 +2935,9 @@ bool ConnectionPage::paint_overview(const MatchResult &r, const pd::SourceCaps &
 
     const int focus = ctx_.ui->ring_view() ? -1 : static_cast<int>(tab_);
     static constexpr kit::SecBuild kBuild[4] = {sec_charger, sec_cable, sec_sink, sec_contract};
-    const bool held = r.request_seen || (fusb302::contract().valid && fusb302::contract().mv > 0);   // a "none" never goes LAST
+    const pd::SinkStatus &sk = fusb302::sink_status();
+    const bool held = r.request_seen || (fusb302::contract().valid && fusb302::contract().mv > 0) ||
+                      ((sk.state == pd::SinkState::Ready || sk.held) && sk.pos >= 1 && sk.mv > 0);   // a "none" never goes LAST
     const bool stale[4] = {d.stale_charger, d.stale_cable, d.stale_sink, held && (d.stale_charger || d.stale_sink)};
     LinkSec x{&d, &facts_, verdict_, none_why_, 1};
     int16_t y = kit::kBodyY;
@@ -2950,10 +2965,10 @@ bool ConnectionPage::paint_actions_ident(const MatchResult &r, const pd::SourceC
                        !(tab_ == conn::Tab::Sink && (k2_is_sink(ctx_.ui->link(), ctx_.inline_mode) || fusb302::identify_current()));
     if (empty) {
         const conn::Empty e = conn::empty_state(tab_, facts_);
-        return paint_ident_dim(ctx_.content, e.title, e.hint, id_sig_, ctx_.budget);
+        return paint_ident_dim(ctx_.content, tab_, e.title, e.hint, id_sig_, ctx_.budget);
     }
     if (no_pd_body()) {
-        return paint_ident_dim(ctx_.content, text::conn::kNoPd, conn::no_pd_line(tab_, none_why_), id_sig_, ctx_.budget);
+        return paint_ident_dim(ctx_.content, tab_, text::conn::kNoPd, conn::no_pd_line(tab_, none_why_), id_sig_, ctx_.budget);
     }
     TabData d;
     fill_tab_data(&d, r, caps, sink);
@@ -2975,7 +2990,7 @@ bool ConnectionPage::paint_empty(bool) {
     const Surface &c = ctx_.content;
     PaintBudget *const bg = ctx_.budget;
     open_body(Body::Empty);
-    if (!paint_ident_dim(c, e.title, e.hint, id_sig_, bg)) return false;
+    if (!paint_ident_dim(c, tab_, e.title, e.hint, id_sig_, bg)) return false;
     ListDrawState st{tail_cleared_, body_clear_y_, bg};
     return paint_place_list(c, false, {first_, res_n_, tot_n_, thumb_sig_, row_sig_, body_n_, st}, noop_build_rows, nullptr);
 }
@@ -3002,7 +3017,7 @@ bool ConnectionPage::paint_body_locked(const void *tab_data) {
     open_body(spec_log_ ? Body::Log : Body::Rows);
     if (spec_log_ && conn::tab_empty(tab_, facts_)) {
         const conn::Empty e = conn::empty_state(tab_, facts_);
-        if (!paint_ident_dim(c, e.title, e.hint, id_sig_, bg)) return false;
+        if (!paint_ident_dim(c, tab_, e.title, e.hint, id_sig_, bg)) return false;
     } else if (!paint_place_ident(c, tab_, d, id_sig_, bg)) {
         return false;
     }
@@ -3027,7 +3042,7 @@ bool ConnectionPage::paint_no_pd_locked(const char *line, uint32_t rp_ma) {
     const Surface &c = ctx_.content;
     PaintBudget *const bg = ctx_.budget;
     open_body(Body::NoPd);
-    if (!paint_ident_dim(c, text::conn::kNoPd, line, id_sig_, bg)) return false;
+    if (!paint_ident_dim(c, tab_, text::conn::kNoPd, line, id_sig_, bg)) return false;
     ListDrawState st{tail_cleared_, body_clear_y_, bg};
     // The debounced fc and current (Row D): the rows are built every tick, a raw jittering reading would repaint them.
     const NoPdBuildCtx bctx{tab_, static_cast<fastcharge::Protocol>(fc_), draw_ma_, vbus_, vooc_, rp_ma};
@@ -3280,7 +3295,7 @@ void ConnectionPage::update(uint32_t now_ms) {
     }
 
     // No input signature: the cells are built every tick and each painter below repaints only what its own output hash says
-    // moved (paint_identity, paint_stack, the place list and its thumb, RowList). A steady link writes no pixel.
+    // moved (paint_ident, paint_section, the place list and its thumb, RowList). A steady link writes no pixel.
     const bool empty = conn::tab_empty(tab_, facts_) && !(tab_ == conn::Tab::Sink && (k2_is_sink(link, ctx_.inline_mode) || fusb302::identify_current()));
     if (view_ == View::Spec && !spec_log_ && empty) {
         paint_empty(false);
