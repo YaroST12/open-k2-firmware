@@ -1973,6 +1973,13 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
 }
 void ChargerTestPage::build_results() {
     build_grid(false, true);
+    // Deep + Spec: the chips take the sweep marks from the card's PD Spec section, the one source the card reads too (CardsPage::load_cur).
+    // The chained PD Spec stores it after this run's Results first show, so each entry reads it again.
+    const auto st = s_.runner_.steps();
+    const bool deep = s_.runner_.level() == ct::Level::Deep;
+    result_layout::SpecSweep sec{};
+    if (deep && s_.card_no_ != 0) report_card::hw::spec_sweep(s_.card_no_, sec.pass, sec.fail);
+    spec_sweep_ = result_layout::spec_sweep_for(deep, std::any_of(st.begin(), st.end(), ct::is_pd_sweep), sec);
     compose_best();
 }
 // The best passing mode per protocol family as one line. Families are dropped from the end (lowest watts first) when the
@@ -3423,7 +3430,9 @@ void ChargerTestPage::grid_row(int index, kit::ResultRowSpec &out) {
                          header,
                          results,
                          -1,
-                         s_.selection_};
+                         s_.selection_,
+                         false,
+                         spec_sweep_};
     build_grid_row(ga, index, grid_buf_, out);
     if (header && hdr_line > 0) {   // a row's second header line reads as on the grid: no label (nor sweep mark) of its own
         out.label = {};

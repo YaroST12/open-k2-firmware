@@ -241,6 +241,16 @@ Cell cell(const std::uint8_t* w, std::size_t n, std::size_t id, std::uint16_t* f
     return read_cell(r, id, fails);
 }
 
+void sweep_bits(const std::uint8_t* w, std::size_t n, std::uint16_t& pass, std::uint16_t& fail) {
+    pass = fail = 0;
+    for (std::size_t col = 0; col < sc::kCols; ++col) {
+        const auto m = sweep_at(w, n, col);
+        const auto bit = std::uint16_t(1u << (col + 1));
+        if (m == sc::Mx::Fail) fail |= bit;
+        else if (m == sc::Mx::Pass) pass |= bit;
+    }
+}
+
 sc::Mx sweep_at(const std::uint8_t* w, std::size_t n, std::size_t col) {
     Index ix;
     if (col >= sc::kCols || !parse(w, n, ix) || !ix.matrix_at) return sc::Mx::Na;

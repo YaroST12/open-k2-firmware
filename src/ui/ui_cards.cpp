@@ -739,15 +739,9 @@ void CardsPage::load_cur() {
     grid_no_ = cur_no_;
     cur_has_spec_ = rc::hw::has_spec(cur_.card_no);
     mi_ = read_card_mi(cur_.card_no);
-    // Deep + Spec: the section's sweep marks first, while steps_ holds it (the steps read below takes the bytes back).
+    // Deep + Spec: the section's sweep marks (the charger test's Results read them the same way, ChargerTestPage::build_results).
     spec_sweep_ = {};
-    if (cur_.level == charger_test::Level::Deep && cur_has_spec_ && load_spec(cur_.card_no))
-        for (std::size_t col = 0; col < pdspec::kCols; ++col) {
-            const auto m = specsec::rec::sweep_at(spec_w(), spec_n_, col);
-            const auto bit = std::uint16_t(1u << (col + 1));
-            if (m == pdspec::Mx::Fail) spec_sweep_.fail |= bit;
-            else if (m == pdspec::Mx::Pass) spec_sweep_.pass |= bit;
-        }
+    if (cur_.level == charger_test::Level::Deep && cur_has_spec_) rc::hw::spec_sweep(cur_.card_no, spec_sweep_.pass, spec_sweep_.fail);
     steps_clobbered_ = false;
     spec_no_ = 0;
     rows_ok_ = false;   // steps_ holds the list's row records until now

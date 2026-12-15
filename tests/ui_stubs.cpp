@@ -1595,6 +1595,7 @@ std::size_t run_size(std::uint16_t no) { return g_cf->store.run_size(no); }
 std::size_t run_read(std::uint16_t no, std::size_t off, std::span<std::uint8_t> out) { return g_cf->store.run_read(no, off, out); }
 bool run_seen(std::uint16_t no, RunSeen& out) { return g_cf->store.run_seen(no, out); }
 bool has_spec(std::uint16_t no) { return !scratch::held() && g_cf->store.has_spec(no); }
+bool spec_sweep(std::uint16_t no, std::uint16_t& pass, std::uint16_t& fail) { pass = fail = 0; return !scratch::held() && g_cf->store.spec_sweep(no, pass, fail); }
 bool each_row(RowVisit v, void* ctx) { if (scratch::held()) return false; g_cf->store.each_row(v, ctx); return true; }
 bool last_spec(std::uint16_t& no) { if (scratch::held()) return false; no = g_cf->store.last_spec(); return true; }
 bool card_of(const Identity& id, std::uint16_t& no) { if (scratch::held()) return false; no = g_cf->store.card_of(id); return true; }

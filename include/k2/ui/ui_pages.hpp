@@ -710,6 +710,7 @@ public:
     ~ChargerTestPage() { s_.bind_view(nullptr); }
     unsigned ladder_rescales() const { return ladder_.rescales(); }   // host tests
     const kit::LadderModel &ladder_model() const { return ladder_.model(); }
+    result_layout::SpecSweep spec_sweep() const { return spec_sweep_; }
     void toast_erased(int16_t band_y);   // Ui wiped the toast band from band_y down: what this page had there paints again
     void enter() override { s_.enter(); }
     void draw_static() override;
@@ -811,6 +812,7 @@ private:
     bool best_none_ = false;   // no mode passed: best_ is the PD version and "No passing mode", drawn dim
     bool best_warn_ = false;   // a handover fault or reboot: best_ is the warning (charger_test::handover_warning), drawn kError
     size_t line_n_ = 0;
+    result_layout::SpecSweep spec_sweep_{};   // Deep + Spec: the range chips' marks from the card's PD Spec section, as the card shows them
     int results_row_ = 0;      // selected line to restore when BACK leaves the step list
     uint8_t hdr_first_ = 0, hdr_n_ = 0;   // Steps: the picked row's lines shown as the header (its first line, at most two)
     kit::ActionCell action_;               // Review: START / CONFIRM
