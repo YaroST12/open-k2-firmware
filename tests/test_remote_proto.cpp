@@ -2199,9 +2199,8 @@ static void test_settings_command() {
     const int before = f.settings_writes;
     const std::initializer_list<uint8_t> bad[] = {
         {1, uint8_t(setwire::kCount), 0, 0, 0},
-        {1, uint8_t(setwire::Id::TestLevel), 4, 0, 0},           // past Deep + Spec (3)
-        {1, uint8_t(setwire::Id::SweepRes), 1, 0, 0},            // retired: never present
-        {1, uint8_t(setwire::Id::SpecAfter), 1, 0, 0},           // retired: Test level Deep + Spec
+        {1, uint8_t(setwire::Id::TestLevel), 3, 0, 0},
+        {1, uint8_t(setwire::Id::SweepRes), 4, 0, 0},
         {1, uint8_t(setwire::Id::Autorotate), 5, 0, 0},
         {1, uint8_t(setwire::Id::RotateButtons), 2, 0, 0},
         {1, uint8_t(setwire::Id::LongBack), 10, 0, 0},
@@ -3975,33 +3974,44 @@ static void test_charger_scp_sweep() {
     CHECK_EQ(run(f, request(0x5E, 5, {1}), r), 1); check_header(r, 0x5E, 5, Status::Busy, 0);
 }
 
-// Cmd::ChargerLevel (0x5B): [level(1)] the level of the next run (0 Medium, 1 Light, 2 Deep, 3 Deep + Spec in a PD Spec build),
-// rsp [level(1)]; BadArg past Deep + Spec; Busy while a run is active.
+// Cmd::ChargerLevel (0x5B): [level(1)] the level of the next run (0 Medium, 1 Light, 2 Deep), rsp [level(1)]; BadArg past Deep;
+// Busy while a run is active.
 static void test_charger_level() {
     Fake f; Frame r;
-    static_assert(k2::charger_test::kPickCount == 4, "the host tests build PD Spec in");
-    for (uint8_t l = 0; l < 4; ++l) {
+    for (uint8_t l = 0; l < 3; ++l) {
         CHECK_EQ(run(f, request(0x5B, uint8_t(1 + l), {l}), r), 1);
         check_header(r, 0x5B, uint8_t(1 + l), Status::Ok, 1); check_bytes(r, kRspHeader, {l});
         CHECK_EQ(f.level_set, int(l));
     }
-    CHECK_EQ(f.level_sets, 4);
+    CHECK_EQ(f.level_sets, 3);
     const int calls = f.calls;
-    CHECK_EQ(run(f, request(0x5B, 5, {}), r), 1); check_header(r, 0x5B, 5, Status::BadLength, 0);
-    CHECK_EQ(run(f, request(0x5B, 6, {1, 1}), r), 1); check_header(r, 0x5B, 6, Status::BadLength, 0);
-    CHECK_EQ(run(f, request(0x5B, 7, {4}), r), 1); check_header(r, 0x5B, 7, Status::BadArg, 0);
+    CHECK_EQ(run(f, request(0x5B, 4, {}), r), 1); check_header(r, 0x5B, 4, Status::BadLength, 0);
+    CHECK_EQ(run(f, request(0x5B, 5, {1, 1}), r), 1); check_header(r, 0x5B, 5, Status::BadLength, 0);
+    CHECK_EQ(run(f, request(0x5B, 6, {3}), r), 1); check_header(r, 0x5B, 6, Status::BadArg, 0);
     CHECK_EQ(f.calls, calls);
     f.level_status = Status::Busy;
-    CHECK_EQ(run(f, request(0x5B, 8, {1}), r), 1); check_header(r, 0x5B, 8, Status::Busy, 0);
+    CHECK_EQ(run(f, request(0x5B, 7, {1}), r), 1); check_header(r, 0x5B, 7, Status::Busy, 0);
 }
 
-// Cmd::ChargerSweepDepth (0x5D) is retired with Settings > Sweep step (2026-12-15): every form answers UnknownCmd, nothing is called.
+// Cmd::ChargerSweepDepth (0x5D): [] reads, [depth(1)] sets the sweep step of the next run (0 100 mV, 1 200 mV, 2 Phone, 3 20 mV),
+// rsp [depth]; BadArg from 4 up, BadLength past one byte; Busy while a run is active.
 static void test_charger_sweep_depth() {
     Fake f; Frame r;
+    CHECK_EQ(run(f, request(0x5D, 1, {}), r), 1); check_header(r, 0x5D, 1, Status::Ok, 1); check_bytes(r, kRspHeader, {1});
+    CHECK_EQ(f.depth_sets, 0);
+    for (uint8_t d = 0; d < 4; ++d) {
+        CHECK_EQ(run(f, request(0x5D, uint8_t(2 + d), {d}), r), 1);
+        check_header(r, 0x5D, uint8_t(2 + d), Status::Ok, 1); check_bytes(r, kRspHeader, {d});
+        CHECK_EQ(f.depth_set, d);
+    }
+    CHECK_EQ(f.depth_sets, 4);
+    CHECK_EQ(run(f, request(0x5D, 7, {}), r), 1); check_header(r, 0x5D, 7, Status::Ok, 1); check_bytes(r, kRspHeader, {3});
     const int calls = f.calls;
-    CHECK_EQ(run(f, request(0x5D, 1, {}), r), 1); check_header(r, 0x5D, 1, Status::UnknownCmd, 0);
-    CHECK_EQ(run(f, request(0x5D, 2, {1}), r), 1); check_header(r, 0x5D, 2, Status::UnknownCmd, 0);
+    CHECK_EQ(run(f, request(0x5D, 8, {1, 1}), r), 1); check_header(r, 0x5D, 8, Status::BadLength, 0);
+    CHECK_EQ(run(f, request(0x5D, 9, {4}), r), 1); check_header(r, 0x5D, 9, Status::BadArg, 0);
     CHECK_EQ(f.calls, calls);
+    f.depth_status = Status::Busy;
+    CHECK_EQ(run(f, request(0x5D, 10, {1}), r), 1); check_header(r, 0x5D, 10, Status::Busy, 0);
 }
 
 // Cmd::ChargerSvoocCap (0x59): no payload reads, [mode(1)] sets the ceiling stage of the next run (0 off, 1 on, 2 USB-A); the

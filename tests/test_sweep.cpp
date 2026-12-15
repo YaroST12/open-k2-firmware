@@ -65,34 +65,61 @@ static void test_point_current_is_1a_never_above_the_offer_or_cable() {
     CHECK_EQ(sw::point_ma(thin_cable, 5000, 300), 300u);    // never above the cable limit
 }
 
-// The pass's points over a range of span_mv (a 100 mV multiple): offsets 0, 200, 500, 700, ... up to the span, then the top unless the
-// last offset landed on it. Counted by hand: an independent reading of the 250 mV pass (ctsweep::pass_step).
-static unsigned pass_pts(unsigned span_mv) {
-    unsigned n = 0, o = 0;
-    for (unsigned k = 0; o <= span_mv; ++k) { ++n; o = (k + 1) / 2 * 500 + ((k + 1) % 2 ? 200 : 0); }
-    const bool landed = span_mv % 500 == 0 || span_mv % 500 == 200;
-    return n + (landed ? 0u : 1u);
-}
 static void test_plan_total_counts_every_pps_apdo_within_the_budget() {
-    CHECK_EQ(pass_pts(7700), 32u); CHECK_EQ(pass_pts(1600), 8u); CHECK_EQ(pass_pts(6000), 25u); CHECK_EQ(pass_pts(16000), 65u);
     const auto caps = caps_with({pd::decode_pdo((100u << 10) | 300), pps_apdo(3300, 11000, 5000), pps_apdo(5000, 21000, 3200)});
-    // slot 1 is fixed (not swept): 3.3-4.9 V (8) and 5-11 V (25), then 5-21 V (65)
-    CHECK_EQ(sw::plan_total(caps, 36000), 8u + 25u + 65u);
-    // the ceiling binds: 5-21 V capped at 20 V reads 61 points
-    CHECK_EQ(sw::plan_total(caps, 20000), 8u + 25u + pass_pts(15000));
-    CHECK_EQ(pass_pts(15000), 61u);
+    // slot 1 is fixed (not swept): 78 + 161 points
+    CHECK_EQ(sw::plan_total(caps, 36000), 239u);
+    // the ceiling binds: 3.3-21 V capped at 20 V reads 151 points
+    CHECK_EQ(sw::plan_total(caps, 20000), 78u + 151u);
     // no list / no PPS: no sweep
     CHECK_EQ(sw::plan_total(pd::SourceCaps{}, 36000), 0u);
     const auto no_pps = caps_with({pd::decode_pdo((100u << 10) | 300)});
     CHECK_EQ(sw::plan_total(no_pps, 36000), 0u);
-    // the record budget caps the total in 100 mV cells: seven 3.3-21 V APDOs are 7 * 178 cells, the plan stops at kPdPoints (640):
-    // 3 whole APDOs (534 cells) and 106 / 178 of the 4th, each 8 + 65 points
+    // the record budget caps the total: seven 3.3-21 V APDOs would be 7*178, the plan stops at kMaxPoints
     pd::SourceCaps big; big.valid = true; big.spec_rev = 2;
     big.num_pdos = 7;
     for (unsigned i = 0; i < 7; ++i) big.pdos[i] = pps_apdo(3300, 21000, 5000);
-    CHECK_EQ(sw::plan_total(big, 36000), 73u * 3u + 73u * 106u / 178u);
-    CHECK_EQ(sw::plan_total_capped(caps, 36000, 20000), 98u);   // a 20 V cable still permits 21 V of PPS
-    CHECK_EQ(sw::plan_total_capped(caps, 36000, 9000), 8u + pass_pts(4000) + pass_pts(4000));   // a 9 V cable: 5-9 V twice
+    CHECK_EQ(sw::plan_total(big, 36000), sw::kPdPoints);
+}
+
+// The Tests-list count follows the depth: measured points, while the budget stays in record cells.
+static void test_plan_total_counts_the_points_of_the_depth() {
+    const auto caps = caps_with({pd::decode_pdo((100u << 10) | 300), pps_apdo(3300, 11000, 5000), pps_apdo(5000, 21000, 3200)});
+    using sw::Depth;
+    CHECK_EQ(sw::plan_total(caps, 36000, sw::Kind::Pps, Depth::Step100), 239u);
+    CHECK_EQ(sw::plan_total(caps, 36000, sw::Kind::Pps, Depth::Step200), 40u + 81u);      // 3.3-4.9 and 5-11 V; 5-21 V every 200 mV
+    CHECK_EQ(sw::plan_total(caps, 36000, sw::Kind::Pps, Depth::Step20), 382u + 801u);
+    // phone: 6.8-11 V on the APDO with the most current (slot 2: +168 points), 12.5-19 V on the only one that covers it (+260)
+    CHECK_EQ(sw::plan_total(caps, 36000, sw::Kind::Pps, Depth::Phone), 239u + 168u + 260u);
+    CHECK_EQ(sw::plan_total_capped(caps, 36000, 20000, sw::Kind::Pps, Depth::Step200), 121u);   // a 20 V cable still permits 21 V of PPS
+    CHECK_EQ(sw::plan_total_capped(caps, 36000, 9000, sw::Kind::Pps, Depth::Step200), 30u + 21u);   // a 9 V cable: 3.3-9 V, 5-9 V
+}
+
+static void test_plan_total_budgets_by_100mv_cells_not_measured_points() {
+    using sw::Depth;
+    // Two 3.3-21 V PPS APDOs = 356 cells (<= 640): Step20 measures 81 + 801 = 882 each = 1764 (must not stop at 882 >= 640).
+    const auto two_wide = caps_with({pps_apdo(3300, 21000, 5000), pps_apdo(3300, 21000, 3000)});
+    CHECK_EQ(sw::plan_total(two_wide, 36000, sw::Kind::Pps, Depth::Step20), 882u * 2u);
+    // Five 3.3-21 V PPS APDOs = 890 cells: 3 full (534 cells) + 106/178 of the 4th (640 cells total).
+    const auto five_wide = caps_with({pps_apdo(3300, 21000, 5000), pps_apdo(3300, 21000, 5000), pps_apdo(3300, 21000, 5000),
+                                      pps_apdo(3300, 21000, 5000), pps_apdo(3300, 21000, 5000)});
+    CHECK_EQ(sw::plan_total(five_wide, 36000, sw::Kind::Pps, Depth::Step20), 882u * 3u + 882u * 106u / 178u);
+    // Step200: 90 pts per 178-cell APDO; must still stop at 640 cells (3 * 90 + 90 * 106 / 178), not count all 5 (450).
+    CHECK_EQ(sw::plan_total(five_wide, 36000, sw::Kind::Pps, Depth::Step200), 90u * 3u + 90u * 106u / 178u);
+    // Multi-APDO Phone depth: 78 + 161 + 161 = 400 cells (<= 640); the 3rd APDO must still be counted even though points > 640.
+    const auto three_phone = caps_with({pps_apdo(3300, 11000, 5000), pps_apdo(5000, 21000, 3200), pps_apdo(5000, 21000, 3000)});
+    CHECK_EQ(sw::plan_total(three_phone, 36000, sw::Kind::Pps, Depth::Phone), (78u + 168u) + (161u + 260u) + 161u);
+}
+
+static void test_depth_cycle_visits_every_depth_once_and_returns() {
+    using sw::Depth;
+    Depth d = Depth::Step200;
+    unsigned seen = 0;
+    for (unsigned i = 0; i < sw::kDepthCount; ++i) { seen |= 1u << unsigned(d); d = sw::next_depth(d); }
+    CHECK_EQ(seen, 0xFu);
+    CHECK_EQ(unsigned(d), unsigned(Depth::Step200));   // the default is the cycle's start
+    CHECK_STR(sw::depth_name(Depth::Step200), "200mV");
+    CHECK_STR(sw::depth_name(Depth::Phone), "Phone");
 }
 
 static void test_summary_of_a_clean_track_names_peak_and_errors() {
@@ -235,15 +262,15 @@ static void test_catching_up_is_not_a_finding() {
 }
 
 // ROADMAP "AVS deep sweep": the point plan per range kind. Kind::Avs sweeps the AVS APDOs: SPR AVS in slots 1..7
-// (9-20 V, 45 points of the pass), EPR AVS in slots 8+ when the EPR list is in hand, capped at the monitor ceiling.
+// (9-20 V every 100 mV = 111 points), EPR AVS in slots 8+ when the EPR list is in hand, capped at the monitor ceiling.
 static void test_avs_plan_spr_only() {
     const auto caps = caps_with({pd::decode_pdo((100u << 10) | 300), spr_avs_apdo(200, 50)});   // SPR AVS 9-20 V, slot 2
-    CHECK_EQ(sw::plan_total(caps, 36000, sw::Kind::Avs), 45u);        // 9.0..20.0 V, one pass
-    CHECK_EQ(sw::plan_total(caps, 20000, sw::Kind::Avs), 45u);       // a 20 V cable still covers the 20 V top
+    CHECK_EQ(sw::plan_total(caps, 36000, sw::Kind::Avs), 111u);       // 9.0..20.0 V every 100 mV
+    CHECK_EQ(sw::plan_total(caps, 20000, sw::Kind::Avs), 111u);       // a 20 V cable still covers the 20 V top
     CHECK_EQ(sw::plan_total(caps, 36000, sw::Kind::Pps), 0u);         // no PPS APDO: the PPS sweep counts nothing
     CHECK_EQ(sw::plan_total(caps, 36000), 0u);                        // the default kind is Pps
     const auto avs15 = caps_with({spr_avs_apdo(0, 100)});              // SPR AVS 9-15 V form (low bits zero)
-    CHECK_EQ(sw::plan_total(avs15, 36000, sw::Kind::Avs), pass_pts(6000));   // 9.0..15.0 V
+    CHECK_EQ(sw::plan_total(avs15, 36000, sw::Kind::Avs), 61u);        // 9.0..15.0 V
     // no AVS offered at all: the Tests-list entry is hidden (count 0)
     CHECK_EQ(sw::plan_total(caps_with({pd::decode_pdo((100u << 10) | 300), pps_apdo(3300, 21000, 5000)}), 36000, sw::Kind::Avs), 0u);
     CHECK_EQ(sw::plan_total(pd::SourceCaps{}, 36000, sw::Kind::Avs), 0u);
@@ -252,23 +279,23 @@ static void test_avs_plan_spr_plus_epr_capped_at_the_ceiling() {
     pd::SourceCaps caps = caps_with({pd::decode_pdo((100u << 10) | 300), spr_avs_apdo(200, 50)});
     caps.epr = true; caps.num_pdos = 10;
     caps.pdos[9] = epr_avs_apdo(15000, 48000, 140);                    // EPR AVS 15..48 V, PDP 140 W (slot 10)
-    CHECK_EQ(sw::plan_total(caps, 36000, sw::Kind::Avs), 45u + pass_pts(21000));   // the EPR part caps at the 36 V monitor: 15.0..36.0 V
-    CHECK_EQ(sw::plan_total(caps, 48000, sw::Kind::Avs), 45u + pass_pts(33000));   // a 48 V monitor sweeps to the APDO top
+    CHECK_EQ(sw::plan_total(caps, 36000, sw::Kind::Avs), 111u + 211u);   // the EPR part caps at the 36 V monitor: 15.0..36.0 V
+    CHECK_EQ(sw::plan_total(caps, 48000, sw::Kind::Avs), 111u + 331u);   // a 48 V monitor sweeps to the APDO top
     // an EPR AVS APDO whose range starts above the cap contributes nothing (a 20 V cable, an APDO from 25 V)
     pd::SourceCaps hi = caps; hi.pdos[9] = epr_avs_apdo(25000, 48000, 140);
-    CHECK_EQ(sw::plan_total(hi, 36000, sw::Kind::Avs), 45u + 45u);     // 25..36 V at the monitor ceiling
-    CHECK_EQ(sw::plan_total(hi, 20000, sw::Kind::Avs), 45u);            // under a 20 V cap the EPR part is empty
+    CHECK_EQ(sw::plan_total(hi, 36000, sw::Kind::Avs), 111u + 111u);   // 25..36 V at the monitor ceiling
+    CHECK_EQ(sw::plan_total(hi, 20000, sw::Kind::Avs), 111u);            // under a 20 V cap the EPR part is empty
     // the EPR slots are not swept from an SPR list
     pd::SourceCaps spr = caps; spr.epr = false; spr.num_pdos = 7;
-    CHECK_EQ(sw::plan_total(spr, 36000, sw::Kind::Avs), 45u);
+    CHECK_EQ(sw::plan_total(spr, 36000, sw::Kind::Avs), 111u);
     // the shared record budget still caps the total
     pd::SourceCaps big; big.valid = true; big.spec_rev = 2; big.epr = true; big.num_pdos = 11;
     for (unsigned i = 0; i < 7; ++i) big.pdos[i] = spr_avs_apdo(200, 50);
     for (unsigned i = 7; i < 11; ++i) big.pdos[i] = epr_avs_apdo(15000, 48000, 140);
-    CHECK_EQ(sw::plan_total(big, 36000, sw::Kind::Avs), 45u * 5u + 45u * 85u / 111u);   // 5 x 111 cells, then 85 of the 6th
+    CHECK_EQ(sw::plan_total(big, 36000, sw::Kind::Avs), sw::kPdPoints);
     // the capped variant applies the monitor ceiling and the cable limit (no 21 V PPS bump for AVS)
-    CHECK_EQ(sw::plan_total_capped(caps, 36000, 20000, sw::Kind::Avs), 45u + pass_pts(5000));   // EPR part caps at the 20 V cable: 15..20 V
-    CHECK_EQ(sw::plan_total_capped(caps, 36000, 50000, sw::Kind::Avs), 45u + pass_pts(21000));
+    CHECK_EQ(sw::plan_total_capped(caps, 36000, 20000, sw::Kind::Avs), 111u + 51u);   // EPR part caps at the 20 V cable: 15..20 V
+    CHECK_EQ(sw::plan_total_capped(caps, 36000, 50000, sw::Kind::Avs), 111u + 211u);
 }
 static void test_avs_point_current_never_above_the_pdp_limit_or_1a() {
     const auto epr = epr_avs_apdo(15000, 48000, 140);                  // PDP 140 W at 48 V -> 2916 mA
@@ -484,55 +511,108 @@ static void test_a_break_is_not_a_fold() {
     CHECK_EQ(f.fold_from_mv, 5600u); CHECK_EQ(f.fold_mv, 4900u);
 }
 
-// ---- the 250 mV pass (user 2026-12-15): the point sequence of a row, the located fold ----
+// ---- sweep depth (Settings "Sweep depth"): the point sequence of a row, the phone windows, the located fold ----
 static std::vector<unsigned> seq(const sw::Plan& p) {
     std::vector<unsigned> v;
     for (unsigned mv = p.first(); mv; mv = p.next(mv)) v.push_back(mv);
     return v;
 }
 // part: 0 = the part from 5 V up, 1 = the low part, 2 = the whole range
-static sw::Plan plan_of(sw::Kind k, unsigned min_mv, unsigned max_mv, unsigned cap, int part_sel = 2) {
+static sw::Plan plan_of(sw::Depth d, sw::Kind k, unsigned min_mv, unsigned max_mv, unsigned cap, unsigned wins = 0, int part_sel = 2) {
     const auto whole = sw::point_range(min_mv, max_mv, cap);
     const auto part = part_sel == 2 ? whole : sw::part_range(whole, part_sel == 1);
-    return sw::make_plan(k, part, std::min(max_mv, cap));
+    return sw::make_plan(d, k, part, std::min(max_mv, cap), wins);
 }
-// Steps of 200 and 300 mV in turn: 250 mV on average, every point a record cell and a valid AVS Request (100 mV).
-static void test_the_pass_steps_250mv_on_the_100mv_cells() {
-    const auto s = seq(plan_of(sw::Kind::Pps, 3300, 11000, 36000));
-    CHECK_EQ(s.size(), 32u); CHECK_EQ(s.front(), 3300u); CHECK_EQ(s.back(), 11000u);
-    CHECK_EQ(s[1], 3500u); CHECK_EQ(s[2], 3800u); CHECK_EQ(s[3], 4000u); CHECK_EQ(s[4], 4300u);
-    for (size_t i = 1; i < s.size(); ++i) CHECK_EQ(s[i] - s[i - 1], i % 2 ? 200u : 300u);
+static void test_depth_100_is_the_old_plan() {
+    const auto s = seq(plan_of(sw::Depth::Step100, sw::Kind::Pps, 3300, 11000, 36000));
+    CHECK_EQ(s.size(), 78u); CHECK_EQ(s.front(), 3300u); CHECK_EQ(s.back(), 11000u);
+    for (size_t i = 1; i < s.size(); ++i) CHECK_EQ(s[i] - s[i - 1], 100u);
+    CHECK_EQ(sw::plan_points(plan_of(sw::Depth::Step100, sw::Kind::Pps, 3300, 11000, 36000)), 78u);
+}
+static void test_depth_200_is_a_subset_of_100_plus_the_top() {
+    const auto s = seq(plan_of(sw::Depth::Step200, sw::Kind::Pps, 3300, 21000, 36000));
+    CHECK_EQ(s.size(), 90u);                       // 3.3 .. 20.9 V every 200 mV (89), then the 21.0 V top
+    CHECK_EQ(s.front(), 3300u); CHECK_EQ(s.back(), 21000u);
+    CHECK_EQ(s[s.size() - 2], 20900u);
+    for (size_t i = 1; i + 1 < s.size(); ++i) CHECK_EQ(s[i] - s[i - 1], 200u);
+    CHECK_EQ(s[s.size() - 1] - s[s.size() - 2], 100u);
     for (unsigned mv : s) CHECK_EQ((mv - 3300u) % 100u, 0u);   // every point is a record cell
-    CHECK_EQ(sw::plan_points(plan_of(sw::Kind::Pps, 3300, 11000, 36000)), 32u);
-    CHECK_EQ(seq(plan_of(sw::Kind::Pps, 3300, 21000, 36000)).back() - 3300u, 17700u);
-    const auto a = seq(plan_of(sw::Kind::Avs, 9000, 20000, 36000));
-    CHECK_EQ(a.size(), 45u);
-    for (unsigned mv : a) CHECK_EQ(mv % 100u, 0u);
-    CHECK_EQ(sw::kPassMv, 250u);
+    // a range that ends on the 200 mV grid adds nothing
+    CHECK_EQ(seq(plan_of(sw::Depth::Step200, sw::Kind::Pps, 5000, 9000, 36000)).back(), 9000u);
+    CHECK_EQ(seq(plan_of(sw::Depth::Step200, sw::Kind::Pps, 5000, 9000, 36000)).size(), 21u);
+    // AVS 200 mV too
+    CHECK_EQ(seq(plan_of(sw::Depth::Step200, sw::Kind::Avs, 9000, 20000, 36000)).size(), 56u);   // 9.0 .. 20.0 V, the top on the grid
 }
 static void test_the_apdo_top_is_always_a_point() {
-    CHECK_EQ(seq(plan_of(sw::Kind::Pps, 3300, 21000, 36000)).back(), 21000u);
-    CHECK_EQ(seq(plan_of(sw::Kind::Pps, 3300, 21000, 12300)).back(), 12300u);   // the monitor / cable cap is the top
-    CHECK_EQ(seq(plan_of(sw::Kind::Avs, 9000, 20000, 36000)).back(), 20000u);
-    // a top off the pass: the last step is shorter (5.0 V start: 10.7 V, then the 10.9 V top)
-    const auto t = seq(plan_of(sw::Kind::Pps, 5000, 10900, 36000));
-    CHECK_EQ(t.back(), 10900u); CHECK_EQ(t[t.size() - 2], 10700u);
+    for (auto d : {sw::Depth::Step100, sw::Depth::Step200, sw::Depth::Phone, sw::Depth::Step20}) {
+        CHECK_EQ(seq(plan_of(d, sw::Kind::Pps, 3300, 21000, 36000)).back(), 21000u);
+        CHECK_EQ(seq(plan_of(d, sw::Kind::Pps, 3300, 21000, 12300)).back(), 12300u);   // the monitor / cable cap is the top
+        CHECK_EQ(seq(plan_of(d, sw::Kind::Avs, 9000, 20000, 36000)).back(), 20000u);
+    }
     // an APDO top between two cells but on the 20 mV grid is the exact last point (and off the record's cell grid)
-    const auto p = plan_of(sw::Kind::Pps, 5000, 11020, 36000);
+    const auto p = plan_of(sw::Depth::Step100, sw::Kind::Pps, 5000, 11020, 36000);
     CHECK_EQ(seq(p).back(), 11020u); CHECK_EQ(sw::plan_cell(p, 11020), -1); CHECK_EQ(sw::plan_cell(p, 11000), 60);
-    CHECK_EQ(seq(plan_of(sw::Kind::Pps, 5000, 11010, 36000)).back(), 11000u);   // not on the 20 mV grid: the floor
+    // not on the 20 mV grid: the floor
+    CHECK_EQ(seq(plan_of(sw::Depth::Step20, sw::Kind::Pps, 5000, 11010, 36000)).back(), 11000u);
     // the split parts each end on their own top
-    CHECK_EQ(seq(plan_of(sw::Kind::Pps, 3300, 21000, 36000, 1)).back(), 4900u);
-    CHECK_EQ(seq(plan_of(sw::Kind::Pps, 3400, 21000, 36000, 1)).back(), 4900u);
+    CHECK_EQ(seq(plan_of(sw::Depth::Step200, sw::Kind::Pps, 3300, 21000, 36000, 0, 1)).back(), 4900u);
+    CHECK_EQ(seq(plan_of(sw::Depth::Step200, sw::Kind::Pps, 3400, 21000, 36000, 0, 1)).back(), 4900u);
 }
-// The FH22 fold sits in the last 100 mV (19.9 V gives 19.75 V; 20.0 V gives 19.66 V; then 19.42 V): the pass has to catch it
-// (from 19.7 V a 300 mV request step to 20.0 V moved the output +114 mV: a Break at 20.0 V; 20.2 V is the Fold).
+static void test_depth_20_steps_every_pps_quantum_but_avs_stays_100() {
+    const auto s = seq(plan_of(sw::Depth::Step20, sw::Kind::Pps, 3300, 21000, 36000));
+    CHECK_EQ(s.size(), 886u);
+    for (size_t i = 1; i < s.size(); ++i) CHECK_EQ(s[i] - s[i - 1], 20u);
+    CHECK_EQ(seq(plan_of(sw::Depth::Step20, sw::Kind::Avs, 9000, 20000, 36000)).size(), 111u);
+    CHECK_EQ(sw::plan_cell(plan_of(sw::Depth::Step20, sw::Kind::Pps, 3300, 21000, 36000), 3400), 1);
+    CHECK_EQ(sw::plan_cell(plan_of(sw::Depth::Step20, sw::Kind::Pps, 3300, 21000, 36000), 3320), -1);
+}
+static void test_phone_depth_is_20mv_inside_the_two_windows_only() {
+    const auto s = seq(plan_of(sw::Depth::Phone, sw::Kind::Pps, 3300, 21000, 36000, 3));
+    CHECK_EQ(s.size(), 606u);                    // 178 cells, 42 + 65 of them replaced by 210 + 325 twenty-mV points
+    for (size_t i = 1; i < s.size(); ++i) {
+        const bool fine = (s[i - 1] >= 6800 && s[i - 1] < 11000) || (s[i - 1] >= 12500 && s[i - 1] < 19000);
+        CHECK_EQ(s[i] - s[i - 1], fine ? 20u : 100u);
+    }
+    // 2:1 charging on a discharged 2S phone (13.00 -> 13.10 V) is inside the high window (12.5-19 V)
+    CHECK_EQ(sw::depth_step(sw::Depth::Phone, sw::Kind::Pps, 2, 12400), 100u);
+    CHECK_EQ(sw::depth_step(sw::Depth::Phone, sw::Kind::Pps, 2, 12500), 20u);
+    CHECK_EQ(sw::depth_step(sw::Depth::Phone, sw::Kind::Pps, 2, 13000), 20u);
+    CHECK_EQ(sw::depth_step(sw::Depth::Phone, sw::Kind::Pps, 2, 13080), 20u);
+    // a window the APDO does not own (wins bit clear) is swept at 100 mV; AVS never has windows
+    CHECK_EQ(seq(plan_of(sw::Depth::Phone, sw::Kind::Pps, 3300, 21000, 36000, 0)).size(), 178u);
+    CHECK_EQ(seq(plan_of(sw::Depth::Phone, sw::Kind::Pps, 3300, 21000, 36000, 2)).size(), 178u - 65u + 325u);
+    CHECK_EQ(seq(plan_of(sw::Depth::Phone, sw::Kind::Avs, 9000, 20000, 36000, 3)).size(), 111u);
+    // the cap clips the window: 11.0 V ceiling ends inside neither
+    const auto c = seq(plan_of(sw::Depth::Phone, sw::Kind::Pps, 3300, 21000, 9000, 3));
+    CHECK_EQ(c.back(), 9000u); CHECK_EQ(c.size(), 35u + 111u);   // 3.3..6.7 V (35 cells), then 6.8..9.0 V at 20 mV (111)
+    CHECK_EQ(c[34], 6700u); CHECK_EQ(c[35], 6800u); CHECK_EQ(c[36], 6820u);   // the first fine point is 6.8 V, the grid joins once
+    for (size_t i = 1; i < c.size(); ++i) CHECK_EQ(c[i] > c[i - 1], true);   // strictly rising: no point twice
+}
+static void test_phone_windows_go_to_the_apdo_with_the_most_current() {
+    const auto small = pps_apdo(3300, 11000, 3000), big = pps_apdo(3300, 21000, 5000), mid = pps_apdo(3300, 21000, 3000);
+    // 6.8-11 V: both cover it, the 5 A one wins; 14-19 V: only the big one reaches
+    const auto caps = caps_with({pd::decode_pdo(0x0001912c), small, big});
+    CHECK_EQ(sw::phone_wins(caps, 36000, 1), 0u);   // the fixed 5 V PDO has no window
+    CHECK_EQ(sw::phone_wins(caps, 36000, 2), 0u);
+    CHECK_EQ(sw::phone_wins(caps, 36000, 3), 3u);
+    // equal current: the wider overlap wins (the 21 V one covers more of 14-19 V than the 11 V one covers of 6.8-11 V: both fully)
+    const auto tie = caps_with({small, mid});
+    CHECK_EQ(sw::phone_wins(tie, 36000, 1), 1u);    // 6.8-11 V: tie on current and overlap -> the first APDO
+    CHECK_EQ(sw::phone_wins(tie, 36000, 2), 2u);    // 14-19 V: only the 21 V one reaches
+    // the monitor / cable cap clips what an APDO can reach: a 12 V cap leaves no 14-19 V window at all
+    CHECK_EQ(sw::phone_wins(caps, 12000, 3), 1u);
+    // a partial overlap still counts (an APDO that stops at 9 V covers 2.2 V of the 6.8-11 V window)
+    const auto part = caps_with({pps_apdo(3300, 9000, 3000)});
+    CHECK_EQ(sw::phone_wins(part, 36000, 1), 1u);
+}
+// The FH22 fold sits in the last 100 mV (19.9 V gives 19.75 V; 20.0 V gives 19.66 V; then 19.42 V): a 200 mV sweep has to catch it
+// (track_limit(200) = 150: 200 mV request step, the output moved +14 mV, so 186 behind is a Break at 20.0 V; 20.2 V is the Fold).
 static int fh22_level(int req) {
     if (req <= 19980) return req - 150;
     return req == 20000 ? 19664 : req == 20100 ? 19503 : req <= 20200 ? 19423 : 19420;
 }
 static void test_fh22_fold_is_caught_at_200mv() {
-    const auto p = plan_of(sw::Kind::Pps, 5000, 21000, 36000);
+    const auto p = plan_of(sw::Depth::Step200, sw::Kind::Pps, 5000, 21000, 36000);
     pd::TrackScan scan;
     std::vector<int16_t> rec(161, sw::kHole);
     for (unsigned mv = p.first(); mv; mv = p.next(mv)) {
@@ -545,13 +625,13 @@ static void test_fh22_fold_is_caught_at_200mv() {
     CHECK_EQ(scan.found(), true);
     CHECK_EQ(scan.kind(), pd::Track::Break);           // 20.0 V: +14 mV for a 200 mV step
     const auto s = sw::summarize(rec, 5000);
-    CHECK_EQ(s.points, 65u);                           // 5.0..21.0 V, one pass
+    CHECK_EQ(s.points, 81u);                           // 5.0..21.0 V every 200 mV
     CHECK_EQ(s.peak_mv, 19664u); CHECK_EQ(s.peak_at_mv, 20000u);
     CHECK_EQ(s.fold_from_mv, 20000u);                  // the break the 20.2 V point falls away from is the fold's onset
-    CHECK_EQ(s.fold_ok_mv, 19700u);                    // the last pass point before 20.0 V
+    CHECK_EQ(s.fold_ok_mv, 19800u);
     CHECK_EQ(s.fold_mv, 19420u);
     char buf[sw::kFoldTextMax];
-    CHECK_STR(std::string(buf, sw::format_fold(s, buf)).c_str(), "folds to 19.4V above 19.7V");
+    CHECK_STR(std::string(buf, sw::format_fold(s, buf)).c_str(), "folds to 19.4V above 19.8V");
     // a break that stays level is no fold
     std::vector<int16_t> flat(rec.begin(), rec.end());
     for (size_t i = 76; i < flat.size(); ++i) if (flat[i] != sw::kHole) flat[i] = int16_t(19664 - int(5000 + 100 * i));
@@ -640,8 +720,12 @@ static void test_apdo_view_keeps_located_fold_when_cell_grid_has_none() {
 int main() {
     test_apdo_view_keeps_a_located_fold();
     test_apdo_view_keeps_located_fold_when_cell_grid_has_none();
-    test_the_pass_steps_250mv_on_the_100mv_cells();
+    test_depth_100_is_the_old_plan();
+    test_depth_200_is_a_subset_of_100_plus_the_top();
     test_the_apdo_top_is_always_a_point();
+    test_depth_20_steps_every_pps_quantum_but_avs_stays_100();
+    test_phone_depth_is_20mv_inside_the_two_windows_only();
+    test_phone_windows_go_to_the_apdo_with_the_most_current();
     test_fh22_fold_is_caught_at_200mv();
     test_refiner_locates_the_fh22_fold_to_20mv();
     test_refiner_gives_up_when_the_good_point_no_longer_tracks_and_skips_a_20mv_gap();
@@ -655,6 +739,9 @@ int main() {
     test_point_plan_covers_the_apdo_in_100mv_steps();
     test_point_current_is_1a_never_above_the_offer_or_cable();
     test_plan_total_counts_every_pps_apdo_within_the_budget();
+    test_plan_total_counts_the_points_of_the_depth();
+    test_plan_total_budgets_by_100mv_cells_not_measured_points();
+    test_depth_cycle_visits_every_depth_once_and_returns();
     test_avs_plan_spr_only();
     test_avs_plan_spr_plus_epr_capped_at_the_ceiling();
     test_avs_point_current_never_above_the_pdp_limit_or_1a();

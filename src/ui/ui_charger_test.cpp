@@ -35,7 +35,6 @@
 #include "k2/pd/pd_source.hpp"
 #include "k2/pd/pdtrace.hpp"
 #include "k2/chargertest/report_card_deep.hpp"
-#include "k2/chargertest/spec_chain.hpp"
 #include "k2/chargertest/report_card_delta.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/chargertest/provenance.hpp"
@@ -93,6 +92,9 @@ static_assert(step_label::kInterludeCells <= kChipBigCells, "an interlude name i
 static_assert(ChargerTestPage::kAnnouncePx == runlay::kRightW * runlay::kChipH, "the announce budget is the chip");
 static_assert(runlay::kLimitCells == runview::kLimitCells && runlay::kPhaseCells == runview::kPhaseCells && runlay::kErrCells == runview::kErrCells,
               "the run_view texts and their boxes");
+// A walk's six levels in the cells: two rows of three.
+constexpr int kWalkPerRow = 3, kWalkRows = (ct::kStepWalkCount + 1) / kWalkPerRow;
+static_assert(kWalkRows * kWalkPerRow == ct::kStepWalkCount + 1, "the walk's levels fill its rows");
 // The ladder's parts (run_layout.hpp: the user tunes them).
 constexpr kit::LadderGeom kLadderGeom{runlay::kLadLabelX, runlay::kLadScaleX, runlay::kLadAxisX, runlay::kLadAxisW, runlay::kLadBracketX, runlay::kLadBracketW,
                                       runlay::kLadTickX, runlay::kLadTickW, runlay::kLadTickH, runlay::kLadNeedleX, runlay::kLadNeedleW, runlay::kLadNeedleH};
@@ -121,10 +123,7 @@ static_assert(all_fit_p(kPresetNames, kSmallAdvPx, kit::kTailX - kit::kTextX - 3
 constexpr const char* kReattachConfirm = K2_P("Press again. K2 blinks once");
 static_assert(fits_px_p(kSmallAdvPx, kReattachConfirm, 216), "the re-attach confirmation is wider than the footer");
 // The level words on Review (charger_test::Level order: Medium, Light, Deep).
-constexpr const char *kLevelItems[ct::kLevelCount + 1] = {K2_P("Light"), K2_P("Medium"), "Deep", K2_P("Deep + Spec")};
-// Deep + Spec on a K2 the charger powers runs as Deep (its own sweep, no PD Spec): Review's footer says so.
-constexpr const char *kDeepOnlyNote = K2_P("Self-powered. Deep only");
-static_assert(fits_px_p(kSmallAdvPx, kDeepOnlyNote, 216), "the Deep only note is wider than the footer");
+constexpr const char *kLevelItems[ct::kLevelCount] = {K2_P("Light"), K2_P("Medium"), "Deep"};
 constexpr int level_segment(ct::Level l) { return l == ct::Level::Light ? 0 : l == ct::Level::Medium ? 1 : 2; }
 static_assert(level_segment(ct::next_level(ct::Level::Light)) == 1 && level_segment(ct::next_level(ct::Level::Medium)) == 2 &&
               level_segment(ct::next_level(ct::Level::Deep)) == 0, "OK steps the level to the right and wraps");
@@ -794,7 +793,6 @@ bool ChargerTestSession::boot_load(bool cancel) {
         auto_resume_ = resume_pending_;   // every interrupted run resumes by itself once VBUS has been steady (BACK at boot cancels)
         self_run_ = r.has_meta && r.meta.unattended;   // unattended is what self_powered() was when the run started
         run_guard_ = r.has_meta ? r.meta.guard : uint8_t(0);   // the guard's reading at START stays with the run (its card)
-        run_chain_ = r.has_meta && r.meta.spec_chain ? kChainYes : 0;           // a resumed Deep + Spec run still hands over when it completes
         resume_cable_ = r.has_meta ? ctcable::Choice{static_cast<ctcable::Kind>(r.meta.cable_kind), r.meta.cable_seq} : ctcable::Choice{};
         // The run's identity rides in the intent marker from this boot on (a second power loss before the resume re-arms it).
         if (resume_pending_) rdcomeback::set_run_cable(resume_cable_);
@@ -1023,7 +1021,8 @@ void ChargerTestSession::capture_identity() {
     // built now, while the sweep is in RAM, into the share buffer (no share view is open under a finishing run); it is stored beside
     // the card and the share link carries it.
     static_assert(ShareRecord::kBuffer >= report_card::deep::kMaxBlob, "build() needs the whole worst-case block");
-    const std::size_t blk = report_card::deep::build(card_, runner_.steps(), runner_.evidence(), runner_.sweep_view(), ctx_.ui->share_buffer());
+    const std::size_t blk = report_card::deep::build(card_, runner_.steps(), runner_.evidence(), runner_.sweep_view(), ctx_.ui->share_buffer(),
+                                                       runner_.sweep_depth());
     save_card_store(std::span<const uint8_t>(ctx_.ui->share_buffer()).first(blk), true);
 }
 // save_card's tail, on its own frame: it holds the charger's previous Card (292 B) that save_card used to keep
@@ -1208,10 +1207,9 @@ void ChargerTestSession::take_epr_list() {
 void ChargerTestSession::chain_decide() {
     spec_chain_ = false;
 #if K2_PDSPEC
-    if (!run_chain_) return;
-    auto& spec = ctx_.ui->pd_spec();
-    if (run_chain_ == kChainAsked) { spec.chain_note(PdSpecSession::kChainSkipped); return; }   // said in the log at START
+    if (!uiprefs::stored().spec_after) return;
     const auto skip = spec_chain::decide(true, runner_.level(), runner_.state(), runner_.reason(), runner_.handover().outcome);
+    auto& spec = ctx_.ui->pd_spec();
     if (skip == spec_chain::Skip::None) { spec_chain_ = true; spec.chain_note(PdSpecSession::kChainPending); return; }
     K2LOG("[CT] then PD Spec skipped: %s\n", spec_chain::skip_word(skip));
     spec.chain_note(PdSpecSession::kChainSkipped);
@@ -1808,19 +1806,16 @@ void ChargerTestSession::begin_run() {
     in.src_vid = pd::real_vid(card_id_.vid) ? card_id_.vid : 0;   // the VOOC / VIVO rows' vendor gate (ct::bbk_vid)
     const auto run_options = plan_options();
     run_extra_ = run_options.selected & ~options_.selected;
-    run_chain_ = chain_ready() ? kChainYes : chain_want_ && options_.level == ct::Level::Deep ? kChainAsked : 0;
-    if (run_chain_ == kChainAsked)   // Deep + Spec runs as Deep here (Review's note said so); the end says skipped
-        K2LOG("[CT] then PD Spec skipped: %s\n", self_supplied() ? K2_P("self-powered") : K2_P("cable"));
     const auto r = runner_.start(fusb302::caps(), run_options, in, true);
     K2LOG("[TEST] start selected=%u units=%u level=%s -> %s\n", unsigned(run_options.selected), unsigned(options_.units.n),
           ct::name(options_.level), ct::name(r));
     charger_journal::RunMeta meta;
     meta.units = options_.units;
-    meta.pps_sweep = run_options.pps_sweep;   // a resumed run re-plans the sweep rows from the journaled options
-    meta.avs_sweep = run_options.avs_sweep;
-    meta.spec_chain = run_chain_ == kChainYes;
+    meta.pps_sweep = options_.pps_sweep;   // a resumed run re-plans the sweep rows from the journaled options
+    meta.avs_sweep = options_.avs_sweep;
     meta.scp_sweep = options_.scp_sweep;
     meta.level = options_.level;           // a resumed Light run stays Light (never replanned as Medium)
+    meta.sweep_depth = options_.sweep_depth;
     meta.unattended = self_supplied();   // the K2 runs on the measured port (pinned Rd or bus-powered): the run never detaches
     self_run_ = meta.unattended;
     meta.cable_kind = static_cast<uint8_t>(run_cable_.kind); meta.cable_seq = run_cable_.seq;
@@ -1828,9 +1823,8 @@ void ChargerTestSession::begin_run() {
     options_.units = {};   // an explicit unit list serves one run; the next START uses the default order
     if (remote_level_) {   // a remote charger-level serves one run; the next on-device run uses Settings > Test level
         remote_level_ = false;
-        const uint8_t saved = uiprefs::level_pick(uiprefs::stored());
-        options_ = ct::with_level(options_, ct::level_of_pick(saved));
-        chain_want_ = K2_PDSPEC && saved == ct::kPickDeepSpec;
+        const uint8_t saved = uiprefs::stored().ct_level;
+        options_ = ct::with_level(options_, saved < ct::kLevelCount ? ct::Level(saved) : ct::Level::Medium);
     }
     invalidate_confirmation();
     if (r == ct::Reason::None || runner_.state() == ct::State::Unsafe) {
@@ -1880,21 +1874,14 @@ void ChargerTestSession::sync_legacy() {
     else if (options_.selected == (ct::kDefaultAlgorithms & ~kLegacyBits)) options_.selected = ct::kDefaultAlgorithms;   // a picked set stays as picked
     invalidate_confirmation();
 }
-// Deep + Spec runs only where PD Spec can follow: a K2 the charger powers cannot take PD Spec's resets, and a clone past the pick range
-// has no PD Spec cable; there it runs as Deep, its own sweep kept.
-bool ChargerTestSession::chain_ready() const {
-    return chain_want_ && options_.level == ct::Level::Deep && !self_supplied() && spec_chain::pick_of(run_cable_) != 0;
-}
 ct::Options ChargerTestSession::plan_options() const {
     ct::Options o = options_;
     if (legacy_hidden()) for (size_t n = 0; n < o.units.n; ++n) o.selected |= hidden_unit_bit(o.units.u[n]);
-    if (chain_ready()) o.pps_sweep = o.avs_sweep = false;   // Deep + Spec: PD Spec's sweep is the run's one PD sweep
     return o;
 }
-void ChargerTestSession::set_level(ct::Level l, bool remote, bool spec) {
+void ChargerTestSession::set_level(ct::Level l, bool remote) {
     options_ = ct::with_level(options_, l);
     remote_level_ = remote;
-    chain_want_ = K2_PDSPEC && spec && l == ct::Level::Deep;
     invalidate_confirmation();   // the preview's step count follows the level
 }
 void ChargerTestSession::enter() {
@@ -1930,7 +1917,7 @@ void ChargerTestPage::on_stage(bool entering) {
     if (s_.stage_ == Stage::Results) build_results();
     if (s_.stage_ == Stage::Running) {   // a new run: no reading, no window, no scale yet
         step_key_ = 0; hero_ms_ = 0; hero_mv_ = -1; hero_stale_ = true;
-        run_state_ = 0xFF; window_due_ = true; lad_key_ = 0;
+        run_state_ = 0xFF; window_due_ = true; lad_key_ = 0; lad_base_ = -1;
     }
 }
 void ChargerTestPage::on_confirmation_dropped() { foot_.invalidate(); action_.invalidate(); }
@@ -1973,13 +1960,6 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
 }
 void ChargerTestPage::build_results() {
     build_grid(false, true);
-    // Deep + Spec: the chips take the sweep marks from the card's PD Spec section, the one source the card reads too (CardsPage::load_cur).
-    // The chained PD Spec stores it after this run's Results first show, so each entry reads it again.
-    const auto st = s_.runner_.steps();
-    const bool deep = s_.runner_.level() == ct::Level::Deep;
-    result_layout::SpecSweep sec{};
-    if (deep && s_.card_no_ != 0) report_card::hw::spec_sweep(s_.card_no_, sec.pass, sec.fail);
-    spec_sweep_ = result_layout::spec_sweep_for(deep, std::any_of(st.begin(), st.end(), ct::is_pd_sweep), sec);
     compose_best();
 }
 // The best passing mode per protocol family as one line. Families are dropped from the end (lowest watts first) when the
@@ -2062,11 +2042,11 @@ bool sweep_row_shown(int family, int row, unsigned pps_points, unsigned avs_poin
 }
 
 unsigned ChargerTestSession::sweep_points() const {
-    return ctsweep::plan_total_capped(fusb302::caps(), ctx_.cap_mv, fusb302::physical_cable().max_mv, ctsweep::Kind::Pps);
+    return ctsweep::plan_total_capped(fusb302::caps(), ctx_.cap_mv, fusb302::physical_cable().max_mv, ctsweep::Kind::Pps, options_.sweep_depth);
 }
-unsigned ChargerTestSession::scp_sweep_points() const { return ct::scp_sweep_points(ctx_.cap_mv); }
+unsigned ChargerTestSession::scp_sweep_points() const { return ct::scp_sweep_points(options_.sweep_depth, ctx_.cap_mv); }
 unsigned ChargerTestSession::avs_sweep_points() const {
-    return ctsweep::plan_total_capped(fusb302::caps(), ctx_.cap_mv, fusb302::physical_cable().max_mv, ctsweep::Kind::Avs);
+    return ctsweep::plan_total_capped(fusb302::caps(), ctx_.cap_mv, fusb302::physical_cable().max_mv, ctsweep::Kind::Avs, options_.sweep_depth);
 }
 
 uint32_t ChargerTestSession::wait_total_ms() {
@@ -2223,11 +2203,30 @@ constexpr const char *kNoteXiaomi = K2_P("Runs in PD. Nothing to toggle"),
                      *kNotePdFixed = K2_P("Fixed offers: SPR + EPR"), *kNotePps = K2_P("PPS + SPR/EPR AVS offers"),
                      *kNoteClassB = K2_P("20 V. Class A shows a skip"), *kNoteUfcs = K2_P("UART 5/9/12V. Needs UFCS"),
                      *kNoteVivo = K2_P("UART 5/9/11V, unproven"), *kNoteHs = K2_P("Handshake at 5V only"),
-                     *kNoteSweep = K2_P("Every 250mV at 1A. Opt-in"), *kNoteScp = K2_P("Every 250mV, no load");
-constexpr const char *kNotes[] = {kNoteXiaomi, kNotePdFixed, kNotePps, kNoteClassB, kNoteUfcs, kNoteVivo, kNoteHs, kNoteSweep, kNoteScp};
-static_assert(ctsweep::kPassMv == 250, "the sweep notes name the pass step");
+                     *kNoteSweep = K2_P("Every 100mV at 1A. Opt-in"),
+                     *kNoteSweep200 = K2_P("Every 200mV at 1A. Opt-in"), *kNoteSweepPhone = K2_P("100mV, 20mV in phone zones"), *kNoteSweep20 = K2_P("Every 20mV at 1A. Opt-in"),
+                     *kNoteScp = K2_P("Every 100mV, no load"), *kNoteScp200 = K2_P("Every 200mV, no load"), *kNoteScp20 = K2_P("Every 20mV, no load");
+constexpr const char *kNotes[] = {kNoteXiaomi, kNotePdFixed, kNotePps, kNoteClassB,
+                                  kNoteUfcs, kNoteVivo, kNoteHs, kNoteSweep,
+                                  kNoteSweep200, kNoteSweepPhone, kNoteSweep20, kNoteScp, kNoteScp200, kNoteScp20};
+// The SCP sweep line's note: its step at the depth (no phone windows: Phone steps 100 mV).
+const char *scp_sweep_note(ctsweep::Depth d) {
+    return d == ctsweep::Depth::Step200 ? kNoteScp200 : d == ctsweep::Depth::Step20 ? kNoteScp20 : kNoteScp;
+}
 // The Huawei family's Entries list ends with the SCP deep sweep's own line (an Options flag, no algorithm bit).
 bool scp_sweep_row(int family, int row) { return family == kFamHuawei && row == int(selected(kFamilies[kFamHuawei])); }
+// A deep sweep line's note names the step; the AVS sweep steps 100 mV (its Request quantum) at Phone and 20 mV.
+const char *sweep_note(ctsweep::Depth d, bool avs) {
+    if (d == ctsweep::Depth::Step200) return kNoteSweep200;
+    if (avs || d == ctsweep::Depth::Step100) return kNoteSweep;
+    return d == ctsweep::Depth::Phone ? kNoteSweepPhone : kNoteSweep20;
+}
+// The words the Review value and the Running family label append: "Medium 200 mV" in 18 value cells, "USB PD 200 mV" in 16 label cells.
+constexpr const char *kDepthWords[ctsweep::kDepthCount] = {ctsweep::depth_name(ctsweep::Depth::Step100), ctsweep::depth_name(ctsweep::Depth::Step200),
+                                                           ctsweep::depth_name(ctsweep::Depth::Phone), ctsweep::depth_name(ctsweep::Depth::Step20)};
+static_assert(all_fit_p(kDepthWords, kSmallAdvPx, 6 * kSmallAdvPx), "a depth word is wider than its tail");
+static_assert(all_fit_p(kLevelItems, kSmallAdvPx, 11 * kSmallAdvPx), "a Level word and a depth word are wider than the Review value");
+static_assert(all_fit_p(kDepthWords, kLabelAdv, 9 * kLabelAdv), "a depth word after the family label is wider than its cells");
 static_assert(all_fit_p(kNotes, kLabelAdv, kit::kNoteMaxPx), "a note is wider than the row note");
 
 // The Group page's mask for row `row` of family `fam` (the PD family has two algorithm rows - fixed offers, the PPS /
@@ -2372,7 +2371,7 @@ static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
         if (!s_.summary_.runnable) { msg = K2_P("Nothing to run. All skip"); tone = FooterTone::Caution; }
         else if (s_.confirming_) { msg = s_.confirm_reattach_ ? kReattachConfirm : K2_P("Press again to start"); tone = FooterTone::Caution; }
         else if (in.cable_mv == 20000 && s_.summary_.max_mv == 21000) msg = K2_P("PPS 21V on a 20V cable");
-        else if (self_supplied()) msg = s_.chain_want_ ? kDeepOnlyNote : K2_P("Self-powered. VBUS stays up");
+        else if (self_supplied()) msg = K2_P("Self-powered. VBUS stays up");
         break;
     }
     case Stage::Refuse: msg = K2_P("Direct plug is the sure way"); tone = FooterTone::Caution; break;
@@ -2482,14 +2481,14 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
             out.state = avs ? s_.options_.avs_sweep : s_.options_.pps_sweep;
             out.text = avs ? K2_PSV("AVS sweep") : K2_PSV("PPS sweep");
             row_tail_.put_u32(avs ? s_.avs_sweep_points() : s_.sweep_points()).put(" pts");
-            note = kNoteSweep;
+            note = sweep_note(s_.options_.sweep_depth, avs);
             break;
         }
         if (scp_sweep_row(s_.family_, index)) {
             out.state = s_.options_.scp_sweep;
             out.text = K2_PSV("SCP sweep");
             row_tail_.put_u32(s_.scp_sweep_points()).put(" pts");
-            note = kNoteScp;
+            note = scp_sweep_note(s_.options_.sweep_depth);
             break;
         }
         out.state = (s_.options_.selected & m) == m;
@@ -2811,6 +2810,7 @@ Win window_of(const ct::Runner &r, const ct::Step *st) {
         const int t = live.set_mv, m = static_cast<int>(ctsweep::kErrOkMv);
         return {t, t ? ct::PassBand{t - m, t + m, true} : ct::PassBand{}, true, true, true};
     }
+    if (const ct::WalkLive w = r.walk_live(); w.active) return {w.set_mv, r.band_now(), true, true, w.base_mv >= 0};
     if (st && il == ct::Interlude::None) return {static_cast<int>(st->mv), r.band_now(), runview::bounds_as_offsets(*st), true, false};
     if (st && il == ct::Interlude::Ceiling) {
         const ct::PassBand b = ct::pass_band(*st);
@@ -2845,7 +2845,8 @@ void ChargerTestPage::paint_review() {
     buf.put_u32(s_.summary_.runnable).put(K2_P(" run, ")).put_u32(s_.summary_.skipped).put(K2_P(" skip"));
     if (!review_kv(0, K2_P("Tests"), buf.view(), s_.summary_.runnable ? kText : kCaution)) return;
     buf.clear();
-    buf.put(kLevelItems[s_.chain_ready() ? ct::kLevelCount : level_segment(s_.options_.level)]);
+    buf.put(kLevelItems[level_segment(s_.options_.level)]);
+    if (s_.options_.pps_sweep || s_.options_.avs_sweep) buf.put_char(' ').put(ctsweep::depth_name(s_.options_.sweep_depth));   // the sweep's step, when a sweep runs
     if (!review_kv(1, K2_P("Depth"), buf.view(), kText)) return;
 
     buf.clear();
@@ -3012,13 +3013,15 @@ void ChargerTestPage::paint_waiting(uint32_t now) {
 static uint32_t ladder_key(const ct::Runner &r) {
     const ct::Interlude il = r.interlude();
     const uint32_t at = il != ct::Interlude::None ? 0x40000000u | static_cast<uint32_t>(il) : static_cast<uint32_t>(r.index());
-    return mix_u32(mix_u32(r.run_id(), at), r.sweep_live().active ? 2u : 1u) | 1u;
+    return mix_u32(mix_u32(r.run_id(), at), (r.sweep_live().active ? 2u : 1u) | (r.walk_live().active ? 4u : 0u)) | 1u;
 }
 
-// What the ladder shows for the row in flight. The scale is chosen when the row starts; the bracket, the ticks and the needle follow every tick (kit::Ladder repaints only the rows that moved).
+// What the ladder shows for the row in flight. The scale is chosen when the row starts (and once more when a walk's measured base
+// leaves it); the bracket, the ticks and the needle follow every tick (kit::Ladder repaints only the rows that moved).
 void ChargerTestPage::ladder_update(int32_t vbus, bool judged_out) {
     const ct::Runner &r = s_.runner_;
     const ctsweep::Live live = r.sweep_live();
+    const ct::WalkLive w = r.walk_live();
     const Win &wn = win_;   // latched with this model
     const ct::PassBand b = wn.b;
     // A sweep point zooms on its set point like a fixed row (user, 2026-11-28: the +-100 mV bracket stays readable); each point is a
@@ -3029,14 +3032,28 @@ void ChargerTestPage::ladder_update(int32_t vbus, bool judged_out) {
     runview::Scale sc{m.lo_mv, m.hi_mv};
     if (key != lad_key_) {
         lad_key_ = key;
+        lad_base_ = w.active ? w.base_mv : -1;
         sc = runview::sweep_scale(plan_top_mv(r.steps()));
         if (live.active && (wn.target <= 0 || b.hi < b.lo)) sc = runview::sweep_range_scale(live.lo_mv, live.hi_mv);
+        else if (w.active) sc = runview::walk_scale(w.base_mv >= 0 ? w.base_mv : w.set_mv - w.n * w.step_mv, w.step_mv);
         else if (b.hi >= b.lo) sc = runview::ladder_scale(wn.target, b);
+    } else if (w.active && w.base_mv >= 0 && w.base_mv != lad_base_) {   // the base the walk measured: re-anchor once if it left
+        lad_base_ = w.base_mv;
+        if (!runview::walk_fits(sc, w.base_mv, w.step_mv)) sc = runview::walk_scale(w.base_mv, w.step_mv);
     }
     m = {};
     m.lo_mv = sc.lo_mv;
     m.hi_mv = sc.hi_mv;
-    if (b.hi >= b.lo) {   // a sweep's set point in its zoomed window; a range with no target (VOOC) is a bracket alone
+    if (w.active) {   // the walk's six levels: passed, the one asked, the ones to come
+        m.band_lo = b.lo;
+        m.band_hi = b.hi;
+        m.dec = static_cast<uint8_t>(runview::target_decimals(w.set_mv, w.step_mv));
+        m.n = ct::kStepWalkCount + 1;
+        for (int k = 0; k < m.n; ++k) {
+            m.mv[k] = static_cast<uint16_t>(std::max(0, w.set_mv + (k - w.n) * w.step_mv));
+            m.ink[k] = k < w.n ? kOk : k == w.n ? kFocus : kFaint;
+        }
+    } else if (b.hi >= b.lo) {   // a sweep's set point in its zoomed window; a range with no target (VOOC) is a bracket alone
         m.band_lo = b.lo;
         m.band_hi = b.hi;
         if (live.active) m.dec = 2;   // 20 mV points and an 11.02 V top: one decimals setting for the whole row
@@ -3214,10 +3231,11 @@ void ChargerTestPage::paint_running(uint32_t now) {
     const ct::Step *st = shown_step(r, pt);
     const ct::Interlude il = r.interlude();
     const ctsweep::Live live = r.sweep_live();
+    const ct::WalkLive walk = r.walk_live();
     const int32_t vbus = ctx_.pm_online ? ctx_.pm.vbus_mv : -1;
-    // the cells follow the runner (rebuilt only when its revision or step moved); the outline moves at once
+    // the cells follow the runner (rebuilt only when its revision, step or walk moved); the outline moves at once
     const uint32_t at_key = il != ct::Interlude::None ? 0x40000000u | static_cast<uint32_t>(il) : static_cast<uint32_t>(r.index());
-    const uint32_t key = mix_u32(mix_u32(r.revision()), at_key) | 1u;
+    const uint32_t key = mix_u32(mix_u32(mix_u32(r.revision()), at_key), walk.active ? 2u : 1u) | 1u;
     // a new sweep point is a new level: the window and the ladder's zoom follow it at once, not on the hero's next beat (a retarget
     // inside one Requesting state left the last point's zoom up for a tick)
     if (key != step_key_ || live.set_mv != sweep_set_) {   // the model's, not the paint's: a relaid page (a screenshot) judges nothing anew
@@ -3231,6 +3249,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
         grid_key_ = key;
         build_grid(true);
         unit_line_ = line_n_ ? follow_line(layout_, std::span<const result_layout::CompactLine>(lines_.data(), line_n_), r) : 0;
+        walk_cells_ = walk.active && il == ct::Interlude::None;
         int first = 0, n = 0;
         if (line_n_ && !steps.empty()) {   // the unit's lines: every line of the running line's row (an interlude: the row it rests on)
             const uint8_t row = lines_[static_cast<size_t>(unit_line_)].row();
@@ -3241,8 +3260,8 @@ void ChargerTestPage::paint_running(uint32_t now) {
         }
         unit_first_ = static_cast<uint8_t>(first);
         unit_n_ = static_cast<uint8_t>(n);
-        grid_.set_count(n);
-        grid_.show(unit_line_ - first);
+        grid_.set_count(walk_cells_ ? kWalkRows : n);
+        grid_.show(walk_cells_ ? 0 : unit_line_ - first);
     }
     if (hs_ && !fctrig::paint_critical()) hs_ = nullptr;   // the handshake window is over: the chip names the step again
     {
@@ -3250,8 +3269,8 @@ void ChargerTestPage::paint_running(uint32_t now) {
         if (pbg) pbg->spent += dot_px;
         else bg.spent += dot_px;
     }
-    const uint8_t rs = static_cast<uint8_t>(r.state());
-    if (rs != run_state_) {   // a new phase: the window line at once, the error on the hero's next beat
+    const uint8_t rs = static_cast<uint8_t>(static_cast<uint8_t>(r.state()) | (walk.active ? (walk.n + 1u) << 4 : 0u));
+    if (rs != run_state_) {   // a new phase or walk level: the window line at once, the error on the hero's next beat
         run_state_ = rs;
         window_due_ = true;
         hero_stale_ = true;
@@ -3300,7 +3319,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
             t.put(K2_P("Retry ")).put_u32(st->tries - 1u);
             pc = kCaution;
         } else {
-            runview::put_phase(t, r.state(), il, live.active, runview::sweep_pct(live.lo_mv, live.hi_mv, live.set_mv));
+            runview::put_phase(t, r.state(), il, live.active, walk, runview::sweep_pct(live.lo_mv, live.hi_mv, live.set_mv));
         }
         put_line(c, kLabelFont, runlay::kRightX, runlay::kPhaseY, t.view(), pc, runlay::kPhaseCells, cell_sig_[4], false, false, &bg);
         t.clear();
@@ -3315,7 +3334,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
     // the clock alone (never because the stage was relaid); otherwise the hero paints the reading it holds.
     const bool quiet = r.quiet();
     {
-        const bool fine = live.active;
+        const bool fine = live.active || walk.active;
         StrBuf<12> ht, held;
         hero_text(ht, vbus, fine);
         hero_text(held, hero_mv_, hero_fine_);   // as it was taken: a walk or sweep starting changes the digits on the next beat
@@ -3375,11 +3394,22 @@ void ChargerTestPage::paint_running(uint32_t now) {
 }
 
 // Running's cells: the unit's lines (index from its first), without the label column or the current brackets (the limit line
-// names the current). Every row is a volt-only ResultGrid row.
+// names the current); a walk's six levels in two rows of three. Every row is a volt-only ResultGrid row.
 void ChargerTestPage::unit_row(int index, kit::ResultRowSpec &out) {
     out = {};
     out.label_w = kit::kResultLabelMinW;
     const ct::Runner &r = s_.runner_;
+    if (walk_cells_) {
+        static constexpr const char *kLevels[ct::kStepWalkCount + 1] = {"+0", "+1", "+2", "+3", "+4", "+5"};
+        const ct::WalkLive w = r.walk_live();
+        out.n = kWalkPerRow;
+        for (int k = 0; k < kWalkPerRow; ++k) {
+            const int lv = index * kWalkPerRow + k;
+            const kit::Verdict v = !w.active ? kit::Verdict::Pending : lv < w.n ? kit::Verdict::Pass : lv == w.n ? kit::Verdict::Running : kit::Verdict::Pending;
+            out.cells[k] = {v, kLevels[lv], {}};
+        }
+        return;
+    }
     if (index < 0 || index >= unit_n_ || line_n_ == 0) return;
     const int line = std::min(unit_first_ + index, static_cast<int>(line_n_) - 1);
     const auto ln = lines_[static_cast<size_t>(line)];
@@ -3430,9 +3460,7 @@ void ChargerTestPage::grid_row(int index, kit::ResultRowSpec &out) {
                          header,
                          results,
                          -1,
-                         s_.selection_,
-                         false,
-                         spec_sweep_};
+                         s_.selection_};
     build_grid_row(ga, index, grid_buf_, out);
     if (header && hdr_line > 0) {   // a row's second header line reads as on the grid: no label (nor sweep mark) of its own
         out.label = {};

@@ -168,8 +168,7 @@ unsigned mi_watts(const MiMode& m);
 // Returns the blob's length (0 when there is nothing to carry; then `out` is untouched). `out` needs kMaxBlob bytes.
 // The block carries no spec part: the PD spec stage left the charger test (it has its own card section). The decoder still reads the
 // part, so old cards open.
-// `depth`: the retired sweep step's tail (anything but Step100 is written when a sweep is carried). The firmware writes none since the
-// fixed pass (2026-12-15: no tail reads as no step named); the host tests write it to make the cards older firmware wrote.
+// `depth`: the step the run's sweeps ran at; anything but Step100 is written as the tail when a sweep is carried.
 std::size_t build(const Card& c, std::span<const ct::Step> steps, const ct::Evidence& ev, ctsweep::View sweep, std::span<std::uint8_t> out,
                   ctsweep::Depth depth = ctsweep::Depth::Step100);
 

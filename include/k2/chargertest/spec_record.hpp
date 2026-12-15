@@ -182,12 +182,6 @@ Cell cell(const std::uint8_t* w, std::size_t n, std::size_t id, std::uint16_t* f
 // The matrix cell of (check id, column 0..10) (Mx::Na without a matrix, a row or that column). An inferred-limit check's cell reads
 // Pass when measured (a fail stored by older firmware too): its verdict is Unverified.
 sc::Mx matrix_at(const std::uint8_t* w, std::size_t n, std::size_t id, std::size_t col);
-// Deep + Spec (ROADMAP "Deep Charger Test and PD Spec: one sweep, two readers"): what the Deep sweep would say about the APDO in column
-// col, read from the matrix: its range, gain, step and tracking checks (x45 / x15 / x35 / x40 of the column's kind). Fail when one failed
-// there, else Pass when one passed, else Skip when one was skipped; Na without a matrix or a programmable column (no data is never a pass).
-sc::Mx sweep_at(const std::uint8_t* w, std::size_t n, std::size_t col);
-// sweep_at over every column as bits per APDO position (column + 1): the marks a Deep + Spec card's range chips wear (result_layout::SpecSweep).
-void sweep_bits(const std::uint8_t* w, std::size_t n, std::uint16_t& pass, std::uint16_t& fail);
 // The record's sequence number, and setting it in place (the card store numbers the sections it keeps).
 constexpr std::uint16_t get_seq(const std::uint8_t* w) { return static_cast<std::uint16_t>(w[11] | (w[12] << 8)); }
 constexpr void put_seq(std::uint8_t* w, std::uint16_t seq) { w[11] = static_cast<std::uint8_t>(seq & 0xFF); w[12] = static_cast<std::uint8_t>(seq >> 8); }

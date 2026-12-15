@@ -144,7 +144,7 @@ PDS_STOPS = ["running", "done", "cancelled", "run time cap", "transition cap", "
 # ---- PD Spec Check (docs/features/PD_SPEC_CHECK.md): constants ----
 CMD_PD_SPEC = 0x5A        # PD Spec Check: status / start / result (chunked) / stop (k2/core/remote_proto.hpp, tools/pd_spec.py)
 CMD_CHARGER_LEVEL = 0x5B  # [level(1)] the level of the next charger run (0 medium, 1 light, 2 deep); Deep sets both deep sweeps
-CMD_CHARGER_SWEEP_DEPTH = 0x5D  # retired 2026-12-15 with the Sweep step setting (one fixed 250 mV pass): the K2 answers UnknownCmd
+CMD_CHARGER_SWEEP_DEPTH = 0x5D  # [] reads, [depth(1)] sets the deep-sweep step of the next charger run (0 100 mV, 1 200 mV, 2 phone, 3 20 mV)
 CMD_MI_CABLE_AUTH = 0x5C  # Xiaomi cable-side auth (emk_spoof::MiAuthCfg): [0] read, [1, on, key, trailing u32 LE, half, reply, payload] set; rsp [on, key, trailing(4), half, reply, payload]
 PSC_STATUS, PSC_START, PSC_READ, PSC_STOP = 0, 1, 2, 3
 PSC_SAVED = 4             # read card N's saved run file (no 0 = the newest); op 2 serves the newest saved run when RAM has none
@@ -225,10 +225,9 @@ SETTINGS = [
     {"key": "screenshot", "label": "Screenshot", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},
     {"key": "smoothing", "label": "Smoothing", "kind": "pick", "min": 0, "max": 3, "choices": ["Off", "Low", "Medium", "High"]},
     {"key": "wake_port", "label": "Wake port", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},
-    {"key": "test_level", "label": "Test level", "kind": "pick", "min": 0, "max": 3,
-     "choices": ["Medium", "Light", "Deep", "Deep + Spec"]},   # 3: Deep, then PD Spec (a PD Spec build; user 2026-12-15)
+    {"key": "test_level", "label": "Test level", "kind": "pick", "min": 0, "max": 2, "choices": ["Medium", "Light", "Deep"]},
     {"key": "legacy_units", "label": "Huawei/Samsung", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},
-    {"key": "sweep_resolution", "label": "Sweep step (retired)", "kind": "pick", "min": 0, "max": 3,
+    {"key": "sweep_resolution", "label": "Sweep step", "kind": "pick", "min": 0, "max": 3,
      "choices": ["100mV", "200mV", "Phone", "20mV"]},
     {"key": "long_back", "label": "Long Back", "kind": "pick", "min": 0, "max": 6,
      "choices": ["Home", "Numbers", "Graphs", "Link", "Tools", "Log", "K2"],
@@ -240,10 +239,9 @@ SETTINGS = [
      "choices": [(0, "Never"), (30, "30 s"), (60, "60 s"), (120, "2 min"), (300, "5 min")]},
     {"key": "screen_off", "label": "Screen off", "kind": "list", "min": 0, "max": 1800,
      "choices": [(0, "Never"), (120, "2 min"), (300, "5 min"), (600, "10 min"), (1800, "30 min")]},
-    {"key": "spec_after", "label": "Then PD Spec (retired)", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},   # now Test level Deep + Spec
+    {"key": "spec_after", "label": "Then PD Spec", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},   # Deep runs only
 ]
 SETTINGS_BUILD_SCREENSHOT, SETTINGS_BUILD_NET, SETTINGS_BUILD_WEBUSB, SETTINGS_BUILD_PDSPEC = 1, 2, 4, 8
-SETTINGS_BUILD_DEEPSPEC = 16   # the image takes Test level 3 (Deep + Spec); older firmware lacks the bit
 # ACTION 9 (epr-read) answers Ui::PresentResult; the outcome is the K2's toast and the offers read after it.
 EPR_READ_RESULTS = ["started", "comeback (the K2 reboots through the gap)", "inline: nothing sent", "busy, retry", "refused"]
 # ACTION 8 (link-reset) answers Ui::LinkResetResult; 2 (needs the second press) comes back as the need-confirm status instead.
@@ -351,8 +349,8 @@ TEST_AVS_SWEEP_BIT = 1 << 30   # draft_selected bit 30 = the AVS deep sweep on (
 TEST_LEVEL_SHIFT = 28          # draft_selected bits 28..29 = the level of the next run (charger_test::Level)
 TEST_LEVEL_MASK = 3 << TEST_LEVEL_SHIFT
 TEST_SCP_SWEEP_BIT = 1 << 27   # draft_selected bit 27 = the SCP deep sweep on (remote_proto.hpp)
+SWEEP_DEPTHS = ["100", "200", "phone", "20"]   # ctsweep::Depth order (mV; phone = 100 mV plus 20 mV windows, PPS only)
 TEST_LEVELS = ["medium", "light", "deep"]   # charger_test::Level order: Medium 0 (the default), Light 1, Deep 2
-LEVEL_PICKS = TEST_LEVELS + ["deep-spec"]   # charger-level / Test level picks: 3 = Deep, then PD Spec (charger_test::kPickDeepSpec)
 TEST_STATES = ["idle", "baseline", "requesting", "holding", "releasing", "done", "stopped", "unsafe", "detach charger", "initializing...",
                "svooc ceiling", "pd spec"]
 TEST_RESULTS = ["pending", "running", "pass", "fail", "skip"]
@@ -1498,15 +1496,14 @@ def decode_settings(p):
     n, build = p[0], p[1]
     _need(p, 3 + 2 * n, "settings")
     present = lambda s: ((s["key"] != "screenshot" or bool(build & SETTINGS_BUILD_SCREENSHOT)) and
-                         s["key"] not in ("sweep_resolution", "spec_after"))   # retired 2026-12-15: the wire ids stay, never present
+                         (s["key"] != "spec_after" or bool(build & SETTINGS_BUILD_PDSPEC)))
     rows = []
     for i, s in enumerate(SETTINGS[:n]):
         v = int.from_bytes(p[3 + 2 * i:5 + 2 * i], "little")
         rows.append({"key": s["key"], "label": s["label"], "value": v, "text": _setting_text(s, v), "present": present(s)})
     return {"settings": rows, "usb_now": _setting_text(SETTINGS[0], p[2]), "usb_now_flags": p[2],
             "build": {"screenshot": bool(build & SETTINGS_BUILD_SCREENSHOT), "net": bool(build & SETTINGS_BUILD_NET),
-                      "webusb": bool(build & SETTINGS_BUILD_WEBUSB), "pdspec": bool(build & SETTINGS_BUILD_PDSPEC),
-                      "deepspec": bool(build & SETTINGS_BUILD_DEEPSPEC)}}
+                      "webusb": bool(build & SETTINGS_BUILD_WEBUSB), "pdspec": bool(build & SETTINGS_BUILD_PDSPEC)}}
 
 
 def parse_setting_value(key, text):
@@ -2470,17 +2467,26 @@ def charger_sweep(link, on):
 
 
 def charger_level(link, level):
-    """Set the level of the next charger-test run ("light", "medium", "deep" or "deep-spec", or its index). Light asks for nothing
-    above 5 V (it records what is advertised), Medium is the default run, Deep is Medium plus the PPS and AVS deep sweeps (it turns
-    both sweep flags on; Light and Medium turn them off), deep-spec is Deep that hands the charger to PD Spec when it completes (a
-    PD Spec build; the card records Deep). Refused while a run is in progress. Returns the level name."""
-    idx = LEVEL_PICKS.index(level) if isinstance(level, str) else int(level)
-    if idx == LEVEL_PICKS.index("deep-spec") and not decode_settings(link.call(CMD_SETTINGS, b"").payload)["build"]["deepspec"]:
-        # an image from before the level would take the raw 3 as something else: refuse here, the image says it lacks it
-        raise FcRefused("deep-spec: this firmware has no Deep + Spec level (settings build bit 16 clear); use deep or flash a newer image")
+    """Set the level of the next charger-test run ("light", "medium" or "deep", or its index). Light asks for nothing above
+    5 V (it records what is advertised), Medium is the default run, Deep is Medium plus the PPS and AVS deep sweeps (it turns
+    both sweep flags on; Light and Medium turn them off). Refused while a run is in progress. Returns the level name."""
+    idx = TEST_LEVELS.index(level) if isinstance(level, str) else int(level)
     p = link.call(CMD_CHARGER_LEVEL, bytes([idx])).payload
     _need(p, 1, "charger level")
-    return LEVEL_PICKS[p[0]] if p[0] < len(LEVEL_PICKS) else str(p[0])
+    return TEST_LEVELS[p[0]] if p[0] < len(TEST_LEVELS) else str(p[0])
+
+
+def charger_sweep_depth(link, depth=None):
+    """Read (no argument) or set the deep-sweep step of the next charger-test run: "200" (the default), "100", "phone" (100 mV
+    plus 20 mV points in the 6.8-11 V and 14-19 V windows on PPS; AVS stays 100 mV) or "20" (every PPS quantum; AVS 100 mV), or
+    the index. A sweep only runs where the level asks for it. Refused while a run is in progress. Returns the depth name."""
+    if depth is None:
+        p = link.call(CMD_CHARGER_SWEEP_DEPTH, b"").payload
+    else:
+        idx = SWEEP_DEPTHS.index(str(depth)) if str(depth) in SWEEP_DEPTHS else int(depth)
+        p = link.call(CMD_CHARGER_SWEEP_DEPTH, bytes([idx])).payload
+    _need(p, 1, "charger sweep step")
+    return SWEEP_DEPTHS[p[0]] if p[0] < len(SWEEP_DEPTHS) else str(p[0])
 
 
 def mi_cable_auth(link, on=None, key=None, trailing=None, half=None, reply=None, payload=None):
@@ -2616,6 +2622,10 @@ def cmd_charger_scp_sweep(link, a):
 
 def cmd_charger_level(link, a):
     return {"level": charger_level(link, a.level)}
+
+
+def cmd_charger_sweep_depth(link, a):
+    return {"sweep_depth": charger_sweep_depth(link, a.depth)}
 
 
 def cmd_mi_cable_auth(link, a):
@@ -7266,7 +7276,7 @@ COMMANDS = {"ping": cmd_ping, "info": cmd_info, "press": cmd_press, "state": cmd
             "pd": cmd_pd, "identify-device": cmd_identify_device, "pd-reread": cmd_pd_reread, "apple-read": cmd_apple_read,
             "stop": cmd_stop, "lease": cmd_lease, "store": cmd_store, "blackbox": cmd_blackbox, "transcap": cmd_transcap,
             "diagnose": cmd_diagnose, "cable-r": cmd_cable_r, "ufcs": cmd_ufcs, "pd-stress": cmd_pd_stress, "pd-limit": cmd_pd_limit, "pd-spec": cmd_pd_spec, "loop-probe": cmd_loop_probe, "battery": cmd_battery, "lab": cmd_lab, "charger-legacy-tune": cmd_charger_legacy_tune, "qrtest": cmd_qrtest, "charger-test": cmd_charger_test, "charger-units": cmd_charger_units,
-            "charger-cable": cmd_charger_cable, "charger-sweep": cmd_charger_sweep, "charger-avs-sweep": cmd_charger_avs_sweep, "charger-scp-sweep": cmd_charger_scp_sweep, "charger-level": cmd_charger_level, "charger-svooc-cap": cmd_charger_svooc_cap, "cards": cmd_cards,
+            "charger-cable": cmd_charger_cable, "charger-sweep": cmd_charger_sweep, "charger-avs-sweep": cmd_charger_avs_sweep, "charger-scp-sweep": cmd_charger_scp_sweep, "charger-level": cmd_charger_level, "charger-sweep-depth": cmd_charger_sweep_depth, "charger-svooc-cap": cmd_charger_svooc_cap, "cards": cmd_cards,
             "mi-cable-auth": cmd_mi_cable_auth, "mi-sink-key": cmd_mi_sink_key,
             "twin": cmd_twin, "fs": cmd_fs}
 
@@ -7318,9 +7328,11 @@ def build_parser():
     cc.add_argument("cable", nargs="?", help="off | builtin | builtin:<id 1, 2, 4 | epr-50v | xiaomi-6a | oneplus> | "
                     "saved:<library id>; Ra mode + spoof for the run unless off")
     cl = sub.add_parser("charger-level", help="level of the NEXT charger run: light = nothing above 5 V (what is advertised), "
-                        "medium = the default run, deep = medium + the PPS and AVS deep sweeps, deep-spec = deep, then PD Spec "
-                        "on the same charger (its PD sweep instead of deep's)")
-    cl.add_argument("level", choices=LEVEL_PICKS)
+                        "medium = the default run, deep = medium + the PPS and AVS deep sweeps")
+    cl.add_argument("level", choices=TEST_LEVELS)
+    csd = sub.add_parser("charger-sweep-depth", help="sweep step (deep-sweep step) of the NEXT charger run, in mV: 200 (default), 100, phone (100 mV plus "
+                         "20 mV points in the 6.8-11 V and 14-19 V PPS windows), 20; no argument reads it")
+    csd.add_argument("depth", nargs="?", choices=SWEEP_DEPTHS)
     lt = sub.add_parser("charger-legacy-tune", help="Legacy timing knobs of the charger test, RAM only (the constants again at boot): no argument "
                         "lists them, a knob reads it, a knob and a value in ms sets it (quiet_ms 0: start the first handshake at once)")
     lt.add_argument("knob", nargs="?", choices=LEGACY_KNOBS)
@@ -7338,7 +7350,7 @@ def build_parser():
     for name, what, how in (("charger-sweep", "PPS", "off at Light and Medium; Deep turns it on"),
                             ("charger-avs-sweep", "AVS", "off at Light and Medium; Deep turns it on")):
         cs = sub.add_parser(name, help=f"turn the {what} deep sweep of the NEXT charger run on or off "
-                            f"(a 250 mV pass across each APDO, 1 A; {how})")
+                            f"(every 100 mV across each APDO, 1 A; {how})")
         cs.add_argument("state", choices=["on", "off"])
     cs = sub.add_parser("charger-scp-sweep", help="turn the SCP deep sweep of the NEXT charger run on or off (the adapter's listed "
                         "range from 4.5 V, the sweep depth's step, no load; off at Light and Medium; Deep turns it on)")

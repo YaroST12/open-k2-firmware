@@ -541,8 +541,7 @@ static void test_meta_keeps_the_level() {
         CHECK_EQ(int(r.meta.level), int(ct::Level::Medium)); CHECK_EQ(int(r.options.level), int(ct::Level::Medium));
     }
 }
-// The retired sweep depth rides in bits 5..6: a journal that holds one still replays (its Deep level and sweep flags kept; the run
-// resumes with the fixed pass), and the field reads back for the record.
+// The sweep depth rides in bits 5..6; a journal from before them (zero bits) replays as 100 mV, the step it ran.
 static void test_meta_keeps_the_sweep_depth() {
     for (const auto d : {ctsweep::Depth::Step100, ctsweep::Depth::Step200, ctsweep::Depth::Phone, ctsweep::Depth::Step20}) {
         Vol v; cj::Replay r;
@@ -550,7 +549,7 @@ static void test_meta_keeps_the_sweep_depth() {
         arm(v, plan(6));
         CHECK_EQ(int(v.j->meta(m)), 0);
         v.reboot(); v.j->replay(r);
-        CHECK_EQ(int(r.meta.sweep_depth), int(d));
+        CHECK_EQ(int(r.meta.sweep_depth), int(d)); CHECK_EQ(int(r.options.sweep_depth), int(d));
         CHECK_EQ(int(r.meta.level), int(ct::Level::Deep)); CHECK_EQ(r.options.pps_sweep, true);   // its neighbours stay
     }
     std::array<std::uint8_t, 64> buf{};
@@ -566,7 +565,7 @@ static void test_meta_keeps_the_scp_sweep() {
         CHECK_EQ(int(v.j->meta(m)), 0);
         v.reboot(); v.j->replay(r);
         CHECK_EQ(r.meta.scp_sweep, on); CHECK_EQ(r.options.scp_sweep, on);
-        CHECK_EQ(int(r.meta.sweep_depth), int(ctsweep::Depth::Step20)); CHECK_EQ(int(r.options.level), int(ct::Level::Deep));
+        CHECK_EQ(int(r.options.sweep_depth), int(ctsweep::Depth::Step20)); CHECK_EQ(int(r.options.level), int(ct::Level::Deep));
     }
     std::array<std::uint8_t, 64> buf{};
     cj::RunMeta m = meta3(); cj::encode_meta(buf, m);
@@ -586,6 +585,17 @@ static void test_meta_keeps_the_spec_chain() {
     std::array<std::uint8_t, 64> buf{};
     cj::RunMeta m = meta3(); m.spec_chain = true; cj::encode_meta(buf, m);
     CHECK_EQ(buf[4 + 22] & 1, 1);   // a journal from before the bit holds 0 there: no chain (the on = false pass above)
+    // a 1.4.2-975/979 meta (its Deep + Spec level): the chain bit, sweep-step bits written 0. It resumes as Deep with the chain at 100 mV.
+    {
+        Vol v; cj::Replay r;
+        cj::RunMeta m = meta3(); m.level = ct::Level::Deep; m.spec_chain = true; m.sweep_depth = ctsweep::Depth::Step100;
+        arm(v, plan(6));
+        CHECK_EQ(int(v.j->meta(m)), 0);
+        v.reboot(); v.j->replay(r);
+        CHECK_EQ(r.meta.spec_chain, true);
+        CHECK_EQ(int(r.options.level), int(ct::Level::Deep));
+        CHECK_EQ(int(r.options.sweep_depth), int(ctsweep::Depth::Step100));
+    }
 }
 // The Deep-only checks ride the meta record next to the chain bit; a meta from before them reads not-read.
 static void test_meta_keeps_the_deep_checks() {

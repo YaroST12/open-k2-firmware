@@ -241,37 +241,6 @@ Cell cell(const std::uint8_t* w, std::size_t n, std::size_t id, std::uint16_t* f
     return read_cell(r, id, fails);
 }
 
-void sweep_bits(const std::uint8_t* w, std::size_t n, std::uint16_t& pass, std::uint16_t& fail) {
-    pass = fail = 0;
-    for (std::size_t col = 0; col < sc::kCols; ++col) {
-        const auto m = sweep_at(w, n, col);
-        const auto bit = std::uint16_t(1u << (col + 1));
-        if (m == sc::Mx::Fail) fail |= bit;
-        else if (m == sc::Mx::Pass) pass |= bit;
-    }
-}
-
-sc::Mx sweep_at(const std::uint8_t* w, std::size_t n, std::size_t col) {
-    Index ix;
-    if (col >= sc::kCols || !parse(w, n, ix) || !ix.matrix_at) return sc::Mx::Na;
-    const unsigned kind = ix.kinds >> (2 * col) & 3u;
-    if (kind != sc::kColKindPps && kind != sc::kColKindAvs) return sc::Mx::Na;
-    const bool pps = kind == sc::kColKindPps, epr = !pps && col >= 7;
-    static constexpr sc::Check kPps[] = {sc::Check::PpsRange, sc::Check::PpsGain, sc::Check::PpsStep, sc::Check::PpsTrack};
-    static constexpr sc::Check kAvs[] = {sc::Check::AvsRange, sc::Check::AvsGain, sc::Check::AvsStep, sc::Check::AvsTrack};
-    bool pass = false, skip = false;
-    for (std::size_t i = 0; i < 4; ++i) {
-        const sc::Check c = pps ? kPps[i] : epr ? sc::eavs_of(kAvs[i]) : kAvs[i];
-        switch (matrix_at(w, n, static_cast<std::size_t>(c), col)) {
-            case sc::Mx::Fail: return sc::Mx::Fail;
-            case sc::Mx::Pass: pass = true; break;
-            case sc::Mx::Skip: skip = true; break;
-            case sc::Mx::Na: break;
-        }
-    }
-    return pass ? sc::Mx::Pass : skip ? sc::Mx::Skip : sc::Mx::Na;
-}
-
 sc::Mx matrix_at(const std::uint8_t* w, std::size_t n, std::size_t id, std::size_t col) {
     Index ix;
     if (!parse(w, n, ix) || !ix.matrix_at || id >= sc::kChecks || col >= sc::kCols || !ix.has(id)) return sc::Mx::Na;

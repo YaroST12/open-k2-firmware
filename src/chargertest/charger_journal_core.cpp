@@ -162,7 +162,7 @@ void apply(Replay& r, Type t, std::span<const std::uint8_t> p) {
         m.deep.cable = p[23];
         r.evidence.deep = m.deep;
         r.meta = m; r.has_meta = true; r.options.units = m.units; r.options.pps_sweep = m.pps_sweep;
-        r.options.avs_sweep = m.avs_sweep; r.options.level = m.level;
+        r.options.avs_sweep = m.avs_sweep; r.options.level = m.level; r.options.sweep_depth = m.sweep_depth;
         r.options.scp_sweep = m.scp_sweep;
         break;
     }

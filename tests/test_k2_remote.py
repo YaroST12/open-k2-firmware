@@ -2082,10 +2082,9 @@ class ChargerSweepCli(unittest.TestCase):
             kr.build_parser().parse_args(["charger-avs-sweep", "maybe"])
 
     def test_level_sends_0x5b_with_the_level_index(self):
-        for name, code in (("medium", 0), ("light", 1), ("deep", 2), ("deep-spec", 3)):   # 3: Deep, then PD Spec (a pick)
-            ask = code == 3   # deep-spec reads the Settings build byte first (bit 16: the image has the level)
-            r, link = self.invoke(["charger-level", name], ([bytes([0, 8 | kr.SETTINGS_BUILD_DEEPSPEC, 0])] if ask else []) + [bytes([code])])
-            self.assertEqual(link.sent, ([(kr.CMD_SETTINGS, b"")] if ask else []) + [(kr.CMD_CHARGER_LEVEL, bytes([code]))])
+        for name, code in (("medium", 0), ("light", 1), ("deep", 2)):
+            r, link = self.invoke(["charger-level", name], [bytes([code])])
+            self.assertEqual(link.sent, [(kr.CMD_CHARGER_LEVEL, bytes([code]))])
             self.assertEqual(r, {"level": name})
         self.assertEqual(kr.CMD_CHARGER_LEVEL, 0x5B)
         with self.assertRaises(SystemExit):
@@ -2093,13 +2092,32 @@ class ChargerSweepCli(unittest.TestCase):
 
 
 class ChargerSweepDepthCli(unittest.TestCase):
-    """`charger-sweep-depth` is retired with the Sweep step setting (2026-12-15): the id 0x5D stays reserved, the subcommand is gone."""
+    """`charger-sweep-depth [200|100|phone|20]`: the deep-sweep step of the NEXT charger run (firmware command 0x5D): no
+    argument reads it, a name sets it; the wire index follows ctsweep::Depth (0 100 mV, 1 200 mV, 2 phone, 3 20 mV)."""
 
-    def test_the_command_is_retired(self):
+    Link = ChargerSweepCli.Link
+
+    def test_set_sends_the_index_and_names_the_reply(self):
+        link = self.Link([bytes([1])])
+        self.assertEqual(kr.charger_sweep_depth(link, "200"), "200")
+        self.assertEqual(link.sent, [(kr.CMD_CHARGER_SWEEP_DEPTH, bytes([1]))])
+        for name, code in (("100", 0), ("200", 1), ("phone", 2), ("20", 3)):
+            link = self.Link([bytes([code])])
+            self.assertEqual(kr.charger_sweep_depth(link, name), name)
+            self.assertEqual(link.sent, [(kr.CMD_CHARGER_SWEEP_DEPTH, bytes([code]))])
         self.assertEqual(kr.CMD_CHARGER_SWEEP_DEPTH, 0x5D)
-        self.assertFalse(hasattr(kr, "charger_sweep_depth"))
+
+    def test_no_argument_reads(self):
+        link = self.Link([bytes([2])])
+        self.assertEqual(kr.charger_sweep_depth(link), "phone")
+        self.assertEqual(link.sent, [(kr.CMD_CHARGER_SWEEP_DEPTH, b"")])
+
+    def test_parser_takes_only_the_names(self):
+        a = kr.build_parser().parse_args(["charger-sweep-depth", "phone"])
+        self.assertEqual(a.depth, "phone")
+        self.assertIsNone(kr.build_parser().parse_args(["charger-sweep-depth"]).depth)
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-            kr.build_parser().parse_args(["charger-sweep-depth", "200"])
+            kr.build_parser().parse_args(["charger-sweep-depth", "50"])
 
 
 class ChargerSvoocCapCli(unittest.TestCase):
@@ -2937,37 +2955,11 @@ class SettingsCommand(unittest.TestCase):
         self.assertIn("Sweep step", out)
         self.assertIn("replug to apply", out)
 
-    def test_build_bit_16_says_deep_spec(self):
-        self.assertFalse(kr.decode_settings(self.reply(self.VALUES, build=8))["build"]["deepspec"])   # PD Spec, before Deep + Spec
-        self.assertTrue(kr.decode_settings(self.reply(self.VALUES, build=8 | kr.SETTINGS_BUILD_DEEPSPEC))["build"]["deepspec"])
-
     def test_cards_steps_names_the_dropped_rows(self):
         # a card whose plan passed the step table (steps blob format 4): the plain render warns with the count
         r = {"cards": "steps", "no": 3, "steps": [], "dropped": 9}
         self.assertIn("dropped 9 rows", kr.render("cards", r))
         self.assertNotIn("dropped", kr.render("cards", {"cards": "steps", "no": 3, "steps": []}))
-
-    def test_deep_spec_level_needs_build_bit_16(self):
-        outer = self
-
-        def link(build, sent):
-            class Link:
-                def call(self, cmd, payload=b""):
-                    sent.append((cmd, bytes(payload)))
-                    if cmd == kr.CMD_SETTINGS:
-                        return kr.parse_response(rsp(cmd, 1, 0, outer.reply(list(outer.VALUES), build=build)))
-                    return kr.parse_response(rsp(cmd, 1, 0, bytes(payload[:1])))
-            return Link()
-        sent = []
-        with self.assertRaisesRegex(kr.FcRefused, "deep-spec.*build bit 16"):
-            kr.charger_level(link(8, sent), "deep-spec")
-        self.assertEqual([c for c, _ in sent], [kr.CMD_SETTINGS])   # nothing sent to the level command
-        sent = []
-        self.assertEqual(kr.charger_level(link(8 | kr.SETTINGS_BUILD_DEEPSPEC, sent), "deep-spec"), "deep-spec")
-        self.assertEqual(sent[-1], (kr.CMD_CHARGER_LEVEL, bytes([3])))
-        sent = []
-        self.assertEqual(kr.charger_level(link(8, sent), "deep"), "deep")   # the other levels ask nothing first
-        self.assertEqual([c for c, _ in sent], [kr.CMD_CHARGER_LEVEL])
 
     def test_set_by_word_or_number(self):
         sent = []

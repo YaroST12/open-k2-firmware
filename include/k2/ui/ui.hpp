@@ -411,10 +411,6 @@ public:
     const kit::LadderModel *charger_test_ladder() const {
         return page_ == Page::ChargerTest && !depth_ ? &static_cast<const ChargerTestPage *>(pages_.at(0))->ladder_model() : nullptr;
     }
-    // The range chips' sweep marks Results shows (a Deep + Spec run: from the card's PD Spec section); none off the page.
-    result_layout::SpecSweep charger_test_spec_sweep() const {
-        return page_ == Page::ChargerTest && !depth_ ? static_cast<const ChargerTestPage *>(pages_.at(0))->spec_sweep() : result_layout::SpecSweep{};
-    }
     const charger_test::Runner& charger_test_results() const { return charger_test_.results(); }
     // The draft selection on the wire (Cmd::ChargerTest schema 2): the algorithm mask, with bit 31 = the PPS deep
     // sweep on, bit 30 = the AVS deep sweep on, bits 28..29 = the level and bit 27 = the SCP deep sweep on (Options fields,
@@ -425,14 +421,19 @@ public:
                (charger_test_.avs_sweep_on() ? 1u << 30 : 0) | (uint32_t(charger_test_.level()) & 3u) << 28 |
                (charger_test_.scp_sweep_on() ? 1u << 27 : 0);
     }
-    // The level of the next run as picked (charger_test::Level as a byte, or kPickDeepSpec; false for an unknown pick). Sets the deep
-    // sweeps with it; Deep + Spec is Deep that hands the charger to PD Spec.
-    bool charger_test_set_level(uint8_t pick, bool remote = false) {
-        if (pick >= charger_test::kPickCount) return false;
-        charger_test_.set_level(charger_test::level_of_pick(pick), remote, pick == charger_test::kPickDeepSpec);
+    // The level of the next run (charger_test::Level as a byte; false for an unknown level). Sets the deep sweeps with it.
+    bool charger_test_set_level(uint8_t level, bool remote = false) {
+        if (level >= charger_test::kLevelCount) return false;
+        charger_test_.set_level(charger_test::Level(level), remote);
         return true;
     }
-    bool charger_test_spec_chain() const { return charger_test_.chain_wanted(); }
+    // The sweep depth of the next run (ctsweep::Depth as a byte; false for an unknown depth): Settings > Sweep depth, the remote.
+    bool charger_test_set_sweep_depth(uint8_t depth) {
+        if (depth >= ctsweep::kDepthCount) return false;
+        charger_test_.set_sweep_depth(ctsweep::Depth(depth));
+        return true;
+    }
+    uint8_t charger_test_sweep_depth() const { return uint8_t(charger_test_.sweep_depth()); }
     // Settings > Huawei/Samsung tests (uiprefs::legacy_units_shown) changed: FCP, SCP and AFC leave or rejoin the draft.
     void charger_test_legacy_changed() { charger_test_.sync_legacy(); }
     void charger_test_set_sweep(bool on) { charger_test_.set_sweep(on); }

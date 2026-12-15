@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/chargertest/report_card_store.hpp"
 
-#include "k2/chargertest/spec_record.hpp"
 #include "k2/core/log.hpp"
 
 namespace k2::report_card {
@@ -125,15 +124,6 @@ bool Store::ident_of(std::uint16_t card_no, std::span<std::uint8_t, kSideIdent> 
     const auto p = side_ident(steps_buf().first(n), idx_[unsigned(i)].fp);
     if (p.empty()) return false;
     std::copy(p.begin(), p.end(), out.begin());
-    return true;
-}
-
-bool Store::spec_sweep(std::uint16_t card_no, std::uint16_t& pass, std::uint16_t& fail) const {
-    static_assert(kMaxStepsStore >= kMaxSpecStore, "a section fits the steps buffer");
-    const auto b = spec_blob(card_no, steps_buf());
-    pass = fail = 0;
-    if (b.empty()) return false;
-    specsec::rec::sweep_bits(b.data(), b.size(), pass, fail);
     return true;
 }
 

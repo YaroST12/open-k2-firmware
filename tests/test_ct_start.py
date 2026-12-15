@@ -375,13 +375,8 @@ class LevelOption(unittest.TestCase):
         self.assertEqual(ct_start.run_level(ct_start.parse_args([])), "medium")
 
     def test_each_level_parses(self):
-        for name in ("light", "medium", "deep", "deep-spec"):
+        for name in ("light", "medium", "deep"):
             self.assertEqual(ct_start.run_level(ct_start.parse_args(["--level", name])), name)
-
-    def test_deep_spec_is_a_deep_run_for_the_ceiling_stage(self):
-        self.assertEqual(ct_start.svooc_mode(ct_start.parse_args(["--level", "deep-spec"])), "on")
-        with patch.object(ct_start.kr, "charger_level", lambda link, level: level):
-            self.assertIsNone(ct_start.send_level(None, "deep-spec"))
 
     def test_an_unknown_level_is_refused(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
@@ -441,25 +436,20 @@ class SendLevel(unittest.TestCase):
             self.assertIn("could not set the level", why)
             self.assertIn("light", why)
 
-    def test_deep_spec_on_an_image_without_it_is_a_message(self):
-        def refuse(link, level):
-            raise ct_start.kr.FcRefused("deep-spec: this firmware has no Deep + Spec level (settings build bit 16 clear)")
-        with patch.object(ct_start.kr, "charger_level", refuse):
-            why = ct_start.send_level(None, "deep-spec")
-        self.assertIn("could not set the level deep-spec", why)
-        self.assertIn("build bit 16", why)
-
     def test_an_accepted_level_is_none(self):
         with patch.object(ct_start.kr, "charger_level", lambda link, level: level):
             self.assertIsNone(ct_start.send_level(None, "deep"))
 
 
 class SweepDepthOption(unittest.TestCase):
-    """--sweep-depth is retired with the Sweep step setting (2026-12-15): one fixed 250 mV pass, the option is refused."""
+    """--sweep-depth names the step in mV (or phone); without it nothing is sent and the device keeps its own choice."""
 
-    def test_the_option_is_gone(self):
+    def test_the_choices_and_the_default(self):
+        self.assertEqual(ct_start.parse_args([]).sweep_depth, None)
+        for d in ("200", "100", "phone", "20"):
+            self.assertEqual(ct_start.parse_args(["--sweep-depth", d]).sweep_depth, d)
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-            ct_start.parse_args(["--sweep-depth", "200"])
+            ct_start.parse_args(["--sweep-depth", "50"])
 
 
 class SweepOption(unittest.TestCase):
@@ -604,6 +594,7 @@ class LockReleaseAfterStart(unittest.TestCase):
         events = []          # ("A"|"R"|"start"|"poll"|"call", lock depth after the event)
         sweeps = []          # the PPS deep sweep states sent (kr.charger_sweep)
         levels = []          # the levels sent (kr.charger_level)
+        depths = []          # the sweep depths sent (kr.charger_sweep_depth)
         depth = 0
 
         def acquire(wait_s=None, report=None):
@@ -671,12 +662,14 @@ class LockReleaseAfterStart(unittest.TestCase):
                           lambda link, choice=None: {"choice": "builtin", "choice_seq": 1, "run": "off"}), \
              patch.object(ct_start.kr, "charger_sweep", lambda link, on: sweeps.append(on) or on), \
              patch.object(ct_start.kr, "charger_level", lambda link, level: levels.append(level) or level), \
+             patch.object(ct_start.kr, "charger_sweep_depth", lambda link, d=None: depths.append(d) or d), \
              patch.object(ct_start.charger_summary, "summarize", lambda r: "SUMMARY"), \
              contextlib.redirect_stderr(io.StringIO()):
-            rc = ct_start.main(["--wait", "5"])
+            rc = ct_start.main(["--wait", "5", "--sweep-depth", "phone"])
         self.assertEqual(rc, 0)
         self.assertEqual(levels, ["medium"])                # the level is sent on every start (default Medium)
         self.assertEqual(sweeps, [])                        # no sweep flag: the level decides, no sweep command
+        self.assertEqual(depths, ["phone"])                 # --sweep-depth is sent before START
         self.assertEqual(depth, 0)                          # every acquire was released
         kinds = [e for e, _ in events]
         start, first_poll = kinds.index("start"), kinds.index("poll")

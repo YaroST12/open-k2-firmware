@@ -2383,10 +2383,13 @@ test("charger units and cable: wire frames and the cable reply", async () => {
   assert.throws(() => P.decodeChargerCable(u8(...reply.slice(0, 29))), P.FrameError);
 });
 
-test("chargerSweepDepth is retired (0x5D reserved, the K2 answers UnknownCmd)", () => {
-  assert.equal(P.CMD.CHARGER_SWEEP_DEPTH, 0x5D);
-  assert.equal(P.SWEEP_DEPTHS, undefined);
-  assert.equal(P.K2Remote.prototype.chargerSweepDepth, undefined);
+test("chargerSweepDepth: read and set frames mirror k2_remote.charger_sweep_depth", async () => {
+  const { remote, sent } = ctRig((cmd, p) => [p.length ? p[0] : 1]);
+  assert.equal(await remote.chargerSweepDepth(), "200");
+  assert.equal(await remote.chargerSweepDepth("phone"), "phone");
+  assert.deepEqual(sent, [[0x5D, []], [0x5D, [2]]]);
+  await assert.rejects(() => remote.chargerSweepDepth("50"), RangeError);
+  assert.deepEqual(P.SWEEP_DEPTHS, ["100", "200", "phone", "20"]);
 });
 
 test("chargerSvoocCap: the ceiling words and the ident mirror k2_remote.charger_svooc_cap", async () => {
@@ -2707,14 +2710,10 @@ test("settings: read decodes every row, write packs [1, id, value, flags], 0x38"
   assert.equal(r.settings[6].text, "Deep");
   assert.equal(r.settings[8].key, "sweep_resolution");
   assert.equal(r.settings[8].text, "20mV");
-  assert.equal(r.settings[8].present, false);   // retired: never present
   assert.equal(r.settings[13].text, "80%");
   assert.equal(r.settings[15].text, "5 min");
   assert.equal(r.settings[3].present, true);
   assert.equal(r.build.net, false);
-  assert.equal(r.build.deepspec, false);   // build 5: no bit 16, firmware from before Deep + Spec
-  reply[1] = 24;
-  assert.equal(P.decodeSettings(Uint8Array.from(reply)).build.deepspec, true);
   assert.throws(() => P.decodeSettings(Uint8Array.from(reply).slice(0, 10)), P.FrameError);
   assert.deepEqual(P.settingsSetBytes("screen_off", 1800, false), [1, 15, 0x08, 0x07, 0]);
   assert.deepEqual(P.settingsSetBytes("usb_link", 1, true), [1, 0, 1, 0, 1]);
@@ -2967,18 +2966,4 @@ test("pdspec pass shape: range ends, plateau and K2 max; a step's move in whole 
   assert.equal(P.pdSpecRangeText(r), "adv 15.0-36.0 V, eff 15.0-35.0 V (plateau), K2 max");
   assert.equal(P.pdSpecRangeText({ ...r, a: 0x10 | 9, worst: 35600 }), "adv 15.0-36.0 V, eff 15.0-35.6 V");
   assert.equal(P.pdSpecValue("mv1", 44), "0.044 V");
-});
-
-test("Deep + Spec: the sweep marks of a real PD Spec record (PPS at 5, EPR AVS at 9 pass; fixed none; no matrix none)", () => {
-  const h = readFileSync(path.join(here, "fixtures/pdspec/tool_v7_gold.hex"), "utf8").split("\n")[0].replace(/\s+/g, "");
-  const d = P.decodePdSpecRecord(Uint8Array.from(Buffer.from(h, "hex")));
-  const m = P.pdSpecSweepMarks(d);
-  assert.equal(m.length, 11);
-  assert.equal(m[4], "pass");
-  assert.equal(m[8], "pass");
-  assert.equal(m[0], null);
-  assert.deepEqual(P.pdSpecSweepMarks({ checks: [] }), new Array(11).fill(null));
-  const f = JSON.parse(JSON.stringify(d));
-  f.matrix.rows.pps_range[4] = "fail";
-  assert.equal(P.pdSpecSweepMarks(f)[4], "fail");
 });
