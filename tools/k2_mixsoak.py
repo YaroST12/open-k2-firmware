@@ -408,7 +408,9 @@ def caps_over_3a(caps):
 
 
 # How the caps a baseline sees were read: "attach" (a fresh attach: a clean re-attach or `pd attach`) or "asked" (a
-# Get_Source_Cap on a held contract). Some sources answer the two with different lists, so each has its own reference.
+# Get_Source_Cap on a held contract: pd-reread, and pd-rescan on a live contract). Some sources answer the two with
+# different lists, so each has its own reference. Other kinds keep the last read path, unless the list matches the
+# other path's reference (a test that re-attached on its own, a `pd attach` that kept the asked list).
 ASKED_KINDS = ("pd-reread", "pd-rescan")
 ATTACH_KINDS = ("pd-attach",)
 
@@ -446,11 +448,15 @@ class CapsRef:
     def observe(self, i, kind, label, caps, reattach):
         """(ok, value, findings) for one baseline after test i of kind."""
         f = []
-        if reattach or kind in ATTACH_KINDS:
+        if reattach or (kind in ATTACH_KINDS and self.ref.get((label, "asked"), (None,))[0] != caps):
             self.src = "attach"
         elif kind in ASKED_KINDS:
             self.src = "asked"
-        src = self.src   # any other test leaves the list as it was read last
+        elif caps and self.src != "attach" and self.ref.get((label, "attach"), (None,))[0] == caps:
+            self.src = "attach"   # any other test may have re-attached on its own (a Hard Reset): follow the list it left
+        elif caps and self.src != "asked" and self.ref.get((label, "asked"), (None,))[0] == caps:
+            self.src = "asked"
+        src = self.src   # else the list stays as it was read last
         if not caps or caps == "none":
             return True, "not read", f
         tag = f"presentation {label}" + (", asked on a held contract" if src == "asked" else "")
