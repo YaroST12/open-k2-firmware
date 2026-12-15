@@ -1479,6 +1479,7 @@ void ChargerTestSession::drop_identity() {
 // while detached (Rd off), so the Ra and the spoof are in place before the Rd of the next attach. No identity selected = no-op.
 // Re-arming fails only when a tool or the 5 V handover is busy (footer message): the Pd unit then runs without the identity.
 void ChargerTestSession::identity(bool on) {
+    if (cc_armed_) { cc_armed_ = false; drop_identity(); }   // the cable check's last read: its identity goes before the run's own
     if (run_cable_.kind == ctcable::Kind::Off && !oppo_forced_) return;
     if (!on) { drop_identity(); runev::emit(runev::Code::Identity, ctx_.now, 0); return; }
     if (!oppo_forced_ && dialog_spoof_ && dialog_ra_ && emk_spoof::active()) return;   // still armed (the START's, or a Pd unit after a Pd unit)
@@ -1512,6 +1513,35 @@ bool ChargerTestSession::identity_oppo() {
     oppo_base_ = emk_spoof::oppo_auth();
     runev::emit(runev::Code::Identity, ctx_.now, 1);
     return true;
+}
+// The cable check (charger_test::Env::cable_identity): no e-marker = no spoof and no Ra mode; the 3 A read presents the generic cable
+// with its current field at 3 A, the 5 A read the built-in EPR 50 V 5 A cable (the identity proven on hardware). Called while detached;
+// a self-powered K2 keeps its pinned Ra (only the spoof changes). The run's own identity comes back with identity(true).
+ct::CableSkip ChargerTestSession::cable_identity(ct::CableId k) {
+    if (ctx_.inline_mode) return ct::CableSkip::Inline;
+    drop_identity();
+    cc_armed_ = false;
+    const bool pinned = self_supplied();
+    if (k == ct::CableId::None) {
+        if (physical_cable().observed) return ct::CableSkip::EMarker;   // the cable's own e-marker would answer
+        if (fusb302::ra_active() && !fusb302::ra_set(false)) return ct::CableSkip::RaRefused;
+        if (emk_spoof::active()) ctx_.cables.disarm();
+        return ct::CableSkip::Ran;
+    }
+    emrec::Record rec;
+    if (k == ct::CableId::Cable5AEpr) rec = emrec::builtin_cable(emrec::kEprId);
+    else {
+        const auto& g = emrec::builtin_info(0);   // the generic passive cable, its VBUS current field (bits 6:5) at 3 A, Max VBUS 20 V
+        auto v = g.vdos;
+        v[4] = (v[4] & ~((3u << 5) | (3u << 9) | (1u << 17))) | (1u << 5);
+        rec = emrec::make(v, g.spec_rev, g.record_name);
+    }
+    if (emk_spoof::arm_run(rec) != emk_spoof::Err::Ok) return ct::CableSkip::NoSpoof;
+    if (!pinned && !fusb302::ra_set(true)) { emk_spoof::disarm(); return ct::CableSkip::RaRefused; }
+    if (!pinned) fusb302::ra_run_own();
+    dialog_spoof_ = true; dialog_ra_ = !pinned; cc_armed_ = true;
+    runev::emit(runev::Code::Identity, ctx_.now, 1);
+    return ct::CableSkip::Ran;
 }
 uint16_t ChargerTestSession::oppo_challenges() const {
     const unsigned open = oppo_forced_ ? emk_spoof::oppo_auth() - oppo_base_ : 0u;

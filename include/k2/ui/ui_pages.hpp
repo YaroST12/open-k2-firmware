@@ -509,6 +509,7 @@ private:
     void drop_identity();              // Ra, forced scan line and spoof off; run_cable_ stays for the card header
     bool oppo_available() const override;   // the OPPO units may take the built-in OnePlus cable (no sink inline)
     bool identity_oppo() override;     // the OnePlus cable identity + Ra mode for a D+/D- OPPO unit (run_cable_ untouched); false = refused
+    charger_test::CableSkip cable_identity(charger_test::CableId) override;   // the cable check's identity for the next attach (run_cable_ untouched)
     uint16_t oppo_challenges() const;  // SOP' auth challenges left unanswered during the OPPO identity windows of this run
     void hold(charger_test::Mode) override;
     bool probe_identity(bool) override;
@@ -658,6 +659,7 @@ private:
     bool dialog_spoof_ K2_BSS_INIT(false);          // the run presents the spoof (release_run lets go of it)
     bool spoof_user_ K2_BSS_INIT(false);            // ... but the user had armed that very identity in Tools first: release_run leaves it armed
     bool dialog_ra_ K2_BSS_INIT(false);             // the dialog turned the Ra mode on (release_run turns it off)
+    bool cc_armed_ K2_BSS_INIT(false);              // the armed identity is a cable check read's, not the run's choice
     bool oppo_forced_ K2_BSS_INIT(false);           // the armed identity is the OPPO units' OnePlus cable, not the run's choice
     bool oppo_user_ K2_BSS_INIT(false);             // ... and the user's own Tools spoof (the run's pick) was armed when the OPPO window began: it comes back after
     uint16_t oppo_seen_ K2_BSS_INIT(0);             // unanswered OPPO cable challenges of the closed OPPO windows (this run)

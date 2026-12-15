@@ -2347,6 +2347,10 @@ static void test_deep_checks_reach_the_journal_meta() {
     CHECK_EQ(ui.charger_test_busy(), false);
     if constexpr (ct::kDividerCheck) CHECK_EQ(int(d.divider), int(ct::Divider::Apple24));
     if constexpr (ct::kSwitchCheck) CHECK_EQ(d.switching != ct::Switching::NotRun, true);
+    if constexpr (ct::kSwitchCheck) if (d.switching == ct::Switching::Back) CHECK_EQ(int(d.sw_unit), 1 + int(ct::Unit::Qc2));
+    std::printf("[deep-meta] cable reads %u %u %u, top %u %u %u mA\n", unsigned(d.cable[0].st), unsigned(d.cable[1].st), unsigned(d.cable[2].st),
+                d.cable[0].top_50ma * 50u, d.cable[1].top_50ma * 50u, d.cable[2].top_50ma * 50u);
+    if constexpr (ct::kCableCheck) for (const auto& c : d.cable) CHECK_EQ(int(c.st), int(ct::CableSkip::Ran));   // through the session's arming
     CHECK_COND(g_stub.journal_meta.deep == d);
     g_stub.fc_lines = -1;
 }

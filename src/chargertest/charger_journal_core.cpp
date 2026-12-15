@@ -131,7 +131,12 @@ std::size_t encode_meta(std::span<std::uint8_t> out, const RunMeta& m) {
     for (std::size_t n = 0; n < m.units.n && n < m.units.u.size(); ++n) p[2 + n] = std::uint8_t(m.units.u[n]);
     p[18] = m.cable_kind; p[19] = m.guard; detail::put16(p + 20, m.cable_seq);
     p[22] = std::uint8_t((m.spec_chain ? 1 : 0) | (unsigned(m.deep.divider) & 7u) << 1 | (unsigned(m.deep.switching) & 15u) << 4);
-    p[23] = m.deep.cable;
+    p[23] = m.deep.sw_unit;
+    for (std::size_t i = 0; i < charger_test::kCableIds; ++i) {   // 4 bytes a read: st | epr << 4, top (50 mA), fp
+        const auto& c = m.deep.cable[i];
+        std::uint8_t* q = p + 24 + 4 * i;
+        q[0] = std::uint8_t((unsigned(c.st) & 15u) | (c.epr ? 0x10u : 0u)); q[1] = c.top_50ma; detail::put16(q + 2, c.fp);
+    }
     return finish_record(out, Type::Meta, kMetaPayload);
 }
 
@@ -148,7 +153,7 @@ void apply(Replay& r, Type t, std::span<const std::uint8_t> p) {
         if (r.found && p.size() == kResumePayload) r.resumed = p[0];
         break;
     case Type::Meta: {
-        if (!r.found || p.size() != kMetaPayload || p[0] > charger_test::kMaxUnits) return;
+        if (!r.found || (p.size() != kMetaPayload && p.size() != kMetaPayloadV1) || p[0] > charger_test::kMaxUnits) return;
         RunMeta m;
         for (std::size_t n = 0; n < p[0]; ++n) if (!m.units.add(Unit(p[2 + n]))) return;
         m.unattended = p[1] & 1; m.pps_sweep = (p[1] >> 1) & 1; m.avs_sweep = (p[1] >> 2) & 1;
@@ -159,7 +164,14 @@ void apply(Replay& r, Type t, std::span<const std::uint8_t> p) {
         m.spec_chain = p[22] & 1;
         if (const unsigned d = (p[22] >> 1) & 7u; d <= charger_test::kDividerMax) m.deep.divider = charger_test::Divider(d);
         if (const unsigned s = p[22] >> 4; s <= charger_test::kSwitchingMax) m.deep.switching = charger_test::Switching(s);
-        m.deep.cable = p[23];
+        if (p.size() == kMetaPayload) {
+            if (p[23] <= unsigned(charger_test::Unit::Count)) m.deep.sw_unit = p[23];
+            for (std::size_t i = 0; i < charger_test::kCableIds; ++i) {
+                const std::uint8_t* q = p.data() + 24 + 4 * i;
+                if ((q[0] & 15u) > charger_test::kCableSkipMax) continue;
+                m.deep.cable[i] = {charger_test::CableSkip(q[0] & 15u), (q[0] & 0x10u) != 0, q[1], detail::get16(q + 2)};
+            }
+        }
         r.evidence.deep = m.deep;
         r.meta = m; r.has_meta = true; r.options.units = m.units; r.options.pps_sweep = m.pps_sweep;
         r.options.avs_sweep = m.avs_sweep; r.options.level = m.level; r.options.sweep_depth = m.sweep_depth;

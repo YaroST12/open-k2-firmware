@@ -585,6 +585,7 @@ struct Fake final : ct::Env {
     }
     void attach(ct::Mode m) override {
         if (!alive()) return;
+        cc_serve();
         (m == ct::Mode::Pd ? attaches_pd : attaches_legacy)++; seq.push_back(m == ct::Mode::Pd ? 'P' : 'L');
         ra_at_attach.push_back(ra_on ? 'R' : '-');
         rd_on = true; rd_on_at = in.now; back_done = false; attach_mode = m; fresh = true;
@@ -595,7 +596,29 @@ struct Fake final : ct::Env {
     // request until identity(false). ra_log = the calls ('R' on, 'r' off); ra_at_attach = the Ra state each attach found.
     bool ra_on = false, ra_dead_legacy = false; int ra_dead_fc = 0;
     std::string ra_log, ra_at_attach;
-    void identity(bool on) override { if (!alive()) return; ra_on = on; ra_log.push_back(on ? 'R' : 'r'); }
+    void identity(bool on) override {
+        if (!alive()) return;
+        ra_on = on; ra_log.push_back(on ? 'R' : 'r');
+        if (on && cc_base_saved) { caps = cc_base; saved = cc_base; cc_base_saved = false; }   // the run's own identity: the list the charger gives it
+    }
+    // The cable check's identities: cable_log = the calls ('0' no e-marker, '1' 3 A, '2' 5 A EPR); cc_ret = what each answers; cc_caps =
+    // the list the charger gives that identity (null: the run's list), served from the attach (or hold) that follows.
+    std::string cable_log; std::array<ct::CableSkip, 3> cc_ret{ct::CableSkip::NoSpoof, ct::CableSkip::NoSpoof, ct::CableSkip::NoSpoof};   // default: no reads (older tests' attach counts)
+    std::array<const pd::SourceCaps*, 3> cc_caps{}; int cc_pending = -1; pd::SourceCaps cc_base{}; bool cc_base_saved = false;
+    ct::CableSkip cable_identity(ct::CableId k) override {
+        cable_log.push_back(char('0' + int(k)));
+        const auto r = cc_ret[size_t(k)];
+        if (r == ct::CableSkip::Ran) cc_pending = int(k);
+        return r;
+    }
+    void cc_serve() {
+        if (cc_pending < 0) return;
+        if (const auto* c = cc_caps[size_t(cc_pending)]) {
+            if (!cc_base_saved) { cc_base = saved.valid ? saved : caps; cc_base_saved = true; }
+            caps = *c; saved = *c;   // the comeback after the attach serves `saved`
+        }
+        cc_pending = -1;
+    }
     // The OPPO units' own identity (the built-in OnePlus cable, whatever the run picked): 'O' in ra_log; oppo_ok false = the arming was refused.
     bool oppo_ok = true, oppo_avail = false; int oppo_calls = 0;   // oppo_avail: the identity can be armed at all (off = the old shared legacy session)
     bool oppo_available() const override { return oppo_avail; }
@@ -606,6 +629,7 @@ struct Fake final : ct::Env {
     int holds = 0, holds_pd = 0, holds_legacy = 0, min_vbus = 1 << 20; bool keep_vbus = false; uint32_t hold_ms = 400;
     void hold(ct::Mode m) override {
         if (!alive()) return;
+        cc_serve();
         if (caps.valid) saved = caps;
         ++holds; (m == ct::Mode::Pd ? holds_pd : holds_legacy)++; seq.push_back(m == ct::Mode::Pd ? 'h' : 'l');
         keep_vbus = true; rd_on = true; rd_on_at = in.now; back_done = false; attach_mode = m; fresh = true;
@@ -2185,6 +2209,122 @@ static void test_divider_signature_is_deep_only() {
     CHECK_EQ(int(ct::divider_of(P::NoQuick)), int(ct::Divider::None));
     for (const auto p : {P::Pending, P::NoInput, P::Qc2_9V, P::Qc3, P::Scp, P::Pd, P::PdLikely, P::Svooc})
         CHECK_EQ(int(ct::divider_of(p)), int(ct::Divider::Unknown));
+}
+// The cable check (user 2026-12-15): a Deep run with a Pd unit reads the list under three identities before the unit (no e-marker, 3 A,
+// 5 A EPR), one attach each; the unit's own attach follows with the run's identity. Medium and a legacy-only run read none.
+static pd::SourceCaps cc_list(unsigned top_ma, bool epr) {
+    pd::SourceCaps c{}; c.valid = true; c.num_pdos = 2; c.active_cc = 1; c.spec_rev = 2;
+    c.pdos[0] = pd::decode_pdo((5000 / 50 << 10) | 300 | (epr ? (1u << 23) : 0u));
+    c.pdos[1] = pd::decode_pdo((20000 / 50 << 10) | (top_ma / 10));
+    return c;
+}
+static void test_cable_check_reads_three_identities() {
+    const auto l3 = cc_list(3000, false), l5 = cc_list(5000, true);
+    std::string medium;
+    for (const auto l : {ct::Level::Medium, ct::Level::Deep}) {
+        Fake f; f.caps = l3;
+        f.cc_ret = {ct::CableSkip::Ran, ct::CableSkip::Ran, ct::CableSkip::Ran};
+        f.cc_caps = {&l3, &l3, &l5};
+        ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed)}, l), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+        const auto& c = r.evidence().deep.cable;
+        if (l != ct::Level::Deep || !ct::kCableCheck) {
+            CHECK_STR(f.cable_log.c_str(), "");
+            CHECK_EQ(int(c[0].st), int(ct::CableSkip::NotRun));
+            medium = std::string(f.seq.begin(), f.seq.end());
+            continue;
+        }
+        CHECK_STR(f.cable_log.c_str(), "012");
+        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), ("DPDPDP" + medium).c_str());   // three reads, then the unit's own attaches
+        for (unsigned i = 0; i < 3; ++i) CHECK_EQ(int(c[i].st), int(ct::CableSkip::Ran));
+        CHECK_EQ(unsigned(c[0].top_50ma) * 50u, 3000u); CHECK_EQ(c[0].epr, false);
+        CHECK_EQ(unsigned(c[2].top_50ma) * 50u, 5000u); CHECK_EQ(c[2].epr, true);
+        CHECK_EQ(c[0].fp, c[1].fp); CHECK_EQ(c[0].fp != c[2].fp, true);
+        CHECK_EQ(c[0].fp, ct::caps_fingerprint(l3));
+        CHECK_EQ(unsigned(ct::cable_flags(c, 100)), 0u);    // the list follows the cable
+        for (const auto& s : r.steps()) CHECK_EQ(s.verdict == ct::Verdict::Pass || s.verdict == ct::Verdict::Skip, true);   // no row failed for it
+    }
+    {   // a legacy-only Deep run: nothing to read for
+        Fake f; f.cc_ret = {ct::CableSkip::Ran, ct::CableSkip::Ran, ct::CableSkip::Ran};
+        ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Qc2)}, ct::Level::Deep), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+        CHECK_STR(f.cable_log.c_str(), "");
+    }
+}
+// A reboot inside the cable check: the resumed run reads no more; what it had not read says Resumed, what it read stays.
+static void test_cable_check_is_not_read_again_after_a_reboot() {
+    if constexpr (!ct::kCableCheck) return;
+    const auto o = ct::with_level({.selected = ct::bit(A::Pd3Fixed)}, ct::Level::Deep);
+    Fake f; f.cc_ret = {ct::CableSkip::Ran, ct::CableSkip::Ran, ct::CableSkip::Ran};
+    ct::Runner r(f);
+    r.start(f.caps, o, f.in, true);
+    CHECK_EQ(run_until(f, r, [&] { return r.evidence().deep.cable[0].st == ct::CableSkip::Ran; }, 600000), true);
+    f.k2_rebooted();
+    ct::Runner r2(f);
+    r2.restore(o, r.evidence(), r.run_id(), r.steps(), ct::Phase::None, 0, 1, SIZE_MAX, 0);
+    const auto& c = r2.evidence().deep.cable;
+    CHECK_EQ(int(c[0].st), int(ct::CableSkip::Ran));
+    CHECK_EQ(int(c[1].st), int(ct::CableSkip::Resumed)); CHECK_EQ(int(c[2].st), int(ct::CableSkip::Resumed));
+}
+// The flags (notes, never a fail): an offer above 3 A or EPR with no e-marker or the 3 A identity; a 5 A identity with no offer above 3 A
+// on a charger whose PDP is above 60 W. A read the K2 cannot present is skipped with its reason and the others still run.
+static void test_cable_check_flags_and_skips() {
+    const auto l3 = cc_list(3000, false), l5 = cc_list(5000, false);
+    {   // the list ignores the cable: 5 A with no e-marker
+        Fake f; f.caps = l5;
+        f.cc_ret = {ct::CableSkip::Ran, ct::CableSkip::Ran, ct::CableSkip::Ran};
+        f.cc_caps = {&l5, &l3, &l3};
+        ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed)}, ct::Level::Deep), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+        const auto& c = r.evidence().deep.cable;
+        CHECK_EQ(unsigned(ct::cable_flags(c, 100)), unsigned(ct::CableOver3A | ct::CableNo5A));
+        CHECK_EQ(unsigned(ct::cable_flags(c, 60)), unsigned(ct::CableOver3A));   // a 60 W charger needs no more than 3 A
+        CHECK_EQ(unsigned(ct::cable_flags(c, 0)), unsigned(ct::CableOver3A));    // PDP unknown: no 5 A note
+        CHECK_EQ(ct::cable_cell_flagged(c, 0, 100), true); CHECK_EQ(ct::cable_cell_flagged(c, 1, 100), false);
+        CHECK_EQ(ct::cable_cell_flagged(c, 2, 100), true);
+    }
+    {   // a real e-marker answers: no "no e-marker" read, the other two run
+        Fake f; f.caps = l3;
+        f.cc_ret = {ct::CableSkip::EMarker, ct::CableSkip::Ran, ct::CableSkip::Ran};
+        ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed)}, ct::Level::Deep), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+        const auto& c = r.evidence().deep.cable;
+        CHECK_EQ(int(c[0].st), int(ct::CableSkip::EMarker));
+        CHECK_EQ(int(c[1].st), int(ct::CableSkip::Ran)); CHECK_EQ(int(c[2].st), int(ct::CableSkip::Ran));
+        CHECK_EQ(f.attaches_pd >= 3, true);   // two reads, then the unit
+    }
+    {   // the read's attach brings no list: a skip, the unit still runs on its own attach
+        Fake f; f.caps = l3;
+        f.cc_ret = {ct::CableSkip::Ran, ct::CableSkip::Ran, ct::CableSkip::Ran};
+        static pd::SourceCaps none{};
+        f.cc_caps = {&l3, &none, &l3};
+        ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed)}, ct::Level::Deep), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 900000), true);
+        const auto& c = r.evidence().deep.cable;
+        CHECK_EQ(int(c[1].st), int(ct::CableSkip::NoCaps));
+        CHECK_EQ(int(c[2].st), int(ct::CableSkip::Ran));
+        unsigned pass = 0;
+        for (const auto& s : r.steps()) pass += s.verdict == ct::Verdict::Pass;
+        CHECK_EQ(pass > 0, true);
+    }
+    {   // self-powered: no "no e-marker" read (the pinned Rd), the other two through holds
+        Fake f; f.caps = l3; f.in.self_powered = true; f.keep_vbus = true;
+        f.cc_ret = {ct::CableSkip::Ran, ct::CableSkip::Ran, ct::CableSkip::Ran};
+        f.cc_caps = {&l3, &l3, &l5};
+        ct::Runner r(f);
+        r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed)}, ct::Level::Deep), f.in, true);
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
+        const auto& c = r.evidence().deep.cable;
+        CHECK_EQ(int(c[0].st), int(ct::CableSkip::SelfPowered));
+        CHECK_STR(f.cable_log.c_str(), "12");
+        CHECK_EQ(int(c[2].st), int(ct::CableSkip::Ran));
+        CHECK_EQ(f.detaches, 0);
+    }
 }
 // PD -> legacy -> PD (Deep, part C): the Pd attach after a passed legacy unit brings the list back; a run that ends on a legacy unit adds
 // one Pd attach with no rows for it. Light and Medium never add it.
@@ -10784,6 +10924,9 @@ int main() {
     test_switching_tail_is_not_repeated_after_a_reboot();
     test_qc3_sweep_is_a_deep_check();
     test_qc3_sweep_tops_at_the_qc2_pass();
+    test_cable_check_reads_three_identities();
+    test_cable_check_flags_and_skips();
+    test_cable_check_is_not_read_again_after_a_reboot();
     test_qc3_sweep_tops_at_the_qc2_class_b_pass();
     test_qc3_sweep_skips_without_a_qc2_level();
     test_qc3_sweep_keeps_12v_without_qc2();

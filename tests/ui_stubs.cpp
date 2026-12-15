@@ -879,6 +879,7 @@ Err arm(const emrec::Record& rec, const emk_quirk::Quirks& quirks) {
     }
     return g_stub.spoof_err;
 }
+Err arm_run(const emrec::Record& rec, const emk_quirk::Quirks& quirks) { return arm(rec, quirks); }   // the run's arming: same stub
 void disarm() {
     g_stub.spoof_disarms++;
     if (g_stub.spoof_on) ++g_stub.spoof_generation;

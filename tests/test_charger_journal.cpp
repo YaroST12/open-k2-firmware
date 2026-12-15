@@ -589,10 +589,19 @@ static void test_meta_keeps_the_spec_chain() {
     {
         Vol v; cj::Replay r;
         cj::RunMeta m = meta3(); m.level = ct::Level::Deep; m.spec_chain = true; m.sweep_depth = ctsweep::Depth::Step100;
+        m.deep.divider = ct::Divider::Apple21; m.deep.switching = ct::Switching::Back;
         arm(v, plan(6));
-        CHECK_EQ(int(v.j->meta(m)), 0);
+        std::array<std::uint8_t, cj::kMaxRecord> b{};
+        cj::encode_meta(b, m);
+        const std::size_t n = cj::finish_record(b, cj::Type::Meta, cj::kMetaPayloadV1);   // the 24-byte record that firmware wrote
+        CHECK_EQ(int(v.fs->write_file("/jr/mt.rec", std::span<const uint8_t>(b.data(), n))), 0);
         v.reboot(); v.j->replay(r);
+        CHECK_EQ(r.has_meta, true);
         CHECK_EQ(r.meta.spec_chain, true);
+        CHECK_EQ(int(r.meta.deep.divider), int(ct::Divider::Apple21));
+        CHECK_EQ(int(r.meta.deep.switching), int(ct::Switching::Back));
+        CHECK_EQ(int(r.meta.deep.cable[0].st), int(ct::CableSkip::NotRun));
+        CHECK_EQ(int(r.meta.deep.sw_unit), 0);
         CHECK_EQ(int(r.options.level), int(ct::Level::Deep));
         CHECK_EQ(int(r.options.sweep_depth), int(ctsweep::Depth::Step100));
     }
@@ -601,7 +610,9 @@ static void test_meta_keeps_the_spec_chain() {
 static void test_meta_keeps_the_deep_checks() {
     Vol v; cj::Replay r;
     cj::RunMeta m = meta3(); m.level = ct::Level::Deep; m.spec_chain = true;
-    m.deep.divider = ct::Divider::Apple24; m.deep.switching = ct::Switching::WrongVoltage; m.deep.cable = 0xA5;
+    m.deep.divider = ct::Divider::Apple24; m.deep.switching = ct::Switching::WrongVoltage; m.deep.sw_unit = 1 + unsigned(ct::Unit::Qc3);
+    m.deep.cable = {ct::CableRead{ct::CableSkip::EMarker, false, 0, 0}, ct::CableRead{ct::CableSkip::Ran, false, 60, 0x1234},
+                    ct::CableRead{ct::CableSkip::Ran, true, 100, 0xBEEF}};
     arm(v, plan(6));
     CHECK_EQ(int(v.j->meta(m)), 0);
     v.reboot(); v.j->replay(r);

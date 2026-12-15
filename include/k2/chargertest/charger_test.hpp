@@ -598,10 +598,44 @@ enum SeenFlag : uint8_t { SeenOppoSvid = 1 };
 enum TimingFlag : uint8_t { PsRdyOutOfBand = 1, PsRdyInferred = 2, PsRdyLate = 4 };
 inline constexpr uint32_t kPsRdyMaxSprMs = 550, kPsRdyMaxEprMs = 1020;
 constexpr bool ps_rdy_late(uint32_t accept_to_ps_rdy_ms, bool epr) { return accept_to_ps_rdy_ms > (epr ? kPsRdyMaxEprMs : kPsRdyMaxSprMs); }
+// The cable check (user 2026-12-15; Deep, a Pd unit in the run, a charger that listed PD): before the first Pd-mode unit, one attach per
+// identity in this order (no e-marker, a 3 A 20 V cable, a 5 A 50 V EPR cable), each list kept as a CableRead. A note only, never a
+// fail: the user calls the read not reliable yet.
+#ifndef K2_CT_CABLE
+#define K2_CT_CABLE 1
+#endif
+inline constexpr bool kCableCheck = K2_CT_CABLE != 0;
+enum class CableId : uint8_t { None, Cable3A, Cable5AEpr };
+inline constexpr unsigned kCableIds = 3;
+// How a read ended: Ran, or why it did not (the K2 could not present that identity, or the attach brought no list).
+enum class CableSkip : uint8_t { NotRun, Ran, EMarker, RaRefused, Inline, SelfPowered, NoSpoof, NoCaps, Resumed };
+inline constexpr uint8_t kCableSkipMax = uint8_t(CableSkip::Resumed);
+struct CableRead {
+    CableSkip st = CableSkip::NotRun;
+    bool epr = false;        // PDO 1 of that list carries the EPR Capable bit
+    uint8_t top_50ma = 0;    // the highest current any PDO / APDO of that list offers, 50 mA units (saturating)
+    uint16_t fp = 0;         // the list's fingerprint (caps_fingerprint): equal lists, equal words
+    constexpr bool operator==(const CableRead&) const = default;
+};
+using CableReads = std::array<CableRead, kCableIds>;
+// The notes a cable check reads to (CableFlag bits): CableOver3A = an offer above 3 A, or the EPR bit, with no e-marker or the 3 A
+// identity; CableNo5A = the 5 A identity brought no offer above 3 A while the PDP (watts, 0 = unknown: never) is above 60 W.
+enum CableFlag : uint8_t { CableOver3A = 1, CableNo5A = 2 };
+inline constexpr unsigned kCable3AMa = 3000, kCablePdpW = 60;
+uint8_t cable_flags(const CableReads&, unsigned pdp_w);
+bool cable_cell_flagged(const CableReads&, unsigned id, unsigned pdp_w);   // the flag a read's own cell wears
+uint16_t caps_fingerprint(const pd::SourceCaps&);   // FNV-1a over the PDO words, folded to 16 bits
+unsigned caps_top_ma(const pd::SourceCaps&);        // the highest max_ma of the list
 struct DeepChecks {
     Divider divider = Divider::Unknown;
     Switching switching = Switching::NotRun;
-    uint8_t cable = 0;       // reserved: the cable identity reads
+    uint8_t sw_unit = 0;     // 1 + the legacy Unit the switching check followed (0 = none)
+    CableReads cable{};
+    constexpr bool any() const {
+        bool c = false;
+        for (const auto& r : cable) c |= r.st != CableSkip::NotRun;
+        return c || divider != Divider::Unknown || switching != Switching::NotRun;
+    }
     constexpr bool operator==(const DeepChecks&) const = default;
 };
 struct Evidence {
@@ -798,6 +832,10 @@ struct Env {
     // questions to the charger) and the runner then waits for Input::probe_done or kProbeMaxMs; false = no probe,
     // nothing to wait for. probe_identity(false) ends it (the runner calls it after the wait, on cancel and on a fault).
     virtual bool probe_identity(bool on) { (void)on; return false; }
+    // The cable check's identity (kCableCheck) for the NEXT attach, called while detached (a self-powered run: before its hold): None =
+    // no e-marker (Ra off, no spoof), else the 3 A 20 V or the 5 A 50 V EPR cable on SOP' with the Ra mode. Ran = armed; anything
+    // else says why the K2 cannot present it (that read is skipped). The run's own identity comes back with identity(true).
+    virtual CableSkip cable_identity(CableId) { return CableSkip::NoSpoof; }
     // Ask the source for its EPR source list while the sink stays in SPR mode (no EPR entry): Ok = asked (the answer arrives as
     // Input::pd.epr_info and Input::epr_info), Busy = the line is occupied (the runner retries briefly), anything else = no answer
     // to wait for.
@@ -1135,6 +1173,9 @@ private:
     bool switch_on() const;
     bool switch_due() const;
     void switch_result(Switching);
+    bool cable_due() const;                       // the cable check still has reads to make before the first Pd-mode unit
+    void cable_next(const Input&);                // begin_attach(): arm the next read's identity and attach, or the unit's own attach
+    void cable_record(const Input&, const pd::SourceCaps&, CableSkip);   // a read's attach is over: keep it, on to the next
     void unsafe(Reason);
     void begin_unit(Unit, const Input&);
     void continue_legacy(Unit, const Input&);
@@ -1257,6 +1298,7 @@ private:
     void sweep_close(Step&);                // finish(): summarize the row's points into sweep_.rows (and mark a fold, fold_caution)
     void fold_caution(Step& sweep, const ctsweep::Summary&);   // a fold: the sweep row and the APDO's fixed rows above it read Reason::Folded
     uint8_t drop_other_ K2_BSS_INIT(0), drop_pd_ K2_BSS_INIT(0), add_floor_ K2_BSS_INIT(0);   // rows dropped at kMaxSteps (PD rows: this plan pass)
+    uint8_t cc_next_ K2_BSS_INIT(0); bool cc_active_ K2_BSS_INIT(false);   // the cable check: the next identity; an attach of it in flight
     uint8_t sw_mark_ K2_BSS_INIT(0); bool sw_armed_ K2_BSS_INIT(false);   // the switching check: legacy passes at the last Pd attach; armed
     bool xiaomi_seen_ K2_BSS_INIT(false), xiaomi_reset_ K2_BSS_INIT(false), x_svid_ K2_BSS_INIT(false), x_authed_ K2_BSS_INIT(false); uint32_t tail_at_ K2_BSS_INIT(0), hr_count_ K2_BSS_INIT(0);
     size_t cut_index_ = SIZE_MAX;   // a low programmable row whose source went dark: Releasing decides replug-or-carry-on

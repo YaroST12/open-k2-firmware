@@ -91,7 +91,9 @@ enum class Problem : std::uint8_t { None, OldFormat, BadHeader, BadSection };
 inline constexpr std::size_t kHeaderBase = 60;   // evidence + per-section counts and hashes, as in format 2
 inline constexpr std::size_t kOrderBytes = charger_test::kMaxSteps;   // the plan order rides in the header, one byte per row
 inline constexpr std::size_t kHeaderPayload = kHeaderBase + kOrderBytes, kPhasePayload = 10, kFinishPayload = 2, kResumePayload = 2;
-inline constexpr std::size_t kMetaPayload = 24, kAttemptPayload = 4;
+// The meta record: 24 bytes up to 1.4.2-983, 40 since the cable check (p[23] the switching check's legacy unit, p[24..35] the three
+// cable reads); a 24-byte record still loads (no reads, no unit).
+inline constexpr std::size_t kMetaPayload = 40, kMetaPayloadV1 = 24, kAttemptPayload = 4;
 inline constexpr std::size_t kRecordOverhead = 6;
 inline constexpr std::size_t kMaxRecord = kRecordOverhead + kHeaderPayload;
 inline constexpr std::size_t kOldHeaderPayload = 30;
@@ -124,7 +126,7 @@ struct RunMeta {
     charger_test::Level level = charger_test::Level::Medium;   // the run's level (meta byte p[1] bits 3..4; older journals read 0 = Medium)
     ctsweep::Depth sweep_depth = ctsweep::Depth::Step100;      // the deep sweeps' step (p[1] bits 5..6; older journals read 0 = 100 mV, what they ran)
     bool spec_chain = false;  // Deep + Spec: the run hands the charger to PD Spec when it completes (p[22] bit 0; older journals read 0)
-    charger_test::DeepChecks deep{};   // the Deep-only checks so far (p[22] bits 1..3 divider, 4..7 switching, p[23] cable; older read 0)
+    charger_test::DeepChecks deep{};   // the Deep-only checks so far (p[22] bits 1..3 divider, 4..7 switching, p[23] sw_unit, p[24..35] cable; older read 0)
     std::uint8_t cable_kind = 0;
     std::uint16_t cable_seq = 0;
     // What the Ra guard read when an identity was started: 0 = not judged (no identity, or a journal written before this

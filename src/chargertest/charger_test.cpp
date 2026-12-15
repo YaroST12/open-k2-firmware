@@ -374,6 +374,30 @@ constexpr unsigned kUfcs60wMa = 3000;   // UFCS 20 V row: 20 V 3 A = 60 W
 constexpr int kUfcsLevelMa = 1000;      // the levels planned from Output_Capabilities ask 1 A (or the mode's smallest current)
 uint16_t cable_ma(const Input& in) { return epr_proven(in) ? 5000 : std::min<unsigned>(in.cable_ma, in.cable_observed ? 5000 : 3000); }
 // PDO1 of the SPR list carries "EPR Mode Capable" (bit 23): the source offers EPR PDOs only after EPR_Mode entry.
+}  // namespace
+uint16_t caps_fingerprint(const pd::SourceCaps& c) {
+    uint32_t h = 2166136261u;
+    for (size_t n = 0; c.valid && n < c.num_pdos && n < c.pdos.size(); ++n)
+        for (unsigned b = 0; b < 32; b += 8) h = (h ^ ((c.pdos[n].raw >> b) & 0xFFu)) * 16777619u;
+    return uint16_t(h ^ (h >> 16));
+}
+unsigned caps_top_ma(const pd::SourceCaps& c) {
+    unsigned top = 0;
+    for (size_t n = 0; c.valid && n < c.num_pdos && n < c.pdos.size(); ++n) top = std::max<unsigned>(top, c.pdos[n].max_ma);
+    return top;
+}
+bool cable_cell_flagged(const CableReads& r, unsigned id, unsigned pdp_w) {
+    if (id >= kCableIds || r[id].st != CableSkip::Ran) return false;
+    if (CableId(id) == CableId::Cable5AEpr) return pdp_w > kCablePdpW && unsigned(r[id].top_50ma) * 50u <= kCable3AMa;
+    return unsigned(r[id].top_50ma) * 50u > kCable3AMa || r[id].epr;
+}
+uint8_t cable_flags(const CableReads& r, unsigned pdp_w) {
+    uint8_t f = 0;
+    for (unsigned id = 0; id < kCableIds; ++id)
+        if (cable_cell_flagged(r, id, pdp_w)) f |= CableId(id) == CableId::Cable5AEpr ? CableNo5A : CableOver3A;
+    return f;
+}
+namespace {
 bool epr_capable_caps(const pd::SourceCaps& c) {
     return c.valid && c.num_pdos && c.pdos[0].type == pd::PdoType::Fixed && (c.pdos[0].raw & (1u << 23));
 }
@@ -2615,8 +2639,53 @@ bool Runner::switch_on() const {   // Deep, with a PD unit and a legacy unit in 
 }
 bool Runner::switch_due() const { return !selfpwr_ && evidence_.num_pdos && legacy_passes() > sw_mark_ && switch_on(); }
 void Runner::switch_result(Switching v) {
-    if (sw_armed_ && !switching_failed(evidence_.deep.switching)) evidence_.deep.switching = v;
+    if (sw_armed_ && !switching_failed(evidence_.deep.switching)) {
+        evidence_.deep.switching = v;
+        for (size_t n = count_; n-- > 0;)   // the legacy unit it followed: the latest that passed a row
+            if (steps_[n].verdict == Verdict::Pass && mode(unit_of(steps_[n])) == Mode::Legacy) { evidence_.deep.sw_unit = uint8_t(1 + unsigned(unit_of(steps_[n]))); break; }
+    }
     sw_armed_ = false;
+}
+// The cable check: Deep, a Pd-mode unit in the run, a charger that listed PD, reads left. A resumed run does not read again (restore()
+// marks what is left Resumed).
+bool Runner::cable_due() const {
+    if (!kCableCheck || opts_.level != Level::Deep || !evidence_.num_pdos || cc_next_ >= kCableIds) return false;
+    for (size_t n = 0; n < n_order_; ++n) if (mode(order_[n]) == Mode::Pd) return true;
+    return false;
+}
+void Runner::cable_next(const Input& in) {
+    (void)in;
+    while (cc_next_ < kCableIds) {
+        const CableId k = CableId(cc_next_);
+        const CableSkip why = selfpwr_ && k == CableId::None ? CableSkip::SelfPowered : env_.cable_identity(k);
+        if (why == CableSkip::Ran) {
+            cc_active_ = true;
+            K2LOG("[CT] cable check: read %u\n", unsigned(cc_next_));
+            if (selfpwr_) env_.hold(Mode::Pd); else env_.attach(Mode::Pd);
+            return;
+        }
+        evidence_.deep.cable[cc_next_].st = why;
+        K2LOG("[CT] cable check: read %u skipped (%u)\n", unsigned(cc_next_), unsigned(why));
+        ++cc_next_;
+    }
+    cc_active_ = false;   // the check is over: the unit's own attach, with the run's identity
+    if (selfpwr_) { env_.hold(mode_); return; }
+    env_.identity(true);
+    env_.attach(mode_);
+}
+void Runner::cable_record(const Input& in, const pd::SourceCaps& caps, CableSkip st) {
+    CableRead& r = evidence_.deep.cable[cc_next_];
+    r.st = st;
+    if (st == CableSkip::Ran) {
+        r.epr = epr_capable_caps(caps);
+        r.top_50ma = uint8_t(std::min(caps_top_ma(caps) / 50u, 255u));
+        r.fp = caps_fingerprint(caps);
+    }
+    K2LOG("[CT] cable check: read %u st=%u top=%umA epr=%u fp=%04X\n", unsigned(cc_next_), unsigned(st), unsigned(r.top_50ma) * 50u,
+          unsigned(r.epr), unsigned(r.fp));
+    ++cc_next_; cc_active_ = false;
+    ending_ = false;
+    begin_detach(in);   // the next read (or the unit's own attach) comes after a detach
 }
 void Runner::end_run(const Input& in) {
     if (evidence_.deep.switching == Switching::NotRun && switch_on()) {   // never ran: say why
@@ -2690,6 +2759,7 @@ void Runner::begin_attach(const Input& in) {
     detached_ = false; legacy_active_ = mode_ == Mode::Legacy;
     if (mode_ == Mode::Pd && switch_due()) { sw_armed_ = true; sw_mark_ = uint8_t(legacy_passes()); }
     wait_ = pd::VbusWait(); wait_.begin(in.now);
+    if (mode_ == Mode::Pd && (cc_active_ || cable_due())) { cable_next(in); return; }   // the cable check's own attaches come first
     if (selfpwr_) { env_.hold(mode_); return; }
     // The Ra mode + spoof only for the PD units (pattern ra-disables-legacy), except the VOOC family: it presents the OPPO cable.
     oppo_att_ = mode_ == Mode::Legacy && vooc_unit(unit_) && env_.oppo_available() && env_.identity_oppo();
@@ -2702,6 +2772,7 @@ void Runner::begin_attach(const Input& in) {
 // A PDO 1 contract whose PS_RDY was seen during the wait (contract_wrong_, latched in poll_attach) with VBUS outside vSafe5V
 // fails WrongVoltage instead (pattern shared-bus-split), with the highest VBUS seen during the wait, not the reading at the timeout.
 void Runner::fail_unit(const Input& in, const pd::SourceCaps& caps, Reason reason, int measured_mv) {
+    if (cc_active_) { cable_record(in, caps, CableSkip::NoCaps); return; }   // a cable read whose attach brought no list: a skip, the unit goes on
     // A source that never listed PD has nothing to re-attach to: the rows that are still pending (the Xiaomi chain row, which the
     // re-plan keeps) skip like the planned ones instead of failing "no PD after re-attach" (A-port, 2026-11-23).
     const bool no_pd = reason == Reason::NoReattach && !caps.valid && !evidence_.num_pdos;
@@ -2817,6 +2888,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
         if (!attach_ask(in, caps)) return;
         att_ = Att::Asked;
     }
+    if (cc_active_) { cable_record(in, caps, CableSkip::Ran); return; }   // a cable read: the list is all it wanted
     regrow_plan(caps, in);
     switch_result(Switching::Back);
     attached_ = true; session_ = in.session; resets_ = link_resets(in.pd); hot_ = false; caps_gone_ms_ = in.now; ceil_cycled_ = false;
@@ -2961,6 +3033,10 @@ void Runner::restore(const Options& o, const Evidence& e, uint32_t run_id, std::
     sweep_used_ = 0; n_sweep_rows_ = 0; sweep_n_ = 0; sweep_mv_ = sweep_lo_ = sweep_hi_ = 0;
     reset_run_state();
     sw_mark_ = uint8_t(legacy_passes());   // the switching check counts only what passes after the reboot: no tail attach again
+    // The cable check is not read again after a reboot: what it did not read yet says so.
+    cc_active_ = false; cc_next_ = 0;
+    if (cable_due()) for (auto& c : evidence_.deep.cable) if (c.st == CableSkip::NotRun) c.st = CableSkip::Resumed;
+    cc_next_ = uint8_t(kCableIds);
     epr_stage_ = 0; info_ = 0; info_rows_ = false;
     pd_skips_recorded_ = true; probe_ = Probe::Off;
     ceiling_done_ = true;
@@ -3105,6 +3181,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     rp_restart_ = contract_wrong_ = false; attach_max_mv_ = 0;
     list_tracking_ = flight_restart_ = wd_wait_ = false;
     sw_mark_ = 0; sw_armed_ = false;
+    cc_next_ = 0; cc_active_ = false;
 }
 
 [[gnu::noinline]] bool Runner::stable_tick(bool cond, uint32_t now, uint32_t gap, uint32_t hold_ms) {
