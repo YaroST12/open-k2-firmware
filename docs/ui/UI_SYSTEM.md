@@ -1082,12 +1082,9 @@ No current render. Read from the code and the 2026-11-08 renders.
 ### 7.7 Lines
 
 Render: `mock_lines.png`. Since 2026-12-05 the second view of the Numbers stop (strip `Numbers` on MINUS, masthead `LINES`); the only place the line volts show.
-
-| diverges | proposal |
-|---|---|
-| The four line tags are solid colour pills. A pill is for an exception | Plain font-16 tags in the line's colour at x6 |
-| A dim `...` pill stands for "no verdict yet". It reads as cut text | One row `Sees` with a dim `--`, then the verdict word |
-| `Rp` and `MCU` use font-12 keys at 26 px | font-16 keys, or fold them into InfoBlock rows |
+Since 2026-12-15 (UI slim, user) one KvTable, 8 rows of 26 px from y4: D+, D-, CC1, CC2 (volts, faint under 0.1 V), Rp,
+D+/D-, VREF (+ MCU temp), Result (the verdict word in its tone ink, its detail beside it when both fit 18 cells, else the
+detail). No bars, ticks or pills.
 
 ### 7.8 Detail
 

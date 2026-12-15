@@ -1235,8 +1235,8 @@ private:
     Elem body_, foot_;                     // Detail / Confirm body and footer caches
 };
 
-// Lines v2: D+ / D- / CC1 / CC2 tags with 0..3.3 V bars (ticks at 0.4 V and 2.0 V), a verdict card with the
-// decoded result in pills, the Rp advertisement and the MCU temperature, and a footer sentence.
+// Lines: one KvTable of the D+ / D- / CC1 / CC2 volts, the Rp advertisement, the D+/D- classifier, VREF with the MCU
+// temperature and the decoded verdict.
 class LinesPage final : public PageBase {
 public:
     explicit LinesPage(UiContext &c) : PageBase(c, Page::Lines, rail::kLine, Icon::Meter) {}
@@ -1247,13 +1247,8 @@ public:
     void invalidate() override;
     ListState list_state() const { return ListState{}; }   // fixed layout: nothing scrolls
 private:
-    [[gnu::noinline]] void paint_bar(int i, int32_t mv, bool have);
     [[gnu::noinline]] bool paint_verdict(const std::optional<adc::Reading> &r, uint32_t now_ms);
-    Field v_[4];
-    int px_[4] = {-1, -1, -1, -1};
-    Field pv_[3];                // Rp, D+/D- classifier, VREF + MCU temp
-    uint32_t vsig_ = 0;          // verdict row content last painted
-    bool painted_ = false;
+    Field cells_[8];             // D+, D-, CC1, CC2 volts; Rp, D+/D- classifier, VREF + MCU temp, verdict
     uint8_t static_step_ = 0;
 };
 
