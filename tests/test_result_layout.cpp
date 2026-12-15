@@ -1690,7 +1690,13 @@ static void test_deep_check_rows() {
         CHECK_EQ(int(k.tokens[k.rows[row_of(k, "Cable")].first + 2].tone), int(rl::Tone::Partial));
         bool fl = false;
         CHECK_STR(rl::cable_note(d, 100, fl), "5A cable, still 3A max"); CHECK_EQ(fl, true);
-        CHECK_STR(rl::cable_note(d, 60, fl), "Offers follow the cable"); CHECK_EQ(fl, false);
+        CHECK_STR(rl::cable_note(d, 60, fl), "Offers follow the cable"); CHECK_EQ(fl, false);   // EPR only on the EPR cable
+        d.cable[2].epr = false;   // the same list on every identity
+        CHECK_STR(rl::cable_note(d, 60, fl), "Same offer on every cable"); CHECK_EQ(fl, false);
+        d.cable[1].st = ct::CableSkip::Inline; d.cable[2].st = ct::CableSkip::Inline;   // one read only: nothing to compare
+        CHECK_STR(rl::cable_note(d, 60, fl), "Offers follow the cable");
+        for (auto& x : d.cable) x.st = ct::CableSkip::NoSpoof;
+        CHECK_STR(rl::cable_note(d, 60, fl), "Cable check skipped");
     }
 }
 static void test_empty_sections_are_omitted() {

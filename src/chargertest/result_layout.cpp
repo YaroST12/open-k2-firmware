@@ -961,7 +961,18 @@ const char* cable_note(const ct::DeepChecks& d, unsigned pdp_w, bool& flagged) {
         default: return K2_P("5A cable, still 3A max");
         }
     }
-    return ran ? K2_P("Offers follow the cable") : K2_P("Cable check skipped");
+    if (!ran) return K2_P("Cable check skipped");
+    // Identical offers on every read identity (user 2026-12-15): the charger does not look at the cable at all.
+    const ct::CableRead* first = nullptr;
+    bool same = true;
+    unsigned n = 0;
+    for (const auto& c : d.cable) {
+        if (c.st != ct::CableSkip::Ran) continue;
+        ++n;
+        if (!first) { first = &c; continue; }
+        same &= c.fp == first->fp && c.top_50ma == first->top_50ma && c.epr == first->epr;
+    }
+    return n >= 2 && same ? K2_P("Same offer on every cable") : K2_P("Offers follow the cable");
 }
 namespace {
 // The words of a folded row: each unit of `mask` once (fold_word), in display order (display_rank), then with `rest` (the "Skipped" row of a block that

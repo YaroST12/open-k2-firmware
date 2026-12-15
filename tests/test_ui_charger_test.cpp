@@ -1326,6 +1326,26 @@ static void test_review_last_result_opens_the_card() {
     CHECK_EQ(ui.charger_test_stage(), 4);
     press(ui, Button::Minus, t += 100); CHECK_EQ(ui.charger_test_cursor(), 0);
 }
+// Q5 (user 2026-12-15): Review never names the rows a full plan drops; Tests counts only the rows that run. The worst all-units
+// Deep list (test_worst_deep_plan_drops_on_purpose's) keeps kMaxSteps rows and drops the rest; the count stays in the preview.
+static void test_review_counts_only_rows_that_run() {
+    fixture();
+    g_stub.caps.num_pdos = 11; g_stub.caps.epr = true;
+    for (unsigned i = 1; i < 7; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(0xc0000000 | ((3000u + 3000u * i) / 100 << 17) | (50u << 8) | 100);
+    for (unsigned i = 7; i < 11; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(0xD0000000 | (480u << 17) | (150u << 8) | 140);
+    g_stub.cable_limits.max_mv = 50000; g_stub.cable_limits.max_ma = 5000; g_stub.cable_limits.observed = true;
+    Ui ui; open(ui);
+    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
+    review(ui);
+    uint32_t t = 1300;
+    for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
+    const auto p = ui.charger_test_view().preview;
+    CHECK_EQ(p.dropped > 0, true);
+    CHECK_EQ(unsigned(p.total), unsigned(ct::kMaxSteps));
+    char want[32]; std::snprintf(want, sizeof want, "%u run, %u skip", unsigned(p.runnable), unsigned(p.skipped));
+    CHECK_EQ(unsigned(p.runnable) + p.skipped, unsigned(ct::kMaxSteps));   // the kept rows only
+    check_text_at(kSmall, review_row_y(0), want, kText, kBg, 68);
+}
 static void test_vsafe5_review() {
     {
         fixture(); g_stub.pm.vbus_mv = 5269;
@@ -2393,7 +2413,7 @@ static void test_deep_checks_reach_the_journal_meta(int v = 0) {
     for (int i = 0; i < 3; i++) { press(ui, Button::Minus, t += 200); ui.tick(t += 100); }   // None, Switch, D+/D-, Cable
     press(ui, Button::Ok, t += 200);   // the Cable row's reads in words, as a toast
     for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 20);
-    if constexpr (ct::kCableCheck) CHECK_STR(std::string(toast_says(ui)).c_str(), v ? "Offers follow the cable" : "Over 3A w/o e-marker");
+    if constexpr (ct::kCableCheck) CHECK_STR(std::string(toast_says(ui)).c_str(), v ? "Same offer on every cable" : "Over 3A w/o e-marker");
     dump_screen(v ? "deep_results_cable_toast_ok" : "deep_results_cable_toast");
     g_stub.fc_lines = -1;
 }
@@ -9093,7 +9113,7 @@ int main() {
     test_preset_counts_follow_the_depth();
     test_preset_counts_follow_the_unit_list();
     test_an_old_journal_resumes_without_the_default_sweep();
-    test_self_powered_review_note(); test_review_carries_the_other_port_warning(); test_review_names_the_sweep_step(); test_phantom_evidence_does_not_refuse_a_run_but_a_load_does(); test_self_powered_run_is_on_the_card(); test_card_save_retried_when_scratch_held(); test_a_cable_read_once_stays_with_the_run(); test_review_last_result_opens_the_card();
+    test_self_powered_review_note(); test_review_carries_the_other_port_warning(); test_review_names_the_sweep_step(); test_phantom_evidence_does_not_refuse_a_run_but_a_load_does(); test_self_powered_run_is_on_the_card(); test_card_save_retried_when_scratch_held(); test_a_cable_read_once_stays_with_the_run(); test_review_last_result_opens_the_card(); test_review_counts_only_rows_that_run();
     test_pps_wire_headroom_note();
     test_first_menu_and_pd_bundles();
     test_tests_step_presets();

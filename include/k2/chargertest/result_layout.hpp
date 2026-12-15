@@ -311,7 +311,8 @@ bool row_has(const CompactRow&, const charger_test::Step&);   // as row_has(Row)
 // every PD step; Vooc: SV cap, the VOOC family's units.
 enum class FactOf : uint8_t { Pd, Vooc, Deep, Cable };   // Deep: a Deep check row, no steps of its own; Cable: the cable check's row
 inline bool deep_fact(FactOf f) { return f == FactOf::Deep || f == FactOf::Cable; }
-// The Cable row's OK toast (user 2026-12-15): what the reads say in words ("Over 3A w/o e-marker", "Offers follow the cable");
+// The Cable row's OK toast (user 2026-12-15): what the reads say in words ("Over 3A w/o e-marker", "Same offer on every cable",
+// "Offers follow the cable");
 // flagged = a read is flagged (a caution toast).
 const char* cable_note(const charger_test::DeepChecks&, unsigned pdp_w, bool& flagged);
 inline FactOf fact_of(const CompactRow& r) { return static_cast<FactOf>(r.algo >> 3 & 3u); }
