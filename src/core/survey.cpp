@@ -123,7 +123,6 @@ void on_refresh(rescan::Result r, bool charger_test) {
     g_st.wire_started = false;
     g_st.auto_run = false;
     g_st.session = fusb302::session();
-    g_st.auto_.spend(g_st.session);   // the attach's own auto read is no longer asked for: this press is the question
     g_st.caps_base = fusb302::caps_count();
     const pd::SinkStatus& ss = fusb302::sink_status();
     const pd::SourceCaps& caps = fusb302::caps();
@@ -135,6 +134,7 @@ void on_refresh(rescan::Result r, bool charger_test) {
     c.charger_test = charger_test;
     c.xiaomi_chain = fusb302::xiaomi_chain_active();
     fill_caps_facts(c);
+    g_st.auto_.refresh(g_st.session, c.contract);   // a Refresh that asks is the question; one that asked nothing leaves the auto read owed
     g_st.s.start(c, now);
     g_st.unlogged = g_st.s.running() || g_st.s.ran();
     K2LOG("[SURVEY] refresh r=%u contract=%d inline=%d test=%d chain=%d pd20=%d epr=%d planned=%u blocked=%u\n", unsigned(r), int(c.contract),

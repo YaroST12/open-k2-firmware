@@ -140,6 +140,11 @@ class AutoRead {
 public:
     AutoAct step(const AutoIn& in, std::uint32_t now);
     void spend(std::uint32_t session);   // a manual Refresh ran its own survey on this attach
+    // A Refresh on this attach: `asked` = its own survey asked the fields (a contract to ask on), which spends the auto read. A
+    // Refresh that asked nothing (a CC cycle, no contract yet) leaves it owed: the contract that follows is still read once.
+    void refresh(std::uint32_t session, bool asked) {
+        if (asked) spend(session);
+    }
     // The K2's own Hard Reset (Reset & re-read) on this attach: the source state is gone (SCEDB too), so the contract that follows
     // is read once more, as an attach's, under the same gates. Counts only once the old contract has dropped.
     void rearm(std::uint32_t session);

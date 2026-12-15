@@ -1771,7 +1771,8 @@ void Ui::refresh_action_views(uint32_t now_ms) {
 }
 
 bool Ui::wake_source() {
-    if (ports_busy() || reset_gap_) return false;
+    // A running re-read is the wake already: a rescan over it would cycle CC in its attach.
+    if (ports_busy() || reset_gap_ || fusb302::reread_status().state == pd::RereadState::Running) return false;
     pd::set_fake(0); link_.clear_force();   // as rescan_source: a press drops a debug / forced link first
     const bool dark = ctx_.pm_online && ctx_.vbus_fast_mv >= 0 && ctx_.vbus_fast_mv < raguard::kVbusAttachedMv;
     if (dark && fusb302::sink_status().state != pd::SinkState::Ready && auto_read_block() == pd::SvWhy::None &&

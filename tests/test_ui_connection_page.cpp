@@ -5596,7 +5596,49 @@ static void test_contract_section_k2_sink_and_inline() {
     g_stub.sink = {}; g_stub.contract = {}; g_stub.caps = {}; g_stub.self_powered = false;
 }
 
+// A running re-read (Reset & re-read, a woken attach) presents its own Rd on a dark port: no wake over it (it would cycle CC and
+// spend the reset's auto read, HW 2026-12-15). A port still dark after the re-read ended is woken as before.
+static void test_auto_wake_waits_for_the_drivers_reread() {
+    Ui &ui = fresh_ui();
+    asleep_port(ui);
+    g_stub.reread_st.state = pd::RereadState::Running;
+    uint32_t t = open_overview(ui, 20000);
+    t = run_ticks(ui, t, 30);
+    CHECK_EQ(wake_asks(), 0);
+    CHECK_EQ(ui.wake_source(), false);   // the Ui's wake refuses too
+    CHECK_EQ(wake_asks(), 0);
+    g_stub.reread_st.state = pd::RereadState::Idle;
+    t = run_ticks(ui, t, 5);
+    CHECK_EQ(wake_asks(), 1);
+}
+
+// The K2 as the sink answers the caps itself (its own Request and contract): the PD verdict is Present, not "none-offered",
+// whatever the far-sink facts say (HW 2026-12-15: a reset re-read with 3 caps read none-offered beside 6 listed offers).
+static void test_pd_verdict_counts_the_k2s_own_sink() {
+    for (int own = 0; own < 2; own++) {
+        Ui &ui = fresh_ui();
+        g_stub.cc = 1;
+        g_stub.pm_online = true;
+        g_stub.pm.vbus_mv = 5000;
+        g_stub.pd_seen_attach = true;
+        g_stub.ol_facts = {};
+        g_stub.sink = {};
+        if (own) { g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.held = true; g_stub.sink.pos = 1; g_stub.sink.mv = 5000; g_stub.sink.ma = 3000; }
+        g_stub.caps = {};
+        g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 1;
+        g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+        uint32_t t = 30000;
+        ui.tick(t);
+        g_stub.caps.rx_count += 3;   // three Source_Capabilities this attach
+        for (int i = 0; i < 30; i++) ui.tick(t += 100);
+        CHECK_EQ(int(ui.link().pd_verdict()), int(own ? pd::PdVerdict::Present : pd::PdVerdict::None));
+        g_stub.sink = {}; g_stub.caps = {};
+    }
+}
+
 int main() {
+    test_auto_wake_waits_for_the_drivers_reread();
+    test_pd_verdict_counts_the_k2s_own_sink();
     test_contract_section_k2_sink_and_inline();
     test_contract_row_worst_case_fits();
     test_replug_hint_on_the_sink_slice();

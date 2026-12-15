@@ -981,6 +981,9 @@ conn::Facts Ui::passive_facts() const {
 // the woken attach is a new session, so the survey's auto read runs on it once. Never while anything blocks the auto read.
 void ConnectionPage::auto_wake(uint32_t now_ms) {
     if (fusb302::line_trial().live) return;   // the direct-plug fallback is moving our Rd on this attach: its own wake, not ours
+    // A re-read (Reset & re-read, a woken attach) presents its own Rd: the port is dark until the caps come, and a wake over it
+    // would cycle CC and spend the auto read the reset re-armed (HW 2026-12-15: Baseus 140W kept 6 offers, no EPR list).
+    if (fusb302::reread_status().state == pd::RereadState::Running) return;
     // Scrolling the ring past the page is not opening it (a cycle there would hold the ring for the toast): OK enters.
     const bool open = view_ == View::Overview && tab_ == conn::Tab::Source && !ctx_.ui->ring_view();
     // A spoof armed: the wake presents it (Ra + re-attach); a plain Rd would let the charger read no cable (Ui::present_armed).
