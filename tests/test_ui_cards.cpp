@@ -913,7 +913,7 @@ static void test_full_deep_card_reads_pd_first() {
             if (!order.empty()) order += ',';
             order += strpack::unpack(result_layout::row_label(g, lines[i].row()), d);
         }
-        CHECK_STR(order.c_str(), "PD,QC2,QC2B,QC3,QC3B,QC3+,UFCS,FCP,SCP,AFC,Xiaomi,Skipped,No offer");
+        CHECK_STR(order.c_str(), "PD,QC2,QC2B,QC3,QC3B,QC3+,UFCS,FCP,SCP,AFC,Xiaomi,Skipped,None");
     }
     ct::Evidence ev;
     rc::Card c = rc::build(steps, ev, {}, {.fp = 0x5A3C9E01, .vid = 0x2B89, .pid = 0, .pdp_w = 65},

@@ -320,7 +320,7 @@ struct LinePick {
     uint8_t pos = 0;           // the line's first range chip: its APDO slot (0: none)
     uint16_t mine = 0;         // the APDO slots of the line's range chips (bit = PDO position)
     bool rest = false;         // the PD steps no chip stands for
-    bool none = false;         // with rest: the never-offered ones (the "No offer" row), else the skipped ones
+    bool none = false;         // with rest: the never-offered ones (the "None" row), else the skipped ones
     bool fold = false;         // the row's fold (CompactRow::mv bit 0): which EPR levels have a chip
     bool pd = false;           // a folded row that names the whole PD block
 };

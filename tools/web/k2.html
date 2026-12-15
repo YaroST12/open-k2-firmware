@@ -6673,7 +6673,7 @@ var CtGrid = (function () {
   function toneOf(s) { var t = tally(); count(t, s); return rollUp(t); }
   // A run's counts over the remote's rows, and their words in the device's order (pass, fail, caution, listed, skip): pass and fail
   // always, the others when not zero. adv is the tone's alone, never a word.
-  // A PD kind the source never offered (result_layout::never_offered, the "No offer" row) is no skip: the device's header leaves it out.
+  // A PD kind the source never offered (result_layout::never_offered, the "None" row) is no skip: the device's header leaves it out.
   // A Class A charger offers no 20 V: its QC Class B "Class A only" skips are never offered too (never a skip, never a caution).
   var CLASS_A = "Class A only (12 V max)";
   function neverOffered(s) { return s.result === "skip" && (s.reason === CLASS_A || (s.reason === "not advertised" && !s.pos && !s.hunt && isPdStep(s))); }
@@ -6960,7 +6960,7 @@ var CtGrid = (function () {
       if (has(RANGE_ALGS, x.alg) && x.pdo && rangePos[x.pos]) return false;
       return !(has(PD_FIXED, x.alg) && x.mv && !(x.alg === "epr" && x.result === "skip" && !isNoted(x)));
     }
-    // rest: with a PD block of chips, the chipless PD kinds join "Skipped" (skipped ones) or "No offer" (never offered), each kind's
+    // rest: with a PD block of chips, the chipless PD kinds join "Skipped" (skipped ones) or "None" (never offered), each kind's
     // short word once ("EPR", "AVS"; a revision row reads "PD"), at most 8 (result_layout.cpp collapsed_words).
     function restWords(none) {
       var out = [];
@@ -6986,7 +6986,7 @@ var CtGrid = (function () {
     }
     collapsed(absent, "No reply", "dim");
     collapsed(skipped, "Skipped", "caution", restWords(false));
-    collapsed({}, "No offer", "dim", restWords(true));
+    collapsed({}, "None", "dim", restWords(true));
     collapsed(open, "No D+/D-", "caution");
 
     // A lone cell that never ran says why in words (never a bare strike through "5V"); a unit that never answered is dim, not red.

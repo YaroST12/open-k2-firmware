@@ -670,7 +670,7 @@ static void test_a_pd_line_owns_the_steps_behind_its_chips() {
     CHECK_EQ(skipped < n, true);
     if (skipped == n) return;
     picks.push_back(rl::collapsed_pick(g, lines[skipped].row(), s));
-    CHECK_STR(owned(3).c_str(), "16 17 23 ");   // the placeholders of a kind not offered are the "No offer" row's (user, 2026-11-28)
+    CHECK_STR(owned(3).c_str(), "16 17 23 ");   // the placeholders of a kind not offered are the "None" row's (user, 2026-11-28)
     const auto row_words = [&](size_t line) {
         rl::RowTokens rt; rl::row_tokens(g, lines[line].row(), s, {}, rt);
         std::string w;
@@ -678,13 +678,13 @@ static void test_a_pd_line_owns_the_steps_behind_its_chips() {
         return w;
     };
     CHECK_STR(row_words(skipped).c_str(), "QC2 QC3 EPR");
-    // the "No offer" row: the Epr / SPR AVS / EPR AVS placeholders, dim, never Skipped
+    // the "None" row: the Epr / SPR AVS / EPR AVS placeholders, dim, never Skipped
     size_t none = n;
     for (size_t k = 0; k < n; ++k)
         if (g.rows[lines[k].row()].kind == rl::CompactKind::Collapsed && g.rows[lines[k].row()].mv == 3) none = k;
     CHECK_EQ(none < n, true);
     if (none == n) return;
-    CHECK_STR(rl::row_label(g, lines[none].row()), "No offer");
+    CHECK_STR(rl::row_label(g, lines[none].row()), "None");
     picks.push_back(rl::collapsed_pick(g, lines[none].row(), s));
     CHECK_STR(owned(4).c_str(), "5 6 15 ");
     CHECK_STR(row_words(none).c_str(), "EPR AVS");
@@ -1459,8 +1459,8 @@ static void test_absent_protocols_fold_into_one_row() {
     CHECK_EQ(int(find(l, "No reply")->label_tone), int(rl::Tone::Dim));
     CHECK_STR(chips(l, row_of(l, "Skipped")).c_str(), "QC2 QC3");
     CHECK_EQ(int(find(l, "Skipped")->label_tone), int(rl::Tone::Caution));
-    CHECK_STR(chips(l, row_of(l, "No offer")).c_str(), "EPR AVS");   // the PD placeholders of a kind never offered: dim, not skipped
-    CHECK_EQ(int(find(l, "No offer")->label_tone), int(rl::Tone::Dim));
+    CHECK_STR(chips(l, row_of(l, "None")).c_str(), "EPR AVS");   // the PD placeholders of a kind never offered: dim, not skipped
+    CHECK_EQ(int(find(l, "None")->label_tone), int(rl::Tone::Dim));
     CHECK_EQ(find(l, "EPR") == nullptr, true);
     CHECK_EQ(find(l, "QC2") == nullptr, true);
 }
@@ -1512,7 +1512,7 @@ static void test_wrap_breaks_between_chips_and_keeps_range_with_its_chip() {
     CHECK_EQ(l.tokens[lines[3].first].kind, rl::kKindPps); CHECK_EQ(l.tokens[lines[3].first].mv, 6);
     CHECK_EQ(l.tokens[lines[4].first].mv, 7);
     CHECK_EQ(lines[5].row, 2); CHECK_EQ(lines[5].count, 2); CHECK_EQ(lines[5].head, true);   // No reply: FCP UFCS
-    CHECK_EQ(n, 8);   // header, PD 2 + 1 + 1, No reply 1, Skipped 1, No offer 1
+    CHECK_EQ(n, 8);   // header, PD 2 + 1 + 1, No reply 1, Skipped 1, None 1
 }
 static void test_wrap_never_splits_a_glued_pair() {
     rl::Layout l; auto s = baseus(); rl::build(l, s);

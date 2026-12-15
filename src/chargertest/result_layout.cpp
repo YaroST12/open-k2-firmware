@@ -1033,7 +1033,7 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
     }
     emit_facts(b, oem, header);
     // The PD steps no chip stands for (skipped EPR levels, placeholders of a kind not offered) join the "Skipped" row (slot 1).
-    bool rest = false, none = false;   // the skipped ones on "Skipped", the never-offered ones on "No offer"
+    bool rest = false, none = false;   // the skipped ones on "Skipped", the never-offered ones on "None"
     if (oem.fold && pd_chips) {
         const uint16_t ranges = range_positions(steps);
         for (const auto& s : steps)
@@ -1054,7 +1054,7 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
     const bool no_units[unsigned(A::Count)] = {};
     collapsed(absent, K2_P("No reply"), Tone::Dim, 0);
     collapsed(skipped, K2_P("Skipped"), Tone::Caution, 1);
-    collapsed(no_units, K2_P("No offer"), Tone::Dim, 3);
+    collapsed(no_units, K2_P("None"), Tone::Dim, 3);
     collapsed(open, K2_P("No D+/D-"), Tone::Caution, 2);
     b.flush();
 }
@@ -1129,7 +1129,7 @@ const char* row_label(const CompactGrid& g, size_t row) {
     case CompactKind::Header: return section_name(static_cast<Section>(cr.algo));
     case CompactKind::Probe: return K2_P("Xiaomi");
     case CompactKind::Fact: return g.pool.data() + cr.mv;
-    case CompactKind::Collapsed: return cr.mv == 3 ? K2_P("No offer") : cr.mv == 2 ? K2_P("No D+/D-") : cr.mv ? K2_P("Skipped") : K2_P("No reply");
+    case CompactKind::Collapsed: return cr.mv == 3 ? K2_P("None") : cr.mv == 2 ? K2_P("No D+/D-") : cr.mv ? K2_P("Skipped") : K2_P("No reply");
     case CompactKind::Levels: return oem_watts::kLevels[cr.first].word;
     case CompactKind::Pd: return "PD";
     default: return display_name(static_cast<A>(cr.algo));

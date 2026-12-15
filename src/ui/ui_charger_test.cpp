@@ -210,7 +210,7 @@ unsigned entries(uint32_t mask) {
 // The footer's words for a D+/D- row skipped because the lines read open: both causes (a one-sided plug, a charge-only cable) in the footer's cells.
 constexpr std::string_view kLinesOpenFooter = "Open. Flip or data cable";   // k2-plain: size() checked below
 static_assert(kLinesOpenFooter.size() <= static_cast<size_t>(kFooterCells), "the lines-open footer is wider than the footer line");
-constexpr std::string_view kNotOfferedFooter = "Not offered by charger";   // k2-plain: size() checked below; the "No offer" row, never a skip
+constexpr std::string_view kNotOfferedFooter = "Not offered by charger";   // k2-plain: size() checked below; the "None" row, never a skip
 static_assert(kNotOfferedFooter.size() <= static_cast<size_t>(kFooterCells), "the not-offered footer is wider than the footer line");
 // The footer pill paints font 12 in the 208 px body less 24 px: kFooterChars (27, the reach + counts bound) fits it (30 cells).
 static_assert(result_layout::kFooterChars * kLabelAdv <= 208 - 24, "a kFooterChars footer is wider than the footer pill");
@@ -247,8 +247,8 @@ void put_step_reason(StrBufBase& b, const ct::Step& s, const ctsweep::View& view
 // by verdict, as it always counted. The sweep view is the Results grid's: a chip and its counts read one rule.
 struct Counts {
     unsigned pass = 0, fail = 0, skip = 0, caution = 0, listed = 0, adv = 0, total = 0;   // listed, adv: a Light run's listing (also in skip)
-    unsigned none = 0;   // never offered (result_layout::never_offered, the "No offer" row), also in skip: the headers' skip count leaves it out
-    // The headers' S: steps whose VerdictCell is a skip (vmap), neither the "No offer" row nor a Light run's listing.
+    unsigned none = 0;   // never offered (result_layout::never_offered, the "None" row), also in skip: the headers' skip count leaves it out
+    // The headers' S: steps whose VerdictCell is a skip (vmap), neither the "None" row nor a Light run's listing.
     unsigned skip_cells() const { return skip - none - listed; }
 };
 // The Steps page's one filter: a PD line or folded row the steps behind it (`line`, result_layout::line_has), else the picked grid

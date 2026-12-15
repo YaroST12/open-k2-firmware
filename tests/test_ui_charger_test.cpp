@@ -1957,7 +1957,7 @@ static void test_the_running_counter_counts_executed_rows_like_the_bar() {
     CHECK_EQ(checked > 3, true);
     CHECK_EQ(skips_seen > 0, true);   // the run did plan-time skips, or the check above proves nothing
 }
-// A PD kind the charger never offered (result_layout::never_offered: the "No offer" row) is no skip: the Results header's skip count
+// A PD kind the charger never offered (result_layout::never_offered: the "None" row) is no skip: the Results header's skip count
 // (and Running's strip) leaves it out (user, 2026-11-28); the row footers keep their own words.
 static void test_not_offered_steps_are_not_counted_as_skips() {
     six_pdo_fixture();   // SPR only: the EPR and EPR AVS placeholders are never offered
@@ -2247,7 +2247,7 @@ static void test_family_steps_scenes() {
                 while (first > 0 && !ln[size_t(first)].head) --first;
                 int h = 0, n = 0;
                 if (row.pd) { first = k; h = line_h(ln[size_t(k)]); n = 2; }   // the PD block's header is the opened line alone
-                if (word == "Skipped" || word == "No reply" || word == "No offer") n = 2;   // a folded row has no header
+                if (word == "Skipped" || word == "No reply" || word == "None") n = 2;   // a folded row has no header
                 while (n < 2 && first + n < int(line_n) && ln[size_t(first + n)].row == ln[size_t(first)].row && (n == 0 || !ln[size_t(first + n)].head)) h += line_h(ln[size_t(first + n++)]);
                 int y = 2;
                 while (y < 240 && PANEL[y * LCD_WIDTH + 1] != kFocus) ++y;
@@ -8770,7 +8770,7 @@ static std::vector<std::string> per_row_walk(Ui& ui, uint32_t& t, const char* ta
         } else if (fact_protocol(label) >= 0) {
             check_fact_steps(ui, t, label, steps, listed);
             opened.push_back("fact:" + label);
-        } else if (label == "No reply" || label == "Skipped" || label == "No D+/D-" || label == "No offer") {
+        } else if (label == "No reply" || label == "Skipped" || label == "No D+/D-" || label == "None") {
             if (std::find(seen_rows.begin(), seen_rows.end(), label) == seen_rows.end()) {
                 seen_rows.push_back(label);
                 for (size_t i : listed) if (ct::group(steps[i].algorithm) != ct::Group::Pd || steps[i].hunt) ++owners[i];
