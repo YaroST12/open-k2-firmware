@@ -443,16 +443,12 @@ struct Ident {
     // Offer: an offer kind the source has (PPS, AVS, EPR), filled in the kind's colour like the kit badge
     enum Kind : uint8_t { Solid, Outline, Ok, Volt, Last, Warn, Neutral, Plain, Offer };
     struct Chip { StrBuf<13> t; Kind k = Solid; };   // 12 cells: "21.12V 3.25A", "3.2 Gen2 10G"
-    const char *tag = "";   // optional overline in font 12 above the headline (a Link slice: CHARGER, CABLE, DEVICE)
+    const char *tag = "";   // optional overline in font 12 above the headline (the K2 page header)
     StrBuf<16> head;   // 15 cells of font 24: the longest empty-state word
     bool dim = false;
-    bool focused = false;     // focus ground, bar and drill chevron
-    bool warn = false;        // caution ground and bar (not focused)
-    bool line2_warn = false;  // the second line in caution ink
     Chip chip[3];
     int n = 0;
     StrBuf<40> line;
-    StrBuf<40> line2;   // optional second line (a Link slice)
     void add(std::string_view t, Kind k) {
         if (n >= 3 || t.empty()) return;
         chip[n].t.clear();
@@ -465,99 +461,63 @@ struct Ident {
         n = 0;
         add("LAST", Last);
         dim = true;
-        warn = false;
-        line2_warn = false;
     }
 };
 constexpr std::size_t kIdLineCells = 32;   // font 12 cells of the identity line; text past it is dropped whole by the caller
 static_assert(8 + kIdLineCells * 6 <= 208 - 4, "the identity line's 32 cells of font 12 fit beside a place list's scroll lane");
 // Appends `seg` to an identity line only when the whole line stays within kIdLineCells of font 12; false = left out whole.
 bool id_line_put(StrBufBase &line, std::string_view seg);
-// Where the block sits: the place band (y22, dashed rule under it) or a Link slice (a top rule, `lead` ground rows above).
+// Where the block sits: the place band (y22, dashed rule under it) or the K2 page header (no rule).
 struct IdentLayout {
-    enum Top : uint8_t { NoTop, GroundTop, RuleTop };
     int16_t y, h;
-    Top top = NoTop;      // the block's first row: none, ground colour or a kRule hairline (focus colour when focused)
     bool dash = true;     // the dashed rule on the block's second last row, ground on its last
-    int16_t lead = 0;     // ground rows painted above y
 };
 inline constexpr IdentLayout kIdBand{kIdY, static_cast<int16_t>(kPlaceListY - kIdY)};
-// The three slices of the Link Overview (and Compat Setup) on the 208 x 238 body: y 2..80, 81..159, 160..239.
-inline constexpr IdentLayout kSlices[3] = {{2, 79, IdentLayout::GroundTop, false, 2},
-                                           {81, 79, IdentLayout::RuleTop, false, 0},
-                                           {160, 80, IdentLayout::RuleTop, false, 0}};
-static_assert(kSlices[2].y + kSlices[2].h == kFooterY, "the three slices tile y 2..239");
 // Paints the block when its content hash moved from `sig` (or `full`); sig is updated.
 bool paint_identity(const Surface &c, const Ident &id, bool full, uint32_t &sig, PaintBudget *bg = nullptr,
                     const IdentLayout &l = kIdBand);
 // The identity block's closing rows at dy: the dashed rule, then a ground row.
 void ident_dash(const Surface &c, int16_t dy);
 
-// ---- Stack slice: a Link Overview slice (UI_SYSTEM 5.17, the Stack layout of the Link offers lab) -------------------
-// The tag line (the overline left, chips right-aligned before the drill lane), a left column (the hero in font 24, a dim
-// foot line), a 1 px rule, then up to kStackRows rows of font 12: a filled kind badge, the value (volts in kVolt, then
-// the tail), the watts right-aligned and dim; optionally one right-column power row (`now_row`, painted via `now_sig` as
-// "Neg: XW, Act: YW"). The active row carries the compat mark (Stack::mark): a 3 px bar in kOk / kCaution / kError (inset
-// 1 px from the rule, extending across `now_row` when directly below it) with the matching tint fill on unfocused slices,
-// or a grey kInk2 bar and no tint when undecided or stale.
-// The caller sorts the rows; a list longer than the slots ends in a "+N more" row (offers::stack_window).
-constexpr int16_t kStackRuleX = 66;                       // the divider; the hero column is x 8..65
-constexpr int16_t kStackColW = kStackRuleX - 8 - 1;       // hero / foot text width
-constexpr int16_t kStackRowX = kStackRuleX + 1;           // a row's left edge: 1 px ground, then bar
-constexpr int16_t kStackBarX = kStackRowX + 1;            // 1 px clear of kRule so the bar does not fuse into the divider
-constexpr int16_t kStackBarW = 3;                         // streamlined 3 px verdict bar (matches kFocusBar), 2 px before badge
-constexpr int16_t kStackBadgeX = kStackBarX + kStackBarW + 2, kStackBadgeW = kBadgeW, kStackBadgeH = kBadgeH;
-constexpr int16_t kStackValX = kStackBadgeX + kStackBadgeW + 3;
-constexpr int16_t kStackRight = 205;                      // the watts' right edge
-constexpr int16_t kStackFillEnd = kStackRight + 1;        // active tint stops cleanly inside the content right edge
-constexpr int16_t kStackRowDy = 19, kStackRowH = 14;      // the first row under the tag line; the row pitch
-constexpr int kStackRows = 4;
-constexpr int16_t kStackFootDy = 61;
-constexpr int16_t kStackChipEnd = kTailX - 6 - 4;         // the tag line's chips end before the drill chevron
-static_assert(kStackValX + 13 * 6 + 4 + 4 * 6 <= kStackRight, "a 13-cell value and 4-cell watts share a row, 4 px apart");
-static_assert(kStackBadgeX + 16 * 6 <= kStackRight, "a 16-cell row with no badge or watts fits (Active, re-timer)");
-static_assert(kStackBadgeX + 20 * 6 <= kStackRight, "Neg: 240W, Act: 240W fits in the right column");
-static_assert(kStackRowDy + kStackRows * kStackRowH <= 79 - 2, "four rows fit a 79 px slice");
-static_assert(8 + 4 * 12 <= kStackRuleX - 2, "a 4-cell hero in font 24 (240W, none) fits its column");
-static_assert(9 * 6 <= kStackColW, "a 9-cell foot line fits (no e-mark)");
+// ---- Section: text rows under a heading (UI_SYSTEM 5.17; the Link Overview and Compat Setup) -------------------------
+// A 15 px heading (the name dim at x8; chips right-aligned before the drill lane, in the order added, a chip that does not fit
+// left out whole with the ones after it; Plain chips read as dim text), rows of font 12 on a 15 px pitch (a kind badge, the
+// value in unit colours, the watts right-aligned and dim; the live row a 2 px bar at x4), then 3 px: ground, kRule, ground.
+// Focused: the focus ground, the 3 px bar and the drill; warn: the caution ground and bar. A builder streams the rows through
+// SecOut twice (a hash pass, then a paint pass), so no row array sits on the paint path's stack.
+constexpr int16_t kSecHeadH = 15, kSecRowH = 15, kSecGapH = 3;
+constexpr int16_t kSecLiveX = 4, kSecBadgeX = 8, kSecValX = kSecBadgeX + kBadgeW + 4, kSecRight = 202;
+constexpr int16_t kSecChipEnd = kSecRight - 10;   // a focused heading's chips end before the drill chevron
+constexpr int kSecChips = 5;
+constexpr int16_t section_h(int rows) { return static_cast<int16_t>(kSecHeadH + rows * kSecRowH + kSecGapH); }
+static_assert(kSecValX + 28 * 6 <= kSecRight, "a 28-cell contract row fits (3.3-21V 3.25A -> 20.98V 4.95A)");
+static_assert(kSecValX + 13 * 6 + 6 + 4 * 6 <= kSecRight, "a 13-cell offer and its 4-cell watts share a row, 6 px apart");
+static_assert(kSecHeadH >= kChipH && kSecRowH >= kBadgeH + 2, "a chip fits the heading, a badge a row");
 
-struct StackRow {
-    // the badge fill: the offer kinds, then the cable's (amber 5 A, grey 3 A / USB / PAS / R, violet active); None = no badge
+struct SecRow {
+    // the badge fill: the offer kinds, then the cable's (amber 5 A, grey 3 A / USB / PAS, violet active); None = no badge
     enum Badge : uint8_t { None, Pd, Pps, Avs, Epr, Amber, Grey, Act };   // Pd..Epr = OfferKind
-    enum Tail : uint8_t { Amp, Watt, Ink, Dim, Warn };
+    enum Tone : uint8_t { Units, Ink, Dim, Warn };   // Units: volts, amps and watts in their colours, other words kInk
     Badge badge = None;
-    const char *key = "";   // the badge word: PD, PPS, 5A, USB, R ...
-    StrBuf<20> v;           // "5/9/12/15V 3A", "Active, re-timer", "+4 more"
-    uint8_t cut = 0;        // v[0..cut) in kVolt, the rest in the tail's ink
-    Tail tail = Amp;
+    const char *key = "";   // the badge word: PD, PPS, 5A, USB ...
+    StrBuf<40> v;           // "5/9/12/15V 3A", "5-11V 5A \xE2\x86\x92 9.02V 2.65A", "+4 more"
+    Tone ink = Units;
     StrBuf<6> w;            // "100W": dim, right-aligned
     bool live = false;      // the active mode
 };
-struct Stack {
-    const char *tag = "";
-    Ident::Chip chip[3];
+struct Section {
+    const char *name = "";
+    Ident::Chip chip[kSecChips];
     int n = 0;
-    StrBuf<6> hero;          // 4 cells of font 24: "140W", "none"
-    bool hero_faint = false;
-    StrBuf<6> neg;           // negotiated watts for the power row ("27W", "n/a")
-    StrBuf<8> now;           // actual live watts for the power row ("18W", "9.9W")
-    int8_t now_row = -1;     // right-column row index painted as "Neg: XW, Act: YW" (-1 = none)
-    StrBuf<24> foot;         // dim; external names are fitted (fit_data)
-    StackRow row[kStackRows];
-    int rows = 0;
     bool dim = false, focused = false, warn = false;
-    // the live row's compat verdict (live_compat, an accepted deviation: exception colours as a verdict, UI_SYSTEM 5.17)
-    enum Mark : uint8_t { Neutral, Ok, Caution, Error };
-    Mark mark = Neutral;
     void add(std::string_view t, Ident::Kind k) {
-        if (n >= 3 || t.empty()) return;
+        if (n >= kSecChips || t.empty()) return;
         chip[n].t.clear();
         chip[n].t.put(t);
         chip[n++].k = k;
     }
-    [[gnu::noinline]] void add(const char *t, Ident::Kind k) { add(strpack::sv_of(t), k); }   // one strlen here, not per call site
-    StackRow *add_row() { return rows < kStackRows ? &row[rows++] : nullptr; }
-    // A past session's data: grey everywhere, the chips go, a LAST pill on the tag line.
+    [[gnu::noinline]] void add(const char *t, Ident::Kind k) { add(strpack::sv_of(t), k); }
+    // A past session's data: grey everywhere, the chips go, a LAST pill in the heading.
     void make_stale() {
         n = 0;
         add("LAST", Ident::Last);
@@ -565,9 +525,26 @@ struct Stack {
         warn = false;
     }
 };
-// Paints the slice when its content moved from `sig` (or `full`); the "now" watts alone repaint their own box (`now_sig`).
-bool paint_stack(const Surface &c, const Stack &s, bool full, uint32_t &sig, uint32_t &now_sig, PaintBudget *bg,
-                 const IdentLayout &l);
+class SecOut {
+public:
+    void row(const SecRow &r);
+    int count() const { return n_; }
+
+private:
+    friend bool paint_section(const Surface &, void (*)(Section &, SecOut &, const void *), const void *, int16_t, bool, bool,
+                              int16_t &, uint32_t &, PaintBudget *, bool);
+    const Surface *c_ = nullptr;   // null: the hash pass
+    bool dim_ = false;             // the section's grey (stale) rows
+    uint32_t h_ = 0;
+    int n_ = 0;
+    int16_t y_ = 0, gx_ = 0;
+    uint16_t ground_ = 0;
+};
+using SecBuild = void (*)(Section &s, SecOut &o, const void *ctx);
+// Builds the section (`stale`: make_stale after the build) and paints it at y when its content, place, size or focus moved
+// from `sig` (or `full`); h = its height. False: the budget ran out, nothing painted.
+bool paint_section(const Surface &c, SecBuild fn, const void *ctx, int16_t y, bool focused, bool stale, int16_t &h,
+                   uint32_t &sig, PaintBudget *bg, bool full = false);
 // Initialises n value cells (white on kBg) at the layout's value box of each row.
 // `chars` (optional, n entries) narrows each cell to its own worst-case width; a right-aligned cell keeps the layout's right
 // edge (value_x + value_chars * advance), so a repaint never reaches a long key to its left.

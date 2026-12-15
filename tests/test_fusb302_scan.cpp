@@ -296,8 +296,15 @@ void recover(Bus) {
 void set_fusb_speed(FusbSpeed s) { g_speed = s; }
 FusbSpeed fusb_speed() { return g_speed; }
 Stats stats(Bus) { return {}; }
+int g_fifo_naks;                       // the next FIFO writes that NAK on a data byte (the chip took part of the frame)
 bool write(Bus, std::uint8_t, std::uint8_t reg, std::span<const std::uint8_t> d) {
     if (g_i2c_fail) return false;
+    if (reg == 0x43 && g_fifo_naks > 0) {
+        g_fifo_naks--;
+        g_txfifo.assign(d.begin(), d.begin() + std::ptrdiff_t(d.size() / 2));   // half a frame in the FIFO
+        log("FIFO NAK");
+        return false;
+    }
     if (g_slow_only_fail && g_speed != FusbSpeed::Slow) return false;
     if (reg == 0x43) {
         g_txfifo.assign(d.begin(), d.end());
@@ -433,6 +440,7 @@ void reset_world() {
     i2c::g_speed_at_recover = i2c::FusbSpeed::Unchecked;
     i2c::g_recover_clears_fail = false;
     i2c::g_fail_reg = -1;
+    i2c::g_fifo_naks = 0;
     k2::fusb302::detail::g_st.bus_guard.reset();
     g_vconn_fault_st1 = 0;
     g_collide_tx = false;
@@ -2461,6 +2469,58 @@ void test_unit_detach_drops_rd_with_the_spoof_armed() {
     CHECK_EQ(last & 3, 0);                                   // no Rd on either line
     fusb302::set_sop_prime_hook(nullptr);
     end_start_test();
+}
+
+// The spoof's SOP' reply survives NAKs on its FIFO write (hardware 2026-12-15, Baseus 140W: the identity reply at an EPR entry was
+// lost on one NAK and the charger answered Enter_Failed "cable not EPR capable"; on 2e3c03a9 a second write 0.1 ms after the first
+// NAKed too, right after the chip flagged I_SOFTRST): back off, flush the partial frame, write it again, up to three writes; then
+// TX_START. Three NAKs give up (false, no TX_START: half a frame never goes out).
+void test_sop_prime_reply_retries_after_a_fifo_nak() {
+    for (const int naks : {1, 2, 3}) {
+        reset_world();
+        fusb302::init();
+        fusb302::set_sop_prime_hook(+[](std::uint8_t, std::uint16_t, std::span<const std::uint8_t>) {});
+        CHECK_EQ(fusb302::rd_for_run(true), true);
+        g_reg[0x40] = 0x20;
+        for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+        CHECK_EQ(usb_has("Active CC detected"), true);
+        // An SOP' Accept as the spoof builds it: sync (SOP'), PACKSYM, header, JAM_CRC, EOP, TXOFF.
+        const std::array<std::uint8_t, 10> frame = {0x12, 0x12, 0x13, 0x13, 0x82, 0x83, 0x01, 0xFF, 0x14, 0xFE};
+        g_log.clear(); g_usb.clear(); g_txfifo.clear();
+        i2c::g_fifo_naks = naks;
+        const std::uint32_t t0 = g_ms;
+        const bool ok = fusb302::send_sop_prime_frame(frame);
+        CHECK_EQ(ok, naks < 3);
+        int nak_n = 0, flush_n = 0, last_nak = -1, start = -1;
+        bool flush_after_each_nak = true;
+        for (std::size_t i = 0; i < g_log.size(); i++) {
+            if (g_log[i] == "FIFO NAK") {
+                if (last_nak >= 0) {
+                    const int f = find_from("W 06=40", std::size_t(last_nak));
+                    if (f < 0 || f > int(i)) flush_after_each_nak = false;
+                }
+                nak_n++; last_nak = int(i);
+            }
+            if (g_log[i] == "W 06=40") flush_n++;
+            if (g_log[i] == "W 06=01") start = int(i);
+        }
+        CHECK_EQ(nak_n, naks);
+        CHECK_EQ(flush_after_each_nak, true);                             // every rewrite starts from an empty FIFO
+        CHECK_EQ(flush_n, naks < 3 ? naks : 3);                           // one flush per retry (two at most), one on give-up
+        CHECK_EQ(g_ms > t0, true);                                         // the retries wait (host delay_us rounds up to 1 ms)
+        CHECK_EQ(g_ms - t0 <= 2u, true);
+        if (naks < 3) {
+            CHECK_EQ(start > last_nak, true);                              // the whole frame, then TX_START
+            CHECK_EQ(g_txfifo.size(), frame.size());
+            CHECK_EQ(usb_has(naks == 1 ? "write NAK: 2 tries, 300 us of back-off, sent" : "write NAK: 3 tries, 900 us of back-off, sent"), true);
+        } else {
+            CHECK_EQ(start, -1);                                           // half a frame never goes out
+            CHECK_EQ(find_from("W 06=40", std::size_t(last_nak)) > last_nak, true);   // nor waits in the FIFO for the next TX_START
+            CHECK_EQ(usb_has("write NAK: 3 tries, 900 us of back-off, given up"), true);
+        }
+        fusb302::set_sop_prime_hook(nullptr);
+        end_start_test();
+    }
 }
 
 // A Legacy unit under a selected cable identity must behave exactly like Cable OFF: the page (charger_test Env::identity(false))
@@ -8050,6 +8110,7 @@ int main() {
     test_ra_take_over_after_a_spoofed_run_with_unit_cycles();
     test_ra_run_release_keeps_ra_until_a_real_detach();
     test_unit_detach_drops_rd_with_the_spoof_armed();
+    test_sop_prime_reply_retries_after_a_fifo_nak();
     test_armed_spoof_alone_never_presents_rd();
     test_released_contract_lingers_then_drops_rd();
     test_released_contract_with_the_spoof_armed_drops_rd_keeps_crc();

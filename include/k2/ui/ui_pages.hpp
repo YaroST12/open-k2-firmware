@@ -1023,6 +1023,8 @@ public:
     void set_actions_mode(bool on);
     View view() const { return view_; }
     bool overview_mode() const { return view_ == View::Overview; }
+    // The Overview section i's top as last painted (0..3: Charger, Cable, Sink, contract; 4: the end of the last).
+    int16_t section_y(int i) const { return sec_y_[static_cast<std::size_t>(i)]; }
     bool actions_mode() const { return view_ == View::Actions; }
     bool spec_mode() const { return view_ == View::Spec; }
     // The page is what the ring view shows of it as it stands: 3-slice Overview, nothing of its own in flight.
@@ -1077,7 +1079,6 @@ private:
     void paint_reboot_ask();
     void paint_status(uint32_t now_ms);
     [[gnu::noinline]] bool paint_overview(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink);
-    [[gnu::noinline]] bool paint_slice_stack(int i, const void *tab_data, bool focused, bool &painted);
     bool paint_actions_ident(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink);
     bool paint_body(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink, bool redraw);
     [[gnu::noinline]] bool paint_body_locked(const void *tab_data);
@@ -1107,8 +1108,8 @@ private:
     uint8_t res_n_ = 0, tot_n_ = 0;        // fact rows and total rows of the last Spec paint
     uint32_t id_sig_ = 0;                  // identity block's hash (0 = repaint)
     uint32_t thumb_sig_ = 0;               // scroll thumb's (first, total) as painted
-    std::array<uint32_t, 3> slice_sig_{};  // 3-slice Overview per-slice hashes (Charger / Cable / Sink)
-    std::array<uint32_t, 3> now_sig_{};    // a Stack slice's "now" watts as painted (kit::paint_stack)
+    std::array<uint32_t, 5> slice_sig_{};  // Overview section hashes (Charger / Cable / Sink / contract), then the ground's end + 1
+    std::array<int16_t, 5> sec_y_{};       // each section's top as last laid out, then the end of the last
     uint32_t reset_armed_until_ = 0;       // 2-press confirm window for inline Reset & re-read
     bool actions_gap_cleared_ = false;     // gap below RowList at kPlaceListY cleared once per Actions entry
     conn::DebouncedSense port_sense_;      // 600 ms debounced idle port-sense classifier
@@ -1232,8 +1233,8 @@ private:
     Elem body_, foot_;                     // Detail / Confirm body and footer caches
 };
 
-// Lines v2: D+ / D- / CC1 / CC2 tags with 0..3.3 V bars (ticks at 0.4 V and 2.0 V), a verdict card with the
-// decoded result in pills, the Rp advertisement and the MCU temperature, and a footer sentence.
+// Lines: one KvTable of the D+ / D- / CC1 / CC2 volts, the Rp advertisement, the D+/D- classifier, VREF with the MCU
+// temperature and the decoded verdict.
 class LinesPage final : public PageBase {
 public:
     explicit LinesPage(UiContext &c) : PageBase(c, Page::Lines, rail::kLine, Icon::Meter) {}
@@ -1244,13 +1245,8 @@ public:
     void invalidate() override;
     ListState list_state() const { return ListState{}; }   // fixed layout: nothing scrolls
 private:
-    [[gnu::noinline]] void paint_bar(int i, int32_t mv, bool have);
     [[gnu::noinline]] bool paint_verdict(const std::optional<adc::Reading> &r, uint32_t now_ms);
-    Field v_[4];
-    int px_[4] = {-1, -1, -1, -1};
-    Field pv_[3];                // Rp, D+/D- classifier, VREF + MCU temp
-    uint32_t vsig_ = 0;          // verdict row content last painted
-    bool painted_ = false;
+    Field cells_[8];             // D+, D-, CC1, CC2 volts; Rp, D+/D- classifier, VREF + MCU temp, verdict
     uint8_t static_step_ = 0;
 };
 
@@ -1313,6 +1309,7 @@ private:
     void hero(int32_t milli, char unit, uint16_t col, int16_t y, bool show);
     void offer_text(StrBufBase &s) const;                   // the Offer row of the open stage
     static void row_fn(void *self, int index, bool focused, kit::RowSpec &out);   // the merged list
+    static void scan_row_fn(void *self, int index, bool focused, kit::RowSpec &out);   // a scan step's verdict row
 
     View view_ = View::None;
     bool fresh_ = false;                  // the view changed this update: lay its ground
@@ -1331,7 +1328,7 @@ private:
     SmallField<8> hero_, vbus_v_;
     kit::ProgressBar range_;              // Value: where the value sits in its range
     kit::ActionCell send_;                // Confirm: SEND, then CONFIRM with the draining bar
-    std::array<uint32_t, fc::kScanSteps> tile_sig_{};   // per scan row (verdict, tail) cache
+    StrBuf<12> scan_tail_;                // the scan row being built by scan_row_fn
     trig::Model &model_ = ctx_.keep.trigger;   // the draft survives leaving the page (cancel() keeps protocol and target)
     fctrig::Status st_{};
     bool scanning_ = false;

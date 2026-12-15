@@ -648,147 +648,53 @@ bool PageBase::kv_below(const kit::KvLayout &L, int rows, bool admit_last) {
 // ---------------------------------------------------------------------------------------
 
 namespace {
-// Meter > Lines (Option B 208x240): four 26 px line rows from y 4, dashed threshold lines at 0.4 V and 2.0 V
-// down to axis labels, verdict chips, and 3 receipt rows (Rp, D+/D-, VREF + MCU temp). Zero footer.
-constexpr int16_t kLnRowY0 = 4, kLnRowPitch = 26;
-constexpr int16_t kLnRowY(int i) { return static_cast<int16_t>(kLnRowY0 + i * kLnRowPitch); }
-constexpr int16_t kLnChipX = 6, kLnChipW = 28, kLnChipDy = 6;
-constexpr int16_t kLnValX = 40, kLnValChars = 5, kLnValDy = 5;
-constexpr int16_t kLnBarX = 94, kLnBarH = 10, kLnBarDy = 8;
-constexpr int16_t kLnAxisY = kLnRowY0 + 4 * kLnRowPitch;   // 108: the dashes stop here, their labels under it
-constexpr int16_t kLnAxisTextY = kLnAxisY + 3, kKeyAxisX = 6;
-constexpr int16_t kVerdictY = 128;                          // the verdict chips
-constexpr int16_t kLnDash = 2;                              // the threshold lines: 2 px dash, 2 px gap
-static_assert(kLnBarX + kLinesBarW <= 206, "the bars end inside the 208 px content");
-constexpr const char *kLnTag[4] = {"D+", "D-", "CC1", "CC2"};
+// Meter > Lines (KvTable, 208x240): the four line volts, then Rp, the D+/D- classifier, VREF + MCU temp and the verdict, one
+// 26 px row each from y 4 (ends y 212). Values right-aligned to x 202 in 12 cells after a dot leader; the verdict row
+// (the last) takes 18 cells and no leader (kLnKvWide).
+constexpr int kLnRows = 8;
+constexpr kit::KvLayout kLnKv{4, 26, 6, nullptr, nullptr, static_cast<int16_t>(202 - 12 * 8), 12, Align::Right};
+constexpr kit::KvLayout kLnKvWide{4, 26, 6, nullptr, nullptr, static_cast<int16_t>(202 - 18 * 8), 18, Align::Right};
+constexpr kit::KvLayout kLnKvLast{kit::kv_row_y(kLnKvWide, kLnRows - 1), 26, 6, nullptr, nullptr, kLnKvWide.value_x, 18, Align::Right};
+static_assert(kit::kv_row_y(kLnKv, kLnRows) <= 240, "the Lines rows fit the 240 px body");
+static_assert(6 + 6 * 8 < kLnKvWide.value_x, "the verdict key (Result) ends before its value box");
+constexpr const char *kLnLabels[kLnRows] = {"D+", "D-", "CC1", "CC2", "Rp", K2_P("D+/D-"), "VREF", K2_P("Result")};
+constexpr uint8_t kLnChars[kLnRows] = {5, 5, 5, 5, 12, 12, 12, 18};
 constexpr int32_t kLnFaintMv = 100;                         // a line under 0.1 V reads as nothing on it
-// Three receipt rows (Rp, D+/D-, VREF): key font 16 at x 6, dot leader, 12-char value right-aligned to x 202.
-constexpr kit::KvLayout kLnKv{154, 26, 6, nullptr, nullptr, static_cast<int16_t>(202 - 12 * 8), 12, Align::Right};
-static_assert(kLnBarX + kLinesBarW == 202, "the bars end on the receipt values' right edge");
-constexpr const char *kLnReceiptLabels[3] = {"Rp", K2_P("D+/D-"), "VREF"};
 
-int16_t tick_x(int32_t mv) { return static_cast<int16_t>(kLnBarX + lines_tick_px(mv)); }
-// One threshold column between y0 and y1 (exclusive): dash pixels in ink3, the gaps in the ground, phase anchored to y 0 so the
-// pieces line up across the rows and the bars.
-void dash_column(const Surface &c, int16_t x, int16_t y0, int16_t y1) {
-    for (int16_t y = y0; y < y1;) {
-        const bool on = (y / kLnDash) % 2 == 0;
-        const int16_t end = std::min<int16_t>(y1, static_cast<int16_t>((y / kLnDash + 1) * kLnDash));
-        gfx_fill(c, x, y, 1, static_cast<int16_t>(end - y), on ? kInk3 : kBg);
-        y = end;
-    }
-}
-
-struct ChipStyle { uint16_t fill, ink; };
-ChipStyle tone_chip(Tone t) {
-    switch (t) {
-    case Tone::Ok:
-    case Tone::Info:    return {kInk, kBg};          // a decoded result: the solid ink chip
-    case Tone::Caution: return {kCaution, kSpotInk};
-    case Tone::Dim:     break;
-    }
-    return {kBg2, kInk2};
-}
+uint16_t tone_ink(Tone t) { return t == Tone::Caution ? kCaution : t == Tone::Dim ? kDim : kText; }
 }  // namespace
 
-// The ground of the page around what its cells and bars paint (the pills paint over their box: their corners are rounded, so
 void LinesPage::draw_static() {
     const Surface &c = ctx_.content;
     PaintBudget *const bg = ctx_.budget;
-    const int16_t lo = tick_x(kLinesTickLowMv), hi = tick_x(kLinesTickHighMv);
     if (static_step_ == 0) {
         if (bg && !bg->admit(140 * kBarH, true)) return;
         title_bar();
-        for (int i = 0; i < 4; i++) {
-            const int16_t y = kLnRowY(i);
-            v_[i].init(c, kSmall, kLnValX, static_cast<int16_t>(y + kLnValDy), kLnValChars, Align::Right, kText, kBg);
-            px_[i] = -1;
-        }
-        kit::kv_cells(c, kLnKv, pv_, 3);
-        painted_ = false;
-        vsig_ = 0;
+        if (!ctx_.blank) gfx_fill(c, 0, 0, c.w, kLnKv.y0, kBg);
+        kit::kv_cells(c, kLnKv, cells_, kLnRows - 1, kLnChars);
+        kit::kv_cells(c, kLnKvLast, &cells_[kLnRows - 1], 1);
         static_step_ = 1;
     }
-    while (static_step_ <= 4) {
-        const int i = static_step_ - 1;
-        const int16_t y = kLnRowY(i), top = i ? y : kit::kBelowBar;
-        const int16_t h = static_cast<int16_t>(y + kLnRowPitch - top);
-        const int cost = ctx_.blank ? 1000 : 3800;
-        if (bg && !bg->admit(cost, true)) return;
-        if (!ctx_.blank) {
-            const kit::Box holes[5] = {
-                {kLnChipX, static_cast<int16_t>(y + kLnChipDy), kLnChipW, kit::kChipH},
-                {kLnValX, static_cast<int16_t>(y + kLnValDy), static_cast<int16_t>(kLnValChars * kSmall.adv), kSmall.height},
-                {kLnBarX, static_cast<int16_t>(y + kLnBarDy), kLinesBarW, kLnBarH},
-                {lo, top, 1, h}, {hi, top, 1, h}};
-            kit::fill_except(c, {0, top, c.w, h}, holes, 5, kBg);
-        }
-        kit::draw_chip(c, kLnChipX, static_cast<int16_t>(y + kLnChipDy), kLnTag[i], kInk, kBg, kLnChipW);
-        for (int16_t x : {lo, hi}) {   // the threshold columns around the bar (the bar paints its own part)
-            dash_column(c, x, top, static_cast<int16_t>(y + kLnBarDy));
-            dash_column(c, x, static_cast<int16_t>(y + kLnBarDy + kLnBarH), static_cast<int16_t>(y + kLnRowPitch));
-        }
+    while (static_step_ >= 1 && static_step_ <= kLnRows) {
+        const int r = static_step_ - 1;
+        if (bg && !bg->admit(ctx_.blank ? 600 : 3800, true)) return;
+        const kit::KvLayout &l = r == kLnRows - 1 ? kLnKvWide : kLnKv;
+        if (!ctx_.blank) kit::kv_ground_row(c, l, kLnLabels[r], r, kLnChars, 0);
+        kit::kv_static_row(c, l, kLnLabels[r], r, r == kLnRows - 1);
         static_step_++;
     }
-    if (static_step_ == 5) {
-        const int cost = ctx_.blank ? 600 : 5200;
-        if (bg && !bg->admit(cost, true)) return;
-        if (!ctx_.blank) {
-            const kit::Box tags[3] = {
-                {kKeyAxisX, kLnAxisTextY, static_cast<int16_t>(text_width(kLabelFont, K2_P("volts"))), kLabelFont.height},
-                {static_cast<int16_t>(lo - 9), kLnAxisTextY, static_cast<int16_t>(text_width(kLabelFont, "0.4")), kLabelFont.height},
-                {static_cast<int16_t>(hi - 9), kLnAxisTextY, static_cast<int16_t>(text_width(kLabelFont, "2.0")), kLabelFont.height}};
-            const int16_t chips = kVerdictY + 2;
-            kit::fill_except(c, {0, kLnAxisY, c.w, static_cast<int16_t>(chips - kLnAxisY)}, tags, 3, kBg);
-            gfx_fill(c, 0, static_cast<int16_t>(chips + kit::kChipH), c.w, static_cast<int16_t>(kLnKv.y0 - chips - kit::kChipH), kBg);
-        }
-        gfx_text(c, kLabelFont, kKeyAxisX, kLnAxisTextY, K2_P("volts"), kFaint, kBg);
-        gfx_text(c, kLabelFont, static_cast<int16_t>(lo - 9), kLnAxisTextY, "0.4", kDim, kBg);
-        gfx_text(c, kLabelFont, static_cast<int16_t>(hi - 9), kLnAxisTextY, "2.0", kDim, kBg);
-        static_step_ = 6;
-    }
-    while (static_step_ >= 6 && static_step_ < 9) {
-        const int r = static_step_ - 6;
-        const int cost = ctx_.blank ? 600 : 3800;
-        if (bg && !bg->admit(cost, true)) return;
-        if (!ctx_.blank) kit::kv_ground_row(c, kLnKv, kLnReceiptLabels[r], r, nullptr, 0);
-        kit::kv_static_row(c, kLnKv, kLnReceiptLabels[r], r, r == 2);
-        static_step_++;
-    }
-    if (static_step_ == 9) {
-        if (!kv_below(kLnKv, 3, false)) return;
-        static_step_ = 10;
+    if (static_step_ == kLnRows + 1) {
+        if (!kv_below(kLnKv, kLnRows, false)) return;
+        static_step_ = kLnRows + 2;
     }
 }
 
-// The bar: ink fill on the bg2 track; the threshold dashes show through the track, the fill covers them.
-void LinesPage::paint_bar(int i, int32_t mv, bool have) {
-    const int px = have ? lines_bar_px(mv) : 0;
-    if (px == px_[i]) return;
-    if (ctx_.budget && !ctx_.budget->admit(static_cast<int>(kLinesBarW) * kLnBarH, true)) return;
-    px_[i] = px;
-    const Surface &c = ctx_.content;
-    const int16_t y = static_cast<int16_t>(kLnRowY(i) + kLnBarDy);
-    if (px > 0) gfx_fill(c, kLnBarX, y, static_cast<int16_t>(px), kLnBarH, kInk);
-    int16_t x = static_cast<int16_t>(kLnBarX + px);
-    for (int32_t t : {kLinesTickLowMv, kLinesTickHighMv}) {
-        const int16_t tx = tick_x(t);
-        if (tx < x) continue;
-        if (tx > x) gfx_fill(c, x, y, static_cast<int16_t>(tx - x), kLnBarH, kBg2);
-        for (int16_t r = 0; r < kLnBarH; r++)
-            gfx_fill(c, tx, static_cast<int16_t>(y + r), 1, 1, ((y + r) / kLnDash) % 2 == 0 ? kInk3 : kBg2);
-        x = static_cast<int16_t>(tx + 1);
-    }
-    const int16_t end = static_cast<int16_t>(kLnBarX + kLinesBarW);
-    if (x < end) gfx_fill(c, x, y, static_cast<int16_t>(end - x), kLnBarH, kBg2);
-}
-
+// Rp, D+/D-, VREF and the verdict word (the decoded result, then its detail when both fit, else the detail alone).
 bool LinesPage::paint_verdict(const std::optional<adc::Reading> &r, uint32_t now_ms) {
-    const Surface &c = ctx_.content;
     PaintBudget *const bg = ctx_.budget;
     const fastcharge::Protocol fp = ctx_.fc;
     const pd::SourceCaps &caps = pd::active_caps();
-    // The green PD chip follows a decoded PD message (a contract or source caps), not just the line levels.
+    // The PD verdict follows a decoded PD message (a contract or source caps), not just the line levels.
     const bool pd_decoded = fusb302::contract().valid || caps.valid;
     LinesVerdict v = lines_verdict(fp, pd_decoded);
     if (caps.valid && caps.num_pdos > 0 && v.extra.view().empty()) {   // a live PD source: its power summary
@@ -797,29 +703,9 @@ bool LinesPage::paint_verdict(const std::optional<adc::Reading> &r, uint32_t now
     }
     StrBuf<24> rp;
     rp_text(rp, r.has_value(), fusb302::active_cc(), r ? r->cc1_mv : 0, r ? r->cc2_mv : 0);
-    uint32_t sig = pg::mix_str(pg::mix_str(v.main.view()), v.extra.view());
-    sig = sig * 31 + static_cast<uint32_t>(v.tone) + 1;
-    if (!painted_ || sig != vsig_) {   // the chips row; the Rp cell below repaints on its own char diff
-        if (bg && !bg->admit(static_cast<int>(c.w) * kit::kChipH, true)) return false;
-        vsig_ = sig;
-        const ChipStyle ts = tone_chip(v.tone);
-        const int16_t y = static_cast<int16_t>(kVerdictY + 2);
-        auto draw_next = [&](int16_t x, std::string_view text, uint16_t fill, uint16_t ink) {
-            kit::erase_chips(c, x, y, 6, kBg);
-            return static_cast<int16_t>(x + 6 + kit::draw_chip(c, static_cast<int16_t>(x + 6), y, text, fill, ink));
-        };
-        int16_t x = draw_next(0, v.main.view(), ts.fill, ts.ink);
-        const std::string_view ex = v.extra.view();
-        if (!ex.empty()) {   // the detail: a voltage takes the volt spot, anything else the quiet bg2 chip
-            const bool volts = ex.back() == 'V';
-            x = draw_next(x, ex, volts ? kSpotVolt : kBg2, volts ? kSpotInk : kInk);
-        }
-        if (x < c.w) kit::erase_chips(c, x, y, static_cast<int16_t>(c.w - x), kBg);   // a shorter row must not leave the old tail
-        painted_ = true;
-    }
-    if (!pg::put_field(pv_[0], bg, rp.view(), r ? kText : kDim)) return false;
-    const DpDmWord dd = dpdm_word(ctx_.fc_lines);   // the pair itself: a PD summary stays in the chips
-    if (!pg::put_field(pv_[1], bg, dd.text, dd.dim ? kDim : kText)) return false;
+    if (!pg::put_field(cells_[4], bg, rp.view(), r ? kText : kDim)) return false;
+    const DpDmWord dd = dpdm_word(ctx_.fc_lines);   // the pair itself: a PD summary stays in the verdict row
+    if (!pg::put_field(cells_[5], bg, dd.text, dd.dim ? kDim : kText)) return false;
     StrBuf<16> vref;
     if (r) {
         vref.put_fixed(r->aux_mv, 2).put("V");
@@ -831,7 +717,13 @@ bool LinesPage::paint_verdict(const std::optional<adc::Reading> &r, uint32_t now
     } else {
         vref.put("n/a");   // a dim word, never "--"
     }
-    return pg::put_field(pv_[2], bg, vref.view(), r ? kText : kDim);
+    if (!pg::put_field(cells_[6], bg, vref.view(), r ? kText : kDim)) return false;
+    const std::string_view m = v.main.view(), ex = v.extra.view();
+    StrBuf<40> w;
+    if (ex.empty() || ex.size() > kLnChars[7]) w.put(m);
+    else if (m.size() + 1 + ex.size() <= kLnChars[7]) w.put(m).put_char(' ').put(ex);
+    else w.put(ex);
+    return pg::put_field(cells_[7], bg, w.view(), tone_ink(v.tone));
 }
 
 void LinesPage::update(uint32_t now_ms) {
@@ -842,9 +734,7 @@ void LinesPage::update(uint32_t now_ms) {
     StrBuf<8> s;
     for (int i = 0; i < 4; i++) {
         pg::put_unit_or_dash(s, r.has_value(), mv[i], 2, 'V');
-        if (!pg::put_field(v_[i], bg, s.view(), r && mv[i] >= kLnFaintMv ? kText : kFaint)) return;   // a line with nothing on it reads faint
-        paint_bar(i, mv[i], r.has_value());
-        if (bg && bg->more) return;
+        if (!pg::put_field(cells_[i], bg, s.view(), r && mv[i] >= kLnFaintMv ? kText : kFaint)) return;   // a line with nothing on it reads faint
     }
     paint_verdict(r, now_ms);
 }
@@ -859,11 +749,7 @@ Strip LinesPage::labels() const {
 
 void LinesPage::invalidate() {
     static_step_ = 0;
-    painted_ = false;
-    vsig_ = 0;
-    for (int &p : px_) p = -1;
-    pg::invalidate_fields(v_, 4);
-    pg::invalidate_fields(pv_, 3);
+    pg::invalidate_fields(cells_, 8);
 }
 
 // ---------------------------------------------------------------------------------------

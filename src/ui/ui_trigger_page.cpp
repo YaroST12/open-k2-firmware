@@ -32,7 +32,8 @@ constexpr kit::KvLayout kTrRelKv{kit::kBodyY + kit::kAlertH + 4, 20, 6, &kLabelF
 constexpr int16_t kValueHeroY = 112, kRangeY = 162, kRangeX = 10, kRangeW = 188;   // Value: the 48 px value, the range bar
 constexpr int16_t kSendY = 76, kSendH = 52;                                        // Confirm: the SEND cell under three rows
 constexpr int16_t kLiveHeroY = 112;                                                // Live: the measured VBUS under five rows
-constexpr int16_t kScanPitch = 22, kScanSumY = kit::kBodyY + 7 * kScanPitch + 4, kScanSumH = 36;   // Scan: rows, summary cell
+constexpr int16_t kScanSumY = kit::kBodyY + 7 * kit::kRowH + 4, kScanSumH = 36;   // Scan: 7 RowList rows, then the summary cell
+static_assert(kScanSumY + kScanSumH <= 240, "the scan summary fits under the seven rows");
 constexpr uint8_t kHeroChars = 5;
 
 // Row notes and toasts (a note fits the note box, a toast the toast after "Refused: ").
@@ -445,7 +446,6 @@ void TriggerPage::set_view(View v) {
     view_ = v;
     bsig_ = ysig_ = 0;
     for (uint32_t &s : rsig_) s = 0;
-    tile_sig_.fill(0);
     hero_.invalidate(); vbus_v_.invalidate(); range_.invalidate(); send_.invalidate();
 }
 
@@ -783,43 +783,51 @@ void TriggerPage::paint_release(bool fresh) {
     vbus_v_.draw(s.view());
 }
 
+// A scan step's row: the verdict marker, the protocol, the voltage it gave (or why it gave none).
+void TriggerPage::scan_row_fn(void *self, int index, bool, kit::RowSpec &out) {
+    auto *p = static_cast<TriggerPage *>(self);
+    const auto k = static_cast<std::size_t>(index);
+    const fc::Outcome o = k < p->res_n_ ? p->res_[k].outcome : fc::Outcome::None;
+    const bool running = p->scanning_ && k == p->scan_step_ && o == fc::Outcome::None;
+    kit::Verdict v = running ? kit::Verdict::Running : kit::Verdict::Pending;
+    out.tail_color = kDim;
+    p->scan_tail_.clear();
+    switch (o) {
+    case fc::Outcome::Accepted:
+        v = kit::Verdict::Pass;
+        p->scan_tail_.put_u32(round::mv_to_v(static_cast<uint32_t>(p->res_[k].mv))).put_char('V');
+        out.tail_color = kVolt;
+        break;
+    case fc::Outcome::Rejected: v = kit::Verdict::Fail; p->scan_tail_.put(K2_P("no reply")); break;
+    case fc::Outcome::Skipped:  v = kit::Verdict::Skip; p->scan_tail_.put(K2_P("skipped")); break;
+    case fc::Outcome::None:     break;
+    }
+    out.marker = kit::Marker::Verdict;
+    out.state = static_cast<uint8_t>(v);
+    strpack::assign_sv(out.text, fc::name(fc::kScanOrder[k]));
+    out.text_color = o == fc::Outcome::None && !running ? kDim : kText;
+    out.tail = p->scan_tail_.view();
+}
+
 void TriggerPage::paint_scan() {
     const Surface &c = ctx_.content;
     const int acc = trig::scan_accepted(res_.data(), res_n_);
     const int maxmv = trig::scan_max_mv(res_.data(), res_n_);
-    // One row per scan step: a verdict marker, the protocol, the voltage it gave. A step finishing repaints only its row.
-    for (std::size_t k = 0; k < fc::kScanSteps; k++) {
-        const int16_t y = static_cast<int16_t>(kit::kBodyY + static_cast<int>(k) * kScanPitch);
-        const fc::Outcome o = k < res_n_ ? res_[k].outcome : fc::Outcome::None;
-        const bool running = scanning_ && k == scan_step_ && o == fc::Outcome::None;
-        kit::Verdict v = kit::Verdict::Pending;
-        const char *tail = "";
-        switch (o) {
-        case fc::Outcome::Accepted: v = kit::Verdict::Pass; break;
-        case fc::Outcome::Rejected: v = kit::Verdict::Fail; tail = K2_P("no reply"); break;
-        case fc::Outcome::Skipped:  v = kit::Verdict::Skip; tail = K2_P("skipped"); break;
-        case fc::Outcome::None:     v = running ? kit::Verdict::Running : kit::Verdict::Pending; break;
-        }
-        StrBuf<8> volts;
-        if (o == fc::Outcome::Accepted) { volts.put_u32(round::mv_to_v(static_cast<uint32_t>(res_[k].mv))).put_char('V'); tail = volts.c_str(); }
-        const uint32_t ts = pg::mix_str(tail) * 31u + static_cast<uint32_t>(v) + 1u;
-        if (ts == tile_sig_[k]) continue;
-        tile_sig_[k] = ts;
-        gfx_fill(c, 0, y, c.w, kScanPitch, kBg);
-        gfx_fill(c, 0, y, c.w, 1, kRule);
-        kit::draw_verdict(c, kit::kMarkX, static_cast<int16_t>(y + (kScanPitch - kit::kMarkSize) / 2), kit::kMarkSize, kit::kMarkSize, v, {}, kBg);
-        const int16_t ty = static_cast<int16_t>(y + kit::row_text_y(kScanPitch, kSmall.height));
-        gfx_text(c, kSmall, kit::kTextX, ty, fc::name(fc::kScanOrder[k]), o == fc::Outcome::None && !running ? kDim : kText, kBg);
-        const std::string_view tv = tail;
-        gfx_text(c, kSmall, static_cast<int16_t>(kit::kTailX - text_width(kSmall, tv)), ty, tv, o == fc::Outcome::Accepted ? kVolt : kDim, kBg);
+    // One RowList row per scan step (no cursor); a step finishing repaints only its row.
+    if (fresh_) {
+        ctx_.rows.init_rows(c, kit::kBodyY, scan_row_fn, this, static_cast<int>(fc::kScanSteps));
+        ctx_.rows.invalidate();
     }
+    ctx_.rows.set_count(static_cast<int>(fc::kScanSteps));
+    ctx_.rows.select(-1);
+    ctx_.rows.draw(ctx_.now, ctx_.budget);
     // The summary: one verdict cell under the table.
     uint32_t sig = 7;
     sig = sig * 131 + (scanning_ ? 1u + static_cast<uint32_t>(scan_step_) : 0u) + static_cast<uint32_t>(acc) * 17u +
           static_cast<uint32_t>(maxmv / 100) * 257u;
     if (sig != ysig_) {
         ysig_ = sig;
-        gfx_fill(c, 0, static_cast<int16_t>(kit::kBodyY + static_cast<int>(fc::kScanSteps) * kScanPitch), c.w, 1, kRule);
+        gfx_fill(c, 0, static_cast<int16_t>(kit::kBodyY + static_cast<int>(fc::kScanSteps) * kit::kRowH), c.w, 1, kRule);
         StrBuf<24> label;
         kit::Verdict sv = kit::Verdict::None;
         if (scanning_) {

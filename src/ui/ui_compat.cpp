@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Offline compatibility checker UI (Charger x Cable x Sink): 3-slice kit::Stack Setup (no CHECK button),
+// Offline compatibility checker UI (Charger x Cable x Sink): 3-section kit::Section Setup (no CHECK button),
 // per-slot Picker RowList, auto-transition into Result when all 3 slots are filled, and Setup on SOURCE when the charger has no saved PD list.
 #include "k2/ui/ui_compat.hpp"
 
@@ -26,7 +26,7 @@ namespace {
 
 namespace rc = report_card;
 
-// Setup: the Link Overview's three slices (kit::kSlices).
+// Setup: three sections on the Link Overview's text rows (kit::Section).
 
 // Result view geometry: 28 px verdict band (kit::draw_verdict) + 1 px rule + 2-row KvTable (29..73) + 1 px rule + PDO RowList (74..240).
 constexpr int16_t kBandH = 28;
@@ -50,8 +50,8 @@ constexpr const char *kPickEmpty[2] = {K2_P("No saved chargers"), K2_P("No saved
 constexpr const char *kSavedCable = K2_P("Saved cable");
 constexpr const char *kSavedSink = K2_P("Saved sink");
 
-static_assert(all_fit_p(kSlotTags, kLabelAdv, kit::kStackChipEnd - 14), "Setup slice tag fits");
-static_assert(all_fit_p(kEmptyHints, kLabelAdv, kit::kStackRight - kit::kStackBadgeX), "Setup empty hint fits");
+static_assert(all_fit_p(kSlotTags, kLabelAdv, kit::kSecChipEnd - kit::kSecBadgeX - 60), "Setup section name fits beside its chips");
+static_assert(all_fit_p(kEmptyHints, kLabelAdv, kit::kSecRight - kit::kSecBadgeX), "Setup empty hint fits");
 static_assert(all_fit_p(kVerdictWords, kSmallAdvPx, 208 - 5 * int(kSmallAdvPx) - 8), "verdict word + \" 240W\" fits the band");
 static_assert(all_fit_p(kPickEmpty, kSmallAdvPx, 208 - ListView::kBarW - kit::kTextX), "Picker empty row fits");
 
@@ -171,7 +171,7 @@ void CompatPage::leave() {
 
 void CompatPage::invalidate() {
     for (uint32_t &s : slice_sig_) s = 0;
-    for (uint32_t &s : now_sig_) s = 0;
+    end_sig_ = 0;
     head_elem_.invalidate();
     view_sig_ = 0;
     ctx_.rows.invalidate();
@@ -457,7 +457,7 @@ ListState CompatPage::list_state() const {
 void CompatPage::draw_static() {
     view_sig_ = 0;
     for (uint32_t &s : slice_sig_) s = 0;
-    for (uint32_t &s : now_sig_) s = 0;
+    end_sig_ = 0;
     head_elem_.invalidate();
     if (view_ == View::Pick) {
         ctx_.rows.init(ctx_.content, kit::kBodyY, &CompatPage::pick_row_fn, this);
@@ -501,68 +501,83 @@ void CompatPage::update(std::uint32_t now_ms) {
 
 namespace {
 
-// A Setup slice row: its text and tail ink (the slices add at most two rows, under kit::kStackRows).
-[[gnu::noinline]] StrBufBase &stack_row(kit::Stack &s, kit::StackRow::Tail tail) {
-    static_assert(kit::kStackRows >= 2, "a Setup slice adds two rows");
-    kit::StackRow &r = *s.add_row();
-    r.tail = tail;
-    return r.v;
+// A Setup row of text: a saved item's name (fitted: external data) with its watts, or a state line.
+void name_row(kit::SecOut &o, const char *name, uint16_t w) {
+    kit::SecRow row;
+    char fb[kFitBuf];
+    row.v.put(fit_data(kLabelFont, name, 16 * kLabelAdv, fb));
+    row.ink = kit::SecRow::Ink;
+    if (w > 0) row.w.put_u32(w).put_char('W');
+    o.row(row);
+}
+void state_row(kit::SecOut &o, const char *text, kit::SecRow::Tone ink) {
+    kit::SecRow row;
+    row.v.put(text);
+    row.ink = ink;
+    o.row(row);
 }
 
-// A saved item's name on its slice row, fitted (external data).
-void name_row(kit::Stack &s, const char *name) {
-    char fb[kFitBuf];
-    stack_row(s, kit::StackRow::Ink).put(fit_data(kLabelFont, name, 16 * kLabelAdv, fb));
-}
+struct SlotRef {
+    const CompatPage *page;
+    int i;
+};
 
 }  // namespace
 
-[[gnu::noinline]] void CompatPage::fill_slice(int i, kit::Stack &s) const {
-    s.tag = kSlotTags[i];
-    s.focused = slot_ == i;
+void CompatPage::fill_section(kit::Section &s, kit::SecOut &o, const void *ctx) {
+    const SlotRef &ref = *static_cast<const SlotRef *>(ctx);
+    const CompatPage &p = *ref.page;
+    const int i = ref.i;
+    s.name = kSlotTags[i];
     if (i == 1) {   // CABLE: always filled (a built-in by default)
-        const char *volts = cab_mv_ > 20000 ? K2_P("50V EPR") : "20V";
-        s.hero.put_u32(cab_ma_ / 1000u).put_char('A');
-        s.foot.put(volts);
-        if (cab_seq_ != 0) s.add(K2_P("SAVED"), kit::Ident::Plain);
-        kit::StackRow &r = *s.add_row();
-        r.badge = cab_ma_ >= 5000 ? kit::StackRow::Amber : kit::StackRow::Grey;
-        r.key = cab_ma_ >= 5000 ? "5A" : "3A";
-        r.v.put(volts);
-        r.cut = static_cast<uint8_t>(r.v.size());
-        r.w.put_u32(cable_watts(cab_mv_, cab_ma_)).put_char('W');
-        name_row(s, cab_name_);
+        if (p.cab_seq_ != 0) s.add(K2_P("SAVED"), kit::Ident::Plain);
+        kit::SecRow r;
+        r.badge = p.cab_ma_ >= 5000 ? kit::SecRow::Amber : kit::SecRow::Grey;
+        r.key = p.cab_ma_ >= 5000 ? "5A" : "3A";
+        r.v.put(p.cab_mv_ > 20000 ? K2_P("50V EPR") : "20V");
+        r.w.put_u32(cable_watts(p.cab_mv_, p.cab_ma_)).put_char('W');
+        o.row(r);
+        name_row(o, p.cab_name_, 0);
         return;
     }
     const bool src = i == 0;
-    if ((src ? src_no_ : sink_seq_) == 0) {   // an empty slot
-        s.hero.put("none");
-        s.hero_faint = true;
-        stack_row(s, kit::StackRow::Dim).put(kEmptyHints[i / 2]);
+    if ((src ? p.src_no_ : p.sink_seq_) == 0) {   // an empty slot
+        state_row(o, kEmptyHints[i / 2], kit::SecRow::Dim);
         return;
     }
-    const uint16_t w = src ? src_w_ : sink_w_;
-    if (w > 0) s.hero.put_u32(w).put_char('W');
-    else s.hero.put(src ? "PD" : "5V");
     if (!src) {   // SINK
-        s.foot.put(K2_P("saved"));
-        name_row(s, sink_name_);
+        s.add(K2_P("saved"), kit::Ident::Plain);
+        name_row(o, p.sink_name_, p.sink_w_);
         return;
     }
-    s.foot.put("N").put_u32(src_no_);
-    if (!src_has_caps_) {
+    StrBuf<8> no;
+    no.put("N").put_u32(p.src_no_);
+    s.add(no.view(), kit::Ident::Plain);
+    if (!p.src_has_caps_) {
         s.add(K2_P("NO PD"), kit::Ident::Warn);
-        stack_row(s, kit::StackRow::Warn).put(K2_P("No saved PD list"));
+        kit::SecRow row;
+        row.v.put(K2_P("No saved PD list"));
+        row.ink = kit::SecRow::Warn;
+        if (p.src_w_ > 0) row.w.put_u32(p.src_w_).put_char('W');
+        o.row(row);
         return;
     }
-    name_row(s, src_name_);
+    name_row(o, p.src_name_, p.src_w_);
 }
 
 [[gnu::noinline]] void CompatPage::paint_setup(bool full) {
+    int16_t y = kit::kBodyY;
     for (int i = 0; i < 3; ++i) {
-        kit::Stack s;
-        fill_slice(i, s);
-        if (!kit::paint_stack(ctx_.content, s, full, slice_sig_[i], now_sig_[i], ctx_.budget, kit::kSlices[i])) return;
+        const SlotRef ref{this, i};
+        int16_t h = 0;
+        if (!kit::paint_section(ctx_.content, &CompatPage::fill_section, &ref, y, slot_ == i, false, h, slice_sig_[i], ctx_.budget, full))
+            return;
+        y = static_cast<int16_t>(y + h);
+    }
+    if (full || end_sig_ != uint32_t(y) + 1u) {   // the ground above the first section and under the last
+        end_sig_ = uint32_t(y) + 1u;
+        gfx_fill(ctx_.content, 0, 0, ctx_.content.w, kit::kBodyY, kBg);
+        gfx_fill(ctx_.content, 0, y, ctx_.content.w, static_cast<int16_t>(kFooterY - y), kBg);
     }
 }
 

@@ -1053,6 +1053,8 @@
   "1056": "[CT] cable check: read %u\n",
   "1057": "[CT] cable check: read %u skipped (%u)\n",
   "1058": "[CT] cable check: read %u st=%u top=%umA epr=%u fp=%04X\n",
-  "1059": "[SWEEP] PDO%u %u..%umV %u pts measured of %u 100mV cells %s %s peak=%umV at=%umV fold=%umV from=%umV\n"
+  "1059": "[SWEEP] PDO%u %u..%umV %u pts measured of %u 100mV cells %s %s peak=%umV at=%umV fold=%umV from=%umV\n",
+  "1060": "[FUSB302] SOP' TX FIFO write NAK: flushed, retry %s\n",
+  "1061": "[FUSB302] SOP' TX FIFO write NAK: %u tries, %u us of back-off, %s\n"
  }
 }

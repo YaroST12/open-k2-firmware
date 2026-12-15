@@ -75,8 +75,8 @@ constexpr const char *kNotes[] = {
     K2_P("Best inline: K2 on a charger"),   // Learn / Re-learn: charger on the top plug, device on the bottom port
 };
 constexpr int kNoteWakes = 15, kNoteWaking = 16, kNoteSilent = 17, kNoteDevice = 18, kNoteInline = 19;
-// What limits the contract, right-aligned to kRight: clear of the hairline by 4 px at font 12 (the contract line carries the amps).
-constexpr const char *kLimit[] = {K2_P("full power"), K2_P("limit: device"), K2_P("limit: charger"), K2_P("limit: cable")};
+// What limits the contract (the Limit row's value).
+constexpr const char *kLimit[] = {K2_P("none"), K2_P("device"), K2_P("charger"), K2_P("cable")};
 static_assert(all_fit_p(kFooters, kSmallAdvPx, kFooterCells * static_cast<int>(kSmallAdvPx)), "a Device twins footer is wider than the footer line");
 static_assert(all_fit_p(kNotes, kLabelAdv, kit::kNoteMaxPx), "a Device twins note is wider than the note box");
 static_assert(all_fit_p(kActionText, kSmallAdvPx, 208 - ListView::kBarW - kit::kTextX), "a Device twins action runs into the scroll lane");
@@ -98,14 +98,12 @@ kit::Verdict cell_of(live::Verdict v) {
 constexpr uint32_t kLearnWaitMs = 15000;   // an alone-Identify: contract wait (~650 ms) + the VDMs; generous
 
 // Detail geometry (docs/ui/UI_SYSTEM.md 9.2): body lines from kBodyY, the action box under them.
-constexpr int16_t kNameH = 20, kGetsH = 26, kBarLineH = 6, kContractH = 20, kRuleH = 4;
-constexpr int16_t kLeft = 6, kRight = 202;
+// One KvTable: font-16 rows on the InfoBlock pitch (20 px), keys at x6, values from x66 (17 cells to x202).
+constexpr kit::KvLayout kTwKv{0, kit::kInfoPitch, 6, nullptr, nullptr, static_cast<int16_t>(202 - 17 * 8), 17, Align::Left};
+static_assert(6 + 7 * 8 < kTwKv.value_x, "the longest key (Charger) ends before the values");
 constexpr const char *kSourceWord = K2_P("Source");   // over the charger's side of the header
 constexpr int16_t kCellY = 156, kCellH = 64;     // the armed ActionCell / the proof box (the charger test's START box)
-// The source / device split: one 1 px hairline at kSplitX from the "gets" line down. Left of it the charger's facts (left-aligned,
-// x6..98), right of it the device's (right-aligned to x202, x108..202). A fact too wide for its half drops to font 12.
-constexpr int16_t kSplitX = 102, kLeftRoom = kSplitX - 4 - kLeft, kRightX = kSplitX + 6, kRightRoom = kRight - kRightX;
-static_assert(all_fit_p(kLimit, kLabelAdv, kRight - kSplitX - 1 - 4), "a limit text runs into the source/device hairline");
+static_assert(all_fit_p(kLimit, 8, 17 * 8), "a limit word fits the value box");
 
 using home::put_level;
 void put_w(StrBufBase &b, uint32_t mw) {
@@ -133,25 +131,6 @@ void put_top_offer(StrBufBase &b, const pd::SourceCaps &caps) {
     put_level(b, best->max_mv, 'V');
     put_level(b, best->max_ma, 'A');
 }
-
-// One facts row of the InfoBlock (20 px): the charger's fact left-aligned, the device's right-aligned. Both take font 16, or both
-// font 12 when either is wider than its half, so a row never mixes sizes. "none" (nothing known) is dim.
-void paint_pair(const Surface &s, int16_t y, std::string_view l, std::string_view r) {
-    const bool big = text_width(kSmall, l) <= kLeftRoom && text_width(kSmall, r) <= kRightRoom;
-    const Font &f = big ? kSmall : kLabelFont;
-    const int16_t ty = static_cast<int16_t>(y + (kit::kInfoPitch - f.height) / 2);
-    char buf[kFitBuf];
-    for (int side = 0; side < 2; side++) {
-        const std::string_view full = side ? r : l;
-        if (full.empty()) continue;
-        const std::string_view t = fit_data(f, full, side ? kRightRoom : kLeftRoom, buf);
-        const int16_t x = side ? static_cast<int16_t>(kRight - text_width(f, t)) : kLeft;
-        const bool dim = full == "none" || (side && full.ends_with(" none"));
-        gfx_text(s, f, x, ty, t, dim ? kDim : kText, kBg);
-    }
-}
-
-void paint_split(const Surface &s, int16_t y, int16_t h) { gfx_fill(s, kSplitX, y, 1, h, kRule); }
 
 // The ink of a prediction (present::rating, the list marker's rule too): green all it needs, amber from 60 %, red below.
 uint16_t grade_ink(const twin::Outcome &o) {
@@ -853,7 +832,7 @@ void TwinPage::build_info(const twin::Twin &det) {
             wr = p;
         }
     }
-    if (wr.type != pd::PdoType::Unknown) twin_rows::put_range(wpps, wr, static_cast<std::size_t>(kRightRoom / kLabelAdv));   // font 12 at worst
+    if (wr.type != pd::PdoType::Unknown) twin_rows::put_range(wpps, wr, kTwKv.value_chars);
     // Left column, offer: the charger's list now.
     const pd::SourceCaps &caps = pd::active_caps();
     uint32_t lo = 0, hi = 0, ma = 0, mw = 0, plo = 0, phi = 0, pma = 0, nfixed = 0;
@@ -879,9 +858,9 @@ void TwinPage::build_info(const twin::Twin &det) {
         put_level(fixed, ma, 'A');
     } else if (nfixed > 1) {
         levels.put_char('V');
-        // The list when it fits the column (font 12 at worst); else a span with the best power. Never the largest current: no
+        // The list when it fits the value box; else a span with the best power. Never the largest current: no
         // single level need carry it, and "5-20V 3A" reads as a PPS range.
-        if (text_width(kLabelFont, levels.view()) <= kLeftRoom) {   // at most 15 characters: fits the 23 of the buffer
+        if (levels.view().size() <= kTwKv.value_chars) {   // at most 17 characters: fits the 23 of the buffer
             fixed.put(levels.view());
         } else {
             put_level(fixed, lo, '-');
@@ -904,8 +883,8 @@ std::string_view TwinPage::empty_word(int line) const {
 }
 
 int16_t TwinPage::line_h(int i) const {
-    static constexpr int16_t kLineH[5] = {kNameH, kGetsH, kBarLineH, kContractH, kRuleH};
-    return static_cast<unsigned>(i) < 5 ? kLineH[i] : kit::kInfoPitch;
+    (void)i;
+    return kTwKv.pitch;
 }
 
 // The action box sits under the last body line; lines scroll off the top (whole lines) until the focused action row fits.
@@ -928,98 +907,60 @@ void TwinPage::layout_detail() {
     box_y_ = kit::kBodyY;
 }
 
+// One KvTable row of the detail (docs/ui/UI_SYSTEM.md 9.2): Source, Gets, Wants, Limit, then the charger's and the device's facts.
 void TwinPage::paint_line(int i, int16_t y) {
     const Surface &s = ctx_.content;
     const Entry *e = det_entry();
     const bool have = e && e->have && e->out.kind != twin::Kind::None;
-    char buf[kFitBuf];
     switch (i) {
-    case 0: {   // "Source" over what the charger gives (left), the device's name over what it wants (right)
-        gfx_text(s, kSmall, kLeft, static_cast<int16_t>(y + 2), kSourceWord, kDim, kBg);
-        const int16_t room = static_cast<int16_t>(kRight - kLeft - text_width(kSmall, kSourceWord) - kSmallAdvPx);
-        const char *raw_name = e ? e->name.data() : "";
-        // A long name drops to font 12 on the same baseline rather than lose its end (24 characters fit at 6 px).
-        const bool small = text_width(kSmall, raw_name) > room;
-        const auto &font = small ? kLabelFont : kSmall;
-        const int16_t ny = static_cast<int16_t>(y + 2 + (small ? kSmall.height - kLabelFont.height - 1 : 0));
-        const std::string_view name = fit_data(font, raw_name, room, buf);
-        gfx_text(s, font, static_cast<int16_t>(kRight - text_width(font, name)), ny, name, kText, kBg);
+    case 0:   // the twin's name (external data: fitted, never a gate failure)
+        kit::kv_row(s, kTwKv, y, kSourceWord, e ? std::string_view(e->name.data()) : std::string_view{}, kText);
         return;
-    }
-    case 1: {   // "gets 36W" ... "wants 55W": font 12 words on the font 24 values' baseline
+    case 1: {   // "33W 11V3A": the watts in the prediction's grade ink (present::rating), the level in its unit colours
         const bool proved = e && !hide_proof_ && twin_hw::live().slot(e->seq).verdict == live::Verdict::Granted;
-        // Both numbers wear the prediction's rating (present::rating, as the list marker: full, 60 % and over, below); with no prediction yet
-        // gets is a dim "none" and wants stays neutral. No contract and 5 V only grade red.
-        uint16_t ink = kDim, want_ink = kText;
-        if (e && e->have) {
-            ink = grade_ink(e->out);
-            want_ink = det_pdos_ ? ink : kText;
-        }
-        paint_split(s, y, kGetsH);
         // A prediction built from the device's own Request is what it asked for (its contract's power), not what it draws.
         const bool asked = e && e->have && e->out.observed;
-        const char *word = proved ? K2_P("proved") : asked ? K2_P("asked") : "gets";
-        const int16_t vy = static_cast<int16_t>(y + 1);
-        const int16_t wy = static_cast<int16_t>(vy + kMid.height - kLabelFont.height - 2);
-        gfx_text(s, kLabelFont, kLeft, wy, word, kDim, kBg);
-        const int16_t gx = static_cast<int16_t>(kLeft + text_width(kLabelFont, word) + 4);
+        const char *word = proved ? K2_P("Proved") : asked ? K2_P("Asked") : "Gets";
         StrBuf<8> v;
         if (have) put_w(v, e->out.mw);
         else v.put(empty_word(1));
-        gfx_text(s, kMid, gx, vy, v.view(), ink, kBg);
-        v.clear();
-        // No sink PDOs learned: what the device wants is unknown, never "0W". Its live draw stands there instead.
+        kit::kv_row(s, kTwKv, y, word, v.view(), have ? grade_ink(e->out) : kDim, true);
+        if (have) {
+            StrBuf<16> lv;
+            lv.put_char(' ');
+            put_level(lv, e->out.mv, 'V');
+            put_level(lv, e->out.ma, 'A');
+            kit::draw_units_text(s, kSmall, static_cast<int16_t>(kTwKv.value_x + text_width(kSmall, v.view())),
+                                 static_cast<int16_t>(y + kit::row_text_y(kTwKv.pitch, kSmall.height)), lv.view(), kText, kBg);
+        }
+        return;
+    }
+    case 2: {   // what the device wants; no sink PDOs learned: its live draw stands there instead, never "0W"
+        uint16_t ink = e && e->have && det_pdos_ ? grade_ink(e->out) : kText;
+        StrBuf<8> v;
         const bool unknown = det_pdos_ == 0;
         if (!unknown) put_w(v, det_want_mw_);
-        else if (draw_mw_ == kNoDraw) { v.put("none"); want_ink = kDim; }
+        else if (draw_mw_ == kNoDraw) { v.put("none"); ink = kDim; }
         else if (draw_mw_ < 10000) v.put_fixed(static_cast<int32_t>(draw_mw_), 1).put_char('W');
         else put_w(v, draw_mw_);
-        const char *rword = unknown ? K2_P("draws") : K2_P("wants");
-        const int16_t vx = static_cast<int16_t>(kRight - text_width(kMid, v.view()));
-        gfx_text(s, kMid, vx, vy, v.view(), want_ink, kBg);
-        gfx_text(s, kLabelFont, static_cast<int16_t>(vx - 4 - text_width(kLabelFont, rword)), wy, rword, kDim, kBg);
+        kit::kv_row(s, kTwKv, y, unknown ? K2_P("Draws") : K2_P("Wants"), v.view(), ink, true);
         return;
     }
-    case 2: {   // the bar: track = what it wants, fill = what it gets
-        const int16_t w = static_cast<int16_t>(kRight - kLeft);
-        paint_split(s, y, kBarLineH);   // the bar crosses the hairline
-        const uint32_t want = det_want_mw_;
-        int16_t fill = 0;
-        if (have && want) fill = static_cast<int16_t>(std::min<uint32_t>(w, static_cast<uint32_t>(w) * e->out.mw / want));
-        if (fill) gfx_fill(s, kLeft, static_cast<int16_t>(y + 1), fill, 3, grade_ink(e->out));   // the fill wears the grade
-        if (fill < w) gfx_fill(s, static_cast<int16_t>(kLeft + fill), static_cast<int16_t>(y + 1), static_cast<int16_t>(w - fill), 3, kRule);
+    case 3: {   // what limits the contract
+        std::string_view w = empty_word(3);
+        if (have) w = kLimit[static_cast<int>(e->out.limiter) & 3];
+        kit::kv_row(s, kTwKv, y, K2_P("Limit"), w, have ? kText : kDim, true);
         return;
     }
-    case 3: {   // "12V3A" (volts, amps in their colours) and what limits it
-        paint_split(s, y, kContractH);
-        if (!have) {   // no prediction: a dim word, never "--"
-            gfx_text(s, kSmall, kLeft, static_cast<int16_t>(y + 2), empty_word(3), kDim, kBg);
-            return;
-        }
-        StrBuf<12> v, a;
-        put_level(v, e->out.mv, 'V');
-        put_level(a, e->out.ma, 'A');
-        gfx_text(s, kSmall, kLeft, static_cast<int16_t>(y + 2), v.view(), kVolt, kBg);
-        gfx_text(s, kSmall, static_cast<int16_t>(kLeft + text_width(kSmall, v.view())), static_cast<int16_t>(y + 2), a.view(), kAmp, kBg);
-        StrBuf<24> lim;
-        switch (e->out.limiter) {
-        case twin::Limiter::None: lim.put(kLimit[0]); break;
-        case twin::Limiter::Device: lim.put(kLimit[1]); break;
-        case twin::Limiter::Charger: lim.put(kLimit[2]); break;
-        case twin::Limiter::Cable: lim.put(kLimit[3]); break;
-        }
-        gfx_text(s, kLabelFont, static_cast<int16_t>(kRight - text_width(kLabelFont, lim.view())), static_cast<int16_t>(y + 5),
-                 lim.view(), kDim, kBg);
-        return;
-    }
-    case 4:
-        gfx_fill(s, 0, static_cast<int16_t>(y + 1), s.w, 2, kRule);
-        return;
-    default: {
-        const std::size_t k = static_cast<std::size_t>(i - 5);
-        if (k >= info_l_.size()) return;
-        paint_split(s, y, kit::kInfoPitch);
-        paint_pair(s, y, info_l_[k].view(), info_r_[k].view());
+    default: {   // the charger's offer rows, then the device's wants rows; "none" (nothing known) is dim
+        const int k = i - 4;
+        const bool dev = k >= info_n_;
+        const auto idx = static_cast<std::size_t>(dev ? k - info_n_ : k);
+        if (idx >= info_l_.size()) return;
+        std::string_view v = dev ? info_r_[idx].view() : info_l_[idx].view();
+        if (v.empty()) v = "none";
+        const bool dim = v == "none" || v.ends_with(" none");
+        kit::kv_row(s, kTwKv, y, idx ? "" : dev ? K2_P("Device") : K2_P("Charger"), v, dim ? kDim : kText);
         return;
     }
     }
@@ -1074,11 +1015,11 @@ void TwinPage::paint_detail(uint32_t now_ms) {
         }
     } else if (!run && e && det_pdos_ == 0 && draw_mw_ != draw_sig_mw_) {
         draw_sig_mw_ = draw_mw_;
-        if (first_ <= 1) {
-            const int16_t y1 = static_cast<int16_t>(kit::kBodyY + (first_ == 0 ? line_h(0) : 0));
-            if (y1 + kGetsH <= box_y_) {
-                gfx_fill(s, 0, y1, s.w, kGetsH, kBg);
-                paint_line(1, y1);
+        if (first_ <= 2) {
+            const int16_t y2 = static_cast<int16_t>(kit::kBodyY + (2 - first_) * kTwKv.pitch);
+            if (y2 + kTwKv.pitch <= box_y_) {
+                gfx_fill(s, 0, y2, s.w, kTwKv.pitch, kBg);
+                paint_line(2, y2);
             }
         }
     }
