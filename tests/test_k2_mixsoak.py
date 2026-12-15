@@ -636,5 +636,31 @@ class CommandArgsTest(unittest.TestCase):
         self.assertEqual(ms.command_args(["--out=/abs/runs/soak-2"]), ["--out=soak-2"])
 
 
+class FcScanTest(unittest.TestCase):
+    """The fc-scan test reads the scan's results off fc status (a Reply: get(), no subscript; 2026-12-15 every scan ended in a
+    TypeError and left the trigger's lease for the baseline)."""
+
+    def test_scan_polls_to_done_reads_the_results_and_releases(self):
+        k2 = FakeK2()
+        reads = []
+
+        def status(k):
+            reads.append(1)
+            done = len(reads) >= 3
+            res = [{"proto": "QC2", "outcome": "accepted"}, {"proto": "UFCS", "outcome": "no_reply"}] if done else []
+            return ms.Reply(0, {"state": "idle", "vbus_mv": k.vbus, "fail": "none",
+                                "scan": {"running": not done, "done": done, "step": 2, "results": res}})
+        k2.script[("fc", "status")] = status
+        k2.script[("fc", "scan")] = ms.Reply(0, {"fc_cmd": "scan"})
+        with tempfile.TemporaryDirectory() as d:
+            out = ms.t_fc_scan(k2, {}, d, None)
+        self.assertEqual(out["verdict"], "accepted QC2")
+        self.assertEqual(out["items"]["fcscan:QC2"], "accepted")
+        self.assertEqual(out["items"]["fcscan:UFCS"], "no_reply")
+        self.assertEqual(out["items"]["fcscan:release"], "5V")
+        self.assertIn(("fc", "reset"), k2.calls)
+        self.assertGreaterEqual(len(reads), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

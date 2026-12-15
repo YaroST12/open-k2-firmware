@@ -872,7 +872,7 @@ def t_fc_scan(dev, p, d, a):
     if not r.ok:
         word = refused(r.err)
         return {"verdict": word, "items": {"fcscan:start": word}, "nums": {}, "info": {"refusal": r.err[:200]}}
-    st = poll(dev, ("fc", "status"), lambda r: (r.get("scan") or {}).get("done") and not r["scan"].get("running"), 90, 1.0)
+    st = poll(dev, ("fc", "status"), lambda r: (r.get("scan") or {}).get("done") and not r.get("scan").get("running"), 90, 1.0)
     res = (st.get("scan") or {}).get("results", [])
     items = {f"fcscan:{x['proto']}": x["outcome"] for x in res}
     back = _release_5v(dev, ("fc", "reset"))
