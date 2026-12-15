@@ -53,7 +53,7 @@ extern const Font font_12;
 /* 16 px, 106 glyphs, advance 8, ascent 12, descent 4 */
 extern const Font font_16;
 
-/* 24 px, 103 glyphs, advance 12, ascent 19, descent 5 */
+/* 24 px, 92 glyphs, advance 12, ascent 19, descent 5 */
 extern const Font font_24;
 
 /* 48 px, 13 glyphs, advance 24, ascent 30, descent 0 */

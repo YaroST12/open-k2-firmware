@@ -5,6 +5,7 @@
 
 #include "k2/core/hot.h"
 #include "k2/core/strpack.hpp"
+#include "k2/ui/trunc.hpp"
 
 namespace k2 {
 
@@ -93,6 +94,9 @@ K2_HOT Pix open_at(const Font &f, const Glyph &g, int gx, int gy) {
 
 K2_HOT const Glyph *find_glyph(const Font &f, uint32_t cp) {
     const Glyph *g = lookup(f, cp);
+#ifdef K2_TRUNC_LOG
+    trunc::glyph_seen(f, cp, g != nullptr);   // host: the census, and a missing glyph fails the test
+#endif
     if (g) return g;
     g_missing_glyphs++;
     return lookup(f, '?');

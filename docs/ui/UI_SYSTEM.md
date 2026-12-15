@@ -319,7 +319,7 @@ All fonts are Atkinson Hyperlegible Mono, 4 bpp, monospaced.
 |---|---|---|---|---|---|
 | 12 | `kLabelFont` (`font_12`) | 6 | 12 | ASCII + arrows | TopBar, strip, row note, overline, grid labels and brackets, hints. Never a primary value |
 | 16 | `kSmall` (`font_16`) | 8 | 16 | ASCII + arrows | rows, keys and values, footer, body lines, cell labels in cells 22 px and taller |
-| 24 | `kMid` (`font_24`) | 12 | 24 | ASCII + arrows | alert word, verdict word, action verb, hero unit, close-up primary values |
+| 24 | `kMid` (`font_24`) | 12 | 24 | ASCII but the three braces and bar, no arrows or symbols (a missing glyph fails the host UI tests) | alert word, verdict word, action verb, hero unit, close-up primary values |
 | 48 | `kBig` (`font_48`) | 24 | 30 | `0-9 . - space` | walk-by value: VBUS while waiting and running, Home ledger |
 | 64 | `kHero` (`font_64`) | 32 | 39 | digits | Home hero only |
 

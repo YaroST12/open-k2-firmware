@@ -6,8 +6,13 @@
 #include "k2/ui/trunc.hpp"
 
 #include <cstdio>
+#include <cstdlib>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
+
+#include "k2/ui/font_aa.hpp"
 
 namespace k2::trunc {
 namespace {
@@ -52,6 +57,31 @@ void note_text(const Font *f, std::string_view text, int key_x, int key_y, int n
     if (g_text_hook && g_pause == 0) g_text_hook(f, text, key_x, key_y, nx, ny, w, h, dir, g_overlap_ok > 0, g_field);
 }
 
+namespace {
+struct Census {
+    std::set<std::pair<unsigned, uint32_t>> seen;
+    ~Census() {
+        const char *path = std::getenv("K2_GLYPH_CENSUS");
+        if (!path || seen.empty()) return;
+        if (FILE *f = std::fopen(path, "a")) {
+            for (const auto &[px, cp] : seen) std::fprintf(f, "%u %u\n", px, unsigned(cp));
+            std::fclose(f);
+        }
+    }
+};
+Census g_census;
+}  // namespace
+
+void glyph_seen(const Font &f, uint32_t cp, bool found) {
+    if (found) {
+        if (std::getenv("K2_GLYPH_CENSUS")) g_census.seen.insert({f.px, cp});
+        return;
+    }
+    char t[24];
+    std::snprintf(t, sizeof t, "U+%04X", unsigned(cp));
+    note(Kind::Glyph, t, f.px);
+}
+
 void note(Kind kind, std::string_view text, int max_px, const char *file, unsigned line) {
     if (g_pause > 0) return;
     std::string where = file ? std::string(basename_of(file)) + ":" + std::to_string(line) : std::string("?");
@@ -76,6 +106,10 @@ void clear() { g_hits.clear(); }
 void print_report(bool with_data) {
     for (const Hit &h : g_hits) {
         if (h.kind == Kind::Data && !with_data) continue;
+        if (h.kind == Kind::Glyph) {
+            printf("MISSING GLYPH %s at %d px%s%s\n", h.text.c_str(), h.max_px, h.ctx.empty() ? "" : " in ", h.ctx.c_str());
+            continue;
+        }
         if (h.kind == Kind::Overlap) {
             printf("OVERLAP %s in %s\n", h.text.c_str(), h.ctx.empty() ? "?" : h.ctx.c_str());
             continue;

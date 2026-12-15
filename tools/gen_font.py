@@ -50,7 +50,10 @@ EXTRA = ["°", "·", "×", "Ω", "←", "↑", "→", "↓"]
 # Glyph sets: 12 px (panel labels, pills, footers), 16 px and 24 px (body, headings).
 SET_12 = ASCII + ["·", "°", "×", "Ω", "↑", "→", "↓"]   # → for the ramp labels ("PPS 11→8V")
 SET_16 = ASCII + EXTRA
-SET_24 = SET_16
+# 24 px: no glyph that no 24 px text can draw (font trim, 2026-12-15). Dropped: { | } and the extras, which no UI string holds,
+# and no 24 px field carries external data with them (vendor names: A-Z 0-9 space - _ .). ! @ ^ ` are unused too but stay: they keep
+# the dense run (an index, no search) from space to z. A dropped glyph drawn anyway fails every host UI test (trunc::Kind::Glyph).
+SET_24 = [c for c in ASCII if c not in "{|}"]
 # plus-minus, delta, target: the Running graph's window and error labels ("◎28V±1.4", "Δ-12mV")
 SET_12 += ["±", "Δ", "◎"]
 SET_16 = SET_16 + ["±", "Δ", "◎"]
