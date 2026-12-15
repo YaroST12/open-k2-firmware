@@ -199,7 +199,9 @@ var CtGrid = (function () {
   function norm(r, i) {
     return { i: r.index !== undefined ? r.index : i, alg: algOf(r), mv: r.target_mv || 0, pdo: (r.raw_pdo || 0) >>> 0, pos: r.pos || 0,
              result: r.result, reason: r.reason || "none", detail: r.detail || 0, hunt: isHunt(r), sweep: isSweep(r), raw: r,
-             scpSweep: algOf(r) === "scp" && (r.detail === SWEEP_DETAIL || r.sweep === true) };
+             scpSweep: algOf(r) === "scp" && (r.detail === SWEEP_DETAIL || r.sweep === true),
+             // the QC3 / UFCS deep sweeps (Deep, part C): rows of data with no chip or mark yet (result_layout legacy_row)
+             fcSweep: (algOf(r) === "qc3" || algOf(r) === "ufcs") && r.sweep === true };
   }
   // A pass the run marked a caution (result_layout caution): a voltage fold, a step walk the source did not follow at its quantum
   // (the detail is the measured move in mV, 0 = ignored) or a transition that broke a spec limit (the detail is progcheck's flag bits).
@@ -436,11 +438,11 @@ var CtGrid = (function () {
       // QC3B climbs to 20 V first; its chips read low to high like every row (result_layout.cpp legacy_row)
       var order = a !== "qc3b" ? steps : steps.slice().sort(function (p, q) { return (p.alg === a ? p.mv : 0) - (q.alg === a ? q.mv : 0); });
       order.forEach(function (x) {
-        if (x.alg !== a || !x.mv || x.scpSweep || seen[x.mv]) return;   // the SCP sweep is the label's mark, never a level chip
+        if (x.alg !== a || !x.mv || x.scpSweep || x.fcSweep || seen[x.mv]) return;   // the SCP sweep is the label's mark, never a level chip
         seen[x.mv] = true;
         var hsOk = false, detected = false, classA = false, t = tally(), at = [];
         steps.forEach(function (y) {
-          if (y.alg !== a || y.mv !== x.mv || y.scpSweep) return;
+          if (y.alg !== a || y.mv !== x.mv || y.scpSweep || y.fcSweep) return;
           at.push(y);
           classA = classA || (y.result === "skip" && y.reason === "Class A only (12 V max)");
           hsOk = hsOk || (y.result === "pass" && y.detail === 14);

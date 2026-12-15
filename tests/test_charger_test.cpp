@@ -1225,6 +1225,22 @@ static void test_pps_full_current_rows_never_overflow_the_plan() {
     for (const auto& s : mr.steps()) full += s.algorithm == A::Pps && !s.hunt && s.ma > 1000 && s.verdict != ct::Verdict::Skip;
     CHECK_EQ(full, 6);
 }
+// The QC3 and UFCS sweeps (part C) add one row each to their unit at Deep. A typical list at Deep with every unit fits kMaxSteps. (The
+// worst legal list at Deep with every unit wants 119 rows before them, 121 with them, over the 112: a finding of its own, ROADMAP.)
+static void test_deep_legacy_sweeps_add_one_row_each() {
+    Fake f; f.caps = ct::nominal_caps();
+    for (const auto a : {A::Qc3, A::Ufcs}) {
+        const auto med = ct::Runner::preview(f.caps, ct::with_level({.selected = ct::bit(a)}, ct::Level::Medium), f.in);
+        const auto deep = ct::Runner::preview(f.caps, ct::with_level({.selected = ct::bit(a)}, ct::Level::Deep), f.in);
+        const bool on = a == A::Qc3 ? ct::kQc3Sweep : ct::kUfcsSweep;
+        CHECK_EQ(unsigned(deep.total), unsigned(med.total) + (on ? 1u : 0u));
+    }
+    const auto all = ct::with_level({.selected = ct::kAllAlgorithms}, ct::Level::Deep);
+    ct::Runner r(f); const auto preview = ct::Runner::preview(f.caps, all, f.in);
+    r.start(f.caps, all, f.in, true);
+    CHECK_EQ(r.steps().size(), preview.total);
+    CHECK_EQ(r.steps().size() < ct::kMaxSteps, true);
+}
 // ---- the Xiaomi unit at run time (SVID 0x2717 chain, the list before against the list re-announced after it) ----
 // A list from raw PDO words (positions 1..n).
 static pd::SourceCaps caps_of(std::initializer_list<uint32_t> words) {
@@ -8919,6 +8935,70 @@ static std::vector<ct::Step> scp_sweep_rows(const ct::Runner& r) {
     for (const auto& s : r.steps()) if (ct::is_scp_sweep(s)) out.push_back(s);
     return out;
 }
+// The QC3 and UFCS deep sweeps (part C): one row each, Deep only, in the unit's own session (every point a retarget, no load); no record
+// cells and no sweep table row (Q6 / Q7: no Results view yet), the row keeps the verdict.
+static std::vector<ct::Step> rows_where(const ct::Runner& r, bool (*pred)(const ct::Step&)) {
+    std::vector<ct::Step> out;
+    for (const auto& s : r.steps()) if (pred(s)) out.push_back(s);
+    return out;
+}
+static std::vector<int> sweep_points(const Fake& f, fc::Proto p, int lo, int top) {   // the retargets of one protocol's sweep, lo .. top
+    std::vector<int> all, pts;
+    for (size_t i = 0; i < f.fc_mvs.size(); ++i) if (f.protocols[i] == p && f.retarget_log[i]) all.push_back(f.fc_mvs[i]);
+    for (size_t i = 0; i + 1 < all.size() && pts.empty(); ++i)   // the sweep starts at lo and steps 200 mV up next
+        if (all[i] == lo && all[i + 1] == lo + 200)
+            for (size_t j = i; j < all.size() && (pts.empty() || pts.back() != top); ++j) pts.push_back(all[j]);
+    return pts;
+}
+static void test_qc3_sweep_is_a_deep_check() {
+    for (const auto lv : {ct::Level::Light, ct::Level::Medium, ct::Level::Deep}) {
+        Fake f; f.caps = {}; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, ct::with_level(with_units(ct::bit(A::Qc3), {ct::Unit::Qc3}), lv), f.in, true), ct::Reason::None);
+        const auto sw = rows_where(r, ct::is_qc3_sweep);
+        CHECK_EQ(sw.size(), lv == ct::Level::Deep && ct::kQc3Sweep ? 1u : 0u);
+        if (sw.empty()) continue;
+        CHECK_EQ(sw[0].pdo, (ct::kQc3SweepTopMv << 16) | ct::kQc3SweepLoMv);
+        const auto rows = rows_of(r, A::Qc3);   // 5, 9, 12, 9, sweep, 5
+        CHECK_EQ(rows.size(), 6u);
+        if (rows.size() == 6) CHECK_EQ(rows[5].mv, 5000);
+        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 900000), true);
+        const auto done = rows_where(r, ct::is_qc3_sweep);
+        CHECK_EQ(done[0].verdict, ct::Verdict::Pass);
+        const auto pts = sweep_points(f, fc::Proto::Qc3, int(ct::kQc3SweepLoMv), int(ct::kQc3SweepTopMv));
+        CHECK_EQ(pts.size(), size_t((ct::kQc3SweepTopMv - ct::kQc3SweepLoMv) / 200 + 1));   // 3.6 .. 12 V, every 200 mV
+        for (size_t i = 1; i < pts.size(); ++i) CHECK_EQ(pts[i] - pts[i - 1], 200);
+        CHECK_EQ(r.sweep_view().rows.size(), 0u);   // no table row, no cells
+        CHECK_EQ(r.sweep_view().points.size(), 0u);
+    }
+    {   // a self-powered K2 starts at 5 V (the low edge is where latch-off sources cut)
+        Fake f; f.caps = {}; f.in.self_powered = true; ct::Runner r(f);
+        r.start(f.caps, ct::with_level(with_units(ct::bit(A::Qc3), {ct::Unit::Qc3}), ct::Level::Deep), f.in, true);
+        const auto sw = rows_where(r, ct::is_qc3_sweep);
+        if (!sw.empty()) CHECK_EQ(sw[0].pdo & 0xFFFFu, 5000u);
+    }
+}
+static void test_ufcs_sweep_follows_the_highest_mode() {
+    Fake f; f.caps = {};
+    const auto caps = ufcs_caps_of({ufcs_mode(1, 3400, 11000, 1000, 4000), ufcs_mode(2, 5000, 20000, 1000, 3000)}); f.serve_caps = &caps;
+    ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, ct::with_level(with_units(ct::bit(A::Ufcs), {ct::Unit::Ufcs}), ct::Level::Deep), f.in, true), ct::Reason::None);
+    const auto ph = rows_where(r, ct::is_ufcs_sweep);
+    CHECK_EQ(ph.size(), ct::kUfcsSweep ? 1u : 0u);   // the placeholder until the modes are read
+    if (ph.empty()) return;
+    CHECK_EQ(ph[0].pdo, 0u);
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 900000), true);
+    const auto sw = rows_where(r, ct::is_ufcs_sweep);
+    CHECK_EQ(sw.size(), 1u);
+    if (sw.empty()) return;
+    CHECK_EQ(sw[0].pdo, (20000u << 16) | 5000u);
+    CHECK_EQ(sw[0].verdict, ct::Verdict::Pass);
+    CHECK_EQ(sw[0].ma, 1000);
+    const auto pts = sweep_points(f, fc::Proto::Ufcs, 5000, 20000);
+    CHECK_COND(pts.size() > 50);   // 5 .. 20 V on the 250 mV pass: 200 / 300 mV alternating
+    for (size_t i = 1; i < pts.size(); ++i) CHECK_COND(pts[i] - pts[i - 1] == 200 || pts[i] - pts[i - 1] == 300 || pts[i] == 20000);
+    if (!pts.empty()) CHECK_EQ(pts.back(), 20000);
+    CHECK_EQ(r.sweep_view().rows.size(), 0u);
+}
 static void test_scp_sweep_is_a_deep_check() {
     for (const auto lv : {ct::Level::Light, ct::Level::Medium, ct::Level::Deep}) {
         const auto o = ct::with_level({.selected = ct::bit(A::Scp)}, lv);
@@ -10078,6 +10158,9 @@ static void test_pd_plan_order_matches_grid_display_pps_before_spr_avs() {
 }
 int main() {
     test_divider_signature_is_deep_only();
+    test_qc3_sweep_is_a_deep_check();
+    test_deep_legacy_sweeps_add_one_row_each();
+    test_ufcs_sweep_follows_the_highest_mode();
     test_pd_plan_order_matches_grid_display_pps_before_spr_avs();
     test_cable_gated_list_is_asked_at_every_pd_attach(); test_cable_gated_list_not_asked_without_a_read();
     test_cable_gated_list_on_the_oneplus_lists(); test_cable_gated_read_after_the_contract_is_not_asked();

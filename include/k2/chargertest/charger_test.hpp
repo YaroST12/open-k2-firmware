@@ -415,7 +415,23 @@ constexpr bool is_pd_sweep(const Step& s) {
 }
 // The SCP deep sweep row: its range rides Step::pdo as hi_mv << 16 | lo_mv (0 = a placeholder until the adapter's limits are read).
 constexpr bool is_scp_sweep(const Step& s) { return s.group == Group::Scp && s.detail == kDetailSweep; }
-constexpr bool is_sweep(const Step& s) { return is_pd_sweep(s) || is_scp_sweep(s); }
+// The QC3 and UFCS deep sweeps (Deep only, part C): one row each, its range in Step::pdo as the SCP row's. Kept as rows (the journal) and
+// in the row's verdict and reason (a fold, dips); no record cells and no Results chip or mark yet (Q6 / Q7 open).
+#ifndef K2_CT_QC3_SWEEP
+#define K2_CT_QC3_SWEEP 1
+#endif
+#ifndef K2_CT_UFCS_SWEEP
+#define K2_CT_UFCS_SWEEP 1
+#endif
+inline constexpr bool kQc3Sweep = K2_CT_QC3_SWEEP != 0, kUfcsSweep = K2_CT_UFCS_SWEEP != 0;
+// QC3 from 3.6 V (5 V on a self-powered K2) in 200 mV steps up to the top: a planner parameter, 12 V (Class A) until Q5 picks it.
+inline constexpr unsigned kQc3SweepLoMv = 3600, kQc3SweepTopMv = 12000;
+constexpr bool is_qc3_sweep(const Step& s) { return s.group == Group::Qc3 && s.detail == kDetailSweep; }
+constexpr bool is_ufcs_sweep(const Step& s) { return s.group == Group::Ufcs && s.detail == kDetailSweep; }
+constexpr bool is_fc_sweep(const Step& s) { return is_scp_sweep(s) || is_qc3_sweep(s) || is_ufcs_sweep(s); }
+constexpr bool is_sweep(const Step& s) { return is_pd_sweep(s) || is_fc_sweep(s); }
+constexpr bool sweep_records(const Step& s) { return !is_qc3_sweep(s) && !is_ufcs_sweep(s); }   // the row keeps record cells and a table row
+ctsweep::Kind sweep_kind(const Step& s);
 constexpr uint32_t scp_sweep_word(unsigned lo_mv, unsigned hi_mv) { return uint32_t(hi_mv) << 16 | uint32_t(lo_mv & 0xFFFFu); }
 // A sweep row's advertised span (mV): the APDO's min..max, or the SCP row's own range. {0, 0} = an SCP placeholder.
 struct SweepSpan { unsigned lo = 0, hi = 0; };
@@ -438,7 +454,7 @@ PassBand step_band(std::span<const Step> steps, size_t index);
 // Which part of its APDO a sweep row covers: below ctsweep::kSplitMv (the PdLow row) or from it up. The row's mv is its first
 // setpoint until it closes and the setpoint of its peak after; both stay on the row's side of the split.
 constexpr bool sweep_low(const Step& s) {   // an SCP sweep is one row keyed by its range's lo (its mv ends at the peak's setpoint)
-    const unsigned mv = is_scp_sweep(s) ? (s.pdo & 0xFFFFu) : s.mv;
+    const unsigned mv = is_fc_sweep(s) ? (s.pdo & 0xFFFFu) : s.mv;
     return mv && mv < ctsweep::kSplitMv;
 }
 // The setpoints a sweep row walks: its part of the APDO's point range, capped at cap_mv (monitor ceiling, cable limit).

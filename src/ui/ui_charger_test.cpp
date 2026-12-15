@@ -2662,7 +2662,7 @@ inline void put_clip(char (&dst)[N], std::string_view s) { put_clip_n(dst, N, s)
 // `spec`: the step is an interlude's point (identity probe, SVOOC ceiling), whose row has long been judged: a chip of any tone matches,
 // and a point with no chip of its own matches none.
 int pending_chip(const result_layout::RowTokens &rt, const ct::Step &st, bool spec = false) {
-    if (ct::is_scp_sweep(st)) {   // no chip of its own and no label on Running: the dot rests on the closing 5V cell, still pending
+    if (ct::is_fc_sweep(st)) {   // no chip of its own and no label on Running: the dot rests on the closing 5V cell, still pending
         for (int k = 0; k < rt.count; ++k) {
             const auto &t = rt.toks[static_cast<size_t>(k)];
             if (t.chip && !t.glue && !t.kind && t.mv == 5000 && (spec || t.tone == Tone::Pending)) return k;
@@ -3062,7 +3062,7 @@ uint8_t ChargerTestPage::chip_text(StrBufBase &out) {
     uint8_t kind = 0;
     for (int i = 0; i < rs.n && cell.empty(); ++i)
         if (rs.cells[i].verdict == kit::Verdict::Running) { cell = rs.cells[i].label; kind = rs.cells[i].kind; }
-    if (!r.steps().empty() && r.index() < r.steps().size() && ct::is_scp_sweep(r.steps()[r.index()])) cell = {};   // the dot borrows 5V; the chip names the sweep
+    if (!r.steps().empty() && r.index() < r.steps().size() && ct::is_fc_sweep(r.steps()[r.index()])) cell = {};   // the dot borrows 5V; the chip names the sweep
     if (cell.empty()) {   // the step has no chip of its own here (merged into a decided one): its name
         ct::Step pt;
         const ct::Step *st = shown_step(r, pt);

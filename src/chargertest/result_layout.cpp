@@ -554,7 +554,7 @@ bool scp_sweep_mark(std::span<const ct::Step> s, const ctsweep::View& v, Tone& o
     const ct::Step* first = nullptr;
     bool silent = true, open = false;
     for (const auto& y : s) {
-        if (y.algorithm != a || !y.mv || ct::is_scp_sweep(y)) continue;
+        if (y.algorithm != a || !y.mv || ct::is_fc_sweep(y)) continue;
         if (!first) first = &y;
         open |= is_lines_open(y);
         silent &= is_no_answer(y) || is_lines_open(y);
@@ -574,16 +574,16 @@ bool scp_sweep_mark(std::span<const ct::Step> s, const ctsweep::View& v, Tone& o
             if (!xp) break;
             last = xp->mv;
         } else {
-            if (xp->algorithm != a || !xp->mv || ct::is_scp_sweep(*xp)) continue;
+            if (xp->algorithm != a || !xp->mv || ct::is_fc_sweep(*xp)) continue;
             bool seen = false;
-            for (size_t j = 0; j < i; ++j) seen |= s[j].algorithm == a && s[j].mv == xp->mv && !ct::is_scp_sweep(s[j]);
+            for (size_t j = 0; j < i; ++j) seen |= s[j].algorithm == a && s[j].mv == xp->mv && !ct::is_fc_sweep(s[j]);
             if (seen) continue;
         }
         const auto& x = *xp;
         bool detected = false, hs_ok = false, class_a = false;
         Tally t;   // the up and down steps of one level roll up through the shared tone table
         for (const auto& y : s) {
-            if (y.algorithm != a || y.mv != x.mv || ct::is_scp_sweep(y)) continue;
+            if (y.algorithm != a || y.mv != x.mv || ct::is_fc_sweep(y)) continue;
             class_a |= y.verdict == ct::Verdict::Skip && y.reason == ct::Reason::ClassAOnly;
             hs_ok |= y.verdict == ct::Verdict::Pass && y.detail == uint8_t(fc::Fail::NoVoltage);
             detected |= y.verdict == ct::Verdict::Pass && y.detail == uint8_t(fc::Fail::Detected);

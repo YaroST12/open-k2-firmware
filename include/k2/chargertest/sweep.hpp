@@ -27,7 +27,9 @@ namespace k2::ctsweep {
 
 // A point plan per range kind; the AVS sweep (100 mV is the AVS Request granularity) reuses the PPS one. Scp: the SCP adapter's
 // listed range (ROADMAP "SCP deep sweep"), 16-bit set in mV: the same 250 mV pass as PD.
-enum class Kind : uint8_t { Pps, Avs, Scp };
+// Qc3 / Ufcs (Deep, ROADMAP "Deep Charger Test and PD Spec" part C): the legacy unit's range swept in its own session, no record cells.
+enum class Kind : uint8_t { Pps, Avs, Scp, Qc3, Ufcs };
+inline constexpr unsigned kQc3StepMv = 200;   // the QC3 continuous-mode quantum: one pulse per point
 inline constexpr unsigned kStepMv = 100;      // every 100 mV across the range (the PPS quantum is 20 mV)
 inline constexpr unsigned kSweepMa = 1000;    // 1 A per point, clamped by point_ma() to the offer and the cable
 // All APDOs of one plan together: the record is one int16 error per point, kMaxPoints * 2 B, no heap. A plan that
@@ -82,7 +84,7 @@ struct Plan {
     unsigned first() const { return lo; }
     unsigned next(unsigned mv) const {   // 0 = the row is done
         if (mv >= top) return 0;
-        const unsigned n = mv + pass_step(mv - lo);
+        const unsigned n = mv + (kind == Kind::Qc3 ? kQc3StepMv : pass_step(mv - lo));
         return n < top ? n : unsigned(top);
     }
 };
@@ -197,7 +199,7 @@ public:
     // good = the last measured point before the finding, bad = the point the rule named (request, settled level).
     void begin(Kind k, pd::Track kind, int good_req, int good_level, int bad_req, int bad_level) {
         *this = Refiner{};
-        floor_ = k == Kind::Pps ? kFineMv : kStepMv;
+        floor_ = k == Kind::Pps ? kFineMv : k == Kind::Qc3 ? kQc3StepMv : kStepMv;
         res_.kind = kind;
         a_ = good_req; a_lv_ = good_level; b_ = bad_req; b_lv_ = bad_level;
         if (unsigned(b_ - a_) <= floor_) { finish(); return; }

@@ -134,19 +134,21 @@ unsigned scp_sweep_points(unsigned cap_mv) {
     return r.empty() ? 0u : ctsweep::plan_points(ctsweep::make_plan(ctsweep::Kind::Scp, r, r.hi));
 }
 SweepSpan sweep_span(const Step& s) {
-    if (is_scp_sweep(s)) return {s.pdo & 0xFFFFu, s.pdo >> 16};
+    if (is_fc_sweep(s)) return {s.pdo & 0xFFFFu, s.pdo >> 16};
     const auto p = pd::decode_pdo(s.pdo);
     return {p.min_mv, p.max_mv};
 }
 ctsweep::PointRange sweep_range(const Step& s, unsigned cap_mv) {
     const auto sp = sweep_span(s);
-    if (is_scp_sweep(s)) return sp.hi ? ctsweep::point_range(sp.lo, sp.hi, cap_mv) : ctsweep::PointRange{1, 0};   // one row, no 5 V split
+    if (is_fc_sweep(s)) return sp.hi ? ctsweep::point_range(sp.lo, sp.hi, cap_mv) : ctsweep::PointRange{1, 0};   // one row, no 5 V split
     return ctsweep::part_range(ctsweep::point_range(sp.lo, sp.hi, cap_mv), sweep_low(s));
 }
+ctsweep::Kind sweep_kind(const Step& s) {
+    return is_scp_sweep(s) ? ctsweep::Kind::Scp : is_qc3_sweep(s) ? ctsweep::Kind::Qc3 : is_ufcs_sweep(s) ? ctsweep::Kind::Ufcs :
+           s.algorithm == Algorithm::Pps ? ctsweep::Kind::Pps : ctsweep::Kind::Avs;
+}
 ctsweep::Plan sweep_plan(const Step& s, unsigned cap_mv) {
-    const bool pps = s.algorithm == Algorithm::Pps;
-    const auto kind = is_scp_sweep(s) ? ctsweep::Kind::Scp : pps ? ctsweep::Kind::Pps : ctsweep::Kind::Avs;
-    return ctsweep::make_plan(kind, sweep_range(s, cap_mv), std::min<unsigned>(sweep_span(s).hi, cap_mv));
+    return ctsweep::make_plan(sweep_kind(s), sweep_range(s, cap_mv), std::min<unsigned>(sweep_span(s).hi, cap_mv));
 }
 Verdict unit_outcome(std::span<const Step> steps, Unit u) {
     bool pass = false, fail = false;
@@ -695,6 +697,19 @@ struct PlanCtx {
     }
     plan_add(ctx, s);
 }
+// A legacy deep sweep row (QC3, UFCS; part C, Deep only): from lo up to min(top, cap) in the unit's own session, its range in Step::pdo
+// (scp_sweep_word), the points by its kind's plan, asking `ma` (no load). An empty range is a skip with the limit's reason; lo = 0 a
+// placeholder (the adapter's limits not read yet: the unit's replan fills it in, or it skips at its turn).
+[[gnu::noinline]] void plan_fc_sweep(PlanCtx& ctx, Step s, unsigned lo, unsigned top, unsigned cap, unsigned ma) {
+    s.detail = kDetailSweep; s.continuous = true; s.verdict = Verdict::Pending; s.reason = Reason::None; s.ma = uint16_t(ma); s.pdo = 0;
+    s.mv = uint16_t(lo ? lo : 5000);
+    if (lo) {
+        const auto r = ctsweep::point_range(lo, top, cap);
+        if (r.empty()) { plan_skip(ctx, s, limit_reason(top, ctx.in, s.algorithm)); return; }
+        s.mv = uint16_t(r.lo); s.pdo = scp_sweep_word(r.lo, r.hi);
+    }
+    plan_add(ctx, s);
+}
 [[gnu::noinline]] Reason base_fault_core(const Input& in) {
     return in.vbus_mv < 0 || in.cap_mv < 5000 ? Reason::NoMonitor
          : in.loop_lock ? Reason::Loop
@@ -766,14 +781,23 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
             switch (s.group) {
             case Group::Qc2: plan_levels(ctx, s, kQc2, std::size(kQc2), true); break;
             case Group::Qc3:
-            case Group::Qc3Plus: plan_levels(ctx, s, kQc3, std::size(kQc3), true); break;
+            case Group::Qc3Plus:
+                if (s.group == Group::Qc3 && kQc3Sweep && o.level == Level::Deep) {   // the levels, the sweep, then back to 5 V
+                    plan_levels(ctx, s, kQc3, std::size(kQc3) - 1, true);
+                    plan_fc_sweep(ctx, s, in.self_powered ? 5000u : kQc3SweepLoMv, kQc3SweepTopMv, cap, 0);
+                    plan_level(ctx, s, kQc3[std::size(kQc3) - 1], true);
+                    break;
+                }
+                plan_levels(ctx, s, kQc3, std::size(kQc3), true); break;
             case Group::Afc: plan_levels(ctx, s, kAfc, std::size(kAfc), true); break;
             case Group::Fcp: plan_levels(ctx, s, kQc2, std::size(kQc2), true); break;   // 5000, 9000, 12000
             case Group::Ufcs: {
                 const size_t modes = in.fc_caps ? std::min<size_t>(in.fc_caps->ufcs_n, in.fc_caps->ufcs.size()) : 0;
+                const bool ufcs_sweep = kUfcsSweep && o.level == Level::Deep;
                 if (!modes) {
                     plan_levels(ctx, s, kUfcsDef, std::size(kUfcsDef), true);
                     plan_level(ctx, s, 20000, true, kUfcs60wMa);
+                    if (ufcs_sweep) plan_fc_sweep(ctx, s, 0, 0, cap, 0);   // the placeholder: the modes are read by the unit's first row
                     break;
                 }
                 const ufcs::Cap* by_min[ufcs::kMaxCaps];
@@ -800,6 +824,14 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
                     const unsigned mid = (bottom + top) / 2 / 100 * 100;
                     if (mid > bottom && mid < top) next_mv(mid, c);
                     next_mv(top, c);
+                }
+                if (ufcs_sweep) {   // one sweep over the mode that reaches highest (a 5 V floor on a self-powered K2)
+                    const ufcs::Cap* hi = by_min[0];
+                    for (size_t n = 1; n < modes; ++n)
+                        if (by_min[n]->max_mv > hi->max_mv || (by_min[n]->max_mv == hi->max_mv && by_min[n]->min_mv < hi->min_mv)) hi = by_min[n];
+                    const unsigned lo = std::max<unsigned>(unsigned(std::max(hi->min_mv, 0)), in.self_powered ? 5000u : 0u);
+                    tag(*hi);
+                    plan_fc_sweep(ctx, s, std::max(lo, 1u), unsigned(std::max(hi->max_mv, 0)), cap, ma_of(*hi));
                 }
                 next_mv(5000, *home);
                 break;
@@ -1505,12 +1537,12 @@ void Runner::request(const Input& in) {
     const bool over5 = s.group == Group::Pd && s.ma > 5000 && over5_cable_ma(in) <= 5000;
     // Light: the backstop behind the planner. Whatever a replan left in the plan, no PD Request goes out and a legacy row asks at 5 V only.
     const bool light = opts_.level == Level::Light && (s.group == Group::Pd || s.mv != 5000);
-    const bool blind = is_scp_sweep(s) && !s.pdo;   // the SCP sweep's placeholder: the adapter's limits were never read, nothing to sweep
+    const bool blind = is_fc_sweep(s) && !s.pdo;   // a legacy sweep's placeholder: the adapter's limits were never read, nothing to sweep
     if (light || blind || limit != Reason::None || over5 || ((s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) && !epr_cable(in))) {
         s.verdict = Verdict::Skip;
         s.reason = light ? (s.group == Group::Pd ? Reason::Advertised : Reason::LightLevel) : blind ? Reason::NoOffer :
                    limit == Reason::None ? Reason::CableLimit : limit;
-        s.detail = is_scp_sweep(s) ? kDetailSweep :
+        s.detail = is_fc_sweep(s) ? kDetailSweep :
                    s.reason == Reason::OverCap && (s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) ? monitor_detail(in.cap_mv) : uint8_t(0);
         env_.record(s);
         // A skipped step must not leave a contract held: hand it back and wait for vSafe5V.
@@ -1658,11 +1690,11 @@ void Runner::skip_group_rows(Group g, int above_mv, uint8_t detail, Reason r) {
     for (size_t n = 0; n < count_; ++n) {
         auto& o = steps_[n];
         if (o.verdict != Verdict::Pending || o.group != g) continue;
-        if (is_scp_sweep(o) && o.pdo && above_mv >= 0) {   // the sweep keeps its points up to the ruled-out level
+        if (is_fc_sweep(o) && o.pdo && above_mv >= 0) {   // the sweep keeps its points up to the ruled-out level
             const unsigned lo = o.pdo & 0xFFFFu, hi = std::min<unsigned>(o.pdo >> 16, unsigned(above_mv) / ctsweep::kStepMv * ctsweep::kStepMv);
             if (hi >= lo) { o.pdo = scp_sweep_word(lo, hi); env_.amend(o); continue; }
         }
-        if (o.mv <= above_mv && !is_scp_sweep(o)) continue;
+        if (o.mv <= above_mv && !is_fc_sweep(o)) continue;
         record_skip(o, r, detail);
     }
 }
@@ -1940,7 +1972,7 @@ void Runner::sweep_begin(const Step& s, const Input& in) {
     sweep_lo_ = sweep_plan_.lo;
     sweep_hi_ = sweep_plan_.hi;
     sweep_mv_ = sweep_plan_.first();
-    sweep_first_ = sweep_used_;
+    sweep_first_ = sweep_records(s) ? sweep_used_ : uint16_t(ctsweep::kMaxPoints);   // QC3 / UFCS: no cells, the summary only
     sweep_n_ = sweep_pts_ = sweep_prev_mv_ = sweep_prev_lv_ = sweep_untaken_ = 0;
     sweep_refining_ = sweep_refined_ = false;
     sweep_scan_.clear();
@@ -1958,8 +1990,9 @@ void Runner::sweep_ask(const Input& in, const Step& s, unsigned mv) {
     phase_ms_ = in.now;
     from_mv_ = std::max(in.vbus_mv, 0);
     row_accepted_ = row_ps_rdy_ = false;
-    if (is_scp_sweep(s)) {   // a retarget in the unit's session (the row's own current, no load)
-        const auto f = env_.request_fc(fc::Proto::Scp, int(mv), true, s.ma);
+    if (is_fc_sweep(s)) {   // a retarget in the unit's session (the row's own current, no load)
+        const auto p = is_qc3_sweep(s) ? fc::Proto::Qc3 : is_ufcs_sweep(s) ? fc::Proto::Ufcs : fc::Proto::Scp;
+        const auto f = env_.request_fc(p, int(mv), true, s.ma);
         if (f != fc::Fail::None) finish(in, Verdict::Fail, Reason::Request, static_cast<uint8_t>(f));
         return;
     }
@@ -1981,7 +2014,6 @@ bool Runner::sweep_settled(const Input& in) const {
 void Runner::sweep_point(const Input& in, const Step&) {
     auto& s = steps_[index_];
     const unsigned mv = sweep_mv_;
-    const bool pps = s.algorithm == Algorithm::Pps;
     // The point's level is the mean of the last kWalkSteadyWindowMs of samples (fed by poll_impl), not the one sample that closes it
     // (review item D: a source in burst mode swings every sample by tens of mV around a level it holds).
     const int level = sweep_settled(in) ? walk_steady_.tail_mean(in.now, kSweepSettleMs, in.vbus_mv) : walk_steady_.mean(in.vbus_mv);
@@ -1994,10 +2026,11 @@ void Runner::sweep_point(const Input& in, const Step&) {
         else sweep_ask(in, s, sweep_resume_mv_);
         return;
     }
-    if (const int c = ctsweep::plan_cell(sweep_plan_, mv); c >= 0 && sweep_first_ + unsigned(c) < ctsweep::kMaxPoints) {
+    const bool cells = sweep_records(s);
+    if (const int c = ctsweep::plan_cell(sweep_plan_, mv); cells && c >= 0 && sweep_first_ + unsigned(c) < ctsweep::kMaxPoints) {
         sweep_.err[sweep_first_ + unsigned(c)] = int16_t(std::clamp(level - int(mv), -32767, 32767));
         sweep_n_ = uint16_t(std::max<unsigned>(sweep_n_, unsigned(c) + 1u));
-    } else if (c < 0) {
+    } else if (c < 0 || !cells) {
         ctsweep::Summary pt;
         pt.points = 1;
         pt.min_err = pt.max_err = pt.worst_err = int16_t(std::clamp(level - int(mv), -32767, 32767));
@@ -2015,7 +2048,7 @@ void Runner::sweep_point(const Input& in, const Step&) {
         const int lv = std::clamp(sweep_scan_.to_mv(), 0, 65535), at = sweep_scan_.req_mv();
         if (!d.dip_mv || lv - at < int(d.dip_mv) - int(d.dip_at_mv)) { d.dip_mv = uint16_t(lv); d.dip_at_mv = uint16_t(at); }
     }
-    if (!sweep_scan_.found() && ctsweep::plan_cell(sweep_plan_, mv) < 0) {
+    if (!sweep_scan_.found() && (!cells || ctsweep::plan_cell(sweep_plan_, mv) < 0)) {
         const int err = std::clamp(level - int(mv), -32767, 32767);
         const uint16_t ae = uint16_t(err < 0 ? -err : err);
         if (ae > sweep_off_.track_err_mv) sweep_off_.track_err_mv = ae;
@@ -2027,7 +2060,7 @@ void Runner::sweep_point(const Input& in, const Step&) {
     if (!sweep_refined_ && sweep_scan_.found()) {
         sweep_refined_ = true;
         sweep_resume_mv_ = uint16_t(next);
-        sweep_ref_.begin(pps ? ctsweep::Kind::Pps : is_scp_sweep(s) ? ctsweep::Kind::Scp : ctsweep::Kind::Avs, sweep_scan_.kind(), sweep_scan_.req_mv() - sweep_scan_.step_mv(),
+        sweep_ref_.begin(sweep_kind(s), sweep_scan_.kind(), sweep_scan_.req_mv() - sweep_scan_.step_mv(),
                          sweep_scan_.from_mv(), sweep_scan_.req_mv(), sweep_scan_.to_mv());
         if (!sweep_ref_.done()) { sweep_refining_ = true; sweep_ask(in, s, sweep_ref_.next()); return; }
     }
@@ -2077,12 +2110,12 @@ void Runner::sweep_close(Step& s) {
             sum.track_err_mv = std::max(sum.track_err_mv, sweep_off_.track_err_mv);
         }
     }
-    sweep_used_ = std::max(sweep_used_, uint16_t(std::min<unsigned>(sweep_first_ + n, ctsweep::kMaxPoints)));
-    for (auto& r : std::span(sweep_.rows.data(), n_sweep_rows_))
+    if (sweep_records(s)) sweep_used_ = std::max(sweep_used_, uint16_t(std::min<unsigned>(sweep_first_ + n, ctsweep::kMaxPoints)));
+    for (auto& r : std::span(sweep_.rows.data(), sweep_records(s) ? n_sweep_rows_ : 0))
         if (r.alg == uint8_t(s.algorithm) && r.pos == s.pos && (r.lo_mv < ctsweep::kSplitMv) == (sweep_lo_ < ctsweep::kSplitMv)) {
             r.n = uint16_t(n); r.lo_mv = sweep_lo_; r.hi_mv = sweep_hi_; r.sum = sum; return;   // a re-run of the same part
         }
-    if (n_sweep_rows_ < sweep_.rows.size()) {
+    if (sweep_records(s) && n_sweep_rows_ < sweep_.rows.size()) {
         auto& r = sweep_.rows[n_sweep_rows_++];
         r.pos = s.pos; r.alg = uint8_t(s.algorithm); r.lo_mv = sweep_lo_; r.hi_mv = sweep_hi_;
         r.first = sweep_first_; r.n = uint16_t(n); r.sum = sum;
@@ -2911,7 +2944,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 [[gnu::noinline]] void Runner::record_skip(Step& s, Reason r, int detail) {
     s.verdict = Verdict::Skip;
     s.reason = r;
-    if (detail >= 0 && !is_scp_sweep(s)) s.detail = static_cast<uint8_t>(detail);   // the SCP sweep keeps its marker (no other key)
+    if (detail >= 0 && !is_fc_sweep(s)) s.detail = static_cast<uint8_t>(detail);   // a legacy sweep keeps its marker (no other key)
     env_.record(s);
 }
 

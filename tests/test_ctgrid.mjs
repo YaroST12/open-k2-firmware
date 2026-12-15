@@ -644,6 +644,15 @@ test("the SCP sweep is a mark on the SCP label: no cell, the label's tone, the l
   assert.match(html, /class="k-rg-label">SCP<span class="k-rg-s k-mk-fail">\+Sweep<\/span><\/div>/);
 });
 
+test("the QC3 deep sweep (Deep, part C) is data only: no chip, no mark, the level chips unchanged", () => {
+  const s = [S("qc3", 5000, "pass"), S("qc3", 9000, "pass"), S("qc3", 12000, "pass"), S("qc3", 9000, "pass"),
+    S("qc3", 3600, "fail", { sweep: true, detail: 0, pdo: 12000 * 65536 + 3600 }), S("qc3", 5000, "pass")];
+  const g = CtGrid.layout(s, { fold: false });
+  const q = g.find((l) => l.label === "QC3");
+  assert.equal(fmt([q])[0], "QC3: 5V:pass 9V:pass 12V:pass");
+  assert.equal(q.mark, undefined);
+});
+
 test("SCP and UFCS chips read the level's claimed watts", () => {
   const s = [S("scp", 5000, "pass"), S("scp", 10000, "pass", { ma: 2250 })];
   assert.deepEqual(lines(s, { fold: false }), ["SCP: 5V:pass 10V/22.5W:pass"]);

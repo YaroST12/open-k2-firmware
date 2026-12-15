@@ -1028,6 +1028,19 @@ static void test_the_scp_sweep_is_a_mark_on_the_scp_label() {
         }
     }
 }
+// The QC3 deep sweep (Deep, part C): data only, no chip and no label mark yet; the level chips are the fixed rows alone.
+static void test_the_qc3_sweep_has_no_chip() {
+    std::vector<ct::Step> s;
+    for (unsigned mv : {5000u, 9000u, 12000u, 9000u}) s.push_back(step(A::Qc3, mv, V::Pass));
+    ct::Step w = step(A::Qc3, 3600, V::Fail, 0, 12000u << 16 | 3600u);
+    w.detail = ct::kDetailSweep;
+    s.push_back(w);
+    s.push_back(step(A::Qc3, 5000, V::Pass));
+    rl::Layout l; rl::build(l, s);
+    const size_t r = row_of(l, "QC3");
+    CHECK_STR(chips(l, r).c_str(), "5V 9V 12V");
+    CHECK_EQ(l.rows[r].label_sweep, false);
+}
 static void test_a_legacy_chip_with_a_pass_and_a_fail_is_amber() {
     std::vector<ct::Step> s;
     for (unsigned mv : {5000u, 9000u, 12000u, 9000u, 5000u}) s.push_back(step(A::Qc3, mv, V::Pass));
@@ -2598,6 +2611,7 @@ int main() {
     test_a_range_with_nothing_passed_stays_red_and_all_skipped_grey();
     test_a_legacy_chip_with_a_pass_and_a_fail_is_amber();
     test_the_scp_sweep_is_a_mark_on_the_scp_label();
+    test_the_qc3_sweep_has_no_chip();
     test_reach_says_what_the_source_delivered();
     test_reach_footer_says_needs_load_not_not_run();
     test_range_footer_counts_follow_the_reach();
