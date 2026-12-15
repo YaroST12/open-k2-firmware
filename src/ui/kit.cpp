@@ -40,7 +40,8 @@ void text_cell(const Surface &s, const Font &f, int16_t x, int16_t y, unsigned c
     char buf[kFitBuf];
     const int px = static_cast<int>(chars * static_cast<unsigned>(f.adv));
     const std::string_view t = data ? fit_data(f, text, px, buf K2_TRUNC_ARG) : fit_text(f, text, px, buf K2_TRUNC_ARG);
-    const size_t pad = chars > t.size() ? chars - t.size() : 0;
+    const size_t cells = static_cast<size_t>(text_cells(t));   // cells, not bytes: a "Δ" is two bytes and one cell
+    const size_t pad = chars > cells ? chars - cells : 0;
     if (align == CellAlign::RightEdge) {   // blank ground, then the text from its own origin (the landscape map stretches origins)
         const int16_t bw = static_cast<int16_t>(pad * f.adv);
         if (bw) gfx_fill(s, x, y, bw, f.height, kBg);
