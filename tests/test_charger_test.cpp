@@ -9427,6 +9427,81 @@ static void test_qc3_sweep_is_a_deep_check() {
         if (!sw.empty()) CHECK_EQ(sw[0].pdo & 0xFFFFu, 5000u);
     }
 }
+// The requests a sweep row makes while it runs, in order (PD: the Request's mV; legacy: the request_fc mV). A tick in which the
+// row changes is left out, so a row's first or closing request never counts as a sweep move.
+static std::vector<int> sweep_requests(Fake& f, ct::Runner& r, bool pd) {
+    std::vector<int> out;
+    size_t seen = pd ? f.choices.size() : f.fc_mvs.size(), row = SIZE_MAX;
+    for (unsigned t = 0; t < 900000 && r.state() != ct::State::Done; t += f.step_ms) {
+        const size_t at = r.index();
+        if (at != row && !out.empty() && out.back() != -1) out.push_back(-1);   // a new row: no move across rows
+        row = at;
+        const bool sw = at < r.steps().size() && ct::is_sweep(r.steps()[at]);
+        f.tick(r, f.step_ms);
+        const size_t n = pd ? f.choices.size() : f.fc_mvs.size();
+        for (; seen < n; ++seen) if (sw && r.index() == at) out.push_back(pd ? int(f.choices[seen].mv) : f.fc_mvs[seen]);
+    }
+    return out;
+}
+static unsigned downward_moves(const std::vector<int>& v) {
+    unsigned n = 0;
+    for (size_t i = 1; i < v.size(); ++i) n += v[i] >= 0 && v[i - 1] >= 0 && v[i] < v[i - 1];
+    return n;
+}
+// Every Deep sweep goes up only (user 2026-12-15): PPS, AVS, SCP, QC3, UFCS step up at the run's depth. The one move down is the
+// Refiner's re-check of the last good point when a fold is found; the fold is still found on the upward pass.
+static void test_deep_sweeps_go_up_only() {
+    {   // PPS, FH22 fold at 20 V on APDO 7, the 200 mV default
+        Fake f; f.pd_offset_mv = -150; f.pd_fold_from_mv = 20000; f.pd_fold_to_mv = 19420;
+        ct::Runner r(f);
+        ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true; o.sweep_depth = ctsweep::Depth::Step200;
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        const auto v = sweep_requests(f, r, true);
+        CHECK_EQ(r.state(), ct::State::Done);
+        CHECK_EQ(v.size() > 80, true);   // both APDOs at 200 mV plus the fold's refine points
+        CHECK_EQ(downward_moves(v), 1u);   // the Refiner's re-check, once
+        const auto* rw7 = r.sweep_view().find(uint8_t(A::Pps), 7, false);
+        CHECK_EQ(rw7 != nullptr, true);
+        if (rw7) CHECK_EQ(rw7->sum.fold_mv != 0, true);
+        std::printf("[up-only] pps %zu requests, %u down:", v.size(), downward_moves(v));
+        for (size_t i = 1; i < v.size(); ++i) if (v[i] >= 0 && v[i] < v[i - 1]) std::printf(" %d->%d (next %d %d)", v[i - 1], v[i], i + 1 < v.size() ? v[i + 1] : 0, i + 2 < v.size() ? v[i + 2] : 0);
+        std::printf("\n");
+    }
+    {   // AVS, no fold
+        Fake f; f.caps.num_pdos = 7;
+        for (unsigned n = 0; n < 5; ++n) f.caps.pdos[n] = pd::decode_pdo(((5000 + 4000 * n) / 50 << 10) | 325);
+        f.caps.pdos[6] = pd::decode_pdo(0xE004B145);   // SPR AVS 9-20 V
+        ct::Runner r(f);
+        ct::Options o{.selected = ct::bit(A::SprAvs)}; o.avs_sweep = true; o.sweep_depth = ctsweep::Depth::Step200;
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        const auto v = sweep_requests(f, r, true);
+        CHECK_EQ(v.size() > 20, true);
+        CHECK_EQ(downward_moves(v), 0u);
+    }
+    {   // SCP
+        Fake f; f.caps = {}; const auto caps = scp_caps_of(5000, 12000, 300, 3000); f.serve_caps = &caps; f.scp_floor_mv = 5000;
+        ct::Runner r(f);
+        auto o = ct::with_level(with_units(ct::bit(A::Scp), {ct::Unit::Scp}), ct::Level::Deep); o.sweep_depth = ctsweep::Depth::Step200;
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        const auto v = sweep_requests(f, r, false);
+        CHECK_EQ(v.size() > 20, true);
+        CHECK_EQ(downward_moves(v), 0u);
+    }
+    {   // QC3
+        Fake f; f.caps = {}; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, ct::with_level(with_units(ct::bit(A::Qc3), {ct::Unit::Qc3}), ct::Level::Deep), f.in, true), ct::Reason::None);
+        const auto v = sweep_requests(f, r, false);
+        if (ct::kQc3Sweep) { CHECK_EQ(v.size() > 20, true); CHECK_EQ(downward_moves(v), 0u); }
+    }
+    {   // UFCS
+        Fake f; f.caps = {};
+        const auto caps = ufcs_caps_of({ufcs_mode(1, 3400, 11000, 1000, 4000), ufcs_mode(2, 5000, 20000, 1000, 3000)}); f.serve_caps = &caps;
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, ct::with_level(with_units(ct::bit(A::Ufcs), {ct::Unit::Ufcs}), ct::Level::Deep), f.in, true), ct::Reason::None);
+        const auto v = sweep_requests(f, r, false);
+        if (ct::kUfcsSweep) { CHECK_EQ(v.size() > 20, true); CHECK_EQ(downward_moves(v), 0u); }
+    }
+}
 // The QC3 sweep's top is the highest QC2 level that passed in the same run (user 2026-12-15); without QC2 it is kQc3SweepTopMv.
 static void test_qc3_sweep_tops_at_the_qc2_pass() {
     Fake f; f.caps = {}; f.qc2_refuse_above = 9000;
@@ -9444,6 +9519,7 @@ static void test_qc3_sweep_tops_at_the_qc2_pass() {
     CHECK_EQ(pts.empty(), false);
     if (!pts.empty()) CHECK_EQ(pts.back(), 9000);
     for (const int mv : pts) CHECK_COND(mv <= 9000);
+    card_steps_keep(r);   // the card's steps blob keeps the narrowed range (3.6-9 V)
 }
 static void test_ufcs_sweep_follows_the_highest_mode() {
     Fake f; f.caps = {};
@@ -10663,6 +10739,7 @@ int main() {
     test_switching_tail_is_not_repeated_after_a_reboot();
     test_qc3_sweep_is_a_deep_check();
     test_qc3_sweep_tops_at_the_qc2_pass();
+    test_deep_sweeps_go_up_only();
     test_deep_legacy_sweeps_add_one_row_each();
     test_worst_deep_plan_drops_on_purpose();
     test_ufcs_sweep_follows_the_highest_mode();

@@ -707,12 +707,12 @@ struct PlanCtx {
 // A legacy deep sweep row (QC3, UFCS; part C, Deep only): from lo up to min(top, cap) in the unit's own session, its range in Step::pdo
 // (scp_sweep_word), the points by its kind's plan, asking `ma` (no load). An empty range is a skip with the limit's reason; lo = 0 a
 // placeholder (the adapter's limits not read yet: the unit's replan fills it in, or it skips at its turn).
-// The QC3 sweep's top (user 2026-12-15): the highest QC2 level that passed earlier in the same run (Class B's 20 V too), capped at the
+// The QC3 sweep's top (user 2026-12-15): the highest QC2 (Class A) level that passed earlier in the same run, capped at the
 // monitor; kQc3SweepTopMv, planned, stays when QC2 did not run or passed nothing.
 [[gnu::noinline]] unsigned qc3_top_from(std::span<const Step> done) {
     unsigned top = 0;
     for (const auto& x : done)
-        if (unit_of(x) == Unit::Qc2 && x.verdict == Verdict::Pass) top = std::max<unsigned>(top, x.mv);
+        if (x.algorithm == Algorithm::Qc2 && x.verdict == Verdict::Pass) top = std::max<unsigned>(top, x.mv);
     return top;
 }
 [[gnu::noinline]] void plan_fc_sweep(PlanCtx& ctx, Step s, unsigned lo, unsigned top, unsigned cap, unsigned ma) {

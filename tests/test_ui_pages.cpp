@@ -2174,6 +2174,32 @@ static CtSettingsPage &open_ct_settings(Ui &ui, uint32_t t) {
     return *ui.ct_settings_page();
 }
 
+
+// K2_DUMP=dir: CT SETUP with the cursor on each row, and the Test level editor at its top value (tools/panel2png.py).
+static void test_ct_settings_dump() {
+    const char *dir = std::getenv("K2_DUMP");
+    if (!dir) return;
+    Ui &ui = fresh_ui();
+    g_stub.prefs = {};
+    open_ct_settings(ui, kT0);
+    auto shot = [&](const char *name, uint32_t t) {
+        for (uint32_t k = 0; k < 15; k++) ui.tick(t + k);
+        char p[256]; std::snprintf(p, sizeof p, "%s/k2_%s.panel", dir, name);
+        if (FILE *f = std::fopen(p, "wb")) { std::fwrite(g_panel, 2, 240 * 240, f); std::fclose(f); }
+    };
+    char nm[32];
+    for (int i = 0; i < 6; i++) {
+        std::snprintf(nm, sizeof nm, "ct_set_row%d", i);
+        shot(nm, kT0 + 100 + i * 20);
+        press(ui, Button::Plus, ButtonEvent::Short, kT0 + 110 + i * 20);
+    }
+    for (int i = 0; i < 6; i++) press(ui, Button::Minus, ButtonEvent::Short, kT0 + 300 + i * 10);
+    press(ui, Button::Ok, ButtonEvent::Short, kT0 + 400);
+    for (int i = 0; i < 4; i++) press(ui, Button::Plus, ButtonEvent::Short, kT0 + 410 + i * 10);
+    shot("ct_set_level_top", kT0 + 500);
+    press(ui, Button::Back, ButtonEvent::Short, kT0 + 520);
+    press(ui, Button::Back, ButtonEvent::Short, kT0 + 530);
+}
 static void test_ct_settings_from_k2() {
     Ui &ui = fresh_ui();
     g_stub.prefs = {};
@@ -4208,6 +4234,7 @@ int main() {
     test_log_place();
     test_k2_place();
     test_ct_settings_from_k2();
+    test_ct_settings_dump();
     test_ct_settings_test_level();
     test_ct_settings_sweep_step();
     test_ct_settings_units();
