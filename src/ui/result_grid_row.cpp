@@ -48,6 +48,7 @@ void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::Re
     }
     result_layout::RowTokens rt;
     result_layout::row_tokens(args.layout, r_idx, args.steps, args.sweep_view, rt);
+    result_layout::apply_spec_sweep(rt, args.spec);
     if (label_mark_pending && rt.label_sweep) out.label_mark = tone_verdict(rt.label_tone);   // the SCP sweep: the label's "S" in its tone
     // A line of one kind's chips: the kind word is the line's label (the kit badge), not a prefix of every cell.
     uint8_t line_kind = 0;

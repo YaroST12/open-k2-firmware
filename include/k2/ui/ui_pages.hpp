@@ -397,15 +397,17 @@ public:
     bool scp_sweep_on() const { return options_.scp_sweep; }
     void set_scp_sweep(bool on) { options_.scp_sweep = on; }
     charger_test::Level level() const { return options_.level; }
-    // Settings > Sweep step: the deep sweeps' step. The draft keeps it (no other row changes it); the sweep rows' point counts follow it.
-    ctsweep::Depth sweep_depth() const { return options_.sweep_depth; }
-    void set_sweep_depth(ctsweep::Depth d) { options_.sweep_depth = d; invalidate_confirmation(); }
-    void set_level(charger_test::Level l, bool remote = false);   // with_level: the level and both deep sweeps; a START armed on the old plan is disarmed
+    void set_level(charger_test::Level l, bool remote = false, bool spec = false);   // with_level: the level and both deep sweeps; spec: Deep + Spec
+    bool chain_wanted() const { return chain_want_; }   // the draft is Deep + Spec
     // Settings > Huawei/Samsung tests changed (or first read): the draft drops FCP, SCP and AFC, or takes them back when it was the default.
     void sync_legacy();
     // The options a plan is made from: the draft, plus the hidden units an explicit unit list names (remote runs still reach them).
     charger_test::Options plan_options() const;
-    charger_test::Options journal_options() const { auto o = options_; o.selected |= run_extra_; return o; }   // the header names what the run was planned with
+    charger_test::Options journal_options() const {
+        auto o = options_; o.selected |= run_extra_;
+        if (run_chain_ == kChainYes) o.pps_sweep = o.avs_sweep = false;   // Deep + Spec planned no PD sweep
+        return o;
+    }   // the header names what the run was planned with
     // The SVOOC ceiling stage (opt-in, Cmd::ChargerSvoocCap): Off, On (the far-sink check stays) or UsbA (waived: a legacy A port).
     svooc_ceiling::Mode svooc_cap() const { return options_.svooc_cap; }
     void set_svooc_cap(svooc_ceiling::Mode m) { options_.svooc_cap = m; }
@@ -525,6 +527,7 @@ private:
     void closing(charger_test::Reason) override;   // the run ends for good: the journal is closed before the rows are skipped
     void note_transition(const charger_test::Step&);   // transition capture: trigger + keep on a failed step
     void phase(charger_test::Phase, size_t) override;
+    void sync_deep();
     void attempt(size_t, uint8_t) override;
     void resume_run(uint32_t now);
     // A resume on a K2 that is not self-supplied has no Rd on the line: a USB-C source never turns VBUS on, so the gate below
@@ -572,11 +575,16 @@ private:
     // The draft starts at Medium (no deep sweeps); boot applies the stored Settings > Test level (Ui::charger_test_set_level),
     // Review's Level row and the remote (Cmd 0x5B) change it, and Deep turns both deep sweeps on (with_level). The Tests list
     // lines and the remote knob (charger-sweep, Cmd 0x0F) still toggle each sweep on its own after that.
-    // The depth starts at 200 mV (the Options struct keeps Step100 = 0, what a journal without the field ran); boot applies the stored one.
-    charger_test::Options options_ = [] { charger_test::Options o; o.sweep_depth = ctsweep::Depth::Step200; return o; }();
+    charger_test::Options options_;
     uint32_t run_extra_ K2_BSS_INIT(0);          // hidden-unit algorithm bits the run in flight was planned with (not in the draft; the journal header keeps them)
     bool legacy_hidden_seen_ K2_BSS_INIT(false);   // what sync_legacy() last applied to the draft (the draft starts as shown)
     bool remote_level_ K2_BSS_INIT(false);         // remote Cmd::ChargerLevel override: serves one run, then restores uiprefs::stored().ct_level
+    bool chain_want_ K2_BSS_INIT(false);           // the draft level is Deep + Spec (set_level)
+    // Latched at START: kChainYes hands the charger to PD Spec when the run completes (journaled); kChainAsked = Deep + Spec picked
+    // on a K2 that cannot chain (self-powered, a cable PD Spec cannot present): the run says "skipped" at its end, never silently.
+    static constexpr uint8_t kChainYes = 1, kChainAsked = 2;
+    uint8_t run_chain_ K2_BSS_INIT(0);
+    bool chain_ready() const;                      // Deep + Spec can run here: the K2 is host-powered and PD Spec can present the cable
     charger_test::Summary summary_;
     // The Tests list's preset counts (planned_tests at the chosen depth), kept until the depth, the source list or the cable changes.
     std::array<uint8_t, 4> preset_n_ K2_BSS_ZERO;
@@ -782,7 +790,7 @@ private:
     [[gnu::noinline]] bool paint_window(int32_t vbus, PaintSlice &bg, bool &out);
     [[gnu::noinline]] void paint_chip(PaintSlice &bg);
     uint8_t chip_text(StrBufBase &out);    // the step under test as the unit row named it, or the stage (handshake, interlude); its kit::OfferKind
-    void unit_row(int index, kit::ResultRowSpec &);   // Running's cells: the unit's lines, a walk's six levels
+    void unit_row(int index, kit::ResultRowSpec &);   // Running's cells: the unit's lines
     void list_row(int, bool, kit::RowSpec&);   // row_fn's body (fills the page's shared text buffers, consumed at once)
     void grid_row(int, kit::ResultRowSpec&);
     // Build the grid's layout and lines into layout_ / lines_. Results: once per entry of the stage, from the stored run and
@@ -822,6 +830,7 @@ private:
     bool hero_stale_ = true;               // Running: that reading predates the step, phase or level on screen
     bool hero_fine_ = false;               // Running: ... and is shown to the mV (a walk or sweep row)
     uint32_t level_ms_ = 0;                // Running: when that step, phase or level came on screen
+    uint16_t sweep_set_ = 0;               // Running: the sweep point the window line last latched on (a new point latches at once)
     CableIdentityList::Row row_;           // the Cable list's row being painted (RowSpec points into it)
     StrBuf<40> row_text_;                  // shared row-text buffers: row specs are consumed at once (docs/ui/UI_DESIGN.md)
     StrBuf<16> row_tail_;
@@ -833,11 +842,10 @@ private:
     GridRowBuf grid_buf_{};                // the verdict grid's cells: volts, current, and unit label
     uint8_t bar_key_ = 0;                  // the top bar drawn for this stage + 1 (0 = not drawn)
     bool laid_ = false;                   // the stage's static part is on screen
-    // Running's ladder (kit::Ladder) and what chose its scale: the row it zooms on, and a walk's measured base it was checked against.
+    // Running's ladder (kit::Ladder) and what chose its scale: the row it zooms on.
     kit::Ladder ladder_;
     int16_t rule_from_ = -1;   // Running's column rule to paint again from this row (a toast's erase), -1 = intact
     uint32_t lad_key_ = 0;
-    int32_t lad_base_ = -1;
     uint32_t window_ms_ = 0;               // when the window line last repainted in flight
     bool window_due_ = true;               // latch it again on the next tick whatever the clock (a new step, a new phase)
     bool window_paint_ = true;             // paint the latched line (a relaid stage, a refused paint)
@@ -845,8 +853,7 @@ private:
     uint8_t run_state_ = 0xFF;             // the runner state the window line was last due for
     const char *hs_ = nullptr;             // Running: the handshake the unit row names (announce), until the window is over
     int unit_line_ = 0;                    // Running: the grid line of the unit under test
-    uint8_t unit_first_ = 0, unit_n_ = 0;  // Running: the unit's lines in the cells grid (a walk: kWalkRows rows of its own)
-    bool walk_cells_ = false;
+    uint8_t unit_first_ = 0, unit_n_ = 0;  // Running: the unit's lines in the cells grid
 };
 
 // The Home protocol row's source: the one derive_proto call site. Home paints from it on every live frame, and the
@@ -1406,16 +1413,12 @@ private:
 };
 
 // Charger test settings (K2 page > Charger test, and the charger test's Tests > Settings; one page, Back returns to the opener):
-// Test level and Sweep step (kit value editors), Huawei/Samsung and Wake port (OK toggles), four one-line rows over the kit help
-// window (kit::paint_help) that explains the focused row's shown value. CT settings lab (user 2026-12-05).
+// Test level (kit value editor: Light, Medium, Deep, Deep + Spec), Huawei/Samsung and Wake port (OK toggles), three one-line rows
+// over the kit help window (kit::paint_help) that explains the focused row's shown value. CT settings lab (user 2026-12-05).
 class CtSettingsPage final : public PageBase {
 public:
-    // SpecAfter ("Then PD Spec") only with PD Spec built in; it acts only while Test level is Deep (else dim, "Deep only").
-#if K2_PDSPEC
-    enum class Row : uint8_t { Level, Sweep, SpecAfter, Units, Wake, Count };
-#else
-    enum class Row : uint8_t { Level, Sweep, Units, Wake, Count };
-#endif
+    // Then PD Spec left for Test level Deep + Spec (user 2026-12-15).
+    enum class Row : uint8_t { Level, Units, Wake, Count };
     static constexpr int kRows = static_cast<int>(Row::Count);
     explicit CtSettingsPage(UiContext &c) : PageBase(c, Page::Count, rail::kCtSetup, Icon::Bolt) {}
     void enter() override;
@@ -1434,16 +1437,14 @@ public:
 private:
     static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
     Row row() const { return static_cast<Row>(sel_); }
-    bool deep() const;                    // the shown Test level is Deep (Then PD Spec acts only then)
     int value_index() const;              // the shown value's place in the row's -/+ order
     int value_count() const;
     void step(int dir);                   // one -/+ step, applied at once (RAM only)
     void commit();                        // closes the editor; one flash write when the value changed
-    void sync_stored();                   // re-reads the stored level and sweep step after a remote write
+    void sync_stored();                   // re-reads the stored level after a remote write
     int sel_ = 0;
     bool editing_ = false;
-    uint8_t level_ = 0;                   // Test level: the stored default (uiprefs::Prefs::ct_level)
-    uint8_t depth_ = 1;                   // Sweep step: the stored one (uiprefs::Prefs::sweep_depth)
+    uint8_t level_ = 0;                   // Test level as picked: the stored default (uiprefs::level_pick)
     uint8_t epoch_ = 0;                   // settings::remote_epoch when those were read
     uint32_t help_sig_[kit::kHelpSlots] = {};   // the help window's slots on screen (0: paint it)
     void forget_help() { for (uint32_t &s : help_sig_) s = 0; }

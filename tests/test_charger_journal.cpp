@@ -89,6 +89,7 @@ static ct::Evidence evidence() {
     e.raw_header = 0x7181; e.wire_rev = 2; e.flags = 0x23; e.num_pdos = 7; e.rebalanced = 3;   // the re-plan count survives a comeback
     e.reported = {}; e.reported.valid = true; e.reported.rev_major = 3; e.reported.rev_minor = 1;
     e.reported.ver_major = 1; e.reported.ver_minor = 2;
+    e.plan_dropped = 9;   // rows the plan wanted past kMaxSteps: header byte 29 bits 1..7
     return e;
 }
 static const ct::Options kOpt{.selected = ct::kAllAlgorithms};   // every unit takes part: the replay's unit order is the default one
@@ -211,6 +212,7 @@ static void test_roundtrip() {
     CHECK_EQ(r.options.selected, ct::kAllAlgorithms);
     CHECK_EQ(r.evidence.session, 77u); CHECK_EQ(r.evidence.cable_mv, 50000); CHECK_EQ(r.evidence.flags, 0x23);
     CHECK_EQ(r.evidence.rebalanced, 3u);   // journaled in the header: the count survives the reboot
+    CHECK_EQ(r.evidence.plan_dropped, 9u);
     CHECK_EQ(r.evidence.reported.valid, true); CHECK_EQ(r.evidence.reported.rev_major, 3); CHECK_EQ(r.evidence.reported.ver_minor, 2);
     CHECK_EQ(rows_are(r, steps), true);
     CHECK_EQ(int(r.steps[0].verdict), int(ct::Verdict::Pass)); CHECK_EQ(r.steps[0].measured_mv, 5050);
@@ -539,7 +541,8 @@ static void test_meta_keeps_the_level() {
         CHECK_EQ(int(r.meta.level), int(ct::Level::Medium)); CHECK_EQ(int(r.options.level), int(ct::Level::Medium));
     }
 }
-// The sweep depth rides in bits 5..6; a journal from before them (zero bits) replays as 100 mV, the step it ran.
+// The retired sweep depth rides in bits 5..6: a journal that holds one still replays (its Deep level and sweep flags kept; the run
+// resumes with the fixed pass), and the field reads back for the record.
 static void test_meta_keeps_the_sweep_depth() {
     for (const auto d : {ctsweep::Depth::Step100, ctsweep::Depth::Step200, ctsweep::Depth::Phone, ctsweep::Depth::Step20}) {
         Vol v; cj::Replay r;
@@ -547,7 +550,7 @@ static void test_meta_keeps_the_sweep_depth() {
         arm(v, plan(6));
         CHECK_EQ(int(v.j->meta(m)), 0);
         v.reboot(); v.j->replay(r);
-        CHECK_EQ(int(r.meta.sweep_depth), int(d)); CHECK_EQ(int(r.options.sweep_depth), int(d));
+        CHECK_EQ(int(r.meta.sweep_depth), int(d));
         CHECK_EQ(int(r.meta.level), int(ct::Level::Deep)); CHECK_EQ(r.options.pps_sweep, true);   // its neighbours stay
     }
     std::array<std::uint8_t, 64> buf{};
@@ -563,11 +566,42 @@ static void test_meta_keeps_the_scp_sweep() {
         CHECK_EQ(int(v.j->meta(m)), 0);
         v.reboot(); v.j->replay(r);
         CHECK_EQ(r.meta.scp_sweep, on); CHECK_EQ(r.options.scp_sweep, on);
-        CHECK_EQ(int(r.options.sweep_depth), int(ctsweep::Depth::Step20)); CHECK_EQ(int(r.options.level), int(ct::Level::Deep));
+        CHECK_EQ(int(r.meta.sweep_depth), int(ctsweep::Depth::Step20)); CHECK_EQ(int(r.options.level), int(ct::Level::Deep));
     }
     std::array<std::uint8_t, 64> buf{};
     cj::RunMeta m = meta3(); cj::encode_meta(buf, m);
     CHECK_EQ(buf[4 + 1] >> 7, 0);
+}
+// Deep + Spec rides in p[22] bit 0 (user 2026-12-15): a resumed run keeps its chain; a journal from before it replays with none.
+static void test_meta_keeps_the_spec_chain() {
+    for (const bool on : {false, true}) {
+        Vol v; cj::Replay r;
+        cj::RunMeta m = meta3(); m.level = ct::Level::Deep; m.spec_chain = on;
+        arm(v, plan(6));
+        CHECK_EQ(int(v.j->meta(m)), 0);
+        v.reboot(); v.j->replay(r);
+        CHECK_EQ(r.has_meta, true);
+        CHECK_EQ(r.meta.spec_chain, on); CHECK_EQ(int(r.options.level), int(ct::Level::Deep));
+    }
+    std::array<std::uint8_t, 64> buf{};
+    cj::RunMeta m = meta3(); m.spec_chain = true; cj::encode_meta(buf, m);
+    CHECK_EQ(buf[4 + 22] & 1, 1);   // a journal from before the bit holds 0 there: no chain (the on = false pass above)
+}
+// The Deep-only checks ride the meta record next to the chain bit; a meta from before them reads not-read.
+static void test_meta_keeps_the_deep_checks() {
+    Vol v; cj::Replay r;
+    cj::RunMeta m = meta3(); m.level = ct::Level::Deep; m.spec_chain = true;
+    m.deep.divider = ct::Divider::Apple24; m.deep.switching = ct::Switching::WrongVoltage; m.deep.cable = 0xA5;
+    arm(v, plan(6));
+    CHECK_EQ(int(v.j->meta(m)), 0);
+    v.reboot(); v.j->replay(r);
+    CHECK_EQ(r.meta.spec_chain, true);
+    CHECK_COND(r.meta.deep == m.deep);
+    CHECK_COND(r.evidence.deep == m.deep);   // the Runner's restore takes it with the evidence
+    std::array<std::uint8_t, 64> buf{};
+    cj::RunMeta old = meta3(); old.spec_chain = true; cj::encode_meta(buf, old);
+    CHECK_EQ(int(buf[4 + 22]), 1);           // what a journal before the checks holds: the chain bit alone
+    CHECK_EQ(int(buf[4 + 23]), 0);
 }
 // A meta written without a guard reading (no identity, or a firmware before the byte existed) replays as "not judged".
 static void test_meta_without_a_guard_reads_zero() {
@@ -1328,7 +1362,7 @@ int main() {
     test_polled_arm_stops_at_a_failure_and_a_too_big_plan();
     test_failure_keeps_the_filesystem_error();
     test_roundtrip(); test_capped_step_roundtrip(); test_power_cut_at_every_operation(); test_power_cut_during_begin();
-    test_restart_replaces_the_run(); test_flash_failure_marks_broken(); test_meta_and_attempt_roundtrip(); test_meta_without_a_guard_reads_zero(); test_meta_keeps_the_level(); test_meta_keeps_the_sweep_depth(); test_meta_keeps_the_scp_sweep();
+    test_restart_replaces_the_run(); test_flash_failure_marks_broken(); test_meta_and_attempt_roundtrip(); test_meta_without_a_guard_reads_zero(); test_meta_keeps_the_level(); test_meta_keeps_the_sweep_depth(); test_meta_keeps_the_scp_sweep(); test_meta_keeps_the_spec_chain(); test_meta_keeps_the_deep_checks();
     test_meta_and_attempt_power_cut(); test_an_ended_run_is_not_resumable(); test_finish_cut_at_every_operation();
     test_finish_is_tried_after_a_failed_write(); test_resume_gate();
     test_an_old_journal_with_spec_records_still_restores();

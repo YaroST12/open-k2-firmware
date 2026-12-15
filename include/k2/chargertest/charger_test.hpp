@@ -9,8 +9,10 @@
 #include "k2/chargertest/spec_section.hpp"
 #include "k2/chargertest/svooc_ceiling.hpp"
 #include "k2/core/bss_zero.hpp"
+#include "k2/core/build_config.h"
 #include "k2/core/math_opt.hpp"
 #include "k2/chargertest/sweep.hpp"
+#include "k2/fastcharge/fastcharge_classify.hpp"
 #include "k2/fastcharge/fc_engine.hpp"
 #include "k2/pdspec/prog_judge.hpp"
 #include "k2/pd/caps_ask.hpp"
@@ -44,6 +46,39 @@ constexpr fc::Fail silent_code(Group g) {
 }
 // What the DCP check (fastcharge::dcp_lines) found on D+/D-. The wire value of Evidence::dpdm; Unknown = not checked or not readable.
 enum class Lines : uint8_t { Unknown, Open, Short };
+// The Deep-only checks (ROADMAP "Deep Charger Test and PD Spec: one sweep, two readers", part C): results kept as data (Evidence::deep,
+// the journal's meta record), no Results rows yet. Each has its own build switch, so one can go when flash runs out.
+#ifndef K2_CT_DIVIDER
+#define K2_CT_DIVIDER 1
+#endif
+inline constexpr bool kDividerCheck = K2_CT_DIVIDER != 0;
+// The 5 V D+/D- divider signature: what the pair holds with the K2 alone on the source at 5 V, from the passive classifier
+// (fastcharge::lines()). The K2 drives nothing for it. Unknown = not read; None = read, no divider.
+enum class Divider : uint8_t { Unknown, None, Apple10, Apple21, Apple24, Samsung2A, Short };
+inline constexpr uint8_t kDividerMax = uint8_t(Divider::Short);
+constexpr Divider divider_of(fastcharge::Protocol p) {
+    using P = fastcharge::Protocol;
+    switch (p) {
+        case P::NoQuick: case P::UsbData: return Divider::None;
+        case P::Apple10: return Divider::Apple10;
+        case P::Apple21: return Divider::Apple21;
+        case P::Apple24: return Divider::Apple24;
+        case P::Sam20: return Divider::Samsung2A;
+        case P::Dcp5V: return Divider::Short;
+        default: return Divider::Unknown;   // a handshake, a PD verdict or no window yet: not a divider reading
+    }
+}
+// PD -> legacy -> PD: after a legacy handshake passed on a charger that had listed PD, the next Pd attach (the Pd or PdLow unit, or one
+// extra attach with no rows at the run's end) must bring the list back with a 5 V contract. The skip values say why it did not run.
+#ifndef K2_CT_SWITCHING
+#define K2_CT_SWITCHING 1
+#endif
+inline constexpr bool kSwitchCheck = K2_CT_SWITCHING != 0;
+// NotRun also when the run had no PD or no legacy unit; LegacyBlocked = the charger kept PD up through a legacy attach (BlockedByPd).
+// Resumed = the K2 rebooted inside the run with no switch seen yet (the legacy passes before the reboot no longer count).
+enum class Switching : uint8_t { NotRun, Back, NoPd, WrongVoltage, NoLegacy, NoPdSource, SelfPowered, LegacyBlocked, Resumed };
+inline constexpr uint8_t kSwitchingMax = uint8_t(Switching::Resumed);
+constexpr bool switching_failed(Switching s) { return s == Switching::NoPd || s == Switching::WrongVoltage; }
 static_assert(unsigned(Algorithm::Count) < 32);
 inline constexpr uint32_t kAllAlgorithms = (1u << unsigned(Algorithm::Count)) - 1;
 inline constexpr size_t kMaxSteps = pd::kMaxPdos * 6 + 46;   // 40 + six Class B rows (Qc2ClassB 1, Qc3ClassB 3 since 2026-12-08: 2 spare); the journal's one-block section assert caps this
@@ -116,40 +151,36 @@ enum class Reason : uint8_t {
 };
 // The vendors of the VOOC family and VIVO (OPPO, OnePlus, vivo; tools/vendors.csv). realme has no VID of its own on record.
 constexpr bool bbk_vid(uint16_t v) { return v == 0x22D9 || v == 0x2A70 || v == 0x2D95; }
-// Step.detail of a PPS step-walk row while it is Pending/Running (finish() overwrites it with the result); sits above every
-// engine code and the EPR skip codes so the card and the tools never mistake it for one.
 // Charger-test thoroughness (Options::level, with_level). The values are the wire values: 0 = Medium. 3 was a retired preset:
 // old cards decode it (Retired), nothing selects or plans it, and the value is not reused.
 enum class Level : uint8_t { Medium = 0, Light = 1, Deep = 2, Retired = 3 };
 inline constexpr unsigned kLevelCount = 3;
+// Settings > Test level and remote charger-level as picked (user 2026-12-15): the three run levels, then Deep + Spec: a Deep run that
+// hands the charger to PD Spec (spec_chain). A pick, never a run level: records keep Deep, Level 3 stays the retired preset.
+inline constexpr uint8_t kPickDeepSpec = 3;
+#if K2_PDSPEC
+inline constexpr unsigned kPickCount = 4;
+#else
+inline constexpr unsigned kPickCount = 3;
+#endif
+constexpr Level level_of_pick(uint8_t pick) { return pick == kPickDeepSpec ? Level::Deep : pick < kLevelCount ? Level(pick) : Level::Medium; }
+// Step.detail of a step-walk row (retired 2026-12-15 with the Sweep step setting): an older journal may still hold one; the Runner runs it
+// as a plain level row (begin_step), the card decodes its StepResolution caution.
 inline constexpr uint8_t kDetailStepWalk = 160;
 // Step.detail of a deep-sweep row (ROADMAP "PPS deep sweep"; the AVS sweep reuses the marker on its AVS algorithms).
 // Unlike the walk's marker it SURVIVES finish() (finish keeps it), so a finished run's results strip and the card can
 // still tell the row apart; the verdict's result code rides in Reason alone, as for StepResolution.
 inline constexpr uint8_t kDetailSweep = 161;
-// ROADMAP "PPS coverage" item 2: one step-walk row per PPS / AVS APDO in a Deep run, from the mid level, kStepWalkCount Requests of
-// one quantum (walk_step_mv) each. Every step needs Accept + PS_RDY; the walk is judged by (1) a jump: a single measured move of
-// 2 quanta or more ends it at once (a source that rounds to a coarser quantum shows it), (2) the total: the last level minus the
-// base must be kStepWalkCount quanta +- one quantum, and (3) the trend: the least-squares slope over all kStepWalkCount + 1
-// recorded levels must lie in half a quantum .. one and a half per step. A miss is a CAUTION on a Pass (Reason::StepResolution,
-// detail = the measured move, 0 = steps ignored), never a fail: the levels the walk asked for were granted. A single step is NOT
-// judged for direction or size below the jump: the output creeps up 20-36 mV for ~2 s after each PS_RDY (hardware
-// 2026-11-10, 13.00 -> 13.10 V: one level held 13039..13075), so one +20 mV step reads anywhere from <= 0 to ~+36 mV
-// while the total is right (~95 mV). The slope band (PPS 10..30 mV/step) passes that creep and a slow-but-correct source
-// (+15 +25 +18 +22 +20 reads 20.4), and flags a source that ignores the steps (slope 0) or follows only about half of them.
+// The retired step walk (ROADMAP "PPS coverage" item 2) judged kStepWalkCount Requests of one quantum (walk_step_mv) from an APDO's mid
+// level; a miss was a CAUTION on a Pass (Reason::StepResolution, detail = the measured move, 0 = steps ignored). Old cards keep it.
 inline constexpr unsigned kStepMv = 20, kAvsStepMv = 100, kStepWalkCount = 5;
-// The walk's quantum: PPS Requests move in 20 mV, AVS in 100 mV. The judging scales with it: the total is kStepWalkCount x step
-// +- one step (also the rebase drop), the least-squares slope per step lies in half a step .. one and a half steps.
+// The walk's quantum: PPS Requests move in 20 mV, AVS in 100 mV.
 constexpr unsigned walk_step_mv(Algorithm a) { return a == Algorithm::Pps ? kStepMv : kAvsStepMv; }
-// walk-settle (ROADMAP "The PPS step walk fails a good source: its base level is read before the output settles"): a granted
-// walk level is recorded only once VBUS is steady - at least kWalkSteadySamples samples inside the last kWalkSteadyWindowMs
-// all within kWalkSteadyMv of each other (3 samples within 3 mV at the 100 ms host-test cadence; at the 20 ms UI tick the
-// window holds ~15) - or kWalkSteadyTimeoutMs passed since the level was first seen granted, whichever comes first, so the
-// wait is bounded. The walk's sum rule is unchanged.
+// The sweep point's steady test (WalkSteady, named after the retired walk that introduced it): VBUS samples of the last
+// kWalkSteadyWindowMs, steady when at least kWalkSteadySamples of them lie within kWalkSteadyMv.
 inline constexpr unsigned kWalkSteadySamples = 3;
 inline constexpr int kWalkSteadyMv = 3;
 inline constexpr uint32_t kWalkSteadyWindowMs = 300;
-inline constexpr uint32_t kWalkSteadyTimeoutMs = 2000;
 // A sweep point closes once its VBUS has held steady for kSweepSettleMs after PS_RDY, else kSweepHoldMs after PS_RDY as the ceiling: the window mean of a slow or rippling source, as before.
 inline constexpr uint32_t kSweepSettleMs = 100;
 inline constexpr uint32_t kSweepHoldMs = 500;
@@ -330,8 +361,6 @@ struct Options {
     bool avs_sweep = false;
     // The SCP deep sweep (ROADMAP "SCP deep sweep"): the SCP adapter's listed range, one row; on at Deep like the PD sweeps.
     bool scp_sweep = false;
-    // How finely the deep sweeps step (Settings "Sweep depth", sweep.hpp Depth). Journaled in the meta byte; Step100 = 0 on every wire.
-    ctsweep::Depth sweep_depth = ctsweep::Depth::Step100;
     // The SVOOC ceiling stage (svooc_ceiling.hpp): opt-in like the sweeps, never in a preset. On = after a detected VOOC family
     // the guarded trigger asks the adapter 1.5 / 4 / 6.3 / 10.9 A (a protocol word, no load) and the highest ask it went on
     // under is the result. UsbA (the retired USB-A waiver, kept for the wire) runs as On: the inline latch only keeps certain evidence now.
@@ -397,13 +426,29 @@ constexpr bool is_pd_sweep(const Step& s) {
 }
 // The SCP deep sweep row: its range rides Step::pdo as hi_mv << 16 | lo_mv (0 = a placeholder until the adapter's limits are read).
 constexpr bool is_scp_sweep(const Step& s) { return s.group == Group::Scp && s.detail == kDetailSweep; }
-constexpr bool is_sweep(const Step& s) { return is_pd_sweep(s) || is_scp_sweep(s); }
+// The QC3 and UFCS deep sweeps (Deep only, part C): one row each, its range in Step::pdo as the SCP row's. Kept as rows (the journal) and
+// in the row's verdict and reason (a fold, dips); no record cells and no Results chip or mark yet (Q6 / Q7 open).
+#ifndef K2_CT_QC3_SWEEP
+#define K2_CT_QC3_SWEEP 1
+#endif
+#ifndef K2_CT_UFCS_SWEEP
+#define K2_CT_UFCS_SWEEP 1
+#endif
+inline constexpr bool kQc3Sweep = K2_CT_QC3_SWEEP != 0, kUfcsSweep = K2_CT_UFCS_SWEEP != 0;
+// QC3 from 3.6 V (5 V on a self-powered K2) in 200 mV steps up to the top: a planner parameter, 12 V (Class A) until Q5 picks it.
+inline constexpr unsigned kQc3SweepLoMv = 3600, kQc3SweepTopMv = 12000;
+constexpr bool is_qc3_sweep(const Step& s) { return s.group == Group::Qc3 && s.detail == kDetailSweep; }
+constexpr bool is_ufcs_sweep(const Step& s) { return s.group == Group::Ufcs && s.detail == kDetailSweep; }
+constexpr bool is_fc_sweep(const Step& s) { return is_scp_sweep(s) || is_qc3_sweep(s) || is_ufcs_sweep(s); }
+constexpr bool is_sweep(const Step& s) { return is_pd_sweep(s) || is_fc_sweep(s); }
+constexpr bool sweep_records(const Step& s) { return !is_qc3_sweep(s) && !is_ufcs_sweep(s); }   // the row keeps record cells and a table row
+ctsweep::Kind sweep_kind(const Step& s);
 constexpr uint32_t scp_sweep_word(unsigned lo_mv, unsigned hi_mv) { return uint32_t(hi_mv) << 16 | uint32_t(lo_mv & 0xFFFFu); }
 // A sweep row's advertised span (mV): the APDO's min..max, or the SCP row's own range. {0, 0} = an SCP placeholder.
 struct SweepSpan { unsigned lo = 0, hi = 0; };
 SweepSpan sweep_span(const Step& s);
 // The SCP sweep's points at depth d before the adapter's limits are read: 4.5 V up to the fixed rows' 11 V, capped (Tests list, estimate).
-unsigned scp_sweep_points(ctsweep::Depth d, unsigned cap_mv);
+unsigned scp_sweep_points(unsigned cap_mv);
 // The Xiaomi unit (SVID 0x2717): one chain row, planned last of the Pd unit, that waits for the sink's auth chain and diffs the list
 // re-announced after it against the list before it (mi_unlock::diff); each raised or new PDO then gets a mode row right behind it,
 // asking that PDO at its new level (mi_unlock::test_point) like any PD row. Both ride Step::hunt (journal bit 4, Step stays 20 B).
@@ -420,13 +465,13 @@ PassBand step_band(std::span<const Step> steps, size_t index);
 // Which part of its APDO a sweep row covers: below ctsweep::kSplitMv (the PdLow row) or from it up. The row's mv is its first
 // setpoint until it closes and the setpoint of its peak after; both stay on the row's side of the split.
 constexpr bool sweep_low(const Step& s) {   // an SCP sweep is one row keyed by its range's lo (its mv ends at the peak's setpoint)
-    const unsigned mv = is_scp_sweep(s) ? (s.pdo & 0xFFFFu) : s.mv;
+    const unsigned mv = is_fc_sweep(s) ? (s.pdo & 0xFFFFu) : s.mv;
     return mv && mv < ctsweep::kSplitMv;
 }
 // The setpoints a sweep row walks: its part of the APDO's point range, capped at cap_mv (monitor ceiling, cable limit).
 ctsweep::PointRange sweep_range(const Step& s, unsigned cap_mv);
 // The row's point sequence at a depth (the phone windows need the source's list for their APDO choice).
-ctsweep::Plan sweep_plan(const Step& s, unsigned cap_mv, ctsweep::Depth d, const pd::SourceCaps& caps);
+ctsweep::Plan sweep_plan(const Step& s, unsigned cap_mv);
 // The preview's time per measured sweep point (Request, PS_RDY, settle, window).
 inline constexpr uint32_t kSweepPointMs = 200;
 // The UFCS mode a step samples, kept in `Step::pdo` (no UFCS row has a PDO): the planner writes it once the charger's
@@ -498,6 +543,7 @@ struct Input {
     // start check, svooc_trig::lines_free()). False for 500 ms after a legacy session's release (the engine's 0 V discharge).
     bool lines_free = true;
     Lines lines = Lines::Unknown;   // fastcharge::dcp_lines(): the verdict of the once-per-attach DCP check (kept until VBUS drops)
+    Divider divider = Divider::Unknown;   // divider_of(fastcharge::lines()): the pair as the passive classifier reads it now
 };
 // The runner waits for the source probe at most this long, so a charger that ignores it costs the run under 1 s.
 inline constexpr uint32_t kProbeMaxMs = 1000;
@@ -546,12 +592,19 @@ enum SeenFlag : uint8_t { SeenOppoSvid = 1 };
 enum TimingFlag : uint8_t { PsRdyOutOfBand = 1, PsRdyInferred = 2, PsRdyLate = 4 };
 inline constexpr uint32_t kPsRdyMaxSprMs = 550, kPsRdyMaxEprMs = 1020;
 constexpr bool ps_rdy_late(uint32_t accept_to_ps_rdy_ms, bool epr) { return accept_to_ps_rdy_ms > (epr ? kPsRdyMaxEprMs : kPsRdyMaxSprMs); }
+struct DeepChecks {
+    Divider divider = Divider::Unknown;
+    Switching switching = Switching::NotRun;
+    uint8_t cable = 0;       // reserved: the cable identity reads
+    constexpr bool operator==(const DeepChecks&) const = default;
+};
 struct Evidence {
     uint32_t selected = 0, session = 0;
     uint16_t monitor_mv = 0, cable_mv = 20000, cable_ma = 3000, raw_header = 0;
     uint16_t scp_ma = 0;   // the SCP current limit the adapter reported (0 = not read); a card keeps it in 50 mA units
     uint8_t wire_rev = 0, flags = 0, num_pdos = 0, seen = 0;
     uint8_t timing = 0;       // TimingFlag bits seen on any PD row of this run (not journaled, not on the card)
+    uint8_t plan_dropped = 0; // rows the plan wanted past kMaxSteps (Runner::add's drop order); journaled, on the card's steps blob
     uint8_t ps_rdy_max = 0;   // the worst Accept -> PS_RDY time of the run in 20 ms units, saturating at 255; 0 = none measured
     uint8_t rebalanced = 0;   // how often the source re-announced its list mid-run and the PD rows were re-planned per row (budget-reannounce-mid-run)
     // The SVOOC ceiling stage (svooc_ceiling.hpp; not journaled, not on the card): the highest 0x86 word the adapter went on under
@@ -583,6 +636,7 @@ struct Evidence {
     bool epr_list = false;   // the EPR list was heard (EPR caps or the informational list): PD3.1 in the headline; not journaled
     // The cable-gated list asks (Env::ask_caps) that ended unanswered or refused, one per attach at most; not journaled, not on the card.
     uint8_t caps_ask_miss = 0;
+    DeepChecks deep{};   // the Deep-only checks (journal meta p[22] bits 1..7, p[23]); not on the card yet
 };
 // The Results headline's PD version from what the run saw (the charger page's rule: pd_version::derive over the same proofs).
 inline pd_version::Version run_version(const Evidence& e) {
@@ -596,6 +650,7 @@ inline pd_version::Version run_version(const Evidence& e) {
 }
 struct Summary {
     uint8_t total = 0, runnable = 0, skipped = 0;
+    uint8_t dropped = 0;   // rows past kMaxSteps the Runner drops (skips first, then the QC3 / UFCS sweeps, then the newest rows)
     uint16_t max_mv = 0;
     uint32_t estimate_ms = 500;
     Reason refusal = Reason::None;
@@ -887,15 +942,6 @@ private:
     unsigned n_ K2_BSS_INIT(0);
 };
 
-// The step-walk row in flight, as the Running view reads it (Runner::walk_live): the levels moved so far (0 = the base, up to
-// kStepWalkCount), the target of the Request out, the quantum, and VBUS recorded at the base (-1 until it is).
-struct WalkLive {
-    bool active = false;
-    uint8_t n = 0;
-    uint16_t set_mv = 0, step_mv = 0;
-    int base_mv = -1;
-};
-
 class Runner {
 public:
     explicit Runner(Env& env) : env_(env) {}
@@ -937,7 +983,6 @@ public:
     bool suspended() const { return suspended_; }
     Reason resume(Input, bool confirmed);
     uint8_t resumed() const { return resumed_; }
-    ctsweep::Depth sweep_depth() const { return opts_.sweep_depth; }   // the step of the run in hand (the card names it)
     Level level() const { return opts_.level; }   // the level of the run in hand (started or restored)
     uint8_t reattach_count() const { return reattach_; }   // how many times the run went through the planned re-attach
     [[gnu::noinline]] bool busy() const { return (state_ >= State::Baseline && state_ <= State::Releasing) || state_ == State::Unsafe || state_ == State::Detach || state_ == State::Attach || state_ == State::Ceiling; }
@@ -1006,10 +1051,6 @@ public:
         return {reinterpret_cast<uint8_t*>(&sweep_), sizeof(sweep_)};
     }
     // The sweep row under test, live: its point range, the setpoint in flight and the last recorded point (the Running view).
-    WalkLive walk_live() const {
-        if (index_ >= count_ || steps_[index_].verdict != Verdict::Running || !is_step_walk(steps_[index_])) return {};
-        return {true, walk_n_, walk_mv_, uint16_t(walk_step_mv(steps_[index_].algorithm)), walk_base_mv_};
-    }
     ctsweep::Live sweep_live() const {
         ctsweep::Live l;
         if (index_ >= count_ || steps_[index_].verdict != Verdict::Running || !is_sweep(steps_[index_]) || sweep_hi_ < sweep_lo_) return l;
@@ -1020,6 +1061,7 @@ public:
     }
 private:
     void add(Step);
+    void dropped(const Step&);
     void build(const pd::SourceCaps&, Options, Input);
     void caps_evidence(const pd::SourceCaps&);
     void replan_pd(const pd::SourceCaps&, Input, bool refresh_evidence);
@@ -1069,6 +1111,10 @@ private:
     bool legacy_row_cut() const;      // a Legacy row of the run failed as Lost: a row of ours already cost the source its output
     void begin_attach(const Input&);
     void end_run(const Input&);
+    unsigned legacy_passes() const;
+    bool switch_on() const;
+    bool switch_due() const;
+    void switch_result(Switching);
     void unsafe(Reason);
     void begin_unit(Unit, const Input&);
     void continue_legacy(Unit, const Input&);
@@ -1152,19 +1198,7 @@ private:
     uint32_t plat_ms_ K2_BSS_INIT(0);     // since when
     // Since when a Requesting QC Class B 20 V row's VBUS has stayed inside the 12 V band (kClassAStuck*; 0 = outside); reset by request().
     uint32_t a_band_ms_ K2_BSS_INIT(0);
-    // The step-walk row in flight (is_step_walk): walk_mv_ = the target of the Request out now (s.mv at the first one,
-    // +kStepMv per granted step), walk_n_ = levels granted after the base, walk_prev_mv_ = VBUS at the previous granted level.
-    uint16_t walk_mv_ K2_BSS_INIT(0);
-    uint8_t walk_n_ K2_BSS_INIT(0);
-    int walk_prev_mv_ = -1;
-    int walk_base_mv_ = -1;   // VBUS at the walk's base level (the sum check)
-    bool walk_rebased_ K2_BSS_INIT(false);   // the base was an overshoot plateau and was replaced once by the first step's level (walk_step)
-    std::array<int, kStepWalkCount + 1> walk_lv_;   // VBUS recorded at each granted level, base first (the trend check)
-    // walk-settle: before a granted level is recorded, VBUS must be steady (walk_steady_) or the wait timed out
-    // (walk_grant_ms_ + kWalkSteadyTimeoutMs); both reset when the walk starts and when it advances to the next level.
-    WalkSteady walk_steady_;
-    uint32_t walk_grant_ms_ K2_BSS_INIT(0);   // first walk_step call at the current granted level (0 = none yet)
-    [[gnu::noinline]] void walk_step(const Input&, const Step& eff);   // one granted level of the walk: record it, ask for the next or judge the walk
+    WalkSteady walk_steady_;   // the sweep point's VBUS samples (sweep_settled)
     // The deep-sweep row in flight (is_sweep). The record: one int16 error (measured - setpoint) per point, no heap;
     // sweep_.rows holds one RowView per APDO part (ctsweep::part_range), filled when the row closes (sweep_close in finish()).
     ctsweep::Store sweep_ K2_BSS_ZERO;   // .err: the point record; .rows: the finished rows (lent whole: claim_sweep_store)
@@ -1189,6 +1223,8 @@ private:
     void sweep_untaken(const Input&);   // an SCP point held elsewhere ("set not taken"): counted, the next point
     void sweep_close(Step&);                // finish(): summarize the row's points into sweep_.rows (and mark a fold, fold_caution)
     void fold_caution(Step& sweep, const ctsweep::Summary&);   // a fold: the sweep row and the APDO's fixed rows above it read Reason::Folded
+    uint8_t drop_other_ K2_BSS_INIT(0), drop_pd_ K2_BSS_INIT(0), add_floor_ K2_BSS_INIT(0);   // rows dropped at kMaxSteps (PD rows: this plan pass)
+    uint8_t sw_mark_ K2_BSS_INIT(0); bool sw_armed_ K2_BSS_INIT(false);   // the switching check: legacy passes at the last Pd attach; armed
     bool xiaomi_seen_ K2_BSS_INIT(false), xiaomi_reset_ K2_BSS_INIT(false), x_svid_ K2_BSS_INIT(false), x_authed_ K2_BSS_INIT(false); uint32_t tail_at_ K2_BSS_INIT(0), hr_count_ K2_BSS_INIT(0);
     size_t cut_index_ = SIZE_MAX;   // a low programmable row whose source went dark: Releasing decides replug-or-carry-on
     State state_ K2_BSS_INIT(State::Idle);

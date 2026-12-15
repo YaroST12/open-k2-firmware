@@ -27,6 +27,7 @@ struct GridRowArgs {
     // A line of one kind's range chips ("PPS 3.3-11V"): the kind is the line's label (the strip paints the kit badge), the cells read
     // the volts. True keeps the kind in the cell (ResultCell::kind, the badge on four leading blanks): the Running column has no strip.
     bool kind_in_cell = false;
+    result_layout::SpecSweep spec{};   // a Deep + Spec card: the range chips' sweep marks from its PD Spec section (none elsewhere)
 };
 
 void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::ResultRowSpec &out);

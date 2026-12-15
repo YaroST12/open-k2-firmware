@@ -158,22 +158,20 @@ test("page bodies: the seeded replies reach Home, Link, Charger, Tools, Settings
     const toolsAfter = await page.eval("Array.from(document.querySelectorAll('#b-tools [data-item^=\"tool:\"]')).map(el => ({ h: el.offsetHeight, top: Math.round(el.getBoundingClientRect().top) }))");
     assert.deepEqual(toolsAfter, toolsBefore, "hovering a tool row must not fan out or shift rows");
     await page.eval("location.hash = '#settings'");
-    await page.until("/dim 5 min/.test(" + t("b-settings") + ") && /Phone/.test(" + t("b-settings") + ") && /HID, replug/.test(" + t("set-list") + ")", 8000, "settings tails");
+    await page.until("/dim 5 min/.test(" + t("b-settings") + ") && /HID, replug/.test(" + t("set-list") + ")", 8000, "settings tails");
     await page.eval("document.querySelector('[data-seg=\"bright:50\"]').click()");
     await page.until("document.querySelector('[data-seg=\"bright:50\"]').getAttribute('aria-pressed') === 'true' && /Brightness 50%/.test(" + t("k-foot") + ")", 4000, "a brightness write");
     // every K2 row is on the list; a pick writes the saved setting through SETTINGS
-    for (const k of ["usb_link", "autorotate", "rotate_buttons", "screenshot", "smoothing", "wake_port", "test_level", "legacy_units", "sweep_resolution", "spec_after", "long_back", "home_boxes", "display", "state", "boot"])
+    for (const k of ["usb_link", "autorotate", "rotate_buttons", "screenshot", "smoothing", "wake_port", "test_level", "legacy_units", "long_back", "home_boxes", "display", "state", "boot"])
       assert.equal(await page.eval("!!document.querySelector('[data-item=\"set:" + k + "\"]')"), true, "row " + k);
-    // Then PD Spec reads "Deep only" under Medium (no picker), and is a plain Off/On pick once Test level is Deep
-    assert.match(await page.eval("document.querySelector('[data-item=\"set:spec_after\"]').textContent"), /Deep only/);
+    // Then PD Spec is retired: Test level Deep + Spec (3) replaces it, listed last in a PD Spec build
+    assert.equal(await page.eval("!!document.querySelector('[data-item=\"set:spec_after\"]')"), false, "no Then PD Spec row");
     await page.eval("document.querySelector('[data-item=\"set:test_level\"]').click()");
-    await page.until("!!document.querySelector('[data-item=\"pick:sw:test_level:2\"]')", 4000, "the Test level picker");
+    await page.until("!!document.querySelector('[data-item=\"pick:sw:test_level:3\"]')", 4000, "the Test level picker");
+    await page.eval("document.querySelector('[data-item=\"pick:sw:test_level:3\"]').click()");
+    await page.until("__fake.settings[6] === 3 && /Test level Deep \\+ Spec saved/.test(" + t("k-foot") + ")", 4000, "a Deep + Spec write");
     await page.eval("document.querySelector('[data-item=\"pick:sw:test_level:2\"]').click()");
     await page.until("/Test level Deep saved/.test(" + t("k-foot") + ")", 4000, "a Test level write");
-    await page.eval("document.querySelector('[data-item=\"set:spec_after\"]').click()");
-    await page.until("!!document.querySelector('[data-item=\"pick:sw:spec_after:0\"]')", 4000, "the Then PD Spec picker");
-    await page.eval("document.querySelector('[data-item=\"pick:sw:spec_after:0\"]').click()");
-    await page.until("__fake.settings[16] === 0", 4000, "a Then PD Spec write");
     // USB Link: a mode that drops the page's HID link arms first (NEED_CONFIRM), the second press saves with confirm
     await page.eval("document.querySelector('[data-item=\"set:usb_link\"]').click()");
     await page.until("!!document.querySelector('[data-item=\"pick:sw:usb_link:8\"]')", 4000, "the USB Link picker");

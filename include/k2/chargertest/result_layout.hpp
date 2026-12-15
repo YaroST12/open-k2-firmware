@@ -330,6 +330,17 @@ LinePick line_pick(const RowTokens& row, const CompactLine& line, std::span<cons
 LinePick collapsed_pick(const CompactGrid& g, size_t row, std::span<const charger_test::Step>);
 // Does plan step `index` sit on the picked line? The steps must be the ones the pick read.
 bool line_has(const LinePick&, std::span<const charger_test::Step>, size_t index);
+// Deep + Spec: a run that chained PD Spec plans no PD sweep rows; its range chips take the sweep mark from the PD Spec section stored on
+// the card (spec_record.hpp sweep_at), read when the card is shown: no card bytes. A bit per APDO position (1..15): pass, fail.
+struct SpecSweep {
+    uint16_t pass = 0, fail = 0;
+    constexpr bool any() const { return (pass | fail) != 0; }
+};
+// The marks a card shows (the one switch point): a Deep card whose steps hold no PD sweep row takes the section's; any other card none.
+// Q4 (open, 2026-12-15): a Deep + Spec card whose chain never ran has no section, so its chips stay unmarked until that is decided.
+constexpr SpecSweep spec_sweep_for(bool deep, bool own_sweep, SpecSweep from_section) { return deep && !own_sweep ? from_section : SpecSweep{}; }
+// The section's marks onto the range chips that have none of their own (Token::sweep 0); true when one was set.
+bool apply_spec_sweep(RowTokens& row, SpecSweep s);
 // A range line's "S" mark (user 2026-12-08): true when a chip on line `line` of `row` swept, `out` = the worst sweep tone of them.
 bool line_sweep(const RowTokens& row, const CompactLine& line, Tone& out);
 // The algorithm of a PD line's range chip (the APDO at LinePick::pos; a Xiaomi mode row on the same slot is not it); Algorithm::Count: no

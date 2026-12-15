@@ -4,7 +4,8 @@
 // draw the run's own ResultGrid (result_layout::build_compact) and step drill-in. Pure logic over spans, no heap, no .bss.
 //
 // Blob: u16 LE bit count, then LSB-first bits:
-//   head  ver u3 (2; 1 = no SCP word) | n u7 (steps, <= kMaxSteps 112) | nw u4 (distinct non-zero pdo words, <= 15) | nw x u32 words
+//   head  ver u3 (2; 1 = no SCP word; 3 = a QC3 word; 4 = + dropped) | n u7 (steps, <= kMaxSteps 112) | nw u4 (distinct non-zero pdo
+//         words, <= 15) | ver 4: dropped u7 (rows the plan wanted past kMaxSteps, Evidence::plan_dropped) | nw x u32 words
 //   step  k u1: 1 = same key (algorithm, group, pos, continuous, avs, hunt, pdo) as previous step, else:
 //           alg u5 | g u1 [group u4 when != group_of(alg)] |
 //           Pd group: pos u4, cont u1, avs u1, hunt u1 | Pd, UFCS or (ver 2) SCP group (when nw > 0): widx (ceil(log2(nw + 1)) bits;
@@ -25,9 +26,10 @@ namespace k2::report_card::steps {
 
 namespace ct = k2::charger_test;
 
-inline constexpr unsigned kVer = 2, kMaxWords = 15;   // 2: the SCP group carries a word (the SCP sweep's range); 1 still decodes
+inline constexpr unsigned kVer = 4, kMaxWords = 15;   // 2: the SCP group carries a word (the SCP sweep's range); 3: the QC3 group too;
+                                                      // 4: + the dropped count. Each written only when needed; older ones still decode
 inline constexpr unsigned kStepMaxBits = 1 + 5 + 1 + 4 + 4 + 3 + 4 + 5 + 2 + 16 + 2 + 16 + 2 + 10 + 1 + 6 + 8 + 3;   // 93
-inline constexpr unsigned kHeadMaxBits = 3 + 7 + 4 + kMaxWords * 32;                                             // 494
+inline constexpr unsigned kHeadMaxBits = 3 + 7 + 4 + 7 + kMaxWords * 32;                                         // 501
 inline constexpr unsigned kMaxBits = kHeadMaxBits + ct::kMaxSteps * kStepMaxBits;                                // 10910
 inline constexpr std::size_t kMaxBlob = 2 + (kMaxBits + 7) / 8;                                                  // 1366
 
@@ -42,10 +44,10 @@ constexpr bool blob_valid(std::span<const std::uint8_t> blob) {
 // Encodes `steps` into `out` (returns byte length: 2 + ceil(nbits/8)). Returns 0 when `steps` cannot be encoded
 // losslessly (> 15 distinct words, ma not in 10 mA units, ma > 10230, tries > 7, pos > 15, non-Pd with pos/flags)
 // or `out` is too small.
-std::size_t encode(std::span<const ct::Step> steps, std::span<std::uint8_t> out);
+std::size_t encode(std::span<const ct::Step> steps, std::span<std::uint8_t> out, std::uint8_t dropped = 0);
 
 // Decodes `blob` into `out`. Returns the number of steps decoded, or 0 on a malformed/empty blob or short `out`.
-std::size_t decode(std::span<const std::uint8_t> blob, std::span<ct::Step> out);
+std::size_t decode(std::span<const std::uint8_t> blob, std::span<ct::Step> out, std::uint8_t* dropped = nullptr);
 
 bool same(const ct::Step& a, const ct::Step& b);
 

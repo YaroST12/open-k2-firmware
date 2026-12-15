@@ -121,7 +121,7 @@ Text label(const ct::Step& s, const ct::Step* prev) {
         Out o{t};
         o.put(' ');
         const auto sp = ct::sweep_span(s);
-        if (ct::is_scp_sweep(s)) {   // one row, no split: "SCP 4.5-12V"; the placeholder before the limits are read: "SCP sweep"
+        if (ct::is_fc_sweep(s)) {   // one row, no split: "SCP 4.5-12V", "QC3 3.6-12V"; the placeholder before the limits are read: "SCP sweep"
             if (!sp.hi) o.put(K2_P("sweep"));
             else o.put(range(sp.lo, sp.hi, 0).c_str());
             return t;

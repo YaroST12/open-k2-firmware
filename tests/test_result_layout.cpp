@@ -1028,6 +1028,19 @@ static void test_the_scp_sweep_is_a_mark_on_the_scp_label() {
         }
     }
 }
+// The QC3 deep sweep (Deep, part C): data only, no chip and no label mark yet; the level chips are the fixed rows alone.
+static void test_the_qc3_sweep_has_no_chip() {
+    std::vector<ct::Step> s;
+    for (unsigned mv : {5000u, 9000u, 12000u, 9000u}) s.push_back(step(A::Qc3, mv, V::Pass));
+    ct::Step w = step(A::Qc3, 3600, V::Fail, 0, 12000u << 16 | 3600u);
+    w.detail = ct::kDetailSweep;
+    s.push_back(w);
+    s.push_back(step(A::Qc3, 5000, V::Pass));
+    rl::Layout l; rl::build(l, s);
+    const size_t r = row_of(l, "QC3");
+    CHECK_STR(chips(l, r).c_str(), "5V 9V 12V");
+    CHECK_EQ(l.rows[r].label_sweep, false);
+}
 static void test_a_legacy_chip_with_a_pass_and_a_fail_is_amber() {
     std::vector<ct::Step> s;
     for (unsigned mv : {5000u, 9000u, 12000u, 9000u, 5000u}) s.push_back(step(A::Qc3, mv, V::Pass));
@@ -2513,7 +2526,35 @@ static void test_fact_words_read_short() {
     CHECK_STR(b, "refused");
 }
 
+// Deep + Spec: the section's marks go onto range chips with none of their own, by APDO slot; a chip of a run that swept keeps its own,
+// and only a Deep card with no PD sweep row takes them.
+void test_spec_sweep_marks_range_chips() {
+    using result_layout::SpecSweep;
+    result_layout::RowTokens rt;
+    rt.count = 4;
+    rt.toks[0].kind = result_layout::kKindPps; rt.toks[0].mv = 5;
+    rt.toks[1].kind = result_layout::kKindSprAvs; rt.toks[1].mv = 6;
+    rt.toks[2].kind = result_layout::kKindPps; rt.toks[2].mv = 7; rt.toks[2].sweep = 1 + uint8_t(result_layout::Tone::Pass);
+    rt.toks[3].mv = 9000;   // a fixed chip
+    SpecSweep s;
+    s.fail = 1u << 5 | 1u << 7;
+    s.pass = 1u << 6;
+    CHECK_COND(!result_layout::apply_spec_sweep(rt, {}));
+    CHECK_EQ(int(rt.toks[0].sweep), 0);
+    CHECK_COND(result_layout::apply_spec_sweep(rt, s));
+    CHECK_EQ(int(rt.toks[0].sweep), 1 + int(result_layout::Tone::Fail));
+    CHECK_EQ(int(rt.toks[1].sweep), 1 + int(result_layout::Tone::Pass));
+    CHECK_EQ(int(rt.toks[2].sweep), 1 + int(result_layout::Tone::Pass));   // its own sweep
+    CHECK_EQ(int(rt.toks[3].sweep), 0);
+    result_layout::Tone t{};
+    CHECK_COND(result_layout::line_sweep(rt, result_layout::CompactLine::make(0, 0, 4, true), t) && t == result_layout::Tone::Fail);
+    CHECK_COND(result_layout::spec_sweep_for(true, false, s).any());
+    CHECK_COND(!result_layout::spec_sweep_for(true, true, s).any());    // a plain Deep run's own sweep rows
+    CHECK_COND(!result_layout::spec_sweep_for(false, false, s).any());  // Medium / Light
+}
+
 int main() {
+    test_spec_sweep_marks_range_chips();
     test_every_fact_row_fits_two_grid_lines();
     test_fact_words_read_short();
     test_run_progress_counts_executed_rows_only();
@@ -2570,6 +2611,7 @@ int main() {
     test_a_range_with_nothing_passed_stays_red_and_all_skipped_grey();
     test_a_legacy_chip_with_a_pass_and_a_fail_is_amber();
     test_the_scp_sweep_is_a_mark_on_the_scp_label();
+    test_the_qc3_sweep_has_no_chip();
     test_reach_says_what_the_source_delivered();
     test_reach_footer_says_needs_load_not_not_run();
     test_range_footer_counts_follow_the_reach();

@@ -1048,6 +1048,7 @@
   "1051": "[REREAD] attach: %s, Rd %s\n",
   "1052": "[UI] link reset (CC cycle for cable): detaching %u ms\n",
   "1053": "[UI] link reset: CC cycle cancelled\n",
-  "1054": "[UI] link reset: CC cycle done, re-read %s\n"
+  "1054": "[UI] link reset: CC cycle done, re-read %s\n",
+  "1055": "[CT] plan full: row dropped (unit %u, %u mV, verdict %u), %u so far\n"
  }
 }

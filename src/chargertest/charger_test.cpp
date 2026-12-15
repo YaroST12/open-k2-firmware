@@ -129,25 +129,26 @@ Unit unit_of(const Step& s) {
     return s.group >= Group::Count ? Unit::Count : s.group != Group::Pd ? static_cast<Unit>(s.group) :
         low_programmable(s) ? Unit::PdLow : Unit::Pd;
 }
-unsigned scp_sweep_points(ctsweep::Depth d, unsigned cap_mv) {
+unsigned scp_sweep_points(unsigned cap_mv) {
     const auto r = ctsweep::point_range(kScpSweepFloorMv, unsigned(accp::kScpMaxMv), cap_mv);
-    return r.empty() ? 0u : ctsweep::plan_points(ctsweep::make_plan(d, ctsweep::Kind::Scp, r, r.hi, 0));
+    return r.empty() ? 0u : ctsweep::plan_points(ctsweep::make_plan(ctsweep::Kind::Scp, r, r.hi));
 }
 SweepSpan sweep_span(const Step& s) {
-    if (is_scp_sweep(s)) return {s.pdo & 0xFFFFu, s.pdo >> 16};
+    if (is_fc_sweep(s)) return {s.pdo & 0xFFFFu, s.pdo >> 16};
     const auto p = pd::decode_pdo(s.pdo);
     return {p.min_mv, p.max_mv};
 }
 ctsweep::PointRange sweep_range(const Step& s, unsigned cap_mv) {
     const auto sp = sweep_span(s);
-    if (is_scp_sweep(s)) return sp.hi ? ctsweep::point_range(sp.lo, sp.hi, cap_mv) : ctsweep::PointRange{1, 0};   // one row, no 5 V split
+    if (is_fc_sweep(s)) return sp.hi ? ctsweep::point_range(sp.lo, sp.hi, cap_mv) : ctsweep::PointRange{1, 0};   // one row, no 5 V split
     return ctsweep::part_range(ctsweep::point_range(sp.lo, sp.hi, cap_mv), sweep_low(s));
 }
-ctsweep::Plan sweep_plan(const Step& s, unsigned cap_mv, ctsweep::Depth d, const pd::SourceCaps& caps) {
-    const bool pps = s.algorithm == Algorithm::Pps;
-    const auto kind = is_scp_sweep(s) ? ctsweep::Kind::Scp : pps ? ctsweep::Kind::Pps : ctsweep::Kind::Avs;
-    return ctsweep::make_plan(d, kind, sweep_range(s, cap_mv), std::min<unsigned>(sweep_span(s).hi, cap_mv),
-                              pps ? ctsweep::phone_wins(caps, cap_mv, s.pos) : 0u);
+ctsweep::Kind sweep_kind(const Step& s) {
+    return is_scp_sweep(s) ? ctsweep::Kind::Scp : is_qc3_sweep(s) ? ctsweep::Kind::Qc3 : is_ufcs_sweep(s) ? ctsweep::Kind::Ufcs :
+           s.algorithm == Algorithm::Pps ? ctsweep::Kind::Pps : ctsweep::Kind::Avs;
+}
+ctsweep::Plan sweep_plan(const Step& s, unsigned cap_mv) {
+    return ctsweep::make_plan(sweep_kind(s), sweep_range(s, cap_mv), std::min<unsigned>(sweep_span(s).hi, cap_mv));
 }
 Verdict unit_outcome(std::span<const Step> steps, Unit u) {
     bool pass = false, fail = false;
@@ -321,11 +322,6 @@ uint32_t quiet_ms() { return g_tune[size_t(LegacyKnob::QuietMs)]; }
 void baseline_wait(uint32_t want, uint32_t now, uint32_t& pre_ms, uint32_t& stable_ms) {
     pre_ms = want > 500 ? want - 500 : 0;
     stable_ms = want < 500 ? now - (500 - want) : now;
-}
-// The walk's move in the detail byte, nudged 1 mV off the two row markers (kDetailStepWalk, kDetailSweep) so a finished row never reads as a sweep.
-constexpr uint8_t step_walk_detail(int mv) {
-    const int v = std::clamp(mv, 0, 255);
-    return uint8_t(v == kDetailStepWalk ? v - 1 : v == kDetailSweep ? v + 1 : v);
 }
 // The transition capture (Env::prog_begin) is triggered where the hold starts, kStableMs after the band's stable start, and freezes its
 // post window later; the hold ends kHoldMs after that stable start, with one 50 ms tick of slack at each end (hold_ms() is the one tick).
@@ -701,6 +697,19 @@ struct PlanCtx {
     }
     plan_add(ctx, s);
 }
+// A legacy deep sweep row (QC3, UFCS; part C, Deep only): from lo up to min(top, cap) in the unit's own session, its range in Step::pdo
+// (scp_sweep_word), the points by its kind's plan, asking `ma` (no load). An empty range is a skip with the limit's reason; lo = 0 a
+// placeholder (the adapter's limits not read yet: the unit's replan fills it in, or it skips at its turn).
+[[gnu::noinline]] void plan_fc_sweep(PlanCtx& ctx, Step s, unsigned lo, unsigned top, unsigned cap, unsigned ma) {
+    s.detail = kDetailSweep; s.continuous = true; s.verdict = Verdict::Pending; s.reason = Reason::None; s.ma = uint16_t(ma); s.pdo = 0;
+    s.mv = uint16_t(lo ? lo : 5000);
+    if (lo) {
+        const auto r = ctsweep::point_range(lo, top, cap);
+        if (r.empty()) { plan_skip(ctx, s, limit_reason(top, ctx.in, s.algorithm)); return; }
+        s.mv = uint16_t(r.lo); s.pdo = scp_sweep_word(r.lo, r.hi);
+    }
+    plan_add(ctx, s);
+}
 [[gnu::noinline]] Reason base_fault_core(const Input& in) {
     return in.vbus_mv < 0 || in.cap_mv < 5000 ? Reason::NoMonitor
          : in.loop_lock ? Reason::Loop
@@ -772,14 +781,23 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
             switch (s.group) {
             case Group::Qc2: plan_levels(ctx, s, kQc2, std::size(kQc2), true); break;
             case Group::Qc3:
-            case Group::Qc3Plus: plan_levels(ctx, s, kQc3, std::size(kQc3), true); break;
+            case Group::Qc3Plus:
+                if (s.group == Group::Qc3 && kQc3Sweep && o.level == Level::Deep) {   // the levels, the sweep, then back to 5 V
+                    plan_levels(ctx, s, kQc3, std::size(kQc3) - 1, true);
+                    plan_fc_sweep(ctx, s, in.self_powered ? 5000u : kQc3SweepLoMv, kQc3SweepTopMv, cap, 0);
+                    plan_level(ctx, s, kQc3[std::size(kQc3) - 1], true);
+                    break;
+                }
+                plan_levels(ctx, s, kQc3, std::size(kQc3), true); break;
             case Group::Afc: plan_levels(ctx, s, kAfc, std::size(kAfc), true); break;
             case Group::Fcp: plan_levels(ctx, s, kQc2, std::size(kQc2), true); break;   // 5000, 9000, 12000
             case Group::Ufcs: {
                 const size_t modes = in.fc_caps ? std::min<size_t>(in.fc_caps->ufcs_n, in.fc_caps->ufcs.size()) : 0;
+                const bool ufcs_sweep = kUfcsSweep && o.level == Level::Deep;
                 if (!modes) {
                     plan_levels(ctx, s, kUfcsDef, std::size(kUfcsDef), true);
                     plan_level(ctx, s, 20000, true, kUfcs60wMa);
+                    if (ufcs_sweep) plan_fc_sweep(ctx, s, 0, 0, cap, 0);   // the placeholder: the modes are read by the unit's first row
                     break;
                 }
                 const ufcs::Cap* by_min[ufcs::kMaxCaps];
@@ -806,6 +824,14 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
                     const unsigned mid = (bottom + top) / 2 / 100 * 100;
                     if (mid > bottom && mid < top) next_mv(mid, c);
                     next_mv(top, c);
+                }
+                if (ufcs_sweep) {   // one sweep over the mode that reaches highest (a 5 V floor on a self-powered K2)
+                    const ufcs::Cap* hi = by_min[0];
+                    for (size_t n = 1; n < modes; ++n)
+                        if (by_min[n]->max_mv > hi->max_mv || (by_min[n]->max_mv == hi->max_mv && by_min[n]->min_mv < hi->min_mv)) hi = by_min[n];
+                    const unsigned lo = std::max<unsigned>(unsigned(std::max(hi->min_mv, 0)), in.self_powered ? 5000u : 0u);
+                    tag(*hi);
+                    plan_fc_sweep(ctx, s, std::max(lo, 1u), unsigned(std::max(hi->max_mv, 0)), cap, ma_of(*hi));
                 }
                 next_mv(5000, *home);
                 break;
@@ -917,14 +943,6 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
             const unsigned mid0 = ((lo + hi) / 2) / quantum * quantum;
             const unsigned mid = std::max(mid0, std::min<unsigned>(5000 / quantum * quantum, hi));
             const unsigned low_mid = std::max(lo, ((lo + mid) / 2) / quantum * quantum);
-            const auto walk_row = [&] {
-                if (mid <= 5000 || mid + kStepWalkCount * quantum > hi) return;
-                Step w = s; w.mv = static_cast<uint16_t>(mid); w.ma = pdo_current(p, in, mid); w.continuous = false;
-                w.verdict = w.ma ? Verdict::Pending : Verdict::Skip;
-                w.reason = w.ma ? Reason::None : Reason::NoOffer;
-                w.detail = kDetailStepWalk;   // the runner's marker while the row is in flight
-                plan_emit(ctx, w);
-            };
             const unsigned targets[] = {mid, hi, mid, low_mid, lo};
             for (unsigned n = 0; n < 5; ++n) {
                 s.mv = static_cast<uint16_t>(targets[n]); s.ma = pdo_current(p, in, s.mv); s.continuous = n != 0;
@@ -958,13 +976,9 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
                     s.mv = static_cast<uint16_t>(hi); s.ma = static_cast<uint16_t>(advertised); s.hunt = false; s.continuous = false;
                     plan_skip(ctx, s, Reason::CableLimit);
                 }
-                if (o.pps_sweep) walk_row();
                 if (o.pps_sweep) plan_emit_sweep(ctx, s, p, cap, true);
             }
-            if (s.avs && o.avs_sweep) {
-                walk_row();
-                plan_emit_sweep(ctx, s, p, cap, false);
-            }
+            if (s.avs && o.avs_sweep) plan_emit_sweep(ctx, s, p, cap, false);
         }
         if (!found) {
             s = {}; s.algorithm = algorithm; s.group = Group::Pd;
@@ -1018,7 +1032,11 @@ Summary Runner::preview(const pd::SourceCaps& caps, Options o, Input in) {
     uint32_t seen = 0;
     bool chained = false;   // the previous unit was Legacy and the next one rides its attach (continue_legacy)
     auto count = [&](const Step& s) {
-        if (out.total >= kMaxSteps) return;   // the Runner's add() drops past kMaxSteps: the preview counts the same rows
+        if (out.total >= kMaxSteps) {   // the Runner's add() drops past kMaxSteps: a skip row first, else the newest (the count is the same)
+            if (out.dropped < 255) ++out.dropped;
+            if (s.verdict != Verdict::Skip && out.skipped) { --out.skipped; ++out.runnable; }
+            return;
+        }
         // The Xiaomi chain row sends nothing: it counts as a test only on a source that lists SVID 0x2717 (its modes are found at
         // run time, so the preview cannot count them).
         const bool no_chain = is_mi_chain(s) && !in.pd.xiaomi_svid;
@@ -1031,8 +1049,8 @@ Summary Runner::preview(const pd::SourceCaps& caps, Options o, Input in) {
             out.estimate_ms += legacy ? legacy_tune(LegacyKnob::HoldMs) + kLegacyRowMs : kHoldMs + 1000;
             if (is_sweep(s)) {   // a sweep row is long by design: kSweepPointMs per measured point
                 const unsigned cap = std::min<unsigned>(in.cap_mv, cable_limit_mv(in, s.algorithm));
-                out.estimate_ms += (is_scp_sweep(s) && !s.pdo ? scp_sweep_points(o.sweep_depth, cap)   // before the limits are read
-                                    : ctsweep::plan_points(sweep_plan(s, cap, o.sweep_depth, caps))) * kSweepPointMs;
+                out.estimate_ms += (is_scp_sweep(s) && !s.pdo ? scp_sweep_points(cap)   // before the limits are read
+                                    : ctsweep::plan_points(sweep_plan(s, cap))) * kSweepPointMs;
             }
             const unsigned u = static_cast<unsigned>(unit_of(s));
             if (!(seen & (1u << u))) {   // one detach + attach per unit; a Legacy unit after a Legacy unit only waits its gap
@@ -1067,8 +1085,29 @@ unsigned planned_tests(const pd::SourceCaps& caps, Options o, Input in) {
     const auto s = Runner::preview(caps.valid ? caps : nominal_caps(), o, in);
     return unsigned(s.runnable);
 }
+// The table holds kMaxSteps rows (one journal block). A plan that wants more drops rows on purpose, in this order: a row planned as a
+// skip (it runs nothing), then a Deep QC3 / UFCS sweep row, then the newest row. Only rows of this plan pass (from add_floor_) go; each
+// drop is counted (Evidence::plan_dropped) and logged, never silent.
+namespace {
+int drop_rank(const Step& s) { return s.verdict == Verdict::Skip ? 0 : is_qc3_sweep(s) || is_ufcs_sweep(s) ? 1 : 2; }
+}
+void Runner::dropped(const Step& s) {
+    uint8_t& n = mode(unit_of(s)) == Mode::Pd ? drop_pd_ : drop_other_;
+    if (n < 255) ++n;
+    evidence_.plan_dropped = static_cast<uint8_t>(std::min(255, drop_pd_ + drop_other_));
+    K2LOG("[CT] plan full: row dropped (unit %u, %u mV, verdict %u), %u so far\n", unsigned(unit_of(s)), unsigned(s.mv), unsigned(s.verdict),
+          unsigned(evidence_.plan_dropped));
+}
 void Runner::add(Step s) {
-    if (count_ < steps_.size()) steps_[count_++] = s;
+    if (count_ < steps_.size()) { steps_[count_++] = s; return; }
+    size_t victim = SIZE_MAX;
+    int low = drop_rank(s);
+    for (size_t n = add_floor_; n < count_; ++n)
+        if (const int k = drop_rank(steps_[n]); k < low || (victim != SIZE_MAX && k == low && k < drop_rank(s))) { low = k; victim = n; }
+    if (victim == SIZE_MAX) { dropped(s); return; }
+    dropped(steps_[victim]);
+    std::copy(steps_.begin() + std::ptrdiff_t(victim) + 1, steps_.begin() + std::ptrdiff_t(count_), steps_.begin() + std::ptrdiff_t(victim));
+    steps_[count_ - 1] = s;
 }
 // The entry's own answer lands on every EPR row. A level the charger listed (kDetailEprOffered) keeps what it was heard to offer:
 // it stays a CableLimit row and the Enter_Failed data joins its detail (kDetailEprOfferedRefused + data); any other answer
@@ -1130,6 +1169,7 @@ void Runner::build(const pd::SourceCaps& caps, Options o, Input in) {
     in.fc_caps = nullptr;   // nothing is known of this charger's SCP / UFCS limits until a row of the unit ran (replan_fc)
     fc_replanned_ = 0;
     count_ = index_ = 0;
+    drop_other_ = drop_pd_ = add_floor_ = 0;
     sweep_used_ = 0; n_sweep_rows_ = 0; sweep_n_ = 0; sweep_mv_ = sweep_lo_ = sweep_hi_ = 0;   // a fresh plan re-sweeps from scratch
     plan_units(caps, o, in, o.units, [this](Step s) { add(s); }, !caps.valid);
 }
@@ -1161,8 +1201,11 @@ void Runner::replan_pd(const pd::SourceCaps& caps, Input in, bool refresh_eviden
     size_t kept = 0;
     for (size_t n = 0; n < count_; ++n) if (mode(unit_of(steps_[n])) != Mode::Pd) steps_[kept++] = steps_[n];
     count_ = kept;
+    add_floor_ = static_cast<uint8_t>(kept); drop_pd_ = 0;   // the PD rows are this pass: the kept rows stay, the PD drops count anew
+    evidence_.plan_dropped = drop_other_;
     for (size_t n = 0; n < n_order_; ++n)
         if (mode(order_[n]) == Mode::Pd) plan_pd_unit(order_[n], caps, opts_, in, [this](Step s) { add(s); }, false);
+    add_floor_ = 0;
     auto rank = [this](const Step& s) {
         const Unit u = unit_of(s);
         for (size_t k = 0; k < n_order_; ++k) if (order_[k] == u) return k;
@@ -1204,7 +1247,11 @@ size_t Runner::replan_fc_rows(const Input& in, size_t& first_out) {
     size_t end = first;
     while (end < count_ && unit_of(steps_[end]) == u) ++end;
     const size_t tail = count_ - end, new_end = first + nf;
-    if (nf == 0 || new_end + tail > steps_.size()) return 0;
+    if (nf == 0) return 0;
+    if (new_end + tail > steps_.size()) {   // the table is full: the unit keeps its first plan, and the rows it could not take are counted
+        for (size_t n = steps_.size() - tail - first; n < nf; ++n) dropped(fresh[n]);
+        return 0;
+    }
     // The first row is the same row either way except for the UFCS mode it now names (the baseline is judged in the mode that reaches 5 V).
     bool changed = nf != end - first || fresh[0].pdo != steps_[first].pdo;
     for (size_t n = 1; !changed && n < nf; ++n)
@@ -1400,6 +1447,7 @@ Reason Runner::start(const pd::SourceCaps& caps, Options o, Input in, bool confi
     n_order_ = o.units.n; order_ = o.units.u;
     build(caps, o, in);
     evidence_ = {};
+    evidence_.plan_dropped = static_cast<uint8_t>(std::min(255, drop_pd_ + drop_other_));
     evidence_.selected = o.selected; evidence_.session = in.session; evidence_.dpdm = in.lines;
     evidence_.monitor_mv = std::min<uint32_t>(in.cap_mv, 65535); evidence_.cable_mv = used_cable_mv(in);
     evidence_.cable_ma = used_cable_ma(in);
@@ -1450,7 +1498,6 @@ PassBand step_band(std::span<const Step> steps, size_t index) {
 PassBand Runner::band_now() const {
     if (index_ >= count_) return {};
     Step s = steps_[index_];
-    if (is_step_walk(s)) s.mv = walk_mv_;
     return pass_band(s, from_mv_, rail_start_mv({steps_.data(), count_}, index_));
 }
 bool Runner::band_ok(const Step& s, const Input& in, uint32_t gap) {
@@ -1506,10 +1553,9 @@ bool Runner::floored(const Step& s, const Input& in, bool ready) const {
     if (v < 0 || v <= pd::programmable_ceiling_mv(int(s.mv))) return false;
     return plat_mv_ && std::abs(v - int(plat_mv_)) <= std::max(100, int(plat_mv_) / 100) && in.now - plat_ms_ >= kPlateauMs;
 }
-// The Request a PD row sends now: the step-walk row asks its current walk level, the sweep row its current point,
-// every other row its own target.
+// The Request a PD row sends now: the sweep row asks its current point, every other row its own target.
 pd::Choice Runner::pd_choice(const Step& s) const {
-    return {s.pos, is_step_walk(s) ? walk_mv_ : is_sweep(s) ? sweep_mv_ : s.mv, s.ma, false};   // never an over-ask
+    return {s.pos, is_sweep(s) ? sweep_mv_ : s.mv, s.ma, false};   // never an over-ask
 }
 void Runner::request(const Input& in) {
     auto& s = steps_[index_];
@@ -1525,12 +1571,12 @@ void Runner::request(const Input& in) {
     const bool over5 = s.group == Group::Pd && s.ma > 5000 && over5_cable_ma(in) <= 5000;
     // Light: the backstop behind the planner. Whatever a replan left in the plan, no PD Request goes out and a legacy row asks at 5 V only.
     const bool light = opts_.level == Level::Light && (s.group == Group::Pd || s.mv != 5000);
-    const bool blind = is_scp_sweep(s) && !s.pdo;   // the SCP sweep's placeholder: the adapter's limits were never read, nothing to sweep
+    const bool blind = is_fc_sweep(s) && !s.pdo;   // a legacy sweep's placeholder: the adapter's limits were never read, nothing to sweep
     if (light || blind || limit != Reason::None || over5 || ((s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) && !epr_cable(in))) {
         s.verdict = Verdict::Skip;
         s.reason = light ? (s.group == Group::Pd ? Reason::Advertised : Reason::LightLevel) : blind ? Reason::NoOffer :
                    limit == Reason::None ? Reason::CableLimit : limit;
-        s.detail = is_scp_sweep(s) ? kDetailSweep :
+        s.detail = is_fc_sweep(s) ? kDetailSweep :
                    s.reason == Reason::OverCap && (s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) ? monitor_detail(in.cap_mv) : uint8_t(0);
         env_.record(s);
         // A skipped step must not leave a contract held: hand it back and wait for vSafe5V.
@@ -1550,10 +1596,7 @@ void Runner::request(const Input& in) {
     if (jwait_ms_) { env_.journal_waited(in.now - jwait_ms_); jwait_ms_ = 0; }
     hot_ = false; busy_retry_at_ = 0;
     s.verdict = Verdict::Running;
-    if (is_step_walk(s)) {   // the walk starts at the row's own level; each granted level gets a fresh steady wait
-        walk_mv_ = s.mv; walk_n_ = 0; walk_prev_mv_ = -1; walk_base_mv_ = -1; walk_rebased_ = false;
-        walk_steady_.clear(); walk_grant_ms_ = 0;
-    }
+    if (is_step_walk(s)) s.detail = 0;   // an older journal's step walk (retired 2026-12-15) runs as a plain level row at its base
     if (is_sweep(s)) sweep_begin(s, in);   // the sweep starts at the APDO's first point
     if (s.mv > 5000) env_.phase(Phase::Request, index_);   // journal marker BEFORE anything above 5 V
     phase_ms_ = in.now; stable_ = false; resets_ = link_resets(in.pd); band_.clear(); plat_mv_ = 0; plat_nr_ms_ = 0; from_mv_ = std::max(in.vbus_mv, 0);
@@ -1598,7 +1641,8 @@ void Runner::drop_row(size_t i) {
 }
 // Room for one more row at `at`: the rows from there move down one place (the inverse of drop_row).
 bool Runner::insert_row(size_t at, const Step& s) {
-    if (count_ >= kMaxSteps || at > count_) return false;
+    if (at > count_) return false;
+    if (count_ >= kMaxSteps) { dropped(s); return false; }
     for (size_t n = count_; n > at; --n) steps_[n] = steps_[n - 1];
     steps_[at] = s; ++count_;
     ++revision_; env_.plan_changed();
@@ -1681,11 +1725,11 @@ void Runner::skip_group_rows(Group g, int above_mv, uint8_t detail, Reason r) {
     for (size_t n = 0; n < count_; ++n) {
         auto& o = steps_[n];
         if (o.verdict != Verdict::Pending || o.group != g) continue;
-        if (is_scp_sweep(o) && o.pdo && above_mv >= 0) {   // the sweep keeps its points up to the ruled-out level
+        if (is_fc_sweep(o) && o.pdo && above_mv >= 0) {   // the sweep keeps its points up to the ruled-out level
             const unsigned lo = o.pdo & 0xFFFFu, hi = std::min<unsigned>(o.pdo >> 16, unsigned(above_mv) / ctsweep::kStepMv * ctsweep::kStepMv);
             if (hi >= lo) { o.pdo = scp_sweep_word(lo, hi); env_.amend(o); continue; }
         }
-        if (o.mv <= above_mv && !is_scp_sweep(o)) continue;
+        if (o.mv <= above_mv && !is_fc_sweep(o)) continue;
         record_skip(o, r, detail);
     }
 }
@@ -1954,86 +1998,16 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
         release(in, false);
     }
 }
-// One granted level of the step-walk row (is_step_walk): every level records VBUS; a later level's move of 2 quanta or more
-// (walk_step_mv: 20 mV PPS, 100 mV AVS) ends the walk at once (rounded to a coarser quantum), otherwise the walk asks for the
-// next quantum through the sink's single Request gate; after kStepWalkCount moves the total must be kStepWalkCount quanta +- one
-// and the slope over all levels inside half a quantum .. one and a half. A jump is a CAUTION (Pass + StepResolution) with detail
-// = the observed move in mV ; a total or trend that misses is the same with detail = the mean move (0 = "steps ignored"). A single
-// move is not judged for direction: the output creeps after each PS_RDY.
-void Runner::walk_step(const Input& in, const Step& eff) {
-    (void)eff;
-    auto& s = steps_[index_];
-    const int q = int(walk_step_mv(s.algorithm));
-    // walk-settle (ROADMAP "The PPS step walk fails a good source..."): the granted level is recorded only once VBUS is
-    // steady (kWalkSteadySamples samples inside kWalkSteadyWindowMs within kWalkSteadyMv), or kWalkSteadyTimeoutMs after
-    // the level was first seen granted, whichever comes first - the wait is bounded. A source that overshoots and settles
-    // (the UGREEN 13.0 V base read 13007 mV settling to 12990) must not be recorded mid-settle: the first move would then
-    // read ~0 or negative and a good source fails "steps ignored".
-    if (!walk_grant_ms_) walk_grant_ms_ = in.now;
-    walk_steady_.add(in.now, in.vbus_mv);
-    if (!walk_steady_.steady() && in.now - walk_grant_ms_ < kWalkSteadyTimeoutMs) return;   // still settling: wait at this level
-    // The level is the mean of the window, not the one sample that happens to close it: a source in burst mode swings every sample
-    // by tens of mV around a level it holds well, and one sample read a +-swing as a jump (review item D). A steady window's mean is
-    // within kWalkSteadyMv of every sample in it, so a clean source records what it recorded before.
-    const int level = walk_steady_.mean(in.vbus_mv);
-    walk_lv_[walk_n_] = level;
-    if (walk_n_ == 0) {
-        walk_prev_mv_ = walk_base_mv_ = level;   // the base level is granted, in band and steady
-    } else {
-        // Only a jump ends the walk at one step: the output creeps for ~2 s after each PS_RDY, so one move reads from <= 0 to
-        // ~+36 mV on a good source; the total and the trend below judge the rest.
-        const int move = level - walk_prev_mv_;
-        if (walk_n_ == 1 && !walk_rebased_ && move <= -q) {
-            // walk-rebase (qa-fixes item 1, ROADMAP "The PPS step walk's base can be an overshoot plateau"): +kStepMv was asked
-            // and the output stands one quantum or more BELOW the base - the base was a plateau the source holds for a while
-            // and then drops from (the UGREEN holds its 13.09 V overshoot for 0.5 to 1.1 s), not the settled level. Take this
-            // level as the base once and walk on from it (walk_n_ restarts, the Request for the next +kStepMv goes out below);
-            // a second drop is judged by the total and the trend like any other level.
-            walk_rebased_ = true;
-            walk_n_ = 0;
-            walk_lv_[0] = walk_prev_mv_ = walk_base_mv_ = level;
-        } else if (move >= 2 * q) {
-            finish(in, Verdict::Pass, Reason::StepResolution, step_walk_detail(move));
-            return;
-        } else {
-            walk_prev_mv_ = level;
-        }
-    }
-    if (walk_n_ >= kStepWalkCount) {
-        const int total = level - walk_base_mv_;
-        // Least-squares slope per step over the kStepWalkCount + 1 levels, x = 0..n: slope = sum((2i - n) * y_i) / den with
-        // den = n (n + 1) (n + 2) / 6 (35 for n = 5); kept in integers, compared against the band times den.
-        constexpr int n = int(kStepWalkCount), den = n * (n + 1) * (n + 2) / 6;
-        int num = 0;
-        for (int i = 0; i <= n; ++i) num += (2 * i - n) * (walk_lv_[i] - walk_base_mv_);
-        const bool trend_ok = 2 * num >= q * den && 2 * num <= 3 * q * den;
-        if (std::abs(total - int(kStepWalkCount) * q) > q || !trend_ok)
-            finish(in, Verdict::Pass, Reason::StepResolution, step_walk_detail(total / int(kStepWalkCount)));
-        else
-            finish(in, Verdict::Pass, Reason::None);
-        return;
-    }
-    ++walk_n_;
-    walk_mv_ = uint16_t(walk_mv_ + q);
-    stable_ = false;
-    walk_steady_.clear(); walk_grant_ms_ = 0;   // the next granted level waits for its own steady VBUS
-    from_mv_ = std::max(in.vbus_mv, 0);         // a level up from where VBUS stands now
-    row_accepted_ = row_ps_rdy_ = false;        // this level is its own Accept / PS_RDY exchange (latch_row)
-    phase_ms_ = in.now;   // each granted level gets its own Requesting timeout (the steady wait is bounded per level)
-    const auto err = env_.request_pd({s.pos, walk_mv_, s.ma, false});
-    if (err == pd::Err::Busy) busy_retry_at_ = in.now + 200;
-    else if (err != pd::Err::Ok) finish(in, Verdict::Fail, Reason::Request, 128 + static_cast<uint8_t>(err));
-}
 // The deep-sweep row starts (request()): the point plan comes from the row's own PDO word, clamped like the planner did (monitor
 // ceiling and cable voltage limit), and the row's slice of the record is reset to holes. A resumed row re-sweeps from its first
 // point: a power loss mid-sweep ends cleanly that way (the journal re-runs the row).
 void Runner::sweep_begin(const Step& s, const Input& in) {
     const unsigned cap = std::min<unsigned>(in.cap_mv, cable_limit_mv(in, s.algorithm));
-    sweep_plan_ = sweep_plan(s, cap, opts_.sweep_depth, caps_now_);
+    sweep_plan_ = sweep_plan(s, cap);
     sweep_lo_ = sweep_plan_.lo;
     sweep_hi_ = sweep_plan_.hi;
     sweep_mv_ = sweep_plan_.first();
-    sweep_first_ = sweep_used_;
+    sweep_first_ = sweep_records(s) ? sweep_used_ : uint16_t(ctsweep::kMaxPoints);   // QC3 / UFCS: no cells, the summary only
     sweep_n_ = sweep_pts_ = sweep_prev_mv_ = sweep_prev_lv_ = sweep_untaken_ = 0;
     sweep_refining_ = sweep_refined_ = false;
     sweep_scan_.clear();
@@ -2051,8 +2025,9 @@ void Runner::sweep_ask(const Input& in, const Step& s, unsigned mv) {
     phase_ms_ = in.now;
     from_mv_ = std::max(in.vbus_mv, 0);
     row_accepted_ = row_ps_rdy_ = false;
-    if (is_scp_sweep(s)) {   // a retarget in the unit's session (the row's own current, no load)
-        const auto f = env_.request_fc(fc::Proto::Scp, int(mv), true, s.ma);
+    if (is_fc_sweep(s)) {   // a retarget in the unit's session (the row's own current, no load)
+        const auto p = is_qc3_sweep(s) ? fc::Proto::Qc3 : is_ufcs_sweep(s) ? fc::Proto::Ufcs : fc::Proto::Scp;
+        const auto f = env_.request_fc(p, int(mv), true, s.ma);
         if (f != fc::Fail::None) finish(in, Verdict::Fail, Reason::Request, static_cast<uint8_t>(f));
         return;
     }
@@ -2074,7 +2049,6 @@ bool Runner::sweep_settled(const Input& in) const {
 void Runner::sweep_point(const Input& in, const Step&) {
     auto& s = steps_[index_];
     const unsigned mv = sweep_mv_;
-    const bool pps = s.algorithm == Algorithm::Pps;
     // The point's level is the mean of the last kWalkSteadyWindowMs of samples (fed by poll_impl), not the one sample that closes it
     // (review item D: a source in burst mode swings every sample by tens of mV around a level it holds).
     const int level = sweep_settled(in) ? walk_steady_.tail_mean(in.now, kSweepSettleMs, in.vbus_mv) : walk_steady_.mean(in.vbus_mv);
@@ -2087,10 +2061,11 @@ void Runner::sweep_point(const Input& in, const Step&) {
         else sweep_ask(in, s, sweep_resume_mv_);
         return;
     }
-    if (const int c = ctsweep::plan_cell(sweep_plan_, mv); c >= 0 && sweep_first_ + unsigned(c) < ctsweep::kMaxPoints) {
+    const bool cells = sweep_records(s);
+    if (const int c = ctsweep::plan_cell(sweep_plan_, mv); cells && c >= 0 && sweep_first_ + unsigned(c) < ctsweep::kMaxPoints) {
         sweep_.err[sweep_first_ + unsigned(c)] = int16_t(std::clamp(level - int(mv), -32767, 32767));
         sweep_n_ = uint16_t(std::max<unsigned>(sweep_n_, unsigned(c) + 1u));
-    } else if (c < 0) {
+    } else if (c < 0 || !cells) {
         ctsweep::Summary pt;
         pt.points = 1;
         pt.min_err = pt.max_err = pt.worst_err = int16_t(std::clamp(level - int(mv), -32767, 32767));
@@ -2108,7 +2083,7 @@ void Runner::sweep_point(const Input& in, const Step&) {
         const int lv = std::clamp(sweep_scan_.to_mv(), 0, 65535), at = sweep_scan_.req_mv();
         if (!d.dip_mv || lv - at < int(d.dip_mv) - int(d.dip_at_mv)) { d.dip_mv = uint16_t(lv); d.dip_at_mv = uint16_t(at); }
     }
-    if (!sweep_scan_.found() && ctsweep::plan_cell(sweep_plan_, mv) < 0) {
+    if (!sweep_scan_.found() && (!cells || ctsweep::plan_cell(sweep_plan_, mv) < 0)) {
         const int err = std::clamp(level - int(mv), -32767, 32767);
         const uint16_t ae = uint16_t(err < 0 ? -err : err);
         if (ae > sweep_off_.track_err_mv) sweep_off_.track_err_mv = ae;
@@ -2120,7 +2095,7 @@ void Runner::sweep_point(const Input& in, const Step&) {
     if (!sweep_refined_ && sweep_scan_.found()) {
         sweep_refined_ = true;
         sweep_resume_mv_ = uint16_t(next);
-        sweep_ref_.begin(pps ? ctsweep::Kind::Pps : is_scp_sweep(s) ? ctsweep::Kind::Scp : ctsweep::Kind::Avs, sweep_scan_.kind(), sweep_scan_.req_mv() - sweep_scan_.step_mv(),
+        sweep_ref_.begin(sweep_kind(s), sweep_scan_.kind(), sweep_scan_.req_mv() - sweep_scan_.step_mv(),
                          sweep_scan_.from_mv(), sweep_scan_.req_mv(), sweep_scan_.to_mv());
         if (!sweep_ref_.done()) { sweep_refining_ = true; sweep_ask(in, s, sweep_ref_.next()); return; }
     }
@@ -2148,6 +2123,8 @@ void Runner::sweep_close(Step& s) {
     sum.dip_mv = sweep_off_.dip_mv; sum.dip_at_mv = sweep_off_.dip_at_mv;
     if (const auto& l = sweep_ref_.result(); sweep_refined_ && l.found && (sum.fold_mv || l.kind == pd::Track::Fold)) {
         sum.fold_located = true; sum.fold_ok_mv = l.ok_mv; sum.fold_from_mv = l.bad_mv;
+        // the 250 mV pass leaves the last tracking level between its points: the located one is the peak when it is higher
+        if (l.ok_level_mv > sum.peak_mv) { sum.peak_mv = l.ok_level_mv; sum.peak_at_mv = l.ok_mv; }
         if (!sum.fold_mv) {
             sum.fold_mv = l.bad_level_mv;
             uint16_t te = sweep_off_.track_err_mv;
@@ -2168,12 +2145,12 @@ void Runner::sweep_close(Step& s) {
             sum.track_err_mv = std::max(sum.track_err_mv, sweep_off_.track_err_mv);
         }
     }
-    sweep_used_ = std::max(sweep_used_, uint16_t(std::min<unsigned>(sweep_first_ + n, ctsweep::kMaxPoints)));
-    for (auto& r : std::span(sweep_.rows.data(), n_sweep_rows_))
+    if (sweep_records(s)) sweep_used_ = std::max(sweep_used_, uint16_t(std::min<unsigned>(sweep_first_ + n, ctsweep::kMaxPoints)));
+    for (auto& r : std::span(sweep_.rows.data(), sweep_records(s) ? n_sweep_rows_ : 0))
         if (r.alg == uint8_t(s.algorithm) && r.pos == s.pos && (r.lo_mv < ctsweep::kSplitMv) == (sweep_lo_ < ctsweep::kSplitMv)) {
             r.n = uint16_t(n); r.lo_mv = sweep_lo_; r.hi_mv = sweep_hi_; r.sum = sum; return;   // a re-run of the same part
         }
-    if (n_sweep_rows_ < sweep_.rows.size()) {
+    if (sweep_records(s) && n_sweep_rows_ < sweep_.rows.size()) {
         auto& r = sweep_.rows[n_sweep_rows_++];
         r.pos = s.pos; r.alg = uint8_t(s.algorithm); r.lo_mv = sweep_lo_; r.hi_mv = sweep_hi_;
         r.first = sweep_first_; r.n = uint16_t(n); r.sum = sum;
@@ -2371,6 +2348,8 @@ void Runner::next(const Input& in) {
     }
     // No PD row is pending yet, but the EPR list (heard at the Pd attach) will add some: the Pd unit still runs once.
     if (i == SIZE_MAX && epr_stage_ == 3 && unit_ != Unit::Pd && has_unit(opts_.units, Unit::Pd)) { begin_unit(Unit::Pd, in); return; }
+    // The switching check's own attach: the run ends after a legacy unit, so one Pd attach with no rows shows PD came back.
+    if (i == SIZE_MAX && switch_due()) { begin_unit(Unit::Pd, in); return; }
     if (i == SIZE_MAX) { end_run(in); return; }
     begin_unit(unit_of(steps_[i]), in);
 }
@@ -2424,7 +2403,7 @@ void Runner::latch_row(const Input& in) {
     }
     row_max_ma_ = std::max(row_max_ma_, in.ibus_ma);
 }
-int Runner::level_mv(const Step& s) const { return is_step_walk(s) ? walk_mv_ : is_sweep(s) ? sweep_mv_ : int(s.mv); }
+int Runner::level_mv(const Step& s) const { return is_sweep(s) ? sweep_mv_ : int(s.mv); }
 // The first Ready edge of a level: what its PS_RDY showed. Observation only (Evidence::timing, the [CT] ps_rdy line in finish()): the
 // out-of-band reading uses the row's own band, the lateness the sink's Accept / PS_RDY stamps, the inferred flag the sink's own call.
 void Runner::note_ps_rdy(const Input& in, const Step& s) {
@@ -2512,7 +2491,35 @@ void Runner::end_legacy() {
     else if (legacy_active_) { env_.legacy_only(false); env_.pd_rescan(); }
     legacy_active_ = false; ending_ = false;
 }
-void Runner::end_run(const Input& in) { if (lines_open_cause(in)) lines_open_sweep(); end_legacy(); if (!pd_skips_recorded_ || pd_skips_held_) record_pd_skips(true); state_ = State::Done; }
+// The switching check (kSwitchCheck): the legacy rows that passed so far. A Pd attach arms the check when more have passed since the
+// previous one on a charger that had listed PD; its outcome (caps and the 5 V contract, or fail_unit) is the result, the worst kept.
+unsigned Runner::legacy_passes() const {
+    unsigned n = 0;
+    for (const auto& s : std::span<const Step>(steps_.data(), count_)) n += s.verdict == Verdict::Pass && mode(unit_of(s)) == Mode::Legacy;
+    return n;
+}
+bool Runner::switch_on() const {   // Deep, with a PD unit and a legacy unit in the run
+    bool pd = false, legacy = false;
+    for (size_t n = 0; n < n_order_; ++n) (mode(order_[n]) == Mode::Pd ? pd : legacy) = true;
+    return kSwitchCheck && opts_.level == Level::Deep && pd && legacy;
+}
+bool Runner::switch_due() const { return !selfpwr_ && evidence_.num_pdos && legacy_passes() > sw_mark_ && switch_on(); }
+void Runner::switch_result(Switching v) {
+    if (sw_armed_ && !switching_failed(evidence_.deep.switching)) evidence_.deep.switching = v;
+    sw_armed_ = false;
+}
+void Runner::end_run(const Input& in) {
+    if (evidence_.deep.switching == Switching::NotRun && switch_on()) {   // never ran: say why
+        bool blocked = false;
+        for (const auto& s : std::span<const Step>(steps_.data(), count_)) blocked |= s.reason == Reason::BlockedByPd;
+        evidence_.deep.switching = selfpwr_ ? Switching::SelfPowered : !evidence_.num_pdos ? Switching::NoPdSource
+                                 : blocked ? Switching::LegacyBlocked : resumed_ ? Switching::Resumed : Switching::NoLegacy;
+    }
+    if (lines_open_cause(in)) lines_open_sweep();
+    end_legacy();
+    if (!pd_skips_recorded_ || pd_skips_held_) record_pd_skips(true);
+    state_ = State::Done;
+}
 void Runner::begin_unit(Unit u, const Input& in) {
     if (selfpwr_ && self_path(u) == SelfPath::NeedsExternalPower) {   // a row that can cut the output cannot run on the output itself
         unit_ = u; skip_unit(Reason::NeedsExternalPower); next(in); return;
@@ -2571,6 +2578,7 @@ void Runner::begin_attach(const Input& in) {
     state_ = State::Attach; att_ = Att::Caps; att_ms_ = in.now; stable_ = false;
     rp_restart_ = false; contract_wrong_ = false; attach_max_mv_ = std::max(in.vbus_mv, 0);
     detached_ = false; legacy_active_ = mode_ == Mode::Legacy;
+    if (mode_ == Mode::Pd && switch_due()) { sw_armed_ = true; sw_mark_ = uint8_t(legacy_passes()); }
     wait_ = pd::VbusWait(); wait_.begin(in.now);
     if (selfpwr_) { env_.hold(mode_); return; }
     // The Ra mode + spoof only for the PD units (pattern ra-disables-legacy), except the VOOC family: it presents the OPPO cable.
@@ -2587,6 +2595,7 @@ void Runner::fail_unit(const Input& in, const pd::SourceCaps& caps, Reason reaso
     // A source that never listed PD has nothing to re-attach to: the rows that are still pending (the Xiaomi chain row, which the
     // re-plan keeps) skip like the planned ones instead of failing "no PD after re-attach" (A-port, 2026-11-23).
     const bool no_pd = reason == Reason::NoReattach && !caps.valid && !evidence_.num_pdos;
+    if (mode_ == Mode::Pd) switch_result(reason == Reason::WrongVoltage ? Switching::WrongVoltage : Switching::NoPd);
     if (late_pd_ && !caps.valid && !evidence_.num_pdos) replan_pd(caps, in, true);   // no PD source at all: the plan says NoOffer
     const int measured = reason == Reason::WrongVoltage ? std::max(attach_max_mv_, 0)
                                                         : (measured_mv >= 0 ? measured_mv : in.vbus_mv);   // -1 default: the live reading
@@ -2699,6 +2708,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
         att_ = Att::Asked;
     }
     regrow_plan(caps, in);
+    switch_result(Switching::Back);
     attached_ = true; session_ = in.session; resets_ = link_resets(in.pd); hot_ = false; caps_gone_ms_ = in.now; ceil_cycled_ = false;
     // EPR PDOs only exist after EPR entry: an EPR-capable source on an EPR cable is entered first, then the rows are rebuilt.
     // A cable that cannot carry EPR gets no entry, only the informational list (stage 4).
@@ -2840,6 +2850,7 @@ void Runner::restore(const Options& o, const Evidence& e, uint32_t run_id, std::
     // A resumed run re-sweeps a pending sweep row from its first point: the record starts empty, the journaled row is the plan.
     sweep_used_ = 0; n_sweep_rows_ = 0; sweep_n_ = 0; sweep_mv_ = sweep_lo_ = sweep_hi_ = 0;
     reset_run_state();
+    sw_mark_ = uint8_t(legacy_passes());   // the switching check counts only what passes after the reboot: no tail attach again
     epr_stage_ = 0; info_ = 0; info_rows_ = false;
     pd_skips_recorded_ = true; probe_ = Probe::Off;
     ceiling_done_ = true;
@@ -2983,6 +2994,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     ceiling_pending_ = ceil_stopping_ = ceil_recover_ = ceil_cycled_ = false;
     rp_restart_ = contract_wrong_ = false; attach_max_mv_ = 0;
     list_tracking_ = flight_restart_ = wd_wait_ = false;
+    sw_mark_ = 0; sw_armed_ = false;
 }
 
 [[gnu::noinline]] bool Runner::stable_tick(bool cond, uint32_t now, uint32_t gap, uint32_t hold_ms) {
@@ -3002,7 +3014,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 [[gnu::noinline]] void Runner::record_skip(Step& s, Reason r, int detail) {
     s.verdict = Verdict::Skip;
     s.reason = r;
-    if (detail >= 0 && !is_scp_sweep(s)) s.detail = static_cast<uint8_t>(detail);   // the SCP sweep keeps its marker (no other key)
+    if (detail >= 0 && !is_fc_sweep(s)) s.detail = static_cast<uint8_t>(detail);   // a legacy sweep keeps its marker (no other key)
     env_.record(s);
 }
 
@@ -3255,10 +3267,9 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     }
     const bool ready = s.group == Group::Pd ?
         in.pd.state == pd::SinkState::Ready && in.pd.result == pd::SinkResult::Ok && in.pd.pos == s.pos &&
-        in.pd.mv == (is_step_walk(s) ? walk_mv_ : is_sweep(s) ? sweep_mv_ : s.mv) :
+        in.pd.mv == (is_sweep(s) ? sweep_mv_ : s.mv) :
         in.fc_state == fc::State::Active;
     Step eff = s;
-    if (is_step_walk(s)) eff.mv = walk_mv_;
     if (is_sweep(s)) eff.mv = sweep_mv_;
     if (s.group != Group::Pd && in.fc_state == fc::State::Failed && (in.fc_fail == fc::Fail::Detected || in.fc_fail == fc::Fail::NoVoltage)) {
         finish(in, Verdict::Pass, Reason::None, static_cast<uint8_t>(in.fc_fail));
@@ -3303,7 +3314,6 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         if (ready && is_sweep(s)) walk_steady_.add(in.now, in.vbus_mv);
         if (stable_tick(ready && (banded || is_sweep(s)), in.now, gap, is_sweep(s) ? kSweepHoldMs : 500u) ||
             (ready && is_sweep(s) && sweep_settled(in))) {
-            if (is_step_walk(s)) { walk_step(in, eff); return; }
             if (is_sweep(s)) { sweep_point(in, eff); return; }
             state_ = State::Holding; phase_ms_ = stable_ms_;
             prog_on_ = prog_wanted(s) && env_.prog_begin(s);
@@ -3345,6 +3355,10 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
     in.epr_proof = epr_proof_;
     if (in.pd.xiaomi_svid) xiaomi_seen_ = true;
     if (in.lines != Lines::Unknown) evidence_.dpdm = in.lines;   // the check lands on its own, often after the first D+/D- unit
+    // The divider signature (Deep only): the first reading with nothing on the lines (no trigger, lines released) at vSafe5V.
+    if (kDividerCheck && opts_.level == Level::Deep && evidence_.deep.divider == Divider::Unknown && in.divider != Divider::Unknown &&
+        in.fc_state == fc::State::Idle && in.lines_free && in.vbus_mv >= pd::kVSafe5MinMv && in.vbus_mv <= pd::kVSafe5MaxMv)
+        evidence_.deep.divider = in.divider;
     if (in.pd.oppo_svid) evidence_.seen |= SeenOppoSvid;   // latched: a Hard Reset in the run clears the sink's own flag
     if (link_resets(in.pd) != hr_count_) { hr_count_ = link_resets(in.pd); xiaomi_reset_ = xiaomi_seen_; }
     if (in.pd.xiaomi_authed) xiaomi_reset_ = false;   // the chain ran again: the list is the real one

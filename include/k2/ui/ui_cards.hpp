@@ -178,6 +178,7 @@ private:
     uint16_t spec_n_ = 0;           // the bytes of its section (the long fail counts ride in the tail)
     bool steps_clobbered_ = false;  // load_spec overwrote steps_
     bool cur_has_spec_ = false;     // the open card (grid_no_) has a PD Spec section
+    result_layout::SpecSweep spec_sweep_{};   // a Deep + Spec card: its range chips' sweep marks, read from the section by load_cur
     bool spec_run_ = false;         // spec_no_ keeps its run file; spec_seen_ its seen record (read with the section)
     report_card::RunSeen spec_seen_{};
     report_card::Context spec_now_{};   // the K2's boots / uptime when the section was read: the seen line's age holds still across repaints

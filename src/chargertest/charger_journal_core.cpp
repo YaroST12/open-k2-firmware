@@ -72,7 +72,7 @@ std::size_t encode_header(std::span<std::uint8_t> out, std::uint32_t run_id, con
     p[24] = e.wire_rev; p[25] = e.flags; p[26] = e.num_pdos;
     p[27] = std::uint8_t((e.reported.rev_major << 4) | (e.reported.rev_minor & 15));
     p[28] = std::uint8_t((e.reported.ver_major << 4) | (e.reported.ver_minor & 15));
-    p[29] = e.reported.valid ? 1 : 0;
+    p[29] = std::uint8_t((e.reported.valid ? 1 : 0) | std::min<unsigned>(e.plan_dropped, 127u) << 1);   // bits 1..7: rows past kMaxSteps (0 before)
     for (std::size_t n = 0; n < kSections; ++n) { detail::put16(p + 30 + 6 * n, si.rows[n]); detail::put32(p + 32 + 6 * n, si.sig[n]); }
     for (std::size_t n = 0; n < kOrderBytes; ++n) p[kHeaderBase + n] = si.order[n];
     return finish_record(out, Type::Header, kHeaderPayload);
@@ -130,6 +130,8 @@ std::size_t encode_meta(std::span<std::uint8_t> out, const RunMeta& m) {
            std::uint8_t((unsigned(m.level) & 3u) << 3) | std::uint8_t((unsigned(m.sweep_depth) & 3u) << 5) | (m.scp_sweep ? 0x80 : 0);
     for (std::size_t n = 0; n < m.units.n && n < m.units.u.size(); ++n) p[2 + n] = std::uint8_t(m.units.u[n]);
     p[18] = m.cable_kind; p[19] = m.guard; detail::put16(p + 20, m.cable_seq);
+    p[22] = std::uint8_t((m.spec_chain ? 1 : 0) | (unsigned(m.deep.divider) & 7u) << 1 | (unsigned(m.deep.switching) & 15u) << 4);
+    p[23] = m.deep.cable;
     return finish_record(out, Type::Meta, kMetaPayload);
 }
 
@@ -154,8 +156,13 @@ void apply(Replay& r, Type t, std::span<const std::uint8_t> p) {
         m.sweep_depth = ctsweep::Depth((p[1] >> 5) & 3u);
         m.scp_sweep = (p[1] >> 7) & 1;
         m.cable_kind = p[18]; m.guard = p[19]; m.cable_seq = detail::get16(p.data() + 20);
+        m.spec_chain = p[22] & 1;
+        if (const unsigned d = (p[22] >> 1) & 7u; d <= charger_test::kDividerMax) m.deep.divider = charger_test::Divider(d);
+        if (const unsigned s = p[22] >> 4; s <= charger_test::kSwitchingMax) m.deep.switching = charger_test::Switching(s);
+        m.deep.cable = p[23];
+        r.evidence.deep = m.deep;
         r.meta = m; r.has_meta = true; r.options.units = m.units; r.options.pps_sweep = m.pps_sweep;
-        r.options.avs_sweep = m.avs_sweep; r.options.level = m.level; r.options.sweep_depth = m.sweep_depth;
+        r.options.avs_sweep = m.avs_sweep; r.options.level = m.level;
         r.options.scp_sweep = m.scp_sweep;
         break;
     }
@@ -531,7 +538,8 @@ void Journal::fill_section(void* ctx, std::size_t off, std::span<std::uint8_t> o
     e.cable_ma = detail::get16(p + 20); e.raw_header = detail::get16(p + 22);
     e.wire_rev = p[24]; e.flags = p[25]; e.num_pdos = p[26]; e.rebalanced = p[9];
     e.reported.rev_major = p[27] >> 4; e.reported.rev_minor = p[27] & 15;
-    e.reported.ver_major = p[28] >> 4; e.reported.ver_minor = p[28] & 15; e.reported.valid = p[29] != 0;
+    e.reported.ver_major = p[28] >> 4; e.reported.ver_minor = p[28] & 15; e.reported.valid = p[29] & 1;
+    e.plan_dropped = p[29] >> 1;
     std::size_t total = 0;
     for (std::size_t n = 0; n < kSections; ++n) {
         si.rows[n] = detail::get16(p + 30 + 6 * n); si.sig[n] = detail::get32(p + 32 + 6 * n);

@@ -1524,10 +1524,11 @@ std::size_t steps(std::uint16_t no, std::span<ct::Step> out) {
 Err put(Card& c) { const Err e = g_cf->store.put(c); if (e == Err::Ok) ++g_card_gen; return e; }
 bool locked_out();
 int k2_stub_card_busy = 0;   // a test sets it: that many puts find the scratch arena held (Err::Busy)
-Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list, std::span<const std::uint8_t> prov) {
+Err put(Card& c, Card& prev, bool& had, std::span<const std::uint8_t> blk, std::span<const ct::Step> steps_list, std::span<const std::uint8_t> prov,
+        std::uint8_t dropped) {
     if (k2_stub_card_busy > 0) { --k2_stub_card_busy; return Err::Busy; }
     if (locked_out()) return Err::Busy;
-    const Err e = g_cf->store.put(c, prev, had, blk, steps_list, prov);
+    const Err e = g_cf->store.put(c, prev, had, blk, steps_list, prov, dropped);
     if (e == Err::Ok) ++g_card_gen;
     return e;
 }
