@@ -85,6 +85,11 @@ struct Sim final : Env {
     int pps_up_cross_high_mv = 100;     // at 10.03 V, APDO 5 500 mV pass: 10.49 V, then 10.59 V from ~35 ms)
     int pps_overshoot_mv = 0;           // a programmable step up overshoots its level by this much for pps_overshoot_ms
     int pps_overshoot_ms = 0;
+    // A dropout (SOUTHCHIP 311C:9712 67W, 2026-12-12): a programmable move DOWN from above dip_at_mv to it or under it holds the level,
+    // then dip_after_ms after the PS_RDY VBUS falls dip_rate mV per ms for dip_ms and snaps back dip_over_mv HIGH for dip_over_ms.
+    int dip_at_mv = 0, dip_after_ms = 56, dip_rate = 60, dip_ms = 15, dip_over_mv = 140, dip_over_ms = 5;
+    bool dip_due = false;
+    std::uint32_t dip_from = 0;
     // A level that will not hold still (UGREEN 65W, 2026-12-10): a programmable request in [tog_lo_mv, tog_hi_mv] (reached from above
     // when tog_from_above) toggles between its level and tog_mv above it, tog_high_ms high in every tog_period_ms of a free-running clock
     // tog_phase_ms ahead of the run's.
@@ -303,6 +308,8 @@ struct Sim final : Env {
             ramp_at = t + std::uint32_t(p ? pps_start_ms : start_ms);
             rate = vt >= v ? rise : fall;
             if (p && pps_overshoot_mv && vt > v) over_v = vt + pps_overshoot_mv;
+            dip_due = p && dip_at_mv && int(s.mv) > dip_at_mv && level(want) <= dip_at_mv;
+            dip_from = 0;
             reached = vt == v;
             reached_at = t;
             bool never = want.pos == no_psrdy_pos;
@@ -334,11 +341,19 @@ struct Sim final : Env {
             if (releasing) { s.epr_mode = false; releasing = false; }
             last_req = last_ka = t;
             if (s.epr_mode) s.epr_ka_at = t;
+            if (dip_due) { dip_due = false; dip_from = t + std::uint32_t(dip_after_ms); }
             ev = Ev::None;
         }
         live_swap();
         // VBUS (an overshoot sits on top of the level for its while once the ramp is there).
         if (over_until && t >= over_until) { over_until = 0; v = vt; }
+        if (dip_from && t >= dip_from) {
+            if (t < dip_from + std::uint32_t(dip_ms)) {
+                v = vt - std::int32_t(t - dip_from + 1) * dip_rate;
+            } else {
+                dip_from = 0; v = vt + dip_over_mv; over_until = t + std::uint32_t(dip_over_ms);
+            }
+        }
         if (up_late_at && t >= up_late_at) { up_late_at = 0; vt += pps_up_cross_high_mv; ramp_at = t; rate = rise; }
         if (t >= ramp_at && v != vt && !over_until) {
             v = v < vt ? (vt - v > rate ? v + rate : vt) : (v - vt > rate ? v - rate : vt);
@@ -2099,6 +2114,27 @@ void pps_status_answers() {
 
 // A step up that overshoots its level by 300 mV for 10 ms: beyond vPpsNew + vPpsValid on the low levels (5 % of 3.3 V is 165 mV),
 // inside it above 8 V; back inside vPpsNew well within tPpsTransient.
+// pps-dropout-below-16v5: a level reached cleanly that collapses ~56 ms after its PS_RDY and snaps back high is flagged on the
+// crossing step by the checks that watch the level after the PS_RDY; a source without the dip passes them.
+void pps_dropout_after_ps_rdy_is_flagged() {
+    for (const bool dip : {false, true}) {
+        Sim m;
+        m.list({fixed(5000), pps(5000, 21000)});
+        if (dip) m.dip_at_mv = 16500;
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Pps)) == StartResult::Ok);
+        drive(m, e);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::Done);
+        for (const Check c : {Check::PpsStable, Check::PpsOvershoot, Check::PpsToggle})
+            CHECK_COND(verdict(e, c) == (dip ? Verdict::Fail : Verdict::Pass));
+        CHECK_COND(e.agg(Check::PpsStable).worst >= (dip ? 800 : 0));   // the 15 ms fall at 60 mV/ms, against the level
+        CHECK_COND(verdict(e, Check::PpsAccuracy) == Verdict::Pass);     // the level itself is right
+        if (dip) std::printf("  dropout under 16.5 V: pps_stable %u fails, worst %d mV\n", unsigned(e.agg(Check::PpsStable).fails),
+                             int(e.agg(Check::PpsStable).worst));
+    }
+}
+
 void pps_overshoot_fails_low_levels() {
     Sim m;
     m.list({fixed(5000), pps(3300, 11000)});
@@ -3875,6 +3911,7 @@ int main() {
     item_counter_never_passes_its_total();
     pps_status_answers();
     pps_overshoot_fails_low_levels();
+    pps_dropout_after_ps_rdy_is_flagged();
     slow_pps_fall_fails_the_band();
     slow_pps_fall_keeps_the_old_guard();
     avs_sweep_and_caps_note();

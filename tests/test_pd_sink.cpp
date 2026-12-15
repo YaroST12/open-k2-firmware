@@ -66,6 +66,315 @@ struct Rig {
 
 }  // namespace
 
+static void hard_reset_flags_a_resume_and_pdo1_restores_5v() {
+    Rig r;
+    r.sink.trigger({3, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+    r.sink.on_hard_reset_rx(r.now);
+    r.run(1000);
+    CHECK_EQ(r.sink.take_resume(), true);
+    CHECK_EQ(r.sink.take_resume(), false);
+    r.sink.trigger({1, 0, 0}, r.now); r.pump();
+    CHECK_EQ(r.last_rdo(), rdo_fixed(1, 3000, 3000, false));
+    r.accept_and_ready();
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+    CHECK_EQ(int(r.sink.status().pos), 1);
+}
+
+static void release_with_pdo1_in_flight_sends_nothing() {
+    Rig r;
+    r.sink.trigger({1, 0, 0}, r.now); r.pump();
+    const auto n = r.sent.size();
+    r.sink.release(r.now); r.pump();
+    CHECK_EQ(r.sent.size(), n);                                          // nothing more on the wire
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::Requesting));    // still waiting for the Accept
+    CHECK_EQ(int(r.sink.status().held), 0);                              // but no longer a held trigger
+    r.ctl(kCtlAccept);
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::Transition));
+    r.ctl(kCtlPsRdy);
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+    CHECK_EQ(int(r.sink.status().result), int(SinkResult::Ok));
+    CHECK_EQ(int(r.sink.status().pos), 1); CHECK_EQ(int(r.sink.status().held), 0);
+    CHECK_EQ(r.sent.size(), n);
+}
+
+static void pps_downstep_without_ps_rdy_is_ready_once_vbus_settles() {
+    // Lenovo C135 (hardware 2026-11-03), pattern no-psrdy-on-downstep: PPS 3.3 V from a 5 V contract is Accepted,
+    // no PS_RDY ever follows, VBUS drains ~2 V/s. When VBUS has reached the target the output did make the
+    // step: the contract is taken as ready (no Hard Reset, which cost this charger its output for good).
+    Rig r;
+    r.caps.pdos[5] = decode_pdo(0xC0000000 | (110u << 17) | (33u << 8) | 60u);   // PPS 3.3-11 V 3 A
+    r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+    r.run(kSettleMs + 100);
+    CHECK_EQ(int(r.sink.trigger({6, 3300, 3000}, r.now)), int(Err::Ok));
+    r.pump(); r.ctl(kCtlAccept);
+    const std::size_t sent = r.sent.size();
+    for (int mv = 5000; mv > 4000; mv -= 200) { r.sink.on_vbus(mv, r.now); r.pump(); r.run(100); }
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::Transition));   // still falling toward the target
+    r.sink.on_vbus(3800, r.now); r.pump();
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::Transition));   // one sample in the band is no step (review item B)
+    for (std::uint32_t t = 0; t < kDownSettleMs + 100; t += 50) { r.sink.on_vbus(3800, r.now); r.pump(); r.run(50); }
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+    CHECK_EQ(int(r.sink.status().result), int(SinkResult::Ok));
+    CHECK_EQ(int(r.sink.status().pos), 6);
+    CHECK_EQ(int(r.sink.status().mv), 3300);
+    CHECK_EQ(int(r.sink.status().held), 1);
+    CHECK_EQ(int(r.sink.status().hard_resets), 0);
+    CHECK_EQ(r.sent.size(), sent);                                      // nothing sent, in particular no Hard Reset
+    r.run(kPsRdyDownMs + 500);                                          // the old deadline passes quietly
+    CHECK_EQ(int(r.sink.status().hard_resets), 0);
+    r.ctl(kCtlPsRdy);                                                   // a late PS_RDY changes nothing
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+    CHECK_EQ(int(r.sink.status().result), int(SinkResult::Ok));
+}
+
+static void pps_downstep_stuck_high_still_hard_resets() {
+    // The same step with VBUS stuck above the target never gets the benefit: the 4 s window ends in a Hard Reset.
+    Rig r;
+    r.caps.pdos[5] = decode_pdo(0xC0000000 | (110u << 17) | (33u << 8) | 60u);
+    r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+    r.run(kSettleMs + 100);
+    r.sink.trigger({6, 3300, 3000}, r.now); r.pump(); r.ctl(kCtlAccept);
+    for (std::uint32_t t = 0; t < kPsRdyDownMs + 100; t += 100) { r.sink.on_vbus(4500, r.now); r.pump(); r.run(100); }
+    CHECK_EQ(r.sent.back().hard_reset ? 1 : 0, 1);
+    CHECK_EQ(int(r.sink.status().result), int(SinkResult::Timeout));
+}
+
+static void release_waits_behind_the_reannounce_request() {
+    Rig r;
+    r.sink.trigger({3, 0, 0}, r.now); r.pump(); r.accept_and_ready();    // 15 V
+    CHECK_EQ(int(r.sink.status().pos), 3);
+    r.caps = SourceCaps{};                                               // 5 V 1.5 A, 9 V 3 A, 15 V 3 A (20 V gone)
+    r.caps.valid = true; r.caps.spec_rev = 2; r.caps.num_pdos = 3;
+    r.caps.pdos[0] = decode_pdo(0x0001905A); r.caps.pdos[1] = decode_pdo(0x0002D12C); r.caps.pdos[2] = decode_pdo(0x0004B12C);
+    const std::size_t n = r.sent.size();
+    const std::uint8_t caps_bytes[4] = {0x5A, 0x90, 0x01, 0x00};
+    r.sink.on_message(Sop::Sop, make_header(kDataSourceCap, 3, 2) | (1u << 8), caps_bytes, r.now);
+    r.pump();
+    CHECK_EQ(r.sent.size(), n + 1);                                      // the sink's answer: PDO 3 again
+    CHECK_EQ(int((r.last_rdo() >> 28) & 7), 3);
+    r.ctl(kCtlAccept);
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::Transition));
+    r.sink.release(r.now); r.pump();                                     // the runner's release, 1.7 ms after the Accept
+    CHECK_EQ(r.sent.size(), n + 1);                                      // not beside the first Request
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::Transition));
+    r.sink.release(r.now); r.pump();                                     // the runner asks every 250 ms: still nothing
+    CHECK_EQ(r.sent.size(), n + 1);
+    r.ctl(kCtlPsRdy);                                                    // PS_RDY of the first Request (VBUS stays 15 V)
+    CHECK_EQ(r.sent.size(), n + 2);                                      // now the release goes out
+    CHECK_EQ(int((r.last_rdo() >> 28) & 7), 1);
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::Aborting));
+    r.accept_and_ready();
+    CHECK_EQ(r.sent.size(), n + 2);
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+    CHECK_EQ(int(r.sink.status().pos), 1); CHECK_EQ(int(r.sink.status().mv), 5000);
+    CHECK_EQ(int(r.sink.status().held), 0);
+    for (const TxMsg& m : r.sent) CHECK_EQ(int(m.hard_reset), 0);
+}
+
+static void release_to_5v_is_verified_then_retried_then_hard_reset() {
+    auto feed = [](Rig& r, int mv, std::uint32_t ms) {
+        for (std::uint32_t i = 0; i < ms; i += 10) { r.now += 10; r.sink.on_vbus(mv, r.now); r.sink.tick(r.now); r.pump(); }
+    };
+    auto requests = [](const Rig& r) {
+        std::size_t n = 0;
+        for (const TxMsg& m : r.sent) if (!m.hard_reset && (m.header & 0x1F) == kDataRequest) ++n;
+        return n;
+    };
+    {   // VBUS stays at 15 V: the release Request is repeated twice, then the sink sends a Hard Reset
+        Rig r;
+        r.sink.trigger({3, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+        feed(r, 14850, 100);
+        r.sink.release(r.now); r.pump(); r.accept_and_ready();
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+        CHECK_EQ(int(r.sink.status().verifying), 1);
+        const std::size_t first = requests(r);
+        feed(r, 14850, kSettleMs - 100);
+        CHECK_EQ(requests(r), first);                                    // still inside the window
+        feed(r, 14850, 200);
+        CHECK_EQ(requests(r), first + 1);                                // retry 1: PDO 1 again
+        CHECK_EQ(int((r.last_rdo() >> 28) & 7), 1);
+        CHECK_EQ(int(r.sink.status().verifying), 1);
+        r.accept_and_ready();
+        feed(r, 14850, kSettleMs + 200);
+        CHECK_EQ(requests(r), first + 2);                                // retry 2
+        r.accept_and_ready();
+        CHECK_EQ(r.sink.status().hard_resets, 0u);
+        feed(r, 14850, kSettleMs + 200);
+        CHECK_EQ(requests(r), first + 2);                                // bounded: no third retry
+        CHECK_EQ(r.sent.back().hard_reset ? 1 : 0, 1);                   // the Hard Reset
+        CHECK_EQ(r.sink.status().hard_resets, 1u);
+        CHECK_EQ(int(r.sink.status().verifying), 0);
+        CHECK_EQ(int(r.sink.status().held), 0);
+    }
+    {   // VBUS comes down to 5 V in time: verified, no retry
+        Rig r;
+        r.sink.trigger({3, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+        feed(r, 14850, 100);
+        r.sink.release(r.now); r.pump(); r.accept_and_ready();
+        const std::size_t first = requests(r);
+        feed(r, 5050, 100);
+        CHECK_EQ(int(r.sink.status().verifying), 0);
+        feed(r, 5050, kSettleMs + kDescentMs);
+        CHECK_EQ(requests(r), first);
+        CHECK_EQ(r.sink.status().hard_resets, 0u);
+    }
+    {   // a no-load source still draining (falling >= 50 mV per 600 ms) gets the descent window, not a retry
+        Rig r;
+        r.sink.trigger({3, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+        feed(r, 14850, 100);
+        r.sink.release(r.now); r.pump(); r.accept_and_ready();
+        const std::size_t first = requests(r);
+        int mv = 14000;
+        for (int i = 0; i < 20; ++i) { feed(r, mv, 200); mv -= 100; }    // 4 s: ~0.5 V/s fall
+        CHECK_EQ(requests(r), first);
+        CHECK_EQ(r.sink.status().hard_resets, 0u);
+        feed(r, 5100, 100);
+        CHECK_EQ(int(r.sink.status().verifying), 0);
+    }
+    {   // no VBUS samples at all (monitor offline): nothing to verify against, the release is taken as done
+        Rig r;
+        r.sink.trigger({3, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+        r.sink.release(r.now); r.pump(); r.accept_and_ready();
+        CHECK_EQ(int(r.sink.status().verifying), 0);
+        r.run(kSettleMs * 3);
+        CHECK_EQ(r.sink.status().hard_resets, 0u);
+    }
+    {   // a self-powered K2 retries the same way but never puts the Hard Reset on the wire
+        Rig r;
+        r.sink.set_never_hard_reset(true);
+        r.sink.trigger({3, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+        feed(r, 14850, 100);
+        r.sink.release(r.now); r.pump(); r.accept_and_ready();
+        const std::size_t first = requests(r);
+        feed(r, 14850, kSettleMs + 200); r.accept_and_ready();
+        feed(r, 14850, kSettleMs + 200); r.accept_and_ready();
+        feed(r, 14850, kSettleMs + 200);
+        CHECK_EQ(requests(r), first + 2);
+        for (const TxMsg& m : r.sent) CHECK_EQ(int(m.hard_reset), 0);
+        CHECK_EQ(r.sink.status().hard_resets, 0u);
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::Failed));
+        CHECK_EQ(int(r.sink.status().verifying), 0);
+    }
+    {   // a retry that is not answered ends in the abort timeout, as before (no extra machinery)
+        Rig r;
+        r.sink.trigger({3, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+        feed(r, 14850, 100);
+        r.sink.release(r.now); r.pump(); r.accept_and_ready();
+        feed(r, 14850, kSettleMs + 200);                                 // retry out, nobody answers
+        feed(r, 14850, kAcceptMs + 100);
+        CHECK_EQ(r.sent.back().hard_reset ? 1 : 0, 1);
+    }
+}
+
+static void skedb_declares_avs_and_pps() {
+    // the SKEDB itself: 24 bytes, version 1, Sink Modes = AVS + VBUS powered + PPS, EPR fields zero (not EPR capable)
+    const auto s = make_skedb();
+    CHECK_EQ(s.size(), 24u);
+    CHECK_EQ(int(s[0] | s[1] << 8), 0x0716);    // VID
+    CHECK_EQ(int(s[2] | s[3] << 8), 0x5060);    // PID
+    CHECK_EQ(int(s[4] | s[5] | s[6] | s[7]), 0);   // XID: none assigned
+    CHECK_EQ(int(s[10]), 1);                    // SKEDB Version
+    CHECK_EQ(int(s[17]), 0x23);                 // xx1xxxxx AVS, xxxxxx1x VBUS powered, xxxxxxx1 PPS
+    CHECK_EQ(int(s[18]), 1);                    // SPR Min PDP, 0.5 W of the 5 V 100 mA mode rounded up
+    CHECK_EQ(int(s[19]), 15);                   // SPR Operational PDP
+    CHECK_EQ(int(s[20]), 33);                   // SPR Max PDP = 11 V * 3 A, the PPS word of Sink_Capabilities
+    CHECK_EQ(int(s[18] <= s[19] && s[19] <= s[20]), 1);   // USB PD 6.5.16: min <= operational <= max
+    CHECK_EQ(int(s[21] | s[22] | s[23]), 0);    // EPR PDPs: zero, the sink is not EPR capable
+}
+
+static void get_sink_cap_ext_is_answered_with_the_skedb_by_default() {
+    // default: the SKEDB. The UGREEN X865 (hardware 2026-11-04) asks right after Get_Sink_Cap and re-announces its caps with
+    // the 7th PDO (SPR AVS APDO) 17 ms after it; Not_Supported or silence leaves it at 6 PDOs.
+    Rig r;
+    CHECK_EQ(int(r.sink.sink_cap_ext_mode()), int(SinkCapExtMode::Skedb));
+    r.ctl(kCtlGetSinkCapExt);
+    CHECK_EQ(r.sent.size(), 1u);
+    CHECK_EQ(r.sent.back().header, 0xF08F);
+}
+
+static void epr_keepalive_is_a_chunked_extended_control() {
+    Rig r;
+    r.caps = make_caps(true);           // pretend the engine decoded the whole EPR list
+    // AVS 9 at 21.7 V (EPR PDO), the source is already in EPR mode
+    r.sink.trigger({9, 21700, 5000}, r.now); r.pump();
+    CHECK_EQ(r.last_type(), kDataEprMode);   // not yet in EPR mode: enter first
+    r.data(kDataEprMode, std::uint32_t(kEprAck) << 24);
+    r.data(kDataEprMode, std::uint32_t(kEprSucceeded) << 24);
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::EprWaitCaps));
+    r.epr_caps_done();                        // the engine decoded the full list
+    CHECK_EQ(r.last_type(), kDataEprRequest);
+    CHECK_EQ(r.sent.back().len, 8);          // RDO + copy of the PDO
+    const auto& d = r.sent.back().data;
+    const std::uint32_t pdo_copy = d[4] | (d[5] << 8) | (d[6] << 16) | (std::uint32_t(d[7]) << 24);
+    CHECK_EQ(pdo_copy, r.caps.pdos[8].raw);
+    CHECK_EQ(r.last_rdo(), rdo_avs(9, 21700, 5000));
+    r.accept_and_ready();
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+    CHECK_EQ(r.sink.status().mv, 21700);
+    // EPR keep-alive every 400 ms (Extended_Control type 3)
+    const std::size_t n0 = r.sent.size();
+    r.run(1000);
+    CHECK_EQ(r.sent.size() >= n0 + 2 ? 1 : 0, 1);
+    const TxMsg* ka = nullptr;
+    for (const TxMsg& m : r.sent) if ((m.header & 0x1F) == kExtControl && ((m.header >> 15) & 1)) ka = &m;
+    CHECK_EQ(ka != nullptr ? 1 : 0, 1);
+    if (ka) {
+        CHECK_EQ(ka->data[2], kEprKeepAlive); CHECK_EQ(ka->len, 4);
+        // Extended header 0x8002: Chunked set, size 2. A source without "unchunked extended messages"
+        // (the Baseus 140W) answers an unchunked one with Not_Supported and Hard Resets the EPR contract.
+        CHECK_EQ(ka->data[0], 2); CHECK_EQ(ka->data[1], 0x80);
+    }
+    // AVS also needs the 5 s re-request
+    r.run(5000);
+    int requests = 0;
+    for (const TxMsg& m : r.sent) if ((m.header & 0x1F) == kDataEprRequest) requests++;
+    CHECK_EQ(requests >= 2 ? 1 : 0, 1);
+}
+
+static void skedb_answer_is_one_chunk() {
+    // Skedb: Sink_Capabilities_Extended, one chunk: ext header 0x8018 (chunked, chunk 0, 24 bytes) + SKEDB + 2 pad
+    Rig r;
+    r.sink.set_sink_cap_ext_mode(SinkCapExtMode::Skedb);
+    r.ctl(kCtlGetSinkCapExt);
+    CHECK_EQ(r.sent.size(), 1u);
+    const auto& m = r.sent.back();
+    CHECK_EQ(m.header, 0xF08F);                 // extended, 7 objects, PD3.x, type 15 (Sink_Capabilities_Extended)
+    CHECK_EQ(m.len, 28);
+    CHECK_EQ(int(m.sop == Sop::Sop), 1);
+    CHECK_EQ(int(m.data[0] | m.data[1] << 8), 0x8018);
+    const auto s = make_skedb();
+    for (unsigned i = 0; i < 24; i++) CHECK_EQ(int(m.data[2 + i]), int(s[i]));
+    CHECK_EQ(int(m.data[26] | m.data[27]), 0);  // padding to the object boundary
+    CHECK_EQ(int(r.sink.status().state), int(SinkState::Idle));
+    r.run(2000);
+    CHECK_EQ(r.sent.size(), 1u);
+}
+
+static void caps_after_skedb_marks_a_reannounce() {
+    // caps_after_skedb: a Source_Capabilities after our SKEDB (the UGREEN re-announce above), the PD Spec Check's evidence that an
+    // R3.3 source no longer defers its SPR AVS APDO; a Hard Reset or a detach forgets it, Not_Supported never sets it.
+    Rig r;
+    const std::uint32_t w5 = (5000u / 50) << 10 | 300;
+    r.data(kDataSourceCap, w5);
+    CHECK_EQ(r.sink.caps_after_skedb(), false);
+    r.ctl(kCtlGetSinkCapExt);
+    CHECK_EQ(r.sink.caps_after_skedb(), false);   // the answer alone: no list after it yet
+    r.data(kDataSourceCap, w5);
+    CHECK_EQ(r.sink.caps_after_skedb(), true);
+    r.sink.on_hard_reset_rx(r.now);
+    CHECK_EQ(r.sink.caps_after_skedb(), false);
+    r.data(kDataSourceCap, w5);
+    CHECK_EQ(r.sink.caps_after_skedb(), false);
+    r.ctl(kCtlGetSinkCapExt); r.data(kDataSourceCap, w5);
+    CHECK_EQ(r.sink.caps_after_skedb(), true);
+    r.sink.detach();
+    CHECK_EQ(r.sink.caps_after_skedb(), false);
+    Rig n;
+    n.sink.set_sink_cap_ext_mode(SinkCapExtMode::NotSupported);
+    n.ctl(kCtlGetSinkCapExt); n.data(kDataSourceCap, w5);
+    CHECK_EQ(n.sink.caps_after_skedb(), false);
+}
+
 int main() {
     for (uint8_t wire : {1, 2, 3}) {
         Rig r;
@@ -420,19 +729,7 @@ int main() {
         CHECK_EQ(r.sink.status().source_hard_resets, std::uint32_t(2));   // a K2-sent reset does not count as the source's
     }
     // ---- after a hard reset the next Source_Capabilities flag a resume; asking for PDO 1 restores 5 V ----
-    {
-        Rig r;
-        r.sink.trigger({3, 0, 0}, r.now); r.pump(); r.accept_and_ready();
-        r.sink.on_hard_reset_rx(r.now);
-        r.run(1000);
-        CHECK_EQ(r.sink.take_resume(), true);
-        CHECK_EQ(r.sink.take_resume(), false);
-        r.sink.trigger({1, 0, 0}, r.now); r.pump();
-        CHECK_EQ(r.last_rdo(), rdo_fixed(1, 3000, 3000, false));
-        r.accept_and_ready();
-        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
-        CHECK_EQ(int(r.sink.status().pos), 1);
-    }
+    hard_reset_flags_a_resume_and_pdo1_restores_5v();
     // ---- a K2 that never asked for anything has nothing to resume (a passive K2 stays silent after a Hard Reset) ----
     {
         Rig r;
@@ -523,22 +820,7 @@ int main() {
     // ---- release while the Request for 5 V (PDO 1) is already in flight: one Request, no second one racing the Accept ----
     // (hardware 2026-11-04, UGREEN X865: the run start's PDO 1 Request was TXSENT, a refusal released the sink and a second
     // Request left 12 ms after the caps; the source's Accept answered the first, the TX of the second timed out)
-    {
-        Rig r;
-        r.sink.trigger({1, 0, 0}, r.now); r.pump();
-        const auto n = r.sent.size();
-        r.sink.release(r.now); r.pump();
-        CHECK_EQ(r.sent.size(), n);                                          // nothing more on the wire
-        CHECK_EQ(int(r.sink.status().state), int(SinkState::Requesting));    // still waiting for the Accept
-        CHECK_EQ(int(r.sink.status().held), 0);                              // but no longer a held trigger
-        r.ctl(kCtlAccept);
-        CHECK_EQ(int(r.sink.status().state), int(SinkState::Transition));
-        r.ctl(kCtlPsRdy);
-        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
-        CHECK_EQ(int(r.sink.status().result), int(SinkResult::Ok));
-        CHECK_EQ(int(r.sink.status().pos), 1); CHECK_EQ(int(r.sink.status().held), 0);
-        CHECK_EQ(r.sent.size(), n);
-    }
+    release_with_pdo1_in_flight_sends_nothing();
     {
         Rig r;   // the same once the Accept is in (Transition)
         r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.ctl(kCtlAccept);
@@ -573,37 +855,7 @@ int main() {
     // re-announces a shorter list while the K2 holds 15 V; the sink answers it with a Request for the held position and the
     // runner's release arrives while that Request is in flight. Exactly one Request is ever outstanding: the release waits
     // for the PS_RDY, then goes out, and VBUS ends at 5 V. ----
-    {
-        Rig r;
-        r.sink.trigger({3, 0, 0}, r.now); r.pump(); r.accept_and_ready();    // 15 V
-        CHECK_EQ(int(r.sink.status().pos), 3);
-        r.caps = SourceCaps{};                                               // 5 V 1.5 A, 9 V 3 A, 15 V 3 A (20 V gone)
-        r.caps.valid = true; r.caps.spec_rev = 2; r.caps.num_pdos = 3;
-        r.caps.pdos[0] = decode_pdo(0x0001905A); r.caps.pdos[1] = decode_pdo(0x0002D12C); r.caps.pdos[2] = decode_pdo(0x0004B12C);
-        const std::size_t n = r.sent.size();
-        const std::uint8_t caps_bytes[4] = {0x5A, 0x90, 0x01, 0x00};
-        r.sink.on_message(Sop::Sop, make_header(kDataSourceCap, 3, 2) | (1u << 8), caps_bytes, r.now);
-        r.pump();
-        CHECK_EQ(r.sent.size(), n + 1);                                      // the sink's answer: PDO 3 again
-        CHECK_EQ(int((r.last_rdo() >> 28) & 7), 3);
-        r.ctl(kCtlAccept);
-        CHECK_EQ(int(r.sink.status().state), int(SinkState::Transition));
-        r.sink.release(r.now); r.pump();                                     // the runner's release, 1.7 ms after the Accept
-        CHECK_EQ(r.sent.size(), n + 1);                                      // not beside the first Request
-        CHECK_EQ(int(r.sink.status().state), int(SinkState::Transition));
-        r.sink.release(r.now); r.pump();                                     // the runner asks every 250 ms: still nothing
-        CHECK_EQ(r.sent.size(), n + 1);
-        r.ctl(kCtlPsRdy);                                                    // PS_RDY of the first Request (VBUS stays 15 V)
-        CHECK_EQ(r.sent.size(), n + 2);                                      // now the release goes out
-        CHECK_EQ(int((r.last_rdo() >> 28) & 7), 1);
-        CHECK_EQ(int(r.sink.status().state), int(SinkState::Aborting));
-        r.accept_and_ready();
-        CHECK_EQ(r.sent.size(), n + 2);
-        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
-        CHECK_EQ(int(r.sink.status().pos), 1); CHECK_EQ(int(r.sink.status().mv), 5000);
-        CHECK_EQ(int(r.sink.status().held), 0);
-        for (const TxMsg& m : r.sent) CHECK_EQ(int(m.hard_reset), 0);
-    }
+    release_waits_behind_the_reannounce_request();
     {   // the same with the release landing before the Accept (Requesting)
         Rig r;
         r.sink.trigger({3, 0, 0}, r.now); r.pump(); r.accept_and_ready();
@@ -684,100 +936,7 @@ int main() {
     }
 
     // ---- the 5 V release is verified: after its PS_RDY VBUS must be at vSafe5V, else retry, then Hard Reset ----
-    {
-        auto feed = [](Rig& r, int mv, std::uint32_t ms) {
-            for (std::uint32_t i = 0; i < ms; i += 10) { r.now += 10; r.sink.on_vbus(mv, r.now); r.sink.tick(r.now); r.pump(); }
-        };
-        auto requests = [](const Rig& r) {
-            std::size_t n = 0;
-            for (const TxMsg& m : r.sent) if (!m.hard_reset && (m.header & 0x1F) == kDataRequest) ++n;
-            return n;
-        };
-        {   // VBUS stays at 15 V: the release Request is repeated twice, then the sink sends a Hard Reset
-            Rig r;
-            r.sink.trigger({3, 0, 0}, r.now); r.pump(); r.accept_and_ready();
-            feed(r, 14850, 100);
-            r.sink.release(r.now); r.pump(); r.accept_and_ready();
-            CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
-            CHECK_EQ(int(r.sink.status().verifying), 1);
-            const std::size_t first = requests(r);
-            feed(r, 14850, kSettleMs - 100);
-            CHECK_EQ(requests(r), first);                                    // still inside the window
-            feed(r, 14850, 200);
-            CHECK_EQ(requests(r), first + 1);                                // retry 1: PDO 1 again
-            CHECK_EQ(int((r.last_rdo() >> 28) & 7), 1);
-            CHECK_EQ(int(r.sink.status().verifying), 1);
-            r.accept_and_ready();
-            feed(r, 14850, kSettleMs + 200);
-            CHECK_EQ(requests(r), first + 2);                                // retry 2
-            r.accept_and_ready();
-            CHECK_EQ(r.sink.status().hard_resets, 0u);
-            feed(r, 14850, kSettleMs + 200);
-            CHECK_EQ(requests(r), first + 2);                                // bounded: no third retry
-            CHECK_EQ(r.sent.back().hard_reset ? 1 : 0, 1);                   // the Hard Reset
-            CHECK_EQ(r.sink.status().hard_resets, 1u);
-            CHECK_EQ(int(r.sink.status().verifying), 0);
-            CHECK_EQ(int(r.sink.status().held), 0);
-        }
-        {   // VBUS comes down to 5 V in time: verified, no retry
-            Rig r;
-            r.sink.trigger({3, 0, 0}, r.now); r.pump(); r.accept_and_ready();
-            feed(r, 14850, 100);
-            r.sink.release(r.now); r.pump(); r.accept_and_ready();
-            const std::size_t first = requests(r);
-            feed(r, 5050, 100);
-            CHECK_EQ(int(r.sink.status().verifying), 0);
-            feed(r, 5050, kSettleMs + kDescentMs);
-            CHECK_EQ(requests(r), first);
-            CHECK_EQ(r.sink.status().hard_resets, 0u);
-        }
-        {   // a no-load source still draining (falling >= 50 mV per 600 ms) gets the descent window, not a retry
-            Rig r;
-            r.sink.trigger({3, 0, 0}, r.now); r.pump(); r.accept_and_ready();
-            feed(r, 14850, 100);
-            r.sink.release(r.now); r.pump(); r.accept_and_ready();
-            const std::size_t first = requests(r);
-            int mv = 14000;
-            for (int i = 0; i < 20; ++i) { feed(r, mv, 200); mv -= 100; }    // 4 s: ~0.5 V/s fall
-            CHECK_EQ(requests(r), first);
-            CHECK_EQ(r.sink.status().hard_resets, 0u);
-            feed(r, 5100, 100);
-            CHECK_EQ(int(r.sink.status().verifying), 0);
-        }
-        {   // no VBUS samples at all (monitor offline): nothing to verify against, the release is taken as done
-            Rig r;
-            r.sink.trigger({3, 0, 0}, r.now); r.pump(); r.accept_and_ready();
-            r.sink.release(r.now); r.pump(); r.accept_and_ready();
-            CHECK_EQ(int(r.sink.status().verifying), 0);
-            r.run(kSettleMs * 3);
-            CHECK_EQ(r.sink.status().hard_resets, 0u);
-        }
-        {   // a self-powered K2 retries the same way but never puts the Hard Reset on the wire
-            Rig r;
-            r.sink.set_never_hard_reset(true);
-            r.sink.trigger({3, 0, 0}, r.now); r.pump(); r.accept_and_ready();
-            feed(r, 14850, 100);
-            r.sink.release(r.now); r.pump(); r.accept_and_ready();
-            const std::size_t first = requests(r);
-            feed(r, 14850, kSettleMs + 200); r.accept_and_ready();
-            feed(r, 14850, kSettleMs + 200); r.accept_and_ready();
-            feed(r, 14850, kSettleMs + 200);
-            CHECK_EQ(requests(r), first + 2);
-            for (const TxMsg& m : r.sent) CHECK_EQ(int(m.hard_reset), 0);
-            CHECK_EQ(r.sink.status().hard_resets, 0u);
-            CHECK_EQ(int(r.sink.status().state), int(SinkState::Failed));
-            CHECK_EQ(int(r.sink.status().verifying), 0);
-        }
-        {   // a retry that is not answered ends in the abort timeout, as before (no extra machinery)
-            Rig r;
-            r.sink.trigger({3, 0, 0}, r.now); r.pump(); r.accept_and_ready();
-            feed(r, 14850, 100);
-            r.sink.release(r.now); r.pump(); r.accept_and_ready();
-            feed(r, 14850, kSettleMs + 200);                                 // retry out, nobody answers
-            feed(r, 14850, kAcceptMs + 100);
-            CHECK_EQ(r.sent.back().hard_reset ? 1 : 0, 1);
-        }
-    }
+    release_to_5v_is_verified_then_retried_then_hard_reset();
 
     // ---- VBUS guard ----
     {
@@ -856,35 +1015,7 @@ int main() {
         }
         CHECK_EQ(int(r.sink.status().state) != int(SinkState::Ready) ? 1 : 0, 1);  // aborted (may be past it)
     }
-    {
-        // Lenovo C135 (hardware 2026-11-03), pattern no-psrdy-on-downstep: PPS 3.3 V from a 5 V contract is Accepted,
-        // no PS_RDY ever follows, VBUS drains ~2 V/s. When VBUS has reached the target the output did make the
-        // step: the contract is taken as ready (no Hard Reset, which cost this charger its output for good).
-        Rig r;
-        r.caps.pdos[5] = decode_pdo(0xC0000000 | (110u << 17) | (33u << 8) | 60u);   // PPS 3.3-11 V 3 A
-        r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
-        r.run(kSettleMs + 100);
-        CHECK_EQ(int(r.sink.trigger({6, 3300, 3000}, r.now)), int(Err::Ok));
-        r.pump(); r.ctl(kCtlAccept);
-        const std::size_t sent = r.sent.size();
-        for (int mv = 5000; mv > 4000; mv -= 200) { r.sink.on_vbus(mv, r.now); r.pump(); r.run(100); }
-        CHECK_EQ(int(r.sink.status().state), int(SinkState::Transition));   // still falling toward the target
-        r.sink.on_vbus(3800, r.now); r.pump();
-        CHECK_EQ(int(r.sink.status().state), int(SinkState::Transition));   // one sample in the band is no step (review item B)
-        for (std::uint32_t t = 0; t < kDownSettleMs + 100; t += 50) { r.sink.on_vbus(3800, r.now); r.pump(); r.run(50); }
-        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
-        CHECK_EQ(int(r.sink.status().result), int(SinkResult::Ok));
-        CHECK_EQ(int(r.sink.status().pos), 6);
-        CHECK_EQ(int(r.sink.status().mv), 3300);
-        CHECK_EQ(int(r.sink.status().held), 1);
-        CHECK_EQ(int(r.sink.status().hard_resets), 0);
-        CHECK_EQ(r.sent.size(), sent);                                      // nothing sent, in particular no Hard Reset
-        r.run(kPsRdyDownMs + 500);                                          // the old deadline passes quietly
-        CHECK_EQ(int(r.sink.status().hard_resets), 0);
-        r.ctl(kCtlPsRdy);                                                   // a late PS_RDY changes nothing
-        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
-        CHECK_EQ(int(r.sink.status().result), int(SinkResult::Ok));
-    }
+    pps_downstep_without_ps_rdy_is_ready_once_vbus_settles();
     {
         // Item G: the status stamps the source's Accept and PS_RDY (the sink's `now`), a new Accept clears the PS_RDY stamp, and a
         // contract taken as ready without a PS_RDY says so (ps_rdy_inferred) and keeps ps_rdy_at 0.
@@ -934,17 +1065,7 @@ int main() {
         CHECK_EQ(int(r.sink.status().result), int(SinkResult::Ok));
         CHECK_EQ(int(r.sink.status().hard_resets), 0);
     }
-    {
-        // The same step with VBUS stuck above the target never gets the benefit: the 4 s window ends in a Hard Reset.
-        Rig r;
-        r.caps.pdos[5] = decode_pdo(0xC0000000 | (110u << 17) | (33u << 8) | 60u);
-        r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
-        r.run(kSettleMs + 100);
-        r.sink.trigger({6, 3300, 3000}, r.now); r.pump(); r.ctl(kCtlAccept);
-        for (std::uint32_t t = 0; t < kPsRdyDownMs + 100; t += 100) { r.sink.on_vbus(4500, r.now); r.pump(); r.run(100); }
-        CHECK_EQ(r.sent.back().hard_reset ? 1 : 0, 1);
-        CHECK_EQ(int(r.sink.status().result), int(SinkResult::Timeout));
-    }
+    pps_downstep_stuck_high_still_hard_resets();
     {
         // A fixed-voltage step down is not covered (the pattern is about programmable sources): still PS_RDY or reset.
         Rig r;
@@ -1155,44 +1276,7 @@ int main() {
         CHECK_EQ(r.last_type(), kDataEprMode);
         CHECK_EQ(r.sent.back().data[3], kEprExit);
     }
-    {
-        Rig r;
-        r.caps = make_caps(true);           // pretend the engine decoded the whole EPR list
-        // AVS 9 at 21.7 V (EPR PDO), the source is already in EPR mode
-        r.sink.trigger({9, 21700, 5000}, r.now); r.pump();
-        CHECK_EQ(r.last_type(), kDataEprMode);   // not yet in EPR mode: enter first
-        r.data(kDataEprMode, std::uint32_t(kEprAck) << 24);
-        r.data(kDataEprMode, std::uint32_t(kEprSucceeded) << 24);
-        CHECK_EQ(int(r.sink.status().state), int(SinkState::EprWaitCaps));
-        r.epr_caps_done();                        // the engine decoded the full list
-        CHECK_EQ(r.last_type(), kDataEprRequest);
-        CHECK_EQ(r.sent.back().len, 8);          // RDO + copy of the PDO
-        const auto& d = r.sent.back().data;
-        const std::uint32_t pdo_copy = d[4] | (d[5] << 8) | (d[6] << 16) | (std::uint32_t(d[7]) << 24);
-        CHECK_EQ(pdo_copy, r.caps.pdos[8].raw);
-        CHECK_EQ(r.last_rdo(), rdo_avs(9, 21700, 5000));
-        r.accept_and_ready();
-        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
-        CHECK_EQ(r.sink.status().mv, 21700);
-        // EPR keep-alive every 400 ms (Extended_Control type 3)
-        const std::size_t n0 = r.sent.size();
-        r.run(1000);
-        CHECK_EQ(r.sent.size() >= n0 + 2 ? 1 : 0, 1);
-        const TxMsg* ka = nullptr;
-        for (const TxMsg& m : r.sent) if ((m.header & 0x1F) == kExtControl && ((m.header >> 15) & 1)) ka = &m;
-        CHECK_EQ(ka != nullptr ? 1 : 0, 1);
-        if (ka) {
-            CHECK_EQ(ka->data[2], kEprKeepAlive); CHECK_EQ(ka->len, 4);
-            // Extended header 0x8002: Chunked set, size 2. A source without "unchunked extended messages"
-            // (the Baseus 140W) answers an unchunked one with Not_Supported and Hard Resets the EPR contract.
-            CHECK_EQ(ka->data[0], 2); CHECK_EQ(ka->data[1], 0x80);
-        }
-        // AVS also needs the 5 s re-request
-        r.run(5000);
-        int requests = 0;
-        for (const TxMsg& m : r.sent) if ((m.header & 0x1F) == kDataEprRequest) requests++;
-        CHECK_EQ(requests >= 2 ? 1 : 0, 1);
-    }
+    epr_keepalive_is_a_chunked_extended_control();
     {
         Rig r;
         r.caps = make_caps(true);
@@ -1437,28 +1521,8 @@ int main() {
     }
 
     // ---- Get_Sink_Cap_Extended (control type 22, USB PD 7.19.4): Sink_Capabilities_Extended / Not_Supported / silence ----
-    {   // the SKEDB itself: 24 bytes, version 1, Sink Modes = AVS + VBUS powered + PPS, EPR fields zero (not EPR capable)
-        const auto s = make_skedb();
-        CHECK_EQ(s.size(), 24u);
-        CHECK_EQ(int(s[0] | s[1] << 8), 0x0716);    // VID
-        CHECK_EQ(int(s[2] | s[3] << 8), 0x5060);    // PID
-        CHECK_EQ(int(s[4] | s[5] | s[6] | s[7]), 0);   // XID: none assigned
-        CHECK_EQ(int(s[10]), 1);                    // SKEDB Version
-        CHECK_EQ(int(s[17]), 0x23);                 // xx1xxxxx AVS, xxxxxx1x VBUS powered, xxxxxxx1 PPS
-        CHECK_EQ(int(s[18]), 1);                    // SPR Min PDP, 0.5 W of the 5 V 100 mA mode rounded up
-        CHECK_EQ(int(s[19]), 15);                   // SPR Operational PDP
-        CHECK_EQ(int(s[20]), 33);                   // SPR Max PDP = 11 V * 3 A, the PPS word of Sink_Capabilities
-        CHECK_EQ(int(s[18] <= s[19] && s[19] <= s[20]), 1);   // USB PD 6.5.16: min <= operational <= max
-        CHECK_EQ(int(s[21] | s[22] | s[23]), 0);    // EPR PDPs: zero, the sink is not EPR capable
-    }
-    {   // default: the SKEDB. The UGREEN X865 (hardware 2026-11-04) asks right after Get_Sink_Cap and re-announces its caps with
-        // the 7th PDO (SPR AVS APDO) 17 ms after it; Not_Supported or silence leaves it at 6 PDOs.
-        Rig r;
-        CHECK_EQ(int(r.sink.sink_cap_ext_mode()), int(SinkCapExtMode::Skedb));
-        r.ctl(kCtlGetSinkCapExt);
-        CHECK_EQ(r.sent.size(), 1u);
-        CHECK_EQ(r.sent.back().header, 0xF08F);
-    }
+    skedb_declares_avs_and_pps();
+    get_sink_cap_ext_is_answered_with_the_skedb_by_default();
     {   // the lab switch can still silence it
         Rig r;
         r.sink.set_sink_cap_ext_mode(SinkCapExtMode::Silent);
@@ -1466,46 +1530,8 @@ int main() {
         r.run(500);
         CHECK_EQ(r.sent.size(), 0u);
     }
-    {   // Skedb: Sink_Capabilities_Extended, one chunk: ext header 0x8018 (chunked, chunk 0, 24 bytes) + SKEDB + 2 pad
-        Rig r;
-        r.sink.set_sink_cap_ext_mode(SinkCapExtMode::Skedb);
-        r.ctl(kCtlGetSinkCapExt);
-        CHECK_EQ(r.sent.size(), 1u);
-        const auto& m = r.sent.back();
-        CHECK_EQ(m.header, 0xF08F);                 // extended, 7 objects, PD3.x, type 15 (Sink_Capabilities_Extended)
-        CHECK_EQ(m.len, 28);
-        CHECK_EQ(int(m.sop == Sop::Sop), 1);
-        CHECK_EQ(int(m.data[0] | m.data[1] << 8), 0x8018);
-        const auto s = make_skedb();
-        for (unsigned i = 0; i < 24; i++) CHECK_EQ(int(m.data[2 + i]), int(s[i]));
-        CHECK_EQ(int(m.data[26] | m.data[27]), 0);  // padding to the object boundary
-        CHECK_EQ(int(r.sink.status().state), int(SinkState::Idle));
-        r.run(2000);
-        CHECK_EQ(r.sent.size(), 1u);
-    }
-    {   // caps_after_skedb: a Source_Capabilities after our SKEDB (the UGREEN re-announce above), the PD Spec Check's evidence that an
-        // R3.3 source no longer defers its SPR AVS APDO; a Hard Reset or a detach forgets it, Not_Supported never sets it.
-        Rig r;
-        const std::uint32_t w5 = (5000u / 50) << 10 | 300;
-        r.data(kDataSourceCap, w5);
-        CHECK_EQ(r.sink.caps_after_skedb(), false);
-        r.ctl(kCtlGetSinkCapExt);
-        CHECK_EQ(r.sink.caps_after_skedb(), false);   // the answer alone: no list after it yet
-        r.data(kDataSourceCap, w5);
-        CHECK_EQ(r.sink.caps_after_skedb(), true);
-        r.sink.on_hard_reset_rx(r.now);
-        CHECK_EQ(r.sink.caps_after_skedb(), false);
-        r.data(kDataSourceCap, w5);
-        CHECK_EQ(r.sink.caps_after_skedb(), false);
-        r.ctl(kCtlGetSinkCapExt); r.data(kDataSourceCap, w5);
-        CHECK_EQ(r.sink.caps_after_skedb(), true);
-        r.sink.detach();
-        CHECK_EQ(r.sink.caps_after_skedb(), false);
-        Rig n;
-        n.sink.set_sink_cap_ext_mode(SinkCapExtMode::NotSupported);
-        n.ctl(kCtlGetSinkCapExt); n.data(kDataSourceCap, w5);
-        CHECK_EQ(n.sink.caps_after_skedb(), false);
-    }
+    skedb_answer_is_one_chunk();
+    caps_after_skedb_marks_a_reannounce();
     {   // NotSupported: control message type 16, no payload
         Rig r;
         r.sink.set_sink_cap_ext_mode(SinkCapExtMode::NotSupported);

@@ -18,6 +18,10 @@
   7 64bit   no unallowlisted 64-bit integer types in src/ or include/k2/ (tools/check_64bit.py)
   8 strings no plain text literal in src/ or include/k2/ outside K2_P(...), a `// k2-plain: <reason>` mark or
             tools/check_strings_allow.txt (tools/check_strings.py)
+    quirks  every row of the pattern and conflict tables in docs/features/CHARGER_QUIRKS.md has a Guard cell; each cited
+            host test is defined in its file and reached from that test binary's main(); every test_* function of a C/C++
+            test is reached from its main() in the default host pass, or tools/check_quirk_guards_allow.txt names the flag
+            pass that runs it (tools/check_quirk_guards.py)
   9 tests   make test (C++, Python, node; the web page tests always run), then make test-specrows (the K2_SPECROWS=1 host pass: the
             per-transition row tests that the default pass compiles out)
  10 sanitizers  tools/static_check.sh sanitize: every host test under ASan + UBSan in the builder image, once with
@@ -57,7 +61,7 @@
             hot, size (image free and the release reference; no last-gate or snapshot files). No host tests: the
             coordinator runs the full gate before every push
 
-The printed `== gate i/N` lines count the steps that run (N = 13 on make gate, 11 on make gate-quick), not the numbers above.
+The printed `== gate i/N` lines count the steps that run (N = 14 on make gate, 12 on make gate-quick), not the numbers above.
 
 `python3 tools/gate.py --update-baseline` rewrites the baseline from the current build."""
 import json
@@ -694,6 +698,14 @@ def step_doclinks():
         raise GateError("dead doc links (fix the path or the heading):\n  " + (r.stderr or r.stdout).strip().replace("\n", "\n  "))
 
 
+def step_quirkguards():
+    r = run([sys.executable, "tools/check_quirk_guards.py"])
+    if r.returncode:
+        raise GateError("quirk guards or unrun tests (docs/features/CHARGER_QUIRKS.md Guard column, tests main()):\n  " +
+                        (r.stderr or r.stdout).strip().replace("\n", "\n  "))
+    print("  " + r.stdout.strip())
+
+
 def step_strings():
     r = run([sys.executable, "tools/check_strings.py"])
     if r.returncode:
@@ -986,6 +998,7 @@ STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invar
          ("stack budget", step_stack), ("map: no malloc / operator new / __cxa_ / 64-bit divmod", step_map),
          ("hot block inside the zero-wait flash window", step_hot), ("remote command ids", step_ids),
          ("plain string literal guard", step_strings), ("doc links", step_doclinks),
+         ("quirk guards (CHARGER_QUIRKS.md Guard cells; every test_ function runs)", step_quirkguards),
          ("tests (C++, Python, node)", step_tests),
          ("sanitizers: host tests under ASan/UBSan (docker)", step_sanitize), ("size report", step_size),
          ("K2_SELFTEST=1 variant (-Werror, layout, stack, map, hot, placement, free)", step_selftest_variant),
