@@ -768,6 +768,37 @@ int main() {
         g_stub.ident.dual_role = 1;
         g_stub.ident_current = true;
         open_link(st, ts, "link_stack_140w");
+        // Each section focused in turn (the focused one fills the screen), then the ring view: every section one row.
+        st.on_button(Button::Plus, ButtonEvent::Short, ts += 100);
+        render(st, ts, "link_stack_140w_cable");
+        st.on_button(Button::Plus, ButtonEvent::Short, ts += 100);
+        render(st, ts, "link_stack_140w_sink");
+        st.on_button(Button::Back, ButtonEvent::Short, ts += 100);
+        render(st, ts, "link_stack_140w_ring");
+
+        // The longest list: 11 PDOs (7 SPR, 4 EPR positions), no two sharing a row: the focused Charger fills the screen and
+        // ends in "+N more". Frames: link_stack_11, link_stack_11_ring.
+        fixture();
+        const pd::Pdo c11[11] = {fx(5000, 3000), fx(9000, 2220), fx(12000, 2500), fx(15000, 1800), fx(20000, 5000),
+                                 pps(3300, 21000, 5000), {pd::PdoType::Avs, 0, 9000, 20000, 5000, 100000}, fx(28000, 5000),
+                                 fx(36000, 4000), fx(48000, 3000), {pd::PdoType::Avs, 0, 15000, 48000, 5000, 240000}};
+        for (int i = 0; i < 11; i++) g_stub.caps.pdos[i] = c11[i];
+        g_stub.caps.num_pdos = 11; g_stub.caps.epr = true;
+        g_stub.contract.pos = 6; g_stub.contract.mv = 9020; g_stub.contract.op_ma = g_stub.contract.max_ma = 3000;
+        g_stub.pm.vbus_mv = 9020; g_stub.pm.current_ma = 2650; g_stub.pm.power_mw = 23903;
+        static Ui u11;
+        ts = 1000;
+        open_link(u11, ts, "link_stack_11");
+        u11.on_button(Button::Back, ButtonEvent::Short, ts += 100);
+        render(u11, ts, "link_stack_11_ring");
+
+        // Nothing on the port: every section its state word, the contract "none". Frame: link_empty.
+        fixture();
+        g_stub.caps = {}; g_stub.contract = {}; g_stub.em = {}; g_stub.cc = 0;
+        g_stub.pm.vbus_mv = 0; g_stub.pm.current_ma = 0; g_stub.pm.power_mw = 0;
+        static Ui ue;
+        ts = 1000;
+        open_link(ue, ts, "link_empty");
 
         fixture();
         const pd::Pdo mi[9] = {fx(5000, 3000), fx(9000, 3000), fx(12000, 2250), fx(15000, 1800), fx(20000, 1350),

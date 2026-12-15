@@ -1026,6 +1026,8 @@ public:
     void set_actions_mode(bool on);
     View view() const { return view_; }
     bool overview_mode() const { return view_ == View::Overview; }
+    // The Overview section i's top as last painted (0..3: Charger, Cable, Sink, contract; 4: the end of the last).
+    int16_t section_y(int i) const { return sec_y_[static_cast<std::size_t>(i)]; }
     bool actions_mode() const { return view_ == View::Actions; }
     bool spec_mode() const { return view_ == View::Spec; }
     // The page is what the ring view shows of it as it stands: 3-slice Overview, nothing of its own in flight.
@@ -1080,7 +1082,6 @@ private:
     void paint_reboot_ask();
     void paint_status(uint32_t now_ms);
     [[gnu::noinline]] bool paint_overview(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink);
-    [[gnu::noinline]] bool paint_slice_stack(int i, const void *tab_data, bool focused, bool &painted);
     bool paint_actions_ident(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink);
     bool paint_body(const MatchResult &r, const pd::SourceCaps &caps, std::span<const uint32_t> sink, bool redraw);
     [[gnu::noinline]] bool paint_body_locked(const void *tab_data);
@@ -1110,8 +1111,8 @@ private:
     uint8_t res_n_ = 0, tot_n_ = 0;        // fact rows and total rows of the last Spec paint
     uint32_t id_sig_ = 0;                  // identity block's hash (0 = repaint)
     uint32_t thumb_sig_ = 0;               // scroll thumb's (first, total) as painted
-    std::array<uint32_t, 3> slice_sig_{};  // 3-slice Overview per-slice hashes (Charger / Cable / Sink)
-    std::array<uint32_t, 3> now_sig_{};    // a Stack slice's "now" watts as painted (kit::paint_stack)
+    std::array<uint32_t, 5> slice_sig_{};  // Overview section hashes (Charger / Cable / Sink / contract), then the ground's end + 1
+    std::array<int16_t, 5> sec_y_{};       // each section's top as last laid out, then the end of the last
     uint32_t reset_armed_until_ = 0;       // 2-press confirm window for inline Reset & re-read
     bool actions_gap_cleared_ = false;     // gap below RowList at kPlaceListY cleared once per Actions entry
     conn::DebouncedSense port_sense_;      // 600 ms debounced idle port-sense classifier

@@ -123,23 +123,6 @@ constexpr bool legacy_row_protocol(fastcharge::Protocol p) {
 enum class Agreement : uint8_t { NoContract, Partial, Full, TypeCOnly };
 Agreement agreement(const MatchResult &r);
 
-// The Link Stack slices' live-row mark (UI_SYSTEM 5.17, "sink's best met", judged within the requested kind): Ok when the
-// ready request is the sink's top PDO of that kind (fixed: its volts at full current; PPS / AVS: volts in range at full
-// current), or, no sink PDO of that kind, the RDO says no Capability Mismatch; Short when it runs below that top (the
-// charger, the cable or the PD limit hold it down) or the source answered Wait; Bad on the mismatch bit, a Reject or no
-// contract; None before PS_RDY or when the data cannot say (no sink caps, the mismatch bit not retained). The K2's own
-// request is judged by the mismatch bit alone.
-enum class Compat : uint8_t { None, Ok, Short, Bad };
-struct CompatInput {
-    const MatchResult &r;
-    const pd::SourceCaps &caps;
-    const pd::Contract &ct;            // ready / rejected / waited of the latest Request
-    Tri mismatch;                      // the sniffed RDO's Capability Mismatch bit
-    std::span<const uint32_t> sink;    // the requester's raw sink PDOs; empty when not seen
-    bool own = false;                  // the K2 itself is the sink: the PDOs are another device's, ignored
-};
-Compat live_compat(const CompatInput &in);
-
 MatchResult match_compute(const MatchInput &in);
 Severity verdict_severity(Verdict v);
 bool gone_footer(const MatchResult &r, StrBuf<32> &out);              // "2 offers not sent now"; false when none
@@ -147,7 +130,6 @@ void match_footer(const MatchResult &r, StrBuf<32> &out);             // one lin
 const char *request_state_name(const pd::Contract &c);               // "", Requested, Accepted, Ready, Rejected
 // RDO flags as whole names, most abnormal first ("Mismatch, USB comm"), at most `room` cells; " +" when some did not fit.
 void rdo_flags_text(uint8_t flags, std::size_t room, StrBuf<32> &out);
-void sink_summary(std::span<const uint32_t> sink, StrBuf<32> &out);   // "Sink caps 5 9 15 20V +PPS"
 
 // ---- The sink's wants list: every Sink_Capabilities PDO of the current attach, lined up with the offers ----
 
