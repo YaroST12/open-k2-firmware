@@ -2471,11 +2471,12 @@ void test_unit_detach_drops_rd_with_the_spoof_armed() {
     end_start_test();
 }
 
-// The spoof's SOP' reply survives one NAK on a FIFO data byte (hardware 2026-12-15, Baseus 140W: the identity reply at an EPR entry
-// was lost on one NAK and the charger answered Enter_Failed "cable not EPR capable"): the partial frame is flushed, the frame written
-// once more, then TX_START; a second NAK gives up (false, no TX_START: half a frame never goes out).
+// The spoof's SOP' reply survives NAKs on its FIFO write (hardware 2026-12-15, Baseus 140W: the identity reply at an EPR entry was
+// lost on one NAK and the charger answered Enter_Failed "cable not EPR capable"; on 2e3c03a9 a second write 0.1 ms after the first
+// NAKed too, right after the chip flagged I_SOFTRST): back off, flush the partial frame, write it again, up to three writes; then
+// TX_START. Three NAKs give up (false, no TX_START: half a frame never goes out).
 void test_sop_prime_reply_retries_after_a_fifo_nak() {
-    for (const int naks : {1, 2}) {
+    for (const int naks : {1, 2, 3}) {
         reset_world();
         fusb302::init();
         fusb302::set_sop_prime_hook(+[](std::uint8_t, std::uint16_t, std::span<const std::uint8_t>) {});
@@ -2487,19 +2488,35 @@ void test_sop_prime_reply_retries_after_a_fifo_nak() {
         const std::array<std::uint8_t, 10> frame = {0x12, 0x12, 0x13, 0x13, 0x82, 0x83, 0x01, 0xFF, 0x14, 0xFE};
         g_log.clear(); g_usb.clear(); g_txfifo.clear();
         i2c::g_fifo_naks = naks;
+        const std::uint32_t t0 = g_ms;
         const bool ok = fusb302::send_sop_prime_frame(frame);
-        CHECK_EQ(ok, naks == 1);
-        const int nak = find_from("FIFO NAK"), flush = find_from("W 06=40");
-        CHECK_EQ(nak >= 0 && flush > nak, true);                       // the partial frame is flushed first
-        int start = -1;
-        for (std::size_t i = 0; i < g_log.size(); i++) if (g_log[i] == "W 06=01") start = int(i);
-        if (naks == 1) {
-            CHECK_EQ(start > flush, true);                                 // then the whole frame, then TX_START
+        CHECK_EQ(ok, naks < 3);
+        int nak_n = 0, flush_n = 0, last_nak = -1, start = -1;
+        bool flush_after_each_nak = true;
+        for (std::size_t i = 0; i < g_log.size(); i++) {
+            if (g_log[i] == "FIFO NAK") {
+                if (last_nak >= 0) {
+                    const int f = find_from("W 06=40", std::size_t(last_nak));
+                    if (f < 0 || f > int(i)) flush_after_each_nak = false;
+                }
+                nak_n++; last_nak = int(i);
+            }
+            if (g_log[i] == "W 06=40") flush_n++;
+            if (g_log[i] == "W 06=01") start = int(i);
+        }
+        CHECK_EQ(nak_n, naks);
+        CHECK_EQ(flush_after_each_nak, true);                             // every rewrite starts from an empty FIFO
+        CHECK_EQ(flush_n, naks < 3 ? naks : 3);                           // one flush per retry (two at most), one on give-up
+        CHECK_EQ(g_ms > t0, true);                                         // the retries wait (host delay_us rounds up to 1 ms)
+        CHECK_EQ(g_ms - t0 <= 2u, true);
+        if (naks < 3) {
+            CHECK_EQ(start > last_nak, true);                              // the whole frame, then TX_START
             CHECK_EQ(g_txfifo.size(), frame.size());
-            CHECK_EQ(usb_has("SOP' TX FIFO write NAK: flushed, retry ok"), true);
+            CHECK_EQ(usb_has(naks == 1 ? "write NAK: 2 tries, 300 us of back-off, sent" : "write NAK: 3 tries, 900 us of back-off, sent"), true);
         } else {
             CHECK_EQ(start, -1);                                           // half a frame never goes out
-            CHECK_EQ(usb_has("SOP' TX FIFO write NAK: flushed, retry failed"), true);
+            CHECK_EQ(find_from("W 06=40", std::size_t(last_nak)) > last_nak, true);   // nor waits in the FIFO for the next TX_START
+            CHECK_EQ(usb_has("write NAK: 3 tries, 900 us of back-off, given up"), true);
         }
         fusb302::set_sop_prime_hook(nullptr);
         end_start_test();
