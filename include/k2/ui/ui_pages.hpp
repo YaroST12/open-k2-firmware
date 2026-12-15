@@ -830,6 +830,7 @@ private:
     bool hero_stale_ = true;               // Running: that reading predates the step, phase or level on screen
     bool hero_fine_ = false;               // Running: ... and is shown to the mV (a walk or sweep row)
     uint32_t level_ms_ = 0;                // Running: when that step, phase or level came on screen
+    uint16_t sweep_set_ = 0;               // Running: the sweep point the window line last latched on (a new point latches at once)
     CableIdentityList::Row row_;           // the Cable list's row being painted (RowSpec points into it)
     StrBuf<40> row_text_;                  // shared row-text buffers: row specs are consumed at once (docs/ui/UI_DESIGN.md)
     StrBuf<16> row_tail_;

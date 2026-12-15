@@ -5739,7 +5739,7 @@ static void ladder_rescales_by_row(int offset) {
     review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
     auto last_req = g_stub.requests;
     uint64_t prev_key = 0;
-    unsigned prev_rescales = 0, keys = 0, within = 0, ticks = 0, ends_checked = 0, bad_ends = 0, zoom_checked = 0, bad_zoom = 0, zoom_off_set = 0;
+    unsigned prev_rescales = 0, keys = 0, within = 0, ticks = 0, ends_checked = 0, bad_ends = 0, zoom_checked = 0, bad_zoom = 0;
     for (uint32_t now = 1500; now <= 3600000 && ui.charger_test_busy(); now += 100) {
         const auto& r = ui.charger_test_results();
         const ctsweep::Live live = r.sweep_live();
@@ -5767,11 +5767,7 @@ static void ladder_rescales_by_row(int offset) {
             ++ends_checked;
             if (l2.active && l2.set_mv) {   // the window around the point, the +-100 mV bracket readable: never the whole range
                 ++zoom_checked;
-                // the window latches with the window line's paint, which the in-flight budget may defer one tick (kFlightPx): a
-                // point counts as wrong when its zoom is still off on the tick after
-                const bool off = m->hi_mv - m->lo_mv > 1000 || m->lo_mv >= l2.set_mv || m->hi_mv <= l2.set_mv;
-                bad_zoom += off && zoom_off_set == l2.set_mv;
-                zoom_off_set = off ? l2.set_mv : 0;
+                bad_zoom += m->hi_mv - m->lo_mv > 1000 || m->lo_mv >= l2.set_mv || m->hi_mv <= l2.set_mv;
             }
             bad_ends += !end_label(m->hi_mv, kit::ladder_end_top(runlay::kLadderH, true)) || !end_label(m->lo_mv, kit::ladder_end_top(runlay::kLadderH, false));
             int16_t tops[kit::kLadderMarks];   // the marks' labels keep a line clear of both ends, in the portrait and the landscape height

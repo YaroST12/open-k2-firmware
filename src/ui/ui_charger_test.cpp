@@ -3211,8 +3211,11 @@ void ChargerTestPage::paint_running(uint32_t now) {
     // the cells follow the runner (rebuilt only when its revision or step moved); the outline moves at once
     const uint32_t at_key = il != ct::Interlude::None ? 0x40000000u | static_cast<uint32_t>(il) : static_cast<uint32_t>(r.index());
     const uint32_t key = mix_u32(mix_u32(r.revision()), at_key) | 1u;
-    if (key != step_key_) {   // the model's, not the paint's: a relaid page (a screenshot) judges nothing anew
+    // a new sweep point is a new level: the window and the ladder's zoom follow it at once, not on the hero's next beat (a retarget
+    // inside one Requesting state left the last point's zoom up for a tick)
+    if (key != step_key_ || live.set_mv != sweep_set_) {   // the model's, not the paint's: a relaid page (a screenshot) judges nothing anew
         step_key_ = key;
+        sweep_set_ = live.set_mv;
         window_due_ = true;
         hero_stale_ = true;   // the next beat repaints the hero even on the same reading: the error waits for it
         level_ms_ = now;
