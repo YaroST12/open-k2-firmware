@@ -2,7 +2,7 @@
 
 The design language of the K2 screen, measured from the charger test.
 
-Updated 2026-12-15: Link and Compat Setup on section text rows (5.17)
+Updated 2026-12-15: Link, Compat Setup, the place, Battery and K2 identities on section text rows (5.17)
 
 - **Reference.** The charger-test flow is the language every page speaks. The user named it the reference.
 - **Sources.** Geometry and colours come from the code: `include/k2/ui/kit.hpp`, `src/ui/kit.cpp`,
@@ -114,10 +114,9 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
 
 | part | geometry |
 |---|---|
-| Identity | y22..67, fixed: headline font 24 at (8, 24), chips (14 px, font 12) beside it while they fit before x216, one line font 12 at y52, a dashed line (4 on, 2 off) at y66 |
-| List | from y68, 7 slots of 20 px; whole-row scroll; a 4 px thumb lane at x220..223 |
+| Identity | y0..47, a two-row section (5.17, `kit::paint_ident`): the place name (`CHARGER`, `CABLE`, `SINK`) and its chips in the heading, the headline row in unit colours (`60W`, `3A 20V`, `20V 3A`), the line row dim (`2 offers, ID not asked`), then the section rule |
+| List | from y48 (`kit::kPlaceListY`), 9 slots of 21 px; whole-row scroll; a 4 px thumb lane at x220..223 |
 | Fact rows | the tool's own rows (offers, contract, e-marker fields, request) in ground, no hairlines |
-| Perforation | a dashed line between the fact rows and the actions, only when fact rows precede them |
 | Action rows | text x8; focus = inverse fill (Classic: the 3 px bar); a blocked tool `kInk3` with its tail word right-aligned to x216; a drill chevron when ready |
 | Keys | reading mode (no row focused): Dn/Up scroll by 6 rows, Dn takes the first action once it is on screen; OK runs the place's own read. With a row focused: Up/Dn move, Up past the first row lets go |
 | Fact line | the focused action's blocker in its tone, or its hint |
@@ -138,11 +137,11 @@ on the place page.
   - OK opens nothing (the Black Box row went with its page, 2026-12-12).
 - Status words that start a phrase use sentence case (`None on either port`, `Not read`, `No session, 3 captures`);
   units and values keep their case (`mV`, `5.27V`).
-- **K2**: the version in font 16 at (8, 25); `up 1h05m  USB HID+WebUSB` (this boot's mode, `usbcfg::describe`) in font 12
-  at y46; a dashed line at y63; the settings list from y66. The USB Link row's note is `usbcfg::link_note` (`HID+WebUSB
+- **K2**: the identity section (0.3): `K2` and the hash chip (amber on a dirty build) in the heading, the version, then
+  `up 1h05m  USB HID+WebUSB` (this boot's mode, `usbcfg::describe`); the settings list from y48. The USB Link row's note is `usbcfg::link_note` (`HID+WebUSB
   active`, `USB link off` or `HID after a replug`), the same truth the USB Link page's footer states. The Display, Home boxes,
   Memory and System sections (7.10) and `Boot info` (this boot's K2B1 record shared as QR codes) follow.
-- A RowList that starts below an identity block or a stamp ends above y220. The page fills that gap once
+- A RowList that starts below an identity section or a stamp ends above y220. The page fills that gap once
   (`kit::fill_list_gap`, or `RowList::fill_gap` for any pitch).
 
 ### 0.4a Battery tool
@@ -151,8 +150,8 @@ on the place page.
 
 | part | geometry and copy |
 |---|---|
-| Identity | the place identity block (`kit::Ident`, `kit::paint_identity`, 0.3): `No run` dim with `Charge, discharge or round trip`; `Charging` / `Discharging` with a `1 of 2` / `2 of 2` chip on a round trip and `Same port, 1h05m12s, 5.431Wh in`; `Charged` + `1 of 2` and the swap instruction between the phases; done: the efficiency (`80.0%`, Ok chip `Round trip`) or the Wh (`Charged` / `Discharged` chip, outline `Cut short` after a power loss) and `Run 7, 2h01m, Same port` |
-| List | kit RowList from y68 (`kit::kPlaceListY`): the facts first (In / Out in `kEnergy` with the mAh in the note, Time with the gaps or the split in the note, Efficiency with "so far" while the discharge runs), then the actions. Idle or done: Start charge, Start discharge, Start round trip, Wiring (`Same port` / `Moved`), End below (`50mA`), End after (`60s`, `2m`..), Saved runs (chevron), Share as QR when done. A run in progress: End charge / End discharge, Finish run (a round trip's charge), Start discharge (between), End below, End after |
+| Identity | the place identity section (`kit::Ident`, `kit::paint_ident`, 0.3), heading `BATTERY`: `No run` dim with `Charge, discharge or round trip`; `Charging` / `Discharging` with a `1 of 2` / `2 of 2` chip on a round trip and `Same port, 1h05m12s, 5.431Wh in`; `Charged` + `1 of 2` and the swap instruction between the phases; done: the efficiency (`80.0%`, Ok chip `Round trip`) or the Wh (`Charged` / `Discharged` chip, outline `Cut short` after a power loss) and `Run 7, 2h01m, Same port` |
+| List | kit RowList from y48 (`kit::kPlaceListY`): the facts first (In / Out in `kEnergy` with the mAh in the note, Time with the gaps or the split in the note, Efficiency with "so far" while the discharge runs), then the actions. Idle or done: Start charge, Start discharge, Start round trip, Wiring (`Same port` / `Moved`), End below (`50mA`), End after (`60s`, `2m`..), Saved runs (chevron), Share as QR when done. A run in progress: End charge / End discharge, Finish run (a round trip's charge), Start discharge (between), End below, End after |
 | Saved runs | identity `Saved runs` / `Newest first, OK opens one`; rows `#7 Round trip` with the efficiency, the Wh or `cut` as tail and `6.115Wh in, 5.001Wh out, 19m` as note; OK opens the run (its identity, facts and Share as QR); BACK returns to the list, then to the main view |
 | Keys | Up/Dn move; OK runs the row (strip verb Start, Stop, Toggle, Cycle, Open, Share; View in Saved runs); End and Finish arm first (row text `kCaution`, strip `Confirm`, Caution footer `OK again ends the charge`) and run on a second OK within 5 s; moving off disarms |
 | Footer | Info `Nothing measuring` / `Ends under 50mA for 60s` / `Discharge starts by itself`; Ok `Round trip 80.0% efficient` / `Run 7 saved`; Caution `Run not saved to flash`, `Phase cut by a power loss`; Error `No power monitor`; a refusal (`Last run not saved yet`) for 2.5 s |
@@ -166,7 +165,6 @@ on the place page.
 | Running verdict cell | 2 px `kAccent` outline along the cell's edge, no dot (5.9) |
 | Reboot HoldCard | square orange (`kCaution`) card x10..213, y70..153, 2 px `kInk` frame, `Reboot in N` font 24 and `release to cancel` font 12 in `kSpotInk`, a 10 px `kSpotInk` bar filling along the bottom |
 | Chips | `kit::draw_chip` (solid) and `kit::draw_chip_frame` (1 px outline), width `kit::chip_w` = 6 px a char + 8 |
-| Dashed line | `kit::draw_dashed` (4 on, 2 off) |
 
 ### 0.6 Not done yet
 
@@ -1122,7 +1120,7 @@ suffix always fits and the limit is always visible. Other protocols, idle and st
 
 ### 7.10 K2 page (Settings, Display, Home boxes, Memory, System), USB Link
 
-Since 2026-12-05 (`k2/ui-k2page`) the K2 place is one list of 38 rows under the identity block,
+Since 2026-12-05 (`k2/ui-k2page`) the K2 place is one list of 38 rows under the identity section,
 with dim section headings (`section_before`): settings, `Display`, `Home boxes`, `Memory`, `System`, then `Boot info`.
 The Memory, Display, Autorotate, Home boxes and Diag sub-pages are gone; their menu ids stay reserved and alias to their
 first K2 row (`SettingsPage::alias_row`), so `k2_remote.py menu` / the web still land there.

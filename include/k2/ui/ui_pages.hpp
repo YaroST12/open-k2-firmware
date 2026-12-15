@@ -1358,7 +1358,7 @@ public:
     void update(uint32_t now_ms) override;
     bool on_event(Event e) override;
     Strip labels() const override;
-    void invalidate() override { static_step_ = 0; ctx_.rows.invalidate(); foot_.invalidate(); id_.invalidate(); }
+    void invalidate() override { static_step_ = 0; ctx_.rows.invalidate(); foot_.invalidate(); id_sig_ = 0; }
     void sample() override;
     ListState list_state() const { return ctx_.rows.state(); }
     int selected() const { return sel_; }
@@ -1377,9 +1377,8 @@ public:
     static constexpr int kBootRow = 37;
     // The row a retired menu id opens the K2 page on (Autorotate, Display, Home boxes, Memory, Diag); -1 for any other menu.
     static int alias_row(Menu m);
-    // The kit identity block (K2 tag, version in font 24, uptime/USB line) y0..63, the list under it.
-    static constexpr int16_t kListY = 64;
-    static constexpr int16_t kIdLineY = 44;   // the uptime/USB line's own slice from here (text at +3 = the kit's line_y)
+    // The kit identity section (K2, the version, the uptime/USB line) y0..47, the list under it.
+    static constexpr int16_t kListY = kit::kPlaceListY;
 private:
     // The USB and PD counters move while a screenshot is being sent (every report bumps TX), and a capture draws the page once
     // per strip: the System rows read this copy, taken once per frame, or a digit would be cut from two different values.
@@ -1400,7 +1399,8 @@ private:
     void commit();                        // closes the editor and stores what it changed (one flash write)
     void disarm();
     int &sel_ = ctx_.keep.settings_sel;   // remembered across page switches
-    Elem foot_, id_, line_;
+    Elem foot_;
+    uint32_t id_sig_ = 0;   // the identity section as painted (kit::paint_ident)
     Live live_;
     memstat::Snapshot mem_{};
     uint32_t armed_at_ = 0;               // Reset boxes armed (the CONFIRM pill) since then; 0 = not armed

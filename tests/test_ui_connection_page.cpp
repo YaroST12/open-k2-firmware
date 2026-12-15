@@ -2917,7 +2917,7 @@ static void test_cable_identity_positive_chips_and_no_trunc() {
 
     auto matches_ident = [&](const kit::Ident &id) -> bool {
         uint32_t sig = 0;
-        kit::paint_identity(s, id, true, sig);
+        kit::paint_ident(s, id, true, sig);
         bool eq = true;
         for (int y = 0; y < bh && eq; y++)
             if (std::memcmp(&orig[size_t(y * bw)], &g_panel[size_t((by + y) * LCD_WIDTH + s.x)], size_t(bw) * sizeof(uint16_t)) != 0)
@@ -2928,6 +2928,7 @@ static void test_cable_identity_positive_chips_and_no_trunc() {
     };
 
     kit::Ident expected;
+    expected.name = text::conn::kSliceTagCable;
     expected.dim = ui.link().cable_stale();
     expected.head.put("5A 20V");
     expected.add("100W", kit::Ident::Solid);
@@ -2936,6 +2937,7 @@ static void test_cable_identity_positive_chips_and_no_trunc() {
     CHECK(matches_ident(expected));
 
     kit::Ident with_no_epr;
+    with_no_epr.name = text::conn::kSliceTagCable;
     with_no_epr.dim = ui.link().cable_stale();
     with_no_epr.head.put("5A 20V");
     with_no_epr.add("100W", kit::Ident::Solid);
@@ -4446,12 +4448,12 @@ static void test_charger_place_goes_stale_on_detach() {
     ui.goto_page(kConnTabAlias, t += 100);               // the Charger place's own page
     settle(ui, t);
     CHECK_EQ(cp(ui).overview_mode(), false);
-    const int px0 = kOppRailThickness, px1 = kOppRailThickness + 208, hy0 = kit::kIdHeadY, hy1 = kit::kIdHeadY + 24;
+    const int px0 = kOppRailThickness, px1 = kOppRailThickness + 208, hy0 = kit::kIdY, hy1 = kit::kIdY + kit::kSecHeadH + kit::kSecRowH;   // the heading and the headline row
     const int ly0 = kit::kPlaceListY, ly1 = kFooterY;
     auto unit_px = [&] { return count_px(ly0, ly1, px0, px1, kAmp) + count_px(ly0, ly1, px0, px1, kVolt); };
     CHECK_EQ(count_px(hy0, hy1, px0, px1, kStale), 0);
     CHECK(unit_px() > 0);
-    CHECK(count_px(hy0, hy1, px0, px1, kInk) > 0);
+    CHECK(count_px(hy0, hy1, px0, px1, kWatt) > 0);   // the headline watts in unit colour
     dump_cable_place_rotations(ui, t, "k2_charger_live");
     ui.goto_page(kConnTabAlias + 2, t += 100);           // the Device place, the same live scene
     settle(ui, t);
@@ -4463,6 +4465,7 @@ static void test_charger_place_goes_stale_on_detach() {
     CHECK_EQ(cp(ui).overview_mode(), false);
     CHECK(count_px(hy0, hy1, px0, px1, kStale) > 0);    // the LAST pill
     CHECK_EQ(count_px(hy0, hy1, px0, px1, kInk), 0);    // the head is grey
+    CHECK_EQ(count_px(hy0, hy1, px0, px1, kWatt), 0);
     CHECK_EQ(count_px(hy0, hy1, px0, px1, kChip), 0);
     CHECK_EQ(unit_px(), 0);
     dump_cable_place_rotations(ui, t, "k2_charger_last");
@@ -4671,7 +4674,7 @@ static void test_failed_cable_reread_marks_the_read_last() {
     CHECK(slice_ink(1).last > 0);
     ui.goto_page(kConnTabAlias + 1, t += 100);          // the Cable place's own page
     settle(ui, t);
-    const int hx1 = kOppRailThickness + 120, hy0 = kit::kIdHeadY, hy1 = kit::kIdHeadY + 24;
+    const int hx1 = kOppRailThickness + 120, hy0 = kit::kIdY, hy1 = kit::kIdY + kit::kSecHeadH + kit::kSecRowH;   // the heading and the headline row
     CHECK_EQ(count_px(hy0, hy1, kOppRailThickness, hx1, kInk), 0);   // the head is dim, like the stale slice
     CHECK(count_px(hy0, hy1, kOppRailThickness, hx1, kInk2) > 0);
     // Grey everywhere, like the slice: a LAST pill instead of the W/EPR chips, no unit colour in the rows.
@@ -4906,8 +4909,12 @@ static void test_charger_header_pd_label_matches_slice() {
         settle(ui, t);
         dump_panel(name);
         std::vector<uint16_t> px;
-        for (int y = 4; y < 24; y++)
-            for (int x = 64; x < 120; x++) px.push_back(g_panel[y * LCD_WIDTH + x]);
+        // The heading's first chip (the label; the chips are right-aligned, so it starts at the first ink after the name).
+        const int y0 = kit::kIdY, y1 = kit::kIdY + kit::kSecHeadH;
+        int x0 = kOppRailThickness + 60;
+        while (x0 < kOppRailThickness + 200 && count_px(y0, y1, x0, x0 + 1, kBg) == y1 - y0) x0++;
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x0 + 30; x++) px.push_back(g_panel[y * LCD_WIDTH + x]);
         g_stub.epr_info_caps = {};
         g_stub.ext = {};
         g_stub.caps = {};

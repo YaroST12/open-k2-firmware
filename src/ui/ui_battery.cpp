@@ -269,6 +269,7 @@ void BatteryPage::update(uint32_t now_ms) {
     if (note_until_ && static_cast<int32_t>(note_until_ - now_ms) <= 0) note_until_ = 0;
     // the identity block
     kit::Ident id;
+    id.name = K2_P("BATTERY");
     if (view_ == View::Runs && pair_.eff != bt::kNoRatio) {   // a charge and a discharge recorded apart: their efficiency
         id.head.put(view::pct(pair_.eff).view());
         StrBuf<12> ids;
@@ -282,7 +283,7 @@ void BatteryPage::update(uint32_t now_ms) {
     } else {
         view::ident(shown_, id);
     }
-    kit::paint_identity(ctx_.content, id, full_, id_sig_);
+    kit::paint_ident(ctx_.content, id, full_, id_sig_);
     full_ = false;
     // the footer: a refusal, an armed hand end, else the state
     StrBuf<28> f;

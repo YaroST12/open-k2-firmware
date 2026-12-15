@@ -259,7 +259,7 @@ static void test_page() {
 static int rows_with_marker() {
     const int x0 = kOppRailThickness;
     int bad = 0;
-    for (int y = kit::kIdDashY + 2; y < 240;) {
+    for (int y = kit::kPlaceListY; y < 240;) {
         auto ink_row = [&](int yy, int a, int b) {
             const std::uint16_t ground = g_panel[yy * LCD_WIDTH + x0 + 5];
             for (int x = a; x < b; x++)
@@ -308,7 +308,7 @@ static void test_classic() {
     bt::hw::service().start(bt::Mode::RoundTrip, bt::Wiring::SamePort, true);
     for (int i = 0; i < 30; i++) bt::hw::poll(t += 1000, true);
     open_settled(ui, bench::Place::Battery, t);
-    CHECK(count_px(kInk3, kOppRailThickness + 8, kit::kIdDashY, kOppRailThickness + 200, kit::kIdDashY + 1) > 90);   // the perforation under the identity block (y kIdDashY)
+    CHECK(count_px(kRule, kOppRailThickness, kit::kPlaceListY - 2, kOppRailThickness + 208, kit::kPlaceListY - 1) == 208);   // the section rule under the identity
     CHECK(count_px(kBg, kOppRailThickness, 0, kOppRailThickness + 208, 240) > 208 * 100);
 }
 

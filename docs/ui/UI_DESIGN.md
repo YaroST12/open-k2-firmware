@@ -174,14 +174,14 @@ Rules:
 
 ### 3.6 UI Reuse Rule (Anti-Pattern: Single-Use Elements)
 
-- **Single-use UI elements are an anti-pattern.** Always reuse `kit::` and `list_view.hpp` primitives (`RowList`, `kv_row`, `draw_chip`, `draw_chip_frame`, `draw_dashed`, `draw_drill`, `draw_alert_band`, `ActionCell`, `ResultGrid`, `ProgressBar`, `paint_identity`, `fill_except`, `ListState::thumb`, `draw_footer_cached`, etc.) before inventing a bespoke painter.
+- **Single-use UI elements are an anti-pattern.** Always reuse `kit::` and `list_view.hpp` primitives (`RowList`, `kv_row`, `draw_chip`, `draw_chip_frame`, `draw_drill`, `draw_alert_band`, `ActionCell`, `ResultGrid`, `ProgressBar`, `paint_section`, `paint_ident`, `fill_except`, `ListState::thumb`, `draw_footer_cached`, etc.) before inventing a bespoke painter.
 - **Justified exceptions require explicit rationale.** Creating a single-use UI element is permitted only when shared primitives cannot meet hard rendering or performance constraints — for example:
   - **Home (`ui_home.cpp`, `home_cell.cpp`)**: uses the `home::Cell` single-pass stack-buffered row compositor (`compose_row` / `paint_stretched`), `home::Sweep`, and `home::DigitField`. The reasons:
     - 48/64 px anti-aliased digits must alpha-blend pixel-for-pixel over the live patient-monitor sweep.
     - The paint stays within the `PaintBudget` (`6000 px / 100 ms` in `test_ui_perf`) with zero overdraw (`test_ui_overdraw`).
     - Glyphs keep their native pixel size under non-integer landscape stretch.
   - **Specialized waveform / capture plots** (e.g., `ui_graphs.cpp`).
-  - Even justified bespoke pages must reuse shared primitives for chrome, rules, dividers, chevrons, identity bands, and scrollbars wherever possible (e.g., `ConnectionPage` reuses `kit::paint_identity`, `kit::draw_dashed`, `kit::draw_drill`, `kit::paint_texts`, `kit::fill_except`, `ListState::thumb`, `ListView::kBarW`, and `draw_footer_budgeted`).
+  - Even justified bespoke pages must reuse shared primitives for chrome, rules, dividers, chevrons, identity bands, and scrollbars wherever possible (e.g., `ConnectionPage` reuses `kit::paint_section`, `kit::paint_ident`, `kit::draw_drill`, `kit::paint_texts`, `kit::fill_except`, `ListState::thumb`, `ListView::kBarW`, and `draw_footer_budgeted`).
 - **Removed legacy v2 single-use widgets.** The following legacy v2 single-use painters/files have been removed in favour of `kit::` primitives: `draw_flow_diagram`, `draw_checklist`, `draw_pill`, `draw_gauge`, `draw_triangle`, `draw_step_tile`, `draw_segmented` (legacy `ui_widgets`), and `ui_orientation.cpp`.
 
 ## 4 Screens

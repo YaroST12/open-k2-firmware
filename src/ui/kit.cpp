@@ -381,14 +381,6 @@ void kv_static_row(const Surface &s, const KvLayout &l, const char *label, int i
     if (trailing_line) gfx_fill(s, 0, kv_row_y(l, i + 1), s.w, 1, kBg);
 }
 
-void draw_dashed(const Surface &s, int16_t x0, int16_t x1, int16_t y, uint16_t ink, uint16_t bg) {
-    for (int16_t x = x0; x < x1; x = static_cast<int16_t>(x + kDashOn + kDashOff)) {
-        const int16_t on = static_cast<int16_t>(std::min<int>(kDashOn, x1 - x));
-        gfx_fill(s, x, y, on, 1, ink);
-        const int16_t off = static_cast<int16_t>(std::min<int>(kDashOff, x1 - x - on));
-        if (off > 0) gfx_fill(s, static_cast<int16_t>(x + on), y, off, 1, bg);
-    }
-}
 
 void kv_cells(const Surface &s, const KvLayout &l, Field *cells, int n, const uint8_t *chars) {
     const Font &f = detail::font_or_small(l.value_font);
@@ -525,62 +517,6 @@ void draw_ident_chip(const Surface &c, int16_t x, int16_t y, const Ident::Chip &
 int16_t chip_w(const Ident::Chip &ch) { return static_cast<int16_t>(badge_text_bounds(kLabelFont, ch.t.view()).w + 8); }
 }  // namespace
 
-bool paint_identity(const Surface &c, const Ident &id, bool full, uint32_t &sig, PaintBudget *bg, const IdentLayout &l) {
-    uint32_t h = mix_u32(uint32_t(id.dim) | uint32_t(id.n) << 1 | uint32_t(l.y) << 8);
-    h = mix(h, id.tag);
-    h = mix(h, id.head.view());
-    for (int i = 0; i < id.n; i++) {
-        h = mix_u32(h, 0x100u | id.chip[i].k);
-        h = mix(h, id.chip[i].t.view());
-    }
-    h = mix(mix_u32(h, 0x200u), id.line.view()) | 1u;
-    if (!full && h == sig) return true;
-    if (bg && !bg->admit(static_cast<int>(c.w) * l.h, true)) return false;
-    sig = h;
-
-    const uint16_t ground = kBg;
-    const bool tagged = id.tag[0] != '\0';
-    const int16_t body_end = static_cast<int16_t>(l.y + l.h - (l.dash ? 2 : 0));
-    const int16_t tag_y = static_cast<int16_t>(l.y + 5);
-    const int16_t head_y = static_cast<int16_t>(l.y + (tagged ? 19 : 2));
-    const int16_t chip_y = static_cast<int16_t>(head_y + (kMid.height - kChipH) / 2);
-    const int16_t line_y = static_cast<int16_t>(head_y + 28);
-
-    char lbuf[kFitBuf];
-    const std::string_view line_v = id.line.view().empty() ? std::string_view{} : fit_data(kLabelFont, id.line.view(), c.w - 12, lbuf);
-    const int16_t tw = tagged ? static_cast<int16_t>(text_width(kLabelFont, id.tag)) : int16_t(0);
-    const int16_t hw = static_cast<int16_t>(text_width(kMid, id.head.view()));
-    const int16_t lw = static_cast<int16_t>(text_width(kLabelFont, line_v));
-    Box holes[6];
-    int nh = 0;
-    if (tw > 0) holes[nh++] = {8, tag_y, tw, static_cast<int16_t>(kLabelFont.height)};
-    if (hw > 0) holes[nh++] = {8, head_y, hw, static_cast<int16_t>(kMid.height)};
-    int16_t cx[3] = {};
-    int shown = 0;
-    for (int16_t x = static_cast<int16_t>(8 + hw + 8); shown < id.n; shown++) {   // a chip that does not fit is left out whole
-        const int16_t cw = chip_w(id.chip[shown]);
-        if (x + cw > c.w - 8) break;
-        cx[shown] = x;
-        holes[nh++] = {x, chip_y, cw, kChipH};
-        x = static_cast<int16_t>(x + cw + 4);
-    }
-    if (lw > 0) holes[nh++] = {8, line_y, lw, static_cast<int16_t>(kLabelFont.height)};
-
-    fill_except(c, {0, l.y, c.w, static_cast<int16_t>(body_end - l.y)}, holes, nh, ground);
-    if (tw > 0) gfx_text(c, kLabelFont, 8, tag_y, id.tag, kInk2, ground);
-    if (hw > 0) gfx_text(c, kMid, 8, head_y, id.head.view(), id.dim ? kInk2 : kInk, ground);
-    for (int i = 0; i < shown; i++) draw_ident_chip(c, cx[i], chip_y, id.chip[i], ground, false, id.dim);
-    if (lw > 0) gfx_text(c, kLabelFont, 8, line_y, line_v, kInk2, ground);
-    if (l.dash) ident_dash(c, static_cast<int16_t>(l.y + l.h - 2));
-    return true;
-}
-
-void ident_dash(const Surface &c, int16_t dy) {
-    gfx_fill(c, 0, dy, 8, 1, kBg);
-    draw_dashed(c, 8, static_cast<int16_t>(c.w - 8), dy, kInk3, kBg);
-    gfx_fill(c, static_cast<int16_t>(c.w - 8), dy, 8, 1, kBg);
-    gfx_fill(c, 0, static_cast<int16_t>(dy + 1), c.w, 1, kBg);
-}
 
 // ---- Badges ---------------------------------------------------------------------------------------------------------
 namespace {
@@ -751,6 +687,28 @@ bool paint_section(const Surface &c, SecBuild fn, const void *ctx, int16_t y, bo
     gfx_fill(c, 0, static_cast<int16_t>(gy + 1), c.w, 1, kRule);
     gfx_fill(c, 0, static_cast<int16_t>(gy + 2), c.w, 1, kBg);
     return true;
+}
+
+namespace {
+// An identity's section: the name and chips, the headline (unit colours; grey when dim), then the line (dim, may be empty).
+void ident_rows(Section &s, SecOut &o, const void *ctx) {
+    const Ident &id = *static_cast<const Ident *>(ctx);
+    s.name = id.name;
+    s.dim = id.dim;
+    for (int i = 0; i < id.n; i++) s.add(id.chip[i].t.view(), id.chip[i].k);
+    SecRow r;
+    r.v.put(id.head.view());
+    o.row(r);
+    r.v.clear();
+    r.v.put(id.line.view());
+    r.ink = SecRow::Dim;
+    o.row(r);
+}
+}  // namespace
+
+bool paint_ident(const Surface &c, const Ident &id, bool full, uint32_t &sig, PaintBudget *bg, int16_t y) {
+    int16_t h = 0;
+    return paint_section(c, &ident_rows, &id, y, false, false, h, sig, bg, full);
 }
 
 void fill_list_gap(const Surface &s, int16_t y) {

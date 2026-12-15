@@ -78,7 +78,7 @@ private:
     StrBuf<16> tail_;                  // the row row_fn is building: its tail and note (views valid until the next row)
     StrBuf<32> note_row_;
     StrBuf<20> text_;
-    uint32_t id_sig_ = 0;              // the identity block as painted (kit::paint_identity)
+    uint32_t id_sig_ = 0;              // the identity block as painted (kit::paint_ident)
     bool full_ = true;                 // the next paint lays the identity block whole
     Elem foot_;                        // footer element cache (draw_footer_cached)
     StrBuf<28> pill_;                  // the toast pill on screen (empty = none): a change repaints the rows under the old one
