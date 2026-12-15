@@ -4,29 +4,29 @@
   {
    "exported": "2026-12-16",
    "card": {
-    "no": 22,
-    "name": "OPPO 63W",
-    "fp": "660B9A77",
+    "no": 24,
+    "name": "OPPO 68W",
+    "fp": "EE993E4D",
     "vid": 8921,
     "pid": 21,
     "brand": "OPPO",
-    "pdp_w": 63,
+    "pdp_w": 68,
     "name_auto": true,
-    "runs": 6,
+    "runs": 1,
     "boots": 12,
-    "uptime_s": 161,
+    "uptime_s": 4655,
     "level": "deep",
     "fw": "1.4.2-1030-9379d44a",
     "state": "Complete",
     "reason": "",
-    "pdos": 6,
+    "pdos": 7,
     "spec_rev": 2,
     "handover": "stayed PD",
     "handover_ms": 20300,
     "groups": {
      "PD": {
       "verdict": "pass",
-      "max_ma": 3000,
+      "max_ma": 3250,
       "max_mv": 20000
      },
      "QC2": {
@@ -73,20 +73,42 @@
      {
       "alg": "PPS (PD3.x)",
       "lo_mv": 5000,
+      "hi_mv": 5900,
+      "max_mv": 5900,
+      "fail_mv": 0,
+      "max_ma": 5100,
+      "err_mv": [
+       25,
+       25,
+       11,
+       15
+      ],
+      "sweep": {
+       "min_mv": 13,
+       "max_mv": 23,
+       "worst_mv": 23,
+       "worst_at_mv": 5000,
+       "peak_mv": 5900,
+       "peak_at_mv": 5900
+      }
+     },
+     {
+      "alg": "PPS (PD3.x)",
+      "lo_mv": 5000,
       "hi_mv": 21000,
       "max_mv": 21000,
       "fail_mv": 0,
-      "max_ma": 3000,
+      "max_ma": 3250,
       "err_mv": [
        24,
-       0,
+       -1,
        11,
-       21
+       20
       ],
       "sweep": {
-       "min_mv": -23,
-       "max_mv": 45,
-       "worst_mv": 45,
+       "min_mv": -28,
+       "max_mv": 40,
+       "worst_mv": 40,
        "worst_at_mv": 14600,
        "peak_mv": 21000,
        "peak_at_mv": 21000
@@ -95,62 +117,67 @@
     ],
     "epr_levels": {},
     "cable": {
-     "seq": 0,
-     "vid": 0,
-     "pid": 0,
-     "max_mv": 20000,
-     "max_ma": 3000,
-     "kind": 0,
+     "seq": 1,
+     "vid": 11009,
+     "pid": 16465,
+     "max_mv": 50000,
+     "max_ma": 5000,
+     "kind": 1,
      "observed": 0,
-     "spoofed": 0
+     "spoofed": 1,
+     "guard": "unknown"
     },
     "oppo_svid": 1,
     "list": {
-     "cls": "plain",
+     "cls": "5A",
      "n": 6,
-     "fp": 1712036471,
+     "fp": 4003020365,
      "sid": 2774237492,
-     "w": 63,
+     "w": 68,
      "pdos": [
       167874860,
       184620,
       246060,
       307500,
-      409900,
-      3248763452
+      409925,
+      3248763457
      ]
     },
     "fw_hash": "9379D44A",
     "cable_seen": {
-     "kind": "not-read",
-     "vid": null,
-     "pid": null,
-     "vdos": [],
-     "max_current_a": null,
-     "max_voltage_v": null,
-     "max_power_w": null,
-     "epr": false,
+     "kind": "spoof",
+     "vid": 11009,
+     "pid": 16465,
+     "vdos": [
+      665152
+     ],
+     "max_current_a": 5,
+     "max_voltage_v": 50,
+     "max_power_w": 240,
+     "epr": true,
      "active": false,
-     "speed": null,
-     "name": null,
-     "spoof_id": null,
+     "speed": "USB 2.0 (480M)",
+     "name": "EPR 50V 5A",
+     "spoof_id": 1,
      "clone": null
     },
     "pd_spec": {
      "fw": "1.4.2-1030-9379d44a",
      "cable_seen": {
-      "kind": "not-read",
-      "vid": null,
-      "pid": null,
-      "vdos": [],
-      "max_current_a": null,
-      "max_voltage_v": null,
-      "max_power_w": null,
-      "epr": false,
+      "kind": "spoof",
+      "vid": 11009,
+      "pid": 16465,
+      "vdos": [
+       665152
+      ],
+      "max_current_a": 5,
+      "max_voltage_v": 50,
+      "max_power_w": 240,
+      "epr": true,
       "active": false,
-      "speed": null,
-      "name": null,
-      "spoof_id": null,
+      "speed": "USB 2.0 (480M)",
+      "name": "EPR 50V 5A",
+      "spoof_id": 1,
       "clone": null
      }
     },
@@ -221,7 +248,7 @@
      "pdo": 0,
      "verdict": 4,
      "mv": 5000,
-     "measured_mv": 5269,
+     "measured_mv": 5268,
      "ma": 0,
      "reason": 11,
      "detail": 7,
@@ -274,10 +301,10 @@
      "group": 0,
      "pos": 5,
      "flags": 0,
-     "pdo": 409900,
+     "pdo": 409925,
      "verdict": 2,
      "mv": 20000,
-     "measured_mv": 20001,
+     "measured_mv": 19995,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -291,7 +318,7 @@
      "pdo": 307500,
      "verdict": 2,
      "mv": 15000,
-     "measured_mv": 15037,
+     "measured_mv": 15032,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -305,7 +332,7 @@
      "pdo": 246060,
      "verdict": 2,
      "mv": 12000,
-     "measured_mv": 12004,
+     "measured_mv": 12002,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -319,7 +346,7 @@
      "pdo": 184620,
      "verdict": 2,
      "mv": 9000,
-     "measured_mv": 8991,
+     "measured_mv": 8992,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -333,7 +360,7 @@
      "pdo": 167874860,
      "verdict": 2,
      "mv": 5000,
-     "measured_mv": 5024,
+     "measured_mv": 5025,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -358,10 +385,136 @@
      "group": 0,
      "pos": 6,
      "flags": 0,
-     "pdo": 3248763452,
+     "pdo": 3228971622,
+     "verdict": 2,
+     "mv": 5440,
+     "measured_mv": 5449,
+     "ma": 1000,
+     "reason": 53,
+     "detail": 2,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 1,
+     "pdo": 3228971622,
+     "verdict": 2,
+     "mv": 5900,
+     "measured_mv": 5915,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 1,
+     "pdo": 3228971622,
+     "verdict": 2,
+     "mv": 5440,
+     "measured_mv": 5451,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 1,
+     "pdo": 3228971622,
+     "verdict": 2,
+     "mv": 5220,
+     "measured_mv": 5245,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 1,
+     "pdo": 3228971622,
+     "verdict": 2,
+     "mv": 5000,
+     "measured_mv": 5025,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 0,
+     "pdo": 3228971622,
+     "verdict": 2,
+     "mv": 5900,
+     "measured_mv": 5914,
+     "ma": 5000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 0,
+     "pdo": 3228971622,
+     "verdict": 4,
+     "mv": 5900,
+     "measured_mv": 0,
+     "ma": 5100,
+     "reason": 22,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 0,
+     "pdo": 3228971622,
+     "verdict": 2,
+     "mv": 5440,
+     "measured_mv": 5560,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 0,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 6,
+     "flags": 0,
+     "pdo": 3228971622,
+     "verdict": 2,
+     "mv": 5900,
+     "measured_mv": 5913,
+     "ma": 1000,
+     "reason": 0,
+     "detail": 161,
+     "tries": 0
+    },
+    {
+     "alg": 4,
+     "group": 0,
+     "pos": 7,
+     "flags": 0,
+     "pdo": 3248763457,
      "verdict": 2,
      "mv": 13000,
-     "measured_mv": 13009,
+     "measured_mv": 13006,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -370,12 +523,12 @@
     {
      "alg": 4,
      "group": 0,
-     "pos": 6,
+     "pos": 7,
      "flags": 1,
-     "pdo": 3248763452,
+     "pdo": 3248763457,
      "verdict": 2,
      "mv": 21000,
-     "measured_mv": 21021,
+     "measured_mv": 21020,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -384,37 +537,37 @@
     {
      "alg": 4,
      "group": 0,
-     "pos": 6,
+     "pos": 7,
      "flags": 1,
-     "pdo": 3248763452,
+     "pdo": 3248763457,
      "verdict": 2,
      "mv": 13000,
      "measured_mv": 13011,
      "ma": 1000,
-     "reason": 53,
-     "detail": 1,
+     "reason": 0,
+     "detail": 0,
      "tries": 0
     },
     {
      "alg": 4,
      "group": 0,
-     "pos": 6,
+     "pos": 7,
      "flags": 1,
-     "pdo": 3248763452,
+     "pdo": 3248763457,
      "verdict": 2,
      "mv": 9000,
-     "measured_mv": 9000,
+     "measured_mv": 8999,
      "ma": 1000,
-     "reason": 53,
-     "detail": 1,
+     "reason": 0,
+     "detail": 0,
      "tries": 0
     },
     {
      "alg": 4,
      "group": 0,
-     "pos": 6,
+     "pos": 7,
      "flags": 1,
-     "pdo": 3248763452,
+     "pdo": 3248763457,
      "verdict": 2,
      "mv": 5000,
      "measured_mv": 5024,
@@ -426,13 +579,13 @@
     {
      "alg": 4,
      "group": 0,
-     "pos": 6,
+     "pos": 7,
      "flags": 0,
-     "pdo": 3248763452,
+     "pdo": 3248763457,
      "verdict": 2,
      "mv": 21000,
-     "measured_mv": 21023,
-     "ma": 3000,
+     "measured_mv": 21021,
+     "ma": 3250,
      "reason": 0,
      "detail": 0,
      "tries": 0
@@ -440,12 +593,12 @@
     {
      "alg": 4,
      "group": 0,
-     "pos": 6,
+     "pos": 7,
      "flags": 0,
-     "pdo": 3248763452,
+     "pdo": 3248763457,
      "verdict": 2,
      "mv": 13000,
-     "measured_mv": 13119,
+     "measured_mv": 13103,
      "ma": 1000,
      "reason": 0,
      "detail": 0,
@@ -454,12 +607,12 @@
     {
      "alg": 4,
      "group": 0,
-     "pos": 6,
+     "pos": 7,
      "flags": 0,
-     "pdo": 3248763452,
+     "pdo": 3248763457,
      "verdict": 2,
      "mv": 21000,
-     "measured_mv": 21020,
+     "measured_mv": 21019,
      "ma": 1000,
      "reason": 0,
      "detail": 161,
@@ -515,7 +668,7 @@
      "pdo": 0,
      "verdict": 4,
      "mv": 5000,
-     "measured_mv": 5268,
+     "measured_mv": 5269,
      "ma": 0,
      "reason": 11,
      "detail": 6,
@@ -613,7 +766,7 @@
      "pdo": 0,
      "verdict": 2,
      "mv": 5000,
-     "measured_mv": 5025,
+     "measured_mv": 5024,
      "ma": 0,
      "reason": 0,
      "detail": 0,
@@ -627,7 +780,7 @@
      "pdo": 0,
      "verdict": 2,
      "mv": 9000,
-     "measured_mv": 8999,
+     "measured_mv": 8996,
      "ma": 0,
      "reason": 0,
      "detail": 0,
@@ -641,7 +794,7 @@
      "pdo": 0,
      "verdict": 2,
      "mv": 12000,
-     "measured_mv": 12014,
+     "measured_mv": 12009,
      "ma": 0,
      "reason": 0,
      "detail": 0,
@@ -655,7 +808,7 @@
      "pdo": 0,
      "verdict": 4,
      "mv": 20000,
-     "measured_mv": 12013,
+     "measured_mv": 12010,
      "ma": 0,
      "reason": 37,
      "detail": 0,
@@ -669,7 +822,7 @@
      "pdo": 0,
      "verdict": 2,
      "mv": 5000,
-     "measured_mv": 5025,
+     "measured_mv": 5024,
      "ma": 0,
      "reason": 0,
      "detail": 0,
@@ -683,7 +836,7 @@
      "pdo": 0,
      "verdict": 2,
      "mv": 9000,
-     "measured_mv": 8800,
+     "measured_mv": 8799,
      "ma": 0,
      "reason": 0,
      "detail": 0,
@@ -697,7 +850,7 @@
      "pdo": 0,
      "verdict": 2,
      "mv": 12000,
-     "measured_mv": 11815,
+     "measured_mv": 11813,
      "ma": 0,
      "reason": 0,
      "detail": 0,
@@ -711,7 +864,7 @@
      "pdo": 0,
      "verdict": 2,
      "mv": 9000,
-     "measured_mv": 9000,
+     "measured_mv": 8998,
      "ma": 0,
      "reason": 0,
      "detail": 0,
@@ -753,7 +906,7 @@
      "pdo": 0,
      "verdict": 4,
      "mv": 20000,
-     "measured_mv": 12013,
+     "measured_mv": 12015,
      "ma": 0,
      "reason": 37,
      "detail": 0,
@@ -809,7 +962,7 @@
      "pdo": 0,
      "verdict": 4,
      "mv": 9000,
-     "measured_mv": 5025,
+     "measured_mv": 5021,
      "ma": 0,
      "reason": 33,
      "detail": 7,
@@ -863,169 +1016,213 @@
      {
       "range": 0,
       "lo_mv": 5000,
+      "n": 10,
+      "step_mv": 100,
+      "unit_mv": 1,
+      "buckets": [
+       {
+        "mean_mv": 23,
+        "min_mv": 23,
+        "max_mv": 23
+       },
+       null,
+       {
+        "mean_mv": 22,
+        "min_mv": 22,
+        "max_mv": 22
+       },
+       null,
+       {
+        "mean_mv": 18,
+        "min_mv": 18,
+        "max_mv": 18
+       },
+       null,
+       {
+        "mean_mv": 15,
+        "min_mv": 15,
+        "max_mv": 15
+       },
+       null,
+       {
+        "mean_mv": 13,
+        "min_mv": 13,
+        "max_mv": 13
+       },
+       {
+        "mean_mv": 13,
+        "min_mv": 13,
+        "max_mv": 13
+       }
+      ],
+      "alg": "PPS (PD3.x)"
+     },
+     {
+      "range": 1,
+      "lo_mv": 5000,
       "n": 161,
       "step_mv": 100,
-      "unit_mv": 2,
+      "unit_mv": 1,
       "buckets": [
        {
         "mean_mv": 22,
-        "min_mv": 16,
-        "max_mv": 26
+        "min_mv": 19,
+        "max_mv": 25
        },
        {
-        "mean_mv": 14,
-        "min_mv": 12,
-        "max_mv": 14
-       },
-       {
-        "mean_mv": 14,
-        "min_mv": 12,
-        "max_mv": 16
-       },
-       {
-        "mean_mv": 4,
-        "min_mv": 0,
-        "max_mv": 8
-       },
-       {
-        "mean_mv": -2,
-        "min_mv": -8,
-        "max_mv": 4
-       },
-       {
-        "mean_mv": -6,
-        "min_mv": -6,
-        "max_mv": -6
-       },
-       {
-        "mean_mv": -4,
-        "min_mv": -10,
-        "max_mv": 8
-       },
-       {
-        "mean_mv": 2,
-        "min_mv": 0,
-        "max_mv": 2
-       },
-       {
-        "mean_mv": -2,
-        "min_mv": -4,
-        "max_mv": 0
-       },
-       {
-        "mean_mv": -4,
-        "min_mv": -6,
-        "max_mv": -2
-       },
-       {
-        "mean_mv": -14,
-        "min_mv": -16,
-        "max_mv": -12
-       },
-       {
-        "mean_mv": -18,
-        "min_mv": -18,
-        "max_mv": -18
-       },
-       {
-        "mean_mv": -22,
-        "min_mv": -24,
-        "max_mv": -18
-       },
-       {
-        "mean_mv": 14,
-        "min_mv": 12,
-        "max_mv": 14
-       },
-       {
-        "mean_mv": 12,
-        "min_mv": 8,
-        "max_mv": 14
-       },
-       {
-        "mean_mv": 14,
-        "min_mv": 10,
-        "max_mv": 20
-       },
-       {
-        "mean_mv": 8,
-        "min_mv": 6,
-        "max_mv": 12
-       },
-       {
-        "mean_mv": 6,
-        "min_mv": 0,
-        "max_mv": 10
-       },
-       {
-        "mean_mv": 4,
-        "min_mv": 2,
-        "max_mv": 8
-       },
-       {
-        "mean_mv": 44,
-        "min_mv": 42,
-        "max_mv": 46
-       },
-       {
-        "mean_mv": 40,
-        "min_mv": 38,
-        "max_mv": 42
-       },
-       {
-        "mean_mv": 36,
-        "min_mv": 32,
-        "max_mv": 38
-       },
-       {
-        "mean_mv": 26,
-        "min_mv": 22,
-        "max_mv": 30
-       },
-       {
-        "mean_mv": 16,
-        "min_mv": 14,
-        "max_mv": 20
-       },
-       {
-        "mean_mv": 14,
-        "min_mv": 12,
-        "max_mv": 16
-       },
-       {
-        "mean_mv": 24,
-        "min_mv": 8,
-        "max_mv": 40
-       },
-       {
-        "mean_mv": 34,
-        "min_mv": 30,
-        "max_mv": 36
-       },
-       {
-        "mean_mv": 36,
-        "min_mv": 34,
-        "max_mv": 36
-       },
-       {
-        "mean_mv": 28,
-        "min_mv": 22,
-        "max_mv": 30
-       },
-       {
-        "mean_mv": 16,
-        "min_mv": 14,
+        "mean_mv": 17,
+        "min_mv": 15,
         "max_mv": 18
        },
        {
-        "mean_mv": 12,
+        "mean_mv": 13,
+        "min_mv": 12,
+        "max_mv": 15
+       },
+       {
+        "mean_mv": 3,
+        "min_mv": -1,
+        "max_mv": 7
+       },
+       {
+        "mean_mv": -4,
+        "min_mv": -4,
+        "max_mv": -3
+       },
+       {
+        "mean_mv": -7,
+        "min_mv": -8,
+        "max_mv": -5
+       },
+       {
+        "mean_mv": -6,
+        "min_mv": -11,
+        "max_mv": 4
+       },
+       {
+        "mean_mv": -1,
+        "min_mv": -1,
+        "max_mv": 0
+       },
+       {
+        "mean_mv": -2,
+        "min_mv": -3,
+        "max_mv": -1
+       },
+       {
+        "mean_mv": -7,
+        "min_mv": -9,
+        "max_mv": -5
+       },
+       {
+        "mean_mv": -18,
+        "min_mv": -21,
+        "max_mv": -16
+       },
+       {
+        "mean_mv": -23,
+        "min_mv": -25,
+        "max_mv": -21
+       },
+       {
+        "mean_mv": -26,
+        "min_mv": -28,
+        "max_mv": -22
+       },
+       {
+        "mean_mv": 10,
         "min_mv": 10,
-        "max_mv": 14
+        "max_mv": 10
+       },
+       {
+        "mean_mv": 7,
+        "min_mv": 6,
+        "max_mv": 8
        },
        {
         "mean_mv": 12,
-        "min_mv": 8,
-        "max_mv": 20
+        "min_mv": 7,
+        "max_mv": 16
+       },
+       {
+        "mean_mv": 3,
+        "min_mv": 2,
+        "max_mv": 5
+       },
+       {
+        "mean_mv": -3,
+        "min_mv": -3,
+        "max_mv": -2
+       },
+       {
+        "mean_mv": -3,
+        "min_mv": -4,
+        "max_mv": -3
+       },
+       {
+        "mean_mv": 38,
+        "min_mv": 36,
+        "max_mv": 40
+       },
+       {
+        "mean_mv": 35,
+        "min_mv": 33,
+        "max_mv": 36
+       },
+       {
+        "mean_mv": 31,
+        "min_mv": 30,
+        "max_mv": 32
+       },
+       {
+        "mean_mv": 21,
+        "min_mv": 14,
+        "max_mv": 28
+       },
+       {
+        "mean_mv": 13,
+        "min_mv": 10,
+        "max_mv": 15
+       },
+       {
+        "mean_mv": 11,
+        "min_mv": 10,
+        "max_mv": 12
+       },
+       {
+        "mean_mv": 22,
+        "min_mv": 9,
+        "max_mv": 34
+       },
+       {
+        "mean_mv": 29,
+        "min_mv": 24,
+        "max_mv": 35
+       },
+       {
+        "mean_mv": 24,
+        "min_mv": 22,
+        "max_mv": 26
+       },
+       {
+        "mean_mv": 21,
+        "min_mv": 15,
+        "max_mv": 25
+       },
+       {
+        "mean_mv": 13,
+        "min_mv": 11,
+        "max_mv": 14
+       },
+       {
+        "mean_mv": 6,
+        "min_mv": 4,
+        "max_mv": 9
+       },
+       {
+        "mean_mv": 12,
+        "min_mv": 6,
+        "max_mv": 19
        }
       ],
       "alg": "PPS (PD3.x)"
@@ -1034,6 +1231,22 @@
     "sweep_depth": "200 mV"
    },
    "lists": [
+    {
+     "cls": "5A",
+     "n": 6,
+     "fp": 4003020365,
+     "sid": 2774237492,
+     "w": 68,
+     "pdos": [
+      167874860,
+      184620,
+      246060,
+      307500,
+      409925,
+      3248763457
+     ],
+     "no": 24
+    },
     {
      "cls": "plain",
      "n": 6,
@@ -1066,56 +1279,42 @@
       3248763452
      ],
      "no": 23
-    },
-    {
-     "cls": "OnePlus",
-     "n": 6,
-     "fp": 3539455279,
-     "sid": 2774237492,
-     "w": 68,
-     "pdos": [
-      167874860,
-      184620,
-      246060,
-      307500,
-      409925,
-      3248763457
-     ],
-     "no": 16
     }
    ],
    "pdspec": {
     "version": 3,
     "caps_change": null,
-    "fp": 1712036471,
+    "fp": 500299729,
     "fw": "1.4.2-1030-9379d44a",
     "cable_seen": {
-     "kind": "not-read",
-     "vid": null,
-     "pid": null,
-     "vdos": [],
-     "max_current_a": null,
-     "max_voltage_v": null,
-     "max_power_w": null,
-     "epr": false,
+     "kind": "spoof",
+     "vid": 11009,
+     "pid": 16465,
+     "vdos": [
+      665152
+     ],
+     "max_current_a": 5,
+     "max_voltage_v": 50,
+     "max_power_w": 240,
+     "epr": true,
      "active": false,
-     "speed": null,
-     "name": null,
-     "spoof_id": null,
+     "speed": "USB 2.0 (480M)",
+     "name": "EPR 50V 5A",
+     "spoof_id": 1,
      "clone": null
     },
     "state": "finished",
     "stop_code": 1,
     "stop": "done",
-    "score": 90,
-    "elapsed_s": 322,
+    "score": 108,
+    "elapsed_s": 327,
     "release_unconfirmed": false,
     "caps_note": "PPS without AVS: allowed before PD R3.3",
     "full20": false,
     "tally": {
      "pass": 31,
-     "fail": 6,
-     "skip": 34,
+     "fail": 7,
+     "skip": 33,
      "unverified": 1
     },
     "checks": [
@@ -1130,11 +1329,11 @@
       "n": 766,
       "fails": 0,
       "penalty": 0,
-      "worst": 6492,
+      "worst": 5856,
       "lo": 0,
       "hi": 17000,
-      "a": 38,
-      "b": 175
+      "a": 39,
+      "b": 100
      },
      {
       "key": "ps_rdy_time",
@@ -1147,7 +1346,7 @@
       "n": 20,
       "fails": 0,
       "penalty": 0,
-      "worst": 233613,
+      "worst": 239976,
       "lo": 0,
       "hi": 325000,
       "a": 5,
@@ -1164,7 +1363,7 @@
       "n": 20,
       "fails": 0,
       "penalty": 0,
-      "worst": 34068,
+      "worst": 33346,
       "lo": 25000,
       "hi": 0,
       "a": 3,
@@ -1181,7 +1380,7 @@
       "n": 10,
       "fails": 1,
       "penalty": 3,
-      "worst": 5256,
+      "worst": 5360,
       "lo": 0,
       "hi": 5250,
       "a": 3,
@@ -1198,7 +1397,7 @@
       "n": 10,
       "fails": 0,
       "penalty": 0,
-      "worst": 9004,
+      "worst": 8989,
       "lo": 8550,
       "hi": 0,
       "a": 1,
@@ -1215,7 +1414,7 @@
       "n": 10,
       "fails": 0,
       "penalty": 0,
-      "worst": 71107,
+      "worst": 71299,
       "lo": 0,
       "hi": 310000,
       "a": 1,
@@ -1232,7 +1431,7 @@
       "n": 10,
       "fails": 0,
       "penalty": 0,
-      "worst": 256164,
+      "worst": 262460,
       "lo": 0,
       "hi": 310000,
       "a": 5,
@@ -1249,7 +1448,7 @@
       "n": 20,
       "fails": 9,
       "penalty": 27,
-      "worst": 11978,
+      "worst": 11940,
       "lo": 13750,
       "hi": 1000000,
       "a": 5,
@@ -1266,10 +1465,10 @@
       "n": 20,
       "fails": 0,
       "penalty": 0,
-      "worst": 5025,
+      "worst": 5026,
       "lo": 4750,
       "hi": 5250,
-      "a": 2,
+      "a": 4,
       "b": 1
      },
      {
@@ -1280,14 +1479,14 @@
       "weight": 3,
       "verdict": "pass",
       "skip": null,
-      "n": 721,
+      "n": 718,
       "fails": 0,
       "penalty": 0,
-      "worst": 5,
+      "worst": 7,
       "lo": -8,
       "hi": 0,
-      "a": 6,
-      "b": 208
+      "a": 135,
+      "b": 207
      },
      {
       "key": "pps_accuracy",
@@ -1303,7 +1502,7 @@
       "worst": 5026,
       "lo": 4750,
       "hi": 5250,
-      "a": 134,
+      "a": 183,
       "b": 50
      },
      {
@@ -1315,13 +1514,13 @@
       "verdict": "unverified",
       "skip": null,
       "n": 360,
-      "fails": 49,
+      "fails": 54,
       "penalty": 0,
-      "worst": 275882,
+      "worst": 262905,
       "lo": 0,
       "hi": 25000,
-      "a": 6,
-      "b": 192
+      "a": 135,
+      "b": 196
      },
      {
       "key": "pps_keepalive",
@@ -1334,10 +1533,10 @@
       "n": 1,
       "fails": 0,
       "penalty": 0,
-      "worst": 14081,
+      "worst": 14077,
       "lo": 12000,
       "hi": 15000,
-      "a": 6,
+      "a": 7,
       "b": 0
      },
      {
@@ -1368,7 +1567,7 @@
       "n": 1,
       "fails": 0,
       "penalty": 0,
-      "worst": 102,
+      "worst": 100,
       "lo": 0,
       "hi": 685,
       "a": 0,
@@ -1385,7 +1584,7 @@
       "n": 1,
       "fails": 0,
       "penalty": 0,
-      "worst": 740,
+      "worst": 760,
       "lo": 660,
       "hi": 1000,
       "a": 0,
@@ -1402,7 +1601,7 @@
       "n": 1,
       "fails": 0,
       "penalty": 0,
-      "worst": 20,
+      "worst": 0,
       "lo": 0,
       "hi": 275,
       "a": 0,
@@ -1419,7 +1618,7 @@
       "n": 1,
       "fails": 0,
       "penalty": 0,
-      "worst": 141,
+      "worst": 142,
       "lo": 0,
       "hi": 250,
       "a": 0,
@@ -1487,10 +1686,10 @@
       "n": 386,
       "fails": 0,
       "penalty": 0,
-      "worst": 19644,
+      "worst": 19055,
       "lo": 0,
       "hi": 25000,
-      "a": 166,
+      "a": 167,
       "b": 50
      },
      {
@@ -1504,11 +1703,11 @@
       "n": 746,
       "fails": 0,
       "penalty": 0,
-      "worst": 103364,
+      "worst": 103148,
       "lo": 0,
       "hi": 277000,
-      "a": 182,
-      "b": 50
+      "a": 55,
+      "b": 210
      },
      {
       "key": "pps_overshoot",
@@ -1521,10 +1720,10 @@
       "n": 746,
       "fails": 1,
       "penalty": 3,
-      "worst": 4090,
+      "worst": 4084,
       "lo": 4650,
       "hi": 1000000,
-      "a": 182,
+      "a": 183,
       "b": 50
      },
      {
@@ -1538,10 +1737,10 @@
       "n": 746,
       "fails": 0,
       "penalty": 0,
-      "worst": 17999,
+      "worst": 19000,
       "lo": 0,
       "hi": 150000,
-      "a": 182,
+      "a": 183,
       "b": 50
      },
      {
@@ -1558,7 +1757,7 @@
       "worst": 0,
       "lo": 0,
       "hi": 0,
-      "a": 6,
+      "a": 7,
       "b": 210
      },
      {
@@ -1569,13 +1768,13 @@
       "weight": 1,
       "verdict": "pass",
       "skip": null,
-      "n": 1,
+      "n": 7,
       "fails": 0,
       "penalty": 0,
-      "worst": 3682,
+      "worst": 3764,
       "lo": 0,
       "hi": 17000,
-      "a": 166,
+      "a": 183,
       "b": 50
      },
      {
@@ -1691,7 +1890,7 @@
       "n": 1,
       "fails": 0,
       "penalty": 0,
-      "worst": 142,
+      "worst": 140,
       "lo": 0,
       "hi": 250,
       "a": 0,
@@ -1708,10 +1907,10 @@
       "n": 366,
       "fails": 0,
       "penalty": 0,
-      "worst": 4,
+      "worst": 5,
       "lo": 0,
       "hi": 70,
-      "a": 6,
+      "a": 7,
       "b": 88
      },
      {
@@ -1788,16 +1987,16 @@
       "kind": "max",
       "unit": "count",
       "weight": 3,
-      "verdict": "skip",
-      "skip": "no SCE",
-      "n": 0,
-      "fails": 0,
-      "penalty": 0,
-      "worst": null,
-      "lo": 0,
+      "verdict": "fail",
+      "skip": null,
+      "n": 1,
+      "fails": 1,
+      "penalty": 3,
+      "worst": 64,
+      "lo": 7233,
       "hi": 0,
-      "a": 0,
-      "b": 0
+      "a": 6,
+      "b": 102
      },
      {
       "key": "pdp_epr",
@@ -1823,7 +2022,7 @@
       "unit": "mv",
       "weight": 3,
       "verdict": "skip",
-      "skip": "no EPR proof",
+      "skip": "no AVS",
       "n": 0,
       "fails": 0,
       "penalty": 0,
@@ -1840,7 +2039,7 @@
       "unit": "mv",
       "weight": 2,
       "verdict": "skip",
-      "skip": "no EPR proof",
+      "skip": "no AVS",
       "n": 0,
       "fails": 0,
       "penalty": 0,
@@ -1857,7 +2056,7 @@
       "unit": "us",
       "weight": 2,
       "verdict": "skip",
-      "skip": "no EPR proof",
+      "skip": "no AVS",
       "n": 0,
       "fails": 0,
       "penalty": 0,
@@ -1874,7 +2073,7 @@
       "unit": "us",
       "weight": 2,
       "verdict": "skip",
-      "skip": "no EPR proof",
+      "skip": "no AVS",
       "n": 0,
       "fails": 0,
       "penalty": 0,
@@ -1891,7 +2090,7 @@
       "unit": "mv",
       "weight": 3,
       "verdict": "skip",
-      "skip": "no EPR proof",
+      "skip": "no AVS",
       "n": 0,
       "fails": 0,
       "penalty": 0,
@@ -1908,7 +2107,7 @@
       "unit": "us",
       "weight": 2,
       "verdict": "skip",
-      "skip": "no EPR proof",
+      "skip": "no AVS",
       "n": 0,
       "fails": 0,
       "penalty": 0,
@@ -1925,7 +2124,7 @@
       "unit": "mv",
       "weight": 2,
       "verdict": "skip",
-      "skip": "no EPR proof",
+      "skip": "no AVS",
       "n": 0,
       "fails": 0,
       "penalty": 0,
@@ -1944,13 +2143,13 @@
       "verdict": "fail",
       "skip": null,
       "n": 746,
-      "fails": 11,
-      "penalty": 33,
-      "worst": 177,
+      "fails": 13,
+      "penalty": 39,
+      "worst": 148,
       "lo": 0,
       "hi": 50,
-      "a": 166,
-      "b": 50
+      "a": 167,
+      "b": 55
      },
      {
       "key": "avs_stable",
@@ -1976,7 +2175,7 @@
       "unit": "mv",
       "weight": 3,
       "verdict": "skip",
-      "skip": "no EPR proof",
+      "skip": "no AVS",
       "n": 0,
       "fails": 0,
       "penalty": 0,
@@ -1997,10 +2196,10 @@
       "n": 3,
       "fails": 0,
       "penalty": 0,
-      "worst": 40,
+      "worst": 39,
       "lo": -200,
       "hi": 200,
-      "a": 38,
+      "a": 39,
       "b": 254
      },
      {
@@ -2027,7 +2226,7 @@
       "unit": "pct",
       "weight": 2,
       "verdict": "skip",
-      "skip": "no EPR proof",
+      "skip": "no AVS",
       "n": 0,
       "fails": 0,
       "penalty": 0,
@@ -2045,13 +2244,13 @@
       "weight": 1,
       "verdict": "pass",
       "skip": null,
-      "n": 723,
+      "n": 721,
       "fails": 0,
       "penalty": 0,
-      "worst": 148,
+      "worst": 150,
       "lo": 50,
       "hi": 150,
-      "a": 150,
+      "a": 151,
       "b": 145
      },
      {
@@ -2078,7 +2277,7 @@
       "unit": "mv1",
       "weight": 1,
       "verdict": "skip",
-      "skip": "no EPR proof",
+      "skip": "no AVS",
       "n": 0,
       "fails": 0,
       "penalty": 0,
@@ -2102,7 +2301,7 @@
       "worst": 21000,
       "lo": 20900,
       "hi": 5000,
-      "a": 22,
+      "a": 23,
       "b": 50
      },
      {
@@ -2129,7 +2328,7 @@
       "unit": "mv",
       "weight": 3,
       "verdict": "skip",
-      "skip": "no EPR proof",
+      "skip": "no AVS",
       "n": 0,
       "fails": 0,
       "penalty": 0,
@@ -2148,12 +2347,12 @@
       "verdict": "fail",
       "skip": null,
       "n": 746,
-      "fails": 2,
-      "penalty": 6,
-      "worst": 10218,
+      "fails": 1,
+      "penalty": 3,
+      "worst": 10282,
       "lo": 0,
       "hi": 250,
-      "a": 182,
+      "a": 183,
       "b": 50
      },
      {
@@ -2180,7 +2379,7 @@
       "unit": "mv",
       "weight": 3,
       "verdict": "skip",
-      "skip": "no EPR proof",
+      "skip": "no AVS",
       "n": 0,
       "fails": 0,
       "penalty": 0,
@@ -2201,11 +2400,11 @@
       "n": 680,
       "fails": 0,
       "penalty": 0,
-      "worst": 25,
+      "worst": 22,
       "lo": 0,
       "hi": 30,
-      "a": 134,
-      "b": 50
+      "a": 7,
+      "b": 190
      },
      {
       "key": "avs_toggle",
@@ -2231,7 +2430,7 @@
       "unit": "mv",
       "weight": 3,
       "verdict": "skip",
-      "skip": "no EPR proof",
+      "skip": "no AVS",
       "n": 0,
       "fails": 0,
       "penalty": 0,
@@ -2249,14 +2448,14 @@
       "weight": 3,
       "verdict": "fail",
       "skip": null,
-      "n": 213,
-      "fails": 6,
-      "penalty": 18,
-      "worst": 46,
+      "n": 211,
+      "fails": 10,
+      "penalty": 30,
+      "worst": 53,
       "lo": 0,
       "hi": 40,
-      "a": 166,
-      "b": 160
+      "a": 167,
+      "b": 155
      },
      {
       "key": "avs_backlash",
@@ -2282,7 +2481,7 @@
       "unit": "mv",
       "weight": 3,
       "verdict": "skip",
-      "skip": "no EPR proof",
+      "skip": "no AVS",
       "n": 0,
       "fails": 0,
       "penalty": 0,
@@ -2306,7 +2505,7 @@
       "worst": 0,
       "lo": 0,
       "hi": 0,
-      "a": 6,
+      "a": 7,
       "b": 130
      },
      {
@@ -2337,26 +2536,26 @@
       "n": 744,
       "fails": 0,
       "penalty": 0,
-      "worst": 17714,
+      "worst": 17866,
       "lo": 0,
       "hi": 27000,
-      "a": 166,
-      "b": 175
+      "a": 167,
+      "b": 165
      }
     ],
     "timers": {
-     "pps_ka_ms": 14081,
+     "pps_ka_ms": 14077,
      "epr_ka_ms": null,
-     "hr_from_mv": 20023,
-     "hr_off_ms": 102,
-     "hr_dark_ms": 740,
-     "hr_on_ms": 20,
-     "hr_caps_ms": 141,
-     "det_from_mv": 20023,
+     "hr_from_mv": 20015,
+     "hr_off_ms": 100,
+     "hr_dark_ms": 760,
+     "hr_on_ms": 0,
+     "hr_caps_ms": 142,
+     "det_from_mv": 20019,
      "det_off_ms": 80,
-     "det_back_ms": 442,
-     "poll_gap_ms": 48,
-     "k2_stall_ms": 46,
+     "det_back_ms": 440,
+     "poll_gap_ms": 22,
+     "k2_stall_ms": 18,
      "k2_stall_stage": 30,
      "suspect": 0
     },
@@ -2364,29 +2563,29 @@
      {
       "from": 1,
       "to": 2,
-      "flags": [
-       "suspect stamp"
-      ],
-      "accept_ms": 4.5,
+      "flags": [],
+      "accept_ms": 4.0,
       "psrdy_ms": 130,
       "start_ms": 34,
       "band_ms": 55,
-      "psrdy_mv": 9004,
-      "peak_mv": 9020,
-      "final_mv": 8998,
+      "psrdy_mv": 8989,
+      "peak_mv": 9016,
+      "final_mv": 8994,
       "gap_ms": 2
      },
      {
       "from": 2,
       "to": 1,
-      "flags": [],
-      "accept_ms": 4.3,
+      "flags": [
+       "suspect stamp"
+      ],
+      "accept_ms": 4.5,
       "psrdy_ms": 131,
-      "start_ms": 47,
-      "band_ms": 160,
-      "psrdy_mv": 5034,
-      "peak_mv": 4278,
-      "final_mv": 5025,
+      "start_ms": 46,
+      "band_ms": 157,
+      "psrdy_mv": 5004,
+      "peak_mv": 4290,
+      "final_mv": 5023,
       "gap_ms": 2
      },
      {
@@ -2394,38 +2593,38 @@
       "to": 3,
       "flags": [],
       "accept_ms": 3.7,
-      "psrdy_ms": 130,
+      "psrdy_ms": 131,
       "start_ms": 37,
-      "band_ms": 59,
-      "psrdy_mv": 12009,
-      "peak_mv": 12026,
-      "final_mv": 12014,
+      "band_ms": 61,
+      "psrdy_mv": 11996,
+      "peak_mv": 12020,
+      "final_mv": 12009,
       "gap_ms": 2
      },
      {
       "from": 3,
       "to": 1,
       "flags": [],
-      "accept_ms": 4.2,
-      "psrdy_ms": 165,
+      "accept_ms": 3.9,
+      "psrdy_ms": 170,
       "start_ms": 52,
-      "band_ms": 193,
-      "psrdy_mv": 5256,
-      "peak_mv": 4155,
-      "final_mv": 5024,
+      "band_ms": 202,
+      "psrdy_mv": 5360,
+      "peak_mv": 4170,
+      "final_mv": 5023,
       "gap_ms": 2
      },
      {
       "from": 1,
       "to": 4,
       "flags": [],
-      "accept_ms": 4.2,
+      "accept_ms": 4.1,
       "psrdy_ms": 130,
       "start_ms": 38,
       "band_ms": 64,
-      "psrdy_mv": 15031,
-      "peak_mv": 15055,
-      "final_mv": 15040,
+      "psrdy_mv": 15028,
+      "peak_mv": 15053,
+      "final_mv": 15036,
       "gap_ms": 2
      },
      {
@@ -2433,65 +2632,65 @@
       "to": 1,
       "flags": [],
       "accept_ms": 3.8,
-      "psrdy_ms": 203,
-      "start_ms": 58,
-      "band_ms": 228,
-      "psrdy_mv": 5063,
-      "peak_mv": 4124,
-      "final_mv": 5025,
+      "psrdy_ms": 199,
+      "start_ms": 57,
+      "band_ms": 224,
+      "psrdy_mv": 5108,
+      "peak_mv": 4151,
+      "final_mv": 5026,
       "gap_ms": 2
      },
      {
       "from": 1,
       "to": 5,
-      "flags": [],
-      "accept_ms": 4.2,
-      "psrdy_ms": 130,
+      "flags": [
+       "suspect stamp"
+      ],
+      "accept_ms": 4.5,
+      "psrdy_ms": 129,
       "start_ms": 40,
       "band_ms": 71,
-      "psrdy_mv": 20006,
-      "peak_mv": 20031,
-      "final_mv": 20011,
+      "psrdy_mv": 19994,
+      "peak_mv": 20021,
+      "final_mv": 20004,
       "gap_ms": 2
      },
      {
       "from": 5,
       "to": 2,
       "flags": [],
-      "accept_ms": 4.2,
-      "psrdy_ms": 197,
-      "start_ms": 55,
-      "band_ms": 239,
-      "psrdy_mv": 9103,
-      "peak_mv": 6645,
-      "final_mv": 9001,
+      "accept_ms": 4.0,
+      "psrdy_ms": 200,
+      "start_ms": 56,
+      "band_ms": 243,
+      "psrdy_mv": 9179,
+      "peak_mv": 6655,
+      "final_mv": 8998,
       "gap_ms": 2
      },
      {
       "from": 2,
       "to": 3,
       "flags": [],
-      "accept_ms": 4.3,
-      "psrdy_ms": 130,
+      "accept_ms": 4.2,
+      "psrdy_ms": 131,
       "start_ms": 34,
       "band_ms": 47,
       "psrdy_mv": 12018,
-      "peak_mv": 12030,
-      "final_mv": 12015,
+      "peak_mv": 12026,
+      "final_mv": 12011,
       "gap_ms": 2
      },
      {
       "from": 3,
       "to": 2,
-      "flags": [
-       "suspect stamp"
-      ],
-      "accept_ms": 4.5,
-      "psrdy_ms": 155,
+      "flags": [],
+      "accept_ms": 3.8,
+      "psrdy_ms": 153,
       "start_ms": 40,
-      "band_ms": 146,
-      "psrdy_mv": 8881,
-      "peak_mv": 7279,
+      "band_ms": 147,
+      "psrdy_mv": 8808,
+      "peak_mv": 7264,
       "final_mv": 9000,
       "gap_ms": 2
      },
@@ -2499,25 +2698,27 @@
       "from": 2,
       "to": 4,
       "flags": [],
-      "accept_ms": 3.6,
+      "accept_ms": 3.9,
       "psrdy_ms": 130,
       "start_ms": 35,
-      "band_ms": 52,
-      "psrdy_mv": 15038,
+      "band_ms": 53,
+      "psrdy_mv": 15046,
       "peak_mv": 15059,
-      "final_mv": 15042,
+      "final_mv": 15038,
       "gap_ms": 2
      },
      {
       "from": 4,
       "to": 2,
-      "flags": [],
-      "accept_ms": 3.9,
+      "flags": [
+       "suspect stamp"
+      ],
+      "accept_ms": 4.5,
       "psrdy_ms": 143,
-      "start_ms": 48,
+      "start_ms": 47,
       "band_ms": 195,
-      "psrdy_mv": 9410,
-      "peak_mv": 7003,
+      "psrdy_mv": 9311,
+      "peak_mv": 6978,
       "final_mv": 8999,
       "gap_ms": 2
      },
@@ -2525,107 +2726,103 @@
       "from": 2,
       "to": 5,
       "flags": [],
-      "accept_ms": 4.4,
-      "psrdy_ms": 131,
-      "start_ms": 38,
+      "accept_ms": 3.6,
+      "psrdy_ms": 130,
+      "start_ms": 37,
       "band_ms": 60,
-      "psrdy_mv": 20004,
-      "peak_mv": 20028,
-      "final_mv": 20012,
+      "psrdy_mv": 20006,
+      "peak_mv": 20025,
+      "final_mv": 20010,
       "gap_ms": 2
      },
      {
       "from": 5,
       "to": 3,
       "flags": [],
-      "accept_ms": 4.0,
-      "psrdy_ms": 158,
-      "start_ms": 50,
-      "band_ms": 211,
-      "psrdy_mv": 12448,
-      "peak_mv": 9198,
+      "accept_ms": 4.2,
+      "psrdy_ms": 155,
+      "start_ms": 49,
+      "band_ms": 208,
+      "psrdy_mv": 12266,
+      "peak_mv": 9121,
       "final_mv": 12015,
       "gap_ms": 2
      },
      {
       "from": 3,
       "to": 4,
-      "flags": [
-       "suspect stamp"
-      ],
-      "accept_ms": 4.5,
+      "flags": [],
+      "accept_ms": 4.2,
       "psrdy_ms": 130,
-      "start_ms": 34,
-      "band_ms": 43,
-      "psrdy_mv": 15046,
-      "peak_mv": 15059,
-      "final_mv": 15041,
+      "start_ms": 33,
+      "band_ms": 42,
+      "psrdy_mv": 15038,
+      "peak_mv": 15055,
+      "final_mv": 15040,
       "gap_ms": 2
      },
      {
       "from": 4,
       "to": 3,
       "flags": [],
-      "accept_ms": 4.3,
-      "psrdy_ms": 140,
-      "start_ms": 40,
-      "band_ms": 133,
-      "psrdy_mv": 11843,
-      "peak_mv": 10295,
-      "final_mv": 12017,
+      "accept_ms": 4.1,
+      "psrdy_ms": 141,
+      "start_ms": 41,
+      "band_ms": 134,
+      "psrdy_mv": 11849,
+      "peak_mv": 10329,
+      "final_mv": 12013,
       "gap_ms": 2
      },
      {
       "from": 3,
       "to": 5,
       "flags": [],
-      "accept_ms": 4.5,
+      "accept_ms": 4.1,
       "psrdy_ms": 130,
-      "start_ms": 35,
-      "band_ms": 52,
-      "psrdy_mv": 20013,
-      "peak_mv": 20031,
-      "final_mv": 20013,
+      "start_ms": 37,
+      "band_ms": 55,
+      "psrdy_mv": 20004,
+      "peak_mv": 20028,
+      "final_mv": 20011,
       "gap_ms": 2
      },
      {
       "from": 5,
       "to": 4,
       "flags": [],
-      "accept_ms": 3.9,
-      "psrdy_ms": 184,
-      "start_ms": 41,
-      "band_ms": 175,
-      "psrdy_mv": 14935,
-      "peak_mv": 11978,
-      "final_mv": 15044,
+      "accept_ms": 4.3,
+      "psrdy_ms": 185,
+      "start_ms": 42,
+      "band_ms": 174,
+      "psrdy_mv": 14948,
+      "peak_mv": 11940,
+      "final_mv": 15043,
       "gap_ms": 2
      },
      {
       "from": 4,
       "to": 5,
       "flags": [],
-      "accept_ms": 4.2,
+      "accept_ms": 3.7,
       "psrdy_ms": 131,
-      "start_ms": 34,
-      "band_ms": 45,
-      "psrdy_mv": 20009,
-      "peak_mv": 20028,
-      "final_mv": 20017,
+      "start_ms": 35,
+      "band_ms": 46,
+      "psrdy_mv": 20021,
+      "peak_mv": 20034,
+      "final_mv": 20016,
       "gap_ms": 2
      },
      {
       "from": 5,
       "to": 1,
-      "flags": [
-       "suspect stamp"
-      ],
-      "accept_ms": 4.5,
-      "psrdy_ms": 233,
-      "start_ms": 62,
-      "band_ms": 256,
-      "psrdy_mv": 5166,
-      "peak_mv": 4078,
+      "flags": [],
+      "accept_ms": 3.9,
+      "psrdy_ms": 239,
+      "start_ms": 64,
+      "band_ms": 262,
+      "psrdy_mv": 5136,
+      "peak_mv": 4136,
       "final_mv": 5024,
       "gap_ms": 2
      }
@@ -2633,21 +2830,21 @@
     "pps": [],
     "passes": [
      {
-      "pos": 6,
+      "pos": 7,
       "kind": "pps",
       "class": 0,
       "step": "20 mV",
       "lo_mv": 5000,
       "hi_mv": 21000,
       "steps": 360,
-      "band_ms": 275.8,
+      "band_ms": 262.9,
       "psrdy_ms": 17.4,
-      "worst_err_mv": 51,
-      "min_delta_mv": 5,
-      "over_mv": -204,
+      "worst_err_mv": 47,
+      "min_delta_mv": 7,
+      "over_mv": -202,
       "out_ms": 0.0,
       "fails": {
-       "band": 49,
+       "band": 54,
        "ps_rdy": 0,
        "monotonic": 0,
        "accuracy": 0,
@@ -2659,18 +2856,18 @@
       "track": false
      },
      {
-      "pos": 6,
+      "pos": 7,
       "kind": "pps",
       "class": 1,
       "step": "100 mV",
       "lo_mv": 5000,
       "hi_mv": 21000,
       "steps": 320,
-      "band_ms": 2.0,
+      "band_ms": 1.9,
       "psrdy_ms": 17.6,
-      "worst_err_mv": 56,
-      "min_delta_mv": 92,
-      "over_mv": -201,
+      "worst_err_mv": 51,
+      "min_delta_mv": 90,
+      "over_mv": -207,
       "out_ms": 0.0,
       "fails": {
        "band": 0,
@@ -2685,19 +2882,19 @@
       "track": false
      },
      {
-      "pos": 6,
+      "pos": 7,
       "kind": "pps",
       "class": 2,
       "step": "500 mV",
       "lo_mv": 5000,
       "hi_mv": 21000,
       "steps": 64,
-      "band_ms": 19.6,
-      "psrdy_ms": 17.7,
-      "worst_err_mv": 87,
-      "min_delta_mv": 475,
-      "over_mv": -119,
-      "out_ms": 1.6,
+      "band_ms": 19.0,
+      "psrdy_ms": 17.8,
+      "worst_err_mv": 88,
+      "min_delta_mv": 488,
+      "over_mv": -148,
+      "out_ms": 0.9,
       "fails": {
        "band": 0,
        "ps_rdy": 0,
@@ -2711,19 +2908,19 @@
       "track": false
      },
      {
-      "pos": 6,
+      "pos": 7,
       "kind": "pps",
       "class": 3,
       "step": "slams",
       "lo_mv": 5000,
       "hi_mv": 21000,
       "steps": 2,
-      "band_ms": 243.2,
-      "psrdy_ms": 103.3,
-      "worst_err_mv": 59,
+      "band_ms": 241.1,
+      "psrdy_ms": 103.1,
+      "worst_err_mv": 56,
       "min_delta_mv": null,
-      "over_mv": 660,
-      "out_ms": 17.9,
+      "over_mv": 666,
+      "out_ms": 19.0,
       "fails": {
        "band": 0,
        "ps_rdy": 0,
@@ -2740,10 +2937,10 @@
     "meta": {
      "families": 40959,
      "families_text": "all",
-     "cable": 1,
-     "cable_ma": 0,
-     "cable_mv": 0,
-     "cable_text": "off (no cable read: cable rules are notes)",
+     "cable": 4,
+     "cable_ma": 5000,
+     "cable_mv": 50000,
+     "cable_text": "EPR 50V 5A (5 A, 50 V)",
      "revision": 49,
      "revision_text": "3.1",
      "notes": 0
@@ -2753,13 +2950,17 @@
       "group": "Offers and power",
       "fam": "C",
       "pass": 1,
-      "fail": 0,
-      "skip": 4,
+      "fail": 1,
+      "skip": 3,
       "unverified": 0,
       "notes": 0,
-      "penalty": 0,
-      "fails_total": 0,
-      "worst": null
+      "penalty": 3,
+      "fails_total": 1,
+      "worst": {
+       "key": "pdp_pps",
+       "label": "PPS per PDP",
+       "text": "5.1A over cable"
+      }
      },
      {
       "group": "Fixed timing",
@@ -2786,7 +2987,7 @@
       "worst": {
        "key": "overshoot",
        "label": "Overshoot",
-       "text": "11.978 V"
+       "text": "11.940 V"
       }
      },
      {
@@ -2797,12 +2998,12 @@
       "skip": 0,
       "unverified": 1,
       "notes": 0,
-      "penalty": 60,
-      "fails_total": 20,
+      "penalty": 75,
+      "fails_total": 25,
       "worst": {
        "key": "pps_stable",
        "label": "PPS stable",
-       "text": "0.177 V"
+       "text": "0.148 V"
       }
      },
      {
@@ -2878,10 +3079,14 @@
      {
       "key": "r20",
       "name": "Caps R2.0",
-      "fail": 0,
+      "fail": 1,
       "notes": 0,
       "selected": true,
-      "worst": null
+      "worst": {
+       "key": "pdp_pps",
+       "label": "PPS per PDP",
+       "text": "5.1A over cable"
+      }
      },
      {
       "key": "r30",
@@ -2922,55 +3127,39 @@
      "header": 48,
      "legacy": false,
      "disagree": false,
-     "missed": 0,
-     "first": null,
-     "first_key": null,
-     "first_bit": 0,
-     "caps_judged": 0,
+     "missed": 1,
+     "first": "PPS per PDP: 5.1A over cable",
+     "first_key": "pdp_pps",
+     "first_bit": 64,
+     "caps_judged": 1,
      "caps_skip": "no SCE",
-     "verdict": "pass",
+     "verdict": "fail",
      "head": "Claims R3.1 (Revision)",
-     "body": "meets R3.1 on PDO order; PDP rules not judged (no SCE)",
-     "text": "Claims R3.1 (Revision): meets R3.1 on PDO order; PDP rules not judged (no SCE)"
+     "body": "1 of R3.1's rules missed, first: PPS per PDP: 5.1A over cable",
+     "text": "Claims R3.1 (Revision): 1 of R3.1's rules missed, first: PPS per PDP: 5.1A over cable"
     },
     "probe_lists": {
      "toggles": [],
      "toggles_more": 0,
      "updown": [
       {
-       "apdo": 6,
+       "apdo": 7,
        "avs": false,
-       "lo_mv": 20000,
-       "hi_mv": 20000,
+       "lo_mv": 18500,
+       "hi_mv": 18500,
        "worst_mv": 40,
        "n": 1
       },
       {
-       "apdo": 6,
+       "apdo": 7,
        "avs": false,
-       "lo_mv": 17000,
+       "lo_mv": 13500,
        "hi_mv": 17500,
-       "worst_mv": 40,
-       "n": 2
-      },
-      {
-       "apdo": 6,
-       "avs": false,
-       "lo_mv": 16000,
-       "hi_mv": 16000,
-       "worst_mv": 40,
-       "n": 1
-      },
-      {
-       "apdo": 6,
-       "avs": false,
-       "lo_mv": 14500,
-       "hi_mv": 14500,
-       "worst_mv": 40,
-       "n": 1
+       "worst_mv": 50,
+       "n": 9
       }
      ],
-     "updown_more": 1
+     "updown_more": 0
     }
    },
    "meta": {
