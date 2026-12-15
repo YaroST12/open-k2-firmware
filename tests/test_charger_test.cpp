@@ -6476,6 +6476,37 @@ static void test_pd_replan_rewrites_the_journal() {
         CHECK_EQ(int(rep.steps[n].mv), int(r.steps()[n].mv));
     }
 }
+// An older journal (before 2026-12-15) may hold a pending PPS step-walk row and a sweep depth in its meta: the resumed run reads both,
+// runs the walk row as a plain level row at its base (no StepResolution, the marker cleared) and the sweep with the fixed pass.
+static void test_an_old_journals_walk_row_resumes_as_a_level_row() {
+    k2test::RamDisk fl(96); JStore js(fl); cj::Journal& j = js.j;
+    Fake f; ct::Runner r(f);
+    ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true;
+    f.jr = &j; f.rn = &r; f.jopts = o;
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    std::vector<ct::Step> old(r.steps().begin(), r.steps().end());
+    size_t walk = old.size();
+    for (size_t n = 0; n < old.size(); ++n)
+        if (old[n].algorithm == A::Pps && !ct::is_sweep(old[n]) && !old[n].hunt && old[n].mv > 5000 && old[n].ma <= 1000) { walk = n; break; }
+    CHECK_EQ(walk < old.size(), true);
+    if (walk == old.size()) return;
+    old[walk].detail = ct::kDetailStepWalk;
+    CHECK_EQ(ct::is_step_walk(old[walk]), true);
+    j.begin(r.run_id(), o, r.evidence(), old);
+    j.meta({.units = o.units, .sweep_depth = ctsweep::Depth::Phone});
+    Boot b(fl);
+    CHECK_EQ(b.rep.unfinished, true); CHECK_EQ(b.r.resumable(), true);
+    CHECK_EQ(int(b.rep.meta.sweep_depth), int(ctsweep::Depth::Phone));
+    CHECK_EQ(int(b.r.resume(b.f.in, true)), int(ct::Reason::None));
+    b.f.tick(b.r, 900000);
+    CHECK_EQ(int(b.r.state()), int(ct::State::Done));
+    const auto& s = b.r.steps()[walk];
+    CHECK_EQ(ct::is_step_walk(s), false);
+    CHECK_EQ(int(s.verdict), int(ct::Verdict::Pass));
+    CHECK_EQ(count_reason_all(b.r, ct::Reason::StepResolution), 0u);
+    const auto* rw7 = b.r.sweep_view().find(uint8_t(A::Pps), 7, false);
+    CHECK_EQ(rw7 && rw7->sum.points == 65u, true);   // the fixed 250 mV pass, whatever depth the meta held
+}
 // A reboot in the middle of the first vendor unit resumes that unit and goes on in the same order: the rest of the vendor modes,
 // PD, then the standard protocols.
 static void test_resume_in_a_vendor_unit_goes_on_in_the_default_order() {
@@ -10123,7 +10154,7 @@ int main() {
     test_pd_attach_rp_drop_restarts_the_wait_once();
     test_preflight_pdo1_contract_at_wrong_voltage_refuses_wrong_voltage();
     test_cancel_during_a_unit_restores_the_pd_policy();
-    test_resume_reboot_in_request(); test_resume_after_planned_reattach_is_not_counted(); test_pd_replan_rewrites_the_journal(); test_resume_in_a_vendor_unit_goes_on_in_the_default_order(); test_resume_in_the_pd_unit_runs_the_legacy_units_after_it(); test_resume_refusals_and_abandon();
+    test_resume_reboot_in_request(); test_resume_after_planned_reattach_is_not_counted(); test_pd_replan_rewrites_the_journal(); test_resume_in_a_vendor_unit_goes_on_in_the_default_order(); test_an_old_journals_walk_row_resumes_as_a_level_row(); test_resume_in_the_pd_unit_runs_the_legacy_units_after_it(); test_resume_refusals_and_abandon();
     test_reboot_budget_skips_the_unit_on_the_third_loss(); test_reboot_budget_covers_the_ufcs_unit(); test_legacy_preset_plans_no_pd_rows();
     test_always_on_source_never_stalls(); test_resume_count_is_bounded(); test_resume_cancel_key();
     test_resumed_baseline_adopts_a_session_change(); test_self_powered_vbus_loss_suspends_the_run(); test_hid_powered_vbus_loss_still_stops_the_run();
