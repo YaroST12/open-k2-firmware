@@ -43,6 +43,8 @@ class FakeK2:
         self.ra = False
         self.spoof = False
         self.busy = []   # session busy words the next state reads answer, one per read, then "none"
+        self.cable = ("builtin", 4)   # the charger-test cable choice the device remembers
+        self.tool_hook = None
 
     def clock(self):
         return self.t
@@ -63,6 +65,11 @@ class FakeK2:
                     self.busy_seen.append((" ".join(args), r.err))
                 return r
         a0 = args[0]
+        if a0 == "charger-cable":
+            if len(args) > 1:
+                kind, _, seq = args[1].partition(":")
+                self.cable = (kind, int(seq or 0))
+            return ms.Reply(0, {"choice": self.cable[0], "choice_seq": self.cable[1]})
         if a0 == "ping":
             return ms.Reply(0, {"uptime_ms": self.up, "version": "1.4.2-1-abcdef01"})
         if a0 == "state":
@@ -125,6 +132,11 @@ class FakeK2:
         return ms.Reply(0, {"ok": True})
 
     def tool(self, script, args, timeout, log_path):
+        args = list(map(str, args))
+        if script == "ct_start.py" and "--cable" in args:   # ct_start sends the choice; the device remembers it
+            self.k2("charger-cable", args[args.index("--cable") + 1])
+        if self.tool_hook:
+            self.tool_hook(script, args)
         with open(log_path, "w") as f:
             f.write("fake\n")
         return 0
@@ -599,13 +611,41 @@ class SessionTest(unittest.TestCase):
             self.assertTrue(fixed and all(v == "reached" for r in fixed for k, v in r["items"].items() if ":" not in k[3:]))
             self.assertEqual(recs[-1]["type"], "end")
             self.assertEqual(recs[-1]["reason"], "plan done")
-            self.assertEqual(k2.calls[-3:-1], [("stop",), ("pd", "release")])
+            self.assertEqual(k2.calls[-4:-2], [("stop",), ("pd", "release")])
+            self.assertEqual(k2.calls[-1], ("charger-cable",))          # the cable choice, unchanged: read, not written
             with open(os.path.join(out, "summary.md")) as f:
                 md = f.read()
             self.assertIn("## Independence", md)
             self.assertIn("seed 4", md)
             with open(os.path.join(out, "plan.txt")) as f:
                 self.assertIn("seed 4", f.read())
+
+    def test_the_cable_choice_is_put_back_after_ct_runs(self):
+        k2 = FakeK2()
+        with tempfile.TemporaryDirectory() as out:
+            rc = quiet(ms.main, ["--out", out, "--count", "2", "--seed", "1", "--no-record", "--kinds", "ct-light"], dev=k2)
+            self.assertEqual(rc, 0)
+            self.assertIn(("charger-cable", "off"), k2.calls)              # the runs presented no cable
+            self.assertEqual(k2.cable, ("builtin", 4))                    # and the device's choice is back
+            recs = ms.read_records(os.path.join(out, "mixsoak.jsonl"))
+            self.assertEqual(recs[0]["cable_choice"], "builtin:4")
+            self.assertEqual(recs[-1]["cable"], {"before": "builtin:4", "left": "off", "after": "builtin:4", "restored": True})
+            with open(os.path.join(out, "summary.md")) as f:
+                self.assertIn("- cable choice: builtin:4 at the start, off at the end, restored to builtin:4", f.read())
+
+    def test_the_cable_choice_is_put_back_after_an_interrupt(self):
+        k2 = FakeK2()
+
+        def hook(script, args):
+            raise KeyboardInterrupt   # Ctrl-C inside the first ct run, after ct_start set --cable off
+        k2.tool_hook = hook
+        with tempfile.TemporaryDirectory() as out:
+            rc = quiet(ms.main, ["--out", out, "--count", "2", "--seed", "1", "--no-record", "--kinds", "ct-light"], dev=k2)
+            self.assertEqual(rc, 1)
+            recs = ms.read_records(os.path.join(out, "mixsoak.jsonl"))
+            self.assertEqual(recs[-1]["reason"], "interrupted")
+            self.assertTrue(recs[-1]["cable"]["restored"])
+        self.assertEqual(k2.cable, ("builtin", 4))
 
     def test_stops_at_a_reboot(self):
         k2 = FakeK2()
