@@ -415,6 +415,26 @@ class SanitizeStep(unittest.TestCase):
         self.assertIn("tools/check_strings.py", calls[0])
         self.assertIn("src/x.cpp:3", str(e.exception))
 
+    def test_quirk_guards_run_on_quick_and_full_gates_before_the_tests(self):
+        names = [fn.__name__ for _, fn in g.STEPS]
+        self.assertIn("step_quirkguards", names)
+        self.assertLess(names.index("step_quirkguards"), names.index("step_tests"))
+        self.assertNotIn(g.step_quirkguards, g.CI_STEPS)   # a doc check: the image-only CI runner skips it, as doc links
+
+    def test_quirk_guards_fail_on_the_checker_findings(self):
+        import types
+        old = g.run
+        calls = []
+        g.run = lambda cmd, **kw: calls.append(cmd) or types.SimpleNamespace(
+            returncode=1, stdout="", stderr="docs/features/CHARGER_QUIRKS.md:20 pattern table row 'x': tests/test_a.cpp defines no function t")
+        try:
+            with self.assertRaises(g.GateError) as e:
+                g.step_quirkguards()
+        finally:
+            g.run = old
+        self.assertIn("tools/check_quirk_guards.py", calls[0])
+        self.assertIn("defines no function t", str(e.exception))
+
     def test_ci_runs_only_the_image_steps(self):
         names = [fn.__name__ for _, fn in g.STEPS if fn in g.CI_STEPS]
         self.assertEqual(names, ["step_build", "step_invariants", "step_stack", "step_map", "step_hot", "step_size"])
