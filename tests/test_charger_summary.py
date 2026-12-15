@@ -388,6 +388,26 @@ def test_a_qc3_floor_is_a_caution_with_the_swept_range():
     assert "1 caution" in text
 
 
+def test_offered_current_reads_pd_rows_only():
+    # OnePlus 120W Deep, 2026-12-15 (1.4.2-1030): 3 A PDOs, a QC3 sweep moved to its 5 V floor (range word 12000 << 16 | 5000). The header read
+    # "source offers 9.04 A" (5000 & 0x3FF = 904 as a fixed PDO's current), and 5.28 A from a 3.6-12 V word; the highest offer is 3 A.
+    def pd(mv):
+        return {"protocol": "pd3x-fixed", "pos": 1, "result": "pass", "reason": "none", "detail_reason": "none", "target_mv": mv,
+                "measured_mv": mv, "continuous": False, "raw_pdo": ((mv // 50) << 10) | 300, "attempts": 1}
+    def qc3(lo, reason):
+        return {"protocol": "qc3", "pos": 0, "result": "pass", "reason": reason, "detail_reason": "deep sweep (0 points)", "target_mv": lo,
+                "measured_mv": 0, "continuous": True, "raw_pdo": (12000 << 16) | lo, "attempts": 1, "sweep": True, "detail": 161}
+    ev = {"physical_cable": {"observed": False, "max_mv": 20000, "max_ma": 5000}}
+    for lo, reason in ((5000, "floor above QC3 min"), (3600, "none")):
+        steps = [pd(5000), pd(9000), pd(20000), qc3(lo, reason)]
+        head = charger_summary.summarize({"run_id": 1, "state": "done", "reason": "none", "evidence": ev, "steps": steps}).splitlines()[0]
+        assert "9.04 A" not in head and "5.28 A" not in head, head
+        assert "source offers" not in head, head   # 3 A offers: the 5 A limit is no inference from the offer
+    steps = [pd(5000), dict(pd(20000), raw_pdo=(400 << 10) | 500), qc3(5000, "floor above QC3 min")]
+    head = charger_summary.summarize({"run_id": 1, "state": "done", "reason": "none", "evidence": ev, "steps": steps}).splitlines()[0]
+    assert "source offers 5 A" in head, head   # a real 5 A PDO still names itself
+
+
 def _mi_run(*rows):
     """Mi 6 A rows, each (result, reason, detail_reason, target_mv)."""
     steps = [{"result": res, "reason": why, "detail_reason": detail, "measured_mv": mv if res == "pass" else 0, "attempts": 1,
