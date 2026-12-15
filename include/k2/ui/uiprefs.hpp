@@ -62,7 +62,7 @@ struct Prefs {
     std::uint8_t long_back = 0;        // Settings > Long Back: the ring::Pos long Back jumps to (0 Home)
     bool legacy_units = false;         // Settings > Huawei/Samsung tests: FCP, SCP and AFC in the charger test (off = hidden)
     std::array<std::uint8_t, 3> home_boxes = kDefaultHomeBoxes;   // Settings > Home boxes (home::BoxKind per slot)
-    bool spec_after = false;           // Charger test settings > Then PD Spec: a complete Deep run hands the charger to PD Spec (byte 10 bit 4)
+    bool spec_after = false;           // Test level Deep + Spec (was Then PD Spec): set only with ct_level Deep (byte 10 bit 4)
     bool operator==(const Prefs&) const = default;
 };
 
@@ -119,7 +119,19 @@ constexpr Prefs decode(std::span<const std::uint8_t> r) {
     return {(r[4] & 1) != 0, (r[4] & 2) == 0, sm, (r[7] & 4) != 0, static_cast<std::uint8_t>(r[7] & 3), (r[7] & 8) != 0, (r[7] & 16) != 0,
             static_cast<std::uint8_t>(((r[7] >> 5) & 3) == 3 ? 0 : (r[7] >> 5) & 3),
             static_cast<std::uint8_t>((r[6] >> 6) == 3 ? 0 : r[6] >> 6),
-            static_cast<std::uint8_t>(r.size() >= 9 ? long_back_of(r[8]) : 0), (r[7] & 128) != 0, hb, r.size() == 11 && (r[10] & 0x10u) != 0};
+            static_cast<std::uint8_t>(r.size() >= 9 ? long_back_of(r[8]) : 0), (r[7] & 128) != 0, hb,
+            // Deep + Then PD Spec reads as Deep + Spec; the bit under another level was a switch that did nothing there: dropped
+            r.size() == 11 && (r[10] & 0x10u) != 0 && (r[6] >> 6) == 2};
+}
+
+// Settings > Test level as picked (charger_test::kPickDeepSpec = Deep + spec_after). A level change writes both fields, so a stale bit
+// never turns a later Deep into Deep + Spec.
+constexpr std::uint8_t level_pick(const Prefs& p) {
+    return p.ct_level == 2 && p.spec_after ? std::uint8_t{3} : p.ct_level < 3 ? p.ct_level : std::uint8_t{0};
+}
+constexpr void set_level_pick(Prefs& p, std::uint8_t pick) {
+    p.ct_level = pick == 3 ? std::uint8_t{2} : pick < 3 ? pick : std::uint8_t{0};
+    p.spec_after = pick == 3;
 }
 
 inline Prefs load(fs::Fs& f) {

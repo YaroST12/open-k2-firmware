@@ -35,6 +35,7 @@
 #include "k2/pd/pd_source.hpp"
 #include "k2/pd/pdtrace.hpp"
 #include "k2/chargertest/report_card_deep.hpp"
+#include "k2/chargertest/spec_chain.hpp"
 #include "k2/chargertest/report_card_delta.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/chargertest/provenance.hpp"
@@ -120,7 +121,10 @@ static_assert(all_fit_p(kPresetNames, kSmallAdvPx, kit::kTailX - kit::kTextX - 3
 constexpr const char* kReattachConfirm = K2_P("Press again. K2 blinks once");
 static_assert(fits_px_p(kSmallAdvPx, kReattachConfirm, 216), "the re-attach confirmation is wider than the footer");
 // The level words on Review (charger_test::Level order: Medium, Light, Deep).
-constexpr const char *kLevelItems[ct::kLevelCount] = {K2_P("Light"), K2_P("Medium"), "Deep"};
+constexpr const char *kLevelItems[ct::kLevelCount + 1] = {K2_P("Light"), K2_P("Medium"), "Deep", K2_P("Deep + Spec")};
+// Deep + Spec on a K2 the charger powers runs as Deep (its own sweep, no PD Spec): Review's footer says so.
+constexpr const char *kDeepOnlyNote = K2_P("Self-powered. Deep only");
+static_assert(fits_px_p(kSmallAdvPx, kDeepOnlyNote, 216), "the Deep only note is wider than the footer");
 constexpr int level_segment(ct::Level l) { return l == ct::Level::Light ? 0 : l == ct::Level::Medium ? 1 : 2; }
 static_assert(level_segment(ct::next_level(ct::Level::Light)) == 1 && level_segment(ct::next_level(ct::Level::Medium)) == 2 &&
               level_segment(ct::next_level(ct::Level::Deep)) == 0, "OK steps the level to the right and wraps");
@@ -781,6 +785,7 @@ bool ChargerTestSession::boot_load(bool cancel) {
         auto_resume_ = resume_pending_;   // every interrupted run resumes by itself once VBUS has been steady (BACK at boot cancels)
         self_run_ = r.has_meta && r.meta.unattended;   // unattended is what self_powered() was when the run started
         run_guard_ = r.has_meta ? r.meta.guard : uint8_t(0);   // the guard's reading at START stays with the run (its card)
+        run_chain_ = r.has_meta && r.meta.spec_chain;           // a resumed Deep + Spec run still hands over when it completes
         resume_cable_ = r.has_meta ? ctcable::Choice{static_cast<ctcable::Kind>(r.meta.cable_kind), r.meta.cable_seq} : ctcable::Choice{};
         // The run's identity rides in the intent marker from this boot on (a second power loss before the resume re-arms it).
         if (resume_pending_) rdcomeback::set_run_cable(resume_cable_);
@@ -1194,7 +1199,7 @@ void ChargerTestSession::take_epr_list() {
 void ChargerTestSession::chain_decide() {
     spec_chain_ = false;
 #if K2_PDSPEC
-    if (!uiprefs::stored().spec_after) return;
+    if (!run_chain_) return;
     const auto skip = spec_chain::decide(true, runner_.level(), runner_.state(), runner_.reason(), runner_.handover().outcome);
     auto& spec = ctx_.ui->pd_spec();
     if (skip == spec_chain::Skip::None) { spec_chain_ = true; spec.chain_note(PdSpecSession::kChainPending); return; }
@@ -1792,13 +1797,17 @@ void ChargerTestSession::begin_run() {
     in.src_vid = pd::real_vid(card_id_.vid) ? card_id_.vid : 0;   // the VOOC / VIVO rows' vendor gate (ct::bbk_vid)
     const auto run_options = plan_options();
     run_extra_ = run_options.selected & ~options_.selected;
+    run_chain_ = chain_ready();
+    if (chain_want_ && !run_chain_ && options_.level == ct::Level::Deep)   // Deep + Spec runs as Deep here (Review's note said so)
+        K2LOG("[CT] then PD Spec skipped: %s\n", self_supplied() ? K2_P("self-powered") : K2_P("cable"));
     const auto r = runner_.start(fusb302::caps(), run_options, in, true);
     K2LOG("[TEST] start selected=%u units=%u level=%s -> %s\n", unsigned(run_options.selected), unsigned(options_.units.n),
           ct::name(options_.level), ct::name(r));
     charger_journal::RunMeta meta;
     meta.units = options_.units;
-    meta.pps_sweep = options_.pps_sweep;   // a resumed run re-plans the sweep rows from the journaled options
-    meta.avs_sweep = options_.avs_sweep;
+    meta.pps_sweep = run_options.pps_sweep;   // a resumed run re-plans the sweep rows from the journaled options
+    meta.avs_sweep = run_options.avs_sweep;
+    meta.spec_chain = run_chain_;
     meta.scp_sweep = options_.scp_sweep;
     meta.level = options_.level;           // a resumed Light run stays Light (never replanned as Medium)
     meta.unattended = self_supplied();   // the K2 runs on the measured port (pinned Rd or bus-powered): the run never detaches
@@ -1808,8 +1817,9 @@ void ChargerTestSession::begin_run() {
     options_.units = {};   // an explicit unit list serves one run; the next START uses the default order
     if (remote_level_) {   // a remote charger-level serves one run; the next on-device run uses Settings > Test level
         remote_level_ = false;
-        const uint8_t saved = uiprefs::stored().ct_level;
-        options_ = ct::with_level(options_, saved < ct::kLevelCount ? ct::Level(saved) : ct::Level::Medium);
+        const uint8_t saved = uiprefs::level_pick(uiprefs::stored());
+        options_ = ct::with_level(options_, ct::level_of_pick(saved));
+        chain_want_ = K2_PDSPEC && saved == ct::kPickDeepSpec;
     }
     invalidate_confirmation();
     if (r == ct::Reason::None || runner_.state() == ct::State::Unsafe) {
@@ -1859,14 +1869,21 @@ void ChargerTestSession::sync_legacy() {
     else if (options_.selected == (ct::kDefaultAlgorithms & ~kLegacyBits)) options_.selected = ct::kDefaultAlgorithms;   // a picked set stays as picked
     invalidate_confirmation();
 }
+// Deep + Spec runs only where PD Spec can follow: a K2 the charger powers cannot take PD Spec's resets, and a clone past the pick range
+// has no PD Spec cable; there it runs as Deep, its own sweep kept.
+bool ChargerTestSession::chain_ready() const {
+    return chain_want_ && options_.level == ct::Level::Deep && !self_supplied() && spec_chain::pick_of(run_cable_) != 0;
+}
 ct::Options ChargerTestSession::plan_options() const {
     ct::Options o = options_;
     if (legacy_hidden()) for (size_t n = 0; n < o.units.n; ++n) o.selected |= hidden_unit_bit(o.units.u[n]);
+    if (chain_ready()) o.pps_sweep = o.avs_sweep = false;   // Deep + Spec: PD Spec's sweep is the run's one PD sweep
     return o;
 }
-void ChargerTestSession::set_level(ct::Level l, bool remote) {
+void ChargerTestSession::set_level(ct::Level l, bool remote, bool spec) {
     options_ = ct::with_level(options_, l);
     remote_level_ = remote;
+    chain_want_ = K2_PDSPEC && spec && l == ct::Level::Deep;
     invalidate_confirmation();   // the preview's step count follows the level
 }
 void ChargerTestSession::enter() {
@@ -2337,7 +2354,7 @@ static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
         if (!s_.summary_.runnable) { msg = K2_P("Nothing to run. All skip"); tone = FooterTone::Caution; }
         else if (s_.confirming_) { msg = s_.confirm_reattach_ ? kReattachConfirm : K2_P("Press again to start"); tone = FooterTone::Caution; }
         else if (in.cable_mv == 20000 && s_.summary_.max_mv == 21000) msg = K2_P("PPS 21V on a 20V cable");
-        else if (self_supplied()) msg = K2_P("Self-powered. VBUS stays up");
+        else if (self_supplied()) msg = s_.chain_want_ ? kDeepOnlyNote : K2_P("Self-powered. VBUS stays up");
         break;
     }
     case Stage::Refuse: msg = K2_P("Direct plug is the sure way"); tone = FooterTone::Caution; break;
@@ -2810,7 +2827,7 @@ void ChargerTestPage::paint_review() {
     buf.put_u32(s_.summary_.runnable).put(K2_P(" run, ")).put_u32(s_.summary_.skipped).put(K2_P(" skip"));
     if (!review_kv(0, K2_P("Tests"), buf.view(), s_.summary_.runnable ? kText : kCaution)) return;
     buf.clear();
-    buf.put(kLevelItems[level_segment(s_.options_.level)]);
+    buf.put(kLevelItems[s_.chain_ready() ? ct::kLevelCount : level_segment(s_.options_.level)]);
     if (!review_kv(1, K2_P("Depth"), buf.view(), kText)) return;
 
     buf.clear();

@@ -130,6 +130,7 @@ std::size_t encode_meta(std::span<std::uint8_t> out, const RunMeta& m) {
            std::uint8_t((unsigned(m.level) & 3u) << 3) | std::uint8_t((unsigned(m.sweep_depth) & 3u) << 5) | (m.scp_sweep ? 0x80 : 0);
     for (std::size_t n = 0; n < m.units.n && n < m.units.u.size(); ++n) p[2 + n] = std::uint8_t(m.units.u[n]);
     p[18] = m.cable_kind; p[19] = m.guard; detail::put16(p + 20, m.cable_seq);
+    p[22] = m.spec_chain ? 1 : 0;
     return finish_record(out, Type::Meta, kMetaPayload);
 }
 
@@ -154,6 +155,7 @@ void apply(Replay& r, Type t, std::span<const std::uint8_t> p) {
         m.sweep_depth = ctsweep::Depth((p[1] >> 5) & 3u);
         m.scp_sweep = (p[1] >> 7) & 1;
         m.cable_kind = p[18]; m.guard = p[19]; m.cable_seq = detail::get16(p.data() + 20);
+        m.spec_chain = p[22] & 1;
         r.meta = m; r.has_meta = true; r.options.units = m.units; r.options.pps_sweep = m.pps_sweep;
         r.options.avs_sweep = m.avs_sweep; r.options.level = m.level;
         r.options.scp_sweep = m.scp_sweep;

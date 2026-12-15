@@ -776,8 +776,9 @@ enum class Cmd : uint8_t {
                          // OPPO test; Light detects only). Set: Busy while a run is active, BadArg > 2.
     PdSpec = 0x5A,          // PD Spec Check: status / start / result (chunked) / stop, see the layout above
     ChargerLevel = 0x5B,    // [level(1)] the level of the next charger run (charger_test::Level: 0 Medium, 1 Light, 2 Deep; with_level
-                         // also sets both deep-sweep flags: on for Deep, off otherwise). rsp [level]. Read back in CHARGER_TEST schema 2,
-                         // draft selection bits 28..29. Busy while a run is active, BadArg above 2.
+                         // also sets both deep-sweep flags: on for Deep, off otherwise; 3 Deep + Spec in K2_PDSPEC builds: Deep that hands the
+                         // charger to PD Spec). rsp [level]. Read back in CHARGER_TEST schema 2, draft selection bits 28..29 (Deep + Spec
+                         // reads Deep there). Busy while a run is active, BadArg above the last pick.
     ChargerSweepDepth = 0x5D,   // retired 2026-12-15 with Settings > Sweep step (Deep's sweep is one fixed pass): reserved, never reused;
                          // not in kCmdIds, answers UnknownCmd (was: [] reads, [depth(1)] sets ctsweep::Depth).
     MiCableAuth = 0x5C,     // Xiaomi cable-side auth config (k2/pd/emk_spoof.hpp MiAuthCfg): [0] reads, [1, on, key, trailing u32 LE, half, reply, payload]
@@ -2492,7 +2493,7 @@ template <Backend B>
         if (p[0] > 1) return reply_bad_len(f);
         return reply_status_or_byte(f, backend.charger_scp_sweep(p[0] != 0), p[0]);
     case Cmd::ChargerLevel:
-        if (p[0] >= charger_test::kLevelCount) return reply_bad_arg(f);
+        if (p[0] >= charger_test::kPickCount) return reply_bad_arg(f);   // 3: Deep + Spec (K2_PDSPEC builds)
         return reply_status_or_byte(f, backend.charger_level(p[0]), p[0]);
     case Cmd::MiCableAuth:
         if ((p[0] == 0 && p.size() == 1) || (p[0] == 1 && p.size() == 10)) {

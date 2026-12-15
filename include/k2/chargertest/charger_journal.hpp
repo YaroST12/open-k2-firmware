@@ -122,7 +122,8 @@ struct RunMeta {
     bool avs_sweep = false;   // the AVS deep sweep was on (meta byte p[1] bit 2; older journals read 0 = off)
     bool scp_sweep = false;   // the SCP deep sweep was on (meta byte p[1] bit 7; older journals read 0 = off)
     charger_test::Level level = charger_test::Level::Medium;   // the run's level (meta byte p[1] bits 3..4; older journals read 0 = Medium)
-    ctsweep::Depth sweep_depth = ctsweep::Depth::Step100;      // the deep sweeps' step (p[1] bits 5..6; older journals read 0 = 100 mV, what they ran)
+    ctsweep::Depth sweep_depth = ctsweep::Depth::Step100;      // retired 2026-12-15: the old deep sweeps' step (p[1] bits 5..6); new runs write 0
+    bool spec_chain = false;  // Deep + Spec: the run hands the charger to PD Spec when it completes (p[22] bit 0; older journals read 0)
     std::uint8_t cable_kind = 0;
     std::uint16_t cable_seq = 0;
     // What the Ra guard read when an identity was started: 0 = not judged (no identity, or a journal written before this

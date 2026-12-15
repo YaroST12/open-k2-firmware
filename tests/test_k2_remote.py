@@ -2082,7 +2082,7 @@ class ChargerSweepCli(unittest.TestCase):
             kr.build_parser().parse_args(["charger-avs-sweep", "maybe"])
 
     def test_level_sends_0x5b_with_the_level_index(self):
-        for name, code in (("medium", 0), ("light", 1), ("deep", 2)):
+        for name, code in (("medium", 0), ("light", 1), ("deep", 2), ("deep-spec", 3)):   # 3: Deep, then PD Spec (a pick)
             r, link = self.invoke(["charger-level", name], [bytes([code])])
             self.assertEqual(link.sent, [(kr.CMD_CHARGER_LEVEL, bytes([code]))])
             self.assertEqual(r, {"level": name})

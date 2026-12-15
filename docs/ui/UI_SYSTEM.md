@@ -1147,11 +1147,12 @@ Lab (user 2026-12-05). One page, two entries: the K2 page's `Charger test` row a
 test's Tests `Settings` row. It is a menu (`Menu::CtSettings`, remote page `ctsettings`, `settings/ctsettings`) pushed over
 the opener, so BACK returns to the row that opened it. By name (remote) it opens over the K2 page on its Charger test row.
 
-- One-line rows, no notes (`RowList::init_rows`): `Test level` (Light / Medium / Deep) is a value editor (7.10); `Then PD Spec` (K2_PDSPEC builds only), `Huawei/Samsung` and `Wake port` are OK
-  toggles (`On` green).
-- `Then PD Spec` acts only while the shown Test level is Deep. Under Light or Medium the row is dim with the tail `Deep only`, the
-  help says to set Test level to Deep, and OK stores nothing and toasts `Deep only. Set Test level` (no silent ignore). The stored
-  value stays and shows again with Deep. A complete Deep run with it On starts PD Spec on the same charger once the card is stored,
+- One-line rows, no notes (`RowList::init_rows`): `Test level` (Light / Medium / Deep / Deep + Spec; Deep + Spec in K2_PDSPEC builds only) is a value editor (7.10);
+  `Huawei/Samsung` and `Wake port` are OK toggles (`On` green).
+- `Deep + Spec` (user 2026-12-15) replaces the `Then PD Spec` row: it is Deep with the chain, stored as Deep plus the old bit (a
+  stored Deep with the bit reads Deep + Spec; the bit under another level is dropped). It plans no PPS/AVS sweep (PD Spec's sweep
+  replaces it); a self-powered K2 runs plain Deep with its sweeps, and Review's footer reads `Self-powered. Deep only`. A complete
+  Deep + Spec run starts PD Spec on the same charger once the card is stored,
   and opens the PD Spec page over the Results (`ChargerTestSession::chain_spec`), presenting the identity the test ran with. A
   chained START that meets the list warning is cancelled: the K2 stays on (or comes back to) the Results with the toast
   `PD Spec cancelled. New list` (`chain_watch`).

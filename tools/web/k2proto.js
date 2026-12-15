@@ -861,7 +861,7 @@ var K2Proto = (function () {
     { key: "screenshot", label: "Screenshot", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
     { key: "smoothing", label: "Smoothing", kind: "pick", min: 0, max: 3, choices: ["Off", "Low", "Medium", "High"] },
     { key: "wake_port", label: "Wake port", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
-    { key: "test_level", label: "Test level", kind: "pick", min: 0, max: 2, choices: ["Medium", "Light", "Deep"] },
+    { key: "test_level", label: "Test level", kind: "pick", min: 0, max: 3, choices: ["Medium", "Light", "Deep", "Deep + Spec"] },   // 3: Deep, then PD Spec (a PD Spec build)
     { key: "legacy_units", label: "Huawei/Samsung", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
     { key: "sweep_resolution", label: "Sweep step (retired)", kind: "pick", min: 0, max: 3, choices: ["100mV", "200mV", "Phone", "20mV"] },
     { key: "long_back", label: "Long Back", kind: "pick", min: 0, max: 6,
@@ -874,7 +874,7 @@ var K2Proto = (function () {
       choices: [[0, "Never"], [30, "30 s"], [60, "60 s"], [120, "2 min"], [300, "5 min"]] },
     { key: "screen_off", label: "Screen off", kind: "list", min: 0, max: 1800,
       choices: [[0, "Never"], [120, "2 min"], [300, "5 min"], [600, "10 min"], [1800, "30 min"]] },
-    { key: "spec_after", label: "Then PD Spec", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF }   // Deep runs only
+    { key: "spec_after", label: "Then PD Spec (retired)", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF }   // now Test level Deep + Spec
   ];
   var SETTINGS_BUILD = { screenshot: 1, net: 2, webusb: 4, pdspec: 8 };
   // ACTION 8 (link-reset) answers Ui::LinkResetResult; 2 (needs the second press) comes back as NEED_CONFIRM instead.
@@ -903,8 +903,8 @@ var K2Proto = (function () {
     for (var i = 0; i < n && i < SETTINGS.length; i++) {
       var s = SETTINGS[i], v = p[3 + 2 * i] | (p[4 + 2 * i] << 8);
       rows.push({ key: s.key, label: s.label, value: v, text: settingText(s, v),
-                  present: (s.key !== "screenshot" || !!(build & SETTINGS_BUILD.screenshot)) && (s.key !== "spec_after" || !!(build & SETTINGS_BUILD.pdspec)) &&
-                           s.key !== "sweep_resolution" });   // retired 2026-12-15: the wire id stays, never present
+                  present: (s.key !== "screenshot" || !!(build & SETTINGS_BUILD.screenshot)) &&
+                           s.key !== "sweep_resolution" && s.key !== "spec_after" });   // retired 2026-12-15: the wire ids stay, never present
     }
     return { settings: rows, usb_now: settingText(SETTINGS[0], p[2]), usb_now_flags: p[2],
              build: { screenshot: !!(build & SETTINGS_BUILD.screenshot), net: !!(build & SETTINGS_BUILD.net),

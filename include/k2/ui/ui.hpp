@@ -421,12 +421,14 @@ public:
                (charger_test_.avs_sweep_on() ? 1u << 30 : 0) | (uint32_t(charger_test_.level()) & 3u) << 28 |
                (charger_test_.scp_sweep_on() ? 1u << 27 : 0);
     }
-    // The level of the next run (charger_test::Level as a byte; false for an unknown level). Sets the deep sweeps with it.
-    bool charger_test_set_level(uint8_t level, bool remote = false) {
-        if (level >= charger_test::kLevelCount) return false;
-        charger_test_.set_level(charger_test::Level(level), remote);
+    // The level of the next run as picked (charger_test::Level as a byte, or kPickDeepSpec; false for an unknown pick). Sets the deep
+    // sweeps with it; Deep + Spec is Deep that hands the charger to PD Spec.
+    bool charger_test_set_level(uint8_t pick, bool remote = false) {
+        if (pick >= charger_test::kPickCount) return false;
+        charger_test_.set_level(charger_test::level_of_pick(pick), remote, pick == charger_test::kPickDeepSpec);
         return true;
     }
+    bool charger_test_spec_chain() const { return charger_test_.chain_wanted(); }
     // Settings > Huawei/Samsung tests (uiprefs::legacy_units_shown) changed: FCP, SCP and AFC leave or rejoin the draft.
     void charger_test_legacy_changed() { charger_test_.sync_legacy(); }
     void charger_test_set_sweep(bool on) { charger_test_.set_sweep(on); }

@@ -31,7 +31,7 @@ enum class Id : std::uint8_t {
     Screenshot,     // retired 2026-12-05: never present (id kept on the wire)
     Smoothing,      // smoothing::Preset index: 0 Off, 1 Low, 2 Medium, 3 High
     WakePort,       // 0 Off, 1 On (Settings > Wake sleeping port)
-    TestLevel,      // charger_test::Level: 0 Medium, 1 Light, 2 Deep
+    TestLevel,      // charger_test::Level: 0 Medium, 1 Light, 2 Deep; 3 Deep + Spec (kPickDeepSpec, K2_PDSPEC builds only)
     LegacyUnits,    // Huawei/Samsung: 0 hidden, 1 shown
     SweepRes,       // retired 2026-12-15 (Sweep step; was ctsweep::Depth): never present (id kept on the wire), a write is BadArg
     LongBack,       // ring::Pos
@@ -39,7 +39,7 @@ enum class Id : std::uint8_t {
     Brightness,     // percent, idle::kMinSavedPct..100
     DimAfter,       // seconds, one of uidisp::kDimAfter (0 = never)
     ScreenOff,      // seconds, one of uidisp::kOffAfter (0 = never)
-    SpecAfter,      // Charger test settings > Then PD Spec: 0 Off, 1 On (a K2_PDSPEC=0 build lacks the row: build byte bit 3)
+    SpecAfter,      // retired 2026-12-15 (Then PD Spec is Test level Deep + Spec): never present (id kept on the wire), a write is BadArg
     Count
 };
 inline constexpr std::size_t kCount = static_cast<std::size_t>(Id::Count);
@@ -55,7 +55,7 @@ inline constexpr std::array<Def, kCount> kDefs{{
     {Kind::Toggle, 0, 1},
     {Kind::Pick, 0, smoothing::kPresetCount - 1},
     {Kind::Toggle, 0, 1},
-    {Kind::Pick, 0, charger_test::kLevelCount - 1},
+    {Kind::Pick, 0, charger_test::kPickCount - 1},
     {Kind::Toggle, 0, 1},
     {Kind::Pick, 0, ctsweep::kDepthCount - 1},
     {Kind::Pick, 0, ring::kCount - 1},
@@ -76,7 +76,7 @@ inline constexpr std::array<const char*, kCount> kKeys{
 
 // The reply's build byte: which optional rows and USB functions this image has. kBuildScreenshot named the Screenshot row; the row
 // went 2026-12-05 (screenshots always allowed), so no image sets it and hosts hide the row.
-// kBuildPdSpec: PD Spec is built in, so the Then PD Spec row is there.
+// kBuildPdSpec: PD Spec is built in, so Test level offers Deep + Spec (3).
 inline constexpr std::uint8_t kBuildScreenshot = 1 << 0, kBuildNet = 1 << 1, kBuildWebusb = 1 << 2, kBuildPdSpec = 1 << 3;
 inline constexpr std::uint8_t kBuild = (usbcfg::kNetBuilt ? kBuildNet : 0) |
                                        (usbcfg::kWebusbBuilt ? kBuildWebusb : 0) | (K2_PDSPEC ? kBuildPdSpec : 0);
@@ -89,8 +89,7 @@ constexpr usbcfg::Setting usb_from(std::uint16_t v) {
 }
 
 constexpr bool present(Id id, std::uint8_t build = kBuild) {
-    return id < Id::Count && id != Id::SweepRes && (id != Id::Screenshot || (build & kBuildScreenshot)) &&
-           (id != Id::SpecAfter || (build & kBuildPdSpec));
+    return id < Id::Count && id != Id::SweepRes && id != Id::SpecAfter && (id != Id::Screenshot || (build & kBuildScreenshot));
 }
 
 // A value the row accepts in this build. USB Link takes only a mode usbcfg::normalize keeps as it is (the K2's USB Link

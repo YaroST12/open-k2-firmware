@@ -570,6 +570,21 @@ static void test_meta_keeps_the_scp_sweep() {
     cj::RunMeta m = meta3(); cj::encode_meta(buf, m);
     CHECK_EQ(buf[4 + 1] >> 7, 0);
 }
+// Deep + Spec rides in p[22] bit 0 (user 2026-12-15): a resumed run keeps its chain; a journal from before it replays with none.
+static void test_meta_keeps_the_spec_chain() {
+    for (const bool on : {false, true}) {
+        Vol v; cj::Replay r;
+        cj::RunMeta m = meta3(); m.level = ct::Level::Deep; m.spec_chain = on;
+        arm(v, plan(6));
+        CHECK_EQ(int(v.j->meta(m)), 0);
+        v.reboot(); v.j->replay(r);
+        CHECK_EQ(r.has_meta, true);
+        CHECK_EQ(r.meta.spec_chain, on); CHECK_EQ(int(r.options.level), int(ct::Level::Deep));
+    }
+    std::array<std::uint8_t, 64> buf{};
+    cj::RunMeta m = meta3(); m.spec_chain = true; cj::encode_meta(buf, m);
+    CHECK_EQ(buf[4 + 22] & 1, 1);   // a journal from before the bit holds 0 there: no chain (the on = false pass above)
+}
 // A meta written without a guard reading (no identity, or a firmware before the byte existed) replays as "not judged".
 static void test_meta_without_a_guard_reads_zero() {
     Vol v; cj::Replay r;
@@ -1329,7 +1344,7 @@ int main() {
     test_polled_arm_stops_at_a_failure_and_a_too_big_plan();
     test_failure_keeps_the_filesystem_error();
     test_roundtrip(); test_capped_step_roundtrip(); test_power_cut_at_every_operation(); test_power_cut_during_begin();
-    test_restart_replaces_the_run(); test_flash_failure_marks_broken(); test_meta_and_attempt_roundtrip(); test_meta_without_a_guard_reads_zero(); test_meta_keeps_the_level(); test_meta_keeps_the_sweep_depth(); test_meta_keeps_the_scp_sweep();
+    test_restart_replaces_the_run(); test_flash_failure_marks_broken(); test_meta_and_attempt_roundtrip(); test_meta_without_a_guard_reads_zero(); test_meta_keeps_the_level(); test_meta_keeps_the_sweep_depth(); test_meta_keeps_the_scp_sweep(); test_meta_keeps_the_spec_chain();
     test_meta_and_attempt_power_cut(); test_an_ended_run_is_not_resumable(); test_finish_cut_at_every_operation();
     test_finish_is_tried_after_a_failed_write(); test_resume_gate();
     test_an_old_journal_with_spec_records_still_restores();

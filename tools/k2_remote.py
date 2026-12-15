@@ -225,7 +225,8 @@ SETTINGS = [
     {"key": "screenshot", "label": "Screenshot", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},
     {"key": "smoothing", "label": "Smoothing", "kind": "pick", "min": 0, "max": 3, "choices": ["Off", "Low", "Medium", "High"]},
     {"key": "wake_port", "label": "Wake port", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},
-    {"key": "test_level", "label": "Test level", "kind": "pick", "min": 0, "max": 2, "choices": ["Medium", "Light", "Deep"]},
+    {"key": "test_level", "label": "Test level", "kind": "pick", "min": 0, "max": 3,
+     "choices": ["Medium", "Light", "Deep", "Deep + Spec"]},   # 3: Deep, then PD Spec (a PD Spec build; user 2026-12-15)
     {"key": "legacy_units", "label": "Huawei/Samsung", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},
     {"key": "sweep_resolution", "label": "Sweep step (retired)", "kind": "pick", "min": 0, "max": 3,
      "choices": ["100mV", "200mV", "Phone", "20mV"]},
@@ -239,7 +240,7 @@ SETTINGS = [
      "choices": [(0, "Never"), (30, "30 s"), (60, "60 s"), (120, "2 min"), (300, "5 min")]},
     {"key": "screen_off", "label": "Screen off", "kind": "list", "min": 0, "max": 1800,
      "choices": [(0, "Never"), (120, "2 min"), (300, "5 min"), (600, "10 min"), (1800, "30 min")]},
-    {"key": "spec_after", "label": "Then PD Spec", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},   # Deep runs only
+    {"key": "spec_after", "label": "Then PD Spec (retired)", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},   # now Test level Deep + Spec
 ]
 SETTINGS_BUILD_SCREENSHOT, SETTINGS_BUILD_NET, SETTINGS_BUILD_WEBUSB, SETTINGS_BUILD_PDSPEC = 1, 2, 4, 8
 # ACTION 9 (epr-read) answers Ui::PresentResult; the outcome is the K2's toast and the offers read after it.
@@ -350,6 +351,7 @@ TEST_LEVEL_SHIFT = 28          # draft_selected bits 28..29 = the level of the n
 TEST_LEVEL_MASK = 3 << TEST_LEVEL_SHIFT
 TEST_SCP_SWEEP_BIT = 1 << 27   # draft_selected bit 27 = the SCP deep sweep on (remote_proto.hpp)
 TEST_LEVELS = ["medium", "light", "deep"]   # charger_test::Level order: Medium 0 (the default), Light 1, Deep 2
+LEVEL_PICKS = TEST_LEVELS + ["deep-spec"]   # charger-level / Test level picks: 3 = Deep, then PD Spec (charger_test::kPickDeepSpec)
 TEST_STATES = ["idle", "baseline", "requesting", "holding", "releasing", "done", "stopped", "unsafe", "detach charger", "initializing...",
                "svooc ceiling", "pd spec"]
 TEST_RESULTS = ["pending", "running", "pass", "fail", "skip"]
@@ -1495,8 +1497,7 @@ def decode_settings(p):
     n, build = p[0], p[1]
     _need(p, 3 + 2 * n, "settings")
     present = lambda s: ((s["key"] != "screenshot" or bool(build & SETTINGS_BUILD_SCREENSHOT)) and
-                         (s["key"] != "spec_after" or bool(build & SETTINGS_BUILD_PDSPEC)) and
-                         s["key"] != "sweep_resolution")   # retired 2026-12-15: the wire id stays, never present
+                         s["key"] not in ("sweep_resolution", "spec_after"))   # retired 2026-12-15: the wire ids stay, never present
     rows = []
     for i, s in enumerate(SETTINGS[:n]):
         v = int.from_bytes(p[3 + 2 * i:5 + 2 * i], "little")
@@ -2467,13 +2468,14 @@ def charger_sweep(link, on):
 
 
 def charger_level(link, level):
-    """Set the level of the next charger-test run ("light", "medium" or "deep", or its index). Light asks for nothing above
-    5 V (it records what is advertised), Medium is the default run, Deep is Medium plus the PPS and AVS deep sweeps (it turns
-    both sweep flags on; Light and Medium turn them off). Refused while a run is in progress. Returns the level name."""
-    idx = TEST_LEVELS.index(level) if isinstance(level, str) else int(level)
+    """Set the level of the next charger-test run ("light", "medium", "deep" or "deep-spec", or its index). Light asks for nothing
+    above 5 V (it records what is advertised), Medium is the default run, Deep is Medium plus the PPS and AVS deep sweeps (it turns
+    both sweep flags on; Light and Medium turn them off), deep-spec is Deep that hands the charger to PD Spec when it completes (a
+    PD Spec build; the card records Deep). Refused while a run is in progress. Returns the level name."""
+    idx = LEVEL_PICKS.index(level) if isinstance(level, str) else int(level)
     p = link.call(CMD_CHARGER_LEVEL, bytes([idx])).payload
     _need(p, 1, "charger level")
-    return TEST_LEVELS[p[0]] if p[0] < len(TEST_LEVELS) else str(p[0])
+    return LEVEL_PICKS[p[0]] if p[0] < len(LEVEL_PICKS) else str(p[0])
 
 
 def mi_cable_auth(link, on=None, key=None, trailing=None, half=None, reply=None, payload=None):
@@ -7300,8 +7302,9 @@ def build_parser():
     cc.add_argument("cable", nargs="?", help="off | builtin | builtin:<id 1, 2, 4 | epr-50v | xiaomi-6a | oneplus> | "
                     "saved:<library id>; Ra mode + spoof for the run unless off")
     cl = sub.add_parser("charger-level", help="level of the NEXT charger run: light = nothing above 5 V (what is advertised), "
-                        "medium = the default run, deep = medium + the PPS and AVS deep sweeps")
-    cl.add_argument("level", choices=TEST_LEVELS)
+                        "medium = the default run, deep = medium + the PPS and AVS deep sweeps, deep-spec = deep, then PD Spec "
+                        "on the same charger (its PD sweep instead of deep's)")
+    cl.add_argument("level", choices=LEVEL_PICKS)
     lt = sub.add_parser("charger-legacy-tune", help="Legacy timing knobs of the charger test, RAM only (the constants again at boot): no argument "
                         "lists them, a knob reads it, a knob and a value in ms sets it (quiet_ms 0: start the first handshake at once)")
     lt.add_argument("knob", nargs="?", choices=LEGACY_KNOBS)
