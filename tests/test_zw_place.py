@@ -140,12 +140,29 @@ class Match(unittest.TestCase):
 
     def test_bodies_follow_the_copies_in_rank_order_skipping_what_does_not_fit(self):
         # room 0x68 after the fill of the last link (16 B margin): the 0x20 copy, then 01_a (0x300) skipped, 02_b placed
-        lines, _, _, placed, left = self.fill({"__zw_match_inside_end": 0x0803ff00 - 0x10 - 0x68})
+        # (each body also needs the 28 B worst-case alignment pad: 0x84 in all)
+        lines, _, _, placed, left = self.fill({"__zw_match_inside_end": 0x0803ff00 - 0x10 - 0x84})
         self.assertEqual((placed, left, self.bodies), (1, 0, (1, 1)))
-        self.assertEqual(lines[2:5], ["__zw_match_inside_end = .;", "*(.text.hot.b.cpp?2)", "*(.text.selftest_body.02_b)"])
+        self.assertEqual(lines[2:6], ["__zw_match_inside_end = .;", "*(.text.hot.b.cpp?2)", ". = ALIGN(32);",
+                                      "*(.text.selftest_body.02_b)"])
+
+    def test_every_body_in_the_slack_starts_on_a_32_byte_boundary(self):
+        lines = self.fill({"__hot_fill_start": 0x0800f000})[0]
+        bodies = [i for i, l in enumerate(lines) if l.startswith("*(.text.selftest_body.")]
+        self.assertEqual(len(bodies), 2)
+        for i in bodies:
+            self.assertEqual(lines[i - 1], ". = ALIGN(32);")
+        self.assertEqual(z.BODY_ALIGN, 32)
+
+    def test_the_alignment_pad_counts_against_the_room(self):
+        # 02_b is 0x40: with the 28 B worst-case pad it needs 0x5c; the copy takes 0x20 of the 0x68 first
+        self.fill({"__zw_match_inside_end": 0x0803ff00 - 0x10 - 0x5c})
+        self.assertEqual(self.bodies, (0, 2))
+        self.fill({"__zw_match_inside_end": 0x0803ff00 - 0x10 - 0x5c - 0x20})
+        self.assertEqual(self.bodies, (1, 1))
 
     def test_a_deadline_body_is_placed_before_a_hot_one_of_a_lower_rank(self):
-        room = {"__zw_match_inside_end": 0x0803ff00 - 0x10 - 0x320}
+        room = {"__zw_match_inside_end": 0x0803ff00 - 0x10 - 0x320 - 0x1c - 0x20}
         self.fill(room)
         self.assertEqual(self.bodies, (1, 1))
         self.assertIn("*(.text.selftest_body.01_a)", self.fill(room)[0])        # rank order: a takes the room
@@ -179,7 +196,8 @@ class Match(unittest.TestCase):
         lines, n, lost, placed, left = self.fill({"__hot_fill_start": 0x0800f000})
         self.assertEqual((placed, left, self.bodies), (1, 0, (2, 0)))
         self.assertEqual(lines, ["*(.text.small)", "*(.text._ZN2k23foo4pollEv)", "__zw_match_inside_end = .;",
-                                 "*(.text.hot.b.cpp?2)", "*(.text.selftest_body.01_a)", "*(.text.selftest_body.02_b)",
+                                 "*(.text.hot.b.cpp?2)", ". = ALIGN(32);", "*(.text.selftest_body.01_a)",
+                                 ". = ALIGN(32);", "*(.text.selftest_body.02_b)",
                                  "__zw_match_end = .;   /* link.ld asserts it inside the window */",
                                  ". = MAX(., 0x3bafc);   /* 0x0803ff00 */", "*(.text.big)",
                                  ". = MAX(., 0x3bbfc);   /* 0x08040000 */", "*(.text.shared)",

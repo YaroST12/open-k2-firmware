@@ -535,6 +535,21 @@ def deadline_body_errors(ship_nm, st_nm, classes, check_of):
     return info, errs
 
 
+def body_alignment_errors(st_nm, classes, check_of, align=32):
+    """Errors: a deadline or hot check body that lies in the zero-wait window must start on an `align` boundary
+    (tools/zw_place.py BODY_ALIGN): its fetch-line phase moved the 1 % deadline checks by 2 % when unrelated code shifted it."""
+    errs = []
+    for line in st_nm.splitlines():
+        f = line.split()
+        if len(f) != 4 or f[2] not in "tTwW":
+            continue
+        m = re.fullmatch(r"_ZN2k28selftest12_GLOBAL__N_1\d+check_(\w+)ERNS1_3OutE", f[3])
+        a = int(f[0], 16) & ~1
+        if m and classes.get(check_of.get(m.group(1), m.group(1))) in ("deadline", "hot") and a + int(f[1], 16) <= FAST_FLASH_END and a % align:
+            errs.append(f"selftest body {m.group(1)} in the zero-wait window starts at 0x{a:08x}, not on a {align} B boundary")
+    return errs
+
+
 def selftest_slow_checks(edges, selftest_src, ship_nm, st_nm):
     """{check name: [functions]}: per selftest check (kCases in src/core/math_selftest.cpp), the functions it reaches that
     the shipping image has no out-of-line copy of (it inlines them) and whose selftest copy runs past the zero-wait window,
@@ -1064,6 +1079,7 @@ def step_selftest_variant():
     body_info, body_errs = deadline_body_errors(ship_nm, st_nm, classes, check_of)
     info += body_info
     errs += body_errs
+    errs += body_alignment_errors(st_nm, classes, check_of)
     ranked_out = [b for b in cold if classes.get(check_of.get(b, b)) in ("deadline", "hot")]
     info.append(f"  selftest bodies in the window slack: {', '.join(hot) or 'none'}; deadline/hot bodies past it (wait "
                 f"states): {', '.join(ranked_out) or 'none'}; {len(cold) - len(ranked_out)} other bodies past it")

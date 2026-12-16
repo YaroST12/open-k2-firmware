@@ -209,6 +209,7 @@ BODY = ".text.selftest_body."   # the selftest's timed check bodies (src/core/ma
 # The deadline checks' wait-state code and tables, at one fixed spot past the window (match mode): their cycles then move only
 # when that code does, not with every unrelated link (docs/dev/MATH_SELFTEST.md, "Pinned cold closure").
 PIN_ALIGN = 0x1000
+BODY_ALIGN = 32   # each selftest body in the window slack starts on a 32 B boundary: a fetch-line shift of a 1 % check is 2 %
 PIN_EACH = 32   # each pinned section starts on its own boundary: one that grows moves the others by whole flash lines only
 CHECK_FN = re.compile(r"_ZN2k28selftest12_GLOBAL__N_1\d+check_(\w+)ERNS1_3OutE")
 
@@ -361,6 +362,7 @@ def match_fill(ref_text, sections, funcs, pins, ranked, text_start, edges=None, 
     bodies, cold = [], []
     for i in sorted((i for i, s in enumerate(sections) if s[0].startswith(BODY) and i not in taken), key=body_key):
         size = (sections[i][2] + 3) & ~3
+        size += BODY_ALIGN - 4   # worst case of the alignment pad (the address is not known here)
         if size <= room:
             bodies.append(i)
             room -= size
@@ -373,7 +375,9 @@ def match_fill(ref_text, sections, funcs, pins, ranked, text_start, edges=None, 
     # ADDR(.text) is refused there.
     def upto(addr):
         return f". = MAX(., 0x{addr - text_start:x});   /* 0x{addr:08x} */"
-    items = inside + ["__zw_match_inside_end = .;"] + copies + bodies
+    items = inside + ["__zw_match_inside_end = .;"] + copies
+    for i in bodies:
+        items += [f". = ALIGN({BODY_ALIGN});", i]
     items += ["__zw_match_end = .;   /* link.ld asserts it inside the window */"]
     items += ([upto(across_at)] + across if across else []) + [upto(ZW_END)]
     pin = [i for i in pinned if i not in taken]

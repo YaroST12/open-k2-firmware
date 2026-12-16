@@ -658,6 +658,16 @@ class HotBlock(unittest.TestCase):
         self.assertIn("fnv_step, pd_sink, ufcs_codec", info[0])
         self.assertIn("exempt: pd_codec", info[0])
 
+    def test_bodies_in_the_window_must_start_32_aligned(self):
+        st = (self.body(0x3fa80, 0x398, "pd_sink", "13") + self.body(0x3fe15, 0x10c, "ufcs_codec", "16") +
+              self.body(0x3fd25, 0x20, "systick", "15") + self.body(0x43301, 0x494, "pd_codec") +
+              self.body(0x3ff01, 0x20, "adc_calc"))     # a cold check, or one past the window, is not judged
+        errs = g.body_alignment_errors(st, self.CLASSES, {})
+        self.assertEqual(len(errs), 2)
+        self.assertIn("ufcs_codec", errs[0] + errs[1])
+        self.assertIn("systick", errs[0] + errs[1])
+        self.assertEqual(g.body_alignment_errors(self.body(0x3fe20, 0x10c, "ufcs_codec", "16"), self.CLASSES, {}), [])
+
     def test_a_deadline_body_past_the_window_says_how_short_and_what_crowds_it(self):
         st = ("08004434 T __hot_start\n08010b4c T __hot_end\n08010000 00000100 t kRdHot\n0803fa64 T __zw_match_inside_end\n"
               f"0803fa65 00000018 t {self.FNV}\n" + self.body(0x3fa7d, 0x398, "pd_sink", "13") + self.body(0x3fe15, 0x7c, "systick") +
