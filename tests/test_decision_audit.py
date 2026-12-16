@@ -370,6 +370,98 @@ class DecisionAuditTest(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertIn("parsed 0 checks", err)
 
+    # ---- code-vs-placement classifier (synthetic disassembly) ----
+
+    BODY = "_ZN2k28selftest12_GLOBAL__N_19check_fooERNS1_3OutE"
+
+    def _img(self, body_at, helper_at, helper_insn="adds\tr0, #0x1", ver="1.4.2-1-aaaaaaaa", marker=0x08041000):
+        """A check body that calls helper and loads a pool word naming a flash table; helper_insn varies the code."""
+        dis = (
+            f"{body_at:08x} <{self.BODY}>:\n"
+            f" {body_at:x}:\tpush\t{{r4, lr}}\n"
+            f" {body_at + 2:x}:\tbl\t0x{helper_at:x} <helper>\n"
+            f" {body_at + 6:x}:\tldr\tr0, [pc, #0x4]\t@ 0x{body_at + 12:x} <{self.BODY}+0xc>\n"
+            f" {body_at + 8:x}:\tpop\t{{r4, pc}}\n"
+            f" {body_at + 12:x}: 00 51 00 08  \t.word\t0x08005100\n"
+            f"\n{helper_at:08x} <helper>:\n"
+            f" {helper_at:x}:\t{helper_insn}\n"
+            f" {helper_at + 2:x}:\tbx\tlr\n"
+        )
+        nm = (
+            f"{body_at:08x} 00000010 t {self.BODY}\n"
+            f"{helper_at:08x} 00000004 t helper\n"
+            "08005100 00000010 r kTable\n"
+            f"{marker:08x} 00000000 T __st_pin_start\n"
+            f"{marker + 0x1000:08x} 00000000 T __st_pin_end\n"
+        )
+        return da.build_image(dis, nm, ver)
+
+    def test_classifier_placement_when_body_leaves_window(self):
+        base = self._img(0x0803FE00, 0x08005000)
+        cur = self._img(0x08041100, 0x08005000, ver="1.4.2-2-bbbbbbbb")
+        v = da.classify_check(base, cur, "foo")
+        self.assertEqual(v["verdict"], "placement")
+        self.assertEqual(v["placement_strength"], "side/pin")
+        self.assertEqual(v["code_changes"], [])
+        mv = {m["name"]: m for m in v["moved"]}
+        self.assertTrue(mv[self.BODY]["is_body"])
+        self.assertEqual((mv[self.BODY]["base"]["side"], mv[self.BODY]["cur"]["side"]), ("zw", "wait"))
+        self.assertTrue(mv[self.BODY]["cur"]["in_pin"])
+        text = "\n".join(da.format_verdict_lines(v))
+        self.assertIn("verdict: placement (side/pin)", text)
+        self.assertIn("body: zw@0x0803FE00 -> wait/pin@0x08041100", text)
+
+    def test_classifier_code_when_callee_instruction_differs(self):
+        base = self._img(0x0803FE00, 0x08005000)
+        cur = self._img(0x0803FE00, 0x08005000, helper_insn="adds\tr0, #0x2")
+        v = da.classify_check(base, cur, "foo")
+        self.assertEqual(v["verdict"], "code")
+        self.assertEqual([c["name"] for c in v["code_changes"]], ["helper"])
+
+    def test_classifier_both_and_unchanged(self):
+        base = self._img(0x0803FE00, 0x08005000)
+        self.assertEqual(da.classify_check(base, self._img(0x0803FE00, 0x08005000), "foo")["verdict"], "unchanged")
+        both = da.classify_check(base, self._img(0x08041100, 0x08005000, helper_insn="adds\tr0, #0x2"), "foo")
+        self.assertEqual(both["verdict"], "both")
+        self.assertEqual(da.classify_check(base, base, "nope")["verdict"], "unknown")
+
+    def test_classifier_ignores_address_shifts_in_normalised_code(self):
+        # same code with every address moved by 0x40 (flash table and callee included): not a code change
+        base = self._img(0x0803FE00, 0x08005000)
+        dis = (
+            f"0803fe40 <{self.BODY}>:\n 803fe40:\tpush\t{{r4, lr}}\n 803fe42:\tbl\t0x8005040 <helper>\n"
+            f" 803fe46:\tldr\tr0, [pc, #0x4]\t@ 0x803fe4c <{self.BODY}+0xc>\n 803fe48:\tpop\t{{r4, pc}}\n"
+            " 803fe4c: 40 51 00 08  \t.word\t0x08005140\n\n08005040 <helper>:\n 8005040:\tadds\tr0, #0x1\n 8005042:\tbx\tlr\n"
+        )
+        nm = (f"0803fe40 00000010 t {self.BODY}\n08005040 00000004 t helper\n08005140 00000010 r kTable2\n"
+              "08041000 00000000 T __st_pin_start\n08042000 00000000 T __st_pin_end\n")
+        cur = da.build_image(dis, nm, "1.4.2-2-bbbbbbbb")
+        v = da.classify_check(base, cur, "foo")
+        self.assertEqual(v["code_changes"], [])
+        self.assertEqual(v["verdict"], "unchanged")  # 0x40 is whole flash lines: no placement change either
+
+    def test_inline_evidence_from_size_track_snapshots(self):
+        import gzip
+        import json as js
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            for ver, n in (("1.4.2-1-aaaaaaaa", 3), ("1.4.2-2-bbbbbbbb", 5)):
+                with gzip.open(d / f"{ver}_cfg.json.gz", "wt") as f:
+                    js.dump({"inline": {"k2::Cb::push()": {"copies": n, "bytes": 10, "hosts": {"k2::host()": n}}}}, f)
+            lines = da.inline_evidence("1.4.2-1-aaaaaaaa", "1.4.2-2-bbbbbbbb", ["_Z4hostv"], {"_Z4hostv": "k2::host()"}, d)
+            self.assertEqual(lines, ["k2::host(): inlined k2::Cb::push() copies 3 -> 5"])
+            self.assertIn("unavailable", da.inline_evidence("1.4.2-1-aaaaaaaa", "1.4.2-9-cccccccc", ["x"], {}, d)[0])
+
+    def test_perf_triage_payload_carries_verdict(self):
+        base = self._img(0x0803FE00, 0x08005000)
+        cur = self._img(0x08041100, 0x08005000)
+        case = da.PerfRegressionCase("foo", 41.0, "ln", "body", False, "ctx", verdict=da.classify_check(base, cur, "foo"))
+        pl = da.build_perf_triage_payload(case)
+        self.assertIn("DETERMINISTIC VERDICT", pl)
+        self.assertIn("verdict: placement", pl)
+        sec = "\n".join(da.format_verdict_section([{"delta_pct": 41.0, **case.verdict}]))
+        self.assertIn("**foo** (+41.0 %): verdict: placement", sec)
+
 
 if __name__ == "__main__":
     unittest.main()

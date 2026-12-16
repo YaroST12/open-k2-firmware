@@ -13,6 +13,8 @@ Usage:
     GEMINI_API_KEY=... python3 tools/decision_audit.py --domains flash,ram,perf,zw
     GEMINI_API_KEY=... python3 tools/decision_audit.py --diff HEAD~1 --fail-on-risk 2.0
     make perf-check 2>&1 | GEMINI_API_KEY=... python3 tools/decision_audit.py --perf-log -
+    python3 tools/decision_audit.py --dry-run --perf-log perf.txt --perf-base runs/perf-cmp/<old> --perf-cur runs/perf-cmp/<new>
+        (no model needed: each regressed check is classified code / placement / both from the two ELFs)
 
 perf-check prints its failures ("PERF FAILED: ...") to stderr, so pipe with 2>&1 (it exits non-zero on a skip too).
 --fail-on-risk is a model score: advice for a human, never a gate step (the same diff can pass once and fail the next).
@@ -20,9 +22,11 @@ perf-check prints its failures ("PERF FAILED: ...") to stderr, so pipe with 2>&1
 from __future__ import annotations
 
 import argparse
+import bisect
 import concurrent.futures
 import dataclasses
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -455,7 +459,8 @@ PERF_TRIAGE_QUESTIONS: dict[str, dict[str, Any]] = {
         "type": "noul",
         "instructions": (
             "Given the selftest layout state (BODY ZW vs cold placement, room slack, and git diff summary), "
-            "is this check's cycle delta primarily a flash placement / zero-wait boundary artifact?"
+            "is this check's cycle delta primarily a flash placement / zero-wait boundary artifact? "
+            "If the payload has a DETERMINISTIC VERDICT it is ground truth, not a guess: answer yes for 'placement', no for 'code', partly for 'both'."
         ),
     },
     "likely_body_slot_swap": {
@@ -469,7 +474,8 @@ PERF_TRIAGE_QUESTIONS: dict[str, dict[str, Any]] = {
         "type": "noul",
         "instructions": (
             "Does the diff or un-changed layout indicate a real algorithmic/code slowdown inside the measured function "
-            "(rather than a body slot flip or flash alignment noise)?"
+            "(rather than a body slot flip or flash alignment noise)? If the payload has a DETERMINISTIC VERDICT, "
+            "answer yes only for 'code' or 'both' and explain what the listed functions changed."
         ),
     },
     "safe_to_retake_baseline": {
@@ -535,6 +541,7 @@ class PerfRegressionCase:
     body_status: str
     in_hot_diff: bool
     layout_context: str
+    verdict: dict[str, Any] | None = None
 
 
 @dataclasses.dataclass
@@ -1567,6 +1574,344 @@ def parse_perf_log(text: str, st_layout: dict[str, Any], layout_alerts: list[str
     return cases
 
 
+# ---- deterministic code-vs-placement classifier (perf triage) ---------------------------------------------------
+
+CLONE_SUFFIX_RE = re.compile(r"(\.(?:constprop|isra|part|cold|lto_priv)\.\d+)+$")
+_INSN_RE = re.compile(r"^\s*([0-9a-f]+):\s*(?:(?:[0-9a-f]{2} )+\s*)?(.*)$")
+_TARGET_RE = re.compile(r"0x[0-9a-f]+ <([^>]+)>")
+_WORD_RE = re.compile(r"^\.word\s+0x([0-9a-f]+)$")
+ALIGN_MASK = 0xF  # flash line granularity: an address that moves within the line changes nothing, across it may
+
+
+@dataclasses.dataclass
+class Image:
+    """One selftest ELF reduced to what the classifier needs: symbols, per-function normalised code, call refs."""
+    version: str
+    syms: list[dict[str, Any]]                 # mangled nm: addr, size, kind, name
+    by_name: dict[str, dict[str, Any]]
+    code: dict[str, list[str]]                 # function -> normalised instruction lines
+    refs: dict[str, set[str]]                  # function -> names it calls or names in a literal pool
+    bounds: dict[str, int]                     # __st_pin_start, __st_pin_end, __zw_match_inside_end, ...
+    demangled: dict[int, tuple[str, str]]      # addr -> (demangled name, source path)
+
+
+def split_disasm(text: str) -> dict[str, list[str]]:
+    """{function: instruction lines} from "objdump -d" (llvm or GNU style): a "<addr> <name>:" header opens each."""
+    head = re.compile(r"^([0-9a-f]{8}) <(.+)>:$")
+    out: dict[str, list[str]] = {}
+    cur: list[str] | None = None
+    for ln in text.splitlines():
+        m = head.match(ln)
+        if m:
+            cur = out.setdefault(m.group(2), [])
+        elif cur is not None and ln.strip() and ln.strip() != "...":   # "..." is objdump's zero padding
+            cur.append(ln)
+    return out
+
+
+def make_sym_lookup(syms: list[dict[str, Any]], func_names: set[str]) -> Any:
+    """addr -> stable token for a literal-pool word, or None (a plain number). In flash: a function start gives its name, an
+    address inside a function <in:name> (a limit or table end, not a reference), a linker marker or any data (tables and packed
+    strings move with the layout and compilers merge them) <rodata>. In RAM: the object name, name+0xoff inside one."""
+    exact: dict[int, list[str]] = {}
+    markers: set[int] = set()
+    ram: list[tuple[int, int, str]] = []
+    funcs: list[tuple[int, int, str]] = []
+    for s in syms:
+        n = s["name"]
+        if not n or n.startswith("$"):
+            continue
+        if s["size"] == 0 and n.startswith("__"):
+            markers.add(s["addr"])
+        if n in func_names:
+            exact.setdefault(s["addr"] & ~1, []).append(n)
+            if s["size"]:
+                funcs.append((s["addr"] & ~1, s["size"], n))
+        elif s["size"] and s["addr"] >= 0x20000000:
+            ram.append((s["addr"], s["size"], n))
+    funcs.sort()
+    ram.sort()
+    fstarts = [a for a, _, _ in funcs]
+    rstarts = [a for a, _, _ in ram]
+
+    def lookup(v: int) -> str | None:
+        a = v & ~1
+        if FLASH_BASE <= a < FLASH_END:
+            if a in markers:
+                return "rodata"
+            if a in exact:
+                return _key(min(exact[a]))
+            i = bisect.bisect_right(fstarts, a) - 1
+            if i >= 0 and funcs[i][0] <= a < funcs[i][0] + funcs[i][1]:
+                return f"in:{_key(funcs[i][2])}"
+            return "rodata"
+        i = bisect.bisect_right(rstarts, v) - 1
+        if i >= 0 and ram[i][0] <= v < ram[i][0] + ram[i][1]:
+            return ram[i][2] if v == ram[i][0] else f"{ram[i][2]}+0x{v - ram[i][0]:x}"
+        return None
+    return lookup
+
+
+def normalize_insn(raw: str, lookup: Any) -> str:
+    """One instruction without its address: branch targets and pc-relative comments as symbol+offset, literal words that
+    are addresses as symbol names, the "@ imm" noise dropped. A flash word no symbol holds (merged strings) is "<flash>"."""
+    m = _INSN_RE.match(raw)
+    body = m.group(2) if m else raw.strip()
+    body = re.sub(r"\s+@ imm = .*$", "", body)
+    body = _TARGET_RE.sub(lambda t: f"<{t.group(1)}>", body)
+    body = re.sub(r"\s+", " ", body).strip()
+    w = _WORD_RE.match(body)
+    if w:
+        v = int(w.group(1), 16)
+        n = lookup(v) if (FLASH_BASE <= (v & ~1) < FLASH_END or 0x20000000 <= v < RAM_TOP) else None
+        if n:
+            body = f".word <{n}>"
+    return body
+
+
+def build_image(disasm: str, nm_text: str, version: str = "", demangled: dict[int, tuple[str, str]] | None = None) -> Image:
+    """Image from "objdump -d" text and mangled "nm -S -n" text (pure: tests feed small synthetic text)."""
+    import zw_place
+    syms = parse_llvm_nm(nm_text)
+    by_name: dict[str, dict[str, Any]] = {}
+    for s in syms:
+        by_name.setdefault(s["name"], s)
+    at: dict[int, str] = {}
+    for s in syms:
+        if s["size"] and s["kind"] in "TtWwdDrRbB":
+            at.setdefault(s["addr"], s["name"])
+            at.setdefault(s["addr"] & ~1, s["name"])
+    raw = split_disasm(disasm)
+    lookup = make_sym_lookup(syms, set(raw))
+    code = {n: [normalize_insn(ln, lookup) for ln in lines] for n, lines in raw.items()}
+    refs = zw_place.code_refs(disasm, at)
+    bounds = {s["name"]: s["addr"] for s in syms if s["name"] in (
+        "__st_pin_start", "__st_pin_end", "__zw_match_inside_end", "__zw_match_end", "__hot_start", "__hot_fill_start")}
+    return Image(version, syms, by_name, code, refs, bounds, demangled or {})
+
+
+def load_image(build_dir: Path, version: str = "") -> Image:
+    """Image of build_dir/open_k2.elf via llvm-objdump / llvm-nm. The version is the directory name, or the image text."""
+    elf = build_dir / "open_k2.elf"
+    dis = subprocess.run(["llvm-objdump", "-d", "--no-show-raw-insn", str(elf)], capture_output=True, text=True, errors="replace")
+    nm = subprocess.run(["llvm-nm", "-S", "-n", str(elf)], capture_output=True, text=True, errors="replace")
+    if dis.returncode or nm.returncode:
+        raise RuntimeError(f"llvm-objdump/llvm-nm failed on {elf}: {(dis.stderr or nm.stderr).strip()[:200]}")
+    if not version:
+        m = re.search(r"\d+\.\d+\.\d+-\d+-[0-9a-f]{7,8}", build_dir.name)
+        version = m.group(0) if m else ""
+    if not version:
+        try:
+            import perf_gate
+            version = perf_gate.image_version(build_dir / "open_k2.bin") or ""
+        except Exception:  # noqa: BLE001
+            version = ""
+    _, dsyms, _ = run_host_elf_tools(elf)
+    dem = {s["addr"]: (s["name"], s["path"]) for s in dsyms if s["kind"] in "TtWw"}
+    return build_image(dis.stdout, nm.stdout, version, dem)
+
+
+def closure_of(img: Image, root: str) -> list[str]:
+    """Functions reachable from root through bl/b targets and literal-pool words (code only; data are leaves)."""
+    seen, todo = {root}, [root]
+    while todo:
+        for t in img.refs.get(todo.pop(), ()):
+            if t not in seen:
+                seen.add(t)
+                todo.append(t)
+    return sorted(n for n in seen if n in img.code)
+
+
+def data_refs_of(img: Image, funcs: list[str]) -> list[str]:
+    """Flash data objects the closure's code names (tables behind a literal pool), sorted."""
+    out: set[str] = set()
+    for f in funcs:
+        for t in img.refs.get(f, ()):
+            s = img.by_name.get(t)
+            if t not in img.code and s and FLASH_BASE <= s["addr"] < FLASH_END:
+                out.add(t)
+    return sorted(out)
+
+
+def side_of(addr: int, size: int) -> str:
+    return "zw" if addr + size <= ZW_LIMIT else ("cross" if addr < ZW_LIMIT else "wait")
+
+
+def place_of(img: Image, name: str) -> dict[str, Any] | None:
+    s = img.by_name.get(name)
+    if not s:
+        return None
+    pin = (img.bounds.get("__st_pin_start", 0) <= s["addr"] < img.bounds.get("__st_pin_end", 0)) if img.bounds.get("__st_pin_start") else False
+    return {"addr": s["addr"], "size": s["size"], "side": side_of(s["addr"], s["size"]), "in_pin": pin}
+
+
+def _key(name: str) -> str:
+    return CLONE_SUFFIX_RE.sub("", name)
+
+
+def check_root(img: Image, check: str) -> str | None:
+    import zw_place
+    for n in img.code:
+        m = zw_place.CHECK_FN.fullmatch(n)
+        if m and m.group(1) == check:
+            return n
+    return None
+
+
+def classify_check(base: Image, cur: Image, check: str) -> dict[str, Any]:
+    """Verdict for one check: "code" (the closure's normalised code differs), "placement" (same code, window side / pin block /
+    flash-line alignment moved), "both", "unchanged" (same code and placement: noise, or data outside the closure) or "unknown"."""
+    rb, rc = check_root(base, check), check_root(cur, check)
+    res: dict[str, Any] = {"check": check, "verdict": "unknown", "code_changes": [], "added": [], "removed": [], "moved": [],
+                           "closure": 0, "base_version": base.version, "cur_version": cur.version}
+    if not rb or not rc:
+        res["note"] = "check body not found in " + ("both images" if not rb and not rc else ("the baseline image" if not rb else "the current image"))
+        return res
+    fb, fc = closure_of(base, rb), closure_of(cur, rc)
+    kb = {_key(n): n for n in fb}
+    kc = {_key(n): n for n in fc}
+    res["closure"] = len(kc)
+    res["body"] = {"base": place_of(base, rb), "cur": place_of(cur, rc)}
+    for k in sorted(kb.keys() - kc.keys()):
+        res["removed"].append(kb[k])
+    for k in sorted(kc.keys() - kb.keys()):
+        res["added"].append(kc[k])
+    for k in sorted(kb.keys() & kc.keys()):
+        nb, nc = kb[k], kc[k]
+        pb, pc = place_of(base, nb), place_of(cur, nc)
+        hb = hashlib.sha1("\n".join(base.code[nb]).encode()).hexdigest()
+        hc = hashlib.sha1("\n".join(cur.code[nc]).encode()).hexdigest()
+        if hb != hc:
+            res["code_changes"].append({"name": nc, "base_size": pb["size"] if pb else 0, "cur_size": pc["size"] if pc else 0,
+                                        "delta": (pc["size"] - pb["size"]) if pb and pc else 0})
+        if pb and pc:
+            kinds = []
+            if pb["side"] != pc["side"]:
+                kinds.append("side")
+            if pb["in_pin"] != pc["in_pin"]:
+                kinds.append("pin")
+            if nc == rc and (pb["addr"] & ALIGN_MASK) != (pc["addr"] & ALIGN_MASK):
+                kinds.append("align")  # the callees all shift together with unrelated code; only the body's own line matters
+            if kinds:
+                res["moved"].append({"name": nc, "kinds": kinds, "base": pb, "cur": pc, "is_body": nc == rc})
+    for d in sorted(set(data_refs_of(base, fb)) & set(data_refs_of(cur, fc))):
+        pb, pc = place_of(base, d), place_of(cur, d)
+        if pb and pc and pb["side"] != pc["side"]:
+            res["moved"].append({"name": d, "kinds": ["side"], "base": pb, "cur": pc, "is_body": False, "data": True})
+    code_changed = bool(res["code_changes"] or res["added"] or res["removed"])
+    strong = any(set(m["kinds"]) & {"side", "pin"} for m in res["moved"])
+    weak = bool(res["moved"]) and not strong
+    placed = strong or weak
+    res["placement_strength"] = "side/pin" if strong else ("align only" if weak else "none")
+    res["verdict"] = "both" if code_changed and placed else ("code" if code_changed else ("placement" if placed else "unchanged"))
+    return res
+
+
+def inline_evidence(base_ver: str, cur_ver: str, changed: list[str], dem: dict[str, str], track_dir: Path) -> list[str]:
+    """Inlined-callee delta of the changed functions from the size-track snapshots of both versions, when present."""
+    import glob
+    import gzip
+
+    def snap(ver: str) -> dict[str, Any] | None:
+        for p in sorted(glob.glob(str(track_dir / f"{ver}_*.json.gz"))):
+            try:
+                return json.load(gzip.open(p))
+            except (OSError, ValueError):
+                continue
+        return None
+
+    sb, sc = snap(base_ver), snap(cur_ver)
+    if not sb or not sc:
+        return [f"no size-track snapshot for {base_ver if not sb else cur_ver}: inlined-callee delta unavailable"]
+    out: list[str] = []
+    for mangled in changed:
+        d = dem.get(mangled, "")
+        if not d:
+            continue
+        for callee, info in sc.get("inline", {}).items():
+            nc = info.get("hosts", {}).get(d, 0)
+            nb = sb.get("inline", {}).get(callee, {}).get("hosts", {}).get(d, 0)
+            if nc != nb:
+                out.append(f"{d}: inlined {callee} copies {nb} -> {nc}")
+        for callee, info in sb.get("inline", {}).items():
+            if callee not in sc.get("inline", {}) and info.get("hosts", {}).get(d, 0):
+                out.append(f"{d}: inlined {callee} copies {info['hosts'][d]} -> 0")
+    return out[:12] or ["size-track: no inlined-callee change in the changed functions"]
+
+
+def source_diff(base_ver: str, cur_ver: str, paths: list[str], root: Path = ROOT, max_lines: int = 120) -> str:
+    """git diff of the changed functions' source files between the two versions' commits, trimmed."""
+    hb, hc = base_ver.rsplit("-", 1)[-1], cur_ver.rsplit("-", 1)[-1]
+    if not paths or not hb or not hc:
+        return ""
+    for h in (hb, hc):
+        if subprocess.run(["git", "cat-file", "-e", f"{h}^{{commit}}"], cwd=root, capture_output=True).returncode:
+            return f"(commit {h} is not in this repository: source diff unavailable)"
+    r = subprocess.run(["git", "diff", "--no-color", "-U1", hb, hc, "--", *paths], cwd=root, capture_output=True, text=True, errors="replace")
+    lines = r.stdout.splitlines()
+    if len(lines) > max_lines:
+        lines = lines[:max_lines] + [f"... ({len(r.stdout.splitlines()) - max_lines} more diff lines)"]
+    return "\n".join(lines)
+
+
+def build_verdict(base: Image, cur: Image, check: str, track_dir: Path, root: Path = ROOT) -> dict[str, Any]:
+    """classify_check plus the evidence for code verdicts: inlined-callee delta and the source diff."""
+    v = classify_check(base, cur, check)
+    if v["verdict"] in ("code", "both"):
+        changed = [c["name"] for c in v["code_changes"]] + v["added"]
+        dem = {n: CLONE_RE.sub("", cur.demangled.get(cur.by_name[n]["addr"], ("", ""))[0]) for n in changed if n in cur.by_name}
+        paths = sorted({cur.demangled.get(cur.by_name[n]["addr"], ("", ""))[1] for n in changed if n in cur.by_name} - {""})
+        v["inline_evidence"] = inline_evidence(base.version, cur.version, changed, dem, track_dir)
+        v["source_diff"] = source_diff(base.version, cur.version, paths, root)
+    return v
+
+
+def _short(name: str, n: int = 90) -> str:
+    return name if len(name) <= n else name[: n - 3] + "..."
+
+
+def format_verdict_lines(v: dict[str, Any], limit: int = 8) -> list[str]:
+    """Plain lines for one verdict: used in the report, the dry run and the model prompt."""
+    lines = [f"verdict: {v['verdict']}" + (f" ({v['placement_strength']})" if v["verdict"] in ("placement", "both") else "")
+             + f" | closure {v['closure']} functions | {v['base_version'] or '?'} -> {v['cur_version'] or '?'}"]
+    if v.get("note"):
+        lines.append(v["note"])
+    bd = v.get("body") or {}
+    if bd.get("base") and bd.get("cur"):
+        b, c = bd["base"], bd["cur"]
+        lines.append(f"body: {b['side']}{'/pin' if b['in_pin'] else ''}@0x{b['addr']:08X} -> {c['side']}{'/pin' if c['in_pin'] else ''}@0x{c['addr']:08X}")
+    for c in v["code_changes"][:limit]:
+        lines.append(f"code differs: {_short(c['name'])} ({c['base_size']} -> {c['cur_size']} B, {c['delta']:+d})")
+    for n in v["added"][:limit]:
+        lines.append(f"added to closure: {_short(n)}")
+    for n in v["removed"][:limit]:
+        lines.append(f"left the closure: {_short(n)}")
+    for m in v["moved"][:limit]:
+        b, c = m["base"], m["cur"]
+        lines.append(
+            f"moved ({'+'.join(m['kinds'])}){' BODY' if m.get('is_body') else ''}{' data' if m.get('data') else ''}: {_short(m['name'])} "
+            f"{b['side']}{'/pin' if b['in_pin'] else ''}@0x{b['addr']:08X} -> {c['side']}{'/pin' if c['in_pin'] else ''}@0x{c['addr']:08X}")
+    lines += [f"inline: {x}" for x in v.get("inline_evidence", [])]
+    if v.get("source_diff"):
+        lines.append("source diff:\n" + v["source_diff"])
+    return lines
+
+
+def format_verdict_section(cases: list[dict[str, Any]]) -> list[str]:
+    """Report lines for the deterministic verdicts (no model involved; shown in report.md and --dry-run)."""
+    if not cases:
+        return []
+    lines = ["## 6b. Deterministic code-vs-placement verdicts (disassembly of both images, no model)", ""]
+    for c in cases:
+        body = format_verdict_lines(c)
+        lines.append(f"- **{c['check']}** ({c['delta_pct']:+.1f} %): {body[0]}")
+        lines += [f"  - {x}" for x in body[1:] if not x.startswith("source diff:")]
+        if c.get("source_diff"):
+            lines += ["", "  Source diff:", "", "  ~~~diff"] + [f"  {x}" for x in c["source_diff"].splitlines()] + ["  ~~~", ""]
+    lines.append("")
+    return lines
+
+
 def build_flash_stack_payload(h: Hotspot, root: Path = ROOT, max_lines: int = 200) -> str:
     snippet = h.snippet or extract_function_slice(root / h.source_path, h.line, max_lines=max_lines)
     flags = []
@@ -1672,8 +2017,10 @@ def build_perf_triage_payload(c: PerfRegressionCase) -> str:
         f"Check: {c.check_name} | Delta: {c.delta_pct:+.1f}%\n"
         f"Report line: {c.cycles_note}\n"
         f"BODY status: {c.body_status}\n"
-        f"Touched in recent diff stat: {c.in_hot_diff}\n\n"
-        f"=== SELFTEST LAYOUT CONTEXT ===\n{c.layout_context}\n"
+        f"Touched in recent diff stat: {c.in_hot_diff}\n"
+        + (("\n=== DETERMINISTIC VERDICT (from the disassembly of both images; ground truth) ===\n"
+            + "\n".join(format_verdict_lines(c.verdict, limit=6)) + "\n") if c.verdict else "")
+        + f"\n=== SELFTEST LAYOUT CONTEXT ===\n{c.layout_context}\n"
     )
 
 
@@ -2062,6 +2409,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--zw-top", type=int, default=12, help="<0x08040000 zero-wait occupants to audit for eviction (default: 12)")
     ap.add_argument("--diff", metavar="REV", help="audit git diff against REV (e.g. HEAD~1 or 'staged') for ZW crowding risk")
     ap.add_argument("--perf-log", metavar="PATH", help="perf-check output file (or '-' for stdin) to triage regressions with layout context")
+    ap.add_argument("--perf-base", metavar="DIR", help="baseline selftest build dir (open_k2.elf, e.g. runs/perf-cmp/<version>) to classify each --perf-log check as code, placement or both")
+    ap.add_argument("--perf-cur", metavar="DIR", help="current selftest build dir for --perf-base (default: --selftest-build)")
     ap.add_argument("--prev-layout", type=Path, help="previous layout JSON to diff against (default: <out>/last-layout.json if present)")
     ap.add_argument("--save-layout", action="store_true", help="save current ZW/selftest layout snapshot to <out>/last-layout.json")
     ap.add_argument("--fail-on-risk", type=float, default=None, help="exit 3 if any --diff file reaches ZW risk >= threshold (advisory: a model score, not a gate step)")
@@ -2142,11 +2491,23 @@ def main(argv: list[str] | None = None) -> int:
             diff_cands.append((d, pl, estimate_tokens(pl)))
 
     triage_cands: list[tuple[PerfRegressionCase, str, int]] = []
+    perf_verdicts: list[dict[str, Any]] = []
     perf_log_empty = False
     if a.perf_log:
         perf_txt = sys.stdin.read() if a.perf_log == "-" else Path(a.perf_log).read_text(errors="replace")
         diff_stat = subprocess.run(["git", "diff", "--stat", "HEAD~5..HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        base_img = cur_img = None
+        if a.perf_base:
+            try:
+                base_img = load_image(resolve_build_dir(a.perf_base, ROOT))
+                cur_img = load_image(resolve_build_dir(a.perf_cur, ROOT) if a.perf_cur else st_dir)
+            except (RuntimeError, OSError) as e:
+                print(f"WARNING: code-vs-placement classifier skipped: {e}", file=sys.stderr)
+        track_dir = resolve_build_dir("runs/size-track", ROOT)
         for c in parse_perf_log(perf_txt, st_layout, layout_alerts, diff_stat=diff_stat):
+            if base_img and cur_img and c.delta_pct:
+                c.verdict = build_verdict(base_img, cur_img, c.check_name, track_dir, ROOT)
+                perf_verdicts.append({"delta_pct": c.delta_pct, **c.verdict})
             pl = build_perf_triage_payload(c)
             triage_cands.append((c, pl, estimate_tokens(pl)))
         if not triage_cands:
@@ -2168,7 +2529,11 @@ def main(argv: list[str] | None = None) -> int:
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "last-layout.json").write_text(json.dumps(st_layout, indent=2) + "\n")
 
+    if a.perf_base and not a.perf_log:
+        print("WARNING: --perf-base needs --perf-log (the checks to classify)", file=sys.stderr)
     if a.dry_run:
+        if perf_verdicts:
+            print("\n" + "\n".join(format_verdict_section(perf_verdicts)))
         if flash_cands:
             print("\nFlash/Stack candidates:")
             for i, (h, _, tok) in enumerate(flash_cands, 1):
@@ -2222,10 +2587,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     if perf_log_empty:
         md = f"**{PERF_EMPTY_WARNING}**\n\n" + md
+    if perf_verdicts:
+        md += "\n" + "\n".join(format_verdict_section(perf_verdicts))
     payload_json = {
         "model": a.model, "telemetry": tel, "selftest_layout": st_layout, "layout_alerts": layout_alerts,
         "flash_stack": f_res, "ram_static": r_res, "perf_hot": p_res, "zw_evict": z_res,
-        "diff_zw": d_res, "perf_triage": t_res,
+        "diff_zw": d_res, "perf_triage": t_res, "perf_verdicts": perf_verdicts,
     }
     (run_dir / "report.json").write_text(json.dumps(payload_json, indent=2) + "\n")
     (run_dir / "report.md").write_text(md)
