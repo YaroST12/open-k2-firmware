@@ -12,7 +12,7 @@
     "pct": 1.0,
     "min_cycles": 25
   },
-  "note": "per-check minimum cycles of the default build; `classes` (deadline, hot, canary, io, cold) sets how each check is judged and `zw_gaps` names a deadline check's accepted out-of-window functions (tools/perf_gate.py, docs/dev/MATH_SELFTEST.md); both are set by hand and survive a refresh; entries with `tol` override the class tolerance (twice the spread seen over the runs). Refresh: make perf-baseline (needs the K2 on this build). pd_codec and pd_sink alone re-taken 2026-12-15 on 1.4.2-937 with their cold closure pinned (docs/dev/MATH_SELFTEST.md): their 1.4.2-910 numbers carried an unreproducible cold placement; every other check keeps 1.4.2-910.",
+  "note": "per-check minimum cycles of the default build; `classes` (deadline, hot, canary, io, cold) sets how each check is judged and `zw_gaps` names a deadline check's accepted out-of-window functions (tools/perf_gate.py, docs/dev/MATH_SELFTEST.md); both are set by hand and survive a refresh; entries with `tol` override the class tolerance (twice the spread seen over the runs). Refresh: make perf-baseline (needs the K2 on this build). pd_codec and pd_sink alone re-taken 2026-12-15 on 1.4.2-937 with their cold closure pinned (docs/dev/MATH_SELFTEST.md): their 1.4.2-910 numbers carried an unreproducible cold placement; Re-taken 2026-12-16 on 1.4.2-1085 (make perf-baseline CHECKS=...): pd_codec (faster since before 1.4.2-1053; its 1.4.2-937 number was stale), result_rows (result_layout feature rows added between 1.4.2-951 and 1.4.2-1053: real added work, not placement), rd_slow and rd_b1 (canary table 256 -> 128 B, same 4096 reads). Every other check keeps its earlier number.",
   "classes": {
     "pd_sink": "deadline",
     "pd_codec": "deadline",
@@ -111,9 +111,11 @@
       "zw_n": 1
     },
     "pd_codec": {
-      "cyc": 100004,
-      "zw": 2,
-      "zw_n": 3
+      "cyc": 74182,
+      "zw": 3,
+      "zw_n": 3,
+      "fw": "1.4.2-1085-9134cf93",
+      "taken": "2026-12-16"
     },
     "pd_sink": {
       "cyc": 56472,
@@ -146,9 +148,11 @@
       "zw_n": 4
     },
     "result_rows": {
-      "cyc": 75594,
+      "cyc": 79779,
       "zw": 1,
-      "zw_n": 1
+      "zw_n": 1,
+      "fw": "1.4.2-1085-9134cf93",
+      "taken": "2026-12-16"
     },
     "rd_fast": {
       "cyc": 42396,
@@ -156,9 +160,11 @@
       "zw_n": 1
     },
     "rd_slow": {
-      "cyc": 56890,
+      "cyc": 54026,
       "zw": 0,
-      "zw_n": 1
+      "zw_n": 1,
+      "fw": "1.4.2-1085-9134cf93",
+      "taken": "2026-12-16"
     },
     "tu_fifo": {
       "cyc": 51938,
@@ -233,9 +239,11 @@
       "zw_n": 1
     },
     "rd_b1": {
-      "cyc": 57103,
+      "cyc": 54255,
       "zw": 0,
-      "zw_n": 1
+      "zw_n": 1,
+      "fw": "1.4.2-1085-9134cf93",
+      "taken": "2026-12-16"
     },
     "rd_ram": {
       "cyc": 39435,
