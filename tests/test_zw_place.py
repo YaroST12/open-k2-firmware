@@ -360,5 +360,7 @@ class Scheme(unittest.TestCase):
         for sym in ("_ZN2k27pdtrace2rxEhtSt4spanIKhLj4294967295EE", "_ZN2k27pdtrace5resetENS0_9ResetKindE",
                     "_ZN2k27pdtrace2ccENS0_7CcEventEhh", "_ZN2k27fusb3026detail11cc_switchesEbh",
                     "_ZN2k22pd6Engine12reset_sourceEv", "_ZN2k22pd11lookup_heldERKNS0_10SourceCapsEttNS0_7PdoTypeE",
-                    "_ZN2k22pd4Sink6on_vdmEtSt4spanIKhLj4294967295EEm"):
+                    "_ZN2k22pd4Sink6on_vdmEtSt4spanIKhLj4294967295EEm",
+                    "_ZN2k27pdtrace12_GLOBAL__N_14pushENS0_4TypeESt4spanIKhLj4294967295EE", "_ZN2k25power7Average4pushEl",
+                    "_ZN2k25power12_GLOBAL__N_18read_regENS0_4ChipEhRm", "lfs_dir_getread", "lfs_bd_cmp"):
             self.assertIn(sym, pins)
