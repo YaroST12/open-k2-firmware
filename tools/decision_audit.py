@@ -816,6 +816,14 @@ def collect_stack_info(build_dir: Path, root: Path = ROOT) -> dict[str, Any]:
     }
 
 
+def flash_image_end(secs: dict[str, tuple[int, int]], bounds: dict[str, int]) -> int:
+    """Image end in flash as tools/gate.py counts it: the load image of .data (_sidata + its size) closes it.
+    Falls back to the last flash section when the symbols are missing."""
+    if all(k in bounds for k in ("_sidata", "_sdata", "_edata")):
+        return bounds["_sidata"] + bounds["_edata"] - bounds["_sdata"]
+    return max((a + sz for name, (a, sz) in secs.items() if FLASH_BASE <= a < FLASH_END), default=FLASH_BASE)
+
+
 def collect_system_telemetry(
     secs: dict[str, tuple[int, int]],
     syms: list[dict[str, Any]],
@@ -827,9 +835,9 @@ def collect_system_telemetry(
     """Assemble Flash, ZW window, RAM, Stack, and Perf telemetry + deterministic alerts."""
     bounds = {s["name"]: s["addr"] for s in syms if s["name"] in (
         "__hot_start", "__hot_end", "__hot_fill_start", "__hot_fill_end",
-        "_sdata", "_edata", "_sbss", "_ebss", "_snoinit", "_enoinit", "_sguard", "_eguard", "_psp_top", "_estack"
+        "_sidata", "_sdata", "_edata", "_sbss", "_ebss", "_snoinit", "_enoinit", "_sguard", "_eguard", "_psp_top", "_estack"
     )}
-    flash_end = max((a + sz for name, (a, sz) in secs.items() if FLASH_BASE <= a < FLASH_END), default=FLASH_BASE)
+    flash_end = flash_image_end(secs, bounds)
     image_used = max(0, flash_end - FLASH_BASE)
     image_free = FLASH_END - flash_end
     hot_start = bounds.get("__hot_start", 0)
@@ -2015,6 +2023,9 @@ def _eval_batch(ex: concurrent.futures.ThreadPoolExecutor, items: list[tuple[Any
     return [f.result() for f in futs]
 
 
+PERF_EMPTY_WARNING = "WARNING: perf log parsed 0 checks: nothing to triage; is it the perf_gate output?"
+
+
 def make_run_dir(out_dir: Path, label: str, now: datetime.datetime | None = None) -> Path:
     """Create <out>/<YYYYmmdd-HHMMSS>-<label>/ (suffix -N on a collision) so no run overwrites another."""
     stamp = (now or datetime.datetime.now()).strftime("%Y%m%d-%H%M%S")
@@ -2131,12 +2142,17 @@ def main(argv: list[str] | None = None) -> int:
             diff_cands.append((d, pl, estimate_tokens(pl)))
 
     triage_cands: list[tuple[PerfRegressionCase, str, int]] = []
+    perf_log_empty = False
     if a.perf_log:
         perf_txt = sys.stdin.read() if a.perf_log == "-" else Path(a.perf_log).read_text(errors="replace")
         diff_stat = subprocess.run(["git", "diff", "--stat", "HEAD~5..HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
         for c in parse_perf_log(perf_txt, st_layout, layout_alerts, diff_stat=diff_stat):
             pl = build_perf_triage_payload(c)
             triage_cands.append((c, pl, estimate_tokens(pl)))
+        if not triage_cands:
+            print(PERF_EMPTY_WARNING, file=sys.stderr)
+            layout_alerts = list(layout_alerts) + [PERF_EMPTY_WARNING]
+            perf_log_empty = True
 
     all_lists = (flash_cands, ram_cands, perf_cands, zw_cands, diff_cands, triage_cands)
     total_tok = sum(t for lst in all_lists for _, _, t in lst)
@@ -2204,6 +2220,8 @@ def main(argv: list[str] | None = None) -> int:
         ram_results=r_res, perf_results=p_res, zw_results=z_res, diff_results=d_res, triage_results=t_res,
         st_layout=st_layout, layout_alerts=layout_alerts,
     )
+    if perf_log_empty:
+        md = f"**{PERF_EMPTY_WARNING}**\n\n" + md
     payload_json = {
         "model": a.model, "telemetry": tel, "selftest_layout": st_layout, "layout_alerts": layout_alerts,
         "flash_stack": f_res, "ram_static": r_res, "perf_hot": p_res, "zw_evict": z_res,
@@ -2221,6 +2239,8 @@ def main(argv: list[str] | None = None) -> int:
     if a.fail_on_risk is not None and any(r["risk_score"] >= a.fail_on_risk for r in d_res):
         print(f"FAIL: diff ZW crowding risk exceeded threshold ({a.fail_on_risk})", file=sys.stderr)
         return 3
+    if perf_log_empty:
+        return 4  # the report is saved, but an empty triage must not look like a clean run
     return 0
 
 

@@ -329,6 +329,47 @@ class DecisionAuditTest(unittest.TestCase):
             self.assertEqual(run(["--save-layout"], out), 0)
             self.assertTrue((out / "last-layout.json").is_file())
 
+    def test_flash_image_end_counts_data_load_image(self):
+        secs = {".text": (0x08003800, 798380), ".data": (0x20000000, 968)}
+        text_end = 0x08003800 + 798380
+        bounds = {"_sidata": text_end, "_sdata": 0x20000000, "_edata": 0x20000000 + 968}
+        self.assertEqual(da.flash_image_end(secs, bounds), text_end + 968)
+        self.assertEqual(da.flash_image_end({".text": (0x08003800, 100)}, {}), 0x08003800 + 100)
+        syms = [{"addr": v, "size": 0, "kind": "D", "name": k, "path": "", "line": 0} for k, v in bounds.items()]
+        tel = da.collect_system_telemetry({".text": (0x08003800, 798380)}, syms, {}, {}, [], Path("/nonexistent"))
+        self.assertEqual(tel["flash"]["image_used"], 798380 + 968)
+        self.assertEqual(tel["flash"]["image_free"], da.FLASH_END - (text_end + 968))
+
+    def test_empty_perf_log_warns_and_exits_nonzero(self):
+        import contextlib
+        import io
+        import unittest.mock as um
+        def run(extra, log, out):
+            err = io.StringIO()
+            with um.patch.object(da, "run_host_elf_tools", return_value=({}, [], {})), \
+                 um.patch.object(da, "collect_stack_info", return_value={"frames": [], "main_chain": [], "isr_chain": []}), \
+                 um.patch.object(da, "collect_system_telemetry", return_value={}), \
+                 um.patch.object(da, "collect_selftest_layout", return_value={}), \
+                 um.patch.object(da, "format_telemetry_section", return_value=[]), \
+                 um.patch.object(da, "describe_build_dir", return_value={"path": "p", "version": "v", "head": "h", "matches_head": True, "outside_tree": False}), \
+                 um.patch.object(da, "collect_ram_targets", return_value=[]), \
+                 um.patch.object(da, "latest_functions_tsv", return_value=None), \
+                 um.patch.dict(da.os.environ, {"GEMINI_API_KEY": "x"}), \
+                 contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                rc = da.main(["--perf-log", str(log), "--out", str(out)] + extra)
+            return rc, err.getvalue()
+        with tempfile.TemporaryDirectory() as td:
+            log = Path(td) / "perf.txt"
+            log.write_text("PERF CHECK DONE\n")
+            rc, err = run([], log, Path(td) / "out")
+            self.assertEqual(rc, 4)
+            self.assertIn("parsed 0 checks", err)
+            md = next((Path(td) / "out").glob("*/report.md")).read_text()
+            self.assertIn("parsed 0 checks", md)
+            rc, err = run(["--dry-run"], log, Path(td) / "out2")
+            self.assertEqual(rc, 0)
+            self.assertIn("parsed 0 checks", err)
+
 
 if __name__ == "__main__":
     unittest.main()
