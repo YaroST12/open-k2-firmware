@@ -305,7 +305,7 @@ K2_HOT bool Sink::take_tx(TxMsg& out) {
     return true;
 }
 
-[[gnu::noinline]] K2_HOT void Sink::fail(SinkResult r, SinkState to) {
+[[gnu::noinline]] void Sink::fail(SinkResult r, SinkState to) {
     st_.result = r;
     st_.held = false;
     st_.auto_hold = false;
@@ -456,7 +456,7 @@ void Sink::detach() {
     fail(SinkResult::None, SinkState::Idle);
 }
 
-K2_HOT void Sink::soft_reset(std::uint32_t now) {
+void Sink::soft_reset(std::uint32_t now) {
     sink_cap_pending_ = false;
     sink_cap_ext_pending_ = false;
     ans_pending_ = false;
@@ -574,7 +574,7 @@ Err Sink::request_epr_info(std::uint32_t now, bool force) {
     return Err::Ok;
 }
 
-K2_HOT Err Sink::request_source_caps(std::uint32_t now) {
+Err Sink::request_source_caps(std::uint32_t now) {
     if (!caps_) return Err::NoCaps;
     // One negotiation in flight: Ready only (no Request, Accept wait or PS_RDY outstanding), nothing of ours queued or being
     // retransmitted, no release / abort / VBUS check hanging on a Request, no Xiaomi chain (it holds our own Request back too), and
@@ -839,7 +839,7 @@ K2_HOT void Sink::verify_vbus(std::uint32_t now) {
     do_hard_reset(SinkResult::Aborted, SinkState::Failed);   // bounded: a Hard Reset on the wire unless never_hard_reset
 }
 
-K2_HOT void Sink::release(std::uint32_t now) {
+void Sink::release(std::uint32_t now) {
     resume_ = false;   // the user let go: a Hard Reset's pending "ask for 5 V again" goes with the hold
     if (st_.state == SinkState::Aborting) return;
     if (st_.state == SinkState::EprEntering && deferred_ == Deferred::EprEnter && !tx_pending_) {
@@ -1517,7 +1517,7 @@ K2_HOT void Sink::tick(std::uint32_t now) {
 
 // ---- Xiaomi Mi Turbo Charge authentication (SVID 0x2717) ----
 
-K2_HOT void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, std::uint32_t now) {
+void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, std::uint32_t now) {
     (void)now;  // may be unused
     const unsigned num_do = (header >> 12) & 7;
     if (payload.size() < 4 || num_do == 0) return;
