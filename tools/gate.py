@@ -213,7 +213,7 @@ FAST_FLASH_END = 0x08040000   # the AT32F403A flash is zero-wait only below this
 
 
 def check_hot(nm_text):
-    """The hot block (link.ld `__hot_start`..`__hot_end`: K2_HOT code and K2_HOT_DATA tables, include/k2/core/hot.h)
+    """The hot block (link.ld `__hot_start`..`__hot_end`: the P-listed code and K2_HOT_DATA tables, include/k2/core/hot.h)
     must end inside the zero-wait flash window. Returns (info lines, errors) from `nm` output."""
     sym = {}
     for line in nm_text.splitlines():
@@ -226,7 +226,7 @@ def check_hot(nm_text):
     info = [f"  hot block {size} B (0x{sym['__hot_start']:08x}..0x{sym['__hot_end']:08x}), "
             f"{room} B left in the zero-wait window (ends 0x{FAST_FLASH_END:08x})"]
     errs = [f"hot block ends at 0x{sym['__hot_end']:08x}, past the zero-wait flash window "
-            f"(0x{FAST_FLASH_END:08x}): trim the K2_HOT set"] if room < 0 else []
+            f"(0x{FAST_FLASH_END:08x}): trim the P lines, mark cold paths K2_COLD"] if room < 0 else []
     info += fill_info(sym)
     slow = slow_hot_lambdas(nm_text, sym["__hot_start"], sym["__hot_end"])
     if slow:
@@ -254,14 +254,69 @@ def fill_info(sym):
     return lines
 
 
-def list_coverage(nm_sized, list_text):
-    """Info lines: what tools/zw_hot.txt still covers in this image. `nm_sized` is "nm -S" output. An entry matches every
-    function of its name with clone/LTO suffixes dropped; it counts as kept when one of them lies below the window end."""
+COLD_PART = re.compile(r"\.cold(\.\d+)?$")   # GCC's out-of-line cold part of a function (foo.cold): never placed, never judged
+
+
+def list_functions(nm_sized):
+    """{name without clone suffixes: [(address without the Thumb bit, size)]} of the code symbols in "nm -S" output, the
+    cold parts of split functions left out."""
     funcs = {}
     for line in nm_sized.splitlines():
         f = line.split()
-        if len(f) == 4 and f[2] in "tTwW":
+        if len(f) == 4 and f[2] in "tTwW" and not COLD_PART.search(f[3]):
             funcs.setdefault(f[3].split(".")[0], []).append((int(f[0], 16) & ~1, int(f[1], 16)))
+    return funcs
+
+
+def list_errors(nm_sized, list_text, limit=12):
+    """(errors, info lines): the profile placement rules (tools/zw_hot.txt, docs/dev/HANDOFF.md item 9), fatal:
+      - a P entry (pin, deadline code) must lie inside the hot block (__hot_start..__hot_end);
+      - an H entry (sampled code, heat > 0) must lie below the window end, 0x08040000: the window is full when one does not,
+        and the message names the coldest ones past it.
+    A name that matches no function is the list's staleness (list_coverage reports it). Unlisted code past the window is
+    not an error; its biggest members are listed as info (the profile has no samples there)."""
+    funcs = list_functions(nm_sized)
+    sym = {}
+    for line in nm_sized.splitlines():
+        f = line.split()
+        if len(f) == 3 and f[2] in ("__hot_start", "__hot_end"):
+            sym[f[2]] = int(f[0], 16)
+    entries = [f.split() for f in list_text.splitlines() if f.split("#", 1)[0].split()[:1] in (["P"], ["H"])]
+    pins_out, past = [], []
+    listed = set()
+    for kind, heat, size, name in (e[:4] for e in entries):
+        listed.add(name.split(".")[0])
+        if zw_place.DENY.match(name):   # never placed by design (systick::delay_*: a busy loop timed against flash speed)
+            continue
+        for a, s in funcs.get(name.split(".")[0], []):
+            if kind == "P" and not (sym.get("__hot_start", 0) <= a and a + s <= sym.get("__hot_end", 0)):
+                pins_out.append((float(heat), a, s, name))
+            elif kind == "H" and a + s > FAST_FLASH_END:
+                past.append((float(heat), a, s, name))
+    errs = []
+    if pins_out:
+        errs.append(f"{len(pins_out)} P-listed (pinned) functions lie outside the hot block 0x{sym.get('__hot_start', 0):08x}.."
+                    f"0x{sym.get('__hot_end', 0):08x}:\n    " + "\n    ".join(
+                        f"0x{a:08x} {s} B heat {h:g} {n}" for h, a, s, n in sorted(pins_out, reverse=True)[:limit]))
+    if past:
+        short = sum(s for _, _, s, _ in past)
+        errs.append(f"{len(past)} H-listed functions with profile heat lie past the zero-wait window end "
+                    f"0x{FAST_FLASH_END:08x}, {short} B: the window is full (trim the hot block, mark cold paths K2_COLD, or "
+                    "drop the coldest H lines):\n    " + "\n    ".join(
+                        f"0x{a:08x} {s} B heat {h:g} {n}" for h, a, s, n in sorted(past)[:limit]))
+    unlisted = sorted(((s, n) for n, v in funcs.items() if n.startswith("_ZN2k2") and n not in listed
+                       for a, s in v if a >= FAST_FLASH_END), reverse=True)
+    info = []
+    if unlisted:
+        info.append(f"  {len(unlisted)} k2 functions ({sum(s for s, _ in unlisted)} B) are not in the profile and run past the "
+                    f"window; largest: " + ", ".join(f"{n.split('.')[0][:48]} {s} B" for s, n in unlisted[:4]))
+    return errs, info
+
+
+def list_coverage(nm_sized, list_text):
+    """Info lines: what tools/zw_hot.txt still covers in this image. `nm_sized` is "nm -S" output. An entry matches every
+    function of its name with clone/LTO suffixes dropped; it counts as kept when one of them lies below the window end."""
+    funcs = list_functions(nm_sized)
     entries = [f.split() for f in list_text.splitlines() if f.split("#", 1)[0].split()[:1] in (["P"], ["H"])]
     total = sum(float(e[1]) for e in entries) or 1.0
     kept_heat = kept_b = past_b = 0.0
@@ -433,11 +488,58 @@ def selftest_bodies(st_nm):
     return sorted(hot), sorted(cold)
 
 
+# Deadline-class checks whose body may stay past the window: pd_codec's body (1172 B) is larger than the whole slack.
+SLACK_EXEMPT = {"pd_codec": "its body is larger than the whole slack"}
+
+
+def deadline_body_errors(ship_nm, st_nm, classes, check_of):
+    """(info lines, errors): the selftest bodies of the deadline-class checks, and fnv_step (the helper they call), must lie
+    in the zero-wait window (tools/zw_place.py --match puts the bodies in the slack, deadline ones first). Else: how many
+    bytes the slack is short and what crowds them: the code and data only the selftest image holds in its hot block (canaries)
+    and the other bodies placed in the slack. "nm -S" output of each image."""
+    sized = {}
+    for line in st_nm.splitlines():
+        f = line.split()
+        if len(f) == 4 and f[2] in "tTwW":
+            sized[f[3]] = (int(f[0], 16) & ~1, int(f[1], 16))
+    need = {}
+    for name, (a, s) in sized.items():
+        m = re.fullmatch(r"_ZN2k28selftest12_GLOBAL__N_1\d+check_(\w+)ERNS1_3OutE", name)
+        if m and classes.get(check_of.get(m.group(1), m.group(1))) == "deadline" and m.group(1) not in SLACK_EXEMPT:
+            need[m.group(1)] = (a, s)
+        elif name == "_ZN2k28selftest12_GLOBAL__N_18fnv_stepEmm":
+            need["fnv_step"] = (a, s)
+    out = {n: v for n, v in need.items() if v[0] + v[1] > FAST_FLASH_END}
+    info = [f"  selftest deadline bodies in the window: {', '.join(sorted(set(need) - set(out))) or 'none'}"
+            + (f" (exempt: {', '.join(f'{k}, {v}' for k, v in sorted(SLACK_EXEMPT.items()))})" if SLACK_EXEMPT else "")]
+    if not out:
+        return info, []
+    sym = {}
+    for line in st_nm.splitlines():
+        f = line.split()
+        if len(f) == 3:
+            sym[f[2]] = int(f[0], 16)
+    ship = {l.split()[-1].split(".")[0] for l in ship_nm.splitlines() if len(l.split()) == 4}
+    lo, hi = sym.get("__hot_start", 0), sym.get("__hot_end", 0)
+    only = sorted(((s, n) for n, (a, s) in sized.items() if lo <= a < hi and n.split(".")[0] not in ship), reverse=True)
+    crowd = sorted(((s, n.rsplit("check_", 1)[-1][:-len("ERNS1_3OutE")]) for n, (a, s) in sized.items()
+                    if "check_" in n and n.endswith("ERNS1_3OutE") and a + s <= FAST_FLASH_END
+                    and n.rsplit("check_", 1)[-1][:-len("ERNS1_3OutE")] not in need), reverse=True)
+    short = sum(s for _, s in out.values())
+    free = max(0, sym.get("__zw_match_end", 0) and min((a for a, _ in sized.values() if a >= sym["__zw_match_end"]),
+                                                      default=sym["__zw_match_end"]) - sym["__zw_match_end"])
+    errs = [f"deadline selftest bodies past the zero-wait window: {', '.join(f'{n} {s} B' for n, (a, s) in sorted(out.items()))} "
+            f"({short} B; {free} B of slack free). Crowding the slack: " +
+            (", ".join(f"{n} {s} B" for s, n in only[:6]) or "no selftest-only hot-block code") +
+            "; bodies in it: " + (", ".join(f"{n} {s} B" for s, n in crowd[:6]) or "none")]
+    return info, errs
+
+
 def selftest_slow_checks(edges, selftest_src, ship_nm, st_nm):
     """{check name: [functions]}: per selftest check (kCases in src/core/math_selftest.cpp), the functions it reaches that
     the shipping image has no out-of-line copy of (it inlines them) and whose selftest copy runs past the zero-wait window,
-    so the check reads slower than that code runs in shipping. tools/zw_place.py --match puts the K2_HOT ones in the
-    window slack first; these are what did not fit or are not K2_HOT. "nm -S" output of each image."""
+    so the check reads slower than that code runs in shipping. tools/zw_place.py --match puts the listed (H) ones in the
+    window slack first; these are what did not fit or are not listed. "nm -S" output of each image."""
     def placed(text):
         out = {}
         for line in text.splitlines():
@@ -467,7 +569,7 @@ def selftest_slow_checks(edges, selftest_src, ship_nm, st_nm):
 
 def slow_hot_lambdas(nm_text, hot_start, hot_end, lo=FAST_FLASH_END):
     """Lambdas and local-class methods (`_ZZ<encoding>EUl...` / `EN...`) whose enclosing function `_Z<encoding>` sits
-    in the hot block but which themselves lie in slow flash: a K2_HOT or link.ld pin does not carry over to them.
+    in the hot block but which themselves lie in slow flash: a P line or link.ld pin does not carry over to them.
     Function-local statics (`E<len><name>`) are data, not counted. Nested lambdas count when their enclosing lambda
     does. Returns sorted (address, name)."""
     funcs = []
@@ -704,7 +806,11 @@ def step_hot(build="build"):
     info, errs = check_hot(docker_tool("arm-none-eabi-nm", elf))
     hot_list = ROOT / "tools" / "zw_hot.txt"
     if hot_list.exists():
-        info += list_coverage(docker_tool("arm-none-eabi-nm", "-S", elf), hot_list.read_text())
+        sized = docker_tool("arm-none-eabi-nm", "-S", elf)
+        info += list_coverage(sized, hot_list.read_text())
+        list_errs, list_info = list_errors(sized, hot_list.read_text())
+        errs += list_errs
+        info += list_info
     print("\n".join(info))
     if errs:
         raise GateError("hot block:\n  " + "\n  ".join(errs))
@@ -955,6 +1061,9 @@ def step_selftest_variant():
     src = (ROOT / "src/core/math_selftest.cpp").read_text()
     check_of = {fn[len("check_"):]: name for name, fn in re.findall(r'\{"(\w+)", (check_\w+),', src)}
     classes = perf_gate.load_baseline().get("classes", {})
+    body_info, body_errs = deadline_body_errors(ship_nm, st_nm, classes, check_of)
+    info += body_info
+    errs += body_errs
     ranked_out = [b for b in cold if classes.get(check_of.get(b, b)) in ("deadline", "hot")]
     info.append(f"  selftest bodies in the window slack: {', '.join(hot) or 'none'}; deadline/hot bodies past it (wait "
                 f"states): {', '.join(ranked_out) or 'none'}; {len(cold) - len(ranked_out)} other bodies past it")

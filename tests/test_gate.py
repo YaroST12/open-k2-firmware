@@ -609,6 +609,67 @@ class HotBlock(unittest.TestCase):
               "0803f8f4 00000018 t _ZN2k28selftest12_GLOBAL__N_18fnv_stepEmm\n")
         self.assertEqual(g.selftest_bodies(nm), (["fc_proto"], ["readout_fmt"]))
 
+    HOT_SYMS = "08004434 T __hot_start\n08005000 T __hot_end\n"
+
+    def test_a_pin_outside_the_hot_block_is_fatal(self):
+        nm = self.HOT_SYMS + "08004500 00000040 t _ZN2k23fooEv\n08060001 00000010 t _ZN2k23barEv\n"
+        errs, _ = g.list_errors(nm, "P 5.0 64 _ZN2k23fooEv\nP 1.0 16 _ZN2k23barEv\n")
+        self.assertEqual(len(errs), 1)
+        self.assertIn("1 P-listed", errs[0])
+        self.assertIn("_ZN2k23barEv", errs[0])
+        self.assertEqual(g.list_errors(nm, "P 5.0 64 _ZN2k23fooEv\n")[0], [])
+
+    def test_a_sampled_function_past_the_window_is_fatal_and_named(self):
+        nm = (self.HOT_SYMS + "08010001 00000020 t _ZN2k23hotEv\n0803fff1 00000020 t _ZN2k23edgeEv\n"
+              "08050001 00000030 t _ZN2k23lateEv.isra.0\n08051001 00000010 t _ZN2k23lateEv.cold\n")
+        lst = "H 9.0 32 _ZN2k23hotEv\nH 0.5 32 _ZN2k23edgeEv\nH 1.5 48 _ZN2k23lateEv\n"
+        errs, _ = g.list_errors(nm, lst)
+        self.assertEqual(len(errs), 1)
+        self.assertIn("2 H-listed", errs[0])               # edge crosses the window end, late lies past it
+        self.assertIn("heat 1.5 _ZN2k23lateEv", errs[0])
+        self.assertNotIn("_ZN2k23hotEv", errs[0])
+        self.assertNotIn(".cold", errs[0])                 # a cold part of a split function is never judged
+        self.assertEqual(g.list_errors(nm, "H 9.0 32 _ZN2k23hotEv\n")[0], [])
+
+    def test_delay_loops_are_never_placed_by_design(self):
+        nm = self.HOT_SYMS + "08064201 00000080 t _ZN2k27systick8delay_msEm\n"
+        self.assertEqual(g.list_errors(nm, "H 78.0 128 _ZN2k27systick8delay_msEm\n")[0], [])
+
+    def test_unlisted_code_past_the_window_is_info_not_an_error(self):
+        nm = self.HOT_SYMS + "08050001 00000300 t _ZN2k23newEv\n08050501 00000100 t _ZN2k24new2Ev\n"
+        errs, info = g.list_errors(nm, "H 1.0 16 _ZN2k23oldEv\n")
+        self.assertEqual(errs, [])
+        self.assertIn("2 k2 functions (1024 B)", info[0])
+        self.assertIn("_ZN2k23newEv 768 B", info[0])
+
+    BODY = "_ZN2k28selftest12_GLOBAL__N_1{}check_{}ERNS1_3OutE"
+    FNV = "_ZN2k28selftest12_GLOBAL__N_18fnv_stepEmm"
+    CLASSES = {"pd_sink": "deadline", "pd_codec": "deadline", "ufcs_codec": "deadline", "systick": "hot"}
+
+    def body(self, addr, size, check, digits="14"):
+        return f"{addr + 0x08000000:08x} {size:08x} t " + self.BODY.format(digits, check) + "\n"
+
+    def test_deadline_bodies_in_the_window_pass_and_pd_codec_is_exempt(self):
+        st = ("08004434 T __hot_start\n08010b4c T __hot_end\n0803fa64 T __zw_match_inside_end\n"
+              f"0803fa65 00000018 t {self.FNV}\n" + self.body(0x3fa7d, 0x398, "pd_sink", "13") +
+              self.body(0x3fe15, 0x10c, "ufcs_codec", "16") + self.body(0x43301, 0x494, "pd_codec") + "0803ff20 T __zw_match_end\n")
+        info, errs = g.deadline_body_errors("", st, self.CLASSES, {})
+        self.assertEqual(errs, [])
+        self.assertIn("fnv_step, pd_sink, ufcs_codec", info[0])
+        self.assertIn("exempt: pd_codec", info[0])
+
+    def test_a_deadline_body_past_the_window_says_how_short_and_what_crowds_it(self):
+        st = ("08004434 T __hot_start\n08010b4c T __hot_end\n08010000 00000100 t kRdHot\n0803fa64 T __zw_match_inside_end\n"
+              f"0803fa65 00000018 t {self.FNV}\n" + self.body(0x3fa7d, 0x398, "pd_sink", "13") + self.body(0x3fe15, 0x7c, "systick") +
+              self.body(0x43781, 0x10c, "ufcs_codec", "16") + "0803ff20 T __zw_match_end\n0803ff85 000006d0 t _ZN2k22Ui9draw_slotEj\n")
+        info, errs = g.deadline_body_errors("", st, self.CLASSES, {})
+        self.assertEqual(len(errs), 1)
+        self.assertIn("ufcs_codec 268 B", errs[0])
+        self.assertIn("100 B of slack free", errs[0])
+        self.assertIn("kRdHot 256 B", errs[0])             # only in the selftest image's hot block
+        self.assertIn("systick 124 B", errs[0])            # a hot body holding slack
+        self.assertNotIn("pd_sink 920", errs[0].split("Crowding")[0])
+
     def test_selftest_slow_checks_names_wait_state_copies_of_inlined_code(self):
         src = '{"pd_codec", check_pd_codec, 0x1u, false},\n{"fmt_line", check_fmt_line, 0x2u, false},\n'
         edges = {"_ZN2k28selftest12_GLOBAL__N_114check_pd_codecERNS1_3OutE": ["dec", "hot_inl", "cold_inl"],
