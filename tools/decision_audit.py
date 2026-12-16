@@ -1742,7 +1742,25 @@ def place_of(img: Image, name: str) -> dict[str, Any] | None:
     if not s:
         return None
     pin = (img.bounds.get("__st_pin_start", 0) <= s["addr"] < img.bounds.get("__st_pin_end", 0)) if img.bounds.get("__st_pin_start") else False
-    return {"addr": s["addr"], "size": s["size"], "side": side_of(s["addr"], s["size"]), "in_pin": pin}
+    return {"addr": s["addr"], "size": s["size"], "side": side_of(s["addr"], s["size"]), "in_pin": pin,
+            "pin_off": s["addr"] - img.bounds["__st_pin_start"] if pin else None, "mod32": s["addr"] & 31}
+
+
+def is_data_name(img: Image, name: str, kind: str = "") -> bool:
+    """A closure member that is a table, not code: not disassembled, a non-text symbol, or a function-local static (_ZZ...)."""
+    s = img.by_name.get(name)
+    return name not in img.code or name.startswith("_ZZ") or bool(s and s["kind"] not in "TtWw")
+
+
+def _move_kinds(pb: dict[str, Any], pc: dict[str, Any]) -> list[str]:
+    kinds = []
+    if pb["side"] != pc["side"]:
+        kinds.append("side")
+    if pb["in_pin"] != pc["in_pin"]:
+        kinds.append("pin")
+    elif pb["in_pin"] and pb["pin_off"] != pc["pin_off"]:
+        kinds.append("pinoff")  # the pinned block holds something else before it: every pinned object after it shifts
+    return kinds
 
 
 def _key(name: str) -> str:
@@ -1785,24 +1803,25 @@ def classify_check(base: Image, cur: Image, check: str) -> dict[str, Any]:
             res["code_changes"].append({"name": nc, "base_size": pb["size"] if pb else 0, "cur_size": pc["size"] if pc else 0,
                                         "delta": (pc["size"] - pb["size"]) if pb and pc else 0})
         if pb and pc:
-            kinds = []
-            if pb["side"] != pc["side"]:
-                kinds.append("side")
-            if pb["in_pin"] != pc["in_pin"]:
-                kinds.append("pin")
+            kinds = _move_kinds(pb, pc)
             if nc == rc and (pb["addr"] & ALIGN_MASK) != (pc["addr"] & ALIGN_MASK):
                 kinds.append("align")  # the callees all shift together with unrelated code; only the body's own line matters
             if kinds:
-                res["moved"].append({"name": nc, "kinds": kinds, "base": pb, "cur": pc, "is_body": nc == rc})
+                res["moved"].append({"name": nc, "kinds": kinds, "base": pb, "cur": pc, "is_body": nc == rc,
+                                     "data": is_data_name(cur, nc)})
     for d in sorted(set(data_refs_of(base, fb)) & set(data_refs_of(cur, fc))):
         pb, pc = place_of(base, d), place_of(cur, d)
-        if pb and pc and pb["side"] != pc["side"]:
-            res["moved"].append({"name": d, "kinds": ["side"], "base": pb, "cur": pc, "is_body": False, "data": True})
+        kinds = _move_kinds(pb, pc) if pb and pc else []
+        if kinds:
+            res["moved"].append({"name": d, "kinds": kinds, "base": pb, "cur": pc, "is_body": False, "data": True})
     code_changed = bool(res["code_changes"] or res["added"] or res["removed"])
-    strong = any(set(m["kinds"]) & {"side", "pin"} for m in res["moved"])
-    weak = bool(res["moved"]) and not strong
-    placed = strong or weak
-    res["placement_strength"] = "side/pin" if strong else ("align only" if weak else "none")
+    code_moves = [m for m in res["moved"] if not m.get("data")]
+    strong = any(set(m["kinds"]) & {"side", "pin"} for m in code_moves)
+    pinoff = any("pinoff" in m["kinds"] for m in code_moves)
+    data_only = bool(res["moved"]) and not code_moves
+    placed = bool(res["moved"])
+    res["placement_strength"] = ("side/pin" if strong else "pin offset" if pinoff else "data" if data_only
+                                 else "align only" if placed else "none")
     res["verdict"] = "both" if code_changed and placed else ("code" if code_changed else ("placement" if placed else "unchanged"))
     return res
 
@@ -1866,6 +1885,11 @@ def build_verdict(base: Image, cur: Image, check: str, track_dir: Path, root: Pa
     return v
 
 
+def _where(p: dict[str, Any]) -> str:
+    pin = f"/pin+0x{p['pin_off']:x}" if p.get("in_pin") else ""
+    return f"{p['side']}{pin}@0x{p['addr']:08X} ({p['size']} B, mod32 {p['mod32']})"
+
+
 def _short(name: str, n: int = 90) -> str:
     return name if len(name) <= n else name[: n - 3] + "..."
 
@@ -1879,18 +1903,29 @@ def format_verdict_lines(v: dict[str, Any], limit: int = 8) -> list[str]:
     bd = v.get("body") or {}
     if bd.get("base") and bd.get("cur"):
         b, c = bd["base"], bd["cur"]
-        lines.append(f"body: {b['side']}{'/pin' if b['in_pin'] else ''}@0x{b['addr']:08X} -> {c['side']}{'/pin' if c['in_pin'] else ''}@0x{c['addr']:08X}")
+        lines.append(f"body: {_where(b)} -> {_where(c)}")
     for c in v["code_changes"][:limit]:
         lines.append(f"code differs: {_short(c['name'])} ({c['base_size']} -> {c['cur_size']} B, {c['delta']:+d})")
     for n in v["added"][:limit]:
         lines.append(f"added to closure: {_short(n)}")
     for n in v["removed"][:limit]:
         lines.append(f"left the closure: {_short(n)}")
-    for m in v["moved"][:limit]:
+    shifted = [m for m in v["moved"] if m["kinds"] == ["pinoff"] and not m.get("is_body")]
+    groups: dict[int, list[dict[str, Any]]] = {}
+    for m in shifted:
+        groups.setdefault(m["cur"]["pin_off"] - m["base"]["pin_off"], []).append(m)
+    for delta, g in sorted(groups.items(), key=lambda kv: -len(kv[1])):
+        nd = sum(1 for m in g if m.get("data"))
+        lines.append(f"pinned block: {len(g)} objects ({len(g) - nd} code, {nd} data) shifted by {delta:+#x} "
+                     f"(pin offsets {min(m['base']['pin_off'] for m in g):#x}..{max(m['base']['pin_off'] for m in g):#x})")
+    rest = [m for m in v["moved"] if m not in shifted]
+    # tables first (they are the placement cause the code hash cannot show), then the rest
+    shown = [m for m in shifted if m.get("data")][:limit] + rest[:limit]
+    for m in shown:
         b, c = m["base"], m["cur"]
         lines.append(
             f"moved ({'+'.join(m['kinds'])}){' BODY' if m.get('is_body') else ''}{' data' if m.get('data') else ''}: {_short(m['name'])} "
-            f"{b['side']}{'/pin' if b['in_pin'] else ''}@0x{b['addr']:08X} -> {c['side']}{'/pin' if c['in_pin'] else ''}@0x{c['addr']:08X}")
+            f"{_where(b)} -> {_where(c)}")
     lines += [f"inline: {x}" for x in v.get("inline_evidence", [])]
     if v.get("source_diff"):
         lines.append("source diff:\n" + v["source_diff"])

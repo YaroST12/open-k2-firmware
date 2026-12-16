@@ -409,7 +409,7 @@ class DecisionAuditTest(unittest.TestCase):
         self.assertTrue(mv[self.BODY]["cur"]["in_pin"])
         text = "\n".join(da.format_verdict_lines(v))
         self.assertIn("verdict: placement (side/pin)", text)
-        self.assertIn("body: zw@0x0803FE00 -> wait/pin@0x08041100", text)
+        self.assertIn("body: zw@0x0803FE00 (16 B, mod32 0) -> wait/pin+0x100@0x08041100 (16 B, mod32 0)", text)
 
     def test_classifier_code_when_callee_instruction_differs(self):
         base = self._img(0x0803FE00, 0x08005000)
@@ -461,6 +461,38 @@ class DecisionAuditTest(unittest.TestCase):
         self.assertIn("verdict: placement", pl)
         sec = "\n".join(da.format_verdict_section([{"delta_pct": 41.0, **case.verdict}]))
         self.assertIn("**foo** (+41.0 %): verdict: placement", sec)
+
+    def _tbl_img(self, tbl_at, ro_at, extra_before=False):
+        """Check body in the window; its tables sit in the pinned block (__st_pin_start 0x08041000) at the given addresses."""
+        body = 0x0803FE00
+        dis = (
+            f"{body:08x} <{self.BODY}>:\n"
+            f" {body:x}:\tpush\t{{r4, lr}}\n"
+            f" {body + 2:x}:\tldr\tr0, [pc, #0x4]\t@ 0x{body + 8:x} <{self.BODY}+0x8>\n"
+            f" {body + 4:x}:\tldr\tr1, [pc, #0x4]\t@ 0x{body + 12:x} <{self.BODY}+0xc>\n"
+            f" {body + 6:x}:\tpop\t{{r4, pc}}\n"
+            f" {body + 8:x}: 00 00 00 00  \t.word\t0x{tbl_at:08x}\n"
+            f" {body + 12:x}: 00 00 00 00  \t.word\t0x{ro_at:08x}\n"
+            f"\n{tbl_at:08x} <_ZZ5checkE4kTbl>:\n {tbl_at:x}:\tmovs\tr0, r1\n"
+        )
+        nm = (f"{body:08x} 00000010 t {self.BODY}\n{tbl_at:08x} 00000002 t _ZZ5checkE4kTbl\n{ro_at:08x} 00000040 r kRo\n"
+              "08041000 00000000 T __st_pin_start\n08044000 00000000 T __st_pin_end\n")
+        return da.build_image(dis, nm, "1.4.2-1-aaaaaaaa")
+
+    def test_classifier_data_placement_in_pinned_block(self):
+        base = self._tbl_img(0x08042100, 0x08042200)
+        cur = self._tbl_img(0x080420E0, 0x080421E0)   # the pinned block holds 0x20 less before them: same code
+        v = da.classify_check(base, cur, "foo")
+        self.assertEqual(v["code_changes"], [])
+        self.assertEqual(v["verdict"], "placement")
+        self.assertEqual(v["placement_strength"], "data")
+        self.assertEqual(sorted(m["name"] for m in v["moved"]), ["_ZZ5checkE4kTbl", "kRo"])
+        self.assertTrue(all(m["kinds"] == ["pinoff"] and m["data"] for m in v["moved"]))
+        text = "\n".join(da.format_verdict_lines(v))
+        self.assertIn("verdict: placement (data)", text)
+        self.assertIn("pinned block: 2 objects (0 code, 2 data) shifted by -0x20", text)
+        self.assertIn("wait/pin+0x1100@0x08042100 (2 B, mod32 0) -> wait/pin+0x10e0@0x080420E0", text)
+        self.assertEqual(da.classify_check(base, self._tbl_img(0x08042100, 0x08042200), "foo")["verdict"], "unchanged")
 
 
 if __name__ == "__main__":
