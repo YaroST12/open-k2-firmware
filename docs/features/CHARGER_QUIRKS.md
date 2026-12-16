@@ -1170,6 +1170,7 @@ Ports (operator, 2026-11-10): C1 and C2 are the 120 W ports (20 V 6 A with the X
     seen only behind the Baseus 140 W top port (which balances its ports by cutting power, see its section).
 
 ### OnePlus / OPPO SUPERVOOC chargers
+- **NOVOO 100W QC3, no floor** (2026-12-16, 1.4.2-1040-9b93eb65, port C1, K2 top plug direct, EPR spoof, Deep run): the QC3 sweep reached 3604 mV, no `[QC3] floor` line, no caution. A control for `qc3-floor-above-3v6`.
 - **OnePlus 120W QC3 floor at 5.0 V** (2026-12-15, 1.4.2-1023, Deep run): the QC3 sweep asked 3.6 V from 9 V. VBUS fell to 5.025 V and down pulses moved it no further (pattern `qc3-floor-above-3v6`). The row failed with "deep sweep (0 points) at 5.15 V" on that build; the QC3 5 / 9 / 12 V rows pass.
 - **USB-A port speaks SVOOC with a phone** (2026-11-11, v1.0-427, OnePlus 15 at ~85 %,
   the brick's own A-to-C cable, K2 inline and passive): two plug-ins, two full sessions, 3,473 frames (1,732 adapter
