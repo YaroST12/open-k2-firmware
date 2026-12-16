@@ -1007,6 +1007,8 @@ def step_perf():
             reason = perf_gate.perf_check(perf_gate.image_version())
         except perf_gate.PerfError as e:
             raise GateError(str(e))
+    if reason and PERF_ONLY:     # `make perf-check` asked for the numbers: a skip is no answer
+        raise GateError(f"perf check did not run: {reason}")
     if reason:
         SKIPPED.append(("perf (device selftest)", reason))
 
@@ -1025,6 +1027,9 @@ SPECROWS = _take_flag("K2_SPECROWS") or HARD   # likewise the K2_SPECROWS=1 vari
 LAB = _take_flag("K2_LAB") or HARD             # the K2_LAB=1 variant: opt-in on gate, always on hard-gate
 _take_flag("K2_SELFTEST")                      # `make gate K2_SELFTEST=1` (the old pre-release form): the variant runs anyway
 
+PERF_NAME = "perf (device selftest vs tools/perf_baseline.json; skipped without a matching device)"
+PERF_ONLY = "--perf-only" in sys.argv        # make perf-check: only this step, and a skip fails
+
 STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invariants", step_invariants),
          ("stack budget", step_stack), ("map: no malloc / operator new / __cxa_ / 64-bit divmod", step_map),
          ("hot block inside the zero-wait flash window", step_hot), ("remote command ids", step_ids),
@@ -1034,7 +1039,7 @@ STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invar
          ("sanitizers: host tests under ASan/UBSan (docker)", step_sanitize), ("size report", step_size),
          ("K2_SELFTEST=1 variant (-Werror, layout, stack, map, hot, placement, free)", step_selftest_variant),
          ("K2_WEBUSB=0 variant (-Werror build, layout)", step_nowebusb_variant)] + (
-         [("perf (device selftest vs tools/perf_baseline.json; skipped without a matching device)", step_perf)] if HARD else []) + (
+         [(PERF_NAME, step_perf)] if HARD else []) + (
          [("K2_NET=1 variant (-Werror, layout, stack, map)", step_net_variant)] if NET else []) + (
          [("K2_SPECROWS=1 variant (-Werror, layout, stack, map)", step_specrows_variant)] if SPECROWS else []) + (
          [("K2_LAB=1 variant (-Werror, layout, stack, map)", step_lab_variant)] if LAB else [])
@@ -1050,7 +1055,7 @@ def main():
             print(f"PERF BASELINE FAILED: {e}", file=sys.stderr)
             return 1
         return 0
-    steps = [s for s in STEPS if s[1] is step_perf] if "--perf-only" in sys.argv else STEPS   # make perf-check
+    steps = [(PERF_NAME, step_perf)] if PERF_ONLY else STEPS   # make perf-check: always the perf step
     if QUICK:
         steps = [s for s in steps if s[1] not in (step_sanitize, step_perf, step_nowebusb_variant)]
     if CI:

@@ -441,6 +441,34 @@ class SanitizeStep(unittest.TestCase):
         for host_side in (g.step_tests, g.step_sanitize, g.step_perf, g.step_static):
             self.assertNotIn(host_side, g.CI_STEPS)
 
+    def test_perf_only_runs_the_perf_step(self):
+        ran = []
+        old = (g.PERF_ONLY, g.step_perf, g.sys.argv)
+        try:
+            g.PERF_ONLY, g.step_perf, g.sys.argv = True, lambda: ran.append(1), ["gate.py", "--perf-only"]
+            self.assertEqual(g.main(), 0)
+        finally:
+            g.PERF_ONLY, g.step_perf, g.sys.argv = old
+        self.assertEqual(ran, [1])          # not a quiet no-op outside the hard gate
+
+    def test_perf_skip_fails_only_under_perf_check(self):
+        old = (g.PERF_ONLY, g.NO_HOT_BLOCK, g.perf_gate.perf_check, g.perf_gate.image_version, list(g.SKIPPED))
+        g.perf_gate.perf_check = lambda built: "no device: no K2 answered on the CDC port"
+        g.perf_gate.image_version = lambda: "1.0.1-105-aaaa1111"
+        g.NO_HOT_BLOCK = False
+        try:
+            g.PERF_ONLY = True
+            with self.assertRaises(g.GateError) as cm:
+                g.step_perf()
+            self.assertIn("no device", str(cm.exception))
+            g.PERF_ONLY = False                 # the hard gate keeps its quiet skip
+            del g.SKIPPED[:]
+            g.step_perf()
+            self.assertEqual(len(g.SKIPPED), 1)
+        finally:
+            (g.PERF_ONLY, g.NO_HOT_BLOCK, g.perf_gate.perf_check, g.perf_gate.image_version) = old[:4]
+            g.SKIPPED[:] = old[4]
+
     def test_gate_runs_clang_by_default(self):
         names = [fn.__name__ for _, fn in g.STEPS]
         self.assertIn("step_sanitize", names)
