@@ -38,7 +38,7 @@
 #endif
 
 #if defined(__GNUC__)
-#define K2_COLD __attribute__((cold))
+#define K2_COLD [[gnu::cold]]
 #else
 #define K2_COLD
 #endif
