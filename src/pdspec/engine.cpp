@@ -45,6 +45,7 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
     plan();   // preliminary (the guards and a stop stand on it): the window makes it again from the settled list
     seen_rx_ = s.caps_rx;
     chg_ = {};
+    relist_ = false;
     hr0_ = s.source_hard_resets;
     caps0_ = s.caps_rx;
     fam_ = Family::Transitions;
@@ -120,6 +121,18 @@ ChgWhy Engine::list_diff(const pd::SourceCaps& c, std::uint8_t& pos) const {
     }
     pos = 0;
     return ChgWhy::None;
+}
+
+// The live list is the run's with its PPS APDOs left out (and at least one was there): every other object the same, in order.
+bool Engine::pps_withdrawn(const pd::SourceCaps& c) const {
+    std::size_t j = 0;
+    bool gone = false;
+    for (std::size_t i = 0; i < 7 && run_[i]; ++i) {
+        if (pd::decode_pdo(run_[i]).type == pd::PdoType::Pps) { gone = true; continue; }
+        if (j >= c.num_pdos || c.pdos[j].raw != run_[i]) return false;
+        ++j;
+    }
+    return gone && j == c.num_pdos;
 }
 
 // The run ends on a list it cannot stand on: the run's list, the new one, and where the run was, kept for the result.
@@ -234,6 +247,20 @@ void Engine::caps_wait(const Snapshot& s, std::uint32_t now) {
     env_->on_settle(cw_lists_, static_cast<std::uint16_t>(cw_last_ - cw_t0_));
     seen_rx_ = s.caps_rx;
     if (cw_reset_) {
+        // A source may withdraw its PPS after the PPS timeout until the next attach: a finding, and one re-attach to get the list back.
+        if (fam_ == Family::PpsKeepAlive && !relist_ && pps_withdrawn(env_->caps())) {
+            agg_[static_cast<std::size_t>(Check::PpsKeepAlive)].b |= kKaPpsWithdrawn;
+            env_->on_note(K2_P("PPS withdrawn after timeout until re-attach"));
+            relist_ = true;
+            track_.start(now);
+            env_->rd_off(true);
+            rd_off_ = true;
+            off_at_ = 0;
+            rd_back_ = 0;
+            ph_ = Ph::DetachGap;
+            phase_t_ = now;
+            return;
+        }
         if (!list_ok(now) || !epr_list_ok(now)) return;
         if (resume_) { resume_ = false; resume_go(now); }
         else next_family();
@@ -1575,12 +1602,15 @@ void Engine::detach_gap(const Snapshot& s, std::uint32_t now) {
     if (t.off_seen && off_at_ == 0) off_at_ = now ? now : 1;
     const bool done = (t.off_seen && now - off_at_ >= kDetachHoldMs) || now - phase_t_ >= kDetachMaxMs;
     if (!done) return;
-    meas(Check::DetachSafe0V, {t.off_seen ? std::int32_t(t.off_ms) : std::int32_t(now - phase_t_), std::int32_t(t.gap_ms + kVbusPeriodMs), 0,
-                               std::int32_t(pd::spec::kVbusOffMs + pd::spec::kSrcDisconnectMaxMs), 0, 0});
-    if (t.off_seen) tm_.det_off_ms = static_cast<std::uint16_t>(t.off_ms);
+    const bool judge = fam_ == Family::Detach;   // the PPS timeout's re-attach (relist_) only brings the list back
+    if (judge) {
+        meas(Check::DetachSafe0V, {t.off_seen ? std::int32_t(t.off_ms) : std::int32_t(now - phase_t_), std::int32_t(t.gap_ms + kVbusPeriodMs), 0,
+                                   std::int32_t(pd::spec::kVbusOffMs + pd::spec::kSrcDisconnectMaxMs), 0, 0});
+        if (t.off_seen) tm_.det_off_ms = static_cast<std::uint16_t>(t.off_ms);
+    }
     env_->rd_off(false);
     rd_off_ = false;
-    rd_back_ = now;
+    rd_back_ = judge ? now : 0;
     track_.start(now);   // the way back: VBUS up to vSafe5V, then the first capabilities
     caps0_ = s.caps_rx;
     after_ = After::Family;
@@ -1966,6 +1996,13 @@ Engine::Live Engine::live() const {
         set_5v();
         out.kind = (fam_ == Family::HardReset || fam_ == Family::Detach) ? Point::Kind::Reset : Point::Kind::Fixed;
         fill_limit(1, 5000);
+        return out;
+    }
+    if (ph_ == Ph::DetachGap && fam_ != Family::Detach) {   // the PPS timeout's re-attach
+        out.phase = PhaseKind::Detach;
+        out.target_mv = 0;
+        out.band_lo = 0;
+        out.band_hi = pd::spec::kVSafe0VMaxMv;
         return out;
     }
     if (fam_ == Family::HardReset || fam_ == Family::Detach) {

@@ -1537,6 +1537,55 @@ void pps_keepalive_never_times_out() {
     CHECK_EQ(int(e.score()), int(def(Check::PpsKeepAlive).weight));
 }
 
+// Baseus Blade H1 bank (2026-12-16): after the PPS timeout's Hard Reset the list comes back without its PPS APDO until the next attach.
+// The timeout is judged, the finding kept in its b byte, one re-attach brings the list back and the run goes on to its end.
+void pps_withdrawn_after_the_timeout_reattaches_and_goes_on() {
+    for (const bool back : {true, false}) {
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        bool gone = false, restored = false;
+        drive(m, e, 3600000, [&](std::uint32_t) {
+            if (e.family() == Family::PpsKeepAlive && m.rs == Sim::Rs::Rising && !gone) {
+                m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000)});
+                gone = true;
+            }
+            if (gone && back && !restored && m.rd_is_off) { typical(m); restored = true; }
+        });
+        CHECK_COND(gone);
+        check_safe_end(m, e);
+        CHECK_COND(verdict(e, Check::PpsKeepAlive) == Verdict::Pass);
+        CHECK_COND((e.agg(Check::PpsKeepAlive).b & kKaPpsWithdrawn) != 0);
+        if (back) {
+            CHECK_COND(restored);
+            CHECK_COND(e.stop() == Stop::Done);
+            CHECK_COND(e.caps_change() == nullptr);
+            CHECK_COND(verdict(e, Check::HrSafe0V) == Verdict::Pass);
+            CHECK_COND(verdict(e, Check::DetachSafe0V) == Verdict::Pass);
+            CHECK_COND(verdict(e, Check::Reattach) == Verdict::Pass);
+        } else {   // still gone after the re-attach: the list change stops the run as before
+            CHECK_COND(e.stop() == Stop::CapsChanged);
+            CHECK_COND(e.caps_change() && e.caps_change()->why == ChgWhy::Removed && e.caps_change()->pos == 5);
+            CHECK_COND(e.agg(Check::HrSafe0V).skip == Skip::NotReached);
+        }
+    }
+    {   // The same list after the source-side Hard Reset family is no PPS timeout: it stops the run, no re-attach.
+        Sim m;
+        typical(m);
+        Engine e(m);
+        CHECK_COND(e.start(0) == StartResult::Ok);
+        bool gone = false;
+        drive(m, e, 3600000, [&](std::uint32_t) {
+            if (e.family() == Family::HardReset && m.rs == Sim::Rs::Rising && !gone) { m.list({fixed(5000), fixed(9000), fixed(15000), fixed(20000)}); gone = true; }
+        });
+        CHECK_COND(gone);
+        check_safe_end(m, e);
+        CHECK_COND(e.stop() == Stop::CapsChanged);
+        CHECK_COND((e.agg(Check::PpsKeepAlive).b & kKaPpsWithdrawn) == 0);
+    }
+}
+
 void source_reset_mid_walk_is_counted() {
     Sim m;
     typical(m);
@@ -3899,6 +3948,7 @@ int main() {
     epr_level_and_keepalive();
     epr_keepalive_from_the_epr_list();
     pps_keepalive_never_times_out();
+    pps_withdrawn_after_the_timeout_reattaches_and_goes_on();
     source_reset_mid_walk_is_counted();
     stops();
     family_selection();

@@ -2893,7 +2893,7 @@
     },
     {
      "a": 255,
-     "at_text": "PDO 255",
+     "at_text": "PDO 255, PPS withdrawn after timeout until re-attach",
      "b": 255,
      "fails": 65451,
      "hi": 32766,

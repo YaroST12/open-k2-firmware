@@ -1993,11 +1993,15 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
     s.measured_mv = static_cast<uint16_t>(std::clamp(measured, 0, 65535));
     // A deep-sweep row reports the sweep, not the last sample: target = the setpoint of the peak, measured = the
     // peak itself (the row's range label still comes from the APDO; points and fold-back stay in the summary).
-    if (sweep_row)
+    if (sweep_row) {
         if (const auto* rw = sweep_view().find(uint8_t(s.algorithm), s.pos, sweep_low(s)); rw && rw->sum.points) {
             s.mv = rw->sum.peak_at_mv;
             s.measured_mv = rw->sum.peak_mv;
+        } else if (!sweep_records(s) && sweep_off_.points && v != Verdict::Pass) {   // QC3 / UFCS stopped short: where it got to (a pass keeps its range start, the floor's caution reads it)
+            s.mv = sweep_off_.peak_at_mv;
+            s.measured_mv = sweep_off_.peak_mv;
         }
+    }
     env_.record(s);
     if (open_cause) lines_open_sweep();
     // pattern vooc-family-same-wake: VOOC, SVOOC and SVOOC65 open with the same wake and the K2 stops at the shared ident
@@ -3472,6 +3476,14 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     const auto& s = steps_[index_];
     if (link_resets(in.pd) != resets_) {
         if (s.group == Group::Pd && can_retry(s)) { retry_pd_row(in); return; }
+        // A VOOC-family session that has heard no ident is no answer to a reset: the source reset its own PD (Blade H1 bank, 2026-12-16:
+        // every ~1.25 s on the spoofed PD-silent attach, before the session and after it). The family reads blocked by PD, as when PD stays up.
+        if (s.group >= Group::Vooc && s.group <= Group::SuperVooc65 && in.fc_state != fc::State::Active && !in.fc_ident) {
+            for (auto& o : std::span<Step>(steps_.data(), count_))
+                if (&o != &s && o.verdict == Verdict::Pending && vooc_unit(unit_of(o))) record_skip(o, Reason::BlockedByPd);
+            fail_and_recover(in, Verdict::Skip, Reason::BlockedByPd, 0, true);
+            return;
+        }
         fail_and_recover(in, Verdict::Fail, Reason::HardReset, 0, true);
         return;
     }

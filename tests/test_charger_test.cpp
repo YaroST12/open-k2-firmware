@@ -121,6 +121,8 @@ struct Fake final : ct::Env {
     // anything else = the engine's handshake fails with it. race_load also plugs a sink in at the refusal.
     fc::Fail race_kind = fc::Fail::None; bool race_load = false; int race_hits = 0;
     int fc_offset_mv = 0;                             // the output lands this far from the requested voltage (above 5 V)
+    bool qc3_swept = false;
+    int qc3_stop_mv = 0;   // a QC3 output that stops there once the sweep asked below 5 V: a request above it ends the session "voltage not reached" (NoBand), VBUS held
     int fc_max_mv = 0;                                // a Class A charger: the output stops at this level however high the request (0 = no limit)
     // pattern output-capped-below-advertised (Baseus FH22, 2026-11-08): a PD source accepts every request of its list (PS_RDY, the
     // contract is live) but the converter stops at this level (0 = no cap).
@@ -392,6 +394,8 @@ struct Fake final : ct::Env {
         if (mv < 5000 && fc_low_mv) in.vbus_mv = fc_low_mv;
         in.fc_adapter_mv = p == fc::Proto::Scp ? scp_adapter_mv : 0;
         if (fc_max_mv && mv > fc_max_mv) in.vbus_mv = fc_max_mv;   // a Class A charger answers the request and stays at its top level
+        if (p == fc::Proto::Qc3 && mv < 5000) qc3_swept = true;
+        if (qc3_stop_mv && qc3_swept && p == fc::Proto::Qc3 && mv > qc3_stop_mv) { in.vbus_mv = qc3_stop_mv; in.fc_state = fc::State::Failed; in.fc_fail = fc::Fail::NoBand; }
         if (qc2_no_20v && p == fc::Proto::Qc2 && mv == 20000) in.vbus_mv = 5100;
         return fc::Fail::None;
     }
@@ -6818,6 +6822,23 @@ static void test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer() {
     }
     CHECK_EQ(max_retries <= 1u, true);   // one cut can hit the session, and the retry then starts in the clean part of the period
 }
+// Baseus Blade H1 bank (2026-12-16): a PD source that Hard Resets every ~1.25 s on the PD-silent attach, VOOC session or not. A VOOC
+// session that heard no ident is no answer to it: the family reads "blocked by PD" (a skip), not three "hard reset" fails.
+static void test_a_source_hard_reset_in_a_silent_vooc_session_is_blocked_by_pd() {
+    constexpr uint32_t kFamily = ct::bit(A::Vooc) | ct::bit(A::SuperVooc) | ct::bit(A::SuperVooc65);
+    Fake f; f.caps = {}; f.silent_session_ms = uint32_t(fc::kVoocDetectMaxMs) + 50u; ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, {.selected = kFamily}, f.in, true), ct::Reason::None);
+    CHECK_EQ(run_until(f, r, [&] { return f.fc_requests >= 1; }, 60000), true);
+    f.tick(r, 300);
+    ++f.in.pd.source_hard_resets;
+    for (unsigned t = 0; r.state() != ct::State::Done && t < 240000; t += 100) f.tick(r, 100);
+    CHECK_EQ(r.state(), ct::State::Done);
+    CHECK_EQ(f.fc_requests, 1);   // the family's other units run no session of their own
+    for (const auto& s : r.steps()) {
+        CHECK_EQ(int(s.verdict), int(ct::Verdict::Skip));
+        CHECK_EQ(int(s.reason), int(ct::Reason::BlockedByPd));
+    }
+}
 static void test_a_fall_in_a_raised_row_is_no_cut_casualty() {
     Fake f; f.caps = {}; f.cut_on_requests = {2}; f.cut_raised = true; ct::Runner r(f);   // the 9 V row of QC2 loses its output: that is no 5 V port cut
     CHECK_EQ(r.start(f.caps, kQc2, f.in, true), ct::Reason::None);
@@ -9751,6 +9772,20 @@ static void test_qc3_sweep_starts_at_the_chargers_floor() {
     for (const auto& s : r.steps()) if (s.algorithm == A::Qc3 && !ct::is_qc3_sweep(s)) CHECK_EQ(s.verdict, ct::Verdict::Pass);   // 5 V row inside its band
     card_steps_keep(r);
 }
+// Baseus Blade H1 bank (2026-12-16): the QC3 sweep walked 3.6 V up and the output stopped at 13.56 V; the engine ended on "voltage not
+// reached" at the next point. The row reports the sweep's peak (the setpoint and the level), not the range's 3.6 V and the last sample.
+static void test_qc3_sweep_that_stops_short_reports_its_peak() {
+    Fake f; f.caps = {}; f.qc3_stop_mv = 9000;
+    ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, ct::with_level(with_units(ct::bit(A::Qc3), {ct::Unit::Qc3}), ct::Level::Deep), f.in, true), ct::Reason::None);
+    if (rows_where(r, ct::is_qc3_sweep).empty()) return;
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 900000), true);
+    const auto sw = rows_where(r, ct::is_qc3_sweep);
+    CHECK_EQ(sw[0].mv, 9000);
+    CHECK_EQ(sw[0].measured_mv, 9000);
+    const auto pts = sweep_points(f, fc::Proto::Qc3, 3600, 9200);
+    CHECK_EQ(pts.size(), size_t((9200 - 3600) / 200 + 1));   // 3.6 .. 9.0 V taken, 9.2 V the one that stopped it
+}
 static void test_ufcs_sweep_follows_the_highest_mode() {
     Fake f; f.caps = {};
     const auto caps = ufcs_caps_of({ufcs_mode(1, 3400, 11000, 1000, 4000), ufcs_mode(2, 5000, 20000, 1000, 3000)}); f.serve_caps = &caps;
@@ -10976,6 +11011,7 @@ int main() {
     test_qc3_sweep_skips_without_a_qc2_level();
     test_qc3_sweep_keeps_12v_without_qc2();
     test_qc3_sweep_starts_at_the_chargers_floor();
+    test_qc3_sweep_that_stops_short_reports_its_peak();
     test_deep_sweeps_go_up_only();
     test_a_200mv_sweep_measures_every_other_cell();
     test_deep_legacy_sweeps_add_one_row_each();
@@ -11059,7 +11095,7 @@ int main() {
     test_measured_dwell_and_plan_capacity();
     test_usb_a_sag_tail_session_is_not_source_lost(); test_usb_a_sag_tail_waits_for_vbus_to_climb(); test_usb_a_sag_tail_with_dead_or_low_vbus_is_still_lost(); test_session_change_in_baseline_without_a_sag_is_still_lost(); test_usb_a_midrow_session_opens_the_adopt_window(); test_usb_a_sag_dip_under_1v_inside_the_window_waits();
     test_cut_in_the_row_then_a_clean_retry_passes(); test_a_retried_first_scp_row_replans_like_an_unretried_one(); test_a_retried_first_scp_row_keeps_the_rows_a_wide_list_offers(); test_a_retried_first_ufcs_row_replans_like_an_unretried_one(); test_ufcs_after_a_port_restart_waits_like_a_fresh_attach(); test_a_silent_ufcs_retry_after_a_cut_names_the_cut(); test_a_retried_first_vooc_family_row_ends_like_an_unretried_one(); test_several_cuts_in_a_row_then_a_clean_retry_passes(); test_every_retry_cut_is_a_skip_not_a_fail(); test_the_retries_are_counted_per_row(); test_a_cut_that_reads_no_response_does_not_skip_the_family(); test_a_loss_that_does_not_come_back_in_the_window_is_a_fail();
-    test_a_dip_shorter_than_the_minimum_is_no_cut(); test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut(); test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run(); test_a_fall_in_a_raised_row_is_no_cut_casualty(); test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer(); test_the_10_unit_run_over_every_cut_phase_ends_as_without_cuts();
+    test_a_dip_shorter_than_the_minimum_is_no_cut(); test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut(); test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run(); test_a_fall_in_a_raised_row_is_no_cut_casualty(); test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer(); test_a_source_hard_reset_in_a_silent_vooc_session_is_blocked_by_pd(); test_the_10_unit_run_over_every_cut_phase_ends_as_without_cuts();
     test_a_cut_in_the_first_baseline_waits_for_the_comeback(); test_a_baseline_dip_that_does_not_come_back_still_stops();
     test_custom_unit_list_runs_in_order(); test_pd_unit_attaches_with_a_contract(); test_a_failed_unit_does_not_stop_the_run();
     test_default_unit_order_is_vendor_modes_then_pd_then_legacy(); test_default_order_runs_vendor_modes_before_pd_before_legacy(); test_pd_between_vendor_and_legacy_units(); test_pd_replan_in_the_middle_keeps_the_rows_in_order(); test_consecutive_legacy_units_share_one_attach(); test_legacy_session_that_sees_pd_traffic_is_renewed(); test_silent_ufcs_source_reports_no_response_not_pd_active(); test_legacy_waits_between_units(); test_legacy_tune_knobs(); test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor(); test_unit_time_split_adds_up_to_the_run(); test_legacy_run_timing(); test_review_estimate_follows_the_legacy_timing(); test_own_release_watch_only_when_the_attach_goes_on(); test_scp_rows_share_one_session(); test_scp_no_change_held_session_takes_the_next_rows(); test_cancel_while_the_scp_session_is_kept_releases_it(); test_chain_knob_default_and_other_units(); test_qc3plus_rides_the_qc3_session();

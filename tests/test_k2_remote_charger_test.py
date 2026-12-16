@@ -363,6 +363,10 @@ class ChargerTest(unittest.TestCase):
         scp = kr.decode_charger_test(page(HEADER2, 0, [row]))["steps"][0]
         self.assertEqual((scp["sweep"], scp["detail_reason"]), (True, "deep sweep (71 points)"))
         self.assertEqual(kr.step_label.label(scp), "SCP 4.5-11V")
+        # a QC3 sweep row (algorithm 6) keeps no cells, so no point count on the wire: no "(0 points)" (Blade H1 bank, 2026-12-16)
+        row = struct.pack("<BBBHHHBBBI", 6, 0, 0x20, 13800, 0, 13564, 3, 11, 0, 20000 << 16 | 3600)
+        qc3 = kr.decode_charger_test(page(HEADER2, 0, [row]))["steps"][0]
+        self.assertEqual((qc3["sweep"], qc3["detail_reason"]), (True, "deep sweep"))
         # older firmware: no bit 5, the kDetailSweep marker in the detail byte
         row = struct.pack("<BBBHHHBBBI", 0, 6, 0, 5000, 5000, 20978, 2, 0, 161, 0xC0DC3240)
         step = kr.decode_charger_test(page(HEADER, 0, [row]))["steps"][0]

@@ -1060,6 +1060,7 @@
   "1063": "[CT] then PD Spec: the list adds APDOs only (%uW now, %uW on the card), run goes on\n",
   "1064": "[PD] VBUS back on the held CC%u (%d mV)\n",
   "1065": "[PD] Rd stays on CC%u: VBUS went off with the Rp still on and no PD, no line trial (shared port)\n",
-  "1066": "[PD] Rd stays on CC%u: VBUS went off with the Rp still on and no PD, no line trial\n"
+  "1066": "[PD] Rd stays on CC%u: VBUS went off with the Rp still on and no PD, no line trial\n",
+  "1067": "[PDSPEC] not saved: only a finished run is saved, this one stopped (%s)\n"
  }
 }
