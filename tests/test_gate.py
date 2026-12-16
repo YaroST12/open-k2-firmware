@@ -1139,6 +1139,23 @@ class PerfStep(unittest.TestCase):
         self.assertEqual(b["runs"], pg.BASELINE_RUNS)
         self.assertIsNone(self.check("1.0.1-105-aaaa1111", selftest_text))     # and it then passes
 
+    def test_baseline_subset_keeps_the_other_checks(self):
+        self.seed(seeded_baseline())
+        before = json.loads(self.path.read_text())
+        runner = lambda: selftest_text(scale={"adc_calc": 1.5})
+        pg.perf_baseline("1.0.1-105-aaaa1111", self.path, say=self.log.append, runner=runner, lock=no_lock, only=["adc_calc"])
+        after = json.loads(self.path.read_text())
+        self.assertGreater(after["checks"]["adc_calc"]["cyc"], before["checks"]["adc_calc"]["cyc"])
+        self.assertEqual(after["checks"]["adc_calc"]["fw"], "1.0.1-105-aaaa1111")
+        for name, entry in before["checks"].items():
+            if name != "adc_calc":
+                self.assertEqual(after["checks"][name], entry)
+        self.assertEqual((after["version"], after["classes"]), (before["version"], before["classes"]))
+        with self.assertRaises(pg.PerfError):
+            pg.perf_baseline("1.0.1-105-aaaa1111", self.path, say=print, runner=selftest_text, lock=no_lock, only=["nope"])
+        self.assertEqual(pg.checks_arg(["--baseline", "--checks=a,b"]), ["a", "b"])
+        self.assertIsNone(pg.checks_arg(["--baseline"]))
+
     def test_baseline_refresh_refuses_another_build_and_failing_runs(self):
         with self.assertRaises(pg.PerfError):
             pg.perf_baseline("1.0.1-106-cccc3333", self.path, say=print, runner=selftest_text, lock=no_lock)

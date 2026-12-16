@@ -1050,7 +1050,7 @@ CI_STEPS = (step_build, step_invariants, step_stack, step_map, step_hot, step_si
 def main():
     if "--perf-baseline" in sys.argv:       # make perf-baseline
         try:
-            perf_gate.perf_baseline(perf_gate.image_version())
+            perf_gate.perf_baseline(perf_gate.image_version(), only=perf_gate.checks_arg(sys.argv))
         except perf_gate.PerfError as e:
             print(f"PERF BASELINE FAILED: {e}", file=sys.stderr)
             return 1
