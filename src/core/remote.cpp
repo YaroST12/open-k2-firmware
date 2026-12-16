@@ -2015,7 +2015,23 @@ size_t Remote::battery(std::span<const uint8_t> p, std::span<uint8_t> out) {
 
 // The transition capture. Arming changes the power monitor's mode and stores nothing; a charger test that is
 // running owns the capture (it re-arms before each step), so a manual arm is refused while one runs.
-size_t Remote::transcap(std::span<const uint8_t> p, std::span<uint8_t> out) {
+// The stored-capture list: the Meta array lives in this helper's frame, not transcap()'s.
+[[gnu::noinline]] static size_t tc_list(std::span<uint8_t> out) {
+    namespace tc = k2::transcap;
+    using remote::detail::wr16;
+    using remote::detail::wr32;
+    std::array<tc::Meta, tc::kMaxStored> m{};
+    const size_t n = std::min(tc::list_stored(m), remote::kMaxRspPayload / remote::kTcListEntry);
+    out[0] = static_cast<uint8_t>(n);
+    for (size_t i = 0; i < n; i++) {
+        const size_t at = 1 + i * remote::kTcListEntry;
+        wr32(&out[at], m[i].seq); wr32(&out[at + 4], m[i].run_id); wr16(&out[at + 8], m[i].step);
+        out[at + 10] = static_cast<uint8_t>(m[i].reason);
+    }
+    return 1 + n * remote::kTcListEntry;
+}
+
+[[gnu::noinline]] size_t Remote::transcap(std::span<const uint8_t> p, std::span<uint8_t> out) {
     namespace tc = k2::transcap;
     using remote::detail::rd32;
     using remote::detail::wr16;
@@ -2041,23 +2057,77 @@ size_t Remote::transcap(std::span<const uint8_t> p, std::span<uint8_t> out) {
     case remote::kTcSave: wr32(out.data(), tc::save_now(0, 0xFFFF)); return 4;
     case remote::kTcLive: return tc::read_live(rd32(&p[1]), out.first(std::min(out.size(), remote::kMaxRspPayload)));
     case remote::kTcStored: return tc::read_stored(rd32(&p[1]), rd32(&p[5]), out.first(std::min(out.size(), remote::kMaxRspPayload)));
-    case remote::kTcList: {
-        std::array<tc::Meta, tc::kMaxStored> m{};
-        const size_t n = std::min(tc::list_stored(m), remote::kMaxRspPayload / remote::kTcListEntry);
-        out[0] = static_cast<uint8_t>(n);
-        for (size_t i = 0; i < n; i++) {
-            const size_t at = 1 + i * remote::kTcListEntry;
-            wr32(&out[at], m[i].seq); wr32(&out[at + 4], m[i].run_id); wr16(&out[at + 8], m[i].step);
-            out[at + 10] = static_cast<uint8_t>(m[i].reason);
-        }
-        return 1 + n * remote::kTcListEntry;
-    }
+    case remote::kTcList: return tc_list(out);
     default: tc::clear_stored(); out[0] = 0; return 1;   // kTcClear
     }
 }
 
-size_t Remote::emlib(std::span<const uint8_t> p, std::span<uint8_t> out) {
-    using remote::kEmErrInline;
+// kEmList / kEmGet keep their buffers (the seq array, an Entry) out of emlib()'s frame.
+[[gnu::noinline]] static size_t em_list(std::span<const uint8_t> p, std::span<uint8_t> out) {
+    using remote::detail::wr16;
+    std::array<uint16_t, emlib::kCapacity> all{};
+    const unsigned total = storage::lib_list(all);
+    const unsigned start = p.size() > 1 ? p[1] : 0;
+    const unsigned n = start >= total ? 0 : std::min<unsigned>(total - start, remote::kEmListMax);
+    out[0] = 0; out[1] = static_cast<uint8_t>(std::min(total, 255u)); out[2] = static_cast<uint8_t>(n);
+    for (unsigned i = 0; i < n; i++) wr16(&out[3 + 2 * i], all[start + i]);
+    return 3 + 2 * n;
+}
+
+[[gnu::noinline]] static size_t em_get(std::span<const uint8_t> p, std::span<uint8_t> out) {
+    using remote::detail::rd16;
+    using remote::detail::wr16;
+    emlib::Entry e;
+    if (!storage::lib_get(rd16(&p[1]), e)) { out[0] = static_cast<uint8_t>(emlib::Err::NotFound); return 1; }
+    out[0] = 0; wr16(&out[1], e.seq);
+    for (size_t i = 0; i < remote::kEmNameMax; i++) out[3 + i] = static_cast<uint8_t>(e.name[i]);
+    wr16(&out[27], static_cast<uint16_t>(emrec::vdo(e.rec, 1) & 0xFFFF));
+    wr16(&out[29], static_cast<uint16_t>(emrec::vdo(e.rec, 3) >> 16));
+    return 31;
+}
+
+// kEmLearnRun: the parsed Options (the seed array) stay in this frame, not in emlib()'s.
+[[gnu::noinline]] static size_t em_learn_run(bool busy, std::span<const uint8_t> p, std::span<uint8_t> out) {
+    emk_learn::Options opt;
+    bool confirm = false;
+    if (!emk_learn::parse_options(p.subspan(2), opt, confirm)) { out[0] = static_cast<uint8_t>(emlib::Err::Invalid); return 1; }
+    if (busy || emk_spoof::active()) {
+        K2LOG("[EMK] learn refused: tool busy or a spoof is armed\n");
+        out[0] = remote::kEmErrBusy;
+        return 1;
+    }
+    emk_learn_hw::run(opt, confirm);
+    return emk_learn::encode_summary(emk_learn_hw::last(), out);
+}
+
+// The kEmSpoof arm step: the Entry and Quirks live here, not in emlib()'s frame. Returns the reply status byte.
+[[gnu::noinline]] static uint8_t em_spoof_arm(bool is_arm, std::span<const uint8_t> p, uint16_t &spoof_seq) {
+    using remote::detail::rd16;
+    emlib::Entry ent;
+    emk_quirk::Quirks quirks;
+    if (is_arm && !storage::lib_get(rd16(&p[2]), ent, quirks)) return static_cast<uint8_t>(emlib::Err::NotFound);
+    if (!is_arm) {
+        ent.rec = emrec::builtin_cable(p[2]);
+        emk_quirk::builtin_quirks(p[2], quirks);
+    }
+    const emk_spoof::Err a = emk_spoof::arm(ent.rec, quirks);
+    const uint8_t e = a == emk_spoof::Err::Ok ? 0 : a == emk_spoof::Err::Inline ? remote::kEmErrInline : static_cast<uint8_t>(emlib::Err::Invalid);
+    spoof_seq = (is_arm && e == 0) ? ent.seq : 0;
+    if (e == 0) {
+        const ctcable::Choice c{is_arm ? ctcable::Kind::Saved : ctcable::Kind::Builtin, is_arm ? ent.seq : uint16_t(p[2])};
+        if (is_arm || ctcable::valid(c)) eekeep::spoof_user_armed(c);
+    }
+    return e;
+}
+
+// True when the library entry armed through the remote is gone or no longer the armed record.
+[[gnu::noinline]] static bool em_spoof_stale(uint16_t seq) {
+    emlib::Entry ent;
+    emk_quirk::Quirks quirks;
+    return !storage::lib_get(seq, ent, quirks) || !emk_spoof::matches(ent.rec, quirks);
+}
+
+[[gnu::noinline]] size_t Remote::emlib(std::span<const uint8_t> p, std::span<uint8_t> out) {
     using remote::detail::rd16;
     using remote::detail::wr16;
     auto err = [&out](emlib::Err e) { out[0] = static_cast<uint8_t>(e); return size_t{1}; };
@@ -2065,28 +2135,9 @@ size_t Remote::emlib(std::span<const uint8_t> p, std::span<uint8_t> out) {
         out[0] = static_cast<uint8_t>(r.err); wr16(&out[1], r.seq); out[3] = r.existed ? 1 : 0;
         return size_t{4};
     };
-    auto arm_err = [](emk_spoof::Err a) -> uint8_t {
-        return a == emk_spoof::Err::Ok ? 0 : a == emk_spoof::Err::Inline ? kEmErrInline : static_cast<uint8_t>(emlib::Err::Invalid);
-    };
     switch (p[0]) {
-    case remote::kEmList: {
-        std::array<uint16_t, emlib::kCapacity> all{};
-        const unsigned total = storage::lib_list(all);
-        const unsigned start = p.size() > 1 ? p[1] : 0;
-        const unsigned n = start >= total ? 0 : std::min<unsigned>(total - start, remote::kEmListMax);
-        out[0] = 0; out[1] = static_cast<uint8_t>(std::min(total, 255u)); out[2] = static_cast<uint8_t>(n);
-        for (unsigned i = 0; i < n; i++) wr16(&out[3 + 2 * i], all[start + i]);
-        return 3 + 2 * n;
-    }
-    case remote::kEmGet: {
-        emlib::Entry e;
-        if (!storage::lib_get(rd16(&p[1]), e)) return err(emlib::Err::NotFound);
-        out[0] = 0; wr16(&out[1], e.seq);
-        for (size_t i = 0; i < remote::kEmNameMax; i++) out[3 + i] = static_cast<uint8_t>(e.name[i]);
-        wr16(&out[27], static_cast<uint16_t>(emrec::vdo(e.rec, 1) & 0xFFFF));
-        wr16(&out[29], static_cast<uint16_t>(emrec::vdo(e.rec, 3) >> 16));
-        return 31;
-    }
+    case remote::kEmList: return em_list(p, out);
+    case remote::kEmGet: return em_get(p, out);
     case remote::kEmSave: return save_rsp(storage::lib_save_current());
     case remote::kEmDelete: return err(storage::lib_remove(rd16(&p[1])));
     case remote::kEmRename: {
@@ -2097,18 +2148,7 @@ size_t Remote::emlib(std::span<const uint8_t> p, std::span<uint8_t> out) {
     }
     case remote::kEmLearn: {
         switch (p[1]) {
-        case remote::kEmLearnRun: {
-            emk_learn::Options opt;
-            bool confirm = false;
-            if (!emk_learn::parse_options(p.subspan(2), opt, confirm)) { out[0] = static_cast<uint8_t>(emlib::Err::Invalid); return 1; }
-            if (ui_.spoof_busy() || emk_spoof::active()) {
-                K2LOG("[EMK] learn refused: tool busy or a spoof is armed\n");
-                out[0] = remote::kEmErrBusy;
-                return 1;
-            }
-            emk_learn_hw::run(opt, confirm);
-            return emk_learn::encode_summary(emk_learn_hw::last(), out);
-        }
+        case remote::kEmLearnRun: return em_learn_run(ui_.spoof_busy(), p, out);
         case remote::kEmLearnEntry: {
             const auto *r = emk_learn_hw::last();
             if (r == nullptr) { out[0] = static_cast<uint8_t>(emlib::Err::NotFound); return 1; }
@@ -2129,23 +2169,7 @@ size_t Remote::emlib(std::span<const uint8_t> p, std::span<uint8_t> out) {
                 if (is_arm) K2LOG("[TEST] spoof refused: tool busy\n");
                 e = remote::kEmErrBusy;
             } else {
-                emlib::Entry ent;
-                emk_quirk::Quirks quirks;
-                if (is_arm && !storage::lib_get(rd16(&p[2]), ent, quirks)) {
-                    e = static_cast<uint8_t>(emlib::Err::NotFound);
-                } else {
-                    if (!is_arm) {
-                        ent.rec = emrec::builtin_cable(p[2]);
-                        emk_quirk::builtin_quirks(p[2], quirks);
-                    }
-                    e = arm_err(emk_spoof::arm(ent.rec, quirks));
-                    spoof_seq_ = (is_arm && e == 0) ? ent.seq : 0;
-                    if (e == 0) {
-                        const ctcable::Choice c{is_arm ? ctcable::Kind::Saved : ctcable::Kind::Builtin,
-                                                is_arm ? ent.seq : uint16_t(p[2])};
-                        if (is_arm || ctcable::valid(c)) eekeep::spoof_user_armed(c);
-                    }
-                }
+                e = em_spoof_arm(is_arm, p, spoof_seq_);
             }
         } else if (p[1] == remote::kEmSpoofDisarm) {
             emk_spoof::disarm();
@@ -2153,9 +2177,7 @@ size_t Remote::emlib(std::span<const uint8_t> p, std::span<uint8_t> out) {
         }
         const bool on = emk_spoof::active();
         if (on && spoof_seq_) {
-            emlib::Entry ent;
-            emk_quirk::Quirks quirks;
-            if (!storage::lib_get(spoof_seq_, ent, quirks) || !emk_spoof::matches(ent.rec, quirks)) spoof_seq_ = 0;
+            if (em_spoof_stale(spoof_seq_)) spoof_seq_ = 0;
         }
         out[0] = e; out[1] = on ? 1 : 0;
         wr16(&out[2], static_cast<uint16_t>(std::min<uint32_t>(emk_spoof::requests(), 0xFFFF)));
