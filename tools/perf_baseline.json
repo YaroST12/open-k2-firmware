@@ -12,7 +12,7 @@
     "pct": 1.0,
     "min_cycles": 25
   },
-  "note": "per-check minimum cycles of the default build; `classes` (deadline, hot, canary, io, cold) sets how each check is judged and `zw_gaps` names a deadline check's accepted out-of-window functions (tools/perf_gate.py, docs/dev/MATH_SELFTEST.md); both are set by hand and survive a refresh; entries with `tol` override the class tolerance (twice the spread seen over the runs). Refresh: make perf-baseline (needs the K2 on this build). pd_codec and pd_sink alone re-taken 2026-12-15 on 1.4.2-937 with their cold closure pinned (docs/dev/MATH_SELFTEST.md): their 1.4.2-910 numbers carried an unreproducible cold placement; Re-taken 2026-12-16 on 1.4.2-1085 (make perf-baseline CHECKS=...): pd_codec (faster since before 1.4.2-1053; its 1.4.2-937 number was stale), result_rows (result_layout feature rows added between 1.4.2-951 and 1.4.2-1053: real added work, not placement), rd_slow and rd_b1 (canary table 256 -> 128 B, same 4096 reads). Every other check keeps its earlier number.",
+  "note": "per-check minimum cycles of the default build; `classes` (deadline, hot, canary, io, cold) sets how each check is judged and `zw_gaps` names a deadline check's accepted out-of-window functions (tools/perf_gate.py, docs/dev/MATH_SELFTEST.md); both are set by hand and survive a refresh; entries with `tol` override the class tolerance (twice the spread seen over the runs). Refresh: make perf-baseline (needs the K2 on this build). pd_codec and pd_sink alone re-taken 2026-12-15 on 1.4.2-937 with their cold closure pinned (docs/dev/MATH_SELFTEST.md): their 1.4.2-910 numbers carried an unreproducible cold placement; Re-taken 2026-12-16 on 1.4.2-1085 (make perf-baseline CHECKS=...): pd_codec (faster since before 1.4.2-1053; its 1.4.2-937 number was stale), result_rows (result_layout feature rows added between 1.4.2-951 and 1.4.2-1053: real added work, not placement), rd_slow and rd_b1 (canary table 256 -> 128 B, same 4096 reads). Re-taken again 2026-12-16 on 1.4.2-1094: pd_codec, pd_sink, ufcs_codec, systick, after placement moved to the profile list plus P pins (wire-path closure, parse_vdm, lookup_held) and the selftest bodies in the window slack were 32 B aligned. Every other check keeps its earlier number.",
   "classes": {
     "pd_sink": "deadline",
     "pd_codec": "deadline",
@@ -104,16 +104,18 @@
       "zw_n": 1
     },
     "pd_codec": {
-      "cyc": 74182,
+      "cyc": 62706,
       "zw": 3,
       "zw_n": 3,
-      "fw": "1.4.2-1085-9134cf93",
+      "fw": "1.4.2-1094-0194b8f2",
       "taken": "2026-12-16"
     },
     "pd_sink": {
-      "cyc": 56472,
-      "zw": 3,
-      "zw_n": 4
+      "cyc": 46424,
+      "zw": 4,
+      "zw_n": 4,
+      "fw": "1.4.2-1094-0194b8f2",
+      "taken": "2026-12-16"
     },
     "qr_encode": {
       "cyc": 2053265,
@@ -131,9 +133,12 @@
       "zw_n": 1
     },
     "ufcs_codec": {
-      "cyc": 23357,
+      "cyc": 23122,
       "zw": 2,
-      "zw_n": 2
+      "zw_n": 2,
+      "tol": 370,
+      "fw": "1.4.2-1094-0194b8f2",
+      "taken": "2026-12-16"
     },
     "fc_proto": {
       "cyc": 11221,
@@ -165,9 +170,11 @@
       "zw_n": 2
     },
     "systick": {
-      "cyc": 44990,
+      "cyc": 30999,
       "zw": 2,
-      "zw_n": 2
+      "zw_n": 2,
+      "fw": "1.4.2-1094-0194b8f2",
+      "taken": "2026-12-16"
     },
     "buttons": {
       "cyc": 387428,
