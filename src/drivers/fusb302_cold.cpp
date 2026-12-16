@@ -3085,7 +3085,7 @@ void apply_cc_choice(const pd::CcChoice& c, bool pinned, std::uint8_t rd_both, b
         g_st.rxhunt.reset();
         g_st.seek_passive = !pinned && (rd_both & (kPdwn1 | kPdwn2)) == 0;
         if (g_st.cut.on_attach(systick::millis(), std::uint8_t(c.line)))
-            K2LOG("[PD] Rd stays on CC%u: VBUS went off with the Rp still on and no PD, no line trial (shared port)\n", unsigned(c.line));
+            K2LOG("[PD] Rd stays on CC%u: VBUS went off with the Rp still on and no PD, no line trial\n", unsigned(c.line));
     }
     if (pinned || seek_move) apply_rd();
     else wr(kSwitches0, std::uint8_t(rd_both | (i == 0 ? kMeasCc1 : kMeasCc2)));

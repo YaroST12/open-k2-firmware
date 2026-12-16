@@ -2674,12 +2674,12 @@ void add_pd_rev(Section &s, uint32_t irev) {
         t.head.put((verdict == pd::PdVerdict::None && d.live_vbus_mv <= pd::kVSafe5MaxMv) ? K2_P("No PD seen") : K2_P("PD missed"));
         return;
     }
-    if (fusb302::line_trial().cut != 0) {   // pattern vbus-cut-rp-stays: the charger cut VBUS, kept its Rp; our Rd stays on the line
+    if (const uint8_t cut = fusb302::line_trial().cut; cut != 0) {   // pattern vbus-cut-rp-stays: VBUS cut, Rp kept; our Rd stays on the line
         s.dim = false;
         t.head.put(text::conn::kCutHead);
         s.add("WARN", Ident::Warn);
         t.line.put(text::conn::kCutL);
-        t.line2.put(text::conn::kCutL2);
+        t.line2.put(text::conn::kCutL2).put_u32(cut);
         return;
     }
     s.dim = true;
