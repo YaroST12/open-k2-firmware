@@ -1310,6 +1310,40 @@ void CardsPage::paint_spec() {
 
 // The focused row's toast: a protocol's result (a range, PD fixed or a legacy group, as the steps' grid maps its line to the card), or
 // a note. Empty for a line with nothing to add (a section's words row).
+namespace {
+// The card's range (or, for the fixed levels, the PD group) a compact PD line's chips name. The RowTokens (about 600 B) live
+// in this frame only, so row_toast's frame, and the toast builders under it, do not carry them.
+[[gnu::noinline]] Sel pd_line_sel(const rc::Card &cd, const result_layout::CompactGrid &g, std::span<const charger_test::Step> steps,
+                                  result_layout::CompactLine ln) {
+    result_layout::RowTokens rt;
+    result_layout::row_tokens(g, ln.row(), steps, {}, rt);
+    for (int k = 0; k < ln.count(); ++k) {
+        const auto &tk = rt.toks[static_cast<size_t>(ln.first() + k)];
+        if (!tk.kind) continue;
+        for (unsigned i = 0; i < cd.n_ranges && i < rc::kMaxRanges; ++i)
+            if (cd.range[i].pos == tk.mv) return {true, i};
+    }
+    return {false, 0};
+}
+// A compact line no group stands for, in its own words: "Label: chip chip" (same RowTokens rule as pd_line_sel).
+[[gnu::noinline]] void line_words(const result_layout::CompactGrid &g, std::span<const charger_test::Step> steps,
+                                  result_layout::CompactLine ln, StrBuf<48> &s) {
+    result_layout::RowTokens rt;
+    result_layout::row_tokens(g, ln.row(), steps, {}, rt);
+    s.put(result_layout::row_label(g, ln.row()));
+    const char *sep = ": ";
+    for (int k = 0; k < ln.count(); ++k) {
+        const auto &tk = rt.toks[static_cast<size_t>(ln.first() + k)];
+        if (!tk.text[0]) continue;
+        s.put(sep);
+        sep = " ";
+        if (tk.kind) s.put(result_layout::kind_word(tk.kind)).put_char(' ');
+        s.put(tk.text);
+    }
+    clause_fit(s);
+}
+}  // namespace
+
 FooterTone CardsPage::row_toast(StrBuf<48> &s) {
     load_cur();
     const rc::Card &cd = cur_;
@@ -1327,15 +1361,8 @@ FooterTone CardsPage::row_toast(StrBuf<48> &s) {
             any = false;
             words = row_;
             if (r.kind == result_layout::CompactKind::Pd) {   // a range's chip names its PDO position: the card's range at that position
-                result_layout::RowTokens rt;
-                result_layout::row_tokens(compact_, ln.row(), std::span<const charger_test::Step>(steps_.data(), steps_n_), {}, rt);
-                for (int k = 0; k < ln.count() && !any; ++k) {
-                    const auto &tk = rt.toks[static_cast<size_t>(ln.first() + k)];
-                    if (!tk.kind) continue;
-                    for (unsigned i = 0; i < cd.n_ranges && i < rc::kMaxRanges; ++i)
-                        if (cd.range[i].pos == tk.mv) { sel = {true, i}; any = true; break; }
-                }
-                if (!any) { sel = {false, 0}; any = true; }   // the fixed levels: the PD group
+                sel = pd_line_sel(cd, compact_, std::span<const charger_test::Step>(steps_.data(), steps_n_), ln);   // none: the fixed levels, the PD group
+                any = true;
             } else if (r.kind == result_layout::CompactKind::Legacy || r.kind == result_layout::CompactKind::Levels ||
                        r.kind == result_layout::CompactKind::Word) {
                 using A = charger_test::Algorithm;
@@ -1365,19 +1392,7 @@ FooterTone CardsPage::row_toast(StrBuf<48> &s) {
             s.put(result_layout::cable_note(deep_, cd.id.pdp_w, flagged));
             return flagged ? FooterTone::Caution : FooterTone::Info;
         }
-        result_layout::RowTokens rt;
-        result_layout::row_tokens(compact_, ln.row(), std::span<const charger_test::Step>(steps_.data(), steps_n_), {}, rt);
-        s.put(result_layout::row_label(compact_, ln.row()));
-        const char *sep = ": ";
-        for (int k = 0; k < ln.count(); ++k) {
-            const auto &tk = rt.toks[static_cast<size_t>(ln.first() + k)];
-            if (!tk.text[0]) continue;
-            s.put(sep);
-            sep = " ";
-            if (tk.kind) s.put(result_layout::kind_word(tk.kind)).put_char(' ');
-            s.put(tk.text);
-        }
-        clause_fit(s);
+        line_words(compact_, std::span<const charger_test::Step>(steps_.data(), steps_n_), ln, s);
         return FooterTone::Info;
     }
     if (!any) return FooterTone::Info;

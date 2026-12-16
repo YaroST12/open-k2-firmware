@@ -367,20 +367,20 @@ uint32_t HomePage::qty_head(int si, hm::Qty q, const Frame &f, QtyHead &h, hm::I
     uint32_t head = mix_init();
     const int16_t right_x = hero ? kMaxRightHero : static_cast<int16_t>(s.x1 - 4);
     if (over) {   // the whole field is the alarm: triangle and "OVER 5A LIMIT" in white where the label was
-        it[n++] = hm::warn(static_cast<int16_t>(lx - 1), static_cast<int16_t>(s.top + 2), kAlarmInk, kError);
+        hm::set_warn(it[n++], static_cast<int16_t>(lx - 1), static_cast<int16_t>(s.top + 2), kAlarmInk, kError);
         hm::alarm_text(al, static_cast<uint32_t>(q == hm::Qty::W ? w_mw_ : a_ma_), shown_max, atxt, uc, !hero);
-        it[n++] = hm::text(kLabelFont, static_cast<int16_t>(lx + 13), ly, atxt.view(), kAlarmInk);
+        hm::set_text(it[n++], kLabelFont, static_cast<int16_t>(lx + 13), ly, atxt.view(), kAlarmInk);
     } else {
         const std::string_view lab = qty_label(q);
-        it[n++] = hm::text(kLabelFont, lx, ly, lab, shown ? look.ink : label_col);
+        hm::set_text(it[n++], kLabelFont, lx, ly, lab, shown ? look.ink : label_col);
         if (near_) {   // "93% OF 100W" (hero) or "92%" (sub-hero) as an orange chip at the right end of the label line
             hm::alarm_text(al, static_cast<uint32_t>(q == hm::Qty::W ? w_mw_ : a_ma_), shown_max, atxt, uc, !hero);
             const TextBounds tb = badge_text_bounds(kLabelFont, atxt.view());
             const int16_t bw = static_cast<int16_t>(tb.w + 8);
             const int16_t bx = static_cast<int16_t>(right_x + 1 - bw);
             const int16_t by = static_cast<int16_t>(s.top + 2);
-            it[n++] = hm::fill(bx, by, bw, 13, kCaution);
-            it[n++] = hm::badge_text(kLabelFont, bx, by, bw, 13, atxt.view(), kSpotInk);
+            hm::set_fill(it[n++], bx, by, bw, 13, kCaution);
+            hm::set_badge_text(it[n++], kLabelFont, bx, by, bw, 13, atxt.view(), kSpotInk);
         }
     }
     hm::Pill pill = hm::Pill::None;
@@ -398,8 +398,8 @@ uint32_t HomePage::qty_head(int si, hm::Qty q, const Frame &f, QtyHead &h, hm::I
             const TextBounds tb = badge_text_bounds(kSmall, ptxt.view());
             const int16_t bw = static_cast<int16_t>(tb.w + 10);
             const int16_t x0 = static_cast<int16_t>(kPillRight - bw);
-            it[n++] = hm::fill(x0, kPillY, bw, kPillBoxH, fillc);
-            it[n++] = hm::badge_text(kSmall, x0, kPillY, bw, kPillBoxH, ptxt.view(), inkc);
+            hm::set_fill(it[n++], x0, kPillY, bw, kPillBoxH, fillc);
+            hm::set_badge_text(it[n++], kSmall, x0, kPillY, bw, kPillBoxH, ptxt.view(), inkc);
         }
     }
     if (pill == hm::Pill::None && al == hm::Alarm::None && shown) {
@@ -431,7 +431,7 @@ uint32_t HomePage::qty_head(int si, hm::Qty q, const Frame &f, QtyHead &h, hm::I
         }
         if (!mtxt.view().empty()) {
             const int16_t mn = static_cast<int16_t>(mtxt.view().size());
-            it[n++] = hm::text(kLabelFont, static_cast<int16_t>(right_x + 1 - 6 * mn), ly, mtxt.view(),
+            hm::set_text(it[n++], kLabelFont, static_cast<int16_t>(right_x + 1 - 6 * mn), ly, mtxt.view(),
                                m == hm::Mode::Stale ? kStale : label_col);
         }
     }
@@ -687,11 +687,11 @@ void HomePage::paint_qty(int si, hm::Qty q, const Frame &f) {
     hm::Item it[12];
     int n = 0;
     if (hero) {
-        it[n++] = hm::fill(0, hm::kRule1Y, hm::kW, 2, kRule);
-        it[n++] = hm::fill(0, s.top, 4, static_cast<int16_t>(s.bottom - s.top + 1), over ? kAlarmInk : ink);
+        hm::set_fill(it[n++], 0, hm::kRule1Y, hm::kW, 2, kRule);
+        hm::set_fill(it[n++], 0, s.top, 4, static_cast<int16_t>(s.bottom - s.top + 1), over ? kAlarmInk : ink);
     } else {
-        it[n++] = hm::fill(s.x0, hm::kRule2Y, static_cast<int16_t>(s.cell_x1 - s.x0 + 1), 2, kRule);
-        if (si == 1) it[n++] = hm::fill(hm::kSubVRuleX, s.top, 1, static_cast<int16_t>(s.bottom - s.top + 1), kRule);
+        hm::set_fill(it[n++], s.x0, hm::kRule2Y, static_cast<int16_t>(s.cell_x1 - s.x0 + 1), 2, kRule);
+        if (si == 1) hm::set_fill(it[n++], hm::kSubVRuleX, s.top, 1, static_cast<int16_t>(s.bottom - s.top + 1), kRule);
     }
     qc.head = qty_head(si, q, f, texts, it, n);
     qc.htext = pg::mix_str(mix_init(), texts.mtxt.view());
@@ -700,17 +700,17 @@ void HomePage::paint_qty(int si, hm::Qty q, const Frame &f) {
     qc.hx1 = texts.mx1;
 
     // Unit, bar, arrow, digits.
-    if (hero) it[n++] = hm::text(kMid, kHeroUnitX, kHeroUnitTop, qty_unit(q), ink);
-    else it[n++] = hm::text(kSmall, sub_unit_x(si - 1), kSubUnitTop, qty_unit(q), ink);
+    if (hero) hm::set_text(it[n++], kMid, kHeroUnitX, kHeroUnitTop, qty_unit(q), ink);
+    else hm::set_text(it[n++], kSmall, sub_unit_x(si - 1), kSubUnitTop, qty_unit(q), ink);
     if (bar && shown) {   // contract bar: track, fill, 90 % tick
         const uint32_t abs = static_cast<uint32_t>(q == hm::Qty::W ? w_mw_ : a_ma_);
         const int fw = hm::bar_fill_w(abs, mx, qc.bg);
         const uint16_t fc = ink;
         const uint16_t tc = over ? kAlarmInk : m == hm::Mode::Stale ? kDim : kText;
         const uint16_t track = over ? kErrD : kRule;
-        it[n++] = hm::fill(qc.bg.x0, qc.bg.y, static_cast<int16_t>(hm::bar_track(qc.bg)), hm::kBarH, track);
-        if (fw > 0) it[n++] = hm::fill(qc.bg.x0, qc.bg.y, static_cast<int16_t>(fw), hm::kBarH, fc);
-        it[n++] = hm::fill(hm::bar_tick_x(qc.bg), static_cast<int16_t>(qc.bg.y - 2), 1, hm::kBarH + 4, tc);
+        hm::set_fill(it[n++], qc.bg.x0, qc.bg.y, static_cast<int16_t>(hm::bar_track(qc.bg)), hm::kBarH, track);
+        if (fw > 0) hm::set_fill(it[n++], qc.bg.x0, qc.bg.y, static_cast<int16_t>(fw), hm::kBarH, fc);
+        hm::set_fill(it[n++], hm::bar_tick_x(qc.bg), static_cast<int16_t>(qc.bg.y - 2), 1, hm::kBarH + 4, tc);
         qc.bar_sig = mix_u32(mix_u32(1, fc), tc);
         qc.fw = static_cast<uint8_t>(fw);
     }
@@ -718,10 +718,10 @@ void HomePage::paint_qty(int si, hm::Qty q, const Frame &f) {
     if (hero && shown && flow_ != power::Flow::Idle) {
         const uint8_t aux = hm::arrow_dir(flow_ == power::Flow::Forward, ctx_.rotation);
         const uint16_t ac = over ? kAlarmInk : live ? kFlow : kStale;
-        it[n++] = hm::arrow(qc.ax, qc.ay, aux, ac, qc.abox);
+        hm::set_arrow(it[n++], qc.ax, qc.ay, aux, ac, qc.abox);
         qc.arrow_sig = mix_u32(mix_u32(1, aux), ac);
     }
-    it[n++] = hm::text(hero ? kHero : kMid, hero ? kHeroDigitX : sub_digit_x(si - 1), qc.dtop, hd_[si].view(), ink);
+    hm::set_text(it[n++], hero ? kHero : kMid, hero ? kHeroDigitX : sub_digit_x(si - 1), qc.dtop, hd_[si].view(), ink);
 
     hm::Cell cell;
     cell.geom = g0;
@@ -751,60 +751,37 @@ void HomePage::paint_qty(int si, hm::Qty q, const Frame &f) {
 // One compositor cell per box; boxes 0 and 1 own their right 1 px vertical divider (x74, x149).
 // A metric swap or the attention dot repaints the whole box; a value change repaints only its zone.
 
-void HomePage::paint_box(int bi, const Frame &f) {
-    const hm::Mode m = f.mode;
-    const bool live = m == hm::Mode::Live, shown = live || m == hm::Mode::Stale;
-    const hm::BoxCycler &cy = ctx_.keep.boxes;
-    const hm::BoxKind box = cy.shown(bi);
-    const bool dot = cy.attn_dot(bi, f.now);
-    const int16_t x0 = hm::kBoxX0[bi], x1 = hm::kBoxX1[bi];
-    const int16_t cell_x1 = bi < 2 ? hm::kBoxVRuleX[bi] : x1;
-    const int16_t y0 = hm::kBoxY0, y1 = hm::kBoxY1;
-    const int16_t rx = static_cast<int16_t>(x1 - kBoxPadR);
-    const int16_t dec_x = static_cast<int16_t>(x0 + kBoxDecDx);
-
-    hm::Item it[16];
-    int n = 0;
-    const Zone zy[3] = {
-        {x0, y0, x1, static_cast<int16_t>(y0 + 18)},
-        {x0, static_cast<int16_t>(y0 + 19), x1, static_cast<int16_t>(y0 + 41)},
-        {x0, static_cast<int16_t>(y0 + 42), x1, y1},
-    };
-    int zone_start[4] = {};
-    auto push_text = [&](const Font &font, int16_t x, int16_t y, std::string_view s, uint16_t col) {
-        if (!s.empty()) it[n++] = hm::text(font, x, y, s, col);
-    };
-    auto right = [&](const Font &font, int16_t dy, std::string_view s, uint16_t col) {
-        push_text(font, static_cast<int16_t>(rx + 1 - static_cast<int>(s.size()) * font.adv), static_cast<int16_t>(y0 + dy), s, col);
-    };
-    auto fit_right = [&](int r, std::string_view s, uint16_t col) {
+// The items of one box and its row texts (the items view `sb` while the cell paints), with the placement helpers of its rows.
+struct HomePage::BoxPen {
+    hm::Item *it;
+    StrBuf<20> *sb;
+    int n;
+    int16_t x0, y0, rx, dec_x;
+    void text(const Font &font, int16_t x, int16_t y, std::string_view s, uint16_t col) {
+        if (!s.empty()) hm::set_text(it[n++], font, x, y, s, col);
+    }
+    void right(const Font &font, int16_t dy, std::string_view s, uint16_t col) {
+        text(font, static_cast<int16_t>(rx + 1 - static_cast<int>(s.size()) * font.adv), static_cast<int16_t>(y0 + dy), s, col);
+    }
+    void fit_right(int r, std::string_view s, uint16_t col) {
         const bool sm = s.size() <= 8;
         right(sm ? kSmall : kLabelFont, static_cast<int16_t>((r == 0 ? 21 : 43) + (sm ? 0 : 3)), s, col);
-    };
-    auto dec_row = [&](int r, std::string_view num, std::string_view unit, uint16_t col) {
+    }
+    void dec_row(int r, std::string_view num, std::string_view unit, uint16_t col) {
         const hm::DecSplit sp = hm::split_decimal(num);
         const int16_t top = static_cast<int16_t>(y0 + (r == 0 ? 21 : 43));
-        push_text(kSmall, static_cast<int16_t>(dec_x - static_cast<int>(sp.int_part.size()) * kSmall.adv), top, sp.int_part, col);
-        push_text(kSmall, dec_x, top, sp.rest, col);
+        text(kSmall, static_cast<int16_t>(dec_x - static_cast<int>(sp.int_part.size()) * kSmall.adv), top, sp.int_part, col);
+        text(kSmall, dec_x, top, sp.rest, col);
         const int16_t ux = static_cast<int16_t>(rx + 1 - static_cast<int>(unit.size()) * kLabelFont.adv);
-        push_text(kLabelFont, ux, static_cast<int16_t>(top + kSmall.ascent - kLabelFont.ascent), unit, col == kInk ? kDim : col);
-    };
-
-    if (bi < 2) it[n++] = hm::fill(hm::kBoxVRuleX[bi], y0, 1, static_cast<int16_t>(y1 - y0 + 1), kRule);
-
-    static constexpr const char *kBoxTitles[static_cast<unsigned>(hm::BoxKind::Count)] = {
-        "", "PD CHG/SNK", "ENERGY", "DROP", "E-MARKER", "CC1/2", "D+/D-", "BATT", "LOAD R", ""   // k2-plain: push_text measures size()
-    };
-    zone_start[0] = n;
-    const unsigned bi_kind = static_cast<unsigned>(box);
-    if (bi_kind < static_cast<unsigned>(hm::BoxKind::Count) && kBoxTitles[bi_kind][0]) {
-        push_text(kLabelFont, static_cast<int16_t>(x0 + kBoxPadL), static_cast<int16_t>(y0 + 4), kBoxTitles[bi_kind], kDim);
+        text(kLabelFont, ux, static_cast<int16_t>(top + kSmall.ascent - kLabelFont.ascent), unit, col == kInk ? kDim : col);
     }
+};
 
-    StrBuf<20> sb[2];
-    zone_start[1] = n;
+// Row 1 and row 2 of a box, built apart from paint_box so their string temporaries are not on its frame.
+void HomePage::box_row1(hm::BoxKind box, BoxPen &pen, const Frame &f) {
+    const hm::Mode m = f.mode;
+    const bool live = m == hm::Mode::Live, shown = live || m == hm::Mode::Stale;
     const uint16_t ink = tone(m, kInk);
-    // Row 1 items
     switch (box) {
     case hm::BoxKind::Pd: {
         const hm::ProtoInfo &p = f.proto;
@@ -814,35 +791,35 @@ void HomePage::paint_box(int bi, const Frame &f) {
             // the charger's top level in the protocol row's own format ("20V5A", "3.3-21V 5A")
             hm::ProtoText pt;
             hm::format_proto(hm::top_offer(p), pt);
-            sb[0].put(pt.value.view());
-            fit_right(0, sb[0].view(), ink);
+            pen.sb[0].put(pt.value.view());
+            pen.fit_right(0, pen.sb[0].view(), ink);
         } else if (shown && p.kind != hm::ProtoKind::None) {
             hm::ProtoText pt;
             hm::format_proto(p, pt);
-            sb[0].put(pt.tag.view());
-            if (!pt.value.view().empty() && sb[0].view().size() + 1 + pt.value.view().size() <= 11)
-                sb[0].put_char(' ').put(pt.value.view());
-            fit_right(0, sb[0].view(), kDim);
+            pen.sb[0].put(pt.tag.view());
+            if (!pt.value.view().empty() && pen.sb[0].view().size() + 1 + pt.value.view().size() <= 11)
+                pen.sb[0].put_char(' ').put(pt.value.view());
+            pen.fit_right(0, pen.sb[0].view(), kDim);
         } else {
-            right(kSmall, 21, "no PD", kDim);   // k2-plain: a 5-char dim word for an empty field
+            pen.right(kSmall, 21, "no PD", kDim);   // k2-plain: a 5-char dim word for an empty field
         }
         break;
     }
     case hm::BoxKind::Energy:
-        if (m == hm::Mode::NoMeter) { right(kSmall, 21, "n/a", kDim); }
+        if (m == hm::Mode::NoMeter) { pen.right(kSmall, 21, "n/a", kDim); }
         else {
             const int32_t mwh = ctx_.meter.mwh();
-            if (mwh >= 100000) { char t[12]; sb[0].put({t, static_cast<size_t>(hm::fmt_energy(t, mwh))}); }
-            else sb[0].put_fixed(mwh, 2);
-            dec_row(0, sb[0].view(), "Wh", ink);
+            if (mwh >= 100000) { char t[12]; pen.sb[0].put({t, static_cast<size_t>(hm::fmt_energy(t, mwh))}); }
+            else pen.sb[0].put_fixed(mwh, 2);
+            pen.dec_row(0, pen.sb[0].view(), "Wh", ink);
         }
         break;
     case hm::BoxKind::Drop:
         if (card_.drop.state == hm::DropState::Value && card_.drop.mv > 0) {
-            sb[0].put_fixed(static_cast<int32_t>(card_.drop.mv), 2);
-            dec_row(0, sb[0].view(), "V", ink);
+            pen.sb[0].put_fixed(static_cast<int32_t>(card_.drop.mv), 2);
+            pen.dec_row(0, pen.sb[0].view(), "V", ink);
         } else {
-            right(kSmall, 21, "none", kDim);
+            pen.right(kSmall, 21, "none", kDim);
         }
         break;
     case hm::BoxKind::Cable: {
@@ -851,18 +828,18 @@ void HomePage::paint_box(int bi, const Frame &f) {
             StrBuf<8> s0, s1;
             emarker_amps_text(em, s0);
             emarker_volts_text(em, s1);
-            sb[0].put(s1.view()).put_char(' ').put(s0.view());   // volts first, as everywhere else
-            right(kSmall, 21, sb[0].view(), ink);
+            pen.sb[0].put(s1.view()).put_char(' ').put(s0.view());   // volts first, as everywhere else
+            pen.right(kSmall, 21, pen.sb[0].view(), ink);
         } else {
-            right(kSmall, 21, "none", kDim);
+            pen.right(kSmall, 21, "none", kDim);
         }
         break;
     }
     case hm::BoxKind::Cc:
     case hm::BoxKind::Dpdm: {
         const int32_t mv = card_.lines[box == hm::BoxKind::Cc ? 0 : 2];
-        if (mv < 0 || m == hm::Mode::Stale || m == hm::Mode::NoMeter) right(kSmall, 21, "n/a", kDim);
-        else { sb[0].put_fixed(mv, 2); dec_row(0, sb[0].view(), "V", live ? kInk : kDim); }
+        if (mv < 0 || m == hm::Mode::Stale || m == hm::Mode::NoMeter) pen.right(kSmall, 21, "n/a", kDim);
+        else { pen.sb[0].put_fixed(mv, 2); pen.dec_row(0, pen.sb[0].view(), "V", live ? kInk : kDim); }
         break;
     }
     case hm::BoxKind::Battery: {
@@ -871,24 +848,27 @@ void HomePage::paint_box(int bi, const Frame &f) {
         const pd::BatteryCaps &bat = ext.battery.valid ? ext.battery : iq.battery;
         const pd::BatteryStatus &bst = ext.battery_status.valid ? ext.battery_status : iq.battery_status;
         const int soc = pd::battery_soc_pct(bat, bst);
-        if (soc >= 0) { sb[0].put_u32(static_cast<uint32_t>(soc)).put_char('%'); right(kSmall, 21, sb[0].view(), bst.charging == 0 ? kOk : ink); }
-        else right(kSmall, 21, "n/a", kDim);
+        if (soc >= 0) { pen.sb[0].put_u32(static_cast<uint32_t>(soc)).put_char('%'); pen.right(kSmall, 21, pen.sb[0].view(), bst.charging == 0 ? kOk : ink); }
+        else pen.right(kSmall, 21, "n/a", kDim);
         break;
     }
     case hm::BoxKind::LoadR:
         if (live && a_ma_ >= 50 && v_mv_ > 0) {
             const uint32_t mohm = math::mul_div_u32(static_cast<uint32_t>(v_mv_), 1000u, static_cast<uint32_t>(a_ma_));
-            if (mohm < 1000000u) { sb[0].put_fixed(static_cast<int32_t>(mohm), 2); dec_row(0, sb[0].view(), "R", kInk); }
-            else right(kSmall, 21, ">1kR", kDim);
+            if (mohm < 1000000u) { pen.sb[0].put_fixed(static_cast<int32_t>(mohm), 2); pen.dec_row(0, pen.sb[0].view(), "R", kInk); }
+            else pen.right(kSmall, 21, ">1kR", kDim);
         } else {
-            right(kSmall, 21, "open", kDim);
+            pen.right(kSmall, 21, "open", kDim);
         }
         break;
     default: break;
     }
+}
 
-    zone_start[2] = n;
-    // Row 2 items
+void HomePage::box_row2(hm::BoxKind box, BoxPen &pen, const Frame &f) {
+    const hm::Mode m = f.mode;
+    const bool live = m == hm::Mode::Live, shown = live || m == hm::Mode::Stale;
+    const uint16_t ink = tone(m, kInk);
     switch (box) {
     case hm::BoxKind::Pd: {
         const hm::ProtoInfo &p = f.proto;
@@ -898,62 +878,98 @@ void HomePage::paint_box(int bi, const Frame &f) {
             const pd::Contract &ctr = fusb302::contract();
             const uint32_t req_mv = ctr.valid && ctr.mv ? ctr.mv : p.mv;
             const uint32_t req_ma = ctr.valid && ctr.op_ma ? ctr.op_ma : p.ma;
-            if (p.kind == hm::ProtoKind::Pps && req_mv) sb[1].put_fixed(static_cast<int32_t>(req_mv), 2).put_char('V');
-            else if (req_mv) put_compact_val(sb[1], req_mv, 'V');
-            if (req_ma) { if (!sb[1].view().empty()) sb[1].put_char(' '); put_compact_val(sb[1], req_ma, 'A'); }
-            fit_right(1, sb[1].view(), live ? kAccent : kDim);
+            if (p.kind == hm::ProtoKind::Pps && req_mv) pen.sb[1].put_fixed(static_cast<int32_t>(req_mv), 2).put_char('V');
+            else if (req_mv) put_compact_val(pen.sb[1], req_mv, 'V');
+            if (req_ma) { if (!pen.sb[1].view().empty()) pen.sb[1].put_char(' '); put_compact_val(pen.sb[1], req_ma, 'A'); }
+            pen.fit_right(1, pen.sb[1].view(), live ? kAccent : kDim);
         } else if (shown && p.kind != hm::ProtoKind::None) {
-            right(kLabelFont, 46, "no PD", kFaint);   // k2-plain: right() measures size()
+            pen.right(kLabelFont, 46, "no PD", kFaint);   // k2-plain: pen.right() measures size()
         }
         break;
     }
     case hm::BoxKind::Energy:
         if (m != hm::Mode::NoMeter) {   // no meter: row 1 carries the word
             const int32_t mah = ctx_.meter.mah();
-            if (mah >= 100000) { char t[12]; sb[1].put({t, static_cast<size_t>(hm::fmt_energy(t, mah))}); }
-            else sb[1].put_fixed(mah, 2);
-            dec_row(1, sb[1].view(), "Ah", ink);
+            if (mah >= 100000) { char t[12]; pen.sb[1].put({t, static_cast<size_t>(hm::fmt_energy(t, mah))}); }
+            else pen.sb[1].put_fixed(mah, 2);
+            pen.dec_row(1, pen.sb[1].view(), "Ah", ink);
         }
         break;
     case hm::BoxKind::Drop:
         if (card_.has_sag && card_.sag_bp > 0 && card_.sag_level_mv > 0) {
-            sb[1].put_fixed(static_cast<int32_t>(card_.sag_bp * 10u), 2);
-            dec_row(1, sb[1].view(), "%", kDim);
+            pen.sb[1].put_fixed(static_cast<int32_t>(card_.sag_bp * 10u), 2);
+            pen.dec_row(1, pen.sb[1].view(), "%", kDim);
         }
         break;
     case hm::BoxKind::Cable: {
         const pd::Emarker &em = fusb302::emarker();
-        if (em.valid) { StrBuf<12> sp; emarker_speed_pill(em, sp); sb[1].put(sp.view()); right(kLabelFont, 46, sb[1].view(), kDim); }
+        if (em.valid) { StrBuf<12> sp; emarker_speed_pill(em, sp); pen.sb[1].put(sp.view()); pen.right(kLabelFont, 46, pen.sb[1].view(), kDim); }
         break;
     }
     case hm::BoxKind::Cc:
     case hm::BoxKind::Dpdm: {
         const int32_t mv = card_.lines[box == hm::BoxKind::Cc ? 1 : 3];
-        if (mv >= 0 && m != hm::Mode::Stale && m != hm::Mode::NoMeter) { sb[1].put_fixed(mv, 2); dec_row(1, sb[1].view(), "V", live ? kInk : kDim); }
+        if (mv >= 0 && m != hm::Mode::Stale && m != hm::Mode::NoMeter) { pen.sb[1].put_fixed(mv, 2); pen.dec_row(1, pen.sb[1].view(), "V", live ? kInk : kDim); }
         break;
     }
     case hm::BoxKind::Battery: {
         const pd::ExtInfo &ext = fusb302::ext();
         const pd::IqStatus &iq = fusb302::interrogate_status();
         const pd::BatteryStatus &bst = ext.battery_status.valid ? ext.battery_status : iq.battery_status;
-        if (bst.capacity_known()) sb[1].put_u32(bst.present_dwh / 10u).put_char('.').put_u32(bst.present_dwh % 10u).put("Wh");
-        else if (bst.valid && bst.present) sb[1].put(bst.charging == 0 ? "chg" : bst.charging == 1 ? "dis" : bst.charging == 2 ? "idle" : "");
-        right(kLabelFont, 46, sb[1].view(), kDim);
+        if (bst.capacity_known()) pen.sb[1].put_u32(bst.present_dwh / 10u).put_char('.').put_u32(bst.present_dwh % 10u).put("Wh");
+        else if (bst.valid && bst.present) pen.sb[1].put(bst.charging == 0 ? "chg" : bst.charging == 1 ? "dis" : bst.charging == 2 ? "idle" : "");
+        pen.right(kLabelFont, 46, pen.sb[1].view(), kDim);
         break;
     }
     default: break;
     }
+}
+
+void HomePage::paint_box(int bi, const Frame &f) {
+    const hm::Mode m = f.mode;
+    const hm::BoxCycler &cy = ctx_.keep.boxes;
+    const hm::BoxKind box = cy.shown(bi);
+    const bool dot = cy.attn_dot(bi, f.now);
+    const int16_t x0 = hm::kBoxX0[bi], x1 = hm::kBoxX1[bi];
+    const int16_t cell_x1 = bi < 2 ? hm::kBoxVRuleX[bi] : x1;
+    const int16_t y0 = hm::kBoxY0, y1 = hm::kBoxY1;
+
+    // At most 9 items: the divider, the title, 3 per row (a value and its unit split in two, plus the unit), the attention dot.
+    hm::Item it[10];
+    StrBuf<20> sb[2];   // the rows' texts: the items view them while the cell paints
+    BoxPen pen{it, sb, 0, x0, y0, static_cast<int16_t>(x1 - kBoxPadR), static_cast<int16_t>(x0 + kBoxDecDx)};
+    const Zone zy[3] = {
+        {x0, y0, x1, static_cast<int16_t>(y0 + 18)},
+        {x0, static_cast<int16_t>(y0 + 19), x1, static_cast<int16_t>(y0 + 41)},
+        {x0, static_cast<int16_t>(y0 + 42), x1, y1},
+    };
+    int zone_start[4] = {};
+
+    if (bi < 2) hm::set_fill(it[pen.n++], hm::kBoxVRuleX[bi], y0, 1, static_cast<int16_t>(y1 - y0 + 1), kRule);
+
+    static constexpr const char *kBoxTitles[static_cast<unsigned>(hm::BoxKind::Count)] = {
+        "", "PD CHG/SNK", "ENERGY", "DROP", "E-MARKER", "CC1/2", "D+/D-", "BATT", "LOAD R", ""   // k2-plain: push_text measures size()
+    };
+    zone_start[0] = pen.n;
+    const unsigned bi_kind = static_cast<unsigned>(box);
+    if (bi_kind < static_cast<unsigned>(hm::BoxKind::Count) && kBoxTitles[bi_kind][0]) {
+        pen.text(kLabelFont, static_cast<int16_t>(x0 + kBoxPadL), static_cast<int16_t>(y0 + 4), kBoxTitles[bi_kind], kDim);
+    }
+    zone_start[1] = pen.n;
+    box_row1(box, pen, f);
+    zone_start[2] = pen.n;
+    box_row2(box, pen, f);
 
     // Attention: the kit running dot against the box's top-right corner, steady for kDwellMs.
-    if (dot) it[n++] = hm::fill(static_cast<int16_t>(x1 + 1 - kAttnDot),static_cast<int16_t>(y0 + 1), kAttnDot, kAttnDot, kFocus);
+    if (dot) hm::set_fill(it[pen.n++], static_cast<int16_t>(x1 + 1 - kAttnDot),static_cast<int16_t>(y0 + 1), kAttnDot, kAttnDot, kFocus);
 
     hm::Cell cell;
     cell.geom = {y0, y1, y0, y0};
     cell.x0 = x0;
     cell.x1 = cell_x1;
     cell.bg = kBg;
-    cell.items = std::span<const hm::Item>(it, static_cast<size_t>(n));
-    zone_start[3] = n;
+    cell.items = std::span<const hm::Item>(it, static_cast<size_t>(pen.n));
+    zone_start[3] = pen.n;
     uint32_t base = mix_u32(mix_u32(static_cast<uint32_t>(box)), static_cast<uint32_t>(m));
     base = mix_u32(mix_u32(base, dot ? 1u : 0u), ctx_.rotation & 3u);
     commit_zoned_cell(3 + bi, base, mix_init(), cell, zone_start, zy, 3,
@@ -1054,14 +1070,19 @@ void HomePage::paint_info(const Frame &f) {
     hm::Item it[13];   // the most: rule, window, kind badge (2), value, LIM chip (2), elapsed, link, diag fill, tag, value, role
     int n = 0;
     int zone_start[4];
-    auto add = [&](const hm::Item &item) {
-        if (item.kind == hm::ItemKind::Text && item.text.empty()) return;
-        it[n++] = item;
+    // Built into the slot, no Item temporary per call; an empty text adds nothing.
+    auto add_fill = [&](int16_t x, int16_t y, int16_t w, int16_t h, uint16_t col) { hm::set_fill(it[n++], x, y, w, h, col); };
+    auto add_text = [&](const Font &font, int16_t x, int16_t y, std::string_view s, uint16_t col) {
+        if (!s.empty()) hm::set_text(it[n++], font, x, y, s, col);
     };
-    add(hm::fill(0, hm::kRule3Y, hm::kW, 2, kRule));
+    auto add_badge = [&](const Font &font, int16_t bx, int16_t by, int16_t bw, int16_t bh, std::string_view s, uint16_t col) {
+        if (!s.empty()) hm::set_badge_text(it[n++], font, bx, by, bw, bh, s, col);
+    };
+    auto add_link = [&](int16_t x, int16_t y, uint8_t st, uint16_t col, uint16_t sand) { hm::set_link(it[n++], x, y, st, col, sand); };
+    add_fill(0, hm::kRule3Y, hm::kW, 2, kRule);
     zone_start[0] = n;
     // Regular font_16 window length at x=4, aligned with Diag below.
-    if (m != hm::Mode::NoMeter) add(hm::text(kSmall, hm::kInfoTagX, kRowTop[0], trend::label(window_), kDim));
+    if (m != hm::Mode::NoMeter) add_text(kSmall, hm::kInfoTagX, kRowTop[0], trend::label(window_), kDim);
     int16_t val_x = m == hm::Mode::NoMeter ? hm::kInfoTagX : hm::kInfoValX;
     if (pkind != kit::OfferKind::None) {   // grey on a stale screen
         const int16_t by = static_cast<int16_t>(kRowTop[0] + (kSmall.height - kit::kBadgeH) / 2);
@@ -1069,11 +1090,11 @@ void HomePage::paint_info(const Frame &f) {
         const int16_t bwp = kit::kind_badge_w(bw.size());
         // the badge and its gap never take more than the "TAG " text they replace (3..6 cells), so the value's room only grows
         static_assert(kit::kind_badge_w(3) + kit::kBadgeGap <= 4 * int(kSmallAdvPx) && kit::kind_badge_w(6) + kit::kBadgeGap <= 7 * int(kSmallAdvPx));
-        add(hm::fill(val_x, by, bwp, kit::kBadgeH, stale ? kInk2 : kit::kKindFill[static_cast<int>(pkind)]));
-        add(hm::badge_text(kLabelFont, val_x, by, bwp, kit::kBadgeH, bw, kOnChip));
+        add_fill(val_x, by, bwp, kit::kBadgeH, stale ? kInk2 : kit::kKindFill[static_cast<int>(pkind)]);
+        add_badge(kLabelFont, val_x, by, bwp, kit::kBadgeH, bw, kOnChip);
         val_x = static_cast<int16_t>(val_x + bwp + kit::kBadgeGap);
     }
-    add(hm::text(kSmall, val_x, kRowTop[0], pt.value.view(), vcol));
+    add_text(kSmall, val_x, kRowTop[0], pt.value.view(), vcol);
     const int pad = static_cast<int>(eln) < kElChars ? kElChars - static_cast<int>(eln) : 0;
     const int16_t el_x = static_cast<int16_t>(kElX + pad * kSmall.adv);
     int val_end = val_x + static_cast<int>(pt.value.view().size()) * static_cast<int>(kSmallAdvPx);
@@ -1082,21 +1103,21 @@ void HomePage::paint_info(const Frame &f) {
         const int16_t bw = static_cast<int16_t>(badge_text_bounds(kLabelFont, lim.view()).w + 8);
         const int16_t by = static_cast<int16_t>(kRowTop[0] + (kSmall.height - kit::kChipH) / 2);
         if (bx + bw <= el_x - 4) {
-            add(hm::fill(bx, by, bw, kit::kChipH, kCautionT));
-            add(hm::badge_text(kLabelFont, bx, by, bw, kit::kChipH, lim.view(), kCaution));
+            add_fill(bx, by, bw, kit::kChipH, kCautionT);
+            add_badge(kLabelFont, bx, by, bw, kit::kChipH, lim.view(), kCaution);
             val_end = bx + bw;
         }
     }
     zone_start[1] = n;
-    add(hm::text(kSmall, el_x, kRowTop[0], {el, eln}, kDim));
+    add_text(kSmall, el_x, kRowTop[0], {el, eln}, kDim);
     if (const pclink::State pcs = ctx_.ui->pc_link();
         pcs != pclink::State::None && !ctx_.ui->uses_opp_rail() && val_end <= kLinkX - 2)
-        add(hm::link(kLinkX, kRowTop[0], static_cast<uint8_t>(pcs), pcs == pclink::State::Power ? kDim : kText, kFocus));
+        add_link(kLinkX, kRowTop[0], static_cast<uint8_t>(pcs), pcs == pclink::State::Power ? kDim : kText, kFocus);
     zone_start[2] = n;
-    if (diag_fill != kBg) add(hm::fill(0, static_cast<int16_t>(kRowTop[1] - 1), hm::kW, static_cast<int16_t>(240 - kRowTop[1] + 1), diag_fill));
-    add(hm::text(kSmall, hm::kInfoTagX, kRowTop[1], row1_tag, diag_fill != kBg ? diag_ink : row1_tag_col));
-    add(hm::text(kSmall, row1_tag.empty() ? hm::kInfoTagX : hm::kInfoValX, kRowTop[1], row1_val, diag_fill != kBg ? diag_ink : row1_val_col));
-    add(hm::text(kLabelFont, kRoleX + 2, static_cast<int16_t>(kRowTop[1] + 3), role, diag_fill != kBg ? diag_ink : kFaint));
+    if (diag_fill != kBg) add_fill(0, static_cast<int16_t>(kRowTop[1] - 1), hm::kW, static_cast<int16_t>(240 - kRowTop[1] + 1), diag_fill);
+    add_text(kSmall, hm::kInfoTagX, kRowTop[1], row1_tag, diag_fill != kBg ? diag_ink : row1_tag_col);
+    add_text(kSmall, row1_tag.empty() ? hm::kInfoTagX : hm::kInfoValX, kRowTop[1], row1_val, diag_fill != kBg ? diag_ink : row1_val_col);
+    add_text(kLabelFont, kRoleX + 2, static_cast<int16_t>(kRowTop[1] + 3), role, diag_fill != kBg ? diag_ink : kFaint);
     zone_start[3] = n;
 
     hm::Cell cell;

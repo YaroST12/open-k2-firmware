@@ -892,6 +892,9 @@ private:
     // stack while the cell paints.
     [[gnu::noinline]] uint32_t qty_head(int slot, home::Qty q, const Frame &f, QtyHead &h, home::Item *it, int &n);
     [[gnu::noinline]] void paint_box(int cell, const Frame &f);    // 0 left, 1 middle, 2 right (3 x 74 px boxes)
+    struct BoxPen;   // a box's items and row texts (ui_home.cpp)
+    [[gnu::noinline]] void box_row1(home::BoxKind box, BoxPen &pen, const Frame &f);
+    [[gnu::noinline]] void box_row2(home::BoxKind box, BoxPen &pen, const Frame &f);
     [[gnu::noinline]] void paint_info(const Frame &f);      // the info block: one compositor cell, three repaint zones
     [[gnu::noinline]] bool paint_cell_sliced(int slot_id, uint32_t base_sig, const home::Cell &cell,
                                              int16_t x0, int16_t y0, int16_t x1, int16_t y1);

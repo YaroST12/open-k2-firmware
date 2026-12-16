@@ -55,6 +55,32 @@ constexpr Item arrow(int16_t x, int16_t y, uint8_t aux, uint16_t color, int16_t 
     i.kind = ItemKind::Arrow; i.x = x; i.y = y; i.aux = aux; i.color = color; i.w = size;
     return i;
 }
+// The same items built straight into their slot (the caller's `it[n++]`): `it[n++] = fill(...)` keeps one 28 B return temporary per call
+// site alive in the caller's frame (measured: 9 in HomePage::paint_qty, about 250 B of a 1000 B frame).
+[[gnu::noinline]] inline void set_fill(Item &i, int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) {
+    i = {};
+    i.kind = ItemKind::Fill; i.x = x; i.y = y; i.w = w; i.h = h; i.color = color;
+}
+[[gnu::noinline]] inline void set_text(Item &i, const Font &f, int16_t x, int16_t top, std::string_view s, uint16_t color) {
+    i = {};
+    i.kind = ItemKind::Text; i.x = x; i.y = top; i.font = &f; i.text = s; i.color = color;
+}
+[[gnu::noinline]] inline void set_badge_text(Item &i, const Font &f, int16_t bx, int16_t by, int16_t bw, int16_t bh, std::string_view s, uint16_t color) {
+    i = {};
+    i.kind = ItemKind::Text; i.x = bx; i.y = by; i.w = bw; i.h = bh; i.font = &f; i.text = s; i.color = color;
+}
+[[gnu::noinline]] inline void set_arrow(Item &i, int16_t x, int16_t y, uint8_t aux, uint16_t color, int16_t size = 0) {
+    i = {};
+    i.kind = ItemKind::Arrow; i.x = x; i.y = y; i.aux = aux; i.color = color; i.w = size;
+}
+[[gnu::noinline]] inline void set_warn(Item &i, int16_t x, int16_t y, uint16_t color, uint16_t ink) {
+    i = {};
+    i.kind = ItemKind::Warn; i.x = x; i.y = y; i.color = color; i.ink = ink;
+}
+[[gnu::noinline]] inline void set_link(Item &i, int16_t x, int16_t y, uint8_t state, uint16_t color, uint16_t sand) {
+    i = {};
+    i.kind = ItemKind::Link; i.x = x; i.y = y; i.aux = state; i.color = color; i.ink = sand;
+}
 constexpr int arrow_box(const Item &i) { return i.w > 0 ? i.w : kArrowBox; }
 constexpr Item warn(int16_t x, int16_t y, uint16_t color, uint16_t ink) {
     Item i;
