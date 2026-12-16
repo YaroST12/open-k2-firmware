@@ -200,6 +200,92 @@ class DecisionAuditTest(unittest.TestCase):
         self.assertAlmostEqual(by_name["result_rows"].delta_pct, 6.8)
         self.assertAlmostEqual(by_name["pd_codec"].delta_pct, -25.0)
 
+    def test_parse_ld_body_before_inside_end_is_not_cold(self):
+        ld_txt = "*(.text.selftest_body.00_early)\n__zw_match_inside_end = .;\n*(.text.selftest_body.01_late)\n__zw_match_end = .;\n*(.text.selftest_body.02_cold)\n"
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "zw_fill.ld"
+            p.write_text(ld_txt)
+            info = da.parse_selftest_fill_ld(p)
+        self.assertEqual(info["bodies_inside"], ["00_early"])
+        self.assertEqual(info["bodies_zw"], ["00_early", "01_late"])
+        self.assertEqual(info["bodies_cold"], ["02_cold"])
+
+    def test_room_ends_at_crossing_function_minus_margin(self):
+        import unittest.mock as um
+        ship = [
+            {"addr": 0x0803FF84, "size": 0x200, "kind": "T", "name": "k2::Ui::draw_slot()", "path": "src/ui/x.cpp", "line": 1},
+            {"addr": 0x08004434, "size": 0, "kind": "T", "name": "__hot_start", "path": "", "line": 0},
+        ]
+        inside_end = 0x0803FAE4
+        st = [{"addr": inside_end, "size": 0, "kind": "T", "name": "__zw_match_inside_end", "path": "", "line": 0},
+              {"addr": 0x08040010, "size": 600, "kind": "t", "name": "k2::selftest::(anonymous namespace)::check_pd_sink(Out&)", "path": "", "line": 0},
+              {"addr": 0x08040300, "size": 612, "kind": "t", "name": "k2::selftest::(anonymous namespace)::check_ufcs_codec(Out&)", "path": "", "line": 0}]
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "open_k2.elf").write_bytes(b"")
+            (d / "zw_fill.ld").write_text("__zw_match_inside_end = .;\n__zw_match_end = .;\n*(.text.selftest_body.01_pd_sink)\n*(.text.selftest_body.03_ufcs_codec)\n")
+            with um.patch.object(da, "run_host_elf_tools", return_value=({}, st, {})):
+                lay = da.collect_selftest_layout(d, {}, ship)
+        self.assertEqual(lay["room_slack_bytes"], 0x0803FF84 - inside_end - 16)
+        self.assertEqual(lay["room_slack_bytes"], 1168)
+        self.assertEqual(lay["bodies_cold_need_bytes"], 1212)
+        self.assertEqual(lay["room_miss_bytes"], 44)
+
+    def test_describe_build_dir_flags_foreign_version(self):
+        import unittest.mock as um
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "wt"
+            (root / "build").mkdir(parents=True)
+            other = Path(td) / "main" / "build"
+            other.mkdir(parents=True)
+            class R:  # noqa: D401
+                stdout = "2f4e6a71\n"
+            with um.patch.object(da.subprocess, "run", return_value=R()), \
+                 um.patch("perf_gate.image_version", return_value="1.0.0-435-26b245ac"):
+                info = da.describe_build_dir(other, root)
+                note = "\n".join(da.format_build_note("shipping", info))
+                info_ok = da.describe_build_dir(root / "build", root)
+            self.assertFalse(info["matches_head"])
+            self.assertTrue(info["outside_tree"])
+            self.assertIn("WARNING", note)
+            self.assertIn("1.0.0-435-26b245ac", note)
+            self.assertFalse(info_ok["outside_tree"])
+            with um.patch.object(da.subprocess, "run", return_value=R()), \
+                 um.patch("perf_gate.image_version", return_value="1.0.0-435-2f4e6a71"):
+                self.assertTrue(da.describe_build_dir(root / "build", root)["matches_head"])
+
+    def test_zw_occupant_placed_by_and_payload(self):
+        zw = [{"kind": "P", "heat": 50.0, "bytes": 900, "mangled": "_ZN2k25listedEv"}]
+        mangled_elf = {"_ZN2k25listedEv": (0x08010000, 900)}
+        syms = [
+            {"addr": 0x08010000, "size": 900, "kind": "t", "name": "k2::listed()", "path": "src/a.cpp", "line": 1},
+            {"addr": 0x08011000, "size": 900, "kind": "t", "name": "k2::catchall()", "path": "src/b.cpp", "line": 1},
+        ]
+        occ = {o.name: o for o in da.collect_zw_occupants(zw, mangled_elf, syms)}
+        self.assertIn("zw_hot.txt P line", occ["k2::listed()"].placed_by)
+        self.assertIn("moves nothing", occ["k2::listed()"].placed_by)
+        self.assertIn("K2_HOT catch-all", occ["k2::catchall()"].placed_by)
+        pl = da.build_zw_payload(occ["k2::listed()"], da.ROOT, window_start=0x08004434)
+        self.assertIn("Placed by: zw_hot.txt P line", pl)
+        self.assertIn("0x08004434..0x08040000", pl)
+        self.assertNotIn("0x08004404", pl)
+        q = da.ZW_EVICT_QUESTIONS["safe_to_drop_k2_hot_or_pin"]["instructions"]
+        self.assertIn("moves nothing", q)
+
+    def test_parse_perf_log_failed_lines_and_table(self):
+        log = (
+            "  pd_sink       33021 cyc (baseline    23357, +9664, +41.4 %, tol 50, deadline) 3/3  SLOWER\n"
+            "  systick         100 cyc (baseline      100, +0, +0.0 %, tol 5, other) 1/1\n"
+            "PERF FAILED: pd_sink: slower than the baseline: 33021 cyc vs 23357 (+9664, +41.4 %, tolerance 50, deadline)\n"
+            "PERF FAILED: ufcs_codec: slower than the baseline: 2000 cyc vs 1000 (+1000, +100.0 %, tolerance 50, other)\n"
+            "result_rows: zw 3/3 -> 2/3, a function slipped out of the zero-wait flash window\n"
+        )
+        cases = {c.check_name: c for c in da.parse_perf_log(log, {}, [])}
+        self.assertAlmostEqual(cases["pd_sink"].delta_pct, 41.4)
+        self.assertAlmostEqual(cases["ufcs_codec"].delta_pct, 100.0)
+        self.assertIn("result_rows", cases)
+        self.assertNotIn("systick", cases)
+
 
 if __name__ == "__main__":
     unittest.main()
