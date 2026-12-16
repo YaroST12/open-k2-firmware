@@ -5156,7 +5156,13 @@ static void test_charger_slice_follows_a_vbus_cut_hold() {
     settle(ui, t);
     CHECK(sec_hash(0) != plain);
     CHECK(slice_line_ink(0, 0) > 0);
-    CHECK(slice_line_ink(0, 1) > 0);                            // "Free other port, replug"
+    CHECK(slice_line_ink(0, 1) > 0);                            // "Rd held on CC1"
+    const uint32_t cc1 = sec_hash(0);
+    g_stub.trial_cut = 2;                                       // the line digit follows the held line
+    t = run_ticks(ui, t, 10);
+    settle(ui, t);
+    CHECK(sec_hash(0) != cc1);
+    CHECK(sec_hash(0) != plain);
     g_stub.trial_cut = 0;
     t = run_ticks(ui, t, 10);
     settle(ui, t);
