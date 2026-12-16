@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
 """Host tests for tools/decision_audit.py."""
-import json
 import sys
 import tempfile
 import unittest
@@ -31,7 +30,7 @@ class DecisionAuditTest(unittest.TestCase):
 
     def test_extract_function_slice_respects_strings_and_braces(self):
         src = (
-            "// header\n"
+            "void prev_fn() { return; }\n"
             "void demo() {\n"
             '    const char* s = "not a } brace";\n'
             "    if (s[0]) {\n"
@@ -43,7 +42,7 @@ class DecisionAuditTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "demo.cpp"
             p.write_text(src)
-            sl = da.extract_function_slice(p, start_line=2, max_lines=50, context_before=1)
+            sl = da.extract_function_slice(p, start_line=3, max_lines=50, context_before=1)
         self.assertIn("void demo()", sl)
         self.assertIn('const char* s = "not a } brace";', sl)
         self.assertNotIn("next_fn", sl)
@@ -61,17 +60,63 @@ class DecisionAuditTest(unittest.TestCase):
         self.assertFalse(merged[1].on_main_chain)
         self.assertEqual(merged[0].inlined_from, [("src/pd/helper.cpp", 800)])
 
-    def test_parse_decision_response_and_rank(self):
+    def test_parse_readelf_sections_and_ram_classification(self):
+        re_txt = (
+            "  [ 5] .text             PROGBITS        08004404 004404 0c0000 00  AX  0   0  4\n"
+            "  [ 8] .data             PROGBITS        20000000 0d0000 0003c8 00 WAX  0   0  8\n"
+            "  [10] .mode_sniff       NOBITS          200003c8 0d03c8 004000 00  WA  0   0  4\n"
+            "  [12] .bss              NOBITS          200043c8 0d03c8 00e6ec 00  WA  0   0  8\n"
+            "  [13] .noinit           NOBITS          20012ab8 0d03c8 002a58 00  WA  0   0  8\n"
+        )
+        secs = da.parse_readelf_sections(re_txt)
+        self.assertEqual(secs[".bss"], (0x200043C8, 0x00E6EC))
+        nm_txt = (
+            "20000228 000000ac t k2::flash::ram_program()\t/workspace/src/drivers/flash.cpp:35\n"
+            "200003c8 00004000 b k2::dpsniff::g_buf\n"
+            "20005570 00005ed8 b k2::g_ui\n"
+            "20012c98 00002878 b k2::pdtrace::g_nv\n"
+            "08050000 00001000 r k2::kBigTable\t/workspace/src/pd/table.cpp:12\n"
+        )
+        syms = da.parse_llvm_nm(nm_txt)
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "src/pd").mkdir(parents=True)
+            (root / "src/pd/table.cpp").write_text("\n" * 15 + "const int kBigTable[256] = {};\n")
+            ram = da.collect_ram_targets(secs, syms, root=root)
+        by_name = {r.name: r for r in ram}
+        self.assertNotIn("k2::flash::ram_program()", by_name)
+        self.assertEqual(by_name["k2::dpsniff::g_buf"].section, "OVERLAY")
+        self.assertEqual(by_name["k2::g_ui"].section, ".bss")
+        self.assertTrue(by_name["k2::g_ui"].exceeds_4kb)
+        self.assertEqual(by_name["k2::pdtrace::g_nv"].section, ".noinit")
+        self.assertEqual(by_name["k2::kBigTable"].section, ".rodata")
+
+    def test_collect_perf_targets_flags_zw_spill(self):
+        with tempfile.TemporaryDirectory() as td:
+            zw = Path(td) / "zw_hot.txt"
+            zw.write_text("P 100.0 500 _ZN2k23fooEv\nH 400.0 1200 _ZN2k23barEv\n")
+            entries = da.parse_zw_hot(zw)
+        mangled_elf = {"_ZN2k23fooEv": (0x08005000, 500), "_ZN2k23barEv": (0x08040200, 1200)}
+        syms = [
+            {"addr": 0x08005000, "size": 500, "kind": "T", "name": "k2::foo()", "path": "src/pd/foo.cpp", "line": 10},
+            {"addr": 0x08040200, "size": 1200, "kind": "T", "name": "k2::bar()", "path": "src/ui/bar.cpp", "line": 20},
+        ]
+        perf = da.collect_perf_targets(entries, mangled_elf, syms)
+        self.assertEqual(perf[0].name, "k2::bar()")
+        self.assertTrue(perf[0].spilled_zw)
+        self.assertFalse(perf[1].spilled_zw)
+
+    def test_parse_decision_response_and_rankings(self):
         sample = {
             "answers": {
                 "duplicated_branches": {"noul": 0.88, "confidence": 0.91},
-                "primary_driver": {
-                    "choice": "duplicated_branches_or_dispatch",
-                    "confidence": 0.85,
-                    "probabilities": {"duplicated_branches_or_dispatch": 0.85},
-                },
-                "flash_roi": {"score": 2.4, "confidence": 0.80, "probabilities": [0.05, 0.1, 0.35, 0.5]},
+                "primary_driver": {"choice": "duplicated_branches_or_dispatch", "confidence": 0.85, "probabilities": {}},
+                "flash_roi": {"score": 2.4, "confidence": 0.80, "probabilities": []},
                 "stack_ram_roi": {"score": 1.2, "confidence": 0.70, "probabilities": []},
+                "ram_savings_roi": {"score": 2.6, "confidence": 0.88, "probabilities": []},
+                "flash_rodata_roi": {"score": 0.5, "confidence": 0.60, "probabilities": []},
+                "perf_cycles_roi": {"score": 2.1, "confidence": 0.85, "probabilities": []},
+                "zw_window_relief_roi": {"score": 1.8, "confidence": 0.82, "probabilities": []},
                 "refactor_safety": {"score": 1.8, "confidence": 0.90, "probabilities": []},
             },
             "usage": {"totalInputTokens": 1200, "totalOutputTokens": 0},
@@ -79,36 +124,16 @@ class DecisionAuditTest(unittest.TestCase):
         parsed = da.parse_decision_response(sample)
         self.assertEqual(parsed["input_tokens"], 1200)
         self.assertEqual(parsed["output_tokens"], 0)
-        self.assertAlmostEqual(parsed["answers"]["flash_roi"]["value"], 2.4)
-
-        ranked = da.rank_findings(
-            [
-                {
-                    "name": "k2::Small()",
-                    "source_path": "src/ui/s.cpp",
-                    "line": 1,
-                    "flash_bytes": 900,
-                    "stack_bytes": 32,
-                    "on_main_chain": False,
-                    "on_isr_chain": False,
-                    "decision": {"answers": {"flash_roi": {"value": 0.5}, "stack_ram_roi": {"value": 0.2}, "refactor_safety": {"value": 1.0}}},
-                },
-                {
-                    "name": "k2::Big()",
-                    "source_path": "src/ui/b.cpp",
-                    "line": 2,
-                    "flash_bytes": 5000,
-                    "stack_bytes": 200,
-                    "on_main_chain": True,
-                    "on_isr_chain": False,
-                    "decision": parsed,
-                },
-            ]
-        )
-        self.assertEqual(ranked[0]["name"], "k2::Big()")
-        md = da.format_markdown_report(ranked, "gemini-decision-2")
-        self.assertIn("duplicated_branches=0.88", md)
-        self.assertIn("k2::Big()", md)
+        ranked_ram = da.rank_ram_findings([
+            {"name": "a", "section": ".rodata", "size_bytes": 1024, "decision": parsed},
+            {"name": "b", "section": ".bss", "size_bytes": 4096, "decision": parsed},
+        ])
+        self.assertEqual(ranked_ram[0]["name"], "b")
+        ranked_perf = da.rank_perf_findings([
+            {"name": "p1", "heat": 100.0, "spilled_zw": False, "decision": parsed},
+            {"name": "p2", "heat": 400.0, "spilled_zw": True, "decision": parsed},
+        ])
+        self.assertEqual(ranked_perf[0]["name"], "p2")
 
 
 if __name__ == "__main__":
