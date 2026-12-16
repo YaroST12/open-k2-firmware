@@ -5338,10 +5338,11 @@ void sp_step(SharedPort& s, unsigned ms) {
     }
 }
 
-void test_a_vbus_cut_with_the_rp_kept_holds_the_rd_on_its_line() {
+static void sp_hold_check(bool idle_wake) {
     DirectPlug d;
     d.wake_line = 0;
     dp_world(d);
+    fusb302::set_idle_wake(idle_wake);
     CHECK_EQ(fusb302::rd_for_run(true), true);
     SharedPort s;
     for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) sp_step(s, 20);
@@ -5355,9 +5356,14 @@ void test_a_vbus_cut_with_the_rp_kept_holds_the_rd_on_its_line() {
     CHECK_EQ(usb_has("VBUS went off with the Rp still on"), true);
     CHECK_EQ(int(fusb302::line_trial().cut), int(s.line));   // the held line, for the UI and `pd status`
     CHECK_EQ(fusb302::line_trial().live, false);
+    CHECK_EQ(usb_has("dark attach"), false);                 // the idle wake never takes a held line (kDarkAttachMs is 3 s)
+    fusb302::set_idle_wake(false);
     dp_end();
     CHECK_EQ(int(fusb302::line_trial().cut), 0);
 }
+void test_a_vbus_cut_with_the_rp_kept_holds_the_rd_on_its_line() { sp_hold_check(false); }
+// The Wake sleeping port setting on: its dark-attach release must not take the held line either.
+void test_a_vbus_cut_hold_survives_the_idle_wake_setting() { sp_hold_check(true); }
 
 // The proof is the cut line only: a no-Rp detach (the charger left) re-attaches with the whole line schedule.
 void test_the_cut_hold_needs_the_rp_kept_and_no_pd() {
@@ -8299,6 +8305,7 @@ int main() {
     test_direct_plug_slow_waker_is_found_in_the_longer_pass();
     test_direct_plug_that_never_wakes_stays_on_the_last_line_after_the_schedule();
     test_a_vbus_cut_with_the_rp_kept_holds_the_rd_on_its_line();
+    test_a_vbus_cut_hold_survives_the_idle_wake_setting();
     test_the_cut_hold_needs_the_rp_kept_and_no_pd();
     test_a_one_line_cable_keeps_the_old_behaviour_and_never_moves_for_the_fallback();
     test_vbus_up_on_the_first_line_never_moves();

@@ -1323,7 +1323,8 @@ K2_HOT void poll() {
         const std::uint32_t now_ms = systick::millis();
         const bool rx_after_attach = std::int32_t(g_st.last_rx_ms - g_st.attach_ms) > 0 && std::int32_t(now_ms - g_st.last_rx_ms) >= 0;
         const std::uint32_t quiet_since = rx_after_attach ? g_st.last_rx_ms : g_st.attach_ms;
-        if (idle_owner_free() && g_st.idle_wake.dark_attach(systick::millis(), quiet_since, g_st.vbus_mv.get(), g_st.pd_traffic)) {
+        if (idle_owner_free() && g_st.cut.held() == 0 &&   // a line held after a VBUS cut is proven, not a sleeping port
+            g_st.idle_wake.dark_attach(systick::millis(), quiet_since, g_st.vbus_mv.get(), g_st.pd_traffic)) {
             K2LOG("[FUSB302] Detach: dark attach (VBUS %d mV, no PD for %u ms): the idle wake takes the line (cc=%d mV)\n",
                   int(g_st.vbus_mv.get()), unsigned(systick::millis() - quiet_since), int(g_st.cc_sink_mv.get()));
             detach_reset(status0);
