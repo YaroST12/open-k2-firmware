@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""Full-spectrum firmware auditor (Flash, Stack, RAM/Static, Performance) via Gemini Decision 2.
+"""Full-spectrum firmware auditor (Flash, Stack, RAM/Static, Performance, ZW Layout) via Gemini Decision 2.
 
 Combines deterministic ELF/build telemetry (``readelf``, ``llvm-nm``, ``size_report.py``
-TSVs, ``stack_depth.py`` call graphs, ``zw_hot.txt``, ``perf_baseline.json``) with source
-slice extraction and evaluates domain-specific ``noul`` / ``choice`` / ``score`` rubrics
-through ``gemini-decision-2`` (Decisions API) to produce a complete optimization report.
+TSVs, ``stack_depth.py`` call graphs, ``zw_hot.txt``, ``perf_baseline.json``, and
+``build-selftest/zw_fill.ld``) with source/diff slices and evaluates domain-specific
+``noul`` / ``choice`` / ``score`` rubrics through ``gemini-decision-2`` (Decisions API).
 
 Usage:
     python3 tools/decision_audit.py --dry-run
-    GEMINI_API_KEY=... python3 tools/decision_audit.py
-    GEMINI_API_KEY=... python3 tools/decision_audit.py --domains flash,ram,perf --top 20 --ram-top 15 --perf-top 15
+    GEMINI_API_KEY=... python3 tools/decision_audit.py --domains flash,ram,perf,zw
+    GEMINI_API_KEY=... python3 tools/decision_audit.py --diff HEAD~1 --fail-on-risk 2.0
+    GEMINI_API_KEY=... python3 tools/decision_audit.py --perf-log perf.txt
 """
 from __future__ import annotations
 
@@ -321,6 +322,211 @@ PERF_QUESTIONS: dict[str, dict[str, Any]] = {
     },
 }
 
+ZW_EVICT_QUESTIONS: dict[str, dict[str, Any]] = {
+    "is_cold_setup_error_or_ui_log": {
+        "type": "noul",
+        "instructions": (
+            "Does this function currently sitting in <0x08040000 zero-wait flash primarily handle "
+            "cold setup, rare error recovery, remote command formatting, or slow UI rendering rather than per-tick/ISR/PD deadlines?"
+        ),
+    },
+    "zero_or_low_deadline_criticality": {
+        "type": "noul",
+        "instructions": (
+            "Is this function free of tight hardware/protocol deadlines (<25 ms PD reply, bit-bang edge timing, Tier-0 ISR) "
+            "so running from wait-state flash or moving cold helpers out would be harmless?"
+        ),
+    },
+    "inlines_cold_callees": {
+        "type": "noul",
+        "instructions": (
+            "Is zero-wait flash occupancy inflated here by LTO-inlined callees or non-essential branches "
+            "that should be marked [[gnu::noinline]] / stripped of K2_HOT?"
+        ),
+    },
+    "safe_to_drop_k2_hot_or_pin": {
+        "type": "noul",
+        "instructions": (
+            "Can K2_HOT or zero-wait pinning/listing be safely removed from this function (or split off) "
+            "to reclaim zero-wait slack for selftest/hot routines?"
+        ),
+    },
+    "primary_zw_bloat_cause": {
+        "type": "choice",
+        "instructions": "Why is this large function consuming scarce zero-wait flash (<0x08040000)?",
+        "criteria": {
+            "cold_recovery_or_error_path": "Cold recovery, error formatting, logging, or rare edge branches kept hot.",
+            "ui_or_remote_in_zw": "Cold UI layout/page paint or remote protocol handler pulled into zero-wait fill.",
+            "unsplit_init_or_setup": "Once-per-run init, planning, or teardown fused into a hot poll/tick function.",
+            "justified_isr_or_wire_deadline": "Timing-critical PD wire/ISR/bit-bang code that genuinely needs zero-wait.",
+            "tiny_or_already_lean": "Already compact hot leaf with minimal recoverable bytes.",
+        },
+    },
+    "zw_eviction_roi": {
+        "type": "score",
+        "instructions": "Rate zero-wait bytes (<0x08040000) recoverable by evicting or cold-splitting this function.",
+        "criteria": [
+            "0: Minimal (<128 B) or must stay wholly zero-wait",
+            "1: Small (128-512 B)",
+            "2: Moderate (512-1536 B)",
+            "3: High (>1536 B reclaimed for zero-wait room / spilled K2_HOT & selftest bodies)",
+        ],
+    },
+    "refactor_safety": {
+        "type": "score",
+        "instructions": "Rate safety of dropping K2_HOT / evicting cold branches from zero-wait flash here.",
+        "criteria": [
+            "0: High risk (ISR closure, I2C/dpdm bit-bang, or <25ms PD wire deadline)",
+            "1: Medium risk (hot poll loop needing a careful noinline split)",
+            "2: Low risk (cold setup/remote/planning/UI code safe to run with wait states)",
+        ],
+    },
+}
+
+DIFF_ZW_QUESTIONS: dict[str, dict[str, Any]] = {
+    "grows_zw_footprint": {
+        "type": "noul",
+        "instructions": (
+            "Does this diff likely increase instruction bytes inside K2_HOT functions, zw_hot.txt entries, "
+            "or selftest deadline closures (shrinking zero-wait room slack)?"
+        ),
+    },
+    "adds_cold_branch_in_hot_path": {
+        "type": "noul",
+        "instructions": (
+            "Does this diff add K2LOG formatting, string manipulation, UI/error setup, or rare recovery logic "
+            "inline inside a hot or K2_HOT routine instead of a cold [[gnu::noinline]] helper?"
+        ),
+    },
+    "adds_inlined_helpers_or_templates": {
+        "type": "noul",
+        "instructions": (
+            "Does this diff add lambdas, header helpers, or std:: algorithms inside a hot function "
+            "that LTO will clone or inline into <0x08040000?"
+        ),
+    },
+    "touches_selftest_closure": {
+        "type": "noul",
+        "instructions": (
+            "Does this diff alter code/tables reached by selftest deadline or hot checks "
+            "(pd_sink, pd_codec, ufcs_codec, result_rows, tu_fifo, systick)?"
+        ),
+    },
+    "diff_zw_verdict": {
+        "type": "choice",
+        "instructions": "What is the zero-wait layout risk verdict for this diff?",
+        "criteria": {
+            "safe_or_shrinks_zw": "Neutral or shrinks zero-wait footprint without touching hot boundaries.",
+            "minor_zw_growth_split_advised": "Adds modest code to a hot file; splitting cold parts with noinline is advised.",
+            "high_spill_risk_split_required": "Likely shrinks zero-wait room enough to flip selftest bodies or spill K2_HOT siblings.",
+        },
+    },
+    "zw_crowding_risk": {
+        "type": "score",
+        "instructions": "Rate risk that this change triggers zero-wait spillover or a selftest layout flip.",
+        "criteria": [
+            "0: Negligible (cold code only or shrinks ZW)",
+            "1: Low (<128 B hot risk)",
+            "2: Moderate (128-512 B hot growth or touches hot closure)",
+            "3: High (>512 B hot bloat, K2_HOT added to cold code, or touches pinned PD/UFCS hot path)",
+        ],
+    },
+    "refactor_safety": {
+        "type": "score",
+        "instructions": "Rate how safe it is to wrap/split the new additions into cold [[gnu::noinline]] helpers.",
+        "criteria": [
+            "0: Risky (must stay inline on wire deadline / ISR)",
+            "1: Moderate",
+            "2: Safe (cold helper/branch can be outlined immediately)",
+        ],
+    },
+}
+
+PERF_TRIAGE_QUESTIONS: dict[str, dict[str, Any]] = {
+    "likely_layout_artifact": {
+        "type": "noul",
+        "instructions": (
+            "Given the selftest layout state (BODY ZW vs cold placement, room slack, and git diff summary), "
+            "is this check's cycle delta primarily a flash placement / zero-wait boundary artifact?"
+        ),
+    },
+    "likely_body_slot_swap": {
+        "type": "noul",
+        "instructions": (
+            "Did this check swap its K2_ST_BODY harness between zero-wait room and wait-state flash "
+            "(or vice versa) with another check?"
+        ),
+    },
+    "likely_true_code_regression": {
+        "type": "noul",
+        "instructions": (
+            "Does the diff or un-changed layout indicate a real algorithmic/code slowdown inside the measured function "
+            "(rather than a body slot flip or flash alignment noise)?"
+        ),
+    },
+    "safe_to_retake_baseline": {
+        "type": "noul",
+        "instructions": (
+            "If this check got noticeably faster cleanly (or reflects settled layout), "
+            "should the perf baseline be re-taken for it?"
+        ),
+    },
+    "triage_action": {
+        "type": "choice",
+        "instructions": "Recommended engineering response for this perf-check delta:",
+        "criteria": {
+            "ignore_body_layout_flip": "Artifact of greedy K2_ST_BODY room packing; fix zw_place.py placement or reclaim room.",
+            "retake_baseline_only": "Genuine improvement or settled placement; re-take baseline.",
+            "reclaim_zw_room_via_eviction": "Hot code/closure got squeezed out of zero-wait; evict cold bloat from <0x08040000.",
+            "investigate_code_regression": "Real regression in measured code; inspect objdump/source diff.",
+        },
+    },
+    "urgency": {
+        "type": "score",
+        "instructions": "Rate engineering urgency to act on this perf check result.",
+        "criteria": [
+            "0: Informational / within noise / safe retake",
+            "1: Low (layout cliff artifact without shipping impact)",
+            "2: Moderate (shipping hot check slowed or small ZW margin lost)",
+            "3: High (deadline code regressed or spilled to wait-state flash)",
+        ],
+    },
+}
+
+
+@dataclasses.dataclass
+class ZwOccupant:
+    name: str
+    elf_bytes: int
+    elf_addr: int
+    zw_kind: str
+    heat: float
+    source_path: str
+    line: int
+    inlined_from: list[tuple[str, int]] = dataclasses.field(default_factory=list)
+    score: float = 0.0
+    snippet: str = ""
+
+
+@dataclasses.dataclass
+class DiffTarget:
+    path: str
+    is_hot_file: bool
+    hot_syms_in_file: int
+    bytes_in_zw: int
+    hunks_text: str
+    score: float = 0.0
+
+
+@dataclasses.dataclass
+class PerfRegressionCase:
+    check_name: str
+    delta_pct: float
+    cycles_note: str
+    body_status: str
+    in_hot_diff: bool
+    layout_context: str
+
 
 @dataclasses.dataclass
 class Hotspot:
@@ -510,10 +716,30 @@ def parse_zw_hot(zw_path: Path) -> list[dict[str, Any]]:
     return out
 
 
-def collect_stack_info(build_dir: str = "build", root: Path = ROOT) -> dict[str, Any]:
+def resolve_build_dir(build_arg: str, root: Path = ROOT) -> Path:
+    """Resolve build directory relative to CWD, repo root, or git common repo (for worktrees)."""
+    p = Path(build_arg)
+    if p.is_absolute():
+        return p
+    if (Path.cwd() / p).exists():
+        return (Path.cwd() / p).resolve()
+    if (root / p).exists():
+        return (root / p).resolve()
+    r = subprocess.run(["git", "rev-parse", "--git-common-dir"], cwd=root, capture_output=True, text=True)
+    if r.returncode == 0 and r.stdout.strip():
+        common = Path(r.stdout.strip())
+        if not common.is_absolute():
+            common = (root / common).resolve()
+        cand = common.parent / p
+        if cand.exists():
+            return cand
+    return root / p
+
+
+def collect_stack_info(build_dir: Path, root: Path = ROOT) -> dict[str, Any]:
     """Collect stack budget, frame sizes, worst chains, and unresolved/dynamic warnings."""
-    cg_dir = root / build_dir / "cg"
-    files = stack_depth.ci_files([str(cg_dir)], str(root / build_dir))
+    cg_dir = build_dir / "cg"
+    files = stack_depth.ci_files([str(cg_dir)], str(build_dir))
     if not files:
         return {"frames": {}, "main_chain": set(), "isr_chain": set(), "main_bytes": 0, "isr_nested": 0, "top_frames": []}
     g = stack_depth.Graph(*stack_depth.load_text(p.read_text(errors="replace") for p in files), resolve=True)
@@ -658,11 +884,134 @@ def collect_system_telemetry(
             "zw_entries": len(zw_entries),
             "zw_kept_heat": round(zw_kept_heat, 1),
             "zw_spill_heat": round(zw_spill_heat, 1),
+            "zw_spill_count": len(zw_spills),
             "zw_spills": zw_spills[:20],
             "baseline": perf_info,
         },
         "alerts": alerts,
     }
+
+
+ST_BODY_LD_RE = re.compile(r"\*\(\.text\.selftest_body\.([^)\s]+)\)")
+ST_CHECK_RE = re.compile(r"::check_([A-Za-z0-9_]+)\(.*Out&\)$")
+
+
+def parse_selftest_fill_ld(ld_path: Path) -> dict[str, Any]:
+    """Parse build-selftest/zw_fill.ld for BODY placement (ZW vs cold) and copies count."""
+    if not ld_path.is_file():
+        return {}
+    bodies_zw: list[str] = []
+    bodies_cold: list[str] = []
+    copies_zw = 0
+    stage = "inside"
+    for raw in ld_path.read_text(errors="replace").splitlines():
+        ln = raw.strip()
+        if not ln or ln.startswith("/*"):
+            continue
+        if "__zw_match_inside_end" in ln:
+            stage = "room"
+            continue
+        if "__zw_match_end" in ln:
+            stage = "cold"
+            continue
+        if "__st_pin_start" in ln or "__st_pin_end" in ln:
+            continue
+        m = ST_BODY_LD_RE.search(ln)
+        if m:
+            if stage == "room":
+                bodies_zw.append(m.group(1))
+            else:
+                bodies_cold.append(m.group(1))
+        elif stage == "room" and ln.startswith("*("):
+            copies_zw += 1
+    return {"bodies_zw": bodies_zw, "bodies_cold": bodies_cold, "copies_zw": copies_zw}
+
+
+def collect_selftest_layout(
+    selftest_dir: Path,
+    ship_secs: dict[str, tuple[int, int]],
+    ship_syms: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Inspect build-selftest ELF/ld and shipping crossing function for spillover diagnostics."""
+    ship_bounds = {s["name"]: s["addr"] for s in ship_syms if s["name"] in ("__hot_start", "__hot_end", "__hot_fill_start", "__hot_fill_end")}
+    zw_occ = [s for s in ship_syms if FLASH_BASE <= s["addr"] < ZW_LIMIT and s["kind"] in "TtWw" and s["size"] > 0]
+    across = next(
+        ({"name": CLONE_RE.sub("", s["name"]), "addr": s["addr"], "size": s["size"]}
+         for s in ship_syms if s["kind"] in "TtWw" and s["addr"] < ZW_LIMIT < s["addr"] + s["size"]),
+        None,
+    )
+    out: dict[str, Any] = {
+        "ship_hot_block_bytes": max(0, ship_bounds.get("__hot_end", 0) - ship_bounds.get("__hot_start", 0)),
+        "ship_zw_occupant_count": len(zw_occ),
+        "ship_across": across,
+        "ship_zw_top_names": [CLONE_RE.sub("", s["name"]) for s in sorted(zw_occ, key=lambda x: -x["size"])[:20]],
+    }
+
+    st_elf = selftest_dir / "open_k2.elf"
+    fill_ld = selftest_dir / "zw_fill.ld"
+    ld_info = parse_selftest_fill_ld(fill_ld)
+    if not st_elf.is_file():
+        if ld_info:
+            out.update(ld_info)
+        return out
+
+    _, st_syms, _ = run_host_elf_tools(st_elf)
+    bounds = {s["name"]: s["addr"] for s in st_syms if s["name"] in (
+        "__hot_start", "__hot_end", "__hot_fill_start", "__zw_match_inside_end", "__zw_match_end", "__st_pin_start", "__st_pin_end"
+    )}
+    inside_end = bounds.get("__zw_match_inside_end", 0)
+    match_end = bounds.get("__zw_match_end", 0)
+    room_slack = max(0, ZW_LIMIT - inside_end) if inside_end else 0
+    unused_slack = max(0, ZW_LIMIT - match_end) if match_end else 0
+
+    check_bodies: dict[str, dict[str, Any]] = {}
+    for s in st_syms:
+        m = ST_CHECK_RE.search(s["name"])
+        if m and FLASH_BASE <= s["addr"] < FLASH_END and s["size"] > 0:
+            cname = m.group(1)
+            check_bodies[cname] = {
+                "addr": s["addr"],
+                "size": s["size"],
+                "in_zw": (s["addr"] + s["size"]) <= ZW_LIMIT,
+            }
+
+    out.update({
+        **ld_info,
+        "room_slack_bytes": room_slack,
+        "unused_slack_bytes": unused_slack,
+        "st_pin_start": bounds.get("__st_pin_start", 0),
+        "st_pin_end": bounds.get("__st_pin_end", 0),
+        "check_bodies": check_bodies,
+    })
+    return out
+
+
+def diff_layouts(prev: dict[str, Any], cur: dict[str, Any]) -> list[str]:
+    """Detect zero-wait flips, slack shrinkage, and pin-alignment shifts between snapshots."""
+    if not prev or not cur:
+        return []
+    alerts: list[str] = []
+    prev_zw = set(prev.get("bodies_zw", []))
+    prev_cold = set(prev.get("bodies_cold", []))
+    cur_zw = set(cur.get("bodies_zw", []))
+    cur_cold = set(cur.get("bodies_cold", []))
+    for b in sorted(prev_zw & cur_cold):
+        alerts.append(f"LAYOUT BODY FLIP (REGRESSION RISK): `{b}` moved ZW -> cold wait-state flash")
+    for b in sorted(prev_cold & cur_zw):
+        alerts.append(f"LAYOUT BODY FLIP: `{b}` moved cold -> ZW flash")
+
+    p_room, c_room = prev.get("room_slack_bytes"), cur.get("room_slack_bytes")
+    if isinstance(p_room, int) and isinstance(c_room, int) and p_room != c_room:
+        alerts.append(f"SELFTEST ROOM SLACK DELTA: {p_room} B -> {c_room} B ({c_room - p_room:+d} B)")
+
+    p_pin, c_pin = prev.get("st_pin_start"), cur.get("st_pin_start")
+    if p_pin and c_pin and p_pin != c_pin:
+        alerts.append(f"SELFTEST PINNED CLOSURE SHIFT: __st_pin_start 0x{p_pin:08X} -> 0x{c_pin:08X} ({c_pin - p_pin:+d} B)")
+
+    p_hot, c_hot = prev.get("ship_hot_block_bytes"), cur.get("ship_hot_block_bytes")
+    if isinstance(p_hot, int) and isinstance(c_hot, int) and p_hot != c_hot:
+        alerts.append(f"SHIPPING HOT BLOCK DELTA: {p_hot} B -> {c_hot} B ({c_hot - p_hot:+d} B)")
+    return alerts
 
 
 def extract_lines_window(file_path: Path, start_line: int, before: int = 4, after: int = 80) -> str:
@@ -780,10 +1129,13 @@ def locate_symbol_decl(demangled: str, source_hint: str = "", line_hint: int = 0
             for idx, ln in enumerate(lines, 1):
                 if decl_re.search(ln) and not ln.lstrip().startswith("//"):
                     score = 0
-                    if ns_hint and ns_hint in rel:
-                        score += 5
-                    if ns_hint and ns_hint in text:
-                        score += 3
+                    if ns_hint:
+                        if fp.stem == ns_hint or fp.stem.startswith(ns_hint + "_"):
+                            score += 10
+                        elif re.search(rf"(?:^|[/_]){re.escape(ns_hint)}(?:[/_.]|$)", rel):
+                            score += 6
+                        if re.search(rf"\bnamespace\b.*\b{re.escape(ns_hint)}\b", text):
+                            score += 5
                     if fp.suffix == ".cpp":
                         score += 1
                     candidates.append((score, rel, idx, lines))
@@ -994,6 +1346,151 @@ def collect_perf_targets(
     return targets
 
 
+def collect_zw_occupants(
+    zw_entries: list[dict[str, Any]],
+    mangled_elf: dict[str, tuple[int, int]],
+    syms: list[dict[str, Any]],
+    inlined: dict[str, list[tuple[str, int]]] | None = None,
+    min_bytes: int = 512,
+) -> list[ZwOccupant]:
+    """Identify large functions sitting inside <0x08040000 with low heat-per-byte for eviction/split."""
+    by_addr_info: dict[int, tuple[str, float]] = {}
+    for e in zw_entries:
+        info = mangled_elf.get(e["mangled"])
+        if info:
+            addr, _ = info
+            prev = by_addr_info.get(addr)
+            if prev is None or e["heat"] > prev[1]:
+                by_addr_info[addr] = (e["kind"], e["heat"])
+
+    out: list[ZwOccupant] = []
+    seen: set[str] = set()
+    for s in syms:
+        addr, sz = s["addr"], s["size"]
+        if not (FLASH_BASE <= addr < ZW_LIMIT) or s["kind"] not in "TtWw" or sz < min_bytes:
+            continue
+        if not s["path"].startswith(SOURCE_PREFIXES):
+            continue
+        dname = CLONE_RE.sub("", s["name"])
+        key = normalize_sym(dname)
+        if key in seen:
+            continue
+        seen.add(key)
+        kind, heat = by_addr_info.get(addr, ("K2_HOT/fill", 0.0))
+        inl = [(f, b) for f, b in (inlined or {}).get(key, []) if f != s["path"]][:6]
+        # Rank largest low-heat occupants first so cold/setup giants surface immediately.
+        score = sz / (1.0 + heat / 80.0)
+        if kind != "P":
+            score *= 1.25
+        out.append(
+            ZwOccupant(
+                name=dname, elf_bytes=sz, elf_addr=addr, zw_kind=kind, heat=heat,
+                source_path=s["path"], line=s["line"], inlined_from=inl, score=score,
+            )
+        )
+    out.sort(key=lambda x: (-x.score, -x.elf_bytes))
+    return out
+
+
+def collect_diff_zw_targets(
+    diff_ref: str,
+    root: Path,
+    syms: list[dict[str, Any]],
+    hot_src_files: set[str],
+) -> list[DiffTarget]:
+    """Split git diff into per-file targets annotated with ZW residency and K2_HOT status."""
+    cmd = ["git", "diff", "--unified=12", "--cached"] if diff_ref == "staged" else ["git", "diff", "--unified=12", diff_ref]
+    r = subprocess.run(cmd, cwd=root, capture_output=True, text=True, errors="replace")
+    if r.returncode != 0:
+        raise RuntimeError(f"git diff failed ({diff_ref}): {r.stderr.strip()[:300]}")
+
+    zw_by_file: dict[str, tuple[int, int]] = {}
+    for s in syms:
+        if FLASH_BASE <= s["addr"] < ZW_LIMIT and s["kind"] in "TtWw" and s["path"].startswith(SOURCE_PREFIXES):
+            cnt, b = zw_by_file.get(s["path"], (0, 0))
+            zw_by_file[s["path"]] = (cnt + 1, b + s["size"])
+
+    chunks: dict[str, list[str]] = {}
+    cur_file: str | None = None
+    for ln in r.stdout.splitlines():
+        if ln.startswith("diff --git "):
+            m = re.search(r" b/(\S+)$", ln)
+            cur_file = m.group(1) if m else None
+            if cur_file:
+                chunks.setdefault(cur_file, [])
+        elif cur_file is not None:
+            chunks[cur_file].append(ln)
+
+    targets: list[DiffTarget] = []
+    for rel, lines in chunks.items():
+        if not (rel.startswith(SOURCE_PREFIXES) or rel in ("tools/zw_hot.txt", "link.ld")):
+            continue
+        is_hot = rel in hot_src_files or rel in ("tools/zw_hot.txt", "link.ld", "src/core/math_selftest.cpp")
+        cnt, b = zw_by_file.get(rel, (0, 0))
+        if not is_hot and cnt == 0:
+            continue
+        hunk_txt = "\n".join(lines[:220])
+        if len(lines) > 220:
+            hunk_txt += f"\n... [truncated {len(lines) - 220} diff lines]"
+        targets.append(
+            DiffTarget(
+                path=rel, is_hot_file=is_hot, hot_syms_in_file=cnt, bytes_in_zw=b,
+                hunks_text=hunk_txt, score=(5000.0 if is_hot else 0.0) + b + len(lines),
+            )
+        )
+    targets.sort(key=lambda x: (-x.score, x.path))
+    return targets
+
+
+PERF_DELTA_RE = re.compile(r"\b([a-z][a-z0-9_]+)\s*[:\s]+\s*([+-]\d+(?:\.\d+)?)\s*%")
+SELFTEST_DELTA_RE = re.compile(r"\[(?:PASS|FAIL)\]\s+(\w+).*?([+-]\d+(?:\.\d+)?)\s*%")
+
+
+def parse_perf_log(text: str, st_layout: dict[str, Any], layout_alerts: list[str], diff_stat: str = "") -> list[PerfRegressionCase]:
+    """Parse perf-check output or human summary lines and attach selftest layout status."""
+    seen: dict[str, tuple[float, str]] = {}
+    for ln in text.splitlines():
+        m = SELFTEST_DELTA_RE.search(ln) or PERF_DELTA_RE.search(ln)
+        if not m:
+            continue
+        chk, pct_s = m.group(1), m.group(2)
+        if chk not in seen:
+            seen[chk] = (float(pct_s), ln.strip())
+
+    bodies = st_layout.get("check_bodies", {})
+    bodies_zw = set(st_layout.get("bodies_zw", []))
+    bodies_cold = set(st_layout.get("bodies_cold", []))
+    layout_ctx = (
+        f"room_slack={st_layout.get('room_slack_bytes', '?')} B, unused_slack={st_layout.get('unused_slack_bytes', '?')} B\n"
+        f"bodies_zw={sorted(bodies_zw)}\nbodies_cold={sorted(bodies_cold)}\n"
+        f"layout_alerts={layout_alerts}\n"
+        + (f"recent_diff_stat:\n{diff_stat}\n" if diff_stat else "")
+    )
+    cases: list[PerfRegressionCase] = []
+    for chk, (pct, raw_ln) in seen.items():
+        binfo = bodies.get(chk, {})
+        if binfo:
+            bstat = f"{'zero-wait' if binfo.get('in_zw') else 'WAIT-STATE_COLD'} (size={binfo.get('size')} B @ 0x{binfo.get('addr', 0):08X})"
+        elif any(chk in b for b in bodies_zw):
+            bstat = "BODY in zero-wait room"
+        elif any(chk in b for b in bodies_cold):
+            bstat = "BODY in WAIT-STATE cold"
+        else:
+            bstat = "not a K2_ST_BODY or unknown"
+        cases.append(
+            PerfRegressionCase(
+                check_name=chk,
+                delta_pct=pct,
+                cycles_note=raw_ln,
+                body_status=bstat,
+                in_hot_diff=(chk.split("_")[0] in diff_stat),
+                layout_context=layout_ctx,
+            )
+        )
+    cases.sort(key=lambda x: -abs(x.delta_pct))
+    return cases
+
+
 def build_flash_stack_payload(h: Hotspot, root: Path = ROOT, max_lines: int = 200) -> str:
     snippet = h.snippet or extract_function_slice(root / h.source_path, h.line, max_lines=max_lines)
     flags = []
@@ -1057,6 +1554,49 @@ def build_perf_payload(p: PerfTarget, root: Path = ROOT, max_lines: int = 180) -
         f"ELF size: {p.elf_bytes} B (zw_hot recorded: {p.zw_recorded_bytes} B, delta: {p.elf_bytes - p.zw_recorded_bytes:+d} B)\n"
         f"Placement: {zw_s}{inl_s}\n\n"
         f"=== C++ SOURCE SLICE ===\n{snippet}\n"
+    )
+
+
+def build_zw_payload(z: ZwOccupant, root: Path = ROOT, max_lines: int = 180) -> str:
+    snippet = z.snippet or extract_function_slice(root / z.source_path, z.line, max_lines=max_lines)
+    inl_s = (
+        "\nLTO inlined from other files: " + ", ".join(f"{f} ({b} B)" for f, b in z.inlined_from)
+        if z.inlined_from
+        else ""
+    )
+    return (
+        f"Target: open-k2-firmware (AT32F403A Cortex-M4F, zero-wait window 0x08004404..0x08040000 is tight and spills selftest/K2_HOT code)\n"
+        f"Domain: Zero-Wait Window Occupant Eviction Audit\n"
+        f"Symbol: {z.name}\n"
+        f"Location: {z.source_path}:{z.line}\n"
+        f"ZW occupancy: {z.elf_bytes} B @ 0x{z.elf_addr:08X} (<0x08040000)\n"
+        f"Class: {z.zw_kind} | Profile heat: {z.heat:.1f}{inl_s}\n\n"
+        f"=== C++ SOURCE SLICE ===\n{snippet}\n"
+    )
+
+
+def build_diff_payload(d: DiffTarget, st_layout: dict[str, Any]) -> str:
+    return (
+        f"Target: open-k2-firmware (AT32F403A Cortex-M4F, zero-wait window <0x08040000)\n"
+        f"Domain: Pre-Merge Zero-Wait Crowding Guard\n"
+        f"File: {d.path}\n"
+        f"Hot file (K2_HOT/zw_hot/selftest): {d.is_hot_file}\n"
+        f"Existing zero-wait symbols in file: {d.hot_syms_in_file} ({d.bytes_in_zw} B)\n"
+        f"Current selftest room slack: {st_layout.get('room_slack_bytes', '?')} B (unused: {st_layout.get('unused_slack_bytes', '?')} B)\n"
+        f"Current selftest bodies in ZW: {st_layout.get('bodies_zw', [])} | cold: {st_layout.get('bodies_cold', [])}\n\n"
+        f"=== GIT DIFF ===\n{d.hunks_text}\n"
+    )
+
+
+def build_perf_triage_payload(c: PerfRegressionCase) -> str:
+    return (
+        f"Target: open-k2-firmware (AT32F403A Cortex-M4F, selftest --match zero-wait window layout)\n"
+        f"Domain: Perf-Check Regression Triage\n"
+        f"Check: {c.check_name} | Delta: {c.delta_pct:+.1f}%\n"
+        f"Report line: {c.cycles_note}\n"
+        f"BODY status: {c.body_status}\n"
+        f"Touched in recent diff stat: {c.in_hot_diff}\n\n"
+        f"=== SELFTEST LAYOUT CONTEXT ===\n{c.layout_context}\n"
     )
 
 
@@ -1159,8 +1699,41 @@ def rank_perf_findings(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(results, key=lambda x: (-x["priority_score"], -x["heat"]))
 
 
-def format_telemetry_section(tel: dict[str, Any], stack_info: dict[str, Any], ram_top: list[RamObject]) -> list[str]:
-    """Render deterministic Flash, Hot-Window, RAM, Stack, and Performance baseline summary."""
+def rank_zw_findings(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Rank <0x08040000 occupants by recoverable zero-wait bytes, low heat, and safety."""
+    for r in results:
+        ans = r["decision"]["answers"]
+        ev_roi = ans.get("zw_eviction_roi", {}).get("value", 0.0)
+        safety = ans.get("refactor_safety", {}).get("value", 1.0)
+        heat_pen = 1.0 / (1.0 + r["heat"] / 150.0)
+        size_mult = max(1.0, r["elf_bytes"] / 1024.0)
+        safety_mult = 0.65 + 0.25 * safety
+        r["priority_score"] = round(ev_roi * 2.0 * size_mult * heat_pen * safety_mult, 2)
+    return sorted(results, key=lambda x: (-x["priority_score"], -x["elf_bytes"]))
+
+
+def rank_diff_findings(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    for r in results:
+        ans = r["decision"]["answers"]
+        r["risk_score"] = round(ans.get("zw_crowding_risk", {}).get("value", 0.0), 2)
+    return sorted(results, key=lambda x: (-x["risk_score"], -x["bytes_in_zw"]))
+
+
+def rank_perf_triage_findings(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    for r in results:
+        ans = r["decision"]["answers"]
+        r["urgency_score"] = round(ans.get("urgency", {}).get("value", 0.0), 2)
+    return sorted(results, key=lambda x: (-x["urgency_score"], -abs(x["delta_pct"])))
+
+
+def format_telemetry_section(
+    tel: dict[str, Any],
+    stack_info: dict[str, Any],
+    ram_top: list[RamObject],
+    st_layout: dict[str, Any] | None = None,
+    layout_alerts: list[str] | None = None,
+) -> list[str]:
+    """Render deterministic Flash, Hot-Window, RAM, Stack, Selftest Layout, and Performance summary."""
     fl, rm, pf = tel["flash"], tel["ram"], tel["perf"]
     lines = [
         "## 1. Firmware Telemetry & Resource Snapshot",
@@ -1169,10 +1742,18 @@ def format_telemetry_section(tel: dict[str, Any], stack_info: dict[str, Any], ra
         f"- **Zero-Wait Window (`< 0x08040000`)**: Hot pins `{fl['hot_block_bytes']:,} B` (`{fl['hot_block_headroom_to_zw']:,} B` before `0x08040000`); fill ends at `0x{fl['hot_fill_end']:08X}` (`{fl['zw_overflow_bytes']:,} B` past `0x08040000`)",
         f"- **Static RAM (`96 KB`)**: `.data+.ramfunc = {rm['data_plus_ramfunc_bytes']:,} B`, `OVERLAY = max({rm['overlay_sniff_bytes']:,}, {rm['overlay_trans_bytes']:,}) B`, `.bss = {rm['bss_bytes']:,} B`, `.noinit = {rm['noinit_bytes']:,} B`, free above static = `{rm['free_above_static']:,} B`",
         f"- **Stacks (`PSP` / `MSP`)**: `PSP = {rm['psp_size']:,} B` (worst main path `{rm['main_stack_bytes']:,} B + 104 B`, **`{rm['psp_margin_bytes']:,} B` margin**); `MSP = {rm['msp_size']:,} B` (nested ISRs `{rm['isr_nested_bytes']:,} B`)",
-        f"- **Zero-Wait Heat**: `{pf['zw_entries']}` hot entries (`{pf['zw_kept_heat']}` sampled heat in ZW, `{pf['zw_spill_heat']}` spilled across `{len(pf['zw_spills'])}` entries)",
+        f"- **Zero-Wait Heat**: `{pf['zw_entries']}` hot entries (`{pf['zw_kept_heat']}` sampled heat in ZW, `{pf['zw_spill_heat']}` spilled across `{pf.get('zw_spill_count', len(pf['zw_spills']))}` entries)",
     ]
-    if tel["alerts"]:
-        lines += ["", "### Deterministic Alerts"] + [f"- **{a}**" for a in tel["alerts"]]
+    if st_layout and "room_slack_bytes" in st_layout:
+        across = st_layout.get("ship_across")
+        across_s = f"`{across['name']}` ({across['size']} B @ `0x{across['addr']:08X}`)" if across else "none"
+        lines.append(
+            f"- **Selftest `--match` Layout**: room slack `{st_layout['room_slack_bytes']:,} B` (unused `{st_layout['unused_slack_bytes']:,} B`), "
+            f"`bodies_zw={st_layout.get('bodies_zw', [])}`, `bodies_cold={st_layout.get('bodies_cold', [])}`, crossing={across_s}"
+        )
+    all_alerts = list(tel["alerts"]) + list(layout_alerts or [])
+    if all_alerts:
+        lines += ["", "### Deterministic Alerts"] + [f"- **{a}**" for a in all_alerts]
     if pf["zw_spills"]:
         lines += ["", "### Zero-Wait Spills (`>= 0x08040000`)", "", "| Kind | Heat | Size | Address | Mangled Symbol |", "|---|---:|---:|---|---|"]
         for sp in pf["zw_spills"][:10]:
@@ -1198,6 +1779,11 @@ def format_markdown_report(
     ram_objects: list[RamObject] | None = None,
     ram_results: list[dict[str, Any]] | None = None,
     perf_results: list[dict[str, Any]] | None = None,
+    zw_results: list[dict[str, Any]] | None = None,
+    diff_results: list[dict[str, Any]] | None = None,
+    triage_results: list[dict[str, Any]] | None = None,
+    st_layout: dict[str, Any] | None = None,
+    layout_alerts: list[str] | None = None,
 ) -> str:
     """Format full multi-domain report (or backlog table if called standalone)."""
     if tel is None:
@@ -1211,7 +1797,7 @@ def format_markdown_report(
         return "\n".join(lines) + "\n"
 
     lines = [f"# Full-Spectrum Optimization Audit (`{model}`)", ""]
-    lines += format_telemetry_section(tel, stack_info or {}, ram_objects or [])
+    lines += format_telemetry_section(tel, stack_info or {}, ram_objects or [], st_layout=st_layout, layout_alerts=layout_alerts)
 
     if flash_results:
         lines += [
@@ -1262,6 +1848,57 @@ def format_markdown_report(
             _append_noul_flags(lines, ans, 9)
         lines.append("")
 
+    if zw_results:
+        lines += [
+            "## 5. Zero-Wait `<0x08040000` Occupant Eviction Audit (Decision 2)",
+            "",
+            "| Rank | Priority | ZW Size | Heat | Class | Evict ROI | Safety | Cause | Symbol |",
+            "|---:|---:|---:|---:|---|---:|---:|---|---|",
+        ]
+        for idx, r in enumerate(zw_results, 1):
+            ans = r["decision"]["answers"]
+            lines.append(
+                f"| {idx} | {r['priority_score']:.1f} | {r['elf_bytes']} B | {r['heat']:.1f} | `{r['zw_kind']}` | "
+                f"{ans.get('zw_eviction_roi', {}).get('value', 0.0):.2f}/3 | "
+                f"{ans.get('refactor_safety', {}).get('value', 0.0):.2f}/2 | "
+                f"`{ans.get('primary_zw_bloat_cause', {}).get('value', '-')}` | `{r['name']}` (`{r['source_path']}:{r['line']}`) |"
+            )
+            _append_noul_flags(lines, ans, 8)
+        lines.append("")
+
+    if diff_results:
+        lines += [
+            "## 6. Diff Zero-Wait Crowding Guard (Decision 2)",
+            "",
+            "| File | Hot? | ZW Bytes | Risk | Safety | Verdict |",
+            "|---|---|---:|---:|---:|---|",
+        ]
+        for r in diff_results:
+            ans = r["decision"]["answers"]
+            lines.append(
+                f"| `{r['path']}` | {'yes' if r['is_hot_file'] else 'no'} | {r['bytes_in_zw']} B | "
+                f"{r['risk_score']:.2f}/3 | {ans.get('refactor_safety', {}).get('value', 0.0):.2f}/2 | "
+                f"`{ans.get('diff_zw_verdict', {}).get('value', '-')}` |"
+            )
+            _append_noul_flags(lines, ans, 5)
+        lines.append("")
+
+    if triage_results:
+        lines += [
+            "## 7. Perf-Check Regression Triage (Decision 2)",
+            "",
+            "| Check | Delta | Urgency | BODY Placement | Action |",
+            "|---|---:|---:|---|---|",
+        ]
+        for r in triage_results:
+            ans = r["decision"]["answers"]
+            lines.append(
+                f"| `{r['check_name']}` | {r['delta_pct']:+.1f}% | {r['urgency_score']:.2f}/3 | {r['body_status']} | "
+                f"`{ans.get('triage_action', {}).get('value', '-')}` |"
+            )
+            _append_noul_flags(lines, ans, 4)
+        lines.append("")
+
     return "\n".join(lines) + "\n"
 
 
@@ -1289,14 +1926,40 @@ def _append_flash_rows(lines: list[str], results: list[dict[str, Any]]) -> None:
         _append_noul_flags(lines, ans, 8)
 
 
+def _hot_src_files(root: Path) -> set[str]:
+    """Mirror Makefile HOT_SRC_FILES detection across src/."""
+    out: set[str] = set()
+    src_dir = root / "src"
+    if not src_dir.is_dir():
+        return out
+    hot_re = re.compile(r"\bK2_HOT(?:_DATA)?\b")
+    for p in src_dir.rglob("*.cpp"):
+        txt = re.sub(r"//[^\n]*|/\*.*?\*/", "", p.read_text(errors="replace"), flags=re.S)
+        if hot_re.search(txt):
+            out.add(rel_workspace_path(str(p)))
+    return out
+
+
+def _eval_batch(ex: concurrent.futures.ThreadPoolExecutor, items: list[tuple[Any, str, int]], mk_rec: Any, questions: dict[str, dict[str, Any]], api_key: str, model: str) -> list[Any]:
+    futs = [ex.submit(lambda it=it: {**mk_rec(it[0], it[2]), "decision": call_decisions_rest(it[1], api_key=api_key, model=model, questions=questions)}) for it in items]
+    return [f.result() for f in futs]
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--tsv", type=Path, help="functions.tsv from tools/size_report.py (defaults to latest in runs/size/)")
     ap.add_argument("--build", default="build", help="build directory containing open_k2.elf and cg/*.ci (default: build)")
-    ap.add_argument("--domains", default="all", help="comma-separated subset of flash,ram,perf or 'all' (default: all)")
+    ap.add_argument("--selftest-build", default="build-selftest", help="K2_SELFTEST=1 build dir for ZW layout checks (default: build-selftest)")
+    ap.add_argument("--domains", default="all", help="comma-separated subset of flash,ram,perf,zw or 'all' (default: all)")
     ap.add_argument("--top", type=int, default=20, help="flash/stack hotspots to audit (default: 20)")
     ap.add_argument("--ram-top", type=int, default=15, help="static RAM/.rodata objects to audit (default: 15)")
     ap.add_argument("--perf-top", type=int, default=15, help="hot/spilled functions to audit (default: 15)")
+    ap.add_argument("--zw-top", type=int, default=12, help="<0x08040000 zero-wait occupants to audit for eviction (default: 12)")
+    ap.add_argument("--diff", metavar="REV", help="audit git diff against REV (e.g. HEAD~1 or 'staged') for ZW crowding risk")
+    ap.add_argument("--perf-log", metavar="PATH", help="perf-check output file (or '-' for stdin) to triage regressions with layout context")
+    ap.add_argument("--prev-layout", type=Path, help="previous layout JSON to diff against (default: <out>/last-layout.json if present)")
+    ap.add_argument("--save-layout", action="store_true", help="save current ZW/selftest layout snapshot to <out>/last-layout.json")
+    ap.add_argument("--fail-on-risk", type=float, default=None, help="exit 3 if any --diff file reaches ZW risk >= threshold")
     ap.add_argument("--min-flash", type=int, default=800, help="minimum flash bytes when stack is small")
     ap.add_argument("--min-frame", type=int, default=128, help="minimum stack frame bytes when flash is small")
     ap.add_argument("--max-lines", type=int, default=200, help="max source lines per function slice")
@@ -1306,12 +1969,24 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, help="output directory (default: runs/decision-audit)")
     a = ap.parse_args(argv)
 
-    want = {"flash", "ram", "perf"} if a.domains == "all" else {d.strip() for d in a.domains.split(",") if d.strip()}
-    elf_path = ROOT / a.build / "open_k2.elf"
+    want = {"flash", "ram", "perf", "zw"} if a.domains == "all" else {d.strip() for d in a.domains.split(",") if d.strip()}
+    if a.diff or a.perf_log:
+        if a.domains == "all":
+            want = set()  # focused diff/perf-triage run unless user explicitly also passed domains
+    build_dir = resolve_build_dir(a.build, ROOT)
+    st_dir = resolve_build_dir(a.selftest_build, ROOT)
+    out_dir = a.out or (ROOT / "runs" / "decision-audit")
+
+    elf_path = build_dir / "open_k2.elf"
     secs, elf_syms, mangled_elf = run_host_elf_tools(elf_path)
     zw_entries = parse_zw_hot(ROOT / "tools" / "zw_hot.txt")
-    stack_info = collect_stack_info(a.build, ROOT)
+    stack_info = collect_stack_info(build_dir, ROOT)
     tel = collect_system_telemetry(secs, elf_syms, mangled_elf, stack_info, zw_entries, ROOT / "tools" / "perf_baseline.json")
+    st_layout = collect_selftest_layout(st_dir, secs, elf_syms)
+
+    prev_layout_path = a.prev_layout or (out_dir / "last-layout.json")
+    prev_layout = json.loads(prev_layout_path.read_text(errors="replace")) if prev_layout_path.is_file() else {}
+    layout_alerts = diff_layouts(prev_layout, st_layout)
 
     tsv = a.tsv or latest_functions_tsv(ROOT)
     inlined = parse_inline_tsv(tsv.parent / "inline.tsv") if tsv and tsv.is_file() else {}
@@ -1346,10 +2021,39 @@ def main(argv: list[str] | None = None) -> int:
             pl = build_perf_payload(p, ROOT, max_lines=a.max_lines)
             perf_cands.append((p, pl, estimate_tokens(pl)))
 
-    total_tok = sum(t for _, _, t in flash_cands) + sum(t for _, _, t in ram_cands) + sum(t for _, _, t in perf_cands)
+    zw_cands: list[tuple[ZwOccupant, str, int]] = []
+    if "zw" in want:
+        for z in collect_zw_occupants(zw_entries, mangled_elf, elf_syms, inlined=inlined)[: a.zw_top]:
+            pl = build_zw_payload(z, ROOT, max_lines=a.max_lines)
+            zw_cands.append((z, pl, estimate_tokens(pl)))
+
+    diff_cands: list[tuple[DiffTarget, str, int]] = []
+    if a.diff:
+        for d in collect_diff_zw_targets(a.diff, ROOT, elf_syms, _hot_src_files(ROOT)):
+            pl = build_diff_payload(d, st_layout)
+            diff_cands.append((d, pl, estimate_tokens(pl)))
+
+    triage_cands: list[tuple[PerfRegressionCase, str, int]] = []
+    if a.perf_log:
+        perf_txt = sys.stdin.read() if a.perf_log == "-" else Path(a.perf_log).read_text(errors="replace")
+        diff_stat = subprocess.run(["git", "diff", "--stat", "HEAD~5..HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        for c in parse_perf_log(perf_txt, st_layout, layout_alerts, diff_stat=diff_stat):
+            pl = build_perf_triage_payload(c)
+            triage_cands.append((c, pl, estimate_tokens(pl)))
+
+    all_lists = (flash_cands, ram_cands, perf_cands, zw_cands, diff_cands, triage_cands)
+    total_tok = sum(t for lst in all_lists for _, _, t in lst)
     est_cost = (total_tok / 1_000_000.0) * INPUT_COST_PER_M
-    print("\n".join(format_telemetry_section(tel, stack_info, all_ram)))
-    print(f"Selected targets: flash/stack={len(flash_cands)}, ram/static={len(ram_cands)}, perf/hot={len(perf_cands)} (~{total_tok:,} input tokens, est. ${est_cost:.5f}, $0 output)")
+    print("\n".join(format_telemetry_section(tel, stack_info, all_ram, st_layout=st_layout, layout_alerts=layout_alerts)))
+    print(
+        f"Selected targets: flash/stack={len(flash_cands)}, ram/static={len(ram_cands)}, "
+        f"perf/hot={len(perf_cands)}, zw/evict={len(zw_cands)}, diff={len(diff_cands)}, triage={len(triage_cands)} "
+        f"(~{total_tok:,} input tokens, est. ${est_cost:.5f}, $0 output)"
+    )
+
+    if a.save_layout and not a.dry_run:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "last-layout.json").write_text(json.dumps(st_layout, indent=2) + "\n")
 
     if a.dry_run:
         if flash_cands:
@@ -1365,6 +2069,22 @@ def main(argv: list[str] | None = None) -> int:
             for i, (p, _, tok) in enumerate(perf_cands, 1):
                 zw = "SPILLED" if p.spilled_zw else "ZW"
                 print(f"  {i:2d}. heat={p.heat:7.1f}  {p.elf_bytes:5d} B  {zw:7s}  ~{tok:5d} tok  {p.name}")
+        if zw_cands:
+            print("\nZero-Wait <0x08040000 Eviction candidates:")
+            for i, (z, _, tok) in enumerate(zw_cands, 1):
+                print(f"  {i:2d}. {z.elf_bytes:5d} B @ 0x{z.elf_addr:08X}  heat={z.heat:6.1f}  {z.zw_kind:11s}  ~{tok:5d} tok  {z.name}")
+        if diff_cands:
+            print("\nDiff ZW Crowding candidates:")
+            for i, (d, _, tok) in enumerate(diff_cands, 1):
+                print(f"  {i:2d}. hot={d.is_hot_file}  zw={d.bytes_in_zw:5d} B  ~{tok:5d} tok  {d.path}")
+        if triage_cands:
+            print("\nPerf Regression Triage candidates:")
+            for i, (c, _, tok) in enumerate(triage_cands, 1):
+                print(f"  {i:2d}. {c.check_name:14s} {c.delta_pct:+6.1f}%  ~{tok:4d} tok  {c.body_status}")
+        if a.save_layout:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            (out_dir / "last-layout.json").write_text(json.dumps(st_layout, indent=2) + "\n")
+            print(f"\nSaved layout snapshot to {out_dir / 'last-layout.json'}")
         return 0
 
     api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
@@ -1372,48 +2092,36 @@ def main(argv: list[str] | None = None) -> int:
         print("Set GEMINI_API_KEY (or GOOGLE_API_KEY) to run live Gemini Decision 2 calls, or pass --dry-run.", file=sys.stderr)
         return 2
 
-    def eval_flash(item: tuple[Hotspot, str, int]) -> dict[str, Any]:
-        h, pl, tok = item
-        return {
-            "name": h.name, "source_path": h.source_path, "line": h.line, "flash_bytes": h.flash_bytes,
-            "stack_bytes": h.stack_bytes, "on_main_chain": h.on_main_chain, "on_isr_chain": h.on_isr_chain,
-            "est_tokens": tok, "decision": call_decisions_rest(pl, api_key=api_key, model=a.model, questions=FLASH_STACK_QUESTIONS),
-        }
-
-    def eval_ram(item: tuple[RamObject, str, int]) -> dict[str, Any]:
-        r, pl, tok = item
-        return {
-            "name": r.name, "section": r.section, "addr": r.addr, "size_bytes": r.size_bytes,
-            "source_path": r.source_path, "line": r.line, "exceeds_4kb": r.exceeds_4kb,
-            "est_tokens": tok, "decision": call_decisions_rest(pl, api_key=api_key, model=a.model, questions=RAM_QUESTIONS),
-        }
-
-    def eval_perf(item: tuple[PerfTarget, str, int]) -> dict[str, Any]:
-        p, pl, tok = item
-        return {
-            "name": p.name, "source_path": p.source_path, "line": p.line, "heat": p.heat,
-            "elf_bytes": p.elf_bytes, "elf_addr": p.elf_addr, "spilled_zw": p.spilled_zw,
-            "est_tokens": tok, "decision": call_decisions_rest(pl, api_key=api_key, model=a.model, questions=PERF_QUESTIONS),
-        }
-
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, a.workers)) as ex:
-        f_fut = [ex.submit(eval_flash, it) for it in flash_cands]
-        r_fut = [ex.submit(eval_ram, it) for it in ram_cands]
-        p_fut = [ex.submit(eval_perf, it) for it in perf_cands]
-        f_res = rank_findings([f.result() for f in f_fut])
-        r_res = rank_ram_findings([f.result() for f in r_fut])
-        p_res = rank_perf_findings([f.result() for f in p_fut])
+        f_res = rank_findings(_eval_batch(ex, flash_cands, lambda h, t: {"name": h.name, "source_path": h.source_path, "line": h.line, "flash_bytes": h.flash_bytes, "stack_bytes": h.stack_bytes, "on_main_chain": h.on_main_chain, "on_isr_chain": h.on_isr_chain, "est_tokens": t}, FLASH_STACK_QUESTIONS, api_key, a.model))
+        r_res = rank_ram_findings(_eval_batch(ex, ram_cands, lambda r, t: {"name": r.name, "section": r.section, "addr": r.addr, "size_bytes": r.size_bytes, "source_path": r.source_path, "line": r.line, "exceeds_4kb": r.exceeds_4kb, "est_tokens": t}, RAM_QUESTIONS, api_key, a.model))
+        p_res = rank_perf_findings(_eval_batch(ex, perf_cands, lambda p, t: {"name": p.name, "source_path": p.source_path, "line": p.line, "heat": p.heat, "elf_bytes": p.elf_bytes, "elf_addr": p.elf_addr, "spilled_zw": p.spilled_zw, "est_tokens": t}, PERF_QUESTIONS, api_key, a.model))
+        z_res = rank_zw_findings(_eval_batch(ex, zw_cands, lambda z, t: {"name": z.name, "source_path": z.source_path, "line": z.line, "elf_bytes": z.elf_bytes, "elf_addr": z.elf_addr, "zw_kind": z.zw_kind, "heat": z.heat, "est_tokens": t}, ZW_EVICT_QUESTIONS, api_key, a.model))
+        d_res = rank_diff_findings(_eval_batch(ex, diff_cands, lambda d, t: {"path": d.path, "is_hot_file": d.is_hot_file, "hot_syms_in_file": d.hot_syms_in_file, "bytes_in_zw": d.bytes_in_zw, "est_tokens": t}, DIFF_ZW_QUESTIONS, api_key, a.model))
+        t_res = rank_perf_triage_findings(_eval_batch(ex, triage_cands, lambda c, t: {"check_name": c.check_name, "delta_pct": c.delta_pct, "cycles_note": c.cycles_note, "body_status": c.body_status, "est_tokens": t}, PERF_TRIAGE_QUESTIONS, api_key, a.model))
 
-    out_dir = a.out or (ROOT / "runs" / "decision-audit")
     out_dir.mkdir(parents=True, exist_ok=True)
-    md = format_markdown_report(f_res, a.model, tel=tel, stack_info=stack_info, ram_objects=all_ram, ram_results=r_res, perf_results=p_res)
-    payload_json = {"model": a.model, "telemetry": tel, "flash_stack": f_res, "ram_static": r_res, "perf_hot": p_res}
+    md = format_markdown_report(
+        f_res, a.model, tel=tel, stack_info=stack_info, ram_objects=all_ram,
+        ram_results=r_res, perf_results=p_res, zw_results=z_res, diff_results=d_res, triage_results=t_res,
+        st_layout=st_layout, layout_alerts=layout_alerts,
+    )
+    payload_json = {
+        "model": a.model, "telemetry": tel, "selftest_layout": st_layout, "layout_alerts": layout_alerts,
+        "flash_stack": f_res, "ram_static": r_res, "perf_hot": p_res, "zw_evict": z_res,
+        "diff_zw": d_res, "perf_triage": t_res,
+    }
     (out_dir / "report.json").write_text(json.dumps(payload_json, indent=2) + "\n")
     (out_dir / "report.md").write_text(md)
-    (out_dir / "backlog.json").write_text(json.dumps(f_res, indent=2) + "\n")
-    (out_dir / "backlog.md").write_text(format_markdown_report(f_res, a.model))
+    (out_dir / "last-layout.json").write_text(json.dumps(st_layout, indent=2) + "\n")
+    if f_res:
+        (out_dir / "backlog.json").write_text(json.dumps(f_res, indent=2) + "\n")
+        (out_dir / "backlog.md").write_text(format_markdown_report(f_res, a.model))
     print("\n" + md)
     print(f"Saved full report to {out_dir / 'report.md'} and {out_dir / 'report.json'}")
+    if a.fail_on_risk is not None and any(r["risk_score"] >= a.fail_on_risk for r in d_res):
+        print(f"FAIL: diff ZW crowding risk exceeded threshold ({a.fail_on_risk})", file=sys.stderr)
+        return 3
     return 0
 
 

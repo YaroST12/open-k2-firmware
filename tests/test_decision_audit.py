@@ -135,6 +135,71 @@ class DecisionAuditTest(unittest.TestCase):
         ])
         self.assertEqual(ranked_perf[0]["name"], "p2")
 
+    def test_selftest_fill_ld_and_layout_diff(self):
+        ld_txt = (
+            "*(.text.hot.systick)\n"
+            "__zw_match_inside_end = .;\n"
+            "*(.text.hot.copy1)\n"
+            "*(.text.selftest_body.00_fnv_step)\n"
+            "*(.text.selftest_body.01_pd_sink)\n"
+            "*(.text.selftest_body.04_systick)\n"
+            "__zw_match_end = .;\n"
+            "*(.text.selftest_body.02_pd_codec)\n"
+            "*(.text.selftest_body.03_ufcs_codec)\n"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "zw_fill.ld"
+            p.write_text(ld_txt)
+            info = da.parse_selftest_fill_ld(p)
+        self.assertEqual(info["copies_zw"], 1)
+        self.assertEqual(info["bodies_zw"], ["00_fnv_step", "01_pd_sink", "04_systick"])
+        self.assertEqual(info["bodies_cold"], ["02_pd_codec", "03_ufcs_codec"])
+
+        prev = {
+            "bodies_zw": ["00_fnv_step", "01_pd_sink", "03_ufcs_codec"],
+            "bodies_cold": ["02_pd_codec", "04_systick"],
+            "room_slack_bytes": 1800,
+            "st_pin_start": 0x08040000,
+        }
+        cur = {
+            "bodies_zw": info["bodies_zw"],
+            "bodies_cold": info["bodies_cold"],
+            "room_slack_bytes": 1300,
+            "st_pin_start": 0x08041000,
+        }
+        alerts = da.diff_layouts(prev, cur)
+        joined = "\n".join(alerts)
+        self.assertIn("03_ufcs_codec` moved ZW -> cold", joined)
+        self.assertIn("04_systick` moved cold -> ZW", joined)
+        self.assertIn("-500 B", joined)
+        self.assertIn("0x08041000", joined)
+
+    def test_collect_zw_occupants_and_parse_perf_log(self):
+        zw = [{"kind": "H", "heat": 10.0, "bytes": 5000, "mangled": "_ZN2k210big_setupEv"}]
+        mangled_elf = {"_ZN2k210big_setupEv": (0x08020000, 5000)}
+        syms = [
+            {"addr": 0x08020000, "size": 5000, "kind": "t", "name": "k2::big_setup()", "path": "src/ui/big.cpp", "line": 10},
+            {"addr": 0x08005000, "size": 700, "kind": "t", "name": "k2::hot_wire()", "path": "src/pd/wire.cpp", "line": 20},
+        ]
+        occ = da.collect_zw_occupants(zw, mangled_elf, syms)
+        self.assertEqual(occ[0].name, "k2::big_setup()")
+        self.assertEqual(occ[0].elf_bytes, 5000)
+
+        log = "- ufcs_codec: +41 % (23,357 -> 33,021 cycles)\n- result_rows: +6.8 %\n- pd_codec -25 % and systick -30 %\n"
+        st_layout = {
+            "room_slack_bytes": 1308,
+            "unused_slack_bytes": 240,
+            "bodies_zw": ["01_pd_sink", "04_systick"],
+            "bodies_cold": ["03_ufcs_codec"],
+            "check_bodies": {"ufcs_codec": {"addr": 0x080437A0, "size": 268, "in_zw": False}},
+        }
+        cases = da.parse_perf_log(log, st_layout, ["BODY FLIP"])
+        by_name = {c.check_name: c for c in cases}
+        self.assertAlmostEqual(by_name["ufcs_codec"].delta_pct, 41.0)
+        self.assertIn("WAIT-STATE_COLD", by_name["ufcs_codec"].body_status)
+        self.assertAlmostEqual(by_name["result_rows"].delta_pct, 6.8)
+        self.assertAlmostEqual(by_name["pd_codec"].delta_pct, -25.0)
+
 
 if __name__ == "__main__":
     unittest.main()
