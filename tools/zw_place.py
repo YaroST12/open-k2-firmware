@@ -213,11 +213,13 @@ PIN_EACH = 32   # each pinned section starts on its own boundary: one that grows
 CHECK_FN = re.compile(r"_ZN2k28selftest12_GLOBAL__N_1\d+check_(\w+)ERNS1_3OutE")
 
 
-def code_refs(disasm, at, near=None):
+def code_refs(disasm, at, inside=None):
     """{function: set of names}: from "objdump -d", the targets of bl / blx / b.w / b and the literal-pool words that start a
     symbol (an opaque() call or a table leaves only the word; Thumb code addresses carry bit 0). `at` maps addresses (each
-    function's with and without bit 0) to names; `near` (optional) names the symbols around any other word (a table
-    addressed from a biased base: vendor_find loads kPool - 7)."""
+    function's with and without bit 0) to names; `inside` (optional) names the symbol an address lies inside, for a pointer into a
+    table (kRows + 8). Never the symbol after an address: a guess at the neighbour (a table's biased base, a loop's end
+    pointer) named whatever the last link put there, so two links of one tree pinned different blocks (1073 vs 1075, pd_sink
+    57311 vs 57885 cycles on the K2)."""
     refs, cur = {}, None
     head = re.compile(r"^([0-9a-f]{8}) <(.+)>:$")
     for line in disasm.splitlines():
@@ -234,25 +236,20 @@ def code_refs(disasm, at, near=None):
             n = at.get(int(w, 16)) or at.get(int(w, 16) & ~1)
             if n:
                 cur.add(n)
-            elif near:
-                cur.update(near(int(w, 16)))
+            elif inside and (h := inside(int(w, 16))):
+                cur.add(h)
     return refs
 
 
-def near_of(funcs, reach=64):
-    """near() for code_refs: the symbol holding an address and the next one when it starts within `reach` bytes."""
-    syms = sorted((a, s, n) for a, s, n in funcs)
+def inside_of(funcs):
+    """inside() for code_refs: the sized symbol whose extent holds an address (None when no symbol does)."""
+    syms = sorted((a, s, n) for a, s, n in funcs if s)
     starts = [a for a, _, _ in syms]
 
-    def near(v):
+    def inside(v):
         i = bisect.bisect_right(starts, v) - 1
-        out = []
-        if i >= 0 and syms[i][0] <= v < syms[i][0] + syms[i][1]:
-            out.append(syms[i][2])
-        if i + 1 < len(syms) and syms[i + 1][0] - v <= reach:
-            out.append(syms[i + 1][2])
-        return out
-    return near
+        return syms[i][2] if i >= 0 and v < syms[i][0] + syms[i][1] else None
+    return inside
 
 
 def pin_closure(refs, sections, funcs, checks):
@@ -294,7 +291,7 @@ def measured_closure(edges):
     return count
 
 
-def match_fill(ref_text, sections, funcs, pins, ranked, text_start, edges=None, syms=None, pinned=()):
+def match_fill(ref_text, sections, funcs, pins, ranked, text_start, edges=None, syms=None, pinned=(), deadline=()):
     """(fill items, matched function count, reference functions with no section here, copies placed, copies left): the
     reference image's window fill (functions starting at or past its __hot_fill_start and below ZW_END, in address order;
     the one that crosses ZW_END last, at its reference address), padding to ZW_END, then the ranked sections not placed
@@ -355,10 +352,13 @@ def match_fill(ref_text, sections, funcs, pins, ranked, text_start, edges=None, 
     taken.update(copies)
     # Then the selftest's own timed bodies (.text.selftest_body.<rank>_<name>, src/core/math_selftest.cpp), in rank order:
     # wait states in the harness hide the measured code, so these raise what a check can see. A body that does not fit is
-    # skipped for a smaller one after it.
+    # skipped for a smaller one after it. The helper (rank 00) first, then the DEADLINE checks' bodies, then the rest, so a hot
+    # body never takes room a deadline body could still use, whatever rank the source gives it.
+    def body_key(i):
+        name = sections[i][0][len(BODY):]
+        return (0 if name.startswith("00_") else 1 if name.partition("_")[2] in deadline else 2, name)
     bodies, cold = [], []
-    for i in sorted((i for i, s in enumerate(sections) if s[0].startswith(BODY) and i not in taken),
-                    key=lambda i: sections[i][0]):
+    for i in sorted((i for i, s in enumerate(sections) if s[0].startswith(BODY) and i not in taken), key=body_key):
         size = (sections[i][2] + 3) & ~3
         if size <= room:
             bodies.append(i)
@@ -406,16 +406,17 @@ def main(argv=None):
     pathlib.Path(a.pins).write_text(fragment("pins, tier-0 closure and their lambdas", sections, pins))
     if a.match:
         text_start = int(re.search(r"^\.text\s+0x([0-9a-f]+)", map_text, re.M).group(1), 16)
-        pinned = []
-        if a.dis and a.classes:
+        pinned, checks = [], set()
+        if a.classes:
             checks = {c for c, k in json.loads(pathlib.Path(a.classes).read_text()).get("classes", {}).items() if k == "deadline"}
+        if a.dis and a.classes:
             at = {}
             for addr, _, name in funcs:
                 at.setdefault(addr, name)
                 at.setdefault(addr & ~1, name)
-            pinned = pin_closure(code_refs(pathlib.Path(a.dis).read_text(), at, near_of(funcs)), sections, funcs, checks)
+            pinned = pin_closure(code_refs(pathlib.Path(a.dis).read_text(), at, inside_of(funcs)), sections, funcs, checks)
         fill, n, lost, (placed, left), (bodies, cold), (npin, pin_b) = match_fill(
-            pathlib.Path(a.match).read_text(), sections, funcs, pins, ranked, text_start, edges, syms, pinned)
+            pathlib.Path(a.match).read_text(), sections, funcs, pins, ranked, text_start, edges, syms, pinned, checks)
         pathlib.Path(a.fill).write_text(fragment("the shipping image's window fill (--match), then the list", sections, fill))
         print(f"  ZW    match: {n} sections of the shipping window, {lost} of its functions not out of line here; "
               f"{placed} copies of inlined hot code in its slack, {left} past it; {bodies} selftest bodies in it, "

@@ -948,7 +948,7 @@ perf-check:
 	@$(PYTHON) tools/gate.py --perf-only
 
 perf-baseline:
-	@$(PYTHON) tools/gate.py --perf-baseline
+	@$(PYTHON) tools/gate.py --perf-baseline $(if $(CHECKS),--checks=$(CHECKS))
 
 # Gate, then flash and exercise the device (hands-free, read-only plus page navigation).
 smoke: gate

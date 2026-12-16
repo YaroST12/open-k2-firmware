@@ -221,9 +221,24 @@ def compare(baseline, runs):
     return errs, notes, info
 
 
-def make_baseline(runs, version, today=None, prev=None):
+def make_baseline(runs, version, today=None, prev=None, only=None):
     """A seeded baseline dict from parsed runs (per-check minimum, tolerance from the observed spread). The `classes` map
-    is carried over from `prev` (the baseline it replaces): it is set by hand, from the profile."""
+    is carried over from `prev` (the baseline it replaces): it is set by hand, from the profile. `only` (names): re-take just
+    those checks; every other entry, and the header, stay as `prev` has them (each re-taken entry says which build and day)."""
+    if only:
+        unknown = sorted(n for n in only if n not in merge_runs(runs))
+        if unknown:
+            raise PerfError(f"not in the selftest output: {', '.join(unknown)}")
+        if not (prev or {}).get("checks"):
+            raise PerfError("a subset needs a seeded baseline to keep the other checks from")
+        part = make_baseline(runs, version, today, prev)
+        b = json.loads(json.dumps(prev))
+        stamp = (today or datetime.date.today()).isoformat()
+        for n in only:
+            if n not in part["checks"]:
+                raise PerfError(f"{n}: no passing numbers in these runs")
+            b["checks"][n] = dict(part["checks"][n], fw=version, taken=stamp)
+        return b
     merged = merge_runs(runs)
     classes = dict((prev or {}).get("classes", {}))
     gaps = dict((prev or {}).get("zw_gaps", {}))
@@ -420,8 +435,9 @@ def perf_check(built_version=None, baseline_path=BASELINE, say=print, runner=Non
     return None
 
 
-def perf_baseline(built_version=None, baseline_path=BASELINE, say=print, runner=None, lock=hold_device):
-    """`make perf-baseline`: take the numbers from the K2, which must run the built image. Raises PerfError."""
+def perf_baseline(built_version=None, baseline_path=BASELINE, say=print, runner=None, lock=hold_device, only=None):
+    """`make perf-baseline`: take the numbers from the K2, which must run the built image. Raises PerfError. `only`: re-take
+    just those checks (`make perf-baseline CHECKS=a,b`), the rest of the file stays."""
     try:
         with lock():
             first, info = probe_device(runner=runner)
@@ -437,20 +453,27 @@ def perf_baseline(built_version=None, baseline_path=BASELINE, say=print, runner=
         raise PerfError(f"runs {bad} did not PASS: not taking a baseline from a failing selftest")
     if any(r["fw"] != first["fw"] for r in runs):
         raise PerfError("the version changed between runs (the K2 rebooted or was reflashed)")
-    b = make_baseline(runs, first["fw"], prev=load_baseline(baseline_path))
+    b = make_baseline(runs, first["fw"], prev=load_baseline(baseline_path), only=only)
     Path(baseline_path).write_text(json.dumps(b, indent=2) + "\n")
-    say(f"  baseline written: {len(b['checks'])} checks from {first['fw']} ({len(runs)} runs, minimum)")
+    say(f"  baseline written: " + (f"{len(only)} of {len(b['checks'])} checks ({', '.join(only)})" if only else
+                                   f"{len(b['checks'])} checks") + f" from {first['fw']} ({len(runs)} runs, minimum)")
     unclassed = sorted(n for n in b["checks"] if b["classes"].get(n) not in CLASSES)
     if unclassed:
         say(f"  NOTICE no class (judged as {DEFAULT_CLASS}): {', '.join(unclassed)}; set `class` in {baseline_path}")
     return b
 
 
+def checks_arg(argv):
+    """The names of `--checks=a,b` (None when absent)."""
+    names = [n for a in argv if a.startswith("--checks=") for n in a[len("--checks="):].split(",") if n]
+    return names or None
+
+
 def main(argv):
     ver = image_version()
     try:
         if "--baseline" in argv:
-            perf_baseline(ver)
+            perf_baseline(ver, only=checks_arg(argv))
         else:
             reason = perf_check(ver)
             if reason:
