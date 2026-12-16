@@ -52,9 +52,9 @@ struct ModuleState {
 #if K2_WEBUSB
     remote::FrameAssembler assembler{};   // bulk OUT byte stream -> 64-byte request frames
 #endif
-    LogRing<2048> ring{};
-    BinLog<kLogBinBytes> bin{};
     Tap bus_tap = nullptr;
+    LogRing<2048> ring{};            // the big buffers last: every member starts inside one ldr/str offset (4 KB)
+    BinLog<kLogBinBytes> bin{};
 };
 constinit ModuleState g_st;
 #if K2_SCREENSHOT
