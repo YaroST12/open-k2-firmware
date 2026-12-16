@@ -126,12 +126,12 @@ class Match(unittest.TestCase):
     NM2 = NM + "080048e0 0000001e t _ZN2k23cpyEv\n"
     EDGES = {"_ZN2k28selftest12_GLOBAL__N_19check_xERNS1_3OutE": ["_ZN2k23cpyEv", "small"]}
 
-    def fill(self, syms=None, pinned=()):
+    def fill(self, syms=None, pinned=(), deadline=()):
         funcs, _ = z.parse_nm(self.NM2)
         secs = sorted(z.parse_map(self.MAP2), key=lambda s: (s[1], s[0]))
         pins, ranked, _ = z.resolve(z.read_list(LIST), secs, funcs)
         items, n, lost, (placed, left), self.bodies, _ = z.match_fill(self.REF, secs, funcs, pins, ranked, 0x08004404,
-                                                                      self.EDGES, syms, pinned)
+                                                                      self.EDGES, syms, pinned, deadline)
         return z.fragment("x", secs, items).splitlines()[1:], n, lost, placed, left
 
     def test_bodies_follow_the_copies_in_rank_order_skipping_what_does_not_fit(self):
@@ -139,6 +139,15 @@ class Match(unittest.TestCase):
         lines, _, _, placed, left = self.fill({"__zw_match_inside_end": 0x0803ff00 - 0x10 - 0x68})
         self.assertEqual((placed, left, self.bodies), (1, 0, (1, 1)))
         self.assertEqual(lines[2:5], ["__zw_match_inside_end = .;", "*(.text.hot.b.cpp?2)", "*(.text.selftest_body.02_b)"])
+
+    def test_a_deadline_body_is_placed_before_a_hot_one_of_a_lower_rank(self):
+        room = {"__zw_match_inside_end": 0x0803ff00 - 0x10 - 0x320}
+        self.fill(room)
+        self.assertEqual(self.bodies, (1, 1))
+        self.assertIn("*(.text.selftest_body.01_a)", self.fill(room)[0])        # rank order: a takes the room
+        lines = self.fill(room, deadline={"b"})[0]
+        self.assertIn("*(.text.selftest_body.02_b)", lines)
+        self.assertNotIn("*(.text.selftest_body.01_a)", lines)
 
     def test_no_room_known_leaves_the_copies_out(self):
         _, _, _, placed, left = self.fill()
