@@ -5295,6 +5295,90 @@ void test_vbus_up_on_the_first_line_never_moves() {
     dp_end();
 }
 
+// ---- pattern vbus-cut-rp-stays (NOVOO 100W C2 straight into the top plug, a phone on its USB-A port, hardware 2026-12-16) ----
+// The port shares a converter with the A port. With the A port loaded it gives plain 5 V (no PD) under our Rd, and ~8.1 s later
+// cuts VBUS itself while its Rp stays (VBUS 0, then a steady 2.34 V). Our VBUS-low detach re-attached, and on the dark line the
+// direct-plug fallback moved the Rd at 1.5 s: the charger saw its sink leave, went dark, came back with 5 V once a single Rd had
+// sat 1.82 s, and cut again 8.1 s later, cutting the A port each time (period ~14.4 s). With the Rd held on its line the charger
+// stayed in the 2.34 V state and the A port charged steadily (`pd-reread --line 1`, 7880 s).
+struct SharedPort {
+    enum Ph { Dumb, Retry, Dark } ph = Dumb;
+    unsigned line = 0;              // the line the charger attached to
+    std::uint32_t since = 0;        // phase start
+    std::uint32_t rd_since = 0;     // our Rd steady on `line` since
+    std::uint32_t gone_since = 0;   // our Rd off `line` since (0 = on it)
+    int cuts = 0;                   // Dumb -> Retry: the charger cut VBUS (the A port with it)
+    int restarts = 0;               // Retry -> Dark: the charger saw our Rd leave its line
+};
+void sp_step(SharedPort& s, unsigned ms) {
+    for (unsigned t = 0; t < ms; t += 20) {
+        g_ms += 20;
+        const unsigned rd = sw0_rd();
+        if (s.line == 0 && (rd == 1u || rd == 2u)) { s.line = rd; s.rd_since = g_ms; s.gone_since = 0; }
+        const bool on = s.line != 0 && (rd & s.line) != 0;
+        if (on) s.gone_since = 0;
+        else if (s.line != 0 && s.gone_since == 0) s.gone_since = g_ms;
+        const bool left = s.line != 0 && s.gone_since != 0 && g_ms - s.gone_since >= 200;
+        int vbus = 0;
+        if (s.ph == SharedPort::Dumb) {
+            vbus = 5000;
+            if (left) s.line = 0;
+            else if (on && g_ms - s.rd_since >= 8100) { s.ph = SharedPort::Retry; s.since = g_ms; ++s.cuts; }
+        } else if (s.ph == SharedPort::Retry) {
+            vbus = g_ms - s.since < 1000 ? 0 : 2340;
+            if (left) { s.ph = SharedPort::Dark; s.since = g_ms; s.line = 0; ++s.restarts; vbus = 0; }
+        } else {
+            if (left) s.line = 0;
+            else if (on && g_ms - s.rd_since >= 1820) { s.ph = SharedPort::Dumb; s.since = g_ms; s.rd_since = g_ms; vbus = 5000; }
+        }
+        fusb302::sink_cc((rd & 1) ? 1640 : 3300, (rd & 2) ? 1640 : 3300);   // a direct plug: the Rp on both lines
+        fusb302::sink_vbus(vbus);
+        fusb302::poll();
+        fusb302::service();
+    }
+}
+
+void test_a_vbus_cut_with_the_rp_kept_holds_the_rd_on_its_line() {
+    DirectPlug d;
+    d.wake_line = 0;
+    dp_world(d);
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    SharedPort s;
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) sp_step(s, 20);
+    CHECK_EQ(usb_has("Active CC detected"), true);
+    g_log.clear();
+    sp_step(s, 60000);
+    CHECK_EQ(s.cuts, 1);                                      // the charger's own first cut, and no cycle after it
+    CHECK_EQ(s.restarts, 0);                                  // our Rd never left the charger's line
+    CHECK_EQ(dp_moves_logged(), 0);                           // no line trial on the re-attach after the cut
+    CHECK_EQ(usb_has("Detach: VBUS low"), true);              // the detach rule itself is unchanged
+    CHECK_EQ(usb_has("VBUS went off with the Rp still on"), true);
+    CHECK_EQ(int(fusb302::line_trial().cut), int(s.line));   // the held line, for the UI and `pd status`
+    CHECK_EQ(fusb302::line_trial().live, false);
+    dp_end();
+    CHECK_EQ(int(fusb302::line_trial().cut), 0);
+}
+
+// The proof is the cut line only: a no-Rp detach (the charger left) re-attaches with the whole line schedule.
+void test_the_cut_hold_needs_the_rp_kept_and_no_pd() {
+    DirectPlug d;
+    d.wake_line = 0;
+    dp_world(d);
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::sink_cc(3300, 3300); fusb302::sink_vbus(5000); fusb302::poll(); fusb302::service(); }
+    for (int i = 0; i < 50; i++) { g_ms += 20; fusb302::sink_vbus(5000); fusb302::poll(); fusb302::service(); }
+    g_reg[0x40] = 0x00;                                       // the Rp goes with VBUS: an unplug, not a cut
+    for (int i = 0; i < 80 && !usb_has("Detach"); i++) { g_ms += 20; fusb302::sink_vbus(0); fusb302::poll(); fusb302::service(); }
+    CHECK_EQ(usb_has("Detach"), true);
+    g_reg[0x40] = 0x23;
+    g_log.clear(); g_usb.clear();
+    DirectPlug dark = d;
+    dp_step(dark, 6000);                                      // back on a dark line: the schedule runs as before
+    CHECK_EQ(usb_has("VBUS went off with the Rp still on"), false);
+    CHECK_EQ(dp_moves_logged() >= 1, true);
+    dp_end();
+}
+
 void test_a_forced_or_pinned_line_is_never_moved_by_the_fallback() {
     {   // pd-reread --line 2
         DirectPlug d;
@@ -8214,6 +8298,8 @@ int main() {
     test_direct_plug_dark_first_line_moves_the_rd_at_the_first_dwell();
     test_direct_plug_slow_waker_is_found_in_the_longer_pass();
     test_direct_plug_that_never_wakes_stays_on_the_last_line_after_the_schedule();
+    test_a_vbus_cut_with_the_rp_kept_holds_the_rd_on_its_line();
+    test_the_cut_hold_needs_the_rp_kept_and_no_pd();
     test_a_one_line_cable_keeps_the_old_behaviour_and_never_moves_for_the_fallback();
     test_vbus_up_on_the_first_line_never_moves();
     test_a_forced_or_pinned_line_is_never_moved_by_the_fallback();

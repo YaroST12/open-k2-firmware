@@ -65,6 +65,11 @@ inline constexpr const char *kNoPdNeverL = K2_P("No PD offers seen");           
 inline constexpr const char *kNoPdUnansweredL = K2_P("PD offers went unanswered");  // Sink tab: the device took power, never talked
 inline constexpr const char *kNoPdLines[] = {kNoPdNeverL, kNoPdUnansweredL};
 static_assert(all_fit_p(kNoPdLines, 8, kLinePx), "a no-PD line is wider than 26 cells");
+// pattern vbus-cut-rp-stays: the charger cut VBUS under our Rd and kept its Rp (no PD); the K2 holds its Rd on that line (no retry
+// of its own, so the charger's other port keeps power). A replug with the other port free brought PD back (NOVOO C2, 2026-12-16).
+inline constexpr const char *kCutHead = K2_P("VBUS cut"), *kCutL = K2_P("Rp stays. Rd held"), *kCutL2 = K2_P("Free other port, replug");
+inline constexpr const char *kCutLines[] = {kCutL, kCutL2};
+static_assert(all_fit_p(kCutLines, 8, kLinePx), "a VBUS-cut line is wider than 26 cells");
 
 // ---- footers (at most 27 characters, facts, no key names; the Source hint names an action, not a key) -----------------------------------------------------------
 inline constexpr const char *kSourceUnread = K2_P("Not asked. Reset & re-read");   // the attach's auto read did not run (a tool, inline or passive link)

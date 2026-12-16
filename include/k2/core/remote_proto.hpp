@@ -1606,6 +1606,7 @@ struct PdTriggerSnapshot {
     // fusb302::contract() whoever owns it (our sink or, inline, the sniffed one): valid, mv, op_ma (appended after obs_ma).
     uint8_t con_valid = 0;
     uint16_t con_mv = 0, con_ma = 0;
+    uint8_t cut_line = 0;              // fusb302::line_trial().cut: our Rd held on CC1 / CC2 after the source cut VBUS, Rp kept (appended after con_ma)
 };
 // Result of PD_ATTACH: Ok carries the trigger snapshot; any other status is a refusal (err = pd::Err) and the
 // snapshot is not sent. `raised` (not on the wire): the attach actually started or holds a contract above 5 V (a request

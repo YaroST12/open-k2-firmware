@@ -1161,6 +1161,20 @@ static void test_auto_wake_waits_for_the_line_trial() {
     CHECK_EQ(wake_asks(), 1);
 }
 
+// pattern vbus-cut-rp-stays: the charger cut VBUS and kept its Rp, the driver holds our Rd on the line. A wake's Rd cycle would
+// restart the charger and cut its other port with it (NOVOO C2, 2026-12-16): the overview never wakes over the hold.
+static void test_auto_wake_never_over_a_vbus_cut_hold() {
+    Ui &ui = fresh_ui();
+    asleep_port(ui);
+    g_stub.trial_cut = 1;
+    uint32_t t = open_overview(ui, 20000);
+    t = run_ticks(ui, t, 60);
+    CHECK_EQ(wake_asks(), 0);
+    g_stub.trial_cut = 0;                                       // the port is up again or the Rp left: the normal rules
+    t = run_ticks(ui, t, 10);
+    CHECK_EQ(wake_asks(), 1);
+}
+
 static void test_auto_wake_not_on_other_tabs_or_views() {
     {
         Ui &ui = fresh_ui();
@@ -5182,6 +5196,19 @@ static void test_overview_slices_facts_only() {
         t = open_overview(ui, t);
         slice_dump(ui, t, "missed_pd");
     }
+    {   // pattern vbus-cut-rp-stays: the charger cut VBUS (2.34 V left), kept its Rp, our Rd held on CC1: VBUS cut WARN, two lines
+        Ui &ui = blank_ui();
+        g_stub.pm.vbus_mv = 2340; g_stub.cc = 1;
+        g_stub.pin = 1;
+        g_stub.trial_cut = 1;
+        uint32_t t = run_ticks(ui, 20000, 19);
+        set_cc(1660, 3300);
+        t = open_overview(ui, t);
+        slice_dump(ui, t, "vbus_cut", true);
+        CHECK(slice_line_ink(0, 0) > 0);
+        CHECK(slice_line_ink(0, 1) > 0);
+        g_stub.trial_cut = 0;
+    }
     {   // a 3 A Rp, no PD traffic, the K2 holds Rd: NO PD charger, K2 SELF sink
         Ui &ui = blank_ui();
         g_stub.pm.vbus_mv = 5000; g_stub.cc = 1;
@@ -5653,6 +5680,7 @@ int main() {
     test_auto_wake_once_on_the_charger_overview();
     test_auto_wake_settles_then_toasts();
     test_auto_wake_waits_for_the_line_trial();
+    test_auto_wake_never_over_a_vbus_cut_hold();
     test_auto_wake_not_on_other_tabs_or_views();
     test_auto_wake_honours_the_auto_read_block();
     test_auto_wake_needs_the_live_facts_too();

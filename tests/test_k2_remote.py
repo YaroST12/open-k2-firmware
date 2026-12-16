@@ -1505,6 +1505,16 @@ class ActivePd(unittest.TestCase):
         self.assertFalse(old["observed"])
         self.assertNotIn("observed", kr.render("pd", old))
 
+    def test_pd_status_names_the_rd_held_after_a_vbus_cut(self):
+        # 33 bytes: ..., the contract (valid u8, mv u16, ma u16), then cut_line u8 (pattern vbus-cut-rp-stays)
+        base = bytes(self.TRIG + bytes([2, 0, 0, 0]) + bytes([0]) + bytes([0, 0]) + bytes([0]) + bytes(6) + bytes(5))
+        r = kr.decode_pd_trigger(base + bytes([1]))
+        self.assertEqual(r["cut_line"], 1)
+        self.assertIn("VBUS cut, Rd held on CC1", kr.render("pd", r))
+        old = kr.decode_pd_trigger(base)                   # firmware before: 32 bytes
+        self.assertEqual(old["cut_line"], 0)
+        self.assertNotIn("VBUS cut", kr.render("pd", old))
+
     def test_request_without_confirm_sends_flag_zero(self):
         link = self.Link({kr.CMD_PD_TRIGGER_STATUS: self.TRIG})
         kr.cmd_pd(link, self.args(pd_cmd="request", pos=2, mv=0, ma=0, confirm=False))

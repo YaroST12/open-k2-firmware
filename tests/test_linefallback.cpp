@@ -216,7 +216,48 @@ void test_hunt_stays_on_the_cc_line_next_to_an_ra_or_open_net() {
     CHECK_EQ(hunt_moves(s, 0, 2100, 9000, false, 1650, true, 1700).size() == 2, true); // similar levels: alternate
 }
 
+// pattern vbus-cut-rp-stays: a VBUS cut on our Rd's line with the Rp kept and no PD proves the line for the next attach only.
+void test_a_cut_with_the_rp_kept_holds_the_line_for_the_next_attach() {
+    pd::CutHold h;
+    CHECK_EQ(h.on_vbus_detach(1000, 1, true, true, false), true);
+    CHECK_EQ(int(h.pending(1500)), 1);
+    CHECK_EQ(h.on_attach(1520, 1), true);                     // the scan re-latched the same line ~0.5 s later
+    CHECK_EQ(int(h.held()), 1);
+    CHECK_EQ(int(h.pending(1600)), 0);                        // consumed: one attach per cut
+    h.vbus_back();                                            // the port powered up again: an ordinary attach
+    CHECK_EQ(int(h.held()), 0);
+}
+
+void test_the_cut_hold_needs_the_rp_our_rd_and_no_pd() {
+    pd::CutHold h;
+    CHECK_EQ(h.on_vbus_detach(1000, 2, false, true, false), false);   // the Rp went with VBUS: an unplug
+    CHECK_EQ(h.on_vbus_detach(1000, 2, true, false, false), false);   // not our Rd (inline, a pin, the Ra mode)
+    CHECK_EQ(h.on_vbus_detach(1000, 2, true, true, true), false);     // PD talked on this attach: the PD paths own the cut
+    CHECK_EQ(h.on_vbus_detach(1000, 0, true, true, false), false);
+    CHECK_EQ(int(h.pending(1100)), 0);
+    CHECK_EQ(h.on_attach(1100, 2), false);
+    CHECK_EQ(int(h.held()), 0);
+}
+
+void test_the_cut_proof_expires_and_another_line_takes_nothing() {
+    pd::CutHold h;
+    h.on_vbus_detach(1000, 1, true, true, false);
+    CHECK_EQ(h.on_attach(1300, 2), false);                    // the other line: no hold, and the proof is spent
+    CHECK_EQ(int(h.held()), 0);
+    CHECK_EQ(int(h.pending(1400)), 0);
+    h.on_vbus_detach(5000, 1, true, true, false);
+    CHECK_EQ(int(h.pending(5000 + pd::kCutReattachMs)), 1);
+    CHECK_EQ(int(h.pending(5000 + pd::kCutReattachMs + 1)), 0);   // a later attach is a new partner's
+    CHECK_EQ(h.on_attach(5000 + pd::kCutReattachMs + 20, 1), false);
+    h.on_vbus_detach(9000, 2, true, true, false);
+    h.clear();                                                // any other detach
+    CHECK_EQ(int(h.pending(9100)), 0);
+}
+
 int main() {
+    test_a_cut_with_the_rp_kept_holds_the_line_for_the_next_attach();
+    test_the_cut_hold_needs_the_rp_our_rd_and_no_pd();
+    test_the_cut_proof_expires_and_another_line_takes_nothing();
     test_hunt_stays_on_the_cc_line_next_to_an_ra_or_open_net();
     test_hunt_above_5v_alternates_1000_1000_3000_then_every_11_s();
     test_hunt_at_5v_stops_after_four_moves();

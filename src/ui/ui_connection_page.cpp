@@ -981,6 +981,8 @@ conn::Facts Ui::passive_facts() const {
 // the woken attach is a new session, so the survey's auto read runs on it once. Never while anything blocks the auto read.
 void ConnectionPage::auto_wake(uint32_t now_ms) {
     if (fusb302::line_trial().live) return;   // the direct-plug fallback is moving our Rd on this attach: its own wake, not ours
+    // pattern vbus-cut-rp-stays: the charger cut VBUS and kept its Rp; a wake's Rd cycle would restart it and cut its other port too
+    if (fusb302::line_trial().cut != 0) return;
     // A re-read (Reset & re-read, a woken attach) presents its own Rd: the port is dark until the caps come, and a wake over it
     // would cycle CC and spend the auto read the reset re-armed (HW 2026-12-15: Baseus 140W kept 6 offers, no EPR list).
     if (fusb302::reread_status().state == pd::RereadState::Running) return;
@@ -2670,6 +2672,14 @@ void add_pd_rev(Section &s, uint32_t irev) {
     if (live_inline) {   // the reading is the contract section's
         s.dim = d.live_vbus_mv < 1000;
         t.head.put((verdict == pd::PdVerdict::None && d.live_vbus_mv <= pd::kVSafe5MaxMv) ? K2_P("No PD seen") : K2_P("PD missed"));
+        return;
+    }
+    if (fusb302::line_trial().cut != 0) {   // pattern vbus-cut-rp-stays: the charger cut VBUS, kept its Rp; our Rd stays on the line
+        s.dim = false;
+        t.head.put(text::conn::kCutHead);
+        s.add("WARN", Ident::Warn);
+        t.line.put(text::conn::kCutL);
+        t.line2.put(text::conn::kCutL2);
         return;
     }
     s.dim = true;

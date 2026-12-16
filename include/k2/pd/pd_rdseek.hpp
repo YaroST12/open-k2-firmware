@@ -180,6 +180,41 @@ private:
     std::uint8_t moves_ = 0;
 };
 
+// pattern vbus-cut-rp-stays (NOVOO 100W C2 on the top plug with a phone on its USB-A port, 2026-12-16): the port gives plain 5 V
+// (no PD) under our Rd, then cuts VBUS itself ~8.1 s later while its Rp stays on the line. The VBUS-low detach re-attaches on a
+// dark line, and the line trial above then moved the Rd at 1.5 s: the charger saw its sink leave, restarted, and cut again (the
+// A port with it) every ~14.4 s. A line whose Rp outlived the cut is the source's, proven: the re-attach after that detach keeps
+// it and runs no line trial, like a phone's fixed Rd. Only for our own Rd and an attach with no PD at all; the proof is consumed
+// by the next attach within kCutReattachMs (the scan re-latches ~0.5 s after the detach) and ends with any other detach.
+inline constexpr std::uint32_t kCutReattachMs = 2000;
+
+class CutHold {
+public:
+    void clear() { *this = CutHold{}; }
+    // The VBUS-low detach fired on `line`: `rp_kept` the comparator still sees the Rp there, `own` the Rd is ours (not inline),
+    // `pd_seen` a PD frame decoded on this attach. Returns true when the next attach should keep the line.
+    bool on_vbus_detach(std::uint32_t now, std::uint8_t line, bool rp_kept, bool own, bool pd_seen) {
+        clear();
+        if (!rp_kept || !own || pd_seen || (line != 1 && line != 2)) return false;
+        line_ = line;
+        at_ = now;
+        return true;
+    }
+    // The line the scan should prefer now (0: none).
+    std::uint8_t pending(std::uint32_t now) const { return line_ != 0 && now - at_ <= kCutReattachMs ? line_ : 0; }
+    // A fresh attach on `line`: true when it is the cut line, which is then held for this attach. Any attach consumes the proof.
+    bool on_attach(std::uint32_t now, std::uint8_t line) {
+        held_ = pending(now) == line && line != 0 ? line : 0;
+        line_ = 0;
+        return held_ != 0;
+    }
+    std::uint8_t held() const { return held_; }   // 1 / 2: the attach keeps its line after a cut; 0: no hold
+    void vbus_back() { held_ = 0; }                 // the port is up again: an ordinary attach (the next cut proves it again)
+private:
+    std::uint8_t line_ = 0, held_ = 0;
+    std::uint32_t at_ = 0;
+};
+
 // The passive listen hunt (inline, 2026-11-24: one plug orientation decoded nothing until the cable was flipped). The attach
 // scan names the line from DC levels alone, and inline both nets can look like CC (a source's Rp on both pins of a plug, an Ra
 // or the board's CC2 bias net on the unused one); nothing tested the pick against BMC. So while the K2 presents nothing of its
