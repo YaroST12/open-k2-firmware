@@ -286,6 +286,49 @@ class DecisionAuditTest(unittest.TestCase):
         self.assertIn("result_rows", cases)
         self.assertNotIn("systick", cases)
 
+    def test_run_dirs_do_not_overwrite_and_latest_follows(self):
+        import datetime as dt
+        now = dt.datetime(2026, 12, 16, 10, 0, 0)
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td)
+            r1 = da.make_run_dir(out, "zw", now)
+            (r1 / "report.md").write_text("one")
+            da.point_latest(out, r1)
+            r2 = da.make_run_dir(out, "zw", now)  # same second and label
+            (r2 / "report.md").write_text("two")
+            da.point_latest(out, r2)
+            r3 = da.make_run_dir(out, "flash+ram", now)
+            self.assertEqual(r1.name, "20261216-100000-zw")
+            self.assertNotEqual(r1, r2)
+            self.assertEqual((r1 / "report.md").read_text(), "one")
+            self.assertEqual((out / "latest" / "report.md").read_text(), "two")
+            self.assertTrue(r3.is_dir())
+
+    def test_live_run_writes_last_layout_only_with_save_layout(self):
+        import unittest.mock as um
+        layout = {"room_slack_bytes": 1168}
+        def run(extra, out):
+            with um.patch.object(da, "run_host_elf_tools", return_value=({}, [], {})), \
+                 um.patch.object(da, "collect_stack_info", return_value={"frames": [], "main_chain": [], "isr_chain": []}), \
+                 um.patch.object(da, "collect_system_telemetry", return_value={}), \
+                 um.patch.object(da, "collect_selftest_layout", return_value=layout), \
+                 um.patch.object(da, "format_telemetry_section", return_value=[]), \
+                 um.patch.object(da, "format_markdown_report", return_value="md"), \
+                 um.patch.object(da, "describe_build_dir", return_value={"path": "p", "version": "v", "head": "h", "matches_head": True, "outside_tree": False}), \
+                 um.patch.object(da, "collect_ram_targets", return_value=[]), \
+                 um.patch.object(da, "latest_functions_tsv", return_value=None), \
+                 um.patch.dict(da.os.environ, {"GEMINI_API_KEY": "x"}):
+                return da.main(["--domains", "zw", "--out", str(out)] + extra)
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td)
+            self.assertEqual(run([], out), 0)
+            self.assertFalse((out / "last-layout.json").exists())
+            runs = [p for p in out.iterdir() if p.is_dir() and not p.is_symlink()]
+            self.assertEqual(len(runs), 1)
+            self.assertTrue((runs[0] / "layout.json").is_file())
+            self.assertEqual(run(["--save-layout"], out), 0)
+            self.assertTrue((out / "last-layout.json").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

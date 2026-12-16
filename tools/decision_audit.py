@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import dataclasses
+import datetime
 import json
 import os
 import re
@@ -2014,6 +2015,30 @@ def _eval_batch(ex: concurrent.futures.ThreadPoolExecutor, items: list[tuple[Any
     return [f.result() for f in futs]
 
 
+def make_run_dir(out_dir: Path, label: str, now: datetime.datetime | None = None) -> Path:
+    """Create <out>/<YYYYmmdd-HHMMSS>-<label>/ (suffix -N on a collision) so no run overwrites another."""
+    stamp = (now or datetime.datetime.now()).strftime("%Y%m%d-%H%M%S")
+    base = out_dir / f"{stamp}-{label}"
+    run = base
+    n = 2
+    while run.exists():
+        run = out_dir / f"{base.name}-{n}"
+        n += 1
+    run.mkdir(parents=True)
+    return run
+
+
+def point_latest(out_dir: Path, run_dir: Path) -> None:
+    """Make <out>/latest the newest run: a symlink, or latest.txt holding the folder name if symlinks fail."""
+    link = out_dir / "latest"
+    try:
+        if link.is_symlink() or link.is_file():
+            link.unlink()
+        link.symlink_to(run_dir.name, target_is_directory=True)
+    except OSError:
+        (out_dir / "latest.txt").write_text(run_dir.name + "\n")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--tsv", type=Path, help="functions.tsv from tools/size_report.py (defaults to latest in runs/size/)")
@@ -2172,7 +2197,8 @@ def main(argv: list[str] | None = None) -> int:
         d_res = rank_diff_findings(_eval_batch(ex, diff_cands, lambda d, t: {"path": d.path, "is_hot_file": d.is_hot_file, "hot_syms_in_file": d.hot_syms_in_file, "bytes_in_zw": d.bytes_in_zw, "est_tokens": t}, DIFF_ZW_QUESTIONS, api_key, a.model))
         t_res = rank_perf_triage_findings(_eval_batch(ex, triage_cands, lambda c, t: {"check_name": c.check_name, "delta_pct": c.delta_pct, "cycles_note": c.cycles_note, "body_status": c.body_status, "est_tokens": t}, PERF_TRIAGE_QUESTIONS, api_key, a.model))
 
-    out_dir.mkdir(parents=True, exist_ok=True)
+    label = "+".join(sorted(want) + (["diff"] if a.diff else []) + (["perf-log"] if a.perf_log else [])) or "none"
+    run_dir = make_run_dir(out_dir, label)
     md = format_markdown_report(
         f_res, a.model, tel=tel, stack_info=stack_info, ram_objects=all_ram,
         ram_results=r_res, perf_results=p_res, zw_results=z_res, diff_results=d_res, triage_results=t_res,
@@ -2183,14 +2209,15 @@ def main(argv: list[str] | None = None) -> int:
         "flash_stack": f_res, "ram_static": r_res, "perf_hot": p_res, "zw_evict": z_res,
         "diff_zw": d_res, "perf_triage": t_res,
     }
-    (out_dir / "report.json").write_text(json.dumps(payload_json, indent=2) + "\n")
-    (out_dir / "report.md").write_text(md)
-    (out_dir / "last-layout.json").write_text(json.dumps(st_layout, indent=2) + "\n")
+    (run_dir / "report.json").write_text(json.dumps(payload_json, indent=2) + "\n")
+    (run_dir / "report.md").write_text(md)
+    (run_dir / "layout.json").write_text(json.dumps(st_layout, indent=2) + "\n")  # last-layout.json moves only with --save-layout
     if f_res:
-        (out_dir / "backlog.json").write_text(json.dumps(f_res, indent=2) + "\n")
-        (out_dir / "backlog.md").write_text(format_markdown_report(f_res, a.model))
+        (run_dir / "backlog.json").write_text(json.dumps(f_res, indent=2) + "\n")
+        (run_dir / "backlog.md").write_text(format_markdown_report(f_res, a.model))
+    point_latest(out_dir, run_dir)
     print("\n" + md)
-    print(f"Saved full report to {out_dir / 'report.md'} and {out_dir / 'report.json'}")
+    print(f"Saved run to {run_dir} (also {out_dir / 'latest'}): report.md, report.json, layout.json")
     if a.fail_on_risk is not None and any(r["risk_score"] >= a.fail_on_risk for r in d_res):
         print(f"FAIL: diff ZW crowding risk exceeded threshold ({a.fail_on_risk})", file=sys.stderr)
         return 3
