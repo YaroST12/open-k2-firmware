@@ -354,3 +354,11 @@ class Scheme(unittest.TestCase):
         for n in names:
             self.assertTrue((self.ROOT / n).is_file(), n)
             self.assertTrue(n.startswith("src/") and n.endswith(".cpp"), n)
+
+    def test_wire_deadline_rx_and_attach_helpers_stay_pinned(self):
+        pins = {l.split()[3] for l in (self.ROOT / "tools/zw_hot.txt").read_text().splitlines() if l.startswith("P ")}
+        for sym in ("_ZN2k27pdtrace2rxEhtSt4spanIKhLj4294967295EE", "_ZN2k27pdtrace5resetENS0_9ResetKindE",
+                    "_ZN2k27pdtrace2ccENS0_7CcEventEhh", "_ZN2k27fusb3026detail11cc_switchesEbh",
+                    "_ZN2k22pd6Engine12reset_sourceEv", "_ZN2k22pd11lookup_heldERKNS0_10SourceCapsEttNS0_7PdoTypeE",
+                    "_ZN2k22pd4Sink6on_vdmEtSt4spanIKhLj4294967295EEm"):
+            self.assertIn(sym, pins)
