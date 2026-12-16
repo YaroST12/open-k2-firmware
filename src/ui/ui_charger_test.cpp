@@ -3075,6 +3075,31 @@ void ChargerTestPage::bar_update(int32_t vbus, bool judged_out) {
 
 // The Step row: the unit row's running cell ("3.3-21V" and its kind, returned for the badge; a bare level gets the unit's word:
 // "QC2 9V", or the PD / EPR kind), or the stage the run is in (a handshake window, an interlude, the run's start).
+namespace {
+// The in-flight step's token on a unit row and its level: the RowTokens (about 600 B) die here, before the grid row builds its own.
+[[gnu::noinline]] int step_token(const result_layout::CompactGrid &layout, size_t row, const ct::Runner &r, uint16_t &mv) {
+    result_layout::RowTokens rt;
+    result_layout::row_tokens(layout, row, r.steps(), r.sweep_view(), rt);
+    const int tk = running_token(rt, layout.rows[row], r);
+    mv = tk >= 0 ? rt.toks[static_cast<size_t>(tk)].mv : uint16_t(0);
+    return tk;
+}
+// The step's own name when no chip of the row stands for it (kept out of step_text so its Step and label are off its frame): the
+// offer kind, 0 with no step shown.
+[[gnu::noinline]] uint8_t step_name(const ct::Runner &r, StrBufBase &out) {
+    ct::Step pt;
+    const ct::Step *st = shown_step(r, pt);
+    if (!st) return 0;
+    // the VOOC family asks no voltage (detection only): the unit's word alone, never "VOOC 5V"
+    const bool vooc = st->algorithm == A::Vooc || st->algorithm == A::SuperVooc || st->algorithm == A::SuperVooc65;
+    const auto name = vooc ? step_label::protocol(*st) : step_label::label(*st);
+    std::string_view v = name.view();
+    const uint8_t kind = static_cast<uint8_t>(kit::split_kind(v));   // "AVS 12V": the name leads with the offer's kind
+    out.put(v);
+    return kind;
+}
+}  // namespace
+
 uint8_t ChargerTestPage::step_text(StrBufBase &out) {
     const ct::Runner &r = s_.runner_;
     const ct::Interlude il = r.interlude();
@@ -3086,9 +3111,8 @@ uint8_t ChargerTestPage::step_text(StrBufBase &out) {
     if (line_n_ == 0) return 0;
     const int line = std::clamp(unit_line_, 0, static_cast<int>(line_n_) - 1);
     const auto ln = lines_[static_cast<size_t>(line)];
-    result_layout::RowTokens rt;
-    result_layout::row_tokens(layout_, ln.row(), r.steps(), r.sweep_view(), rt);
-    const int tk = running_token(rt, layout_.rows[ln.row()], r);
+    uint16_t tk_mv = 0;
+    const int tk = step_token(layout_, ln.row(), r, tk_mv);
     const GridRowArgs ga{layout_, std::span<const result_layout::CompactLine>(lines_.data(), line_n_), r.steps(), r.sweep_view(),
                          true, false, tk, -1, true};   // the cell keeps its kind
     kit::ResultRowSpec rs;
@@ -3098,22 +3122,11 @@ uint8_t ChargerTestPage::step_text(StrBufBase &out) {
     for (int i = 0; i < rs.n && cell.empty(); ++i)
         if (rs.cells[i].verdict == kit::Verdict::Running) { cell = rs.cells[i].label; kind = rs.cells[i].kind; }
     if (!r.steps().empty() && r.index() < r.steps().size() && ct::is_fc_sweep(r.steps()[r.index()])) cell = {};   // the dot borrows 5V; the row names the sweep
-    if (cell.empty()) {   // the step has no chip of its own here (merged into a decided one): its name
-        ct::Step pt;
-        const ct::Step *st = shown_step(r, pt);
-        if (!st) return 0;
-        // the VOOC family asks no voltage (detection only): the unit's word alone, never "VOOC 5V"
-        const bool vooc = st->algorithm == A::Vooc || st->algorithm == A::SuperVooc || st->algorithm == A::SuperVooc65;
-        const auto name = vooc ? step_label::protocol(*st) : step_label::label(*st);
-        std::string_view v = name.view();
-        kind = static_cast<uint8_t>(kit::split_kind(v));   // "AVS 12V": the name leads with the offer's kind
-        out.put(v);
-        return kind;
-    }
+    if (cell.empty()) return step_name(r, out);   // the step has no chip of its own here (merged into a decided one): its name
     if (kind) cell.remove_prefix(kit::kKindCells);
     else if (cell[0] >= '0' && cell[0] <= '9') {
         if (layout_.rows[ln.row()].kind == result_layout::CompactKind::Pd)   // a fixed level of the PD block, on any of its lines
-            kind = static_cast<uint8_t>(tk >= 0 && rt.toks[static_cast<size_t>(tk)].mv > 20000 ? kit::OfferKind::Epr : kit::OfferKind::Pd);
+            kind = static_cast<uint8_t>(tk >= 0 && tk_mv > 20000 ? kit::OfferKind::Epr : kit::OfferKind::Pd);
         else if (!rs.label.empty() && text_cells(rs.label) + 1u + text_cells(cell) <= kChipSmallCells) out.put(rs.label).put_char(' ');
     }
     out.put(cell);
