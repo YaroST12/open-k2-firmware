@@ -51,14 +51,7 @@
     "ws_b1": "canary",
     "ws_ram": "canary"
   },
-  "zw_gaps": {
-    "pd_codec": [
-      "pd::parse_vdm"
-    ],
-    "pd_sink": [
-      "pd::lookup_held"
-    ]
-  },
+  "zw_gaps": {},
   "checks": {
     "adc_calc": {
       "cyc": 30835,
