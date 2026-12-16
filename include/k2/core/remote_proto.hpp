@@ -2310,6 +2310,83 @@ template <Backend B>
     }
 }
 
+// handle_state's heavy cases: each snapshot struct lives in its own frame, so only the live case's locals sit on the stack
+// (the combined frame sat on the worst main-loop chain, through GetState -> keys()).
+// One snapshot reply per call site (every lambda is its own instantiation), so a snapshot struct held by value lives only
+// in that helper's frame and not in the dispatcher's.
+template <Backend B, class Enc>
+[[gnu::noinline]] bool snap_reply(FrameCtx &f, B &backend, Enc enc) {
+    return reply_ok(f, enc(backend, f.span()));
+}
+
+template <Backend B>
+[[gnu::noinline]] bool state_get(std::span<const uint8_t> p, B &backend, FrameCtx &f) {
+    switch (p.empty() ? 0 : p[0]) {
+    case 0: return snap_reply(f, backend, [](B &b, std::span<uint8_t> o) { return encode_state(o, b.state()); });
+    case 1: return snap_reply(f, backend, [](B &b, std::span<uint8_t> o) { return encode_session(o, b.session()); });
+    case 2: return snap_reply(f, backend, [](B &b, std::span<uint8_t> o) { return encode_diag(o, b.diag()); });
+    case 3: return snap_reply(f, backend, [](B &b, std::span<uint8_t> o) { return encode_keys(o, b.keys()); });
+    case 4: return snap_reply(f, backend, [](B &b, std::span<uint8_t> o) { return encode_calibration(o, b.calibration_info()); });
+    default: return reply_bad_arg(f);
+    }
+}
+
+template <Backend B>
+[[gnu::noinline]] bool state_pdos(std::span<const uint8_t> p, B &backend, FrameCtx &f) {
+    const uint8_t index = p.empty() ? 0 : p[0];
+    const PdoSnapshot snap = backend.pdos();
+    if (index >= kMaxPdos || (index > 0 && index >= snap.num_pdos)) return reply_bad_arg(f);
+    return reply_ok(f, encode_pdo(f.span(), snap, index));
+}
+
+template <Backend B>
+[[gnu::noinline]] bool state_boot_info(std::span<const uint8_t> p, B &backend, FrameCtx &f) {
+    const uint8_t part = p[0];
+    const uint16_t off = rd16(&p[1]);
+    if (part == kBootInfoText) {
+        f.buf[0] = part;
+        return reply_chunk_read(f, 1, off, backend.boot_text(off == 0), kBootInfoChunk,
+            [](void *c, uint16_t o, std::span<uint8_t> d) -> size_t {
+                static_cast<B *>(c)->boot_text_read(o, d);
+                return d.size();
+            }, &backend);
+    }
+    if (part == kBootInfoSamplePart) {
+        const uint16_t total = backend.boot_sample_count();
+        if (off > total) return reply_bad_arg(f);
+        const size_t n = std::min<size_t>(kBootInfoSamples, total - off);
+        f.buf[0] = part;
+        for (size_t i = 0; i < n; i++) {
+            const bootinfo::PowerSample s = backend.boot_sample(uint16_t(off + i));
+            uint8_t *d = &f.buf[6 + i * kBootInfoSampleBytes];
+            wr16(d, s.vbus_mv); wr16(d + 2, s.cc1_mv); wr16(d + 4, s.cc2_mv); wr16(d + 6, s.aux_mv);
+            d[8] = s.plus ? 1 : 0;
+        }
+        return reply_chunk_hdr(f, 1, off, total, n, kBootInfoSampleBytes);
+    }
+    return reply_bad_arg(f);
+}
+
+template <Backend B>
+[[gnu::noinline]] bool state_screenshot(std::span<const uint8_t> p, B &backend, FrameCtx &f) {
+    if (backend.shot_busy()) return reply_byte(f, Status::Busy, kShotRefusedTiming);   // refused, never queued
+    if constexpr (requires { backend.screenshot_opts(uint8_t{}); }) backend.screenshot_opts(p.empty() ? uint8_t{0} : p[0]);
+    const Status st = backend.screenshot();
+    if (st != Status::Ok) return reply_status(f, st);
+    return reply_ok(f, encode_screen_info(f.span(), backend.screen_info()));
+}
+
+template <Backend B>
+[[gnu::noinline]] bool state_power(std::span<const uint8_t> p, B &backend, FrameCtx &f) {
+    if (!p.empty()) {
+        PowerSet s;
+        const Status vst = parse_power_set(p, s);
+        if (vst != Status::Ok) return reply_status(f, vst);
+        backend.power_set(s);
+    }
+    return reply_ok(f, encode_power(f.span(), backend.power()));
+}
+
 template <Backend B>
 [[gnu::noinline]] bool handle_state(Cmd cmd, std::span<const uint8_t> p, B &backend, FrameCtx &f) {
     switch (cmd) {
@@ -2318,33 +2395,19 @@ template <Backend B>
         const PingInfo info = backend.ping();
         return reply_ok(f, p.empty() ? encode_ping(f.span(), info) : encode_ping_hw(f.span(), info));
     }
-    case Cmd::GetState: {
-        switch (p.empty() ? 0 : p[0]) {
-        case 0: return reply_ok(f, encode_state(f.span(), backend.state()));
-        case 1: return reply_ok(f, encode_session(f.span(), backend.session()));
-        case 2: return reply_ok(f, encode_diag(f.span(), backend.diag()));
-        case 3: return reply_ok(f, encode_keys(f.span(), backend.keys()));
-        case 4: return reply_ok(f, encode_calibration(f.span(), backend.calibration_info()));
-        default: return reply_bad_arg(f);
-        }
-    }
-    case Cmd::GetPdos: {
-        const uint8_t index = p.empty() ? 0 : p[0];
-        const PdoSnapshot snap = backend.pdos();
-        if (index >= kMaxPdos || (index > 0 && index >= snap.num_pdos)) return reply_bad_arg(f);
-        return reply_ok(f, encode_pdo(f.span(), snap, index));
-    }
+    case Cmd::GetState: return state_get(p, backend, f);
+    case Cmd::GetPdos: return state_pdos(p, backend, f);
     case Cmd::GetEmarker: {
         const uint8_t part = p.empty() ? 0 : p[0];
         if (part > 4) return reply_bad_arg(f);
-        return reply_ok(f, encode_emarker(f.span(), backend.emarker(), part));
+        return snap_reply(f, backend, [part](B &b, std::span<uint8_t> o) { return encode_emarker(o, b.emarker(), part); });
     }
     case Cmd::GetIdentity:
-        return reply_ok(f, encode_identity(f.span(), backend.identity()));
+        return snap_reply(f, backend, [](B &b, std::span<uint8_t> o) { return encode_identity(o, b.identity()); });
     case Cmd::FactoryWipe: {
         const int mode = parse_magic_reset(p, kFactoryWipeMagic);
         if (mode < 0) return reply_status(f, mode == -1 ? Status::BadLength : Status::BadArg);
-        return reply_ok(f, encode_factory_wipe(f.span(), backend.factory_wipe(static_cast<uint8_t>(mode))));
+        return snap_reply(f, backend, [mode](B &b, std::span<uint8_t> o) { return encode_factory_wipe(o, b.factory_wipe(static_cast<uint8_t>(mode))); });
     }
     case Cmd::FlashDump: {
         const uint32_t addr = rd32(p.data());
@@ -2355,52 +2418,13 @@ template <Backend B>
         backend.flash_read(addr, std::span<uint8_t>(f.buf + 5, n));
         return reply_ok(f, 5 + n);
     }
-    case Cmd::BootInfo: {
-        const uint8_t part = p[0];
-        const uint16_t off = rd16(&p[1]);
-        if (part == kBootInfoText) {
-            f.buf[0] = part;
-            return reply_chunk_read(f, 1, off, backend.boot_text(off == 0), kBootInfoChunk,
-                [](void *c, uint16_t o, std::span<uint8_t> d) -> size_t {
-                    static_cast<B *>(c)->boot_text_read(o, d);
-                    return d.size();
-                }, &backend);
-        }
-        if (part == kBootInfoSamplePart) {
-            const uint16_t total = backend.boot_sample_count();
-            if (off > total) return reply_bad_arg(f);
-            const size_t n = std::min<size_t>(kBootInfoSamples, total - off);
-            f.buf[0] = part;
-            for (size_t i = 0; i < n; i++) {
-                const bootinfo::PowerSample s = backend.boot_sample(uint16_t(off + i));
-                uint8_t *d = &f.buf[6 + i * kBootInfoSampleBytes];
-                wr16(d, s.vbus_mv); wr16(d + 2, s.cc1_mv); wr16(d + 4, s.cc2_mv); wr16(d + 6, s.aux_mv);
-                d[8] = s.plus ? 1 : 0;
-            }
-            return reply_chunk_hdr(f, 1, off, total, n, kBootInfoSampleBytes);
-        }
-        return reply_bad_arg(f);
-    }
-    case Cmd::Screenshot: {
-        if (backend.shot_busy()) return reply_byte(f, Status::Busy, kShotRefusedTiming);   // refused, never queued
-        if constexpr (requires { backend.screenshot_opts(uint8_t{}); }) backend.screenshot_opts(p.empty() ? uint8_t{0} : p[0]);
-        const Status st = backend.screenshot();
-        if (st != Status::Ok) return reply_status(f, st);
-        return reply_ok(f, encode_screen_info(f.span(), backend.screen_info()));
-    }
+    case Cmd::BootInfo: return state_boot_info(p, backend, f);
+    case Cmd::Screenshot: return state_screenshot(p, backend, f);
     case Cmd::Memory:
-        return reply_ok(f, encode_memory(f.span(), backend.memory()));
-    case Cmd::Power: {
-        if (!p.empty()) {
-            PowerSet s;
-            const Status vst = parse_power_set(p, s);
-            if (vst != Status::Ok) return reply_status(f, vst);
-            backend.power_set(s);
-        }
-        return reply_ok(f, encode_power(f.span(), backend.power()));
-    }
+        return snap_reply(f, backend, [](B &b, std::span<uint8_t> o) { return encode_memory(o, b.memory()); });
+    case Cmd::Power: return state_power(p, backend, f);
     case Cmd::UsbLink:
-        return reply_ok(f, encode_usb_link(f.span(), backend.usb_link()));
+        return snap_reply(f, backend, [](B &b, std::span<uint8_t> o) { return encode_usb_link(o, b.usb_link()); });
     case Cmd::Settings: {
         if (!p.empty() && p[0] == setwire::kOpWrite && p.size() == setwire::kWriteLen) {
             if (p[1] >= setwire::kCount || (p[4] & ~setwire::kFlagConfirm) ||
@@ -2414,7 +2438,7 @@ template <Backend B>
         return reply_ok(f, setwire::encode(f.span(), backend.settings()));
     }
     case Cmd::PdMatch:
-        return reply_ok(f, encode_match(f.span(), backend.match_info()));
+        return snap_reply(f, backend, [](B &b, std::span<uint8_t> o) { return encode_match(o, b.match_info()); });
     default:
         return reply_status(f, Status::UnknownCmd);
     }
