@@ -384,70 +384,133 @@ inline constexpr std::uint8_t kOpList = 0, kOpGet = 1, kOpPredict = 2, kOpLearn 
 //   const live::Runner& runner() const    bool running() const    void cancel()
 //   pd::IqRefusal inline_start(std::string_view name, bool save, bool confirmed, const InlineSpoof&)    void inline_cancel()
 //   bool inline_running() const    const twin_hw::InlineLearn& inline_learn() const    const pd::IqStatus& inline_status() const
+// The per-op bodies keep their buffers (a Twin, a file record, the run list) out of handle()'s frame: one op is live at a
+// time, so only that helper's frame is ever on the stack (the combined frame was the sum of every op's locals).
+namespace detail {
+inline std::size_t err1(std::span<std::uint8_t> out, Err e) { out[0] = std::uint8_t(e); return 1; }
+inline std::string_view text_from(std::span<const std::uint8_t> p, std::size_t from) {
+    return std::string_view(reinterpret_cast<const char*>(p.data()) + from, p.size() - from);
+}
+
+template <class Api>
+[[gnu::noinline]] std::size_t op_list(Api& api, std::span<std::uint8_t> out) {
+    std::array<std::uint8_t, kCapacity> s{};
+    const unsigned n = api.list(s);
+    return encode_list(std::span<const std::uint8_t>(s.data(), n), out);
+}
+
+template <class Api>
+[[gnu::noinline]] std::size_t op_get(Api& api, std::span<const std::uint8_t> p, std::span<std::uint8_t> out) {
+    if (p.size() < 3) return err1(out, Err::Invalid);
+    Twin t;
+    if (!api.get(p[1], t)) return err1(out, Err::NotFound);
+    std::array<std::uint8_t, kMaxFileBytes> rec{};
+    const std::size_t n = encode(t, p[1], rec);
+    return n == 0 ? err1(out, Err::Invalid) : encode_chunk(p[1], p[2], std::span<const std::uint8_t>(rec.data(), n), out);
+}
+
+template <class Api>
+[[gnu::noinline]] std::size_t op_usb(Api& api, std::span<const std::uint8_t> p, std::span<std::uint8_t> out) {
+    if (p.size() < 3) return err1(out, Err::Invalid);
+    Twin t;
+    if (!api.get(p[1], t)) return err1(out, Err::NotFound);
+    return encode_usb(p[1], p[2], t, out);
+}
+
+template <class Api>
+[[gnu::noinline]] std::size_t op_predict(Api& api, std::span<const std::uint8_t> p, std::span<std::uint8_t> out) {
+    if (p.size() < 2) return err1(out, Err::Invalid);
+    Twin t;
+    if (!api.get(p[1], t)) return err1(out, Err::NotFound);
+    Outcome o;
+    Facts f;
+    if (!api.predict(t, o, f)) { out[0] = kErrNoCaps; return 1; }
+    api.log_predict(p[1], t, o);
+    return encode_predict(p[1], o, f, out);
+}
+
+template <class Api>
+[[gnu::noinline]] std::size_t op_learn(Api& api, std::span<const std::uint8_t> p, std::span<std::uint8_t> out) {
+    if (p.size() < 3) return err1(out, Err::Invalid);
+    const twin_hw::Learned l = api.learn(p[1], text_from(p, 3), (p[2] & 1) == 0);
+    return encode_learn(std::uint8_t(l.how), std::uint8_t(l.store.err), l.store, l.twin, out);
+}
+
+template <class Api>
+[[gnu::noinline]] std::size_t op_run(Api& api, std::span<const std::uint8_t> p, std::span<std::uint8_t> out) {
+    RunReq q;
+    if (!parse_run(p.subspan(1), q)) return err1(out, Err::Invalid);
+    std::array<std::uint8_t, kCapacity> all{};
+    unsigned n = q.n;
+    if (n == 0) n = api.list(all);   // every twin in the library, in number order
+    const std::uint8_t* seqs = q.n == 0 ? all.data() : q.seqs.data();
+    const live::Refusal r = api.run(std::span<const std::uint8_t>(seqs, n), q.confirm);
+    return encode_run(r, std::uint8_t(n), out);
+}
+
+template <class Api>
+[[gnu::noinline]] std::size_t op_inline(Api& api, std::span<const std::uint8_t> p, std::span<std::uint8_t> out) {
+    const auto need = [&](std::size_t n) { return p.size() >= n; };
+    if (!need(2)) return err1(out, Err::Invalid);
+    switch (p[1]) {
+        case kInlineStatus:
+            return encode_iq_status(api.inline_running(), api.inline_learn(), api.inline_status(), out);
+        case kInlineStart: {
+            if (!need(3) || (p[2] & ~(kInlineDry | kInlineConfirm | kInlineSpoof)) != 0) return err1(out, Err::Invalid);
+            const bool spoof = (p[2] & kInlineSpoof) != 0;
+            if (spoof && (!need(kInlineSpoofHead) || p[3] > kInlineSpoofSaved)) return err1(out, Err::Invalid);
+            const InlineSpoof sp = spoof ? InlineSpoof{true, p[3], std::uint16_t(p[4] | (p[5] << 8))} : InlineSpoof{};
+            const pd::IqRefusal r =
+                api.inline_start(text_from(p, spoof ? kInlineSpoofHead : 3), (p[2] & kInlineDry) == 0, (p[2] & kInlineConfirm) != 0, sp);
+            out[0] = r == pd::IqRefusal::None ? 0 : kErrIqRefused;
+            out[1] = kInlineStart;
+            out[2] = std::uint8_t(r);
+            return 3;
+        }
+        case kInlineAbort: {
+            const bool was = api.inline_running();
+            api.inline_cancel();
+            out[0] = 0;
+            out[1] = kInlineAbort;
+            out[2] = was ? 1 : 0;
+            return 3;
+        }
+        case kInlineAnswers:
+            if (!need(3)) return err1(out, Err::Invalid);
+            return encode_iq_answers(api.inline_status(), p[2], out);
+        default:
+            return err1(out, Err::Invalid);
+    }
+}
+}  // namespace detail
+
 template <class Api>
 std::size_t handle(Api& api, std::span<const std::uint8_t> p, std::span<std::uint8_t> out) {
     if (p.empty() || out.size() < kMaxRsp) return 0;
-    const auto err1 = [&](std::uint8_t e) -> std::size_t { out[0] = e; return 1; };
     const auto need = [&](std::size_t n) { return p.size() >= n; };
-    const auto text = [&](std::size_t from) {
-        return std::string_view(reinterpret_cast<const char*>(p.data()) + from, p.size() - from);
-    };
-    Twin t;
     switch (p[0]) {
-        case kOpList: {
-            std::array<std::uint8_t, kCapacity> s{};
-            const unsigned n = api.list(s);
-            return encode_list(std::span<const std::uint8_t>(s.data(), n), out);
-        }
-        case kOpGet:
-        case kOpPredict:
-        case kOpUsb: {
-            if (!need(p[0] == kOpPredict ? 2 : 3)) return err1(std::uint8_t(Err::Invalid));
-            if (!api.get(p[1], t)) return err1(std::uint8_t(Err::NotFound));
-            if (p[0] == kOpGet) {
-                std::array<std::uint8_t, kMaxFileBytes> rec{};
-                const std::size_t n = encode(t, p[1], rec);
-                return n == 0 ? err1(std::uint8_t(Err::Invalid))
-                              : encode_chunk(p[1], p[2], std::span<const std::uint8_t>(rec.data(), n), out);
-            }
-            if (p[0] == kOpUsb) return encode_usb(p[1], p[2], t, out);
-            Outcome o;
-            Facts f;
-            if (!api.predict(t, o, f)) return err1(kErrNoCaps);
-            api.log_predict(p[1], t, o);
-            return encode_predict(p[1], o, f, out);
-        }
-        case kOpLearn: {
-            if (!need(3)) return err1(std::uint8_t(Err::Invalid));
-            const twin_hw::Learned l = api.learn(p[1], text(3), (p[2] & 1) == 0);
-            return encode_learn(std::uint8_t(l.how), std::uint8_t(l.store.err), l.store, l.twin, out);
-        }
+        case kOpList: return detail::op_list(api, out);
+        case kOpGet: return detail::op_get(api, p, out);
+        case kOpPredict: return detail::op_predict(api, p, out);
+        case kOpUsb: return detail::op_usb(api, p, out);
+        case kOpLearn: return detail::op_learn(api, p, out);
         case kOpRename: {
-            if (!need(3)) return err1(std::uint8_t(Err::Invalid));
-            out[0] = std::uint8_t(api.rename(p[1], text(2)));
+            if (!need(3)) return detail::err1(out, Err::Invalid);
+            out[0] = std::uint8_t(api.rename(p[1], detail::text_from(p, 2)));
             out[1] = p[1];
             return 2;
         }
         case kOpDelete: {
-            if (!need(3) || p[2] != 1) return err1(std::uint8_t(Err::Invalid));
+            if (!need(3) || p[2] != 1) return detail::err1(out, Err::Invalid);
             out[0] = std::uint8_t(api.remove(p[1]));
             out[1] = p[1];
             return 2;
         }
-        case kOpRun: {
-            RunReq q;
-            if (!parse_run(p.subspan(1), q)) return err1(std::uint8_t(Err::Invalid));
-            std::array<std::uint8_t, kCapacity> all{};
-            unsigned n = q.n;
-            if (n == 0) n = api.list(all);   // every twin in the library, in number order
-            const std::uint8_t* seqs = q.n == 0 ? all.data() : q.seqs.data();
-            const live::Refusal r = api.run(std::span<const std::uint8_t>(seqs, n), q.confirm);
-            return encode_run(r, std::uint8_t(n), out);
-        }
+        case kOpRun: return detail::op_run(api, p, out);
         case kOpStatus:
             return encode_status(api.runner(), out);
         case kOpResult:
-            if (!need(2)) return err1(std::uint8_t(Err::Invalid));
+            if (!need(2)) return detail::err1(out, Err::Invalid);
             return encode_slot(p[1], api.runner().slot(p[1]), out);
         case kOpCancel: {
             const bool was = api.running();
@@ -456,40 +519,9 @@ std::size_t handle(Api& api, std::span<const std::uint8_t> p, std::span<std::uin
             out[1] = was ? 1 : 0;
             return 2;
         }
-        case kOpInline: {
-            if (!need(2)) return err1(std::uint8_t(Err::Invalid));
-            switch (p[1]) {
-                case kInlineStatus:
-                    return encode_iq_status(api.inline_running(), api.inline_learn(), api.inline_status(), out);
-                case kInlineStart: {
-                    if (!need(3) || (p[2] & ~(kInlineDry | kInlineConfirm | kInlineSpoof)) != 0) return err1(std::uint8_t(Err::Invalid));
-                    const bool spoof = (p[2] & kInlineSpoof) != 0;
-                    if (spoof && (!need(kInlineSpoofHead) || p[3] > kInlineSpoofSaved)) return err1(std::uint8_t(Err::Invalid));
-                    const InlineSpoof sp = spoof ? InlineSpoof{true, p[3], std::uint16_t(p[4] | (p[5] << 8))} : InlineSpoof{};
-                    const pd::IqRefusal r =
-                        api.inline_start(text(spoof ? kInlineSpoofHead : 3), (p[2] & kInlineDry) == 0, (p[2] & kInlineConfirm) != 0, sp);
-                    out[0] = r == pd::IqRefusal::None ? 0 : kErrIqRefused;
-                    out[1] = kInlineStart;
-                    out[2] = std::uint8_t(r);
-                    return 3;
-                }
-                case kInlineAbort: {
-                    const bool was = api.inline_running();
-                    api.inline_cancel();
-                    out[0] = 0;
-                    out[1] = kInlineAbort;
-                    out[2] = was ? 1 : 0;
-                    return 3;
-                }
-                case kInlineAnswers:
-                    if (!need(3)) return err1(std::uint8_t(Err::Invalid));
-                    return encode_iq_answers(api.inline_status(), p[2], out);
-                default:
-                    return err1(std::uint8_t(Err::Invalid));
-            }
-        }
+        case kOpInline: return detail::op_inline(api, p, out);
         default:
-            return err1(std::uint8_t(Err::Invalid));
+            return detail::err1(out, Err::Invalid);
     }
 }
 
