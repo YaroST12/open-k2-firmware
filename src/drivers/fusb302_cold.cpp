@@ -819,6 +819,7 @@ LineTrial line_trial() {
     t.moves = g_st.linefb.moves();
     t.live = g_st.active_cc != 0 && g_st.linefb.live(systick::millis());
     t.line = t.live ? g_st.active_cc : 0;
+    t.cut = g_st.active_cc != 0 ? g_st.cut.held() : 0;
     return t;
 }
 
@@ -3083,6 +3084,8 @@ void apply_cc_choice(const pd::CcChoice& c, bool pinned, std::uint8_t rd_both, b
         g_st.linefb.reset();
         g_st.rxhunt.reset();
         g_st.seek_passive = !pinned && (rd_both & (kPdwn1 | kPdwn2)) == 0;
+        if (g_st.cut.on_attach(systick::millis(), std::uint8_t(c.line)))
+            K2LOG("[PD] Rd stays on CC%u: VBUS went off with the Rp still on and no PD, no line trial (shared port)\n", unsigned(c.line));
     }
     if (pinned || seek_move) apply_rd();
     else wr(kSwitches0, std::uint8_t(rd_both | (i == 0 ? kMeasCc1 : kMeasCc2)));
@@ -3167,8 +3170,13 @@ void detect_cc_orientation() {
         }
     }
     const std::uint8_t held = g_st.idle_wake.line();
-    pd::CcChoice c = pd::choose_cc_forced(samples, g_st.force_cc != 0 ? g_st.force_cc : pin_line != 0 ? pin_line : held);
-    if (!pinned && g_st.force_cc == 0 && held == 0) {
+    // pattern vbus-cut-rp-stays: the re-attach after a VBUS cut with the Rp kept goes back to that line (an Rd on the other line
+    // alone is a detach to the source); a line that lost its Rp since gives way to a fresh pick
+    const std::uint8_t cut = !pinned && g_st.force_cc == 0 && held == 0 ? g_st.cut.pending(systick::millis()) : std::uint8_t(0);
+    pd::CcChoice c = pd::choose_cc_forced(samples, g_st.force_cc != 0 ? g_st.force_cc : pin_line != 0 ? pin_line : held != 0 ? held : cut);
+    if (cut != 0 && !c.found) c = pd::choose_cc(samples);
+    const bool cut_kept = cut != 0 && c.found && c.line == cut;
+    if (!pinned && g_st.force_cc == 0 && held == 0 && !cut_kept) {
         const std::uint8_t rd_line = pd::rd_window_line(g_st.cc1_mv.get(), g_st.cc2_mv.get());
         if (rd_line != 0 && rd_line != c.line) {
             const pd::CcChoice alt = pd::choose_cc_forced(samples, rd_line);
@@ -3207,7 +3215,7 @@ void detect_cc_orientation() {
 bool ra_rule_ok() { return (g_st.sw0 & (kPdwn1 | kPdwn2 | kVconnCc1 | kVconnCc2)) == 0 && !g_st.ra && !g_st.lh; }
 
 void cc_window_recheck() {
-    if (g_st.active_cc == 0 || g_st.pd_traffic || g_st.force_cc != 0 || g_st.pin_rd != 0) return;
+    if (g_st.active_cc == 0 || g_st.pd_traffic || g_st.force_cc != 0 || g_st.pin_rd != 0 || g_st.cut.held() != 0) return;
     if (rdseek().moves() != 0 || g_st.linefb.moves() != 0) return;
     const std::uint32_t now = systick::millis();
     if (now - g_st.cc_recheck_at < kCcRecheckMinMs) return;
@@ -3307,6 +3315,7 @@ void detach_reset(std::uint8_t status0) {
     g_st.idle_wake.reset();
     g_st.linefb.reset();
     g_st.rxhunt.reset();
+    g_st.cut.clear();   // poll() sets it again after this reset when the detach was a VBUS cut with the Rp kept
     g_st.seek_passive = false;
     g_st.detach.reset();
     sink().detach();

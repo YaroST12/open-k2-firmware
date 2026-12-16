@@ -1239,7 +1239,9 @@ def decode_pd_trigger(p):
             "observed": bool(p[21] & 1) if len(p) >= 27 else False,
             "obs_pos": p[22] if len(p) >= 27 else 0, "obs_mv": u16(23) if len(p) >= 27 else 0, "obs_ma": u16(25) if len(p) >= 27 else 0,
             # fusb302::contract() whoever owns it (valid, mv, op_ma); absent before: None
-            "contract": ({"mv": u16(28), "ma": u16(30)} if p[27] else None) if len(p) >= 32 else None}
+            "contract": ({"mv": u16(28), "ma": u16(30)} if p[27] else None) if len(p) >= 32 else None,
+            # the line our Rd is held on after the source cut VBUS and kept its Rp (pattern vbus-cut-rp-stays); absent before: 0
+            "cut_line": p[32] if len(p) >= 33 else 0}
 
 
 MATCH_VERDICTS = ["no-caps", "no-request", "outside-caps", "wants-higher-v", "current-limited",
@@ -6995,7 +6997,8 @@ def _render(name, r):
                 f"{pdo} hard_resets={r['hard_resets']} source_hard_resets={r['source_hard_resets']}"
                 + (f" Rd pin CC{r['pin']}" if r.get("pin") else "")   # a leftover pinned Rd (pd-reread --pin)
                 + (f" Rd trying CC{r['trial_line']}" if r.get("trial_line") else "")   # the direct-plug schedule is live on that line
-                + (f" line_moves={r['trial_moves']}" if r.get("trial_moves") else ""))
+                + (f" line_moves={r['trial_moves']}" if r.get("trial_moves") else "")
+                + (f" VBUS cut, Rd held on CC{r['cut_line']}" if r.get("cut_line") else ""))
     if name == "pd-reread":
         extra = " attaching" if r.get("attaching") else (" no contract" if r.get("attach_failed") else "")
         extra += " ra" if r.get("ra") else ""

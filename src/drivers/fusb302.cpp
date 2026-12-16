@@ -555,7 +555,8 @@ bool sole_sink() { return !detail::downstream_now(); }
 // CC logic toggles; never both lines (the Debug Accessory signature), never inline, and never where Rd is not ours to move.
 bool rd_seek_wanted() {
     return g_st.seek_passive && (g_st.rd_op || g_st.rd_start) && !inline_now() && !g_st.ra && g_st.pin_rd == 0 && g_st.force_cc == 0 &&
-           !g_st.pd_traffic && g_st.vbus_mv.get() < 3000;   // PD traffic or a live VBUS: the line is the source's, whatever the comparator says
+           !g_st.pd_traffic && g_st.vbus_mv.get() < 3000 &&   // PD traffic or a live VBUS: the line is the source's, whatever the comparator says
+           g_st.cut.held() == 0;                              // so is a line whose Rp outlived a VBUS cut
 }
 void rd_seek_move() {
     const std::uint8_t to = g_st.active_cc == 1 ? 2 : 1;
@@ -572,7 +573,8 @@ void rd_seek_move() {
 // are nobody's to move: a key mode's or lab pin, the Ra mode, a forced line (pd-reread --line), a sink downstream, PD already seen.
 // The move is the seek's: one SWITCHES0 write, so the Rd leaves one line and lands on the other in the same register write.
 bool line_fallback_eligible() {
-    return (g_st.rd_op || g_st.rd_start) && !downstream_now() && !g_st.ra && g_st.pin_rd == 0 && g_st.force_cc == 0 && !g_st.pd_traffic;
+    return (g_st.rd_op || g_st.rd_start) && !downstream_now() && !g_st.ra && g_st.pin_rd == 0 && g_st.force_cc == 0 && !g_st.pd_traffic &&
+           g_st.cut.held() == 0;   // pattern vbus-cut-rp-stays: the cut proved the line, a move would restart the charger
 }
 bool line_fallback_other_rp() {
     if (g_st.vconn_applied) return false;   // the chip's own supply sits on that line: its level says nothing about a source
@@ -1310,6 +1312,10 @@ K2_HOT void poll() {
         // The idle wake's window is the same: an attach that landed during an idle Rd hold on a standby-signature line,
         // and only until its Rp is seen (on_rp_seen ends it, like the seek's rp_seen).
         if (got && (status0 & kComp) != 0) g_st.idle_wake.on_rp_seen();
+        if (g_st.cut.held() != 0 && g_st.vbus_mv.get() >= pd::kDetachVbusMv) {   // the port is up again: an ordinary attach
+            K2LOG("[PD] VBUS back on the held CC%u (%d mV)\n", unsigned(g_st.cut.held()), int(g_st.vbus_mv.get()));
+            g_st.cut.vbus_back();
+        }
         // A dark attach (no VBUS, no PD for kDarkAttachMs) with the setting on is the sleeping port itself: the passive scan
         // latched its Rp but only an Rd of ours wakes it, and an attach keeps the idle path (the hold) off for good. Release it.
         // "No PD for N ms" counts from the attach or the last frame / unit reset, whichever is later: an attach long past whose
@@ -1317,7 +1323,8 @@ K2_HOT void poll() {
         const std::uint32_t now_ms = systick::millis();
         const bool rx_after_attach = std::int32_t(g_st.last_rx_ms - g_st.attach_ms) > 0 && std::int32_t(now_ms - g_st.last_rx_ms) >= 0;
         const std::uint32_t quiet_since = rx_after_attach ? g_st.last_rx_ms : g_st.attach_ms;
-        if (idle_owner_free() && g_st.idle_wake.dark_attach(systick::millis(), quiet_since, g_st.vbus_mv.get(), g_st.pd_traffic)) {
+        if (idle_owner_free() && g_st.cut.held() == 0 &&   // a line held after a VBUS cut is proven, not a sleeping port
+            g_st.idle_wake.dark_attach(systick::millis(), quiet_since, g_st.vbus_mv.get(), g_st.pd_traffic)) {
             K2LOG("[FUSB302] Detach: dark attach (VBUS %d mV, no PD for %u ms): the idle wake takes the line (cc=%d mV)\n",
                   int(g_st.vbus_mv.get()), unsigned(systick::millis() - quiet_since), int(g_st.cc_sink_mv.get()));
             detach_reset(status0);
@@ -1338,8 +1345,15 @@ K2_HOT void poll() {
             // to 500 ms later (pd_scanpace.hpp). A VBUS-low or dark detach leaves the Rp where it was: rescanning at once would
             // only latch it again sooner, so those keep the plain cadence.
             const bool no_rp = g_st.detach.reason() == pd::DetachReason::Cc;   // read first: detach_reset() clears the reason
+            // pattern vbus-cut-rp-stays: VBUS went low with the Rp still on our Rd's line and no PD on this attach. The read comes
+            // first too: detach_reset() drops the owners, the line and the PD flags.
+            const bool vbus_cut = g_st.detach.reason() == pd::DetachReason::Vbus;
+            const std::uint8_t cut_line = g_st.active_cc;
+            const bool own = (g_st.rd_op || g_st.rd_start) && !downstream_now() && !g_st.ra && g_st.pin_rd == 0;
+            const bool pd_seen = g_st.pd_seen_attach;
             detach_reset(status0);
             if (no_rp) g_st.scan_pace.kick();
+            if (vbus_cut) g_st.cut.on_vbus_detach(now_ms, cut_line, (status0 & kComp) != 0, own, pd_seen);
         }
     }
 

@@ -76,6 +76,9 @@ struct LineTrial {
     std::uint8_t line = 0;
     std::uint8_t moves = 0;
     bool live = false;
+    // pattern vbus-cut-rp-stays: the line our Rd is held on after the source cut VBUS with its Rp kept (no PD on the attach),
+    // until VBUS is back or the Rp goes; 0 = no hold. The Link page and `pd status` name it, the overview's wake leaves it be.
+    std::uint8_t cut = 0;
 };
 LineTrial line_trial();
 

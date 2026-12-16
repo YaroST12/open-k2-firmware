@@ -1161,6 +1161,20 @@ static void test_auto_wake_waits_for_the_line_trial() {
     CHECK_EQ(wake_asks(), 1);
 }
 
+// pattern vbus-cut-rp-stays: the charger cut VBUS and kept its Rp, the driver holds our Rd on the line. A wake's Rd cycle would
+// restart the charger and cut its other port with it (NOVOO C2, 2026-12-16): the overview never wakes over the hold.
+static void test_auto_wake_never_over_a_vbus_cut_hold() {
+    Ui &ui = fresh_ui();
+    asleep_port(ui);
+    g_stub.trial_cut = 1;
+    uint32_t t = open_overview(ui, 20000);
+    t = run_ticks(ui, t, 60);
+    CHECK_EQ(wake_asks(), 0);
+    g_stub.trial_cut = 0;                                       // the port is up again or the Rp left: the normal rules
+    t = run_ticks(ui, t, 10);
+    CHECK_EQ(wake_asks(), 1);
+}
+
 static void test_auto_wake_not_on_other_tabs_or_views() {
     {
         Ui &ui = fresh_ui();
@@ -5116,6 +5130,39 @@ static Ui &blank_ui() {
     return ui;
 }
 
+// FNV-1a over a section's rows: tells a repaint of the section apart from no change.
+static uint32_t sec_hash(int idx) {
+    uint32_t h = 2166136261u;
+    for (int y = sec_y(idx); y < sec_rows_end(idx); y++)
+        for (int x = kOppRailThickness; x < kOppRailThickness + 206; x++) h = (h ^ g_panel[y * LCD_WIDTH + x]) * 16777619u;
+    return h;
+}
+
+// pattern vbus-cut-rp-stays: the hold starts while the Link overview is open (the charger cuts VBUS mid-view). The Charger slice
+// repaints to VBUS cut (a second line it has no other way to show here), and back to the plain no-PD slice when the hold ends.
+static void test_charger_slice_follows_a_vbus_cut_hold() {
+    Ui &ui = blank_ui();
+    g_stub.pm.vbus_mv = 2340; g_stub.cc = 1;
+    g_stub.pin = 1;
+    uint32_t t = run_ticks(ui, 20000, 19);
+    set_cc(1660, 3300);
+    t = open_overview(ui, t);
+    t = run_ticks(ui, t, 30);
+    settle(ui, t);
+    const uint32_t plain = sec_hash(0);
+    CHECK_EQ(slice_line_ink(0, 1), 0);
+    g_stub.trial_cut = 1;
+    t = run_ticks(ui, t, 10);
+    settle(ui, t);
+    CHECK(sec_hash(0) != plain);
+    CHECK(slice_line_ink(0, 0) > 0);
+    CHECK(slice_line_ink(0, 1) > 0);                            // "Free other port, replug"
+    g_stub.trial_cut = 0;
+    t = run_ticks(ui, t, 10);
+    settle(ui, t);
+    CHECK_EQ(sec_hash(0), plain);
+}
+
 static void test_overview_slices_facts_only() {
     {   // nothing anywhere: CHARGER No charger, CABLE Not read, SINK None, heads alone
         Ui &ui = blank_ui();
@@ -5181,6 +5228,19 @@ static void test_overview_slices_facts_only() {
         uint32_t t = run_ticks(ui, 30000, 19);
         t = open_overview(ui, t);
         slice_dump(ui, t, "missed_pd");
+    }
+    {   // pattern vbus-cut-rp-stays: the charger cut VBUS (2.34 V left), kept its Rp, our Rd held on CC1: VBUS cut WARN, two lines
+        Ui &ui = blank_ui();
+        g_stub.pm.vbus_mv = 2340; g_stub.cc = 1;
+        g_stub.pin = 1;
+        g_stub.trial_cut = 1;
+        uint32_t t = run_ticks(ui, 20000, 19);
+        set_cc(1660, 3300);
+        t = open_overview(ui, t);
+        slice_dump(ui, t, "vbus_cut", true);
+        CHECK(slice_line_ink(0, 0) > 0);
+        CHECK(slice_line_ink(0, 1) > 0);
+        g_stub.trial_cut = 0;
     }
     {   // a 3 A Rp, no PD traffic, the K2 holds Rd: NO PD charger, K2 SELF sink
         Ui &ui = blank_ui();
@@ -5653,6 +5713,7 @@ int main() {
     test_auto_wake_once_on_the_charger_overview();
     test_auto_wake_settles_then_toasts();
     test_auto_wake_waits_for_the_line_trial();
+    test_auto_wake_never_over_a_vbus_cut_hold();
     test_auto_wake_not_on_other_tabs_or_views();
     test_auto_wake_honours_the_auto_read_block();
     test_auto_wake_needs_the_live_facts_too();
@@ -5766,6 +5827,7 @@ int main() {
     test_stale_charger_slice_drops_lim_chip();
     test_sheet_offer_keys_are_kind_badges();
     test_overview_slices_facts_only();
+    test_charger_slice_follows_a_vbus_cut_hold();
     // VID-PID fallback & Mfr/Ext row tests
     {
         Ui &ui = fresh_ui();

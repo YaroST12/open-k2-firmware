@@ -372,6 +372,7 @@ struct State {
     std::uint32_t ident_gone_since = 0;
     pd::DetachTracker detach{};
     pd::LineFallback linefb{};
+    pd::CutHold cut{};   // pattern vbus-cut-rp-stays: the re-attach after a VBUS cut keeps the line
     pd::RxHunt rxhunt{};
     pd::IdleWake idle_wake{};
     pd::RdHold rd_hold{};
