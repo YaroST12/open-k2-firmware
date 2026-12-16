@@ -121,7 +121,7 @@ K2_HOST_REPORT ?= 0
 # word `selftest` on the CDC port, without the parser. The host tests always build it (HOST_CXXFLAGS).
 K2_LAB ?= 0
 
-# K2_HOT_BLOCK=0 builds without the zero-wait flash placement (include/k2/core/hot.h): K2_HOT expands to nothing and
+# K2_HOT_BLOCK=0 builds without the zero-wait flash placement (include/k2/core/hot.h): K2_HOT_DATA expands to nothing and
 # the linker script loses the hot block and its name pins (link.ld between K2_HOT_BLOCK_BEGIN and _END; the Makefile
 # links a filtered copy, $(BUILD_DIR)/link_nohot.ld). Meant for A/B performance comparison (docs/dev/MATH_SELFTEST.md); the
 # gate's "hot block" step is skipped for it. Default 1. Give such a build its own BUILD_DIR and K2_FW_VERSION suffix.
@@ -374,8 +374,7 @@ HOT_MATH_O3_OBJS = $(BUILD_DIR)/drivers/adc_calc.o $(BUILD_DIR)/drivers/power_ca
 $(HOT_MATH_O2_OBJS): CFLAGS += -O2
 $(HOT_MATH_O3_OBJS): CFLAGS += -O3
 
-# Cold objects: every firmware C++ file that has no K2_HOT function and is not one of the speed objects above
-# (a new K2_HOT use moves its file out by itself). These flags trade a little speed for size; cold UI, test-flow
+# Cold objects: every firmware C++ file that is not listed in tools/speed_files.txt and is not one of the speed objects above. These flags trade a little speed for size; cold UI, test-flow
 # and protocol code never feels it, and no hot path is compiled with them. Measured on the shipping build
 # (K2_WEBUSB=1 K2_PDSPEC=1, text 715200 B before): -fno-reorder-blocks -1252 B, then the four after it -3096 B,
 # then the last three -2360 B (-6708 B together). Stack worst case unchanged (PSP free 2360 -> 2368 B). Rejected
@@ -390,7 +389,7 @@ $(HOT_MATH_O3_OBJS): CFLAGS += -O3
 # -Oz on cold objects stops GCC LTO from inlining cold callees into -Os hot callers (-124 B .text, -14.8 KB hot block, -56 B stack).
 COLD_SIZE_FLAGS = -Oz -fno-reorder-blocks -fno-caller-saves -fno-if-conversion -fno-tree-dominator-opts -fno-tree-loop-im \
                   -fno-move-loop-invariants -fno-optimize-sibling-calls -fno-inline-functions -foptimize-strlen
-HOT_SRC_FILES = $(shell $(PYTHON) -c "import pathlib,re; print(' '.join(str(p) for p in sorted(pathlib.Path('$(SRC_DIR)').rglob('*.cpp')) if re.search(r'\bK2_HOT(?:_DATA)?\b', re.sub(r'//[^\n]*|/\*.*?\*/', '', p.read_text(errors='replace'), flags=re.S))))")
+HOT_SRC_FILES = $(shell sed -e 's/\#.*//' -e '/^[[:space:]]*$$/d' tools/speed_files.txt)
 COLD_CXX_SRCS = $(filter-out $(HOT_SRC_FILES) $(FONT_SRCS) $(SRC_DIR)/battery/battery.cpp $(SRC_DIR)/fastcharge/dpsniff.cpp \
                 $(SRC_DIR)/drivers/adc_calc.cpp $(SRC_DIR)/drivers/power_calc.cpp $(SRC_DIR)/fastcharge/fastcharge_classify.cpp,$(CXX_SRCS))
 COLD_OBJS = $(patsubst $(SRC_DIR)/%.cpp,$(BUILD_DIR)/%.o,$(COLD_CXX_SRCS))

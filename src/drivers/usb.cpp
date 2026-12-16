@@ -67,7 +67,7 @@ constinit ModuleState g_st;
 void set_reply_route(Route r) { g_st.route = r; }
 Route reply_route() { return g_st.route; }
 
-K2_HOT void flush() {
+void flush() {
     while (const std::uint8_t *r = g_st.queue.front()) {
         if (!tud_hid_ready() || !tud_hid_report(0, r, kSlotSize)) break;
         g_st.queue.pop();
@@ -198,7 +198,7 @@ void detach_quiet(std::uint32_t hold_ms) {
 }
 
 bool configured() { return tud_mounted(); }
-K2_HOT bool host_active() { return g_st.started && tud_mounted() && !tud_suspended(); }
+bool host_active() { return g_st.started && tud_mounted() && !tud_suspended(); }
 
 Lines lines() {
     Lines l;
@@ -268,7 +268,7 @@ namespace {
 // main loop is busy the FIFO fills, the endpoint NAKs and the host waits, instead of requests being dropped. The byte
 // budget is whole frames minus what the assembler already holds, so a read never completes more frames than there are
 // free slots.
-K2_HOT void vendor_rx(std::uint32_t now) {
+void vendor_rx(std::uint32_t now) {
     if (!tud_vendor_mounted()) {
         if (g_st.vendor_was_mounted) {
             g_st.vendor_was_mounted = false;
@@ -297,7 +297,7 @@ K2_HOT void vendor_rx(std::uint32_t now) {
 }  // namespace
 #endif
 
-K2_HOT void poll() {
+void poll() {
     if (!g_st.started) return;            // USB link off (k2/drivers/usbcfg.hpp): the core was never started
     static std::uint32_t last_ms;
     static bool first = true;
@@ -316,13 +316,13 @@ K2_HOT void poll() {
     flush();
 }
 
-K2_HOT void pump() {
+void pump() {
     if (!g_st.started) return;
     tud_int_handler(0);
     poll();
 }
 
-K2_HOT void service() {
+void service() {
     static bool busy;
     if (!g_st.started || busy) return;
     busy = true;
@@ -331,7 +331,7 @@ K2_HOT void service() {
 }
 
 // Copy one 64-byte report into the queue. Log lines never evict queued frames (tx_queue.hpp).
-K2_HOT static void push(std::span<const std::uint8_t, kSlotSize> report, bool is_log) {
+static void push(std::span<const std::uint8_t, kSlotSize> report, bool is_log) {
     if (is_log) g_st.queue.push_log(report);
     else g_st.queue.push_report(report);
     stats.log_dropped = g_st.queue.dropped();
@@ -351,7 +351,7 @@ std::size_t log_bin(std::span<std::uint8_t> out, std::uint32_t& base_ms, bool& o
 }
 std::array<std::string_view, 2> log_view() { return g_st.ring.view(); }
 
-K2_HOT void log(std::string_view msg) {
+void log(std::string_view msg) {
     g_st.ring.push(msg.substr(0, kSlotSize - 1));   // what the HID line would carry
     if (g_tap) g_tap(msg.substr(0, kSlotSize - 1));
     // Log text is HID-only: no HID function (WebUSB modes) or the remote talking over the vendor pipe means no queue.
@@ -361,7 +361,7 @@ K2_HOT void log(std::string_view msg) {
     push(slot, true);
 }
 
-K2_HOT void send_report(const std::uint8_t* report) {
+void send_report(const std::uint8_t* report) {
 #if K2_WEBUSB
     if (g_st.route == Route::Vendor) {
         // Straight into the TX FIFO: it holds whole frames, so a frame either fits or is dropped (streamers wait on tx_free()).
@@ -400,12 +400,12 @@ bool log_enabled() { return !g_st.log_off; }
 void set_hid_quiet(bool on) { g_st.hid_quiet = on; }
 bool hid_quiet() { return g_st.hid_quiet; }
 
-K2_HOT void vlog_fmt(const char* fmt, std::va_list ap) {
+void vlog_fmt(const char* fmt, std::va_list ap) {
     char buf[kSlotSize];
     log({buf, fmt::vformat(buf, fmt, ap)});
 }
 
-K2_HOT void log_fmt(const char* fmt, ...) {
+void log_fmt(const char* fmt, ...) {
     std::va_list ap;
     va_start(ap, fmt);
     vlog_fmt(fmt, ap);
@@ -413,7 +413,7 @@ K2_HOT void log_fmt(const char* fmt, ...) {
 }
 
 namespace {
-K2_HOT void vlog_packed(std::uint16_t id, std::uint32_t sig, std::va_list ap) {
+void vlog_packed(std::uint16_t id, std::uint32_t sig, std::va_list ap) {
     char buf[kSlotSize];
     std::va_list bin;
     va_copy(bin, ap);
@@ -424,14 +424,14 @@ K2_HOT void vlog_packed(std::uint16_t id, std::uint32_t sig, std::va_list ap) {
 }
 }  // namespace
 
-K2_HOT void log_packed(std::uint16_t id, std::uint32_t sig, ...) {
+void log_packed(std::uint16_t id, std::uint32_t sig, ...) {
     std::va_list ap;
     va_start(ap, sig);
     vlog_packed(id, sig, ap);
     va_end(ap);
 }
 
-K2_HOT void log_packed16(std::uint32_t idsig, ...) {
+void log_packed16(std::uint32_t idsig, ...) {
     std::va_list ap;
     va_start(ap, idsig);
     vlog_packed(static_cast<std::uint16_t>(idsig & ((1u << kFoldIdBits) - 1u)), idsig >> kFoldIdBits, ap);
@@ -455,7 +455,7 @@ void set_tap(Tap t) { g_st.bus_tap = t; }
 
 // The enumeration tap, before TinyUSB clears anything: the bus events in ISTR, and a SETUP on EP0 read straight from the
 // packet memory (EP0's receive address in BTABLE). Only the first pending transfer is looked at (EP0 SETUPs come alone).
-K2_HOT void tap_isr() {
+void tap_isr() {
     const Tap t = g_st.bus_tap;
     if (t == nullptr) return;
     const std::uint16_t istr = reg::usb_istr();
@@ -483,11 +483,11 @@ K2_HOT void tap_isr() {
 extern "C" {
 
 // TinyUSB needs a millisecond clock when there is no RTOS.
-K2_HOT std::uint32_t tusb_time_millis_api(void) { return k2::systick::millis(); }
+std::uint32_t tusb_time_millis_api(void) { return k2::systick::millis(); }
 
 // Shared USB/CAN vectors. The USB core raises the low-priority interrupt for everything
 // except double-buffered/isochronous CTR (high-priority vector); TinyUSB services both.
-K2_HOT void USB_LP_CAN1_RX0_IRQHandler(void) {
+void USB_LP_CAN1_RX0_IRQHandler(void) {
     k2::usb::stats.isrs++;
     if (k2::reg::usb_istr() & k2::reg::kUsbIstrReset) k2::usb::stats.resets++;
 #if K2_HOST_REPORT
@@ -496,13 +496,13 @@ K2_HOT void USB_LP_CAN1_RX0_IRQHandler(void) {
     tud_int_handler(0);
 }
 
-K2_HOT void USB_HP_CAN1_TX_IRQHandler(void) { tud_int_handler(0); }
+void USB_HP_CAN1_TX_IRQHandler(void) { tud_int_handler(0); }
 
 // TinyUSB enables the wake-up vector; nothing routes EXTI18 to it here, but a handler
 // must exist because the default one spins forever.
 void USBWakeUp_IRQHandler(void) {}
 
-K2_HOT void tud_hid_report_complete_cb(std::uint8_t, const std::uint8_t*, std::uint16_t) { k2::usb::flush(); }
+void tud_hid_report_complete_cb(std::uint8_t, const std::uint8_t*, std::uint16_t) { k2::usb::flush(); }
 
 std::uint16_t tud_hid_get_report_cb(std::uint8_t, std::uint8_t, hid_report_type_t, std::uint8_t*, std::uint16_t) {
     return 0;

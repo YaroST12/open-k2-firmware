@@ -108,10 +108,9 @@ extern "C" const std::uint8_t __ws_ramcode_end[];
 #define K2_RAM_CODE
 #endif
 
-// The checks are not K2_HOT (dropped below): as K2_HOT code they joined the zero-wait fill's catch-all and pushed shipping
-// code across 0x08040000, so the image would no longer measure the shipping placement. Their bodies go to K2_ST_BODY sections
-// instead (below); the wait-state and data-read canaries keep their own window sections. K2_SELFTEST_COLD=0 (EXTRA_CFLAGS,
-// study builds) keeps them all K2_HOT.
+// The checks take no window room of their own: bodies go to K2_ST_BODY sections (below) and nothing is placed by name here;
+// the wait-state and data-read canaries keep their own window sections. K2_SELFTEST_COLD=0 (EXTRA_CFLAGS, study builds)
+// leaves every body in its plain section.
 #if defined(__arm__) && K2_HOT_BLOCK
 #define K2_PROBE_HOT_WS [[gnu::section(".text.hot.selftest_probe_ws")]]
 #define K2_PROBE_HOT_RD [[gnu::section(".text.hot.selftest_probe_rd")]]
@@ -121,19 +120,15 @@ extern "C" const std::uint8_t __ws_ramcode_end[];
 #endif
 // Check bodies (the timed loops and their setup, with the production code they inline) and fnv_step, the helper most of them
 // call. A DEADLINE or HOT check (its class: tools/perf_baseline.json, docs/dev/MATH_SELFTEST.md) sits in
-// ".text.selftest_body.<rank>_<name>": tools/zw_place.py --match puts these in the zero-wait slack after the K2_HOT copies, in
+// ".text.selftest_body.<rank>_<name>": tools/zw_place.py --match puts these in the zero-wait slack after the listed copies, in
 // rank order, as many as fit (the rest stay in wait-state flash). Rank: fnv_step, the DEADLINE checks, then the HOT ones by
 // profile share. A COLD check (K2_ST_COLD) never takes the slack: ".text.selftest_cold.<name>" is plain .text to the link.
 #if defined(__arm__) && K2_HOT_BLOCK && (!defined(K2_SELFTEST_COLD) || K2_SELFTEST_COLD)
 #define K2_ST_BODY(rank) [[gnu::section(".text.selftest_body." rank)]]
 #define K2_ST_COLD(name) [[gnu::section(".text.selftest_cold." name)]]
 #else
-#define K2_ST_BODY(rank) K2_HOT
-#define K2_ST_COLD(name) K2_HOT
-#endif
-#if !defined(K2_SELFTEST_COLD) || K2_SELFTEST_COLD
-#undef K2_HOT
-#define K2_HOT
+#define K2_ST_BODY(rank)
+#define K2_ST_COLD(name)
 #endif
 
 // The two private Sink members the pd_sink check names (it reaches them through the public trigger()): a friend of pd::Sink.
@@ -208,7 +203,7 @@ K2_ST_BODY("00_fnv_step") inline std::uint32_t fnv_step(std::uint32_t h, std::ui
     return h;
 }
 
-K2_HOT inline std::uint32_t fnv_str(std::uint32_t h, const char* s) {
+inline std::uint32_t fnv_str(std::uint32_t h, const char* s) {
     while (*s) {
         h ^= static_cast<std::uint8_t>(*s++);
         h *= 16777619u;
@@ -216,7 +211,7 @@ K2_HOT inline std::uint32_t fnv_str(std::uint32_t h, const char* s) {
     return h;
 }
 
-K2_HOT inline std::uint32_t fnv_u64(std::uint32_t h, u64 v) {
+inline std::uint32_t fnv_u64(std::uint32_t h, u64 v) {
     return fnv_step(fnv_step(h, static_cast<std::uint32_t>(v)), static_cast<std::uint32_t>(v >> 32));
 }
 
@@ -744,7 +739,7 @@ K2_ST_BODY("06_mem_ops") bool check_mem_ops(Out& o) {
 // fmt::format against a 32-bit reference formatter
 
 // Reference for one integer conversion: digits, then a sign and padding (zero padding puts the sign first).
-K2_HOT std::size_t ref_num(char* out, bool neg, std::uint32_t mag, unsigned base, unsigned width, bool zero) {
+std::size_t ref_num(char* out, bool neg, std::uint32_t mag, unsigned base, unsigned width, bool zero) {
     char d[12];
     unsigned nd = 0;
     do {
@@ -768,7 +763,7 @@ K2_HOT std::size_t ref_num(char* out, bool neg, std::uint32_t mag, unsigned base
 }
 
 template <class... A>
-K2_HOT bool fmt_is(const char* want, const char* f, A... a) {
+bool fmt_is(const char* want, const char* f, A... a) {
     char b[48];
     const std::size_t n = fmt::format(b, f, a...);
     return n == std::strlen(want) && std::strcmp(b, want) == 0;
@@ -1539,13 +1534,13 @@ K2_COLD_DATA const std::array<std::uint8_t, kRdBytes> kRdCold = make_rd_table();
 
 bool data_placed_ok(bool fast, std::uintptr_t addr);
 
-K2_HOT bool check_rd_fast(Out& o) {
+bool check_rd_fast(Out& o) {
     o.crc = rd_sum(keep(kRdHot.data()), keep(std::uint32_t{kRdPasses}));
     touch(o, kRdHot.data());
     return data_placed_ok(true, reinterpret_cast<std::uintptr_t>(kRdHot.data()));
 }
 
-K2_HOT bool check_rd_slow(Out& o) {
+bool check_rd_slow(Out& o) {
     o.crc = rd_sum(keep(kRdCold.data()), keep(std::uint32_t{kRdPasses}));
     touch(o, kRdCold.data());
     return data_placed_ok(false, reinterpret_cast<std::uintptr_t>(kRdCold.data()));
@@ -1586,13 +1581,13 @@ bool placed_ok(bool fast, std::uintptr_t addr) {
 
 bool data_placed_ok(bool fast, std::uintptr_t addr) { return placed_ok(fast, addr); }
 
-K2_HOT bool check_ws_fast(Out& o) {
+bool check_ws_fast(Out& o) {
     o.crc = ws_fast_fn(keep(4096u));
     touch(o, &ws_fast_fn);
     return placed_ok(true, reinterpret_cast<std::uintptr_t>(&ws_fast_fn));
 }
 
-K2_HOT bool check_ws_slow(Out& o) {
+bool check_ws_slow(Out& o) {
     o.crc = ws_slow_fn(keep(4096u));
     touch(o, &ws_slow_fn);
     return placed_ok(false, reinterpret_cast<std::uintptr_t>(&ws_slow_fn));
@@ -1610,20 +1605,20 @@ bool in_bank1_slow(std::uintptr_t addr) {
 
 K2_B1_DATA const std::array<std::uint8_t, kRdBytes> kRdB1 = make_rd_table();
 
-K2_HOT bool check_ws_b1(Out& o) {
+bool check_ws_b1(Out& o) {
     o.crc = ws_b1_fn(keep(4096u));
     touch(o, &ws_b1_fn);
     return in_bank1_slow(reinterpret_cast<std::uintptr_t>(&ws_b1_fn));
 }
 
-K2_HOT bool check_rd_b1(Out& o) {
+bool check_rd_b1(Out& o) {
     o.crc = rd_sum(keep(kRdB1.data()), keep(std::uint32_t{kRdPasses}));
     touch(o, kRdB1.data());
     return in_bank1_slow(reinterpret_cast<std::uintptr_t>(kRdB1.data()));
 }
 
 // SRAM: the copy (a few hundred bytes, about 0.3 % of the cycles) is inside the timed call.
-K2_HOT bool check_ws_ram(Out& o) {
+bool check_ws_ram(Out& o) {
 #if defined(__arm__)
     const std::uintptr_t from = reinterpret_cast<std::uintptr_t>(&ws_ram_fn) & ~std::uintptr_t{1};
     const std::size_t n = reinterpret_cast<std::uintptr_t>(__ws_ramcode_end) - from;
@@ -1643,7 +1638,7 @@ K2_HOT bool check_ws_ram(Out& o) {
 #endif
 }
 
-K2_HOT bool check_rd_ram(Out& o) {
+bool check_rd_ram(Out& o) {
     scratch::Lease lease("selftest");
     std::uint8_t* const a = scratch::arena();
     std::memcpy(a, kRdHot.data(), kRdBytes);
@@ -1656,7 +1651,7 @@ K2_HOT bool check_rd_ram(Out& o) {
 
 }  // namespace
 
-// Not K2_HOT: the driver runs outside the timed window (only the blx into a check and the cycle reads are in it).
+// Not placed: the driver runs outside the timed window (only the blx into a check and the cycle reads are in it).
 bool run_math(WriteFn write, void* ctx, Summary* out) {
     enable_dwt();
 

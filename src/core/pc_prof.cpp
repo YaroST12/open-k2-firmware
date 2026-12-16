@@ -34,7 +34,7 @@ std::uint32_t active_irq() {
 }
 
 // The sampler's own IRQ is active while it runs: ignore it when looking for the preempted one.
-K2_HOT void take() {
+void take() {
     const bool from_thread = (*reinterpret_cast<const volatile std::uint32_t*>(0xE000ED04u) >> 11 & 1u) != 0;
     if (!from_thread) {
         g_ring.push(word(false, 0, active_irq()));
@@ -78,7 +78,7 @@ void close() {
 }
 
 // SysTick (handler mode, MSP). ICSR.RETTOBASE: no other exception is active, so the interrupted frame is the thread's, on the PSP.
-K2_HOT void sample() {
+void sample() {
     if (!kLoop && g_open) take();
 }
 
@@ -129,7 +129,7 @@ void start() {
 #if K2_PCPROF == 2
 // The interrupted frame, whichever stack it is on (EXC_RETURN bit 2: PSP = thread, MSP = a preempted handler such as USB),
 // so handler code at a lower tier shows up by its PC too. Tier-0 handlers (SysTick, FUSB302, TMR7, D+/D-) never nest under it.
-extern "C" [[gnu::used]] K2_HOT void k2_pcprof_tmr6(const std::uint32_t* frame, std::uint32_t exc_return) {
+extern "C" [[gnu::used]] void k2_pcprof_tmr6(const std::uint32_t* frame, std::uint32_t exc_return) {
     using namespace k2::pcprof;
     tmr6().ISTS = 0;
     const std::uint32_t sp = reinterpret_cast<std::uint32_t>(frame);
@@ -139,7 +139,7 @@ extern "C" [[gnu::used]] K2_HOT void k2_pcprof_tmr6(const std::uint32_t* frame, 
     g_ring.push(word(true, frame[6], 0));
 }
 
-extern "C" [[gnu::naked]] K2_HOT void TMR6_GLOBAL_IRQHandler() {
+extern "C" [[gnu::naked]] void TMR6_GLOBAL_IRQHandler() {
     asm volatile(
         "tst lr, #4\n"
         "ite eq\n"

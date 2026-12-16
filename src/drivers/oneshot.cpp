@@ -91,7 +91,7 @@ void cancel() {
 
 std::uint32_t fired() { return g_fired; }
 
-K2_HOT void isr_body() {
+void isr_body() {
     Tmr& t = tmr7();
     if (!(t.ISTS & Tmr::ISTS_OVFIF)) return;
     t.ISTS = 0;
@@ -102,4 +102,4 @@ K2_HOT void isr_body() {
 
 }  // namespace k2::oneshot
 
-extern "C" K2_HOT void TMR7_GLOBAL_IRQHandler() { k2::oneshot::isr_body(); }
+extern "C" void TMR7_GLOBAL_IRQHandler() { k2::oneshot::isr_body(); }

@@ -52,20 +52,20 @@ smoothing::Readout g_disp;  // One Euro filters behind read_display()
 // cadence within kSettleMs of the write fails like a bus error (the caller keeps its last value).
 constexpr std::uint32_t kSettleMs = 6;   // &gt; 16 x 2 x 154 us (max conversion) + the pair in flight
 
-K2_HOT bool read16(std::uint8_t reg, std::uint16_t& out) {
+bool read16(std::uint8_t reg, std::uint16_t& out) {
     std::uint8_t b[2];
     if (!i2c::read(i2c::Bus::Ina, kI2cAddr, reg, b)) return false;
     out = static_cast<std::uint16_t>(b[0] << 8 | b[1]);
     return true;
 }
 
-K2_HOT bool write16(std::uint8_t reg, std::uint16_t val) {
+bool write16(std::uint8_t reg, std::uint16_t val) {
     const std::uint8_t b[2] = {std::uint8_t(val >> 8), std::uint8_t(val)};
     return i2c::write(i2c::Bus::Ina, kI2cAddr, reg, b);
 }
 
 // Big-endian 2- or 3-byte register.
-K2_HOT bool read_reg(Chip chip, std::uint8_t reg, std::uint32_t& out) {
+bool read_reg(Chip chip, std::uint8_t reg, std::uint32_t& out) {
     if (g_st.settling) {
         if (systick::millis() - g_st.cfg_ms <= kSettleMs) return false;
         g_st.settling = false;
@@ -128,11 +128,11 @@ bool init() {
     return false;
 }
 
-K2_HOT Chip chip() { return g_st.chip; }
+Chip chip() { return g_st.chip; }
 
-K2_HOT std::int32_t max_vbus_mv() { return max_vbus_mv(g_st.chip); }
+std::int32_t max_vbus_mv() { return max_vbus_mv(g_st.chip); }
 
-K2_HOT void poll() {
+void poll() {
     if (g_st.chip == Chip::None) {
         const std::uint32_t now = systick::millis();
         if (now - g_st.last_probe_ms >= probe_period_ms(now - g_st.init_ms)) {
@@ -160,7 +160,7 @@ K2_HOT void poll() {
     g_st.fast_valid = true;
 }
 
-K2_HOT std::optional<Metrics> sample_now() {
+std::optional<Metrics> sample_now() {
     if (g_st.chip == Chip::None) return std::nullopt;
     const bool ina226 = g_st.chip == Chip::Ina226;
     std::uint32_t reg_i, reg_v;
@@ -172,7 +172,7 @@ K2_HOT std::optional<Metrics> sample_now() {
     return Metrics{g_st.die_id, vbus_mv, current_ma, mw(vbus_mv, current_ma), flow_of(current_ma)};
 }
 
-K2_HOT bool fast_begin() {
+bool fast_begin() {
     if (g_st.chip == Chip::None) return false;
     // A restore still pending: the chip never left the fast setup.
     if (g_st.chip == Chip::Ina226 && !g_st.fast && !g_st.restore && !write16(kConfig, kIna226Fast)) return false;
@@ -181,7 +181,7 @@ K2_HOT bool fast_begin() {
     return true;
 }
 
-K2_HOT void fast_end() {
+void fast_end() {
     if (!g_st.fast) return;
     g_st.fast = false;
     g_st.restore = g_st.chip == Chip::Ina226;
@@ -189,7 +189,7 @@ K2_HOT void fast_end() {
 
 bool fast_active() { return g_st.fast; }
 
-K2_HOT bool fast_vbus_mv(std::int32_t& mv) {
+bool fast_vbus_mv(std::int32_t& mv) {
     if (g_st.chip == Chip::None) return false;
     std::uint32_t reg_v;
     if (!read_reg(g_st.chip, g_st.chip == Chip::Ina226 ? kIna226Bus : kVbus, reg_v)) return false;
@@ -197,7 +197,7 @@ K2_HOT bool fast_vbus_mv(std::int32_t& mv) {
     return true;
 }
 
-K2_HOT void restart_average() {
+void restart_average() {
     if (g_st.chip == Chip::None) return;
     const bool ina226 = g_st.chip == Chip::Ina226;
     std::uint32_t reg_i, reg_v;
@@ -213,12 +213,12 @@ K2_HOT void restart_average() {
     g_st.fast_valid = true;
 }
 
-K2_HOT std::optional<std::int32_t> vbus_fast_mv() {
+std::optional<std::int32_t> vbus_fast_mv() {
     if (g_st.chip == Chip::None || !g_st.fast_valid) return std::nullopt;
     return raw_to_mv(g_st.chip, g_st.fast_raw);
 }
 
-K2_HOT std::optional<Metrics> read() {
+std::optional<Metrics> read() {
     if (g_st.chip == Chip::None || g_st.avg_v.count() == 0) return std::nullopt;
     const std::int32_t vbus_mv = raw_to_mv(g_st.chip, g_st.avg_v.mean());
     const std::int32_t current_ma = apply_deadband(forward_ma(raw_to_ma(g_st.chip, g_st.avg_i.mean())));
@@ -226,23 +226,23 @@ K2_HOT std::optional<Metrics> read() {
 }
 
 namespace {
-K2_HOT Metrics metrics_of(std::int32_t vbus_mv, std::int32_t forward_current_ma) {
+Metrics metrics_of(std::int32_t vbus_mv, std::int32_t forward_current_ma) {
     const std::int32_t current_ma = apply_deadband(forward_current_ma);
     return Metrics{g_st.die_id, vbus_mv, current_ma, mw(vbus_mv, current_ma), flow_of(current_ma)};
 }
 }  // namespace
 
-K2_HOT std::optional<Metrics> read_display() {
+std::optional<Metrics> read_display() {
     if (g_st.chip == Chip::None || !g_st.fast_valid) return std::nullopt;
     return metrics_of(g_disp.vbus_mv(), g_disp.current_ma());
 }
 
-K2_HOT std::optional<Metrics> read_raw() {
+std::optional<Metrics> read_raw() {
     if (g_st.chip == Chip::None || !g_st.fast_valid) return std::nullopt;
     return metrics_of(raw_to_mv(g_st.chip, g_st.fast_raw), g_st.raw_ma);
 }
 
-K2_HOT void set_smoothing(smoothing::Preset preset) { g_disp.set(preset); }
+void set_smoothing(smoothing::Preset preset) { g_disp.set(preset); }
 
 smoothing::Preset smoothing_preset() { return g_disp.preset(); }
 

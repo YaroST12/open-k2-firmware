@@ -26,7 +26,7 @@ void put32(std::uint8_t* p, std::uint32_t v) { for (int i = 0; i < 4; i++) p[i] 
 }  // namespace
 
 // Two table steps a byte; the table holds the bitwise step of each high nibble (crc16_bits(0, n << 4, 4)).
-K2_HOT std::uint16_t crc16_run(std::uint16_t crc, const std::uint8_t* p, std::size_t n) {
+std::uint16_t crc16_run(std::uint16_t crc, const std::uint8_t* p, std::size_t n) {
     for (const std::uint8_t* e = p + n; p != e; ++p) {
         crc ^= std::uint16_t(*p) << 8;
         crc = std::uint16_t(crc << 4 ^ kCrcNib[crc >> 12]);

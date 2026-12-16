@@ -90,13 +90,12 @@ SECTIONS
     KEEP(*(.zw_loops_w))
     __zw_page_end = .;
 
-    /* Zero-wait fill: the sampled code of tools/zw_hot.txt, hottest per byte first ($(BUILD_DIR)/zw_fill.ld, written by
-     * tools/zw_place.py), then K2_HOT code the list misses (new since the last profile). Not asserted: code growth pushes
-     * the coldest past 0x08040000 first. tools/gate.py (step "hot") reports the list's coverage of the window. */
+    /* Zero-wait fill: the sampled code of tools/zw_hot.txt (H lines), hottest per byte first ($(BUILD_DIR)/zw_fill.ld, written
+     * by tools/zw_place.py). Nothing else is placed here by name: code the list does not name runs past the window. The gate
+     * (step "hot") fails when a listed function lies past 0x08040000. */
     __hot_fill_start = .;
     /* K2_HOT_FILL_BEGIN: dropped with the hot block for K2_HOT_BLOCK=0 builds */
     INCLUDE zw_fill.ld
-    *(.text.hot .text.hot.*)
     /* K2_HOT_FILL_END */
     __hot_fill_end = .;
 

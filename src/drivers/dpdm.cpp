@@ -36,7 +36,7 @@ struct ModuleState {
 static_assert(kIdle == Pair{}, "kIdle must stay the zero Pair so g_st stays in .bss");
 constinit ModuleState g_st;
 
-K2_HOT inline std::uint32_t cyc() { return *reinterpret_cast<volatile std::uint32_t*>(kDwtCyccnt); }
+inline std::uint32_t cyc() { return *reinterpret_cast<volatile std::uint32_t*>(kDwtCyccnt); }
 
 void dwt_init() {
     *reinterpret_cast<volatile std::uint32_t*>(kDemcr) |= 1u << 24;   // TRCENA
@@ -48,7 +48,7 @@ void dwt_init() {
 
 using Irq = Critical;   // masks interrupts for the lifetime of the object
 
-K2_HOT void apply(const Pin& a, const Pin& b, PinPair pp) {
+void apply(const Pin& a, const Pin& b, PinPair pp) {
     switch (pp.kind) {
     case Kind::Analog:
         a.mode(Mode::Analog);
@@ -104,7 +104,7 @@ void init() {
     g_st.resetting = false;
 }
 
-K2_HOT Levels read() {
+Levels read() {
     return {p::sw_pa7.read(), p::sw_pb0.read(), p::dp_dm_sw1.read(), p::dp_dm_sw2.read()};
 }
 
@@ -125,12 +125,12 @@ const char* name(Drive d) {
 namespace { bool g_clk_pb0; }
 void set_clock_pin(ClockPin c) { g_clk_pb0 = c == ClockPin::Pb0; }
 ClockPin clock_pin() { return g_clk_pb0 ? ClockPin::Pb0 : ClockPin::Pa7; }
-K2_HOT void set_dp(Drive d) {
+void set_dp(Drive d) {
     if (d == Drive::Listen && g_clk_pb0) d = Drive::Sniff;   // both D+ pins floating digital inputs
     apply(p::sw_pa7, p::sw_pb0, dp_pins(d));
     g_st.drive.dp = d;
 }
-K2_HOT void set_dm(Drive d) {
+void set_dm(Drive d) {
     apply(p::dp_dm_sw1, p::dp_dm_sw2, dm_pins(d));
     g_st.drive.dm = d;
 }
@@ -142,7 +142,7 @@ void idle() {
     set_dm(kIdle.dm);
 }
 
-K2_HOT void play(std::span<const Step> steps) {
+void play(std::span<const Step> steps) {
     const std::uint32_t total = fc::total_us(steps);
     if (total > kMaskedLimitUs || !g_st.dwt) {     // long lists run with interrupts on
         HwIo io{g_st.dwt ? cyc() : 0};
@@ -158,9 +158,9 @@ K2_HOT void play(std::span<const Step> steps) {
     for (std::uint32_t i = 1; i < total / 1000; i++) systick::tick();
 }
 
-K2_HOT std::uint32_t cycles() { return cyc(); }
+std::uint32_t cycles() { return cyc(); }
 
-K2_HOT void delay_us(std::uint32_t us) {
+void delay_us(std::uint32_t us) {
     if (!g_st.dwt) {
         systick::delay_us(us);
         return;
@@ -169,9 +169,9 @@ K2_HOT void delay_us(std::uint32_t us) {
     while (cyc() - t0 < n) {}
 }
 
-K2_HOT bool read_dm_bit() { return p::dp_dm_sw2.read(); }
+bool read_dm_bit() { return p::dp_dm_sw2.read(); }
 
-K2_HOT int wait_dm(bool level, std::uint32_t timeout_us) {
+int wait_dm(bool level, std::uint32_t timeout_us) {
     if (!g_st.dwt) return -1;
     Irq mask;
     const std::uint32_t t0 = cyc(), limit = timeout_us * kCyclesPerUs;
@@ -181,7 +181,7 @@ K2_HOT int wait_dm(bool level, std::uint32_t timeout_us) {
     return static_cast<int>((cyc() - t0) / kCyclesPerUs);
 }
 
-K2_HOT int wait_dp(bool level, std::uint32_t timeout_us) {
+int wait_dp(bool level, std::uint32_t timeout_us) {
     if (!g_st.dwt) return -1;
     Irq mask;
     const std::uint32_t t0 = cyc(), limit = timeout_us * kCyclesPerUs;
@@ -192,7 +192,7 @@ K2_HOT int wait_dp(bool level, std::uint32_t timeout_us) {
 }
 
 namespace {
-K2_HOT inline bool clk() { return g_clk_pb0 ? p::sw_pb0.read() : p::sw_pa7.read(); }
+inline bool clk() { return g_clk_pb0 ? p::sw_pb0.read() : p::sw_pa7.read(); }
 
 // The vooc::Hw seam over the real pins. Every wait is bounded by the DWT cycle counter.
 struct SlaveHw {
@@ -240,21 +240,21 @@ struct MaskedSpan {
 };
 }  // namespace
 
-K2_HOT int rx_command(std::uint32_t first_timeout_us) {
+int rx_command(std::uint32_t first_timeout_us) {
     if (!g_st.dwt) return -1;
     MaskedSpan m;
     SlaveHw hw;
     return vooc::rx_command(hw, first_timeout_us);
 }
 
-K2_HOT bool tx_reply(std::uint16_t word) {
+bool tx_reply(std::uint16_t word) {
     if (!g_st.dwt) return false;
     MaskedSpan m;
     SlaveHw hw;
     return vooc::tx_reply(hw, word);
 }
 
-K2_HOT EdgeCount count_dp_edges(std::uint32_t window_us) {
+EdgeCount count_dp_edges(std::uint32_t window_us) {
     EdgeCount c{0, 0};
     if (!g_st.dwt) return c;
     MaskedSpan m;

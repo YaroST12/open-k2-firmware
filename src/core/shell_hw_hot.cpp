@@ -22,12 +22,12 @@ namespace k2::shell_hw {
 
 namespace {
 // A named function, not a lambda: the function-pointer thunk of a lambda does not carry K2_HOT.
-K2_HOT void cdc_write_frame(std::span<const std::uint8_t> f) {
+void cdc_write_frame(std::span<const std::uint8_t> f) {
     tud_cdc_write(f.data(), static_cast<std::uint32_t>(f.size()));
 }
 }  // namespace
 
-K2_HOT void poll() {
+void poll() {
     using namespace detail;
     if (!g_st.remote) return;
     const bool up = session_up();

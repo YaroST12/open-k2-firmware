@@ -13,7 +13,7 @@ namespace {
 // Raw counts at 10.0 V and at 2.0 A per chip, and the current clamp in mA.
 struct Scale { std::int32_t counts_10v, counts_2a, clamp_ma; };
 
-K2_HOT constexpr Scale scale(Chip chip) {
+constexpr Scale scale(Chip chip) {
     switch (chip) {
     case Chip::Ina228: return {204800, 307200, 54000};
     case Chip::Ina226: return {1024000, 307200, 26660};
@@ -23,7 +23,7 @@ K2_HOT constexpr Scale scale(Chip chip) {
 }
 
 // Exact x / d for any 64-bit x and 1 <= d <= 65535 using 32-bit UDIV/reciprocal only.
-K2_HOT inline
+inline
 std::uint64_t udiv64_by_u16(std::uint64_t x, std::uint16_t d) {
     const std::uint32_t hi = static_cast<std::uint32_t>(x >> 32);
     const std::uint32_t lo = static_cast<std::uint32_t>(x);
@@ -67,7 +67,7 @@ std::int32_t max_request_mv(Chip chip) {
     }
 }
 
-K2_HOT std::int32_t implied_shunt_uohm(Chip chip) {
+std::int32_t implied_shunt_uohm(Chip chip) {
     // Shunt-voltage LSB after the raw-count alignment shift, in pV * 1000:
     //   INA228 / INA226: 19,531,250 -> 19,531,250 / (1000 * 2 * 1,000,000) = 5 / 512.
     //   INA237:           9,765,625 ->  9,765,625 / (1000 * 2 * 1,000,000) = 5 / 1024.
@@ -102,7 +102,7 @@ const char* format_model(std::span<char> out, Chip chip, unsigned version) {
 
 int reg_bytes(Chip chip) { return chip == Chip::Ina228 ? 3 : 2; }
 
-K2_HOT std::int32_t align_shunt(Chip chip, std::uint32_t reg) {
+std::int32_t align_shunt(Chip chip, std::uint32_t reg) {
     if (chip == Chip::Ina228) {
         // 20-bit two's complement in bits 23..4; the result is that value times 4.
         return static_cast<std::int32_t>((reg & 0x00FFFFF0u) << 8) >> 10;
@@ -110,12 +110,12 @@ K2_HOT std::int32_t align_shunt(Chip chip, std::uint32_t reg) {
     return static_cast<std::int16_t>(reg) * 128;
 }
 
-K2_HOT std::int32_t align_vbus(Chip chip, std::uint32_t reg) {
+std::int32_t align_vbus(Chip chip, std::uint32_t reg) {
     if (chip == Chip::Ina228) return static_cast<std::int32_t>((reg >> 2) & 0x003FFFFCu);
     return static_cast<std::int32_t>((reg & 0xFFFFu) * 128u);
 }
 
-K2_HOT std::int32_t raw_to_mv(Chip chip, std::int32_t raw_v) {
+std::int32_t raw_to_mv(Chip chip, std::int32_t raw_v) {
     // Reduced 10000 / counts_10v: INA228 = 25/512, INA226 = 5/512, INA237 = 25/1024 (all power-of-two denominators).
     std::uint32_t mul = 0;
     unsigned shift = 0;
@@ -130,7 +130,7 @@ K2_HOT std::int32_t raw_to_mv(Chip chip, std::int32_t raw_v) {
     return raw_v < 0 ? -static_cast<std::int32_t>(mv) : static_cast<std::int32_t>(mv);
 }
 
-K2_HOT std::int32_t raw_to_ma(Chip chip, std::int32_t raw_i) {
+std::int32_t raw_to_ma(Chip chip, std::int32_t raw_i) {
     const Scale s = scale(chip);
     if (s.counts_2a == 0) return 0;
     const std::uint32_t mag = magnitude(raw_i);
@@ -148,26 +148,26 @@ K2_HOT std::int32_t raw_to_ma(Chip chip, std::int32_t raw_i) {
     return raw_i < 0 ? -ma : ma;
 }
 
-K2_HOT std::int32_t mw(std::int32_t vbus_mv, std::int32_t current_ma) {
+std::int32_t mw(std::int32_t vbus_mv, std::int32_t current_ma) {
     const std::uint64_t prod = std::uint64_t{magnitude(vbus_mv)} * magnitude(current_ma);
     const std::int32_t mag = static_cast<std::int32_t>(udiv64_by_u16(prod, 1000u));
     return (vbus_mv < 0) != (current_ma < 0) ? -mag : mag;
 }
 
-K2_HOT std::int32_t apply_deadband(std::int32_t current_ma) {
+std::int32_t apply_deadband(std::int32_t current_ma) {
     return magnitude(current_ma) < static_cast<std::uint32_t>(kDeadbandMa) ? 0 : current_ma;
 }
 
-K2_HOT Flow flow_of(std::int32_t current_ma) {
+Flow flow_of(std::int32_t current_ma) {
     const std::int32_t i = apply_deadband(current_ma);
     return i > 0 ? Flow::Forward : i < 0 ? Flow::Reverse : Flow::Idle;
 }
 
-K2_HOT std::uint32_t magnitude(std::int32_t v) {
+std::uint32_t magnitude(std::int32_t v) {
     return v < 0 ? 0u - static_cast<std::uint32_t>(v) : static_cast<std::uint32_t>(v);
 }
 
-K2_HOT void Average::push(std::int32_t v) {
+void Average::push(std::int32_t v) {
     if (count_ == kAvgLen) {
         sum_ -= buf_[head_];
     } else {
@@ -178,7 +178,7 @@ K2_HOT void Average::push(std::int32_t v) {
     head_ = (head_ + 1) & (kAvgLen - 1);
 }
 
-K2_HOT std::int32_t Average::mean() const {
+std::int32_t Average::mean() const {
     if (count_ == 0) return 0;
     const std::int64_t sum = sum_;
     const std::uint64_t mag = sum < 0 ? 0ULL - static_cast<std::uint64_t>(sum) : static_cast<std::uint64_t>(sum);

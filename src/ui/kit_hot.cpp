@@ -37,7 +37,7 @@ int16_t tail_origin(const Surface &s, int16_t y, int vw, int16_t tail_x) {
 }
 }  // namespace
 
-K2_HOT void fill_except(const Surface &s, Box r, const Box *holes, int n, uint16_t color) {
+void fill_except(const Surface &s, Box r, const Box *holes, int n, uint16_t color) {
     if (r.w <= 0 || r.h <= 0) return;
     if (!ContentViewport::stretched()) {
         if (s.y + r.y >= 0) {
@@ -106,7 +106,7 @@ K2_HOT void fill_except(const Surface &s, Box r, const Box *holes, int n, uint16
 
 // The PC-link icon in its box, upright on every edge (never turned with the text): one window write. Glass + Sand is the
 // two-colour hourglass.
-K2_HOT static void paint_link_icon(const Surface &s, Box b, pclink::State st, uint16_t ground, uint16_t ink, uint16_t sand) {
+static void paint_link_icon(const Surface &s, Box b, pclink::State st, uint16_t ground, uint16_t ink, uint16_t sand) {
     constexpr int kN = kIconSize;
     if (!k2::detail::fits(s, b.x, b.y, kN, kN)) return;
     int r0 = 0, r1 = kN;
@@ -131,7 +131,7 @@ K2_HOT static void paint_link_icon(const Surface &s, Box b, pclink::State st, ui
     lcd::stream_end();
 }
 
-K2_HOT void draw_key_slot(const Surface &s, PanelEdge edge, TextDir dir, unsigned slot, const SlotLabel &lab_set, bool is_ok, bool down,
+void draw_key_slot(const Surface &s, PanelEdge edge, TextDir dir, unsigned slot, const SlotLabel &lab_set, bool is_ok, bool down,
                          bool active) {
     const SlotLabel lab = held_label(lab_set, is_ok, down);   // a held OK that would share reads "Share"
     if (s.w <= 0 || s.h <= 0) return;
@@ -236,7 +236,7 @@ K2_HOT void draw_key_slot(const Surface &s, PanelEdge edge, TextDir dir, unsigne
     }
 }
 
-K2_HOT void draw_opp_slot(const Surface &s, PanelEdge opp_edge, TextDir dir, unsigned slot, const OppCell &cell) {
+void draw_opp_slot(const Surface &s, PanelEdge opp_edge, TextDir dir, unsigned slot, const OppCell &cell) {
     if (s.w <= 0 || s.h <= 0) return;
     {
         uint16_t by = static_cast<uint16_t>(s.y), bh = static_cast<uint16_t>(s.h);
@@ -385,7 +385,7 @@ K2_HOT void draw_opp_slot(const Surface &s, PanelEdge opp_edge, TextDir dir, uns
     }
 }
 
-K2_HOT void paint_texts(const Surface &s, Box ground, const TextRun *runs, int n, uint16_t bg) {
+void paint_texts(const Surface &s, Box ground, const TextRun *runs, int n, uint16_t bg) {
     Box holes[kMaxHoles];
     int m = 0;
     for (int i = 0; i < n && m < kMaxHoles; i++)
@@ -394,7 +394,7 @@ K2_HOT void paint_texts(const Surface &s, Box ground, const TextRun *runs, int n
     for (int i = 0; i < n; i++) gfx_text(s, *runs[i].font, runs[i].x, runs[i].y, runs[i].text, runs[i].ink, bg, runs[i].dx);
 }
 
-K2_HOT uint32_t RowList::row_sig_cb(void *ctx, int index) {
+uint32_t RowList::row_sig_cb(void *ctx, int index) {
     auto *self = static_cast<RowList *>(ctx);
     RowSpec r;
     const bool focused = index == self->lit();
@@ -414,7 +414,7 @@ K2_HOT uint32_t RowList::row_sig_cb(void *ctx, int index) {
     return h;
 }
 
-K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, Field &) {
+void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, Field &) {
     auto *self = static_cast<RowList *>(ctx);
     const Surface &s = self->surf_;
     RowSpec sp;
@@ -554,7 +554,7 @@ K2_HOT void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, F
     if (!note_v.empty()) gfx_text(s, kLabelFont, nx, ny, note_v, dim, bg);
 }
 
-K2_HOT void RowList::draw(uint32_t now_ms, PaintBudget *bg) {
+void RowList::draw(uint32_t now_ms, PaintBudget *bg) {
     if (!fn_) { if (bg) bg->defer(); return; }
     list_.set_count(count_, false);
     const int lit_row = lit();

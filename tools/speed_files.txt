@@ -1,0 +1,41 @@
+# Files compiled for speed: every other firmware C++ file gets the cold size flags (Makefile COLD_SIZE_FLAGS: -Oz and the
+# -fno-* set). Not a placement list: where code sits is tools/zw_hot.txt only. One path per line; a new file that
+# runs on a hot path is added here. '#' starts a comment.
+src/chargertest/sweep.cpp
+src/core/fmt.cpp
+src/core/fs.cpp
+src/core/logfmt.cpp
+src/core/main_loop.cpp
+src/core/math_selftest.cpp
+src/core/pc_prof.cpp
+src/core/ringlog.cpp
+src/core/shell_hw_hot.cpp
+src/core/stack_probe.cpp
+src/drivers/adc.cpp
+src/drivers/adc_calc.cpp
+src/drivers/buttons.cpp
+src/drivers/dpdm.cpp
+src/drivers/fusb302.cpp
+src/drivers/i2c.cpp
+src/drivers/lcd.cpp
+src/drivers/oneshot.cpp
+src/drivers/power_calc.cpp
+src/drivers/power_monitor.cpp
+src/drivers/systick.cpp
+src/drivers/usb.cpp
+src/fastcharge/dpsniff.cpp
+src/loopprobe/loop_probe.cpp
+src/pd/pd.cpp
+src/pd/pd_engine.cpp
+src/pd/pd_sink.cpp
+src/pd/pd_vdm.cpp
+src/pd/pdtrace.cpp
+src/ui/capture.cpp
+src/ui/gfx.cpp
+src/ui/kit_hot.cpp
+src/ui/rle565.cpp
+src/ui/text.cpp
+src/ui/ui_graphs_hot.cpp
+src/ui/ui_hot.cpp
+src/ui/ui_viewport.cpp
+src/ui/ui_widgets.cpp

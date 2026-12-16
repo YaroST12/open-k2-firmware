@@ -21,7 +21,7 @@ the first link put it, so a second link is needed only when it changes.
 functions that start in the reference's window past its hot block, in the reference's order, then padding up to 0x08040000,
 then the rest of the list. A measured function then runs zero-wait in the selftest image exactly when it does in the shipping
 image, whatever the extra callers change in the code before it (LTO sizes) and whatever the image leaves out to fit. The
-slack before the crossing function takes the out-of-line copies of K2_HOT code the shipping image inlines (the selftest
+slack before the crossing function takes the out-of-line copies of listed (H) code the shipping image inlines (the selftest
 forces them by taking their address), as many as fit.
 """
 import argparse
@@ -85,7 +85,7 @@ def base(name):
 
 
 def pattern(sec):
-    """The linker input-section pattern of one section: by archive member for a generic library section; a ':' (K2_HOT
+    """The linker input-section pattern of one section: by archive member for a generic library section; a ':' (K2_HOT_DATA
     names end in <file>:<line>) becomes the one-character wildcard, since ':' separates archive and member. None for a
     generic section of a non-archive object (an LTO partition's name changes every link)."""
     name, _, _, path = sec
@@ -295,7 +295,7 @@ def match_fill(ref_text, sections, funcs, pins, ranked, text_start, edges=None, 
     """(fill items, matched function count, reference functions with no section here, copies placed, copies left): the
     reference image's window fill (functions starting at or past its __hot_fill_start and below ZW_END, in address order;
     the one that crosses ZW_END last, at its reference address), padding to ZW_END, then the ranked sections not placed
-    yet. Between the fill and the crossing function, in the room the padding would take, go the K2_HOT functions the
+    yet. Between the fill and the crossing function, in the room the padding would take, go the listed (H) functions the
     selftest checks reach that the reference has no out-of-line copy of (it inlines them into its own hot code): the ones
     most checks reach first, then the smaller. __zw_match_end (link.ld asserts it inside the window) ends that part.
     `pinned` (pin_closure) not in the window then follows at the next PIN_ALIGN boundary past it, between __st_pin_start and
@@ -337,9 +337,10 @@ def match_fill(ref_text, sections, funcs, pins, ranked, text_start, edges=None, 
     else:
         room = 0
     ref_names = {base(n) for _, _, n in ref_funcs}
+    listed = set(ranked)   # H entries: the profile's code; nothing else is a copy candidate
     reach = measured_closure(edges or {})
     cands = sorted({i for n, idx in by_name.items() if n in reach and n not in ref_names
-                    for i in idx if i not in taken and sections[i][0].startswith(".text.hot")},
+                    for i in idx if i not in taken and i in listed},
                    key=lambda i: (-max(reach.get(base(n), 0) for a, _, n in funcs if of(a) == i), sections[i][2], i))
     copies, left = [], []
     for i in cands:

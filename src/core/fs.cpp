@@ -31,7 +31,7 @@ std::uint32_t k2_lfs_walk_cyc = 0, k2_lfs_walks = 0;       // Fs::used_blocks' w
 std::uint32_t k2_lfs_read_bytes = 0;                       // bytes littlefs read: map copies (lfs.c) and read callbacks
 
 // littlefs's CRC (k2/core/lfs_cfg.h LFS_CRC): no final XOR, littlefs seeds it.
-[[gnu::noinline]] K2_HOT std::uint32_t k2_lfs_crc(std::uint32_t crc, const void* buffer, std::size_t size) {
+[[gnu::noinline]] std::uint32_t k2_lfs_crc(std::uint32_t crc, const void* buffer, std::size_t size) {
     k2_lfs_crc_bytes += std::uint32_t(size);
 #if defined(__arm__)
     const std::uint32_t c0 = *reinterpret_cast<volatile const std::uint32_t*>(0xE0001004u);   // DWT CYCCNT
@@ -79,7 +79,7 @@ bool tmp_name(const char* path, char (&out)[kPathMax]) {
 // FNV-1a: tells the content of one call from another's (not a check against damage). Zero-wait and out of line: inlined into
 // Fs::flight (wait-state flash) it took 7 % of a stepped save's samples.
 constexpr std::uint32_t kFnv = 2166136261u;
-[[gnu::noinline]] K2_HOT std::uint32_t fnv(std::uint32_t h, const void* p, std::size_t n) {
+[[gnu::noinline]] std::uint32_t fnv(std::uint32_t h, const void* p, std::size_t n) {
     const auto* b = static_cast<const std::uint8_t*>(p);
     for (std::size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 16777619u;
     return h;

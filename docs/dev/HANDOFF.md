@@ -70,8 +70,13 @@ verified on a K2 on 2026-11-27 (ROADMAP "Native restore").
    on the bottom port), then `python3 tools/zw_plan.py list --log runs/<run>/stream/log.jsonl --map
    build-prof/open_k2.map --elf build-prof/open_k2.elf --b1 3.07 --b2 3.07 --keep-pins tools/zw_hot.txt --out
    tools/zw_hot.txt`. P lines carry over by name; add a deadline function by hand as `P 0 0 <mangled name>`.
-   `K2_HOT` still picks -Os over -Oz for its file; its code goes into the window after the list, so new code
-   takes the room left until the next profile.
+   Placement comes from the profile only (2026-12-16): no source marker places code, and unlisted code runs past the
+   window (the window's tail holds whatever the linker puts after the list). Which files are compiled for speed (-Os
+   rather than -Oz) is `tools/speed_files.txt`. `K2_COLD` (include/k2/core/hot.h) marks an error, recovery or setup path
+   inside hot code: out of line, in `.text.unlikely`, never placed. Gate step "hot" fails when a P line lies outside the
+   hot block, when an H line (profile heat > 0) lies past 0x08040000 (the window is full: trim the hot block, mark a
+   cold path, or drop the coldest H lines), and in the selftest image when a deadline check body or `fnv_step` is past the
+   window (`pd_codec` is exempt: its body is larger than the whole slack). Unlisted k2 functions are info only.
 10. **Perf check** (the selftest image, `docs/dev/MATH_SELFTEST.md`): `make gate` also builds `build-selftest/`, which copies
    `build/`'s zero-wait placement. With the K2 free: flash `build-selftest/open_k2.k2`, `make perf-check`, then flash
    `build/open_k2.k2` back.

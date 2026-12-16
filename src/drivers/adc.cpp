@@ -164,7 +164,7 @@ void reclaim_dpdm_pins() {
     if (g_st.ready) start_scan();
 }
 
-K2_HOT void poll() {
+void poll() {
     if (!g_st.ready || g_st.released) return;
     // 100 sweeps x 8 slots x 252 cycles / 15 MHz = 13.4 ms until the ring has been filled once.
     if (systick::millis() - g_st.start_ms < 15) return;
@@ -174,9 +174,9 @@ K2_HOT void poll() {
     g_st.reading = make_reading(avg);
 }
 
-K2_HOT std::optional<Reading> read() { return g_st.reading; }
+std::optional<Reading> read() { return g_st.reading; }
 
-K2_HOT bool latest_cc(std::uint16_t& cc1_raw, std::uint16_t& cc2_raw) {
+bool latest_cc(std::uint16_t& cc1_raw, std::uint16_t& cc2_raw) {
     if (!g_st.ready || g_st.released || systick::millis() - g_st.start_ms < 15) return false;
     const std::uint32_t left = dma1().ch[0].DTCNT;          // transfers still to go in this lap of the ring
     if (left == 0 || left > kScanSweeps * kSlots) return false;
@@ -188,7 +188,7 @@ K2_HOT bool latest_cc(std::uint16_t& cc1_raw, std::uint16_t& cc2_raw) {
     return true;
 }
 
-K2_HOT bool latest_dpdm(std::int32_t& dp_mv, std::int32_t& dm_mv) {
+bool latest_dpdm(std::int32_t& dp_mv, std::int32_t& dm_mv) {
     if (!g_st.ready || g_st.released || systick::millis() - g_st.start_ms < 15) return false;
     const std::uint32_t left = dma1().ch[0].DTCNT;
     if (left == 0 || left > kScanSweeps * kSlots) return false;
@@ -242,7 +242,7 @@ void log_raw() {
     K2LOG("[ADC] raw ch5=%d ch6=%d ch7=%d ch16=%d ch17=%d\n", r[5], r[6], r[7], r[8], r[9]);
 }
 
-K2_HOT std::uint32_t capture_ripple(std::span<std::uint16_t, kRippleSamples> out, std::uint8_t sample_code) {
+std::uint32_t capture_ripple(std::span<std::uint16_t, kRippleSamples> out, std::uint8_t sample_code) {
     if (!g_st.ready || g_st.released) return 0;
     if (sample_code > 7) sample_code = 7;
     stop();

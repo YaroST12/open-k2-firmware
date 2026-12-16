@@ -11,7 +11,7 @@
 
 namespace k2 {
 
-[[gnu::noinline]] K2_HOT void GraphsPage::paint_col(int k, int c, const Col &now, uint8_t lim, uint8_t dot_r, int r0, int r1) const {
+[[gnu::noinline]] void GraphsPage::paint_col(int k, int c, const Col &now, uint8_t lim, uint8_t dot_r, int r0, int r1) const {
     const Surface &S = ctx_.screen;
     const int x0 = g_.col_x(c), cw = g_.col_x(c + 1) - x0;
     uint16_t px0 = 0, py0 = 0, h = 0;
@@ -41,7 +41,7 @@ namespace k2 {
     lcd::stream_end();
 }
 
-K2_HOT bool GraphsPage::paint_graph(int k) {
+bool GraphsPage::paint_graph(int k) {
     Col now[graphs::kCols];
     uint8_t now_lim[graphs::kCols / 2];
     uint8_t now_dot = kNoRow;

@@ -17,7 +17,7 @@ constexpr std::uint32_t kPullUpOhm = 10000;
 
 }  // namespace
 
-K2_HOT void average_sweeps(std::span<const std::uint16_t> dma, Raw& out) {
+void average_sweeps(std::span<const std::uint16_t> dma, Raw& out) {
     static_assert(kSlots == 8);
     out.fill(0);
     const std::size_t sweeps = dma.size() / kSlots;
@@ -40,17 +40,17 @@ K2_HOT void average_sweeps(std::span<const std::uint16_t> dma, Raw& out) {
     out[7] = static_cast<std::uint16_t>((s7 + half) / sw);
 }
 
-K2_HOT std::int32_t to_mv(std::uint16_t raw, std::uint16_t vref_raw) {
+std::int32_t to_mv(std::uint16_t raw, std::uint16_t vref_raw) {
     if (vref_raw == 0) return 0;
     return static_cast<std::int32_t>((std::uint32_t{raw} * kVrefMv + vref_raw / 2u) / vref_raw);
 }
 
-K2_HOT std::int32_t vdd_mv(std::uint16_t vref_raw) {
+std::int32_t vdd_mv(std::uint16_t vref_raw) {
     if (vref_raw == 0) return 0;
     return static_cast<std::int32_t>((kFullScale * kVrefMv + vref_raw / 2u) / vref_raw);
 }
 
-K2_HOT Temp ntc_temp(std::uint16_t raw) {
+Temp ntc_temp(std::uint16_t raw) {
     Temp t;
     // Within 1 % of either rail the divider is shorted or open, not measuring.
     if (raw < 41 || raw > kFullScale - 41) return t;
@@ -69,7 +69,7 @@ K2_HOT Temp ntc_temp(std::uint16_t raw) {
     return t;
 }
 
-K2_HOT Temp mcu_temp(std::uint16_t raw, std::uint16_t vref_raw) {
+Temp mcu_temp(std::uint16_t raw, std::uint16_t vref_raw) {
     Temp t;
     if (vref_raw == 0) return t;
     // deci-degrees above 25 C = (Vsense - V25) [mV] * 10000 / |slope| [uV/C] (the slope is negative
@@ -86,7 +86,7 @@ K2_HOT Temp mcu_temp(std::uint16_t raw, std::uint16_t vref_raw) {
     return t;
 }
 
-K2_HOT Reading make_reading(const Raw& avg) {
+Reading make_reading(const Raw& avg) {
     Reading r;
     r.raw = avg;
     r.vref_raw = avg[Vref];
@@ -103,7 +103,7 @@ K2_HOT Reading make_reading(const Raw& avg) {
     return r;
 }
 
-K2_HOT std::uint32_t sample_period_ns(std::uint8_t code, std::uint32_t adc_hz) {
+std::uint32_t sample_period_ns(std::uint8_t code, std::uint32_t adc_hz) {
     // Sample cycles x 2 (1.5, 7.5, 13.5, 28.5, 41.5, 55.5, 71.5, 239.5) so they stay integers.
     constexpr std::array<std::uint32_t, 8> kHalfCycles = {3, 15, 27, 57, 83, 111, 143, 479};
     if (adc_hz == 0) return 0;

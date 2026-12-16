@@ -5,7 +5,7 @@
 
 namespace k2 {
 
-K2_HOT size_t Rle565Encoder::next(uint8_t *out, size_t cap) {
+size_t Rle565Encoder::next(uint8_t *out, size_t cap) {
     size_t w = 0;
     while (pos_ < n_) {
         // Run length at pos_ (equal pixels), capped.

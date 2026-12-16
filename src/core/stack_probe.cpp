@@ -21,7 +21,7 @@ std::uint32_t top() { return reinterpret_cast<std::uint32_t>(&_psp_top); }
 
 // SysTick (handler mode, MSP): the PSP is the thread's stack pointer with the interrupted frame on it (r0-r3, r12, lr, pc,
 // xPSR from the bottom up). A SysTick that preempted another ISR finds the thread's frame there too.
-K2_HOT void sample() {
+void sample() {
     std::uint32_t sp;
     asm volatile("mrs %0, psp" : "=r"(sp));
     if (!in_frame(sp, bottom(), top()) || (g_low.sp != 0 && sp >= g_low.sp)) return;

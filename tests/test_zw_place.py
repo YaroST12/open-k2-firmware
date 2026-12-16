@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
 """tools/zw_place.py: map / nm parsing, the hot-list match and the two linker fragments."""
+import pathlib
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -117,7 +119,7 @@ class Match(unittest.TestCase):
            "0803ff00 00000200 t big.isra.0\n"       # crosses 0x08040000: last, at its reference address
            "08040100 00000010 t far\n")             # past the window in the reference: not copied
 
-    # a K2_HOT copy the reference inlines (no _ZN2k23cpyEv there), reached from a selftest check
+    # a listed copy the reference inlines (no _ZN2k23cpyEv there), reached from a selftest check
     # and two selftest bodies, rank 01 too big for a tight slack, rank 02 small
     MAP2 = MAP.replace(".preinit_array", " .text.hot.b.cpp:2\n                0x080048e0       0x1e /tmp/cc1.ltrans0.ltrans.o\n"
                        " .text.selftest_body.02_b\n                0x08004900       0x40 /tmp/cc1.ltrans0.ltrans.o\n"
@@ -126,10 +128,12 @@ class Match(unittest.TestCase):
     NM2 = NM + "080048e0 0000001e t _ZN2k23cpyEv\n"
     EDGES = {"_ZN2k28selftest12_GLOBAL__N_19check_xERNS1_3OutE": ["_ZN2k23cpyEv", "small"]}
 
-    def fill(self, syms=None, pinned=(), deadline=()):
+    def fill(self, syms=None, pinned=(), deadline=(), listed=True):
         funcs, _ = z.parse_nm(self.NM2)
         secs = sorted(z.parse_map(self.MAP2), key=lambda s: (s[1], s[0]))
-        pins, ranked, _ = z.resolve(z.read_list(LIST), secs, funcs)
+        # the copy candidate is listed (an H entry): only the profile's code is copied, no K2_HOT mark is read
+        entries = z.read_list(LIST) + ([("H", 1.0, 0x1e, "_ZN2k23cpyEv")] if listed else [])
+        pins, ranked, _ = z.resolve(entries, secs, funcs)
         items, n, lost, (placed, left), self.bodies, _ = z.match_fill(self.REF, secs, funcs, pins, ranked, 0x08004404,
                                                                       self.EDGES, syms, pinned, deadline)
         return z.fragment("x", secs, items).splitlines()[1:], n, lost, placed, left
@@ -148,6 +152,10 @@ class Match(unittest.TestCase):
         lines = self.fill(room, deadline={"b"})[0]
         self.assertIn("*(.text.selftest_body.02_b)", lines)
         self.assertNotIn("*(.text.selftest_body.01_a)", lines)
+
+    def test_an_unlisted_function_is_never_copied(self):
+        _, _, _, placed, left = self.fill({"__zw_match_inside_end": 0x0803ff00 - 0x10 - 0x68}, listed=False)
+        self.assertEqual((placed, left), (0, 0))
 
     def test_no_room_known_leaves_the_copies_out(self):
         _, _, _, placed, left = self.fill()
@@ -320,3 +328,29 @@ class MergedTie(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Scheme(unittest.TestCase):
+    """Placement comes from the profile only (2026-12-16): no code marker, no catch-all in the fill."""
+    ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+    def test_the_link_script_has_no_catch_all_for_marked_code(self):
+        ld = (self.ROOT / "link.ld").read_text()
+        self.assertNotIn("*(.text.hot .text.hot.*)", ld)
+        self.assertIn("INCLUDE zw_fill.ld", ld)
+
+    def test_no_k2_hot_code_marker_is_left(self):
+        pat = re.compile(r"\bK2_HOT\b")
+        for p in list((self.ROOT / "src").rglob("*pp")) + list((self.ROOT / "include").rglob("*.h*")):
+            for no, line in enumerate(p.read_text(errors="replace").splitlines(), 1):
+                code = line.split("//")[0]
+                if pat.search(code) and not code.lstrip().startswith(("*", "/*")):
+                    self.fail(f"{p.relative_to(self.ROOT)}:{no}: K2_HOT no longer places code (tools/zw_hot.txt does)")
+
+    def test_speed_files_name_real_sources(self):
+        names = [l.split("#")[0].strip() for l in (self.ROOT / "tools/speed_files.txt").read_text().splitlines()]
+        names = [n for n in names if n]
+        self.assertEqual(len(names), len(set(names)))
+        for n in names:
+            self.assertTrue((self.ROOT / n).is_file(), n)
+            self.assertTrue(n.startswith("src/") and n.endswith(".cpp"), n)

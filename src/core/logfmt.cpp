@@ -14,14 +14,14 @@ namespace {
 struct Out {
     std::span<char> buf;
     std::size_t len = 0;
-    K2_HOT void put(char c) { if (len + 2 < buf.size()) buf[len++] = c; }   // keeps room for '\n' and NUL
+    void put(char c) { if (len + 2 < buf.size()) buf[len++] = c; }   // keeps room for '\n' and NUL
     void hex(std::uint32_t v) {
         char d[8];
         int n = 0;
         do { d[n++] = "0123456789ABCDEF"[v & 15]; v >>= 4; } while (v); // k2-plain: indexed digit table
         while (n) put(d[--n]);
     }
-    K2_HOT void dec(std::uint32_t v) {
+    void dec(std::uint32_t v) {
         char d[10];
         int n = 0;
         do { d[n++] = static_cast<char>('0' + v % 10); v /= 10; } while (v);

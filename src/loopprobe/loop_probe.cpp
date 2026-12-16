@@ -396,7 +396,7 @@ void Runner::hold_cc(std::uint32_t now) {
     finish(now);
 }
 
-K2_HOT void Runner::poll(std::uint32_t now) {
+void Runner::poll(std::uint32_t now) {
     switch (phase_) {
     case Phase::Idle:
     case Phase::Cc:

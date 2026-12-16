@@ -120,14 +120,14 @@ inline bool raw_down(Button b) {
     return false;
 }
 
-K2_HOT void push_btn(Button b, ButtonEvent ev, uint32_t now, bool remote) {
+void push_btn(Button b, ButtonEvent ev, uint32_t now, bool remote) {
     if (ev == ButtonEvent::None || g_st.btn_count >= kBtnQueueCap) return;
     g_st.btn_q[g_st.btn_tail] = {b, ev, now, remote};
     g_st.btn_tail = static_cast<uint8_t>((g_st.btn_tail + 1) % kBtnQueueCap);
     g_st.btn_count++;
 }
 
-K2_HOT bool pop_btn(QueuedButton &out) {
+bool pop_btn(QueuedButton &out) {
     if (g_st.btn_count == 0) return false;
     out = g_st.btn_q[g_st.btn_head];
     g_st.btn_head = static_cast<uint8_t>((g_st.btn_head + 1) % kBtnQueueCap);
@@ -137,7 +137,7 @@ K2_HOT bool pop_btn(QueuedButton &out) {
 
 // Sample physical and remote buttons at 1 ms resolution so presses shorter than a UI paint or driver wait
 // are debounced and queued without invoking Ui inside the idle/wait hook (ARCH_REWORK E3).
-K2_HOT bool sample_buttons(uint32_t now) {
+bool sample_buttons(uint32_t now) {
     Context *const c = detail::g_ctx;
     if (!c || now == g_st.last_btn_ms) return false;
     g_st.last_btn_ms = now;
@@ -172,7 +172,7 @@ K2_HOT bool sample_buttons(uint32_t now) {
     return true;
 }
 
-K2_HOT void wait_hook() {
+void wait_hook() {
     k2::transcap::sample();   // a kept capture is written by pass()'s poll()
     sample_buttons(k2::systick::millis());
 }
@@ -186,7 +186,7 @@ inline void mark(Stage s) { k2::stage::meter.mark(s, k2::dpdm::cycles(), k2::sys
 constexpr uint32_t kStackLowBytes = 1024;
 uint32_t g_stack_lowest = kStackLowBytes;
 
-[[gnu::noinline]] K2_HOT void watch_stack(uint32_t &lowest) {
+[[gnu::noinline]] void watch_stack(uint32_t &lowest) {
 #if K2_STACKPROBE
     // The PSP probe's newest low: the code SysTick interrupted at the deepest sample (addr2line -f -C on pc and lr).
     k2::stackprobe::Low probe;
@@ -206,7 +206,7 @@ constexpr uint32_t kEraseQuietMs = 1000;
 
 // The periodic bodies of the main loop are their own functions: their locals (power readings, log arguments)
 // are popped before the loop goes on, instead of widening main's frame, which sits under every call.
-[[gnu::noinline]] K2_HOT void slow_tasks(uint32_t now) {
+[[gnu::noinline]] void slow_tasks(uint32_t now) {
     Context& c = *detail::g_ctx;
     mark(Stage::Fusb302);
     k2::fusb302::poll();
@@ -289,7 +289,7 @@ constexpr uint32_t kEraseQuietMs = 1000;
 
 }  // namespace
 
-K2_HOT void idle_hook() {   // drain PD frames during long draws (tSenderResponse ~30 ms)
+void idle_hook() {   // drain PD frames during long draws (tSenderResponse ~30 ms)
     static uint32_t last;
     const uint32_t t = k2::systick::millis();
     if (t != last) {
@@ -329,7 +329,7 @@ void begin(Context& ctx) {
     g_st.last_heartbeat_ms = g_st.last_ms;
 }
 
-[[gnu::noinline]] K2_HOT void pass() {   // noinline: main() would otherwise swallow it into its cold boot-time body
+[[gnu::noinline]] void pass() {   // noinline: main() would otherwise swallow it into its cold boot-time body
     Context& c = *detail::g_ctx;
     const uint32_t pass_t0_us = k2::systick::micros();          // instrumentation (k2/core/loop_stats.hpp): this pass's length
     const uint64_t pass_px0 = k2::paint::meter.px_count();      // and the pixels it sent

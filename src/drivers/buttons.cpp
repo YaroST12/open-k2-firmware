@@ -6,7 +6,7 @@
 
 namespace k2 {
 
-K2_HOT ButtonEvent ButtonDetector::update(bool down, uint32_t now) {
+ButtonEvent ButtonDetector::update(bool down, uint32_t now) {
     if (down != raw_) {
         raw_ = down;
         raw_since_ = now;

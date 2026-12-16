@@ -39,10 +39,10 @@ static_assert(kCaptureStrips == kHttpStrips && kCaptureStripPixels == kScreenW *
               "capture.hpp HTTP geometry");
 #endif
 
-K2_HOT void sink_begin(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1) { g_sink_ptr->window(x0, y0, x1, y1); }
-K2_HOT void sink_pixels(const uint16_t *px, uint32_t n) { g_sink_ptr->push(px, n); }
-K2_HOT void sink_fill(uint16_t c, uint32_t n) { g_sink_ptr->fill(c, n); }
-K2_HOT void sink_band(uint16_t *first, uint16_t *last) {   // drawing outside these rows is discarded: the primitives skip it
+void sink_begin(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1) { g_sink_ptr->window(x0, y0, x1, y1); }
+void sink_pixels(const uint16_t *px, uint32_t n) { g_sink_ptr->push(px, n); }
+void sink_fill(uint16_t c, uint32_t n) { g_sink_ptr->fill(c, n); }
+void sink_band(uint16_t *first, uint16_t *last) {   // drawing outside these rows is discarded: the primitives skip it
     *first = static_cast<uint16_t>(g_sink_ptr->first_row());
     *last = static_cast<uint16_t>(g_sink_ptr->last_row());
 }
@@ -50,7 +50,7 @@ const lcd::Sink kSink = {sink_begin, sink_pixels, sink_fill, sink_band};
 
 // Queues one 64-byte stream frame on HID or CDC (legacy kShotViaCdc mode); false after the timeout.
 // lcd::pump() keeps PD, UFCS and transcap serviced while waiting on USB TX headroom.
-K2_HOT bool send_frame(bool cdc, uint8_t seq, uint8_t strip, uint8_t flags, const uint8_t *data, size_t len) {
+bool send_frame(bool cdc, uint8_t seq, uint8_t strip, uint8_t flags, const uint8_t *data, size_t len) {
     const uint32_t t0 = systick::millis();
     if (cdc) {
         while (usb::cdc_free() < remote::kFrameSize) {
@@ -77,7 +77,7 @@ K2_HOT bool send_frame(bool cdc, uint8_t seq, uint8_t strip, uint8_t flags, cons
 
 // Writes one compact bulk chunk (8-byte header + RLE bytes) over CDC without frame padding, flushing when the TX FIFO fills
 // and once after queueing the chunk so the USB ISR drains the tail asynchronously during the next strip's render.
-K2_HOT bool cdc_write_all(const uint8_t *buf, size_t len) {
+bool cdc_write_all(const uint8_t *buf, size_t len) {
     const uint32_t t0 = systick::millis();
     size_t off = 0;
     while (off < len) {
@@ -103,7 +103,7 @@ K2_HOT bool cdc_write_all(const uint8_t *buf, size_t len) {
     return true;
 }
 
-K2_HOT bool send_strip(uint8_t transport, uint8_t seq, uint8_t strip, const uint16_t *px, size_t n_px,
+bool send_strip(uint8_t transport, uint8_t seq, uint8_t strip, const uint16_t *px, size_t n_px,
                        uint8_t *work, size_t work_cap, uint32_t &total) {
     Rle565Encoder enc;
     enc.reset(px, n_px);
@@ -137,7 +137,7 @@ void send_abort(uint8_t transport, uint8_t seq, uint8_t *work) {
     }
 }
 
-K2_HOT bool run_strips(Ui &ui, PixelSink &sink, uint16_t *strip_buf, uint8_t *work, size_t work_cap,
+bool run_strips(Ui &ui, PixelSink &sink, uint16_t *strip_buf, uint8_t *work, size_t work_cap,
                        int strip_rows, uint8_t seq, uint32_t now_ms, uint8_t transport, uint32_t &total) {
     const int strips = kScreenH / strip_rows;
     bool ok = true;
@@ -154,7 +154,7 @@ K2_HOT bool run_strips(Ui &ui, PixelSink &sink, uint16_t *strip_buf, uint8_t *wo
     return ok;
 }
 
-K2_HOT bool capture_screen_scratch(Ui &ui, PixelSink &sink, uint8_t seq, uint32_t now_ms, uint8_t transport, uint32_t &total) {
+bool capture_screen_scratch(Ui &ui, PixelSink &sink, uint8_t seq, uint32_t now_ms, uint8_t transport, uint32_t &total) {
     scratch::Lease lease(K2_P("capture"));
     auto *const strip_buf = reinterpret_cast<uint16_t *>(scratch::arena());
     uint8_t *const work = scratch::arena() + kStripBytes;

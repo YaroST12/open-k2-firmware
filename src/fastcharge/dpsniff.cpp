@@ -62,7 +62,7 @@ struct ModuleState {
 };
 constinit ModuleState g_st;
 
-K2_HOT vooc::Decoder& dec() {   // called from the edge ISR
+vooc::Decoder& dec() {   // called from the edge ISR
     if (!g_st.dec_inited) {
         new (g_st.dec_raw) vooc::Decoder();
         g_st.dec_inited = true;
@@ -76,7 +76,7 @@ constexpr std::uint32_t kLines = (1u << 7) | (1u << 2);   // EXTI7 = PA7 (D+), E
 
 }  // namespace
 
-K2_HOT void isr_body() {
+void isr_body() {
     const std::uint32_t c = dpdm::cycles();
     auto& ex = reg::exti();
     ex.PR = kLines;
@@ -512,5 +512,5 @@ vooc::Live monitor_live() {
 
 }  // namespace k2::dpsniff
 
-extern "C" K2_HOT void EXTI2_IRQHandler() { k2::dpsniff::isr_body(); }
-extern "C" K2_HOT void EXTI9_5_IRQHandler() { k2::dpsniff::isr_body(); }
+extern "C" void EXTI2_IRQHandler() { k2::dpsniff::isr_body(); }
+extern "C" void EXTI9_5_IRQHandler() { k2::dpsniff::isr_body(); }

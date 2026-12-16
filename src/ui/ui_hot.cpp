@@ -46,7 +46,7 @@ namespace {
 uint32_t now_us() { return systick::micros(); }
 }  // namespace
 
-K2_HOT void Ui::pump_paint(uint32_t now_ms) {
+void Ui::pump_paint(uint32_t now_ms) {
     if (paint_off_) return;   // the screen is off: the pending state stays, set_paint_enabled(true) repaints from scratch
     PaintBudget *const bg = ctx_.budget;
     if (clear_pending_) {
@@ -166,7 +166,7 @@ K2_HOT void Ui::pump_paint(uint32_t now_ms) {
     }
 }
 
-K2_HOT void Ui::draw_slot(unsigned slot) {
+void Ui::draw_slot(unsigned slot) {
     ContentViewport::Pause unscaled_labels;
     const Button b = slot_button(orient_, slot);
     const Button action = oriented_button(b, orient_.rotation, rotate_buttons_);
@@ -182,12 +182,12 @@ K2_HOT void Ui::draw_slot(unsigned slot) {
 }
 
 // What the current page shows in this slot: its pool id (the pool holds each distinct text once), offset so it is never 0.
-K2_HOT uint32_t Ui::slot_sig(unsigned slot) {
+uint32_t Ui::slot_sig(unsigned slot) {
     const Button physical = slot_button(orient_, slot);
     return 0x100u | (ring_view_ ? 0u : 0x200u) | strip_now()[oriented_button(physical, orient_.rotation, rotate_buttons_)];
 }
 
-K2_HOT void Ui::repaint(uint32_t now_ms) {
+void Ui::repaint(uint32_t now_ms) {
     BudgetScope scope(*this);
     hold_shown_ = false;
     // An opaque page paints every pixel of the content and the strip every pixel of its slots (the switch into one skips the
@@ -212,7 +212,7 @@ bool Ui::alert_active() const {
            charger_test_.results().state() == charger_test::State::Unsafe || footer_error_shown();
 }
 
-K2_HOT UiAction Ui::tick(uint32_t now_ms) {
+UiAction Ui::tick(uint32_t now_ms) {
     BudgetScope scope(*this);
     gap::ui.note(now_ms);
     if (requested_rotation_ < 4) {

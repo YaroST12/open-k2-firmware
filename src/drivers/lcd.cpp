@@ -110,10 +110,10 @@ constexpr std::uint32_t kDmaClearCh = 0xFu << (4 * kDmaCh);  // GIF/TCIF/HTIF/TE
 // of hanging the main loop with no debugger to see it.
 constexpr std::uint32_t kSpiSpins = 20000;
 
-K2_HOT void spi_timeout(const char* where) {
+void spi_timeout(const char* where) {
     if (g_st.spi_timeouts++ == 0) K2LOG("[LCD] FAULT SPI3 %s timeout STS=%04x\n", where, unsigned(spi3().STS));
 }
-K2_HOT void spi_write8(std::uint8_t byte) {
+void spi_write8(std::uint8_t byte) {
     Spi& spi = spi3();
     for (std::uint32_t n = kSpiSpins; !(spi.STS & Spi::STS_TDBE);)
         if (--n == 0) { spi_timeout("TDBE"); return; }
@@ -121,13 +121,13 @@ K2_HOT void spi_write8(std::uint8_t byte) {
 }
 // 16-bit data frame (DSIZE=1): one store shifts out both bytes of a pixel, MSB first -- the
 // same wire order as the old two 8-bit writes, with half the TDBE spin-waits and bus frames.
-K2_HOT void spi_write16(std::uint16_t word) {
+void spi_write16(std::uint16_t word) {
     Spi& spi = spi3();
     for (std::uint32_t n = kSpiSpins; !(spi.STS & Spi::STS_TDBE);)
         if (--n == 0) { spi_timeout("TDBE"); return; }
     *reinterpret_cast<volatile std::uint16_t*>(&spi.DT) = word;
 }
-K2_HOT void spi_wait_idle() {
+void spi_wait_idle() {
     for (std::uint32_t n = kSpiSpins; spi3().STS & Spi::STS_BF;)
         if (--n == 0) { spi_timeout("BF"); return; }
 }
@@ -135,7 +135,7 @@ K2_HOT void spi_wait_idle() {
 // ST7789 command frames must stay 8-bit, so a pixel stream flips DSIZE on for its duration and
 // back off afterwards. DSIZE is only changed while the bus is idle (BF clear, CS high) and with
 // SPE cleared, as the AT32F403A requires; the switch happens once per stream, never per pixel.
-K2_HOT void spi_frame_16bit(bool on) {
+void spi_frame_16bit(bool on) {
     Spi& spi = spi3();
     spi_wait_idle();
     spi.CTRL1 = g_ctrl1 & ~Spi::CTRL1_SPIEN;  // SPE=0 while DSIZE changes
@@ -146,7 +146,7 @@ void dma_wait();     // below: finishes an in-flight pixel transfer, serving PD/
 void close_frame();  // below: dma_wait, then ends a pixel stream's frame left open by stream_end (CS high, 8-bit frames)
 
 // One chip-select frame: DC low for a command byte, then (separately framed) DC high data.
-K2_HOT void command(Cmd cmd) {
+void command(Cmd cmd) {
     close_frame();
     p::lcd_dc.clear();
     p::lcd_cs.clear();
@@ -154,7 +154,7 @@ K2_HOT void command(Cmd cmd) {
     spi_wait_idle();
     p::lcd_cs.set();
 }
-K2_HOT void data(std::span<const std::uint8_t> bytes) {
+void data(std::span<const std::uint8_t> bytes) {
     close_frame();
     p::lcd_dc.set();
     p::lcd_cs.clear();
@@ -162,16 +162,16 @@ K2_HOT void data(std::span<const std::uint8_t> bytes) {
     spi_wait_idle();
     p::lcd_cs.set();
 }
-K2_HOT void command(Cmd cmd, std::span<const std::uint8_t> args) {
+void command(Cmd cmd, std::span<const std::uint8_t> args) {
     command(cmd);
     data(args);
 }
-K2_HOT void command(Cmd cmd, std::uint8_t arg) { command(cmd, {&arg, 1}); }
+void command(Cmd cmd, std::uint8_t arg) { command(cmd, {&arg, 1}); }
 
 // CASET / RASET take big-endian start and end, RAMWR then opens the pixel stream. All three go
 // out under ONE chip-select assertion (CS low once) instead of three frames with a CS toggle +
 // idle wait each; CS stays low and DC ends high so the pixel stream continues the same frame.
-K2_HOT void set_window(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uint16_t y1) {
+void set_window(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uint16_t y1) {
     x0 += g_st.x_off; x1 += g_st.x_off;
     y0 += g_st.y_off; y1 += g_st.y_off;
     const bool send_x = !g_st.win_cached || x0 != g_st.last_x0 || x1 != g_st.last_x1;
@@ -270,7 +270,7 @@ void pwm_stop() {
 constexpr std::uint32_t kServiceTicks = kServiceUs * (systick::kSysclkHz / 1'000'000u);
 ServicePacer g_pacer{kServiceTicks};
 
-K2_HOT void run_round() {
+void run_round() {
     usb::service();
     if (g_idle_hook) g_idle_hook();
     g_pacer.finish(systick::ticks());
@@ -278,11 +278,11 @@ K2_HOT void run_round() {
 
 // One usb::service() + idle-hook round when kServiceUs has passed since the last one ended. Never nested: a stream call
 // reached from inside the round (the hook, usb::service) finds the round open and returns.
-K2_HOT void stream_service() {
+void stream_service() {
     if (g_pacer.start(systick::ticks())) run_round();
 }
 
-K2_HOT void push_pixel(std::uint16_t c) { spi_write16(c); }
+void push_pixel(std::uint16_t c) { spi_write16(c); }
 
 // ---- DMA pixel transfer ----------------------------------------------------------------------
 // One transfer is in flight at most, and every one is left running when the stream call returns, so the caller's CPU work
@@ -298,7 +298,7 @@ K2_HOT void push_pixel(std::uint16_t c) { spi_write16(c); }
 constexpr std::uint32_t kPingPx = 512;   // 2 x 1 KB ping-pong: batches small text/column runs into full DMA bursts
 std::uint16_t g_ping[2][kPingPx];
 
-K2_HOT void dma_start(const std::uint16_t* src, std::uint32_t n) {
+void dma_start(const std::uint16_t* src, std::uint32_t n) {
     DmaRegs& d = dma2();
     DmaChannel& ch = d.ch[kDmaCh];
     ch.CTRL = 0;
@@ -316,7 +316,7 @@ K2_HOT void dma_start(const std::uint16_t* src, std::uint32_t n) {
 }
 
 // A stalled channel: stop it, send what is left polled, and keep DMA off from now on.
-K2_HOT void dma_abandon(std::uint32_t left) {
+void dma_abandon(std::uint32_t left) {
     dma2().ch[kDmaCh].CTRL = 0;
     spi3().CTRL2 = spi3().CTRL2 & ~Spi::CTRL2_TXDMAEN;
     g_st.dma_off = true;
@@ -326,7 +326,7 @@ K2_HOT void dma_abandon(std::uint32_t left) {
     for (std::uint32_t i = g_st.dma_n - left; i < g_st.dma_n; i++) push_pixel(g_st.dma_src ? g_st.dma_src[i] : g_st.fill_word);
 }
 
-K2_HOT void dma_wait() {
+void dma_wait() {
     if (!g_st.dma_busy) return;
     DmaChannel& ch = dma2().ch[kDmaCh];
     const std::uint32_t total = g_st.dma_n;
@@ -356,7 +356,7 @@ K2_HOT void dma_wait() {
 }
 
 // A fill of `count` g_st.fill_word units through DMA in <=65535-unit pieces; the last piece stays in flight.
-K2_HOT void dma_fill(std::uint32_t count) {
+void dma_fill(std::uint32_t count) {
     while (count) {
         dma_wait();
         if (g_st.dma_off) {   // a piece stalled and DMA is off: finish the rest polled
@@ -370,7 +370,7 @@ K2_HOT void dma_fill(std::uint32_t count) {
 }
 
 // Flush any pixels staged in g_ping[g_st.ping_next] via DMA (if >= kDmaMinPixels) or polled.
-K2_HOT void flush_ping() {
+void flush_ping() {
     const std::uint32_t n = g_st.ping_used;
     if (n == 0) return;
     g_st.ping_used = 0;
@@ -392,7 +392,7 @@ K2_HOT void flush_ping() {
 }
 
 // Batch a pixel run into the staging ping-pong buffer, launching a DMA transfer each time a buffer fills.
-K2_HOT void buffer_pixels(const std::uint16_t* src, std::uint32_t count) {
+void buffer_pixels(const std::uint16_t* src, std::uint32_t count) {
     while (count) {
         const std::uint32_t room = kPingPx - g_st.ping_used;
         const std::uint32_t n = count < room ? count : room;
@@ -405,7 +405,7 @@ K2_HOT void buffer_pixels(const std::uint16_t* src, std::uint32_t count) {
     if (g_st.ping_used) stream_service();
 }
 
-K2_HOT void close_frame() {
+void close_frame() {
     flush_ping();
     dma_wait();
     if (!g_st.frame_open) return;
@@ -416,7 +416,7 @@ K2_HOT void close_frame() {
 }
 
 // The recorded window goes on the wire (closing the previous frame first) and the pixel frames start.
-K2_HOT void open_window() {
+void open_window() {
     if (!g_st.win_pending) return;
     g_st.win_pending = false;
     set_window(g_st.win[0], g_st.win[1], g_st.win[2], g_st.win[3]);   // closes the previous frame; leaves CS low, DC high
@@ -521,14 +521,14 @@ void set_rotation(std::uint8_t rotation) {
 
 void set_sink(const Sink* sink) { g_st.sink = sink; }
 const Sink* get_sink() { return g_st.sink; }
-K2_HOT bool sink_band(std::uint16_t& first, std::uint16_t& last) {
+bool sink_band(std::uint16_t& first, std::uint16_t& last) {
     if (!g_st.sink || !g_st.sink->band) return false;
     g_st.sink->band(&first, &last);
     return true;
 }
 void set_idle_hook(void (*hook)()) { g_idle_hook = hook; }
 
-K2_HOT void pump() {
+void pump() {
     if (g_pacer.force()) run_round();
 }
 
@@ -576,7 +576,7 @@ private:
 
 }  // namespace
 
-K2_HOT void stream_begin(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uint16_t y1) {
+void stream_begin(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uint16_t y1) {
     if (g_st.sink) return g_st.sink->begin(x0, y0, x1, y1);
     paint::meter.panel_window(x0, y0, x1, y1);   // the toast's overlap watch (Ui::pump_paint)
     // A panel in sleep (or waking) shows nothing and its RAM write would only wake the wire: drop the stream. The wake repaints
@@ -590,7 +590,7 @@ K2_HOT void stream_begin(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, s
     g_st.stream_open = true;   // the service cadence carries on from the previous window (elapsed time, not reset here)
 }
 
-K2_HOT void stream_pixels(std::span<const std::uint16_t> px) {
+void stream_pixels(std::span<const std::uint16_t> px) {
     if (g_st.sink) return g_st.sink->pixels(px.data(), px.size());
     if (g_st.drop) return;
     const PaintTimer timer(static_cast<std::uint32_t>(px.size()));
@@ -607,7 +607,7 @@ K2_HOT void stream_pixels(std::span<const std::uint16_t> px) {
     stream_service();
 }
 
-K2_HOT void stream_fill(std::uint16_t color, std::uint32_t count) {
+void stream_fill(std::uint16_t color, std::uint32_t count) {
     if (g_st.sink) return g_st.sink->fill(color, count);
     if (g_st.drop) return;
     const PaintTimer timer(count);
@@ -630,7 +630,7 @@ K2_HOT void stream_fill(std::uint16_t color, std::uint32_t count) {
     }
 }
 
-K2_HOT void stream_end() {
+void stream_end() {
     if (g_st.sink) return;  // the panel CS was never asserted
     if (g_st.drop) { g_st.drop = false; return; }
     flush_ping();        // kick off any staged pixels via DMA while leaving the frame open
@@ -640,12 +640,12 @@ K2_HOT void stream_end() {
     g_st.stream_open = false;
 }
 
-K2_HOT void flush() {
+void flush() {
     if (g_st.sink) return;
     close_frame();
 }
 
-K2_HOT void fill_rect(std::uint16_t x, std::uint16_t y, std::uint16_t w, std::uint16_t h, std::uint16_t color) {
+void fill_rect(std::uint16_t x, std::uint16_t y, std::uint16_t w, std::uint16_t h, std::uint16_t color) {
     if (x >= kWidth || y >= kHeight || w == 0 || h == 0) return;
     if (x + w > kWidth) w = kWidth - x;
     if (y + h > kHeight) h = kHeight - y;

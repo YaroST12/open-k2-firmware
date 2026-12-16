@@ -105,19 +105,19 @@ void set_boot_pin(std::uint8_t pin) {
     g_st.reread_inited = true;
     return *std::launder(reinterpret_cast<pd::Reread*>(g_st.reread_raw));
 }
-K2_HOT pd::RdSeek& rdseek() {
+pd::RdSeek& rdseek() {
     if (!g_st.rdseek_inited) [[unlikely]] return init_rdseek();
     return *std::launder(reinterpret_cast<pd::RdSeek*>(g_st.rdseek_raw));
 }
-K2_HOT pd::Sink& sink() {
+pd::Sink& sink() {
     if (!g_st.sink_inited) [[unlikely]] return init_sink();
     return *std::launder(reinterpret_cast<pd::Sink*>(g_st.sink_raw));
 }
 #if K2_OPPO_PROBE
 // The K2's data role on SOP: DFP while the host report runs, or after a DR_Swap the sink started (lab OPPO probe; the sink
 // drops it on any hard reset, soft reset or detach). SWITCHES1 carries it, so the chip's GoodCRCs match our own headers.
-K2_HOT bool dfp_now() { return g_st.lh_dfp || (g_st.sink_inited && sink().dfp()); }
-K2_HOT bool oppo_active() { return sink().oppo_running(); }
+bool dfp_now() { return g_st.lh_dfp || (g_st.sink_inited && sink().dfp()); }
+bool oppo_active() { return sink().oppo_running(); }
 #else
 // Without the OPPO lab probe the data role is the host report's alone (g_st.lh_dfp), and no probe ever runs.
 constexpr bool oppo_active() { return false; }
@@ -160,9 +160,9 @@ pd::Limiter& lim() {
 bool ident_running() { return g_st.ident_inited && ident().running(); }
 bool probe_running() { return g_st.probe_inited && probe().running(); }
 bool reread_running() { return g_st.reread_inited && reread().running(); }
-K2_HOT bool iq_running() { return g_st.iq_inited && iq().running(); }
+bool iq_running() { return g_st.iq_inited && iq().running(); }
 
-K2_HOT void boot_note(std::uint8_t kind, std::uint8_t val) {
+void boot_note(std::uint8_t kind, std::uint8_t val) {
     const std::uint32_t t = systick::millis();
     if (t >= kBootNoteSpanMs) return;
     if (g_st.boot_note_n > 0 && g_st.boot_notes[g_st.boot_note_n - 1].kind == kind && g_st.boot_notes[g_st.boot_note_n - 1].val == val) return;
@@ -170,7 +170,7 @@ K2_HOT void boot_note(std::uint8_t kind, std::uint8_t val) {
     else g_st.boot_note_lost++;
 }
 
-K2_HOT bool wr(Reg r, std::uint8_t v) {
+bool wr(Reg r, std::uint8_t v) {
     if (g_st.retry_lock == emk_retry::Lock::Owned) [[unlikely]] retry_preempt(__builtin_return_address(0));   // anyone but the retry's own pass ends it (restore) first
     const bool ok = i2c::write_reg(Bus::Fusb, kAddr, r, v);
     pdtrace::reg_write(r, v, ok);
@@ -181,19 +181,19 @@ K2_HOT bool wr(Reg r, std::uint8_t v) {
     }
     return ok;
 }
-K2_HOT bool rd(Reg r, std::uint8_t& v) {
+bool rd(Reg r, std::uint8_t& v) {
     if (g_st.retry_lock == emk_retry::Lock::Owned) [[unlikely]] retry_preempt(__builtin_return_address(0));
     return i2c::read_reg(Bus::Fusb, kAddr, r, v);
 }
 // The three error-carrying registers, read only through these (INTERRUPT and INTERRUPTA clear on read: the first reader owns a
 // bit). Each feeds the error counters; with the chip's VCONN switch closed, an OCP / overtemperature cuts VCONN at once.
-K2_HOT bool vconn_switch_on() { return (g_st.sw0 & (kVconnCc1 | kVconnCc2)) != 0; }
-K2_HOT bool rd_int(std::uint8_t& v) {
+bool vconn_switch_on() { return (g_st.sw0 & (kVconnCc1 | kVconnCc2)) != 0; }
+bool rd_int(std::uint8_t& v) {
     if (!rd(kInterrupt, v)) return false;
     g_st.err.interrupt(v);
     return true;
 }
-K2_HOT bool rd_ia(std::uint8_t& v) {
+bool rd_ia(std::uint8_t& v) {
     if (!rd(kInterruptA, v)) return false;
     g_st.err.interrupta(v);
     if ((v & pd::fusberr::kIntaOcpTemp) && vconn_switch_on()) {
@@ -203,13 +203,13 @@ K2_HOT bool rd_ia(std::uint8_t& v) {
     }
     return true;
 }
-K2_HOT bool rd_st1(std::uint8_t& v) {
+bool rd_st1(std::uint8_t& v) {
     if (!rd(kStatus1, v)) return false;
     g_st.err.status1(v);
     if ((v & (pd::fusberr::kSt1Ocp | pd::fusberr::kSt1OvrTemp)) && vconn_switch_on()) vconn_trip(pd::fusberr::vconn_fault(true, false, v));
     return true;
 }
-K2_HOT bool fifo_read(std::span<std::uint8_t> out) {
+bool fifo_read(std::span<std::uint8_t> out) {
     if (g_st.retry_lock == emk_retry::Lock::Owned) [[unlikely]] retry_preempt(__builtin_return_address(0));
     return i2c::read(Bus::Fusb, kAddr, kFifos, out);
 }
@@ -220,7 +220,7 @@ K2_HOT bool fifo_read(std::span<std::uint8_t> out) {
 // a frame that is not yet is left in the FIFO until it is (kRxWaitMs at most: a bad CRC never sets it). Every frame read is then
 // checked against its own CRC and dropped, with the FIFO, when it fails. A frame the chip accepted (GoodCRC sent) and we drop is not
 // retransmitted: the engines recover by their own timeouts. A frame bad on the wire got no GoodCRC and is retransmitted.
-K2_HOT Rx rx_take(std::array<std::uint8_t, 3>& pre, std::array<std::uint8_t, 36>& body) {
+Rx rx_take(std::array<std::uint8_t, 3>& pre, std::array<std::uint8_t, 36>& body) {
     std::uint8_t st1;
     const std::uint32_t seq0 = g_st.rxstamp.seq();   // before the look: an edge racing it stays this frame's
     if (!rd_st1(st1)) return Rx::Fail;
@@ -260,30 +260,30 @@ K2_HOT Rx rx_take(std::array<std::uint8_t, 3>& pre, std::array<std::uint8_t, 36>
     }
     return Rx::Ok;
 }
-K2_HOT std::uint8_t tx_sop_token(std::span<const std::uint8_t> stream) {
+std::uint8_t tx_sop_token(std::span<const std::uint8_t> stream) {
     if (stream.size() >= 4 && stream[2] == 0x1B && stream[3] == 0x1B) return 0xC0;
     return 0xE0;
 }
-K2_HOT bool fifo_write_tx(std::uint16_t header, std::span<const std::uint8_t> objs, std::span<const std::uint8_t> stream) {
+bool fifo_write_tx(std::uint16_t header, std::span<const std::uint8_t> objs, std::span<const std::uint8_t> stream) {
     if (g_st.retry_lock == emk_retry::Lock::Owned) [[unlikely]] retry_preempt(__builtin_return_address(0));
     pdtrace::tx(header, objs, tx_sop_token(stream));
     return i2c::write(Bus::Fusb, kAddr, kFifos, stream);
 }
-K2_HOT void flush_fifos() { wr(kControl0, kTxFlush); flush_rx(); }
-K2_HOT void clear_irqs() {
+void flush_fifos() { wr(kControl0, kTxFlush); flush_rx(); }
+void clear_irqs() {
     std::uint8_t i = 0, a = 0, b = 0;
     rd_int(i); rd_ia(a); rd(kInterruptB, b);
     if (a & kIntHardRst) g_st.hr_latched = true;
     pdtrace::irq(a, b, i);
 }
 // PC13 is the Ra (and VCONN's supply): it stays low for as long as a detach gap holds the CC path open (g_st.cc_open).
-K2_HOT void pc13_write(bool high) {
+void pc13_write(bool high) {
     if (g_st.retry_lock == emk_retry::Lock::Owned) [[unlikely]] retry_preempt(__builtin_return_address(0));
     pins::cc_vconn_gnd.write(high && !g_st.cc_open);
 }
 // The one writer of the CC path. A detach gap (cc_open_begin) overrides it: PC13, PC14 and PC15 low whatever the caller asks, until
 // cc_open_close() gives the path back.
-K2_HOT void cc_switches(bool vconn, std::uint8_t mask) {
+void cc_switches(bool vconn, std::uint8_t mask) {
     if (g_st.retry_lock == emk_retry::Lock::Owned) [[unlikely]] retry_preempt(__builtin_return_address(0));
     if (g_st.cc_open) mask = 0;
     pins::cc1_switch.write(mask & 1);
@@ -292,7 +292,7 @@ K2_HOT void cc_switches(bool vconn, std::uint8_t mask) {
     pins::cc_vconn_gnd.write(pc13);
     boot_note(1, std::uint8_t((mask & 3) | (pc13 ? 4 : 0)));
 }
-K2_HOT pd::Sop sop_from_token(std::uint8_t token) {
+pd::Sop sop_from_token(std::uint8_t token) {
     switch (token & 0xE0) {
         case 0xC0: return pd::Sop::SopP;
         case 0xA0: return pd::Sop::SopPP;
@@ -315,7 +315,7 @@ namespace {
 // 2026-11-12 (Anker, NOVOO, UGREEN, CUKTECH, OnePlus, ASUS, TOPADRE), which the Diag row then called "K2 send failed".
 // Reads the FIFO's first frame: true when it is the SOP GoodCRC of `sent_id`; anything else is held for service() and
 // `peek` goes false, since nothing behind a held frame may be read before it.
-K2_HOT bool rx_ack_peek(std::uint8_t sent_id, bool& peek) {
+bool rx_ack_peek(std::uint8_t sent_id, bool& peek) {
     HeldRx f;
     // Empty, still arriving (the peek stays armed for the next pass), or dropped: nothing to compare.
     if (rx_take(f.pre, f.body) != Rx::Ok) return false;
@@ -334,7 +334,7 @@ K2_HOT bool rx_ack_peek(std::uint8_t sent_id, bool& peek) {
 
 // A SOP frame as FIFO tokens: SOP1 SOP1 SOP1 SOP2, PACKSYM | length, the header, the data, JAM_CRC, EOP, TXOFF.
 using TxFrame = std::array<std::uint8_t, 4 + 1 + 2 + 28 + 3>;
-K2_HOT unsigned tx_frame(std::uint16_t header, const pd::TxMsg& m, TxFrame& buf) {
+unsigned tx_frame(std::uint16_t header, const pd::TxMsg& m, TxFrame& buf) {
     unsigned n = 0;
     for (std::uint8_t b : {0x12, 0x12, 0x12, 0x13}) buf[n++] = b;
     buf[n++] = std::uint8_t(0x80 | (2 + m.len));
@@ -352,7 +352,7 @@ K2_HOT unsigned tx_frame(std::uint16_t header, const pd::TxMsg& m, TxFrame& buf)
 // answers), and the device's and the charger's PHYs both GoodCRC this frame at once, so the chip sends it exactly once (no
 // auto retry: a retry would land on the device's answer). Nothing is peeked: the GoodCRCs and the answer reach handle_frame()
 // through the normal receive path. The result only says that the frame left (TXSENT); the run never relies on it.
-K2_HOT bool transmit_inline(const pd::TxMsg& m) {
+bool transmit_inline(const pd::TxMsg& m) {
     TxFrame buf;
     const unsigned n = tx_frame(m.header, m, buf);
     clear_irqs();
@@ -386,7 +386,7 @@ K2_HOT bool transmit_inline(const pd::TxMsg& m) {
     return ok;
 }
 
-K2_HOT bool transmit(const pd::TxMsg& m) {
+bool transmit(const pd::TxMsg& m) {
     g_st.tx_timed_out = false;
     if (!g_st.tx_allowed) {
         // Passive mode: no frame ever goes on CC - no GoodCRC, no Reject/Accept/Soft_Reset answer, not even a Hard
@@ -483,7 +483,7 @@ void write_sw1() {
 #endif
     wr(kControl1, std::uint8_t(ctl1() & ~phy::kRxFlush));   // never flush queued frames while toggling Auto-CRC / SOP' (flush_rx() does that)
 }
-K2_HOT void flush_rx() {
+void flush_rx() {
     const std::uint32_t seq0 = g_st.rxstamp.seq();
     wr(kControl1, ctl1());
     g_st.rx_held.valid = false;
@@ -499,7 +499,7 @@ void note_pre_ack_backlog() {
 }
 // After anything that may have moved the sink's data role (a DR_Swap answer, its timeout, a reset): SWITCHES1 follows at once.
 #if K2_OPPO_PROBE
-K2_HOT void sync_role() { if (g_st.active_cc != 0 && dfp_now() != g_st.sw1_dfp) write_sw1(); }
+void sync_role() { if (g_st.active_cc != 0 && dfp_now() != g_st.sw1_dfp) write_sw1(); }
 #else
 inline void sync_role() {}
 #endif
@@ -612,7 +612,7 @@ namespace detail {
 void reset_contract_linger() { g_st.contract_linger.reset(); }
 
 // Sink engine state changes go to the black box; called after every place the engine can move.
-K2_HOT void trace_sink() {
+void trace_sink() {
     const pd::SinkStatus& s = sink().status();
     const std::uint32_t packed =
         0x80000000u |
@@ -631,7 +631,7 @@ K2_HOT void trace_sink() {
 
 namespace {
 
-K2_HOT void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_t> payload, bool wire = true) {
+void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_t> payload, bool wire = true) {
     const bool ext = (header >> 15) & 1;
     const unsigned msg_type = header & 0x1F, num_do = (header >> 12) & 7;
     g_st.pd_traffic = true;
@@ -865,7 +865,7 @@ namespace {
 
 bool line_idle(std::uint32_t now) { return !g_st.rx_nonempty && now - g_st.last_rx_ms >= kIdleQuietMs; }
 
-K2_HOT void prep_tick(std::uint32_t now) {
+void prep_tick(std::uint32_t now) {
     switch (g_st.prep.tick(now, g_st.caps_count)) {
         case pd::TriggerPrep::Act::None: break;
         case pd::TriggerPrep::Act::OpenCc:
@@ -897,7 +897,7 @@ K2_HOT void prep_tick(std::uint32_t now) {
 // by now). A contract sitting at another voltage, or in EPR mode, first goes back to the 5 V default: that Request is
 // engaged again and starts a new linger. Otherwise the contract is forgotten, so the source sees the sink gone: Rd is off,
 // and it drops VBUS and re-announces on its own. Never touches a held trigger, a run's own Rd or an operation in flight.
-K2_HOT void contract_expired(std::uint32_t now) {
+void contract_expired(std::uint32_t now) {
     const pd::SinkStatus& ss = sink().status();
     if (ss.state != pd::SinkState::Ready || ss.held) return;
     if (ss.pos != 1 || ss.epr_mode) {
@@ -947,7 +947,7 @@ void vconn_force_off(pd::VconnWhy why) {
 
 // Follows g_st.vconn: switches VCONN on / off. It goes only onto the line opposite the active one (the captive plug's other CC),
 // only with a contract-less-safe line state: the other net must read like an Rp (above 2.0 V), not an Rd / Ra, and no sink inline.
-K2_HOT void vconn_sync(std::uint32_t now) {
+void vconn_sync(std::uint32_t now) {
     if (g_st.vconn_tripped) {   // the chip's switch tripped (vconn_trip opened it): the role ends with the reason
         g_st.vconn_tripped = false;
         if (g_st.vconn_applied) vconn_force_off(g_st.vconn_fault == pd::VconnFault::OverTemp ? pd::VconnWhy::OverTemp : pd::VconnWhy::Ocp);
@@ -997,7 +997,7 @@ static void downstream_edge() {
     g_st.down_prev = down;
 }
 
-K2_HOT void active_tick() {
+void active_tick() {
     const std::uint32_t now = systick::millis();
     downstream_edge();
     sync_hard_reset_policy();
@@ -1180,7 +1180,7 @@ K2_HOT void active_tick() {
     }
 }
 
-K2_HOT inline bool int_n_asserted() {
+inline bool int_n_asserted() {
 #ifdef K2_HOST_PINS
     return true;   // host tests drive RX FIFO directly without toggling PB12
 #else
@@ -1188,7 +1188,7 @@ K2_HOT inline bool int_n_asserted() {
 #endif
 }
 
-K2_HOT bool irq_pending() {
+bool irq_pending() {
 #ifdef K2_HOST_PINS
     return g_st.irq;
 #else
@@ -1196,7 +1196,7 @@ K2_HOT bool irq_pending() {
 #endif
 }
 
-K2_HOT void on_int_n() {
+void on_int_n() {
     g_st.rxstamp.edge(systick::micros());   // ISR-safe, one timestamp: all the ISR adds (the budget is checked in the gate's stack report)
     g_st.irq = true;
 }
@@ -1233,7 +1233,7 @@ bool idle_owner_free() {
 
 namespace {
 // The unattached scan, when pd::ScanPace says so; from poll() and, during long redraws, from scan_service().
-K2_HOT void scan_if_due() {
+void scan_if_due() {
     const std::uint32_t now = systick::millis();
     // No scan while a lab listen holds Rd off for its detach: the wait is the point, and the scan's Rd-less measuring must not find an "attach".
     if (g_st.active_cc == 0 && !g_st.cc_open && g_st.scan_pace.due(now) && !g_st.rd_hold.held(now) && !g_st.idle_wake.reading(now) && !g_st.listen.dropping()) {
@@ -1243,7 +1243,7 @@ K2_HOT void scan_if_due() {
 }
 }  // namespace
 
-K2_HOT void poll() {
+void poll() {
     if (g_st.retry_lock != emk_retry::Lock::Off) return;   // the cable-alone retry owns the chip (its CC levels show VCONN)
     boot_readback_service();
     if (!g_st.boot_notes_logged && g_st.readback_n == kBootReadbacks) {   // the 3 s readback closes the record
@@ -1362,7 +1362,37 @@ K2_HOT void poll() {
 
 // Receive and answer: hard reset, FIFO drain, transmit engines. Cheap when idle (two register
 // reads), so the main loop runs it every millisecond to meet tSenderResponse (~30 ms).
-K2_HOT void service() {
+// The source's Hard Reset reached us (rx IRQ flag or one latched by an earlier read): the link restarts, every owner of it is
+// told. Out of line and cold: it runs once per Hard Reset, never on the polling path.
+K2_COLD [[gnu::noinline]] static void on_source_hard_reset() {
+        pdtrace::reset(pdtrace::ResetKind::HardRx);
+        K2LOG("[PD] t=%u Hard reset received from the source\n", unsigned(systick::millis()));
+        g_st.prep.abort();
+        vconn_force_off(pd::VconnWhy::Abort);   // a hard reset ends the VCONN role (the source drops VBUS and every role)
+        wr(kReset, kPdReset);
+        flush_fifos();
+        g_st.msg_id = 0;
+        g_st.new_source = true;
+        if (!inline_now()) g_st.detach.hard_reset(systick::millis());   // the source resets our link: its VBUS gap is no detach
+        sink().on_hard_reset_rx(systick::millis());
+        sync_role();
+#if K2_HOST_REPORT
+        if (g_st.lh) {   // the host's Hard Reset: both ends are back to their default roles (UFP)
+            g_st.lh_dfp = false;
+            write_sw1();
+            g_st.lh->on_hard_reset(systick::millis());
+        }
+#endif
+        ident().abort(pd::IdWhy::HardReset);
+        probe().abort(pd::IdOut::Reset);
+        reread().on_link_reset();   // an attach still waiting for its contract goes on: the sink re-requests after a hard reset
+        iq().on_hard_reset(systick::millis());   // the charger's or the device's: a run sniffs the renegotiation and goes on
+#if K2_PDLIMIT
+        if (g_st.lim_on) lim().on_hard_reset(systick::millis());
+#endif
+}
+
+void service() {
     if (g_st.retry_lock != emk_retry::Lock::Off) [[unlikely]] {   // the cable-alone retry steps here instead of the PD loop
         retry_service();
         return;
@@ -1396,33 +1426,7 @@ K2_HOT void service() {
                 if (g_st.hr_latched) hard_reset = true;
             }
             g_st.hr_latched = false;
-            if (hard_reset) {
-                pdtrace::reset(pdtrace::ResetKind::HardRx);
-                K2LOG("[PD] t=%u Hard reset received from the source\n", unsigned(systick::millis()));
-                g_st.prep.abort();
-                vconn_force_off(pd::VconnWhy::Abort);   // a hard reset ends the VCONN role (the source drops VBUS and every role)
-                wr(kReset, kPdReset);
-                flush_fifos();
-                g_st.msg_id = 0;
-                g_st.new_source = true;
-                if (!inline_now()) g_st.detach.hard_reset(systick::millis());   // the source resets our link: its VBUS gap is no detach
-                sink().on_hard_reset_rx(systick::millis());
-                sync_role();
-#if K2_HOST_REPORT
-                if (g_st.lh) {   // the host's Hard Reset: both ends are back to their default roles (UFP)
-                    g_st.lh_dfp = false;
-                    write_sw1();
-                    g_st.lh->on_hard_reset(systick::millis());
-                }
-#endif
-                ident().abort(pd::IdWhy::HardReset);
-                probe().abort(pd::IdOut::Reset);
-                reread().on_link_reset();   // an attach still waiting for its contract goes on: the sink re-requests after a hard reset
-                iq().on_hard_reset(systick::millis());   // the charger's or the device's: a run sniffs the renegotiation and goes on
-#if K2_PDLIMIT
-                if (g_st.lim_on) lim().on_hard_reset(systick::millis());
-#endif
-            }
+            if (hard_reset) on_source_hard_reset();
 
             g_st.rx_nonempty = false;
             bool deferred = false;   // a frame is still arriving: its INT_N edge (CRC good) or the next poll brings the next look
@@ -1541,7 +1545,7 @@ std::uint8_t mi_sink_key() { return sink().mi_key(); }
 }  // namespace k2::fusb302
 
 // EXTI lines 10..15 share this vector; only line 12 is enabled.
-extern "C" K2_HOT void EXTI15_10_IRQHandler() {
+extern "C" void EXTI15_10_IRQHandler() {
 #ifndef K2_HOST_PINS
     k2::reg::exti().PR = 1u << 12;
 #endif

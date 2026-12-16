@@ -19,11 +19,11 @@ namespace k2 {
 
 namespace detail {
 
-K2_HOT bool fits(const Surface &s, int x, int y, int w, int h) {
+bool fits(const Surface &s, int x, int y, int w, int h) {
     return x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= s.w && y + h <= s.h;
 }
 
-K2_HOT bool clip_box_to_band(const Surface &s, int x, int y, int w, int h, int &r0, int &r1) {
+bool clip_box_to_band(const Surface &s, int x, int y, int w, int h, int &r0, int &r1) {
     r0 = 0;
     r1 = h;
     if (!ContentViewport::stretched()) {
@@ -50,20 +50,20 @@ struct BandRow {
     uint16_t pixels[kScreenW];
     int origin, width, y;
 
-    K2_HOT void fill(int x, int w, uint16_t color) {
+    void fill(int x, int w, uint16_t color) {
         const int first = std::max(x - origin, 0);
         const int last = std::min(x + w - origin, width);
         for (int i = first; i < last; i++) pixels[i] = color;
     }
 
-    [[gnu::noinline]] K2_HOT void text(const Font &font, int x, int top, std::string_view value, uint16_t fg, uint16_t bg) {
+    [[gnu::noinline]] void text(const Font &font, int x, int top, std::string_view value, uint16_t fg, uint16_t bg) {
         if (y < top || y >= top + font.height || x < origin || x >= origin + width) return;
         uint16_t lut[16];
         make_blend_lut(fg, bg, lut);
         render_row(font, value, y - top, lut, pixels + x - origin, origin + width - x);
     }
 
-    K2_HOT void icon(int x, int top, Icon icon, uint16_t fg, uint16_t bg) {
+    void icon(int x, int top, Icon icon, uint16_t fg, uint16_t bg) {
         if (y < top || y >= top + kIconSize) return;
         uint16_t pal[4];
         icon_palette(fg, bg, pal);
@@ -73,7 +73,7 @@ struct BandRow {
     }
 
     // One row of the physical chevron whose top-left is (x, top); a no-op outside its rows.
-    K2_HOT void chevron(int x, int top, bool toward_top, unsigned rotation, uint16_t color) {
+    void chevron(int x, int top, bool toward_top, unsigned rotation, uint16_t color) {
         const int r = y - top;
         if (r < 0 || r >= physical_chevron_h(rotation)) return;
         const unsigned bits = physical_chevron_row(toward_top, rotation, r);
@@ -81,7 +81,7 @@ struct BandRow {
             if (bits >> c & 1) fill(x + c, 1, color);
     }
 
-    K2_HOT void last_pill(std::string_view value) {
+    void last_pill(std::string_view value) {
         const TextBounds tb = badge_text_bounds(kLabelFont, value);
         const int w = tb.w + 8;
         const int x = 222 - w;
@@ -92,9 +92,9 @@ struct BandRow {
 };
 
 constexpr int kSlotPx = ReadoutShown::kCells * kLabelAdv;
-K2_HOT std::string_view slot_text(std::string_view value) { return text_width(kLabelFont, value) > kSlotPx ? "OVR" : value; }
+std::string_view slot_text(std::string_view value) { return text_width(kLabelFont, value) > kSlotPx ? "OVR" : value; }
 
-K2_HOT void readout_row(BandRow &row, StatusReadout mode, std::string_view v, std::string_view a, Arrow flow, uint8_t rotation,
+void readout_row(BandRow &row, StatusReadout mode, std::string_view v, std::string_view a, Arrow flow, uint8_t rotation,
                  std::string_view last_text) {
     if (mode == StatusReadout::Live) {
         if (flow != Arrow::Idle) {   // slot x 140..149, centred on the 12 px text rows
@@ -118,7 +118,7 @@ K2_HOT void readout_row(BandRow &row, StatusReadout mode, std::string_view v, st
 
 }  // namespace
 
-[[gnu::noinline]] K2_HOT void draw_band(const Surface &s, int x, int y, int h, const BandOp &op, int max_w, BandClip clip) {
+[[gnu::noinline]] void draw_band(const Surface &s, int x, int y, int h, const BandOp &op, int max_w, BandClip clip) {
     const int width = std::min<int>(s.w - x, std::min<int>(kScreenW, max_w));
     h = std::min<int>(h, s.h - y);
     if (x < 0 || y < 0 || width <= 0 || h <= 0) return;
@@ -180,7 +180,7 @@ K2_HOT void readout_row(BandRow &row, StatusReadout mode, std::string_view v, st
 namespace {
 // The source column / row behind output pixel i of n: centre sampling mirrored about the middle, so a symmetric source stays
 // symmetric at any size (plain i * src / n skipped columns on one side only).
-K2_HOT int mono_src(int i, int n, int src) {
+int mono_src(int i, int n, int src) {
     if (n == src) return i;
     if (2 * i >= n) return src - 1 - (2 * (n - 1 - i) + 1) * src / (2 * n);
     return (2 * i + 1) * src / (2 * n);
@@ -188,7 +188,7 @@ K2_HOT int mono_src(int i, int n, int src) {
 }  // namespace
 
 // Always a native square: a landscape viewport stretches the fills around it, never the bitmap (the box is mapped once).
-K2_HOT void stream_mono(const Surface &s, int16_t x, int16_t y, int sz, int src,
+void stream_mono(const Surface &s, int16_t x, int16_t y, int sz, int src,
                         const uint16_t *rows, int msb, uint16_t fg, uint16_t bg) {
     if (sz <= 0 || sz > 16) return;
     const Rect m = gfx_native_rect(s, x, y, static_cast<int16_t>(sz), static_cast<int16_t>(sz));
@@ -210,7 +210,7 @@ K2_HOT void stream_mono(const Surface &s, int16_t x, int16_t y, int sz, int src,
 
 }  // namespace detail
 
-K2_HOT void draw_icon(const Surface &s, int16_t x, int16_t y, Icon icon, uint16_t fg, uint16_t bg) {
+void draw_icon(const Surface &s, int16_t x, int16_t y, Icon icon, uint16_t fg, uint16_t bg) {
     const Rect m = gfx_native_rect(s, x, y, kIconSize, kIconSize);
     if (m.w != kIconSize || m.h != kIconSize) return;
     ContentViewport::Pause unscaled;
@@ -294,7 +294,7 @@ int16_t erase_toast(const Surface &s, bool top) {
 }
 
 // A page's status line: the toast pill, repainted over its own previous pill (the band beside it is the page ground).
-K2_HOT void draw_footer(const Surface &s, FooterTone tone, std::string_view text K2_TRUNC_DEF) {
+void draw_footer(const Surface &s, FooterTone tone, std::string_view text K2_TRUNC_DEF) {
     g_footer_error = tone == FooterTone::Error;
     toast_pill(s, tone, text, true, false K2_TRUNC_ARG);
 }
@@ -310,7 +310,7 @@ void draw_toast_at(const Surface &s, FooterTone tone, std::string_view text, boo
     paint::meter.watch_set();
 }
 
-K2_HOT void draw_toast(const Surface &s, FooterTone tone, std::string_view text K2_TRUNC_DEF) {
+void draw_toast(const Surface &s, FooterTone tone, std::string_view text K2_TRUNC_DEF) {
     paint::meter.watch_record();
     if (s.x && ContentViewport::stretched()) {
         ContentViewport::Pause panel_space;
@@ -324,7 +324,7 @@ K2_HOT void draw_toast(const Surface &s, FooterTone tone, std::string_view text 
 // Fieldbook masthead: no fill (the band is the ground), the 12 px icon at x8, the title in font 16 at x8 (x26 behind
 // the icon) or, when that would not fit before the badge or the readout, in font 12; an exception badge (a held Rd pin)
 // right-aligned to `right` behind a 1 px rule; the accent rule under it (row kBarH-1; draw_top_bar adds the second row).
-K2_HOT void draw_status_left(const Surface &s, bool has_icon, Icon icon, std::string_view title, int16_t right,
+void draw_status_left(const Surface &s, bool has_icon, Icon icon, std::string_view title, int16_t right,
                       std::string_view badge, bool readout_follows, uint16_t badge_color) {
     char buf[kFitBuf];
     const int badge_w = static_cast<int>(badge.size() * kLabelAdv);
@@ -350,7 +350,7 @@ K2_HOT void draw_status_left(const Surface &s, bool has_icon, Icon icon, std::st
     gfx_fill(s, 0, static_cast<int16_t>(kBarH - 1), s.w, 1, kAccent);   // the masthead rule
 }
 
-K2_HOT void draw_top_readout(const Surface &s, StatusReadout mode, std::string_view volts, std::string_view amps,
+void draw_top_readout(const Surface &s, StatusReadout mode, std::string_view volts, std::string_view amps,
                       Arrow flow, uint8_t rotation, std::string_view last_text) {
     const std::string_view v = detail::slot_text(volts), a = detail::slot_text(amps);
     if (mode == StatusReadout::Live) {
@@ -368,7 +368,7 @@ K2_HOT void draw_top_readout(const Surface &s, StatusReadout mode, std::string_v
     detail::draw_band(s, detail::kReadoutX, 0, kBarH - 1, op);
 }
 
-K2_HOT void draw_top_readout(const Surface &s, StatusReadout mode, std::string_view volts, std::string_view amps, Arrow flow,
+void draw_top_readout(const Surface &s, StatusReadout mode, std::string_view volts, std::string_view amps, Arrow flow,
                       uint8_t rotation, ReadoutShown &shown) {
     ReadoutShown now;
     now.mode = mode;

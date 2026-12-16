@@ -22,7 +22,7 @@ struct Out {
 };
 
 // Integer conversion with optional sign, zero or space padding to `width`.
-K2_HOT void put_number(Out& out, std::uint32_t mag, bool negative, unsigned base, int width, bool zero) {
+void put_number(Out& out, std::uint32_t mag, bool negative, unsigned base, int width, bool zero) {
     char digits[10];  // 4294967295 is the longest
     int n = 0;
     do {
@@ -40,7 +40,7 @@ K2_HOT void put_number(Out& out, std::uint32_t mag, bool negative, unsigned base
 
 }  // namespace
 
-K2_HOT std::size_t vformat(std::span<char> buf, const char* fmt, std::va_list ap) {
+std::size_t vformat(std::span<char> buf, const char* fmt, std::va_list ap) {
     if (buf.empty()) return 0;
     char fdec[128];
     if (strpack::is_packed(fmt)) {
@@ -86,7 +86,7 @@ K2_HOT std::size_t vformat(std::span<char> buf, const char* fmt, std::va_list ap
     return static_cast<std::size_t>(out.cur - buf.data());
 }
 
-K2_HOT std::size_t format(std::span<char> out, const char* fmt, ...) {
+std::size_t format(std::span<char> out, const char* fmt, ...) {
     std::va_list ap;
     va_start(ap, fmt);
     const std::size_t n = vformat(out, fmt, ap);

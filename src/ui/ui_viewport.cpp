@@ -8,10 +8,10 @@ namespace k2 {
 namespace {
 ContentViewport* active;
 uint16_t g_line[240];   // the retained output row, shared: only `active` writes it
-K2_HOT int mapped(int coordinate, int extent, int logical) { return coordinate * extent / logical; }
+int mapped(int coordinate, int extent, int logical) { return coordinate * extent / logical; }
 }
 
-K2_HOT Rect ContentViewport::native_rect(Rect source, int cell_offset) {
+Rect ContentViewport::native_rect(Rect source, int cell_offset) {
     if (!active || lcd::get_sink() == active->previous_) {
         source.x = static_cast<int16_t>(source.x + cell_offset);
         return source;
@@ -24,15 +24,15 @@ K2_HOT Rect ContentViewport::native_rect(Rect source, int cell_offset) {
             static_cast<int16_t>(std::min<int>(source.h, d.y + d.h - y))};
 }
 
-K2_HOT bool ContentViewport::to_panel() { return (active ? active->previous_ : lcd::get_sink()) == nullptr; }
+bool ContentViewport::to_panel() { return (active ? active->previous_ : lcd::get_sink()) == nullptr; }
 
-K2_HOT bool ContentViewport::stretched() { return active && lcd::get_sink() != active->previous_; }
+bool ContentViewport::stretched() { return active && lcd::get_sink() != active->previous_; }
 
-K2_HOT bool ContentViewport::scaled() {
+bool ContentViewport::scaled() {
     return stretched() && (active->destination_.w != active->logical_w_ || active->destination_.h != active->logical_h_);
 }
 
-K2_HOT bool ContentViewport::panel_band(uint16_t& first, uint16_t& last) {
+bool ContentViewport::panel_band(uint16_t& first, uint16_t& last) {
     if (!stretched()) return lcd::sink_band(first, last);
     Pause unscaled;
     return lcd::sink_band(first, last);
@@ -48,17 +48,17 @@ int owner(int q, int extent, int logical) {
 }
 }  // namespace
 
-K2_HOT int ContentViewport::source_x(int panel_x) {
+int ContentViewport::source_x(int panel_x) {
     if (!active) return panel_x;
     return owner(panel_x - active->destination_.x, active->destination_.w, active->logical_w_);
 }
 
-K2_HOT int ContentViewport::source_y(int panel_y) {
+int ContentViewport::source_y(int panel_y) {
     if (!active) return panel_y;
     return owner(panel_y - active->destination_.y, active->destination_.h, active->logical_h_);
 }
 
-K2_HOT Rect ContentViewport::mapped_rect(Rect source) {
+Rect ContentViewport::mapped_rect(Rect source) {
     if (!active || lcd::get_sink() == active->previous_) return source;
     const Rect &d = active->destination_;
     const int x = mapped(source.x, d.w, active->logical_w_), y = mapped(source.y, d.h, active->logical_h_);
@@ -105,19 +105,19 @@ ContentViewport::~ContentViewport() {
     lcd::set_sink(saved_sink_);
 }
 
-K2_HOT ContentViewport::Pause::Pause() : saved_(lcd::get_sink()) {
+ContentViewport::Pause::Pause() : saved_(lcd::get_sink()) {
     if (active) lcd::set_sink(active->previous_);
 }
-K2_HOT ContentViewport::Pause::~Pause() { lcd::set_sink(saved_); }
+ContentViewport::Pause::~Pause() { lcd::set_sink(saved_); }
 
-K2_HOT bool ContentViewport::row_in_band() const {
+bool ContentViewport::row_in_band() const {
     if (!has_band_) return true;
     const int y0 = destination_.y + mapped(y0_ + row_, destination_.h, logical_h_);
     const int y1 = destination_.y + mapped(y0_ + row_ + 1, destination_.h, logical_h_);
     return y1 > band_first_ && y0 <= band_last_;
 }
 
-K2_HOT void ContentViewport::begin(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1) {
+void ContentViewport::begin(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1) {
     if (active->destination_.w == active->logical_w_ && active->destination_.h == active->logical_h_) {
         const lcd::Sink* saved = lcd::get_sink();
         lcd::set_sink(active->previous_);
@@ -135,7 +135,7 @@ K2_HOT void ContentViewport::begin(uint16_t x0, uint16_t y0, uint16_t x1, uint16
     active->has_band_ = active->previous_ && active->previous_->band;
     if (active->has_band_) active->previous_->band(&active->band_first_, &active->band_last_);
 }
-K2_HOT void ContentViewport::pixels(const uint16_t* px, uint32_t count) {
+void ContentViewport::pixels(const uint16_t* px, uint32_t count) {
     if (active->destination_.w == active->logical_w_ && active->destination_.h == active->logical_h_) {
         const lcd::Sink* saved = lcd::get_sink();
         lcd::set_sink(active->previous_);
@@ -145,7 +145,7 @@ K2_HOT void ContentViewport::pixels(const uint16_t* px, uint32_t count) {
     }
     for (uint32_t i = 0; i < count; ++i) active->push(px[i]);
 }
-K2_HOT void ContentViewport::fill(uint16_t color, uint32_t count) {
+void ContentViewport::fill(uint16_t color, uint32_t count) {
     if (active->destination_.w == active->logical_w_ && active->destination_.h == active->logical_h_) {
         const lcd::Sink* saved = lcd::get_sink();
         lcd::set_sink(active->previous_);
@@ -168,7 +168,7 @@ K2_HOT void ContentViewport::fill(uint16_t color, uint32_t count) {
     }
     for (uint32_t i = 0; i < count; ++i) active->push(color);
 }
-K2_HOT void ContentViewport::push(uint16_t color) {
+void ContentViewport::push(uint16_t color) {
     if (has_band_ && !row_in_band()) {
         if (++column_ == width_) {
             column_ = 0;
@@ -186,7 +186,7 @@ K2_HOT void ContentViewport::push(uint16_t color) {
         ++row_;
     }
 }
-K2_HOT void ContentViewport::flush() {
+void ContentViewport::flush() {
     const int x0 = mapped(x0_, destination_.w, logical_w_);
     const int x1 = mapped(x0_ + width_, destination_.w, logical_w_);
     int y0 = mapped(y0_ + row_, destination_.h, logical_h_);

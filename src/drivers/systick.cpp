@@ -23,7 +23,7 @@ struct ModuleState {
 };
 constinit ModuleState g_st;
 inline std::uint32_t cur_div() { return g_st.div_m1 + 1; }
-K2_HOT inline std::uint32_t cyc() { return *reinterpret_cast<volatile std::uint32_t*>(kDwtCyccnt); }
+inline std::uint32_t cyc() { return *reinterpret_cast<volatile std::uint32_t*>(kDwtCyccnt); }
 
 // The pre-2026-12-07 nop loop, kept only for a part whose DWT does not count: 60 passes per nominal us, always long.
 void delay_us_loop(std::uint32_t us) {
@@ -51,16 +51,16 @@ void init() {
 
 void set_tick_hook(void (*hook)()) { g_st.tick_hook = hook; }
 
-K2_HOT void tick() {
+void tick() {
     g_st.millis = g_st.millis + 1;
     if (g_st.tick_hook) g_st.tick_hook();
 }
 
-K2_HOT std::uint32_t millis() { return g_st.millis; }
+std::uint32_t millis() { return g_st.millis; }
 
 // Standard pattern: VAL and the ms count are read until no tick handler ran in between, and the
 // SysTick pending bit covers a wrap the handler has not counted yet (VAL re-read after seeing it).
-K2_HOT Sample sample() {
+Sample sample() {
     Sample s;
     do {
         s.ms = g_st.millis;
@@ -71,7 +71,7 @@ K2_HOT Sample sample() {
     return s;
 }
 
-K2_HOT std::uint32_t ticks() {
+std::uint32_t ticks() {
     const Sample s = sample();
     if (g_st.div_m1 == 0) [[likely]] {
         return (s.ms + (s.pending ? 1u : 0u)) * kReload + (kReload - 1u - s.val);
@@ -79,7 +79,7 @@ K2_HOT std::uint32_t ticks() {
     return ticks_of(s, cur_div());
 }
 
-K2_HOT std::uint32_t micros() {
+std::uint32_t micros() {
     const Sample s = sample();
     if (g_st.div_m1 == 0) [[likely]] {
         return (s.ms + (s.pending ? 1u : 0u)) * 1000u + div240_fast(kReload - 1u - s.val);
@@ -106,7 +106,7 @@ void set_div(std::uint32_t div) {
 
 std::uint32_t div() { return cur_div(); }
 
-K2_HOT void delay_us(std::uint32_t us) {
+void delay_us(std::uint32_t us) {
     if (!g_st.dwt) { delay_us_loop(us); return; }
     while (us != 0) {
         const std::uint32_t chunk = us < kDelayChunkUs ? us : kDelayChunkUs;
@@ -118,7 +118,7 @@ K2_HOT void delay_us(std::uint32_t us) {
 
 // One absolute deadline per millisecond: the service and hooks run first and their time counts inside the wait; a pass that
 // overran skips the milliseconds it used (ms_step), so the total is ms plus at most one pass, whatever the hooks cost.
-K2_HOT void delay_ms(std::uint32_t ms) {
+void delay_ms(std::uint32_t ms) {
     if (!g_st.dwt) {
         while (ms--) {
             delay_us_loop(1000);
@@ -142,7 +142,7 @@ K2_HOT void delay_ms(std::uint32_t ms) {
 
 #include "k2/core/pc_prof.hpp"
 #include "k2/core/stack_probe.hpp"
-extern "C" K2_HOT void SysTick_Handler() {
+extern "C" void SysTick_Handler() {
     k2::systick::tick();
 #if K2_STACKPROBE
     k2::stackprobe::sample();   // the PSP probe's 1 kHz sample

@@ -41,10 +41,10 @@ constinit ModuleState g_st;
 
 // Core cycle counter (DWT): both buses measure bit delays in real cycles, falling back to ticks()/nops if DWT is off.
 constexpr std::uintptr_t kDemcr = 0xE000EDFC, kDwtCtrl = 0xE0001000, kDwtCyccnt = 0xE0001004;
-K2_HOT inline std::uint32_t cyc() { return *reinterpret_cast<volatile std::uint32_t*>(kDwtCyccnt); }
-K2_HOT void count(std::uint16_t& c) { if (c != 0xFFFFu) c++; }
+inline std::uint32_t cyc() { return *reinterpret_cast<volatile std::uint32_t*>(kDwtCyccnt); }
+void count(std::uint16_t& c) { if (c != 0xFFFFu) c++; }
 
-[[gnu::noinline]] K2_HOT void half_bit_slow(Bus bus) {
+[[gnu::noinline]] void half_bit_slow(Bus bus) {
     if (bus == Bus::Ina) {
         const std::uint32_t start = systick::ticks();
         constexpr std::uint32_t kHalfBitTicks = 2 * (systick::kSysclkHz / 1'000'000);
@@ -55,7 +55,7 @@ K2_HOT void count(std::uint16_t& c) { if (c != 0xFFFFu) c++; }
 }
 
 // Half-bit delay (used by recover() and bus_free()). Ina: 2 us on DWT cyc() (~200 kHz). Fusb: kHalfBitCycles (1 MHz Fm+).
-K2_HOT void half_bit(Bus bus) {
+void half_bit(Bus bus) {
     if (bus == Bus::Ina) {
         if (!g_st.dwt_ok) [[unlikely]] { half_bit_slow(bus); return; }
         const std::uint32_t start = cyc();
@@ -67,18 +67,18 @@ K2_HOT void half_bit(Bus bus) {
     while (cyc() - start < timing::kHalfBitCycles) {}
 }
 
-[[gnu::noinline]] K2_HOT void count_stretch_timeout(Bus bus) {
+[[gnu::noinline]] void count_stretch_timeout(Bus bus) {
     count(g_st.stats[static_cast<unsigned>(bus)].stretch_timeouts);
 }
 
 // Ina only: SDA is a push-pull output; to read or to receive an ACK it becomes an input with
 // pull-up (ODR=1 selects it, set first so the line never glitches low). Back to output keeps
 // ODR=1, so the line stays high.
-K2_HOT void sda_to_input(Bus bus) {
+void sda_to_input(Bus bus) {
     if (bus != Bus::Ina) return;
     lines(bus).sda.pull_up();
 }
-K2_HOT void sda_to_output(Bus bus) {
+void sda_to_output(Bus bus) {
     if (bus != Bus::Ina) return;
     lines(bus).sda.mode(Mode::OutPp50);
 }
@@ -181,7 +181,7 @@ struct BusCtx {
     }
 };
 
-K2_HOT void start(Bus bus) {
+void start(Bus bus) {
     const BusCtx c = BusCtx::make(bus);
     c.sda_set();
     c.scl_high();
@@ -191,7 +191,7 @@ K2_HOT void start(Bus bus) {
     c.scl_clear();
 }
 
-K2_HOT void stop(Bus bus) {
+void stop(Bus bus) {
     const BusCtx c = BusCtx::make(bus);
     c.sda_clear();
     c.wait_cyc(c.low_cyc);
@@ -202,7 +202,7 @@ K2_HOT void stop(Bus bus) {
 }
 
 // Clock one byte out MSB first; returns true when the slave ACKs.
-K2_HOT bool write_byte(Bus bus, std::uint8_t byte) {
+bool write_byte(Bus bus, std::uint8_t byte) {
     const BusCtx c = BusCtx::make(bus);
     for (int i = 7; i >= 0; i--) {
         c.sda_write((byte >> i) & 1u);
@@ -223,7 +223,7 @@ K2_HOT bool write_byte(Bus bus, std::uint8_t byte) {
     return ack;
 }
 
-K2_HOT std::uint8_t read_byte(Bus bus, bool ack) {
+std::uint8_t read_byte(Bus bus, bool ack) {
     const BusCtx c = BusCtx::make(bus);
     std::uint8_t byte = 0;
     c.sda_set();
@@ -247,7 +247,7 @@ K2_HOT std::uint8_t read_byte(Bus bus, bool ack) {
 }
 
 // Send "addr+W, reg" after a START. Caller issues STOP on failure.
-K2_HOT bool select_register(Bus bus, std::uint8_t dev, std::uint8_t reg) {
+bool select_register(Bus bus, std::uint8_t dev, std::uint8_t reg) {
     start(bus);
     return write_byte(bus, dev << 1) && write_byte(bus, reg);
 }
@@ -300,9 +300,9 @@ namespace {
 using retry::Phase;
 
 // Tell the chip's bus-free time (datasheet Table 14 tBUF) has passed after the STOP: two delays are at least that (i2c_timing.hpp).
-K2_HOT void bus_free(Bus bus) { half_bit(bus); half_bit(bus); }
+void bus_free(Bus bus) { half_bit(bus); half_bit(bus); }
 
-K2_HOT Phase write_once(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<const std::uint8_t> data) {
+Phase write_once(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<const std::uint8_t> data) {
     Phase ph = select_register(bus, dev, reg) ? Phase::Ok : Phase::Setup;
     for (std::size_t i = 0; ph == Phase::Ok && i < data.size(); i++) if (!write_byte(bus, data[i])) ph = Phase::Data;
     stop(bus);
@@ -310,7 +310,7 @@ K2_HOT Phase write_once(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<c
 }
 
 // A NAK of the address+R byte also comes before any data byte: the register pointer was only set, nothing was read or popped.
-K2_HOT Phase read_once(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<std::uint8_t> out) {
+Phase read_once(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<std::uint8_t> out) {
     Phase ph = Phase::Ok;
     if (!select_register(bus, dev, reg)) ph = Phase::Setup;
     else {
@@ -323,12 +323,12 @@ K2_HOT Phase read_once(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<st
 }
 }  // namespace
 
-K2_HOT bool write(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<const std::uint8_t> data) {
+bool write(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<const std::uint8_t> data) {
     return retry::run(g_st.stats[static_cast<unsigned>(bus)], bus == Bus::Fusb,
                       [&] { return write_once(bus, dev, reg, data); }, [&] { bus_free(bus); });
 }
 
-K2_HOT bool read(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<std::uint8_t> out) {
+bool read(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<std::uint8_t> out) {
     return retry::run(g_st.stats[static_cast<unsigned>(bus)], bus == Bus::Fusb,
                       [&] { return read_once(bus, dev, reg, out); }, [&] { bus_free(bus); });
 }

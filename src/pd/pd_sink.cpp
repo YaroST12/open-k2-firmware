@@ -41,7 +41,7 @@ static TxMsg vdm_txmsg(const AppleVdm& v, std::uint8_t rev) {
 }
 
 // PDO1 (the 5 V fixed supply) of a PD 3.x source carries "EPR Mode Capable" in bit 23 (reserved in PD 2.0).
-K2_HOT bool source_offers_epr(const SourceCaps& c) {
+bool source_offers_epr(const SourceCaps& c) {
     return c.valid && c.spec_rev == 2 && c.num_pdos && c.pdos[0].type == PdoType::Fixed && (c.pdos[0].raw & (1u << 23));
 }
 
@@ -56,7 +56,7 @@ constexpr std::uint32_t kProactiveDiscoverMs = 220;
 
 #if K2_OPPO_PROBE
 // Header bit 5 of a SOP message is the Port Data Role (1 = DFP); a cable message (SOP') uses it as Cable Plug, a Hard Reset has none.
-K2_HOT void with_role(TxMsg& m, bool dfp) {
+void with_role(TxMsg& m, bool dfp) {
     if (m.hard_reset || m.sop != Sop::Sop) return;
     m.header = std::uint16_t((m.header & ~0x20u) | (dfp ? 0x20u : 0u));
 }
@@ -64,17 +64,17 @@ K2_HOT void with_role(TxMsg& m, bool dfp) {
 
 }  // namespace
 
-K2_HOT std::uint32_t rdo_fixed(std::uint8_t pos, std::uint16_t op_ma, std::uint16_t max_ma, bool epr) {
+std::uint32_t rdo_fixed(std::uint8_t pos, std::uint16_t op_ma, std::uint16_t max_ma, bool epr) {
     return pos_bits(pos) | kRdoNoSuspend | (epr ? kRdoEpr : 0u) |
            (std::uint32_t(std::min<unsigned>(op_ma / 10u, 1023u)) << 10) | std::min<unsigned>(max_ma / 10u, 1023u);
 }
 
-K2_HOT std::uint32_t rdo_pps(std::uint8_t pos, std::uint16_t mv, std::uint16_t ma, bool epr) {
+std::uint32_t rdo_pps(std::uint8_t pos, std::uint16_t mv, std::uint16_t ma, bool epr) {
     return pos_bits(pos) | kRdoNoSuspend | (epr ? kRdoEpr : 0u) | (std::uint32_t((mv / 20u) & 0xFFF) << 9) |
            std::min<unsigned>(ma / 50u, 127u);
 }
 
-K2_HOT std::uint32_t rdo_avs(std::uint8_t pos, std::uint16_t mv, std::uint16_t ma, bool epr) {
+std::uint32_t rdo_avs(std::uint8_t pos, std::uint16_t mv, std::uint16_t ma, bool epr) {
     const unsigned units = (mv / 100u) * 4u;  // 25 mV units, 100 mV steps
     return pos_bits(pos) | kRdoNoSuspend | (epr ? kRdoEpr : 0u) | (std::uint32_t(units & 0xFFF) << 9) |
            std::min<unsigned>(ma / 50u, 127u);
@@ -139,12 +139,12 @@ const char* result_name(SinkResult r) {
     return "?";
 }
 
-K2_HOT std::uint32_t request_cap_mv(std::int32_t max_request_mv, std::int32_t max_vbus_mv) {
+std::uint32_t request_cap_mv(std::int32_t max_request_mv, std::int32_t max_vbus_mv) {
     if (max_request_mv <= 0 || max_vbus_mv <= 0) return kVsafe5vMv;
     return std::uint32_t(std::max<std::int32_t>(std::min(max_request_mv, max_vbus_mv), std::int32_t(kVsafe5vMv)));
 }
 
-K2_HOT Plan plan_request(const SourceCaps& caps, Choice c, std::uint32_t cap_mv, bool epr_mode) {
+Plan plan_request(const SourceCaps& caps, Choice c, std::uint32_t cap_mv, bool epr_mode) {
     Plan p;
     if (cap_mv < kVsafe5vMv) cap_mv = kVsafe5vMv;
     if (!caps.valid || caps.num_pdos == 0) return p;  // err = NoCaps
@@ -195,7 +195,7 @@ K2_HOT Plan plan_request(const SourceCaps& caps, Choice c, std::uint32_t cap_mv,
     return p;
 }
 
-K2_HOT Choice lookup_held(const SourceCaps& caps, std::uint16_t mv, std::uint16_t ma, PdoType type) {
+Choice lookup_held(const SourceCaps& caps, std::uint16_t mv, std::uint16_t ma, PdoType type) {
     Choice c;
     if (!caps.valid || !mv) return c;
     const std::size_t n = std::min<std::size_t>(caps.num_pdos, caps.pdos.size());
@@ -210,7 +210,7 @@ K2_HOT Choice lookup_held(const SourceCaps& caps, std::uint16_t mv, std::uint16_
     return c;   // pos 0: the list no longer offers the held level
 }
 
-K2_HOT std::array<std::uint8_t, 24> make_skedb() {
+std::array<std::uint8_t, 24> make_skedb() {
     std::array<std::uint8_t, 24> s{};
     s[0] = 0x16; s[1] = 0x07;   // VID 0x0716
     s[2] = 0x60; s[3] = 0x50;   // PID 0x5060
@@ -228,7 +228,7 @@ void Sink::update_rev() {
 }
 
 // One out-of-line copy: the TxMsg copy inlined at its ~20 callers cost about 0.7 KB.
-[[gnu::noinline]] K2_HOT void Sink::queue(const TxMsg& m) {
+[[gnu::noinline]] void Sink::queue(const TxMsg& m) {
     tx_ = m;
     tx_pending_ = true;
 #if K2_OPPO_PROBE
@@ -236,7 +236,7 @@ void Sink::update_rev() {
 #endif
 }
 
-K2_HOT bool Sink::take_tx(TxMsg& out) {
+bool Sink::take_tx(TxMsg& out) {
     if (sink_cap_pending_ && !(tx_pending_ && tx_.hard_reset)) {   // tSenderResponse: the answer goes first
         sink_cap_pending_ = false;
         update_rev();
@@ -305,7 +305,9 @@ K2_HOT bool Sink::take_tx(TxMsg& out) {
     return true;
 }
 
-[[gnu::noinline]] void Sink::fail(SinkResult r, SinkState to) {
+// Error and recovery paths: out of line, size-optimised, past the window (K2_COLD, include/k2/core/hot.h); the hot callers keep
+// only the call.
+K2_COLD [[gnu::noinline]] void Sink::fail(SinkResult r, SinkState to) {
     st_.result = r;
     st_.held = false;
     st_.auto_hold = false;
@@ -321,7 +323,7 @@ K2_HOT bool Sink::take_tx(TxMsg& out) {
 // The attempt a release waited behind failed (Reject, Wait exhausted): the release is still wanted, so it survives fail().
 // The refused level never becomes the contract's: plan_ is the last accepted contract again, so a re-announce is answered for
 // it (before, the next Source_Capabilities / EPR_Source_Capabilities asked for the level the source had just refused).
-K2_HOT void Sink::fail_keep_release(SinkResult r, SinkState to, std::uint32_t now) {
+K2_COLD void Sink::fail_keep_release(SinkResult r, SinkState to, std::uint32_t now) {
     const bool rp = release_pending_;
     if (contract_) plan_ = contract_plan_;
     fail(r, to);
@@ -329,7 +331,7 @@ K2_HOT void Sink::fail_keep_release(SinkResult r, SinkState to, std::uint32_t no
     settle_release(now);
 }
 
-K2_HOT void Sink::do_hard_reset(SinkResult r, SinkState to, bool forced) {
+void Sink::do_hard_reset(SinkResult r, SinkState to, bool forced) {
     // A self-powered K2 lives on the source's VBUS: its own timeouts, aborts and over-cap guards end the attempt but never put
     // a Hard Reset on the wire (the source cuts VBUS for ~650 ms and the K2 dies). Only the explicit tool (`forced`) does.
     const bool wire = forced || !never_hard_reset_;
@@ -376,7 +378,7 @@ K2_HOT void Sink::do_hard_reset(SinkResult r, SinkState to, bool forced) {
 
 void Sink::hard_reset(std::uint32_t) { do_hard_reset(SinkResult::HardReset, SinkState::Idle, true); }
 
-K2_HOT void Sink::on_hard_reset_rx(std::uint32_t) {
+void Sink::on_hard_reset_rx(std::uint32_t) {
     // Only a K2 that owned a contract or was negotiating one asks for it back. A passive K2 that never requested anything (the
     // idle Home page on a charger, a Hard Reset because a tester downstream started its own test, hardware 2026-11-07) has
     // nothing to resume: its next Request would present Rd, turn Auto-CRC on and take the line from the real sink.
@@ -456,7 +458,7 @@ void Sink::detach() {
     fail(SinkResult::None, SinkState::Idle);
 }
 
-void Sink::soft_reset(std::uint32_t now) {
+K2_COLD void Sink::soft_reset(std::uint32_t now) {
     sink_cap_pending_ = false;
     sink_cap_ext_pending_ = false;
     ans_pending_ = false;
@@ -498,7 +500,7 @@ void Sink::note_xiaomi_svid(std::uint32_t now) {
     chain_at_ = now;
 }
 
-K2_HOT void Sink::send_request(std::uint32_t now, bool may_defer) {
+void Sink::send_request(std::uint32_t now, bool may_defer) {
     // A sink-initiated Request waits for the Xiaomi chain to end and for the source's SinkTxOK (tick() sends it when both clear; the
     // Accept timer starts then). Answers to the source's own messages and the release / abort paths call this without may_defer.
     const bool chain = may_defer && xiaomi_chain_active(now);
@@ -736,7 +738,7 @@ void Sink::set_hv_lock(bool on, std::uint32_t now) {
 // (SinkTxOK, Xiaomi chain) and never left to the caller's next poll (Baseus FH22 140W, 2026-11-17: a list-only entry left
 // the list unanswered while the charger test planned its next row, Hard Reset 31 ms after the last chunk). Without
 // `answer` (trigger() while already in EPR mode) nothing is waiting for an answer: the Request is sink-initiated.
-K2_HOT void Sink::proceed_after_epr_caps(std::uint32_t now, bool answer) {
+void Sink::proceed_after_epr_caps(std::uint32_t now, bool answer) {
     if (release_pending_) {
         release_pending_ = false;
         if (answer) { begin_abort(SinkResult::Ok, now); return; }
@@ -823,7 +825,7 @@ void Sink::arm_verify(std::uint32_t now) {
     vref_set_ = false;
 }
 
-K2_HOT void Sink::verify_vbus(std::uint32_t now) {
+void Sink::verify_vbus(std::uint32_t now) {
     if (now - vbus_at_ > kVerifyFreshMs) { verify_ = false; st_.verifying = false; return; }   // the feed stopped: cannot judge
     if (vbus_mv_ <= kVSafe5MaxMv) { verify_ = false; st_.verifying = false; return; }
     const std::uint32_t elapsed = now - verify_at_;
@@ -839,7 +841,7 @@ K2_HOT void Sink::verify_vbus(std::uint32_t now) {
     do_hard_reset(SinkResult::Aborted, SinkState::Failed);   // bounded: a Hard Reset on the wire unless never_hard_reset
 }
 
-void Sink::release(std::uint32_t now) {
+K2_COLD void Sink::release(std::uint32_t now) {
     resume_ = false;   // the user let go: a Hard Reset's pending "ask for 5 V again" goes with the hold
     if (st_.state == SinkState::Aborting) return;
     if (st_.state == SinkState::EprEntering && deferred_ == Deferred::EprEnter && !tx_pending_) {
@@ -878,7 +880,7 @@ void Sink::release(std::uint32_t now) {
     begin_abort(SinkResult::Ok, now);
 }
 
-K2_HOT void Sink::after_ps_rdy(std::uint32_t now) {
+void Sink::after_ps_rdy(std::uint32_t now) {
     const std::int32_t drop_mv = contract_ ? std::int32_t(st_.mv) - std::int32_t(plan_.mv) : 0;   // the step down, for the descent window
     contract_ = true;
     contract_plan_ = plan_;
@@ -932,7 +934,7 @@ static bool next_chunk_request(std::uint16_t header, std::span<const std::uint8_
 
 // A re-announced list inside a negotiation or a contract (Source_Capabilities in SPR mode, the last chunk of
 // EPR_Source_Capabilities in EPR mode) starts the source's SenderResponseTimer: answer it with a Request now.
-K2_HOT void Sink::answer_reannounce(std::uint32_t now) {
+void Sink::answer_reannounce(std::uint32_t now) {
     // Also while Requesting - the in-flight Request was for the old caps; without a fresh one the source's tSenderResponse
     // expires and it Hard Resets (CUKTECH C1 right after the Xiaomi auth unlock re-announces, hardware 2026-11-04, SPR mode).
     // In EPR mode the same holds for EPR_Source_Capabilities (USB PD R3.2: the sink answers them with an EPR_Request).
@@ -977,7 +979,7 @@ K2_HOT void Sink::answer_reannounce(std::uint32_t now) {
     }
 }
 
-K2_HOT bool Sink::request_chunk(std::uint16_t header, std::span<const std::uint8_t> payload) {
+bool Sink::request_chunk(std::uint16_t header, std::span<const std::uint8_t> payload) {
     TxMsg m;
     if (!next_chunk_request(header, payload, rev_, m)) return false;
     queue(m);
@@ -1046,7 +1048,7 @@ void Sink::answer_epr_sink_caps() {
     answer(m);
 }
 
-K2_HOT void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_t> payload, std::uint32_t now) {
+void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_t> payload, std::uint32_t now) {
     const std::uint32_t edge_us = stamp_us_;   // this frame's RX edge, if the driver had one
     stamp_us_ = 0;
     if (sop != Sop::Sop) return;
@@ -1283,7 +1285,7 @@ K2_HOT void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std:
     }
 }
 
-K2_HOT void Sink::on_tx_result(bool ok, std::uint32_t now) {
+void Sink::on_tx_result(bool ok, std::uint32_t now) {
     const std::uint32_t start_us = stamp_us_;   // TX_START of the message this result is for
     stamp_us_ = 0;
     if (last_tx_.hard_reset) return;
@@ -1339,7 +1341,7 @@ void Sink::set_vbus_external(bool on, std::uint32_t now) {
     if (st_.epr_mode) next_epr_ka_ = now + kEprKeepAliveMs;
 }
 
-K2_HOT void Sink::on_vbus(std::int32_t mv, std::uint32_t now) {
+void Sink::on_vbus(std::int32_t mv, std::uint32_t now) {
     vbus_mv_ = mv; vbus_at_ = now; vbus_seen_ = true;
     // An external VBUS owner (set_vbus_external): the sample is kept, nothing is judged. This also skips the owner-covered
     // over-cap abort: the owner (the SuperVOOC trigger) has its own, tighter 12 V ceiling and drops the session itself.
@@ -1380,7 +1382,7 @@ K2_HOT void Sink::on_vbus(std::int32_t mv, std::uint32_t now) {
     if (!falling) begin_abort(SinkResult::Aborted, now);
 }
 
-K2_HOT void Sink::tick(std::uint32_t now) {
+void Sink::tick(std::uint32_t now) {
     if (retx_pending_ && now >= retx_at_ && !tx_pending_) {
         retx_pending_ = false;
         queue(last_tx_);

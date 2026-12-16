@@ -47,7 +47,7 @@ constinit ModuleState g_st;
 Collapse<kRingBytes> g_collapse;
 
 // One record into the ring and the capture slots still filling (Collapse decides which records get here).
-K2_HOT bool emit(Type t, std::uint32_t ts, std::span<const std::uint8_t> p) {
+bool emit(Type t, std::uint32_t ts, std::span<const std::uint8_t> p) {
     const std::uint32_t h0 = g_ring.head();
     if (!g_ring.push(t, ts, p)) return false;
     if (g_caps.any_filling()) [[unlikely]] {
@@ -57,7 +57,7 @@ K2_HOT bool emit(Type t, std::uint32_t ts, std::span<const std::uint8_t> p) {
     }
     return true;
 }
-K2_HOT void push(Type t, std::span<const std::uint8_t> p) {
+void push(Type t, std::span<const std::uint8_t> p) {
     if (!g_ring.frozen() && (t == Type::Rx || t == Type::Tx || t == Type::Vbus)) g_st.idle.touch(systick::millis());   // a collapsed frame is activity too
     std::uint32_t ts = g_st.have_stamp && (t == Type::Rx || t == Type::RxBad || t == Type::Poll) ? g_st.stamp_us : systick::micros();
     // The ring's time stays monotone (the host unwraps by comparing) over the small steps back an RX edge stamp makes. A quiet
@@ -67,10 +67,10 @@ K2_HOT void push(Type t, std::span<const std::uint8_t> p) {
     g_collapse.record(g_ring, t, ts, p, emit);
 }
 // What Collapse holds back (a run of repeated frames, a Poll) goes into the ring before it is read, frozen or copied to a capture.
-K2_HOT void flush() { g_collapse.flush(emit); }
-K2_HOT void rec(Type t, std::initializer_list<std::uint8_t> p) { push(t, {p.begin(), p.size()}); }
-K2_HOT void rec_buf(Type t, std::uint8_t* p, std::size_t n) { push(t, {p, n}); }
-K2_HOT void trigger(Trigger t) {
+void flush() { g_collapse.flush(emit); }
+void rec(Type t, std::initializer_list<std::uint8_t> p) { push(t, {p.begin(), p.size()}); }
+void rec_buf(Type t, std::uint8_t* p, std::size_t n) { push(t, {p, n}); }
+void trigger(Trigger t) {
     flush();
     g_caps.start(t, systick::millis(), g_ring, kCapPre, g_collapse.lead());
 }
@@ -161,7 +161,7 @@ std::uint32_t first_object(std::span<const std::uint8_t> p) {
 }  // namespace
 void set_event_sink(EventSink s) { g_st.sink = s; }
 
-K2_HOT void rx(std::uint8_t token, std::uint16_t header, std::span<const std::uint8_t> objs_and_crc) {
+void rx(std::uint8_t token, std::uint16_t header, std::span<const std::uint8_t> objs_and_crc) {
     std::array<std::uint8_t, 3 + 7 * 4 + 4> b;
     std::size_t n = 0;
     b[n++] = token; b[n++] = lo(header); b[n++] = hi(header);
@@ -171,10 +171,10 @@ K2_HOT void rx(std::uint8_t token, std::uint16_t header, std::span<const std::ui
     g_st.have_stamp = false;
     if (g_st.sink) g_st.sink(kEvRx, header, n >= 3 + 4 + 4 ? first_object({b.data() + 3, n - 3}) : 0);
 }
-K2_HOT void rx_bad(std::uint8_t token, std::uint8_t b1, std::uint8_t b2) { rec(Type::RxBad, {token, b1, b2}); g_st.have_stamp = false; }
-K2_HOT void stamp_rx(std::uint32_t us) { g_st.stamp_us = us; g_st.have_stamp = true; }
+void rx_bad(std::uint8_t token, std::uint8_t b1, std::uint8_t b2) { rec(Type::RxBad, {token, b1, b2}); g_st.have_stamp = false; }
+void stamp_rx(std::uint32_t us) { g_st.stamp_us = us; g_st.have_stamp = true; }
 std::uint32_t rx_time_us() { return g_st.rx_us; }
-K2_HOT void tx(std::uint16_t header, std::span<const std::uint8_t> objs, std::uint8_t sop_token) {
+void tx(std::uint16_t header, std::span<const std::uint8_t> objs, std::uint8_t sop_token) {
     std::array<std::uint8_t, 3 + 7 * 4> b;   // header, up to 7 objects, trailing SOP token
     std::size_t n = 0;
     b[n++] = lo(header); b[n++] = hi(header);
@@ -183,24 +183,24 @@ K2_HOT void tx(std::uint16_t header, std::span<const std::uint8_t> objs, std::ui
     rec_buf(Type::Tx, b.data(), n);
     if (g_st.sink) g_st.sink(kEvTx, header, first_object(objs));
 }
-K2_HOT void tx_result(TxResult r, std::uint32_t elapsed_ms, std::uint8_t interrupta) {
+void tx_result(TxResult r, std::uint32_t elapsed_ms, std::uint8_t interrupta) {
     rec(Type::TxResult, {std::uint8_t(r), std::uint8_t(elapsed_ms > 255 ? 255 : elapsed_ms), interrupta});
 }
-K2_HOT void reset(ResetKind k) {
+void reset(ResetKind k) {
     rec(Type::Reset, {std::uint8_t(k)});
     if (g_st.sink) g_st.sink(kEvReset, std::uint16_t(k), 0);
     if (k == ResetKind::HardRx || k == ResetKind::HardTx) trigger(Trigger::HardReset);
 }
-K2_HOT void cc(CcEvent e, std::uint8_t cc_line, std::uint8_t s0) {
+void cc(CcEvent e, std::uint8_t cc_line, std::uint8_t s0) {
     rec(Type::Cc, {std::uint8_t(e), cc_line, s0});
     if (g_st.sink) g_st.sink(kEvCc, std::uint16_t(e), cc_line);
     if (e == CcEvent::Detach) { trigger(Trigger::Detach); g_st.last_pos = 0; }
 }
-K2_HOT void reg_write(std::uint8_t reg, std::uint8_t value, bool ok) {
+void reg_write(std::uint8_t reg, std::uint8_t value, bool ok) {
     rec(Type::Reg, {std::uint8_t(ok ? reg : reg | 0x80), value});
 }
-K2_HOT void status0(std::uint8_t v) { rec(Type::Status0, {v}); }
-K2_HOT void irq(std::uint8_t a, std::uint8_t b, std::uint8_t i) {
+void status0(std::uint8_t v) { rec(Type::Status0, {v}); }
+void irq(std::uint8_t a, std::uint8_t b, std::uint8_t i) {
     if (a | b | i) rec(Type::Irq, {a, b, i});
 }
 void link(bool inline_mode, bool auto_sink) {
@@ -215,7 +215,7 @@ void sink(std::uint8_t state, std::uint8_t result, bool held, bool epr, std::uin
     }
     g_st.last_pos = pos;
 }
-K2_HOT void vbus_sample(std::int32_t mv, std::int32_t ma) {
+void vbus_sample(std::int32_t mv, std::int32_t ma) {
     const std::uint32_t now = systick::millis();
     g_caps.tick(now);
     // a deliberate voltage change is not a dip: the Contract capture covers it
@@ -227,13 +227,13 @@ K2_HOT void vbus_sample(std::int32_t mv, std::int32_t ma) {
     if (!g_st.gate.due(now, mv, ma)) return;
     rec(Type::Vbus, {lo(unsigned(mv)), hi(unsigned(mv)), lo(unsigned(ma)), hi(unsigned(ma))});
 }
-K2_HOT void service_called() {
+void service_called() {
     g_st.have_stamp = false;   // a stamp the last call did not spend (a frame that failed to read) is stale
     g_st.have_prev = g_st.entry_us != 0;
     g_st.prev_entry_us = g_st.entry_us;
     g_st.entry_us = systick::micros() | 1;   // never 0: 0 means "no call yet"
 }
-K2_HOT void poll_gap() {
+void poll_gap() {
     const std::uint32_t now = systick::micros();
     const std::uint32_t gap = g_st.have_prev ? now - g_st.prev_entry_us : 0;
     rec(Type::Poll, {lo(gap), lo(gap >> 8), lo(gap >> 16), lo(gap >> 24)});

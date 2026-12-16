@@ -24,7 +24,7 @@ struct BlendCacheEntry {
 BlendCacheEntry g_blend_cache[kBlendCacheSize];
 uint8_t g_blend_next = 0;
 
-K2_HOT const uint16_t (&cached_blend_lut(uint16_t fg, uint16_t bg))[16] {
+const uint16_t (&cached_blend_lut(uint16_t fg, uint16_t bg))[16] {
     for (int i = 0; i < kBlendCacheSize; i++) {
         if (g_blend_cache[i].valid && g_blend_cache[i].fg == fg && g_blend_cache[i].bg == bg) {
             return g_blend_cache[i].lut;
@@ -39,19 +39,19 @@ K2_HOT const uint16_t (&cached_blend_lut(uint16_t fg, uint16_t bg))[16] {
     return e.lut;
 }
 
-K2_HOT void emit_lcd_row(const uint16_t *row, int n, void *) {
+void emit_lcd_row(const uint16_t *row, int n, void *) {
     lcd::stream_pixels({row, static_cast<std::size_t>(n)});
 }
 
 // Columns [c0, c0 + n) of each rendered row: the damage box of one field cell.
 struct Slice { int c0, n; };
-K2_HOT void emit_lcd_slice(const uint16_t *row, int, void *ctx) {
+void emit_lcd_slice(const uint16_t *row, int, void *ctx) {
     const Slice &sl = *static_cast<const Slice *>(ctx);
     lcd::stream_pixels({row + sl.c0, static_cast<std::size_t>(sl.n)});
 }
 }  // namespace
 
-K2_HOT void gfx_fill(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) {
+void gfx_fill(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) {
     if (x < 0) { w = static_cast<int16_t>(w + x); x = 0; }
     if (y < 0) { h = static_cast<int16_t>(h + y); y = 0; }
     if (x + w > s.w) w = static_cast<int16_t>(s.w - x);
@@ -61,7 +61,7 @@ K2_HOT void gfx_fill(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t 
                      static_cast<uint16_t>(w), static_cast<uint16_t>(h), color);
 }
 
-K2_HOT bool gfx_clip_rect(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h,
+bool gfx_clip_rect(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h,
                           uint16_t &px0, uint16_t &py0, uint16_t &ph, int &r0) {
     if (w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > s.w || y + h > s.h) return false;
     const uint16_t base_y = static_cast<uint16_t>(s.y + y);
@@ -73,7 +73,7 @@ K2_HOT bool gfx_clip_rect(const Surface &s, int16_t x, int16_t y, int16_t w, int
     return true;
 }
 
-K2_HOT void gfx_stream_col(const Surface &s, int16_t x, int16_t y, int16_t h, const uint16_t *px) {
+void gfx_stream_col(const Surface &s, int16_t x, int16_t y, int16_t h, const uint16_t *px) {
     uint16_t px0 = 0, py0 = 0, ph = 0;
     int r0 = 0;
     if (!gfx_clip_rect(s, x, y, 1, h, px0, py0, ph, r0)) return;
@@ -82,7 +82,7 @@ K2_HOT void gfx_stream_col(const Surface &s, int16_t x, int16_t y, int16_t h, co
     lcd::stream_end();
 }
 
-K2_HOT Rect gfx_native_rect(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h) {
+Rect gfx_native_rect(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h) {
     if (x < 0 || y < 0) return {0, 0, 0, 0};
     if (x + w > s.w) w = static_cast<int16_t>(s.w - x);
     if (y + h > s.h) h = static_cast<int16_t>(s.h - y);
@@ -91,19 +91,19 @@ K2_HOT Rect gfx_native_rect(const Surface &s, int16_t x, int16_t y, int16_t w, i
         {static_cast<int16_t>(s.x + x), static_cast<int16_t>(s.y + y), w, h});
 }
 
-K2_HOT void gfx_fill_panel(const Rect &r, uint16_t color) {
+void gfx_fill_panel(const Rect &r, uint16_t color) {
     if (r.w <= 0 || r.h <= 0) return;
     ContentViewport::Pause unscaled;   // the box is already in panel pixels: draw it directly
     lcd::fill_rect(static_cast<uint16_t>(r.x), static_cast<uint16_t>(r.y),
                    static_cast<uint16_t>(r.w), static_cast<uint16_t>(r.h), color);
 }
 
-K2_HOT void gfx_text(const Surface &s, const Font &f, int16_t x, int16_t y, const char *text,
+void gfx_text(const Surface &s, const Font &f, int16_t x, int16_t y, const char *text,
               uint16_t fg, uint16_t bg, int16_t cell_offset K2_TRUNC_DEF) {
     gfx_text(s, f, x, y, strpack::sv_of(text), fg, bg, cell_offset K2_TRUNC_ARG);
 }
 
-K2_HOT void gfx_text(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view text,
+void gfx_text(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view text,
               uint16_t fg, uint16_t bg, int16_t cell_offset K2_TRUNC_DEF) {
     if (x < 0 || y < 0 || x >= s.w || y >= s.h || text.empty()) return;
     char dec[80];
@@ -146,7 +146,7 @@ K2_HOT void gfx_text(const Surface &s, const Font &f, int16_t x, int16_t y, std:
     K2_TEXT_DRAWN(f, text, s.x + x, s.y + y, native.x, native.y, px, rows, -1);
 }
 
-K2_HOT void gfx_text_rot(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view text,
+void gfx_text_rot(const Surface &s, const Font &f, int16_t x, int16_t y, std::string_view text,
                   uint16_t fg, uint16_t bg, TextDir dir K2_TRUNC_DEF) {
     if (text.empty()) return;
     char dec[80];
@@ -180,7 +180,7 @@ K2_HOT void gfx_text_rot(const Surface &s, const Font &f, int16_t x, int16_t y, 
 namespace {
 // One changed cell of a field: only its glyph_change_box (text.hpp) is rendered and sent, at the panel place gfx_text gives the
 // cell (the cell offset keeps the advance native in every rotation).
-K2_HOT void paint_cell_damage(const Surface &s, const Font &f, int16_t x, int16_t y, int cell, char was, char now,
+void paint_cell_damage(const Surface &s, const Font &f, int16_t x, int16_t y, int cell, char was, char now,
                               uint16_t fg, uint16_t bg) {
     CellBox b{};
     if (!glyph_change_box(f, static_cast<unsigned char>(was), static_cast<unsigned char>(now), b)) return;   // two inkless keys
@@ -204,13 +204,13 @@ K2_HOT void paint_cell_damage(const Surface &s, const Font &f, int16_t x, int16_
 
 // One diff key per cell: ASCII as is, a wider glyph folded into 0x80..0xFF (the fonts' few, the arrows and the degree sign,
 // fold apart).
-K2_HOT char cell_key(uint32_t cp) { return static_cast<char>(cp < 0x80 ? cp : 0x80 | ((cp ^ (cp >> 7)) & 0x7F)); }
+char cell_key(uint32_t cp) { return static_cast<char>(cp < 0x80 ? cp : 0x80 | ((cp ^ (cp >> 7)) & 0x7F)); }
 constexpr char kBlanks[FieldBase::kMaxChars + 1] = "                                ";   // k2-plain: char array
 static_assert(sizeof kBlanks == FieldBase::kMaxChars + 1);
 }  // namespace
 
 // Cells, not bytes: a two-byte glyph (the degree sign) takes one cell, so right-aligned text still ends on the last one.
-K2_HOT void field_draw_buf(const Surface &s, const Font &f, int16_t x, int16_t y, uint8_t chars, Align a,
+void field_draw_buf(const Surface &s, const Font &f, int16_t x, int16_t y, uint8_t chars, Align a,
                            uint16_t fg, uint16_t bg, bool &valid, char *cur,
                            std::string_view text K2_TRUNC_DEF) {
     K2_EXPECT_PLAIN(text);   // a Field diffs raw bytes: callers decode first
@@ -259,7 +259,7 @@ K2_HOT void field_draw_buf(const Surface &s, const Font &f, int16_t x, int16_t y
         return;
     }
     // a wider glyph: the keys are not the bytes, so the blanks and the text's own bytes each go to their cells
-    auto blanks = [&](int c0, int c1) K2_HOT {
+    auto blanks = [&](int c0, int c1) {
         if (c0 <= c1)
             gfx_text(s, f, x, y, std::string_view(kBlanks, static_cast<size_t>(c1 - c0 + 1)), fg, bg,
                      static_cast<int16_t>(c0 * f.adv) K2_TRUNC_ARG);
@@ -286,17 +286,17 @@ K2_HOT void field_draw_buf(const Surface &s, const Font &f, int16_t x, int16_t y
     valid_ = false;
 }
 
-K2_HOT void FieldBase::set_colors(uint16_t fg, uint16_t bg) {
+void FieldBase::set_colors(uint16_t fg, uint16_t bg) {
     if (fg != fg_ || bg != bg_) valid_ = false;
     fg_ = fg;
     bg_ = bg;
 }
 
-K2_HOT void FieldBase::draw_buf(char *cur, std::string_view text K2_TRUNC_DEF) {
+void FieldBase::draw_buf(char *cur, std::string_view text K2_TRUNC_DEF) {
     field_draw_buf(surf_, *font_, x_, y_, chars_, align_, fg_, bg_, valid_, cur, text K2_TRUNC_ARG);
 }
 
-K2_HOT void FieldBase::draw(std::string_view text K2_TRUNC_DEF) {
+void FieldBase::draw(std::string_view text K2_TRUNC_DEF) {
     field_draw_buf(surf_, *font_, x_, y_, chars_, align_, fg_, bg_, valid_, cur_data(), text K2_TRUNC_ARG);
 }
 
