@@ -942,6 +942,12 @@ bool PdSpecPage::on_results(Event e) {
                 }
             }
         }
+        // The PPS timeout's finding: the source withdrew its PPS until the re-attach (the timeout itself passed or failed on its own).
+        if (check_id == static_cast<int>(sc::Check::PpsKeepAlive) && cell.measured() && (cell.b & sc::kKaPpsWithdrawn)) {
+            s.clear();
+            s.put(K2_P("PPS withdrawn until re-attach"));
+            tone = FooterTone::Caution;
+        }
         ctx_.toast.show(tone, s.view(), ctx_.now, kToastDefaultMs, true);
         return true;
     }

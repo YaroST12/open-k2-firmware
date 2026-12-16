@@ -590,6 +590,9 @@ test("pdspec: formatting of a check's value, limit and origin", () => {
   assert.equal(P.pdSpecAt({ key: "avs_band", a: 0x17, b: 180 }, k("avs_band")), "APDO 7 500 mV up to 18.0 V");
   assert.equal(P.pdSpecAt({ key: "accept_time", a: 0x97, b: 180 }, 0, 2, [{ pos: 7, kind: "avs" }]), "APDO 7 500 mV down to 18.0 V");
   assert.equal(P.pdSpecAt({ key: "pps_settle", a: 2, b: 5 }, k("pps_settle"), 1), "APDO 2, point 5");
+  // the PPS timeout's finding (pdspec::kKaPpsWithdrawn in b): the source withdrew its PPS until a re-attach
+  assert.equal(P.pdSpecAt({ key: "pps_keepalive", a: 6, b: 1 }, k("pps_keepalive")), "PDO 6, PPS withdrawn after timeout until re-attach");
+  assert.equal(P.pdSpecAt({ key: "pps_keepalive", a: 6, b: 0 }, k("pps_keepalive")), "PDO 6");
   assert.equal(P.pdSpecAt({ key: "hr_safe0v", a: 0, b: 0 }, k("hr_safe0v")), "the source");
   assert.equal(P.pdSpecAt({ key: "pdo_order", a: 0, b: 0x32 }, k("pdo_order")), "the source, rev 3.2");   // a pass names the revision too
   assert.equal(P.pdSpecAt({ key: "pps_keepalive", a: 6, b: 0 }, k("pps_keepalive")), "PDO 6");

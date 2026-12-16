@@ -895,6 +895,9 @@ struct BlobHead {
 // fails caps_check (fault / pos name the first bad PDO), NeverSettled = no quiet second inside kCapsSettleMaxMs; the list words are
 // PDOs 1..7 (0 = empty), or for an EPR list (epr) its PDOs 8..11. The blob carries it as a trailer (header byte 23 = 1): 68 bytes after
 // the pass records, only for this stop, so every other blob and the card / QR record stay as they were.
+// The PPS timeout's finding (its Agg b bit): the list after the timeout's Hard Reset lacked the run's PPS APDOs and a re-attach brought
+// them back (Baseus Blade H1 bank, 2026-12-16); the run went on.
+inline constexpr std::uint8_t kKaPpsWithdrawn = 1;
 enum class ChgWhy : std::uint8_t { None, Corrupt, Voltage, Less, Added, Removed, NeverSettled };
 constexpr const char* chg_name(ChgWhy w) {
     switch (w) {

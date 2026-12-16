@@ -2223,7 +2223,8 @@ def decode_charger_test(p):
         detail_reason = "none"
         if flags & 0x20:
             # a deep-sweep row (PD or SCP): the detail byte is the recorded point count, not a code (remote_proto.hpp)
-            detail_reason = f"deep sweep ({detail} points)"
+            # QC3 / UFCS sweeps record no cells (their count is not on the wire): no "(0 points)" for them
+            detail_reason = "deep sweep" if group != 0 and not detail else f"deep sweep ({detail} points)"
         elif why == TEST_REASONS.index("transition check") and group == 0:   # the detail is the flag bits, not a code
             detail_reason = step_label.prog_check_text(detail) or "none"
         elif detail in EPR_DETAILS and group == 0:
@@ -5493,6 +5494,8 @@ def render_pdspec(r):
             out += "\nNOTE: only the summary was saved: run a charger test of this charger first to keep the full run"
         elif s.get("save") == "same":
             out += f"\nSame outcome as the card's saved run (seen {s['seen']} times): nothing new written"
+        elif s.get("save") == "none" and s["state"] == "finished" and s["stop"] != "done":
+            out += f"\nNOTE: not saved: only a finished run is saved, this one stopped ({s['stop']}); read it now with pd-spec result"
         return out
     import pdspec_blob
     out = pdspec_blob.render_text(r["pdspec_result"])

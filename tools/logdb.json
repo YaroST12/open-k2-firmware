@@ -1057,6 +1057,7 @@
   "1060": "[FUSB302] SOP' TX FIFO write NAK: flushed, retry %s\n",
   "1061": "[FUSB302] SOP' TX FIFO write NAK: %u tries, %u us of back-off, %s\n",
   "1062": "[QC3] floor %d mV: down pulses no longer move VBUS (asked %d mV)\n",
-  "1063": "[CT] then PD Spec: the list adds APDOs only (%uW now, %uW on the card), run goes on\n"
+  "1063": "[CT] then PD Spec: the list adds APDOs only (%uW now, %uW on the card), run goes on\n",
+  "1064": "[PDSPEC] not saved: only a finished run is saved, this one stopped (%s)\n"
  }
 }

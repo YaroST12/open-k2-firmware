@@ -561,6 +561,7 @@ private:
     static std::int32_t pps_status_faults(const Snapshot& s, std::int32_t target_mv);
     std::uint32_t request_origin(const Snapshot& s) const;
     void reattach_judge(std::uint32_t now);
+    bool pps_withdrawn(const pd::SourceCaps& c) const;
     CapsRules caps_rules_now();
     bool epr_heard() const;   // an EPR list heard whole: the claim is R3.1 at least (claim_rev)
     void judge_order();   // the PDO order and the caps power rules, on the revision known by now
@@ -719,6 +720,7 @@ private:
     ResetTrack track_{};
     std::uint32_t ka_t0_ = 0, ka_extra_ = 0, rd_back_ = 0, off_at_ = 0, dark_since_ = 0;
     bool rd_off_ = false, silenced_ = false, asked_ = false, left_ready_ = false;
+    bool relist_ = false;               // the PPS timeout's re-attach (pps_withdrawn): a detach gap that judges nothing, once a run
     std::uint32_t hr0_ = 0, caps0_ = 0, src_resets_ = 0;
     std::uint8_t load_polls_ = 0;
     // Results.

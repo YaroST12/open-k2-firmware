@@ -420,6 +420,7 @@ void PdSpecSession::on_finish(sc::Stop why) {
               stage::name(static_cast<stage::Id>(t.stall_stage)), unsigned(t.suspect));
     if (id_.vid == 0) note_identity(false);
     save_ = why == sc::Stop::Done ? Save::Pending : Save::None;
+    if (why != sc::Stop::Done) K2LOG("[PDSPEC] not saved: only a finished run is saved, this one stopped (%s)\n", sc::stop_name(why));
     card_in_ = false;
     run_full_ = false;
     save_t_ = 0;   // the give-up clock starts at the first save try, on the poll's clock

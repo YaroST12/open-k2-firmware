@@ -370,6 +370,10 @@ class Decode(unittest.TestCase):
         self.assertEqual((o["verdict"], o["worst"], o["hi"], o["penalty"]), ("unverified", 1, 1, 0))
         self.assertEqual(pb.fmt_at(k.index("pdo_order"), o), "PDO 7, rev 3.1")
         self.assertEqual(pb.fmt_at(k.index("pdo_order"), {"key": "pdo_order", "a": 0, "b": 0}), "the source")
+        # the PPS timeout's finding (pdspec::kKaPpsWithdrawn in b): the source withdrew its PPS until a re-attach
+        self.assertEqual(pb.fmt_at(k.index("pps_keepalive"), {"key": "pps_keepalive", "a": 6, "b": 1}),
+                         "PDO 6, PPS withdrawn after timeout until re-attach")
+        self.assertEqual(pb.fmt_at(k.index("pps_keepalive"), {"key": "pps_keepalive", "a": 6, "b": 0}), "PDO 6")
         self.assertEqual(pb.fmt_at(k.index("pdo_order"), {"key": "pdo_order", "a": 0, "b": 0x32}), "the source, rev 3.2")   # a pass names the revision too
         self.assertEqual(pb.fmt_limit(o), "later rules: note")
         c = self.check("pdp_avs")   # an R3.2 caps power rule from an R3.1 source: a note naming the PDO and the current it wants
@@ -741,6 +745,12 @@ class Reboot(unittest.TestCase):
         st = kr.decode_pdspec_status(bytes(p))
         self.assertEqual((st["save"], st["seen"]), ("same", 5))
         self.assertIn("seen 5 times", kr.render_pdspec({"pdspec": st}))
+        # a run that stopped saves nothing: the status says why (Blade H1 bank, 2026-12-16: "source list changed", save none)
+        p[0], p[1], p[17], p[18] = kr.PSC_STATES.index("finished"), kr.PSC_STOPS.index("source list changed"), 0, 0
+        st = kr.decode_pdspec_status(bytes(p))
+        self.assertIn("NOTE: not saved: only a finished run is saved, this one stopped (source list changed)", kr.render_pdspec({"pdspec": st}))
+        p[1] = kr.PSC_STOPS.index("done")
+        self.assertNotIn("not saved", kr.render_pdspec({"pdspec": kr.decode_pdspec_status(bytes(p))}))
 
     def test_status_save_failed_and_saved_run_read(self):
         p = bytearray(17)

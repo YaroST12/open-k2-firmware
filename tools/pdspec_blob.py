@@ -1273,6 +1273,8 @@ def fmt_at(k, c, version=2, passes=None):
         kind = "pps" if c["key"].startswith("pps_") else "avs"
         at = f"APDO {c['a'] & 15} {step_text(kind, (c['a'] >> 4) & 3)} pass"
         return at + (": " + range_text(c) if c["key"] in RANGE_KEYS and c.get("worst") is not None else "")
+    if c["key"] == "pps_keepalive" and c["b"] & 1:   # pdspec::kKaPpsWithdrawn: the list came back without its PPS until a re-attach
+        return (f"PDO {c['a']}" if c["a"] else "the source") + ", PPS withdrawn after timeout until re-attach"
     walk = fam in "TF"   # the fixed transitions' checks
     shared_prog = version >= 2 and walk and c["b"] >= 16
     if walk and not shared_prog:

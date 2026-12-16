@@ -339,7 +339,7 @@ var K2Proto = (function () {
       var row = { index: index, group: TEST_GROUPS[group], protocol: protocol, pos: pos,
                   target_mv: target, request_ma: request,
                   measured_mv: measured, result: TEST_RESULTS[verdict], reason: TEST_REASONS[why],
-                  detail: detail, detail_reason: flags & 32 ? "deep sweep (" + detail + " points)" :   // a PD or SCP sweep row
+                  detail: detail, detail_reason: flags & 32 ? (group !== 0 && !detail ? "deep sweep" : "deep sweep (" + detail + " points)") :   // a PD or SCP sweep row; QC3 / UFCS keep no point count
                     group === 0 && why === TEST_REASONS.indexOf("transition check") ? (progCheckText(detail) || "none") :
                     group === 0 && EPR_DETAILS[detail] ? EPR_DETAILS[detail] :
                     group === 0 && detail === 161 ? "deep sweep" :   // older firmware: kDetailSweep marker, no flag bit
@@ -3344,6 +3344,8 @@ var K2Proto = (function () {
       var at = "APDO " + (c.a & 15) + " " + pdSpecStepText(/^pps_/.test(c.key) ? "pps" : "avs", (c.a >> 4) & 3) + " pass";
       return at + (PDSPEC_RANGE_KEYS[c.key] && c.worst !== null && c.worst !== undefined ? ": " + pdSpecRangeText(c) : "");
     }
+    if (c.key === "pps_keepalive" && (c.b & 1))   // pdspec::kKaPpsWithdrawn: the list came back without its PPS until a re-attach
+      return (c.a ? "PDO " + c.a : "the source") + ", PPS withdrawn after timeout until re-attach";
     var walk = fam === "T" || fam === "F", sharedProg = version >= 2 && walk && c.b >= 16;   // the fixed transitions' checks
     if (walk && !sharedProg) return "PDO " + c.a + " to " + c.b;
     var prog = sharedProg || "PAEX".indexOf(fam || "-") >= 0;   // the programmable walk's checks
