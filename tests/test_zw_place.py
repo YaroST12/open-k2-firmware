@@ -195,7 +195,7 @@ class Match(unittest.TestCase):
 
 
 class Pin(unittest.TestCase):
-    """The deadline checks' cold closure: calls and literal words, through code only, biased table bases included."""
+    """The deadline checks' cold closure: calls and literal words, through code only; a word counts only at a symbol's exact address."""
     MAP = """
 .text           0x08004404    0x50000
  .text._ZN2k22pd4fastEv
@@ -231,7 +231,7 @@ class Pin(unittest.TestCase):
         " 8005000:\tf000 f800 \tb.w\t8040300 <_ZN2k22pd4coldEv>",
         "",
         "08040300 <_ZN2k22pd4coldEv>:",
-        " 804030c:\t080403fc \t.word\t0x080403fc",          # tab - 4: a biased base
+        " 804030c:\t08040400 \t.word\t0x08040400",          # the table's address
         "",
         "08040410 <_ZN2k24junkE>:",
         " 8040410:\tf000 f800 \tbl\t8040500 <_ZN2k25otherEv>",   # a table read as code: never followed
@@ -240,15 +240,30 @@ class Pin(unittest.TestCase):
         " 8040600:\tf000 f800 \tbl\t8040700 <_ZN2k23powEv>",
     ])
 
-    def closure(self, checks):
-        funcs, _ = z.parse_nm(self.NM)
+    def closure(self, checks, nm=None, dis=None):
+        funcs, _ = z.parse_nm(nm or self.NM)
         secs = sorted(z.parse_map(self.MAP), key=lambda s: (s[1], s[0]))
         at = {}
         for a, _, n in funcs:
             at.setdefault(a, n)
             at.setdefault(a & ~1, n)
-        refs = z.code_refs(self.DIS, at, z.near_of(funcs))
+        refs = z.code_refs(dis or self.DIS, at, z.inside_of(funcs))
         return [secs[i][0] for i in z.pin_closure(refs, secs, funcs, checks)]
+
+    def test_a_pointer_into_a_table_pins_the_table(self):
+        self.assertIn(".rodata._ZN2k23tabE", self.closure({"pd_codec"}, dis=self.DIS.replace("0x08040400", "0x08040408")))
+
+    def test_a_word_outside_every_symbol_pins_nothing(self):
+        # a biased base (tab - 4) or a loop's end pointer (tab + 8): never a guess at the neighbour, so the block cannot
+        # differ with whatever the last link put next to the table
+        for word in ("0x080403fc", "0x08040408"):
+            dis = self.DIS.replace("0x08040400", word)
+            near = self.NM.replace("08040400 00000010 t _ZN2k23tabE", "08040400 00000008 t _ZN2k23tabE")
+            moved = near.replace("08040410 00000010 t _ZN2k24junkE", "08040430 00000010 t _ZN2k24junkE")
+            a = self.closure({"pd_codec"}, near, dis)
+            self.assertEqual(a, self.closure({"pd_codec"}, moved, dis))
+            self.assertNotIn(".rodata._ZN2k24junkE", a)
+            self.assertNotIn(".rodata._ZN2k23tabE", a)
 
     def test_deadline_closure_sorted_by_section(self):
         self.assertEqual(self.closure({"pd_codec"}), [".rodata._ZN2k23tabE", ".text._ZN2k22pd4coldEv", ".text._ZN2k22pd4fastEv",

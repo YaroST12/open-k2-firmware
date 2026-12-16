@@ -393,7 +393,7 @@ def check_selftest_pins(disasm, st_nm, map_text, checks):
     for a, _, n in funcs:
         at.setdefault(a, n)
         at.setdefault(a & ~1, n)
-    refs = zw_place.code_refs(disasm, at, zw_place.near_of(funcs))
+    refs = zw_place.code_refs(disasm, at, zw_place.inside_of(funcs))
     cold = [i for i in zw_place.pin_closure(refs, sections, funcs, checks) if sections[i][1] >= FAST_FLASH_END]
     lo, hi = syms.get("__st_pin_start"), syms.get("__st_pin_end")
     if lo is None or hi is None:

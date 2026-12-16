@@ -213,11 +213,13 @@ PIN_EACH = 32   # each pinned section starts on its own boundary: one that grows
 CHECK_FN = re.compile(r"_ZN2k28selftest12_GLOBAL__N_1\d+check_(\w+)ERNS1_3OutE")
 
 
-def code_refs(disasm, at, near=None):
+def code_refs(disasm, at, inside=None):
     """{function: set of names}: from "objdump -d", the targets of bl / blx / b.w / b and the literal-pool words that start a
     symbol (an opaque() call or a table leaves only the word; Thumb code addresses carry bit 0). `at` maps addresses (each
-    function's with and without bit 0) to names; `near` (optional) names the symbols around any other word (a table
-    addressed from a biased base: vendor_find loads kPool - 7)."""
+    function's with and without bit 0) to names; `inside` (optional) names the symbol an address lies inside, for a pointer into a
+    table (kRows + 8). Never the symbol after an address: a guess at the neighbour (a table's biased base, a loop's end
+    pointer) named whatever the last link put there, so two links of one tree pinned different blocks (1073 vs 1075, pd_sink
+    57311 vs 57885 cycles on the K2)."""
     refs, cur = {}, None
     head = re.compile(r"^([0-9a-f]{8}) <(.+)>:$")
     for line in disasm.splitlines():
@@ -234,25 +236,20 @@ def code_refs(disasm, at, near=None):
             n = at.get(int(w, 16)) or at.get(int(w, 16) & ~1)
             if n:
                 cur.add(n)
-            elif near:
-                cur.update(near(int(w, 16)))
+            elif inside and (h := inside(int(w, 16))):
+                cur.add(h)
     return refs
 
 
-def near_of(funcs, reach=64):
-    """near() for code_refs: the symbol holding an address and the next one when it starts within `reach` bytes."""
-    syms = sorted((a, s, n) for a, s, n in funcs)
+def inside_of(funcs):
+    """inside() for code_refs: the sized symbol whose extent holds an address (None when no symbol does)."""
+    syms = sorted((a, s, n) for a, s, n in funcs if s)
     starts = [a for a, _, _ in syms]
 
-    def near(v):
+    def inside(v):
         i = bisect.bisect_right(starts, v) - 1
-        out = []
-        if i >= 0 and syms[i][0] <= v < syms[i][0] + syms[i][1]:
-            out.append(syms[i][2])
-        if i + 1 < len(syms) and syms[i + 1][0] - v <= reach:
-            out.append(syms[i + 1][2])
-        return out
-    return near
+        return syms[i][2] if i >= 0 and v < syms[i][0] + syms[i][1] else None
+    return inside
 
 
 def pin_closure(refs, sections, funcs, checks):
@@ -417,7 +414,7 @@ def main(argv=None):
             for addr, _, name in funcs:
                 at.setdefault(addr, name)
                 at.setdefault(addr & ~1, name)
-            pinned = pin_closure(code_refs(pathlib.Path(a.dis).read_text(), at, near_of(funcs)), sections, funcs, checks)
+            pinned = pin_closure(code_refs(pathlib.Path(a.dis).read_text(), at, inside_of(funcs)), sections, funcs, checks)
         fill, n, lost, (placed, left), (bodies, cold), (npin, pin_b) = match_fill(
             pathlib.Path(a.match).read_text(), sections, funcs, pins, ranked, text_start, edges, syms, pinned, checks)
         pathlib.Path(a.fill).write_text(fragment("the shipping image's window fill (--match), then the list", sections, fill))
