@@ -38,7 +38,8 @@ struct ModuleState {
 #if K2_TWIN
     // The device twin matched to the shown session's sink identity, looked up once per (session, identity).
     TwinHint hint{};
-    twin::Twin twin{};
+    char hint_name[twin::kNameMax + 1]{};              // what hint.name / hint.pdos point at: only these fields of the twin are kept
+    std::uint32_t hint_pdos[twin::kMaxSinkPdos]{};
 #endif
     alignas(Analyzer) std::uint8_t an_raw[sizeof(Analyzer)]{};
     alignas(Report) std::uint8_t report_raw[sizeof(Report)]{};
@@ -70,6 +71,29 @@ void drain_ring() {
 std::uint16_t clamp16(std::int32_t v) { return std::uint16_t(std::clamp<std::int32_t>(v, 0, 0xFFFF)); }
 std::int16_t clamp_s16(std::int32_t v) { return std::int16_t(std::clamp<std::int32_t>(v, -32768, 32767)); }
 
+#if K2_TWIN
+// The full Twin record lives only in this frame; the hint keeps the name, the PDOs and the identity.
+[[gnu::noinline]] bool find_twin(std::uint16_t vid, std::uint16_t pid) {
+    std::array<std::uint8_t, twin::kCapacity> seqs{};
+    const unsigned n = storage::twin_list(seqs);
+    twin::Twin t{};
+    for (unsigned i = 0; i < n; i++) {
+        if (!storage::twin_get(seqs[i], t)) continue;
+        if (t.vid != vid || t.pid != pid || t.num_pdos == 0) continue;
+        std::copy(t.name.begin(), t.name.end(), g_st.hint_name);
+        std::copy_n(t.pdos.begin(), t.num_pdos, g_st.hint_pdos);
+        g_st.hint = TwinHint{};
+        g_st.hint.name = g_st.hint_name;
+        g_st.hint.pdos = std::span<const std::uint32_t>(g_st.hint_pdos, t.num_pdos);
+        g_st.hint.host = (t.id_hi >> 8 & 1) != 0;   // ID Header bit 31: USB communications host
+        g_st.hint.vid = t.vid;
+        g_st.hint.pid = t.pid;
+        return true;
+    }
+    return false;
+}
+#endif
+
 const TwinHint* match_twin(const Session& s) {
 #if !K2_TWIN
     (void)s;
@@ -84,19 +108,7 @@ const TwinHint* match_twin(const Session& s) {
     g_st.twin_vid = s.snk_vid;
     g_st.twin_pid = s.snk_pid;
     g_st.hint_ok = false;
-    std::array<std::uint8_t, twin::kCapacity> seqs{};
-    const unsigned n = storage::twin_list(seqs);
-    for (unsigned i = 0; i < n && !g_st.hint_ok; i++) {
-        if (!storage::twin_get(seqs[i], g_st.twin)) continue;
-        if (g_st.twin.vid != s.snk_vid || g_st.twin.pid != s.snk_pid || g_st.twin.num_pdos == 0) continue;
-        g_st.hint = TwinHint{};
-        g_st.hint.name = g_st.twin.name.data();
-        g_st.hint.pdos = std::span<const std::uint32_t>(g_st.twin.pdos.data(), g_st.twin.num_pdos);
-        g_st.hint.host = (g_st.twin.id_hi >> 8 & 1) != 0;   // ID Header bit 31: USB communications host
-        g_st.hint.vid = g_st.twin.vid;
-        g_st.hint.pid = g_st.twin.pid;
-        g_st.hint_ok = true;
-    }
+    g_st.hint_ok = find_twin(s.snk_vid, s.snk_pid);
     return g_st.hint_ok ? &g_st.hint : nullptr;
 #endif
 }
