@@ -27,6 +27,8 @@ P 0.0 96 _ZN2k22pd6Engine9apply_rdoEmj
 P 0.0 2092 _ZN2k22pd6Engine10on_messageENS0_3SopEtSt4spanIKhLj4294967295EEh
 P 2.0 96 _ZN2k27fusb3026detail5rd_iaERh
 P 0.0 80 _ZN2k27fusb3026detail10clear_irqsEv
+P 0.0 48 _ZN2k27pdtrace3irqEhhh
+P 0.0 22 _ZN2k27pdtrace12_GLOBAL__N_13recENS0_4TypeESt16initializer_listIhE
 P 0.0 136 _ZN2k27fusb3026detail2wrENS_2pd3phy3RegEh
 P 0.0 52 _ZN2k27fusb3026detail8flush_rxEv
 P 11.0 48 _ZN2k27fusb3026detail2rdENS_2pd3phy3RegERh
@@ -37,6 +39,7 @@ P 20.0 576 _ZN2k27fusb3026detail7rx_takeERSt5arrayIhLj3EERS2_IhLj36EE
 P 0.0 1120 _ZN2k27fusb30212_GLOBAL__N_18transmitERKNS_2pd5TxMsgE
 P 0.0 204 _ZN2k22pd4Sink13do_hard_resetENS0_10SinkResultENS0_9SinkStateEb
 P 0.0 224 _ZN2k22pd4Sink12after_ps_rdyEm
+P 0.0 416 _ZN2k22pd4Sink22proceed_after_epr_capsEmb
 P 0.0 4348 _ZN2k27fusb30212_GLOBAL__N_112handle_frameENS_2pd3SopEtSt4spanIKhLj4294967295EEb
 P 167.0 1100 _ZN2k22pd4Sink4tickEm
 P 768.0 6368 _ZN2k27fusb3027serviceEv
