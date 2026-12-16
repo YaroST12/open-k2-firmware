@@ -1514,10 +1514,10 @@ K2_ST_COLD("fc_proto") bool check_fc_proto(Out& o) {
     return ok;
 }
 
-// Data-read canary: the same 256 B table read byte by byte (the way a glyph decode reads a font bitmap) from the zero-wait
-// window (K2_HOT_DATA) and from the far end of flash, 16 passes (4096 reads, as the 1 KB table had in 4). Identical sums; the cycle
+// Data-read canary: the same 128 B table read byte by byte (the way a glyph decode reads a font bitmap) from the zero-wait
+// window (K2_HOT_DATA) and from the far end of flash, 32 passes (4096 reads, as the 1 KB table had in 4). Identical sums; the cycle
 // ratio is what a data read from slow flash costs, the question for font tables and other K2_HOT_DATA candidates.
-constexpr std::size_t kRdBytes = 256, kRdPasses = 16;
+constexpr std::size_t kRdBytes = 128, kRdPasses = 32;   // 128 B: the hot copy takes window room the check bodies could use
 constexpr std::array<std::uint8_t, kRdBytes> make_rd_table() {
     std::array<std::uint8_t, kRdBytes> t{};
     std::uint32_t x = 0x9E3779B9u;
@@ -1691,8 +1691,8 @@ bool run_math(WriteFn write, void* ctx, Summary* out) {
         {"ufcs_codec", check_ufcs_codec, 0xCDFA2E27u, false},
         {"fc_proto", check_fc_proto, 0xE9AB8120u, false},
         {"result_rows", check_result_rows, 0x05E003CDu, false},
-        {"rd_fast", check_rd_fast, 0x901113A5u, false},
-        {"rd_slow", check_rd_slow, 0x901113A5u, false},
+        {"rd_fast", check_rd_fast, 0xD589A245u, false},
+        {"rd_slow", check_rd_slow, 0xD589A245u, false},
 #if K2_SELFTEST_TUFIFO
         {"tu_fifo", check_tu_fifo, 0x100A6715u, false},   // device only: computed from the pattern, not run on the host
         {"systick", check_systick, 0u, true},              // device only: invariants (the values depend on the time)
@@ -1711,8 +1711,8 @@ bool run_math(WriteFn write, void* ctx, Summary* out) {
         {"ws_slow", check_ws_slow, 0x7B1CE946u, false},   // bank 2 (.cold_probe sits at the end of .text)
         {"ws_b1", check_ws_b1, 0x7B1CE946u, false},
         {"ws_ram", check_ws_ram, 0x7B1CE946u, false},
-        {"rd_b1", check_rd_b1, 0x901113A5u, false},
-        {"rd_ram", check_rd_ram, 0x901113A5u, false},
+        {"rd_b1", check_rd_b1, 0xD589A245u, false},
+        {"rd_ram", check_rd_ram, 0xD589A245u, false},
     };
 
 #if defined(__OPTIMIZE_SIZE__)

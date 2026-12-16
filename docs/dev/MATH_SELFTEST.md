@@ -238,7 +238,7 @@ Moved to real callers because hardware reads are allowed: `adc_poll` (`adc::poll
 | `trace_body` (device only) | `Streamer::next_body` from the oldest record of the live PD trace ring to its head | PD trace stream (class io) |
 | `fusb_read` (device only, IRQs on) | `i2c::read` of the FUSB302 DEVICE_ID (twice) and STATUS0..1 | FUSB302 bus (class io) |
 | `lcd_paint` (device only, IRQs on) | `lcd::fill_rect` over the whole panel, then `Ui::repaint` of the current page | SPI paint and DMA wait (class io) |
-| `rd_fast` / `rd_slow` | The same 256 B table read byte by byte, 16 passes, once from the hot block (`K2_HOT_DATA`) and once from `.cold_probe.data` past `0x08040000`. Sums are identical; the `cyc` ratio is what a data read from wait-state flash costs (font bitmaps and other `K2_HOT_DATA` candidates). The check fails if either table is not where it should be | Data placement canary |
+| `rd_fast` / `rd_slow` | The same 128 B table read byte by byte, 32 passes, once from the hot block (`K2_HOT_DATA`) and once from `.cold_probe.data` past `0x08040000`. Sums are identical; the `cyc` ratio is what a data read from wait-state flash costs (font bitmaps and other `K2_HOT_DATA` candidates). The check fails if either table is not where it should be | Data placement canary |
 | `ws_fast` / `ws_slow` | The same integer loop, once in the hot block and once in `.cold_probe` at the end of `.text` (above `0x08040000`; `link.ld` asserts it). Sums are identical; the `cyc` ratio is the wait-state cost. The check fails if either function is not where it should be | Placement canary |
 
 ## Known gaps

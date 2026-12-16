@@ -122,7 +122,7 @@ int main() {
         {"gfx_fill", "041E7430"},    {"mem_ops", "8B0882C5"},  {"fmt_line", "0F171019"},   {"pd_codec", "D2F661A5"},
         {"pd_sink", "94898A62"},     {"ws_fast", "7B1CE946"}, {"ws_slow", "7B1CE946"},
         {"qr_encode", "E5CB2E43"},   {"sweep_sum", "0BE6ED52"},  {"fc_classify", "9000DB2E"},
-        {"ufcs_codec", "CDFA2E27"},  {"fc_proto", "E9AB8120"}, {"result_rows", "05E003CD"}, {"rd_fast", "901113A5"},    {"rd_slow", "901113A5"},
+        {"ufcs_codec", "CDFA2E27"},  {"fc_proto", "E9AB8120"}, {"result_rows", "05E003CD"}, {"rd_fast", "D589A245"},    {"rd_slow", "D589A245"},
         {"buttons", "8DED5CE2"},
     };
     for (const Gold& g : kGold) CHECK_COND(sum_of(line_of(report, g.name)) == g.sum);
