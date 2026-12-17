@@ -404,9 +404,9 @@ def test_a_qc3_floor_is_a_caution_with_the_swept_range():
     assert "sweep 5-12V ⚠ floor 5.0V (QC3 allows 3.6V)" in text, text
     assert "1 caution" in text
     # Reason::ScpFloor (user 2026-12-17): the SCP sweep's first point taken read 4.0 V over a listed 3.4 V; its range word starts there
-    steps[1].update(protocol="scp", reason="floor above SCP min", raw_pdo=(20000 << 16) | 4000)
+    steps[1].update(protocol="scp", reason="floor above SCP min", raw_pdo=(20000 << 16) | 4000, target_mv=3400)   # mv = the listed min
     text = charger_summary.summarize({"run_id": 1, "state": "done", "reason": "none", "evidence": {}, "steps": steps})
-    assert "⚠ floor 4.0V, above the listed min" in text, text
+    assert "⚠ floor 4.0V, min 3.4V" in text, text
 
 
 def test_offered_current_reads_pd_rows_only():

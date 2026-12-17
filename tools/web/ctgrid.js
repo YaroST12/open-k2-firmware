@@ -221,7 +221,7 @@ var CtGrid = (function () {
     }
     if (s.reason === "output dips") return "dips";   // charger_test detail_name: the sweep's one-point dip
     if (s.reason === "floor above QC3 min") return "floor " + ((s.pdo & 0xFFFF) / 1000).toFixed(1) + "V (QC3 allows 3.6V)";   // the QC3 sweep starts at the floor
-    if (s.reason === "floor above SCP min") return "floor " + ((s.pdo & 0xFFFF) / 1000).toFixed(1) + "V, above the listed min";   // the SCP sweep starts at its first point
+    if (s.reason === "floor above SCP min") return "floor " + ((s.pdo & 0xFFFF) / 1000).toFixed(1) + "V, min " + (s.mv / 1000).toFixed(1) + "V";   // range lo = the floor, mv = the listed min
     return s.reason;
   }
   // Light-run listing: a Skip whose reason is "advertised" (PD/PPS/AVS/EPR offer listed without asking) rolls up as pass;

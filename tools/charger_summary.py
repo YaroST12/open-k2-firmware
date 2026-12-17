@@ -98,7 +98,7 @@ def _caution_words(s):
     if s["reason"] == QC_FLOOR:   # the sweep's range starts at the floor
         return f"floor {(s.get('raw_pdo', 0) & 0xFFFF) / 1000:.1f}V (QC3 allows 3.6V)"
     if s["reason"] == SCP_FLOOR:
-        return f"floor {(s.get('raw_pdo', 0) & 0xFFFF) / 1000:.1f}V, above the listed min"
+        return f"floor {(s.get('raw_pdo', 0) & 0xFFFF) / 1000:.1f}V, min {s.get('target_mv', 0) / 1000:.1f}V"   # target_mv = the listed min
     return s["detail_reason"] if s["detail_reason"] != "none" else s["reason"]
 
 

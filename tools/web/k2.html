@@ -6663,7 +6663,7 @@ var CtGrid = (function () {
     }
     if (s.reason === "output dips") return "dips";   // charger_test detail_name: the sweep's one-point dip
     if (s.reason === "floor above QC3 min") return "floor " + ((s.pdo & 0xFFFF) / 1000).toFixed(1) + "V (QC3 allows 3.6V)";   // the QC3 sweep starts at the floor
-    if (s.reason === "floor above SCP min") return "floor " + ((s.pdo & 0xFFFF) / 1000).toFixed(1) + "V, above the listed min";   // the SCP sweep starts at its first point
+    if (s.reason === "floor above SCP min") return "floor " + ((s.pdo & 0xFFFF) / 1000).toFixed(1) + "V, min " + (s.mv / 1000).toFixed(1) + "V";   // range lo = the floor, mv = the listed min
     return s.reason;
   }
   // Light-run listing: a Skip whose reason is "advertised" (PD/PPS/AVS/EPR offer listed without asking) rolls up as pass;
@@ -16452,7 +16452,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       (s.result === "pass" && (s.reason === "output folds back" || s.reason === "output dips" || s.reason === "step resolution" || s.reason === "transition check" || s.reason === "floor above QC3 min" || s.reason === "floor above SCP min") ?
         "CAUTION - " + (s.reason === "output folds back" ? "folds back" : s.reason === "output dips" ? "dips" : s.reason === "transition check" ? s.detail_reason :
                         s.reason === "floor above QC3 min" ? "floor " + (((s.raw_pdo || 0) & 0xFFFF) / 1000).toFixed(1) + "V (QC3 allows 3.6V)" :
-                        s.reason === "floor above SCP min" ? "floor " + (((s.raw_pdo || 0) & 0xFFFF) / 1000).toFixed(1) + "V, above the listed min" : s.explanation || s.reason) :
+                        s.reason === "floor above SCP min" ? "floor " + (((s.raw_pdo || 0) & 0xFFFF) / 1000).toFixed(1) + "V, min " + ((s.target_mv || 0) / 1000).toFixed(1) + "V" : s.explanation || s.reason) :
         s.result.toUpperCase()) +   // a fold, a dip, a step walk off its quantum or a transition flag: neither pass nor fail
       (s.result === "fail" || s.result === "skip" ? " - " + (s.explanation || s.reason) : "");
   }

@@ -305,11 +305,13 @@ size_t caution_text(const Step& s, std::span<char> out) {
         o.str(K2_P("floor "));
         o.u(s.mv / 1000u); o.ch('.'); o.u(s.mv / 100u % 10u);
         o.str(K2_P("V, min 3.6V"));
-    } else if (s.reason == Reason::ScpFloor) {   // "floor 4.0V, above min": the range word's lo is the first point taken (rebased to it)
+    } else if (s.reason == Reason::ScpFloor) {   // "floor 4.0V, min 3.4V": the range word's lo is the floor, mv the listed min (user 2026-12-17, c)
         const unsigned lo = s.pdo & 0xFFFFu;
         o.str(K2_P("floor "));
         o.u(lo / 1000u); o.ch('.'); o.u(lo / 100u % 10u);
-        o.str(K2_P("V, above min"));
+        o.str(K2_P("V, min "));
+        o.u(s.mv / 1000u); o.ch('.'); o.u(s.mv / 100u % 10u);
+        o.ch('V');
     } else if (s.reason == Reason::ProgCheck && s.detail) {
         o.str(progcheck::flag_text(s.detail));
         const unsigned more = unsigned(std::popcount(unsigned(s.detail))) - 1;
@@ -2025,6 +2027,7 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
         if (const auto* rw = sweep_view().find(uint8_t(s.algorithm), s.pos, sweep_low(s)); rw && rw->sum.points) {
             s.mv = rw->sum.peak_at_mv;
             s.measured_mv = rw->sum.peak_mv;
+            if (s.reason == Reason::ScpFloor && sweep_scp_min_) s.mv = sweep_scp_min_;   // the listed min its caution names (the peak: measured)
         } else if (!sweep_records(s) && sweep_off_.points && v != Verdict::Pass) {   // QC3 / UFCS stopped short: where it got to (a pass keeps its range start, the floor's caution reads it)
             s.mv = sweep_off_.peak_at_mv;
             s.measured_mv = sweep_off_.peak_mv;
@@ -2174,6 +2177,7 @@ void Runner::sweep_begin(const Step& s, const Input& in) {
     sweep_first_ = sweep_records(s) ? sweep_used_ : uint16_t(ctsweep::kMaxPoints);   // QC3 / UFCS: no cells, the summary only
     sweep_n_ = sweep_pts_ = sweep_prev_mv_ = sweep_prev_lv_ = sweep_untaken_ = 0;
     sweep_refining_ = sweep_refined_ = sweep_floor_ = sweep_scp_floor_ = false;
+    sweep_scp_min_ = 0;
     sweep_scan_.clear();
     sweep_ref_ = {};
     sweep_off_ = {};
@@ -2241,6 +2245,7 @@ void Runner::sweep_point(const Input& in, const Step&) {
         is_scp_sweep(s) && !sweep_pts_ && sweep_untaken_ && !sweep_scp_floor_ && int(mv) > std::max(listed, int(sweep_lo_))) {
         const unsigned lo = std::clamp((unsigned(std::max(level, 0)) + ctsweep::kStepMv / 2) / ctsweep::kStepMv * ctsweep::kStepMv, mv, unsigned(sweep_hi_));
         sweep_scp_floor_ = true;
+        sweep_scp_min_ = uint16_t(std::max(listed, 0));
         sweep_lo_ = sweep_plan_.lo = uint16_t(lo);
         s.pdo = scp_sweep_word(lo, sweep_hi_);
     }

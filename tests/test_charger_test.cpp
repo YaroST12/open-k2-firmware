@@ -9993,7 +9993,8 @@ static void test_scp_sweep_over_an_output_floor_passes_with_untaken_points() {
     CHECK_EQ(sw[0].reason, ct::Reason::ScpFloor);
     char t[28] = {};
     CHECK_EQ(ct::caution_text(sw[0], t) > 0, true);
-    CHECK_STR(t, "floor 4.0V, above min");
+    CHECK_STR(t, "floor 4.0V, min 3.4V");   // wording c (user 2026-12-17): the listed min rides the row's mv
+    CHECK_EQ(sw[0].mv, 3400);
     CHECK_EQ(k2::result_layout::caution(sw[0]), true);
     const auto* rw = r.sweep_view().find(uint8_t(A::Scp), sw[0].pos, ct::sweep_low(sw[0]));
     CHECK_EQ(rw != nullptr, true);
@@ -10008,7 +10009,7 @@ static void test_scp_sweep_over_an_output_floor_passes_with_untaken_points() {
     std::array<ct::Step, ct::kMaxSteps> back{};
     const size_t n = k2::report_card::steps::decode(std::span<const uint8_t>(blob.data(), k2::report_card::steps::encode(r.steps(), blob)), back);
     for (size_t i = 0; i < n; ++i)
-        if (ct::is_scp_sweep(back[i])) { CHECK_EQ(back[i].reason, ct::Reason::ScpFloor); CHECK_EQ(back[i].pdo & 0xFFFFu, 4000u); }
+        if (ct::is_scp_sweep(back[i])) { CHECK_EQ(back[i].reason, ct::Reason::ScpFloor); CHECK_EQ(back[i].pdo & 0xFFFFu, 4000u); CHECK_EQ(back[i].mv, 3400); }
 }
 // Q2 b: a floor at 5.2 V under a listed 3.4 V: the range moves past the 5 V split (the row's key with it) and the summary is found.
 static void test_scp_sweep_floor_above_the_5v_split() {

@@ -150,7 +150,8 @@ enum class Reason : uint8_t {
     NoQc2Level,          // user 2026-12-15: the QC3 sweep of a run whose QC2 rows passed nothing above 5 V (its top comes from QC2): a skip
     QcFloor,             // user 2026-12-15: the QC3 sweep's charger stopped above 3.6 V under down pulses (fc floor): the row swept from that
                          // floor (Step::mv, the pdo range word) and passed. A CAUTION on its Pass; a fold that stands wins, it wins over a dip
-    ScpFloor             // user 2026-12-17 (Q2 b): the SCP sweep's first taken point lay above its listed min (the points below it held at the
+    ScpFloor             // user 2026-12-17 (Q2 b, wording c): the SCP sweep's first taken point lay above its listed min (Step::mv holds that min, the
+                         // pdo range word's lo the floor; the points below it held at the
                          // adapter's floor, not taken): the pdo range word moves up to it, a CAUTION on its Pass; a fold wins, it wins over a dip
 };
 // The vendors of the VOOC family and VIVO (OPPO, OnePlus, vivo; tools/vendors.csv). realme has no VID of its own on record.
@@ -1305,6 +1306,7 @@ private:
     uint16_t sweep_untaken_ K2_BSS_INIT(0);   // SCP sweep points the adapter did not take (Summary::untaken)
     bool sweep_floor_ K2_BSS_INIT(false);     // the QC3 sweep was moved up to the charger's floor (Reason::QcFloor at its pass)
     bool sweep_scp_floor_ K2_BSS_INIT(false); // the SCP sweep's first taken point lay above its listed min (Reason::ScpFloor at its pass)
+    uint16_t sweep_scp_min_ K2_BSS_INIT(0);   // that listed min (fc caps), kept in the ScpFloor row's mv for its caution
     pd::TrackScan sweep_scan_;
     ctsweep::Refiner sweep_ref_;
     ctsweep::Summary sweep_off_ K2_BSS_ZERO;   // extrema / out-of-band / pre-onset track error from off-grid 20 mV points
