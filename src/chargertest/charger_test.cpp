@@ -1979,6 +1979,7 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
     const bool sweep_row = is_sweep(s);   // read before detail is overwritten: the marker survives on sweep rows
     s.verdict = v; s.reason = r; s.detail = detail;
     if (sweep_row) { s.detail = kDetailSweep; sweep_close(s); }
+    if (s.algorithm == Algorithm::Qc3Plus && in.fc_plus_coarse_mv > 0) plus_coarse_grade(in.fc_plus_coarse_mv);
     const bool vooc_family = s.group >= Group::Vooc && s.group <= Group::SuperVooc65;
     s.tries = vooc_family ? in.fc_tries : 0;
     if (vooc_family && v == Verdict::Pass && detail == uint8_t(fc::Fail::Detected) && in.fc_ident) evidence_.vooc_ident = in.fc_ident;
@@ -2354,6 +2355,20 @@ void Runner::fold_caution(Step& sweep, const ctsweep::Summary& sum) {
         if (o.mv < sum.fold_from_mv || o.measured_mv + pd::kTrackFoldMv >= sum.peak_mv) continue;
         o.reason = Reason::Folded;
         env_.amend(o);
+    }
+}
+// kPlusCoarseVerdict (charger_test.hpp): every QC3+ row that reached its level by pulses (all but the unit's 5 V entry) on a charger
+// that moves in ~200 mV steps reads "steps NNNmV, not 20mV"; a row that ended otherwise keeps its own verdict.
+void Runner::plus_coarse_grade(int step_mv) {
+    bool first = true;
+    for (size_t n = 0; n < count_; ++n) {
+        auto& o = steps_[n];
+        if (o.algorithm != Algorithm::Qc3Plus || o.verdict == Verdict::Pending || o.verdict == Verdict::Running) continue;
+        const bool handshake = first && o.mv == 5000;   // the unit's 5 V entry (plan_levels kQc3), reached without a pulse
+        first = false;
+        if (handshake || o.verdict != Verdict::Pass || o.reason != Reason::None) continue;
+        o.verdict = kPlusCoarseVerdict; o.reason = Reason::StepResolution; o.detail = step_walk_detail(step_mv);
+        if (n != index_) env_.amend(o);
     }
 }
 // The first pending row in execution order (the unit order, then the plan order inside a unit).

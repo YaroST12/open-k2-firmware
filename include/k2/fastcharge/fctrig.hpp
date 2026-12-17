@@ -114,6 +114,7 @@ struct Status {
     int ident = 0;      // VOOC family: the ident command the adapter clocked in a Detected session (0xA8 / 0xAC / 0xA6), else 0
     bool held = false;  // SCP: the row ended but the session is kept for the next one (state Failed, lines still driven)
     int floor_mv = 0;   // QC3: the level the charger stopped at under down pulses (0 = none); the engine holds it, Active, for a lower target
+    int plus_coarse_mv = 0;   // QC3+: the charger moved in QC3-sized steps this session (Engine::plus_coarse_mv), else 0
 };
 Status status();
 // What the engine's SCP / UFCS sessions read from the charger (fc::Caps): the planner of the charger test sizes later rows from it.

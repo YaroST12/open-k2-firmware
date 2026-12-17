@@ -34,7 +34,7 @@ ONE_WIRE_GUARD = 5   # report_card.hpp kCableGuardOneWire: the run guard after t
 DIPS = "output dips"   # Reason::Dips: a sweep whose output dipped at one point and climbed back; a caution on its pass
 QC_FLOOR = "floor above QC3 min"   # Reason::QcFloor: a QC3 sweep moved up to the charger's floor (its raw_pdo lo); a caution on its pass
 CAUTIONS = (FOLDED, DIPS, STEP_RESOLUTION, PROG_CHECK, QC_FLOOR)
-WALK_STEP_MV = {"pps": 20}   # charger_test::walk_step_mv: a PPS walk moves in 20 mV, an AVS walk in 100 mV
+WALK_STEP_MV = {"pps": 20, "qc3+": 20}   # charger_test::walk_step_mv: PPS and QC3+ in 20 mV, an AVS walk in 100 mV
 # The VOOC family's units: one shared detection, so the summary reads them as one "VOOC" line and the family's levels in watts
 # (oem_watts.LEVELS), never as three protocol versions. The card names its groups VOOC / SVOOC / SVOOC65 (report_card.GROUPS).
 VOOC_FAMILY = ("vooc-5v-handshake", "svooc-5v-handshake", "svooc65-5v-handshake")

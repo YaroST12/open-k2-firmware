@@ -228,6 +228,8 @@ test("a step-walk miss or a transition flag turns the range chip amber and says 
   assert.match(chip([...clean, level(11000, { reason: "step resolution", detail: 0 })]).title, /\(steps ignored\)/);
   const avs = S("spr-avs", 15000, "pass", { pos: 2, pdo: 3248763456, reason: "step resolution", detail: 100 });
   assert.match(CtGrid.layout([avs], { fold: false })[0].cells[0].title, /steps 100mV, not 100mV/);
+  const plus = S("qc3+", 9000, "pass", { reason: "step resolution", detail: 213 });   // user 2026-12-17: QC3+ in ~200 mV steps
+  assert.match(CtGrid.layout([plus], { fold: false })[0].cells[0].title, /steps 210mV, not 20mV/);
   const flagged = chip([level(5000), level(21000, { reason: "transition check", detail: 3 })]);
   assert.equal(flagged.verdict, "partial");
   assert.match(flagged.title, /\(overshoot \+1\)/);

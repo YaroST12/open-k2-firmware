@@ -29,6 +29,7 @@ constexpr int kQc3NoResponsePulses = 50;    // QC3+ pulses (about 1 V worth) tha
 constexpr std::uint32_t kQc3EnterWaitMs = 200, kQc3BaselineMs = 200;
 constexpr int kQc3BatchPulses = 4;       // 4 x 4.5 ms: a blocking list stays under 20 ms
 constexpr int kQc3PlusBatchPulses = 50;
+constexpr int kPlusCoarseMoveMv = 150;   // a QC3+ up batch moving this much at 2.5 x the nominal per pulse is QC3-sized
 constexpr int kQc3CoarseMinPulses = 5;   // up pulses a batch needs before its per-pulse step can call the charger QC3-like
 // A QC3 floor (OnePlus 120W, 2026-12-15: 9 V -> 5.025 V, then every 7-pulse batch moved VBUS 3 mV or less): this many settled down
 // pulses with no move, from a charger that answered down pulses this session or sits at 5 V.
@@ -954,7 +955,7 @@ Fail Engine::join_qc3(Proto p, int target_mv) {
     qc3_sent_ms_ = change_ms_ = band_ms_ = now;
     qc3_seen_mv_ = qc3_base_mv_ = qc3_still_mv_ = entry_mv_ = vbus;
     qc3_learned_ = qc3_down_seen_ = false;
-    qc3_nomove_ = qc3_dead_ = qc3_floor_mv_ = qc3_step_prev_ = qc3_down_mv_ = 0;
+    qc3_nomove_ = qc3_dead_ = qc3_floor_mv_ = qc3_step_prev_ = qc3_down_mv_ = plus_coarse_mv_ = 0;
     qc3_settle_.reset();
     qc3_step_mv_ = qc::step_mv(p == Proto::Qc3 ? qc::Mode::Qc3 : qc::Mode::Qc3Plus);
     target_mv_ = applied_mv_ = target_mv;
@@ -1355,6 +1356,12 @@ void Engine::poll() {
     state_ = State::Negotiating;
 }
 
+void Engine::plus_coarse(int mv) {
+    if (plus_coarse_mv_ && plus_coarse_mv_ <= mv) return;
+    plus_coarse_mv_ = mv;
+    env_.log_plus_coarse(mv);
+}
+
 // QC3+ down: planned on the down step once a QC3+-sized one (< 100 mV) is learnt; until then, and for a charger whose down pulses
 // are QC3-sized (their count per batch is not reliable: its QC3 descent moved about half of a fast batch), one batch at a time,
 // sized as if every pulse were a QC3 step (213 mV), so it ends at most one such step under the band (Huawei 100W USB-A: 147 pulses at the up-learnt 21 mV sank
@@ -1385,7 +1392,7 @@ void Engine::qc3_name_floor(int vbus) {
             qc3_seen_mv_ = qc3_base_mv_ = qc3_still_mv_ = env_.vbus_mv();
             qc3_cmd_n_ = 0;
             qc3_learned_ = qc3_down_seen_ = false;
-            qc3_nomove_ = qc3_dead_ = qc3_floor_mv_ = qc3_step_prev_ = qc3_down_mv_ = 0;
+            qc3_nomove_ = qc3_dead_ = qc3_floor_mv_ = qc3_step_prev_ = qc3_down_mv_ = plus_coarse_mv_ = 0;
             qc3_settle_.reset();
             qc3_step_mv_ = qc::step_mv(proto_ == Proto::Qc3 ? qc::Mode::Qc3 : qc::Mode::Qc3Plus);
             go(Phase::Qc3Loop, kQc3BaselineMs);
@@ -1423,10 +1430,15 @@ void Engine::qc3_name_floor(int vbus) {
                     abort(Fail::NoResponse);
                     return true;
                 }
+                // A QC3+ up batch that moved 150 mV or more at 2.5 x the nominal per pulse: a 20 mV charger never does (4 pulses
+                // +210 mV on the Huawei 100W, 2026-12-17). Up to kPlusCoarseStepMv a pulse it stays a QC3+ session.
+                if (m == qc::Mode::Qc3Plus && qc3_cmd_n_ > 0 && qc3_settle_.stable() && adv >= kPlusCoarseMoveMv && 2 * adv >= 5 * nom * n)
+                    plus_coarse(adv);
                 const int min_learn = m == qc::Mode::Qc3 ? kQc3BatchPulses : kQc3CoarseMinPulses;
                 if (m == qc::Mode::Qc3Plus && qc3_cmd_n_ < 0) {
                     // QC3+ down keeps a step of its own: the Huawei 100W moves ~213 mV per down pulse but ~213 mV per burst up.
                     if (qc3_settle_.stable()) qc3_down_mv_ = std::clamp(adv / n, nom, qc::step_mv(qc::Mode::Qc3) * 6 / 5);
+                    if (qc3_down_mv_ >= qc::kPlusCoarseStepMv) plus_coarse(qc3_down_mv_);
                 } else if (n >= min_learn && qc3_settle_.stable()) {
                     qc3_step_prev_ = qc3_step_mv_;
                     // QC3+ never learns below its nominal 20 mV: chargers that step ~200 mV per burst of pulses (Huawei 100W, Xiaomi 20K)

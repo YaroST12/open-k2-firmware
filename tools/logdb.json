@@ -1069,6 +1069,7 @@
   "1072": "[EMKRA] source on CC1 under the Ra, no Rp on CC2 for %u ms: a one-CC cable (VBUS %d mV)\n",
   "1073": "[TEST] WARNING: one-wire cable on CC%u, self-powered: the identity stays, the source cannot read it\n",
   "1074": "[TEST] SPOOF off: one-wire cable on CC%u, Ra + identity off for the run, plain Rd on the live wire\n",
-  "1075": "[FC] SCP floor %d mV: VBUS held above the %d mV set\n"
+  "1075": "[FC] SCP floor %d mV: VBUS held above the %d mV set\n",
+  "1076": "[QC3+] steps %d mV, not 20 mV\n"
  }
 }

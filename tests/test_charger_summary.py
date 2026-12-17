@@ -389,6 +389,8 @@ def test_a_step_walk_miss_and_a_transition_flag_are_cautions():
     assert "⚠ steps ignored" in charger_summary.summarize(run)
     run["steps"][0].update(detail=60)
     assert "⚠ steps 60mV, not 100mV" in charger_summary.summarize(run)
+    run["steps"][0].update(detail=213, protocol="qc3+")   # user 2026-12-17: a QC3+ charger moving in ~200 mV steps
+    assert "⚠ steps 210mV, not 20mV" in charger_summary.summarize(run)
 
 
 def test_a_qc3_floor_is_a_caution_with_the_swept_range():

@@ -335,6 +335,25 @@ static int run_qc3p(int step, int delay_ms, int slew, int target, int& worst, Fa
     return c.pulses_up;
 }
 
+// A 20 mV (or 10 / 25 / 40 mV) QC3+ charger never reads as moving in QC3-sized steps, up or down.
+static void qc3plus_fine_steps_are_not_coarse() {
+    struct Case { int step, delay, slew; } cases[] = {{20, 20, 0}, {20, 200, 4000}, {20, 200, 1000}, {20, 400, 700}, {25, 200, 1000},
+                                                      {10, 200, 1000}, {40, 200, 1000}, {40, 20, 0}, {25, 400, 700}, {40, 400, 4000}};
+    for (const auto& k : cases) {
+        const int step = k.step;
+        FakeCharger c; c.plus_step_mv = step; c.qc3_delay_ms = k.delay; c.slew_mv_per_s = k.slew;
+        Engine e(c);
+        CHECK(e.start(Proto::Qc3Plus, 9000, true) == Fail::None);
+        for (const int target : {9000, 12000, 9000, 5000}) {
+            if (target != 9000 || e.state() == State::Active) CHECK(e.set_target(target, true) == Fail::None);
+            for (int i = 0; i < 15000 && e.state() == State::Negotiating; i++) c.run(e, 1);
+            c.run(e, 300);
+            CHECK(e.state() == State::Active);
+        }
+        if (e.plus_coarse_mv()) std::printf("  fine step=%d delay=%d slew=%d read coarse %d mV\n", step, k.delay, k.slew, e.plus_coarse_mv());
+        CHECK(e.plus_coarse_mv() == 0);
+    }
+}
 static void qc3plus_realistic_chargers() {
     struct Case { int step, delay, slew; } cases[] = {{20, 20, 0}, {20, 200, 4000}, {20, 200, 1000}, {20, 400, 700}, {25, 200, 1000}, {10, 200, 1000}, {40, 200, 1000}};
     for (const auto& k : cases) {
@@ -668,6 +687,11 @@ static int burst_stepping_bad(int burst_us, int delay, bool join, int seeds) {
                 break;
             }
         }
+        // up only (no down batch): the up check alone names the ~213 mV steps (Q1, user 2026-12-17)
+        if (e.state() == State::Active && (e.plus_coarse_mv() < 150 || e.plus_coarse_mv() > 700)) {
+            std::printf("  burst=%d delay=%d join=%d seed=%d: coarse %d mV\n", burst_us, delay, join, seed, e.plus_coarse_mv());
+            bad++;
+        }
     }
     return bad;
 }
@@ -720,6 +744,11 @@ static int asym_plus_bad(int seeds, bool log, int drop = 0) {
                 lowest = std::min(lowest, c.vbus_mv());
             }
             c.run(e, 500);
+            if (target == 5000 && (e.plus_coarse_mv() < 100 || e.plus_coarse_mv() > 260)) {   // 100: half of a fast down batch lost
+                if (log) std::printf("  asym drop=%d seed=%d: coarse %d mV\n", drop, seed, e.plus_coarse_mv());
+                bad++;
+                break;
+            }
             // down: never more than one QC3-sized pulse under the band (the old loop sank 9 V onto the 4.0 V floor)
             if (e.state() != State::Active || (up && worst > target + k2::qc::kBandAboveMv) ||
                 (!up && lowest < target - k2::qc::kBandBelowMv - 213) || !k2::qc::in_pass_band(c.vbus_mv(), target)) {
@@ -2403,6 +2432,7 @@ int main() {
     qc3plus_burst_stepping_charger_is_not_overdriven();
     qc3plus_down_steps_learnt_on_their_own();
     qc3plus_plain_descent_time();
+    qc3plus_fine_steps_are_not_coarse();
     qc3plus_fine_step_ramps_9_to_12();
     qc3plus_real_overvoltage_still_aborts();
     qc3plus_realistic_chargers();

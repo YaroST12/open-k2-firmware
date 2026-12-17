@@ -271,6 +271,7 @@ struct HwEnv final : fc::Env {
     void log_qc3_coarse(int step_mv) override {
         K2LOG("[QC3] coarse step ~%d mV/pulse on QC3+: charger steps like QC3\n", step_mv);
     }
+    void log_plus_coarse(int step_mv) override { K2LOG("[QC3+] steps %d mV, not 20 mV\n", step_mv); }
     void log_scp_floor(int floor_mv, int target_mv) override {
         K2LOG("[FC] SCP floor %d mV: VBUS held above the %d mV set\n", floor_mv, target_mv);
     }
@@ -663,7 +664,7 @@ Status status() {
     // otherwise show 0 mV next to a charging phone.
     const auto m = power::read();
     return {g_engine.state(), g_engine.proto(), f, g_engine.target_mv(), g_engine.vooc_tries(), m ? m->vbus_mv : g_engine.reached_mv(), g_engine.adapter_mv(),
-            int(g_engine.vooc_ident()), g_engine.held(), g_engine.qc3_floor_mv()};
+            int(g_engine.vooc_ident()), g_engine.held(), g_engine.qc3_floor_mv(), g_engine.plus_coarse_mv()};
 }
 
 const fc::Caps& caps() { return g_engine.caps(); }

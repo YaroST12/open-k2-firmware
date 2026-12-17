@@ -177,7 +177,10 @@ inline constexpr uint8_t kDetailSweep = 161;
 inline constexpr unsigned kStepMv = 20, kAvsStepMv = 100, kStepWalkCount = 5;
 // The walk's quantum: PPS Requests move in 20 mV, AVS in 100 mV. The judging scales with it: the total is kStepWalkCount x step
 // +- one step (also the rebase drop), the least-squares slope per step lies in half a step .. one and a half steps.
-constexpr unsigned walk_step_mv(Algorithm a) { return a == Algorithm::Pps ? kStepMv : kAvsStepMv; }
+// User 2026-12-17 (Huawei 100W, Q1): a QC3+ charger that moves in ~200 mV steps (per burst up, per pulse down) is no clean QC3+, though
+// the engine lands it in band. Its rows' grade is this one constant (Reason::StepResolution): Verdict::Fail turns them into fails.
+inline constexpr Verdict kPlusCoarseVerdict = Verdict::Pass;
+constexpr unsigned walk_step_mv(Algorithm a) { return a == Algorithm::Pps || a == Algorithm::Qc3Plus ? kStepMv : kAvsStepMv; }
 // walk-settle (ROADMAP "The PPS step walk fails a good source: its base level is read before the output settles"): a granted
 // walk level is recorded only once VBUS is steady - at least kWalkSteadySamples samples inside the last kWalkSteadyWindowMs
 // all within kWalkSteadyMv of each other (3 samples within 3 mV at the 100 ms host-test cadence; at the 20 ms UI tick the
@@ -534,6 +537,7 @@ struct Input {
     uint8_t fc_ident = 0;   // fctrig::Status::ident: the VOOC family's ident command of a Detected session (0 = none)
     bool fc_held = false;   // fctrig::Status::held: an SCP session whose row ended is kept alive for the next one
     int fc_floor_mv = 0;    // fctrig::Status::floor_mv: the QC3 floor of this session (0 = none)
+    int fc_plus_coarse_mv = 0;   // fctrig::Status::plus_coarse_mv: QC3+ moved in ~200 mV steps this session (0 = 20 mV steps)
     int fc_adapter_mv = 0;  // fctrig::Status::adapter_mv: the SCP adapter's own voltage readback of this session (0 = not read / not SCP)
     bool probe_done = false;   // the source probe the runner asked for has finished (answered, refused or timed out)
     bool epr_proof = false;    // set by the Runner, not the caller: the source accepted EPR entry earlier in this run (cable proven)
@@ -1307,7 +1311,8 @@ private:
     bool sweep_settled(const Input&) const;   // the point's early close: steady for kSweepSettleMs since PS_RDY
     [[gnu::noinline]] void sweep_point(const Input&, const Step&);   // one granted point: record it, ask the next or finish the row
     void sweep_untaken(const Input&);
-    bool sweep_to_floor(const Input&);   // a QC3 sweep whose first point sits below the charger's floor: start it at the floor   // an SCP point held elsewhere ("set not taken"): counted, the next point
+    bool sweep_to_floor(const Input&);
+    void plus_coarse_grade(int step_mv);   // a QC3 sweep whose first point sits below the charger's floor: start it at the floor   // an SCP point held elsewhere ("set not taken"): counted, the next point
     void sweep_close(Step&);                // finish(): summarize the row's points into sweep_.rows (and mark a fold, fold_caution)
     void fold_caution(Step& sweep, const ctsweep::Summary&);   // a fold: the sweep row and the APDO's fixed rows above it read Reason::Folded
     uint8_t drop_other_ K2_BSS_INIT(0), drop_pd_ K2_BSS_INIT(0), add_floor_ K2_BSS_INIT(0);   // rows dropped at kMaxSteps (PD rows: this plan pass)

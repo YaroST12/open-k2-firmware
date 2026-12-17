@@ -6654,7 +6654,7 @@ var CtGrid = (function () {
   function cautionText(s) {
     if (s.reason === "step resolution") {
       if (!s.detail) return "steps ignored";
-      return "steps " + (s.detail >= 50 ? Math.round(s.detail / 10) * 10 : s.detail) + "mV, not " + (s.alg === "pps" ? 20 : 100) + "mV";
+      return "steps " + (s.detail >= 50 ? Math.round(s.detail / 10) * 10 : s.detail) + "mV, not " + (s.alg === "pps" || s.alg === "qc3+" ? 20 : 100) + "mV";
     }
     if (s.reason === "transition check") {
       var f = PROG_FLAGS.filter(function (_, i) { return (s.detail >> i) & 1; });   // progcheck::Flag bits, lowest first

@@ -120,7 +120,8 @@ struct Env {
     virtual void log_qc3_coarse(int /*step_mv*/) {}   // a QC3+ session whose pulses move VBUS by QC3-sized steps (ends as no response)
     virtual void log_write(std::uint8_t /*reg*/, std::uint8_t /*value*/, bool /*acked*/) {}   // each register write and whether it was ACKed
     virtual void log_scp_join(bool /*fell_back*/, int /*vbus_mv*/) {}   // join_scp() began (false) / fell back to a fresh start (true)
-    virtual void log_scp_floor(int /*floor_mv*/, int /*target_mv*/) {}   // an SCP down set held above its band: the output's floor
+    virtual void log_scp_floor(int /*floor_mv*/, int /*target_mv*/) {}
+    virtual void log_plus_coarse(int /*step_mv*/) {}   // a QC3+ session's charger moved in a QC3-sized step (the smallest one so far)   // an SCP down set held above its band: the output's floor
     // VOOC: one adapter command frame (9 bits: 8 command bits + a trailing 0, D+ clocked) or -1 when none
     // arrived within the timeout. There is no transmit: the engine answers nothing (operator rule 2026-11-11).
     virtual int vooc_rx(std::uint32_t /*timeout_us*/) { return -1; }
@@ -249,6 +250,8 @@ public:
     int target_mv() const { return target_mv_; }
     int reached_mv() const { return reached_mv_; }   // VBUS at the last poll while running
     int adapter_mv() const { return adapter_mv_; }   // SCP: voltage the adapter reports (0 = unknown)
+    // QC3+: this session's charger moved in ~200 mV steps (per burst up, per pulse down), not 20 mV per pulse: the step, else 0.
+    int plus_coarse_mv() const { return plus_coarse_mv_; }
     int qc3_floor_mv() const { return qc3_floor_mv_; }   // QC3: the level the charger stopped at under down pulses (0 = none seen)
     int adapter_ma() const { return adapter_ma_; }
     const Caps& caps() const { return caps_; }
@@ -397,6 +400,7 @@ private:
     bool qc3_poll(std::uint32_t now, int vbus, bool& rests_at_5v);
     void qc3_name_floor(int vbus);
     int qc3plus_down(int vbus, int total);
+    void plus_coarse(int mv);
     bool below_floor() const { return qc3_floor_mv_ && target_mv_ < qc3_floor_mv_ - qc::kBandBelowMv; }   // held at the QC3 floor
     void vooc_wake();
     std::array<std::uint8_t, 4> keep_raw_ K2_BSS_ZERO;
@@ -404,6 +408,7 @@ private:
     bool qc3_learned_ K2_BSS_INIT(false);
     bool qc3_down_seen_ K2_BSS_INIT(false);                 // a down batch of this session moved VBUS (the charger answers down pulses)
     int qc3_down_mv_ K2_BSS_INIT(0);                        // QC3+: the step learnt from down batches (0 = none yet)
+    int plus_coarse_mv_ K2_BSS_INIT(0);                     // QC3+: the smallest QC3-sized move seen this session (0 = 20 mV steps)
     int qc3_floor_mv_ K2_BSS_INIT(0), qc3_step_prev_ K2_BSS_INIT(0);   // the floor found (0 = none); the step before the last learn
     qc::Settle qc3_settle_;                      // is VBUS stable since the last batch?
     int qc3_nomove_ K2_BSS_INIT(0);                         // pulses commanded in a row without VBUS moving (QC3+ "no response")
