@@ -288,6 +288,7 @@ struct State {
     bool ra = false;
     emkra::Refuse ra_refused = emkra::Refuse::None;
     bool ra_run = false;
+    bool ra_under = false;     // ra-on-the-cable-cc named for this arming (fusb302::ra_source_under_ra)
     std::uint8_t msg_id{};
     bool getcap_force = false;
     bool getcap_armed = false;
@@ -355,6 +356,7 @@ struct State {
     unsigned boot_note_n = 0, boot_note_lost = 0;
     unsigned readback_n = 0;
     std::uint32_t cc_open_until = 0;
+    emkra::UnderRa under_ra{};
     std::uint32_t requests_base = 0;
     std::uint32_t req_seen = 0;       // contract.requests at the last Request handled
     std::uint32_t req_last_ms = 0;    // when that Request was decoded (0 = none this attach)

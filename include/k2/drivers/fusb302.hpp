@@ -573,6 +573,10 @@ bool ra_set(bool on);
 // the K2's own 5 V hold (the usual refusals apply); the source reads the cable at its next Hard Reset. false = nothing changed. Logs [EMKRA].
 bool ra_set_attached();
 bool ra_active();
+// pattern ra-on-the-cable-cc: with the mode on, the attach scan has seen the source's Rp only on CC1 under the Ra and none on CC2
+// for emkra::kUnderRaMs (a cable's one CC wire on CC1: the source sees an Ra and no Rd, and never offers). Logged once per arming
+// ([EMKRA] source on CC1 under the Ra); cleared by ra_set(). The driver changes nothing on the lines for it.
+bool ra_source_under_ra();
 emkra::Refuse ra_refusal();   // why the last ra_set(true) was refused (Refuse::None when it was not)
 // `pd-reread` op 6 (lab): pin the Rd on CC1/CC2 (0 = release) as a key-mode boot does, mark included, so a HID-powered K2 can
 // stand in for a charger-powered one (a following warm reset inherits the pin).
