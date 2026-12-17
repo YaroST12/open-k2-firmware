@@ -546,6 +546,21 @@ static void qc3_without_floor_reaches_3v6() {
     CHECK(e.state() == State::Active && e.qc3_floor_mv() == 0);
     CHECK(c.vbus_mv() >= 3300 && c.vbus_mv() <= 3750);
 }
+// Huawei 100W (2026-12-17): fast down batches move VBUS by only about half the pulses sent. A charger that reaches 3.6 V that way
+// gets there, with no floor named, however many pulses it takes.
+static void qc3_lossy_down_pulses_reach_3v6_without_a_floor() {
+    for (const int drop : {2, 3}) {
+        FakeCharger c; c.qc3_step_mv = 213; c.down_drop_every = drop;
+        Engine e(c);
+        CHECK(e.start(Proto::Qc3, 9000, true) == Fail::None);
+        c.run(e, 6000);
+        CHECK(e.set_target(3600, true) == Fail::None);
+        c.run(e, 12000);
+        if (e.qc3_floor_mv()) std::printf("  lossy down drop=%d: floor %d vbus=%d\n", drop, e.qc3_floor_mv(), c.vbus_mv());
+        CHECK(e.state() == State::Active && e.qc3_floor_mv() == 0);
+        CHECK(c.vbus_mv() >= 3300 && c.vbus_mv() <= 3900);
+    }
+}
 // QC3+ keeps its own rule (user 2026-12-15, Q2 a): no floor is named in a QC3+ session.
 static void qc3plus_names_no_floor() {
     FakeCharger c;
@@ -656,7 +671,36 @@ static int burst_stepping_bad(int burst_us, int delay, bool join, int seeds) {
     }
     return bad;
 }
+// The charger's levels sit at entry + k x 213 mV, so where the target falls between two of them depends on the entry: sweep it.
+static int burst_phase_bad(int base, bool join, int seeds) {
+    int bad = 0;
+    for (int seed = 1; seed <= seeds; seed++) {
+        FakeCharger c; c.plus_quantum_mv = 213; c.plus_burst_us = 1500; c.plus_seed = std::uint32_t(seed);
+        c.qc3_delay_ms = 30; c.slew_mv_per_s = 30000; c.qc3_step_mv = 213;
+        Engine e(c);
+        if (e.start(join ? Proto::Qc3 : Proto::Qc3Plus, 5000, true) != Fail::None) return -1;
+        c.run(e, 4000);
+        if (join && (e.state() != State::Active || e.join_qc3(Proto::Qc3Plus, 5000) != Fail::None)) { bad++; continue; }
+        c.vbus = c.vbus_pending = base;
+        c.run(e, 1000);
+        for (const int target : {9000, 12000}) {
+            if (e.state() != State::Active || e.set_target(target, true) != Fail::None) { bad++; break; }
+            int worst = 0;
+            for (int i = 0; i < 15000 && e.state() == State::Negotiating; i++) { c.run(e, 1); worst = std::max(worst, c.vbus); }
+            c.run(e, 500);
+            if (e.state() != State::Active || worst > target + k2::qc::kBandAboveMv || !k2::qc::in_pass_band(c.vbus_mv(), target)) {
+                std::printf("  phase base=%d join=%d seed=%d target=%d: state=%d fail=%d worst=%d end=%d\n", base, join, seed, target,
+                            int(e.state()), int(e.fail()), worst, c.vbus_mv());
+                bad++;
+                break;
+            }
+        }
+    }
+    return bad;
+}
 static void qc3plus_burst_stepping_charger_is_not_overdriven() {
+    for (int base = 4900; base <= 5140; base += 20)
+        for (const bool join : {false, true}) CHECK(burst_phase_bad(base, join, 10) == 0);
     for (const int burst_us : {1000, 1500, 2000})
         for (const int delay : {30, 60})
             for (const bool join : {false, true}) CHECK(burst_stepping_bad(burst_us, delay, join, 40) == 0);
@@ -1018,6 +1062,30 @@ static void scp_down_set_below_an_output_floor_is_not_taken() {
     CHECK(e.set_target(4000, true, 0, 3000) == Fail::None);
     c.run(e, 1500);
     CHECK(e.state() == State::Active && c.vbus_mv() == 4000);
+}
+// A slow no-load descent is a ramp, not a floor: at 120 mV/s the output never holds within 50 mV for 1 s, so no "set not taken";
+// at 700 mV/s it reaches the band and the level passes.
+static void scp_slow_descent_is_not_a_floor() {
+    for (const int slew : {120, 700}) {
+        FakeCharger c;
+        fcp_scp_charger(c);
+        c.hold_vbus = true;
+        Engine e(c);
+        e.start(Proto::Fcp, 12000, true);
+        c.run(e, 4000);
+        CHECK(e.join_scp(12000, 0) == Fail::None);
+        e.keep(true);
+        c.run(e, 3000);
+        c.down_slew_mv_per_s = slew;
+        if (e.state() == State::Failed) { CHECK(e.set_target(12000, true, 0, 2000) == Fail::None); e.keep(true); c.run(e, 3000); }
+        CHECK(e.state() == State::Active);
+        CHECK(e.set_target(4500, true, 0, 2000) == Fail::None);
+        e.keep(true);
+        for (int i = 0; i < 14000 && e.state() == State::Negotiating; i++) c.run(e, 1);
+        if (e.fail() == Fail::SetIgnored) std::printf("  scp slow descent %d mV/s: set not taken at %d\n", slew, c.vbus_mv());
+        CHECK(e.fail() != Fail::SetIgnored);
+        if (slew == 700) CHECK(e.state() == State::Active);
+    }
 }
 // The join's 5 V baseline: FCP back at 5 V, then 300 ms there before the first SCP read (user 2026-12-08), from 12 V and from 5 V.
 static void scp_join_waits_a_5v_baseline() {
@@ -2253,6 +2321,7 @@ int main() {
     qc3_floor_above_target_is_held_active();
     qc3_without_floor_reaches_3v6();
     qc3_climbs_off_a_soft_floor();
+    qc3_lossy_down_pulses_reach_3v6_without_a_floor();
     qc3plus_names_no_floor();
     hv_lock_guard();
     state_log_words();
@@ -2317,6 +2386,7 @@ int main() {
     qc3_join_needs_a_qc3_session();
     scp_join_keeps_the_readback_judging();
     scp_down_set_below_an_output_floor_is_not_taken();
+    scp_slow_descent_is_not_a_floor();
     scp_detect_only_still_rejects_a_non_scp_adapter();
     scp_detect_rejects_an_all_ones_type_byte();
     scp_detect_needs_a_valid_ack();

@@ -408,7 +408,6 @@ private:
     int qc3_dead_ K2_BSS_INIT(0);                           // settled up batches in a row that left VBUS in the 12 V band unmoved (a Class A top)
     std::uint32_t qc3_sent_ms_ K2_BSS_INIT(0);              // the last batch, or the last move of 2 x kQc3MoveMv off qc3_still_mv_
     int qc3_still_mv_ K2_BSS_INIT(0);                       // where VBUS sat at qc3_sent_ms_ (wander inside +-30 mV is no move)
-    int qc3_down_left_ K2_BSS_INIT(0);                      // QC3 down pulses this target may still send (-1 = no limit)
     int scp_floor_mv_ K2_BSS_INIT(0), scp_still_mv_ K2_BSS_INIT(0);   // SCP: the output floor found (0 = none); where VBUS has sat since
     std::uint32_t scp_still_ms_ K2_BSS_INIT(0);             // ... this time (0 = not above a down target)
     std::uint32_t reset_ms_ K2_BSS_INIT(0);                 // when the last session released the lines (both at 0 V)

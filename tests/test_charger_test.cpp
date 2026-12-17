@@ -110,6 +110,7 @@ struct Fake final : ct::Env {
     // An SCP adapter's floor (FH22 USB-A: 4.5 V is held at 5 V): a request below it stays at the floor and ends "set not taken"
     // (SetIgnored) after kScpNoChangeMs, the session held when the Runner keeps it (the engine's abort under keep). 0 = no floor.
     int scp_floor_mv = 0; bool floor_end = false;
+    bool scp_floor_band = false;   // a set whose band (110 %) reaches the floor is taken, VBUS at the floor (fc::Engine in_band)
     // A QC-only bank asked for a protocol it does not speak: the engine ends every request of it as Unsupported (it never got an
     // answer, whatever VBUS did) and the abort puts the lines back to 0 V, so the output is back at 5 V.
     fc::Proto unsupported_proto = fc::Proto::Count;
@@ -371,7 +372,7 @@ struct Fake final : ct::Env {
         if (silent_legacy) { in.fc_state = fc::State::Failed; in.fc_fail = silent_fail(p); in.vbus_mv = 5000; return fc::Fail::None; }
         if (no_handshake_proto == p) { in.fc_state = fc::State::Failed; in.fc_fail = fc::Fail::NoHandshake; in.vbus_mv = 5000; return fc::Fail::None; }
         if (unsupported_proto == p) { in.fc_state = fc::State::Failed; in.fc_fail = fc::Fail::Unsupported; in.vbus_mv = 5000; return fc::Fail::None; }
-        if (scp_floor_mv && p == fc::Proto::Scp && mv < scp_floor_mv) {
+        if (scp_floor_mv && p == fc::Proto::Scp && mv < scp_floor_mv && !(scp_floor_band && mv * 11 / 10 >= scp_floor_mv)) {
             in.fc_state = fc::State::Negotiating; in.fc_fail = fc::Fail::None; in.vbus_mv = scp_floor_mv; floor_end = true;
             no_change_end_at = in.now + fc::kScpNoChangeMs;
             return fc::Fail::None;
@@ -392,6 +393,7 @@ struct Fake final : ct::Env {
         in.fc_state = fc::State::Active; in.vbus_mv = mv > 5000 ? mv + fc_offset_mv : fc_5v_mv ? fc_5v_mv : mv;
         if (qc3_floor_mv && p == fc::Proto::Qc3 && mv < qc3_floor_mv - 300) { in.vbus_mv = qc3_floor_mv; in.fc_floor_mv = qc3_floor_mv; }
         if (mv < 5000 && fc_low_mv) in.vbus_mv = fc_low_mv;
+        if (scp_floor_band && p == fc::Proto::Scp && mv < scp_floor_mv) in.vbus_mv = scp_floor_mv;
         in.fc_adapter_mv = p == fc::Proto::Scp ? scp_adapter_mv : 0;
         if (fc_max_mv && mv > fc_max_mv) in.vbus_mv = fc_max_mv;   // a Class A charger answers the request and stays at its top level
         if (p == fc::Proto::Qc3 && mv < 5000) qc3_swept = true;
@@ -9875,6 +9877,30 @@ static void test_scp_sweep_follows_the_adapter_limits() {
     CHECK_EQ(rw->sum.peak_mv, 12000);
     CHECK_EQ(rw->sum.fold_mv, 0);
 }
+// Huawei 100W USB-C, no load (2026-12-17): the set readback follows, the output stops at 3.99 V. The engine ends the points whose
+// band misses the floor "set not taken" (held); the points whose band reaches it measure the floor above their set. The sweep
+// passes with those points untaken, no fold, no caution, and goes on to the top.
+static void test_scp_sweep_over_an_output_floor_passes_with_untaken_points() {
+    Fake f; f.caps = {}; const auto caps = scp_caps_of(3400, 12000, 1000, 6000); f.serve_caps = &caps;
+    f.scp_floor_mv = 3993; f.scp_floor_band = true;
+    ct::Runner r(f);
+    const auto o = ct::with_level(with_units(ct::bit(A::Scp), {ct::Unit::Scp}), ct::Level::Deep);
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 900000), true);
+    const auto sw = scp_sweep_rows(r);
+    CHECK_EQ(sw.size(), 1u);
+    if (sw.empty()) return;
+    CHECK_EQ(sw[0].pdo, (12000u << 16) | 3400u);
+    CHECK_EQ(sw[0].verdict, ct::Verdict::Pass);
+    CHECK_EQ(sw[0].reason, ct::Reason::None);
+    const auto* rw = r.sweep_view().find(uint8_t(A::Scp), sw[0].pos, ct::sweep_low(sw[0]));
+    CHECK_EQ(rw != nullptr, true);
+    if (!rw) return;
+    CHECK_EQ(rw->sum.untaken, 3u);    // 3.4 / 3.5 / 3.6 V: 110 % of each is under 3.99 V
+    CHECK_EQ(rw->sum.points, 84u);    // 3.7 .. 12.0 V
+    CHECK_EQ(rw->sum.peak_mv, 12000);
+    CHECK_EQ(rw->sum.fold_mv, 0);
+}
 // The range: the listed min when it is under 4.5 V (a K2 on external power), 4.5 V on a self-powered K2; the top capped by the monitor.
 static void test_scp_sweep_range_follows_floor_cap_and_power() {
     struct Case { bool self; int cap; uint32_t pdo; };
@@ -11162,6 +11188,7 @@ int main() {
     test_a_load_at_the_refusal_ends_the_run_before_the_retry(); test_the_retry_wait_is_bounded();
     test_scp_ack_without_voltage_ends_early_and_skips_the_raises(); test_scp_no_change_without_restart_does_not_wait(); test_scp_set_not_taken_is_a_skip_not_a_fail();
     test_scp_sweep_is_a_deep_check(); test_scp_sweep_follows_the_adapter_limits(); test_scp_sweep_range_follows_floor_cap_and_power();
+    test_scp_sweep_over_an_output_floor_passes_with_untaken_points();
     test_scp_sweep_is_trimmed_by_a_ruled_out_raise(); test_scp_sweep_placeholder_never_sweeps_blind();
     test_level_maps_to_the_run_switches(); test_level_plans_per_level(); test_step_walk_is_planned_only_in_deep(); test_prog_check_flags_a_passing_programmable_row(); test_prog_check_clean_capture_changes_nothing();
     test_prog_check_without_a_capture_asks_nothing_more(); test_prog_check_follows_the_sweep_switches(); test_light_run_requests_nothing_but_5v(); test_light_lists_the_epr_levels_as_advertised();

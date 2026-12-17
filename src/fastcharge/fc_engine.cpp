@@ -953,7 +953,6 @@ Fail Engine::join_qc3(Proto p, int target_mv) {
     qc3_pending_mv_ = qc3_cmd_n_ = 0;
     qc3_sent_ms_ = change_ms_ = band_ms_ = now;
     qc3_seen_mv_ = qc3_base_mv_ = qc3_still_mv_ = entry_mv_ = vbus;
-    qc3_down_left_ = -1;
     qc3_learned_ = qc3_down_seen_ = false;
     qc3_nomove_ = qc3_dead_ = qc3_floor_mv_ = qc3_step_prev_ = 0;
     qc3_settle_.reset();
@@ -1008,14 +1007,7 @@ Fail Engine::set_target(int target_mv, bool confirmed, int ufcs_ma, int scp_ma) 
     prev_mv_ = guard_mv();
     entry_mv_ = std::max(0, env_.vbus_mv());
     qc3_nomove_ = qc3_dead_ = 0;
-    // QC3 down: the pulses that reach 3.6 V at the nominal (or a smaller learnt) step, plus the floor's proof. The Huawei 100W
-    // (2026-12-17) sent 88 from 9 V, its output stuck at ~4.0 V while its setpoint went on down; the way back up found no bottom.
-    qc3_down_left_ = -1;
     scp_still_ms_ = 0;
-    if (proto_ == Proto::Qc3 && target_mv < entry_mv_ && entry_mv_ > qc::kQc3MinMv) {
-        const int st = std::max(1, std::min(qc3_step_mv_ ? qc3_step_mv_ : 200, qc::step_mv(qc::Mode::Qc3)));
-        qc3_down_left_ = (entry_mv_ - qc::kQc3MinMv + st - 1) / st + kQc3FloorPulses;
-    }
     change_ms_ = now;
     target_mv_ = target_mv;
     state_ = State::Negotiating;
@@ -1356,7 +1348,6 @@ void Engine::poll() {
     env_.play(list.span());
     qc3_sent_ms_ = env_.now_ms();
     qc3_still_mv_ = vbus;
-    if (signed_sent < 0 && qc3_down_left_ > 0) qc3_down_left_ = std::max(0, qc3_down_left_ - sent);
     qc3_settle_.reset();
     qc3_pending_mv_ += signed_sent * qc3_step_mv_;
     qc3_cmd_n_ += signed_sent;
@@ -1381,7 +1372,6 @@ void Engine::qc3_name_floor(int vbus) {
             qc3_sent_ms_ = now;
             qc3_seen_mv_ = qc3_base_mv_ = qc3_still_mv_ = env_.vbus_mv();
             qc3_cmd_n_ = 0;
-            qc3_down_left_ = -1;
             qc3_learned_ = qc3_down_seen_ = false;
             qc3_nomove_ = qc3_dead_ = qc3_floor_mv_ = qc3_step_prev_ = 0;
             qc3_settle_.reset();
@@ -1459,12 +1449,6 @@ void Engine::qc3_name_floor(int vbus) {
         else total = total < 0 ? -std::min(mag_total, kQc3ProbePulses) : std::min(mag_total, kQc3ProbePulses);
     }
     if (total != 0 && qc3_cmd_n_ != 0 && (mag_total <= cap || (total < 0) != (qc3_cmd_n_ < 0))) total = 0;
-    if (total < 0 && qc3_down_left_ >= 0) {
-        total = -std::min(-total, qc3_down_left_);
-        // Every down pulse the limit allows is out and VBUS has sat still above the target since: the floor, without more proof.
-        if (total == 0 && qc3_cmd_n_ == 0 && !qc3_floor_mv_ && now - qc3_sent_ms_ >= kQc3StillMs && target_mv_ < vbus - qc::kBandBelowMv)
-            qc3_name_floor(vbus);
-    }
     if (total != 0) {
         qc3_send_pulses(m, total, cap, vbus);
         return true;
@@ -1488,10 +1472,10 @@ bool Engine::scp_clamped(int vbus, std::uint32_t now) {
 
 // SCP output floor (Huawei 100W, no load, 2026-12-17): the deep sweep's 3.4 V set was acked, VBUS came down from 4.59 V and held
 // at 3.99 V for 12 s, and the row ended on the runner's timeout with nothing measured. A down set whose VBUS moved toward it, or sits
-// at a floor this session already found, and has held steady above its band for kScpClampMs is not taken: the floor is named.
+// at a floor this session already found, and has held within 50 mV above its band for kScpClampMs is not taken: the floor is named.
 bool Engine::scp_floored(int vbus, std::uint32_t now) {
     if (target_mv_ >= entry_mv_ || vbus <= target_mv_ || in_band(target_mv_, vbus)) { scp_still_ms_ = 0; return false; }
-    if (!scp_still_ms_ || std::abs(vbus - scp_still_mv_) > kScpClampTolMv) {
+    if (!scp_still_ms_ || std::abs(vbus - scp_still_mv_) > kScpSetTolMv) {   // 50 mV a second: a ramp that slow misses 12 s anyway
         scp_still_mv_ = vbus;
         scp_still_ms_ = now ? now : 1;
         return false;

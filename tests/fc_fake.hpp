@@ -45,7 +45,8 @@ struct FakeCharger : k2::fc::Env {
     // 0xB0/0xB1 pair is stored and never applied (scp_multi_set adds the multi-byte 0xB8 set it does apply).
     bool scp_set8_only = false;
     int scp_floor_mv = 0;
-    int scp_out_floor_mv = 0;      // Huawei 100W, no load: the readback shows the set, the output stops at this floor (~4.0 V)
+    int scp_out_floor_mv = 0;
+    int down_drop_every = 0;       // QC3: every Nth down pulse moves nothing (Huawei 100W: 24 pulses from 9 V moved 2.84 V, ~13 steps)      // Huawei 100W, no load: the readback shows the set, the output stops at this floor (~4.0 V)
     // FH22 USB-A (hardware 2026-12-08): a multi-byte write (0x1B, 0xB8, 2, hi, lo) applies the 16-bit set.
     bool scp_multi_set = false;
     std::uint32_t last_xfer = 0;
@@ -106,7 +107,7 @@ struct FakeCharger : k2::fc::Env {
         if (!vbus_known) return -1;
         if (now >= apply_at) {
             const int rate = down_slew_mv_per_s > 0 && vbus > vbus_pending ? down_slew_mv_per_s : slew_mv_per_s;
-            if (rate > 0 && continuous) {
+            if (rate > 0 && (continuous || scp_on)) {
                 const std::uint32_t t0 = slew_t > apply_at ? slew_t : apply_at;
                 const int d = static_cast<int>((now - t0) * rate / 1000);
                 if (d > 0) {
@@ -213,7 +214,10 @@ struct FakeCharger : k2::fc::Env {
                 const int step = s.us >= 1000 ? qc3_step_mv : plus_step_mv;
                 if (plus_quantum_mv && s.us < 1000 && s.dp == Drive::V3p3 && s.dm == Drive::V3p3) { pulses_up++; burst_us += s.us + 50; }
                 else if (s.dp == Drive::V3p3 && s.dm == Drive::V3p3) { vbus_pending += step; pulses_up++; }
-                else if (s.dp == Drive::V0p6 && s.dm == Drive::V0p6) { vbus_pending -= step; pulses_down++; }
+                else if (s.dp == Drive::V0p6 && s.dm == Drive::V0p6) {
+                    pulses_down++;
+                    if (!down_drop_every || pulses_down % down_drop_every) vbus_pending -= step;   // the charger misses every Nth one
+                }
                 if (vbus_pending < std::max(3600, floor_mv)) vbus_pending = std::max(3600, floor_mv);   // a floor clamps, pulses below it are lost
                 if (vbus_pending > qc3_max_mv) vbus_pending = qc3_max_mv;
                 apply_at = now + qc3_delay_ms;
