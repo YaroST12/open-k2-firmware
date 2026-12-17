@@ -966,11 +966,15 @@ How a PD row is judged and how long it waits. All of it is host-tested; none of 
   a run that reboots between the cable read and the EPR rows plans and runs as the uninterrupted one would.
 - **The Xiaomi unit and the preview.** The chain row is planned whenever fixed or PPS is selected; its mode rows only exist
   once the chain has run (they are inserted behind it from the diff), so `Runner::preview` counts the chain row alone.
-- **Overvoltage abort = monitor ceiling + 5 %.** What the run may REQUEST stays the nominal monitor ceiling (`fits_monitor`,
+- **Overvoltage abort and the over-spec finding.** What the run may REQUEST stays the nominal monitor ceiling (`fits_monitor`,
   `request_cap_mv`: 36 V INA226, 48 V INA228/237; a 48 V level on a 36 V monitor is still a skip). The abort that ends the run
-  with `OverCap` (the runner's per-sample check and `Sink::on_vbus`) sits at `pd::overcap_abort_mv` = ceiling + 5 %, 37.8 V on an
-  INA226 and 50.4 V on an INA228/237, so a source that lands 36.3 V on its 36 V level is in tolerance. The 50 V EPR cable class
-  tolerates the same 50.4 V (`measured_cable_limit_mv`), like the 20 V class tolerates 21 V.
+  with `OverCap` (the runner's per-sample check and `Sink::on_vbus`) sits at `pd::overcap_abort_mv`: ceiling + 5 % = 37.8 V on an
+  INA226 (under the chip's 40 V maximum), a fixed 55 V on an INA228/237 (user decision 2026-12-17). The spec's own ceiling for a
+  level is `pd::spec::over_spec_mv` = 1.05 x level + 0.5 V (vSrcNew + vSrcValid; PPS +0.1 V, AVS +0.5 V): 50.9 V at 48 V, 38.3 V
+  at 36 V, 29.9 V at 28 V. A row that ends above it fails with Reason::Voltage shown as "over spec" (measured V = the value column;
+  a row that never settled is read the same unless it was a down-step), and the run goes on. PD Spec already grades the same line
+  (Overshoot / PpsOvershoot / AvsOvershoot) and is unchanged. On an INA226 the 36 V level's 38.3 V line is above its 37.8 V abort:
+  the abort wins there. The 50 V EPR cable class tolerates the spec's 50.9 V (`measured_cable_limit_mv`), the 20 V class 21 V.
 
 ## Results grid
 

@@ -64,12 +64,17 @@ const char* epr_fail_name(std::uint8_t code);
 // The monitor ceiling (`cap_mv`, per device: INA226 36 V, INA228/237 48 V) bounds what the K2 measures. A level is allowed when its
 // nominal voltage is at or under the ceiling (36 V on a 36 V monitor runs; 48 V is skipped there and runs on a 48 V monitor). The
 // source's tolerance above the nominal is not budgeted for what is REQUESTED; it is for the overvoltage abort, which sits 5 %
-// above the ceiling (overcap_abort_mv): a 36 V source that delivers 36.3 V is in tolerance, 37.9 V is a fault. One helper for both
+// above the ceiling on an INA226 (overcap_abort_mv, 37.8 V, under the chip's 40 V absolute maximum): a 36 V source that delivers
+// 36.3 V is in tolerance, 37.9 V is a fault. On the 48 V units (INA228/237) the abort is 55 V: a 48 V EPR source may legally reach
+// 1.05 x 48 + 0.5 = 50.9 V (vSrcNew + vSrcValid, pd::spec::over_spec_mv), so the abort sits well above the spec's own ceiling; a reading
+// between the two is a finding the charger test and PD Spec report, not a fault. On the INA226 the 36 V level's 38.3 V spec ceiling
+// is above the 37.8 V abort: the abort wins there. One helper for both
 // guards, the runner's per-sample check and the sink's VBUS guard (Sink::on_vbus).
 inline constexpr bool fits_monitor(std::uint32_t mv, std::uint32_t cap_mv) { return mv <= cap_mv; }
-inline constexpr std::uint32_t overcap_abort_mv(std::uint32_t cap_mv) { return cap_mv + cap_mv / 20; }
+inline constexpr std::uint32_t kEprAbortMv = 55000;   // the 48 V units' hard abort (user decision 2026-12-17)
+inline constexpr std::uint32_t overcap_abort_mv(std::uint32_t cap_mv) { return cap_mv > 36000 ? kEprAbortMv : cap_mv + cap_mv / 20; }
 static_assert(overcap_abort_mv(36000) == 37800 && overcap_abort_mv(36000) < 40000, "the INA226 abort line stays under 40 V");
-static_assert(overcap_abort_mv(48000) == 50400, "INA228/237: 48 V + 5 %");
+static_assert(overcap_abort_mv(48000) == 55000 && overcap_abort_mv(48000) > 48000 + 48000 / 20 + 500, "INA228/237: 55 V, over the 50.9 V spec ceiling");
 
 // One message to transmit. `data` = the bytes after the header (data objects little endian; for
 // an extended message the 2-byte extended header first). The driver fills the MessageID.

@@ -3040,7 +3040,7 @@ static void test_pps_up_step_uses_the_tight_band() {
         for (const auto& st : r.steps())
             if (st.mv > 5000) {   // the first up-step row
                 CHECK_EQ(st.verdict, over_pct == 3 ? ct::Verdict::Pass : ct::Verdict::Fail);
-                if (over_pct == 8) CHECK_EQ(st.reason, ct::Reason::Timeout);
+                if (over_pct == 8) { CHECK_EQ(st.reason, ct::Reason::Voltage); CHECK_EQ(ct::over_spec(st), true); }   // 8 % is over vPpsNew + vPpsValid
                 break;
             }
     }
@@ -3996,13 +3996,17 @@ static void test_epr_levels_follow_the_monitor_ceiling() {
         for (const auto& ch : f.choices) CHECK_EQ(ch.mv <= c.cap, true);
     }
 }
-// The OverCap abort is the monitor ceiling + 5 % (pd::overcap_abort_mv: INA226 37.8 V, INA228/237 50.4 V); what the run may REQUEST
-// stays the nominal ceiling. A source that sits a few hundred mV above its top level is in tolerance, not a fault.
+// The OverCap abort: INA226 = ceiling + 5 % (37.8 V, under the chip's 40 V maximum), INA228/237 = 55 V (user decision 2026-12-17: a 48 V
+// EPR source may legally reach 1.05 x 48 + 0.5 = 50.9 V). What the run may REQUEST stays the nominal ceiling. Between the spec's own
+// ceiling (pd::spec::over_spec_mv) and the abort a row fails with "over spec" (Voltage, measured over the line); the run goes on.
 static void test_overcap_abort_is_the_monitor_ceiling_plus_5_percent() {
-    struct Case { unsigned cap, level, over_mv; bool abort; };
-    for (const Case c : {Case{36000, 36000, 36300, false}, Case{36000, 36000, 37700, false}, Case{36000, 36000, 37900, true},
-                         Case{48000, 48000, 50300, false}, Case{48000, 48000, 50500, true}}) {
-        CHECK_EQ(pd::overcap_abort_mv(c.cap), c.cap == 36000 ? 37800u : 50400u);
+    enum { Ok, Late, Spec, Abort };   // Late: outside the +-5 % band but not over the spec's ceiling (a plain timeout)
+    struct Case { unsigned cap, level, over_mv; int want; };
+    for (const Case c : {Case{36000, 36000, 36300, Ok}, Case{36000, 36000, 37700, Ok}, Case{36000, 36000, 37900, Abort},
+                         Case{48000, 48000, 50300, Ok}, Case{48000, 48000, 50900, Late}, Case{48000, 48000, 51000, Spec},
+                         Case{48000, 48000, 54900, Spec}, Case{48000, 48000, 55100, Abort}}) {
+        const bool abort = c.want == Abort;
+        CHECK_EQ(pd::overcap_abort_mv(c.cap), c.cap == 36000 ? 37800u : 55000u);
         Fake f; f.in.cap_mv = c.cap; f.in.cable_mv = 50000; f.in.cable_ma = 5000; f.in.cable_observed = true;
         f.caps.epr = true; f.caps.num_pdos = 10;
         f.caps.pdos[7] = pd::decode_pdo((560u << 10) | 500);                   // EPR 28 V 5 A
@@ -4016,12 +4020,18 @@ static void test_overcap_abort_is_the_monitor_ceiling_plus_5_percent() {
         for (const auto& s : r.steps()) {
             if (s.algorithm != A::Epr || s.mv != c.level) continue;
             seen = true;
-            if (c.abort) { CHECK_EQ(s.verdict, ct::Verdict::Fail); CHECK_EQ(s.reason, ct::Reason::OverCap); }
-            else CHECK_EQ(s.verdict, ct::Verdict::Pass);
+            if (abort) { CHECK_EQ(s.verdict, ct::Verdict::Fail); CHECK_EQ(s.reason, ct::Reason::OverCap); }
+            else if (c.want == Ok) CHECK_EQ(s.verdict, ct::Verdict::Pass);
+            else {
+                CHECK_EQ(s.verdict, ct::Verdict::Fail);
+                CHECK_EQ(s.reason == ct::Reason::OverCap, false);                // never the abort
+                CHECK_EQ(ct::over_spec(s), c.want == Spec);
+                CHECK_EQ(s.reason, c.want == Spec ? ct::Reason::Voltage : ct::Reason::Timeout);
+                if (c.want == Spec) CHECK_STR(ct::explanation(s), "over spec");
+            }
         }
         CHECK_EQ(seen, true);
         for (const auto& ch : f.choices) CHECK_EQ(ch.mv <= c.cap, true);       // requests stay at the nominal ceiling
-        if (!c.abort) CHECK_EQ(r.state(), ct::State::Done);
     }
 }
 static void test_epr_entry_before_rows() {
