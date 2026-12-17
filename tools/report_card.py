@@ -480,8 +480,8 @@ def decode(b):
         if b[q + 13] & 4:   # the charger under test powered the K2 (the key only appears then, as in the firmware's JSON)
             card["cable"]["self_powered"] = 1
         g = (b[q + 13] >> 3) & 7   # the Ra guard's reading + 1 (0 = not judged: the key is then absent, as in the firmware's JSON)
-        if 1 <= g <= 4:
-            card["cable"]["guard"] = ("unknown", "none", "cable", "direct")[g - 1]
+        if 1 <= g <= 5:
+            card["cable"]["guard"] = ("unknown", "none", "cable", "direct", "one-wire")[g - 1]
         if b[q + 13] & 0x40:       # the user started anyway against a refusing reading
             card["cable"]["guard_bypassed"] = 1
         if b[q + 15] & 1:   # src_flags: the source listed OPPO's SVID (the key only appears then, as in the firmware's JSON)
@@ -719,7 +719,8 @@ SWITCHING = ["not run", "PD back", "no PD", "PD at the wrong voltage", "no legac
              "PD held through the legacy unit", "rebooted"]                                          # charger_test::Switching
 SW_UNITS = ["PD", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO", "PD low"]   # charger_test::Unit
 CABLE_IDS = ["no e-marker", "3A cable", "5A EPR cable"]                                             # charger_test::CableId
-CABLE_SKIPS = ["not run", "read", "e-marker answered", "Ra refused", "inline", "self-powered", "no spoof", "no list", "rebooted"]
+CABLE_SKIPS = ["not run", "read", "e-marker answered", "Ra refused", "inline", "self-powered", "no spoof", "no list", "rebooted",
+               "one-wire cable"]
 
 
 def cable_flagged(cable, i: int, pdp_w: int) -> bool:

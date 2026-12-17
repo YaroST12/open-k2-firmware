@@ -814,6 +814,14 @@ run with the EPR identity for the whole run went from 27 pass to 1 pass. The car
 Limitation (decided, not a bug): a self-powered or bus-powered run keeps Ra for every unit, so D+/D- results on a source
 with `ra-disables-legacy` are not valid there. Run those units with the spoof off, or from a HID-powered K2.
 
+One-wire cable (pattern `ra-on-the-cable-cc`, user 2026-12-17): when the driver names a cable's one CC wire under the run's Ra
+(`fusb302::ra_one_wire`, CC1 or CC2), the page drops the identity for the rest of the run (`one_wire_step`): Ra, forced line and
+spoof off, the run's Rd stays, a START wait or a Pd attach wait starts again on the live wire. `identity(true)`, `identity_oppo` and
+the cable check's identities arm nothing after that (`CableSkip::OneWire`; a read under way when the cable is named ends with it). `Input::one_wire` drops the spoof's limits, and the
+modes the 0x2717 chain unlocked run at their offered level (the cable cannot be read). The card's guard reads `one-wire`
+(`report_card::kCableGuardOneWire`), the Results grid shows "SPOOF off: one-wire cable". A pinned self-powered K2 keeps its lines
+and logs a warning. A resume after a reboot arms the journaled identity again and finds the cable again.
+
 ## Re-announced source list
 
 A source may announce its capabilities again after the cable discovery (SOP' query), with different currents or extra
@@ -966,11 +974,15 @@ How a PD row is judged and how long it waits. All of it is host-tested; none of 
   a run that reboots between the cable read and the EPR rows plans and runs as the uninterrupted one would.
 - **The Xiaomi unit and the preview.** The chain row is planned whenever fixed or PPS is selected; its mode rows only exist
   once the chain has run (they are inserted behind it from the diff), so `Runner::preview` counts the chain row alone.
-- **Overvoltage abort = monitor ceiling + 5 %.** What the run may REQUEST stays the nominal monitor ceiling (`fits_monitor`,
+- **Overvoltage abort and the over-spec finding.** What the run may REQUEST stays the nominal monitor ceiling (`fits_monitor`,
   `request_cap_mv`: 36 V INA226, 48 V INA228/237; a 48 V level on a 36 V monitor is still a skip). The abort that ends the run
-  with `OverCap` (the runner's per-sample check and `Sink::on_vbus`) sits at `pd::overcap_abort_mv` = ceiling + 5 %, 37.8 V on an
-  INA226 and 50.4 V on an INA228/237, so a source that lands 36.3 V on its 36 V level is in tolerance. The 50 V EPR cable class
-  tolerates the same 50.4 V (`measured_cable_limit_mv`), like the 20 V class tolerates 21 V.
+  with `OverCap` (the runner's per-sample check and `Sink::on_vbus`) sits at `pd::overcap_abort_mv`: ceiling + 5 % = 37.8 V on an
+  INA226 (under the chip's 40 V maximum), a fixed 55 V on an INA228/237 (user decision 2026-12-17). The spec's own ceiling for a
+  level is `pd::spec::over_spec_mv` = 1.05 x level + 0.5 V (vSrcNew + vSrcValid; PPS +0.1 V, AVS +0.5 V): 50.9 V at 48 V, 38.3 V
+  at 36 V, 29.9 V at 28 V. A row that ends above it fails with Reason::Voltage shown as "over spec" (measured V = the value column;
+  a row that never settled is read the same unless it was a down-step), and the run goes on. PD Spec already grades the same line
+  (Overshoot / PpsOvershoot / AvsOvershoot) and is unchanged. On an INA226 the 36 V level's 38.3 V line is above its 37.8 V abort:
+  the abort wins there. The 50 V EPR cable class tolerates the spec's 50.9 V (`measured_cable_limit_mv`), the 20 V class 21 V.
 
 ## Results grid
 

@@ -146,6 +146,10 @@ struct StubState {
     // ra_detach (with model_ra): ra_set(true) on an attached partner (caps.active_cc != 0, no pin) detaches it as the driver does
     // (detach_reset: caps, contract and VBUS gone); the source is back at the next rd_for_run(true), caps and 5 V contract as before.
     bool ra_detach = false, ra_back = false;
+    // one_wire: the line of a one-wire cable's CC wire (pattern ra-on-the-cable-cc; 0 = a normal plug). ra_one_wire() names it while the
+    // Ra mode is on (the driver's 500 ms hold is test_fusb302_scan's); one_wire 1 under the Ra: a Pd unit's attach brings no contract
+    // (the source sees an Ra and no Rd).
+    std::uint8_t one_wire = 0;
     int ra_detaches = 0;
     // ra_dark (with ra_detach): a source that stays dark after the Ra blink (a power bank): neither the Rd (rd_for_run) nor the CC cycle
     // (rescan::request) brings it back; a plain unit_attach with no Ra mode after the Rd was off does (what `pd attach` is, counted in
@@ -271,6 +275,7 @@ struct StubState {
     int fc_start_fail = 0;       // k2::fc::Fail returned by fctrig::start while non-zero
     int fc_retargets = 0, fc_retarget_mv = 0, fc_retarget_fail = 0;   // fctrig::set_target calls
     int max_vbus_mv = 36000;     // power::max_vbus_mv() of the stub (INA226)
+    int max_request_mv = 36000;  // power::max_request_mv() of the stub (INA226)
     int fc_state = 0;            // k2::fc::State returned by the fctrig stub
     int fc_status_fail = 0, fc_status_ident = 0;   // the status()'s fail (k2::fc::Fail; non-zero: a started session reads Failed) and VOOC ident (0xAC)
     k2::fc::Caps fc_caps;        // fctrig::caps() of the stub: what the SCP / UFCS sessions read

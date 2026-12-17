@@ -53,8 +53,15 @@ class Preflight(unittest.TestCase):
         r = self.run_pf([{"vbus_mv": 5120, "pd_valid": False}, cut, cut, {"vbus_mv": 5120, "pd_valid": False}])
         self.assertIsNone(r)
 
-    def test_legacy_only_proceeds(self):
-        self.assertIsNone(self.run_pf([{"vbus_mv": 5000, "pd_valid": False}, {"vbus_mv": 5000, "pd_valid": False}]))
+    def test_no_caps_while_passive_proceeds_and_never_says_legacy_only(self):
+        # Xiaomi 120W USB-A, 2026-12-17: a passive K2 presents no Rd and the rescan cycles CC without one, so a source that waits for
+        # an Rd never offers here. The run's PD units then got all 6 PDOs: the note must not call the run legacy-only.
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            r = self.run_pf([{"vbus_mv": 5000, "pd_valid": False}, {"vbus_mv": 5000, "pd_valid": False}])
+        self.assertIsNone(r)
+        self.assertNotIn("legacy-only", err.getvalue())
+        self.assertIn("PD units", err.getvalue())
 
 
 class VbusWait(unittest.TestCase):
@@ -509,8 +516,10 @@ class CableDefaultRun(unittest.TestCase):
     """Without --cable ct_start sends no identity (the device's own choice, the EPR spoof, runs) and prints it; with --cable it
     sends that choice. A START the Ra guard refuses exits 6 and says how to run without the identity."""
 
-    def run_main(self, argv, started=None, device_choice=("builtin", 1)):
+    def run_main(self, argv, started=None, device_choice=("builtin", 1), stateful=False):
         sent = []          # the choices passed to charger_cable (None = a read)
+        dev = {"c": device_choice}
+        kinds = {0: "off", 1: "builtin", 2: "saved"}
         started = ct_start.STARTED if started is None else started
 
         class FakeLink:
@@ -538,7 +547,10 @@ class CableDefaultRun(unittest.TestCase):
 
         def cable(link, choice=None):
             sent.append(choice)
-            return {"choice": device_choice[0], "choice_seq": device_choice[1], "run": "off", "run_seq": 0, "run_name": ""}
+            if stateful and choice is not None:
+                dev["c"] = (kinds[choice[0]], choice[1])
+            c = dev["c"] if stateful else device_choice
+            return {"choice": c[0], "choice_seq": c[1], "run": "off", "run_seq": 0, "run_name": ""}
 
         err = io.StringIO()
         with patch.dict(os.environ, {"K2_TRANSPORT": "hid"}), \
@@ -557,7 +569,22 @@ class CableDefaultRun(unittest.TestCase):
              patch.object(ct_start.charger_summary, "summarize", lambda r: "SUMMARY"), \
              contextlib.redirect_stderr(err):
             rc = ct_start.main(argv)
+        self.device_after = dev["c"]
         return rc, sent, err.getvalue()
+
+    def test_an_explicit_cable_serves_the_run_only(self):
+        rc, sent, text = self.run_main(["--wait", "5", "--cable", "off"], stateful=True)
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.device_after, ("builtin", 1))       # the device's choice is back: the next run keeps its spoof
+        self.assertIn("cable choice: builtin:1 at the start, off at the end, restored to builtin:1", text)
+        rc, sent, text = self.run_main(["--wait", "5", "--cable", "off"], started=ct_start.REFUSED, stateful=True)
+        self.assertEqual(rc, 6)
+        self.assertEqual(self.device_after, ("builtin", 1))       # an early exit restores it too
+
+    def test_no_cable_flag_restores_nothing(self):
+        rc, sent, text = self.run_main(["--wait", "5"], stateful=True)
+        self.assertEqual(sent, [None, None])                      # the read before START and the summary's read, no write
+        self.assertNotIn("cable choice:", text)
 
     def test_no_cable_flag_sends_nothing_and_prints_the_devices_choice(self):
         rc, sent, text = self.run_main(["--wait", "5"])
@@ -569,12 +596,12 @@ class CableDefaultRun(unittest.TestCase):
     def test_an_explicit_cable_is_sent_before_start(self):
         rc, sent, text = self.run_main(["--wait", "5", "--cable", "off"])
         self.assertEqual(rc, 0)
-        self.assertEqual(sent[0], (0, 0))                 # off is still selectable, and it is sent
+        self.assertEqual(sent[:2], [None, (0, 0)])        # the device's choice is read (to put back), then off is sent
         self.assertIn("cable identity: off", text)
         rc, sent, text = self.run_main(["--wait", "5", "--cable", "builtin:xiaomi-6a"])
-        self.assertEqual(sent[0], (1, 2))
+        self.assertEqual(sent[1], (1, 2))
         rc, sent, text = self.run_main(["--wait", "5", "--cable", "builtin:cuktech-6a"])   # the older name of id 2
-        self.assertEqual(sent[0], (1, 2))
+        self.assertEqual(sent[1], (1, 2))
 
     def test_a_guard_refusal_exits_six_and_points_at_cable_off(self):
         rc, sent, text = self.run_main(["--wait", "5"], started=ct_start.REFUSED)
@@ -684,7 +711,8 @@ class LockReleaseAfterStart(unittest.TestCase):
         for i, (e, d) in enumerate(events):
             if e == "poll":
                 self.assertEqual(d, 1)
-                self.assertEqual(events[i + 1], ("R", 0))
+                after = [x for x in events[i + 1:] if x[0] != "call"]   # the summary's hold also reads the view (run guard)
+                self.assertEqual(after[0], ("R", 0))
 
 
 

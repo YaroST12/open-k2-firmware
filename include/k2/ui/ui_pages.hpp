@@ -509,6 +509,8 @@ private:
     void attach(charger_test::Mode) override;
     void identity(bool) override;      // Ra mode + spoof on for the Pd-mode units, off for the Legacy ones (only while detached)
     void drop_identity();              // Ra, forced scan line and spoof off; run_cable_ stays for the card header
+    void one_wire_step(uint32_t now);  // pattern ra-on-the-cable-cc: the identity off for the run once the driver names a one-wire cable
+    bool one_wire() const;             // this run found a one-wire cable (run_guard_ = report_card::kCableGuardOneWire)
     bool oppo_available() const override;   // the OPPO units may take the built-in OnePlus cable (no sink inline)
     bool identity_oppo() override;     // the OnePlus cable identity + Ra mode for a D+/D- OPPO unit (run_cable_ untouched); false = refused
     charger_test::CableSkip cable_identity(charger_test::CableId) override;   // the cable check's identity for the next attach (run_cable_ untouched)
@@ -647,6 +649,7 @@ private:
     mutable uint16_t seen_cable_ma_ K2_BSS_INIT(0);
     mutable bool seen_cable_ K2_BSS_INIT(false);
     uint8_t run_guard_ K2_BSS_INIT(0);                // the Ra guard's reading of the run in flight, journal / card encoding (RunMeta::guard)
+    bool one_wire_warned_ K2_BSS_INIT(false);         // one_wire_step's self-powered warning is logged (once per run)
     uint8_t reattach_ K2_BSS_INIT(0);
     bool journal_active_ K2_BSS_INIT(false), resume_pending_ K2_BSS_INIT(false);
     bool journal_closed_ K2_BSS_INIT(false);   // closing() already wrote this run's Finish (poll() need not write it again)

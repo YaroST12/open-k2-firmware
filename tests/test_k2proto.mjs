@@ -1729,6 +1729,24 @@ test("pdAttach defaults to 5 V and sends the confirm flag only when asked", asyn
   assert.deepEqual(sent[3], [P.CMD.PD_ATTACH, [0x28, 0x23, 0, 0, 1]]);
 });
 
+test("pdAttach clamps to the unit's request ceiling: 48 V INA237, 36 V INA226, 36 V when the hardware info is unknown", async () => {
+  const mk = (chip) => { const sent = [];
+    const link = { call: async (cmd, payload) => { sent.push([cmd, Array.from(payload || [])]);
+      if (cmd === P.CMD.PING) { if (chip === null) throw new P.RemoteError(P.STATUS.BAD_ARG, cmd, u8(0)); return { payload: u8(0x11, chip, 3, 1) }; }
+      return { payload: u8(5, 1, 1, 0, 4, 0x88, 0x13, 0xB8, 0x0B, 0, 0, 0, 0) }; } };
+    return { k: new P.K2Remote(link), sent }; };
+  const mvOf = (s) => s[s.length - 1][1][0] | (s[s.length - 1][1][1] << 8);
+  for (const [chip, want] of [[3, 48000], [1, 48000], [2, 36000], [null, 36000]]) {
+    const { k, sent } = mk(chip);
+    await k.pdAttach(60000, 0, { confirm: true });
+    assert.equal(mvOf(sent), want);
+  }
+  const a = mk(3); await a.k.pdAttach(20000, 0, { confirm: true }); assert.equal(mvOf(a.sent), 20000);
+  assert.equal(a.sent.length, 1, "a target at or below 36 V asks nothing about the hardware");
+  const b = mk(3); await b.k.pdAttach(48000, 0, { confirm: true }); assert.equal(mvOf(b.sent), 48000);
+  assert.equal(P.requestCeilingMv("INA237"), 48000); assert.equal(P.requestCeilingMv("INA226"), 36000); assert.equal(P.requestCeilingMv(undefined), 36000);
+});
+
 test("RemoteError names the pd::Err byte of PD_ATTACH", () => {
   assert.match(new P.RemoteError(P.STATUS.BAD_ARG, P.CMD.PD_ATTACH, u8(5)).message, /inline/);
   assert.match(new P.RemoteError(P.STATUS.BUSY, P.CMD.PD_ATTACH, u8(6)).message, /busy/);
@@ -2577,6 +2595,9 @@ test("power: decode the 18-byte payload and build the set request", () => {
   assert.deepEqual([r.brightness_now, r.brightness, r.dim_brightness, r.dim_after_s, r.off_after_s], [30, 100, 30, 60, 300]);
   assert.deepEqual([r.hclk_div, r.hclk_mhz, r.force_div, r.idle_s], [4, 60, 0, 0x01020304]);
   assert.deepEqual(r.blocked_by, ["load", "hold"]);
+  assert.equal(r.clock_src, undefined);   // 18 bytes: older firmware
+  const c = P.decodePower(Uint8Array.from([1, 2, 30, 100, 30, 0x3C, 0x00, 0x2C, 0x01, 4, 0, 0x21, 1, 1, 0x04, 0x03, 0x02, 0x01, 2, 0x00, 0x30]));
+  assert.deepEqual([c.clock_src, c.hext_wait], ["hick", 0x3000]);
   assert.deepEqual(P.powerSetBytes({}), []);
   assert.deepEqual(P.powerSetBytes({ brightness: 70, off_after: 0x0E10, force: "off", hclk: 8 }), [0x39, 70, 0x10, 0x0E, 3, 8]);
   assert.deepEqual(P.powerSetBytes({ brightness: 10, dim_brightness: 20, dim_after: 30, off_after: 600, force: "auto", hclk: "auto", wake: false }),

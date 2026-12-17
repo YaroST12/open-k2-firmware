@@ -21,7 +21,7 @@
 // The interaction logic is pure and takes the clock as an argument (a test needs no timers):
 //   armPress / armExpire / armLeftMs / armCancel   the device's arm-then-confirm: the first press arms (5 s window), the second fires
 //   footerState({connected, error, armed, leftMs, info})  what the footer band says: not connected, error, armed, info, in that order
-//   snapMv / stepMv / clampMa / pdoRows            the PD set point maths and the PDO list model, capped at the K2's 36 V monitor
+//   snapMv / stepMv / clampMa / pdoRows            the PD set point maths and the PDO list model, capped at the unit's request ceiling (36 V default)
 //   pdStep / pdSelection / contractView            the stepper buttons, the selected row, the contract KvTable rows
 //   errorText(e, what)                             a failure in plain words for the footer (never a status code)
 //   messageTableHtml                               the recent PD messages
@@ -132,11 +132,14 @@ var K2Kit = (function () {
   }
 
   // ---- PD set point -------------------------------------------------------------------------------------------------------
-  var CEILING_MV = 36000;   // the K2's VBUS monitor reads up to 36 V; nothing above it is requested
+  var CEILING_MV = 36000;   // the default request ceiling (INA226); the page sets the connected unit's (setCeilingMv: 48 V INA228/237)
+  var ceilingMv = CEILING_MV;
+  function setCeilingMv(mv) { ceilingMv = mv > 0 ? mv : CEILING_MV; }
+  function ceilingVText() { return String(ceilingMv / 1000); }
   var SAFE_MV = 5000;
   var STEP_MV = { pps: 20, avs: 100 };   // the RDO resolution of a programmable request
   function snapMv(type, mv, min, max) {
-    var hi = Math.min(max, CEILING_MV), step = STEP_MV[type] || 20;
+    var hi = Math.min(max, ceilingMv), step = STEP_MV[type] || 20;
     var v = Math.round(Math.min(Math.max(mv, min), hi) / step) * step;
     if (v > hi) v -= step;
     return Math.max(v, min);
@@ -154,18 +157,18 @@ var K2Kit = (function () {
   function pdoRows(pdos) {
     return pdos.map(function (p, i) {
       var prog = p.type === "pps" || p.type === "avs", fixed = p.type === "fixed";
-      var top = Math.min(p.max_mv, CEILING_MV), row = {
+      var top = Math.min(p.max_mv, ceilingMv), row = {
         id: String(i + 1), label: String(i + 1), kind: pdoKind(Object.assign({ pos: i + 1 }, p)), type: p.type, adjustable: prog, disabled: false, note: "", top_mv: top,
         min_mv: p.min_mv, max_mv: p.max_mv, max_ma: p.max_ma,
         value: (p.min_mv === p.max_mv ? fmtV(p.max_mv) : fmtV(p.min_mv) + "-" + fmtV(p.max_mv)) + " V " + fmtA(p.max_ma) + " A"
       };
       if (!fixed && !prog) { row.disabled = true; row.note = p.type + " PDOs are not requested from here"; return row; }
-      if (fixed && p.max_mv > CEILING_MV) { row.disabled = true; row.note = "Above the 36 V the K2 can monitor"; return row; }
+      if (fixed && p.max_mv > ceilingMv) { row.disabled = true; row.note = "Above the " + ceilingVText() + " V the K2 can monitor"; return row; }
       var mv = 0;
       if (prog) mv = snapMv(p.type, p.min_mv <= SAFE_MV && SAFE_MV <= top ? SAFE_MV : p.min_mv, p.min_mv, p.max_mv);
       row.request = { pos: i + 1, mv: mv, ma: p.max_ma, confirm: needsConfirm(fixed ? p.max_mv : mv) };
       row.note = fixed ? "fixed, " + fmtW(p.max_mv, p.max_ma) + " W"
-        : (p.type === "pps" ? "programmable" : "adjustable") + ", up to " + fmtV(top) + " V" + (top < p.max_mv ? " (capped at 36 V)" : "") +
+        : (p.type === "pps" ? "programmable" : "adjustable") + ", up to " + fmtV(top) + " V" + (top < p.max_mv ? " (capped at " + ceilingVText() + " V)" : "") +
           ", " + fmtA(p.max_ma) + " A";
       return row;
     });
@@ -377,7 +380,7 @@ var K2Kit = (function () {
       var l = levels[proto];
       if (!l || FC_NO_TRIGGER.indexOf(proto) >= 0) return;
       var qc = proto.indexOf("qc") === 0;
-      var mv = l.mv.filter(function (v) { return v <= CEILING_MV && (!qc || v <= FC_MAX_QC_MV); });
+      var mv = l.mv.filter(function (v) { return v <= ceilingMv && (!qc || v <= FC_MAX_QC_MV); });
       if (!mv.length) return;
       var d = mv.indexOf(l.mv[l.def]);
       out.push({ proto: proto, mv: mv, def: d < 0 ? 0 : d });
@@ -984,7 +987,7 @@ var K2Kit = (function () {
     flowGlyph: flowGlyph, stripFields: stripFields, stripHtml: stripHtml, railHtml: railHtml, navRowsHtml: navRowsHtml, sectionHeadHtml: sectionHeadHtml,
     nwPageHtml: nwPageHtml, offScreenHtml: offScreenHtml, RING: RING, KIDS: KIDS, NW_PAGES: NW_PAGES, routeArg: routeArg, parentOf: parentOf, sectionOf: sectionOf,
     ARM_MS: ARM_MS, armPress: armPress, armExpire: armExpire, armLeftMs: armLeftMs, armCancel: armCancel, footerState: footerState,
-    CEILING_MV: CEILING_MV, snapMv: snapMv, stepMv: stepMv, clampMa: clampMa, needsConfirm: needsConfirm, pdoRows: pdoRows, pdRequestFor: pdRequestFor,
+    CEILING_MV: CEILING_MV, setCeilingMv: setCeilingMv, snapMv: snapMv, stepMv: stepMv, clampMa: clampMa, needsConfirm: needsConfirm, pdoRows: pdoRows, pdRequestFor: pdRequestFor,
     FC_MAX_QC_MV: FC_MAX_QC_MV, fcOffers: fcOffers, fcNeedsConfirm: fcNeedsConfirm, fcDetected: fcDetected,
     fcSelection: fcSelection, fcStepLevel: fcStepLevel, ROUTES: ROUTES, routeFor: routeFor, pageTitle: pageTitle,
     fmtV: fmtV, fmtA: fmtA, fmtW: fmtW,

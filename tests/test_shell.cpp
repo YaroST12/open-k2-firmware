@@ -69,7 +69,19 @@ bool said(const Fake& f, const char* s) { return f.out.find(s) != std::string::n
 
 }  // namespace
 
+// The shell parses up to 48 V; a unit's own ceiling is checked against power::max_request_mv() at run time.
+static void test_mv_over_limit() {
+    CHECK_EQ(shell::mv_over_limit(40000, 36000), true);    // INA226: refused, never clamped by an engine
+    CHECK_EQ(shell::mv_over_limit(36000, 36000), false);
+    CHECK_EQ(shell::mv_over_limit(40000, 48000), false);   // INA237 / INA228
+    CHECK_EQ(shell::mv_over_limit(48000, 48000), false);
+    CHECK_EQ(shell::mv_over_limit(48001, 48000), true);
+    CHECK_EQ(shell::mv_over_limit(40000, 0), false);       // no monitor chip: the engine says so
+    CHECK_EQ(shell::kMaxMv >= 48000, true);                // the parser never narrows a unit's ceiling
+}
+
 int main() {
+    test_mv_over_limit();
     Fake f;
     // help and state
     CHECK_STR((run(f, "help")).c_str(), "");
@@ -113,7 +125,8 @@ int main() {
     CHECK_STR((run(f, "fc trigger vivo 9000 confirm")).c_str(), "fc10,9000c;");
     CHECK_STR((run(f, "fc trigger svooc65 5000")).c_str(), "fc8,5000;");
     CHECK_STR((run(f, "fc trigger qc3 36000 confirm")).c_str(), "fc1,36000c;");
-    CHECK_STR((run(f, "fc trigger qc3 36001 confirm")).c_str(), "");
+    CHECK_STR((run(f, "fc trigger qc3 48000 confirm")).c_str(), "fc1,48000c;");
+    CHECK_STR((run(f, "fc trigger qc3 48001 confirm")).c_str(), "");
     CHECK_STR((run(f, "fc trigger qc3 0 confirm")).c_str(), "");
     CHECK_STR((run(f, "fc trigger nope 5000")).c_str(), "");
     CHECK_STR((run(f, "fc trigger qc3")).c_str(), "");
@@ -416,7 +429,7 @@ int main() {
         {"ufcs raw", "err: missing argument\r\n"},
         {"vivo raw zz", "err: argument must be an even-length hex string (max 32 bytes)\r\n"},
         {"vooc answer 1", "err: missing argument\r\n"},
-        {"qc2 36001 confirm", "err: argument must be a number (max 36000)\r\n"},
+        {"qc2 48001 confirm", "err: argument must be a number (max 48000)\r\n"},
         {"pd request", "err: missing argument\r\n"},
         {"pd pps 1", "err: missing argument\r\n"},
         {"lcd show", "ok\r\n"},
@@ -466,7 +479,7 @@ int main() {
             }
         }
         CHECK_EQ(total, 101574);
-        CHECK_EQ(h, 0xf3d9cfe5u);
+        CHECK_EQ(h, 0x315388b6u);   // the lab number-cap text now says max 48000
     }
 
     return test_report("test_shell");

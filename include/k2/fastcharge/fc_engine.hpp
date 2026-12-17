@@ -92,7 +92,7 @@ struct Env {
     virtual int vbus_mv() { return -1; }       // measured VBUS, < 0 when unknown
     virtual int dp_mv() { return -1; }
     virtual int dm_mv() { return -1; }
-    virtual int ceiling_mv() { return 0; }     // power::max_vbus_mv(); 0 = nothing may be triggered
+    virtual int ceiling_mv() { return 0; }     // power::max_request_mv(); 0 = nothing may be triggered
     virtual link::Reason inline_reason() { return link::Reason::None; }   // k2::link::inline_now()
     // Only the source's own unanswered caps behind the K2 (k2::link::silent_caps_only_now()): the one inline case a VOOC-family
     // start may override, and only when its caller allowed inline.

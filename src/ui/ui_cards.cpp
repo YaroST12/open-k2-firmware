@@ -748,6 +748,7 @@ void CardsPage::load_cur() {
         result_layout::OemNotes oem;
         oem.headers = false;
         oem.deep = &deep_; oem.pdp_w = cur_.id.pdp_w;
+        oem.one_wire = (cur_.cable.flags & rc::kCableGuardMask) >> rc::kCableGuardShift == rc::kCableGuardOneWire;
         compact_line_n_ = result_layout::build_compact(compact_, result_layout::kGridMetrics, compact_lines_,
                                                        std::span<const charger_test::Step>(steps_.data(), steps_n_), oem);
     }

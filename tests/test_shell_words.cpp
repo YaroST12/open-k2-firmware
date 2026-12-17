@@ -166,7 +166,9 @@ const char* const kLines[] = {
     "fc trigger vivo 9000 confirm",
     "fc trigger svooc65 5000",
     "fc trigger qc3 36000 confirm",
-    "fc trigger qc3 36001 confirm",
+    "fc trigger qc3 36001 confirm",   // a 48 V unit's range
+    "fc trigger qc3 48000 confirm",
+    "fc trigger qc3 48001 confirm",
     "fc trigger qc3 0 confirm",
     "fc trigger nope 5000",
     "fc trigger qc3",

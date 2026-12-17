@@ -2014,17 +2014,19 @@ var K2Proto = (function () {
     return m;
   }
   // POWER (0x37): state, force, bright_now, bright, dim_bright (u8), dim_after_s, off_after_s (u16), hclk_div, force_div, blocked, panel,
-  // wake_remote (u8), idle_s (u32), little endian. A set request is a mask byte plus the present fields in mask order (see powerSetBytes).
+  // wake_remote (u8), idle_s (u32), then on newer firmware clock_src (u8: unknown, hext, hick) and hext_wait (u16), little endian. A set request is a mask byte plus the present fields in mask order (see powerSetBytes).
   var POWER_STATES = ["active", "dim", "off"], POWER_FORCES = ["auto", "active", "dim", "off"], POWER_PANELS = ["awake", "asleep", "waking"];
   var POWER_BLOCKS = [["load", 1], ["uart2", 2], ["sniff", 4], ["monitor", 8], ["fc", 16], ["hold", 32]];   // k2::idle_hw::Block bits
   function decodePower(p) {
     need(p, 18, "power");
     var v = dv(p);
-    return { state: name(POWER_STATES, p[0]), force: name(POWER_FORCES, p[1]), brightness_now: p[2], brightness: p[3], dim_brightness: p[4],
+    var r = { state: name(POWER_STATES, p[0]), force: name(POWER_FORCES, p[1]), brightness_now: p[2], brightness: p[3], dim_brightness: p[4],
              dim_after_s: v.getUint16(5, true), off_after_s: v.getUint16(7, true),
              hclk_div: p[9], hclk_mhz: p[9] ? Math.floor(240 / p[9]) : 0, force_div: p[10], blocked: p[11],
              blocked_by: POWER_BLOCKS.filter(function (b) { return p[11] & b[1]; }).map(function (b) { return b[0]; }),
              panel: name(POWER_PANELS, p[12]), wake_on_remote: !!p[13], idle_s: v.getUint32(14, true) };
+    if (p.length >= 21) { r.clock_src = name(["unknown", "hext", "hick"], p[18]); r.hext_wait = v.getUint16(19, true); }   // older firmware: 18 bytes
+    return r;
   }
   // o: { brightness, dim_brightness, dim_after, off_after, force ("auto|active|dim|off"), hclk ("auto" or 1/2/4/8), wake (bool) }; empty = a read.
   function powerSetBytes(o) {
@@ -2424,6 +2426,9 @@ var K2Proto = (function () {
     catch (e) { if (!(e instanceof RemoteError || e instanceof FrameError)) throw e; /* older firmware: no hardware part */ }
     return info;
   };
+  // The request ceiling of a monitor chip (power::max_request_mv): 36 V INA226, 48 V INA228 / INA237; unknown = 36 V.
+  var DEFAULT_CEILING_MV = 36000;
+  function requestCeilingMv(monitor) { return monitor === "INA228" || monitor === "INA237" ? 48000 : DEFAULT_CEILING_MV; }
   K2Remote.prototype.state = async function () { return decodeState((await this.link.call(CMD.GET_STATE)).payload); };
   // GET_STATE parts: firmware older than the shell-parity build answers BadLength / BadArg to a part byte, which reads as null.
   K2Remote.prototype.statePart = async function (part, decode) {
@@ -3088,7 +3093,13 @@ var K2Proto = (function () {
     target_mv = target_mv || 5000;
     target_ma = target_ma || 0;
     var confirm = !!(o && o.confirm);
-    if (target_mv > 36000) target_mv = 36000;
+    // Clamp to this unit's request ceiling; the hardware info is read only for a target above the 36 V default.
+    if (target_mv > DEFAULT_CEILING_MV) {
+      var hw = null;
+      try { hw = decodePingHw((await this.link.call(CMD.PING, new Uint8Array([1]))).payload); }
+      catch (e) { if (!(e instanceof RemoteError || e instanceof FrameError)) throw e; /* older firmware: the 36 V default */ }
+      target_mv = Math.min(target_mv, requestCeilingMv(hw && hw.monitor));
+    }
     var payload = [target_mv & 255, target_mv >> 8];
     if (target_ma > 0 || confirm) payload = payload.concat([target_ma & 255, target_ma >> 8]);
     if (confirm) payload.push(1);
@@ -5395,7 +5406,7 @@ var K2Proto = (function () {
     CARD_GROUPS: CARD_GROUPS, packRequest: packRequest, parseResponse: parseResponse, isResponse: isResponse, isEvent: isEvent, parseEvent: parseEvent,
     decodeEvents: decodeEvents, changeBits: changeBits, CHANGE_BITS: CHANGE_BITS,
     isBootloaderFrame: isBootloaderFrame, classify: classify, logText: logText,
-    directionOf: directionOf, decodePing: decodePing, decodePingHw: decodePingHw, decodeState: decodeState, decodeSession: decodeSession, decodeDiag: decodeDiag, decodeKeys: decodeKeys, decodePdo: decodePdo, decodeEprInfo: decodeEprInfo, decodeTransCapStatus: decodeTransCapStatus, PDP_SOURCES: PDP_SOURCES,
+    directionOf: directionOf, decodePing: decodePing, decodePingHw: decodePingHw, requestCeilingMv: requestCeilingMv, decodeState: decodeState, decodeSession: decodeSession, decodeDiag: decodeDiag, decodeKeys: decodeKeys, decodePdo: decodePdo, decodeEprInfo: decodeEprInfo, decodeTransCapStatus: decodeTransCapStatus, PDP_SOURCES: PDP_SOURCES,
     decodeChargerTest: decodeChargerTest, testRow: testRow, decodeChargerTestView: decodeChargerTestView, decodeChargerTestNow: decodeChargerTestNow, TEST_ALGORITHMS: TEST_ALGORITHMS, TEST_REASONS: TEST_REASONS, TEST_STAGES: TEST_STAGES, TEST_LEVELS: TEST_LEVELS, SWEEP_DEPTHS: SWEEP_DEPTHS,
     TEST_STATES: TEST_STATES, CARD_STATES: CARD_STATES, TEST_UNITS: TEST_UNITS, TEST_UNIT_LABELS: TEST_UNIT_LABELS, TEST_DEFAULT_UNITS: TEST_DEFAULT_UNITS,
     CT_START_REQ: CT_START_REQ, CT_CANCEL_REQ: CT_CANCEL_REQ, CT_START_CONFIRM: CT_START_CONFIRM, CT_START_ALL_TESTS: CT_START_ALL_TESTS,
@@ -5445,7 +5456,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
 // The interaction logic is pure and takes the clock as an argument (a test needs no timers):
 //   armPress / armExpire / armLeftMs / armCancel   the device's arm-then-confirm: the first press arms (5 s window), the second fires
 //   footerState({connected, error, armed, leftMs, info})  what the footer band says: not connected, error, armed, info, in that order
-//   snapMv / stepMv / clampMa / pdoRows            the PD set point maths and the PDO list model, capped at the K2's 36 V monitor
+//   snapMv / stepMv / clampMa / pdoRows            the PD set point maths and the PDO list model, capped at the unit's request ceiling (36 V default)
 //   pdStep / pdSelection / contractView            the stepper buttons, the selected row, the contract KvTable rows
 //   errorText(e, what)                             a failure in plain words for the footer (never a status code)
 //   messageTableHtml                               the recent PD messages
@@ -5556,11 +5567,14 @@ var K2Kit = (function () {
   }
 
   // ---- PD set point -------------------------------------------------------------------------------------------------------
-  var CEILING_MV = 36000;   // the K2's VBUS monitor reads up to 36 V; nothing above it is requested
+  var CEILING_MV = 36000;   // the default request ceiling (INA226); the page sets the connected unit's (setCeilingMv: 48 V INA228/237)
+  var ceilingMv = CEILING_MV;
+  function setCeilingMv(mv) { ceilingMv = mv > 0 ? mv : CEILING_MV; }
+  function ceilingVText() { return String(ceilingMv / 1000); }
   var SAFE_MV = 5000;
   var STEP_MV = { pps: 20, avs: 100 };   // the RDO resolution of a programmable request
   function snapMv(type, mv, min, max) {
-    var hi = Math.min(max, CEILING_MV), step = STEP_MV[type] || 20;
+    var hi = Math.min(max, ceilingMv), step = STEP_MV[type] || 20;
     var v = Math.round(Math.min(Math.max(mv, min), hi) / step) * step;
     if (v > hi) v -= step;
     return Math.max(v, min);
@@ -5578,18 +5592,18 @@ var K2Kit = (function () {
   function pdoRows(pdos) {
     return pdos.map(function (p, i) {
       var prog = p.type === "pps" || p.type === "avs", fixed = p.type === "fixed";
-      var top = Math.min(p.max_mv, CEILING_MV), row = {
+      var top = Math.min(p.max_mv, ceilingMv), row = {
         id: String(i + 1), label: String(i + 1), kind: pdoKind(Object.assign({ pos: i + 1 }, p)), type: p.type, adjustable: prog, disabled: false, note: "", top_mv: top,
         min_mv: p.min_mv, max_mv: p.max_mv, max_ma: p.max_ma,
         value: (p.min_mv === p.max_mv ? fmtV(p.max_mv) : fmtV(p.min_mv) + "-" + fmtV(p.max_mv)) + " V " + fmtA(p.max_ma) + " A"
       };
       if (!fixed && !prog) { row.disabled = true; row.note = p.type + " PDOs are not requested from here"; return row; }
-      if (fixed && p.max_mv > CEILING_MV) { row.disabled = true; row.note = "Above the 36 V the K2 can monitor"; return row; }
+      if (fixed && p.max_mv > ceilingMv) { row.disabled = true; row.note = "Above the " + ceilingVText() + " V the K2 can monitor"; return row; }
       var mv = 0;
       if (prog) mv = snapMv(p.type, p.min_mv <= SAFE_MV && SAFE_MV <= top ? SAFE_MV : p.min_mv, p.min_mv, p.max_mv);
       row.request = { pos: i + 1, mv: mv, ma: p.max_ma, confirm: needsConfirm(fixed ? p.max_mv : mv) };
       row.note = fixed ? "fixed, " + fmtW(p.max_mv, p.max_ma) + " W"
-        : (p.type === "pps" ? "programmable" : "adjustable") + ", up to " + fmtV(top) + " V" + (top < p.max_mv ? " (capped at 36 V)" : "") +
+        : (p.type === "pps" ? "programmable" : "adjustable") + ", up to " + fmtV(top) + " V" + (top < p.max_mv ? " (capped at " + ceilingVText() + " V)" : "") +
           ", " + fmtA(p.max_ma) + " A";
       return row;
     });
@@ -5801,7 +5815,7 @@ var K2Kit = (function () {
       var l = levels[proto];
       if (!l || FC_NO_TRIGGER.indexOf(proto) >= 0) return;
       var qc = proto.indexOf("qc") === 0;
-      var mv = l.mv.filter(function (v) { return v <= CEILING_MV && (!qc || v <= FC_MAX_QC_MV); });
+      var mv = l.mv.filter(function (v) { return v <= ceilingMv && (!qc || v <= FC_MAX_QC_MV); });
       if (!mv.length) return;
       var d = mv.indexOf(l.mv[l.def]);
       out.push({ proto: proto, mv: mv, def: d < 0 ? 0 : d });
@@ -6408,7 +6422,7 @@ var K2Kit = (function () {
     flowGlyph: flowGlyph, stripFields: stripFields, stripHtml: stripHtml, railHtml: railHtml, navRowsHtml: navRowsHtml, sectionHeadHtml: sectionHeadHtml,
     nwPageHtml: nwPageHtml, offScreenHtml: offScreenHtml, RING: RING, KIDS: KIDS, NW_PAGES: NW_PAGES, routeArg: routeArg, parentOf: parentOf, sectionOf: sectionOf,
     ARM_MS: ARM_MS, armPress: armPress, armExpire: armExpire, armLeftMs: armLeftMs, armCancel: armCancel, footerState: footerState,
-    CEILING_MV: CEILING_MV, snapMv: snapMv, stepMv: stepMv, clampMa: clampMa, needsConfirm: needsConfirm, pdoRows: pdoRows, pdRequestFor: pdRequestFor,
+    CEILING_MV: CEILING_MV, setCeilingMv: setCeilingMv, snapMv: snapMv, stepMv: stepMv, clampMa: clampMa, needsConfirm: needsConfirm, pdoRows: pdoRows, pdRequestFor: pdRequestFor,
     FC_MAX_QC_MV: FC_MAX_QC_MV, fcOffers: fcOffers, fcNeedsConfirm: fcNeedsConfirm, fcDetected: fcDetected,
     fcSelection: fcSelection, fcStepLevel: fcStepLevel, ROUTES: ROUTES, routeFor: routeFor, pageTitle: pageTitle,
     fmtV: fmtV, fmtA: fmtA, fmtW: fmtW,
@@ -6745,7 +6759,7 @@ var CtGrid = (function () {
   var SW_WHY = ["", "", "", "", "no legacy", "no PD src", "self pwr", "PD held", "rebooted"];
   var SW_UNIT = ["", "PD", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO"];
   var CABLE_ID = ["no e-marker", "3A cable", "5A EPR cable"], CABLE_TAG = ["none", "3A", "EPR"];
-  var CABLE_SKIP = ["not run", "", "e-marker answered", "Ra refused", "inline", "self-powered", "no spoof", "no list", "rebooted"];
+  var CABLE_SKIP = ["not run", "", "e-marker answered", "Ra refused", "inline", "self-powered", "no spoof", "no list", "rebooted", "one-wire cable"];
   function cableFlagged(c, i, pdpW) {   // charger_test cable_cell_flagged
     if (c.st !== 1) return false;
     if (i === 2) return pdpW > 60 && c.top_ma <= 3000;
@@ -9923,7 +9937,7 @@ var K2Card = (function () {
   var MOTOROLA_VID = 0x22B8;
   var SAMSUNG_VID = 0x04E8;
   var LENOVO_VID = 0x17EF;
-  var GUARDS = ["unknown", "none", "cable", "direct"];
+  var GUARDS = ["unknown", "none", "cable", "direct", "one-wire"];
   var CABLE_KINDS = {0: "saved clone", 1: "EPR 50V 5A (built-in)", 2: "Xiaomi 6A (built-in)", 4: "OnePlus 100W (built-in)",
     255: "real cable"};
 
@@ -10543,7 +10557,7 @@ var K2Card = (function () {
       cable.spoofed = (b[q + 13] >> 1) & 1;
       if (b[q + 13] & 4) cable.self_powered = 1;
       var gd = (b[q + 13] >> 3) & 7;
-      if (gd >= 1 && gd <= 4) cable.guard = GUARDS[gd - 1];
+      if (gd >= 1 && gd <= 5) cable.guard = GUARDS[gd - 1];
       if (b[q + 13] & 0x40) cable.guard_bypassed = 1;
       card.cable = cable;
       if (b[q + 15] & 1) card.oppo_svid = 1;   // src_flags: the source listed OPPO's SVID (key only then, as in the firmware's JSON)
@@ -11184,7 +11198,7 @@ var K2Card = (function () {
       rows.push(row("Cable seen on CC", c.observed ? "yes" : "no"));
       rows.push(row("K2 spoofed a cable", c.spoofed ? "yes" : "no"));
       if (c.self_powered) rows.push(row("Power", "the charger under test powered the K2"));
-      if (c.guard) rows.push(row("Cable check", c.guard + (c.guard_bypassed ? " (started anyway)" : "")));
+      if (c.guard) rows.push(row("Cable check", (c.guard === "one-wire" ? "one-wire, not readable" : c.guard) + (c.guard_bypassed ? " (started anyway)" : "")));
       out.push({title: "Cable", groups: [{title: "Cable of this run", tone: "", rows: rows}]});
     }
 
@@ -14008,7 +14022,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function refreshPing() {
     S.due.ping = Date.now();
     return guarded("ping", async function () {
-      var p = await S.k2.ping(); S.ping = p; S.pingAt = Date.now();
+      var p = await S.k2.ping(); S.ping = p; S.pingAt = Date.now(); K2Kit.setCeilingMv(P.requestCeilingMv(p.monitor));
       var f = $("fw"); f.hidden = false; f.textContent = "fw " + p.version; S.fwText = p.version; setTail("rt-k2", p.version);
     }, true);
   }
@@ -16858,7 +16872,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     try {
       var info = await S.k2.ping();
       if (S.gen !== gen) return;
-      S.ping = info; S.pingAt = Date.now(); S.timerStart = Date.now();
+      S.ping = info; S.pingAt = Date.now(); S.timerStart = Date.now(); K2Kit.setCeilingMv(P.requestCeilingMv(info.monitor));
       var fw = $("fw"); fw.hidden = false; fw.textContent = "fw " + info.version; S.fwText = info.version;
       hold(false);
       setEnabled(true); paintShell(); routeNote(); setStatus("connected", "ok");

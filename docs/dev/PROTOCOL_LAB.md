@@ -27,7 +27,7 @@ Status: built and host-tested, NOT yet verified on hardware.
   stops after the lease (30 s by default). Closing the shell port releases only what the shell started, and it stops
   neither the lease nor a charger test.
 - Commands run in the main loop: long ones (dump, `--watch`, `--hold-ms`) block the UI meanwhile.
-- Numbers are decimal or `0x` hex. Voltages are mV (max 36000), currents mA.
+- Numbers are decimal or `0x` hex. Voltages are mV (max 48000; the unit's request ceiling clamps again: 36 V INA226, 48 V INA228/237), currents mA.
 
 ## Output
 

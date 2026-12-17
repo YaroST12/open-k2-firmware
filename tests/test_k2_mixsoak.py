@@ -160,6 +160,19 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(p1, p2)
         self.assertNotEqual(p1, ms.make_plan(8, CAPS, count=60)[0])
 
+    def test_ceiling_follows_the_monitor_chip(self):
+        caps = [("fixed", 5000, 5000, 3000), ("fixed", 20000, 20000, 5000), ("fixed", 48000, 48000, 5000)]
+        try:
+            for monitor, top in (("INA226", 36000), ("INA237", 48000), ("INA228", 48000), (None, 36000)):
+                ms.set_ceiling(monitor)
+                self.assertEqual(ms.CEILING_MV, top)
+                apdo = ms.draw_apdo(random.Random(1), [("avs", 15000, 48000, 5000)], 1)
+                self.assertTrue(apdo["mv"] <= top)
+            ms.set_ceiling("INA237")
+            self.assertEqual(ms.draw_apdo(random.Random(1), [("pps", 5000, 60000, 5000)], 1)["mv"] <= 48000, True)
+        finally:
+            ms.set_ceiling("INA226")
+
     def test_two_coverage_passes_then_weighted(self):
         plan, skip = ms.make_plan(3, CAPS, count=80)
         use, _ = ms.kinds_for(CAPS)

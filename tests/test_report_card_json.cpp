@@ -101,6 +101,11 @@ static void test_v5_sample_adds_the_cable_object() {
     n = rc::render_json(c, buf);
     CHECK_STR(std::string(buf.data(), n).c_str(),
               (v4 + ",\"cable\":{\"seq\":42,\"vid\":11009,\"pid\":1,\"max_mv\":50000,\"max_ma\":5000,\"kind\":2,\"observed\":1,\"spoofed\":1,\"guard\":\"cable\"}}").c_str());
+    c.cable.flags = rc::kCableObserved | (rc::kCableGuardOneWire << rc::kCableGuardShift);   // the identity dropped: a one-wire cable
+    n = rc::render_json(c, buf);
+    CHECK_STR(std::string(buf.data(), n).c_str(),
+              (v4 + ",\"cable\":{\"seq\":42,\"vid\":11009,\"pid\":1,\"max_mv\":50000,\"max_ma\":5000,\"kind\":2,\"observed\":1,\"spoofed\":0,\"guard\":\"one-wire\"}}").c_str());
+    c.cable.flags = rc::kCableObserved | rc::kCableSpoofed | (3 << rc::kCableGuardShift);
     c.cable.flags |= rc::kCableGuardBypassed;
     n = rc::render_json(c, buf);
     CHECK_STR(std::string(buf.data(), n).c_str(),

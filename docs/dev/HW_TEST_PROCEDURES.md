@@ -22,8 +22,9 @@ Shorthand: `R` = `python3 tools/k2_remote.py`, `T` = `python3 tools/pd_trace.py`
 2. **The INA226 caps the input at 36 V.** This K2 has an INA226 (`[PWR] chip=INA226`), rated 36 V on VBUS.
    The firmware refuses to request more than the monitor can measure (`pd::request_cap_mv`: 36 V for INA226,
    48 V for INA228/INA237, whose VBUS rating is 85 V). This nominal ceiling bounds what the K2 may request.
-   The overvoltage abort sits 5 % above it (`pd::overcap_abort_mv`: 37.8 V on an INA226, 50.4 V on an INA228/237),
-   so a source that lands a few hundred mV over its top level is not a fault. Do not feed a charger above 36 V into
+   The overvoltage abort (`pd::overcap_abort_mv`) is 37.8 V on an INA226 (5 % above it) and 55 V on an INA228/237 (a 48 V source
+   may reach 50.9 V in spec), so a source that lands a few hundred mV over its top level is not a fault; a row above the spec's own
+   ceiling (1.05 x level + 0.5 V) fails as "over spec" without aborting. Do not feed a charger above 36 V into
    this K2 by any other route. The 36 V / 48 V EPR steps (T04) are therefore **not testable on this unit**.
 3. **Release to 5 V after each step.** Never leave the output above 5 V between tests:
    `R pd release` for PD, `R fc reset` for D+/D- protocols, or unplug the charger. Check with `R state`

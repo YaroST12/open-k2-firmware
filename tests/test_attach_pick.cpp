@@ -70,6 +70,33 @@ int main() {
     {   // the monitor ceiling: a 28 V target on a 20 V-capped monitor is clamped, the 20 V fixed PDO answers
         CHECK_EQ(int(pick_attach_pdo(n, 28000, 0, 20000).pos), 4);
     }
+    {   // the 48 V units (INA228/237): the ceiling is the request ceiling, never the 85 V chip rating narrowed to 16 bits
+        SourceCaps b = n;   // Baseus 140 W bench charger: fixed 5/9/15/20 V + PPS 5-11 V and 5-21 V
+        b.num_pdos = 6;
+        b.pdos[4] = range(PdoType::Pps, 5000, 11000, 5000);
+        b.pdos[5] = range(PdoType::Pps, 5000, 21000, 5000);
+        CHECK_EQ(int(clamp_attach_target(20000, 48000)), 20000);
+        CHECK_EQ(int(clamp_attach_target(28000, 48000)), 28000);
+        CHECK_EQ(int(clamp_attach_target(60000, 48000)), 48000);
+        CHECK_EQ(int(clamp_attach_target(60000, 36000)), 36000);
+        CHECK_EQ(int(clamp_attach_target(20000, 85000)), 20000);    // an 85 V rating never narrows the target
+        CHECK_EQ(int(clamp_attach_target(65535, 85000)), 65535);
+        CHECK_EQ(int(clamp_attach_target(20000, 0)), 20000);
+        for (const std::int32_t cap : {48000, 85000}) {
+            const Choice c = pick_attach_pdo(b, clamp_attach_target(20000, cap), 0, cap);
+            CHECK_EQ(int(c.pos), 4);                                // fixed 20 V, not PPS 19.46 V
+            CHECK_EQ(int(c.mv), 0);
+            const Choice d = pick_attach_pdo(b, clamp_attach_target(28000, cap), 0, cap);
+            CHECK_EQ(int(d.pos), 4);                                // above the list: the highest fixed below
+        }
+        SourceCaps e = n;   // SPR list with PPS 5-21 V and a fixed 28 V
+        e.num_pdos = 6;
+        e.pdos[4] = fixed(28000, 5000);
+        e.pdos[5] = range(PdoType::Avs, 15000, 36000, 5000);
+        CHECK_EQ(int(pick_attach_pdo(e, clamp_attach_target(28000, 48000), 0, 48000).pos), 5);
+        CHECK_EQ(int(pick_attach_pdo(e, clamp_attach_target(48000, 48000), 0, 48000).pos), 5);  // above AVS 36 V: fixed 28 V
+        CHECK_EQ(int(pick_attach_pdo(e, clamp_attach_target(32000, 48000), 0, 48000).pos), 6);
+    }
     {   // AVS range on an EPR list, no fixed level at the target
         SourceCaps c = n;
         c.num_pdos = 6;

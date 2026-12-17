@@ -43,7 +43,7 @@ LAB = "LAB;"
 LAB_HINT = "needs a K2_LAB=1 build (the CDC shell): no reply on the CDC port"
 LINE_MAX = 128
 MAX_TOKENS = 12
-MAX_MV = 36000
+MAX_MV = 48000   # kMaxMv of k2/core/shell.hpp: the highest request ceiling (INA228/237); the engine clamps to the unit's
 CONFIRM_ABOVE_MV = 5000
 PROTOS = ("qc2", "qc3", "qc3+", "afc", "fcp", "scp", "vooc", "svooc", "svooc65", "ufcs", "vivo")
 LAB_FAMILIES = frozenset(("accp", "afc", "cc", "dpdm", "fcp", "lcd", "pd", "pdstress", "qc2", "qc3", "qc3+", "scp", "ufcs", "vbus",
@@ -161,7 +161,7 @@ def _cmd_fc(t):
         return _err("unknown protocol"), ""
     mv = _number(t[3], 1, MAX_MV)
     if mv is None:
-        return _err("mV must be 1..36000"), ""
+        return _err("mV must be 1..48000"), ""
     confirm = _trailing_confirm(t, 4)
     if confirm is None:
         return _err("unexpected argument"), ""

@@ -1971,6 +1971,8 @@ bool ra_set(bool on) {
         return true;
     }
     if (on == g_st.ra) return true;
+    g_st.wire = 0;
+    g_st.under_ra.reset();
     if (!on) {
         g_st.ra = false;
         g_st.ra_run = false;
@@ -2902,6 +2904,18 @@ bool idle_wake() { return g_st.idle_wake.enabled(); }
 void set_run_owner(bool on) { g_st.run_owner = on; }
 bool run_owner() { return g_st.run_owner; }
 bool ra_active() { return g_st.ra; }
+std::uint8_t ra_one_wire() { return g_st.ra && g_st.wire != emkra::kCc1Alive ? g_st.wire : std::uint8_t(0); }
+// ra-on-the-cable-cc, the other orientation: attached on CC2, CC1 dead under the Ra (a direct plug reads its Rp over the Ra, ~0.32 V
+// at 3 A, or the VCONN it then supplies). Fed from sink_cc() with each fresh ADC reading while attached in the mode.
+void detail::ra_wire_poll() {
+    if (g_st.wire || g_st.force_cc != emkra::kLine || g_st.active_cc != emkra::kLine) return;
+    const std::int32_t cc1 = g_st.cc1_mv.get();
+    if (cc1 >= emkra::kWireDeadMv) { g_st.wire = emkra::kCc1Alive; return; }   // a pin that ever reads alive under this arming is a plug
+    if (!g_st.under_ra.feed(systick::millis(), cc1 >= 0)) return;
+    g_st.wire = 2;
+    K2LOG("[EMKRA] source on CC2, CC1 reads %d mV under the Ra for %u ms: a one-CC cable, the source cannot see the Ra\n", int(cc1),
+          unsigned(emkra::kUnderRaMs));
+}
 emkra::Refuse ra_refusal() { return g_st.ra_refused; }
 void ra_run_own() { if (g_st.ra) g_st.ra_run = true; }
 void ra_run_release() { g_st.ra_run = false; }
@@ -3195,6 +3209,14 @@ void detect_cc_orientation() {
         for (int i = 0; i < 6; i++) { lv[i][0] = samples[i].comp ? char('0' + samples[i].bc_lvl) : '-'; }
         K2LOG("[PD] CC scan sw=3:%s/%s sw=1:%s/%s sw=2:%s/%s (CC1/CC2 BC_LVL) -> %s\n", lv[0], lv[1], lv[2], lv[3],
                      lv[4], lv[5], c.found ? "live" : "none");
+    }
+    // pattern ra-on-the-cable-cc: the forced line has no Rp and the source sits on CC1 under our Ra. Named once per arming;
+    // the run that armed the mode decides what to do (fusb302::ra_one_wire).
+    if (g_st.ra && g_st.force_cc == emkra::kLine && !g_st.wire &&
+        g_st.under_ra.feed(systick::millis(), !c.found && emkra::source_under_ra({samples.data(), std::size_t(n)}))) {
+        g_st.wire = 1;
+        K2LOG("[EMKRA] source on CC1 under the Ra, no Rp on CC2 for %u ms: a one-CC cable (VBUS %d mV)\n", unsigned(emkra::kUnderRaMs),
+              int(g_st.vbus_mv.get()));
     }
     if (floating != g_st.float_cc && floating != 0)
         K2LOG("[FUSB302] Floating CC (lines %u): high with no Rd, nothing under our Rd; not a source, not attached (adc cc1=%d cc2=%d mV)\n",

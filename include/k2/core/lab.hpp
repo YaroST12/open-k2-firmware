@@ -16,7 +16,7 @@
 
 namespace k2::lab {
 
-inline constexpr int kMaxMv = 36000;
+inline constexpr int kMaxMv = 48000;
 inline constexpr std::size_t kMaxBytes = 32;   // `raw <hex>` payload
 
 enum class Id : std::uint8_t {

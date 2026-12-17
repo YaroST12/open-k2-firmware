@@ -32,9 +32,9 @@ order, each one detach -> attach -> rows -> detach. Without it the full default 
 captured-cable rows) or saved:<library id>. Any identity arms that spoof and runs in Ra mode (PC13 high,
 Rd on CC2 alone) until the run ends. Without --cable the device's own choice runs: the EPR spoof (builtin) on a K2 where nobody
 picked another, so a charger whose PDO 1 has the EPR bit gets its EPR and AVS levels tested; the choice is read back and printed
-before START, and it is whatever was picked last on the device or by an earlier --cable (the device remembers it, an explicit
---cable off included: pass --cable off again, or --cable builtin, to change it; a remembered off without --cable prints a
-WARNING). With --cable the choice is sent before every START; ct_soak.py and k2_mixsoak.py put the device's choice back at the end.
+before START, and it is whatever was picked last on the device (a remembered off prints a WARNING). --cable serves this run
+only: the device's choice is read first, the given one is sent before START, and the read one is put back when ct_start ends
+(a run still going at the end of --wait refuses the write: a WARNING says the choice was not restored).
 A charger that is not on the plug directly (a cable in between) is refused by the Ra guard (exit 6) for any identity but off.
 A charger whose PDO list differs from its card's last run stops at the K2's "List changed" warning; the warning is printed to stderr and
 the tool presses Start anyway (the result joins the card as another list). Cancel the run from the K2 (BACK) to decline.
@@ -121,7 +121,10 @@ def preflight(link, sleep=time.sleep):
         if st["vbus_mv"] < MIN_VBUS_MV:
             return f"VBUS dropped to {st['vbus_mv'] / 1000:.2f} V after the PD rescan"
         if not st["pd_valid"]:
-            print("note: no PD source capabilities after a rescan: legacy-only run", file=sys.stderr)
+            # The passive K2 presents no Rd and the rescan cycles CC without one: a source that waits for a sink's Rd stays
+            # silent here and offers to the run's own Rd (Xiaomi 120W USB-A, 2026-12-17: 6 PDOs in the PD unit).
+            print("note: no PD offer heard while the K2 is passive (no Rd); the run's PD units attach with Rd and ask",
+                  file=sys.stderr)
     return None
 
 
@@ -133,8 +136,8 @@ def cable_words(reply):
 
 def cable_identity_lines(given, now):
     """What a run says about its cable identity: the --cable given, else the device's choice (charger_cable's reply), with a
-    WARNING when that is off. The device remembers an explicit Off, so one tool's --cable off silently strips the next run of
-    the EPR spoof that unlocks the 5 A and EPR offers."""
+    WARNING when that is off. The device remembers a pick made on it (or by a tool that left an explicit Off behind), and a
+    remembered Off strips every later run of the EPR spoof that unlocks the 5 A and EPR offers."""
     if given is not None:
         return ["cable identity: " + given]
     w = cable_words(now)
@@ -325,7 +328,7 @@ def parse_args(argv=None):
     ap.add_argument("--cable", default=None,
                     help="cable identity of the run: off, builtin, builtin:<id|name> (1 epr-50v, 2 xiaomi-6a, 4 oneplus) "
                          "or saved:<library id>. Default: the device's own choice (the EPR spoof until another one is picked); "
-                         "it is printed before START. 'off' is remembered by the device like any pick")
+                         "it is printed before START. A given --cable serves this run only: the device's choice is put back at the end")
     a = ap.parse_args(argv)
     if a.level == "light" and (a.sweep or a.avs_sweep or a.scp_sweep):
         ap.error("--level light asks for nothing above 5 V: no deep sweep with it")
@@ -370,6 +373,32 @@ def scp_sweep(a):
 
 
 def main(argv=None):
+    held = {}   # {"keep": KeepCable} once an explicit --cable was sent: put the device's choice back however the run ends
+    try:
+        return _main(argv, held)
+    finally:
+        keep = held.get("keep")
+        if keep is not None:
+            with k2_lock.hold():
+                print(keep_cable_text(keep.restore()), file=sys.stderr)
+
+
+def _cable_read(link):
+    try:
+        return cable_words(kr.charger_cable(link))
+    except (kr.RemoteError, kr.RemoteTimeout, kr.FrameError):
+        return None
+
+
+def _cable_write(link, words):
+    try:
+        kr.charger_cable(link, kr.parse_cable(words))
+        return True
+    except (kr.RemoteError, kr.RemoteTimeout, kr.FrameError):
+        return False
+
+
+def _main(argv, held):
     a = parse_args(argv)
     try:
         units = kr.parse_units(a.units)
@@ -437,8 +466,12 @@ def main(argv=None):
                 print(f"could not set the unit list: {e}", file=sys.stderr)
                 return 1
             print("units: " + ",".join(kr.TEST_UNITS[u] for u in units), file=sys.stderr)
-        try:    # the device remembers the last choice and the press loop below takes it: an explicit --cable is set every time,
-                # without one the device's own choice (the EPR spoof by default) is read back so the run says what it runs with
+        try:    # the device remembers the last choice and the press loop below takes it: an explicit --cable is set for this run
+                # (the choice read here is put back by main()), without one the device's own choice is read back and printed
+            if cable is not None:
+                keep = KeepCable(lambda: _cable_read(link), lambda w: _cable_write(link, w))
+                keep.start()
+                held["keep"] = keep
             now = kr.charger_cable(link, cable)
         except kr.RemoteError as e:
             print(f"could not set the cable identity: {e}", file=sys.stderr)
@@ -457,7 +490,7 @@ def main(argv=None):
             link.tap = None
         if started == REFUSED:
             print(f"refusing to start: {REFUSAL_TEXT} (use --cable off, or put the charger on the top port)"
-                  + ("; the identity was the device's own choice, and --cable off is remembered by it" if a.cable is None else ""),
+                  + ("; the identity was the device's own choice" if a.cable is None else ""),
                   file=sys.stderr)
             return 6
         if started != STARTED:
@@ -487,6 +520,10 @@ def main(argv=None):
         r = kr.cmd_charger_test(link, Namespace(test_cmd="summary", out=None))
         r.pop("_summary", None)
         r["cable_identity"] = kr.charger_cable(link)
+        try:   # the run's guard byte: a one-wire cable dropped the identity mid-run (pattern ra-on-the-cable-cc)
+            r["run_guard"] = kr.decode_charger_test_view(link.call(kr.CMD_CHARGER_TEST, bytes([3])).payload)["guard"]["run_guard"]
+        except (kr.RemoteError, kr.RemoteTimeout, kr.FrameError):
+            pass
         # the level the run ran at: the firmware's own (selection.run_level), else the one sent above
         r["level"] = (r.get("selection") or {}).get("run_level") or level
     print(charger_summary.summarize(r))

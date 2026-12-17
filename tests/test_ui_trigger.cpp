@@ -291,9 +291,20 @@ static void test_select() {
     CHECK_EQ(m.sel(), 1);                                // not while a stage is open
 }
 
+// The trigger ceiling is the request ceiling: a 48 V unit keeps 20 V and 28 V levels, never wraps.
+static void test_ceiling_48v() {
+    for (const int ceil : {36000, 48000}) {
+        Model m; select(m, 2); event(m, Button::Ok);        // QC3 edit
+        m.set_ceiling(ceil);
+        for (int n = 0; n < 100; ++n) event(m, Button::Plus);
+        CHECK_EQ(m.target_mv(), 20000);                      // QC3 tops at 20 V under either ceiling
+        CHECK_EQ(m.available(), true);
+    }
+}
+
 int main() {
     test_list_map(); test_select();
     test_pick_edit(); test_levels_fixed(); test_confirmation(); test_retarget_stop();
-    test_scan_labels(); test_strip_words(); test_release(); test_widgets();
+    test_scan_labels(); test_ceiling_48v(); test_strip_words(); test_release(); test_widgets();
     return test_report("test_ui_trigger");
 }

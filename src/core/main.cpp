@@ -194,6 +194,8 @@ k2::mainloop::Context g_loop{g_ui, g_remote, g_bootscreen, g_accelerometer, rebo
     k2::systick::delay_ms(50);
     K2LOG("[BOOT] Open-K2 Firmware Starting...\n");
     K2LOG("[BOOT] mode=%s\n", k2::bootmode::name(boot_mode));
+    if (k2::crm::clock_src() == k2::crm::ClockSrc::Hext) K2LOG("[CLK] src=hext wait=%u\n", unsigned(k2::crm::hext_wait()));
+    else K2LOG("[CLK] src=hick hext=timeout\n");   // the crystal never reported stable: the PLL runs from HICK/2
     K2LOG("[SYS] SCB_VTOR set to 0x08003800\n");
     {   // which reset got us here (captured and cleared at the top of main, so only this boot's cause)
         char names[32];

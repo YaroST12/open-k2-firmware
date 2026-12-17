@@ -170,6 +170,12 @@ static void test_vbus_ceiling() {
     CHECK_EQ(max_request_mv(Chip::Ina228), 48000);
     CHECK_EQ(max_request_mv(Chip::Ina237), 48000);
     CHECK_EQ(max_request_mv(Chip::None), 0);
+    /* the request ceiling is what 16-bit mV fields carry; the chip rating is not (85000 wraps to 19464) */
+    for (const Chip c : {Chip::Ina226, Chip::Ina228, Chip::Ina237, Chip::None}) {
+        CHECK_EQ(max_request_mv(c) <= 65535, true);
+        CHECK_EQ(max_request_mv(c) <= max_vbus_mv(c), true);
+        CHECK_EQ(int(static_cast<std::uint16_t>(max_request_mv(c))), int(max_request_mv(c)));
+    }
 }
 
 static void test_shunt_is_3_mohm() {

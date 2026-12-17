@@ -77,6 +77,14 @@ inline constexpr std::uint32_t kPpsStatusVoltPermille = 30;
 inline constexpr std::uint32_t kVSrcNewPermille = 50;
 inline constexpr std::uint32_t kVSrcValidExtraMv = 500;
 constexpr std::uint32_t band_mv(std::uint32_t target_mv) { return target_mv * kVSrcNewPermille / 1000; }
+// The highest VBUS the spec lets a source reach at a level, even while settling: vSrcNew (+5 %) plus vSrcValid (0.5 V); a PPS output
+// has vPpsNew (+5 %) plus vPpsValid (0.1 V), an AVS one vAvsNew (+5 %) plus vAvsValid (0.5 V). A reading above it is a finding (the
+// PD Spec Overshoot checks and the charger test's "over spec" use this one line); the hard abort is a separate, higher line.
+constexpr std::uint32_t over_spec_mv(std::uint32_t level_mv, bool pps = false) {
+    return level_mv + band_mv(level_mv) + std::uint32_t(pps ? kPpsValidExtraMv : kVSrcValidExtraMv);
+}
+static_assert(over_spec_mv(48000) == 50900 && over_spec_mv(36000) == 38300 && over_spec_mv(28000) == 29900, "1.05 x level + 0.5 V");
+static_assert(kAvsValidExtraMv == kVSrcValidExtraMv, "AVS shares the fixed rule");
 
 // Hard Reset recovery as seen from the sink: tPSHardReset (about 25-35 ms) + the source's 660 ms off time + tSrcRecover + tSrcTurnOn
 // up to a valid 5 V: about 1.96 s to a usable port, 2.2 s with the K2's own re-request (derived).

@@ -50,6 +50,7 @@ int g_line_mv_cc[2] = {-1, -1};   // per-line override (index 0 = CC1, 1 = CC2, 
 bool g_rd_model;
 int g_lvl_rd[2] = {0, 0};     // line level with the K2's Rd on that line
 int g_lvl_nord[2] = {0, 0};   // line level with no Rd on it (a floating or coupled net)
+int g_lvl_ra1 = -1;           // CC1 level while PC13 holds the Ra on it and no Rd of ours is there (-1 = g_lvl_nord[0])
 std::vector<std::uint8_t> g_txfifo;
 std::deque<std::uint8_t> g_rx;
 std::deque<std::uint8_t> g_ia_script;   // INTERRUPTA (0x3E) values handed out one per read (clear-on-read), then g_reg[0x3E]
@@ -377,6 +378,7 @@ bool read(Bus, std::uint8_t, std::uint8_t reg, std::span<std::uint8_t> out) {
         int mv = meas == 0 && g_line_mv_cc[0] >= 0 ? g_line_mv_cc[0]
                : meas == 1 && g_line_mv_cc[1] >= 0 ? g_line_mv_cc[1] : g_line_mv;
         if (g_rd_model && meas >= 0) mv = (g_reg[0x02] & (1u << meas)) ? g_lvl_rd[meas] : g_lvl_nord[meas];
+        if (g_rd_model && meas == 0 && g_pin[0] && g_lvl_ra1 >= 0 && !(g_reg[0x02] & 1u)) mv = g_lvl_ra1;
         if (mv <= thr) for (auto& b : out) b &= std::uint8_t(~0x23);   // no Rp: COMP and BC_LVL both read 0
     }
     return true;
@@ -432,6 +434,7 @@ void reset_world() {
     g_line_mv_cc[0] = g_line_mv_cc[1] = -1;
     g_rd_model = false;
     g_lvl_rd[0] = g_lvl_rd[1] = g_lvl_nord[0] = g_lvl_nord[1] = 0;
+    g_lvl_ra1 = -1;
     g_cable = Cable{};
     g_adc = AdcWorld{};
     g_i2c_fail = false;
@@ -2421,6 +2424,210 @@ void test_dark_source_giveup_restores_the_plain_sink() {
     g_reg[0x40] = 0x00;
     for (int i = 0; i < 100; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
     fusb302::rd_for_run(false);
+}
+
+// pattern ra-on-the-cable-cc (Xiaomi 120W USB-A port + its A-to-C cable in the bottom receptacle, 2026-12-17, run 3 and 5): the
+// cable's one CC wire lands on CC1, under the Ra. Every scan read "sw=3:1/- -> none": the source's 3 A Rp over the ~1 kohm Ra on CC1
+// (~330 mV, BC_LVL 1), nothing over our Rd on CC2, and the source never offered. The driver names it once (the run decides what to
+// do) and changes nothing on the lines itself. VBUS stays up: the A port latched on at an earlier attach.
+bool never_rd_on_both_lines(std::size_t from, std::size_t to);   // defined with the line-fallback helpers below
+struct UnderRaWorld { bool cc1 = true, cc2 = false; };
+std::int32_t g_ura_adc1 = -1;   // the ADC's CC1 reading fed each step (-1 = none fed)
+void under_ra_world(const UnderRaWorld& w) {
+    reset_world();
+    g_ura_adc1 = -1;
+    fusb302::init();
+    g_rd_model = true;
+    g_lvl_nord[0] = w.cc1 ? 3300 : 6;  g_lvl_rd[0] = w.cc1 ? 1640 : 0;  g_lvl_ra1 = w.cc1 ? 330 : 0;
+    g_lvl_nord[1] = w.cc2 ? 3300 : 1692; g_lvl_rd[1] = w.cc2 ? 1640 : 0;   // CC2 alone: the PLUS-coupled bias, nothing under an Rd
+    g_reg[0x40] = 0x21;                                       // COMP, BC_LVL 1 (the model clears both where a line is under the MDAC)
+    for (int i = 0; i < 10; i++) { g_ms += 20; fusb302::sink_vbus(5140); fusb302::poll(); }
+}
+void under_ra_step(unsigned ms) {
+    for (unsigned t = 0; t < ms; t += 20) {
+        g_ms += 20;
+        fusb302::sink_vbus(5140);
+        if (g_ura_adc1 >= 0) fusb302::sink_cc(g_ura_adc1, 1640);
+        fusb302::poll();
+        fusb302::attach_scan();   // the run's attach wait scans every tick (it is a no-op while attached)
+        fusb302::service();
+    }
+}
+void under_ra_end() {
+    fusb302::set_run_owner(false);
+    fusb302::rd_for_run(false);
+    fusb302::ra_set(false);
+    under_ra_step(100);
+    reset_world();
+}
+
+void test_a_one_cc_cable_on_the_ra_line_is_named_once_and_nothing_moves() {
+    under_ra_world({});
+    CHECK_EQ(fusb302::ra_set(true), true);
+    fusb302::set_run_owner(true);
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    g_log.clear();
+    g_usb.clear();
+    under_ra_step(300);
+    CHECK_EQ(fusb302::ra_one_wire(), 0);          // not before the hold (two scans kUnderRaMs apart; the idle pace is 500 ms)
+    under_ra_step(1000);
+    CHECK_EQ(fusb302::ra_one_wire(), 1);
+    CHECK_EQ(int(fusb302::active_cc()), 0);                   // nothing attached: the forced CC2 has no Rp
+    CHECK_EQ(usb_has("[EMKRA] source on CC1 under the Ra"), true);
+    under_ra_step(2000);
+    int n = 0;
+    for (const auto& s : g_usb) if (s.find("[EMKRA] source on CC1 under the Ra") != std::string::npos) ++n;
+    CHECK_EQ(n, 1);                                           // named once per arming
+    CHECK_EQ(g_pin[0], true);                                 // the driver changes nothing: the Ra stays, the Rd stays on CC2
+    CHECK_EQ(int(sw0_rd()), 2);
+    CHECK_EQ(never_rd_on_both_lines(0, std::size_t(-1)), true);
+    CHECK_EQ(fusb302::ra_set(false), true);                   // the mode off forgets it
+    CHECK_EQ(fusb302::ra_one_wire(), 0);
+    CHECK_EQ(fusb302::ra_set(true), true);                    // armed again: a fresh hold
+    under_ra_step(200);
+    CHECK_EQ(fusb302::ra_one_wire(), 0);
+    under_ra_end();
+}
+
+// The run's answer (user 2026-12-17, Q1): the identity off (the Ra mode and the forced line), the run's Rd left on. The next scans find
+// the source's Rp on CC1 under our Rd and attach there, with no Rd-off gap: the A port never stopped offering VBUS.
+void test_a_one_cc_cable_attaches_on_cc1_once_the_identity_is_off() {
+    under_ra_world({});
+    CHECK_EQ(fusb302::ra_set(true), true);
+    fusb302::set_run_owner(true);
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    under_ra_step(1300);
+    CHECK_EQ(fusb302::ra_one_wire(), 1);
+    g_usb.clear();
+    CHECK_EQ(fusb302::ra_set(false), true);
+    fusb302::set_force_line(0);
+    CHECK_EQ(g_pin[0], false);                                // PC13 low: no Ra on the wire
+    CHECK_EQ(fusb302::rd_for_run_on(), true);                 // the run's Rd stays
+    int t = 0;
+    while (fusb302::active_cc() == 0 && t < 2000) { under_ra_step(20); t += 20; }
+    CHECK_EQ(int(fusb302::active_cc()), 1);
+    CHECK_EQ(t <= 600, true);                                 // the next paced scan, not a timeout
+    CHECK_EQ(int(sw0_rd()) & 1, 1);                           // our Rd on CC1, the source's wire (plain mode: a sink's Rd on both)
+    under_ra_end();
+}
+
+// A direct plug (the top port in a charger's receptacle) shows the source's Rp over the Ra on CC1 (~330 mV at 3 A): never one-wire,
+// on the comparator nor on the ADC, and an ADC that has not read CC1 yet decides nothing.
+void test_a_direct_plug_is_never_a_one_wire_cable() {
+    for (const std::int32_t adc1 : {330, -1}) {
+        UnderRaWorld w;
+        w.cc2 = true;
+        under_ra_world(w);
+        g_ura_adc1 = adc1;
+        CHECK_EQ(fusb302::ra_set(true), true);
+        fusb302::set_run_owner(true);
+        CHECK_EQ(fusb302::rd_for_run(true), true);
+        g_usb.clear();
+        under_ra_step(3000);
+        CHECK_EQ(int(fusb302::active_cc()), 2);
+        CHECK_EQ(fusb302::ra_one_wire(), 0);
+        CHECK_EQ(usb_has("[EMKRA] source on"), false);
+        under_ra_end();
+    }
+}
+
+// The other orientation (user 2026-12-17, Q2): the cable's wire on CC2 attaches on our Rd, CC1 reads dead under the Ra (ADC ~3 mV,
+// the Ra pulls the open net to ground), so the source can never see the Ra: named as a one-wire cable on CC2 after kUnderRaMs.
+void test_a_one_cc_cable_on_the_rd_line_is_named_on_cc2() {
+    UnderRaWorld w;
+    w.cc1 = false;
+    w.cc2 = true;
+    under_ra_world(w);
+    g_ura_adc1 = 3;
+    CHECK_EQ(fusb302::ra_set(true), true);
+    fusb302::set_run_owner(true);
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    g_usb.clear();
+    under_ra_step(1000);
+    CHECK_EQ(int(fusb302::active_cc()), 2);
+    int t = 0;
+    while (fusb302::ra_one_wire() == 0 && t < 3000) { under_ra_step(20); t += 20; }
+    CHECK_EQ(fusb302::ra_one_wire(), 2);
+    CHECK_EQ(usb_has("[EMKRA] source on CC2"), true);
+    CHECK_EQ(int(fusb302::active_cc()), 2);                   // the driver changes nothing: still attached on CC2, the Ra stays
+    CHECK_EQ(g_pin[0], true);
+    under_ra_step(2000);
+    int n = 0;
+    for (const auto& s : g_usb) if (s.find("[EMKRA] source on CC2") != std::string::npos) ++n;
+    CHECK_EQ(n, 1);
+    CHECK_EQ(fusb302::ra_set(false), true);
+    CHECK_EQ(fusb302::ra_one_wire(), 0);
+    under_ra_end();
+}
+
+// A level stored before the arming (CC1 open at ~0.6 V with no Ra) is never the plug's: only readings that arrive while attached under
+// the Ra count, so the stale one cannot veto the CC2 case.
+void test_a_level_from_before_the_arming_does_not_veto_cc2() {
+    UnderRaWorld w;
+    w.cc1 = false;
+    w.cc2 = true;
+    under_ra_world(w);
+    fusb302::sink_cc(600, 1640);                              // the last ADC feed before PC13 went high
+    CHECK_EQ(fusb302::ra_set(true), true);
+    fusb302::set_run_owner(true);
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    under_ra_step(600);                                       // attached on CC2 with no fresh feed yet
+    CHECK_EQ(int(fusb302::active_cc()), 2);
+    g_ura_adc1 = 3;
+    under_ra_step(1000);
+    CHECK_EQ(fusb302::ra_one_wire(), 2);
+    under_ra_end();
+}
+
+// The run's answer on CC2 (user 2026-12-17, Q2): the identity goes while the source is attached on CC2 with a contract. PC13 low on a
+// dead CC1 changes nothing for the source: the attach, its line and our Rd on CC2 stay, nothing detaches.
+void test_the_identity_off_on_cc2_keeps_the_attach() {
+    UnderRaWorld w;
+    w.cc1 = false;
+    w.cc2 = true;
+    under_ra_world(w);
+    g_ura_adc1 = 3;
+    CHECK_EQ(fusb302::ra_set(true), true);
+    fusb302::set_run_owner(true);
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    under_ra_step(400);
+    CHECK_EQ(int(fusb302::active_cc()), 2);
+    g_txfifo.clear();
+    send_caps_5v3a();
+    for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(request_on_the_wire(), true);                    // a Request in flight when the cable is named
+    under_ra_step(1000);
+    CHECK_EQ(fusb302::ra_one_wire(), 2);
+    g_usb.clear();
+    CHECK_EQ(fusb302::ra_set(false), true);
+    fusb302::set_force_line(0);
+    under_ra_step(2000);
+    CHECK_EQ(int(fusb302::active_cc()), 2);
+    CHECK_EQ(int(sw0_rd()) & 2, 2);
+    CHECK_EQ(usb_has("detach"), false);
+    CHECK_EQ(usb_has("Detach"), false);
+    CHECK_EQ(usb_has("CC1 -> CC2") || usb_has("CC2 -> CC1"), false);
+    under_ra_end();
+}
+
+// A plug whose CC1 goes quiet after the attach (VCONN cycled at a Hard Reset or an EPR entry): read alive once under this arming, it
+// is never judged one-wire, however long CC1 stays dark after.
+void test_a_plug_whose_cc1_goes_quiet_is_not_a_one_wire_cable() {
+    UnderRaWorld w;
+    w.cc2 = true;
+    under_ra_world(w);
+    g_ura_adc1 = 552;                                         // Baseus 140W top plug under the Ra, 2026-12-17
+    CHECK_EQ(fusb302::ra_set(true), true);
+    fusb302::set_run_owner(true);
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    under_ra_step(1000);
+    CHECK_EQ(int(fusb302::active_cc()), 2);
+    g_ura_adc1 = 2;
+    g_usb.clear();
+    under_ra_step(3000);
+    CHECK_EQ(fusb302::ra_one_wire(), 0);
+    CHECK_EQ(usb_has("[EMKRA] source on"), false);
+    under_ra_end();
 }
 
 void test_ra_mode_refusals_and_explicit_off() {
@@ -6486,6 +6693,7 @@ void sp_end() {
     g_reg[0x40] = 0x00;
     g_rd_model = false;
     g_lvl_rd[0] = g_lvl_rd[1] = g_lvl_nord[0] = g_lvl_nord[1] = 0;
+    g_lvl_ra1 = -1;
     fusb302::set_idle_wake(false);
     fusb302::set_run_owner(false);
     fusb302::rd_for_run(false);
@@ -8194,6 +8402,13 @@ int main() {
     test_tx_holds_another_frame_from_the_rx_fifo_for_service();
     test_ra_mode_holds_pc13_high_with_rd_on_cc2_only();
     test_ra_mode_refusals_and_explicit_off();
+    test_a_one_cc_cable_on_the_ra_line_is_named_once_and_nothing_moves();
+    test_a_direct_plug_is_never_a_one_wire_cable();
+    test_a_one_cc_cable_on_the_rd_line_is_named_on_cc2();
+    test_a_one_cc_cable_attaches_on_cc1_once_the_identity_is_off();
+    test_a_plug_whose_cc1_goes_quiet_is_not_a_one_wire_cable();
+    test_a_level_from_before_the_arming_does_not_veto_cc2();
+    test_the_identity_off_on_cc2_keeps_the_attach();
     test_dark_source_giveup_restores_the_plain_sink();
     test_ra_takes_over_a_finished_runs_leftover_contract();
     test_ra_set_attached_keeps_the_source();

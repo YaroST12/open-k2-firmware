@@ -370,7 +370,7 @@ bool TriggerPage::on_event(Event e) {
     poll();
     sample();
     load_ = fusb302::trigger_refusal() != pd::TriggerRefusal::None || ctx_.ui->link().inline_mode();
-    model_.set_ceiling(power::max_vbus_mv());
+    model_.set_ceiling(power::max_request_mv());
     if (ctx_.ui->fc_release().busy()) {   // nothing reacts until VBUS is measured safe, PD rows included
         model_.cancel();
         return !(e.button == Button::Back && e.press == Press::Short);
@@ -457,7 +457,7 @@ void TriggerPage::set_view(View v) {
 
 void TriggerPage::update(uint32_t now_ms) {
     title_badge(false);
-    model_.set_ceiling(power::max_vbus_mv());
+    model_.set_ceiling(power::max_request_mv());
     model_.tick(ctx_.now);
     const pd::Link &link = ctx_.ui->link();
     load_ = fusb302::trigger_refusal() != pd::TriggerRefusal::None || link.inline_mode();
@@ -575,7 +575,7 @@ void TriggerPage::paint_list(uint32_t now_ms) {
     const int n = pdos();
     // A blocked state, the waking word or the K2 limit changes the rows' look: repaint them (the list keeps its place).
     const uint32_t sig = (load_ ? 2u : 1u) + (waking_ ? 4u : 0u) + (asleep() ? 0x8000'0000u : 0u) + 8u * static_cast<uint32_t>(ctx_.cap_mv / 100u) +
-                         65536u * static_cast<uint32_t>(power::max_vbus_mv() / 100);
+                         65536u * static_cast<uint32_t>(power::max_request_mv() / 100);
     if (sig != bsig_) { if (bsig_) ctx_.rows.invalidate(); bsig_ = sig; }
     ctx_.rows.set_count(trig::list_rows(n));
     ctx_.rows.select(trig::row_of(pick_, n));
@@ -657,7 +657,7 @@ void TriggerPage::paint_value() {
             r[2].val.put_fixed(model_.held_mv(), 2).put_char('V');
         } else {
             r[2].key = K2_P("K2 limit");
-            r[2].val.put_fixed(power::max_vbus_mv(), 1).put_char('V');
+            r[2].val.put_fixed(power::max_request_mv(), 1).put_char('V');
         }
         value = static_cast<uint32_t>(model_.target_mv());
         lo = e.kind == trig::Kind::Range ? e.lo : e.mv[0];

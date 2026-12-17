@@ -1445,7 +1445,7 @@ static void test_trigger_submenu() {
     press(ui, Button::Back, ButtonEvent::Short, t += 100); // pick
     press(ui, Button::Back, ButtonEvent::Short, t += 100);
     // The ceiling clamps the shown target: 9 V ceiling keeps QC2 off 12 V and 20 V.
-    g_stub.max_vbus_mv = 9000;
+    g_stub.max_vbus_mv = g_stub.max_request_mv = 9000;
     open_trigger(ui, t += 1000);
     press(ui, Button::Ok, ButtonEvent::Short, t += 100);
     press(ui, Button::Plus, ButtonEvent::Long, t += 100); // capped draft
@@ -1454,7 +1454,7 @@ static void test_trigger_submenu() {
     press(ui, Button::Ok, ButtonEvent::Short, t += 100);
     CHECK_EQ(g_stub.fc_starts, starts + 1);
     press(ui, Button::Back, ButtonEvent::Short, t += 100);
-    g_stub.max_vbus_mv = 36000;
+    g_stub.max_vbus_mv = g_stub.max_request_mv = 36000;
 }
 
 static void test_fc_session_change_stops_running() {

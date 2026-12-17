@@ -282,7 +282,8 @@
 //                                    from the cache refreshed by the main loop (stacks at most 1 Hz): the command scans and walks nothing.
 //                                    Exactly 0 bytes of payload (BadLength otherwise).
 //   0x37 POWER       req [mask(1) fields...]   rsp state(1) force(1) bright_now(1) bright(1) dim_bright(1) dim_after(2) off_after(2)
-//                                    hclk_div(1) force_div(1) blocked(1) panel(1) wake_remote(1) idle_s(4), 18 bytes, all LE
+//                                    hclk_div(1) force_div(1) blocked(1) panel(1) wake_remote(1) idle_s(4)
+//                                    clock_src(1) hext_wait(2), 21 bytes (older firmware: 18 without the clock fields), all LE
 //                                    The idle-power levers (k2/core/idle_hw.hpp). No payload = read the state only (never counts as
 //                                    activity). With a payload the first byte is a field mask and the fields follow in this order,
 //                                    each present only when its bit is set: bit0 bright (0..100 %), bit1 dim_bright (0..100 %),
@@ -292,7 +293,8 @@
 //                                    wake_remote are RAM only. The reply is the state after the change. state 0 active, 1 dim, 2 off;
 //                                    bright_now = the level the backlight is asked for now; panel 0 awake, 1 asleep, 2 waking;
 //                                    hclk_div = the AHB divider in force (1 = 240 MHz); blocked = why the low clock is refused (idle_hw
-//                                    Block bits); idle_s = seconds since the last activity. BadLength for a payload that does not match
+//                                    Block bits); idle_s = seconds since the last activity; clock_src = the PLL source crm::init() found (0 unknown, 1 HEXT crystal, 2 HICK fallback: the crystal did not start), hext_wait = failed
+//                                    crystal-stable polls before it was (crm::kHextTries when never). BadLength for a payload that does not match
 //                                    its mask (or a mask above 0x7F), BadArg for a value out of range. Any request other than the
 //                                    read-only ones counts as activity while wake_remote is 1 (remote::wakes_screen).
 //   0x38 SETTINGS    req [] / [0]     rsp n(1) build(1) usb_now(1) value u16 LE x n   (k2/ui/settings_wire.hpp)
@@ -727,7 +729,7 @@ enum class Cmd : uint8_t {
     PdMatch = 0x45,         // passive wants-vs-offers verdict -> MatchSnapshot (see encode_match)
     UsbLink = 0x46,         // USB / Thunderbolt link classified from sniffed PD -> UsbLinkSnapshot (see encode_usb_link)
     PdReread = 0x47,        // [op, mask] source-cap re-read: 0 status, 1 start, 2 abort (releases the lab attach whoever made it; Busy = a run or a far sink owns the line, nothing changed), 3 sink-cap-ext mode, ..., 8 Rd glitch of mask x 10 ms -> RereadInfo (see above)
-    PdAttach = 0x48,        // [target_mv u16] [target_ma u16] [flags] -> PdTriggerSnapshot; mv 0 = 5000 mV, clamped to 36000 mV; flags bit0 = confirm (needed above 5000 mV); refused inline / busy = status + err byte
+    PdAttach = 0x48,        // [target_mv u16] [target_ma u16] [flags] -> PdTriggerSnapshot; mv 0 = 5000 mV, clamped to the unit's request ceiling (36 V INA226, 48 V INA228/237); flags bit0 = confirm (needed above 5000 mV); refused inline / busy = status + err byte
     PdHandback = 0x49,      // optional [flags]: bit0 confirm (kPdFlagConfirm) -> [HandbackVerdict]; lab hand-back, arms the automatic one early (see k2/core/handback.hpp)
     AppleRead = 0x4A,       // lab-only Apple charger readout (SVID 0x05AC, k2/pd/apple_readout.hpp): [op] 0 status, 1 arm + re-request the current contract -> AppleReadInfo; a refusal carries its pd::AppleRefusal as the one-byte payload
     Stop = 0x4B,            // no payload, no confirm (the safe direction): cancel a charger test, stop FC with the measured 5 V release, release PD, disarm a spoof -> [active mask (k2/core/stop.hpp), vbus_mv i32 LE, fc_release_busy]
@@ -1638,8 +1640,10 @@ struct PowerSnapshot {
     uint16_t dim_after_s = 0, off_after_s = 0;
     uint8_t hclk_div = 1, force_div = 0, blocked = 0, panel = 0, wake_remote = 1;
     uint32_t idle_s = 0;
+    uint8_t clock_src = 0;     // crm::ClockSrc
+    uint16_t hext_wait = 0;    // crm::hext_wait()
 };
-constexpr size_t kPowerPayload = 5 + 4 + 5 + 4;
+constexpr size_t kPowerPayload = 5 + 4 + 5 + 4 + 1 + 2;
 static_assert(kPowerPayload <= kMaxRspPayload);
 constexpr uint8_t kPowerBright = 1 << 0, kPowerDimBright = 1 << 1, kPowerDimAfter = 1 << 2, kPowerOffAfter = 1 << 3,
                   kPowerForce = 1 << 4, kPowerForceDiv = 1 << 5, kPowerWake = 1 << 6, kPowerMaskAll = 0x7F;

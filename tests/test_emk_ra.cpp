@@ -67,6 +67,28 @@ int main() {
     // VCONN switches never close while the mode is on (the chip's supply on CC1 would fight the Ra)
     CHECK(vconn_switch_allowed(false) && !vconn_switch_allowed(true));
 
+    // ra-on-the-cable-cc: the source's Rp only under the Ra (CC1), nothing on the Rd line (CC2)
+    {
+        using k2::pd::CcSample;
+        const CcSample cable_cc1[2] = {{3, 1, true, 1}, {3, 2, false, 0}};   // Xiaomi 120W USB-A, 2026-12-17: "sw=3:1/-"
+        const CcSample direct[2] = {{3, 1, true, 1}, {3, 2, true, 3}};       // a receptacle charger: Rp on both lines
+        const CcSample cable_cc2[2] = {{3, 1, false, 0}, {3, 2, true, 3}};   // the cable's wire on CC2: the Rd line has it
+        const CcSample dark[2] = {{3, 1, false, 0}, {3, 2, false, 0}};       // nothing (a sleeping source, no source)
+        CHECK(source_under_ra(cable_cc1));
+        CHECK(!source_under_ra(direct) && !source_under_ra(cable_cc2) && !source_under_ra(dark));
+        CHECK(!source_under_ra({}));
+        UnderRa u;
+        CHECK(!u.feed(1000, true));
+        CHECK(!u.feed(1000 + kUnderRaMs - 20, true));
+        CHECK(u.feed(1000 + kUnderRaMs, true));
+        CHECK(!u.feed(1000 + kUnderRaMs + 20, false));                    // one scan without it starts the hold again
+        CHECK(!u.feed(2000, true) && !u.feed(2000 + kUnderRaMs - 1, true) && u.feed(2000 + kUnderRaMs, true));
+        u.reset();
+        CHECK(!u.feed(5000 + kUnderRaMs, true));
+        u.reset();
+        CHECK(!u.feed(0xFFFFFF00u, true) && u.feed(0xFFFFFF00u + kUnderRaMs, true));   // across the millis() wrap
+    }
+
     std::printf("%d checks, %d failed\n", g_n, g_bad);
     return g_bad != 0;
 }

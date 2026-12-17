@@ -116,6 +116,9 @@ const char* name(State s) {
     return u == Unit::PdLow ? K2_P("PD low") : name(static_cast<Group>(u));
 }
 const char* name(Mode m) { return m == Mode::Pd ? "PD" : K2_P("legacy"); }
+// The EPR 50 V cable class's VBUS guard: the spec's own ceiling for a 48 V level (1.05 x 48 + 0.5 V).
+static constexpr int kEprCableGuardMv = 50900;
+static_assert(kEprCableGuardMv == int(pd::spec::over_spec_mv(48000)));
 namespace {
 constexpr unsigned kScpSweepMa = 3000, kScpSweepFloorMv = 4500;   // the SCP deep sweep's current and floor (plan_scp_sweep)
 // The low edge of a programmable range (below 5 V): some sources stop regulating there and latch their output off until
@@ -221,7 +224,17 @@ const char* short_name(Reason r) {
 const char* handover_warning(HandoverOutcome o) {
     return o == HandoverOutcome::Fault ? K2_P("Handover fault") : o == HandoverOutcome::Reboot ? K2_P("Rebooted in the handover") : nullptr;
 }
+static unsigned over_spec_limit_mv(const Step& s) {
+    const bool vooc_family = s.group >= Group::Vooc && s.group <= Group::SuperVooc65;
+    return !s.mv || vooc_family ? 0u : pd::spec::over_spec_mv(s.mv, (bit(s.algorithm) & kPpsAlgorithms) != 0);   // 0: the row asks no level
+}
+bool over_spec(const Step& s) {
+    const unsigned limit = over_spec_limit_mv(s);
+    return s.verdict == Verdict::Fail && s.reason == Reason::Voltage && limit && s.measured_mv > limit;
+}
 const char* explanation(const Step& s) {
+    if (over_spec(s)) return K2_P("over spec");   // the measured voltage is the row's value column
+
     if (s.reason == Reason::RevisionUntestable) {
         if (s.algorithm == Algorithm::Pd30Revision) return K2_P("no own PD3.0 test");
         if (s.algorithm == Algorithm::Pd31Revision) return K2_P("no own PD3.1 test");
@@ -490,9 +503,9 @@ uint16_t cable_limit_mv(const Input& in, Algorithm algorithm) {
 uint16_t measured_cable_limit_mv(const Input& in, Algorithm algorithm) {
     const auto limit = cable_limit_mv(in, algorithm);
     // The 20 V SPR cable class permits the 5% VBUS tolerance on a 20 V target, and on the 21 V PPS ceiling (22.05 V). The 50 V EPR
-    // class permits it on the 48 V level (50.4 V): without it the cable guard (50.0 V) would trip before the monitor's overvoltage
-    // abort (48 V ceiling + 5 % = 50.4 V) could be reached.
-    return limit == 20000 ? 21000 : limit == 21000 ? 22050 : limit == 50000 ? 50400 : limit;
+    // class permits it on the 48 V level up to the spec's own ceiling (1.05 x 48 + 0.5 = 50.9 V): without it the cable guard (50.0 V) would
+    // trip on a source that is still in spec, before the over-spec finding (50.9 V) and the 55 V abort could be reached.
+    return limit == 20000 ? 21000 : limit == 21000 ? 22050 : limit == 50000 ? kEprCableGuardMv : limit;
 }
 [[gnu::noinline]] Reason limit_reason(unsigned mv, const Input& in, Algorithm algorithm) {
     return !pd::fits_monitor(mv, in.cap_mv) ? Reason::OverCap : mv > cable_limit_mv(in, algorithm) ? Reason::CableLimit : Reason::None;
@@ -1628,7 +1641,7 @@ void Runner::request(const Input& in) {
     const bool no_qc2 = is_qc3_sweep(s) && s.pdo && qc3_sweep_top(in, s);
     const auto limit = limit_reason(s.mv, in, s.algorithm);
     // A PD row above 5 A (a 6.25 A APDO's full-current row, a Xiaomi 6 A mode) needs a cable vouched for above 5 A.
-    const bool over5 = s.group == Group::Pd && s.ma > 5000 && over5_cable_ma(in) <= 5000;
+    const bool over5 = s.group == Group::Pd && s.ma > 5000 && over5_cable_ma(in) <= 5000 && !(in.one_wire && is_mi_mode(s));
     // Light: the backstop behind the planner. Whatever a replan left in the plan, no PD Request goes out and a legacy row asks at 5 V only.
     const bool light = opts_.level == Level::Light && (s.group == Group::Pd || s.mv != 5000);
     const bool blind = is_fc_sweep(s) && !s.pdo;   // a legacy sweep's placeholder: the adapter's limits were never read, nothing to sweep
@@ -1742,7 +1755,8 @@ void Runner::mi_latch(const Input& in) {
             r.algorithm = p.type == pd::PdoType::Pps ? Algorithm::Pps : p.type == pd::PdoType::Avs ? Algorithm::SprAvs : Algorithm::Pd3Fixed;
             r.avs = p.type == pd::PdoType::Avs;
             const Reason limit = limit_reason(r.mv, in, r.algorithm);
-            const unsigned cable = r.ma > 5000 ? over5_cable_ma(in) : used_cable_ma(in);
+            // A one-wire cable nobody can read (user 2026-12-17, Q3): the unlocked mode runs at its offered level (no load).
+            const unsigned cable = in.one_wire ? r.ma : r.ma > 5000 ? over5_cable_ma(in) : used_cable_ma(in);
             if (opts_.level == Level::Light) { r.verdict = Verdict::Skip; r.reason = Reason::Advertised; }
             else if (limit != Reason::None) { r.verdict = Verdict::Skip; r.reason = limit; }
             else if (!r.ma || r.ma > cable) { r.verdict = Verdict::Skip; r.reason = Reason::CableLimit; }
@@ -1992,6 +2006,12 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
     if ((v == Verdict::Pass || r == Reason::Timeout || r == Reason::Voltage) && averages_band(s))
         if (const int mean = band_.mean(); mean >= 0) measured = mean;
     s.measured_mv = static_cast<uint16_t>(std::clamp(measured, 0, 65535));
+    // A row that never settled and ended above the spec's own ceiling (not a down-step: an unloaded source cannot discharge to a lower
+    // level) is the over-spec finding, not a plain timeout.
+    if (v == Verdict::Fail && r == Reason::Timeout && !sweep_row && from_mv_ <= int(s.mv)) {
+        s.reason = Reason::Voltage;
+        if (!over_spec(s)) s.reason = Reason::Timeout;
+    }
     // A deep-sweep row reports the sweep, not the last sample: target = the setpoint of the peak, measured = the
     // peak itself (the row's range label still comes from the APDO; points and fold-back stay in the summary).
     if (sweep_row) {
@@ -3191,10 +3211,24 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     const auto reason = reason_;
     const auto index = index_;
     count_unit_time(in.now);
+    if (in.one_wire && !one_wire_) one_wire_seen(in, caps);
     poll_impl(in, caps);
     if (!busy()) count_unit_time(in.now);
     // Stored rows change only with a state/index transition; timer-only polls do not invalidate reads.
     if (state_ != state || reason_ != reason || index_ != index) ++revision_;
+}
+// The session dropped the identity on a one-wire cable (pattern ra-on-the-cable-cc): the evidence stops naming the spoof, and a Pd attach
+// still waiting for its caps under the Ra gets a fresh wait on the live wire (the source answers ~1.1 s after a steady Rd).
+[[gnu::noinline]] void Runner::one_wire_seen(const Input& in, const pd::SourceCaps& caps) {
+    one_wire_ = true;
+    evidence_.flags = static_cast<uint8_t>(evidence_.flags & ~SpoofOn);
+    evidence_.cable_mv = used_cable_mv(in); evidence_.cable_ma = used_cable_ma(in);
+    // A cable check read under the Ra: the list the plain Rd brings would be recorded as that identity's, so the read ends here.
+    if (cc_active_ && attaching()) { cable_record(in, caps, CableSkip::OneWire); return; }
+    if (attaching() && mode_ == Mode::Pd && att_ == Att::Caps) {
+        att_ms_ = in.now; wait_ = pd::VbusWait(); wait_.begin(in.now);
+        K2LOG("[CT] one-wire cable: the attach wait starts again on the plain Rd\n");
+    }
 }
 [[gnu::noinline]] void Runner::reset_run_state() {
     handover_ = {}; unit_ = Unit::Count; mode_ = Mode::Pd;
@@ -3206,7 +3240,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     cut_wait_ = cut_dark_ = false; cut_start_ms_ = cut_back_ms_ = 0; cut_retry_idx_ = SIZE_MAX; cut_tries_ = 0; cut_last_mv_ = -1; n_cut_onsets_ = 0; race_reset();
     selfpwr_ = suspended_ = adopt_ = false;
     ceiling_pending_ = ceil_stopping_ = ceil_recover_ = ceil_cycled_ = false;
-    rp_restart_ = contract_wrong_ = false; attach_max_mv_ = 0;
+    rp_restart_ = contract_wrong_ = one_wire_ = false; attach_max_mv_ = 0;
     list_tracking_ = flight_restart_ = wd_wait_ = false;
     sw_mark_ = 0; sw_armed_ = false;
     cc_next_ = 0; cc_active_ = false;
@@ -3709,11 +3743,16 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
     }
     if (baseline && in.session != session_ && dip_adopts(in)) session_ = in.session;
     const Reason core = base_fault_core(in);
+    // On the EPR 50 V cable class a sample above the spec's own ceiling for the row's level (50.9 V at 48 V: the same line as the guard's)
+    // is the source's finding ("over spec" at the row's end), not the cable's: the guard leaves it to the row. Other classes keep theirs.
+    const unsigned spec_mv = baseline ? 0u : over_spec_limit_mv(steps_[index_]);
+    const bool above_spec = spec_mv && in.vbus_mv > int(spec_mv);
+    const int cable_guard = baseline ? cable_mv(in) : measured_cable_limit_mv(in, steps_[index_].algorithm);
     const Reason fault = core != Reason::None ? core :
         !baseline && in.ibus_ma > kLoadAbortMa ? Reason::Inline :
         in.session != session_ || in.vbus_mv < 1000 ? Reason::Lost : in.fake ? Reason::Fake :
         in.vbus_mv > int(pd::overcap_abort_mv(in.cap_mv)) ? Reason::OverCap :
-        in.vbus_mv > (baseline ? cable_mv(in) : measured_cable_limit_mv(in, steps_[index_].algorithm)) ? Reason::CableLimit :
+        in.vbus_mv > cable_guard && !(above_spec && cable_guard == kEprCableGuardMv) ? Reason::CableLimit :
         !baseline && ((steps_[index_].algorithm == Algorithm::Epr || steps_[index_].algorithm == Algorithm::EprAvs) && !epr_cable(in)) ? Reason::CableLimit :
         !baseline && steps_[index_].group != Group::Pd && steps_[index_].group != Group::Ufcs &&
             pd_active ? Reason::PdActive : offers_changed ? Reason::CapsChanged : Reason::None;

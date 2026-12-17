@@ -8,7 +8,7 @@
 // Safety rules enforced here, same as the remote:
 //  - anything that can move VBUS above 5 V (a trigger above 5000 mV, a raw D+/D- level of 0.6 V or
 //    3.3 V, which together select a charger voltage) needs a trailing `confirm`;
-//  - no target above kMaxMv (the INA226 36 V ceiling); the engine clamps to the real chip again.
+//  - no target above kMaxMv (the highest request ceiling, 48 V INA228/237); the engine clamps to the unit's again.
 #pragma once
 #include <array>
 #include <cstddef>
@@ -22,8 +22,10 @@
 
 namespace k2::shell {
 
-inline constexpr int kMaxMv = 36000;
-inline constexpr std::size_t kLineMax = 128;
+inline constexpr int kMaxMv = 48000;
+// A target over the unit's request ceiling (power::max_request_mv) is refused, never clamped by an engine. A ceiling of 0 (no monitor
+// chip) is no verdict here: the engine answers "no power monitor".
+inline constexpr bool mv_over_limit(int mv, int ceiling_mv) { return ceiling_mv > 0 && mv > ceiling_mv; }inline constexpr std::size_t kLineMax = 128;
 
 // A parsed `twin ...` line (k2/twin/wire.hpp has the same operations on the HID remote). `seq` is the library number 1..12;
 // `all` = every twin; `name` points into the typed line (valid during the call only), at most kTwinNameMax characters.

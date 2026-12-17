@@ -824,17 +824,19 @@ var K2Proto = (function () {
     return m;
   }
   // POWER (0x37): state, force, bright_now, bright, dim_bright (u8), dim_after_s, off_after_s (u16), hclk_div, force_div, blocked, panel,
-  // wake_remote (u8), idle_s (u32), little endian. A set request is a mask byte plus the present fields in mask order (see powerSetBytes).
+  // wake_remote (u8), idle_s (u32), then on newer firmware clock_src (u8: unknown, hext, hick) and hext_wait (u16), little endian. A set request is a mask byte plus the present fields in mask order (see powerSetBytes).
   var POWER_STATES = ["active", "dim", "off"], POWER_FORCES = ["auto", "active", "dim", "off"], POWER_PANELS = ["awake", "asleep", "waking"];
   var POWER_BLOCKS = [["load", 1], ["uart2", 2], ["sniff", 4], ["monitor", 8], ["fc", 16], ["hold", 32]];   // k2::idle_hw::Block bits
   function decodePower(p) {
     need(p, 18, "power");
     var v = dv(p);
-    return { state: name(POWER_STATES, p[0]), force: name(POWER_FORCES, p[1]), brightness_now: p[2], brightness: p[3], dim_brightness: p[4],
+    var r = { state: name(POWER_STATES, p[0]), force: name(POWER_FORCES, p[1]), brightness_now: p[2], brightness: p[3], dim_brightness: p[4],
              dim_after_s: v.getUint16(5, true), off_after_s: v.getUint16(7, true),
              hclk_div: p[9], hclk_mhz: p[9] ? Math.floor(240 / p[9]) : 0, force_div: p[10], blocked: p[11],
              blocked_by: POWER_BLOCKS.filter(function (b) { return p[11] & b[1]; }).map(function (b) { return b[0]; }),
              panel: name(POWER_PANELS, p[12]), wake_on_remote: !!p[13], idle_s: v.getUint32(14, true) };
+    if (p.length >= 21) { r.clock_src = name(["unknown", "hext", "hick"], p[18]); r.hext_wait = v.getUint16(19, true); }   // older firmware: 18 bytes
+    return r;
   }
   // o: { brightness, dim_brightness, dim_after, off_after, force ("auto|active|dim|off"), hclk ("auto" or 1/2/4/8), wake (bool) }; empty = a read.
   function powerSetBytes(o) {
@@ -1234,6 +1236,9 @@ var K2Proto = (function () {
     catch (e) { if (!(e instanceof RemoteError || e instanceof FrameError)) throw e; /* older firmware: no hardware part */ }
     return info;
   };
+  // The request ceiling of a monitor chip (power::max_request_mv): 36 V INA226, 48 V INA228 / INA237; unknown = 36 V.
+  var DEFAULT_CEILING_MV = 36000;
+  function requestCeilingMv(monitor) { return monitor === "INA228" || monitor === "INA237" ? 48000 : DEFAULT_CEILING_MV; }
   K2Remote.prototype.state = async function () { return decodeState((await this.link.call(CMD.GET_STATE)).payload); };
   // GET_STATE parts: firmware older than the shell-parity build answers BadLength / BadArg to a part byte, which reads as null.
   K2Remote.prototype.statePart = async function (part, decode) {
@@ -1898,7 +1903,13 @@ var K2Proto = (function () {
     target_mv = target_mv || 5000;
     target_ma = target_ma || 0;
     var confirm = !!(o && o.confirm);
-    if (target_mv > 36000) target_mv = 36000;
+    // Clamp to this unit's request ceiling; the hardware info is read only for a target above the 36 V default.
+    if (target_mv > DEFAULT_CEILING_MV) {
+      var hw = null;
+      try { hw = decodePingHw((await this.link.call(CMD.PING, new Uint8Array([1]))).payload); }
+      catch (e) { if (!(e instanceof RemoteError || e instanceof FrameError)) throw e; /* older firmware: the 36 V default */ }
+      target_mv = Math.min(target_mv, requestCeilingMv(hw && hw.monitor));
+    }
     var payload = [target_mv & 255, target_mv >> 8];
     if (target_ma > 0 || confirm) payload = payload.concat([target_ma & 255, target_ma >> 8]);
     if (confirm) payload.push(1);
@@ -4205,7 +4216,7 @@ var K2Proto = (function () {
     CARD_GROUPS: CARD_GROUPS, packRequest: packRequest, parseResponse: parseResponse, isResponse: isResponse, isEvent: isEvent, parseEvent: parseEvent,
     decodeEvents: decodeEvents, changeBits: changeBits, CHANGE_BITS: CHANGE_BITS,
     isBootloaderFrame: isBootloaderFrame, classify: classify, logText: logText,
-    directionOf: directionOf, decodePing: decodePing, decodePingHw: decodePingHw, decodeState: decodeState, decodeSession: decodeSession, decodeDiag: decodeDiag, decodeKeys: decodeKeys, decodePdo: decodePdo, decodeEprInfo: decodeEprInfo, decodeTransCapStatus: decodeTransCapStatus, PDP_SOURCES: PDP_SOURCES,
+    directionOf: directionOf, decodePing: decodePing, decodePingHw: decodePingHw, requestCeilingMv: requestCeilingMv, decodeState: decodeState, decodeSession: decodeSession, decodeDiag: decodeDiag, decodeKeys: decodeKeys, decodePdo: decodePdo, decodeEprInfo: decodeEprInfo, decodeTransCapStatus: decodeTransCapStatus, PDP_SOURCES: PDP_SOURCES,
     decodeChargerTest: decodeChargerTest, testRow: testRow, decodeChargerTestView: decodeChargerTestView, decodeChargerTestNow: decodeChargerTestNow, TEST_ALGORITHMS: TEST_ALGORITHMS, TEST_REASONS: TEST_REASONS, TEST_STAGES: TEST_STAGES, TEST_LEVELS: TEST_LEVELS, SWEEP_DEPTHS: SWEEP_DEPTHS,
     TEST_STATES: TEST_STATES, CARD_STATES: CARD_STATES, TEST_UNITS: TEST_UNITS, TEST_UNIT_LABELS: TEST_UNIT_LABELS, TEST_DEFAULT_UNITS: TEST_DEFAULT_UNITS,
     CT_START_REQ: CT_START_REQ, CT_CANCEL_REQ: CT_CANCEL_REQ, CT_START_CONFIRM: CT_START_CONFIRM, CT_START_ALL_TESTS: CT_START_ALL_TESTS,

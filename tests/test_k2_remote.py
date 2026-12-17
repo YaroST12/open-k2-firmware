@@ -1698,9 +1698,23 @@ class ActivePd(unittest.TestCase):
     def test_attach_clamps_to_36000mv(self):
         link = self.Link({kr.CMD_PD_ATTACH: self.TRIG})
         r = kr.cmd_pd(link, self.args(pd_cmd="attach", mv=40000))
-        self.assertEqual(link.calls[0], (kr.CMD_PD_ATTACH, bytes([160, 140])))
+        self.assertEqual(link.calls[-1], (kr.CMD_PD_ATTACH, bytes([160, 140])))   # no hardware info answered: the 36 V default
         self.assertEqual(r["target_mv"], 36000)
         self.assertEqual(r["target_ma"], 0)
+
+    def test_attach_ceiling_follows_the_monitor_chip(self):
+        # INA237 / INA228: 48 V allowed (20 V and 28 V pass untouched), 50 V cut to 48 V; INA226 and unknown stay at 36 V
+        for chip, want in ((3, 48000), (1, 48000), (2, 36000), (0, 36000)):
+            link = self.Link({kr.CMD_PD_ATTACH: self.TRIG, kr.CMD_PING: bytes([0x11, chip, 3, 1])})
+            r = kr.cmd_pd(link, self.args(pd_cmd="attach", mv=50000))
+            self.assertEqual(r["target_mv"], want, chip)
+            self.assertEqual(link.calls[-1][1][:2], want.to_bytes(2, "little"))
+        link = self.Link({kr.CMD_PD_ATTACH: self.TRIG, kr.CMD_PING: bytes([0x11, 3, 3, 1])})
+        r = kr.cmd_pd(link, self.args(pd_cmd="attach", mv=28000))
+        self.assertEqual(r["target_mv"], 28000)
+        self.assertEqual(len(link.calls), 1)   # at or below 36 V the hardware info is not asked
+        self.assertEqual(kr.request_ceiling_mv("INA237"), 48000)
+        self.assertEqual(kr.request_ceiling_mv(None), 36000)
 
     def test_attach_only_mv_no_ma(self):
         link = self.Link({kr.CMD_PD_ATTACH: self.TRIG})
@@ -2622,6 +2636,9 @@ class BootInfo(unittest.TestCase):
                          ("plain", True, 0xB502, None, [], [], []))
         self.assertEqual(f["notes_not_shown"], 0)
         self.assertNotIn("rd_marker", f)   # a line from before 1.0.0-521
+        self.assertNotIn("clock_src", f)   # and from before the ck field
+        g = kr.parse_bootinfo_text("K2B1 fw=dev g=0 p=1 t=9 vb=0 c1=0 c2=0 pl=0 m=plain k=0 pa=F rf=C000000 w=0 pin=0,0,0,0 mk=- ck=i12288 mv=- sw=- n=-")
+        self.assertEqual((g["clock_src"], g["hext_wait"]), ("hick", 12288))
 
     def test_parse_the_rd_marker_sram_probe_and_session(self):
         base = "K2B1 fw=dev g=0 p=1 t=9 vb=0 c1=0 c2=0 pl=0 m=plain k=0 pa=F rf=C000000 w=0 pin=0,0,0,0 mk=- ra=0:plain "

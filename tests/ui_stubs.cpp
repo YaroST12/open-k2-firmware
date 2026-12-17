@@ -211,6 +211,7 @@ bool ra_set_attached() {
     return true;
 }
 bool ra_active() { return g_stub.ra_on; }
+std::uint8_t ra_one_wire() { return g_stub.ra_on ? g_stub.one_wire : std::uint8_t(0); }
 emkra::Refuse ra_refusal() { return g_stub.model_ra ? g_stub.ra_why : g_stub.inl ? emkra::Refuse::Inline : g_stub.ra_refuse ? emkra::Refuse::Contract : emkra::Refuse::None; }
 void ra_run_own() { if (g_stub.ra_on) { g_stub.ra_owned++; g_stub.ra_run = true; } }   // a run takes the Ra mode over (it survives the unit detaches)
 void ra_run_release() { g_stub.ra_run = false; }
@@ -270,6 +271,7 @@ void unit_attach(bool legacy) {
     if (!legacy && g_stub.unit_asks && g_stub.ra_on && g_stub.spoof_on && !g_stub.no_ask) { g_stub.spoof_requests++; g_stub.spoof_replies++; }
     if (g_stub.model_units && !(g_stub.ra_back && (g_stub.ra_dark || g_stub.ra_unseen))) {
         g_stub.pm.vbus_mv = g_stub.unit_vbus_mv;
+        if (!legacy && g_stub.one_wire == 1 && g_stub.ra_on) return;   // Ra on the cable's only wire: VBUS (an A port), never a contract
         if (!legacy) { g_stub.sink.state = k2::pd::SinkState::Ready; g_stub.sink.result = k2::pd::SinkResult::Ok; g_stub.sink.mv = 5000; g_stub.sink.pos = 1; }
         if (!legacy && g_stub.mi_svid) { g_stub.sink.xiaomi_svid = true; g_stub.sink.xiaomi_authed = g_stub.mi_authed; g_stub.xm = g_stub.mi_xm; }
     }
@@ -905,6 +907,7 @@ emrec::Record& scratch_record() { return g_stub.spoof_record; }
 namespace power {
 Chip chip() { return g_stub.power_chip; }
 std::int32_t max_vbus_mv() { return g_stub.max_vbus_mv; }
+std::int32_t max_request_mv() { return g_stub.max_request_mv; }
 std::optional<Metrics> read() {
     if (!g_stub.pm_online) return std::nullopt;
     return g_stub.pm;

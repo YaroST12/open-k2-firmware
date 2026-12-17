@@ -967,12 +967,13 @@ int main() {
     // The overvoltage abort is the monitor ceiling + 5 % (overcap_abort_mv): a 36 V EPR source that sits at 36.3 V is in tolerance.
     for (const std::uint32_t cap : {36000u, 48000u}) {
         const std::int32_t limit = std::int32_t(overcap_abort_mv(cap));
-        CHECK_EQ(limit, cap == 36000u ? 37800 : 50400);
+        CHECK_EQ(limit, cap == 36000u ? 37800 : 55000);   // INA228/237: 55 V, over the 50.9 V a 48 V source may reach
         Rig r(cap);
         r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
         r.run(kSettleMs + 100);
         r.sink.trigger({3, 0, 0}, r.now); r.pump();
         r.ctl(kCtlAccept);
+        if (cap == 48000u) { r.sink.on_vbus(50900, r.now); r.pump(); CHECK_EQ(int(r.sink.status().state), int(SinkState::Transition)); }   // 1.05 x 48 + 0.5 V
         r.sink.on_vbus(std::int32_t(cap) + 300, r.now); r.pump();            // 300 mV over the nominal ceiling: tolerance
         CHECK_EQ(int(r.sink.status().state), int(SinkState::Transition));
         r.sink.on_vbus(limit, r.now); r.pump();                              // exactly at the abort line: still no abort
