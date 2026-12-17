@@ -6,6 +6,7 @@
 #include "k2/core/remote_keys.hpp"
 #include "k2/core/held.hpp"
 #include "k2/core/survey.hpp"
+#include "k2/chargertest/svooc_ceiling.hpp"
 #include "k2/battery/battery_hw.hpp"
 #include "k2/ui/capture.hpp"
 #include "k2/ui/uiprefs.hpp"
@@ -338,7 +339,7 @@ remote::ChargerSvoocCapReply Remote::charger_svooc_cap(const uint8_t* set) {
     r.info.mode = ui_.charger_test_svooc_cap();
     r.info.end = ev.svooc_end; r.info.why = ev.svooc_why; r.info.asks = ev.svooc_asks; r.info.word = ev.svooc_word;
     r.info.vmax_mv = ev.svooc_vmax_mv; r.info.stop_ms = ev.svooc_stop_ms; r.info.ident = ev.vooc_ident;
-    r.info.oppo_cable = ev.oppo_cable ? 1 : 0; r.info.oppo_auth = ev.oppo_auth;
+    r.info.oppo_cable = svooc_ceiling::oppo_cable_code(ev.oppo_cable, ev.num_pdos, ev.oppo_auth); r.info.oppo_auth = ev.oppo_auth;
     return r;
 }
 

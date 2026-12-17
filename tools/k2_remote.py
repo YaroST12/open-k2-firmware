@@ -2592,18 +2592,18 @@ def charger_svooc_cap(link, mode=None):
     ident = p[10] if len(p) >= 11 else None
     oppo = None
     if len(p) >= 14:
-        oppo = {"cable": bool(p[11]), "auth": int.from_bytes(p[12:14], "little")}
-        oppo["text"] = oppo_text(oppo["auth"], end, word, vmax_mv, stop_ms, abort_word)
+        oppo = {"cable": bool(p[11]), "auth": int.from_bytes(p[12:14], "little"), "no_pd": p[11] == 2}   # 2: no PD link (2026-12-17)
+        oppo["text"] = oppo_text(oppo["auth"], end, word, vmax_mv, stop_ms, abort_word, oppo["no_pd"])
     ceiling = {"word": word, "ma": word * SVOOC_MA_PER_COUNT, "text": svooc_claim(word)} if word else None
     return {"mode": name(SVOOC_CAP_MODES, p[0]), "end": end, "why": why, "asks": p[3], "ceiling": ceiling,
             "vmax_mv": vmax_mv, "stop_ms": stop_ms, "text": svooc_cap_text(end, word, vmax_mv, stop_ms, abort_word),
             "ident": ident, "oppo": oppo, "note": SVOOC_CAP_NOTE}
 
 
-def oppo_text(auth, end, word, vmax_mv, stop_ms, abort_word=""):
-    """The Results "OPPO" row's words (svooc_ceiling::format_oppo): the cable, the unanswered challenges, then the ceiling words
-    when the stage ran. Facts of the protocol, no verdict."""
-    text = f"cable presented, auth unanswered ({auth})"
+def oppo_text(auth, end, word, vmax_mv, stop_ms, abort_word="", no_pd=False):
+    """The Results "OPPO" row's words (svooc_ceiling::format_oppo): the cable, the unanswered challenges (or, with no PD link, why
+    none could come), then the ceiling words when the stage ran. Facts of the protocol, no verdict."""
+    text = "cable presented, no PD link, auth not asked" if no_pd else f"cable presented, auth unanswered ({auth})"
     if end != "not run":
         text += ", " + svooc_cap_text(end, word, vmax_mv, stop_ms, abort_word)
     return text

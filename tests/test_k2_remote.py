@@ -2179,12 +2179,16 @@ class ChargerSvoocCapCli(unittest.TestCase):
         reply = (bytes([1, 7, 0, 4, 0x6D, 0]) + (11020).to_bytes(2, "little") + (3300).to_bytes(2, "little")
                  + bytes([0xAC, 1]) + (3).to_bytes(2, "little"))
         r, _ = self.invoke(["charger-svooc-cap"], [reply])
-        self.assertEqual(r["oppo"], {"cable": True, "auth": 3,
+        self.assertEqual(r["oppo"], {"cable": True, "auth": 3, "no_pd": False,
                                      "text": "cable presented, auth unanswered (3), stopped at 3.3s, <=11.0V, 10.9A 120W claimed"})
         # a run whose stage did not run keeps the cable and the count alone; an older 11-byte reply has none
         reply = bytes([0, 0, 0, 0, 0, 0]) + bytes(4) + bytes([0xAC, 1, 0, 0])
         r, _ = self.invoke(["charger-svooc-cap"], [reply])
         self.assertEqual(r["oppo"]["text"], "cable presented, auth unanswered (0)")
+        # 2: the run heard no PD (a USB-A port, 2026-12-17): no SOP' challenge could come, the row says why
+        r, _ = self.invoke(["charger-svooc-cap"], [bytes([0, 0, 0, 0, 0, 0]) + bytes(4) + bytes([0xA8, 2, 0, 0])])
+        self.assertEqual((r["oppo"]["cable"], r["oppo"]["no_pd"]), (True, True))
+        self.assertEqual(r["oppo"]["text"], "cable presented, no PD link, auth not asked")
         r, _ = self.invoke(["charger-svooc-cap"], [bytes([0, 0, 0, 0, 0, 0]) + bytes(4) + bytes([0xAC])])
         self.assertIsNone(r["oppo"])
 

@@ -221,16 +221,27 @@ inline std::size_t format_row(const Outcome& c, std::span<char> out) {
 
 // The Results "OPPO" fact row: the OPPO test's cable and its outcome in one line. The charger's SOP' AUTH challenge is never answered
 // (no keys), so it reads "auth unanswered (N)" with the count seen; the ceiling stage's words (format_cap) follow when it ran
-// (`with_cap`): "cable presented, auth unanswered (3), <=11.1V, 10.9A 121W claimed". Facts of the protocol, never a verdict, and no
-// hold time is judged. The longest phrase is 90 characters (kOppoChars). Returns the length; a short buffer cuts the text.
+// (`with_cap`): "cable presented, auth unanswered (3), <=11.1V, 10.9A 121W claimed". With no PD link (`no_pd`, kOppoNoPd) the auth part
+// reads "no PD link, auth not asked". Facts of the protocol, never a verdict, and no
+// hold time is judged. The longest phrase is 93 characters (no PD link; 90 with a count) in kOppoChars. Returns the length; a short buffer cuts the text.
+// The OPPO identity's wire byte (charger svooc-cap reply): 0 = not presented, 1 = presented, 2 = presented on a run that heard no PD
+// source caps and no challenge (Huawei 100W USB-A, 2026-12-17): no PD link, so no SOP' challenge could come; the row says so.
+inline constexpr std::uint8_t kOppoNone = 0, kOppoPresented = 1, kOppoNoPd = 2;
+constexpr std::uint8_t oppo_cable_code(bool cable, unsigned num_pdos, std::uint16_t auth) {
+    return !cable ? kOppoNone : num_pdos == 0 && auth == 0 ? kOppoNoPd : kOppoPresented;
+}
 inline constexpr std::size_t kOppoChars = 96;
-inline std::size_t format_oppo(std::uint16_t auth, const Outcome& c, bool with_cap, std::span<char> out) {
+inline std::size_t format_oppo(std::uint16_t auth, const Outcome& c, bool with_cap, std::span<char> out, bool no_pd = false) {
     if (out.empty()) return 0;
     char tmp[kOppoChars] = {};
     report_card::detail::Out o{tmp, sizeof tmp};
-    o.str(K2_P("cable presented, auth unanswered ("));
-    o.u(auth);
-    o.str(")");
+    if (no_pd) {
+        o.str(K2_P("cable presented, no PD link, auth not asked"));
+    } else {
+        o.str(K2_P("cable presented, auth unanswered ("));
+        o.u(auth);
+        o.str(")");
+    }
     if (with_cap) {
         o.str(", ");
         o.n += format_cap(c, std::span<char>(tmp + o.n, sizeof tmp - o.n));

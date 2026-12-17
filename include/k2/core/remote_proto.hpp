@@ -1978,7 +1978,7 @@ struct ChargerSvoocCap {
     uint16_t vmax_mv = 0; // the highest VBUS the trigger saw (appended)
     uint16_t stop_ms = 0; // the adapter's last D+/D- edge, ms after the wake: "stopped at" (appended)
     uint8_t ident = 0;    // the VOOC family's ident command of the run's detection row, 0 = none heard (appended 2026-11-15)
-    uint8_t oppo_cable = 0;   // 1 = the VOOC family's units wore the OnePlus cable (the OPPO test), appended 2026-11-29
+    uint8_t oppo_cable = 0;   // 1 = the VOOC family's units wore the OnePlus cable (the OPPO test), appended 2026-11-29; 2 = wore it with no PD link (svooc_ceiling::kOppoNoPd)
     uint16_t oppo_auth = 0;   // the unanswered SOP' challenges (0x22D9A11F) the OPPO windows saw, appended 2026-11-29
 };
 struct ChargerSvoocCapReply {

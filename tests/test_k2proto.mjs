@@ -2449,6 +2449,9 @@ test("chargerSvoocCap: the ceiling words and the ident mirror k2_remote.charger_
   assert.equal(op.oppo.text, "cable presented, auth unanswered (3), stopped at 3.3s, <=11.0V, 10.9A 120W claimed");
   assert.deepEqual(P.svoocLines(op), ["VOOC family ident 0xAC", "OPPO test: " + op.oppo.text + " (protocol read, no load)"]);
   assert.equal(P.decodeChargerSvoocCap(u8(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xAC, 1, ...le(0))).oppo.text, "cable presented, auth unanswered (0)");
+  // 2: the run heard no PD (a USB-A port, 2026-12-17): no SOP' challenge could come, the row says why
+  const np = P.decodeChargerSvoocCap(u8(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xA8, 2, ...le(0))).oppo;
+  assert.deepEqual([np.cable, np.no_pd, np.text], [true, true, "cable presented, no PD link, auth not asked"]);
   assert.equal(s.oppo, null);   // an 11-byte reply has none
   assert.deepEqual(P.svoocLines(null), []);
 });

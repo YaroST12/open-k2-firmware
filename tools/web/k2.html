@@ -5014,8 +5014,9 @@ var K2Proto = (function () {
     // The OPPO test (appended 2026-11-29): the cable the units wore and the unanswered SOP' challenges; null on an older reply.
     var oppo = null;
     if (p.length >= 14) {
-      oppo = { cable: p[11] !== 0, auth: v.getUint16(12, true) };
-      oppo.text = "cable presented, auth unanswered (" + oppo.auth + ")" + (end !== "not run" ? ", " + svoocCapText(end, word, vmax, stop, abortWord) : "");
+      oppo = { cable: p[11] !== 0, auth: v.getUint16(12, true), no_pd: p[11] === 2 };   // 2: no PD link, no challenge could come (2026-12-17)
+      oppo.text = (oppo.no_pd ? "cable presented, no PD link, auth not asked" : "cable presented, auth unanswered (" + oppo.auth + ")") +
+                  (end !== "not run" ? ", " + svoocCapText(end, word, vmax, stop, abortWord) : "");
     }
     return { mode: at(SVOOC_CAP_MODES, p[0]), end: end, why: p[2], abort_word: abortWord, asks: p[3], word: word, ma: word * 100,
              vmax_mv: vmax, stop_ms: stop, ident: p.length >= 11 ? p[10] : null, oppo: oppo, text: svoocCapText(end, word, vmax, stop, abortWord) };
