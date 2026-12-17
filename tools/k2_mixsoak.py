@@ -59,7 +59,7 @@ import k2_remote as kr  # noqa: E402
 PY = sys.executable
 VBUS_LO, VBUS_HI = 4500, 5500
 QC_MAX_V = 12          # QC2/QC3 top out at 12 V: never ask more
-CEILING_MV = 36000     # the K2's monitor ceiling: never request above it
+CEILING_MV = 36000     # the unit's request ceiling, never request above it: 36 V until main() reads the monitor chip (48 V INA228/237)
 CT_RUNNING = {"baseline", "requesting", "holding", "releasing", "detach charger", "initializing...", "svooc ceiling", "pd spec"}
 SPEC_RUNNING = {"running", "waiting", "listwarn"}
 BAD_WORDS = ct_soak.BAD_WORDS + ("[BOOT]",)
@@ -198,6 +198,12 @@ CT_UNITS = [u for u in kr.TEST_UNITS]
 SPEC_FAMILIES = ["fixed", "pps", "avs", "pps-timeout", "reset", "detach", "caps"]
 REREAD_MASKS = [15, 1, 2, 4, 8, 9, 6, 31]
 FC_CHOICES = {"qc2": [9, 12], "qc3": None, "afc": [9, 12], "fcp": [9, 12], "scp": [5, 9]}   # qc3: a random 0.2 V step
+
+
+def set_ceiling(monitor):
+    """The request ceiling of the connected K2 from its monitor chip name; 36 V when unknown."""
+    global CEILING_MV
+    CEILING_MV = kr.request_ceiling_mv(monitor)
 
 
 def kinds_for(caps, long=False, only=None, exclude=()):
@@ -1434,6 +1440,7 @@ def main(argv=None, dev=None):
     if not ping.ok:
         print(f"no K2 answering ping: {ping.err}", file=sys.stderr)
         return 2
+    set_ceiling(ping.get("monitor"))
     s = Session(dev, a, a.out)
     # the ct runs pass --cable off and the device remembers it: the choice found here is put back at the end
     keep = ct_start.KeepCable(lambda: (lambda r: ct_start.cable_words(r.data) if r.ok and "choice" in (r.data or {}) else None)(

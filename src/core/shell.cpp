@@ -171,7 +171,7 @@ struct Tokens {
     if (proto == kProtos.size()) return err(b, K2_P("unknown protocol"));
     std::uint32_t mv;
     if (!number_range(k.t[3], mv, 1, static_cast<std::uint32_t>(kMaxMv)))
-        return err(b, K2_P("mV must be 1..36000"));
+        return err(b, K2_P("mV must be 1..48000"));
     bool confirm;
     if (!trailing_confirm(k, 4, confirm)) return err(b, K2_P("unexpected argument"));
     if (static_cast<int>(mv) > fc::kConfirmAboveMv && !confirm) return err(b, K2_P("above 5000 mV needs a trailing confirm"));

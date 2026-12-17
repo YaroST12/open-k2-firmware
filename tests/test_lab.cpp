@@ -51,7 +51,8 @@ int main() {
     CHECK_EQ(ok("qc2 5000"), true);
     CHECK_EQ(ok("qc2 9000"), false);
     CHECK_EQ(ok("qc2 9000 confirm"), true);
-    CHECK_EQ(ok("qc2 36001 confirm"), false);
+    CHECK_EQ(ok("qc2 48000 confirm"), true);    // the highest request ceiling (INA228/237)
+    CHECK_EQ(ok("qc2 48001 confirm"), false);
     CHECK_EQ(ok("qc3 set 9000 confirm"), true);
     CHECK_EQ(ok("qc3 up confirm"), true);
     CHECK_EQ(ok("qc3 up"), false);

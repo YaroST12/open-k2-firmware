@@ -113,7 +113,8 @@ int main() {
     CHECK_STR((run(f, "fc trigger vivo 9000 confirm")).c_str(), "fc10,9000c;");
     CHECK_STR((run(f, "fc trigger svooc65 5000")).c_str(), "fc8,5000;");
     CHECK_STR((run(f, "fc trigger qc3 36000 confirm")).c_str(), "fc1,36000c;");
-    CHECK_STR((run(f, "fc trigger qc3 36001 confirm")).c_str(), "");
+    CHECK_STR((run(f, "fc trigger qc3 48000 confirm")).c_str(), "fc1,48000c;");
+    CHECK_STR((run(f, "fc trigger qc3 48001 confirm")).c_str(), "");
     CHECK_STR((run(f, "fc trigger qc3 0 confirm")).c_str(), "");
     CHECK_STR((run(f, "fc trigger nope 5000")).c_str(), "");
     CHECK_STR((run(f, "fc trigger qc3")).c_str(), "");
@@ -416,7 +417,7 @@ int main() {
         {"ufcs raw", "err: missing argument\r\n"},
         {"vivo raw zz", "err: argument must be an even-length hex string (max 32 bytes)\r\n"},
         {"vooc answer 1", "err: missing argument\r\n"},
-        {"qc2 36001 confirm", "err: argument must be a number (max 36000)\r\n"},
+        {"qc2 48001 confirm", "err: argument must be a number (max 48000)\r\n"},
         {"pd request", "err: missing argument\r\n"},
         {"pd pps 1", "err: missing argument\r\n"},
         {"lcd show", "ok\r\n"},
@@ -466,7 +467,7 @@ int main() {
             }
         }
         CHECK_EQ(total, 101574);
-        CHECK_EQ(h, 0xf3d9cfe5u);
+        CHECK_EQ(h, 0x315388b6u);   // the lab number-cap text now says max 48000
     }
 
     return test_report("test_shell");

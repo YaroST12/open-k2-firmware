@@ -181,6 +181,20 @@ test("number formatting helpers", () => {
 
 // ---- PD set point ----------------------------------------------------------------------------------------------------------
 test("monitor ceiling is 36 V", () => assert.equal(K.CEILING_MV, 36000));
+test("a 48 V unit (INA237) keeps 48 V levels; INA226 stays at 36 V", () => {
+  try {
+    K.setCeilingMv(48000);
+    assert.equal(K.snapMv("avs", 50000, 15000, 48000), 48000);
+    assert.equal(K.snapMv("avs", 40000, 15000, 48000), 40000);
+    const fixed48 = K.pdoRows([{ type: "fixed", min_mv: 48000, max_mv: 48000, max_ma: 5000 }])[0];
+    assert.equal(fixed48.disabled, false);
+    const avs = K.pdoRows([{ type: "avs", min_mv: 15000, max_mv: 48000, max_ma: 5000 }])[0];
+    assert.equal(avs.top_mv, 48000);
+    K.setCeilingMv(36000);
+    assert.equal(K.snapMv("avs", 40000, 15000, 48000), 36000);
+    assert.equal(K.pdoRows([{ type: "fixed", min_mv: 48000, max_mv: 48000, max_ma: 5000 }])[0].disabled, true);
+  } finally { K.setCeilingMv(36000); }
+});
 
 test("snapMv: PPS in 20 mV steps, AVS in 100 mV, always inside the PDO range and the ceiling", () => {
   assert.equal(K.snapMv("pps", 9013, 3300, 11000), 9020);

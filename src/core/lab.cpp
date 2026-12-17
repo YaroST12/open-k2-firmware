@@ -318,7 +318,7 @@ std::string_view name(Id id) {
             out.a[out.na++] = v;
             break;
         case 'n': case 'o':
-            if (!number(tok, v) || v > static_cast<std::uint32_t>(kMaxMv)) return K2_P("argument must be a number (max 36000)");
+            if (!number(tok, v) || v > static_cast<std::uint32_t>(kMaxMv)) return K2_P("argument must be a number (max 48000)");
             out.a[out.na++] = v;
             break;
         case 'v':

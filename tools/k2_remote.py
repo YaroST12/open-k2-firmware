@@ -375,6 +375,21 @@ ADC_SCAN = ["aux", "cc1", "cc2", "dp", "dm", "ntc", "vref"]
 RIPPLE_SAMPLES = 512
 RIPPLE_FULL_SCALE = 4095
 CHIPS = {0: "none", 1: "INA228", 2: "INA226", 3: "INA237"}
+# The request ceiling per monitor chip (power::max_request_mv): 36 V INA226, 48 V INA228 / INA237; unknown = 36 V.
+REQUEST_CEILING_MV = {"INA226": 36000, "INA228": 48000, "INA237": 48000}
+DEFAULT_CEILING_MV = 36000
+
+
+def request_ceiling_mv(monitor):
+    return REQUEST_CEILING_MV.get(monitor, DEFAULT_CEILING_MV)
+
+
+def link_ceiling_mv(link):
+    """This K2's request ceiling from its hardware info; the 36 V default when the firmware does not answer."""
+    try:
+        return request_ceiling_mv(decode_ping_hw(link.call(CMD_PING, bytes([1])).payload)["monitor"])
+    except (RemoteError, FrameError):
+        return DEFAULT_CEILING_MV
 SPEC_REVS = {0: "unknown", 1: "PD2.0", 2: "PD3.x", 3: "reserved"}
 PDO_TYPES = {0: "unknown", 1: "fixed", 2: "battery", 3: "variable", 4: "pps", 5: "avs"}
 
@@ -6182,9 +6197,10 @@ def cmd_pd(link, a):
         mv = getattr(a, "mv", 5000)
         ma = getattr(a, "ma", 0)
         confirm = getattr(a, "confirm", False)
-        # Clamp to 36000 mV for safety
-        if mv > 36000:
-            mv = 36000
+        # Clamp to the unit's request ceiling (36 V INA226, 48 V INA228/237); the K2 clamps again. A target at or below
+        # the 36 V default needs no hardware query.
+        if mv > DEFAULT_CEILING_MV:
+            mv = min(mv, link_ceiling_mv(link))
         payload = mv.to_bytes(2, "little")
         if ma > 0 or confirm:
             payload += ma.to_bytes(2, "little")
