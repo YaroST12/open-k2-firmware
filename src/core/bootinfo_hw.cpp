@@ -6,6 +6,7 @@
 #include <cstddef>
 
 #include "k2/drivers/adc.hpp"
+#include "k2/drivers/crm.hpp"
 #include "k2/pd/boot_ra.hpp"
 #include "k2/core/boottrace_store.hpp"
 #include "k2/core/rd_comeback.hpp"
@@ -83,6 +84,8 @@ void collect(Snapshot& s) {
     s.sram_words = l.sram_words;
     s.bp_boots = session::boots();
     s.bp_prev = session::previous().has_value();
+    s.clk = crm::clock_src() == crm::ClockSrc::Hext ? 'h' : crm::clock_src() == crm::ClockSrc::Hick ? 'i' : 0;
+    s.clk_wait = crm::hext_wait();
     s.move = boottrace::move_record();
     const unsigned n = fusb302::boot_note_count();
     for (unsigned i = 0; i < n && s.note_n < s.notes.size(); i++) {

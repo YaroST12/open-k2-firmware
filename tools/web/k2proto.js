@@ -824,17 +824,19 @@ var K2Proto = (function () {
     return m;
   }
   // POWER (0x37): state, force, bright_now, bright, dim_bright (u8), dim_after_s, off_after_s (u16), hclk_div, force_div, blocked, panel,
-  // wake_remote (u8), idle_s (u32), little endian. A set request is a mask byte plus the present fields in mask order (see powerSetBytes).
+  // wake_remote (u8), idle_s (u32), then on newer firmware clock_src (u8: unknown, hext, hick) and hext_wait (u16), little endian. A set request is a mask byte plus the present fields in mask order (see powerSetBytes).
   var POWER_STATES = ["active", "dim", "off"], POWER_FORCES = ["auto", "active", "dim", "off"], POWER_PANELS = ["awake", "asleep", "waking"];
   var POWER_BLOCKS = [["load", 1], ["uart2", 2], ["sniff", 4], ["monitor", 8], ["fc", 16], ["hold", 32]];   // k2::idle_hw::Block bits
   function decodePower(p) {
     need(p, 18, "power");
     var v = dv(p);
-    return { state: name(POWER_STATES, p[0]), force: name(POWER_FORCES, p[1]), brightness_now: p[2], brightness: p[3], dim_brightness: p[4],
+    var r = { state: name(POWER_STATES, p[0]), force: name(POWER_FORCES, p[1]), brightness_now: p[2], brightness: p[3], dim_brightness: p[4],
              dim_after_s: v.getUint16(5, true), off_after_s: v.getUint16(7, true),
              hclk_div: p[9], hclk_mhz: p[9] ? Math.floor(240 / p[9]) : 0, force_div: p[10], blocked: p[11],
              blocked_by: POWER_BLOCKS.filter(function (b) { return p[11] & b[1]; }).map(function (b) { return b[0]; }),
              panel: name(POWER_PANELS, p[12]), wake_on_remote: !!p[13], idle_s: v.getUint32(14, true) };
+    if (p.length >= 21) { r.clock_src = name(["unknown", "hext", "hick"], p[18]); r.hext_wait = v.getUint16(19, true); }   // older firmware: 18 bytes
+    return r;
   }
   // o: { brightness, dim_brightness, dim_after, off_after, force ("auto|active|dim|off"), hclk ("auto" or 1/2/4/8), wake (bool) }; empty = a read.
   function powerSetBytes(o) {

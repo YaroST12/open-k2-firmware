@@ -318,7 +318,7 @@ struct Fake {
         return s;
     }
     PowerSnapshot power_state = [] { PowerSnapshot s; s.state = 1; s.force = 2; s.bright_now = 30; s.bright = 100; s.dim_bright = 30;
-        s.dim_after_s = 60; s.off_after_s = 300; s.hclk_div = 4; s.force_div = 0; s.blocked = 0x21; s.panel = 1; s.wake_remote = 1; s.idle_s = 0x01020304; return s; }();
+        s.dim_after_s = 60; s.off_after_s = 300; s.hclk_div = 4; s.force_div = 0; s.blocked = 0x21; s.panel = 1; s.wake_remote = 1; s.idle_s = 0x01020304; s.clock_src = 2; s.hext_wait = 0x3000; return s; }();
     PowerSet last_power_set{}; int power_sets = 0; int seen_wake = 0, seen_quiet = 0;
     PowerSnapshot power() { calls++; return power_state; }
     void power_set(const PowerSet& s) { calls++; power_sets++; last_power_set = s; }

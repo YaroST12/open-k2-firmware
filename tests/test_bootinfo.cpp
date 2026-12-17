@@ -65,6 +65,15 @@ int main() {
     CHECK(field(t, "sw") == "2@50,2@600,1@3001");
     CHECK(field(t, "n") == "3s2,4c3,652s1");
     CHECK(field(t, "absent").empty());
+    CHECK(field(t, "ck") == "-0");           // the clock source is unknown until crm::init() has run
+    {
+        Snapshot c = s;
+        c.clk = 'h'; c.clk_wait = 17;
+        char b2[kQrMax + 1];
+        CHECK(field(std::string_view(b2, format(c, b2)), "ck") == "h17");
+        c.clk = 'i'; c.clk_wait = 0x3000;
+        CHECK(field(std::string_view(b2, format(c, b2)), "ck") == "i12288");   // HICK fallback after the full wait
+    }
 
     // No move, no readbacks yet, a warm plain boot that consulted the pin mark.
     {

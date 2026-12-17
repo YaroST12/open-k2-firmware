@@ -16,6 +16,7 @@
 //        ra=<Ra on CC1 now 0|1>:<boot decision: -|arm|plain|noid|refused|cable|noread|fail>
 //        ri=<the Rd intent marker as this boot read it: - not read (warm or key boot) | 0 no record | <kind s|a|r><pin><canary y|n><host y|n>>
 //        sr=<words of the .noinit SRAM probe that survived the reset, 0..32> bp=<backup-register session boots>:<previous record 0|1>
+//        ck=<h hext crystal | i hick fallback | -><failed crystal polls> (crm::clock_src, hext_wait)
 //        mv=<ms>:<from>><to>:<vbus>:<cc1>:<cc2>|- sw=<readback hex>@<ms>,...|- n=<ms><s|c><hex>,...[+<more>]
 // Rd pin values are the FUSB302 pull-down bits (1 = CC1, 2 = CC2, 0 = none). `mv` is the one-time move of the single Rd (the
 // rule's inputs at that moment, vbus -1 = no power monitor answer). `sw` are SWITCHES0 read back from the chip at ~50 ms,
@@ -74,6 +75,8 @@ struct Snapshot {
     std::uint8_t sram_words = 0;         // of rdcomeback::kProbeWords
     std::uint16_t bp_boots = 0;          // k2::session::boots()
     bool bp_prev = false;                // the backup registers held the previous boot's record
+    char clk = 0;                        // PLL source: 'h' HEXT crystal, 'i' HICK fallback, 0 unknown
+    std::uint16_t clk_wait = 0;          // failed crystal-stable polls (crm::hext_wait)
     Move move;
     std::uint8_t note_n = 0;             // entries of `notes` in use (kinds 0 and 1 first, then the readbacks)
     std::array<Note, kMaxNotes> notes{};

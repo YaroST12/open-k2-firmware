@@ -40,6 +40,14 @@ void on_hclk_change(Listener fn);
 // Run once, first thing in main(). Leaves SYSCLK 240 MHz, APB2 120 MHz, APB1 120 MHz.
 void init();
 
+// Which crystal-or-not the PLL runs from, as init() found it. Never silent: a board whose 8 MHz crystal does not start
+// falls back to HICK/2 and its clock is only as good as the internal oscillator (a few thousand ppm).
+enum class ClockSrc : std::uint8_t { Unknown = 0, Hext = 1, Hick = 2 };   // Unknown: init() has not run (also the wire value 0)
+inline constexpr std::uint16_t kHextTries = 0x3000;   // the stability-flag polls init() allows before it gives up on HEXT
+ClockSrc clock_src();
+// Failed HEXTSTBL polls before the crystal reported stable (0 = stable at the first read); kHextTries when it never did.
+std::uint16_t hext_wait();
+
 // Undo everything the app changed in the clock/USB-clock registers so a system reset hands the
 // bootloader the state it saw at power-on: SYSCLK back on HICK, PLL and HEXT off, bus
 // dividers and USBDIV cleared, the HICK-to-USB gates (MISC1 bit 25, MISC2 bit 8) closed, ACC

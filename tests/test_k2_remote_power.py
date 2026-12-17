@@ -41,6 +41,17 @@ class Power(unittest.TestCase):
         with self.assertRaises(kr.FrameError):
             kr.decode_power(PAYLOAD[:-1])
 
+    def test_clock_source_fields(self):
+        r = kr.decode_power(PAYLOAD)
+        self.assertNotIn("clock_src", r)   # 18 bytes: older firmware
+        self.assertEqual(kr.clock_src_note(r), "")
+        r = kr.decode_power(PAYLOAD + bytes([1, 0x11, 0x00]))
+        self.assertEqual((r["clock_src"], r["hext_wait"]), ("hext", 17))
+        self.assertIn("(divider 4, HEXT 8 MHz, stable after 17 polls)", kr.render("power", r))
+        r = kr.decode_power(PAYLOAD + bytes([2, 0x00, 0x30]))
+        self.assertEqual((r["clock_src"], r["hext_wait"]), ("hick", 0x3000))
+        self.assertIn("(divider 4, HICK fallback: no crystal)", kr.render("power", r))
+
     def test_set_request_bytes_match_the_firmware_vector(self):
         self.assertEqual(kr.encode_power_set(), b"")
         self.assertEqual(kr.encode_power_set(brightness=70, off_after=0x0E10, force="off", hclk="8"),

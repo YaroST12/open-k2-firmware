@@ -81,6 +81,7 @@ std::size_t format(const Snapshot& s, std::span<char> out) {
     else { o.put(s.ri_kind); o.dec(s.ri_pin); o.put(s.ri_canary ? 'y' : 'n'); o.put(s.ri_host ? 'y' : 'n'); }
     o.str(" sr="); o.dec(s.sram_words);
     o.str(" bp="); o.dec(s.bp_boots); o.put(':'); o.dec(s.bp_prev ? 1 : 0);
+    o.str(" ck="); o.put(s.clk ? s.clk : '-'); o.dec(s.clk_wait);
     o.str(" mv=");
     if (s.move.moved) {
         o.dec(s.move.ms); o.put(':'); o.hex(s.move.from); o.put('>'); o.hex(s.move.to); o.put(':');

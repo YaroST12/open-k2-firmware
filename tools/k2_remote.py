@@ -1451,7 +1451,8 @@ def cmd_memory(link, a):
     return decode_memory(link.call(CMD_MEMORY).payload)
 
 
-POWER_PAYLOAD = 18
+POWER_PAYLOAD = 18   # the first 18 bytes; 21 with clock_src(1) hext_wait(2) on newer firmware
+CLOCK_SRCS = ("unknown", "hext", "hick")   # k2::crm::ClockSrc
 POWER_STATES = ("active", "dim", "off")
 POWER_FORCES = ("auto", "active", "dim", "off")
 POWER_PANELS = ("awake", "asleep", "waking")
@@ -1469,6 +1470,9 @@ def decode_power(p):
          "blocked_by": [n for n, bit in POWER_BLOCKS if p[11] & bit],
          "panel": _name_of(POWER_PANELS, p[12]), "wake_on_remote": bool(p[13]),
          "idle_s": int.from_bytes(p[14:18], "little")}
+    if len(p) >= 21:   # older firmware: no clock fields (the source stays unknown)
+        r["clock_src"] = _name_of(CLOCK_SRCS, p[18])
+        r["hext_wait"] = int.from_bytes(p[19:21], "little")
     return r
 
 
@@ -1568,6 +1572,16 @@ def render_settings(r):
     return "\n".join(lines)
 
 
+def clock_src_note(r):
+    """The PLL source of a power / info reply as the tail of the core clock line; empty on firmware that does not report it."""
+    src = r.get("clock_src")
+    if src == "hext":
+        return f", HEXT 8 MHz, stable after {r['hext_wait']} polls" if r.get("hext_wait") else ", HEXT 8 MHz"
+    if src == "hick":
+        return ", HICK fallback: no crystal"
+    return ""
+
+
 def render_power(r):
     never = lambda s: "never" if s == 0 else f"{s} s"
     lines = [f"state          {r['state']}" + (f" (forced {r['force']})" if r["force"] != "auto" else "") + f", idle {r['idle_s']} s",
@@ -1575,7 +1589,8 @@ def render_power(r):
              f"dim after      {never(r['dim_after_s'])}",
              f"screen off     {never(r['off_after_s'])} (only with nothing attached)",
              f"panel          {r['panel']}",
-             f"core clock     {r['hclk_mhz']} MHz (divider {r['hclk_div']}" + (f", forced {r['force_div']}" if r["force_div"] else "") + ")",
+             f"core clock     {r['hclk_mhz']} MHz (divider {r['hclk_div']}" + (f", forced {r['force_div']}" if r["force_div"] else "")
+             + clock_src_note(r) + ")",
              f"low clock held by  {', '.join(r['blocked_by']) or 'nothing'}",
              f"wake on remote {'yes' if r['wake_on_remote'] else 'no'}"]
     return "\n".join(lines)
@@ -3091,7 +3106,14 @@ def cmd_state(link, a):
 
 def cmd_info(link, a):
     """Firmware and hardware information (ping), plus the boot-time settings EEPROM calibration status."""
-    return {**cmd_ping(link, a), "cal": decode_calibration(link.call(CMD_GET_STATE, bytes([4])).payload)}
+    r = {**cmd_ping(link, a), "cal": decode_calibration(link.call(CMD_GET_STATE, bytes([4])).payload)}
+    try:   # the PLL source rides in the power readout (older firmware: 18 bytes, no clock fields)
+        pw = decode_power(link.call(CMD_POWER, b"").payload)
+        if "clock_src" in pw:
+            r["clock_src"], r["hext_wait"] = pw["clock_src"], pw["hext_wait"]
+    except (RemoteError, FrameError):
+        pass
+    return r
 
 
 def _state_part(link, part, decode):
@@ -6622,6 +6644,10 @@ def parse_bootinfo_text(text):
     if "bp" in f:
         b, prev = f["bp"].split(":")
         out["session"] = {"boots": int(b), "previous": prev == "1"}
+    ck = f.get("ck")
+    if ck is not None and ck[0] in "hi":   # the PLL source (absent before this field; "-" = init had not run): h crystal, i HICK fallback, then the failed polls
+        out["clock_src"] = "hext" if ck[0] == "h" else "hick"
+        out["hext_wait"] = int(ck[1:] or 0)
     if f["mv"] != "-":
         ms, pins, vbus, c1, c2 = f["mv"].split(":")
         frm, to = pins.split(">")
@@ -6699,6 +6725,8 @@ def render_bootinfo(r):
     if b["notes"]:
         lines.append("first writes: " + ", ".join(f"{x['ms']} ms {x['kind']} 0x{x['val']:02X}" for x in b["notes"])
                      + (f" (+{b['notes_not_shown']} not shown)" if b["notes_not_shown"] else ""))
+    if b.get("clock_src") in ("hext", "hick"):
+        lines.append("clock: " + ("HEXT 8 MHz crystal" if b["clock_src"] == "hext" else "HICK fallback, no crystal") + f" ({b['hext_wait']} failed polls)")
     lines.append(f"now: uptime {b['t_ms']} ms, VBUS {b['vbus_mv']} mV, CC1 {b['cc1_mv']} mV, CC2 {b['cc2_mv']} mV, PLUS {'held' if b['plus_held'] else 'up'}; "
                  f"{len(r['samples'])} power samples of the first seconds (use --json to read them)")
     lines.append(r["qr_text"])
@@ -7066,6 +7094,9 @@ def _render(name, r):
                 f"uptime {r['uptime_ms'] / 1000:.1f} s")
     if name == "info":
         head = render("ping", r)
+        if r.get("clock_src") in ("hext", "hick"):
+            head += "\nclock " + ("HEXT 8 MHz crystal" + (f", stable after {r['hext_wait']} polls" if r["hext_wait"] else "")
+                                   if r["clock_src"] == "hext" else "HICK fallback: no crystal")
         c = r.get("cal")
         if not c:
             return head
