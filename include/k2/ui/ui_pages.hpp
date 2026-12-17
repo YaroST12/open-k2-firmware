@@ -28,6 +28,7 @@
 #include "k2/ui/ui_match.hpp"
 #include "k2/ui/ui_tools.hpp"
 #include "k2/ui/ui_emmenu.hpp"
+#include "k2/pd/vbus_pulse.hpp"
 #include "k2/ui/ui_qrtest.hpp"
 #include "k2/ui/ui_events.hpp"
 #include "k2/ui/ui_labels.hpp"
@@ -78,6 +79,7 @@ struct UiContext {
     power::Metrics pm K2_BSS_ZERO;             // what the screen shows: One Euro smoothed (Settings > Smoothing)
     power::Metrics pm_avg K2_BSS_ZERO;         // the 128-sample average: the charger test's current, link detection
     std::int32_t vbus_fast_mv K2_BSS_INIT(0);   // VBUS without the 2.5 s average: every judgement of a VBUS transition reads this, pm is display
+    pd::VbusPulse vbus_pulse K2_BSS_ZERO;       // VBUS pulsing with no sink (usb-a-sink-probe-pulse), fed every tick from vbus_fast_mv
     EnergyMeter meter;
     trend::CompactTrend trend;   // Home v3 strips & Graphs: V / A / W at 100 ms, 1 s and 10 s resolution
     uint32_t em_listen_until K2_BSS_INIT(0);   // passive listen window after a sniff that heard nothing (0 = none)

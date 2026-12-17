@@ -44,6 +44,13 @@ namespace k2 {
 
 namespace {
 uint32_t now_us() { return systick::micros(); }
+// A pulse train's edges (pattern usb-a-sink-probe-pulse), once each: the log says why a START presents Rd on a port reading 5 V.
+[[gnu::cold, gnu::noinline]] void log_vbus_pulse(const pd::VbusPulse &p, pd::VbusPulse::Edge e, int32_t vbus_mv) {
+    if (e == pd::VbusPulse::Edge::Started)
+        K2LOG("[PWR] VBUS pulses with no sink: %u ms period, peak %d mV\n", unsigned(p.period_ms()), int(p.peak_mv()));
+    else
+        K2LOG("[PWR] VBUS pulses over: steady at %d mV\n", int(vbus_mv));
+}
 }  // namespace
 
 void Ui::pump_paint(uint32_t now_ms) {
@@ -230,6 +237,8 @@ UiAction Ui::tick(uint32_t now_ms) {
     ctx_.pm = pm.value_or(power::Metrics{});
     ctx_.pm_avg = power::read().value_or(power::Metrics{});
     ctx_.vbus_fast_mv = power::vbus_fast_mv().value_or(ctx_.pm.vbus_mv);
+    if (const auto e = ctx_.vbus_pulse.update(now_ms, ctx_.pm_online ? ctx_.vbus_fast_mv : -1); e != pd::VbusPulse::Edge::None) [[unlikely]]
+        log_vbus_pulse(ctx_.vbus_pulse, e, ctx_.vbus_fast_mv);
     if (hr_recover_.armed()) hr_recover_poll(now_ms);
     if (reset_gap_) [[unlikely]] reset_gap_poll(now_ms);
     if (present_.active()) present_poll(now_ms);

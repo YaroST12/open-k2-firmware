@@ -144,9 +144,10 @@ static void a_key_pin_is_one_rd_line_never_both() {
 
 static void start_scan_only_on_a_dead_line() {
     // the START e-marker scan (VCONN + SOP' from us) only on a dead line: VBUS below vSafe0V and no Rp on the wire
-    CHECK(start_scan_wanted(0, false) && start_scan_wanted(799, false) && start_scan_wanted(-1, false));
-    CHECK(!start_scan_wanted(800, false) && !start_scan_wanted(5000, false));
-    CHECK(!start_scan_wanted(0, true) && !start_scan_wanted(100, true));   // an awake source hears our SOP' on its CC
+    CHECK(start_scan_wanted(0, false, false) && start_scan_wanted(799, false, false) && start_scan_wanted(-1, false, false));
+    CHECK(!start_scan_wanted(800, false, false) && !start_scan_wanted(5000, false, false));
+    CHECK(!start_scan_wanted(0, true, false) && !start_scan_wanted(100, true, false));   // an awake source hears our SOP' on its CC
+    CHECK(!start_scan_wanted(350, false, true));   // a low phase of a pulsing port (usb-a-sink-probe-pulse) is no dead line
 }
 
 int main() {
@@ -164,8 +165,10 @@ int main() {
     // run start: Rd on the Rp line, both lines when none yet, never inline
     CHECK(start_rd_lines(false, 1) == 1 && start_rd_lines(false, 2) == 2 && start_rd_lines(false, 0) == 3);
     CHECK(start_rd_lines(true, 0) == 0 && start_rd_lines(true, 2) == 0);
-    CHECK(start_needs_rd(false, -1) && start_needs_rd(false, 0) && start_needs_rd(false, 4499));
-    CHECK(!start_needs_rd(false, 4500) && !start_needs_rd(true, 0));
+    CHECK(start_needs_rd(false, -1, false) && start_needs_rd(false, 0, false) && start_needs_rd(false, 4499, false));
+    CHECK(!start_needs_rd(false, 4500, false) && !start_needs_rd(true, 0, false));
+    // a pulse top is no source that is up (usb-a-sink-probe-pulse): the Rd is what holds it; never with a sink inline
+    CHECK(start_needs_rd(false, 5140, true) && !start_needs_rd(true, 5140, true));
     start_scan_only_on_a_dead_line();
     start_wait_services_the_pd_engine_at_the_loop_pace();
     {   // an attached charger that stays silent gets the longer wait

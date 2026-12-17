@@ -3534,6 +3534,42 @@ static void test_start_presents_rd() {
         CHECK_EQ(ui.charger_test_busy(), true);
     }
 }
+// Pattern usb-a-sink-probe-pulse (Xiaomi 120W A port, hardware 2026-12-17): with no sink the port switches VBUS on for ~140 ms
+// and off for ~190 ms. The START presents Rd and waits whatever phase its presses land on, and the confirm window holds
+// through the pulses (it used to close on every flip, so ct_start's second OK only opened it again).
+static int32_t pulse_mv(uint32_t t) { return g_stub.rd_run ? 5140 : (t % 330u) < 140u ? 5140 : 350; }
+static void pulse_to(uint32_t t) { g_stub.pm.vbus_mv = g_stub.pm_fast_mv = pulse_mv(t); g_stub.pm_fast_set = true; }
+static void pulse_ticks(Ui& ui, uint32_t from, uint32_t to) { for (uint32_t t = from; t < to; t += 20) { pulse_to(t); ui.tick(t); } }
+static void test_start_on_a_pulsing_port_presents_rd() {
+    for (uint32_t phase = 0; phase < 330; phase += 30) {   // every press timing against the pulse
+        fixture(); g_stub.vbus_on_rd = true; pulse_to(1000);
+        Ui ui; open(ui); review(ui);
+        pulse_ticks(ui, 1200, 4300);
+        if (phase == 0) {   // the Review footer: no "no source" flicker, the pulse named instead (4290 % 330 = 0: a low phase)
+            settle(ui, 4300);
+            CHECK_EQ(footer_shows("Port pulses. START wakes it"), true);
+        }
+        const uint32_t t1 = 4300 + phase;
+        pulse_ticks(ui, 4300, t1);
+        pulse_to(t1); start_press(ui, t1);
+        CHECK_EQ(ui.charger_test_stage(), 4);
+        pulse_ticks(ui, t1 + 20, t1 + 170);   // ct_start's presses come ~170 ms apart
+        pulse_to(t1 + 170); confirm_press_nowait(ui, t1 + 170);
+        // Waiting, or Running when the press caught a top: the wait ends on that very call (VBUS up and the caps in)
+        CHECK_EQ(ui.charger_test_stage() == kWaitStage || ui.charger_test_stage() == kRunningStage, true);
+        CHECK_EQ(g_stub.rd_run, true);
+        CHECK_EQ(g_stub.scans, 0);   // VBUS is not dead: no VCONN e-marker read on a low phase
+        finish_wait(ui, t1 + 170, pulse_to);
+        CHECK_EQ(ui.charger_test_busy(), true);
+    }
+    { // a confirm window that closes because the offer changed under it says so in the log (ct_start prints it)
+        fixture(); Ui ui; open(ui); review(ui); start_press(ui, 1300);
+        g_stub.log_text.clear();
+        ++g_stub.caps.pdos[0].raw;
+        ui.tick(1400);
+        CHECK_EQ(g_stub.log_text.find("[TEST] confirm refused: the reading changed") != std::string::npos, true);
+    }
+}
 static void two_pdos() {   // 5 V and 9 V fixed: the 9 V step is a request that leaves the default rail
     g_stub.caps.num_pdos = 2;
     g_stub.caps.pdos[1] = pd::decode_pdo((180u << 10) | 300);
@@ -9129,6 +9165,7 @@ int main() {
     test_run_events_follow_the_run();
     test_start_wait_is_not_blocking();
     test_start_presents_rd();
+    test_start_on_a_pulsing_port_presents_rd();
     test_selection_and_focus_rendering();
     test_long_ok_toggles_a_group();
     test_long_identity_rendering();

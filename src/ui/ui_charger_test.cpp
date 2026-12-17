@@ -891,7 +891,7 @@ void ChargerTestSession::resume_rd_step(uint32_t now) {
     // Self-supplied (pinned Rd, or fed through the A port): VBUS comes without our help. Not decided: the supply is unknown.
     // A sink inline gets no Rd, as for START; VBUS already up needs none.
     if (resume_hold_ || !power_source::decided() || self_supplied() || !ctx_.pm_online || ctx_.inline_mode ||
-        fusb302::rd_for_run_on() || !pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv)) return;
+        fusb302::rd_for_run_on() || !pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv, ctx_.vbus_pulse.active())) return;
     if (resume_cable_.kind != ctcable::Kind::Off) {
         if (resume_judged_ != 0 && static_cast<int32_t>(now - resume_judged_) < static_cast<int32_t>(raguard::kSampleMs)) return;
         resume_judged_ = now;
@@ -1077,7 +1077,7 @@ void ChargerTestSession::capture_identity() {
 bool ChargerTestSession::start_begin() {
     vid_read_ = 0;
     // A dialog identity (Ra mode on) takes the Rd path whatever VBUS shows: the Rd is what the run owns the Ra mode through.
-    if (!ctx_.pm_online || fusb302::rd_for_run_on() || !(dialog_ra_ || pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv))) {
+    if (!ctx_.pm_online || fusb302::rd_for_run_on() || !(dialog_ra_ || pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv, ctx_.vbus_pulse.active()))) {
         // Rd already on: a finished re-read's attach is still lingering. The run takes the Rd and the contract over
         // now (rd_for_run(true) clears the re-read's ownership), so its linger cannot release them mid-run.
         if (fusb302::rd_for_run_on()) fusb302::rd_for_run(true);
@@ -1100,7 +1100,9 @@ bool ChargerTestSession::present_rd(uint32_t now) {
     // Not while a source's Rp is on the wire: it hears our SOP' and the cable's replies (C135: Hard Reset right after).
     const bool rp = fusb302::rp_on_line();
     if (dialog_ra_) K2LOG("[TEST] START: no e-marker scan, the spoofed identity answers (Ra mode)\n");   // VCONN from us would fight the Ra
-    else if (pd::start_scan_wanted(ctx_.vbus_fast_mv, rp)) {
+    else if (ctx_.vbus_pulse.active())
+        K2LOG("[TEST] START: VBUS pulses with no sink (%u ms period): Rd on, no e-marker scan\n", unsigned(ctx_.vbus_pulse.period_ms()));
+    else if (pd::start_scan_wanted(ctx_.vbus_fast_mv, rp, false)) {
         const bool found = fusb302::read_emarker(false, pd::EmarkerMode::Vconn);
         const auto& cable = fusb302::physical_cable();
         // The log says what the cable turned out to be, not only whether it was read: a chip that stayed silent (pull-down
@@ -1595,7 +1597,8 @@ raguard::Topology ChargerTestSession::guard_topology(uint32_t now, bool log) {
     guard_sample(now);   // the freshest reading counts too: a dialog answered within one sample period still has two
     raguard::Reading r;
     r.cc1_mv = guard_.cc1(); r.cc2_mv = guard_.cc2();
-    r.vbus_mv = ctx_.pm_online ? ctx_.vbus_fast_mv : -1;
+    // A pulse train (usb-a-sink-probe-pulse) reads as VBUS up whatever phase this sample caught: one verdict, not a coin toss.
+    r.vbus_mv = !ctx_.pm_online ? -1 : ctx_.vbus_pulse.active() ? ctx_.vbus_pulse.peak_mv() : ctx_.vbus_fast_mv;
     // Passive = nothing of ours on the lines: no run Rd, no Ra mode, no boot Rd, no sink inline. Anything else
     // changes what the lines read and the guard cannot judge.
     r.passive = !fusb302::rd_for_run_on() && !fusb302::ra_active() && !fusb302::self_powered() && !ctx_.inline_mode;
@@ -1648,7 +1651,7 @@ ctcable::Info ChargerTestSession::cable_info() const {
 // A source attached and powered with the K2 on a host (not pinned, not charger-fed): the Ra mode detaches it.
 static bool live_attach(const UiContext& ctx) {
     return !self_supplied() && fusb302::caps().active_cc != 0 && fusb302::pin_rd() == 0 &&
-           !pd::start_needs_rd(ctx.inline_mode, ctx.vbus_fast_mv);
+           !pd::start_needs_rd(ctx.inline_mode, ctx.vbus_fast_mv, ctx.vbus_pulse.active());
 }
 bool ChargerTestSession::apply_cable(ctcable::Choice c) {
     const bool applied = c == run_cable_ &&
@@ -1725,7 +1728,7 @@ void ChargerTestSession::open_confirmation() {
     const auto in = input(ctx_.now);
     const auto preview = ct::Runner::preview(fusb302::caps(), plan_options(), in);
     const bool later = (preview.refusal == ct::Reason::NoSource || preview.refusal == ct::Reason::Release) &&
-                       pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv);
+                       pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv, ctx_.vbus_pulse.active());
     // One reading inside the fall of a USB-A port's auto-off cut (1 V up to vSafe5V) is not a refusal: START's own check waits for it.
     const bool in_cut = preview.refusal == ct::Reason::Release && ct::dip_reading(in.vbus_mv);
     if (preview.refusal != ct::Reason::None && !later && !in_cut) {
@@ -2131,6 +2134,10 @@ void ChargerTestSession::update_summary(const ct::Input& in) {
         const auto& caps = fusb302::caps();
         const auto o = plan_options();
         summary_ = ct::Runner::preview(caps, o, in);
+        // A pulsing port (usb-a-sink-probe-pulse) is a source the START's Rd holds: its low phase is no "no source"
+        if (ctx_.vbus_pulse.active() && (summary_.refusal == ct::Reason::NoSource || summary_.refusal == ct::Reason::Release)) {
+            summary_.refusal = ct::Reason::None; summary_.refusal_mv = 0;
+        }
         // No list yet: Review counts the nominal source, the same plan as the picker's "All tests N" (ct::planned_tests); refusals stay real
         if (!caps.valid) {
             const auto n = ct::Runner::preview(ct::nominal_caps(), o, in);
@@ -2255,7 +2262,7 @@ ChargerTestSession::Proposal ChargerTestSession::proposal(ct::Input in) const {
     const auto& caps = fusb302::caps();
     Proposal out{options_.selected, in.session, in.cap_mv, uint32_t(in.cable_mv), uint32_t(in.cable_ma),
                  uint32_t(in.cable_observed), uint32_t(in.inline_load), uint32_t(in.fake),
-                 uint32_t(in.busy), uint32_t(pd::is_vsafe5(in.vbus_mv)),
+                 uint32_t(in.busy), ctx_.vbus_pulse.active() ? 2u : uint32_t(pd::is_vsafe5(in.vbus_mv)),   // a pulse train is one state, not its flips
                  uint32_t(in.pd_traffic), emk_spoof::generation(), uint32_t(emk_spoof::active()),
                  uint32_t(caps.valid), uint32_t(caps.num_pdos), uint32_t(caps.active_cc),
                  uint32_t(caps.spec_rev), uint32_t(caps.epr), uint32_t(caps.epr_partial),
@@ -2432,6 +2439,7 @@ static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
         }
         if (!s_.summary_.runnable) { msg = K2_P("Nothing to run. All skip"); tone = FooterTone::Caution; }
         else if (s_.confirming_) { msg = s_.confirm_reattach_ ? kReattachConfirm : K2_P("Press again to start"); tone = FooterTone::Caution; }
+        else if (ctx_.vbus_pulse.active()) msg = K2_P("Port pulses. START wakes it");
         else if (in.cable_mv == 20000 && s_.summary_.max_mv == 21000) msg = K2_P("PPS 21V on a 20V cable");
         else if (self_supplied()) msg = K2_P("Self-powered. VBUS stays up");
         break;
@@ -3517,7 +3525,14 @@ void ChargerTestPage::paint_resume() {
 
 void ChargerTestPage::sync_proposal(uint32_t now) {
     const auto in = input(now);
-    if (s_.confirming_ && (static_cast<int32_t>(now - s_.confirm_until_) >= 0 || proposal(in) != s_.confirm_proposal_)) invalidate_confirmation();
+    if (s_.confirming_ && static_cast<int32_t>(now - s_.confirm_until_) < 0) {
+        const auto p = proposal(in);
+        if (p != s_.confirm_proposal_) {   // the next OK opens a new window: say which slot moved (ct_start prints it when no run starts)
+            const auto slot = std::mismatch(p.begin(), p.end(), s_.confirm_proposal_.begin()).first - p.begin();
+            K2LOG("[TEST] confirm refused: the reading changed (slot %u, VBUS %d mV)\n", unsigned(slot), int(in.vbus_mv));
+            invalidate_confirmation();
+        }
+    } else if (s_.confirming_) invalidate_confirmation();
     s_.update_summary(in);
 }
 

@@ -98,16 +98,18 @@ constexpr bool self_hold_wanted(std::uint8_t pin, bool inline_sink, bool legacy_
     return ((pin & 3) == 1 || (pin & 3) == 2) && !inline_sink && !legacy_only;
 }
 
-// Rd is needed for the start when no sink is inline and VBUS is not up yet (unknown, -1, counts as down).
-constexpr bool start_needs_rd(bool inline_sink, std::int32_t vbus_mv) {
-    return !inline_sink && vbus_mv < kStartVbusMv;
+// Rd is needed for the start when no sink is inline and VBUS is not up yet (unknown, -1, counts as down), or when VBUS
+// pulses with no sink (k2/pd/vbus_pulse.hpp): its tops are not a source that is up, and only an Rd holds it.
+constexpr bool start_needs_rd(bool inline_sink, std::int32_t vbus_mv, bool vbus_pulsing) {
+    return !inline_sink && (vbus_mv < kStartVbusMv || vbus_pulsing);
 }
 
 // The START reads the cable's e-marker itself (VCONN from us, SOP' on CC) only on a dead line: VBUS below vSafe0V
 // (unknown counts as down) and no source's Rp on the wire. An awake source hears that traffic, and the Lenovo C135
-// answered it with a Hard Reset 180 ms after the Rd that followed (hardware 2026-11-03).
-constexpr bool start_scan_wanted(std::int32_t vbus_mv, bool rp_on_line) {
-    return vbus_mv < kVSafe0Mv && !rp_on_line;
+// answered it with a Hard Reset 180 ms after the Rd that followed (hardware 2026-11-03). A pulsing VBUS is a live source
+// between its pulses, not a dead line.
+constexpr bool start_scan_wanted(std::int32_t vbus_mv, bool rp_on_line, bool vbus_pulsing) {
+    return vbus_mv < kVSafe0Mv && !rp_on_line && !vbus_pulsing;
 }
 
 // Pace of the START's blocking wait. service() (the PD engine's receive and answer) has to run about as often as the main
