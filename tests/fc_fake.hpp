@@ -69,6 +69,16 @@ struct FakeCharger : k2::fc::Env {
     int vbus = 5000;               // volts the charger delivers right now
     int vbus_pending = 5000;
     int floor_mv = 0;              // a QC3 charger's own floor above 3.6 V (OnePlus 120W holds 5.025 V)
+    // An output floor the setpoint passes under (Huawei 100W, no load, 2026-12-17: ~4.0 V while down pulses keep counting to 3.6 V):
+    // the output never reads below out_floor_mv, and over out_knee_mv above it follows the setpoint compressed (0 = a hard floor).
+    // noise_mv: a seeded +-noise on every reading (that output wanders +-10 mV at its floor).
+    int out_floor_mv = 0, out_knee_mv = 0, noise_mv = 0, down_slew_mv_per_s = 0;   // down_slew: no load, the output only decays
+    std::uint32_t noise_seed = 1;
+    int shaped(int v) const {
+        if (!out_floor_mv || v >= out_floor_mv + out_knee_mv) return v;
+        if (!out_knee_mv || v <= 3600) return std::max(v, out_floor_mv);
+        return out_floor_mv + (v - 3600) * out_knee_mv / (out_floor_mv + out_knee_mv - 3600);
+    }
     int rest_mv = 5000;            // where the output sits with no handshake (a bank reads 5.1-5.2 V unloaded)
     bool hold_vbus = false;        // the watchdog never drops VBUS (the charger keeps its output though it stops answering)
     std::uint32_t apply_at = 0;
@@ -94,9 +104,10 @@ struct FakeCharger : k2::fc::Env {
     int vbus_mv() override {
         if (!vbus_known) return -1;
         if (now >= apply_at) {
-            if (slew_mv_per_s > 0 && continuous) {
+            const int rate = down_slew_mv_per_s > 0 && vbus > vbus_pending ? down_slew_mv_per_s : slew_mv_per_s;
+            if (rate > 0 && continuous) {
                 const std::uint32_t t0 = slew_t > apply_at ? slew_t : apply_at;
-                const int d = static_cast<int>((now - t0) * slew_mv_per_s / 1000);
+                const int d = static_cast<int>((now - t0) * rate / 1000);
                 if (d > 0) {
                     slew_t = now;
                     vbus += vbus_pending > vbus ? std::min(d, vbus_pending - vbus) : -std::min(d, vbus - vbus_pending);
@@ -104,7 +115,10 @@ struct FakeCharger : k2::fc::Env {
             } else vbus = vbus_pending;
         }
         if (scp_on && !hold_vbus && now - last_xfer > 500) { scp_on = false; vbus = vbus_pending = 5000; }   // watchdog
-        return vbus;
+        if (!out_floor_mv && !noise_mv) return vbus;
+        int v = shaped(vbus);
+        if (noise_mv) { noise_seed = noise_seed * 1103515245u + 12345u; v += int((noise_seed >> 16) % unsigned(2 * noise_mv + 1)) - noise_mv; }
+        return v;
     }
     int ceiling_mv() override { return ceiling; }
     k2::link::Reason inline_reason() override { return inline_now; }

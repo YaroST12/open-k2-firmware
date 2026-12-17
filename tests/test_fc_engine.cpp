@@ -500,6 +500,41 @@ static void qc3_floor_above_target_is_held_active() {
     CHECK(e.state() == State::Active);
     CHECK(c.vbus_mv() >= 6700 && c.vbus_mv() <= 7150);
 }
+// Huawei 100W, no load (hardware 2026-12-17): the output stops at ~4.0 V, compresses on the way there (learnt steps 214 -> 118 -> 76
+// -> 50 mV) and wanders +-10 mV, while its setpoint keeps counting down pulses. The deep QC3 sweep sent 88 down pulses from 9 V (27
+// reach 3.6 V), named the floor with a 50 mV step and then sent single up pulses, each waiting for a 500 ms still window the wander
+// kept breaking: 4 pulses in 12 s, "voltage not reached" at 4.2 V. The fake has the floor, a compressing knee, the wander and a slow
+// no-load decay; the wander alone keeps the old loop from naming the floor. The floor is named, down pulses stay within the QC3
+// minimum plus the floor's proof, and the climb off the floor reaches every 200 mV level of a sweep.
+static void qc3_climbs_off_a_soft_floor() {
+    for (const std::uint32_t seed : {1u, 2u, 3u, 4u, 5u}) for (const int slew : {0, 3000, 1500}) {
+        FakeCharger c; c.qc3_step_mv = 213; c.out_floor_mv = 4013; c.out_knee_mv = 800; c.noise_mv = 12; c.noise_seed = seed;
+        c.down_slew_mv_per_s = slew;
+        Engine e(c);
+        CHECK(e.start(Proto::Qc3, 9000, true) == Fail::None);
+        c.run(e, 6000);
+        CHECK(e.state() == State::Active);
+        const int down0 = c.pulses_down;
+        CHECK(e.set_target(3600, true) == Fail::None);
+        c.run(e, 10000);
+        CHECK(e.state() == State::Active && e.qc3_floor_mv() >= 3950 && e.qc3_floor_mv() <= 4100);
+        if (c.pulses_down - down0 > 27 + 3) std::printf("  soft floor seed=%u slew=%d: %d down pulses\n", seed, slew, c.pulses_down - down0);
+        CHECK(c.pulses_down - down0 <= 27 + 3);   // (9 V - 3.6 V) / 200 mV, plus the floor's three
+        for (int mv = 4000; mv <= 5600; mv += 200) {
+            CHECK(e.set_target(mv, true) == Fail::None);
+            int t = 0;
+            for (; t < 12000 && e.state() == State::Negotiating; t++) c.run(e, 1);
+            const int out = c.shaped(c.vbus);   // the output, without the reading's wander
+            const bool in = out >= mv - k2::qc::kBandBelowMv - c.noise_mv && out <= mv + k2::qc::kBandAboveMv;   // one noisy reading may close it
+            if (e.state() != State::Active || !in)
+                std::printf("  soft floor seed=%u target=%d: state=%d fail=%d vbus=%d after %d ms\n", seed, mv, int(e.state()), int(e.fail()), out, t);
+            CHECK(e.state() == State::Active);
+            CHECK(in || mv < 4013 - k2::qc::kBandBelowMv);
+            if (e.state() != State::Active) break;
+            c.run(e, 500);
+        }
+    }
+}
 // A charger without a floor goes down to 3.6 V as before: no floor is named.
 static void qc3_without_floor_reaches_3v6() {
     FakeCharger c;
@@ -2185,6 +2220,7 @@ static void qc3_step_not_learned_on_zero_move_or_unsettled() {
 int main() {
     qc3_floor_above_target_is_held_active();
     qc3_without_floor_reaches_3v6();
+    qc3_climbs_off_a_soft_floor();
     qc3plus_names_no_floor();
     hv_lock_guard();
     state_log_words();

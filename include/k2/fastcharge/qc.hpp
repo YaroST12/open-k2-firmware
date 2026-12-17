@@ -189,10 +189,12 @@ constexpr int open_loop_limit_mv(int entry_mv, int target_mv, int step_mv) {
     return entry_mv + up * st + std::max(st, 100);
 }
 
+inline constexpr int kQc3MinMv = 3600;   // the lowest QC3 / QC3+ level
+
 // QC3 Class B reaches 20 V; Class A callers must limit their chosen targets to 12 V.
 // The chip ceiling can only lower this protocol ceiling. 0 without a power monitor.
 constexpr int clamp_qc3_mv(int mv, int ceiling_mv) {
-    return fc::clamp_to_ceiling(std::clamp(mv, 3600, 20000), ceiling_mv);
+    return fc::clamp_to_ceiling(std::clamp(mv, kQc3MinMv, 20000), ceiling_mv);
 }
 
 }  // namespace k2::qc

@@ -948,7 +948,8 @@ Fail Engine::join_qc3(Proto p, int target_mv) {
     proto_ = p;
     qc3_pending_mv_ = qc3_cmd_n_ = 0;
     qc3_sent_ms_ = change_ms_ = band_ms_ = now;
-    qc3_seen_mv_ = qc3_base_mv_ = entry_mv_ = vbus;
+    qc3_seen_mv_ = qc3_base_mv_ = qc3_still_mv_ = entry_mv_ = vbus;
+    qc3_down_left_ = -1;
     qc3_learned_ = qc3_down_seen_ = false;
     qc3_nomove_ = qc3_dead_ = qc3_floor_mv_ = qc3_step_prev_ = 0;
     qc3_settle_.reset();
@@ -1003,6 +1004,13 @@ Fail Engine::set_target(int target_mv, bool confirmed, int ufcs_ma, int scp_ma) 
     prev_mv_ = guard_mv();
     entry_mv_ = std::max(0, env_.vbus_mv());
     qc3_nomove_ = qc3_dead_ = 0;
+    // QC3 down: the pulses that reach 3.6 V at the nominal (or a smaller learnt) step, plus the floor's proof. The Huawei 100W
+    // (2026-12-17) sent 88 from 9 V, its output stuck at ~4.0 V while its setpoint went on down; the way back up found no bottom.
+    qc3_down_left_ = -1;
+    if (proto_ == Proto::Qc3 && target_mv < entry_mv_ && entry_mv_ > qc::kQc3MinMv) {
+        const int st = std::max(1, std::min(qc3_step_mv_ ? qc3_step_mv_ : 200, qc::step_mv(qc::Mode::Qc3)));
+        qc3_down_left_ = (entry_mv_ - qc::kQc3MinMv + st - 1) / st + kQc3FloorPulses;
+    }
     change_ms_ = now;
     target_mv_ = target_mv;
     state_ = State::Negotiating;
@@ -1342,11 +1350,21 @@ void Engine::poll() {
     qc::pulse_train(list, m, dir, sent);
     env_.play(list.span());
     qc3_sent_ms_ = env_.now_ms();
+    qc3_still_mv_ = vbus;
+    if (signed_sent < 0 && qc3_down_left_ > 0) qc3_down_left_ = std::max(0, qc3_down_left_ - sent);
     qc3_settle_.reset();
     qc3_pending_mv_ += signed_sent * qc3_step_mv_;
     qc3_cmd_n_ += signed_sent;
     due_ms_ = env_.now_ms() + kQc3GapMs;
     state_ = State::Negotiating;
+}
+
+// QC3: the charger stopped above the target under down pulses. The step learnt on the way into the floor is compressed (Huawei
+// 100W: 214 -> 50 mV): the way up gets the one before it, never below the nominal 200 mV.
+void Engine::qc3_name_floor(int vbus) {
+    qc3_floor_mv_ = vbus;
+    qc3_step_mv_ = std::max(qc3_step_prev_, qc::step_mv(qc::Mode::Qc3));
+    env_.log_qc3_floor(vbus, target_mv_);
 }
 
 [[gnu::noinline]] bool Engine::qc3_poll(std::uint32_t now, int vbus, bool& rests_at_5v) {
@@ -1356,8 +1374,9 @@ void Engine::poll() {
             env_.set_dm(Drive::V3p3);
             qc3_pending_mv_ = 0;
             qc3_sent_ms_ = now;
-            qc3_seen_mv_ = qc3_base_mv_ = env_.vbus_mv();
+            qc3_seen_mv_ = qc3_base_mv_ = qc3_still_mv_ = env_.vbus_mv();
             qc3_cmd_n_ = 0;
+            qc3_down_left_ = -1;
             qc3_learned_ = qc3_down_seen_ = false;
             qc3_nomove_ = qc3_dead_ = qc3_floor_mv_ = qc3_step_prev_ = 0;
             qc3_settle_.reset();
@@ -1372,7 +1391,12 @@ void Engine::poll() {
     const int moved = vbus - qc3_seen_mv_;
     if (moved <= -kQc3MoveMv || moved >= kQc3MoveMv) {
         qc3_seen_mv_ = vbus;
-        qc3_sent_ms_ = now;
+        // The still clock restarts on a real move only: a charger at its floor wanders +-10 mV (Huawei 100W, 2026-12-17), and
+        // restarting on every 15 mV swing held one up pulse off the floor for 9.8 s.
+        if (vbus - qc3_still_mv_ <= -2 * kQc3MoveMv || vbus - qc3_still_mv_ >= 2 * kQc3MoveMv) {
+            qc3_still_mv_ = vbus;
+            qc3_sent_ms_ = now;
+        }
         if (qc3_pending_mv_ > 0) qc3_pending_mv_ = std::max(0, qc3_pending_mv_ - moved);
         else if (qc3_pending_mv_ < 0) qc3_pending_mv_ = std::min(0, qc3_pending_mv_ - moved);
     }
@@ -1405,10 +1429,7 @@ void Engine::poll() {
             qc3_nomove_ = adv < 2 * kQc3MoveMv ? qc3_nomove_ + n : 0;
             if (m == qc::Mode::Qc3 && qc3_cmd_n_ < 0 && !qc3_floor_mv_ && qc3_nomove_ >= kQc3FloorPulses &&
                 target_mv_ < vbus - qc::kBandBelowMv && (qc3_down_seen_ || pd::is_vsafe5(vbus))) {
-                qc3_floor_mv_ = vbus;
-                // The batch that ran into the floor moved less than its pulses asked: its learned step is too small for the way up.
-                if (qc3_step_prev_) qc3_step_mv_ = qc3_step_prev_;
-                env_.log_qc3_floor(vbus, target_mv_);
+                qc3_name_floor(vbus);
             }
             if (m == qc::Mode::Qc3Plus && qc3_nomove_ >= kQc3NoResponsePulses && vbus - entry_mv_ < 150) {
                 abort(Fail::NoResponse);
@@ -1433,6 +1454,12 @@ void Engine::poll() {
         else total = total < 0 ? -std::min(mag_total, kQc3ProbePulses) : std::min(mag_total, kQc3ProbePulses);
     }
     if (total != 0 && qc3_cmd_n_ != 0 && (mag_total <= cap || (total < 0) != (qc3_cmd_n_ < 0))) total = 0;
+    if (total < 0 && qc3_down_left_ >= 0) {
+        total = -std::min(-total, qc3_down_left_);
+        // Every down pulse the limit allows is out and VBUS has sat still above the target since: the floor, without more proof.
+        if (total == 0 && qc3_cmd_n_ == 0 && !qc3_floor_mv_ && now - qc3_sent_ms_ >= kQc3StillMs && target_mv_ < vbus - qc::kBandBelowMv)
+            qc3_name_floor(vbus);
+    }
     if (total != 0) {
         qc3_send_pulses(m, total, cap, vbus);
         return true;

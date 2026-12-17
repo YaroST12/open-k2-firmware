@@ -393,6 +393,7 @@ private:
     void vooc_poll(std::uint32_t now);
     void qc3_send_pulses(qc::Mode m, int total, int cap, int vbus);
     bool qc3_poll(std::uint32_t now, int vbus, bool& rests_at_5v);
+    void qc3_name_floor(int vbus);
     bool below_floor() const { return qc3_floor_mv_ && target_mv_ < qc3_floor_mv_ - qc::kBandBelowMv; }   // held at the QC3 floor
     void vooc_wake();
     std::array<std::uint8_t, 4> keep_raw_ K2_BSS_ZERO;
@@ -403,7 +404,9 @@ private:
     qc::Settle qc3_settle_;                      // is VBUS stable since the last batch?
     int qc3_nomove_ K2_BSS_INIT(0);                         // pulses commanded in a row without VBUS moving (QC3+ "no response")
     int qc3_dead_ K2_BSS_INIT(0);                           // settled up batches in a row that left VBUS in the 12 V band unmoved (a Class A top)
-    std::uint32_t qc3_sent_ms_ K2_BSS_INIT(0);
+    std::uint32_t qc3_sent_ms_ K2_BSS_INIT(0);              // the last batch, or the last move of 2 x kQc3MoveMv off qc3_still_mv_
+    int qc3_still_mv_ K2_BSS_INIT(0);                       // where VBUS sat at qc3_sent_ms_ (wander inside +-30 mV is no move)
+    int qc3_down_left_ K2_BSS_INIT(0);                      // QC3 down pulses this target may still send (-1 = no limit)
     std::uint32_t reset_ms_ K2_BSS_INIT(0);                 // when the last session released the lines (both at 0 V)
     bool reset_seen_ K2_BSS_INIT(false);
     std::uint32_t due_ms_ K2_BSS_INIT(0), phase_ms_ K2_BSS_INIT(0), change_ms_ K2_BSS_INIT(0), band_ms_ K2_BSS_INIT(0), lost_ms_ K2_BSS_INIT(0);
