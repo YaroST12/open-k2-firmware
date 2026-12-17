@@ -33,7 +33,8 @@ STEP_RESOLUTION, PROG_CHECK = "step resolution", "transition check"   # Reason::
 ONE_WIRE_GUARD = 5   # report_card.hpp kCableGuardOneWire: the run guard after the identity was dropped on a one-wire cable
 DIPS = "output dips"   # Reason::Dips: a sweep whose output dipped at one point and climbed back; a caution on its pass
 QC_FLOOR = "floor above QC3 min"   # Reason::QcFloor: a QC3 sweep moved up to the charger's floor (its raw_pdo lo); a caution on its pass
-CAUTIONS = (FOLDED, DIPS, STEP_RESOLUTION, PROG_CHECK, QC_FLOOR)
+SCP_FLOOR = "floor above SCP min"   # Reason::ScpFloor: the SCP sweep's first point taken lay above the listed min (its raw_pdo lo)
+CAUTIONS = (FOLDED, DIPS, STEP_RESOLUTION, PROG_CHECK, QC_FLOOR, SCP_FLOOR)
 WALK_STEP_MV = {"pps": 20, "qc3+": 20}   # charger_test::walk_step_mv: PPS and QC3+ in 20 mV, an AVS walk in 100 mV
 # The VOOC family's units: one shared detection, so the summary reads them as one "VOOC" line and the family's levels in watts
 # (oem_watts.LEVELS), never as three protocol versions. The card names its groups VOOC / SVOOC / SVOOC65 (report_card.GROUPS).
@@ -96,6 +97,8 @@ def _caution_words(s):
         return "dips"   # charger_test detail_name
     if s["reason"] == QC_FLOOR:   # the sweep's range starts at the floor
         return f"floor {(s.get('raw_pdo', 0) & 0xFFFF) / 1000:.1f}V (QC3 allows 3.6V)"
+    if s["reason"] == SCP_FLOOR:
+        return f"floor {(s.get('raw_pdo', 0) & 0xFFFF) / 1000:.1f}V, above the listed min"
     return s["detail_reason"] if s["detail_reason"] != "none" else s["reason"]
 
 

@@ -28,7 +28,7 @@ bool advertised(const ct::Step& s) { return s.verdict == ct::Verdict::Skip && s.
 bool caution(const ct::Step& s) {
     return s.verdict == ct::Verdict::Pass &&
            (s.reason == ct::Reason::Folded || s.reason == ct::Reason::Dips || s.reason == ct::Reason::StepResolution ||
-            s.reason == ct::Reason::ProgCheck || s.reason == ct::Reason::QcFloor);
+            s.reason == ct::Reason::ProgCheck || s.reason == ct::Reason::QcFloor || s.reason == ct::Reason::ScpFloor);
 }
 bool never_offered(const ct::Step& s) {
     if (s.verdict != ct::Verdict::Skip) return false;

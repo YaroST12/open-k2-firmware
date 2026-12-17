@@ -617,7 +617,7 @@ test("charger-test sweep row: flags bit 5, the detail byte is the recorded point
 test("charger-test schema2 rejects malformed shapes, unknown masks and unselected rows", () => {
   const good = testPage(TEST_HEADER2, 0, [TEST_ROWS[0]]);
   for (const [at, value] of [[0, 3], [11, 107], [23, 0x42], [39, 12], [18, 0xC0], [22, 0x30], [22, 0x04],
-                            [42, 20], [43, 12], [44, 0x80], [51, 5], [52, 61]]) {   // 61 = one past the last reason (60 = QcFloor); [22, 0x30] = draft bits 28..29 = 3, no level; [22, 0x04] = draft bit 26, below the SCP sweep's bit 27
+                            [42, 20], [43, 12], [44, 0x80], [51, 5], [52, 62]]) {   // 62 = one past the last reason (61 = ScpFloor); [22, 0x30] = draft bits 28..29 = 3, no level; [22, 0x04] = draft bit 26, below the SCP sweep's bit 27
     const bad = new Uint8Array(good); bad[at] = value;
     assert.throws(() => P.decodeChargerTest(bad), P.FrameError, "offset " + at);
   }

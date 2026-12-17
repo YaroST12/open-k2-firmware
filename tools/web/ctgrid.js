@@ -206,7 +206,7 @@ var CtGrid = (function () {
   }
   // A pass the run marked a caution (result_layout caution): a voltage fold, a step walk the source did not follow at its quantum
   // (the detail is the measured move in mV, 0 = ignored) or a transition that broke a spec limit (the detail is progcheck's flag bits).
-  var CAUTIONS = { "output folds back": 1, "output dips": 1, "step resolution": 1, "transition check": 1, "floor above QC3 min": 1 };
+  var CAUTIONS = { "output folds back": 1, "output dips": 1, "step resolution": 1, "transition check": 1, "floor above QC3 min": 1, "floor above SCP min": 1 };
   var PROG_FLAGS = ["overshoot", "slow rise", "transient", "level off"];
   function isCaution(s) { return s.result === "pass" && CAUTIONS[s.reason] === 1; }
   // The caution's words, as charger_test::caution_text says them on the device.
@@ -221,6 +221,7 @@ var CtGrid = (function () {
     }
     if (s.reason === "output dips") return "dips";   // charger_test detail_name: the sweep's one-point dip
     if (s.reason === "floor above QC3 min") return "floor " + ((s.pdo & 0xFFFF) / 1000).toFixed(1) + "V (QC3 allows 3.6V)";   // the QC3 sweep starts at the floor
+    if (s.reason === "floor above SCP min") return "floor " + ((s.pdo & 0xFFFF) / 1000).toFixed(1) + "V, above the listed min";   // the SCP sweep starts at its first point
     return s.reason;
   }
   // Light-run listing: a Skip whose reason is "advertised" (PD/PPS/AVS/EPR offer listed without asking) rolls up as pass;

@@ -672,6 +672,10 @@ test("the QC3 and UFCS deep sweeps mark their label like SCP: no chip, the sweep
   const floored = s.map((r, i) => (i === 4 ? { ...r, result: "pass", reason: "floor above QC3 min", target_mv: 5000, pdo: 12000 * 65536 + 5000 } : r));
   assert.equal(CtGrid.layout(floored, { fold: false }).find((l) => l.label === "QC3").mark, "partial");
   assert.equal(CtGrid.stepLabel({ protocol: "qc3", target_mv: 5000, detail: 0, sweep: true, raw_pdo: 12000 * 65536 + 5000 }), "QC3 5-12V");
+  // an SCP sweep whose first point taken lay above the listed min (user 2026-12-17): a caution, the range from that point
+  const scp = [S("scp", 5000, "pass"), S("scp", 20000, "pass", { sweep: true, detail: 0, reason: "floor above SCP min", pdo: 20000 * 65536 + 4000 }), S("scp", 5000, "pass")];
+  const sl = CtGrid.layout(scp, { fold: false }).find((l) => l.label === "SCP");
+  assert.equal(sl.mark, "partial");
   const u = [S("ufcs", 5000, "pass"), S("ufcs", 3600, "pass", { sweep: true, detail: 0, pdo: 11000 * 65536 + 3600 }), S("ufcs", 5000, "pass")];
   assert.equal(CtGrid.layout(u, { fold: false }).find((l) => l.label === "UFCS").mark, "pass");
   const card = s.map((r, i) => (i === 4 ? { ...r, sweep: undefined, detail: 161 } : r));   // a card's steps: the marker in the detail

@@ -183,6 +183,7 @@ uint8_t legacy_reason(charger_test::Reason r, const charger_test::Step* step = n
     case R::CutNoReply: return static_cast<uint8_t>(R::Request);              // schema 1 has no "VBUS lost, no handshake": the "no reply" skip (detail kept)
     case R::NoQc2Level: return static_cast<uint8_t>(R::NoOffer);              // schema 1 has no "no QC2 level": the sweep is "not advertised"
     case R::QcFloor: return static_cast<uint8_t>(R::None);                    // schema 1 has no "floor above QC3 min": the sweep's plain pass
+    case R::ScpFloor: return static_cast<uint8_t>(R::None);                   // nor "floor above SCP min"
     case R::NoContract: return static_cast<uint8_t>(R::NoSource);
     case R::EprRefused: return static_cast<uint8_t>(R::Request);
     case R::StayedPd: case R::BlockedByPd: return static_cast<uint8_t>(R::PdActive);

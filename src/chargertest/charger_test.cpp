@@ -65,9 +65,10 @@ const char* name(Reason r) {
         K2_P("HID-cable loop: 5V lock"), K2_P("advertised"), K2_P("light run: not asked"), K2_P("port cuts without load"),
         K2_P("output folds back"), K2_P("Xiaomi chain"), K2_P("transition check"), K2_P("D+/D- open: flip or data cable"),   // flipping fixes a one-sided plug, a data cable fixes a charge-only one; 30 = the toast pill's cells
         K2_P("VID not OPPO/OnePlus/vivo"), K2_P("no VBUS with OPPO cable"), K2_P("output dips"),
-        K2_P("VBUS lost, no handshake"), K2_P("no QC2 level"), K2_P("floor above QC3 min")
+        K2_P("VBUS lost, no handshake"), K2_P("no QC2 level"), K2_P("floor above QC3 min"),
+        K2_P("floor above SCP min")
     };
-    static_assert(std::size(names) == unsigned(Reason::QcFloor) + 1);
+    static_assert(std::size(names) == unsigned(Reason::ScpFloor) + 1);
     return names[static_cast<unsigned>(r)];
 }
 const char* refusal_words(Reason r) {
@@ -304,6 +305,11 @@ size_t caution_text(const Step& s, std::span<char> out) {
         o.str(K2_P("floor "));
         o.u(s.mv / 1000u); o.ch('.'); o.u(s.mv / 100u % 10u);
         o.str(K2_P("V, min 3.6V"));
+    } else if (s.reason == Reason::ScpFloor) {   // "floor 4.0V, above min": the range word's lo is the first point taken (rebased to it)
+        const unsigned lo = s.pdo & 0xFFFFu;
+        o.str(K2_P("floor "));
+        o.u(lo / 1000u); o.ch('.'); o.u(lo / 100u % 10u);
+        o.str(K2_P("V, above min"));
     } else if (s.reason == Reason::ProgCheck && s.detail) {
         o.str(progcheck::flag_text(s.detail));
         const unsigned more = unsigned(std::popcount(unsigned(s.detail))) - 1;
@@ -2167,7 +2173,7 @@ void Runner::sweep_begin(const Step& s, const Input& in) {
     sweep_mv_ = sweep_plan_.first();
     sweep_first_ = sweep_records(s) ? sweep_used_ : uint16_t(ctsweep::kMaxPoints);   // QC3 / UFCS: no cells, the summary only
     sweep_n_ = sweep_pts_ = sweep_prev_mv_ = sweep_prev_lv_ = sweep_untaken_ = 0;
-    sweep_refining_ = sweep_refined_ = sweep_floor_ = false;
+    sweep_refining_ = sweep_refined_ = sweep_floor_ = sweep_scp_floor_ = false;
     sweep_scan_.clear();
     sweep_ref_ = {};
     sweep_off_ = {};
@@ -2226,6 +2232,17 @@ void Runner::sweep_point(const Input& in, const Step&) {
         if (!sweep_resume_mv_) finish(in, Verdict::Pass, Reason::None);
         else sweep_ask(in, s, sweep_resume_mv_);
         return;
+    }
+    // User 2026-12-17 (Q2 b): the points under the first one taken held at the adapter's floor (sweep_untaken). The range starts at the
+    // level that point read, to 100 mV (Huawei 100W: 3.7 V taken at 3.99 V reads 4.0 V; the points under it are judged, off the grid),
+    // before its cell is written (the row's key, sweep_low, moves with it); the pass carries Reason::ScpFloor. A first point at the listed
+    // min is no floor: the K2 asks from 4.5 V under a higher min (FH22: 4.5-4.9 V held, 5.0 V listed and taken).
+    if (const int listed = in.fc_caps ? int(in.fc_caps->scp.min_mv) : int(sweep_lo_);
+        is_scp_sweep(s) && !sweep_pts_ && sweep_untaken_ && !sweep_scp_floor_ && int(mv) > std::max(listed, int(sweep_lo_))) {
+        const unsigned lo = std::clamp((unsigned(std::max(level, 0)) + ctsweep::kStepMv / 2) / ctsweep::kStepMv * ctsweep::kStepMv, mv, unsigned(sweep_hi_));
+        sweep_scp_floor_ = true;
+        sweep_lo_ = sweep_plan_.lo = uint16_t(lo);
+        s.pdo = scp_sweep_word(lo, sweep_hi_);
     }
     const bool cells = sweep_records(s);
     if (const int c = ctsweep::plan_cell(sweep_plan_, mv); cells && c >= 0 && sweep_first_ + unsigned(c) < ctsweep::kMaxPoints) {
@@ -2339,6 +2356,7 @@ void Runner::sweep_close(Step& s) {
     }
     if (sum.fold_mv && s.verdict == Verdict::Pass && s.reason == Reason::None) fold_caution(s, sum);
     else if (sweep_floor_ && s.verdict == Verdict::Pass && s.reason == Reason::None) s.reason = Reason::QcFloor;
+    else if (sweep_scp_floor_ && s.verdict == Verdict::Pass && s.reason == Reason::None) s.reason = Reason::ScpFloor;
     else if (sum.dip_mv && s.verdict == Verdict::Pass && s.reason == Reason::None) s.reason = Reason::Dips;   // a fold that stands wins
 }
 // User decision 2026-11-16: a voltage fold is a CAUTION. The sweep row that found it reads Reason::Folded on its Pass; so do the
