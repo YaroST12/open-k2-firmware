@@ -271,6 +271,9 @@ struct HwEnv final : fc::Env {
     void log_qc3_coarse(int step_mv) override {
         K2LOG("[QC3] coarse step ~%d mV/pulse on QC3+: charger steps like QC3\n", step_mv);
     }
+    void log_scp_floor(int floor_mv, int target_mv) override {
+        K2LOG("[FC] SCP floor %d mV: VBUS held above the %d mV set\n", floor_mv, target_mv);
+    }
     void log_scp_join(bool fell_back, int vbus_mv) override {
         if (fell_back) K2LOG("[FC] scp join: no SCP answer in the FCP session, fresh start vbus=%dmV\n", vbus_mv);
         else K2LOG("[FC] scp join: FCP session vbus=%dmV\n", vbus_mv);

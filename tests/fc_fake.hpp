@@ -45,6 +45,7 @@ struct FakeCharger : k2::fc::Env {
     // 0xB0/0xB1 pair is stored and never applied (scp_multi_set adds the multi-byte 0xB8 set it does apply).
     bool scp_set8_only = false;
     int scp_floor_mv = 0;
+    int scp_out_floor_mv = 0;      // Huawei 100W, no load: the readback shows the set, the output stops at this floor (~4.0 V)
     // FH22 USB-A (hardware 2026-12-08): a multi-byte write (0x1B, 0xB8, 2, hi, lo) applies the 16-bit set.
     bool scp_multi_set = false;
     std::uint32_t last_xfer = 0;
@@ -251,6 +252,7 @@ struct FakeCharger : k2::fc::Env {
             if (tx[1] == accp::kRegScpCtrl1 && regs[accp::kRegScpCtrl0] == 0xC0) scp_on = true;
             if (tx[1] == accp::kRegScpVset + 1 && scp_on && !scp_set8_only) {
                 scp_set_mv = vbus_pending = accp::be16(regs[accp::kRegScpVset], tx[2]);
+                vbus_pending = std::max(vbus_pending, scp_out_floor_mv);   // the readback keeps the set
                 apply_at = now + 50;
             }
             if (tx[1] == accp::kRegScpVset8 && scp_on && scp_set8_only) {

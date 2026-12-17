@@ -865,6 +865,8 @@ Fail Engine::start(Proto p, int target_mv, bool confirmed, bool allow_inline, in
     scp_ma_ = scp_ma;
     ufcs_ma_ = ufcs_ma;
     if (p == Proto::Scp) caps_.scp = {};   // validated against the previous session's limits; this session reads them again
+    scp_floor_mv_ = 0;
+    scp_still_ms_ = 0;
     adapter_mv_ = adapter_ma_ = 0;         // the readback of an earlier session says nothing about this one
     applied_mv_ = prev_mv_ = kConfirmAboveMv;   // until the data lines say otherwise, expect 5 V
     change_ms_ = now;
@@ -917,6 +919,8 @@ Fail Engine::join_scp(int target_mv, int scp_ma) {
     joined_ = true;
     scp_iset_ma_ = 0;
     caps_.scp = {};
+    scp_floor_mv_ = 0;
+    scp_still_ms_ = 0;
     adapter_mv_ = adapter_ma_ = 0;
     target_mv_ = target_mv;
     scp_ma_ = scp_ma;
@@ -1007,6 +1011,7 @@ Fail Engine::set_target(int target_mv, bool confirmed, int ufcs_ma, int scp_ma) 
     // QC3 down: the pulses that reach 3.6 V at the nominal (or a smaller learnt) step, plus the floor's proof. The Huawei 100W
     // (2026-12-17) sent 88 from 9 V, its output stuck at ~4.0 V while its setpoint went on down; the way back up found no bottom.
     qc3_down_left_ = -1;
+    scp_still_ms_ = 0;
     if (proto_ == Proto::Qc3 && target_mv < entry_mv_ && entry_mv_ > qc::kQc3MinMv) {
         const int st = std::max(1, std::min(qc3_step_mv_ ? qc3_step_mv_ : 200, qc::step_mv(qc::Mode::Qc3)));
         qc3_down_left_ = (entry_mv_ - qc::kQc3MinMv + st - 1) / st + kQc3FloorPulses;
@@ -1481,6 +1486,24 @@ bool Engine::scp_clamped(int vbus, std::uint32_t now) {
            now - rb_ms_ >= kScpClampMs;
 }
 
+// SCP output floor (Huawei 100W, no load, 2026-12-17): the deep sweep's 3.4 V set was acked, VBUS came down from 4.59 V and held
+// at 3.99 V for 12 s, and the row ended on the runner's timeout with nothing measured. A down set whose VBUS moved toward it, or sits
+// at a floor this session already found, and has held steady above its band for kScpClampMs is not taken: the floor is named.
+bool Engine::scp_floored(int vbus, std::uint32_t now) {
+    if (target_mv_ >= entry_mv_ || vbus <= target_mv_ || in_band(target_mv_, vbus)) { scp_still_ms_ = 0; return false; }
+    if (!scp_still_ms_ || std::abs(vbus - scp_still_mv_) > kScpClampTolMv) {
+        scp_still_mv_ = vbus;
+        scp_still_ms_ = now ? now : 1;
+        return false;
+    }
+    const bool moved = entry_mv_ - vbus >= kScpNoChangeMv;
+    const bool at_floor = scp_floor_mv_ && std::abs(vbus - scp_floor_mv_) <= kScpClampTolMv;
+    if (!(moved || at_floor) || now - scp_still_ms_ < kScpClampMs || now - band_ms_ < kScpNoChangeMs) return false;
+    scp_floor_mv_ = vbus;
+    env_.log_scp_floor(vbus, target_mv_);
+    return true;
+}
+
 bool Engine::scp_unmoved(int vbus) const {
     const int step = target_mv_ - entry_mv_;
     if (std::abs(step) < kScpNoChangeStepMv) return false;
@@ -1555,6 +1578,8 @@ void Engine::poll_step() {
         if (now < due_ms_) return;
         keep_alive();
         if (state_ == State::Failed) return;
+        // Below the output's floor: "set not taken" with the session kept, as a clamped set (a sweep counts the point untaken).
+        if (state_ == State::Negotiating && scp_floored(vbus, now)) return abort(Fail::SetIgnored);
         // Flat: the charger's fault only when its set readback shows the target (the FH22 stores a 16-bit set it never applies).
         if (state_ == State::Negotiating && now - band_ms_ >= kScpNoChangeMs && scp_unmoved(vbus))
             return abort(std::abs(adapter_mv_ - target_mv_) <= kScpSetTolMv ? Fail::NoChange : Fail::SetIgnored);

@@ -987,6 +987,38 @@ static void scp_join_keeps_the_readback_judging() {
     c.run(e, 1500);
     CHECK(e.state() == State::Active && c.vbus_mv() == 5000);
 }
+// Huawei 100W, no load (hardware 2026-12-17): the readback keeps the set, the output stops at ~4.0 V. The deep sweep's 3.4 V point
+// sat at 3.99 V for 12 s and ended on the runner's timeout with nothing measured. Now a down set below the floor ends "set not
+// taken" with the session held within ~3.5 s, a lower point at that floor the same way, and the first point inside its band passes.
+static void scp_down_set_below_an_output_floor_is_not_taken() {
+    FakeCharger c;
+    fcp_scp_charger(c);
+    c.scp_out_floor_mv = 3993;
+    c.hold_vbus = true;
+    Engine e(c);
+    e.start(Proto::Fcp, 12000, true);
+    c.run(e, 4000);
+    CHECK(e.join_scp(5000, 0) == Fail::None);
+    e.keep(true);
+    CHECK(run_until_failed(c, e, 3000));
+    CHECK(e.fail() == Fail::Detected && e.held());
+    CHECK(e.set_target(4500, true, 0, 3000) == Fail::None);
+    e.keep(true);
+    c.run(e, 1500);
+    CHECK(e.state() == State::Active);
+    for (const int mv : {3400, 3500}) {
+        CHECK(e.set_target(mv, true, 0, 3000) == Fail::None);
+        e.keep(true);
+        const std::uint32_t t0 = c.now;
+        CHECK(run_until_failed(c, e, 6000));
+        if (e.fail() != Fail::SetIgnored) std::printf("  scp floor %d: fail=%d after %u ms vbus=%d\n", mv, int(e.fail()), c.now - t0, c.vbus_mv());
+        CHECK(e.fail() == Fail::SetIgnored && e.held());
+        CHECK(c.now - t0 <= 3600);
+    }
+    CHECK(e.set_target(4000, true, 0, 3000) == Fail::None);
+    c.run(e, 1500);
+    CHECK(e.state() == State::Active && c.vbus_mv() == 4000);
+}
 // The join's 5 V baseline: FCP back at 5 V, then 300 ms there before the first SCP read (user 2026-12-08), from 12 V and from 5 V.
 static void scp_join_waits_a_5v_baseline() {
     for (const int from : {12000, 5000}) {
@@ -2284,6 +2316,7 @@ int main() {
     qc3plus_no_response_holds_for_qc3b();
     qc3_join_needs_a_qc3_session();
     scp_join_keeps_the_readback_judging();
+    scp_down_set_below_an_output_floor_is_not_taken();
     scp_detect_only_still_rejects_a_non_scp_adapter();
     scp_detect_rejects_an_all_ones_type_byte();
     scp_detect_needs_a_valid_ack();

@@ -120,6 +120,7 @@ struct Env {
     virtual void log_qc3_coarse(int /*step_mv*/) {}   // a QC3+ session whose pulses move VBUS by QC3-sized steps (ends as no response)
     virtual void log_write(std::uint8_t /*reg*/, std::uint8_t /*value*/, bool /*acked*/) {}   // each register write and whether it was ACKed
     virtual void log_scp_join(bool /*fell_back*/, int /*vbus_mv*/) {}   // join_scp() began (false) / fell back to a fresh start (true)
+    virtual void log_scp_floor(int /*floor_mv*/, int /*target_mv*/) {}   // an SCP down set held above its band: the output's floor
     // VOOC: one adapter command frame (9 bits: 8 command bits + a trailing 0, D+ clocked) or -1 when none
     // arrived within the timeout. There is no transmit: the engine answers nothing (operator rule 2026-11-11).
     virtual int vooc_rx(std::uint32_t /*timeout_us*/) { return -1; }
@@ -287,6 +288,7 @@ private:
     void keep_alive();
     bool vooc_inline_blocked();   // VOOC family: any inline reason, but the caller-allowed silent-caps window
     bool scp_unmoved(int vbus) const;
+    bool scp_floored(int vbus, std::uint32_t now);
     bool scp_clamped(int vbus, std::uint32_t now);
     int rb_mv_ = 0;               // scp_clamped: the readback last seen and since when
     std::uint32_t rb_ms_ = 0;
@@ -407,6 +409,8 @@ private:
     std::uint32_t qc3_sent_ms_ K2_BSS_INIT(0);              // the last batch, or the last move of 2 x kQc3MoveMv off qc3_still_mv_
     int qc3_still_mv_ K2_BSS_INIT(0);                       // where VBUS sat at qc3_sent_ms_ (wander inside +-30 mV is no move)
     int qc3_down_left_ K2_BSS_INIT(0);                      // QC3 down pulses this target may still send (-1 = no limit)
+    int scp_floor_mv_ K2_BSS_INIT(0), scp_still_mv_ K2_BSS_INIT(0);   // SCP: the output floor found (0 = none); where VBUS has sat since
+    std::uint32_t scp_still_ms_ K2_BSS_INIT(0);             // ... this time (0 = not above a down target)
     std::uint32_t reset_ms_ K2_BSS_INIT(0);                 // when the last session released the lines (both at 0 V)
     bool reset_seen_ K2_BSS_INIT(false);
     std::uint32_t due_ms_ K2_BSS_INIT(0), phase_ms_ K2_BSS_INIT(0), change_ms_ K2_BSS_INIT(0), band_ms_ K2_BSS_INIT(0), lost_ms_ K2_BSS_INIT(0);
