@@ -23,6 +23,7 @@
 #include "k2/core/paint_meter.hpp"
 #include "k2/core/round.hpp"
 #include "k2/drivers/adc.hpp"
+#include "k2/drivers/crm.hpp"
 #include "k2/drivers/eeprom.hpp"
 #include "k2/pd/attach_pick.hpp"
 #include "k2/fastcharge/dpsniff.hpp"
@@ -1077,6 +1078,8 @@ remote::PowerSnapshot Remote::power() {
     s.panel = st.panel;
     s.wake_remote = st.cfg.wake_on_remote ? 1 : 0;
     s.idle_s = st.idle_s;
+    s.clock_src = std::uint8_t(crm::clock_src());
+    s.hext_wait = crm::hext_wait();
     return s;
 }
 

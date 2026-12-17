@@ -55,7 +55,7 @@ class FakeLink:
     """GET_STATE parts as a firmware answers them; `parts` maps part byte -> payload or a status to refuse with."""
 
     def __init__(self, parts):
-        self.parts, self.sent = parts, []
+        self.parts, self.sent, self.power = parts, [], None
 
     def call(self, cmd, payload=b""):
         self.sent.append((cmd, bytes(payload)))
@@ -65,6 +65,8 @@ class FakeLink:
             if isinstance(v, int):
                 raise kr.RemoteError(v, cmd)
             return frame_ok(v)
+        if cmd == kr.CMD_POWER and self.power is not None:
+            return frame_ok(self.power)
         raise kr.RemoteError(kr.STATUS_UNKNOWN_CMD, cmd)      # no Apple read on this fake
 
 
@@ -298,8 +300,21 @@ class StateJson(unittest.TestCase):
         finally:
             kr.cmd_ping = orig
         self.assertEqual(out, {**ping, "cal": kr.decode_calibration(CALIBRATION)})
-        self.assertEqual(link.sent, [(kr.CMD_GET_STATE, b"\x04")])
+        self.assertEqual(link.sent, [(kr.CMD_GET_STATE, b"\x04"), (kr.CMD_POWER, b"")])   # older firmware: no power answer, no clock fields
         self.assertIn("\ncal ", kr.render("info", out))
+
+    def test_info_reports_the_clock_source(self):
+        a = kr.build_parser().parse_args(["--json", "info"])
+        link = FakeLink({4: CALIBRATION})
+        link.power = bytes(18) + bytes([2, 0x00, 0x30])
+        orig = kr.cmd_ping
+        kr.cmd_ping = lambda _link, _a: {"proto": 1, "uptime_ms": 0, "git": "abc", "version": "1.0", "hw": "Q6.03"}
+        try:
+            out = kr.COMMANDS["info"](link, a)
+        finally:
+            kr.cmd_ping = orig
+        self.assertEqual((out["clock_src"], out["hext_wait"]), ("hick", 0x3000))
+        self.assertIn("\nclock HICK fallback: no crystal", kr.render("info", out))
 
 
 if __name__ == "__main__":

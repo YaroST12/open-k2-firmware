@@ -874,6 +874,7 @@ size_t encode_power(std::span<uint8_t> out, const PowerSnapshot &s) {
     w.u16(s.dim_after_s); w.u16(s.off_after_s);
     w.u8(s.hclk_div); w.u8(s.force_div); w.u8(s.blocked); w.u8(s.panel); w.u8(s.wake_remote);
     w.u32(s.idle_s);
+    w.u8(s.clock_src); w.u16(s.hext_wait);
     return w.size();
 }
 

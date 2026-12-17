@@ -13,43 +13,50 @@
 namespace k2::crm {
 
 namespace {
-std::uint32_t g_entry_trim;   // CTRL bits 15:2 as found at entry (reset / bootloader hand-over state)
-std::uint8_t g_div = 1;       // the AHB divider in force (init() and deinit() leave it at 1)
-Listener g_listeners[kMaxListeners];
-unsigned g_n_listeners;
+struct State {
+    std::uint32_t entry_trim;       // CTRL bits 15:2 as found at entry (reset / bootloader hand-over state)
+    std::uint16_t hext_wait;        // failed HEXTSTBL polls before the crystal was stable (kHextTries: never)
+    std::uint8_t src;               // ClockSrc the PLL was started from
+    std::uint8_t div_m1;            // the AHB divider in force, minus 1 so zero is /1 (init() and deinit() leave it at /1)
+    unsigned n_listeners;
+    Listener listeners[kMaxListeners];
+};
+constinit State g_st;
 }
 
-std::uint8_t hclk_div() { return g_div; }
-std::uint32_t hclk_hz() { return hclk_hz_for(g_div); }
-std::uint32_t apb1_hz() { return apb1_hz_for(g_div); }
-std::uint32_t timer_hz() { return timer_hz_for(g_div); }
+std::uint8_t hclk_div() { return std::uint8_t(g_st.div_m1 + 1); }
+std::uint32_t hclk_hz() { return hclk_hz_for(hclk_div()); }
+std::uint32_t apb1_hz() { return apb1_hz_for(hclk_div()); }
+std::uint32_t timer_hz() { return timer_hz_for(hclk_div()); }
+ClockSrc clock_src() { return ClockSrc(g_st.src); }
+std::uint16_t hext_wait() { return g_st.hext_wait; }
 
 void on_hclk_change(Listener fn) {
-    for (unsigned i = 0; i < g_n_listeners; i++) {
-        if (g_listeners[i] == fn) return;
+    for (unsigned i = 0; i < g_st.n_listeners; i++) {
+        if (g_st.listeners[i] == fn) return;
     }
-    if (g_n_listeners < kMaxListeners) g_listeners[g_n_listeners++] = fn;
+    if (g_st.n_listeners < kMaxListeners) g_st.listeners[g_st.n_listeners++] = fn;
 }
 
 bool set_hclk_div(std::uint8_t n) {
     if (!hclk_div_valid(n)) return false;
-    if (n == g_div) return true;
+    if (n == hclk_div()) return true;
     systick::wait_reload();   // land on a millisecond edge so SysTick's period is whole in either clock
     {
         Critical cs;   // the divider, the time base and the bookkeeping change as one step
         reg::Crm& c = reg::crm();
         c.CFG = (c.CFG & ~reg::Crm::CFG_AHBDIV_MASK) | (ahbdiv_code(n) << reg::Crm::CFG_AHBDIV_SHIFT);
-        g_div = n;
+        g_st.div_m1 = std::uint8_t(n - 1);
         systick::set_div(n);
     }
-    for (unsigned i = 0; i < g_n_listeners; i++) g_listeners[i]();
+    for (unsigned i = 0; i < g_st.n_listeners; i++) g_st.listeners[i]();
     return true;
 }
 
 void init() {
     using namespace reg;
     Crm& c = reg::crm();
-    g_entry_trim = c.CTRL & Crm::CTRL_TRIM_MASK;
+    g_st.entry_trim = c.CTRL & Crm::CTRL_TRIM_MASK;
 
     scb().CPACR |= Scb::CPACR_FPU_FULL;  // also done in Reset_Handler; harmless to repeat
 
@@ -68,15 +75,18 @@ void init() {
     c.CFG = (c.CFG & ~Crm::CFG_APB2DIV_MASK) | Crm::CFG_APB2DIV_2;
     c.CFG = (c.CFG & ~Crm::CFG_APB1DIV_MASK) | Crm::CFG_APB1DIV_2;
 
-    // 8 MHz crystal on the K2. Give it a bounded time to start.
+    // 8 MHz crystal on the K2. Give it a bounded time to start; the outcome is recorded (clock_src, hext_wait), never silent.
     c.CTRL |= Crm::CTRL_HEXTEN;
-    for (std::uint32_t timeout = 0x3000; !(c.CTRL & Crm::CTRL_HEXTSTBL) && --timeout;) {}
+    std::uint16_t tries = 0;
+    while (!(c.CTRL & Crm::CTRL_HEXTSTBL) && tries < kHextTries) tries++;
+    g_st.hext_wait = tries;
+    g_st.src = std::uint8_t((c.CTRL & Crm::CTRL_HEXTSTBL) ? ClockSrc::Hext : ClockSrc::Hick);
 
     // PLL input is always 4 MHz (source / 2), multiplier 60 -> 240 MHz.
     //   0xA0370000: PLLRCS=HEXT (bit 16), HEXT/2 (bit 17), mult field 13 at bits 21:18
     //               with bits 31/29 as the extended-multiplier bits.
     //   0xA0360000: the same with HICK/2 as the source (bit 16 clear).
-    const std::uint32_t pll = (c.CTRL & Crm::CTRL_HEXTSTBL) ? 0xA0370000 : 0xA0360000;
+    const std::uint32_t pll = g_st.src == std::uint8_t(ClockSrc::Hext) ? 0xA0370000 : 0xA0360000;
     c.CFG = (c.CFG & 0x1FC0FFFF) | pll;
 
     c.CTRL |= Crm::CTRL_PLLEN;
@@ -99,7 +109,7 @@ void deinit() {
     // 2. PLL and HEXT off, dividers / USBDIV / PLL source cleared (CFG reset value is 0).
     c.CTRL &= ~(Crm::CTRL_PLLEN | Crm::CTRL_HEXTEN | Crm::CTRL_HEXTBYPS);
     c.CFG = 0;
-    g_div = 1;                           // CFG = 0 cleared the AHB divider with the rest
+    g_st.div_m1 = 0;                     // CFG = 0 cleared the AHB divider with the rest
     c.INT = 0x009F0000;                  // clear clock interrupt flags
 
     // 3. USB clock path: HICK-to-USB gates closed, USB core clock off.
@@ -116,7 +126,7 @@ void deinit() {
     c.APB2EN &= ~Crm::APB2EN_ACC;
 
     // 5. HICK trim/calibration back to the entry values (the ACC had steered them for 48 MHz).
-    c.CTRL = (c.CTRL & ~Crm::CTRL_TRIM_MASK) | g_entry_trim;
+    c.CTRL = (c.CTRL & ~Crm::CTRL_TRIM_MASK) | g_st.entry_trim;
 }
 
 }  // namespace k2::crm

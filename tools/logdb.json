@@ -1061,6 +1061,8 @@
   "1064": "[PD] VBUS back on the held CC%u (%d mV)\n",
   "1065": "[PD] Rd stays on CC%u: VBUS went off with the Rp still on and no PD, no line trial (shared port)\n",
   "1066": "[PD] Rd stays on CC%u: VBUS went off with the Rp still on and no PD, no line trial\n",
-  "1067": "[PDSPEC] not saved: only a finished run is saved, this one stopped (%s)\n"
+  "1067": "[PDSPEC] not saved: only a finished run is saved, this one stopped (%s)\n",
+  "1068": "[CLK] src=hext wait=%u\n",
+  "1069": "[CLK] src=hick hext=timeout\n"
  }
 }

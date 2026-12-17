@@ -2279,16 +2279,17 @@ static void test_action_epr_read() {
 static void test_power() {
     Fake f; Frame r;
     CHECK_EQ(run(f, request(0x37, 1, {}), r), 1);
-    check_header(r, 0x37, 1, Status::Ok, 18);
+    check_header(r, 0x37, 1, Status::Ok, 21);
     check_bytes(r, kRspHeader, {
         1, 2, 30, 100, 30,            // state dim, force dim, bright_now 30, bright 100, dim_bright 30
         0x3C, 0x00, 0x2C, 0x01,       // dim_after 60, off_after 300
         4, 0, 0x21, 1, 1,             // hclk_div 4, force_div 0, blocked 0x21, panel asleep, wake_remote
-        0x04, 0x03, 0x02, 0x01});     // idle_s
+        0x04, 0x03, 0x02, 0x01,       // idle_s
+        2, 0x00, 0x30});              // clock_src HICK fallback, hext_wait 0x3000
     CHECK_EQ(f.power_sets, 0);
     // set: brightness + off_after + force + force_div, fields in mask order
     CHECK_EQ(run(f, request(0x37, 2, {0x01 | 0x08 | 0x10 | 0x20, 70, 0x10, 0x0E, 3, 8}), r), 1);
-    check_header(r, 0x37, 2, Status::Ok, 18);
+    check_header(r, 0x37, 2, Status::Ok, 21);
     CHECK_EQ(f.power_sets, 1);
     CHECK_EQ(int(f.last_power_set.mask), 0x39);
     CHECK_EQ(int(f.last_power_set.bright), 70);
@@ -2297,7 +2298,7 @@ static void test_power() {
     CHECK_EQ(int(f.last_power_set.force_div), 8);
     // all fields at once
     CHECK_EQ(run(f, request(0x37, 3, {0x7F, 10, 20, 0x1E, 0x00, 0x58, 0x02, 0, 0, 0}), r), 1);
-    check_header(r, 0x37, 3, Status::Ok, 18);
+    check_header(r, 0x37, 3, Status::Ok, 21);
     CHECK_EQ(int(f.last_power_set.dim_bright), 20);
     CHECK_EQ(int(f.last_power_set.dim_after_s), 30);
     CHECK_EQ(int(f.last_power_set.off_after_s), 600);
