@@ -32,6 +32,7 @@ struct FakeAdapter {
     int cur = -1;                                // index of the pulse the slave last waited on
     int last_before_fall = 0;
     bool stop_clock_after = false;               // test knob: drop the clock after the 3rd pulse of a reply slot
+    bool dcp_short = false;                      // test knob: D- tied to D+ (a BC1.2 DCP short), whoever clocks D+
 
     void add_frame(std::int64_t start, int cmd) {   // cmd < 0: reply slot
         const int f = static_cast<int>(cmd_bits.size());
@@ -58,6 +59,10 @@ struct FakeAdapter {
         return 0;
     }
     int dm_at(std::int64_t t) const {
+        if (dcp_short) {
+            for (const auto& p : pulses) if (t >= p.fall && t < p.rise) return 0;
+            return 1;
+        }
         int d = -1;
         for (const auto& e : drive) if (e.first <= t) d = e.second;
         return d >= 0 ? d : adapter_dm(t);
@@ -225,7 +230,23 @@ static void test_no_reply_slot_releases_d_minus() {
     CHECK_EQ(a.drive.back().second, -1);
 }
 
+// Huawei 100W USB-A (2026-12-17): ident 0xA8 heard 66 ms after the wake. Could a D+/D- short make one out of any D+ clock (the
+// wake's own pulses, or a reply echoed onto D+)? No: under a short D- is D+, high before every fall, so every frame reads all
+// ones, which is not a frame heard. A 0x150 needs D- low while D+ is high: the two lines driven apart.
+static void test_dcp_short_never_decodes_a_command() {
+    for (const int cmd : {0xA8, 0x00, 0x55}) {
+        FakeAdapter a;
+        a.dcp_short = true;
+        a.add_frame(1000, cmd);
+        a.now = 500;
+        const int f = vooc::rx_command(a, 5000);
+        CHECK_EQ(f, vooc::kAllOnes);
+        CHECK(!vooc::heard(f));
+    }
+}
+
 int main() {
+    test_dcp_short_never_decodes_a_command();
     test_golden_replay_through_the_slave();
     test_rx_samples_before_the_next_fall();
     test_silent_adapter_gives_no_frame_and_no_drive();

@@ -1355,11 +1355,13 @@ void Engine::poll() {
     state_ = State::Negotiating;
 }
 
-// QC3+ down: planned on the down step once one is learnt; until then one batch at a time, sized as if every pulse were a QC3
-// step (213 mV), so it ends at most one such step under the band (Huawei 100W USB-A: 147 pulses at the up-learnt 21 mV sank
+// QC3+ down: planned on the down step once a QC3+-sized one (< 100 mV) is learnt; until then, and for a charger whose down pulses
+// are QC3-sized (their count per batch is not reliable: its QC3 descent moved about half of a fast batch), one batch at a time,
+// sized as if every pulse were a QC3 step (213 mV), so it ends at most one such step under the band (Huawei 100W USB-A: 147 pulses at the up-learnt 21 mV sank
 // 9 V onto its 4.0 V floor, the setpoint far below it, and 5 V was missed).
 int Engine::qc3plus_down(int vbus, int total) {
-    if (qc3_down_mv_) return std::min(0, qc::plan_pulses(qc::Mode::Qc3Plus, vbus + qc3_pending_mv_, target_mv_, qc3_down_mv_));
+    if (qc3_down_mv_ && qc3_down_mv_ < qc::kPlusCoarseStepMv)
+        return std::min(0, qc::plan_pulses(qc::Mode::Qc3Plus, vbus + qc3_pending_mv_, target_mv_, qc3_down_mv_));
     if (qc3_cmd_n_ != 0) return 0;
     const int worst = qc::step_mv(qc::Mode::Qc3) * 21 / 20;
     return -std::min(-total, std::max(1, (vbus - target_mv_ + qc::kBandBelowMv) / worst));

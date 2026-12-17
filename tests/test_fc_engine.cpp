@@ -701,11 +701,12 @@ static int burst_phase_bad(int base, bool join, int seeds) {
 // Huawei 100W USB-A (2026-12-17): QC3+ up moves ~213 mV per burst, down ~213 mV per pulse (11 down pulses took 5.16 V to its
 // 4.0 V floor), so a down batch sized by the up-learnt 21 mV step (147 pulses for 9 -> 5 V) lands on the floor, the setpoint
 // far below it, and 5 V was missed. 5 -> 9 -> 12 -> 9 -> 5 V must each settle in band, never past the open-loop bound.
-static int asym_plus_bad(int seeds, bool log) {
+static int asym_plus_bad(int seeds, bool log, int drop = 0) {
     int bad = 0;
     for (int seed = 1; seed <= seeds; seed++) {
         FakeCharger c; c.plus_quantum_mv = 213; c.plus_burst_us = 1500; c.plus_seed = std::uint32_t(seed); c.plus_step_mv = 213;
         c.qc3_delay_ms = 30; c.slew_mv_per_s = 30000; c.qc3_step_mv = 213; c.out_floor_mv = 4000; c.out_knee_mv = 800;
+        c.down_drop_every = drop;
         Engine e(c);
         if (e.start(Proto::Qc3Plus, 5000, true) != Fail::None) return -1;
         c.run(e, 4000);
@@ -722,7 +723,7 @@ static int asym_plus_bad(int seeds, bool log) {
             // down: never more than one QC3-sized pulse under the band (the old loop sank 9 V onto the 4.0 V floor)
             if (e.state() != State::Active || (up && worst > target + k2::qc::kBandAboveMv) ||
                 (!up && lowest < target - k2::qc::kBandBelowMv - 213) || !k2::qc::in_pass_band(c.vbus_mv(), target)) {
-                if (log) std::printf("  asym seed=%d target=%d: state=%d fail=%d worst=%d lowest=%d end=%d\n", seed, target, int(e.state()),
+                if (log) std::printf("  asym drop=%d seed=%d target=%d: state=%d fail=%d worst=%d lowest=%d end=%d\n", drop, seed, target, int(e.state()),
                                      int(e.fail()), worst, lowest, c.vbus_mv());
                 bad++;
                 break;
@@ -731,7 +732,23 @@ static int asym_plus_bad(int seeds, bool log) {
     }
     return bad;
 }
-static void qc3plus_down_steps_learnt_on_their_own() { CHECK(asym_plus_bad(20, true) == 0); }
+// ... and the same when the charger misses some of a fast down batch (its QC3 descent moved about half the pulses).
+static void qc3plus_down_steps_learnt_on_their_own() {
+    for (const int drop : {0, 2, 3}) CHECK(asym_plus_bad(20, true, drop) == 0);
+}
+// A plain 20 mV QC3+ charger still comes down 12 -> 5 V well inside the 12 s window with the small first down batch.
+static void qc3plus_plain_descent_time() {
+    FakeCharger c; c.qc3_max_mv = 12000;
+    Engine e(c);
+    CHECK(e.start(Proto::Qc3Plus, 12000, true) == Fail::None);
+    c.run(e, 8000);
+    CHECK(e.state() == State::Active);
+    CHECK(e.set_target(5000, true) == Fail::None);
+    const std::uint32_t t0 = c.now;
+    for (int i = 0; i < 15000 && e.state() == State::Negotiating; i++) c.run(e, 1);
+    std::printf("  qc3+ plain 12 -> 5 V: %u ms, state=%d vbus=%d\n", c.now - t0, int(e.state()), c.vbus_mv());
+    CHECK(e.state() == State::Active && c.now - t0 <= 6000);
+}
 static void qc3plus_burst_stepping_charger_is_not_overdriven() {
     for (int base = 4900; base <= 5140; base += 20)
         for (const bool join : {false, true}) CHECK(burst_phase_bad(base, join, 10) == 0);
@@ -2385,6 +2402,7 @@ int main() {
     qc3plus_coarse_step_is_no_qc3plus();
     qc3plus_burst_stepping_charger_is_not_overdriven();
     qc3plus_down_steps_learnt_on_their_own();
+    qc3plus_plain_descent_time();
     qc3plus_fine_step_ramps_9_to_12();
     qc3plus_real_overvoltage_still_aborts();
     qc3plus_realistic_chargers();
