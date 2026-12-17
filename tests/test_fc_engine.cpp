@@ -592,6 +592,41 @@ static void qc3plus_fine_step_ramps_9_to_12() {
     }
 }
 
+// Huawei 100W USB-C (hardware 2026-12-17; the Xiaomi 20K bank looks the same): QC3+ pulses move the output in whole ~213 mV
+// steps, one per short burst and two to four per 50-pulse batch, whatever the pulse count. A long batch then reads as 5-13 mV a
+// pulse; learnt, that step asked for 335 pulses where ~200 reach 9 V and ran past the open-loop bound (9.29 V on a 9 V target,
+// 12.2 V on 12 V). The loop keeps the nominal step as its floor: 5 -> 9 -> 12 V lands inside the band, fresh or joined from QC3.
+static int burst_stepping_bad(int burst_us, int delay, bool join, int seeds) {
+    int bad = 0;
+    for (int seed = 1; seed <= seeds; seed++) {
+        FakeCharger c; c.plus_quantum_mv = 213; c.plus_burst_us = burst_us; c.plus_seed = std::uint32_t(seed);
+        c.qc3_delay_ms = delay; c.slew_mv_per_s = 30000; c.qc3_step_mv = 213;
+        Engine e(c);
+        if (e.start(join ? Proto::Qc3 : Proto::Qc3Plus, 5000, true) != Fail::None) return -1;
+        c.run(e, 4000);
+        if (join && (e.state() != State::Active || e.join_qc3(Proto::Qc3Plus, 5000) != Fail::None)) { bad++; continue; }
+        if (join) c.run(e, 1000);
+        for (const int target : {9000, 12000}) {
+            if (e.state() != State::Active || e.set_target(target, true) != Fail::None) { bad++; break; }
+            int worst = 0;
+            for (int i = 0; i < 15000 && e.state() == State::Negotiating; i++) { c.run(e, 1); worst = std::max(worst, c.vbus); }
+            c.run(e, 500);
+            if (e.state() != State::Active || worst > target + k2::qc::kBandAboveMv || !k2::qc::in_pass_band(c.vbus_mv(), target)) {
+                std::printf("  burst=%d delay=%d join=%d seed=%d target=%d: state=%d fail=%d worst=%d end=%d\n", burst_us, delay, join,
+                            seed, target, int(e.state()), int(e.fail()), worst, c.vbus_mv());
+                bad++;
+                break;
+            }
+        }
+    }
+    return bad;
+}
+static void qc3plus_burst_stepping_charger_is_not_overdriven() {
+    for (const int burst_us : {1000, 1500, 2000})
+        for (const int delay : {30, 60})
+            for (const bool join : {false, true}) CHECK(burst_stepping_bad(burst_us, delay, join, 40) == 0);
+}
+
 // A real overvoltage on a QC3+ session still aborts: past the 110 % guard, and past what the pulses sent can explain.
 static void qc3plus_real_overvoltage_still_aborts() {
     for (const int jump : {9500, 14000}) {
@@ -2177,6 +2212,7 @@ int main() {
     qc3_clamped_to_ceiling();
     qc3plus_walk();
     qc3plus_coarse_step_is_no_qc3plus();
+    qc3plus_burst_stepping_charger_is_not_overdriven();
     qc3plus_fine_step_ramps_9_to_12();
     qc3plus_real_overvoltage_still_aborts();
     qc3plus_realistic_chargers();

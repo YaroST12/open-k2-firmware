@@ -1395,7 +1395,9 @@ void Engine::poll() {
                 const int min_learn = m == qc::Mode::Qc3 ? kQc3BatchPulses : kQc3CoarseMinPulses;
                 if (n >= min_learn && qc3_settle_.stable()) {
                     qc3_step_prev_ = qc3_step_mv_;
-                    qc3_step_mv_ = std::clamp(adv / n, nom / 4, nom * 4);
+                    // QC3+ never learns below its nominal 20 mV: chargers that step ~200 mV per burst of pulses (Huawei 100W, Xiaomi 20K)
+                    // read as 5-13 mV after a long batch, and a smaller step asks for more pulses than the target needs (overshoot).
+                    qc3_step_mv_ = std::clamp(adv / n, m == qc::Mode::Qc3Plus ? nom : nom / 4, nom * 4);
                 }
                 qc3_learned_ = true;
                 qc3_down_seen_ |= qc3_cmd_n_ < 0;

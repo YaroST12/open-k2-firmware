@@ -75,6 +75,11 @@ struct FakeCharger : k2::fc::Env {
     // QC3+ model knobs: mV per 40/50 us pulse, delay before the output starts moving, slew (mV/s, 0 = jump)
     int plus_step_mv = 20, qc3_step_mv = 200, qc3_delay_ms = 20, slew_mv_per_s = 0;
     std::uint32_t slew_t = 0;
+    // A QC3+ answer in QC3-sized output steps (Huawei 100W USB-C, hardware 2026-12-17; the Xiaomi 20K bank looks the same): a burst
+    // of 40 us pulses (one play()) moves the output by whole plus_quantum_mv steps, one for a short burst and about one per
+    // plus_burst_us of a longer one, whatever the pulse count. plus_seed != 0 adds a seeded +-1 step jitter on bursts of 2+ steps.
+    int plus_quantum_mv = 0, plus_burst_us = 1500;
+    std::uint32_t plus_seed = 0;
     // counters
     std::vector<std::uint8_t> sent;   // bytes passed to xfer
     std::vector<std::uint32_t> xfer_times;   // fake clock at every xfer call (one wire exchange each)
@@ -180,7 +185,9 @@ struct FakeCharger : k2::fc::Env {
     std::size_t played_steps = 0; std::uint32_t played_us = 0;
     int wakes = 0, vooc_wake_needed = 1;   // the adapter clocks only from the Nth VOOC wake (train or burst) on
     std::vector<std::vector<k2::fc::Step>> vooc_wakes;   // every VOOC wake list played, in order
+    std::uint32_t burst_us = 0;
     void play(std::span<const k2::fc::Step> steps) override {
+        burst_us = 0;
         if (steps.size() == k2::fc::kVoocTrainSteps || steps.size() == k2::fc::kVoocBurstSteps) {
             ++wakes;
             vooc_wakes.emplace_back(steps.begin(), steps.end());
@@ -189,7 +196,8 @@ struct FakeCharger : k2::fc::Env {
             ++played_steps; played_us += s.us;
             if (continuous && open && !stuck_at_12v) {
                 const int step = s.us >= 1000 ? qc3_step_mv : plus_step_mv;
-                if (s.dp == Drive::V3p3 && s.dm == Drive::V3p3) { vbus_pending += step; pulses_up++; }
+                if (plus_quantum_mv && s.us < 1000 && s.dp == Drive::V3p3 && s.dm == Drive::V3p3) { pulses_up++; burst_us += s.us + 50; }
+                else if (s.dp == Drive::V3p3 && s.dm == Drive::V3p3) { vbus_pending += step; pulses_up++; }
                 else if (s.dp == Drive::V0p6 && s.dm == Drive::V0p6) { vbus_pending -= step; pulses_down++; }
                 if (vbus_pending < std::max(3600, floor_mv)) vbus_pending = std::max(3600, floor_mv);   // a floor clamps, pulses below it are lost
                 if (vbus_pending > qc3_max_mv) vbus_pending = qc3_max_mv;
@@ -198,6 +206,12 @@ struct FakeCharger : k2::fc::Env {
             us_rem += s.us;
             now += us_rem / 1000;
             us_rem %= 1000;
+        }
+        if (burst_us && continuous && open) {
+            int q = std::max<int>(1, int((burst_us + plus_burst_us / 2) / std::uint32_t(plus_burst_us)));
+            if (plus_seed && q >= 2) { plus_seed = plus_seed * 1103515245u + 12345u; q += int((plus_seed >> 16) % 3u) - 1; }
+            vbus_pending = std::min(vbus_pending + q * plus_quantum_mv, qc3_max_mv);
+            apply_at = now + qc3_delay_ms;
         }
     }
     bool accp_xfer(std::span<const std::uint8_t> tx, std::span<std::uint8_t> rx) {
