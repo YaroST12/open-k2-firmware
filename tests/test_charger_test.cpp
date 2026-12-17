@@ -9769,6 +9769,11 @@ static void test_qc3_sweep_starts_at_the_chargers_floor() {
     CHECK_STR(t, "floor 5.0V, min 3.6V");
     CHECK_STR(ct::name(ct::Reason::QcFloor), "floor above QC3 min");
     CHECK_EQ(k2::result_layout::caution(sw[0]), true);
+    {   // a sweep row that ended on an engine fail keeps its marker in detail: its words are the request's, never "?"
+        ct::Step failed = sw[0];
+        failed.verdict = ct::Verdict::Fail; failed.reason = ct::Reason::Request;
+        CHECK_STR(ct::reason_words(failed), "request failed");
+    }
     for (const auto& s : r.steps()) if (s.algorithm == A::Qc3 && !ct::is_qc3_sweep(s)) CHECK_EQ(s.verdict, ct::Verdict::Pass);   // 5 V row inside its band
     card_steps_keep(r);
 }

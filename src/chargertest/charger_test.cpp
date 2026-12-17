@@ -266,7 +266,8 @@ const char* explanation(const Step& s) {
 }
 const char* reason_words(const Step& s) {
     if (s.reason != Reason::Request) return explanation(s);
-    if (s.group != Group::Pd) return fc::name(static_cast<fc::Fail>(s.detail));
+    // A legacy sweep row keeps its marker in detail (finish()), not the engine's fail: "?" in the [TEST] line and the Steps page.
+    if (s.group != Group::Pd) return s.detail == kDetailSweep ? name(Reason::Request) : fc::name(static_cast<fc::Fail>(s.detail));
     if (s.detail >= 128) {   // the short forms of two long refusal names
         const auto e = static_cast<pd::Err>(s.detail - 128);
         return e == pd::Err::NoCaps ? K2_P("no source caps") : e == pd::Err::BadChoice ? K2_P("PDO has no current") : pd::err_name(e);
