@@ -69,7 +69,19 @@ bool said(const Fake& f, const char* s) { return f.out.find(s) != std::string::n
 
 }  // namespace
 
+// The shell parses up to 48 V; a unit's own ceiling is checked against power::max_request_mv() at run time.
+static void test_mv_over_limit() {
+    CHECK_EQ(shell::mv_over_limit(40000, 36000), true);    // INA226: refused, never clamped by an engine
+    CHECK_EQ(shell::mv_over_limit(36000, 36000), false);
+    CHECK_EQ(shell::mv_over_limit(40000, 48000), false);   // INA237 / INA228
+    CHECK_EQ(shell::mv_over_limit(48000, 48000), false);
+    CHECK_EQ(shell::mv_over_limit(48001, 48000), true);
+    CHECK_EQ(shell::mv_over_limit(40000, 0), false);       // no monitor chip: the engine says so
+    CHECK_EQ(shell::kMaxMv >= 48000, true);                // the parser never narrows a unit's ceiling
+}
+
 int main() {
+    test_mv_over_limit();
     Fake f;
     // help and state
     CHECK_STR((run(f, "help")).c_str(), "");

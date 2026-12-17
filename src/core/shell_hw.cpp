@@ -478,6 +478,7 @@ const char* lab_engine(const lab::Cmd& c) {
     case I::UfcsRequest: p = fc::Proto::Ufcs; break;
     default: p = fc::Proto::Vivo; break;   // VivoRequest
     }
+    if (shell::mv_over_limit(mv, power::max_request_mv())) return K2_P("mV over this K2's limit");
     if (const char* why = lab_guard(false)) return why;
     remote::Status s;
     if (c.id == I::Scp) {
@@ -1144,6 +1145,7 @@ struct Hw final : shell::Backend {
 #endif
 
     const char* fc_trigger(fc::Proto p, int mv, bool confirm) override {
+        if (shell::mv_over_limit(mv, power::max_request_mv())) return K2_P("mV over this K2's limit");
         const remote::Status s = g_st.remote->fc_cmd(remote::kFcTrigger, static_cast<std::uint8_t>(p),
                                                   static_cast<std::uint16_t>(mv), confirm ? remote::kFcConfirm : 0);
         if (s == remote::Status::Ok) g_st.fc_started = true;
