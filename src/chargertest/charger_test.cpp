@@ -116,6 +116,9 @@ const char* name(State s) {
     return u == Unit::PdLow ? K2_P("PD low") : name(static_cast<Group>(u));
 }
 const char* name(Mode m) { return m == Mode::Pd ? "PD" : K2_P("legacy"); }
+// The EPR 50 V cable class's VBUS guard: the spec's own ceiling for a 48 V level (1.05 x 48 + 0.5 V).
+static constexpr int kEprCableGuardMv = 50900;
+static_assert(kEprCableGuardMv == int(pd::spec::over_spec_mv(48000)));
 namespace {
 constexpr unsigned kScpSweepMa = 3000, kScpSweepFloorMv = 4500;   // the SCP deep sweep's current and floor (plan_scp_sweep)
 // The low edge of a programmable range (below 5 V): some sources stop regulating there and latch their output off until
@@ -221,7 +224,17 @@ const char* short_name(Reason r) {
 const char* handover_warning(HandoverOutcome o) {
     return o == HandoverOutcome::Fault ? K2_P("Handover fault") : o == HandoverOutcome::Reboot ? K2_P("Rebooted in the handover") : nullptr;
 }
+static unsigned over_spec_limit_mv(const Step& s) {
+    const bool vooc_family = s.group >= Group::Vooc && s.group <= Group::SuperVooc65;
+    return !s.mv || vooc_family ? 0u : pd::spec::over_spec_mv(s.mv, (bit(s.algorithm) & kPpsAlgorithms) != 0);   // 0: the row asks no level
+}
+bool over_spec(const Step& s) {
+    const unsigned limit = over_spec_limit_mv(s);
+    return s.verdict == Verdict::Fail && s.reason == Reason::Voltage && limit && s.measured_mv > limit;
+}
 const char* explanation(const Step& s) {
+    if (over_spec(s)) return K2_P("over spec");   // the measured voltage is the row's value column
+
     if (s.reason == Reason::RevisionUntestable) {
         if (s.algorithm == Algorithm::Pd30Revision) return K2_P("no own PD3.0 test");
         if (s.algorithm == Algorithm::Pd31Revision) return K2_P("no own PD3.1 test");
@@ -489,9 +502,9 @@ uint16_t cable_limit_mv(const Input& in, Algorithm algorithm) {
 uint16_t measured_cable_limit_mv(const Input& in, Algorithm algorithm) {
     const auto limit = cable_limit_mv(in, algorithm);
     // The 20 V SPR cable class permits the 5% VBUS tolerance on a 20 V target, and on the 21 V PPS ceiling (22.05 V). The 50 V EPR
-    // class permits it on the 48 V level (50.4 V): without it the cable guard (50.0 V) would trip before the monitor's overvoltage
-    // abort (48 V ceiling + 5 % = 50.4 V) could be reached.
-    return limit == 20000 ? 21000 : limit == 21000 ? 22050 : limit == 50000 ? 50400 : limit;
+    // class permits it on the 48 V level up to the spec's own ceiling (1.05 x 48 + 0.5 = 50.9 V): without it the cable guard (50.0 V) would
+    // trip on a source that is still in spec, before the over-spec finding (50.9 V) and the 55 V abort could be reached.
+    return limit == 20000 ? 21000 : limit == 21000 ? 22050 : limit == 50000 ? kEprCableGuardMv : limit;
 }
 [[gnu::noinline]] Reason limit_reason(unsigned mv, const Input& in, Algorithm algorithm) {
     return !pd::fits_monitor(mv, in.cap_mv) ? Reason::OverCap : mv > cable_limit_mv(in, algorithm) ? Reason::CableLimit : Reason::None;
@@ -1991,6 +2004,12 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
     if ((v == Verdict::Pass || r == Reason::Timeout || r == Reason::Voltage) && averages_band(s))
         if (const int mean = band_.mean(); mean >= 0) measured = mean;
     s.measured_mv = static_cast<uint16_t>(std::clamp(measured, 0, 65535));
+    // A row that never settled and ended above the spec's own ceiling (not a down-step: an unloaded source cannot discharge to a lower
+    // level) is the over-spec finding, not a plain timeout.
+    if (v == Verdict::Fail && r == Reason::Timeout && !sweep_row && from_mv_ <= int(s.mv)) {
+        s.reason = Reason::Voltage;
+        if (!over_spec(s)) s.reason = Reason::Timeout;
+    }
     // A deep-sweep row reports the sweep, not the last sample: target = the setpoint of the peak, measured = the
     // peak itself (the row's range label still comes from the APDO; points and fold-back stay in the summary).
     if (sweep_row) {
@@ -3708,11 +3727,16 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
     }
     if (baseline && in.session != session_ && dip_adopts(in)) session_ = in.session;
     const Reason core = base_fault_core(in);
+    // On the EPR 50 V cable class a sample above the spec's own ceiling for the row's level (50.9 V at 48 V: the same line as the guard's)
+    // is the source's finding ("over spec" at the row's end), not the cable's: the guard leaves it to the row. Other classes keep theirs.
+    const unsigned spec_mv = baseline ? 0u : over_spec_limit_mv(steps_[index_]);
+    const bool above_spec = spec_mv && in.vbus_mv > int(spec_mv);
+    const int cable_guard = baseline ? cable_mv(in) : measured_cable_limit_mv(in, steps_[index_].algorithm);
     const Reason fault = core != Reason::None ? core :
         !baseline && in.ibus_ma > kLoadAbortMa ? Reason::Inline :
         in.session != session_ || in.vbus_mv < 1000 ? Reason::Lost : in.fake ? Reason::Fake :
         in.vbus_mv > int(pd::overcap_abort_mv(in.cap_mv)) ? Reason::OverCap :
-        in.vbus_mv > (baseline ? cable_mv(in) : measured_cable_limit_mv(in, steps_[index_].algorithm)) ? Reason::CableLimit :
+        in.vbus_mv > cable_guard && !(above_spec && cable_guard == kEprCableGuardMv) ? Reason::CableLimit :
         !baseline && ((steps_[index_].algorithm == Algorithm::Epr || steps_[index_].algorithm == Algorithm::EprAvs) && !epr_cable(in)) ? Reason::CableLimit :
         !baseline && steps_[index_].group != Group::Pd && steps_[index_].group != Group::Ufcs &&
             pd_active ? Reason::PdActive : offers_changed ? Reason::CapsChanged : Reason::None;

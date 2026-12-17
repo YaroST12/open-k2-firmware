@@ -704,6 +704,9 @@ pd::SourceCaps nominal_caps();
 // How many tests a run of `o` would make: the rows that run, the Review's "N run". Without a source list
 // (caps.valid false) it plans the nominal one, so the count still scales with the depth.
 unsigned planned_tests(const pd::SourceCaps&, Options, Input);
+// A failed row whose VBUS ended above the spec's own ceiling for its level (pd::spec::over_spec_mv: +5 % and vSrcValid; PPS vPpsValid):
+// Reason::Voltage with measured_mv over it, shown as "over spec". Derived from the row alone, so old and new cards read the same.
+bool over_spec(const Step& s);
 const char* explanation(const Step&);
 // The words of a step's Reason (the Detail page's Reason row, the Steps note): explanation(), or on a failed Request the engine's
 // own name (fc::Fail, pd::Err, pd::SinkResult). Every result fits 21 cells (test_ui_no_truncation).
