@@ -1297,6 +1297,7 @@ void poll() {
     // bursts pull the line low for microseconds, which the 500 ms hold rides out.
     if (g_st.active_cc != 0) {
         g_st.scan_pace.attached();   // only edges seen while unattached may hurry the scan (a no-Rp detach below kicks anew)
+        if (g_st.ra) ra_wire_poll();
         std::uint8_t status0 = 0;
         const bool got = rd(kStatus0, status0);
         if (got && (status0 & 3) > g_st.bc_max) g_st.bc_max = std::uint8_t(status0 & 3);

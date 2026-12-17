@@ -1062,6 +1062,7 @@
   "1065": "[PD] Rd stays on CC%u: VBUS went off with the Rp still on and no PD, no line trial (shared port)\n",
   "1066": "[PD] Rd stays on CC%u: VBUS went off with the Rp still on and no PD, no line trial\n",
   "1067": "[PDSPEC] not saved: only a finished run is saved, this one stopped (%s)\n",
-  "1068": "[EMKRA] source on CC1 under the Ra, no Rp on CC2 for %u ms: a one-CC cable (VBUS %d mV)\n"
+  "1068": "[EMKRA] source on CC1 under the Ra, no Rp on CC2 for %u ms: a one-CC cable (VBUS %d mV)\n",
+  "1069": "[EMKRA] source on CC2, CC1 reads %d mV under the Ra for %u ms: a one-CC cable, the source cannot see the Ra\n"
  }
 }

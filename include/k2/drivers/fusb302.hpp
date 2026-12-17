@@ -573,11 +573,11 @@ bool ra_set(bool on);
 // the K2's own 5 V hold (the usual refusals apply); the source reads the cable at its next Hard Reset. false = nothing changed. Logs [EMKRA].
 bool ra_set_attached();
 bool ra_active();
-// pattern ra-on-the-cable-cc: with the mode on, the attach scan has seen the source's Rp only on CC1 under the Ra and none on CC2
-// for emkra::kUnderRaMs (a cable's one CC wire on CC1: the source sees an Ra and no Rd, and never offers). Logged once per arming
-// ([EMKRA] source on CC1 under the Ra); cleared by ra_set(). The driver changes nothing on the lines for it.
-bool ra_source_under_ra();
-emkra::Refuse ra_refusal();   // why the last ra_set(true) was refused (Refuse::None when it was not)
+// pattern ra-on-the-cable-cc: with the mode on, the line of a cable's one CC wire, 0 = none found. 1: the attach scan saw the source's
+// Rp only on CC1 under the Ra and none on CC2 for emkra::kUnderRaMs (the source sees an Ra and no Rd, and never offers). 2: attached on
+// CC2 with CC1 dead under the Ra for as long (the source can never see the Ra). Logged once per arming ([EMKRA] source on CC<n>);
+// cleared by ra_set(). The driver changes nothing on the lines for it: the run that armed the mode decides.
+std::uint8_t ra_one_wire();emkra::Refuse ra_refusal();   // why the last ra_set(true) was refused (Refuse::None when it was not)
 // `pd-reread` op 6 (lab): pin the Rd on CC1/CC2 (0 = release) as a key-mode boot does, mark included, so a HID-powered K2 can
 // stand in for a charger-powered one (a following warm reset inherits the pin).
 bool debug_pin(std::uint8_t line);

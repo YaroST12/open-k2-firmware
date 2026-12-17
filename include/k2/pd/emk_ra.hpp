@@ -120,6 +120,12 @@ constexpr bool source_under_ra(std::span<const pd::CcSample> samples) {
     }
     return ra_line;
 }
+// The other orientation: the wire on CC2 (attached there) and CC1 under the Ra reads dead. A direct plug's Rp over the ~1 kohm Ra reads
+// 64-96 mV at the default USB current, ~0.32 V at 3 A, or VCONN; an open CC1 net under the Ra reads 0-6 mV (ADC, hardware 2026-11-11).
+inline constexpr std::int32_t kWireDeadMv = 40;
+// fusb302's per-arming fact: 1 / 2 = the one-wire cable's line, kCc1Alive = CC1 read alive under the Ra while attached on CC2 (a plug
+// whose pin may go quiet later, VCONN cycled at a Hard Reset or an EPR entry: never judged one-wire for the rest of the arming).
+inline constexpr std::uint8_t kCc1Alive = 3;
 // The hold of that reading over successive scans; reset by any scan that does not show it.
 class UnderRa {
 public:
