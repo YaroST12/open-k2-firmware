@@ -2560,6 +2560,56 @@ void test_a_one_cc_cable_on_the_rd_line_is_named_on_cc2() {
     under_ra_end();
 }
 
+// A level stored before the arming (CC1 open at ~0.6 V with no Ra) is never the plug's: only readings that arrive while attached under
+// the Ra count, so the stale one cannot veto the CC2 case.
+void test_a_level_from_before_the_arming_does_not_veto_cc2() {
+    UnderRaWorld w;
+    w.cc1 = false;
+    w.cc2 = true;
+    under_ra_world(w);
+    fusb302::sink_cc(600, 1640);                              // the last ADC feed before PC13 went high
+    CHECK_EQ(fusb302::ra_set(true), true);
+    fusb302::set_run_owner(true);
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    under_ra_step(600);                                       // attached on CC2 with no fresh feed yet
+    CHECK_EQ(int(fusb302::active_cc()), 2);
+    g_ura_adc1 = 3;
+    under_ra_step(1000);
+    CHECK_EQ(fusb302::ra_one_wire(), 2);
+    under_ra_end();
+}
+
+// The run's answer on CC2 (user 2026-12-17, Q2): the identity goes while the source is attached on CC2 with a contract. PC13 low on a
+// dead CC1 changes nothing for the source: the attach, its line and our Rd on CC2 stay, nothing detaches.
+void test_the_identity_off_on_cc2_keeps_the_attach() {
+    UnderRaWorld w;
+    w.cc1 = false;
+    w.cc2 = true;
+    under_ra_world(w);
+    g_ura_adc1 = 3;
+    CHECK_EQ(fusb302::ra_set(true), true);
+    fusb302::set_run_owner(true);
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    under_ra_step(400);
+    CHECK_EQ(int(fusb302::active_cc()), 2);
+    g_txfifo.clear();
+    send_caps_5v3a();
+    for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(request_on_the_wire(), true);                    // a Request in flight when the cable is named
+    under_ra_step(1000);
+    CHECK_EQ(fusb302::ra_one_wire(), 2);
+    g_usb.clear();
+    CHECK_EQ(fusb302::ra_set(false), true);
+    fusb302::set_force_line(0);
+    under_ra_step(2000);
+    CHECK_EQ(int(fusb302::active_cc()), 2);
+    CHECK_EQ(int(sw0_rd()) & 2, 2);
+    CHECK_EQ(usb_has("detach"), false);
+    CHECK_EQ(usb_has("Detach"), false);
+    CHECK_EQ(usb_has("CC1 -> CC2") || usb_has("CC2 -> CC1"), false);
+    under_ra_end();
+}
+
 // A plug whose CC1 goes quiet after the attach (VCONN cycled at a Hard Reset or an EPR entry): read alive once under this arming, it
 // is never judged one-wire, however long CC1 stays dark after.
 void test_a_plug_whose_cc1_goes_quiet_is_not_a_one_wire_cable() {
@@ -8357,6 +8407,8 @@ int main() {
     test_a_one_cc_cable_on_the_rd_line_is_named_on_cc2();
     test_a_one_cc_cable_attaches_on_cc1_once_the_identity_is_off();
     test_a_plug_whose_cc1_goes_quiet_is_not_a_one_wire_cable();
+    test_a_level_from_before_the_arming_does_not_veto_cc2();
+    test_the_identity_off_on_cc2_keeps_the_attach();
     test_dark_source_giveup_restores_the_plain_sink();
     test_ra_takes_over_a_finished_runs_leftover_contract();
     test_ra_set_attached_keeps_the_source();

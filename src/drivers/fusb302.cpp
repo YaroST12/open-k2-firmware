@@ -1297,7 +1297,6 @@ void poll() {
     // bursts pull the line low for microseconds, which the 500 ms hold rides out.
     if (g_st.active_cc != 0) {
         g_st.scan_pace.attached();   // only edges seen while unattached may hurry the scan (a no-Rp detach below kicks anew)
-        if (g_st.ra) ra_wire_poll();
         std::uint8_t status0 = 0;
         const bool got = rd(kStatus0, status0);
         if (got && (status0 & 3) > g_st.bc_max) g_st.bc_max = std::uint8_t(status0 & 3);
@@ -1514,6 +1513,7 @@ void sink_cc(std::int32_t cc1_mv, std::int32_t cc2_mv) {
     if (g_st.retry_lock != emk_retry::Lock::Off) return;   // levels under the cable retry's VCONN are not the port's (and the recheck would end it)
     g_st.cc1_mv.set(cc1_mv);   // kept for the attach scan's ADC cross-check (pd::rd_window_line) and its re-run on fresh levels
     g_st.cc2_mv.set(cc2_mv);
+    if (g_st.ra) ra_wire_poll();   // ra-on-the-cable-cc, CC2: judged on levels read now, never on one stored before the attach
     // pattern slow-rp-wake: keep the OPEN level per line from before our Rd went on - the Rd seek reads it back to tell
     // a sleeping source's standby pull-up (~3.0-3.3 V open, collapsing under our Rd) from a coupled net. Under our Rd the
     // level is our own divider and says nothing, so nothing is noted while any Rd is presented. These levels also arrive

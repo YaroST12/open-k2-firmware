@@ -817,7 +817,7 @@ with `ra-disables-legacy` are not valid there. Run those units with the spoof of
 One-wire cable (pattern `ra-on-the-cable-cc`, user 2026-12-17): when the driver names a cable's one CC wire under the run's Ra
 (`fusb302::ra_one_wire`, CC1 or CC2), the page drops the identity for the rest of the run (`one_wire_step`): Ra, forced line and
 spoof off, the run's Rd stays, a START wait or a Pd attach wait starts again on the live wire. `identity(true)`, `identity_oppo` and
-the cable check's identities arm nothing after that (`CableSkip::OneWire`). `Input::one_wire` drops the spoof's limits, and the
+the cable check's identities arm nothing after that (`CableSkip::OneWire`; a read under way when the cable is named ends with it). `Input::one_wire` drops the spoof's limits, and the
 modes the 0x2717 chain unlocked run at their offered level (the cable cannot be read). The card's guard reads `one-wire`
 (`report_card::kCableGuardOneWire`), the Results grid shows "SPOOF off: one-wire cable". A pinned self-powered K2 keeps its lines
 and logs a warning. A resume after a reboot arms the journaled identity again and finds the cable again.

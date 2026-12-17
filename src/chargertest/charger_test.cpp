@@ -3191,7 +3191,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     const auto reason = reason_;
     const auto index = index_;
     count_unit_time(in.now);
-    if (in.one_wire && !one_wire_) one_wire_seen(in);
+    if (in.one_wire && !one_wire_) one_wire_seen(in, caps);
     poll_impl(in, caps);
     if (!busy()) count_unit_time(in.now);
     // Stored rows change only with a state/index transition; timer-only polls do not invalidate reads.
@@ -3199,10 +3199,12 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 }
 // The session dropped the identity on a one-wire cable (pattern ra-on-the-cable-cc): the evidence stops naming the spoof, and a Pd attach
 // still waiting for its caps under the Ra gets a fresh wait on the live wire (the source answers ~1.1 s after a steady Rd).
-[[gnu::noinline]] void Runner::one_wire_seen(const Input& in) {
+[[gnu::noinline]] void Runner::one_wire_seen(const Input& in, const pd::SourceCaps& caps) {
     one_wire_ = true;
     evidence_.flags = static_cast<uint8_t>(evidence_.flags & ~SpoofOn);
     evidence_.cable_mv = used_cable_mv(in); evidence_.cable_ma = used_cable_ma(in);
+    // A cable check read under the Ra: the list the plain Rd brings would be recorded as that identity's, so the read ends here.
+    if (cc_active_ && attaching()) { cable_record(in, caps, CableSkip::OneWire); return; }
     if (attaching() && mode_ == Mode::Pd && att_ == Att::Caps) {
         att_ms_ = in.now; wait_ = pd::VbusWait(); wait_.begin(in.now);
         K2LOG("[CT] one-wire cable: the attach wait starts again on the plain Rd\n");

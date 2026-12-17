@@ -2906,7 +2906,7 @@ bool run_owner() { return g_st.run_owner; }
 bool ra_active() { return g_st.ra; }
 std::uint8_t ra_one_wire() { return g_st.ra && g_st.wire != emkra::kCc1Alive ? g_st.wire : std::uint8_t(0); }
 // ra-on-the-cable-cc, the other orientation: attached on CC2, CC1 dead under the Ra (a direct plug reads its Rp over the Ra, ~0.32 V
-// at 3 A, or the VCONN it then supplies). Fed from poll() while attached in the mode.
+// at 3 A, or the VCONN it then supplies). Fed from sink_cc() with each fresh ADC reading while attached in the mode.
 void detail::ra_wire_poll() {
     if (g_st.wire || g_st.force_cc != emkra::kLine || g_st.active_cc != emkra::kLine) return;
     const std::int32_t cc1 = g_st.cc1_mv.get();

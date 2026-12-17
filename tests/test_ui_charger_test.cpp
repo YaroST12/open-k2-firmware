@@ -3950,15 +3950,15 @@ static void test_cable_identity_is_dropped_for_a_legacy_unit_and_back_for_the_pd
 // no later unit (Pd, VOOC's OnePlus, the cable check) arms it again, and the card says why (guard one-wire, not spoofed).
 static void test_a_one_wire_cable_drops_the_identity_for_the_run() {
     static constexpr uint8_t kRun[] = {uint8_t(ct::Unit::Pd), uint8_t(ct::Unit::Vooc), uint8_t(ct::Unit::PdLow)};
-    for (const uint8_t line : {uint8_t(1), uint8_t(2)}) {
-        rd_fixture(); stub_cards_reset(); g_stub.one_wire = line;
+    for (const uint8_t line : {uint8_t(1), uint8_t(2), uint8_t(1 | 0x10)}) {   // 0x10: bus-powered (the K2 alone on this A port)
+        rd_fixture(); stub_cards_reset(); g_stub.one_wire = line & 3; g_stub.bus_powered = (line & 0x10) != 0;
         Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_units(kRun), true); review_with(ui, kBuiltinRow);
         start_press(ui, 1400);
         g_stub.log_text.clear();
         confirm_press_nowait(ui, 1400);
         CHECK_EQ(g_stub.ra_ons, 1); CHECK_EQ(g_stub.spoof_arms, 1);
         finish_wait(ui, 1400);
-        CHECK_EQ(g_stub.log_text.find("[TEST] SPOOF off: one-wire cable on CC" + std::to_string(line)) != std::string::npos, true);
+        CHECK_EQ(g_stub.log_text.find("[TEST] SPOOF off: one-wire cable on CC" + std::to_string(line & 3)) != std::string::npos, true);
         CHECK_EQ(g_stub.ra_on, false); CHECK_EQ(g_stub.spoof_on, false); CHECK_EQ(g_stub.force_line, 0);
         CHECK_EQ(g_stub.rd_run, true);                                   // the run's Rd stays: the live wire attaches on it
         CHECK_EQ(ui.charger_test_busy(), true);
@@ -3976,6 +3976,16 @@ static void test_a_one_wire_cable_drops_the_identity_for_the_run() {
         CHECK_EQ((c.cable.flags & report_card::kCableGuardMask) >> report_card::kCableGuardShift, unsigned(report_card::kCableGuardOneWire));
         CHECK_EQ((c.cable.flags & report_card::kCableSpoofed) != 0, false);
         CHECK_EQ(ui.charger_test_cable_info().run == kBuiltin, true);   // the pick stays named; the card says why it went
+        if (line != 1) continue;
+        uint32_t t = 700000;   // K2_DUMP: the Results grid's "SPOOF off: one-wire cable" row, in all four rotations (a cut fails the run)
+        for (uint8_t rot = 0; rot < 4; ++rot) {
+            ui.set_rotation(rot, t += 100); settle(ui, t);
+            for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100);
+            for (int i = 0; i < 12; i++) { press(ui, Button::Plus, t += 200); ui.tick(t += 100); }
+            for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100);
+            char name[32]; std::snprintf(name, sizeof name, "one_wire_results_rot%u", unsigned(rot));
+            dump_screen(name);
+        }
     }
 }
 // A K2 that lives on the source through a pinned Rd keeps its lines on a one-wire cable: a warning, the identity stays.

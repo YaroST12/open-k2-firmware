@@ -2287,6 +2287,25 @@ static void test_cable_check_is_not_read_again_after_a_reboot() {
     CHECK_EQ(int(c[0].st), int(ct::CableSkip::Ran));
     CHECK_EQ(int(c[1].st), int(ct::CableSkip::Resumed)); CHECK_EQ(int(c[2].st), int(ct::CableSkip::Resumed));
 }
+// pattern ra-on-the-cable-cc: the session drops the cable check's identity mid-read on a one-wire cable. The list the plain Rd brings
+// next is not that identity's, so the read ends "one-wire cable"; the later read is refused the same way and the unit still runs.
+static void test_a_one_wire_cable_ends_the_cable_check_read() {
+    const auto l3 = cc_list(3000, false), l5 = cc_list(5000, false);
+    Fake f; f.caps = l3;
+    f.cc_ret = {ct::CableSkip::Ran, ct::CableSkip::Ran, ct::CableSkip::Ran};
+    f.cc_caps = {&l3, &l5, &l5};
+    ct::Runner r(f);
+    r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed)}, ct::Level::Deep), f.in, true);
+    CHECK_EQ(run_until(f, r, [&] {
+        if (!f.in.one_wire && f.cable_log.size() >= 2 && r.attaching()) { f.in.one_wire = true; f.cc_ret[2] = ct::CableSkip::OneWire; }
+        return r.state() == ct::State::Done;
+    }, 600000), true);
+    const auto& c = r.evidence().deep.cable;
+    CHECK_EQ(int(c[0].st), int(ct::CableSkip::Ran));
+    CHECK_EQ(int(c[1].st), int(ct::CableSkip::OneWire)); CHECK_EQ(int(c[2].st), int(ct::CableSkip::OneWire));
+    CHECK_EQ(unsigned(ct::cable_flags(c, 100)), 0u);   // no "no 5 A" note from a read nobody presented
+    CHECK_EQ(count_reason_all(r, ct::Reason::NoReattach), 0u);
+}
 // The flags (notes, never a fail): an offer above 3 A or EPR with no e-marker or the 3 A identity; a 5 A identity with no offer above 3 A
 // on a charger whose PDP is above 60 W. A read the K2 cannot present is skipped with its reason and the others still run.
 static void test_cable_check_flags_and_skips() {
@@ -11113,6 +11132,7 @@ int main() {
     test_unread_cable_limit_follows_the_source_offers();
     test_mi_without_the_svid_reads_no_svid(); test_mi_cuktech_6a_modes_are_tested(); test_mi_mode_above_the_cable_is_a_cable_limit_skip();
     test_mi_mode_over_a_one_wire_cable_runs_at_the_offered_level(); test_a_one_wire_cable_restarts_the_pd_attach_wait();
+    test_a_one_wire_cable_ends_the_cable_check_read();
     test_mi_bank_pps_3a_to_5a(); test_mi_fh22_done_no_new_modes(); test_mi_chain_waits_then_reads_how_it_ended(); test_mi_light_run_lists_the_modes();
     test_preauth_list_after_a_hunt_reset_is_not_offers_changed(); test_a_cut_short_list_that_never_grows_is_still_offers_changed();
     test_a_cut_short_list_without_a_xiaomi_chain_is_still_offers_changed();

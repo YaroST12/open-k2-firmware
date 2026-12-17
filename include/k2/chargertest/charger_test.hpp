@@ -1205,7 +1205,7 @@ private:
     [[gnu::noinline]] void epr_refused(const pd::SourceCaps& caps, const Input& in);
     [[gnu::noinline]] bool finish_class_b(const Input& in, const Step& s, uint8_t detail);
     [[gnu::noinline]] void reset_run_state();
-    [[gnu::noinline]] void one_wire_seen(const Input&);
+    [[gnu::noinline]] void one_wire_seen(const Input&, const pd::SourceCaps&);
     [[gnu::noinline]] bool revive_withdrawn_row(Step& s, const pd::SourceCaps& caps);
     [[gnu::noinline]] void note_replan(unsigned follow, unsigned withdrawn, unsigned back);
     [[gnu::noinline]] void poll_releasing(Input& in, const pd::SourceCaps& caps, uint32_t gap, bool offers_changed, bool legacy_pending, bool pd_active, bool tail_wait);
