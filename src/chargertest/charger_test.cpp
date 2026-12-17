@@ -2248,7 +2248,7 @@ void Runner::sweep_point(const Input& in, const Step&) {
     if (const int c = ctsweep::plan_cell(sweep_plan_, mv); cells && c >= 0 && sweep_first_ + unsigned(c) < ctsweep::kMaxPoints) {
         sweep_.err[sweep_first_ + unsigned(c)] = int16_t(std::clamp(level - int(mv), -32767, 32767));
         sweep_n_ = uint16_t(std::max<unsigned>(sweep_n_, unsigned(c) + 1u));
-    } else if (c < 0 || !cells) {
+    } else if ((c < 0 || !cells) && !(sweep_scp_floor_ && mv < sweep_lo_)) {   // points under an SCP floor: the caution says it
         ctsweep::Summary pt;
         pt.points = 1;
         pt.min_err = pt.max_err = pt.worst_err = int16_t(std::clamp(level - int(mv), -32767, 32767));
@@ -2266,7 +2266,7 @@ void Runner::sweep_point(const Input& in, const Step&) {
         const int lv = std::clamp(sweep_scan_.to_mv(), 0, 65535), at = sweep_scan_.req_mv();
         if (!d.dip_mv || lv - at < int(d.dip_mv) - int(d.dip_at_mv)) { d.dip_mv = uint16_t(lv); d.dip_at_mv = uint16_t(at); }
     }
-    if (!sweep_scan_.found() && (!cells || ctsweep::plan_cell(sweep_plan_, mv) < 0)) {
+    if (!sweep_scan_.found() && (!cells || ctsweep::plan_cell(sweep_plan_, mv) < 0) && !(sweep_scp_floor_ && mv < sweep_lo_)) {
         const int err = std::clamp(level - int(mv), -32767, 32767);
         const uint16_t ae = uint16_t(err < 0 ? -err : err);
         if (ae > sweep_off_.track_err_mv) sweep_off_.track_err_mv = ae;

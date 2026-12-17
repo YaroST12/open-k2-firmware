@@ -10000,7 +10000,37 @@ static void test_scp_sweep_over_an_output_floor_passes_with_untaken_points() {
     if (!rw) return;
     CHECK_EQ(rw->sum.untaken, 3u);    // 3.4 / 3.5 / 3.6 V: 110 % of each is under 3.99 V
     CHECK_EQ(rw->lo_mv, 4000);
-    CHECK_EQ(rw->sum.points, 81u);    // 4.0 .. 12.0 V on the grid (3.7 .. 3.9 V judged off it)
+    CHECK_EQ(rw->sum.points, 81u);    // 4.0 .. 12.0 V on the grid (3.7 .. 3.9 V under the floor: the caution, not the extrema)
+    CHECK_EQ(rw->sum.worst_mv >= 4000, true);
+    CHECK_EQ(rw->sum.track_err_mv < 100, true);
+    card_steps_keep(r);
+    std::array<uint8_t, 600> blob{};
+    std::array<ct::Step, ct::kMaxSteps> back{};
+    const size_t n = k2::report_card::steps::decode(std::span<const uint8_t>(blob.data(), k2::report_card::steps::encode(r.steps(), blob)), back);
+    for (size_t i = 0; i < n; ++i)
+        if (ct::is_scp_sweep(back[i])) { CHECK_EQ(back[i].reason, ct::Reason::ScpFloor); CHECK_EQ(back[i].pdo & 0xFFFFu, 4000u); }
+}
+// Q2 b: a floor at 5.2 V under a listed 3.4 V: the range moves past the 5 V split (the row's key with it) and the summary is found.
+static void test_scp_sweep_floor_above_the_5v_split() {
+    Fake f; f.caps = {}; const auto caps = scp_caps_of(3400, 12000, 1000, 6000); f.serve_caps = &caps;
+    f.scp_floor_mv = 5200; f.scp_floor_band = true;
+    ct::Runner r(f);
+    const auto o = ct::with_level(with_units(ct::bit(A::Scp), {ct::Unit::Scp}), ct::Level::Deep);
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 900000), true);
+    const auto sw = scp_sweep_rows(r);
+    CHECK_EQ(sw.size(), 1u);
+    if (sw.empty()) return;
+    CHECK_EQ(sw[0].pdo, (12000u << 16) | 5200u);
+    CHECK_EQ(sw[0].verdict, ct::Verdict::Pass);
+    CHECK_EQ(sw[0].reason, ct::Reason::ScpFloor);
+    CHECK_EQ(ct::sweep_low(sw[0]), false);
+    const auto* rw = r.sweep_view().find(uint8_t(A::Scp), sw[0].pos, ct::sweep_low(sw[0]));
+    CHECK_EQ(rw != nullptr, true);
+    if (!rw) return;
+    CHECK_EQ(rw->lo_mv, 5200);
+    CHECK_EQ(rw->sum.peak_mv, 12000);
+    CHECK_EQ(rw->sum.worst_mv >= 5200, true);
     CHECK_EQ(rw->sum.peak_mv, 12000);
     CHECK_EQ(rw->sum.fold_mv, 0);
 }
@@ -11310,7 +11340,7 @@ int main() {
     test_a_first_step_spoiled_by_the_announcement_is_asked_again_after_quiet(); test_a_silent_qc2_first_step_in_the_announcement_is_not_retried(); test_a_real_no_answer_is_not_retried(); test_a_quiet_start_is_not_retried();
     test_a_load_at_the_refusal_ends_the_run_before_the_retry(); test_the_retry_wait_is_bounded();
     test_scp_ack_without_voltage_ends_early_and_skips_the_raises(); test_scp_no_change_without_restart_does_not_wait(); test_scp_set_not_taken_is_a_skip_not_a_fail();
-    test_scp_sweep_is_a_deep_check(); test_scp_sweep_follows_the_adapter_limits(); test_scp_sweep_range_follows_floor_cap_and_power(); test_scp_sweep_untaken_point_mid_range_is_no_floor();
+    test_scp_sweep_is_a_deep_check(); test_scp_sweep_follows_the_adapter_limits(); test_scp_sweep_range_follows_floor_cap_and_power(); test_scp_sweep_untaken_point_mid_range_is_no_floor(); test_scp_sweep_floor_above_the_5v_split();
     test_scp_sweep_over_an_output_floor_passes_with_untaken_points();
     test_scp_sweep_is_trimmed_by_a_ruled_out_raise(); test_scp_sweep_placeholder_never_sweeps_blind();
     test_level_maps_to_the_run_switches(); test_level_plans_per_level(); test_step_walk_is_planned_only_in_deep(); test_prog_check_flags_a_passing_programmable_row(); test_prog_check_clean_capture_changes_nothing();
