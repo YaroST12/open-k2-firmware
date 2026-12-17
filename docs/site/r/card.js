@@ -90,7 +90,7 @@ var K2Card = (function () {
   var MOTOROLA_VID = 0x22B8;
   var SAMSUNG_VID = 0x04E8;
   var LENOVO_VID = 0x17EF;
-  var GUARDS = ["unknown", "none", "cable", "direct"];
+  var GUARDS = ["unknown", "none", "cable", "direct", "one-wire"];
   var CABLE_KINDS = {0: "saved clone", 1: "EPR 50V 5A (built-in)", 2: "Xiaomi 6A (built-in)", 4: "OnePlus 100W (built-in)",
     255: "real cable"};
 
@@ -710,7 +710,7 @@ var K2Card = (function () {
       cable.spoofed = (b[q + 13] >> 1) & 1;
       if (b[q + 13] & 4) cable.self_powered = 1;
       var gd = (b[q + 13] >> 3) & 7;
-      if (gd >= 1 && gd <= 4) cable.guard = GUARDS[gd - 1];
+      if (gd >= 1 && gd <= 5) cable.guard = GUARDS[gd - 1];
       if (b[q + 13] & 0x40) cable.guard_bypassed = 1;
       card.cable = cable;
       if (b[q + 15] & 1) card.oppo_svid = 1;   // src_flags: the source listed OPPO's SVID (key only then, as in the firmware's JSON)
@@ -1351,7 +1351,7 @@ var K2Card = (function () {
       rows.push(row("Cable seen on CC", c.observed ? "yes" : "no"));
       rows.push(row("K2 spoofed a cable", c.spoofed ? "yes" : "no"));
       if (c.self_powered) rows.push(row("Power", "the charger under test powered the K2"));
-      if (c.guard) rows.push(row("Cable check", c.guard + (c.guard_bypassed ? " (started anyway)" : "")));
+      if (c.guard) rows.push(row("Cable check", (c.guard === "one-wire" ? "one-wire, not readable" : c.guard) + (c.guard_bypassed ? " (started anyway)" : "")));
       out.push({title: "Cable", groups: [{title: "Cable of this run", tone: "", rows: rows}]});
     }
 

@@ -1063,6 +1063,9 @@
   "1066": "[PD] Rd stays on CC%u: VBUS went off with the Rp still on and no PD, no line trial\n",
   "1067": "[PDSPEC] not saved: only a finished run is saved, this one stopped (%s)\n",
   "1068": "[EMKRA] source on CC1 under the Ra, no Rp on CC2 for %u ms: a one-CC cable (VBUS %d mV)\n",
-  "1069": "[EMKRA] source on CC2, CC1 reads %d mV under the Ra for %u ms: a one-CC cable, the source cannot see the Ra\n"
+  "1069": "[EMKRA] source on CC2, CC1 reads %d mV under the Ra for %u ms: a one-CC cable, the source cannot see the Ra\n",
+  "1070": "[CT] one-wire cable: the attach wait starts again on the plain Rd\n",
+  "1071": "[TEST] WARNING: one-wire cable on CC%u, self-powered: the identity stays, the source cannot read it\n",
+  "1072": "[TEST] SPOOF off: one-wire cable on CC%u, Ra + identity off for the run, plain Rd on the live wire\n"
  }
 }

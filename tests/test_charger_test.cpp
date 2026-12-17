@@ -1400,6 +1400,19 @@ static void test_mi_mode_above_the_cable_is_a_cable_limit_skip() {
     for (const auto& ch : f.choices) CHECK_EQ(ch.ma <= 5000, true);
     for (const auto& ch : g.choices) CHECK_EQ(ch.ma <= 5000, true);
 }
+// A one-wire cable nobody can read (pattern ra-on-the-cable-cc, the identity dropped; user 2026-12-17 Q3): the modes the chain unlocked
+// run at their offered level (6 A asked, no load). The rule for a normal cable stays (the test above).
+static void test_mi_mode_over_a_one_wire_cable_runs_at_the_offered_level() {
+    const auto before = cuktech_caps(5000), after = cuktech_caps(6000);
+    Fake f; f.in.one_wire = true; ct::Runner r(f); mi_run(f, r, before, true, 1, &after);
+    const auto m = mi_mode_rows(r);
+    CHECK_EQ(m.size(), 2u);
+    for (const auto& s : m) CHECK_EQ(s.verdict == ct::Verdict::Skip && s.reason == ct::Reason::CableLimit, false);
+    bool six = false;
+    for (const auto& ch : f.choices) six |= ch.ma == 6000;
+    CHECK_EQ(six, true);
+    CHECK_EQ((r.evidence().flags & ct::SpoofOn) != 0, false);
+}
 // Case a (Xiaomi 20K bank): PPS 5-11 V 3 A re-announced at 5 A (PDO 1 changes only flag bits). One mode, asked at 11 V 5 A.
 static void test_mi_bank_pps_3a_to_5a() {
     const auto before = caps_of({0x0201912C, 0x0002D12C, 0x0003C12C, 0x0004B12C, 0x000640C8, 0xC0DC323C, 0xC1903228});
@@ -7852,6 +7865,30 @@ static void test_pd_attach_5v_contract_then_rp_cut_before_timeout_fails_wrong_vo
     CHECK_EQ(wrong > 0, true);
     CHECK_EQ(count_reason_all(r, ct::Reason::NoReattach), 0u);
 }
+// pattern ra-on-the-cable-cc (Xiaomi 120W USB-A, 2026-12-17): a Pd attach under the Ra hears nothing; the session drops the identity
+// ~1.5 s in and the source answers the plain Rd ~1.1 s later, past the 2 s caps wait. The wait starts again at the drop, so the unit
+// runs; without the drop it still fails NoReattach. VBUS stays up throughout (an A port).
+static void test_a_one_wire_cable_restarts_the_pd_attach_wait() {
+    for (const bool one_wire : {false, true}) {
+        Fake f; ct::Runner r(f);
+        f.never_dark = true;
+        const auto list = f.caps;
+        CHECK_EQ(r.start(f.caps, with_units(ct::bit(A::Pd3Fixed), {ct::Unit::Pd}), f.in, true), ct::Reason::None);
+        bool given = false;
+        CHECK_EQ(run_until(f, r, [&] {
+            if (f.attaches_pd >= 1 && f.rd_on && !given) {
+                const uint32_t t = f.in.now - f.rd_on_at;
+                if (one_wire && t >= 1500) f.in.one_wire = true;
+                if (t >= 2600) {
+                    given = true; f.caps = list; f.caps.valid = true; f.caps.active_cc = 1; ++f.in.caps_rx;
+                    f.in.pd.state = pd::SinkState::Ready; f.in.pd.result = pd::SinkResult::Ok; f.in.pd.mv = 5000; f.in.pd.pos = 1;
+                }
+            }
+            return r.state() == ct::State::Done;
+        }, 200000), true);
+        CHECK_EQ(count_reason_all(r, ct::Reason::NoReattach) > 0, !one_wire);
+    }
+}
 // No caps at all after the attach: still NoReattach ("no PD after re-attach"), never WrongVoltage - a contract
 // that was never granted cannot hold a wrong voltage.
 static void test_pd_attach_without_any_caps_stays_no_reattach() {
@@ -11075,6 +11112,7 @@ int main() {
     test_pps_full_current_rows_fit_the_plan_of_a_legal_list(); test_pps_full_current_rows_never_overflow_the_plan();
     test_unread_cable_limit_follows_the_source_offers();
     test_mi_without_the_svid_reads_no_svid(); test_mi_cuktech_6a_modes_are_tested(); test_mi_mode_above_the_cable_is_a_cable_limit_skip();
+    test_mi_mode_over_a_one_wire_cable_runs_at_the_offered_level(); test_a_one_wire_cable_restarts_the_pd_attach_wait();
     test_mi_bank_pps_3a_to_5a(); test_mi_fh22_done_no_new_modes(); test_mi_chain_waits_then_reads_how_it_ended(); test_mi_light_run_lists_the_modes();
     test_preauth_list_after_a_hunt_reset_is_not_offers_changed(); test_a_cut_short_list_that_never_grows_is_still_offers_changed();
     test_a_cut_short_list_without_a_xiaomi_chain_is_still_offers_changed();

@@ -691,7 +691,8 @@ class LockReleaseAfterStart(unittest.TestCase):
         for i, (e, d) in enumerate(events):
             if e == "poll":
                 self.assertEqual(d, 1)
-                self.assertEqual(events[i + 1], ("R", 0))
+                after = [x for x in events[i + 1:] if x[0] != "call"]   # the summary's hold also reads the view (run guard)
+                self.assertEqual(after[0], ("R", 0))
 
 
 

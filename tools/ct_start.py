@@ -490,6 +490,10 @@ def main(argv=None):
         r = kr.cmd_charger_test(link, Namespace(test_cmd="summary", out=None))
         r.pop("_summary", None)
         r["cable_identity"] = kr.charger_cable(link)
+        try:   # the run's guard byte: a one-wire cable dropped the identity mid-run (pattern ra-on-the-cable-cc)
+            r["run_guard"] = kr.decode_charger_test_view(link.call(kr.CMD_CHARGER_TEST, bytes([3])).payload)["guard"]["run_guard"]
+        except (kr.RemoteError, kr.RemoteTimeout, kr.FrameError):
+            pass
         # the level the run ran at: the firmware's own (selection.run_level), else the one sent above
         r["level"] = (r.get("selection") or {}).get("run_level") or level
     print(charger_summary.summarize(r))

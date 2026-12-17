@@ -271,6 +271,19 @@ def test_run_header_names_the_cable_identity_of_the_dialog():
     assert "SPOOF" not in charger_summary.summarize({**run, "evidence": {}}).splitlines()[0]
 
 
+def test_run_header_says_the_identity_went_on_a_one_wire_cable():
+    # pattern ra-on-the-cable-cc (user 2026-12-17): the run dropped its picked identity; the run guard reads 5 (bit 7: started anyway)
+    run = {"run_id": 3, "state": "done", "reason": "none", "steps": [], "run_guard": 0x85,
+           "evidence": {"physical_cable": {"max_mv": 20000, "max_ma": 3000, "observed": 0}},
+           "cable_identity": {"run": "builtin", "run_name": "Xiaomi 6A"}}
+    head = charger_summary.summarize(run).splitlines()[0]
+    assert head.endswith(" · SPOOF off: one-wire cable") and "Xiaomi 6A" not in head
+    assert "cable one-wire, not readable" in head
+    assert len("SPOOF off: one-wire cable") <= 30
+    run["run_guard"] = 0x83                                                       # a cable reading, identity kept
+    assert charger_summary.summarize(run).splitlines()[0].endswith(" · SPOOF: Xiaomi 6A")
+
+
 def _fixed_pdo(ma, mv=20000):
     return (mv // 50) << 10 | ma // 10          # a fixed supply PDO: 50 mV and 10 mA units
 
@@ -305,6 +318,8 @@ def test_card_header_names_the_spoofed_cable_identity():
     assert charger_summary.summarize_card(card).splitlines()[0].endswith(" · SPOOF: clone 2B01:1234")
     card["cable"]["spoofed"] = 0                                                   # a physical e-marker only
     assert "SPOOF" not in charger_summary.summarize_card(card).splitlines()[0]
+    card["cable"]["guard"] = "one-wire"                                            # the run dropped its identity (ra-on-the-cable-cc)
+    assert charger_summary.summarize_card(card).splitlines()[0].endswith(" · SPOOF off: one-wire cable")
 
 
 def test_card_header_says_when_the_charger_powered_the_k2():
