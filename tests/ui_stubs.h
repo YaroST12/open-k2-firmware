@@ -271,6 +271,7 @@ struct StubState {
     int fc_start_fail = 0;       // k2::fc::Fail returned by fctrig::start while non-zero
     int fc_retargets = 0, fc_retarget_mv = 0, fc_retarget_fail = 0;   // fctrig::set_target calls
     int max_vbus_mv = 36000;     // power::max_vbus_mv() of the stub (INA226)
+    int max_request_mv = 36000;  // power::max_request_mv() of the stub (INA226)
     int fc_state = 0;            // k2::fc::State returned by the fctrig stub
     int fc_status_fail = 0, fc_status_ident = 0;   // the status()'s fail (k2::fc::Fail; non-zero: a started session reads Failed) and VOOC ident (0xAC)
     k2::fc::Caps fc_caps;        // fctrig::caps() of the stub: what the SCP / UFCS sessions read

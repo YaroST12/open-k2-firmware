@@ -131,6 +131,7 @@ bool init() {
 Chip chip() { return g_st.chip; }
 
 std::int32_t max_vbus_mv() { return max_vbus_mv(g_st.chip); }
+std::int32_t max_request_mv() { return max_request_mv(g_st.chip); }
 
 void poll() {
     if (g_st.chip == Chip::None) {

@@ -230,7 +230,7 @@ struct HwEnv final : fc::Env {
         const auto r = adc::read();
         return r ? r->dm_mv : -1;
     }
-    int ceiling_mv() override { return power::max_vbus_mv(); }
+    int ceiling_mv() override { return power::max_request_mv(); }
     link::Reason inline_reason() override { return guard_reason(); }
     bool silent_caps_only() override { return link::silent_caps_only_now(); }
     bool hv_locked() override { return loopguard::locked(); }   // the HID-cable loop 5 V lock: no legacy raise, a raised session aborts

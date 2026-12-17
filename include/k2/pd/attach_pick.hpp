@@ -21,11 +21,17 @@ namespace k2::pd {
 
 constexpr std::uint16_t kAttachFixedSlackMv = 1000;  // rule 3: how far above the target a fixed PDO may sit
 
+// The target clamped to the request ceiling, compared in int32: a ceiling above 65535 can never narrow, a target above
+// it can (cap_mv < target <= 65535 implies cap_mv fits). cap_mv <= 0 (no monitor) leaves the target; pick then finds nothing.
+constexpr std::uint16_t clamp_attach_target(std::uint16_t target_mv, std::int32_t cap_mv) {
+    return cap_mv > 0 && target_mv > cap_mv ? static_cast<std::uint16_t>(cap_mv) : target_mv;
+}
+
 constexpr Choice pick_attach_pdo(const SourceCaps& caps, std::uint16_t target_mv, std::uint16_t target_ma,
                                  std::int32_t cap_mv) {
     Choice none{};
     if (!caps.valid || caps.num_pdos == 0 || cap_mv <= 0) return none;
-    if (target_mv > cap_mv) target_mv = static_cast<std::uint16_t>(cap_mv);
+    target_mv = clamp_attach_target(target_mv, cap_mv);
     const unsigned n = caps.num_pdos < kMaxPdos ? caps.num_pdos : kMaxPdos;
     const auto pos = [](unsigned i) { return static_cast<std::uint8_t>(i + 1); };
 

@@ -966,11 +966,9 @@ remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma,
         return {r.status, r.err, {}};
     }
 
-    // Get the monitor ceiling
-    const std::int32_t cap_mv = power::max_vbus_mv();
-    // Clamp target to the monitor ceiling, never request above 36000 mV
-    if (target_mv > 36000) target_mv = 36000;  // hard clamp to 36 V for safety
-    if (cap_mv > 0 && target_mv > static_cast<uint16_t>(cap_mv)) target_mv = static_cast<uint16_t>(cap_mv);
+    // The request ceiling of this unit (36 V INA226, 48 V INA228/237), not the chip's absolute rating (85 V: it wraps in 16 bits).
+    const std::int32_t cap_mv = power::max_request_mv();
+    target_mv = pd::clamp_attach_target(target_mv, cap_mv);
 
     K2LOG("[RMT] pd attach target_mv=%d target_ma=%d\n", static_cast<int>(target_mv), static_cast<int>(target_ma));
 

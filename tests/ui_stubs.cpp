@@ -905,6 +905,7 @@ emrec::Record& scratch_record() { return g_stub.spoof_record; }
 namespace power {
 Chip chip() { return g_stub.power_chip; }
 std::int32_t max_vbus_mv() { return g_stub.max_vbus_mv; }
+std::int32_t max_request_mv() { return g_stub.max_request_mv; }
 std::optional<Metrics> read() {
     if (!g_stub.pm_online) return std::nullopt;
     return g_stub.pm;

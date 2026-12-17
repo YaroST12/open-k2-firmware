@@ -27,9 +27,12 @@ bool init();
 
 Chip chip();  // Chip::None until detection succeeds
 
-// Highest VBUS the detected chip can measure, in mV; 0 while no chip is present. The fast-charge
-// triggers never request or tolerate more than this.
+// Highest VBUS the detected chip survives (absolute rating, 85 V on INA228/237), in mV; 0 while no chip is present.
+// Not a request limit and not 16-bit safe: requests and the trigger ceilings use max_request_mv().
 std::int32_t max_vbus_mv();
+// Highest voltage a request may reach on the detected chip (36 V INA226, 48 V INA228/237); 0 while no chip is present.
+// The fast-charge triggers never request or tolerate more than this.
+std::int32_t max_request_mv();
 
 // Take one sample into the averages; call every ~20 ms. With no chip present, retries detection (every 100 ms for the first six
 // seconds after init(), then once a second: probe_period_ms in power_calc.hpp).

@@ -47,7 +47,7 @@ void poll() {
     // A raw level above 5 V-class signalling is only safe under the monitor's ceiling: drop it if VBUS got there.
     if (g_st.raw_dp || g_st.raw_dm) {
         const auto pm = power::read();
-        if (!pm || pm->vbus_mv > power::max_vbus_mv() || (!g_st.fc_started && pm->vbus_mv > kLabAbortMv) || loopguard::locked()) raw_to_hiz();
+        if (!pm || pm->vbus_mv > power::max_request_mv() || (!g_st.fc_started && pm->vbus_mv > kLabAbortMv) || loopguard::locked()) raw_to_hiz();
     }
     if (g_st.silent_until && static_cast<std::int32_t>(systick::millis() - g_st.silent_until) >= 0) silent_end();
     std::array<char, 32> buf;
