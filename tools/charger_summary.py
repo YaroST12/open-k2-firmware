@@ -30,6 +30,7 @@ NOTED = (ADVERTISED, NOT_ASKED)
 PORT_CUTS = "port cuts without load"   # Reason::PortCuts: the step lost VBUS to the port's own cut twice, so it is no verdict
 FOLDED = "output folds back"   # Reason::Folded: a pass on the folded side of a voltage fold; a caution, neither pass nor fail
 STEP_RESOLUTION, PROG_CHECK = "step resolution", "transition check"   # Reason::StepResolution / ProgCheck: more cautions on a pass
+ONE_WIRE_GUARD = 5   # report_card.hpp kCableGuardOneWire: the run guard after the identity was dropped on a one-wire cable
 DIPS = "output dips"   # Reason::Dips: a sweep whose output dipped at one point and climbed back; a caution on its pass
 QC_FLOOR = "floor above QC3 min"   # Reason::QcFloor: a QC3 sweep moved up to the charger's floor (its raw_pdo lo); a caution on its pass
 CAUTIONS = (FOLDED, DIPS, STEP_RESOLUTION, PROG_CHECK, QC_FLOOR)
@@ -215,8 +216,12 @@ def summarize(r):
     # (the QC3 floor row 5.0-12 V read "source offers 9.04 A", OnePlus 120W 2026-12-15)
     offered_ma = max((step_label.pdo_ma(s.get("raw_pdo", 0)) for s in steps if _pd_row(s)), default=0)
     limits = f"{_v(cable.get('max_mv', 0))} V/{cable.get('max_ma', 0) / 1000:g} A"
+    # pattern ra-on-the-cable-cc: the run dropped its identity on a one-wire cable (the view's run guard = report_card kCableGuardOneWire)
+    one_wire = ((r.get("run_guard") or 0) & 0x7F) == ONE_WIRE_GUARD
     if cable.get("observed"):
         cable_txt = limits
+    elif one_wire:
+        cable_txt = "one-wire, not readable"
     elif cable.get("max_ma", 0) > 3000 and cable.get("max_mv", 0) <= 20000 and offered_ma > 3000:
         # The firmware assumed a 5 A cable because the source offers more than 3 A; the header names the real
         # highest offer (the steps' PDOs), never the assumed limit.
@@ -225,7 +230,8 @@ def summarize(r):
         cable_txt = f"not read, default limit {limits}"
     # `cable_identity` = k2_remote.charger_cable() read after the run: the identity the START dialog's Ra mode presented.
     ident = r.get("cable_identity") or {}
-    spoof = f" · SPOOF: {ident.get('run_name') or ident['run']}" if ident.get("run") not in (None, "off") else \
+    spoof = " · SPOOF off: one-wire cable" if one_wire else \
+        f" · SPOOF: {ident.get('run_name') or ident['run']}" if ident.get("run") not in (None, "off") else \
         " · SPOOF ON" if ev.get("spoof_on") else ""
     ver = pd_version.from_evidence(ev)   # the offer's version, or the Revision answer when it is as high (see pd_version.py)
     ver_txt = pd_version.label(ver) + (f" ({pd_version.conflict_text(ver)})" if ver and ver[3] else "")
@@ -420,6 +426,8 @@ def _card_spoof(cable):
     if not cable:
         return ""
     own = " · self-powered" if cable.get("self_powered") else ""   # the charger under test powered the K2 for the whole run
+    if cable.get("guard") == "one-wire":   # the run dropped its identity on a one-wire cable (pattern ra-on-the-cable-cc)
+        return " · SPOOF off: one-wire cable" + own
     if not cable.get("spoofed"):
         return own
     if cable.get("kind") in CARD_BUILTIN_LABELS:

@@ -408,13 +408,13 @@ def test_v5_cable_guard_flags_decode_as_the_firmware_renders_them():
     rec[33] = 5
     rec.extend(b"\0" * (178 - len(rec)))
     assert "guard" not in report_card.decode(bytes(rec))["cable"]          # a card before the field: keys absent
-    for topo, word in enumerate(("unknown", "none", "cable", "direct")):
+    for topo, word in enumerate(("unknown", "none", "cable", "direct", "one-wire")):   # 5: the identity dropped (kCableGuardOneWire)
         rec[162 + 13] = 3 | ((topo + 1) << 3)                              # observed + spoofed + the reading
         c = report_card.decode(bytes(rec))["cable"]
         assert c["guard"] == word and "guard_bypassed" not in c
     rec[162 + 13] |= 0x40
     c = report_card.decode(bytes(rec))["cable"]
-    assert c["guard"] == "direct" and c["guard_bypassed"] == 1
+    assert c["guard"] == "one-wire" and c["guard_bypassed"] == 1
 
 
 def test_v5_oppo_svid_flag_decodes_as_the_firmware_renders_it():

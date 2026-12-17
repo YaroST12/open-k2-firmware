@@ -1640,7 +1640,7 @@ void Runner::request(const Input& in) {
     const bool no_qc2 = is_qc3_sweep(s) && s.pdo && qc3_sweep_top(in, s);
     const auto limit = limit_reason(s.mv, in, s.algorithm);
     // A PD row above 5 A (a 6.25 A APDO's full-current row, a Xiaomi 6 A mode) needs a cable vouched for above 5 A.
-    const bool over5 = s.group == Group::Pd && s.ma > 5000 && over5_cable_ma(in) <= 5000;
+    const bool over5 = s.group == Group::Pd && s.ma > 5000 && over5_cable_ma(in) <= 5000 && !(in.one_wire && is_mi_mode(s));
     // Light: the backstop behind the planner. Whatever a replan left in the plan, no PD Request goes out and a legacy row asks at 5 V only.
     const bool light = opts_.level == Level::Light && (s.group == Group::Pd || s.mv != 5000);
     const bool blind = is_fc_sweep(s) && !s.pdo;   // a legacy sweep's placeholder: the adapter's limits were never read, nothing to sweep
@@ -1754,7 +1754,8 @@ void Runner::mi_latch(const Input& in) {
             r.algorithm = p.type == pd::PdoType::Pps ? Algorithm::Pps : p.type == pd::PdoType::Avs ? Algorithm::SprAvs : Algorithm::Pd3Fixed;
             r.avs = p.type == pd::PdoType::Avs;
             const Reason limit = limit_reason(r.mv, in, r.algorithm);
-            const unsigned cable = r.ma > 5000 ? over5_cable_ma(in) : used_cable_ma(in);
+            // A one-wire cable nobody can read (user 2026-12-17, Q3): the unlocked mode runs at its offered level (no load).
+            const unsigned cable = in.one_wire ? r.ma : r.ma > 5000 ? over5_cable_ma(in) : used_cable_ma(in);
             if (opts_.level == Level::Light) { r.verdict = Verdict::Skip; r.reason = Reason::Advertised; }
             else if (limit != Reason::None) { r.verdict = Verdict::Skip; r.reason = limit; }
             else if (!r.ma || r.ma > cable) { r.verdict = Verdict::Skip; r.reason = Reason::CableLimit; }
@@ -3209,10 +3210,24 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     const auto reason = reason_;
     const auto index = index_;
     count_unit_time(in.now);
+    if (in.one_wire && !one_wire_) one_wire_seen(in, caps);
     poll_impl(in, caps);
     if (!busy()) count_unit_time(in.now);
     // Stored rows change only with a state/index transition; timer-only polls do not invalidate reads.
     if (state_ != state || reason_ != reason || index_ != index) ++revision_;
+}
+// The session dropped the identity on a one-wire cable (pattern ra-on-the-cable-cc): the evidence stops naming the spoof, and a Pd attach
+// still waiting for its caps under the Ra gets a fresh wait on the live wire (the source answers ~1.1 s after a steady Rd).
+[[gnu::noinline]] void Runner::one_wire_seen(const Input& in, const pd::SourceCaps& caps) {
+    one_wire_ = true;
+    evidence_.flags = static_cast<uint8_t>(evidence_.flags & ~SpoofOn);
+    evidence_.cable_mv = used_cable_mv(in); evidence_.cable_ma = used_cable_ma(in);
+    // A cable check read under the Ra: the list the plain Rd brings would be recorded as that identity's, so the read ends here.
+    if (cc_active_ && attaching()) { cable_record(in, caps, CableSkip::OneWire); return; }
+    if (attaching() && mode_ == Mode::Pd && att_ == Att::Caps) {
+        att_ms_ = in.now; wait_ = pd::VbusWait(); wait_.begin(in.now);
+        K2LOG("[CT] one-wire cable: the attach wait starts again on the plain Rd\n");
+    }
 }
 [[gnu::noinline]] void Runner::reset_run_state() {
     handover_ = {}; unit_ = Unit::Count; mode_ = Mode::Pd;
@@ -3224,7 +3239,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     cut_wait_ = cut_dark_ = false; cut_start_ms_ = cut_back_ms_ = 0; cut_retry_idx_ = SIZE_MAX; cut_tries_ = 0; cut_last_mv_ = -1; n_cut_onsets_ = 0; race_reset();
     selfpwr_ = suspended_ = adopt_ = false;
     ceiling_pending_ = ceil_stopping_ = ceil_recover_ = ceil_cycled_ = false;
-    rp_restart_ = contract_wrong_ = false; attach_max_mv_ = 0;
+    rp_restart_ = contract_wrong_ = one_wire_ = false; attach_max_mv_ = 0;
     list_tracking_ = flight_restart_ = wd_wait_ = false;
     sw_mark_ = 0; sw_armed_ = false;
     cc_next_ = 0; cc_active_ = false;

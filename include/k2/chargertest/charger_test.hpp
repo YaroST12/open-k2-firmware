@@ -515,6 +515,9 @@ struct Input {
     uint32_t caps_rx = 0;
     // At START: VBUS is up and no Rp is on the line, a port with no CC (USB-A). It never goes dark on a detach, so START does not wait for it.
     bool no_cc = false;
+    // pattern ra-on-the-cable-cc (user 2026-12-17): the run's identity was dropped on a one-wire cable. The spoof's limits never count
+    // (spoof_on is false); a mode the Xiaomi chain unlocked runs at its offered level, since nobody can read such a cable (Q3).
+    bool one_wire = false;
     bool loop_lock = false;   // k2::loopguard::locked(): the HID-cable loop 5 V lock (Reason::Loop)
     // The K2 runs on the source's own VBUS through a pinned Rd (fusb302::self_powered()). start() and resume() latch it for the
     // run: a unit boundary must not drop VBUS (the K2 would die), and a VBUS loss suspends the run instead of ending it.
@@ -611,8 +614,9 @@ inline constexpr bool kCableCheck = K2_CT_CABLE != 0;
 enum class CableId : uint8_t { None, Cable3A, Cable5AEpr };
 inline constexpr unsigned kCableIds = 3;
 // How a read ended: Ran, or why it did not (the K2 could not present that identity, or the attach brought no list).
-enum class CableSkip : uint8_t { NotRun, Ran, EMarker, RaRefused, Inline, SelfPowered, NoSpoof, NoCaps, Resumed };
-inline constexpr uint8_t kCableSkipMax = uint8_t(CableSkip::Resumed);
+// OneWire: the run found a one-wire cable under its Ra (pattern ra-on-the-cable-cc): an identity's Ra would land on its only wire.
+enum class CableSkip : uint8_t { NotRun, Ran, EMarker, RaRefused, Inline, SelfPowered, NoSpoof, NoCaps, Resumed, OneWire };
+inline constexpr uint8_t kCableSkipMax = uint8_t(CableSkip::OneWire);
 struct CableRead {
     CableSkip st = CableSkip::NotRun;
     bool epr = false;        // PDO 1 of that list carries the EPR Capable bit
@@ -1204,6 +1208,7 @@ private:
     [[gnu::noinline]] void epr_refused(const pd::SourceCaps& caps, const Input& in);
     [[gnu::noinline]] bool finish_class_b(const Input& in, const Step& s, uint8_t detail);
     [[gnu::noinline]] void reset_run_state();
+    [[gnu::noinline]] void one_wire_seen(const Input&, const pd::SourceCaps&);
     [[gnu::noinline]] bool revive_withdrawn_row(Step& s, const pd::SourceCaps& caps);
     [[gnu::noinline]] void note_replan(unsigned follow, unsigned withdrawn, unsigned back);
     [[gnu::noinline]] void poll_releasing(Input& in, const pd::SourceCaps& caps, uint32_t gap, bool offers_changed, bool legacy_pending, bool pd_active, bool tail_wait);
@@ -1414,6 +1419,7 @@ private:
     pd::CapsAsk ask_{};
     bool attach_ask(const Input&, const pd::SourceCaps&);   // true = the ask is over (or there was none)
     bool rp_restart_ K2_BSS_INIT(false);   // the attach wait was restarted once after a source-side Rp drop (pattern slow-rp-wake)
+    bool one_wire_ K2_BSS_INIT(false);     // Input::one_wire seen this run (its first poll restarts a Pd attach's caps wait)
     bool contract_wrong_ K2_BSS_INIT(false);   // latched in poll_attach: PS_RDY at PDO 1 was seen during this attach wait with VBUS outside vSafe5V
                                     // (pattern shared-bus-split). The source may tear the port down before the timeout, so the
                                     // fail sites cannot re-ask the sink state - they read this latch.

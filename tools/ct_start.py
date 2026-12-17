@@ -121,7 +121,10 @@ def preflight(link, sleep=time.sleep):
         if st["vbus_mv"] < MIN_VBUS_MV:
             return f"VBUS dropped to {st['vbus_mv'] / 1000:.2f} V after the PD rescan"
         if not st["pd_valid"]:
-            print("note: no PD source capabilities after a rescan: legacy-only run", file=sys.stderr)
+            # The passive K2 presents no Rd and the rescan cycles CC without one: a source that waits for a sink's Rd stays
+            # silent here and offers to the run's own Rd (Xiaomi 120W USB-A, 2026-12-17: 6 PDOs in the PD unit).
+            print("note: no PD offer heard while the K2 is passive (no Rd); the run's PD units attach with Rd and ask",
+                  file=sys.stderr)
     return None
 
 
@@ -517,6 +520,10 @@ def _main(argv, held):
         r = kr.cmd_charger_test(link, Namespace(test_cmd="summary", out=None))
         r.pop("_summary", None)
         r["cable_identity"] = kr.charger_cable(link)
+        try:   # the run's guard byte: a one-wire cable dropped the identity mid-run (pattern ra-on-the-cable-cc)
+            r["run_guard"] = kr.decode_charger_test_view(link.call(kr.CMD_CHARGER_TEST, bytes([3])).payload)["guard"]["run_guard"]
+        except (kr.RemoteError, kr.RemoteTimeout, kr.FrameError):
+            pass
         # the level the run ran at: the firmware's own (selection.run_level), else the one sent above
         r["level"] = (r.get("selection") or {}).get("run_level") or level
     print(charger_summary.summarize(r))

@@ -318,7 +318,7 @@ var CtGrid = (function () {
   var SW_WHY = ["", "", "", "", "no legacy", "no PD src", "self pwr", "PD held", "rebooted"];
   var SW_UNIT = ["", "PD", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO"];
   var CABLE_ID = ["no e-marker", "3A cable", "5A EPR cable"], CABLE_TAG = ["none", "3A", "EPR"];
-  var CABLE_SKIP = ["not run", "", "e-marker answered", "Ra refused", "inline", "self-powered", "no spoof", "no list", "rebooted"];
+  var CABLE_SKIP = ["not run", "", "e-marker answered", "Ra refused", "inline", "self-powered", "no spoof", "no list", "rebooted", "one-wire cable"];
   function cableFlagged(c, i, pdpW) {   // charger_test cable_cell_flagged
     if (c.st !== 1) return false;
     if (i === 2) return pdpW > 60 && c.top_ma <= 3000;

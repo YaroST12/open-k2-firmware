@@ -157,6 +157,9 @@ inline constexpr uint8_t kCableObserved = 1, kCableSpoofed = 2, kCableSelfPowere
 // The Ra guard's reading when the run's identity was started (bits 3..5 hold raguard::Topology + 1, 0 = not judged, as
 // every card before this field) and bit 6: the user started anyway against a refusing reading (the "Cable connected" warning).
 inline constexpr uint8_t kCableGuardShift = 3, kCableGuardMask = 7 << kCableGuardShift, kCableGuardBypassed = 0x40;
+// Guard value 5 (past raguard::Topology + 1): the run found a one-wire cable under its Ra and dropped the identity (pattern
+// ra-on-the-cable-cc, user 2026-12-17); the cable's limits are then nobody's read ("one-wire, not readable").
+inline constexpr uint8_t kCableGuardOneWire = 5;
 // Bit 7: the run went through the planned re-attach (the K2 blinked off once so the charger reads the cable at a real
 // attach). Its reboot is not counted in Card::resumed.
 inline constexpr uint8_t kCableReattach = 0x80;

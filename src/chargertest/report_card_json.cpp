@@ -112,6 +112,7 @@ std::size_t render_json(const Card& c, std::span<char> out) {
         // The Ra guard's reading when the identity was started (cards before this field: absent), and "started anyway".
         if (const unsigned g = (cb.flags & kCableGuardMask) >> kCableGuardShift; g && g <= 4)
             K2_TPUT(t, ",\"guard\":\"%s\"", raguard::name(raguard::Topology(g - 1)));
+        else if (g == kCableGuardOneWire) t.put_raw(K2_PSV(",\"guard\":\"one-wire\""));   // the identity dropped: ra-on-the-cable-cc
         if (cb.flags & kCableGuardBypassed) t.put_raw(K2_PSV(",\"guard_bypassed\":1"));
         if (cb.flags & kCableReattach) t.put_raw(K2_PSV(",\"reattach\":1"));   // only then: every other card renders as before
         t.put("}");

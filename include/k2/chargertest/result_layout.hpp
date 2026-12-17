@@ -180,6 +180,8 @@ struct OemNotes {
     // every level. One ident proves the family, not the variant. nullptr = none heard.
     const char* vooc_ident = nullptr;
     unsigned rebalanced = 0;   // how often the source re-announced its list mid-run (budget-reannounce-mid-run): a passive "SOURCE rebalanced Nx" row
+    // The run dropped its cable identity on a one-wire cable (pattern ra-on-the-cable-cc): a "SPOOF off: one-wire cable" caution row.
+    bool one_wire = false;
     // Pd attaches whose cable-gated list ask (Get_Source_Cap) went unanswered or was refused: a "SOURCE list ask failed Nx" caution row
     // (the run went on with the list it had). Live only: the card does not carry it.
     unsigned caps_ask_miss = 0;

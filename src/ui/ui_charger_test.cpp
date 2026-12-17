@@ -315,7 +315,8 @@ charger_test::Input ChargerTestSession::input(uint32_t now) const {
     const auto physical = physical_cable();
     in.cable_mv = physical.max_mv; in.cable_ma = physical.max_ma; in.cable_observed = physical.observed;
     in.reported = fusb302::source_revision(); in.pd_traffic = fusb302::pd_traffic(); in.pd_seen_attach = fusb302::pd_seen_attach();
-    in.spoof_on = emk_spoof::active();
+    in.one_wire = one_wire();
+    in.spoof_on = emk_spoof::active() && !in.one_wire;   // a one-wire cable: no source reads an identity over it (ra-on-the-cable-cc)
     in.oppo_auth = oppo_challenges();
     if (in.spoof_on && run_cable_.kind != ctcable::Kind::Off) { in.spoof_mv = run_facts_.max_mv; in.spoof_ma = run_facts_.max_ma; }   // the identity this run armed
     in.self_powered = self_supplied();
@@ -441,7 +442,7 @@ bool ChargerTestSession::probe_identity(bool on) {
           "vdos=%u id_header=%08X product=%08X\n", unsigned(out), unsigned(st.id_n), unsigned(st.id_vdo[0]), unsigned(st.id_vdo[2]));
     const auto r = pd::probe_result(st, fusb302::vdm(), fusb302::ext(), fusb302::caps());
     // After a 5 A identity was read the offer should have grown to the claim: when it did not, the run's evidence says so.
-    if (run_cable_.kind != ctcable::Kind::Off && run_facts_.max_ma >= 5000 && source_claim_w() != 0) {
+    if (run_cable_.kind != ctcable::Kind::Off && !one_wire() && run_facts_.max_ma >= 5000 && source_claim_w() != 0) {
         const uint32_t best = rdintent::best_power_w(fusb302::caps());
         if (best != 0 && source_claim_w() >= best + rdintent::kClaimMarginW)
             K2LOG("[CT] offer still below the claim after the cable read: %u W of %u W\n", unsigned(best), unsigned(source_claim_w()));
@@ -993,7 +994,7 @@ void ChargerTestSession::capture_identity() {
     // V5: the cable the run went through — the physically read e-marker, else the physical limits, and the
     // spoofed library identity when one was armed (its limits are what the run actually used).
     report_card::Cable cable;
-    if (run_cable_.kind != ctcable::Kind::Off) {   // the dialog's identity answered the charger: its limits are what the run used
+    if (run_cable_.kind != ctcable::Kind::Off && !one_wire()) {   // the dialog's identity answered the charger: its limits are what the run used
         cable.seq = run_cable_.seq; cable.vid = run_facts_.vid; cable.pid = run_facts_.pid;
         cable.max_mv = run_facts_.max_mv; cable.max_ma = run_facts_.max_ma;
         cable.kind = run_cable_.kind == ctcable::Kind::Builtin ? uint8_t(run_cable_.seq) : uint8_t(0);   // the built-in's id
@@ -1010,7 +1011,7 @@ void ChargerTestSession::capture_identity() {
             cable.max_mv = pc.max_mv; cable.max_ma = pc.max_ma;
             if (pc.observed) cable.flags |= report_card::kCableObserved;
         }
-        if (emk_spoof::active()) cable.flags |= report_card::kCableSpoofed;
+        if (emk_spoof::active() && !one_wire()) cable.flags |= report_card::kCableSpoofed;
     }
     if (self_run_) cable.flags |= report_card::kCableSelfPowered;
     if (run_guard_ & 0x7F) {   // the Ra guard read the plug when the identity was started; bit 7 = started anyway
@@ -1055,7 +1056,7 @@ void ChargerTestSession::capture_identity() {
     if (first) {
         std::copy(ident_.begin(), ident_.end(), tail.last<report_card::kSideIdent>().begin());
         if (ident_[1] == uint8_t(pd::IdOut::NotAsked)) K2LOG("[CARD] charger identity: not asked this run (saved as such)\n");
-        const bool spoof = run_cable_.kind != ctcable::Kind::Off;
+        const bool spoof = run_cable_.kind != ctcable::Kind::Off && !one_wire();
         const auto pc = physical_cable();   // the e-marker limits the run kept when the last session dropped the reading
         provenance::capture(spoof, run_cable_.kind == ctcable::Kind::Builtin ? uint8_t(run_cable_.seq + 1u) : uint8_t(0),
                             run_cable_.kind == ctcable::Kind::Saved ? run_cable_.seq : uint16_t(0), prov, pc.observed ? pc.max_mv : uint16_t(0),
@@ -1307,6 +1308,7 @@ void ChargerTestSession::poll(uint32_t now) {
             else K2LOG("[WAKE] t=%d ms key=%d CC1 %d mV CC2 %d mV VBUS %d mV\n", ms, plus_watch_.down() ? 1 : 0, cc1, cc2, vbus);
         }
     }
+    if (stage_ == Stage::Waiting || runner_.busy()) one_wire_step(now);   // before the wait and the Runner read the lines this tick
     if (vid_read_ == 1) { if (!vid_wait()) launch(); }   // the VID read before the run: the start goes on once it is in
     else if (stage_ == Stage::Waiting) wait_step(now);
     // The confirm window ran out without the second START press: nothing was touched (no Rd, no identity), so only the window goes.
@@ -1494,6 +1496,7 @@ void ChargerTestSession::drop_identity() {
 // Re-arming fails only when a tool or the 5 V handover is busy (footer message): the Pd unit then runs without the identity.
 void ChargerTestSession::identity(bool on) {
     if (cc_armed_) { cc_armed_ = false; drop_identity(); }   // the cable check's last read: its identity goes before the run's own
+    if (one_wire()) { if (dialog_ra_ || dialog_spoof_ || oppo_forced_) drop_identity(); return; }   // gone for the run (one_wire_step)
     if (run_cable_.kind == ctcable::Kind::Off && !oppo_forced_) return;
     if (!on) { drop_identity(); runev::emit(runev::Code::Identity, ctx_.now, 0); return; }
     if (!oppo_forced_ && dialog_spoof_ && dialog_ra_ && emk_spoof::active()) return;   // still armed (the START's, or a Pd unit after a Pd unit)
@@ -1506,8 +1509,9 @@ void ChargerTestSession::identity(bool on) {
 // cable step picked (docs/features/CHARGER_TEST_FLOW.md). Called by the runner while detached, like identity(). run_cable_, run_facts_
 // and the card header's name stay the run's own: the next identity(true) / identity(false) puts the run's choice back.
 // The charger's SOP' AUTH challenge stays unanswered (no keys); the spoof counts the ones it sees.
-bool ChargerTestSession::oppo_available() const { return !ctx_.inline_mode; }
+bool ChargerTestSession::oppo_available() const { return !ctx_.inline_mode && !one_wire(); }
 bool ChargerTestSession::identity_oppo() {
+    if (one_wire()) return false;
     if (oppo_forced_ && dialog_spoof_ && dialog_ra_ && emk_spoof::active()) return true;   // OPPO unit after an OPPO unit
     // The Tools spoof the run presents as its own pick: armed and the run's choice, but not armed by the run (an earlier drop_identity()
     // cleared the flags and left it armed).
@@ -1533,6 +1537,7 @@ bool ChargerTestSession::identity_oppo() {
 // a self-powered K2 keeps its pinned Ra (only the spoof changes). The run's own identity comes back with identity(true).
 ct::CableSkip ChargerTestSession::cable_identity(ct::CableId k) {
     if (ctx_.inline_mode) return ct::CableSkip::Inline;
+    if (one_wire() && k != ct::CableId::None) return ct::CableSkip::OneWire;   // its Ra would land on the cable's only wire again
     drop_identity();
     cc_armed_ = false;
     const bool pinned = self_supplied();
@@ -1557,6 +1562,25 @@ ct::CableSkip ChargerTestSession::cable_identity(ct::CableId k) {
     runev::emit(runev::Code::Identity, ctx_.now, 1);
     return ct::CableSkip::Ran;
 }
+// pattern ra-on-the-cable-cc (user 2026-12-17, Q1/Q2): the run's Ra landed on a cable's one CC wire (CC1: the source sees an Ra and no
+// Rd and never offers) or sits on a dead CC1 the source never sees (CC2). The identity goes for the rest of the run: the Ra, the forced
+// line and the spoof off, the run's Rd stays, so the scan finds the live wire with no gap; no later unit re-arms it (identity,
+// identity_oppo, cable_identity). The card says so (guard kCableGuardOneWire). A pinned self-powered K2 keeps its lines: a warning only.
+void ChargerTestSession::one_wire_step(uint32_t now) {
+    if (one_wire() || !dialog_ra_) return;
+    const uint8_t line = fusb302::ra_one_wire();
+    if (line == 0) return;
+    if (fusb302::self_powered()) {
+        if (!one_wire_warned_) K2LOG("[TEST] WARNING: one-wire cable on CC%u, self-powered: the identity stays, the source cannot read it\n", unsigned(line));
+        one_wire_warned_ = true;
+        return;
+    }
+    run_guard_ = static_cast<uint8_t>((run_guard_ & 0x80) | report_card::kCableGuardOneWire);
+    K2LOG("[TEST] SPOOF off: one-wire cable on CC%u, Ra + identity off for the run, plain Rd on the live wire\n", unsigned(line));
+    drop_identity();
+    if (stage_ == Stage::Waiting && !wait_.paused()) wait_.restart(now);   // a fresh caps window on the live wire
+}
+bool ChargerTestSession::one_wire() const { return (run_guard_ & 0x7F) == report_card::kCableGuardOneWire; }
 uint16_t ChargerTestSession::oppo_challenges() const {
     const unsigned open = oppo_forced_ ? emk_spoof::oppo_auth() - oppo_base_ : 0u;
     return static_cast<uint16_t>(std::min<unsigned>(0xFFFFu, unsigned(oppo_seen_) + open));
@@ -1732,6 +1756,7 @@ void ChargerTestSession::confirmed_start() {
     const bool bypass = guard_bypass_;   // "Start anyway" on the Cable-connected warning: the identity runs, the reading is recorded
     guard_bypass_ = false;
     run_guard_ = 0;
+    one_wire_warned_ = false;
     if (choice.kind != ctcable::Kind::Off) {
         topology_ = guard_topology(ctx_.now);
         const bool refused = !raguard::spoof_allowed(topology_);
@@ -1980,6 +2005,7 @@ void ChargerTestPage::build_grid(bool running_grid, bool note_cuts) {
     oem.headers = false;   // the grid is units only: no separator rows between the sections
     oem.rebalanced = s_.runner_.evidence().rebalanced;
     oem.caps_ask_miss = s_.runner_.evidence().caps_ask_miss;
+    oem.one_wire = s_.one_wire();
     oem.deep = &s_.runner_.evidence().deep;   // the Deep-only checks' rows (user 2026-12-15)
     oem.pdp_w = s_.card_id_.pdp_w;
     char svooc_note[svooc_ceiling::kRowChars] = {};

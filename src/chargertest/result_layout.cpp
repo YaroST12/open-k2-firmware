@@ -865,8 +865,12 @@ uint8_t display_rank(A a) {
 // The run's facts after every unit row (user, 2026-12-10): the source re-split its budget mid-run (a caution), and the SuperVOOC
 // ceiling stage's result (the stage's only output). Identity facts stay in the record and the shell.
 [[gnu::noinline]] void emit_facts(Sink& b, const OemNotes& oem, void (*header)(Sink&, const OemNotes&, Section)) {
-    if (!(oem.svooc_cap || oem.rebalanced || oem.caps_ask_miss)) return;
+    if (!(oem.svooc_cap || oem.rebalanced || oem.caps_ask_miss || oem.one_wire)) return;
     header(b, oem, Section::OemPd);
+    if (oem.one_wire) {   // user 2026-12-17: the header says why the run went without the picked identity
+        b.begin(CompactKind::Fact, K2_P("SPOOF"), Tone::Caution, A::Count);
+        b.phrase(K2_PSV("off: one-wire cable"), Tone::Caution, false);
+    }
     // "SOURCE <word> [<lead>]Nx", a caution (N up to 255): two grid cells, the count joined to the second ("failed 2x").
     auto times = [&b](const char* word, const char* lead, unsigned v) {
         b.begin(CompactKind::Fact, K2_P("SOURCE"), Tone::Caution, A::Count);

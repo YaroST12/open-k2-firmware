@@ -1631,6 +1631,12 @@ static void test_oem_notes_get_their_own_section_after_the_units() {
     CHECK_STR(l.rows[oem + 2].label, "SV cap");
     CHECK_STR(chips(l, oem + 2).c_str(), "6.3A");
     CHECK_EQ(find(l, "Xiaomi") == nullptr, true);   // no Mi Turbo fact any more
+    // pattern ra-on-the-cable-cc (user 2026-12-17): the run dropped its identity on a one-wire cable, first of the facts
+    n = {}; n.one_wire = true;
+    rl::Layout w; rl::build(w, baseus(), n);
+    const size_t at = row_of(w, "SPOOF");
+    CHECK_EQ(w.rows[at - 1].header, true);
+    CHECK_STR(chips(w, at).c_str(), "off: one-wire cable");
 }
 // The Deep-only checks (user 2026-12-15): Cable, D+/D-, Switch rows after the facts and before the folded rows, words only, no steps.
 static void test_deep_check_rows() {
@@ -2468,7 +2474,7 @@ static void test_levels_footer_names_the_top_claim() {
 static int fact_owns(const std::string& label, const std::string&, const ct::Step& s) {
     if (s.hunt) return 0;
     if (label == "SV cap") return s.algorithm == A::Vooc || s.algorithm == A::SuperVooc || s.algorithm == A::SuperVooc65;
-    if (label == "SOURCE") return ct::group(s.algorithm) == ct::Group::Pd;
+    if (label == "SOURCE" || label == "SPOOF") return ct::group(s.algorithm) == ct::Group::Pd;   // SPOOF: the cable the PD rows went through
     return -1;
 }
 static std::vector<ct::Step> fact_steps(bool hunt) {
@@ -2482,7 +2488,7 @@ static std::vector<ct::Step> fact_steps(bool hunt) {
 static rl::OemNotes every_fact() {
     rl::OemNotes n;
     n.headers = false;
-    n.rebalanced = 2; n.svooc_cap = "6.3A";
+    n.rebalanced = 2; n.svooc_cap = "6.3A"; n.one_wire = true;
     return n;
 }
 static void test_each_fact_row_lists_only_its_protocols_steps() {
@@ -2497,7 +2503,7 @@ static void test_each_fact_row_lists_only_its_protocols_steps() {
             rl::RowTokens rt; rl::row_tokens(g, r, s, {}, rt);
             const std::string label = label_of(g, r), word = rt.count ? std::string(rt.toks[0].text) : "";
             seen.push_back(label + " " + word);
-            CHECK_EQ(int(rt.label_tone), int(label == "SOURCE" ? rl::Tone::Caution : rl::Tone::Dim));
+            CHECK_EQ(int(rt.label_tone), int(label == "SOURCE" || label == "SPOOF" ? rl::Tone::Caution : rl::Tone::Dim));
             for (const auto& x : s) {
                 const int want = fact_owns(label, word, x);
                 if (want < 0) std::fprintf(stderr, "[fact] unknown row %s\n", label.c_str());
@@ -2505,7 +2511,7 @@ static void test_each_fact_row_lists_only_its_protocols_steps() {
                 CHECK_EQ(rl::row_has(g.rows[r], x), want == 1);
             }
         }
-        CHECK_EQ(seen.size(), 2u);   // SOURCE, SV cap
+        CHECK_EQ(seen.size(), 3u);   // SPOOF, SOURCE, SV cap
         // The Layout rows of the same notes own the same steps.
         rl::Layout l; rl::build(l, s, n);
         size_t facts = 0;

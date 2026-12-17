@@ -123,6 +123,7 @@ void rebase_far_sink();
 void apply_cc_choice(const pd::CcChoice& c, bool pinned, std::uint8_t rd_both, bool seek_move = false);
 void detect_cc_orientation();
 void cc_window_recheck();
+void ra_wire_poll();   // ra-on-the-cable-cc, the CC2 orientation (cold; sink_cc() calls it only with the Ra mode on)
 void log_pdo(int n, const pd::Pdo& p);
 void log_epr_info(pd::EprInfo s);
 void log_ext(unsigned type);
@@ -288,6 +289,7 @@ struct State {
     bool ra = false;
     emkra::Refuse ra_refused = emkra::Refuse::None;
     bool ra_run = false;
+    std::uint8_t wire = 0;   // ra-on-the-cable-cc: the one-wire cable's CC line found under this arming (fusb302::ra_one_wire)
     std::uint8_t msg_id{};
     bool getcap_force = false;
     bool getcap_armed = false;
@@ -355,6 +357,7 @@ struct State {
     unsigned boot_note_n = 0, boot_note_lost = 0;
     unsigned readback_n = 0;
     std::uint32_t cc_open_until = 0;
+    emkra::UnderRa under_ra{};
     std::uint32_t requests_base = 0;
     std::uint32_t req_seen = 0;       // contract.requests at the last Request handled
     std::uint32_t req_last_ms = 0;    // when that Request was decoded (0 = none this attach)

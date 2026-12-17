@@ -53,8 +53,15 @@ class Preflight(unittest.TestCase):
         r = self.run_pf([{"vbus_mv": 5120, "pd_valid": False}, cut, cut, {"vbus_mv": 5120, "pd_valid": False}])
         self.assertIsNone(r)
 
-    def test_legacy_only_proceeds(self):
-        self.assertIsNone(self.run_pf([{"vbus_mv": 5000, "pd_valid": False}, {"vbus_mv": 5000, "pd_valid": False}]))
+    def test_no_caps_while_passive_proceeds_and_never_says_legacy_only(self):
+        # Xiaomi 120W USB-A, 2026-12-17: a passive K2 presents no Rd and the rescan cycles CC without one, so a source that waits for
+        # an Rd never offers here. The run's PD units then got all 6 PDOs: the note must not call the run legacy-only.
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            r = self.run_pf([{"vbus_mv": 5000, "pd_valid": False}, {"vbus_mv": 5000, "pd_valid": False}])
+        self.assertIsNone(r)
+        self.assertNotIn("legacy-only", err.getvalue())
+        self.assertIn("PD units", err.getvalue())
 
 
 class VbusWait(unittest.TestCase):
@@ -704,7 +711,8 @@ class LockReleaseAfterStart(unittest.TestCase):
         for i, (e, d) in enumerate(events):
             if e == "poll":
                 self.assertEqual(d, 1)
-                self.assertEqual(events[i + 1], ("R", 0))
+                after = [x for x in events[i + 1:] if x[0] != "call"]   # the summary's hold also reads the view (run guard)
+                self.assertEqual(after[0], ("R", 0))
 
 
 
