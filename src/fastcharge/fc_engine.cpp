@@ -954,7 +954,7 @@ Fail Engine::join_qc3(Proto p, int target_mv) {
     qc3_sent_ms_ = change_ms_ = band_ms_ = now;
     qc3_seen_mv_ = qc3_base_mv_ = qc3_still_mv_ = entry_mv_ = vbus;
     qc3_learned_ = qc3_down_seen_ = false;
-    qc3_nomove_ = qc3_dead_ = qc3_floor_mv_ = qc3_step_prev_ = 0;
+    qc3_nomove_ = qc3_dead_ = qc3_floor_mv_ = qc3_step_prev_ = qc3_down_mv_ = 0;
     qc3_settle_.reset();
     qc3_step_mv_ = qc::step_mv(p == Proto::Qc3 ? qc::Mode::Qc3 : qc::Mode::Qc3Plus);
     target_mv_ = applied_mv_ = target_mv;
@@ -1349,10 +1349,20 @@ void Engine::poll() {
     qc3_sent_ms_ = env_.now_ms();
     qc3_still_mv_ = vbus;
     qc3_settle_.reset();
-    qc3_pending_mv_ += signed_sent * qc3_step_mv_;
+    qc3_pending_mv_ += signed_sent * (signed_sent < 0 && qc3_down_mv_ ? qc3_down_mv_ : qc3_step_mv_);
     qc3_cmd_n_ += signed_sent;
     due_ms_ = env_.now_ms() + kQc3GapMs;
     state_ = State::Negotiating;
+}
+
+// QC3+ down: planned on the down step once one is learnt; until then one batch at a time, sized as if every pulse were a QC3
+// step (213 mV), so it ends at most one such step under the band (Huawei 100W USB-A: 147 pulses at the up-learnt 21 mV sank
+// 9 V onto its 4.0 V floor, the setpoint far below it, and 5 V was missed).
+int Engine::qc3plus_down(int vbus, int total) {
+    if (qc3_down_mv_) return std::min(0, qc::plan_pulses(qc::Mode::Qc3Plus, vbus + qc3_pending_mv_, target_mv_, qc3_down_mv_));
+    if (qc3_cmd_n_ != 0) return 0;
+    const int worst = qc::step_mv(qc::Mode::Qc3) * 21 / 20;
+    return -std::min(-total, std::max(1, (vbus - target_mv_ + qc::kBandBelowMv) / worst));
 }
 
 // QC3: the charger stopped above the target under down pulses. The step learnt on the way into the floor is compressed (Huawei
@@ -1373,7 +1383,7 @@ void Engine::qc3_name_floor(int vbus) {
             qc3_seen_mv_ = qc3_base_mv_ = qc3_still_mv_ = env_.vbus_mv();
             qc3_cmd_n_ = 0;
             qc3_learned_ = qc3_down_seen_ = false;
-            qc3_nomove_ = qc3_dead_ = qc3_floor_mv_ = qc3_step_prev_ = 0;
+            qc3_nomove_ = qc3_dead_ = qc3_floor_mv_ = qc3_step_prev_ = qc3_down_mv_ = 0;
             qc3_settle_.reset();
             qc3_step_mv_ = qc::step_mv(proto_ == Proto::Qc3 ? qc::Mode::Qc3 : qc::Mode::Qc3Plus);
             go(Phase::Qc3Loop, kQc3BaselineMs);
@@ -1412,7 +1422,10 @@ void Engine::qc3_name_floor(int vbus) {
                     return true;
                 }
                 const int min_learn = m == qc::Mode::Qc3 ? kQc3BatchPulses : kQc3CoarseMinPulses;
-                if (n >= min_learn && qc3_settle_.stable()) {
+                if (m == qc::Mode::Qc3Plus && qc3_cmd_n_ < 0) {
+                    // QC3+ down keeps a step of its own: the Huawei 100W moves ~213 mV per down pulse but ~213 mV per burst up.
+                    if (qc3_settle_.stable()) qc3_down_mv_ = std::clamp(adv / n, nom, qc::step_mv(qc::Mode::Qc3) * 6 / 5);
+                } else if (n >= min_learn && qc3_settle_.stable()) {
                     qc3_step_prev_ = qc3_step_mv_;
                     // QC3+ never learns below its nominal 20 mV: chargers that step ~200 mV per burst of pulses (Huawei 100W, Xiaomi 20K)
                     // read as 5-13 mV after a long batch, and a smaller step asks for more pulses than the target needs (overshoot).
@@ -1449,6 +1462,7 @@ void Engine::qc3_name_floor(int vbus) {
         else total = total < 0 ? -std::min(mag_total, kQc3ProbePulses) : std::min(mag_total, kQc3ProbePulses);
     }
     if (total != 0 && qc3_cmd_n_ != 0 && (mag_total <= cap || (total < 0) != (qc3_cmd_n_ < 0))) total = 0;
+    if (total < 0 && m == qc::Mode::Qc3Plus) total = qc3plus_down(vbus, total);
     if (total != 0) {
         qc3_send_pulses(m, total, cap, vbus);
         return true;

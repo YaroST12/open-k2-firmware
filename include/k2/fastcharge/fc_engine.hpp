@@ -396,12 +396,14 @@ private:
     void qc3_send_pulses(qc::Mode m, int total, int cap, int vbus);
     bool qc3_poll(std::uint32_t now, int vbus, bool& rests_at_5v);
     void qc3_name_floor(int vbus);
+    int qc3plus_down(int vbus, int total);
     bool below_floor() const { return qc3_floor_mv_ && target_mv_ < qc3_floor_mv_ - qc::kBandBelowMv; }   // held at the QC3 floor
     void vooc_wake();
     std::array<std::uint8_t, 4> keep_raw_ K2_BSS_ZERO;
     int target_mv_ K2_BSS_INIT(0), applied_mv_ = 5000, prev_mv_ = 5000, entry_mv_ K2_BSS_INIT(0), reached_mv_ K2_BSS_INIT(0), dm0_mv_ K2_BSS_INIT(0), qc3_pending_mv_ K2_BSS_INIT(0), qc3_seen_mv_ K2_BSS_INIT(0), qc3_step_mv_ K2_BSS_INIT(0), qc3_base_mv_ K2_BSS_INIT(0), qc3_cmd_n_ K2_BSS_INIT(0);
     bool qc3_learned_ K2_BSS_INIT(false);
     bool qc3_down_seen_ K2_BSS_INIT(false);                 // a down batch of this session moved VBUS (the charger answers down pulses)
+    int qc3_down_mv_ K2_BSS_INIT(0);                        // QC3+: the step learnt from down batches (0 = none yet)
     int qc3_floor_mv_ K2_BSS_INIT(0), qc3_step_prev_ K2_BSS_INIT(0);   // the floor found (0 = none); the step before the last learn
     qc::Settle qc3_settle_;                      // is VBUS stable since the last batch?
     int qc3_nomove_ K2_BSS_INIT(0);                         // pulses commanded in a row without VBUS moving (QC3+ "no response")

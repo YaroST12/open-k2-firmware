@@ -698,6 +698,40 @@ static int burst_phase_bad(int base, bool join, int seeds) {
     }
     return bad;
 }
+// Huawei 100W USB-A (2026-12-17): QC3+ up moves ~213 mV per burst, down ~213 mV per pulse (11 down pulses took 5.16 V to its
+// 4.0 V floor), so a down batch sized by the up-learnt 21 mV step (147 pulses for 9 -> 5 V) lands on the floor, the setpoint
+// far below it, and 5 V was missed. 5 -> 9 -> 12 -> 9 -> 5 V must each settle in band, never past the open-loop bound.
+static int asym_plus_bad(int seeds, bool log) {
+    int bad = 0;
+    for (int seed = 1; seed <= seeds; seed++) {
+        FakeCharger c; c.plus_quantum_mv = 213; c.plus_burst_us = 1500; c.plus_seed = std::uint32_t(seed); c.plus_step_mv = 213;
+        c.qc3_delay_ms = 30; c.slew_mv_per_s = 30000; c.qc3_step_mv = 213; c.out_floor_mv = 4000; c.out_knee_mv = 800;
+        Engine e(c);
+        if (e.start(Proto::Qc3Plus, 5000, true) != Fail::None) return -1;
+        c.run(e, 4000);
+        for (const int target : {9000, 12000, 9000, 5600, 5000}) {
+            const bool up = target > c.vbus_mv();
+            if (e.state() != State::Active || e.set_target(target, true) != Fail::None) { bad++; break; }
+            int worst = 0, lowest = 99999;
+            for (int i = 0; i < 15000 && e.state() == State::Negotiating; i++) {
+                c.run(e, 1);
+                worst = std::max(worst, c.vbus_mv());
+                lowest = std::min(lowest, c.vbus_mv());
+            }
+            c.run(e, 500);
+            // down: never more than one QC3-sized pulse under the band (the old loop sank 9 V onto the 4.0 V floor)
+            if (e.state() != State::Active || (up && worst > target + k2::qc::kBandAboveMv) ||
+                (!up && lowest < target - k2::qc::kBandBelowMv - 213) || !k2::qc::in_pass_band(c.vbus_mv(), target)) {
+                if (log) std::printf("  asym seed=%d target=%d: state=%d fail=%d worst=%d lowest=%d end=%d\n", seed, target, int(e.state()),
+                                     int(e.fail()), worst, lowest, c.vbus_mv());
+                bad++;
+                break;
+            }
+        }
+    }
+    return bad;
+}
+static void qc3plus_down_steps_learnt_on_their_own() { CHECK(asym_plus_bad(20, true) == 0); }
 static void qc3plus_burst_stepping_charger_is_not_overdriven() {
     for (int base = 4900; base <= 5140; base += 20)
         for (const bool join : {false, true}) CHECK(burst_phase_bad(base, join, 10) == 0);
@@ -2350,6 +2384,7 @@ int main() {
     qc3plus_walk();
     qc3plus_coarse_step_is_no_qc3plus();
     qc3plus_burst_stepping_charger_is_not_overdriven();
+    qc3plus_down_steps_learnt_on_their_own();
     qc3plus_fine_step_ramps_9_to_12();
     qc3plus_real_overvoltage_still_aborts();
     qc3plus_realistic_chargers();
