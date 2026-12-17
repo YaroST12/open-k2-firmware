@@ -652,6 +652,9 @@ test("the SCP sweep is a mark on the SCP label: no cell, the label's tone, the l
     assert.equal(fmt([scp])[0], "SCP: 5V:pass 10V/22.5W:pass 11V:fail", res);
     assert.equal(scp.mark, mark, res);
   }
+  // Q3 b (user 2026-12-17): a 10 V row at another current is a chip of its own (result_layout same_level)
+  const hi = [S("scp", 5000, "pass"), S("scp", 10000, "pass", { ma: 2250 }), S("scp", 10000, "pass", { ma: 4500 }), S("scp", 11000, "pass", { ma: 4050 })];
+  assert.equal(fmt([CtGrid.layout(hi, { fold: false }).find((l) => l.label === "SCP")])[0], "SCP: 5V:pass 10V/22.5W:pass 10V/45W:pass 11V/44.6W:pass");
   const live = CtGrid.layout(run("running").map((r, i) => ({ ...r, index: i, result: i === 4 ? "pending" : r.result })), { live: true, current: 3 });
   const lit = live.flatMap((l) => l.cells).filter((c) => c.verdict === "running");
   assert.deepEqual(lit.map((c) => c.label), ["5V"], "the dot rests on the closing 5V cell while the sweep runs");

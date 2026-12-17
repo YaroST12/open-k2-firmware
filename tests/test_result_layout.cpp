@@ -2429,6 +2429,14 @@ static void test_scp_chips_and_summary_read_watts() {
     rl::Layout l;
     rl::build(l, s);
     CHECK_STR(chips(l, row_of(l, "SCP")).c_str(), "5V 10V 22.5W 4.5V 22.5W");
+    {   // Q3 b (user 2026-12-17): the 10 V row at the reported current is a chip of its own; the 5 V rows stay one chip
+        std::vector<ct::Step> h = {step(A::Scp, 5000, V::Pass), step(A::Scp, 10000, V::Pass), step(A::Scp, 10000, V::Pass),
+                                   step(A::Scp, 11000, V::Pass), step(A::Scp, 5000, V::Pass)};
+        h[1].ma = 2250; h[2].ma = 4500; h[3].ma = 4050; h[4].ma = 4500;
+        rl::Layout hl;
+        rl::build(hl, h);
+        CHECK_STR(chips(hl, row_of(hl, "SCP")).c_str(), "5V 10V 22.5W 10V 45W 11V 44.6W");
+    }
     const auto v = summary_of(s);
     CHECK_EQ(v.size(), 1u);
     CHECK_STR(v[0].text, "SCP 22.5W");

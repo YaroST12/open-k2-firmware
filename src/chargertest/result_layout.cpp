@@ -548,6 +548,10 @@ bool fc_sweep_mark(std::span<const ct::Step> s, const ctsweep::View& v, A a, Ton
     }
     return false;
 }
+// One level chip: the same mv; an SCP level above 5 V also the same current (user 2026-12-17, Q3: "10V 22.5W" and "10V 45W" are two chips).
+bool same_level(const ct::Step& x, const ct::Step& y) {
+    return y.mv == x.mv && (x.algorithm != A::Scp || x.mv <= 5000 || y.ma == x.ma);
+}
 // The SCP levels never include the sweep row (its mv ends at the peak's setpoint): it is the label's mark.
 [[gnu::noinline]] void legacy_row(TokenBuf& b, std::span<const ct::Step> s, A a) {
     // A unit whose detection step got no reply (every row a no-answer skip) is one dim cell, as soon as that step settles: the
@@ -577,14 +581,14 @@ bool fc_sweep_mark(std::span<const ct::Step> s, const ctsweep::View& v, A a, Ton
         } else {
             if (xp->algorithm != a || !xp->mv || ct::is_fc_sweep(*xp)) continue;
             bool seen = false;
-            for (size_t j = 0; j < i; ++j) seen |= s[j].algorithm == a && s[j].mv == xp->mv && !ct::is_fc_sweep(s[j]);
+            for (size_t j = 0; j < i; ++j) seen |= s[j].algorithm == a && same_level(*xp, s[j]) && !ct::is_fc_sweep(s[j]);
             if (seen) continue;
         }
         const auto& x = *xp;
         bool detected = false, hs_ok = false, class_a = false;
         Tally t;   // the up and down steps of one level roll up through the shared tone table
         for (const auto& y : s) {
-            if (y.algorithm != a || y.mv != x.mv || ct::is_fc_sweep(y)) continue;
+            if (y.algorithm != a || !same_level(x, y) || ct::is_fc_sweep(y)) continue;
             class_a |= y.verdict == ct::Verdict::Skip && y.reason == ct::Reason::ClassAOnly;
             hs_ok |= y.verdict == ct::Verdict::Pass && y.detail == uint8_t(fc::Fail::NoVoltage);
             detected |= y.verdict == ct::Verdict::Pass && y.detail == uint8_t(fc::Fail::Detected);

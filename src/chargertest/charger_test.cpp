@@ -707,6 +707,20 @@ struct PlanCtx {
     s.verdict = s.reason == Reason::None ? Verdict::Pending : Verdict::Skip;
     plan_add(ctx, s);
 }
+// User 2026-12-17 (Q3 b, Huawei 100W: limits 3.4-21 V, 0.3-6 A, label 10V4A / 11V6A / 20V5A): SCP rows at 10 V and 11 V asking the reported
+// max current, capped by power. No register is tied to a power limit yet (0x90/0x91 read F8 00 here, 94..99 twice on 20-25 W ports), so
+// the cap is the highest power the unit's own rows already ask: max(10 V, top) x the 2.25 A ask (45 W at a 20 V top). A row only where
+// its capped ask is kScpHighStepMa or more above that 2.25 A, inside the reported range and the ceiling (cap).
+constexpr unsigned kScpHighStepMa = 500;
+[[gnu::noinline]] void plan_scp_high(PlanCtx& ctx, Step& s, const accp::ScpCaps& lim, unsigned top, unsigned low_ma, unsigned cap) {
+    const auto inside = [&](unsigned mv) { return int(mv) <= lim.max_mv && mv <= cap; };
+    const uint32_t ref_mw = std::max(inside(10000) ? 10000u : 0u, top > 5000 && inside(top) ? top : 0u) * low_ma / 1000u;
+    for (const unsigned mv : {10000u, 11000u}) {
+        if (!inside(mv)) continue;
+        const unsigned ma = std::min<unsigned>(unsigned(std::max(lim.max_ma, 0)), unsigned(ref_mw * 1000u / mv)) / 50u * 50u;
+        if (ma >= low_ma + kScpHighStepMa) plan_level(ctx, s, mv, false, ma);
+    }
+}
 
 [[gnu::noinline]] void plan_levels(PlanCtx& ctx, Step& s, const uint16_t* mvs, size_t count, bool cont_rest, bool cont_first = false) {
     for (size_t n = 0; n < count; ++n) plan_level(ctx, s, mvs[n], n ? cont_rest : cont_first);
@@ -919,6 +933,7 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
                 plan_level(ctx, s, 5000);
                 plan_level(ctx, s, 10000, false, low_ma, inside(10000));
                 if (top > 5000 && top != 10000) plan_level(ctx, s, top, false, low_ma, inside(top));
+                plan_scp_high(ctx, s, lim, top, low_ma, cap);
                 plan_level(ctx, s, 4500, false, ask(5000), inside(4500));
                 if (o.scp_sweep) plan_scp_sweep(ctx, s, &lim, cap);
                 plan_level(ctx, s, 5000, false, ask(4500), inside(5000));

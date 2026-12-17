@@ -6913,17 +6913,19 @@ var CtGrid = (function () {
         });
       });
     }
+    function levelKey(x) { return x.alg === "scp" && x.mv > 5000 ? x.mv + ":" + ((x.raw && x.raw.request_ma) || 0) : String(x.mv); }
     function legacyRow(row, a) {
       if (linesOpenUnit(a)) { word(row, "No D+/D-", "caution"); return; }   // as legacy_row: one cell, the cause
       var seen = {};
       // QC3B climbs to 20 V first; its chips read low to high like every row (result_layout.cpp legacy_row)
       var order = a !== "qc3b" ? steps : steps.slice().sort(function (p, q) { return (p.alg === a ? p.mv : 0) - (q.alg === a ? q.mv : 0); });
       order.forEach(function (x) {
-        if (x.alg !== a || !x.mv || x.scpSweep || x.fcSweep || seen[x.mv]) return;   // the SCP sweep is the label's mark, never a level chip
-        seen[x.mv] = true;
+        var key = levelKey(x);   // an SCP level above 5 V is its volts and its current (result_layout same_level)
+        if (x.alg !== a || !x.mv || x.scpSweep || x.fcSweep || seen[key]) return;   // the SCP sweep is the label's mark, never a level chip
+        seen[key] = true;
         var hsOk = false, detected = false, classA = false, t = tally(), at = [];
         steps.forEach(function (y) {
-          if (y.alg !== a || y.mv !== x.mv || y.scpSweep || y.fcSweep) return;
+          if (y.alg !== a || levelKey(y) !== key || y.scpSweep || y.fcSweep) return;
           at.push(y);
           classA = classA || (y.result === "skip" && y.reason === "Class A only (12 V max)");
           hsOk = hsOk || (y.result === "pass" && y.detail === 14);
