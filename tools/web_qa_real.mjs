@@ -8,7 +8,7 @@
 //
 // Checks: connect; Home live values; Charger library (lists cards, a card renders its grid and PD Spec part, no library DOM change
 // and no card read while idle, a rename through the relay's command endpoint gives exactly one list re-read, then the old name is
-// put back); results: the charger-test page (a grid or the "Start a run" state) and the card's results with its PD Spec report;
+// put back); results: the charger-test page (a grid or the "No run yet" state) and the card's results with its PD Spec report;
 // Settings. The card read counts come from the relay's per-command frame counts
 // (/relay/stats), the DOM changes from a MutationObserver on the library section. Exit 0 when every check passes.
 // A rename touches the user's saved card: only a card with a name someone gave it is renamed (and named back), unless --rename-any.
@@ -188,9 +188,10 @@ export async function run(o) {
       await page.until("document.getElementById('main').getAttribute('data-route') === 'test' && document.getElementById('c-chargertest').innerText.trim().length > 20", 30000, "the charger-test page");
       await sleep(1500);
       const t = (await page.eval("document.getElementById('c-chargertest').innerText")).replace(/\s+/g, " ");
-      d.state = await page.eval("document.querySelector('#c-chargertest .k-rg, #c-chargertest [class*=k-rg]') ? 'grid' : /Start a run/.test(document.getElementById('c-chargertest').innerText) ? 'no run' : 'neither'");
+      // one grid per run: the run view (#c-ctrun) draws it; the results card only for a run that view does not show
+      d.state = await page.eval("document.querySelector('#c-ctrun .k-rg, #c-chargertest .k-rg') ? 'grid' : /No run yet/.test(document.getElementById('c-chargertest').innerText) ? 'no run' : 'neither'");
       d.text = t.slice(0, 240);
-      must(d.state !== "neither", "no result grid and no \"Start a run\" state");
+      must(d.state !== "neither", "no result grid and no \"No run yet\" state");
     });
     await check("results page: card report", async (d) => {
       must(card !== null, "no card to open");

@@ -1113,7 +1113,7 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
 
   <section class="card s12" id="c-chargertest" data-page="test" aria-label="Charger test results" hidden>
     <h2>Charger test <span class="sub"><span class="pill mono" id="ct-state">-</span></span></h2>
-    <div id="ct-results" class="empty"></div>
+    <div id="ct-results" class="empty">No run yet. Start one above, or with the K2's own wizard.</div>
     <div class="row">
       <button id="ct-publish" class="primary">Publish</button>
       <button id="ct-refresh" class="needs-link" disabled>Refresh results</button>
@@ -16722,7 +16722,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function resetView() {
     S.samples = []; S.st = null; S.ping = null; S.vdd = null; S.pdoKey = ""; S.pdoDirty = true; S.emDirty = true; S.lastCableAge = null;
     S.lastEnergy = null; S.emScanAt = 0; S.due = {}; S.memShown = false; $("mem").className = "empty"; $("mem").textContent = "No answer yet."; leaseSeenArmed = false; $("lease").hidden = true; S.stats = { usb: null, rst: null, fault: null }; S.ripple = null;
-    S.chargerTest = null; $("ct-results").textContent = "";
+    S.chargerTest = null; $("ct-results").className = "empty"; $("ct-results").textContent = "No run yet. Start one above, or with the K2's own wizard."; delete $("ct-results").dataset.sig;
     $("ct-debug-kv").textContent = $("ct-evidence").textContent = "";
     $("pdos").className = "empty"; $("pdos").textContent = "Not connected."; S.pdos = null; S.pdoMeta = null; S.eprPdos = []; S.eprState = 0; S.eprRaw = []; S.eprHeld = false; kitReset();
     $("adc-raw").className = "empty"; $("adc-raw").textContent = "Not read yet.";
