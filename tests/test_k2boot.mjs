@@ -676,3 +676,230 @@ test("backup() names the installed full version, and old firmware keeps its nibb
   const old = fakeBootloader({ flash: makeFlash().flash }).link;
   assert.equal((await old.backup({ appOnly: true, now: new Date("2026-11-11T10:00:00Z") })).manifest.identity.current_version, "2.7");
 });
+
+
+// ---- native data area restore: the same frames as tools/k2_flasher.py restore_native ---------------------------
+
+const NV = B.NVRAM_START - B.FLASH_START;
+function originalFlash() {             // tests/native_restore_frames.py original_flash()
+  const img = new Uint8Array(B.FLASH_END - B.FLASH_START).fill(0xFF);
+  const names = "K2\0WITRN\0K2(C)WITRN\0x\0";
+  for (let i = 0; i < names.length; i++) img[B.NAME_START - B.FLASH_START + i] = names.charCodeAt(i);
+  for (let i = 0; i < 0x4000; i++) img[NV + i] = (i * 13 + 5) & 0xFF;
+  img.set([0x5A, 0x00, 0x00, 0xA5], img.length - 0x800);
+  return img;
+}
+function oursOver(orig) {              // ... ours_over(): our superblock at FS_START, volume blocks over the native area
+  const img = orig.slice();
+  img.set([1, 0, 0, 0, 0, 0, 0, 0, ...Buffer.from("littlefs")], B.FS_START - B.FLASH_START);
+  img.fill(0x6C, NV, NV + 0x8000);
+  return img;
+}
+function originalApp() {               // ... original_app(): no K2FW record
+  const app = new Uint8Array(0x1000).fill(0xAB);
+  app.set([0x00, 0x00, 0x02, 0x20, 0x01, 0x38, 0x00, 0x08], 0);
+  app.fill(0xFF, B.MARKER_OFFSET, B.MARKER_OFFSET + 4);
+  app[2048] = 0x30;
+  return app;
+}
+
+// The frame-level fake of native_restore_frames.py FrameBoot: acks sessions, erases, AND-writes, answers reads. A
+// refused erase/write changes nothing; with style "error" it also sends a cmd 1 frame that nothing waits for.
+function frameBoot(image, refuse = () => false, style = "silent") {
+  const le = (p) => (p[0] | p[1] << 8 | p[2] << 16 | p[3] << 24) >>> 0;
+  const frames = [];
+  const refused = (a) => {
+    if (!refuse(a - a % B.SECTOR_SIZE)) return false;
+    if (style === "error") link.feed(B.buildFrame(B.CMD.ERROR, u8(1), { reply: true, tick: 1 }));
+    return true;
+  };
+  const link = new B.BootLink({
+    send: (f) => {
+      const p = B.parseFrame(f), c = p.command, pl = p.payload;
+      if ([3, 4, 5, 22, 23].includes(c)) {
+        frames.push([c]);
+        link.feed(B.buildFrame(B.CMD.ACK, u8(), { reply: true, tick: 1 }));
+      } else if (c === B.CMD.ERASE) {
+        const a = le(pl);
+        frames.push([8, a]);
+        if (!refused(a)) image.fill(0xFF, a - B.FLASH_START, a - B.FLASH_START + B.SECTOR_SIZE);
+      } else if (c === B.CMD.WRITE) {
+        const a = le(pl), n = pl[4], data = pl.slice(5, 5 + n);
+        frames.push([9, a, n, B.crc32(data)]);
+        if (!refused(a)) for (let i = 0; i < n; i++) image[a - B.FLASH_START + i] &= data[i];
+      } else if (c === B.CMD.READ) {
+        const a = le(pl), n = pl[4] | pl[5] << 8, o = a - B.FLASH_START;
+        frames.push([11, a, n]);
+        for (let off = 0; off < n; off += B.WRITE_SIZE)
+          link.feed(B.buildFrame(11, image.slice(o + off, o + Math.min(n, off + B.WRITE_SIZE)), { reply: true, tick: 1 }));
+      } else if (c === B.CMD.READ_MARKER) {
+        const a = le(pl);
+        frames.push([10, a]);
+        link.feed(B.buildFrame(10, image.slice(a - B.FLASH_START, a - B.FLASH_START + 4), { reply: true, tick: 1 }));
+      }
+    },
+  }, { timeoutMs: 50 });
+  return { link, frames, image };
+}
+
+function refuseOf(s) {
+  if ("refuse_from" in s) return (a) => a >= s.refuse_from;
+  if ("refuse_at" in s) return (a) => a === s.refuse_at;
+  return () => false;
+}
+
+async function jsRun(s) {
+  const orig = originalFlash();
+  const image = (s.device || "ours") === "ours" ? oursOver(orig) : orig.slice();
+  if (s.fwid) image.set([...Buffer.from(s.fwid)], B.APP_START + B.FWID_OFFSET - B.FLASH_START);
+  const backup = "backup_len" in s ? orig.slice(0, s.backup_len) : orig;
+  const nb = new B.NativeBackup(backup.slice(NV), "fixture");
+  const boot = frameBoot(image, refuseOf(s), s.style || "silent");
+  const out = {};
+  try {
+    const r = await boot.link.restoreNative(nb, { checkInstalled: s.check_installed !== false });
+    out.rows = r.rows.map((x) => [x.addr, x.result]);
+    out.wiped = r.wiped;
+    out.result = r;
+    if (s.flash_after && !r.rows.some((x) => x.result === "refused"))
+      await boot.link.flash(B.Firmware.fromApp(originalApp(), "2026-12-18"));
+  } catch (e) { out.error = e; }
+  out.frames = boot.frames;
+  out.image = boot.image;
+  out.nb = nb;
+  return out;
+}
+function pyRun(s) {
+  const r = spawnSync("python3", ["-I", path.join(here, "native_restore_frames.py"), JSON.stringify(s)],
+                      { encoding: "utf8", maxBuffer: 64 << 20 });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+
+const SCENARIOS = {
+  "a unit after our layout, then the original app": { flash_after: true, check_installed: false },
+  "a unit already right": { device: "original" },
+  "a silent refusal above APP_LIMIT": { refuse_from: B.APP_LIMIT },
+  "an error-frame refusal above APP_LIMIT": { refuse_from: B.APP_LIMIT, style: "error", flash_after: true },
+  "an error frame on one sector": { refuse_at: 0x080E3000, style: "error" },
+  "an error frame on the last sector that differs": { refuse_at: B.NVRAM_START + 0x8000 - B.SECTOR_SIZE, style: "error" },
+  "a backup that ends at APP_LIMIT": { backup_len: B.APP_LIMIT - B.FLASH_START },
+  "the installed firmware is ours": { fwid: "K2FW1.3.0-228\0" },
+};
+for (const [name, s] of Object.entries(SCENARIOS)) {
+  test("restoreNative sends the frames k2_flasher.py sends: " + name, { skip: !havePython }, async () => {
+    const py = pyRun(s), js = await jsRun(s);
+    assert.equal(js.frames.length, py.frames.length, "frame count");
+    assert.deepEqual(js.frames, py.frames);
+    assert.equal("error" in js, "error" in py, String(js.error || py.error));
+    if (!py.error) { assert.deepEqual(js.rows, py.rows); assert.equal(js.wiped, py.wiped); }
+    assert.equal(B.crc32(js.image), py.image_crc);
+  });
+}
+
+test("restoreNative brings the native area back, touching only the sectors that differ", async () => {
+  const orig = originalFlash();
+  const r = await jsRun({});
+  assert.deepEqual([...r.image.slice(NV)], [...orig.slice(NV)]);
+  const restored = r.rows.filter((x) => x[1] === "restored").map((x) => x[0]);
+  assert.equal(restored.length, 16);
+  assert.equal(r.rows.filter((x) => x[1] === "same").length, 48);
+  assert.equal(r.wiped, (B.NVRAM_START - B.FS_START) / B.SECTOR_SIZE);
+  const erased = r.frames.filter((f) => f[0] === 8).map((f) => f[1]);
+  assert.ok(erased.every((a) => a >= B.FS_START && a < B.FLASH_END - B.SECTOR_SIZE));   // the kept top page stays
+  assert.ok(r.frames.filter((f) => f[0] === 9).every((f) => f[1] >= B.NVRAM_START && f[1] + f[2] <= B.FLASH_END));
+  const lines = B.nativeSummary(r.result.rows, r.nb);
+  assert.match(lines.at(-1), /16 sectors written back, 48 already right, 0 refused/);
+});
+
+test("a refused sector is named in the summary with its page", async () => {
+  const r = await jsRun({ refuse_from: B.APP_LIMIT });
+  const by = Object.fromEntries(r.rows);
+  assert.equal(by[0x080E0000], "restored");
+  assert.equal(by[0x080E3000], "refused");
+  const text = B.nativeSummary(r.result.rows, r.nb).join("\n");
+  assert.match(text, /0x080E3800 e-marker library: refused \(reads back different at 0x080E3800\)/);
+  assert.match(text, /6 sectors written back/);
+});
+
+test("a short backup restores what it covers and says where the K2 keeps its own data", async () => {
+  const r = await jsRun({ backup_len: B.APP_LIMIT - B.FLASH_START });
+  assert.equal(r.rows.length, 6);
+  assert.match(B.nativeSummary(r.result.rows, r.nb).at(-1), /ends at 0x080E3000/);
+});
+
+test("restoreNative refuses when the installed firmware is Open-K2, before any erase or write", async () => {
+  const r = await jsRun({ fwid: "K2FW1.3.0-228\0" });
+  assert.equal(r.error.code, "installed-ours");
+  assert.ok(!r.frames.some((f) => f[0] === 8 || f[0] === 9));
+});
+
+test("a plan outside the native area is refused before any traffic", async () => {
+  const boot = frameBoot(originalFlash());
+  const bad = { plan: () => [{ addr: B.FS_START, want: new Uint8Array(B.SECTOR_SIZE) }], uncovered: () => [] };
+  await assert.rejects(boot.link.restoreNative(bad), (e) => e.code === "outside");
+  assert.deepEqual(boot.frames, []);
+});
+
+// ---- the native area of a backup ZIP (load_native_backup) -------------------------------------------------------
+
+async function backupZip(flash, { drop = [], manifest = {}, nvram } = {}) {
+  const files = [{ name: "K2_RECOVERY_5.8.k2", data: u8(1) }];
+  const m = { flash_sha256: sha256Sync(flash), ...manifest };
+  if (flash.length > NV) m.native_nvram_sha256 = sha256Sync(nvram || flash.slice(NV));
+  if (!drop.includes("flash.bin")) files.push({ name: "flash.bin", data: flash });
+  if (!drop.includes("native_nvram.bin") && flash.length > NV) files.push({ name: "native_nvram.bin", data: nvram || flash.slice(NV) });
+  files.push({ name: "manifest.json", data: text(JSON.stringify(m)) });
+  return B.makeZip(files, NOW);
+}
+const refusedWith = (code) => (e) => { assert.equal(e.code, code, e.message); return true; };
+
+test("nativeFromBackupZip takes the whole native area from a backup made before our layout", async () => {
+  const orig = originalFlash();
+  const nb = await B.nativeFromBackupZip(await backupZip(orig), "K2_BACKUP_5.8_x.zip");
+  assert.equal(nb.data.length, B.FLASH_END - B.NVRAM_START);
+  assert.equal(nb.plan().length, 64);
+  assert.deepEqual(nb.uncovered(), []);
+  assert.equal(nb.source, "K2_BACKUP_5.8_x.zip");
+});
+
+test("nativeFromBackupZip refuses a backup made after our volume ran", async () => {
+  await assert.rejects(B.nativeFromBackupZip(await backupZip(oursOver(originalFlash()))), refusedWith("after-layout"));
+});
+
+test("nativeFromBackupZip refuses a flash.bin or native_nvram.bin that does not match the manifest", async () => {
+  const orig = originalFlash();
+  const zip = await backupZip(orig, { manifest: { flash_sha256: "00".repeat(32) } });
+  await assert.rejects(B.nativeFromBackupZip(zip), refusedWith("sha"));
+  const nv = orig.slice(NV); nv[5] ^= 1;
+  await assert.rejects(B.nativeFromBackupZip(await backupZip(orig, { nvram: nv })), refusedWith("sha"));   // its own sha is right
+});
+
+test("nativeFromBackupZip refuses native_nvram.bin alone, a backup without the native area, and a ZIP without either", async () => {
+  const orig = originalFlash();
+  await assert.rejects(B.nativeFromBackupZip(await backupZip(orig, { drop: ["flash.bin"] })), refusedWith("unchecked"));
+  await assert.rejects(B.nativeFromBackupZip(await backupZip(orig.slice(0, NV))), refusedWith("no-native"));
+  await assert.rejects(B.nativeFromBackupZip(await backupZip(orig, { drop: ["flash.bin", "native_nvram.bin"] })), refusedWith("missing"));
+});
+
+test("a backup ZIP made by backup() reads back as the native area it read", async () => {
+  const { flash } = makeFlash();
+  const { link } = fakeBootloader({ flash });
+  const r = await link.backup({ now: NOW });
+  const nb = await B.nativeFromBackupZip(r.zip);
+  assert.deepEqual([...nb.data], [...r.nvram]);
+});
+
+test("isOurFirmware tells an Open-K2 image by its version record", () => {
+  assert.equal(B.isOurFirmware(appWithRecord(FULL)), true);
+  assert.equal(B.isOurFirmware(originalApp()), false);
+});
+
+test("a cmd 1 frame that nothing waits for fails the next call before it sends (Protocol.drain)", async () => {
+  const { link, sent } = fakeLink();
+  link.feed(B.buildFrame(B.CMD.ERROR, u8(1), { reply: true, tick: 1 }));
+  await assert.rejects(link.eraseSector(0x080E0000), /before next request/);
+  assert.equal(sent.length, 0);
+  await link.eraseSector(0x080E0000);
+  assert.equal(sent.length, 1);
+});

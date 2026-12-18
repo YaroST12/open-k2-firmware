@@ -23,7 +23,7 @@ var K2Boot = (function () {
   var FLASH_END = 0x08100000;     // end of the 1 MB flash
   var READ_CHUNK = 1024;
   var NVRAM_START = 0x080E0000;   // the native data area (settings, e-marker records): our volume runs over it,
-                                  // a flash never erases it (native_nvram.bin keeps it for k2_flasher.py restore-native)
+                                  // a flash never erases it; restoreNative() writes it back from a backup
   var MAX_CONTAINER = NVRAM_START - APP_START;   // erase runs in 2 KB sectors from APP_START over the container length
   var SIG_OFFSET = 2064, K200 = [0x4B, 0x32, 0x30, 0x30];   // model signature word at 0x08004010, checked by the bootloader
   var MARKER_OFFSET = 3072, COMMIT_MARKER = [0xFE, 0xFF, 0xFF, 0xFF];
@@ -238,6 +238,7 @@ var K2Boot = (function () {
     this.timeoutMs = opts.timeoutMs || 2000;
     this.pending = null;
     this.onLog = null;
+    this.lateError = null;
   }
 
   BootLink.prototype.feed = function (raw) {
@@ -245,7 +246,12 @@ var K2Boot = (function () {
     try { pkt = parseFrame(raw); } catch (e) { return; }   // not a bootloader frame: ignore
     if (pkt.command === CMD.LOG) { if (this.onLog) this.onLog(pkt.payload); return; }
     var e = this.pending;
-    if (!e) return;
+    if (!e) {
+      // an error frame with nothing waiting answers a no-reply erase/write: it fails the next call before it sends,
+      // as tools/k2_flasher.py Protocol.drain() does
+      if (pkt.command === CMD.ERROR) this.lateError = new ProtocolError("Device reported error before next request");
+      return;
+    }
     if (pkt.command === CMD.ERROR) { this._finish(e, new ProtocolError("Device rejected request: " + hex(pkt.payload))); return; }
     if (pkt.command !== e.expect) return;
     clearTimeout(e.timer);
@@ -260,6 +266,7 @@ var K2Boot = (function () {
   };
 
   BootLink.prototype._send = function (command, payload, reply) {
+    if (this.lateError) { var err = this.lateError; this.lateError = null; return Promise.reject(err); }
     return this.transport.send(buildFrame(command, payload, { reply: reply !== false }));
   };
 
@@ -430,6 +437,243 @@ var K2Boot = (function () {
     }
     stage("complete", totalBytes, totalBytes);
     return ident;
+  };
+
+
+  // ---- native data area restore (tools/k2_flasher.py load_native_backup, NativeBackup, restore_native) --------
+  // Our littlefs volume (FS_START..0x080F7800) and debug ring run over the native data area NVRAM_START..FLASH_END.
+  // Going back to the original firmware writes that area back from a backup taken before this layout ran, per
+  // 2 KB sector, only where the flash differs.
+  var LFS_MAGIC = [0x6C, 0x69, 0x74, 0x74, 0x6C, 0x65, 0x66, 0x73];   // "littlefs", at offset 8 of block 0 or 1
+  var NATIVE_PAGES = [[0x080E0000, "settings"], [0x080E3000, "e-marker slot"], [0x080E3800, "e-marker library"],
+                      [0x080E4000, "native data"]];
+
+  function nativePageName(addr) {
+    for (var i = NATIVE_PAGES.length - 1; i >= 0; i--) if (addr >= NATIVE_PAGES[i][0]) return NATIVE_PAGES[i][1];
+    return "";
+  }
+  function hasLfsMagic(buf, off) {
+    if (buf.length < off + LFS_MAGIC.length) return false;
+    for (var i = 0; i < LFS_MAGIC.length; i++) if (buf[off + i] !== LFS_MAGIC[i]) return false;
+    return true;
+  }
+  function sameBytes(a, b) {
+    if (a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+  function concat2(a, b) { var o = new Uint8Array(a.length + b.length); o.set(a); o.set(b, a.length); return o; }
+
+  // True when a flash image (from FLASH_START) has our littlefs superblock at FS_START: the firmware that ran before
+  // that backup already used the native area for its volume, so its NVRAM_START.. is ours, not native.
+  function holdsNewVolume(flash) {
+    return hasLfsMagic(flash, FS_START - FLASH_START + 8) || hasLfsMagic(flash, FS_START + SECTOR_SIZE - FLASH_START + 8);
+  }
+  // Our builds carry the "K2FW" version record; the original firmware does not.
+  function isOurFirmware(app) { return fwidText(app.slice(FWID_OFFSET, FWID_OFFSET + FWID_SIZE)) !== null; }
+
+  // A backup that cannot be used for the native restore. code: "sha", "after-layout", "unchecked", "missing",
+  // "no-native", "installed-ours", "outside".
+  function NativeRefused(message, code) { this.name = "NativeRefused"; this.message = message; this.code = code; }
+  NativeRefused.prototype = Object.create(Error.prototype);
+
+  // The native area of a backup: data from NVRAM_START, possibly shorter than NVRAM_START..FLASH_END.
+  function NativeBackup(data, source) { this.data = data; this.source = source; }
+  NativeBackup.prototype.end = function () { return NVRAM_START + this.data.length; };
+  // [{addr, want}] for every sector the backup covers whole; the rest is left alone.
+  NativeBackup.prototype.plan = function () {
+    var out = [];
+    for (var a = NVRAM_START; a + SECTOR_SIZE <= this.end(); a += SECTOR_SIZE)
+      out.push({ addr: a, want: this.data.slice(a - NVRAM_START, a - NVRAM_START + SECTOR_SIZE) });
+    return out;
+  };
+  NativeBackup.prototype.uncovered = function () {
+    var out = [];
+    for (var a = NVRAM_START + Math.floor(this.data.length / SECTOR_SIZE) * SECTOR_SIZE; a < FLASH_END; a += SECTOR_SIZE) out.push(a);
+    return out;
+  };
+
+  // The native area of a K2_BACKUP ZIP (load_native_backup without any_backup): flash.bin checked against the
+  // manifest's SHA-256 and refused when it holds our volume; native_nvram.bin, when present, checked against its
+  // SHA-256 and against the tail of flash.bin. Throws NativeRefused.
+  async function nativeFromBackupZip(bytes, source) {
+    var entries = await readZip(bytes), files = {};
+    entries.forEach(function (e) { if (/^(flash\.bin|native_nvram\.bin|manifest\.json)$/.test(e.name)) files[e.name] = e.data; });
+    var manifest = {};
+    if (files["manifest.json"]) {
+      try { manifest = JSON.parse(new TextDecoder().decode(files["manifest.json"])); }
+      catch (e) { throw new NativeRefused("Its manifest.json cannot be read.", "sha"); }
+    }
+    async function checked(name, key) {
+      var want = manifest[key];
+      if (want && await sha256Hex(files[name]) !== want)
+        throw new NativeRefused(name + " does not match the checksum in manifest.json. The ZIP is damaged.", "sha");
+      return files[name];
+    }
+    if (!files["flash.bin"]) {
+      if (files["native_nvram.bin"])
+        throw new NativeRefused("It has native_nvram.bin but no flash.bin, so the page cannot check which firmware wrote that data.", "unchecked");
+      throw new NativeRefused("It has neither flash.bin nor native_nvram.bin.", "missing");
+    }
+    var flash = await checked("flash.bin", "flash_sha256");
+    if (holdsNewVolume(flash))
+      throw new NativeRefused("Open-K2 had already used the K2's storage area when this backup was made, so it does not " +
+                              "hold the original stored data. Pick a backup made before Open-K2 was first installed.", "after-layout");
+    var native = flash.slice(Math.min(flash.length, NVRAM_START - FLASH_START), FLASH_END - FLASH_START);
+    if (files["native_nvram.bin"]) {
+      var nv = await checked("native_nvram.bin", "native_nvram_sha256");
+      if (!sameBytes(nv.slice(0, native.length), native) || nv.length !== native.length)
+        throw new NativeRefused("native_nvram.bin and flash.bin hold different data. The ZIP is damaged.", "sha");
+    }
+    if (native.length < SECTOR_SIZE)
+      throw new NativeRefused("It ends below " + addr8(NVRAM_START + SECTOR_SIZE) + ", so it holds no stored data to write back.", "no-native");
+    return new NativeBackup(native, source || "backup ZIP");
+  }
+
+  // Log lines for the rows of restoreNative: one per sector that was not already right, then the totals.
+  function nativeSummary(rows, backup) {
+    var lines = [], n = { same: 0, restored: 0, refused: 0 };
+    rows.forEach(function (r) {
+      n[r.result] = (n[r.result] || 0) + 1;
+      if (r.result !== "same") lines.push(addr8(r.addr) + " " + nativePageName(r.addr) + ": " + r.result + (r.detail ? " (" + r.detail + ")" : ""));
+    });
+    lines.push("Stored data: " + n.restored + " sectors written back, " + n.same + " already right, " + n.refused + " refused.");
+    var unc = backup.uncovered();
+    if (unc.length) lines.push("The backup ends at " + addr8(unc[0]) + ". The K2 keeps its own data from there to " + addr8(FLASH_END) + ".");
+    return lines;
+  }
+
+  // Our littlefs superblock at FS_START (block 0 or 1).
+  BootLink.prototype.volumePresent = async function () {
+    if (hasLfsMagic(await this.readMemory(FS_START, READ_CHUNK), 8)) return true;
+    return hasLfsMagic(await this.readMemory(FS_START + SECTOR_SIZE, READ_CHUNK), 8);
+  };
+
+  // Erases FS_START..end and checks the superblock sectors read erased (k2_flasher.py _wipe_volume). Returns the count.
+  BootLink.prototype.wipeVolume = async function (end, stage) {
+    var n = (end - FS_START) / SECTOR_SIZE;
+    stage("wipe", 0, n);
+    await this.command(CMD.BEGIN_SESSION);
+    for (var i = 0; i < n; i++) { await this.eraseSector(FS_START + i * SECTOR_SIZE); stage("wipe", i + 1, n); }
+    await this.command(CMD.END_SESSION);
+    var blank = new Uint8Array(SECTOR_SIZE).fill(0xFF);
+    for (var a = FS_START; a <= FS_START + SECTOR_SIZE; a += SECTOR_SIZE) {
+      var have = concat2(await this.readMemory(a, READ_CHUNK), await this.readMemory(a + READ_CHUNK, READ_CHUNK));
+      if (!sameBytes(have, blank)) throw new ProtocolError("volume wipe: " + addr8(a) + " does not read erased");
+    }
+    return n;
+  };
+
+  // Writes the native area back from a NativeBackup, sector by sector, where the flash differs (k2_flasher.py
+  // restore_native). Same session shape as flash(): cmd 5, erases, cmd 4; cmd 5, writes, cmd 4; then a read-back of
+  // every sector it touched. Resolves {rows: [{addr, result: same | restored | refused, detail}], wiped}: wiped counts
+  // the sectors of our volume erased first. opts: {checkInstalled (default true: refuse when the installed app is
+  // ours, its next boot would format over the area), progress(stage, cur, tot)}.
+  BootLink.prototype.restoreNative = async function (backup, opts) {
+    opts = opts || {};
+    var self = this, progress = opts.progress || function () {}, stageName = "idle";
+    var stage = function (name, cur, tot) { stageName = name; progress(name, cur || 0, tot || 0); };
+    var isProto = function (e) { return e instanceof ProtocolError; };
+    var plan = backup.plan(), want = {};
+    plan.forEach(function (p) {   // a hard clamp: nothing outside the native area, whole sectors only
+      if (!(p.addr >= NVRAM_START && p.addr < FLASH_END && p.addr % SECTOR_SIZE === 0 && p.want.length === SECTOR_SIZE))
+        throw new NativeRefused("native restore outside " + addr8(NVRAM_START) + ".." + addr8(FLASH_END) + ": " + addr8(p.addr), "outside");
+      want[p.addr] = p.want;
+    });
+    var at = null, wiped = 0;
+    try {
+      await this.identify(stage);
+      if (opts.checkInstalled !== false) {
+        var installed = fwidText(await this.readMemory(APP_START + FWID_OFFSET, FWID_SIZE));
+        if (installed !== null)
+          throw new NativeRefused("The installed firmware is Open-K2 (" + installed + "). Its next boot would format over the " +
+                                  "stored data. Flash the original firmware from its backup ZIP instead.", "installed-ours");
+      }
+      // our volume still there: erase its part below the native area (the superblock lives there), or our next
+      // flash mounts a volume whose blocks the native data overwrote. A failed erase stops before any native write.
+      if (await this.volumePresent()) {
+        try { wiped = await this.wipeVolume(NVRAM_START, stage); }
+        catch (e) {
+          if (!isProto(e)) throw e;
+          var w = new ProtocolError("Open-K2's file system is still at " + addr8(FS_START) + " and erasing it failed, so " +
+                                    "nothing was restored: " + e.message);
+          w.stage = "wipe";
+          throw w;
+        }
+      }
+
+      var rows = [], byAddr = {}, todo = [];
+      stage("native-read", 0, plan.length);
+      for (var i = 0; i < plan.length; i++) {
+        var a = plan[i].addr;
+        var have = concat2(await this.readMemory(a, READ_CHUNK), await this.readMemory(a + READ_CHUNK, READ_CHUNK));
+        var same = sameBytes(have, plan[i].want);
+        rows.push(byAddr[a] = { addr: a, result: same ? "same" : "pending" });
+        if (!same) todo.push(a);
+        stage("native-read", i + 1, plan.length);
+      }
+      if (!todo.length) return { rows: rows, wiped: wiped };
+
+      var failed = {};
+      var phase = async function (name, fn) {
+        stage(name, 0, todo.length);
+        await self.command(CMD.BEGIN_SESSION);
+        for (var k = 0; k < todo.length; k++) {
+          var addr = todo[k];
+          if (failed[addr]) continue;
+          at = addr;
+          // erase/write send no reply: a refusal frame fails the NEXT call before it sends, so resync and try this
+          // sector once more; the read-back decides per sector
+          for (var attempt = 0; attempt < 2; attempt++) {
+            try { await fn(addr); break; }
+            catch (e) {
+              if (!isProto(e)) throw e;
+              if (attempt) failed[addr] = name + ": " + e.message;
+              try { await self.command(CMD.HANDSHAKE); await self.command(CMD.BEGIN_SESSION); }
+              catch (e2) { if (!isProto(e2)) throw e2; }
+            }
+          }
+          stage(name, k + 1, todo.length);
+        }
+        for (var t = 0; t < 2; t++) {   // a refusal of the last sector surfaces here first
+          try { await self.command(CMD.END_SESSION); break; } catch (e) { if (!isProto(e)) throw e; }
+        }
+      };
+      var writeSector = async function (addr) {
+        for (var o = 0; o < SECTOR_SIZE; o += READ_CHUNK) {
+          var part = want[addr].slice(o, o + READ_CHUNK);
+          if (part.some(function (b) { return b !== 0xFF; })) await self.writeMemory(addr + o, part);   // erased reads 0xFF
+        }
+      };
+      await phase("native-erase", function (addr) { return self.eraseSector(addr); });
+      await phase("native-write", writeSector);
+
+      stage("native-verify", 0, todo.length);
+      for (i = 0; i < todo.length; i++) {
+        var ad = todo[i], row = byAddr[ad], got = null, err = null;
+        for (var r = 0; r < 2; r++) {   // a late error frame can surface on the first read
+          try { got = concat2(await this.readMemory(ad, READ_CHUNK), await this.readMemory(ad + READ_CHUNK, READ_CHUNK)); break; }
+          catch (e) { if (!isProto(e)) throw e; err = e; }
+        }
+        if (got === null) { row.result = "refused"; row.detail = "read-back: " + err.message; }
+        else if (sameBytes(got, want[ad])) row.result = "restored";
+        else {
+          var bad = 0; while (got[bad] === want[ad][bad]) bad++;
+          row.result = "refused";
+          row.detail = failed[ad] || "reads back different at " + addr8(ad + bad);
+        }
+        stage("native-verify", i + 1, todo.length);
+      }
+      return { rows: rows, wiped: wiped };
+    } catch (e) {
+      if (e instanceof NativeRefused || e.stage) throw e;
+      if (isProto(e)) {
+        var x = new ProtocolError(e.message + (at !== null ? " (sector " + addr8(at) + ")" : ""));
+        x.stage = stageName;
+        throw x;
+      }
+      throw e;
+    }
   };
 
   // ---- backup (tools/k2_flasher.py K2Updater.backup) ---------------------------------------------
@@ -708,7 +952,9 @@ var K2Boot = (function () {
     DECODE_TABLE: DECODE_TABLE, ProtocolError: ProtocolError,
     buildFrame: buildFrame, parseFrame: parseFrame, isBootloaderFrame: isBootloaderFrame,
     crc32: crc32, makeZip: makeZip, readZip: readZip, isZip: isZip, recoveryFromBackupZip: recoveryFromBackupZip,
-    Firmware: Firmware, BootLink: BootLink, hex: hex
+    Firmware: Firmware, BootLink: BootLink, hex: hex,
+    NativeBackup: NativeBackup, NativeRefused: NativeRefused, nativeFromBackupZip: nativeFromBackupZip,
+    nativeSummary: nativeSummary, nativePageName: nativePageName, holdsNewVolume: holdsNewVolume, isOurFirmware: isOurFirmware
   };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = K2Boot;
