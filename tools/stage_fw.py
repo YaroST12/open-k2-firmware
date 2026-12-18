@@ -47,8 +47,12 @@ def stage_local(build, out):
     blob = (build / NAME).read_bytes()
     stamps = sorted(p.name[len(".git-"):] for p in build.glob(".git-*"))
     git = stamps[0] if stamps else "unknown"
+    # the Makefile stamp is <describe>-<firmware version> (GIT_STAMP): the page shows the firmware version once
+    m = re.fullmatch(r"(.+?)-(\d+\.\d+\.\d+-\d+-[0-9a-f]+(?:-dirty)?)", git)
+    label = m.group(2) if m else git
+    git = m.group(1) if m else git
     built = datetime.fromtimestamp((build / NAME).stat().st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return _write(out, blob, _info(blob, f"local-{git}", git, built))
+    return _write(out, blob, _info(blob, f"local-{label}", git, built))
 
 
 def listed_sha256(sums_text, name):

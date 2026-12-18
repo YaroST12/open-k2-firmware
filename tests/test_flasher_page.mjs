@@ -198,6 +198,24 @@ test("a K2_BACKUP ZIP picked as the firmware flashes the recovery container insi
   assert.match(page2.logText(), /Cannot use junk\.zip: no K2_RECOVERY/);
 });
 
+test("Connect is locked while a flash runs: a click cannot close the device mid-write", async () => {
+  const dev = fakeDevice(makeFlash());
+  let closed = 0;
+  dev.close = async () => { closed++; };
+  const page = await connected(dev);
+  await pick(page, k2File());
+  page.els.flash.onclick();
+  assert.equal(page.els.connect.disabled, true);                           // locked from the first step (the backup)
+  await page.els.connect.onclick();
+  assert.equal(closed, 0);
+  await until(() => page.events.includes("flash") && !page.els.connect.disabled, "the flash to finish");
+  assert.deepEqual(page.events, ["backup", "flash"]);
+});
+
+test("the backup section says restore never writes the stored data back", async () => {
+  assert.match(html, /never the stored data[^<]*<code>tools\/k2_flasher\.py flash --restore-native<\/code>/);
+});
+
 // 2026-11-14: a page or program that wrote an app frame to the bootloader (an open K2 dashboard tab) leaves it refusing
 // every write until the USB link resets. WebHID cannot reset the port the way tools/k2_flasher.py does, so the page
 // says what to do.

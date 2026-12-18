@@ -39,6 +39,7 @@
   #status.ok { color: var(--k-ok, #2ee86c); }
   #status.bad { color: var(--k-error, #ff4d57); }
   #status.warn { color: var(--k-caution, #ff9e2c); }
+  main.k-body { width: 100%; max-width: 720px; margin: 0 auto; }   /* one centred column: wider only stretches the boxes */
   .k-pad > * + * { margin-top: 10px; }
   .k-pad .k-pbr { padding-left: 0; padding-right: 0; }
   .k-pad .k-det[open] > :not(summary) { margin: 0 0 10px; }
@@ -85,7 +86,7 @@
     <div class="k-shd"><span>Release</span><span class="k-shd-r" id="latestInfo"></span></div>
     <div class="k-pad">
       <div class="k-actions"><button id="flashLatest" class="k-act k-danger" disabled>Flash release</button></div>
-      <div class="k-note">Install the latest tagged release. A full backup runs first.</div>
+      <div class="k-note" id="latestNote">Install the latest tagged release. A full backup runs first.</div>
     </div>
   </section>
 
@@ -125,6 +126,7 @@
         </div>
       </div>
       <div class="k-note" id="backupInfo"></div>
+      <div class="k-note">Restore writes the firmware only, never the stored data. To go back to the original firmware, flash it with <code>tools/k2_flasher.py flash --restore-native</code> and this ZIP.</div>
       <details class="k-det">
         <summary>Files</summary>
         <div><span id="dlMore"></span></div>
@@ -239,6 +241,7 @@
   }
 
   $("connect").onclick = async function () {
+    if (S.busy) return;   // a flash or backup is running: closing the device now would cut the write halfway
     if (S.dev) {
       try { await S.dev.close(); } catch (e) {}
       S.dev = null; S.appLink = null; S.bootLink = null;
@@ -306,15 +309,19 @@
     LATEST = j;
     var local = /^local-/.test(j.version);
     var when = j.built ? new Date(j.built) : null;
-    $("latestInfo").textContent = (local ? "Local build " : "Release ") + j.version +
-      (j.git && j.git !== j.version ? " (" + j.git + ")" : "") +
+    var shown = local ? j.version.slice("local-".length) : j.version;
+    $("latestInfo").textContent = (local ? "Local build " : "Release ") + shown +
+      (!local && j.git && j.git !== j.version ? " (" + j.git + ")" : "") +
       (when && !isNaN(when) ? ", " + when.toISOString().slice(0, 10) : "");
     $("flashLatest").textContent = local ? "Flash local build" : "Flash release " + j.version;
+    $("latestNote").textContent = local ? "Install the build served with this page. A full backup runs first."
+      : "Install the latest tagged release. A full backup runs first.";
     $("latestCard").hidden = false;
     refreshButtons();
   }
   function refreshButtons() {
     var linked = S.mode === "app" || S.mode === "bootloader";
+    $("connect").disabled = S.busy;
     $("flashLatest").disabled = S.busy || !LATEST || !linked;
     $("backup").disabled = S.busy || !linked;
     $("restoreBackup").disabled = S.busy || !S.backup || !linked;
@@ -333,7 +340,7 @@
     $("flashLatest").disabled = true;
     try {
       var bytes = await fetchLatest();
-      if (loadFirmware(bytes, "open_k2.k2 (" + LATEST.version + ")")) await runFlash();
+      if (loadFirmware(bytes, "open_k2.k2")) await runFlash();
     } catch (e) {
       setStatus("download failed", "bad");
       log("Latest build: " + (e && e.message ? e.message : e), "err");
@@ -458,7 +465,7 @@
       if (S.mode === "app") {
         await enterDfu();
         setStatus("rebooting...", "warn");
-        log("Click Connect, pick the WITRN.K2 device, then press Back up the K2 again.", "warn");
+        log("Click Connect, pick the WITRN.K2 device, then press Back up again.", "warn");
         try { await S.dev.close(); } catch (e) {}
         S.dev = null; S.appLink = null; setMode(null);
         return;
