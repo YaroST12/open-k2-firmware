@@ -317,6 +317,24 @@ class PreflightRefusalPrint(unittest.TestCase):
         frames = [(f"msg#{ids[0]} Ra%20refused:%20contract%20live\n").encode()]
         self.assertIn("cable arm refused: Ra refused: contract live", ct_start.start_failure_text(5, frames))
 
+    def test_a_pulsing_usb_a_port_names_itself_on_the_guard_refusal(self):
+        frames = [b"[TEST] spoof refused: VBUS pulses, a USB-A port (330 ms period)\n"]
+        text = ct_start.guard_refusal_text(frames, True)
+        self.assertIn("VBUS pulses, a USB-A port (330 ms period)", text)
+        self.assertIn("--cable off", text)
+        self.assertNotIn("top port", text)
+        self.assertIn("the device's own choice", text)
+        plain = ct_start.guard_refusal_text([], False)   # a cable on the plug: the guard's own words
+        self.assertIn(ct_start.REFUSAL_TEXT, plain)
+        self.assertIn("top port", plain)
+
+    def test_packed_pulse_refusal_decodes(self):
+        fmt = "[TEST] spoof refused: VBUS pulses, a USB-A port (%u ms period)\n"
+        ids = [k for k, v in logdb.load().items() if v == fmt]
+        self.assertTrue(ids, "the pulse refusal format is not in tools/logdb.json: rebuild the firmware")
+        frames = [(f"msg#{ids[0]} 14A\n").encode()]   # %u rides the wire in hex
+        self.assertIn("a USB-A port (330 ms period)", ct_start.guard_refusal_text(frames, False))
+
     def test_a_start_rd_refusal_line_is_printed(self):
         frames = [b"[TEST] START: Rd refused (sink inline)\n"]
         text = ct_start.start_failure_text(3, frames)
@@ -516,8 +534,13 @@ class CableDefaultRun(unittest.TestCase):
     """Without --cable ct_start sends no identity (the device's own choice, the EPR spoof, runs) and prints it; with --cable it
     sends that choice. A START the Ra guard refuses exits 6 and says how to run without the identity."""
 
-    def run_main(self, argv, started=None, device_choice=("builtin", 1), stateful=False):
+    def run_main(self, argv, started=None, device_choice=("builtin", 1), stateful=False, log=()):
         sent = []          # the choices passed to charger_cable (None = a read)
+        queued = list(log)  # log frames the K2 still holds after the polls (drain_log reads them)
+
+        class FakeTransport:
+            def read(self, ms):
+                return queued.pop(0) if queued else b""
         dev = {"c": device_choice}
         kinds = {0: "off", 1: "builtin", 2: "saved"}
         started = ct_start.STARTED if started is None else started
@@ -525,6 +548,7 @@ class CableDefaultRun(unittest.TestCase):
         class FakeLink:
             def __init__(self, *a):
                 self.tap = None
+                self.transport = FakeTransport()
 
             def call(self, cmd, payload=b""):
                 return ct_start.kr.Response(cmd, 1, 0, b"")
@@ -611,6 +635,15 @@ class CableDefaultRun(unittest.TestCase):
         rc, sent, text = self.run_main(["--wait", "5", "--cable", "builtin"], started=ct_start.REFUSED)
         self.assertEqual(rc, 6)
         self.assertNotIn("the device's own choice", text)
+
+    def test_a_pulsing_usb_a_port_exits_six_naming_the_pulses(self):
+        # the refusal line arrives after the last poll: ct_start drains the log before it prints
+        rc, sent, text = self.run_main(["--wait", "5"], started=ct_start.REFUSED,
+                                       log=[b"[TEST] spoof refused: VBUS pulses, a USB-A port (330 ms period)\n"])
+        self.assertEqual(rc, 6)
+        self.assertIn("VBUS pulses, a USB-A port", text)
+        self.assertIn("--cable off", text)
+        self.assertNotIn("top port", text)
 
 
 class LockReleaseAfterStart(unittest.TestCase):

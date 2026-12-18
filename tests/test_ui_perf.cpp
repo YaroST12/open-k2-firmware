@@ -12,6 +12,7 @@
 #include "k2/ui/ui.hpp"
 #include "ui_nav.h"
 #include "ui_stubs.h"
+#include "vbus_pulse_trace.h"
 #include "k2/drivers/lcd_timing.hpp"
 #include "k2/ui/run_layout.hpp"
 #include "k2/pd/pd_source.hpp"
@@ -40,6 +41,54 @@ static void fixture() {
         {pd::PdoType::Pps, 0, 3300, 11000, 5000, 55000}, {pd::PdoType::Pps, 0, 3300, 21000, 5000, 100000},
         {pd::PdoType::Avs, 0, 15000, 28000, 5000, 140000}};
     for (int i = 0; i < 7; i++) g_stub.caps.pdos[i] = mix[i];
+}
+
+
+// Pattern usb-a-sink-probe-pulse: a USB-A port behind an A-to-C cable pulses VBUS with no sink (the measured train,
+// tests/vbus_pulse_trace.h); the cable's Rp hangs off VBUS, so CC1 follows it. Px streamed per pulse period once the K2 has
+// latched the train.
+static void pulse_line(uint32_t t) {
+    const int32_t mv = pulse_trace::at(t);
+    g_stub.pm.vbus_mv = g_stub.pm_fast_mv = mv; g_stub.pm_fast_set = true;
+    g_stub.pm.current_ma = 0; g_stub.pm.power_mw = 0;
+    adc::Reading a{};
+    a.cc1_mv = mv >= 3300 ? 3300 : mv; a.cc2_mv = 1700; a.dp_mv = 0; a.dm_mv = 0;
+    g_stub.adc = a;
+}
+static unsigned pulse_px(uint8_t page, bool print, bool ring = false) {
+    g_stub = {};
+    pd::set_fake(0);
+    g_stub.pm_online = true;
+    pulse_line(0);
+    Ui ui;
+    ui.init(1000);
+    ui.set_rotation(0, 1000);
+    ui.tick(1000);
+    CHECK_EQ(ui.goto_page(page, 1000), true);
+    if (ring) { ui.on_button(Button::Back, ButtonEvent::Short, 1000); CHECK_EQ(ui.ring_view(), true); }   // the view the K2 rests in
+    uint32_t t = 1000;
+    for (; t < 4000; t += 20) { pulse_line(t); ui.tick(t); while (ui.painting()) ui.tick(t); }   // the latch, then a settled screen
+    g_lcd_pixels = 0;
+    unsigned worst = 0, ticks = 0;
+    for (; t < 4000 + 10 * 330; t += 20) {
+        const unsigned before = g_lcd_pixels;
+        pulse_line(t); ui.tick(t); while (ui.painting()) ui.tick(t);
+        if (g_lcd_pixels != before) ++ticks;
+        worst = std::max(worst, g_lcd_pixels - before);
+    }
+    if (print) std::printf("pulsing port, page %u%s: %u px over 10 periods, %u ticks painted, worst tick %u px\n", unsigned(page), ring ? " (ring view)" : "", g_lcd_pixels, ticks, worst);
+    return g_lcd_pixels;
+}
+static void test_pulsing_port_paints() {
+    // Home (user 2026-12-18): one steady screen while the train is latched, entered or in the ring view (924,804 px over 10
+    // periods before, about 1.6 screens per period).
+    CHECK_EQ(pulse_px(0, true), 0u);
+    CHECK_EQ(pulse_px(0, true, true), 0u);
+    // The other live pages, reported (not budgeted): their readings follow the pulse at the display rate.
+    pulse_px(1, true);
+    pulse_px(3, true);
+    pulse_px(static_cast<uint8_t>(Page::Graphs), true);
+    pulse_px(kPdPage, true);
 }
 
 static void test_page_switch_budgets() {
@@ -930,6 +979,7 @@ static void test_pipeline_model() {
 }
 
 int main() {
+    test_pulsing_port_paints();
     test_pipeline_model();
     test_tick_cost();
     test_home_idle_tick();

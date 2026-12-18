@@ -56,6 +56,11 @@ constexpr Topology classify(const Reading& r) {
     return rp == 2 ? Topology::DirectReceptacle : rp == 1 ? Topology::CableSingleCc : Topology::NoSource;
 }
 
+// The topology a START judges. A port that pulses VBUS with no sink (pd::VbusPulse, pattern usb-a-sink-probe-pulse) is a USB-A
+// port, so an A-to-C cable sits between it and the K2 whatever one sample of the lines read: no e-marker the spoof could stand in
+// for, and the one-wire fallback would drop the identity ~0.5 s into the run anyway.
+constexpr Topology start_topology(Topology read, bool vbus_pulsing) { return vbus_pulsing ? Topology::CableSingleCc : read; }
+
 // Only a receptacle charger (or a topology we cannot judge) may run the spoof.
 constexpr bool spoof_allowed(Topology t) { return t == Topology::DirectReceptacle || t == Topology::Unknown; }
 

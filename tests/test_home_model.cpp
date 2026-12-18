@@ -512,7 +512,23 @@ static void test_diag_dwell() {
     std::printf("stress fixture: %s after the dwell (mask 0x%x)\n", d.value.c_str(), unsigned(sm));
 }
 
+// A pulsing port (usb-a-sink-probe-pulse) holds Home on one mode whatever phase the reading caught, and drops the false NO VBUS pill.
+static void test_pulsing_port_mode() {
+    for (const int32_t mv : {0, 350, 999, 1000, 5140}) {
+        CHECK_EQ(static_cast<int>(mode_of(true, mv, false, true)), static_cast<int>(Mode::Idle));
+        CHECK_EQ(static_cast<int>(mode_of(true, mv, true, true)), static_cast<int>(Mode::Idle));
+    }
+    CHECK_EQ(static_cast<int>(mode_of(false, 5140, false, true)), static_cast<int>(Mode::NoMeter));
+    CHECK_EQ(static_cast<int>(mode_of(true, 5140, false, false)), static_cast<int>(Mode::Live));
+    CHECK_EQ(static_cast<int>(mode_of(true, 350, true, false)), static_cast<int>(Mode::Stale));
+    CHECK_EQ(static_cast<int>(mode_of(true, 350, false, false)), static_cast<int>(Mode::Idle));
+    CHECK_EQ(static_cast<int>(pill_of(Mode::Idle, Alarm::None, 0, true)), static_cast<int>(Pill::None));
+    CHECK_EQ(static_cast<int>(pill_of(Mode::Idle, Alarm::None, 0, false)), static_cast<int>(Pill::NoVbus));
+    CHECK_EQ(static_cast<int>(pill_of(Mode::Idle, Alarm::None, 2, true)), static_cast<int>(Pill::Pin));   // a held pin still shows
+}
+
 int main() {
+    test_pulsing_port_mode();
     test_alarm_thresholds();
     test_limit_bar();
     test_layout();

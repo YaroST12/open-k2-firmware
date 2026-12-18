@@ -1761,9 +1761,16 @@ void ChargerTestSession::confirmed_start() {
     run_guard_ = 0;
     one_wire_warned_ = false;
     if (choice.kind != ctcable::Kind::Off) {
-        topology_ = guard_topology(ctx_.now);
+        const bool pulse = ctx_.vbus_pulse.active();
+        topology_ = raguard::start_topology(guard_topology(ctx_.now), pulse);
         const bool refused = !raguard::spoof_allowed(topology_);
-        if (refused && !bypass) { set_stage(Stage::Refuse); return; }
+        refuse_pulse_ = refused && pulse;
+        if (refused && !bypass) {
+            // ct_start prints this line to say why it exits 6 (the "refuse" stage alone reads as a cable on the plug)
+            if (pulse) K2LOG("[TEST] spoof refused: VBUS pulses, a USB-A port (%u ms period)\n", unsigned(ctx_.vbus_pulse.period_ms()));
+            set_stage(Stage::Refuse);
+            return;
+        }
         run_guard_ = static_cast<uint8_t>((1 + static_cast<uint8_t>(topology_)) | (refused ? 0x80 : 0));
         if (refused) K2LOG("[GUARD] started anyway against a %s reading\n", raguard::name(topology_));
     }
@@ -2444,7 +2451,7 @@ static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
         else if (self_supplied()) msg = K2_P("Self-powered. VBUS stays up");
         break;
     }
-    case Stage::Refuse: msg = K2_P("Direct plug is the sure way"); tone = FooterTone::Caution; break;
+    case Stage::Refuse: msg = s_.refuse_pulse_ ? K2_P("Skip spoof on USB-A") : K2_P("Direct plug is the sure way"); tone = FooterTone::Caution; break;
     case Stage::Waiting: {
         const int cc1 = ctx_.analog ? ctx_.analog->cc1_mv : -1, cc2 = ctx_.analog ? ctx_.analog->cc2_mv : -1;
         const fusb302::LineTrial lt = fusb302::line_trial();
@@ -2698,6 +2705,10 @@ void ChargerTestPage::paint_warning() {
             gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 46, std::string_view(head, report_card::warn_head(s_.warn_, head, sizeof head)), kText, kBg);
             gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 26, std::string_view(pair, report_card::warn_pair(s_.warn_, pair, sizeof pair)), kText, kBg);
             gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 6, K2_PSV("Other port in use?"), kDim, kBg);   // the hint: a line, not a pill
+        } else if (s_.refuse_pulse_) {   // a pulsing USB-A port: its A-to-C cable has no e-marker for the spoof to stand in for
+            kit::draw_alert_band(c, kit::kBodyY, false, K2_PSV("USB-A port"));
+            gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 46, K2_PSV("USB-A has no e-marker."), kText, kBg);
+            gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 26, K2_PSV("The spoof won't apply."), kText, kBg);
         } else {
             kit::draw_alert_band(c, kit::kBodyY, false, K2_PSV("Cable connected"));
             gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 46, K2_PSV("the spoof won't reach"), kText, kBg);

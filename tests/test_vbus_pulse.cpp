@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // The pulse detector (k2/pd/vbus_pulse.hpp) on the measured waveform of a USB-A port probing for a sink.
 #include "k2/pd/vbus_pulse.hpp"
+#include "vbus_pulse_trace.h"
 #include <cstdint>
 #include <cstdio>
 #include <iterator>
@@ -10,22 +11,8 @@ static int g_n = 0, g_bad = 0;
 #define CHECK(c) do { g_n++; if (!(c)) { g_bad++; std::printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #c); } } while (0)
 
 namespace {
-// Xiaomi 120W A port, no sink, K2 passive (hardware 2026-12-17): the power trace's VBUS records (ms from the first, mV).
-// A record holds until the next one.
-struct Rec { std::uint32_t ms; std::int32_t mv; };
-constexpr Rec kTrace[] = {
-    {0, 330}, {64, 5140}, {205, 4010}, {224, 1750}, {245, 1110}, {264, 810}, {325, 380}, {392, 5140}, {535, 3170}, {555, 1640},
-    {575, 1050}, {595, 780}, {660, 340}, {724, 5150}, {868, 2260}, {888, 1460}, {908, 1030}, {928, 760}, {994, 1500},
-    {1059, 5140}, {1203, 2410}, {1224, 1360}, {1243, 970}, {1264, 720}, {1331, 5140}, {1517, 4920}, {1537, 1870},
-    {1557, 1280}, {1577, 920}, {1603, 600}, {1645, 350}, {1712, 5140}, {1856, 2460}, {1876, 1510}, {1896, 1060},
-    {1916, 780}, {1976, 340}, {2036, 5140}, {2196, 2120}, {2216, 1290}, {2236, 930}, {2256, 690}, {2321, 5140}};
-constexpr std::uint32_t kTraceMs = 2400;
-std::int32_t trace_at(std::uint32_t t) {
-    t %= kTraceMs;   // the train repeats
-    std::int32_t mv = kTrace[0].mv;
-    for (const auto& r : kTrace) if (r.ms <= t) mv = r.mv;
-    return mv;
-}
+using pulse_trace::kTraceMs;
+std::int32_t trace_at(std::uint32_t t) { return pulse_trace::at(t); }
 struct Run { std::uint32_t started_at = 0, ended_at = 0; int starts = 0, ends = 0; };
 // Samples every step ms from t0 to t1 with the given level function; a stall [s0, s1) takes no samples (a long paint).
 template <typename F>

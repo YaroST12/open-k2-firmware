@@ -679,6 +679,7 @@ private:
     bool list_ok_ K2_BSS_INIT(false);                // "Start anyway" on the list warning (OK, or a remote START while it shows): launch() skips the check once
     bool guard_bypass_ K2_BSS_INIT(false);           // "Start anyway": the guard's reading is recorded, the spoof runs regardless
     bool skip_spoof_run_ K2_BSS_INIT(false);         // "Start, skip spoof" on the Refuse stage: this run carries no identity, the stored pick stays
+    bool refuse_pulse_ K2_BSS_INIT(false);           // the Refuse stage is up for a pulsing USB-A port, not a cable the lines showed (its words)
     // The planned re-attach (rdintent::plan_reattach): a self-powered START with a 6 A identity against a source whose offer the
     // cable holds down (rdintent::offer_held_by_cable: below its own claim, nothing above 3 A) makes the K2 blink off once, so the
     // charger reads the cable at a real attach. confirm_reattach_ = the confirmation on screen announces it (only when the

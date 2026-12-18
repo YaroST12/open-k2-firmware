@@ -6,7 +6,7 @@ Algorithms -> restore all selected -> Next (Spoof cable) -> Next (Review, START 
 nothing is touched) -> OK (confirms: Ra guard, identity, then Rd as the last stage) -> the "waiting" stage (the K2 stays
 responsive) -> the run starts by itself, then the run id must go up. The presses follow the stage, they are never
 blind: OK in "waiting" would cancel the START. When the Ra guard refuses the chosen identity ("refuse": the plug
-carries a cable, not a charger) the refusal is cancelled and the exit code is 6. When the run id stays 0 the START
+carries a cable, not a charger, or the port pulses VBUS like a USB-A port) the refusal is cancelled and the exit code is 6. When the run id stays 0 the START
 preflight refused: its reason (the K2's "[TEST] preflight refused" log line, read from the USB log on the same HID
 link) is printed with the run id, exit code 5. A summary is never printed for a run
 that did not start. Then polls `charger-test status`
@@ -35,7 +35,8 @@ picked another, so a charger whose PDO 1 has the EPR bit gets its EPR and AVS le
 before START, and it is whatever was picked last on the device (a remembered off prints a WARNING). --cable serves this run
 only: the device's choice is read first, the given one is sent before START, and the read one is put back when ct_start ends
 (a run still going at the end of --wait refuses the write: a WARNING says the choice was not restored).
-A charger that is not on the plug directly (a cable in between) is refused by the Ra guard (exit 6) for any identity but off.
+A charger that is not on the plug directly (a cable in between) is refused by the Ra guard (exit 6) for any identity but off; so is
+a USB-A port that pulses VBUS with no sink (its A-to-C cable has no e-marker to spoof).
 A charger whose PDO list differs from its card's last run stops at the K2's "List changed" warning; the warning is printed to stderr and
 the tool presses Start anyway (the result joins the card as another list). Cancel the run from the K2 (BACK) to decline.
 """
@@ -230,6 +231,17 @@ def last_preflight_refusal(frames):
     refused = [l for l in (logdb.decode_line(l) for l in text.splitlines())
                if l.startswith("[TEST] ") and "refused" in l]
     return refused[-1].rstrip("\n") if refused else None
+
+
+def guard_refusal_text(frames, own_choice):
+    """The stderr line for the Ra guard's refusal (exit 6). A pulsing USB-A port (pattern usb-a-sink-probe-pulse) logs its own
+    "[TEST] spoof refused: VBUS pulses ..." line: its A-to-C cable has no e-marker, so the top-port advice does not apply."""
+    tail = "; the identity was the device's own choice" if own_choice else ""
+    reason = last_preflight_refusal(frames)
+    if reason and "VBUS pulses" in reason:
+        return (f"refusing to start: {reason.removeprefix('[TEST] ')}; its A-to-C cable has no e-marker for the spoof "
+                f"(use --cable off){tail}")
+    return f"refusing to start: {REFUSAL_TEXT} (use --cable off, or put the charger on the top port){tail}"
 
 
 def start_failure_text(before, frames):
@@ -489,9 +501,8 @@ def _main(argv, held):
         finally:
             link.tap = None
         if started == REFUSED:
-            print(f"refusing to start: {REFUSAL_TEXT} (use --cable off, or put the charger on the top port)"
-                  + ("; the identity was the device's own choice" if a.cable is None else ""),
-                  file=sys.stderr)
+            drain_log(link, log_frames, 0.5)   # the pulse refusal line may still be queued on the K2
+            print(guard_refusal_text(log_frames, a.cable is None), file=sys.stderr)
             return 6
         if started != STARTED:
             drain_log(link, log_frames)   # the refusal line may still be queued on the K2

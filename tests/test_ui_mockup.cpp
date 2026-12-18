@@ -18,6 +18,7 @@
 #include "k2/pd/pdtrace.hpp"
 #include <cstdio>
 #include <cstdlib>
+#include "vbus_pulse_trace.h"
 #include <cstring>
 
 using namespace k2;
@@ -1037,6 +1038,29 @@ int main() {
         for (int n = 0; n < 4; ++n) tg.tick(tt += 100);
         render(tg, tt, "trigger_scan_done");
         g_stub.fc_scan_res.clear();
+    }
+
+    // Home on a USB-A port that pulses VBUS with no sink (pattern usb-a-sink-probe-pulse, the measured train): one steady screen,
+    // the info rows name the pulses. Frames home_pulse_rot0..3.
+    for (uint8_t rot = 0; rot < 4; ++rot) {
+        const auto line = [](uint32_t at) {
+            const int32_t mv = pulse_trace::at(at);
+            g_stub.pm.vbus_mv = g_stub.pm_fast_mv = mv; g_stub.pm_fast_set = true;
+            adc::Reading a{}; a.cc1_mv = mv >= 3300 ? 3300 : mv; a.cc2_mv = 1700; g_stub.adc = a;
+        };
+        g_stub = {}; pd::set_fake(0); g_stub.pm_online = true; line(0);
+        Ui hp; hp.init(0); hp.configure_rotation(false, rot);
+        uint32_t tp = 1000;
+        hp.goto_page(uint8_t(Page::Home), tp);
+        for (; tp < 4000; tp += 20) { line(tp); hp.tick(tp); }
+        char name[24]; std::snprintf(name, sizeof name, "home_pulse_rot%u", unsigned(rot));
+        for (int more = 0; more < 40 && hp.painting(); ++more) { line(tp); hp.tick(tp); tp += 20; }
+        dump(name);
+        if (rot == 0) {   // the ring view, where the K2 rests
+            hp.on_button(Button::Back, ButtonEvent::Short, tp);
+            for (int k = 0; k < 40; ++k) { line(tp); hp.tick(tp); tp += 20; }
+            dump("home_pulse_ring_rot0");
+        }
     }
 
     printf("mockups dumped\n");
