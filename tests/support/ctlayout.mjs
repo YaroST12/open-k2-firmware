@@ -36,8 +36,8 @@ export function deep() {
   s.push(S("vooc", 5000, "skip", { reason: NOOFFER }));
   return withIndex(s);
 }
-// The step table's detail lines a Deep run must show, word for word (none of them with "none").
-export const DEEP_NOTES = ["Xiaomi chain / done, verified", "now PPS 5-11V 5A", "mode 3.4-5.5V 1-3A", "mode 5.5-11V 1-4A", "deep sweep (71 points)", "deep sweep (121 points)", "Class A only (12 V max)", "request failed", "not advertised"];
+// The evidence panels' words a Deep run must show, word for word (none of them with "none"; Mode reads as its kv row).
+export const DEEP_NOTES = ["Xiaomi chain / done, verified", "now PPS 5-11V 5A", "Mode: 3.4-5.5V 1-3A", "Mode: 5.5-11V 1-4A", "deep sweep (71 points)", "deep sweep (121 points)", "Class A only (12 V max)", "request failed", "not advertised"];
 // Failures and skips with the longest reasons the K2 sends.
 export function failing() {
   const s = baseus().map((r) => ({ ...r, measured_mv: r.result === "fail" ? 7412 : r.target_mv ? m(r.target_mv) : 0 }));
@@ -49,8 +49,8 @@ export function failing() {
   return withIndex(s);
 }
 
-// In-page: every ResultGrid row holds its cells and bracket labels with a clear gap to its bottom rule; every step cell is one
-// line; the step note sits below its pill, not on it.
+// In-page: every ResultGrid row holds its cells and bracket labels with a clear gap to its bottom rule; every evidence
+// panel that a picked cell opened is free of the wire's "none" word.
 export function layoutCheck() {
   var bad = [];
   function lines(e) {   // the lines of e's own text (child elements are checked on their own)
@@ -79,19 +79,9 @@ export function layoutCheck() {
       }
     });
   });
-  document.querySelectorAll("#ct-results td").forEach(function (td, i) {
-    if (td.classList.contains("mono") && lines(td) > 1) bad.push({ k: "step-cell-wrapped", t: td.textContent });
-    var p = td.querySelector(".pill"), n = td.classList.contains("note") ? td : td.querySelector(".note");
-    if (p && n && n.textContent && n.getBoundingClientRect().top < p.getBoundingClientRect().bottom + 2) bad.push({ k: "note-on-pill", t: n.textContent });
-    if (n && /(^| )none( |$)/.test(n.textContent)) bad.push({ k: "none-detail", t: n.textContent });
-    if (n && td.classList.contains("note")) {   // the detail line: clear of the pill above it
-      var pp = td.parentElement.previousElementSibling, pl = pp && pp.querySelector(".pill");
-      var rg = document.createRange(); rg.selectNodeContents(n); var nr = rg.getBoundingClientRect(), pr = pl && pl.getBoundingClientRect();
-      if (pl && nr.left < pr.right && nr.right > pr.left && nr.top < pr.bottom + 2) bad.push({ k: "note-on-pill", t: n.textContent });
-    }
+  document.querySelectorAll(".ct-ev").forEach(function (b) {
+    if (/(^|\W)none(\W|$)/.test(b.textContent)) bad.push({ k: "none-detail", t: b.textContent.slice(0, 80) });
   });
-  var sc = document.querySelector("#ct-results .test-scroll");
-  if (sc && innerWidth >= 1000 && sc.scrollWidth > sc.clientWidth + 1) bad.push({ k: "steps-scroll-desktop", d: sc.scrollWidth - sc.clientWidth });
   return bad;
 }
 

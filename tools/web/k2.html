@@ -754,14 +754,11 @@ main { display: grid; gap: 12px; padding: 12px 14px 28px; grid-template-columns:
 .msg:empty { display: none; }
 .msg.warn { color: var(--warn); } .msg.bad { color: var(--bad); }
 .empty { color: var(--muted); }
-.test-scroll { overflow-x: auto; }
-.test-scroll table { min-width: 520px; }
-/* the step table: values stay on one line (the box scrolls sideways on a phone); the detail line sits under its pill */
-.ct-steps td, .ct-steps th { padding-right: 8px; white-space: nowrap; }
-.ct-steps td { vertical-align: middle; padding-top: 6px; padding-bottom: 6px; }
-.ct-steps tr.ct-has-why > td { border-bottom: 0; padding-bottom: 3px; }
-.ct-steps tr.ct-why > td { padding-top: 0; padding-bottom: 8px; line-height: 16px; white-space: normal; }
-.ct-steps tr.ct-why > td > div { position: sticky; left: 0; max-width: 300px; }   /* stays in view when a phone scrolls the table sideways */
+/* the picked step's evidence, under the grid that showed it: one box per step, the numbers on the kit's kv rows */
+.ct-ev { border: 1px solid var(--line); border-radius: 5px; padding: 8px 10px; margin-top: 8px; background: var(--soft); color: var(--ink); }
+.ct-ev-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; }
+.ct-ev .kv { margin-top: 6px; font-size: 13px; }
+.ct-ev-why { margin-top: 6px; font-size: 13px; }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; }
 .tile { background: var(--soft); border: 1px solid var(--line); border-radius: 5px; padding: 8px 10px; }
@@ -1117,21 +1114,20 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
   <section class="card s12" id="c-chargertest" data-page="test" aria-label="Charger test results" hidden>
     <h2>Charger test <span class="sub"><span class="pill mono" id="ct-state">-</span></span></h2>
     <p class="note">PASS means the charger negotiated the level and held the measured voltage. It does not test rated current,
-      power or PD revision conformance. Start a run above or with the K2's own wizard. This card reads the results.</p>
-    <dl class="kv" id="ct-kv"></dl>
-    <details>
-      <summary>Source evidence and safety at run start</summary>
-      <dl class="kv" id="ct-evidence"></dl>
-      <p class="note">The header tells PD2.0 from PD3.x. It does not give the exact PD3 minor revision.
-        RMDO is the source's self-report. Capabilities show features and are not independent revision tests.
-        A spoofed identity never raises physical cable limits.</p>
-    </details>
+      power or PD revision conformance. Start a run above or with the K2's own wizard. Click a cell of the grid for the step's evidence.</p>
+    <p class="mono" id="ct-runline">No run read yet.</p>
     <div id="ct-results" class="empty">No run read yet.</div>
     <div class="row">
       <button id="ct-publish" class="primary">Publish</button>
       <button id="ct-refresh" class="needs-link" disabled>Refresh results</button>
     </div>
     <details class="ct-debug"><summary>Debug</summary>
+      <dl class="kv" id="ct-debug-kv"></dl>
+      <p class="note">Source evidence and safety at run start:</p>
+      <dl class="kv" id="ct-evidence"></dl>
+      <p class="note">The header tells PD2.0 from PD3.x. It does not give the exact PD3 minor revision.
+        RMDO is the source's self-report. Capabilities show features and are not independent revision tests.
+        A spoofed identity never raises physical cable limits.</p>
       <p class="note">The run as the page read it. Publish makes the charger file.</p>
       <button id="ct-json" class="needs-link" disabled>Save run log (debug)</button>
     </details>
@@ -13707,6 +13703,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function num(n) { return String(Math.round(n * 1000) / 1000); }
   function hex(v, n) { return "0x" + (v >>> 0).toString(16).toUpperCase().padStart(n, "0"); }
   function volts(mv, d) { return (mv / 1000).toFixed(d === undefined ? 3 : d); }
+  // K2-style units for the charger-test evidence: no space before the unit, decimals trimmed ("20V", "20.36V", "1A", "19-21V").
+  function ctV(mv, d) { var s = (mv / 1000).toFixed(d === undefined ? 2 : d); return (s.indexOf(".") < 0 ? s : s.replace(/0+$/, "").replace(/\.$/, "")) + "V"; }
+  function ctA(ma) { var s = (ma / 1000).toFixed(2); return (s.indexOf(".") < 0 ? s : s.replace(/0+$/, "").replace(/\.$/, "")) + "A"; }
+  function ctRange(lo, hi) { return ctV(lo).slice(0, -1) + "-" + ctV(hi); }
   function put(id, text) { var e = $(id); if (e.textContent !== text) e.textContent = text; }
   function msg(id, text, cls) { var e = $(id); e.textContent = text || ""; e.className = "msg" + (cls ? " " + cls : ""); }
   // Fill a <dl class=kv> from [label, value, mono?] rows; value may be a Node.
@@ -15969,6 +15969,32 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
 
   // ---- Charger Test: read-only snapshots; all activation remains in the physical wizard -------------------------
   var ctBusy = false;
+  // The picked step's evidence: what was asked, what came back, the window it was judged in, and the words why.
+  // rows: the wire steps; idx: the step indexes the picked cell carries (a range cell carries its whole run of steps).
+  function ctEvidence(rows, idx) {
+    var wrap = el("div");
+    idx.forEach(function (i) {
+      var s = rows[i];
+      if (!s) return;
+      var x = K2Report.stepExtras(rows, i), box = el("div", undefined, "ct-ev"), head = el("div", undefined, "ct-ev-head");
+      head.appendChild(el("span", (s.group || "").toUpperCase() + " " + s.protocol + (s.target_mv ? " " + ctV(s.target_mv) : ""), "mono"));
+      head.appendChild(el("span", s.result.toUpperCase(), "pill " + (s.result === "pass" ? "ok" : s.result === "fail" ? "bad" : "warn")));
+      box.appendChild(head);
+      var nums = [];
+      if (s.request_ma) nums.push(["Request", ctA(s.request_ma)]);
+      nums.push(["Measured", s.measured_mv ? ctV(s.measured_mv, 3) : "n/a"]);
+      if (x.lo_mv) nums.push(["Window", ctRange(x.lo_mv, x.hi_mv)]);
+      if (x.mode) nums.push(["Mode", x.mode]);
+      kv(box.appendChild(el("dl", undefined, "kv")), nums);
+      // only words that say something ("none" is the wire's empty reason, never shown)
+      var said = function (t) { return t && t !== "none" ? t : ""; };
+      var why = [said(s.explanation) || said(s.reason), s.detail ? said(s.detail_reason) : "", x.after ? "now " + x.after : ""]
+        .filter(Boolean).join(" / ");
+      if (why) box.appendChild(el("div", why, "ct-ev-why"));
+      wrap.appendChild(box);
+    });
+    return wrap;
+  }
   function renderChargerTest(r) {
     var old = S.chargerTest;
     if (!r.steps.length && old && old.run_id === r.run_id && old.revision === r.revision &&
@@ -15978,7 +16004,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     S.chargerTest = r;
     ctPubPrep(r);
     put("ct-state", r.state + (r.reason !== "none" ? " / " + r.reason : ""));
-    kv($("ct-kv"), [
+    // One compact line: the run this card reads. The stage, the selections and the run-start evidence are Debug matter.
+    put("ct-runline", r.run_id ? "Run #" + r.run_id + " · " + r.total + " steps · " + r.state +
+      (r.state !== "done" && r.current < r.total ? " · step " + r.current + " of " + r.total : "") : "No run read yet");
+    kv($("ct-debug-kv"), [
       ["Run", r.run_id ? "#" + r.run_id + " / revision " + r.revision + " / step " + r.current + " of " + r.total : "Not started"],
       ["Wizard now", r.stage || "Unavailable in legacy firmware"],
       ["Run selection", r.selection ? chips(r.selection.run) : "Unavailable. The legacy schema omits some entries"],
@@ -15997,18 +16026,21 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
         ["Header class", e.wire_revision],
         ["RMDO", e.source_rmdo ? e.source_rmdo.revision + " / version " + e.source_rmdo.version + " (source self-report)" : "Not observed"],
         ["Advertised features", chips(features)],
-        ["Monitor ceiling", volts(e.monitor_mv, 1) + " V"],
+        ["Monitor ceiling", ctV(e.monitor_mv, 1)],
         ["Physical cable guard", (e.physical_cable.observed ? "Real-wire observation: " : "Unknown, conservative: ") +
-          volts(e.physical_cable.max_mv, 1) + " V / " + num(e.physical_cable.max_ma / 1000) + " A (not a rating certification)"],
+          ctV(e.physical_cable.max_mv, 1) + " / " + ctA(e.physical_cable.max_ma) + " (not a rating certification)"],
         ["Spoof at start", e.spoof_on ? "Armed. Physical limits stay unchanged" : "Off"],
         ["Revision / power", "No independent minor-revision or rated-current/power test"]];
     }
     kv($("ct-evidence"), evidence);
     var box = $("ct-results");
+    // One grid per run: the run view above draws it whenever the page follows the run (it is drawn first, so this sees it).
+    // This card draws its own only when that grid is not showing this run (legacy firmware, or the rows never read).
+    var above = !!r.run_id && CT.rowsFor === r.run_id + "/" + r.total && !$("ctr-gridbox").hidden;
     var sig = !r.run_id ? "norun" : r.steps.length !== r.total ? "mismatch:" + r.run_id + ":" + r.revision + ":" + r.steps.length + ":" + r.total
-      : [r.run_id, r.revision, r.state, r.reason, r.steps.length, r.steps.map(function (s) { return s.result + ":" + s.measured_mv; }).join(",")].join("|");
+      : [r.run_id, r.revision, r.state, r.reason, r.steps.length, above ? "above" : "own",
+         r.steps.map(function (s) { return s.result + ":" + s.measured_mv; }).join(",")].join("|");
     if (box.dataset.sig === sig) return;
-    var prevDet = box.querySelector("details"), wasOpen = !!(prevDet && prevDet.open);
     box.dataset.sig = sig;
     box.textContent = "";
     if (!r.run_id) { box.className = "empty"; box.textContent = "No run yet. Start one above, or with the K2's own wizard."; return; }
@@ -16016,34 +16048,17 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       box.className = "empty"; box.textContent = "Results changed. Refresh to read one consistent snapshot."; return;
     }
     box.className = "";
-    // The grid above (Run a charger test) is the one place with the verdicts; this is the evidence behind them, every step in one table.
-    var detail = el("details"), summary = el("summary");
-    if (wasOpen) detail.open = true;
-    summary.textContent = "Every step with its evidence (" + r.steps.length + ")";
-    detail.appendChild(summary);
-    var scroll = el("div", undefined, "test-scroll"), table = el("table", undefined, "ct-steps"), head = el("tr");
-    ["Unit", "Algorithm / scope", "Target", "Request setting", "Measured", "Window", "Result / reason"].forEach(function (s) { head.appendChild(el("th", s)); });
-    table.appendChild(head);
-    r.steps.forEach(function (s, i) {
-      var tr = el("tr"), result = el("td"), x = K2Report.stepExtras(r.steps, i);
-      tr.appendChild(el("td", s.group.toUpperCase(), "mono"));
-      tr.appendChild(el("td", s.protocol, "mono"));
-      tr.appendChild(el("td", s.target_mv ? volts(s.target_mv, 2) + " V" : "—", "mono"));
-      tr.appendChild(el("td", s.request_ma ? num(s.request_ma / 1000) + " A limit" : "—", "mono"));
-      tr.appendChild(el("td", s.measured_mv ? volts(s.measured_mv, 3) + " V" : "—", "mono"));
-      tr.appendChild(el("td", x.lo_mv ? volts(x.lo_mv, 2) + "-" + volts(x.hi_mv, 2) + " V" : "—", "mono"));
-      result.appendChild(el("span", s.result.toUpperCase(), "pill " + (s.result === "pass" ? "ok" : s.result === "fail" ? "bad" : "warn")));
-      // the detail line: only words that say something ("none" is the wire's empty reason, never shown)
-      var said = function (t) { return t && t !== "none" ? t : ""; };
-      var reason = [said(s.explanation) || said(s.reason), s.detail ? said(s.detail_reason) : "", x.mode ? "mode " + x.mode : "", x.after ? "now " + x.after : ""]
-        .filter(Boolean).join(" / ");
-      tr.appendChild(result); table.appendChild(tr);
-      if (!reason) return;
-      // the detail on a line of its own under the step, across the columns: never squeezed beside the pill
-      var why = el("tr", undefined, "ct-why"), wtd = el("td", undefined, "note");
-      wtd.colSpan = 6; wtd.appendChild(el("div", reason)); why.appendChild(el("td")); why.appendChild(wtd); table.appendChild(why); tr.className = "ct-has-why";
-    });
-    scroll.appendChild(table); detail.appendChild(scroll); box.appendChild(detail);
+    if (CT.resPick && CT.resPick.run !== r.run_id + "/" + r.revision) CT.resPick = null;   // a new run drops the pick
+    if (above) {
+      CT.resPick = null;
+      box.appendChild(el("p", "The grid above shows this run. Click one of its cells for the step's evidence.", "note"));
+      return;
+    }
+    var gw = Math.min(box.clientWidth > 0 ? box.clientWidth : 720, 720);
+    box.innerHTML = K2Kit.resultGridHtml(CtGrid.layout(r.steps, { metrics: CtGrid.webMetrics(gw), fold: false, absentCell: true,
+      monitorMv: e ? e.monitor_mv : 0 }));
+    box.appendChild(el("div", undefined, "ct-evpick"));   // the picked step's evidence lands here
+    ctResMark();
   }
   async function readChargerTest(full) {
     if (!S.k2 || ctBusy) return null;
@@ -16124,7 +16139,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var CT_ACTIVE = ["baseline", "requesting", "holding", "releasing", "detach charger", "initializing...", "svooc ceiling", "pd spec"];
   var CT = { phase: "setup", meta: null, view: null, noView: false, rows: [], rowsFor: "", fetchKey: "", queue: [], sig: "",
              cancelling: false, busy: false, quiet: 0, runId: 0, startedAt: 0, cancelled: false, savedLoaded: false, plan: null,
-             spec: null, depth: 0, depthDraft: false, sweepDraft: false, specDraft: false, pickKey: "" };   // spec: the Deep run's PD spec section, read once the run is over (it joins the grid below the unit rows)
+             spec: null, depth: 0, depthDraft: false, sweepDraft: false, specDraft: false, pickKey: "", pickSteps: null, pickTitle: "", resPick: null };   // spec: the Deep run's PD spec section, read once the run is over (it joins the grid below the unit rows)
   var CT_DEPTHS = {
     "1": { label: "Light", note: "Checks what charger offers (VBUS stays at 5 V)" },
     "0": { label: "Medium", note: "Tests each advertised voltage" },
@@ -16262,20 +16277,57 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   // The picked chip: its steps (or, for a chip with none, its words). The grid is redrawn on every step, so the mark is put back
   // from this key; a second click on the picked chip closes it. K2Dash.ctPick only sets.
   function ctPickKey(c) { return c.getAttribute("data-steps") || "t:" + (c.getAttribute("title") || ""); }
-  function ctMarkPick() {
-    if (CT.pickKey && CT.pickKey.indexOf("t:") !== 0 && !K2Dash.state.pick) CT.pickKey = "";   // a new run dropped the pick
-    Array.prototype.forEach.call($("ctr-grid").querySelectorAll(".k-vc"), function (x) { x.classList.toggle("k-vc-sel", !!CT.pickKey && ctPickKey(x) === CT.pickKey); });
+  // The evidence panel under the run grid: the picked cell's steps, refreshed on every redraw (a live step's numbers move).
+  function ctPickPanel() {
+    var host = $("ctr-pick");
+    host.textContent = "";
+    if (!CT.pickKey) return;
+    if (CT.pickSteps && CT.pickSteps.length) {
+      var panel = ctEvidence(CT.rows, CT.pickSteps);
+      if (panel.childNodes.length) { host.appendChild(panel); return; }
+    }
+    put("ctr-pick", CT.pickTitle || "");   // a word cell with no steps keeps its title line
   }
-  function ctUnpick() { CT.pickKey = ""; put("ctr-pick", ""); K2Dash.ctPick(null); ctMarkPick(); }
+  function ctMarkPick() {
+    if (CT.pickKey && CT.pickKey.indexOf("t:") !== 0 && !K2Dash.state.pick) { CT.pickKey = ""; CT.pickSteps = null; }   // a new run dropped the pick
+    Array.prototype.forEach.call($("ctr-grid").querySelectorAll(".k-vc"), function (x) { x.classList.toggle("k-vc-sel", !!CT.pickKey && ctPickKey(x) === CT.pickKey); });
+    ctPickPanel();
+  }
+  function ctUnpick() { CT.pickKey = ""; CT.pickSteps = null; CT.pickTitle = ""; put("ctr-pick", ""); K2Dash.ctPick(null); ctMarkPick(); }
   $("ctr-grid").onclick = function (ev) {
     var c = ev.target.closest ? ev.target.closest(".k-vc") : null;
     if (!c || ctPickKey(c) === CT.pickKey) { ctUnpick(); return; }
     var title = c.getAttribute("title") || "";
     var ds = (c.getAttribute("data-steps") || "").split(",").filter(Boolean).map(Number).filter(function (x) { return !isNaN(x); });
-    CT.pickKey = ctPickKey(c);
-    put("ctr-pick", title);
+    CT.pickKey = ctPickKey(c); CT.pickSteps = ds; CT.pickTitle = title;
     K2Dash.ctPick(ds, title);
     ctMarkPick();
+  };
+  // The results card's own grid (drawn only when the run view above is not showing this run): the same click, the same panel.
+  function ctResMark() {
+    var box = $("ct-results"), pick = CT.resPick;
+    Array.prototype.forEach.call(box.querySelectorAll(".k-vc"), function (x) {
+      x.classList.toggle("k-vc-sel", !!pick && (x.getAttribute("data-steps") || "t:" + (x.getAttribute("title") || "")) === pick.key);
+    });
+    var host = box.querySelector(".ct-evpick");
+    if (!host) return;
+    host.textContent = "";
+    if (pick && pick.steps.length && S.chargerTest) {
+      var panel = ctEvidence(S.chargerTest.steps, pick.steps);
+      if (panel.childNodes.length) host.appendChild(panel);
+    }
+  }
+  $("ct-results").onclick = function (ev) {
+    var c = ev.target.closest ? ev.target.closest(".k-vc") : null;
+    if (!c) return;
+    var key = c.getAttribute("data-steps") || "t:" + (c.getAttribute("title") || "");
+    if (CT.resPick && CT.resPick.key === key) CT.resPick = null;
+    else {
+      var ds = (c.getAttribute("data-steps") || "").split(",").filter(Boolean).map(Number).filter(function (x) { return !isNaN(x); });
+      var r = S.chargerTest;
+      CT.resPick = { key: key, steps: ds, run: r ? r.run_id + "/" + r.revision : "" };
+    }
+    ctResMark();
   };
   $("rd-curves").addEventListener("click", function (ev) { if (ev.target.closest && ev.target.closest("[data-curve-close]")) ctUnpick(); });
 
@@ -16395,11 +16447,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       if (showGrid) await ctRead(k2, st, gen);   // setup and done too: a finished run on the K2 fills the grid on page load
       if (S.gen !== gen) return;
       if (CT.phase !== "starting" && !CT.queue.length) K2Dash.ctTick(k2, st, CT.rows);   // step curves after the plan rows are read
-      // the results card follows too once every row of this revision is read
-      renderChargerTest(showGrid && CT.fetchKey === ctKey(st) && !CT.queue.length ? Object.assign({}, st, { steps: CT.rows.slice() }) : st);
-      if (CT.phase !== "running") { ctBusyNote(v); ctDrawGrid(st, false); return; }
+      // the results card follows too once every row of this revision is read; the run grid is drawn first, so the card
+      // sees whether that grid is showing this run (one grid per run)
+      var full = showGrid && CT.fetchKey === ctKey(st) && !CT.queue.length ? Object.assign({}, st, { steps: CT.rows.slice() }) : st;
+      if (CT.phase !== "running") { ctBusyNote(v); ctDrawGrid(st, false); renderChargerTest(full); return; }
       if (st.run_id !== CT.runId) CT.runId = st.run_id;
       ctRenderLive(st, v, active);
+      renderChargerTest(full);
       CT.quiet = active ? 0 : CT.quiet + 1;
       if (CT.quiet >= 2) await ctFinish(k2, gen);
     } finally { CT.busy = false; }
@@ -16445,6 +16499,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   function ctGridClear() {
     CT.rows = []; CT.rowsFor = ""; CT.fetchKey = ""; CT.queue = []; CT.sig = ""; CT.spec = null; CT.svooc = null;
+    CT.pickKey = ""; CT.pickSteps = null; CT.pickTitle = ""; CT.resPick = null;
     $("ctr-grid").textContent = ""; $("ctr-gridbox").hidden = true; put("ctr-gridhead", ""); put("ctr-pick", "");
   }
   function fmtSecs(s) { return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
@@ -16530,7 +16585,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var box = $("ctr-summary"); box.textContent = "";
     if (!r) { box.appendChild(el("p", "The run ended, but its results did not read cleanly. Use Refresh results below.", "note")); return; }
     CT.rows = r.steps.slice(); CT.rowsFor = r.run_id + "/" + r.total; CT.fetchKey = ctKey(r); CT.queue = []; CT.sig = ""; CT.spec = r.spec || null;
-    renderChargerTest(r); ctDrawGrid(r, false);
+    ctDrawGrid(r, false); renderChargerTest(r);
     K2Dash.ctTick(k2, r, CT.rows);
     var words = CtGrid.tallyText(CtGrid.tallyOf(r.steps));   // the grid's own counts: pass, fail, caution, listed, skip
     var secs = CT.view && CT.view.run_elapsed_s ? CT.view.run_elapsed_s : Math.round((Date.now() - CT.startedAt) / 1000);
@@ -16675,7 +16730,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     S.samples = []; S.st = null; S.ping = null; S.vdd = null; S.pdoKey = ""; S.pdoDirty = true; S.emDirty = true; S.lastCableAge = null;
     S.lastEnergy = null; S.emScanAt = 0; S.due = {}; S.memShown = false; $("mem").className = "empty"; $("mem").textContent = "No answer yet."; leaseSeenArmed = false; $("lease").hidden = true; S.stats = { usb: null, rst: null, fault: null }; S.ripple = null;
     S.chargerTest = null; $("ct-results").textContent = "No run read yet.";
-    $("ct-kv").textContent = $("ct-evidence").textContent = "";
+    $("ct-runline").textContent = "No run read yet.";
+    $("ct-debug-kv").textContent = $("ct-evidence").textContent = "";
     $("pdos").className = "empty"; $("pdos").textContent = "Not connected."; S.pdos = null; S.pdoMeta = null; S.eprPdos = []; S.eprState = 0; S.eprRaw = []; S.eprHeld = false; kitReset();
     $("adc-raw").className = "empty"; $("adc-raw").textContent = "Not read yet.";
     S.sess = K2Kit.sessionNew(); S.vref = null; S.mem = null; S.lease = null;
