@@ -11,120 +11,135 @@
   Pure static page: no build step, no backend. Chrome/Edge (Chromium) only, over https.
   Protocols: app remote link via k2proto.js (tools/web/k2proto.js, staged next to this page by the
   workflow and by `make webhid`), bootloader + .k2 container via k2boot.js (mirrors
-  tools/k2_flasher.py).
+  tools/k2_flasher.py). Style: k2kit.css (tools/web/k2kit.css, the K2's UI language for the web,
+  docs/ui/UI_SYSTEM.md sections 4-5), staged next to this page by `make site` and `make webhid`;
+  this page sizes the kit's components, it never restyles them.
 -->
+<link rel="stylesheet" href="k2kit.css">
 <style>
+  /* The flasher wears the dashboard's design (tools/web/k2.html): the same shell (k-app, k-shell, the mast
+     with its status item and Connect key), the same section language (k-body, k-sec, k-shd with its right
+     item, k-pad, k-kv, k-note, k-chk, k-det, k-pbr), the same warning banner under the mast, and the
+     dashboard's own plain-button looks on top of the K2Kit tokens (k2kit.css). Only placement lives here. */
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
-  body { background: #101418; color: #cfd8dc; font: 14px/1.45 system-ui, sans-serif;
-         max-width: 560px; margin: 24px auto; padding: 0 16px; }
-  h1 { font-size: 20px; margin: 0 0 4px; }
-  h1 .k2 { color: #4fc3f7; }
-  .sub { color: #78909c; margin-bottom: 20px; }
-  .card { background: #1a2027; border: 1px solid #263238; border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; }
-  button { background: #0277bd; color: #fff; border: 0; border-radius: 6px; padding: 8px 16px;
-           font-size: 14px; cursor: pointer; margin-right: 8px; }
-  button:disabled { background: #37474f; color: #90a4ae; cursor: default; }
-  button.secondary { background: #37474f; }
-  button.danger { background: #b71c1c; }
-  .big { display: block; width: 100%; box-sizing: border-box; text-align: center;
-         padding: 14px 20px; font-size: 16px; border-radius: 8px; margin: 0 0 10px;
-         cursor: pointer; text-decoration: none; }
-  button.big { border: 0; color: #fff; background: #0277bd; }
-  button.big.secondary, label.big { background: #37474f; color: #fff; }
-  button.big.danger, a.big.danger { background: #b71c1c; color: #fff; }
-  a.big { background: #0277bd; color: #fff; }
-  button.big:disabled { background: #37474f; color: #90a4ae; cursor: default; }
-  label.big:hover { background: #455a64; }
-  .actions { display: flex; gap: 10px; flex-wrap: wrap; }
-  .action { flex: 1 1 130px; min-width: 0; }
-  .action .big { margin-bottom: 4px; padding: 12px 10px; font-size: 15px; }
-  .desc { color: #78909c; font-size: 12px; text-align: center; line-height: 1.35; margin-bottom: 10px; }
-  .backup-first { justify-content: center; font-size: 13px; margin: 0 0 10px; }
-  input[type=file] { color: #90a4ae; }
-  .row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-  #status { font-weight: 600; }
-  .ok { color: #69f0ae; } .bad { color: #ff8a80; } .warn { color: #ffd740; }
-  #bar { height: 10px; background: #263238; border-radius: 5px; overflow: hidden; margin: 10px 0 4px; }
-  #bar > div { height: 100%; width: 0; background: #4fc3f7; transition: width .15s; }
-  #stage { color: #78909c; font-size: 12px; min-height: 16px; }
-  #log { background: #0b0e11; border: 1px solid #263238; border-radius: 6px; padding: 8px 10px;
-         height: 180px; overflow-y: auto; font: 12px/1.4 ui-monospace, monospace; white-space: pre-wrap; }
-  #log .err { color: #ff8a80; } #log .ok { color: #69f0ae; } #log .dim { color: #78909c; }
-  .hint { color: #78909c; font-size: 12px; margin-top: 8px; }
-  .sub a { color: #4fc3f7; }
-  a.dl { color: #4fc3f7; font-size: 13px; margin-right: 10px; }
-  code { background: #263238; padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--k-bg, #0b0e13); color: var(--k-ink, #eef3fa);
+         font: 14px/1.4 var(--k-font, ui-monospace, monospace); overflow: hidden; }
+  /* the dashboard's plain buttons (k2.html): base, primary, danger, disabled */
+  button:not(.k-act) { font: 600 13px var(--k-ui-font, system-ui); letter-spacing: .03em; color: var(--k-ink, #eef3fa);
+         border-radius: 5px; padding: 6px 12px; background: var(--k-btn-bg, #202c40);
+         border: 1px solid var(--k-btn-border, #516a8f); box-shadow: var(--k-btn-hi, none); cursor: pointer; }
+  button:not(.k-act):hover:not(:disabled) { background: var(--k-btn-hover, #293852); border-color: var(--k-focus, #38e8ff); color: #ffffff; }
+  button:not(.k-act):active:not(:disabled) { transform: translateY(1px); box-shadow: inset 0 2px 4px rgba(0,0,0,.5); }
+  button:not(.k-act):disabled { background: #10151d; color: var(--k-faint, #4b586e); border-color: #1e2633; box-shadow: none; cursor: not-allowed; }
+  button.primary:not(:disabled) { background: var(--k-focus, #38e8ff); color: #05131a; border-color: #7df2ff; font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: #6bf0ff; border-color: #a6f7ff; color: #05131a; }
+  button.danger:not(:disabled) { background: #2b1217; color: #ff858c; border-color: #8f2d35; }
+  #status.ok { color: var(--k-ok, #2ee86c); }
+  #status.bad { color: var(--k-error, #ff4d57); }
+  #status.warn { color: var(--k-caution, #ff9e2c); }
+  .k-pad > * + * { margin-top: 10px; }
+  .k-pad .k-pbr { padding-left: 0; padding-right: 0; }
+  .k-pad .k-det[open] > :not(summary) { margin: 0 0 10px; }
+  .f-rows { display: flex; flex-direction: column; gap: 8px; }
+  .f-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .f-row .k-note { flex: 1; min-width: 180px; }
+  a.k-act { text-decoration: none; }
+  #bar i { transition: width .15s; }
+  #log { background: var(--k-well, #06080c); padding: 8px 10px; height: 220px; overflow-y: auto;
+         font: 12px/1.5 var(--k-font, monospace); white-space: pre-wrap; }
+  #log .err { color: var(--k-error, #ff4d57); }
+  #log .ok { color: var(--k-ok, #2ee86c); }
+  #log .warn { color: var(--k-caution, #ff9e2c); }
+  #log .dim { color: var(--k-dim, #8b9bb4); }
+  a.dl { color: var(--k-focus, #38e8ff); font-size: 13px; margin-right: 10px; }
 </style>
 </head>
 <body>
-<h1><span class="k2">Open-K2</span> flasher</h1>
-<div class="sub">Chrome or Edge over https. <a href="k2.html">Dashboard</a></div>
+<div class="k-app"><div class="k-shell">
+<header class="k-mast">
+  <span class="k-brand k-ph-hide">OPEN-K2</span>
+  <h1 class="k-name">Flasher</h1>
+  <div class="k-sp"></div>
+  <span id="status" class="k-mi">not connected</span>
+  <a class="k-mi k-ph-hide" href="k2.html">Dashboard</a>
+  <span class="k-mb"><button id="connect" class="primary">Connect</button></span>
+</header>
+<div class="k-content">
+<main class="k-body k-g1">
 
-<div class="card">
-  <button id="connect" class="big">Connect</button>
-  <div class="row"><span id="status">not connected</span></div>
-  <div class="hint"><span id="mode"></span> <span id="fw"></span> <span id="git"></span></div>
+  <div class="k-note">Hold MINUS while plugging in to start the K2 in DFU.</div>
+
+  <section class="k-sec" id="devsec" hidden>
+    <div class="k-shd"><span>Device</span><span class="k-shd-r" id="mode"></span></div>
+    <div class="k-pad">
+      <div class="k-kv">
+        <div class="k-kv-row"><span class="k-kv-k">Firmware</span><span class="k-kv-v" id="fw"></span></div>
+        <div class="k-kv-row"><span class="k-kv-k">Git</span><span class="k-kv-v" id="git"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="k-sec" id="latestCard" hidden>
+    <div class="k-shd"><span>Release</span><span class="k-shd-r" id="latestInfo"></span></div>
+    <div class="k-pad">
+      <div class="k-actions"><button id="flashLatest" class="k-act k-danger" disabled>Flash release</button></div>
+      <div class="k-note">Install the latest tagged release. A full backup runs first.</div>
+    </div>
+  </section>
+
+  <section class="k-sec">
+    <div class="k-shd"><span>Flash</span><span class="k-shd-r" id="stage"></span></div>
+    <div class="k-pad">
+      <div class="f-rows">
+        <div class="f-row">
+          <label class="k-act" for="file" id="chooseFile">Choose file</label>
+          <span class="k-note">.k2, .bin, or a backup ZIP</span>
+        </div>
+        <div class="f-row">
+          <button id="flash" class="k-act k-danger" disabled>Flash</button>
+          <span class="k-note">Install the picked file. A full backup runs first.</span>
+        </div>
+        <div class="f-row">
+          <button id="backup" class="k-act" disabled>Back up</button>
+          <span class="k-note">Back up the full memory layout of the connected K2</span>
+        </div>
+      </div>
+      <input type="file" id="file" accept=".k2,.bin,.zip,application/octet-stream" hidden>
+      <div class="k-pbr"><div class="k-pb" id="bar"><i></i></div></div>
+    </div>
+  </section>
+
+  <section class="k-sec" id="backupOut" hidden>
+    <div class="k-shd"><span>Backup</span></div>
+    <div class="k-pad">
+      <div class="f-rows">
+        <div class="f-row">
+          <a id="dlZip" class="k-act" download>Download backup</a>
+          <span class="k-note">Save the backup ZIP to this computer</span>
+        </div>
+        <div class="f-row">
+          <button id="restoreBackup" class="k-act k-danger" disabled>Restore backup</button>
+          <span class="k-note">Flash this backup onto the K2</span>
+        </div>
+      </div>
+      <div class="k-note" id="backupInfo"></div>
+      <details class="k-det">
+        <summary>Files</summary>
+        <div><span id="dlMore"></span></div>
+      </details>
+    </div>
+  </section>
+
+  <section class="k-sec">
+    <div class="k-shd"><span>Log</span></div>
+    <div id="log"></div>
+  </section>
+
+</main>
 </div>
-
-<div class="card" id="latestCard" hidden>
-  <div class="actions">
-    <div class="action">
-      <button id="flashLatest" class="big danger" disabled>Flash release</button>
-      <div class="desc">Install the latest tagged release</div>
-    </div>
-  </div>
-  <div class="hint" id="latestInfo"></div>
-</div>
-
-<div class="card">
-  <div class="actions">
-    <div class="action">
-      <label class="big" for="file" id="chooseFile">Choose file</label>
-      <div class="desc">.k2, .bin, or a backup ZIP</div>
-    </div>
-    <div class="action">
-      <button id="flash" class="big danger" disabled>Flash</button>
-      <div class="desc">Install the picked file</div>
-      <label class="row backup-first"><input type="checkbox" id="backupFirst" autocomplete="off" checked>
-        Back up first</label>
-    </div>
-    <div class="action">
-      <button id="backup" class="big secondary" disabled>Back up</button>
-      <div class="desc">Back up the full memory layout of the connected K2</div>
-    </div>
-  </div>
-  <div class="hint warn" id="noBackupWarn" hidden>
-    Flashing erases the firmware on this K2. Without a backup it cannot be restored.
-  </div>
-  <input type="file" id="file" accept=".k2,.bin,.zip,application/octet-stream" hidden>
-  <div id="bar"><div></div></div>
-  <div id="stage"></div>
-  <details class="hint"><summary>Advanced</summary>
-    <label style="display:block;margin-top:6px"><input type="checkbox" id="backupAppOnly" autocomplete="off">
-      application area only</label>
-    <div style="margin-top:6px">Hold MINUS while plugging in to start the K2 in DFU.</div>
-  </details>
-</div>
-
-<div class="card" id="backupOut" hidden>
-  <div class="actions">
-    <div class="action">
-      <a id="dlZip" class="big" download>Download backup</a>
-      <div class="desc">Save the backup ZIP to this computer</div>
-    </div>
-    <div class="action">
-      <button id="restoreBackup" class="big danger" disabled>Restore backup</button>
-      <div class="desc">Flash this backup onto the K2</div>
-    </div>
-  </div>
-  <div class="hint" id="backupInfo"></div>
-  <details class="hint"><summary>Files</summary>
-    <div style="margin-top:6px"><span id="dlMore"></span></div>
-  </details>
-</div>
-
-<div class="card"><div id="log"></div></div>
+</div></div>
 
 <script src="k2proto.js"></script>
 <script src="k2boot.js"></script>
@@ -161,6 +176,8 @@
   function setMode(m) {
     S.mode = m;
     $("mode").textContent = m === "app" ? "app" : m === "bootloader" ? "bootloader" : "";
+    $("devsec").hidden = !m;
+    $("connect").textContent = m ? "Disconnect" : "Connect";
     $("flash").disabled = !(m === "bootloader" || m === "app") || !S.fw;
     refreshButtons();
   }
@@ -193,6 +210,7 @@
       S.bootLink = link;
       setMode("bootloader");
       setStatus("connected", "ok");
+      $("fw").textContent = "n/a"; $("git").textContent = "n/a";
     });
   }
 
@@ -341,7 +359,7 @@
     try {
       if (S.mode === "app") {
         await enterDfu();
-        setStatus("rebooting into the bootloader. Connect again.", "warn");
+        setStatus("rebooting...", "warn");
         log("Click Connect, pick the WITRN.K2 device, then press Flash again.", "warn");
         try { await S.dev.close(); } catch (e) {}
         S.dev = null; S.appLink = null; setMode(null);
@@ -350,8 +368,6 @@
       var fw = S.fw, boot = S.bootLink;
       if (opts && opts.skipBackup) {
         // flashing the backup from this page: nothing to back up first
-      } else if (!$("backupFirst").checked) {
-        log("Flashing without a backup. The firmware on this K2 cannot be restored.", "warn");
       } else if (S.backupFresh) {
         log("Using the backup made a moment ago (" + S.backup.zipName + ").", "dim");
       } else {
@@ -401,7 +417,6 @@
     });
     var m = r.manifest, what;
     if (m.backup_kind === "full") what = "Full backup. ";
-    else if (m.backup_kind === "app-only") what = "APPLICATION AREA ONLY. ";
     else what = "PARTIAL. Device storage above " + m.refused_at + " is missing. ";
     $("backupInfo").textContent = what + "App v" + m.identity.current_version + ".";
     $("backupOut").hidden = false;
@@ -415,7 +430,6 @@
     var r;
     try {
       r = await S.bootLink.backup({
-        appOnly: $("backupAppOnly").checked,
         progress: function (stage, cur, tot) {
           setStage(stageText(stage) + (tot ? " " + cur + " / " + tot : ""));
           setBar(cur, tot);
@@ -443,7 +457,7 @@
     try {
       if (S.mode === "app") {
         await enterDfu();
-        setStatus("rebooting into the bootloader. Connect again.", "warn");
+        setStatus("rebooting...", "warn");
         log("Click Connect, pick the WITRN.K2 device, then press Back up the K2 again.", "warn");
         try { await S.dev.close(); } catch (e) {}
         S.dev = null; S.appLink = null; setMode(null);
@@ -456,13 +470,6 @@
       S.busy = false; refreshButtons();
     }
   };
-
-  // The box is ticked on every page load (autocomplete="off" keeps the browser from restoring an unticked state);
-  // unticking it shows the warning.
-  function syncBackupFirst() { $("noBackupWarn").hidden = $("backupFirst").checked; }
-  $("backupFirst").checked = true;
-  $("backupFirst").onchange = syncBackupFirst;
-  syncBackupFirst();
 
   // One click from the backup just made: the in-memory recovery container goes through the normal flash path
   // (no new backup first: the one being restored is the one just made).

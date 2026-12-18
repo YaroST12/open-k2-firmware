@@ -85,11 +85,9 @@ function startPage(dev) {
     e.hidden = /\shidden[\s>]|\shidden$/.test(m[2] + m[4]);   // the attribute as written; `checked` is left false on purpose
     els[m[3]] = e;
   }
-  // a browser may restore an unticked box on reload: the page must tick it again itself
-  els.backupFirst.checked = false;
 
   class Boot extends B.BootLink {
-    async backup(o) { events.push("backup" + (o && o.appOnly ? ":app-only" : "")); return super.backup(o); }
+    async backup(o) { events.push("backup"); return super.backup(o); }
     async flash(fw, o) {
       events.push("flash");
       return { currentVersion: "2.7", currentMarker: "feffffff" };
@@ -133,16 +131,10 @@ async function connected(dev) {
 
 // ---- tests ---------------------------------------------------------------------------------------
 
-test("the backup-first box is ticked on every page load and unticking it shows the warning", async () => {
+test("every flash makes a full backup first: no opt-out box, no app-area-only option", async () => {
   const page = await connected(fakeDevice(makeFlash()));
-  assert.equal(page.els.backupFirst.checked, true);
-  assert.equal(page.els.noBackupWarn.hidden, true);
-  page.els.backupFirst.checked = false;
-  page.els.backupFirst.onchange();
-  assert.equal(page.els.noBackupWarn.hidden, false);
-  assert.match(html, /<input type="checkbox" id="backupFirst"[^>]*\bchecked\b/);          // ticked in the markup too
-  assert.equal(page.els.backupAppOnly.checked, false);                                    // the advanced option is off
-  assert.doesNotMatch(html.match(/<input[^>]*id="backupAppOnly"[^>]*>/)[0], /\bchecked\b/);
+  assert.equal(page.els.backupFirst, undefined);               // the opt-out box is gone
+  assert.equal(page.els.backupAppOnly, undefined);             // the app-area-only toggle is gone
 });
 
 test("Flash makes the full backup first, offers the ZIP, then flashes", async () => {
@@ -155,17 +147,6 @@ test("Flash makes the full backup first, offers the ZIP, then flashes", async ()
   assert.match(page.els.dlZip.download, /^K2_BACKUP_2\.7_\d{8}T\d{6}Z\.zip$/);
   assert.equal(page.els.backupOut.hidden, false);
   assert.match(page.els.backupInfo.textContent, /^Full backup/);
-});
-
-test("with the box unticked Flash goes straight to the flash and says there is no way back", async () => {
-  const page = await connected(fakeDevice(makeFlash()));
-  await pick(page, k2File());
-  page.els.backupFirst.checked = false;
-  page.els.backupFirst.onchange();
-  page.els.flash.onclick();
-  await until(() => page.events.includes("flash"), "the flash");
-  assert.deepEqual(page.events, ["flash"]);
-  assert.match(page.logText(), /without a backup/);
 });
 
 test("a failed backup stops the flash before anything is erased", async () => {
@@ -199,16 +180,6 @@ test("Restore this backup flashes the backup's recovery container without backin
   page.els.restoreBackup.onclick();
   await until(() => page.events.includes("flash"), "the restore");
   assert.deepEqual(page.events, ["backup", "flash"]);
-});
-
-test("the advanced app-area-only option is passed to the backup", async () => {
-  const page = await connected(fakeDevice(makeFlash()));
-  page.els.backupAppOnly.checked = true;
-  await pick(page, k2File());
-  page.els.flash.onclick();
-  await until(() => page.events.includes("flash"), "the flash");
-  assert.deepEqual(page.events, ["backup:app-only", "flash"]);
-  assert.match(page.els.backupInfo.textContent, /^APPLICATION AREA ONLY/);
 });
 
 test("a K2_BACKUP ZIP picked as the firmware flashes the recovery container inside it", async () => {
