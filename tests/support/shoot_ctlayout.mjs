@@ -30,7 +30,7 @@ try {
       found[tag + "-running"] = await page.eval("(" + layoutCheck.toString() + ")()");
       await page.shot(path.join(out, tag + "-running.png"), { selector: "#ctr-gridbox" });
       await page.eval("__fake.end('done')");
-      await page.until("!" + g("ctr-summary") + ".hidden && " + g("ct-runline") + ".textContent.indexOf('Run #') >= 0", 12000, "done");
+      await page.until("!" + g("ctr-summary") + ".hidden && /done/.test(" + g("ct-state") + ".textContent)", 12000, "done");
       await sleep(400);
       await page.shot(path.join(out, tag + "-grid.png"), { selector: "#ctr-gridbox" });
       // the picked step's evidence under the grid: click a cell that carries steps, then bring the panel into view

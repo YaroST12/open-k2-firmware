@@ -1113,10 +1113,7 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
 
   <section class="card s12" id="c-chargertest" data-page="test" aria-label="Charger test results" hidden>
     <h2>Charger test <span class="sub"><span class="pill mono" id="ct-state">-</span></span></h2>
-    <p class="note">PASS means the charger negotiated the level and held the measured voltage. It does not test rated current,
-      power or PD revision conformance. Start a run above or with the K2's own wizard. Click a cell of the grid for the step's evidence.</p>
-    <p class="mono" id="ct-runline">No run read yet.</p>
-    <div id="ct-results" class="empty">No run read yet.</div>
+    <div id="ct-results" class="empty"></div>
     <div class="row">
       <button id="ct-publish" class="primary">Publish</button>
       <button id="ct-refresh" class="needs-link" disabled>Refresh results</button>
@@ -16004,9 +16001,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     S.chargerTest = r;
     ctPubPrep(r);
     put("ct-state", r.state + (r.reason !== "none" ? " / " + r.reason : ""));
-    // One compact line: the run this card reads. The stage, the selections and the run-start evidence are Debug matter.
-    put("ct-runline", r.run_id ? "Run #" + r.run_id + " · " + r.total + " steps · " + r.state +
-      (r.state !== "done" && r.current < r.total ? " · step " + r.current + " of " + r.total : "") : "No run read yet");
     kv($("ct-debug-kv"), [
       ["Run", r.run_id ? "#" + r.run_id + " / revision " + r.revision + " / step " + r.current + " of " + r.total : "Not started"],
       ["Wizard now", r.stage || "Unavailable in legacy firmware"],
@@ -16051,8 +16045,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (CT.resPick && CT.resPick.run !== r.run_id + "/" + r.revision) CT.resPick = null;   // a new run drops the pick
     if (above) {
       CT.resPick = null;
-      box.appendChild(el("p", "The grid above shows this run. Click one of its cells for the step's evidence.", "note"));
-      return;
+      return;   // the run view's grid shows this run; the card keeps only Publish / Refresh / Debug
     }
     var gw = Math.min(box.clientWidth > 0 ? box.clientWidth : 720, 720);
     box.innerHTML = K2Kit.resultGridHtml(CtGrid.layout(r.steps, { metrics: CtGrid.webMetrics(gw), fold: false, absentCell: true,
@@ -16729,8 +16722,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function resetView() {
     S.samples = []; S.st = null; S.ping = null; S.vdd = null; S.pdoKey = ""; S.pdoDirty = true; S.emDirty = true; S.lastCableAge = null;
     S.lastEnergy = null; S.emScanAt = 0; S.due = {}; S.memShown = false; $("mem").className = "empty"; $("mem").textContent = "No answer yet."; leaseSeenArmed = false; $("lease").hidden = true; S.stats = { usb: null, rst: null, fault: null }; S.ripple = null;
-    S.chargerTest = null; $("ct-results").textContent = "No run read yet.";
-    $("ct-runline").textContent = "No run read yet.";
+    S.chargerTest = null; $("ct-results").textContent = "";
     $("ct-debug-kv").textContent = $("ct-evidence").textContent = "";
     $("pdos").className = "empty"; $("pdos").textContent = "Not connected."; S.pdos = null; S.pdoMeta = null; S.eprPdos = []; S.eprState = 0; S.eprRaw = []; S.eprHeld = false; kitReset();
     $("adc-raw").className = "empty"; $("adc-raw").textContent = "Not read yet.";

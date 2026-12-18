@@ -86,15 +86,17 @@ test("a finished run: one summary, the grid stays, the results card points at it
     var cells = ${$("ctr-grid")}.querySelectorAll(".k-vc");
     return { dots: ${$("ctr-grid")}.querySelectorAll(".k-dot").length, pass: ${$("ctr-grid")}.querySelectorAll(".k-pass").length,
              partial: ${$("ctr-grid")}.querySelectorAll(".k-partial").length, grids: document.querySelectorAll(".k-rg").length,
-             details: ${$("ct-results")}.textContent, runline: ${$("ct-runline")}.textContent,
+             details: ${$("ct-results")}.textContent, runline: !!document.getElementById("ct-runline"),
+             cardText: ${$("c-chargertest")}.textContent,
              shown: !${$("ctr-gridbox")}.hidden, summary: ${$("ctr-summary")}.textContent };
   })()`);
   assert.equal(d.dots, 0, "no running dot after the end");
   assert.ok(d.pass >= 6 && d.partial >= 1, "pass " + d.pass + " partial " + d.partial);   // 5 PD levels + a PPS range; the other PPS range has a failed point
   assert.equal(d.grids, 1, "one grid: the results card points at the run view's, it does not repeat it");
   assert.ok(d.shown);
-  assert.match(d.runline, /Run #\d+ · 21 steps · done/, "the compact run line: " + d.runline);
-  assert.match(d.details, /grid above shows this run/, "the results card defers to the one grid: " + d.details);
+  assert.equal(d.runline, false, "no run line on the card");
+  assert.equal(d.details, "", "the card shows no results text of its own when the run view's grid shows the run");
+  assert.doesNotMatch(d.cardText, /PASS means|grid above shows/, "no help text or defer-note on the card: " + d.cardText.slice(0, 120));
   assert.match(d.summary, /pass/);
   assert.doesNotMatch(d.summary, /Run #|complete/, "the summary does not repeat the headline");
   assert.equal(await page.eval(`${$("ct-publish")}.disabled`), false, "the results card offers Publish");

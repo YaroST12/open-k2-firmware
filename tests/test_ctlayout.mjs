@@ -22,7 +22,7 @@ for (const [name, plan] of [["a Deep run with wrapping units", deep()], ["a run 
         await page.eval(g("ctr-start") + ".click()"); await page.eval(g("ctr-go") + ".click()");
         await page.until("__fake.run && __fake.rowReads.length >= " + plan.length, 12000, "rows read");
         await page.eval("__fake.end('done')");
-        await page.until("!" + g("ctr-summary") + ".hidden && " + g("ct-runline") + ".textContent.indexOf('Run #') >= 0", 12000, "done");
+        await page.until("!" + g("ctr-summary") + ".hidden && /done/.test(" + g("ct-state") + ".textContent)", 12000, "done");
         assert.ok(await page.eval("document.querySelectorAll('.k-rg-row').length") > 0, "the grid is drawn");
         assert.equal(await page.eval("document.querySelectorAll('.k-rg-row.k-sec').length"), 0);
         // every cell with steps opens its evidence panel; collect the panels' words (the old step table's detail lines)
