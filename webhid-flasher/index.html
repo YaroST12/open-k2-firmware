@@ -126,7 +126,7 @@
         </div>
       </div>
       <div class="k-note" id="backupInfo"></div>
-      <div class="k-note">Restore writes the firmware only, never the stored data. To go back to the original firmware, flash it with <code>tools/k2_flasher.py flash --restore-native</code> and this ZIP.</div>
+      <div class="k-note">Restore backup installs the firmware of this backup only. To go back to the original firmware with its stored data, pick the backup ZIP made before Open-K2 was installed with Choose file, then press Flash.</div>
       <details class="k-det">
         <summary>Files</summary>
         <div><span id="dlMore"></span></div>
@@ -153,7 +153,10 @@
   var $ = function (id) { return document.getElementById(id); };
   // backup: the last backup result of this page; backupFresh: it still describes what is on the K2 (cleared
   // when a flash starts writing), so the next flash makes a new one.
-  var S = { dev: null, mode: null, fw: null, appLink: null, bootLink: null, gen: 0, busy: false, backup: null, backupFresh: false };
+  // native: the stored data of an original-firmware backup ZIP, written back before that firmware is flashed;
+  // bareOriginal: the picked file is an original firmware without its stored data (Flash asks first).
+  var S = { dev: null, mode: null, fw: null, appLink: null, bootLink: null, gen: 0, busy: false, backup: null, backupFresh: false,
+            native: null, bareOriginal: false };
 
   function log(msg, cls) {
     var d = document.createElement("div");
@@ -166,7 +169,9 @@
   var STAGE_TEXT = { handshake: "Connecting", identify: "Reading identity", "log-reset": "Connecting",
     erase: "Erasing", write: "Writing", verify: "Verifying", commit: "Committing", reboot: "Rebooting",
     complete: "Done", "backup-read": "Reading the flash", "backup-verify": "Comparing both passes",
-    "backup-recovery": "Building the recovery file", "backup-complete": "Backup complete" };
+    "backup-recovery": "Building the recovery file", "backup-complete": "Backup complete",
+    wipe: "Erasing the file system", "native-read": "Reading the stored data", "native-erase": "Erasing the stored data",
+    "native-write": "Writing the stored data", "native-verify": "Checking the stored data" };
   function stageText(s) { return STAGE_TEXT[s] || s; }
   function setBar(cur, tot) { $("bar").firstElementChild.style.width = tot ? (100 * cur / tot) + "%" : "0"; }
   function classify(dev) {
@@ -261,6 +266,7 @@
 
   // The one entry for a firmware image, whether it came from the file picker or from a release download.
   function loadFirmware(bytes, name) {
+    S.native = null; S.bareOriginal = false;
     try {
       S.fw = K2Boot.Firmware.load(bytes);
       log("Loaded " + name + " (version " + S.fw.version + ").", "ok");
@@ -286,14 +292,20 @@
         try {
           var rec = await K2Boot.recoveryFromBackupZip(bytes);
           log("Backup ZIP " + f.name + ": flashing " + rec.name, "dim");
-          loadFirmware(rec.data, rec.name);
+          if (!loadFirmware(rec.data, rec.name) || K2Boot.isOurFirmware(S.fw.app)) return;
+          S.native = await K2Boot.nativeFromBackupZip(bytes, f.name);
+          log("This ZIP holds the original firmware " + S.fw.version + ". Flash also writes back the K2's stored data " +
+              "from this ZIP. It erases the Open-K2 file system on the K2, with its saved cards.", "warn");
         } catch (e) {
-          S.fw = null; refreshButtons();
+          S.fw = null; S.native = null; $("flash").disabled = true; refreshButtons();
           log("Cannot use " + f.name + ": " + e.message, "err");
         }
         return;
       }
-      loadFirmware(bytes, f.name);
+      if (loadFirmware(bytes, f.name) && !K2Boot.isOurFirmware(S.fw.app)) {
+        S.bareOriginal = true;
+        log("This is the original firmware without its stored data. Flash asks before it installs it.", "warn");
+      }
     };
     rd.readAsArrayBuffer(f);
   };
@@ -357,6 +369,8 @@
   }
 
   $("flash").onclick = function () { return runFlash(); };
+  var BARE_ORIGINAL = "This file is the original firmware without its stored data. The K2's original settings and e-marker " +
+    "records stay missing. To bring them back too, flash the backup ZIP made before Open-K2 was installed.\n\nFlash this file anyway?";
 
   // opts.skipBackup: the caller flashes a backup it already holds (Restore this backup).
   async function runFlash(opts) {
@@ -372,7 +386,9 @@
         S.dev = null; S.appLink = null; setMode(null);
         return;   // the user clicks Connect on the re-enumerated bootloader, then Flash again
       }
-      var fw = S.fw, boot = S.bootLink;
+      var fw = S.fw, boot = S.bootLink, native = S.native;
+      if (S.bareOriginal && !confirm(BARE_ORIGINAL)) { log("Flash cancelled.", "dim"); return; }
+      if (native && K2Boot.isOurFirmware(fw.app)) throw new Error("the stored data goes back only with the original firmware");
       if (opts && opts.skipBackup) {
         // flashing the backup from this page: nothing to back up first
       } else if (S.backupFresh) {
@@ -383,13 +399,31 @@
           log("The backup is partial (" + r.manifest.backup_kind + ": the device storage is missing). Flashing continues; it never writes there.", "warn");
       }
       S.backupFresh = false;   // from here the K2 changes: the backup describes the old firmware
+      var progress = function (stage, cur, tot) {
+        setStage(stageText(stage) + (tot ? " " + cur + " / " + tot : ""));
+        setBar(cur, tot);
+      };
+      if (native) {
+        // the picked ZIP's stored data, never the backup this page just made (that one holds the K2 as it is now)
+        setStatus("writing stored data...", "warn");
+        log("Writing back the stored data from " + native.source + ".");
+        var nr = await boot.restoreNative(native, { checkInstalled: false, progress: progress });
+        if (nr.wiped) log("The Open-K2 file system was still on the K2: " + nr.wiped + " sectors from 0x080CB000 were erased " +
+                          "before the write-back. Its cards and settings are gone; the backup ZIP keeps them.", "warn");
+        K2Boot.nativeSummary(nr.rows, native).forEach(function (l) { log(l, /: refused|[1-9]\d* refused/.test(l) ? "err" : "dim"); });
+        if (nr.rows.some(function (r) { return r.result === "refused"; })) {
+          var nf = new Error("the bootloader did not take every stored-data sector, so the firmware was not flashed. " +
+                             "The K2 stays in the bootloader.");
+          nf.nativeStep = true;
+          throw nf;
+        }
+      }
       setStatus("flashing...", "warn");
-      await boot.flash(fw, {
-        progress: function (stage, cur, tot) {
-          setStage(stageText(stage) + (tot ? " " + cur + " / " + tot : ""));
-          setBar(cur, tot);
-        },
-      });
+      var ident = await boot.flash(fw, { progress: progress });
+      if (ident && ident.wiped)
+        log("The original firmware was installed, so the flash erased the file system first (" + ident.wiped + " sectors from " +
+            "0x080CB000). Cards and settings start empty; the backup ZIP keeps the old content.", "warn");
+      else if (ident && ident.keptUnknown) log("The file system is kept: " + ident.kept + ".", "warn");
       setStatus("flashed", "ok");
       setBar(1, 1);
       log("Flashed " + fw.version + ". Reconnect to verify.", "ok");
@@ -397,7 +431,7 @@
       setStatus("flash failed", "bad");
       log("Flash failed: " + (e && e.message ? e.message : e), "err");
       if (e && e.backupStep) log("The backup runs first and it failed, so nothing was erased.", "warn");
-      else deafHint(e);
+      else if (!(e && e.nativeStep)) deafHint(e);
     } finally {
       S.busy = false;
       $("flash").disabled = !S.fw || !S.mode;

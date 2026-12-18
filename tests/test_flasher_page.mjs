@@ -41,18 +41,27 @@ function makeFlash() {
   return flash;
 }
 
-// refuseFrom: reads reaching past it get no answer (a timeout), like a refusing bootloader.
-function fakeDevice(flash, refuseFrom = Infinity) {
+// refuseFrom: reads reaching past it get no answer (a timeout), like a refusing bootloader. refuseWrite(addr): erases
+// and writes of that sector change nothing (a silent refusal). dev.frames: [cmd, addr] of every frame.
+function fakeDevice(flash, refuseFrom = Infinity, refuseWrite = () => false) {
   const le = (p) => (p[0] | p[1] << 8 | p[2] << 16 | p[3] << 24) >>> 0;
   const dev = {
+    frames: [],
     vendorId: 0x0716, productId: 0x5060, productName: "WITRN.K2", serialNumber: "20230727", opened: true,
     oninputreport: null,
     close: async () => {},
     sendReport: async (_id, f) => {
       const reply = (frame) => dev.oninputreport({ data: frame });
       const p = B.parseFrame(f);
-      if (p.command === B.CMD.HANDSHAKE) reply(B.buildFrame(B.CMD.ACK, u8(), { reply: true, tick: 1 }));
-      else if (p.command === B.CMD.READ) {
+      dev.frames.push([p.command, p.payload.length >= 4 ? le(p.payload) : null]);
+      if ([3, 4, 5, 22, 23].includes(p.command)) reply(B.buildFrame(B.CMD.ACK, u8(), { reply: true, tick: 1 }));
+      else if (p.command === B.CMD.ERASE) {
+        const a = le(p.payload);
+        if (!refuseWrite(a)) flash.fill(0xFF, a - B.FLASH_START, a - B.FLASH_START + B.SECTOR_SIZE);
+      } else if (p.command === B.CMD.WRITE) {
+        const a = le(p.payload), n = p.payload[4];
+        if (!refuseWrite(a - a % B.SECTOR_SIZE)) for (let i = 0; i < n; i++) flash[a - B.FLASH_START + i] &= p.payload[5 + i];
+      } else if (p.command === B.CMD.READ) {
         const addr = le(p.payload), size = p.payload[4] | p.payload[5] << 8;
         if (addr + size > refuseFrom) return;
         for (let off = 0; off < size; off += B.WRITE_SIZE) {
@@ -70,8 +79,9 @@ function fakeDevice(flash, refuseFrom = Infinity) {
 
 // ---- the page, with a stub DOM -------------------------------------------------------------------
 
-function startPage(dev) {
-  const events = [];
+// opts.realFlash: BootLink.flash runs against the fake device; opts.confirm: the answer of window.confirm.
+function startPage(dev, opts = {}) {
+  const events = [], confirms = [];
   const els = {};
   const make = (tag) => ({
     tagName: tag.toUpperCase(), children: [], style: {}, className: "", textContent: "", hidden: false, disabled: false,
@@ -88,8 +98,10 @@ function startPage(dev) {
 
   class Boot extends B.BootLink {
     async backup(o) { events.push("backup"); return super.backup(o); }
+    async restoreNative(nb, o) { events.push("restoreNative"); return super.restoreNative(nb, o); }
     async flash(fw, o) {
       events.push("flash");
+      if (opts.realFlash) return super.flash(fw, o);
       return { currentVersion: "2.7", currentMarker: "feffffff" };
     }
   }
@@ -103,18 +115,21 @@ function startPage(dev) {
     fetch: async () => ({ ok: false }),
     crypto: globalThis.crypto, TextDecoder, TextEncoder, Blob, Response, Promise, Uint8Array, Date, JSON,
     setTimeout, console,
+    confirm: (msg) => { confirms.push(msg); return opts.confirm !== false; },
   };
   vm.createContext(ctx);
   vm.runInContext(script, ctx);
   const logText = () => els.log.children.map((c) => c.textContent).join("\n");
-  return { els, events, logText };
+  return { els, events, logText, confirms };
 }
 
-function k2File(name = "fw.k2") {
+// An Open-K2 image (it carries the K2FW version record) unless original is set.
+function k2File(name = "fw.k2", original = false) {
   const app = new Uint8Array(0x1000).fill(0xAB);
   app.set([0x00, 0x00, 0x02, 0x20, 0x01, 0x38, 0x00, 0x08], 0);
   app.fill(0xFF, B.MARKER_OFFSET, B.MARKER_OFFSET + 4);
   app[2048] = 0x30;
+  if (!original) app.set([...Buffer.from("K2FW1.4.2-1\0")], B.FWID_OFFSET);
   return { name, bytes: B.Firmware.fromApp(app, "2026-11-08").source };
 }
 async function pick(page, file) {
@@ -122,9 +137,13 @@ async function pick(page, file) {
   page.els.file.files = [file];
   page.els.file.onchange.call(page.els.file);
   await until(() => page.els.log.children.length > before, "the file to load");
+  for (let n = page.els.log.children.length, quiet = 0; quiet < 20; quiet++) {   // the ZIP checks log a moment later
+    await tick();
+    if (page.els.log.children.length !== n) { n = page.els.log.children.length; quiet = 0; }
+  }
 }
-async function connected(dev) {
-  const page = startPage(dev);
+async function connected(dev, opts) {
+  const page = startPage(dev, opts);
   await until(() => page.els.mode.textContent.startsWith("bootloader"), "the bootloader link");
   return page;
 }
@@ -212,8 +231,9 @@ test("Connect is locked while a flash runs: a click cannot close the device mid-
   assert.deepEqual(page.events, ["backup", "flash"]);
 });
 
-test("the backup section says restore never writes the stored data back", async () => {
-  assert.match(html, /never the stored data[^<]*<code>tools\/k2_flasher\.py flash --restore-native<\/code>/);
+test("the backup section says Restore backup installs the firmware only and how the stored data comes back", async () => {
+  assert.match(html, /Restore backup installs the firmware of this backup only\. To go back to the original firmware with its stored data, pick the backup ZIP made before Open-K2 was installed with Choose file, then press Flash\./);
+  assert.doesNotMatch(html, /--restore-native/);
 });
 
 // 2026-11-14: a page or program that wrote an app frame to the bootloader (an open K2 dashboard tab) leaves it refusing
@@ -228,4 +248,128 @@ test("a bootloader that refuses every write gets the close-the-other-page-and-re
   await until(() => /Flash failed/.test(page.logText()), "the failure");
   assert.match(page.logText(), /does not take frames/);
   assert.match(page.logText(), /unplug the K2 and plug it in again/);
+});
+
+// ---- going back to the original firmware with its stored data --------------------------------------------------
+
+const NV = B.NVRAM_START - B.FLASH_START;
+function originalUnit() {               // the original firmware with its native data, before Open-K2 ever ran
+  const flash = makeFlash();
+  for (let i = 0; i < 0x4000; i++) flash[NV + i] = (i * 13 + 5) & 0xFF;
+  return flash;
+}
+function oursOver(flash) {              // the same unit after Open-K2 ran: its volume over the native area
+  const f = flash.slice();
+  f.set([1, 0, 0, 0, 0, 0, 0, 0, ...Buffer.from("littlefs")], B.FS_START - B.FLASH_START);
+  f.fill(0x6C, NV, NV + 0x8000);
+  return f;
+}
+async function backupZipOf(flash) {
+  const dev = fakeDevice(flash.slice());
+  const link = new B.BootLink({ send: (f) => dev.sendReport(0, f) }, { timeoutMs: 50 });
+  dev.oninputreport = (ev) => link.feed(ev.data);
+  return (await link.backup({ now: new Date("2026-11-08T10:00:00Z") })).zip;
+}
+const appWrites = (dev) => dev.frames.filter((f) => (f[0] === B.CMD.ERASE || f[0] === B.CMD.WRITE) &&
+                                                     f[1] >= B.APP_START && f[1] < B.FS_START);
+
+test("an original-firmware backup ZIP writes the stored data back, then flashes the original firmware", async () => {
+  const orig = originalUnit();
+  const zip = await backupZipOf(orig);
+  const flash = oursOver(orig);
+  const dev = fakeDevice(flash);
+  const page = await connected(dev, { realFlash: true });
+  await pick(page, { name: "K2_BACKUP_2.7_x.zip", bytes: zip });
+  assert.match(page.logText(), /holds the original firmware 2\.7\. Flash also writes back the K2's stored data from this ZIP\. It erases the Open-K2 file system on the K2, with its saved cards\./);
+  page.els.flash.onclick();
+  await until(() => /Flashed 2\.7/.test(page.logText()), "the flash");
+  assert.deepEqual(page.events, ["backup", "restoreNative", "flash"]);
+  assert.equal(page.confirms.length, 0);                                   // automatic for a backup ZIP
+  assert.deepEqual([...flash.slice(NV)], [...orig.slice(NV)]);             // the native area is the backup's again
+  assert.match(page.logText(), /16 sectors written back, 48 already right, 0 refused/);
+  assert.match(page.logText(), /Open-K2 file system was still on the K2: 42 sectors/);
+  assert.equal(dev.frames.at(-1)[0], B.CMD.REBOOT);
+});
+
+test("a refused stored-data sector stops before the app is erased: no reboot, the K2 stays in the bootloader", async () => {
+  const orig = originalUnit();
+  const zip = await backupZipOf(orig);
+  const dev = fakeDevice(oursOver(orig), Infinity, (a) => a >= B.APP_LIMIT);
+  const page = await connected(dev, { realFlash: true });
+  await pick(page, { name: "K2_BACKUP_2.7_x.zip", bytes: zip });
+  page.els.flash.onclick();
+  await until(() => /Flash failed/.test(page.logText()), "the failure");
+  assert.deepEqual(page.events, ["backup", "restoreNative"]);
+  assert.deepEqual(appWrites(dev), []);
+  assert.ok(!dev.frames.some((f) => f[0] === B.CMD.REBOOT));
+  assert.match(page.logText(), /0x080E3000 e-marker slot: refused/);
+  assert.match(page.logText(), /did not take every stored-data sector, so the firmware was not flashed\. The K2 stays in the bootloader\./);
+  assert.doesNotMatch(page.logText(), /does not take frames/);
+});
+
+test("a backup ZIP made after Open-K2 ran, or a damaged one, is refused when picked", async () => {
+  const page = await connected(fakeDevice(makeFlash()));
+  await pick(page, { name: "late.zip", bytes: await backupZipOf(oursOver(originalUnit())) });
+  assert.match(page.logText(), /Cannot use late\.zip: Open-K2 had already used the K2's storage area when this backup was made/);
+  assert.equal(page.els.flash.disabled, true);
+  const entries = await B.readZip(await backupZipOf(originalUnit()));
+  const m = entries.find((e) => e.name === "manifest.json");
+  m.data = new TextEncoder().encode(JSON.stringify({ ...JSON.parse(new TextDecoder().decode(m.data)), flash_sha256: "0".repeat(64) }));
+  await pick(page, { name: "bad.zip", bytes: B.makeZip(entries) });
+  assert.match(page.logText(), /Cannot use bad\.zip: flash\.bin does not match the checksum in manifest\.json\. The ZIP is damaged\./);
+  assert.equal(page.els.flash.disabled, true);
+});
+
+test("an Open-K2 file never writes the stored-data area while Open-K2 is installed", async () => {
+  const flash = makeFlash();
+  flash.set([...Buffer.from("K2FW1.3.0-228\0")], B.APP_START + B.FWID_OFFSET - B.FLASH_START);
+  const dev = fakeDevice(flash);
+  const page = await connected(dev, { realFlash: true });
+  await pick(page, k2File());
+  page.els.flash.onclick();
+  await until(() => /Flashed/.test(page.logText()), "the flash");
+  assert.deepEqual(page.events, ["backup", "flash"]);
+  assert.ok(!dev.frames.some((f) => (f[0] === B.CMD.ERASE || f[0] === B.CMD.WRITE) && f[1] >= B.NVRAM_START));
+});
+
+test("Open-K2 over the original firmware erases the file system first and says so", async () => {
+  const dev = fakeDevice(originalUnit());
+  const page = await connected(dev, { realFlash: true });
+  await pick(page, k2File());
+  page.els.flash.onclick();
+  await until(() => /Flashed/.test(page.logText()), "the flash");
+  const erased = dev.frames.filter((f) => f[0] === B.CMD.ERASE && f[1] >= B.FS_START).map((f) => f[1]);
+  assert.equal(erased.length, (B.FS_END - B.FS_START) / B.SECTOR_SIZE);
+  assert.match(page.logText(), /The original firmware was installed, so the flash erased the file system first \(89 sectors from 0x080CB000\)/);
+});
+
+test("a bare original .k2 flashes only after a confirm that names the missing stored data", async () => {
+  const no = await connected(fakeDevice(makeFlash()), { confirm: false });
+  await pick(no, k2File("orig.k2", true));
+  assert.match(no.logText(), /original firmware without its stored data/);
+  no.els.flash.onclick();
+  await until(() => /Flash cancelled/.test(no.logText()), "the cancel");
+  assert.deepEqual(no.events, []);
+  assert.match(no.confirms[0], /original settings and e-marker records stay missing.*backup ZIP made before Open-K2 was installed/s);
+  const yes = await connected(fakeDevice(makeFlash()));
+  await pick(yes, k2File("orig.k2", true));
+  yes.els.flash.onclick();
+  await until(() => yes.events.includes("flash"), "the flash");
+  assert.deepEqual(yes.events, ["backup", "flash"]);
+  assert.equal(yes.confirms.length, 1);
+});
+
+test("an Open-K2 file, a release or Restore backup asks nothing and writes no stored data", async () => {
+  const page = await connected(fakeDevice(makeFlash()));
+  page.els.backup.onclick();
+  await until(() => /Backup done/.test(page.logText()), "the backup");
+  await until(() => !page.els.restoreBackup.disabled, "the restore button");
+  page.els.restoreBackup.onclick();                                         // its firmware is the original (2.7)
+  await until(() => page.events.includes("flash"), "the restore");
+  await until(() => !page.els.flash.disabled, "the page to settle");
+  await pick(page, k2File());
+  page.els.flash.onclick();
+  await until(() => page.events.filter((e) => e === "flash").length === 2, "the second flash");
+  assert.deepEqual(page.confirms, []);
+  assert.ok(!page.events.includes("restoreNative"));
 });

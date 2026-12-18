@@ -695,11 +695,12 @@ function oursOver(orig) {              // ... ours_over(): our superblock at FS_
   img.fill(0x6C, NV, NV + 0x8000);
   return img;
 }
-function originalApp() {               // ... original_app(): no K2FW record
+function originalApp(fwid) {           // ... original_app(): no K2FW record unless fwid
   const app = new Uint8Array(0x1000).fill(0xAB);
   app.set([0x00, 0x00, 0x02, 0x20, 0x01, 0x38, 0x00, 0x08], 0);
   app.fill(0xFF, B.MARKER_OFFSET, B.MARKER_OFFSET + 4);
   app[2048] = 0x30;
+  if (fwid) app.set([...Buffer.from(fwid)], B.FWID_OFFSET);
   return app;
 }
 
@@ -752,10 +753,15 @@ async function jsRun(s) {
   const orig = originalFlash();
   const image = (s.device || "ours") === "ours" ? oursOver(orig) : orig.slice();
   if (s.fwid) image.set([...Buffer.from(s.fwid)], B.APP_START + B.FWID_OFFSET - B.FLASH_START);
+  if (s.committed) image.set(B.COMMIT_MARKER, B.APP_START + B.MARKER_OFFSET - B.FLASH_START);
   const backup = "backup_len" in s ? orig.slice(0, s.backup_len) : orig;
   const nb = new B.NativeBackup(backup.slice(NV), "fixture");
   const boot = frameBoot(image, refuseOf(s), s.style || "silent");
   const out = {};
+  if (s.flash_only) {
+    const id = await boot.link.flash(B.Firmware.fromApp(originalApp(s.app_fwid), "2026-12-18"));
+    return { frames: boot.frames, image: boot.image, wiped: id.wiped, kept: id.kept !== null, kept_unknown: id.keptUnknown };
+  }
   try {
     const r = await boot.link.restoreNative(nb, { checkInstalled: s.check_installed !== false });
     out.rows = r.rows.map((x) => [x.addr, x.result]);
@@ -902,4 +908,45 @@ test("a cmd 1 frame that nothing waits for fails the next call before it sends (
   assert.equal(sent.length, 0);
   await link.eraseSector(0x080E0000);
   assert.equal(sent.length, 1);
+});
+
+// Open-K2 over the original firmware erases our volume first (k2_flasher.py flash() step 0); over Open-K2 or an
+// uncommitted app it keeps it.
+const FLASH_SCENARIOS = {
+  "Open-K2 over the original firmware": { flash_only: true, app_fwid: "K2FW1.4.2-1\0", committed: true },
+  "Open-K2 over Open-K2": { flash_only: true, app_fwid: "K2FW1.4.2-1\0", committed: true, fwid: "K2FW1.3.0-228\0" },
+  "Open-K2 over an uncommitted app": { flash_only: true, app_fwid: "K2FW1.4.2-1\0" },
+  "the original firmware over the original": { flash_only: true, committed: true },
+};
+for (const [name, s] of Object.entries(FLASH_SCENARIOS)) {
+  test("flash() sends the frames k2_flasher.py sends: " + name, { skip: !havePython }, async () => {
+    const py = pyRun(s), js = await jsRun(s);
+    assert.deepEqual(js.frames, py.frames);
+    assert.deepEqual([js.wiped, js.kept, js.kept_unknown], [py.wiped, py.kept, py.kept_unknown]);
+    assert.equal(B.crc32(js.image), py.image_crc);
+  });
+}
+
+test("flash() of Open-K2 over the original erases FS_START..FS_END, and only there above the app", async () => {
+  const r = await jsRun(FLASH_SCENARIOS["Open-K2 over the original firmware"]);
+  const erased = r.frames.filter((f) => f[0] === 8).map((f) => f[1]).filter((a) => a >= B.FS_START);
+  assert.equal(r.wiped, (B.FS_END - B.FS_START) / B.SECTOR_SIZE);
+  assert.deepEqual(erased, Array.from({ length: r.wiped }, (_, i) => B.FS_START + i * B.SECTOR_SIZE));
+  const o = await jsRun(FLASH_SCENARIOS["Open-K2 over Open-K2"]);
+  assert.ok(o.frames.every((f) => !((f[0] === 8 || f[0] === 9) && f[1] >= B.NVRAM_START)));
+});
+
+test("FS_END matches tools/k2_flasher.py and flash.hpp", () => {
+  const py = readFileSync(path.join(here, "..", "tools/k2_flasher.py"), "utf8").match(/^FS_END = (0x[0-9A-Fa-f]+)/m);
+  assert.equal(Number(py[1]), B.FS_END);
+  const hpp = readFileSync(path.join(here, "..", "include/k2/drivers/flash.hpp"), "utf8").match(/kFsEnd = (0x[0-9A-Fa-f]+)/);
+  assert.equal(Number(hpp[1]), B.FS_END);
+});
+
+test("a manifest without a flash.bin checksum is accepted, as k2_flasher.py does; the other checks still run", async () => {
+  const orig = originalFlash();
+  const files = (f, extra = {}) => B.makeZip([{ name: "flash.bin", data: f },
+    { name: "manifest.json", data: text(JSON.stringify(extra)) }], NOW);
+  assert.equal((await B.nativeFromBackupZip(files(orig))).plan().length, 64);
+  await assert.rejects(B.nativeFromBackupZip(files(oursOver(orig))), refusedWith("after-layout"));
 });

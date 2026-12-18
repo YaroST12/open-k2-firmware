@@ -38,11 +38,13 @@ def ours_over(img):
     return img
 
 
-def original_app():
+def original_app(fwid=None):
     app = bytearray(b"\xab" * 0x1000)
     app[0:8] = bytes([0x00, 0x00, 0x02, 0x20, 0x01, 0x38, 0x00, 0x08])
     app[kf.MARKER_OFFSET:kf.MARKER_OFFSET + 4] = b"\xff" * 4
     app[2048] = 0x30
+    if fwid:
+        app[kf.FWID_OFFSET:kf.FWID_OFFSET + len(fwid)] = fwid.encode()
     return bytes(app)
 
 
@@ -109,12 +111,21 @@ def main():
     if s.get("fwid"):
         o = kf.APP_START + kf.FWID_OFFSET - kf.FLASH_START
         image[o:o + len(s["fwid"])] = s["fwid"].encode()
+    if s.get("committed"):
+        o = kf.APP_START + kf.MARKER_OFFSET - kf.FLASH_START
+        image[o:o + 4] = kf.COMMIT_MARKER
     backup = orig[:s["backup_len"]] if "backup_len" in s else orig
     nb = kf.NativeBackup(bytes(backup[NV:]), "fixture")
     boot = FrameBoot(image, refuse_of(s), s.get("style", "silent"))
     up = kf.K2Updater(kf.Protocol(boot))
     out = {}
     try:
+        if s.get("flash_only"):
+            up.flash(kf.Firmware.from_app(original_app(s.get("app_fwid"))))
+            out.update(wiped=up.wiped, kept=up.kept is not None, kept_unknown=up.kept_unknown, frames=boot.frames,
+                       image_crc=zlib.crc32(bytes(boot.image)))
+            print(json.dumps(out))
+            return
         rows = up.restore_native(nb, check_installed=s.get("check_installed", True))
         out["rows"] = [[r["addr"], r["result"]] for r in rows]
         out["wiped"] = up.restore_wiped

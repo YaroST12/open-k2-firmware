@@ -20,6 +20,7 @@ var K2Boot = (function () {
   var SECTOR_SIZE = 2048, SECTOR_COUNT = 447;
   var APP_LIMIT = APP_START + SECTOR_SIZE * SECTOR_COUNT;   // 0x080E3000: what the bootloader is known to serve
   var FS_START = 0x080CB000;      // our littlefs volume (link.ld, flash.hpp kFsBase); an image reaching it costs the volume
+  var FS_END = 0x080F7800;        // its end (flash.hpp kFsEnd); the debug ring follows
   var FLASH_END = 0x08100000;     // end of the 1 MB flash
   var READ_CHUNK = 1024;
   var NVRAM_START = 0x080E0000;   // the native data area (settings, e-marker records): our volume runs over it,
@@ -379,7 +380,8 @@ var K2Boot = (function () {
     var verByte = (await this.readMemory(APP_START + 2048, 1))[0];
     var marker = await this.readMarker(APP_START + MARKER_OFFSET);
     var record = await this.readMemory(APP_START + FWID_OFFSET, FWID_SIZE);
-    return { bootStrings: strings, info: info, currentVersion: versionLabel(verByte, record), currentMarker: hex(marker) };
+    return { bootStrings: strings, info: info, currentVersion: versionLabel(verByte, record), currentMarker: hex(marker),
+             fwid: fwidText(record) };
   };
 
   // Full flash sequence (tools/k2_flasher.py K2Updater.flash). progress(stage, cur, tot).
@@ -392,6 +394,20 @@ var K2Boot = (function () {
 
     stage("log-reset");
     await this.command(CMD.LOG_RESET);
+
+    // 0. Open-K2 over the original firmware: that firmware may have written its native area over our volume (a
+    // native-restore round trip), so the volume goes first, before the app is touched; the app formats it.
+    // ident.wiped / ident.kept / ident.keptUnknown as k2_flasher.py flash() wiped / kept / kept_unknown.
+    ident.wiped = 0; ident.kept = null; ident.keptUnknown = false;
+    var ours = isOurFirmware(fw.app);
+    var originalInstalled = ident.currentMarker === hex(Uint8Array.from(COMMIT_MARKER)) && ident.fwid === null;
+    if (ours && originalInstalled) {
+      ident.wiped = await this.wipeVolume(FS_END, stage);
+    } else if (ours) {
+      ident.keptUnknown = !ident.fwid;
+      ident.kept = ident.fwid ? "the installed firmware is Open-K2" :
+        "the installed firmware has no commit mark, so the page cannot tell whether it is the original firmware";
+    }
 
     var sectors = fw.eraseAddresses();
     stage("erase", 0, sectors.length);
@@ -945,7 +961,7 @@ var K2Boot = (function () {
   return {
     FRAME_SIZE: FRAME_SIZE, PAYLOAD_SIZE: PAYLOAD_SIZE, WRITE_SIZE: WRITE_SIZE, HEADER_SIZE: HEADER_SIZE,
     FLASH_START: FLASH_START, APP_START: APP_START, INFO_START: INFO_START, NAME_START: NAME_START,
-    SECTOR_SIZE: SECTOR_SIZE, SECTOR_COUNT: SECTOR_COUNT, APP_LIMIT: APP_LIMIT, FS_START: FS_START,
+    SECTOR_SIZE: SECTOR_SIZE, SECTOR_COUNT: SECTOR_COUNT, APP_LIMIT: APP_LIMIT, FS_START: FS_START, FS_END: FS_END,
     NVRAM_START: NVRAM_START, MAX_CONTAINER: MAX_CONTAINER, FLASH_END: FLASH_END, READ_CHUNK: READ_CHUNK,
     MARKER_OFFSET: MARKER_OFFSET, COMMIT_MARKER: COMMIT_MARKER, CMD: CMD,
     FWID_OFFSET: FWID_OFFSET, FWID_SIZE: FWID_SIZE, fwidText: fwidText, versionLabel: versionLabel,

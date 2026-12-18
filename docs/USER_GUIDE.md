@@ -740,6 +740,8 @@ The bootloader area (0x08000000 to 0x080037FF) is never written by this firmware
 
 If the original firmware is already on the K2, hold **MINUS** while plugging in and run `python3 tools/k2_flasher.py restore-native <backup>`.
 
+With the web flasher, pick that backup ZIP with Choose file and press Flash. The page makes its own full backup first. It then erases this firmware's file system, writes 0x080E0000..0x08100000 back from the ZIP (the same per-sector check as above), and flashes the original firmware from the ZIP. The page refuses a ZIP made after this layout ran, or one whose files do not match its manifest. Flashing an original `.k2` on its own asks first, because the stored data stays missing.
+
 A sector the bootloader does not take is listed and stops the flash. Not yet checked on hardware: whether the bootloader writes above 0x080E0000.
 
 ## Erase this firmware's data
