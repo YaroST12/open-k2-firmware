@@ -179,7 +179,7 @@ test("a failed backup stops the flash before anything is erased", async () => {
 test("a backup just made on this page is reused by the next flash, a second flash backs up again", async () => {
   const page = await connected(fakeDevice(makeFlash()));
   page.els.backup.onclick();
-  await until(() => page.events.length === 1 && /backup done/.test(page.logText()), "the standalone backup");
+  await until(() => page.events.length === 1 && /Backup done/.test(page.logText()), "the standalone backup");
   assert.equal(page.els.dlZip.clicks, 0);                                  // backup only: a link, no automatic download
   await pick(page, k2File());
   page.els.flash.onclick();
@@ -194,7 +194,7 @@ test("a backup just made on this page is reused by the next flash, a second flas
 test("Restore this backup flashes the backup's recovery container without backing up again", async () => {
   const page = await connected(fakeDevice(makeFlash()));
   page.els.backup.onclick();
-  await until(() => /backup done/.test(page.logText()), "the backup");
+  await until(() => /Backup done/.test(page.logText()), "the backup");
   await until(() => !page.els.restoreBackup.disabled, "the restore button");
   page.els.restoreBackup.onclick();
   await until(() => page.events.includes("flash"), "the restore");
@@ -224,7 +224,7 @@ test("a K2_BACKUP ZIP picked as the firmware flashes the recovery container insi
   assert.match(page2.logText(), /K2_RECOVERY_2\.7\.k2/);
   assert.equal(page2.els.flash.disabled, false);
   await pick(page2, { name: "junk.zip", bytes: B.makeZip([{ name: "flash.bin", data: u8(1) }]) });
-  assert.match(page2.logText(), /cannot use junk\.zip: no K2_RECOVERY/);
+  assert.match(page2.logText(), /Cannot use junk\.zip: no K2_RECOVERY/);
 });
 
 // 2026-11-14: a page or program that wrote an app frame to the bootloader (an open K2 dashboard tab) leaves it refusing
@@ -236,7 +236,7 @@ test("a bootloader that refuses every write gets the close-the-other-page-and-re
   dev.sendReport = async () => { throw new Error("Failed to write the report."); };
   await pick(page, k2File());
   page.els.flash.onclick();
-  await until(() => /flash failed/.test(page.logText()), "the failure");
+  await until(() => /Flash failed/.test(page.logText()), "the failure");
   assert.match(page.logText(), /does not take frames/);
   assert.match(page.logText(), /unplug the K2 and plug it in again/);
 });
