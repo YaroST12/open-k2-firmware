@@ -843,11 +843,11 @@ web:
 web-sync:
 	@python3 tools/web/sync_proto.py
 
-# WebHID firmware flasher (webhid-flasher/index.html): staged with tools/web/k2proto.js next to it, the
-# layout .github/workflows/pages.yml publishes; nothing is tracked twice.
+# WebHID firmware flasher (webhid-flasher/index.html): staged with tools/web/k2proto.js and the K2Kit style
+# tools/web/k2kit.css next to it, the layout .github/workflows/pages.yml publishes; nothing is tracked twice.
 webhid:
 	@mkdir -p $(BUILD_DIR)/webhid
-	@cp webhid-flasher/index.html webhid-flasher/k2boot.js tools/web/k2proto.js tools/web/k2.html $(BUILD_DIR)/webhid/
+	@cp webhid-flasher/index.html webhid-flasher/k2boot.js tools/web/k2proto.js tools/web/k2kit.css tools/web/k2.html $(BUILD_DIR)/webhid/
 	@echo "Open http://localhost:$(WEB_PORT)/ in Chrome or Edge (Ctrl-C stops the server)"
 	@(sleep 1; xdg-open http://localhost:$(WEB_PORT)/ >/dev/null 2>&1 || true) &
 	@python3 -m http.server --bind 127.0.0.1 -d $(BUILD_DIR)/webhid $(WEB_PORT)

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Charger-test Results grid and step table on the dashboard against the fake K2, at every layout width, with the layout
-// check of each grid row (every line, cell and bracket label inside its row box, clear of the next rule) and each step
-// table cell (one line). Usage: node tests/support/shoot_ctlayout.mjs [outdir]  (default runs/web-ct-layout/web)
+// Charger-test Results grid and the click-for-evidence panel on the dashboard against the fake K2, at every layout width,
+// with the layout check of each grid row (every line, cell and bracket label inside its row box, clear of the next rule)
+// and of each evidence panel (no "none" word). Usage: node tests/support/shoot_ctlayout.mjs [outdir]  (default runs/web-ct-layout/web)
 import path from "node:path";
 import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
 import { launch, startServer, sleep, root } from "./chrome.mjs";
@@ -30,21 +30,17 @@ try {
       found[tag + "-running"] = await page.eval("(" + layoutCheck.toString() + ")()");
       await page.shot(path.join(out, tag + "-running.png"), { selector: "#ctr-gridbox" });
       await page.eval("__fake.end('done')");
-      await page.until("!" + g("ctr-summary") + ".hidden", 12000, "done");
-      await page.until("document.querySelectorAll('#ct-results tr').length > " + plan.length, 4000, "the full step table").catch(() => {});
+      await page.until("!" + g("ctr-summary") + ".hidden && /done/.test(" + g("ct-state") + ".textContent)", 12000, "done");
       await sleep(400);
       await page.shot(path.join(out, tag + "-grid.png"), { selector: "#ctr-gridbox" });
-      // the evidence table under the grid (Charger Test card): the done read fills it; open it
-      await page.until("!!document.querySelector('#ct-results details')", 8000, "step table").catch(() => {});
-      await page.eval("(function(){var d=document.querySelector('#ct-results details'); if (d) { d.open = true; d.scrollIntoView(); }})()");
+      // the picked step's evidence under the grid: click a cell that carries steps, then bring the panel into view
+      // (the page scrolls inside .k-content: a shot clips in document coordinates, so below-the-fold content renders blank)
+      await page.eval("document.querySelector('#ctr-grid .k-vc[data-steps]').click()");
       await sleep(300);
       found[tag] = await page.eval("(" + layoutCheck.toString() + ")()");
-      if (await page.eval("!!document.querySelector('#ct-results details')")) await page.shot(path.join(out, tag + "-steps.png"), { selector: "#ct-results", minHeight: 2400 + await page.eval("document.getElementById('ct-results').scrollHeight") });
-      else found[tag].push({ k: "no-step-table", t: await page.eval("location.hash") });
-      if (c.mobile) {   // the phone sees the step table's first columns: the rest after a sideways scroll
-        await page.eval("document.querySelector('#ct-results .test-scroll').scrollLeft = 10000"); await sleep(150);
-        await page.shot(path.join(out, tag + "-steps-scrolled.png"), { selector: "#ct-results", minHeight: 2400 + await page.eval("document.getElementById('ct-results').scrollHeight") });
-      }
+      await page.eval(g("ctr-pick") + ".scrollIntoView({ block: 'end' })");
+      await sleep(150);
+      await page.shot(path.join(out, tag + "-evidence.png"), { selector: "#ctr-gridbox" });
       // a cancelled run: the grid with its stopped and pending cells
       await page.eval("location.hash = '#test'"); await sleep(200);
       await click(page, "ctr-again"); await sleep(200);

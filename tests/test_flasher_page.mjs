@@ -85,11 +85,9 @@ function startPage(dev) {
     e.hidden = /\shidden[\s>]|\shidden$/.test(m[2] + m[4]);   // the attribute as written; `checked` is left false on purpose
     els[m[3]] = e;
   }
-  // a browser may restore an unticked box on reload: the page must tick it again itself
-  els.backupFirst.checked = false;
 
   class Boot extends B.BootLink {
-    async backup(o) { events.push("backup" + (o && o.appOnly ? ":app-only" : "")); return super.backup(o); }
+    async backup(o) { events.push("backup"); return super.backup(o); }
     async flash(fw, o) {
       events.push("flash");
       return { currentVersion: "2.7", currentMarker: "feffffff" };
@@ -133,16 +131,10 @@ async function connected(dev) {
 
 // ---- tests ---------------------------------------------------------------------------------------
 
-test("the backup-first box is ticked on every page load and unticking it shows the warning", async () => {
+test("every flash makes a full backup first: no opt-out box, no app-area-only option", async () => {
   const page = await connected(fakeDevice(makeFlash()));
-  assert.equal(page.els.backupFirst.checked, true);
-  assert.equal(page.els.noBackupWarn.hidden, true);
-  page.els.backupFirst.checked = false;
-  page.els.backupFirst.onchange();
-  assert.equal(page.els.noBackupWarn.hidden, false);
-  assert.match(html, /<input type="checkbox" id="backupFirst"[^>]*\bchecked\b/);          // ticked in the markup too
-  assert.equal(page.els.backupAppOnly.checked, false);                                    // the advanced option is off
-  assert.doesNotMatch(html.match(/<input[^>]*id="backupAppOnly"[^>]*>/)[0], /\bchecked\b/);
+  assert.equal(page.els.backupFirst, undefined);               // the opt-out box is gone
+  assert.equal(page.els.backupAppOnly, undefined);             // the app-area-only toggle is gone
 });
 
 test("Flash makes the full backup first, offers the ZIP, then flashes", async () => {
@@ -157,17 +149,6 @@ test("Flash makes the full backup first, offers the ZIP, then flashes", async ()
   assert.match(page.els.backupInfo.textContent, /^Full backup/);
 });
 
-test("with the box unticked Flash goes straight to the flash and says there is no way back", async () => {
-  const page = await connected(fakeDevice(makeFlash()));
-  await pick(page, k2File());
-  page.els.backupFirst.checked = false;
-  page.els.backupFirst.onchange();
-  page.els.flash.onclick();
-  await until(() => page.events.includes("flash"), "the flash");
-  assert.deepEqual(page.events, ["flash"]);
-  assert.match(page.logText(), /without a backup/);
-});
-
 test("a failed backup stops the flash before anything is erased", async () => {
   const page = await connected(fakeDevice(makeFlash(), 0x08010000));    // refuses inside the application area
   await pick(page, k2File());
@@ -179,7 +160,7 @@ test("a failed backup stops the flash before anything is erased", async () => {
 test("a backup just made on this page is reused by the next flash, a second flash backs up again", async () => {
   const page = await connected(fakeDevice(makeFlash()));
   page.els.backup.onclick();
-  await until(() => page.events.length === 1 && /backup done/.test(page.logText()), "the standalone backup");
+  await until(() => page.events.length === 1 && /Backup done/.test(page.logText()), "the standalone backup");
   assert.equal(page.els.dlZip.clicks, 0);                                  // backup only: a link, no automatic download
   await pick(page, k2File());
   page.els.flash.onclick();
@@ -194,21 +175,11 @@ test("a backup just made on this page is reused by the next flash, a second flas
 test("Restore this backup flashes the backup's recovery container without backing up again", async () => {
   const page = await connected(fakeDevice(makeFlash()));
   page.els.backup.onclick();
-  await until(() => /backup done/.test(page.logText()), "the backup");
+  await until(() => /Backup done/.test(page.logText()), "the backup");
   await until(() => !page.els.restoreBackup.disabled, "the restore button");
   page.els.restoreBackup.onclick();
   await until(() => page.events.includes("flash"), "the restore");
   assert.deepEqual(page.events, ["backup", "flash"]);
-});
-
-test("the advanced app-area-only option is passed to the backup", async () => {
-  const page = await connected(fakeDevice(makeFlash()));
-  page.els.backupAppOnly.checked = true;
-  await pick(page, k2File());
-  page.els.flash.onclick();
-  await until(() => page.events.includes("flash"), "the flash");
-  assert.deepEqual(page.events, ["backup:app-only", "flash"]);
-  assert.match(page.els.backupInfo.textContent, /^APPLICATION AREA ONLY/);
 });
 
 test("a K2_BACKUP ZIP picked as the firmware flashes the recovery container inside it", async () => {
@@ -224,7 +195,25 @@ test("a K2_BACKUP ZIP picked as the firmware flashes the recovery container insi
   assert.match(page2.logText(), /K2_RECOVERY_2\.7\.k2/);
   assert.equal(page2.els.flash.disabled, false);
   await pick(page2, { name: "junk.zip", bytes: B.makeZip([{ name: "flash.bin", data: u8(1) }]) });
-  assert.match(page2.logText(), /cannot use junk\.zip: no K2_RECOVERY/);
+  assert.match(page2.logText(), /Cannot use junk\.zip: no K2_RECOVERY/);
+});
+
+test("Connect is locked while a flash runs: a click cannot close the device mid-write", async () => {
+  const dev = fakeDevice(makeFlash());
+  let closed = 0;
+  dev.close = async () => { closed++; };
+  const page = await connected(dev);
+  await pick(page, k2File());
+  page.els.flash.onclick();
+  assert.equal(page.els.connect.disabled, true);                           // locked from the first step (the backup)
+  await page.els.connect.onclick();
+  assert.equal(closed, 0);
+  await until(() => page.events.includes("flash") && !page.els.connect.disabled, "the flash to finish");
+  assert.deepEqual(page.events, ["backup", "flash"]);
+});
+
+test("the backup section says restore never writes the stored data back", async () => {
+  assert.match(html, /never the stored data[^<]*<code>tools\/k2_flasher\.py flash --restore-native<\/code>/);
 });
 
 // 2026-11-14: a page or program that wrote an app frame to the bootloader (an open K2 dashboard tab) leaves it refusing
@@ -236,7 +225,7 @@ test("a bootloader that refuses every write gets the close-the-other-page-and-re
   dev.sendReport = async () => { throw new Error("Failed to write the report."); };
   await pick(page, k2File());
   page.els.flash.onclick();
-  await until(() => /flash failed/.test(page.logText()), "the failure");
+  await until(() => /Flash failed/.test(page.logText()), "the failure");
   assert.match(page.logText(), /does not take frames/);
   assert.match(page.logText(), /unplug the K2 and plug it in again/);
 });

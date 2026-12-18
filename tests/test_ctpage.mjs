@@ -78,7 +78,7 @@ test("progress re-reads only the rows that can still change", { skip }, async ()
   assert.equal(await page.eval(`${$("ctr-grid")}.querySelectorAll(".k-dot").length`), 1, "the dot moved to the step under test");
 });
 
-test("a finished run: one summary, the grid stays, the results card keeps the evidence table", { skip }, async () => {
+test("a finished run: one summary, the grid stays, the results card points at it, a cell click shows the evidence", { skip }, async () => {
   await page.eval("__fake.end('done')");
   await page.until(`${$("ctr-headline")}.textContent.indexOf("complete") >= 0 && ${$("ctr-summary")}.textContent.indexOf("pass") >= 0`,
                    12000, "the done headline and summary");
@@ -86,13 +86,17 @@ test("a finished run: one summary, the grid stays, the results card keeps the ev
     var cells = ${$("ctr-grid")}.querySelectorAll(".k-vc");
     return { dots: ${$("ctr-grid")}.querySelectorAll(".k-dot").length, pass: ${$("ctr-grid")}.querySelectorAll(".k-pass").length,
              partial: ${$("ctr-grid")}.querySelectorAll(".k-partial").length, grids: document.querySelectorAll(".k-rg").length,
-             details: ${$("ct-results")}.textContent, shown: !${$("ctr-gridbox")}.hidden, summary: ${$("ctr-summary")}.textContent };
+             details: ${$("ct-results")}.textContent, runline: !!document.getElementById("ct-runline"),
+             cardText: ${$("c-chargertest")}.textContent,
+             shown: !${$("ctr-gridbox")}.hidden, summary: ${$("ctr-summary")}.textContent };
   })()`);
   assert.equal(d.dots, 0, "no running dot after the end");
   assert.ok(d.pass >= 6 && d.partial >= 1, "pass " + d.pass + " partial " + d.partial);   // 5 PD levels + a PPS range; the other PPS range has a failed point
-  assert.equal(d.grids, 1);
+  assert.equal(d.grids, 1, "one grid: the results card points at the run view's, it does not repeat it");
   assert.ok(d.shown);
-  assert.match(d.details, /Every step with its evidence \(21\)/);
+  assert.equal(d.runline, false, "no run line on the card");
+  assert.equal(d.details, "", "the card shows no results text of its own when the run view's grid shows the run");
+  assert.doesNotMatch(d.cardText, /PASS means|grid above shows/, "no help text or defer-note on the card: " + d.cardText.slice(0, 120));
   assert.match(d.summary, /pass/);
   assert.doesNotMatch(d.summary, /Run #|complete/, "the summary does not repeat the headline");
   assert.equal(await page.eval(`${$("ct-publish")}.disabled`), false, "the results card offers Publish");
@@ -101,10 +105,21 @@ test("a finished run: one summary, the grid stays, the results card keeps the ev
     await page.shot(process.env.K2_CT_SHOT);
     await page.eval(`${$("ct-json")}.closest("details").open = false`);
   }
-  // Opening "Every step with its evidence" must survive subsequent poll ticks
-  await page.eval(`${$("ct-results")}.querySelector("details").open = true`);
-  await sleep(1300);
-  assert.equal(await page.eval(`!!${$("ct-results")}.querySelector("details").open`), true, "details stays open across poll ticks");
+  // Clicking a cell shows the step's evidence under the grid; the pick survives the poll ticks; a second click closes it
+  await page.eval(`document.querySelector('#ctr-grid .k-vc[data-steps]').click()`);
+  const ev = await page.eval(`(function () {
+    var p = ${$("ctr-pick")};
+    return { boxes: p.querySelectorAll(".ct-ev").length, text: p.textContent, sel: ${$("ctr-grid")}.querySelectorAll(".k-vc-sel").length };
+  })()`);
+  assert.equal(ev.boxes, 1, "one evidence box for the picked cell");
+  assert.equal(ev.sel, 1, "the picked cell is marked");
+  assert.match(ev.text, /Measured/, "the evidence carries the numbers: " + ev.text);
+  assert.doesNotMatch(ev.text, /(^|\W)none(\W|$)/, "no empty-reason word: " + ev.text);
+  await sleep(1300);   // poll ticks redraw the grid: the mark and the panel stay
+  assert.equal(await page.eval(`${$("ctr-grid")}.querySelectorAll(".k-vc-sel").length`), 1, "the mark survives poll ticks");
+  assert.equal(await page.eval(`${$("ctr-pick")}.querySelectorAll(".ct-ev").length`), 1, "the evidence survives poll ticks");
+  await page.eval(`document.querySelector('#ctr-grid .k-vc-sel').click()`);
+  assert.equal(await page.eval(`${$("ctr-pick")}.querySelectorAll(".ct-ev").length`), 0, "the second click closes the panel");
 });
 
 test("Cancel stops the run through the K2 and the page lands on a stopped result", { skip }, async () => {

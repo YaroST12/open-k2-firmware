@@ -51,6 +51,13 @@ class LocalBuildTest(Base):
         stamp = datetime.fromtimestamp(self.k2.stat().st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         self.assertEqual(info["built"], stamp)
 
+    def test_makefile_stamp_shows_the_firmware_version_once(self):
+        next(self.build.glob(".git-*")).unlink()
+        (self.build / ".git-v1.4.2-1129-g80d75b36-1.4.2-1129-80d75b36").touch()
+        info = stage_fw.stage_local(self.build, self.out)
+        self.assertEqual(info["version"], "local-1.4.2-1129-80d75b36")
+        self.assertEqual(info["git"], "v1.4.2-1129-g80d75b36")
+
     def test_missing_stamp_is_unknown(self):
         next(self.build.glob(".git-*")).unlink()
         self.assertEqual(stage_fw.stage_local(self.build, self.out)["git"], "unknown")
