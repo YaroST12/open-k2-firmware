@@ -460,7 +460,7 @@ Details: `docs/architecture/REMOTE.md`, section "WebHID dashboard".
 - **Back up the K2** makes a backup without flashing (the K2 goes into the bootloader the same way as for a flash).
 - The download is one ZIP, `K2_BACKUP_<version>_<UTC time>.zip`, with `K2_RECOVERY_<version>.k2` (the file to keep), `flash.bin`, `app.bin`, `bootloader.bin`, `native_nvram.bin` and `manifest.json`. The page also offers the same files one by one under "Individual files".
 - To restore, pick the ZIP (or the `.k2` inside it) as the firmware file, or press **Restore this backup** right after the backup. The recovery image stops before the littlefs volume (0x080CB000), so restoring puts the firmware back and leaves the volume untouched.
-- The native data area (0x080E0000, settings and e-marker records) is saved in `native_nvram.bin`. The page does not restore it; `k2_flasher.py restore-native` writes it back (see "Going back to the original firmware").
+- The native data area (0x080E0000, settings and e-marker records) is saved in `native_nvram.bin`. Restoring an Open-K2 backup leaves it as it is. Picking a backup ZIP of the original firmware writes it back (see "Going back to the original firmware").
 - `manifest.json` has `backup_kind` (`full`, `app-only` or `partial`) and the SHA-256 of `native_nvram.bin`. If the bootloader refuses reads above 0x080E3000, the backup is marked `partial` and the page says that the device-storage part is missing. The advanced option "application area only" reads 0x08000000..0x080E3000 and says so in the result.
 - The Python flasher does the same. `k2_flasher.py backup <folder>` is full and writes the ZIP next to the folder (`--app-only` for the application area only; `--full` is accepted and changes nothing). `k2_flasher.py flash` makes a full backup into `runs/k2-backup-<UTC time>` (or `--backup-dir`) first unless you pass `--no-backup`.
 
@@ -513,7 +513,7 @@ you go back to the original firmware.
    backs up first). It reads 0x08000000..0x08100000 twice and compares. Exit 3 means the bootloader refused
    above some address; the readable part is saved and `manifest.json` names `last_readable_address`.
 3. If the dump is partial, do not flash this firmware: the native area would be lost. `k2_flasher.py flash`
-   refuses this firmware after a partial backup (`--no-backup` overrides); the web page does not check.
+   refuses this firmware after a partial backup (`--no-backup` overrides); so does the web page.
 4. Store the dump outside the repo, then flash and use this firmware normally.
 
 Reads up to 0x08100000 are verified (complete full backups); whether the bootloader writes above 0x080E0000 is
@@ -533,6 +533,8 @@ not (see "Going back to the original firmware").
    `python3 tools/k2_flasher.py restore-native <backup>` (it reboots when done).
 
 The flash lists any sector the bootloader rejects by page (settings, e-marker slot, e-marker library) and stops, leaving the K2 in the bootloader.
+
+With the web flasher, pick the backup ZIP from step 1 with Choose file and press Flash. After its own backup, the page erases this firmware's file system and writes 0x080E0000..0x08100000 back from the ZIP, per sector as above. Then it flashes the original firmware from the ZIP. It refuses a ZIP made after this layout ran, or one whose files do not match its manifest. An original `.k2` picked on its own flashes only after a confirm, because its stored data stays missing.
 
 ### Erase this firmware's data and leave the app
 

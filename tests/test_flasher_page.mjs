@@ -136,11 +136,10 @@ async function pick(page, file) {
   const before = page.els.log.children.length;
   page.els.file.files = [file];
   page.els.file.onchange.call(page.els.file);
-  await until(() => page.els.log.children.length > before, "the file to load");
-  for (let n = page.els.log.children.length, quiet = 0; quiet < 20; quiet++) {   // the ZIP checks log a moment later
-    await tick();
-    if (page.els.log.children.length !== n) { n = page.els.log.children.length; quiet = 0; }
-  }
+  // the page disables Flash until the file is checked, then enables it or logs why not
+  const settled = () => !page.els.flash.disabled ||
+    page.els.log.children.slice(before).some((c) => /^(Cannot use|Invalid firmware)/.test(c.textContent));
+  await until(() => page.els.log.children.length > before && settled(), "the file to load");
 }
 async function connected(dev, opts) {
   const page = startPage(dev, opts);
@@ -371,5 +370,45 @@ test("an Open-K2 file, a release or Restore backup asks nothing and writes no st
   page.els.flash.onclick();
   await until(() => page.events.filter((e) => e === "flash").length === 2, "the second flash");
   assert.deepEqual(page.confirms, []);
+  assert.ok(!page.events.includes("restoreNative"));
+});
+
+test("an original backup ZIP picked, then an Open-K2 file: the stored data of the ZIP does not ride along", async () => {
+  const orig = originalUnit();
+  const page = await connected(fakeDevice(oursOver(orig)));
+  await pick(page, { name: "K2_BACKUP_2.7_x.zip", bytes: await backupZipOf(orig) });
+  await pick(page, k2File());
+  page.els.flash.onclick();
+  await until(() => page.events.includes("flash"), "the flash");
+  assert.deepEqual(page.events, ["backup", "flash"]);
+});
+
+test("Flash stays off while a picked backup ZIP is being checked", async () => {
+  const page = await connected(fakeDevice(makeFlash()));
+  await pick(page, k2File());
+  assert.equal(page.els.flash.disabled, false);
+  page.els.file.files = [{ name: "K2_BACKUP_2.7_x.zip", bytes: await backupZipOf(originalUnit()) }];
+  page.els.file.onchange.call(page.els.file);
+  assert.equal(page.els.flash.disabled, true);                              // no window for the previous file
+});
+
+test("a partial backup stops an Open-K2 flash before anything is erased, as k2_flasher.py does", async () => {
+  const dev = fakeDevice(makeFlash(), B.APP_LIMIT + B.READ_CHUNK);
+  const page = await connected(dev, { realFlash: true });
+  await pick(page, k2File());
+  page.els.flash.onclick();
+  await until(() => /Flash failed/.test(page.logText()), "the refusal");
+  assert.match(page.logText(), /the backup is partial .*Nothing was erased or written\./);
+  assert.ok(!dev.frames.some((f) => f[0] === B.CMD.ERASE || f[0] === B.CMD.WRITE));
+});
+
+test("Restore backup after an original backup ZIP was picked writes no stored data", async () => {
+  const orig = originalUnit();
+  const page = await connected(fakeDevice(oursOver(orig)));
+  await pick(page, { name: "K2_BACKUP_2.7_x.zip", bytes: await backupZipOf(orig) });
+  page.els.backup.onclick();
+  await until(() => !page.els.restoreBackup.disabled && /Backup done/.test(page.logText()), "the backup");
+  page.els.restoreBackup.onclick();
+  await until(() => page.events.includes("flash"), "the restore");
   assert.ok(!page.events.includes("restoreNative"));
 });

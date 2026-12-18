@@ -156,7 +156,7 @@
   // native: the stored data of an original-firmware backup ZIP, written back before that firmware is flashed;
   // bareOriginal: the picked file is an original firmware without its stored data (Flash asks first).
   var S = { dev: null, mode: null, fw: null, appLink: null, bootLink: null, gen: 0, busy: false, backup: null, backupFresh: false,
-            native: null, bareOriginal: false };
+            native: null, bareOriginal: false, bareConfirmed: false };
 
   function log(msg, cls) {
     var d = document.createElement("div");
@@ -266,7 +266,7 @@
 
   // The one entry for a firmware image, whether it came from the file picker or from a release download.
   function loadFirmware(bytes, name) {
-    S.native = null; S.bareOriginal = false;
+    S.native = null; S.bareOriginal = false; S.bareConfirmed = false;
     try {
       S.fw = K2Boot.Firmware.load(bytes);
       log("Loaded " + name + " (version " + S.fw.version + ").", "ok");
@@ -285,6 +285,7 @@
     var f = this.files[0];
     if (!f) return;
     $("chooseFile").textContent = f.name;
+    S.fw = null; S.native = null; S.bareOriginal = false; $("flash").disabled = true;   // until the new file is checked
     var rd = new FileReader();
     rd.onload = async function () {
       var bytes = new Uint8Array(rd.result);
@@ -292,8 +293,11 @@
         try {
           var rec = await K2Boot.recoveryFromBackupZip(bytes);
           log("Backup ZIP " + f.name + ": flashing " + rec.name, "dim");
-          if (!loadFirmware(rec.data, rec.name) || K2Boot.isOurFirmware(S.fw.app)) return;
-          S.native = await K2Boot.nativeFromBackupZip(bytes, f.name);
+          // every check first, then firmware and stored data together: Flash never sees one without the other
+          var native = K2Boot.isOurFirmware(K2Boot.Firmware.load(rec.data).app) ? null
+            : await K2Boot.nativeFromBackupZip(bytes, f.name);
+          if (!loadFirmware(rec.data, rec.name) || !native) return;
+          S.native = native;
           log("This ZIP holds the original firmware " + S.fw.version + ". Flash also writes back the K2's stored data " +
               "from this ZIP. It erases the Open-K2 file system on the K2, with its saved cards.", "warn");
         } catch (e) {
@@ -304,7 +308,8 @@
       }
       if (loadFirmware(bytes, f.name) && !K2Boot.isOurFirmware(S.fw.app)) {
         S.bareOriginal = true;
-        log("This is the original firmware without its stored data. Flash asks before it installs it.", "warn");
+        log("This is the original firmware without its stored data. Flash asks before it installs it. " +
+            "A later Open-K2 flash erases the Open-K2 file system, with its saved cards.", "warn");
       }
     };
     rd.readAsArrayBuffer(f);
@@ -375,6 +380,10 @@
   // opts.skipBackup: the caller flashes a backup it already holds (Restore this backup).
   async function runFlash(opts) {
     if (!S.fw || !S.dev || S.busy) return;
+    if (S.bareOriginal && !S.bareConfirmed) {   // asked once, before the K2 is reset or anything is read
+      if (!confirm(BARE_ORIGINAL)) { log("Flash cancelled.", "dim"); return; }
+      S.bareConfirmed = true;
+    }
     $("flash").disabled = true;
     S.busy = true; refreshButtons();
     try {
@@ -387,7 +396,6 @@
         return;   // the user clicks Connect on the re-enumerated bootloader, then Flash again
       }
       var fw = S.fw, boot = S.bootLink, native = S.native;
-      if (S.bareOriginal && !confirm(BARE_ORIGINAL)) { log("Flash cancelled.", "dim"); return; }
       if (native && K2Boot.isOurFirmware(fw.app)) throw new Error("the stored data goes back only with the original firmware");
       if (opts && opts.skipBackup) {
         // flashing the backup from this page: nothing to back up first
@@ -395,8 +403,16 @@
         log("Using the backup made a moment ago (" + S.backup.zipName + ").", "dim");
       } else {
         var r = await doBackup(true);
-        if (!r.manifest.complete)
-          log("The backup is partial (" + r.manifest.backup_kind + ": the device storage is missing). Flashing continues; it never writes there.", "warn");
+        if (!r.manifest.complete) {
+          // as k2_flasher.py: Open-K2's volume runs over the storage the backup lacks, so it stops before any erase
+          if (K2Boot.isOurFirmware(fw.app)) {
+            var pe = new Error("the backup is partial (the device storage above " + r.manifest.refused_at + " is missing), and " +
+                               "Open-K2's file system runs over that storage. Nothing was erased or written.");
+            pe.nativeStep = true;
+            throw pe;
+          }
+          log("The backup is partial (the device storage above " + r.manifest.refused_at + " is missing). Flashing goes on.", "warn");
+        }
       }
       S.backupFresh = false;   // from here the K2 changes: the backup describes the old firmware
       var progress = function (stage, cur, tot) {
