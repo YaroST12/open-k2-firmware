@@ -108,7 +108,7 @@ constexpr Act kCharger[] = {
 #if K2_PDSPEC
     {text::kTestSpec, K::Tool, 14, nullptr},
 #endif
-    {K2_P("Library"), K::Tool, 9, K2_P("Saved charger test cards")},
+    {K2_P("Library"), K::Tool, 9, K2_P("Saved charger cards")},
 #if K2_PDSTRESS
     {K2_P("PD Stress"), K::Tool, 13, nullptr},
 #endif
