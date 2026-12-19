@@ -150,8 +150,9 @@ public:
     // True while used_blocks() answers from memory (no walk): a caller that must never walk asks this first.
     bool used_known() const { return mounted_ && used_known_; }
 
-    // Pre-erase (idle work, before the saves that need the blocks): erases at most one free block per call, choosing in the
-    // allocator's own order among the next `ahead` free blocks the first one not marked, and marks it. Only an erase this
+    // Pre-erase (idle work, before the saves that need the blocks): erases at most one block per call: first among the next
+    // `ahead` free blocks (in the allocator's own order) the first one not marked, then, with those all blank, the stale half of
+    // a metadata pair not marked (the block its next compaction erases); it marks the block. Only an erase this
     // boot marks a block (one that merely reads all 0xFF may be a cut-short erase from before a power loss), so a boot
     // erases its first `ahead` again. littlefs's next erase of a marked block is then skipped (no device erase), and any program to it drops
     // the mark, so a skipped erase always finds the block blank. The marks are RAM: a reboot or remount starts with none.
@@ -184,6 +185,9 @@ public:
 private:
     using Visit = bool (*)(void*, const Info&);
     Err list_raw(const char* dir, Visit v, void* ctx);
+    Err pre_erase(std::uint32_t b);   // one device erase of block b for pre_erase_step: marks it, Again
+    bool erase_marked(std::uint32_t b);
+    int used_map(std::array<std::uint8_t, kPreEraseMax / 8>& bits);
     Err read(const char* path, std::uint32_t off, std::span<std::uint8_t> out, std::size_t& n, bool whole);
     Err pour(const char* path, int flags, bool via_tmp, std::size_t total, Fill fill, const void* ctx);
     Err open(lfs_file_t& f, const char* path, int flags);

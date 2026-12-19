@@ -39,8 +39,21 @@ and `lfs_bd_crc` / `lfs_bd_cmp` do that 8 bytes at a time: a metadata fetch of o
      matches upstream.
    - What it gives up: a bit flip in a verified commit between two fetches goes unseen until the next remount or write to
      that block.
+   - Slots: 12 (`lfs_cfg.h`). A walk fetches every metadata pair in turn, so fewer slots than pairs evict each pair before
+     the next walk (4 slots, 7 pairs: no hit, 5964 B of CRC a walk; 12: all hits, 70 B). Each slot is 4 B of `lfs_t`.
+7. `lfs_k2_spares` (new, public, lfs.h/lfs.c after `lfs_fs_traverse`): the `lfs_fs_traverse` loop over the metadata pairs,
+   calling `cb` with `dir.pair[1]` after each fetch: the half the fetch ranked second, which nothing reads and the pair's next
+   compaction (`lfs_dir_relocatingcommit` erases `dir->pair[1]`) erases first. `Fs::pre_erase_step` erases these at idle and the
+   compaction's own erase is skipped by the Fs's blank marks. Only the block device sees a difference; the format is unchanged.
 
 ## Why it is safe
+
+- A stale half erased at idle: a fetch ranks a pair's blocks by revision (`lfs_dir_fetchmatch`), reads the newer one and falls
+  to the other only when the newer has no valid commit. An erased half reads revision 0xFFFFFFFF with no tags and no CRC: a
+  fetch that ranks it first finds no commit and moves on (a new pair's second block is that state anyway). A cut inside its erase leaves a torn block of the same
+  kind. The newer half holds every live entry, since a compaction copies them all and commits before the old half matters.
+  `tests/test_fs.cpp` `test_pre_erase_spares_power_cut` cuts at every program and erase of the idle pass and of the writes
+  after it (compactions on a skipped erase), mapped and unmapped.
 
 - A pcache holds programmed bytes not yet on the flash; every path that passed a pcache still checks it first (`lfs_bd_read`), or
   takes the upstream loop (`lfs_bd_crc` / `lfs_bd_cmp` with a pcache).

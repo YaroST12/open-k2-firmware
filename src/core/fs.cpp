@@ -215,26 +215,16 @@ Err Fs::scrub_free_blocks(std::uint32_t& erased) {
     erased = 0;
     if (!mounted_) return Err::NotReady;
     const std::uint32_t n = block_count();
-    constexpr std::uint32_t kMaxScrubBlocks = 512;
-    if (n > kMaxScrubBlocks) return Err::Invalid;
+    if (n > kPreEraseMax) return Err::Invalid;
     flight_abort();
     const int cons = lfs_fs_mkconsistent(&lfs_);
     if (cons < 0) return map(cons);
     changed();
-    struct UsedMap {
-        std::array<std::uint8_t, kMaxScrubBlocks / 8> bits{};
-        std::uint32_t limit = 0;
-    } map_ctx;
-    map_ctx.limit = n;
-    const int tr = lfs_fs_traverse(&lfs_, [](void* c, lfs_block_t b) -> int {
-        auto* u = static_cast<UsedMap*>(c);
-        if (b < u->limit) u->bits[b >> 3] |= static_cast<std::uint8_t>(1u << (b & 7));
-        return 0;
-    }, &map_ctx);
-    if (tr < 0) return map(tr);
+    std::array<std::uint8_t, kPreEraseMax / 8> used;
+    if (const int tr = used_map(used); tr < 0) return map(tr);
     std::array<std::uint8_t, 64> buf{};
     for (std::uint32_t b = 0; b < n; ++b) {
-        if (map_ctx.bits[b >> 3] & (1u << (b & 7))) continue;
+        if (used[b >> 3] & (1u << (b & 7))) continue;
         bool dirty = false;
         for (std::uint32_t off = 0; off < kBlockSize && !dirty; off += buf.size()) {
             const std::uint32_t chunk = std::min<std::uint32_t>(buf.size(), kBlockSize - off);
@@ -244,12 +234,8 @@ Err Fs::scrub_free_blocks(std::uint32_t& erased) {
             }
         }
         if (dirty) {
-#ifdef LFS_K2_FETCH_CACHE
-            lfs_k2_fc_erased(&lfs_, b);
-#endif
-            if (dev_.erase(b) != 0) return Err::Io;
+            if (!erase_marked(b)) return Err::Io;
             ++erased;
-            if (b < kPreEraseMax) blank_[b >> 3] = std::uint8_t(blank_[b >> 3] | 1u << (b & 7));
         }
     }
     return Err::Ok;
@@ -281,13 +267,8 @@ Err Fs::pre_erase_step(std::uint32_t ahead) {
     if (!mounted_ || in_flight()) return Err::NotReady;
     const std::uint32_t n = block_count();
     if (n > kPreEraseMax) return Err::Invalid;
-    std::array<std::uint8_t, kPreEraseMax / 8> used{};
-    const int tr = lfs_fs_traverse(&lfs_, [](void* c, lfs_block_t b) -> int {
-        auto* u = static_cast<std::uint8_t*>(c);
-        if (b < kPreEraseMax) u[b >> 3] = static_cast<std::uint8_t>(u[b >> 3] | 1u << (b & 7));
-        return 0;
-    }, used.data());
-    if (tr < 0) return map(tr);
+    std::array<std::uint8_t, kPreEraseMax / 8> used;
+    if (const int tr = used_map(used); tr < 0) return map(tr);
     // littlefs v2.11.0 allocates upward from lookahead.start + lookahead.next (lfs_alloc), wrapping at the volume's end.
     const std::uint32_t start = (lfs_.lookahead.start + lfs_.lookahead.next) % n;
     std::uint32_t seen = 0;
@@ -296,16 +277,49 @@ Err Fs::pre_erase_step(std::uint32_t ahead) {
         if (used[b >> 3] & (1u << (b & 7))) continue;
         ++seen;
         if (blank(b)) continue;
-#ifdef LFS_K2_FETCH_CACHE
-        lfs_k2_fc_erased(&lfs_, b);
-#endif
-        if (dev_.erase(b) != 0) return Err::Io;
-        ++pre_erases_;
-        blank_[b >> 3] = static_cast<std::uint8_t>(blank_[b >> 3] | 1u << (b & 7));
-        if (lfs_.rcache.block == b) lfs_.rcache.block = static_cast<lfs_block_t>(-1);   // its cached bytes are gone (LFS_BLOCK_NULL)
-        return Err::Again;
+        return pre_erase(b);
     }
+    // The pool is ready: the stale half of every metadata pair, the block its next compaction erases inside a save. Nothing reads
+    // it (a fetch takes the pair's newer half; an erased one is what a new pair's second block is anyway), and its erase is only
+    // moved from that compaction to now: the compaction finds it marked and skips it.
+    std::array<std::uint8_t, kPreEraseMax / 8> spare{};
+    const int sp = lfs_k2_spares(&lfs_, [](void* c, lfs_block_t b) -> int {
+        auto* u = static_cast<std::uint8_t*>(c);
+        if (b < kPreEraseMax) u[b >> 3] = static_cast<std::uint8_t>(u[b >> 3] | 1u << (b & 7));
+        return 0;
+    }, spare.data());
+    if (sp < 0) return map(sp);
+    for (std::uint32_t b = 0; b < n; ++b)
+        if ((spare[b >> 3] & (1u << (b & 7))) && !blank(b)) return pre_erase(b);
     return Err::Ok;
+}
+
+Err Fs::pre_erase(std::uint32_t b) {
+    if (!erase_marked(b)) return Err::Io;
+    ++pre_erases_;
+    return Err::Again;
+}
+
+// An erase of a block nothing reads (free, or a pair's stale half) outside littlefs: the fetch cache and the read cache forget it,
+// and the block is marked blank until a program touches it.
+bool Fs::erase_marked(std::uint32_t b) {
+#ifdef LFS_K2_FETCH_CACHE
+    lfs_k2_fc_erased(&lfs_, b);
+#endif
+    if (dev_.erase(b) != 0) return false;
+    if (b < kPreEraseMax) blank_[b >> 3] = static_cast<std::uint8_t>(blank_[b >> 3] | 1u << (b & 7));
+    if (lfs_.rcache.block == b) lfs_.rcache.block = static_cast<lfs_block_t>(-1);   // its cached bytes are gone (LFS_BLOCK_NULL)
+    return true;
+}
+
+// The blocks of the tree (metadata pairs, file data), one bit each, those past kPreEraseMax left out.
+int Fs::used_map(std::array<std::uint8_t, kPreEraseMax / 8>& bits) {
+    bits.fill(0);
+    return lfs_fs_traverse(&lfs_, [](void* c, lfs_block_t b) -> int {
+        auto* u = static_cast<std::uint8_t*>(c);
+        if (b < kPreEraseMax) u[b >> 3] = static_cast<std::uint8_t>(u[b >> 3] | 1u << (b & 7));
+        return 0;
+    }, bits.data());
 }
 
 Err Fs::open(lfs_file_t& f, const char* path, int flags) {

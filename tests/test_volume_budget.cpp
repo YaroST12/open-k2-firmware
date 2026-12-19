@@ -389,10 +389,31 @@ void test_card_store_budget() {
     CHECK_EQ(worst_tag < 300.0, 1);
 }
 
+// A walk of the tree (mount, used_blocks, the pre-erase and scrub passes) fetches every metadata pair in turn. With every store at its
+// cap there are 7 pairs: the fetch cache must hold them all, or each walk CRCs every pair again (4 slots: 5964 B a walk, 0 hits).
+void test_walks_hit_the_fetch_cache() {
+    Vol v(kVolume);
+    for (const Row& r : kRows) if (!r.pdstress) r.fill(v.fs);
+    v.fs.unmount();
+    CHECK_EQ(v.fs.mount() == fs::Err::Ok, 1);
+    const auto count = [&] { return v.fs.lfs_count(); };
+    const auto before = count();
+    const std::uint32_t crc0 = k2_lfs_crc_bytes;
+    std::uint32_t blocks = 0;
+    CHECK_EQ(lfs_fs_traverse(&v.fs.raw(), [](void* c, lfs_block_t) -> int { ++*static_cast<std::uint32_t*>(c); return 0; }, &blocks), 0);
+    const auto after = count();
+    const std::uint32_t fetches = after.fetches - before.fetches, hits = after.fc_hits - before.fc_hits;
+    std::printf("[budget] a walk of the full volume: %u pairs fetched, %u from the fetch cache, %u B CRC'd\n", fetches, hits, k2_lfs_crc_bytes - crc0);
+    CHECK_EQ(fetches >= 7, 1);
+    CHECK_EQ(hits, fetches);
+    CHECK_EQ(k2_lfs_crc_bytes - crc0 <= 128, 1);
+}
+
 }  // namespace
 
 int main() {
     test_each_store_within_its_budget();
+    test_walks_hit_the_fetch_cache();
     test_battery_runs_and_the_real_root();
     test_all_stores_on_one_volume();
     test_card_store_budget();

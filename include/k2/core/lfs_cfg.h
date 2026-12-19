@@ -13,9 +13,12 @@
 /* K2 patch (third_party/littlefs/K2_PATCHES.md): reads copy and CRC straight from a memory-mapped volume (lfs_config.mapped). */
 #define LFS_K2_MAPPED
 /* K2 patch: the fetch cache, metadata blocks (this many, 4 bytes each in lfs_t) whose commits passed their CRC: a later fetch
- * skips it. Journal on the host (tests/test_run_writes): 1 slot saves 4 % of the CRC bytes, 2 14 %, 3 81 %, 4 82 %, 8 the same. */
+ * skips it. Journal on the host (tests/test_run_writes): 1 slot saves 4 % of the CRC bytes, 2 14 %, 3 81 %, 4 82 %, 8 the same. A walk
+ * (mount, used_blocks, pre-erase, scrub) fetches every metadata pair in turn: with fewer slots than pairs (7 on a volume with every
+ * store full, tests/test_volume_budget) the least-recent-first order evicts each pair before the next walk reaches it, so 4 slots
+ * saved nothing there (5964 B of CRC a walk); 12 hold every pair and a repeat walk CRCs 70 B. */
 #ifndef LFS_K2_FETCH_CACHE
-#define LFS_K2_FETCH_CACHE 4
+#define LFS_K2_FETCH_CACHE 12
 #endif
 #ifndef __arm__
 #define LFS_K2_COUNT        /* host tests: per-volume read counters in lfs_t */
