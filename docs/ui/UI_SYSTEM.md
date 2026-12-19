@@ -3,6 +3,7 @@
 The design language of the K2 screen, measured from the charger test.
 
 Updated 2026-12-15: Link, Compat Setup, the place, Battery and K2 identities on section text rows (5.17)
+Updated 2026-12-19: test names Test chg protocols / Test PD Spec; the step walk, the PD sweeps and Then PD Spec left the charger test
 
 - **Reference.** The charger-test flow is the language every page speaks. The user named it the reference.
 - **Sources.** Geometry and colours come from the code: `include/k2/ui/kit.hpp`, `src/ui/kit.cpp`,
@@ -614,7 +615,7 @@ It is drawn by the page today (`paint_detail`). It belongs in the kit beside Ale
 | OEM level row (Results, VOOC family) | the detection chip, then one chip per power level by its watts (`SVOOC 65W`, cell `SVOOC` over the bracket `65W`). A level is never a pass: `claimed` is `Noted` (framed), `not reached` is none (dim), `not tested` is skip (struck). Footer: `up to 120W claimed` (`docs/features/CHARGER_TEST_FLOW.md`, OEM power levels). OK: `VOOC` lists its lead unit's steps, `SVOOC` the other family units' (`result_layout::row_has`) |
 | Focus (Results) | the label strip turns `kFocusT` with the 3 px bar; label and bracket text turn `kFocus` |
 | Scroll | by pixels, whole rows only, up to 8 rows on screen |
-| Running | the unit under test's levels on the right column ("Live run"): volt-only rows, no label column, no current bracket; a walk as `+0`..`+5`. No follow, no scrolling |
+| Running | the unit under test's levels on the right column ("Live run"): volt-only rows, no label column, no current bracket. No follow, no scrolling |
 | Repaints | a row when its shape changes; single cells when only verdicts change; the running outline alone (`sync_dots`) |
 | Seen in | `flight_step15.png`, `flight_deep_scrolled.png`, `results_end.png`, `results_scrolled2.png`, `fold_results.png` (merged PPS chip) |
 | Report card (Tools > Charger library, open card) | The same grid under the card head (y60..footer), fed from the stored card (`cards_grid`, `ui_cards.hpp`), with tones through `report_card::tone` and the Results' `tone_verdict`. One unit per row. `PD` shows the highest SPR level that passed, the first fixed target that failed, and one cell per EPR level. Each range shows `3.3-11V` over its current, the label `PPS+S` when a sweep is stored, caution amber for a fold or deviation (else green), then `caps 19.4V` / `at 13V`. Each tested legacy protocol shows its top level passed and first target failed, or `no reply` when it never answered. A `NOTES` heading then sits over one-word rows: Xiaomi one cell per mode (a card without steps), `Firmware` and `Cable` (the build and cable the test was made with). There is no Handover, QC, OPPO, SCP or Lists row (user, 2026-12-10). PLUS/MINUS move the unit focus and scroll. OK raises the row's value as a top toast (`cards_range_toast` / `cards_group_toast` / `cards_note_toast`, at most 30 cells, cut only at a clause; `Caps at 19.4V of 3.3-21V 5A`, `5V max, failed at 10V`, `Xiaomi 55W pass`). A stored-steps row without a group gets its own words (`No reply: VOOC UFCS VIVO`). There are no sheets. Head: the title (`ANKER 100W N3`, `Charger N3`) and `100W  ZIMI` (or `No PD identity`), no fingerprint. A handover fault or reboot replaces that line with `Handover fault` / `Rebooted in the handover` in `kError` (as the Results' best line). The list note reads `Test 3/6 pass, spec 30/37`. PLUS past the last unit (or the last PD SPEC check) opens the Delete page: the card head and a `DELETE` ActionCell (`History is lost for good`). OK arms it to `CONFIRM`, the bar drains over the confirm window, a second OK deletes, any other key disarms, and BACK or MINUS leave. A card with stored steps draws the Results grid from them, but OK still raises the toast: there is no Steps page on a card (the steps stay in the shell and the web, `k2_remote cards steps`) |
@@ -635,7 +636,7 @@ It is drawn by the page today (`paint_detail`). It belongs in the kit beside Ale
 |---|---|
 | Purpose | The one live value of a walk-by screen |
 | Geometry | font 48 digits right-aligned in a fixed box; unit in font 24 on the baseline, 3 px behind |
-| Running | digits x68..163, top y67, 4 characters, `V` after them; `kVolt`. A walk or sweep row reads to the mV (`kit::HeroTail`, user 2026-11-27): the first 4 characters at 48 px, the rest in font 24 on the baseline right behind the box (native cell offsets, so no landscape drift), `V` last: `7.25`+`3V`, `20.0`+`43V` |
+| Running | digits x68..163, top y67, 4 characters, `V` after them; `kVolt`. A sweep row reads to the mV (`kit::HeroTail`, user 2026-11-27): the first 4 characters at 48 px, the rest in font 24 on the baseline right behind the box (native cell offsets, so no landscape drift), `V` last: `7.25`+`3V`, `20.0`+`43V` |
 | Waiting | right edge x170, top y34, 5 characters, overline `VBUS` in font 12 at x6, y26 |
 | Colours | `kVolt` when up; `kCaution` between 0.5 V and the start threshold; `kFaint` at 0 |
 | Format | 2 decimals below 10 V, 1 above; `--` when unknown |
@@ -648,9 +649,9 @@ It is drawn by the page today (`paint_detail`). It belongs in the kit beside Ale
 |---|---|
 | Purpose | VBUS of the step under test against the verdict's window, on one horizontal volts line under the Window row (user 2026-12-15: replaces the vertical ladder) |
 | Geometry | x6..201, y125..132 (`runlay::kWinBar*`). Fills only, stretched in landscape: a 2 px `kRule` track centred, the window band (`kOkT`, 1 px `kOk` ends), 2 px ticks, a 3 px needle; no labels (the Window row names the bounds) |
-| Scale | A fixed step: its window x ~2.4 each side (`runview::ladder_scale`). A walk: `runview::walk_scale` (2 quanta past either end), re-anchored once on the measured base. A sweep point: zoomed on the set point as a fixed step (over the point's `±kErrOkMv` window, user 2026-11-28); the position in the range is the phase's `Sweep n%`. The whole range (`runview::sweep_range_scale`) applies only before a sweep has a set point. The probe's vSafe5V baseline scales as a fixed step. The OPPO test (SVOOC ceiling) scales to the VOOC range. A new scale applies only on a new row or interlude, a walk start, the walk's base, or a sweep's next set point (`WindowBar::rescales`) |
-| Marks | A fixed step has one `kFocus` tick. A walk has six ticks at its levels (passed `kOk`, current `kFocus`, pending `kInk3`). A sweep has one `kFocus` tick at the set point. VOOC and the OPPO test show the range band only. The identity probe shows the vSafe5V baseline (never judged), so no bar is empty |
-| Needle | VBUS in `kVolt`, `kError` when judged (holding, walking past its base, sweeping) and out of the window; clamped to the ends |
+| Scale | A fixed step: its window x ~2.4 each side (`runview::ladder_scale`). A sweep point: zoomed on the set point as a fixed step (over the point's `±kErrOkMv` window, user 2026-11-28); the position in the range is the phase's `Sweep n%`. The whole range (`runview::sweep_range_scale`) applies only before a sweep has a set point. The probe's vSafe5V baseline scales as a fixed step. The OPPO test (SVOOC ceiling) scales to the VOOC range. A new scale applies only on a new row or interlude, or a sweep's next set point (`WindowBar::rescales`) |
+| Marks | A fixed step has one `kFocus` tick. A sweep has one `kFocus` tick at the set point. VOOC and the OPPO test show the range band only. The identity probe shows the vSafe5V baseline (never judged), so no bar is empty |
+| Needle | VBUS in `kVolt`, `kError` when judged (holding, sweeping) and out of the window; clamped to the ends |
 | Repaints | The whole bar (196 x 8 px) in one budgeted call, only when its model or the needle's column changes (signature-gated) |
 | Pure logic | `include/k2/ui/run_view.hpp` (scales, bounds, side), `kit::bar_col`; tests `test_run_view`, `test_kit` |
 
@@ -716,7 +717,7 @@ Spec (`runbody::lay_wait` / `paint_wait`, `include/k2/ui/run_body.hpp`).
 - The footer gives a cause only when the lines prove it. Strip: `Cancel` on OK.
 
 **Live run.** `running_<state>_rot<r>.png` (`K2_DUMP=dir host-build/test_ui_charger_test`: hold in and out of the window,
-PPS and AVS sweep, PPS / AVS walks below and above 10 V, QC3, handshake, spec, ceiling, probe, EPR AVS, no reply; four rotations)
+SCP sweep, QC3, UFCS window, handshake, OPPO listen, VOOC, ceiling, probe, EPR AVS, no reply; four rotations)
 
 Only the unit under test: the run strip, then a key / value stack on the full width (user 2026-12-15: kit parts and text
 instead of the ladder), then the unit's cells. Keys font 12 `kDim` at x6, values at x68. Geometry in
@@ -729,15 +730,15 @@ text and the bar's model are one shared painter (`include/k2/ui/run_body.hpp`).
 | 3 | `done/total` font 16 at x6; pass / fail / skip counters (glyph + number; `kOk`, `kError` or `kCaution` when only capped, `kDim`; a 0 is dim; skip leaves out the `None` steps); clock `m:ss` right-aligned to x202 |
 | 22..24 | ProgressBar as the strip's rule, full width |
 | 27 | Step: the step's name (`PD 9V`, `PPS 3.3-11V`, `QC3 5V`; a handshake, the OPPO test (phase Trigger) and the identity probe name the stage), font 16 (12 when long), `kText`, the offer kind's badge first |
-| 45 | Phase, font 16: `Hold`, `Walk n/5`, `Sweep n%` (the set point's place in the row's range, `runview::sweep_pct`), `Retry N` in `kCaution` while a PD retry requests. No limit word (2026-12-15: nothing is loaded) |
+| 45 | Phase, font 16: `Hold`, `Sweep n%` (the set point's place in the row's range, `runview::sweep_pct`), `Retry N` in `kCaution` while a PD retry requests. No limit word (2026-12-15: nothing is loaded) |
 | 64 | 1 px rule |
 | 67..96 | VBUS hero (5.12) |
 | 105 | 1 px rule |
-| 107 | Window: `min  set  max`, the set font 16 `kText` centred in x68..203, the bounds font 12 at its edges. Fixed rows: absolute volts (`8.55  9.00  9.45`); PPS / AVS rows and walks: offsets (`-0.36  7.20  +0.36`); VOOC: the range alone. The crossed bound turns `kError` (`runview::put_bounds`, `side`) |
+| 107 | Window: `min  set  max`, the set font 16 `kText` centred in x68..203, the bounds font 12 at its edges. Fixed rows: absolute volts (`8.55  9.00  9.45`); PPS / AVS rows and sweeps: offsets (`-0.36  7.20  +0.36`); VOOC: the range alone. The crossed bound turns `kError` (`runview::put_bounds`, `side`) |
 | 125..132 | Window bar (5.13), x6..201 |
 | 135 | Error: `Δerr` font 16 at x68: `kOk` inside, `kError` outside, a `kFaint` `Δ` until judged |
 | 154..155 | 2 px rule |
-| 156..239 | the unit's levels as volt-only ResultGrid rows on the full width (26 px, up to 5 cells a row, no label column, no current bracket): the running cell outlined, passed `kOkT`, skipped struck, pending `kFaint`. A walk: `+0`..`+5` in two rows of three. The identity probe and the OPPO test outline no cell |
+| 156..239 | the unit's levels as volt-only ResultGrid rows on the full width (26 px, up to 5 cells a row, no label column, no current bracket): the running cell outlined, passed `kOkT`, skipped struck, pending `kFaint`. The identity probe and the OPPO test outline no cell |
 
 - PLUS and MINUS do nothing (blank labels). Strip: `Stop` on OK. No toasts and no footer.
 - Digits and the Window and Error rows repaint on a change, at most twice a second during a step; a new step or phase at once (a row's first beat may leave the Error row to the next tick under the budget). The bar repaints when its model or needle column moves.
@@ -1153,19 +1154,14 @@ Renders (`test_ui_mockup`): `settings`, `settings_ct`, `k2_autorotate`, `setting
 
 ### 7.10a Charger test settings (`CtSettingsPage`, masthead `CT SETUP`)
 
-Lab (user 2026-12-05). One page, two entries: the K2 page's `Charger test` row and the charger
+Lab (user 2026-12-05). One page, two entries: the K2 page's `Test chg protocols` row and the charger
 test's Tests `Settings` row. It is a menu (`Menu::CtSettings`, remote page `ctsettings`, `settings/ctsettings`) pushed over
-the opener, so BACK returns to the row that opened it. By name (remote) it opens over the K2 page on its Charger test row.
+the opener, so BACK returns to the row that opened it. By name (remote) it opens over the K2 page on its Test chg protocols row.
 
 - One-line rows, no notes (`RowList::init_rows`): `Test level` (Light / Medium / Deep) and `Sweep step` (200mV / 100mV /
-  Phone / 20mV) are value editors (7.10); `Then PD Spec` (K2_PDSPEC builds only), `Huawei/Samsung` and `Wake port` are OK
-  toggles (`On` green).
-- `Then PD Spec` acts only while the shown Test level is Deep. Under Light or Medium the row is dim with the tail `Deep only`, the
-  help says to set Test level to Deep, and OK stores nothing and toasts `Deep only. Set Test level` (no silent ignore). The stored
-  value stays and shows again with Deep. A complete Deep run with it On starts PD Spec on the same charger once the card is stored,
-  and opens the PD Spec page over the Results (`ChargerTestSession::chain_spec`), presenting the identity the test ran with. A
-  chained START that meets the list warning is cancelled: the K2 stays on (or comes back to) the Results with the toast
-  `PD Spec cancelled. New list` (`chain_watch`).
+  Phone / 20mV) are value editors (7.10); `Huawei/Samsung` and `Wake port` are OK toggles (`On` green).
+- `Then PD Spec` is gone (user decision 2026-12-19): the two tests run alone. Sweep step now sets the Deep UFCS and SCP sweeps;
+  Phone steps 100mV here (its 20mV phone windows were PPS only).
 - Under them sits the help window (5.19): `<Setting>: <value>` in `kFocus`, then 2-4 lines on what the shown value does. It follows
   the cursor and the open editor's value.
 - Strip: `Back` / `Up` / `Dn`, OK `Set` (value rows, as on the K2 page) or `Toggle`; editor `Done` / `-` / `+`, the dead key dim.

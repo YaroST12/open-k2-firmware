@@ -74,10 +74,10 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
  Graph ........ power, VBUS, IBUS, energy trends; entered: Zoom
  Ripple ....... VBUS / IBUS scope
  Link ......... Charger, Cable and Sink slices; OK on a slice opens its actions:
-   Charger        Reset & re-read, Spec & offers, Test charger, PD Spec, Library
+   Charger        Reset & re-read, Spec & offers, Test chg protocols, Test PD Spec, Library
    Cable          Reset & re-read, Read e-marker, Save cable, Library, Spoof as...
    Sink           Reset & re-read, Sink details, Ask device, Save as twin, Library
- Tools ........ PD (PD Trigger, [PD Limit], PD Spec, [PD Stress])
+ Tools ........ PD (PD Trigger, [PD Limit], Test PD Spec, [PD Stress])
                 Other (FC Trigger, Battery, Spoof,
                        Charger library, Sink library, [Loop probe])
  Log .......... the PD diagnosis
@@ -102,7 +102,7 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
 
 ### Run the charger test and share the result
 
-1. Plug the charger in with **no load** and nothing on the other port. Go to **Link**, enter it, select **Charger**, press OK and choose **Test charger**.
+1. Plug the charger in with **no load** and nothing on the other port. Go to **Link**, enter it, select **Charger**, press OK and choose **Test chg protocols**.
 2. Pick the depth and a preset (for example **PD only**), then a cable identity, then the Review step.
 3. Press OK on START, then OK again within 5 seconds. Wait while the K2 steps through voltages and holds each briefly.
 4. On Results, long OK shows a QR code. A phone camera opens a results page with badges for what the charger achieved. The result is kept in **Tools > Charger library**.
@@ -256,7 +256,7 @@ Three slices, one per party on the two ports: **Charger** (the best offer in W, 
 
 | Slice | Actions |
 | :--- | :--- |
-| Charger | Reset & re-read, Spec & offers, Test charger, PD Spec, Library |
+| Charger | Reset & re-read, Spec & offers, Test chg protocols, Test PD Spec, Library |
 | Cable | Reset & re-read, Read e-marker, Save cable, Library, Spoof as... |
 | Sink | Reset & re-read, Sink details, Ask device, Save as twin, Library |
 
@@ -286,7 +286,7 @@ A row the setup blocks is grey with a short tail (for example `load`) and says w
 
 ![Charger test, Tests step](img/ui/ct-tests.png)
 
-Start it from **Link > Charger > Test charger** (enter Link, select the Charger slice, OK, Test charger). A guided, no-load test of what a charger really negotiates: fixed PDOs, PPS and AVS ranges and the legacy protocols. It checks **voltage negotiation**, not maximum current or loaded power. Full description of the units and their order: [`CHARGER_TEST_FLOW.md`](features/CHARGER_TEST_FLOW.md). Status: **partly verified** (PD and several legacy units were run on real chargers; not every unit on every charger).
+Start it from **Link > Charger > Test chg protocols** (enter Link, select the Charger slice, OK, Test chg protocols). It runs alone: PD Spec is a separate test (**Test PD Spec**), and neither starts the other. A guided, no-load test of what a charger really negotiates: fixed PDOs, PPS and AVS ranges and the legacy protocols. It checks **voltage negotiation**, not maximum current or loaded power. Full description of the units and their order: [`CHARGER_TEST_FLOW.md`](features/CHARGER_TEST_FLOW.md). Status: **partly verified** (PD and several legacy units were run on real chargers; not every unit on every charger).
 
 Steps of the wizard:
 
@@ -301,7 +301,7 @@ Steps of the wizard:
    | Custom... | Pick families and individual tests |
    | Last results | Appears once a run exists; opens the last Results |
 
-   The number at the right of a preset is how many tests that run would make at the **Depth** in force (Light, Medium or Deep; OK on the Depth row cycles it), so PD only grows with the depth (for a typical charger 1 at Light, 17 at Medium, 48 at Deep). It follows the charger's real offers when the K2 has read them, and a typical SPR charger's list when it has not. It counts tests and spec checks, the same way on every row.
+   The number at the right of a preset is how many tests that run would make at the **Depth** in force (Light, Medium or Deep; OK on the Depth row cycles it), so PD only grows from Light to Medium (for a typical charger 1 at Light, 17 at Medium). It follows the charger's real offers when the K2 has read them, and a typical SPR charger's list when it has not. It counts tests and spec checks, the same way on every row.
 
 **FCP, SCP and AFC are hidden by default** (Settings > Huawei/Samsung, OFF on a fresh K2). They take a long time to run.
 - Hidden means they are not in any preset, in Custom or in the plan. The step counts leave them out, and Results has no rows for them.
@@ -361,12 +361,12 @@ Notes:
 | :--- | :--- | :--- |
 | **Light** | Only asks the charger what it offers: Source_Capabilities, every PDO and APDO (5 V too) listed, the EPR list asked once in normal mode when the first offer is EPR-capable, identity. No PD request is sent. The legacy protocols (QC, AFC, FCP, SCP, ...) still get their 5 V handshake ("speaks it" / "no reply") | stays at 5 V: nothing above 5 V is asked |
 | **Medium** (default) | Every selected test at every level, no deep sweeps | each level the tests ask for |
-| **Deep** | Medium plus the PPS deep sweep and the AVS deep sweep over every APDO, the SCP deep sweep from 4.5 V to the adapter's listed max (at 1 A, in steps set by Settings > Sweep resolution: 200 mV by default), a step walk on every PPS and AVS APDO (five small requests; a source that moves in bigger steps turns the range amber, never red), and the SuperVOOC ceiling step on a SuperVOOC charger | the whole range of each APDO |
+| **Deep** | Medium plus the QC3, UFCS and SCP deep sweeps (SCP from 4.5 V to the adapter's listed max, at 1 A, in steps set by Settings > Sweep step: 200 mV by default) and the SuperVOOC ceiling step on a SuperVOOC charger. The PPS and AVS sweeps run in **Test PD Spec** | the whole range of each swept protocol |
 
 - A Light run never shows a green pass for something it did not measure. On the K2, the only thing it measures is each legacy protocol's 5 V handshake, which passes as usual. Every PD offer (the 5 V one too) reads **Listed** in its step toast and a legacy level above 5 V reads **Not run**; both cells have no fill and a grey bar on their left edge. The Results counters count them with the skips, the PD group of the card reads as passed (advertised), and a listed PPS or AVS range reads "advertised". EPR levels come from the EPR list the charger sends on request; the K2 does not enter EPR mode.
 - The run summary (`charger_summary.py`) says "advertised" for a listed level and "not asked" for a legacy level above 5 V.
 - On a Light card the PD rows read "Advertised", never a measured pass; the card's JSON names the level (`"level":"light"` or `"deep"`).
-- From the computer: `python3 tools/ct_start.py --level light|medium|deep` (default medium). `--cable` follows the K2's own choice (EPR 50 V 5 A until somebody picks another, `--cable off` or a pick on the K2 is remembered); the script prints which cable the run will present. `--avs-sweep` alone means deep. `--sweep` / `--no-sweep` turn the PPS deep sweep on or off on top of the level, `--scp-sweep` / `--no-scp-sweep` the SCP deep sweep (Deep turns it on; Tests list line "SCP sweep" under Huawei). `k2_remote.py charger-level light|medium|deep` sets the level of the next run without starting it.
+- From the computer: `python3 tools/ct_start.py --level light|medium|deep` (default medium). `--cable` follows the K2's own choice (EPR 50 V 5 A until somebody picks another, `--cable off` or a pick on the K2 is remembered); the script prints which cable the run will present. `--scp-sweep` / `--no-scp-sweep` turn the SCP deep sweep on or off at Deep (Deep turns it on; Tests list line "SCP sweep" under Huawei); below Deep `--scp-sweep` is refused. `--sweep`, `--no-sweep` and `--avs-sweep` are refused: `tools/pd_spec.py` runs the PPS and AVS sweeps. `k2_remote.py charger-level light|medium|deep` sets the level of the next run without starting it.
 
 ### Settings
 
@@ -383,7 +383,7 @@ The **K2** page, the last of the ring. The top shows the firmware version, uptim
 | Wake port | On / Off (default Off) | across boots |
 | Test level | Light / Medium / Deep (default Medium) | across boots |
 | Huawei/Samsung | On / Off (default Off): FCP, SCP, AFC in the charger test | across boots |
-| Sweep resolution | the Deep sweep step: 200mV (default), 100mV, Phone, 20mV | across boots |
+| Sweep step | the Deep UFCS and SCP sweep step: 200mV (default), 100mV, Phone, 20mV | across boots |
 | Long Back | the page long BACK jumps to from the ring (default Home) | across boots |
 | Home boxes | the three info boxes on Home | across boots |
 | Display | Brightness, Dim after, Screen off | across boots |
@@ -397,7 +397,7 @@ Entered, MINUS / PLUS select. OK opens, toggles or cycles (the label on the OK b
 
 ## Tools reference
 
-Each tool opens from **Tools** or from a slice's actions on **Link** (Test charger, Library, Read e-marker, Spoof as...); Diag from **K2 > System state**. BACK from a tool returns where it was opened.
+Each tool opens from **Tools** or from a slice's actions on **Link** (Test chg protocols, Test PD Spec, Library, Read e-marker, Spoof as...); Diag from **K2 > System state**. BACK from a tool returns where it was opened.
 
 ### FC Trigger
 
@@ -646,8 +646,8 @@ Radio rows: **Auto** (follows gravity), then **Manual** 0, 90, 180, 270 degrees.
   - ON lets an idle K2 hold its own Rd on one line at a time (2 s each) when that line reads like a sleeping source (about 3.0 to 3.3 V open, for example a splitter port with nothing plugged in). The source can then wake and the PD list appears without any pin.
   - With it ON, every waiting charger also sees the K2 as a sink for a moment. Turn it off again when you do not need it.
   - It never acts during a charger test or a cable/source tool. Turning it off lets go of the line at once.
-- **Test level**: the level each new charger test starts at: Light ("Checks what charger offers"), Medium ("Tests each advertised voltage", the default) or Deep ("Sweeps & voltage accuracy"). OK cycles Light, Medium, Deep. Remembered. The Depth row on the Tests step changes it too; that choice holds for every run until the next change or a reboot, which starts again from this setting. See [Test levels](#test-levels).
-- **Sweep resolution**: the step of the Deep PPS and AVS sweeps: **200mV** (default, fewest points), **100mV**, **Phone** (100 mV, 20 mV in the voltage zones phones use) or **20mV** (PPS, most points). Remembered.
+- **Test level**: the level each new charger test starts at: Light ("Checks what charger offers"), Medium ("Tests each advertised voltage", the default) or Deep ("Runs Medium, then sweeps QC3, UFCS and SCP levels"). OK cycles Light, Medium, Deep. Remembered. The Depth row on the Tests step changes it too; that choice holds for every run until the next change or a reboot, which starts again from this setting. See [Test levels](#test-levels).
+- **Sweep step**: the step of the Deep UFCS and SCP sweeps: **200mV** (default, fewest points), **100mV**, **Phone** (100 mV; its 20 mV phone windows were PPS only) or **20mV** (20 mV on SCP, 100 mV on UFCS; most points). Remembered.
 - **Long Back**: the page a long BACK jumps to from the ring view, any of the ten (default Home). Remembered.
 - **Home boxes**: what the three info boxes on Home show. Remembered.
 - **Display**: **Brightness**, **Dim after** and **Screen off** (the screen never turns off while VBUS is present). Remembered.
@@ -753,7 +753,7 @@ A sector the bootloader does not take is listed and stops the flash. Not yet che
 | Item | Where | Notes |
 | :--- | :--- | :--- |
 | USB link choice | flash, `/usb.cfg` | off by default, applies after replug |
-| Smoothing, Rotate buttons, Autorotate, Wake port, Test level, Huawei/Samsung, Sweep resolution, Long Back, Home boxes, Display | flash, `/prefs.cfg` | remembered |
+| Smoothing, Rotate buttons, Autorotate, Wake port, Test level, Huawei/Samsung, Sweep step, Long Back, Home boxes, Display | flash, `/prefs.cfg` | remembered |
 | Cable identity for the charger test | flash, `/cable.cfg` | remembered once picked (Off included); never written while the EPR 50 V 5 A default is in force |
 | Saved cables (up to 140) | flash | `k2_remote.py emarker` exports them as JSON |
 | Charger library (up to 64 cards) | flash | `k2_remote.py cards export` |

@@ -17,7 +17,7 @@ Not affiliated: WITRN is a trademark of its owner, and this project is independe
 - **Power meter**: volts, amps, watts and energy, trend graphs, a ripple scope, D+/D-/CC1/CC2 line levels.
 - **USB-PD analyzer**: passive by default; decodes the charger's offers (Fixed, PPS, AVS, EPR; PD 2.0–3.3), the cable's e-marker and the device's request, inline or standalone. **PD Trigger** asks for a PDO or a PPS/AVS voltage; **PD Limit** narrows what an inline device is offered.
 - **Fast-charge triggers** on D+/D-: QC, AFC, FCP/SCP, VOOC and an auto detector.
-- **Charger test**: guided no-load tests of every PD, PPS, AVS and legacy mode, with per-step results saved in the Charger library and shared as a QR code. **PD Spec** checks a PD charger against the specification limits. The K2 shows verdicts and short toasts; the full report (windows, reasons) is on the browser dashboard and the QR results page, and the dashboard adds live step curves.
+- **Test chg protocols** (the charger test): guided no-load tests of every PD, PPS, AVS and legacy mode, with per-step results saved in the Charger library and shared as a QR code. **Test PD Spec** checks a PD charger against the specification limits and sweeps its PPS and AVS ranges. The two tests run alone. The K2 shows verdicts and short toasts; the full report (windows, reasons) is on the browser dashboard and the QR results page, and the dashboard adds live step curves.
 - **Cables**: e-marker read and save, cable-identity Spoof. The HID-cable Loop probe is a build option (`K2_LOOPPROBE=1`, see `docs/features/LOOP_PROBE.md`).
 - **Devices**: Sink library (twins) and **Compat** (offline Charger + Cable + Sink prediction) checked against the attached charger or saved lists.
 - **Battery**: charge, discharge and round-trip efficiency of a power bank.
@@ -93,7 +93,7 @@ Ten pages in one loop: **Home, Lines, Numbers, Graph, Ripple, Link, Tools, Batte
 </table>
 
 - Three slices: **Charger** (best offer, PD revision, every PDO), **Cable** (e-marker rating, vendor, type) and **Sink** (what the device asked for against what was offered).
-- Entered, PLUS / MINUS pick a slice and **OK** opens its actions. Each starts with **Reset & re-read**; Charger adds Spec & offers, Test charger and Charger library; Cable adds Read e-marker, Save cable, Saved cables and Spoof as...; Sink adds Sink details, Ask device, Save as twin and Twins.
+- Entered, PLUS / MINUS pick a slice and **OK** opens its actions. Each starts with **Reset & re-read**; Charger adds Spec & offers, Test chg protocols, Test PD Spec and Charger library; Cable adds Read e-marker, Save cable, Saved cables and Spoof as...; Sink adds Sink details, Ask device, Save as twin and Twins.
 - After a detach the slices stay readable in grey with a **LAST** pill until the next attach.
 - An inline K2 (between a charger and a device) never transmits on its own: offers and the contract are read from the wire.
 - Vendor modes show by name; raw ids (PDO positions, SVID hex, VDOs) are in the shell (`k2_remote.py identity`, `emarker`) and on the dashboard.
@@ -114,7 +114,7 @@ Ten pages in one loop: **Home, Lines, Numbers, Graph, Ripple, Link, Tools, Batte
 | **PD** | |
 | PD Trigger | asks the charger for a fixed PDO or a PPS / AVS voltage |
 | PD Limit | inline: offers the device only the levels you keep (Fixed, PPS, SPR AVS: top volts and amps per kind), applied with a link reset |
-| PD Spec | no-load conformance checks of a PD charger against the specification limits |
+| Test PD Spec | no-load conformance checks of a PD charger against the specification limits |
 | **Other** | |
 | FC Trigger | QC, AFC, FCP/SCP and VOOC triggers on D+/D-, with an auto detector |
 | Battery | charge, discharge and round-trip efficiency of a power bank |
@@ -127,7 +127,7 @@ A row the current setup blocks is grey with a short reason (for example `load`: 
 
 ### Charger test
 
-Start it from **Link > Charger > Test charger**, with **nothing on the output** or on the other port. It steps through what the charger offers and grades each level.
+Start it from **Link > Charger > Test chg protocols**, with **nothing on the output** or on the other port. It steps through what the charger offers and grades each level.
 
 <table>
 <tr>
@@ -191,7 +191,7 @@ Start it from **Link > Charger > Test charger**, with **nothing on the output** 
 </tr>
 </table>
 
-**Tools > PD Spec** runs a no-load conformance pass over the attached PD charger and judges it against the PD specification limits: offer order, PDP rules, timing of Accept and PS_RDY, VBUS transitions. The results are grouped under headings, one verdict per check. **OK** shows the check's worst value and, where it fits, its limit (or why it was skipped) as a toast. The test asks only for levels the charger advertises. The run adds its results to the charger's card in Charger library. Details: `docs/features/PD_SPEC_CHECK.md`.
+**Tools > Test PD Spec** runs a no-load conformance pass over the attached PD charger and judges it against the PD specification limits: offer order, PDP rules, timing of Accept and PS_RDY, VBUS transitions. The results are grouped under headings, one verdict per check. **OK** shows the check's worst value and, where it fits, its limit (or why it was skipped) as a toast. The test asks only for levels the charger advertises. The run adds its results to the charger's card in Charger library. Details: `docs/features/PD_SPEC_CHECK.md`.
 
 ### Charger library
 
@@ -242,7 +242,7 @@ One card per charger, titled by its name, else vendor and power (`ANKER 100W N3`
 </table>
 
 - **Log** shows the PD diagnosis of the session (resets, refusals, data lanes). The Black Box captures are read on the web dashboard or with `k2_remote.py blackbox`.
-- **K2** shows the firmware version, uptime and USB mode, then the settings: USB Link, Autorotate, Rotate buttons, Smoothing, Wake port, Test level, Huawei/Samsung (shows the FCP, SCP and AFC tests), Sweep resolution, Long Back, Home boxes, Display (brightness, dim and screen-off times), and System state, Memory and Boot info.
+- **K2** shows the firmware version, uptime and USB mode, then the settings: USB Link, Autorotate, Rotate buttons, Smoothing, Wake port, Test level, Huawei/Samsung (shows the FCP, SCP and AFC tests), Sweep step, Long Back, Home boxes, Display (brightness, dim and screen-off times), and System state, Memory and Boot info.
 - **USB Link** turns HID and WebUSB on; the change applies after a replug.
 
 ### Regenerating the pictures

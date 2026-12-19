@@ -5,6 +5,7 @@
 **Opt-in: `K2_SPECROWS=1`** (needs `K2_PDSPEC=1`; off by default since 2026-11-17) adds the engine's per-transition rows and the remote `0x0B [8]` form. The Tools > PD Spec page does not read the rows (its Results are the summary table), so the form now answers total 0. The host tests run both ways (`make test`, `make test-specrows`).
 
 Updated 2026-12-13: prose pass
+Updated 2026-12-19: PD Spec runs alone (no "Then PD Spec" chain); the PPS and AVS sweeps live only here; page name Test PD Spec
 
 PD Spec Check runs a no-load conformance pass over the attached PD charger.
 - It steps the charger through every pair of its fixed levels, up and down.
@@ -625,13 +626,18 @@ and leaves VBUS at 0 V, and a second run needs `pd attach` again (hardware 2026-
 
 ## Use
 
-On the K2 the checks are **Tools > PD Spec**. The run is the full six-family one (no settings): the fixed transitions, the PPS and AVS sweeps and
+On the K2 the checks are **Tools > Test PD Spec** (also Link > Charger > Test PD Spec; code, command and tool names keep "PD Spec"). The run is the full six-family one (no settings): the fixed transitions, the PPS and AVS sweeps and
 slams, the keep-alive silences, the K2's Hard Reset and the detach gap. START waits for the charger to show its PD source caps (the Waiting page) and the port must carry no load; a K2 powered by the
 charger itself is refused (`StartResult::SelfPowered`, START dim). Computer tooling below (`pd_spec.py`, `k2_remote pd-spec`, the web PD Spec page)
 starts the same run.
 
 The charger test's Deep level no longer runs the checks (until 2026-11-28 it ran a polite 32-check stage after its PD unit; the stage, its
 Running rows, its grid section and the journal's spec rows are gone; see `docs/features/CHARGER_TEST_FLOW.md`).
+
+The two tests run alone (user decision 2026-12-19). The charger test (Test chg protocols) no longer starts PD Spec after a Deep run: the
+"Then PD Spec" setting, `ChargerTestSession::chain_spec`, `PdSpecSession::start_chained` and its settle wait are gone. A run started
+right after a charger test waits for the charger's list like any START. The charger test no longer sweeps PPS or AVS: those sweeps run
+here only. The status byte 19 (`chained`) is written 0; the settings id of "Then PD Spec" (16) is never listed.
 
 - **Pages** (`PdSpecPage`, kit parts only; `docs/ui/UI_SYSTEM.md` 7.4): Review (a KvTable: Charger, Checks, Output; START with the two-press
   confirm; under it the "Last result" row, tail the card's name: Plus focuses it, OK opens that card's PD SPEC section on the Cards page, BACK
@@ -647,7 +653,8 @@ Running rows, its grid section and the journal's spec rows are gone; see `docs/f
   shows the section from the same grid painters.
 - **Remote:** `Cmd::PdSpec` (0x5A) starts, reads and stops the run (the `k2_remote pd-spec` forms); `BusyWhy::PdSpec` (12) names it as the owner
   of the port, so the charger test, PD Stress and the page's own START refuse while it goes on. The charger-test `0x0B` spec forms (6, 7, 9, 11, and
-  8 under `K2_SPECROWS`) answer total 0; clients keep the legacy readers and the "PD spec" card state for old cards.
+  8 under `K2_SPECROWS`) answer total 0. Since 2026-12-19 no client asks them (`k2_remote`, the web); the decoders stay for older exports
+  and the "PD spec" card state for old cards.
 - **Kept though the page does not use it:** `kOptEprAvs` / `Env::epr_avs` (the optional EPR AVS pass) and the `build_with_spec` writer of the Deep
   block (the decoder's tests; the linker drops it). The cover pass, `Engine::judge_test_move` and the journal spec encoders are deleted.
 

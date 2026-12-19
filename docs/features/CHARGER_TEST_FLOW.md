@@ -6,6 +6,7 @@ also summarises the unit lifecycle. Hardware-verified on a Lenovo C135 (QC2/QC3 
 Pd mode has exactly one owner of the Request, and all Legacy units share one PD-silent attach.
 
 Updated 2026-12-13: prose pass
+Updated 2026-12-19: the PPS / AVS sweeps and the step walk left the test (PD Spec runs them); the two tests run alone
 
 ## Why
 
@@ -32,7 +33,7 @@ SVOOC65, UFCS, VIVO, EPR, ...). Every unit:
      5 V (the source gave up PD). USB-A port: no CC, ready once VBUS is steady at 5 V.
 3. **Runs its rows**, with a transition capture armed per row. It judges VBUS on the latest sample, not the 2.5 s display
    average. Two exceptions: a PD fixed row above 5 V is judged on the 250 ms running mean `VbusMean`
-   (pattern `burst-mode-ripple-at-20v`), and the step walk and deep sweep record a window mean (see "PD row judging").
+   (pattern `burst-mode-ripple-at-20v`), and a Deep legacy sweep records a window mean (see "PD row judging").
 4. **Ends with a release**, and with a detach (Rd off, wait for VBUS dark, bounded) at a session boundary: back to 5 V
    (PDO 1 / D+/D- released). The release always runs, including after a failure.
 5. **Reports per row** (Pass/Fail/Skip + Reason) and a unit outcome. A unit failure never stops the run. Only a
@@ -498,14 +499,10 @@ then PdLow). The unit and wire IDs did not change, only the order.
 4. **Risky units last**: PPS/AVS rows below 5 V (`latch-off-low-pps` / cut-and-recover), after their own detach and Pd
    attach (the `PdLow` unit; it never runs before `Pd`).
 
-**Step walk (Deep only, user decision 2026-11-18).** A PPS APDO is walked at its 20 mV quantum and an AVS APDO at 100 mV: the
-mid level, then five steps up, one row per APDO planned next to its sweep (`pps_sweep` / `avs_sweep`, so only the Deep level
-plans it; Light and Medium plan none). It never fails the source. A step the source rounded to a coarser quantum, ignored, or
-a total off by more than one quantum is a **caution**: a Pass that carries `Reason::StepResolution` (`detail` = the mean move),
-amber on the APDO's range chip, with no chip of its own. The note reads "steps 100mV, not 20mV" or "steps ignored"
-(`charger_test::caution_text`). Journals and cards from before hold the same reason on a Fail and keep it. Host tests:
-`test_step_walk_is_planned_only_in_deep`, `test_pps_step_walk_cautions_*`, `test_avs_step_walk_*`,
-`test_a_step_walk_miss_is_an_amber_caution_on_the_range_chip`.
+**Step walk (retired 2026-12-19).** Deep used to walk each PPS APDO at 20 mV and each AVS APDO at 100 mV, five steps up from the
+mid level. PD Spec now judges the step response (its PPS / AVS walk families, `pps_track`). An older journal resumes a pending walk row
+as a skip with reason "disabled". An older card keeps its `Reason::StepResolution` caution and shows it. Host test:
+`test_a_resumed_old_pd_sweep_or_walk_row_skips`.
 
 **Transition check (Deep only, user decision 2026-11-18).** Each PPS / AVS level row of a Deep run records its own request at 1 kHz
 (the transition recorder, triggered as the hold begins) and judges the capture against the PD spec's limits
@@ -522,34 +519,20 @@ finding in the footer ("overshoot +1"). The numbers go to the `[PCHK]` log line.
 is unchanged (1000 ms after the stable start). Remote export, summary, web grid and journal carry the reason and its flags. The
 report card stores the reason but not the flag bits (its detail byte is zeroed: the fast-charge codes share the values).
 
-**PPS deep sweep in the default run** (user decisions 2026-11-14). The session starts with `Options::pps_sweep` on, so
-every PPS APDO is swept every 100 mV at 1 A (ROADMAP "PPS deep sweep"). The sweep is split at 5 V (`ctsweep::kSplitMv`) into
-two rows:
-- **From 5 V up**, a Pd row right after the APDO's own checks (the range rows with the min and the max, the
-  full-current row, then the step walk when the sweep is on), before the next APDO's rows. It runs with any unit list that has
-  `pd`, on a self-powered K2, and before any step below 5 V can cut the source.
-- **Below 5 V**, a low programmable row of `PdLow` (external power only, last of the run), after the APDO's low min rows.
-  A unit list without `pd-low` or a self-powered run leaves it out. On a `latch-off-low-pps` source (C135) the APDO's own
-  3.3 V row cuts first, and the sweep's 3.3 V first point cuts again: the row fails "VBUS cut, source recovered" (or skips
-  "source shut off") with no point. The part from 5 V up is already recorded by then.
+**PD sweeps live in PD Spec** (user decision 2026-12-19). The charger test checks each offered fixed level and the PPS / AVS
+entry: the range rows at the min and the max and the full-current row. The PPS, SPR AVS and EPR AVS sweeps run only in PD Spec
+(`pd_spec.py`, Tools > Test PD Spec). The charger test and PD Spec run alone: neither starts, waits for or embeds the other.
+- `k2_remote charger-sweep on` and `charger-avs-sweep on` answer BadArg and log `[TEST] pps/avs sweep refused: PD Spec runs the
+  sweeps`; `off` answers Ok. `ct_start.py --sweep`, `--no-sweep` and `--avs-sweep` stop with an error naming `tools/pd_spec.py`.
+- The selection bits for the PD sweeps read 0, and the journal writes its sweep bits 0.
+- An older journal resumes a pending PD sweep row as a skip with reason "disabled". An older card keeps its sweep strips and
+  shows them.
 
-The results strip, the card and its summary keep ONE sweep per APDO: `ctsweep::View::apdo` summarizes both parts' points in
-setpoint order. The step labels name each part ("PPS 5-21V", "PPS 3.3-4.9V"). The cost is about 0.7 s per point (about 55 s
-for 3.3-11 V, 125 s for 3.3-21 V, both parts).
+The 640-point sweep record stays: the legacy sweeps use it and PD Spec borrows it. Host tests:
+`test_no_pd_sweep_or_step_walk_at_any_level`, `test_a_resumed_old_pd_sweep_or_walk_row_skips`.
 
-Since the test levels (k2/ct-level) the Deep level turns the sweep on and Medium, the default, leaves it off. On top of the level:
-the Tests list line "PPS sweep", `k2_remote charger-sweep on|off` (Cmd 0x0F) or `ct_start.py --sweep` / `--no-sweep`. The choice
-holds until the next change or a reboot.
-
-The AVS sweep stays opt-in (`charger-avs-sweep on`, `ct_start.py --avs-sweep`). It is not split, because AVS APDOs start at 9 V or
-15 V. Both sweeps share the 640-point record in plan order (SPR AVS, PPS, EPR AVS). A typical list (SPR AVS 9-20 V 111 points, PPS
-3.3-11 V and 3.3-21 V 256, EPR AVS 15-36 V 211) needs 578, so a PPS sweep takes nothing from an AVS sweep that is turned on. A list
-past 640 points sweeps fewer parts, the parts from 5 V up first. A journal of a run without the sweep bit (older firmware) resumes
-without sweep rows. Host tests: `test_default_run_sweeps_each_pps_apdo_after_its_checks`,
-`test_pps_sweep_splits_at_5v_by_unit`, `test_default_sweep_on_a_low_latch_source`, `test_self_powered_run_sweeps_from_5v`.
-
-The SCP deep sweep (Deep on, Medium/Light off; Tests list "SCP sweep", `charger-scp-sweep on|off`, `ct_start.py --scp-sweep`)
-is one row after the SCP fixed rows, before the closing 5 V. It sweeps 4.5 V (or the adapter's listed min when lower) up to the
+The SCP deep sweep (Deep only; Tests list "SCP sweep", `charger-scp-sweep on|off`, `ct_start.py --scp-sweep`; "on" below Deep
+answers BadArg and logs `[TEST] scp sweep refused: Deep only`) is one row after the SCP fixed rows, before the closing 5 V. It sweeps 4.5 V (or the adapter's listed min when lower) up to the
 listed max, capped by the monitor and the cable, at min(listed max, 3 A), no load, up only, with retargets in one kept ACCP
 session. A point the adapter holds at its floor is "set not taken" (counted, skipped), never a fail. Its points live in their own
 171-cell record (3.0-20.0 V) after the 640 PD points. Host tests: `test_scp_sweep_follows_the_adapter_limits`,
@@ -899,15 +882,16 @@ How a PD row is judged and how long it waits. All of it is host-tested; none of 
   progress per 600 ms; rise rule: more than 150 mV up aborts). The window after the settle time scales with a PPS / AVS
   down-step: 2 s per volt of drop (a 0.5 V/s fall, the ~2 V/s drain of an unloaded source passes), at most 10 s, so a 20 V to
   5 V step holds; fixed targets and small steps keep 3 s (`descent_window_ms`).
-- **Step walk and deep sweep record a mean.** Each walk level and sweep point is the mean of the VBUS samples of the last
+- **A deep sweep records a mean.** Each sweep point (QC3, UFCS, SCP) is the mean of the VBUS samples of the last
   `kWalkSteadyWindowMs` (`WalkSteady::mean`), not the one sample that closes the wait. A burst-mode swing of tens of mV no
-  longer reads as a resolution caution between neighbouring levels or as sweep error.
+  longer reads as sweep error.
 - **A capped row ends on its plateau.** A PPS / AVS row whose output stands steady below the band with the contract live
   (ready, not a sweep row, plateau held `kCappedPlateauMs` = 5 s, `capped()` true) ends `Capped` there instead of at the 12 s
   row timeout; the timeout path keeps the old rule.
 - **A voltage fold is a CAUTION, neither pass nor fail** (user decision 2026-11-16). A deep-sweep row whose track check
   (`pd::TrackScan`, on the step rule the PD Spec Check's `pps_track` uses) finds a fold keeps `Verdict::Pass` and gets
   `Reason::Folded` ("output folds back"): the kit's partial verdict, the same tone as Capped, band word "CAUTION", never red.
+  Since 2026-12-19 the PD sweeps run in PD Spec (its `pps_track` check and the range shape); the rule stays for the legacy sweeps and older cards.
   - A fold is a point where the output drops by more than 50 mV below the previous level (or the previous request when that
     point overshot) on a move up, and stays behind. A dip the sweep climbs back from is withdrawn.
   - A real track break (offset jump) keeps its own verdict.
@@ -1053,8 +1037,7 @@ While a step is in flight (`Runner::quiet()`: Requesting or Holding) the page is
     window (`FCP: handshake`, `SCP: handshake`, `OPPO: listening`, `UFCS: handshake`, `VIVO: handshake`), painted in the tick
     before the engine starts (`ChargerTestPage::kAnnouncePx`, the one paint the flight budget does not count) and replaced
     by the step's own name when the window ends. The SCP reset (HsbReset, a 1 s wait at 0 V) is no window.
-- The cells under the window line are the unit under test only (its levels as volt-only verdict cells, a step walk as
-  `+0`..`+5`): no follow and no scrolling, and PLUS / MINUS do nothing on Running. The finished units are on Results.
+- The cells under the window line are the unit under test only (its levels as volt-only verdict cells): no follow and no scrolling, and PLUS / MINUS do nothing on Running. The finished units are on Results.
 - The cell under test keeps its Pending look and carries a solid `kFocus` dot, 5 x 5 px (`kRunDotPx` = 25 px), against
   the top-right corner of the cell, clear of the label ink. The dot is steady: it does not blink, so nothing repaints
   while a step runs. It is a shape on a plain cell, so it tells the cell from Pass, Fail, Partial, Skip (strike) and None
