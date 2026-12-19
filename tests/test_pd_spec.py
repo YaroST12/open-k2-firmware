@@ -875,6 +875,35 @@ class Segments(unittest.TestCase):
         self.assertEqual(a["segment"]["next_id"], b["segment"]["list_id"])   # the second run stands on the list the first ended on
         self.assertIsNone(a.get("probe_lists"))   # the header-only list that carries the tag is no list
 
+    def test_start_runs_are_the_cards_that_changed(self):
+        b0, b1 = self.blob(0), self.blob(1)
+        before = {3: b0}
+        after = {3: b0, 4: b1, 5: b0}   # card 3 unchanged (not this START's); 4 and 5 are new
+        runs = pd_spec.new_runs(before, after)
+        self.assertEqual([no for no, _ in runs], [5, 4])   # run index 0 before run index 1
+        text = pd_spec.runs_text(runs)
+        self.assertEqual(text.count("sig "), 2)
+        self.assertIn("card 5: presentation 1, run 1, sig ", text.splitlines()[0])
+        self.assertIn("2 source lists judged", text)   # the merged report follows the lines
+        self.assertEqual(pd_spec.new_runs(after, after), [])
+        self.assertNotIn("source lists", pd_spec.runs_text(runs[:1]))
+
+    def test_saved_runs_read_each_card(self):
+        keep = (kr._card_numbers, kr.pdspec_read_blob)
+        try:
+            kr._card_numbers = lambda link: [3, 4, 5]
+            kr.pdspec_read_blob = lambda link, card=None: {3: b"", 4: self.blob(0), 5: self.blob(1)}[card]
+            self.assertEqual(sorted(kr.pdspec_saved_runs(None)), [4, 5])
+            out = kr.cmd_pd_spec(None, type("A", (), {"pdspec_cmd": "saved"})())
+            self.assertEqual([x["card"] for x in out["pdspec_saved"]], [4, 5])
+            text = kr.render_pdspec(out)
+            self.assertEqual(len(text.splitlines()), 2)
+            self.assertIn("card 4: presentation 1, run 1", text)
+            kr.pdspec_read_blob = lambda link, card=None: b""
+            self.assertIn("no card keeps", kr.render_pdspec(kr.cmd_pd_spec(None, type("A", (), {"pdspec_cmd": "saved"})())))
+        finally:
+            kr._card_numbers, kr.pdspec_read_blob = keep
+
     def test_the_merged_view_keeps_the_worst_cell(self):
         a, b = pb.decode_blob(self.blob(0)), pb.decode_blob(self.blob(1))
         m = pb.merge_segments([b, a])   # any order
@@ -944,7 +973,7 @@ class Cli(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             pd_spec.build_parser().parse_args(["run", "--any-list", "--confirm"])
         self.assertTrue(pd_spec.build_parser().parse_args(["run", "--pps-full", "--confirm"]).pps_full)
-        for c in ("status", "result", "stop"):
+        for c in ("status", "result", "saved", "stop"):
             self.assertEqual(p.parse_args(["pd-spec", c]).pdspec_cmd, c)
 
     def test_family_names_and_masks(self):

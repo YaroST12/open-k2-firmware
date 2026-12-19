@@ -6,8 +6,10 @@
     python3 tools/pd_spec.py run --charger baseus-100w-bank --confirm [--families fixed,pps,caps] [--cable off|3a|5a|epr] [--pps-full | --phone] [--wait 1500]
     python3 tools/pd_spec.py status | stop
     python3 tools/pd_spec.py report runs/pd-spec-baseus-100w-bank-20261114-180000/result.json
+    python3 tools/pd_spec.py run --charger anker-65w --unlocks --confirm     (one line per saved run, then the merged report)
 
-`run` writes runs/pd-spec-<charger>-<stamp>/{result.json, report.txt, stream.log}. result.json carries the raw blob (hex) and its
+`run` writes runs/pd-spec-<charger>-<stamp>/{result.json, report.txt, stream.log}, plus run-card<N>-p<presentation>.json per saved run when a START split
+(a list change or --unlocks; `report` takes those files together and merges them). result.json carries the raw blob (hex) and its
 decode: every check with its verdict, worst value, limits and penalty, the timer numbers, every transition and PPS/AVS pass, and the
 time each family took (family_s, from the K2's run clock as the 2 s polls saw the family change). The charger is
 stepped through its levels, Hard Reset and detached (inside the PD rules, no load, EPR only up to the K2's monitor ceiling): `run` needs
@@ -62,6 +64,20 @@ def poll_state(st, up_prev, up_now):
     if st["state"] == "idle":
         return "reboot" if st.get("start", "ok") == "ok" else "refused"
     return "running" if st["state"] == "running" else "ended"
+
+
+def new_runs(before, after):
+    """The saved runs a START added or changed, decoded: [(card, result)] by presentation, then run. before/after = {card: blob}."""
+    out = [(no, pb.decode_blob(b)) for no, b in after.items() if before.get(no) != b]
+    return sorted(out, key=lambda x: ((x[1].get("segment") or {}).get("pass", 0), (x[1].get("segment") or {}).get("index", 0), x[0]))
+
+
+def runs_text(runs):
+    """One line per run a START saved, then the merged report when it saved several."""
+    lines = [pb.run_line(no, r) for no, r in runs]
+    if len(runs) > 1:
+        lines += ["", pb.render_text(pb.merge_segments([r for _, r in runs]))]
+    return "\n".join(lines)
 
 
 def cmd_report(a):
@@ -153,6 +169,10 @@ def cmd_run(a):
             if st["state"] in ("running", "waiting", "listwarn"):
                 print("a run is already in progress; `pd_spec.py stop` ends it", file=sys.stderr)
                 return 2
+            try:
+                before = kr.pdspec_saved_runs(link)   # what the cards keep now: the runs this START saves are the difference
+            except kr.RemoteError:
+                before = {}
             link.tap = frames.append
             try:
                 st = kr.pdspec_start(link, families, True, a.pps_full, cable, a.phone, a.unlocks)
@@ -215,8 +235,18 @@ def cmd_run(a):
             with k2_lock.hold():
                 kr.pdspec_stop(link)
             return 4
-        with k2_lock.hold():
-            blob = kr.pdspec_read_blob(link)
+        save_t0 = time.monotonic()
+        while True:   # the last run's card save goes on after the run (seconds; the K2 gives up after 60 s)
+            with k2_lock.hold():
+                st = kr.pdspec_status(link)
+                if st.get("save") != "pending" or time.monotonic() - save_t0 > 90:
+                    blob = kr.pdspec_read_blob(link)
+                    try:
+                        after = kr.pdspec_saved_runs(link)
+                    except kr.RemoteError:
+                        after = {}
+                    break
+            time.sleep(2)
     except k2_lock.DeviceLockTimeout as e:
         print(f"K2 busy: {e}", file=sys.stderr)
         return 2
@@ -231,14 +261,27 @@ def cmd_run(a):
     out = run_dir(a, now)
     out.mkdir(parents=True, exist_ok=True)
     (out / "result.json").write_text(json.dumps(s, indent=1) + "\n")
-    text = pb.render_text(s["result"]) + "\n" + family_text(s["family_s"])
+    runs = new_runs(before, after)
+    if len(runs) > 1 or (a.unlocks and runs):   # a START that split: one file and one line per saved run, then the merged report
+        for no, r in runs:
+            blob_n = after[no]
+            (out / f"run-card{no}-p{(r.get('segment') or {}).get('pass', 0) + 1}.json").write_text(
+                json.dumps(saved_result(blob_n, a.charger, now.isoformat(timespec="seconds")), indent=1) + "\n")
+        text = runs_text(runs) + "\n" + family_text(s["family_s"])
+    else:
+        text = pb.render_text(s["result"]) + "\n" + family_text(s["family_s"])
+        if runs:
+            text = pb.run_line(*runs[0]) + "\n" + text
+    if a.unlocks and not runs:
+        text += "\nno run was saved to a card by this START: the report above is the last run in RAM"
     (out / "report.txt").write_text(text + "\n")
     (out / "stream.log").write_text("\n".join(spec_lines(frames)) + "\n")
     print(text)
     print(f"\nsaved in {out}")
-    if s["result"]["release_unconfirmed"]:
+    judged = [r for _, r in runs] if runs else [s["result"]]
+    if any(r["release_unconfirmed"] for r in judged):
         return 6
-    return 0 if s["result"]["stop"] == "done" else 5
+    return 0 if all(r["stop"] == "done" for r in judged) else 5
 
 
 def build_parser():
@@ -256,7 +299,7 @@ def build_parser():
     r.add_argument("--pps-full", action="store_true", help="PPS 20 mV steps over the whole APDO window (default: the fine zones)")
     r.add_argument("--phone", action="store_true", help="PPS 20 mV steps over the fine zones plus 6.6-11 V and 13.6-21 V, where phones sit")
     r.add_argument("--unlocks", action="store_true", help="judge every unlock in turn (the plain cable, the EPR spoof, the Xiaomi 6 A cable, a "
-                   "re-attach each; --cable is ignored); the output is the last run, every pass is saved on its card (pd-spec saved)")
+                   "re-attach each; --cable is ignored); the output is one line per saved run plus the merged report; every pass is saved on its card (k2_remote pd-spec saved, result --card N)")
     r.add_argument("--wait", type=float, default=1500, help="give up after this many seconds (default 1500; the K2 caps a run at "
                    "20 min)")
     r.add_argument("--out", help="output directory (default runs/pd-spec-<charger>-<stamp>)")
