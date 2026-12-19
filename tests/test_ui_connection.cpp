@@ -568,7 +568,7 @@ static void test_survey_words() {
     CHECK_STR(sv_word({SvState::NotSupported, SvWhy::None}), "not supported");
     CHECK_STR(sv_word({SvState::NoAnswer, SvWhy::None}), "no answer");
     CHECK_STR(sv_word({SvState::Blocked, SvWhy::Inline}), "inline: blocked");
-    CHECK_STR(sv_word({SvState::Blocked, SvWhy::ChargerTest}), "charger test");
+    CHECK_STR(sv_word({SvState::Blocked, SvWhy::ChargerTest}), "protocol scan");
     CHECK_STR(sv_word({SvState::Blocked, SvWhy::XiaomiChain}), "Xiaomi chain");
     CHECK_STR(sv_word({SvState::Blocked, SvWhy::Pd20}), "not in PD 2.0");
     CHECK_STR(sv_word({SvState::Blocked, SvWhy::NoEpr}), "no EPR bit");
