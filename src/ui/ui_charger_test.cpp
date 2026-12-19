@@ -479,26 +479,14 @@ uint8_t ChargerTestSession::ceiling_start() {
     return static_cast<uint8_t>(svooc_trig::start(true, false, svooc_ceiling::kCapS, false, p));
 }
 void ChargerTestSession::ceiling_stop() { svooc_trig::stop(); }
-// The hold start of every PD row (the Deep transition check reads it, the web reads every row's curve after the row): the row's own
-// request armed the recorder (request_pd); the hold's start freezes it kPostMs on, so it holds the Accept, the ramp and the first of
-// the hold. Not over a capture an earlier event of this row already froze.
+// The hold start of every PD row (the web reads every row's curve after the row): the row's own request armed the recorder
+// (request_pd); the hold's start freezes it kPostMs on, so it holds the Accept, the ramp and the first of the hold. Not over a
+// capture an earlier event of this row already froze.
 static_assert(transcap::kPostUs == ct::progcheck::kPostMs * 1000, "the runner's hold timing assumes the recorder's post window");
-bool ChargerTestSession::prog_begin(const ct::Step&) {
-    if (transcap::status().state != transcap::State::Armed) return false;
+void ChargerTestSession::hold_begin(const ct::Step&) {
+    if (transcap::status().state != transcap::State::Armed) return;
     transcap::trigger(transcap::Reason::Voltage);   // a hold that then fails keeps this capture as its evidence
-    if (!transcap::triggered()) return false;
-    transcap::tag_flags(transcap::kTagHold);
-    return true;
-}
-uint8_t ChargerTestSession::prog_take(const ct::Step& s) {
-    const auto* rec = transcap::frozen();
-    if (!rec) return 0;
-    const bool avs = s.algorithm != ct::Algorithm::Pps;
-    const auto o = ct::progcheck::measure(*rec, {avs, 0, int32_t(s.mv), ct::progcheck::kSpanMs * 1000, s.pos});
-    if (!o.measured) return 0;
-    K2LOG("[PCHK] PDO%u %umV flags=%u over=%d band=%d lag=%d out=%d err=%d creep=%d slew=%d\n", unsigned(s.pos), unsigned(s.mv), unsigned(o.flags),
-          int(o.over_mv), int(o.band_us), o.lag_known ? int(o.lag_us) : 0, int(o.out_us), int(o.err_mv), o.creep_known ? int(o.creep_mv) : 0, int(o.slew_mv_ms));
-    return o.flags;
+    if (transcap::triggered()) transcap::tag_flags(transcap::kTagHold);
 }
 // A row whose verdict stands but whose reason changed afterwards (the sweep closing marks its APDO's fixed rows, Reason::Folded): only
 // the journal follows (the row's section is dirty, no flash here); the row's own events and log line went out when it ended.
@@ -1823,9 +1811,7 @@ void ChargerTestSession::begin_run() {
           ct::name(options_.level), ct::name(r));
     charger_journal::RunMeta meta;
     meta.units = options_.units;
-    meta.pps_sweep = options_.pps_sweep;   // a resumed run re-plans the sweep rows from the journaled options
-    meta.avs_sweep = options_.avs_sweep;
-    meta.scp_sweep = options_.scp_sweep;
+    meta.scp_sweep = options_.scp_sweep;   // a resumed run re-plans the sweep rows from the journaled options
     meta.level = options_.level;           // a resumed Light run stays Light (never replanned as Medium)
     meta.sweep_depth = options_.sweep_depth;
     meta.unattended = self_supplied();   // the K2 runs on the measured port (pinned Rd or bus-powered): the run never detaches
@@ -2040,30 +2026,7 @@ int ChargerTestSession::step_index(int row) const {
     }
     return -1;
 }
-// The deep sweeps' own lines in the PD family's Entries list, after the two offer rows (0 PD fixed, 1 PPS): the
-// PPS sweep first when the source offers PPS APDOs, then the AVS sweep when it offers AVS APDOs. Never pinned at
-// rows 2/3 - an AVS-only source reaches its AVS sweep at row 2. Returns 0 = PPS, 1 = AVS, -1 = not a sweep row.
-constexpr int kSweepRowsBase = 2;
-int sweep_kind_at(int row, unsigned pps_points, unsigned avs_points) {
-    if (row < kSweepRowsBase) return -1;
-    if (pps_points > 0) {
-        if (row == kSweepRowsBase) return 0;
-        if (avs_points > 0 && row == kSweepRowsBase + 1) return 1;
-        return -1;
-    }
-    return avs_points > 0 && row == kSweepRowsBase ? 1 : -1;
-}
-bool sweep_row_shown(int family, int row, unsigned pps_points, unsigned avs_points) {
-    return family == kFamPd && sweep_kind_at(row, pps_points, avs_points) >= 0;
-}
-
-unsigned ChargerTestSession::sweep_points() const {
-    return ctsweep::plan_total_capped(fusb302::caps(), ctx_.cap_mv, fusb302::physical_cable().max_mv, ctsweep::Kind::Pps, options_.sweep_depth);
-}
 unsigned ChargerTestSession::scp_sweep_points() const { return ct::scp_sweep_points(options_.sweep_depth, ctx_.cap_mv); }
-unsigned ChargerTestSession::avs_sweep_points() const {
-    return ctsweep::plan_total_capped(fusb302::caps(), ctx_.cap_mv, fusb302::physical_cable().max_mv, ctsweep::Kind::Avs, options_.sweep_depth);
-}
 
 uint32_t ChargerTestSession::wait_total_ms() {
     return pd::start_vbus_wait_ms(fusb302::caps().active_cc != 0);
@@ -2094,7 +2057,7 @@ void ChargerTestSession::update_preset_counts(const ct::Input& in) {
     const auto& caps = fusb302::caps();
     uint32_t key = mix_init();
     const uint32_t w[] = {
-        uint32_t(options_.level), options_.pps_sweep, options_.avs_sweep, options_.scp_sweep,
+        uint32_t(options_.level), options_.scp_sweep,
         in.cap_mv, in.cable_mv, in.cable_ma, in.cable_observed, in.pd.xiaomi_svid,
         in.spoof_on, in.spoof_mv, in.spoof_ma, legacy_hidden(),
         caps.valid, caps.num_pdos, uint32_t(options_.units.n),
@@ -2144,8 +2107,6 @@ ChargerTestSession::View ChargerTestSession::view() {
         v.preview.refusal = ct::Reason::None;
         v.preview.refusal_mv = 0;
     }
-    v.pps_points = sweep_points();
-    v.avs_points = avs_sweep_points();
     v.armed_is_pick = ctx_.cables.armed() && ctx_.cables.armed_choice() == ctx_.cables.selected();
     v.cable_armed = ctx_.cables.armed();
     v.legacy_shown = !legacy_hidden();
@@ -2169,14 +2130,19 @@ void ChargerTestPage::describe(ChargerTestSession::View& v) {
     v.message_len = static_cast<uint8_t>(t.size());
 }
 
+namespace {
+// The Huawei family's Entries list ends with the SCP deep sweep's own line at Deep (an Options flag, no algorithm bit).
+bool scp_sweep_shown(int family, ct::Level l) { return family == kFamHuawei && l == ct::Level::Deep; }
+bool scp_sweep_row(int family, int row, ct::Level l) { return scp_sweep_shown(family, l) && row == int(selected(kFamilies[kFamHuawei])); }
+}  // namespace
+
 int ChargerTestPage::row_count() const {
     switch (s_.stage_) {
     case Stage::Algorithms: return settings_row(s_.runner_.run_id() != 0) + 1;
     case Stage::Custom: return family_rows() + 1;   // the families, then "Done"
     case Stage::Group: {
-        if (s_.family_ != kFamPd) return static_cast<int>(selected(kFamilies[s_.family_])) + (s_.family_ == kFamHuawei ? 1 : 0);
-        const unsigned pps_pts = s_.sweep_points(), avs_pts = s_.avs_sweep_points();
-        return 2 + (pps_pts ? 1 : 0) + (avs_pts ? 1 : 0);
+        if (s_.family_ != kFamPd) return static_cast<int>(selected(kFamilies[s_.family_])) + (scp_sweep_shown(s_.family_, s_.options_.level) ? 1 : 0);
+        return 2;   // PD fixed, PPS: the PPS / AVS sweeps are PD Spec's
     }
     case Stage::Cable: return ctx_.cables.count();
     case Stage::Review: return g_last.no ? 2 : 1;   // START, then "Last result" when a card has charger test results
@@ -2223,23 +2189,12 @@ constexpr const char *kNoteXiaomi = K2_P("Runs in PD. Nothing to toggle"),
                      *kNotePdFixed = K2_P("Fixed offers: SPR + EPR"), *kNotePps = K2_P("PPS + SPR/EPR AVS offers"),
                      *kNoteClassB = K2_P("20 V. Class A shows a skip"), *kNoteUfcs = K2_P("UART 5/9/12V. Needs UFCS"),
                      *kNoteVivo = K2_P("UART 5/9/11V, unproven"), *kNoteHs = K2_P("Handshake at 5V only"),
-                     *kNoteSweep = K2_P("Every 100mV at 1A. Opt-in"),
-                     *kNoteSweep200 = K2_P("Every 200mV at 1A. Opt-in"), *kNoteSweepPhone = K2_P("100mV, 20mV in phone zones"), *kNoteSweep20 = K2_P("Every 20mV at 1A. Opt-in"),
                      *kNoteScp = K2_P("Every 100mV, no load"), *kNoteScp200 = K2_P("Every 200mV, no load"), *kNoteScp20 = K2_P("Every 20mV, no load");
 constexpr const char *kNotes[] = {kNoteXiaomi, kNotePdFixed, kNotePps, kNoteClassB,
-                                  kNoteUfcs, kNoteVivo, kNoteHs, kNoteSweep,
-                                  kNoteSweep200, kNoteSweepPhone, kNoteSweep20, kNoteScp, kNoteScp200, kNoteScp20};
+                                  kNoteUfcs, kNoteVivo, kNoteHs, kNoteScp, kNoteScp200, kNoteScp20};
 // The SCP sweep line's note: its step at the depth (no phone windows: Phone steps 100 mV).
 const char *scp_sweep_note(ctsweep::Depth d) {
     return d == ctsweep::Depth::Step200 ? kNoteScp200 : d == ctsweep::Depth::Step20 ? kNoteScp20 : kNoteScp;
-}
-// The Huawei family's Entries list ends with the SCP deep sweep's own line (an Options flag, no algorithm bit).
-bool scp_sweep_row(int family, int row) { return family == kFamHuawei && row == int(selected(kFamilies[kFamHuawei])); }
-// A deep sweep line's note names the step; the AVS sweep steps 100 mV (its Request quantum) at Phone and 20 mV.
-const char *sweep_note(ctsweep::Depth d, bool avs) {
-    if (d == ctsweep::Depth::Step200) return kNoteSweep200;
-    if (avs || d == ctsweep::Depth::Step100) return kNoteSweep;
-    return d == ctsweep::Depth::Phone ? kNoteSweepPhone : kNoteSweep20;
 }
 // The words the Review value and the Running family label append: "Medium 200 mV" in 18 value cells, "USB PD 200 mV" in 16 label cells.
 constexpr const char *kDepthWords[ctsweep::kDepthCount] = {ctsweep::depth_name(ctsweep::Depth::Step100), ctsweep::depth_name(ctsweep::Depth::Step200),
@@ -2486,15 +2441,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
         const A a = algorithm_at(index);
         const uint32_t m = group_mask(s_.family_, index, a);
         out.marker = kit::Marker::Check;
-        if (sweep_row_shown(s_.family_, index, s_.sweep_points(), s_.avs_sweep_points())) {   // a deep sweep's own line, with its point count
-            const bool avs = sweep_kind_at(index, s_.sweep_points(), s_.avs_sweep_points()) == 1;
-            out.state = avs ? s_.options_.avs_sweep : s_.options_.pps_sweep;
-            out.text = avs ? K2_PSV("AVS sweep") : K2_PSV("PPS sweep");
-            row_tail_.put_u32(avs ? s_.avs_sweep_points() : s_.sweep_points()).put(" pts");
-            note = sweep_note(s_.options_.sweep_depth, avs);
-            break;
-        }
-        if (scp_sweep_row(s_.family_, index)) {
+        if (scp_sweep_row(s_.family_, index, s_.options_.level)) {
             out.state = s_.options_.scp_sweep;
             out.text = K2_PSV("SCP sweep");
             row_tail_.put_u32(s_.scp_sweep_points()).put(" pts");
@@ -2913,7 +2860,7 @@ void ChargerTestPage::paint_review() {
     if (!review_kv(0, K2_P("Tests"), buf.view(), s_.summary_.runnable ? kText : kCaution)) return;
     buf.clear();
     buf.put(kLevelItems[level_segment(s_.options_.level)]);
-    if (s_.options_.pps_sweep || s_.options_.avs_sweep) buf.put_char(' ').put(ctsweep::depth_name(s_.options_.sweep_depth));   // the sweep's step, when a sweep runs
+    if (s_.options_.level == ct::Level::Deep) buf.put_char(' ').put(ctsweep::depth_name(s_.options_.sweep_depth));   // the sweeps' step (QC3, UFCS, SCP: Deep only)
     if (!review_kv(1, K2_P("Depth"), buf.view(), kText)) return;
 
     buf.clear();
@@ -3729,11 +3676,7 @@ __attribute__((noinline)) void ChargerTestPage::ok_event() {
         }
         break;
     case Stage::Group:
-        if (sweep_row_shown(s_.family_, s_.selection_, s_.sweep_points(), s_.avs_sweep_points())) {   // a deep sweep's own line: an Options flag, not an algorithm bit
-            if (sweep_kind_at(s_.selection_, s_.sweep_points(), s_.avs_sweep_points()) == 1) s_.options_.avs_sweep = !s_.options_.avs_sweep;
-            else s_.options_.pps_sweep = !s_.options_.pps_sweep;
-            invalidate_confirmation();
-        } else if (scp_sweep_row(s_.family_, s_.selection_)) {
+        if (scp_sweep_row(s_.family_, s_.selection_, s_.options_.level)) {   // the SCP sweep's own line: an Options flag, not an algorithm bit
             s_.options_.scp_sweep = !s_.options_.scp_sweep;
             invalidate_confirmation();
         } else if (const A a = algorithm_at(s_.selection_); a != A::Count) {

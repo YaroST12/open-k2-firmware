@@ -1458,8 +1458,8 @@ var K2Proto = (function () {
     if (modern) {
       runMask = v.getUint32(15, true);
       var draft = v.getUint32(19, true), stage = p[23] >> 2, f = p[25];
-      var ppsSweep = draft >= 0x80000000;   // draft bit 31: the PPS deep sweep is on (an Options flag, not a test)
-      var avsSweep = !!(draft & 0x40000000);   // draft bit 30: the AVS deep sweep is on
+      var ppsSweep = draft >= 0x80000000;   // draft bit 31: the PPS deep sweep is on (older firmware; 0 since 2026-12-19, PD Spec sweeps)
+      var avsSweep = !!(draft & 0x40000000);   // draft bit 30: the AVS deep sweep is on (older firmware; 0 since 2026-12-19)
       var level = (draft >>> 28) & 3;           // draft bits 28..29: the level of the next run (charger_test::Level)
       var scpSweep = !!(draft & 0x08000000);   // draft bit 27: the SCP deep sweep is on
       draft = draft & 0x07FFFFFF;
@@ -15646,7 +15646,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var SET_PICK_TAILS = {
     smoothing: ["raw readings", "light calming", "balanced", "steady, slower"],
     test_level: ["each advertised voltage", "what the charger offers", "sweeps, accuracy"],
-    sweep_resolution: ["every 100mV, PPS and AVS", "every 200mV, quickest", "100mV, 20mV in phone zones", "every 20mV on PPS, slowest"],
+    sweep_resolution: ["every 100mV, UFCS and SCP", "every 200mV, quickest", "every 100mV", "every 20mV on SCP, slowest"],
     autorotate: ["follows gravity", "fixed", "fixed", "fixed", "fixed"]
   };
   function settingDetail(cur) {
@@ -16218,7 +16218,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var CT_DEPTHS = {
     "1": { label: "Light", note: "Checks what charger offers (VBUS stays at 5 V)" },
     "0": { label: "Medium", note: "Tests each advertised voltage" },
-    "2": { label: "Deep", note: "Sweeps & voltage accuracy" }
+    "2": { label: "Deep", note: "Sweeps QC3, UFCS and SCP levels" }
   };
   var CT_PRESETS = {
     all: P.TEST_DEFAULT_UNITS.slice(),

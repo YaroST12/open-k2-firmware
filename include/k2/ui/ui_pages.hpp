@@ -389,18 +389,14 @@ public:
     std::span<uint8_t> claim_store() { return runner_.claim_sweep_store(); }   // PD Spec: the record and the rows (ctsweep::Store)
     const charger_test::Runner& results() const { return runner_; }
     uint32_t selection_mask() const { return options_.selected; }
-    // The PPS deep sweep's point count for the source in hand (the Tests-list line's count); 0 = no PPS APDO: the line is hidden.
-    unsigned sweep_points() const;
-    // The AVS deep sweep's point count (SPR AVS, plus EPR AVS when the EPR list is in hand, capped at the monitor
-    // ceiling); 0 = no AVS APDO offered: the line is hidden.
-    unsigned avs_sweep_points() const;
     unsigned scp_sweep_points() const;   // the SCP sweep's points before the adapter's limits are read (4.5 V to the fixed rows' 11 V)
-    bool sweep_on() const { return options_.pps_sweep; }
-    void set_sweep(bool on) { options_.pps_sweep = on; }
-    bool avs_sweep_on() const { return options_.avs_sweep; }
-    void set_avs_sweep(bool on) { options_.avs_sweep = on; }
     bool scp_sweep_on() const { return options_.scp_sweep; }
-    void set_scp_sweep(bool on) { options_.scp_sweep = on; }
+    // The SCP deep sweep runs at Deep only (user 2026-12-19): on below Deep is refused (false), off always goes.
+    bool set_scp_sweep(bool on) {
+        if (on && options_.level != charger_test::Level::Deep) return false;
+        options_.scp_sweep = on;
+        return true;
+    }
     charger_test::Level level() const { return options_.level; }
     // Settings > Sweep step: the deep sweeps' step. The draft keeps it (no other row changes it); the sweep rows' point counts follow it.
     ctsweep::Depth sweep_depth() const { return options_.sweep_depth; }
@@ -503,9 +499,7 @@ private:
     void release(bool) override;
     uint8_t ceiling_start() override;   // svooc_trig::start with the Probe profile; 0 = running, else svooc::Refusal
     void ceiling_stop() override;
-    bool prog_begin(const charger_test::Step&) override;       // a Deep PPS / AVS hold starts: freeze the row's transition capture 400 ms on
-    void hold_begin(const charger_test::Step& s) override { prog_begin(s); }   // any other PD hold: the same freeze, for the web
-    uint8_t prog_take(const charger_test::Step&) override;     // the frozen capture judged (progcheck::measure): the flag bits, 0 = clean or not measured
+    void hold_begin(const charger_test::Step&) override;   // a PD hold starts: freeze the row's capture 400 ms on, for the web
     void legacy_only(bool) override;
     void pd_rescan() override;
     void detach() override;
@@ -760,7 +754,6 @@ private:
     resumetext::In resume_words(uint32_t now) const { return s_.resume_words(now); }
     void abandon_run() { s_.abandon_run(); }
     charger_test::Algorithm algorithm_at(int row) const { return s_.algorithm_at(row); }
-    unsigned sweep_points() const { return s_.sweep_points(); }
     int step_index(int row) const { return s_.step_index(row); }
     void share_card();
     void ok_event();

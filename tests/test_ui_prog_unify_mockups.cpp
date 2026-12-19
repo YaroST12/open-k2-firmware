@@ -146,7 +146,6 @@ int main() {
     settle(ui);
     static const uint8_t kPdOnly[] = {uint8_t(ct::Unit::Pd), uint8_t(ct::Unit::PdLow)};
     ui.charger_test_set_units(kPdOnly);
-    ui.charger_test_set_sweep(true);
     settle(ui);
     for (int i = 0; i < 3; ++i) { press(ui, Button::Ok); settle(ui); }   // Tests, Cable, Review: START
     press(ui, Button::Ok);                                               // confirm

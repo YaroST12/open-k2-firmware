@@ -519,12 +519,12 @@ static void test_an_old_journal_with_spec_records_still_restores() {
 static void test_meta_keeps_the_level() {
     for (const auto l : {ct::Level::Light, ct::Level::Medium, ct::Level::Deep}) {
         Vol v; cj::Replay r;
-        cj::RunMeta m = meta3(); m.level = l; m.pps_sweep = l == ct::Level::Deep;
+        cj::RunMeta m = meta3(); m.level = l;
         arm(v, plan(6));
         CHECK_EQ(int(v.j->meta(m)), 0);
         v.reboot(); v.j->replay(r);
         CHECK_EQ(int(r.meta.level), int(l)); CHECK_EQ(int(r.options.level), int(l));
-        CHECK_EQ(r.meta.unattended, true); CHECK_EQ(r.options.pps_sweep, l == ct::Level::Deep);
+        CHECK_EQ(r.meta.unattended, true);
     }
     std::array<std::uint8_t, 64> buf{};
     cj::RunMeta m = meta3(); m.level = ct::Level::Deep;
@@ -545,12 +545,12 @@ static void test_meta_keeps_the_level() {
 static void test_meta_keeps_the_sweep_depth() {
     for (const auto d : {ctsweep::Depth::Step100, ctsweep::Depth::Step200, ctsweep::Depth::Phone, ctsweep::Depth::Step20}) {
         Vol v; cj::Replay r;
-        cj::RunMeta m = meta3(); m.level = ct::Level::Deep; m.pps_sweep = true; m.sweep_depth = d;
+        cj::RunMeta m = meta3(); m.level = ct::Level::Deep; m.scp_sweep = true; m.sweep_depth = d;
         arm(v, plan(6));
         CHECK_EQ(int(v.j->meta(m)), 0);
         v.reboot(); v.j->replay(r);
         CHECK_EQ(int(r.meta.sweep_depth), int(d)); CHECK_EQ(int(r.options.sweep_depth), int(d));
-        CHECK_EQ(int(r.meta.level), int(ct::Level::Deep)); CHECK_EQ(r.options.pps_sweep, true);   // its neighbours stay
+        CHECK_EQ(int(r.meta.level), int(ct::Level::Deep)); CHECK_EQ(r.options.scp_sweep, true);   // its neighbours stay
     }
     std::array<std::uint8_t, 64> buf{};
     cj::RunMeta m = meta3(); cj::encode_meta(buf, m);
@@ -593,6 +593,27 @@ static void test_meta_drops_the_retired_spec_chain() {
     CHECK_EQ(int(r.meta.deep.sw_unit), 0);
     CHECK_EQ(int(r.options.level), int(ct::Level::Deep));
     CHECK_EQ(int(r.options.sweep_depth), int(ctsweep::Depth::Step100));
+}
+// p[1] bits 1 / 2 were the PPS / AVS deep sweeps (retired 2026-12-19, PD Spec runs them): written 0, and an older journal's set bits
+// replay with the level, the depth and the SCP sweep beside them intact.
+static void test_meta_drops_the_retired_pd_sweeps() {
+    std::array<std::uint8_t, 64> buf{};
+    cj::RunMeta m = meta3(); m.level = ct::Level::Deep; m.scp_sweep = true; m.sweep_depth = ctsweep::Depth::Step200;
+    cj::encode_meta(buf, m);
+    CHECK_EQ(buf[4 + 1] & 6, 0);
+    Vol v; cj::Replay r;
+    arm(v, plan(6));
+    std::array<std::uint8_t, cj::kMaxRecord> b{};
+    cj::encode_meta(b, m);
+    b[4 + 1] |= 6;   // the PPS and AVS sweep bits an older firmware set
+    const std::size_t n = cj::finish_record(b, cj::Type::Meta, cj::kMetaPayload);
+    CHECK_EQ(int(v.fs->write_file("/jr/mt.rec", std::span<const uint8_t>(b.data(), n))), 0);
+    v.reboot(); v.j->replay(r);
+    CHECK_EQ(r.has_meta, true);
+    CHECK_EQ(int(r.options.level), int(ct::Level::Deep));
+    CHECK_EQ(int(r.options.sweep_depth), int(ctsweep::Depth::Step200));
+    CHECK_EQ(r.options.scp_sweep, true);
+    CHECK_EQ(r.meta.unattended, true);
 }
 // The Deep-only checks ride the meta record; a meta from before them reads not-read.
 static void test_meta_keeps_the_deep_checks() {
@@ -1370,7 +1391,7 @@ int main() {
     test_polled_arm_stops_at_a_failure_and_a_too_big_plan();
     test_failure_keeps_the_filesystem_error();
     test_roundtrip(); test_capped_step_roundtrip(); test_power_cut_at_every_operation(); test_power_cut_during_begin();
-    test_restart_replaces_the_run(); test_flash_failure_marks_broken(); test_meta_and_attempt_roundtrip(); test_meta_without_a_guard_reads_zero(); test_meta_keeps_the_level(); test_meta_keeps_the_sweep_depth(); test_meta_keeps_the_scp_sweep(); test_meta_drops_the_retired_spec_chain(); test_meta_keeps_the_deep_checks();
+    test_restart_replaces_the_run(); test_flash_failure_marks_broken(); test_meta_and_attempt_roundtrip(); test_meta_without_a_guard_reads_zero(); test_meta_keeps_the_level(); test_meta_keeps_the_sweep_depth(); test_meta_keeps_the_scp_sweep(); test_meta_drops_the_retired_spec_chain(); test_meta_drops_the_retired_pd_sweeps(); test_meta_keeps_the_deep_checks();
     test_meta_and_attempt_power_cut(); test_an_ended_run_is_not_resumable(); test_finish_cut_at_every_operation();
     test_finish_is_tried_after_a_failed_write(); test_resume_gate();
     test_an_old_journal_with_spec_records_still_restores();

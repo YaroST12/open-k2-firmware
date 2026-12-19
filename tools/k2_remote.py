@@ -40,8 +40,8 @@ CMD_CHARGER_TEST = 0x0B  # read-only RAM suite metadata / paged results
 CMD_CHARGER_UNITS = 0x0C  # [n, unit...] the test units of the next run, in order (n = 0: default order)
 CMD_CHARGER_CABLE = 0x0D  # [kind, seq(2)] the cable identity of the next START (no payload reads it back)
 CMD_CHARGER_HUNT = 0x0E   # [slot] read-only: the evidence of one refused 6 A hunt row
-CMD_CHARGER_SWEEP = 0x0F  # [on(1)] the PPS deep sweep of the next charger run (off at Light/Medium; Deep turns it on)
-CMD_CHARGER_AVS_SWEEP = 0x54  # [on(1)] the AVS deep sweep of the next charger run (off at Light/Medium; Deep turns it on)
+CMD_CHARGER_SWEEP = 0x0F  # [on(1)] retired PPS deep sweep: off = ok, on = BadArg since 2026-12-19 (older firmware: the switch)
+CMD_CHARGER_AVS_SWEEP = 0x54  # [on(1)] retired AVS deep sweep: off = ok, on = BadArg since 2026-12-19 (older firmware: the switch)
 CMD_CHARGER_SCP_SWEEP = 0x5E  # [on(1)] the SCP deep sweep of the next charger run (off at Light/Medium; Deep turns it on)
 CMD_CHARGER_SVOOC_CAP = 0x59  # [mode(1)] SuperVOOC ceiling stage of the next charger run; no payload reads mode + result
 CMD_GET_IDENTITY = 0x24  # source identity: VID/PID/bcd, SVIDs, vendor, Apple model
@@ -144,7 +144,7 @@ PDS_STOPS = ["running", "done", "cancelled", "run time cap", "transition cap", "
 # ---- end PD Stress constants ----
 # ---- PD Spec Check (docs/features/PD_SPEC_CHECK.md): constants ----
 CMD_PD_SPEC = 0x5A        # PD Spec Check: status / start / result (chunked) / stop (k2/core/remote_proto.hpp, tools/pd_spec.py)
-CMD_CHARGER_LEVEL = 0x5B  # [level(1)] the level of the next charger run (0 medium, 1 light, 2 deep); Deep sets both deep sweeps
+CMD_CHARGER_LEVEL = 0x5B  # [level(1)] the level of the next charger run (0 medium, 1 light, 2 deep); Deep sets the SCP sweep
 CMD_CHARGER_SWEEP_DEPTH = 0x5D  # [] reads, [depth(1)] sets the deep-sweep step of the next charger run (0 100 mV, 1 200 mV, 2 phone, 3 20 mV)
 CMD_MI_CABLE_AUTH = 0x5C  # Xiaomi cable-side auth (emk_spoof::MiAuthCfg): [0] read, [1, on, key, trailing u32 LE, half, reply, payload] set; rsp [on, key, trailing(4), half, reply, payload]
 PSC_STATUS, PSC_START, PSC_READ, PSC_STOP = 0, 1, 2, 3
@@ -347,7 +347,7 @@ TEST_STAGES = ["algorithms", "group", "cable", "identity", "review", "running", 
                                              # "listwarn" = the caps are in and differ from the card's last list: start anyway, or cancel
 TEST_ALL = (1 << len(TEST_ALGORITHMS)) - 1
 TEST_SWEEP_BIT = 1 << 31   # draft_selected bit 31 = the PPS deep sweep on (remote_proto.hpp)
-TEST_AVS_SWEEP_BIT = 1 << 30   # draft_selected bit 30 = the AVS deep sweep on (remote_proto.hpp)
+TEST_AVS_SWEEP_BIT = 1 << 30   # draft_selected bit 30 = the AVS deep sweep on (older firmware; reads 0 since 2026-12-19)
 TEST_LEVEL_SHIFT = 28          # draft_selected bits 28..29 = the level of the next run (charger_test::Level)
 TEST_LEVEL_MASK = 3 << TEST_LEVEL_SHIFT
 TEST_SCP_SWEEP_BIT = 1 << 27   # draft_selected bit 27 = the SCP deep sweep on (remote_proto.hpp)
@@ -2496,7 +2496,8 @@ HUNT_SLOT_BYTES = 29
 
 
 def charger_sweep(link, on):
-    """Turn the PPS deep sweep of the next charger-test run on or off (off at Light and Medium; the Deep level turns it on)."""
+    """The retired PPS deep sweep switch: firmware since 2026-12-19 answers off and refuses on (BadArg; PD Spec runs the sweep);
+    older firmware turns it on or off for the next charger-test run."""
     p = link.call(CMD_CHARGER_SWEEP, bytes([1 if on else 0])).payload
     _need(p, 1, "charger sweep")
     return bool(p[0])
@@ -2504,8 +2505,8 @@ def charger_sweep(link, on):
 
 def charger_level(link, level):
     """Set the level of the next charger-test run ("light", "medium" or "deep", or its index). Light asks for nothing above
-    5 V (it records what is advertised), Medium is the default run, Deep is Medium plus the PPS and AVS deep sweeps (it turns
-    both sweep flags on; Light and Medium turn them off). Refused while a run is in progress. Returns the level name."""
+    5 V (it records what is advertised), Medium is the default run, Deep is Medium plus the QC3, UFCS and SCP deep sweeps (it
+    turns the SCP sweep on; older firmware also swept PPS and AVS there). Refused while a run is in progress. Returns the level name."""
     idx = TEST_LEVELS.index(level) if isinstance(level, str) else int(level)
     p = link.call(CMD_CHARGER_LEVEL, bytes([idx])).payload
     _need(p, 1, "charger level")
@@ -2551,7 +2552,7 @@ def mi_sink_key(link, key=None):
 
 
 def charger_avs_sweep(link, on):
-    """Turn the AVS deep sweep of the next charger-test run on or off (opt-in; never in a preset)."""
+    """The retired AVS deep sweep switch: firmware since 2026-12-19 answers off and refuses on (BadArg; PD Spec runs the sweep)."""
     p = link.call(CMD_CHARGER_AVS_SWEEP, bytes([1 if on else 0])).payload
     _need(p, 1, "charger avs sweep")
     return bool(p[0])
@@ -7427,10 +7428,10 @@ def build_parser():
     cc.add_argument("cable", nargs="?", help="off | builtin | builtin:<id 1, 2, 4 | epr-50v | xiaomi-6a | oneplus> | "
                     "saved:<library id>; Ra mode + spoof for the run unless off")
     cl = sub.add_parser("charger-level", help="level of the NEXT charger run: light = nothing above 5 V (what is advertised), "
-                        "medium = the default run, deep = medium + the PPS and AVS deep sweeps")
+                        "medium = the default run, deep = medium + the QC3, UFCS and SCP deep sweeps")
     cl.add_argument("level", choices=TEST_LEVELS)
-    csd = sub.add_parser("charger-sweep-depth", help="sweep step (deep-sweep step) of the NEXT charger run, in mV: 200 (default), 100, phone (100 mV plus "
-                         "20 mV points in the 6.8-11 V and 14-19 V PPS windows), 20; no argument reads it")
+    csd = sub.add_parser("charger-sweep-depth", help="sweep step (deep-sweep step) of the NEXT charger run, in mV: 200 (default), 100, phone "
+                         "(100 mV since the PPS sweep left), 20 (SCP); QC3 always steps 200 mV; no argument reads it")
     csd.add_argument("depth", nargs="?", choices=SWEEP_DEPTHS)
     lt = sub.add_parser("charger-legacy-tune", help="Legacy timing knobs of the charger test, RAM only (the constants again at boot): no argument "
                         "lists them, a knob reads it, a knob and a value in ms sets it (quiet_ms 0: start the first handshake at once)")
@@ -7446,13 +7447,12 @@ def build_parser():
                     help="on|off KEY TRAILING HEX HALF REPLY PAYLOAD, e.g. 'on 7 0 0 1 0'; omitted = read back")
     msk = sub.add_parser("mi-sink-key", help="Xiaomi phone-side sink key (SVID 0x2717, 0..9; no argument reads back)")
     msk.add_argument("key", nargs="?", type=int, default=None, help="key index 0..9 (persists across detach/resets)")
-    for name, what, how in (("charger-sweep", "PPS", "off at Light and Medium; Deep turns it on"),
-                            ("charger-avs-sweep", "AVS", "off at Light and Medium; Deep turns it on")):
-        cs = sub.add_parser(name, help=f"turn the {what} deep sweep of the NEXT charger run on or off "
-                            f"(every 100 mV across each APDO, 1 A; {how})")
+    for name, what in (("charger-sweep", "PPS"), ("charger-avs-sweep", "AVS")):
+        cs = sub.add_parser(name, help=f"retired {what} deep sweep switch: firmware since 2026-12-19 refuses on "
+                            f"(PD Spec runs the {what} sweep); older firmware: on or off for the NEXT charger run")
         cs.add_argument("state", choices=["on", "off"])
     cs = sub.add_parser("charger-scp-sweep", help="turn the SCP deep sweep of the NEXT charger run on or off (the adapter's listed "
-                        "range from 4.5 V, the sweep depth's step, no load; off at Light and Medium; Deep turns it on)")
+                        "range from 4.5 V, the sweep depth's step, no load; Deep only: Deep turns it on, on below Deep is refused)")
     cs.add_argument("state", choices=["on", "off"])
     sv = sub.add_parser("charger-svooc-cap", help="SuperVOOC ceiling stage of the NEXT charger run (no argument: read the mode and "
                         "the latest result). on = needs the guards to pass; usb-a is accepted and runs as on (the charger test "

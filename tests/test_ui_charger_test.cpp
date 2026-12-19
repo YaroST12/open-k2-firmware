@@ -1160,7 +1160,8 @@ static bool start_cell_says(std::string_view hint) {
 // Review carries no alert band and no warning lines (user decision 2026-11-21): the other port is START's hint only. The table
 // starts at the body top, the rule and the 64 px ticket follow, and no amber is painted above the ticket (the Tests row is text).
 // The idle footer is empty: "Check the other port" only repeated the fixed warning, so no toast rides on a bare Review.
-// A fresh draft sweeps every 200 mV; Review names the step beside the level when a sweep runs, and says nothing of it when none does.
+// A fresh draft sweeps every 200 mV; Review names the step beside the level at Deep (the QC3, UFCS and SCP sweeps), and says nothing
+// of it below Deep (no sweep runs there; the PPS / AVS sweeps are PD Spec's since 2026-12-19).
 static void dump_screen(const char* name);
 static void test_review_names_the_sweep_step() {
     fixture();
@@ -1170,21 +1171,21 @@ static void test_review_names_the_sweep_step() {
         CHECK_EQ(ui.charger_test_set_sweep_depth(ctsweep::kDepthCount), false);
         CHECK_EQ(unsigned(ui.charger_test_sweep_depth()), unsigned(ctsweep::Depth::Step200));
     }
-    struct Case { bool pps, avs; ctsweep::Depth depth; const char* text; };
+    struct Case { ct::Level level; ctsweep::Depth depth; const char* text; };
     static const Case cases[] = {
-        {true, false, ctsweep::Depth::Step200, "Medium 200mV"},
-        {false, true, ctsweep::Depth::Phone, "Medium Phone"},
-        {true, true, ctsweep::Depth::Step20, "Medium 20mV"},
-        {true, false, ctsweep::Depth::Step100, "Medium 100mV"},
-        {false, false, ctsweep::Depth::Step20, "Medium"},   // no sweep: no step
+        {ct::Level::Deep, ctsweep::Depth::Step200, "Deep 200mV"},
+        {ct::Level::Deep, ctsweep::Depth::Phone, "Deep Phone"},
+        {ct::Level::Deep, ctsweep::Depth::Step20, "Deep 20mV"},
+        {ct::Level::Deep, ctsweep::Depth::Step100, "Deep 100mV"},
+        {ct::Level::Medium, ctsweep::Depth::Step20, "Medium"},   // no sweep below Deep: no step
     };
     for (const auto& c : cases) {
         Ui ui; open(ui);
-        ui.charger_test_set_sweep(c.pps); ui.charger_test_set_avs_sweep(c.avs);
+        ui.charger_test_set_level(uint8_t(c.level));
         ui.charger_test_set_sweep_depth(uint8_t(c.depth));
         review(ui);
         check_text_at(kSmall, review_row_y(1), c.text, kText, kBg, 68);
-        char name[40]; std::snprintf(name, sizeof name, "sweep_review_%s_rot0", c.pps || c.avs ? c.text + 7 : "none");
+        char name[40]; std::snprintf(name, sizeof name, "sweep_review_%s_rot0", c.level == ct::Level::Deep ? c.text + 5 : "none");
         for (char* p = name; *p; ++p) if (*p == ' ') *p = '_';
         dump_screen(name);   // K2_DUMP: the Depth value, the walk of the other three rotations below
         for (uint8_t rot = 1; rot < 4; ++rot) {
@@ -1340,10 +1341,10 @@ static void test_review_counts_only_rows_that_run() {
     uint32_t t = 1300;
     for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
     const auto p = ui.charger_test_view().preview;
-    CHECK_EQ(p.dropped > 0, true);
-    CHECK_EQ(unsigned(p.total), unsigned(ct::kMaxSteps));
+    CHECK_EQ(unsigned(p.dropped), 0u);   // the worst Deep list fits the table since the PD sweeps left (2026-12-19)
+    CHECK_EQ(unsigned(p.total) <= unsigned(ct::kMaxSteps), true);
     char want[32]; std::snprintf(want, sizeof want, "%u run, %u skip", unsigned(p.runnable), unsigned(p.skipped));
-    CHECK_EQ(unsigned(p.runnable) + p.skipped, unsigned(ct::kMaxSteps));   // the kept rows only
+    CHECK_EQ(unsigned(p.runnable) + p.skipped, unsigned(p.total));
     check_text_at(kSmall, review_row_y(0), want, kText, kBg, 68);
 }
 static void test_vsafe5_review() {
@@ -1402,26 +1403,6 @@ static void test_preflight_wrong_voltage_under_pdo1_contract_is_logged() {
     CHECK_EQ(g_stub.log_text.find("[TEST] preflight refused: VBUS 8.5 V on a 5 V contract (shared bus)") != std::string::npos, true);   // red today
     no_operations();
 }
-// QA 2026-11-10 row B item 1 (red): the [SWEEP] summary line keeps its fixed words in the format string - today the
-// line ends with a literal ": .*s", because neither binlog's signature nor the host's renderer knows %.*s.
-static void test_sweep_log_line_has_no_literal_format_bug() {
-    fixture();
-    g_stub.caps.num_pdos = 2;
-    g_stub.caps.pdos[1] = pd::decode_pdo(0xc0000000 | (60u << 17) | (50u << 8) | 20);   // PPS 5-6 V 1 A: an 11-point sweep
-    g_stub.vbus_ceiling_mv = 36000;
-    Ui ui; open(ui);
-    CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
-    ui.charger_test_set_sweep(true);
-    review(ui);
-    g_stub.log_text.clear();
-    start_press(ui, 1300); press(ui, Button::Ok, 1400);
-    for (uint32_t t = 1500; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
-    CHECK_EQ(int(ui.charger_test_results().state()), int(ct::State::Done));
-    CHECK_EQ(g_stub.log_text.find("[SWEEP]") != std::string::npos, true);
-    CHECK_EQ(g_stub.log_text.find(".*s") == std::string::npos, true);       // no literal ": .*s" tail (red today)
-    CHECK_EQ(g_stub.log_text.find("6 pts measured of 11 100mV cells") != std::string::npos, true);   // 200 mV: every other cell
-    CHECK_EQ(g_stub.log_text.find("peak=") != std::string::npos, true);     // the summary's fields ride as numbers
-}
 // Row B item 6 (red): the [TEST] state-change line keeps the state's full name in the format string - today the
 // state rides a %s, which the device binlog cuts at 12 bytes ("[TEST] Detach charg", "[TEST] Initializin").
 static void test_state_change_log_keeps_the_full_state_name_in_the_format() {
@@ -1436,32 +1417,35 @@ static void test_state_change_log_keeps_the_full_state_name_in_the_format() {
     CHECK_EQ(g_stub.log_fmts.find("[TEST] Detach charger %s\n") != std::string::npos, true);   // red today
     CHECK_EQ(g_stub.log_fmts.find("[TEST] Complete %s\n") != std::string::npos, true);         // red today
 }
-// Row B item 8 (red): the AVS sweep is a Status field too - bit 30 of the draft selection on the wire (bit 31 is
-// the PPS sweep; the CLI toggle is the tools branch).
-static void test_avs_sweep_is_a_selection_bit() {
+// Bits 31 / 30 of the draft selection were the PPS / AVS sweeps; they left the charger test for PD Spec (user 2026-12-19) and read 0 at
+// every level.
+static void test_pd_sweep_selection_bits_are_retired() {
     fixture(); Ui ui; open(ui);
-    CHECK_EQ(ui.charger_test_selection() & (1u << 30), 0u);
-    ui.charger_test_set_avs_sweep(true);
-    CHECK_EQ(ui.charger_test_selection() & (1u << 30), 1u << 30);   // red today: bit 30 is never set
-    ui.charger_test_set_avs_sweep(false);
-    CHECK_EQ(ui.charger_test_selection() & (1u << 30), 0u);
+    for (const auto l : {ct::Level::Light, ct::Level::Medium, ct::Level::Deep}) {
+        CHECK_EQ(ui.charger_test_set_level(uint8_t(l)), true);
+        CHECK_EQ(ui.charger_test_selection() & (3u << 30), 0u);
+    }
 }
 // The SCP deep sweep is bit 27 of the draft selection on the wire; the level sets it (Deep on, Medium off).
 static void test_scp_sweep_is_a_selection_bit() {
     fixture(); Ui ui; open(ui);
     ui.charger_test_set_level(uint8_t(ct::Level::Medium));
     CHECK_EQ(ui.charger_test_selection() & (1u << 27), 0u);
-    ui.charger_test_set_scp_sweep(true);
-    CHECK_EQ(ui.charger_test_selection() & (1u << 27), 1u << 27);
-    ui.charger_test_set_scp_sweep(false);
+    CHECK_EQ(ui.charger_test_set_scp_sweep(true), false);   // Deep only (user 2026-12-19): refused below Deep
     CHECK_EQ(ui.charger_test_selection() & (1u << 27), 0u);
+    CHECK_EQ(ui.charger_test_set_scp_sweep(false), true);
     ui.charger_test_set_level(uint8_t(ct::Level::Deep));
     CHECK_EQ(ui.charger_test_selection() & (1u << 27), 1u << 27);
+    CHECK_EQ(ui.charger_test_set_scp_sweep(false), true);
+    CHECK_EQ(ui.charger_test_selection() & (1u << 27), 0u);
+    CHECK_EQ(ui.charger_test_set_scp_sweep(true), true);
+    CHECK_EQ(ui.charger_test_selection() & (1u << 27), 1u << 27);
 }
-// The Huawei entries end with the SCP deep sweep's own line (user 2026-12-08): OK toggles it (bit 27), its note names the step.
+// The Huawei entries end with the SCP deep sweep's own line at Deep (user 2026-12-08, Deep only 2026-12-19): OK toggles it (bit 27),
+// its note names the step. Below Deep the line is not there.
 static void test_scp_sweep_row_in_the_huawei_entries() {
     fixture(); Ui ui; open(ui);
-    ui.charger_test_set_level(uint8_t(ct::Level::Medium));
+    ui.charger_test_set_level(uint8_t(ct::Level::Deep));
     custom(ui); open_group(ui, kFamHuawei, 1300); ui.tick(1300);
     CHECK_EQ(ui.charger_test_stage(), 1);
     move(ui, 2, 1310); ui.tick(1310);
@@ -1469,35 +1453,19 @@ static void test_scp_sweep_row_in_the_huawei_entries() {
     check_row_text(2, "SCP sweep", kText, kFocusFill, 2, 150);
     check_row_note(2, "Every 200mV, no load");   // the default depth
     press(ui, Button::Ok, 1320); ui.tick(1320);
-    CHECK_EQ(ui.charger_test_selection() & (1u << 27), 1u << 27);
-    press(ui, Button::Ok, 1330); ui.tick(1330);
     CHECK_EQ(ui.charger_test_selection() & (1u << 27), 0u);
+    press(ui, Button::Ok, 1330); ui.tick(1330);
+    CHECK_EQ(ui.charger_test_selection() & (1u << 27), 1u << 27);
     CHECK_EQ(ct::scp_sweep_points(ctsweep::Depth::Step100, 36000), 66u);   // 4.5-11 V every 100 mV
     CHECK_EQ(ct::scp_sweep_points(ctsweep::Depth::Step200, 36000), 34u);
 }
-// Row B item 10 (red): with an AVS-only source the AVS sweep is row 2 of the PD entries - today it is pinned at
-// row 3, beyond the list (row_count = 2 + 0 PPS + 1 AVS), so an AVS-only source cannot reach its own sweep.
-static void test_avs_sweep_row_follows_the_only_sweep_kind() {
-    fixture();
-    g_stub.caps.num_pdos = 2;
-    g_stub.caps.pdos[1] = pd::decode_pdo(0xE0000000u | 300u);   // SPR AVS 9-20 V 3 A, no PPS APDO
-    g_stub.vbus_ceiling_mv = 36000;
-    Ui ui; open(ui); custom(ui); open_group(ui, kFamPd, 1300); ui.tick(1300);
-    CHECK_EQ(ui.charger_test_stage(), 1);
-    move(ui, 2, 1310); ui.tick(1310);
-    check_row_text(2, "AVS sweep", kText, kFocusFill, 2, 150);        // red today: row 2 reads "PPS"
-    press(ui, Button::Ok, 1320); ui.tick(1320);                    // toggle the sweep row
-    CHECK_EQ(ui.charger_test_selection() & (1u << 30), 1u << 30);   // red today: row 2 toggles the PPS bit, not the AVS flag
-}
-// User decision 2026-11-15: the default run is the Medium level, without the deep sweeps; Deep turns both on (bits 31 PPS,
-// 30 AVS), and the draft carries the level in bits 28..29. The remote knob still turns one sweep off after that.
+// User decision 2026-11-15: the default run is the Medium level; the draft carries the level in bits 28..29 (bits 31 / 30, the
+// retired PD sweeps, read 0).
 static void test_the_default_run_is_medium() {
     fixture(); Ui ui; open(ui);
     CHECK_EQ(ui.charger_test_selection() >> 28, 0u);                   // Medium, no sweep
     CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
-    CHECK_EQ(ui.charger_test_selection() >> 28, 0xEu);                 // PPS + AVS sweep, level 2
-    ui.charger_test_set_sweep(false);
-    CHECK_EQ(ui.charger_test_selection() >> 28, 0x6u);                 // the AVS sweep stays, the level stays Deep
+    CHECK_EQ(ui.charger_test_selection() >> 28, 0x2u);                 // level 2, no PD sweep bit
     CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Light)), true);
     CHECK_EQ(ui.charger_test_selection() >> 28, 0x1u);
     CHECK_EQ(ui.charger_test_set_level(3), false);                     // no such level
@@ -1541,7 +1509,8 @@ static void check_preset_tails(Ui& ui, bool with_caps) {
             if (r == 0) CHECK_EQ(unsigned(ui.charger_test_view().preview.runnable), want);
         }
         // The nominal source offers a PPS range and four fixed levels to walk; the lone 5 V offer of the fixture has nothing more to test.
-        CHECK_EQ(with_caps ? pd_n >= prev_pd : pd_n > prev_pd, true);
+        // Deep adds no PD rows (the PPS / AVS sweeps are PD Spec's): PD only grows from Light to Medium.
+        CHECK_EQ(with_caps || l == ct::Level::Deep ? pd_n >= prev_pd : pd_n > prev_pd, true);
         if (!with_caps && l == ct::Level::Medium) CHECK_EQ(pd_n > 2, true);   // the old entry count
         prev_pd = pd_n;
     }
@@ -1632,7 +1601,7 @@ static void test_level_shows_on_review() {
     const unsigned medium = ui.charger_test_view().preview.runnable;
     CHECK_EQ(ui.charger_test_selection() >> 28, 0u);
     ui.charger_test_set_level(uint8_t(ct::Level::Deep)); settle(ui);
-    CHECK_EQ(ui.charger_test_selection() >> 28, 0xEu);                             // Deep: both sweeps, level 2
+    CHECK_EQ(ui.charger_test_selection() >> 28, 0x2u);                             // Deep: level 2 (no PD sweep bits)
     const unsigned deep = ui.charger_test_view().preview.runnable;
     CHECK_EQ(unsigned(ui.charger_test_view().preview.total) >= deep, true);
     ui.charger_test_set_level(uint8_t(ct::Level::Light)); settle(ui);
@@ -2250,7 +2219,6 @@ static void test_family_steps_scenes() {
     family_offer();
     Ui ui; open(ui);
     CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
-    ui.charger_test_set_sweep(true);
     review(ui);
     start_press(ui, 1300); press(ui, Button::Ok, 1400);
     uint32_t t = 1500;
@@ -2350,7 +2318,6 @@ static void test_a_long_family_list_scrolls_under_its_header() {
     family_offer();
     Ui ui; open(ui);
     CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
-    ui.charger_test_set_sweep(true);
     review(ui);
     start_press(ui, 1300); press(ui, Button::Ok, 1400);
     uint32_t t = 1500;
@@ -2438,118 +2405,6 @@ static void test_deep_checks_reach_the_journal_meta(int v = 0) {
     dump_screen(v ? "deep_results_cable_toast_ok" : "deep_results_cable_toast");
     g_stub.fc_lines = -1;
 }
-static void test_a_voltage_fold_reads_as_a_caution() {
-    six_pdo_fixture();
-    g_stub.vbus_ceiling_mv = 36000;
-    Ui ui; open(ui);
-    CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
-    ui.charger_test_set_sweep(true);
-    ui.charger_test_set_sweep_depth(unsigned(ctsweep::Depth::Step100));   // the record below is written cell by cell: every cell measured
-    review(ui);
-    start_press(ui, 1300); press(ui, Button::Ok, 1400);
-    uint32_t t = 1500;
-    for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
-    CHECK_EQ(ui.charger_test_stage(), 6);
-    int where = 0;
-    const auto calm = [&] {
-        ++where;
-        for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100);
-        CHECK_EQ(ui.painting(), false);
-    };
-    ui.tick(t += 200); ui.tick(t += 200);
-    calm();
-    const auto& r = ui.charger_test_results();
-    // The fold, set on the finished run: the sweep row and the PPS fixed rows at or above 10.4 V (the folded side) turn caution.
-    unsigned marked = 0, sweeps = 0;
-    for (size_t i = 0; i < r.steps().size(); ++i) {
-        auto& s = const_cast<ct::Step&>(r.steps()[i]);
-        if (s.group != ct::Group::Pd || !(ct::kPpsAlgorithms & ct::bit(s.algorithm))) continue;
-        if (ct::is_sweep(s)) {
-            ++sweeps;
-            CHECK_EQ(int(s.verdict), int(ct::Verdict::Pass));
-            if (ct::sweep_low(s)) continue;   // the low part (below the split) folds nothing
-            // The fold: the last five points of the high part fall away (the converter folds back above 10.5 V).
-            for (const auto& rw : r.sweep_view().rows)
-                if (rw.pos == s.pos && rw.alg == uint8_t(s.algorithm) && rw.lo_mv >= ctsweep::kSplitMv && rw.n >= 5)
-                    for (unsigned k = rw.n - 5; k < rw.n; ++k) {
-                        const unsigned set = rw.lo_mv + k * ctsweep::kStepMv;
-                        const_cast<int16_t&>(r.sweep_view().points[rw.first + k]) = int16_t(10000 - int(set) - int(k - (rw.n - 5)) * 200);
-                    }
-        } else if (s.verdict != ct::Verdict::Pass || s.mv < 10400) continue;
-        s.reason = ct::Reason::Folded;
-        ++marked;
-    }
-    CHECK_EQ(sweeps >= 1, true);
-    CHECK_EQ(marked >= 2, true);   // the sweep row and at least one fixed PPS row
-    unsigned caution = 0, pass = 0;
-    for (const auto& s : r.steps()) { const bool c = result_layout::caution(s); caution += c; pass += s.verdict == ct::Verdict::Pass && !c; }
-    CHECK_EQ(caution, marked);
-    // Rebuild the Results grid: into the Steps of a row and back.
-    top(ui, t); calm();
-    press(ui, Button::Ok); ui.tick(t += 100); calm();
-    CHECK_EQ(ui.charger_test_stage(), 7);
-    press(ui, Button::Back); ui.tick(t += 100); calm();
-    CHECK_EQ(ui.charger_test_stage(), 6);
-    top(ui, t); calm();
-    dump_screen("fold_results");
-    CHECK_EQ(amber_chip_sweep_gap() >= kit::kSweepGap, true);   // "PPS+S": the "+S" sits in the label strip after the PPS badge, never touching it, in every rotation
-    const auto readme_rot3 = [&](const char* name, bool results = true) {   // the README's picture of the same screen, rotation 3 (the strip at the bottom)
-        ui.set_rotation(3, t); calm();
-        dump_screen(name);
-        if (results) CHECK_EQ(amber_chip_sweep_gap() >= kit::kSweepGap, true);   // the Results grid has the chip; the Detail page does not
-        ui.set_rotation(0, t); calm();
-    };
-    readme_rot3("readme_ct_caution");
-    for (const uint8_t rot : {1, 2}) {   // the merged chip with its S mark in the landscape mappings too (every cut would fail the run)
-        ui.set_rotation(rot, t); calm();
-        dump_screen(rot == 1 ? "fold_results_rot1" : "fold_results_rot2");
-        CHECK_EQ(amber_chip_sweep_gap() >= kit::kSweepGap, true);
-        ui.set_rotation(0, t); calm();
-    }
-    // The strip: the cautions have their own amber count.
-    (void)caution; (void)pass;
-    check_results_strip(ui);
-    // Steps of the PPS row: the footer counts that family's cautions, in the caution tone ("PPS: n pass, m caution").
-    const auto pps = pick_family(ui, "PPS");
-    CHECK_EQ(pps.line >= 0, true);
-    if (pps.line < 0) return;
-    CHECK_EQ(pps.tally.caution >= 1, true);
-    CHECK_EQ(pps.first_caution >= 0, true);
-    top(ui, t); calm();
-    for (int k = 0; k < pps.line; ++k) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
-    CHECK_EQ(view_says(ui, ""), true);   // the cursor raises no summary (user, 2026-11-29)
-    press(ui, Button::Ok); ui.tick(t += 100); calm();
-    CHECK_EQ(ui.charger_test_stage(), 7);
-    CHECK_EQ(unsigned(ui.list_state().count), pps.count);
-    top(ui, t); calm();
-    {   // scroll to the first caution row of the list and keep that screen for the design review
-        for (int k = 0; k < pps.first_caution; ++k) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
-        dump_screen("fold_steps");
-        top(ui, t); calm();
-    }
-    // OK on the steps one by one: the folded one's toast reads the fold's own words, from the APDO's sweep.
-    char want[ctsweep::kFoldTextMax] = {};
-    const ct::Step* st = nullptr;
-    for (const auto& s : r.steps()) if (result_layout::caution(s)) { st = &s; break; }
-    CHECK_EQ(st != nullptr, true);
-    if (!st) return;
-    const auto rw = r.sweep_view().apdo(uint8_t(st->algorithm), st->pos);
-    CHECK_EQ(rw.has_value(), true);
-    const size_t wl = rw ? ctsweep::format_fold(rw->sum, want) : 0;
-    CHECK_EQ(wl > 0, true);
-    CHECK_STR(want, "folds to 9.2V above 10.5V");   // the last five points fall 200 mV each from 10 V: the lowest is 9.2 V
-    bool folded = false;
-    for (int k = 0; k < ui.list_state().count && !folded; ++k) {
-        const std::string said = ok_toast(ui, t);
-        CHECK_EQ(ui.charger_test_stage(), 7);
-        folded = said == std::string_view(want, wl);
-        if (folded) CHECK_EQ(ui.context().toast.tone == FooterTone::Caution, true);
-        calm();
-        if (!folded) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
-    }
-    CHECK_EQ(folded, true);
-    dump_screen("fold_toast");
-}
 // A finished PPS or AVS level row given a caution reason is a caution on its range chip, never a chip of its own and never red: the family
 // count, the focused row's note and the Detail footer carry the words. `label` picks the range family, `algo` the row the reason is set on; the
 // Steps page is dumped in all four rotations (every cut fails the run), K2_DUMP names <tag>_steps[_rot<r>] / <tag>_toast.
@@ -2558,7 +2413,6 @@ static void caution_scene(const char* label, ct::Algorithm algo, ct::Reason reas
     g_stub.vbus_ceiling_mv = 36000;
     Ui ui; open(ui);
     CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
-    ui.charger_test_set_sweep(true);
     review(ui);
     start_press(ui, 1300); press(ui, Button::Ok, 1400);
     uint32_t t = 1500;
@@ -2634,56 +2488,6 @@ static void test_a_step_walk_miss_reads_as_a_caution() {
 static void test_a_transition_flag_reads_as_a_caution() {
     caution_scene("PPS", ct::Algorithm::Pps, ct::Reason::ProgCheck, 3, "prog", "overshoot +1");   // overshoot + slow rise
     caution_scene("AVS", ct::Algorithm::SprAvs, ct::Reason::ProgCheck, 3, "avs_prog", "overshoot +1");
-}
-// A passing sweep that tracked worse than 100 mV is a caution as well (result_layout::deviates, user decision 2026-11-16): the header's
-// caution count, the Steps footer and the focused row's note count it, and the chip is amber, never red, so "0 fail" never sits over a
-// red cell. The host stub tracks cleanly, so the run's summaries are set to a 250 mV error on the finished run, then the grid is rebuilt.
-static void test_a_sweep_off_by_more_than_100mv_reads_as_a_caution() {
-    six_pdo_fixture();
-    g_stub.vbus_ceiling_mv = 36000;
-    Ui ui; open(ui);
-    CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
-    ui.charger_test_set_sweep(true);
-    review(ui);
-    start_press(ui, 1300); press(ui, Button::Ok, 1400);
-    uint32_t t = 1500;
-    for (; t <= 900000 && ui.charger_test_busy(); t += 100) ui.tick(t);
-    CHECK_EQ(ui.charger_test_stage(), 6);
-    const auto calm = [&] {
-        for (int i = 0; i < 64 && ui.painting(); ++i) ui.tick(t += 100);
-        CHECK_EQ(ui.painting(), false);
-    };
-    ui.tick(t += 200); ui.tick(t += 200);
-    calm();
-    const auto& r = ui.charger_test_results();
-    unsigned before = 0;
-    for (const auto& s : r.steps()) before += result_layout::caution(s, r.sweep_view());
-    for (const auto& rw : r.sweep_view().rows) {   // every recorded part: a steady 250 mV shortfall (within the 300 mV the old chip called amber)
-        auto& m = const_cast<ctsweep::RowView&>(rw);
-        m.sum.worst_err = -250; m.sum.min_err = -250; m.sum.worst_mv = m.lo_mv;
-    }
-    unsigned caution = 0, pass = 0, sweeps = 0;
-    for (const auto& s : r.steps()) {
-        const bool c = result_layout::caution(s, r.sweep_view());
-        caution += c; pass += s.verdict == ct::Verdict::Pass && !c;
-        if (ct::is_sweep(s) && s.verdict == ct::Verdict::Pass) { ++sweeps; CHECK_EQ(c, true); CHECK_EQ(result_layout::deviates(s, r.sweep_view()), true); }
-    }
-    CHECK_EQ(sweeps >= 1, true);
-    CHECK_EQ(caution >= before + sweeps, true);
-    top(ui, t); calm();
-    press(ui, Button::Ok); ui.tick(t += 100); calm();   // into the Steps and back: the Results grid is rebuilt
-    press(ui, Button::Back); ui.tick(t += 100); calm();
-    top(ui, t); calm();
-    check_results_strip(ui);   // the strip's caution count holds the deviating sweeps
-    // The PPS row's steps page lists the range steps and the APDO's sweep, and counts its deviating sweep as a caution.
-    const auto sw = pick_family(ui, "PPS");
-    CHECK_EQ(sw.line >= 0, true);
-    if (sw.line < 0) return;
-    CHECK_EQ(sw.tally.caution >= 1, true);
-    for (int k = 0; k < sw.line; ++k) { press(ui, Button::Plus); ui.tick(t += 100); calm(); }
-    press(ui, Button::Ok); ui.tick(t += 100); calm();
-    CHECK_EQ(ui.charger_test_stage(), 7);
-    CHECK_EQ(unsigned(ui.list_state().count), sw.count);
 }
 // Every Steps row reads as a whole step label (step_label::label), never cut with dots: the ink of each visible row's text
 // cell is compared with the ink of every label of the run, and some label must match. The cut would end in "...". The same scan
@@ -3032,7 +2836,7 @@ static void test_grid_one_line_per_kind_renders() {
         const auto& r = ui.charger_test_results();
         unsigned sweeps = 0;
         for (const auto& s : r.steps()) sweeps += ct::is_pd_sweep(s);
-        CHECK_EQ(sweeps >= sc.pps_apdos + sc.avs_apdos, true);   // every APDO swept (a PPS one may be two parts)
+        CHECK_EQ(sweeps, 0u);   // no PD sweep: PD Spec runs them (user 2026-12-19)
         // the grid's PD lines: one per kind word (the three 3.3 V PPS ranges wrap onto a second PPS line), no Sweep row
         static result_layout::CompactGrid g;
         g = result_layout::CompactGrid{};
@@ -3053,7 +2857,7 @@ static void test_grid_one_line_per_kind_renders() {
         }
         CHECK_EQ(pps_lines, sc.pps_apdos > 2 ? 2u : sc.pps_apdos ? 1u : 0u);
         CHECK_EQ(avs_lines, sc.avs_apdos ? 1u : 0u);
-        CHECK_EQ(marked, pps_lines + avs_lines);
+        CHECK_EQ(marked, 0u);   // no +S mark without a sweep (old cards keep theirs: test_result_layout)
         CHECK_EQ(epr_lines, sc.epr ? 1u : 0u);   // the EPR levels: a line of their own (user 2026-12-08), never on the PD line
         char name[64];
         const auto shot = [&](const char* suffix) {
@@ -4410,13 +4214,10 @@ static void interrupted_run(bool unattended, std::span<const uint8_t> units = kP
     g_stub.requests = g_stub.releases = 0;
     g_stub.pm.vbus_mv = 5000;
 }
-// A run journaled without the PPS sweep bit (older firmware, a Medium run, or charger-sweep off) resumes without it: the
-// replayed options replace the session's default (here Deep, as Settings > Test level sets it at boot), so the resumed plan
-// matches the journaled rows.
+// A journaled run resumes on its own options: the replayed options replace the session's default (here Deep, as Settings > Test
+// level sets it at boot), so the resumed plan matches the journaled rows, and no retired PD sweep bit comes back.
 static void test_an_old_journal_resumes_without_the_default_sweep() {
     interrupted_run(true);
-    CHECK_EQ(g_stub.journal.meta.pps_sweep, false);   // this run itself started at the default level, Medium: no sweep
-    g_stub.journal.meta.pps_sweep = false; g_stub.journal.options.pps_sweep = false;   // what an older journal replays to
     Ui ui; ui.charger_test_set_level(uint8_t(ct::Level::Deep)); ui.init(0); ui.set_rotation(0, 0); ui.tick(1000);
     CHECK_EQ(ui.charger_test_stage(), kResumeStage);
     CHECK_EQ(ui.charger_test_selection() & (1u << 31), 0u);
@@ -5866,176 +5667,8 @@ static void running_states_in(uint8_t rot, bool no_reply) {
     g_stub.fc_start_hook = nullptr; g_stub.fc_start_fail = 0;
     std::printf("[running-states] rot %u%s: scenes 0x%03x\n", unsigned(rot), no_reply ? " no reply" : "", done);
     if (no_reply) CHECK_EQ(done, 1u);
-    else CHECK_EQ(done & 0xCFCu, 0xCFCu);   // every scene but the EPR AVS hold (bit 8) came up
+    else CHECK_EQ(done & 0xCFCu, 0xCCCu);   // every scene but the EPR AVS hold (bit 8) came up; no PPS / AVS sweep (bits 4, 5): PD Spec's
     ct::legacy_tune_reset();
-}
-// The step walk on Running (hardware 2026-11-27: a 14 s walk looked frozen at "Hold", "◎8V", 1 px stairs). A Deep run whose source
-// lands 40 mV above every walk level and swings +-5 mV (never steady: each level waits the full kWalkSteadyTimeoutMs, as on the
-// bench). Each level: the phase reads "Walk n/5", the set names the level asked, the bar's kFocus tick moves right at least 8 columns
-// per quantum with the passed levels kOk below it, the cells read +0..+5; the next row reads no walk. rot: the rotation; dump:
-// K2_DUMP name of the level-3 frame. pps21: the 3.3-21V APDO (5A, or 3.25A: "3.25A max" on the phase line).
-static unsigned walk_view_in(uint8_t rot, bool dump, uint32_t pps21 = 0xC1A42164) {
-    fixture();
-    const uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, pps21, 0xE004B000, 0x0008C1F4, 0xD230968C};
-    g_stub.caps.spec_rev = 2; g_stub.caps.epr = true;
-    g_stub.vbus_ceiling_mv = 36000; g_stub.cable_limits = {.max_mv = 50000, .max_ma = 5000, .observed = true};
-    g_stub.caps.num_pdos = 9;
-    for (unsigned i = 0; i < 9; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(kOffer[i]);
-    Ui ui; ui.init(0); ui.set_rotation(rot, 900); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
-    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
-    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
-    auto last_req = g_stub.requests;
-    unsigned swing = 0, lag = 0;
-    const auto tick = [&](uint32_t t) {
-        const auto& r = ui.charger_test_results();
-        const ct::WalkLive w = r.walk_live();
-        const ctsweep::Live live = r.sweep_live();
-        lag = w.active ? lag + 1 : 0;
-        if (w.active && lag <= 4) {}   // the output still on the previous row's level: the base is not reached yet
-        else if (w.active) g_stub.pm.vbus_mv = w.set_mv + 40 + ((++swing & 1) ? 5 : -5);
-        else if (live.active && live.set_mv) g_stub.pm.vbus_mv = live.set_mv + 30;
-        else if (!r.steps().empty() && r.interlude() == ct::Interlude::None && r.index() < r.steps().size() && r.steps()[r.index()].mv &&
-                 (r.state() == ct::State::Requesting || r.state() == ct::State::Holding))
-            g_stub.pm.vbus_mv = r.steps()[r.index()].mv;
-        else g_stub.pm.vbus_mv = r.state() == ct::State::Detach ? 0 : 5000;
-        ui.tick(t);
-        if (g_stub.requests != last_req) { last_req = g_stub.requests; g_stub.sink.accept_at = t; g_stub.sink.ps_rdy_at = t + 5; }
-    };
-    // the current level's tick (kFocus) on the bar, -1 = none (rotation 0 only)
-    const auto trace_top = [] { const auto t = bar_marks(kFocus); return t.size() == 1 ? t[0] : -1; };
-    const auto phase_shows = [](std::string_view words) { return text_at(kSmall, runlay::kValueX, runlay::kPhaseY, words, kText); };
-    const auto band_px = [] { return unsigned(bar_band().first >= 0); };
-    const auto tail_ink = [] {   // the mV tail behind the hero's 48 px cells (the plain "V" ends before it)
-        const int ty = runlay::kHeroY + kBig.ascent - kMid.ascent;
-        for (int y = ty; y < ty + kMid.height; ++y)
-            for (int x = runlay::kHeroRight + 16; x < runlay::kHeroRight + 23; ++x)
-                if (PANEL[y * LCD_WIDTH + x] != kBg) return true;
-        return false;
-    };
-    // the cells "+0".."+5": the levels below n passed (kOkT body), n running (the outline), the rest pending
-    const auto walk_cells_ok = [](unsigned n) {
-        const auto dots = running_dots();
-        if (dots.size() != 1) return false;
-        const Surface sub{int16_t(kOx), 0, int16_t(runlay::kW), kTwinContentH};
-        const auto rc = k2::kit::result_cell_rect(sub, int16_t(runlay::kCellsY + 26 * int(n / 3)), 26, 3, int(n % 3), k2::kit::kResultLabelMinW);
-        return dots[0].first == rc.x;
-    };
-    unsigned banded = 0, tails = 0, want_tails = 0, after_band = 0;
-    unsigned early_checked = 0, early_bad = 0;
-    // dump (the make rule's K2_DUMP): every walk level and the first row after each walk is a checked frame in this rotation, so a
-    // plain <-> fine hero switch (the 48 px cells, the font-24 tail, the unit's place) that leaves ink behind fails the run
-    unsigned frames = 0;
-    char frame_ctx[48];
-    const auto frame_check = [&](const char* what) {
-        if (!dump) return;
-        std::snprintf(frame_ctx, sizeof frame_ctx, "walk_%s_rot%u_%s", pps21 == 0xC1A42164 ? "pps5a" : "pps325", unsigned(rot), what);
-        k2::trunc::context(frame_ctx);
-        k2::trunc::settled();
-        ++frames;
-    };
-    unsigned walks = 0, levels = 0, bad_phase = 0, bad_target = 0, flat = 0, after_bad = 0, after_checked = 0, bad_cells = 0, bad_passed = 0;
-    unsigned err_checked = 0, bad_err = 0;
-    int prev_top = -1, prev_n = -1, prev_q = 0;
-    bool in_walk = false;
-    unsigned dumped = 0;   // bit 0: a PPS walk below 10 V, bit 1: one from 10 V, bit 2: an AVS walk
-    for (uint32_t now = 1500; now <= 3600000 && ui.charger_test_busy(); now += 100) {
-        tick(now);
-        const auto& r = ui.charger_test_results();
-        if (ui.charger_test_stage() != kRunningStage || r.steps().empty() || r.interlude() != ct::Interlude::None) continue;
-        const ct::WalkLive w = r.walk_live();
-        if (!w.active) {
-            if (in_walk) {   // the row after the walk: its graph names no walk level
-                for (int i = 0; i < 64 && ui.painting(); ++i) tick(now += 20);
-                frame_check("after");
-                ++after_checked;
-                after_band += !rot && band_px() != 0;
-                if (!rot) for (unsigned n = 0; n <= ct::kStepWalkCount; ++n) {
-                    StrBuf<16> p; p.put("Walk ").put_u32(n).put_char('/').put_u32(ct::kStepWalkCount);
-                    after_bad += phase_shows(p.view());
-                }
-                in_walk = false; prev_n = -1; prev_top = -1;
-            }
-            continue;
-        }
-        if (!in_walk) {   // the walk's first tick, VBUS still on the last row: no verdict ink before the base is there
-            ++walks;
-            tick(now += 100);
-            if (!rot && r.walk_live().base_mv < 0) {
-                ++early_checked;
-                early_bad += !err_shows("\xce\x94", kFaint);   // the error's mark alone, dim: no verdict before the base
-            }
-        }
-        in_walk = true;
-        if (int(w.n) == prev_n) continue;
-        // a new level: let the tick that asked it settle (labels at once, the new columns under the budget), then read it
-        for (int i = 0; i < 3; ++i) tick(now += 100);
-        const ct::WalkLive w2 = r.walk_live();
-        if (!w2.active || w2.n != w.n) { prev_n = -1; continue; }
-        for (int i = 0; i < 64 && ui.painting(); ++i) tick(now += 20);
-        frame_check("level");
-        ++levels;
-        if (!rot) {
-            StrBuf<16> p; p.put("Walk ").put_u32(w.n).put_char('/').put_u32(ct::kStepWalkCount);
-            bad_phase += !phase_shows(p.view());
-            runview::Bounds bd; runview::put_bounds(bd, w2.set_mv, r.band_now(), true);
-            bad_target += !set_shows(bd.set.view());
-            banded += band_px() != 0;
-            ++want_tails;   // the hero runs on to the mV on every walk level
-            tails += tail_ink();
-            bad_cells += !walk_cells_ok(w2.n);
-            {   // the error reads the hero: the reading swings 35 / 45 mV over the level, the error names the one the hero shows
-                bool any = false, agree = false;
-                for (const int off : {35, 45}) {
-                    StrBuf<16> e; runview::put_err(e, off);
-                    if (!err_shows(e.view(), kOk)) continue;
-                    any = true;
-                    StrBuf<16> hv; hv.put_fixed(w2.set_mv + off, 3);
-                    StrBuf<16> other; other.put_fixed(w2.set_mv + (off == 35 ? 45 : 35), 3);
-                    const std::string_view big = std::string_view(hv.view()).substr(0, 4), obig = std::string_view(other.view()).substr(0, 4);
-                    agree = big == obig || text_at(kBig, runlay::kHeroRight - 4 * kBig.adv, runlay::kHeroY, big, kVolt);
-                }
-                if (!any && err_shows("\xce\x94", kFaint)) continue;   // the level is newer than the hero's last beat: no error yet
-                ++err_checked;
-                bad_err += !any || !agree;
-                if (!any || !agree) {
-                    int seen = 9999; uint16_t sink = 0;
-                    for (int o = -200; o <= 200 && seen == 9999; ++o)
-                        for (const uint16_t ik : {kOk, kError}) { StrBuf<16> e; runview::put_err(e, o); if (err_shows(e.view(), ik)) { seen = o; sink = ik; } }
-                    std::printf("  walk error: level %u set %d any %d agree %d vbus %d shows %d ink %04x base %d state %d\n", unsigned(w2.n), w2.set_mv, any, agree, g_stub.pm.vbus_mv, seen, sink, r.walk_live().base_mv, int(r.state()));
-                }
-            }
-            bad_passed += bar_marks(kOk).size() != w2.n;
-            const int top = trace_top();
-            if (prev_n >= 1 && int(w.n) == prev_n + 1 && prev_top >= 0 && top >= 0 && top - prev_top < 8) {
-                ++flat;
-                std::printf("  flat stair: level %d -> %u, columns %d -> %d (q %d)\n", prev_n, unsigned(w.n), prev_top, top, prev_q);
-            }
-            prev_top = top;
-        }
-        prev_n = int(w.n); prev_q = w.step_mv;
-        // PPS below 10 V, PPS from 10 V, SPR AVS, EPR AVS (a watts limit)
-        const unsigned kind = w.step_mv == ct::kStepMv ? (w.set_mv < 10000 ? 1u : 2u)
-                            : r.steps()[r.index()].algorithm == A::EprAvs ? 8u : 4u;
-        if (dump && w.n == 3 && !(dumped & kind) && std::getenv("K2_DUMP")) {
-            dumped |= kind;
-            char nm[40]; std::snprintf(nm, sizeof nm, "running_walk_%s_rot%u", kind == 1u ? "pps" : kind == 2u ? (pps21 == 0xC1A42164 ? "pps10" : "pps10_325") : kind == 4u ? "avs" : "avs140", unsigned(rot));
-            dump_screen(nm);
-        }
-    }
-    std::printf("[walk] early labels %u/%u wrong\n", early_bad, early_checked);
-    std::printf("[walk] rot %u: %u walks, %u levels read, phase wrong %u, target wrong %u, flat stairs %u, cells wrong %u, passed ticks wrong %u, after-walk %u/%u wrong\n",
-                unsigned(rot), walks, levels, bad_phase, bad_target, flat, bad_cells, bad_passed, after_bad, after_checked);
-    CHECK_EQ(walks > 0, true); CHECK_EQ(levels >= 4 * walks, true);
-    CHECK_EQ(bad_phase, 0u); CHECK_EQ(bad_target, 0u); CHECK_EQ(flat, 0u);
-    CHECK_EQ(after_checked > 0, true); CHECK_EQ(after_bad, 0u);
-    std::printf("[walk] rot %u: levels with a band %u, hero tail as expected %u/%u (%u with a tail), after-walk rows with a band %u/%u\n",
-                unsigned(rot), banded, tails, levels, want_tails, after_band, after_checked);
-    std::printf("[walk] rot %u: error = hero - set on %u levels, %u wrong\n", unsigned(rot), err_checked, bad_err);
-    if (dump) { std::printf("[walk] rot %u: %u frames checked for overlaps\n", unsigned(rot), frames); CHECK_EQ(frames >= levels + after_checked, true); }
-    if (!rot) { CHECK_EQ(err_checked > 0, true); CHECK_EQ(bad_err, 0u); }
-    if (!rot) { CHECK_EQ(banded, levels); CHECK_EQ(tails, levels); CHECK_EQ(bad_cells, 0u); CHECK_EQ(bad_passed, 0u); CHECK_EQ(after_band > 0, true); }
-    if (!rot) { CHECK_EQ(early_checked > 0, true); CHECK_EQ(early_bad, 0u); }
-    return walks;
 }
 // The window bar keeps its scale through a row: it rescales only when the row (or interlude) changes, when a walk starts and once when
 // its base is reached, never on a reading. A Deep run on the 9-PDO EPR offer, VBUS on every target, and again 1.5 V below them.
@@ -6094,8 +5727,7 @@ static void bar_rescales_by_row(int offset) {
     CHECK_EQ(ends_checked > 100, true);
     CHECK_EQ(bad_ends, 0u);
     std::printf("[bar] offset %d: sweep zoom checked on %u ticks, %u wrong\n", offset, zoom_checked, bad_zoom);
-    CHECK_EQ(zoom_checked > 20, true);
-    CHECK_EQ(bad_zoom, 0u);
+    CHECK_EQ(bad_zoom, 0u);   // (the zoom count was the PD sweeps'; the SCP sweep's live bar is checked when it shows)
 }
 static void test_the_bar_rescales_only_at_a_row_change() { bar_rescales_by_row(0); bar_rescales_by_row(-1500); }
 // The window line on real Deep rows: a fixed row's bounds are absolute volts ("8.55" ... "9.45"), a PPS / AVS row's are offsets
@@ -6146,11 +5778,6 @@ static void window_on_real_rows(int offset) {
     CHECK_EQ(bad, 0u);
 }
 static void test_the_window_line_on_real_rows() { window_on_real_rows(0); window_on_real_rows(-1500); }
-static void test_the_step_walk_reads_its_level_on_running() { walk_view_in(0, false); walk_view_in(0, false, 0xC1A42141); }
-static void test_running_walk_in_four_rotations() {
-    if (!std::getenv("K2_DUMP")) return;
-    for (uint8_t rot = 0; rot < 4; ++rot) { walk_view_in(rot, true); walk_view_in(rot, true, 0xC1A42141); }
-}
 // Without K2_DUMP: the rotation-0 walk alone, for its pixel checks (the limit cell of a step with no announced limit stays blank).
 static void test_running_states_checks() {
     if (!std::getenv("K2_DUMP")) running_states_in(0, false);
@@ -6177,71 +5804,6 @@ static void test_plus_and_minus_leave_running_as_it_is() {
     }
     CHECK_EQ(presses, 6u);
     CHECK_EQ(moved, 0u);
-}
-// A walk or sweep row's hero (to the mV) still repaints at most twice a second, also with a reading that flickers across 10 V
-// (a 2-cell tail one tick, a 3-cell one the next).
-static void test_the_fine_hero_across_10v_repaints_at_most_twice_a_second() {
-    fixture();
-    const uint32_t kOffer[] = {0x0001912C, 0x0002D12C, 0x0004B12C, 0x000641F4, 0xC0DC213C, 0xC1A42164};
-    g_stub.caps.num_pdos = 6;
-    for (unsigned i = 0; i < 6; ++i) g_stub.caps.pdos[i] = pd::decode_pdo(kOffer[i]);
-    Ui ui; ui.init(0); ui.set_rotation(0, 900); ui.tick(1000); ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), 1100);
-    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
-    review(ui); start_press(ui, 1300); press(ui, Button::Ok, 1400);
-    const auto hero_hash = [] {
-        uint32_t h = 2166136261u;
-        for (int y = runlay::kHeroY; y < runlay::kRule2Y; ++y)
-            for (int x = 0; x < runlay::kW; ++x) h = (h ^ PANEL[y * LCD_WIDTH + x]) * 16777619u;
-        return h;
-    };
-    // the digits under it: the Window and Error rows (set, bounds, error), not the bar
-    const auto digits_hash = [] {
-        uint32_t h = 2166136261u;
-        for (int y = runlay::kSetY; y < runlay::kRule3Y; ++y)
-            if (y < runlay::kWinBarY || y >= runlay::kWinBarY + runlay::kWinBarH)
-                for (int x = 0; x < runlay::kW; ++x) h = (h ^ PANEL[y * LCD_WIDTH + x]) * 16777619u;
-        return h;
-    };
-    uint32_t dlast = 0, dprev = 0, dworst = ~0u;
-    unsigned dchanges = 0;
-    size_t drow = ~size_t(0);
-    auto last_req = g_stub.requests;
-    uint32_t last_change = 0, prev = 0, worst = ~0u;
-    unsigned changes = 0, fine_ticks = 0;
-    for (uint32_t now = 1500; now <= 1200000 && ui.charger_test_busy() && fine_ticks < 600; now += 100) {
-        const auto& r = ui.charger_test_results();
-        const bool fine = r.walk_live().active || r.sweep_live().active;
-        g_stub.pm.vbus_mv = fine ? 9990 + int(now / 100 % 2) * 20 : 5000;   // "9.990" / "10.010"
-        ui.tick(now);
-        if (g_stub.requests != last_req) { last_req = g_stub.requests; g_stub.sink.accept_at = now; g_stub.sink.ps_rdy_at = now + 5; }
-        if (ui.charger_test_stage() != kRunningStage || !r.quiet() || !fine) { prev = 0; continue; }
-        ++fine_ticks;
-        if (!ui.painting()) {   // settled frames within one row and phase (a new step, phase or level repaints at once, by design)
-            const size_t key = r.index() << 8 | size_t(r.state()) << 4 | r.walk_live().n;
-            const uint32_t d = digits_hash();
-            if (key != drow) { drow = key; dlast = 0; }
-            else if (dprev && d != dprev) {
-                if (dlast) dworst = std::min(dworst, now - dlast);
-                dlast = now;
-                ++dchanges;
-            }
-            dprev = d;
-        }
-        const uint32_t h = hero_hash();
-        if (prev && h != prev) {
-            if (last_change) worst = std::min(worst, now - last_change);
-            last_change = now; ++changes;
-        }
-        prev = h;
-    }
-    std::printf("[flight] fine hero across 10 V: %u ticks, %u repaints, closest two %u ms apart; window rows %u repaints, closest %u ms\n", fine_ticks, changes, worst, dchanges, dworst);
-    CHECK_EQ(dchanges > 3, true);
-    // a row's first beat (step, phase, hero, window and error at once) can leave the error to the next tick under the budget, so
-    // two error changes can stand one tick closer than the hero's beat
-    CHECK_EQ(dworst + 100 >= ChargerTestPage::kHeroMs, true);
-    CHECK_EQ(fine_ticks > 20, true);
-    CHECK_EQ(changes > 3, true);
-    CHECK_EQ(worst >= ChargerTestPage::kHeroMs, true);
 }
 // The VBUS digits repaint at most twice a second while a step is in flight (the reading flickers every tick here).
 static void test_the_hero_repaints_at_most_twice_a_second() {
@@ -8861,9 +8423,9 @@ static void test_remote_level_serves_one_run_and_settings_leave_resyncs() {
         uint32_t t = 1500;
         for (; t <= 600000 && ui.charger_test_busy(); t += 100) ui.tick(t);
         for (int i = 0; i < 5; i++, t += 100) ui.tick(t);
-        // The run executed as Light, while the draft immediately restored to Deep + sweeps.
+        // The run executed as Light, while the draft immediately restored to Deep + the SCP sweep.
         CHECK_EQ(int(ui.charger_test_results().level()), int(ct::Level::Light));
-        CHECK_EQ(ui.charger_test_selection() >> 28, 0xEu);
+        CHECK_EQ(ui.charger_test_selection() >> 28, 0x2u);
         CHECK_EQ(ui.charger_test_selection() & (1u << 27), 1u << 27);
         // Next on-device run uses the restored Deep draft.
         press(ui, Button::Back, t += 100); settle(ui, t);
@@ -8962,10 +8524,9 @@ int main() {
     test_interludes_name_their_own_activity();
     if (std::getenv("K2_DUMP")) for (uint8_t rot = 1; rot < 4; ++rot) interludes_in_rotation(rot);
     test_plus_and_minus_leave_running_as_it_is(); test_the_hero_repaints_at_most_twice_a_second();
-    test_the_fine_hero_across_10v_repaints_at_most_twice_a_second();
     test_running_states_in_four_rotations();
     test_running_states_checks();
-    test_the_step_walk_reads_its_level_on_running(); test_running_walk_in_four_rotations();
+
     test_resume_self_and_bus_powered_present_no_rd();
     test_resume_host_powered_refusals();
     test_resume_host_powered_identity_follows_the_guard();
@@ -9028,17 +8589,14 @@ int main() {
     test_light_listing_is_not_counted_as_skips();
     test_family_steps_scenes();
     test_a_long_family_list_scrolls_under_its_header();
-    test_a_voltage_fold_reads_as_a_caution();
     test_a_step_walk_miss_reads_as_a_caution();
     test_a_transition_flag_reads_as_a_caution();
-    test_a_sweep_off_by_more_than_100mv_reads_as_a_caution();
-    test_sweep_log_line_has_no_literal_format_bug();
     test_state_change_log_keeps_the_full_state_name_in_the_format();
-    test_avs_sweep_is_a_selection_bit();
+    test_pd_sweep_selection_bits_are_retired();
     test_scp_sweep_is_a_selection_bit();
     test_scp_sweep_row_in_the_huawei_entries();
     test_scp_sweep_results_scene();
-    test_avs_sweep_row_follows_the_only_sweep_kind();
+
     test_the_default_run_is_medium();
     test_level_shows_on_review();
     test_preset_counts_follow_the_depth();

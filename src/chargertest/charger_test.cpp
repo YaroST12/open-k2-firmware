@@ -655,7 +655,6 @@ struct PlanCtx {
     uint32_t light_pdo = 0;
     size_t n_low = 0;
     uint8_t low_pos = 0;
-    unsigned sweep_budget = 0;
 };
 
 [[gnu::noinline]] void plan_add(PlanCtx& ctx, Step s) {
@@ -731,26 +730,6 @@ constexpr unsigned kScpHighStepMa = 500;
                                            unsigned(used_cable_ma(in))}) / 50 * 50);
 }
 
-[[gnu::noinline]] void plan_emit_sweep(PlanCtx& ctx, Step& s, const pd::Pdo& p, unsigned cap, bool pps) {
-    if (!ctx.sweep_budget) return;
-    const auto pr = ctsweep::point_range(p.min_mv, p.max_mv, cap);
-    if (!ctsweep::point_count(pr)) { s.detail = kDetailSweep; plan_skip(ctx, s, limit_reason(p.max_mv, ctx.in, s.algorithm)); return; }
-    const unsigned cable = cable_ma(ctx.in);
-    for (int k = 0; k < (pps ? 2 : 1); ++k) {
-        const auto part = pps ? ctsweep::part_range(pr, k != 0) : pr;
-        const unsigned n = ctsweep::point_count(part);
-        if (!n || !ctx.sweep_budget) continue;
-        Step w = s;
-        w.mv = static_cast<uint16_t>(part.lo);
-        w.ma = static_cast<uint16_t>(ctsweep::point_ma(p, part.lo, cable));
-        w.continuous = false;
-        w.verdict = w.ma ? Verdict::Pending : Verdict::Skip;
-        w.reason = w.ma ? Reason::None : Reason::NoOffer;
-        w.detail = kDetailSweep;   // the runner's marker; it survives finish(), so the results strip finds the row
-        plan_emit(ctx, w);
-        ctx.sweep_budget -= std::min(n, ctx.sweep_budget);
-    }
-}
 // The SCP deep sweep row (ROADMAP "SCP deep sweep", user 2026-12-08): from 4.5 V, or the adapter's listed min when lower (never under the
 // engine's kScpMinMv; a self-powered K2 stops at 4.5 V like the PdLow rows), up to the listed max capped by the monitor and the cable, at
 // min(listed max, kScpSweepMa). No limits read yet: a placeholder (pdo 0) the unit's replan fills in, or skips at its turn.
@@ -829,7 +808,6 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
     // is a LightLevel skip. No hunts, walks, sweeps or full-current rows (one row per offer). Rows that already carry a reason
     // (not offered, over the monitor, the cable) keep it.
     PlanCtx ctx{unit, o, in, out, o.level == Level::Light};
-    ctx.sweep_budget = (o.pps_sweep || o.avs_sweep) ? ctsweep::kPdPoints : 0;   // the deep sweeps' point record, shared by the APDOs
     const bool pd_unit = unit == Unit::Pd || unit == Unit::PdLow;
     for (const auto algorithm : kPlanOrder) {
         if (!o.contains(algorithm)) continue;
@@ -921,7 +899,7 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
                 if (!in.fc_caps || !in.fc_caps->scp.valid) {
                     plan_level(ctx, s, 5000); plan_level(ctx, s, 10000, false, kScpLowMa);
                     plan_level(ctx, s, 4500, false, 5000);
-                    if (o.scp_sweep) plan_scp_sweep(ctx, s, nullptr, cap);
+                    if (o.scp_sweep && o.level == Level::Deep) plan_scp_sweep(ctx, s, nullptr, cap);
                     plan_level(ctx, s, 5000, false, 4500);
                     break;
                 }
@@ -935,7 +913,7 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
                 if (top > 5000 && top != 10000) plan_level(ctx, s, top, false, low_ma, inside(top));
                 plan_scp_high(ctx, s, lim, top, low_ma, cap);
                 plan_level(ctx, s, 4500, false, ask(5000), inside(4500));
-                if (o.scp_sweep) plan_scp_sweep(ctx, s, &lim, cap);
+                if (o.scp_sweep && o.level == Level::Deep) plan_scp_sweep(ctx, s, &lim, cap);
                 plan_level(ctx, s, 5000, false, ask(4500), inside(5000));
                 break;
             }
@@ -1024,14 +1002,6 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
             const unsigned mid0 = ((lo + hi) / 2) / quantum * quantum;
             const unsigned mid = std::max(mid0, std::min<unsigned>(5000 / quantum * quantum, hi));
             const unsigned low_mid = std::max(lo, ((lo + mid) / 2) / quantum * quantum);
-            const auto walk_row = [&] {
-                if (mid <= 5000 || mid + kStepWalkCount * quantum > hi) return;
-                Step w = s; w.mv = static_cast<uint16_t>(mid); w.ma = pdo_current(p, in, mid); w.continuous = false;
-                w.verdict = w.ma ? Verdict::Pending : Verdict::Skip;
-                w.reason = w.ma ? Reason::None : Reason::NoOffer;
-                w.detail = kDetailStepWalk;   // the runner's marker while the row is in flight
-                plan_emit(ctx, w);
-            };
             const unsigned targets[] = {mid, hi, mid, low_mid, lo};
             for (unsigned n = 0; n < 5; ++n) {
                 s.mv = static_cast<uint16_t>(targets[n]); s.ma = pdo_current(p, in, s.mv); s.continuous = n != 0;
@@ -1065,12 +1035,6 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
                     s.mv = static_cast<uint16_t>(hi); s.ma = static_cast<uint16_t>(advertised); s.hunt = false; s.continuous = false;
                     plan_skip(ctx, s, Reason::CableLimit);
                 }
-                if (o.pps_sweep) walk_row();
-                if (o.pps_sweep) plan_emit_sweep(ctx, s, p, cap, true);
-            }
-            if (s.avs && o.avs_sweep) {
-                walk_row();
-                plan_emit_sweep(ctx, s, p, cap, false);
             }
         }
         if (!found) {
@@ -1802,15 +1766,6 @@ uint32_t Runner::hold_ms() const {
     const uint32_t h = legacy_tune(LegacyKnob::HoldMs);
     return index_ < count_ && steps_[index_].group == Group::Pd ? std::max(h, kHoldFloorMs) : h;   // the capture of a PD row needs its floor
 }
-// The Deep checks' switches (the Tests list line sets the two apart); the step-walk and sweep rows have their own judgments.
-// The 100 mV sweep step is the PPS class 1 and the AVS class 0 of the spec engine's plan; a walk quantum is class 0 of either.
-static_assert(pdspec::step_mv(pdspec::ProgKind::Pps, 1) == int(ctsweep::kStepMv) && pdspec::step_mv(pdspec::ProgKind::Avs, 0) == int(ctsweep::kStepMv));
-static_assert(pdspec::step_mv(pdspec::ProgKind::Pps, 0) == int(walk_step_mv(Algorithm::Pps)) &&
-              pdspec::step_mv(pdspec::ProgKind::Avs, 0) == int(walk_step_mv(Algorithm::SprAvs)));
-bool Runner::prog_wanted(const Step& s) const {
-    if (s.group != Group::Pd || s.hunt || s.detail == kDetailStepWalk || s.detail == kDetailSweep) return false;
-    return s.algorithm == Algorithm::Pps ? opts_.pps_sweep : (s.algorithm == Algorithm::SprAvs || s.algorithm == Algorithm::EprAvs) && opts_.avs_sweep;
-}
 uint32_t Runner::hold_left_ms(uint32_t now) const {
     return state_ == State::Holding ? hold_ms() - std::min(hold_ms(), now - phase_ms_) : 0;
 }
@@ -1987,7 +1942,6 @@ void Runner::cut_resolve(Input in) {
 }
 void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
     auto& s = steps_[index_];
-    prog_on_ = false;
     // The first D+/D- unit's "no reply" under open lines is the confirming attempt: it and every other D+/D- row take the one cause.
     const bool open_cause = v == Verdict::Skip && r == Reason::Request && s.group != Group::Pd && no_reply(s.group, fc::Fail(detail)) && lines_open_cause(in);
     if (open_cause) { r = Reason::LinesOpen; detail = uint8_t(silent_code(s.group)); }
@@ -3629,8 +3583,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
             if (is_step_walk(s)) { walk_step(in, eff); return; }
             if (is_sweep(s)) { sweep_point(in, eff); return; }
             state_ = State::Holding; phase_ms_ = stable_ms_;
-            prog_on_ = prog_wanted(s) && env_.prog_begin(s);
-            if (!prog_wanted(s) && s.group == Group::Pd) env_.hold_begin(s);   // the other PD rows' captures freeze here too (the web reads them)
+            if (s.group == Group::Pd) env_.hold_begin(s);   // a PD row's capture freezes here (the web reads it)
         }
         track_plateau(in, ready, s.group == Group::Pd && in.pd.held && in.pd.pos == s.pos && in.pd.mv == eff.mv &&
                       (in.pd.state == pd::SinkState::Requesting || in.pd.state == pd::SinkState::Transition), gap);
@@ -3657,8 +3610,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         if ((!ready && !renewing) || !banded) { finish(in, Verdict::Fail, Reason::Voltage); return; }
         if (gap > 250) phase_ms_ = in.now;
         if (in.now - phase_ms_ >= hold_ms()) {
-            const uint8_t found = prog_on_ ? env_.prog_take(s) : uint8_t(0);
-            finish(in, Verdict::Pass, found ? Reason::ProgCheck : Reason::None, found);
+            finish(in, Verdict::Pass, Reason::None);
         }
     }
 }

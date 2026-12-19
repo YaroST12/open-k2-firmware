@@ -262,24 +262,23 @@ remote::Status Remote::charger_units(std::span<const uint8_t> units) {
     return ui_.charger_test_set_units(units) ? remote::Status::Ok : remote::Status::BadArg;
 }
 
+// The PPS / AVS deep sweeps left the charger test for PD Spec (user 2026-12-19): "off" is what every run does, "on" is refused.
 remote::Status Remote::charger_sweep(bool on) {
     if (ui_.charger_test_busy()) return remote::Status::Busy;
-    K2LOG("[TEST] deep sweep %s\n", on ? "on" : "off");
-    ui_.charger_test_set_sweep(on);
-    return remote::Status::Ok;
+    if (!on) return remote::Status::Ok;
+    K2LOG("[TEST] pps/avs sweep refused: PD Spec runs the sweeps\n");
+    return remote::Status::BadArg;
 }
 
-remote::Status Remote::charger_avs_sweep(bool on) {
-    if (ui_.charger_test_busy()) return remote::Status::Busy;
-    K2LOG("[TEST] avs deep sweep %s\n", on ? "on" : "off");
-    ui_.charger_test_set_avs_sweep(on);
-    return remote::Status::Ok;
-}
+remote::Status Remote::charger_avs_sweep(bool on) { return charger_sweep(on); }
 
 remote::Status Remote::charger_scp_sweep(bool on) {
     if (ui_.charger_test_busy()) return remote::Status::Busy;
+    if (!ui_.charger_test_set_scp_sweep(on)) {
+        K2LOG("[TEST] scp sweep refused: Deep only\n");
+        return remote::Status::BadArg;
+    }
     K2LOG("[TEST] scp deep sweep %s\n", on ? "on" : "off");
-    ui_.charger_test_set_scp_sweep(on);
     return remote::Status::Ok;
 }
 

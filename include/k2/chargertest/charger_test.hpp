@@ -365,13 +365,9 @@ const char* handover_warning(HandoverOutcome);
 struct Options {
     uint32_t selected = kDefaultAlgorithms;
     UnitList units{};   // explicit unit list (remote command / ct_start.py --units); empty = the default order
-    // The PPS deep sweep (ROADMAP "PPS deep sweep"): not an algorithm bit (the presets carry `selected` only), so this flag
-    // rides next to it (journal meta byte, remote draft flags). The charger-test session turns it on for its default run
-    // (2026-11-14); the struct default stays off, so a journal without the bit (an older run) resumes without sweep rows.
-    bool pps_sweep = false;
-    // The AVS deep sweep (ROADMAP "AVS deep sweep"): its own flag next to the PPS one, opt-in (off in the default run).
-    bool avs_sweep = false;
-    // The SCP deep sweep (ROADMAP "SCP deep sweep"): the SCP adapter's listed range, one row; on at Deep like the PD sweeps.
+    // The PPS and AVS deep sweeps, the step walk and the transition checks left the charger test for PD Spec (user 2026-12-19):
+    // the PD part checks the offered fixed levels and PPS/AVS entry only. The SCP deep sweep (ROADMAP "SCP deep sweep", the SCP
+    // adapter's listed range, one row) stays, at Deep only, like the QC3 and UFCS sweeps (plan_unit).
     bool scp_sweep = false;
     // How finely the deep sweeps step (Settings "Sweep depth", sweep.hpp Depth). Journaled in the meta byte; Step100 = 0 on every wire.
     ctsweep::Depth sweep_depth = ctsweep::Depth::Step100;
@@ -391,16 +387,15 @@ struct Options {
 //            "no reply"); no sweeps, no SVOOC ceiling (the OPPO test is detection only: wake and listen), no PdLow unit.
 //   Medium - the fixed levels, the PPS / AVS points, the legacy level steps, and the OPPO test (the guarded SuperVOOC trigger
 //            after a detected VOOC family); no deep sweeps.
-//   Deep   - Medium plus the PPS and AVS deep sweeps over every APDO. (The PD spec checks are the Tools > PD Spec entry, not a
-//            stage of the charger test.)
-// The sweep flags stay their own switches afterwards (the Custom flow's sweep rows and the remote commands toggle them).
+//   Deep   - Medium plus the non-PD deep sweeps (QC3, UFCS, SCP). The PPS / AVS sweeps are PD Spec's (Tools > Test PD Spec).
+// The SCP sweep flag stays its own switch afterwards at Deep (the Custom flow's Huawei row and the remote command toggle it).
 // The SVOOC ceiling stage (the guarded trigger, VBUS up to the adapter's ceiling, no load) is the OPPO test's second half: Medium
 // and Deep run it after a detected VOOC family, Light stops at the detection and its ident (the Runner follows the level, not
 // svooc_cap; the switch stays for the wire and the card). Medium / Deep turn it on, keeping the mode the operator set (UsbA is
 // the retired waiver and runs as On).
 constexpr Options with_level(Options o, Level l) {
     o.level = l;
-    o.pps_sweep = o.avs_sweep = o.scp_sweep = l == Level::Deep;
+    o.scp_sweep = l == Level::Deep;
     if (l == Level::Light) o.svooc_cap = svooc_ceiling::Mode::Off;
     else if (o.svooc_cap == svooc_ceiling::Mode::Off) o.svooc_cap = svooc_ceiling::Mode::On;
     return o;
@@ -888,15 +883,9 @@ struct Env {
     // ceiling_stop ends it (idempotent, the exit watch follows). The stage reads the rest from Input::svooc.
     virtual uint8_t ceiling_start() { return 255; }
     virtual void ceiling_stop() {}
-    // The Deep PPS / AVS transition check (prog_check.hpp). prog_begin: the hold of a fixed programmable row begins; the page freezes the
-    // capture of the row's own Request (false = none: not recording, or another tool owns it). prog_take: the hold ended, the capture
-    // is read and its findings come back as progcheck::Flag bits (0 = clean, or nothing could be measured). Only a begin that said
-    // true is followed by a take; both before the row is recorded, so the page can still release the capture with the row.
-    virtual bool prog_begin(const Step&) { return false; }
-    // The hold of any other PD row begins: the page freezes the row's capture there too, so a reader attached live gets each row's
-    // curve after the row. Nothing is judged on it.
+    // The hold of a PD row begins: the page freezes the row's capture, so a reader attached live gets each row's curve after the
+    // row. Nothing is judged on it (the Deep transition checks went to PD Spec, user 2026-12-19; Reason::ProgCheck stays for old cards).
     virtual void hold_begin(const Step&) {}
-    virtual uint8_t prog_take(const Step&) { return 0; }
 protected:
     ~Env() = default;
 };
@@ -1444,8 +1433,6 @@ private:
     void latch_row(const Input&);
     void note_ps_rdy(const Input&, const Step&);
     bool needs_load(const Input&) const;
-    bool prog_wanted(const Step&) const;       // a fixed PPS / AVS row of a run with the Deep checks on (Options::pps_sweep / avs_sweep)
-    bool prog_on_ K2_BSS_INIT(false);          // the row in flight asked for a transition capture at its hold's start (Env::prog_begin said yes)
     enum class Probe : uint8_t { Off, Pending, Closing, Running } probe_ K2_BSS_INIT(Probe::Off);
     uint32_t probe_ms_ K2_BSS_INIT(0);
     Options opts_{};

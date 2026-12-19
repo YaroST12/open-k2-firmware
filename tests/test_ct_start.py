@@ -394,8 +394,8 @@ class SvoocCapOption(unittest.TestCase):
 
 class LevelOption(unittest.TestCase):
     """--level light|medium|deep is sent on every start (the device keeps the last choice): Medium by default, the run
-    without deep sweeps; Deep turns the PPS and AVS sweeps on; --avs-sweep alone stands for Deep. Light asks for nothing
-    above 5 V, so a sweep flag with it is refused before any device access."""
+    without deep sweeps; Deep adds the QC3, UFCS and SCP sweeps. The PPS / AVS sweep flags are refused before any device
+    access (PD Spec runs those sweeps since 2026-12-19), and --scp-sweep needs Deep."""
 
     def test_the_default_level_is_medium(self):
         self.assertEqual(ct_start.run_level(ct_start.parse_args([])), "medium")
@@ -408,26 +408,24 @@ class LevelOption(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             ct_start.parse_args(["--level", "max"])
 
-    def test_avs_sweep_alone_means_deep(self):
-        self.assertEqual(ct_start.run_level(ct_start.parse_args(["--avs-sweep"])), "deep")
+    def test_the_pd_sweep_flags_are_refused(self):
+        for args in (["--avs-sweep"], ["--sweep"], ["--no-sweep"], ["--level", "deep", "--sweep"], ["--level", "deep", "--avs-sweep"]):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+                ct_start.parse_args(args)
+            self.assertIn("pd_spec.py", err.getvalue())
 
-    def test_avs_sweep_with_medium_adds_the_avs_sweep_to_medium(self):
-        a = ct_start.parse_args(["--level", "medium", "--avs-sweep"])
-        self.assertEqual(ct_start.run_level(a), "medium")
-        self.assertTrue(a.avs_sweep)
-
-    def test_scp_sweep_flags_override_the_level(self):
+    def test_scp_sweep_flags_override_the_level_at_deep(self):
         self.assertIsNone(ct_start.scp_sweep(ct_start.parse_args(["--level", "deep"])))
-        self.assertIs(ct_start.scp_sweep(ct_start.parse_args(["--level", "medium", "--scp-sweep"])), True)
+        self.assertIs(ct_start.scp_sweep(ct_start.parse_args(["--level", "deep", "--scp-sweep"])), True)
         self.assertIs(ct_start.scp_sweep(ct_start.parse_args(["--level", "deep", "--no-scp-sweep"])), False)
-        self.assertEqual(ct_start.run_level(ct_start.parse_args(["--scp-sweep"])), "medium")   # like --sweep: added to the level
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             ct_start.parse_args(["--scp-sweep", "--no-scp-sweep"])
 
-    def test_light_with_a_sweep_flag_is_refused(self):
-        for flag in ("--avs-sweep", "--sweep", "--scp-sweep"):
+    def test_scp_sweep_below_deep_is_refused(self):
+        for args in (["--scp-sweep"], ["--level", "medium", "--scp-sweep"], ["--level", "light", "--scp-sweep"]):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                ct_start.parse_args(["--level", "light", flag])
+                ct_start.parse_args(args)
 
 
 class ReviewCursor(unittest.TestCase):
@@ -479,25 +477,7 @@ class SweepDepthOption(unittest.TestCase):
 
 
 class SweepOption(unittest.TestCase):
-    """The PPS deep sweep follows the level (Deep on, Light and Medium off): ct_start sends a sweep state only when
-    --sweep or --no-sweep is given, after the level, so the flag overrides the level's choice for this run."""
-
-    def test_the_level_decides_by_default(self):
-        self.assertIsNone(ct_start.pps_sweep(ct_start.parse_args([])))
-        self.assertIsNone(ct_start.pps_sweep(ct_start.parse_args(["--level", "deep"])))
-
-    def test_no_sweep_turns_it_off(self):
-        self.assertFalse(ct_start.pps_sweep(ct_start.parse_args(["--no-sweep"])))
-
-    def test_sweep_turns_it_on_over_medium(self):
-        self.assertTrue(ct_start.pps_sweep(ct_start.parse_args(["--sweep"])))
-
-    def test_sweep_and_no_sweep_together_are_refused(self):
-        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            ct_start.parse_args(["--sweep", "--no-sweep"])
-
     def test_the_default_wait_leaves_room_for_the_sweeps(self):
-        # two 3.3 V APDOs sweep about 78 + 178 points at about 0.7 s each on top of the run
         self.assertGreaterEqual(ct_start.parse_args([]).wait, 900)
 
 

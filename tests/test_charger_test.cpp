@@ -21,8 +21,6 @@ namespace ct = k2::charger_test;
 namespace cj = k2::charger_journal;
 using A = ct::Algorithm;
 static constexpr ct::Options kPd{.selected = ct::bit(A::Pd3Fixed) | ct::bit(A::Pps)};
-// kPd plus the Deep checks: the step walk is planned only with pps_sweep / avs_sweep.
-static constexpr ct::Options kPdWalk = [] { ct::Options o = kPd; o.pps_sweep = true; return o; }();
 // The engine word of a silent unit of each protocol (what ct::silent_code names per group).
 static fc::Fail silent_fail(fc::Proto p) {
     switch (p) {
@@ -477,11 +475,6 @@ struct Fake final : ct::Env {
     }
     // detach_vbus is the VBUS the last detach() saw.
     int detach_vbus = -1;
-    // The Deep PPS / AVS transition check (prog_check.hpp): prog_arm = a capture is available; prog_flags = what the take finds.
-    bool prog_arm = false; uint8_t prog_flags = 0; int prog_begins = 0, prog_takes = 0;
-    std::vector<ct::Step> prog_rows;   // the row of each begin
-    bool prog_begin(const ct::Step& s) override { ++prog_begins; prog_rows.push_back(s); return prog_arm; }
-    uint8_t prog_take(const ct::Step&) override { ++prog_takes; return prog_flags; }
     // Journal hooks: what the UI Env does, so a test can cut the run anywhere and reboot into the journal.
     cj::Journal* jr = nullptr;
     const ct::Runner* rn = nullptr;
@@ -1083,7 +1076,7 @@ static void test_planned_tests_scale_with_depth() {
             pd_n[n] = ct::planned_tests(*c, ct::with_level({.selected = kPdAll}, lv[n]), f.in);
             all_n[n] = ct::planned_tests(*c, ct::with_level({}, lv[n]), f.in);
         }
-        CHECK_EQ(pd_n[0] < pd_n[1] && pd_n[1] < pd_n[2], true);
+        CHECK_EQ(pd_n[0] < pd_n[1] && pd_n[1] == pd_n[2], true);   // Deep adds no PD rows: the PPS / AVS sweeps are PD Spec's
         CHECK_EQ(pd_n[1] > 2, true);
         CHECK_EQ(pd_n[0] >= 1, true);
         CHECK_EQ(all_n[0] < all_n[1] && all_n[1] < all_n[2], true);
@@ -1223,7 +1216,6 @@ static void test_pps_full_current_row_follows_the_apdos_rows() {
         int last = -1, hunt = -1, full = -1, top = -1;
         for (size_t i = 0; i < st.size(); ++i) {
             if (st[i].algorithm != A::Pps || st[i].pos != pos) continue;
-            if (st[i].detail == ct::kDetailStepWalk) continue;   // the step-walk row is last but neither hunt nor full-current
             last = int(i);
             if (st[i].hunt) hunt = int(i); else if (st[i].ma > 1000) full = int(i); else top = int(i);
         }
@@ -1260,20 +1252,19 @@ static void test_pps_full_current_rows_never_overflow_the_plan() {
     for (unsigned i = 1; i < 7; ++i)
         many.caps.pdos[i] = pd::decode_pdo(0xc0000000 | ((3000u + 3000u * i) / 100 << 17) | (50u << 8) | 100);
     for (unsigned i = 7; i < 11; ++i) many.caps.pdos[i] = pd::decode_pdo(0xD0000000 | (480u << 17) | (150u << 8) | 140);
-    ct::Options deep; deep.pps_sweep = true;   // the sweep and walk rows (emitted last per APDO) are the ones kMaxSteps drops
+    ct::Options deep;
     ct::Runner mr(many); const auto preview = ct::Runner::preview(many.caps, deep, many.in);
     mr.start(many.caps, deep, many.in, true);
-    CHECK_EQ(mr.steps().size(), preview.total); CHECK_EQ(mr.steps().size(), ct::kMaxSteps);
+    CHECK_EQ(mr.steps().size(), preview.total);
     CHECK_EQ(mr.steps().size() <= ct::kMaxSteps, true);
     size_t full = 0;
     for (const auto& s : mr.steps()) full += s.algorithm == A::Pps && !s.hunt && s.ma > 1000 && s.verdict != ct::Verdict::Skip;
     CHECK_EQ(full, 6);
 }
-// The QC3 and UFCS sweeps (part C) add one row each to their unit at Deep. A typical list at Deep with every unit fits kMaxSteps.
-// The worst legal list at Deep with every unit (PDO 1 + six PPS APDOs + four EPR AVS, a 50 V 5 A cable) wants 127 rows, over the 112 a
-// journal block holds. The plan drops 15 on purpose, planned skips first (they run nothing), then the UFCS sweep, and says so: Evidence::plan_dropped,
-// the preview's dropped count, the journal header and the card's steps blob (format 4). No runnable row goes while a skip is left.
-static void test_worst_deep_plan_drops_on_purpose() {
+// The QC3 and UFCS sweeps (part C) add one row each to their unit at Deep. The worst legal list at Deep with every unit (PDO 1 + six
+// PPS APDOs + four EPR AVS, a 50 V 5 A cable) wanted 127 rows with the PD sweeps and walks; without them (user 2026-12-19) it wants
+// 111 and fits the 112 a journal block holds: nothing is dropped. (The drop path stays for a plan over the table: planned skips first.)
+static void test_worst_deep_plan_fits_the_table() {
     Fake many; many.in.cap_mv = 15000; many.caps.num_pdos = 11; many.caps.epr = true;
     many.caps.pdos[0] = pd::decode_pdo(((5000 / 50) << 10) | 300);
     for (unsigned i = 1; i < 7; ++i) many.caps.pdos[i] = pd::decode_pdo(0xc0000000 | ((3000u + 3000u * i) / 100 << 17) | (50u << 8) | 100);
@@ -1282,31 +1273,30 @@ static void test_worst_deep_plan_drops_on_purpose() {
     const auto all = ct::with_level({.selected = ct::kAllAlgorithms}, ct::Level::Deep);
     const auto pv = ct::Runner::preview(many.caps, all, many.in);
     ct::Runner r(many); r.start(many.caps, all, many.in, true);
-    CHECK_EQ(r.steps().size(), ct::kMaxSteps);
-    CHECK_EQ(unsigned(pv.total), unsigned(ct::kMaxSteps));
-    const unsigned want = 127;   // the plan's rows with no table limit (measured with a larger kMaxSteps, 2026-12-15; the six walk rows)
-    CHECK_EQ(unsigned(r.evidence().plan_dropped), want - unsigned(ct::kMaxSteps));
-    CHECK_EQ(unsigned(pv.dropped), want - unsigned(ct::kMaxSteps));
+    const unsigned want = 111;   // the plan's rows (2026-12-19, no PD sweeps or walks)
+    static_assert(ct::kMaxSteps >= 111, "the worst Deep plan fits the table");
+    CHECK_EQ(unsigned(r.steps().size()), want);
+    CHECK_EQ(unsigned(pv.total), want);
+    CHECK_EQ(unsigned(r.evidence().plan_dropped), 0u);
+    CHECK_EQ(unsigned(pv.dropped), 0u);
     unsigned skips = 0, sweeps = 0;
     for (const auto& s : r.steps()) { skips += s.verdict == ct::Verdict::Skip; sweeps += ct::is_qc3_sweep(s) || ct::is_ufcs_sweep(s); }
-    const unsigned gone = want - unsigned(ct::kMaxSteps);
-    CHECK_EQ(skips, gone >= 14u ? 0u : 14u - gone);   // 14 planned skips go first
-    CHECK_EQ(sweeps, unsigned(ct::kQc3Sweep) + unsigned(ct::kUfcsSweep) - (gone > 14u ? gone - 14u : 0u));   // then a legacy sweep, the newest
+    CHECK_EQ(skips, 14u);   // every planned skip stays
+    CHECK_EQ(sweeps, unsigned(ct::kQc3Sweep) + unsigned(ct::kUfcsSweep));
     unsigned chain = 0;   // the Xiaomi chain row runs nothing on a source without SVID 0x2717: the preview counts it with the skips
     for (const auto& s : r.steps()) chain += ct::is_mi_chain(s);
-    CHECK_EQ(unsigned(pv.runnable) + unsigned(pv.skipped), unsigned(ct::kMaxSteps));   // the preview's counts cover the kept rows
+    CHECK_EQ(unsigned(pv.runnable) + unsigned(pv.skipped), want);   // the preview's counts cover every row
     CHECK_EQ(chain <= 1u, true);
     std::array<uint8_t, 600> blob{};
     const size_t n = k2::report_card::steps::encode(r.steps(), blob, r.evidence().plan_dropped);
-    CHECK_EQ(n > 2 && (blob[2] & 7u) == 4u, true);
     std::array<ct::Step, ct::kMaxSteps> back{};
     uint8_t dropped = 0;
     CHECK_EQ(k2::report_card::steps::decode(std::span<const uint8_t>(blob.data(), n), back, &dropped), r.steps().size());
-    CHECK_EQ(unsigned(dropped), want - unsigned(ct::kMaxSteps));
+    CHECK_EQ(unsigned(dropped), 0u);
     // the run re-plans the PD rows from the attach's list (replan_pd): the count stays the plan's, not a sum
     CHECK_EQ(run_until(many, r, [&] { return r.state() == ct::State::Done; }, 3600000), true);
-    CHECK_EQ(r.steps().size(), ct::kMaxSteps);
-    CHECK_EQ(unsigned(r.evidence().plan_dropped), want - unsigned(ct::kMaxSteps));
+    CHECK_EQ(unsigned(r.steps().size()), want);
+    CHECK_EQ(unsigned(r.evidence().plan_dropped), 0u);
     // a typical plan drops nothing and writes no count
     Fake f; f.caps = ct::nominal_caps(); ct::Runner t(f); t.start(f.caps, all, f.in, true);
     CHECK_EQ(unsigned(t.evidence().plan_dropped), 0u);
@@ -4936,32 +4926,6 @@ static void test_low_edge_that_regulates_at_5v_is_a_floored_fail() {
     // the levels above the floor still ran (no chain skip)
     CHECK_EQ(count_reason_all(r, ct::Reason::Floored), 1u);
 }
-// ROADMAP "PPS coverage" item 2: the step-resolution walk - one row per PPS APDO, from the mid level, five +20 mV
-// Requests. A source that follows them passes; one that rounds to 100 mV or ignores the steps fails
-// "step resolution N mV" (detail = the measured move).
-static bool walk_requests_at(const Fake& f, size_t i, unsigned pos, unsigned base_mv) {
-    if (i + 5 >= f.choices.size()) return false;
-    for (unsigned k = 0; k < 6; ++k)
-        if (f.choices[i + k].pos != pos || int(f.choices[i + k].mv) != int(base_mv + 20 * k)) return false;
-    return true;
-}
-static void test_pps_step_walk_passes_on_20mv_steps() {
-    Fake f;   // default APDOs 5-11 V (pos 6, mid 8000) and 5-21 V (pos 7, mid 13000)
-    ct::Runner r(f); r.start(f.caps, kPdWalk, f.in, true);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    bool walk6 = false, walk7 = false;
-    for (size_t i = 0; i + 5 < f.choices.size(); ++i) {
-        if (walk_requests_at(f, i, 6, 8000)) walk6 = true;
-        if (walk_requests_at(f, i, 7, 13000)) walk7 = true;
-    }
-    CHECK_EQ(walk6, true); CHECK_EQ(walk7, true);   // six Requests each: the mid level, then +20 mV x 5
-    CHECK_EQ(count_reason_all(r, ct::Reason::StepResolution), 0u);
-    unsigned pass8000 = 0;
-    for (const auto& s : r.steps())
-        if (s.algorithm == A::Pps && s.pos == 6 && s.mv == 8000 && s.verdict == ct::Verdict::Pass) ++pass8000;
-    CHECK_EQ(pass8000, 3u);   // the two mid level rows (the 7.14 <-> 11 V jump) and the step-walk row all passed
-}
 // Item G: the PS_RDY timing quirks are noted (Evidence::timing, one [CT] line per flagged row), never judged: the verdicts of a run
 // whose source is late / inferred / out of band equal the verdicts of the same run without the quirk.
 static std::vector<std::pair<ct::Verdict, ct::Reason>> verdicts_of(const ct::Runner& r) {
@@ -4998,526 +4962,8 @@ static void test_ps_rdy_out_of_band_is_noted_and_never_judged() {
     Fake plain; ct::Runner rp(plain); run_pps_only(plain, rp);
     CHECK_EQ((rp.evidence().timing & ct::PsRdyOutOfBand) == 0, true);
 }
-// The latches restart at every step-walk level: a level that is late is seen although the base level had its PS_RDY long before.
-static void test_ps_rdy_timing_is_noted_per_walk_level() {
-    Fake f; f.ps_rdy_delay_ms = 800; f.ps_rdy_delay_mv = 8060;   // only the walk's fourth level (8000 + 3 x 20 mV) is late
-    ct::Runner r(f); r.start(f.caps, kPdWalk, f.in, true);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    CHECK_EQ((r.evidence().timing & ct::PsRdyLate) != 0, true);
-    CHECK_EQ(r.evidence().ps_rdy_max, 40);
-    CHECK_EQ(count_reason_all(r, ct::Reason::StepResolution), 0u);
-}
-// ROADMAP "PPS deep sweep": Options::pps_sweep (on in the session's default run), one row per APDO marked kDetailSweep, every 100 mV a Request
-// through the gate at <= 1 A; a steady out-of-band point is RECORDED, not a stop - the FH22 shape (tracks -150 mV to
-// 19.75 V at the 19.9 V request, then folds back to 19.42 V from 20.0 V) is recorded to the top and the summary names
-// the peak and the fold-back.
-static void test_pps_deep_sweep_records_every_point_and_the_fold_back() {
-    Fake f;   // APDOs 5-11 V (pos 6) and 5-21 V (pos 7)
-    f.pd_offset_mv = -150;                                // tracks -150 mV
-    f.pd_fold_from_mv = 20000; f.pd_fold_to_mv = 19420;   // >= 20.0 V folds back, steady (FH22)
-    ct::Runner r(f);
-    ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true;
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    unsigned sweep_rows = 0;
-    for (const auto& s : r.steps())
-        if (ct::is_sweep(s)) {
-            ++sweep_rows;
-            CHECK_EQ(s.detail, ct::kDetailSweep);
-            CHECK_EQ(s.ma <= 1000, true);   // 1 A, never above the APDO current (5 A here) or the cable (5 A)
-        }
-    CHECK_EQ(sweep_rows, 2u);   // one row per APDO - the points are not rows
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    // both sweep rows passed and kept their marker after finish()
-    unsigned passed = 0;
-    for (const auto& s : r.steps())
-        if (ct::is_sweep(s)) { CHECK_EQ(s.verdict, ct::Verdict::Pass); CHECK_EQ(s.detail, ct::kDetailSweep); ++passed; }
-    CHECK_EQ(passed, 2u);
-    // the record: 61 + 161 points, every one a Request at a 100 mV step of its APDO
-    const auto v = r.sweep_view();
-    CHECK_EQ(v.rows.size(), 2u);
-    CHECK_EQ(v.points.size(), 222u);
-    const auto* rw6 = v.find(uint8_t(A::Pps), 6, false);
-    const auto* rw7 = v.find(uint8_t(A::Pps), 7, false);
-    CHECK_EQ(rw6 && rw7, true);
-    CHECK_EQ(rw6->n, 61u); CHECK_EQ(rw7->n, 161u);
-    // every sweep point went through request_pd: the pos-7 requests step 5000..21000 by 100 mV
-    {
-        unsigned stepped = 0;
-        for (const auto& c : f.choices)
-            if (c.pos == 7 && c.mv >= 5000 && c.mv <= 21000 && (c.mv - 5000) % 100 == 0 && c.ma <= 1000) ++stepped;
-        CHECK_EQ(stepped >= 161u, true);   // the sweep's points (sample rows ask other levels or more current)
-    }
-    // the pos-7 summary reads the FH22 shape: peak 19.75 V at 19.9 V, folds back to 19.42 V from 20.0 V - recorded, not a stop
-    CHECK_EQ(rw7->sum.points, 161u);
-    CHECK_EQ(rw7->sum.peak_mv, 19750u); CHECK_EQ(rw7->sum.peak_at_mv, 19900u);
-    CHECK_EQ(rw7->sum.fold_from_mv, 20000u); CHECK_EQ(rw7->sum.fold_mv, 19420u);
-    char buf[64];
-    const size_t n = ctsweep::format_summary(rw7->sum, buf);
-    CHECK_STR(std::string(buf, n).c_str(), "peak 19.75 V at 19.9 V, folds back to 19.42 V from 20.0 V");
-    // the pos-6 sweep (5-11 V) tracks clean: peak at the top
-    CHECK_EQ(rw6->sum.peak_mv, 10850u); CHECK_EQ(rw6->sum.peak_at_mv, 11000u);
-    CHECK_EQ(rw6->sum.fold_mv, 0u);
-    // QA 2026-11-10 row B item 3 (red): a finished sweep row's target is the setpoint its peak came at and its
-    // measured level is that peak - the old row read "target 5000 mV, measured 20978 mV" for a 5-21 V sweep.
-    for (const auto& s : r.steps())
-        if (ct::is_sweep(s) && s.pos == 7) {
-            CHECK_EQ(s.mv, 19900u);           // peak_at_mv, not the range's first point (5000)
-            CHECK_EQ(s.measured_mv, 19750u);  // peak_mv, not the last (folded-back) point
-        }
-}
-// User decision 2026-11-16 (FH22, fw 1.0.2-128): a voltage fold the sweep finds is a CAUTION - not a pass, never a fail. The sweep
-// row of the APDO that folds, and its fixed rows whose level sits at or above the first folded setpoint and read below the peak,
-// keep their Pass verdict and read Reason::Folded. The fixed rows run BEFORE the sweep (the planner puts an APDO's sweep behind its
-// own checks), so they are marked when the sweep closes: at the end of the APDO's rows. A clean APDO and a source whose sweep shows
-// no fold keep every row as it was; a fixed row that failed or capped keeps its own finding.
-static void test_a_fold_the_sweep_finds_is_a_caution_on_the_apdos_rows() {
-    Fake f;   // both PPS APDOs reach 21 V; the output folds back 100 mV at the 20.5 V request, steady, inside every row's band
-    f.caps.pdos[5] = pd::decode_pdo(0xc0000000 | (210u << 17) | (50u << 8) | 100);   // pos 6: PPS 5-21 V 5 A (pos 7 is the 5-21 V one)
-    f.pd_fold_from_mv = 20500; f.pd_fold_to_mv = 20300;
-    ct::Runner r(f);
-    ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true;
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    unsigned sweeps = 0, folded_fixed[8] = {}, passes = 0;
-    for (const auto& s : r.steps()) {
-        if (s.algorithm != A::Pps) continue;
-        if (s.reason == ct::Reason::Folded) {
-            CHECK_EQ(s.verdict, ct::Verdict::Pass);   // never a fail, never a skip
-            if (ct::is_sweep(s)) ++sweeps;
-            else { ++folded_fixed[s.pos & 7]; CHECK_EQ(s.mv >= 20500u, true); CHECK_EQ(s.measured_mv, 20300u); }
-        } else if (s.verdict == ct::Verdict::Pass) {
-            ++passes;
-            CHECK_EQ(s.mv < 20500u || ct::is_sweep(s), true);   // a pass above the fold would have been marked
-        }
-    }
-    CHECK_EQ(sweeps, 2u);                                  // PDO6 and PDO7: both APDOs fold the same way
-    CHECK_EQ(folded_fixed[6] >= 1u && folded_fixed[7] >= 1u, true);   // each APDO's fixed 21 V row
-    CHECK_EQ(passes >= 4u, true);                          // the rows below the fold are plain passes
-    // the same source tracking clean (no fold in the sweep) marks nothing: every row keeps its verdict
-    Fake g; ct::Runner q(g);
-    CHECK_EQ(q.start(g.caps, o, g.in, true), ct::Reason::None);
-    g.tick(q, 900000);
-    CHECK_EQ(count_reason_all(q, ct::Reason::Folded), 0u);
-    CHECK_STR(ct::name(ct::Reason::Folded), "output folds back");
-}
-// FH22 numbers (the PPS PDO folds at 20 V from a track 150 mV low to 19.9 V, to 19.42 V): the sweep row is a caution; the fixed
-// 21 V row, which reads outside its band, is still its own capped finding - the fold never turns a fail into a caution.
-static void test_a_fold_never_softens_a_capped_row() {
-    Fake f; f.pd_offset_mv = -150; f.pd_fold_from_mv = 20000; f.pd_fold_to_mv = 19420;
-    ct::Runner r(f);
-    ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true;
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    unsigned sweep7 = 0, capped = 0;
-    for (const auto& s : r.steps()) {
-        if (s.algorithm != A::Pps) continue;
-        if (ct::is_sweep(s)) {
-            if (s.pos == 7) { CHECK_EQ(s.verdict, ct::Verdict::Pass); CHECK_EQ(s.reason, ct::Reason::Folded); ++sweep7; }
-            else CHECK_EQ(s.reason == ct::Reason::None, true);   // the 5-11 V APDO tracks clean
-        }
-        if (s.reason == ct::Reason::Capped) { CHECK_EQ(s.verdict, ct::Verdict::Fail); ++capped; }
-        if (s.reason == ct::Reason::Folded && !ct::is_sweep(s)) CHECK_EQ(s.verdict, ct::Verdict::Pass);
-    }
-    CHECK_EQ(sweep7, 1u);
-    CHECK_EQ(capped >= 1u, true);
-}
-// The AVS shape of the same finding (the FH22's SPR AVS APDO, 9-20 V): the fixed 20 V row reads 19.43 V, inside its band, on the
-// folded side of the fold the sweep finds at 20.0 V - it is marked, with the sweep row.
-static void test_an_avs_fold_marks_the_fixed_row_inside_the_band() {
-    Fake f;
-    f.caps.num_pdos = 7;
-    for (unsigned n = 0; n < 5; ++n) f.caps.pdos[n] = pd::decode_pdo(((5000 + 4000 * n) / 50 << 10) | 325);
-    f.caps.pdos[6] = pd::decode_pdo(0xE004B145);   // SPR AVS 9-20 V (pos 7)
-    f.pd_offset_mv = -150; f.pd_fold_from_mv = 20000; f.pd_fold_to_mv = 19428;
-    ct::Runner r(f);
-    ct::Options o{.selected = ct::bit(A::SprAvs)}; o.avs_sweep = true;
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    unsigned sweep = 0, fixed = 0;
-    for (const auto& s : r.steps()) {
-        if (s.algorithm != A::SprAvs || s.pos != 7) continue;
-        if (s.reason == ct::Reason::Folded) {
-            CHECK_EQ(s.verdict, ct::Verdict::Pass);
-            if (ct::is_sweep(s)) ++sweep;
-            else { ++fixed; CHECK_EQ(s.mv, 20000u); CHECK_EQ(s.measured_mv, 19428u); }   // "spr-avs 20000 mV -> 19428 mV"
-        }
-    }
-    CHECK_EQ(sweep, 1u);
-    CHECK_EQ(fixed >= 1u, true);
-}
-// The FH22 list as the brief quotes it (fw 1.0.2-128): PDO6 PPS 5-21 V and PDO7 SPR AVS 9-20 V, both folding at 20.0 V to ~19.42 V. Both
-// sweep rows are cautions; the fixed AVS 20 V row (19428 mV, inside its band) is marked; the PPS 21 V rows read below their band and
-// stay their own Capped finding (a fold never softens a fail).
-static void test_the_fh22_list_cautions_pdo6_and_pdo7() {
-    Fake f;
-    f.caps.num_pdos = 7;
-    for (unsigned n = 0; n < 5; ++n) f.caps.pdos[n] = pd::decode_pdo(((5000 + 4000 * n) / 50 << 10) | 325);
-    f.caps.pdos[5] = pd::decode_pdo(0xc0000000 | (210u << 17) | (50u << 8) | 100);   // PDO6: PPS 5-21 V 5 A
-    f.caps.pdos[6] = pd::decode_pdo(0xE004B145);                                       // PDO7: SPR AVS 9-20 V
-    f.pd_offset_mv = -90; f.pd_fold_from_mv = 20000; f.pd_fold_to_mv = 19420;
-    ct::Runner r(f);
-    ct::Options o{.selected = ct::bit(A::Pps) | ct::bit(A::SprAvs)}; o.pps_sweep = true; o.avs_sweep = true;
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    f.tick(r, 1800000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    unsigned sweep6 = 0, sweep7 = 0, avs_fixed = 0, capped_pps = 0;
-    for (const auto& s : r.steps()) {
-        if (ct::is_sweep(s) && s.reason == ct::Reason::Folded) {
-            CHECK_EQ(s.verdict, ct::Verdict::Pass);
-            if (s.pos == 6 && s.algorithm == A::Pps) ++sweep6;
-            if (s.pos == 7 && s.algorithm == A::SprAvs) ++sweep7;
-        }
-        if (!ct::is_sweep(s) && s.algorithm == A::SprAvs && s.reason == ct::Reason::Folded) { ++avs_fixed; CHECK_EQ(s.verdict, ct::Verdict::Pass); }
-        if (s.algorithm == A::Pps && s.reason == ct::Reason::Capped) { CHECK_EQ(s.verdict, ct::Verdict::Fail); ++capped_pps; }
-        if (s.reason == ct::Reason::Folded) CHECK_EQ(s.verdict == ct::Verdict::Fail, false);
-    }
-    CHECK_EQ(sweep6, 1u); CHECK_EQ(sweep7, 1u);
-    CHECK_EQ(avs_fixed >= 1u, true);
-    CHECK_EQ(capped_pps >= 1u, true);
-}
-// The sweep stops at the first LOST source (a Hard Reset mid-sweep): the row fails there, the points recorded so far
-// stay in the record, and the run goes on to its end.
-static void test_pps_deep_sweep_stops_at_the_first_lost_source() {
-    Fake f;
-    f.pd_drop_at_mv = 12000;   // the source hard-resets on the 12.0 V point of the pos-7 sweep
-    ct::Runner r(f);
-    ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true;
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    const auto v = r.sweep_view();
-    const auto* rw7 = v.find(uint8_t(A::Pps), 7, false);
-    CHECK_EQ(rw7 != nullptr, true);
-    if (rw7) {
-        CHECK_EQ(rw7->n, 70u);                       // 5.0 .. 11.9 V recorded; the 12.0 V point lost the source
-        CHECK_EQ(rw7->sum.points, 70u);
-        CHECK_EQ(rw7->sum.peak_mv, 11900u);
-    }
-    for (const auto& s : r.steps())
-        if (ct::is_sweep(s) && s.pos == 7) {
-            CHECK_EQ(s.verdict, ct::Verdict::Fail);
-            CHECK_EQ(s.reason == ct::Reason::Lost || s.reason == ct::Reason::HardReset, true);   // a lost source stops the sweep
-            CHECK_EQ(s.detail, ct::kDetailSweep);   // the marker survives the failure
-        }
-    // the pos-6 sweep ran to its top before that
-    const auto* rw6 = v.find(uint8_t(A::Pps), 6, false);
-    CHECK_EQ(rw6 && rw6->n == 61u, true);
-    // no pos-7 request above the lost point went out after the sweep row ended
-    unsigned after = 0;
-    bool dropped = false;
-    for (const auto& c : f.choices) {
-        if (c.pos == 7 && c.mv == 12000 && c.ma <= 1000) dropped = true;
-        if (dropped && c.pos == 7 && c.mv > 12000 && c.ma <= 1000) ++after;
-    }
-    CHECK_EQ(dropped, true);
-    CHECK_EQ(after, 0u);
-}
-// Sweep depth (Settings "Sweep depth", Options::sweep_depth): the record stays the 100 mV cell grid, the cells a coarser depth does not
-// measure hold kHole, the APDO top is always a point, and a fold between two points is located to the 20 mV quantum
-// (ctsweep::Refiner: the last tracking request and the first folded one).
-static std::vector<unsigned> sweep_requests(const Fake& f, unsigned pos, unsigned lo, unsigned hi) {
-    std::vector<unsigned> v;
-    for (const auto& c : f.choices) if (c.pos == pos && c.mv >= lo && c.mv <= hi && c.ma <= 1000) v.push_back(c.mv);
-    return v;
-}
-static void test_sweep_depth_200_skips_cells_and_keeps_the_top() {
-    Fake f;   // APDOs 5-11 V (pos 6) and 5-21 V (pos 7)
-    f.pd_offset_mv = -150;
-    ct::Runner r(f);
-    ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true; o.sweep_depth = ctsweep::Depth::Step200;
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    const auto v = r.sweep_view();
-    const auto* rw6 = v.find(uint8_t(A::Pps), 6, false);
-    const auto* rw7 = v.find(uint8_t(A::Pps), 7, false);
-    CHECK_EQ(rw6 && rw7, true);
-    if (!rw6 || !rw7) return;
-    CHECK_EQ(rw6->n, 61u); CHECK_EQ(rw7->n, 161u);   // the record spans every 100 mV cell
-    CHECK_EQ(rw6->sum.points, 31u); CHECK_EQ(rw7->sum.points, 81u);   // ... half of them measured, the top included
-    CHECK_EQ(v.points[rw7->first + 1], ctsweep::kHole);   // 5.1 V: not asked
-    CHECK_EQ(v.points[rw7->first + 160] != ctsweep::kHole, true);   // 21.0 V: the top
-    CHECK_EQ(rw7->sum.peak_mv, 20850u);
-    // 5.0, 5.2 ... 21.0 V were requested, no odd cell
-    const auto req = sweep_requests(f, 7, 5000, 21000);
-    unsigned odd = 0, top = 0;
-    for (const unsigned mv : req) { odd += (mv - 5000) % 200 != 0 && (mv < 13000 || mv > 13100); top += mv == 21000; }   // 13.00-13.10 V: the spec stage's 20 mV walk
-    CHECK_EQ(odd, 0u);
-    CHECK_EQ(top >= 1u, true);
-}
-// Point time at the UI's 20 ms tick: a steady point closes as soon as VBUS has held for kSweepSettleMs, not after the old fixed 500 ms.
-static unsigned sweep_point_ms(unsigned slew_ms, unsigned* mid_ramp = nullptr) {
-    Fake f;
-    f.step_ms = 20; f.pd_offset_mv = -150; f.pd_slew_ms = slew_ms;
-    ct::Runner r(f);
-    ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true; o.sweep_depth = ctsweep::Depth::Step200;
-    if (r.start(f.caps, o, f.in, true) != ct::Reason::None) return 0;
-    f.tick(r, 900000);
-    if (r.state() != ct::State::Done) return 0;
-    // the median gap between consecutive pos-7 sweep requests
-    std::vector<unsigned> gaps;
-    for (size_t k = 1; k < f.choices.size(); ++k)
-        if (f.choices[k].pos == 7 && f.choices[k - 1].pos == 7 && f.choices[k].mv == f.choices[k - 1].mv + 200 && f.choices[k].ma <= 1000) gaps.push_back(f.req_times[k] - f.req_times[k - 1]);
-    std::sort(gaps.begin(), gaps.end());
-    if (mid_ramp) {   // errors beyond the scripted -150 mV offset would be a point recorded mid-ramp
-        const auto v = r.sweep_view();
-        const auto* rw = v.find(uint8_t(A::Pps), 7, false);
-        *mid_ramp = 0;
-        if (rw) for (unsigned i = 0; i < rw->n; ++i) if (v.points[rw->first + i] != ctsweep::kHole && v.points[rw->first + i] != -150) ++*mid_ramp;
-    }
-    return gaps.empty() ? 0 : gaps[gaps.size() / 2];
-}
-static void test_sweep_point_time_is_short_when_vbus_is_steady() {
-    unsigned wrong = 0;
-    const unsigned jump = sweep_point_ms(0, &wrong);
-    std::printf("sweep point: %u ms (jump), recorded off-offset %u\n", jump, wrong);
-    CHECK_EQ(jump > 0 && jump <= 200, true);
-    CHECK_EQ(wrong, 0u);
-    const unsigned ramp = sweep_point_ms(80, &wrong);   // an 80 ms output slew: the point waits for it, never records mid-ramp
-    std::printf("sweep point: %u ms (80 ms slew), recorded off-offset %u\n", ramp, wrong);
-    CHECK_EQ(ramp > 0 && ramp <= 300, true);
-    CHECK_EQ(ramp > jump, true);
-    CHECK_EQ(wrong, 0u);
-}
-static void test_sweep_depth_200_catches_the_fh22_fold_and_locates_it() {
-    Fake f;
-    f.pd_offset_mv = -150;
-    f.pd_fold_from_mv = 20000; f.pd_fold_to_mv = 19420;
-    ct::Runner r(f);
-    ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true; o.sweep_depth = ctsweep::Depth::Step200;
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    const auto* rw7 = r.sweep_view().find(uint8_t(A::Pps), 7, false);
-    CHECK_EQ(rw7 != nullptr, true);
-    if (!rw7) return;
-    CHECK_EQ(rw7->sum.fold_mv, 19420u);
-    CHECK_EQ(rw7->sum.fold_located, true);
-    CHECK_EQ(rw7->sum.fold_ok_mv, 19980u); CHECK_EQ(rw7->sum.fold_from_mv, 20000u);
-    // the located fold is the finding: a caution on the sweep row
-    for (const auto& s : r.steps())
-        if (ct::is_sweep(s) && s.pos == 7) CHECK_EQ(s.reason, ct::Reason::Folded);
-    // the step-back asked 100 mV points from the last good one, then the 20 mV ones
-    const auto req = sweep_requests(f, 7, 19800, 20000);
-    unsigned fine = 0;
-    for (const unsigned mv : req) fine += mv % 100 != 0;
-    CHECK_EQ(fine, 4u);   // 19.92 .. 19.98 V
-}
-static void test_sweep_depth_phone_runs_the_windows_at_20mv() {
-    Fake f;
-    f.pd_offset_mv = -150;
-    ct::Runner r(f);
-    ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true; o.sweep_depth = ctsweep::Depth::Phone;
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    // one window on one APDO: the pos-6 APDO (5-11 V) carries 6.8-11 V, the pos-7 one (5-21 V) 14-19 V when both offer the same current
-    const auto* rw6 = r.sweep_view().find(uint8_t(A::Pps), 6, false);
-    const auto* rw7 = r.sweep_view().find(uint8_t(A::Pps), 7, false);
-    CHECK_EQ(rw6 && rw7, true);
-    if (!rw6 || !rw7) return;
-    unsigned fine6 = 0, fine7 = 0;
-    for (const unsigned mv : sweep_requests(f, 6, 5000, 11000)) fine6 += mv % 100 != 0;
-    for (const unsigned mv : sweep_requests(f, 7, 5000, 21000)) fine7 += mv % 100 != 0;
-    CHECK_EQ(fine6 > 0, true); CHECK_EQ(fine7 > 0, true);
-    CHECK_EQ(rw6->n, 61u); CHECK_EQ(rw7->n, 161u);
-    // 2:1 charging on a discharged 2S phone (13.00 -> 13.10 V) must be swept at 20 mV (4 walk + 4 sweep fine steps)
-    const auto op15 = sweep_requests(f, 7, 13000, 13100);
-    unsigned fine13 = 0;
-    for (const unsigned mv : op15) fine13 += mv % 100 != 0;
-    CHECK_EQ(fine13, 8u);
-}
 
-// sweep_close() must keep Refiner's located fold even when sum.fold_mv == 0 on the 100 mV cell grid, and drop it when the output
-// recovers: (a) an off-grid 20 mV fall that recovers at the next point is withdrawn as a fold and reads the dip caution (user decision
-// 2026-12-10: "dips to 12.3V at 13.04V"; the point stays the record's worst and out of band); the same fall that stays down from
-// 13.04 V is a located fold;
-// (b) a 200 mV Break followed by a flat plateau where Refiner locates a real 20 mV Track::Fold.
-static void test_sweep_close_keeps_refiner_fold_when_cell_grid_has_none() {
-    // (a) Phone depth, off-grid fall at 13.02 -> 13.04 V (12870 -> 12300, below the 5 % band edge 12388), 13.06 V back at -150 mV.
-    Fake f;
-    f.pd_vbus_fn = [](unsigned mv) { return mv == 13040 ? 12300 : int(mv) - 150; };
-    ct::Runner r(f);
-    ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true; o.sweep_depth = ctsweep::Depth::Phone;
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    const auto* rw7 = r.sweep_view().find(uint8_t(A::Pps), 7, false);
-    CHECK_EQ(rw7 != nullptr, true);
-    if (rw7) {
-        CHECK_EQ(rw7->sum.fold_located, false);
-        CHECK_EQ(rw7->sum.fold_mv, 0u);
-        CHECK_EQ(rw7->sum.worst_err, -740);
-        CHECK_EQ(rw7->sum.worst_mv, 13040u);
-        CHECK_EQ(rw7->sum.out_of_band, true);
-        CHECK_EQ(rw7->sum.track_err_mv, 740u);   // the chip grades the glitch as tracking error
-        CHECK_EQ(rw7->sum.dip_mv, 12300u); CHECK_EQ(rw7->sum.dip_at_mv, 13040u);
-        char nb[ctsweep::kFoldTextMax];
-        CHECK_STR(std::string(nb, ctsweep::format_dip(rw7->sum, nb)).c_str(), "dips to 12.3V at 13.04V");
-    }
-    for (const auto& s : r.steps())
-        if (ct::is_sweep(s) && s.pos == 7) { CHECK_EQ(s.reason, ct::Reason::Dips); CHECK_EQ(s.verdict, ct::Verdict::Pass); }
-    CHECK_EQ(count_reason_all(r, ct::Reason::Dips), 1u);   // the sweep row only: a dip marks no fixed row
-    CHECK_STR(ct::name(ct::Reason::Dips), "output dips");
-    // (a'') the withdrawn glitch, then the FH22 fold at 20.0 V: the later finding is located again (not the 13.04 V one)
-    Fake k;
-    k.pd_vbus_fn = [](unsigned mv) { return mv == 13040 ? 12300 : mv >= 20000 ? 19420 : int(mv) - 150; };
-    ct::Runner rk(k);
-    CHECK_EQ(rk.start(k.caps, o, k.in, true), ct::Reason::None);
-    k.tick(rk, 900000);
-    CHECK_EQ(rk.state(), ct::State::Done);
-    const auto* kw7 = rk.sweep_view().find(uint8_t(A::Pps), 7, false);
-    CHECK_EQ(kw7 != nullptr, true);
-    if (kw7) {
-        CHECK_EQ(kw7->sum.fold_located, true);
-        CHECK_EQ(kw7->sum.fold_ok_mv, 19980u);
-        CHECK_EQ(kw7->sum.fold_from_mv, 20000u);
-        CHECK_EQ(kw7->sum.fold_mv, 19420u);
-    }
-    for (const auto& s : rk.steps())
-        if (ct::is_sweep(s) && s.pos == 7) CHECK_EQ(s.reason, ct::Reason::Folded);   // a fold that stands wins over the earlier dip
-    if (kw7) CHECK_EQ(kw7->sum.dip_mv, 12300u);   // the dip is still recorded
-    // (a') the same fall staying down (every request from 13.04 V reads 12300 mV): located to the 20 mV pair
-    Fake h;
-    h.pd_vbus_fn = [](unsigned mv) { return mv >= 13040 ? 12300 : int(mv) - 150; };
-    ct::Runner rh(h);
-    CHECK_EQ(rh.start(h.caps, o, h.in, true), ct::Reason::None);
-    h.tick(rh, 900000);
-    CHECK_EQ(rh.state(), ct::State::Done);
-    const auto* hw7 = rh.sweep_view().find(uint8_t(A::Pps), 7, false);
-    CHECK_EQ(hw7 != nullptr, true);
-    if (hw7) {
-        CHECK_EQ(hw7->sum.fold_located, true);
-        CHECK_EQ(hw7->sum.fold_ok_mv, 13020u);
-        CHECK_EQ(hw7->sum.fold_from_mv, 13040u);
-        CHECK_EQ(hw7->sum.fold_mv, 12300u);
-    }
-    for (const auto& s : rh.steps())
-        if (ct::is_sweep(s) && s.pos == 7) CHECK_EQ(s.reason, ct::Reason::Folded);
 
-    // (b) Step200 depth: 19.8 V -> 19.65 V, 20.0 V -> 19.664 V (Break), 20.2..21.0 V -> 19.664 V (flat on grid -> sum.fold_mv == 0),
-    // while Refiner steps 19.98 V (19.83 V) -> 20.0 V (19.664 V): a real Track::Fold (-166 mV).
-    Fake g;
-    g.pd_offset_mv = -150;
-    g.pd_fold_from_mv = 20000; g.pd_fold_to_mv = 19664;
-    ct::Runner rg(g);
-    ct::Options og{.selected = ct::bit(A::Pps)}; og.pps_sweep = true; og.sweep_depth = ctsweep::Depth::Step200;
-    CHECK_EQ(rg.start(g.caps, og, g.in, true), ct::Reason::None);
-    g.tick(rg, 900000);
-    CHECK_EQ(rg.state(), ct::State::Done);
-    const auto* grw7 = rg.sweep_view().find(uint8_t(A::Pps), 7, false);
-    CHECK_EQ(grw7 != nullptr, true);
-    if (grw7) {
-        CHECK_EQ(grw7->sum.fold_located, true);
-        CHECK_EQ(grw7->sum.fold_ok_mv, 19980u);
-        CHECK_EQ(grw7->sum.fold_from_mv, 20000u);
-        CHECK_EQ(grw7->sum.fold_mv, 19664u);
-        CHECK_EQ(grw7->sum.track_err_mv, 150u);
-    }
-    for (const auto& s : rg.steps())
-        if (ct::is_sweep(s) && s.pos == 7) CHECK_EQ(s.reason, ct::Reason::Folded);
-}
-
-// UGREEN Nexode Air 65W, 2026-12-09: both PPS rows ended Pass with "folds back" at a
-// 20 mV point after a short overshoot (10.02 V read >= 10.083 V, 10.04 V read 10.032 V; 16.04 V / 16.06 V -> 16.042 V), yet both
-// ranges track and reach their top. The overshoot level is assumed (+70 / +60 mV, the log only bounds it); the rest is measured.
-// No fold, no caution, no located fold; the overshoot still counts in the record's extrema.
-static void test_an_overshoot_at_a_20mv_point_is_not_a_fold() {
-    Fake f;   // APDOs 5-11 V (pos 6) and 5-21 V (pos 7): the Phone windows run 6.8-11 V and 14-19 V at 20 mV
-    f.pd_vbus_fn = [](unsigned mv) {
-        if (mv == 10020) return 10090;
-        if (mv == 10040) return 10032;
-        if (mv == 16040) return 16100;
-        if (mv == 16060) return 16042;
-        return int(mv) - 8;
-    };
-    ct::Runner r(f);
-    ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true; o.sweep_depth = ctsweep::Depth::Phone;
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    const auto req6 = sweep_requests(f, 6, 10000, 10060), req7 = sweep_requests(f, 7, 16020, 16080);
-    CHECK_EQ(std::count(req6.begin(), req6.end(), 10040u) >= 1, true);   // the window asked the 20 mV points
-    CHECK_EQ(std::count(req7.begin(), req7.end(), 16060u) >= 1, true);
-    for (unsigned pos : {6u, 7u}) {
-        const auto* rw = r.sweep_view().find(uint8_t(A::Pps), uint8_t(pos), false);
-        CHECK_EQ(rw != nullptr, true);
-        if (!rw) continue;
-        CHECK_EQ(rw->sum.fold_mv, 0u); CHECK_EQ(rw->sum.fold_from_mv, 0u);
-        CHECK_EQ(rw->sum.fold_located, false);
-        CHECK_EQ(rw->sum.max_err, pos == 6 ? 70 : 60);   // the overshoot point is recorded
-    }
-    CHECK_EQ(count_reason_all(r, ct::Reason::Folded), 0u);
-    CHECK_EQ(count_reason_all(r, ct::Reason::Dips), 0u);   // nor a dip: the overshoot is no finding at all
-}
-// Off-grid 20 mV points (plan_cell < 0) without a fold still contribute to summary worst_err, out_of_band, and peak_mv.
-static void test_off_grid_20mv_points_contribute_to_summary() {
-    Fake f;
-    f.pd_vbus_fn = [](unsigned mv) {
-        // Gradual non-folding dip at 13.02..13.08 V (<= 40 mV drop per 20 mV step, so no fold), back to -50 mV on grid.
-        if (mv == 13020) return 12910;
-        if (mv == 13040) return 12870;   // -170 mV (> kErrOkMv = 100 mV)
-        if (mv == 13060) return 12910;
-        if (mv == 13080) return 12960;
-        return int(mv) - 50;
-    };
-    ct::Runner r(f);
-    ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true; o.sweep_depth = ctsweep::Depth::Phone;
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    const auto* rw7 = r.sweep_view().find(uint8_t(A::Pps), 7, false);
-    CHECK_EQ(rw7 != nullptr, true);
-    if (rw7) {
-        CHECK_EQ(rw7->sum.fold_mv, 0u);
-        CHECK_EQ(rw7->sum.worst_err, -170);
-        CHECK_EQ(rw7->sum.worst_mv, 13040u);
-        CHECK_EQ(rw7->sum.min_err, -170);
-        CHECK_EQ(rw7->sum.track_err_mv, 170u);
-    }
-}
-// The Running view reads the sweep row in flight through Runner::sweep_live(): active only while a sweep row is the step under
-// test, the planned point range, the setpoint whose Request is out, and the last recorded point (measured - setpoint).
-static void test_sweep_live_follows_the_row_in_flight() {
-    Fake f;   // APDOs 5-11 V (pos 6) and 5-21 V (pos 7)
-    f.pd_offset_mv = -150;
-    ct::Runner r(f);
-    ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true;
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    CHECK_EQ(r.sweep_live().active, false);   // nothing running yet
-    unsigned ticks = 0;
-    while (!r.sweep_live().active && ticks++ < 20000) f.tick(r, 100);   // the plan rows run before the sweep rows
-    const auto first = r.sweep_live();
-    CHECK_EQ(first.active, true);
-    CHECK_EQ(first.n, 0u);
-    CHECK_EQ(first.set_mv, first.lo_mv);      // the first Request is the row's first point
-    CHECK_EQ(first.hi_mv > first.lo_mv, true);
-    while (r.sweep_live().n < 5 && ticks++ < 40000) f.tick(r, 100);
-    const auto l = r.sweep_live();
-    CHECK_EQ(l.active, true);
-    CHECK_EQ(l.lo_mv, first.lo_mv); CHECK_EQ(l.hi_mv, first.hi_mv);
-    CHECK_EQ(l.n >= 5u, true);
-    CHECK_EQ(l.set_mv, l.lo_mv + l.n * ctsweep::kStepMv);   // the point in flight follows the recorded ones
-    CHECK_EQ(l.last_err, -150);                              // the fake tracks 150 mV low
-    CHECK_EQ(l.last_measured_mv(), int(l.last_set_mv()) - 150);
-    // the row's range is the APDO's, clamped like the planner did: the pos-6 APDO (5-11 V) is first, 5000..11000
-    CHECK_EQ(l.lo_mv == 5000u && l.hi_mv == 11000u, true);
-    {   // the remote now record carries the same point: pos = the Running view's percent, mv = the setpoint in flight
-        std::array<uint8_t, 32> b{};
-        CHECK_EQ(remote::encode_charger_test_now(b, remote::charger_test_snapshot(r)), remote::kChargerTestNowFixed);
-        CHECK_EQ(b[0], 0); CHECK_EQ(b[1], 0);
-        CHECK_EQ(int(b[2]), ctsweep::range_pct(l.lo_mv, l.hi_mv, l.set_mv));
-        CHECK_EQ(unsigned(b[3] | b[4] << 8), unsigned(l.set_mv));
-    }
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    CHECK_EQ(r.sweep_live().active, false);   // nothing is running any more
-}
 // ... and never for a run without a sweep row.
 static void test_sweep_live_is_idle_without_a_sweep_row() {
     Fake f; ct::Runner r(f);
@@ -5532,99 +4978,17 @@ static void test_pps_deep_sweep_is_opt_in() {
     for (const auto& s : r.steps()) CHECK_EQ(ct::is_sweep(s), false);
     CHECK_EQ(r.sweep_view().rows.size(), 0u);
 }
-// User decision 2026-11-14: the PPS deep sweep is part of the default run, split at 5 V. With the default selection and order
-// plus the sweep (what the charger-test session starts with), each PPS APDO's own checks come first (its range rows with the
-// min and the max, the 6 A hunts, the full-current row, the 20 mV step walk), then the sweep's part from 5 V up, in Pd, before
-// the next APDO's rows. The part below 5 V is a PdLow row after the APDO's low min rows, APDO by APDO. A seven-PDO list (five
-// fixed levels, two 3.3 V APDOs) keeps every row: nothing is dropped at kMaxSteps.
-static void test_default_run_sweeps_each_pps_apdo_after_its_checks() {
-    Fake f;
-    f.caps.pdos[5] = pd::decode_pdo(0xc0000000 | (110u << 17) | (33u << 8) | 100);   // pos 6: PPS 3.3-11 V 5 A
-    f.caps.pdos[6] = pd::decode_pdo(0xc0000000 | (210u << 17) | (33u << 8) | 60);    // pos 7: PPS 3.3-21 V 3 A
-    ct::Runner r(f);
-    ct::Options o; o.pps_sweep = true;   // kDefaultAlgorithms, the default unit order, the PPS sweep (the session default)
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    const auto steps = r.steps();
-    CHECK_EQ(steps.size() < ct::kMaxSteps, true);   // headroom: no row of this plan was dropped
-    int high_at[2] = {-1, -1}, low_at[2] = {-1, -1}, first_pd[2] = {-1, -1};
-    for (unsigned k = 0; k < 2; ++k) {
-        const uint8_t pos = uint8_t(6 + k);
-        int last_pd = -1, last_low = -1, n_high = 0, n_low = 0;
-        for (size_t i = 0; i < steps.size(); ++i) {
-            const auto& s = steps[i];
-            if (s.algorithm != A::Pps || s.pos != pos) continue;
-            const bool low = ct::unit_of(s) == ct::Unit::PdLow;
-            if (ct::is_sweep(s)) { (low ? low_at[k] : high_at[k]) = int(i); ++(low ? n_low : n_high); continue; }
-            if (low) last_low = int(i);
-            else { last_pd = int(i); if (first_pd[k] < 0) first_pd[k] = int(i); }
-        }
-        CHECK_EQ(n_high, 1); CHECK_EQ(n_low, 1);       // two sweep rows per APDO, the points are not rows
-        CHECK_EQ(high_at[k], last_pd + 1);            // the part from 5 V up: right after the APDO's own Pd rows
-        CHECK_EQ(low_at[k] > last_low, true);         // the part below 5 V: after the APDO's low rows, in PdLow
-        CHECK_EQ(last_low >= 0, true);
-        if (high_at[k] >= 0) CHECK_EQ(unsigned(steps[size_t(high_at[k])].mv), 5000u);
-        if (low_at[k] >= 0) CHECK_EQ(unsigned(steps[size_t(low_at[k])].mv), 3300u);
-    }
-    CHECK_EQ(high_at[0] < first_pd[1], true);        // APDO by APDO: pos 6 is swept before pos 7's checks begin
-    CHECK_EQ(low_at[0] < low_at[1], true);
-    // PdLow is the tail of the default order: once its first row is reached, every later row is PdLow too
-    bool low = false, tail_ok = true;
-    for (const auto& s : steps) { low |= ct::unit_of(s) == ct::Unit::PdLow; tail_ok &= !low || ct::unit_of(s) == ct::Unit::PdLow; }
-    CHECK_EQ(tail_ok, true);
-    std::printf("[default-sweep] %zu rows of %zu (kMaxSteps), sweep rows at %d/%d (from 5 V) and %d/%d (below)\n", steps.size(),
-                ct::kMaxSteps, high_at[0], high_at[1], low_at[0], low_at[1]);
-}
-// User decision 2026-11-14 (after the IQ4 baseline: `--units pd` planned no sweep for the 3.3-11 V APDO): the PPS sweep is
-// split at 5 V. The >= 5 V part is a Pd row right after the APDO's own checks, so it runs with any list that has pd, on a
-// self-powered K2 and before any low step can cut the source. The < 5 V part stays a PdLow row (external power only).
-static void test_pps_sweep_splits_at_5v_by_unit() {
-    for (const bool with_low : {false, true}) {
-        Fake f;
-        f.caps.num_pdos = 6; f.caps.pdos[6] = {};   // the IQ4's list: five fixed levels, one APDO
-        f.caps.pdos[5] = pd::decode_pdo(0xc0000000 | (110u << 17) | (33u << 8) | 100);   // pos 6: PPS 3.3-11 V 5 A
-        ct::Runner r(f);
-        ct::Options o; o.pps_sweep = true;
-        o.units.add(ct::Unit::Pd);
-        if (with_low) o.units.add(ct::Unit::PdLow);
-        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-        int high = -1, low = -1, last_pd_check = -1;
-        const auto st = r.steps();
-        for (size_t i = 0; i < st.size(); ++i) {
-            if (st[i].algorithm != A::Pps || st[i].pos != 6) continue;
-            if (!ct::is_sweep(st[i])) { if (ct::unit_of(st[i]) == ct::Unit::Pd) last_pd_check = int(i); continue; }
-            (ct::unit_of(st[i]) == ct::Unit::PdLow ? low : high) = int(i);
-        }
-        CHECK_EQ(high >= 0, true);
-        CHECK_EQ(high, last_pd_check + 1);   // right after the APDO's own >= 5 V rows
-        if (high >= 0) CHECK_EQ(unsigned(st[size_t(high)].mv), 5000u);
-        CHECK_EQ(low >= 0, with_low);
-        if (low >= 0) CHECK_EQ(unsigned(st[size_t(low)].mv), 3300u);
-        f.tick(r, 900000);
-        CHECK_EQ(r.state(), ct::State::Done);
-        unsigned hi_n = 0, lo_n = 0, n_rows = 0;
-        for (const auto& w : r.sweep_view().rows) {
-            if (w.pos != 6) continue;
-            ++n_rows;
-            if (w.lo_mv == 5000) { CHECK_EQ(unsigned(w.hi_mv), 11000u); hi_n = w.n; }
-            if (w.lo_mv == 3300) { CHECK_EQ(unsigned(w.hi_mv), 4900u); lo_n = w.n; }
-        }
-        CHECK_EQ(n_rows, with_low ? 2u : 1u);
-        CHECK_EQ(hi_n, 61u);                      // 5.0..11.0 V
-        CHECK_EQ(lo_n, with_low ? 17u : 0u);      // 3.3..4.9 V: the whole APDO is 78 points either way
-    }
-}
 // PD Stress borrows the deep sweep's point buffer: refused while a run is on, empties the view when granted, hands out the whole buffer.
 static void test_claim_sweep_record_lends_the_point_buffer() {
     Fake f;
     ct::Runner r(f);
-    ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true;
+    ct::Options o{.selected = ct::bit(A::Pps)};
     CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
     f.tick(r, 30);   // running
     CHECK_EQ(r.busy(), true);
     CHECK_EQ(r.claim_sweep_record().size(), 0u);   // refused while a test runs
     f.tick(r, 900000);
     CHECK_EQ(r.state(), ct::State::Done);
-    CHECK_EQ(r.sweep_view().points.size() > 0, true);
     const auto rec = r.claim_sweep_record();
     CHECK_EQ(rec.size(), size_t(ctsweep::kMaxPoints));
     CHECK_EQ(rec.size() >= 636u, true);   // the PD Stress record (kRecordWords) fits
@@ -5633,246 +4997,8 @@ static void test_claim_sweep_record_lends_the_point_buffer() {
     rec[0] = 123;   // the span is writable and stays valid
     CHECK_EQ(r.sweep_view().points.size(), 0u);
 }
-// ROADMAP "AVS deep sweep": opt-in via Options::avs_sweep, one kDetailSweep row per AVS APDO (algorithm SprAvs /
-// EprAvs), every 100 mV across the APDO (the AVS Request granularity) capped at the monitor ceiling, <= 1 A never
-// above the APDO's current or the cable. Same record, strip and summary as the PPS sweep.
-static void test_avs_deep_sweep_plans_and_runs_per_spr_avs_apdo() {
-    Fake f;
-    f.caps.num_pdos = 7;
-    for (unsigned n = 0; n < 5; ++n) f.caps.pdos[n] = pd::decode_pdo(((5000 + 4000 * n) / 50 << 10) | 325);
-    f.caps.pdos[6] = pd::decode_pdo(0xE004B145);   // SPR AVS 9-20 V (pos 7): 3.25 A above 15 V, 180 mA at/below
-    ct::Runner r(f);
-    ct::Options o{.selected = ct::bit(A::SprAvs)}; o.avs_sweep = true;
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    unsigned sweep_rows = 0;
-    for (const auto& s : r.steps())
-        if (ct::is_sweep(s)) {
-            ++sweep_rows;
-            CHECK_EQ(s.algorithm == A::SprAvs && s.pos == 7, true);
-            CHECK_EQ(s.detail, ct::kDetailSweep);
-            CHECK_EQ(s.avs, true);
-            CHECK_EQ(s.mv, 9000u);                       // the row's mv is the first setpoint
-            CHECK_EQ(s.ma <= 1000, true);                // 1 A, never above the offer or the cable
-        }
-    CHECK_EQ(sweep_rows, 1u);   // one row for the AVS APDO - the points are not rows
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    const auto v = r.sweep_view();
-    const auto* rw = v.find(uint8_t(A::SprAvs), 7, false);
-    CHECK_EQ(rw != nullptr, true);
-    if (rw) {
-        CHECK_EQ(rw->n, 111u); CHECK_EQ(rw->lo_mv, 9000u); CHECK_EQ(rw->hi_mv, 20000u);   // 9.0..20.0 V every 100 mV
-        CHECK_EQ(rw->sum.points, 111u);
-    }
-    // every point went through the sink's single gate at a 100 mV step, <= 1 A, never above the ceiling
-    // (the APDO's own sample rows land on the same grid, so the count is a floor; the record above is exact)
-    unsigned stepped = 0;
-    for (const auto& c : f.choices) {
-        CHECK_EQ(c.mv <= 36000, true);
-        if (c.pos == 7 && c.mv >= 9000 && c.mv <= 20000 && (c.mv - 9000) % 100 == 0 && c.ma <= 1000) ++stepped;
-    }
-    CHECK_EQ(stepped >= 111u, true);
-    // opt-in: without the flag no AVS sweep row at all (the Tests-list entry hides too: the plan counts 0 AVS points)
-    Fake f2;
-    f2.caps.num_pdos = 7;
-    for (unsigned n = 0; n < 5; ++n) f2.caps.pdos[n] = pd::decode_pdo(((5000 + 4000 * n) / 50 << 10) | 325);
-    f2.caps.pdos[6] = pd::decode_pdo(0xE004B145);
-    ct::Runner r2(f2);
-    ct::Options o2{.selected = ct::bit(A::SprAvs)};
-    CHECK_EQ(r2.start(f2.caps, o2, f2.in, true), ct::Reason::None);
-    for (const auto& s : r2.steps()) CHECK_EQ(ct::is_sweep(s), false);
-    CHECK_EQ(k2::ctsweep::plan_total(f2.caps, 36000, k2::ctsweep::Kind::Avs), 111u);   // the entry shows when AVS is offered
-}
-// The EPR AVS sweep: with EPR entered (the EPR identity present and the entry made), the EPR AVS APDO gets one sweep
-// row from 15 V to the APDO top capped at this K2's monitor ceiling (36 V here; 48 V reads "above the K2's monitor"),
-// and every point request stays at or below the ceiling. The sweep runs in EPR mode, so the sink's EPR_KeepAlive
-// (every 400 ms, test_pd_sink) holds the contract between points, like the PPS keep-alive does for the PPS sweep.
-static void test_avs_deep_sweep_epr_capped_at_the_monitor_ceiling() {
-    Fake f;
-    f.caps.pdos[0] = pd::decode_pdo(f.caps.pdos[0].raw | (1u << 23));   // EPR-capable PDO 1
-    f.in.pd.state = pd::SinkState::Ready; f.in.pd.mv = 5000;
-    // the Fake's cable is already the EPR 50 V 5 A identity (cable_observed, 50000 mV, 5000 mA)
-    f.epr_caps = f.caps; f.epr_caps.epr = true; f.epr_caps.num_pdos = 10;
-    f.epr_caps.pdos[9] = pd::decode_pdo(0xD0000000 | (480u << 17) | (150u << 8) | 140);   // EPR AVS 15..48 V (pos 10)
-    ct::Runner r(f);
-    ct::Options o{.selected = ct::bit(A::EprAvs)}; o.avs_sweep = true;
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    bool epr_seen = false;
-    for (unsigned n = 0; n < 2000 && r.state() != ct::State::Done; ++n) {
-        f.tick(r, 500);
-        epr_seen |= f.in.pd.epr_mode;   // the pos-0 entry put the sink in EPR mode for the sweep
-    }
-    CHECK_EQ(r.state(), ct::State::Done);
-    CHECK_EQ(epr_seen, true);           // EPR was entered and held through the sweep (EPR_KeepAlive runs there)
-    unsigned sweep_rows = 0;
-    const ct::Step* sweep_step = nullptr;
-    for (const auto& s : r.steps())
-        if (ct::is_sweep(s)) {
-            ++sweep_rows;
-            CHECK_EQ(s.algorithm == A::EprAvs && s.pos == 10, true);
-            CHECK_EQ(s.ma <= 1000, true);
-            sweep_step = &s;
-        }
-    CHECK_EQ(sweep_rows, 1u);
-    const auto* rw = r.sweep_view().find(uint8_t(A::EprAvs), 10, false);
-    CHECK_EQ(rw != nullptr, true);
-    if (rw) {
-        CHECK_EQ(rw->n, 211u);                                  // 15.0..36.0 V every 100 mV, capped at the ceiling
-        CHECK_EQ(rw->lo_mv, 15000u); CHECK_EQ(rw->hi_mv, 36000u);
-        CHECK_EQ(rw->sum.points, 211u);
-        // Row B item 3: the sweep row reports the sweep - target is the peak's setpoint, measured is the peak.
-        CHECK_EQ(sweep_step != nullptr, true);
-        if (sweep_step) {
-            CHECK_EQ(sweep_step->mv, rw->sum.peak_at_mv);
-            CHECK_EQ(sweep_step->measured_mv, rw->sum.peak_mv);
-        }
-    }
-    unsigned stepped = 0;
-    for (const auto& c : f.choices) {
-        CHECK_EQ(c.mv <= 36000, true);   // never request above the monitor ceiling
-        if (c.pos == 10 && c.mv >= 15000 && c.mv <= 36000 && (c.mv - 15000) % 100 == 0 && c.ma <= 1000) ++stepped;
-    }
-    CHECK_EQ(stepped >= 211u, true);   // the APDO's sample rows share the grid; the record above is exact
-    // without an EPR identity the EPR AVS APDO is skipped with the existing EPR reasons and no sweep row is planned
-    Fake g;
-    g.caps.pdos[0] = pd::decode_pdo(g.caps.pdos[0].raw | (1u << 23));
-    g.in.cable_observed = true; g.in.cable_mv = 20000; g.in.cable_ma = 3000;   // not a 50 V 5 A identity
-    g.in.pd.state = pd::SinkState::Ready; g.in.pd.mv = 5000;
-    g.info_list = g.caps; g.info_list.epr = true; g.info_list.num_pdos = 10;
-    g.info_list.pdos[9] = pd::decode_pdo(0xD0000000 | (480u << 17) | (150u << 8) | 140);
-    g.info_mode = 1;
-    ct::Runner rg(g);
-    ct::Options og{.selected = ct::bit(A::EprAvs)}; og.avs_sweep = true;
-    CHECK_EQ(rg.start(g.caps, og, g.in, true), ct::Reason::None);
-    g.tick(rg, 90000);
-    CHECK_EQ(rg.state(), ct::State::Done);
-    for (const auto& s : rg.steps()) CHECK_EQ(ct::is_sweep(s), false);   // no EPR cable: no EPR AVS sweep row
-    CHECK_EQ(g.pd_requests, 0);                                          // nothing was requested (informational list only)
-}
-static void test_pps_step_walk_cautions_when_steps_round_to_100mv() {
-    Fake f; f.pd_small_step_mv = 100;   // every +20 mV request moves the output by 100 mV
-    ct::Runner r(f); r.start(f.caps, kPdWalk, f.in, true);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    CHECK_EQ(count_reason_all(r, ct::Reason::StepResolution) >= 1u, true);
-    bool checked = false;
-    for (const auto& s : r.steps()) {
-        if (s.reason != ct::Reason::StepResolution) continue;
-        checked = true;
-        CHECK_EQ(int(s.verdict), int(ct::Verdict::Pass));   // a caution, not a fail: the levels themselves held
-        CHECK_EQ(s.detail, 100);   // "steps 100 mV, not 20 mV"
-    }
-    CHECK_EQ(checked, true);
-    CHECK_STR(ct::name(ct::Reason::StepResolution), "step resolution");
-}
-static void test_pps_step_walk_passes_a_noisy_step_and_fails_a_short_sum() {
-    {   // 16 mV a step: inside one step's band, the sum 80 mV is the edge of 100 +- 20 -> pass
-        Fake f; f.pd_small_step_mv = 16;
-        ct::Runner r(f); r.start(f.caps, kPdWalk, f.in, true);
-        f.tick(r, 900000);
-        CHECK_EQ(r.state(), ct::State::Done);
-        CHECK_EQ(count_reason_all(r, ct::Reason::StepResolution), 0u);
-    }
-    {   // 15 mV a step every time: no single step is wrong, but the walk adds up to 75 mV -> fail, detail = the mean
-        Fake f; f.pd_small_step_mv = 15;
-        ct::Runner r(f); r.start(f.caps, kPdWalk, f.in, true);
-        f.tick(r, 900000);
-        CHECK_EQ(r.state(), ct::State::Done);
-        bool checked = false;
-        for (const auto& s : r.steps()) {
-            if (s.reason != ct::Reason::StepResolution) continue;
-            checked = true;
-            CHECK_EQ(s.detail, 15);
-        }
-        CHECK_EQ(checked, true);
-    }
-}
-// A walk landing 160 or 161 mV a step must not store a detail equal to the step-walk or sweep marker: the finished row would read as a sweep row.
-static void test_a_step_walk_miss_never_stores_a_row_marker() {
-    for (const int landing : {160, 161, 250}) {
-        Fake f; f.pd_small_step_mv = landing;
-        ct::Runner r(f); r.start(f.caps, kPdWalk, f.in, true);
-        f.tick(r, 900000);
-        CHECK_EQ(r.state(), ct::State::Done);
-        bool checked = false;
-        for (const auto& s : r.steps()) {
-            if (s.reason != ct::Reason::StepResolution) continue;
-            checked = true;
-            CHECK_EQ(s.detail != ct::kDetailStepWalk && s.detail != ct::kDetailSweep, true);
-            CHECK_EQ(ct::is_sweep(s), false);
-        }
-        CHECK_EQ(checked, true);
-    }
-}
-static void test_pps_step_walk_cautions_when_steps_are_ignored() {
-    Fake f; f.pd_small_step_mv = 0;   // the +20 mV requests move the output not at all
-    ct::Runner r(f); r.start(f.caps, kPdWalk, f.in, true);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    CHECK_EQ(count_reason_all(r, ct::Reason::StepResolution) >= 1u, true);
-    bool checked = false;
-    for (const auto& s : r.steps()) {
-        if (s.reason != ct::Reason::StepResolution) continue;
-        checked = true;
-        CHECK_EQ(int(s.verdict), int(ct::Verdict::Pass));
-        CHECK_EQ(s.detail, 0);   // "steps ignored"
-    }
-    CHECK_EQ(checked, true);
-}
 
-// ROADMAP "The PPS step walk fails a good source: its base level is read before the output settles" (UGREEN Nexode
-// Air 65 W, 2026-11-10): the base request at 13000 mV overshoots to 13007 mV and settles to 12990 over 900 ms; the
-// +20 mV steps after it are followed. The walk must record the base only once VBUS is steady, or the first move
-// reads ~0 or negative and a good source fails "steps ignored". Host shape from the row: base 13007 settling to
-// 12990, then +20 mV steps.
-static void test_pps_step_walk_waits_for_the_base_to_settle() {
-    Fake f;
-    f.walk_settle_mv = 13000; f.walk_settle_from_mv = 13007; f.walk_settle_to_mv = 12990; f.walk_settle_ms = 900;
-    ct::Runner r(f); r.start(f.caps, kPdWalk, f.in, true);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    bool walk7 = false;
-    for (size_t i = 0; i + 5 < f.choices.size(); ++i)
-        if (walk_requests_at(f, i, 7, 13000)) walk7 = true;
-    CHECK_EQ(walk7, true);   // the six walk Requests went out (base, then +20 mV x 5)
-    CHECK_EQ(count_reason_all(r, ct::Reason::StepResolution), 0u);   // the base was recorded after it settled
-}
 
-// qa-fixes item 1 (UGREEN Nexode Air 65 W QA, run 1a pass / run 1b fail on the same row 41): the base request overshoots to
-// 13091 mV and HOLDS it flat for ~540 ms before dropping to 13010 mV; the walk's earliest possible base read (the 500 ms stable
-// hold plus the steady window) lands inside that plateau, so the base was recorded 80 mV high and the +20 mV steps that followed
-// read a total of ~0: "FAIL StepResolution / steps ignored" on a source that follows every step. No dwell is long enough for
-// every plateau (the row 35 base held the same 13091 for over 1.1 s), so the walk recognises it by its signature: the first
-// step's level is at least one quantum BELOW the base although +20 mV was asked, so the base was not the settled level and
-// the walk takes that level as the base once (the plateau lengths vary, the verdict must not).
-static void test_pps_step_walk_survives_an_overshoot_plateau_on_the_base() {
-    for (const unsigned hold : {300u, 540u, 900u, 1400u}) {
-        Fake f;
-        f.walk_settle_mv = 13000; f.walk_settle_from_mv = 13091; f.walk_settle_to_mv = 13010;
-        f.walk_settle_hold_ms = hold; f.walk_settle_ms = 100; f.pd_small_step_mv = 20;
-        ct::Runner r(f); r.start(f.caps, kPdWalk, f.in, true);
-        f.tick(r, 900000);
-        CHECK_EQ(r.state(), ct::State::Done);
-        CHECK_EQ(count_reason_all(r, ct::Reason::StepResolution), 0u);
-    }
-}
-// The re-base is not a free pass: a source that really ignores the steps (and a base that never settles twice) still fails.
-static void test_pps_step_walk_overshoot_rebase_still_cautions_ignored_steps() {
-    Fake f;
-    f.walk_settle_mv = 13000; f.walk_settle_from_mv = 13091; f.walk_settle_to_mv = 13010;
-    f.walk_settle_hold_ms = 540; f.walk_settle_ms = 100; f.pd_small_step_mv = 0;   // the +20 mV steps move the output not at all
-    ct::Runner r(f); r.start(f.caps, kPdWalk, f.in, true);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    bool checked = false;
-    for (const auto& s : r.steps()) {
-        if (s.reason != ct::Reason::StepResolution) continue;
-        checked = true;
-        CHECK_EQ(int(s.verdict), int(ct::Verdict::Pass));
-        CHECK_EQ(s.detail, 0);   // "steps ignored"
-    }
-    CHECK_EQ(checked, true);
-}
 
 // walk-settle, pure: WalkSteady needs kWalkSteadySamples samples inside the window, all within kWalkSteadyMv.
 static void test_walk_steady_window() {
@@ -5900,137 +5026,6 @@ static void test_walk_steady_mean() {
     CHECK_EQ(w.mean(0), 13000);
     w.add(1500, 13010);                                // 1000 and 1100 left the 300 ms window: 13040, 12960, 13010 remain
     CHECK_EQ(w.mean(0), 13003);
-}
-// The steady wait is bounded: a source whose output never sits within the span (a +/- 5 mV ripple every tick)
-// still has each level recorded after kWalkSteadyTimeoutMs, and the walk completes and passes.
-static void test_pps_step_walk_steady_wait_is_bounded_by_the_timeout() {
-    Fake f; f.walk_ripple_mv = 5;
-    ct::Runner r(f); r.start(f.caps, kPdWalk, f.in, true);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    CHECK_EQ(count_reason_all(r, ct::Reason::StepResolution), 0u);
-    bool walk7 = false;
-    for (size_t i = 0; i + 5 < f.choices.size(); ++i)
-        if (walk_requests_at(f, i, 7, 13000)) walk7 = true;
-    CHECK_EQ(walk7, true);
-}
-// Review item D: the walk recorded ONE sample per level and the sweep ONE sample per point. A source in burst mode swings every sample
-// by tens of mV around a level it holds well, so one sample read a ripple, not the level: the walk's first move read +100 mV (a jump,
-// "step resolution") and every sweep point carried the swing as its error. Both now record the mean of the samples of the last
-// kWalkSteadyWindowMs. noise_flip puts two neighbouring levels on opposite sides of the swing: one sample each read 100 mV apart.
-static void test_pps_step_walk_records_the_mean_of_a_noisy_level() {
-    Fake f; f.noise_mv = 40; f.noise_flip = true;
-    ct::Runner r(f); r.start(f.caps, kPdWalk, f.in, true);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    CHECK_EQ(count_reason_all(r, ct::Reason::StepResolution), 0u);
-    bool walk7 = false;
-    for (size_t i = 0; i + 5 < f.choices.size(); ++i)
-        if (walk_requests_at(f, i, 7, 13000)) walk7 = true;
-    CHECK_EQ(walk7, true);   // all six walk Requests went out
-}
-static void test_pps_deep_sweep_records_the_mean_of_a_noisy_point() {
-    Fake f; f.noise_mv = 40;
-    ct::Runner r(f);
-    ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true;
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    const auto v = r.sweep_view();
-    const auto* rw7 = v.find(uint8_t(A::Pps), 7, false);
-    CHECK_EQ(rw7 != nullptr, true);
-    if (!rw7) return;
-    CHECK_EQ(rw7->sum.points, 161u);
-    CHECK_EQ(int(rw7->sum.worst_err) >= -10 && int(rw7->sum.worst_err) <= 10, true);   // the level, not the +-40 mV swing
-    CHECK_EQ(int(rw7->sum.max_err) <= 10 && int(rw7->sum.min_err) >= -10, true);
-}
-// ROADMAP "PPS step walk judged by total + trend" (hardware 2026-11-10): a good PPS source's
-// output keeps creeping up 20-36 mV for ~2 s after each PS_RDY, so one 20 mV step reads anywhere from <= 0 to ~+36 mV
-// while the 5-step total is right (~95 mV). The walk is judged by the total and the upward trend of all six levels; only
-// a jump of 2 x kStepMv or more (coarse rounding) fails a single step.
-static unsigned walk_fail_rows(const ct::Runner& r, int detail) {   // step-resolution caution rows with this detail
-    unsigned n = 0;
-    for (const auto& s : r.steps())
-        if (s.reason == ct::Reason::StepResolution && int(s.verdict) == int(ct::Verdict::Pass) && s.detail == detail) ++n;
-    return n;
-}
-static void run_walk_script(Fake& f, ct::Runner& r) {
-    r.start(f.caps, kPdWalk, f.in, true);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-}
-static void test_pps_step_walk_passes_a_drifting_source() {
-    // the re-run of the CUKTECH-class source: levels 13035, 13039, 13075, 13079, 13109, 13130 (moves +4 +36 +4 +30 +21,
-    // total 95); and a creeping read where one step reads below zero (+25 +36 -3 +30 +12, total 100)
-    const std::vector<std::vector<int>> seqs = {{4, 36, 4, 30, 21}, {25, 36, -3, 30, 12}};
-    for (const auto& seq : seqs) {
-        Fake f; f.walk_deltas = seq;
-        ct::Runner r(f); run_walk_script(f, r);
-        CHECK_EQ(count_reason_all(r, ct::Reason::StepResolution), 0u);
-        bool walk7 = false;
-        for (size_t i = 0; i + 5 < f.choices.size(); ++i)
-            if (walk_requests_at(f, i, 7, 13000)) walk7 = true;
-        CHECK_EQ(walk7, true);   // all six Requests went out and the row passed
-    }
-}
-static void test_pps_step_walk_passes_a_slow_but_correct_source() {
-    Fake f; f.walk_deltas = {15, 25, 18, 22, 20};   // every step off by up to 5 mV, the total is exactly 100
-    ct::Runner r(f); run_walk_script(f, r);
-    CHECK_EQ(count_reason_all(r, ct::Reason::StepResolution), 0u);
-}
-static void test_pps_step_walk_cautions_a_flat_source_as_steps_ignored() {
-    Fake f; f.walk_deltas = {0, 0, 0, 0, 0};
-    ct::Runner r(f); run_walk_script(f, r);
-    CHECK_EQ(walk_fail_rows(r, 0) >= 1u, true);   // detail 0 = the mean move: "steps ignored"
-    CHECK_EQ(count_reason_all(r, ct::Reason::StepResolution), walk_fail_rows(r, 0));
-    ct::Step s{}; s.reason = ct::Reason::StepResolution; s.detail = 0;
-    CHECK_STR(ct::explanation(s), "steps ignored");
-}
-static void test_pps_step_walk_cautions_a_source_that_rounds_to_100mv_on_the_jump() {
-    Fake f; f.walk_deltas = {0, 0, 0, 0, 100};   // a 100 mV quantum: nothing, nothing, nothing, nothing, +100
-    ct::Runner r(f); run_walk_script(f, r);
-    CHECK_EQ(walk_fail_rows(r, 100) >= 1u, true);   // the jump cautions the step, detail = the move (the total alone passes)
-    CHECK_EQ(count_reason_all(r, ct::Reason::StepResolution), walk_fail_rows(r, 100));
-}
-// AVS ranges walk at their own 100 mV quantum (Deep, next to the AVS sweep): six Requests, the mid level then +100 mV x 5.
-static Fake avs_fake() {
-    Fake f; f.caps.num_pdos = 7;
-    for (unsigned n = 0; n < 5; ++n) f.caps.pdos[n] = pd::decode_pdo(((5000 + 4000 * n) / 50 << 10) | 325);
-    f.caps.pdos[5] = pd::decode_pdo(0xc0000000 | (210u << 17) | (50u << 8) | 100);   // PDO6: PPS 5-21 V 5 A
-    f.caps.pdos[6] = pd::decode_pdo(0xE004B145);                                       // PDO7: SPR AVS 9-20 V
-    return f;
-}
-static bool avs_walk_requested(const Fake& f) {
-    for (size_t i = 0; i + 5 < f.choices.size(); ++i) {
-        bool ok = true;
-        for (unsigned k = 0; k < 6; ++k)
-            ok = ok && f.choices[i + k].pos == 7 && int(f.choices[i + k].mv) == int(f.choices[i].mv + 100 * k);
-        if (ok) return true;
-    }
-    return false;
-}
-static const ct::Options kAvsWalk = [] { ct::Options o{.selected = ct::bit(A::SprAvs)}; o.avs_sweep = true; return o; }();
-static void test_avs_step_walk_passes_on_100mv_steps() {
-    Fake f = avs_fake();
-    ct::Runner r(f); r.start(f.caps, kAvsWalk, f.in, true);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    CHECK_EQ(avs_walk_requested(f), true);
-    CHECK_EQ(count_reason_all(r, ct::Reason::StepResolution), 0u);
-}
-static void test_avs_step_walk_cautions_a_coarse_or_ignored_step() {
-    for (const int move : {0, 200}) {
-        Fake f = avs_fake(); f.walk_deltas = {0, 0, 0, 0, move};   // a 200 mV jump, or nothing at all
-        ct::Runner r(f); r.start(f.caps, kAvsWalk, f.in, true);
-        f.tick(r, 900000);
-        CHECK_EQ(r.state(), ct::State::Done);
-        unsigned n = 0;
-        for (const auto& s : r.steps()) {
-            if (s.reason != ct::Reason::StepResolution) continue;
-            ++n; CHECK_EQ(int(s.algorithm), int(A::SprAvs)); CHECK_EQ(int(s.verdict), int(ct::Verdict::Pass)); CHECK_EQ(s.detail, move);
-        }
-        CHECK_EQ(n, 1u);
-    }
 }
 // The step-walk caution's note: the mean move rounded to 10 mV from 50 up (96 and 101 both read 100), the nominal step it should have been.
 static void test_caution_text_names_the_step_that_was_measured() {
@@ -6258,73 +5253,6 @@ static void test_no_request_into_an_invalid_list_after_a_recovered_cut() {
     unsigned no_caps = 0;
     for (const auto& s : r.steps()) no_caps += s.detail == 128 + unsigned(pd::Err::NoCaps);
     CHECK_EQ(no_caps, 0u);
-}
-// A default-run sweep on a latch-off-low-pps source (the C135 shape), split at 5 V (user decision 2026-11-14). The part from 5 V
-// up runs in Pd, before any low step, so its 61 points are recorded whatever the source does at 3.3 V. The part below 5 V runs
-// in PdLow after the APDO's own 3.3 V row, which cuts the source: a source that recovers cuts again on the sweep's 3.3 V first
-// point (the row fails "VBUS cut, source recovered" with no point), one that stays off leaves the row skipped "source shut off".
-// Either way the run ends Done, and the card's one summary for the APDO is the part that ran.
-static void test_default_sweep_on_a_low_latch_source() {
-    for (const bool recovers : {true, false}) {
-        Fake f; low_pps_caps(f); f.latch_mv = 3300; f.latch_delay_ms = 300;
-        if (recovers) { f.recover_after_ms = 3300; f.caps_after_ms = 700; }
-        ct::Options o = kPd; o.pps_sweep = true;
-        ct::Runner r(f); CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-        // The Fake's recovery is one-shot (it disarms the latch); the real source cuts again on the next 3.3 V request, the sweep's
-        // first point: re-arm it once the first cut has come back.
-        bool rearmed = !recovers;
-        for (unsigned n = 0; n < 4000; ++n) {
-            f.tick(r, 100);
-            if (!rearmed && f.in.pd.source_hard_resets > 0 && !f.latched) { f.latch_mv = 3300; f.recover_after_ms = 3300; rearmed = true; }
-        }
-        CHECK_EQ(r.state(), ct::State::Done);
-        const ct::Reason cut = recovers ? ct::Reason::CutRecovered : ct::Reason::ShutOff;
-        unsigned checks = 0, high = 0, low = 0;
-        for (const auto& s : r.steps()) {
-            if (s.algorithm != A::Pps || s.pos != 6) continue;
-            if (ct::is_sweep(s) && !ct::sweep_low(s)) {
-                ++high;
-                CHECK_EQ(int(s.verdict), int(ct::Verdict::Pass));
-            } else if (ct::is_sweep(s)) {
-                ++low;
-                CHECK_EQ(int(s.verdict), int(recovers ? ct::Verdict::Fail : ct::Verdict::Skip));
-                CHECK_EQ(int(s.reason), int(cut));
-            } else if (s.mv == 3300) {
-                ++checks;
-                CHECK_EQ(int(s.verdict), int(ct::Verdict::Fail));
-                CHECK_EQ(int(s.reason), int(cut));
-            }
-        }
-        CHECK_EQ(checks, 1u); CHECK_EQ(high, 1u); CHECK_EQ(low, 1u);
-        const auto v = r.sweep_view();
-        const auto* hi = v.find(uint8_t(A::Pps), 6, false);
-        CHECK_EQ(hi && hi->n == 61u, true);                        // 5.0..11.0 V, recorded before the cut
-        const auto* lo = v.find(uint8_t(A::Pps), 6, true);
-        CHECK_EQ(!lo || lo->n == 0u, true);                        // nothing below 5 V
-        const auto apdo = v.apdo(uint8_t(A::Pps), 6);
-        CHECK_EQ(apdo && apdo->sum.points == 61u, true);           // the APDO's one summary: the part that ran
-        const auto* other = v.find(uint8_t(A::Pps), 7, false);
-        CHECK_EQ(other && other->n == 161u, true);                 // the 5-21 V APDO's sweep is whole
-    }
-}
-// A self-powered K2 skips PdLow ("needs external power"): the sweep's part from 5 V up still runs, the part below is skipped
-// with the unit.
-static void test_self_powered_run_sweeps_from_5v() {
-    Fake f; low_pps_caps(f); f.caps.num_pdos = 6; f.caps.pdos[6] = {};
-    f.in.self_powered = true;
-    ct::Options o = kPd; o.pps_sweep = true;
-    ct::Runner r(f); CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-    unsigned high = 0, low = 0;
-    for (const auto& s : r.steps()) {
-        if (!ct::is_sweep(s)) continue;
-        if (ct::sweep_low(s)) { ++low; CHECK_EQ(int(s.verdict), int(ct::Verdict::Skip)); CHECK_EQ(int(s.reason), int(ct::Reason::NeedsExternalPower)); }
-        else { ++high; CHECK_EQ(int(s.verdict), int(ct::Verdict::Pass)); }
-    }
-    CHECK_EQ(high, 1u); CHECK_EQ(low, 1u);
-    const auto* hi = r.sweep_view().find(uint8_t(A::Pps), 6, false);
-    CHECK_EQ(hi && hi->n == 61u, true);
 }
 static void test_every_reason_has_a_name() {
     for (unsigned v = 1; v <= unsigned(ct::Reason::StepResolution); ++v) {   // 0 = None, shown as nothing
@@ -9732,56 +8660,7 @@ static unsigned downward_moves(const std::vector<int>& v) {
     for (size_t i = 1; i < v.size(); ++i) n += v[i] >= 0 && v[i - 1] >= 0 && v[i] < v[i - 1];
     return n;
 }
-// Every Deep sweep goes up only (user 2026-12-15): PPS, AVS, SCP, QC3, UFCS step up at the run's depth. The one move down is the
-// Refiner's re-check of the last good point when a fold is found; the fold is still found on the upward pass.
-// The 200 mV step (hardware 2026-12-15, Baseus 140W: requests went out every 200 mV, the log said 61 / 161 / 131 "pts", the 100 mV
-// cells). A 5-11 V APDO swept at 200 mV asks 31 levels, upward; its row spans 61 cells, 31 measured.
-static void test_a_200mv_sweep_measures_every_other_cell() {
-    for (const auto d : {ctsweep::Depth::Step200, ctsweep::Depth::Step100}) {
-        Fake f; f.caps = pps_caps(11000, 3000);
-        ct::Runner r(f);
-        ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true; o.sweep_depth = d;
-        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-        auto v = sweep_requests(f, r, true);
-        std::erase(v, -1);
-        CHECK_EQ(r.state(), ct::State::Done);
-        const unsigned want = d == ctsweep::Depth::Step200 ? 31u : 61u;
-        CHECK_EQ(unsigned(v.size()), want - 1);   // sweep_requests() misses the row's first request (5 V, sent on the row's first tick)
-        CHECK_EQ(downward_moves(v), 0u);
-        if (!v.empty()) { CHECK_EQ(v.front(), 5000 + (d == ctsweep::Depth::Step200 ? 200 : 100)); CHECK_EQ(v.back(), 11000); }
-        const auto* rw = r.sweep_view().find(uint8_t(A::Pps), 2, false);
-        CHECK_EQ(rw != nullptr, true);
-        if (rw) { CHECK_EQ(unsigned(rw->lo_mv), 5000u); CHECK_EQ(unsigned(rw->n), 61u); CHECK_EQ(r.sweep_view().measured(*rw), want); }
-    }
-}
 static void test_deep_sweeps_go_up_only() {
-    {   // PPS, FH22 fold at 20 V on APDO 7, the 200 mV default
-        Fake f; f.pd_offset_mv = -150; f.pd_fold_from_mv = 20000; f.pd_fold_to_mv = 19420;
-        ct::Runner r(f);
-        ct::Options o{.selected = ct::bit(A::Pps)}; o.pps_sweep = true; o.sweep_depth = ctsweep::Depth::Step200;
-        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-        const auto v = sweep_requests(f, r, true);
-        CHECK_EQ(r.state(), ct::State::Done);
-        CHECK_EQ(v.size() > 80, true);   // both APDOs at 200 mV plus the fold's refine points
-        CHECK_EQ(downward_moves(v), 1u);   // the Refiner's re-check, once
-        const auto* rw7 = r.sweep_view().find(uint8_t(A::Pps), 7, false);
-        CHECK_EQ(rw7 != nullptr, true);
-        if (rw7) CHECK_EQ(rw7->sum.fold_mv != 0, true);
-        std::printf("[up-only] pps %zu requests, %u down:", v.size(), downward_moves(v));
-        for (size_t i = 1; i < v.size(); ++i) if (v[i] >= 0 && v[i] < v[i - 1]) std::printf(" %d->%d (next %d %d)", v[i - 1], v[i], i + 1 < v.size() ? v[i + 1] : 0, i + 2 < v.size() ? v[i + 2] : 0);
-        std::printf("\n");
-    }
-    {   // AVS, no fold
-        Fake f; f.caps.num_pdos = 7;
-        for (unsigned n = 0; n < 5; ++n) f.caps.pdos[n] = pd::decode_pdo(((5000 + 4000 * n) / 50 << 10) | 325);
-        f.caps.pdos[6] = pd::decode_pdo(0xE004B145);   // SPR AVS 9-20 V
-        ct::Runner r(f);
-        ct::Options o{.selected = ct::bit(A::SprAvs)}; o.avs_sweep = true; o.sweep_depth = ctsweep::Depth::Step200;
-        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-        const auto v = sweep_requests(f, r, true);
-        CHECK_EQ(v.size() > 20, true);
-        CHECK_EQ(downward_moves(v), 0u);
-    }
     {   // SCP
         Fake f; f.caps = {}; const auto caps = scp_caps_of(5000, 12000, 300, 3000); f.serve_caps = &caps; f.scp_floor_mv = 5000;
         ct::Runner r(f);
@@ -10536,94 +9415,26 @@ static unsigned walk_rows(const Fake& f, ct::Options o, A a) {
     for (const auto& s : r.steps()) n += s.algorithm == a && s.detail == ct::kDetailStepWalk;
     return n;
 }
-static void test_step_walk_is_planned_only_in_deep() {
+static void test_no_pd_sweep_or_step_walk_at_any_level() {
     Fake f; f.caps = level_caps();   // two PPS APDOs (pos 5, 6) and one SPR AVS APDO (pos 7)
-    const auto med = ct::with_level({}, ct::Level::Medium), light = ct::with_level({}, ct::Level::Light), deep = ct::with_level({}, ct::Level::Deep);
-    for (const A a : {A::Pps, A::SprAvs}) {
-        CHECK_EQ(walk_rows(f, med, a), 0u);
-        CHECK_EQ(walk_rows(f, light, a), 0u);
+    // The PPS / AVS sweeps and the step walk are PD Spec's (user 2026-12-19): no level plans them, Deep neither.
+    for (const auto l : {ct::Level::Light, ct::Level::Medium, ct::Level::Deep}) {
+        const auto o = ct::with_level({}, l);
+        for (const A a : {A::Pps, A::SprAvs}) CHECK_EQ(walk_rows(f, o, a), 0u);
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        for (const auto& s : r.steps())
+            if (s.group == ct::Group::Pd) { CHECK_EQ(ct::is_sweep(s), false); CHECK_EQ(int(s.detail) == int(ct::kDetailStepWalk), false); }
     }
-    CHECK_EQ(walk_rows(f, deep, A::Pps), 2u);
-    CHECK_EQ(walk_rows(f, deep, A::SprAvs), 1u);
-    ct::Options only_pps = med; only_pps.pps_sweep = true;   // the Tests list line sets the two sweeps apart
-    CHECK_EQ(walk_rows(f, only_pps, A::Pps), 2u); CHECK_EQ(walk_rows(f, only_pps, A::SprAvs), 0u);
-    ct::Options only_avs = med; only_avs.avs_sweep = true;
-    CHECK_EQ(walk_rows(f, only_avs, A::Pps), 0u); CHECK_EQ(walk_rows(f, only_avs, A::SprAvs), 1u);
-    ct::Runner r(f);
-    CHECK_EQ(r.start(f.caps, deep, f.in, true), ct::Reason::None);
-    for (const auto& s : r.steps()) {
-        if (s.detail != ct::kDetailStepWalk) continue;
-        const unsigned q = s.algorithm == A::Pps ? 20u : 100u;
-        CHECK_EQ(s.mv % q, 0u);
-        CHECK_EQ(s.mv > 5000, true);
-    }
-}
-// The Deep transition check: every fixed PPS / AVS row of a Deep run asks for a capture as its hold begins and takes the findings at
-// its end; a finding is an amber caution on the row's Pass (Reason::ProgCheck, detail = the flag bits), never a fail.
-static void run_prog(Fake& f, ct::Runner& r, ct::Options o) {
-    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
-    f.tick(r, 900000);
-    CHECK_EQ(r.state(), ct::State::Done);
-}
-static void test_prog_check_flags_a_passing_programmable_row() {
-    Fake f; f.caps = level_caps(); f.prog_arm = true; f.prog_flags = 1;
-    ct::Runner r(f);
-    run_prog(f, r, ct::with_level({}, ct::Level::Deep));
-    unsigned flagged = 0, fixed_pps = 0;
-    for (const auto& s : r.steps()) {
-        const bool prog = (ct::kPpsAlgorithms & ct::bit(s.algorithm)) && s.group == ct::Group::Pd;
-        const bool plain = prog && s.detail != ct::kDetailSweep && s.verdict == ct::Verdict::Pass && s.reason != ct::Reason::StepResolution &&
-                           s.reason != ct::Reason::Folded;
-        if (s.reason == ct::Reason::ProgCheck) {
-            ++flagged;
-            CHECK_EQ(int(s.verdict), int(ct::Verdict::Pass));
-            CHECK_EQ(s.detail, 1);
-            CHECK_COND(prog);
-        }
-        fixed_pps += plain || s.reason == ct::Reason::ProgCheck;
-        if (s.group == ct::Group::Pd && !prog) CHECK_COND(s.reason != ct::Reason::ProgCheck);   // a fixed PD row is never judged
-        if (ct::is_sweep(s) || s.detail == ct::kDetailSweep) CHECK_COND(s.reason != ct::Reason::ProgCheck);
-    }
-    CHECK_COND(flagged >= 3);
-    CHECK_EQ(f.prog_begins, f.prog_takes);
-    CHECK_EQ(unsigned(f.prog_begins), flagged);
-    for (const auto& s : f.prog_rows) CHECK_COND(s.detail != ct::kDetailSweep && s.detail != ct::kDetailStepWalk);
-    (void)fixed_pps;
-}
-static void test_prog_check_clean_capture_changes_nothing() {
-    Fake f; f.caps = level_caps(); f.prog_arm = true; f.prog_flags = 0;
-    ct::Runner r(f);
-    run_prog(f, r, ct::with_level({}, ct::Level::Deep));
-    CHECK_EQ(count_reason_all(r, ct::Reason::ProgCheck), 0u);
-    CHECK_COND(f.prog_takes >= 3);
-    Fake g; g.caps = level_caps(); g.prog_arm = true; ct::Runner q(g);
-    run_prog(g, q, ct::with_level({}, ct::Level::Medium));   // the check is a Deep one
-    CHECK_EQ(g.prog_begins, 0);
-}
-static void test_prog_check_without_a_capture_asks_nothing_more() {
-    Fake f; f.caps = level_caps(); f.prog_arm = false; f.prog_flags = 1;
-    ct::Runner r(f);
-    run_prog(f, r, ct::with_level({}, ct::Level::Deep));
-    CHECK_COND(f.prog_begins >= 3);
-    CHECK_EQ(f.prog_takes, 0);
-    CHECK_EQ(count_reason_all(r, ct::Reason::ProgCheck), 0u);
-}
-static void test_prog_check_follows_the_sweep_switches() {
-    Fake f; f.caps = level_caps(); f.prog_arm = true;
-    ct::Runner r(f);
-    ct::Options o = ct::with_level({}, ct::Level::Medium); o.avs_sweep = true;   // the Tests list line: AVS only
-    run_prog(f, r, o);
-    CHECK_COND(f.prog_begins >= 1);
-    for (const auto& s : f.prog_rows) CHECK_COND(s.algorithm == A::SprAvs || s.algorithm == A::EprAvs);
 }
 static void test_level_maps_to_the_run_switches() {
     CHECK_EQ(int(ct::Options{}.level), int(ct::Level::Medium));
     CHECK_EQ(int(ct::Level::Medium), 0);   // 0 on every wire: data from before the level reads Medium
-    ct::Options any; any.pps_sweep = any.avs_sweep = true; any.svooc_cap = svooc_ceiling::Mode::On;
+    ct::Options any; any.scp_sweep = true; any.svooc_cap = svooc_ceiling::Mode::On;
     const auto l = ct::with_level(any, ct::Level::Light), m = ct::with_level(any, ct::Level::Medium), d = ct::with_level({}, ct::Level::Deep);
-    CHECK_EQ(l.pps_sweep || l.avs_sweep, false); CHECK_EQ(int(l.svooc_cap), int(svooc_ceiling::Mode::Off));
-    CHECK_EQ(m.pps_sweep || m.avs_sweep, false); CHECK_EQ(int(m.svooc_cap), int(svooc_ceiling::Mode::On));   // the OPPO test from Medium
-    CHECK_EQ(d.pps_sweep && d.avs_sweep, true); CHECK_EQ(int(d.svooc_cap), int(svooc_ceiling::Mode::On));
+    CHECK_EQ(l.scp_sweep, false); CHECK_EQ(int(l.svooc_cap), int(svooc_ceiling::Mode::Off));
+    CHECK_EQ(m.scp_sweep, false); CHECK_EQ(int(m.svooc_cap), int(svooc_ceiling::Mode::On));   // the OPPO test from Medium
+    CHECK_EQ(d.scp_sweep, true); CHECK_EQ(int(d.svooc_cap), int(svooc_ceiling::Mode::On));     // the SCP sweep: Deep only
     ct::Options a; a.svooc_cap = svooc_ceiling::Mode::UsbA;   // the retired usb-a mode survives Deep (wire value kept)
     CHECK_EQ(int(ct::with_level(a, ct::Level::Deep).svooc_cap), int(svooc_ceiling::Mode::UsbA));
     CHECK_EQ(int(l.level), int(ct::Level::Light)); CHECK_EQ(int(d.level), int(ct::Level::Deep));
@@ -11219,9 +10030,8 @@ int main() {
     test_qc3_sweep_starts_at_the_chargers_floor();
     test_qc3_sweep_that_stops_short_reports_its_peak();
     test_deep_sweeps_go_up_only();
-    test_a_200mv_sweep_measures_every_other_cell();
     test_deep_legacy_sweeps_add_one_row_each();
-    test_worst_deep_plan_drops_on_purpose();
+    test_worst_deep_plan_fits_the_table();
     test_ufcs_sweep_follows_the_highest_mode();
     test_pd_plan_order_matches_grid_display_pps_before_spr_avs();
     test_cable_gated_list_is_asked_at_every_pd_attach(); test_cable_gated_list_not_asked_without_a_read();
@@ -11332,32 +10142,21 @@ int main() {
     test_pps_accepted_then_dropped_at_no_load_is_needs_load(); test_pps_collapse_with_current_drawn_stays_lost();
     test_fixed_row_collapse_stays_lost(); test_pps_collapse_after_ps_rdy_stays_lost();
     test_low_edge_that_regulates_at_5v_is_a_floored_fail();
-    test_pps_step_walk_passes_on_20mv_steps(); test_pps_step_walk_cautions_when_steps_round_to_100mv(); test_pps_step_walk_cautions_when_steps_are_ignored();
-    test_a_step_walk_miss_never_stores_a_row_marker();
-    test_a_fold_the_sweep_finds_is_a_caution_on_the_apdos_rows(); test_a_fold_never_softens_a_capped_row(); test_an_avs_fold_marks_the_fixed_row_inside_the_band(); test_the_fh22_list_cautions_pdo6_and_pdo7(); test_pps_deep_sweep_records_every_point_and_the_fold_back(); test_pps_deep_sweep_stops_at_the_first_lost_source(); test_pps_deep_sweep_is_opt_in();
-    test_sweep_live_follows_the_row_in_flight(); test_sweep_live_is_idle_without_a_sweep_row();
-    test_sweep_depth_200_skips_cells_and_keeps_the_top(); test_sweep_depth_200_catches_the_fh22_fold_and_locates_it(); test_sweep_depth_phone_runs_the_windows_at_20mv(); test_sweep_point_time_is_short_when_vbus_is_steady();
-    test_sweep_close_keeps_refiner_fold_when_cell_grid_has_none(); test_an_overshoot_at_a_20mv_point_is_not_a_fold(); test_off_grid_20mv_points_contribute_to_summary();
+
+ test_pps_deep_sweep_is_opt_in();
+ test_sweep_live_is_idle_without_a_sweep_row();
+
     test_the_identity_probe_window_is_an_interlude(); test_the_svooc_ceiling_stage_is_an_interlude();
     test_claim_sweep_record_lends_the_point_buffer();
-    test_avs_deep_sweep_plans_and_runs_per_spr_avs_apdo(); test_avs_deep_sweep_epr_capped_at_the_monitor_ceiling();
-    test_pps_step_walk_passes_a_noisy_step_and_fails_a_short_sum();
-    test_pps_step_walk_waits_for_the_base_to_settle();
-    test_pps_step_walk_survives_an_overshoot_plateau_on_the_base();
-    test_pps_step_walk_overshoot_rebase_still_cautions_ignored_steps();
+
     test_walk_steady_window();
-    test_pps_step_walk_steady_wait_is_bounded_by_the_timeout();
-    test_walk_steady_mean(); test_pps_step_walk_records_the_mean_of_a_noisy_level(); test_a_capped_row_does_not_wait_the_full_timeout(); test_keep_alive_windows_do_not_restart_the_capped_plateau(); test_a_ledge_shorter_than_the_capped_plateau_still_passes_through_keep_alive(); test_a_long_unanswered_keep_alive_restarts_the_plateau(); test_pps_deep_sweep_records_the_mean_of_a_noisy_point();
-    test_pps_step_walk_passes_a_drifting_source(); test_pps_step_walk_passes_a_slow_but_correct_source();
+    test_walk_steady_mean(); test_a_capped_row_does_not_wait_the_full_timeout(); test_keep_alive_windows_do_not_restart_the_capped_plateau(); test_a_ledge_shorter_than_the_capped_plateau_still_passes_through_keep_alive(); test_a_long_unanswered_keep_alive_restarts_the_plateau();
+
     test_ps_rdy_late_is_noted_and_never_judged(); test_ps_rdy_inferred_is_noted_and_never_judged();
-    test_ps_rdy_out_of_band_is_noted_and_never_judged(); test_ps_rdy_timing_is_noted_per_walk_level();
-    test_pps_step_walk_cautions_a_flat_source_as_steps_ignored(); test_pps_step_walk_cautions_a_source_that_rounds_to_100mv_on_the_jump();
-    test_avs_step_walk_passes_on_100mv_steps(); test_avs_step_walk_cautions_a_coarse_or_ignored_step(); test_caution_text_names_the_step_that_was_measured();
+    test_ps_rdy_out_of_band_is_noted_and_never_judged();
+
+ test_caution_text_names_the_step_that_was_measured();
     test_an_inline_refusal_names_what_latched_it();
-    test_default_run_sweeps_each_pps_apdo_after_its_checks();
-    test_pps_sweep_splits_at_5v_by_unit();
-    test_default_sweep_on_a_low_latch_source();
-    test_self_powered_run_sweeps_from_5v();
     test_legacy_row_waits_through_a_source_restart(); test_legacy_restart_wait_is_bounded_and_a_load_still_refuses();
     test_legacy_units_chain_through_the_sources_reannounce_after_a_release(); test_scp_rows_are_not_pd_active_after_our_own_release();
     test_a_quiet_source_is_watched_once_per_attach(); test_pd_traffic_before_the_release_still_skips_the_unit(); test_endless_reannounce_after_a_release_is_bounded(); test_quiet_zero_reaches_the_charger_through_the_attach_announcement(); test_load_during_the_reannounce_wait_stops_the_run(); test_reannounce_then_output_restart_on_the_same_unit(); test_a_reannounce_as_long_as_the_attach_flood_is_waited_out();
@@ -11367,8 +10166,8 @@ int main() {
     test_scp_sweep_is_a_deep_check(); test_scp_sweep_follows_the_adapter_limits(); test_scp_sweep_range_follows_floor_cap_and_power(); test_scp_sweep_untaken_point_mid_range_is_no_floor(); test_scp_sweep_floor_above_the_5v_split();
     test_scp_sweep_over_an_output_floor_passes_with_untaken_points();
     test_scp_sweep_is_trimmed_by_a_ruled_out_raise(); test_scp_sweep_placeholder_never_sweeps_blind();
-    test_level_maps_to_the_run_switches(); test_level_plans_per_level(); test_step_walk_is_planned_only_in_deep(); test_prog_check_flags_a_passing_programmable_row(); test_prog_check_clean_capture_changes_nothing();
-    test_prog_check_without_a_capture_asks_nothing_more(); test_prog_check_follows_the_sweep_switches(); test_light_run_requests_nothing_but_5v(); test_light_lists_the_epr_levels_as_advertised();
+    test_level_maps_to_the_run_switches(); test_level_plans_per_level(); test_no_pd_sweep_or_step_walk_at_any_level();
+ test_light_run_requests_nothing_but_5v(); test_light_lists_the_epr_levels_as_advertised();
     test_light_pd_only_run_asks_nothing(); test_light_asks_epr_caps_only_when_pdo1_is_epr_capable();
     test_epr_spoof_identity_tests_epr_and_avs(); test_epr_capable_list_never_gives_epr_rows_not_offered(); test_epr_spoof_identity_at_light_makes_no_requests();
     test_a_resumed_light_run_stays_light();

@@ -2265,7 +2265,7 @@ static void test_ct_settings_sweep_step() {
     CHECK_EQ(ui.labels().b[int(Button::Minus)].dim, true);   // 200 mV is the coarsest
     static constexpr uint8_t kNext[4] = {0, 2, 3, 3};   // 100 mV, Phone, 20 mV, and it stops there
     static constexpr const char *kWord[4] = {"100mV", "Phone", "20mV", "20mV"};
-    static constexpr int kLines[4] = {2, 4, 3, 3};
+    static constexpr int kLines[4] = {2, 2, 3, 3};   // Phone: 2 lines since the PPS windows left with the PPS sweep (2026-12-19)
     for (int i = 0; i < 4; i++) {
         press(ui, Button::Plus, ButtonEvent::Short, kT0 + 40 + i * 10);
         CHECK_EQ(ui.charger_test_sweep_depth(), kNext[i]);

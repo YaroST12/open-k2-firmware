@@ -2016,9 +2016,9 @@ concept Backend = requires(B &b, uint8_t u8, uint16_t u16, bool on) {
     { b.charger_test_start(u8) } -> std::same_as<ChargerTestStartReply>;   // 0x0B req [4, flags]: the device's own START (confirmed)
     { b.charger_test_cancel() } -> std::same_as<uint8_t>;                  // 0x0B req [5]: the device's own stop; kCtStop*
     { b.charger_units(std::span<const uint8_t>{}) } -> std::same_as<Status>;   // unit order of the next run (empty = default)
-    { b.charger_sweep(true) } -> std::same_as<Status>;   // the PPS deep sweep of the next run (the level sets it; this overrides)
-    { b.charger_avs_sweep(true) } -> std::same_as<Status>;   // the AVS deep sweep of the next run (opt-in)
-    { b.charger_scp_sweep(true) } -> std::same_as<Status>;   // the SCP deep sweep of the next run (the level sets it; this overrides)
+    { b.charger_sweep(true) } -> std::same_as<Status>;       // retired PPS deep sweep: off = Ok, on = BadArg (PD Spec sweeps)
+    { b.charger_avs_sweep(true) } -> std::same_as<Status>;   // retired AVS deep sweep: off = Ok, on = BadArg
+    { b.charger_scp_sweep(true) } -> std::same_as<Status>;   // the SCP deep sweep of the next run (the level sets it; on below Deep = BadArg)
     { b.charger_sweep_depth(static_cast<const uint8_t *>(nullptr)) } -> std::same_as<ChargerSweepDepthReply>;   // the sweep step of the next run; null = read
     { b.charger_level(u8) } -> std::same_as<Status>;         // the level of the next run (charger_test::Level; sets the sweeps)
     { b.charger_cable(static_cast<const ctcable::Choice *>(nullptr)) } -> std::same_as<ChargerCableReply>;   // null = read only

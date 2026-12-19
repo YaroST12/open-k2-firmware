@@ -278,8 +278,8 @@ var K2Proto = (function () {
     if (modern) {
       runMask = v.getUint32(15, true);
       var draft = v.getUint32(19, true), stage = p[23] >> 2, f = p[25];
-      var ppsSweep = draft >= 0x80000000;   // draft bit 31: the PPS deep sweep is on (an Options flag, not a test)
-      var avsSweep = !!(draft & 0x40000000);   // draft bit 30: the AVS deep sweep is on
+      var ppsSweep = draft >= 0x80000000;   // draft bit 31: the PPS deep sweep is on (older firmware; 0 since 2026-12-19, PD Spec sweeps)
+      var avsSweep = !!(draft & 0x40000000);   // draft bit 30: the AVS deep sweep is on (older firmware; 0 since 2026-12-19)
       var level = (draft >>> 28) & 3;           // draft bits 28..29: the level of the next run (charger_test::Level)
       var scpSweep = !!(draft & 0x08000000);   // draft bit 27: the SCP deep sweep is on
       draft = draft & 0x07FFFFFF;

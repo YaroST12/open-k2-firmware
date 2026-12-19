@@ -39,19 +39,19 @@ constexpr const char *kLevelWords[ct::kLevelCount] = {K2_P("Light"), K2_P("Mediu
 constexpr const char *kOnOff[2] = {"Off", "On"};
 
 // What the shown value does, checked against the code: charger_test.hpp with_level (Light keeps VBUS at 5 V, Deep adds the
-// PPS / AVS deep sweeps over every APDO), sweep.hpp Depth and kWinMv, the legacy families the switch hides, fusb302 set_idle_wake.
+// QC3, UFCS and SCP sweeps; the PPS / AVS sweeps are PD Spec's since 2026-12-19), sweep.hpp depth_step (QC3 always steps 200 mV,
+// SCP 20 mV at 20mV, the rest 100 mV), the legacy families the switch hides, fusb302 set_idle_wake.
 struct Text { const char *l[kit::kHelpLines]; uint8_t n; };
 constexpr Text kLevelHelp[ct::kLevelCount] = {   // kLevelOrder
     {{K2_P("Reads what the charger"), K2_P("offers. VBUS stays at 5V.")}, 2},
     {{K2_P("Asks for each advertised"), K2_P("voltage once and checks it.")}, 2},
-    {{K2_P("Runs Medium, then sweeps"), K2_P("PPS/AVS over every APDO."), K2_P("Takes longest. Keep the port"), K2_P("free of any load.")}, 4},
+    {{K2_P("Runs Medium, then sweeps"), K2_P("QC3, UFCS and SCP levels."), K2_P("Takes longest. Keep the port"), K2_P("free of any load.")}, 4},
 };
 constexpr Text kDepthHelp[ctsweep::kDepthCount] = {   // kDepthOrder
     {{K2_P("Deep sweeps step 200mV."), K2_P("This is the fastest sweep.")}, 2},
-    {{K2_P("Deep sweeps step 100mV on"), K2_P("PPS and AVS.")}, 2},
-    {{K2_P("Steps 100mV, 20mV on PPS in"), K2_P("6.8-11V and 12.5-19V, where"), K2_P("phones fast-charge. One run"),
-      K2_P("per window, on the best APDO.")}, 4},
-    {{K2_P("Steps 20mV on PPS, 100mV on"), K2_P("AVS. It is the slowest and"), K2_P("finds small tracking breaks.")}, 3},
+    {{K2_P("Deep sweeps step 100mV on"), K2_P("UFCS and SCP.")}, 2},
+    {{K2_P("Steps 100mV here. Its 20mV"), K2_P("phone windows were PPS only.")}, 2},
+    {{K2_P("Steps 20mV on SCP, 100mV on"), K2_P("UFCS. It is the slowest and"), K2_P("finds small tracking breaks.")}, 3},
 };
 constexpr Text kUnitsHelp[2] = {
     {{K2_P("The test leaves out AFC,"), K2_P("FCP and SCP.")}, 2},
@@ -61,8 +61,6 @@ constexpr Text kWakeHelp[2] = {
     {{K2_P("Refresh or a test wakes a"), K2_P("sleeping charger.")}, 2},
     {{K2_P("At idle the top port holds"), K2_P("Rd on a line that reads a"), K2_P("sleeping charger, so it"), K2_P("wakes on its own.")}, 4},
 };
-static_assert(ctsweep::kWinMv[0][0] == 6800 && ctsweep::kWinMv[0][1] == 11000 && ctsweep::kWinMv[1][0] == 12500 &&
-              ctsweep::kWinMv[1][1] == 19000, "the Phone help names the phone windows");
 
 template <std::size_t N>
 constexpr bool all_fit(const Text (&t)[N]) {

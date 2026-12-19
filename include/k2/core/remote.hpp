@@ -56,9 +56,9 @@ public:
     remote::ChargerTestStartReply charger_test_start(uint8_t flags);   // 0x0B req [4, flags]: the device's own START (confirmed)
     uint8_t charger_test_cancel();                                     // 0x0B req [5]: the device's own stop; remote::kCtStop*
     remote::Status charger_units(std::span<const uint8_t> units);   // unit order of the next charger run (empty = default)
-    remote::Status charger_sweep(bool on);   // the PPS deep sweep of the next charger run (on by default; off = opt-out)
-    remote::Status charger_avs_sweep(bool on);   // the AVS deep sweep of the next charger run (opt-in)
-    remote::Status charger_scp_sweep(bool on);   // the SCP deep sweep of the next charger run (the level sets it)
+    remote::Status charger_sweep(bool on);   // retired (PD Spec runs the PPS sweep): off = Ok, on = BadArg
+    remote::Status charger_avs_sweep(bool on);   // retired (PD Spec sweeps): off = Ok, on = BadArg
+    remote::Status charger_scp_sweep(bool on);   // the SCP deep sweep of the next charger run (the level sets it; on below Deep = BadArg)
     remote::ChargerSweepDepthReply charger_sweep_depth(const uint8_t* set);   // sweep step of the next run (ctsweep::Depth; null = read)
     remote::Status charger_level(uint8_t level); // the level of the next charger run (charger_test::Level, below kLevelCount)
     remote::ChargerCableReply charger_cable(const ctcable::Choice* set);   // cable identity of the START dialog (null = read)
