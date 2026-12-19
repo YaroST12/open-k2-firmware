@@ -3534,6 +3534,42 @@ static void test_start_presents_rd() {
         CHECK_EQ(ui.charger_test_busy(), true);
     }
 }
+// Pattern usb-a-sink-probe-pulse (Xiaomi 120W A port, hardware 2026-12-17): with no sink the port switches VBUS on for ~140 ms
+// and off for ~190 ms. The START presents Rd and waits whatever phase its presses land on, and the confirm window holds
+// through the pulses (it used to close on every flip, so ct_start's second OK only opened it again).
+static int32_t pulse_mv(uint32_t t) { return g_stub.rd_run ? 5140 : (t % 330u) < 140u ? 5140 : 350; }
+static void pulse_to(uint32_t t) { g_stub.pm.vbus_mv = g_stub.pm_fast_mv = pulse_mv(t); g_stub.pm_fast_set = true; }
+static void pulse_ticks(Ui& ui, uint32_t from, uint32_t to) { for (uint32_t t = from; t < to; t += 20) { pulse_to(t); ui.tick(t); } }
+static void test_start_on_a_pulsing_port_presents_rd() {
+    for (uint32_t phase = 0; phase < 330; phase += 30) {   // every press timing against the pulse
+        fixture(); g_stub.vbus_on_rd = true; pulse_to(1000);
+        Ui ui; open(ui); review(ui);
+        pulse_ticks(ui, 1200, 4300);
+        if (phase == 0) {   // the Review footer: no "no source" flicker, the pulse named instead (4290 % 330 = 0: a low phase)
+            settle(ui, 4300);
+            CHECK_EQ(footer_shows("Port pulses. START wakes it"), true);
+        }
+        const uint32_t t1 = 4300 + phase;
+        pulse_ticks(ui, 4300, t1);
+        pulse_to(t1); start_press(ui, t1);
+        CHECK_EQ(ui.charger_test_stage(), 4);
+        pulse_ticks(ui, t1 + 20, t1 + 170);   // ct_start's presses come ~170 ms apart
+        pulse_to(t1 + 170); confirm_press_nowait(ui, t1 + 170);
+        // Waiting, or Running when the press caught a top: the wait ends on that very call (VBUS up and the caps in)
+        CHECK_EQ(ui.charger_test_stage() == kWaitStage || ui.charger_test_stage() == kRunningStage, true);
+        CHECK_EQ(g_stub.rd_run, true);
+        CHECK_EQ(g_stub.scans, 0);   // VBUS is not dead: no VCONN e-marker read on a low phase
+        finish_wait(ui, t1 + 170, pulse_to);
+        CHECK_EQ(ui.charger_test_busy(), true);
+    }
+    { // a confirm window that closes because the offer changed under it says so in the log (ct_start prints it)
+        fixture(); Ui ui; open(ui); review(ui); start_press(ui, 1300);
+        g_stub.log_text.clear();
+        ++g_stub.caps.pdos[0].raw;
+        ui.tick(1400);
+        CHECK_EQ(g_stub.log_text.find("[TEST] confirm refused: the reading changed") != std::string::npos, true);
+    }
+}
 static void two_pdos() {   // 5 V and 9 V fixed: the 9 V step is a request that leaves the default rail
     g_stub.caps.num_pdos = 2;
     g_stub.caps.pdos[1] = pd::decode_pdo((180u << 10) | 300);
@@ -6516,6 +6552,68 @@ static void test_refuse_stage_wording_and_skip_spoof_keeps_the_pick() {
     CHECK_EQ(ui2.charger_test_stage(), 4); nothing_armed();
     CHECK_EQ(ui2.charger_test_cable_info().choice == kBuiltin, true);
 }
+// A spoof chosen on a pulsing USB-A port (pattern usb-a-sink-probe-pulse; user 2026-12-18): START warns before anything is armed,
+// in the "Cable connected" style with its two choices, and logs the line ct_start prints for its exit 6. The lines read a direct
+// receptacle here, so the pulse alone makes the warning.
+static void test_spoof_on_a_pulsing_port_warns() {
+    const auto latched = [](Ui& ui) {
+        fixture(); g_stub.vbus_on_rd = true; set_cc(3300, 3300); pulse_to(1000);
+        open(ui); review(ui);
+        pulse_ticks(ui, 1200, 4300);
+        pulse_to(4300);
+        g_stub.log_text.clear();
+    };
+    { // the warning, then "Start, skip spoof": the run without the identity, the stored pick kept
+        Ui ui; latched(ui);
+        pick_builtin(ui, 4300);
+        CHECK_EQ(ui.charger_test_stage(), kRefuseStage); CHECK_EQ(ui.charger_test_cursor(), 1);   // on the advised choice
+        nothing_armed();
+        CHECK_EQ(g_stub.log_text.find("[TEST] spoof refused: VBUS pulses, a USB-A port") != std::string::npos, true);
+        CHECK_EQ(ui.charger_test_view().topology, uint8_t(raguard::Topology::CableSingleCc));
+        ui.tick(4500); settle(ui, 4500);
+        check_text_at(kMid, kit::kBodyY + (kit::kAlertH - kMid.height) / 2, "USB-A port", kBg, kCaution, 26);
+        check_text_at(kSmall, kRefuseY - 46, "USB-A has no e-marker.", kText, kBg, 6);
+        check_text_at(kSmall, kRefuseY - 26, "The spoof won't apply.", kText, kBg, 6);
+        CHECK_EQ(footer_says("Skip spoof on USB-A", kCaution), true);
+        check_row_text(0, "Start anyway", kCaution, kBg, -1, 150, kRefuseY, kit::text_x(false));
+        check_row_text(1, "Start, skip spoof", kText, kFocusFill, -1, 150, kRefuseY, kit::text_x(false));
+        dump_screen("pulse_spoof_refuse_rot0");   // K2_DUMP: the warning for the design review, all four rotations
+        for (uint8_t rot = 1; rot < 4; ++rot) {
+            char name[32]; std::snprintf(name, sizeof name, "pulse_spoof_refuse_rot%u", unsigned(rot));
+            ui.set_rotation(rot, 4500); settle(ui, 4500); dump_screen(name);
+        }
+        ui.set_rotation(0, 4500); settle(ui, 4500);
+        press(ui, Button::Ok, 4700);   // OK at once: "Start, skip spoof"
+        CHECK_EQ(ui.charger_test_stage() == kWaitStage || ui.charger_test_stage() == kRunningStage, true);
+        CHECK_EQ(g_stub.spoof_arms, 0); CHECK_EQ(g_stub.ra_ons, 0); CHECK_EQ(g_stub.rd_run, true);
+        CHECK_EQ(ui.charger_test_cable_info().run == kOff, true);
+        CHECK_EQ(ui.charger_test_cable_info().choice == kBuiltin, true);
+    }
+    { // "Start anyway": the identity runs, the card records a cable reading overruled (the one-wire fallback stays the backstop)
+        Ui ui; latched(ui);
+        pick_builtin(ui, 4300);
+        CHECK_EQ(ui.charger_test_stage(), kRefuseStage);
+        press(ui, Button::Minus, 4450);   // up to "Start anyway"
+        CHECK_EQ(ui.charger_test_cursor(), 0);
+        press(ui, Button::Ok, 4500);
+        CHECK_EQ(g_stub.spoof_arms, 1);
+        CHECK_EQ(ui.charger_test_view().run_guard, uint8_t((1 + uint8_t(raguard::Topology::CableSingleCc)) | 0x80));
+    }
+    { // BACK leaves the warning: Review, nothing armed; the next START with OFF runs with no warning
+        Ui ui; latched(ui);
+        pick_builtin(ui, 4300);
+        CHECK_EQ(ui.charger_test_stage(), kRefuseStage);
+        press(ui, Button::Back, 4500);
+        CHECK_EQ(ui.charger_test_stage(), 4); nothing_armed();
+    }
+    { // the same direct lines with steady VBUS: no warning, the identity is armed
+        fixture(); g_stub.vbus_on_rd = true; set_cc(3300, 3300); g_stub.pm.vbus_mv = 0;
+        Ui ui; open(ui); review(ui);
+        pick_builtin(ui);
+        CHECK_EQ(ui.charger_test_stage() != kRefuseStage, true);
+        CHECK_EQ(g_stub.spoof_arms, 1);
+    }
+}
 // The guard belongs to the second OK: the first one opens the confirmation and refuses nothing a cable could cause; the refusal
 // (still before anything is armed) comes with the second, and "Start, skip spoof" then goes on to the Rd and the wait.
 static void test_ra_guard_speaks_on_the_second_ok() {
@@ -9129,6 +9227,8 @@ int main() {
     test_run_events_follow_the_run();
     test_start_wait_is_not_blocking();
     test_start_presents_rd();
+    test_start_on_a_pulsing_port_presents_rd();
+    test_spoof_on_a_pulsing_port_warns();
     test_selection_and_focus_rendering();
     test_long_ok_toggles_a_group();
     test_long_identity_rendering();

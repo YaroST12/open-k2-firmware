@@ -185,6 +185,11 @@ void format_lines(bool data_lines, int32_t a_mv, int32_t b_mv, LinesText &out);
 
 // ---- cell state --------------------------------------------------------------------------------
 enum class Mode : uint8_t { NoMeter, Idle, Live, Stale };
+// The page's mode from the meter. A pulse train (pattern usb-a-sink-probe-pulse, pd::VbusPulse) is Idle whatever phase the reading
+// caught: one steady screen instead of a Live / Stale flip, and a full repaint, at every pulse.
+constexpr Mode mode_of(bool pm_online, std::int32_t vbus_mv, bool stale, bool vbus_pulsing) {
+    return !pm_online ? Mode::NoMeter : vbus_pulsing ? Mode::Idle : vbus_mv >= 1000 ? Mode::Live : stale ? Mode::Stale : Mode::Idle;
+}
 
 // The info block's first row while a session is live or stale: the Black Box diagnosis word (pd::diag::screen::word, at
 // most 16 characters) under the "Diag" tag, distinct from row 2's protocol tag. The tone is the worst finding's: red for
@@ -227,10 +232,11 @@ constexpr bool meter_starting(bool pm_online, uint32_t uptime_ms) { return !pm_o
 // A held Rd pin (pd-reread --pin, a boot pin) gets the badge too ("Rd pin CC2"): a pin still set must be
 // visible on the Home status line; only the OVER alarm keeps precedence over it.
 enum class Pill : uint8_t { None, Last, NoVbus, Over, Pin };
-constexpr Pill pill_of(Mode m, Alarm a, std::uint8_t pin = 0) {
+// A pulsing port has VBUS at every top: no "NO VBUS" pill (the info rows name the pulses).
+constexpr Pill pill_of(Mode m, Alarm a, std::uint8_t pin = 0, bool vbus_pulsing = false) {
     if (m == Mode::Live && a == Alarm::Over) return Pill::Over;
     if (pin == 1 || pin == 2) return Pill::Pin;
-    return m == Mode::Stale ? Pill::Last : m == Mode::Idle ? Pill::NoVbus : Pill::None;
+    return m == Mode::Stale ? Pill::Last : m == Mode::Idle && !vbus_pulsing ? Pill::NoVbus : Pill::None;
 }
 // "max 20V" for the VBUS cell and "max 5A" for the IBUS cell, from the contract or protocol maximum,
 // never from the live reading. Returns false (and leaves `out` empty) when the source's maximum is

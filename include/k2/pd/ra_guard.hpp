@@ -56,6 +56,11 @@ constexpr Topology classify(const Reading& r) {
     return rp == 2 ? Topology::DirectReceptacle : rp == 1 ? Topology::CableSingleCc : Topology::NoSource;
 }
 
+// The topology a START judges. A port that pulses VBUS with no sink (pd::VbusPulse, pattern usb-a-sink-probe-pulse) is a USB-A
+// port, so an A-to-C cable sits between it and the K2 whatever one sample of the lines read: no e-marker the spoof could stand in
+// for, and the one-wire fallback would drop the identity ~0.5 s into the run anyway.
+constexpr Topology start_topology(Topology read, bool vbus_pulsing) { return vbus_pulsing ? Topology::CableSingleCc : read; }
+
 // Only a receptacle charger (or a topology we cannot judge) may run the spoof.
 constexpr bool spoof_allowed(Topology t) { return t == Topology::DirectReceptacle || t == Topology::Unknown; }
 
@@ -219,6 +224,11 @@ inline constexpr std::array<const char*, 4> kRefusalLines = {
 // The same message for the remote START (ct_start.py prints it as an error).
 inline constexpr const char* kRefusalText =
     "spoof needs the charger plugged into the K2 directly (top port); through a cable the cable itself answers";
+// The Refuse stage's USB-A variant (start_topology on a pulse train): its message for the remote START (k2_remote.py, the web
+// start flow). The view's footer on that stage is kPulseFooter (ui_charger_test.cpp prints it packed), which tells the two apart.
+inline constexpr const char* kPulseRefusalText =
+    "the charger is a USB-A port (VBUS pulses with no sink); its A-to-C cable has no e-marker, so the spoof won't apply";
+inline constexpr const char* kPulseFooter = "Skip spoof on USB-A";
 // k2-plain-end
 
 }  // namespace k2::raguard

@@ -13,6 +13,12 @@ static Topology seen(int cc1, int cc2, int vbus = 0, bool passive = true) {
 }
 
 int main() {
+    // A pulsing port (usb-a-sink-probe-pulse) is a USB-A port behind an A-to-C cable, whatever one sample of the lines read.
+    CHECK(start_topology(Topology::DirectReceptacle, true) == Topology::CableSingleCc);
+    CHECK(start_topology(Topology::Unknown, true) == Topology::CableSingleCc);
+    CHECK(!spoof_allowed(start_topology(Topology::Unknown, true)));
+    CHECK(start_topology(Topology::DirectReceptacle, false) == Topology::DirectReceptacle);
+    CHECK(start_topology(Topology::Unknown, false) == Topology::Unknown);
     // The measured levels (hardware 2026-11-06): a receptacle charger shows Rp on BOTH lines.
     CHECK(seen(3300, 3300) == Topology::DirectReceptacle);   // saturated at the 3.3 V rail (Baseus, CUKTECH, OnePlus)
     CHECK(seen(3200, 3250) == Topology::DirectReceptacle);

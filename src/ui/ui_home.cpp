@@ -65,6 +65,10 @@ static_assert(hm::kInfoValX + 15 * static_cast<int>(kSmallAdvPx) <= kLinkX - 2, 
 static_assert(hm::kInfoValX + hm::kProtoChars * static_cast<int>(kSmallAdvPx) <= kElX, "the protocol value overlaps the elapsed time");
 static_assert(kElX + kElChars * static_cast<int>(kSmallAdvPx) + 2 <= kLinkX && kLinkX + hm::kLinkBox <= hm::kW - 2, "the PC-link icon overlaps the elapsed time or runs off the card");
 static_assert(hm::kInfoTagX + hm::kDiagTag.size() * kSmallAdvPx <= static_cast<unsigned>(hm::kInfoValX), "the Diag tag runs into its value");
+// A pulsing port (pattern usb-a-sink-probe-pulse), read top down: "Port pulses" in the idle wait's place, "No sink" under the Diag tag.
+constexpr const char *kPulseDiag = K2_P("No sink"), *kPulseState = K2_P("Port pulses");
+static_assert(fits_px_p(kSmallAdvPx, kPulseDiag, kDiagChars * static_cast<int>(kSmallAdvPx)), "the pulse diagnosis runs into the elapsed time");
+static_assert(fits_px_p(kSmallAdvPx, kPulseState, 15 * static_cast<int>(kSmallAdvPx)), "the pulse state overlaps the PC-link icon");
 
 // Repaint zones of the info cell (logical, inclusive). A zone is wider and lower than its fields on purpose: a glyph
 // keeps its native pixel size while the landscape mapping squeezes the rows, so an old text can reach a few pixels
@@ -137,6 +141,7 @@ struct HomePage::Frame {
     uint32_t max[3] = {};       // per hm::Qty: the contract maximum in milli-units (0 = unknown: no bar, no alarm)
     hm::Alarm alarm[3] = {};    // per hm::Qty (V never alarms)
     uint8_t pin = 0;            // fusb302::pin_rd(): a held Rd pin shows as the "Rd pin CCx" badge
+    bool pulsing = false;       // VBUS pulses with no sink (pd::VbusPulse): Idle, the lines n/a, the info rows say so
     uint32_t now = 0;
     char text[3][8] = {};       // per hm::Qty: five characters
 };
@@ -262,10 +267,11 @@ void HomePage::sample_values(Frame &f, uint32_t now_ms) {
         const uint32_t drop_mv = hm::drop_mv(live, x.sag_level_mv() ? x.sag_level_mv() : ctx_.sag_level_mv, v_mv_, a_ma_);
         card_.drop = {live ? hm::DropState::Value : hm::DropState::None, drop_mv};
         const std::optional<adc::Reading> &an = ctx_.analog;
-        card_.lines[0] = an ? an->cc1_mv : -1;
-        card_.lines[1] = an ? an->cc2_mv : -1;
-        card_.lines[2] = an ? an->dp_mv : -1;
-        card_.lines[3] = an ? an->dm_mv : -1;
+        const bool lines = an && !f.pulsing;   // a pulse train swings CC with VBUS (the A-to-C cable's Rp): no steady reading
+        card_.lines[0] = lines ? an->cc1_mv : -1;
+        card_.lines[1] = lines ? an->cc2_mv : -1;
+        card_.lines[2] = lines ? an->dp_mv : -1;
+        card_.lines[3] = lines ? an->dm_mv : -1;
     }
 }
 
@@ -385,7 +391,7 @@ uint32_t HomePage::qty_head(int si, hm::Qty q, const Frame &f, QtyHead &h, hm::I
     }
     hm::Pill pill = hm::Pill::None;
     if (hero) {
-        pill = near_ ? hm::Pill::None : hm::pill_of(m, hm::Alarm::None, f.pin);
+        pill = near_ ? hm::Pill::None : hm::pill_of(m, hm::Alarm::None, f.pin, f.pulsing);
         switch (pill) {
         case hm::Pill::Last:   ptxt.put(K2_P("LAST ")).put_age(ctx_.live.age_s(f.now)); break;
         case hm::Pill::NoVbus: ptxt.put(K2_P("NO VBUS")); break;
@@ -992,7 +998,7 @@ void HomePage::paint_info(const Frame &f) {
     hm::LinesText lt;
     hm::DiagText dt;
     std::string_view row1_tag = hm::kDiagTag, row1_val;
-    const uint16_t row1_tag_col = (m == hm::Mode::Idle || m == hm::Mode::NoMeter) ? kFaint : kDim;
+    const uint16_t row1_tag_col = ((m == hm::Mode::Idle && !f.pulsing) || m == hm::Mode::NoMeter) ? kFaint : kDim;
     uint16_t row1_val_col = kDim;
     const int32_t dp = ctx_.analog ? ctx_.analog->dp_mv : -1, dm = ctx_.analog ? ctx_.analog->dm_mv : -1;
     const pd::diag::Report &rep = pd::diag::live::report();
@@ -1007,6 +1013,12 @@ void HomePage::paint_info(const Frame &f) {
         row1_val = lt.value.view();
         row1_val_col = stale ? kStale : kDim;
     }
+    if (f.pulsing) {   // one steady diagnosis instead of the CC1/2 pair, which swings with every pulse
+        row1_tag = hm::kDiagTag;
+        dt.value.clear();
+        row1_val = dt.value.put(kPulseDiag).view();
+        row1_val_col = kText;
+    }
     char el[8];
     const size_t eln = live ? static_cast<size_t>(hm::fmt_elapsed(el, ctx_.meter.elapsed_s(f.now)))
                      : stale ? static_cast<size_t>(hm::fmt_elapsed(el, ctx_.last.elapsed_s)) : 0;
@@ -1020,7 +1032,8 @@ void HomePage::paint_info(const Frame &f) {
     if (m == hm::Mode::NoMeter) {
         pt.value.put(starting ? K2_P("Powah metah startin") : K2_P("No power meter"));   // the first is on purpose
     } else if (m == hm::Mode::Idle) {
-        hm::format_idle_wait(ctx_.ui->link().wait_kind(), pt);
+        if (f.pulsing) pt.value.put(kPulseState);
+        else hm::format_idle_wait(ctx_.ui->link().wait_kind(), pt);
     } else {
         hm::format_proto(f.proto, pt);
         // Replace verbose "20V 5A" contract text with compact protocol mode + CC / limit diag (contract now lives in PD CHG/SNK box).
@@ -1054,7 +1067,7 @@ void HomePage::paint_info(const Frame &f) {
                   : stale ? kStale
                   : (live && f.proto.kind != hm::ProtoKind::None && f.proto.kind != hm::ProtoKind::Detecting
                      && f.proto.kind != hm::ProtoKind::Unknown) ? kText : kDim;
-    const raguard::CrossKind cross = (m == hm::Mode::Idle || m == hm::Mode::Stale) ? ctx_.ui->link().cc_cross() : raguard::CrossKind::None;
+    const raguard::CrossKind cross = !f.pulsing && (m == hm::Mode::Idle || m == hm::Mode::Stale) ? ctx_.ui->link().cc_cross() : raguard::CrossKind::None;
     uint16_t diag_fill = kBg;
     if (cross != raguard::CrossKind::None) {
         row1_tag = {};
@@ -1146,9 +1159,8 @@ void HomePage::paint_statics() {
 void HomePage::update(uint32_t now_ms) {
     Frame f;
     f.now = now_ms;
-    f.mode = !ctx_.pm_online ? hm::Mode::NoMeter
-           : ctx_.pm.vbus_mv >= 1000 ? hm::Mode::Live
-           : ctx_.stale() ? hm::Mode::Stale : hm::Mode::Idle;
+    f.pulsing = ctx_.vbus_pulse.active();
+    f.mode = hm::mode_of(ctx_.pm_online, ctx_.pm.vbus_mv, ctx_.stale(), f.pulsing);
     if (static_cast<uint8_t>(f.mode) != mode_) {
         const bool keep_sweep = mode_ == static_cast<uint8_t>(hm::Mode::Live) && f.mode == hm::Mode::Stale;
         mode_ = static_cast<uint8_t>(f.mode);

@@ -1070,6 +1070,12 @@
   "1073": "[TEST] WARNING: one-wire cable on CC%u, self-powered: the identity stays, the source cannot read it\n",
   "1074": "[TEST] SPOOF off: one-wire cable on CC%u, Ra + identity off for the run, plain Rd on the live wire\n",
   "1075": "[FC] SCP floor %d mV: VBUS held above the %d mV set\n",
-  "1076": "[QC3+] steps %d mV, not 20 mV\n"
+  "1076": "[QC3+] steps %d mV, not 20 mV\n",
+  "1077": "[TEST] START: VBUS pulses with no sink (%u ms period): Rd on, no e-marker scan\n",
+  "1078": "[TEST] confirm refused: the reading changed (slot %u, VBUS %d mV)\n",
+  "1079": "[PWR] VBUS pulses with no sink: %u ms period, peak %d mV\n",
+  "1080": "[PWR] VBUS pulses over: steady at %d mV\n",
+  "1081": "[TEST] spoof refused: VBUS pulses, a USB-A port (%u ms period)\n",
+  "1082": "[PWR] VBUS pulses over: a sink (%d mA, inline %d)\n"
  }
 }

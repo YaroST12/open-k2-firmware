@@ -476,7 +476,7 @@ sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t 
         wait_no_pd_ = !fusb302::caps().valid && l.pd_verdict() == pd::PdVerdict::None && l.pd_none_why() == pd::PdNoneWhy::SourceNeverOffered;
     }
     const bool free = !running() && ctx_.pm_online && !ctx_.inline_mode && !self_supplied() && !foreign_busy();
-    const bool cold = free && !fusb302::caps().valid && !fusb302::rd_for_run_on() && pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv);
+    const bool cold = free && !fusb302::caps().valid && !fusb302::rd_for_run_on() && pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv, ctx_.vbus_pulse.active());
     // A chained START right after the charger test let go of the line (Rd off at Done): VBUS still decays from 5 V and a last legacy unit
     // left no caps (hardware 2026-12-09, Baseus 140W after QC3+: refused NoCaps at once). Not a live PD line: the line settles over the
     // Rd-off gap, then the wait below presents the Rd as for a cold charger (no cable shown: no Ra, no spoof, no re-attach).
@@ -511,7 +511,7 @@ sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t 
         ctx_.toast.show(FooterTone::Info, kReattachToast, now_ms);
     } else {
         // Nothing supplies VBUS yet, so nobody has asked the cable: read its e-marker before the Rd goes on (not while an Rp is on the wire).
-        if (pd::start_scan_wanted(ctx_.vbus_fast_mv, fusb302::rp_on_line())) fusb302::read_emarker(false, pd::EmarkerMode::Vconn);
+        if (pd::start_scan_wanted(ctx_.vbus_fast_mv, fusb302::rp_on_line(), ctx_.vbus_pulse.active())) fusb302::read_emarker(false, pd::EmarkerMode::Vconn);
         present_cable(true);   // the spoof and the Ra mode go on before the Rd: the source's first look at the cable is the presented one
     }
     const bool warm = !cold;   // the Ra mode just detached a live source
@@ -654,7 +654,7 @@ void PdSpecSession::settle_read() {
     wake_ = Wake::None;
     if (fusb302::physical_cable().observed) { cable_real(cable_id_); return; }   // the driver kept the run's reading across its re-attach
     const bool rp = fusb302::rp_on_line();
-    if (!pd::start_scan_wanted(ctx_.vbus_fast_mv, rp)) {
+    if (!pd::start_scan_wanted(ctx_.vbus_fast_mv, rp, ctx_.vbus_pulse.active())) {
         K2LOG("[PDSPEC] settle: no e-marker scan (VBUS %d mV, Rp %d)\n", int(ctx_.vbus_fast_mv), int(rp));
         return;
     }

@@ -323,7 +323,7 @@ Steps of the wizard:
    - The level of each new run starts at Settings > Test level.
    - The first OK on START arms it: an orange CONFIRM cell with a bar that drains over 5 s, and the toast "Press again to start".
    - The second OK starts the test. BACK, a changed setting, or 5 s with no OK closes the window.
-- If a real cable is between the charger and the K2 (an Ra guard check), the screen says "Cable connected: the spoof won't reach the charger." It offers **Start anyway** or **Start, skip spoof**. Skip spoof runs without the identity, and the remembered pick stays. BACK also returns to Review.
+- If a real cable is between the charger and the K2 (an Ra guard check), the screen says "Cable connected: the spoof won't reach the charger." It offers **Start anyway** or **Start, skip spoof**. Skip spoof runs without the identity, and the remembered pick stays. BACK also returns to Review. On a USB-A port that pulses VBUS with no sink, the same screen reads "USB-A port": its A-to-C cable has no e-marker, so the spoof won't apply. Home shows "Port pulses" and "No sink" while the pulses last.
 
 4. **Waiting for charger**: a bar counts down while the K2 waits for a source. OK or BACK cancels. On a direct plug with no VBUS the K2 tries one CC line at a time (never both): the hint reads "CC1 picked. Waking charger", then "Now on CC2. Waking charger" after a move, and the checklist row says which line holds the Rd. If nothing wakes, it reads "No VBUS. Hold + few secs": hold PLUS for a few seconds, which wakes some chargers.
 
