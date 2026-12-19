@@ -1965,7 +1965,7 @@ void test_start_reads_the_vid_first() {
 }
 
 // 2026-12-12 at session level: the charger test's card (list A, tagged with the charger's id), then PD Spec on list B of the same lane:
-// one warning, the run saved to that card with its run file, and the next START (and a chained one) goes on without a warning.
+// one warning, the run saved to that card with its run file, and the next START goes on without a warning.
 void test_another_list_joins_the_charger_tests_card() {
     const std::uint8_t pps = 1u << int(sc::Family::Pps);
     std::array<std::uint16_t, 8> nums{};
@@ -1995,11 +1995,6 @@ void test_another_list_joins_the_charger_tests_card() {
     CHECK_EQ(int(s.start_waiting(kTrans, g_now)), int(sc::StartResult::Ok));   // PD Spec ran on this list: no warning
     CHECK_EQ(s.list_held(), false);
     CHECK_EQ(s.running(), true);
-    s.cancel(); finish(ui);
-    CHECK_EQ(int(s.start_chained(g_now, sc::kPickOff, c.card_no)), int(sc::StartResult::Ok));
-    run(ui, 400);
-    CHECK_EQ(int(s.chain_out()) != int(PdSpecSession::kChainCancelled), true);
-    CHECK_EQ(s.list_held(), false);
     s.cancel(); finish(ui);
 }
 

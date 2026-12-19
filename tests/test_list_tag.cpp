@@ -412,7 +412,7 @@ static void test_listed_epr_list() {
 }
 
 // pattern extra-apdo-on-get-source-cap (OnePlus 120W, 2026-12-15/16): the attach list is 6 PDOs, a Get_Source_Cap on a held contract lists PPS
-// 5-5.9V 3A more (5.1 A under a cable identity). The Then PD Spec chain must not take that for another charger; any other change is one.
+// 5-5.9V 3A more (5.1 A under a cable identity). The (retired) Then PD Spec chain took it for the same charger; any other change is one.
 static void test_adds_apdos_only() {
     const auto card = list({fixed(5000, 3000), fixed(9000, 3000), fixed(12000, 3000), fixed(15000, 3000), fixed(20000, 3000), pps(5000, 21000, 3000)});
     const auto asked = list({fixed(5000, 3000), fixed(9000, 3000), fixed(12000, 3000), fixed(15000, 3000), fixed(20000, 3000), pps(5000, 21000, 3000),

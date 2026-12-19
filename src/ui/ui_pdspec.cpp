@@ -497,7 +497,7 @@ void PdSpecSession::on_finish(sc::Stop why) {
 // ---- start, cancel, tick ---------------------------------------------------------------------------------------------------------------
 
 sc::StartResult PdSpecSession::start(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
-    if (!running()) { chained_ = false; chain_pick_ = 0; chain_card_ = 0; judged_.reset(); n_rows_ = 0; seg_next_ = false; unl_reset(); unl_on_ = (opts & sc::kOptUnlocks) != 0; }
+    if (!running()) { judged_.reset(); n_rows_ = 0; seg_next_ = false; unl_reset(); unl_on_ = (opts & sc::kOptUnlocks) != 0; }
     return run_now(families, now_ms, opts);
 }
 sc::StartResult PdSpecSession::run_now(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
@@ -515,7 +515,7 @@ sc::StartResult PdSpecSession::run_now(std::uint16_t families, std::uint32_t now
 // (it would go dark), and a Ra mode that refuses leaves the cable unknown: both are start() as before.
 sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
     if (!warn_hold_ && !waiting_ && !vid_hold_ && !running() && !unl_next_) {
-        chained_ = false; chain_pick_ = 0; chain_card_ = 0; judged_.reset(); n_rows_ = 0; seg_next_ = false;
+        judged_.reset(); n_rows_ = 0; seg_next_ = false;
         unl_reset();
         unl_on_ = (opts & sc::kOptUnlocks) != 0;
     }
@@ -538,14 +538,7 @@ sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t 
     }
     const bool free = !running() && ctx_.pm_online && !ctx_.inline_mode && !self_supplied() && !foreign_busy();
     const bool cold = free && !fusb302::caps().valid && !fusb302::rd_for_run_on() && pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv, ctx_.vbus_pulse.active());
-    // A chained START right after the charger test let go of the line (Rd off at Done): VBUS still decays from 5 V and a last legacy unit
-    // left no caps (hardware 2026-12-09, Baseus 140W after QC3+: refused NoCaps at once). Not a live PD line: the line settles over the
-    // Rd-off gap, then the wait below presents the Rd as for a cold charger (no cable shown: no Ra, no spoof, no re-attach).
-    const bool plain = this->pick() == sc::kPickOff || this->pick() == sc::kPick3A;   // a spoof pick keeps the warm re-attach below
-    const bool settle = chained_ && plain && free && !cold && !fusb302::caps().valid && !fusb302::rd_for_run_on();
-    if (settle) {
-        present_cable(true);   // Off / 3A: the real cable's id, nothing armed
-    } else if (!cold) {
+    if (!cold) {
         const std::uint8_t pick = this->pick();
         if (!free || pick == sc::kPickOff || pick == sc::kPick3A) {
             const auto& p = fusb302::physical_cable();   // the class the run's card will carry (cable_real's)
@@ -578,8 +571,7 @@ sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t 
     const bool warm = !cold;   // the Ra mode just detached a live source
     if (warm) {
         fusb302::rd_for_run_pause();   // the Rd is off for real (the Ra mode and the run ownership stay), the gap below is its length
-        if (settle) K2LOG("[PDSPEC] chained start: line settles, Rd off %u ms (VBUS %d mV)\n", unsigned(pd::kRdOffGapMs), int(ctx_.vbus_fast_mv));
-        else K2LOG("[PDSPEC] warm start: Ra + spoof armed, Rd off %u ms (VBUS %d mV)\n", unsigned(pd::kRdOffGapMs), int(ctx_.vbus_fast_mv));
+        K2LOG("[PDSPEC] warm start: Ra + spoof armed, Rd off %u ms (VBUS %d mV)\n", unsigned(pd::kRdOffGapMs), int(ctx_.vbus_fast_mv));
     } else if (!fusb302::rd_for_run(true)) {
         drop_cable(); last_start_ = static_cast<std::uint8_t>(sc::StartResult::Inline); return sc::StartResult::Inline;
     }
@@ -589,7 +581,7 @@ sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t 
     if (warm) wait_.begin_gapped(now_ms, gap_); else wait_.begin(now_ms);   // (the first attach scan is due at once)
     wait_t0_ = now_ms;
     wait_woken_ = wait_hr_ = false;
-    wake_ = settle ? Wake::Settle : warm ? Wake::Warm : Wake::None;   // the settle presents no cable: no cable check after the gap
+    wake_ = warm ? Wake::Warm : Wake::None;
     wait_warm_ = warm;   // a source the K2 took off its Rd stays dark for some (power banks) until woken: the wake below
     wait_total_ = warm ? pd::kRdOffGapMs : pd::start_vbus_wait_ms(fusb302::caps().active_cc != 0);
     wait_families_ = families;
@@ -628,14 +620,7 @@ std::uint32_t PdSpecSession::saved_run_fp(std::uint16_t no) {
 }
 
 bool PdSpecSession::list_hold(std::uint8_t cls, std::uint16_t families, std::uint8_t opts, bool after_wait) {
-    bool apdos_only = false;
-    if (!live_list_changed(cls, warn_, &apdos_only)) return false;
-    // The chain starts on the list the charger test's run left asked on a held contract; a charger that lists more APDOs when asked than
-    // at its attach (pattern extra-apdo-on-get-source-cap, OnePlus 120W 2026-12-16) is still the card's charger: the run goes on.
-    if (chained_ && apdos_only) {
-        K2LOG("[CT] then PD Spec: the list adds APDOs only (%uW now, %uW on the card), run goes on\n", unsigned(warn_.now_w), unsigned(warn_.last_w));
-        return false;
-    }
+    if (!live_list_changed(cls, warn_)) return false;
     {   // The charger's card keeps the charger test's list; its kept PD Spec run on this list is no change for this tool.
         const report_card::Identity id = live_card_identity();
         std::uint16_t no = 0;
@@ -643,15 +628,6 @@ bool PdSpecSession::list_hold(std::uint8_t cls, std::uint16_t families, std::uin
         if (fp != 0 && (fp == id.fp || fp == id.fp_alt)) return false;
     }
     K2LOG("[PDSPEC] list changed since the card's last run: %uW now, %uW before\n", unsigned(warn_.now_w), unsigned(warn_.last_w));
-    if (chained_) {   // nobody may be at the K2 to answer the warning: the chain ends here (the charger test's Results say so)
-        K2LOG("[CT] then PD Spec cancelled: list changed\n");
-        chained_ = false;
-        chain_out_ = kChainCancelled;
-        last_start_ = 0;
-        if (after_wait) wait_release();
-        else drop_cable();
-        return true;
-    }
     wait_families_ = families;
     wait_opts_ = opts;
     warn_hold_ = true;
@@ -709,21 +685,6 @@ void PdSpecSession::dark_gap_poll(std::uint32_t now) {
     fusb302::unit_attach(false);
 }
 
-// The settle gap is over. The driver keeps the charger test's reading across the K2's own re-attaches (pd::EmarkKeep); when nothing carried
-// over (past the bound, a detach the K2 did not make), the cable is read again on the dark line before the Rd, as a cold START does
-// (hardware 2026-12-09: unread, the run judged a 5 A / 50 V cable as 3 A / 20 V). A line still up or with an Rp is not scanned.
-void PdSpecSession::settle_read() {
-    wake_ = Wake::None;
-    if (fusb302::physical_cable().observed) { cable_real(cable_id_); return; }   // the driver kept the run's reading across its re-attach
-    const bool rp = fusb302::rp_on_line();
-    if (!pd::start_scan_wanted(ctx_.vbus_fast_mv, rp, ctx_.vbus_pulse.active())) {
-        K2LOG("[PDSPEC] settle: no e-marker scan (VBUS %d mV, Rp %d)\n", int(ctx_.vbus_fast_mv), int(rp));
-        return;
-    }
-    const bool found = fusb302::read_emarker(false, pd::EmarkerMode::Vconn);
-    cable_real(cable_id_);   // Off / 3A keep their id; the limits are the cable's as read now
-    K2LOG("[PDSPEC] settle: e-marker %s, cable %u mA %u V\n", found ? K2_P("found") : K2_P("no answer"), unsigned(cable_ma50_) * 50u, unsigned(cable_v_));
-}
 // The Ra detach left the source dark and the CC cycle did not wake it (a power bank, hardware 2026-11-29): wake it as `pd attach` does, no Ra,
 // the Rd as a plain sink after a clean gap (the Ra stays off, the armed spoof stays armed). One plain wake per START.
 void PdSpecSession::wake_plain(std::uint32_t now) {
@@ -842,7 +803,7 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
             gap_.cancel();
             K2LOG("[PDSPEC] wake gap over: Rd on (VBUS %d mV)\n", int(ctx_.vbus_fast_mv));
             fusb302::unit_attach(false);
-            wake_ = spoofed() ? Wake::Plain : Wake::None;   // Plain re-arms the presented cable at 5 V; a chained Off settle presents none
+            wake_ = spoofed() ? Wake::Plain : Wake::None;   // Plain re-arms the presented cable at 5 V
             wait_restart(now);
             return;
         }
@@ -851,7 +812,6 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
             if (gap_.mid(now)) K2LOG("[PDSPEC] gap mid: VBUS %d mV\n", int(ctx_.vbus_fast_mv));
             if (!wait_.gap_over(now, gap_)) return;
             const std::uint32_t asked0 = emk_spoof::requests();   // before the Rd: what the source asks from now on counts
-            if (wake_ == Wake::Settle) settle_read();
             if (fusb302::rd_for_run(true)) {
                 wait_restart(now);
                 if (wake_ == Wake::Warm) {   // the emulated plug is done: the source sees the Rd and has kStartCableReadMs to ask the cable
@@ -915,7 +875,6 @@ void PdSpecSession::wait_poll(std::uint32_t now) {
     const sc::StartResult r = up ? run_now(wait_families_, now, wait_opts_) : st == State::Idle ? sc::StartResult::Inline : sc::StartResult::NoCaps;
     last_start_ = static_cast<std::uint8_t>(r);
     if (r != sc::StartResult::Ok) {
-        if (chained_) { chained_ = false; chain_out_ = kChainRefused; }   // no run: status bit0 off, the chain says refused
         wait_refused();
     }
 }
@@ -943,7 +902,6 @@ void PdSpecSession::vid_hold_poll(std::uint32_t now) {
     const sc::StartResult r = ctx_.inline_mode ? sc::StartResult::Inline
                             : list_hold(vid_cls_, wait_families_, wait_opts_, false) ? sc::StartResult::Ok : run_now(wait_families_, now, wait_opts_);
     if (r == sc::StartResult::Inline) last_start_ = static_cast<std::uint8_t>(r);
-    if (r != sc::StartResult::Ok && chained_) { chained_ = false; chain_out_ = kChainRefused; }
 }
 void PdSpecSession::wait_refused() {
     if (wait_warm_ && !ctx_.inline_mode && ctx_.vbus_fast_mv >= pd::kStartVbusMv) {
@@ -1144,16 +1102,13 @@ bool PdSpecSession::try_save(std::uint32_t now_ms) {
     if (!report_card::hw::writable()) return false;
     if (id_.fp == 0) { save_ = Save::Failed; return false; }
     if (!card_in_) {
-        // A chained run goes to the charger test's card (its section and run file), whatever list the wire carries now; a card that is
-        // gone falls back to the run's own key. A re-run with the stored run's outcome writes nothing but its count.
+        // The run's card is keyed on its own settled list. A re-run with the stored run's outcome writes nothing but its count.
         report_card::Card seed;   // out of line: the zeroed arrays
         std::uint16_t prev = 0;
-        const bool target = chain_card_ != 0 && report_card::hw::get(chain_card_, seed) && seed.id.fp != 0;
-        if (target) prev = chain_card_;
         // A START of several runs (a list change or the unlock passes) saves each run on the card of its own list, run file included: the
         // charger's tested card takes one list, never all of them (the second run replaced the first's).
-        id_.own_list = !target && group_run();
-        if (!target && !report_card::hw::card_of(id_, prev)) return false;   // the arena: next pass
+        id_.own_list = group_run();
+        if (!report_card::hw::card_of(id_, prev)) return false;   // the arena: next pass
         if (prev != 0 && same_as_saved(prev)) {
             report_card::RunSeen seen;
             const report_card::Err e = report_card::hw::bump_run(prev, seen);
@@ -1168,18 +1123,10 @@ bool PdSpecSession::try_save(std::uint32_t now_ms) {
             }
         }
         list_.cls = cable_cls_;
-        if (target) {   // the card's own identity finds it; the run's list and stable id still tag it
-            seed.id.fp_alt = 0; seed.id.sid = id_.sid; seed.id.list = id_.list;
-            // A run that read another VID:PID than the card's: the card is the target all the same, the run's id does not tag it (the
-            // store would take it for another charger's card).
-            if (seed.id.vid != 0 && (seed.id.vid != id_.vid || seed.id.pid != id_.pid)) { seed.id.sid = 0; seed.id.list = nullptr; }
-        } else {
-            if (chain_card_ != 0) std::construct_at(&seed);   // a failed get() may have left part of a card in it
-            seed.id = id_;
-            seed.num_pdos = num_pdos_;
-            seed.fw = save_cx_.fw; seed.boots = save_cx_.boots; seed.uptime_s = save_cx_.uptime_s;   // latched: the same card each pass
-            report_card::set_auto_name(seed, mfr_);
-        }
+        seed.id = id_;
+        seed.num_pdos = num_pdos_;
+        seed.fw = save_cx_.fw; seed.boots = save_cx_.boots; seed.uptime_s = save_cx_.uptime_s;   // latched: the same card each pass
+        report_card::set_auto_name(seed, mfr_);
         bool wrote = false;
         const report_card::Err e = report_card::hw::spec_card(seed, wrote);
         if (e == report_card::Err::Again) return true;   // a flash step: the same call next pass
@@ -1275,7 +1222,6 @@ void PdSpecSession::seg_poll(std::uint32_t now_ms) {
     if (save_ == Save::Pending || save_ == Save::RunPending || trim_owed_) return;   // the finished one first: a flash write never lands inside a measurement
     seg_next_ = false;
     row_card();
-    chain_card_ = 0;   // the first list went to the charger test's card; every later list is keyed by its own settled list (one run file per card)
     const sc::StartResult r = start_run(seg_fam_, now_ms, seg_opts_);
     if (r == sc::StartResult::Ok) ++judged_.seg;
     else {
@@ -1298,7 +1244,6 @@ void PdSpecSession::unl_poll(std::uint32_t now_ms) {
     judged_.begin_pass();
     judged_.pass = unl_pass_;
     ++judged_.seg;
-    chain_card_ = 0;
     K2LOG("[PDSPEC] presentation %u of %u\n", unsigned(unl_pass_ + 1), unsigned(kUnlPasses));
     const sc::StartResult r = wait_start(seg_fam_, now_ms, seg_opts_);
     if (r != sc::StartResult::Ok) {
@@ -1363,22 +1308,8 @@ std::uint16_t PdSpecSession::blob_len() const {
                      : 0;
 }
 
-sc::StartResult PdSpecSession::start_chained(std::uint32_t now_ms, std::uint8_t pick, std::uint16_t card) {
-    if (active()) return sc::StartResult::Running;
-    judged_.reset(); n_rows_ = 0;
-    unl_reset();
-    chained_ = true;
-    chain_pick_ = pick;
-    chain_card_ = card;
-    const sc::StartResult r = wait_start(0, now_ms, 0);
-    if (r != sc::StartResult::Ok) { chained_ = false; chain_out_ = kChainRefused; }
-    else if (chain_out_ != kChainCancelled) chain_out_ = kChainStarted;
-    return r;
-}
-
 PdSpecSession::Status PdSpecSession::status(std::uint32_t now_ms) const {
     Status s;
-    s.chained = static_cast<std::uint8_t>((chained_ ? 1u : 0u) | chain_out_ << 1);
     s.start = last_start_;
     constexpr std::uint8_t kSaveWire[] = {kSaveNone, kSavePending, kSaveSaved, kSaveFailed, kSavePending, kSavePartial, kSaveSame, kSaveSummary};   // by Save
     s.save = kSaveWire[static_cast<std::size_t>(save_)];

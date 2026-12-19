@@ -932,15 +932,12 @@ std::uint32_t live_sid(std::uint16_t vid, std::uint16_t pid) {
 // The list now offered through cable class `cls` differs from what the charger's card ran on last: `w` says how. Only the identity decoded
 // now names the charger (stable id): the PD default voltages (5/9/15/20 V) are shared by most chargers, so a list says nothing (user, 2026-11-30).
 // False with no caps, no stable id, no earlier list of that lane (an OEM lane falls back to the plain one), or the same list.
-bool live_list_changed(std::uint8_t cls, report_card::ListWarn& w, bool* apdos_only) {
-    if (apdos_only) *apdos_only = false;
+bool live_list_changed(std::uint8_t cls, report_card::ListWarn& w) {
     const auto id = live_card_identity();
     const auto now = live_list(cls);
     if (now.n == 0) return false;
     report_card::ListTag last;
-    if (id.sid == 0 || !report_card::hw::last_list(id.sid, now.cls, last) || !report_card::make_warn(last, now, w)) return false;
-    if (apdos_only) *apdos_only = report_card::adds_apdos_only(last, now);
-    return true;
+    return id.sid != 0 && report_card::hw::last_list(id.sid, now.cls, last) && report_card::make_warn(last, now, w);
 }
 report_card::Identity live_card_identity(std::span<char> mfr) {
     report_card::Identity id;

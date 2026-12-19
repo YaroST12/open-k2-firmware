@@ -127,6 +127,7 @@ struct ListWarn {
 std::uint32_t pdo_mw(std::uint32_t word);
 // True when `now` is `last` plus programmable PDOs only: every word of last's SPR part is in now's, in order, and every extra one is an APDO
 // (pattern extra-apdo-on-get-source-cap: the OnePlus 120W lists PPS 5-5.9V 3A more when asked on a held contract than at its attach).
+// No firmware caller since the Then PD Spec chain left (2026-12-19): kept with its test for the pattern.
 bool adds_apdos_only(const ListTag& last, const ListTag& now);
 // False when the lists are the same list (nothing to warn about).
 bool make_warn(const ListTag& last, const ListTag& now, ListWarn& w);

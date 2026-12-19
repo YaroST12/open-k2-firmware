@@ -314,7 +314,7 @@ std::uint32_t live_sid(std::uint16_t vid, std::uint16_t pid);
 report_card::ListTag live_list(std::uint8_t cls);
 // True when the charger the link holds (a decoded identity) lists other PDOs than its card's last list of cable class `cls`; `w` then says how.
 // The charger test's START and the PD Spec tool's START both warn on it.
-bool live_list_changed(std::uint8_t cls, report_card::ListWarn& w, bool* apdos_only = nullptr);   // apdos_only: the change only adds APDOs
+bool live_list_changed(std::uint8_t cls, report_card::ListWarn& w);
 // START's VID read on a PD source whose VID is not decoded yet (Discover Identity, Source_Capabilities_Extended), shared by the charger
 // test and the PD Spec tool: Skip (no caps, the VID known, or nothing to ask), Refused (the re-read engine said no), Started.
 enum class VidRead : std::uint8_t { Skip, Refused, Started };
