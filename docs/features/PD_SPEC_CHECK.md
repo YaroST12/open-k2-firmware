@@ -146,7 +146,18 @@ measurement failed, else pass; a measured check with an inferred limit is unveri
 ### Score
 
 Penalty points: `score = sum over the judged checks of weight x fails`, **0 = ideal**; an unverified check adds nothing (its weight
-applies once its limit has a source). A check of weight 0 (P61) is a note: over its limit it reads unverified, never a fail. The weights are **provisional** (`kDefs` in
+applies once its limit has a source). A check of weight 0 (P61) is a note: over its limit it reads unverified, never a fail.
+
+**Marginal** (user decision 2026-12-19): on a time whose limit carries the 2 ms wire allowance (T10 `accept_time`, P60 `pps_ps_rdy`,
+A60 `avs_ps_rdy`, E60 `eavs_ps_rdy`, X20 `pps_status_time`), a reading over the limit by no more than that allowance reads
+**marginal**: the row shows "marginal 278.0ms", the check counts as a note, and each such measurement costs 1 point
+(`kMarginalWeight`), not the check's weight. A P60 limit of 277.0 ms passes at 277.0, is marginal up to 279.0 and fails past it.
+The edge is judged on the stored 0.1 ms value. One reading past the band makes the whole check a fail at full weight, counting
+every measurement over the limit. The cell is stored as unverified, so the record and blob formats are unchanged; the host and web
+readers name it marginal from the check. Records written before this rule keep the fail they stored. A run with only marginal
+findings reads PASS with notes. P61 (`pps_rdy_spec`) also carries the allowance but is a note already.
+
+The weights are **provisional** (`kDefs` in
 `result.hpp`), to be settled after runs on several chargers; the result keeps every count, so a run can be rescored later.
 
 | Weight | Checks |
