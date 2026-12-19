@@ -632,6 +632,12 @@ struct Sim final : Env {
     std::vector<std::pair<CapsEv, pd::CapsFault>> cev;   // Env::on_caps: the list refused at START
     std::vector<std::pair<int, int>> settles;            // Env::on_settle: (lists heard, ms to the last change) of every window
     void on_settle(std::uint8_t n, std::uint16_t ms) override { settles.push_back({n, ms}); }
+    // Env::settle_busy: the K2's own traffic that moves the source's list (the sink's vendor chain, a survey) is on the wire. busy_ms = how long
+    // the last window waited for it (Env::on_settled).
+    bool busy = false;
+    int busy_ms = -1;
+    bool settle_busy() override { return busy; }
+    void on_settled(const pd::SourceCaps&, std::uint16_t ms) override { busy_ms = ms; }
     void on_caps(CapsEv e, pd::CapsFault f, std::uint8_t) override { cev.push_back({e, f}); }
     int cev_count(CapsEv e) const { int n = 0; for (const auto& x : cev) n += x.first == e; return n; }
     void on_finish(Stop st) override { finished = true; stop = st; }
@@ -1803,6 +1809,34 @@ void caps_guard() {
         check_safe_end(m, e);
         CHECK_COND(e.stop() == Stop::Done);
         CHECK_COND(e.caps_change() == nullptr);
+    }
+    {   // The K2's own vendor chain moves the list after a re-attach (Anker Nano Neo, hardware 2026-12-19): the first list of the attach has the
+        // AVS the run's list lacks, the chain runs from ~220 ms after PS_RDY, and the source re-announces the run's list as it ends. The window
+        // stays open while the chain runs, and the list that holds kCapsSettleMs after it is the one compared: the run goes on.
+        for (const bool gated : {false, true}) {
+            Sim m;
+            m.list(kList6);
+            Engine e(m);
+            CHECK_COND(e.start(0, kFamAll) == StartResult::Ok);
+            std::uint32_t t_caps = 0;
+            bool pre = false, post = false;
+            drive(m, e, 3600000, [&](std::uint32_t t) {
+                if (e.family() == Family::Detach && !pre && (m.rs == Sim::Rs::Dark || m.rs == Sim::Rs::Rising)) m.list(kList7);
+                if (e.family() == Family::Detach && m.rs == Sim::Rs::Caps && !t_caps) { t_caps = t; pre = true; }
+                if (!t_caps) return;
+                if (gated) m.busy = t >= t_caps + 220 && t < t_caps + 1300;
+                if (!post && t >= t_caps + 1100) { m.list(kList6); ++m.s.caps_rx; post = true; }
+            });
+            check_safe_end(m, e);
+            if (gated) {
+                CHECK_COND(e.stop() == Stop::Done);
+                CHECK_COND(e.caps_change() == nullptr);
+                CHECK_COND(m.busy_ms >= 1000);
+            } else {   // the old behaviour, kept without the chain: the window closed on the first list
+                CHECK_COND(e.stop() == Stop::CapsChanged);
+                CHECK_COND(e.caps_change() && e.caps_change()->why == ChgWhy::Added);
+            }
+        }
     }
     {   // After a Hard Reset the settled list has an object the run's list has not: stop, "PDO added", old and new recorded.
         Sim m;

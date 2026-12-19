@@ -178,6 +178,8 @@ private:
     pd::Err ask_sce() override;
     bool caps_gated() override;
     bool cable_quiet() override;
+    bool settle_busy() override;
+    void on_settled(const pd::SourceCaps& list, std::uint16_t busy_ms) override;
     pd::Err ask_caps() override;
     bool cable_read() const;               // the source read the cable this START presented
     bool fresh_poll(std::uint32_t now);    // the wait's Get_Source_Cap (caps_gated): true = still asking

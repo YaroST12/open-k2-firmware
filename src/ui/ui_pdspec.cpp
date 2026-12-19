@@ -158,6 +158,13 @@ bool PdSpecSession::caps_gated() {
     return cable_read() && !(fresh_.end() == pd::CapsAsk::End::Fresh && fusb302::caps_count() == fresh_rx_);
 }
 bool PdSpecSession::cable_quiet() { return survey::sop_quiet(); }
+// The K2's own traffic that re-announces a source's list: the sink's vendor auth chain (to its re-announce) and a survey read.
+bool PdSpecSession::settle_busy() { return fusb302::xiaomi_chain_active() || survey::running(); }
+// The list a window closed on, by its signature, and how long it waited for the K2's own traffic (0 = none).
+void PdSpecSession::on_settled(const pd::SourceCaps& list, std::uint16_t busy_ms) {
+    K2LOG("[PDSPEC] settled list: %u PDOs, sig=%08x, waited %u ms for the K2's own reads\n", unsigned(list.num_pdos),
+          unsigned(pd::caps_sig(list, true)), unsigned(busy_ms));
+}
 pd::Err PdSpecSession::ask_caps() {
     const pd::Err e = fusb302::refresh_source_caps();
     if (e == pd::Err::Ok) K2LOG("[PDSPEC] Get_Source_Cap: presented cable read (%u PDOs held)\n", unsigned(fusb302::caps().num_pdos));

@@ -1869,7 +1869,28 @@ void test_another_list_joins_the_charger_tests_card() {
     s.cancel(); finish(ui);
 }
 
+// The sink's vendor chain re-announces the list when it ends: the START window stays open while it runs (no Request goes out), and the
+// run starts once the chain is over and the list has been quiet.
+void test_settle_waits_for_the_vendor_chain() {
+    fixture();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    g_stub.ext.caps_ext.valid = true;
+    g_stub.xiaomi_chain = true;
+    CHECK_EQ(int(s.start(1u << int(sc::Family::Transitions), g_now)), int(sc::StartResult::Ok));
+    run(ui, 3000);   // past kCapsSettleMs: without the gate the plan is made and the first Request goes out
+    CHECK_EQ(s.running(), true);
+    CHECK_EQ(g_stub.requests, 0);
+    g_stub.xiaomi_chain = false;
+    run(ui, 2500);
+    CHECK_EQ(g_stub.requests > 0, true);
+    s.cancel();
+    finish(ui);
+    CHECK_EQ(s.running(), false);
+}
+
 int main() {
+    test_settle_waits_for_the_vendor_chain();
     test_start_reads_the_vid_first();
     test_another_list_joins_the_charger_tests_card();
     test_warm_start_real_rd_off_gap();

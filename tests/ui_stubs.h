@@ -139,6 +139,7 @@ struct StubState {
     std::int32_t open_cc_mv[2] = {-1, -1};   // fusb302::open_cc_mv(): the settled open readings of CC1 / CC2
     int rd_run_changes = 0;
     int rd_pauses = 0;       // rd_for_run_pause(): Rd off that keeps the scanned cable
+    bool xiaomi_chain = false;   // the sink's vendor auth chain is in flight (fusb302::xiaomi_chain_active)
     bool ra_on = false, ra_refuse = false;   // fusb302::ra_set(): the Ra mode, and a forced refusal
     // model_ra: ra_set judges `sink` with the driver's rule (emkra::check; the own holds incl. pd::run_left_hold), run_left being
     // the driver's mark: set by run_left_mark() at a run's end, cleared by the next run's Rd.

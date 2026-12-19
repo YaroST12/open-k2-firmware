@@ -276,6 +276,10 @@ public:
     virtual void on_caps(CapsEv, pd::CapsFault, std::uint8_t /*pos of the first bad PDO*/) {}
     // The source's list settled (a window: START, and every re-attach): how many Source_Capabilities it sent in it and how long it took.
     virtual void on_settle(std::uint8_t /*lists*/, std::uint16_t /*ms*/) {}
+    // The K2's own traffic that moves a source's list is on the wire (the sink's vendor chain and the re-announce after it, a survey read):
+    // a window does not close while it is. on_settled: the list a window closed on, and how long it waited for that traffic (ms).
+    virtual bool settle_busy() { return false; }
+    virtual void on_settled(const pd::SourceCaps& /*list*/, std::uint16_t /*busy_ms*/) {}
     virtual void on_finish(Stop) {}
     // One measurement of a programmable move (its APDO in m.a & 15), the Accept and Get_PPS_Status included: a caller that keeps
     // per-APDO results (the Deep charger test's range rows) folds it in; the merged aggregates are unchanged by it.
@@ -334,6 +338,8 @@ inline constexpr std::uint32_t kMaxRunMs = 1200000;      // 20 min
 // The settle window after START and every re-attach: the source's list unchanged this long is the list the run plans and judges on,
 // and a list that never holds still that long inside kCapsSettleMaxMs is a stop.
 inline constexpr std::uint32_t kCapsSettleMs = 1000, kCapsSettleMaxMs = 5000;
+// A window that waited for the K2's own traffic (Env::settle_busy) counts the quiet time from its end and may run this much longer.
+inline constexpr std::uint32_t kCapsBusyExtraMs = 4000;
 inline constexpr std::uint32_t kPostFixedUs = 1500000;   // capture window after a fixed step's Request
 inline constexpr std::uint32_t kPostStepUs = 300000;     // ... after a small programmable step's Request
 // ... after a large one (a slam, an AVS step over 1 V): the 275 / 325 ms limit plus the 50 ms tail the level is read from, with room
@@ -646,6 +652,8 @@ private:
     // The settle window: start, last change of the list (its content), the list's signature and count, the lists heard in it.
     std::uint32_t cw_t0_ = 0, cw_last_ = 0, cw_sig_ = 0, cw_rx_ = 0;
     std::uint8_t cw_lists_ = 0;
+    std::uint32_t cw_busy_last_ = 0, cw_busy_t_ = 0;   // Env::settle_busy was set in this window (first poll, last poll)
+    std::uint16_t cw_busy_ms_ = 0;                      // ... the window's age at the last one (ms)
     bool cw_reset_ = false;   // after a re-attach (compared with the run's list), else the start (the run's list is made from it)
     pd::CapsAsk ask_{};       // GetCaps (cw_reset_ says which window follows it)
     std::uint32_t ask_rx_ = 0;   // caps_rx of the last answered ask: one ask per list (ask_heard_)

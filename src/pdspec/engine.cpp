@@ -223,6 +223,8 @@ void Engine::caps_wait_begin(std::uint32_t now, bool reset) {
     cw_reset_ = reset;
     cw_t0_ = cw_last_ = now;
     cw_lists_ = 0;
+    cw_busy_last_ = 0;
+    cw_busy_ms_ = 0;
     cw_sig_ = pd::caps_sig(env_->caps(), true);
     cw_rx_ = env_->snapshot().caps_rx;
     ph_ = Ph::CapsWait;
@@ -240,11 +242,22 @@ void Engine::caps_wait(const Snapshot& s, std::uint32_t now) {
         if (cw_lists_ < 255) ++cw_lists_;
     }
     if (const std::uint32_t sig = pd::caps_sig(env_->caps(), true); sig != cw_sig_) { cw_sig_ = sig; cw_last_ = now; }
-    if (now - cw_last_ < kCapsSettleMs) {
-        if (now - cw_t0_ >= kCapsSettleMaxMs) stop_list(ChgWhy::NeverSettled, env_->caps(), 0, 0, false, now);
+    // The K2's own chain (the sink's vendor auth, a survey) re-announces the list when it ends: the window waits for it and counts the
+    // quiet from its end (Anker Nano Neo 65W: the Detach window closed 50 ms before the chain's re-announce, and the run stopped).
+    if (env_->settle_busy()) {
+        if (!cw_busy_last_) cw_busy_last_ = now ? now : 1;
+        cw_busy_ms_ = static_cast<std::uint16_t>(now - cw_t0_ > 0xFFFF ? 0xFFFF : now - cw_t0_);
+        cw_busy_t_ = now;
+    }
+    const bool waited = cw_busy_last_ != 0;
+    const std::uint32_t quiet_from = waited && std::int32_t(cw_busy_t_ - cw_last_) > 0 ? cw_busy_t_ : cw_last_;
+    if (now - quiet_from < kCapsSettleMs) {
+        if (now - cw_t0_ >= kCapsSettleMaxMs + (waited ? kCapsBusyExtraMs : 0))
+            stop_list(ChgWhy::NeverSettled, env_->caps(), 0, 0, false, now);
         return;
     }
     env_->on_settle(cw_lists_, static_cast<std::uint16_t>(cw_last_ - cw_t0_));
+    env_->on_settled(env_->caps(), waited ? cw_busy_ms_ : std::uint16_t(0));
     seen_rx_ = s.caps_rx;
     if (cw_reset_) {
         // A source may withdraw its PPS after the PPS timeout until the next attach: a finding, and one re-attach to get the list back.
