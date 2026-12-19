@@ -396,6 +396,20 @@ void marginal_band_edges() {
     CHECK_COND(marginal_cell(Check::PpsPsRdy, 2790, 2770));
     CHECK_COND(!marginal_cell(Check::PpsPsRdy, 2791, 2770));
     CHECK_COND(!marginal_cell(Check::PsRdyTime, 3260, 3250));
+    // A marginal check reads as a note and costs 1 point per fail; past the band it is a fail at its weight (2).
+    CHECK_COND(verdict(Check::PpsPsRdy, one({278000, 278400})) == Verdict::Unverified);
+    CHECK_COND(verdict(Check::PpsPsRdy, one({277000})) == Verdict::Pass);
+    CHECK_COND(verdict(Check::PpsPsRdy, one({279100})) == Verdict::Fail);
+    CHECK_COND(verdict(Check::PsRdyTime, one({278000})) == Verdict::Fail);
+    std::array<Agg, kChecks> agg{};
+    agg[std::size_t(Check::PpsPsRdy)] = one({278000, 278400});
+    CHECK_EQ(int(score(agg)), 2);
+    agg[std::size_t(Check::PpsPsRdy)] = one({278000, 280000});
+    CHECK_EQ(int(score(agg)), 4);
+    agg[std::size_t(Check::PpsPsRdy)] = Agg{};
+    agg[std::size_t(Check::AcceptTime)].add(Kind::Max, {18000, 0, 0, 17000});   // accept_time weight 1: 1 either way
+    CHECK_COND(verdict(Check::AcceptTime, agg[std::size_t(Check::AcceptTime)]) == Verdict::Unverified);
+    CHECK_EQ(int(score(agg)), 1);
 }
 
 int main() {

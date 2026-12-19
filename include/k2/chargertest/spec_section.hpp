@@ -273,7 +273,8 @@ constexpr void cell_add(C c, Cell& cell, const sc::Meas& in) {
         cell.a = m.a; cell.b = m.b; worst_failed = ex > 0;
     }
     if (cell.n < 0xFFFF) ++cell.n;
-    const sc::Verdict v = d.inferred ? sc::Verdict::Unverified : cell.fails ? sc::Verdict::Fail : sc::Verdict::Pass;
+    sc::Verdict v = d.inferred ? sc::Verdict::Unverified : cell.fails ? sc::Verdict::Fail : sc::Verdict::Pass;
+    if (v == sc::Verdict::Fail && worst_failed && sc::marginal_cell(c, cell.value, cell.hi)) v = sc::Verdict::Unverified;   // sc::marginal
     cell.code = static_cast<std::uint8_t>(static_cast<unsigned>(v) | (worst_failed ? kWorstFailed : 0u));
 }
 

@@ -211,8 +211,13 @@ void old_records_still_read() {
         specsec::ToolResult r;
         CHECK_COND(specsec::from_wire(w.data(), w.size(), r));
         // (the caps cells as stored: from_wire judges them again at the claim, rejudge)
-        for (std::size_t i = 0; i < specsec::kToolCellsV4; ++i)
-            CHECK_COND((i < specsec::kToolCaps ? specsec::get_cell(w.data(), i) : r.cells[i]) == want.cells[i]);
+        for (std::size_t i = 0; i < specsec::kToolCellsV4; ++i) {
+            specsec::Cell want_i = want.cells[i];
+            // A record written before the marginal reading (2026-12-19) keeps the Fail it stored: readers never re-judge a stored code.
+            const C c = specsec::kToolOrder[i];
+            if (sc::marginal(c, agg[std::size_t(c)])) want_i.code = std::uint8_t((want_i.code & ~7u) | unsigned(sc::Verdict::Fail));
+            CHECK_COND((i < specsec::kToolCaps ? specsec::get_cell(w.data(), i) : r.cells[i]) == want_i);
+        }
         for (std::size_t i = specsec::kToolCellsV4; i < specsec::kToolCells; ++i) CHECK_COND(r.cells[i].verdict() == sc::Verdict::Pending);
         CHECK_EQ(specsec::get_fails(w.data(), w.size(), specsec::tool_index(C(5))), unsigned(agg[5].fails));   // the long count, from the old tail
         CHECK_COND(agg[5].fails > 255);

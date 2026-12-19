@@ -653,21 +653,12 @@ struct Agg {
 };
 static_assert(sizeof(Agg) == 20, "kChecks of these live in RAM for the whole run");
 
-// The verdict the result shows: an inferred limit never passes or fails a charger (the count over it stays in fails); a PDO order or
-// caps rule that passed with a finding set (an R3.2 rule below a reported R3.2) is a note, not a pass.
-constexpr Verdict verdict(Check c, const Agg& a) {
-    const Verdict v = a.verdict();
-    if (word_check(c) && v == Verdict::Pass && a.worst != 0) return Verdict::Unverified;
-    if (def(c).weight == 0 && v == Verdict::Fail) return Verdict::Unverified;   // a note check (PpsRdySpec): over its limit is a note
-    return def(c).inferred && v != Verdict::Skip ? Verdict::Unverified : v;
-}
-
 // Marginal (user decision 2026-12-19): a time over its limit by no more than the wire allowance that limit already carries
-// (pd_spec_timing.hpp kAcceptWireOverheadMs: the K2 stamps received frames, so the reading carries frame times) is a marginal fail.
-// The rows: accept_time, pps_ps_rdy, avs_ps_rdy, eavs_ps_rdy, pps_status_time. pps_rdy_spec is a note already; ps_rdy_time,
-// hr_caps and reattach_caps carry no allowance. The verdict stays Fail on every wire; readers derive the word from the worst and
-// its limit at the record's 0.1 ms grain (tools/pdspec_blob.py, tools/web/k2proto.js mirror it). Worst = the largest excess, so a
-// marginal worst means every fail was marginal.
+// (pd_spec_timing.hpp kAcceptWireOverheadMs: the K2 stamps received frames, so its reading carries frame times). It reads as a note
+// ("marginal 278.0ms") and costs 1 point per measurement over the limit (score). The rows: accept_time, pps_ps_rdy, avs_ps_rdy,
+// eavs_ps_rdy, pps_status_time; pps_rdy_spec is a note already, ps_rdy_time / hr_caps / reattach_caps carry no allowance. Judged at
+// the record's 0.1 ms grain, so the K2, the record and the host readers (tools/pdspec_blob.py, tools/web/k2proto.js) agree. Worst =
+// the largest excess: a marginal worst means every fail was marginal; one fail past the band keeps the whole check a fail.
 constexpr std::int32_t wire_allowance_us(Check c) {
     switch (c) {
         case Check::AcceptTime: case Check::PpsPsRdy: case Check::AvsPsRdy: case Check::EAvsPsRdy: case Check::PpsStatusTime:
@@ -675,14 +666,27 @@ constexpr std::int32_t wire_allowance_us(Check c) {
         default: return 0;
     }
 }
-// value and hi in 0.1 ms (a cell of a Unit::Us check), the cell's verdict already Fail.
+// A cell of such a check reads Unverified only when marginal (none of them is inferred, a note check or a word check).
+inline constexpr std::uint8_t kMarginalWeight = 1;   // the points per marginal measurement (user 2026-12-19)
+constexpr bool marginal_check(Check c) { return wire_allowance_us(c) != 0; }
+// value and hi in 0.1 ms (a cell of a Unit::Us check) of a failed measurement.
 constexpr bool marginal_cell(Check c, std::int32_t value_q, std::int32_t hi_q) {
     const std::int32_t a = wire_allowance_us(c) / 100;
     return a != 0 && value_q <= hi_q + a;
 }
 constexpr std::int32_t round_100us(std::int32_t us) { return us >= 0 ? (us + 50) / 100 : -((-us + 50) / 100); }   // specsec::quantize, Unit::Us
 constexpr bool marginal(Check c, const Agg& a) {
-    return verdict(c, a) == Verdict::Fail && marginal_cell(c, round_100us(a.worst), round_100us(a.hi));
+    return a.verdict() == Verdict::Fail && a.worst_failed && marginal_cell(c, round_100us(a.worst), round_100us(a.hi));
+}
+
+// The verdict the result shows: an inferred limit never passes or fails a charger (the count over it stays in fails); a PDO order or
+// caps rule that passed with a finding set (an R3.2 rule below a reported R3.2) is a note, not a pass.
+constexpr Verdict verdict(Check c, const Agg& a) {
+    const Verdict v = a.verdict();
+    if (word_check(c) && v == Verdict::Pass && a.worst != 0) return Verdict::Unverified;
+    if (def(c).weight == 0 && v == Verdict::Fail) return Verdict::Unverified;   // a note check (PpsRdySpec): over its limit is a note
+    if (marginal(c, a)) return Verdict::Unverified;                              // over by no more than the wire allowance
+    return def(c).inferred && v != Verdict::Skip ? Verdict::Unverified : v;
 }
 
 // ---- per-item records (the report's detail) ------------------------------------------------------------------------------------
@@ -1088,11 +1092,11 @@ private:
     const CapsChange* chg_;
 };
 
-// Score: weight x fails over the judged checks (an inferred limit adds nothing), summed (saturates at 0xFFFF).
+// Score: weight x fails over the judged checks (an inferred limit adds nothing; a marginal check 1 per fail), summed (saturates at 0xFFFF).
 inline std::uint16_t score(std::span<const Agg> agg) {
     std::uint32_t s = 0;
     for (std::size_t k = 0; k < agg.size() && k < kChecks; ++k)
-        if (!kDefs[k].inferred) s += std::uint32_t(kDefs[k].weight) * agg[k].fails;
+        if (!kDefs[k].inferred) s += std::uint32_t(marginal(Check(k), agg[k]) ? kMarginalWeight : kDefs[k].weight) * agg[k].fails;
     return std::uint16_t(s > 0xFFFF ? 0xFFFF : s);
 }
 
