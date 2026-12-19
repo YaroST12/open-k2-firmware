@@ -241,7 +241,7 @@ SETTINGS = [
      "choices": [(0, "Never"), (30, "30 s"), (60, "60 s"), (120, "2 min"), (300, "5 min")]},
     {"key": "screen_off", "label": "Screen off", "kind": "list", "min": 0, "max": 1800,
      "choices": [(0, "Never"), (120, "2 min"), (300, "5 min"), (600, "10 min"), (1800, "30 min")]},
-    {"key": "spec_after", "label": "Then PD Spec", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},   # Deep runs only
+    {"key": "spec_after", "label": "Then PD Spec", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},   # retired 2026-12-19: present only on older firmware (build bit 3)
 ]
 SETTINGS_BUILD_SCREENSHOT, SETTINGS_BUILD_NET, SETTINGS_BUILD_WEBUSB, SETTINGS_BUILD_PDSPEC = 1, 2, 4, 8
 # ACTION 9 (epr-read) answers Ui::PresentResult; the outcome is the K2's toast and the offers read after it.

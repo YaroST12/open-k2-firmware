@@ -754,27 +754,6 @@ def t_ct(dev, p, d, a):
     if rc in (2, 124):   # ct_start gave up waiting: the run may still go on
         dev.k2("stop")
         info["stopped_after_timeout"] = True
-    # The K2's "Then PD Spec" setting (Deep only) chains a PD Spec run after the charger test: that run is part of this test, so
-    # wait for it (bounded by the K2's 20 min run cap) before the baseline judges the line: left running, the baseline reads
-    # session_idle = pd-spec and its recovery cancels the run (soak 2026-12-19, the 36 V K2 has the setting on, the 48 V one off).
-    # The status's chain word is the run's own: pending (the card is being stored) or started = wait; none / skipped / refused /
-    # cancelled = nothing to wait for. A firmware without the word (None): give a run up to 15 s to show up.
-    t0 = dev.clock()
-    while dev.clock() - t0 < 1260:
-        rep = dev.k2("pd-spec", "status")
-        sp = spec_block(rep) if rep.ok else {}
-        chain = sp.get("chain")
-        if sp.get("state") in SPEC_RUNNING or chain == "pending":
-            info["chained_pdspec"] = True
-            dev.sleep(5 if sp.get("state") in SPEC_RUNNING else 1)
-            continue
-        if chain == "started":
-            info["chained_pdspec"] = True
-        if info.get("chained_pdspec") or (rep.ok and chain is not None) or dev.clock() - t0 >= 15:
-            break
-        dev.sleep(1)
-    if info.get("chained_pdspec"):
-        info["chained_pdspec_s"] = round(dev.clock() - t0)
     res = dev.k2("charger-test", "results", timeout=60)
     items, nums = {}, {}
     if not res.ok:

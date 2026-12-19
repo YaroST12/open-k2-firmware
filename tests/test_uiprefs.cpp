@@ -339,42 +339,25 @@ void test_legacy_units_bit() {
 }
 }  // namespace
 
-// A 1.4.2-975/979 record (the Deep + Spec level, 2026-12-15): Deep stored as ct_level 2 with the spec_after bit, byte 8 bits 6..7
-// written 0 (that firmware's retired Sweep step). It loads as Deep with Then PD Spec on and the 200 mV default step.
-void test_deep_spec_record_of_975_loads() {
+// Byte 10 bit 4 was Charger test settings > Then PD Spec (retired 2026-12-19). A record that holds it (1.4.2-975/979's Deep + Spec
+// level, or a Then PD Spec build) loads with the bit dropped and its third Home box intact; it is never written again.
+void test_retired_spec_after_bit() {
     using uiprefs::Prefs;
-    const std::array<std::uint8_t, 11> rec = uiprefs::encode_ext(Prefs{.ct_level = 2, .spec_after = true});
-    CHECK_EQ(int(rec[8] >> 6), 0);   // what 975 wrote there
+    std::array<std::uint8_t, 11> rec = uiprefs::encode_ext(Prefs{.ct_level = 2});
+    CHECK_EQ(int(rec[8] >> 6), 0);   // what 975 wrote there (its retired Sweep step)
+    CHECK_EQ(rec[10], uiprefs::kDefaultHomeBoxes[2]);   // never written
+    rec[10] |= 0x10;
     const Prefs p = uiprefs::decode(rec);
     CHECK_EQ(int(p.ct_level), 2);
-    CHECK_EQ(p.spec_after, true);
     CHECK_EQ(int(p.sweep_depth), 1);   // ctsweep::Depth::Step200
-}
-// Charger test settings > Then PD Spec: byte 10 bit 4, so turning it on writes the 11-byte record; older firmware masks byte 10 to
-// its low nibble (the third Home box) and older records read Off.
-void test_spec_after_bit() {
-    using uiprefs::Prefs;
-    CHECK_EQ(Prefs{}.spec_after, false);
-    CHECK_EQ(uiprefs::record_len(Prefs{.spec_after = true}), 11u);
-    const auto r = uiprefs::encode_ext(Prefs{.spec_after = true});
-    CHECK_EQ(r[10], uiprefs::kDefaultHomeBoxes[2] | 0x10);
-    CHECK_EQ(uiprefs::decode(r).spec_after, true);
-    CHECK_EQ(uiprefs::decode(r).home_boxes == uiprefs::kDefaultHomeBoxes, 1);   // the bit is not a box
-    const Prefs both{.long_back = 3, .sweep_depth = 3, .home_boxes = {3, 4, 5}, .spec_after = true};
-    CHECK_EQ(uiprefs::decode(uiprefs::encode_ext(both)) == both, 1);
-    CHECK_EQ(uiprefs::decode(uiprefs::encode_ext(Prefs{.home_boxes = {3, 4, 5}})).spec_after, false);
-    const std::array<std::uint8_t, 8> old8{'K', '2', 'U', 'P', 0, 0xFF, 0, 0};
-    CHECK_EQ(uiprefs::decode(old8).spec_after, false);
-    const auto r9 = uiprefs::encode_ext(Prefs{.long_back = 2});
-    CHECK_EQ(uiprefs::decode(std::span<const std::uint8_t>(r9.data(), 9)).spec_after, false);
-    Vol v;
-    CHECK_EQ(uiprefs::save(v.f, Prefs{.spec_after = true}) == true, 1);
-    CHECK_EQ(uiprefs::load(v.f).spec_after, true);
-    CHECK_EQ(uiprefs::save(v.f, Prefs{}) == true, 1);
-    CHECK_EQ(uiprefs::load(v.f).spec_after, false);
+    CHECK_EQ(p.home_boxes == uiprefs::kDefaultHomeBoxes, 1);   // the bit is not a box
+    CHECK_EQ(uiprefs::record_len(p), 8u);   // the next save drops back to the 8-byte record
+    const Prefs both{.long_back = 3, .sweep_depth = 3, .home_boxes = {3, 4, 5}};
+    std::array<std::uint8_t, 11> r2 = uiprefs::encode_ext(both);
+    r2[10] |= 0x10;
+    CHECK_EQ(uiprefs::decode(r2) == both, 1);
 }
 int main() {
-    test_deep_spec_record_of_975_loads();
     test_blank_is_default();
     test_save_and_reload();
     test_record_format();
@@ -389,6 +372,6 @@ int main() {
     test_long_back_byte();
     test_sweep_depth_bits();
     test_legacy_units_bit();
-    test_spec_after_bit();
+    test_retired_spec_after_bit();
     return test_report("test_uiprefs");
 }

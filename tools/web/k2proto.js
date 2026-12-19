@@ -881,7 +881,7 @@ var K2Proto = (function () {
       choices: [[0, "Never"], [30, "30 s"], [60, "60 s"], [120, "2 min"], [300, "5 min"]] },
     { key: "screen_off", label: "Screen off", kind: "list", min: 0, max: 1800,
       choices: [[0, "Never"], [120, "2 min"], [300, "5 min"], [600, "10 min"], [1800, "30 min"]] },
-    { key: "spec_after", label: "Then PD Spec", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF }   // Deep runs only
+    { key: "spec_after", label: "Then PD Spec", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF }   // retired 2026-12-19: present only on older firmware (build bit 3)
   ];
   var SETTINGS_BUILD = { screenshot: 1, net: 2, webusb: 4, pdspec: 8 };
   // ACTION 8 (link-reset) answers Ui::LinkResetResult; 2 (needs the second press) comes back as NEED_CONFIRM instead.

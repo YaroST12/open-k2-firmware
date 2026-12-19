@@ -39,7 +39,7 @@ enum class Id : std::uint8_t {
     Brightness,     // percent, idle::kMinSavedPct..100
     DimAfter,       // seconds, one of uidisp::kDimAfter (0 = never)
     ScreenOff,      // seconds, one of uidisp::kOffAfter (0 = never)
-    SpecAfter,      // Charger test settings > Then PD Spec: 0 Off, 1 On (a K2_PDSPEC=0 build lacks the row: build byte bit 3)
+    SpecAfter,      // retired 2026-12-19 (was "Then PD Spec"): never present, reads 0, a write is refused (id kept on the wire)
     Count
 };
 inline constexpr std::size_t kCount = static_cast<std::size_t>(Id::Count);
@@ -76,10 +76,10 @@ inline constexpr std::array<const char*, kCount> kKeys{
 
 // The reply's build byte: which optional rows and USB functions this image has. kBuildScreenshot named the Screenshot row; the row
 // went 2026-12-05 (screenshots always allowed), so no image sets it and hosts hide the row.
-// kBuildPdSpec: PD Spec is built in, so the Then PD Spec row is there.
+// kBuildPdSpec named the Then PD Spec row (retired 2026-12-19): no image sets it, so older hosts hide the row too.
 inline constexpr std::uint8_t kBuildScreenshot = 1 << 0, kBuildNet = 1 << 1, kBuildWebusb = 1 << 2, kBuildPdSpec = 1 << 3;
 inline constexpr std::uint8_t kBuild = (usbcfg::kNetBuilt ? kBuildNet : 0) |
-                                       (usbcfg::kWebusbBuilt ? kBuildWebusb : 0) | (K2_PDSPEC ? kBuildPdSpec : 0);
+                                       (usbcfg::kWebusbBuilt ? kBuildWebusb : 0);
 
 constexpr std::uint8_t usb_flags(usbcfg::Setting s) {
     return usbcfg::encode(s)[4];

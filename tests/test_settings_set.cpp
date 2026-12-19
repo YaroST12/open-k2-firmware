@@ -141,17 +141,13 @@ static void test_each_row_writes_through_the_page_path_and_persists() {
     CHECK_EQ(int(idle_hw::config().off_after_s), 1800);
     CHECK_EQ(int(val(ui, Id::ScreenOff)), 1800);
 
-    // Then PD Spec: stored whatever the level (it takes effect with a Deep run); present only in a PD Spec build
-    CHECK_EQ(setwire::present(Id::SpecAfter), true);
-    CHECK_EQ(setwire::present(Id::SpecAfter, setwire::kBuildNet), false);
+    // Then PD Spec (retired 2026-12-19): the id stays on the wire, never present, reads 0, and a write is refused
+    CHECK_EQ(setwire::present(Id::SpecAfter), false);
+    CHECK_EQ(setwire::kBuild & setwire::kBuildPdSpec, 0);
     CHECK_EQ(int(val(ui, Id::SpecAfter)), 0);
-    CHECK_EQ(int(put(ui, Id::SpecAfter, 1)), int(settings::WriteErr::Ok));
-    CHECK_EQ(reloaded().spec_after, true);
-    CHECK_EQ(int(val(ui, Id::SpecAfter)), 1);
-    CHECK_EQ(int(reloaded().sweep_depth), 3);   // its own bit: the sweep step is untouched
-    CHECK_EQ(int(put(ui, Id::SpecAfter, 2)), int(settings::WriteErr::BadArg));
-    CHECK_EQ(int(put(ui, Id::SpecAfter, 0)), int(settings::WriteErr::Ok));
-    CHECK_EQ(reloaded().spec_after, false);
+    CHECK_EQ(int(put(ui, Id::SpecAfter, 1)), int(settings::WriteErr::BadArg));
+    CHECK_EQ(int(put(ui, Id::SpecAfter, 0)), int(settings::WriteErr::BadArg));
+    CHECK_EQ(int(reloaded().sweep_depth), 3);
     // the rows nobody wrote kept their stored values all along
     CHECK_EQ(reloaded().qc_after_pd, false);
 }

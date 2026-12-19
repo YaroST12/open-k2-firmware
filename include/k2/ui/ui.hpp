@@ -138,8 +138,8 @@ inline constexpr std::size_t kPageArenaBytes = kLongestChain;
 static_assert(kPageArenaBytes >= arena_bytes<ChargerTestPage, ConnectionPage, LoopProbePage, SharePage>(), "charger test + loop probe card");
 #endif
 #if K2_PDSPEC
-// Then PD Spec pushes the PD Spec page over the charger test's Results (its "Last result" may open Cards on top).
-static_assert(kPageArenaBytes >= arena_bytes<ChargerTestPage, PdSpecPage, CardsPage>(), "charger test + Then PD Spec");
+// The PD Spec menu pushed over the charger test page (a remote page push; its "Last result" may open Cards on top).
+static_assert(kPageArenaBytes >= arena_bytes<ChargerTestPage, PdSpecPage, CardsPage>(), "charger test + PD Spec");
 #endif
 #if K2_TWIN
 static_assert(kPageArenaBytes >= arena_bytes<ChargerTestPage, ConnectionPage, TwinPage>(), "charger test + twins");
@@ -159,7 +159,7 @@ static_assert(kMaxMenuDepth == 3, "the chain lists above are at most three menus
 // stays clear of it. Pages above Share are refused while it is lent.
 static_assert(kLargestBase + arena_bytes<ConnectionPage, PdSpecPage, SharePage>() + ShareRecord::kLend <= kPageArenaBytes,
               "the PD Spec share record fits the page arena's tail");
-static_assert(arena_bytes<ChargerTestPage, PdSpecPage, SharePage>() + ShareRecord::kLend <= kPageArenaBytes, "Then PD Spec > Share");
+static_assert(arena_bytes<ChargerTestPage, PdSpecPage, SharePage>() + ShareRecord::kLend <= kPageArenaBytes, "charger test > PD Spec > Share");
 #endif
 
 class Ui {
