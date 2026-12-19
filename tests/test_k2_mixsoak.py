@@ -43,11 +43,16 @@ class FakeK2:
         self.ra = False
         self.spoof = False
         self.busy = []   # session busy words the next state reads answer, one per read, then "none"
+        self.survey = []   # survey words the next state reads answer, one per read ("due" / "running"), then idle
         self.cable = ("builtin", 4)   # the charger-test cable choice the device remembers
         self.tool_hook = None
 
     def clock(self):
         return self.t
+
+    def survey_word(self):
+        w = self.survey.pop(0) if self.survey else None
+        return {"running": w == "running", "due": w == "due"}
 
     def sleep(self, s):
         self.t += s
@@ -74,7 +79,7 @@ class FakeK2:
             return ms.Reply(0, {"uptime_ms": self.up, "version": "1.4.2-1-abcdef01"})
         if a0 == "state":
             return ms.Reply(0, {"vbus_mv": self.vbus, "inline": False, "busy": self.busy.pop(0) if self.busy else "none",
-                                "survey": {"running": False}, "reset_cause": "power-on"})
+                                "survey": self.survey_word(), "reset_cause": "power-on"})
         if args[:2] == ("pd", "status"):
             return ms.Reply(0, {"state": "ready" if self.contract else "idle", "result": "ok", "contract": self.contract})
         if args[:2] == ("pd", "attach"):
@@ -281,6 +286,16 @@ class BaselineTest(unittest.TestCase):
         self.assertEqual(b["raw_vbus_mv"], 0)
         self.assertTrue(b["ok"], b["failed"])
         self.assertIn(("pd", "attach"), k2.calls)
+
+    def test_a_woken_charger_waits_for_the_attach_auto_read(self):
+        # the read is due right after the wake's contract and runs a moment later: the next test must not land inside it
+        k2 = FakeK2()
+        k2.vbus, k2.contract = 0, None
+        k2.survey = [None, "due", "due", "running"]   # the cold read first, then the reads after the wake
+        b = bstate(k2)
+        self.assertTrue(b["ok"], b["failed"])
+        self.assertIn("survey_idle", b["settled"])
+        self.assertEqual(k2.survey, [])
 
     def test_held_contract_fails_then_recovers(self):
         k2 = FakeK2()
@@ -586,6 +601,14 @@ class TestKindsTest(unittest.TestCase):
         self.assertIn("hold released by the test", r["verdict"])
         self.assertEqual(k2.calls[-1], ("pd", "release"))
         self.assertEqual(r["items"]["attach:caps"], ms.caps_text(CAPS))
+
+    def test_busy_rescan_says_so(self):
+        k2 = FakeK2()
+        k2.script[("action", "pd-rescan")] = ms.Reply(1, None, "error: command 6 failed: busy")
+        r = ms.t_rescan(k2, {}, None, {"ref_caps": ms.caps_text(CAPS)})
+        self.assertEqual(r["items"]["rescan:rc"], 1)
+        self.assertIn("rc 1 (busy)", r["verdict"])
+        self.assertIn("busy", r["info"]["refusal"])
 
     def test_fixed_request_reaches_and_releases(self):
         k2 = FakeK2()
