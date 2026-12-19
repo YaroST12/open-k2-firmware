@@ -322,8 +322,10 @@ var K2Report = (function () {
       return esc(out.join(", ") || "empty");
     };
     var rows = d.lists.map(function (l) {
+      if (l.same) return n ? [esc(l.n), dim("same list as an earlier presentation's"), esc(l.fail + " fail")] : [esc(l.n), dim("same list as an earlier presentation's"), esc(l.score), esc(l.fail), esc(l.stop), esc(l.cable || "")];
       var ch = l.why ? esc(l.why + (l.pos ? " at PDO " + l.pos : "") + " after " + l.at_s + " s, " + (l.act !== "none" ? "after the K2's " + l.act : "by itself")) : dim("end");
-      return n ? [esc(l.n), text(l.words), esc(l.fail + " fail")] : [esc(l.n), text(l.words), esc(l.score), esc(l.fail), esc(l.stop), ch];
+      var pres = d.lists.some(function (x) { return x.pass; }) ? " (" + (l.cable || "presentation " + (l.pass + 1)) + ")" : "";
+      return n ? [esc(l.n), text(l.words), esc(l.fail + " fail")] : [esc(l.n), text(l.words) + esc(pres), esc(l.score), esc(l.fail), esc(l.stop), ch];
     });
     return sec("Source lists", d.lists.length + " judged, checks merged", tbl(n ? "r-ccn" : "r-ccw", n ? ["list", "offers", "result"] : ["list", "offers", "score", "fails", "run", "change"], rows));
   }

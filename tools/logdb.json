@@ -1082,6 +1082,10 @@
   "1085": "[RESCAN] busy: the charger read is still running\n",
   "1086": "[PDSPEC] settled list: %u PDOs, sig=%08x, waited %u ms for the K2's own reads\n",
   "1087": "[PDSPEC] list changed (%s, act=%u): this run is saved, the next goes on the new list\n",
-  "1088": "[PDSPEC] next segment refused: %s\n"
+  "1088": "[PDSPEC] next segment refused: %s\n",
+  "1089": "[PDSPEC] presentation %u: same list as list %d, skipped\n",
+  "1090": "[PDSPEC] presentations end at %u: the run stopped (%s)\n",
+  "1091": "[PDSPEC] presentation %u of %u\n",
+  "1092": "[PDSPEC] presentation refused: %s\n"
  }
 }

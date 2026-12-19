@@ -783,6 +783,7 @@ inline constexpr std::size_t kMaxRecBytes = kMaxTrans * kTransBytes;
 inline constexpr std::size_t kMaxBlob = kBlobHeader + kChecks * kAggBytes + kTimerBytes + kMaxRecBytes;
 inline constexpr std::uint8_t kOptFull20 = 1;  // opts: the 20 mV class swept the whole window (else three 10-step windows)
 inline constexpr std::uint8_t kOptEprAvs = 2;  // opts: the EPR AVS APDO the run met (Env::epr_avs) is a window too; not kept in opts()
+inline constexpr std::uint8_t kOptUnlocks = 8;  // opts (session only, not kept in the blob): present the plain cable, the EPR spoof and the Xiaomi 6 A cable in turn, one pass each
 inline constexpr std::uint8_t kOptPhone = 4;   // opts: the 20 mV class over the zones plus 6.6-11 V and 13.6-21 V (plan.hpp Fine::Phone; kOptFull20 wins)
 
 // The family mask: what a run judged (an engine input, kept in the result). Bits 0..5 are the run units of the first masks (a fixed
@@ -966,7 +967,7 @@ inline constexpr std::size_t kProvBytes = 30;
 // stops at them. Written only when the run belongs to a group (a list change split it): every other blob is as it was.
 inline constexpr std::size_t kSegBytes = 17, kPlEmpty = 4;
 struct SegTag {
-    std::uint8_t flags = 0;        // bit0: the run ended on a list change (the next segment follows), bit1: a pass of its own (a cable presentation) follows
+    std::uint8_t flags = 0;        // bit0: the run ended on a list change (the next segment follows), bit1: a presentation pass follows (a cable presentation of its own), bit2: the list is the one an earlier presentation judged (next_id = its id): nothing measured
     std::uint8_t seg = 0, pass = 0;   // the segment's number in the START (0 first), the cable presentation's number
     std::uint8_t events = 0, fresh = 0;   // list changes of the pass so far, the lists among them never seen before
     std::uint8_t act = 0, act_pos = 0;    // what the K2 did last before the change (Act), the level it asked for

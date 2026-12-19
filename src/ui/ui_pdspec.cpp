@@ -426,8 +426,11 @@ void PdSpecSession::on_finish(sc::Stop why) {
         K2LOG("[PDSPEC] K2 loop stalled %u ms (%s): %u timings suspect, not judged\n", unsigned(t.stall_ms),
               stage::name(static_cast<stage::Id>(t.stall_stage)), unsigned(t.suspect));
     if (id_.vid == 0) note_identity(false);
-    save_ = why == sc::Stop::Done ? Save::Pending : Save::None;
-    if (why != sc::Stop::Done) K2LOG("[PDSPEC] not saved: only a finished run is saved, this one stopped (%s)\n", sc::stop_name(why));
+    const bool same = e.same_as();   // a presentation whose list an earlier one judged: nothing was measured, nothing is saved
+    if (why == sc::Stop::Done && !same) judged_.mark_ran(e.list_id_run());
+    save_ = why == sc::Stop::Done && !same ? Save::Pending : Save::None;
+    if (same) K2LOG("[PDSPEC] presentation %u: same list as list %d, skipped\n", unsigned(unl_pass_ + 1), judged_.list_no(e.same_id()));
+    else if (why != sc::Stop::Done) K2LOG("[PDSPEC] not saved: only a finished run is saved, this one stopped (%s)\n", sc::stop_name(why));
     card_in_ = false;
     run_full_ = false;
     save_t_ = 0;   // the give-up clock starts at the first save try, on the poll's clock
@@ -450,16 +453,21 @@ void PdSpecSession::on_finish(sc::Stop why) {
     fusb302::set_run_owner(false);
     fusb302::rd_for_run(false);
     drop_cable();
+    if (unl_on_) {   // the next presentation follows the save; a stopped run ends the sequence, what the earlier passes saved stays
+        if (why == sc::Stop::Done && unl_pass_ + 1 < kUnlPasses) unl_next_ = true;
+        else if (why != sc::Stop::Done) K2LOG("[PDSPEC] presentations end at %u: the run stopped (%s)\n", unsigned(unl_pass_ + 1), sc::stop_name(why));
+    }
 }
 
 // ---- start, cancel, tick ---------------------------------------------------------------------------------------------------------------
 
 sc::StartResult PdSpecSession::start(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
-    if (!running()) { chained_ = false; chain_pick_ = 0; chain_card_ = 0; judged_.reset(); seg_next_ = false; }
+    if (!running()) { chained_ = false; chain_pick_ = 0; chain_card_ = 0; judged_.reset(); seg_next_ = false; unl_reset(); unl_on_ = (opts & sc::kOptUnlocks) != 0; }
     return run_now(families, now_ms, opts);
 }
 sc::StartResult PdSpecSession::run_now(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
     const sc::StartResult r = start_run(families, now_ms, static_cast<std::uint8_t>(opts & (sc::kOptFull20 | sc::kOptPhone)));
+    if (r != sc::StartResult::Ok) unl_reset();
     last_start_ = static_cast<std::uint8_t>(r);
     return r;
 }
@@ -471,8 +479,14 @@ sc::StartResult PdSpecSession::run_now(std::uint16_t families, std::uint32_t now
 // zero-length Rd-off, the old blink, was never a detach to UGREEN, the Xiaomi bank and OnePlus). A K2 the charger powers cannot do that
 // (it would go dark), and a Ra mode that refuses leaves the cable unknown: both are start() as before.
 sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
-    if (!warn_hold_ && !waiting_ && !vid_hold_ && !running()) { chained_ = false; chain_pick_ = 0; chain_card_ = 0; judged_.reset(); seg_next_ = false; }
-    return wait_start(families, now_ms, opts);
+    if (!warn_hold_ && !waiting_ && !vid_hold_ && !running() && !unl_next_) {
+        chained_ = false; chain_pick_ = 0; chain_card_ = 0; judged_.reset(); seg_next_ = false;
+        unl_reset();
+        unl_on_ = (opts & sc::kOptUnlocks) != 0;
+    }
+    const sc::StartResult r = wait_start(families, now_ms, static_cast<std::uint8_t>(opts & ~sc::kOptUnlocks));
+    if (r != sc::StartResult::Ok) unl_reset();
+    return r;
 }
 sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
     if (warn_hold_) {   // a START that finds the list warning up confirms past it, as the page's "Start anyway"
@@ -990,6 +1004,7 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
 }
 
 void PdSpecSession::cancel() {
+    if (unl_next_) { unl_reset(); return; }   // between two presentations: the sequence stops here, what is saved stays
     if (seg_next_) { seg_next_ = false; seg_release(); return; }   // between two segments: the run stops here, what is saved stays
     if (waiting_ || vid_hold_) { wait_abort(); return; }
     if (warn_hold_) { list_abort(); return; }
@@ -1228,7 +1243,30 @@ void PdSpecSession::seg_poll(std::uint32_t now_ms) {
     }
 }
 
+// The next presentation of the START: after the last run's save (a flash write never lands inside a measurement), a warm START with the
+// next cable through the same wait as the page's START: the Ra mode detaches the source for the shared gap and the Rd back is its next look,
+// so the presentation is a real re-attach, never a Hard Reset alone (CHARGER_QUIRKS preauth-list-after-reset). A cable the K2 cannot show
+// runs as plain and is skipped as the same list; a source that never answers ends the sequence (the wait's give-up).
+void PdSpecSession::unl_poll(std::uint32_t now_ms) {
+    if (running() || waiting_ || vid_hold_ || warn_hold_ || seg_next_) return;
+    if (ctx_.ui->charger_test_busy() || ctx_.ui->pdstress_active()) { unl_reset(); return; }
+    if (save_ == Save::Pending || save_ == Save::RunPending || trim_owed_) return;
+    unl_next_ = false;
+    ++unl_pass_;
+    judged_.begin_pass();
+    judged_.pass = unl_pass_;
+    ++judged_.seg;
+    chain_card_ = 0;
+    K2LOG("[PDSPEC] presentation %u of %u\n", unsigned(unl_pass_ + 1), unsigned(kUnlPasses));
+    const sc::StartResult r = wait_start(seg_fam_, now_ms, seg_opts_);
+    if (r != sc::StartResult::Ok) {
+        K2LOG("[PDSPEC] presentation refused: %s\n", sc::start_name(r));
+        --unl_pass_; judged_.pass = unl_pass_; --judged_.seg;
+    }
+}
+
 void PdSpecSession::poll(std::uint32_t now_ms) {
+    if (warn_hold_ && unl_on_ && unl_pass_ > 0) list_continue(now_ms);   // a presentation brings its own list: the sequence is the user's asking for it
     if (engine_ && !engine_->running() && (ctx_.ui->charger_test_busy() || ctx_.ui->pdstress_active())) yield_record();
     if (!waiting_ && gap_.active()) dark_gap_poll(now_ms);
     if (waiting_) wait_poll(now_ms);
@@ -1238,6 +1276,7 @@ void PdSpecSession::poll(std::uint32_t now_ms) {
         else if (warn_wait_) fusb302::set_run_owner(true);           // after ChargerTestSession::poll, which clears it when no test runs
     }
     if (seg_next_) seg_poll(now_ms);
+    if (unl_next_) unl_poll(now_ms);
     if (running()) {
         if (!ctx_.pm_online || loopguard::locked()) cancel();   // no VBUS to judge by / the HID-cable loop 5 V lock
         fusb302::set_run_owner(true);   // after ChargerTestSession::poll, which clears it when no test runs
@@ -1278,13 +1317,14 @@ std::size_t PdSpecSession::share_record(std::span<std::uint8_t> out) const {
 
 std::uint16_t PdSpecSession::blob_len() const {
     return started() ? static_cast<std::uint16_t>(sc::blob_len(engine_->trans().size(), engine_->passes().size(), engine_->caps_change() != nullptr, true,
-                                                               engine_->probe_lists().size(), engine_->continues() || judged_.seg > 0))
+                                                               engine_->probe_lists().size(), engine_->continues() || judged_.seg > 0 || judged_.pass > 0 || unl_on_))
                      : 0;
 }
 
 sc::StartResult PdSpecSession::start_chained(std::uint32_t now_ms, std::uint8_t pick, std::uint16_t card) {
     if (active()) return sc::StartResult::Running;
     judged_.reset();
+    unl_reset();
     chained_ = true;
     chain_pick_ = pick;
     chain_card_ = card;
@@ -1308,7 +1348,7 @@ PdSpecSession::Status PdSpecSession::status(std::uint32_t now_ms) const {
     s.flags = cf;
     if (!started()) return s;
     const sc::Engine& e = *engine_;
-    s.state = e.running() || seg_next_ ? State::Running : State::Finished;   // between two segments the START is still running
+    s.state = e.running() || seg_next_ || unl_next_ ? State::Running : State::Finished;   // between two segments the START is still running
     s.stop = static_cast<std::uint8_t>(e.stop());
     s.family = static_cast<std::uint8_t>(e.family());
     s.item = e.item();
@@ -1354,16 +1394,16 @@ std::size_t PdSpecSession::result_read(std::size_t off, std::span<std::uint8_t> 
     const sc::ProbeLists pl = e.probe_lists();
     h.lists = &pl;
     sc::SegTag tag;
-    if (e.continues() || judged_.seg > 0) {   // a segment of a group (a list change split the START)
+    if (e.continues() || judged_.seg > 0 || judged_.pass > 0 || unl_on_) {   // a segment of a group (a list change or a presentation split the START)
         const sc::SegInfo& g = e.seg();
-        tag.flags = e.continues() ? 1 : 0;
+        tag.flags = static_cast<std::uint8_t>((e.continues() ? 1 : 0) | (unl_next_ ? 2 : 0) | (e.same_as() ? 4 : 0));
         tag.seg = judged_.seg;
         tag.pass = judged_.pass;
         tag.events = e.continues() ? g.events : judged_.events;
         tag.fresh = e.continues() ? g.fresh : judged_.fresh;
         tag.act = g.act; tag.act_pos = g.act_pos; tag.act_mv = g.act_mv;
         tag.list_id = e.list_id_run();
-        tag.next_id = g.new_id;
+        tag.next_id = e.same_as() ? e.same_id() : g.new_id;
         h.seg = &tag;
     }
     const sc::BlobReader r(h, e.agg(), e.timers(), e.trans(), e.passes(), e.caps_change());

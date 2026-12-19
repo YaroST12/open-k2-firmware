@@ -129,10 +129,10 @@ def run_dir(a, now):
     return ROOT / "runs" / f"pd-spec-{name}-{now:%Y%m%d-%H%M%S}"
 
 
-def list_warned(link, kr, families, pps_full, cable, phone=False):
+def list_warned(link, kr, families, pps_full, cable, phone=False, unlocks=False):
     """The K2 holds the START at the list warning: say so, then START again (a second START goes past it). Returns the new status."""
     print(kr.LIST_WARN_TEXT, file=sys.stderr)
-    return kr.pdspec_start(link, families, True, pps_full, cable, phone)
+    return kr.pdspec_start(link, families, True, pps_full, cable, phone, unlocks)
 
 
 def cmd_run(a):
@@ -155,14 +155,14 @@ def cmd_run(a):
                 return 2
             link.tap = frames.append
             try:
-                st = kr.pdspec_start(link, families, True, a.pps_full, cable, a.phone)
+                st = kr.pdspec_start(link, families, True, a.pps_full, cable, a.phone, a.unlocks)
             except kr.RemoteError as e:
                 print(f"start refused: {e}", file=sys.stderr)
                 return 2 if "busy" in str(e).lower() else 3
             finally:
                 link.tap = None
             if st["start"] == "ok" and st["state"] == "listwarn":
-                st = list_warned(link, kr, families, a.pps_full, cable, a.phone)
+                st = list_warned(link, kr, families, a.pps_full, cable, a.phone, a.unlocks)
             if st["start"] != "ok" or st["state"] not in ("running", "waiting"):
                 print(f"start refused: {st['start']}", file=sys.stderr)
                 return 3
@@ -192,7 +192,7 @@ def cmd_run(a):
             up = up_now
             if how == "listwarn":
                 with k2_lock.hold():
-                    st = list_warned(link, kr, families, a.pps_full, cable, a.phone)
+                    st = list_warned(link, kr, families, a.pps_full, cable, a.phone, a.unlocks)
                 how = poll_state(st, up, up_now)
             if how == "refused":
                 print(f"start refused: {st['start']}", file=sys.stderr)
@@ -255,6 +255,8 @@ def build_parser():
     r.add_argument("--cable", default="epr", help="the cable presented: off, 3a, 5a, epr (default), vendor:N, saved:N")
     r.add_argument("--pps-full", action="store_true", help="PPS 20 mV steps over the whole APDO window (default: the fine zones)")
     r.add_argument("--phone", action="store_true", help="PPS 20 mV steps over the fine zones plus 6.6-11 V and 13.6-21 V, where phones sit")
+    r.add_argument("--unlocks", action="store_true", help="judge every unlock in turn (the plain cable, the EPR spoof, the Xiaomi 6 A cable, a "
+                   "re-attach each; --cable is ignored); the output is the last run, every pass is saved on its card (pd-spec saved)")
     r.add_argument("--wait", type=float, default=1500, help="give up after this many seconds (default 1500; the K2 caps a run at "
                    "20 min)")
     r.add_argument("--out", help="output directory (default runs/pd-spec-<charger>-<stamp>)")

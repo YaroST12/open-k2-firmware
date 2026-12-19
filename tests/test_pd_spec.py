@@ -893,6 +893,26 @@ class Segments(unittest.TestCase):
         self.assertIs(pb.merge_segments([a]), a)
 
 
+    def test_a_presentation_pass_tag(self):
+        """Flag bit1 = a presentation follows, bit2 = the list is the one an earlier presentation judged (SegTag in result.hpp)."""
+        b = bytearray(self.blob(1))
+        g = len(b) - pb.SEG_BYTES
+        b[g] = 2 | 4
+        b[g + 2] = 1   # the second presentation
+        r = pb.decode_blob(bytes(b))
+        self.assertTrue(r["segment"]["next_pass"])
+        self.assertTrue(r["segment"]["same"])
+        self.assertEqual(r["segment"]["pass"], 1)
+        self.assertIn("presentation 2", pb.render_text(r))
+        m = pb.merge_segments([pb.decode_blob(self.blob(1)) | {"segment": dict(pb.decode_blob(self.blob(1))["segment"], index=0)}, r])
+        self.assertEqual(m["lists"][1]["pass"], 1)
+        self.assertTrue(m["lists"][1]["same"])
+        self.assertIn("presentation 2", pb.render_text(m))
+        l = FakeLink()
+        kr.pdspec_start(l, 0x21, True, unlocks=True)
+        self.assertEqual(l.sent[0], bytes([kr.PSC_START, 0x21, kr.PSC_FLAG_CONFIRM | kr.PSC_FLAG_UNLOCKS]))
+        self.assertEqual(kr.PSC_FLAG_UNLOCKS, 16)
+
     def test_report_merges_several_files(self):
         with tempfile.TemporaryDirectory() as d:
             files = []

@@ -44,6 +44,7 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
     ka_pdo_ = {};
     jd_ = env_->judged();
     cont_ = false;
+    same_ = false; same_id_ = 0;
     seg_ = {};
     act_ = {};
     plan();   // preliminary (the guards and a stop stand on it): the window makes it again from the settled list
@@ -317,6 +318,11 @@ void Engine::caps_wait(const Snapshot& s, std::uint32_t now) {
     plan();
     if (jd_) {   // the list a segment stands on is known from here (a return to it later is no new list); one that ran before is judged whole
         const std::uint32_t id = list_id(run_);
+        if (jd_->ran_earlier(id)) {   // a presentation that brought a list an earlier one judged: nothing new to measure
+            same_ = true; same_id_ = id;
+            finish(Stop::Done, now);
+            return;
+        }
         if (jd_->ran_list(id)) jd_->forget();
         jd_->start_list(id);
     }

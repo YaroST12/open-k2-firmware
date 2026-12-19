@@ -3990,6 +3990,7 @@ struct Seg {
     std::size_t trans = 0;
     std::vector<std::uint8_t> pass_pos;
     std::uint32_t t_end = 0;
+    bool same = false;
 };
 Seg run_seg(Sim& m, std::initializer_list<pd::Pdo> next, int after) {
     m.finished = false;
@@ -4004,6 +4005,7 @@ Seg run_seg(Sim& m, std::initializer_list<pd::Pdo> next, int after) {
     check_safe_end(m, e);
     s.stop = e.stop();
     s.cont = e.continues();
+    s.same = e.same_as();
     if (const CapsChange* c = e.caps_change()) s.why = c->why;
     s.act = static_cast<Act>(e.seg().act);
     s.act_pos = e.seg().act_pos;
@@ -4040,6 +4042,34 @@ void list_epochs() {
         CHECK_EQ(int(b.trans), 0);   // every fixed pair was judged in the first list
         CHECK_COND(!b.pass_pos.empty());
         for (const std::uint8_t p : b.pass_pos) CHECK_COND(p == 5 || p == 6);
+    }
+    {   // Presentations: the next pass on the list an earlier one judged is skipped ("same as list 1"); on another list only the new
+        // programmable window is judged, no fixed pair again.
+        Sim m;
+        m.list(kLA);
+        Judged jd;
+        m.jd = &jd;
+        const Seg a = run_seg(m, kLA, 0);
+        CHECK_COND(a.stop == Stop::Done && !a.same);
+        CHECK_EQ(int(a.trans), 12);
+        jd.mark_ran(jd.list[0]);   // the session marks the final run's list
+        jd.begin_pass();
+        jd.pass = 1;
+        const int before = m.requests;
+        const Seg b = run_seg(m, kLA, 0);
+        CHECK_COND(b.stop == Stop::Done && b.same);
+        CHECK_EQ(int(b.trans), 0);
+        CHECK_COND(m.requests - before < 10);   // the settle only
+        CHECK_EQ(jd.list_no(jd.list[0]), 1);
+        jd.begin_pass();
+        jd.pass = 2;
+        m.list(kLC);
+        const Seg c = run_seg(m, kLC, 0);
+        CHECK_COND(c.stop == Stop::Done && !c.same && !c.cont);
+        CHECK_EQ(int(c.trans), 0);   // the fixed pairs were judged in pass 1
+        CHECK_COND(!c.pass_pos.empty());
+        CHECK_EQ(int(jd.n_list), 2);
+        CHECK_EQ(int(jd.fresh), 0);   // a presentation's own list is no mid-run change
     }
     {   // A change right after a Request of the K2's (the splitter re-splitting for the level asked): the segment says what it did before.
         Sim m;

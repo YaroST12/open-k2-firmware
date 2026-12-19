@@ -96,7 +96,9 @@ public:
     [[gnu::noinline]] bool save_poll(std::uint32_t now_ms, bool may_write);
 
     bool running() const { return engine_ && engine_->running(); }
-    bool active() const { return running() || waiting_ || vid_hold_ || warn_hold_ || seg_next_; }
+    bool active() const { return running() || waiting_ || vid_hold_ || warn_hold_ || seg_next_ || unl_next_; }
+    bool unlocks() const { return unl_on_; }
+    std::uint8_t unlock_pass() const { return unl_pass_; }
     // A run ended because the source's list changed (a finished segment): its save is under way and the next segment, on the new list,
     // starts when it is done (the same card, only what the group has not judged). seg_next_ keeps the line, the Rd and the cable meanwhile.
     bool segment_pending() const { return seg_next_; }
@@ -218,7 +220,7 @@ private:
     void seg_release();                    // the line and the cable given back (the run's end, or a segment that cannot go on)
     pdspec::StartResult run_now(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts);      // start() without the chain reset
     pdspec::StartResult wait_start(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts);   // start_waiting() without it
-    std::uint8_t pick() const { return chain_pick_ ? chain_pick_ : cable_pick_ ? cable_pick_ : pdspec::kPickEpr; }
+    std::uint8_t pick() const { return unl_on_ ? kUnlPicks[unl_pass_] : chain_pick_ ? chain_pick_ : cable_pick_ ? cable_pick_ : pdspec::kPickEpr; }
     specsec::ToolMeta meta() const;   // what the run was set up with and heard (the card's trailer, the share record's header)
     // The picked cable as the source will see it (arms the spoof). A Ra mode that would detach an attached source only arms with
     // may_detach (start_waiting: it waits for the re-attach); a spoof that cannot be presented runs as Off does (cable_real), id kCableRefused.
@@ -302,6 +304,16 @@ private:
     bool seg_next_ K2_BSS_ZERO;                      // the finished run ended on a list change: the next segment follows its save
     std::uint16_t seg_fam_ K2_BSS_ZERO;              // the families and options the segment's START asked (the next one asks the same)
     std::uint8_t seg_opts_ K2_BSS_ZERO;
+    // The unlock passes (opts kOptUnlocks): the same START presents the plain cable, the EPR spoof and the Xiaomi 6 A cable in turn (the user:
+    // the Xiaomi and OnePlus identities exclude each other and OnePlus unlocks nothing over PD, so OnePlus is not one). Each is a real
+    // re-attach through the Ra mode; the lists a presentation brings are epochs of its pass (Judged), one already judged is skipped.
+    static constexpr std::uint8_t kUnlPasses = 3;
+    static constexpr std::uint8_t kUnlPicks[kUnlPasses] = {pdspec::kPickOff, pdspec::kPickEpr, pdspec::kPickBuiltin + 2};
+    bool unl_on_ K2_BSS_ZERO;
+    bool unl_next_ K2_BSS_ZERO;    // the pass just ended; the next presentation starts after its save
+    std::uint8_t unl_pass_ K2_BSS_ZERO;
+    void unl_poll(std::uint32_t now_ms);
+    void unl_reset() { unl_on_ = false; unl_next_ = false; unl_pass_ = 0; }
     bool chained_ K2_BSS_ZERO;                       // the charger test's Then PD Spec started this run (status chained)
     std::uint8_t chain_pick_ K2_BSS_ZERO;            // the chained run's cable (the charger test's identity); 0 = the page's pick
     std::uint16_t chain_card_ K2_BSS_ZERO;           // the chained run's card (the charger test's): the save's target; 0 = keyed on id_

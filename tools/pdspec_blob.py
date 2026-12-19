@@ -976,7 +976,7 @@ def decode_seg_tag(b, o, t=None):
     """The segment tag (result.hpp SegTag, kSegBytes) at b[o]: this run's place in a START a list change split. continues = it ended on the
     change and the next run goes on; list / next = the list ids (list_epoch.hpp) it ran on and ended on."""
     fl, seg, pas, ev, fresh, act, act_pos, act_mv, lid, nid = struct.unpack_from("<7BHII", b, o)
-    return {"continues": bool(fl & 1), "pass": pas, "index": seg, "events": ev, "fresh": fresh,
+    return {"continues": bool(fl & 1), "next_pass": bool(fl & 2), "same": bool(fl & 4), "pass": pas, "index": seg, "events": ev, "fresh": fresh,
             "act": SEG_ACTS[act] if act < len(SEG_ACTS) else act, "act_pos": act_pos, "act_mv": act_mv, "list_id": lid, "next_id": nid}
 
 
@@ -1423,18 +1423,24 @@ def segment_lines(r):
         out = [f"{len(r['lists'])} source lists judged (the checks below are merged: worst cell, counts added):"]
         for l in r["lists"]:
             ch = f"; {l['why']} at PDO {l['pos']} after {l['at_s']} s" + (f", after the K2's {l['act']}" if l["act"] != "none" else ", by itself") if l.get("why") else ""
-            out.append(f"  list {l['n']}: {l['text']}; score {l['score']}, fail {l['fail']}, run {l['stop']}{ch}")
+            pres = f" [presentation {l['pass'] + 1}: {l['cable']}]" if any(x.get("pass") for x in r["lists"]) else ""
+            out.append(f"  list {l['n']}{pres}: {l['text']}; score {l['score']}, fail {l['fail']}, run {l['stop']}{ch}")
         return out
     s = r.get("segment")
     if not s:
         return []
-    return [f"list {s['index'] + 1} of a START a list change split" + ("; the next list goes on in the next record" if s["continues"] else "; the last list")]
+    what = "presentation " + str(s["pass"] + 1) + " of a START that shows each unlock" if s.get("pass") or s.get("next_pass") else "a START a list change split"
+    return [f"run {s['index'] + 1} of {what}" + ("; the next list goes on in the next record" if s["continues"] else "; a presentation follows" if s.get("next_pass") else "; the last one")
+            + ("; the list is the one an earlier presentation judged, nothing measured" if s.get("same") else "")]
 
 
 def _seg_list_words(results):
     """Each result's list words: its own change trailer's old list, else the list the one before ended on."""
-    words, prev_new = [], None
+    words, prev_new, pas = [], None, 0
     for r in results:
+        p = (r.get("segment") or {}).get("pass", 0)
+        if p != pas:   # a presentation's first list is not what the one before ended on
+            prev_new, pas = None, p
         c = r.get("caps_change")
         words.append(c["old"] if c and c.get("old") else prev_new)
         prev_new = c["new"] if c and not c.get("epr") else prev_new
@@ -1472,7 +1478,9 @@ def merge_segments(results):
     for k, r in enumerate(rs):
         c = r.get("caps_change") or {}
         seg = r.get("segment") or {}
-        lists.append({"n": k + 1, "text": _list_text(words[k], False) if words[k] else "list not recorded", "score": r["score"],
+        same = seg.get("same")
+        lists.append({"n": k + 1, "pass": seg.get("pass", 0), "cable": (r.get("meta") or {}).get("cable_text"), "same": bool(same),
+                      "text": "same list as an earlier presentation's" if same else _list_text(words[k], False) if words[k] else "list not recorded", "score": r["score"],
                       "fail": r["tally"]["fail"], "stop": r["stop"], "id": seg.get("list_id"),
                       "why": c.get("why") if c.get("cont") else None, "pos": c.get("pos"), "at_s": round(c.get("at_ms", 0) / 1000, 1),
                       "act": seg.get("act", "none")})

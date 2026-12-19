@@ -408,6 +408,9 @@ public:
     const CapsChange* caps_change() const { return chg_.why != ChgWhy::None ? &chg_ : nullptr; }
     // The run ended because the source's list changed under it (Stop::Done): the caller starts the next segment on the new list.
     bool continues() const { return cont_; }
+    // The settled list is one an earlier presentation of the START judged (same_id() = its id): the run ended at once, nothing to save.
+    bool same_as() const { return same_; }
+    std::uint32_t same_id() const { return same_id_; }
     const SegInfo& seg() const { return seg_; }
     std::uint32_t list_id_run() const { return list_id(run_); }   // the list the run stood on
     bool release_unconfirmed() const { return release_unconfirmed_; }
@@ -680,6 +683,8 @@ private:
     CapsChange chg_{};
     Judged* jd_ = nullptr;     // Env::judged() at the start
     bool cont_ = false;
+    bool same_ = false;
+    std::uint32_t same_id_ = 0;
     SegInfo seg_{};
     struct LastAct { std::uint8_t kind = 0, pos = 0; std::uint16_t mv = 0; std::uint32_t at = 0; } act_{};   // the K2's last move on the line
     // The settle window: start, last change of the list (its content), the list's signature and count, the lists heard in it.

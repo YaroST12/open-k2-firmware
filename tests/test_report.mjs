@@ -378,3 +378,22 @@ test("a run that ended on a list change reads as a segment, not a stop; the merg
   }
   assert.equal(P.pdSpecMerge([a]), a);
 });
+
+test("a presentation pass reads from its tag: next, same list as an earlier one, merged with the pass before", () => {
+  const raw = Array.from(seg(1));
+  const g = raw.length - 17;
+  raw[g] = 2 | 4; raw[g + 2] = 1;
+  const b = P.decodePdSpecBlob(Uint8Array.from(raw));
+  assert.equal(b.segment.next_pass, true);
+  assert.equal(b.segment.same, true);
+  assert.equal(b.segment.pass, 1);
+  const first = P.decodePdSpecBlob(seg(1));
+  first.segment.index = 0;
+  const m = P.pdSpecMerge([first, b]);
+  assert.equal(m.lists[1].pass, 1);
+  assert.equal(m.lists[1].same, true);
+  for (const n of [false, true]) {
+    const html = clean(R.specReportHtml(m, { tier: "full", narrow: n }));
+    assert.match(html, /same list as an earlier presentation/);
+  }
+});

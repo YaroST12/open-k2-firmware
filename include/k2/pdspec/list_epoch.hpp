@@ -66,6 +66,7 @@ struct Judged {
     std::uint8_t n_word = 0, n_win = 0, n_list = 0;
     std::uint8_t fresh = 0, events = 0;             // this pass: new lists met, changes seen
     std::uint8_t fams = 0;                          // single-item families judged (1 << Family)
+    std::uint8_t lpass[kLists] = {};                // the presentation pass each list ran in
     std::uint8_t ran = 0;                           // bit i: a run ended on list[i] (its own card holds that run: a return to it starts clean)
     std::uint8_t seg = 0, pass = 0;                 // the segment (a run a list change ended) and the cable presentation the group is at
 
@@ -116,7 +117,16 @@ struct Judged {
         return false;
     }
     constexpr void mark_ran(std::uint32_t id) {
-        for (std::size_t i = 0; i < n_list; ++i) if (list[i] == id) ran = static_cast<std::uint8_t>(ran | 1u << i);
+        for (std::size_t i = 0; i < n_list; ++i) if (list[i] == id) { ran = static_cast<std::uint8_t>(ran | 1u << i); lpass[i] = pass; }
+    }
+    // The list was judged by an earlier presentation: this pass has nothing to add on it ("same as list N").
+    constexpr bool ran_earlier(std::uint32_t id) const {
+        for (std::size_t i = 0; i < n_list; ++i) if (list[i] == id) return (ran >> i & 1) != 0 && lpass[i] < pass;
+        return false;
+    }
+    constexpr int list_no(std::uint32_t id) const {   // 1-based place in the START's lists, 0 = unknown
+        for (std::size_t i = 0; i < n_list; ++i) if (list[i] == id) return static_cast<int>(i) + 1;
+        return 0;
     }
     // A list that ran before is judged whole again: its card's run is replaced by this one, so it must hold everything of the list.
     constexpr void forget() {

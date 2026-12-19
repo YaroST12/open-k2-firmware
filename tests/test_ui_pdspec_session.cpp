@@ -796,6 +796,54 @@ void test_warm_start_presents_the_cable() {
     CHECK_EQ(g_stub.ra_run, false);
 }
 
+// The unlock passes (kOptUnlocks): one START presents the plain cable, the EPR spoof and the Xiaomi 6 A cable in turn, each a re-attach through the
+// Ra mode. The fixture's source gives one list whatever it is shown, so passes 2 and 3 end as "same list" without a run or a save.
+void test_unlock_passes_present_in_turn() {
+    warm_fixture();
+    stub_cards_reset();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    const std::uint8_t pps = 1u << int(sc::Family::Pps);
+    CHECK_EQ(int(s.start_waiting(pps, g_now, sc::kOptUnlocks)), int(sc::StartResult::Ok));
+    CHECK_EQ(s.unlocks(), true);
+    CHECK_EQ(int(s.unlock_pass()), 0);
+    for (int i = 0; i < 2000 && (s.active() || s.unlock_pass() < 2 || s.running()); i++) run(ui, 100);
+    CHECK_EQ(s.active(), false);
+    CHECK_EQ(int(s.unlock_pass()), 2);
+    CHECK_EQ(s.engine()->same_as(), true);          // the last presentation's list was judged by the first
+    CHECK_EQ(int(s.engine()->stop()), int(sc::Stop::Done));
+    const auto ram = ram_blob(s);
+    const std::size_t g = ram.size() - sc::kSegBytes;
+    CHECK_EQ(int(ram[g] & 4), 4);                   // flag: the list is the one an earlier presentation judged
+    CHECK_EQ(int(ram[g + 2]), 2);                   // the pass
+    CHECK_EQ(int(ram[g + 1]), 2);                   // the run number in the START
+    CHECK_COND(ram[g + 13] | ram[g + 14] | ram[g + 15] | ram[g + 16]);   // next_id = the list it equals
+    CHECK_EQ(blob_cable(s), sc::kCableVendor);      // the Xiaomi identity was the last one shown
+    CHECK_EQ(g_stub.ra_on, false);                  // and given back
+    report_card::Card c;
+    CHECK_EQ(report_card::hw::list({&c, 1}), size_t(1));   // one card, the plain pass's
+    CHECK_EQ(int(s.save()), int(PdSpecSession::Save::None));   // the skipped passes save nothing
+    finish(ui);
+}
+
+// A cancel between two presentations stops the sequence; what the first pass saved stays.
+void test_unlock_cancel_between_passes() {
+    warm_fixture();
+    stub_cards_reset();
+    std::unique_ptr<Ui> h; Ui &ui = boot(h);
+    PdSpecSession &s = ui.pd_spec();
+    const std::uint8_t pps = 1u << int(sc::Family::Pps);
+    CHECK_EQ(int(s.start_waiting(pps, g_now, sc::kOptUnlocks)), int(sc::StartResult::Ok));
+    for (int i = 0; i < 4000 && !(s.active() && !s.running() && !s.waiting() && !s.segment_pending()); i++) run(ui, 5);
+    CHECK_EQ(s.active(), true);                     // between two presentations
+    s.cancel();
+    CHECK_EQ(s.active(), false);
+    CHECK_EQ(s.unlocks(), false);
+    report_card::Card c;
+    CHECK_EQ(report_card::hw::list({&c, 1}), size_t(1));
+    finish(ui);
+}
+
 // The source read the presented cable, but a cable-gated list answers only a later Get_Source_Cap (OnePlus 120W, hardware 2026-12-12: 6
 // PDOs at the attach, 7 after the ask). The wait asks once the caps are up, holds for the answer, and the run plans on it; the engine's
 // START ask is not sent again for the same list. Unanswered: the run starts at the ask's bound on the list it has.
@@ -1927,6 +1975,8 @@ int main() {
     test_warm_start_back_inside_the_gap();
     test_end_forgets_the_presented_cable();
     test_warm_start_presents_the_cable();
+    test_unlock_passes_present_in_turn();
+    test_unlock_cancel_between_passes();
     test_warm_wait_abort_gives_back();
     test_warm_start_without_a_spoof_is_unchanged();
     test_warm_start_refused_ra_refuses();
