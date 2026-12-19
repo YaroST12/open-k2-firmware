@@ -260,7 +260,7 @@ constexpr uint32_t kEraseQuietMs = 1000;
     // No flash at all while the SuperVOOC trigger runs: a flash write stalls this loop for tens of ms (and masks interrupts
     // for every half-word), so the wire's tick cannot let D- go after a reply's hold. Waiting writes go out once it is over.
     if (!k2::fctrig::svooc_running() && !k2::fctrig::ufcs_opening()) {   // nor while a UFCS handshake is stepped (its 4th signal)
-        const bool may_erase = !c.ui.ports_busy() && k2::pdtrace::since_activity_ms() >= kEraseQuietMs;
+        const bool may_erase = !c.ui.flash_ports_busy() && k2::pdtrace::since_activity_ms() >= kEraseQuietMs;
         // A writer that touched the flash takes this pass's flash time: the writers after it wait a pass, so their stalls do not
         // add up. (Stage::Bbpersist keeps its id: the Black Box no longer writes flash.)
         mark(Stage::ReportCard);

@@ -1086,6 +1086,7 @@
   "1089": "[PDSPEC] presentation %u: same list as list %d, skipped\n",
   "1090": "[PDSPEC] presentations end at %u: the run stopped (%s)\n",
   "1091": "[PDSPEC] presentation %u of %u\n",
-  "1092": "[PDSPEC] presentation refused: %s\n"
+  "1092": "[PDSPEC] presentation refused: %s\n",
+  "1093": "[PDSPEC] save end %u: %u passes, worst %u us, %u ms from the first try\n"
  }
 }

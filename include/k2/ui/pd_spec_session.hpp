@@ -116,6 +116,8 @@ public:
     const RunRow& run_row(int i) const;
     std::uint16_t run_card(int i) const;
     bool between() const { return seg_next_ || unl_next_; }   // the START goes on in its next run
+    // Between two runs of a START, waiting only for the finished run's save (nothing on the wire): the flash gate lets that save write.
+    bool save_gap() const { return between() && !running() && !waiting_ && !vid_hold_ && !warn_hold_; }
     std::uint8_t unlock_pass() const { return unl_pass_; }
     // A run ended because the source's list changed (a finished segment): its save is under way and the next segment, on the new list,
     // starts when it is done (the same card, only what the group has not judged). seg_next_ keeps the line, the Rd and the cable meanwhile.

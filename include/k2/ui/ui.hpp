@@ -557,9 +557,15 @@ public:
     const PdSpecSession &pd_spec() const { return pdspec_; }
     bool pdspec_active() const { return pdspec_.active(); }
     bool pdspec_on_wire() const { return pdspec_.running() || pdspec_.waiting(); }   // the wait re-attaches and asks Get_Source_Cap
+    // ports_busy() for the main loop's flash step: a PD Spec START between two runs only waits for the finished run's save, and the next
+    // run starts after it. Counting it as busy kept the save from ever writing (hardware 2026-12-19: "card save gave up" after every run).
+    bool flash_ports_busy() const {
+        return charger_test_busy() || fc_release_.busy() || twin_live_busy() || pdstress_active() || (pdspec_active() && !pdspec_.save_gap()) || loop_probe_busy();
+    }
 #else
     bool pdspec_active() const { return false; }     // K2_PDSPEC=0: the tool is not built in
     bool pdspec_on_wire() const { return false; }
+    bool flash_ports_busy() const { return ports_busy(); }
     bool store_poll(uint32_t, bool) { return false; }
 #endif
     std::span<uint8_t> charger_test_record() { return charger_test_.claim_store(); }   // PD Spec's lent pool: the whole ctsweep::Store

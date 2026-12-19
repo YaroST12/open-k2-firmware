@@ -1230,7 +1230,8 @@ bool PdSpecSession::save_poll(std::uint32_t now_ms, bool may_write) {
     save_passes_ = std::uint16_t(save_passes_ + (wrote && save_passes_ != 0xFFFF));
     if (!on()) {
         report_card::hw::abandon(report_card::hw::Owner::Spec);
-        K2LOG("[PDSPEC] save end %u: %u passes, worst %u us\n", unsigned(save_), unsigned(save_passes_), unsigned(stage::meter.spec_worst()));
+        K2LOG("[PDSPEC] save end %u: %u passes, worst %u us, %u ms from the first try\n", unsigned(save_), unsigned(save_passes_), unsigned(stage::meter.spec_worst()),
+              unsigned(save_t_ != 0 ? now_ms - save_t_ : 0));
     }
     return wrote;
 }
