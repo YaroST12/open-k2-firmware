@@ -3022,7 +3022,7 @@ void Runner::restore(const Options& o, const Evidence& e, uint32_t run_id, std::
     for (auto& s : std::span<Step>(steps_.data(), count_)) if (s.verdict == Verdict::Running) s.verdict = Verdict::Pending;
     // The PPS / AVS sweeps and the step walk are PD Spec's since 2026-12-19: an older journal's pending rows of them skip, "disabled".
     for (auto& s : std::span<Step>(steps_.data(), count_))
-        if (is_step_walk(s) || (is_pd_sweep(s) && s.verdict == Verdict::Pending)) { s.verdict = Verdict::Skip; s.reason = Reason::Disabled; }
+        if (is_step_walk(s) || (is_pd_sweep(s) && s.verdict == Verdict::Pending)) record_skip(s, Reason::Disabled, is_step_walk(s) ? 0 : -1);
     // The EPR proof (the source accepted EPR entry: it checked the cable itself) is not journaled as such, but its trace is: the EPR
     // list was heard (EprTable), or EPR rows were planned (a plan only holds them for a 50 V / 5 A cable). A cable the K2 reads live
     // after the reboot still wins (epr_proven needs !cable_observed). Without the latch the pending EPR rows skipped "cable limit".

@@ -2308,13 +2308,21 @@ static void test_a_resumed_old_pd_sweep_or_walk_row_skips() {
     CHECK_EQ(walk != SIZE_MAX && sweep != SIZE_MAX && other != SIZE_MAX, true);
     if (walk == SIZE_MAX || sweep == SIZE_MAX || other == SIZE_MAX) return;
     CHECK_EQ(ct::is_step_walk(st[walk]), true); CHECK_EQ(ct::is_pd_sweep(st[sweep]), true);
+    f.k2_rebooted();
     ct::Runner r2(f);
-    r2.restore(o, r.evidence(), r.run_id(), {st.data(), n}, ct::Phase::None, 0, 1, SIZE_MAX, 0);
+    // the power went while the sweep row was asking (its journal marker): the row still skips, it is never asked again
+    r2.restore(o, r.evidence(), r.run_id(), {st.data(), n}, ct::Phase::Request, sweep, 1, SIZE_MAX, 0);
     for (const size_t i : {walk, sweep}) {
         CHECK_EQ(int(r2.steps()[i].verdict), int(ct::Verdict::Skip));
         CHECK_EQ(int(r2.steps()[i].reason), int(ct::Reason::Disabled));
     }
+    CHECK_EQ(int(r2.steps()[walk].detail), 0);   // the walk marker is cleared like a finished row's
     CHECK_EQ(int(r2.steps()[other].verdict), int(ct::Verdict::Pending));
+    CHECK_EQ(int(r2.resume(f.in, true)), int(ct::Reason::None));
+    bool swept = false;
+    CHECK_EQ(run_until(f, r2, [&] { swept |= r2.sweep_live().active; return r2.state() == ct::State::Done; }, 900000), true);
+    CHECK_EQ(swept, false);
+    for (const size_t i : {walk, sweep}) CHECK_EQ(int(r2.steps()[i].reason), int(ct::Reason::Disabled));
 }
 // pattern ra-on-the-cable-cc: the session drops the cable check's identity mid-read on a one-wire cable. The list the plain Rd brings
 // next is not that identity's, so the read ends "one-wire cable"; the later read is refused the same way and the unit still runs.
