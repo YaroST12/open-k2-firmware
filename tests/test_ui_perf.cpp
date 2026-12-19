@@ -47,8 +47,9 @@ static void fixture() {
 // Pattern usb-a-sink-probe-pulse: a USB-A port behind an A-to-C cable pulses VBUS with no sink (the measured train,
 // tests/vbus_pulse_trace.h); the cable's Rp hangs off VBUS, so CC1 follows it. Px streamed per pulse period once the K2 has
 // latched the train.
+static std::int32_t (*g_trace)(std::uint32_t) = pulse_trace::at;
 static void pulse_line(uint32_t t) {
-    const int32_t mv = pulse_trace::at(t);
+    const int32_t mv = g_trace(t);
     g_stub.pm.vbus_mv = g_stub.pm_fast_mv = mv; g_stub.pm_fast_set = true;
     g_stub.pm.current_ma = 0; g_stub.pm.power_mw = 0;
     adc::Reading a{};
@@ -78,6 +79,26 @@ static unsigned pulse_px(uint8_t page, bool print, bool ring = false) {
     }
     if (print) std::printf("pulsing port, page %u%s: %u px over 10 periods, %u ticks painted, worst tick %u px\n", unsigned(page), ring ? " (ring view)" : "", g_lcd_pixels, ticks, worst);
     return g_lcd_pixels;
+}
+// The 2026-12-19 train (pauses inside it): Home latched once and stays one screen to the end of the 58 s trace. On 115a305f it
+// dropped the latch at 9.8 s, 49.2 s and 55.0 s and repainted each time.
+static void test_pulsing_port_paints_through_pauses() {
+    g_stub = {};
+    pd::set_fake(0);
+    g_stub.pm_online = true;
+    g_trace = pulse_trace::at_1219;
+    pulse_line(0);
+    Ui ui;
+    ui.init(0);
+    ui.set_rotation(0, 0);
+    CHECK_EQ(ui.goto_page(0, 0), true);
+    uint32_t t = 0;
+    for (; t < 4000; t += 20) { pulse_line(t); ui.tick(t); while (ui.painting()) ui.tick(t); }   // latched by 4 s
+    g_lcd_pixels = 0;
+    for (; t < pulse_trace::kTrace1219Ms; t += 20) { pulse_line(t); ui.tick(t); while (ui.painting()) ui.tick(t); }
+    std::printf("pulsing port with pauses, Home: %u px from 4 s to %u ms\n", g_lcd_pixels, unsigned(pulse_trace::kTrace1219Ms));
+    CHECK_EQ(g_lcd_pixels, 0u);
+    g_trace = pulse_trace::at;
 }
 static void test_pulsing_port_paints() {
     // Home (user 2026-12-18): one steady screen while the train is latched, entered or in the ring view (924,804 px over 10
@@ -982,6 +1003,7 @@ static void test_pipeline_model() {
 
 int main() {
     test_pulsing_port_paints();
+    test_pulsing_port_paints_through_pauses();
     test_pipeline_model();
     test_tick_cost();
     test_home_idle_tick();

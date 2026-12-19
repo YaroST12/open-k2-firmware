@@ -16,14 +16,14 @@ std::int32_t trace_at(std::uint32_t t) { return pulse_trace::at(t); }
 struct Run { std::uint32_t started_at = 0, ended_at = 0; int starts = 0, ends = 0; };
 // Samples every step ms from t0 to t1 with the given level function; a stall [s0, s1) takes no samples (a long paint).
 // The current with each sample (mA) and the inline verdict; none by default: a port with no sink.
-struct Sink { std::int32_t ma = 0; bool inline_sink = false; std::int32_t (*ma_at)(std::uint32_t) = nullptr; };
+struct Sink { std::int32_t ma = 0; bool inline_sink = false; std::int32_t (*ma_at)(std::uint32_t) = nullptr; bool own_rd = false; };
 template <typename F>
 Run feed(VbusPulse& p, std::uint32_t t0, std::uint32_t t1, F level, std::uint32_t step = 20, std::uint32_t s0 = 0, std::uint32_t s1 = 0,
          Sink sink = {}) {
     Run r;
     for (std::uint32_t t = t0; t < t1; t += step) {
         if (t >= s0 && t < s1) continue;
-        const auto e = p.update(t, level(t), sink.ma_at ? sink.ma_at(t) : sink.ma, sink.inline_sink);
+        const auto e = p.update(t, level(t), sink.ma_at ? sink.ma_at(t) : sink.ma, sink.inline_sink, sink.own_rd);
         if (e == VbusPulse::Edge::Started) { ++r.starts; if (!r.started_at) r.started_at = t; }
         if (e == VbusPulse::Edge::Ended) { ++r.ends; r.ended_at = t; }
     }
@@ -53,19 +53,60 @@ static void a_long_paint_stall_does_not_drop_the_latch() {
 }
 
 static void rd_on_ends_it_once_vbus_holds() {
+    const auto train = [](std::uint32_t t) { return trace_at(t); };
+    const auto up = [](std::uint32_t) { return std::int32_t(5140); };
+    {   // the K2's own Rd: a sink presented, the train is over on that sample
+        VbusPulse p;
+        feed(p, 0, 3000, train);
+        CHECK(p.active());
+        Sink rd; rd.own_rd = true;
+        const auto r = feed(p, 3000, 6000, up, 20, 0, 0, rd);
+        CHECK(r.ends == 1 && r.ended_at == 3000 && !p.active());
+        CHECK(p.period_ms() == 0);
+    }
+    {   // VBUS held up with nothing of ours on the line (someone else's Rd): over once no fall came for kHoldMs
+        VbusPulse p;
+        feed(p, 0, 3000, train);
+        const auto r = feed(p, 3000, 12000, up);
+        CHECK(r.ends == 1 && !p.active());
+        CHECK(r.ended_at - 3000 <= VbusPulse::kHoldMs + 400);
+    }
+    {   // unplugged after the train: VBUS stays low, released after kLowEndMs, not kHoldMs
+        VbusPulse q;
+        feed(q, 0, 3000, train);
+        const auto s = feed(q, 3000, 9000, [](std::uint32_t) { return std::int32_t(0); });
+        CHECK(s.ends == 1 && !q.active());
+        CHECK(s.ended_at - 3000 >= VbusPulse::kLowEndMs && s.ended_at - 3000 <= VbusPulse::kLowEndMs + 40);
+    }
+}
+
+// Hardware 2026-12-19 (115a305f): the same port paused inside its train (a top held 2.5-4 s, VBUS parked at 1.0-2.1 V for up to
+// 3.4 s) and the latch dropped at each pause, so Home repainted. The measured 58 s latch once and hold to the end.
+static void the_12_19_train_holds_through_its_pauses() {
+    using namespace pulse_trace;
     VbusPulse p;
-    feed(p, 0, 3000, [](std::uint32_t t) { return trace_at(t); });
-    CHECK(p.active());
-    // the Rd: VBUS stays at 5.14 V from here
-    const auto r = feed(p, 3000, 6000, [](std::uint32_t) { return std::int32_t(5140); });
-    CHECK(r.ends == 1 && !p.active());
-    CHECK(r.ended_at - 3000 <= VbusPulse::kHoldMs + 400);
-    CHECK(p.period_ms() == 0);
-    // unplugged after the train: VBUS stays low, the latch ends too
+    const auto r = feed(p, 0, kTrace1219Ms, [](std::uint32_t t) { return at_1219(t); });
+    CHECK(r.starts == 1 && r.ends == 0 && p.active());
+    CHECK(r.started_at < kTrace1219DropsMs[0]);   // latched before the first place 115a305f let go
+    // the logged period is the fall-to-fall gap: 317-348 ms on the device, ~335 ms in this trace
+    CHECK(p.period_ms() >= 280 && p.period_ms() <= 380);
+    // a 520 ms paint stall on each old drop point changes nothing
     VbusPulse q;
-    feed(q, 0, 3000, [](std::uint32_t t) { return trace_at(t); });
-    const auto s = feed(q, 3000, 6000, [](std::uint32_t) { return std::int32_t(0); });
-    CHECK(s.ends == 1 && !q.active());
+    Run s;
+    for (std::uint32_t t = 0; t < kTrace1219Ms; t += 20) {
+        bool stalled = false;
+        for (const auto d : kTrace1219DropsMs) stalled = stalled || (t >= d - 260 && t < d + 260);
+        if (stalled) continue;
+        const auto e = q.update(t, at_1219(t), 0, false, false);
+        if (e == VbusPulse::Edge::Started) ++s.starts;
+        if (e == VbusPulse::Edge::Ended) ++s.ends;
+    }
+    CHECK(s.starts == 1 && s.ends == 0 && q.active());
+    // the sink rules hold on this trace too: a current or a sink inline never latches
+    for (const Sink sk : {Sink{120, false}, Sink{0, true}}) {
+        VbusPulse m;
+        CHECK(feed(m, 0, kTrace1219Ms, [](std::uint32_t t) { return at_1219(t); }, 20, 0, 0, sk).starts == 0 && !m.active());
+    }
 }
 
 static void the_slow_auto_off_cut_is_not_a_train() {
@@ -100,7 +141,7 @@ static void wraps_with_the_millisecond_clock() {
     const std::uint32_t t0 = 0xFFFFF000u;
     std::uint32_t t = t0;
     int starts = 0;
-    for (int i = 0; i < 300; ++i, t += 20) if (p.update(t, trace_at(t - t0), 0, false) == VbusPulse::Edge::Started) ++starts;
+    for (int i = 0; i < 300; ++i, t += 20) if (p.update(t, trace_at(t - t0), 0, false, false) == VbusPulse::Edge::Started) ++starts;
     CHECK(starts == 1 && p.active());
 }
 
@@ -135,6 +176,7 @@ static void a_sink_drawing_current_is_never_a_train() {
 }
 
 int main() {
+    the_12_19_train_holds_through_its_pauses();
     a_sink_drawing_current_is_never_a_train();
     the_measured_train_latches_within_a_second_and_holds();
     a_long_paint_stall_does_not_drop_the_latch();
