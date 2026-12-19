@@ -2414,6 +2414,7 @@ void pdp_epr_not_from_an_earlier_command() {
     const auto rev = [](std::uint8_t maj, std::uint8_t min) { pd::Revision r; r.valid = true; r.rev_major = maj; r.rev_minor = min; return r; };
     pd::SourceCaps el{};
     Agg agg[2]{};
+    Verdict caps[2][5]{};   // pdo_order and the four caps rules: the list feeds the order and the revision claim too
     std::uint32_t score[2]{};    for (const bool held : {false, true}) {
         Sim m;
         m.list({fixed(5000, true), fixed(9000), fixed(15000), fixed(20000), pps(5000, 11000), pps(5000, 21000)});
@@ -2435,11 +2436,14 @@ void pdp_epr_not_from_an_earlier_command() {
         CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
         drive(m, e);
         agg[held] = e.agg(Check::PdpEpr);
+        const Check cc[5] = {Check::PdoOrder, Check::PdpFixed, Check::PdpAvs, Check::PdpPps, Check::PdpEpr};
+        for (int k = 0; k < 5; ++k) caps[held][k] = verdict(e, cc[k]);
         score[held] = e.score();    }
     CHECK_COND(verdict(Check::PdpEpr, agg[0]) == verdict(Check::PdpEpr, agg[1]));
     CHECK_COND(agg[0].skip == agg[1].skip);
     CHECK_EQ(agg[0].worst, agg[1].worst);
     CHECK_EQ(score[0], score[1]);
+    for (int k = 0; k < 5; ++k) CHECK_COND(caps[0][k] == caps[1][k]);
     CHECK_COND(verdict(Check::PdpEpr, agg[0]) == Verdict::Unverified);   // the run asked for the list itself: 28 V 5 A on an unread cable
     CHECK_EQ(agg[0].worst & 256u, 256u);
 }
