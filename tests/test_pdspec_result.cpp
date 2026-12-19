@@ -367,7 +367,39 @@ void same_outcome_on_a_real_run() {
     }
 }
 
+// A time over its limit by no more than the wire allowance its limit already carries (kAcceptWireOverheadMs, 2 ms) reads marginal
+// (user decision 2026-12-19, the Baseus 140W's 277.6-278.4 ms PS_RDY on a 277.0 ms limit). Judged at the record's 0.1 ms grain.
+void marginal_band_edges() {
+    const auto one = [](std::initializer_list<std::int32_t> us) {
+        Agg a;
+        for (const std::int32_t v : us) a.add(Kind::Max, {v, 0, 0, 277000});
+        return a;
+    };
+    CHECK_EQ(int(wire_allowance_us(Check::PpsPsRdy)), 2000);
+    for (const Check c : {Check::AcceptTime, Check::PpsPsRdy, Check::AvsPsRdy, Check::EAvsPsRdy, Check::PpsStatusTime})
+        CHECK_EQ(int(wire_allowance_us(c)), 2000);
+    for (const Check c : {Check::PsRdyTime, Check::PpsRdySpec, Check::HrCaps, Check::ReattachCaps, Check::PpsBand})
+        CHECK_EQ(int(wire_allowance_us(c)), 0);
+    CHECK_COND(!marginal(Check::PpsPsRdy, one({277000})));          // at the limit: a pass
+    CHECK_COND(one({277000}).fails == 0);
+    CHECK_COND(marginal(Check::PpsPsRdy, one({277100})));           // the first 0.1 ms over
+    CHECK_COND(marginal(Check::PpsPsRdy, one({277040})));           // over in the engine, 277.0 in the record: still marginal, not a fail
+    CHECK_COND(marginal(Check::PpsPsRdy, one({279000})));           // limit + allowance
+    CHECK_COND(marginal(Check::PpsPsRdy, one({279040})));           // 279.0 in the record
+    CHECK_COND(!marginal(Check::PpsPsRdy, one({279060})));          // 279.1 in the record: a fail
+    CHECK_COND(!marginal(Check::PpsPsRdy, one({279100})));
+    CHECK_COND(!marginal(Check::PpsPsRdy, one({278000, 280000})));  // one marginal, one past the band: the worst decides, a fail
+    CHECK_COND(marginal(Check::PpsPsRdy, one({278000, 276000, 278400})));
+    CHECK_COND(!marginal(Check::PsRdyTime, one({278000})));         // no allowance in its limit: a fail
+    // The record's cell (value and hi in 0.1 ms) reads the same.
+    CHECK_COND(marginal_cell(Check::PpsPsRdy, 2780, 2770));
+    CHECK_COND(marginal_cell(Check::PpsPsRdy, 2790, 2770));
+    CHECK_COND(!marginal_cell(Check::PpsPsRdy, 2791, 2770));
+    CHECK_COND(!marginal_cell(Check::PsRdyTime, 3260, 3250));
+}
+
 int main() {
+    marginal_band_edges();
     blob_fingerprint_tail();
     bracket_counts_in_the_measurements_favour();
     aggregate_keeps_the_worst();

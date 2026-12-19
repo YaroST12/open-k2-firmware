@@ -662,6 +662,29 @@ constexpr Verdict verdict(Check c, const Agg& a) {
     return def(c).inferred && v != Verdict::Skip ? Verdict::Unverified : v;
 }
 
+// Marginal (user decision 2026-12-19): a time over its limit by no more than the wire allowance that limit already carries
+// (pd_spec_timing.hpp kAcceptWireOverheadMs: the K2 stamps received frames, so the reading carries frame times) is a marginal fail.
+// The rows: accept_time, pps_ps_rdy, avs_ps_rdy, eavs_ps_rdy, pps_status_time. pps_rdy_spec is a note already; ps_rdy_time,
+// hr_caps and reattach_caps carry no allowance. The verdict stays Fail on every wire; readers derive the word from the worst and
+// its limit at the record's 0.1 ms grain (tools/pdspec_blob.py, tools/web/k2proto.js mirror it). Worst = the largest excess, so a
+// marginal worst means every fail was marginal.
+constexpr std::int32_t wire_allowance_us(Check c) {
+    switch (c) {
+        case Check::AcceptTime: case Check::PpsPsRdy: case Check::AvsPsRdy: case Check::EAvsPsRdy: case Check::PpsStatusTime:
+            return std::int32_t(pd::spec::kAcceptWireOverheadMs) * 1000;
+        default: return 0;
+    }
+}
+// value and hi in 0.1 ms (a cell of a Unit::Us check), the cell's verdict already Fail.
+constexpr bool marginal_cell(Check c, std::int32_t value_q, std::int32_t hi_q) {
+    const std::int32_t a = wire_allowance_us(c) / 100;
+    return a != 0 && value_q <= hi_q + a;
+}
+constexpr std::int32_t round_100us(std::int32_t us) { return us >= 0 ? (us + 50) / 100 : -((-us + 50) / 100); }   // specsec::quantize, Unit::Us
+constexpr bool marginal(Check c, const Agg& a) {
+    return verdict(c, a) == Verdict::Fail && marginal_cell(c, round_100us(a.worst), round_100us(a.hi));
+}
+
 // ---- per-item records (the report's detail) ------------------------------------------------------------------------------------
 
 // One fixed transition of the walk. Times in units of 0.1 ms (Accept) or ms; 0xFFFF = not seen.
