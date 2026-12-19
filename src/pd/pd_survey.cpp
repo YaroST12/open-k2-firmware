@@ -160,7 +160,7 @@ SvAct Survey::poll(std::uint32_t now, bool sink_quiet, bool line_idle) {
 void AutoRead::new_session(std::uint32_t session, bool lost, std::uint32_t now) {
     session_ = session;
     seen_ = true;
-    ready_ = spent_ = active_ = drop_ = asked_ = false;
+    ready_ = spent_ = active_ = drop_ = asked_ = owed_ = false;
     if (lost) { lost_ = true; lost_at_ = now; }
 }
 
@@ -187,7 +187,7 @@ AutoAct AutoRead::step(const AutoIn& in, std::uint32_t now) {
         drop_ = false;
     }
     if (!in.contract || in.reread_running) { ready_ = false; return AutoAct::None; }   // not ours (yet): a later Ready may still be
-    if (!ready_) { ready_ = true; ready_at_ = now; }
+    if (!ready_) { ready_ = true; ready_at_ = now; owed_ = true; }
     if (in.block != SvWhy::None || in.survey_running) { spent_ = true; return AutoAct::None; }
     if (std::int32_t(now - ready_at_) < std::int32_t(kAutoSettleMs)) return AutoAct::None;
     spent_ = true;
