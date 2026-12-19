@@ -1035,7 +1035,7 @@ void CardsPage::paint_empty() {
     const Surface &c = ctx_.content;
     // The body ground and the four constant lines in one pass; the table is width-checked at compile time.
     static constexpr std::string_view kEmptyTitle = K2_PSV("No report cards yet");
-    static constexpr std::string_view kEmptyHint[3] = {K2_PSV("Finish a Charger test and the"), K2_PSV("K2 keeps one card per charger"),
+    static constexpr std::string_view kEmptyHint[3] = {K2_PSV("Finish either test and the K2"), K2_PSV("keeps one card per charger"),
                                                        K2_PSV("that offers PD source caps.")};
     // Card storage off (no volume, or the boot's card move failed): nothing is saved, so say that instead of inviting a run.
     static constexpr std::string_view kOffTitle = K2_PSV("Storage off");
