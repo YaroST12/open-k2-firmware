@@ -21,9 +21,10 @@ inline std::int32_t at(std::uint32_t t) {
     return mv;
 }
 
-// The same port on 2026-12-19 (48 V K2 passive, the Xiaomi's cable; recorder trace 676.0-734.0 s, VBUS change records, 10 mV
-// steps): the ~335 ms train with pauses inside it, a top held 2.5 s and VBUS parked at 1.0-2.1 V for up to 3.4 s, where
-// firmware 115a305f dropped its latch at 685.8 s, 725.2 s and 731.0 s. Not repeated: at() holds the last record.
+// The same port on 2026-12-19 with the cable not fully seated (48 V K2 passive; recorder trace 676.0-734.0 s, VBUS change
+// records gated at 100 mV, 10 mV steps): the ~335 ms train, one loose-plug off phase (VBUS decays 1.43 to 1.12 V over 3.4 s)
+// and two 2.46 s USB screenshots that froze the K2's loop, where the records hold the last value. Firmware 115a305f dropped its
+// latch at 685.8 s (the off phase), 725.2 s and 731.0 s (after each screenshot). Not repeated: at() holds the last record.
 inline constexpr Rec kTrace1219[] = {
     {250, 4580}, {270, 3320}, {290, 2560}, {310, 2250}, {370, 2050}, {690, 1950}, {1010, 1840}, {1380, 1730}, {1540, 5150},
     {1720, 3770}, {1740, 1750}, {1760, 1220}, {1780, 890}, {1846, 370}, {1912, 5150}, {2056, 2290}, {2076, 1480}, {2096, 1050},
@@ -133,8 +134,11 @@ inline constexpr Rec kTrace1219[] = {
     {57149, 1250}, {57169, 900}, {57229, 380}, {57289, 5140}, {57449, 2140}, {57469, 1430}, {57489, 1010}, {57509, 740},
     {57569, 330}, {57629, 5130}, {57769, 4790}, {57789, 1690}, {57809, 1180}, {57829, 850}, {57889, 380}, {57950, 5140}};
 inline constexpr std::uint32_t kTrace1219Ms = 57950;
-// The firmware's latch drops on that trace (ms from its start).
-inline constexpr std::uint32_t kTrace1219DropsMs[] = {9840, 49223, 54992};
+// The screenshots: the loop took no sample inside these windows (ms from the trace start; [RMT] screenshot done at 725.222 s
+// and 730.990 s, 2464 ms and 2465 ms).
+inline constexpr std::uint32_t kTrace1219StallsMs[][2] = {{46758, 49222}, {52525, 54990}};
+// The loose-plug off phase: its last fall and the next fall (ms from the trace start).
+inline constexpr std::uint32_t kTrace1219LooseMs[] = {8321, 12273};
 inline std::int32_t at_1219(std::uint32_t t) {
     std::int32_t mv = kTrace1219[0].mv;
     for (const auto& r : kTrace1219) { if (r.ms > t) break; mv = r.mv; }

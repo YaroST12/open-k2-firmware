@@ -80,8 +80,8 @@ static unsigned pulse_px(uint8_t page, bool print, bool ring = false) {
     if (print) std::printf("pulsing port, page %u%s: %u px over 10 periods, %u ticks painted, worst tick %u px\n", unsigned(page), ring ? " (ring view)" : "", g_lcd_pixels, ticks, worst);
     return g_lcd_pixels;
 }
-// The 2026-12-19 train (pauses inside it): Home latched once and stays one screen to the end of the 58 s trace. On 115a305f it
-// dropped the latch at 9.8 s, 49.2 s and 55.0 s and repainted each time.
+// The 2026-12-19 train: Home stays one screen through both 2.46 s screenshot stalls (the loop takes no sample there). From
+// 14 s: after the loose-plug off phase, a real end and relatch at 12.9 s. On 115a305f each stall dropped the latch.
 static void test_pulsing_port_paints_through_pauses() {
     g_stub = {};
     pd::set_fake(0);
@@ -92,11 +92,18 @@ static void test_pulsing_port_paints_through_pauses() {
     ui.init(0);
     ui.set_rotation(0, 0);
     CHECK_EQ(ui.goto_page(0, 0), true);
+    const auto stalled = [](uint32_t t) {
+        for (const auto& w : pulse_trace::kTrace1219StallsMs) if (t > w[0] && t < w[1]) return true;
+        return false;
+    };
     uint32_t t = 0;
-    for (; t < 4000; t += 20) { pulse_line(t); ui.tick(t); while (ui.painting()) ui.tick(t); }   // latched by 4 s
+    for (; t < 14000; t += 20) { pulse_line(t); ui.tick(t); while (ui.painting()) ui.tick(t); }   // relatched by 14 s
     g_lcd_pixels = 0;
-    for (; t < pulse_trace::kTrace1219Ms; t += 20) { pulse_line(t); ui.tick(t); while (ui.painting()) ui.tick(t); }
-    std::printf("pulsing port with pauses, Home: %u px from 4 s to %u ms\n", g_lcd_pixels, unsigned(pulse_trace::kTrace1219Ms));
+    for (; t < pulse_trace::kTrace1219Ms; t += 20) {
+        if (stalled(t)) continue;
+        pulse_line(t); ui.tick(t); while (ui.painting()) ui.tick(t);
+    }
+    std::printf("pulsing port with screenshot stalls, Home: %u px from 14 s to %u ms\n", g_lcd_pixels, unsigned(pulse_trace::kTrace1219Ms));
     CHECK_EQ(g_lcd_pixels, 0u);
     g_trace = pulse_trace::at;
 }

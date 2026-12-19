@@ -45,13 +45,10 @@ namespace k2 {
 namespace {
 uint32_t now_us() { return systick::micros(); }
 // A pulse train's edges (pattern usb-a-sink-probe-pulse), once each: the log says why a START presents Rd on a port reading 5 V.
-[[gnu::cold, gnu::noinline]] void log_vbus_pulse(const pd::VbusPulse &p, pd::VbusPulse::Edge e, int32_t vbus_mv, int32_t ma, bool inline_sink,
-                                                 bool own_rd) {
+[[gnu::cold, gnu::noinline]] void log_vbus_pulse(const pd::VbusPulse &p, pd::VbusPulse::Edge e, int32_t vbus_mv, int32_t ma, bool inline_sink) {
     if (e == pd::VbusPulse::Edge::Started)
         K2LOG("[PWR] VBUS pulses with no sink: %u ms period, peak %d mV\n", unsigned(p.period_ms()), int(p.peak_mv()));
-    else if (own_rd)
-        K2LOG("[PWR] VBUS pulses over: the run's Rd\n");
-    else if (pd::VbusPulse::sink_seen(ma, inline_sink, false))
+    else if (inline_sink || ma >= pd::VbusPulse::kNoSinkMaxMa || ma <= -pd::VbusPulse::kNoSinkMaxMa)
         K2LOG("[PWR] VBUS pulses over: a sink (%d mA, inline %d)\n", int(ma), int(inline_sink));
     else
         K2LOG("[PWR] VBUS pulses over: steady at %d mV\n", int(vbus_mv));
@@ -242,11 +239,8 @@ UiAction Ui::tick(uint32_t now_ms) {
     ctx_.pm = pm.value_or(power::Metrics{});
     ctx_.pm_avg = power::read().value_or(power::Metrics{});
     ctx_.vbus_fast_mv = power::vbus_fast_mv().value_or(ctx_.pm.vbus_mv);
-    // The START's Rd is a sink the port holds VBUS for: the train is over now, not after kHoldMs of steady VBUS.
-    const bool own_rd = fusb302::rd_for_run_on();
-    if (const auto e = ctx_.vbus_pulse.update(now_ms, ctx_.pm_online ? ctx_.vbus_fast_mv : -1, ctx_.pm.current_ma, ctx_.inline_mode, own_rd);
-        e != pd::VbusPulse::Edge::None) [[unlikely]]
-        log_vbus_pulse(ctx_.vbus_pulse, e, ctx_.vbus_fast_mv, ctx_.pm.current_ma, ctx_.inline_mode, own_rd);
+    if (const auto e = ctx_.vbus_pulse.update(now_ms, ctx_.pm_online ? ctx_.vbus_fast_mv : -1, ctx_.pm.current_ma, ctx_.inline_mode); e != pd::VbusPulse::Edge::None) [[unlikely]]
+        log_vbus_pulse(ctx_.vbus_pulse, e, ctx_.vbus_fast_mv, ctx_.pm.current_ma, ctx_.inline_mode);
     if (hr_recover_.armed()) hr_recover_poll(now_ms);
     if (reset_gap_) [[unlikely]] reset_gap_poll(now_ms);
     if (present_.active()) present_poll(now_ms);
