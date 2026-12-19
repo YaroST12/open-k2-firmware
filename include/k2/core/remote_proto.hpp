@@ -2531,7 +2531,7 @@ template <Backend B>
         if (p[0] >= charger_test::kLevelCount) return reply_bad_arg(f);
         return reply_status_or_byte(f, backend.charger_level(p[0]), p[0]);
     case Cmd::ChargerSweepDepth: {
-        if (!p.empty() && !ctsweep::depth_offered(p[0])) return reply_bad_arg(f);   // past the range, or Phone (retired 2026-12-19)
+        if (!p.empty() && p[0] >= ctsweep::kDepthCount) return reply_bad_arg(f);   // Phone (2, retired 2026-12-19): the backend refuses it
         const auto r = backend.charger_sweep_depth(p.empty() ? nullptr : &p[0]);
         return reply_status_or_byte(f, r.status, r.depth);
     }

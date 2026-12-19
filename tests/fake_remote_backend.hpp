@@ -43,6 +43,7 @@ struct Fake {
     uint8_t depth_set = 0xFF, depth_now = 1; int depth_sets = 0; Status depth_status = Status::Ok;   // what charger_sweep_depth() was given, and its answer
     ChargerSweepDepthReply charger_sweep_depth(const uint8_t* set) {
         calls++;
+        if (set && *set == 2) return {Status::BadArg, depth_now};   // Phone, retired: the firmware's backend refuses it (Remote::charger_sweep_depth)
         if (set) { depth_set = *set; ++depth_sets; if (depth_status == Status::Ok) depth_now = *set; }
         return {depth_status, depth_now};
     }

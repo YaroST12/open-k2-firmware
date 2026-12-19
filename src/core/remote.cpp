@@ -321,6 +321,7 @@ remote::ChargerSweepDepthReply Remote::charger_sweep_depth(const uint8_t* set) {
     remote::ChargerSweepDepthReply r;
     if (set) {
         if (ui_.charger_test_busy()) { r.status = remote::Status::Busy; return r; }
+        if (*set == std::uint8_t(ctsweep::Depth::Phone)) K2LOG("[TEST] sweep step Phone refused: retired, 100 mV steps\n");
         if (!ui_.charger_test_set_sweep_depth(*set)) { r.status = remote::Status::BadArg; return r; }
     }
     r.depth = ui_.charger_test_sweep_depth();
