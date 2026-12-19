@@ -503,8 +503,10 @@ void Sink::note_xiaomi_svid(std::uint32_t now) {
 void Sink::send_request(std::uint32_t now, bool may_defer) {
     // A sink-initiated Request waits for the Xiaomi chain to end and for the source's SinkTxOK (tick() sends it when both clear; the
     // Accept timer starts then). Answers to the source's own messages and the release / abort paths call this without may_defer.
+    // Also behind our own informational EPR_Get_Source_Cap until its list is in, and behind a message of ours still queued: a
+    // chunk request queued after the Request overwrote it in the one TX slot, and the Accept timer then sent our Hard Reset.
     const bool chain = may_defer && xiaomi_chain_active(now);
-    if (chain || (may_defer && txok_.hold(rev_, now))) {
+    if (chain || (may_defer && (own_ams_open() || txok_.hold(rev_, now)))) {
         deferred_ = Deferred::Request;
         if (chain) xm_.req_held = true;
         retry_pending_ = false;
@@ -534,7 +536,7 @@ void Sink::send_request(std::uint32_t now, bool may_defer) {
 }
 
 void Sink::send_epr_enter(std::uint32_t now, bool may_defer) {
-    if (may_defer && (xiaomi_chain_active(now) || txok_.hold(rev_, now))) {
+    if (may_defer && (xiaomi_chain_active(now) || own_ams_open() || txok_.hold(rev_, now))) {
         deferred_ = Deferred::EprEnter;
         st_.epr_fail = 0;
         st_.state = SinkState::EprEntering;
@@ -698,6 +700,7 @@ Err Sink::trigger(Choice c, std::uint32_t now) {
     wait_retries_ = 0;
     verify_ = false;            // a new wish ends the check of the last release
     st_.verifying = false;
+    release_pending_ = false;   // and a release still waiting for the info list (Ready: nothing else is in flight here)
     if (defer) {
         if (st_.epr_mode) { proceed_after_epr_caps(now, false); return Err::Ok; }
         epr_caps_seen_ = false;
@@ -866,6 +869,11 @@ K2_COLD void Sink::release(std::uint32_t now) {
     // Already at 5 V on PDO 1: a release only lets go of the hold. Asking for PDO 1 again put a Request in flight for nothing and
     // made a charger-test START right after `pd attach` refuse with "Requesting PD. Wait" (OnePlus 120 W, 2026-11-29).
     if (contract_ && st_.pos == 1 && st_.state == SinkState::Ready) { st_.held = false; return; }
+    // Our informational EPR list is still coming in chunks: the 5 V Request waits for it (tick settles it), as send_request() does.
+    if (st_.state == SinkState::Ready && own_ams_open()) {
+        release_pending_ = true;
+        return;
+    }
     // Another Request is in flight (for a voltage above 5 V): the sink is the single gate, so the release is queued behind it
     // and goes out at its PS_RDY / Reject (settle_release). A second Request now would be sent before the first one's PS_RDY, the
     // source's Accept and PS_RDY for the first would be taken as the answer to the second, and the sink would believe in 5 V while
@@ -1461,7 +1469,7 @@ void Sink::tick(std::uint32_t now) {
             xm_.req_held = false;
         } else {
             // The state timers (Accept, EPR enter) start when the message goes out: nothing below runs meanwhile.
-            if (!tx_pending_ && !xiaomi_chain_active(now) && !txok_.hold(rev_, now)) {
+            if (!own_ams_open() && !xiaomi_chain_active(now) && !txok_.hold(rev_, now)) {
                 const Deferred d = deferred_;
                 deferred_ = Deferred::None;
                 if (d == Deferred::Request) send_request(now);
@@ -1501,6 +1509,10 @@ void Sink::tick(std::uint32_t now) {
 #else
             if (tx_pending_ || retx_pending_ || vbus_external_) break;   // an external VBUS owner: no verify, no keep-alive, nothing of our own
 #endif
+            if (release_pending_) {   // a release that waited for our EPR info list (release())
+                if (!own_ams_open()) settle_release(now);
+                break;
+            }
             if (verify_) { verify_vbus(now); break; }
             if (ka_silence_ != KaSilence::Off && due(ka_silence_until_)) ka_silence_ = KaSilence::Off;   // the bound
             if (st_.held && contract_ && (plan_.type == PdoType::Pps || plan_.type == PdoType::Avs) &&

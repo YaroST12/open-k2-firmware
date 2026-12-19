@@ -556,6 +556,9 @@ private:
     void answer_epr_sink_caps();
     void answer_revision();
     Err ask_gate(std::uint32_t now);        // request_pps_status / request_revision: may a question go now
+    // A sink-initiated Request / EPR entry / release must wait: a message of ours is still queued (one TX slot), or our informational
+    // EPR_Get_Source_Cap is being answered (a Request between its chunks, or its chunk request over the queued Request).
+    bool own_ams_open() const { return tx_pending_ || st_.epr_info == EprInfo::Pending; }
 #if K2_OPPO_PROBE
     // DR_Swap and the OPPO probe (request_dr_swap, oppo_start)
     void queue_dr_swap(bool to_dfp, std::uint32_t now);
