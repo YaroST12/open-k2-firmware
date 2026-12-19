@@ -476,7 +476,7 @@ test("specProgress: the running line names the family, the item, the elapsed tim
   assert.equal(K.specProgress(Object.assign({}, fin, { fails: 1, save_failed: true })).tone, "error");
   const summary = K.specProgress(Object.assign({}, fin, { save: "summary" }));
   assert.equal(summary.tone, "caution");
-  assert.match(summary.text, /Run a charger test first/);
+  assert.match(summary.text, /Only the summary was saved\. This older firmware/);   // firmware before 2026-12-19 only
   const same = K.specProgress(Object.assign({}, fin, { save: "same", seen: 3 }));
   assert.equal(same.tone, "ok");
   assert.match(same.text, /Same as the saved run \(seen 3 times\)/);

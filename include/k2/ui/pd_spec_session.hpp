@@ -142,7 +142,7 @@ public:
         std::uint8_t chained = 0;              // retired 2026-12-19 (Then PD Spec left): written 0; older firmware: bit0 chained, bits1-3 the outcome
     };
     // The status's save byte (remote PD_SPEC status): none, pending, saved, same as the saved run (counted, not stored), summary only
-    // (the card has no charger test: the section is in, the full run not kept), failed (nothing saved), partial (the section only: the
+    // (older firmware: a card with no charger test kept no full run; retired 2026-12-19, never sent), failed (nothing saved), partial (the section only: the
     // run file was refused for room, or gave up / lost).
     static constexpr std::uint8_t kSaveNone = 0, kSavePending = 1, kSaveSaved = 2, kSaveSame = 3, kSaveSummary = 4, kSaveFailed = 5,
                                   kSavePartial = 6;
@@ -156,7 +156,7 @@ public:
     // Partial = the section is in, the file was refused (storage full) or the result went first. Only a card a charger test made keeps
     // the full run: Summary = the section is in, the card has no charger test. A card whose stored run has this run's outcome
     // (pdspec::same_agg on every check) is not written: Same, its seen count bumped (seen()).
-    enum class Save : std::uint8_t { None, Pending, Saved, Failed, RunPending, Partial, Same, Summary };
+    enum class Save : std::uint8_t { None, Pending, Saved, Failed, RunPending, Partial, Same };
     Save save() const { return save_; }
     bool run_full() const { return run_full_; }   // Partial because the volume had no room (else: refused, gave up, result gone)
     std::uint16_t seen() const { return seen_; }  // Same: how often the stored run's outcome was seen, this run included

@@ -661,7 +661,8 @@ void test_run_file_refused_footer() {
     stub_cards_reset();
 }
 
-// A charger with no charger test keeps the summary only (Caution); a re-run with the saved run's outcome is counted (Ok tone).
+// A charger with no scan keeps its run (since 2026-12-19: no "Run a charger test first" footer); a re-run with the saved run's outcome is
+// counted (Ok tone).
 void test_run_kept_footers() {
     for (uint8_t rot = 0; rot < 4; rot++) {
         fixture(); g_now = 1000; stub_cards_reset();
@@ -675,16 +676,9 @@ void test_run_kept_footers() {
             settle(ui);
         };
         run_once();
-        CHECK_EQ(int(ui.pd_spec().save()), int(PdSpecSession::Save::Summary));
-        CHECK_STR(foot(ui).c_str(), "Run a charger test first");
-        dump("run_needs_test", rot);
-        report_card::Card c;
-        CHECK_EQ(report_card::hw::get(ui.pd_spec().card_no(), c), true);
-        c.group[0].verdict = report_card::GV::Pass;
-        CHECK_EQ(int(report_card::hw::put(c)), int(report_card::Err::Ok));
-        run_once();
         CHECK_EQ(int(ui.pd_spec().save()), int(PdSpecSession::Save::Saved));
         CHECK_STR(foot(ui).c_str(), "");
+        dump("run_saved", rot);
         run_once();
         CHECK_EQ(int(ui.pd_spec().save()), int(PdSpecSession::Save::Same));
         CHECK_STR(foot(ui).c_str(), "Same as saved run x2");
@@ -714,7 +708,7 @@ void test_save_keys_on_the_settled_list() {
     CHECK_EQ(int(u.pd_spec().start(1u << int(sc::Family::Pps), g_now)), int(sc::StartResult::Ok));
     for (int i = 0; i < 400 && u.pd_spec().running(); i++) run(u, 200);
     run(u, 600);
-    CHECK_EQ(int(u.pd_spec().save()), int(PdSpecSession::Save::Summary));
+    CHECK_EQ(int(u.pd_spec().save()), int(PdSpecSession::Save::Saved));
     const std::uint16_t card = u.pd_spec().card_no();
     report_card::Card c;
     CHECK_EQ(report_card::hw::get(card, c), true);
@@ -727,7 +721,7 @@ void test_save_keys_on_the_settled_list() {
     long_list();
     for (int i = 0; i < 400 && u.pd_spec().running(); i++) run(u, 200);
     run(u, 600);
-    CHECK_EQ(int(u.pd_spec().save()), int(PdSpecSession::Save::Saved));   // the run file too: the card has its charger test
+    CHECK_EQ(int(u.pd_spec().save()), int(PdSpecSession::Save::Same));   // the settled list's card: the same outcome as its saved run, counted
     CHECK_EQ(u.pd_spec().card_no(), card);
     std::uint16_t nums[4] = {};
     CHECK_EQ(report_card::hw::numbers(nums), 1u);   // no card from the short list
@@ -742,7 +736,7 @@ void test_save_records_provenance() {
     CHECK_EQ(int(u.pd_spec().start(1u << int(sc::Family::Pps), g_now)), int(sc::StartResult::Ok));
     for (int i = 0; i < 400 && u.pd_spec().running(); i++) run(u, 200);
     run(u, 600);
-    CHECK_EQ(int(u.pd_spec().save()), int(PdSpecSession::Save::Summary));
+    CHECK_EQ(int(u.pd_spec().save()), int(PdSpecSession::Save::Saved));
     std::uint16_t nums[4] = {};
     std::array<std::uint8_t, k2::provenance::kBytes> rec{};
     k2::provenance::Prov p;
@@ -768,7 +762,7 @@ Ui &warn_scene(std::unique_ptr<Ui> &h, uint8_t rot) {
         CHECK_EQ(int(u.pd_spec().start(1u << int(sc::Family::Pps), g_now)), int(sc::StartResult::Ok));
         for (int i = 0; i < 400 && u.pd_spec().running(); i++) run(u, 200);
         run(u, 600);
-        CHECK_EQ(int(u.pd_spec().save()), int(PdSpecSession::Save::Summary));
+        CHECK_EQ(int(u.pd_spec().save()), int(PdSpecSession::Save::Saved));
     }
     fixture(); g_now = 1000; set_known_charger();
     g_stub.caps.pdos[3] = pd::decode_pdo((400u << 10) | 225);

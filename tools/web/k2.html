@@ -5989,7 +5989,7 @@ var K2Kit = (function () {
   function specSaved(st, r) {
     var caution = function (t) { return { tone: r.tone === "error" ? "error" : "caution", text: r.text + " " + t }; };
     if (st.save_failed) return caution("Not saved whole to its card. Read the result now.");
-    if (st.save === "summary") return caution("Only the summary was saved. Run a charger test first to keep the full run.");
+    if (st.save === "summary") return caution("Only the summary was saved. This older firmware keeps the full run only on a scanned card.");
     if (st.save === "same") return { tone: r.tone, text: r.text + " Same as the saved run (seen " + st.seen + " times)." };
     return r;
   }

@@ -24,10 +24,10 @@
 // The PD Spec run itself (the result blob the remote's PD_SPEC read serves, ~1-2.7 KB, over a packed record) is a plain file
 // /rc/NNNN.psc beside the packed files (packstore lists only NN.pk), one per card that keeps a section, for the kMaxRuns newest:
 // it goes with its card's section (a new section, eviction, removal) and a save beyond the cap drops the run of the card with the oldest
-// save stamp (a card's charger-test or section save renews it). Only a card a charger test made keeps a run (Card::tested): the
-// run belongs with the charger test's results. A START of several runs (a list change, the unlock passes) is the exception: each run goes to
-// the card of its own list (Identity::own_list: sid, list, cable class; a new card when the charger has none for it) and keeps its run file
-// there, so every list's run survives; the charger keeps kMaxLists lists, the oldest of the others goes. A re-run with the same outcome is counted, not stored: /rc/NNNN.pss (RunSeen, inline,
+// save stamp (a card's charger-test or section save renews it). Every card with a section keeps its run (user 2026-12-19: the two
+// tests write their parts alone; until then only a charger-test card did). A START of several runs (a list change, the unlock passes) puts
+// each run on the card of its own list (Identity::own_list: sid, list, cable class; a new card when the charger has none for it), so every
+// list's run survives; the charger keeps kMaxLists lists, the oldest of the others goes. A re-run with the same outcome is counted, not stored: /rc/NNNN.pss (RunSeen, inline,
 // no data block) beside the run holds how often and when last; it goes with the run.
 // The in-RAM index (fingerprint, stamp, number per card) is built on the first use and kept up to date by every write.
 // One charger, several lists (k2/chargertest/list_tag.hpp): a charger whose identity is known (Identity::sid) keeps one card record per
@@ -263,7 +263,6 @@ private:
     ListTag tag_;
     std::uint32_t tag_sid_ = 0;
     std::uint16_t tag_no_ = 0;
-    bool own_run_ = false;   // the last spec_card chose a card by its own list (Identity::own_list): put_run keeps the run file on it though no charger test did
     bool tag_pending_ = false;
     bool stepped_ = false;
     bool tag_side_done_ = false;   // flush_tag: the sidecar is written, the group cap goes on (stepped mode)

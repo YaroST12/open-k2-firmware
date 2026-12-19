@@ -5427,7 +5427,7 @@ def render_pdspec(r):
         if s.get("save_failed"):
             out += "\nWARNING: the run was not saved whole to its card (storage full?): read it now with pd-spec result"
         if s.get("save") == "summary":
-            out += "\nNOTE: only the summary was saved: run a charger test of this charger first to keep the full run"
+            out += "\nNOTE: only the summary was saved (older firmware: the full run is kept only on a card with a protocol scan)"
         elif s.get("save") == "same":
             out += f"\nSame outcome as the card's saved run (seen {s['seen']} times): nothing new written"
         elif s.get("save") == "none" and s["state"] == "finished" and s["stop"] != "done":

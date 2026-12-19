@@ -413,7 +413,7 @@ std::uint16_t PdSpecSession::run_card(int i) const { return i + 1 == n_rows_ ? s
 void PdSpecSession::row_card() { if (n_rows_) g_rows[n_rows_ - 1].card = saved_card(); }
 
 std::uint16_t PdSpecSession::saved_card() const {
-    return save_ == Save::Saved || save_ == Save::Summary || save_ == Save::Partial || save_ == Save::Same ? card_no_ : 0;
+    return save_ == Save::Saved || save_ == Save::Partial || save_ == Save::Same ? card_no_ : 0;
 }
 
 // The finished run's row for the list-of-runs page: its list's best offer, the score and the failed checks.
@@ -1160,11 +1160,6 @@ bool PdSpecSession::try_save_run(std::uint32_t now_ms) {
     if (e == report_card::Err::Busy) return false;   // not now: retried
     if (e == report_card::Err::Flash) return true;
     trim_owed_ = true;   // the run cap
-    if (e == report_card::Err::NotFound) {   // a card with no charger test keeps the section only
-        K2LOG("[PDSPEC] full run not kept: card %u has no charger test\n", unsigned(card_no_));
-        save_ = Save::Summary;
-        return true;
-    }
     save_ = e == report_card::Err::Ok ? Save::Saved : Save::Partial;
     run_full_ = e == report_card::Err::Full;
     return true;
@@ -1311,7 +1306,7 @@ std::uint16_t PdSpecSession::blob_len() const {
 PdSpecSession::Status PdSpecSession::status(std::uint32_t now_ms) const {
     Status s;
     s.start = last_start_;
-    constexpr std::uint8_t kSaveWire[] = {kSaveNone, kSavePending, kSaveSaved, kSaveFailed, kSavePending, kSavePartial, kSaveSame, kSaveSummary};   // by Save
+    constexpr std::uint8_t kSaveWire[] = {kSaveNone, kSavePending, kSaveSaved, kSaveFailed, kSavePending, kSavePartial, kSaveSame};   // by Save (kSaveSummary: older firmware only)
     s.save = kSaveWire[static_cast<std::size_t>(save_)];
     s.seen = save_ == Save::Same ? static_cast<std::uint8_t>(std::min<std::uint16_t>(seen_, 255)) : std::uint8_t{0};
     const bool unsaved = save_ == Save::Failed || save_ == Save::Partial;   // bit7: the finished run was not saved whole

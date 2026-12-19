@@ -1204,7 +1204,7 @@ static void test_spec_save_steps() {
     double worst_db = 0, worst_run = 0, worst_whole = 0, ref_run = 0;
     unsigned most_calls = 0;
     for (unsigned k = 0; k < 2 * (rc::kMaxRuns + 3); ++k) {
-        const bool fresh = k % 2 != 0;   // a charger with no card (its card is made, no run file kept) or one with its charger test
+        const bool fresh = k % 2 != 0;   // a charger with no card (its card is made) or one with its charger test: both keep the run file
         rc::Card seed = fresh ? card(0x9000 + k, 0) : card(0x8000 + 1 + k);
         std::vector<std::uint8_t> blob = spec_blob_of(k);
         double whole = 0;
@@ -1222,17 +1222,17 @@ static void test_spec_save_steps() {
         step(worst_db, [&] { CHECK_EQ(int(v.s->spec_section(seed.card_no, blob_fill, &blob)), int(rc::Err::Ok)); });
         for (bool more = true; more;) step(worst_db, [&] { more = v.s->trim_step(seed.card_no); });
         RunBytes r = run_of(k, 2766);
-        step(worst_run, [&] { CHECK_EQ(int(v.s->put_run(seed.card_no, r.b.size(), run_fill, &r, false)), int(fresh ? rc::Err::NotFound : rc::Err::Ok)); });
+        step(worst_run, [&] { CHECK_EQ(int(v.s->put_run(seed.card_no, r.b.size(), run_fill, &r, false)), int(rc::Err::Ok)); });
         for (bool more = true; more;) step(worst_db, [&] { more = v.s->trim_step(seed.card_no); });
         worst_whole = std::max(worst_whole, whole);
         most_calls = std::max(most_calls, calls);
         CHECK_EQ(spec_is(*v.s, seed.card_no, k), true);
-        CHECK_EQ(v.s->run_size(seed.card_no) != 0, !fresh);
+        CHECK_EQ(v.s->run_size(seed.card_no) != 0, true);
         rc::Card rseed = fresh ? card(0x9000 + k, 0) : card(0x8000 + 1 + k);
         CHECK_EQ(int(ref.s->put_spec(rseed, blob_fill, &blob)), int(rc::Err::Ok));
         CHECK_EQ(rseed.card_no, seed.card_no);
         ref.disk.reset_counters();
-        CHECK_EQ(int(put_run(*ref.s, rseed.card_no, r)), int(fresh ? rc::Err::NotFound : rc::Err::Ok));
+        CHECK_EQ(int(put_run(*ref.s, rseed.card_no, r)), int(rc::Err::Ok));
         ref_run = std::max(ref_run, ref.disk.cost_ms());
     }
     v.reboot();
@@ -1255,7 +1255,7 @@ static void test_spec_save_steps() {
 }
 
 // One START that ends in several lists saves one run per list back to back, the first on the charger test's card (a section and its run
-// file), each later list on a card of its own (a section; the run file is kept only on a card with a charger test, put_run says NotFound),
+// file), each later list on a card of its own (a section and its run file: every card with a section keeps its run since 2026-12-19),
 // with no idle time between them to refill the pre-erased pool. On a volume at steady state (every card, section and run kept): with the
 // idle pre-erase done (the free pool and the stale half of every metadata pair) no call of the burst erases, so none holds the
 // loop past a few ms of programs; without it the calls erase 45 ms a block. Peak blocks stay within the caps' room.
@@ -1293,7 +1293,7 @@ static void test_spec_burst_after_idle_pre_erase() {
             CHECK_EQ(wrote, !first);
             step([&] { CHECK_EQ(int(v.s->spec_section(seed.card_no, blob_fill, &blob)), int(rc::Err::Ok)); });
             for (bool more = true; more;) step([&] { more = v.s->trim_step(seed.card_no); });
-            step([&] { CHECK_EQ(int(v.s->put_run(seed.card_no, r.b.size(), run_fill, &r, false)), int(first ? rc::Err::Ok : rc::Err::NotFound)); });
+            step([&] { CHECK_EQ(int(v.s->put_run(seed.card_no, r.b.size(), run_fill, &r, false)), int(rc::Err::Ok)); });
             for (bool more = true; more;) step([&] { more = v.s->trim_step(seed.card_no); });
         }
     }
@@ -1364,16 +1364,17 @@ static void test_orphan_run_file_is_dropped() {
     CHECK_EQ(run_is(*v.s, seed.card_no, a), true);
 }
 
-// Only a card a charger test made keeps the full run: the PD Spec tool's own card (made from the identity) keeps the section alone.
-static void test_run_needs_a_charger_test() {
+// A card PD Spec made from the identity keeps its full run with no scan on it (user 2026-12-19; until then put_run said NotFound), and
+// the scan of the same charger that lands on that card later keeps it.
+static void test_a_pd_spec_card_keeps_its_run() {
     Vol v;
     Store& s = *v.s;
     rc::Card seed;
     seed.id.fp = 0x7801;
     CHECK_EQ(int(s.put_spec(seed, spec_blob_of(1))), int(rc::Err::Ok));
     RunBytes a = run_of(1, 1500);
-    CHECK_EQ(int(put_run(s, seed.card_no, a)), int(rc::Err::NotFound));
-    CHECK_EQ(s.run_size(seed.card_no), 0u);
+    CHECK_EQ(int(put_run(s, seed.card_no, a)), int(rc::Err::Ok));
+    CHECK_EQ(run_is(s, seed.card_no, a), true);
     rc::Identity id; id.fp = 0x7801;
     CHECK_EQ(s.card_of(id), seed.card_no);
     rc::Card tested = card(0x7801);   // the charger test of the same charger lands on that card
@@ -2497,16 +2498,15 @@ static void test_spec_save_stepped() {
                  int(rc::Err::Ok));
         stepped_trim(v, k, [&] { return v.s->trim_step(no); });
         RunBytes r = run_of(n, 2766);
-        CHECK_EQ(int(stepped(v, k, [&] { return v.s->put_run(no, r.b.size(), run_fill, &r, false); })), int(fresh ? rc::Err::NotFound : rc::Err::Ok));
+        CHECK_EQ(int(stepped(v, k, [&] { return v.s->put_run(no, r.b.size(), run_fill, &r, false); })), int(rc::Err::Ok));
         stepped_trim(v, k, [&] { return v.s->trim_step(no); });
         CHECK_EQ(v.s->busy(), false);
         CHECK_EQ(spec_is(*v.s, no, n), true);
-        CHECK_EQ(v.s->run_size(no) != 0, !fresh);
-        if (!fresh) CHECK_EQ(run_is(*v.s, no, r), true);
+        CHECK_EQ(run_is(*v.s, no, r), true);
         rc::Card rseed = fresh ? card(0x9000 + n, 0) : card(0x8000 + 1 + n);
         CHECK_EQ(int(ref.s->put_spec(rseed, blob_fill, &blob)), int(rc::Err::Ok));
         CHECK_EQ(rseed.card_no, no);
-        CHECK_EQ(int(put_run(*ref.s, rseed.card_no, r)), int(fresh ? rc::Err::NotFound : rc::Err::Ok));
+        CHECK_EQ(int(put_run(*ref.s, rseed.card_no, r)), int(rc::Err::Ok));
     }
     v.reboot();
     ref.reboot();
@@ -2682,7 +2682,8 @@ static void test_two_tools_two_lists_one_card() {
 }
 
 // The two tests run alone (user decision 2026-12-19): in any order each writes its own part of the charger's one card and keeps the
-// other's. Both lists alike (one entry) and the 2026-12-12 OnePlus pair (CT 6 PDOs, PD Spec 7: two entries, one row).
+// other's. Both lists alike and the 2026-12-12 OnePlus pair (scan 6 PDOs, PD Spec 7): one card either way. PD Spec keeps its full run
+// whether or not a scan made the card, and a scan that joins a card PD Spec made gives it the scan's list.
 static void test_each_test_writes_its_own_part_in_any_order() {
     enum Tool { Ct, Spec };
     constexpr Tool kOrders[4][2] = {{Ct, Spec}, {Spec, Ct}, {Spec, Spec}, {Ct, Ct}};
@@ -2692,56 +2693,68 @@ static void test_each_test_writes_its_own_part_in_any_order() {
         for (const auto& order : kOrders) {
             Vol v; Store& s = *v.s;
             unsigned cts = 0, specs = 0;
-            std::uint16_t ct_no = 0, spec_no = 0;
+            std::uint16_t no = 0;
+            RunBytes run;
             for (Tool t : order) {
                 if (t == Ct) {
                     rc::Card c = vcard(six, 0x600, 2);
                     CHECK_EQ(int(s.put(c)), 0);
                     cts++;
-                    ct_no = c.card_no;
+                    if (no) CHECK_EQ(c.card_no, no);
+                    no = c.card_no;
                 } else {
                     rc::Card sp = vseed(spec_list, two ? 0x700 : 0x600);
                     CHECK_EQ(int(s.put_spec(sp, spec_blob_of(++specs))), 0);
-                    spec_no = sp.card_no;
+                    if (no) CHECK_EQ(sp.card_no, no);
+                    no = sp.card_no;
+                    run = run_of(specs, 900);
+                    CHECK_EQ(int(put_run(s, no, run)), int(rc::Err::Ok));   // the full run, with or without a scan on the card
                 }
                 s.flush_tag();
             }
-            CHECK_EQ(nums(s).size(), 1u);   // one row for the charger, whatever ran first
-            // The row (the group's lead, the highest-power list) is the tested card, except PD Spec first on another list: then the
-            // row is PD Spec's card and the charger test's part sits on the group's other entry (open point 2026-12-19).
-            const bool split = two && order[0] == Spec && cts;
-            CHECK_EQ(nums(s)[0], split ? spec_no : cts ? ct_no : spec_no);
+            CHECK_EQ(alln(s).size(), 1u);   // one card for the charger, whatever ran first
+            CHECK_EQ(nums(s)[0], no);
+            rc::Card got;
+            CHECK_EQ(s.get(no, got), true);
+            CHECK_EQ(got.tested(), cts > 0);
             if (cts) {
-                CHECK_EQ(s.card_of(vcard(six, 0x600).id), ct_no);
-                rc::Card got;
-                CHECK_EQ(s.get(ct_no, got), true);
-                CHECK_EQ(int(got.group[0].verdict), int(rc::GV::Pass));   // the charger test's part stays as it wrote it
+                CHECK_EQ(s.card_of(vcard(six, 0x600).id), no);
+                CHECK_EQ(int(got.group[0].verdict), int(rc::GV::Pass));   // the scan's part stays as it wrote it
                 CHECK_EQ(int(got.group[1].verdict), int(rc::GV::Pass));
-                CHECK_EQ(got.runs, int(cts));   // a card PD Spec made counts no charger-test run
+                CHECK_EQ(got.runs, int(cts));   // a card PD Spec made counts no scan run
+                std::uint32_t sid = 0; rc::ListTag t;
+                CHECK_EQ(s.list_of(no, sid, t), true);
+                CHECK_EQ(t.same_list(six), true);   // the card carries the scan's list
             }
+            CHECK_EQ(s.has_spec(no), specs > 0);
             if (specs) {
-                // The section stays where PD Spec put it: the tested card of the same list, or (PD Spec first on another list) the
-                // group's other entry.
-                CHECK_EQ(s.has_spec(spec_no), true);
-                CHECK_EQ(spec_is(s, spec_no, specs), true);
-                if (order[0] == Ct || !two) CHECK_EQ(spec_no, ct_no ? ct_no : spec_no);
-            } else {
-                CHECK_EQ(s.has_spec(ct_no), false);
+                CHECK_EQ(spec_is(s, no, specs), true);   // the newest section, whatever saved after it
+                CHECK_EQ(run_is(s, no, run), true);      // and its run file
             }
-            // The full run file: a card with a charger test keeps it; a card only PD Spec made keeps the section alone (NotFound,
-            // "Run a charger test first"; open point 2026-12-19, the 2026-12-09 rule).
-            if (specs) {
-                RunBytes r = run_of(specs, 900);
-                rc::Card row;
-                CHECK_EQ(s.get(spec_no, row), true);
-                CHECK_EQ(int(put_run(s, spec_no, r)), int(row.tested() ? rc::Err::Ok : rc::Err::NotFound));
-                CHECK_EQ(row.tested(), cts > 0 && !split);
-            }
+            v.reboot();
+            CHECK_EQ(alln(*v.s).size(), 1u);
+            if (specs) CHECK_EQ(run_is(*v.s, no, run), true);
         }
     }
 }
 
-// PD Spec first: its card; the charger test's other list is the group's second entry (one row); the next PD Spec run goes to the tested one.
+// A scan on another list of a charger with a scanned card still makes its own entry (one row): the join is only for a card PD Spec made.
+static void test_a_scan_joins_only_a_pd_spec_card() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65), b = lt(45);
+    rc::Card c1 = vcard(a, 0x600);
+    CHECK_EQ(int(s.put(c1)), 0);
+    s.flush_tag();
+    rc::Card c2 = vcard(b, 0x500);
+    CHECK_EQ(int(s.put(c2)), 0);
+    s.flush_tag();
+    CHECK_COND(c2.card_no != c1.card_no);
+    CHECK_EQ(alln(s).size(), 2u);
+    CHECK_EQ(nums(s).size(), 1u);
+}
+
+// PD Spec first: its card; the scan on another list joins that card and gives it its list (user 2026-12-19; before, the scan made the
+// group's second entry and the row led with PD Spec's card); the next PD Spec run goes to the same card.
 static void test_pdspec_first_then_the_charger_test() {
     Vol v; Store& s = *v.s;
     const auto six = lt(65, rc::kClsOnePlus), seven = lt(80, rc::kClsFiveA);
@@ -2749,7 +2762,14 @@ static void test_pdspec_first_then_the_charger_test() {
     CHECK_EQ(int(s.put_spec(sp, spec_blob_of(1))), 0);
     rc::Card ct = vcard(six, 0x600);
     CHECK_EQ(int(s.put(ct)), 0);
-    CHECK_EQ(nums(s).size(), 1u);
+    CHECK_EQ(ct.card_no, sp.card_no);
+    CHECK_EQ(alln(s).size(), 1u);
+    CHECK_EQ(s.has_spec(ct.card_no), true);
+    s.flush_tag();
+    std::uint32_t sid = 0; rc::ListTag t;
+    CHECK_EQ(s.list_of(ct.card_no, sid, t), true);
+    CHECK_EQ(t.same_list(six), true);
+    CHECK_EQ(int(t.cls), int(rc::kClsOnePlus));
     rc::Card sp2 = vseed(seven, 0x700);
     CHECK_EQ(int(s.put_spec(sp2, spec_blob_of(2))), 0);
     CHECK_EQ(sp2.card_no, ct.card_no);
@@ -2988,6 +3008,7 @@ static void test_merge_refusals() {
 }
 
 int main() {
+    test_a_scan_joins_only_a_pd_spec_card();
     test_each_test_writes_its_own_part_in_any_order();
     test_pid0_pairs_group_by_their_list();
     test_pid0_chargers_of_one_vid_stay_apart();
@@ -3009,7 +3030,7 @@ int main() {
     test_run_files_capped();
     test_orphan_run_file_is_dropped();
     test_run_refused_at_the_floor();
-    test_run_needs_a_charger_test();
+    test_a_pd_spec_card_keeps_its_run();
     test_run_seen_again();
     test_run_costs();
     test_spec_section_makes_a_card();

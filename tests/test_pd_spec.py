@@ -758,10 +758,10 @@ class Reboot(unittest.TestCase):
         p = bytearray(17)
         self.assertIsNone(kr.decode_pdspec_status(bytes(p))["save"])   # older firmware: 17 bytes
         p = bytearray(19)
-        p[17] = 4   # summary only: the card has no charger test
+        p[17] = 4   # summary only (firmware before 2026-12-19: the card had no charger test)
         st = kr.decode_pdspec_status(bytes(p))
         self.assertEqual(st["save"], "summary")
-        self.assertIn("run a charger test", kr.render_pdspec({"pdspec": st}))
+        self.assertIn("older firmware", kr.render_pdspec({"pdspec": st}))
         p[17], p[18] = 3, 5   # same as the saved run, seen 5 times
         st = kr.decode_pdspec_status(bytes(p))
         self.assertEqual((st["save"], st["seen"]), ("same", 5))

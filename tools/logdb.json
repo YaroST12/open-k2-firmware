@@ -1089,6 +1089,7 @@
   "1092": "[PDSPEC] presentation refused: %s\n",
   "1093": "[PDSPEC] save end %u: %u passes, worst %u us, %u ms from the first try\n",
   "1094": "[TEST] pps/avs sweep refused: PD Spec runs the sweeps\n",
-  "1095": "[TEST] scp sweep refused: Deep only\n"
+  "1095": "[TEST] scp sweep refused: Deep only\n",
+  "1096": "[CARD] scan joins card %u of the charger: its list replaces PD Spec's\n"
  }
 }

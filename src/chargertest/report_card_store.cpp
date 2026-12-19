@@ -449,7 +449,6 @@ Err Store::spec_card(Card& seed, bool& wrote, bool defer) {
         return t == Err::Again ? Err::Again : Err::Busy;
     }
     prov_on_ = false;   // the section carries its own; the card's sidecar keeps the charger test's
-    own_run_ = seed.id.own_list;
     ensure();
     int i = find_entry(seed.id, true);
     std::uint16_t no;
@@ -607,6 +606,18 @@ int Store::find_entry(const Identity& id, bool spec) const {
     if (tagged && (!spec || id.own_list)) {
         for (unsigned i = 0; i < n_; ++i)
             if (idx_[i].sid == sid && idx_[i].lh == lh && idx_[i].cls == id.list->cls) return int(i);
+    }
+    if (tagged && !spec) {
+        // A protocol scan of a charger that only PD Spec has saved (no entry tested) joins the charger's lead card whatever list PD Spec
+        // saw; the card takes the scan's list (user 2026-12-19: one card per charger, the mirror of PD Spec joining the tested card).
+        int lead = -1;
+        for (unsigned k = 0; k < n_; ++k) {
+            const Ent& e = idx_[k];
+            if (!of_charger(e, sid, vk)) continue;
+            if (e.tested) { lead = -1; break; }
+            if (lead < 0 || (is_rep(k) && !is_rep(unsigned(lead))) || (is_rep(k) == is_rep(unsigned(lead)) && e.stamp > idx_[unsigned(lead)].stamp)) lead = int(k);
+        }
+        if (lead >= 0) return lead;
     }
     int i = find_card(id);
     if (i >= 0 && sid != 0) {   // the same list from another charger is not its card (the default lists are shared: 5/9/15/20 V)
@@ -915,6 +926,8 @@ void Store::ensure() const {
     prov_n_ = prov_on_ ? std::uint8_t(prov.size()) : 0;
     if (prov_on_) std::copy(prov.begin(), prov.end(), prov_.begin());
     if (i >= 0) {
+        if (const Ent& e = idx_[unsigned(i)]; !e.tested && tag_sid_ != 0 && (e.lh != list_hash(tag_) || e.cls != tag_.cls))
+            K2LOG("[CARD] scan joins card %u of the charger: its list replaces PD Spec's\n", unsigned(e.card_no));
         adopt_group(unsigned(i));
         c.id.fp = idx_[unsigned(i)].fp;   // joined by the alternate: the card keeps the fingerprint it was stored under
         had = load(idx_[unsigned(i)], prev);   // rec_buf() holds the stored record now
@@ -1074,7 +1087,6 @@ Err Store::put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, 
     ensure();
     const int i = by_no(card_no);
     if (i < 0 || !idx_[unsigned(i)].spec) return Err::Invalid;
-    if (!idx_[unsigned(i)].tested && !own_run_) return Err::NotFound;
     // the new file is whole before the old one goes: its blocks on top of the journal floor
     // A refused run takes the card's older one along: the file is always the run of the card's section.
     // (stepped: checked when the file starts; its own blocks count after that)

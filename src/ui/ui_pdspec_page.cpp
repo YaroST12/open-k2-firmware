@@ -78,9 +78,8 @@ constexpr const char *kNotSaved = K2_P("Not saved to card");
 constexpr const char *kRunFull = K2_P("Storage full. Run unsaved");   // the card has the section, the volume had no room for the run
 constexpr const char *kRunNotSaved = K2_P("Full run not saved");        // the same for any other cause (gave up, result gone)
 static_assert(fits_px_p(kSmallAdvPx, kRunFull, kFooterTextPx) && fits_px_p(kSmallAdvPx, kRunNotSaved, kFooterTextPx), "the run footer is wider than the footer line");
-constexpr const char *kRunNeedsTest = K2_P("Run a charger test first");   // the section is in; only a charger-test card keeps the full run
 constexpr const char *kRunSame = K2_P("Same as saved run x");            // + the count (up to 65535): counted, nothing written
-static_assert(fits_px_p(kSmallAdvPx, kRunNeedsTest, kFooterTextPx) && fits_px_p(kSmallAdvPx, K2_P("Same as saved run x65535"), kFooterTextPx),
+static_assert(fits_px_p(kSmallAdvPx, K2_P("Same as saved run x65535"), kFooterTextPx),
               "a run footer is wider than the footer line");
 constexpr const char *kNoShare = K2_P("Too big to share");
 constexpr const char *kShareBusy = K2_P("Busy. Share again soon");
@@ -411,9 +410,6 @@ void PdSpecPage::compose_footer(uint32_t now_ms) {
     } else if (session().save() == PdSpecSession::Save::Partial) {
         foot_tone_ = FooterTone::Caution;
         foot_text_.put(session().run_full() ? kRunFull : kRunNotSaved);
-    } else if (session().save() == PdSpecSession::Save::Summary) {
-        foot_tone_ = FooterTone::Caution;
-        foot_text_.put(kRunNeedsTest);
     } else if (session().save() == PdSpecSession::Save::Same) {
         foot_tone_ = FooterTone::Ok;   // a state, not an alarm
         foot_text_.put(kRunSame).put_u32(session().seen());
