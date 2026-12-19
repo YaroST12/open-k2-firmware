@@ -1434,6 +1434,15 @@ def segment_lines(r):
             + ("; the list is the one an earlier presentation judged, nothing measured" if s.get("same") else "")]
 
 
+def run_line(card, r):
+    """One line for a saved run: its card, place in the START (presentation and run), list signature, score, failed checks, stop, time, cable."""
+    seg = r.get("segment") or {}
+    m = r.get("meta") or {}
+    sig = f"{r['fp']:08X}" if r.get("fp") is not None else "n/a"
+    return (f"card {card}: presentation {seg.get('pass', 0) + 1}, run {seg.get('index', 0) + 1}, sig {sig}, score {r['score']}, "
+            f"{r['tally']['fail']} fails, {r['stop']}, {r['elapsed_s']} s" + (f", cable {m['cable_text']}" if m.get("cable_text") else ""))
+
+
 def _seg_list_words(results):
     """Each result's list words: its own change trailer's old list, else the list the one before ended on."""
     words, prev_new, pas = [], None, 0

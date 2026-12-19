@@ -49,6 +49,11 @@ void fixture() {
 void run(Ui &ui, uint32_t ms) {
     for (uint32_t t = 0; t < ms; t += 5) { g_now += 5; ui.tick(g_now); ui.store_poll(g_now, true); }   // the main loop's flash step after the tick
 }
+// The same with the main loop's own flash gate (main_loop.cpp: store_poll(now, may_erase)): a save writes only while the ports are free for flash.
+// Hardware 2026-12-19: with ports_busy() as the gate no save between two runs of a START ever wrote ("card save gave up").
+void run_main(Ui &ui, uint32_t ms) {
+    for (uint32_t t = 0; t < ms; t += 5) { g_now += 5; ui.tick(g_now); ui.store_poll(g_now, !ui.flash_ports_busy()); }
+}
 Ui &boot(std::unique_ptr<Ui> &h) {
     h = std::make_unique<Ui>();
     h->init(g_now);
@@ -823,7 +828,60 @@ void test_unlock_passes_present_in_turn() {
     report_card::Card c;
     CHECK_EQ(report_card::hw::list({&c, 1}), size_t(1));   // one card, the plain pass's
     CHECK_EQ(int(s.save()), int(PdSpecSession::Save::None));   // the skipped passes save nothing
+    CHECK_EQ(s.run_rows(), 3);                       // the list-of-runs page's rows: the plain run and two skipped presentations
+    CHECK_COND(s.run_card(0) != 0);
+    CHECK_EQ(int(s.run_row(0).flags & PdSpecSession::kRowSame), 0);
+    for (int i = 1; i < 3; i++) {
+        CHECK_EQ(int(s.run_row(i).flags & PdSpecSession::kRowSame), int(PdSpecSession::kRowSame));
+        CHECK_EQ(int(s.run_row(i).ref), 1);
+        CHECK_EQ(int(s.run_row(i).pass), i);
+        CHECK_EQ(int(s.run_card(i)), 0);
+    }
+    CHECK_COND(s.run_row(0).v >= 5);
     finish(ui);
+}
+
+// The saves between the runs of a START go through the main loop's flash gate: the START is "active" between its runs (no other tool may
+// start), but it only waits for its own save then, so the gate must let it write. Both the list-change segment and the unlock passes.
+void test_saves_between_runs_pass_the_flash_gate() {
+    {   // a list change: the first segment is saved on the gate's say-so before the next starts
+        fixture();
+        g_stub.ext.caps_ext.valid = true;
+        stub_cards_reset();
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        CHECK_EQ(int(s.start(1u << int(sc::Family::Transitions), g_now)), int(sc::StartResult::Ok));
+        run_main(ui, 3000);
+        g_stub.caps.pdos[3] = pd::decode_pdo((240u << 10) | 300);
+        ++g_stub.caps.rx_count;
+        for (int i = 0; i < 4000 && !s.segment_pending(); i++) run_main(ui, 5);
+        CHECK_EQ(s.segment_pending(), true);
+        CHECK_EQ(ui.ports_busy(), true);              // no other tool may start
+        CHECK_EQ(ui.flash_ports_busy(), false);       // but the START's own save may write
+        const std::uint16_t before = s.run_no();
+        for (int i = 0; i < 400 && s.segment_pending(); i++) run_main(ui, 100);
+        CHECK_EQ(int(s.run_no()), int(before) + 1);   // the save finished and the next segment started
+        CHECK_COND(s.card_no() != 0);
+        CHECK_EQ(ui.flash_ports_busy(), true);        // the next run is on the wire
+        s.cancel();
+        run_main(ui, 200);
+    }
+    {   // the unlock passes
+        warm_fixture();
+        stub_cards_reset();
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        const std::uint8_t pps = 1u << int(sc::Family::Pps);
+        CHECK_EQ(int(s.start_waiting(pps, g_now, sc::kOptUnlocks)), int(sc::StartResult::Ok));
+        bool gap_seen = false;
+        for (int i = 0; i < 60000 && (s.active() || s.unlock_pass() < 2 || s.running()); i++) {
+            run_main(ui, 5);
+            if (s.save_gap()) { gap_seen = true; CHECK_EQ(ui.flash_ports_busy(), false); }
+        }
+        CHECK_EQ(gap_seen, true);
+        CHECK_EQ(s.run_rows(), 3);
+        CHECK_COND(s.run_card(0) != 0);               // the plain pass was saved before the next presentation
+    }
 }
 
 // A cancel between two presentations stops the sequence; what the first pass saved stays.
@@ -1977,6 +2035,7 @@ int main() {
     test_warm_start_presents_the_cable();
     test_unlock_passes_present_in_turn();
     test_unlock_cancel_between_passes();
+    test_saves_between_runs_pass_the_flash_gate();
     test_warm_wait_abort_gives_back();
     test_warm_start_without_a_spoof_is_unchanged();
     test_warm_start_refused_ra_refuses();

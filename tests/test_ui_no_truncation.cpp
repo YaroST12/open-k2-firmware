@@ -882,6 +882,10 @@ void test_spec_last_result_screens() {
             CHECK_EQ(ui.push_menu(Menu::PdSpec, g_t), true);
             draw_for_a_while(ui, "spec-last", rot, "last-result");
             g_t += 150; ui.on_button(Button::Plus, ButtonEvent::Short, g_t);
+            draw_for_a_while(ui, "spec-unlocks-focus", rot, "last-result");
+            g_t += 150; ui.on_button(Button::Ok, ButtonEvent::Short, g_t);   // the Unlocks toggle
+            draw_for_a_while(ui, "spec-unlocks-toggled", rot, "last-result");
+            g_t += 150; ui.on_button(Button::Plus, ButtonEvent::Short, g_t);
             draw_for_a_while(ui, "spec-last-focus", rot, "last-result");
             CHECK_EQ(ui.pd_spec_page()->last_focused(), true);
             g_t += 150; ui.on_button(Button::Ok, ButtonEvent::Short, g_t);

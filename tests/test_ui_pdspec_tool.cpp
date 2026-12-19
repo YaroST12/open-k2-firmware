@@ -505,10 +505,16 @@ void test_last_result_row() {
     std::unique_ptr<Ui> h; Ui &ui = boot(h);
     PdSpecPage &p = open(ui);
     CHECK_EQ(p.has_last(), false);
-    CHECK_STR(ui.labels().b[int(Button::Plus)].shrt, "");
-    CHECK_STR(ui.labels().b[int(Button::Minus)].shrt, "");
+    CHECK_STR(ui.labels().b[int(Button::Plus)].shrt, "Dn");   // START, then the Unlocks row
+    CHECK_STR(ui.labels().b[int(Button::Minus)].shrt, "Up");
     press(ui, Button::Plus);
-    CHECK_EQ(p.last_focused(), false);              // nothing to focus
+    CHECK_EQ(p.last_focused(), false);              // nothing to focus below Unlocks
+    CHECK_EQ(p.unlocks_focused(), true);
+    CHECK_STR(ok_label(ui).c_str(), "Toggle");
+    press(ui, Button::Plus);
+    CHECK_EQ(p.unlocks_focused(), true);            // the last row of a list without a result
+    press(ui, Button::Minus);
+    CHECK_EQ(p.unlocks_focused(), false);
     seed_section(0x1111, "First charger");
     run(ui, 120);
     CHECK_EQ(p.has_last(), true);                   // a section stored while the page is open
@@ -527,15 +533,22 @@ void test_last_result_row() {
     CHECK_STR(ui.labels().b[int(Button::Plus)].shrt, "Dn");
     press(ui, Button::Plus);
     run(ui, 60);
+    CHECK_EQ(p.unlocks_focused(), true);
+    press(ui, Button::Plus);
+    run(ui, 60);
     CHECK_EQ(p.last_focused(), true);
+    CHECK_EQ(p.unlocks_focused(), false);
     CHECK_STR(ok_label(ui).c_str(), "Open");
+    press(ui, Button::Minus);
     press(ui, Button::Minus);
     run(ui, 60);
     CHECK_EQ(p.last_focused(), false);
+    CHECK_EQ(p.unlocks_focused(), false);
     CHECK_STR(ok_label(ui).c_str(), "Start");
     press(ui, Button::Ok);                          // START arms as before
     CHECK_EQ(p.armed(), true);
     press(ui, Button::Plus);                        // any other key disarms; Plus also moves the focus
+    press(ui, Button::Plus);
     run(ui, 60);
     CHECK_EQ(p.armed(), false);
     CHECK_EQ(p.last_focused(), true);
@@ -565,7 +578,7 @@ void test_last_result_row() {
         run(ui, 120);
         CHECK_EQ(pr.has_last(), false);
         CHECK_EQ(pr.last_focused(), false);
-        CHECK_STR(ui.labels().b[int(Button::Plus)].shrt, "");
+        CHECK_STR(ui.labels().b[int(Button::Plus)].shrt, "Dn");
         seed_section(0x1111, "First charger");
         seed_section(0x2222, "Second charger");
     }
@@ -966,7 +979,75 @@ void test_dump_list_warning() {
     }
 }
 
+// Review's Unlocks row flips with OK and START carries it; a START of several runs ends on the Lists page, one row per run: OK opens the run
+// in RAM on Results (BACK returns to Lists) and an earlier run on its card. K2_DUMP: Review with the row and Lists in four rotations.
+void test_unlocks_and_lists() {
+    for (uint8_t rot = 0; rot < 4; rot++) {
+        fixture(); g_now = 50000000; stub_cards_reset();
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        ui.set_rotation(rot, g_now);
+        PdSpecPage &p = open(ui);
+        press(ui, Button::Plus);
+        press(ui, Button::Ok);                          // the toggle
+        run(ui, 60);
+        CHECK_EQ(p.unlocks_focused(), true);
+        CHECK_EQ(ui.pd_spec().unlocks(), false);        // a START carries it, nothing is running now
+        dump("review_unlocks", rot);
+        press(ui, Button::Minus);
+        press(ui, Button::Ok);
+        press(ui, Button::Ok);                          // arm, then START: every family with the passes
+        run(ui, 60);
+        CHECK_EQ(ui.pd_spec().unlocks(), true);
+        ui.pd_spec().cancel();
+        run(ui, 600);
+        ui.pd_spec().cancel();
+        press(ui, Button::Back);
+        run(ui, 120);
+    }
+    for (uint8_t rot = 0; rot < 4; rot++) {   // a list change in the run: two runs, two rows
+        fixture(); g_now = 50000000; stub_cards_reset();
+        g_stub.ext.caps_ext.valid = true;
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        ui.set_rotation(rot, g_now);
+        PdSpecPage &p = open(ui);
+        CHECK_EQ(int(ui.pd_spec().start(1u << int(sc::Family::Transitions), g_now)), int(sc::StartResult::Ok));
+        run(ui, 3000);
+        g_stub.caps.pdos[3] = pd::decode_pdo((240u << 10) | 300);   // 20 V -> 12 V
+        ++g_stub.caps.rx_count;
+        for (int i = 0; i < 3000 && (ui.pd_spec().active() || p.stage() != Stage::Lists); i++) { run(ui, 100); if (p.stage() == Stage::Lists && !ui.pd_spec().active()) break; }
+        run(ui, 400);
+        CHECK_EQ(int(ui.pd_spec().run_rows()), 2);
+        CHECK_EQ(int(p.stage()), int(Stage::Lists));
+        CHECK_EQ(p.list_selected(), 1);
+        kit::RowSpec r0, r1;
+        p.list_row(0, r0);
+        CHECK_STR(std::string(r0.text).c_str(), "20V 3A");
+        CHECK_COND(r0.state == uint8_t(kit::Verdict::Pass) || r0.state == uint8_t(kit::Verdict::Fail));
+        p.list_row(1, r1);
+        CHECK_STR(std::string(r1.text).c_str(), "15V 3A");   // the 12 V list: its best fixed offer is the 15 V one
+        dump("lists", rot);
+        press(ui, Button::Ok);                         // the last run is the one in RAM
+        run(ui, 120);
+        CHECK_EQ(int(p.stage()), int(Stage::Results));
+        press(ui, Button::Back);
+        run(ui, 60);
+        CHECK_EQ(int(p.stage()), int(Stage::Lists));
+        press(ui, Button::Minus);
+        press(ui, Button::Ok);                         // the first run: its card
+        run(ui, 120);
+        CHECK_EQ(int(ui.menu()), int(Menu::Cards));
+        press(ui, Button::Back);
+        run(ui, 120);
+        CHECK_EQ(int(ui.menu()), int(Menu::PdSpec));
+        CHECK_EQ(int(ui.pd_spec_page()->stage()), int(Stage::Lists));
+        press(ui, Button::Back);                       // BACK closes the result
+        run(ui, 60);
+        CHECK_EQ(int(ui.pd_spec_page()->stage()), int(Stage::Review));
+    }
+}
+
 int main() {
+    test_unlocks_and_lists();
     test_dump_last_result();
     test_save_records_provenance();
     test_save_keys_on_the_settled_list();

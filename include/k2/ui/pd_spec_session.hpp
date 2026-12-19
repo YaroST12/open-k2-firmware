@@ -98,6 +98,26 @@ public:
     bool running() const { return engine_ && engine_->running(); }
     bool active() const { return running() || waiting_ || vid_hold_ || warn_hold_ || seg_next_ || unl_next_; }
     bool unlocks() const { return unl_on_; }
+    // One row per run of the START (a list change or a presentation made several): what the list-of-runs page shows. The last row is the run in
+    // RAM (its Results); an earlier one is read from its card (run_card, 0 = not saved).
+    struct RunRow {
+        std::uint32_t id = 0;       // the list the run stood on (list_epoch.hpp list_id)
+        std::uint16_t card = 0;     // its card once the next run began (the last row reads card_no_ while it is the run in RAM)
+        std::uint16_t score = 0;
+        std::uint16_t fails = 0;
+        std::uint8_t v = 0, a50 = 0;   // the highest fixed offer: volts, amps in 50 mA
+        std::uint8_t flags = 0;        // kRowPps, kRowAvs, kRowSame
+        std::uint8_t ref = 0;          // kRowSame: the row (1-based) that judged this list
+        std::uint8_t stop = 0;         // pdspec::Stop
+        std::uint8_t pass = 0;         // the presentation
+    };
+    static constexpr std::uint8_t kRunRows = 8, kRowPps = 1, kRowAvs = 2, kRowSame = 4;
+    int run_rows() const { return n_rows_; }
+    const RunRow& run_row(int i) const;
+    std::uint16_t run_card(int i) const;
+    bool between() const { return seg_next_ || unl_next_; }   // the START goes on in its next run
+    // Between two runs of a START, waiting only for the finished run's save (nothing on the wire): the flash gate lets that save write.
+    bool save_gap() const { return between() && !running() && !waiting_ && !vid_hold_ && !warn_hold_; }
     std::uint8_t unlock_pass() const { return unl_pass_; }
     // A run ended because the source's list changed (a finished segment): its save is under way and the next segment, on the new list,
     // starts when it is done (the same card, only what the group has not judged). seg_next_ keeps the line, the Rd and the cable meanwhile.
@@ -313,6 +333,12 @@ private:
     bool unl_next_ K2_BSS_ZERO;    // the pass just ended; the next presentation starts after its save
     std::uint8_t unl_pass_ K2_BSS_ZERO;
     void unl_poll(std::uint32_t now_ms);
+    // The rows live in ui_pdspec.cpp's own state (one resident session): the Ui object keeps its member offsets, which the selftest
+    // image's inlining of Ui::repaint depends on (gate step 12).
+    std::uint8_t n_rows_ K2_BSS_ZERO;
+    void note_run_row(const pdspec::Engine& e, pdspec::Stop why);
+    std::uint16_t saved_card() const;
+    void row_card();
     void unl_reset() { unl_on_ = false; unl_next_ = false; unl_pass_ = 0; }
     bool chained_ K2_BSS_ZERO;                       // the charger test's Then PD Spec started this run (status chained)
     std::uint8_t chain_pick_ K2_BSS_ZERO;            // the chained run's cable (the charger test's identity); 0 = the page's pick

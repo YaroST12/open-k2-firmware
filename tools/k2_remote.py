@@ -5473,6 +5473,21 @@ def pdspec_read_blob(link, card=None):
     return bytes(out)
 
 
+def pdspec_saved_runs(link):
+    """{card number: blob} for every card that keeps a saved PD Spec run (the 4 newest cards with one keep it); {} on a build before saved runs."""
+    out = {}
+    for no in _card_numbers(link):
+        try:
+            blob = pdspec_read_blob(link, no)
+        except RemoteError as e:
+            if e.status in (STATUS_BAD_ARG, STATUS_BAD_LENGTH):
+                continue
+            raise
+        if blob:
+            out[no] = blob
+    return out
+
+
 def pdspec_seen(link, card=0):
     """How often card `card`'s saved run (0 = the newest) was seen and when last (PSC_SEEN, 16 bytes): None on firmware before it (BadArg).
     times 0: the card keeps no run; 1: never repeated (no stamp). A repeat in this boot is aged from the uptimes (`ago_s`, and `at`, the
@@ -5553,6 +5568,8 @@ def render_pdspec(r):
         elif s.get("save") == "none" and s["state"] == "finished" and s["stop"] != "done":
             out += f"\nNOTE: not saved: only a finished run is saved, this one stopped ({s['stop']}); read it now with pd-spec result"
         return out
+    if "pdspec_saved" in r:
+        return "\n".join(x["line"] for x in r["pdspec_saved"]) or "pd-spec: no card keeps a saved run"
     import pdspec_blob
     out = pdspec_blob.render_text(r["pdspec_result"])
     if "pdspec_seen" in r:   # a saved run: how often its outcome was seen
@@ -5581,6 +5598,14 @@ def cmd_pd_spec(link, a):
             if st["blob_len"]:   # the run in RAM, not a saved one
                 return {"pdspec_result": pdspec_blob.decode_blob(blob)}
         return {"pdspec_result": pdspec_blob.decode_blob(blob), "pdspec_seen": pdspec_seen(link, card or 0)}
+    if c == "saved":   # one line per card that keeps a run; `result --card N` reads one
+        import pdspec_blob
+        out = []
+        for no, b in pdspec_saved_runs(link).items():
+            r = pdspec_blob.decode_blob(b)
+            out.append({"card": no, "line": pdspec_blob.run_line(no, r), "sig": r.get("fp"), "score": r["score"], "fails": r["tally"]["fail"],
+                        "stop": r["stop"], "presentation": (r.get("segment") or {}).get("pass", 0) + 1})
+        return {"pdspec_saved": out}
     raise SystemExit("unknown pd-spec command")
 # ---- end PD Spec Check ----
 
@@ -7954,6 +7979,8 @@ def build_parser():
                            "passes; the run in RAM, else the newest run saved on a card")
     spcr.add_argument("--card", type=int, default=None, help="the run saved with card N instead (the 4 newest cards with a PD Spec "
                       "run keep it)")
+    spcs.add_parser("saved", help="the PD Spec runs saved on cards, one line each (card, presentation, list signature, score, fails); "
+                    "result --card N reads one in full")
     spcs.add_parser("stop", help="stop the run; the charger goes back to 5 V (never refused)")
     # ---- end PD Spec Check parser ----
     slp = sub.add_parser("loop-probe", help="the last HID-cable loop probe result stored on the K2 (read only; the probe "

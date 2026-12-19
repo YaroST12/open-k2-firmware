@@ -46,6 +46,18 @@ constexpr int16_t kReviewRuleY = kit::kBodyY + kReviewRows * kit::kRowH;
 constexpr int16_t kActionY = kReviewRuleY + 2, kActionH = 64;
 constexpr int16_t kLastY = kActionY + kActionH + 4;   // "Last result": the one RowList row under START
 constexpr const char *kLastText = K2_P("Last result");
+constexpr const char *kUnlocksText = K2_P("Unlocks");
+constexpr const char *kUnlocksNote = K2_P("Plain, EPR and Xiaomi cables");   // what On does: one pass per cable, a re-attach each
+static_assert(fits_px_p(kLabelAdv, kUnlocksNote, kit::kNoteMaxPx), "the Unlocks note is wider than the note box");
+// Lists: a row's offers ("48V 5A PPS AVS"), its note (the cable of a presentation, then the fails and the score) and its words.
+constexpr const char *kPassName[] = {K2_P("Plain"), K2_P("EPR"), K2_P("Xiaomi")};
+constexpr const char *kSameNote = K2_P("Same list. Nothing measured");
+constexpr const char *kNoOffers = K2_P("No offers");
+static_assert(fits_px_p(kLabelAdv, kSameNote, kit::kNoteMaxPx) && fits_px_p(kLabelAdv, K2_P("Xiaomi. 99 fails, score 9999"), kit::kNoteMaxPx),
+              "a Lists note is wider than the note box");
+static_assert(fits_px_p(kSmallAdvPx, K2_P("48V 5A PPS AVS"), 11 * kSmallAdvPx + 8 * kSmallAdvPx), "a Lists row's offers run into its tail");
+constexpr const char *kLNotSaved = K2_P("Not saved to a card");
+static_assert(fits_px_p(kSmallAdvPx, kLNotSaved, kFooterTextPx), "the Lists toast is wider than the footer line");
 constexpr const char *kHint = K2_P("no load on the port");   // the ActionCell's hint (font 12)
 constexpr const char *kNoCharger = K2_P("none yet"), *kNoMeter = K2_P("no meter");
 static_assert(fits_px_p(kSmallAdvPx, kNoCharger, 18 * 8) && fits_px_p(kSmallAdvPx, kNoMeter, 18 * 8), "a Review word is wider than its cell");
@@ -175,13 +187,15 @@ void PdSpecPage::enter() {
     note_.clear();
     note_until_ = 0;
     res_sel_ = 0;
+    from_lists_ = false;
     const PdSpecSession &ss = session();
     if (ss.list_held()) stage_ = Stage::Warning;
     else if (ss.running()) stage_ = Stage::Running;
     else if (ss.waiting()) stage_ = Stage::Waiting;
     else if (ss.result_ready() && ss.run_no() != ctx_.keep.pdspec.closed_run) {
         count();
-        stage_ = Stage::Results;
+        stage_ = ss.run_rows() >= 2 ? Stage::Lists : Stage::Results;
+        lists_sel_ = static_cast<uint8_t>(ss.run_rows() - 1);
     } else {
         stage_ = Stage::Review;
     }
@@ -221,6 +235,7 @@ void PdSpecPage::go(Stage s) {
     laid_ = false;
     confirm_until_ = 0;
     if (s == Stage::Results || s == Stage::Warning) res_sel_ = 0;
+    if (s == Stage::Lists) ctx_.rows.invalidate();
     if (s == Stage::Running || s == Stage::Waiting) {
         clock_s_ = 0xFFFFFFFF;
         hero_ms_ = 0;
@@ -409,7 +424,7 @@ void PdSpecPage::compose_footer(uint32_t now_ms) {
 
 bool PdSpecPage::start_run() {
     PdSpecSession &ss = session();
-    const sc::StartResult r = ss.start_waiting(0, ctx_.now);
+    const sc::StartResult r = ss.start_waiting(0, ctx_.now, ctx_.keep.pdspec.unlocks ? sc::kOptUnlocks : 0);
     if (r == sc::StartResult::Ok) {
         go(ss.list_held() ? Stage::Warning : ss.running() ? Stage::Running : Stage::Waiting);
         return true;
@@ -449,8 +464,18 @@ void PdSpecPage::sync_last() {
     laid_ = false;
 }
 
-void PdSpecPage::last_row_fn(void *ctx, int, bool, kit::RowSpec &out) {
+void PdSpecPage::last_row_fn(void *ctx, int index, bool, kit::RowSpec &out) {
     const auto *self = static_cast<const PdSpecPage *>(ctx);
+    if (index == 0) {   // Unlocks: a plain On / Off toggle (OK flips it), green when On
+        const bool on = self->ctx_.keep.pdspec.unlocks;
+        out.marker = kit::Marker::Check;
+        out.state = on ? 1 : 0;
+        out.text = kUnlocksText;
+        out.tail = on ? K2_PSV("On") : K2_PSV("Off");
+        out.tail_color = on ? kOk : kDim;
+        out.note = kUnlocksNote;
+        return;
+    }
     out.marker = kit::Marker::Icon;
     out.icon = Icon::Report;
     out.text = kLastText;
@@ -480,11 +505,9 @@ void PdSpecPage::paint_review(uint32_t now_ms) {
         kit::kv_static(c, kReviewKv, kReviewKeys, kReviewRows);
         gfx_fill(c, 0, kReviewRuleY, c.w, 2, kRule);
         action_.init(c, kActionY, kActionH);
-        if (last_no_ != 0) {
-            ctx_.rows.init(c, kLastY, &PdSpecPage::last_row_fn, this);
-            ctx_.rows.restart();
-            ctx_.rows.invalidate();
-        }
+        ctx_.rows.init(c, kLastY, &PdSpecPage::last_row_fn, this);
+        ctx_.rows.restart();
+        ctx_.rows.invalidate();
         for (uint32_t &s : sig_) s = 0;
         laid_ = true;
     }
@@ -505,13 +528,11 @@ void PdSpecPage::paint_review(uint32_t now_ms) {
     if (confirm_until_ != 0) {
         pg::draw_countdown(action_, K2_P("CONFIRM"), confirm_until_, now_ms);
     } else {
-        action_.draw_idle(K2_P("START"), kHint, nullptr, !session().self_supplied() && !last_focus_);
+        action_.draw_idle(K2_P("START"), kHint, nullptr, !session().self_supplied() && !last_focus_ && !unl_focus_);
     }
-    if (last_no_ != 0) {
-        ctx_.rows.set_count(1);
-        ctx_.rows.select(last_focus_ ? 0 : -1);
-        ctx_.rows.draw(now_ms, ctx_.budget);
-    }
+    ctx_.rows.set_count(last_no_ != 0 ? 2 : 1);
+    ctx_.rows.select(unl_focus_ ? 0 : last_focus_ ? 1 : -1);
+    ctx_.rows.draw(now_ms, ctx_.budget);
 }
 
 void PdSpecPage::paint_waiting(uint32_t now_ms) {
@@ -818,10 +839,17 @@ void PdSpecPage::update(uint32_t now_ms) {
         go(Stage::Running);
     } else if (ss.waiting() && !ss.running() && stage_ != Stage::Waiting) {
         go(Stage::Waiting);
+    } else if (stage_ == Stage::Running && !ss.running() && ss.between()) {
+        // the START goes on in its next run (a list change, the next unlock pass): the page stays on Running
     } else if (stage_ == Stage::Running && !ss.running()) {
         if (ss.result_ready()) {
             count();
-            go(Stage::Results);
+            if (ss.run_rows() >= 2) {
+                lists_sel_ = static_cast<uint8_t>(ss.run_rows() - 1);
+                go(Stage::Lists);
+            } else {
+                go(Stage::Results);
+            }
         } else {
             go(Stage::Review);
         }
@@ -839,6 +867,7 @@ void PdSpecPage::update(uint32_t now_ms) {
     case Stage::Results: paint_results(); break;
     case Stage::Detail: break;   // retired (the remote's stage numbers keep the slot)
     case Stage::Warning: paint_warning(); break;
+    case Stage::Lists: paint_lists(); break;
     }
     compose_footer(now_ms);
     if (foot_tone_ != FooterTone::Info) {
@@ -859,11 +888,15 @@ bool PdSpecPage::on_review(Event e) {
         // Kit rule (ActionCell): any other key only disarms; BACK with nothing armed leaves (the Ui pops the page).
         const bool armed = confirm_until_ != 0 && static_cast<int32_t>(ctx_.now - confirm_until_) < 0;
         confirm_until_ = 0;
-        // Plus moves the focus down to "Last result", Minus back up to START (no row: neither key does anything).
+        // Plus moves the focus down START -> Unlocks -> "Last result", Minus back up.
         bool moved = false;
-        if (last_no_ != 0 && e.button != Button::Back && (e.button == Button::Plus) != last_focus_) {
-            last_focus_ = e.button == Button::Plus;
-            moved = true;
+        if (e.button != Button::Back) {
+            int at = last_focus_ ? 2 : unl_focus_ ? 1 : 0;
+            const int top = last_no_ != 0 ? 2 : 1;
+            const int to = e.button == Button::Plus ? std::min(at + 1, top) : std::max(at - 1, 0);
+            moved = to != at;
+            last_focus_ = to == 2;
+            unl_focus_ = to == 1;
         }
         return armed || moved;
     }
@@ -884,6 +917,11 @@ bool PdSpecPage::on_review(Event e) {
 bool PdSpecPage::on_results(Event e) {
     switch (e.button) {
     case Button::Back:
+        if (from_lists_) {   // a run of several: back to the list of them
+            from_lists_ = false;
+            go(Stage::Lists);
+            return true;
+        }
         ctx_.keep.pdspec.closed_run = session().run_no();
         go(Stage::Review);
         return true;
@@ -953,6 +991,118 @@ bool PdSpecPage::on_results(Event e) {
         ctx_.toast.show(tone, s.view(), ctx_.now, kToastDefaultMs, true);
         return true;
     }
+    }
+    return false;
+}
+
+// ---- Lists: the runs of one START ------------------------------------------------------------------------------------------------------
+
+void PdSpecPage::list_row(int i, kit::RowSpec &out) {
+    const PdSpecSession &ss = session();
+    const PdSpecSession::RunRow &r = ss.run_row(i);
+    ltext_.clear();
+    lnote_.clear();
+    ltail_.clear();
+    out.marker = kit::Marker::Verdict;
+    if (r.flags & PdSpecSession::kRowSame) {
+        out.state = static_cast<uint8_t>(kit::Verdict::None);
+        ltext_.put(K2_P("Same as list ")).put_u32(r.ref ? r.ref : 1u);
+        lnote_.put(kSameNote);
+        out.text_color = kDim;
+    } else {
+        const bool stopped = r.stop != static_cast<uint8_t>(sc::Stop::Done);
+        out.state = static_cast<uint8_t>(stopped ? kit::Verdict::Stopped : r.fails != 0 ? kit::Verdict::Fail : kit::Verdict::Pass);
+        if (r.v != 0) {
+            const int32_t ma = static_cast<int32_t>(r.a50) * 50;
+            ltext_.put_u32(r.v).put_char('V').put_char(' ');
+            if (ma % 1000 == 0) ltext_.put_u32(static_cast<uint32_t>(ma / 1000));
+            else if (ma % 100 == 0) ltext_.put_fixed(ma / 100, 1);
+            else ltext_.put_fixed(ma / 10, 2);
+            ltext_.put_char('A');
+            if (r.flags & PdSpecSession::kRowPps) ltext_.put(K2_P(" PPS"));
+            if (r.flags & PdSpecSession::kRowAvs) ltext_.put(K2_P(" AVS"));
+        } else {
+            ltext_.put(kNoOffers);
+        }
+        if (stopped) {
+            lnote_.put(kStopFoot[std::min<std::size_t>(r.stop, std::size(kStopFoot) - 1)]);
+        } else {
+            if (r.pass < std::size(kPassName) && ss.unlocks()) lnote_.put(kPassName[r.pass]).put(". ");
+            if (r.fails != 0) lnote_.put_u32(r.fails).put(r.fails == 1 ? K2_P(" fail, score ") : K2_P(" fails, score "));
+            else lnote_.put(K2_P("Passed, score "));
+            lnote_.put_u32(r.score);
+        }
+        if (r.fails != 0 && !stopped) {
+            ltail_.put_u32(std::min<unsigned>(r.fails, 99u)).put_char('F');
+            out.tail_color = kError;
+        }
+    }
+    out.text = ltext_.view();
+    out.tail = ltail_.view();
+    out.note = lnote_.view();
+}
+
+void PdSpecPage::lists_row_fn(void *ctx, int index, bool, kit::RowSpec &out) { static_cast<PdSpecPage *>(ctx)->list_row(index, out); }
+
+void PdSpecPage::paint_lists() {
+    const Surface &c = ctx_.content;
+    const PdSpecSession &ss = session();
+    if (!laid_) {
+        if (ctx_.budget && !ctx_.budget->admit(static_cast<int>(c.w) * 24, true)) return;
+        if (!ctx_.blank) gfx_fill(c, 0, kit::kBelowBar, c.w, static_cast<int16_t>(kFooterY - kit::kBelowBar), kBg);
+        foot_.invalidate();
+        ctx_.rows.init(c, kit::kBodyY, &PdSpecPage::lists_row_fn, this);
+        ctx_.rows.restart();
+        ctx_.rows.invalidate();
+        laid_ = true;
+    }
+    ctx_.rows.set_count(ss.run_rows());
+    ctx_.rows.select(lists_sel_);
+    ctx_.rows.draw(ctx_.now, ctx_.budget);
+}
+
+// OK on a row: the run in RAM opens on Results, an earlier run on its card's PD SPEC section.
+bool PdSpecPage::open_list_card(int i) {
+    const PdSpecSession &ss = session();
+    const PdSpecSession::RunRow &r = ss.run_row(i);
+    if (r.flags & PdSpecSession::kRowSame) {
+        StrBuf<48> s;
+        s.put(K2_P("Same list as list ")).put_u32(r.ref ? r.ref : 1u).put(K2_P(". Nothing measured"));
+        ctx_.toast.show(FooterTone::Info, s.view(), ctx_.now, kToastDefaultMs, true);
+        return true;
+    }
+    if (i + 1 == ss.run_rows() && ss.result_ready()) {
+        count();
+        from_lists_ = true;
+        go(Stage::Results);
+        return true;
+    }
+    const uint16_t card = ss.run_card(i);
+    if (card == 0) {
+        ctx_.toast.show(FooterTone::Caution, kLNotSaved, ctx_.now, kToastDefaultMs, true);
+        return true;
+    }
+    ctx_.keep.pdspec.open_card = card;
+    if (ctx_.ui->push_menu(Menu::Cards, ctx_.now)) return true;
+    ctx_.keep.pdspec.open_card = 0;
+    say(kRefusal[1], kCaution);
+    return true;
+}
+
+bool PdSpecPage::on_lists(Event e) {
+    const int n = session().run_rows();
+    switch (e.button) {
+    case Button::Back:
+        ctx_.keep.pdspec.closed_run = session().run_no();
+        go(Stage::Review);
+        return true;
+    case Button::Minus:
+        if (lists_sel_ > 0) lists_sel_--;
+        return true;
+    case Button::Plus:
+        if (lists_sel_ + 1 < n) lists_sel_++;
+        return true;
+    case Button::Ok: return open_list_card(lists_sel_);
     }
     return false;
 }
@@ -1035,6 +1185,12 @@ bool PdSpecPage::on_event(Event e) {
     switch (stage_) {
     case Stage::Review:
         if (e.button == Button::Ok && last_focus_ && last_no_ != 0) return open_last();   // the Cards page took over: no repaint here
+        if (e.button == Button::Ok && unl_focus_) {   // the toggle
+            ctx_.keep.pdspec.unlocks = !ctx_.keep.pdspec.unlocks;
+            ctx_.rows.invalidate();
+            update(ctx_.now);
+            return true;
+        }
         used = on_review(e);
         break;
     case Stage::Waiting:
@@ -1057,6 +1213,7 @@ bool PdSpecPage::on_event(Event e) {
     case Stage::Results: used = on_results(e); break;
     case Stage::Detail: break;
     case Stage::Warning: used = on_warning(e); break;
+    case Stage::Lists: used = on_lists(e); break;
     }
     if (used) update(ctx_.now);
     return used;
@@ -1066,9 +1223,8 @@ Strip PdSpecPage::labels() const {
     Strip l = base_labels();
     switch (stage_) {
     case Stage::Review:
-        if (last_no_ != 0) l = list_strip(l, last_focus_ ? 1 : 0, 2);   // START, then "Last result"
-        else l[Button::Minus] = l[Button::Plus] = sl::None;
-        l[Button::Ok] = last_focus_ && last_no_ != 0 ? sl::Open : confirm_until_ != 0 ? sl::Confirm : sl::Start;
+        l = list_strip(l, last_focus_ ? 2 : unl_focus_ ? 1 : 0, last_no_ != 0 ? 3 : 2);   // START, Unlocks, then "Last result"
+        l[Button::Ok] = last_focus_ ? sl::Open : unl_focus_ ? sl::Toggle : confirm_until_ != 0 ? sl::Confirm : sl::Start;
         break;
     case Stage::Waiting:
     case Stage::Running:
@@ -1080,6 +1236,10 @@ Strip PdSpecPage::labels() const {
         l[Button::Ok] = sl::ViewShare;   // OK toasts the value and limit, Long OK the share (held OK reads "Share")
         break;
     case Stage::Detail: break;
+    case Stage::Lists:
+        l = list_strip(l, lists_sel_, session().run_rows());
+        l[Button::Ok] = sl::Open;
+        break;
     case Stage::Warning:
         l = list_strip(l, res_sel_, 2);
         l[Button::Ok] = res_sel_ == 0 ? sl::Start : sl::Cancel;
