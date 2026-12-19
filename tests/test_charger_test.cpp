@@ -58,29 +58,6 @@ struct Fake final : ct::Env {
     // fc::kVoocDetectMaxMs plus the wake plays), then ends NoAnswer after kVoocTries wakes. A cut in between kills it (the existing cut code).
     uint32_t silent_session_ms = 0, silent_end_at = 0;
     int low_mv_for_3v3 = 0;   // a source whose output lands here (not at the target) on a 3.3 V programmable step
-    int pd_small_step_mv = -1;   // see request_pd: the output move of a +20 mV PPS request (-1 = follow the target)
-    int last_pps_mv = 0, last_pd_vbus = 0;
-    // walk-trend script (ROADMAP "PPS step walk judged by total + trend"): the output moves of the successive +20 mV PPS
-    // requests of one walk, in mV (a repeat of the last entry past the end); empty = off (pd_small_step_mv rules).
-    // walk_step_i counts the +20 mV steps since the last non-step PPS request (the base level).
-    std::vector<int> walk_deltas;
-    unsigned walk_step_i = 0;
-    // walk-settle script (ROADMAP "the PPS step walk fails a good source..."): a PPS request at walk_settle_mv arms the
-    // output at walk_settle_from_mv, settling linearly to walk_settle_to_mv over walk_settle_ms (the UGREEN shape: the
-    // 13.0 V base reads 13007 mV, then settles to 12990). While settling the output follows the script, not the target.
-    int walk_settle_mv = -1, walk_settle_from_mv = 0, walk_settle_to_mv = 0;
-    unsigned walk_settle_ms = 0;
-    // An overshoot PLATEAU before the settle (qa-fixes item 1, UGREEN run 1b): the base request reads walk_settle_from_mv flat for
-    // walk_settle_hold_ms, then the output settles to walk_settle_to_mv, and the +20 mV steps that follow are relative to the
-    // SETTLED level (the charger holds its 13.09 V overshoot for ~540 ms, then drops to 13.01 V and creeps up from there).
-    unsigned walk_settle_hold_ms = 0;
-    int settle_v(uint32_t t) const {
-        if (t >= walk_settle_hold_ms + walk_settle_ms) return walk_settle_to_mv;
-        if (t < walk_settle_hold_ms) return walk_settle_from_mv;
-        return walk_settle_from_mv + (walk_settle_to_mv - walk_settle_from_mv) * int(t - walk_settle_hold_ms) / int(walk_settle_ms);
-    }
-    uint32_t settle_t0 = 0; bool settle_on = false;
-    int walk_ripple_mv = 0;      // alternating ripple added to VBUS every tick: never within the steady span
     int noise_mv = 0; bool noise_flip = false;   // a symmetric +-noise_mv swing of every sample around the level (see tick)
     // pattern latch-off-low-pps: after a request at latch_mv the source stops regulating latch_delay_ms later, drains to 0 and
     // stays dead (no caps, no session, a release changes nothing) until the test calls revive().
@@ -306,27 +283,7 @@ struct Fake final : ct::Env {
         in.pd.held = true; in.pd.epr_mode = in.pd.epr_mode || c.pos >= 8;
         if (latch_mv && int(c.mv) == latch_mv) latch_at = in.now + latch_delay_ms + 1;
         in.pd.pos = c.pos; in.pd.mv = c.mv;
-        {   // the output level of a PD request; pd_small_step_mv scripts a PPS request exactly +20 mV above the
-            // previous one (the step-walk row's steps): the output moves by that many mV instead of 20 (-1 = follow)
-            const bool pps_req = c.pos >= 1 && c.pos <= caps.num_pdos && caps.pdos[c.pos - 1].type == pd::PdoType::Pps;
-            // An AVS range walks at its own 100 mV quantum, scripted through the same walk_deltas / pd_small_step_mv.
-            const bool avs_req = c.pos >= 1 && c.pos <= caps.num_pdos && caps.pdos[c.pos - 1].type == pd::PdoType::Avs;
-            const int q = avs_req ? 100 : 20;
-            if (pps_req && walk_settle_mv >= 0 && int(c.mv) == walk_settle_mv) { settle_on = true; settle_t0 = in.now; }
-            if (settle_on) {
-                const uint32_t t = in.now - settle_t0;
-                if (t >= walk_settle_hold_ms + walk_settle_ms) settle_on = false;
-                in.vbus_mv = settle_v(t);
-            } else if ((pps_req || avs_req) && last_pps_mv && int(c.mv) - last_pps_mv == q && !walk_deltas.empty()) {
-                in.vbus_mv = last_pd_vbus + walk_deltas[std::min<size_t>(walk_step_i, walk_deltas.size() - 1)];
-                ++walk_step_i;
-            } else if ((pps_req || avs_req) && last_pps_mv && int(c.mv) - last_pps_mv == q && pd_small_step_mv >= 0)
-                in.vbus_mv = last_pd_vbus + pd_small_step_mv;
-            else
-                in.vbus_mv = low_mv_for_3v3 && c.mv == 3300 ? low_mv_for_3v3 : int(c.mv);
-            if ((pps_req || avs_req) && !(last_pps_mv && int(c.mv) - last_pps_mv == q)) walk_step_i = 0;   // a base level: the walk restarts
-            if (pps_req || avs_req) { last_pps_mv = int(c.mv); last_pd_vbus = settle_on && walk_settle_hold_ms ? walk_settle_to_mv : in.vbus_mv; }
-        }
+        in.vbus_mv = low_mv_for_3v3 && c.mv == 3300 ? low_mv_for_3v3 : int(c.mv);   // the output level of a PD request
         if (c.mv >= 5000) {   // the scripted output shape of the sweep tests
             if (pd_vbus_fn) in.vbus_mv = pd_vbus_fn(c.mv);
             else if (pd_fold_from_mv && unsigned(c.mv) >= pd_fold_from_mv) in.vbus_mv = int(pd_fold_to_mv);
@@ -818,17 +775,11 @@ struct Fake final : ct::Env {
                 if (info_mode == 1) info_shown = info_list;
             }
             in.epr_info = &info_shown;
-            if (settle_on) {   // the scripted settle keeps moving VBUS between polls
-                const uint32_t t = in.now - settle_t0;
-                if (t >= walk_settle_hold_ms + walk_settle_ms) settle_on = false;
-                in.vbus_mv = settle_v(t);
-            }
             if (slew_t0) {
                 const uint32_t t = in.now - slew_t0;
                 if (t >= pd_slew_ms) { in.vbus_mv = slew_to; slew_t0 = 0; }
                 else in.vbus_mv = slew_from + int(int64_t(slew_to - slew_from) * int(t) / int(pd_slew_ms));
             }
-            if (walk_ripple_mv && in.vbus_mv > 1000) in.vbus_mv += ((in.now / 100) % 2) ? walk_ripple_mv : -walk_ripple_mv;
             if (out_on) {   // the scripted output of out_script_mv's Request
                 const uint32_t t = in.now - out_t0;
                 int v = out_script.back().second;
