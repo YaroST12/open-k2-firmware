@@ -348,7 +348,7 @@ version of the research brief; every claim was re-checked by a dedicated subagen
   - Xiaomi's official 6A
   cable contains an unmarked Xiaomi-custom chip (the "TUSB546" listing claim is a misidentification, TUSB546 is
   a DP-altmode redriver) [F teardowns].
-  - [I] A compliant 5A e-marker is still required for any PD >3A.
+  - [I] A 5A e-marker within spec is still required for any PD >3A.
 - **Validation log (2026-11, 9 subagents, one per protocol)**: the agents re-checked all claims against public sources and
   folded the results into §1–§14 above. Key corrections:
   - UFCS PHY is D+/D- full-duplex UART (not CC BMC). The standard is T/TAF **083** (not 113). UFCS has no 240W cap, and the e-label is mandatory above 6.5A.

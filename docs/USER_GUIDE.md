@@ -74,10 +74,10 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
  Graph ........ power, VBUS, IBUS, energy trends; entered: Zoom
  Ripple ....... VBUS / IBUS scope
  Link ......... Charger, Cable and Sink slices; OK on a slice opens its actions:
-   Charger        Reset & re-read, Spec & offers, Test chg protocols, Test PD Spec, Library
+   Charger        Reset & re-read, Spec & offers, Scan protocols, Validate PD Spec, Library
    Cable          Reset & re-read, Read e-marker, Save cable, Library, Spoof as...
    Sink           Reset & re-read, Sink details, Ask device, Save as twin, Library
- Tools ........ PD (PD Trigger, [PD Limit], Test PD Spec, [PD Stress])
+ Tools ........ PD (PD Trigger, [PD Limit], Validate PD Spec, [PD Stress])
                 Other (FC Trigger, Battery, Spoof,
                        Charger library, Sink library, [Loop probe])
  Log .......... the PD diagnosis
@@ -102,7 +102,7 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
 
 ### Run the charger test and share the result
 
-1. Plug the charger in with **no load** and nothing on the other port. Go to **Link**, enter it, select **Charger**, press OK and choose **Test chg protocols**.
+1. Plug the charger in with **no load** and nothing on the other port. Go to **Link**, enter it, select **Charger**, press OK and choose **Scan protocols**.
 2. Pick the depth and a preset (for example **PD only**), then a cable identity, then the Review step.
 3. Press OK on START, then OK again within 5 seconds. Wait while the K2 steps through voltages and holds each briefly.
 4. On Results, long OK shows a QR code. A phone camera opens a results page with badges for what the charger achieved. The result is kept in **Tools > Charger library**.
@@ -256,7 +256,7 @@ Three slices, one per party on the two ports: **Charger** (the best offer in W, 
 
 | Slice | Actions |
 | :--- | :--- |
-| Charger | Reset & re-read, Spec & offers, Test chg protocols, Test PD Spec, Library |
+| Charger | Reset & re-read, Spec & offers, Scan protocols, Validate PD Spec, Library |
 | Cable | Reset & re-read, Read e-marker, Save cable, Library, Spoof as... |
 | Sink | Reset & re-read, Sink details, Ask device, Save as twin, Library |
 
@@ -286,7 +286,7 @@ A row the setup blocks is grey with a short tail (for example `load`) and says w
 
 ![Charger test, Tests step](img/ui/ct-tests.png)
 
-Start it from **Link > Charger > Test chg protocols** (enter Link, select the Charger slice, OK, Test chg protocols). It runs alone: PD Spec is a separate test (**Test PD Spec**), and neither starts the other. A guided, no-load test of what a charger really negotiates: fixed PDOs, PPS and AVS ranges and the legacy protocols. It checks **voltage negotiation**, not maximum current or loaded power. Full description of the units and their order: [`CHARGER_TEST_FLOW.md`](features/CHARGER_TEST_FLOW.md). Status: **partly verified** (PD and several legacy units were run on real chargers; not every unit on every charger).
+Start it from **Link > Charger > Scan protocols** (enter Link, select the Charger slice, OK, Scan protocols). It runs alone: PD Spec is a separate test (**Validate PD Spec**), and neither starts the other. A guided, no-load test of what a charger really negotiates: fixed PDOs, PPS and AVS ranges and the legacy protocols. It checks **voltage negotiation**, not maximum current or loaded power. Full description of the units and their order: [`CHARGER_TEST_FLOW.md`](features/CHARGER_TEST_FLOW.md). Status: **partly verified** (PD and several legacy units were run on real chargers; not every unit on every charger).
 
 Steps of the wizard:
 
@@ -361,7 +361,7 @@ Notes:
 | :--- | :--- | :--- |
 | **Light** | Only asks the charger what it offers: Source_Capabilities, every PDO and APDO (5 V too) listed, the EPR list asked once in normal mode when the first offer is EPR-capable, identity. No PD request is sent. The legacy protocols (QC, AFC, FCP, SCP, ...) still get their 5 V handshake ("speaks it" / "no reply") | stays at 5 V: nothing above 5 V is asked |
 | **Medium** (default) | Every selected test at every level, no deep sweeps | each level the tests ask for |
-| **Deep** | Medium plus the QC3, UFCS and SCP deep sweeps (SCP from 4.5 V to the adapter's listed max, at 1 A, in steps set by Settings > Sweep step: 200 mV by default) and the SuperVOOC ceiling step on a SuperVOOC charger. The PPS and AVS sweeps run in **Test PD Spec** | the whole range of each swept protocol |
+| **Deep** | Medium plus the QC3, UFCS and SCP deep sweeps (SCP from 4.5 V to the adapter's listed max, at 1 A, in steps set by Settings > Sweep step: 200 mV by default) and the SuperVOOC ceiling step on a SuperVOOC charger. The PPS and AVS sweeps run in **Validate PD Spec** | the whole range of each swept protocol |
 
 - A Light run never shows a green pass for something it did not measure. On the K2, the only thing it measures is each legacy protocol's 5 V handshake, which passes as usual. Every PD offer (the 5 V one too) reads **Listed** in its step toast and a legacy level above 5 V reads **Not run**; both cells have no fill and a grey bar on their left edge. The Results counters count them with the skips, the PD group of the card reads as passed (advertised), and a listed PPS or AVS range reads "advertised". EPR levels come from the EPR list the charger sends on request; the K2 does not enter EPR mode.
 - The run summary (`charger_summary.py`) says "advertised" for a listed level and "not asked" for a legacy level above 5 V.
@@ -397,7 +397,7 @@ Entered, MINUS / PLUS select. OK opens, toggles or cycles (the label on the OK b
 
 ## Tools reference
 
-Each tool opens from **Tools** or from a slice's actions on **Link** (Test chg protocols, Test PD Spec, Library, Read e-marker, Spoof as...); Diag from **K2 > System state**. BACK from a tool returns where it was opened.
+Each tool opens from **Tools** or from a slice's actions on **Link** (Scan protocols, Validate PD Spec, Library, Read e-marker, Spoof as...); Diag from **K2 > System state**. BACK from a tool returns where it was opened.
 
 ### FC Trigger
 
@@ -563,7 +563,7 @@ A separate tool, started from the computer. A build made with `K2_PDSTRESS=1` al
 
 ![PD Spec results](img/ui/pdspec-results.png)
 
-Opens from **Tools > PD Spec** (in the default build; `K2_PDSPEC=0` leaves it out). It runs a no-load conformance pass over the attached PD charger.
+Opens from **Tools > PD Spec** (in the default build; `K2_PDSPEC=0` leaves it out). It runs a no-load pass of spec checks over the attached PD charger.
 - It steps through every pair of fixed levels up and down, and steps PPS by 20 mV.
 - It lets the PPS and EPR keep-alives lapse, sends a Hard Reset and takes its Rd away.
 - It judges each measurement against the USB PD limit it names.

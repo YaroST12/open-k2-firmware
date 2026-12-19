@@ -10,19 +10,19 @@
 //   Negotiating  a real list is out: the sink's Request, the charger's Accept (kLimNegMs at most)
 //   Pending      PS_RDY seen: send the forged list on a quiet line (kLimQuietMs), at least kLimGapMs after the last one
 //   Injected     sent: the sink's Request (kLimVerifyMs), then the charger's Accept (kLimVerifyMs) and PS_RDY (kLimNegMs)
-//   Limited      the charger accepted a compliant Request and switched. A real list again, or a non-compliant Request, starts over
+//   Limited      the charger accepted a valid Request and switched. A real list again, or an invalid Request, starts over
 //
 // The charger hears our list too. A Source_Capabilities from a source reaching its policy engine can make it refuse the
 // sink's Request (hardware 2026-11-24: Not_Supported, no Accept). So the list first carries the sink's newest MessageID: the
 // charger has stored that ID and drops the frame as a retry, while the sink (which stored the charger's) takes it. When that
 // ID is unusable or was refused, a fresh ID past the charger's newest. Both avoid the ID the sink holds and the charger's next
 // one (its Accept). Our frame collides with both GoodCRCs: the transmit result means nothing, the Accept and PS_RDY are the proof.
-// A Reject, Not_Supported, Wait or silence after a compliant Request is a refusal: the other ID scheme next, the second
+// A Reject, Not_Supported, Wait or silence after a valid Request is a refusal: the other ID scheme next, the second
 // refusal stops (LimWhy::ChargerRefuses).
 // Never a 0 mA placeholder: a sink may request it, and the charger serves that position at its real voltage. A limit the list
 // cannot carry without one (Fixed off, a fixed object before the APDOs) stops (LimWhy::NoFit).
 // Give-up: a Hard or Soft Reset within kLimBlameMs of our list counts against us (kLimMaxRejects, attributed to the side that
-// reset: LimWhy::ChargerResets / SinkResets), as does a list the sink answers with a non-compliant Request or not at all
+// reset: LimWhy::ChargerResets / SinkResets), as does a list the sink answers with an invalid Request or not at all
 // (SinkIgnores). kLimMaxInjections per arm caps the rate. Nothing loops; the runtime state lives in RAM only (except the short-lived
 // Hard Reset comeback record when bus-powered).
 #pragma once
@@ -150,7 +150,7 @@ struct LimStatus {
     std::uint8_t injections = 0;
     std::uint8_t rejects = 0;           // resets right after our list, since the last stable Limited
     std::uint8_t ignores = 0;           // lists the sink answered with another too-large Request or nothing
-    std::uint8_t refusals = 0;          // compliant Requests the charger refused or left unanswered
+    std::uint8_t refusals = 0;          // valid Requests the charger refused or left unanswered
     std::uint8_t forged_id = 0;         // the last list's MessageID
     bool forged_dup = false;            // it was the sink's newest (the charger drops it as a retry), else a fresh one
     std::uint8_t forged_n = 0;
@@ -186,7 +186,7 @@ private:
     void reject(LimWhy cause);
     void blame_check(LimWhy cause, std::uint32_t now);  // a reset or a new list right after our list
     void saw_request(std::uint32_t rdo, std::uint32_t now);
-    void refused(std::uint32_t now);                    // a compliant Request the charger refused or left unanswered
+    void refused(std::uint32_t now);                    // a valid Request the charger refused or left unanswered
     std::uint8_t pick_id(bool& dup) const;              // the forged list's MessageID
     bool plan(std::array<std::uint32_t, 7>& f, std::size_t& cnt);   // the list to send (true: it differs); stops on NoFit
 

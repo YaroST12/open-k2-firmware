@@ -102,7 +102,7 @@ enum class Check : std::uint8_t {
     EAvsBacklash,
     ApdoEntry,      // fixed 5 V straight to an APDO's middle and top: kEn* fault bits
     ApdoHandoff,    // APDO to APDO (PPS to AVS) with no 5 V between: kEn* fault bits
-    // Appended for the compliance-test limit on small PPS steps (version 7 record only): PpsPsRdy judges a step up to vPpsSmallStep against
+    // Appended for the USB-IF source-test limit on small PPS steps (version 7 record only): PpsPsRdy judges a step up to vPpsSmallStep against
     // tSrcTransReq as CTS TEST.PD.PS.SRC.2 #2 does; this one keeps the spec figure (tPpsSrcTransSmall, PD R3.3 4.5.2.1, SPT 7.1.4.2.1 #11)
     // as a note: no penalty, its fails = the small steps whose PS_RDY came later, its worst = the latest.
     PpsRdySpec,

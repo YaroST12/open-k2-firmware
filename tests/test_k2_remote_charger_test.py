@@ -101,7 +101,7 @@ class ChargerTest(unittest.TestCase):
                                             (0x0B, bytes([2, 4, 3, 2, 1, 8, 7, 6, 5])), (0x0B, b"")])
         self.assertEqual(kr.render("charger-test", expected),
                          "run 16909060 rev 84281096: unsafe (5V release failed); step 1/3\n"
-                         "  PASS = negotiation / voltage hold, not power or revision conformance\n"
+                         "  PASS = negotiation / voltage hold, not power or PD revision checks\n"
                          "  legacy schema: selection / source evidence unavailable; some entries omitted\n"
                          "  0: qc3 20000 mV -> 19800 mV pass (none; none)\n"
                          "  1: pd-pps 9000 mV -> 0 mV running (none; none)\n"
@@ -218,14 +218,14 @@ class ChargerTest(unittest.TestCase):
             "monitor_mv": 36000, "physical_cable": {"observed": True, "max_mv": 50000, "max_ma": 5000},
             "spoof_on": True, "independent_revision_tested": False,
             "ps_rdy": {"out_of_band": True, "inferred": False, "late": True, "worst_ms": 700}, "cut_retries": 0, "dpdm": "unknown",
-            "pass_scope": "negotiation and measured voltage only; not rated-current/power or revision conformance"})
+            "pass_scope": "negotiation and measured voltage only; not rated-current/power or PD revision checks"})
         self.assertEqual([s["algorithm"] for s in r["steps"]], ["qc3", "pps", "afc"])
         self.assertEqual([s["group"] for s in r["steps"]], ["qc3", "pd", "afc"])
         self.assertEqual([s["protocol"] for s in r["steps"]], ["qc3", "pps", "afc"])
         self.assertEqual(link.sent, [(0x0B, b"\x02"),
             *[(0x0B, bytes([2, i, 4, 3, 2, 1, 8, 7, 6, 5])) for i in range(3)], (0x0B, b"\x02")])
         self.assertIn("RMDO 3.2 self-report", kr.render("charger-test", r))
-        self.assertIn("not power or revision conformance", kr.render("charger-test", r))
+        self.assertIn("not power or PD revision checks", kr.render("charger-test", r))
         self.assertIn("PS_RDY quirks: out of band, late (worst 700 ms)", kr.render("charger-test", r))
 
     def test_schema2_ps_rdy_timing_decode(self):

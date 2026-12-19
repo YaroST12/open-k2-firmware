@@ -335,9 +335,9 @@ var K2Kit = (function () {
   var ROUTES = ["home", "lines", "numbers", "graph", "ripple", "link", "charger", "cable", "sink", "tools", "pdreq", "fc",
                 "spec", "cards", "history", "pdlimit", "twins", "battery", "test", "log", "k2", "settings", "terminal", "menu", "nw"];
   var ROUTE_ALIAS = { live: "home", triggers: "pdreq", pd: "pdreq", cables: "cable", device: "k2", term: "terminal", ct: "test", resistance: "tools" };   // #resistance: the cable resistance page went in 1.4
-  // The two charger tests' names (user 2026-12-19), the firmware's text::kTestChg / kTestSpec (include/k2/ui/text/test_names.hpp):
+  // The two charger tests' names (user 2026-12-19, final 2026-12-20), the firmware's text::kTestChg / kTestSpec (include/k2/ui/text/test_names.hpp):
   // one place, so a rename is one edit. Code, wire and command names keep theirs.
-  var TEST_NAMES = { chg: "Test chg protocols", spec: "Test PD Spec" };
+  var TEST_NAMES = { chg: "Scan protocols", spec: "Validate PD Spec" };
   var TITLES = { home: "Home", lines: "Lines", numbers: "Numbers", graph: "Graph", ripple: "Ripple", link: "Link", charger: "Charger", cable: "Cable",
                  sink: "Sink", tools: "Tools", pdreq: "PD Trigger", fc: "FC Trigger", spec: TEST_NAMES.spec, cards: "Charger library", history: "Saved results", pdlimit: "PD Limit", twins: "Sink library", battery: "Battery",
                  test: TEST_NAMES.chg, log: "Log", k2: "K2", settings: "Settings", terminal: "Terminal", menu: "Menu", nw: "Not on web yet" };

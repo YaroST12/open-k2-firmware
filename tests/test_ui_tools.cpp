@@ -228,8 +228,8 @@ static std::string place_rows(conn::Tab t, const conn::ActFacts &a) {
 
 static void test_place_actions() {
     conn::ActFacts a;
-    CHECK_EQ(place_rows(conn::Tab::Source, a) == std::string("Reset & re-read:Spec & offers,Test chg protocols") +
-                                                      (K2_PDSPEC ? ",Test PD Spec" : "") + ",Library" +
+    CHECK_EQ(place_rows(conn::Tab::Source, a) == std::string("Reset & re-read:Spec & offers,Scan protocols") +
+                                                      (K2_PDSPEC ? ",Validate PD Spec" : "") + ",Library" +
                                                       (K2_PDSTRESS ? ",PD Stress" : "") + ",Log",
              true);
     CHECK_EQ(place_rows(conn::Tab::Cable, a) == std::string("Reset & re-read:Read e-marker") +

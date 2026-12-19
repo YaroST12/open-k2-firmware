@@ -660,7 +660,7 @@ class RecordV7(unittest.TestCase):
         m = sum(1 for line in (FIXTURES / "tool_v7_gold.tsv").read_text().splitlines() if line.startswith("M "))
         self.assertEqual(m, sum(1 for row in d["matrix"]["rows"].values() for x in row if x not in (None, "na")))
 
-    def test_v7_p60_compliance_limit_and_p61_note(self):
+    def test_v7_p60_usbif_limit_and_p61_note(self):
         # A small PPS step's PS_RDY is judged against tSrcTransReq + 2 ms (P60); past the spec figure (25 + 2 ms) it is a P61 note with
         # no penalty. The golden has 15 such steps at 39 ms: P60 fails only on the slam (399 ms over 277 ms).
         d = pb.decode_tool_record(bytes.fromhex((FIXTURES / "tool_v7_gold.hex").read_text().strip()))

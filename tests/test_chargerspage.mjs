@@ -104,7 +104,7 @@ test("the index lists every charger with a link to its page, and says when there
 test("a charger page stacks every list with its offers, charger test and PD Spec run, each with its firmware and cable", () => {
   for (const nw of [false, true]) {
     const t = text(R.chargerHtml(load("bench-100w"), { narrow: nw, raw: "bench-100w/charger.json" }));
-    for (const w of ["2 lists", "List 1", "List 2", "Offers", "Test chg protocols", "Test PD Spec", "Steps", "Caps rules", "1.4.2-3-abcd1234",
+    for (const w of ["2 lists", "List 1", "List 2", "Offers", "Scan protocols", "Validate PD Spec", "Steps", "Caps rules", "1.4.2-3-abcd1234",
                      "e-marker, 50V 5A, EPR", "Cable id 2B1D:1512, USB 3.2 Gen2", "spoof, Xiaomi, 50V 5A, EPR", "No PD Spec run was exported with this list", "raw JSON"])
       assert.ok(t.includes(w), w + (nw ? " (narrow)" : ""));
     assert.ok(t.indexOf("List 1") < t.indexOf("List 2"));

@@ -521,7 +521,7 @@ report card stores the reason but not the flag bits (its detail byte is zeroed: 
 
 **PD sweeps live in PD Spec** (user decision 2026-12-19). The charger test checks each offered fixed level and the PPS / AVS
 entry: the range rows at the min and the max and the full-current row. The PPS, SPR AVS and EPR AVS sweeps run only in PD Spec
-(`pd_spec.py`, Tools > Test PD Spec). The charger test and PD Spec run alone: neither starts, waits for or embeds the other.
+(`pd_spec.py`, Tools > Validate PD Spec). The charger test and PD Spec run alone: neither starts, waits for or embeds the other.
 - `k2_remote charger-sweep on` and `charger-avs-sweep on` answer BadArg and log `[TEST] pps/avs sweep refused: PD Spec runs the
   sweeps`; `off` answers Ok. `ct_start.py --sweep`, `--no-sweep` and `--avs-sweep` stop with an error naming `tools/pd_spec.py`.
 - The selection bits for the PD sweeps read 0, and the journal writes its sweep bits 0.

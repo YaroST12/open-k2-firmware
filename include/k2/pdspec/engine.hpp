@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// PD Spec Check engine: a pure state machine that runs the no-load conformance checks against a live PD source and judges each
+// PD Spec Check engine: a pure state machine that runs the no-load spec checks against a live PD source and judges each
 // measurement against its spec limit (result.hpp). It never touches hardware: the Env seam is the only way out (the firmware binds it
 // to fusb302::sink_request, the transition capture and friends, so the sink's own guards - TX-OK gate, monitor ceiling, one Request at
 // a time - always apply). poll(now_ms) runs from the main loop. Host-tested in tests/test_pdspec_engine.cpp with a fake Env.

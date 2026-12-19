@@ -2228,7 +2228,7 @@ def decode_charger_test(p):
             # steps asked again after a legacy port dropped VBUS for a moment at 5 V (timing byte bits 3..7, saturating at 31)
             "cut_retries": p[40] >> 3 if header == 42 else 0,
             "dpdm": ("unknown", "open", "short")[dpdm_bits],
-            "pass_scope": "negotiation and measured voltage only; not rated-current/power or revision conformance"}
+            "pass_scope": "negotiation and measured voltage only; not rated-current/power or PD revision checks"}
     rows = []
     for i in range(n):
         code, pos, flags, mv, ma, measured, result, why, detail, pdo = struct.unpack_from("<BBBHHHBBBI", p, header + 16 * i)
@@ -6858,7 +6858,7 @@ def _render(name, r):
             head += f" ({r['now']['interlude']} stage: {r['now']['name']})"
         elif (r.get("now") or {}).get("sweep"):
             head += f" ({_sweep_now(r['now']['sweep'])})"
-        notes = ["  PASS = negotiation / voltage hold, not power or revision conformance"]
+        notes = ["  PASS = negotiation / voltage hold, not power or PD revision checks"]
         if r["selection"] is None:
             notes.append("  legacy schema: selection / source evidence unavailable; some entries omitted")
         else:
@@ -7269,7 +7269,7 @@ def build_parser():
     g.add_argument("--long", action="store_true", help=f"hold {LONG_PRESS_MS} ms")
     g.add_argument("--ms", type=int, help="hold time in ms (30..10000); to reset the K2 use `reboot`")
     sub.add_parser("state", help="page, power readings, PD summary")
-    st = sub.add_parser("charger-test", help="RAM suite results, the screens as data, and the device's own START / stop")
+    st = sub.add_parser("charger-test", help="Scan protocols (the charger test): RAM suite results, the screens as data, and the device's own START / stop")
     sts = st.add_subparsers(dest="test_cmd", required=True)
     sts.add_parser("status", help="read run/state metadata only")
     strc = sts.add_parser("results", help="retrieve a consistent bounded result table")
@@ -7822,7 +7822,7 @@ def build_parser():
     spss.add_parser("stop", help="stop the run (never refused)")
     # ---- end PD Stress parser ----
     # ---- PD Spec Check (docs/features/PD_SPEC_CHECK.md): parser ----
-    spc = sub.add_parser("pd-spec", help="PD Spec Check: no-load conformance run on the attached charger (level steps up and down, "
+    spc = sub.add_parser("pd-spec", help="Validate PD Spec (PD Spec Check): no-load spec-limit run on the attached charger (level steps up and down, "
                          "PPS/AVS sweeps and slams, keep-alive timeouts, Hard Reset and detach recovery); pass/fail/skip per check, score "
                          "0 = ideal. tools/pd_spec.py records a run with its report")
     spcs = spc.add_subparsers(dest="pdspec_cmd", required=True)

@@ -152,10 +152,10 @@ var K2Report = (function () {
     X20: "PPS_Status within 15 ms + 2 ms on the wire"
   };
   function shown(c) { return c.verdict !== "skip" && c.verdict !== "pending" && c.n > 0; }
-  // P60 judges a small PPS step as the compliance test does (325 ms); P61 keeps the spec figure (25 ms) as a note. A record without the
+  // P60 judges a small PPS step as the USB-IF source test does (325 ms); P61 keeps the spec figure (25 ms) as a note. A record without the
   // P61 cell judged P60 at 25 ms + 2 ms on a small step: a fail there says so.
-  var RDY_NOTE = "The USB PD spec figure is 25 ms (4.5.2.1). The compliance test allows 325 ms.";
-  var RDY_NOTE_OLD = "This run judged small steps at the USB PD spec figure, 25 ms + 2 ms. The compliance test allows 325 ms.";
+  var RDY_NOTE = "The USB PD spec figure is 25 ms (4.5.2.1). The USB-IF source test allows 325 ms.";
+  var RDY_NOTE_OLD = "This run judged small steps at the USB PD spec figure, 25 ms + 2 ms. The USB-IF source test allows 325 ms.";
   function rdyNote(d) {
     var by = {};
     (d.checks || []).forEach(function (c) { by[c.key] = c; });

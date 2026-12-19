@@ -305,7 +305,7 @@ var K2Proto = (function () {
         ps_rdy: header === 42 ? { out_of_band: !!(p[40] & 1), inferred: !!(p[40] & 2), late: !!(p[40] & 4), worst_ms: p[41] * 20 } : null,
         cut_retries: header === 42 ? p[40] >> 3 : 0,   // steps asked again after a legacy port dropped VBUS at 5 V (timing byte bits 3..7)
         dpdm: dpdm,   // the D+/D- check of this attach (run-selected bits 30..31)
-        pass_scope: "negotiation and measured voltage only; not rated-current/power or revision conformance"
+        pass_scope: "negotiation and measured voltage only; not rated-current/power or PD revision checks"
       };
     }
     out.steps = [];

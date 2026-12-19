@@ -56,7 +56,7 @@
     },
     "spoof_on": false,
     "independent_revision_tested": false,
-    "pass_scope": "negotiation and measured voltage only; not rated-current/power or revision conformance"
+    "pass_scope": "negotiation and measured voltage only; not rated-current/power or PD revision checks"
   },
   "steps": [
     {

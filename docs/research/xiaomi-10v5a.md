@@ -240,8 +240,8 @@ The chain itself is consistent with Xiaomi's protocol.
    violation, and the Hard Reset is the correct answer. To reproduce a Mi 11, the K2 must get the source to *advertise*
    ≥ 5 A and then request inside that APDO.
 2. **The bank's list probably reflects the cable, not the auth.** The Xiaomi 20K advertised 3 A everywhere,
-   PPS 5-11 V 3 A and 5-20 V 2 A (`docs/features/CHARGER_QUIRKS.md:101-104`), and the runs used no e-marked cable. A compliant
-   source must cap at 3 A without a 5 A e-marker. **Inferred:** that cap, not a failed auth, is why the post-chain list
+   PPS 5-11 V 3 A and 5-20 V 2 A (`docs/features/CHARGER_QUIRKS.md:101-104`), and the runs used no e-marked cable. A source within
+   spec must cap at 3 A without a 5 A e-marker. **Inferred:** that cap, not a failed auth, is why the post-chain list
    did not change. If the bank's top mode is 3 A only, then no unlock exists on it.
 3. **No 5 A cable or spoof was used on the bank.** The top-port 5 A e-marker spoof (`docs/hardware/PORTS.md`)
    or a real 5 A / 6 A cable has not been tried against it.

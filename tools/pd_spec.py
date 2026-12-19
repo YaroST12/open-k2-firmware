@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""PD Spec Check host script: start a run on the attached charger, wait for it, save the result and a report (docs/features/PD_SPEC_CHECK.md).
+"""Validate PD Spec (the PD Spec Check) host script: start a run on the attached charger, wait for it, save the result and a report (docs/features/PD_SPEC_CHECK.md).
 
     python3 tools/pd_spec.py run --charger baseus-100w-bank --confirm [--families fixed,pps,caps] [--cable off|3a|5a|epr] [--pps-full | --phone] [--wait 1500]
     python3 tools/pd_spec.py status | stop

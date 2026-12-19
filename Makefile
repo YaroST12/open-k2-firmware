@@ -44,7 +44,7 @@ K2_PDSTRESS ?= 0
 # comeback record, the FUSB302 hooks, Home's and Link's LIM pill, the remote command 0x4E). Off by default since 2026-12-13 (user
 # decision: gated out while its open bugs stand); the remote then answers UnknownCmd. The host tests always build it (HOST_CXXFLAGS).
 K2_PDLIMIT ?= 0
-# K2_PDSPEC=1 builds the no-load PD conformance check in (the charger test's Deep PD spec section, the remote command 0x5A
+# K2_PDSPEC=1 builds the no-load PD spec check in (the charger test's Deep PD spec section, the remote command 0x5A
 # and the [6, off] read of the section; docs/features/PD_SPEC_CHECK.md). No Tools page since 2026-11-16. On by default since
 # 2026-11-19 (20.4 KB); the host tests always build it (HOST_CXXFLAGS).
 K2_PDSPEC ?= 1

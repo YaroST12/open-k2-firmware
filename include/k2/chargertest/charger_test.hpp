@@ -108,7 +108,7 @@ enum class Reason : uint8_t {
     Qc3Only20V,          // QC2 Class B 20 V did not come although QC3 Class B reached 20 V in the same run (pattern qc3-20v-without-qc2-20v): a fail
     PdOnly,              // the source switched its output off on a PD-silent attach and stays off (pattern silent-sink-output-off): a skip, not a failure
     Capped,              // a PPS/AVS level the source accepted but whose output stopped at a steady ceiling below it (pattern output-capped-below-advertised): a fail
-                         // for the compliance verdict, measured_mv = the ceiling; the levels after it still run (no chain skip)
+                         // for the verdict, measured_mv = the ceiling; the levels after it still run (no chain skip)
     Withdrawn,            // pattern budget-reannounce-mid-run: the source re-announced its list mid-run without this row's offer: the row is skipped as
                          // "withdrawn by source", the unit goes on against the new list (a PDO that comes back later revives the row)
     WrongVoltage,         // pattern shared-bus-split: the attach's 5 V contract (PS_RDY at PDO 1, seen at any poll of the wait) was granted
@@ -388,7 +388,7 @@ struct Options {
 //            "no reply"); no sweeps, no SVOOC ceiling (the OPPO test is detection only: wake and listen), no PdLow unit.
 //   Medium - the fixed levels, the PPS / AVS points, the legacy level steps, and the OPPO test (the guarded SuperVOOC trigger
 //            after a detected VOOC family); no deep sweeps.
-//   Deep   - Medium plus the non-PD deep sweeps (QC3, UFCS, SCP). The PPS / AVS sweeps are PD Spec's (Tools > Test PD Spec).
+//   Deep   - Medium plus the non-PD deep sweeps (QC3, UFCS, SCP). The PPS / AVS sweeps are PD Spec's (Tools > Validate PD Spec).
 // The SCP sweep flag stays its own switch afterwards at Deep (the Custom flow's Huawei row and the remote command toggle it).
 // The SVOOC ceiling stage (the guarded trigger, VBUS up to the adapter's ceiling, no load) is the OPPO test's second half: Medium
 // and Deep run it after a detected VOOC family, Light stops at the detection and its ident (the Runner follows the level, not

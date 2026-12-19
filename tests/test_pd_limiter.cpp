@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // The PD limiter (k2/pd/pd_limiter.hpp) and comeback store (k2/core/lim_comeback.hpp): per-tech Fixed/PPS/SPR-AVS filtering,
-// 0.25 A picker rows, PPS range reduction, Request compliance, state-machine recovery, and wire-replayed trigger behavior.
+// 0.25 A picker rows, PPS range reduction, Request validity, state-machine recovery, and wire-replayed trigger behavior.
 #include <vector>
 
 #include "k2/core/lim_comeback.hpp"
@@ -123,7 +123,7 @@ int main() {
         CHECK_COND(request_complies(rq_fixed(2, 3000, 3000), kCaps, {forged, fn}, w30));
         // Low-current request on a truncated higher-voltage position (20V 0.5A = 10W) must NOT comply.
         CHECK_COND(!request_complies(rq_fixed(5, 500, 500), kCaps, {forged, fn}, w30));
-        // max_ma exceeding forged PDO without GiveBack flag must fail compliance.
+        // max_ma exceeding forged PDO without GiveBack flag must fail the Request check.
         CHECK_COND(!request_complies(rq_fixed(2, 2000, 3500), kCaps, {forged, fn}, w30));
         CHECK_COND(request_complies(rq_fixed(2, 2000, 3500, 1u << 27), kCaps, {forged, fn}, w30));
     }
@@ -380,7 +380,7 @@ int main() {
         CHECK_EQ(unsigned(m.len / 4), 3u);
         CHECK_EQ((m.header >> 9) & 7, 1);          // the sink's Request id 1: the charger drops our list as a retry
         r.rx(hdr(1, 0, 1, kSnk, 1));               // the sink's GoodCRC
-        r.request(rq_fixed(3, 3000, 3000));        // Request id 2: 12 V, compliant
+        r.request(rq_fixed(3, 3000, 3000));        // Request id 2: 12 V, valid
         CHECK_EQ(int(r.lim.status().state), int(LimState::Injected));   // not limited on the sink's word alone
         r.answer(kCtlNotSupported, 6);
         CHECK_EQ(r.lim.status().refusals, 1);
@@ -640,7 +640,7 @@ int main() {
         r.answer(kCtlAccept, 3);
         r.answer(kCtlPsRdy, 4);
         CHECK_EQ(int(r.lim.status().state), int(LimState::Limited));
-        // position 4 is outside the list the sink holds: never compliant, re-offered, then counted
+        // position 4 is outside the list the sink holds: never valid, re-offered, then counted
         r.request(0x41000000u);
         CHECK_EQ(int(r.lim.status().state), int(LimState::Negotiating));
         r.accept_ready(5);

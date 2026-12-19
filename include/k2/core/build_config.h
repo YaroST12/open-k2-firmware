@@ -26,7 +26,7 @@
  *             0 = none of it (the default since 2026-12-13, user decision): the Tools list has no PD Limit row, the remote
  *                 answers UnknownCmd. The host tests pass -DK2_PDLIMIT=1; `make K2_PDLIMIT=1` builds it back.
  *
- * K2_PDSPEC  1 = the no-load PD conformance check (docs/features/PD_SPEC_CHECK.md) is built in: the charger test's Deep level runs it as
+ * K2_PDSPEC  1 = the no-load PD spec check (docs/features/PD_SPEC_CHECK.md) is built in: the charger test's Deep level runs it as
  *               one more section (the results grid, the journal and the web grid carry it), and the remote command (0x5A)
  *               starts it alone. There is no Tools page.
  *            0 = none of it (the default while flash is short): the remote answers UnknownCmd, a Deep run has no spec section.

@@ -1014,7 +1014,7 @@ void Engine::judge_prog(const ProgMove& mv, const StepOut& o, const Edges& e, co
     const ProgMeas m = measure_prog(mv, o);
     cur_ = {};
     // PS_RDY is a received message: its limit carries the wire allowance (pd_spec_timing.hpp kPsRdyWireOverheadMs); the band does not.
-    // A PPS step up to vPpsSmallStep is judged as the compliance test judges it (tSrcTransReq, CTS TEST.PD.PS.SRC.2 #2; #9 checks only
+    // A PPS step up to vPpsSmallStep is judged as the USB-IF source test judges it (tSrcTransReq, CTS TEST.PD.PS.SRC.2 #2; #9 checks only
     // VBUS); the spec figure (tPpsSrcTransSmall) stays a note in PpsRdySpec. A large step keeps tPpsSrcTransLarge (#10 checks both).
     const bool small_pps = !mv.avs && !m.large;
     const std::int32_t rdy_ms = (small_pps ? std::int32_t(pd::spec::kSrcTransReqSprMs) : step_limit_ms(mv.avs, m.large, epr_pos(mv.pos))) +

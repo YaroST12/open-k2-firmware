@@ -1565,7 +1565,7 @@ static void test_link_reset_returning_source_no_fallback() {
     CHECK_EQ(int(ui.link_reset(false, t += 50)), int(Ui::LinkResetResult::HardReset));
     hr_set_vbus(0);
     t = run_ticks(ui, t, 8);
-    hr_set_vbus(5000);                                          // a compliant charger is back after tSrcRecover
+    hr_set_vbus(5000);                                          // a charger within spec is back after tSrcRecover
     t = run_ticks(ui, t, 100);
     hr_set_vbus(0);                                             // a later sag is not this reset's business
     t = run_ticks(ui, t, 100);
@@ -2464,7 +2464,7 @@ static void test_tools_rows_open_single_tools() {
 #if K2_PDSPEC
     ui.on_button(Button::Minus, ButtonEvent::Short, 24250);            // PD Spec (row 3)
     CHECK_EQ(cp(ui).action_row(), 3);
-    CHECK_STR(cp(ui).item(3).label, "Test PD Spec");
+    CHECK_STR(cp(ui).item(3).label, "Validate PD Spec");
     ui.on_button(Button::Ok, ButtonEvent::Short, 24270);
     CHECK_EQ(int(ui.menu()), int(Menu::PdSpec));
     CHECK_EQ(int(ui.menu_depth()), 2);

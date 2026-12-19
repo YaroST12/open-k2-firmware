@@ -131,7 +131,7 @@
 //                                    Header is 42 bytes; n<=1, row byte 0 is Algorithm, not Group.
 //                                    Evidence is retained at run start; draft selection/stage are live.
 //                                    Header 2 means PD3.x, not a minor revision. Source RMDO is a
-//                                    self-report; EPR/SPR AVS are feature evidence, not conformance.
+//                                    self-report; EPR/SPR AVS are feature evidence, not a spec verdict.
 //                                    The view, req 3 (one byte; BadArg on firmware without it, BadLength when longer):
 //                                    rsp stage(1) cursor(1) rows(1) flags(2, kCtView*) confirm_left_ms(2) wait_elapsed_ms(2)
 //                                    wait_total_ms(2) run_elapsed_s(2) card_no(2) delta_n(1) delta_runs(2) runnable(1)
@@ -479,7 +479,7 @@
 //                                      Never refused for a busy port: it is the way out of a run.
 // ---- PD Spec Check (k2/pdspec, docs/features/PD_SPEC_CHECK.md) ----------------------------------------------------------------------------
 //   0x5A PD_SPEC     req op(1) [args]  rsp per op
-//                                    The no-load PD conformance check of the attached source: transitions between every pair of
+//                                    The no-load PD spec check of the attached source: transitions between every pair of
 //                                    advertised levels, PPS steps, the keep-alive timers, a Hard Reset and a detach. Only advertised
 //                                    levels, never more current than advertised, nothing above the monitor ceiling; every check
 //                                    ends with the source back at 5 V. Status block (19 bytes): state(1: 0 idle, 1 running,

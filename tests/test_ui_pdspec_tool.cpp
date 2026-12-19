@@ -431,7 +431,7 @@ void test_dump_renders() {
         settle(ui); dump("toast", rot);
         press(ui, Button::Plus);
         settle(ui); dump("toast_next", rot);
-        {   // a run whose small PPS steps sent PS_RDY at 30-39 ms: P60 passes (the compliance test's 327 ms), P61 reads a note
+        {   // a run whose small PPS steps sent PS_RDY at 30-39 ms: P60 passes (the USB-IF source test's 327 ms), P61 reads a note
             auto& rdy = const_cast<sc::Agg&>(ui.pd_spec().engine()->agg(sc::Check::PpsPsRdy));
             auto& note = const_cast<sc::Agg&>(ui.pd_spec().engine()->agg(sc::Check::PpsRdySpec));
             rdy = {}; rdy.n = 508; rdy.worst = 92000; rdy.hi = 277000; rdy.skip = sc::Skip::None;

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""Start a full charger-test run from the UI and wait for it: preflight (VBUS >= 4.5 V or no sink inline: START presents Rd; PD caps rescanned),
+"""Start a full Scan protocols run (the charger test) from the UI and wait for it: preflight (VBUS >= 4.5 V or no sink inline: START presents Rd; PD caps rescanned),
 Algorithms -> restore all selected -> Next (Spoof cable) -> Next (Review, START on top) -> OK (opens the confirmation window,
 nothing is touched) -> OK (confirms: Ra guard, identity, then Rd as the last stage) -> the "waiting" stage (the K2 stays
 responsive) -> the run starts by itself, then the run id must go up. The presses follow the stage, they are never

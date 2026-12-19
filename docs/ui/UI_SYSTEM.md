@@ -3,7 +3,7 @@
 The design language of the K2 screen, measured from the charger test.
 
 Updated 2026-12-15: Link, Compat Setup, the place, Battery and K2 identities on section text rows (5.17)
-Updated 2026-12-19: test names Test chg protocols / Test PD Spec; the step walk, the PD sweeps and Then PD Spec left the charger test
+Updated 2026-12-19: test names Scan protocols / Validate PD Spec; the step walk, the PD sweeps and Then PD Spec left the charger test
 
 - **Reference.** The charger-test flow is the language every page speaks. The user named it the reference.
 - **Sources.** Geometry and colours come from the code: `include/k2/ui/kit.hpp`, `src/ui/kit.cpp`,
@@ -1154,9 +1154,9 @@ Renders (`test_ui_mockup`): `settings`, `settings_ct`, `k2_autorotate`, `setting
 
 ### 7.10a Charger test settings (`CtSettingsPage`, masthead `CT SETUP`)
 
-Lab (user 2026-12-05). One page, two entries: the K2 page's `Test chg protocols` row and the charger
+Lab (user 2026-12-05). One page, two entries: the K2 page's `Scan protocols` row and the charger
 test's Tests `Settings` row. It is a menu (`Menu::CtSettings`, remote page `ctsettings`, `settings/ctsettings`) pushed over
-the opener, so BACK returns to the row that opened it. By name (remote) it opens over the K2 page on its Test chg protocols row.
+the opener, so BACK returns to the row that opened it. By name (remote) it opens over the K2 page on its Scan protocols row.
 
 - One-line rows, no notes (`RowList::init_rows`): `Test level` (Light / Medium / Deep) and `Sweep step` (200mV / 100mV /
   Phone / 20mV) are value editors (7.10); `Huawei/Samsung` and `Wake port` are OK toggles (`On` green).

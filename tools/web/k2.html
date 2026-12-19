@@ -1047,8 +1047,8 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
     <section class="k-sec k-span" id="c-lab" aria-label="Lab tools"><div class="k-shd"><span>Hand back, Apple read</span><span class="k-shd-r">web lab tools</span></div><div class="k-pad" id="lab-body"></div></section>
   </div>
 
-  <section class="card s12" id="c-ctrun" data-page="test" aria-label="Run Test chg protocols" hidden>
-    <h2>Run Test chg protocols <span class="sub"><span class="pill mono" id="ctr-k2">-</span></span></h2>
+  <section class="card s12" id="c-ctrun" data-page="test" aria-label="Scan protocols" hidden>
+    <h2>Scan protocols <span class="sub"><span class="pill mono" id="ctr-k2">-</span></span></h2>
     <div id="ctr-setup" class="vgrid">
       <div class="row"><strong>Depth</strong><span class="note" id="ctr-depth-note">Tests each advertised voltage</span></div>
       <div id="ctr-depth"></div>
@@ -1108,8 +1108,8 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
     <div class="msg" id="m-ctr" role="status"></div>
   </section>
 
-  <section class="card s12" id="c-chargertest" data-page="test" aria-label="Test chg protocols results" hidden>
-    <h2>Test chg protocols <span class="sub"><span class="pill mono" id="ct-state">-</span></span></h2>
+  <section class="card s12" id="c-chargertest" data-page="test" aria-label="Scan protocols results" hidden>
+    <h2>Scan protocols results <span class="sub"><span class="pill mono" id="ct-state">-</span></span></h2>
     <div id="ct-results" class="empty">No run yet. Start one above, or with the K2's own wizard.</div>
     <div class="row">
       <button id="ct-publish" class="primary">Publish</button>
@@ -1485,7 +1485,7 @@ var K2Proto = (function () {
         ps_rdy: header === 42 ? { out_of_band: !!(p[40] & 1), inferred: !!(p[40] & 2), late: !!(p[40] & 4), worst_ms: p[41] * 20 } : null,
         cut_retries: header === 42 ? p[40] >> 3 : 0,   // steps asked again after a legacy port dropped VBUS at 5 V (timing byte bits 3..7)
         dpdm: dpdm,   // the D+/D- check of this attach (run-selected bits 30..31)
-        pass_scope: "negotiation and measured voltage only; not rated-current/power or revision conformance"
+        pass_scope: "negotiation and measured voltage only; not rated-current/power or PD revision checks"
       };
     }
     out.steps = [];
@@ -5757,9 +5757,9 @@ var K2Kit = (function () {
   var ROUTES = ["home", "lines", "numbers", "graph", "ripple", "link", "charger", "cable", "sink", "tools", "pdreq", "fc",
                 "spec", "cards", "history", "pdlimit", "twins", "battery", "test", "log", "k2", "settings", "terminal", "menu", "nw"];
   var ROUTE_ALIAS = { live: "home", triggers: "pdreq", pd: "pdreq", cables: "cable", device: "k2", term: "terminal", ct: "test", resistance: "tools" };   // #resistance: the cable resistance page went in 1.4
-  // The two charger tests' names (user 2026-12-19), the firmware's text::kTestChg / kTestSpec (include/k2/ui/text/test_names.hpp):
+  // The two charger tests' names (user 2026-12-19, final 2026-12-20), the firmware's text::kTestChg / kTestSpec (include/k2/ui/text/test_names.hpp):
   // one place, so a rename is one edit. Code, wire and command names keep theirs.
-  var TEST_NAMES = { chg: "Test chg protocols", spec: "Test PD Spec" };
+  var TEST_NAMES = { chg: "Scan protocols", spec: "Validate PD Spec" };
   var TITLES = { home: "Home", lines: "Lines", numbers: "Numbers", graph: "Graph", ripple: "Ripple", link: "Link", charger: "Charger", cable: "Cable",
                  sink: "Sink", tools: "Tools", pdreq: "PD Trigger", fc: "FC Trigger", spec: TEST_NAMES.spec, cards: "Charger library", history: "Saved results", pdlimit: "PD Limit", twins: "Sink library", battery: "Battery",
                  test: TEST_NAMES.chg, log: "Log", k2: "K2", settings: "Settings", terminal: "Terminal", menu: "Menu", nw: "Not on web yet" };
@@ -7664,10 +7664,10 @@ var K2Report = (function () {
     X20: "PPS_Status within 15 ms + 2 ms on the wire"
   };
   function shown(c) { return c.verdict !== "skip" && c.verdict !== "pending" && c.n > 0; }
-  // P60 judges a small PPS step as the compliance test does (325 ms); P61 keeps the spec figure (25 ms) as a note. A record without the
+  // P60 judges a small PPS step as the USB-IF source test does (325 ms); P61 keeps the spec figure (25 ms) as a note. A record without the
   // P61 cell judged P60 at 25 ms + 2 ms on a small step: a fail there says so.
-  var RDY_NOTE = "The USB PD spec figure is 25 ms (4.5.2.1). The compliance test allows 325 ms.";
-  var RDY_NOTE_OLD = "This run judged small steps at the USB PD spec figure, 25 ms + 2 ms. The compliance test allows 325 ms.";
+  var RDY_NOTE = "The USB PD spec figure is 25 ms (4.5.2.1). The USB-IF source test allows 325 ms.";
+  var RDY_NOTE_OLD = "This run judged small steps at the USB PD spec figure, 25 ms + 2 ms. The USB-IF source test allows 325 ms.";
   function rdyNote(d) {
     var by = {};
     (d.checks || []).forEach(function (c) { by[c.key] = c; });

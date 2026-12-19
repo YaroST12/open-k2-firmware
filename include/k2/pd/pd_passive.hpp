@@ -21,7 +21,7 @@ inline constexpr std::int32_t kSinkBandCenterMv = 1500, kSinkBandMv = 700;  // i
 inline constexpr std::uint32_t kRdHoldMs = kRdOffGapMs;   // Rd off after a detach: the charger sees an open line (the shared gap)
 // A Hard Reset (either side) takes VBUS to vSafe0V on purpose and brings it back: tPSHardReset + tSafe0V to get there, tSrcRecover
 // dark (the EPR maximum: a reset that leaves EPR mode) and tSrcTurnOn back up (derived, 2385 ms). VBUS low inside this window is
-// the reset, not a detach; the 1 s rule alone fired inside a compliant reset (Anker IQ4: ~0.93 s under 3 V, hardware 2026-11-14).
+// the reset, not a detach; the 1 s rule alone fired inside a reset within spec (Anker IQ4: ~0.93 s under 3 V, hardware 2026-11-14).
 inline constexpr std::uint32_t kHardResetVbusMaskMs =
     spec::kPsHardResetMaxMs + spec::kSafe0VMs + spec::kSrcRecoverEprMaxMs + spec::kSrcTurnOnMs;
 // The same window with the normal tSrcRecover (derived, 1960 ms): a source still dark after it did not come back on its own.

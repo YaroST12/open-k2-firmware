@@ -1301,7 +1301,7 @@ void late_reads_are_suspect_not_failed() {
         CHECK_EQ(int(e.agg(Check::PsRdyTime).fails), 0);
         CHECK_EQ(int(e.agg(Check::PpsPsRdy).fails), 0);
         CHECK_EQ(int(e.score()), 0);
-        // A late PS_RDY read on a PPS step passes tSrcTransReq (the compliance test's limit); over the spec figure it is suspect, no note.
+        // A late PS_RDY read on a PPS step passes tSrcTransReq (the USB-IF source test's limit); over the spec figure it is suspect, no note.
         CHECK_COND(e.suspects() > 0);
         CHECK_EQ(int(e.agg(Check::PpsRdySpec).fails), 0);
         for (const TransRec& r : e.trans()) CHECK_COND(r.flags & kTrSuspectStamp);
@@ -2319,7 +2319,7 @@ void slow_pps_fall_fails_the_band() {
     CHECK_EQ(int(slam.band_fails), 1);                   // the way down: 7.535 V to the top of vPpsNew (3465 mV), 377 ms + 5
     CHECK_COND(slam.band_100us >= 3800 && slam.band_100us <= 3850);
     // A 500 mV step down enters vPpsNew (+-5 %) after at most 335 mV of the fall (22 ms): in band in time, but PS_RDY comes 10 ms after
-    // the level, 40 ms after the Accept: inside tSrcTransReq (the compliance test's limit), past tPpsSrcTransSmall (the spec figure):
+    // the level, 40 ms after the Accept: inside tSrcTransReq (the USB-IF source test's limit), past tPpsSrcTransSmall (the spec figure):
     // a note on every such step (the 200 mV last step is 25 ms, on the limit).
     CHECK_EQ(int(e.passes()[2].band_fails), 0);
     CHECK_EQ(int(e.passes()[2].psrdy_fails), 0);
@@ -2334,7 +2334,7 @@ void slow_pps_fall_fails_the_band() {
 // An SPR AVS APDO beside the PPS one: the AVS window (9-20 V) is swept at 100 / 500 / 1000 mV and slammed, against tAvsSrcTransSmall /
 // the large-step 325 ms, vAvsNew and vAvsValid; no Get_PPS_Status for it. The caps note says both kinds are there.
 // PS_RDY is stamped when its frame has been received, so the reading carries the frame's own wire time (pd_spec_timing.hpp
-// kPsRdyWireOverheadMs, 2 ms). A PPS step up to vPpsSmallStep is judged as the compliance test judges it: tSrcTransReq + 2 ms (327 ms,
+// kPsRdyWireOverheadMs, 2 ms). A PPS step up to vPpsSmallStep is judged as the USB-IF source test judges it: tSrcTransReq + 2 ms (327 ms,
 // CTS TEST.PD.PS.SRC.2 #2). Past the spec figure (tPpsSrcTransSmall + 2 ms, 27 ms) it is a note (PpsRdySpec: counted, no penalty).
 // A large step (the slams) keeps tPpsSrcTransLarge + 2 ms (277 ms). 26 ms: pass, no note; 30 ms: pass + a note on every small step;
 // 280 ms: the small steps pass with a note, the slams fail; 330 ms: every step fails (the small ones stay in the note's count).

@@ -348,7 +348,7 @@ test("charger-test exact schema2 selection and retained evidence", () => {
     monitor_mv: 36000, physical_cable: { observed: true, max_mv: 50000, max_ma: 5000 },
     spoof_on: true, independent_revision_tested: false,
     ps_rdy: { out_of_band: true, inferred: false, late: true, worst_ms: 700 }, cut_retries: 0, dpdm: "unknown",
-    pass_scope: "negotiation and measured voltage only; not rated-current/power or revision conformance"
+    pass_scope: "negotiation and measured voltage only; not rated-current/power or PD revision checks"
   });
   const empty = new Uint8Array(42); empty[0] = 2;
   const e = P.decodeChargerTest(empty);
