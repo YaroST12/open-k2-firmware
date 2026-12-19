@@ -1604,6 +1604,10 @@ int main() {
         r.run(2000);
         for (const TxMsg& m : r.sent) CHECK_EQ(int((m.header & 0x1F) == kDataEprRequest), 0);
         CHECK_EQ(r.sink.status().epr_mode, false);
+        CHECK_EQ(int(r.sink.request_epr_info(r.now)), int(Err::Busy));   // the list is held: asked once
+        // A source Hard Reset's new list drops the engine's copy (reset_source) but not this answer: asked again, not refused.
+        info = SourceCaps{};
+        CHECK_EQ(int(r.sink.request_epr_info(r.now)), int(Err::Ok));
     }
     {   // a long list: the sink still asks for the next chunk, and is Got only when the engine's list is complete
         Rig r;
