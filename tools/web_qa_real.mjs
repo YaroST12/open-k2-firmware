@@ -198,7 +198,7 @@ export async function run(o) {
       await page.eval("location.hash = '#cards'");
       await page.until(`!!document.querySelector('#cards [data-id="${card}"]')`, 30000, "the card in the list");
       await page.eval(`document.querySelector('#cards [data-id="${card}"]').click()`);
-      await page.until("/Charger test results/.test(document.getElementById('rd-card').textContent) && !!document.querySelector('#rd-card .k-rg, #rd-card [class*=k-rg]')", 30000, "the card's results section with its grid");
+      await page.until("/Test chg protocols/.test(document.getElementById('rd-card').textContent) && !!document.querySelector('#rd-card .k-rg, #rd-card [class*=k-rg]')", 30000, "the card's results section with its grid");
       await page.until("!!document.querySelector('#rd-card [data-lb-open=spec]') || /No PD Spec run/.test(document.getElementById('c-cards').textContent)", 30000, "the PD Spec part");
       d.card = card;
       if (await page.eval("!!document.querySelector('#rd-card [data-lb-open=spec]')")) {
