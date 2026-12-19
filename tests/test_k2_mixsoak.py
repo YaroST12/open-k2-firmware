@@ -103,7 +103,7 @@ class FakeK2:
         if args[:2] == ("charger-test", "status"):
             return ms.Reply(0, {"state": "done", "run_id": 3})
         if args[:2] == ("pd-spec", "status"):
-            return ms.Reply(0, {"state": "finished", "stop": "done"})
+            return ms.Reply(0, {"pdspec": {"state": "finished", "stop": "done", "chain": "none"}})   # k2_remote --json wraps the block
         if args[:2] == ("fc", "status"):
             return ms.Reply(0, {"state": self.fc_state, "vbus_mv": self.vbus, "fail": "none", "scan": {"running": False}})
         if args[:2] == ("fc", "trigger"):
@@ -317,7 +317,7 @@ class BaselineTest(unittest.TestCase):
     def test_running_tools_fail(self):
         k2 = FakeK2()
         b = bstate(k2, {("charger-test", "status"): ms.Reply(0, {"state": "holding"}),
-                          ("pd-spec", "status"): ms.Reply(0, {"state": "running"}),
+                          ("pd-spec", "status"): ms.Reply(0, {"pdspec": {"state": "running"}}),
                           ("transcap", "status"): ms.Reply(0, {"state": "armed"})})
         self.assertTrue({"ct_idle", "spec_idle", "transcap_idle"} <= set(b["failed"]))
 
@@ -586,6 +586,34 @@ class TestKindsTest(unittest.TestCase):
         self.assertEqual(r["items"]["ct:light:qc3:2:qc3:9000"], "skip (not advertised)")
         self.assertEqual(r["nums"]["ct:light:pd:1:pd3x-fixed:5000:mv"], (5080, 250))
         self.assertEqual(r["verdict"], "3 pass, 0 fail, 1 skip · done")
+
+    def test_charger_test_waits_for_its_chained_pd_spec(self):
+        # Then PD Spec on: the run starts as the charger test ends, and `pd-spec status` answers {"pdspec": {...}}. The wait must
+        # see it (soak 2026-12-19, 36 V K2: it read the wrapper as "idle", the baseline found the run and cancelled it).
+        k2 = FakeK2()
+        k2.script[("charger-test", "results")] = ms.Reply(0, {"run_id": 4, "state": "done", "reason": "none", "steps": STEPS})
+        seen = []
+
+        def status(k):
+            seen.append(k.clock())
+            n = len(seen)
+            word = {"chain": "pending", "state": "idle"} if n == 1 else {"chain": "started", "state": "running" if n < 6 else "finished"}
+            return ms.Reply(0, {"pdspec": word})
+        k2.script[("pd-spec", "status")] = status
+        with tempfile.TemporaryDirectory() as d:
+            r = ms.t_ct(k2, {"level": "deep", "units": ["pd"]}, d, {})
+        self.assertTrue(r["info"]["chained_pdspec"])
+        self.assertEqual(len(seen), 6)                                  # polled until the run finished, not for the 15 s grace
+        self.assertNotIn(("pd-spec", "stop"), k2.calls)
+
+    def test_charger_test_without_chain_does_not_wait(self):
+        k2 = FakeK2()   # chain "none" (Then PD Spec off): no 15 s grace
+        k2.script[("charger-test", "results")] = ms.Reply(0, {"run_id": 4, "state": "done", "reason": "none", "steps": STEPS})
+        t0 = k2.clock()
+        with tempfile.TemporaryDirectory() as d:
+            r = ms.t_ct(k2, {"level": "deep", "units": ["pd"]}, d, {})
+        self.assertNotIn("chained_pdspec", r["info"])
+        self.assertLess(k2.clock() - t0, 10)
 
     def test_charger_test_that_did_not_start(self):
         k2 = FakeK2()   # the status says run 3, and the results still hold run 3: no new run
