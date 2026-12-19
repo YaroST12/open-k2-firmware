@@ -127,7 +127,7 @@ pd::Err PdSpecSession::ask_pps_status() {
 
 pd::Revision PdSpecSession::source_revision() { return fusb302::source_revision(); }
 pd::Err PdSpecSession::ask_revision() { return fusb302::request_revision(); }
-// The informational EPR list, only when the charger test already heard it whole (never asked for here).
+// The informational EPR list of this attach, heard whole (asked by the run's EPR stage, or earlier by another command).
 const pd::SourceCaps* PdSpecSession::epr_list() {
     const pd::SourceCaps& e = fusb302::epr_info_list();
     return e.valid && e.num_pdos > 7 ? &e : nullptr;

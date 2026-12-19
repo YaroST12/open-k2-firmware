@@ -96,7 +96,7 @@ is sure and a fail can be over-reported by that much at most (conservative).
 | C20 | `pdp_fixed` | the fixed PDOs against the Port PDP, once at the start | USB PD R3.2 Table 3.1 / 3.2 / 3.3 and 3.2.5.1: every required voltage offered at its minimum current, no fixed voltage the PDP has no place for (see "Caps power rules") |
 | C30 | `pdp_avs` | the SPR AVS APDO | Table 3.2 notes, 6.4.1.3.10: only beside a 15 V fixed PDO; maximum 15 V up to 45 W, else 20 V; its 9-15 V current = the 15 V fixed current, its 15-20 V current = the 20 V fixed current |
 | C40 | `pdp_pps` | each PPS APDO | Table 3.4 / 4.2: the Prog the PDP allows; its current RoundDown(PDP / V) to 50 mA, at least 3 A, above 3 A only with a 5 A cable; from a reported R3.3 also the SPR AVS APDO beside it (R3.3 3.2.5.2 item 2) and R3.3's Table 3.4 / 3.5 relaxations |
-| C50 | `pdp_epr` | the EPR caps (when the sink holds them) | 3.2.5.3 / Table 3.6: 20 V 5 A at 100 W and up; a PPS source keeps the 20 V fixed and the 20 V Prog; the EPR AVS PDP field matches the top EPR fixed PDO |
+| C50 | `pdp_epr` | the EPR caps (the run asks for them when the source flags EPR) | 3.2.5.3 / Table 3.6: 20 V 5 A at 100 W and up; a PPS source keeps the 20 V fixed and the 20 V Prog; the EPR AVS PDP field matches the top EPR fixed PDO |
 | T10 | `accept_time` | Request TX start to the Accept | tReceiverResponse (15 ms) + 2 ms on the wire. The 2 ms derives from the frame lengths at 300 kbit/s: Request 189 bits 0.63 ms, the K2's tTransmit under 0.2 ms, GoodCRC 149 bits 0.50 ms, the Accept 0.50 ms, 1.8 ms rounded up. Conservative (the Anker IQ4 reads 7.3-7.6 ms). The diagnostics' late-Accept flag and PD Stress keep tSenderResponse (50 ms + 2) |
 | T20 | `ps_rdy_time` | Accept to PS_RDY | tSrcTransReq: 325 ms SPR, 760 ms EPR |
 | T30 | `src_start` | Accept to VBUS starting to move | no earlier than tSrcTransition min (25 ms) |
@@ -213,7 +213,7 @@ applies once its limit has a source). A check of weight 0 (P61) is a note: over 
     - `[PDSPEC] caps refused: <why> pdo=N` (START).
     - `[PDSPEC] caps changed: <why> pdo=N fault=<f> at_ms=T`. `<why>`: corrupt, voltage, less current, PDO added, PDO removed, never settled. Fault: empty, pdo1, fixed-v, zero-a, over-a, range.
   - The guard was first built for corrupt lists. Their cause was a Source_Capabilities read out of the RX FIFO before its last byte arrived. The driver now waits for CRC_CHK and checks every frame's CRC (ROADMAP), so a cut frame never reaches the engine.
-- **EPR list.** At stage start, a source that flags EPR behind an EPR cable gets EPR_Get_Source_Cap, and `pdp_epr` is judged on the real list. An unanswered list reads "no EPR".
+- **EPR list.** At stage start, a source that flags EPR gets EPR_Get_Source_Cap when no list was heard on this attach: always for the caps rules (any cable), for the EPR AVS walk and the EPR timeout only behind an EPR cable. `pdp_epr` is judged on the real list, so an earlier command that heard it (a `pd rescan`) no longer changes the verdict. An unanswered list reads "no EPR".
 - **EPR AVS** is its own family (the `eavs_*` checks, group "EPR AVS walk"). It runs when the source offers EPR AVS and an EPR cable is presented.
 - **Self-powered K2**: the Hard Reset, Detach and keep-alive checks that cut VBUS read SKIP "self-powered", and the run goes on with the rest. Surviving the reset and resuming them is specified work (ROADMAP).
 - **Results.** The tool's grid has 51 checks in 8 groups: Caps 5, Fixed 9, PPS 10, AVS 7, Timeout 2, Reset 8, EPR AVS 7, Stable 3.
