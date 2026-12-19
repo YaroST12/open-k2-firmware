@@ -8,6 +8,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -459,7 +460,7 @@ class TestRecordOverAPty(unittest.TestCase):
         th.start()
         old_control, ks.CONTROL = ks.CONTROL, control
         self.addCleanup(setattr, ks, "CONTROL", old_control)
-        with tempfile.TemporaryDirectory() as t:
+        with tempfile.TemporaryDirectory() as t, mock.patch.dict(os.environ, {"K2_LOCK_FILE": t + "/lock"}):   # not the real lock a flash may hold
             out = io.StringIO()
             with redirect_stdout(out):
                 code = ks.main(["record", "--out", t + "/s", "--port", os.ttyname(slave), "--kinds", "run,power=50", "--old",
