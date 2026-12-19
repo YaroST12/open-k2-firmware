@@ -299,7 +299,9 @@ void test_sweep_depth_bits() {
             Prefs in{};
             in.sweep_depth = d;
             in.long_back = lb;
-            CHECK_EQ(uiprefs::decode(uiprefs::encode_ext(in)) == in, 1);
+            Prefs want = in;
+            if (d == 2) want.sweep_depth = 0;                              // a stored Phone (retired 2026-12-19) reads as 100 mV
+            CHECK_EQ(uiprefs::decode(uiprefs::encode_ext(in)) == want, 1);
             CHECK_EQ(uiprefs::record_len(in), d == 1 && lb == 0 ? 8u : 9u);
         }
     }

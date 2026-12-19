@@ -13,7 +13,8 @@
 // bits 0..3 (and 4..5) of the byte, so the file reads both ways.
 // Optional 9th byte: bits 0..5 Settings > Long Back, the ring position long Back jumps to (as its nine-page index, see kNineOf;
 // 0 Home = the default);
-// bits 6..7 Settings > Sweep step, (ctsweep::Depth - 1) & 3 (0 = 200 mV, the default; 1 Phone, 2 20 mV, 3 100 mV). Written
+// bits 6..7 Settings > Sweep step, (ctsweep::Depth - 1) & 3 (0 = 200 mV, the default; 1 Phone, retired 2026-12-19, reads
+// 100 mV; 2 20 mV, 3 100 mV). Written
 // only when either is not 0, so the defaults keep the 8-byte file older firmware wrote; a value past the ring reads Home. Older
 // firmware wants exactly 8 bytes: a file with a chosen target or depth is a default file to it.
 // Orientation byte (the last byte, written 0 by older firmware and never checked by its decode, so the file reads
@@ -104,6 +105,9 @@ constexpr std::uint8_t long_back_of(std::uint8_t b8) {
     return nine < kPosOfNine.size() ? kPosOfNine[nine] : std::uint8_t{0};
 }
 
+// A stored sweep step as ctsweep::Depth; 2 (Phone, retired 2026-12-19) reads as 0 (100 mV).
+constexpr std::uint8_t sweep_of(unsigned d) { return static_cast<std::uint8_t>(d == 2 ? 0 : d); }
+
 // 8 bytes (base record), 9 (with ring target / sweep depth), or 11 (with home boxes); any other length is no record.
 constexpr Prefs decode(std::span<const std::uint8_t> r) {
     if (r.size() != 8 && r.size() != 9 && r.size() != 11) return {};
@@ -120,7 +124,7 @@ constexpr Prefs decode(std::span<const std::uint8_t> r) {
             static_cast<std::uint8_t>(((r[7] >> 5) & 3) == 3 ? 0 : (r[7] >> 5) & 3),
             static_cast<std::uint8_t>((r[6] >> 6) == 3 ? 0 : r[6] >> 6),
             static_cast<std::uint8_t>(r.size() >= 9 ? long_back_of(r[8]) : 0), (r[7] & 128) != 0,
-            static_cast<std::uint8_t>(r.size() >= 9 ? ((r[8] >> 6) + 1u) & 3u : 1u), hb};
+            sweep_of(r.size() >= 9 ? ((r[8] >> 6) + 1u) & 3u : 1u), hb};
 }
 
 inline Prefs load(fs::Fs& f) {

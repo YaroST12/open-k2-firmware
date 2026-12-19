@@ -284,9 +284,8 @@ int main() {
         kk(Button::Plus); render(ui, t, "ctset_sweep");                         // Sweep step, 200mV
         kk(Button::Ok); render(ui, t, "ctset_sweep_200_edit");
         kk(Button::Plus); render(ui, t, "ctset_sweep_100_edit");
-        kk(Button::Plus); render(ui, t, "ctset_sweep_phone_edit");              // 4 help lines
-        kk(Button::Plus); render(ui, t, "ctset_sweep_20_edit");
-        kk(Button::Minus); kk(Button::Minus); kk(Button::Minus); kk(Button::Ok);
+        kk(Button::Plus); render(ui, t, "ctset_sweep_20_edit");                 // 3 help lines, + dim (Phone retired 2026-12-19)
+        kk(Button::Minus); kk(Button::Minus); kk(Button::Ok);
         const bool units0 = uiprefs::legacy_units_shown;
         uiprefs::legacy_units_shown = false; ui.charger_test_legacy_changed();
         kk(Button::Plus); render(ui, t, "ctset_units_off");

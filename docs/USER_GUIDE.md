@@ -383,7 +383,7 @@ The **K2** page, the last of the ring. The top shows the firmware version, uptim
 | Wake port | On / Off (default Off) | across boots |
 | Test level | Light / Medium / Deep (default Medium) | across boots |
 | Huawei/Samsung | On / Off (default Off): FCP, SCP, AFC in the charger test | across boots |
-| Sweep step | the Deep UFCS and SCP sweep step: 200mV (default), 100mV, Phone, 20mV | across boots |
+| Sweep step | the Deep UFCS and SCP sweep step: 200mV (default), 100mV, 20mV | across boots |
 | Long Back | the page long BACK jumps to from the ring (default Home) | across boots |
 | Home boxes | the three info boxes on Home | across boots |
 | Display | Brightness, Dim after, Screen off | across boots |
@@ -647,7 +647,7 @@ Radio rows: **Auto** (follows gravity), then **Manual** 0, 90, 180, 270 degrees.
   - With it ON, every waiting charger also sees the K2 as a sink for a moment. Turn it off again when you do not need it.
   - It never acts during a charger test or a cable/source tool. Turning it off lets go of the line at once.
 - **Test level**: the level each new charger test starts at: Light ("Checks what charger offers"), Medium ("Tests each advertised voltage", the default) or Deep ("Runs Medium, then sweeps QC3, UFCS and SCP levels"). OK cycles Light, Medium, Deep. Remembered. The Depth row on the Tests step changes it too; that choice holds for every run until the next change or a reboot, which starts again from this setting. See [Test levels](#test-levels).
-- **Sweep step**: the step of the Deep UFCS and SCP sweeps: **200mV** (default, fewest points), **100mV**, **Phone** (100 mV; its 20 mV phone windows were PPS only) or **20mV** (20 mV on SCP, 100 mV on UFCS; most points). Remembered.
+- **Sweep step**: the step of the Deep UFCS and SCP sweeps: **200mV** (default, fewest points), **100mV** or **20mV** (20 mV on SCP, 100 mV on UFCS; most points). Remembered. The Phone step was removed on 2026-12-19, and a K2 that stored it uses 100mV.
 - **Long Back**: the page a long BACK jumps to from the ring view, any of the ten (default Home). Remembered.
 - **Home boxes**: what the three info boxes on Home show. Remembered.
 - **Display**: **Brightness**, **Dim after** and **Screen off** (the screen never turns off while VBUS is present). Remembered.

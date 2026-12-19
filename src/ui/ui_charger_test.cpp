@@ -2187,7 +2187,7 @@ constexpr const char *kNoteXiaomi = K2_P("Runs in PD. Nothing to toggle"),
                      *kNoteScp = K2_P("Every 100mV, no load"), *kNoteScp200 = K2_P("Every 200mV, no load"), *kNoteScp20 = K2_P("Every 20mV, no load");
 constexpr const char *kNotes[] = {kNoteXiaomi, kNotePdFixed, kNotePps, kNoteClassB,
                                   kNoteUfcs, kNoteVivo, kNoteHs, kNoteScp, kNoteScp200, kNoteScp20};
-// The SCP sweep line's note: its step at the depth (no phone windows: Phone steps 100 mV).
+// The SCP sweep line's note: its step at the depth (a retired Phone steps 100 mV).
 const char *scp_sweep_note(ctsweep::Depth d) {
     return d == ctsweep::Depth::Step200 ? kNoteScp200 : d == ctsweep::Depth::Step20 ? kNoteScp20 : kNoteScp;
 }

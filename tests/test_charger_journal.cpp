@@ -541,15 +541,17 @@ static void test_meta_keeps_the_level() {
         CHECK_EQ(int(r.meta.level), int(ct::Level::Medium)); CHECK_EQ(int(r.options.level), int(ct::Level::Medium));
     }
 }
-// The sweep depth rides in bits 5..6; a journal from before them (zero bits) replays as 100 mV, the step it ran.
+// The sweep depth rides in bits 5..6; a journal from before them (zero bits) replays as 100 mV, the step it ran. A Phone run
+// (retired 2026-12-19) resumes at 100 mV.
 static void test_meta_keeps_the_sweep_depth() {
     for (const auto d : {ctsweep::Depth::Step100, ctsweep::Depth::Step200, ctsweep::Depth::Phone, ctsweep::Depth::Step20}) {
+        const auto want = d == ctsweep::Depth::Phone ? ctsweep::Depth::Step100 : d;
         Vol v; cj::Replay r;
         cj::RunMeta m = meta3(); m.level = ct::Level::Deep; m.scp_sweep = true; m.sweep_depth = d;
         arm(v, plan(6));
         CHECK_EQ(int(v.j->meta(m)), 0);
         v.reboot(); v.j->replay(r);
-        CHECK_EQ(int(r.meta.sweep_depth), int(d)); CHECK_EQ(int(r.options.sweep_depth), int(d));
+        CHECK_EQ(int(r.meta.sweep_depth), int(want)); CHECK_EQ(int(r.options.sweep_depth), int(want));
         CHECK_EQ(int(r.meta.level), int(ct::Level::Deep)); CHECK_EQ(r.options.scp_sweep, true);   // its neighbours stay
     }
     std::array<std::uint8_t, 64> buf{};

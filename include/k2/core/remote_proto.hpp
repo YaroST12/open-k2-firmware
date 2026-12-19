@@ -780,8 +780,8 @@ enum class Cmd : uint8_t {
     ChargerLevel = 0x5B,    // [level(1)] the level of the next charger run (charger_test::Level: 0 Medium, 1 Light, 2 Deep; with_level
                          // also sets both deep-sweep flags: on for Deep, off otherwise). rsp [level]. Read back in CHARGER_TEST schema 2,
                          // draft selection bits 28..29. Busy while a run is active, BadArg above 2.
-    ChargerSweepDepth = 0x5D,   // [] reads, [depth(1)] sets the PPS/AVS deep-sweep step of the next charger run (ctsweep::Depth: 0 100 mV,
-                         // 1 200 mV, 2 Phone, 3 20 mV). rsp [depth]. Busy while a run is active, BadArg from 4 up.
+    ChargerSweepDepth = 0x5D,   // [] reads, [depth(1)] sets the deep-sweep step of the next charger run (ctsweep::Depth: 0 100 mV,
+                         // 1 200 mV, 3 20 mV; 2 Phone retired 2026-12-19). rsp [depth]. Busy while a run is active, BadArg for 2 and from 4 up.
     MiCableAuth = 0x5C,     // Xiaomi cable-side auth config (k2/pd/emk_spoof.hpp MiAuthCfg): [0] reads, [1, on, key, trailing u32 LE, half, reply, payload]
                          // sets (on/key/half/reply/payload bounded). rsp [on, key, trailing u32 LE, half, reply, payload]. Lab-only: while a
                          // spoof is armed, an SOP' 0x27170104 is answered (reply 0: cmd 0x...105, reply 1: mirrored 0x...204) with a HMAC-SHA256
@@ -2531,7 +2531,7 @@ template <Backend B>
         if (p[0] >= charger_test::kLevelCount) return reply_bad_arg(f);
         return reply_status_or_byte(f, backend.charger_level(p[0]), p[0]);
     case Cmd::ChargerSweepDepth: {
-        if (!p.empty() && p[0] >= ctsweep::kDepthCount) return reply_bad_arg(f);
+        if (!p.empty() && !ctsweep::depth_offered(p[0])) return reply_bad_arg(f);   // past the range, or Phone (retired 2026-12-19)
         const auto r = backend.charger_sweep_depth(p.empty() ? nullptr : &p[0]);
         return reply_status_or_byte(f, r.status, r.depth);
     }

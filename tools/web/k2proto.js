@@ -870,7 +870,7 @@ var K2Proto = (function () {
     { key: "wake_port", label: "Wake port", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
     { key: "test_level", label: "Test level", kind: "pick", min: 0, max: 2, choices: ["Medium", "Light", "Deep"] },
     { key: "legacy_units", label: "Huawei/Samsung", kind: "toggle", min: 0, max: 1, choices: SET_ONOFF },
-    { key: "sweep_resolution", label: "Sweep step", kind: "pick", min: 0, max: 3, choices: ["100mV", "200mV", "Phone", "20mV"] },
+    { key: "sweep_resolution", label: "Sweep step", kind: "pick", min: 0, max: 3, choices: ["100mV", "200mV", "Phone", "20mV"], retired: [2] },   // Phone retired 2026-12-19
     { key: "long_back", label: "Long Back", kind: "pick", min: 0, max: 6,
       choices: ["Home", "Numbers", "Graphs", "Link", "Tools", "Log", "K2"] },
     { key: "home_box_1", label: "Home box 1", kind: "pick", min: 0, max: 9, choices: SET_HOME_BOXES },
@@ -899,7 +899,8 @@ var K2Proto = (function () {
   }
   // The values a row accepts, as [value, words] pairs (a range row lists none).
   function settingChoices(s) {
-    if (s.kind === "toggle" || s.kind === "pick") return s.choices.map(function (w, i) { return [i, w]; });
+    if (s.kind === "toggle" || s.kind === "pick")
+      return s.choices.map(function (w, i) { return [i, w]; }).filter(function (c) { return !(s.retired || []).includes(c[0]); });
     return s.choices ? s.choices.slice() : [];
   }
   function decodeSettings(p) {
@@ -3849,12 +3850,12 @@ var K2Proto = (function () {
   };
 
   // 0x5D: read (no argument) or set the deep-sweep step of the next charger-test run (k2_remote.charger_sweep_depth); the depth name back.
-  var SWEEP_DEPTHS = ["100", "200", "phone", "20"];   // ctsweep::Depth order (mV; phone = 100 mV plus 20 mV windows, PPS only)
+  var SWEEP_DEPTHS = ["100", "200", "phone", "20"];   // ctsweep::Depth order (mV); phone retired 2026-12-19 (the K2 answers BadArg)
   K2Remote.prototype.chargerSweepDepth = async function (depth) {
     var payload = [];
     if (depth !== undefined) {
       var i = SWEEP_DEPTHS.indexOf(String(depth));
-      if (i < 0) throw new RangeError("sweep depth is 100, 200, phone or 20");
+      if (i < 0 || i === 2) throw new RangeError("sweep depth is 200, 100 or 20");
       payload = [i];
     }
     var p = (await this.link.call(CMD.CHARGER_SWEEP_DEPTH, payload)).payload;

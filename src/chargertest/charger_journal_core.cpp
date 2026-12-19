@@ -159,7 +159,7 @@ void apply(Replay& r, Type t, std::span<const std::uint8_t> p) {
         for (std::size_t n = 0; n < p[0]; ++n) if (!m.units.add(Unit(p[2 + n]))) return;
         m.unattended = p[1] & 1;   // bits 1 / 2 (retired PPS / AVS sweeps) ignored
         if (const unsigned l = (p[1] >> 3) & 3u; l < charger_test::kLevelCount) m.level = charger_test::Level(l);
-        m.sweep_depth = ctsweep::Depth((p[1] >> 5) & 3u);
+        m.sweep_depth = ctsweep::depth_of((p[1] >> 5) & 3u);   // a Phone run (retired 2026-12-19) resumes at 100 mV
         m.scp_sweep = (p[1] >> 7) & 1;
         m.cable_kind = p[18]; m.guard = p[19]; m.cable_seq = detail::get16(p.data() + 20);
         if (const unsigned d = (p[22] >> 1) & 7u; d <= charger_test::kDividerMax) m.deep.divider = charger_test::Divider(d);

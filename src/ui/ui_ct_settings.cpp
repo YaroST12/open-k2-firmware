@@ -14,6 +14,7 @@
 #include "k2/ui/uiprefs.hpp"
 #include "k2/ui/value_edit.hpp"
 
+#include <iterator>
 #include <string_view>
 
 namespace k2 {
@@ -25,9 +26,10 @@ namespace ct = charger_test;
 // The -/+ order (the stored numbers run in another order): small to large, coarse to fine.
 constexpr uint8_t kLevelOrder[ct::kLevelCount] = {static_cast<uint8_t>(ct::Level::Light), static_cast<uint8_t>(ct::Level::Medium),
                                                   static_cast<uint8_t>(ct::Level::Deep)};
-constexpr uint8_t kDepthOrder[ctsweep::kDepthCount] = {
-    static_cast<uint8_t>(ctsweep::Depth::Step200), static_cast<uint8_t>(ctsweep::Depth::Step100), static_cast<uint8_t>(ctsweep::Depth::Phone),
-    static_cast<uint8_t>(ctsweep::Depth::Step20)};
+// Phone retired 2026-12-19 (user): never offered; a stored one reads as 100 mV (uiprefs decode).
+constexpr uint8_t kDepthOrder[] = {static_cast<uint8_t>(ctsweep::Depth::Step200), static_cast<uint8_t>(ctsweep::Depth::Step100),
+                                   static_cast<uint8_t>(ctsweep::Depth::Step20)};
+constexpr int kDepths = static_cast<int>(std::size(kDepthOrder));
 int order_of(const uint8_t *order, int n, uint8_t v) {
     for (int i = 0; i < n; i++)
         if (order[i] == v) return i;
@@ -47,10 +49,9 @@ constexpr Text kLevelHelp[ct::kLevelCount] = {   // kLevelOrder
     {{K2_P("Asks for each advertised"), K2_P("voltage once and checks it.")}, 2},
     {{K2_P("Runs Medium, then sweeps"), K2_P("QC3, UFCS and SCP levels."), K2_P("Takes longest. Keep the port"), K2_P("free of any load.")}, 4},
 };
-constexpr Text kDepthHelp[ctsweep::kDepthCount] = {   // kDepthOrder
+constexpr Text kDepthHelp[kDepths] = {   // kDepthOrder
     {{K2_P("Deep sweeps step 200mV."), K2_P("This is the fastest sweep.")}, 2},
     {{K2_P("Deep sweeps step 100mV on"), K2_P("UFCS and SCP.")}, 2},
-    {{K2_P("Steps 100mV here. Its 20mV"), K2_P("phone windows were PPS only.")}, 2},
     {{K2_P("Steps 20mV on SCP, 100mV on"), K2_P("UFCS. It is the slowest and"), K2_P("finds small tracking breaks.")}, 3},
 };
 constexpr Text kUnitsHelp[2] = {
@@ -116,13 +117,13 @@ void CtSettingsPage::draw_static() {
 }
 
 int CtSettingsPage::value_count() const {
-    return row() == Row::Level ? ct::kLevelCount : row() == Row::Sweep ? static_cast<int>(ctsweep::kDepthCount) : 2;
+    return row() == Row::Level ? ct::kLevelCount : row() == Row::Sweep ? kDepths : 2;
 }
 
 int CtSettingsPage::value_index() const {
     switch (row()) {
     case Row::Level: return order_of(kLevelOrder, ct::kLevelCount, level_);
-    case Row::Sweep: return order_of(kDepthOrder, ctsweep::kDepthCount, depth_);
+    case Row::Sweep: return order_of(kDepthOrder, kDepths, depth_);
     case Row::Units: return uiprefs::legacy_units_shown ? 1 : 0;
     default: return fusb302::idle_wake() ? 1 : 0;
     }

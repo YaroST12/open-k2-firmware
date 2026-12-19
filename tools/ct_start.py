@@ -21,7 +21,7 @@ sweeps, deep adds the QC3, UFCS and SCP deep sweeps. The PPS and AVS sweeps are 
 --sweep, --no-sweep and --avs-sweep are refused. Medium and deep also run the OPPO test's guarded SuperVOOC
 trigger (the ceiling stage, after a detected VOOC family; light stops at the detection; ct_start sends --svooc-cap, else on at
 deep; usb-a is a no-op, the stage runs as on). --no-scp-sweep leaves the SCP sweep out of a deep run (--scp-sweep needs deep).
---sweep-depth 200|100|phone|20 (mV, `charger-sweep-depth`) sets the sweep step (Settings > Sweep step), sent right after the level. The summary ends with the VOOC family's ident and, on a
+--sweep-depth 200|100|20 (mV, `charger-sweep-depth`) sets the sweep step (Settings > Sweep step), sent right after the level. The summary ends with the VOOC family's ident and, on a
 deep run, the ceiling stage's words.
 
 --units sends the unit list (names and order) with `charger-units` before START: only those test units run, in that
@@ -309,9 +309,9 @@ def parse_args(argv=None):
     ap.add_argument("--level", choices=kr.TEST_LEVELS,
                     help="light: what is advertised, nothing above 5 V; medium (default): the full run, no deep sweeps; "
                          "deep: medium plus the QC3, UFCS and SCP deep sweeps (the PPS / AVS sweeps are PD Spec's)")
-    ap.add_argument("--sweep-depth", choices=kr.SWEEP_DEPTHS,
+    ap.add_argument("--sweep-depth", choices=kr.SWEEP_DEPTHS_OFFERED,
                     help="sweep step: the step of the UFCS and SCP deep sweeps in mV (QC3 steps 200 mV): 200 (the device default), 100, "
-                         "phone (100 mV here), 20 (SCP; UFCS 100); sent before START, the device keeps it")
+                         "20 (SCP; UFCS 100); sent before START, the device keeps it")
     ap.add_argument("--path")
     k2_select.add_argument(ap)
     sweep = ap.add_mutually_exclusive_group()
@@ -450,7 +450,7 @@ def _main(argv, held):
             except kr.RemoteError as e:
                 print(f"could not set the sweep step {a.sweep_depth}: {e}", file=sys.stderr)
                 return 1
-            print(f"sweep step: {a.sweep_depth} mV" if a.sweep_depth != "phone" else "sweep step: phone", file=sys.stderr)
+            print(f"sweep step: {a.sweep_depth} mV", file=sys.stderr)
         if scp_sweep(a) is not None:
             kr.charger_scp_sweep(link, scp_sweep(a))
             print("SCP deep sweep: " + ("on (the adapter's listed range, no load)" if scp_sweep(a) else "off (--no-scp-sweep)"),

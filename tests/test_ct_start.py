@@ -466,14 +466,16 @@ class SendLevel(unittest.TestCase):
 
 
 class SweepDepthOption(unittest.TestCase):
-    """--sweep-depth names the step in mV (or phone); without it nothing is sent and the device keeps its own choice."""
+    """--sweep-depth names the step in mV; without it nothing is sent and the device keeps its own choice. phone was retired
+    2026-12-19."""
 
     def test_the_choices_and_the_default(self):
         self.assertEqual(ct_start.parse_args([]).sweep_depth, None)
-        for d in ("200", "100", "phone", "20"):
+        for d in ("200", "100", "20"):
             self.assertEqual(ct_start.parse_args(["--sweep-depth", d]).sweep_depth, d)
-        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
-            ct_start.parse_args(["--sweep-depth", "50"])
+        for d in ("50", "phone"):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                ct_start.parse_args(["--sweep-depth", d])
 
 
 class SweepOption(unittest.TestCase):
@@ -706,11 +708,11 @@ class LockReleaseAfterStart(unittest.TestCase):
              patch.object(ct_start.kr, "charger_sweep_depth", lambda link, d=None: depths.append(d) or d), \
              patch.object(ct_start.charger_summary, "summarize", lambda r: "SUMMARY"), \
              contextlib.redirect_stderr(io.StringIO()):
-            rc = ct_start.main(["--wait", "5", "--sweep-depth", "phone"])
+            rc = ct_start.main(["--wait", "5", "--sweep-depth", "20"])
         self.assertEqual(rc, 0)
         self.assertEqual(levels, ["medium"])                # the level is sent on every start (default Medium)
         self.assertEqual(sweeps, [])                        # no sweep flag: the level decides, no sweep command
-        self.assertEqual(depths, ["phone"])                 # --sweep-depth is sent before START
+        self.assertEqual(depths, ["20"])                    # --sweep-depth is sent before START
         self.assertEqual(depth, 0)                          # every acquire was released
         kinds = [e for e, _ in events]
         start, first_poll = kinds.index("start"), kinds.index("poll")

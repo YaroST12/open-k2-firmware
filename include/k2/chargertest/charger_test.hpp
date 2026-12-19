@@ -480,8 +480,8 @@ constexpr bool sweep_low(const Step& s) {   // an SCP sweep is one row keyed by 
 }
 // The setpoints a sweep row walks: its part of the APDO's point range, capped at cap_mv (monitor ceiling, cable limit).
 ctsweep::PointRange sweep_range(const Step& s, unsigned cap_mv);
-// The row's point sequence at a depth (the phone windows need the source's list for their APDO choice).
-ctsweep::Plan sweep_plan(const Step& s, unsigned cap_mv, ctsweep::Depth d, const pd::SourceCaps& caps);
+// The row's point sequence at a depth.
+ctsweep::Plan sweep_plan(const Step& s, unsigned cap_mv, ctsweep::Depth d);
 // The preview's time per measured sweep point (Request, PS_RDY, settle, window).
 inline constexpr uint32_t kSweepPointMs = 200;
 // The UFCS mode a step samples, kept in `Step::pdo` (no UFCS row has a PDO): the planner writes it once the charger's

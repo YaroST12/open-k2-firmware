@@ -1169,12 +1169,12 @@ static void test_review_names_the_sweep_step() {
         Ui ui; open(ui);
         CHECK_EQ(unsigned(ui.charger_test_sweep_depth()), unsigned(ctsweep::Depth::Step200));
         CHECK_EQ(ui.charger_test_set_sweep_depth(ctsweep::kDepthCount), false);
+        CHECK_EQ(ui.charger_test_set_sweep_depth(uint8_t(ctsweep::Depth::Phone)), false);   // retired 2026-12-19
         CHECK_EQ(unsigned(ui.charger_test_sweep_depth()), unsigned(ctsweep::Depth::Step200));
     }
     struct Case { ct::Level level; ctsweep::Depth depth; const char* text; };
     static const Case cases[] = {
         {ct::Level::Deep, ctsweep::Depth::Step200, "Deep 200mV"},
-        {ct::Level::Deep, ctsweep::Depth::Phone, "Deep Phone"},
         {ct::Level::Deep, ctsweep::Depth::Step20, "Deep 20mV"},
         {ct::Level::Deep, ctsweep::Depth::Step100, "Deep 100mV"},
         {ct::Level::Medium, ctsweep::Depth::Step20, "Medium"},   // no sweep below Deep: no step

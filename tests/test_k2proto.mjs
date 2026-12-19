@@ -2409,9 +2409,11 @@ test("charger units and cable: wire frames and the cable reply", async () => {
 test("chargerSweepDepth: read and set frames mirror k2_remote.charger_sweep_depth", async () => {
   const { remote, sent } = ctRig((cmd, p) => [p.length ? p[0] : 1]);
   assert.equal(await remote.chargerSweepDepth(), "200");
-  assert.equal(await remote.chargerSweepDepth("phone"), "phone");
-  assert.deepEqual(sent, [[0x5D, []], [0x5D, [2]]]);
+  assert.equal(await remote.chargerSweepDepth("20"), "20");
+  assert.deepEqual(sent, [[0x5D, []], [0x5D, [3]]]);
   await assert.rejects(() => remote.chargerSweepDepth("50"), RangeError);
+  await assert.rejects(() => remote.chargerSweepDepth("phone"), RangeError);   // retired 2026-12-19
+  assert.deepEqual(P.settingChoices(P.SETTINGS.find((s) => s.key === "sweep_resolution")), [[0, "100mV"], [1, "200mV"], [3, "20mV"]]);
   assert.deepEqual(P.SWEEP_DEPTHS, ["100", "200", "phone", "20"]);
 });
 

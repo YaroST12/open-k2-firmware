@@ -26,7 +26,7 @@
 namespace k2::ctsweep {
 
 // A point plan per range kind; the AVS sweep (100 mV is the AVS Request granularity) reuses the PPS one. Scp: the SCP adapter's
-// listed range (ROADMAP "SCP deep sweep"), 16-bit set in mV: 100 mV, 20 mV at Step20, no phone windows.
+// listed range (ROADMAP "SCP deep sweep"), 16-bit set in mV: 100 mV, 20 mV at Step20.
 // Qc3 / Ufcs (Deep, ROADMAP "Deep Charger Test and PD Spec" part C): the legacy unit's range swept in its own session, no record cells.
 enum class Kind : uint8_t { Pps, Avs, Scp, Qc3, Ufcs };
 inline constexpr unsigned kQc3StepMv = 200;   // the QC3 continuous-mode quantum: one pulse per point
@@ -44,17 +44,19 @@ inline constexpr unsigned kMaxRows = 12;      // one result row per APDO part (a
 // depth (kMaxPoints counts cells); a cell the sweep did not measure holds kHole. Step100 = 0 so a journal / card written before
 // the depth existed reads as the sweep it ran.
 //   Step100  every 100 mV.                          Step200  every 200 mV (a subset of the 100 mV points).
-//   Phone    100 mV, and 20 mV (PPS only) inside the phone windows kWin, each window swept once, on the APDO with the most current.
+//   Phone    retired 2026-12-19 (user): it added 20 mV PPS windows, and the PPS sweep is PD Spec's now. The value stays reserved
+//            (prefs, journals, cards, the remote) and reads as Step100 (depth_of); the remote refuses to set it.
 //   Step20   every PPS quantum (20 mV); AVS keeps 100 mV, its Request granularity.
 // Every depth ends on the APDO top; a finding between two points is located by Refiner at finer steps (100 mV, then 20 mV).
 enum class Depth : uint8_t { Step100 = 0, Step200 = 1, Phone = 2, Step20 = 3 };
-inline constexpr unsigned kDepthCount = 4;
-// The Settings cycle (and Review's) runs 200 mV, 100 mV, Phone, 20 mV: coarse to fine, the default first.
+inline constexpr unsigned kDepthCount = 4;   // the wire range; Phone is never offered
+constexpr bool depth_offered(unsigned v) { return v < kDepthCount && v != unsigned(Depth::Phone); }
+constexpr Depth depth_of(unsigned v) { return v == unsigned(Depth::Phone) ? Depth::Step100 : Depth(v & 3u); }   // a stored Phone: 100 mV
+// The Settings cycle (and Review's) runs 200 mV, 100 mV, 20 mV: coarse to fine, the default first.
 constexpr Depth next_depth(Depth d) {
     switch (d) {
     case Depth::Step200: return Depth::Step100;
-    case Depth::Step100: return Depth::Phone;
-    case Depth::Phone: return Depth::Step20;
+    case Depth::Step100: case Depth::Phone: return Depth::Step20;
     default: return Depth::Step200;
     }
 }
@@ -63,24 +65,16 @@ constexpr const char* depth_name(Depth d) {
     switch (d) {
     case Depth::Step200: return K2_P("200mV");
     case Depth::Step100: return K2_P("100mV");
-    case Depth::Phone: return K2_P("Phone");
+    case Depth::Phone: return K2_P("Phone");   // retired: the wire tables' name for value 2; the K2 never shows it
     default: return K2_P("20mV");
     }
 }
 inline constexpr int16_t kHole = INT16_MIN;     // an unmeasured cell of the point record
 inline constexpr unsigned kFineMv = 20;         // the PPS Request quantum
-inline constexpr unsigned kWinCount = 2;
-inline constexpr unsigned kWinMv[kWinCount][2] = {{6800, 11000}, {12500, 19000}};   // the phone windows, [lo, hi] setpoints
-// A depth's step at a setpoint (wins = bit per kWin window this APDO sweeps finely).
-constexpr unsigned depth_step(Depth d, Kind k, unsigned wins, unsigned mv) {
+// A depth's step (Phone steps as Step100).
+constexpr unsigned depth_step(Depth d, Kind k) {
     if (d == Depth::Step200) return 200;
-    if (k == Kind::Scp) return d == Depth::Step20 ? kFineMv : kStepMv;
-    if (k != Kind::Pps) return kStepMv;
-    if (d == Depth::Step20) return kFineMv;
-    if (d == Depth::Phone)
-        for (unsigned w = 0; w < kWinCount; ++w)
-            if ((wins >> w & 1u) && mv >= kWinMv[w][0] && mv < kWinMv[w][1]) return kFineMv;
-    return kStepMv;
+    return d == Depth::Step20 && (k == Kind::Scp || k == Kind::Pps) ? kFineMv : kStepMv;
 }
 
 // The point range of one advertised APDO range [apdo_min_mv, apdo_max_mv], capped at cap_mv, on kStepMv boundaries.
@@ -112,32 +106,20 @@ constexpr unsigned point_ma(const pd::Pdo& p, unsigned mv, unsigned cable_ma) {
 struct Plan {
     Depth depth = Depth::Step100;
     Kind kind = Kind::Pps;
-    uint8_t wins = 0;          // bit per kWinMv window this APDO sweeps at 20 mV (phone_wins)
     uint16_t lo = 0, hi = 0;   // the row's cell range (a PointRange)
     uint16_t top = 0;          // the last point
     unsigned first() const { return lo; }
     unsigned next(unsigned mv) const {   // 0 = the row is done
         if (mv >= top) return 0;
-        const unsigned n = mv + (kind == Kind::Qc3 ? kQc3StepMv : depth_step(depth, kind, wins, mv));
+        const unsigned n = mv + (kind == Kind::Qc3 ? kQc3StepMv : depth_step(depth, kind));
         return n < top ? n : unsigned(top);
-    }
-    constexpr bool has_coarse() const {   // true when the plan makes at least one >= kStepMv step (pdspec coverage)
-        if (kind != Kind::Pps || depth == Depth::Step200) return next(lo) != 0;
-        if (depth == Depth::Step100) return hi > lo;
-        if (depth == Depth::Step20) return false;
-        for (unsigned mv = lo; mv; ) {
-            const unsigned nx = next(mv);
-            if (nx && nx - mv >= kStepMv) return true;
-            mv = nx;
-        }
-        return false;
     }
 };
 // limit_mv = the APDO's own limit (min of its max and the caller's ceiling): its exact value is the top when it falls inside the
 // last cell on the 20 mV grid (a PPS APDO of 11.02 V ends at 11.02, not 11.0).
-constexpr Plan make_plan(Depth d, Kind k, PointRange part, unsigned limit_mv, unsigned wins) {
+constexpr Plan make_plan(Depth d, Kind k, PointRange part, unsigned limit_mv) {
     Plan p;
-    p.depth = d; p.kind = k; p.wins = uint8_t(wins); p.lo = uint16_t(part.lo); p.hi = uint16_t(part.hi); p.top = uint16_t(part.hi);
+    p.depth = d; p.kind = k; p.lo = uint16_t(part.lo); p.hi = uint16_t(part.hi); p.top = uint16_t(part.hi);
     if (k == Kind::Pps && limit_mv > part.hi && limit_mv - part.hi < kStepMv && limit_mv % kFineMv == 0) p.top = uint16_t(limit_mv);
     return p;
 }
@@ -151,9 +133,6 @@ constexpr unsigned plan_points(const Plan& p) {
     for (unsigned mv = p.lo; mv; mv = p.next(mv)) ++n;
     return n;
 }
-// Which phone windows (bits of kWinMv) the APDO in slot `slot` sweeps at 20 mV: each window goes to ONE PPS APDO - the one with the
-// most current at the window, then the widest overlap, then the first - clamped to the APDO and cap_mv.
-unsigned phone_wins(const pd::SourceCaps& caps, unsigned cap_mv, unsigned slot);
 
 // The total point count of a sweep over a caps list (what the Tests list line shows), within the kMaxPoints budget,
 // APDOs in list order (the planner emits them in the same order). Kind::Pps sweeps the SPR PPS APDOs (slots 1..7);

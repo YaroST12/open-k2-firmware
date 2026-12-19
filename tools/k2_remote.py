@@ -145,7 +145,7 @@ PDS_STOPS = ["running", "done", "cancelled", "run time cap", "transition cap", "
 # ---- PD Spec Check (docs/features/PD_SPEC_CHECK.md): constants ----
 CMD_PD_SPEC = 0x5A        # PD Spec Check: status / start / result (chunked) / stop (k2/core/remote_proto.hpp, tools/pd_spec.py)
 CMD_CHARGER_LEVEL = 0x5B  # [level(1)] the level of the next charger run (0 medium, 1 light, 2 deep); Deep sets the SCP sweep
-CMD_CHARGER_SWEEP_DEPTH = 0x5D  # [] reads, [depth(1)] sets the deep-sweep step of the next charger run (0 100 mV, 1 200 mV, 2 phone, 3 20 mV)
+CMD_CHARGER_SWEEP_DEPTH = 0x5D  # [] reads, [depth(1)] sets the deep-sweep step of the next charger run (0 100 mV, 1 200 mV, 3 20 mV; 2 phone retired)
 CMD_MI_CABLE_AUTH = 0x5C  # Xiaomi cable-side auth (emk_spoof::MiAuthCfg): [0] read, [1, on, key, trailing u32 LE, half, reply, payload] set; rsp [on, key, trailing(4), half, reply, payload]
 PSC_STATUS, PSC_START, PSC_READ, PSC_STOP = 0, 1, 2, 3
 PSC_SAVED = 4             # read card N's saved run file (no 0 = the newest); op 2 serves the newest saved run when RAM has none
@@ -230,7 +230,7 @@ SETTINGS = [
     {"key": "test_level", "label": "Test level", "kind": "pick", "min": 0, "max": 2, "choices": ["Medium", "Light", "Deep"]},
     {"key": "legacy_units", "label": "Huawei/Samsung", "kind": "toggle", "min": 0, "max": 1, "choices": ["Off", "On"]},
     {"key": "sweep_resolution", "label": "Sweep step", "kind": "pick", "min": 0, "max": 3,
-     "choices": ["100mV", "200mV", "Phone", "20mV"]},
+     "choices": ["100mV", "200mV", "Phone", "20mV"], "retired": [2]},   # Phone retired 2026-12-19: the K2 refuses it, reads it as 100mV
     {"key": "long_back", "label": "Long Back", "kind": "pick", "min": 0, "max": 6,
      "choices": ["Home", "Numbers", "Graphs", "Link", "Tools", "Log", "K2"],
      "aliases": {"Lines": 1, "Ripple": 2}},   # the old ring stops, now views of Numbers and Graphs
@@ -351,7 +351,8 @@ TEST_AVS_SWEEP_BIT = 1 << 30   # draft_selected bit 30 = the AVS deep sweep on (
 TEST_LEVEL_SHIFT = 28          # draft_selected bits 28..29 = the level of the next run (charger_test::Level)
 TEST_LEVEL_MASK = 3 << TEST_LEVEL_SHIFT
 TEST_SCP_SWEEP_BIT = 1 << 27   # draft_selected bit 27 = the SCP deep sweep on (remote_proto.hpp)
-SWEEP_DEPTHS = ["100", "200", "phone", "20"]   # ctsweep::Depth order (mV; phone = 100 mV plus 20 mV windows, PPS only)
+SWEEP_DEPTHS = ["100", "200", "phone", "20"]   # ctsweep::Depth order (mV); phone retired 2026-12-19 (refused, reads 100 mV)
+SWEEP_DEPTHS_OFFERED = ["200", "100", "20"]     # what charger-sweep-depth sets: coarse to fine
 TEST_LEVELS = ["medium", "light", "deep"]   # charger_test::Level order: Medium 0 (the default), Light 1, Deep 2
 TEST_STATES = ["idle", "baseline", "requesting", "holding", "releasing", "done", "stopped", "unsafe", "detach charger", "initializing...",
                "svooc ceiling", "pd spec"]
@@ -1536,9 +1537,15 @@ def parse_setting_value(key, text):
     if s is None:
         raise FrameError(f"settings: unknown key {key!r} (one of {', '.join(x['key'] for x in SETTINGS)})")
     t = str(text).strip()
+    retired = s.get("retired", [])
     if t.isdigit():
+        if int(t) in retired:
+            raise FrameError(f"settings: {key} {t} is retired")
         return s, int(t)
     words = list(enumerate(s["choices"])) if s["kind"] in ("toggle", "pick") else [(v, w) for v, w in (s["choices"] or [])]
+    if any(w.lower() == t.lower() for v, w in words if v in retired):
+        raise FrameError(f"settings: {key} {t} is retired")
+    words = [(v, w) for v, w in words if v not in retired]
     for v, w in words + [(v, w) for w, v in s.get("aliases", {}).items()]:
         if w.lower().replace(" ", "") == t.lower().replace(" ", ""):
             return s, v
@@ -2514,9 +2521,9 @@ def charger_level(link, level):
 
 
 def charger_sweep_depth(link, depth=None):
-    """Read (no argument) or set the deep-sweep step of the next charger-test run: "200" (the default), "100", "phone" (100 mV
-    plus 20 mV points in the 6.8-11 V and 14-19 V windows on PPS; AVS stays 100 mV) or "20" (every PPS quantum; AVS 100 mV), or
-    the index. A sweep only runs where the level asks for it. Refused while a run is in progress. Returns the depth name."""
+    """Read (no argument) or set the deep-sweep step of the next charger-test run: "200" (the default), "100" or "20" (SCP; UFCS
+    100), or the index. "phone" (index 2) was retired 2026-12-19: the K2 answers BadArg. A sweep only runs where the level asks
+    for it. Refused while a run is in progress. Returns the depth name."""
     if depth is None:
         p = link.call(CMD_CHARGER_SWEEP_DEPTH, b"").payload
     else:
@@ -7294,9 +7301,9 @@ def build_parser():
     cl = sub.add_parser("charger-level", help="level of the NEXT charger run: light = nothing above 5 V (what is advertised), "
                         "medium = the default run, deep = medium + the QC3, UFCS and SCP deep sweeps")
     cl.add_argument("level", choices=TEST_LEVELS)
-    csd = sub.add_parser("charger-sweep-depth", help="sweep step (deep-sweep step) of the NEXT charger run, in mV: 200 (default), 100, phone "
-                         "(100 mV since the PPS sweep left), 20 (SCP); QC3 always steps 200 mV; no argument reads it")
-    csd.add_argument("depth", nargs="?", choices=SWEEP_DEPTHS)
+    csd = sub.add_parser("charger-sweep-depth", help="sweep step (deep-sweep step) of the NEXT charger run, in mV: 200 (default), 100, "
+                         "20 (SCP; UFCS 100); QC3 always steps 200 mV; no argument reads it")
+    csd.add_argument("depth", nargs="?", choices=SWEEP_DEPTHS_OFFERED)
     lt = sub.add_parser("charger-legacy-tune", help="Legacy timing knobs of the charger test, RAM only (the constants again at boot): no argument "
                         "lists them, a knob reads it, a knob and a value in ms sets it (quiet_ms 0: start the first handshake at once)")
     lt.add_argument("knob", nargs="?", choices=LEGACY_KNOBS)

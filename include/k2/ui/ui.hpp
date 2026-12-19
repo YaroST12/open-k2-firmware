@@ -426,9 +426,10 @@ public:
         charger_test_.set_level(charger_test::Level(level), remote);
         return true;
     }
-    // The sweep depth of the next run (ctsweep::Depth as a byte; false for an unknown depth): Settings > Sweep depth, the remote.
+    // The sweep depth of the next run (ctsweep::Depth as a byte; false for an unknown or retired depth, Phone): Settings > Sweep
+    // step, the remote.
     bool charger_test_set_sweep_depth(uint8_t depth) {
-        if (depth >= ctsweep::kDepthCount) return false;
+        if (!ctsweep::depth_offered(depth)) return false;
         charger_test_.set_sweep_depth(ctsweep::Depth(depth));
         return true;
     }

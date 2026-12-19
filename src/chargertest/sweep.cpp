@@ -8,26 +8,6 @@
 
 namespace k2::ctsweep {
 
-unsigned phone_wins(const pd::SourceCaps& caps, unsigned cap_mv, unsigned slot) {
-    if (!caps.valid || slot < 1 || slot > 7 || slot > caps.num_pdos) return 0;
-    const size_t n = std::min<size_t>(caps.num_pdos, 7);
-    unsigned mask = 0;
-    for (unsigned w = 0; w < kWinCount; ++w) {
-        unsigned best_ma = 0, best_ov = 0;
-        size_t best = 0;   // slot index + 1 of the winner
-        for (size_t i = 0; i < n; ++i) {
-            const auto& p = caps.pdos[i];
-            if (!p.raw || !p.min_mv || p.type != pd::PdoType::Pps) continue;
-            const unsigned lo = std::max<unsigned>(p.min_mv, kWinMv[w][0]), hi = std::min({unsigned(p.max_mv), cap_mv, kWinMv[w][1]});
-            if (hi <= lo) continue;
-            const unsigned ma = pd::current_limit_ma(p, uint16_t(hi)), ov = hi - lo;
-            if (!best || ma > best_ma || (ma == best_ma && ov > best_ov)) { best = i + 1; best_ma = ma; best_ov = ov; }
-        }
-        if (best == slot) mask |= 1u << w;
-    }
-    return mask;
-}
-
 unsigned plan_total(const pd::SourceCaps& caps, unsigned cap_mv, Kind kind, Depth depth) {
     if (!caps.valid) return 0;
     unsigned total = 0, cells = 0;
@@ -44,10 +24,10 @@ unsigned plan_total(const pd::SourceCaps& caps, unsigned cap_mv, Kind kind, Dept
         if (cells >= kPdPoints) break;
         // The points measured: both parts of the split row, each stepped by the depth (the top point included).
         unsigned pts = 0;
-        const unsigned limit = std::min<unsigned>(p.max_mv, cap_mv), wins = kind == Kind::Pps ? phone_wins(caps, cap_mv, unsigned(i + 1)) : 0u;
+        const unsigned limit = std::min<unsigned>(p.max_mv, cap_mv);
         for (const bool low : {false, true}) {
             const auto part = part_range(r, low);
-            if (!part.empty()) pts += plan_points(make_plan(depth, kind, part, limit, wins));
+            if (!part.empty()) pts += plan_points(make_plan(depth, kind, part, limit));
         }
         const unsigned room = kPdPoints - cells;
         total += c <= room ? pts : pts * room / c;

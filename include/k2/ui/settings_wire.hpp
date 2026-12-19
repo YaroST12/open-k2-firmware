@@ -33,7 +33,7 @@ enum class Id : std::uint8_t {
     WakePort,       // 0 Off, 1 On (Settings > Wake sleeping port)
     TestLevel,      // charger_test::Level: 0 Medium, 1 Light, 2 Deep
     LegacyUnits,    // Huawei/Samsung: 0 hidden, 1 shown
-    SweepRes,       // Sweep step, ctsweep::Depth: 0 100 mV, 1 200 mV, 2 Phone, 3 20 mV
+    SweepRes,       // Sweep step, ctsweep::Depth: 0 100 mV, 1 200 mV, 3 20 mV (2 Phone retired 2026-12-19: refused, reads 100 mV)
     LongBack,       // ring::Pos
     HomeBox1, HomeBox2, HomeBox3,   // home::BoxKind per Home box
     Brightness,     // percent, idle::kMinSavedPct..100
@@ -98,6 +98,7 @@ constexpr bool valid(Id id, std::uint16_t v, std::uint8_t build = kBuild) {
     if (!present(id, build)) return false;
     const Def d = kDefs[static_cast<std::size_t>(id)];
     if (v < d.min || v > d.max) return false;
+    if (id == Id::SweepRes && !ctsweep::depth_offered(v)) return false;   // Phone, retired 2026-12-19
     switch (d.kind) {
     case Kind::UsbMode: {
         if (v & usbcfg::kFlagRetiredDrive) return false;   // the drive was removed in 1.4

@@ -135,7 +135,7 @@ Unit unit_of(const Step& s) {
 }
 unsigned scp_sweep_points(ctsweep::Depth d, unsigned cap_mv) {
     const auto r = ctsweep::point_range(kScpSweepFloorMv, unsigned(accp::kScpMaxMv), cap_mv);
-    return r.empty() ? 0u : ctsweep::plan_points(ctsweep::make_plan(d, ctsweep::Kind::Scp, r, r.hi, 0));
+    return r.empty() ? 0u : ctsweep::plan_points(ctsweep::make_plan(d, ctsweep::Kind::Scp, r, r.hi));
 }
 SweepSpan sweep_span(const Step& s) {
     if (is_fc_sweep(s)) return {s.pdo & 0xFFFFu, s.pdo >> 16};
@@ -151,10 +151,9 @@ ctsweep::Kind sweep_kind(const Step& s) {
     return is_scp_sweep(s) ? ctsweep::Kind::Scp : is_qc3_sweep(s) ? ctsweep::Kind::Qc3 : is_ufcs_sweep(s) ? ctsweep::Kind::Ufcs :
            s.algorithm == Algorithm::Pps ? ctsweep::Kind::Pps : ctsweep::Kind::Avs;
 }
-ctsweep::Plan sweep_plan(const Step& s, unsigned cap_mv, ctsweep::Depth d, const pd::SourceCaps& caps) {
+ctsweep::Plan sweep_plan(const Step& s, unsigned cap_mv, ctsweep::Depth d) {
     const auto kind = sweep_kind(s);
-    return ctsweep::make_plan(d, kind, sweep_range(s, cap_mv), std::min<unsigned>(sweep_span(s).hi, cap_mv),
-                              kind == ctsweep::Kind::Pps ? ctsweep::phone_wins(caps, cap_mv, s.pos) : 0u);
+    return ctsweep::make_plan(d, kind, sweep_range(s, cap_mv), std::min<unsigned>(sweep_span(s).hi, cap_mv));
 }
 Verdict unit_outcome(std::span<const Step> steps, Unit u) {
     bool pass = false, fail = false;
@@ -1107,7 +1106,7 @@ Summary Runner::preview(const pd::SourceCaps& caps, Options o, Input in) {
             if (is_sweep(s)) {   // a sweep row is long by design: kSweepPointMs per measured point
                 const unsigned cap = std::min<unsigned>(in.cap_mv, cable_limit_mv(in, s.algorithm));
                 out.estimate_ms += (is_scp_sweep(s) && !s.pdo ? scp_sweep_points(o.sweep_depth, cap)   // before the limits are read
-                                    : ctsweep::plan_points(sweep_plan(s, cap, o.sweep_depth, caps))) * kSweepPointMs;
+                                    : ctsweep::plan_points(sweep_plan(s, cap, o.sweep_depth))) * kSweepPointMs;
             }
             const unsigned u = static_cast<unsigned>(unit_of(s));
             if (!(seen & (1u << u))) {   // one detach + attach per unit; a Legacy unit after a Legacy unit only waits its gap
@@ -2063,7 +2062,7 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
 // point: a power loss mid-sweep ends cleanly that way (the journal re-runs the row).
 void Runner::sweep_begin(const Step& s, const Input& in) {
     const unsigned cap = std::min<unsigned>(in.cap_mv, cable_limit_mv(in, s.algorithm));
-    sweep_plan_ = sweep_plan(s, cap, opts_.sweep_depth, caps_now_);
+    sweep_plan_ = sweep_plan(s, cap, opts_.sweep_depth);
     sweep_lo_ = sweep_plan_.lo;
     sweep_hi_ = sweep_plan_.hi;
     sweep_mv_ = sweep_plan_.first();
