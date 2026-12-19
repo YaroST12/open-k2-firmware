@@ -2003,6 +2003,56 @@ void test_another_list_joins_the_charger_tests_card() {
     s.cancel(); finish(ui);
 }
 
+// The unlock passes on a charger whose card holds a charger test, the presentations bringing different lists (A, then B): the run on the
+// list the charger test ran is that card's, the other gets the card of its own list with its own run file. Before, PD Spec joined the
+// charger's tested card whatever the list and the second run replaced the first (hardware 2026-12-19). Both runs read back from their cards.
+void test_each_list_of_a_start_keeps_its_own_run() {
+    const std::uint8_t pps = 1u << int(sc::Family::Pps);
+    const auto list_b = [] { return pd::decode_pdo((240u << 10) | 300); };   // 12 V 3 A in the 20 V slot
+    for (int tested_list = 0; tested_list < 2; tested_list++) {   // the charger test's list: the START's first, or its second
+        warm_fixture(); stub_cards_reset(); set_known_charger();
+        if (tested_list == 1) g_stub.caps.pdos[3] = list_b();
+        const report_card::ListTag t = live_list(tested_list == 1 ? report_card::kClsFiveA : report_card::kClsPlain);   // the EPR spoof's cable class
+        report_card::Card c;
+        c.id = live_card_identity(); c.id.list = &t; c.num_pdos = 4; c.spec_rev = 2;
+        c.group[0] = {report_card::GV::Pass, 9000, 0, 0};
+        CHECK_EQ(int(report_card::hw::put(c)), int(report_card::Err::Ok));
+        warm_fixture(); set_known_charger(); g_now = 1000;   // the wire is list A again (the store keeps its card)
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        run_main(ui, 200);
+        CHECK_EQ(int(s.start_waiting(pps, g_now, sc::kOptUnlocks)), int(sc::StartResult::Ok));
+        if (s.list_held()) s.list_continue(g_now);   // a list the card never ran on
+        bool b_shown = false;
+        for (int i = 0; i < 60000 && (s.active() || s.unlock_pass() < 2 || s.running()); i++) {
+            run_main(ui, 5);
+            if (!b_shown && s.unlock_pass() == 1 && !s.running()) {   // the EPR presentation's list is another one
+                b_shown = true;
+                g_stub.caps.pdos[3] = g_stub.ra_held_caps.pdos[3] = list_b();
+                ++g_stub.caps.rx_count;
+            }
+        }
+        run_main(ui, 500);
+        CHECK_EQ(b_shown, true);
+        CHECK_EQ(s.active(), false);
+        CHECK_EQ(s.run_rows(), 3);
+        const std::uint16_t first = s.run_card(0), second = s.run_card(1);
+        CHECK_COND(first != 0 && second != 0);
+        CHECK_COND(first != second);                       // each list is its own card
+        CHECK_EQ(int(s.run_row(1).flags & PdSpecSession::kRowSame), 0);
+        CHECK_EQ(int(s.run_row(2).flags & PdSpecSession::kRowSame), int(PdSpecSession::kRowSame));   // the Xiaomi list is the EPR one: not saved
+        const auto a0 = file_blob(first), a1 = file_blob(second);
+        CHECK_COND(a0.size() > sc::kSegBytes && a1.size() > sc::kSegBytes);
+        if (a0.size() > sc::kSegBytes && a1.size() > sc::kSegBytes) {
+            CHECK_EQ(int(a0[a0.size() - sc::kSegBytes + 2]), 0);   // the presentation on each card's run: 0 (plain) and 1 (EPR)
+            CHECK_EQ(int(a1[a1.size() - sc::kSegBytes + 2]), 1);
+        }
+        std::array<std::uint16_t, 8> nums{};
+        CHECK_EQ(report_card::hw::all_numbers(nums), 2u);
+        CHECK_EQ(tested_list == 0 ? first : second, c.card_no);   // the list the charger test ran keeps its card
+    }
+}
+
 // The sink's vendor chain re-announces the list when it ends: the START window stays open while it runs (no Request goes out), and the
 // run starts once the chain is over and the list has been quiet.
 void test_settle_waits_for_the_vendor_chain() {
@@ -2027,6 +2077,7 @@ int main() {
     test_settle_waits_for_the_vendor_chain();
     test_start_reads_the_vid_first();
     test_another_list_joins_the_charger_tests_card();
+    test_each_list_of_a_start_keeps_its_own_run();
     test_warm_start_real_rd_off_gap();
     test_warm_start_asks_the_cable_gated_list();
     test_warm_start_gap_fallback_hard_reset();

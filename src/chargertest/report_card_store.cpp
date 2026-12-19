@@ -449,6 +449,7 @@ Err Store::spec_card(Card& seed, bool& wrote, bool defer) {
         return t == Err::Again ? Err::Again : Err::Busy;
     }
     prov_on_ = false;   // the section carries its own; the card's sidecar keeps the charger test's
+    own_run_ = seed.id.own_list;
     ensure();
     int i = find_entry(seed.id, true);
     std::uint16_t no;
@@ -603,7 +604,7 @@ int Store::find_entry(const Identity& id, bool spec) const {
     const bool tagged = sid != 0 && id.list != nullptr;
     const std::uint16_t lh = tagged ? list_hash(*id.list) : 0;
     const std::uint16_t vk = run_key(id);
-    if (tagged && !spec) {
+    if (tagged && (!spec || id.own_list)) {
         for (unsigned i = 0; i < n_; ++i)
             if (idx_[i].sid == sid && idx_[i].lh == lh && idx_[i].cls == id.list->cls) return int(i);
     }
@@ -612,7 +613,7 @@ int Store::find_entry(const Identity& id, bool spec) const {
         const Ent& e = idx_[unsigned(i)];
         if (e.sid != 0 ? e.sid != sid && !e.merged : vk != 0 && e.vk != 0 && e.vk != vk) i = -1;   // merged: its fingerprint names it
     }
-    if (spec && sid != 0) {
+    if (spec && sid != 0 && !id.own_list) {
         // PD Spec joins the charger's card whatever list it saw (a cable-gated list, EPR on or off): the run file needs a charger test,
         // so a tested entry first, then the run's own list, then its cable class, then the newest.
         int best = -1;
@@ -1072,7 +1073,7 @@ Err Store::put_run(std::uint16_t card_no, std::size_t total, fs::Fs::Fill fill, 
     ensure();
     const int i = by_no(card_no);
     if (i < 0 || !idx_[unsigned(i)].spec) return Err::Invalid;
-    if (!idx_[unsigned(i)].tested) return Err::NotFound;
+    if (!idx_[unsigned(i)].tested && !own_run_) return Err::NotFound;
     // the new file is whole before the old one goes: its blocks on top of the journal floor
     // A refused run takes the card's older one along: the file is always the run of the card's section.
     // (stepped: checked when the file starts; its own blocks count after that)

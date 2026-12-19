@@ -1726,6 +1726,39 @@ static unsigned side_keys(Store& s) {
     return n;
 }
 
+// PD Spec on a charger with a tested card: a START of several runs (Identity::own_list) puts each list on the card of its own list and keeps
+// the run file there, though only the first card has a charger test; without own_list every list joins the tested card.
+static void test_own_list_runs_keep_their_own_cards() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65), b = lt(45);
+    rc::Card ct = tcard(7, a, 0x100);
+    CHECK_EQ(int(s.put(ct)), 0);
+    s.flush_tag();
+    for (int own = 0; own < 2; own++) {
+        rc::Card r1 = tcard(7, a, 0x100), r2 = tcard(7, b, 0x200);
+        r1.id.own_list = r2.id.own_list = own != 0;
+        bool wrote = false;
+        CHECK_EQ(int(s.spec_card(r1, wrote)), 0);
+        auto sb1 = spec_blob_of(1);
+        CHECK_EQ(int(s.spec_section(r1.card_no, blob_fill, &sb1)), 0);
+        RunBytes ra = run_of(1, 900);
+        CHECK_EQ(int(put_run(s, r1.card_no, ra)), 0);
+        CHECK_EQ(r1.card_no, ct.card_no);                      // list A is the charger test's own card either way
+        CHECK_EQ(int(s.spec_card(r2, wrote)), 0);
+        if (own == 0) { CHECK_EQ(r2.card_no, ct.card_no); break; }   // the old rule: list B joins it (and would replace list A's run)
+        CHECK_EQ(r2.card_no != ct.card_no, true);              // list B: a card of its own
+        auto sb2 = spec_blob_of(2);
+        CHECK_EQ(int(s.spec_section(r2.card_no, blob_fill, &sb2)), 0);
+        RunBytes rb = run_of(2, 1100);
+        CHECK_EQ(int(put_run(s, r2.card_no, rb)), 0);          // no charger test on it, the run file stays
+        CHECK_EQ(run_is(s, r1.card_no, ra), true);
+        CHECK_EQ(run_is(s, r2.card_no, rb), true);
+        v.reboot();
+        CHECK_EQ(run_is(*v.s, r1.card_no, ra), true);
+        CHECK_EQ(run_is(*v.s, r2.card_no, rb), true);
+    }
+}
+
 static void test_lists_of_one_charger_are_one_card() {
     Vol v; Store& s = *v.s;
     const auto a = lt(65), b = lt(45), c3 = lt(30);
@@ -2920,6 +2953,7 @@ int main() {
     test_run_costs();
     test_spec_section_makes_a_card();
     test_spec_section_joins_the_alternate_fp();
+    test_own_list_runs_keep_their_own_cards();
     test_one_card_per_charger_by_either_fp();
     test_spec_section_refuses_damage();
     test_spec_section_capped();

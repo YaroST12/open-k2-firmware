@@ -690,7 +690,7 @@ Command 0x5A (`Cmd::PdSpec`, `include/k2/core/remote_proto.hpp`) takes these ops
 
 Saving and repeats:
 - A Done run is saved with its card: the section, then the blob in `/rc/NNNN.psc` for the 4 newest cards (`report_card::kMaxRuns`). A reboot or flash keeps it.
-- Only a card a charger test made keeps the blob. A card the tool made from the identity keeps the section ("Run a charger test first").
+- Only a card a charger test made keeps the blob. A card the tool made from the identity keeps the section ("Run a charger test first"). The exception is a START of several runs (a list change or the unlock passes, `Identity::own_list`): each run goes to the card of its own list (charger id, list, cable class), a new card when the charger has none for it, and keeps its run file there. Before 2026-12-19 every run joined the charger's tested card whatever its list, so the second run replaced the first (hardware: both unlock passes on one card). A charger keeps 3 lists (`kMaxLists`), the oldest of the others goes; the run files stay capped at the 4 newest cards (`kMaxRuns`). No stored format changed: an old volume reads as before.
 - A re-run with the stored run's outcome writes nothing but its count in `/rc/NNNN.pss` ("Same as saved run xN"). "Same outcome" means every check has the same verdict and skip, the worst within a tenth of its limit (at least 0.5 ms / 2 ms / 50 mV), and exact counts (`pdspec::same_agg`). A different outcome replaces the run.
 - The card's PD SPEC section shows the count on a third head line ("Seen 3x, last 2 boots ago"). `pd-spec result` and the web PD Spec page show it for a saved run.
 
