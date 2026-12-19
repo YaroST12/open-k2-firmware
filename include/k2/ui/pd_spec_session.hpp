@@ -337,6 +337,8 @@ private:
     // image's inlining of Ui::repaint depends on (gate step 12).
     std::uint8_t n_rows_ K2_BSS_ZERO;
     void note_run_row(const pdspec::Engine& e, pdspec::Stop why);
+    // A run of a START several runs make (a list change or a presentation split it): its blob carries the segment tag, its save the own-list card.
+    bool group_run() const { return engine_->continues() || judged_.seg > 0 || judged_.pass > 0 || unl_on_; }
     std::uint16_t saved_card() const;
     void row_card();
     void unl_reset() { unl_on_ = false; unl_next_ = false; unl_pass_ = 0; }

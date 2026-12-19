@@ -1150,7 +1150,10 @@ bool PdSpecSession::try_save(std::uint32_t now_ms) {
         std::uint16_t prev = 0;
         const bool target = chain_card_ != 0 && report_card::hw::get(chain_card_, seed) && seed.id.fp != 0;
         if (target) prev = chain_card_;
-        else if (!report_card::hw::card_of(id_, prev)) return false;   // the arena: next pass
+        // A START of several runs (a list change or the unlock passes) saves each run on the card of its own list, run file included: the
+        // charger's tested card takes one list, never all of them (the second run replaced the first's).
+        id_.own_list = !target && group_run();
+        if (!target && !report_card::hw::card_of(id_, prev)) return false;   // the arena: next pass
         if (prev != 0 && same_as_saved(prev)) {
             report_card::RunSeen seen;
             const report_card::Err e = report_card::hw::bump_run(prev, seen);
@@ -1356,7 +1359,7 @@ std::size_t PdSpecSession::share_record(std::span<std::uint8_t> out) const {
 
 std::uint16_t PdSpecSession::blob_len() const {
     return started() ? static_cast<std::uint16_t>(sc::blob_len(engine_->trans().size(), engine_->passes().size(), engine_->caps_change() != nullptr, true,
-                                                               engine_->probe_lists().size(), engine_->continues() || judged_.seg > 0 || judged_.pass > 0 || unl_on_))
+                                                               engine_->probe_lists().size(), group_run()))
                      : 0;
 }
 
@@ -1433,7 +1436,7 @@ std::size_t PdSpecSession::result_read(std::size_t off, std::span<std::uint8_t> 
     const sc::ProbeLists pl = e.probe_lists();
     h.lists = &pl;
     sc::SegTag tag;
-    if (e.continues() || judged_.seg > 0 || judged_.pass > 0 || unl_on_) {   // a segment of a group (a list change or a presentation split the START)
+    if (group_run()) {   // a segment of a group (a list change or a presentation split the START)
         const sc::SegInfo& g = e.seg();
         tag.flags = static_cast<std::uint8_t>((e.continues() ? 1 : 0) | (unl_next_ ? 2 : 0) | (e.same_as() ? 4 : 0));
         tag.seg = judged_.seg;
