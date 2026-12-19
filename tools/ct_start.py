@@ -239,8 +239,7 @@ def guard_refusal_text(frames, own_choice):
     tail = "; the identity was the device's own choice" if own_choice else ""
     reason = last_preflight_refusal(frames)
     if reason and "VBUS pulses" in reason:
-        return (f"refusing to start: {reason.removeprefix('[TEST] ')}; its A-to-C cable has no e-marker for the spoof "
-                f"(use --cable off){tail}")
+        return f"refusing to start: {kr.CT_PULSE_REFUSAL} ({reason.removeprefix('[TEST] ')}; use --cable off){tail}"
     return f"refusing to start: {REFUSAL_TEXT} (use --cable off, or put the charger on the top port){tail}"
 
 

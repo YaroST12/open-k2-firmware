@@ -1061,6 +1061,11 @@ int main() {
             for (int k = 0; k < 40; ++k) { line(tp); hp.tick(tp); tp += 20; }
             dump("home_pulse_ring_rot0");
         }
+        hp.goto_page(uint8_t(Page::Graphs), tp);   // Graphs holds Idle the same way, its word names the pulses
+        for (int k = 0; k < 60; ++k) { line(tp); hp.tick(tp); tp += 20; }
+        for (int more = 0; more < 40 && hp.painting(); ++more) { line(tp); hp.tick(tp); tp += 20; }
+        std::snprintf(name, sizeof name, "graphs_pulse_rot%u", unsigned(rot));
+        dump(name);
     }
 
     printf("mockups dumped\n");

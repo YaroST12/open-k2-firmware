@@ -52,6 +52,7 @@ struct GraphsPage::Shown {
     StrBuf<27> proto;               // "PD 20V5A"
     uint32_t elapsed_s = 0;
     bool has_elapsed = false;
+    bool pulsing = false;           // VBUS pulses with no sink (pd::VbusPulse): Idle, the word says so
 };
 
 // ---- sampling --------------------------------------------------------------------------------
@@ -100,7 +101,7 @@ void GraphsPage::sample_shown(Shown &s, uint32_t now_ms) {
         }
         if (stale) s.word_ink = kDim;
     } else {
-        s.word.put(s.mode == hm::Mode::NoMeter ? K2_P("No meter") : K2_P("No source"));
+        s.word.put(s.mode == hm::Mode::NoMeter ? K2_P("No meter") : s.pulsing ? K2_P("Port pulses") : K2_P("No source"));
         s.word_ink = kDim;
     }
 }
@@ -297,9 +298,8 @@ void GraphsPage::update(uint32_t now_ms) {
         invalidate();
     }
     Shown s;
-    s.mode = !ctx_.pm_online ? hm::Mode::NoMeter
-           : ctx_.pm.vbus_mv >= 1000 ? hm::Mode::Live
-           : ctx_.stale() ? hm::Mode::Stale : hm::Mode::Idle;
+    s.pulsing = ctx_.vbus_pulse.active();
+    s.mode = hm::mode_of(ctx_.pm_online, ctx_.pm.vbus_mv, ctx_.stale(), s.pulsing);   // a pulse train holds Idle (Home's rule)
     if (static_cast<uint8_t>(s.mode) != mode_) {   // every colour changes: the lines go grey on a stale screen
         mode_ = static_cast<uint8_t>(s.mode);
         thr_.reset();

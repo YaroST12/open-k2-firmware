@@ -110,6 +110,11 @@ var K2Proto = (function () {
   var CT_BUILTINS = [{ id: 1, label: "EPR 50V 5A" }, { id: 2, label: "Xiaomi 6A" }, { id: 4, label: "OnePlus 100W" }];
   // raguard::kRefusalText (include/k2/pd/ra_guard.hpp): the Refuse stage after START with a spoofed cable through a cable.
   var CT_GUARD_REFUSAL = "spoof needs the charger plugged into the K2 directly (top port); through a cable the cable itself answers";
+  // raguard::kPulseRefusalText / kPulseFooter: the Refuse stage's USB-A variant (a port that pulses VBUS with no sink), told apart by
+  // the footer words the view carries on that stage.
+  var CT_PULSE_REFUSAL = "the charger is a USB-A port (VBUS pulses with no sink); its A-to-C cable has no e-marker, so the spoof won't apply";
+  var CT_PULSE_FOOTER = "Skip spoof on USB-A";
+  function ctGuardRefusal(view) { return view && view.message === CT_PULSE_FOOTER ? CT_PULSE_REFUSAL : CT_GUARD_REFUSAL; }
   var CT_LIST_WARNING = "the charger lists other PDOs than its card's last run (another device on the other port may take power); the K2's screen names the change";
   var CT_START_FOLLOW_MS = 45000, CT_START_POLL_MS = 500;
   var TEST_RESULTS = ["pending", "running", "pass", "fail", "skip"];
@@ -3937,7 +3942,7 @@ var K2Proto = (function () {
       if (s.outcome === "started") return { started: true, run_id: st.run_id, previous_run_id: before, list_warning: warned ? CT_LIST_WARNING : null };
       if (s.outcome === "guard") {
         await this.chargerTestCancel();
-        return { started: false, stage: "guard", refusal: CT_GUARD_REFUSAL, run_id: before };
+        return { started: false, stage: "guard", refusal: ctGuardRefusal(view), run_id: before };
       }
       if (s.outcome === "listwarn" && !warned) {   // say so, then START again: the confirmed START goes past the warning
         warned = true;
@@ -4221,7 +4226,7 @@ var K2Proto = (function () {
     decodeChargerTest: decodeChargerTest, testRow: testRow, decodeChargerTestView: decodeChargerTestView, decodeChargerTestNow: decodeChargerTestNow, TEST_ALGORITHMS: TEST_ALGORITHMS, TEST_REASONS: TEST_REASONS, TEST_STAGES: TEST_STAGES, TEST_LEVELS: TEST_LEVELS, SWEEP_DEPTHS: SWEEP_DEPTHS,
     TEST_STATES: TEST_STATES, CARD_STATES: CARD_STATES, TEST_UNITS: TEST_UNITS, TEST_UNIT_LABELS: TEST_UNIT_LABELS, TEST_DEFAULT_UNITS: TEST_DEFAULT_UNITS,
     CT_START_REQ: CT_START_REQ, CT_CANCEL_REQ: CT_CANCEL_REQ, CT_START_CONFIRM: CT_START_CONFIRM, CT_START_ALL_TESTS: CT_START_ALL_TESTS,
-    CT_STOPPED: CT_STOPPED, CT_CABLE_KINDS: CT_CABLE_KINDS, CT_BUILTINS: CT_BUILTINS, CT_GUARD_REFUSAL: CT_GUARD_REFUSAL, CT_LIST_WARNING: CT_LIST_WARNING,
+    CT_STOPPED: CT_STOPPED, CT_CABLE_KINDS: CT_CABLE_KINDS, CT_BUILTINS: CT_BUILTINS, CT_GUARD_REFUSAL: CT_GUARD_REFUSAL, CT_PULSE_REFUSAL: CT_PULSE_REFUSAL, CT_PULSE_FOOTER: CT_PULSE_FOOTER, ctGuardRefusal: ctGuardRefusal, CT_LIST_WARNING: CT_LIST_WARNING,
     CT_START_FOLLOW_MS: CT_START_FOLLOW_MS, CT_START_POLL_MS: CT_START_POLL_MS,
     decodeChargerCable: decodeChargerCable, decodeChargerSvoocCap: decodeChargerSvoocCap, svoocLines: svoocLines, decodeChargerTestStart: decodeChargerTestStart, ctStartStep: ctStartStep,
     decodeEmarker: decodeEmarker, decodeEmarkerDetail: decodeEmarkerDetail, decodeCableFull: decodeCableFull, decodeActiveExtra: decodeActiveExtra, decodeAdcRaw: decodeAdcRaw,

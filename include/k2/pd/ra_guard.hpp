@@ -224,6 +224,11 @@ inline constexpr std::array<const char*, 4> kRefusalLines = {
 // The same message for the remote START (ct_start.py prints it as an error).
 inline constexpr const char* kRefusalText =
     "spoof needs the charger plugged into the K2 directly (top port); through a cable the cable itself answers";
+// The Refuse stage's USB-A variant (start_topology on a pulse train): its message for the remote START (k2_remote.py, the web
+// start flow). The view's footer on that stage is kPulseFooter (ui_charger_test.cpp prints it packed), which tells the two apart.
+inline constexpr const char* kPulseRefusalText =
+    "the charger is a USB-A port (VBUS pulses with no sink); its A-to-C cable has no e-marker, so the spoof won't apply";
+inline constexpr const char* kPulseFooter = "Skip spoof on USB-A";
 // k2-plain-end
 
 }  // namespace k2::raguard

@@ -15,12 +15,15 @@ using pulse_trace::kTraceMs;
 std::int32_t trace_at(std::uint32_t t) { return pulse_trace::at(t); }
 struct Run { std::uint32_t started_at = 0, ended_at = 0; int starts = 0, ends = 0; };
 // Samples every step ms from t0 to t1 with the given level function; a stall [s0, s1) takes no samples (a long paint).
+// The current with each sample (mA) and the inline verdict; none by default: a port with no sink.
+struct Sink { std::int32_t ma = 0; bool inline_sink = false; std::int32_t (*ma_at)(std::uint32_t) = nullptr; };
 template <typename F>
-Run feed(VbusPulse& p, std::uint32_t t0, std::uint32_t t1, F level, std::uint32_t step = 20, std::uint32_t s0 = 0, std::uint32_t s1 = 0) {
+Run feed(VbusPulse& p, std::uint32_t t0, std::uint32_t t1, F level, std::uint32_t step = 20, std::uint32_t s0 = 0, std::uint32_t s1 = 0,
+         Sink sink = {}) {
     Run r;
     for (std::uint32_t t = t0; t < t1; t += step) {
         if (t >= s0 && t < s1) continue;
-        const auto e = p.update(t, level(t));
+        const auto e = p.update(t, level(t), sink.ma_at ? sink.ma_at(t) : sink.ma, sink.inline_sink);
         if (e == VbusPulse::Edge::Started) { ++r.starts; if (!r.started_at) r.started_at = t; }
         if (e == VbusPulse::Edge::Ended) { ++r.ends; r.ended_at = t; }
     }
@@ -97,11 +100,42 @@ static void wraps_with_the_millisecond_clock() {
     const std::uint32_t t0 = 0xFFFFF000u;
     std::uint32_t t = t0;
     int starts = 0;
-    for (int i = 0; i < 300; ++i, t += 20) if (p.update(t, trace_at(t - t0)) == VbusPulse::Edge::Started) ++starts;
+    for (int i = 0; i < 300; ++i, t += 20) if (p.update(t, trace_at(t - t0), 0, false) == VbusPulse::Edge::Started) ++starts;
     CHECK(starts == 1 && p.active());
 }
 
+// "No sink" rests on certain evidence (coordinator 2026-12-18): the same train with a sink drawing current, or a sink inline, is
+// no probe for a sink and never latches; noise under kNoSinkMaxMa still latches; a sink that appears ends a latched train.
+static void a_sink_drawing_current_is_never_a_train() {
+    const auto trace = [](std::uint32_t t) { return trace_at(t); };
+    for (const std::int32_t ma : {50, 300, 1500, -50, -800}) {   // either direction (a bank feeding back counts too)
+        VbusPulse p;
+        Sink s; s.ma = ma;
+        CHECK(feed(p, 0, 8000, trace, 20, 0, 0, s).starts == 0 && !p.active());
+    }
+    {   // the current only at the tops, as a sink draws while VBUS is up
+        VbusPulse p;
+        Sink s; s.ma_at = [](std::uint32_t t) { return trace_at(t) >= 4500 ? std::int32_t(400) : std::int32_t(0); };
+        CHECK(feed(p, 0, 8000, trace, 20, 0, 0, s).starts == 0 && !p.active());
+    }
+    {   // a sink inline, no current through the K2's shunt
+        VbusPulse p;
+        Sink s; s.inline_sink = true;
+        CHECK(feed(p, 0, 8000, trace, 20, 0, 0, s).starts == 0 && !p.active());
+    }
+    {   // the power monitor's noise floor is no sink
+        VbusPulse p;
+        Sink s; s.ma_at = [](std::uint32_t t) { return std::int32_t(t % 3 == 0 ? 49 : t % 3 == 1 ? -49 : 12); };
+        CHECK(feed(p, 0, 4000, trace, 20, 0, 0, s).starts == 1 && p.active());
+        // then a sink draws: the latch ends at once, no hold time
+        Sink load; load.ma = 900;
+        const auto r = feed(p, 4000, 4100, trace, 20, 0, 0, load);
+        CHECK(r.ends == 1 && r.ended_at == 4000 && !p.active());
+    }
+}
+
 int main() {
+    a_sink_drawing_current_is_never_a_train();
     the_measured_train_latches_within_a_second_and_holds();
     a_long_paint_stall_does_not_drop_the_latch();
     rd_on_ends_it_once_vbus_holds();

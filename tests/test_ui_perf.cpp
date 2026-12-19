@@ -87,7 +87,9 @@ static void test_pulsing_port_paints() {
     // The other live pages, reported (not budgeted): their readings follow the pulse at the display rate.
     pulse_px(1, true);
     pulse_px(3, true);
-    pulse_px(static_cast<uint8_t>(Page::Graphs), true);
+    // Graphs (coordinator 2026-12-18): Home's mode rule, so no full repaint per pulse (818,098 px over 10 periods before); what is
+    // left is the V trend drawing the pulses as its columns step on the clock (0 px with VBUS flat).
+    CHECK_EQ(pulse_px(static_cast<uint8_t>(Page::Graphs), true) <= 30000u, true);
     pulse_px(kPdPage, true);
 }
 

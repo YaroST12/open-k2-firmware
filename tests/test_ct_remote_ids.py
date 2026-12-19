@@ -38,8 +38,8 @@ def cpp_strings(text, start):
     return re.findall(r'"([^"]*)"', text[i:text.index("};", i)])
 
 
-def guard_text():
-    m = re.search(r"kRefusalText\s*=\s*((?:\s*\"[^\"]*\")+)\s*;", GUARD_HPP)
+def guard_text(name="kRefusalText"):
+    m = re.search(name + r"\s*=\s*((?:\s*\"[^\"]*\")+)\s*;", GUARD_HPP)
     return "".join(re.findall(r'"([^"]*)"', m.group(1)))
 
 
@@ -88,6 +88,16 @@ class K2Remote(unittest.TestCase):
     def test_guard_text(self):
         self.assertEqual(kr.CT_GUARD_REFUSAL, guard_text())
 
+    def test_pulse_refusal_text_and_footer(self):
+        # the Refuse stage's USB-A variant: the remote message, and the footer that tells it apart (printed packed by the page)
+        self.assertEqual(kr.CT_PULSE_REFUSAL, guard_text("kPulseRefusalText"))
+        self.assertEqual(kr.CT_PULSE_FOOTER, guard_text("kPulseFooter"))
+        page = (ROOT / "src" / "ui" / "ui_charger_test.cpp").read_text()
+        self.assertIn('K2_P("%s")' % kr.CT_PULSE_FOOTER, page)
+        self.assertIn("use --cable off", kr.ct_guard_refusal({"message": kr.CT_PULSE_FOOTER}))
+        self.assertNotIn("top port", kr.ct_guard_refusal({"message": kr.CT_PULSE_FOOTER}))
+        self.assertIn("top port", kr.ct_guard_refusal({"message": "Direct plug is the sure way"}))
+
 
 class K2Proto(unittest.TestCase):
     copies = {"k2proto.js": (ROOT / "tools" / "web" / "k2proto.js").read_text(),
@@ -106,6 +116,8 @@ class K2Proto(unittest.TestCase):
             self.assertEqual(js_strings(js, "CT_STOPPED"), kr.CT_STOPPED)
             self.assertEqual(js_strings(js, "CT_CABLE_KINDS"), kr.CABLE_KINDS)
             self.assertEqual(re.search(r'var CT_GUARD_REFUSAL = "([^"]*)";', js).group(1), kr.CT_GUARD_REFUSAL)
+            self.assertEqual(re.search(r'var CT_PULSE_REFUSAL = "([^"]*)";', js).group(1), kr.CT_PULSE_REFUSAL)
+            self.assertEqual(re.search(r'var CT_PULSE_FOOTER = "([^"]*)";', js).group(1), kr.CT_PULSE_FOOTER)
         self.each(check)
 
     def test_now_ids_and_words(self):

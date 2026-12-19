@@ -2503,6 +2503,14 @@ test("chargerTestRun: refusals come back as values, never as a thrown error", as
   const g = await remote.chargerTestRun({ confirm: true, sleep });
   assert.equal(g.stage, "guard"); assert.equal(g.refusal, P.CT_GUARD_REFUSAL);
   assert.deepEqual(sent.at(-1), [0x0B, [5]]);
+  // its USB-A variant (a port that pulses VBUS with no sink): the footer on the view tells it apart, the K2's own words come back
+  ({ remote, sent } = ctRig((cmd, p) => p[0] === 4 ? [0, 0, 0, 0] : p[0] === 3 ? viewAt("refuse", false, P.CT_PULSE_FOOTER) : p[0] === 5 ? [4] : withRunId(7)));
+  const pg = await remote.chargerTestRun({ confirm: true, sleep });
+  assert.equal(pg.stage, "guard"); assert.equal(pg.refusal, P.CT_PULSE_REFUSAL);
+  assert.ok(pg.refusal.includes("USB-A port") && pg.refusal.includes("no e-marker") && !pg.refusal.includes("top port"));
+  assert.deepEqual(sent.at(-1), [0x0B, [5]]);
+  assert.equal(P.ctGuardRefusal(null), P.CT_GUARD_REFUSAL);
+  assert.equal(P.ctGuardRefusal({ message: "Direct plug is the sure way" }), P.CT_GUARD_REFUSAL);
   // the list warning: reported once, then a second START (no extra flag) goes past it
   let starts = 0;
   const warns = [];

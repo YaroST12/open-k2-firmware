@@ -2899,6 +2899,18 @@ CT_START_POLL_S = 0.5
 # The same text as raguard::kRefusalText in include/k2/pd/ra_guard.hpp (tools/ct_start.py REFUSAL_TEXT).
 CT_GUARD_REFUSAL = ("spoof needs the charger plugged into the K2 directly (top port); "
                     "through a cable the cable itself answers")
+# raguard::kPulseRefusalText / kPulseFooter: the Refuse stage's USB-A variant (a port that pulses VBUS with no sink), told apart by
+# the footer words the view carries on that stage.
+CT_PULSE_REFUSAL = ("the charger is a USB-A port (VBUS pulses with no sink); i"
+                    "ts A-to-C cable has no e-marker, so the spoof won't apply")
+CT_PULSE_FOOTER = "Skip spoof on USB-A"
+
+
+def ct_guard_refusal(view):
+    """The Refuse stage's message for a remote START: the USB-A variant when the view's footer says so, else the cable one."""
+    if view and view.get("message") == CT_PULSE_FOOTER:
+        return f"{CT_PULSE_REFUSAL} (use --cable off)"
+    return f"{CT_GUARD_REFUSAL} (use --cable off, or put the charger on the top port)"
 
 
 LIST_WARN_TEXT = ("WARNING: the charger lists other PDOs than its card's last run (another device on the other port "
@@ -2968,7 +2980,7 @@ def cmd_charger_test_start(link, a, sleep=time.sleep):
             continue
         if v["stage"] == "refuse":
             charger_test_cancel(link)
-            raise FcRefused(f"{CT_GUARD_REFUSAL} (use --cable off, or put the charger on the top port)")
+            raise FcRefused(ct_guard_refusal(v))
         if v["stage"] == "listwarn" and not warned:   # nothing started yet, the Rd is held: say so, a second START goes past it
             warned = True
             print(LIST_WARN_TEXT, file=sys.stderr)
