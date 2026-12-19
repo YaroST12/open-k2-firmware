@@ -482,7 +482,7 @@ class RemoteError(RuntimeError):
         elif cmd == CMD_LAB and status == STATUS_BUSY and payload and payload[0] == SNIFF_REFUSED_SVOOC:
             text += " (the SuperVOOC trigger drives D-: `fc svooc-stop` or wait for it to end)"
         if cmd == CMD_SCREENSHOT and status == STATUS_BUSY and payload and payload[0] == SHOT_REFUSED_TIMING:
-            text = (f"command {cmd} failed: refused: a PD timing run is on the wire (charger test, PD Spec, PD Stress, twin, "
+            text = (f"command {cmd} failed: refused: a PD timing run is on the wire (protocol scan, PD Spec, PD Stress, twin, "
                     "loop probe): screenshot after the run, read `state` meanwhile")
         if cmd == CMD_QRTEST and status == STATUS_BAD_ARG and payload:
             text += f" ({payload.decode('ascii', errors='replace')})"   # the show op's reason (range / box fit)
@@ -7470,7 +7470,7 @@ def build_parser():
     sr.add_argument("--confirm", action="store_true", help="with --inline: confirm the lab-only Hard Reset while inline")
     sr.add_argument("--inline", action="store_true",
                     help="lab only: send one Hard Reset even while a live sink is attached inline (needs --confirm); "
-                         "refused while a charger test runs and logged as a lab op on the K2. Never reachable from the "
+                         "refused while a protocol scan runs and logged as a lab op on the K2. Never reachable from the "
                          "UI, the shell or the charger test")
     sh = spds.add_parser("handback", help="lab: arm the automatic hand-back early - wait for /rd.rec to be gone, "
                                           "drop the Rd, send ONE Hard Reset; only when the K2 owns a contract while "
@@ -7490,7 +7490,7 @@ def build_parser():
                     "(saved-cable id or builtin:<id|name>, as `emarker spoof` takes it)")
     spds.add_parser("release", help="back to 5 V (Request PDO 1)")
     sa = spds.add_parser("attach", help="attach as PD sink and request the target voltage (default 5000 mV; above 5 V needs "
-                                         "--confirm; refused inline and during a charger test, with no Rd and nothing sent)")
+                                         "--confirm; refused inline and during a protocol scan, with no Rd and nothing sent)")
     sa.add_argument("mv", type=int, nargs="?", default=5000, help="target voltage in mV (default 5000)")
     sa.add_argument("ma", type=int, nargs="?", default=0, help="target current in mA (default 0 = PDO max)")
     sa.add_argument("--confirm", action="store_true", help="allow a voltage above 5 V (the same flag as `pd request`)")
@@ -7678,7 +7678,7 @@ def build_parser():
                      help="load N synthetic PDOs (FIX/PPS/AVS mix), 0 = back to live caps")
     sds.add_parser("detach", help="pretend the charger was unplugged (stale data), until the next rescan")
     sds.add_parser("attach", help="pretend a charger is attached (live data), until the next rescan")
-    sds.add_parser("vbus-glitch", help="the running charger test reads its next VBUS sample as 0 mV, once (busy if none runs)")
+    sds.add_parser("vbus-glitch", help="the running protocol scan reads its next VBUS sample as 0 mV, once (busy if none runs)")
     sdm = sds.add_parser("pd-msg", help="feed a raw PD message (header + data objects, hex) to the parser")
     sdm.add_argument("hex", help="little-endian wire bytes, e.g. 4f10 01a000ff")
     sdm.add_argument("--sop", choices=sorted(SOPS), default="sop", help="sop = source, sop1 = SOP', sop2 = SOP''")

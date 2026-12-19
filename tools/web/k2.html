@@ -16166,7 +16166,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function ctSyncSettings() {
     var tl = setRow("test_level"), sr = setRow("sweep_resolution");
     if (tl && !CT.depthDraft) CT.depth = tl.value;
-    if (sr && !CT.sweepDraft) $("ctr-sweep").value = String(sr.value);
+    if (sr && !CT.sweepDraft) $("ctr-sweep").value = sr.value === 2 ? "0" : String(sr.value);   // older firmware's Phone (retired) steps 100 mV
     ctPaintDepth();
   }
   function ctApplyPreset(key) {

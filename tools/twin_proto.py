@@ -9,7 +9,7 @@ tests/test_twin_proto.py hold the same cases). Nothing here talks to the device;
 
 ERR_NAMES = {0: "ok", 1: "library full", 2: "invalid twin", 3: "no such twin", 4: "flash error", 5: "name in use",
              6: "storage full (the charger-test journal's room)",
-             7: "busy (a twin run, a charger test or an FC release owns the link)",
+             7: "busy (a twin run, a protocol scan or an FC release owns the link)",
              8: "no charger list (attach to a charger first)", 9: "learn failed"}
 LEARN_NAMES = ["ok", "no identify", "not inline", "nothing sniffed", "not stored"]   # twin_hw::Learn
 LEARN_HINTS = {"no identify": "run Identify with the device alone on the K2 first",

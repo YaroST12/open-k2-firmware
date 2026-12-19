@@ -316,7 +316,7 @@ def parse_args(argv=None):
     k2_select.add_argument(ap)
     sweep = ap.add_mutually_exclusive_group()
     sweep.add_argument("--sweep", action="store_true", help="refused: the PPS deep sweep is PD Spec's (tools/pd_spec.py)")
-    sweep.add_argument("--no-sweep", action="store_true", help="refused: no charger test runs the PPS deep sweep")
+    sweep.add_argument("--no-sweep", action="store_true", help="refused: the protocol scan runs no PPS deep sweep")
     scp = ap.add_mutually_exclusive_group()
     scp.add_argument("--scp-sweep", action="store_true",
                      help="run the SCP deep sweep (the SCP adapter's listed range from 4.5 V at the sweep step, no load, after the "
