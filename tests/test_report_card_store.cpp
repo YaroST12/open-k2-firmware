@@ -2681,6 +2681,53 @@ static void test_two_tools_two_lists_one_card() {
     CHECK_EQ(v.s->has_spec(ct.card_no), 1);
 }
 
+// The two tests run alone (user decision 2026-12-19): in any order each writes its own part of the charger's one card and keeps the
+// other's. Both lists alike (one entry) and the 2026-12-12 OnePlus pair (CT 6 PDOs, PD Spec 7: two entries, one row).
+static void test_each_test_writes_its_own_part_in_any_order() {
+    enum Tool { Ct, Spec };
+    constexpr Tool kOrders[4][2] = {{Ct, Spec}, {Spec, Ct}, {Spec, Spec}, {Ct, Ct}};
+    for (int two = 0; two < 2; two++) {
+        const auto six = lt(65, rc::kClsOnePlus), seven = lt(80, rc::kClsFiveA);
+        const rc::ListTag& spec_list = two ? seven : six;
+        for (const auto& order : kOrders) {
+            Vol v; Store& s = *v.s;
+            unsigned cts = 0, specs = 0;
+            std::uint16_t ct_no = 0, spec_no = 0;
+            for (Tool t : order) {
+                if (t == Ct) {
+                    rc::Card c = vcard(six, 0x600, 2);
+                    CHECK_EQ(int(s.put(c)), 0);
+                    cts++;
+                    ct_no = c.card_no;
+                } else {
+                    rc::Card sp = vseed(spec_list, two ? 0x700 : 0x600);
+                    CHECK_EQ(int(s.put_spec(sp, spec_blob_of(++specs))), 0);
+                    spec_no = sp.card_no;
+                }
+                s.flush_tag();
+            }
+            CHECK_EQ(nums(s).size(), 1u);   // one row for the charger, whatever ran first
+            if (cts) {
+                CHECK_EQ(s.card_of(vcard(six, 0x600).id), ct_no);
+                rc::Card got;
+                CHECK_EQ(s.get(ct_no, got), true);
+                CHECK_EQ(int(got.group[0].verdict), int(rc::GV::Pass));   // the charger test's part stays as it wrote it
+                CHECK_EQ(int(got.group[1].verdict), int(rc::GV::Pass));
+                if (order[0] == Ct) CHECK_EQ(got.runs, int(cts));   // (a card PD Spec made first counts its seed as run 1)
+            }
+            if (specs) {
+                // The section stays where PD Spec put it: the tested card of the same list, or (PD Spec first on another list) the
+                // group's other entry.
+                CHECK_EQ(s.has_spec(spec_no), true);
+                CHECK_EQ(spec_is(s, spec_no, specs), true);
+                if (order[0] == Ct || !two) CHECK_EQ(spec_no, ct_no ? ct_no : spec_no);
+            } else {
+                CHECK_EQ(s.has_spec(ct_no), false);
+            }
+        }
+    }
+}
+
 // PD Spec first: its card; the charger test's other list is the group's second entry (one row); the next PD Spec run goes to the tested one.
 static void test_pdspec_first_then_the_charger_test() {
     Vol v; Store& s = *v.s;
@@ -2928,6 +2975,7 @@ static void test_merge_refusals() {
 }
 
 int main() {
+    test_each_test_writes_its_own_part_in_any_order();
     test_pid0_pairs_group_by_their_list();
     test_pid0_chargers_of_one_vid_stay_apart();
     test_merge_groups_different_lists();
