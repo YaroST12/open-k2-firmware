@@ -42,6 +42,10 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
     cable_ = env_->cable();
     fine_ = (opts & kOptFull20) ? Fine::Full : (opts & kOptPhone) ? Fine::Phone : Fine::Zones;
     ka_pdo_ = {};
+    jd_ = env_->judged();
+    cont_ = false;
+    seg_ = {};
+    act_ = {};
     plan();   // preliminary (the guards and a stop stand on it): the window makes it again from the settled list
     seen_rx_ = s.caps_rx;
     chg_ = {};
@@ -136,7 +140,7 @@ bool Engine::pps_withdrawn(const pd::SourceCaps& c) const {
 }
 
 // The run ends on a list it cannot stand on: the run's list, the new one, and where the run was, kept for the result.
-void Engine::stop_list(ChgWhy why, const pd::SourceCaps& nw, std::uint8_t fault, std::uint8_t pos, bool epr, std::uint32_t now) {
+void Engine::fill_chg(ChgWhy why, const pd::SourceCaps& nw, std::uint8_t fault, std::uint8_t pos, bool epr, std::uint32_t now) {
     chg_ = {};
     chg_.why = why;
     chg_.fault = fault;
@@ -151,7 +155,32 @@ void Engine::stop_list(ChgWhy why, const pd::SourceCaps& nw, std::uint8_t fault,
         const std::size_t j = epr ? 7 + i : i;
         chg_.new_raw[i] = j < pd::kMaxPdos ? nw.pdos[j].raw : 0;
     }
+}
+
+void Engine::stop_list(ChgWhy why, const pd::SourceCaps& nw, std::uint8_t fault, std::uint8_t pos, bool epr, std::uint32_t now) {
+    fill_chg(why, nw, fault, pos, epr, now);
     finish(Stop::CapsChanged, now);
+}
+
+// A list change under a group is an event, not the end: what this run measured stands, it finishes Done (so the caller saves it as its own
+// record), and the next run starts on the new list and skips what the group judged (Judged). A new list past the cap of two, or too many
+// changes in all (Judged::change), is the stop "list keeps changing".
+void Engine::segment_end(ChgWhy why, const pd::SourceCaps& nw, std::uint8_t pos, std::uint32_t now) {
+    std::uint32_t w[kListWords];
+    for (std::size_t i = 0; i < kListWords; ++i) w[i] = i < nw.num_pdos ? nw.pdos[i].raw : 0;
+    const std::uint32_t id = list_id(w);
+    if (!jd_->change(id)) { stop_list(ChgWhy::Churn, nw, 0, pos, false, now); return; }
+    fill_chg(why, nw, 0, pos, false, now);
+    jd_->mark_ran(list_id(run_));
+    chg_.cont = true;
+    cont_ = true;
+    seg_.new_id = id;
+    seg_.events = jd_->events;
+    seg_.fresh = jd_->fresh;
+    if (act_.kind && now - act_.at <= kActWindowMs) { seg_.act = act_.kind; seg_.act_pos = act_.pos; seg_.act_mv = act_.mv; }
+    // A reset family whose timings are in (the list it brought back is what changed) is judged: not run again in the next list.
+    if ((fam_ == Family::HardReset || fam_ == Family::Detach) && ph_ == Ph::CapsWait) jd_->fams = static_cast<std::uint8_t>(jd_->fams | 1u << static_cast<unsigned>(fam_));
+    finish(Stop::Done, now);
 }
 
 bool Engine::list_ok(std::uint32_t now) {
@@ -162,7 +191,8 @@ bool Engine::list_ok(std::uint32_t now) {
     }
     std::uint8_t pos = 0;
     if (const ChgWhy w = list_diff(c, pos); w != ChgWhy::None) {
-        stop_list(w, c, 0, pos, false, now);
+        if (jd_) segment_end(w, c, pos, now);
+        else stop_list(w, c, 0, pos, false, now);
         return false;
     }
     return true;
@@ -285,6 +315,11 @@ void Engine::caps_wait(const Snapshot& s, std::uint32_t now) {
     }
     if (!epr_list_ok(now)) return;
     plan();
+    if (jd_) {   // the list a segment stands on is known from here (a return to it later is no new list); one that ran before is judged whole
+        const std::uint32_t id = list_id(run_);
+        if (jd_->ran_list(id)) jd_->forget();
+        jd_->start_list(id);
+    }
     begin_order(now);
 }
 
@@ -335,6 +370,12 @@ void Engine::skip_family(Family f, Skip why) {
 }
 
 void Engine::next_family() {
+    // A single-item family that ran (it set its item) is judged for the group; the PPS / EPR timeout also remember the level they stood on.
+    if (jd_ && items_ && fam_ >= Family::PpsKeepAlive && fam_ < Family::Count) {
+        jd_->fams = static_cast<std::uint8_t>(jd_->fams | 1u << static_cast<unsigned>(fam_));
+        if (fam_ == Family::PpsKeepAlive) jd_->ka[0] = ka_word(false);
+        if (fam_ == Family::EprKeepAlive) jd_->ka[1] = ka_word(true);
+    }
     fam_ = Family(static_cast<std::uint8_t>(fam_) + 1);
     item_ = items_ = 0;
     ph_ = Ph::FamStart;
@@ -366,6 +407,7 @@ bool Engine::send(std::uint32_t now) {
     c.mv = tgt_mv_;
     const pd::Err e = env_->request(c);
     if (e == pd::Err::Ok) {
+        note_act(Act::Request, c.pos, static_cast<std::uint16_t>(c.mv), now);
         sent_ = true;
         left_ready_ = false;
         send_t0_ = now;
@@ -473,6 +515,13 @@ void Engine::begin_family(std::uint32_t now) {
         next_family();
         return;
     }
+    // A single-item family an earlier list of the group judged is not run again (the timeouts only when their level is the same one).
+    if (jd_ && fam_ >= Family::PpsKeepAlive && fam_ < Family::Count && (jd_->fams >> static_cast<unsigned>(fam_) & 1) &&
+        (fam_ == Family::PpsKeepAlive ? jd_->ka[0] == ka_word(false) : fam_ == Family::EprKeepAlive ? jd_->ka[1] == ka_word(true) : true)) {
+        skip_family(fam_, Skip::NotSelected);
+        next_family();
+        return;
+    }
     // A K2 on the charger's VBUS survives no reset: the checks that cut it are skipped (ROADMAP: resume them after the reset).
     if (self_ && (fam_ == Family::PpsKeepAlive || fam_ == Family::EprKeepAlive || fam_ == Family::HardReset || fam_ == Family::Detach)) {
         skip_family(fam_, Skip::SelfPowered);
@@ -490,12 +539,12 @@ void Engine::begin_family(std::uint32_t now) {
             // A kind with no window reads its reason; a kind not selected reads "not selected" (the finish() sweep of the families).
             bool pps = false, avs = false, eavs = false;
             for (std::uint8_t k = 0; k < L_.n_prog; ++k) {
-                if (!win_sel(L_.prog[k])) continue;
+                if (!win_has(L_.prog[k])) continue;   // (a window an earlier list swept still counts as offered)
                 (L_.prog[k].kind == ProgKind::Pps ? pps : win_epr(L_.prog[k]) ? eavs : avs) = true;
             }
             const bool epr_cable = cable_.id ? cable_.epr() : env_->epr_proof();
             std::uint8_t spr_wins = 0;   // the windows entry and handoff run on (no EPR AVS: it needs EPR mode, not a 5 V contract)
-            for (std::uint8_t k = 0; k < L_.n_prog; ++k) if (win_sel(L_.prog[k]) && !win_epr(L_.prog[k])) ++spr_wins;
+            for (std::uint8_t k = 0; k < L_.n_prog; ++k) if (win_has(L_.prog[k]) && !win_epr(L_.prog[k])) ++spr_wins;
             for (std::size_t k = 0; k < kChecks; ++k) {
                 if (!owns(fam_, Check(k))) continue;
                 const Check c = Check(k);
@@ -601,6 +650,7 @@ void Engine::after(const Snapshot& s, std::uint32_t now) {
             caps0_ = s.caps_rx;
             track_.start(now);
             if (!env_->hard_reset()) { skip_family(fam_, Skip::Refused); restore(now); return; }
+            note_act(Act::HardReset, 0, 0, now);
             ph_ = Ph::ResetWatch;
             phase_t_ = now;
             return;
@@ -608,6 +658,7 @@ void Engine::after(const Snapshot& s, std::uint32_t now) {
             tm_.det_from_mv = static_cast<std::uint16_t>(s.vbus_mv < 0 ? 0 : s.vbus_mv);
             track_.start(now);
             env_->rd_off(true);
+            note_act(Act::Detach, 0, 0, now);
             rd_off_ = true;
             off_at_ = 0;
             ph_ = Ph::DetachGap;
@@ -625,7 +676,7 @@ void Engine::after(const Snapshot& s, std::uint32_t now) {
 
 void Engine::measure_begin(std::uint32_t now) {
     // Pairs that touch a refused level are left out (each counted once, as refused).
-    while (item_ + 1 < walk_.len && ((bad_ >> walk_.node[item_] & 1) || (bad_ >> walk_.node[item_ + 1] & 1))) {
+    while (item_ + 1 < walk_.len && ((bad_ >> walk_.node[item_] & 1) || (bad_ >> walk_.node[item_ + 1] & 1) || pair_judged(item_))) {
         ++item_;
         if (item_ < items_) env_->on_item(fam_, item_, items_);   // past the last item there is nothing to announce
     }
@@ -1151,6 +1202,8 @@ std::int32_t Engine::pps_status_faults(const Snapshot& s, std::int32_t target_mv
 
 void Engine::next_item(std::uint32_t now) {
     if (fam_ != Family::Transitions) return;
+    if (jd_ && item_ + 1 < walk_.len && !((bad_ >> walk_.node[item_] & 1) || (bad_ >> walk_.node[item_ + 1] & 1)))
+        jd_->mark_pair(pdo(node(item_)).raw, pdo(node(item_ + 1)).raw);   // measured: a later list does not walk it again
     ++item_;
     if (item_ >= items_) { restore(now); return; }
     env_->on_item(fam_, item_, items_);
@@ -1322,6 +1375,7 @@ void Engine::probes_end(std::uint32_t now) {
     for (const Toggle& t : pb_->tmap.list()) if (t.pos == prog().pos) env_->on_toggle(t);
     for (const UdSpan& u : pb_->spans.list()) if (u.pos == prog().pos) env_->on_span(u);
     pr_ = Pr::None;
+    if (jd_) jd_->mark_win(pdo(prog().pos).raw);
     if (win_next()) { pass_go(now); return; }
     restore(now);
 }

@@ -96,7 +96,10 @@ public:
     [[gnu::noinline]] bool save_poll(std::uint32_t now_ms, bool may_write);
 
     bool running() const { return engine_ && engine_->running(); }
-    bool active() const { return running() || waiting_ || vid_hold_ || warn_hold_; }
+    bool active() const { return running() || waiting_ || vid_hold_ || warn_hold_ || seg_next_; }
+    // A run ended because the source's list changed (a finished segment): its save is under way and the next segment, on the new list,
+    // starts when it is done (the same card, only what the group has not judged). seg_next_ keeps the line, the Rd and the cable meanwhile.
+    bool segment_pending() const { return seg_next_; }
     // A finished run whose result the tool page can show (not a dropped one).
     bool result_ready() const { return engine_ && engine_->finished(); }
     bool self_supplied() const;   // the K2 is fed by the source under test (a run is refused)
@@ -206,10 +209,13 @@ private:
     void on_caps(pdspec::CapsEv ev, pd::CapsFault why, std::uint8_t pos) override;
     void on_settle(std::uint8_t lists, std::uint16_t ms) override;
     void on_finish(pdspec::Stop why) override;
+    pdspec::Judged* judged() override { return &judged_; }
     pdspec::LoopStall loop_stall() override;
     void loop_stall_reset() override;
 
     pdspec::StartResult start_run(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts);
+    void seg_poll(std::uint32_t now_ms);   // the next segment, once the finished one is saved
+    void seg_release();                    // the line and the cable given back (the run's end, or a segment that cannot go on)
     pdspec::StartResult run_now(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts);      // start() without the chain reset
     pdspec::StartResult wait_start(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts);   // start_waiting() without it
     std::uint8_t pick() const { return chain_pick_ ? chain_pick_ : cable_pick_ ? cable_pick_ : pdspec::kPickEpr; }
@@ -292,6 +298,10 @@ private:
     bool cable_shown_ K2_BSS_ZERO;                   // present_cable armed an identity this START (Ra and spoof on)
     bool forget_ K2_BSS_ZERO;                        // the gap_ is forget_cable's: its attach goes out on a live source too
     std::uint32_t cable_req0_ K2_BSS_INIT(0);        // emk_spoof::requests() when the identity went on: more = the charger read it
+    pdspec::Judged judged_{};                        // what the runs of this START (a list change splits it) have judged (list_epoch.hpp)
+    bool seg_next_ K2_BSS_ZERO;                      // the finished run ended on a list change: the next segment follows its save
+    std::uint16_t seg_fam_ K2_BSS_ZERO;              // the families and options the segment's START asked (the next one asks the same)
+    std::uint8_t seg_opts_ K2_BSS_ZERO;
     bool chained_ K2_BSS_ZERO;                       // the charger test's Then PD Spec started this run (status chained)
     std::uint8_t chain_pick_ K2_BSS_ZERO;            // the chained run's cable (the charger test's identity); 0 = the page's pick
     std::uint16_t chain_card_ K2_BSS_ZERO;           // the chained run's card (the charger test's): the save's target; 0 = keyed on id_

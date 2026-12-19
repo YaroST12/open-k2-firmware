@@ -36,6 +36,7 @@
 #include "k2/pd/prog_track.hpp"
 #include "k2/pd/pd_spec_timing.hpp"
 #include "k2/pdspec/analyze.hpp"
+#include "k2/pdspec/list_epoch.hpp"
 #include "k2/pdspec/plan.hpp"
 #include "k2/pdspec/prog_judge.hpp"
 #include "k2/pdspec/result.hpp"
@@ -280,6 +281,9 @@ public:
     // a window does not close while it is. on_settled: the list a window closed on, and how long it waited for that traffic (ms).
     virtual bool settle_busy() { return false; }
     virtual void on_settled(const pd::SourceCaps& /*list*/, std::uint16_t /*busy_ms*/) {}
+    // What the earlier runs of this group judged (list_epoch.hpp): a list that changes mid-run ends the run as a finished segment and the next
+    // one skips what is judged. null = no group: a list that changed is a stop, as before.
+    virtual Judged* judged() { return nullptr; }
     virtual void on_finish(Stop) {}
     // One measurement of a programmable move (its APDO in m.a & 15), the Accept and Get_PPS_Status included: a caller that keeps
     // per-APDO results (the Deep charger test's range rows) folds it in; the merged aggregates are unchanged by it.
@@ -340,6 +344,15 @@ inline constexpr std::uint32_t kMaxRunMs = 1200000;      // 20 min
 inline constexpr std::uint32_t kCapsSettleMs = 1000, kCapsSettleMaxMs = 5000;
 // A window that waited for the K2's own traffic (Env::settle_busy) counts the quiet time from its end and may run this much longer.
 inline constexpr std::uint32_t kCapsBusyExtraMs = 4000;
+// What moved the list a segment ended on: the K2's last move on the line within kActWindowMs (a Request: the level asked for, a Hard Reset,
+// a detach), else nothing (the source changed it by itself). The new list's id and the pass's counts of changes.
+inline constexpr std::uint32_t kActWindowMs = 5000;
+enum class Act : std::uint8_t { None, Request, HardReset, Detach };
+struct SegInfo {
+    std::uint8_t act = 0, act_pos = 0, events = 0, fresh = 0;
+    std::uint16_t act_mv = 0;
+    std::uint32_t new_id = 0;   // list_id of the list the segment ended on (the next segment's start)
+};
 inline constexpr std::uint32_t kPostFixedUs = 1500000;   // capture window after a fixed step's Request
 inline constexpr std::uint32_t kPostStepUs = 300000;     // ... after a small programmable step's Request
 // ... after a large one (a slam, an AVS step over 1 V): the 275 / 325 ms limit plus the 50 ms tail the level is read from, with room
@@ -393,6 +406,10 @@ public:
     const OvWhere& ov_where() const { return ov_; }
     // The list change that ended a Stop::CapsChanged run (null for any other end): the run's list, the one that differs, where.
     const CapsChange* caps_change() const { return chg_.why != ChgWhy::None ? &chg_ : nullptr; }
+    // The run ended because the source's list changed under it (Stop::Done): the caller starts the next segment on the new list.
+    bool continues() const { return cont_; }
+    const SegInfo& seg() const { return seg_; }
+    std::uint32_t list_id_run() const { return list_id(run_); }   // the list the run stood on
     bool release_unconfirmed() const { return release_unconfirmed_; }
     Family family() const { return fam_; }
     std::uint8_t item() const { return item_; }
@@ -540,6 +557,16 @@ private:
     bool list_ok(std::uint32_t now);               // the live list against the run's: corrupt or changed stops (false = stopped)
     ChgWhy list_diff(const pd::SourceCaps& c, std::uint8_t& pos) const;
     void stop_list(ChgWhy why, const pd::SourceCaps& nw, std::uint8_t fault, std::uint8_t pos, bool epr, std::uint32_t now);
+    void fill_chg(ChgWhy why, const pd::SourceCaps& nw, std::uint8_t fault, std::uint8_t pos, bool epr, std::uint32_t now);
+    void segment_end(ChgWhy why, const pd::SourceCaps& nw, std::uint8_t pos, std::uint32_t now);   // a list change under a group: this run ends Done, the next goes on
+    bool pair_judged(std::uint8_t item) const { return jd_ && jd_->pair_done(pdo(node(item)).raw, pdo(node(item + 1)).raw); }
+    // The word of the level a keep-alive family stands on (the first PPS APDO, or the EPR level), for the group's done-set.
+    std::uint32_t ka_word(bool epr) const {
+        if (epr) return L_.epr_ka ? (L_.epr_ka == L_.epr ? pdo(L_.epr_ka).raw : ka_pdo_.raw) : 0;
+        for (std::uint8_t k = 0; k < L_.n_prog; ++k) if (L_.prog[k].kind == ProgKind::Pps) return pdo(L_.prog[k].pos).raw;
+        return 0;
+    }
+    void note_act(Act k, std::uint8_t pos, std::uint16_t mv, std::uint32_t now) { act_ = {static_cast<std::uint8_t>(k), pos, mv, now ? now : 1}; }
     void caps_wait_begin(std::uint32_t now, bool reset);
     void caps_wait(const Snapshot& s, std::uint32_t now);
     Lat latencies(const Edges& e, const Snapshot& s, Check rdy_c, std::int32_t rdy_lim_us, std::uint8_t a, std::uint8_t b);
@@ -554,7 +581,9 @@ private:
     const Prog& prog() const;
     bool win_epr(const Prog& p) const { return p.kind == ProgKind::Avs && epr_pos(p.pos) != 0; }
     // Whether the window's family is selected (PPS / AVS / EPR AVS walk); win_next() steps w_ to the next selected one.
-    bool win_sel(const Prog& p) const { return (mask_ & (p.kind == ProgKind::Pps ? kFamPps : win_epr(p) ? kFamEprAvs : kFamAvs)) != 0; }
+    bool win_has(const Prog& p) const { return (mask_ & (p.kind == ProgKind::Pps ? kFamPps : win_epr(p) ? kFamEprAvs : kFamAvs)) != 0; }
+    // ... and not swept already by an earlier list of the group (the APDO's own word).
+    bool win_sel(const Prog& p) const { return win_has(p) && !(jd_ && jd_->win_done(pdo(p.pos).raw)); }
     bool win_next() { while (++w_ < L_.n_prog) if (win_sel(L_.prog[w_])) return true; return false; }
     void pass_begin(std::uint32_t now);
     void pass_go(std::uint32_t now);   // to the start of pass wp_ of the window (a setup move when not there), then pass_begin
@@ -649,6 +678,10 @@ private:
     std::uint32_t run_[7] = {};
     std::uint32_t seen_rx_ = 0;
     CapsChange chg_{};
+    Judged* jd_ = nullptr;     // Env::judged() at the start
+    bool cont_ = false;
+    SegInfo seg_{};
+    struct LastAct { std::uint8_t kind = 0, pos = 0; std::uint16_t mv = 0; std::uint32_t at = 0; } act_{};   // the K2's last move on the line
     // The settle window: start, last change of the list (its content), the list's signature and count, the lists heard in it.
     std::uint32_t cw_t0_ = 0, cw_last_ = 0, cw_sig_ = 0, cw_rx_ = 0;
     std::uint8_t cw_lists_ = 0;

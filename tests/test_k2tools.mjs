@@ -448,7 +448,7 @@ test("pdspec: a stop 'source list changed' blob carries the list-change trailer"
   whole[5] = 10;
   const r = P.decodePdSpecBlob(whole);
   assert.equal(r.stop, "source list changed");
-  assert.deepEqual({ ...r.caps_change }, { why: "voltage", fault: null, pos: 3, epr: false, family: "Transitions", item: 2, items: 8, at_ms: 12500, old, "new": nw });
+  assert.deepEqual({ ...r.caps_change }, { why: "voltage", fault: null, pos: 3, epr: false, cont: false, family: "Transitions", item: 2, items: 8, at_ms: 12500, old, "new": nw });
   assert.throws(() => P.decodePdSpecBlob(whole.slice(0, whole.length - 1)), /trailer/);
   assert.equal(P.decodePdSpecBlob(Uint8Array.from([...blob, ...trailer])).caps_change, null);   // the flag, not the length, says so
 });

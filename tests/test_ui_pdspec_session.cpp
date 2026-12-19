@@ -140,7 +140,7 @@ void test_a_changed_list_stops_with_the_record() {
         const std::uint32_t old_raw = g_stub.caps.pdos[3].raw;
         g_stub.caps.pdos[3] = pd::decode_pdo(more_current ? ((400u << 10) | 500) : ((240u << 10) | 300));   // 20 V 5 A / 12 V 3 A
         ++g_stub.caps.rx_count;
-        run(ui, 200);
+        if (more_current) run(ui, 200);
         if (more_current) {
             CHECK_EQ(s.running(), true);
             s.cancel();
@@ -148,25 +148,53 @@ void test_a_changed_list_stops_with_the_record() {
             CHECK_EQ(s.engine()->caps_change() == nullptr, true);
             continue;
         }
-        finish(ui);
+        // The list change is an event: the run ends as a finished segment (Done), its record carries the change, and the next segment
+        // follows its save on the new list.
+        for (int i = 0; i < 4000 && !s.segment_pending(); i++) run(ui, 5);
+        CHECK_EQ(s.segment_pending(), true);
         const sc::Engine *e = s.engine();
         CHECK_EQ(e != nullptr, true);
         if (!e) return;
-        CHECK_EQ(int(e->stop()), int(sc::Stop::CapsChanged));
+        CHECK_EQ(int(e->stop()), int(sc::Stop::Done));
+        CHECK_EQ(e->continues(), true);
         const sc::CapsChange *c = e->caps_change();
         CHECK_EQ(c != nullptr, true);
         if (!c) return;
+        CHECK_EQ(c->cont, true);
         const PdSpecSession::Status st = s.status(g_now);
-        CHECK_EQ(st.blob_len, int(sc::blob_len(e->trans().size(), e->passes().size(), true, true)));
+        const std::size_t pl = e->probe_lists().size();
+        CHECK_EQ(st.blob_len, int(sc::blob_len(e->trans().size(), e->passes().size(), true, true, pl, true)));
         std::vector<std::uint8_t> b(st.blob_len);
         CHECK_EQ(s.result_read(0, b), b.size());
         CHECK_EQ(int(b[23]), 1);
-        const std::size_t t = b.size() - sc::kChangeBytes - sc::kFpBytes - sc::kProvBytes;   // the trailer, the fingerprint, the provenance
+        const std::size_t t = b.size() - sc::kSegBytes - std::max<std::size_t>(pl, sc::kPlEmpty) - sc::kProvBytes - sc::kFpBytes - sc::kChangeBytes;
         CHECK_EQ(int(b[t]), int(sc::ChgWhy::Voltage));
         CHECK_EQ(int(b[t + 2]), 4);   // the position
+        CHECK_EQ(int(b[t + 7]), 1);   // continued
         const auto w = [&](std::size_t o) { return std::uint32_t(b[o] | b[o + 1] << 8 | b[o + 2] << 16 | std::uint32_t(b[o + 3]) << 24); };
         CHECK_EQ(w(t + 12 + 3 * 4), old_raw);
         CHECK_EQ(w(t + 12 + 7 * 4 + 3 * 4), g_stub.caps.pdos[3].raw);
+        const std::size_t g = b.size() - sc::kSegBytes;   // the segment tag
+        CHECK_EQ(int(b[g]), 1);       // flags: the next segment follows
+        CHECK_EQ(int(b[g + 1]), 0);   // the first segment
+        CHECK_EQ(w(g + 9) != 0, true);    // its list id
+        CHECK_EQ(w(g + 13) != 0, true);   // the one it ended on
+        CHECK_EQ(w(g + 9) != w(g + 13), true);
+        const std::uint16_t before = s.run_no();
+        for (int i = 0; i < 400 && s.segment_pending(); i++) run(ui, 200);
+        CHECK_EQ(s.segment_pending(), false);
+        CHECK_EQ(s.running(), true);                   // the next segment is on the new list
+        CHECK_EQ(int(s.run_no()), int(before) + 1);
+        CHECK_COND(s.card_no() != 0);
+        std::vector<std::uint8_t> saved(b.size());   // the finished segment is the card's saved run, whole, with its tag
+        for (std::size_t off = 0; off < saved.size();) {
+            const std::size_t n = report_card::hw::run_read(s.card_no(), off, std::span<std::uint8_t>(saved).subspan(off, std::min<std::size_t>(48, saved.size() - off)));
+            if (n == 0) break;
+            off += n;
+        }
+        CHECK_COND(saved == b);
+        s.cancel();
+        finish(ui);
     }
 }
 

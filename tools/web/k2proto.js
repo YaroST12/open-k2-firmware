@@ -2485,6 +2485,7 @@ var K2Proto = (function () {
                       "no PD contract", "link inline", "run time cap", "source list changed"];
   var PDSPEC_FAMILIES = ["Transitions", "PPS/AVS", "PPS timeout", "EPR timeout", "Hard Reset", "Detach"];
   // The list-change trailer of a "source list changed" stop (result.hpp chg_name, caps_sane.hpp caps_fault_name; the tests compare both)
+  var PDSPEC_ACTS = ["none", "Request", "Hard Reset", "detach"];   // pdspec::Act (the K2's last move before a list change)
   var PDSPEC_CHG = ["none", "corrupt", "voltage", "less current", "PDO added", "PDO removed", "never settled", "list keeps changing"];
   var PDSPEC_FAULTS = ["ok", "empty", "pdo1", "fixed-v", "zero-a", "over-a", "range"];
   var PDSPEC_SKIPS = ["-", "not offered", "one fixed level", "no PPS", "no EPR", "no EPR proof", "capture busy", "level refused",
@@ -3159,7 +3160,7 @@ var K2Proto = (function () {
       if (b.length < o + 68) throw new FrameError("PD Spec Check blob is " + b.length + " bytes, its list-change trailer needs " + (o + 68));
       var words = function (at) { var l = []; for (var k = 0; k < 7; k++) l.push(rd32(b, at + 4 * k)); return l; };
       caps_change = { why: pdSpecName(PDSPEC_CHG, b[o]), fault: b[o + 1] ? pdSpecName(PDSPEC_FAULTS, b[o + 1]) : null, pos: b[o + 2], epr: !!(b[o + 3] & 1),
-                      family: pdSpecName(PDSPEC_FAMILIES, b[o + 4]), item: b[o + 5], items: b[o + 6], at_ms: rd32(b, o + 8),
+                      cont: !!b[o + 7], family: pdSpecName(PDSPEC_FAMILIES, b[o + 4]), item: b[o + 5], items: b[o + 6], at_ms: rd32(b, o + 8),
                       old: words(o + 12), "new": words(o + 40) };
     }
     // The fingerprint tail (pdspec::kFpBytes, 1.4 on): the charger's report_card fingerprint, the blob's last 4 bytes, after the
@@ -3169,8 +3170,17 @@ var K2Proto = (function () {
     var prov = version >= 3 && b.length >= end + 34 ? decodeProv(b.slice(end + 4, end + 34)) : null;
     // The probe lists tail (pdspec::ProbeLists, 1.4.3 on): the toggle map and the up/down spans, after the provenance. Found by the
     // length like the tails before it: bytes there that are not a whole list read as none, as an older reader takes them.
-    var lists = null;
-    if (version >= 3 && b.length > end + 34) try { lists = decodePdSpecLists(b, end + 34)[0]; } catch (e) { if (!(e instanceof FrameError)) throw e; }
+    var lists = null, segment = null;
+    if (version >= 3 && b.length > end + 34) try {
+      var dl = decodePdSpecLists(b, end + 34);
+      lists = dl[0];
+      if (b.length >= dl[1] + 17) {   // the segment tag (pdspec::SegTag, 1.4.4 on): this run is one list's part of a START a list change split
+        var o2 = dl[1];
+        segment = { continues: !!(b[o2] & 1), "pass": b[o2 + 2], index: b[o2 + 1], events: b[o2 + 3], fresh: b[o2 + 4], act: PDSPEC_ACTS[b[o2 + 5]] || b[o2 + 5], act_pos: b[o2 + 6],
+                    act_mv: u16(b, o2 + 7), list_id: rd32(b, o2 + 9), next_id: rd32(b, o2 + 13) };
+        if (!lists.toggles.length && !lists.updown.length && !lists.toggles_more && !lists.updown_more) lists = null;   // the header-only list that carries the tag
+      }
+    } catch (e) { if (!(e instanceof FrameError)) throw e; }
     var score = u16(b, 8), claim = null;
     if (version >= 2) {   // the word checks at today's rule tables (pdSpecRejudge); the score follows their penalties
       var words = function () { return checks.reduce(function (s, c) { return s + (pdSpecWordCheck(c.key) ? c.penalty : 0); }, 0); };
@@ -3186,7 +3196,49 @@ var K2Proto = (function () {
              meta: meta, groups: version >= 3 ? pdSpecGroups(checks) : null, caps_families: version >= 3 ? pdSpecCapsFamilies(checks, meta) : null };
     if (version !== 1 && (b[15] & 4)) res.phone = true;   // the phone preset (pdspec::kOptPhone): only when set, as the lists
     if (lists) res.probe_lists = lists;
+    if (segment) res.segment = segment;
     return res;
+  }
+  // One result from the runs of one START a list change split (decoded blobs, each with its segment tag): every check is its worst cell across the
+  // lists (fail, else pass, else a note, else the last list's skip), counts added, with the lists it was measured and failed on; the score is the
+  // merged cells'. lists = one entry per list: its words (from the change trailers), score, fails, stop and the change that ended it.
+  // tools/pdspec_blob.py merge_segments is the reference.
+  function pdSpecMerge(results) {
+    var rs = results.slice().sort(function (a, b) { return (a.segment ? a.segment.index : 0) - (b.segment ? b.segment.index : 0); });
+    if (rs.length < 2) return rs[0] || null;
+    var words = [], prev = null;
+    rs.forEach(function (r) { var c = r.caps_change; words.push(c && c.old ? c.old : prev); if (c && !c.epr) prev = c["new"]; });
+    var rank = { fail: 3, pass: 2, unverified: 1, skip: 0 }, last = rs[rs.length - 1], base = {};
+    Object.keys(last).forEach(function (k) { base[k] = last[k]; });
+    base.checks = last.checks.map(function (c0, i) {
+      var cands = [];
+      rs.forEach(function (r, k) { if (r.checks[i]) cands.push({ k: k, c: r.checks[i] }); });
+      var better = function (x, y) {   // y beats x
+        var kx = [rank[x.c.verdict] || 0, x.c.penalty || 0, x.c.n || 0, x.k], ky = [rank[y.c.verdict] || 0, y.c.penalty || 0, y.c.n || 0, y.k];
+        for (var j = 0; j < 4; j++) if (kx[j] !== ky[j]) return ky[j] > kx[j];
+        return false;
+      };
+      var best = cands.reduce(function (a, b) { return better(a, b) ? b : a; });
+      var c = Object.assign({}, best.c);
+      c.n = cands.reduce(function (s, x) { return s + (x.c.n || 0); }, 0);
+      c.fails = cands.reduce(function (s, x) { return s + (x.c.fails || 0); }, 0);
+      c.on_lists = cands.filter(function (x) { return x.c.n > 0; }).map(function (x) { return x.k + 1; });
+      c.fail_lists = cands.filter(function (x) { return x.c.verdict === "fail"; }).map(function (x) { return x.k + 1; });
+      return c;
+    });
+    var tally = { pass: 0, fail: 0, skip: 0, unverified: 0 };
+    base.checks.forEach(function (c) { if (c.verdict in tally) tally[c.verdict]++; });
+    base.tally = tally;
+    base.score = Math.min(0xFFFF, base.checks.reduce(function (s, c) { return s + (c.penalty || 0); }, 0));
+    base.elapsed_s = rs.reduce(function (s, r) { return s + r.elapsed_s; }, 0);
+    base.groups = pdSpecGroups(base.checks);
+    base.lists = rs.map(function (r, k) {
+      var c = r.caps_change || {}, s = r.segment || {};
+      return { n: k + 1, words: words[k], score: r.score, fail: r.tally.fail, stop: r.stop, id: s.list_id, why: c.cont ? c.why : null, pos: c.pos,
+               at_s: Math.round((c.at_ms || 0) / 100) / 10, act: s.act || "none" };
+    });
+    base.merged = true;
+    return base;
   }
   // The PD Spec QR record (type PDS, the compact ToolResult of qrshare_records.hpp pdspec(); tools/pdspec_blob.py decode_tool_record is the
   // reference): header ver, end | unconfirmed << 7, why, families u16, cable id, ma/50, mv/1000, revision, notes, cells; per cell code
@@ -4249,7 +4301,7 @@ var K2Proto = (function () {
     formatBbDelta: formatBbDelta, bbJson: bbJson, bbFile: bbFile, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
     HANDBACK_VERDICTS: HANDBACK_VERDICTS, handbackText: handbackText, APPLE_REFUSALS: APPLE_REFUSALS, CARD_NAME_RE: CARD_NAME_RE,
     decodePdSpecStatus: decodePdSpecStatus, decodePdSpecSeen: decodePdSpecSeen, decodePdSpecBlob: decodePdSpecBlob, decodePdSpecLists: decodePdSpecLists, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt, pdSpecRangeText: pdSpecRangeText,
-    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_BY_KEY: PDSPEC_BY_KEY, PDSPEC_KEY_FAMILIES: PDSPEC_KEY_FAMILIES, PDSPEC_KEY_FAMILY_NAMES: PDSPEC_KEY_FAMILY_NAMES, PDSPEC_LIMITS: PDSPEC_LIMITS, PDSPEC_MATRIX_CELLS: PDSPEC_MATRIX_CELLS, pdSpecMatrixCell: pdSpecMatrixCell, pdSpecMatrixTakes: pdSpecMatrixTakes, pdSpecRef: pdSpecRef, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecCapsNamedBit: pdSpecCapsNamedBit, pdSpecCellLo: pdSpecCellLo, pdSpecCableText: pdSpecCableText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, pdSpecWordFailBits: pdSpecWordFailBits, pdSpecHeard: pdSpecHeard, pdSpecRejudge: pdSpecRejudge, pdSpecClaim: pdSpecClaim, pdSpecClaimOf: pdSpecClaimOf, pdSpecEprSeen: pdSpecEprSeen, pdSpecClaimSum: pdSpecClaimSum, pdSpecRejudgeRun: pdSpecRejudgeRun, pdSpecCapsRules: pdSpecCapsRules, PDSPEC_ORDER_REVS: PDSPEC_ORDER_REVS, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES, PDSPEC_MARGINAL: PDSPEC_MARGINAL, pdSpecMarginal: pdSpecMarginal,
+    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_BY_KEY: PDSPEC_BY_KEY, PDSPEC_KEY_FAMILIES: PDSPEC_KEY_FAMILIES, PDSPEC_KEY_FAMILY_NAMES: PDSPEC_KEY_FAMILY_NAMES, PDSPEC_LIMITS: PDSPEC_LIMITS, PDSPEC_MATRIX_CELLS: PDSPEC_MATRIX_CELLS, pdSpecMatrixCell: pdSpecMatrixCell, pdSpecMatrixTakes: pdSpecMatrixTakes, pdSpecRef: pdSpecRef, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecCapsNamedBit: pdSpecCapsNamedBit, pdSpecCellLo: pdSpecCellLo, pdSpecCableText: pdSpecCableText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, pdSpecWordFailBits: pdSpecWordFailBits, pdSpecHeard: pdSpecHeard, pdSpecRejudge: pdSpecRejudge, pdSpecClaim: pdSpecClaim, pdSpecClaimOf: pdSpecClaimOf, pdSpecEprSeen: pdSpecEprSeen, pdSpecClaimSum: pdSpecClaimSum, pdSpecRejudgeRun: pdSpecRejudgeRun, pdSpecCapsRules: pdSpecCapsRules, PDSPEC_ORDER_REVS: PDSPEC_ORDER_REVS, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, pdSpecMerge: pdSpecMerge, PDSPEC_ACTS: PDSPEC_ACTS, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES, PDSPEC_MARGINAL: PDSPEC_MARGINAL, pdSpecMarginal: pdSpecMarginal,
     decodeChargerSpecSection: decodeChargerSpecSection, decodeChargerSpecRanges: decodeChargerSpecRanges, CT_SPEC_APDO: CT_SPEC_APDO,
     CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, CT_SPEC_DETAIL_HEAD: CT_SPEC_DETAIL_HEAD, specLines: specLines,
     relayTransport: relayTransport

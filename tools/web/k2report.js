@@ -313,6 +313,20 @@ var K2Report = (function () {
     return out + (curve ? '<div class="r-gfx">' + curve + "</div>" : hint("No curve. The web was not attached to this step"));
   }
   function elapsed(s) { return Math.floor(s / 60) + " min " + (s % 60) + " s"; }
+  // A merged view (k2proto pdSpecMerge): one row per source list the START judged, and the change that ended it.
+  function listsHtml(d, n) {
+    var text = function (w) {
+      if (!w) return dim("not recorded");
+      var out = [];
+      for (var i = 0; i < w.length; i++) { var x = w[i] >>> 0; if (x) { var p = pdoDecode(x, i); out.push(p.v + " " + p.a); } }
+      return esc(out.join(", ") || "empty");
+    };
+    var rows = d.lists.map(function (l) {
+      var ch = l.why ? esc(l.why + (l.pos ? " at PDO " + l.pos : "") + " after " + l.at_s + " s, " + (l.act !== "none" ? "after the K2's " + l.act : "by itself")) : dim("end");
+      return n ? [esc(l.n), text(l.words), esc(l.fail + " fail")] : [esc(l.n), text(l.words), esc(l.score), esc(l.fail), esc(l.stop), ch];
+    });
+    return sec("Source lists", d.lists.length + " judged, checks merged", tbl(n ? "r-ccn" : "r-ccw", n ? ["list", "offers", "result"] : ["list", "offers", "score", "fails", "run", "change"], rows));
+  }
   function capsChange(cc, n) {
     var rows = [];
     for (var i = 0; i < 7; i++) {
@@ -373,13 +387,14 @@ var K2Report = (function () {
     o = o || {};
     withWords(d);
     var n = !!o.narrow, qr = o.tier === "qr", t = d.tally || {}, m = d.meta || {};
-    var stopped = d.caps_change || (d.end && d.end !== "done") || (d.stop && d.stop !== "done" && d.stop !== "running" && d.state === "stopped");
+    var stopped = (d.caps_change && !d.caps_change.cont) || (d.end && d.end !== "done") || (d.stop && d.stop !== "done" && d.stop !== "running" && d.state === "stopped");
     var groups = groupsOf(d), focus = o.focus;
     if (!focus) groups.forEach(function (gr) { gr.cs.forEach(function (c) { if (!focus && c.verdict === "fail") focus = c.key; }); });
     var out = qr ? idb("PD Spec run", "from a K2 QR, record v" + d.version + ", " + (d.checks || []).length + " cells") : "";
     var facts = kv((o.inList ? [] : [["Charger", o.charger ? esc(o.charger) : dim(qr ? "not in the QR" : "not known")]]).concat([["Revision", m.revision_text ? esc("PD " + m.revision_text) : dim("n/a")],
       ["Cable", m.cable_text ? esc(m.cable_text) : dim("n/a")], ["Families", m.families_text ? esc(m.families_text) : dim("n/a")]]).concat(o.provenance ? provenanceRows(d, o.provenanceFallback) : []));   // in a charger's list the heading names it
-    var band = d.caps_change ? alertb("caution", "STOPPED", ["Source list changed at " + (d.caps_change.at_ms / 1000).toFixed(1) + " s"])
+    var band = d.caps_change && d.caps_change.cont ? alertb("caution", "LIST CHANGED", ["The source's list changed at " + (d.caps_change.at_ms / 1000).toFixed(1) + " s" + (d.segment && d.segment.act !== "none" ? ", after the K2's " + d.segment.act + (d.segment.act_pos ? " of PDO " + d.segment.act_pos : "") : ", by itself") + "; the run went on in the next record"])
+      : d.caps_change ? alertb("caution", "STOPPED", [d.caps_change.why === "list keeps changing" ? "The source's list keeps changing (at " + (d.caps_change.at_ms / 1000).toFixed(1) + " s)" : "Source list changed at " + (d.caps_change.at_ms / 1000).toFixed(1) + " s"])
       : stopped && d.end ? alertb("caution", "STOPPED", [d.end + (d.why ? ": " + d.why : "")])
       : t.fail ? vband("fail", "FAIL", t.fail + (t.fail === 1 ? " check failed" : " checks failed") + (t.unverified ? ", " + t.unverified + " note" : ""))
       : vband("pass", "PASS", (t.unverified ? t.unverified + " note, " : "") + "no check failed");
@@ -389,7 +404,8 @@ var K2Report = (function () {
     if (!qr) left += kv([["Run", esc((d.stop || "done") + (d.elapsed_s !== undefined ? ", " + elapsed(d.elapsed_s) : ""))], ["Score", esc(d.score + " (0 is ideal)")]].concat(
       o.when ? [["Saved", esc(o.when)]] : []));
     out += g2(n, left, facts);
-    if (d.caps_change) out += capsChange(d.caps_change, n);
+    if (d.lists) out += listsHtml(d, n);
+    else if (d.caps_change) out += capsChange(d.caps_change, n);
     if (d.matrix) out += matrixHtml(d, n, focus, o.focusCol).html;
     if (d.probe_lists) out += probeListsHtml(d.probe_lists);
     groups.forEach(function (gr) {

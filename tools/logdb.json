@@ -1080,6 +1080,8 @@
   "1083": "[PWR] VBUS pulses over: the run's Rd\n",
   "1084": "[RESCAN] busy: a re-read or a link reset is in flight\n",
   "1085": "[RESCAN] busy: the charger read is still running\n",
-  "1086": "[PDSPEC] settled list: %u PDOs, sig=%08x, waited %u ms for the K2's own reads\n"
+  "1086": "[PDSPEC] settled list: %u PDOs, sig=%08x, waited %u ms for the K2's own reads\n",
+  "1087": "[PDSPEC] list changed (%s, act=%u): this run is saved, the next goes on the new list\n",
+  "1088": "[PDSPEC] next segment refused: %s\n"
  }
 }

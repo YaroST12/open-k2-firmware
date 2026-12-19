@@ -855,6 +855,57 @@ class Reboot(unittest.TestCase):
         self.assertIn("PPS/AVS 360 s", pd_spec.family_text(pd_spec.family_times(seen, 445)))
 
 
+class Segments(unittest.TestCase):
+    """The blobs a list change splits a START into: two real runs of the firmware's session (tests/test_ui_pdspec_session.cpp, a 20 V level
+    moved to 12 V mid-run): the first ended on the change, the second ran on the new list."""
+    @staticmethod
+    def blob(n):
+        return bytes.fromhex((ROOT / "tests" / "fixtures" / f"pdspec_seg{n}.hex").read_text())
+
+    def test_segment_tag_and_change_trailer(self):
+        a, b = pb.decode_blob(self.blob(0)), pb.decode_blob(self.blob(1))
+        self.assertEqual(a["stop"], "done")
+        self.assertTrue(a["segment"]["continues"])
+        self.assertEqual(a["segment"]["index"], 0)
+        self.assertEqual(a["segment"]["act"], "Request")
+        self.assertTrue(a["caps_change"]["cont"])
+        self.assertEqual(a["caps_change"]["why"], "voltage")
+        self.assertFalse(b["segment"]["continues"])
+        self.assertEqual(b["segment"]["index"], 1)
+        self.assertEqual(a["segment"]["next_id"], b["segment"]["list_id"])   # the second run stands on the list the first ended on
+        self.assertIsNone(a.get("probe_lists"))   # the header-only list that carries the tag is no list
+
+    def test_the_merged_view_keeps_the_worst_cell(self):
+        a, b = pb.decode_blob(self.blob(0)), pb.decode_blob(self.blob(1))
+        m = pb.merge_segments([b, a])   # any order
+        self.assertEqual(len(m["lists"]), 2)
+        self.assertEqual(m["lists"][0]["why"], "voltage")
+        self.assertEqual(m["tally"]["fail"], max(a["tally"]["fail"], b["tally"]["fail"]))
+        for c, ca, cb in zip(m["checks"], a["checks"], b["checks"]):
+            self.assertEqual(c["n"], ca["n"] + cb["n"])
+            if ca["verdict"] == "fail" or cb["verdict"] == "fail":
+                self.assertEqual(c["verdict"], "fail")
+        self.assertTrue(any(c["fail_lists"] for c in m["checks"]) == (m["tally"]["fail"] > 0))
+        text = pb.render_text(m)
+        self.assertIn("2 source lists judged", text)
+        self.assertIn("list 1:", text)
+        self.assertIn("the run goes on in the next record", pb.render_text(a))
+        self.assertIs(pb.merge_segments([a]), a)
+
+
+    def test_report_merges_several_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            files = []
+            for n in (0, 1):
+                p = Path(d) / f"r{n}.json"
+                p.write_text(json.dumps(pd_spec.saved_result(self.blob(n), "x")))
+                files.append(str(p))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(pd_spec.main(["report"] + files), 0)
+            self.assertIn("2 source lists judged", out.getvalue())
+
+
 class Cli(unittest.TestCase):
     def test_run_needs_confirm_and_touches_no_device(self):
         r = subprocess.run([sys.executable, str(ROOT / "tools/pd_spec.py"), "run", "--charger", "x"], capture_output=True, text=True)

@@ -637,6 +637,8 @@ struct Sim final : Env {
     bool busy = false;
     int busy_ms = -1;
     bool settle_busy() override { return busy; }
+    Judged* jd = nullptr;   // Env::judged: the group's done-set (null = no group: a list change stops)
+    Judged* judged() override { return jd; }
     void on_settled(const pd::SourceCaps&, std::uint16_t ms) override { busy_ms = ms; }
     void on_caps(CapsEv e, pd::CapsFault f, std::uint8_t) override { cev.push_back({e, f}); }
     int cev_count(CapsEv e) const { int n = 0; for (const auto& x : cev) n += x.first == e; return n; }
@@ -3965,7 +3967,152 @@ void caps_ask_for_a_cable_gated_list() {
     }
 }
 
+
+// ---- list changes under a group: the run ends as a segment, the next one goes on ----
+pd::Pdo ppsr(std::uint16_t lo, std::uint16_t hi) {   // a PPS APDO with its own word (pps() gives every one the same)
+    pd::Pdo d = pps(lo, hi);
+    d.raw = 0xC0000000u | std::uint32_t(hi / 100) << 17 | std::uint32_t(lo / 100) << 8 | 60u;
+    return d;
+}
+// The Anker shape: the first list has an AVS at 5, the one after the chain two PPS at 5 and 6 (the fixed levels are the same).
+const std::initializer_list<pd::Pdo> kLA = {fixed(5000), fixed(9000), fixed(15000), fixed(20000), avs(9000, 20000)};
+const std::initializer_list<pd::Pdo> kLB = {fixed(5000), fixed(9000), fixed(15000), fixed(20000), ppsr(5000, 16000), ppsr(4500, 20000)};
+const std::initializer_list<pd::Pdo> kLC = {fixed(5000), fixed(9000), fixed(15000), fixed(20000), ppsr(3300, 21000)};
+const std::initializer_list<pd::Pdo> kLD = {fixed(5000), fixed(9000), fixed(15000), fixed(20000), ppsr(3300, 11000)};
+
+// One segment on the Sim's live list: swap to `next` once the segment has sent `after` Requests (0 = never); returns its engine's end.
+struct Seg {
+    Stop stop = Stop::None;
+    bool cont = false;
+    ChgWhy why = ChgWhy::None;
+    Act act = Act::None;
+    std::uint8_t act_pos = 0;
+    std::size_t trans = 0;
+    std::vector<std::uint8_t> pass_pos;
+    std::uint32_t t_end = 0;
+};
+Seg run_seg(Sim& m, std::initializer_list<pd::Pdo> next, int after) {
+    m.finished = false;
+    Engine e(m);
+    Seg s;
+    if (e.start(m.t, kFamAll) != StartResult::Ok) return s;
+    const int base = m.requests;
+    bool swapped = false;
+    drive(m, e, m.t + 3600000, [&](std::uint32_t) {
+        if (after && !swapped && m.requests >= base + after) { m.list(next); ++m.s.caps_rx; swapped = true; }
+    });
+    check_safe_end(m, e);
+    s.stop = e.stop();
+    s.cont = e.continues();
+    if (const CapsChange* c = e.caps_change()) s.why = c->why;
+    s.act = static_cast<Act>(e.seg().act);
+    s.act_pos = e.seg().act_pos;
+    s.trans = e.trans().size();
+    for (const PassRec& p : e.passes()) s.pass_pos.push_back(p.pos);
+    s.t_end = m.t;
+    return s;
+}
+
+void list_epochs() {
+    {   // The Anker sequence: the list changes after the transitions; the run ends Done as a segment, the next one leaves the judged pairs out.
+        Sim m;
+        m.list(kLA);
+        Judged jd;
+        m.jd = &jd;
+        Seg a = run_seg(m, kLB, 13 + 6);   // the 12 pairs (and their setup steps), then into the AVS window
+        CHECK_COND(a.stop == Stop::Done);
+        CHECK_COND(a.cont);
+        CHECK_COND(a.why == ChgWhy::Voltage);
+        CHECK_EQ(int(a.trans), 12);
+        CHECK_EQ(int(jd.events), 1);
+        CHECK_EQ(int(jd.fresh), 1);
+        m.list(kLB);
+        const int before = m.requests;
+        Seg b = run_seg(m, kLB, 0);
+        const int used = m.requests - before;
+        Sim full;   // the same list from a plain START, no group: the segment must have asked for less
+        full.list(kLB);
+        const int b0 = full.requests;
+        run_seg(full, kLB, 0);
+        CHECK_COND(used < full.requests - b0);
+        CHECK_COND(b.stop == Stop::Done);
+        CHECK_COND(!b.cont);
+        CHECK_EQ(int(b.trans), 0);   // every fixed pair was judged in the first list
+        CHECK_COND(!b.pass_pos.empty());
+        for (const std::uint8_t p : b.pass_pos) CHECK_COND(p == 5 || p == 6);
+    }
+    {   // A change right after a Request of the K2's (the splitter re-splitting for the level asked): the segment says what it did before.
+        Sim m;
+        m.list(kLA);
+        Judged jd;
+        m.jd = &jd;
+        Seg a = run_seg(m, kLB, 3);
+        CHECK_COND(a.cont);
+        CHECK_COND(a.act == Act::Request);
+        CHECK_COND(a.act_pos >= 1);
+    }
+    {   // A to B to A: the return to A is no new list (one counted), and A's own windows run in the third segment.
+        Sim m;
+        m.list(kLA);
+        Judged jd;
+        m.jd = &jd;
+        Seg a = run_seg(m, kLB, 4);
+        CHECK_COND(a.cont);
+        m.list(kLB);
+        Seg b = run_seg(m, kLA, 4);
+        CHECK_COND(b.cont);
+        m.list(kLA);
+        Seg c = run_seg(m, kLA, 0);
+        CHECK_COND(c.stop == Stop::Done);
+        CHECK_COND(!c.cont);
+        CHECK_EQ(int(jd.events), 2);
+        CHECK_EQ(int(jd.fresh), 1);
+        CHECK_EQ(int(c.trans), 12);   // A's own card holds A's run: the return to A judges it whole, not what B left over
+    }
+    {   // The cap: a third list never seen before ends the run, "list keeps changing".
+        Sim m;
+        m.list(kLA);
+        Judged jd;
+        m.jd = &jd;
+        CHECK_COND(run_seg(m, kLB, 3).cont);
+        m.list(kLB);
+        CHECK_COND(run_seg(m, kLC, 3).cont);
+        m.list(kLC);
+        const Seg d = run_seg(m, kLD, 3);
+        CHECK_COND(d.stop == Stop::CapsChanged);
+        CHECK_COND(!d.cont);
+        CHECK_COND(d.why == ChgWhy::Churn);
+    }
+    {   // A charger that flaps between two lists it has shown: free as new lists, stopped at the hard cap of changes.
+        Sim m;
+        m.list(kLA);
+        Judged jd;
+        m.jd = &jd;
+        int segs = 0;
+        Stop last = Stop::None;
+        ChgWhy why = ChgWhy::None;
+        const std::initializer_list<pd::Pdo>* cur[2] = {&kLA, &kLB};
+        while (segs < 12) {
+            const Seg s = run_seg(m, *cur[(segs + 1) & 1], 3);
+            ++segs;
+            if (!s.cont) { last = s.stop; why = s.why; break; }
+            m.list(*cur[(segs) & 1]);
+        }
+        CHECK_COND(last == Stop::CapsChanged);
+        CHECK_COND(why == ChgWhy::Churn);
+        CHECK_EQ(segs, int(Judged::kMaxEvents) + 1);
+    }
+    {   // No group: a change is a stop, as before (the firmware's tools with no Judged).
+        Sim m;
+        m.list(kLA);
+        const Seg a = run_seg(m, kLB, 6);
+        CHECK_COND(a.stop == Stop::CapsChanged);
+        CHECK_COND(!a.cont);
+    }
+}
+
 int main() {
+    list_epochs();
     shape_clean_source();
     shape_gain_off();
     shape_coarse_dac();

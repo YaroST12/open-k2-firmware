@@ -66,10 +66,13 @@ def poll_state(st, up_prev, up_now):
 
 def cmd_report(a):
     try:
-        s = load_saved(a.file)
+        saved = [load_saved(f) for f in a.file]
     except (OSError, ValueError, json.JSONDecodeError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
+    s = saved[0]
+    if len(saved) > 1:   # the runs of one START a list change split (each saved result carries its segment tag): one merged view
+        s = dict(s, result=pb.merge_segments([x["result"] for x in saved]), family_s=None)
     print(json.dumps(s["result"], indent=1) if a.json else pb.render_text(s["result"]) + (
         "\n" + family_text(s["family_s"]) if s.get("family_s") else ""))
     return 0
@@ -259,7 +262,7 @@ def build_parser():
     sub.add_parser("status", help="state of the run on the K2").set_defaults(fn=cmd_status)
     sub.add_parser("stop", help="stop the run; the charger goes back to 5 V (never refused)").set_defaults(fn=cmd_stop)
     rp = sub.add_parser("report", help="print the report of a saved result")
-    rp.add_argument("file")
+    rp.add_argument("file", nargs="+", help="a saved result; several of one START (a list change split it) print one merged view")
     rp.add_argument("--json", action="store_true", help="the decoded result as JSON")
     rp.set_defaults(fn=cmd_report)
     return p

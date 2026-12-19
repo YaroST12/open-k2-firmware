@@ -21,6 +21,8 @@ AGG = 20
 TIMERS = 32
 TRANS = 20
 PPS = 14                # PSC1 PPS point record
+SEG_BYTES = 17          # pdspec::kSegBytes: the segment tag after the probe lists (a run a list change split; length-gated)
+SEG_ACTS = ["none", "Request", "Hard Reset", "detach"]   # pdspec::Act
 PROV_BYTES = 30         # pdspec::kProvBytes: the provenance record after the fingerprint (1.4.2 on; length-gated)
 FP_BYTES = 4            # pdspec::kFpBytes: the fingerprint tail after everything else (1.4 on; length-gated)
 CHANGE = 68             # pdspec::kChangeBytes: the list-change trailer of a "source list changed" stop (PSC3 header byte 23 = 1)
@@ -839,10 +841,10 @@ def decode_blob(b):
     if version >= 3 and b[23] == 1:   # the list-change trailer (pdspec::CapsChange, kChangeBytes): only a stop "source list changed"
         if len(b) < total + CHANGE:
             raise ValueError(f"PD Spec Check blob is {len(b)} bytes, its list-change trailer needs {total + CHANGE}")
-        why, fault, pos, fl, fam, item, items, _pad, at_ms = struct.unpack_from("<8BI", b, total)
+        why, fault, pos, fl, fam, item, items, cont, at_ms = struct.unpack_from("<8BI", b, total)
         old, new = struct.unpack_from("<7I", b, total + 12), struct.unpack_from("<7I", b, total + 40)
         caps_change = {"why": _name(t["chg_whys"], why), "fault": _name(t["caps_faults"], fault) if fault else None, "pos": pos,
-                       "epr": bool(fl & 1), "family": _name(t["families"], fam), "item": item, "items": items, "at_ms": at_ms,
+                       "epr": bool(fl & 1), "cont": bool(cont), "family": _name(t["families"], fam), "item": item, "items": items, "at_ms": at_ms,
                        "old": list(old), "new": list(new)}
     # The fingerprint tail (pdspec::kFpBytes, 1.4 on): the charger's report_card fingerprint, the blob's last 4 bytes; older blobs end
     # without it (None), 0 = no fingerprint was taken.
@@ -855,12 +857,16 @@ def decode_blob(b):
         prov = report_card.decode_prov(b[end + FP_BYTES:end + FP_BYTES + PROV_BYTES])
     # The probe lists tail (pdspec::ProbeLists, 1.4.3 on): the toggle map and the up/down spans, after the provenance; none before.
     # Found by the length like the tails before it: bytes there that are not a whole list read as none, as an older reader takes them.
-    lists = None
+    lists, seg = None, None
     if version >= 3 and len(b) > end + FP_BYTES + PROV_BYTES:
         try:
-            lists, _ = decode_probe_lists(b, end + FP_BYTES + PROV_BYTES)
+            lists, lend = decode_probe_lists(b, end + FP_BYTES + PROV_BYTES)
+            if len(b) >= lend + SEG_BYTES:   # the segment tag (pdspec::SegTag): this run is one list's part of a START (a list change split it)
+                seg = decode_seg_tag(b, lend, t)
+                if not (lists["toggles"] or lists["updown"] or lists["toggles_more"] or lists["updown_more"]):
+                    lists = None   # the header-only list that carries the tag
         except (ValueError, IndexError):
-            lists = None
+            lists, seg = None, None
     if version >= 2:   # the word checks at today's rule tables (rejudge); the score follows their penalties
         words = lambda: sum(c["penalty"] for c in checks if c["key"] == "pdo_order" or c["key"] in t["caps_keys"])
         was = words()
@@ -878,6 +884,8 @@ def decode_blob(b):
         r["phone"] = True
     if lists is not None:
         r["probe_lists"] = lists
+    if seg is not None:
+        r["segment"] = seg
     return r
 
 
@@ -962,6 +970,14 @@ def _raw_cells_v13(b, ver, n, tt):
 
 
 TOGGLE_PHASES = ["not revisited", "toggling", "stuck high", "stuck low", "quiet"]   # pdspec::TogglePhase
+
+
+def decode_seg_tag(b, o, t=None):
+    """The segment tag (result.hpp SegTag, kSegBytes) at b[o]: this run's place in a START a list change split. continues = it ended on the
+    change and the next run goes on; list / next = the list ids (list_epoch.hpp) it ran on and ended on."""
+    fl, seg, pas, ev, fresh, act, act_pos, act_mv, lid, nid = struct.unpack_from("<7BHII", b, o)
+    return {"continues": bool(fl & 1), "pass": pas, "index": seg, "events": ev, "fresh": fresh,
+            "act": SEG_ACTS[act] if act < len(SEG_ACTS) else act, "act_pos": act_pos, "act_mv": act_mv, "list_id": lid, "next_id": nid}
 
 
 def decode_probe_lists(b, o=0):
@@ -1383,15 +1399,86 @@ def _list_text(words, epr):
     return "; ".join(out) or "empty"
 
 
-def caps_change_lines(c):
-    """The 'source list changed' stop: why, when, where in the run, the run's list and the list that replaced it."""
+def caps_change_lines(c, seg=None):
+    """The 'source list changed' stop: why, when, where in the run, the run's list and the list that replaced it. A change the run went on
+    from (cont) says so, and what the K2 did right before it."""
     if not c:
         return []
     where = f"{c['family']} {c['item'] + 1}/{c['items']}" if c["items"] else c["family"]
     why = c["why"] + (f" ({c['fault']})" if c["fault"] else "") + (f" at PDO {c['pos']}" if c["pos"] else "")
-    return [f"source list changed: {why}; {c['at_ms']} ms into the run, {where}",
+    if c.get("cont"):
+        act = (seg or {}).get("act", "none")
+        by = f"after the K2's {act}" + (f" of PDO {seg['act_pos']}" if seg and seg.get("act_pos") else "") if act != "none" else "by itself"
+        head = f"source list changed {by}: {why}; {c['at_ms']} ms into the run, {where}; the run goes on in the next record"
+    else:
+        head = f"source list changed: {why}; {c['at_ms']} ms into the run, {where}"
+    return [head,
             f"  run list: {_list_text(c['old'], False)}",
             f"  new list{' (EPR)' if c['epr'] else ''}: {_list_text(c['new'], c['epr'])}"]
+
+
+def segment_lines(r):
+    """The place of a run in a START a list change split (segment tag), or the merged view's lists."""
+    if r.get("lists"):   # a merged view: one line per list
+        out = [f"{len(r['lists'])} source lists judged (the checks below are merged: worst cell, counts added):"]
+        for l in r["lists"]:
+            ch = f"; {l['why']} at PDO {l['pos']} after {l['at_s']} s" + (f", after the K2's {l['act']}" if l["act"] != "none" else ", by itself") if l.get("why") else ""
+            out.append(f"  list {l['n']}: {l['text']}; score {l['score']}, fail {l['fail']}, run {l['stop']}{ch}")
+        return out
+    s = r.get("segment")
+    if not s:
+        return []
+    return [f"list {s['index'] + 1} of a START a list change split" + ("; the next list goes on in the next record" if s["continues"] else "; the last list")]
+
+
+def _seg_list_words(results):
+    """Each result's list words: its own change trailer's old list, else the list the one before ended on."""
+    words, prev_new = [], None
+    for r in results:
+        c = r.get("caps_change")
+        words.append(c["old"] if c and c.get("old") else prev_new)
+        prev_new = c["new"] if c and not c.get("epr") else prev_new
+    return words
+
+
+def merge_segments(results):
+    """One result from the runs of one START a list change split (decoded blobs, any order; each carries its segment tag): every check is
+    its worst cell across the lists (fail, else pass, else a note, else the last list's skip), counts added, with the lists it was measured
+    on and failed on; the score is the merged cells'. lists = one entry per list: its words as text, score, fails, stop, and the change that
+    ended it. The last list's result carries the rest (revision, cable, timers). A plain result merges to itself."""
+    rs = sorted(results, key=lambda r: (r.get("segment") or {}).get("index", 0))
+    if len(rs) < 2:
+        return rs[0] if rs else None
+    words = _seg_list_words(rs)
+    base = dict(rs[-1])
+    rank = {"fail": 3, "pass": 2, "unverified": 1, "skip": 0}
+    checks = []
+    for i, c0 in enumerate(rs[-1]["checks"]):
+        cands = [(k, r["checks"][i]) for k, r in enumerate(rs) if i < len(r["checks"])]
+        best = max(cands, key=lambda kc: (rank.get(kc[1]["verdict"], 0), kc[1].get("penalty", 0), kc[1].get("n", 0), kc[0]))[1]
+        c = dict(best)
+        c["n"] = sum(x.get("n", 0) for _, x in cands)
+        c["fails"] = sum(x.get("fails", 0) for _, x in cands)
+        c["on_lists"] = [k + 1 for k, x in cands if x.get("n", 0) > 0]
+        c["fail_lists"] = [k + 1 for k, x in cands if x["verdict"] == "fail"]
+        checks.append(c)
+    base["checks"] = checks
+    base["tally"] = {v: sum(1 for c in checks if c["verdict"] == v) for v in ("pass", "fail", "skip", "unverified")}
+    base["score"] = min(0xFFFF, sum(c.get("penalty", 0) for c in checks))
+    base["elapsed_s"] = sum(r["elapsed_s"] for r in rs)
+    base["caps_change"] = rs[-1].get("caps_change")
+    base["groups"] = group_summary(checks)
+    lists = []
+    for k, r in enumerate(rs):
+        c = r.get("caps_change") or {}
+        seg = r.get("segment") or {}
+        lists.append({"n": k + 1, "text": _list_text(words[k], False) if words[k] else "list not recorded", "score": r["score"],
+                      "fail": r["tally"]["fail"], "stop": r["stop"], "id": seg.get("list_id"),
+                      "why": c.get("why") if c.get("cont") else None, "pos": c.get("pos"), "at_s": round(c.get("at_ms", 0) / 1000, 1),
+                      "act": seg.get("act", "none")})
+    base["lists"] = lists
+    base["merged"] = True
+    return base
 
 
 def render_text(r):
@@ -1410,7 +1497,8 @@ def render_text(r):
         lines.append(f"  {g['group']:<12} pass {g['pass']:<2} fail {g['fail']:<2} skip {g['skip']:<2} note {g['notes']:<2} penalty {g['penalty']:<4}"
                      + (f" worst {w['label']}: {w['text']}" if w else ""))
     lines += caps_family_lines(r.get("caps_families"))
-    lines += caps_change_lines(r.get("caps_change"))
+    lines += caps_change_lines(r.get("caps_change"), r.get("segment"))
+    lines += segment_lines(r)
     if r.get("caps_note"):
         lines.append(f"caps note (advisory, no verdict): {r['caps_note']}")
     if r["release_unconfirmed"]:

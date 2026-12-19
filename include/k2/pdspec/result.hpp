@@ -903,6 +903,7 @@ struct Cable {
     constexpr bool unread() const { return (id == kCableOff || id == kCableRefused) && max_ma == 0; }
 };
 
+struct SegTag;
 struct BlobHead {
     std::uint8_t state = 0, stop = 0, n_trans = 0, n_pass = 0;
     std::uint16_t score = 0, elapsed_s = 0;
@@ -916,6 +917,7 @@ struct BlobHead {
     std::uint32_t fp = 0;               // the charger's fingerprint (report_card::fingerprint, as the cards key it; 0 = none): the tail
     const std::uint8_t* prov = nullptr; // the run's provenance record (k2/chargertest/provenance.hpp, kProvBytes) after the fp; null = none
     const ProbeLists* lists = nullptr;  // the probe lists after the provenance (with it only); null or empty = none
+    const SegTag* seg = nullptr;        // the segment tag after the lists (with the provenance only); null = none
 };
 
 // A run the source's list stopped (Stop::CapsChanged): why, the run's list, the one that differs, and where. why Corrupt = the new list
@@ -944,6 +946,7 @@ struct CapsChange {
     std::uint8_t fault = 0;           // pd::CapsFault of a Corrupt list
     std::uint8_t pos = 0;             // 1-based position of the first bad / differing PDO (0 = none)
     bool epr = false;                 // the new list is the EPR one (new_raw = its positions 8-11)
+    bool cont = false;                // the change did not stop the run: it ended as a finished segment and the next run goes on (byte 7)
     std::uint8_t family = 0, item = 0, items = 0;   // where the run was (Family, 0-based item, items)
     std::uint32_t at_ms = 0;          // ms into the run
     std::uint32_t old_raw[7] = {}, new_raw[7] = {};
@@ -958,9 +961,21 @@ inline constexpr std::size_t kProvBytes = 30;
 // The probe lists tail (ProbeLists, toggle.hpp; its len byte first): after the provenance, only with it. Readers find it by the length;
 // older readers stop at the provenance.
 
-constexpr std::size_t blob_len(std::size_t n_trans, std::size_t n_pass, bool chg = false, bool prov = false, std::size_t lists = 0) {
+// The segment tag (a run that is one list's part of a START, see engine.hpp SegInfo): after the probe lists, which are then always present
+// (a header-only list, kPlEmpty bytes, when the run has none) so a reader that knows the lists finds the tag at their end and an older one
+// stops at them. Written only when the run belongs to a group (a list change split it): every other blob is as it was.
+inline constexpr std::size_t kSegBytes = 17, kPlEmpty = 4;
+struct SegTag {
+    std::uint8_t flags = 0;        // bit0: the run ended on a list change (the next segment follows), bit1: a pass of its own (a cable presentation) follows
+    std::uint8_t seg = 0, pass = 0;   // the segment's number in the START (0 first), the cable presentation's number
+    std::uint8_t events = 0, fresh = 0;   // list changes of the pass so far, the lists among them never seen before
+    std::uint8_t act = 0, act_pos = 0;    // what the K2 did last before the change (Act), the level it asked for
+    std::uint16_t act_mv = 0;
+    std::uint32_t list_id = 0, next_id = 0;   // the list this segment ran on (list_epoch.hpp list_id) and the one it ended on (0 = none)
+};
+constexpr std::size_t blob_len(std::size_t n_trans, std::size_t n_pass, bool chg = false, bool prov = false, std::size_t lists = 0, bool seg = false) {
     return kBlobHeader + kChecks * kAggBytes + kTimerBytes + n_trans * kTransBytes + n_pass * kPassBytes + (chg ? kChangeBytes : 0) + kFpBytes +
-           (prov ? kProvBytes + lists : 0);
+           (prov ? kProvBytes + (seg && lists < kPlEmpty ? kPlEmpty : lists) + (seg ? kSegBytes : 0) : 0);
 }
 
 // ---- one outcome: a re-run of a charger against its stored run -------------------------------------------------------------------
@@ -995,7 +1010,7 @@ public:
     BlobReader(const BlobHead& h, std::span<const Agg> agg, const Timers& t, std::span<const TransRec> tr, std::span<const PassRec> pp,
                const CapsChange* chg = nullptr)
         : h_(h), agg_(agg), t_(t), tr_(tr), pp_(pp), chg_(chg) {}
-    std::size_t size() const { return blob_len(tr_.size(), pp_.size(), chg_ != nullptr, h_.prov != nullptr, h_.lists ? h_.lists->size() : 0); }
+    std::size_t size() const { return blob_len(tr_.size(), pp_.size(), chg_ != nullptr, h_.prov != nullptr, h_.lists ? h_.lists->size() : 0, h_.seg != nullptr); }
     std::size_t read(std::size_t off, std::span<std::uint8_t> out) const {
         std::size_t n = 0;
         for (; n < out.size() && off + n < size(); ++n) out[n] = at(off + n);
@@ -1060,13 +1075,26 @@ private:
         if (chg_) o -= kChangeBytes;
         if (o < kFpBytes) return le(h_.fp, o);
         o -= kFpBytes;
-        return o < kProvBytes ? h_.prov[o] : h_.lists->at(o - kProvBytes);
+        if (o < kProvBytes) return h_.prov[o];
+        o -= kProvBytes;
+        const std::size_t pl = h_.lists ? h_.lists->size() : 0, pn = h_.seg && pl < kPlEmpty ? kPlEmpty : pl;
+        if (o < pn) return pl ? h_.lists->at(o) : o == 0 ? std::uint8_t(kPlEmpty - 1) : std::uint8_t(0);   // a header-only list: len 3, no toggles, no spans
+        return seg(o - pn);
+    }
+    // The segment tag: flags, seg, pass, events, fresh, act, act_pos, act_mv u16, list_id u32, next_id u32 (kSegBytes).
+    std::uint8_t seg(std::size_t o) const {
+        const SegTag& s = *h_.seg;
+        const std::uint8_t b[7] = {s.flags, s.seg, s.pass, s.events, s.fresh, s.act, s.act_pos};
+        if (o < 7) return b[o];
+        if (o < 9) return le(s.act_mv, o - 7);
+        if (o < 13) return le(s.list_id, o - 9);
+        return le(s.next_id, o - 13);
     }
     // The trailer: why, fault, pos, flags (bit 0 = EPR list), family, item, items, 0, at_ms u32, then the run's 7 words, then the new 7.
     std::uint8_t change(std::size_t o) const {
         const CapsChange& c = *chg_;
         if (o < 8) {
-            const std::uint8_t b[8] = {std::uint8_t(c.why), c.fault, c.pos, std::uint8_t(c.epr ? 1 : 0), c.family, c.item, c.items, 0};
+            const std::uint8_t b[8] = {std::uint8_t(c.why), c.fault, c.pos, std::uint8_t(c.epr ? 1 : 0), c.family, c.item, c.items, std::uint8_t(c.cont ? 1 : 0)};
             return b[o];
         }
         if (o < 12) return le(c.at_ms, o - 8);

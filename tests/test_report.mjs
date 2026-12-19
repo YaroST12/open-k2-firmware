@@ -349,3 +349,32 @@ test("PD Spec: the probe lists render with their overflow counts", () => {
     assert.match(html, /\+1 more/);
   }
 });
+
+// ---- the runs a list change split one START into: two real blobs from the firmware's session ----
+const seg = (n) => Uint8Array.from(readFileSync(new URL("./fixtures/pdspec_seg" + n + ".hex", import.meta.url), "utf8").replace(/\s+/g, "").match(/../g).map((x) => parseInt(x, 16)));
+test("a run that ended on a list change reads as a segment, not a stop; the merged view lists both", () => {
+  const a = P.decodePdSpecBlob(seg(0)), b = P.decodePdSpecBlob(seg(1));
+  assert.equal(a.stop, "done");
+  assert.equal(a.segment.continues, true);
+  assert.equal(a.segment.act, "Request");
+  assert.equal(a.caps_change.cont, true);
+  assert.equal(a.segment.next_id, b.segment.list_id);
+  assert.equal(b.segment.continues, false);
+  assert.equal(a.probe_lists, undefined);   // the header-only list that carries the tag is no list
+  for (const n of [false, true]) {
+    const one = clean(R.specReportHtml(a, { tier: "full", narrow: n }));
+    assert.match(one, /LIST CHANGED/);
+    assert.doesNotMatch(one, /STOPPED/);
+  }
+  const m = P.pdSpecMerge([b, a]);
+  assert.equal(m.lists.length, 2);
+  assert.equal(m.lists[0].why, "voltage");
+  assert.equal(m.tally.fail, Math.max(a.tally.fail, b.tally.fail));
+  m.checks.forEach((c, i) => assert.equal(c.n, a.checks[i].n + b.checks[i].n));
+  for (const n of [false, true]) {
+    const html = clean(R.specReportHtml(m, { tier: "full", narrow: n }));
+    assert.match(html, /Source lists/);
+    if (!n) assert.match(html, /after \d+(\.\d)? s, after the K2(&#39;|')s Request/);
+  }
+  assert.equal(P.pdSpecMerge([a]), a);
+});
