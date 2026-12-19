@@ -289,6 +289,8 @@ background). Run only on a K2 that is free (`flock -n /tmp/k2-device.lock true`,
 ### Design points settled here (user away)
 
 - Pre-erase scope: free blocks only (`lfs_fs_traverse` says free), never a metadata pair's spare block.
+  **Reversed 2026-12-19 (`k2/lfs-opt-2`):** the stale half of each pair is pre-erased after the free pool (nothing reads it; the
+  compaction's erase is the one left in a save, 54 ms of a 66 ms PD Spec save). See STORAGE.md "Pre-erase".
 - An erase is skipped only for a block this boot's own completed erase blanked (RAM bitmap, cleared by any program to
   it), not for any block that merely reads blank: a torn erase can read 0xFF and still be marginal. A power cut empties
   the bitmap, so the next allocation erases as today.

@@ -1254,6 +1254,57 @@ static void test_spec_save_steps() {
     CHECK_EQ(worst_db <= 250.0, true);   // one pack file (packstore.hpp: under ~250 ms at the 1280 B cap)
 }
 
+// One START that ends in several lists saves one run per list back to back, the first on the charger test's card (a section and its run
+// file), each later list on a card of its own (a section; the run file is kept only on a card with a charger test, put_run says NotFound),
+// with no idle time between them to refill the pre-erased pool. On a volume at steady state (every card, section and run kept): with the
+// idle pre-erase done (the free pool and the stale half of every metadata pair) no call of the burst erases, so none holds the
+// loop past a few ms of programs; without it the calls erase 45 ms a block. Peak blocks stay within the caps' room.
+static void test_spec_burst_after_idle_pre_erase() {
+    constexpr unsigned kSegs = 3;
+    double worst[2] = {0, 0}, total[2] = {0, 0};
+    unsigned erases[2] = {0, 0}, peak[2] = {0, 0};
+    for (int pool = 0; pool < 2; ++pool) {
+        Vol v;
+        for (unsigned i = 1; i <= rc::kMaxCards; ++i) { rc::Card c = card(0x8000 + i, 1 + i % 4); v.put(c); v.idle(); }
+        for (unsigned k = 0; k < 2 * (rc::kMaxRuns + 3); ++k) {   // sections and runs at their caps, aged
+            rc::Card seed = card(0x9000 + k, 0);
+            const auto blob = spec_blob_of(k);
+            CHECK_EQ(int(v.s->put_spec(seed, blob_fill, const_cast<std::vector<std::uint8_t>*>(&blob))), int(rc::Err::Ok));
+            RunBytes r = run_of(k, 2766);
+            put_run(*v.s, seed.card_no, r);
+        }
+        if (pool) while (v.f->pre_erase_step(32) == fs::Err::Again) {}   // 32 blocks ahead (the device's kPreEraseAhead), then every stale half
+        peak[pool] = v.f->used_blocks();
+        for (unsigned k = 0; k < kSegs; ++k) {
+            const bool first = k == 0;
+            rc::Card seed = first ? card(0x8000 + rc::kMaxCards) : card(0xA000 + k, 0);
+            auto blob = spec_blob_of(100 + k);
+            RunBytes r = run_of(100 + k, 2766);
+            const auto step = [&](auto&& f) {
+                v.disk.reset_counters();
+                f();
+                worst[pool] = std::max(worst[pool], v.disk.cost_ms());
+                total[pool] += v.disk.cost_ms();
+                erases[pool] += unsigned(v.disk.erases);
+                peak[pool] = std::max(peak[pool], v.f->used_blocks());
+            };
+            bool wrote = false;
+            step([&] { CHECK_EQ(int(v.s->spec_card(seed, wrote)), int(rc::Err::Ok)); });
+            CHECK_EQ(wrote, !first);
+            step([&] { CHECK_EQ(int(v.s->spec_section(seed.card_no, blob_fill, &blob)), int(rc::Err::Ok)); });
+            for (bool more = true; more;) step([&] { more = v.s->trim_step(seed.card_no); });
+            step([&] { CHECK_EQ(int(v.s->put_run(seed.card_no, r.b.size(), run_fill, &r, false)), int(first ? rc::Err::Ok : rc::Err::NotFound)); });
+            for (bool more = true; more;) step([&] { more = v.s->trim_step(seed.card_no); });
+        }
+    }
+    std::printf("  PD Spec START of %u lists: without pre-erase %u erases, worst call %.0f ms, total %.0f ms; after the idle pre-erase %u erases, worst call %.0f ms, total %.0f ms; peak blocks %u (%u) of 64\n",
+                kSegs, erases[0], worst[0], total[0], erases[1], worst[1], total[1], peak[0], peak[1]);
+    CHECK_EQ(erases[0] >= 4, true);
+    CHECK_EQ(erases[1], 0u);                // the stale half of the pair that compacts is erased too
+    CHECK_EQ(worst[1] < 20.0, true);        // programs only: no erase (45 ms) in any call
+    CHECK_EQ(worst[0] >= 45.0, true);
+}
+
 // Only the kMaxRuns newest cards keep their run; the section cap (kMaxSpecCards) takes a run with its section.
 static void test_run_files_capped() {
     Vol v;
@@ -2875,6 +2926,7 @@ int main() {
     test_spec_section_goes_with_an_evicted_card();
     test_spec_section_power_cut();
     test_spec_save_steps();
+    test_spec_burst_after_idle_pre_erase();
     test_spec_save_stepped();
     test_stepped_merge_calls();
     test_spec_stepped_power_cut();

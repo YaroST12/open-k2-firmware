@@ -496,6 +496,14 @@ typedef struct lfs {
 void lfs_k2_fc_erased(lfs_t *lfs, lfs_block_t block);
 #endif
 
+#ifdef LFS_K2_MAPPED
+// K2 patch: calls cb with the stale block of each metadata pair (the pair's
+// older half: nothing reads it, its next compaction erases it). Call it with
+// no write pending (after lfs_fs_mkconsistent). Not for blocks of a pair
+// that is being written.
+int lfs_k2_spares(lfs_t *lfs, int (*cb)(void *, lfs_block_t), void *data);
+#endif
+
 /// Filesystem functions ///
 
 #ifndef LFS_READONLY

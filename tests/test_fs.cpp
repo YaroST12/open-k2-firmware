@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "k2/core/fs.hpp"
 #include "ramdisk.hpp"
@@ -914,10 +915,10 @@ void test_pre_erase_skips_the_next_erases() {
     CHECK_EQ(f.mount_or_format(formatted) == fs::Err::Ok, 1);
     CHECK_EQ(f.pre_erase_step(4) == fs::Err::Again, 1);       // one erase per call
     CHECK_EQ(f.pre_erases(), 1u);
-    CHECK_EQ(pre_erase_until_ok(f, 4), 3);
-    CHECK_EQ(f.blank_marked(), 4u);
+    CHECK_EQ(pre_erase_until_ok(f, 4), 4);                    // 3 more free blocks, then the root pair's stale half
+    CHECK_EQ(f.blank_marked(), 5u);
     CHECK_EQ(f.pre_erase_step(4) == fs::Err::Ok, 1);         // ready: no erase
-    CHECK_EQ(f.pre_erases(), 4u);
+    CHECK_EQ(f.pre_erases(), 5u);
     // The allocator takes exactly the marked blocks next: a file in one data block costs no device erase.
     d.reset_counters();
     const std::string one(1000, 'a');
@@ -1011,6 +1012,136 @@ void test_pre_erase_mutation() {
             for (bool pre : {false, true}) pre_erase_mutation(seed, pre, swap);
 }
 
+// ---- The stale half of a metadata pair ------------------------------------------------------------------------------------
+
+// The block a pair's next compaction erases: lfs_k2_spares names it, pre_erase_step blanks it, and the compaction skips its erase.
+// A directory of small files rewritten over and over compacts every few dozen commits; with an idle pre-erase after each write
+// none of those compactions erases on the device, without it every one does. The files read back the same either way.
+struct SpareRun { unsigned writes = 0, device_erases = 0, skipped = 0, compactions = 0; std::string last; };
+SpareRun spare_run(bool pre, bool mapped) {
+    RamDisk d(kBlocks);
+    d.map_on(mapped);
+    fs::Fs f(d, kBlocks);
+    bool fm = false;
+    CHECK_EQ(f.mount_or_format(fm) == fs::Err::Ok, 1);
+    CHECK_EQ(f.mkdir("/d") == fs::Err::Ok, 1);
+    SpareRun r;
+    pre_erase_until_ok(f, 8);   // the pool and every spare ready before the first write
+    for (unsigned i = 0; i < 160; ++i) {
+        const std::string v(100, char('a' + i % 26));
+        d.reset_counters();
+        const std::uint32_t before = f.erase_count();
+        const std::uint32_t skipped = f.erases_skipped();
+        CHECK_EQ(f.write_file("/d/x.rec", sv(v)) == fs::Err::Ok, 1);   // inline: a metadata commit, a compaction when the pair is full
+        r.device_erases += unsigned(d.erases);
+        r.skipped += f.erases_skipped() - skipped;
+        r.compactions += (f.erase_count() - before) != 0 || (f.erases_skipped() - skipped) != 0;
+        r.last = v;
+        CHECK_EQ(slurp(f, "/d/x.rec") == v, 1);
+        CHECK_EQ(marks_hold(f, d), 1);
+        if (pre) pre_erase_until_ok(f, 8);
+        ++r.writes;
+    }
+    return r;
+}
+void test_pre_erase_spares() {
+    for (bool mapped : {true, false}) {
+        const SpareRun with = spare_run(true, mapped), without = spare_run(false, mapped);
+        std::printf("  stale half pre-erased (%s): %u writes, %u compactions, device erases %u (without: %u), skipped %u\n", mapped ? "mapped" : "unmapped",
+                    with.writes, with.compactions, with.device_erases, without.device_erases, with.skipped);
+        CHECK_EQ(without.device_erases >= 3, 1);                        // a compaction erases the stale half inside the write
+        CHECK_EQ(with.device_erases, 0u);                                // ... which the idle pass had done
+        CHECK_EQ(with.skipped >= without.device_erases, 1);              // every erase the compactions asked, answered by a mark
+    }
+}
+
+// lfs_k2_spares names exactly the blocks a compaction erases: an inline rewrite that compacts its pair (nothing else erases on this
+// volume) erases a block the walk named just before, and the answer changes with the swap.
+void test_spares_follow_the_compaction() {
+    RamDisk d(kBlocks);
+    fs::Fs f(d, kBlocks);
+    bool fm = false;
+    CHECK_EQ(f.mount_or_format(fm) == fs::Err::Ok, 1);
+    CHECK_EQ(f.mkdir("/d") == fs::Err::Ok, 1);
+    CHECK_EQ(f.mkdir("/e") == fs::Err::Ok, 1);
+    const auto spares = [&] {
+        std::vector<std::uint32_t> v;
+        CHECK_EQ(lfs_k2_spares(&f.raw(), [](void* c, lfs_block_t b) -> int { static_cast<std::vector<std::uint32_t>*>(c)->push_back(b); return 0; }, &v), 0);
+        return v;
+    };
+    CHECK_EQ(spares().size(), 3u);   // the root pair, /d, /e
+    unsigned compactions = 0, changed_answers = 0;
+    std::vector<std::uint32_t> log;
+    for (unsigned i = 0; i < 200 && compactions < 6; ++i) {
+        const std::vector<std::uint32_t> before = spares();
+        log.clear();
+        d.erase_log = &log;
+        const std::string v(100, char('a' + i % 26));
+        CHECK_EQ(f.write_file(i % 2 ? "/d/x.rec" : "/e/x.rec", sv(v)) == fs::Err::Ok, 1);
+        d.erase_log = nullptr;
+        if (log.empty()) continue;
+        ++compactions;
+        CHECK_EQ(log.size(), 1u);
+        CHECK_EQ(std::find(before.begin(), before.end(), log[0]) != before.end(), 1);   // the erased block was a named spare
+        changed_answers += spares() != before;                                          // and the pair's roles swapped
+    }
+    CHECK_EQ(compactions >= 6, 1);
+    CHECK_EQ(changed_answers, compactions);
+}
+
+// A power cut at every program and erase of the idle pass (a torn erase of a stale half), then of the compaction that follows
+// on an erase the mark skipped: every file reads back as before or after, the volume mounts, and the next writes work.
+void test_pre_erase_spares_power_cut() {
+    int cuts[2] = {0, 0};
+    for (int phase = 0; phase < 2; ++phase) {
+        for (int cut = 0;; ++cut) {
+            RamDisk d(kBlocks);
+            fs::Fs f(d, kBlocks);
+            bool fm = false;
+            CHECK_EQ(f.mount_or_format(fm) == fs::Err::Ok, 1);
+            CHECK_EQ(f.mkdir("/d") == fs::Err::Ok, 1);
+            std::string cur;
+            for (unsigned i = 0; i < 40; ++i) {   // a few commits in, the pair's stale half holds an older revision
+                cur.assign(100, char('a' + i % 26));
+                CHECK_EQ(f.write_file("/d/x.rec", sv(cur)) == fs::Err::Ok, 1);
+                CHECK_EQ(f.write_file("/y", sv(std::string(300, 'y'))) == fs::Err::Ok, 1);
+            }
+            std::string nu = cur;
+            d.reset_counters();
+            if (phase == 0) {                         // the idle pass is cut
+                d.cut_after(cut);
+                while (f.pre_erase_step(8) == fs::Err::Again) {}
+            } else {                                  // the pool is ready; the writes after it are cut (some compact on a skipped erase)
+                pre_erase_until_ok(f, 8);
+                d.reset_counters();
+                d.cut_after(cut);
+                for (unsigned i = 0; i < 12 && !d.dead(); ++i) {
+                    nu.assign(100, char('A' + i));
+                    if (f.write_file("/d/x.rec", sv(nu)) != fs::Err::Ok) break;
+                    cur = nu;   // only updated after a write that returned Ok (a cut write may land either way)
+                }
+            }
+            const bool cut_hit = d.dead();
+            d.revive();
+            fs::Fs g(d, kBlocks);
+            fs::Err e{};
+            CHECK_EQ(g.mount() == fs::Err::Ok, 1);
+            const std::string got = slurp(g, "/d/x.rec", &e);
+            CHECK_EQ(e == fs::Err::Ok, 1);
+            CHECK_EQ(got.size(), 100u);   // the old or a new value, never a torn one
+            CHECK_EQ(slurp(g, "/y") == std::string(300, 'y'), 1);
+            CHECK_EQ(g.write_file("/d/x.rec", sv(std::string(100, 'z'))) == fs::Err::Ok, 1);
+            CHECK_EQ(slurp(g, "/d/x.rec") == std::string(100, 'z'), 1);
+            while (g.pre_erase_step(8) == fs::Err::Again) {}
+            CHECK_EQ(marks_hold(g, d), 1);
+            if (!cut_hit) break;
+            ++cuts[phase];
+        }
+    }
+    std::printf("  stale half pre-erase power cut: %d cut points in the idle pass, %d in the writes after it\n", cuts[0], cuts[1]);
+    CHECK_EQ(cuts[0] >= 9 && cuts[1] >= 12, 1);   // the sweep reaches the stale half's erase and compactions on skipped erases
+}
+
 int main() {
     test_relocation_copies_the_unflushed_bytes();
     test_mapped_and_unmapped_agree();
@@ -1018,6 +1149,9 @@ int main() {
     test_pre_erase_skips_the_next_erases();
     test_pre_erase_refuses_unmounted_and_in_flight();
     test_pre_erase_mutation();
+    test_pre_erase_spares();
+    test_spares_follow_the_compaction();
+    test_pre_erase_spares_power_cut();
     test_write_chunks_null_ctx();
     test_blank_disk_formats();
     test_round_trip_and_replace();

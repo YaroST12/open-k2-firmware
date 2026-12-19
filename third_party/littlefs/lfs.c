@@ -6651,6 +6651,33 @@ int lfs_fs_traverse(lfs_t *lfs, int (*cb)(void *, lfs_block_t), void *data) {
     return err;
 }
 
+#ifdef LFS_K2_MAPPED
+// K2 patch: cb gets the stale block of every metadata pair (the one a fetch ranks second: the older revision, or an
+// unreadable newer one). Nothing reads it, and the pair's next compaction erases it first.
+int lfs_k2_spares(lfs_t *lfs, int (*cb)(void *, lfs_block_t), void *data) {
+    lfs_mdir_t dir = {.tail = {0, 1}};
+    struct lfs_tortoise_t tortoise = {
+        .pair = {LFS_BLOCK_NULL, LFS_BLOCK_NULL},
+        .i = 1,
+        .period = 1,
+    };
+    while (!lfs_pair_isnull(dir.tail)) {
+        if (lfs_tortoise_detectcycles(&dir, &tortoise) < 0) {
+            return LFS_ERR_CORRUPT;
+        }
+        int err = lfs_dir_fetch(lfs, &dir, dir.tail);
+        if (err) {
+            return err;
+        }
+        err = cb(data, dir.pair[1]);
+        if (err) {
+            return err;
+        }
+    }
+    return 0;
+}
+#endif
+
 #ifndef LFS_READONLY
 int lfs_fs_mkconsistent(lfs_t *lfs) {
     int err = LFS_LOCK(lfs->cfg);
