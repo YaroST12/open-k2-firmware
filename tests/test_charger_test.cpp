@@ -2288,6 +2288,34 @@ static void test_cable_check_is_not_read_again_after_a_reboot() {
     CHECK_EQ(int(c[0].st), int(ct::CableSkip::Ran));
     CHECK_EQ(int(c[1].st), int(ct::CableSkip::Resumed)); CHECK_EQ(int(c[2].st), int(ct::CableSkip::Resumed));
 }
+// An older journal can hold a pending PPS / AVS sweep row or step-walk row (planned before 2026-12-19, when they moved to PD Spec):
+// the resumed run skips them as "disabled" and runs nothing for them; the other pending rows stay pending.
+static void test_a_resumed_old_pd_sweep_or_walk_row_skips() {
+    const auto o = ct::with_level({.selected = ct::bit(A::Pps) | ct::bit(A::Pd3Fixed)}, ct::Level::Deep);
+    Fake f;
+    ct::Runner r(f);
+    r.start(f.caps, o, f.in, true);
+    std::array<ct::Step, ct::kMaxSteps> st{};
+    const size_t n = std::min(r.steps().size(), st.size());
+    std::copy_n(r.steps().begin(), n, st.begin());
+    size_t walk = SIZE_MAX, sweep = SIZE_MAX, other = SIZE_MAX;
+    for (size_t i = 0; i < n; ++i) {
+        if (st[i].verdict != ct::Verdict::Pending) continue;
+        if (st[i].algorithm == A::Pps && walk == SIZE_MAX) { walk = i; st[i].detail = ct::kDetailStepWalk; }
+        else if (st[i].algorithm == A::Pps && sweep == SIZE_MAX) { sweep = i; st[i].detail = ct::kDetailSweep; }
+        else if (other == SIZE_MAX) other = i;
+    }
+    CHECK_EQ(walk != SIZE_MAX && sweep != SIZE_MAX && other != SIZE_MAX, true);
+    if (walk == SIZE_MAX || sweep == SIZE_MAX || other == SIZE_MAX) return;
+    CHECK_EQ(ct::is_step_walk(st[walk]), true); CHECK_EQ(ct::is_pd_sweep(st[sweep]), true);
+    ct::Runner r2(f);
+    r2.restore(o, r.evidence(), r.run_id(), {st.data(), n}, ct::Phase::None, 0, 1, SIZE_MAX, 0);
+    for (const size_t i : {walk, sweep}) {
+        CHECK_EQ(int(r2.steps()[i].verdict), int(ct::Verdict::Skip));
+        CHECK_EQ(int(r2.steps()[i].reason), int(ct::Reason::Disabled));
+    }
+    CHECK_EQ(int(r2.steps()[other].verdict), int(ct::Verdict::Pending));
+}
 // pattern ra-on-the-cable-cc: the session drops the cable check's identity mid-read on a one-wire cable. The list the plain Rd brings
 // next is not that identity's, so the read ends "one-wire cable"; the later read is refused the same way and the unit still runs.
 static void test_a_one_wire_cable_ends_the_cable_check_read() {
@@ -10024,6 +10052,7 @@ int main() {
     test_cable_check_reads_three_identities();
     test_cable_check_flags_and_skips();
     test_cable_check_is_not_read_again_after_a_reboot();
+    test_a_resumed_old_pd_sweep_or_walk_row_skips();
     test_qc3_sweep_tops_at_the_qc2_class_b_pass();
     test_qc3_sweep_skips_without_a_qc2_level();
     test_qc3_sweep_keeps_12v_without_qc2();

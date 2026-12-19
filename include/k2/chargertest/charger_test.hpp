@@ -167,7 +167,8 @@ inline constexpr uint8_t kDetailStepWalk = 160;
 // Unlike the walk's marker it SURVIVES finish() (finish keeps it), so a finished run's results strip and the card can
 // still tell the row apart; the verdict's result code rides in Reason alone, as for StepResolution.
 inline constexpr uint8_t kDetailSweep = 161;
-// ROADMAP "PPS coverage" item 2: one step-walk row per PPS / AVS APDO in a Deep run, from the mid level, kStepWalkCount Requests of
+// Retired 2026-12-19 (the PPS / AVS checks are PD Spec's): no plan holds the walk now; the marker and constants read older cards
+// and journals (Reason::StepResolution, a resumed walk row skips). Was: ROADMAP "PPS coverage" item 2: one step-walk row per PPS / AVS APDO in a Deep run, from the mid level, kStepWalkCount Requests of
 // one quantum (walk_step_mv) each. Every step needs Accept + PS_RDY; the walk is judged by (1) a jump: a single measured move of
 // 2 quanta or more ends it at once (a source that rounds to a coarser quantum shows it), (2) the total: the last level minus the
 // base must be kStepWalkCount quanta +- one quantum, and (3) the trend: the least-squares slope over all kStepWalkCount + 1
@@ -992,14 +993,6 @@ private:
     unsigned n_ K2_BSS_INIT(0);
 };
 
-// The step-walk row in flight, as the Running view reads it (Runner::walk_live): the levels moved so far (0 = the base, up to
-// kStepWalkCount), the target of the Request out, the quantum, and VBUS recorded at the base (-1 until it is).
-struct WalkLive {
-    bool active = false;
-    uint8_t n = 0;
-    uint16_t set_mv = 0, step_mv = 0;
-    int base_mv = -1;
-};
 
 class Runner {
 public:
@@ -1111,10 +1104,6 @@ public:
         return {reinterpret_cast<uint8_t*>(&sweep_), sizeof(sweep_)};
     }
     // The sweep row under test, live: its point range, the setpoint in flight and the last recorded point (the Running view).
-    WalkLive walk_live() const {
-        if (index_ >= count_ || steps_[index_].verdict != Verdict::Running || !is_step_walk(steps_[index_])) return {};
-        return {true, walk_n_, walk_mv_, uint16_t(walk_step_mv(steps_[index_].algorithm)), walk_base_mv_};
-    }
     ctsweep::Live sweep_live() const {
         ctsweep::Live l;
         if (index_ >= count_ || steps_[index_].verdict != Verdict::Running || !is_sweep(steps_[index_]) || sweep_hi_ < sweep_lo_) return l;
@@ -1255,7 +1244,7 @@ private:
     // x_svid_ / x_authed_ = the sink's chain state at the last poll before any pending Hard Reset (the sink clears it on the reset).
     bool preauth_tail(const Input&, bool& waiting);
     bool band_ok(const Step&, const Input&, uint32_t gap);   // the band check of a Requesting / Holding row (window mean for a fixed PD row)
-    pd::Choice pd_choice(const Step&) const;   // the Request a PD row sends now (the step-walk row walks walk_mv_)
+    pd::Choice pd_choice(const Step&) const;   // the Request a PD row sends now (a sweep row: its point)
     VbusMean band_;
     bool capped(const Step&, const Input&, bool ready) const;   // a programmable row's timeout is a ceiling (see kPlateauMs)
     bool floored(const Step&, const Input&, bool ready) const;  // ... or a floor: a low row whose output sits steady above the band ceiling
@@ -1266,19 +1255,8 @@ private:
     uint32_t plat_ms_ K2_BSS_INIT(0);     // since when
     // Since when a Requesting QC Class B 20 V row's VBUS has stayed inside the 12 V band (kClassAStuck*; 0 = outside); reset by request().
     uint32_t a_band_ms_ K2_BSS_INIT(0);
-    // The step-walk row in flight (is_step_walk): walk_mv_ = the target of the Request out now (s.mv at the first one,
-    // +kStepMv per granted step), walk_n_ = levels granted after the base, walk_prev_mv_ = VBUS at the previous granted level.
-    uint16_t walk_mv_ K2_BSS_INIT(0);
-    uint8_t walk_n_ K2_BSS_INIT(0);
-    int walk_prev_mv_ = -1;
-    int walk_base_mv_ = -1;   // VBUS at the walk's base level (the sum check)
-    bool walk_rebased_ K2_BSS_INIT(false);   // the base was an overshoot plateau and was replaced once by the first step's level (walk_step)
-    std::array<int, kStepWalkCount + 1> walk_lv_;   // VBUS recorded at each granted level, base first (the trend check)
-    // walk-settle: before a granted level is recorded, VBUS must be steady (walk_steady_) or the wait timed out
-    // (walk_grant_ms_ + kWalkSteadyTimeoutMs); both reset when the walk starts and when it advances to the next level.
+    // A sweep point's VBUS samples (sweep_settled): kept the walk's name, the step walk left 2026-12-19 (PD Spec's).
     WalkSteady walk_steady_;
-    uint32_t walk_grant_ms_ K2_BSS_INIT(0);   // first walk_step call at the current granted level (0 = none yet)
-    [[gnu::noinline]] void walk_step(const Input&, const Step& eff);   // one granted level of the walk: record it, ask for the next or judge the walk
     // The deep-sweep row in flight (is_sweep). The record: one int16 error (measured - setpoint) per point, no heap;
     // sweep_.rows holds one RowView per APDO part (ctsweep::part_range), filled when the row closes (sweep_close in finish()).
     ctsweep::Store sweep_ K2_BSS_ZERO;   // .err: the point record; .rows: the finished rows (lent whole: claim_sweep_store)

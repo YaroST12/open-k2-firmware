@@ -5349,7 +5349,7 @@ static void window_and_dot_move_together(bool fail_legacy) {
         ++ticks;
         double_dots += running_dots().size() > 1;
         const ct::PassBand band = r.band_now();
-        const bool plain = band.hi >= band.lo && band.centred && !r.sweep_live().active && !r.walk_live().active;
+        const bool plain = band.hi >= band.lo && band.centred && !r.sweep_live().active;
         if (prev_idx != ~size_t(0) && at != prev_idx && mv != prev_mv && mv > 0 && plain) {
             ++moves; want_label = true; lag = 0;
             want = {};
@@ -5687,10 +5687,8 @@ static void bar_rescales_by_row(int offset) {
     unsigned prev_rescales = 0, keys = 0, within = 0, ticks = 0, ends_checked = 0, bad_ends = 0, zoom_checked = 0, bad_zoom = 0;
     for (uint32_t now = 1500; now <= 3600000 && ui.charger_test_busy(); now += 100) {
         const auto& r = ui.charger_test_results();
-        const ct::WalkLive w = r.walk_live();
         const ctsweep::Live live = r.sweep_live();
-        if (w.active) g_stub.pm.vbus_mv = w.set_mv + offset;
-        else if (live.active && live.set_mv) g_stub.pm.vbus_mv = live.set_mv + offset;
+        if (live.active && live.set_mv) g_stub.pm.vbus_mv = live.set_mv + offset;
         else if (!r.steps().empty() && r.interlude() == ct::Interlude::None && r.index() < r.steps().size() && r.steps()[r.index()].mv &&
                  (r.state() == ct::State::Requesting || r.state() == ct::State::Holding))
             g_stub.pm.vbus_mv = int(r.steps()[r.index()].mv) + offset;
@@ -5698,10 +5696,9 @@ static void bar_rescales_by_row(int offset) {
         ui.tick(now);
         if (g_stub.requests != last_req) { last_req = g_stub.requests; g_stub.sink.accept_at = now; g_stub.sink.ps_rdy_at = now + 5; }
         if (ui.charger_test_stage() != kRunningStage || r.steps().empty()) { prev_key = 0; continue; }
-        const ct::WalkLive w2 = r.walk_live();
         // a sweep zooms on its set point (user, 2026-11-28): every point is a scale of its own
         const ctsweep::Live l2 = r.sweep_live();
-        const uint64_t key = uint64_t(r.index()) << 48 | uint64_t(r.interlude()) << 4 | (w2.active ? 2u : 0u) | (w2.active && w2.base_mv >= 0 ? 1u : 0u) |
+        const uint64_t key = uint64_t(r.index()) << 48 | uint64_t(r.interlude()) << 4 |
                              (l2.active ? 8u | uint64_t(l2.set_mv) << 32 : 0u);
         const unsigned rs = ui.charger_test_bar_rescales();
         ++ticks;
@@ -5749,12 +5746,12 @@ static void window_on_real_rows(int offset) {
     for (uint32_t now = 1500; now <= 3600000 && ui.charger_test_busy(); now += 100) {
         const auto& r = ui.charger_test_results();
         if (!r.steps().empty() && r.interlude() == ct::Interlude::None && r.index() < r.steps().size() && r.steps()[r.index()].mv &&
-            (r.state() == ct::State::Requesting || r.state() == ct::State::Holding) && !r.walk_live().active && !r.sweep_live().active)
+            (r.state() == ct::State::Requesting || r.state() == ct::State::Holding) && !r.sweep_live().active)
             g_stub.pm.vbus_mv = int(r.steps()[r.index()].mv) + offset;
         else g_stub.pm.vbus_mv = r.state() == ct::State::Detach ? 0 : 5000;
         ui.tick(now);
         if (g_stub.requests != last_req) { last_req = g_stub.requests; g_stub.sink.accept_at = now; g_stub.sink.ps_rdy_at = now + 5; }
-        if (ui.charger_test_stage() != kRunningStage || r.steps().empty() || r.interlude() != ct::Interlude::None || r.walk_live().active ||
+        if (ui.charger_test_stage() != kRunningStage || r.steps().empty() || r.interlude() != ct::Interlude::None ||
             r.sweep_live().active || r.index() >= r.steps().size()) { held = 0; continue; }
         const ct::Step& st = r.steps()[r.index()];
         held = r.state() == ct::State::Holding && r.index() == prev ? held + 1 : 0;

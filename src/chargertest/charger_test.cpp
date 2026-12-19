@@ -1555,7 +1555,6 @@ PassBand step_band(std::span<const Step> steps, size_t index) {
 PassBand Runner::band_now() const {
     if (index_ >= count_) return {};
     Step s = steps_[index_];
-    if (is_step_walk(s)) s.mv = walk_mv_;
     return pass_band(s, from_mv_, rail_start_mv({steps_.data(), count_}, index_));
 }
 bool Runner::band_ok(const Step& s, const Input& in, uint32_t gap) {
@@ -1611,10 +1610,9 @@ bool Runner::floored(const Step& s, const Input& in, bool ready) const {
     if (v < 0 || v <= pd::programmable_ceiling_mv(int(s.mv))) return false;
     return plat_mv_ && std::abs(v - int(plat_mv_)) <= std::max(100, int(plat_mv_) / 100) && in.now - plat_ms_ >= kPlateauMs;
 }
-// The Request a PD row sends now: the step-walk row asks its current walk level, the sweep row its current point,
-// every other row its own target.
+// The Request a PD row sends now: the sweep row its current point, every other row its own target.
 pd::Choice Runner::pd_choice(const Step& s) const {
-    return {s.pos, is_step_walk(s) ? walk_mv_ : is_sweep(s) ? sweep_mv_ : s.mv, s.ma, false};   // never an over-ask
+    return {s.pos, is_sweep(s) ? sweep_mv_ : s.mv, s.ma, false};   // never an over-ask
 }
 void Runner::request(const Input& in) {
     auto& s = steps_[index_];
@@ -1656,10 +1654,6 @@ void Runner::request(const Input& in) {
     if (jwait_ms_) { env_.journal_waited(in.now - jwait_ms_); jwait_ms_ = 0; }
     hot_ = false; busy_retry_at_ = 0;
     s.verdict = Verdict::Running;
-    if (is_step_walk(s)) {   // the walk starts at the row's own level; each granted level gets a fresh steady wait
-        walk_mv_ = s.mv; walk_n_ = 0; walk_prev_mv_ = -1; walk_base_mv_ = -1; walk_rebased_ = false;
-        walk_steady_.clear(); walk_grant_ms_ = 0;
-    }
     if (is_sweep(s)) sweep_begin(s, in);   // the sweep starts at the APDO's first point
     if (s.mv > 5000) env_.phase(Phase::Request, index_);   // journal marker BEFORE anything above 5 V
     phase_ms_ = in.now; stable_ = false; resets_ = link_resets(in.pd); band_.clear(); plat_mv_ = 0; plat_nr_ms_ = 0; from_mv_ = std::max(in.vbus_mv, 0);
@@ -2063,76 +2057,6 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
         if (const size_t j = qc3_mode_switch(in, v == Verdict::Pass); j != SIZE_MAX) { ride_session(j, unit_of(steps_[j]), in); return; }
         release(in, false);
     }
-}
-// One granted level of the step-walk row (is_step_walk): every level records VBUS; a later level's move of 2 quanta or more
-// (walk_step_mv: 20 mV PPS, 100 mV AVS) ends the walk at once (rounded to a coarser quantum), otherwise the walk asks for the
-// next quantum through the sink's single Request gate; after kStepWalkCount moves the total must be kStepWalkCount quanta +- one
-// and the slope over all levels inside half a quantum .. one and a half. A jump is a CAUTION (Pass + StepResolution) with detail
-// = the observed move in mV ; a total or trend that misses is the same with detail = the mean move (0 = "steps ignored"). A single
-// move is not judged for direction: the output creeps after each PS_RDY.
-void Runner::walk_step(const Input& in, const Step& eff) {
-    (void)eff;
-    auto& s = steps_[index_];
-    const int q = int(walk_step_mv(s.algorithm));
-    // walk-settle (ROADMAP "The PPS step walk fails a good source..."): the granted level is recorded only once VBUS is
-    // steady (kWalkSteadySamples samples inside kWalkSteadyWindowMs within kWalkSteadyMv), or kWalkSteadyTimeoutMs after
-    // the level was first seen granted, whichever comes first - the wait is bounded. A source that overshoots and settles
-    // (the UGREEN 13.0 V base read 13007 mV settling to 12990) must not be recorded mid-settle: the first move would then
-    // read ~0 or negative and a good source fails "steps ignored".
-    if (!walk_grant_ms_) walk_grant_ms_ = in.now;
-    walk_steady_.add(in.now, in.vbus_mv);
-    if (!walk_steady_.steady() && in.now - walk_grant_ms_ < kWalkSteadyTimeoutMs) return;   // still settling: wait at this level
-    // The level is the mean of the window, not the one sample that happens to close it: a source in burst mode swings every sample
-    // by tens of mV around a level it holds well, and one sample read a +-swing as a jump (review item D). A steady window's mean is
-    // within kWalkSteadyMv of every sample in it, so a clean source records what it recorded before.
-    const int level = walk_steady_.mean(in.vbus_mv);
-    walk_lv_[walk_n_] = level;
-    if (walk_n_ == 0) {
-        walk_prev_mv_ = walk_base_mv_ = level;   // the base level is granted, in band and steady
-    } else {
-        // Only a jump ends the walk at one step: the output creeps for ~2 s after each PS_RDY, so one move reads from <= 0 to
-        // ~+36 mV on a good source; the total and the trend below judge the rest.
-        const int move = level - walk_prev_mv_;
-        if (walk_n_ == 1 && !walk_rebased_ && move <= -q) {
-            // walk-rebase (qa-fixes item 1, ROADMAP "The PPS step walk's base can be an overshoot plateau"): +kStepMv was asked
-            // and the output stands one quantum or more BELOW the base - the base was a plateau the source holds for a while
-            // and then drops from (the UGREEN holds its 13.09 V overshoot for 0.5 to 1.1 s), not the settled level. Take this
-            // level as the base once and walk on from it (walk_n_ restarts, the Request for the next +kStepMv goes out below);
-            // a second drop is judged by the total and the trend like any other level.
-            walk_rebased_ = true;
-            walk_n_ = 0;
-            walk_lv_[0] = walk_prev_mv_ = walk_base_mv_ = level;
-        } else if (move >= 2 * q) {
-            finish(in, Verdict::Pass, Reason::StepResolution, step_walk_detail(move));
-            return;
-        } else {
-            walk_prev_mv_ = level;
-        }
-    }
-    if (walk_n_ >= kStepWalkCount) {
-        const int total = level - walk_base_mv_;
-        // Least-squares slope per step over the kStepWalkCount + 1 levels, x = 0..n: slope = sum((2i - n) * y_i) / den with
-        // den = n (n + 1) (n + 2) / 6 (35 for n = 5); kept in integers, compared against the band times den.
-        constexpr int n = int(kStepWalkCount), den = n * (n + 1) * (n + 2) / 6;
-        int num = 0;
-        for (int i = 0; i <= n; ++i) num += (2 * i - n) * (walk_lv_[i] - walk_base_mv_);
-        const bool trend_ok = 2 * num >= q * den && 2 * num <= 3 * q * den;
-        if (std::abs(total - int(kStepWalkCount) * q) > q || !trend_ok)
-            finish(in, Verdict::Pass, Reason::StepResolution, step_walk_detail(total / int(kStepWalkCount)));
-        else
-            finish(in, Verdict::Pass, Reason::None);
-        return;
-    }
-    ++walk_n_;
-    walk_mv_ = uint16_t(walk_mv_ + q);
-    stable_ = false;
-    walk_steady_.clear(); walk_grant_ms_ = 0;   // the next granted level waits for its own steady VBUS
-    from_mv_ = std::max(in.vbus_mv, 0);         // a level up from where VBUS stands now
-    row_accepted_ = row_ps_rdy_ = false;        // this level is its own Accept / PS_RDY exchange (latch_row)
-    phase_ms_ = in.now;   // each granted level gets its own Requesting timeout (the steady wait is bounded per level)
-    const auto err = env_.request_pd({s.pos, walk_mv_, s.ma, false});
-    if (err == pd::Err::Busy) busy_retry_at_ = in.now + 200;
-    else if (err != pd::Err::Ok) finish(in, Verdict::Fail, Reason::Request, 128 + static_cast<uint8_t>(err));
 }
 // The deep-sweep row starts (request()): the point plan comes from the row's own PDO word, clamped like the planner did (monitor
 // ceiling and cable voltage limit), and the row's slice of the record is reset to holes. A resumed row re-sweeps from its first
@@ -2592,7 +2516,7 @@ void Runner::latch_row(const Input& in) {
     }
     row_max_ma_ = std::max(row_max_ma_, in.ibus_ma);
 }
-int Runner::level_mv(const Step& s) const { return is_step_walk(s) ? walk_mv_ : is_sweep(s) ? sweep_mv_ : int(s.mv); }
+int Runner::level_mv(const Step& s) const { return is_sweep(s) ? sweep_mv_ : int(s.mv); }
 // The first Ready edge of a level: what its PS_RDY showed. Observation only (Evidence::timing, the [CT] ps_rdy line in finish()): the
 // out-of-band reading uses the row's own band, the lateness the sink's Accept / PS_RDY stamps, the inferred flag the sink's own call.
 void Runner::note_ps_rdy(const Input& in, const Step& s) {
@@ -3096,6 +3020,9 @@ void Runner::restore(const Options& o, const Evidence& e, uint32_t run_id, std::
     pd_skips_recorded_ = true; probe_ = Probe::Off;
     ceiling_done_ = true;
     for (auto& s : std::span<Step>(steps_.data(), count_)) if (s.verdict == Verdict::Running) s.verdict = Verdict::Pending;
+    // The PPS / AVS sweeps and the step walk are PD Spec's since 2026-12-19: an older journal's pending rows of them skip, "disabled".
+    for (auto& s : std::span<Step>(steps_.data(), count_))
+        if (is_step_walk(s) || (is_pd_sweep(s) && s.verdict == Verdict::Pending)) { s.verdict = Verdict::Skip; s.reason = Reason::Disabled; }
     // The EPR proof (the source accepted EPR entry: it checked the cable itself) is not journaled as such, but its trace is: the EPR
     // list was heard (EprTable), or EPR rows were planned (a plan only holds them for a 50 V / 5 A cable). A cable the K2 reads live
     // after the reboot still wins (epr_proven needs !cable_observed). Without the latch the pending EPR rows skipped "cable limit".
@@ -3531,10 +3458,9 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     }
     const bool ready = s.group == Group::Pd ?
         in.pd.state == pd::SinkState::Ready && in.pd.result == pd::SinkResult::Ok && in.pd.pos == s.pos &&
-        in.pd.mv == (is_step_walk(s) ? walk_mv_ : is_sweep(s) ? sweep_mv_ : s.mv) :
+        in.pd.mv == (is_sweep(s) ? sweep_mv_ : s.mv) :
         in.fc_state == fc::State::Active;
     Step eff = s;
-    if (is_step_walk(s)) eff.mv = walk_mv_;
     if (is_sweep(s)) eff.mv = sweep_mv_;
     if (s.group != Group::Pd && in.fc_state == fc::State::Failed && (in.fc_fail == fc::Fail::Detected || in.fc_fail == fc::Fail::NoVoltage)) {
         finish(in, Verdict::Pass, Reason::None, static_cast<uint8_t>(in.fc_fail));
@@ -3580,7 +3506,6 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         if (ready && is_sweep(s)) walk_steady_.add(in.now, in.vbus_mv);
         if (stable_tick(ready && (banded || is_sweep(s)), in.now, gap, is_sweep(s) ? kSweepHoldMs : 500u) ||
             (ready && is_sweep(s) && sweep_settled(in))) {
-            if (is_step_walk(s)) { walk_step(in, eff); return; }
             if (is_sweep(s)) { sweep_point(in, eff); return; }
             state_ = State::Holding; phase_ms_ = stable_ms_;
             if (s.group == Group::Pd) env_.hold_begin(s);   // a PD row's capture freezes here (the web reads it)

@@ -213,7 +213,6 @@ const char *step_label(const Ui &ui) {
     if (r.index() >= r.steps().size()) return "ct.other";
     const ct::Step &s = r.steps()[r.index()];
     if (ct::is_sweep(s)) return "ct.sweep";
-    if (ct::is_step_walk(s)) return "ct.walk";
     if (s.group != ct::Group::Pd) return "ct.legacy";
     if (ct::kPpsAlgorithms & ct::bit(s.algorithm)) return "ct.pps";
     if (s.algorithm == ct::Algorithm::SprAvs || s.algorithm == ct::Algorithm::EprAvs) return "ct.avs";

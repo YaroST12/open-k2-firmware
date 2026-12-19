@@ -773,7 +773,7 @@ private:
     [[gnu::noinline]] void paint_resume();
     // Running (run_layout.hpp): the keys, the rules, the window bar and the cells grid, every item dirty.
     [[gnu::noinline]] void lay_running();
-    // Running's window bar: what it shows for the row in flight (a new scale only when the row changes or a walk re-anchors), and
+    // Running's window bar: what it shows for the row in flight (a new scale only when the row changes), and
     // the needle; painted under the budget (kit::WindowBar).
     [[gnu::noinline]] void bar_update(int32_t vbus, bool judged_out);
     // Running's Window and Error rows and the Step row, each on its own caches.
@@ -781,7 +781,7 @@ private:
     [[gnu::noinline]] bool paint_window(int32_t vbus, PaintSlice &bg, bool &out);
     [[gnu::noinline]] void paint_step(PaintSlice &bg);
     uint8_t step_text(StrBufBase &out);    // the step under test as the unit row named it, or the stage (handshake, interlude); its kit::OfferKind
-    void unit_row(int index, kit::ResultRowSpec &);   // Running's cells: the unit's lines, a walk's six levels
+    void unit_row(int index, kit::ResultRowSpec &);   // Running's cells: the unit's lines
     void list_row(int, bool, kit::RowSpec&);   // row_fn's body (fills the page's shared text buffers, consumed at once)
     void grid_row(int, kit::ResultRowSpec&);
     // Build the grid's layout and lines into layout_ / lines_. Results: once per entry of the stage, from the stored run and
@@ -813,7 +813,7 @@ private:
     kit::ProgressBar prog_;                // Running: steps done of all
     kit::ResultGrid grid_;                 // Running and Results: the verdict grid
     Field hero_;                           // Waiting and Running: the live VBUS digits
-    kit::HeroTail hero_tail_;              // Running: the hero's mV tail on screen (walk and sweep rows)
+    kit::HeroTail hero_tail_;              // Running: the hero's mV tail on screen (sweep rows)
     Elem foot_;                            // footer cache (draw_footer_cached)
     Elem body_;                            // the static part of a dense stage (laid_)
     uint32_t cell_sig_[12] = {};           // dense stages: per-line caches (Waiting lines, Running texts); 0 = not drawn
@@ -824,7 +824,7 @@ private:
     uint32_t hero_ms_ = 0;                 // when the hero last took a reading (Running while quiet: 2 Hz)
     int32_t hero_mv_ = -1;                 // Running: the reading the hero shows (the error, the bounds and the needle read it too)
     bool hero_stale_ = true;               // Running: that reading predates the step, phase or level on screen
-    bool hero_fine_ = false;               // Running: ... and is shown to the mV (a walk or sweep row)
+    bool hero_fine_ = false;               // Running: ... and is shown to the mV (a sweep row)
     uint32_t level_ms_ = 0;                // Running: when that step, phase or level came on screen
     uint16_t sweep_set_ = 0;               // Running: the sweep point the window line last latched on (a new point latches at once)
     CableIdentityList::Row row_;           // the Cable list's row being painted (RowSpec points into it)
@@ -838,10 +838,9 @@ private:
     GridRowBuf grid_buf_{};                // the verdict grid's cells: volts, current, and unit label
     uint8_t bar_key_ = 0;                  // the top bar drawn for this stage + 1 (0 = not drawn)
     bool laid_ = false;                   // the stage's static part is on screen
-    // Running's window bar (kit::WindowBar) and what chose its scale: the row it zooms on, and a walk's measured base it was checked against.
+    // Running's window bar (kit::WindowBar) and what chose its scale: the row it zooms on.
     kit::WindowBar bar_;
     uint32_t lad_key_ = 0;
-    int32_t lad_base_ = -1;
     uint32_t window_ms_ = 0;               // when the window line last repainted in flight
     bool window_due_ = true;               // latch it again on the next tick whatever the clock (a new step, a new phase)
     bool window_paint_ = true;             // paint the latched line (a relaid stage, a refused paint)
@@ -849,8 +848,7 @@ private:
     uint8_t run_state_ = 0xFF;             // the runner state the window line was last due for
     const char *hs_ = nullptr;             // Running: the handshake the unit row names (announce), until the window is over
     int unit_line_ = 0;                    // Running: the grid line of the unit under test
-    uint8_t unit_first_ = 0, unit_n_ = 0;  // Running: the unit's lines in the cells grid (a walk: kWalkRows rows of its own)
-    bool walk_cells_ = false;
+    uint8_t unit_first_ = 0, unit_n_ = 0;  // Running: the unit's lines in the cells grid
 };
 
 // The Home protocol row's source: the one derive_proto call site. Home paints from it on every live frame, and the

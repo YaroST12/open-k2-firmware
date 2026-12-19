@@ -27,13 +27,9 @@ Scale ladder_scale(int target_mv, charger_test::PassBand b);
 Scale sweep_range_scale(int lo_mv, int hi_mv);
 // No row to zoom on (an interlude, a handshake): 0 .. 108 % of the plan's top.
 Scale sweep_scale(int hi_mv);
-// A step walk zooms to its own path: anchor (its base) .. kStepWalkCount quanta above, two quanta either side. walk_fits: the path
-// measured from base (a quantum of slack each side) stays on the scale; else re-anchor.
-Scale walk_scale(int anchor_mv, unsigned step_mv);
-bool walk_fits(Scale s, int base_mv, int step_mv);
 
 // The window line under the hero: min ... set ... max. Fixed-voltage rows read absolute bounds ("8.70", "9.00", "9.15"); PPS / AVS
-// rows (holds, walks, sweeps) offsets from the set ("-1.44", "14.40", "+0.25"). A range with no target (VOOC) reads its bounds and
+// rows (holds, sweeps) offsets from the set ("-1.44", "14.40", "+0.25"). A range with no target (VOOC) reads its bounds and
 // no set. Volts to 10 mV.
 bool bounds_as_offsets(const charger_test::Step &s);
 struct Bounds {
@@ -42,8 +38,7 @@ struct Bounds {
 void put_bounds(Bounds &out, int target_mv, charger_test::PassBand b, bool offsets);
 // Where a reading sits against the window: -1 below, 0 inside, +1 above (the crossed bound turns red once judged).
 int side(int mv, charger_test::PassBand b);
-// A reading is judged once the charger should be there: a sweep at every point, a walk once its base is recorded (moving), a
-// fixed step once it holds. A baseline or a Request in flight is not a miss.
+// A reading is judged once the charger should be there: a sweep at every point (moving), a fixed step once it holds. A baseline or a Request in flight is not a miss.
 constexpr bool judged(int vbus_mv, charger_test::State st, bool moving) {
     return vbus_mv >= 0 && (moving || st == charger_test::State::Holding);
 }
@@ -66,11 +61,9 @@ void put_clock(StrBufBase &out, uint32_t secs);   // m:ss, at most 999:59
 
 // The phase line's word: what the run is doing (Request, Hold, Release, Sweep, ...); "" when nothing.
 const char *phase_word(charger_test::State st, charger_test::Interlude il, bool sweep);
-// The same, but a step walk in flight reads "Walk n/5": the quanta moved so far out of kStepWalkCount (0 = at its base).
-// A sweep's phase word carries where its set point sits in the row's range ("Sweep 53%", sweep_pct; -1 = the word alone): the ladder
+// The same, written out: a sweep's phase word carries where its set point sits in the row's range ("Sweep 53%", sweep_pct; -1 = the word alone): the ladder
 // zooms on the point, so the range position lives here (user, 2026-11-28).
-void put_phase(StrBufBase &out, charger_test::State st, charger_test::Interlude il, bool sweep, const charger_test::WalkLive &w,
-               int sweep_pct = -1);
+void put_phase(StrBufBase &out, charger_test::State st, charger_test::Interlude il, bool sweep, int sweep_pct = -1);
 // The set point's place in [lo, hi] in whole percent (0..100, clamped), -1 with no set point; a one-point range is 100.
 int sweep_pct(int lo_mv, int hi_mv, int set_mv);
 inline constexpr int kPhaseCells = 10;      // "Charger ID"

@@ -148,17 +148,10 @@ static void test_phase_words_fit() {
         for (const bool sw : {false, true}) CHECK_EQ(text_cells(runview::phase_word(S(s), ct::Interlude::None, sw)) <= runview::kPhaseCells, true);
 }
 
-// The step walk: the phase names the level moved to out of kStepWalkCount; the bar zooms to the walk's span (a quantum at least
-// 20 px on the bar) and re-anchors on the measured base only when the measured path would leave it.
-static void test_walk_phase_and_scale() {
+// The phase line: the word, and a sweep's place in its range.
+static void test_phase_line() {
     using S = ct::State;
-    ct::WalkLive w{true, 3, 8060, 20, 8040};
-    CHECK_STR(text([&](StrBufBase &b) { runview::put_phase(b, S::Requesting, ct::Interlude::None, false, w); }).c_str(), "Walk 3/5");
-    w.n = 0;
-    CHECK_STR(text([&](StrBufBase &b) { runview::put_phase(b, S::Requesting, ct::Interlude::None, false, w); }).c_str(), "Walk 0/5");
-    w.n = uint8_t(ct::kStepWalkCount);
-    CHECK_EQ(text_cells(text([&](StrBufBase &b) { runview::put_phase(b, S::Requesting, ct::Interlude::None, false, w); })) <= size_t(runview::kPhaseCells), true);
-    CHECK_STR(text([](StrBufBase &b) { runview::put_phase(b, S::Holding, ct::Interlude::None, false, {}); }).c_str(), "Hold");
+    CHECK_STR(text([](StrBufBase &b) { runview::put_phase(b, S::Holding, ct::Interlude::None, false); }).c_str(), "Hold");
     // A sweep names where its set point sits in the row's range (the ladder zooms on the point, user 2026-11-28)
     CHECK_EQ(runview::sweep_pct(3300, 11000, 3300), 0);
     CHECK_EQ(runview::sweep_pct(3300, 11000, 7400), 53);
@@ -166,32 +159,19 @@ static void test_walk_phase_and_scale() {
     CHECK_EQ(runview::sweep_pct(5000, 5000, 5000), 100);
     CHECK_EQ(runview::sweep_pct(5000, 11000, 0), -1);
     CHECK_EQ(runview::sweep_pct(5000, 11000, 12000), 100);
-    CHECK_STR(text([](StrBufBase &b) { runview::put_phase(b, S::Holding, ct::Interlude::None, true, {}, 53); }).c_str(), "Sweep 53%");
-    CHECK_STR(text([](StrBufBase &b) { runview::put_phase(b, S::Requesting, ct::Interlude::None, true, {}, -1); }).c_str(), "Sweep");
-    CHECK_EQ(text_cells(text([](StrBufBase &b) { runview::put_phase(b, S::Requesting, ct::Interlude::None, true, {}, 100); })) <= size_t(runview::kPhaseCells), true);
+    CHECK_STR(text([](StrBufBase &b) { runview::put_phase(b, S::Holding, ct::Interlude::None, true, 53); }).c_str(), "Sweep 53%");
+    CHECK_STR(text([](StrBufBase &b) { runview::put_phase(b, S::Requesting, ct::Interlude::None, true, -1); }).c_str(), "Sweep");
+    CHECK_EQ(text_cells(text([](StrBufBase &b) { runview::put_phase(b, S::Requesting, ct::Interlude::None, true, 100); })) <= size_t(runview::kPhaseCells), true);
     {   // the zoomed window keeps the set point and its +-100 mV bracket in the middle, whatever the point
         const ct::PassBand b{7300, 7500, true};
         const runview::Scale z = runview::ladder_scale(7400, b);
         CHECK_EQ(z.hi_mv - z.lo_mv <= 1000, true);
         CHECK_EQ(z.lo_mv + z.hi_mv, 2 * 7400);
     }
-    for (const unsigned q : {ct::kStepMv, ct::kAvsStepMv}) {
-        const runview::Scale sc = runview::walk_scale(8000, q);
-        {
-            const int Wd = runlay::kWinBarW;
-            const auto col = [&](int mv) { return kit::bar_col(mv, sc.lo_mv, sc.hi_mv, Wd); };
-            CHECK_EQ(col(8000 + int(q)) - col(8000) >= 20, true);              // one quantum: the levels' ticks apart
-            CHECK_EQ(col(8000 + int(ct::kStepWalkCount * q)) < Wd - 1, true);  // the last level is not clamped
-            CHECK_EQ(col(8000) > 0, true);
-        }
-        CHECK_EQ(runview::walk_fits(sc, 8000 + int(q), int(q)), true);            // a source a quantum high stays on the scale
-        CHECK_EQ(runview::walk_fits(sc, 8000 + 3 * int(q), int(q)), false);       // three quanta off: re-anchor on the measured base
-        CHECK_EQ(runview::walk_fits(sc, 8000 - 3 * int(q), int(q)), false);
-    }
 }
 
 int main() {
-    test_walk_phase_and_scale();
+    test_phase_line();
     test_error_words();
     test_window_line_words();
     test_ladder_scales();
