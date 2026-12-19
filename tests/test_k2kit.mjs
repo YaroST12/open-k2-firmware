@@ -537,7 +537,9 @@ test("routes: the page list, the old addresses as aliases, the nw argument and t
   assert.equal(K.routeArg("#nw:" + "x".repeat(100)).length, 40);
   for (const r of K.ROUTES) assert.ok(K.pageTitle(r).length > 0, r);
   assert.equal(K.pageTitle("fc"), "FC Trigger");
-  assert.equal(K.pageTitle("spec"), "PD Spec");
+  assert.equal(K.pageTitle("spec"), "Test PD Spec");
+  assert.equal(K.pageTitle("test"), "Test chg protocols");
+  assert.deepEqual(K.TEST_NAMES, { chg: "Test chg protocols", spec: "Test PD Spec" });
   assert.equal(K.pageTitle("pdreq"), "PD Trigger");
   assert.equal(K.pageTitle("k2"), "K2");
   assert.equal(K.parentOf("test"), "charger"); assert.equal(K.parentOf("charger"), "link"); assert.equal(K.parentOf("spec"), "tools");

@@ -1114,7 +1114,7 @@ var K2Report = (function () {
     (A.ranges || []).forEach(function (r, i) { var q = (B.ranges || [])[i]; add(r.alg + " max", r.max_mv, q && q.max_mv, (r.hi_mv - r.lo_mv) || 1); });
     var ta = groupTally(A), tb = groupTally(B);
     return '<div class="' + (n ? "k-stk" : "r-g2") + '">' + sec("Run A", o.whenA || "", tally(ta) + hint("Counted in groups")) + sec("Run B", o.whenB || "", tally(tb) + hint("Counted in groups")) + "</div>" +
-      sec("Charger test", "A against B", tbl(n ? "r-c2n" : "r-c2w", n ? ["level", "A", "B"] : ["level", "A", "B", "A - B"], rows, same));
+      sec(K.TEST_NAMES.chg, "A against B", tbl(n ? "r-c2n" : "r-c2w", n ? ["level", "A", "B"] : ["level", "A", "B", "A - B"], rows, same));
   }
 
   // ---- history (entries from K2History) --------------------------------------------------------------------------------------------
@@ -1133,7 +1133,7 @@ var K2Report = (function () {
     });
     return order.map(function (k) { return by[k]; }).sort(function (a, b) { return a.entries[0].saved < b.entries[0].saved ? 1 : -1; });
   }
-  var KIND_WORD = { card: "Charger test", pdspec: "PD Spec", emarker: "Cable", pdcaps: "Offers", identity: "Firmware", boot: "Boot", text: "Text" };
+  var KIND_WORD = { card: K.TEST_NAMES.chg, pdspec: K.TEST_NAMES.spec, emarker: "Cable", pdcaps: "Offers", identity: "Firmware", boot: "Boot", text: "Text" };
   var SRC_WORD = { qr: "QR", k2: "K2", paste: "pasted", browser: "browser" };
   function when(iso) { return String(iso || "").replace("T", " ").slice(0, 16); }
   // model: {entries, sel (fp), open (entry id), picks: [idA, idB]}; o: {narrow, editing (entry id under rename)}
@@ -1432,9 +1432,9 @@ var K2Report = (function () {
     out += setupHtml(e.meta, same);
     out += identityHtml(c.identity);
     out += listOffersHtml(c, e.steps, sp, sib, n);
-    out += sec("Charger test", "card #" + c.no, "") + cardReportHtml(c, { tier: "full", narrow: n, inList: true, cardSteps: e.steps || null });
-    out += sp ? sec("PD Spec", "this list's run", "") + specReportHtml(sp, { tier: "full", narrow: n, charger: name, inList: true, provenance: true, provenanceFallback: c.pd_spec || null })
-      : sec("PD Spec", "no run recorded", hint("No PD Spec run was exported with this list."));
+    out += sec(K.TEST_NAMES.chg, "card #" + c.no, "") + cardReportHtml(c, { tier: "full", narrow: n, inList: true, cardSteps: e.steps || null });
+    out += sp ? sec(K.TEST_NAMES.spec, "this list's run", "") + specReportHtml(sp, { tier: "full", narrow: n, charger: name, inList: true, provenance: true, provenanceFallback: c.pd_spec || null })
+      : sec(K.TEST_NAMES.spec, "no run recorded", hint("No PD Spec run was exported with this list."));
     return out;
   }
   // Lists of one charger with truly equal results, tested on different ports (user 2026-12-08, the Anker IQ4 case): the same PDOs

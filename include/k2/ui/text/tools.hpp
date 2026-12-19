@@ -5,6 +5,7 @@
 #pragma once
 #include "k2/ui/font_aa.hpp"
 #include "k2/ui/kit.hpp"
+#include "k2/ui/text/test_names.hpp"
 #include "k2/ui/trunc.hpp"
 #include "k2/ui/ui_labels.hpp"
 
@@ -15,7 +16,7 @@ inline constexpr int kSlots = 15;   // kToolSlots (ui_tools.hpp); Loop probe, PD
 // Row names. A row is the 12 px icon, the name at x28, and the tail (at most 6 characters, 48 px) at the right: 130 px.
 inline constexpr const char *kNames[kSlots] = {K2_P("Trigger"), K2_P("PD Trigger"),   K2_P("Spoof"),        "",              K2_P("Charger ID"),
                                                K2_P("Cable read"), K2_P("Sink ID"),    "",                   K2_P("PD diagnosis"), K2_P("Charger library"),
-                                               "Diag",       K2_P("Sink library"), K2_P("Loop probe"),   K2_P("PD Stress"), K2_P("PD Spec")};
+                                               "Diag",       K2_P("Sink library"), K2_P("Loop probe"),   K2_P("PD Stress"), kTestSpec};
 static_assert(all_fit_p(kNames, kSmallAdvPx, 130), "a Tools name is wider than its row");
 
 // Section headers in Tools (non-selectable dim rows).

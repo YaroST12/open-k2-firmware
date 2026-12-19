@@ -935,7 +935,7 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     using namespace std::string_view_literals;
     static constexpr const char *kTitles[kK2Rows] = {
         K2_P("USB Link"), K2_P("Autorotate"), K2_P("Rotate buttons"),
-        K2_P("Smoothing"), K2_P("Charger test"), K2_P("Long Back"),
+        K2_P("Smoothing"), text::kTestChg, K2_P("Long Back"),
         K2_P("Display"), K2_P("Brightness"), K2_P("Dim after"), K2_P("Screen off"),
         K2_P("Home boxes"), K2_P("Box 1"), K2_P("Box 2"), K2_P("Box 3"), K2_P("Reset boxes"),
         K2_P("Memory"), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, K2_P("Scrub storage"),

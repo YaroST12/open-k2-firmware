@@ -104,9 +104,9 @@ constexpr uint8_t pg(Page p) { return static_cast<uint8_t>(p); }
 // Charger, Cable and Device are the place pages (the Connection page in place mode, conn::place_actions): their own reads
 // (Charger ID, Cable read, Device ID) are the page itself; these are the tools it adds.
 constexpr Act kCharger[] = {
-    {K2_P("Test charger"), K::Page, pg(Page::ChargerTest), K2_P("Test PD and FC, no load")},
+    {text::kTestChg, K::Page, pg(Page::ChargerTest), K2_P("Test PD and FC, no load")},
 #if K2_PDSPEC
-    {K2_P("PD Spec"), K::Tool, 14, nullptr},
+    {text::kTestSpec, K::Tool, 14, nullptr},
 #endif
     {K2_P("Library"), K::Tool, 9, K2_P("Saved charger test cards")},
 #if K2_PDSTRESS
@@ -117,7 +117,7 @@ constexpr Act kTools[] = {
     // PD section (ToolsPage inserts PD Limit right after Trigger)
     {K2_P("Trigger"), K::Tool, 0, nullptr},
 #if K2_PDSPEC
-    {K2_P("PD Spec"), K::Tool, 14, nullptr},
+    {text::kTestSpec, K::Tool, 14, nullptr},
 #endif
 #if K2_PDSTRESS
     {K2_P("PD Stress"), K::Tool, 13, nullptr},

@@ -160,7 +160,7 @@ for (const width of [1280, 420]) {
       assert.equal(await page.eval("['cdrename', 'cdsave', 'cdpublish'].every(function (a) { return !!document.querySelector('#lb-head .k-act[data-act=' + a + ']'); })"), true, "Rename, Save file, Publish");
       assert.equal(await page.eval("!!document.querySelector('#lb-foot .k-act[data-act=cddel]')"), true, "Delete set apart");
       const card = await t("rd-card");
-      assert.match(card, /Charger test results/);
+      assert.match(card, /Test chg protocols/);
       assert.match(card, /26penalty \(0 is ideal\) · 15 pass · 6 fail · 15 skip/);
       assert.match(card, /The K2 saw this run 3 times\./);
       assert.match(card, /The K2 counts 2 runs on this card and keeps the latest result\./);

@@ -115,7 +115,7 @@
 .r-c2w { grid-template-columns: minmax(0, 1fr) 140px 140px 140px; }
 .r-c2n { grid-template-columns: minmax(0, 1fr) 110px 110px; }
 .r-hrw { grid-template-columns: 170px 170px minmax(0, 1fr) 140px 236px; }
-.r-hrw > .r-td:nth-child(5n+3), .r-hrw > .r-td:nth-child(5n+4) { white-space: normal; }
+.r-hrw > .r-td:nth-child(5n+2), .r-hrw > .r-td:nth-child(5n+3), .r-hrw > .r-td:nth-child(5n+4) { white-space: normal; }
 .r-tb .r-lnk { white-space: normal; overflow-wrap: anywhere; }
 .r-hrn { grid-template-columns: minmax(0, 1fr) 236px; }
 .r-hrn > .r-t0 { white-space: normal; flex-direction: column; align-items: flex-start; justify-content: center; padding-top: 4px; padding-bottom: 4px; }

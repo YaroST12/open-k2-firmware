@@ -612,7 +612,7 @@ button.k-bz-bot { position: relative; overflow: hidden; }
 .r-c2w { grid-template-columns: minmax(0, 1fr) 140px 140px 140px; }
 .r-c2n { grid-template-columns: minmax(0, 1fr) 110px 110px; }
 .r-hrw { grid-template-columns: 170px 170px minmax(0, 1fr) 140px 236px; }
-.r-hrw > .r-td:nth-child(5n+3), .r-hrw > .r-td:nth-child(5n+4) { white-space: normal; }
+.r-hrw > .r-td:nth-child(5n+2), .r-hrw > .r-td:nth-child(5n+3), .r-hrw > .r-td:nth-child(5n+4) { white-space: normal; }
 .r-tb .r-lnk { white-space: normal; overflow-wrap: anywhere; }
 .r-hrn { grid-template-columns: minmax(0, 1fr) 236px; }
 .r-hrn > .r-t0 { white-space: normal; flex-direction: column; align-items: flex-start; justify-content: center; padding-top: 4px; padding-bottom: 4px; }
@@ -5831,9 +5831,12 @@ var K2Kit = (function () {
   var ROUTES = ["home", "lines", "numbers", "graph", "ripple", "link", "charger", "cable", "sink", "tools", "pdreq", "fc",
                 "spec", "cards", "history", "pdlimit", "twins", "battery", "test", "log", "k2", "settings", "terminal", "menu", "nw"];
   var ROUTE_ALIAS = { live: "home", triggers: "pdreq", pd: "pdreq", cables: "cable", device: "k2", term: "terminal", ct: "test", resistance: "tools" };   // #resistance: the cable resistance page went in 1.4
+  // The two charger tests' names (user 2026-12-19), the firmware's text::kTestChg / kTestSpec (include/k2/ui/text/test_names.hpp):
+  // one place, so a rename is one edit. Code, wire and command names keep theirs.
+  var TEST_NAMES = { chg: "Test chg protocols", spec: "Test PD Spec" };
   var TITLES = { home: "Home", lines: "Lines", numbers: "Numbers", graph: "Graph", ripple: "Ripple", link: "Link", charger: "Charger", cable: "Cable",
-                 sink: "Sink", tools: "Tools", pdreq: "PD Trigger", fc: "FC Trigger", spec: "PD Spec", cards: "Charger library", history: "Saved results", pdlimit: "PD Limit", twins: "Sink library", battery: "Battery",
-                 test: "Charger test", log: "Log", k2: "K2", settings: "Settings", terminal: "Terminal", menu: "Menu", nw: "Not on web yet" };
+                 sink: "Sink", tools: "Tools", pdreq: "PD Trigger", fc: "FC Trigger", spec: TEST_NAMES.spec, cards: "Charger library", history: "Saved results", pdlimit: "PD Limit", twins: "Sink library", battery: "Battery",
+                 test: TEST_NAMES.chg, log: "Log", k2: "K2", settings: "Settings", terminal: "Terminal", menu: "Menu", nw: "Not on web yet" };
   var PARENT = { lines: "numbers", ripple: "graph", charger: "link", cable: "link", sink: "link", test: "charger", pdreq: "tools", fc: "tools", spec: "tools", cards: "tools", history: "tools", pdlimit: "tools", twins: "tools", battery: "tools" };
   var RING = ["home", "numbers", "graph", "link", "tools", "log", "k2"];
   var KIDS = { numbers: ["lines"], graph: ["ripple"], link: ["charger", "cable", "sink"] };
@@ -6485,7 +6488,7 @@ var K2Kit = (function () {
     ARM_MS: ARM_MS, armPress: armPress, armExpire: armExpire, armLeftMs: armLeftMs, armCancel: armCancel, footerState: footerState,
     CEILING_MV: CEILING_MV, setCeilingMv: setCeilingMv, snapMv: snapMv, stepMv: stepMv, clampMa: clampMa, needsConfirm: needsConfirm, pdoRows: pdoRows, pdRequestFor: pdRequestFor,
     FC_MAX_QC_MV: FC_MAX_QC_MV, fcOffers: fcOffers, fcNeedsConfirm: fcNeedsConfirm, fcDetected: fcDetected,
-    fcSelection: fcSelection, fcStepLevel: fcStepLevel, ROUTES: ROUTES, routeFor: routeFor, pageTitle: pageTitle,
+    fcSelection: fcSelection, fcStepLevel: fcStepLevel, ROUTES: ROUTES, routeFor: routeFor, pageTitle: pageTitle, TEST_NAMES: TEST_NAMES,
     fmtV: fmtV, fmtA: fmtA, fmtW: fmtW,
     unitHtml: unitHtml, secHtml: secHtml, idBlockHtml: idBlockHtml, cellsHtml: cellsHtml, segHtml: segHtml, barRowHtml: barRowHtml, tallyHtml: tallyHtml,
     sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
@@ -8697,7 +8700,7 @@ var K2Report = (function () {
     (A.ranges || []).forEach(function (r, i) { var q = (B.ranges || [])[i]; add(r.alg + " max", r.max_mv, q && q.max_mv, (r.hi_mv - r.lo_mv) || 1); });
     var ta = groupTally(A), tb = groupTally(B);
     return '<div class="' + (n ? "k-stk" : "r-g2") + '">' + sec("Run A", o.whenA || "", tally(ta) + hint("Counted in groups")) + sec("Run B", o.whenB || "", tally(tb) + hint("Counted in groups")) + "</div>" +
-      sec("Charger test", "A against B", tbl(n ? "r-c2n" : "r-c2w", n ? ["level", "A", "B"] : ["level", "A", "B", "A - B"], rows, same));
+      sec(K.TEST_NAMES.chg, "A against B", tbl(n ? "r-c2n" : "r-c2w", n ? ["level", "A", "B"] : ["level", "A", "B", "A - B"], rows, same));
   }
 
   // ---- history (entries from K2History) --------------------------------------------------------------------------------------------
@@ -8716,7 +8719,7 @@ var K2Report = (function () {
     });
     return order.map(function (k) { return by[k]; }).sort(function (a, b) { return a.entries[0].saved < b.entries[0].saved ? 1 : -1; });
   }
-  var KIND_WORD = { card: "Charger test", pdspec: "PD Spec", emarker: "Cable", pdcaps: "Offers", identity: "Firmware", boot: "Boot", text: "Text" };
+  var KIND_WORD = { card: K.TEST_NAMES.chg, pdspec: K.TEST_NAMES.spec, emarker: "Cable", pdcaps: "Offers", identity: "Firmware", boot: "Boot", text: "Text" };
   var SRC_WORD = { qr: "QR", k2: "K2", paste: "pasted", browser: "browser" };
   function when(iso) { return String(iso || "").replace("T", " ").slice(0, 16); }
   // model: {entries, sel (fp), open (entry id), picks: [idA, idB]}; o: {narrow, editing (entry id under rename)}
@@ -9015,9 +9018,9 @@ var K2Report = (function () {
     out += setupHtml(e.meta, same);
     out += identityHtml(c.identity);
     out += listOffersHtml(c, e.steps, sp, sib, n);
-    out += sec("Charger test", "card #" + c.no, "") + cardReportHtml(c, { tier: "full", narrow: n, inList: true, cardSteps: e.steps || null });
-    out += sp ? sec("PD Spec", "this list's run", "") + specReportHtml(sp, { tier: "full", narrow: n, charger: name, inList: true, provenance: true, provenanceFallback: c.pd_spec || null })
-      : sec("PD Spec", "no run recorded", hint("No PD Spec run was exported with this list."));
+    out += sec(K.TEST_NAMES.chg, "card #" + c.no, "") + cardReportHtml(c, { tier: "full", narrow: n, inList: true, cardSteps: e.steps || null });
+    out += sp ? sec(K.TEST_NAMES.spec, "this list's run", "") + specReportHtml(sp, { tier: "full", narrow: n, charger: name, inList: true, provenance: true, provenanceFallback: c.pd_spec || null })
+      : sec(K.TEST_NAMES.spec, "no run recorded", hint("No PD Spec run was exported with this list."));
     return out;
   }
   // Lists of one charger with truly equal results, tested on different ports (user 2026-12-08, the Anker IQ4 case): the same PDOs
@@ -13220,8 +13223,9 @@ var K2Dash = (function () {
     var m = metaOf(c.no), k = c.card, lists = c.tag ? [{ n: c.tag.n, cls: c.tag.cls, w: c.tag.w, pdos: c.tag.n, sid: c.tag.sid, words: c.tag.pdos.map(R.hex8).join(" "), listed: !!c.tag.listed }] : [];
     var steps = c.steps && c.steps.length ? c.steps : null;
     var grid = steps ? R.cardGridHtml(steps, k.pdp_w) : R.hint("This card keeps no steps. The full report below lists its groups.");
-    var h = '<div class="lb-g2">' + R.sec("Charger test results", (k.level ? upFirst(k.level) + " · " : "") + runsText(k.runs), '<div class="lb-grid">' + grid + "</div>") +
-      R.sec("PD Spec", m && m.spec ? "saved with this card" : "", '<div class="k-pad lb-spec">' + specSummaryHtml(m) + "</div>") + "</div>";
+    var names = (typeof K2Kit !== "undefined" ? K2Kit : require("./k2kit.js")).TEST_NAMES;
+    var h = '<div class="lb-g2">' + R.sec(names.chg, (k.level ? upFirst(k.level) + " · " : "") + runsText(k.runs), '<div class="lb-grid">' + grid + "</div>") +
+      R.sec(names.spec, m && m.spec ? "saved with this card" : "", '<div class="k-pad lb-spec">' + specSummaryHtml(m) + "</div>") + "</div>";
     h += R.sec("Source list", "offered and reached", sourceHtml(sourceRows(c.tag, steps, k), srcN));
     h += R.sec("Runs on this card", "", '<div class="k-pad">' + runsHtml(c) + "</div>");
     h += '<details class="k-det lb-full"><summary>Full card report</summary>' + R.cardReportHtml(k, { tier: "full", narrow: n, cardSteps: c.steps, listW: c.listW, lists: lists }) +
@@ -15079,7 +15083,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var TOOLS = [
     { grp: "PD", k: "pdreq", label: "PD Trigger", href: "#pdreq", note: "Ask the charger for a PDO, attach, release", info: ["a PD charger", "the held contract", "Tools, Trigger", "request, attach, release"] },
     { grp: "PD", k: "pdlimit", label: "PD Limit", href: "#pdlimit", note: "Cap the charger power", info: ["a PD charger and its sink", "the list the sink sees", "Tools, PD Limit", "cut, arm, off"] },
-    { grp: "PD", k: "spec", label: "PD Spec", href: "#spec", note: "The charger against the PD spec", info: ["charger, no load", "grid and QR", "Tools, PD Spec", "run, review, results"] },
+    { grp: "PD", k: "spec", label: KK.TEST_NAMES.spec, href: "#spec", note: "The charger against the PD spec", info: ["charger, no load", "grid and QR", "Tools, " + KK.TEST_NAMES.spec, "run, review, results"] },
     { grp: "PD", k: "stress", label: "PD Stress", nw: true, note: "Renegotiation stress", info: ["", "", "Charger, Actions", ""] },
     { grp: "Other", k: "fc", label: "FC Trigger", href: "#fc", note: "Charger on top or bottom", info: ["a QC, AFC or FCP charger", "the engaged voltage", "Tools, Trigger", "detect, engage, scan"] },
     { grp: "Other", k: "battery", label: "Battery", href: "#battery", note: "Charge session recorder", info: ["a charger and a battery", "phases, totals, efficiency", "Tools, Battery", "live run, phases"] },
@@ -15263,8 +15267,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     setHtml("chg-offers", KK.sectionHeadHtml("Offers", p.filter(function (x) { return !(x.raw === 0 && !x.max_mv); }).length + " PDOs") + (p.length ? '<div class="k-pad">' + KK.resultGridHtml(KK.offerGridLines(p, c && c.pos, { eprWord: eprWord(p) })) + "</div>" : readHint("pdos", "No source capabilities yet")));
     K2Dash.offers();
     setHtml("chg-acts", KK.sectionHeadHtml("Actions", "") + (lim ? actsHtml([acell("eprread", "READ AS EPR CABLE")]) : "") + actsHtml([acell("rescan", "RESCAN"), acell("readoffers", "READ OFFERS")]) + actsHtml([acell("resetlink", "RESET & RE-READ")]) + '<div class="k-hint">A Hard Reset stops charging briefly</div>' + KK.itemRowsHtml([
-      { label: "Test charger", href: "#test", chev: true }, { label: "Charger library", href: "#cards", tail: K.cards.length + " cards", chev: true },
-      { label: "PD Spec", href: "#spec", chev: true }, { label: "PD Stress", href: "#nw:PD%20Stress", nw: true }], { name: "Charger actions" }));
+      { label: KK.TEST_NAMES.chg, href: "#test", chev: true }, { label: "Charger library", href: "#cards", tail: K.cards.length + " cards", chev: true },
+      { label: KK.TEST_NAMES.spec, href: "#spec", chev: true }, { label: "PD Stress", href: "#nw:PD%20Stress", nw: true }], { name: "Charger actions" }));
   }
   function paintCable() {
     var e = K.em;
@@ -15553,7 +15557,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   }
   function paintLog() {
     var b = K.spBlob, h;
-    if (!b) h = KK.sectionHeadHtml("Findings", "PD Spec") + '<div class="k-hint">No PD Spec result. Tools, PD Spec runs one</div>';
+    if (!b) h = KK.sectionHeadHtml("Findings", "PD Spec") + '<div class="k-hint">No PD Spec result. Tools, ' + KK.TEST_NAMES.spec + " runs one</div>";
     else {
       var t = b.tally, fails = b.checks.filter(function (c) { return c.verdict === "fail"; }).map(function (c) { return { label: c.label, tail: "fail", mark: "none" }; });
       if (b.caps_change) fails.push({ label: "List changed", tail: b.caps_change.why, mark: "none" });
@@ -15702,7 +15706,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   // The K2 Settings page's row notes.
   var SET_NOTES = { usb_link: "Applies at the next replug", autorotate: "Follows gravity or stays fixed", rotate_buttons: "Keys follow the display",
                     screenshot: "Remote and web capture", smoothing: "How much the readings calm", wake_port: "Idle Rd on a sleeping port",
-                    test_level: "What a charger test runs", legacy_units: "FCP, SCP, AFC in the test", sweep_resolution: "The deep sweeps' step",
+                    test_level: "What " + KK.TEST_NAMES.chg + " runs", legacy_units: "FCP, SCP, AFC in the test", sweep_resolution: "The deep sweeps' step",
                     long_back: "Where Long Back jumps", home_boxes: "Configure 3 Home info boxes", display: "Brightness, dim, screen off",
                     state: "meter, USB, FUSB302, MCU", boot: "This boot's record", poll: "How often this page asks",
                     log: "The firmware log in the Log page", lease: "The K2 goes back to 5 V when the page stops asking" };
@@ -16493,7 +16497,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       CT.meta = st; if (v) CT.view = v;
       put("ctr-k2", v ? "K2: " + v.stage : st.state);
       var active = CT_ACTIVE.indexOf(st.state) >= 0 || !!(v && v.stage === "running");
-      bzOp("ct", active, st.current, st.total, "Charger test", v ? v.run_elapsed_s : 0);
+      bzOp("ct", active, st.current, st.total, KK.TEST_NAMES.chg, v ? v.run_elapsed_s : 0);
       if (active && CT.phase !== "running") {   // started on the K2 itself, or this page reloaded mid-run: follow it
         if (CT.phase !== "done") msg("m-ctr", "Following the run on the K2.");
         CT.runId = st.run_id; CT.startedAt = Date.now() - (v ? v.run_elapsed_s * 1000 : 0);
