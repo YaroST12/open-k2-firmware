@@ -16,6 +16,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
+os.environ.setdefault("K2_DEVICE", "any")   # the tools must not scan the real USB bus (tools/k2_select.py)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import k2_fake_wire  # noqa: E402
 import k2_web_relay  # noqa: E402

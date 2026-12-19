@@ -32,6 +32,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import k2_lock
 import k2_remote as kr
+import k2_select
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_AXES = [("version", [1, 2, 3, 0]), ("opener", [0, 6, 1]), ("stop", [1, 2]), ("crcsync", [0, 1])]
@@ -197,6 +198,7 @@ def build_parser():
     p.add_argument("--dry-run", action="store_true", help="print the variant list and exit (no device access)")
     p.add_argument("--out", help="output dir (default runs/ufcs-sweep/<timestamp>)")
     p.add_argument("--path", help="hidraw path (default: auto-detect)")
+    k2_select.add_argument(p)
     return p
 
 
@@ -224,6 +226,10 @@ def main(argv=None):
             print(f"{i:>3}  {label(v)}")
         print(f"{len(vlist)} variants", file=sys.stderr)
         return 0
+    if a.k2 or not a.path:
+        rc = k2_select.apply_cli(a, "ufcs_sweep")
+        if rc:
+            return rc
     outdir = Path(a.out) if a.out else ROOT / "runs" / "ufcs-sweep" / datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     try:
         with k2_lock.hold():

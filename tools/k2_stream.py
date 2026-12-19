@@ -33,6 +33,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import k2_select  # noqa: E402
 import pd_trace  # noqa: E402
 
 K_HELLO, K_TEXT, K_LOG, K_POWER, K_RUN, K_GAP, K_BEAT, K_BOOT = 4, 5, 6, 7, 8, 9, 10, 11
@@ -48,6 +49,13 @@ BY_ID_GLOB = "usb-WITRN_Open-K2_Logger_*-if*"   # the logger's product string; t
 
 
 def default_port(by_id_dir="/dev/serial/by-id"):
+    """The selected K2's tty from sysfs (K2_DEVICE set: two K2s share one by-id name); else the by-id path below."""
+    if k2_select.current():
+        return k2_select.cdc_port() or FALLBACK_PORT
+    return _by_id_port(by_id_dir)
+
+
+def _by_id_port(by_id_dir):
     """The K2 debug shell's stable /dev/serial/by-id path (the product string is "Open-K2 Logger", so the
     CDC interface is usb-WITRN_Open-K2_Logger_<serial>-ifNN regardless of enumeration order), falling back
     to /dev/ttyACM0 when the host has no by-id entries."""
@@ -652,9 +660,14 @@ LOCK_WAIT_S = 3.0   # a HID call while recording waits this long for the device 
 
 
 def port_candidates(given):
-    """The ports to try after a link loss: the logger's by-id entries (a re-enumeration can change the ttyACM number,
-    not the by-id name), then the port the recording started on. Only paths that exist; tests replace PORT_SCAN."""
+    """The ports to try after a link loss: the selected K2's tty looked up again (a re-enumeration can change the ttyACM
+    number; with K2_DEVICE set the answer follows that K2's USB port, never the other K2), else the logger's by-id
+    entries (the name survives a re-enumeration), then the port the recording started on. Only paths that exist; tests
+    replace PORT_SCAN."""
     import glob
+    if k2_select.current():
+        cur = k2_select.cdc_port()
+        return [cur] if cur and os.path.exists(cur) else []
     hits = sorted(glob.glob(os.path.join("/dev/serial/by-id", BY_ID_GLOB)))
     return [p for p in hits + [given] if os.path.exists(p)]
 
@@ -842,6 +855,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("record", help="stream everything from the CDC shell into a session folder")
     r.add_argument("--out", required=True, help="session folder, e.g. runs/ct-<name>")
+    k2_select.add_argument(r)
     r.add_argument("--port", default=None,
                    help="the K2 debug shell (default: the /dev/serial/by-id entry of the Open-K2 Logger's CDC "
                         "interface, else " + FALLBACK_PORT + "); after a link loss the by-id entry is tried first, "
@@ -879,6 +893,10 @@ def main(argv=None):
         import pd_reply_audit
         return pd_reply_audit.main([a.dir, "--limit-ms", a.limit_ms] + [x for i in a.ignore for x in ("--ignore", i)] +
                                    (["--json"] if a.json else []))
+    if a.port is None or a.k2:
+        rc = k2_select.apply_cli(a, "k2_stream")
+        if rc:
+            return rc
     if a.port is None:
         a.port = default_port()
     try:

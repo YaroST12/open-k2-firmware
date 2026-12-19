@@ -24,6 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import k2_lock  # noqa: E402
+import k2_select  # noqa: E402
 
 VID = 0x0716
 PID = 0x5060
@@ -102,6 +103,7 @@ def find_vendor_devices():
     out = []
     try:
         devs = list(core.find(find_all=True, idVendor=VID, idProduct=PID))
+        devs = k2_select.scope_vendor(devs)      # K2_DEVICE set: the selected K2 only
     except Exception:
         return []
     for dev in devs:
@@ -163,6 +165,9 @@ class UsbVendorTransport:
         if path is not None:
             want = path if isinstance(path, bytes) else str(path).encode()
             devs = [d for d in devs if _path_of(d) == want]
+        else:
+            devs = k2_select.scope_vendor(devs)
+            k2_select.refuse_if_several(len(devs), "vendor interfaces")
         return devs[0] if devs else None
 
     def _open(self, path, wait_sec):

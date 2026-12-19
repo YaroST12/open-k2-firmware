@@ -55,6 +55,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import ct_soak  # noqa: E402
 import ct_start  # noqa: E402
 import k2_remote as kr  # noqa: E402
+import k2_select  # noqa: E402
 
 PY = sys.executable
 VBUS_LO, VBUS_HI = 4500, 5500
@@ -115,7 +116,7 @@ class Device:
             time.sleep(2)
 
     def _k2(self, args, timeout):
-        cmd = [PY, os.path.join(self.root, "tools", "k2_remote.py"), "--json", *map(str, args)]
+        cmd = [PY, os.path.join(self.root, "tools", "k2_remote.py"), "--json", *k2_select.child_args(), *map(str, args)]
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=self.root)
         except subprocess.TimeoutExpired:
@@ -133,7 +134,7 @@ class Device:
 
     def tool(self, script, args, timeout, log_path):
         """Runs tools/<script> with args, its output into log_path; the exit code (124 on a host timeout)."""
-        cmd = [PY, os.path.join(self.root, "tools", script), *map(str, args)]
+        cmd = [PY, os.path.join(self.root, "tools", script), *k2_select.child_args(), *map(str, args)]
         with open(log_path, "w") as f:
             try:
                 return subprocess.run(cmd, stdout=f, stderr=subprocess.STDOUT, timeout=timeout, cwd=self.root).returncode
@@ -1264,6 +1265,16 @@ def summary_md(head, records):
 
 # ---- the session ----
 
+def recorders_on_this_k2(pgrep_out, port=None):
+    """The pgrep lines of k2_stream recorders that may hold this K2's stream, one string ("" = none). With a K2 selected a
+    recorder whose command line names another K2 (--k2 <port>) is not in the way; one that names none might be on any K2."""
+    port = port or k2_select.current()
+    lines = [x for x in pgrep_out.strip().splitlines() if x.strip()]
+    if port:
+        lines = [x for x in lines if "--k2 " not in x or re.search(rf"--k2 {re.escape(port)}(\s|$)", x)]
+    return lines[0] if lines else ""
+
+
 class Session:
     def __init__(self, dev, a, out):
         self.dev, self.a, self.out = dev, a, out
@@ -1285,12 +1296,12 @@ class Session:
     def start_recorder(self):
         if self.a.no_record:
             return
-        other = subprocess.run(["pgrep", "-af", "k2_stream.py record"], capture_output=True, text=True).stdout.strip()
+        other = recorders_on_this_k2(subprocess.run(["pgrep", "-af", "k2_stream.py record"], capture_output=True, text=True).stdout)
         if other:   # a second recorder would stop the first one's stream (k2_stream sends stream off before its start)
             print(f"warning: a k2_stream recorder already runs ({other.splitlines()[0][:120]}): not starting another; "
                   "no per-test log lines this session", file=sys.stderr, flush=True)
             return
-        self.rec = subprocess.Popen([PY, os.path.join(ROOT, "tools", "k2_stream.py"), "record", "--out",
+        self.rec = subprocess.Popen([PY, os.path.join(ROOT, "tools", "k2_stream.py"), "record", *k2_select.child_args(), "--out",
                                      os.path.join(self.out, "stream"), "--kinds", "log,run", "--quiet"],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, cwd=ROOT)
         time.sleep(2.5)
@@ -1407,6 +1418,7 @@ def parse_args(argv):
     ap.add_argument("--keep-going", action="store_true", help="do not stop at a reboot")
     ap.add_argument("--no-record", action="store_true", help="do not start the session's k2_stream recorder")
     ap.add_argument("--plan-only", action="store_true", help="read the caps, print the plan, run nothing")
+    k2_select.add_argument(ap)      # also passed to every child tool and the recorder, and exported as K2_DEVICE
     a = ap.parse_args(argv)
     a.report = False
     if not os.path.isabs(a.out):
@@ -1434,6 +1446,10 @@ def main(argv=None, dev=None):
     if a.report:
         print(write_summary(a.dir))
         return 0
+    if dev is None:      # the real device: pin the K2 before the first child starts (a test's fake Device needs none)
+        rc = k2_select.apply_cli(a, "k2_mixsoak")
+        if rc:
+            return rc
     dev = dev or Device()
     os.makedirs(a.out, exist_ok=True)
     ping = dev.k2("ping")
@@ -1467,7 +1483,7 @@ def main(argv=None, dev=None):
             f.write(f"fw {ping.get('version')}\n{text}\n")
         if a.plan_only:
             return 0
-        s.write({"type": "head", "started": time.strftime("%Y-%m-%d %H:%M"), "fw": ping.get("version"), "seed": seed,
+        s.write({"type": "head", "started": time.strftime("%Y-%m-%d %H:%M"), "fw": ping.get("version"), "seed": seed, "k2": k2_select.current(),
                  "caps": caps_text(caps), "presentation": b0["pres"], "start_clean": start_clean, "planned": len(plan),
                  "skipped_kinds": skip,
                  "variants": a.variants, "cable_choice": keep.before,

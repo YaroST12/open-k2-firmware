@@ -27,6 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import ct_start  # noqa: E402
 import k2_remote as kr  # noqa: E402
+import k2_select  # noqa: E402
 
 PY = sys.executable
 KR = [PY, os.path.join(ROOT, "tools", "k2_remote.py")]
@@ -145,7 +146,11 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=None, help="random seed (printed, so a session can be replayed)")
     ap.add_argument("--wait", type=float, default=900, help="ct_start --wait per run, seconds")
     ap.add_argument("--keep-going", action="store_true", help="do not stop at a reboot")
+    k2_select.add_argument(ap)
     a = ap.parse_args(argv)
+    rc = k2_select.apply_cli(a, "ct_soak")      # K2_DEVICE reaches the ct_start / k2_remote children
+    if rc:
+        return rc
 
     pool = kr.parse_units(a.units)
     names = [kr.TEST_UNITS[u] for u in pool]

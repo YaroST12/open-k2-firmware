@@ -49,6 +49,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import charger_summary
 import k2_lock
+import k2_select
 import k2_remote as kr
 import logdb
 from ui_walk import START_ROW, Walk
@@ -314,6 +315,7 @@ def parse_args(argv=None):
                     help="sweep step: the step of the PPS and AVS deep sweeps in mV: 200 (the device default), 100, phone (100 mV plus 20 mV points in "
                          "the 6.8-11 V and 14-19 V PPS windows), 20 (every PPS quantum); sent before START, the device keeps it")
     ap.add_argument("--path")
+    k2_select.add_argument(ap)
     sweep = ap.add_mutually_exclusive_group()
     sweep.add_argument("--sweep", action="store_true",
                        help="also run the PPS deep sweep (every 100 mV across each PPS APDO, 1 A, after the APDO's own "
@@ -421,6 +423,10 @@ def _main(argv, held):
     except kr.FrameError as e:
         print(f"bad --cable: {e}", file=sys.stderr)
         return 4
+    if a.k2 or not a.path:
+        rc = k2_select.apply_cli(a, "ct_start")
+        if rc:
+            return rc
     with k2_lock.hold():
         link = kr.RemoteLink(kr.open_transport(a.path), 1.0)
         link.call(kr.CMD_SET_PAGE, bytes([2]))

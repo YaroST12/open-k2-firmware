@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+os.environ.setdefault("K2_DEVICE", "any")   # the tools must not scan the real USB bus (tools/k2_select.py)
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import ct_start
 import logdb

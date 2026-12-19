@@ -272,7 +272,13 @@ def main(argv=None):
     ap.add_argument("--fake", action="store_true", help="answer from tools/k2_fake_wire.py; never opens a K2")
     ap.add_argument("--path", help="hidraw path or usb:<bus>:<addr> (default: the first K2)")
     ap.add_argument("--html", default=str(ROOT / "tools/web/k2.html"))
+    import k2_select
+    k2_select.add_argument(ap)
     a = ap.parse_args(argv)
+    if not a.fake and (a.k2 or not a.path):
+        rc = k2_select.apply_cli(a, "k2_web_relay")
+        if rc:
+            return rc
     try:
         dev, device, lock = open_device(a.fake, a.path)
     except Exception as e:

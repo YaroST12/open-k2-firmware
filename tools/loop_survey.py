@@ -29,6 +29,7 @@ from pathlib import Path
 
 import k2_lock
 import k2_remote as kr
+import k2_select
 
 ROOT = Path(__file__).resolve().parent.parent
 PY = sys.executable
@@ -153,7 +154,11 @@ def main(argv=None):
     ap.add_argument("--dwell", type=float, default=10.0, help="seconds on each page (default 10)")
     ap.add_argument("--pages", default=",".join(DEFAULT_PAGES), help="comma list of page names (k2_remote PAGES)")
     ap.add_argument("--out", default="runs/loop-survey", help="output directory (a <git> subdirectory is made)")
+    k2_select.add_argument(ap)
     a = ap.parse_args(argv)
+    rc = k2_select.apply_cli(a, "loop_survey")
+    if rc:
+        return rc
     a.pages = [p.strip() for p in a.pages.split(",") if p.strip()]
     for p in a.pages:
         if p not in kr.PAGES[:kr.ROTATION_PAGES] and p not in kr.OPENABLE_MENUS:

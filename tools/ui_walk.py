@@ -23,6 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import k2_lock
 import k2_remote as kr
+import k2_select
 
 DEFAULT_MASK = 0x38FFFF     # charger_test::kDefaultAlgorithms: every algorithm selected except the three revision rows (Class B included)
 HUAWEI_BITS = 0x700         # afc, fcp, scp: out of every preset while Settings > Huawei/Samsung is off (the default)
@@ -128,9 +129,14 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--rounds", type=int, default=8)
     ap.add_argument("--path")
+    k2_select.add_argument(ap)
     ap.add_argument("--timeout", type=float, default=1.0)
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
+    if a.k2 or not a.path:
+        rc = k2_select.apply_cli(a, "ui_walk")
+        if rc:
+            return rc
     with k2_lock.hold():
         link = kr.RemoteLink(kr.open_transport(a.path), a.timeout)
         link.call(kr.CMD_SET_PAGE, bytes([2]))                          # Charger test page

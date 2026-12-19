@@ -30,6 +30,7 @@ import zlib
 from pathlib import Path
 
 import k2_lock
+import k2_select
 
 ROOT = Path(__file__).resolve().parent.parent
 PY = sys.executable
@@ -235,12 +236,22 @@ def wait_for_app(deadline_s):
     raise SmokeError(f"app did not answer ping within {deadline_s}s ({last})")
 
 
+def _k2_arg(argv):
+    p = argparse.ArgumentParser(add_help=False)
+    k2_select.add_argument(p)
+    return p.parse_known_args(argv)[0].k2
+
+
 def main(argv=None):
     """Hold the K2 device lock for the whole run (flash, re-enumeration, log capture, screenshots);
     the k2_flasher/k2_remote subprocesses inherit it through K2_LOCK_OWNER_PID."""
     try:
+        k2_select.apply(_k2_arg(argv))     # pins the K2 first: the lock below is that K2's, the children get K2_DEVICE
         with k2_lock.hold():
             return _main(argv)
+    except k2_select.K2SelectError as e:
+        print(f"K2 selection: {e}", file=sys.stderr)
+        return 2
     except k2_lock.DeviceLockTimeout as e:
         print(f"K2 busy: {e}", file=sys.stderr)
         return 2
@@ -251,6 +262,7 @@ def _main(argv=None):
     ap.add_argument("--firmware", default="build/open_k2.k2")
     ap.add_argument("--no-flash", action="store_true", help="test whatever runs now (still read-only)")
     ap.add_argument("--log-seconds", type=int, default=LOG_SECONDS)
+    k2_select.add_argument(ap)
     a = ap.parse_args(argv)
 
     fw = ROOT / a.firmware

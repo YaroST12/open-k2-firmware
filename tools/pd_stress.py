@@ -25,6 +25,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import k2_select
 import pdstress_blob as pb
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -255,6 +256,7 @@ def cmd_run(a):
 def build_parser():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--path", help="hidraw path (default: auto-detect)")
+    k2_select.add_argument(p)
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run", help="start a run, wait, save result.json + report.txt + stream.log under runs/")
     r.add_argument("--charger", default="unnamed", help="name of the charger under test (used in the directory and the tables)")
@@ -283,6 +285,10 @@ def build_parser():
 
 def main(argv=None):
     a = build_parser().parse_args(argv)
+    if a.cmd in ("run", "status", "stop") and (a.k2 or not a.path):
+        rc = k2_select.apply_cli(a, "pd_stress")
+        if rc:
+            return rc
     return a.fn(a)
 
 

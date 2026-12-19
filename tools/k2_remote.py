@@ -19,6 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import k2_flasher  # noqa: E402
 import k2_lock  # noqa: E402
+import k2_select  # noqa: E402
 import k2_usb  # noqa: E402
 import charger_summary  # noqa: E402
 import eeprom_dump  # noqa: E402
@@ -4306,6 +4307,8 @@ class CdcStream:
 def find_cdc_port():
     """The K2 shell's tty on Linux: the /dev/serial/by-id entry of the Open-K2 Logger, else None."""
     import glob
+    if k2_select.current():     # two K2s share one by-id name (same serial): the selected K2's tty comes from sysfs
+        return k2_select.cdc_port()
     hits = sorted(glob.glob("/dev/serial/by-id/usb-WITRN_Open-K2_Logger_*-if*"))
     return hits[0] if hits else None
 
@@ -7363,6 +7366,7 @@ def build_parser():
     p = argparse.ArgumentParser(description="Open-K2 remote control over USB HID")
     p.add_argument("--json", action="store_true", help="machine readable output")
     p.add_argument("--path", help="hidraw path (default: auto-detect)")
+    k2_select.add_argument(p)
     p.add_argument("--timeout", type=float, default=1.0, help="response timeout in seconds")
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("ping", help="firmware version, hardware revision, git hash, uptime")
@@ -8030,9 +8034,18 @@ def main(argv=None):
     a = build_parser().parse_args(argv)
     if a.command == "blackbox" and a.bb_cmd == "decode":   # offline: a file, no K2
         return blackbox_decode_main(a)
+    if a.k2 or not a.path:       # an explicit --path already names its K2
+        try:
+            k2_select.apply(a.k2)
+        except k2_select.K2SelectError as e:   # not "cannot open K2": a caller that retries those must not retry this
+            print(f"K2 selection: {e}", file=sys.stderr)
+            return 2
     try:
         with k2_lock.hold():     # one command = one hold; the transport open re-enters it
             return _main(a)
+    except k2_select.K2SelectError as e:
+        print(f"K2 selection: {e}", file=sys.stderr)
+        return 2
     except k2_lock.DeviceLockTimeout as e:
         print(f"K2 busy: {e}", file=sys.stderr)
         return 2
@@ -8044,6 +8057,9 @@ def _main(a):
     except BootloaderDetected:
         print(bootloader_message(a.command), file=sys.stderr)
         return 3
+    except k2_select.K2SelectError as e:
+        print(f"K2 selection: {e}", file=sys.stderr)
+        return 2
     except Exception as e:
         print(f"cannot open K2: {e}", file=sys.stderr)
         return 2

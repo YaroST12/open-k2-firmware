@@ -31,6 +31,7 @@ import uuid
 import zipfile
 
 import k2_lock
+import k2_select
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import k2_usb  # noqa: E402  the vendor (WebUSB) pipe of the app (pyusb); the bootloader stays HID
 import logdb  # noqa: E402  K2LOG msg#id lines -> text (tools/logdb.py)
@@ -127,17 +128,22 @@ class LinuxHidTransport:
             raise RuntimeError("Neither 'hid' nor 'hidapi' python package is available.")
 
         self.hid = hid_mod
-        devices = self.enumerate_k2()
+        scoped = not path                       # an explicit device path names its K2 itself
+        devices = self.enumerate_k2(scoped=scoped)
         if not devices and wait_sec > 0:
             start_wait = time.time()
             while (time.time() - start_wait) < wait_sec:
                 time.sleep(0.1)
-                devices = self.enumerate_k2()
+                devices = self.enumerate_k2(scoped=scoped)
                 if devices:
                     break
 
         if not devices:
+            if scoped and k2_select.current():
+                raise RuntimeError(k2_select.absent_message())
             raise RuntimeError("No WITRN K2 detected (VID 0x0716, PID 0x5060).")
+        if scoped:
+            k2_select.refuse_if_several(len(devices))
 
         selected = None
         if path:
@@ -173,7 +179,8 @@ class LinuxHidTransport:
             raise RuntimeError(f"Failed to open HID device at {self.path}")
 
     @classmethod
-    def enumerate_k2(cls):
+    def enumerate_k2(cls, scoped=True):
+        """The K2s' HID functions; with K2_DEVICE set (tools/k2_select.py) only the selected K2's, [] when it is absent."""
         hid_mod = None
         for name in ("hid", "hidapi"):
             try:
@@ -193,7 +200,7 @@ class LinuxHidTransport:
                     "path", "vendor_id", "product_id", "serial_number",
                     "manufacturer_string", "product_string"
                 )})
-        return normalized
+        return k2_select.scope_hid(normalized) if scoped else normalized
 
     def _fail(self, what, exc):
         """Any hid error other than a vanished device (e.g. HIDException "Success" or "Connection
@@ -1164,8 +1171,7 @@ def ensure_dfu(env, timeout_s=10.0, poll_s=0.1, settle_s=0.5):
         f"the K2 did not enumerate as the bootloader within {timeout_s:g} s; {REPLUG_HINT}")
 
 
-BOOT_PRODUCT, BOOT_SERIAL = "WITRN.K2", "20230727"   # bootloader USB strings
-APP_PRODUCT = "Open-K2"                               # prefix of the app's "Open-K2 Logger"
+BOOT_PRODUCT, BOOT_SERIAL, APP_PRODUCT = k2_select.BOOT_PRODUCT, k2_select.BOOT_SERIAL, k2_select.APP_PRODUCT   # USB strings
 
 
 def classify_enumeration(devs):
@@ -1375,7 +1381,9 @@ DEFAULT_LOG = Path(__file__).resolve().parent.parent / "build" / "k2_flasher.log
 
 
 def default_log_path():
-    return Path(os.environ.get("K2_FLASHER_LOG", DEFAULT_LOG))
+    port = k2_select.current()        # one log per K2: two flashes at once must not interleave in one file
+    default = DEFAULT_LOG.with_name(f"k2_flasher-{port}.log") if port else DEFAULT_LOG
+    return Path(os.environ.get("K2_FLASHER_LOG", default))
 
 
 class _Tee:
@@ -1423,7 +1431,8 @@ def backup_zip_path(dest_dir, manifest):
     """K2_BACKUP_<version>_<UTC time>.zip next to the backup directory, named from the manifest."""
     stamp = datetime.fromisoformat(manifest["timestamp_utc"]).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     version = manifest["identity"]["current_version"]
-    return Path(dest_dir).parent / f"K2_BACKUP_{version}_{stamp}.zip"
+    port = k2_select.current()        # two K2s flashed in the same second must not share a zip
+    return Path(dest_dir).parent / f"K2_BACKUP_{version}_{stamp}{'_' + port if port else ''}.zip"
 
 
 def write_backup_zip(dest_dir, manifest, recovery_name):
@@ -1442,7 +1451,8 @@ def write_backup_zip(dest_dir, manifest, recovery_name):
 def default_backup_dir(now=None):
     """runs/k2-backup-<UTC time> under the repository root (runs/ is not tracked)."""
     now = now or datetime.now(timezone.utc)
-    return DEFAULT_LOG.parent.parent / "runs" / f"k2-backup-{now.strftime('%Y%m%dT%H%M%SZ')}"
+    port = k2_select.current()
+    return DEFAULT_LOG.parent.parent / "runs" / f"k2-backup-{now.strftime('%Y%m%dT%H%M%SZ')}{'-' + port if port else ''}"
 
 
 def backup_exit_code(manifest):
@@ -1621,6 +1631,9 @@ def build_parser():
     p_mon.add_argument("--path", help="Target device path")
     p_mon.add_argument("--timeout", type=float, default=0, help="Stop after N seconds (0 for indefinite)")
 
+    for name, sp in subparsers.choices.items():          # every command that talks to a K2
+        if name not in ("inspect", "pack"):
+            k2_select.add_argument(sp)
     return parser
 
 
@@ -1628,6 +1641,10 @@ def main():
     args = build_parser().parse_args()
     if args.command in ("inspect", "pack"):
         return run(args, None)
+    if getattr(args, "k2", None) or not getattr(args, "path", None):   # an explicit --path already names its K2
+        rc = k2_select.apply_cli(args, "k2_flasher")
+        if rc:
+            sys.exit(rc)
     log = default_log_path()
     with tee_output(log, sys.stdout) as out, tee_output(log, sys.stderr) as err, \
             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):

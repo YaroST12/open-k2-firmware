@@ -25,6 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import k2_remote  # noqa: E402
+import k2_select  # noqa: E402
 import k2sh_words  # noqa: E402
 import logdb  # noqa: E402
 
@@ -130,7 +131,8 @@ class CdcShell:
 
     def _open(self):
         if self.port is None:
-            ports = self.ports() if self.ports else sorted(glob.glob("/dev/ttyACM*"))
+            ports = self.ports() if self.ports else (
+                [p] if k2_select.current() and (p := k2_select.cdc_port()) else sorted(glob.glob("/dev/ttyACM*")))
             if not ports:
                 raise OSError("no /dev/ttyACM* (the K2 CDC shell): is the K2 in a mode with the shell?")
             if self.opener is None:
@@ -428,7 +430,11 @@ def interactive(sh):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="interactive K2 terminal (k2_remote + CDC shell)")
     ap.add_argument("-c", dest="command", help="run these ';'-separated commands and exit")
+    k2_select.add_argument(ap)
     a = ap.parse_args(argv)
+    rc = k2_select.apply_cli(a, "k2sh")
+    if rc:
+        return rc
     sh = K2Shell()
     try:
         if a.command is not None:
