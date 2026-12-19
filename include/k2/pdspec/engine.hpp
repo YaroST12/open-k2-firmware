@@ -469,7 +469,7 @@ public:
 private:
     enum class Ph : std::uint8_t {
         FamStart, Goto, Settle, Measure, Frozen, LiveBand, Status, KaWait, ResetWatch, DetachGap, Recover, Restore, Finishing, Done,
-        Epr,       // before that: the source's EPR list (EPR_Get_Source_Cap) for a source that flags EPR behind an EPR cable
+        Epr,       // before that: the source's EPR list (EPR_Get_Source_Cap) for a source that flags EPR (begin_epr says when)
         Revision,  // before the first family: the source's answer to the one Get_Revision the PDO order needs
         Sce,       // before that: the source's Source_Capabilities_Extended (the PDP of the caps power rules), asked until heard
         CapsWait,  // between those and the first family, and after every re-attach: the source's list settles (kCapsSettleMs unchanged)

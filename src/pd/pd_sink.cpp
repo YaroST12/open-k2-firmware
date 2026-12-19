@@ -567,6 +567,8 @@ void Sink::queue_epr_control(std::uint8_t kind) {  // Extended_Control: ext head
 Err Sink::request_epr_info(std::uint32_t now, bool force) {
     if (!caps_ || !info_) return Err::NoCaps;
     if (!force && !source_offers_epr(*caps_)) return Err::BadChoice;
+    // Got with the engine's copy gone (a source Hard Reset's new list reset it): asked again, so no caller judges a list that is not there.
+    if (st_.epr_info == EprInfo::Got && !info_->epr) st_.epr_info = EprInfo::None;
     if (st_.epr_info != EprInfo::None || st_.epr_mode || st_.state != SinkState::Ready || tx_pending_ || xiaomi_chain_active(now) ||
         ams_open())
         return Err::Busy;

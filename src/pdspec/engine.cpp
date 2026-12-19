@@ -1735,13 +1735,14 @@ void Engine::sce_poll(std::uint32_t now) {
     begin_epr(now);
 }
 
-// The source's EPR list, asked once when the caps rules, the EPR AVS walk or the EPR timeout need it: the source flags EPR (PDO 1) and an EPR cable is
-// presented, and no list was heard on this attach. A Busy sink is retried for kBusyMs; kEprListMs awaits the answer. What is heard (or
-// not) is what the rules judge: no list = "no EPR".
+// The source's EPR list, asked once when the source flags EPR (PDO 1), no list was heard on this attach, and the caps rules need it (any
+// cable: an earlier command's list must not decide pdp_epr, soak 2026-12-19) or the EPR AVS walk / EPR timeout do (an EPR cable presented).
+// A Busy sink is retried for kBusyMs; kEprListMs awaits the answer. What is heard (or not) is what the rules judge: no list = "no EPR".
 void Engine::begin_epr(std::uint32_t now) {
     const pd::SourceCaps& c = env_->caps();
     const bool flags = c.valid && c.num_pdos && c.pdos[0].type == pd::PdoType::Fixed && (c.pdos[0].raw >> 23 & 1u);
-    if ((mask_ & (kFamCaps | kFamEprAvs | kFamEprTimeout)) && flags && !env_->epr_list() && env_->epr_proof()) {
+    const bool want = (mask_ & kFamCaps) || ((mask_ & (kFamEprAvs | kFamEprTimeout)) && env_->epr_proof());
+    if (want && flags && !env_->epr_list()) {
         ph_ = Ph::Epr;
         phase_t_ = now;
         return;

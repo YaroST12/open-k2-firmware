@@ -2408,6 +2408,46 @@ void caps_on_a_cable_that_stops_at_3a() {
     }
 }
 
+// The soak of 2026-12-19 (Baseus 140W, cable off): pdp_epr read "skip (no EPR)" or "unverified" by what an earlier command left on the
+// attach (a pd rescan heard the EPR list). The verdict must not depend on that: same source, same cable, list held or not.
+void pdp_epr_not_from_an_earlier_command() {
+    const auto rev = [](std::uint8_t maj, std::uint8_t min) { pd::Revision r; r.valid = true; r.rev_major = maj; r.rev_minor = min; return r; };
+    pd::SourceCaps el{};
+    Agg agg[2]{};
+    Verdict caps[2][5]{};   // pdo_order and the four caps rules: the list feeds the order and the revision claim too
+    std::uint32_t score[2]{};    for (const bool held : {false, true}) {
+        Sim m;
+        m.list({fixed(5000, true), fixed(9000), fixed(15000), fixed(20000), pps(5000, 11000), pps(5000, 21000)});
+        m.c.spec_rev = 2;
+        el = m.c;
+        for (std::size_t i = el.num_pdos; i < 7; ++i) el.pdos[i] = pd::decode_pdo(0);
+        el.num_pdos = 7;
+        el.pdos[el.num_pdos++] = pd::decode_pdo((28000u / 50) << 10 | 500u);
+        el.pdos[el.num_pdos++] = pd::decode_pdo(0xD0000000u | (28000u / 100) << 17 | (15000u / 100) << 8 | 140u);
+        el.epr = true;
+        m.el = held ? &el : nullptr;   // held: a pd rescan before the run heard the list on this attach
+        m.el_answer = &el;             // the source answers EPR_Get_Source_Cap either way
+        m.rmdo = rev(3, 2);
+        m.pdp_w = 100;
+        m.epr_pdp_w = 140;
+        m.proof = false;               // cable off, nothing read
+        m.cb = {kCableOff, 0, 0};
+        Engine e(m);
+        CHECK_COND(e.start(0, bit(Family::Transitions)) == StartResult::Ok);
+        drive(m, e);
+        agg[held] = e.agg(Check::PdpEpr);
+        const Check cc[5] = {Check::PdoOrder, Check::PdpFixed, Check::PdpAvs, Check::PdpPps, Check::PdpEpr};
+        for (int k = 0; k < 5; ++k) caps[held][k] = verdict(e, cc[k]);
+        score[held] = e.score();    }
+    CHECK_COND(verdict(Check::PdpEpr, agg[0]) == verdict(Check::PdpEpr, agg[1]));
+    CHECK_COND(agg[0].skip == agg[1].skip);
+    CHECK_EQ(agg[0].worst, agg[1].worst);
+    CHECK_EQ(score[0], score[1]);
+    for (int k = 0; k < 5; ++k) CHECK_COND(caps[0][k] == caps[1][k]);
+    CHECK_COND(verdict(Check::PdpEpr, agg[0]) == Verdict::Unverified);   // the run asked for the list itself: 28 V 5 A on an unread cable
+    CHECK_EQ(agg[0].worst & 256u, 256u);
+}
+
 // The PDO order (USB PD R3.2 6.4.1.1): AVS after PPS fails only on a source that reports R3.2 or later, asked with one Get_Revision
 // before the first family when no RMDO was heard; with R3.1 or no answer it is a note (Unverified, no penalty).
 void pdo_order_on_the_source_revision() {
@@ -3968,6 +4008,7 @@ int main() {
     pdo_order_on_the_source_revision();
     caps_rules_ask_the_scedb();
     caps_on_a_cable_that_stops_at_3a();
+    pdp_epr_not_from_an_earlier_command();
     vendor_cable_full_run();
     pps_without_avs_on_r33();
     bare_epr_list_on_r33();
