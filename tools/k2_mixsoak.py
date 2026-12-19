@@ -813,7 +813,8 @@ def t_spec(dev, p, d, a):
             r = json.load(f)["result"]
     except (OSError, ValueError, KeyError):
         return {"verdict": f"pd_spec exit {rc}, no result", "items": {f"spec:{fams}:run": f"exit {rc}"}, "nums": {}, "info": info}
-    items = {f"spec:{c['key']}": c["verdict"] + (f" ({c['skip']})" if c.get("skip") else "") for c in r.get("checks", [])}
+    items = {f"spec:{c['key']}": ("marginal" if c.get("marginal") else c["verdict"]) + (f" ({c['skip']})" if c.get("skip") else "")
+             for c in r.get("checks", [])}   # a marginal time is stored Unverified: name it
     items[f"spec:{fams}:stop"] = r.get("stop")
     items[f"spec:{fams}:band"] = score_band(r.get("score"))
     fails = sum(c.get("verdict") == "fail" for c in r.get("checks", []))
