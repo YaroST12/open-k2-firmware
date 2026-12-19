@@ -39,6 +39,8 @@ and `lfs_bd_crc` / `lfs_bd_cmp` do that 8 bytes at a time: a metadata fetch of o
      matches upstream.
    - What it gives up: a bit flip in a verified commit between two fetches goes unseen until the next remount or write to
      that block.
+   - Slots: 12 (`lfs_cfg.h`). A walk fetches every metadata pair in turn, so fewer slots than pairs evict each pair before
+     the next walk (4 slots, 7 pairs: no hit, 5964 B of CRC a walk; 12: all hits, 70 B). Each slot is 4 B of `lfs_t`.
 
 ## Why it is safe
 
