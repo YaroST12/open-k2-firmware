@@ -97,7 +97,7 @@ const char* err_name(Err e) {
 const char* busy_why_name(BusyWhy w) {
     switch (w) {
         case BusyWhy::None: return "";
-        case BusyWhy::Test: return K2_P("a charger test or tool owns the port");
+        case BusyWhy::Test: return K2_P("a protocol scan or tool owns the port");
         case BusyWhy::Legacy: return K2_P("legacy unit running (PD-silent)");
         case BusyWhy::Identify: return K2_P("identify running");
         case BusyWhy::Probe: return K2_P("probe running");

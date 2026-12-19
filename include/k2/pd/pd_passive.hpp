@@ -272,7 +272,7 @@ constexpr HandbackVerdict handback_verdict(const HandbackFacts& f, bool flag_con
 constexpr const char* handback_verdict_name(HandbackVerdict v) {
     switch (v) {
     case HandbackVerdict::Allowed: return K2_P("allowed");
-    case HandbackVerdict::RefusedBusy: return K2_P("charger test running");
+    case HandbackVerdict::RefusedBusy: return K2_P("protocol scan running");
     case HandbackVerdict::NeedConfirm: return K2_P("confirm needed");
     case HandbackVerdict::RefusedNotInline: return K2_P("not inline");
     case HandbackVerdict::RefusedNoContract: return K2_P("no contract owned");

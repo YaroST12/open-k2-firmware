@@ -1244,7 +1244,7 @@ void CardsPage::paint_detail() {
     // card's section header too: no other K2 screen says it.
     const char *warn = charger_test::handover_warning(cd.handover);
     if (warn) id.put(warn);
-    else if (cur_has_spec_) id.put(K2_P("CHARGER TEST"));   // the section header (a card with a PD SPEC section too)
+    else if (cur_has_spec_) id.put(K2_P("PROTOCOLS"));   // the protocol scan's section header (a card with a PD SPEC section too)
     else cards_id_text(cd, id);
     paint_head(to_kit(tone::card(cd)), t.view(), id.view(), true, !cur_has_spec_ && !warn, warn ? kError : kDim);   // a vendor name is data
     grid_.init(c, kDY, kFooterY, &CardsPage::grid_row_fn, this);   // every row dirty: the body was cleared

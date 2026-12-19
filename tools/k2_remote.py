@@ -285,12 +285,12 @@ PD_ERRS = ["ok", "no source caps", "bad PDO position", "over the voltage cap", "
 PD_ERR_INLINE = PD_ERRS.index("inline: a live sink is attached")   # pd::Err::Inline, carried by refusals' payload byte 0
 PD_ERR_BUSY = PD_ERRS.index("busy")   # pd::Err::Busy: the status name already says it, so the text adds only the reason below
 # pd::BusyWhy in order (include/k2/pd/pd_sink.hpp): the optional second payload byte of a refused PD_REQUEST
-BUSY_WHYS = ["", "a charger test or tool owns the port", "legacy unit running (PD-silent)", "identify running", "probe running",
+BUSY_WHYS = ["", "a protocol scan or tool owns the port", "legacy unit running (PD-silent)", "identify running", "probe running",
              "re-announcing the source caps first", "negotiation in flight (previous request not settled)"]
 # pd::HandbackVerdict in order: the reply payload byte of CMD_PD_HANDBACK (allowed or the refusal reason)
 # pd::InlineCause in order (include/k2/pd/inline_cause.hpp, inline_cause_name): what latched the inline state
 INLINE_CAUSES = ["none", "load", "sink request", "vbus rise", "foreign vbus", "far rd"]
-HANDBACK_VERDICTS = ["allowed", "charger test running", "confirm needed", "not inline", "no contract owned",
+HANDBACK_VERDICTS = ["allowed", "protocol scan running", "confirm needed", "not inline", "no contract owned",
                      "far sink Request seen this attach", "already handed back this attach"]
 SINK_STATES = ["idle", "epr-entering", "epr-wait-caps", "requesting", "transition", "ready", "aborting", "failed"]
 SINK_RESULTS = ["none", "ok", "rejected", "wait-exhausted", "timeout", "tx-failed", "hard-reset", "soft-reset",
@@ -414,24 +414,24 @@ class RemoteError(RuntimeError):
         if cmd == CMD_CHARGER_TEST and status == STATUS_BUSY:
             text += " (RAM results changed; retry charger-test results)"
         if cmd == CMD_PD_REREAD and status == STATUS_BUSY:
-            text += " (a charger test, PD Stress or twin run owns the link, or a far sink is inline: nothing was changed; a run's end releases its own attach)"
+            text += " (a protocol scan, PD Stress or twin run owns the link, or a far sink is inline: nothing was changed; a run's end releases its own attach)"
         if cmd == CMD_DEBUG_LCD and status == STATUS_BUSY:
-            text += " (flash bench refused: a charger test, port owner, FC scan, UFCS probe, sniff, stepped write or scratch lease is running; nothing was written)"
+            text += " (flash bench refused: a protocol scan, port owner, FC scan, UFCS probe, sniff, stepped write or scratch lease is running; nothing was written)"
         if cmd == CMD_DEBUG_LCD and status == STATUS_NEED_CONFIRM:
             text += " (the flash bench programs and erases one debug-ring sector: add --confirm)"
         if cmd == CMD_DEBUG_CC_PROBE and status == STATUS_BUSY:
-            text += " (the K2 is not passive: a charger test, a contract, Rd, VBUS at 1 V or more; the [CCPROBE] log line names the reason)"
+            text += " (the K2 is not passive: a protocol scan, a contract, Rd, VBUS at 1 V or more; the [CCPROBE] log line names the reason)"
         if cmd == CMD_DEBUG_CC_PROBE and status == STATUS_BAD_ARG:
             text += " (sw0 with a pull-up bit, a VCONN bit with PC13 high or with PDWN on the same line; ms 10..5000; pc 0..7)"
         if cmd == CMD_DEBUG_EEPROM and status == STATUS_UNKNOWN_CMD:
             text += " (not in this build: the EEPROM dump is compiled in only with K2_EEPROM_READ=1)"
         if cmd == CMD_DEBUG_EEPROM and status == STATUS_BUSY:
-            text += " (a charger test owns the port; nothing touched the bus)"
+            text += " (a protocol scan owns the port; nothing touched the bus)"
         if cmd == CMD_DEBUG_EEPROM and status == STATUS_BAD_ARG:
             text += " (refused before the bus was touched: bus 0/1, word address 1 or 2 bytes, select 0..7, 1..32 bytes inside the array and, for one byte, inside a 256-byte block; cal-clear needs a firmware built with K2_EEPROM_CAL_CLEAR=1, restore one with K2_EEPROM_WRITE=1)"
         if cmd == CMD_EMARKER_PROBE and status == STATUS_BUSY:
             text += (f" (refused, nothing was driven: {RA_PROBE_REFUSALS[payload[0]]})" if payload and 0 < payload[0] < len(RA_PROBE_REFUSALS)
-                     else " (the K2 is not passive: a charger test is running, or the port is not idle)")
+                     else " (the K2 is not passive: a protocol scan is running, or the port is not idle)")
         if cmd == CMD_EMARKER_PROBE and status == STATUS_BAD_ARG and payload and 0 < payload[0] < len(RA_PROBE_ARG_ERRORS):
             text += f" ({RA_PROBE_ARG_ERRORS[payload[0]]})"
         if cmd in (CMD_PD_REQUEST, CMD_PD_RESET, CMD_PD_RELEASE, CMD_PD_ATTACH) and payload and payload[0] < len(PD_ERRS) and payload[0]:
@@ -440,20 +440,20 @@ class RemoteError(RuntimeError):
             elif cmd == CMD_PD_REQUEST and len(payload) > 1 and 0 < payload[1] < len(BUSY_WHYS):
                 text += f" ({BUSY_WHYS[payload[1]]})"
         if cmd == CMD_EM_LIB and status == STATUS_BUSY:
-            text += " (a charger test or an FC release owns the link: the library waits for it)"
+            text += " (a protocol scan or an FC release owns the link: the library waits for it)"
         if cmd == CMD_STORE and status == STATUS_BUSY:
-            text += " (a charger test or an FC release owns the link: the flash store waits for it)"
+            text += " (a protocol scan or an FC release owns the link: the flash store waits for it)"
         if cmd == CMD_TWIN and status == STATUS_BUSY:
-            text += " (a twin run, a charger test or an FC release owns the link: the library waits for it; `twin status`, `twin cancel`)"
+            text += " (a twin run, a protocol scan or an FC release owns the link: the library waits for it; `twin status`, `twin cancel`)"
         if cmd in (CMD_CARDS, CMD_PD_SPEC, CMD_BATTERY, CMD_LOOP_PROBE, CMD_TRANS_CAP) and status == STATUS_BUSY:
             text += " (a PD timing run owns the link: the flash store waits for it, retry after the run)"
         if cmd == CMD_SETTINGS and status == STATUS_NEED_CONFIRM:
             text = (f"command {cmd} failed: refused: that USB mode drops the function this session talks over "
                     "(after the replug this host cannot reach the K2): add --confirm")
         if cmd == CMD_SETTINGS and status == STATUS_BUSY:
-            text += " (a charger test or a tool owns the ports, or flash refused the write)"
+            text += " (a protocol scan or a tool owns the ports, or flash refused the write)"
         if cmd == CMD_ACTION and status == STATUS_BUSY:
-            text += (" (a charger test or an FC release owns the ports, a negotiation or the charger read is in flight: the action did not"
+            text += (" (a protocol scan or an FC release owns the ports, a negotiation or the charger read is in flight: the action did not"
                      " run; the K2 log names which)")
         if cmd == CMD_IDENTIFY_DEVICE and payload and payload[0] == PD_ERR_INLINE:
             # the inline Identify refusal (BadArg + pd::Err::Inline), not "busy": a live sink is
@@ -3313,7 +3313,7 @@ def _cards(link, payload, what):
     _need(p, 1, what)
     if p[0]:
         e = CARD_ERRS[p[0]] if p[0] < len(CARD_ERRS) else str(p[0])
-        raise CardsFailed(f"cards {what}: {e}" + (" (a charger test is running)" if e == "Busy" else ""))
+        raise CardsFailed(f"cards {what}: {e}" + (" (a protocol scan is running)" if e == "Busy" else ""))
     return p
 
 
@@ -3562,7 +3562,7 @@ def cmd_cards(link, a):
             _cards(link, [10, a.src & 255, a.src >> 8, a.dst & 255, a.dst >> 8, 1], "merge")
         except CardsFailed as e:
             why = {"Full": "a charger keeps at most 3 lists", "Invalid": "the same card, two lists that are the same list through the same cable (delete one), or an old v1 list; the K2 log says which",
-                   "Busy": "a charger test runs or its save is still pending: try again when it is idle"}
+                   "Busy": "a protocol scan runs or its save is still pending: try again when it is idle"}
             k = next((k for k in why if f": {k}" in str(e)), None)
             raise CardsFailed(f"cards merge: {k}: {why[k]}" if k else str(e)) from None
         return {"cards": "merge", "src": a.src, "no": a.dst, "card": _card_with_tag(link, a.dst)}
@@ -5674,7 +5674,7 @@ SNIFF_END = {0: "none", 1: "full", 2: "idle", 3: "detach", 4: "timeout", 5: "can
 
 
 LISTEN_END = {0: "none", 1: "done", 2: "stopped", 3: "lost the port"}   # pd::ListenEnd
-LISTEN_REFUSALS = {1: "bad argument", 2: "busy: a charger test, PD Stress, a trigger or another tool owns the link",
+LISTEN_REFUSALS = {1: "bad argument", 2: "busy: a protocol scan, PD Stress, a trigger or another tool owns the link",
                    3: "inline: a sink or host is attached behind the K2", 4: "Rd is pinned at boot (self-powered)",
                    5: "the e-marker spoof or Ra mode is armed", 6: "a listen window is already running"}   # pd::ListenRefusal
 LISTEN_PORTS = {"auto": 0, "top": 1, "bottom": 2}   # a label only: the top plug and the bottom receptacle share the CC nets
@@ -7537,7 +7537,7 @@ def build_parser():
     sr.add_argument("--wait", type=float, default=REREAD_POLL_S, help="seconds to wait for the run, attach phase included")
     sr.add_argument("--abort", action="store_true", help="stop a run and release the lab attach, whoever made it: the re-read's own, `pd attach` / "
                     "`pd request` (back to 5 V first), a finished re-read's Rd. Refused (busy, nothing changed) while a "
-                    "charger test, PD Stress or twin run owns the link or a far sink is inline")
+                    "protocol scan, PD Stress or twin run owns the link or a far sink is inline")
     sr.add_argument("--line", type=int, choices=(0, 1, 2), default=None,
                     help="debug: the attach scan may take only this CC line (Rd then goes on that line alone); with another "
                          "line already taken and no contract the run forgets it first. Stays set for later attaches (a charger "

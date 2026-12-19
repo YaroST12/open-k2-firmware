@@ -84,7 +84,7 @@ constexpr const char *kFooters[] = {
     "Keep the output empty",  "Running. Keep port empty",   "Resuming after K2 reboot", "Stopping. Returning to 5V",
     "Pick at least one test", "Result saved",               "Result discarded",         "Save failed. Flash full",
     "Save failed",            "Result unreadable",          "Another run holds port",   "No PD source",
-    "Load inline. Unplug it", "No picked test applies",     "Busy. Charger test runs",    "Already running",
+    "Load inline. Unplug it", "No picked test applies",     "Busy. Protocol scan runs",   "Already running",
     "No power meter",
 };
 enum Foot : uint8_t {

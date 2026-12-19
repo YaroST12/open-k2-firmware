@@ -31,7 +31,7 @@ var K2Proto = (function () {
   // include/k2/pd/pd_sink.hpp and include/k2/pd/pd_identify.hpp enums, in order
   var PD_ERRS = ["ok", "no source caps", "bad PDO position", "over the voltage cap", "voltage outside the PDO range",
                  "inline: a live sink is attached", "busy", "PDO advertises no current"];
-  var BUSY_WHYS = ["", "a charger test or tool owns the port", "legacy unit running (PD-silent)", "identify running", "probe running",
+  var BUSY_WHYS = ["", "a protocol scan or tool owns the port", "legacy unit running (PD-silent)", "identify running", "probe running",
                    "re-announcing the source caps first", "negotiation in flight (previous request not settled)"];
   var SINK_STATES = ["idle", "epr-entering", "epr-wait-caps", "requesting", "transition", "ready", "aborting", "failed"];
   var SINK_RESULTS = ["none", "ok", "rejected", "wait-exhausted", "timeout", "tx-failed", "hard-reset", "soft-reset",
@@ -1339,7 +1339,7 @@ var K2Proto = (function () {
   };
   // ---- device twins (command 0x63, tools/twin_proto.py; op codes remote_proto.hpp kTw*) ------------------------------------
   var TWIN_ERRS = ["ok", "library full", "invalid twin", "no such twin", "flash error", "name in use", "storage full",
-                   "busy (a twin run, a charger test or an FC release owns the link)", "no charger list", "learn failed"];
+                   "busy (a twin run, a protocol scan or an FC release owns the link)", "no charger list", "learn failed"];
   var TWIN_LEARN_NAMES = ["ok", "no identify", "not inline", "nothing sniffed", "not stored"];
   var TWIN_IQ_PHASES = ["idle", "reset", "sniff", "settle", "ask", "reset back", "sniff back", "done", "aborted"];
   var TWIN_IQ_STEPS = ["Discover Identity", "Get_Sink_Cap", "Get_Sink_Cap_Extended", "Get_Revision", "Discover SVIDs",
@@ -1636,7 +1636,7 @@ var K2Proto = (function () {
   // (include/k2/chargertest/report_card.hpp; tools/report_card.py and docs/site/r/card.js decode all of it).
   var CARD_LEVELS = [undefined, "light", "deep", "old"];   // charger_test::Level 1..3 (0 = Medium has no key, as k2_remote)
   var CARD_STATES = ["Setup", "Verify 5V", "Negotiating", "Hold", "Return to 5V", "Complete", "Stopped", "UNSAFE: unplug source", "Detach charger", "Initializing...", "SVOOC ceiling", "PD spec"];
-  var CARD_ERRS = ["ok", "invalid", "not found", "flash error", "full", "a charger test is running"];
+  var CARD_ERRS = ["ok", "invalid", "not found", "flash error", "full", "a protocol scan is running"];
   var CARD_CHUNKS = 6;   // v10: 250 bytes / 48 = 5.2 -> 6 chunks (the summary below only reads the header, older firmwares send fewer)
   function cardsOk(p, what) {
     need(p, 1, what);
@@ -2426,7 +2426,7 @@ var K2Proto = (function () {
   };
 
   // ---- lab hand-back (command 0x49): the whole Fix sequence, one Hard Reset; the verdict is the reply payload ----
-  var HANDBACK_VERDICTS = ["allowed", "charger test running", "confirm needed", "not inline", "no contract owned",
+  var HANDBACK_VERDICTS = ["allowed", "protocol scan running", "confirm needed", "not inline", "no contract owned",
                            "far sink Request seen this attach", "already handed back this attach"];
   function handbackText(v) { return v < HANDBACK_VERDICTS.length ? HANDBACK_VERDICTS[v] : "verdict " + v; }
   K2Remote.prototype.pdHandback = async function (confirm) {

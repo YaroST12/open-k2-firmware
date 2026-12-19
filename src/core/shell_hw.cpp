@@ -316,7 +316,7 @@ constexpr auto kAllowedOpts = []() {
 
 // Nothing else may own the pins; `drives` adds the rules of the raw `dp`/`dm` commands.
 const char* lab_guard(bool drives) {
-    if (g_st.ui->ports_busy()) return K2_P("busy (charger test or release running)");
+    if (g_st.ui->ports_busy()) return K2_P("busy (protocol scan or release running)");
     if (dpsniff::armed() || dpsniff::streaming()) return K2_P("busy (sniff active)");
     if (fctrig::scan_running()) return K2_P("busy (scan running)");
     if (fctrig::ufcs_probe_running()) return K2_P("busy (ufcs probe running)");
@@ -1158,7 +1158,7 @@ struct Hw final : shell::Backend {
 
     const char* fc_reset() override {
         if (remote::fc_refused(remote::kFcReset, g_st.ui->charger_test_busy(), g_st.ui->ports_busy()))
-            return K2_P("busy (charger test running: stop it first)");
+            return K2_P("busy (protocol scan running: stop it first)");
         fc_stop();
         return nullptr;
     }

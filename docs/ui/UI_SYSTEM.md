@@ -1152,7 +1152,7 @@ Renders (`test_ui_mockup`): `settings`, `settings_ct`, `k2_autorotate`, `setting
 |---|---|
 | `ON` / `OFF` tails | A user decision (`UI_DESIGN.md` 3.3). Keep |
 
-### 7.10a Charger test settings (`CtSettingsPage`, masthead `CT SETUP`)
+### 7.10a Charger test settings (`CtSettingsPage`, masthead `SETUP`; the charger test's own masthead is `SCAN`, user 2026-12-19)
 
 Lab (user 2026-12-05). One page, two entries: the K2 page's `Scan protocols` row and the charger
 test's Tests `Settings` row. It is a menu (`Menu::CtSettings`, remote page `ctsettings`, `settings/ctsettings`) pushed over

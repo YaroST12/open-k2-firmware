@@ -538,7 +538,7 @@ class Decoders(unittest.TestCase):
 
     def test_pd_request_busy_names_the_gate_once(self):
         # 2026-11-15 UGREEN QA: "busy (busy (identify running))" for a request refused while the previous one was in flight.
-        for why, word in ((1, "charger test"), (2, "legacy"), (3, "identify"), (4, "probe"), (5, "re-announcing"),
+        for why, word in ((1, "protocol scan"), (2, "legacy"), (3, "identify"), (4, "probe"), (5, "re-announcing"),
                           (6, "in flight")):
             text = str(kr.RemoteError(kr.STATUS_BUSY, kr.CMD_PD_REQUEST, bytes([kr.PD_ERR_BUSY, why])))
             self.assertIn(word, text)
@@ -1547,7 +1547,7 @@ class ActivePd(unittest.TestCase):
         # a library write during a charger test is Busy + kEmErrBusy: the message says what owns the link
         e = kr.RemoteError(kr.STATUS_BUSY, kr.CMD_EM_LIB, bytes([7]))
         self.assertIn("busy", str(e))
-        self.assertIn("charger test", str(e))
+        self.assertIn("protocol scan", str(e))
 
     def test_emarker_spoof_status_names_a_builtin(self):
         # a built-in identity has no library id: byte 8 names it (id + 1); an 8-byte reply (older firmware) prints no "id 0"
@@ -1565,13 +1565,13 @@ class ActivePd(unittest.TestCase):
         # a store save during a charger test or an FC release is Busy with no payload
         e = kr.RemoteError(kr.STATUS_BUSY, kr.CMD_STORE)
         self.assertIn("busy", str(e))
-        self.assertIn("charger test", str(e))
+        self.assertIn("protocol scan", str(e))
 
     def test_action_busy_is_not_need_confirm(self):
         # a declined action (ports busy, negotiation in flight) is Busy, and the message says so
         e = kr.RemoteError(kr.STATUS_BUSY, kr.CMD_ACTION)
         self.assertIn("busy", str(e))
-        self.assertIn("charger test", str(e))
+        self.assertIn("protocol scan", str(e))
         self.assertNotIn("confirm", str(e).lower())
 
     def test_identify_device_confirm_help_says_it_does_nothing(self):

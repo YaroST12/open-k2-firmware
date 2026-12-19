@@ -192,7 +192,7 @@ class Cards(unittest.TestCase):
         self.assertIn("NotFound", str(e.exception))
         with self.assertRaises(kr.CardsFailed) as e:
             run(["cards", "delete", "9", "--confirm"], [bytes([5])])
-        self.assertIn("charger test", str(e.exception))
+        self.assertIn("protocol scan", str(e.exception))
         bad = bytearray(PAYLOAD)
         bad[29] = 99
         with self.assertRaises(kr.CardsFailed):

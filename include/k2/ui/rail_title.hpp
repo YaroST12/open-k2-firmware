@@ -26,8 +26,8 @@ struct Title {
 inline constexpr Title kNone{""};   // Home and a page that has no rail text
 // A masthead is the page's own name, the row or page you came from, in upper case; shortened only when it does not fit (8 characters).
 // Rotation pages.
-inline constexpr Title kHome{"HOME"}, kNum{"NUMBERS"}, kTest{"TEST"}, kLine{"LINES"}, kK2{"K2"}, kGraph{"GRAPHS"}, kRipple{"RIPPLE"};
-// Charger test stages.
+inline constexpr Title kHome{"HOME"}, kNum{"NUMBERS"}, kTest{"SCAN"}, kLine{"LINES"}, kK2{"K2"}, kGraph{"GRAPHS"}, kRipple{"RIPPLE"};
+// Scan protocols (the charger test: masthead SCAN, its settings SETUP, user 2026-12-19) stages.
 inline constexpr Title kWait{"WAITING"}, kResult{"RESULTS"}, kSteps{"STEPS"}, kDetail{"DETAIL"};
 // Bench places (the Who's attached tabs name themselves with these).
 inline constexpr Title kMeter{"METER"}, kCharger{"CHARGER"}, kCable{"CABLE"}, kSink{"SINK"}, kBattery{"BATTERY"}, kLog{"LOG"}, kLink{"LINK"};
@@ -35,7 +35,7 @@ inline constexpr Title kMeter{"METER"}, kCharger{"CHARGER"}, kCable{"CABLE"}, kS
 inline constexpr Title kSys{"SYSTEM"}, kDiagnosis{"PD DIAG"}, kFcTrig{"TRIGGER"}, kPdTrig{"PD TRIG"},
     kSpoof{"SPOOF"}, kUsb{"USB LINK"}, kRotate{"AUTOROT"}, kShare{"SHARE"}, kTwin{"TWIN"}, kTwins{"SINK LIB"}, kProbe{"PROBE"}, kStress{"STRESS"},
     kSpec{"PD SPEC"}, kMemory{"MEMORY"}, kDisplay{"DISPLAY"}, kHomeBoxes{"HOME BOX"}, kDim{"DIM"}, kOff{"OFF"}, kTools{"TOOLS"}, kLimit{"LIMIT"},
-    kQr{"QR"}, kLibrary{"LIBRARY"}, kCompat{"COMPAT"}, kChgLib{"CHG LIB"}, kCtSetup{"CT SETUP"};
+    kQr{"QR"}, kLibrary{"LIBRARY"}, kCompat{"COMPAT"}, kChgLib{"CHG LIB"}, kCtSetup{"SETUP"};
 inline constexpr Title kCards = kChgLib, kEmarker = kCable;   // CHG LIB beside SINK LIB (coordinator 2026-12-05)
 // k2-plain-end
 

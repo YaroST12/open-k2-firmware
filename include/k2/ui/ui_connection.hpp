@@ -316,7 +316,7 @@ constexpr const char *sv_word(const pd::SvEntry &e) {
     case pd::SvState::Blocked:
         switch (e.why) {
         case pd::SvWhy::Inline: return K2_P("inline: blocked");
-        case pd::SvWhy::ChargerTest: return K2_P("charger test");
+        case pd::SvWhy::ChargerTest: return K2_P("protocol scan");
         case pd::SvWhy::XiaomiChain: return K2_P("Xiaomi chain");
         case pd::SvWhy::Pd20: return K2_P("not in PD 2.0");
         case pd::SvWhy::NoEpr: return K2_P("no EPR bit");
