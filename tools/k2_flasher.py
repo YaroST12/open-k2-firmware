@@ -1641,6 +1641,13 @@ def main():
     args = build_parser().parse_args()
     if args.command in ("inspect", "pack"):
         return run(args, None)
+    path = getattr(args, "path", None)
+    if path and not args.k2 and os.fsdecode(path).startswith("/dev/hidraw"):
+        # a hidraw node dies with the app's enumeration and the bootloader gets a new one: follow the K2's port instead
+        try:
+            args.k2, args.path = k2_select.find(path)["port"], None
+        except k2_select.K2SelectError:
+            pass                                  # not on the bus (odd sysfs): keep the path as given
     if getattr(args, "k2", None) or not getattr(args, "path", None):   # an explicit --path already names its K2
         rc = k2_select.apply_cli(args, "k2_flasher")
         if rc:

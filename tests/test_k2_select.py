@@ -434,6 +434,24 @@ class Locks(Fake):
 
 
 class Flasher(Fake):
+    def run_main(self, *argv):
+        seen = []
+        os.environ["K2_FLASHER_LOG"] = str(Path(self.tmp.name) / "f.log")
+        with patch.object(sys, "argv", ["k2_flasher.py", *argv]), patch.object(kf, "run", lambda a, log: seen.append(a) or 0):
+            kf.main()
+        return seen[0]
+
+    def test_a_hidraw_path_becomes_its_k2_so_the_bootloader_is_followed(self):
+        # the bootloader gets a new hidraw node: the path would point at nothing after the app resets
+        a = self.run_main("flash", "x.k2", "--auto-dfu", "--path", "/dev/hidraw3")
+        self.assertEqual((a.k2, a.path), ("3-2", None))
+        self.assertEqual(os.environ["K2_DEVICE"], "3-2")
+
+    def test_an_unknown_path_is_kept(self):
+        remove_k2(self.root, "7-1.4")
+        a = self.run_main("probe", "--path", "/dev/hidraw9")
+        self.assertEqual(a.path, "/dev/hidraw9")
+
     def test_backup_names_and_log_carry_the_port(self):
         os.environ["K2_DEVICE"] = "3-2"
         self.assertTrue(str(kf.default_backup_dir()).endswith("-3-2"))
