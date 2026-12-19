@@ -276,6 +276,11 @@ class Opening(Fake):
         os.environ["K2_DEVICE"] = "3-2"
         self.assertEqual(self.open("/dev/hidraw2"), b"/dev/hidraw2")
 
+    def test_any_does_not_license_a_silent_pick_at_open(self):
+        os.environ["K2_DEVICE"] = "any"
+        with self.assertRaises(sel.AmbiguousK2):
+            self.open()
+
     def test_one_k2_unselected_opens_as_before(self):
         remove_k2(self.root, "7-1.4")
         self.assertEqual(self.open(), b"/dev/hidraw3")
@@ -311,6 +316,17 @@ class Ports(Fake):
         self.assertEqual(kr.find_cdc_port(), "/dev/ttyACM1")
         with patch("os.path.exists", lambda p: True):
             self.assertEqual(ks.port_candidates("/dev/ttyACM0"), ["/dev/ttyACM1"])
+
+    def test_stream_default_port_never_falls_back_to_ttyacm0(self):
+        os.environ["K2_DEVICE"] = "3-2"
+        remove_k2(self.root, "3-2")
+        with self.assertRaises(sel.NoSuchK2):
+            ks.default_port()
+        err = io.StringIO()
+        with redirect_stderr(err):
+            rc = ks.main(["record", "--out", self.tmp.name + "/s"])
+        self.assertEqual(rc, 2)
+        self.assertIn("shows no shell port", err.getvalue())
 
     def test_stream_port_gone_gives_no_candidate_instead_of_the_other_k2(self):
         os.environ["K2_DEVICE"] = "3-2"
@@ -456,6 +472,22 @@ class Mixsoak(Fake):
         with patch.object(ms.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or types.SimpleNamespace(returncode=0, stdout="{}", stderr="")):
             ms.Device(root="/r").k2("ping", retry_s=0)
         self.assertEqual(seen[0][1:], ["/r/tools/k2_remote.py", "--json", "ping"])
+
+    def test_every_emitted_command_line_parses_in_its_real_tool(self):
+        os.environ["K2_DEVICE"] = "3-2"
+        k = sel.child_args()
+        import ct_start
+        import pd_spec
+        kr.build_parser().parse_args(["--json", *k, "ping"])
+        self.assertEqual(ct_start.parse_args([*k, "--units", "pd", "--level", "light", "--cable", "off", "--wait", "5"]).k2, "3-2")
+        self.assertEqual(pd_spec.build_parser().parse_args([*k, "run", "--charger", "mixsoak", "--confirm"]).k2, "3-2")
+        # the tools whose parser sits inside main(): run them offline and see that argparse did not refuse --k2
+        for argv in (["pd_trace.py", *k, "decode", "/nonexistent/x"], ["k2_stream.py", "record", *k, "--out", self.tmp.name + "/o",
+                                                                        "--port", "/nonexistent/tty"]):
+            r = subprocess.run([sys.executable, str(TOOLS / argv[0]), *argv[1:]], capture_output=True, text=True,
+                               env=dict(os.environ, K2_SYSFS=str(self.root)))
+            self.assertNotIn("unrecognized arguments", r.stderr, argv[0])
+            self.assertNotIn("usage:", r.stderr, argv[0])
 
     def test_the_recorder_guard_looks_at_this_k2_only(self):
         pg = "101 python3 tools/k2_stream.py record --k2 3-2 --out a\n102 python3 tools/k2_stream.py record --k2 7-1.4 --out b\n"

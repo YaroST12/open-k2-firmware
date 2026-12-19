@@ -51,7 +51,11 @@ BY_ID_GLOB = "usb-WITRN_Open-K2_Logger_*-if*"   # the logger's product string; t
 def default_port(by_id_dir="/dev/serial/by-id"):
     """The selected K2's tty from sysfs (K2_DEVICE set: two K2s share one by-id name); else the by-id path below."""
     if k2_select.current():
-        return k2_select.cdc_port() or FALLBACK_PORT
+        port = k2_select.cdc_port()
+        if not port:   # never fall back to ttyACM0: with two K2s that may be the other one
+            raise k2_select.NoSuchK2(f"the selected K2 (USB port {k2_select.current()}) shows no shell port (tty); "
+                                     f"the K2s on this PC:\n{k2_select.listing(k2_select.list_k2s())}")
+        return port
     return _by_id_port(by_id_dir)
 
 
@@ -898,7 +902,11 @@ def main(argv=None):
         if rc:
             return rc
     if a.port is None:
-        a.port = default_port()
+        try:
+            a.port = default_port()
+        except k2_select.K2SelectError as e:
+            print(f"k2_stream: {e}", file=sys.stderr)
+            return 2
     try:
         sess, ok, summary = record(a)
     except OSError as e:

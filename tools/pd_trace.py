@@ -1179,6 +1179,8 @@ def run_diagnose(a):
 def main(argv=None):
     p = argparse.ArgumentParser(description="PD black box: read and decode the K2's FUSB302 / PD trace ring")
     p.add_argument("--path", help="hidraw path (default: auto-detect)")
+    import k2_select
+    k2_select.add_argument(p)
     p.add_argument("--timeout", type=float, default=1.0)
     sub = p.add_subparsers(dest="cmd", required=True)
     for name, h in (("live", "poll the ring and print events as they arrive"), ("dump", "print everything in the ring once")):
@@ -1266,6 +1268,10 @@ def main(argv=None):
 
     import k2_lock
     import k2_remote
+    if a.k2 or not a.path:       # every command from here on talks to a K2 over HID
+        rc = k2_select.apply_cli(a, "pd_trace")
+        if rc:
+            return rc
     try:
         with k2_lock.hold():
             link = open_link(a.path, a.timeout)

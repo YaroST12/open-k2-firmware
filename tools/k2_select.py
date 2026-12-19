@@ -10,7 +10,7 @@ re-enumeration of a flash. Select with --k2 <id> or K2_DEVICE=<id>; <id> is one 
     /dev/hidraw3     the hidraw node of that K2 (also hidraw3)
     usb:3:24         bus:address (changes at every re-enumeration: resolved once, then pinned to the port path)
     0001             a serial, when exactly one K2 reports it
-    any              the old behaviour: the first K2 found, no selection (tests, one-off scripts)
+    any              no selection and no sysfs scan at start (the tests): opening a K2 still refuses when several are plugged in
 apply() resolves it to the port path and writes that to K2_DEVICE, so every child process inherits the same K2.
 With no selector and one K2 plugged in, apply() pins that K2; with two or more it refuses and lists them: never
 picks one silently. The listing reads sysfs only (no USB traffic). K2_SYSFS overrides /sys (tests).
