@@ -371,6 +371,29 @@ void test_auto_waits_for_the_drivers_own_reread() {
     CHECK_EQ(int(drive(a, in, now, 200)), int(AutoAct::Start));
 }
 
+// due(): owed from the attach's first contract until the read starts, also through the wake's own re-read (a host's idle check read
+// "idle" there and its next test landed inside the read, soak 2026-12-19); not before any contract, never once spent.
+void test_auto_due_from_the_contract_until_the_start() {
+    AutoRead a;
+    std::uint32_t now = kT0;
+    AutoIn none = owned(1);
+    none.contract = false;
+    CHECK_EQ(int(drive(a, none, now, 100)), int(AutoAct::None));
+    CHECK_EQ(int(a.due()), 0);
+    CHECK_EQ(int(drive(a, owned(1), now, 100)), int(AutoAct::None));
+    CHECK_EQ(int(a.due()), 1);
+    AutoIn rr = owned(1);
+    rr.reread_running = true;
+    CHECK_EQ(int(drive(a, rr, now, 500)), int(AutoAct::None));
+    CHECK_EQ(int(a.due()), 1);
+    CHECK_EQ(int(drive(a, owned(1), now, kAutoSettleMs + 20)), int(AutoAct::Start));
+    CHECK_EQ(int(a.due()), 0);
+    CHECK_EQ(int(drive(a, owned(1, true), now, 500)), int(AutoAct::None));
+    CHECK_EQ(int(a.due()), 0);
+    CHECK_EQ(int(drive(a, owned(2), now, 10)), int(AutoAct::None));   // a new attach: owed again once its contract is held
+    CHECK_EQ(int(a.due()), 1);
+}
+
 void test_auto_never_runs_without_a_contract_of_our_own() {
     AutoRead a;
     std::uint32_t now = kT0;
@@ -618,6 +641,7 @@ int main() {
     test_wire_outcome_maps_the_reread_masks();
     test_auto_starts_once_on_an_owned_contract_after_the_settle();
     test_auto_waits_for_the_drivers_own_reread();
+    test_auto_due_from_the_contract_until_the_start();
     test_auto_never_runs_without_a_contract_of_our_own();
     test_auto_never_runs_inline_or_beside_a_tool();
     test_auto_aborts_at_once_when_the_link_stops_being_ours();

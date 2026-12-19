@@ -228,8 +228,9 @@ class Decoders(unittest.TestCase):
         base = bytes(54)
         self.assertNotIn("survey", kr.decode_state(base))          # a build before the survey bytes
         s = kr.decode_state(base + bytes([1, 3, 7]))
-        self.assertEqual(s["survey"], {"running": True, "resolved": 3, "planned": 7})
+        self.assertEqual(s["survey"], {"running": True, "due": False, "resolved": 3, "planned": 7})
         self.assertFalse(kr.decode_state(base + bytes([0, 7, 7]))["survey"]["running"])
+        self.assertTrue(kr.decode_state(base + bytes([2, 0, 0]))["survey"]["due"])   # the attach's auto read is owed
 
     def test_state_no_pd_flag(self):
         base = bytes(40)

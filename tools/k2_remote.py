@@ -451,7 +451,8 @@ class RemoteError(RuntimeError):
         if cmd == CMD_SETTINGS and status == STATUS_BUSY:
             text += " (a charger test or a tool owns the ports, or flash refused the write)"
         if cmd == CMD_ACTION and status == STATUS_BUSY:
-            text += " (a charger test or an FC release owns the ports, or a negotiation is in flight: the action did not run)"
+            text += (" (a charger test or an FC release owns the ports, a negotiation or the charger read is in flight: the action did not"
+                     " run; the K2 log names which)")
         if cmd == CMD_IDENTIFY_DEVICE and payload and payload[0] == PD_ERR_INLINE:
             # the inline Identify refusal (BadArg + pd::Err::Inline), not "busy": a live sink is
             # attached, the K2 transmits nothing, the Sink tab shows the sniffed identity
@@ -730,7 +731,7 @@ def decode_state(p):
     if len(p) >= 54:                              # what latched the inline state (pd::InlineCause), after the reset flags
         st["inline_cause"] = INLINE_CAUSES[p[53]] if p[53] < len(INLINE_CAUSES) else str(p[53])
     if len(p) >= 57:                              # the charger survey ("Reading charger n/m"), after the inline cause
-        st["survey"] = {"running": bool(p[54] & 1), "resolved": p[55], "planned": p[56]}
+        st["survey"] = {"running": bool(p[54] & 1), "due": bool(p[54] & 2), "resolved": p[55], "planned": p[56]}
     return st
 
 

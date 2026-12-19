@@ -1259,7 +1259,7 @@ struct StateInfo {
     uint32_t cable_age_s = 0; // seconds since the e-marker scan
     uint32_t reset_flags = 0; // CRM CTRLSTS reset flags of this boot (bits 26..31: PIN POR SW IWDG WWDG LPWR)
     uint8_t inline_cause = 0; // pd::InlineCause of the inline latch (0 = none / not inline), appended after reset_flags
-    uint8_t survey_flags = 0, survey_resolved = 0, survey_planned = 0;   // survey::state(): bit0 running; fields done / asked
+    uint8_t survey_flags = 0, survey_resolved = 0, survey_planned = 0;   // survey::state(): bit0 running, bit1 auto read due; fields done / asked
 };
 constexpr uint8_t kLinkStale = 1 << 0, kLinkWaiting = 1 << 1, kLinkInline = 1 << 2,
                   kLinkCableStale = 1 << 3, kLinkCableScanned = 1 << 4,

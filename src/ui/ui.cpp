@@ -1772,7 +1772,11 @@ void Ui::refresh_action_views(uint32_t now_ms) {
 
 bool Ui::wake_source() {
     // A running re-read is the wake already: a rescan over it would cycle CC in its attach.
-    if (ports_busy() || reset_gap_ || fusb302::reread_status().state == pd::RereadState::Running) return false;
+    if (ports_busy()) return false;   // run_action logged it
+    if (reset_gap_ || fusb302::reread_status().state == pd::RereadState::Running) {
+        K2LOG("[RESCAN] busy: a re-read or a link reset is in flight\n");
+        return false;
+    }
     pd::set_fake(0); link_.clear_force();   // as rescan_source: a press drops a debug / forced link first
     const bool dark = ctx_.pm_online && ctx_.vbus_fast_mv >= 0 && ctx_.vbus_fast_mv < raguard::kVbusAttachedMv;
     if (dark && fusb302::sink_status().state != pd::SinkState::Ready && auto_read_block() == pd::SvWhy::None &&
@@ -1814,6 +1818,7 @@ bool Ui::rescan_source() {
     // The survey (core/survey.cpp) runs from the same press: the questions the page cannot answer from what it heard. A survey
     // still reading owns the sink's gate, so a second press waits for it.
     const bool reading = survey::running();
+    if (reading) K2LOG("[RESCAN] busy: the charger read is still running\n");   // the attach's auto read, or an earlier press
     const rescan::Result res = reading ? rescan::Result::Busy : rescan::request();
     if (!reading) survey::on_refresh(res, false);   // ports_busy() was refused above: no charger test
     return res != rescan::Result::Busy;

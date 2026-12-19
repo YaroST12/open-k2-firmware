@@ -1077,6 +1077,8 @@
   "1080": "[PWR] VBUS pulses over: steady at %d mV\n",
   "1081": "[TEST] spoof refused: VBUS pulses, a USB-A port (%u ms period)\n",
   "1082": "[PWR] VBUS pulses over: a sink (%d mA, inline %d)\n",
-  "1083": "[PWR] VBUS pulses over: the run's Rd\n"
+  "1083": "[PWR] VBUS pulses over: the run's Rd\n",
+  "1084": "[RESCAN] busy: a re-read or a link reset is in flight\n",
+  "1085": "[RESCAN] busy: the charger read is still running\n"
  }
 }

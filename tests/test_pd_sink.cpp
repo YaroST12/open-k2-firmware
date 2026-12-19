@@ -375,6 +375,106 @@ static void caps_after_skedb_marks_a_reannounce() {
     CHECK_EQ(n.sink.caps_after_skedb(), false);
 }
 
+// A sink-initiated Request (or a release) asked while our informational EPR_Get_Source_Cap is answered waits for the whole list:
+// queued at once, the next chunk request overwrote it in the one TX slot and the Accept timer ended in our Hard Reset
+// (Baseus 140W, `pd attach` 2 s after a wake, soak 2026-12-19). Answers to caps never wait (CHARGER_QUIRKS row 1).
+static void sink_request_waits_for_our_epr_info_list() {
+    {
+        Rig r;
+        SourceCaps info;
+        r.sink.bind_epr_info(&info);
+        r.caps.pdos[0] = decode_pdo(0x0081912C);
+        r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+        r.sink.request_epr_info(r.now); r.pump();
+        const std::size_t n0 = r.sent.size();
+        CHECK_EQ(int(r.sink.trigger({2, 0, 0}, r.now)), int(Err::Ok));   // no pump: the driver has not taken it yet
+        info = make_caps(true); info.epr_partial = true;
+        std::uint8_t chunk[28] = {};
+        const std::uint16_t eh = 40 | (1u << 15);
+        chunk[0] = eh & 0xFF; chunk[1] = eh >> 8;
+        r.sink.on_message(Sop::Sop, make_header(kExtEprSourceCaps, 7, 2, true) | (1u << 8), chunk, r.now);
+        r.pump();
+        CHECK_EQ(r.sent.size(), n0 + 1);                        // the chunk request only: no Request between the chunks
+        CHECK_EQ(int(r.sent.back().header & 0x1F), int(kExtEprSourceCaps));
+        info.epr_partial = false;
+        const std::uint16_t eh1 = 40 | (1u << 11) | (1u << 15);
+        chunk[0] = eh1 & 0xFF; chunk[1] = eh1 >> 8;
+        r.sink.on_message(Sop::Sop, make_header(kExtEprSourceCaps, 5, 2, true) | (1u << 8), chunk, r.now);
+        r.pump();
+        CHECK_EQ(int(r.sink.status().epr_info), int(EprInfo::Got));
+        r.run(20);
+        CHECK_EQ(r.sent.size(), n0 + 2);
+        CHECK_EQ(r.last_type(), kDataRequest);
+        CHECK_EQ(int((r.last_rdo() >> 28) & 7), 2);
+        r.accept_and_ready();
+        r.run(kAcceptMs + 200);
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+        CHECK_EQ(int(r.sink.status().hard_resets), 0);
+        for (const TxMsg& m : r.sent) CHECK_EQ(int(m.hard_reset), 0);
+    }
+    {   // a silent source: the deferred Request goes out when the info wait ends, no Hard Reset
+        Rig r;
+        SourceCaps info;
+        r.sink.bind_epr_info(&info);
+        r.caps.pdos[0] = decode_pdo(0x0081912C);
+        r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+        r.sink.request_epr_info(r.now); r.pump();
+        const std::size_t n0 = r.sent.size();
+        r.sink.trigger({2, 0, 0}, r.now); r.pump();
+        CHECK_EQ(r.sent.size(), n0);
+        r.run(kEprInfoMs + 20);
+        CHECK_EQ(int(r.sink.status().epr_info), int(EprInfo::Timeout));
+        CHECK_EQ(r.last_type(), kDataRequest);
+        r.accept_and_ready();
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
+        CHECK_EQ(int(r.sink.status().hard_resets), 0);
+    }
+    {   // a release from 9 V in the same window: one Request for PDO 1 after the list, no Hard Reset
+        Rig r;
+        SourceCaps info;
+        r.sink.bind_epr_info(&info);
+        r.caps.pdos[0] = decode_pdo(0x0081912C);
+        r.sink.trigger({2, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+        r.sink.request_epr_info(r.now); r.pump();
+        const std::size_t n0 = r.sent.size();
+        r.sink.release(r.now);                                   // no pump
+        info = make_caps(true); info.epr_partial = true;
+        std::uint8_t chunk[28] = {};
+        const std::uint16_t eh = 40 | (1u << 15);
+        chunk[0] = eh & 0xFF; chunk[1] = eh >> 8;
+        r.sink.on_message(Sop::Sop, make_header(kExtEprSourceCaps, 7, 2, true) | (1u << 8), chunk, r.now);
+        r.pump();
+        CHECK_EQ(r.sent.size(), n0 + 1);                        // the chunk request only
+        info.epr_partial = false;
+        const std::uint16_t eh1 = 40 | (1u << 11) | (1u << 15);
+        chunk[0] = eh1 & 0xFF; chunk[1] = eh1 >> 8;
+        r.sink.on_message(Sop::Sop, make_header(kExtEprSourceCaps, 5, 2, true) | (1u << 8), chunk, r.now);
+        r.pump();
+        r.run(20);
+        std::size_t requests = 0;
+        for (std::size_t i = n0; i < r.sent.size(); i++) requests += (r.sent[i].header & 0x1F) == kDataRequest;
+        CHECK_EQ(requests, 1u);
+        CHECK_EQ(r.last_type(), kDataRequest);
+        CHECK_EQ(int((r.last_rdo() >> 28) & 7), 1);
+        r.accept_and_ready();
+        r.run(kAcceptMs + 200);
+        CHECK_EQ(int(r.sink.status().hard_resets), 0);
+        for (const TxMsg& m : r.sent) CHECK_EQ(int(m.hard_reset), 0);
+    }
+    {   // guard: the answer to a re-announced list is never held back by the info wait (tSenderResponse runs)
+        Rig r;
+        SourceCaps info;
+        r.sink.bind_epr_info(&info);
+        r.caps.pdos[0] = decode_pdo(0x0081912C);
+        r.sink.trigger({1, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+        r.sink.request_epr_info(r.now); r.pump();
+        const std::size_t n0 = r.sent.size();
+        r.data(kDataSourceCap, 0x0081912C);
+        CHECK_EQ(r.sent.size(), n0 + 1);
+        CHECK_EQ(r.last_type(), kDataRequest);
+    }
+}
+
 int main() {
     for (uint8_t wire : {1, 2, 3}) {
         Rig r;
@@ -1656,6 +1756,7 @@ int main() {
         CHECK_EQ(int(r.sink.status().epr_info), int(EprInfo::Timeout));
         CHECK_EQ(int(r.sink.status().state), int(SinkState::Ready));
     }
+    sink_request_waits_for_our_epr_info_list();
     {   // a source without the EPR bit in PDO 1 is never asked; a detach forgets the answer
         Rig r;
         SourceCaps none;
