@@ -1159,8 +1159,9 @@ const LINK49 = [...STATE40, 0x05, 0x3C, 0, 0, 0, 0x0A, 0, 0, 0];  // stale + inl
 test("state: the 57-byte form carries the charger survey (running, resolved of planned); older forms have none", () => {
   const p = [...LINK49, 0, 0, 0, 0x0C, 5];   // reset flags, inline cause: the 54-byte form
   assert.equal(P.decodeState(u8(...p)).survey, null);
-  assert.deepEqual(P.decodeState(u8(...p, 1, 3, 7)).survey, { running: true, resolved: 3, planned: 7 });
+  assert.deepEqual(P.decodeState(u8(...p, 1, 3, 7)).survey, { running: true, due: false, resolved: 3, planned: 7 });
   assert.equal(P.decodeState(u8(...p, 0, 7, 7)).survey.running, false);
+  assert.equal(P.decodeState(u8(...p, 2, 0, 0)).survey.due, true);   // the attach's auto read is owed
 });
 
 test("state: the 24-byte form has no analog fields", () => {

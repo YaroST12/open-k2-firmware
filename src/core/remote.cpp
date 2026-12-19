@@ -409,7 +409,7 @@ remote::StateInfo Remote::state() {
     s.reset_flags = sysreset::reset_flags() & 0xFC000000u;   // CTRLSTS reset-cause bits 26..31 only
     s.inline_cause = static_cast<uint8_t>(link.inline_cause());
     const pd::Survey &sv = survey::state();   // the web's "Reading charger n/m", as the Connection page's status line
-    s.survey_flags = sv.running() ? 1 : 0;
+    s.survey_flags = uint8_t((sv.running() ? 1 : 0) | (survey::auto_due() ? 2 : 0));
     s.survey_resolved = static_cast<uint8_t>(std::min(sv.resolved(), 255u));
     s.survey_planned = static_cast<uint8_t>(std::min(sv.planned(), 255u));
     return s;

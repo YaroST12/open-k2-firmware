@@ -150,6 +150,8 @@ public:
     void rearm(std::uint32_t session);
     // The pending or running read is the one rearm armed (the user's own question): the glue lifts the user-hold block for it.
     bool asked() const { return asked_ && (!spent_ || active_); }
+    // The contract is held and the read will start once it settles (kAutoSettleMs): a host waiting for an idle K2 waits for it too.
+    bool due() const { return ready_ && !spent_; }
 private:
     void new_session(std::uint32_t session, bool lost, std::uint32_t now);
     std::uint32_t session_ = 0, ready_at_ = 0, lost_at_ = 0;
