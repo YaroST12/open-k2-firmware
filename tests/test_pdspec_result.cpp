@@ -139,6 +139,7 @@ void blob_change_trailer() {
     CHECK_EQ(int(r.read(r.size() - 4, tail)), 4);   // a read past the end is cut
     CHECK_EQ(int(r.read(r.size(), tail)), 0);
     CHECK_COND(txt(chg_name(ChgWhy::NeverSettled)) == "never settled");
+    CHECK_COND(txt(chg_name(ChgWhy::Churn)) == "list keeps changing");
 }
 
 void defs_are_complete() {

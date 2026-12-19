@@ -2485,7 +2485,7 @@ var K2Proto = (function () {
                       "no PD contract", "link inline", "run time cap", "source list changed"];
   var PDSPEC_FAMILIES = ["Transitions", "PPS/AVS", "PPS timeout", "EPR timeout", "Hard Reset", "Detach"];
   // The list-change trailer of a "source list changed" stop (result.hpp chg_name, caps_sane.hpp caps_fault_name; the tests compare both)
-  var PDSPEC_CHG = ["none", "corrupt", "voltage", "less current", "PDO added", "PDO removed", "never settled"];
+  var PDSPEC_CHG = ["none", "corrupt", "voltage", "less current", "PDO added", "PDO removed", "never settled", "list keeps changing"];
   var PDSPEC_FAULTS = ["ok", "empty", "pdo1", "fixed-v", "zero-a", "over-a", "range"];
   var PDSPEC_SKIPS = ["-", "not offered", "one fixed level", "no PPS", "no EPR", "no EPR proof", "capture busy", "level refused",
                       "run stopped", "not reached", "self-powered", "no data", "not selected", "no AVS", "no SCE"];

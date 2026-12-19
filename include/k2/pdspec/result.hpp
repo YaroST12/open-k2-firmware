@@ -925,7 +925,7 @@ struct BlobHead {
 // The PPS timeout's finding (its Agg b bit): the list after the timeout's Hard Reset lacked the run's PPS APDOs and a re-attach brought
 // them back (Baseus Blade H1 bank, 2026-12-16); the run went on.
 inline constexpr std::uint8_t kKaPpsWithdrawn = 1;
-enum class ChgWhy : std::uint8_t { None, Corrupt, Voltage, Less, Added, Removed, NeverSettled };
+enum class ChgWhy : std::uint8_t { None, Corrupt, Voltage, Less, Added, Removed, NeverSettled, Churn };
 constexpr const char* chg_name(ChgWhy w) {
     switch (w) {
         case ChgWhy::None: return "none";
@@ -935,6 +935,7 @@ constexpr const char* chg_name(ChgWhy w) {
         case ChgWhy::Added: return K2_P("PDO added");
         case ChgWhy::Removed: return K2_P("PDO removed");
         case ChgWhy::NeverSettled: return K2_P("never settled");
+        case ChgWhy::Churn: return K2_P("list keeps changing");
     }
     return "?";
 }

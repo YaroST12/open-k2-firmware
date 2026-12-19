@@ -126,7 +126,7 @@ int main() {
     for (int k = 0; k < 2; k++)
         for (int c = 0; c < 3; c++) std::printf("step %d\n", int(step_mv(k ? ProgKind::Avs : ProgKind::Pps, std::uint8_t(c))));
     for (int i = 0; i <= int(Stop::CapsChanged); i++) std::printf("stop %s\n", d(stop_name(Stop(i))));
-    for (int i = 0; i <= int(ChgWhy::NeverSettled); i++) std::printf("chg %s\n", d(chg_name(ChgWhy(i))));
+    for (int i = 0; i <= int(ChgWhy::Churn); i++) std::printf("chg %s\n", d(chg_name(ChgWhy(i))));
     for (int i = 0; i <= int(k2::pd::CapsFault::BadRange); i++) std::printf("fault %s\n", d(k2::pd::caps_fault_name(k2::pd::CapsFault(i))));
     for (int i = 0; i <= int(StartResult::NoCable); i++) std::printf("start %s\n", d(start_name(StartResult(i))));
     for (int i = 0; i < int(Family::Count); i++) std::printf("family %s\n", d(family_name(Family(i))));
