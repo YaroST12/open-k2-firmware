@@ -6566,7 +6566,7 @@ static void test_spoof_on_a_pulsing_port_warns() {
     { // the warning, then "Start, skip spoof": the run without the identity, the stored pick kept
         Ui ui; latched(ui);
         pick_builtin(ui, 4300);
-        CHECK_EQ(ui.charger_test_stage(), kRefuseStage); CHECK_EQ(ui.charger_test_cursor(), 0);
+        CHECK_EQ(ui.charger_test_stage(), kRefuseStage); CHECK_EQ(ui.charger_test_cursor(), 1);   // on the advised choice
         nothing_armed();
         CHECK_EQ(g_stub.log_text.find("[TEST] spoof refused: VBUS pulses, a USB-A port") != std::string::npos, true);
         CHECK_EQ(ui.charger_test_view().topology, uint8_t(raguard::Topology::CableSingleCc));
@@ -6575,16 +6575,15 @@ static void test_spoof_on_a_pulsing_port_warns() {
         check_text_at(kSmall, kRefuseY - 46, "USB-A has no e-marker.", kText, kBg, 6);
         check_text_at(kSmall, kRefuseY - 26, "The spoof won't apply.", kText, kBg, 6);
         CHECK_EQ(footer_says("Skip spoof on USB-A", kCaution), true);
-        check_row_text(0, "Start anyway", kCaution, kFocusFill, -1, 150, kRefuseY, kit::text_x(false));
-        check_row_text(1, "Start, skip spoof", kText, kBg, -1, 150, kRefuseY, kit::text_x(false));
+        check_row_text(0, "Start anyway", kCaution, kBg, -1, 150, kRefuseY, kit::text_x(false));
+        check_row_text(1, "Start, skip spoof", kText, kFocusFill, -1, 150, kRefuseY, kit::text_x(false));
         dump_screen("pulse_spoof_refuse_rot0");   // K2_DUMP: the warning for the design review, all four rotations
         for (uint8_t rot = 1; rot < 4; ++rot) {
             char name[32]; std::snprintf(name, sizeof name, "pulse_spoof_refuse_rot%u", unsigned(rot));
             ui.set_rotation(rot, 4500); settle(ui, 4500); dump_screen(name);
         }
         ui.set_rotation(0, 4500); settle(ui, 4500);
-        move(ui, 1, 4600);
-        press(ui, Button::Ok, 4700);
+        press(ui, Button::Ok, 4700);   // OK at once: "Start, skip spoof"
         CHECK_EQ(ui.charger_test_stage() == kWaitStage || ui.charger_test_stage() == kRunningStage, true);
         CHECK_EQ(g_stub.spoof_arms, 0); CHECK_EQ(g_stub.ra_ons, 0); CHECK_EQ(g_stub.rd_run, true);
         CHECK_EQ(ui.charger_test_cable_info().run == kOff, true);
@@ -6594,6 +6593,8 @@ static void test_spoof_on_a_pulsing_port_warns() {
         Ui ui; latched(ui);
         pick_builtin(ui, 4300);
         CHECK_EQ(ui.charger_test_stage(), kRefuseStage);
+        press(ui, Button::Minus, 4450);   // up to "Start anyway"
+        CHECK_EQ(ui.charger_test_cursor(), 0);
         press(ui, Button::Ok, 4500);
         CHECK_EQ(g_stub.spoof_arms, 1);
         CHECK_EQ(ui.charger_test_view().run_guard, uint8_t((1 + uint8_t(raguard::Topology::CableSingleCc)) | 0x80));

@@ -1768,7 +1768,7 @@ void ChargerTestSession::confirmed_start() {
         if (refused && !bypass) {
             // ct_start prints this line to say why it exits 6 (the "refuse" stage alone reads as a cable on the plug)
             if (pulse) K2LOG("[TEST] spoof refused: VBUS pulses, a USB-A port (%u ms period)\n", unsigned(ctx_.vbus_pulse.period_ms()));
-            set_stage(Stage::Refuse);
+            set_stage(Stage::Refuse, refuse_pulse_ ? 1 : 0);   // USB-A: the cursor on the advised "Start, skip spoof" (its footer says so)
             return;
         }
         run_guard_ = static_cast<uint8_t>((1 + static_cast<uint8_t>(topology_)) | (refused ? 0x80 : 0));
