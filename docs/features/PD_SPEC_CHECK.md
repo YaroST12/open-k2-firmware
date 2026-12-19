@@ -207,6 +207,7 @@ The weights are **provisional** (`kDefs` in
     - The quiet timer restarts when the list's content changes. A list sent again unchanged does not restart it.
     - Lists inside the window are normal and never a finding. The plan, the findings and every limit come from the settled list.
     - A window that sees the line drop goes back to the recovery wait (its own time bound still applies).
+    - **The K2's own traffic holds it open** (`Env::settle_busy`: the sink's vendor auth chain from its first VDM to the source's re-announce, and a survey read). The quiet time counts from the last busy poll, and a window that waited may run `kCapsBusyExtraMs` (4 s) past the 5 s cap. A source that lists one thing before the chain and another after it (the Anker Nano Neo 65W) is judged on the list after it. Log `[PDSPEC] settled list: N PDOs, sig=..., waited M ms` (the signature is `pd::caps_sig` of the list the window closed on).
     - A list that never settles ends the run, "source list changed", why "never settled".
   - **After the window**: the run's list is the settled one. A later valid list is compared slot by slot.
     - The same voltages with the same or more current continue silently (Xiaomi 5 -> 6 A).
