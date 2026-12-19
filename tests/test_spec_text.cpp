@@ -122,6 +122,19 @@ static void test_cell_text() {
     s.clear();
     CHECK_EQ(static_cast<int>(spectext::cell_view(11, cell_of(sc::Verdict::Unverified, 0, 40), s, shown)), static_cast<int>(kit::Verdict::None));
     CHECK_COND(!shown.empty());
+    // Marginal (an Unverified cell on a wire-allowance row): the word, then the value; the toast names it and its limit.
+    s.clear();
+    CHECK_EQ(static_cast<int>(spectext::cell_view(int(sc::Check::PpsPsRdy), cell_of(sc::Verdict::Unverified, 3, 2780), s, shown)),
+             static_cast<int>(kit::Verdict::None));
+    CHECK_COND(shown == "marginal 278.0ms");
+    {
+        specsec::Cell m = cell_of(sc::Verdict::Unverified, 3, 2780);
+        m.hi = 2770;
+        StrBuf<40> t;
+        CHECK_EQ(int(spectext::check_toast(int(sc::Check::PpsPsRdy), m, t)), int(FooterTone::Info));
+        CHECK_COND(t.view().starts_with("Marginal 278.0ms"));
+        CHECK_COND(t.view().find("fail") == std::string_view::npos);
+    }
     // Skip: the reason, struck out by the grid.
     s.clear();
     CHECK_EQ(static_cast<int>(spectext::cell_view(9, cell_of(sc::Verdict::Skip, 0, 0, sc::Skip::NoPps), s, shown)), static_cast<int>(kit::Verdict::Skip));

@@ -282,6 +282,7 @@ inline kit::Verdict cell_view(int check, const specsec::Cell& c, StrBufBase& tex
         case sc::Verdict::Skip: shown = sc::skip_name(c.skip()); return kit::Verdict::Skip;
         case sc::Verdict::Pending: return kit::Verdict::Pending;
         case sc::Verdict::Unverified:
+            if (sc::marginal_check(static_cast<sc::Check>(check))) text.put(K2_P("marginal "));   // over by no more than the wire allowance
             put_value(text, u, specsec::dequantize(u, c.value));
             shown = text.view();
             return kit::Verdict::None;
@@ -296,7 +297,8 @@ inline kit::Verdict cell_view(int check, const specsec::Cell& c, StrBufBase& tex
 }
 
 // What OK on a check toasts (at most kToastCells): the worst value and its limit ("18.2ms, max 15.0ms", "20.85V, wants
-// 19.00-21.00V"), a word check's finding, "Skipped: <reason>", "Unverified. K2's own limit". Returns the toast's tone.
+// 19.00-21.00V"), a word check's finding, "Skipped: <reason>", "Unverified. K2's own limit", "Marginal 278.0ms, max 277.0ms".
+// Returns the toast's tone.
 inline FooterTone check_toast(int check, const specsec::Cell& c, StrBufBase& s, unsigned fails = kCellFails) {
     const unsigned nf = fails == kCellFails ? c.fails : fails;
     const sc::CheckDef& d = sc::kDefs[static_cast<std::size_t>(check)];
@@ -309,7 +311,9 @@ inline FooterTone check_toast(int check, const specsec::Cell& c, StrBufBase& s, 
         else put_word(s, check, c.value, c.b, c.lo);
         return v == sc::Verdict::Fail ? FooterTone::Error : v == sc::Verdict::Pass ? FooterTone::Ok : FooterTone::Info;
     }
-    if (v == sc::Verdict::Unverified) { s.put(K2_P("Unverified. K2's own limit")); return FooterTone::Info; }
+    const bool marg = v == sc::Verdict::Unverified && sc::marginal_check(static_cast<sc::Check>(check));
+    if (marg) s.put(K2_P("Marginal "));
+    else if (v == sc::Verdict::Unverified) { s.put(K2_P("Unverified. K2's own limit")); return FooterTone::Info; }
     const bool shape = c.detailed() && (gain_check(check) || range_check(check));
     if (shape && gain_check(check)) put_gain(s, check, c);
     else if (shape) put_range(s, check, c);
@@ -324,10 +328,10 @@ inline FooterTone check_toast(int check, const specsec::Cell& c, StrBufBase& s, 
     }
     if (nf > 1) {   // a repeat fail: its count when it fits
         const std::size_t at = s.size();
-        s.put(", ").put_u32(nf).put(K2_P(" fails"));
+        s.put(", ").put_u32(nf).put(marg ? K2_P(" over") : K2_P(" fails"));
         if (s.size() > static_cast<std::size_t>(kToastCells)) s.truncate(at);
     }
-    return nf ? FooterTone::Error : FooterTone::Ok;
+    return marg ? FooterTone::Info : nf ? FooterTone::Error : FooterTone::Ok;
 }
 
 // ---- Layout B: a range's own checks -------------------------------------------------------------------------------------------
@@ -344,7 +348,7 @@ inline void range_footer(StrBufBase& f, const specsec::Apdo& p, const specsec::R
         g.put(label(c)).put(": ");
         if (part != 1) put_value(g, u, specsec::dequantize(u, cell.value));
         if (part == 2) g.put(", ");
-        if (part >= 1) g.put_u32(cell.fails).put(sc::def(c).inferred ? K2_P(" over") : K2_P(" fail"));
+        if (part >= 1) g.put_u32(cell.fails).put(sc::def(c).inferred || cell.verdict() == sc::Verdict::Unverified ? K2_P(" over") : K2_P(" fail"));
         if (text_cells(g.view()) <= 27) break;
     }
     f.put(g.view());

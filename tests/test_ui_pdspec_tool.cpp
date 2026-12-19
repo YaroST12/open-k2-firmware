@@ -441,6 +441,21 @@ void test_dump_renders() {
         }
         for (int i = 0; i < 16; i++) press(ui, Button::Plus);   // the PPS group: P60 and the P61 note row under it
         settle(ui); dump("results_pps", rot);
+        {   // a large step 1 ms over 277.0 ms, inside the 2 ms wire allowance: a marginal note ("marginal 278.0ms"), never a fail
+            auto& rdy = const_cast<sc::Agg&>(ui.pd_spec().engine()->agg(sc::Check::PpsPsRdy));
+            rdy = {}; rdy.n = 508; rdy.fails = 3; rdy.worst = 278000; rdy.worst_failed = true; rdy.hi = 277000; rdy.skip = sc::Skip::None;
+            CHECK_COND(specsec::cell_of(sc::Check::PpsPsRdy, rdy).verdict() == sc::Verdict::Unverified);
+            ui.goto_page(uint8_t(Page::Lines), g_now);
+            g_text.clear();
+            trunc::set_text_hook(on_text);
+            PdSpecPage& pm = open(ui);
+            settle(ui);
+            for (int i = 0; i < 60 && g_text.find("marginal 278.0ms") == std::string::npos; i++) { press(ui, Button::Plus); settle(ui); }
+            trunc::set_text_hook(nullptr);
+            CHECK_COND(g_text.find("marginal 278.0ms") != std::string::npos);
+            CHECK_COND(pm.tally_note() > 0);
+            dump("results_marginal", rot);
+        }
     }
     // Waiting (no capabilities yet) and the self-powered refusal.
     for (uint8_t rot = 0; rot < 4; rot++) {

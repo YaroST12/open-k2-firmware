@@ -335,12 +335,13 @@ void PdSpecPage::running_row(int index, kit::ResultRowSpec &out) {
         kit::Verdict v = kit::Verdict::Pending;
         if (e) {
             const sc::Agg &a = e->agg(ch.check);
+            const bool noted = sc::def(ch.check).inferred || sc::marginal(ch.check, a);   // a note, never a fail look
             if (ch.check == active && e->running() && a.skip == sc::Skip::None) {
-                v = (a.fails && !sc::def(ch.check).inferred) ? kit::Verdict::Fail : kit::Verdict::Running;
-            } else if (a.fails && !sc::def(ch.check).inferred) {
+                v = (a.fails && !noted) ? kit::Verdict::Fail : kit::Verdict::Running;
+            } else if (a.fails && !noted) {
                 v = kit::Verdict::Fail;
             } else if (a.n) {
-                v = sc::def(ch.check).inferred ? kit::Verdict::Noted : kit::Verdict::Pass;
+                v = noted ? kit::Verdict::Noted : kit::Verdict::Pass;
             } else if (a.skip != sc::Skip::None) {
                 v = kit::Verdict::Skip;
             }
@@ -907,7 +908,8 @@ bool PdSpecPage::on_results(Event e) {
         const unsigned nf = fails_at(t);
         StrBuf<64> s;
         FooterTone tone = spectext::check_toast(check_id, cell, s, nf);
-        if (cell.verdict() == sc::Verdict::Unverified && !spectext::is_order(check_id) && cell.detailed()) {
+        if (cell.verdict() == sc::Verdict::Unverified && !spectext::is_order(check_id) && cell.detailed() &&
+            !sc::marginal_check(static_cast<sc::Check>(check_id))) {
             const sc::CheckDef &d = sc::kDefs[static_cast<std::size_t>(check_id)];
             s.clear();
             spectext::put_value(s, d.unit, specsec::dequantize(d.unit, cell.value));
