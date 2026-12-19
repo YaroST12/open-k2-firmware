@@ -1050,7 +1050,8 @@ void ChargerTestSession::capture_identity() {
     if (err != report_card::Err::Ok) { if (!card_retry_) K2LOG("[CARD] save failed %d\n", int(err)); card_off_ = !report_card::hw::ready(); return; }
     card_no_ = card_.card_no;
     std::memcpy(card_name_, card_.name, std::min(sizeof card_name_ - 1, sizeof card_.name)); card_name_[sizeof card_name_ - 1] = 0;
-    if (had) { delta_n_ = report_card::delta(prev, card_, delta_); delta_runs_ = prev.runs; }
+    // No "changed, was run N" against a card only PD Spec saved: it holds no charger-test results to compare.
+    if (had && prev.tested()) { delta_n_ = report_card::delta(prev, card_, delta_); delta_runs_ = prev.runs; }
 }
 // A charger alone on the bottom port never turns VBUS on without Rd and plain boot presents none: the START
 // presents it (no sink inline) and enters Waiting, which poll() carries until VBUS and the caps are up (or the wait

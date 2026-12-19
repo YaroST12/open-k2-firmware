@@ -943,7 +943,8 @@ void Store::ensure() const {
             if (!with) n = on;   // the stored block rides along (already in place behind the card)
         } else {
             c.card_no = prev.card_no;
-            c.runs = prev.runs == 0xFFFF ? prev.runs : std::uint16_t(prev.runs + 1);
+            // A card only PD Spec saved (no charger-test results) counts no charger-test run: this one is run 1.
+            c.runs = !prev.tested() ? std::uint16_t(1) : prev.runs == 0xFFFF ? prev.runs : std::uint16_t(prev.runs + 1);
             inherit(c, prev);
         }
     } else {

@@ -2707,13 +2707,17 @@ static void test_each_test_writes_its_own_part_in_any_order() {
                 s.flush_tag();
             }
             CHECK_EQ(nums(s).size(), 1u);   // one row for the charger, whatever ran first
+            // The row (the group's lead, the highest-power list) is the tested card, except PD Spec first on another list: then the
+            // row is PD Spec's card and the charger test's part sits on the group's other entry (open point 2026-12-19).
+            const bool split = two && order[0] == Spec && cts;
+            CHECK_EQ(nums(s)[0], split ? spec_no : cts ? ct_no : spec_no);
             if (cts) {
                 CHECK_EQ(s.card_of(vcard(six, 0x600).id), ct_no);
                 rc::Card got;
                 CHECK_EQ(s.get(ct_no, got), true);
                 CHECK_EQ(int(got.group[0].verdict), int(rc::GV::Pass));   // the charger test's part stays as it wrote it
                 CHECK_EQ(int(got.group[1].verdict), int(rc::GV::Pass));
-                if (order[0] == Ct) CHECK_EQ(got.runs, int(cts));   // (a card PD Spec made first counts its seed as run 1)
+                CHECK_EQ(got.runs, int(cts));   // a card PD Spec made counts no charger-test run
             }
             if (specs) {
                 // The section stays where PD Spec put it: the tested card of the same list, or (PD Spec first on another list) the
@@ -2723,6 +2727,15 @@ static void test_each_test_writes_its_own_part_in_any_order() {
                 if (order[0] == Ct || !two) CHECK_EQ(spec_no, ct_no ? ct_no : spec_no);
             } else {
                 CHECK_EQ(s.has_spec(ct_no), false);
+            }
+            // The full run file: a card with a charger test keeps it; a card only PD Spec made keeps the section alone (NotFound,
+            // "Run a charger test first"; open point 2026-12-19, the 2026-12-09 rule).
+            if (specs) {
+                RunBytes r = run_of(specs, 900);
+                rc::Card row;
+                CHECK_EQ(s.get(spec_no, row), true);
+                CHECK_EQ(int(put_run(s, spec_no, r)), int(row.tested() ? rc::Err::Ok : rc::Err::NotFound));
+                CHECK_EQ(row.tested(), cts > 0 && !split);
             }
         }
     }
