@@ -492,7 +492,7 @@ level is the one place that sets the level (it moves the idle draft too); Review
 
 The Tests step's preset tails count what the run would make at the level set (`ct::planned_tests`: runnable tests plus spec checks).
 That count is the real plan with caps, or `ct::nominal_caps()` without caps. It is cached by input key. The Charger and Cable tabs keep their last read over sleep
-and detach (same charger, same cable). When empty, they say `No offers read` / `Tests: Light, PD` and `Not read` / `Actions: Read e-marker`.
+and detach (same charger, same cable). When empty, they say `No offers read` (no second line; the test caption went 2026-12-19) and `Not read` / `Actions: Read e-marker`.
 
 Seen in: `b_ct_algorithms.png` (radio, count tail, note, chevron), `b_ct_cable.png` (second column),
 `b_ct_steps.png` (verdict marker, volt tail, thumb), `ra_guard_refuse.png` (choices, no marker).

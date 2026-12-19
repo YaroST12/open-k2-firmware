@@ -339,7 +339,7 @@ static void test_source_tab_reads_the_waiting_classifier() {
     CHECK_STR(empty_state(Tab::Source, facts(false, false, false, Topology::Unknown, false, raguard::WaitKind::ChargerWaiting)).title,
               "Charger waiting");   // RED until the fix: the topology alone says "No charger"
     CHECK_STR(empty_state(Tab::Source, facts(false, false, false, Topology::Unknown, false, raguard::WaitKind::ChargerWaiting)).hint,
-              "Tests: Light, PD");
+              "");   // no "Tests: Light, PD" caption (user 2026-12-19)
     const Empty ph = empty_state(Tab::Source, facts(false, false, false, Topology::CableSingleCc, false, raguard::WaitKind::DualRolePort));
     CHECK_STR(ph.title, "Dual-role port");   // RED until the fix: a toggling phone still says "Charger waiting"/"No charger"
     CHECK_EQ(std::strlen(ph.title) <= 18, 1);
@@ -769,7 +769,6 @@ static void test_place_actions() {
     CHECK_STR(it[1].label, "Read e-marker");
     { char b[64]; const std::string exp = std::string("Actions: ") + std::string(strpack::unpack(it[1].label, b)); CHECK_STR(tx::kCableNoneL, exp.c_str()); }
     CHECK_STR(tx::kOffersNone, "No offers read");
-    CHECK_STR(tx::kOffersNoneL, "Tests: Light, PD");
     for (int i = 0; i < n; i++) CHECK(it[std::size_t(i)].act != Act::Details);   // Read e-marker is the way to the chip sheet
     for (int i = 0; i < cb_n; i++) CHECK_EQ(int(it[std::size_t(2 + i)].act), int(Act::Bench));
     const int save_i = 2 + cb_n;

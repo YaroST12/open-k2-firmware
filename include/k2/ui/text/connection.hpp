@@ -14,9 +14,9 @@ inline constexpr int kBandWordPx = 188;
 inline constexpr int kLinePx = 212;
 
 // ---- empty tabs: the band word, then the one line ------------------------------------------------------------------
-// Pages with nothing held yet say which test or action fills them: offers come from a Light or PD test, the cable from the
-// Cable Actions row (kReadEmarker is that row's label).
-inline constexpr const char *kOffersNone = K2_P("No offers read"),   *kOffersNoneL = K2_P("Tests: Light, PD");
+// The cable tab names the action that fills it (kReadEmarker is the Cable Actions row's label). The offers tab names no test:
+// the "Tests: Light, PD" caption left with the untangled tests (user 2026-12-19), so its line stays empty.
+inline constexpr const char *kOffersNone = K2_P("No offers read");
 inline constexpr const char *kReadEmarker = K2_P("Read e-marker");
 inline constexpr const char *kCableNone = K2_P("Not read"),          *kCableNoneL = K2_P("Actions: Read e-marker");
 // Source tab
@@ -24,7 +24,7 @@ inline constexpr const char *kLineInUse = K2_P("Line in use"),       *kLineInUse
 inline constexpr const char *kCrossed = K2_P("CC CROSSED"),          *kCrossedL = K2_P("Flip one of the two cables");
 inline constexpr const char *kFlip = K2_P("FLIP A CABLE?"),          *kFlipL = K2_P("Charger waits, no answer");
 inline constexpr const char *kAsleep = K2_P("Source asleep"),        *kAsleepL = K2_P("Refresh or a test wakes it");
-inline constexpr const char *kWaiting = K2_P("Charger waiting"),     *kWaitingL = kOffersNoneL;
+inline constexpr const char *kWaiting = K2_P("Charger waiting"),     *kWaitingL = "";
 inline constexpr const char *kDualRole = K2_P("Dual-role port"),     *kDualRoleL = K2_P("Actions: Read as charger");
 inline constexpr const char *kNoCharger = K2_P("No charger"),        *kNoChargerL = K2_P("Use either port");
 // Sink tab
@@ -54,7 +54,7 @@ inline constexpr const char *kVconnOcpL = K2_P("VCONN overcurrent"),  *kChipHotL
 inline constexpr const char *kBandWords[] = {kOffersNone, kCableNone, kLineInUse, kCrossed, kFlip, kAsleep, kWaiting, kDualRole, kNoCharger, kDevInUse,
                                              kNoDevice, kCableNotRead, kChipSilent, kNoChip, kNoCable, kNoCableRead};
 static_assert(all_fit_p(kBandWords, 12, kBandWordPx), "a Who's attached band word is wider than the band");
-inline constexpr const char *kLines[] = {kOffersNoneL, kCableNoneL, kLineInUseL, kCrossedL, kFlipL, kAsleepL, kWaitingL, kDualRoleL, kNoChargerL,
+inline constexpr const char *kLines[] = {kCableNoneL, kLineInUseL, kCrossedL, kFlipL, kAsleepL, kWaitingL, kDualRoleL, kNoChargerL,
                                          kDevInUseL, kDualRoleSinkL, kDualRoleSinkHint, kNoDevDirectL, kNoDevViaL, kNoDevL, kReplugToRead, kReplugFastL, kCableResetL,
                                          kChipSilentL, kNoChipL, kNoCableL, kNoCableReadL, kVconnOcpL, kChipHotL};
 static_assert(all_fit_p(kLines, 8, kLinePx), "a Who's attached line is wider than 26 cells");

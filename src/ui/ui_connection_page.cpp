@@ -2184,7 +2184,7 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
             const bool typec = r.typec_ma || r.typec_rp;
             id.head.put(typec ? K2_P("Type-C") : text::conn::kOffersNone);
             id.dim = true;
-            id.line.put(typec ? K2_P("no PD offers on the line") : text::conn::kOffersNoneL);
+            if (typec) id.line.put(K2_P("no PD offers on the line"));
             return;
         }
         const pd::SourceCaps &caps = *d.caps;
