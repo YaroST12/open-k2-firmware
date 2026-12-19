@@ -764,17 +764,6 @@ test("charger spec section: summary lines", () => {
   assert.ok(P.specLines(P.decodeChargerSpecSection(specWire, specDetail)).some((l) => /FAIL, worst 40\.0 ms, 3 over \(limit <= 25\.0 ms, 300 measured\)/.test(l)));
 });
 
-const specChunks = (runId, blob, detail, ranges) => (f) => {
-  // the detail's head (0x0B [7], 28 cells) and its tail ([11], the caps power rules)
-  const form = body(f)[0], data = form === 7 ? detail && detail.subarray(0, 224) : form === 11 ? detail && detail.subarray(224) : form === 9 ? ranges : blob;
-  if (!data) return [rsp(0x0B, f[3], 2, [])];   // BadLength: no such form (an older firmware)
-  if (form === 9) {   // the 16-bit offset form: run_id u32, total u16, off u16, n u8
-    const off = body(f)[1] | body(f)[2] << 8, n = Math.min(48, data.length - off);
-    return [rsp(0x0B, f[3], 0, [...le32(runId), data.length & 0xFF, data.length >> 8, off & 0xFF, off >> 8, n, ...data.subarray(off, off + n)])];
-  }
-  const off = body(f)[1], n = Math.min(48, data.length - off);
-  return [rsp(0x0B, f[3], 0, [...le32(runId), data.length, off, n, ...data.subarray(off, off + n)])];
-};
 const specRanges = Uint8Array.from(Buffer.from(specFx.ranges, "hex"));
 
 test("charger spec ranges: the slot tables are the firmware's own (spec_section.hpp kApdoPps / kApdoAvs)", () => {
@@ -793,43 +782,3 @@ test("charger spec ranges: the stream 0x0B [9] decodes like the Python tool", ()
   assert.throws(() => P.decodeChargerSpecRanges(specRanges.subarray(1)), /PD spec ranges/);
 });
 
-test("charger spec section: each range's cells ride on it (0x0B [9, off16]); firmware without the form leaves them out", async () => {
-  const { remote, sent } = rig(specChunks(0x01020304, specWire, specDetail, specRanges));
-  const s = await remote.chargerSpecSection(0x01020304);
-  assert.deepEqual(sent.map(body).filter((b) => b[0] === 9), [[9, 0, 0], [9, 48, 0], [9, 96, 0], [9, 144, 0], [9, 192, 0], [9, 240, 0]]);
-  assert.deepEqual(s.split, specFx.decoded_ranges.split);
-  assert.deepEqual(s.ranges, specFx.decoded_ranges.ranges);
-  const old = await rig(specChunks(0x01020304, specWire, specDetail)).remote.chargerSpecSection(0x01020304);
-  assert.equal(old.ranges, undefined);
-  assert.equal(old.split, undefined);
-});
-
-test("charger spec section: read in 48-byte chunks, 0x0B [6, off] then the detail form [7, off]", async () => {
-  const { remote, sent } = rig(specChunks(0x01020304, specWire, specDetail));
-  const s = await remote.chargerSpecSection(0x01020304);
-  assert.deepEqual(sent.map(body), [[6, 0], [6, 48], [6, 96], [7, 0], [7, 48], [7, 96], [7, 144], [7, 192], [11, 0], [9, 0, 0]]);
-  assert.equal(s.cells.length, 32);
-  assert.equal(s.cells[29].value_text, "15-20V want 5A");   // the tail's b
-  assert.equal(s.cells[1].value_text, "40.0 ms");
-  assert.equal(s.cells[1].count, 300);
-  assert.equal(s.cells[0].limit_text, "<= 25.0 ms");
-  assert.equal(s.detailed, true);
-});
-
-test("charger spec section: firmware without the detail form gives the cells alone", async () => {
-  const { remote, sent } = rig(specChunks(0x01020304, specWire, null));
-  const s = await remote.chargerSpecSection(0x01020304);
-  assert.deepEqual(sent.map(body), [[6, 0], [6, 48], [6, 96], [7, 0], [9, 0, 0]]);
-  assert.equal(s.cells[1].value_text, "40.0 ms");
-  assert.equal(s.detailed, false);
-  assert.equal(s.cells[1].count, undefined);
-});
-
-test("charger spec section: none, a moved run and a stuck chunk", async () => {
-  const none = rig((f) => [rsp(0x0B, f[3], 0, [...le32(7), 0, 0, 0])]);
-  assert.equal(await none.remote.chargerSpecSection(7), null);
-  const moved = rig(specChunks(8, specWire));
-  await assert.rejects(() => moved.remote.chargerSpecSection(7), /another run/);
-  const stuck = rig((f) => [rsp(0x0B, f[3], 0, [...le32(7), 111, 0, 0])]);
-  await assert.rejects(() => stuck.remote.chargerSpecSection(7), /did not advance/);
-});

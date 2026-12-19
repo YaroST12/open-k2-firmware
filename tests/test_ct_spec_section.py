@@ -268,32 +268,6 @@ class Decode(unittest.TestCase):
         self.assertEqual(s["why"], pb.load_tables()["stops"][1])
 
 
-def wire_chunks(blob, run_id, total=None):
-    """The 0x0B [6, off] (or [7, off]) replies the firmware gives: run_id u32, total u8, off u8, n u8, data (48 bytes a chunk)."""
-    total = len(blob) if total is None else total
-    out = []
-    for off in range(0, max(total, 1), 48):
-        data = blob[off:off + 48] if total else b""
-        out.append(struct.pack("<IBBB", run_id, total, off, len(data)) + data)
-    return out
-
-
-def detail_chunks(detail, run_id):
-    """The detail as the firmware serves it: the head (0x0B [7, off], kCellsV2 cells), then the tail ([11, off], the cells past it)."""
-    head = pb.section_tables()["detail_head_bytes"]
-    return wire_chunks(detail[:head], run_id) + wire_chunks(detail[head:], run_id)
-
-
-def rows_chunks(blob, run_id, total=None):
-    """The 0x0B [8, off16] replies the firmware gives: run_id u32, total u16, off u16, n u8, data (48 bytes a chunk)."""
-    total = len(blob) if total is None else total
-    out = []
-    for off in range(0, max(total, 1), 48):
-        data = blob[off:off + 48] if total else b""
-        out.append(struct.pack("<IHHB", run_id, total, off, len(data)) + data)
-    return out
-
-
 class Link:
     def __init__(self, payloads):
         self.payloads, self.sent = list(payloads), []
@@ -306,111 +280,6 @@ class Link:
         return kr.Response(cmd, len(self.sent), 0, p)
 
 
-@unittest.skipUnless(HAVE_GXX, "needs a host g++")
-class Read(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.blob = bytes.fromhex(fw_dump()["wire"][0])
-        cls.detail = bytes.fromhex(fw_dump()["detail"][0])
-        cls.rows = bytes.fromhex(fw_dump()["rows"][0])
-        cls.ranges = bytes.fromhex(fw_dump()["ranges"][0])
-
-    def test_chunked_read_and_exact_requests(self):
-        link = Link(wire_chunks(self.blob, 0x01020304) + detail_chunks(self.detail, 0x01020304) + rows_chunks(self.rows, 0x01020304) +
-                    rows_chunks(b"", 0x01020304, total=0))
-        sec = kr.read_charger_spec(link, 0x01020304)
-        self.assertEqual(link.sent, [(0x0B, bytes([6, 0])), (0x0B, bytes([6, 48])), (0x0B, bytes([6, 96])),
-                                     (0x0B, bytes([7, 0])), (0x0B, bytes([7, 48])), (0x0B, bytes([7, 96])), (0x0B, bytes([7, 144])),
-                                     (0x0B, bytes([7, 192])), (0x0B, bytes([11, 0])),
-                                     (0x0B, bytes([8, 0, 0])), (0x0B, bytes([8, 48, 0])), (0x0B, bytes([8, 96, 0])),
-                                     (0x0B, bytes([9, 0, 0]))])
-        base = pb.decode_section(self.blob, self.detail)
-        self.assertEqual(sec["cells"][1]["count"], 300)
-        # the rows ride on the cells that list them, and nothing else changes
-        self.assertEqual([c["key"] for c in sec["cells"] if "rows" in c], [sec["cells"][1]["key"], sec["cells"][20]["key"]])
-        for c, b in zip(sec["cells"], base["cells"]):
-            c = {k: v for k, v in c.items() if k not in ("rows", "worst_row")}
-            self.assertEqual(c, b)
-        self.assertEqual(len(sec["cells"][1]["rows"]), 2)
-        self.assertEqual(sec["cells"][1]["worst_row"], 0)
-
-    def test_the_rows_read_back_what_the_firmware_wrote(self):
-        got = pb.decode_rows(self.rows, 0x01020304)["cells"]
-        keys = [c["key"] for c in pb.section_tables()["cells"]]
-        r = got[keys[1]]["rows"]
-        self.assertEqual((r[0]["from_mv"], r[0]["to_mv"], r[0]["fail"], r[0]["value"], r[0]["value_text"], r[0]["margin"]),
-                         (5000, 9000, True, 40000, "40.0 ms", 15000))
-        self.assertEqual((r[1]["fail"], r[1]["value"], r[1]["margin"]), (False, 12000, -13000))
-        self.assertEqual(pb.row_name(r[0]), "5->9V")
-        p = got[keys[20]]["rows"][0]
-        self.assertEqual((p["min_mv"], p["max_mv"], p["step_class"], p["failing_steps"], p["fail"]), (3300, 11000, 2, 3, True))
-        self.assertEqual(pb.row_name(p), "3.3-11V class 2")
-        self.assertEqual(got[keys[0]], {"worst": None, "rows": []})
-        with self.assertRaises(ValueError):
-            pb.decode_rows(self.rows, 7)                    # another run
-        with self.assertRaises(ValueError):
-            pb.decode_rows(self.rows[:-1], 0x01020304)      # a file its counts do not fill
-        with self.assertRaises(ValueError):
-            pb.decode_rows(b"XXXX" + self.rows[4:], 0x01020304)
-
-    def test_each_range_rides_on_the_section_with_the_grid_split(self):
-        link = Link(wire_chunks(self.blob, 5) + detail_chunks(self.detail, 5) + rows_chunks(b"", 5, total=0) + rows_chunks(self.ranges, 5))
-        sec = kr.read_charger_spec(link, 5)
-        self.assertEqual([p for _, p in link.sent if p[0] == 9], [struct.pack("<BH", 9, off) for off in range(0, len(self.ranges), 48)])
-        self.assertEqual(sec["split"], {"pps": True, "avs": False})
-        self.assertEqual([r["pos"] for r in sec["ranges"]], [5, 9])
-        self.assertEqual({k: v for k, v in sec.items() if k not in ("ranges", "split")}, pb.decode_section(self.blob, self.detail))
-        link = Link(wire_chunks(self.blob, 5) + detail_chunks(self.detail, 5) + rows_chunks(b"", 5, total=0) + rows_chunks(self.ranges, 6))
-        with self.assertRaises(kr.ResultsChanged):
-            kr.read_charger_spec(link, 5)
-
-    def test_firmware_without_the_rows_form_gives_the_cells_without_them(self):
-        link = Link(wire_chunks(self.blob, 5) + detail_chunks(self.detail, 5) + [kr.RemoteError(kr.STATUS_BAD_LENGTH, 0x0B)] * 2)
-        sec = kr.read_charger_spec(link, 5)
-        self.assertEqual(sec, pb.decode_section(self.blob, self.detail))
-
-    def test_firmware_without_the_detail_tail_keeps_the_head(self):
-        head = pb.section_tables()["detail_head_bytes"]
-        link = Link(wire_chunks(self.blob, 5) + wire_chunks(self.detail[:head], 5) + [kr.RemoteError(kr.STATUS_BAD_LENGTH, 0x0B)] * 3)
-        sec = kr.read_charger_spec(link, 5)
-        self.assertEqual(sec, pb.decode_section(self.blob, self.detail[:head]))
-        self.assertEqual(link.sent[-3], (0x0B, bytes([11, 0])))
-
-    def test_a_run_that_moves_during_the_rows_read_is_a_changed_result(self):
-        link = Link(wire_chunks(self.blob, 5) + detail_chunks(self.detail, 5) + rows_chunks(self.rows, 6))
-        with self.assertRaises(kr.ResultsChanged):
-            kr.read_charger_spec(link, 5)
-
-    def test_firmware_without_the_detail_form_gives_the_section_alone(self):
-        link = Link(wire_chunks(self.blob, 5) + [kr.RemoteError(kr.STATUS_BAD_LENGTH, 0x0B)] + rows_chunks(b"", 5, total=0) +
-                    [kr.RemoteError(kr.STATUS_BAD_LENGTH, 0x0B)])
-        sec = kr.read_charger_spec(link, 5)
-        self.assertEqual(sec, pb.decode_section(self.blob))
-        self.assertEqual(link.sent[-3], (0x0B, bytes([7, 0])))
-        self.assertEqual(link.sent[-2], (0x0B, bytes([8, 0, 0])))
-        self.assertEqual(link.sent[-1], (0x0B, bytes([9, 0, 0])))   # firmware before the ranges: the merged section alone
-
-    def test_a_run_that_moves_during_the_detail_read_is_a_changed_result(self):
-        link = Link(wire_chunks(self.blob, 5) + detail_chunks(self.detail, 6) + rows_chunks(b"", 5, total=0))
-        with self.assertRaises(kr.ResultsChanged):
-            kr.read_charger_spec(link, 5)
-
-    def test_no_section_is_none(self):
-        link = Link(wire_chunks(b"", 7, total=0))
-        self.assertIsNone(kr.read_charger_spec(link, 7))   # nothing asked for the detail either
-        self.assertEqual(link.sent, [(0x0B, bytes([6, 0]))])
-
-    def test_a_moved_run_is_a_changed_result(self):
-        link = Link(wire_chunks(self.blob, 8))
-        with self.assertRaises(kr.ResultsChanged):
-            kr.read_charger_spec(link, 7)
-
-    def test_a_stuck_chunk_is_a_frame_error(self):
-        link = Link([struct.pack("<IBBB", 7, 111, 0, 0)])
-        with self.assertRaises(kr.FrameError):
-            kr.read_charger_spec(link, 7)
-
-
 def deep_meta():
     meta = bytearray(HEADER2)
     meta[11] = 1; meta[12] = 0     # total 1, current 0
@@ -418,54 +287,24 @@ def deep_meta():
     return bytes(meta)
 
 
-@unittest.skipUnless(HAVE_GXX, "needs a host g++")
 class Export(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.blob = bytes.fromhex(fw_dump()["wire"][0])
-        cls.detail = bytes.fromhex(fw_dump()["detail"][0])
-
+    """The Deep run's spec section left the charger test (firmware 2026-11-28, the export 2026-12-19): no export asks for it."""
     def args(self, *args):
         return kr.build_parser().parse_args(["charger-test", *args])
 
-    def test_a_deep_export_carries_the_spec_section(self):
+    def test_a_deep_export_does_not_ask(self):
         meta = deep_meta()
-        run_id = int.from_bytes(meta[1:5], "little")
-        link = Link([meta, page(meta, 0, [ROW0]), meta, *wire_chunks(self.blob, run_id), *detail_chunks(self.detail, run_id),
-                     *rows_chunks(b"", run_id, total=0), *rows_chunks(b"", run_id, total=0)])
+        link = Link([meta, page(meta, 0, [ROW0]), meta])
         r = kr.cmd_charger_test(link, self.args("results"))
         self.assertEqual(r["selection"]["run_level"], "deep")
-        self.assertEqual([p for _, p in link.sent[3:]], [bytes([6, 0]), bytes([6, 48]), bytes([6, 96]), bytes([7, 0]), bytes([7, 48]),
-                                                         bytes([7, 96]), bytes([7, 144]), bytes([7, 192]), bytes([11, 0]), bytes([8, 0, 0]),
-                                                         bytes([9, 0, 0])])
-        self.assertEqual(r["spec"], pb.decode_section(self.blob, self.detail))
-        text = kr._render("charger-test", dict(r, _summary=True))
-        self.assertIn("PD spec", text)
-
-    def test_a_deep_export_carries_the_rows_and_the_json_stays_plain(self):
-        meta = deep_meta()
-        run_id = int.from_bytes(meta[1:5], "little")
-        rows = fw_dump()["rows"][0]
-        rb = bytearray(bytes.fromhex(rows))
-        rb[4:8] = run_id.to_bytes(4, "little")
-        link = Link([meta, page(meta, 0, [ROW0]), meta, *wire_chunks(self.blob, run_id), *detail_chunks(self.detail, run_id),
-                     *rows_chunks(bytes(rb), run_id), *rows_chunks(b"", run_id, total=0)])
-        r = kr.cmd_charger_test(link, self.args("results"))
-        self.assertEqual(len(r["spec"]["cells"][1]["rows"]), 2)
-        json.dumps(r)   # keys only added: the card stays JSON
-        self.assertIn("5->9V", "\n".join(charger_summary._spec_lines(r["spec"])))
+        self.assertEqual(len(link.sent), 3)
+        self.assertNotIn("spec", r)
 
     def test_a_medium_export_does_not_ask(self):
         meta = bytes(HEADER2[:11]) + bytes([1, 0]) + bytes(HEADER2[13:])
         link = Link([meta, page(meta, 0, [ROW0]), meta])
         r = kr.cmd_charger_test(link, self.args("results"))
         self.assertEqual(len(link.sent), 3)
-        self.assertNotIn("spec", r)
-
-    def test_a_deep_export_without_the_command_stands(self):
-        meta = deep_meta()
-        link = Link([meta, page(meta, 0, [ROW0]), meta, kr.RemoteError(kr.STATUS_BAD_LENGTH, 0x0B)])
-        r = kr.cmd_charger_test(link, self.args("results"))
         self.assertNotIn("spec", r)
 
 

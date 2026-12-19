@@ -2752,143 +2752,8 @@ class ResultsChanged(FrameError):
     """The firmware's RAM results moved under an export (a running suite rewrites rows and the revision)."""
 
 
-CT_SPEC_REQ, CT_SPEC_HEADER = 6, 7   # 0x0B req [6, off]: run_id u32, total u8, off u8, n u8, then n bytes (kChargerTestSpecReq)
-CT_SPEC_DETAIL_REQ = 7                # 0x0B req [7, off]: the same chunks of the detail form (kChargerTestSpecDetailReq)
-CT_SPEC_ROWS_REQ, CT_SPEC_ROWS_HEADER = 8, 9   # 0x0B req [8, off_lo, off_hi]: run_id u32, total u16, off u16, n u8, then n bytes (kChargerTestSpecRowsReq)
-CT_SPEC_APDO_REQ = 9                  # 0x0B req [9, off_lo, off_hi]: each range's own cells, the reply layout of [8] (kChargerTestSpecApdoReq)
-CT_SPEC_DETAIL_TAIL_REQ = 11          # 0x0B req [11, off]: the detail of the cells past the head [7] carries (kChargerTestSpecDetailTailReq)
-
-
-def _read_charger_spec_form(link, run_id, form):
-    """One chunked form of the spec section (0x0B [form, off], 48-byte chunks) as bytes; None when the run has none (total 0).
-    A reply of another run is a moved result (ResultsChanged)."""
-    blob, total = bytearray(), None
-    while total is None or len(blob) < total:
-        p = link.call(CMD_CHARGER_TEST, bytes([form, len(blob)])).payload
-        if len(p) < CT_SPEC_HEADER:
-            raise FrameError("short charger-test spec reply")
-        rid, tot, off, n = struct.unpack_from("<IBBB", p)
-        if len(p) != CT_SPEC_HEADER + n:
-            raise FrameError("charger-test spec reply length does not match its count")
-        if rid != run_id:
-            raise ResultsChanged("charger-test spec belongs to another run; retry results")
-        if total is None:
-            total = tot
-            if not total:
-                return None
-        elif tot != total:
-            raise ResultsChanged("charger-test spec changed during the read; retry results")
-        if off != len(blob) or not n:
-            raise FrameError("charger-test spec chunk did not advance")
-        blob += p[CT_SPEC_HEADER:]
-    return bytes(blob)
-
-
-def _read_charger_spec_rows(link, run_id, req=CT_SPEC_ROWS_REQ):
-    """The per-transition rows file (0x0B [8, off16], 48-byte chunks) as bytes; None when the run has none (total 0). Offsets are 16 bit:
-    the file is up to about 4 KB. req 9 reads each range's own cells the same way."""
-    blob, total = bytearray(), None
-    while total is None or len(blob) < total:
-        p = link.call(CMD_CHARGER_TEST, struct.pack("<BH", req, len(blob))).payload
-        if len(p) < CT_SPEC_ROWS_HEADER:
-            raise FrameError("short charger-test spec rows reply")
-        rid, tot, off, n = struct.unpack_from("<IHHB", p)
-        if len(p) != CT_SPEC_ROWS_HEADER + n:
-            raise FrameError("charger-test spec rows reply length does not match its count")
-        if rid != run_id:
-            raise ResultsChanged("charger-test spec rows belong to another run; retry results")
-        if total is None:
-            total = tot
-            if not total:
-                return None
-        elif tot != total:
-            raise ResultsChanged("charger-test spec rows changed during the read; retry results")
-        if off != len(blob) or not n:
-            raise FrameError("charger-test spec rows chunk did not advance")
-        blob += p[CT_SPEC_ROWS_HEADER:]
-    return bytes(blob)
-
-
-def read_charger_spec(link, run_id):
-    """The PD spec section of a Deep run (0x0B [6, off], 48-byte chunks of specsec::to_wire), decoded, with the limit, count and place
-    of each check from the detail form (0x0B [7, off]); None when the run has no section (total 0: not a Deep run, or the stage did
-    not begin). Firmware without the detail form (BadLength) gives the cells without it. A reply of another run is a moved result
-    (ResultsChanged)."""
-    import pdspec_blob
-    blob = _read_charger_spec_form(link, run_id, CT_SPEC_REQ)
-    if blob is None:
-        return None
-    try:
-        detail = _read_charger_spec_form(link, run_id, CT_SPEC_DETAIL_REQ)
-    except RemoteError as e:
-        if e.status not in (STATUS_BAD_LENGTH, STATUS_BAD_ARG):
-            raise
-        detail = None
-    # The detail of the cells past the head (0x0B [11, off]: the caps power rules); firmware before them (BadLength), or a section of
-    # the older size, keeps the head alone.
-    st = pdspec_blob.section_tables()
-    if detail is not None and len(blob) == st["wire_bytes"] and len(detail) == st["detail_head_bytes"]:
-        try:
-            tail = _read_charger_spec_form(link, run_id, CT_SPEC_DETAIL_TAIL_REQ)
-        except RemoteError as e:
-            if e.status not in (STATUS_BAD_LENGTH, STATUS_BAD_ARG):
-                raise
-            tail = None
-        if tail is not None and len(tail) == st["detail_tail_bytes"]:
-            detail += tail
-    spec = pdspec_blob.decode_section(blob, detail)
-    # The per-transition rows (0x0B [8, off16]): each check that lists them gets "rows" (and "worst_row", the index of the worst one);
-    # firmware without the form (BadLength: every build without K2_SPECROWS=1, the shipping default), a run with none (total 0) or a file this tool cannot read leaves the cells as they were.
-    try:
-        raw = _read_charger_spec_rows(link, run_id)
-        listed = pdspec_blob.decode_rows(raw, run_id)["cells"] if raw else {}
-    except RemoteError as e:
-        if e.status not in (STATUS_BAD_LENGTH, STATUS_BAD_ARG):
-            raise
-        listed = {}
-    except ValueError as e:
-        if isinstance(e, FrameError):
-            raise
-        listed = {}
-    for c in spec["cells"]:
-        got = listed.get(c["key"])
-        if got and got["rows"]:
-            c["rows"], c["worst_row"] = got["rows"], got["worst"]
-    # Each PPS / AVS range's own cells and word (0x0B [9, off16]) and which merged blocks the K2 grid left out ("split"); firmware
-    # without the form (BadLength), a run with none or a stream this tool cannot read leaves the merged section the whole story.
-    try:
-        raw = _read_charger_spec_rows(link, run_id, CT_SPEC_APDO_REQ)
-        ranges = pdspec_blob.decode_ranges(raw or b"")
-    except RemoteError as e:
-        if e.status not in (STATUS_BAD_LENGTH, STATUS_BAD_ARG):
-            raise
-        ranges = None
-    except ValueError as e:
-        if isinstance(e, FrameError):
-            raise
-        ranges = None
-    if ranges and ranges["ranges"]:
-        spec["ranges"], spec["split"] = ranges["ranges"], ranges["split"]
-    return spec
-
-
-def attach_spec_section(link, result, run_id):
-    """Put the Deep run's PD spec section on an export as result["spec"]; a run at another level asks nothing, and firmware without
-    the form (older, or a build without the engine) attaches nothing."""
-    if (result.get("selection") or {}).get("run_level") != "deep":
-        return
-    try:
-        spec = read_charger_spec(link, run_id)
-    except RemoteError as e:
-        if e.status not in (STATUS_BAD_LENGTH, STATUS_BAD_ARG):
-            raise
-        return
-    except ValueError as e:
-        if isinstance(e, FrameError):
-            raise
-        return   # a section this tool cannot read (a newer layout): the export stands without it
-    if spec:
-        result["spec"] = spec
+# 0x0B req 6..11 (the Deep run's PD spec section, kChargerTestSpec*Req): retired with the Deep spec stage (2026-11-28, the firmware answers
+# "no section"); since 2026-12-19 no export asks. An older export's "spec" key still renders (charger_summary._spec_lines).
 
 
 RESULTS_ATTEMPTS = 4     # whole exports tried before the results are declared unsettled
@@ -3063,7 +2928,6 @@ def _charger_test_export(link, a):
         raise ResultsChanged("charger-test results changed during export; retry results")
     attach_hunt_evidence(link, meta["run_id"], rows)   # read after the export proved stable; the evidence is not part of that check
     attach_svooc_readout(link, result, rows)
-    attach_spec_section(link, result, meta["run_id"])
     result["steps"] = rows
     if warnings:
         result["warnings"] = warnings
