@@ -703,7 +703,7 @@ Spec (`runbody::lay_wait` / `paint_wait`, `include/k2/ui/run_body.hpp`).
   under START is the only reminder: the K2 cannot see a device there, and START's arm + CONFIRM is the acknowledgement. The five kv rows
   (Tests, Depth, Spoof, Peak, Power) lay up under the rule at y132 above the 48 px START ticket; under START, a "Last result" RowList row as PD Spec's
   (2026-12-15: Report icon, tail the card's name; Up / Dn move between START and it, OK reads Open and opens the card's charger test results, BACK
-  returns; absent when no card keeps results). Tests counts only the rows that will run: a plan's dropped rows are never named on the K2 (Q5,
+  returns; absent when no card keeps results). PD Spec's Review has the same row under an `Unlocks` toggle row (Check marker, tail On green / Off dim, OK reads Toggle); a START of several runs ends on its Lists page (RowList, Verdict markers, offers text, red `nF` tail, note with the cable / fails / score; `test_ui_pdspec_tool` dumps both in four rotations). Tests counts only the rows that will run: a plan's dropped rows are never named on the K2 (Q5,
   2026-12-15). `test_ui_no_truncation` covers it in four rotations; renders `mock_ct_review*`, `mock_ct_confirm*`.
 
 **Alert with choices.** `ra_guard_refuse.png`

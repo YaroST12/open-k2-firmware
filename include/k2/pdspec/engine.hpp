@@ -412,7 +412,8 @@ public:
     bool same_as() const { return same_; }
     std::uint32_t same_id() const { return same_id_; }
     const SegInfo& seg() const { return seg_; }
-    std::uint32_t list_id_run() const { return list_id(run_); }   // the list the run stood on
+    std::uint32_t list_id_run() const { return list_id(run_); }
+    const std::uint32_t* list_words() const { return run_; }   // the run's seven list words   // the list the run stood on
     bool release_unconfirmed() const { return release_unconfirmed_; }
     Family family() const { return fam_; }
     std::uint8_t item() const { return item_; }

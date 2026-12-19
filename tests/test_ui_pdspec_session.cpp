@@ -823,6 +823,16 @@ void test_unlock_passes_present_in_turn() {
     report_card::Card c;
     CHECK_EQ(report_card::hw::list({&c, 1}), size_t(1));   // one card, the plain pass's
     CHECK_EQ(int(s.save()), int(PdSpecSession::Save::None));   // the skipped passes save nothing
+    CHECK_EQ(s.run_rows(), 3);                       // the list-of-runs page's rows: the plain run and two skipped presentations
+    CHECK_COND(s.run_card(0) != 0);
+    CHECK_EQ(int(s.run_row(0).flags & PdSpecSession::kRowSame), 0);
+    for (int i = 1; i < 3; i++) {
+        CHECK_EQ(int(s.run_row(i).flags & PdSpecSession::kRowSame), int(PdSpecSession::kRowSame));
+        CHECK_EQ(int(s.run_row(i).ref), 1);
+        CHECK_EQ(int(s.run_row(i).pass), i);
+        CHECK_EQ(int(s.run_card(i)), 0);
+    }
+    CHECK_COND(s.run_row(0).v >= 5);
     finish(ui);
 }
 

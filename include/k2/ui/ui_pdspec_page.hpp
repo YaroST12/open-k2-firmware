@@ -12,6 +12,8 @@
 //            families, and the item's min / max / time. BACK stops the run.
 //   Results  the three counters and a ResultGrid with one row per check (its worst value). OK opens Detail.
 //   Detail   the check's verdict band and its worst value, limit, count and place; the strip steps through the checks.
+//   Lists    a START that made several runs (a list change, an unlock pass): one row per run with its offers, fails and score. OK opens that
+//            run's Results (the run in RAM) or its card; BACK closes the result.
 //   Warning  START found the charger's list differing from the card's last run (the charger test's List changed band): Start anyway or
 //            Cancel; BACK cancels. The Rd stays on while it waits.
 // What must outlive the page (which result was closed) lives in UiContext::keep.pdspec.
@@ -30,7 +32,7 @@ class PdSpecSession;
 
 class PdSpecPage final : public PageBase {
 public:
-    enum class Stage : uint8_t { Review, Waiting, Running, Results, Detail, Warning };
+    enum class Stage : uint8_t { Review, Waiting, Running, Results, Detail, Warning, Lists };
 
     static constexpr int kRows = static_cast<int>(specsec::kToolCells);
     static constexpr int kGridRows = kRows + 1;   // Results: the Claim row first, then a row per check
@@ -60,6 +62,10 @@ public:
     // Review's "Last result" row (the newest PD SPEC section on a card; absent when no card has one).
     bool has_last() const { return last_no_ != 0; }
     bool last_focused() const { return last_focus_; }
+    bool unlocks_focused() const { return unl_focus_; }
+    int list_selected() const { return lists_sel_; }
+    // The Lists row as the RowList gets it (the tests read it the same way).
+    void list_row(int index, kit::RowSpec &out);
     std::string_view last_title() const { return last_name_.view(); }
 
 private:
@@ -77,6 +83,9 @@ private:
     [[gnu::noinline]] void paint_waiting(uint32_t now_ms);
     [[gnu::noinline]] void paint_running(uint32_t now_ms);
     [[gnu::noinline]] void paint_results();
+    [[gnu::noinline]] void paint_lists();           // a START of several runs: one row each
+    bool on_lists(Event e);
+    bool open_list_card(int index);
     [[gnu::noinline]] void paint_warning();         // the list differs from the card's last run: Start anyway / Cancel
     bool on_warning(Event e);
     void put_kv(const kit::KvLayout &l, int row, int sig_idx, std::string_view text, uint16_t color, int box_px, int &spent, int cap
@@ -90,7 +99,8 @@ private:
     bool share();                                  // Long OK on Results: the QR record
 
     static void result_row_fn(void *ctx, int index, kit::ResultRowSpec &out);
-    static void last_row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
+    static void last_row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);   // Review's rows: Unlocks, then Last result
+    static void lists_row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
     static void warn_row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
 
     Stage stage_ = Stage::Review;
@@ -125,7 +135,13 @@ private:
     uint16_t last_no_ = 0;               // "Last result": the card number (0 = no card has a section: no row)
     uint32_t last_gen_ = 0;              // the card generation last_no_ was read at
     bool last_known_ = false;            // last_no_ was read (false: ask again, the first read or the arena was held)
-    bool last_focus_ = false;            // Review: the row has the focus, not START
+    bool last_focus_ = false;            // Review: "Last result" has the focus, not START
+    bool unl_focus_ = false;             // Review: the Unlocks row has the focus
+    bool from_lists_ = false;            // Results was opened from Lists: BACK returns there
+    uint8_t lists_sel_ = 0;              // Lists: the row
+    StrBuf<24> ltext_;                   // a Lists row's offers (valid until the next callback)
+    StrBuf<32> lnote_;                   // and its note
+    StrBuf<4> ltail_;                    // and its tail
     StrBuf<32> last_name_;               // that card's title
 
     Field hero_;                         // the 4 Hz VBUS hero (per-digit redraw)

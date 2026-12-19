@@ -405,8 +405,43 @@ void PdSpecSession::on_settle(std::uint8_t lists, std::uint16_t ms) {
     if (id_.fp != fp0) K2LOG("[PDSPEC] card key: settled list fp=%08x (start fp=%08x)\n", unsigned(id_.fp), unsigned(fp0));
 }
 
+namespace {
+constinit PdSpecSession::RunRow g_rows[PdSpecSession::kRunRows] = {};
+}
+const PdSpecSession::RunRow& PdSpecSession::run_row(int i) const { return g_rows[static_cast<std::size_t>(i)]; }
+std::uint16_t PdSpecSession::run_card(int i) const { return i + 1 == n_rows_ ? saved_card() : g_rows[static_cast<std::size_t>(i)].card; }
+void PdSpecSession::row_card() { if (n_rows_) g_rows[n_rows_ - 1].card = saved_card(); }
+
+std::uint16_t PdSpecSession::saved_card() const {
+    return save_ == Save::Saved || save_ == Save::Summary || save_ == Save::Partial || save_ == Save::Same ? card_no_ : 0;
+}
+
+// The finished run's row for the list-of-runs page: its list's best offer, the score and the failed checks.
+void PdSpecSession::note_run_row(const sc::Engine& e, sc::Stop why) {
+    RunRow r;
+    r.id = e.list_id_run();
+    r.score = e.score();
+    for (std::size_t k = 0; k < sc::kChecks; ++k) r.fails = static_cast<std::uint16_t>(r.fails + (sc::verdict(static_cast<sc::Check>(k), e.agg()[k]) == sc::Verdict::Fail));
+    std::uint32_t best = 0;
+    for (std::size_t i = 0; i < 7; ++i) {
+        const pd::Pdo p = pd::decode_pdo(e.list_words()[i]);
+        if (p.type == pd::PdoType::Fixed && p.max_mv >= best) { best = p.max_mv; r.v = static_cast<std::uint8_t>(p.max_mv / 1000u); r.a50 = static_cast<std::uint8_t>(std::min<unsigned>(p.max_ma / 50u, 255u)); }
+        if (p.type == pd::PdoType::Pps) r.flags |= kRowPps;
+        if (p.type == pd::PdoType::Avs) r.flags |= kRowAvs;
+    }
+    r.stop = static_cast<std::uint8_t>(why);
+    r.pass = unl_on_ ? unl_pass_ : 0;
+    if (e.same_as()) {
+        r.flags |= kRowSame;
+        for (int i = 0; i < n_rows_; ++i) if (g_rows[i].id == e.same_id() && !(g_rows[i].flags & kRowSame)) { r.ref = static_cast<std::uint8_t>(i + 1); break; }
+    }
+    if (n_rows_ < kRunRows) ++n_rows_;
+    g_rows[n_rows_ - 1] = r;   // a full table keeps the newest last: it is the run in RAM
+}
+
 void PdSpecSession::on_finish(sc::Stop why) {
     const sc::Engine& e = *engine_;
+    note_run_row(e, why);
     // The checks, the programmable passes and the caps note are in the blob only (`k2_remote pd-spec result`, report.txt): no log line
     // per check, for the flash budget of the K2_PDSPEC build.
     K2LOG("[PDSPEC] finish %s score=%u elapsed_ms=%u restore=%s\n", sc::stop_name(why), unsigned(e.score()),
@@ -462,7 +497,7 @@ void PdSpecSession::on_finish(sc::Stop why) {
 // ---- start, cancel, tick ---------------------------------------------------------------------------------------------------------------
 
 sc::StartResult PdSpecSession::start(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
-    if (!running()) { chained_ = false; chain_pick_ = 0; chain_card_ = 0; judged_.reset(); seg_next_ = false; unl_reset(); unl_on_ = (opts & sc::kOptUnlocks) != 0; }
+    if (!running()) { chained_ = false; chain_pick_ = 0; chain_card_ = 0; judged_.reset(); n_rows_ = 0; seg_next_ = false; unl_reset(); unl_on_ = (opts & sc::kOptUnlocks) != 0; }
     return run_now(families, now_ms, opts);
 }
 sc::StartResult PdSpecSession::run_now(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
@@ -480,7 +515,7 @@ sc::StartResult PdSpecSession::run_now(std::uint16_t families, std::uint32_t now
 // (it would go dark), and a Ra mode that refuses leaves the cable unknown: both are start() as before.
 sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
     if (!warn_hold_ && !waiting_ && !vid_hold_ && !running() && !unl_next_) {
-        chained_ = false; chain_pick_ = 0; chain_card_ = 0; judged_.reset(); seg_next_ = false;
+        chained_ = false; chain_pick_ = 0; chain_card_ = 0; judged_.reset(); n_rows_ = 0; seg_next_ = false;
         unl_reset();
         unl_on_ = (opts & sc::kOptUnlocks) != 0;
     }
@@ -568,6 +603,7 @@ sc::StartResult PdSpecSession::wait_start(std::uint16_t families, std::uint32_t 
 void PdSpecSession::wait_abort() {
     if (vid_hold_) { vid_hold_ = false; fusb302::set_run_owner(false); return; }   // nothing was taken but the owner
     if (!waiting_) return;
+    unl_reset();   // a presentation that never started ends the sequence
     waiting_ = false;
     wake_ = Wake::None;
     wait_.end();
@@ -1234,6 +1270,7 @@ void PdSpecSession::seg_poll(std::uint32_t now_ms) {
     fusb302::set_run_owner(true);   // the line stays the run's between two segments
     if (save_ == Save::Pending || save_ == Save::RunPending || trim_owed_) return;   // the finished one first: a flash write never lands inside a measurement
     seg_next_ = false;
+    row_card();
     chain_card_ = 0;   // the first list went to the charger test's card; every later list is keyed by its own settled list (one run file per card)
     const sc::StartResult r = start_run(seg_fam_, now_ms, seg_opts_);
     if (r == sc::StartResult::Ok) ++judged_.seg;
@@ -1252,6 +1289,7 @@ void PdSpecSession::unl_poll(std::uint32_t now_ms) {
     if (ctx_.ui->charger_test_busy() || ctx_.ui->pdstress_active()) { unl_reset(); return; }
     if (save_ == Save::Pending || save_ == Save::RunPending || trim_owed_) return;
     unl_next_ = false;
+    row_card();
     ++unl_pass_;
     judged_.begin_pass();
     judged_.pass = unl_pass_;
@@ -1323,7 +1361,7 @@ std::uint16_t PdSpecSession::blob_len() const {
 
 sc::StartResult PdSpecSession::start_chained(std::uint32_t now_ms, std::uint8_t pick, std::uint16_t card) {
     if (active()) return sc::StartResult::Running;
-    judged_.reset();
+    judged_.reset(); n_rows_ = 0;
     unl_reset();
     chained_ = true;
     chain_pick_ = pick;
