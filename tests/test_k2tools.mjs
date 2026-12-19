@@ -124,7 +124,7 @@ test("cards: rename checks the name before it sends anything", async () => {
 
 test("cards: rename refused while a charger test runs says so", async () => {
   const { remote } = rig((f) => [rsp(0x62, f[3], 0, [5])]);
-  await assert.rejects(() => remote.cardsRename(3, "Desk"), /cards rename: a charger test is running/);
+  await assert.rejects(() => remote.cardsRename(3, "Desk"), /cards rename: a protocol scan is running/);
 });
 
 test("cards: delete sends the confirm byte and names a missing card", async () => {
@@ -192,7 +192,7 @@ test("handback: without confirm sends nothing in the payload, with it [1]", asyn
 });
 
 test("handback: every verdict has a name and an unknown one is shown as a number", () => {
-  assert.deepEqual(P.HANDBACK_VERDICTS, ["allowed", "charger test running", "confirm needed", "not inline", "no contract owned",
+  assert.deepEqual(P.HANDBACK_VERDICTS, ["allowed", "protocol scan running", "confirm needed", "not inline", "no contract owned",
     "far sink Request seen this attach", "already handed back this attach"]);
   assert.equal(P.handbackText(9), "verdict 9");
 });

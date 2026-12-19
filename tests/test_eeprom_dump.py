@@ -165,7 +165,7 @@ class Views(unittest.TestCase):
     def test_cli_wiring(self):
         self.assertEqual(kr.CMD_DEBUG_EEPROM, 0x2B)
         self.assertIn("K2_EEPROM_READ=1", str(kr.RemoteError(kr.STATUS_UNKNOWN_CMD, kr.CMD_DEBUG_EEPROM)))
-        self.assertIn("charger test", str(kr.RemoteError(kr.STATUS_BUSY, kr.CMD_DEBUG_EEPROM)))
+        self.assertIn("protocol scan", str(kr.RemoteError(kr.STATUS_BUSY, kr.CMD_DEBUG_EEPROM)))
         a = kr.build_parser().parse_args(["debug", "eeprom", "dump", "--out", "x.bin", "--size", "0x400", "--bus", "ina"]) \
             if hasattr(kr, "build_parser") else None
         if a:
