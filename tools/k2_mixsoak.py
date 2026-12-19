@@ -554,7 +554,10 @@ class Baseline:
         c["vbus"] = (vbus is not None and VBUS_LO <= vbus <= VBUS_HI, vbus)
         busy = st.get("busy")
         c["session_idle"] = (busy in (None, "none"), busy)
-        survey = (st.get("survey") or {}).get("running", False)
+        # "due": the attach's auto read starts once the contract settles (~0.8 s): a wake's baseline waits for it too, or the next
+        # test lands inside it (soak 2026-12-19: a rescan refused Busy, an attach whose Request the read's EPR chunks overwrote)
+        sv = st.get("survey") or {}
+        survey = "running" if sv.get("running") else "due" if sv.get("due") else False
         c["survey_idle"] = (not survey, survey)
         pd = raw["pd"].data if ok("pd") else {}
         contract = pd.get("contract")
@@ -841,8 +844,9 @@ def t_rescan(dev, p, d, a):
     pdos = poll(dev, ("pdos",), lambda r: bool(r.get("pdos")), 8)
     caps = caps_text(caps_of(pdos.data) if pdos.ok else [])
     word = "same caps" if a.get("ref_caps") is None or caps == a["ref_caps"] else "other caps"
-    return {"verdict": f"rescan rc {r.rc}, {word}", "items": {"rescan:rc": r.rc, "rescan:caps": caps}, "nums": {},
-            "info": {"caps": caps}}
+    why = "" if r.rc == 0 else f" ({'busy' if r.busy else 'error'})"   # Busy: the K2 log names the reason ([RESCAN] busy: ...)
+    return {"verdict": f"rescan rc {r.rc}{why}, {word}", "items": {"rescan:rc": r.rc, "rescan:caps": caps}, "nums": {},
+            "info": {"caps": caps, **({"refusal": r.err[:200]} if r.rc else {})}}
 
 
 def t_reread(dev, p, d, a):
