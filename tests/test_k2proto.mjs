@@ -3003,3 +3003,18 @@ test("pdspec pass shape: range ends, plateau and K2 max; a step's move in whole 
   assert.equal(P.pdSpecRangeText({ ...r, a: 0x10 | 9, worst: 35600 }), "adv 15.0-36.0 V, eff 15.0-35.6 V");
   assert.equal(P.pdSpecValue("mv1", 44), "0.044 V");
 });
+
+// result.hpp marginal: an unverified cell on a wire-allowance row reads "marginal", counts as a note and costs 1 point per fail
+// (tools/pdspec_blob.py reads the same: tests/test_pd_spec.py test_marginal_reads_as_a_note_at_one_point).
+test("pdspec marginal: an unverified allowance row is marginal at 1 point per fail", () => {
+  const b = Uint8Array.from(Buffer.from(readFileSync(path.join(here, "fixtures/pdspec/psc3_fh22_140w.hex"), "utf8").trim(), "hex"));
+  const k = P.PDSPEC_CHECKS.findIndex((d) => d.key === "pps_ps_rdy"), o = 24 + 20 * k;
+  assert.equal(P.PDSPEC_CHECKS[k].weight, 2);
+  const before = P.decodePdSpecBlob(b).checks[k];
+  assert.equal(before.marginal, undefined);
+  assert.equal(before.penalty, 2 * before.fails);
+  b[o] = 4;   // Verdict::Unverified
+  const c = P.decodePdSpecBlob(b).checks[k];
+  assert.deepEqual([c.verdict, c.marginal, c.penalty], ["unverified", true, c.fails]);
+  assert.deepEqual(Object.keys(P.PDSPEC_MARGINAL).sort(), ["accept_time", "avs_ps_rdy", "eavs_ps_rdy", "pps_ps_rdy", "pps_status_time"]);
+});

@@ -2575,6 +2575,9 @@ var K2Proto = (function () {
   var PDSPEC_KEY_FAMILIES = "CTFPAERKX";   // result.hpp kKeyFamilies: the display order of the families
   var PDSPEC_KEY_FAMILY_NAMES = {"C": "Offers and power", "T": "Fixed timing", "F": "Fixed levels", "P": "PPS", "A": "AVS", "E": "EPR AVS", "R": "Resets and detach", "K": "Timeouts", "X": "Protocol answers"};
   var PDSPEC_BY_KEY = ["pdo_order", "pdp_fixed", "pdp_avs", "pdp_pps", "pdp_epr", "accept_time", "ps_rdy_time", "src_start", "rise_time", "fall_time", "apdo_entry", "apdo_handoff", "accuracy", "overshoot", "ps_rdy_low", "ps_rdy_early", "pps_accuracy", "pps_gain", "pps_stable", "pps_toggle", "pps_monotonic", "pps_step", "pps_track", "pps_range", "pps_band", "pps_backlash", "pps_ps_rdy", "pps_rdy_spec", "pps_rdy_early", "pps_settle", "pps_overshoot", "pps_transient", "avs_accuracy", "avs_gain", "avs_stable", "avs_toggle", "avs_monotonic", "avs_step", "avs_track", "avs_range", "avs_band", "avs_backlash", "avs_ps_rdy", "avs_rdy_early", "avs_overshoot", "avs_transient", "eavs_accuracy", "eavs_gain", "eavs_stable", "eavs_toggle", "eavs_monotonic", "eavs_step", "eavs_track", "eavs_range", "eavs_band", "eavs_backlash", "eavs_ps_rdy", "eavs_rdy_early", "eavs_overshoot", "eavs_transient", "source_reset", "hr_safe0v", "hr_recover", "hr_turn_on", "hr_caps", "detach_safe0v", "reattach", "reattach_caps", "pps_keepalive", "epr_keepalive", "pps_status", "pps_status_time"];   // the display order
+  // result.hpp wire_allowance_us / kMarginalWeight: an unverified cell of these checks is marginal (over by at most the wire
+  // allowance): a note at PDSPEC_MARGINAL_WEIGHT points per fail.
+  var PDSPEC_MARGINAL = {"accept_time": 1, "pps_ps_rdy": 1, "pps_status_time": 1, "avs_ps_rdy": 1, "eavs_ps_rdy": 1}, PDSPEC_MARGINAL_WEIGHT = 1;
   // From tools/pdspec_limits.tsv (spec_record.hpp kCommonLimits): the limits a version 7 record names by index (k = 1..3),
   // [lo, hi] in the cell's units.
   var PDSPEC_LIMITS = {"accept_time": [[0, 170]], "avs_backlash": [[0, 20]], "avs_band": [[0, 500], [0, 3250]], "avs_gain": [[-200, 200]], "avs_monotonic": [[-1, 0]], "avs_ps_rdy": [[0, 520], [0, 3270]], "avs_stable": [[0, 25]], "avs_step": [[50, 150], [400, 600], [900, 1100]], "avs_toggle": [[0, 3], [0, 6]], "avs_track": [[0, 15]], "avs_transient": [[0, 50]], "detach_safe0v": [[0, 670]], "eavs_backlash": [[0, 20]], "eavs_band": [[0, 500], [0, 7600]], "eavs_gain": [[-200, 200]], "eavs_monotonic": [[-1, 0]], "eavs_ps_rdy": [[0, 520], [0, 7620]], "eavs_stable": [[0, 25]], "eavs_step": [[50, 150], [400, 600], [900, 1100]], "eavs_toggle": [[0, 3], [0, 6]], "eavs_track": [[0, 15]], "eavs_transient": [[0, 50]], "epr_keepalive": [[750, 1000]], "fall_time": [[0, 3100], [0, 7350]], "hr_caps": [[0, 250]], "hr_recover": [[660, 1000], [1085, 1425]], "hr_safe0v": [[0, 685]], "hr_turn_on": [[0, 275]], "pps_backlash": [[0, 4]], "pps_band": [[0, 250], [0, 2750]], "pps_gain": [[-200, 200]], "pps_keepalive": [[12000, 15000]], "pps_monotonic": [[-1, 0]], "pps_ps_rdy": [[0, 270], [0, 2770], [0, 3270]], "pps_rdy_spec": [[0, 270]], "pps_settle": [[0, 250]], "pps_stable": [[0, 5]], "pps_status_time": [[0, 170]], "pps_step": [[-8, 40], [50, 150], [450, 550]], "pps_toggle": [[0, 3], [0, 6]], "pps_track": [[0, 7], [0, 15]], "pps_transient": [[0, 1500]], "ps_rdy_time": [[0, 3250], [0, 7600]], "reattach": [[0, 750], [0, 1175]], "reattach_caps": [[0, 250]], "rise_time": [[0, 3100], [0, 7350]], "src_start": [[250, 0]]};
@@ -2620,12 +2623,14 @@ var K2Proto = (function () {
       fails.forEach(function (c) { if (!worst || c.penalty > worst.penalty || (c.penalty === worst.penalty && c.fails > worst.fails)) worst = c; });
       var cnt = function (v) { return cells.filter(function (c) { return c.verdict === v; }).length; };
       out.push({ group: PDSPEC_KEY_FAMILY_NAMES[f], fam: f, pass: cnt("pass"), fail: fails.length, skip: cnt("skip"), unverified: cnt("unverified"),
-                 notes: caps.filter(function (c) { return c.verdict === "pass" && c.worst; }).length,
+                 notes: caps.filter(function (c) { return c.verdict === "pass" && c.worst; }).length + cells.filter(function (c) { return c.marginal; }).length,
                  penalty: cells.reduce(function (s, c) { return s + c.penalty; }, 0), fails_total: fails.reduce(function (s, c) { return s + c.fails; }, 0),
                  worst: worst && { key: worst.key, label: worst.label, text: pdSpecCellText(worst.key, worst.unit, worst.worst, worst.b, pdSpecCellLo(worst)) } });
     });
     return out;
   }
+  // A cell over its limit by no more than the wire allowance (result.hpp marginal): stored as unverified on a PDSPEC_MARGINAL check.
+  function pdSpecMarginal(key, verdict) { return verdict === "unverified" && !!PDSPEC_MARGINAL[key]; }
   // The check's key as people read it ("T10") from its JSON name ("" for a name the table has not).
   function pdSpecRef(key) {
     for (var i = 0; i < PDSPEC_CHECKS.length; i++) if (PDSPEC_CHECKS[i].key === key) return PDSPEC_CHECKS[i].ref;
@@ -3113,9 +3118,11 @@ var K2Proto = (function () {
       var o = hdr + k * 20, fails = u16(b, o + 6), cnt = u16(b, o + 4);
       return { key: d.key, label: d.label, kind: d.kind, unit: d.unit, weight: d.weight,
                verdict: pdSpecName(PDSPEC_VERDICTS, b[o]), skip: b[o + 1] ? pdSpecName(PDSPEC_SKIPS, b[o + 1]) : null,
-               n: cnt, fails: fails, penalty: d.inferred ? 0 : d.weight * fails, worst: cnt ? i32(b, o + 8) : null,
+               n: cnt, fails: fails, penalty: d.inferred ? 0 : (pdSpecMarginal(d.key, pdSpecName(PDSPEC_VERDICTS, b[o])) ? PDSPEC_MARGINAL_WEIGHT : d.weight) * fails,
+               worst: cnt ? i32(b, o + 8) : null,
                lo: i32(b, o + 12), hi: i32(b, o + 16), a: b[o + 2], b: b[o + 3] };
     });
+    checks.forEach(function (c) { if (pdSpecMarginal(c.key, c.verdict)) c.marginal = true; });   // the key only when set (goldens)
     var o = hdr + n * 20, w = [];
     for (var i = 0; i < 8; i++) w.push(rd32(b, o + 4 * i));
     var t16 = function (v) { return v === 0xFFFF ? null : v; }, t32 = function (v) { return v === 0xFFFFFFFF ? null : v; };
@@ -3300,10 +3307,11 @@ var K2Proto = (function () {
       var side = function (x, high) { return x === PDSPEC_REC_UNSEEN ? (high ? PDSPEC_OPEN : -PDSPEC_OPEN) : x * step; };
       return { key: key, label: d.label, kind: d.kind, unit: d.unit, weight: d.weight, verdict: verdict,
                skip: verdict === "skip" ? pdSpecName(PDSPEC_SKIPS, (code >> 3) & 15) : null, n: cn, fails: fails,
-               penalty: d.inferred || !measured ? 0 : d.weight * fails,
+               penalty: d.inferred || !measured ? 0 : (pdSpecMarginal(key, verdict) ? PDSPEC_MARGINAL_WEIGHT : d.weight) * fails,
                worst: measured && cn ? (v === PDSPEC_REC_UNSEEN ? PDSPEC_NEVER : v * step) : null, lo: side(lo, false), hi: side(hi, true), a: ca, b: cb };
     });
     if (at !== b.length) throw new FrameError("PD Spec record has " + (b.length - at) + " bytes past its cells");
+    checks.forEach(function (c) { if (pdSpecMarginal(c.key, c.verdict)) c.marginal = true; });   // the key only when set (goldens)
     var claim = pdSpecRejudge(checks, b[8]);
     var tally = { pass: 0, fail: 0, skip: 0, unverified: 0, pending: 0 };
     checks.forEach(function (c) { tally[c.verdict]++; });
@@ -3529,7 +3537,7 @@ var K2Proto = (function () {
       var verdict = PDSPEC_VERDICTS[code], measured = verdict !== "pending" && verdict !== "skip", raw = s16(r, o + 2);
       var value = !measured ? null : raw === CT_SPEC_UNSEEN ? PDSPEC_NEVER : raw * CT_SPEC_STEP[d.unit];
       var cell = { key: key, label: d.label, unit: d.unit, verdict: verdict, fails: r[o + 1], value: value,
-                   value_text: value === null ? "-" : pdSpecCellText(key, d.unit, value) };
+                   value_text: value === null ? "-" : (pdSpecMarginal(key, verdict) ? "marginal " : "") + pdSpecCellText(key, d.unit, value) };
       var detail = Uint8Array.from(r.subarray(o + 4, o + 12)), x = ctSpecDetail(d, measured, detail, 0);
       cell.count = x.count; cell.limit = x.limit; cell.limit_text = x.limit_text; cell.at_text = x.at_text;
       cells.push(cell);
@@ -3568,7 +3576,7 @@ var K2Proto = (function () {
       if (verdict === undefined || skip >= PDSPEC_SKIPS.length) throw new FrameError("PD spec section cell " + i + " has an unknown verdict or skip reason");
       var measured = verdict !== "pending" && verdict !== "skip";
       var value = !measured ? null : raw === CT_SPEC_UNSEEN ? PDSPEC_NEVER : raw * CT_SPEC_STEP[d.unit];
-      var text = value === null ? "-" : pdSpecCellText(key, d.unit, value);
+      var text = value === null ? "-" : (pdSpecMarginal(key, verdict) ? "marginal " : "") + pdSpecCellText(key, d.unit, value);
       var cell = { key: key, label: d.label, short: CT_SPEC_SHORT[key], unit: d.unit, verdict: verdict, skip: verdict === "skip" ? PDSPEC_SKIPS[skip] : null,
                    fails: b[o + 1], value: value, value_text: text, section: i === 0 || !!CT_SPEC_SECTION_AT[key] };
       if (detail) {
@@ -3602,6 +3610,7 @@ var K2Proto = (function () {
       }
       var kept = c.limit_text ? " (limit " + c.limit_text + ", " + c.count + " measured)" : "";   // the detail form, when the device kept it
       if (c.verdict === "fail") out.push(indent + c.label + ": FAIL, worst " + c.value_text + ", " + c.fails + " over" + kept);
+      else if (pdSpecMarginal(c.key, c.verdict)) out.push(indent + c.label + ": note, " + c.value_text + ", over by at most the 2 ms wire allowance" + kept);
       else if (c.verdict === "unverified") out.push(indent + c.label + ": unverified (a K2 figure, no spec limit), worst " + c.value_text + kept);
     }
     // the merged blocks the K2 grid gave to the range lines (layout B, pdspec_blob.split_keys)
@@ -4240,7 +4249,7 @@ var K2Proto = (function () {
     formatBbDelta: formatBbDelta, bbJson: bbJson, bbFile: bbFile, bbIdentity: bbIdentity, bbLink: bbLink, bbMessageRows: bbMessageRows,
     HANDBACK_VERDICTS: HANDBACK_VERDICTS, handbackText: handbackText, APPLE_REFUSALS: APPLE_REFUSALS, CARD_NAME_RE: CARD_NAME_RE,
     decodePdSpecStatus: decodePdSpecStatus, decodePdSpecSeen: decodePdSpecSeen, decodePdSpecBlob: decodePdSpecBlob, decodePdSpecLists: decodePdSpecLists, pdSpecListText: pdSpecListText, pdSpecPdoText: pdSpecPdoText, decodePdSpecRecord: decodePdSpecRecord, pdSpecValue: pdSpecValue, pdSpecLimit: pdSpecLimit, pdSpecAt: pdSpecAt, pdSpecRangeText: pdSpecRangeText,
-    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_BY_KEY: PDSPEC_BY_KEY, PDSPEC_KEY_FAMILIES: PDSPEC_KEY_FAMILIES, PDSPEC_KEY_FAMILY_NAMES: PDSPEC_KEY_FAMILY_NAMES, PDSPEC_LIMITS: PDSPEC_LIMITS, PDSPEC_MATRIX_CELLS: PDSPEC_MATRIX_CELLS, pdSpecMatrixCell: pdSpecMatrixCell, pdSpecMatrixTakes: pdSpecMatrixTakes, pdSpecRef: pdSpecRef, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecCapsNamedBit: pdSpecCapsNamedBit, pdSpecCellLo: pdSpecCellLo, pdSpecCableText: pdSpecCableText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, pdSpecWordFailBits: pdSpecWordFailBits, pdSpecHeard: pdSpecHeard, pdSpecRejudge: pdSpecRejudge, pdSpecClaim: pdSpecClaim, pdSpecClaimOf: pdSpecClaimOf, pdSpecEprSeen: pdSpecEprSeen, pdSpecClaimSum: pdSpecClaimSum, pdSpecRejudgeRun: pdSpecRejudgeRun, pdSpecCapsRules: pdSpecCapsRules, PDSPEC_ORDER_REVS: PDSPEC_ORDER_REVS, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES,
+    PDSPEC_CHECKS: PDSPEC_CHECKS, PDSPEC_BY_KEY: PDSPEC_BY_KEY, PDSPEC_KEY_FAMILIES: PDSPEC_KEY_FAMILIES, PDSPEC_KEY_FAMILY_NAMES: PDSPEC_KEY_FAMILY_NAMES, PDSPEC_LIMITS: PDSPEC_LIMITS, PDSPEC_MATRIX_CELLS: PDSPEC_MATRIX_CELLS, pdSpecMatrixCell: pdSpecMatrixCell, pdSpecMatrixTakes: pdSpecMatrixTakes, pdSpecRef: pdSpecRef, PDSPEC_FAM_BITS: PDSPEC_FAM_BITS, PDSPEC_CABLES: PDSPEC_CABLES, PDSPEC_TOOL_ORDER: PDSPEC_TOOL_ORDER, PDSPEC_TOOL_SIZES: PDSPEC_TOOL_SIZES, PDSPEC_TOOL_GROUPS: PDSPEC_TOOL_GROUPS, pdSpecFamText: pdSpecFamText, pdSpecGroups: pdSpecGroups, pdSpecCapsSplit: pdSpecCapsSplit, pdSpecCapsFamilies: pdSpecCapsFamilies, PDSPEC_CAPS_FAMS: PDSPEC_CAPS_FAMS, PDSPEC_SKIPS: PDSPEC_SKIPS, PDSPEC_CAPS_NOTES: PDSPEC_CAPS_NOTES, PDSPEC_STEPS: PDSPEC_STEPS, pdSpecPsText: pdSpecPsText, pdSpecOrderText: pdSpecOrderText, pdSpecCellText: pdSpecCellText, pdSpecCapsText: pdSpecCapsText, pdSpecCapsNamedBit: pdSpecCapsNamedBit, pdSpecCellLo: pdSpecCellLo, pdSpecCableText: pdSpecCableText, pdSpecWordCheck: pdSpecWordCheck, pdSpecNoteText: pdSpecNoteText, pdSpecWordFailBits: pdSpecWordFailBits, pdSpecHeard: pdSpecHeard, pdSpecRejudge: pdSpecRejudge, pdSpecClaim: pdSpecClaim, pdSpecClaimOf: pdSpecClaimOf, pdSpecEprSeen: pdSpecEprSeen, pdSpecClaimSum: pdSpecClaimSum, pdSpecRejudgeRun: pdSpecRejudgeRun, pdSpecCapsRules: pdSpecCapsRules, PDSPEC_ORDER_REVS: PDSPEC_ORDER_REVS, PDSPEC_CAPS_WORDS: PDSPEC_CAPS_WORDS, PDSPEC_CAPS_PASS: PDSPEC_CAPS_PASS, PDSPEC_ORDER_WORDS: PDSPEC_ORDER_WORDS, PDSPEC_ORDER_OK: PDSPEC_ORDER_OK, PDSPEC_STOPS: PDSPEC_STOPS, PDSPEC_CHG: PDSPEC_CHG, PDSPEC_FAULTS: PDSPEC_FAULTS, PDSPEC_STARTS: PDSPEC_STARTS, PDSPEC_FAMILIES: PDSPEC_FAMILIES, PDSPEC_STATES: PDSPEC_STATES, PDSPEC_MARGINAL: PDSPEC_MARGINAL, pdSpecMarginal: pdSpecMarginal,
     decodeChargerSpecSection: decodeChargerSpecSection, decodeChargerSpecRanges: decodeChargerSpecRanges, CT_SPEC_APDO: CT_SPEC_APDO,
     CT_SPEC_APDO_BYTES: CT_SPEC_APDO_BYTES, CT_SPEC_ORDER: CT_SPEC_ORDER, CT_SPEC_SHORT: CT_SPEC_SHORT, CT_SPEC_WIRE: CT_SPEC_WIRE, CT_SPEC_DETAIL_WIRE: CT_SPEC_DETAIL_WIRE, CT_SPEC_DETAIL_HEAD: CT_SPEC_DETAIL_HEAD, specLines: specLines,
     relayTransport: relayTransport

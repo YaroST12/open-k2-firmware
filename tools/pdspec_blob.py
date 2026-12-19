@@ -97,9 +97,12 @@ def load_tables():
     defs = parse_defs(rows, col_bits)
     if len(defs) != len(check_names):
         raise ValueError(f"result.hpp: {len(defs)} kDefs rows for {len(check_names)} checks")
+    # The marginal rows (result.hpp wire_allowance_us): a cell judged Unverified there is over its limit by no more than the wire allowance.
+    marg = set(re.findall(r"case Check::(\w+):", re.search(r"wire_allowance_us\(Check c\)\s*\{(.*?)\n\}", res, re.S).group(1)))
     for i, (d, n) in enumerate(zip(defs, check_names)):
         d["enum"] = n
         d["id"] = i
+        d["marginal"] = n in marg
     fam_order = re.search(r'kKeyFamilies\[\]\s*=\s*"(\w+)"', res).group(1)
     skip_txt = _case_strings(res, "skip_name", "Skip")
     stop_txt = _case_strings(eng, "stop_name", "Stop")
@@ -134,6 +137,7 @@ def load_tables():
     steps = {k: [int(x) for x in re.search(k + r"\[3\]\s*=\s*\{([^}]*)\}", plan).group(1).split(",")] for k in ("pps", "avs")}
     t = {
         "checks": defs,
+        "marginal_weight": int(re.search(r"kMarginalWeight = (\d+)", res).group(1)),   # points per marginal fail
         "key_families": fam_order,   # the display order of the key families (result.hpp kKeyFamilies)
         "by_key": by_key_of(defs, fam_order),   # the display order
         "skips": [skip_txt[n] for n in _enum_names(res, "Skip")],
@@ -236,7 +240,7 @@ def decode_range(rec):
         measured = name not in ("pending", "skip")
         value = None if not measured else NEVER if raw == s["unseen"] else raw * s["steps"][d["unit"]] if d["unit"] in s["steps"] else raw
         cell = {"key": d["key"], "label": d["label"], "unit": d["unit"], "verdict": name, "fails": fails, "value": value,
-                "value_text": "-" if value is None else cell_text(d["key"], d["unit"], value)}
+                "value_text": "-" if value is None else ("marginal " if d["marginal"] and name == "unverified" else "") + cell_text(d["key"], d["unit"], value)}
         cell.update(_detail_of(s, t, d, measured, struct.pack("<hhHBB", lo, hi, n, a, b), 0))
         cell.pop("b")
         cells.append(cell)
@@ -289,7 +293,7 @@ def decode_section(b, detail=None):
         name = t["verdicts"][verdict]
         measured = name not in ("pending", "skip")
         value = None if not measured else NEVER if raw == s["unseen"] else raw * s["steps"][d["unit"]] if d["unit"] in s["steps"] else raw
-        text = "-" if value is None else cell_text(d["key"], d["unit"], value)
+        text = "-" if value is None else ("marginal " if d["marginal"] and name == "unverified" else "") + cell_text(d["key"], d["unit"], value)
         cell = {"key": d["key"], "label": d["label"], "unit": d["unit"], "verdict": name,
                 "skip": t["skips"][skip] if name == "skip" else None, "fails": fails, "value": value, "value_text": text}
         if detail is not None:
@@ -446,7 +450,7 @@ def group_summary(checks):
         cells = [by_key[k] for k in t["by_key"] if fam[k] == f and k in by_key]
         if not cells:
             continue
-        notes = [c for c in cells if f == "C" and c["verdict"] == "pass" and c["worst"]]
+        notes = [c for c in cells if (f == "C" and c["verdict"] == "pass" and c["worst"]) or c.get("marginal")]
         fails = [c for c in cells if c["verdict"] == "fail"]
         worst = max(fails, key=lambda c: (c["penalty"], c["fails"]), default=None)
         out.append({"group": KEY_FAMILY_NAMES[f], "fam": f, "pass": sum(c["verdict"] == "pass" for c in cells),
@@ -790,10 +794,13 @@ def decode_blob(b):
     for k, d in enumerate(t["checks"][:n_checks]):
         o = hdr + k * AGG
         verdict, skip, a, bb, n, fails, worst, lo, hi = struct.unpack_from("<BBBBHHiii", b, o)
+        vname = _name(t["verdicts"], verdict)
+        marg = d["marginal"] and vname == "unverified"   # over by no more than the wire allowance: a note at kMarginalWeight a fail
         checks.append({"key": d["key"], "label": d["label"], "kind": d["kind"], "unit": d["unit"], "weight": d["weight"],
-                       "verdict": _name(t["verdicts"], verdict), "skip": _name(t["skips"], skip) if skip else None,
-                       "n": n, "fails": fails, "penalty": 0 if d["inferred"] else d["weight"] * fails,   # inferred: unverified
-                       "worst": None if not n else worst, "lo": lo, "hi": hi, "a": a, "b": bb})
+                       "verdict": vname, "skip": _name(t["skips"], skip) if skip else None,
+                       "n": n, "fails": fails,
+                       "penalty": 0 if d["inferred"] else (t["marginal_weight"] if marg else d["weight"]) * fails,   # inferred: unverified
+                       "worst": None if not n else worst, "lo": lo, "hi": hi, "a": a, "b": bb} | ({"marginal": True} if marg else {}))
     o = hdr + n_checks * AGG
     w = struct.unpack_from("<8I", b, o)
     timers = {"pps_ka_ms": _t32(w[0]), "epr_ka_ms": _t32(w[1]),
@@ -1100,11 +1107,14 @@ def decode_tool_record(rec):
         step = s["steps"].get(d["unit"])
         deq = lambda r: NEVER if r == s["unseen"] else r * step if step else r
         side = lambda r, high: (OPEN if high else -OPEN) if r == s["unseen"] else r * step if step else r
+        marg = d["marginal"] and vname == "unverified"   # over by no more than the wire allowance (result.hpp marginal)
         c = {"key": key, "label": d["label"], "kind": d["kind"], "unit": d["unit"], "weight": d["weight"], "verdict": vname,
              "skip": t["skips"][skip] if vname == "skip" else None, "n": cn, "fails": fails,
-             "penalty": 0 if d["inferred"] or not measured else d["weight"] * fails,
+             "penalty": 0 if d["inferred"] or not measured else (t["marginal_weight"] if marg else d["weight"]) * fails,
              "worst": deq(value) if measured and cn else None, "lo": side(lo, False), "hi": side(hi, True), "a": a, "b": bb}
-        c["text"] = cell_text(key, d["unit"], c["worst"], bb, lo) if measured and cn else "-"
+        if marg:   # the key only when set (goldens)
+            c["marginal"] = True
+        c["text"] = ("marginal " if marg else "") + cell_text(key, d["unit"], c["worst"], bb, lo) if measured and cn else "-"
         c["limit_text"] = fmt_limit(c) if measured and cn else None
         c["at_text"] = fmt_at(kidx[key], c) if measured and cn else None
         checks.append(c)
@@ -1318,7 +1328,7 @@ def render_record_text(d):
     for c in by_key_order(d["checks"]):
         if c["verdict"] in ("pending", "skip"):
             continue
-        lines.append(f"  {key_ref(c['key'])} {c['key']:<15} {c['verdict']:<10} worst {c['text']:<11} limit {c['limit_text'] or '-':<22} n {c['n']:<3} "
+        lines.append(f"  {key_ref(c['key'])} {c['key']:<15} {'marginal' if c.get('marginal') else c['verdict']:<10} worst {c['text']:<11} limit {c['limit_text'] or '-':<22} n {c['n']:<3} "
                      f"fails {c['fails']:<3}" + (f"  penalty {c['penalty']}" if c["penalty"] else ""))
     lines += matrix_lines(d.get("matrix"))
     lines += probe_lines(d.get("probe_lists"))
@@ -1411,7 +1421,7 @@ def render_text(r):
             lines.append(f"  {c['key']:<15} skip       {c['skip'] or '-'}")
             continue
         worst = cell_text(c["key"], c["unit"], c["worst"], c.get("b"), cell_lo(c))
-        lines.append(f"  {c['key']:<15} {c['verdict']:<10} worst {worst:<11} limit {fmt_limit(c):<22} "
+        lines.append(f"  {c['key']:<15} {'marginal' if c.get('marginal') else c['verdict']:<10} worst {worst:<11} limit {fmt_limit(c):<22} "
                      f"n {c['n']:<3} fails {c['fails']:<3} at {fmt_at(k, c, r.get('version', 2), r.get('passes'))}"
                      + (f"  penalty {c['penalty']}" if c["penalty"] else ""))
     lines += probe_lines(r.get("probe_lists"))

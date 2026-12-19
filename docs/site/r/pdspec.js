@@ -26,7 +26,7 @@ var K2PdSpec = (function () {
     var order = P.PDSPEC_CHECKS.map(function (c) { return c.key; });
     d.checks.forEach(function (c) {
       var shown = c.verdict !== "pending" && c.verdict !== "skip" && c.n > 0;
-      c.text = shown ? P.pdSpecCellText(c.key, c.unit, c.worst, c.b, P.pdSpecCellLo(c)) : "-";
+      c.text = shown ? (c.marginal ? "marginal " : "") + P.pdSpecCellText(c.key, c.unit, c.worst, c.b, P.pdSpecCellLo(c)) : "-";
       c.limit_text = shown ? P.pdSpecLimit(c) : null;
       c.at_text = shown ? P.pdSpecAt(c, order.indexOf(c.key)) : null;
     });
@@ -74,7 +74,7 @@ var K2PdSpec = (function () {
   function checkRows(c, P) {
     if (c.verdict === "skip") return [row("Verdict", "skipped: " + (c.skip || "no reason"), "skip")];
     if (c.verdict === "pending") return [row("Verdict", "not run", "skip")];
-    var tone = checkTone(c, P), rows = [row("Verdict", WORD[tone], tone)];
+    var tone = checkTone(c, P), rows = [row("Verdict", c.marginal ? "marginal, over by at most 2 ms on the wire" : WORD[tone], tone)];
     if (c.n > 0) {
       rows.push(row("Worst", c.text, c.verdict === "fail" ? "fail" : ""));
       if (c.limit_text) rows.push(row("Limit", c.limit_text));

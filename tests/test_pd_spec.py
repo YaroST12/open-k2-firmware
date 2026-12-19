@@ -10,6 +10,7 @@ import contextlib
 import io
 import json
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -319,6 +320,24 @@ class Decode(unittest.TestCase):
                    % json.dumps(str(Path(__file__).resolve().parent.parent / "tools" / "web" / "k2proto.js")))
             out = json.loads(subprocess.run([node, "-e", src, tailed.hex()], capture_output=True, text=True, check=True).stdout)
             self.assertEqual(out, {"fw": r["fw"], "cable_seen": r["cable_seen"], "fp": 0})
+
+    def test_marginal_reads_as_a_note_at_one_point(self):
+        # result.hpp marginal: a time over its limit by at most the wire allowance is stored Unverified on an allowance row. It reads
+        # "marginal <value>", counts as a note and costs kMarginalWeight per fail; pps_ps_rdy (weight 2) costs 1.
+        t = pb.load_tables()
+        self.assertEqual([d["key"] for d in t["checks"] if d["marginal"]],
+                         ["accept_time", "pps_ps_rdy", "pps_status_time", "avs_ps_rdy", "eavs_ps_rdy"])
+        self.assertEqual(t["marginal_weight"], 1)
+        k = next(d["id"] for d in t["checks"] if d["key"] == "accept_time")
+        b = bytearray(self.blob)
+        o = pb.HEADER3 + k * pb.AGG
+        b[o] = t["verdicts"].index("unverified")
+        struct.pack_into("<HHi", b, o + 4, 3, 2, 18000)   # n, fails, worst 18.0 ms over 17.0 ms
+        c = next(c for c in pb.decode_blob(bytes(b))["checks"] if c["key"] == "accept_time")
+        self.assertEqual((c["verdict"], c["marginal"], c["fails"], c["penalty"]), ("unverified", True, 2, 2))
+        self.assertIn("accept_time     marginal", pb.render_text(pb.decode_blob(bytes(b))))
+        u = self.check("pps_settle")   # an inferred check's unverified cell stays a plain note
+        self.assertEqual((u.get("marginal"), u["penalty"]), (None, 0))
 
     def test_phone_key_only_when_set(self):
         # additive (docs/features/PD_SPEC_CHECK.md): the phone preset (opts bit 2) adds "phone"; a run without it has no such key

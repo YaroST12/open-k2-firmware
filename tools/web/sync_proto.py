@@ -51,7 +51,11 @@ def generated_blocks():
               "ref: r[5], fam: r[5][0], cols: r[6], id: i, inferred: !!r[7] }; });",
               "  var PDSPEC_KEY_FAMILIES = " + _js(t["key_families"]) + ";   // result.hpp kKeyFamilies: the display order of the families",
               "  var PDSPEC_KEY_FAMILY_NAMES = " + _js(pdspec_blob.KEY_FAMILY_NAMES) + ";",
-              "  var PDSPEC_BY_KEY = " + _js(t["by_key"]) + ";   // the display order"]
+              "  var PDSPEC_BY_KEY = " + _js(t["by_key"]) + ";   // the display order",
+              "  // result.hpp wire_allowance_us / kMarginalWeight: an unverified cell of these checks is marginal (over by at most the wire",
+              "  // allowance): a note at PDSPEC_MARGINAL_WEIGHT points per fail.",
+              "  var PDSPEC_MARGINAL = " + _js({d["key"]: 1 for d in t["checks"] if d["marginal"]}) + ", PDSPEC_MARGINAL_WEIGHT = "
+              + _js(t["marginal_weight"]) + ";"]
     lim = {}
     for (key, k), lh in sorted(pdspec_blob.limit_tables().items(), key=lambda kv: (kv[0][0], kv[0][1])):
         lim.setdefault(key, []).append(list(lh))
