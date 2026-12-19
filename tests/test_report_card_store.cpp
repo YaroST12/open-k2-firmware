@@ -2753,6 +2753,29 @@ static void test_a_scan_joins_only_a_pd_spec_card() {
     CHECK_EQ(nums(s).size(), 1u);
 }
 
+// PID 0 (no XID): the list names the model, so the stable id carries it. PD Spec on list A, then a scan with the same VID on list B:
+// another charger as far as the store knows, so the scan keeps its own card (the join needs the same stable id).
+static void test_a_pid0_scan_on_another_list_keeps_its_own_card() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65), b = lt(45);
+    rc::Card sp = vseed(a, 0x650, 0x2717, 0);
+    sp.id.sid = rc::stable_id(0x2717, 0, 0, false, &a);
+    CHECK_EQ(sp.id.sid != 0, true);
+    CHECK_EQ(int(s.put_spec(sp, spec_blob_of(1))), 0);
+    rc::Card ct = vcard(b, 0x450, 1, 0x2717, 0);
+    ct.id.sid = rc::stable_id(0x2717, 0, 0, false, &b);
+    CHECK_EQ(ct.id.sid != sp.id.sid, true);
+    CHECK_EQ(int(s.put(ct)), 0);
+    s.flush_tag();
+    CHECK_COND(ct.card_no != sp.card_no);
+    CHECK_EQ(alln(s).size(), 2u);
+    std::uint32_t sid = 0; rc::ListTag t;
+    CHECK_EQ(s.list_of(sp.card_no, sid, t), true);
+    CHECK_EQ(t.same_list(a), true);   // PD Spec's card keeps its list
+    CHECK_EQ(s.has_spec(sp.card_no), true);
+    CHECK_EQ(s.has_spec(ct.card_no), false);
+}
+
 // PD Spec first: its card; the scan on another list joins that card and gives it its list (user 2026-12-19; before, the scan made the
 // group's second entry and the row led with PD Spec's card); the next PD Spec run goes to the same card.
 static void test_pdspec_first_then_the_charger_test() {
@@ -3008,6 +3031,7 @@ static void test_merge_refusals() {
 }
 
 int main() {
+    test_a_pid0_scan_on_another_list_keeps_its_own_card();
     test_a_scan_joins_only_a_pd_spec_card();
     test_each_test_writes_its_own_part_in_any_order();
     test_pid0_pairs_group_by_their_list();
