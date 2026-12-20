@@ -2754,6 +2754,11 @@ test("settings: read decodes every row, write packs [1, id, value, flags], 0x38"
   assert.equal(r.settings[3].present, true);
   assert.equal(r.build.net, false);
   assert.throws(() => P.decodeSettings(Uint8Array.from(reply).slice(0, 10)), P.FrameError);
+  // the retired Then PD Spec row (id 16): listed only when an older firmware sets build bit 3
+  const r17 = [17, 5, 1]; for (const v of vals.concat([1])) r17.push(v & 255, v >> 8);
+  assert.equal(P.decodeSettings(Uint8Array.from(r17)).settings.some((s) => s.key === "spec_after"), false);
+  r17[1] = 5 | 8;
+  assert.equal(P.decodeSettings(Uint8Array.from(r17)).settings.find((s) => s.key === "spec_after").text, "On");
   assert.deepEqual(P.settingsSetBytes("screen_off", 1800, false), [1, 15, 0x08, 0x07, 0]);
   assert.deepEqual(P.settingsSetBytes("usb_link", 1, true), [1, 0, 1, 0, 1]);
   assert.throws(() => P.settingsSetBytes("brightness", 5), RangeError);

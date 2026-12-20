@@ -2090,6 +2090,7 @@ var K2Proto = (function () {
     var rows = [];
     for (var i = 0; i < n && i < SETTINGS.length; i++) {
       var s = SETTINGS[i], v = p[3 + 2 * i] | (p[4 + 2 * i] << 8);
+      if (s.key === "spec_after" && !(build & SETTINGS_BUILD.pdspec)) continue;   // Then PD Spec, retired 2026-12-19: only older firmware lists it
       rows.push({ key: s.key, label: s.label, value: v, text: settingText(s, v),
                   present: (s.key !== "screenshot" || !!(build & SETTINGS_BUILD.screenshot)) && (s.key !== "spec_after" || !!(build & SETTINGS_BUILD.pdspec)) });
     }

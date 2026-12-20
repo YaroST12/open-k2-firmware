@@ -1524,6 +1524,8 @@ def decode_settings(p):
                          (s["key"] != "spec_after" or bool(build & SETTINGS_BUILD_PDSPEC)))
     rows = []
     for i, s in enumerate(SETTINGS[:n]):
+        if s["key"] == "spec_after" and not present(s):
+            continue   # Then PD Spec, retired 2026-12-19: only an older firmware (build bit 3) lists it
         v = int.from_bytes(p[3 + 2 * i:5 + 2 * i], "little")
         rows.append({"key": s["key"], "label": s["label"], "value": v, "text": _setting_text(s, v), "present": present(s)})
     return {"settings": rows, "usb_now": _setting_text(SETTINGS[0], p[2]), "usb_now_flags": p[2],
@@ -1564,6 +1566,8 @@ def cmd_settings(link, a):
     r = decode_settings(link.call(CMD_SETTINGS, b"").payload)
     if getattr(a, "settings_cmd", None) == "get":
         row = next((x for x in r["settings"] if x["key"] == a.key), None)
+        if row is None and a.key == "spec_after":
+            raise FrameError("settings: spec_after (Then PD Spec) was retired on 2026-12-19; this firmware has no such row")
         if row is None:
             raise FrameError(f"settings: unknown key {a.key!r}")
         return {**row, "usb_now": r["usb_now"]} if a.key == "usb_link" else row

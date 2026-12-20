@@ -2146,6 +2146,16 @@ class ChargerSweepDepthCli(unittest.TestCase):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 kr.build_parser().parse_args(["charger-sweep-depth", bad])
 
+    def test_settings_list_no_retired_then_pd_spec_row(self):
+        # 17 rows (setwire order, Then PD Spec last), build bits screenshot only: the retired row is left out, quietly
+        vals = [1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 1, 2, 0, 100, 60, 300, 1]
+        p = bytes([len(vals), 1, 1]) + b"".join(v.to_bytes(2, "little") for v in vals)
+        r = kr.decode_settings(p)
+        self.assertNotIn("spec_after", [x["key"] for x in r["settings"]])
+        self.assertNotIn("Then PD Spec", kr.render_settings(r))
+        old = kr.decode_settings(bytes([len(vals), 1 | kr.SETTINGS_BUILD_PDSPEC, 1]) + p[3:])   # an older firmware lists it
+        self.assertEqual([x for x in old["settings"] if x["key"] == "spec_after"][0]["text"], "On")
+
     def test_settings_refuse_the_retired_phone_step(self):
         for t in ("Phone", "2"):
             with self.assertRaises(kr.FrameError):
