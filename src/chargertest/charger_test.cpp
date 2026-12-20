@@ -1805,7 +1805,10 @@ void Runner::release(const Input& in, bool stop) {
     // Only when the next row rides this attach: before a detach or the run's end an announcement changes nothing (1.5 s saved).
     own_rel_ = !stop && fc_owned_ && mode_ == Mode::Legacy && silent_ && attached_ && reann_ != 1 && in.pd_quiet_ms >= quiet_ms() && next_rides_attach();
     if (own_rel_) own_rel_ms_ = in.now;
-    if (fc_owned_) fc_rel_ms_ = in.now ? in.now : 1;
+    if (fc_owned_) {
+        fc_rel_ms_ = in.now ? in.now : 1;
+        fc_bad_ms_ = fc_min_ms_ = 0; fc_dips_ = 0; fc_bad_open_ = fc_settled_ = false;   // the fall from a higher level is the release itself: only readings after vSafe5V count
+    }
     reissue_release(in);
     // Nothing is held and VBUS never left vSafe5V: there is nothing to wait for.
     if (!stop && !pd_owned_ && !fc_owned_ && !hot_ && !recover_ && safe5(in.vbus_mv)) { next(in); return; }   // the sink may refuse and is asked again by poll(); the legacy engine always lets go
@@ -1850,6 +1853,27 @@ void Runner::track_dip(const Input& in) {
     }
 }
 // The 5 V check waits while VBUS is in a dip that has lasted less than kCutWindowMs and fewer than kCutRetries dips came back before it.
+// pattern fc-exit-port-restart-latch: the watch between an fc release and the unit's detach.
+void Runner::fc_exit_track(const Input& in) {
+    if (!fc_rel_ms_ || in.vbus_mv < 0) return;
+    const uint32_t t = in.now ? in.now : 1;
+    if (!fc_min_ms_ || in.vbus_mv < fc_min_mv_) { fc_min_mv_ = in.vbus_mv; fc_min_ms_ = t; }
+    if (safe5(in.vbus_mv)) { fc_settled_ = true; fc_bad_open_ = false; return; }
+    if (!fc_settled_) return;
+    fc_bad_ms_ = t;
+    if (!fc_bad_open_ && fc_dips_ < 255) ++fc_dips_;
+    fc_bad_open_ = true;
+}
+bool Runner::fc_exit_hold(const Input& in) {
+    if (!fc_rel_ms_ || state_ != State::Releasing || selfpwr_) return false;
+    const uint32_t waited = in.now - fc_rel_ms_;
+    const bool bound = waited >= kFcExitMaxMs;
+    if (!bound && (fc_bad_ms_ ? in.now - fc_bad_ms_ < kFcExitQuietMs : waited < kFcExitSeeMs)) return true;
+    K2LOG("[CT] fc exit: waited %ums, %u dips, VBUS min %dmV at +%ums, bound=%d\n", unsigned(waited), unsigned(fc_dips_), fc_min_mv_,
+          unsigned(fc_min_ms_ ? fc_min_ms_ - fc_rel_ms_ : 0u), int(bound));
+    fc_rel_ms_ = 0;
+    return false;
+}
 bool Runner::dip_wait(const Input& in) const {
     return dip_open_ && dip_reading(in.vbus_mv) && in.now - dip_ms_ < kCutWindowMs && dips_ < kCutRetries;
 }
@@ -2456,6 +2480,7 @@ void Runner::next(const Input& in) {
         // Legacy -> Legacy keeps the PD-silent session: only the D+/D- cleanup (the release above) sits in between. Any PD traffic
         // since the attach, or a VBUS that is not at 5 V, means the session is gone: detach and attach again as before.
         if (i != SIZE_MAX && legacy_continues(unit_of(steps_[i])) && safe5(in.vbus_mv) && in.pd_quiet_ms >= quiet_ms()) { continue_legacy(unit_of(steps_[i]), in); return; }
+        if (fc_exit_hold(in)) return;   // the source is still settling after the fc release: the Rd stays on
         ending_ = true; begin_detach(in); return;
     }
     // No PD row is pending yet, but the EPR list (heard at the Pd attach) will add some: the Pd unit still runs once.
@@ -3267,6 +3292,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 
 [[gnu::noinline]] void Runner::poll_releasing(Input& in, const pd::SourceCaps& caps, uint32_t gap,
                                               bool offers_changed, bool legacy_pending, bool pd_active, bool tail_wait) {
+    fc_exit_track(in);
     // A non-PD source that browned out (a bank asked for a level it does not have) comes back on its own:
     // wait for vSafe5V instead of ending the run. A PD contract that vanished still stops it.
     // pattern budget-reannounce-mid-run: the sink verifies the 5 V release against VBUS and, as the last resort, sends a

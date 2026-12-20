@@ -1091,6 +1091,7 @@
   "1094": "[TEST] pps/avs sweep refused: PD Spec runs the sweeps\n",
   "1095": "[TEST] scp sweep refused: Deep only\n",
   "1096": "[CARD] scan joins card %u of the charger: its list replaces PD Spec's\n",
-  "1097": "[TEST] sweep step Phone refused: retired, 100 mV steps\n"
+  "1097": "[TEST] sweep step Phone refused: retired, 100 mV steps\n",
+  "1098": "[CT] fc exit: waited %ums, %u dips, VBUS min %dmV at +%ums, bound=%d\n"
  }
 }
