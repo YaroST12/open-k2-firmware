@@ -1360,6 +1360,10 @@ static void test_review_status_never_covers_the_focused_row() {
             for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
             press(ui, Button::Plus, t += 100); for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
             CHECK_EQ(ui.charger_test_cursor(), 1);   // Last result focused
+            // the finished run left the source dark (no Rd at its end): bring VBUS up first, so the status below is a change the band reports
+            g_stub.pm.vbus_mv = g_stub.pm_fast_mv = 5000; g_stub.pm_fast_set = true;
+            for (int i = 0; i < 40; ++i) ui.tick(t += 20);
+            for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
             std::array<uint16_t, LCD_WIDTH * LCD_HEIGHT> ref;   // the row before any status: its whole fill, note included
             std::copy_n(g_panel, ref.size(), ref.begin());
             if (cs.pdo1_contract) { g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.pos = 1; g_stub.sink.mv = 5000; }
@@ -7093,9 +7097,10 @@ static uint32_t finished_spoof_run(Ui& ui) {
     CHECK_EQ(int(ui.charger_test_results().state()), int(ct::State::Done));
     CHECK_EQ(ui.charger_test_stage(), 6);             // Results
     CHECK_EQ(g_stub.ra_on, false); CHECK_EQ(g_stub.rd_run, false);
-    // the leftover: Ready at PDO 1, 5 V, not held (what the driver keeps for its linger after the run's release)
-    CHECK_EQ(int(g_stub.sink.state), int(pd::SinkState::Ready));
-    CHECK_EQ(int(g_stub.sink.pos), 1); CHECK_EQ(g_stub.sink.held, false);
+    // A run ends detached (the Rd stays off, no contract): nothing lingers. The leftover START takes over is what the driver keeps after
+    // a run that ended attached (a cancel inside a unit): Ready at PDO 1, 5 V, not held. Put it back as that run would leave it.
+    CHECK_EQ(int(g_stub.sink.state), int(pd::SinkState::Idle));
+    g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.pos = 1; g_stub.sink.mv = 5000; g_stub.sink.held = false; g_stub.pm.vbus_mv = 5000; g_stub.unit_dark = false;
     return t;
 }
 // START beats the survey (hardware 2026-12-20, 36 V K2: 4 of the first 4 STARTs after a boot, ct_start exit 5): the attach's auto read
@@ -7140,9 +7145,9 @@ static void test_a_unit_attach_that_read_the_cable_asks_for_the_list() {
         for (; t <= 600000 && ui.charger_test_busy(); t += 100) ui.tick(t);
         ui.tick(t); ui.tick(t + 200); t += 300;
         CHECK_EQ(int(ui.charger_test_results().state()), int(ct::State::Done));
-        // One ask per Pd unit attach (the run's closing attach after the Results is no unit's and asks nothing).
+        // One ask per Pd unit attach (the run ends detached: no closing attach, and nothing to ask at it).
         const unsigned miss = ui.charger_test_results().evidence().caps_ask_miss;
-        CHECK_EQ(miss, unsigned(g_stub.spoof_requests) - 1u);
+        CHECK_EQ(miss, unsigned(g_stub.spoof_requests));
         CHECK_EQ(miss >= 1u, true);
         CHECK_EQ(busy ? g_stub.refresh_asks > int(miss) : g_stub.refresh_asks == int(miss), true);   // Busy is retried for a second
         CHECK_EQ(ui.charger_test_stage(), 6);   // Results

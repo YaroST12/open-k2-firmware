@@ -1185,7 +1185,7 @@ private:
     [[gnu::noinline]] void poll_attach(const Input&, const pd::SourceCaps&, uint32_t gap);
     void fail_unit(const Input&, const pd::SourceCaps&, Reason = Reason::NoReattach, int measured_mv = -1);
     // ^ measured_mv < 0: record the live in.vbus_mv (a genuine NoReattach keeps the reading at the fail, not a clamped 0)
-    void end_legacy();
+    void end_legacy(bool rd_back = true);   // rd_back false: a Done / Stopped run that ends detached leaves the Rd off (its owner releases the run)
     void end_probe();
     void end_sag_recovery(const Input& in);
     void retry_pd_row(const Input& in);

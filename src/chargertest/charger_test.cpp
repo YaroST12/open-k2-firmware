@@ -2622,9 +2622,13 @@ void Runner::unsafe(Reason r) { end_probe(); end_legacy(); state_ = State::Unsaf
 // Whatever way a run ends, the sink comes back as a normal attach: Rd on and the PD policy after a detach; the PD policy and a
 // rescan after a Legacy attach.
 // A self-powered K2 never detached: the PD policy comes back with a Soft_Reset hold (no CC open, no rescan).
-void Runner::end_legacy() {
+// rd_back false (Done and Stopped, end_run / stop_run): the run's owner releases the Rd the moment the run is over, so a detached run
+// has no Rd to give back. The unit detach already restored the PD policy; an attach here would present the Rd only to have it dropped
+// ~9 ms later, a pulse under a CC debounce into a charger still draining VBUS (Anker A120M, 2026-12-20, suspected latch trigger).
+// Never present the Rd for less than a CC debounce only to remove it. Unsafe keeps the Rd: it stays up until the user unplugs.
+void Runner::end_legacy(bool rd_back) {
     if (selfpwr_) { if (legacy_active_) env_.hold(Mode::Pd); detached_ = false; }
-    else if (detached_) { detached_ = false; env_.attach(Mode::Pd); }
+    else if (detached_) { detached_ = false; if (rd_back) env_.attach(Mode::Pd); }
     else if (legacy_active_) { env_.legacy_only(false); env_.pd_rescan(); }
     legacy_active_ = false; ending_ = false;
 }
@@ -2698,7 +2702,7 @@ void Runner::end_run(const Input& in) {
                                  : blocked ? Switching::LegacyBlocked : resumed_ ? Switching::Resumed : Switching::NoLegacy;
     }
     if (lines_open_cause(in)) lines_open_sweep();
-    end_legacy();
+    end_legacy(false);
     if (!pd_skips_recorded_ || pd_skips_held_) record_pd_skips(true);
     state_ = State::Done;
 }
@@ -3213,7 +3217,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 [[gnu::noinline]] void Runner::stop_run(State st, Reason r, bool skip) {
     if (r != Reason::None) reason_ = r;
     if (skip) skip_pending(reason_);
-    end_legacy();
+    end_legacy(false);
     state_ = st;
     pd_owned_ = fc_owned_ = recover_ = gone_ = false;
 }
