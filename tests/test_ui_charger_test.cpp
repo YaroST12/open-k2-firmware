@@ -7098,6 +7098,33 @@ static uint32_t finished_spoof_run(Ui& ui) {
     CHECK_EQ(int(g_stub.sink.pos), 1); CHECK_EQ(g_stub.sink.held, false);
     return t;
 }
+// START beats the survey (hardware 2026-12-20, 36 V K2: 4 of the first 4 STARTs after a boot, ct_start exit 5): the attach's auto read
+// was on the wire (the driver reads that as a tool: "[EMKRA] refused: busy"), so the START was dropped. The START now ends the survey
+// first (what was read stays), and the run starts. From the device (two OK presses) and from the remote.
+static void test_start_ends_a_running_survey_instead_of_a_busy_refusal() {
+    for (const bool remote : {true, false}) {
+        fixture(); g_stub.model_ra = true; g_stub.vbus_ceiling_mv = 36000;
+        Ui ui; boot_home(ui);
+        pd::SvCtx c; c.contract = true;
+        g_stub.survey.start_auto(c, 1000);
+        g_stub.reread_st.state = pd::RereadState::Running;   // the survey's wire read
+        CHECK_EQ(g_stub.survey.running(), true);
+        CHECK_EQ(ui.charger_test_set_units(kPdOnly), true);
+        CHECK_EQ(ui.charger_test_set_cable(kBuiltin), true);
+        uint32_t t = 1200;
+        if (remote) {
+            CHECK_EQ(ui.charger_test_start(true, t).result == RemoteStart::Result::Accepted, true);
+        } else {
+            open(ui); review(ui); pick_builtin(ui);   // the identity picked on the Cable stage: Review, OK, OK
+        }
+        for (; t <= 5000 && !ui.charger_test_busy(); t += 20) ui.tick(t);
+        CHECK_EQ(ui.charger_test_busy(), true);        // the run started
+        CHECK_EQ(g_stub.survey_cancels, 1);            // the survey was ended, once
+        CHECK_EQ(g_stub.survey.running(), false);
+        CHECK_EQ(g_stub.ra_ons, 1);                    // and the Ra arm was not refused busy
+        CHECK_EQ(int(g_stub.ra_why), int(emkra::Refuse::None));
+    }
+}
 // The cable-gated list (OnePlus 120W, 2026-12-12): every Pd unit attach whose source read the presented cable asks Get_Source_Cap once;
 // the stub source never answers (or the line stays Busy), so each ask is a note: the Results grid's "SOURCE list ask failed Nx" row.
 static void test_a_unit_attach_that_read_the_cable_asks_for_the_list() {
@@ -8694,7 +8721,7 @@ int main() {
     test_skip_results_and_deselection(); test_navigation_and_stop_controls();
     test_start_waits_for_the_caps();
     test_decisions_use_the_unaveraged_vbus();
-    test_remote_start_is_the_devices_start(); test_start_after_a_finished_run_takes_its_contract_over(); test_a_live_source_gets_the_rd_off_gap_before_the_cable(); test_a_bus_powered_k2_gets_no_rd_off_gap(); test_inline_at_entry_touches_nothing(); test_start_is_refused_inline(); test_inline_latch_during_the_wait_restores_the_port();
+    test_remote_start_is_the_devices_start(); test_start_ends_a_running_survey_instead_of_a_busy_refusal(); test_start_after_a_finished_run_takes_its_contract_over(); test_a_live_source_gets_the_rd_off_gap_before_the_cable(); test_a_bus_powered_k2_gets_no_rd_off_gap(); test_inline_at_entry_touches_nothing(); test_start_is_refused_inline(); test_inline_latch_during_the_wait_restores_the_port();
     test_vooc_family_results_read_watts_levels();
     test_oppo_test_results_line();
     test_vooc_family_silent_reads_no_answer();

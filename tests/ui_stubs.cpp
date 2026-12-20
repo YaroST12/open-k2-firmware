@@ -174,6 +174,7 @@ static emkra::Ctx ra_ctx() {
     c.inline_sink = g_stub.inl;
     c.contract = s.state != pd::SinkState::Idle && s.state != pd::SinkState::Failed;
     c.self_hold = pd::auto_own_hold(s) || pd::run_left_hold(s, g_stub.run_left);
+    c.busy = g_stub.survey.running() && g_stub.reread_st.state == pd::RereadState::Running;   // the driver's rule: the survey's wire read is busy
     return c;
 }
 static void set_rd(bool on);
@@ -544,6 +545,14 @@ void poll(bool, pd::SvWhy) {}
 bool sop_quiet() { return g_stub.sop_quiet; }
 const pd::Survey& state() { return g_stub.survey; }
 bool running() { return g_stub.survey.running(); }
+// The real one aborts the wire read (the driver's Reread stops at once) and abandons the table's run.
+bool cancel_for_start() {
+    if (!g_stub.survey.running()) return false;
+    g_stub.survey_cancels++;
+    if (g_stub.reread_st.state == pd::RereadState::Running) g_stub.reread_st.state = pd::RereadState::Aborted;
+    g_stub.survey.abandon();
+    return true;
+}
 }  // namespace survey
 
 namespace storage {

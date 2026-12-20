@@ -32,6 +32,9 @@ void poll(bool charger_test, pd::SvWhy block);
 // The charger has sent no SOP' message to the armed spoof for pd::kSopQuietMs (always true with no spoof): a survey question
 // waits for it, and so does the Link's presented read before its Refresh (rev-fw finding 1: one transmitter).
 bool sop_quiet();
+// A charger-test START beats the survey (a background read): ends a running one, dropping its queued wire message (one already on the
+// wire is not recalled) and keeping what was read, so the Ra arm and the Rd are not refused "busy". False = no survey was running.
+bool cancel_for_start();
 
 const pd::Survey& state();
 bool running();

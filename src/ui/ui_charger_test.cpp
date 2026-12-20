@@ -1611,11 +1611,13 @@ __attribute__((noinline)) bool ChargerTestSession::arm_cable(ctcable::Choice c, 
     bool already = false, ra_ok = false;
     const auto r = ctx_.cables.present(c, facts, name, already, ra_ok);   // the one arming path (Tools -> Spoof and the PD Spec use it too)
     if (r != CableIdentityList::ArmErr::Ok) {
+        K2LOG("[TEST] cable arm refused: identity err=%u\n", unsigned(r));
         message(r == CableIdentityList::ArmErr::Gone ? K2_P("Saved clone gone")
                 : r == CableIdentityList::ArmErr::Inline ? K2_P("Live sink. Unplug load") : K2_P("Bad saved record"));
         return false;
     }
     if (!ra_ok) {
+        K2LOG("[TEST] cable arm refused: Ra %s\n", emkra::refuse_name(fusb302::ra_refusal()));   // ct_start prints [TEST] lines to say why no run began
         message(emkra::refuse_footer(fusb302::ra_refusal()));   // the reason: a contract, a tool, a pin, a live sink
         return false;
     }
@@ -1669,6 +1671,7 @@ void ChargerTestSession::open_confirmation() {
 // the lines first and a refusal opens the Refuse stage; then the identity is armed — whatever was armed is disarmed
 // first and the pick takes over (Off arms nothing) — and the start goes on with the Rd and the wait.
 void ChargerTestSession::confirmed_start() {
+    survey::cancel_for_start();   // the survey is a background read: START wins (else the Ra arm and the Rd are refused "busy" and the START is lost)
     const bool skip_spoof = skip_spoof_run_;   // "Start, skip spoof" on the Refuse stage: this run without the identity
     skip_spoof_run_ = false;                  // the stored pick stays; only this run carries no identity
     const auto choice = skip_spoof ? ctcable::Choice{} : ctx_.cables.selected();

@@ -141,6 +141,16 @@ void on_refresh(rescan::Result r, bool charger_test) {
           int(c.inline_sink), int(c.charger_test), int(c.xiaomi_chain), int(c.pd20), int(c.epr_capable), g_st.s.planned(), g_st.s.blocked());
 }
 
+bool cancel_for_start() {
+    if (!g_st.s.running() && !g_st.wire_started) return false;
+    K2LOG("[SURVEY] cancelled: charger test START\n");
+    if (g_st.wire_started) fusb302::survey_wire_abort();
+    g_st.wire_started = false;
+    g_st.auto_run = false;
+    g_st.s.abandon();
+    return true;
+}
+
 void on_link_reset() {
     if (g_st.wire_started) fusb302::survey_wire_abort();   // what was read belongs to the source state the Hard Reset ended
     g_st.s.clear();
