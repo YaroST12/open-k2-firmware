@@ -698,6 +698,8 @@ START is two OK presses on Review, in this order (reordered 2026-11-06: the conf
 
 1. **First OK**: opens the confirm window (`open_confirmation`, `confirm_live`; footer "No load! OK twice within 5 s"
    becomes "OK again within 5 seconds"). It touches nothing: no Rd, no identity armed, no Ra guard, no e-marker scan.
+   - Review's status pill (a refusal, or "No VBUS. START wakes it" when only the Rd is missing) floats at the top over the table, never
+     over the focused START / Last result rows; leaving Review drops it.
    - A preview refusal shows on the footer at once and opens no window. The exception is "no source" / "not safe 5 V" while no sink
      is inline and VBUS is below 4.5 V: the Rd is what brings the source up, so the final check is left to the end of the wait.
    - Back, a changed proposal or 5 s without the second OK close the window. Nothing needs undoing.

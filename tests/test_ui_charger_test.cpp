@@ -906,11 +906,15 @@ static bool footer_says(std::string_view text, uint16_t color) {
     // of the panel and compare the whole panel: identical means the pill (frame, fill, words) is already there.
     std::array<uint16_t, LCD_WIDTH * LCD_HEIGHT> actual;
     std::copy_n(g_panel, actual.size(), actual.begin());
-    draw_toast(kContent0, footer_tone_of(color), text);
     unsigned diff = 0;
-    for (size_t i = 0; i < actual.size(); ++i) diff += actual[i] != g_panel[i];
-    std::copy(actual.begin(), actual.end(), g_panel);   // look without touching
-    return diff == 0;
+    for (const bool top : {false, true}) {   // Review's pill floats at the top (over the table), the other stages' at the bottom
+        draw_toast_at(kContent0, footer_tone_of(color), text, top);
+        diff = 0;
+        for (size_t i = 0; i < actual.size(); ++i) diff += actual[i] != g_panel[i];
+        std::copy(actual.begin(), actual.end(), g_panel);   // look without touching
+        if (diff == 0) return true;
+    }
+    return false;
 }
 static bool view_says(Ui& ui, std::string_view text) {
     const auto view = ui.charger_test_view();
@@ -1326,6 +1330,81 @@ static void test_review_last_result_opens_the_card() {
     CHECK_EQ(ui.menu() == Menu::Count, true);
     CHECK_EQ(ui.charger_test_stage(), 4);
     press(ui, Button::Minus, t += 100); CHECK_EQ(ui.charger_test_cursor(), 0);
+}
+// Review's status pill (a refusal or a hint: "No VBUS. START wakes it") floats over the table at the top, never over the focused row: with
+// Last result focused its note (the card's name) stayed under a bottom pill for as long as the status lasted (hardware 2026-12-20: OnePlus
+// 68W released after idle, an amber "no source" band over "OPPO 68W N2"). Four rotations; the focused row is found by its fill, and what the
+// pill changed on the panel (the same screen after it lapsed) must lie outside it.
+static void test_review_status_never_covers_the_focused_row() {
+    struct Case { const char* words; int32_t vbus_mv; bool pdo1_contract; FooterTone tone; };
+    const Case cases[] = {
+        {"No VBUS. START wakes it", 0, false, FooterTone::Info},          // no source: START wakes it, no blocker
+        {"VBUS 8.5 V on a 5V contract", 8470, true, FooterTone::Caution},   // a blocker
+    };
+    for (const Case& cs : cases) {
+        for (uint8_t rot = 0; rot < 4; ++rot) {
+            fixture();
+            Ui ui; open(ui); only_vivo_review(ui); ui.tick(1300);
+            start_press(ui, 1300); press(ui, Button::Ok, 1400);
+            uint32_t t = 1500;
+            for (; t <= 600000 && ui.charger_test_busy(); t += 100) ui.tick(t);
+            for (int i = 0; i < 5; ++i) ui.tick(t += 100);
+            {   // a long name: Last result carries it as the note under the focused row (hardware: "OPPO 68W N2")
+                std::array<uint16_t, 8> nums{};
+                CHECK_EQ(report_card::hw::numbers(nums) >= 1u, true);
+                CHECK_EQ(int(report_card::hw::rename(nums[0], "OPPO SuperVOOC 120W")), int(report_card::Err::Ok));
+            }
+            press(ui, Button::Back, t += 100); ui.tick(t += 100);
+            custom(ui, t += 100); custom_done_review(ui, t);
+            ui.set_rotation(rot, t += 50);
+            for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
+            press(ui, Button::Plus, t += 100); for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
+            CHECK_EQ(ui.charger_test_cursor(), 1);   // Last result focused
+            std::array<uint16_t, LCD_WIDTH * LCD_HEIGHT> ref;   // the row before any status: its whole fill, note included
+            std::copy_n(g_panel, ref.size(), ref.begin());
+            if (cs.pdo1_contract) { g_stub.sink.state = pd::SinkState::Ready; g_stub.sink.pos = 1; g_stub.sink.mv = 5000; }
+            g_stub.pm.vbus_mv = g_stub.pm_fast_mv = cs.vbus_mv; g_stub.pm_fast_set = true;
+            for (int i = 0; i < 40; ++i) ui.tick(t += 20);
+            for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
+            const auto& toast = ui.context().toast;
+            CHECK_EQ(toast.active(t), true);
+            CHECK_STR(std::string(toast.view()).c_str(), cs.words);
+            CHECK_EQ(int(toast.tone), int(cs.tone));
+            CHECK_EQ(toast.top, true);
+            std::array<uint16_t, LCD_WIDTH * LCD_HEIGHT> with, without;
+            std::copy_n(g_panel, with.size(), with.begin());
+            { char nm[48]; std::snprintf(nm, sizeof nm, "review_band_%d_r%u", int(&cs - cases), unsigned(rot)); dump_screen(nm); }
+            for (int i = 0; i < 400 && toast.active(t); ++i) ui.tick(t += 20);   // the pill lapses (the status stays: its signature holds)
+            for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
+            std::copy_n(g_panel, without.size(), without.begin());
+            // the focused row: the bounding box of its fill, from the screen before the status
+            int x0 = LCD_WIDTH, y0 = LCD_HEIGHT, x1 = -1, y1 = -1;
+            const Surface scr = ui.context().screen;   // the content area in panel pixels: the rails keep their own fills
+            for (int y = scr.y; y < scr.y + scr.h; ++y)
+                for (int x = scr.x; x < scr.x + scr.w; ++x)
+                    if (ref[size_t(y) * LCD_WIDTH + size_t(x)] == kFocusT) { x0 = std::min(x0, x); x1 = std::max(x1, x); y0 = std::min(y0, y); y1 = std::max(y1, y); }
+            CHECK_EQ(x1 > x0 && y1 > y0, true);
+            unsigned changed = 0, in_row = 0, wiped = 0;
+            for (int y = y0; y <= y1; ++y)
+                for (int x = x0; x <= x1; ++x) wiped += without[size_t(y) * LCD_WIDTH + size_t(x)] != ref[size_t(y) * LCD_WIDTH + size_t(x)];
+            CHECK_EQ(wiped, 0u);           // and the row is whole again once the pill lapsed
+            for (int y = 0; y < LCD_HEIGHT; ++y)
+                for (int x = 0; x < LCD_WIDTH; ++x)
+                    if (with[size_t(y) * LCD_WIDTH + size_t(x)] != without[size_t(y) * LCD_WIDTH + size_t(x)]) {
+                        ++changed;
+                        in_row += x >= x0 && x <= x1 && y >= y0 && y <= y1;
+                    }
+            CHECK_EQ(changed > 0, true);   // the pill is on the panel
+            CHECK_EQ(in_row, 0u);          // and not over the focused row
+            if (cs.vbus_mv == 0 && rot < 2) {   // leaving Review with the pill up: the next stage's wipe takes it (renders for the review)
+                ui.tick(t += 20);
+                g_stub.pm.vbus_mv = g_stub.pm_fast_mv = 5000;   // a fresh status: raised again
+                for (int i = 0; i < 20; ++i) ui.tick(t += 20);
+                press(ui, Button::Back, t += 100); for (int i = 0; i < 60 && ui.painting(); ++i) ui.tick(t += 20);
+                char nm[48]; std::snprintf(nm, sizeof nm, "review_band_left_r%u", unsigned(rot)); dump_screen(nm);
+            }
+        }
+    }
 }
 // Q5 (user 2026-12-15): Review never names the rows a full plan drops; Tests counts only the rows that run. The worst all-units
 // Deep list (test_worst_deep_plan_drops_on_purpose's) keeps kMaxSteps rows and drops the rest; the count stays in the preview.
@@ -8599,7 +8678,7 @@ int main() {
     test_preset_counts_follow_the_depth();
     test_preset_counts_follow_the_unit_list();
     test_an_old_journal_resumes_without_the_default_sweep();
-    test_self_powered_review_note(); test_review_carries_the_other_port_warning(); test_review_names_the_sweep_step(); test_phantom_evidence_does_not_refuse_a_run_but_a_load_does(); test_self_powered_run_is_on_the_card(); test_card_save_retried_when_scratch_held(); test_a_cable_read_once_stays_with_the_run(); test_review_last_result_opens_the_card(); test_review_counts_only_rows_that_run();
+    test_self_powered_review_note(); test_review_carries_the_other_port_warning(); test_review_names_the_sweep_step(); test_phantom_evidence_does_not_refuse_a_run_but_a_load_does(); test_self_powered_run_is_on_the_card(); test_card_save_retried_when_scratch_held(); test_a_cable_read_once_stays_with_the_run(); test_review_last_result_opens_the_card(); test_review_status_never_covers_the_focused_row(); test_review_counts_only_rows_that_run();
     test_pps_wire_headroom_note();
     test_first_menu_and_pd_bundles();
     test_tests_step_presets();

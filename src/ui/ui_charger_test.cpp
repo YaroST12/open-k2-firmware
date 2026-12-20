@@ -1904,7 +1904,9 @@ ChargerTestPage::ChargerTestPage(UiContext& c, ChargerTestSession& s) : PageBase
 }
 void ChargerTestPage::on_stage(bool entering) {
     const bool laid = laid_;   // a dense stage laid out within a pass still clearing the screen (ctx_.blank) left ink all the same
+    const bool top_pill = ctx_.toast.ink_top && (ctx_.toast.drawn || ctx_.toast.ink > 0);   // Review's status, over the table
     ctx_.toast.clear();
+    if (top_pill) ctx_.toast.drop_erase();   // the new stage's own wipe (clear_y_ below) takes the band: no second repaint under Running
     invalidate();
     grid_ = kit::ResultGrid{};
     if (!entering && (!ctx_.blank || laid)) clear_y_ = kit::kBelowBar;
@@ -2290,8 +2292,10 @@ bool ChargerTestPage::foot(FooterTone tone, std::string_view text) {
     if (show && sig == foot_sig_) return true;
     foot_sig_ = sig;
     if (show) {
-        ctx_.toast.show(tone, text, ctx_.now);
-        if (ctx_.toast.erase_pending) {
+        // Review ends in the focused START / Last result rows, so its status floats over the table at the top (a bottom pill covered the
+        // Last result note); the other stages keep the bottom pill. A top pill's erase is the Ui's generic restore.
+        ctx_.toast.show(tone, text, ctx_.now, kToastDefaultMs, s_.stage_ == Stage::Review);
+        if (ctx_.toast.erase_pending && !ctx_.toast.ink_top) {
             const int16_t band_y = erase_toast(ctx_.content);
             ctx_.toast.erase_pending = false;
             grid_.invalidate_from(band_y);
@@ -2322,6 +2326,12 @@ static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
     }
     case Stage::Review: {
         const auto in = input(ctx_.now);
+        // No VBUS and no sink inline is no blocker: START presents the Rd and wakes the charger (open_confirmation's "later"), so say that, not
+        // a caution that reads like a refusal.
+        if (s_.summary_.refusal == ct::Reason::NoSource && pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv, ctx_.vbus_pulse.active())) {
+            f.put(K2_P("No VBUS. START wakes it"));
+            return FooterTone::Info;
+        }
         if (s_.summary_.refusal != ct::Reason::None) {
             review_refusal(s_.summary_.refusal, ctx_.ui->busy_reason(),
                            s_.summary_.refusal_mv ? int(s_.summary_.refusal_mv) : in.vbus_mv, f);
@@ -3418,7 +3428,9 @@ void ChargerTestPage::share_card() {
 }
 
 void ChargerTestPage::draw_static() {
+    const uint32_t shown = foot_sig_;
     invalidate();
+    if (ctx_.keep_status) foot_sig_ = shown;   // a restore under a lapsed pill: the status that raised it is not raised again
     if (!ctx_.blank && s_.stage_ != Stage::Algorithms) clear_y_ = kit::kBelowBar;
     if (!ctx_.blank && s_.stage_ == Stage::Algorithms) kit::RowList::clear_body_around(ctx_.content);
     if (ctx_.budget && !ctx_.budget->admit(static_cast<int>(ctx_.content.w) * kit::kBelowBar, true)) return;
