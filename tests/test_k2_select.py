@@ -515,6 +515,12 @@ class Mixsoak(Fake):
         legacy = "103 python3 tools/k2_stream.py record --out c\n"
         self.assertEqual(ms.recorders_on_this_k2(legacy, "3-2"), legacy.strip())   # names no K2: might be on this one
         self.assertEqual(ms.recorders_on_this_k2(pg, None), pg.splitlines()[0])    # nothing selected: any recorder
+        shell = ("104 /usr/bin/zsh -c python3 tools/k2_mixsoak.py --k2 3-2 & python3 tools/k2_mixsoak.py --k2 7-1.4; "
+                 "pgrep -af 'k2_stream.py record'\n105 grep k2_stream.py record\n")
+        self.assertEqual(ms.recorders_on_this_k2(shell, "3-2"), "")       # a shell quoting the text is no recorder
+        self.assertEqual(ms.recorders_on_this_k2(shell, None), "")
+        full = "106 /usr/bin/python3 -u /x/tools/k2_stream.py record --k2 3-2 --out d\n"
+        self.assertEqual(ms.recorders_on_this_k2(full, "3-2"), full.strip())
 
     def test_main_refuses_two_k2s_without_a_selector_before_any_child(self):
         err = io.StringIO()

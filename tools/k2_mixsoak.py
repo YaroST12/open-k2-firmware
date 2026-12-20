@@ -1261,11 +1261,16 @@ def summary_md(head, records):
 
 # ---- the session ----
 
+REC_LINE = re.compile(r"^\s*\d+\s+\S*python[\d.]*\s+(-\S+\s+)*\S*k2_stream\.py\s+record\b")
+
+
 def recorders_on_this_k2(pgrep_out, port=None):
     """The pgrep lines of k2_stream recorders that may hold this K2's stream, one string ("" = none). With a K2 selected a
     recorder whose command line names another K2 (--k2 <port>) is not in the way; one that names none might be on any K2."""
     port = port or k2_select.current()
-    lines = [x for x in pgrep_out.strip().splitlines() if x.strip()]
+    # Only a Python process running the recorder counts: a shell whose command line quotes "k2_stream.py record" (a launcher
+    # that starts two soaks, a ps | grep) is not one, and once made two soaks on two K2s each skip their own (2026-12-20).
+    lines = [x for x in pgrep_out.strip().splitlines() if REC_LINE.match(x)]
     if port:
         lines = [x for x in lines if "--k2 " not in x or re.search(rf"--k2 {re.escape(port)}(\s|$)", x)]
     return lines[0] if lines else ""
