@@ -120,10 +120,10 @@ static void test_text() {
     // The list note: what passed of what ran, the test then the spec section.
     StrBuf<32> tn;
     cards_tally_note_text(fh, nullptr, tn);
-    CHECK_STR(tn.view().data(), "Test 3/3 pass");                 // a caution counts as a pass; the unanswered protocols did not run
+    CHECK_STR(tn.view().data(), "Scan 3/3 pass");                 // a caution counts as a pass; the unanswered protocols did not run
     const unsigned sn[3] = {30, 7, 4};
     tn.clear(); cards_tally_note_text(fh, &sn, tn);
-    CHECK_STR(tn.view().data(), "Test 3/3 pass, spec 30/37");
+    CHECK_STR(tn.view().data(), "Scan 3/3 pass, spec 30/37");
     tn.clear(); cards_tally_note_text(rc::Card{}, &sn, tn);
     CHECK_STR(tn.view().data(), "Spec 30/37 pass");
     tn.clear(); cards_tally_note_text(rc::Card{}, nullptr, tn);
@@ -378,7 +378,7 @@ static void test_spec_text() {
     using V = kit::Verdict;
     StrBuf<32> s;
     cards_tally_note_text(c, &n, s);
-    CHECK_STR(s.view().data(), "Test 4/4 pass, spec 30/32");   // make_card: PD, QC2, a range and a capped range passed; QC3 and AFC did not run
+    CHECK_STR(s.view().data(), "Scan 4/4 pass, spec 30/32");   // make_card: PD, QC2, a range and a capped range passed; QC3 and AFC did not run
     const unsigned only[3] = {41, 0, 0};
     c = rc::Card{};
     CHECK_EQ(cards_has_test(c), false);

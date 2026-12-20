@@ -218,10 +218,10 @@ void cards_tail_icons(const rc::Card &c, const std::uint8_t *spec_wire, std::siz
     }
 }
 
-// The focused row's note: "Test 3/6 pass, spec 30/37" (what passed of what ran; a missing side is left out, the other leads).
-// test / spec: {passed, ran}, or null for a side that never ran.
+// The focused row's note: "Scan 3/6 pass, spec 30/37" (the protocol scan, then PD Spec: what passed of what ran; a missing side is left
+// out, the other leads). test / spec: {passed, ran}, or null for a side that never ran.
 static void put_tally(const unsigned (*test)[2], const unsigned (*spec)[2], StrBuf<32> &out) {
-    if (test) out.put(K2_P("Test ")).put_u32(std::min((*test)[0], 99u)).put_char('/').put_u32(std::min((*test)[1], 99u)).put(K2_P(" pass"));
+    if (test) out.put(K2_P("Scan ")).put_u32(std::min((*test)[0], 99u)).put_char('/').put_u32(std::min((*test)[1], 99u)).put(K2_P(" pass"));
     if (spec) {
         const bool lead = !out.size();
         out.put(lead ? K2_P("Spec ") : K2_P(", spec ")).put_u32(std::min((*spec)[0], 99u)).put_char('/').put_u32(std::min((*spec)[1], 99u));

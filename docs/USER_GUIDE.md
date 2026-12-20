@@ -509,7 +509,7 @@ Every charger test run is stored as a card for that charger.
 - The list shows the name, two icons and, on the focused row, the tally.
   - The name is the one you set. Without one it is the vendor or VID:PID and the power, then the card number: `ANKER 100W N3`. With neither, it is `Charger N3`.
   - The icons are charger test **T** and PD Spec **S**: pass, caution, fail or not run.
-  - The tally reads like `Test 3/6 pass, spec 30/37`.
+  - The tally reads like `Scan 3/6 pass, spec 30/37`.
 - The store holds up to 64 cards. Saving a new charger when full drops the oldest.
 - A card opens on the per-protocol results grid (PD, PPS, AVS, legacy), then a NOTES section of one-word rows (handover, QC, OPPO, SCP, lists, Xiaomi), then the PD Spec section. Delete is inside the opened card.
 - OK on any row shows its value as a toast at the top (`Caps at 19.4V of 3.3-21V 5A`, `5V max, failed at 10V`, `Back to 5V, link kept`). The full sentences are in the web card and the shell.
