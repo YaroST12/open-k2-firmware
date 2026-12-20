@@ -32,7 +32,7 @@ How to use all of it: **[`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)**, with a sho
 
 The K2 has a 240x240 screen and four buttons: **BACK**, **MINUS**, **OK** and **PLUS**. A strip along the button edge always shows what each button does on the current page; a blank slot does nothing. The opposite edge carries the page name and live V, A and W.
 
-The Scan protocols, Validate PD Spec, Tools, Charger library and K2 pictures are screenshots from a real K2 with an Anker Nano 65W on the top plug. The other pictures are host renders: the host tests draw the real UI code with stand-in readings (a 100 W PD charger and a live session, a made-up battery round trip). The K2 refuses a screenshot while a timed run is on the wire, so the Running pictures are host renders too. The numbers are examples. The recipe for both kinds ends this section. [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) describes every page.
+The Link, Scan protocols, Validate PD Spec, Tools, Charger library and K2 pictures are screenshots from a real K2 with a PD charger on the top plug (an Anker Nano 65W, except Link, which shows a 63 W charger). The other pictures are host renders: the host tests draw the real UI code with stand-in readings (a 100 W PD charger and a live session, a made-up battery round trip). The K2 refuses a screenshot while a timed run is on the wire, so the Running pictures are host renders too. The numbers are examples. The recipe for both kinds ends this section. [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) describes every page.
 
 ### The page ring
 
@@ -86,15 +86,16 @@ Seven stops in one loop: **Home, Numbers, Graph, Link, Tools, Log, K2**. Numbers
 
 <table>
 <tr>
-<td align="center"><img src="docs/img/ui/link.png" width="240" alt="Link: Charger, Cable and Sink slices"></td>
+<td align="center"><img src="docs/img/ui/link.png" width="240" alt="Link: Charger, Cable and Sink slices and the Contract box"></td>
 </tr>
 <tr>
-<td align="center"><sub>Link: charger, cable, sink</sub></td>
+<td align="center"><sub>Link: charger, cable, sink, contract</sub></td>
 </tr>
 </table>
 
 - Three slices: **Charger** (best offer, PD revision, every PDO), **Cable** (e-marker rating, vendor, type) and **Sink** (what the device asked for against what was offered).
 - Entered, PLUS / MINUS pick a slice and **OK** opens its actions. Charger and Cable start with **Reset & re-read**; Charger adds Spec & offers, Scan protocols, Validate PD Spec, Library and Log; Cable adds Read e-marker, Save cable, Library and Spoof as...; Sink offers Ask device, Sink details, Save as twin and Library.
+- A **Contract** box pinned to the bottom shows the negotiated contract (`PD 5V 3A`) against the measured volts and amps, with the negotiated and actual watts.
 - After a detach the slices stay readable in grey with a **LAST** pill until the next attach.
 - An inline K2 (between a charger and a device) never transmits on its own: offers and the contract are read from the wire.
 - Vendor modes show by name; raw ids (PDO positions, SVID hex, VDOs) are in the shell (`k2_remote.py identity`, `emarker`) and on the dashboard.
@@ -263,6 +264,7 @@ Two kinds of picture, both 480x480 (scale 2) and reduced to 128 colours (`Image.
 
 | Picture in `docs/img/ui` | Screen |
 | :--- | :--- |
+| `link` | Link, after `pd attach` so the Contract box shows a live contract |
 | `tools` | Tools |
 | `settings` | K2, entered |
 | `ct-tests`, `ct-review` | Link > Charger > Scan protocols: Tests, then Spoof cable, then Review (All tests, Medium) |
@@ -288,7 +290,7 @@ Each picture is one frame of `host-build/png` (the dump name without `k2_` and `
 
 | Picture in `docs/img/ui` | Frame | Driver |
 | :--- | :--- | :--- |
-| `home`, `lines`, `numbers`, `graphs`, `link`, `log` | `mock_ring00_home`, `mock_ring01_numbers_view2`, `mock_ring01_numbers`, `mock_ring02_graph`, `mock_ring05_link_live`, `mock_ring05_log` | `test_ui_mockup` |
+| `home`, `lines`, `numbers`, `graphs`, `log` | `mock_ring00_home`, `mock_ring01_numbers_view2`, `mock_ring01_numbers`, `mock_ring02_graph`, `mock_ring05_log` | `test_ui_mockup` |
 | `place-battery`, `place-battery-charging`, `place-battery-done` | `mock_readme_place_battery`, `_charging`, `_done` | `test_ui_mockup` |
 | `usblink` | `mock_usblink` | `test_ui_mockup` |
 | `ct-running` | `readme_ct_running` | `test_ui_charger_test` |
