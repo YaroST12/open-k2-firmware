@@ -2322,11 +2322,15 @@ static void test_ct_settings_wake() {
     CHECK_EQ(p.selected(), 3);
     CHECK_EQ(ui.labels().b[int(Button::Plus)].dim, true);
     CHECK_STR(unpacked(p.help().name).c_str(), "Wake port");
-    CHECK_STR(unpacked(p.help().lines[1]).c_str(), "sleeping charger.");
+    CHECK_STR(unpacked(p.help().value).c_str(), "Off");   // Off and On each say what they do (QA 2026-12-20: Off read like On)
+    CHECK_STR(unpacked(p.help().lines[0]).c_str(), "At idle the top port stays");
+    CHECK_STR(unpacked(p.help().lines[3]).c_str(), "charger.");
+    CHECK_EQ(p.help().n, 4);
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 40);
     CHECK_EQ(g_stub.idle_wake, true);
     CHECK_EQ(g_stub.prefs.idle_wake, true);
     CHECK_STR(unpacked(p.help().value).c_str(), "On");
+    CHECK_STR(unpacked(p.help().lines[0]).c_str(), "At idle the top port holds");
     CHECK_EQ(p.help().n, 4);
     press(ui, Button::Ok, ButtonEvent::Short, kT0 + 50);
     CHECK_EQ(g_stub.idle_wake, false);

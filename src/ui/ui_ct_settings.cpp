@@ -59,7 +59,7 @@ constexpr Text kUnitsHelp[2] = {
     {{K2_P("Adds AFC (Samsung), FCP and"), K2_P("SCP (Huawei) to the test.")}, 2},
 };
 constexpr Text kWakeHelp[2] = {
-    {{K2_P("Refresh or a test wakes a"), K2_P("sleeping charger.")}, 2},
+    {{K2_P("At idle the top port stays"), K2_P("open. Only Refresh or a"), K2_P("test wakes a sleeping"), K2_P("charger.")}, 4},
     {{K2_P("At idle the top port holds"), K2_P("Rd on a line that reads a"), K2_P("sleeping charger, so it"), K2_P("wakes on its own.")}, 4},
 };
 
