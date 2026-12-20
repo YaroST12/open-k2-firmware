@@ -119,7 +119,7 @@ Seven stops in one loop: **Home, Numbers, Graph, Link, Tools, Log, K2**. Numbers
 | **Other** | |
 | Battery | charge, discharge and round-trip efficiency of a power bank |
 | Spoof | presents a built-in or saved e-marker identity to the charger |
-| Charger library | saved Scan protocols and Validate PD Spec results, one card per charger, shareable as a QR code |
+| Charger library | saved Scan protocols and Validate PD Spec results, one card per charger and offer list, shareable as a QR code |
 | Sink library | saved devices: what each would get from the charger attached now, plus Compat checks |
 
 A row the current setup blocks is grey with a short reason (for example `load`: unplug the load first). PD Limit (`K2_PDLIMIT=1`), PD Stress (`K2_PDSTRESS=1`) and Loop probe (`K2_LOOPPROBE=1`, see `docs/features/LOOP_PROBE.md`) are build options and not in the default image. The Black Box captures are read on the web dashboard (see Log and K2).
@@ -215,7 +215,7 @@ Start it from **Tools > Validate PD Spec** or **Link > Charger > Validate PD Spe
 </tr>
 </table>
 
-One card per charger, titled by its name, else vendor and power (`ANKER 100W N3`): the PD, PPS, AVS and legacy results of its last scan, a NOTES section and the PD SPEC section. **OK** on a row shows its value as a toast; the full sentences and the notes text are in the web report. **Long OK** shares a card as a QR code.
+One card per charger and offer list (a charger whose list changes with the cable gets a card for each), titled by its name, else vendor and power (`ANKER 100W N3`): the PD, PPS, AVS and legacy results of its last scan, a NOTES section and the PD SPEC section. **OK** on a row shows its value as a toast; the full sentences and the notes text are in the web report. **Long OK** shares a card as a QR code.
 
 ### Battery
 
