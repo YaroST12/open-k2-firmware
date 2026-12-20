@@ -25,6 +25,8 @@ namespace k2 {
 // Host-tested text. A card is named by its user name, else "<vendor> <PDP>W N<card no>" ("Anker 100W N3": its auto name, or the
 // vendor of its VID, else "VVVV:PPPP"; "Charger N3" with neither). At most 27 characters.
 void cards_title_text(const report_card::Card &c, StrBuf<32> &out);
+// The Library's name of one list of a charger that has several (multi): a user-named card adds " N<no>" so its lists differ.
+void cards_list_title_text(const report_card::Card &c, bool multi, StrBuf<32> &out);
 // A card with a PD Spec section (report_card::hw::has_spec): the test part is there when the card holds test results (cards_has_test).
 // List row: two icons (kit::Verdict values, T then S; None = that kind never ran) and the focused row's note "Test 3/6 pass, spec 30/37".
 bool cards_has_test(const report_card::Card &c);
@@ -120,6 +122,7 @@ public:
     Mode mode() const { return mode_; }
     int count() const { return n_; }
     int row() const { return row_; }   // focused unit of the open card: PD fixed, ranges, the legacy groups, the notes
+    std::uint16_t card_no() const { return n_ > 0 ? nums_[idx_] : std::uint16_t(0); }   // the card the list cursor / the open page is on
 
 private:
     void refresh();                 // re-reads the store
@@ -142,12 +145,15 @@ private:
     void clear_body();
     static void row_fn(void *self, int index, bool focused, kit::RowSpec &out);   // the kit RowList: one saved charger
 
-    // The list holds only the card numbers (newest first); a card is read from the store when it is drawn.
+    // The list holds only the card numbers (a charger's lead, then its other lists; chargers newest first); a card is read from the store
+    // when it is drawn. multi_: bit i = row i is one of several lists of a charger.
     std::array<std::uint16_t, report_card::kMaxCards> nums_{};
+    std::uint64_t multi_ = 0;
     report_card::Card cur_{};       // the card at idx_ (see load_cur); in List mode also a list row's read (cur_no_ tracks it)
     report_card::deep::MiSection mi_{};   // the open card's Xiaomi section (chain 0: none)
     CardNotes notes_;               // the open card's NOTES rows
     void load_cur();
+    void cur_title(StrBuf<32> &out) const;   // the open card's title as the list names it
     void share_cur();
     int n_ = 0;
     int idx_ = 0;

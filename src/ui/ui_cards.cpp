@@ -136,6 +136,13 @@ void cards_title_text(const rc::Card &c, StrBuf<32> &out) {
     out.put(" N").put_u32(c.card_no);
 }
 
+// The Library's name of one list of a charger that has several: the lists share the card's name, so a user-named one adds its card
+// number ("Desk brick N4"); an auto name reads "Anker 65W N4" already.
+void cards_list_title_text(const rc::Card &c, bool multi, StrBuf<32> &out) {
+    cards_title_text(c, out);
+    if (multi && c.name[0] && !c.name_auto) out.put(" N").put_u32(c.card_no);
+}
+
 void cards_range_text(const rc::Range &r, StrBuf<32> &out) {
     out.put_u32(r.lo_dv / 10);
     if (r.lo_dv % 10) out.put_char('.').put_u32(r.lo_dv % 10);
@@ -704,10 +711,12 @@ std::string_view cards_unit_label(const rc::Card &c, const CardNotes &notes, int
 // ---- page ---------------------------------------------------------------------------------------
 
 void CardsPage::refresh() {
-    n_ = int(rc::hw::numbers(nums_));
+    n_ = int(rc::hw::numbers_with_lists(nums_, multi_));   // every list of a charger is a row: a saved run's card is always there
     if (idx_ >= n_) idx_ = n_ > 0 ? n_ - 1 : 0;
     drop_caches();
 }
+
+void CardsPage::cur_title(StrBuf<32> &out) const { cards_list_title_text(cur_, (multi_ >> idx_) & 1u, out); }
 
 void CardsPage::drop_caches() {
     rows_ok_ = false;
@@ -1096,7 +1105,7 @@ void CardsPage::row_visit(void *self, std::uint16_t no, const rc::Card *card, st
     CardsPage &p = *static_cast<CardsPage *>(self);
     int i = 0;
     while (i < p.n_ && p.nums_[i] != no) ++i;
-    if (i == p.n_) return;   // another list of a shown charger: not a row
+    if (i == p.n_) return;   // not in the list (the card database changed since refresh())
     std::uint8_t *r = p.row_rec(i);
     if (card) {
         if (r[2] & kRowCard) return;   // a stale copy after the first: get() reads the first one too
@@ -1112,7 +1121,7 @@ void CardsPage::row_visit(void *self, std::uint16_t no, const rc::Card *card, st
             r[4] = std::uint8_t(std::min(t[1], 99u));
         }
         StrBuf<32> title;
-        cards_title_text(*card, title);
+        cards_list_title_text(*card, (p.multi_ >> i) & 1u, title);
         char fitted[kFitBuf];
         pg::stash_str(reinterpret_cast<char *>(r + 7), kRowText, fit_text_mid(kSmall, title.view(), kit::kTailIconX0 - 4 - kit::kMarkX, fitted));
         return;
@@ -1238,7 +1247,7 @@ void CardsPage::paint_detail() {
     const rc::Card &cd = cur_;
     row_ = std::clamp(row_, 0, rows() - 1);
     StrBuf<32> t;
-    cards_title_text(cd, t);
+    cur_title(t);
     StrBuf<32> id;
     // A handover fault or reboot takes the line (user, 2026-12-10: the Results' warning, kError at the same place), over the PD SPEC
     // card's section header too: no other K2 screen says it.
@@ -1295,7 +1304,7 @@ void CardsPage::paint_spec() {
     unsigned n[3] = {};
     if (spec_no_) cards_spec_counts(spec_w(), spec_n_, n);
     StrBuf<32> t;
-    cards_title_text(cur_, t);
+    cur_title(t);
     StrBuf<32> sub;
     sub.put(K2_P("PD SPEC  ")).put_u32(n[0]).put_char('P');
     if (n[1]) sub.put_char(' ').put_u32(n[1]).put_char('F');
@@ -1404,7 +1413,7 @@ FooterTone CardsPage::row_toast(StrBuf<48> &s) {
 void CardsPage::paint_card_head() {
     load_cur();
     StrBuf<32> t;
-    cards_title_text(cur_, t);
+    cur_title(t);
     StrBuf<32> id;
     const char *warn = charger_test::handover_warning(cur_.handover);   // as paint_detail: the warning stays on every stop of the card
     if (warn) id.put(warn);

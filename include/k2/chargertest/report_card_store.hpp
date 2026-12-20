@@ -32,7 +32,8 @@
 // The in-RAM index (fingerprint, stamp, number per card) is built on the first use and kept up to date by every write.
 // One charger, several lists (k2/chargertest/list_tag.hpp): a charger whose identity is known (Identity::sid) keeps one card record per
 // PDO list and cable class, up to kMaxLists, each with a sidecar record card_no | kSideKeyBit (the id, the list, the cable class). The
-// entries of one sid are a group: numbers() and list() show the group once, by its representative (the list with the most power), and
+// entries of one sid are a group: numbers() and list() show the group once, by its representative (the list with the most power; the K2's
+// Library uses numbers_with_lists(), a row for every entry), and
 // order it by the group's newest save; get() and find() stay per entry; rename() takes the whole group, remove() one list (the charger goes with its last).
 // The sidecar of a save is written later (flush_tag, from the idle poll): the index tags the entry at once. A card without a
 // sidecar (older builds, a power cut between the card and its sidecar) is a group of one; the next run of its list adopts it.
@@ -105,10 +106,13 @@ public:
     std::size_t numbers(std::span<std::uint16_t> out) const;
     bool find(std::uint32_t fp, Card& c) const;
     bool get(std::uint16_t card_no, Card& c) const;
-    // Entries (cards of one list), not chargers: numbers() shows each group once.
+    // Entries (cards of one list), not chargers: numbers() shows each group once (the remote's leads and Compat's picks).
     std::size_t count() const;
     // Every entry, newest first: the groups' other lists too (the shell, the card export).
     std::size_t all_numbers(std::span<std::uint16_t> out) const;
+    // The Library's rows: numbers() order, each charger's lead followed by its other lists (newest first), so every entry has a row.
+    // multi (kMaxCards bits, may be null): bit i set when row i belongs to a charger of several lists.
+    std::size_t numbers_with_lists(std::span<std::uint16_t> out, std::uint64_t* multi = nullptr) const;
     // The list sidecar of entry `card_no`: false for a card without one.
     bool list_of(std::uint16_t card_no, std::uint32_t& sid, ListTag& t) const;
     // The entries of the group of `card_no` (itself included), newest first; 1 for a card without a sid.

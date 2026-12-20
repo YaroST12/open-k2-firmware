@@ -1665,6 +1665,94 @@ static void test_delete_one_list() {
     stub_cards_reset();
 }
 
+// The Library has a row for every list of a charger, the lists of one charger together (the lead, then the others newest first); a user-named
+// list adds its card number so the rows differ. PD Spec's open_card lands on any of them at its section. K2_DUMP=dir: the list and the landing
+// page in four rotations (k2_libl_list_r<n>, k2_libl_land_r<n>).
+static void test_library_row_per_list() {
+    g_stub = StubState();
+    stub_cards_reset();
+    rc::ListTag tags[3];
+    const unsigned ws[3] = {45, 65, 20};
+    std::uint16_t nos[4] = {};
+    for (unsigned i = 0; i < 3; ++i) {
+        pd::Pdo p[2];
+        p[0].raw = 100u << 10 | 300u;
+        p[1].raw = ((5000u + ws[i] * 100) / 50) << 10 | 300u;
+        p[1].max_mw = ws[i] * 1000u;
+        tags[i] = rc::make_list({p, 2}, 2, 0);
+        rc::Card c = cardfx::fh22_full();
+        c.id.fp = 0x3200 + i; c.id.sid = 0x79; c.id.list = &tags[i]; c.id.pdp_w = uint8_t(ws[i]);
+        std::strcpy(c.name, "Desk brick");   // user-named: the three lists share it
+        c.name_auto = false;
+        CHECK_EQ(int(rc::hw::put(c)), int(rc::Err::Ok));
+        nos[i] = c.card_no;
+    }
+    rc::Card other = cardfx::fh22_full();   // another charger, one list, an auto name
+    other.id.fp = 0x3300; other.id.sid = 0x7A; other.id.pdp_w = 30;
+    other.name[0] = 0;
+    rc::set_auto_name(other, "Brick");
+    CHECK_EQ(int(rc::hw::put(other)), int(rc::Err::Ok));
+    nos[3] = other.card_no;
+    for (unsigned i = 0; i < 3; ++i) {   // each list has its own PD SPEC section
+        rc::Card seed;
+        CHECK_EQ(int(rc::hw::get(nos[i], seed)), 1);
+        seed.id.sid = 0x79; seed.id.list = &tags[i]; seed.id.own_list = true;
+        CHECK_EQ(int(rc::hw::put_spec(seed, spec_wire(20 + i, i, 3))), int(rc::Err::Ok));
+    }
+    std::array<std::uint16_t, rc::kMaxCards> nn;
+    std::uint64_t multi = 0;
+    CHECK_EQ(rc::hw::numbers(nn), 2u);
+    CHECK_EQ(rc::hw::numbers_with_lists(nn, multi), 4u);
+    {
+        rc::Card a, b;
+        StrBuf<32> t;
+        CHECK_EQ(int(rc::hw::get(nos[0], a)), 1);
+        cards_list_title_text(a, true, t);
+        CHECK_STR(std::string(t.view()).c_str(), (std::string("Desk brick N") + std::to_string(nos[0])).c_str());
+        t.clear();
+        cards_list_title_text(a, false, t);
+        CHECK_STR(std::string(t.view()).c_str(), "Desk brick");
+        CHECK_EQ(int(rc::hw::get(nos[3], b)), 1);
+        t.clear();
+        cards_list_title_text(b, true, t);   // an auto name carries its number already
+        StrBuf<32> plain;
+        cards_title_text(b, plain);
+        CHECK_STR(std::string(t.view()).c_str(), std::string(plain.view()).c_str());
+    }
+    const char *dir = std::getenv("K2_DUMP");
+    uint32_t t = 400000;
+    for (unsigned land = 0; land < 4; ++land) {   // 0..2: PD Spec opens that list's card; 3: the plain Library
+        Ui &ui = open_cards(t += 1000);
+        if (land < 3) {
+            ui.pop_menu(t += 50);
+            ui.context().keep.pdspec.open_card = nos[land];
+            CHECK_EQ(ui.push_menu(Menu::Cards, t += 50), true);
+            ui.tick(t += 50);
+        }
+        CardsPage &p = *ui.cards_page();
+        CHECK_EQ(p.count(), 4);
+        if (land < 3) {
+            CHECK_EQ(int(p.mode()), int(CardsPage::Mode::Spec));
+            CHECK_EQ(int(p.card_no()), int(nos[land]));   // each of the three lists, the lead or not
+        } else {
+            CHECK_EQ(int(p.mode()), int(CardsPage::Mode::List));
+            CHECK_EQ(int(p.card_no()), int(nn[0]));
+        }
+        if (!dir) { while (ui.menu_depth() > 0) ui.pop_menu(t += 50); continue; }
+        for (uint8_t rot = 0; rot < 4; ++rot) {
+            ui.set_rotation(rot, t += 50);
+            ui.tick(t += 200); ui.tick(t += 200);
+            for (int more = 0; more < 40 && ui.painting(); ++more) ui.tick(t += 20);
+            char path[256];
+            std::snprintf(path, sizeof path, "%s/k2_libl_%s%u_r%u.panel", dir, land < 3 ? "land" : "list", land, unsigned(rot));
+            if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+        }
+        ui.set_rotation(0, t += 50);
+        while (ui.menu_depth() > 0) ui.pop_menu(t += 50);
+    }
+    stub_cards_reset();
+}
+
 // Scrolling the list touches no flash: a cursor move reads no card (22 cards, steps and spec sections, HW 2026-11-30).
 static void test_scroll_reads() {
     g_stub = StubState();
@@ -1814,6 +1902,7 @@ int main() {
     test_share_deep_card_with_steps();
     test_card_vooc_cell_names_the_unit();
     test_delete_one_list();
+    test_library_row_per_list();
     test_grid_cells();
     test_notes_rows();
     test_provenance_rows();

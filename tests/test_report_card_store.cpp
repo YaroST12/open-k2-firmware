@@ -1760,6 +1760,59 @@ static void test_own_list_runs_keep_their_own_cards() {
     }
 }
 
+// PD Spec's START of several runs on an empty store (no charger test card, a wiped K2): the first run makes a card, the second (another
+// list, or the same list behind another cable class) must get a card of its own, not replace the first. It used to join the first as a
+// "scan of a charger only PD Spec has saved" (find_entry's lead rule), which put() applies to the section's seed card.
+static void test_own_list_runs_without_a_tested_card() {
+    for (int shape = 0; shape < 2; shape++) {   // 0: the same list behind the EPR cable class; 1: another list
+        Vol v; Store& s = *v.s;
+        const auto a = lt(65), b = shape ? lt(45) : lt(65, rc::kClsFiveA);
+        const auto seed = [](const rc::ListTag& t, std::uint32_t fp) {   // PD Spec's seed card: an identity and a list, no charger test results
+            rc::Card c{};
+            c.id.fp = fp; c.id.vid = 0x2717; c.id.pid = 1; c.id.sid = 7; c.id.list = &t; c.id.own_list = true; c.num_pdos = 3;
+            return c;
+        };
+        rc::Card r1 = seed(a, 0x100), r2 = seed(b, shape ? 0x200 : 0x100);
+        bool wrote = false;
+        CHECK_EQ(int(s.spec_card(r1, wrote)), 0);
+        auto sb1 = spec_blob_of(1);
+        CHECK_EQ(int(s.spec_section(r1.card_no, blob_fill, &sb1)), 0);
+        RunBytes ra = run_of(1, 900);
+        CHECK_EQ(int(put_run(s, r1.card_no, ra)), 0);
+        s.flush_tag();
+        CHECK_EQ(int(s.spec_card(r2, wrote)), 0);
+        CHECK_EQ(r2.card_no != r1.card_no, true);              // its own card
+        auto sb2 = spec_blob_of(2);
+        CHECK_EQ(int(s.spec_section(r2.card_no, blob_fill, &sb2)), 0);
+        RunBytes rb = run_of(2, 1100);
+        CHECK_EQ(int(put_run(s, r2.card_no, rb)), 0);
+        CHECK_EQ(run_is(s, r1.card_no, ra), true);             // the first run is still there
+        CHECK_EQ(run_is(s, r2.card_no, rb), true);
+        CHECK_EQ(alln(s).size(), 2u); CHECK_EQ(nums(s).size(), 1u);
+    }
+}
+
+// The Library's rows: each charger's lead, then its other lists newest first, chargers in numbers() order; multi marks the multi-list rows.
+static void test_numbers_with_lists_rows() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65), b = lt(45), c3 = lt(30), d = lt(20);
+    rc::Card ca = tcard(7, a, 0x100), cb = tcard(7, b, 0x200), cc = tcard(7, c3, 0x300), cx = tcard(9, d, 0x400), cy = card(0x500);
+    CHECK_EQ(int(s.put(ca)), 0); CHECK_EQ(int(s.put(cb)), 0); CHECK_EQ(int(s.put(cx)), 0); CHECK_EQ(int(s.put(cc)), 0); CHECK_EQ(int(s.put(cy)), 0);
+    std::array<std::uint16_t, rc::kMaxCards> rows;
+    std::uint64_t multi = 7;
+    const std::size_t n = s.numbers_with_lists(rows, &multi);
+    CHECK_EQ(n, 5u); CHECK_EQ(n, s.count());                       // every entry is a row
+    std::vector<std::uint16_t> got(rows.begin(), rows.begin() + n);
+    const auto leads = nums(s);
+    CHECK_EQ(leads.size(), 3u);
+    CHECK_EQ(got[0], 5);                                            // the card with no id: the newest group
+    CHECK_EQ(got[1], 1); CHECK_EQ(got[2], 4); CHECK_EQ(got[3], 2);  // charger 7: its lead (65 W), then the other lists newest first
+    CHECK_EQ(got[4], 3);                                            // charger 9
+    CHECK_EQ(multi, std::uint64_t(0x0E));                           // rows 1..3 are the three-list charger's
+    CHECK_EQ(s.numbers_with_lists(std::span<std::uint16_t>(rows).first(2), nullptr), 2u);   // a short buffer stops mid-group, no overrun
+    CHECK_EQ(s.numbers_with_lists(rows, nullptr), 5u);              // multi is optional
+}
+
 static void test_lists_of_one_charger_are_one_card() {
     Vol v; Store& s = *v.s;
     const auto a = lt(65), b = lt(45), c3 = lt(30);
@@ -3060,6 +3113,8 @@ int main() {
     test_spec_section_makes_a_card();
     test_spec_section_joins_the_alternate_fp();
     test_own_list_runs_keep_their_own_cards();
+    test_numbers_with_lists_rows();
+    test_own_list_runs_without_a_tested_card();
     test_one_card_per_charger_by_either_fp();
     test_spec_section_refuses_damage();
     test_spec_section_capped();

@@ -1494,6 +1494,7 @@ namespace k2::report_card::hw {
 std::size_t list(std::span<Card> out) { return scratch::held() ? 0 : g_cf->store.list(out); }
 std::size_t numbers(std::span<std::uint16_t> out) { return scratch::held() ? 0 : g_cf->store.numbers(out); }
 std::size_t all_numbers(std::span<std::uint16_t> out) { return scratch::held() ? 0 : g_cf->store.all_numbers(out); }
+std::size_t numbers_with_lists(std::span<std::uint16_t> out, std::uint64_t& multi) { multi = 0; return scratch::held() ? 0 : g_cf->store.numbers_with_lists(out, &multi); }
 bool list_of(std::uint16_t no, std::uint32_t& sid, ListTag& t) { return !scratch::held() && g_cf->store.list_of(no, sid, t); }
 std::size_t group(std::uint16_t no, std::span<std::uint16_t> out) { return scratch::held() ? 0 : g_cf->store.group(no, out); }
 bool last_list(std::uint32_t sid, std::uint8_t cls, ListTag& t) { return !scratch::held() && g_cf->store.last_list(sid, cls, t); }
