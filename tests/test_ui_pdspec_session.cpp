@@ -2053,10 +2053,13 @@ void test_each_list_of_a_start_keeps_its_own_run() {
 void test_lists_and_last_result_open_the_runs_card() {
     const std::uint8_t pps = 1u << int(sc::Family::Pps);
     const auto list_b = [] { return pd::decode_pdo((240u << 10) | 300); };   // 12 V 3 A in the 20 V slot
-    for (int pid0 = 0; pid0 < 3; pid0++) {   // a known PID; PID 0 with an XID (the id holds across lists); PID 0 alone (the list names the charger)
+    // Each charger kind with the charger test's card on file and on an empty store (a wiped K2: the first run makes the first card).
+    for (int variant = 0; variant < 6; variant++) {
+        const int pid0 = variant % 3;   // a known PID; PID 0 with an XID (the id holds across lists); PID 0 alone (the list names the charger)
+        const bool tested = variant < 3;
         warm_fixture(); stub_cards_reset(); set_known_charger();
         if (pid0) { g_stub.vdm.identity.pid = 0; g_stub.ext.caps_ext.xid = pid0 == 1 ? 0x5A5A5A5A : 0; }
-        {   // the charger test's card first (list A, plain cable): the START's first run is its, the second gets the card of its own list
+        if (tested) {   // the charger test's card first (list A, plain cable): the START's first run is its, the second gets the card of its own list
             const report_card::ListTag t = live_list(report_card::kClsPlain);
             report_card::Card c;
             c.id = live_card_identity(); c.id.list = &t; c.num_pdos = 4; c.spec_rev = 2;

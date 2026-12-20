@@ -631,7 +631,7 @@ int Store::find_entry(const Identity& id, bool spec) const {
         for (unsigned i = 0; i < n_; ++i)
             if (idx_[i].sid == sid && idx_[i].lh == lh && idx_[i].cls == id.list->cls) return int(i);
     }
-    if (tagged && !spec) {
+    if (tagged && !spec && !id.own_list) {   // own_list: a PD Spec run's seed card (spec_card -> put) is its list's own entry, never the lead
         // A protocol scan of a charger that only PD Spec has saved (no entry tested) joins the charger's lead card whatever list PD Spec
         // saw; the card takes the scan's list (user 2026-12-19: one card per charger, the mirror of PD Spec joining the tested card).
         int lead = -1;
