@@ -49,6 +49,10 @@ struct RereadLink {
     std::uint8_t pdos = 0;      // PDOs the engine holds now
     std::uint8_t rev = 0;       // the source's wire spec revision once known (0 = keep the one from start)
     std::span<const std::uint16_t> svids{};   // the source's SVIDs as Discover SVIDs gave them (for the Modes step)
+    // The source's own conversation is still going (the sink's Xiaomi chain is active): no new message of ours. A source
+    // re-announces its list ~0.2 s after the chain's last exchange and Hard Resets when a message of ours is on the wire then
+    // (scan START, Anker A120M, 2026-12-20). Answer waits and the run's budget keep counting.
+    bool hold = false;
 };
 
 // Run options. The lab commands leave them at the default; the survey asks for its own order (the questions that most

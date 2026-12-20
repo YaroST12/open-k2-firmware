@@ -161,7 +161,7 @@ void Reread::tick(std::uint32_t now, bool cc_idle, const RereadLink& link) {
         if (std::int32_t(now - deadline_) >= 0) no_answer();
         return;
     }
-    if (!cc_idle) return;
+    if (!cc_idle || link.hold) return;
     if (opts_.pace_ms && std::int32_t(now - pace_until_) < 0) return;   // the survey leaves a gap between two messages
     build(link);
 }

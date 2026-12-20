@@ -2414,7 +2414,8 @@ pd::RereadLink reread_link() {
     return {.contract = sink().status().state == pd::SinkState::Ready,
             .pdos = std::uint8_t(g_st.engine.caps.valid ? g_st.engine.caps.num_pdos : 0),
             .rev = std::uint8_t(g_st.engine.caps.valid ? g_st.engine.caps.spec_rev : 0),
-            .svids = std::span<const std::uint16_t>(g_st.engine.vdm.svids.data(), g_st.engine.vdm.num_svids)};
+            .svids = std::span<const std::uint16_t>(g_st.engine.vdm.svids.data(), g_st.engine.vdm.num_svids),
+            .hold = sink().xiaomi_chain_active(systick::millis())};   // a message of ours in the source's re-announce slot draws its Hard Reset
 }
 
 void reread_housekeeping(std::uint32_t now) {

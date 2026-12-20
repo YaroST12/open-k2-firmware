@@ -2098,6 +2098,44 @@ void check_back_to_boot(const AttachState& boot) {
     CHECK_EQ(usb_has("[REREAD] attach released"), true);
 }
 
+// Scan START on the Anker A120M (hardware 2026-12-20, 5 of 6 Medium STARTs): the source lists 0x2717 and runs the chain, then
+// re-announces its list ~205 ms after the last exchange. The re-read's Get_Source_Cap_Extended / Discover Identity sent in that
+// slot drew the source's Hard Reset 26 ms later; PD Spec was fine because it waits out Env::settle_busy (the chain). The re-read
+// now waits for the chain too (RereadLink::hold), so the re-announce meets a silent K2 that only answers it.
+void test_reread_waits_out_the_xiaomi_chain_before_its_first_message() {
+    reread_attach_to_ready();                                  // Ready; the re-read is in its 1 s settle
+    unsigned id = 0;
+    auto vdm_from_source = [&](std::uint32_t h, std::vector<std::uint32_t> more) {
+        std::vector<std::uint32_t> d{h};
+        d.insert(d.end(), more.begin(), more.end());
+        push_frame(0xE0, std::uint16_t(0x0F | 0x100 | (2u << 6) | ((id++ & 7u) << 9) | (unsigned(d.size()) << 12)), d);
+    };
+    auto run = [&](unsigned ms) { for (unsigned i = 0; i < ms / 5; i++) { g_ms += 5; fusb302::poll(); fusb302::service(); } };
+    run(100);
+    vdm_from_source(0xFF00A042u, {0x27170000u});               // Discover SVIDs ACK: SVID 0x2717 listed
+    run(500);
+    vdm_from_source(0x27170201u, {});                          // the chain's step 1 (id 0 here is a fresh message)
+    unsigned first_ext_at = 0, chain_last_at = 0, request_at = 0;
+    const std::uint32_t t0 = g_ms;
+    bool sent_while_held = false;
+    for (unsigned i = 0; i < 600; i++) {                       // 3 s in 5 ms steps
+        g_txfifo.clear();
+        if (i == 40) push_frame(0xE0, std::uint16_t(0x1001 | (2u << 6) | ((id++ & 7u) << 9)), {0x0801912Cu});   // the re-announce, ~200 ms on
+        g_ms += 5; fusb302::poll(); fusb302::service();
+        const bool chain = fusb302::xiaomi_chain_active();
+        if (g_txfifo.size() >= 7 && g_txfifo[0] == 0x12 && (g_txfifo[5] & 0x1F) == 2 && !request_at) request_at = g_ms - t0;   // Request
+        if (chain) chain_last_at = g_ms - t0;
+        const bool ext = g_txfifo.size() >= 7 && g_txfifo[0] == 0x12 && g_txfifo[3] == 0x13 && (g_txfifo[5] & 0x1F) == 0x11 && (g_txfifo[6] & 0xF1) == 0;   // type 17, no data objects (the id bits vary)
+        if (ext && !first_ext_at) { first_ext_at = g_ms - t0; sent_while_held = chain; }
+    }
+    CHECK_EQ(chain_last_at > 300, true);                       // the premise: the chain really held the line for a while after step 1
+    CHECK_EQ(first_ext_at > 0, true);                          // the re-read goes on once the chain is quiet
+    CHECK_EQ(sent_while_held, false);
+    CHECK_EQ(first_ext_at > chain_last_at, true);
+    CHECK_EQ(request_at > 0 && request_at < first_ext_at, true);   // the re-announce is answered with a Request, before any message of the re-read
+    end_start_test();
+}
+
 void test_reread_abort_drops_the_contract_and_rd() {
     const AttachState boot = reread_attach_to_ready();
     fusb302::reread_abort();
@@ -8388,6 +8426,7 @@ int main() {
     test_hard_reset_seen_while_waiting_for_txsent_ends_the_wait();
     test_legacy_only_is_pd_silent();
     test_reread_abort_drops_the_contract_and_rd();
+    test_reread_waits_out_the_xiaomi_chain_before_its_first_message();
     test_reread_end_drops_the_contract_and_rd_after_the_linger();
     test_survey_wire_abort_keeps_the_woken_attach();
     test_reread_abort_while_waiting_for_a_source_releases_rd();

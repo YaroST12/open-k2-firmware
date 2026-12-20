@@ -489,9 +489,37 @@ static void test_sink_cap_step_for_drp_survey() {
     CHECK_EQ(r.status().notsup_mask, kRereadSinkCap);
 }
 
+// Scan START on the Anker A120M (2026-12-20): the source re-announces its list ~205 ms after the last 0x2717 exchange and Hard
+// Resets when a message of ours is on the wire at that moment. While the driver holds the run (the Xiaomi chain is still
+// active) no message goes out, the clocks keep running, and the run goes on the tick the hold ends.
+void test_a_held_link_sends_nothing_until_the_hold_ends() {
+    Rig g; g.start(kRereadCapsExt | kRereadIdentity);
+    g.link.hold = true;
+    CHECK_EQ(g.next(600), false);
+    CHECK_EQ(g.sent.size(), 0u);
+    CHECK_EQ(int(g.r.status().state), int(RereadState::Running));
+    g.link.hold = false;
+    CHECK_EQ(g.next(), true);
+    CHECK_EQ(g.sent[0].header, 0x0091);                  // Get_Source_Cap_Extended, the first step, once the hold ends
+}
+
+void test_a_hold_does_not_stretch_the_budget_or_the_answer_wait() {
+    Rig g; g.start(kRereadCapsExt | kRereadIdentity);
+    CHECK_EQ(g.next(), true);                            // Get_Source_Cap_Extended out, the answer is awaited
+    g.link.hold = true;
+    for (unsigned t = 0; t < kRereadRespMs + 20; t += 10) g.step();   // held: the unanswered step still times out
+    CHECK_EQ(g.sent.size(), 1u);
+    CHECK_EQ(g.r.status().skipped_mask & kRereadCapsExt, int(kRereadCapsExt));
+    for (unsigned t = 0; t < kRereadTotalMs; t += 10) g.step();       // held for good: the run still ends by its budget
+    CHECK_EQ(int(g.r.status().state), int(RereadState::Done));
+    CHECK_EQ(g.sent.size(), 1u);
+}
+
 }  // namespace
 
 int main() {
+    test_a_held_link_sends_nothing_until_the_hold_ends();
+    test_a_hold_does_not_stretch_the_budget_or_the_answer_wait();
     test_lab_order_is_unchanged_and_mfr_info_comes_last();
     test_survey_order_identity_svids_modes_capsext_mfr();
     test_modes_outcome_follows_the_svid_answers();
