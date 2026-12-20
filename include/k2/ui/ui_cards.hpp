@@ -25,6 +25,8 @@ namespace k2 {
 // Host-tested text. A card is named by its user name, else "<vendor> <PDP>W N<card no>" ("Anker 100W N3": its auto name, or the
 // vendor of its VID, else "VVVV:PPPP"; "Charger N3" with neither). At most 27 characters.
 void cards_title_text(const report_card::Card &c, StrBuf<32> &out);
+// The Library's name of one list of a charger that has several (multi): a user-named card adds " N<no>" so its lists differ.
+void cards_list_title_text(const report_card::Card &c, bool multi, StrBuf<32> &out);
 // A card with a PD Spec section (report_card::hw::has_spec): the test part is there when the card holds test results (cards_has_test).
 // List row: two icons (kit::Verdict values, T then S; None = that kind never ran) and the focused row's note "Test 3/6 pass, spec 30/37".
 bool cards_has_test(const report_card::Card &c);
@@ -151,6 +153,7 @@ private:
     report_card::deep::MiSection mi_{};   // the open card's Xiaomi section (chain 0: none)
     CardNotes notes_;               // the open card's NOTES rows
     void load_cur();
+    void cur_title(StrBuf<32> &out) const;   // the open card's title as the list names it
     void share_cur();
     int n_ = 0;
     int idx_ = 0;
