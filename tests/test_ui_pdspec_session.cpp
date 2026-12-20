@@ -2046,6 +2046,104 @@ void test_each_list_of_a_start_keeps_its_own_run() {
     }
 }
 
+// The Lists page and Review's "Last result" open the run's own card, whichever entry of the charger's group it is. A START with the unlock
+// passes whose second presentation brings another list saves two runs on two cards of ONE charger (a known id, or a PID 0 one: the list
+// names it, the cable class does not); the Library used to show the group's lead alone, so the other card had no row to land on and the
+// Cards page fell back to its list. Now every list is a row. BACK returns to where the card was opened from.
+void test_lists_and_last_result_open_the_runs_card() {
+    const std::uint8_t pps = 1u << int(sc::Family::Pps);
+    const auto list_b = [] { return pd::decode_pdo((240u << 10) | 300); };   // 12 V 3 A in the 20 V slot
+    for (int pid0 = 0; pid0 < 3; pid0++) {   // a known PID; PID 0 with an XID (the id holds across lists); PID 0 alone (the list names the charger)
+        warm_fixture(); stub_cards_reset(); set_known_charger();
+        if (pid0) { g_stub.vdm.identity.pid = 0; g_stub.ext.caps_ext.xid = pid0 == 1 ? 0x5A5A5A5A : 0; }
+        {   // the charger test's card first (list A, plain cable): the START's first run is its, the second gets the card of its own list
+            const report_card::ListTag t = live_list(report_card::kClsPlain);
+            report_card::Card c;
+            c.id = live_card_identity(); c.id.list = &t; c.num_pdos = 4; c.spec_rev = 2;
+            c.group[0] = {report_card::GV::Pass, 9000, 0, 0};
+            CHECK_EQ(int(report_card::hw::put(c)), int(report_card::Err::Ok));
+        }
+        warm_fixture(); set_known_charger();
+        if (pid0) { g_stub.vdm.identity.pid = 0; g_stub.ext.caps_ext.xid = pid0 == 1 ? 0x5A5A5A5A : 0; }
+        g_now = 1000;
+        std::unique_ptr<Ui> h; Ui &ui = boot(h);
+        PdSpecSession &s = ui.pd_spec();
+        run_main(ui, 200);
+        CHECK_EQ(int(s.start_waiting(pps, g_now, sc::kOptUnlocks)), int(sc::StartResult::Ok));
+        if (s.list_held()) s.list_continue(g_now);
+        bool b_shown = false;
+        for (int i = 0; i < 60000 && (s.active() || s.unlock_pass() < 2 || s.running()); i++) {
+            run_main(ui, 5);
+            if (!b_shown && s.unlock_pass() == 1 && !s.running()) {
+                b_shown = true;
+                g_stub.caps.pdos[3] = g_stub.ra_held_caps.pdos[3] = list_b();
+                ++g_stub.caps.rx_count;
+            }
+        }
+        run_main(ui, 500);
+        CHECK_EQ(b_shown, true);
+        CHECK_EQ(s.run_rows(), 3);
+        const std::uint16_t first = s.run_card(0), second = s.run_card(1);
+        CHECK_COND(first != 0 && second != 0 && first != second);
+        std::array<std::uint16_t, report_card::kMaxCards> nn;
+        std::uint64_t multi = 0;
+        CHECK_EQ(report_card::hw::all_numbers(nn), 2u);
+        // Precondition of the bug: one charger (one lead in numbers()) with two entries. PID 0 alone is two chargers (the list names it):
+        // both are leads already and the landing worked before; it stays covered.
+        const std::size_t leads = report_card::hw::numbers(nn);
+        CHECK_EQ(leads, pid0 == 2 ? 2u : 1u);
+        CHECK_EQ(report_card::hw::numbers_with_lists(nn, multi), 2u);   // a row for each list
+        CHECK_EQ(multi, pid0 == 2 ? std::uint64_t(0) : std::uint64_t(3));
+        // Open PD Spec: after a START of several runs it lands on Lists, the last row selected.
+        ui.goto_page(uint8_t(Page::Lines), g_now);
+        ui.push_menu(Menu::PdSpec, g_now + 10);
+        run_main(ui, 200);
+        PdSpecPage &p = *ui.pd_spec_page();
+        CHECK_EQ(int(p.stage()), int(PdSpecPage::Stage::Lists));
+        const auto press = [&](Button b) { g_now += 30; ui.on_button(b, ButtonEvent::Short, g_now); run_main(ui, 120); };
+        // OK on a row before the last: that run's card on its PD SPEC section; BACK returns to Lists on the same row.
+        for (int row = 1; row >= 0; row--) {
+            const std::uint16_t want = s.run_card(row);
+            if (row == 1) press(Button::Minus);   // the last row selected -> row 1
+            while (p.list_selected() > row) press(Button::Minus);
+            if (s.run_row(row).flags & PdSpecSession::kRowSame) continue;
+            press(Button::Ok);
+            CHECK_EQ(int(ui.menu()), int(Menu::Cards));
+            CardsPage *cp = ui.cards_page();
+            CHECK_EQ(cp != nullptr, true);
+            if (cp) {
+                CHECK_EQ(int(cp->mode()), int(CardsPage::Mode::Spec));
+                CHECK_EQ(int(cp->card_no()), int(want));
+            }
+            press(Button::Back);
+            CHECK_EQ(int(ui.menu()), int(Menu::PdSpec));
+            CHECK_EQ(int(p.stage()), int(PdSpecPage::Stage::Lists));
+            CHECK_EQ(p.list_selected(), row);
+        }
+        press(Button::Back);   // BACK closes the result: Review
+        CHECK_EQ(int(p.stage()), int(PdSpecPage::Stage::Review));
+        std::uint16_t last = 0;
+        CHECK_EQ(report_card::hw::last_spec(last), true);
+        CHECK_EQ(p.has_last(), true);
+        press(Button::Plus);
+        press(Button::Plus);
+        CHECK_EQ(p.last_focused(), true);
+        press(Button::Ok);
+        CHECK_EQ(int(ui.menu()), int(Menu::Cards));
+        CardsPage *cp = ui.cards_page();
+        if (cp) {
+            CHECK_EQ(int(cp->mode()), int(CardsPage::Mode::Spec));
+            CHECK_EQ(int(cp->card_no()), int(last));
+        }
+        press(Button::Back);
+        CHECK_EQ(int(ui.menu()), int(Menu::PdSpec));
+        CHECK_EQ(int(p.stage()), int(PdSpecPage::Stage::Review));
+        CHECK_EQ(p.last_focused(), true);
+        while (ui.menu_depth() > 0) ui.pop_menu(g_now += 50);
+    }
+    stub_cards_reset();
+}
+
 // The sink's vendor chain re-announces the list when it ends: the START window stays open while it runs (no Request goes out), and the
 // run starts once the chain is over and the list has been quiet.
 void test_settle_waits_for_the_vendor_chain() {
@@ -2071,6 +2169,7 @@ int main() {
     test_start_reads_the_vid_first();
     test_another_list_joins_the_charger_tests_card();
     test_each_list_of_a_start_keeps_its_own_run();
+    test_lists_and_last_result_open_the_runs_card();
     test_warm_start_real_rd_off_gap();
     test_warm_start_asks_the_cable_gated_list();
     test_warm_start_gap_fallback_hard_reset();

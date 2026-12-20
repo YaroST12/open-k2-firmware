@@ -53,6 +53,30 @@ std::size_t Store::numbers(std::span<std::uint16_t> out) const {
     return n;
 }
 
+std::size_t Store::numbers_with_lists(std::span<std::uint16_t> out, std::uint64_t* multi) const {
+    ensure();
+    static_assert(kMaxCards <= 64, "one bit per row");
+    const Order o = order();
+    std::size_t n = 0;
+    if (multi) *multi = 0;
+    for (unsigned i = 0; i < o.n && n < out.size(); ++i) {
+        const Ent& lead = idx_[o.at[i]];
+        const std::size_t first = n;
+        out[n++] = lead.card_no;
+        if (lead.sid != 0) {
+            for (unsigned k = 0; k < n_ && n < out.size(); ++k) {
+                if (k == o.at[i] || idx_[k].sid != lead.sid) continue;
+                std::size_t j = n++;   // newest first behind the lead
+                for (; j > first + 1 && idx_[by_no(out[j - 1])].stamp < idx_[k].stamp; --j) out[j] = out[j - 1];
+                out[j] = idx_[k].card_no;
+            }
+        }
+        if (multi && n - first > 1)
+            for (std::size_t r = first; r < n; ++r) *multi |= std::uint64_t(1) << r;
+    }
+    return n;
+}
+
 bool Store::find(std::uint32_t fp, Card& c) const {
     ensure();
     const int i = by_fp(fp);

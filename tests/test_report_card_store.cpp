@@ -1760,6 +1760,27 @@ static void test_own_list_runs_keep_their_own_cards() {
     }
 }
 
+// The Library's rows: each charger's lead, then its other lists newest first, chargers in numbers() order; multi marks the multi-list rows.
+static void test_numbers_with_lists_rows() {
+    Vol v; Store& s = *v.s;
+    const auto a = lt(65), b = lt(45), c3 = lt(30), d = lt(20);
+    rc::Card ca = tcard(7, a, 0x100), cb = tcard(7, b, 0x200), cc = tcard(7, c3, 0x300), cx = tcard(9, d, 0x400), cy = card(0x500);
+    CHECK_EQ(int(s.put(ca)), 0); CHECK_EQ(int(s.put(cb)), 0); CHECK_EQ(int(s.put(cx)), 0); CHECK_EQ(int(s.put(cc)), 0); CHECK_EQ(int(s.put(cy)), 0);
+    std::array<std::uint16_t, rc::kMaxCards> rows;
+    std::uint64_t multi = 7;
+    const std::size_t n = s.numbers_with_lists(rows, &multi);
+    CHECK_EQ(n, 5u); CHECK_EQ(n, s.count());                       // every entry is a row
+    std::vector<std::uint16_t> got(rows.begin(), rows.begin() + n);
+    const auto leads = nums(s);
+    CHECK_EQ(leads.size(), 3u);
+    CHECK_EQ(got[0], 5);                                            // the card with no id: the newest group
+    CHECK_EQ(got[1], 1); CHECK_EQ(got[2], 4); CHECK_EQ(got[3], 2);  // charger 7: its lead (65 W), then the other lists newest first
+    CHECK_EQ(got[4], 3);                                            // charger 9
+    CHECK_EQ(multi, std::uint64_t(0x0E));                           // rows 1..3 are the three-list charger's
+    CHECK_EQ(s.numbers_with_lists(std::span<std::uint16_t>(rows).first(2), nullptr), 2u);   // a short buffer stops mid-group, no overrun
+    CHECK_EQ(s.numbers_with_lists(rows, nullptr), 5u);              // multi is optional
+}
+
 static void test_lists_of_one_charger_are_one_card() {
     Vol v; Store& s = *v.s;
     const auto a = lt(65), b = lt(45), c3 = lt(30);
@@ -3060,6 +3081,7 @@ int main() {
     test_spec_section_makes_a_card();
     test_spec_section_joins_the_alternate_fp();
     test_own_list_runs_keep_their_own_cards();
+    test_numbers_with_lists_rows();
     test_one_card_per_charger_by_either_fp();
     test_spec_section_refuses_damage();
     test_spec_section_capped();

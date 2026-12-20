@@ -120,6 +120,10 @@ std::size_t numbers(std::span<std::uint16_t> out) {
     K2_CARD_LEASE(K2_P("card.numbers"), 0);
     return g_store.numbers(out);
 }
+std::size_t numbers_with_lists(std::span<std::uint16_t> out, std::uint64_t& multi) {
+    K2_CARD_LEASE(K2_P("card.lists"), 0);
+    return g_store.numbers_with_lists(out, &multi);
+}
 std::size_t all_numbers(std::span<std::uint16_t> out) {
     K2_CARD_LEASE(K2_P("card.all"), 0);
     return g_store.all_numbers(out);

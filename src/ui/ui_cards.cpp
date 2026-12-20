@@ -704,7 +704,7 @@ std::string_view cards_unit_label(const rc::Card &c, const CardNotes &notes, int
 // ---- page ---------------------------------------------------------------------------------------
 
 void CardsPage::refresh() {
-    n_ = int(rc::hw::numbers(nums_));
+    n_ = int(rc::hw::numbers_with_lists(nums_, multi_));   // every list of a charger is a row: a saved run's card is always there
     if (idx_ >= n_) idx_ = n_ > 0 ? n_ - 1 : 0;
     drop_caches();
 }
@@ -1096,7 +1096,7 @@ void CardsPage::row_visit(void *self, std::uint16_t no, const rc::Card *card, st
     CardsPage &p = *static_cast<CardsPage *>(self);
     int i = 0;
     while (i < p.n_ && p.nums_[i] != no) ++i;
-    if (i == p.n_) return;   // another list of a shown charger: not a row
+    if (i == p.n_) return;   // not in the list (the card database changed since refresh())
     std::uint8_t *r = p.row_rec(i);
     if (card) {
         if (r[2] & kRowCard) return;   // a stale copy after the first: get() reads the first one too

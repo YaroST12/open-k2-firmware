@@ -109,6 +109,9 @@ public:
     std::size_t count() const;
     // Every entry, newest first: the groups' other lists too (the shell, the card export).
     std::size_t all_numbers(std::span<std::uint16_t> out) const;
+    // The Library's rows: numbers() order, each charger's lead followed by its other lists (newest first), so every entry has a row.
+    // multi (kMaxCards bits, may be null): bit i set when row i belongs to a charger of several lists.
+    std::size_t numbers_with_lists(std::span<std::uint16_t> out, std::uint64_t* multi = nullptr) const;
     // The list sidecar of entry `card_no`: false for a card without one.
     bool list_of(std::uint16_t card_no, std::uint32_t& sid, ListTag& t) const;
     // The entries of the group of `card_no` (itself included), newest first; 1 for a card without a sid.

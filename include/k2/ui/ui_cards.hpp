@@ -120,6 +120,7 @@ public:
     Mode mode() const { return mode_; }
     int count() const { return n_; }
     int row() const { return row_; }   // focused unit of the open card: PD fixed, ranges, the legacy groups, the notes
+    std::uint16_t card_no() const { return n_ > 0 ? nums_[idx_] : std::uint16_t(0); }   // the card the list cursor / the open page is on
 
 private:
     void refresh();                 // re-reads the store
@@ -142,8 +143,10 @@ private:
     void clear_body();
     static void row_fn(void *self, int index, bool focused, kit::RowSpec &out);   // the kit RowList: one saved charger
 
-    // The list holds only the card numbers (newest first); a card is read from the store when it is drawn.
+    // The list holds only the card numbers (a charger's lead, then its other lists; chargers newest first); a card is read from the store
+    // when it is drawn. multi_: bit i = row i is one of several lists of a charger.
     std::array<std::uint16_t, report_card::kMaxCards> nums_{};
+    std::uint64_t multi_ = 0;
     report_card::Card cur_{};       // the card at idx_ (see load_cur); in List mode also a list row's read (cur_no_ tracks it)
     report_card::deep::MiSection mi_{};   // the open card's Xiaomi section (chain 0: none)
     CardNotes notes_;               // the open card's NOTES rows
