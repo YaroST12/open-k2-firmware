@@ -51,9 +51,10 @@ static void make_inline(Ui &ui, uint32_t t) {
 }
 
 static const ConnectionPage &cp(const Ui &ui) { return ui.connection_page(); }
-// The Overview section i's top (0..3: Charger, Cable, Sink, contract; 4: the end of the last), as last painted.
+// The Overview section i's top (0..2: Charger, Cable, Sink; 3: the list's end; 4: the pinned contract box's top), as last painted.
 static int sec_y(int i) { return cp(*g_ui).section_y(i); }
 static int sec_rows_end(int i) { return sec_y(i + 1) - kit::kSecGapH; }
+static constexpr int kPinHead = 2 + 0;   // the contract box: its heading starts under the outline and the pad
 
 // CC levels the ADC averages: both lines at Rp = a receptacle charger straight on the top plug, one = a cable
 // in between, none = nothing.
@@ -4335,7 +4336,8 @@ static void test_tools_ring_position_and_triggers() {
 // One Overview slice's ink: the LAST pill (kStale fill) in the chip row, the amber and green chips, and the hero's full ink.
 struct SliceInk { int last, amber, green, hero; };
 static SliceInk slice_ink(int slice) {
-    const int sy = sec_y(slice), se = sec_rows_end(slice), x0 = kOppRailThickness, x1 = x0 + 208, hy = sy + kit::kSecHeadH;
+    // slice 3 is the pinned contract box: its heading and row sit under the outline and the pad
+    const int sy = slice == 3 ? sec_y(4) + 2 : sec_y(slice), se = slice == 3 ? sec_y(4) + kit::pinned_h(1) - 2 : sec_rows_end(slice), x0 = kOppRailThickness, x1 = x0 + 208, hy = sy + kit::kSecHeadH;
     // chips sit in the heading; "hero" = the rows' live ink (unit colours and kInk: a stale section is grey)
     return {count_px(sy, hy, x0, x1, kStale), count_px(sy, se, x0, x1, kCaution) + count_px(sy, se, x0, x1, kCautionT),
             count_px(sy, hy, x0, x1, kOkT),
@@ -5545,7 +5547,8 @@ static void test_overview_stack_pins_live_row_and_repaints_now_alone() {
     CHECK_EQ(lives, 1);                      // 20V 1.35A kept in view
     CHECK(live_row >= 0 && live_row < rows - 1);
     CHECK(stack_row_ink(0, rows - 1) > 0);   // "+N more"
-    CHECK(kFooterY - sec_y(4) < kit::kSecRowH);   // the sections fill the screen
+    CHECK_EQ(sec_y(4) + kit::pinned_h(1), int(kFooterY));   // the contract box ends at the panel's bottom
+    CHECK(sec_y(4) - sec_y(3) < kit::kSecRowH);              // the list fills the screen above it
     // a new reading: the contract section alone
     g_stub.pm.vbus_mv = 20040; g_stub.pm.current_ma = 1500; g_stub.pm.power_mw = 30060;
     for (int i = 0; i < 4; i++) ui.tick(t += 100);
@@ -5590,7 +5593,7 @@ static void test_contract_row_worst_case_fits() {
     ui.open_place(bench::Place::Charger, t += 100);
     settle(ui, t);
     CHECK_EQ(cp(ui).overview_mode(), true);
-    const int cr = sec_y(3) + kit::kSecHeadH, x0 = kOppRailThickness;
+    const int cr = sec_y(4) + kPinHead + kit::kSecHeadH, x0 = kOppRailThickness;
     CHECK(count_px(cr, cr + kit::kSecRowH, x0 + 150, x0 + 208, kAmp) > 0);   // the reading's amps at the row's end
     for (int r = 0; r < 4; r++) {
         ui.set_rotation(r, t += 100);
@@ -5642,7 +5645,7 @@ static void test_contract_section_k2_sink_and_inline() {
         ui.open_place(bench::Place::Charger, t += 100);
         settle(ui, t);
         CHECK_EQ(cp(ui).overview_mode(), true);
-        const int y = sec_y(3), x0 = kOppRailThickness;
+        const int y = sec_y(4) + 2, x0 = kOppRailThickness;   // the contract box's heading, under its outline and pad
         const int badge = count_px(y + kit::kSecHeadH, y + kit::kSecHeadH + kit::kSecRowH, x0 + 8, x0 + 8 + kit::kBadgeW,
                                    kit::kKindFill[1]);
         int head = 0;   // ink in the heading's chip lane: the Neg and Act chips
@@ -5702,7 +5705,125 @@ static void test_pd_verdict_counts_the_k2s_own_sink() {
     }
 }
 
+// The contract is a pinned info box at the bottom of the Overview (kit::Section::pin): never in the list above, never focused, the
+// list scrolls in the height that is left. K2_DUMP writes the renders (runs/link-contract-pin).
+static void pin_scene(Ui &ui, int scene, uint32_t &t) {
+    // 0: nothing on the port, 1: a charger and a reading, no contract ("no PD"), 2: the worst-case PPS contract, 3: 2, then unplugged (LAST)
+    if (scene == 0) {
+        for (int i = 0; i < 12; i++) ui.tick(t += 100);
+        return;
+    }
+    make_inline(ui, t);
+    g_stub.pm_online = true;
+    g_stub.pd_seen_attach = true;
+    g_stub.caps = {};
+    g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.num_pdos = 11;
+    const uint16_t fx[5][2] = {{5000, 3000}, {9000, 3000}, {12000, 2250}, {15000, 1800}, {20000, 1350}};
+    for (int i = 0; i < 5; i++)
+        g_stub.caps.pdos[i] = {pd::PdoType::Fixed, 0, fx[i][0], fx[i][0], fx[i][1], uint32_t(fx[i][0]) * fx[i][1] / 1000u};
+    const uint16_t pp[6][2] = {{5900, 3000}, {11000, 6100}, {16000, 4100}, {21000, 3250}, {6000, 2000}, {9000, 1500}};
+    for (int i = 0; i < 6; i++)
+        g_stub.caps.pdos[5 + i] = {pd::PdoType::Pps, 0, 3300, pp[i][0], pp[i][1], uint32_t(pp[i][0]) * pp[i][1] / 1000u};
+    g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+    g_stub.contract = {};
+    if (scene == 1) {
+        g_stub.pm.vbus_mv = 5020; g_stub.pm.current_ma = 1200; g_stub.pm.power_mw = 6024;
+    } else {
+        g_stub.contract.valid = true; g_stub.contract.ready = true; g_stub.contract.pos = 9;   // PPS 3.3-21V 3.25A
+        g_stub.contract.mv = 20040; g_stub.contract.op_ma = g_stub.contract.max_ma = 3250;
+        g_stub.pm.vbus_mv = 20043; g_stub.pm.current_ma = 1834; g_stub.pm.power_mw = 36759;
+    }
+    for (int i = 0; i < 12; i++) ui.tick(t += 100);
+}
+
+static void pin_detach(Ui &ui, uint32_t &t) {   // the page is open: the held contract goes grey with a LAST pill
+    g_stub.cc = 0; g_stub.pm.vbus_mv = 0; g_stub.pm.current_ma = 0; g_stub.pm.power_mw = 0;
+    for (int i = 0; i < 80; i++) ui.tick(t += 100);
+    settle(ui, t);
+}
+
+static void pin_view(Ui &ui, int view, uint32_t &t) {   // 0: the ring (no focus), 1: Charger, 2: Cable, 3: Sink focused
+    if (view == 0) {
+        ui.open_place(bench::Place::Meter, t += 100);
+        ui.on_button(Button::Back, ButtonEvent::Short, t += 20);
+        for (int i = 0; i < int(ring::Pos::Link); i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 20);
+        CHECK_EQ(ui.ring_view(), true);
+    } else {
+        ui.open_place(view == 1 ? bench::Place::Charger : view == 2 ? bench::Place::Cable : bench::Place::Device, t += 100);
+    }
+    settle(ui, t);
+    CHECK_EQ(cp(ui).overview_mode(), true);
+}
+
+static void test_link_contract_is_pinned_to_the_bottom() {
+    for (int scene = 0; scene < 4; scene++)
+        for (int view = 0; view < 4; view++)
+            for (int rot = 0; rot < 4; rot++) {
+                Ui &ui = fresh_ui();
+                uint32_t t = 50000;
+                pin_scene(ui, scene, t);
+                ui.set_rotation(uint8_t(rot), t += 100);
+                pin_view(ui, view, t);
+                if (scene == 3) pin_detach(ui, t);
+                const int bottom = (rot == 0 ? kFooterY - 1 : 0) * LCD_WIDTH + kOppRailThickness + 40;
+                CHECK_EQ(sec_y(4) + kit::pinned_h(1), int(kFooterY));   // the box ends at the panel's bottom in every scene and view
+                CHECK_EQ(sec_y(4), int(kFooterY - 34));
+                if (rot == 0) CHECK_EQ(int(g_panel[bottom]), int(kInk3));   // its bottom outline is on the last pixel row
+                if (rot == 0) CHECK_EQ(int(g_panel[sec_y(4) * LCD_WIDTH + kOppRailThickness + 40]), int(kInk3));   // and its top outline
+                if (rot == 0) CHECK_EQ(int(g_panel[(sec_y(4) + 10) * LCD_WIDTH + kOppRailThickness + 2]), int(kInk3));   // and its left side
+                if (rot == 0) {   // the contract is read from the box: the icon, then the row's text
+                    const int y = sec_y(4) + 2, x0 = kOppRailThickness;
+                    CHECK(count_px(y, y + kit::kSecHeadH, x0 + kit::kSecBadgeX, x0 + kit::kSecBadgeX + kIconSize, kInk2) +
+                          count_px(y, y + kit::kSecHeadH, x0 + kit::kSecBadgeX, x0 + kit::kSecBadgeX + kIconSize, kInk3) > 8);
+                    CHECK(count_px(y + kit::kSecHeadH, y + kit::kSecHeadH + kit::kSecRowH, x0 + kit::kSecBadgeX, x0 + 202, kBg) !=
+                          kit::kSecRowH * (202 - kit::kSecBadgeX));   // the row has text ("none" at least)
+                }
+                if (scene == 3) CHECK(slice_ink(3).last > 0);
+                char nm[64];
+                std::snprintf(nm, sizeof nm, "k2_link_pin_s%d_v%d_rot%d", scene, view, rot);
+                dump_panel(nm);
+#ifdef K2_TRUNC_LOG
+                CHECK_EQ(k2::trunc::failures(), 0);
+#endif
+            }
+    g_stub.caps = {}; g_stub.contract = {};
+}
+
+// +/- walk Charger, Cable, Sink and stop there: the contract box is no stop, and a focus move writes no pixel inside it. A reading
+// tick repaints the box.
+static void test_link_pinned_contract_is_never_focused() {
+    Ui &ui = fresh_ui();
+    uint32_t t = 50000;
+    pin_scene(ui, 2, t);
+    ui.open_place(bench::Place::Charger, t += 100);
+    settle(ui, t);
+    const int y0 = sec_y(4), y1 = y0 + kit::pinned_h(1);
+    auto box = [&] {   // the content columns only: the rails change with every move
+        std::vector<uint16_t> v;
+        for (int y = y0; y < y1; y++)
+            v.insert(v.end(), g_panel + y * LCD_WIDTH + kOppRailThickness, g_panel + y * LCD_WIDTH + kOppRailThickness + 208);
+        return v;
+    };
+    const std::vector<uint16_t> base = box();
+    static constexpr Button kWalk[] = {Button::Plus, Button::Plus, Button::Plus, Button::Plus, Button::Minus, Button::Minus,
+                                       Button::Minus, Button::Minus};
+    for (Button b : kWalk) {
+        ui.on_button(b, ButtonEvent::Short, t += 100);
+        settle(ui, t);
+        CHECK(int(cp(ui).tab()) >= int(conn::Tab::Source) && int(cp(ui).tab()) <= int(conn::Tab::Sink));
+        CHECK(box() == base);                          // the focus moved above; the box wrote nothing
+        CHECK_EQ(sec_y(4) + kit::pinned_h(1), int(kFooterY));
+    }
+    g_stub.pm.current_ma = 2500; g_stub.pm.power_mw = 50100;   // a new reading changes the box and only the box
+    for (int i = 0; i < 4; i++) ui.tick(t += 100);
+    settle(ui, t);
+    CHECK(box() != base);
+    g_stub.caps = {}; g_stub.contract = {};
+}
+
 int main() {
+    test_link_contract_is_pinned_to_the_bottom();
+    test_link_pinned_contract_is_never_focused();
     test_auto_wake_waits_for_the_drivers_reread();
     test_pd_verdict_counts_the_k2s_own_sink();
     test_contract_section_k2_sink_and_inline();
@@ -6226,7 +6347,7 @@ int main() {
         settle(ui, t);
         CHECK_EQ(cp(ui).overview_mode(), true);
         const int x0 = kOppRailThickness;
-        const int cy = sec_y(3), cr = cy + kit::kSecHeadH;   // the contract section: its heading, its row
+        const int cy = sec_y(4) + 2, cr = cy + kit::kSecHeadH;   // the contract box: its heading, its row
         // The contract heading reads Neg and Act (dim text); the Sink heading has no "Requested" chip.
         CHECK(count_px(cy, cr, x0 + 70, x0 + 208, kDim) > 0);
         CHECK_EQ(count_px(sec_y(2), sec_y(2) + kit::kSecHeadH, x0 + 40, x0 + kit::kSecChipEnd, kInk2), 0);

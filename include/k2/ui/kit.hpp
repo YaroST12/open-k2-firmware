@@ -476,6 +476,10 @@ constexpr int16_t section_h(int rows) { return static_cast<int16_t>(kSecHeadH + 
 static_assert(kSecValX + 28 * 6 <= kSecRight, "a 28-cell contract row fits (3.3-21V 3.25A -> 20.98V 4.95A)");
 static_assert(kSecValX + 13 * 6 + 6 + 4 * 6 <= kSecRight, "a 13-cell offer and its 4-cell watts share a row, 6 px apart");
 static_assert(kSecHeadH >= kChipH && kSecRowH >= kBadgeH + 2, "a chip fits the heading, a badge a row");
+// A pinned section (Section::pin) is an info box: a 1 px kRule outline at x2..w-3, 1 px of ground inside it, the heading (an
+// optional icon first), the rows; it takes no focus and carries no drill. 4 px taller than its text: frame + pad on each side.
+constexpr int16_t kPinInset = 3;   // the heading and rows start at x3 and end at w-3, inside the outline
+constexpr int16_t pinned_h(int rows) { return static_cast<int16_t>(kSecHeadH + rows * kSecRowH + 4); }
 
 struct SecRow {
     // the badge fill: the offer kinds, then the cable's (amber 5 A, grey 3 A / USB / PAS, violet active); None = no badge
@@ -493,6 +497,8 @@ struct Section {
     Ident::Chip chip[kSecChips];
     int n = 0;
     bool dim = false, focused = false, warn = false;
+    bool pin = false;     // painted as the outlined info box (above), never focused; the caller places it at a fixed y
+    int8_t icon = -1;     // an Icon before the name (-1 = none)
     void add(std::string_view t, Ident::Kind k) {
         if (n >= kSecChips || t.empty()) return;
         chip[n].t.clear();
@@ -520,7 +526,7 @@ private:
     bool dim_ = false;             // the section's grey (stale) rows
     uint32_t h_ = 0;
     int n_ = 0;
-    int16_t y_ = 0, gx_ = 0;
+    int16_t y_ = 0, gx_ = 0, rin_ = 0;   // rin_: the right inset of a pinned box's rows
     uint16_t ground_ = 0;
 };
 using SecBuild = void (*)(Section &s, SecOut &o, const void *ctx);

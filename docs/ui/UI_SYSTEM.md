@@ -63,11 +63,11 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
 - Home entered keeps Home 2c: PLUS / MINUS move the hero, OK cycles the span, long OK resets the energy, Back exits to the ring.
   Graph entered: OK = Zoom, PLUS = Ripple view.
 - `6 LINK` is `ConnectionPage` in 3-slice Overview mode (`View::Overview`): full-height `208 x 238`, no permanent bottom footer.
-  - Four sections of text rows (5.17): `CHARGER`, `CABLE`, `SINK` and the contract. The focused one expands; the contract always shows the PDO in use and the live V A, Neg and Act watts in its heading.
+  - Three sections of text rows (5.17): `CHARGER`, `CABLE` and `SINK`; the focused one expands. The contract is an outlined info box pinned to the bottom of the screen (user 2026-12-20): a document icon, `CONTRACT`, the PDO in use and the live V A, with Neg and Act watts in its heading. It takes no focus and scrolls with nothing.
   - The cable's power `LIMIT` is judged in the kind of the live contract: the best fixed offer for a fixed or no contract, the PPS / AVS APDOs for a PPS / AVS one. A cable that carries that offer by current and voltage never limits, and a 20V cable carries SPR's PPS 21V.
   - A section with data (the charger's offers, a read or plain cable or a direct plug, a request or an Identify read) lists one badge row per offer sorted by watts, the active mode kept in view. A state section (`No charger`, `Not read`, `PD missed`, `Type-C` ...) shows its word and up to two dim lines.
   - Chips mark exceptions (`PEAK`, `3A?`, `LIMIT`, `LIM`, `CHIP`, `WARN`, `NO PD`) next to the plain facts (`PDx.y`, `Dual-role`, `SELF`). There is no provenance letter and no `LIVE` / `INLINE` chip, because an inline link is a normal state. The offer and e-marker source (sniffed or probed) stays in the data, the remote and the journal.
-  - Entering (`OK`) enables Direct Slice Focus: `-/+` steps across Charger, Cable and Sink (the contract is not focusable), `OK` opens that section's `View::Actions` page.
+  - Entering (`OK`) enables Direct Slice Focus: `-/+` steps across Charger, Cable and Sink (the contract box is not a stop), `OK` opens that section's `View::Actions` page.
 - A detach ends the session. The held Charger and Cable slices stay readable but stale (grey hero, a `LAST` pill
   replacing the chips, no amber or green) until the next attach, which drops the old offers, e-marker and Request at once. A
   sink that leaves while the charger stays shows its Sink slice stale the same way. `PEAK`-style peak latches live within a session only.
@@ -778,15 +778,16 @@ Text rows under a heading (user 2026-12-15: layout B, focus-expand; replaces the
 | Heading | 15 px: the name font 12 `kDim` at x8; chips (`Ident::Chip` kinds; `Plain` reads as dim text) right-aligned to x202, to `kSecChipEnd` when focused (the drill chevron at x202), in the order added; a chip that does not fit is left out whole with the ones after it. Charger: `LIM`, `CABLE 3A`, `PEAK`, `3A?`, `N offers`, the revision; Cable: `LIMIT`, the maker (`fit_data`, 12 cells) or `no e-mark`; Sink: the request state when rejected, `Dual-role`, the Identify revision, the device's name; contract: `Neg 28W`, `Act 25W` |
 | Rows | 15 px, font 12: badge 22 x 12 at x8, value at x34 in unit colours (`draw_units_text`), watts dim right-aligned at x202; the live row a 2 px `kInk` bar at x4 (`kInk2` stale). A 28-cell row fits (`static_assert`) |
 | Gap | 3 px: ground, a `kRule` hairline, ground |
+| Pinned box (`Section::pin`) | an info box, never focused: a 1 px `kInk3` outline at x2..w-3 with 1 px of ground inside it, the heading and rows at x3..w-3, no gap rule; `pinned_h(n)` = 19 + 15 n px (34 for one row). `Section::icon` puts a 12 px icon at x8 before the name (name at x24); the caller places the box at a fixed y. The outline is the only cue that it is not a row, so no pill or focus colour is used on it |
 | Focus / warn | focused: `kFocusFill` ground, the 3 px `kFocusBar`, the drill; warn (a limiting cable): `kCautionT` ground and a 3 px `kCaution` bar |
 | Stale | grey text and badges, the chips replaced by the `LAST` pill |
 | Repaint | one signature per section (content, y, row count, focus); a builder streams its rows twice (hash, then paint), so no row array sits on the stack |
 
-Link Overview: Charger, Cable, Sink, then the contract, from y2. Unfocused (and in the ring view) a section shows one row: the
+Link Overview: Charger, Cable, Sink from y2, the contract box pinned at `kPinY` = 206 (its outline ends on the last pixel row). Unfocused (and in the ring view) a section shows one row: the
 Charger its top offer, the Cable its rating, the Sink its live row, a state section its word (or its caution reason, the
 replug hint). The focused section takes the rows the others leave (8 in portrait and landscape), `+N more` only when its rows
-still overflow, the live row kept in view. The contract is never focused and always shows its row: the PDO in use (a range and
-its current, a fixed level) `→` the reading (`PPS 5-11V 5A → 9.02V 2.65A`); no contract: `no PD → 5.02V 1.20A` or `none`.
+still overflow, the live row kept in view. The contract box is never focused and always shows (the layout does not depend on the data): the `Report` icon, `CONTRACT`,
+the PDO in use (a range and its current, a fixed level) `→` the reading (`PPS 5-11V 5A → 9.02V 2.65A`); no contract: `no PD → 5.02V 1.20A` or a dim `none`; after a detach it goes grey with the `LAST` pill. A reading tick repaints the box alone.
 
 Rows: Charger = its offers (watts first, equal watts the higher volts first, `offers::build_stack`; fixed PDOs of one kind and
 current share a row, `5/9/12/15V 3A`; a throttled charger's last row `Now offering 60W` in caution ink); Cable = the rating

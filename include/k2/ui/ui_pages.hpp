@@ -1106,7 +1106,7 @@ private:
     uint32_t id_sig_ = 0;                  // identity block's hash (0 = repaint)
     uint32_t thumb_sig_ = 0;               // scroll thumb's (first, total) as painted
     std::array<uint32_t, 5> slice_sig_{};  // Overview section hashes (Charger / Cable / Sink / contract), then the ground's end + 1
-    std::array<int16_t, 5> sec_y_{};       // each section's top as last laid out, then the end of the last
+    std::array<int16_t, 5> sec_y_{};       // Charger / Cable / Sink tops as last laid out, the list's end, the contract box's top (fixed)
     uint32_t reset_armed_until_ = 0;       // 2-press confirm window for inline Reset & re-read
     bool actions_gap_cleared_ = false;     // gap below RowList at kPlaceListY cleared once per Actions entry
     conn::DebouncedSense port_sense_;      // 600 ms debounced idle port-sense classifier
