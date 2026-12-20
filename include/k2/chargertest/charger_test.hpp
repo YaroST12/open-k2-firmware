@@ -361,6 +361,12 @@ inline constexpr uint32_t kDipTailMs = 1000;
 // ends the wait either way (below the Releasing timeout, 8 s). An Anker A120M went dark (2026-12-20) when the Rd-off came 1.4-1.6 s
 // after its restart's last dip, 2.6 s after the release.
 inline constexpr uint32_t kFcExitSeeMs = 2000, kFcExitQuietMs = 3000, kFcExitMaxMs = 6000;
+// pattern legacy-exit-pd-contract: a PD-silent (Legacy) attach on a source that listed PD ends with the sink PD-active again on the SAME
+// Rd (hold(Pd): Soft_Reset, caps, the 5 V request) and the unit's Rd-off follows only once the 5 V contract stands, at most
+// kLegacyExitMs (a settled source answers the Soft_Reset and the Request well inside one second; the Soft_Reset's own silent-source
+// fallback, Get_Source_Cap, comes at 400 ms). Detaches from a PD Ready contract never latched an Anker A120M (hundreds in soaks);
+// about 1 in 15-20 Rd-offs that ended a PD-silent session did (2026-12-20/21).
+inline constexpr uint32_t kLegacyExitMs = 3000;
 constexpr bool dip_reading(int mv) { return mv >= kDipMinMv && mv < pd::kVSafe5MinMv; }
 // What the first Legacy attach of the last run did; the report card keeps it with its duration (ms from the unit's detach).
 // InContract is no longer produced (stored cards of the old flow still carry it).
@@ -1046,7 +1052,7 @@ public:
     uint8_t reattach_count() const { return reattach_; }   // how many times the run went through the planned re-attach
     [[gnu::noinline]] bool busy() const { return (state_ >= State::Baseline && state_ <= State::Releasing) || state_ == State::Unsafe || state_ == State::Detach || state_ == State::Attach || state_ == State::Ceiling; }
     // The page scans for the source's Rp while a unit attaches (the main loop's own scan is too slow for a fast announcer).
-    bool attaching() const { return state_ == State::Attach; }
+    bool attaching() const { return state_ == State::Attach && !lx_; }   // lx_: the Rd never left, nothing to scan for
     State state() const { return state_; }
     // A row is in flight: its Request has gone out (or is about to be answered) and its verdict is not recorded yet. The main
     // loop also serves the protocol engines (a QC pulse train, a UFCS Accept, a PD transition), so the page paints and journals
@@ -1183,6 +1189,10 @@ private:
     void begin_detach(const Input&);
     [[gnu::noinline]] void poll_detach(const Input&);
     [[gnu::noinline]] void poll_attach(const Input&, const pd::SourceCaps&, uint32_t gap);
+    // The legacy exit (kLegacyExitMs): lx_ = the unit's PD-silent attach is being turned PD-active before its Rd-off (State::Attach, mode_ stays Legacy).
+    bool legacy_exit_wanted(const Input&) const;
+    void begin_legacy_exit(const Input&);
+    void poll_legacy_exit(const Input&, const pd::SourceCaps&);
     void fail_unit(const Input&, const pd::SourceCaps&, Reason = Reason::NoReattach, int measured_mv = -1);
     // ^ measured_mv < 0: record the live in.vbus_mv (a genuine NoReattach keeps the reading at the fail, not a clamped 0)
     void end_legacy(bool rd_back = true);   // rd_back false: a Done / Stopped run that ends detached leaves the Rd off (its owner releases the run)
@@ -1325,6 +1335,7 @@ private:
     // attach's source did after a release: 0 not seen yet, 1 quiet (not watched again), 2 announces (every release is waited out).
     bool own_rel_ K2_BSS_INIT(false); uint8_t reann_ K2_BSS_INIT(0); uint32_t own_rel_ms_ K2_BSS_INIT(0);
     uint32_t fc_rel_ms_ K2_BSS_INIT(0);
+    bool lx_ K2_BSS_INIT(false); uint32_t lx_ms_ K2_BSS_INIT(0);   // the legacy exit and its start
     // The fc exit watch: the last reading outside vSafe5V after the output had settled (0 = none), the VBUS minimum since the release and its time, the departures.
     uint32_t fc_bad_ms_ K2_BSS_INIT(0), fc_min_ms_ K2_BSS_INIT(0); int fc_min_mv_ K2_BSS_INIT(0); uint8_t fc_dips_ K2_BSS_INIT(0); bool fc_bad_open_ K2_BSS_INIT(false), fc_settled_ K2_BSS_INIT(false);
     uint32_t oppo_dark_ms_ K2_BSS_INIT(0);   // since when this OPPO-identity attach has had Rp and no vSafe5V (0 = not now)

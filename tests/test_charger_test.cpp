@@ -505,7 +505,7 @@ struct Fake final : ct::Env {
     std::vector<uint32_t> fc_times;   // `now` of every request_fc call the guard let through
     // pattern fc-exit-port-restart-latch: VBUS readings scripted from rel_dip_base (an fc release's time) while the Rd is on: {offset, length, mV}.
     struct RelDip { uint32_t at, len; int mv; };
-    std::vector<RelDip> rel_dips; uint32_t rel_dip_base = 0; std::vector<uint32_t> detach_times;   // detach_times = `now` of every detach()
+    std::vector<RelDip> rel_dips; uint32_t rel_dip_base = 0; std::vector<uint32_t> detach_times; std::vector<bool> detach_contract;   // detach_times = `now` of every detach(); detach_contract = a 5 V PDO 1 contract stood at it
     // CJ21-style give-up: after the Legacy attach it cycles 4 s caps, ~1 s hard reset (VBUS low, ~0.8 s of quiet after
     // VBUS is back before caps resume) until it disables PD at give_up_ms after the attach.
     uint32_t give_up_ms = 0, handed_at = 0;
@@ -549,7 +549,7 @@ struct Fake final : ct::Env {
     void detach() override {
         if (!alive()) return;
         if (caps.valid) saved = caps;
-        detach_times.push_back(in.now);
+        detach_times.push_back(in.now); detach_contract.push_back(in.pd.state == pd::SinkState::Ready && in.pd.pos == 1 && in.vbus_mv >= 4750 && in.vbus_mv <= 5500);
         ++detaches; detach_vbus = in.vbus_mv; seq.push_back('D'); rd_on = false; rd_off_at = in.now; fc_at_off = fc_requests; pd_at_off = pd_requests;
         if (reannounce_ms) chatter_from = chatter_until = 0;   // a detach ends the announcement; the next attach starts its own
         handed = false; caps.valid = false; in.pd.state = pd::SinkState::Idle; in.pd.held = false; in.pd.epr_mode = false;
@@ -871,7 +871,7 @@ static void test_plan_and_run() {
     // Seven vendor units share ONE PD-silent attach (a session boundary only where the session mode changes), then the Pd unit
     // (detach, Pd attach), then the standard protocols (QC2, QC3, QC3+, UFCS) in a second PD-silent attach; the run ends detached
     // and the Rd stays off (the run is released by its owner).
-    CHECK_EQ(std::string(f.seq.begin(), f.seq.end()) == "DLDPDLD", true);
+    CHECK_EQ(std::string(f.seq.begin(), f.seq.end()) == "DLhDPDLhD", true);
     CHECK_EQ(f.in.vbus_mv, f.end_vbus());
     for (const auto& s : r.steps()) CHECK_EQ(s.verdict == ct::Verdict::Pass || s.verdict == ct::Verdict::Skip, true);
 }
@@ -2374,7 +2374,7 @@ static void test_switching_is_a_deep_check() {
         CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
         const bool on = l == ct::Level::Deep && ct::kSwitchCheck;
         CHECK_EQ(int(r.evidence().deep.switching), int(on ? S::Back : S::NotRun));
-        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), on ? "DPDLDPD" : "DPDLD");   // the tail: the last unit's detach, no attach after it (no Rd pulse at the run's end)
+        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), on ? "DPDLhDPD" : "DPDLhD");   // the tail: the last unit's detach, no attach after it (no Rd pulse at the run's end)
         CHECK_EQ(r.steps().size(), rows);                    // no row of its own
     }
     // The Pd unit after the vendor units is the attach that counts; the standard units after it need the tail again.
@@ -2383,7 +2383,7 @@ static void test_switching_is_a_deep_check() {
         r.start(f.caps, ct::with_level({.selected = ct::bit(A::Pd3Fixed) | ct::bit(A::Qc2) | ct::bit(A::Afc)}, ct::Level::Deep), f.in, true);
         CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 600000), true);
         CHECK_EQ(int(r.evidence().deep.switching), int(S::Back));
-        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), "DLDPDLDPD");
+        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), "DLhDPDLhDPD");
     }
     // The charger stays silent after the legacy unit: PD never came back.
     {
@@ -2431,7 +2431,7 @@ static void test_switching_tail_is_not_repeated_after_a_reboot() {
         Fake f; ct::Runner r(f);
         r.start(f.caps, o, f.in, true);
         CHECK_EQ(run_until(f, r, [&] { return f.seq.size() >= 6 && r.state() == ct::State::Attach; }, 600000), true);
-        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), "DPDLDP");   // the tail's attach
+        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), "DPDLhDP");   // the tail's attach
         f.k2_rebooted();
         ct::Runner r2(f);
         r2.restore(o, r.evidence(), r.run_id(), r.steps(), ct::Phase::None, 0, 1, SIZE_MAX, 0);
@@ -6003,7 +6003,7 @@ static void test_custom_unit_list_runs_in_order() {
     CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
     f.tick(r, 200000);
     CHECK_EQ(r.state(), ct::State::Done);
-    CHECK_EQ(seq_of(f) == "DLD", true);   // two Legacy units in one PD-silent attach, then the run's closing detach: no attach after it
+    CHECK_EQ(seq_of(f) == "DLhD", true);   // two Legacy units in one PD-silent attach, the exit contract (h), then the run's closing detach: no attach after it
     CHECK_EQ(f.pd_requests, 0);
     CHECK_EQ(f.protocols.front(), fc::Proto::Qc3);   // Qc3 first, as listed
     CHECK_EQ(f.protocols.back(), fc::Proto::Qc2);
@@ -6021,13 +6021,13 @@ static void test_a_run_that_ends_detached_presents_no_rd() {
         CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
         f.tick(r, 300000);
         CHECK_EQ(r.state(), ct::State::Done);
-        CHECK_EQ(seq_of(f) == "DLDPD", true);
+        CHECK_EQ(seq_of(f) == "DLhDPD", true);
         CHECK_EQ(f.seq.back(), 'D');
         CHECK_EQ(f.rd_on, false);
         CHECK_EQ(f.attaches_pd, 1); CHECK_EQ(f.attaches_legacy, 1);   // the two units' own attaches only
-        CHECK_EQ(f.holds, 0);
+        CHECK_EQ(f.holds, 1);   // the legacy exit's own, before the Qc2 unit's detach
         f.tick(r, 5000);   // later ticks present nothing either
-        CHECK_EQ(seq_of(f) == "DLDPD", true); CHECK_EQ(f.rd_on, false);
+        CHECK_EQ(seq_of(f) == "DLhDPD", true); CHECK_EQ(f.rd_on, false);
         CHECK_EQ(r.busy(), false);
     }
     {   // Stopped (cancel) while detached: the same
@@ -6041,6 +6041,86 @@ static void test_a_run_that_ends_detached_presents_no_rd() {
         CHECK_EQ(r.state(), ct::State::Stopped);
         CHECK_EQ(std::string(f.seq.begin(), f.seq.end()) == before, true);   // nothing was attached or detached for the stop
         CHECK_EQ(f.rd_on, false);
+    }
+}
+// pattern legacy-exit-pd-contract: the Rd-off that ends a PD-silent attach on a source that listed PD comes from a 5 V contract:
+// hold(Pd) first (the PD-silent attach turned PD-active on the same Rd), the detach once the contract stands (Anker A120M latch).
+static void test_a_legacy_unit_ends_on_a_5v_contract_before_the_rd_off() {
+    for (const bool pd_next : {false, true}) {   // the run's end after the legacy unit, and a Legacy -> Pd unit boundary
+        Fake f; f.step_ms = 10; ct::Runner r(f);
+        const auto o = pd_next ? with_units(ct::bit(A::Qc2) | ct::bit(A::Pd3Fixed), {ct::Unit::Qc2, ct::Unit::Pd}) : with_units(ct::bit(A::Qc2), {ct::Unit::Qc2});
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        uint32_t hold_at = 0;
+        for (unsigned n = 0; n < 300000 && f.detaches < 2; n += 10) {   // one poll per step
+            f.tick(r, 10);
+            if (f.holds == 1 && !hold_at) hold_at = f.in.now;
+        }
+        CHECK_EQ(f.detaches, 2);
+        CHECK_EQ(f.detach_contract.size(), size_t(2));
+        CHECK_EQ(f.detach_contract[1], true);   // the Rd-off found the 5 V contract standing
+        CHECK_EQ(f.holds, 1); CHECK_EQ(f.holds_pd, 1); CHECK_EQ(f.holds_legacy, 0);
+        const uint32_t waited = f.detach_times.back() - hold_at;
+        CHECK_EQ(waited + 10 >= f.hold_ms, true);     // the contract needs the source's answer first (the fake's comeback)
+        CHECK_EQ(waited < ct::kLegacyExitMs, true);   // and it ended on the contract, not on the bound
+        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).substr(0, 4).c_str(), "DLhD");
+        CHECK_EQ(run_until(f, r, [&] { return !r.busy(); }, 300000), true);
+        CHECK_EQ(r.state(), ct::State::Done);
+        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), pd_next ? "DLhDPD" : "DLhD");
+        CHECK_EQ(f.rd_on, false);
+    }
+}
+// No contract inside kLegacyExitMs: the detach follows anyway (the run goes on, the log names why).
+static void test_a_legacy_exit_without_a_contract_detaches_at_the_bound() {
+    for (const int mode : {0, 1}) {   // 0 the contract never comes, 1 the source never answers the Soft_Reset at all
+        Fake f; f.step_ms = 10; ct::Runner r(f);
+        if (mode == 0) f.no_contract = true; else f.silent_after_rd = true;
+        const auto o = with_units(ct::bit(A::Qc2), {ct::Unit::Qc2});
+        CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+        uint32_t hold_at = 0;
+        for (unsigned n = 0; n < 300000 && f.detaches < 2; n += 10) { f.tick(r, 10); if (f.holds == 1 && !hold_at) hold_at = f.in.now; }
+        CHECK_EQ(f.detaches, 2);
+        const uint32_t waited = f.detach_times.back() - hold_at;
+        CHECK_EQ(waited >= ct::kLegacyExitMs, true);
+        CHECK_EQ(waited <= ct::kLegacyExitMs + 20, true);
+        CHECK_EQ(run_until(f, r, [&] { return !r.busy(); }, 300000), true);
+        CHECK_EQ(r.state(), ct::State::Done);
+        CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), "DLhD");
+    }
+}
+// A source that never listed PD has nothing to talk to: the run ends as before (no hold, one detach).
+static void test_a_legacy_exit_on_a_non_pd_source_is_unchanged() {
+    Fake f; f.caps = {}; ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, with_units(ct::bit(A::Qc2), {ct::Unit::Qc2}), f.in, true), ct::Reason::None);
+    f.tick(r, 200000);
+    CHECK_EQ(r.state(), ct::State::Done);
+    CHECK_EQ(f.holds, 0);
+    CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), "DLD");
+}
+// A cancel while the exit contract is awaited ends the run at once (Stopped, no wait, no detach of the runner's own: the owner drops
+// the Rd); a cancel inside the legacy attach, before the exit, keeps the old end (PD policy back and the rescan, the owner drops the Rd).
+static void test_a_cancel_around_the_legacy_exit() {
+    {   // during the wait: the contract comes 10 s late, so the wait is still open
+        Fake f; f.step_ms = 10; f.contract_delay_ms = 10000; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, with_units(ct::bit(A::Qc2), {ct::Unit::Qc2}), f.in, true), ct::Reason::None);
+        CHECK_EQ(run_until(f, r, [&] { return f.holds == 1; }, 300000), true);
+        f.tick(r, 200);
+        CHECK_EQ(r.state(), ct::State::Attach);
+        CHECK_EQ(r.attaching(), false);   // the Rd never left: no attach scan
+        const int det = f.detaches;
+        r.cancel(f.in); f.tick(r, 100);
+        CHECK_EQ(r.state(), ct::State::Stopped);
+        CHECK_EQ(f.detaches, det);
+        CHECK_EQ(f.restores, 0); CHECK_EQ(f.rescans, 0);   // the hold already gave the PD policy back
+        CHECK_EQ(f.rd_on, true);
+    }
+    {   // inside the legacy attach (a row is running): no exit, the old end
+        Fake f; f.step_ms = 10; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, with_units(ct::bit(A::Qc2), {ct::Unit::Qc2}), f.in, true), ct::Reason::None);
+        CHECK_EQ(run_until(f, r, [&] { return f.attaches_legacy == 1 && r.state() == ct::State::Baseline; }, 300000), true);
+        r.cancel(f.in); f.tick(r, 3000);
+        CHECK_EQ(r.state(), ct::State::Stopped);
+        CHECK_EQ(f.holds, 0);
+        CHECK_EQ(f.restores, 1); CHECK_EQ(f.rescans, 1);
     }
 }
 // A run that ends attached is unchanged: no unit boundary was crossed, so no detach and no attach are added; the contract lingers.
@@ -6171,7 +6251,7 @@ static void test_default_order_runs_vendor_modes_before_pd_before_legacy() {
     CHECK_EQ(order.size(), std::size(want));
     for (size_t n = 0; n < order.size() && n < std::size(want); ++n) CHECK_EQ(int(order[n]), int(want[n]));
     CHECK_EQ(int(order.back()), int(ct::Unit::Qc3));   // the run ends on a Legacy unit: the closing detach follows it, no attach
-    CHECK_EQ(seq_of(f).substr(seq_of(f).size() - 2) == "LD", true);
+    CHECK_EQ(seq_of(f).substr(seq_of(f).size() - 2) == "hD", true);
     f.tick(r, 3000);
     CHECK_EQ(f.in.vbus_mv, f.end_vbus());
     CHECK_EQ(rows_in_unit_order(r), true);
@@ -6184,7 +6264,7 @@ static void test_pd_between_vendor_and_legacy_units() {
     CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
     f.tick(r, 300000);
     CHECK_EQ(int(r.state()), int(ct::State::Done));
-    CHECK_EQ(seq_of(f) == "DLDPDLD", true);
+    CHECK_EQ(seq_of(f) == "DLhDPDLhD", true);
     int last = -1;
     for (const auto& s : f.records) {
         const int k = rank_of(r, ct::unit_of(s));
@@ -6301,7 +6381,7 @@ static void test_consecutive_legacy_units_share_one_attach() {
     CHECK_EQ(r.state(), ct::State::Done);
     CHECK_EQ(f.attaches_legacy, 1);   // one PD-silent attach for all three
     CHECK_EQ(f.detaches, 2);          // the one before it and the run's closing one
-    CHECK_EQ(seq_of(f) == "DLD", true);
+    CHECK_EQ(seq_of(f) == "DLhD", true);
     CHECK_EQ(count_unit_verdict(r, ct::Unit::Qc3, ct::Verdict::Pass) > 0, true);
     // A Legacy unit followed by a Pd unit is a session boundary: detach, fresh Pd attach.
     Fake g; ct::Runner s(g);
@@ -6309,7 +6389,7 @@ static void test_consecutive_legacy_units_share_one_attach() {
     CHECK_EQ(s.start(g.caps, p, g.in, true), ct::Reason::None);
     g.tick(s, 200000);
     CHECK_EQ(s.state(), ct::State::Done);
-    CHECK_EQ(seq_of(g) == "DLDPD", true);
+    CHECK_EQ(seq_of(g) == "DLhDPD", true);
 }
 // The shared session is only kept while the line stays PD-quiet at 5 V: PD traffic between two Legacy units ends it with a
 // detach and a fresh attach, so the next unit still runs.
@@ -7724,7 +7804,7 @@ static void test_self_powered_skips_the_low_programmable_rows() {
     bool low_asked = false;
     for (const auto& c : g.choices) low_asked |= c.mv < 5000;
     CHECK_EQ(low_asked, true);
-    CHECK_EQ(g.holds, 0); CHECK_EQ(g.detaches > 0, true);
+    CHECK_EQ(g.holds_legacy, 0);   /* a PD-silent hold is the self-powered kind; the Pd holds are the legacy exit's */ CHECK_EQ(g.detaches > 0, true);
 }
 // A Soft_Reset the source never answers: the Pd unit fails as "no PD after re-attach", the run still ends, VBUS is never cut.
 static void test_self_powered_soft_reset_without_caps_fails_the_unit() {
@@ -7818,7 +7898,7 @@ static void test_identity_is_back_for_the_pd_unit_after_a_legacy_one() {
     CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
     f.tick(r, 300000);
     CHECK_EQ(r.state(), ct::State::Done);
-    CHECK_EQ(seq_of(f) == "DLDPD", true);   // Legacy unit, Pd unit, then the closing detach
+    CHECK_EQ(seq_of(f) == "DLhDPD", true);   // Legacy unit, its exit contract (h), Pd unit, then the closing detach
     CHECK_EQ(f.ra_log == "rR", true);
     CHECK_EQ(f.ra_at_attach.substr(0, 2) == "-R", true);
     CHECK_EQ(count_unit_verdict(r, ct::Unit::Qc2, ct::Verdict::Pass) > 0, true);
@@ -10184,7 +10264,7 @@ int main() {
     test_avs_current_and_bad_offers(); test_pd_plan_follows_a_list_that_grows_during_the_attach(); test_reannounced_identical_caps_are_not_a_change();
     test_measured_dwell_and_plan_capacity();
     test_usb_a_sag_tail_session_is_not_source_lost(); test_usb_a_sag_tail_waits_for_vbus_to_climb(); test_usb_a_sag_tail_with_dead_or_low_vbus_is_still_lost(); test_session_change_in_baseline_without_a_sag_is_still_lost(); test_usb_a_midrow_session_opens_the_adopt_window(); test_usb_a_sag_dip_under_1v_inside_the_window_waits();
-    test_cut_in_the_row_then_a_clean_retry_passes(); test_a_retried_first_scp_row_replans_like_an_unretried_one(); test_a_retried_first_scp_row_keeps_the_rows_a_wide_list_offers(); test_a_retried_first_ufcs_row_replans_like_an_unretried_one(); test_ufcs_after_a_port_restart_waits_like_a_fresh_attach(); test_the_unit_detach_waits_for_a_settled_source_after_an_fc_release(); test_a_run_that_ends_detached_presents_no_rd(); test_a_run_that_ends_attached_keeps_its_attach(); test_a_silent_ufcs_retry_after_a_cut_names_the_cut(); test_a_retried_first_vooc_family_row_ends_like_an_unretried_one(); test_several_cuts_in_a_row_then_a_clean_retry_passes(); test_every_retry_cut_is_a_skip_not_a_fail(); test_the_retries_are_counted_per_row(); test_a_cut_that_reads_no_response_does_not_skip_the_family(); test_a_loss_that_does_not_come_back_in_the_window_is_a_fail();
+    test_cut_in_the_row_then_a_clean_retry_passes(); test_a_retried_first_scp_row_replans_like_an_unretried_one(); test_a_retried_first_scp_row_keeps_the_rows_a_wide_list_offers(); test_a_retried_first_ufcs_row_replans_like_an_unretried_one(); test_ufcs_after_a_port_restart_waits_like_a_fresh_attach(); test_the_unit_detach_waits_for_a_settled_source_after_an_fc_release(); test_a_run_that_ends_detached_presents_no_rd(); test_a_run_that_ends_attached_keeps_its_attach(); test_a_legacy_unit_ends_on_a_5v_contract_before_the_rd_off(); test_a_legacy_exit_without_a_contract_detaches_at_the_bound(); test_a_legacy_exit_on_a_non_pd_source_is_unchanged(); test_a_cancel_around_the_legacy_exit(); test_a_silent_ufcs_retry_after_a_cut_names_the_cut(); test_a_retried_first_vooc_family_row_ends_like_an_unretried_one(); test_several_cuts_in_a_row_then_a_clean_retry_passes(); test_every_retry_cut_is_a_skip_not_a_fail(); test_the_retries_are_counted_per_row(); test_a_cut_that_reads_no_response_does_not_skip_the_family(); test_a_loss_that_does_not_come_back_in_the_window_is_a_fail();
     test_a_dip_shorter_than_the_minimum_is_no_cut(); test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut(); test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run(); test_a_fall_in_a_raised_row_is_no_cut_casualty(); test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer(); test_a_source_hard_reset_in_a_silent_vooc_session_is_blocked_by_pd(); test_the_10_unit_run_over_every_cut_phase_ends_as_without_cuts();
     test_a_cut_in_the_first_baseline_waits_for_the_comeback(); test_a_baseline_dip_that_does_not_come_back_still_stops();
     test_custom_unit_list_runs_in_order(); test_pd_unit_attaches_with_a_contract(); test_a_failed_unit_does_not_stop_the_run();

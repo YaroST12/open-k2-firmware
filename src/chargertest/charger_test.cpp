@@ -2481,6 +2481,7 @@ void Runner::next(const Input& in) {
         // since the attach, or a VBUS that is not at 5 V, means the session is gone: detach and attach again as before.
         if (i != SIZE_MAX && legacy_continues(unit_of(steps_[i])) && safe5(in.vbus_mv) && in.pd_quiet_ms >= quiet_ms()) { continue_legacy(unit_of(steps_[i]), in); return; }
         if (fc_exit_hold(in)) return;   // the source is still settling after the fc release: the Rd stays on
+        if (legacy_exit_wanted(in)) { begin_legacy_exit(in); return; }   // the PD-silent attach ends in a 5 V contract, then the Rd-off below
         ending_ = true; begin_detach(in); return;
     }
     // No PD row is pending yet, but the EPR list (heard at the Pd attach) will add some: the Pd unit still runs once.
@@ -2795,7 +2796,30 @@ void Runner::fail_unit(const Input& in, const pd::SourceCaps& caps, Reason reaso
     }
     ending_ = true; begin_detach(in);
 }
+// Rule: the Rd-off that ends a PD-silent attach comes from a PD Ready contract, as the plain detaches that never latched the Anker A120M.
+// Not for a self-powered run (the pinned Rd never opens), a source that never listed PD (a USB-A port, a bank: nothing to talk to),
+// a dark or off-5 V line, or an inline load. A stop skips the wait (cancel() in State::Attach ends the run at once, the owner drops the Rd).
+bool Runner::legacy_exit_wanted(const Input& in) const {
+    return mode_ == Mode::Legacy && legacy_active_ && !selfpwr_ && evidence_.num_pdos > 0 && !in.inline_load && safe5(in.vbus_mv);
+}
+void Runner::begin_legacy_exit(const Input& in) {
+    lx_ = true; lx_ms_ = in.now;
+    state_ = State::Attach; att_ms_ = in.now; stable_ = false;
+    attached_ = legacy_active_ = false;   // the hold gives the PD policy back: the run's end has no legacy_only(false) / rescan left to do
+    env_.hold(Mode::Pd);
+}
+void Runner::poll_legacy_exit(const Input& in, const pd::SourceCaps& caps) {
+    const uint32_t waited = in.now - lx_ms_;
+    const bool contract = caps.valid && caps.active_cc && in.pd.state == pd::SinkState::Ready && in.pd.pos == 1 && safe5(in.vbus_mv);
+    if (!contract && waited < kLegacyExitMs) return;
+    if (contract) K2LOG("[CT] legacy exit: 5V contract in %ums, Rd off\n", unsigned(waited));
+    else K2LOG("[CT] legacy exit: no contract in %ums (%s), Rd off\n", unsigned(waited),
+               !caps.valid ? K2_P("no caps") : !safe5(in.vbus_mv) ? K2_P("VBUS off 5 V") : K2_P("not Ready at PDO 1"));
+    lx_ = false;
+    ending_ = true; begin_detach(in);
+}
 void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t gap) {   // gap: ms since the previous poll (poll_impl() has already moved last_ms_)
+    if (lx_) { poll_legacy_exit(in, caps); return; }
     if (mode_ == Mode::Legacy) {
         if (in.vbus_mv > attach_max_mv_) attach_max_mv_ = in.vbus_mv;
         // After the SVOOC ceiling's Rd cycle: an output that never came back in kRecoverMs is a lost source (the run's rows
@@ -3137,7 +3161,7 @@ Reason Runner::resume(Input in, bool confirmed) {
     // own; a second loss in the handover ends the unit, see restore()). The units after it attach as usual.
     const size_t first = pick();
     unit_ = first == SIZE_MAX ? Unit::Count : unit_of(steps_[first]); mode_ = unit_ == Unit::Count ? Mode::Pd : mode(unit_);
-    attached_ = first != SIZE_MAX && mode_ == Mode::Pd; detached_ = ending_ = silent_ = legacy_active_ = false; attach_try_ = 0; unit_ms_ = in.now;
+    attached_ = first != SIZE_MAX && mode_ == Mode::Pd; detached_ = ending_ = silent_ = legacy_active_ = lx_ = false; attach_try_ = 0; unit_ms_ = in.now;
     unit_time_.fill(0); time_ms_ = 0; time_pending_ = true;
     rp_restart_ = false; contract_wrong_ = false; attach_max_mv_ = 0;
     last_ms_ = phase_ms_ = in.now; stable_ = stopping_ = pd_owned_ = fc_owned_ = recover_ = sag_cut_ = sag_open_ = false;
@@ -3194,7 +3218,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
 }
 [[gnu::noinline]] void Runner::reset_run_state() {
     handover_ = {}; unit_ = Unit::Count; mode_ = Mode::Pd;
-    attached_ = detached_ = ending_ = silent_ = legacy_active_ = rel_rd_ = false; attach_try_ = 0;
+    attached_ = detached_ = ending_ = silent_ = legacy_active_ = rel_rd_ = lx_ = false; attach_try_ = 0;
     dark_wait_.reset();
     pd_skips_held_ = false;
     pd_owned_ = fc_owned_ = stopping_ = stable_ = recover_ = hot_ = false;
@@ -3218,7 +3242,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     if (r != Reason::None) reason_ = r;
     if (skip) skip_pending(reason_);
     end_legacy(false);
-    state_ = st;
+    state_ = st; lx_ = false;
     pd_owned_ = fc_owned_ = recover_ = gone_ = false;
 }
 
