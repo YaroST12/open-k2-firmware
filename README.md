@@ -15,7 +15,7 @@ Not affiliated: WITRN is a trademark of its owner, and this project is independe
 ## What it does
 
 - **Power meter**: volts, amps, watts and energy, trend graphs, a ripple scope, D+/D-/CC1/CC2 line levels.
-- **USB-PD analyzer**: passive by default; decodes the charger's offers (Fixed, PPS, AVS, EPR; PD 2.0–3.3), the cable's e-marker and the device's request, inline or standalone. **PD Trigger** asks for a PDO or a PPS/AVS voltage; **PD Limit** narrows what an inline device is offered.
+- **USB-PD analyzer**: passive by default; decodes the charger's offers (Fixed, PPS, AVS, EPR; PD 2.0–3.3), the cable's e-marker and the device's request, inline or standalone. **Trigger** asks for a PDO or a PPS/AVS voltage; **PD Limit** (a build option) narrows what an inline device is offered.
 - **Fast-charge triggers** on D+/D-: QC, AFC, FCP/SCP, VOOC and an auto detector.
 - **Scan protocols** (the charger test): guided no-load tests of every PD, PPS, AVS and legacy mode, with per-step results saved in the Charger library and shared as a QR code. **Validate PD Spec** checks a PD charger against the specification limits and sweeps its PPS and AVS ranges. The two tests run alone. The K2 shows verdicts and short toasts; the full report (windows, reasons) is on the browser dashboard and the QR results page, and the dashboard adds live step curves.
 - **Cables**: e-marker read and save, cable-identity Spoof. The HID-cable Loop probe is a build option (`K2_LOOPPROBE=1`, see `docs/features/LOOP_PROBE.md`).
@@ -32,16 +32,16 @@ How to use all of it: **[`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)**, with a sho
 
 The K2 has a 240x240 screen and four buttons: **BACK**, **MINUS**, **OK** and **PLUS**. A strip along the button edge always shows what each button does on the current page; a blank slot does nothing. The opposite edge carries the page name and live V, A and W.
 
-The pictures are host renders: the host tests draw the real UI code with stand-in readings (a 100 W PD charger and a live session; the charger-test pages use an EPR charger, the Battery pages a made-up round trip). The numbers are examples. The regeneration recipe ends this section. [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) describes every page.
+The Scan protocols, Validate PD Spec, Tools, Charger library and K2 pictures are screenshots from a real K2 with an Anker Nano 65W on the top plug. The other pictures are host renders: the host tests draw the real UI code with stand-in readings (a 100 W PD charger and a live session, a made-up battery round trip). The K2 refuses a screenshot while a timed run is on the wire, so the Running pictures are host renders too. The numbers are examples. The recipe for both kinds ends this section. [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) describes every page.
 
 ### The page ring
 
-Ten pages in one loop: **Home, Lines, Numbers, Graph, Ripple, Link, Tools, Battery, Log, K2**.
+Seven stops in one loop: **Home, Numbers, Graph, Link, Tools, Log, K2**. Numbers and Graph each hold two views.
 
 - **PLUS** / **MINUS**: next / previous page, wrapping round.
 - **OK** enters the page; its own rows and actions take the keys, and the page name on the rail turns navy.
 - **BACK** steps up one level, then out to the ring; in the ring it goes Home.
-- **Long BACK** jumps to the page chosen in Settings > Long Back (Home by default).
+- **Long BACK** jumps to the page chosen in K2 > Long Back (Home by default).
 - **OK + BACK held 3 s** reboots from any page.
 - While a test runs, BACK reads **Stop** and stops it first.
 
@@ -57,29 +57,30 @@ Ten pages in one loop: **Home, Lines, Numbers, Graph, Ripple, Link, Tools, Batte
 </table>
 
 - The big number is power, with the flow arrow and a bar against the contract power; volts and amps sit below, each with its contract value and trend.
-- Three info boxes (protocol, energy, e-marker by default; Settings > Home boxes) and a bottom block with the trend window, the protocol and CC line, the session time and the diagnosis.
+- Three info boxes (protocol, energy, e-marker by default; K2 > Home boxes) and a bottom block with the trend window, the protocol and CC line, the session time and the diagnosis.
 - W turns amber at 90 % of the contract power and red above it; A does the same, except on PPS, where running at the current limit is normal.
 - Entered: **PLUS** / **MINUS** change the big number (W, V, A), **OK** cycles the trend window, **long OK** resets energy and peaks.
 
-### Lines, Numbers, Graph, Ripple
+### Numbers and Graph
 
 <table>
 <tr>
-<td align="center"><img src="docs/img/ui/lines.png" width="240" alt="Lines: D+, D-, CC1, CC2"></td>
-<td align="center"><img src="docs/img/ui/numbers.png" width="240" alt="Numbers: every reading in a grid"></td>
-<td align="center"><img src="docs/img/ui/graphs.png" width="240" alt="Graph: power, volts, amps, energy"></td>
+<td align="center"><img src="docs/img/ui/lines.png" width="240" alt="Numbers, Lines view: D+, D-, CC1, CC2"></td>
+<td align="center"><img src="docs/img/ui/numbers.png" width="240" alt="Numbers, Readings view: every reading in a grid"></td>
+<td align="center"><img src="docs/img/ui/graphs.png" width="240" alt="Graph, Trends view: power, volts, amps, energy"></td>
 </tr>
 <tr>
-<td align="center"><sub>Lines: signal levels, Rp, PD</sub></td>
-<td align="center"><sub>Numbers: every reading</sub></td>
-<td align="center"><sub>Graph: trends</sub></td>
+<td align="center"><sub>Numbers, Lines: signal levels, Rp, PD</sub></td>
+<td align="center"><sub>Numbers, Readings: every reading</sub></td>
+<td align="center"><sub>Graph, Trends</sub></td>
 </tr>
 </table>
 
-- **Lines** draws D+, D-, CC1 and CC2 as bars, with the PD revision, the Rp current and the D+/D- signature.
-- **Numbers** lists energy, charge, time, temperature, resistance, line levels, contract, cable rating and flow.
-- **Graph** plots power, VBUS, IBUS and energy; entered, **OK** (Zoom) changes the time span.
-- **Ripple** is the VBUS/IBUS scope with an automatic or held trigger.
+- Entered, **PLUS** shows the page's second view and **MINUS** the first; the strip names the other view.
+- **Readings** (Numbers) lists energy, charge, time, temperature, resistance, contract, cable rating and flow.
+- **Lines** (Numbers) draws D+, D-, CC1 and CC2, with the PD revision, the Rp current and the D+/D- signature.
+- **Trends** (Graph) plots power, VBUS, IBUS and energy; **OK** (Zoom) changes the time span.
+- **Ripple** (Graph) is the VBUS/IBUS scope with an automatic or held trigger; **OK** opens its settings.
 
 ### Link
 
@@ -93,7 +94,7 @@ Ten pages in one loop: **Home, Lines, Numbers, Graph, Ripple, Link, Tools, Batte
 </table>
 
 - Three slices: **Charger** (best offer, PD revision, every PDO), **Cable** (e-marker rating, vendor, type) and **Sink** (what the device asked for against what was offered).
-- Entered, PLUS / MINUS pick a slice and **OK** opens its actions. Each starts with **Reset & re-read**; Charger adds Spec & offers, Scan protocols, Validate PD Spec and Charger library; Cable adds Read e-marker, Save cable, Saved cables and Spoof as...; Sink adds Sink details, Ask device, Save as twin and Twins.
+- Entered, PLUS / MINUS pick a slice and **OK** opens its actions. Charger and Cable start with **Reset & re-read**; Charger adds Spec & offers, Scan protocols, Validate PD Spec, Library and Log; Cable adds Read e-marker, Save cable, Library and Spoof as...; Sink offers Ask device, Sink details, Save as twin and Library.
 - After a detach the slices stay readable in grey with a **LAST** pill until the next attach.
 - An inline K2 (between a charger and a device) never transmits on its own: offers and the contract are read from the wire.
 - Vendor modes show by name; raw ids (PDO positions, SVID hex, VDOs) are in the shell (`k2_remote.py identity`, `emarker`) and on the dashboard.
@@ -102,54 +103,51 @@ Ten pages in one loop: **Home, Lines, Numbers, Graph, Ripple, Link, Tools, Batte
 
 <table>
 <tr>
-<td align="center"><img src="docs/img/ui/tools.png" width="240" alt="Tools menu"></td>
+<td align="center"><img src="docs/img/ui/tools.png" width="240" alt="Tools: PD and other tools"></td>
 </tr>
 <tr>
-<td align="center"><sub>Tools: a blocked row says why</sub></td>
+<td align="center"><sub>Tools: the default image</sub></td>
 </tr>
 </table>
 
 | Row | What it does |
 | :--- | :--- |
 | **PD** | |
-| PD Trigger | asks the charger for a fixed PDO or a PPS / AVS voltage |
-| PD Limit | inline: offers the device only the levels you keep (Fixed, PPS, SPR AVS: top volts and amps per kind), applied with a link reset |
-| Validate PD Spec | no-load checks of a PD charger against the specification limits |
+| Trigger | asks the charger for a fixed PDO or a PPS / AVS voltage, or for a QC, AFC, FCP/SCP or VOOC level on D+/D- (**Scan** finds what it speaks) |
+| Validate PD Spec | no-load checks of a PD charger against the specification limits, with the PPS and AVS sweeps |
 | **Other** | |
-| FC Trigger | QC, AFC, FCP/SCP and VOOC triggers on D+/D-, with an auto detector |
 | Battery | charge, discharge and round-trip efficiency of a power bank |
 | Spoof | presents a built-in or saved e-marker identity to the charger |
-| Charger library | saved charger-test results, one card per charger, shareable as a QR code |
-| Black Box | the PD trace recorder: trigger-frozen captures that survive a reboot or a crash |
+| Charger library | saved Scan protocols and Validate PD Spec results, one card per charger, shareable as a QR code |
 | Sink library | saved devices: what each would get from the charger attached now, plus Compat checks |
 
-A row the current setup blocks is grey with a short reason (for example `load`: unplug the load first). PD Stress (`K2_PDSTRESS=1`) and Loop probe (`K2_LOOPPROBE=1`, see `docs/features/LOOP_PROBE.md`) are build options and not in the default image.
+A row the current setup blocks is grey with a short reason (for example `load`: unplug the load first). PD Limit (`K2_PDLIMIT=1`), PD Stress (`K2_PDSTRESS=1`) and Loop probe (`K2_LOOPPROBE=1`, see `docs/features/LOOP_PROBE.md`) are build options and not in the default image. The Black Box captures are read on the web dashboard (see Log and K2).
 
-### Charger test
+### Scan protocols
 
-Start it from **Link > Charger > Scan protocols**, with **nothing on the output** or on the other port. It steps through what the charger offers and grades each level.
+Start it from **Link > Charger > Scan protocols**, with **nothing on the output** or on the other port. It steps through what the charger offers and grades each level. Validate PD Spec is a separate test; neither starts the other.
 
 <table>
 <tr>
-<td align="center"><img src="docs/img/ui/ct-tests.png" width="240" alt="Charger test: pick the tests"></td>
+<td align="center"><img src="docs/img/ui/ct-tests.png" width="240" alt="Scan protocols: pick the tests"></td>
 <td align="center"><img src="docs/img/ui/ct-review.png" width="240" alt="Review step with START"></td>
 <td align="center"><img src="docs/img/ui/ct-confirm.png" width="240" alt="START armed: CONFIRM"></td>
 </tr>
 <tr>
-<td align="center"><sub>Tests: depth and a preset</sub></td>
+<td align="center"><sub>Tests: pick a preset</sub></td>
 <td align="center"><sub>Review: the plan and START</sub></td>
 <td align="center"><sub>OK again within 5 s</sub></td>
 </tr>
 </table>
 
-- **Tests** picks the depth and a preset (All tests, PD only, Legacy only, Vendor modes, Custom). **Light** lists what the charger advertises and keeps VBUS at 5 V, **Medium** tests every level, **Deep** adds the PPS and AVS sweeps. The default depth is Settings > Test level.
+- **Tests** picks a preset (All tests, PD only, Legacy only, Vendor modes, Custom...) and opens Last results and Settings. The depth comes from K2 > Scan protocols > Test level: **Light** lists what the charger advertises and keeps VBUS at 5 V, **Medium** tests every level, **Deep** adds the QC3, UFCS and SCP sweeps. The PPS and AVS sweeps belong to Validate PD Spec.
 - **Spoof cable** picks the cable identity presented to the charger (default: the built-in EPR 5 A cable).
 - **Review** shows the plan; the first **OK** arms START (orange CONFIRM, a 5 s bar), the second starts the run.
 
 <table>
 <tr>
-<td align="center"><img src="docs/img/ui/ct-running.png" width="240" alt="Charger test running"></td>
-<td align="center"><img src="docs/img/ui/ct-results.png" width="240" alt="Charger test results"></td>
+<td align="center"><img src="docs/img/ui/ct-running.png" width="240" alt="Scan protocols running"></td>
+<td align="center"><img src="docs/img/ui/ct-results.png" width="240" alt="Scan protocols results"></td>
 <td align="center"><img src="docs/img/ui/ct-steps.png" width="240" alt="Steps list"></td>
 </tr>
 <tr>
@@ -161,7 +159,7 @@ Start it from **Link > Charger > Scan protocols**, with **nothing on the output*
 
 - **Running** shows the step count, pass/fail/skip counters and the clock, a volts ladder with the pass window and the VBUS needle, the requested and measured volts, and the unit's cells.
 - **Results** counts pass, fail and skip; green passed, red failed, struck out skipped. **OK** opens the focused unit's steps, **long OK** shows a QR code that opens the full result on a phone. The result is saved to Charger library.
-- **Steps** lists each step with the volts it measured; **OK** shows a toast with the reading against its pass window (`15.00V in 14.25-15.75V`) or why the step did not run.
+- **Steps** lists each step with the volts it measured; **OK** shows a toast with the reading against its pass window (`9.04V in 8.55-9.45V`) or why the step did not run.
 - A level that holds its voltage but folds back on a step up is a **caution**: the step stays a pass, its cell turns amber and its toast names the fold.
 - OPPO, OnePlus and vivo chargers (read from the PD vendor ID before START) get the VOOC tests; others skip them.
 
@@ -169,29 +167,41 @@ Start it from **Link > Charger > Scan protocols**, with **nothing on the output*
 <tr>
 <td align="center"><img src="docs/img/ui/ct-toast.png" width="240" alt="Step toast over the Steps list"></td>
 <td align="center"><img src="docs/img/ui/ct-light.png" width="240" alt="Light results"></td>
-<td align="center"><img src="docs/img/ui/sweep-running.png" width="240" alt="Deep run: PPS sweep"></td>
+<td align="center"><img src="docs/img/ui/sweep-running.png" width="240" alt="Deep run: SCP sweep"></td>
 </tr>
 <tr>
 <td align="center"><sub>OK on a step: reading and window</sub></td>
 <td align="center"><sub>Light: listed, not measured</sub></td>
-<td align="center"><sub>Deep: a PPS sweep</sub></td>
+<td align="center"><sub>Deep: an SCP sweep</sub></td>
 </tr>
 </table>
 
-### PD Spec
+### Validate PD Spec
 
 <table>
 <tr>
-<td align="center"><img src="docs/img/ui/pdspec-review.png" width="240" alt="PD Spec review"></td>
-<td align="center"><img src="docs/img/ui/pdspec-results.png" width="240" alt="PD Spec results"></td>
+<td align="center"><img src="docs/img/ui/pdspec-review.png" width="240" alt="Validate PD Spec review with the Unlocks row"></td>
+<td align="center"><img src="docs/img/ui/pdspec-running.png" width="240" alt="Validate PD Spec running a PPS sweep"></td>
 </tr>
 <tr>
-<td align="center"><sub>Review (landscape)</sub></td>
+<td align="center"><sub>Review: START and Unlocks</sub></td>
+<td align="center"><sub>Running: a PPS sweep</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/img/ui/pdspec-results.png" width="240" alt="Validate PD Spec results"></td>
+<td align="center"><img src="docs/img/ui/pdspec-lists.png" width="240" alt="Validate PD Spec Lists page"></td>
+</tr>
+<tr>
 <td align="center"><sub>Results: one verdict per check</sub></td>
+<td align="center"><sub>Lists: one row per run</sub></td>
 </tr>
 </table>
 
-**Tools > Validate PD Spec** runs a no-load pass of spec checks over the attached PD charger and judges it against the PD specification limits: offer order, PDP rules, timing of Accept and PS_RDY, VBUS transitions. The results are grouped under headings, one verdict per check. **OK** shows the check's worst value and, where it fits, its limit (or why it was skipped) as a toast. The test asks only for levels the charger advertises. The run adds its results to the charger's card in Charger library. Details: `docs/features/PD_SPEC_CHECK.md`.
+Start it from **Tools > Validate PD Spec** or **Link > Charger > Validate PD Spec**, with **nothing on the output**. It runs a no-load pass of spec checks over the attached PD charger and judges it against the PD specification limits: offer order, PDP rules, timing of Accept and PS_RDY, VBUS transitions, and the PPS and AVS sweeps. The results are grouped under headings, one verdict per check. **OK** shows the check's worst value and, where it fits, its limit (or why it was skipped) as a toast. The test asks only for levels the charger advertises.
+
+- **Unlocks** (Review, **OK** toggles) repeats the run with the plain cable, the EPR spoof and the Xiaomi 6 A cable, to see what the charger hands out on each.
+- A START that made several runs (an unlock pass, or a charger that changes its list) ends on **Lists**, one row per run. A START with one run ends on Results.
+- The run adds its results to the charger's card in Charger library. Scan protocols has no PD Spec step. Details: `docs/features/PD_SPEC_CHECK.md`.
 
 ### Charger library
 
@@ -200,11 +210,11 @@ Start it from **Link > Charger > Scan protocols**, with **nothing on the output*
 <td align="center"><img src="docs/img/ui/results-card.png" width="240" alt="Charger library card"></td>
 </tr>
 <tr>
-<td align="center"><sub>A card: per-protocol results</sub></td>
+<td align="center"><sub>A card: per-protocol results (this Anker reports Xiaomi's vendor ID)</sub></td>
 </tr>
 </table>
 
-One card per charger, titled by its name, else vendor and power (`ANKER 100W N3`): the PD, PPS, AVS and legacy results of its last tests, a NOTES section and the PD Spec section. **OK** on a row shows its value as a toast; the full sentences and the notes text are in the web report. **Long OK** shares a card as a QR code.
+One card per charger, titled by its name, else vendor and power (`ANKER 100W N3`): the PD, PPS, AVS and legacy results of its last scan, a NOTES section and the PD SPEC section. **OK** on a row shows its value as a toast; the full sentences and the notes text are in the web report. **Long OK** shares a card as a QR code.
 
 ### Battery
 
@@ -242,12 +252,29 @@ One card per charger, titled by its name, else vendor and power (`ANKER 100W N3`
 </table>
 
 - **Log** shows the PD diagnosis of the session (resets, refusals, data lanes). The Black Box captures are read on the web dashboard or with `k2_remote.py blackbox`.
-- **K2** shows the firmware version, uptime and USB mode, then the settings: USB Link, Autorotate, Rotate buttons, Smoothing, Wake port, Test level, Huawei/Samsung (shows the FCP, SCP and AFC tests), Sweep step, Long Back, Home boxes, Display (brightness, dim and screen-off times), and System state, Memory and Boot info.
+- **K2** shows the firmware version, uptime and USB mode, then the settings: USB Link, Autorotate, Rotate buttons, Smoothing, Scan protocols (Test level, Sweep step, Huawei/Samsung, which shows the FCP, SCP and AFC tests, and Wake port), Long Back, Display (brightness, dim and screen-off times) and Home boxes, then Memory, Scrub storage, System state and Boot info.
 - **USB Link** turns HID and WebUSB on; the change applies after a replug.
 
 ### Regenerating the pictures
 
-The host tests draw each page to a 240x240 buffer. With `K2_DUMP=<dir>` set, the UI test programs write the frames, and `tools/panel2png.py <dir> <out> --scale 2` turns them into PNG files (480x480). No firmware build or K2 is needed:
+Two kinds of picture, both 480x480 (scale 2) and reduced to 128 colours (`Image.quantize(128, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)` in PIL).
+
+**K2 screenshots.** Set K2 > Autorotate to Manual 270 (button strip at the bottom), put a PD charger on the top plug with nothing on the other port, and run `python3 tools/k2_remote.py --k2 <id> screenshot --scale 2 <file>`. Wake a cold charger first (`pd attach`). The K2 refuses a screenshot while a timed run is on the wire, so take the Results, Steps and Lists pictures after the run ends. Restore Autorotate when done.
+
+| Picture in `docs/img/ui` | Screen |
+| :--- | :--- |
+| `tools` | Tools |
+| `settings` | K2, entered |
+| `ct-tests`, `ct-review` | Link > Charger > Scan protocols: Tests, then Spoof cable, then Review (All tests, Medium) |
+| `ct-confirm` | Review, first OK on START |
+| `ct-results`, `ct-steps`, `ct-toast` | Results of a Medium run, OK on the PD unit, OK on a step |
+| `ct-light` | Results of a Light run |
+| `pdspec-review` | Validate PD Spec, cursor on Unlocks |
+| `pdspec-results` | Results of a run, cursor on a check |
+| `pdspec-lists` | Lists after a START with Unlocks On |
+| `results-card` | Charger library, a card |
+
+**Host renders.** The host tests draw each page to a 240x240 buffer. With `K2_DUMP=<dir>` set, the UI test programs write the frames, and `tools/panel2png.py <dir> <out> --scale 2` turns them into PNG files. No firmware build or K2 is needed:
 
 ```bash
 make host-build/test_ui_mockup host-build/test_ui_charger_test host-build/test_ui_pdspec_tool host-build/test_ui_cards \
@@ -257,17 +284,16 @@ for t in capture mockup charger_test pdspec_tool cards pages connection_page; do
 python3 tools/panel2png.py host-build/shots host-build/png --scale 2
 ```
 
-Each picture is one frame of `host-build/png` (the dump name without `k2_` and `.panel`), reduced to 128 colours (`Image.quantize(128, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)` in PIL):
+Each picture is one frame of `host-build/png` (the dump name without `k2_` and `.panel`):
 
 | Picture in `docs/img/ui` | Frame | Driver |
 | :--- | :--- | :--- |
-| `home`, `lines`, `numbers`, `graphs`, `link`, `tools`, `log`, `settings` | `mock_ring00_home`, `mock_ring01_numbers_view2`, `mock_ring01_numbers`, `mock_ring02_graph`, `mock_ring05_link_live`, `mock_ring04_tools_in`, `mock_ring05_log`, `mock_ring06_k2_in` | `test_ui_mockup` |
+| `home`, `lines`, `numbers`, `graphs`, `link`, `log` | `mock_ring00_home`, `mock_ring01_numbers_view2`, `mock_ring01_numbers`, `mock_ring02_graph`, `mock_ring05_link_live`, `mock_ring05_log` | `test_ui_mockup` |
 | `place-battery`, `place-battery-charging`, `place-battery-done` | `mock_readme_place_battery`, `_charging`, `_done` | `test_ui_mockup` |
-| `usblink`, `ct-tests` | `mock_usblink`, `mock_ct_setup` | `test_ui_mockup` |
-| `ct-review`, `ct-confirm`, `ct-running`, `ct-results`, `ct-steps`, `ct-toast`, `ct-light` | `readme_ct_review`, `_confirm`, `_running`, `_results`, `_steps`, `_toast`, `_light` | `test_ui_charger_test` |
-| `sweep-running` | `running_sweep_pps_rot3` | `test_ui_charger_test` |
-| `pdspec-review`, `pdspec-results` | `pdspec_review_r0`, `pdspec_results_r0` | `test_ui_pdspec_tool` |
-| `results-card` | `cards_card` | `test_ui_cards` |
+| `usblink` | `mock_usblink` | `test_ui_mockup` |
+| `ct-running` | `readme_ct_running` | `test_ui_charger_test` |
+| `sweep-running` | `running_sweep_scp_rot3` | `test_ui_charger_test` |
+| `pdspec-running` | `pdspec_running_pps_r3` | `test_ui_pdspec_tool` |
 
 The user guide's pictures in `docs/guide/img` come from the same run:
 
@@ -434,7 +460,7 @@ and the curves the K2 stored.
 - **Open it** at <https://yarost12.github.io/open-k2-firmware/k2.html>. With WebUSB on, the K2 announces this page: desktop Chrome offers it when the K2 is plugged in. Locally: `make web` serves `tools/web` on http://localhost:8765/k2.html.
 - **Connect**: **Connect** uses WebHID (Settings > USB Link > HID). **Connect via WebUSB** uses the vendor interface (USB Link > WebUSB); it is the only way on Android Chrome.
 - **Terminal**: the `k2_remote.py` commands (state, pdos, emarker, identity, memory, press, page, stop, ...) with help, Tab completion, history and watch, plus Stop and key buttons for phones.
-- **Reports**: Charger library and PD Spec read the K2's cards and draw the same report as the results page (one
+- **Reports**: Charger library and Validate PD Spec read the K2's cards and draw the same report as the results page (one
   renderer, `tools/web/k2report.js`), plus live charts of the run in progress and the stored curves of failed steps.
 - **History**: every report read is saved in the browser (IndexedDB), grouped by charger fingerprint (Tools > Saved results; it opens without a K2). Two PD Spec
   runs of one charger can be compared check by check; a value that moves by more than 5 % of its pass window is marked changed. Nothing is uploaded.
@@ -443,7 +469,7 @@ and the curves the K2 stored.
   connection asks for a confirm first.
 - **Link > Charger** adds Reset & re-read (a Hard Reset, then the offers again), the PDP, the raw PDO words and the caps
   rules for R3.2 and R3.3.
-- The charger test starts from Link > Charger > Actions > Test charger, as on the K2. Twins, PD Limit and Battery have
+- Scan protocols and Validate PD Spec start from Link > Charger, as on the K2. Twins, PD Limit and Battery have
   their pages; PD Stress and Loop probe are not on the web yet and say so.
 - **Linux**: WebHID needs a udev rule for the hidraw node (`SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0716", MODE="0666"`), WebUSB one for the USB node (`SUBSYSTEM=="usb", ATTR{idVendor}=="0716", ATTR{idProduct}=="5060", TAG+="uaccess"`). Only one program can hold the K2: close `k2_remote.py` and the flasher first.
 
@@ -483,9 +509,9 @@ The Pages site is the flasher at the root plus everything under `docs/site/`, wh
 |---|---|---|
 | `/` | `webhid-flasher/` | the WebHID firmware flasher |
 | `/fw/` | newest GitHub release | `open_k2.k2` + `latest.json`, staged by the workflow (absent until a release exists) |
-| `/r/` | `docs/site/r/` | charger-test results: the page a K2 report-card QR code opens |
+| `/r/` | `docs/site/r/` | Scan protocols results: the page a K2 report-card QR code opens |
 
-The K2 shows a report card as a link code (long OK on the charger test Results page or in Tools > Charger library); a phone
+The K2 shows a report card as a link code (long OK on the Scan protocols Results page or in Tools > Charger library); a phone
 camera opens `https://yarost12.github.io/open-k2-firmware/r/#<card>` and the page shows the report in the dashboard's
 style (same renderer), with the sweep graphs the QR carries. The card travels after the `#`, so it never reaches the
 server; the page is static, loads only its own files and works offline once opened.
