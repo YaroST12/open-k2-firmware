@@ -37,7 +37,8 @@ units; PD Spec: families and cable), on the checks both ran; a refusal is its ow
 
 Stops at the first reboot (--keep-going overrides). Ctrl-C / SIGTERM: pd-spec stop, stop, pd release, then exit.
 Output under --out (an absolute path): plan.txt, mixsoak.jsonl (one line per test), summary.md, tests/NNN-kind/ (tool
-logs, PD Spec result, Black Box dump), stream/ (the session's k2_stream record unless --no-record).
+logs, PD Spec result, Black Box dump), stream/ (the session's k2_stream record unless --no-record). A k2_stream recorder
+already running on this K2 is not duplicated; only a Python process running `k2_stream.py record` counts, not a shell that quotes it.
 Needs a charger on the K2's top plug and nothing on the bottom port; never part of make gate.
 """
 import argparse
