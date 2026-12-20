@@ -2405,16 +2405,20 @@ void build_no_pd_rows(Rows &R, const void *p) {
 
 void noop_build_rows(Rows &, const void *) {}
 
-// ---- The Overview: Charger, Cable, Sink and the contract as text rows (kit::Section, UI_SYSTEM 5.17) ----------------------
+// ---- The Overview: Charger, Cable, Sink as text rows (kit::Section, UI_SYSTEM 5.17), the contract pinned under them ----------
 // Unfocused, a section shows one row; the focused one takes the rows the others leave (kLinkFillRows), "+N more" only when its
-// rows still overflow. The contract is never focused and always shows its one row.
+// rows still overflow. The contract is an outlined info box pinned at the bottom (kPinH, always its one row, never focused).
 using kit::SecOut;
 using kit::SecRow;
 using kit::Section;
 
-constexpr int kLinkFillRows = (kFooterY - kit::kBodyY - 4 * kit::section_h(1)) / kit::kSecRowH + 1;
-static_assert(kLinkFillRows >= 8, "the focused section shows 8 rows under three one-row sections");
-static_assert(kit::kBodyY + 3 * kit::section_h(1) + kit::section_h(kLinkFillRows) <= kFooterY, "the filled Overview fits");
+constexpr int16_t kPinH = kit::pinned_h(1);
+constexpr int16_t kPinY = kFooterY - kPinH;
+constexpr int kLinkFillRows = (kPinY - kit::kBodyY - 3 * kit::section_h(1)) / kit::kSecRowH + 1;
+static_assert(kit::kSecBadgeX + kIconSize + 4 + 8 * 6 + 6 + 2 * 8 * 6 + 2 <= kit::kSecRight,
+              "the box heading holds the icon, CONTRACT and two 8-cell chips (Neg 100W, Act 240W)");
+static_assert(kLinkFillRows >= 8, "the focused section shows 8 rows above the pinned contract");
+static_assert(kit::kBodyY + 2 * kit::section_h(1) + kit::section_h(kLinkFillRows) <= kPinY, "the filled list ends above the contract box");
 
 struct LinkSec {
     const TabData *d;
@@ -2850,6 +2854,8 @@ void sec_sink(Section &s, SecOut &o, const void *p) {
     const pd::Contract &ct = fusb302::contract();
     const pd::SinkStatus &sk = fusb302::sink_status();
     s.name = K2_P("CONTRACT");
+    s.pin = true;
+    s.icon = int8_t(Icon::Report);
     const bool reading = d.live_vbus_mv >= 1000 && d.ibus_ma >= 0;
     // The K2's own contract when it is the sink (no device's request seen): its trigger's or its own PDO 1 hold (QA
     // 2026-12-15: a held 5V 3A read "no PD").
@@ -2954,7 +2960,7 @@ bool ConnectionPage::paint_overview(const MatchResult &r, const pd::SourceCaps &
     const bool stale[4] = {d.stale_charger, d.stale_cable, d.stale_sink, held && (d.stale_charger || d.stale_sink)};
     LinkSec x{&d, &facts_, verdict_, none_why_, 1};
     int16_t y = kit::kBodyY;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
         x.slots = i == focus ? kLinkFillRows : 1;
         int16_t h = 0;
         sec_y_[static_cast<std::size_t>(i)] = y;
@@ -2963,12 +2969,16 @@ bool ConnectionPage::paint_overview(const MatchResult &r, const pd::SourceCaps &
             return false;
         y = static_cast<int16_t>(y + h);
     }
-    sec_y_[4] = y;
-    if (slice_sig_[4] != uint32_t(y) + 1u) {   // the ground above the first section and under the last
+    sec_y_[3] = y;
+    if (slice_sig_[4] != uint32_t(y) + 1u) {   // the ground above the first section and between the list and the contract box
         slice_sig_[4] = uint32_t(y) + 1u;
         gfx_fill(ctx_.content, 0, 0, ctx_.content.w, kit::kBodyY, kBg);
-        if (y < kFooterY) gfx_fill(ctx_.content, 0, y, ctx_.content.w, static_cast<int16_t>(kFooterY - y), kBg);
+        if (y < kPinY) gfx_fill(ctx_.content, 0, y, ctx_.content.w, static_cast<int16_t>(kPinY - y), kBg);
     }
+    // The contract at its fixed place, its own signature: a reading repaints this box alone.
+    int16_t h = 0;
+    sec_y_[4] = kPinY;
+    if (!kit::paint_section(ctx_.content, kBuild[3], &x, kPinY, false, stale[3], h, slice_sig_[3], ctx_.budget)) return false;
     g_conn_body_passes++;
     return true;
 }

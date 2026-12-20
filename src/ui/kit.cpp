@@ -613,7 +613,7 @@ void SecOut::row(const SecRow &r) {
     if (vw) holes[nh++] = {tx, ty, vw, static_cast<int16_t>(kLabelFont.height)};
     if (ww) holes[nh++] = {static_cast<int16_t>(kSecRight - ww), ty, ww, static_cast<int16_t>(kLabelFont.height)};
     if (r.live) holes[nh++] = {kSecLiveX, static_cast<int16_t>(y + 2), 2, static_cast<int16_t>(kSecRowH - 4)};
-    fill_except(c, {gx_, y, static_cast<int16_t>(c.w - gx_), kSecRowH}, holes, nh, ground_);
+    fill_except(c, {gx_, y, static_cast<int16_t>(c.w - gx_ - rin_), kSecRowH}, holes, nh, ground_);
     if (r.live) gfx_fill(c, kSecLiveX, static_cast<int16_t>(y + 2), 2, static_cast<int16_t>(kSecRowH - 4), dim ? kInk2 : kInk);
     if (r.badge != SecRow::None) badge_box(c, kSecBadgeX, ty, r.badge, r.key, dim, ground_);
     static constexpr uint16_t kRowInk[4] = {kInk, kInk, kInk2, kCaution};
@@ -631,8 +631,9 @@ bool paint_section(const Surface &c, SecBuild fn, const void *ctx, int16_t y, bo
     SecOut o;
     fn(s, o, ctx);
     if (stale) s.make_stale();
-    h = section_h(o.n_);
-    uint32_t hs = mix_u32(o.h_, uint32_t(s.dim) | uint32_t(s.focused) << 1 | uint32_t(s.warn) << 2 | uint32_t(s.n) << 4 |
+    const bool pin = s.pin;
+    h = pin ? pinned_h(o.n_) : section_h(o.n_);
+    uint32_t hs = mix_u32(o.h_, uint32_t(s.dim) | uint32_t(s.focused) << 1 | uint32_t(s.warn) << 2 | uint32_t(pin) << 3 | uint32_t(s.n) << 4 |
                                     uint32_t(o.n_) << 8 | uint32_t(uint16_t(y)) << 16);
     hs = mix(hs, s.name);
     for (int i = 0; i < s.n; i++) hs = mix(mix_u32(hs, 0x100u | s.chip[i].k), s.chip[i].t.view());
@@ -641,35 +642,41 @@ bool paint_section(const Surface &c, SecBuild fn, const void *ctx, int16_t y, bo
     if (bg && !bg->admit(static_cast<int>(c.w) * h, true)) return false;
     sig = hs;
 
-    const bool focus_bar = s.focused && kFocusBar != 0;
-    const bool has_bar = focus_bar || (!s.focused && s.warn);
+    const bool focus_bar = !pin && s.focused && kFocusBar != 0;
+    const bool has_bar = focus_bar || (!pin && !s.focused && s.warn);
     const uint16_t ground = s.focused ? kFocusFill : (s.warn ? kCautionT : kBg);
-    const int16_t gx = has_bar ? 3 : 0, body_h = static_cast<int16_t>(h - kSecGapH);
+    const int16_t gx = pin ? kPinInset : has_bar ? 3 : 0, rin = pin ? kPinInset : 0;
+    const int16_t body_h = static_cast<int16_t>(h - kSecGapH);
     if (has_bar) gfx_fill(c, 0, y, 3, body_h, focus_bar ? kFocusBar : kCaution);
+    const int16_t top = pin ? static_cast<int16_t>(y + 2) : y;   // the heading's top: under the outline and its pad
 
-    // the heading: the name, then the chips that fit, right-aligned before the drill lane
-    const int16_t ty = static_cast<int16_t>(y + (kSecHeadH - kLabelFont.height) / 2);
-    const int16_t chip_y = static_cast<int16_t>(y + (kSecHeadH - kChipH) / 2);
+    // the heading: the icon and the name, then the chips that fit, right-aligned before the drill lane
+    const int16_t ty = static_cast<int16_t>(top + (kSecHeadH - kLabelFont.height) / 2);
+    const int16_t chip_y = static_cast<int16_t>(top + (kSecHeadH - kChipH) / 2);
+    const int16_t nx = s.icon >= 0 ? static_cast<int16_t>(kSecBadgeX + kIconSize + 4) : kSecBadgeX;   // the name's x
+    const int16_t iy = static_cast<int16_t>(top + (kSecHeadH - kIconSize) / 2);
     const int16_t tw = static_cast<int16_t>(text_width(kLabelFont, s.name));
     const int16_t end = s.focused ? kSecChipEnd : kSecRight;
     int shown = 0;
     int16_t used = 0;
     for (; shown < s.n; shown++) {
         const int16_t cw = static_cast<int16_t>(chip_w(s.chip[shown]) + (shown ? 2 : 0));
-        if (end - used - cw < kSecBadgeX + tw + 6) break;
+        if (end - used - cw < nx + tw + 6) break;
         used = static_cast<int16_t>(used + cw);
     }
-    Box holes[kSecChips + 1];
+    Box holes[kSecChips + 2];
     int nh = 0;
-    if (tw) holes[nh++] = {kSecBadgeX, ty, tw, static_cast<int16_t>(kLabelFont.height)};
+    if (s.icon >= 0) holes[nh++] = {kSecBadgeX, iy, kIconSize, kIconSize};
+    if (tw) holes[nh++] = {nx, ty, tw, static_cast<int16_t>(kLabelFont.height)};
     int16_t cx[kSecChips] = {};
     for (int i = 0, x = end - used; i < shown; i++) {
         cx[i] = static_cast<int16_t>(x);
         holes[nh++] = {cx[i], chip_y, chip_w(s.chip[i]), kChipH};
         x += chip_w(s.chip[i]) + 2;
     }
-    fill_except(c, {gx, y, static_cast<int16_t>(c.w - gx), kSecHeadH}, holes, nh, ground);
-    if (tw) gfx_text(c, kLabelFont, kSecBadgeX, ty, s.name, s.warn && !s.focused ? kCaution : kInk2, ground);
+    fill_except(c, {gx, top, static_cast<int16_t>(c.w - gx - rin), kSecHeadH}, holes, nh, ground);
+    if (s.icon >= 0) draw_icon(c, kSecBadgeX, iy, Icon(s.icon), s.dim ? kInk3 : kInk2, ground);
+    if (tw) gfx_text(c, kLabelFont, nx, ty, s.name, s.warn && !s.focused ? kCaution : kInk2, ground);
     for (int i = 0; i < shown; i++) draw_ident_chip(c, cx[i], chip_y, s.chip[i], ground, false, s.dim);
     if (s.focused) draw_drill(c, kSecRight, static_cast<int16_t>(y + kSecHeadH / 2), kFocusBar ? kFocusBar : kOnFocus);
 
@@ -677,12 +684,25 @@ bool paint_section(const Surface &c, SecBuild fn, const void *ctx, int16_t y, bo
     SecOut p;
     p.c_ = &c;
     p.dim_ = s.dim;
-    p.y_ = static_cast<int16_t>(y + kSecHeadH);
+    p.y_ = static_cast<int16_t>(top + kSecHeadH);
     p.gx_ = gx;
+    p.rin_ = rin;
     p.ground_ = ground;
     s.n = 0;   // the heading is painted: the second build only streams its rows
     s.dim = s.warn = false;
     fn(s, p, ctx);
+    if (pin) {   // the kInk3 outline (muted, never a focus colour), its two pads and the ground outside it (the box is the whole h: no rule under it)
+        const int16_t fw = static_cast<int16_t>(c.w - 4), fy = static_cast<int16_t>(y + h - 1);
+        gfx_fill(c, 2, y, fw, 1, kInk3);
+        gfx_fill(c, 2, fy, fw, 1, kInk3);
+        gfx_fill(c, 2, static_cast<int16_t>(y + 1), 1, static_cast<int16_t>(h - 2), kInk3);
+        gfx_fill(c, static_cast<int16_t>(c.w - 3), static_cast<int16_t>(y + 1), 1, static_cast<int16_t>(h - 2), kInk3);
+        gfx_fill(c, 3, static_cast<int16_t>(y + 1), static_cast<int16_t>(c.w - 6), 1, ground);
+        gfx_fill(c, 3, static_cast<int16_t>(fy - 1), static_cast<int16_t>(c.w - 6), 1, ground);
+        gfx_fill(c, 0, y, 2, h, kBg);
+        gfx_fill(c, static_cast<int16_t>(c.w - 2), y, 2, h, kBg);
+        return true;
+    }
     const int16_t gy = static_cast<int16_t>(y + body_h);
     gfx_fill(c, 0, gy, c.w, 1, kBg);
     gfx_fill(c, 0, static_cast<int16_t>(gy + 1), c.w, 1, kRule);
