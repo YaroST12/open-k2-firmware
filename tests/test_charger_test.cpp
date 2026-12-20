@@ -6087,6 +6087,61 @@ static void test_a_legacy_exit_without_a_contract_detaches_at_the_bound() {
         CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), "DLhD");
     }
 }
+// A Hard Reset (either side's) inside the exit wait moves the bound: the Rd-off waits for the recovery (Anker A120M 2026-12-21: the
+// bound fired inside the Hard Reset recovery). hr_at: offsets from the hold at which the source resets; gone: VBUS stays dark after it.
+struct ExitRun { uint32_t hold_at = 0, detach_at = 0; bool contract = false; };
+static ExitRun legacy_exit_run(Fake& f, ct::Runner& r, const std::vector<uint32_t>& hr_at, bool gone) {
+    ExitRun x; size_t next_hr = 0;
+    for (unsigned n = 0; n < 300000 && f.detaches < 2; n += 10) {
+        f.tick(r, 10);
+        if (f.holds == 1 && !x.hold_at) x.hold_at = f.in.now;
+        if (x.hold_at && next_hr < hr_at.size() && f.in.now >= x.hold_at + hr_at[next_hr]) {
+            ++next_hr; f.source_hard_reset();
+            if (gone) { f.dip_until = 0; f.in.vbus_mv = 0; }
+        }
+    }
+    if (f.detaches >= 2) { x.detach_at = f.detach_times.back(); x.contract = f.detach_contract.back(); }
+    return x;
+}
+static void test_a_hard_reset_in_the_legacy_exit_wait_moves_the_bound() {
+    const auto units = with_units(ct::bit(A::Qc2), {ct::Unit::Qc2});
+    {   // the contract returns at +4.0 s (past the plain 3 s bound): the Rd-off waits for it
+        Fake f; f.step_ms = 10; f.contract_delay_ms = 60000; f.reset_dark_ms = 1500; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, units, f.in, true), ct::Reason::None);
+        const ExitRun x = legacy_exit_run(f, r, {2500}, false);
+        CHECK_EQ(x.contract, true);
+        CHECK_EQ(x.detach_at - x.hold_at >= 4000, true); CHECK_EQ(x.detach_at - x.hold_at <= 4030, true);
+        CHECK_EQ(run_until(f, r, [&] { return !r.busy(); }, 300000), true);
+        CHECK_EQ(r.state(), ct::State::Done);
+    }
+    {   // the source resets and never answers again (VBUS stuck low, not dark): kLegacyExitHrMs after the Hard Reset
+        Fake f; f.step_ms = 10; f.contract_delay_ms = 60000; f.reset_dark_ms = 600000; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, units, f.in, true), ct::Reason::None);
+        const ExitRun x = legacy_exit_run(f, r, {2500}, false);
+        CHECK_EQ(x.contract, false);
+        CHECK_EQ(x.detach_at - x.hold_at >= 2500 + ct::kLegacyExitHrMs, true); CHECK_EQ(x.detach_at - x.hold_at <= 2500 + ct::kLegacyExitHrMs + 30, true);
+    }
+    {   // the source is gone after the reset (VBUS dark): kLegacyExitGoneMs after it, not the full wait
+        Fake f; f.step_ms = 10; f.contract_delay_ms = 60000; f.reset_dark_ms = 600000; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, units, f.in, true), ct::Reason::None);
+        const ExitRun x = legacy_exit_run(f, r, {1000}, true);
+        CHECK_EQ(x.contract, false);
+        CHECK_EQ(x.detach_at - x.hold_at >= 1000 + ct::kLegacyExitGoneMs, true); CHECK_EQ(x.detach_at - x.hold_at <= 1000 + ct::kLegacyExitGoneMs + 30, true);
+    }
+    {   // a source that keeps resetting: the cap from the hold ends it
+        Fake f; f.step_ms = 10; f.contract_delay_ms = 60000; f.reset_dark_ms = 600000; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, units, f.in, true), ct::Reason::None);
+        const ExitRun x = legacy_exit_run(f, r, {1000, 3000, 5000, 7000, 9000, 11000, 13000}, false);
+        CHECK_EQ(x.contract, false);
+        CHECK_EQ(x.detach_at - x.hold_at >= ct::kLegacyExitCapMs, true); CHECK_EQ(x.detach_at - x.hold_at <= ct::kLegacyExitCapMs + 30, true);
+    }
+    {   // no Hard Reset: the plain bound as before
+        Fake f; f.step_ms = 10; f.contract_delay_ms = 60000; ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, units, f.in, true), ct::Reason::None);
+        const ExitRun x = legacy_exit_run(f, r, {}, false);
+        CHECK_EQ(x.detach_at - x.hold_at >= ct::kLegacyExitMs, true); CHECK_EQ(x.detach_at - x.hold_at <= ct::kLegacyExitMs + 30, true);
+    }
+}
 // A source that never listed PD has nothing to talk to: the run ends as before (no hold, one detach).
 static void test_a_legacy_exit_on_a_non_pd_source_is_unchanged() {
     Fake f; f.caps = {}; ct::Runner r(f);
@@ -10264,7 +10319,7 @@ int main() {
     test_avs_current_and_bad_offers(); test_pd_plan_follows_a_list_that_grows_during_the_attach(); test_reannounced_identical_caps_are_not_a_change();
     test_measured_dwell_and_plan_capacity();
     test_usb_a_sag_tail_session_is_not_source_lost(); test_usb_a_sag_tail_waits_for_vbus_to_climb(); test_usb_a_sag_tail_with_dead_or_low_vbus_is_still_lost(); test_session_change_in_baseline_without_a_sag_is_still_lost(); test_usb_a_midrow_session_opens_the_adopt_window(); test_usb_a_sag_dip_under_1v_inside_the_window_waits();
-    test_cut_in_the_row_then_a_clean_retry_passes(); test_a_retried_first_scp_row_replans_like_an_unretried_one(); test_a_retried_first_scp_row_keeps_the_rows_a_wide_list_offers(); test_a_retried_first_ufcs_row_replans_like_an_unretried_one(); test_ufcs_after_a_port_restart_waits_like_a_fresh_attach(); test_the_unit_detach_waits_for_a_settled_source_after_an_fc_release(); test_a_run_that_ends_detached_presents_no_rd(); test_a_run_that_ends_attached_keeps_its_attach(); test_a_legacy_unit_ends_on_a_5v_contract_before_the_rd_off(); test_a_legacy_exit_without_a_contract_detaches_at_the_bound(); test_a_legacy_exit_on_a_non_pd_source_is_unchanged(); test_a_cancel_around_the_legacy_exit(); test_a_silent_ufcs_retry_after_a_cut_names_the_cut(); test_a_retried_first_vooc_family_row_ends_like_an_unretried_one(); test_several_cuts_in_a_row_then_a_clean_retry_passes(); test_every_retry_cut_is_a_skip_not_a_fail(); test_the_retries_are_counted_per_row(); test_a_cut_that_reads_no_response_does_not_skip_the_family(); test_a_loss_that_does_not_come_back_in_the_window_is_a_fail();
+    test_cut_in_the_row_then_a_clean_retry_passes(); test_a_retried_first_scp_row_replans_like_an_unretried_one(); test_a_retried_first_scp_row_keeps_the_rows_a_wide_list_offers(); test_a_retried_first_ufcs_row_replans_like_an_unretried_one(); test_ufcs_after_a_port_restart_waits_like_a_fresh_attach(); test_the_unit_detach_waits_for_a_settled_source_after_an_fc_release(); test_a_run_that_ends_detached_presents_no_rd(); test_a_run_that_ends_attached_keeps_its_attach(); test_a_legacy_unit_ends_on_a_5v_contract_before_the_rd_off(); test_a_legacy_exit_without_a_contract_detaches_at_the_bound(); test_a_hard_reset_in_the_legacy_exit_wait_moves_the_bound(); test_a_legacy_exit_on_a_non_pd_source_is_unchanged(); test_a_cancel_around_the_legacy_exit(); test_a_silent_ufcs_retry_after_a_cut_names_the_cut(); test_a_retried_first_vooc_family_row_ends_like_an_unretried_one(); test_several_cuts_in_a_row_then_a_clean_retry_passes(); test_every_retry_cut_is_a_skip_not_a_fail(); test_the_retries_are_counted_per_row(); test_a_cut_that_reads_no_response_does_not_skip_the_family(); test_a_loss_that_does_not_come_back_in_the_window_is_a_fail();
     test_a_dip_shorter_than_the_minimum_is_no_cut(); test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut(); test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run(); test_a_fall_in_a_raised_row_is_no_cut_casualty(); test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer(); test_a_source_hard_reset_in_a_silent_vooc_session_is_blocked_by_pd(); test_the_10_unit_run_over_every_cut_phase_ends_as_without_cuts();
     test_a_cut_in_the_first_baseline_waits_for_the_comeback(); test_a_baseline_dip_that_does_not_come_back_still_stops();
     test_custom_unit_list_runs_in_order(); test_pd_unit_attaches_with_a_contract(); test_a_failed_unit_does_not_stop_the_run();

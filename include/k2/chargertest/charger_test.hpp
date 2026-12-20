@@ -367,6 +367,13 @@ inline constexpr uint32_t kFcExitSeeMs = 2000, kFcExitQuietMs = 3000, kFcExitMax
 // fallback, Get_Source_Cap, comes at 400 ms). Detaches from a PD Ready contract never latched an Anker A120M (hundreds in soaks);
 // about 1 in 15-20 Rd-offs that ended a PD-silent session did (2026-12-20/21).
 inline constexpr uint32_t kLegacyExitMs = 3000;
+// A Hard Reset (the K2's or the source's) inside that wait moves the bound: the Rd-off must not land in the recovery (Anker A120M
+// 2026-12-21: our PS_RDY timeout Hard Reset at +1.5 s, the source's own at +2.6 s, the bound fired at +3.0 s). kLegacyExitHrMs after the
+// LAST Hard Reset: tSrcRecover (0.66-1 s of VBUS off) + tSrcTurnOn (up to 275 ms) + the caps (tTypeCSendSourceCap 100-200 ms) + the
+// Request, Accept and PS_RDY is about 2 s, the Anker's own port restart about 1 s; 5 s covers a second slow turn-on. kLegacyExitGoneMs:
+// VBUS under 1 V that long after a Hard Reset is a source that is gone (three of the Anker's restarts), nothing left to disturb.
+// kLegacyExitCapMs from the hold ends it whatever happens (a source resetting in a loop).
+inline constexpr uint32_t kLegacyExitHrMs = 5000, kLegacyExitGoneMs = 3000, kLegacyExitCapMs = 12000;
 constexpr bool dip_reading(int mv) { return mv >= kDipMinMv && mv < pd::kVSafe5MinMv; }
 // What the first Legacy attach of the last run did; the report card keeps it with its duration (ms from the unit's detach).
 // InContract is no longer produced (stored cards of the old flow still carry it).
@@ -1336,6 +1343,7 @@ private:
     bool own_rel_ K2_BSS_INIT(false); uint8_t reann_ K2_BSS_INIT(0); uint32_t own_rel_ms_ K2_BSS_INIT(0);
     uint32_t fc_rel_ms_ K2_BSS_INIT(0);
     bool lx_ K2_BSS_INIT(false); uint32_t lx_ms_ K2_BSS_INIT(0);   // the legacy exit and its start
+    uint32_t lx_hr_ K2_BSS_INIT(0), lx_hr_ms_ K2_BSS_INIT(0), lx_dark_ms_ K2_BSS_INIT(0);   // link_resets() at the start, the last Hard Reset's time (0 = none), VBUS dark since
     // The fc exit watch: the last reading outside vSafe5V after the output had settled (0 = none), the VBUS minimum since the release and its time, the departures.
     uint32_t fc_bad_ms_ K2_BSS_INIT(0), fc_min_ms_ K2_BSS_INIT(0); int fc_min_mv_ K2_BSS_INIT(0); uint8_t fc_dips_ K2_BSS_INIT(0); bool fc_bad_open_ K2_BSS_INIT(false), fc_settled_ K2_BSS_INIT(false);
     uint32_t oppo_dark_ms_ K2_BSS_INIT(0);   // since when this OPPO-identity attach has had Rp and no vSafe5V (0 = not now)

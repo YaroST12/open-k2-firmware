@@ -1097,6 +1097,7 @@
   "1100": "[TEST] cable arm refused: identity err=%u\n",
   "1101": "[TEST] cable arm refused: Ra %s\n",
   "1102": "[CT] legacy exit: 5V contract in %ums, Rd off\n",
-  "1103": "[CT] legacy exit: no contract in %ums (%s), Rd off\n"
+  "1103": "[CT] legacy exit: no contract in %ums (%s), Rd off\n",
+  "1104": "[CT] legacy exit: 5V contract in %ums after a Hard Reset, Rd off\n"
  }
 }

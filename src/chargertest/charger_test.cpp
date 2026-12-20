@@ -2803,18 +2803,24 @@ bool Runner::legacy_exit_wanted(const Input& in) const {
     return mode_ == Mode::Legacy && legacy_active_ && !selfpwr_ && evidence_.num_pdos > 0 && !in.inline_load && safe5(in.vbus_mv);
 }
 void Runner::begin_legacy_exit(const Input& in) {
-    lx_ = true; lx_ms_ = in.now;
+    lx_ = true; lx_ms_ = in.now; lx_hr_ = link_resets(in.pd); lx_hr_ms_ = lx_dark_ms_ = 0;
     state_ = State::Attach; att_ms_ = in.now; stable_ = false;
     attached_ = legacy_active_ = false;   // the hold gives the PD policy back: the run's end has no legacy_only(false) / rescan left to do
     env_.hold(Mode::Pd);
 }
 void Runner::poll_legacy_exit(const Input& in, const pd::SourceCaps& caps) {
     const uint32_t waited = in.now - lx_ms_;
+    if (link_resets(in.pd) != lx_hr_) { lx_hr_ = link_resets(in.pd); lx_hr_ms_ = in.now ? in.now : 1; }   // either side's Hard Reset
+    const bool hr = lx_hr_ms_ != 0;
+    if (hr && in.vbus_mv >= 0 && in.vbus_mv < kDipMinMv) { if (!lx_dark_ms_) lx_dark_ms_ = in.now ? in.now : 1; } else lx_dark_ms_ = 0;
+    const bool gone = lx_dark_ms_ && in.now - lx_dark_ms_ >= kLegacyExitGoneMs;
     const bool contract = caps.valid && caps.active_cc && in.pd.state == pd::SinkState::Ready && in.pd.pos == 1 && safe5(in.vbus_mv);
-    if (!contract && waited < kLegacyExitMs) return;
-    if (contract) K2LOG("[CT] legacy exit: 5V contract in %ums, Rd off\n", unsigned(waited));
+    const bool over = hr ? in.now - lx_hr_ms_ >= kLegacyExitHrMs || waited >= kLegacyExitCapMs : waited >= kLegacyExitMs;
+    if (!contract && !over && !gone) return;
+    if (contract && hr) K2LOG("[CT] legacy exit: 5V contract in %ums after a Hard Reset, Rd off\n", unsigned(waited));
+    else if (contract) K2LOG("[CT] legacy exit: 5V contract in %ums, Rd off\n", unsigned(waited));
     else K2LOG("[CT] legacy exit: no contract in %ums (%s), Rd off\n", unsigned(waited),
-               !caps.valid ? K2_P("no caps") : !safe5(in.vbus_mv) ? K2_P("VBUS off 5 V") : K2_P("not Ready at PDO 1"));
+               gone ? K2_P("source gone") : hr ? K2_P("hard reset") : !caps.valid ? K2_P("no caps") : !safe5(in.vbus_mv) ? K2_P("VBUS off 5 V") : K2_P("not Ready at PDO 1"));
     lx_ = false;
     ending_ = true; begin_detach(in);
 }
