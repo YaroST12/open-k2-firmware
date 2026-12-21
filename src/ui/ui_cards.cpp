@@ -25,6 +25,8 @@
 
 namespace k2 {
 
+int clamp_row(int row, int last) { return std::clamp(row, 0, last); }
+
 namespace rc = report_card;
 namespace tone = report_card::tone;
 
@@ -687,15 +689,14 @@ std::string_view cards_unit_label(const rc::Card &c, const CardNotes &notes, int
             provenance::Prov p;
             if (!cards_note_prov(notes, p)) return 0;
             char t[24];
-            std::size_t n = k == NoteKind::Firmware ? provenance::fw_short(p.fw, t, sizeof t) : provenance::cable_short(p, t, sizeof t);
-            if (text_width(kSmall, std::string_view(t, n)) + 4 > cell_room(width, 1, 0)) {   // a long spoof label: its rating, "Spoof 5A 20V"
-                StrBuf<24> r;
+            StrBuf<24> r;
+            std::string_view label(t, k == NoteKind::Firmware ? provenance::fw_short(p.fw, t, sizeof t) : provenance::cable_short(p, t, sizeof t));
+            if (text_width(kSmall, label) + 4 > cell_room(width, 1, 0)) {   // a long spoof label: its rating, "Spoof 5A 20V"
                 r.put(K2_P("Spoof"));
                 if (p.max_a) r.put_char(' ').put_u32(p.max_a).put(K2_P("A ")).put_u32(p.max_v).put_char('V');
-                n = std::min<std::size_t>(r.size(), sizeof t);
-                std::memcpy(t, r.view().data(), n);
+                label = r.view();
             }
-            b.add(kit::Verdict::None, std::string_view(t, n));
+            b.add(kit::Verdict::None, label);
         } else {
             note_cells(b, k, mi);
         }
@@ -811,6 +812,18 @@ void CardsPage::share_cur() {
     ctx_.ui->show_share(len, ctx_.now);
 }
 
+// Another page asked for this card (0 = none): open it in view `m`.
+bool CardsPage::select(uint16_t no, Mode m) {
+    for (int i = 0; no != 0 && i < n_; ++i) {
+        if (nums_[i] != no) continue;
+        idx_ = i;
+        load_cur();
+        mode_ = m;
+        return true;
+    }
+    return false;
+}
+
 void CardsPage::enter() {
     idx_ = 0;
     row_ = 0;
@@ -819,21 +832,10 @@ void CardsPage::enter() {
     note_.clear();
     note_until_ = 0;
     refresh();
-    from_ct_ = false;
-    if (const uint16_t ct = take_ct_open_card(); ct != 0) {   // the charger test's "Last result": this card's results
-        for (int i = 0; i < n_; ++i)
-            if (nums_[i] == ct) { idx_ = i; row_ = 0; load_cur(); mode_ = Mode::Detail; from_ct_ = true; break; }
-    }
+    from_ct_ = select(take_ct_open_card(), Mode::Detail);   // the charger test's "Last result": this card's results
     const uint16_t want = ctx_.keep.pdspec.open_card;   // PD Spec's "Last result" asked for this card's section
     ctx_.keep.pdspec.open_card = 0;
-    for (int i = 0; want != 0 && i < n_; ++i) {
-        if (nums_[i] != want) continue;
-        idx_ = i;
-        load_cur();
-        mode_ = Mode::Spec;
-        from_spec_ = true;
-        break;
-    }
+    from_spec_ = select(want, Mode::Spec);
     painted_ = false;
     content_sig_ = 0;
     foot_.invalidate();
@@ -851,54 +853,56 @@ void CardsPage::invalidate() {
     foot_.invalidate();
 }
 
+bool CardsPage::go(Mode m) {
+    mode_ = m;
+    painted_ = false;
+    return true;
+}
+
+// Compat then Delete, the pages below a card's last row; BACK returns to `from`.
+bool CardsPage::go_tail(Mode from) {
+    back_mode_ = from;
+    confirm_until_ = 0;
+    return go(compat_stop() ? Mode::Compat : Mode::Delete);
+}
+
+bool CardsPage::leave_tail() {
+    if (n_ > 0) load_cur();
+    return go(n_ > 0 ? back_mode_ : Mode::List);
+}
+
 bool CardsPage::on_event(Event e) {
     if (e.press == Press::Long && e.button == Button::Ok && (mode_ == Mode::Detail || mode_ == Mode::Spec)) {   // Share: the card as QR
         share_cur();
         return true;
     }
     if (e.press != Press::Short) return false;
+    const int step = e.button == Button::Plus ? 1 : e.button == Button::Minus ? -1 : 0;
     switch (mode_) {
     case Mode::List:
         if (e.button == Button::Ok) {
             if (n_ == 0) return true;
             row_ = 0;
             load_cur();   // the units +/- moves over, before the first paint
-            mode_ = spec_only() ? Mode::Spec : Mode::Detail;
-            painted_ = false;
-            return true;
+            return go(spec_only() ? Mode::Spec : Mode::Detail);
         }
-        if (e.button == Button::Plus || e.button == Button::Minus) {
-            if (n_ > 0) idx_ = std::clamp(idx_ + (e.button == Button::Plus ? 1 : -1), 0, n_ - 1);
-            painted_ = false;
-            return true;
+        if (step) {
+            if (n_ > 0) idx_ = clamp_row(idx_ + step, n_ - 1);
+            return go(mode_);
         }
         return false;   // BACK pops the menu
     case Mode::Spec:
         if (e.button == Button::Minus && row_ == 0 && !from_spec_ && cards_has_test(cur_)) {   // up past the first check: the test section's last unit
             load_cur();   // the steps take the section's room back
-            mode_ = Mode::Detail;
             row_ = rows() - 1;
-            painted_ = false;
-            return true;
+            return go(Mode::Detail);
         }
-        if (e.button == Button::Plus && row_ >= int(specsec::kToolCells) - 1) {   // down past the last check: Compat (then Delete)
-            back_mode_ = Mode::Spec;
-            mode_ = compat_stop() ? Mode::Compat : Mode::Delete;
-            confirm_until_ = 0;
-            painted_ = false;
-            return true;
+        if (step > 0 && row_ >= int(specsec::kToolCells) - 1) return go_tail(Mode::Spec);   // down past the last check
+        if (step) {
+            row_ = clamp_row(row_ + step, int(specsec::kToolCells) - 1);
+            return go(mode_);
         }
-        if (e.button == Button::Plus || e.button == Button::Minus) {
-            row_ = std::clamp(row_ + (e.button == Button::Plus ? 1 : -1), 0, int(specsec::kToolCells) - 1);
-            painted_ = false;
-            return true;
-        }
-        if (e.button == Button::Back) {
-            if (from_spec_) return false;   // BACK pops to PD Spec
-            mode_ = Mode::List;
-            painted_ = false;
-            return true;
-        }
+        if (e.button == Button::Back) return from_spec_ ? false : go(Mode::List);   // from PD Spec: BACK pops to it
         if (e.button == Button::Ok) {   // the check's value and limit, over the card head
             const int t = spectext::view_tool(row_);
             StrBuf<48> s;
@@ -910,22 +914,14 @@ bool CardsPage::on_event(Event e) {
         }
         return false;
     case Mode::Detail:
-        if (e.button == Button::Plus && row_ >= rows() - 1) {   // down past the last unit: the PD SPEC section, else Compat (then Delete)
-            if (cur_has_spec_) {
-                mode_ = Mode::Spec;
-                row_ = 0;
-            } else {
-                back_mode_ = Mode::Detail;
-                mode_ = compat_stop() ? Mode::Compat : Mode::Delete;
-                confirm_until_ = 0;
-            }
-            painted_ = false;
-            return true;
+        if (step > 0 && row_ >= rows() - 1) {   // down past the last unit: the PD SPEC section, else Compat (then Delete)
+            if (!cur_has_spec_) return go_tail(Mode::Detail);
+            row_ = 0;
+            return go(Mode::Spec);
         }
-        if (e.button == Button::Plus || e.button == Button::Minus) {   // move the focus over the units (cur_ and its grid are loaded)
-            row_ = std::clamp(row_ + (e.button == Button::Plus ? 1 : -1), 0, rows() - 1);
-            painted_ = false;
-            return true;
+        if (step) {   // move the focus over the units (cur_ and its grid are loaded)
+            row_ = clamp_row(row_ + step, rows() - 1);
+            return go(mode_);
         }
         if (e.button == Button::Ok) {   // the focused row's toast, over the card head
             StrBuf<48> s;
@@ -933,10 +929,7 @@ bool CardsPage::on_event(Event e) {
             if (s.size()) ctx_.toast.show(tone, s.view(), ctx_.now, kToastDefaultMs, true);
             return true;
         }
-        if (e.button == Button::Back) {
-            if (from_ct_) return false;   // BACK pops to the charger test's Review
-            mode_ = Mode::List; painted_ = false; return true;
-        }
+        if (e.button == Button::Back) return from_ct_ ? false : go(Mode::List);   // from the charger test: BACK pops to its Review
         return false;
     case Mode::Compat:
         if (e.button == Button::Ok) {
@@ -945,18 +938,11 @@ bool CardsPage::on_event(Event e) {
 #endif
             return true;
         }
-        if (e.button == Button::Plus) {
-            mode_ = Mode::Delete;
+        if (step > 0) {
             confirm_until_ = 0;
-            painted_ = false;
-            return true;
+            return go(Mode::Delete);
         }
-        if (e.button == Button::Back || e.button == Button::Minus) {
-            if (n_ > 0) load_cur();
-            mode_ = n_ > 0 ? back_mode_ : Mode::List;
-            painted_ = false;
-            return true;
-        }
+        return leave_tail();   // Back, -
         return true;
     case Mode::Delete: {
         const bool armed = confirm_until_ != 0 && int32_t(ctx_.now - confirm_until_) < 0;
@@ -971,28 +957,15 @@ bool CardsPage::on_event(Event e) {
             const bool more = n_ > 0 && rc::hw::group(nums_[idx_], g) > 1;   // other lists of the charger stay
             const bool ok = n_ > 0 && rc::hw::remove(nums_[idx_]) == rc::Err::Ok;
             refresh();
-            mode_ = Mode::List;
             from_spec_ = from_ct_ = false;
             note_.clear();
             note_.put(ok ? (more ? K2_P("List deleted") : K2_P("Card deleted")) : K2_P("Delete failed"));
             note_color_ = ok ? kOk : kError;
             note_until_ = ctx_.now + 2500;
-            painted_ = false;
-            return true;
+            return go(Mode::List);
         }
-        if (armed) return true;   // any other key only disarms
-        if (e.button == Button::Minus && compat_stop()) {
-            mode_ = Mode::Compat;
-            painted_ = false;
-            return true;
-        }
-        if (e.button == Button::Back || e.button == Button::Minus) {
-            if (n_ > 0) load_cur();
-            mode_ = n_ > 0 ? back_mode_ : Mode::List;
-            painted_ = false;
-            return true;
-        }
-        return true;   // + does nothing: Delete is the last page
+        if (armed || step > 0) return true;   // any other key only disarms; + does nothing: Delete is the last page
+        return step < 0 && compat_stop() ? go(Mode::Compat) : leave_tail();
     }
     }
     return false;
@@ -1190,11 +1163,10 @@ void CardsPage::paint_head(kit::Verdict v, std::string_view title, std::string_v
     else put_line(c, kLabelFont, 8, 44, c.w - 16, sub, sub_ink, kBg);
 }
 
-// One line of the open card's grid; when steps are stored, delegates to the shared Results grid painter.
+// One line of the open card's grid (`out` comes in fresh: kit::ResultGrid makes one per call); when steps are stored, delegates to the shared Results grid painter.
 void CardsPage::grid_row_fn(void *self, int index, kit::ResultRowSpec &out) {
     CardsPage &p = *static_cast<CardsPage *>(self);
     if (p.steps_n_ > 0 && index >= int(p.compact_line_n_)) {   // the NOTES rows under the steps' grid: one unit, one line each
-        out = {};
         const int k = index - int(p.compact_line_n_);
         if (k >= p.notes_.n) return;
         const int u = base_units(p.cur_) + k;
@@ -1219,7 +1191,6 @@ void CardsPage::grid_row_fn(void *self, int index, kit::ResultRowSpec &out) {
         build_grid_row(ga, index, p.grid_buf_, out);
         return;
     }
-    out = {};
     if (index < 0 || index >= p.grid_data_.lines) return;
     const GridLine &ln = p.grid_data_.line[index];
     if (ln.head) {
@@ -1264,7 +1235,7 @@ void CardsPage::paint_detail() {
     const Surface &c = ctx_.content;
     load_cur();
     const rc::Card &cd = cur_;
-    row_ = std::clamp(row_, 0, rows() - 1);
+    row_ = clamp_row(row_, rows() - 1);
     StrBuf<32> t;
     cur_title(t);
     StrBuf<32> id;
@@ -1305,7 +1276,6 @@ bool CardsPage::spec_only() {
 // One check of the open card's section, as the tool's Results lists it (a section that cannot be read shows every check pending).
 void CardsPage::spec_row_fn(void *self, int index, kit::ResultRowSpec &out) {
     CardsPage &p = *static_cast<CardsPage *>(self);
-    out = {};
     if (index < 0 || index >= int(specsec::kToolCells)) return;
     const auto t = std::size_t(spectext::view_tool(index));   // grouped rows, the record's cells
     const specsec::Cell cell = p.spec_no_ ? specsec::get_cell(p.spec_w(), p.spec_n_, t) : specsec::Cell{};
@@ -1319,7 +1289,7 @@ void CardsPage::paint_spec() {
     load_spec(cur_no_);
     // A held scratch arena (a screenshot's strips) refuses the read: draw nothing rather than "0P" with empty rows, and rebuild next tick.
     if (!spec_no_ && scratch::held()) { content_sig_ ^= 1u; return; }
-    row_ = std::clamp(row_, 0, int(specsec::kToolCells) - 1);
+    row_ = clamp_row(row_, int(specsec::kToolCells) - 1);
     unsigned n[3] = {};
     if (spec_no_) cards_spec_counts(spec_w(), spec_n_, n);
     StrBuf<32> t;

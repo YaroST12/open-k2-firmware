@@ -7,6 +7,7 @@
 #include <bit>
 #include <cstring>
 
+#include "k2/chargertest/le_bytes.hpp"
 #include "k2/core/scratch.hpp"
 #include "k2/core/strpack.hpp"
 
@@ -22,8 +23,7 @@ constexpr const char* const kPaths[kStageFiles] = {"/jr/h.rec",  "/jr/pd.sec", "
 constexpr const char* kStageDir = "/jr";   // k2-plain: fs path
 constexpr std::size_t kGap = 4;            // equal bytes between two changes that cost less than a run's own header
 
-std::uint16_t get16(const std::uint8_t* p) { return std::uint16_t(p[0] | p[1] << 8); }
-std::uint32_t get32(const std::uint8_t* p) { return std::uint32_t(get16(p)) | std::uint32_t(get16(p + 2)) << 16; }
+using le::get16, le::get32;
 constexpr std::uint16_t bit(std::size_t f) { return std::uint16_t(1u << f); }
 
 struct Run {
