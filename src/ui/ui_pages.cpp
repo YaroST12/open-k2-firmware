@@ -849,6 +849,13 @@ int SettingsPage::alias_row(Menu m) {
     }
 }
 
+void SettingsPage::bind_list() {
+    laid_headed_ = headed();
+    ctx_.rows.init(ctx_.content, list_y(), row_fn, this);
+    ctx_.rows.set_count(kK2Rows);
+    ctx_.rows.select(sel_);
+}
+
 void SettingsPage::enter() {
     if (editing_) commit();
     armed_at_ = 0;
@@ -856,9 +863,7 @@ void SettingsPage::enter() {
     if (is_head(static_cast<K2Row>(sel_))) sel_++;   // a heading is never focused (the last row is not one)
     epoch_ = settings::remote_epoch;
     sample();
-    ctx_.rows.init(ctx_.content, kListY, row_fn, this);
-    ctx_.rows.set_count(kK2Rows);
-    ctx_.rows.select(sel_);
+    bind_list();
     if (sel_ > 0 && is_head(static_cast<K2Row>(sel_ - 1))) ctx_.rows.show_from(sel_ - 1);   // a section's first row: its heading on top
     ctx_.rows.invalidate();
     static_step_ = 0;
@@ -875,15 +880,13 @@ void SettingsPage::draw_static() {
     if (static_step_ == 0) {
         if (bg && !bg->admit(140 * kBarH, true)) return;
         title_bar();
-        ctx_.rows.init(ctx_.content, kListY, row_fn, this);
-        ctx_.rows.set_count(kK2Rows);
-        ctx_.rows.select(sel_);
+        bind_list();
         foot_.invalidate();
         id_sig_ = 0;
         static_step_ = 1;
     }
     if (static_step_ == 1) {
-        const int16_t end = kit::list_end(kListY);
+        const int16_t end = kit::list_end(list_y());
         if (!ctx_.blank && end < ctx_.content.h) {
             const int cost = static_cast<int>(ctx_.content.w) * (ctx_.content.h - end);
             if (bg && !bg->admit(cost, true, true)) return;
@@ -1095,7 +1098,13 @@ void SettingsPage::update(uint32_t now_ms) {
     if (armed_at_ && now_ms - armed_at_ >= Ui::kConfirmWindowMs) disarm();
     title_badge(false);
     if (bg && bg->more) return;
-    paint_identity();
+    if (laid_headed_ != headed()) {   // the cursor crossed DISPLAY: the header goes or comes back, the rows move
+        bind_list();
+        ctx_.rows.invalidate();
+        id_sig_ = 0;
+        kit::fill_list_gap(ctx_.content, list_y());
+    }
+    if (headed()) paint_identity();
     if (bg && bg->more) return;
     ctx_.rows.select(sel_);
     ctx_.rows.draw(ctx_.now, bg);

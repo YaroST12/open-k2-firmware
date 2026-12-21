@@ -623,6 +623,8 @@ constexpr int16_t kResultRowH = 26, kResultRowHCur = 40;    // volt-only and wit
 // of the rule and the tallest verdict part (a volt-only row under a section rule: 26 - 1).
 constexpr int kMarkRowMaxPx = run_mark_px(208 - kResultLabelMinW - 1, kResultRowH - 1);
 constexpr int16_t kResultSectionH = 2;                      // the rule above a family's first row
+// A pair row (ResultRowSpec::label_w == kResultPair): two units side by side, each a left-aligned label and one cell on its half of the row.
+constexpr int16_t kResultPair = -1, kResultPairLabelW = 50;
 struct ResultCell {
     Verdict verdict = Verdict::Pending;
     std::string_view label;     // the volt text ("5V"), or the reason on a lone never-ran cell
@@ -637,6 +639,8 @@ struct ResultRowSpec {
     bool focus = false;         // the unit under the cursor
     int16_t label_w = 0;        // 0: the kResultLabelW strip, label right-aligned; else a column this wide, label left-aligned at x6
     std::string_view heading;   // the row's group: with section, a kResultHeadH overline replaces the 2 px rule (a pinned grid shows it on top)
+    std::string_view label2;    // a pair row's right unit (cells[1]; n 1: the right half is blank)
+    bool focus2 = false;
     uint8_t label_kind = 0;     // an OfferKind: the label is that badge, grey while no cell is offered or run (the charger test's grids only)
     Verdict label_mark = Verdict::None;   // not None: a deep sweep of the unit ran: "+S" after the label or kind badge ("PPS+S", "SCP+S")
                                           // in the worst sweep's verdict ink

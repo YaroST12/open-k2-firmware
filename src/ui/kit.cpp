@@ -60,7 +60,7 @@ bool browsing() { return g_browse; }
 
 namespace detail {
 LabelLayout label_layout(int16_t x, int16_t y, int16_t w, int16_t h, std::string_view label, char (&buf)[kFitBuf]) {
-    const Font &f = h >= 22 ? kSmall : kLabelFont;
+    const Font &f = h >= 22 && text_width(kSmall, label) <= w ? kSmall : kLabelFont;   // a label too wide for its cell steps down
     const std::string_view t = fit_text(f, label, w, buf);
     const int16_t tw = static_cast<int16_t>(text_width(f, t));
     return {&f, t, {static_cast<int16_t>(x + (w - tw) / 2), static_cast<int16_t>(y + (h - f.height) / 2), tw, f.height}};
@@ -863,7 +863,18 @@ int16_t cell_x0(const Surface &s, int n, int i, int16_t lw) {
 }
 
 // Verdict cell i of n in a row whose cell part starts at y and is vh tall (the 1 px gap column after it is not part of the box).
+Surface pair_half(const Surface &s, int k) {
+    const int16_t w = static_cast<int16_t>(s.w / 2);
+    return {static_cast<int16_t>(s.x + k * w), s.y, w, s.h};
+}
+
 CellRect verdict_cell_rect(const Surface &s, int16_t y, int16_t vh, int n, int i, int16_t lw) {
+    if (lw == kResultPair) {
+        const Surface half = pair_half(s, i);
+        CellRect r = verdict_cell_rect(half, y, vh, 1, 0, kResultPairLabelW);
+        r.x = static_cast<int16_t>(r.x + half.x - s.x);
+        return r;
+    }
     const int16_t x0 = cell_x0(s, n, i, lw), x1 = static_cast<int16_t>(cell_x0(s, n, i + 1, lw) - 1);
     return {x0, y, static_cast<int16_t>(x1 - x0), vh};
 }
@@ -992,6 +1003,19 @@ void ResultGrid::invalidate() {
 }
 
 namespace {
+void draw_pair_row(const Surface &s, int16_t y, int16_t h, const ResultRowSpec &r) {
+    if (r.section) {
+        draw_overline(s, y, r.heading);
+        y = static_cast<int16_t>(y + kResultHeadH);
+        h = static_cast<int16_t>(h - kResultHeadH);
+    }
+    for (int k = 0; k < 2; k++) {
+        const Surface half = pair_half(s, k);
+        if (k < r.n) draw_result_row(half, y, h, k ? r.label2 : r.label, &r.cells[k], 1, k ? r.focus2 : r.focus, false, kResultPairLabelW);
+        else gfx_fill(half, 0, y, half.w, h, kBg);
+    }
+}
+
 uint32_t row_hash(const ResultRowSpec &r, int16_t y, int16_t h, bool with_cur) {
     uint32_t k = mix_u32(static_cast<uint32_t>(r.n) | (static_cast<uint32_t>(r.section) << 4) |
                                          (static_cast<uint32_t>(r.focus) << 5) | (static_cast<uint32_t>(y) << 8) |
@@ -1002,6 +1026,7 @@ uint32_t row_hash(const ResultRowSpec &r, int16_t y, int16_t h, bool with_cur) {
     for (int i = 0; i < r.n; i++) live = live || (r.cells[i].verdict != Verdict::None && r.cells[i].verdict != Verdict::Skip);
     k = mix_u32(k, static_cast<uint32_t>(r.label_w) | (live ? 0x10000u : 0u));
     k = mix(k, r.label);
+    if (r.label_w == kResultPair) k = mix_u32(mix(k, r.label2), r.focus2);
     if (r.label_kind) k = mix_u32(k, r.label_kind);
     if (r.label_mark != Verdict::None) k = mix_u32(k, 0x100u | static_cast<uint32_t>(r.label_mark));
     if (r.section) k = mix(k, r.heading);
@@ -1227,7 +1252,8 @@ int ResultGrid::draw_some(int budget_px, int prefer, bool strict) {
                 if (!valid_[slot] || sig_[slot] != sh) {
                     const int cost = surf_.w * h + row_overlay_px(surf_, r, h, ~0u);
                     if (fits_budget(cost)) {
-                        draw_result_row(surf_, yy, h, r.label, r.cells, r.n, r.focus, r.section, r.label_w, r.heading, r.label_kind, r.label_mark);
+                        if (r.label_w == kResultPair) draw_pair_row(surf_, yy, h, r);
+                        else draw_result_row(surf_, yy, h, r.label, r.cells, r.n, r.focus, r.section, r.label_w, r.heading, r.label_kind, r.label_mark);
                         spent += cost;
                         sig_[slot] = sh; vd_[slot] = vd; core_[slot] = row_core(r, yy); valid_[slot] = true;
                         if (dot_on_ && dot_cell_.y >= yy && dot_cell_.y < yy + h) dot_on_ = false;   // the row covers the whole width
