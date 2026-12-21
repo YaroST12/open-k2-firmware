@@ -259,7 +259,7 @@ private:
         if (scan_.found()) hit(b_, b_lv_);
         else { a_ = prev_; a_lv_ = prev_lv_; finish(); }
     }
-    void hit(int bad, int bad_lv) {   // this pass named `bad`: its predecessor in the pass tracked
+    [[gnu::noinline]] void hit(int bad, int bad_lv) {   // this pass named `bad`: its predecessor in the pass tracked
         a_ = prev_; a_lv_ = prev_lv_; b_ = bad; b_lv_ = bad_lv; res_.kind = scan_.kind();
         if (f_ > floor_) { f_ = floor_; phase_ = Phase::Recheck; cur_ = a_; return; }   // again at the finer step, from the good point
         finish();

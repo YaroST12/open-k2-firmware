@@ -76,7 +76,7 @@ unsigned choose_scale(const Seg& a, const Seg& b, unsigned lo_mv, unsigned n) {
 
 namespace {
 // One part of a range's sweep as the reducer's segment (the record's points, clipped to the array).
-Seg seg_of(const ctsweep::RowView* r, std::span<const std::int16_t> pts) {
+[[gnu::noinline]] Seg seg_of(const ctsweep::RowView* r, std::span<const std::int16_t> pts) {
     if (!r || r->first >= pts.size()) return {};
     return {pts.subspan(r->first, std::min<std::size_t>(r->n, pts.size() - r->first)), r->lo_mv};
 }

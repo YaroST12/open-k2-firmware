@@ -78,7 +78,7 @@ std::size_t encode_header(std::span<std::uint8_t> out, std::uint32_t run_id, con
     return finish_record(out, Type::Header, kHeaderPayload);
 }
 
-void encode_row(std::uint8_t* p, const charger_test::Step& s) {
+[[gnu::noinline]] void encode_row(std::uint8_t* p, const charger_test::Step& s) {
     p[0] = std::uint8_t(s.group); p[1] = std::uint8_t(s.algorithm); p[2] = s.pos; p[3] = std::uint8_t(s.verdict);
     detail::put16(p + 4, s.mv); detail::put16(p + 6, s.ma); detail::put16(p + 8, s.measured_mv);
     p[10] = std::uint8_t(s.reason); p[11] = s.detail;
