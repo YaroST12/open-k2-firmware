@@ -20,6 +20,12 @@
 #include <type_traits>
 
 namespace k2::charger_test {
+// The unit and verdict sets the Runner's row scans take (count_rows, skip_rows, end_rows).
+static constexpr unsigned bit(Unit u) { return 1u << unsigned(u); }
+static constexpr unsigned bit(Verdict v) { return 1u << unsigned(v); }
+static constexpr unsigned kPdUnits = bit(Unit::Pd) | bit(Unit::PdLow), kLegacyUnits = ~kPdUnits, kAllUnits = ~0u;
+static constexpr unsigned kVoocUnits = bit(Unit::Vooc) | bit(Unit::SuperVooc) | bit(Unit::SuperVooc65);
+static constexpr unsigned kRan = ~(bit(Verdict::Pending) | bit(Verdict::Skip));
 Group group(Algorithm a) {
     constexpr Group groups[] = {
         Group::Pd, Group::Pd, Group::Pd, Group::Pd, Group::Pd, Group::Qc2, Group::Qc3,
@@ -1335,8 +1341,7 @@ void Runner::replan_fc(const Input& in) {
 // the rows follow the list in hand until a PD row has run.
 void Runner::regrow_plan(const pd::SourceCaps& caps, const Input& in) {
     if (late_pd_ || !caps.valid || caps_sig(caps) == plan_sig_) return;
-    for (size_t n = 0; n < count_; ++n)
-        if (mode(unit_of(steps_[n])) == Mode::Pd && steps_[n].verdict != Verdict::Pending && steps_[n].verdict != Verdict::Skip) return;
+    if (count_rows(kPdUnits, kRan)) return;
     replan_pd(caps, in, true);
 }
 // A source that announces its list again mid-run (pattern budget-reannounce-mid-run: a shared-port splitter re-splitting its budget,
@@ -1787,9 +1792,7 @@ void Runner::skip_group_rows(Group g, int above_mv, uint8_t detail, Reason r) {
 // the charger. Not while any D+/D- row has passed or failed (the lines carried data), nor on a PD source (the check does not run there).
 bool Runner::lines_open_cause(const Input& in) const {
     if (evidence_.dpdm != Lines::Open || evidence_.num_pdos || caps_now_.valid || in.pd_seen_attach) return false;
-    for (size_t n = 0; n < count_; ++n)
-        if (steps_[n].group != Group::Pd && (steps_[n].verdict == Verdict::Pass || steps_[n].verdict == Verdict::Fail)) return false;
-    return true;
+    return !legacy_row_ran();
 }
 void Runner::lines_open_sweep() {
     for (size_t n = 0; n < count_; ++n) {
@@ -2315,11 +2318,7 @@ size_t Runner::scp_next(const Input& in, bool passed) const {
     K2LOG("[CT] Pd unit skipped: no PD heard on an always-on port\n");
     replan_pd(caps_now_, in, true);   // no PD source at all: the plan says NoOffer
     epr_stage_ = 0;
-    for (auto& s : std::span<Step>(steps_.data(), count_)) {
-        if (s.verdict != Verdict::Pending || mode(unit_of(s)) != Mode::Pd) continue;
-        s.verdict = Verdict::Skip; s.reason = Reason::NoOffer;
-        s.measured_mv = static_cast<uint16_t>(std::clamp(in.vbus_mv, 0, 65535)); env_.record(s);
-    }
+    end_rows(kPdUnits, Verdict::Skip, Reason::NoOffer, in.vbus_mv);
     return true;
 }
 // The SCP unit's first row when the FCP unit just ended on a live session that can take it (Chain level 2): FCP and SCP are one
@@ -2329,9 +2328,8 @@ size_t Runner::fcp_hands_over(const Input& in) const {
         cut_wait_ || race_wait_ || in.fc_held || in.fc_state != fc::State::Active || in.pd_quiet_ms < quiet_ms()) return SIZE_MAX;
     const size_t i = pick();
     if (i == SIZE_MAX || unit_of(steps_[i]) != Unit::Scp || steps_[i].group != Group::Scp || !legacy_continues(Unit::Scp)) return SIZE_MAX;
-    for (size_t n = 0; n < count_; ++n)   // every FCP row is judged: nothing of the SCP unit can touch an FCP verdict
-        if (unit_of(steps_[n]) == Unit::Fcp && steps_[n].verdict == Verdict::Pending) return SIZE_MAX;
-    return i;
+    // Every FCP row is judged: nothing of the SCP unit can touch an FCP verdict.
+    return count_rows(bit(Unit::Fcp), bit(Verdict::Pending)) ? SIZE_MAX : i;
 }
 // continue_legacy() without the release and the Baseline: the SCP unit starts on the live session (Engine::join_scp brings the
 // output back to 5 V through FCP first; a charger that does not answer SCP there gets the fresh start inside the engine).
@@ -2398,7 +2396,7 @@ void Runner::ride_session(size_t i, Unit u, const Input& in) {
 // The VOOC family's units wear the OPPO cable identity from their attach on (Env::identity_oppo): the identity can only change at
 // an attach, so (when the identity is available) a Legacy -> Legacy hand-over into or out of the family detaches and attaches again
 // instead of keeping the session.
-static constexpr bool vooc_unit(Unit u) { return u >= Unit::Vooc && u <= Unit::SuperVooc65; }
+static constexpr bool vooc_unit(Unit u) { return kVoocUnits & bit(u); }
 static constexpr bool bbk_unit(Unit u) { return vooc_unit(u) || u == Unit::Vivo; }
 // Legacy -> Legacy keeps the PD-silent session (continue_legacy), unless the OPPO cable identity changes at the hand-over.
 bool Runner::legacy_continues(Unit u) const {
@@ -2439,10 +2437,7 @@ void Runner::next(const Input& in) {
         // 5 V in the Baseline (every poll asks again, so a returned offer is picked up above), for kWithdrawnWaitMs from the first
         // time it would have closed - then it closes with the rows Withdrawn.
         if (mode_ == Mode::Pd && !ending_ && (i == SIZE_MAX || unit_of(steps_[i]) != unit_)) {
-            unsigned withdrawn = 0;
-            for (const auto& s : std::span<const Step>(steps_.data(), count_))
-                if (s.verdict == Verdict::Skip && s.reason == Reason::Withdrawn && unit_of(s) == unit_) ++withdrawn;
-            if (withdrawn) {
+            if (const unsigned withdrawn = count_rows(bit(unit_), bit(Verdict::Skip), int(Reason::Withdrawn))) {
                 if (!wd_wait_) { wd_wait_ = true; wd_wait_ms_ = in.now; K2LOG("[CT] withdrawn wait rows=%u\n", withdrawn); }
                 if (in.now - wd_wait_ms_ < kWithdrawnWaitMs) {
                     index_ = count_;
@@ -2470,40 +2465,35 @@ void Runner::next(const Input& in) {
 }
 void Runner::skip_pending(Reason r) {
     // Every caller ends the run (a unit's own skips are skip_unit): close it before the first skip row is written.
-    bool left = false;
-    for (const auto& s : std::span<const Step>(steps_.data(), count_)) left |= s.verdict == Verdict::Pending;
-    if (left) env_.closing(r);
-    for (auto& s : std::span<Step>(steps_.data(), count_)) {
-        if (s.verdict == Verdict::Pending) record_skip(s, r);
-    }
+    if (count_rows(kAllUnits, bit(Verdict::Pending))) env_.closing(r);
+    skip_rows(kAllUnits, r);
     if (!pd_skips_recorded_ || pd_skips_held_) record_pd_skips(true);
 }
 // The rest of the running unit is over (its charger never fell back, the offers changed, PD showed up): the run goes on.
-void Runner::skip_unit(Reason r) {
+void Runner::skip_unit(Reason r) { skip_rows(bit(unit_), r); }
+void Runner::skip_legacy_units(Reason r) { skip_rows(kLegacyUnits, r); }
+// The pending rows of these units, in the plan's order from row `from`, end Skip with this reason.
+[[gnu::noinline]] void Runner::skip_rows(unsigned units, Reason r, size_t from) {
+    for (size_t n = from; n < count_; ++n)
+        if (steps_[n].verdict == Verdict::Pending && (units & bit(unit_of(steps_[n])))) record_skip(steps_[n], r);
+}
+// The same with any verdict and the voltage they read.
+[[gnu::noinline]] void Runner::end_rows(unsigned units, Verdict v, Reason r, int mv) {
     for (auto& s : std::span<Step>(steps_.data(), count_)) {
-        if (s.verdict == Verdict::Pending && unit_of(s) == unit_) record_skip(s, r);
+        if (s.verdict != Verdict::Pending || !(units & bit(unit_of(s)))) continue;
+        s.verdict = v; s.reason = r;
+        s.measured_mv = static_cast<uint16_t>(std::clamp(mv, 0, 65535)); env_.record(s);
     }
 }
-void Runner::skip_legacy_units(Reason r) {
-    for (auto& s : std::span<Step>(steps_.data(), count_)) {
-        if (s.verdict == Verdict::Pending && mode(unit_of(s)) == Mode::Legacy) record_skip(s, r);
-    }
+[[gnu::noinline]] unsigned Runner::count_rows(unsigned units, unsigned verdicts, int reason) const {
+    unsigned n = 0;
+    for (const auto& s : std::span<const Step>(steps_.data(), count_))
+        n += (verdicts & bit(s.verdict)) && (units & bit(unit_of(s))) && (reason < 0 || s.reason == Reason(reason));
+    return n;
 }
-bool Runner::legacy_row_ran() const {
-    for (size_t n = 0; n < count_; ++n)
-        if ((steps_[n].verdict == Verdict::Pass || steps_[n].verdict == Verdict::Fail) && mode(unit_of(steps_[n])) == Mode::Legacy) return true;
-    return false;
-}
-bool Runner::unit_row_ran() const {
-    for (size_t n = 0; n < count_; ++n)
-        if ((steps_[n].verdict == Verdict::Pass || steps_[n].verdict == Verdict::Fail) && unit_of(steps_[n]) == unit_) return true;
-    return false;
-}
-bool Runner::legacy_row_cut() const {
-    for (size_t n = 0; n < count_; ++n)
-        if (steps_[n].verdict == Verdict::Fail && steps_[n].reason == Reason::Lost && mode(unit_of(steps_[n])) == Mode::Legacy) return true;
-    return false;
-}
+bool Runner::legacy_row_ran() const { return count_rows(kLegacyUnits, bit(Verdict::Pass) | bit(Verdict::Fail)); }
+bool Runner::unit_row_ran() const { return count_rows(bit(unit_), bit(Verdict::Pass) | bit(Verdict::Fail)); }
+bool Runner::legacy_row_cut() const { return count_rows(kLegacyUnits, bit(Verdict::Fail), int(Reason::Lost)); }
 // pattern pps-off-at-no-load (suspected): the per-poll latch of a PD row. Accepted = the sink waits in Transition (Accept seen, no
 // PS_RDY yet) in this attach session; PS_RDY = Ready on this row's PDO; the current is the highest the port drew since the Request.
 // The latches follow the level the Request out asks (level_mv): a step-walk level or a sweep point is its own Accept / PS_RDY exchange
@@ -2612,11 +2602,7 @@ void Runner::end_legacy(bool rd_back) {
 }
 // The switching check (kSwitchCheck): the legacy rows that passed so far. A Pd attach arms the check when more have passed since the
 // previous one on a charger that had listed PD; its outcome (caps and the 5 V contract, or fail_unit) is the result, the worst kept.
-unsigned Runner::legacy_passes() const {
-    unsigned n = 0;
-    for (const auto& s : std::span<const Step>(steps_.data(), count_)) n += s.verdict == Verdict::Pass && mode(unit_of(s)) == Mode::Legacy;
-    return n;
-}
+unsigned Runner::legacy_passes() const { return count_rows(kLegacyUnits, bit(Verdict::Pass)); }
 bool Runner::switch_on() const {   // Deep, with a PD unit and a legacy unit in the run
     bool pd = false, legacy = false;
     for (size_t n = 0; n < n_order_; ++n) (mode(order_[n]) == Mode::Pd ? pd : legacy) = true;
@@ -2765,12 +2751,8 @@ void Runner::fail_unit(const Input& in, const pd::SourceCaps& caps, Reason reaso
     if (late_pd_ && !caps.valid && !evidence_.num_pdos) replan_pd(caps, in, true);   // no PD source at all: the plan says NoOffer
     const int measured = reason == Reason::WrongVoltage ? std::max(attach_max_mv_, 0)
                                                         : (measured_mv >= 0 ? measured_mv : in.vbus_mv);   // -1 default: the live reading
-    for (auto& s : std::span<Step>(steps_.data(), count_)) {
-        if (s.verdict != Verdict::Pending || unit_of(s) != unit_) continue;
-        s.verdict = no_pd ? Verdict::Skip : Verdict::Fail;
-        s.reason = !no_pd ? reason : in.self_powered && in.pd_seen_attach ? Reason::PdGaveUp : Reason::NoOffer;
-        s.measured_mv = static_cast<uint16_t>(std::clamp(measured, 0, 65535)); env_.record(s);
-    }
+    end_rows(bit(unit_), no_pd ? Verdict::Skip : Verdict::Fail,
+             !no_pd ? reason : in.self_powered && in.pd_seen_attach ? Reason::PdGaveUp : Reason::NoOffer, measured);
     ending_ = true; begin_detach(in);
 }
 // Rule: the Rd-off that ends a PD-silent attach comes from a PD Ready contract, as the plain detaches that never latched the Anker A120M.
@@ -2831,8 +2813,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
             if (in.now - oppo_dark_ms_ >= kOppoNoVbusMs) {
                 K2LOG("[CT] no VBUS with the OPPO identity: vbus=%dmV after %ums\n", int(in.vbus_mv), unsigned(in.now - att_ms_));
                 skip_unit(Reason::NoVbusOppo);
-                for (auto& s : std::span<Step>(steps_.data(), count_))
-                    if (s.verdict == Verdict::Pending && vooc_unit(unit_of(s))) record_skip(s, Reason::NoVbusOppo);
+                skip_rows(kVoocUnits, Reason::NoVbusOppo);
                 ending_ = true; begin_detach(in);
                 return;
             }
@@ -2852,9 +2833,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
         skip_unit(Reason::BlockedByPd);
         // User 2026-11-29: a PD source that kept PD up through one VOOC-family attach keeps it up through the next ones (the attach
         // is the same PD-silent wait whatever the protocol): the family's other units are skipped with it, not waited out again.
-        if (quick && vooc_unit(unit_))
-            for (auto& s : std::span<Step>(steps_.data(), count_))
-                if (s.verdict == Verdict::Pending && vooc_unit(unit_of(s))) record_skip(s, Reason::BlockedByPd);
+        if (quick && vooc_unit(unit_)) skip_rows(kVoocUnits, Reason::BlockedByPd);
         ending_ = true; begin_detach(in);
         return;
     }
@@ -3054,7 +3033,7 @@ void Runner::restore(const Options& o, const Evidence& e, uint32_t run_id, std::
     epr_stage_ = 0; info_ = 0; info_rows_ = false;
     pd_skips_recorded_ = true; probe_ = Probe::Off;
     ceiling_done_ = true;
-    for (auto& s : std::span<Step>(steps_.data(), count_)) if (s.verdict == Verdict::Running) s.verdict = Verdict::Pending;
+    unrun_rows();
     // The PPS / AVS sweeps and the step walk are PD Spec's since 2026-12-19: an older journal's pending rows of them skip, "disabled".
     for (auto& s : std::span<Step>(steps_.data(), count_))
         if (is_step_walk(s) || (is_pd_sweep(s) && s.verdict == Verdict::Pending)) record_skip(s, Reason::Disabled, is_step_walk(s) ? 0 : -1);
@@ -3068,21 +3047,19 @@ void Runner::restore(const Options& o, const Evidence& e, uint32_t run_id, std::
     // the first list heard after the resume replans them, and the EPR entry is decided with it, as in an uninterrupted run.
     late_pd_ = false;
     if (e.num_pdos == 0 && (has_unit(opts_.units, Unit::Pd) || has_unit(opts_.units, Unit::PdLow)))
-        for (const auto& s : std::span<const Step>(steps_.data(), count_))
-            if (s.verdict == Verdict::Pending && mode(unit_of(s)) == Mode::Pd) late_pd_ = true;
+        late_pd_ = count_rows(kPdUnits, bit(Verdict::Pending));
     // The power can also go after that first plan and before the EPR entry: PDO 1 carries the EPR bit, no PD row has run, and the EPR
     // rows are still the SPR list's placeholders (skipped without an entry answer). The entry was not decided yet: it is decided again.
     bool entry_open = false;
     if ((e.flags & EprCapable) && !(e.flags & EprTable) && !late_pd_) {
-        bool pd_ran = false, placeholders = false;
+        bool placeholders = false;
         for (const auto& s : std::span<const Step>(steps_.data(), count_)) {
             if (mode(unit_of(s)) != Mode::Pd) continue;
-            if (s.verdict != Verdict::Pending && s.verdict != Verdict::Skip) pd_ran = true;
             if ((s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) && s.verdict == Verdict::Skip &&
                 (s.reason == Reason::NoOffer || s.reason == Reason::CableLimit) && s.detail < kDetailEprOfferedRefused)
                 placeholders = true;
         }
-        entry_open = placeholders && !pd_ran && has_unit(opts_.units, Unit::Pd);
+        entry_open = placeholders && !count_rows(kPdUnits, kRan) && has_unit(opts_.units, Unit::Pd);
     }
     if ((late_pd_ || entry_open) && (opts_.selected & (bit(Algorithm::Epr) | bit(Algorithm::EprAvs)))) epr_stage_ = 3;
     plan_frozen_ = !late_pd_ && !(entry_open && epr_stage_ == 3);   // placeholders are no plan: the list (and the EPR list after the entry) replans them, as at START
@@ -3097,8 +3074,7 @@ void Runner::restore(const Options& o, const Evidence& e, uint32_t run_id, std::
             env_.phase(Phase::None, phase_index);
         } else {
             // The unit cannot be tested on this supply: all its rows are skipped and the next unit runs.
-            for (size_t n = phase_index; n < count_; ++n)
-                if (steps_[n].verdict == Verdict::Pending && unit_of(steps_[n]) == u) record_skip(steps_[n], Reason::RebootLimit);
+            skip_rows(bit(u), Reason::RebootLimit, phase_index);
             reason_ = Reason::RebootLimit;
             if (phase == Phase::Handover) handover_ = {HandoverOutcome::Reboot, 0};
         }
@@ -3109,13 +3085,15 @@ void Runner::restore(const Options& o, const Evidence& e, uint32_t run_id, std::
     state_ = State::Stopped;
 }
 bool Runner::unfinished() const {
-    for (const auto& s : steps()) if (s.verdict == Verdict::Pending || s.verdict == Verdict::Running) return true;
-    return false;
+    return count_rows(kAllUnits, bit(Verdict::Pending) | bit(Verdict::Running));
+}
+[[gnu::noinline]] void Runner::unrun_rows() {
+    for (auto& s : std::span<Step>(steps_.data(), count_)) if (s.verdict == Verdict::Running) s.verdict = Verdict::Pending;
 }
 void Runner::suspend() {
     // The unfinished step is not a verdict on the charger: back to Pending (its journal marker stays, so a reboot charges the
     // loss to it exactly like any other power loss). Nothing is released: there is no output left to hand back.
-    for (auto& s : std::span<Step>(steps_.data(), count_)) if (s.verdict == Verdict::Running) s.verdict = Verdict::Pending;
+    unrun_rows();
     pd_owned_ = fc_owned_ = stopping_ = recover_ = false;
     if (selfpwr_) {   // no output to talk to: give the PD policy back, but send nothing
         if (legacy_active_) env_.legacy_only(false);
@@ -3125,8 +3103,7 @@ void Runner::suspend() {
 }
 bool Runner::resumable() const {
     if (!(loaded_ || suspended_) || state_ != State::Stopped || resumed_ >= kMaxResumes) return false;
-    for (const auto& s : steps()) if (s.verdict == Verdict::Pending) return true;
-    return false;
+    return count_rows(kAllUnits, bit(Verdict::Pending));
 }
 Reason Runner::resume(Input in, bool confirmed) {
     if (!resumable()) return Reason::Busy;
@@ -3483,8 +3460,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         // A VOOC-family session that has heard no ident is no answer to a reset: the source reset its own PD (Blade H1 bank, 2026-12-16:
         // every ~1.25 s on the spoofed PD-silent attach, before the session and after it). The family reads blocked by PD, as when PD stays up.
         if (s.group >= Group::Vooc && s.group <= Group::SuperVooc65 && in.fc_state != fc::State::Active && !in.fc_ident) {
-            for (auto& o : std::span<Step>(steps_.data(), count_))
-                if (&o != &s && o.verdict == Verdict::Pending && vooc_unit(unit_of(o))) record_skip(o, Reason::BlockedByPd);
+            skip_rows(kVoocUnits, Reason::BlockedByPd);   // its own row is Running: fail_and_recover ends it
             fail_and_recover(in, Verdict::Skip, Reason::BlockedByPd, 0, true);
             return;
         }

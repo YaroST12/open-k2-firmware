@@ -1175,6 +1175,10 @@ private:
     void suspend();
     bool unfinished() const;   // a row is still Pending or Running
     void skip_unit(Reason);
+    void skip_rows(unsigned units, Reason, size_t from = 0);
+    void end_rows(unsigned units, Verdict, Reason, int mv);
+    unsigned count_rows(unsigned units, unsigned verdicts, int reason = -1) const;   // reason -1: any
+    void unrun_rows();                // the Running row is Pending again
     void skip_legacy_units(Reason);   // every Legacy unit's pending rows (the PD-only answer: no later PD-silent attach)
     bool legacy_row_ran() const;      // a Legacy row of the run has a protocol verdict (Pass/Fail)
     bool unit_row_ran() const;        // a row of the running unit has a protocol verdict (Pass/Fail)
