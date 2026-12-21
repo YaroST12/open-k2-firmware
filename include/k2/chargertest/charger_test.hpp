@@ -514,6 +514,23 @@ constexpr bool ufcs_mode_of(const Step& s, UfcsMode& out) {
     return true;
 }
 struct Input {
+    // Member order is flash: the bytes the runner reads most, then the PD status, sit under offset 32 where a byte load takes 2 bytes.
+    fc::State fc_state = fc::State::Idle;
+    fc::Fail fc_fail = fc::Fail::None;
+    bool fc_held = false;   // fctrig::Status::held: an SCP session whose row ended is kept alive for the next one
+    bool loop_lock = false;   // k2::loopguard::locked(): the HID-cable loop 5 V lock (Reason::Loop)
+    bool inline_load = false, fake = false, cable_observed = false, spoof_on = false;
+    // The K2 runs on the source's own VBUS through a pinned Rd (fusb302::self_powered()). start() and resume() latch it for the
+    // run: a unit boundary must not drop VBUS (the K2 would die), and a VBUS loss suspends the run instead of ending it.
+    bool self_powered = false;
+    // The source sent PD messages at some point since this attach (fusb302::pd_seen_attach()). With self_powered and no source
+    // list at START it means the source gave PD up (a silent K2 never GoodCRC'd its caps): the PD rows say "PD gave up before START".
+    bool pd_seen_attach = false;
+    // pattern ra-on-the-cable-cc (user 2026-12-17): the run's identity was dropped on a one-wire cable. The spoof's limits never count
+    // (spoof_on is false); a mode the Xiaomi chain unlocked runs at its offered level, since nobody can read such a cable (Q3).
+    bool one_wire = false;
+    pd::Revision reported{};
+    pd::SinkStatus pd{};
     uint32_t now = 0, session = 0, cap_mv = 0;
     uint16_t cable_mv = 20000, cable_ma = 3000;
     // The cable VDO limits of the identity the K2 itself presents (an armed spoof; 0 = unknown). When nothing physical was read they are
@@ -523,7 +540,7 @@ struct Input {
     uint16_t spoof_mv = 0, spoof_ma = 0;
     int vbus_mv = -1, ibus_ma = 0;   // ibus_ma: magnitude; above kLoadAbortMa during a raised row means a load
     uint32_t pd_quiet_ms = UINT32_MAX;   // ms since the last PD frame was received (since the handover began)
-    bool inline_load = false, fake = false, busy = false, cable_observed = false, pd_traffic = false, spoof_on = false;
+    bool busy = false, pd_traffic = false;
     // The cable-gated list (pd/caps_ask.hpp): the source read the presented cable identity on this attach (its SOP' Discover Identity
     // was answered), its cable talk is over (no SOP' to the spoof for pd::kSopQuietMs), and the count of
     // Source_Capabilities received (fusb302::caps_count()) that tells an answer apart.
@@ -531,25 +548,10 @@ struct Input {
     uint32_t caps_rx = 0;
     // At START: VBUS is up and no Rp is on the line, a port with no CC (USB-A). It never goes dark on a detach, so START does not wait for it.
     bool no_cc = false;
-    // pattern ra-on-the-cable-cc (user 2026-12-17): the run's identity was dropped on a one-wire cable. The spoof's limits never count
-    // (spoof_on is false); a mode the Xiaomi chain unlocked runs at its offered level, since nobody can read such a cable (Q3).
-    bool one_wire = false;
-    bool loop_lock = false;   // k2::loopguard::locked(): the HID-cable loop 5 V lock (Reason::Loop)
-    // The K2 runs on the source's own VBUS through a pinned Rd (fusb302::self_powered()). start() and resume() latch it for the
-    // run: a unit boundary must not drop VBUS (the K2 would die), and a VBUS loss suspends the run instead of ending it.
-    bool self_powered = false;
-    // The source sent PD messages at some point since this attach (fusb302::pd_seen_attach()). With self_powered and no source
-    // list at START it means the source gave PD up (a silent K2 never GoodCRC'd its caps): the PD rows say "PD gave up before START".
-    bool pd_seen_attach = false;
-    pd::Revision reported{};
-    pd::SinkStatus pd{};
-    fc::State fc_state = fc::State::Idle;
-    fc::Fail fc_fail = fc::Fail::None;
     uint8_t fc_tries = 0;   // fctrig::Status::tries
     uint16_t src_vid = 0;   // the source's USB VID decoded before START (Discover Identity, Source_Capabilities_Extended); 0 = unknown
     uint8_t fc_ident = 0;   // fctrig::Status::ident: the VOOC family's ident command of a Detected session (0 = none)
     bool fc_exiting = false;   // fctrig::ufcs_exiting(): the session left (state Idle) but still holds the lines (UFCS exit, ACCP timeout exit)
-    bool fc_held = false;   // fctrig::Status::held: an SCP session whose row ended is kept alive for the next one
     int fc_floor_mv = 0;    // fctrig::Status::floor_mv: the QC3 floor of this session (0 = none)
     int fc_plus_coarse_mv = 0;   // fctrig::Status::plus_coarse_mv: QC3+ moved in ~200 mV steps this session (0 = 20 mV steps)
     int fc_adapter_mv = 0;  // fctrig::Status::adapter_mv: the SCP adapter's own voltage readback of this session (0 = not read / not SCP)
