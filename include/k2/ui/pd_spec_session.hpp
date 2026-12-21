@@ -273,11 +273,15 @@ private:
     // from, as the charger test takes it at START. At the save the run's resets have cleared the info and moved the PDO0 flags.
     [[gnu::noinline]] void note_identity(bool first);
 
-    // The unlock passes (opts kOptUnlocks): the same START presents the plain cable, the EPR spoof and the Xiaomi 6 A cable in turn.
+    // The unlock passes (opts kOptUnlocks): the same START presents the plain cable, the EPR spoof and the Xiaomi 6 A cable in turn
+    // (the user: the Xiaomi and OnePlus identities exclude each other and OnePlus unlocks nothing over PD, so OnePlus is not one). Each
+    // is a real re-attach through the Ra mode; the lists a presentation brings are epochs of its pass (Judged), one already judged is skipped.
     static constexpr std::uint8_t kUnlPasses = 3;
     static constexpr std::uint8_t kUnlPicks[kUnlPasses] = {pdspec::kPickOff, pdspec::kPickEpr, pdspec::kPickBuiltin + 2};
     void unl_poll(std::uint32_t now_ms);
     void note_run_row(const pdspec::Engine& e, pdspec::Stop why);
+    // A run of a START several runs make (a list change or a presentation split it): its blob carries the segment tag, its save the
+    // own-list card.
     bool group_run() const { return engine_->continues() || judged_.seg > 0 || judged_.pass > 0 || unl_on_; }
     std::uint16_t saved_card() const;
     void row_card();
@@ -297,58 +301,68 @@ private:
     bool rd_away_ K2_BSS_INIT(false);      // the detach gap is open (rd_off(true) without the matching rd_off(false))
     bool cancel_asked_ K2_BSS_INIT(false);
     std::uint8_t last_start_ K2_BSS_INIT(0);        // pdspec::StartResult of the last start() call
-    std::uint8_t cable_pick_ K2_BSS_INIT(0), cable_id_ K2_BSS_INIT(0), cable_ma50_ K2_BSS_INIT(60), cable_v_ K2_BSS_INIT(20);
-    bool wait_warm_ K2_BSS_INIT(false), wait_woken_ K2_BSS_INIT(false);
-    bool wait_hr_ K2_BSS_INIT(false);
-    bool wait_no_pd_ K2_BSS_ZERO;
+    // The pick, then what the run presents (pdspec::Cable, limits in 50 mA / V; every START writes them before a read).
+    std::uint8_t cable_pick_ K2_BSS_INIT(0), cable_id_ K2_BSS_INIT(0), cable_ma50_ K2_BSS_INIT(0), cable_v_ K2_BSS_INIT(0);
+    // The wait for the charger (start_waiting): the charger test's Waiting state.
+    bool wait_warm_ K2_BSS_INIT(false), wait_woken_ K2_BSS_INIT(false);   // it re-attached a live source (the K2 took it off its Rd) / the wake went out
+    bool wait_hr_ K2_BSS_INIT(false);      // the Hard Reset for the cable went out (one per START, plus the wake's)
+    bool wait_no_pd_ K2_BSS_ZERO;          // at START the link had settled on "source never offered PD", no caps held: no Hard Reset for the cable
+    // START's VID read (vid_read_start, the charger test's): the card is keyed by the charger's VID:PID (user 2026-12-13), and a re-attach
+    // forgets what was decoded. 0 not asked, 1 reading, 2 done (wait_start clears it).
     std::uint8_t vid_read_ K2_BSS_ZERO;
     std::uint8_t vid_cls_ K2_BSS_ZERO;
-    bool cable_own_ K2_BSS_ZERO;
-    bool cable_shown_ K2_BSS_ZERO;
-    bool forget_ K2_BSS_ZERO;
+    bool cable_own_ K2_BSS_ZERO;           // this tool armed the spoof
+    bool cable_shown_ K2_BSS_ZERO;         // present_cable armed an identity this START (Ra and spoof on)
+    bool forget_ K2_BSS_ZERO;              // the gap_ is forget_cable's: its attach goes out on a live source too
+    // The rows live in ui_pdspec.cpp's own state (one resident session): the Ui object keeps its member offsets, which the selftest
+    // image's inlining of Ui::repaint depends on (gate step 12).
     std::uint8_t n_rows_ K2_BSS_ZERO;
 
     // --- Hot 32-bit/16-bit fields in offset 32..124 (16-bit Thumb ldr/str) ---
     UiContext& ctx_;
-    std::uint32_t run_id_ K2_BSS_INIT(0);
-    std::uint32_t wait_t0_ K2_BSS_INIT(0), wait_pause_until_ K2_BSS_INIT(0), wait_total_ K2_BSS_INIT(0);
-    std::uint32_t fresh_rx_ K2_BSS_INIT(0);
-    std::uint32_t wake_req0_ K2_BSS_INIT(0);
+    std::uint32_t run_id_ K2_BSS_INIT(0);           // the live capture's run id: uptime ms at START (transcap::Tag)
+    std::uint32_t wait_t0_ K2_BSS_INIT(0), wait_pause_until_ K2_BSS_INIT(0), wait_total_ K2_BSS_INIT(0);   // pause: the cable-read window
+    std::uint32_t fresh_rx_ K2_BSS_INIT(0);         // fusb302::caps_count() after fresh_'s answer: the engine's START ask is not sent again
+    std::uint32_t wake_req0_ K2_BSS_INIT(0);        // emk_spoof::requests() when the Hard Reset went out / the warm gap ended
     std::uint32_t vid_t0_ K2_BSS_ZERO;
-    std::uint32_t cable_req0_ K2_BSS_INIT(0);
-    std::uint32_t save_t_ K2_BSS_INIT(0);
+    std::uint32_t cable_req0_ K2_BSS_INIT(0);       // emk_spoof::requests() when the identity went on: more = the charger read it
+    std::uint32_t save_t_ K2_BSS_INIT(0);           // the first save try's poll time (the give-up clock; 0 = not tried yet)
     std::span<std::uint8_t> pool_ K2_BSS_ZERO;      // borrowed from ChargerTestSession
     std::span<std::uint8_t> probes_ K2_BSS_ZERO;    // its bytes past the record pool (pdspec::ProbeState)
     std::uint16_t run_no_ K2_BSS_INIT(0);
     std::uint16_t wait_families_ K2_BSS_INIT(0);
-    std::uint16_t seg_fam_ K2_BSS_ZERO;
+    std::uint16_t seg_fam_ K2_BSS_ZERO;            // with seg_opts_: what the segment's START asked (the next one asks the same)
     std::uint16_t card_no_ K2_BSS_INIT(0);
-    std::uint16_t save_passes_ K2_BSS_ZERO;
+    std::uint16_t save_passes_ K2_BSS_ZERO;        // passes that wrote, for the save's end line
     std::uint16_t seen_ K2_BSS_INIT(0);
 
     // --- Remaining compact fields ---
     std::uint8_t wait_opts_ K2_BSS_INIT(0);
     std::uint8_t seg_opts_ K2_BSS_ZERO;
-    bool keyed_ K2_BSS_ZERO;
-    bool reattach_ K2_BSS_ZERO;
-    std::uint8_t cable_why_ K2_BSS_ZERO;
+    bool keyed_ K2_BSS_ZERO;               // id_ was taken again from the settled start list (the first settle window)
+    bool reattach_ K2_BSS_ZERO;            // this START detached the charger itself to present the cable (status bit3)
+    std::uint8_t cable_why_ K2_BSS_ZERO;   // why the cable was not presented: emkra::Refuse 1..6, kCableWhyNotShown (status bits4-6)
     bool run_full_ K2_BSS_INIT(false);
-    bool card_in_ K2_BSS_ZERO;
-    bool trim_owed_ K2_BSS_ZERO;
-    bool v6_said_ K2_BSS_ZERO;
-    std::uint8_t cable_cls_ K2_BSS_INIT(0);
-    std::uint8_t num_pdos_ K2_BSS_INIT(0);
+    bool card_in_ K2_BSS_ZERO;             // Pending: the section's card is found or made (card_no_), the section comes next
+    bool trim_owed_ K2_BSS_ZERO;           // the caps the saved section or run file may owe (report_card::hw::trim_step)
+    bool v6_said_ K2_BSS_ZERO;             // the version 6 fallback was logged once this save
+    std::uint8_t cable_cls_ K2_BSS_INIT(0);   // the cable class of the run (report_card::kCls*)
+    std::uint8_t num_pdos_ K2_BSS_INIT(0);    // the length of its source list
     std::uint8_t foot_fam_ K2_BSS_INIT(0), foot_item_ K2_BSS_INIT(0), foot_items_ K2_BSS_INIT(0), foot_kind_ K2_BSS_INIT(0);
-    char mfr_[13] K2_BSS_ZERO;
+    char mfr_[13] K2_BSS_ZERO;             // the charger's manufacturer text
 
     // --- Medium structs & buffers ---
-    report_card::ListWarn warn_ K2_BSS_ZERO;
+    report_card::ListWarn warn_ K2_BSS_ZERO;   // what differs (12 B)
+    // The Rd-off gap before a plain attach: the retry's, the plain wake's, and a dark give-up's (it outlives the wait).
     pd::RdGap gap_;
-    pd::StartWait wait_;
-    report_card::Context save_cx_ K2_BSS_ZERO;
-    std::array<std::uint8_t, provenance::kBytes> save_prov_ K2_BSS_ZERO;
-    report_card::Identity id_ K2_BSS_ZERO;
+    pd::StartWait wait_;                   // the VBUS wait, the scan pace and the one retry (the plain wake stands in for it: mark_retried)
+    // Latched when the run ends: a stepped write is made again each pass from the same inputs (report_card::hw::Scope).
+    report_card::Context save_cx_ K2_BSS_ZERO;                             // a new card's fw, boots, uptime
+    std::array<std::uint8_t, provenance::kBytes> save_prov_ K2_BSS_ZERO;   // the section's provenance (prov_now)
+    report_card::Identity id_ K2_BSS_ZERO;                                 // the charger of the run (note_identity)
     StrBuf<28> foot_;
+    // fresh_: the wait's Get_Source_Cap once the source read the presented cable (fresh_poll). list_: the list the run saw (id_.list
+    // points at it), cls filled from cable_cls_ at the save. judged_: what the runs of this START have judged (list_epoch.hpp).
 #ifdef __arm__
     union { pd::CapsAsk fresh_; };                  // all-zero default state (.bss already zeroed)
     union { report_card::ListTag list_; };          // all-zero default state (.bss already zeroed)
