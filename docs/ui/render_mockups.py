@@ -32,7 +32,7 @@ OUT = ROOT / "runs/ui_mockups"  # generated PNGs and screens.md; runs/ is not tr
 
 TOK = {  # RGB565
     "bg": 0x0000, "surface": 0x18E3, "surface2": 0x2124, "bar": 0x08A9, "panel": 0x2104,
-    "line": 0x8410, "rule": 0x2945, "text": 0xFFFF, "dim": 0x8410, "faint": 0x4208,
+    "line": 0x8410, "rule": 0x2945, "text": 0xFFFF, "dim": 0x8410, "faint": 0x630C,
     "volt": 0xFFE0, "amp": 0x07FF, "watt": 0xFB2C, "energy": 0x07E0, "charge": 0x5D1F, "ohm": 0xB5B6,
     "flow": 0x07E0, "ok": 0x07E0, "caution": 0xFC00, "error": 0xF800, "stale": 0xC618, "focus": 0x07FF,
     "dplus": 0xFB20, "dminus": 0x2D7F,

@@ -301,7 +301,7 @@ static void test_trigger_ranges() {
         dump_panel("pdtrig_offers", r);
         // The widest AVS row: text from x8 (an unmarked list), the power at the right edge (x166..198), on the focused row (y2..28).
         check_text(ui, 8, 8, 198, 27, kSmall, "AVS 25.5-51.1V", kText, kFocusT);
-        check_text(ui, 166, 8, 198, 27, kSmall, "255W", kWatt, kFocusT, 0, true);
+        check_text(ui, 166, 8, 198, 27, kSmall, "255W", kDim, kFocusT, 0, true);
         parity(ui, 1300);
     }
     ui.on_button(Button::Plus, ButtonEvent::Short, 1300);

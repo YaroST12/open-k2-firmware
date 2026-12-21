@@ -299,14 +299,14 @@ static void test_inline_vooc_session_shows_measured_level_and_current() {
     ProtoText t;
     format_proto(p, t);
     CHECK_STR(t.tag.c_str(), "SVOOC");
-    CHECK_STR(t.value.c_str(), "9.0V3.6A");
+    CHECK_STR(t.value.c_str(), "9.0V 3.6A");
     s.vbus_mv = 10049; s.ibus_ma = -6460;     // the magnitude only: direction is never a sign
     p = derive_proto(s);
     format_proto(p, t);
-    CHECK_STR(t.value.c_str(), "10.0V6.5A");
+    CHECK_STR(t.value.c_str(), "10.0V 6.5A");
     s.ibus_ma = 0;
     format_proto(derive_proto(s), t);
-    CHECK_STR(t.value.c_str(), "10.0V0.0A");   // a fixed place, not a missing current
+    CHECK_STR(t.value.c_str(), "10.0V 0.0A");   // a fixed place, not a missing current
     // A live proven session wins over a PD contract: the phone on the USB-C port holds a 5 V contract and fast-charges
     // over SuperVOOC (hardware 2026-11-11, 9.13 V at 2.8 A), so the contract text would name the wrong level.
     pd::SourceCaps c = caps_epr();
@@ -317,7 +317,7 @@ static void test_inline_vooc_session_shows_measured_level_and_current() {
     CHECK_EQ(static_cast<int>(dp.kind), static_cast<int>(ProtoKind::Svooc));
     format_proto(dp, t);
     CHECK_STR(t.tag.c_str(), "SVOOC");
-    CHECK_STR(t.value.c_str(), "9.1V2.8A");
+    CHECK_STR(t.value.c_str(), "9.1V 2.8A");
     d.vooc_live = false;   // the session ended: the PD row returns
     CHECK_EQ(static_cast<int>(derive_proto(d).kind), static_cast<int>(ProtoKind::PdFixed));
     // No live session: the classifier's guess as before (a level, no current).
@@ -367,16 +367,16 @@ static void test_pd_box_names_the_highest_voltage_offer() {
     z.pdos[4] = fixed(20000, 2000);
     z.pdos[5] = apdo(pd::PdoType::Pps, 5000, 11000, 3000);
     z.pdos[6] = apdo(pd::PdoType::Pps, 5000, 20000, 2000);
-    CHECK_STR(top_text(z, 1, 5000).c_str(), "20V2A");    // on a 5 V contract
-    CHECK_STR(top_text(z, 6, 9000).c_str(), "20V2A");    // on a PPS contract
+    CHECK_STR(top_text(z, 1, 5000).c_str(), "20V 2A");    // on a 5 V contract
+    CHECK_STR(top_text(z, 6, 9000).c_str(), "20V 2A");    // on a PPS contract
     pd::SourceCaps p = z;   // a PPS above every fixed offer: its own max V and max A
     p.pdos[6] = apdo(pd::PdoType::Pps, 3300, 21000, 5000);
-    CHECK_STR(top_text(p, 1, 5000).c_str(), "21V5A");
+    CHECK_STR(top_text(p, 1, 5000).c_str(), "21V 5A");
     const pd::SourceCaps e = caps_epr();   // EPR fixed 28V 5A ties the AVS 28V: the fixed offer
-    CHECK_STR(top_text(e, 4, 20000).c_str(), "28V5A");
+    CHECK_STR(top_text(e, 4, 20000).c_str(), "28V 5A");
     pd::SourceCaps a = z;   // an AVS above: 140 W at 28 V is 5 A
     a.num_pdos = 8; a.pdos[7] = apdo(pd::PdoType::Avs, 15000, 28000, 0, 140000);
-    CHECK_STR(top_text(a, 1, 5000).c_str(), "28V5A");
+    CHECK_STR(top_text(a, 1, 5000).c_str(), "28V 5A");
 }
 
 int main() {
