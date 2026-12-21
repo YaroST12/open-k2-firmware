@@ -35,7 +35,9 @@
 //               page, and never for a dual-role port (may_wake): a phone alone on the K2 must not be turned into a source. A run
 //               that finished leaves the Rd to the Env's owner (the Device twins page keeps it so the list stays on screen).
 //  After the last twin the K2's own Sink_Capabilities come back (impersonate(nullptr)) and the K2 attaches once more so the
-//  charger's picture of its sink is the K2's again. cancel() skips that last attach: it asks for 5 V, clears the impersonation
+//  charger's picture of its sink is the K2's again. An attach drops the EPR list read beside the SPR one, so when one was held at start
+//  the run asks for it again after that last attach (epr_list_wait, kEprListMs at most) and only then ends: a prediction shown after the
+//  proof is the one shown before it. cancel() skips that last attach: it asks for 5 V, clears the impersonation
 //  and ends; the charger keeps the twin's words until the next attach of any kind.
 //
 // WHAT CANNOT BE IMPERSONATED (reverse-engineered limits, kept honest in docs/features/DEVICE_TWIN.md)
@@ -222,6 +224,7 @@ public:
         restoring_ = false;
         impersonating_ = false;
         woke_ = false;
+        epr_before_ = in.epr != nullptr && in.epr->valid && in.epr->epr;
         if (!listed) {
             if (!env.wake()) return Refusal::Inline;   // the driver refused (a sink is inline): nothing changed
             woke_ = true;
@@ -336,6 +339,7 @@ private:
         }
         if (!restoring_ && detached_) {   // the K2's own caps back, and one more attach so the charger sees them
             restoring_ = true;
+            twin_epr_ = epr_before_;   // the list the page showed is asked again after this last attach (poll_caps)
             clear_impersonation();
             begin_attach(in);
             return;
@@ -398,7 +402,10 @@ private:
     void poll_caps(const Input& in) {
         const bool listed = in.caps_seq != caps_seq0_ && in.caps != nullptr && in.caps->valid;
         if (listed && in.sink.state == pd::SinkState::Ready && in.sink.pos == 1) {
-            if (restoring_) { end(Reason::Done); return; }
+            if (restoring_) {   // an attach drops the EPR list; the predictions after the proof must not lose it
+                if (!epr_list_wait(in)) end(Reason::Done);
+                return;
+            }
             if (epr_list_wait(in)) return;
             on_caps(in);
             return;
@@ -579,7 +586,7 @@ private:
     Reason reason_ = Reason::Done;
     pd::DarkWait dark_;   // the detach rule shared with the charger test; also remembers a source that never lets go
     bool detached_ = false, restoring_ = false, requested_above_5v_ = false, impersonating_ = false, woke_ = false;
-    bool twin_epr_ = false, epr_waiting_ = false, epr_settled_ = false;   // the EPR list wait of the twin being proven (epr_list_wait)
+    bool twin_epr_ = false, epr_waiting_ = false, epr_settled_ = false, epr_before_ = false;   // the EPR list wait of the twin being proven (epr_list_wait)
     std::uint32_t phase_at_ = 0, ready_at_ = 0, in_since_ = 0, last_t_ = 0, caps_seq0_ = 0, epr_at_ = 0;
     std::uint32_t reneg_at_ = 0;   // the hold's sink is renegotiating the same position since then (poll_hold), 0 = not
     pd::Choice want_{};

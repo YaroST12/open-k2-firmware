@@ -796,7 +796,7 @@ static void test_epr_list_asked_after_the_attach() {
         s.run();
         CHECK_EQ(int(s.r.slot(5).verdict), int(Verdict::Granted));
         CHECK_EQ(s.last.pos, 8u);
-        CHECK_EQ(s.count_of("ask epr"), 1);
+        CHECK_EQ(s.count_of("ask epr"), 2);   // for the plan, and again after the K2's own words are back (test_epr_list_comes_back_after_the_proof)
         CHECK_COND(s.index_of("attach") < s.index_of("ask epr") && s.index_of("ask epr") < s.index_of("request"));
     }
     {   // the charger refuses the question: the SPR plan (20 V), asked once
@@ -807,7 +807,7 @@ static void test_epr_list_asked_after_the_attach() {
         s.run();
         CHECK_EQ(int(s.r.slot(5).verdict), int(Verdict::Granted));
         CHECK_EQ(s.last.pos, 3u);
-        CHECK_EQ(s.count_of("ask epr"), 1);
+        CHECK_EQ(s.count_of("ask epr"), 2);
     }
     {   // no answer at all (the sink's gate stays Pending): kEprListMs, then the SPR plan
         struct Mute : Sim { pd::Err ask_epr_list() override { log.push_back("ask epr"); sink.epr_info = pd::EprInfo::Pending; return pd::Err::Ok; } };
@@ -817,7 +817,7 @@ static void test_epr_list_asked_after_the_attach() {
         m.run();
         CHECK_EQ(int(m.r.slot(5).verdict), int(Verdict::Granted));
         CHECK_EQ(m.last.pos, 3u);
-        CHECK_EQ(m.count_of("ask epr"), 1);
+        CHECK_EQ(m.count_of("ask epr"), 2);
     }
     {   // a twin without EPR words, and a cable that carries 20 V only: nothing asked
         Sim s;
@@ -825,7 +825,7 @@ static void test_epr_list_asked_after_the_attach() {
         s.twins[5] = twin_of({0x0A01912C, 0x0002D12C, fx(20000, 5000)}, "SprLaptop");
         CHECK_EQ(int(s.start({5})), int(Refusal::None));
         s.run();
-        CHECK_EQ(s.count_of("ask epr"), 0);
+        CHECK_COND(s.count_of("ask epr") == 1 && s.index_of("ask epr") > s.index_of("impersonate none"));   // only the one after the restore
         CHECK_EQ(s.last.pos, 3u);
         Sim u;
         rig(u);
@@ -834,6 +834,62 @@ static void test_epr_list_asked_after_the_attach() {
         u.run();
         CHECK_EQ(u.count_of("ask epr"), 0);
         CHECK_EQ(u.last.pos, 3u);
+    }
+}
+
+// An attach drops the EPR list read beside the SPR one. The list the page showed before the proof is asked again after the last attach (the
+// K2's own words back) and the run ends only then, so a prediction after the proof is the one before it (2026-12-21: EPR twins read
+// "100W of 140W, limited by this charger" after a proof on a charger whose EPR list had been read).
+static void test_epr_list_comes_back_after_the_proof() {
+    const pd::SourceCaps spr = caps_of({fx(5000, 3000) | (1u << 23), fx(9000, 3000), fx(20000, 5000)});
+    pd::SourceCaps epr = caps_of({fx(5000, 3000) | (1u << 23), fx(9000, 3000), fx(20000, 5000), 0, 0, 0, 0, fx(28000, 5000)});
+    epr.epr = true;
+    const auto rig = [&](Sim& s) {
+        s.caps = s.caps_after = spr;
+        s.epr_drops = true;
+        s.facts.cable_ma = 5000;
+        s.facts.cable_mv = 50000;
+        s.twins[1] = twin_of({0x0A01912C, 0x0002D12C, fx(20000, 5000)}, "Spr");   // a twin that never uses EPR words
+    };
+    {   // list held at start: gone after the attaches, back when the run has ended
+        Sim s;
+        rig(s);
+        s.epr_list = epr;
+        CHECK_EQ(int(s.start({1})), int(Refusal::None));
+        s.run();
+        CHECK_EQ(int(s.fin), int(Reason::Done));
+        CHECK_EQ(s.count_of("ask epr"), 1);
+        CHECK_COND(s.index_of("ask epr") > s.index_of("impersonate none"));
+        CHECK_COND(s.input().epr != nullptr && s.input().epr->num_pdos == 8);   // what predict() will be handed
+        CHECK_EQ(s.log.back() == "finished done", true);
+    }
+    {   // refused or silent: the run still ends, Done (kEprListMs at most)
+        Sim s;
+        rig(s);
+        s.epr_list = epr;
+        s.epr_refuses = true;
+        s.start({1});
+        s.run();
+        CHECK_EQ(int(s.fin), int(Reason::Done));
+        CHECK_EQ(s.count_of("ask epr"), 1);
+    }
+    {   // no list was held at start: nothing is asked for the restore
+        Sim s;
+        rig(s);
+        s.start({1});
+        s.run();
+        CHECK_EQ(s.count_of("ask epr"), 0);
+        CHECK_EQ(int(s.fin), int(Reason::Done));
+    }
+    {   // several twins: one re-ask, after the last attach only
+        Sim s;
+        rig(s);
+        s.epr_list = epr;
+        s.twins[2] = twin_of({0x0A01912C, 0x0002D12C}, "Spr9");
+        s.start({1, 2});
+        s.run();
+        CHECK_EQ(s.count_of("ask epr"), 1);
+        CHECK_COND(s.index_of("ask epr") > s.index_of("impersonate none"));
     }
 }
 
@@ -1007,6 +1063,7 @@ static void test_a_renegotiation_back_out_of_band_is_out_of_band() {
 }
 
 int main() {
+    test_epr_list_comes_back_after_the_proof();
     test_the_chain_is_off_for_a_twin_without_the_svid();
     test_the_chain_stays_for_a_twin_that_declares_the_svid();
     test_the_chain_is_back_on_after_every_exit();
