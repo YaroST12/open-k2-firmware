@@ -97,8 +97,8 @@ struct GridLine {
     bool heading = false;                 // the first note's line: the NOTES heading replaces the rule
 };
 struct CardGrid {
+    uint8_t lines = 0, units = 0;   // before the array: member order is flash
     GridLine line[kGridLines];
-    uint8_t lines = 0, units = 0;
     int first_line(int unit) const;
     int last_line(int unit) const;
 };

@@ -137,18 +137,19 @@ struct Replay {
     bool found = false, unfinished = false;
     Problem problem = Problem::None;    // set when found is false although a header was there
     Section bad = Section::Pd;          // BadSection: the section that did not match
-    std::uint32_t run_id = 0;
-    charger_test::Options options{};
-    charger_test::Evidence evidence{};
-    std::array<charger_test::Step, charger_test::kMaxSteps> steps{};   // the plan's order (the order the header carries, from the planner's step list)
-    std::size_t count = 0;
+    // Member order is flash: the scalars before the rows.
     std::uint8_t resumed = 0;
     Phase phase = Phase::None;          // marker with no final result after it
+    bool has_meta = false;              // meta was recorded
+    std::uint8_t attempts = 0;          // how many times power went while a step of unit attempt_index was in flight
+    std::uint32_t run_id = 0;
+    std::size_t count = 0;
     std::size_t phase_index = 0;        // == count: the marker was written past the last row
-    bool has_meta = false;
+    std::size_t attempt_index = 0;      // the unit (charger_test::Unit number) whose interruptions are counted
+    charger_test::Options options{};
+    charger_test::Evidence evidence{};
     RunMeta meta{};
-    std::size_t attempt_index = 0;      // the unit (charger_test::Unit number) whose interruptions are counted ...
-    std::uint8_t attempts = 0;          // ... and how many times power went while one of its steps was in flight
+    std::array<charger_test::Step, charger_test::kMaxSteps> steps{};   // the plan's order (the order the header carries, from the planner's step list)
 };
 
 // Clears a Replay in place. `r = Replay{}` builds a ~2.6 KB temporary on the stack first (it was the largest

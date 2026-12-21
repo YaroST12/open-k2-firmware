@@ -255,24 +255,25 @@ private:
 
     fs::Fs& fs_;
     Work work_;
-    mutable packstore::Store db_;
-    mutable std::array<Ent, kMaxCards + 1> idx_;   // + 1: the staged card of a new charger before its merge
-    mutable unsigned n_ = 0;
+    // Member order is flash: the small state before the database and the index.
     mutable bool valid_ = false;
-    mutable std::uint16_t merge_no_ = 0;   // the card a stepped merge has committed (0: none); its steps and run file are next
+    bool stepped_ = false;
+    bool tag_pending_ = false;     // the staged tag's sidecar and group cap are not written yet (flush_tag)
+    bool tag_side_done_ = false;   // flush_tag: the sidecar is written, the group cap goes on (stepped mode)
+    bool defer_caps_ = false;      // commit() leaves the card cap to trim_step (spec_card of a stepped save)
+    bool prov_on_ = false;         // prov_ is the saved run's provenance, written with its sidecar (a charger with no stable id: its list untagged, sid 0)
+    std::uint8_t prov_n_ = 0;      // kSideProv, or kSideTail with the identity record behind it
     mutable std::uint8_t merge_ph_ = 0;    // 1: the card caps, then the steps; 2: the steps cap, then the run file's removal
+    mutable std::uint16_t merge_no_ = 0;   // the card a stepped merge has committed (0: none); its steps and run file are next
     mutable std::uint16_t last_spec_no_ = 0, last_spec_seq_ = 0;   // the newest section's card and its sequence number (ensure() finds them)
+    std::uint16_t tag_no_ = 0;
+    mutable unsigned n_ = 0;
+    std::uint32_t tag_sid_ = 0;
     std::size_t adopt_n_ = 0;   // bytes of the file adopt() is packing in pack_work()
     // The list of the run being saved (prepare()/put_spec() take it from Identity::list), written as the entry's sidecar once its record is.
     ListTag tag_;
-    std::uint32_t tag_sid_ = 0;
-    std::uint16_t tag_no_ = 0;
-    bool tag_pending_ = false;
-    bool stepped_ = false;
-    bool tag_side_done_ = false;   // flush_tag: the sidecar is written, the group cap goes on (stepped mode)
-    bool defer_caps_ = false;    // commit() leaves the card cap to trim_step (spec_card of a stepped save)   // the staged tag's sidecar and group cap are not written yet (flush_tag)
-    bool prov_on_ = false;       // prov_ is the saved run's provenance, written with its sidecar (a charger with no stable id: its list untagged, sid 0)
-    std::uint8_t prov_n_ = 0;    // kSideProv, or kSideTail with the identity record behind it
+    mutable packstore::Store db_;
+    mutable std::array<Ent, kMaxCards + 1> idx_;   // + 1: the staged card of a new charger before its merge
     std::array<std::uint8_t, kSideTail> prov_{};
     std::span<const std::uint8_t> prov_tail() const { return std::span<const std::uint8_t>(prov_).first(prov_n_); }
 
