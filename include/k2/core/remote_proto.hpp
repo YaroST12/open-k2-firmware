@@ -1371,8 +1371,8 @@ struct LcdSnapshot {
     uint8_t spi_div = 4;
     uint16_t blocked_ms = 0;
     uint32_t erases = 0, erase_ms = 0, erase_max_us = 0, prog_hw = 0, prog_ms = 0, prog_max_us = 0;
+    uint32_t lost_ms = 0, prog_words = 0;   // erases..prog_words in the order of flash::Stats, copied as one block
     uint8_t irq_wait = 0, bank = 0;
-    uint32_t lost_ms = 0, prog_words = 0;
 };
 // Main-loop stall counters (DebugLcd op 1, k2/core/loop_stats.hpp) since boot or the last reset: elapsed ms, the gap between
 // main-loop passes and between 1 ms PD services as max + 8 buckets (<=1 2 5 10 20 50 100 >100 ms, counts saturate at 65535),

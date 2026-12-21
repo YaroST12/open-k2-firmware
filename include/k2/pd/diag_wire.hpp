@@ -20,9 +20,7 @@ inline constexpr std::size_t kFindingHeader = 24;  // findings(1) sev(1) group(1
 inline constexpr std::uint8_t kStateNone = 0, kStateOpen = 1, kStateLast = 2;
 
 namespace detail {
-inline void put(std::span<std::uint8_t> o, std::size_t at, std::uint32_t v, unsigned n) {
-    for (unsigned i = 0; i < n; i++) o[at + i] = std::uint8_t(v >> (8 * i));
-}
+inline void put(std::span<std::uint8_t> o, std::size_t at, std::uint32_t v) { std::memcpy(&o[at], &v, 4); }
 }  // namespace detail
 
 // `req` is the whole request payload, already length-checked by the dispatcher (op 0: 1 byte; op 1: op idx off;
@@ -42,9 +40,9 @@ inline std::size_t encode(const Report& r, std::uint8_t state, std::uint16_t ses
         out[3] = state == kStateNone ? std::uint8_t(Sev::Ok) : worst;
         out[4] = state == kStateNone ? 0 : r.n;
         out[5] = std::uint8_t(lines > 255 ? 255 : lines);
-        detail::put(out, 6, sessions, 2);
-        detail::put(out, 8, r.start_us, 4);
-        detail::put(out, 12, r.dur_ms, 4);
+        std::memcpy(&out[6], &sessions, 2);
+        detail::put(out, 8, r.start_us);
+        detail::put(out, 12, r.dur_ms);
         return kStatusBytes;
     }
     case kOpLine: {
@@ -75,11 +73,11 @@ inline std::size_t encode(const Report& r, std::uint8_t state, std::uint16_t ses
         out[1] = std::uint8_t(f.sev);
         out[2] = std::uint8_t(f.group);
         out[3] = std::uint8_t(f.code);
-        detail::put(out, 4, f.t_ms, 4);
-        detail::put(out, 8, std::uint32_t(f.a), 4);
-        detail::put(out, 12, std::uint32_t(f.b), 4);
-        detail::put(out, 16, std::uint32_t(f.c), 4);
-        detail::put(out, 20, std::uint32_t(f.d), 4);
+        detail::put(out, 4, f.t_ms);
+        detail::put(out, 8, std::uint32_t(f.a));
+        detail::put(out, 12, std::uint32_t(f.b));
+        detail::put(out, 16, std::uint32_t(f.c));
+        detail::put(out, 20, std::uint32_t(f.d));
         const char* name = code_name(f.code);
         std::size_t k = std::strlen(name);
         if (k > out.size() - kFindingHeader) k = out.size() - kFindingHeader;
