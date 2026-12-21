@@ -43,7 +43,7 @@ const Twin kOp15 = twin_of({0x2601912C, 0x0002D12C, 0x0003C12C, 0xC0DC3264}, "OP
 const pd::SourceCaps kC1 = caps_of({0x0A01912C, 0x0002D12C, 0x0003C12C, 0x0004B12C, 0x0006412C, 0xC8DC323C, 0xC990323C});
 
 enum class Mode { Grant, Reject, NoPsRdy, Timeout, OutOfBand, Over, Reset };
-enum class Ev { None, Dark, Attach, Reply, Release, Wake, EprList };
+enum class Ev { None, Dark, Attach, Reply, Release, Wake, EprList, Claim };
 
 // The charger behind the K2, the Env the runner talks to, and the clock: step() advances 10 ms at a time.
 struct Sim : Env {
@@ -56,6 +56,11 @@ struct Sim : Env {
     // or the charger refuses (epr_refuses).
     bool epr_drops = false, epr_shown = true, epr_refuses = false;
     int epr_asks = 0;
+    // The source's power claim (Source_Capabilities_Extended): an attach drops it, ask_claim() reads it again 60 ms later (or never: claim_silent).
+    // chain_hold_ms: the K2's own vendor chain is active that long after every attach (Input::chain_busy).
+    bool claim_drops = false, claim_silent = false;
+    int claim_asks = 0;
+    std::uint32_t chain_hold_ms = 0, chain_until = 0, last_attach_at = 0, claim_ask_at = 0;
     Facts facts{};
     bool swap_caps = false, no_caps = false, never_dark = false, self_powered = false, busy = false, inline_link = false;
     // A charger that has not offered yet: it lists `offer` once the K2 presents Rd (wake), unless wake_answers is false.
@@ -118,6 +123,13 @@ struct Sim : Env {
         ev = Ev::EprList; ev_at = now + 60;
         return pd::Err::Ok;
     }
+    pd::Err ask_claim() override {
+        log.push_back("ask claim");
+        ++claim_asks;
+        claim_ask_at = now;
+        if (!claim_silent) { ev = Ev::Claim; ev_at = now + 60; }
+        return pd::Err::Ok;
+    }
     void release() override {
         log.push_back("release");
         sink.state = pd::SinkState::Transition;
@@ -148,7 +160,11 @@ struct Sim : Env {
                 if (swap_caps) caps = caps_after;
                 if (!no_caps) { ++seq; sink.state = pd::SinkState::Ready; sink.pos = 1; sink.result = pd::SinkResult::None; vbus = 5000; }
                 if (epr_drops) { epr_shown = false; sink.epr_info = pd::EprInfo::None; }
+                if (claim_drops) facts.claim_w = 0;
+                last_attach_at = now;
+                chain_until = now + chain_hold_ms;
                 break;
+            case Ev::Claim: facts.claim_w = 65; break;
             case Ev::EprList:
                 if (epr_refuses) sink.epr_info = pd::EprInfo::Refused;
                 else { epr_shown = true; sink.epr_info = pd::EprInfo::Got; }
@@ -188,6 +204,7 @@ struct Sim : Env {
         in.busy = busy;
         in.inline_link = inline_link;
         in.wakeable = wakeable;
+        in.chain_busy = now < chain_until;
         return in;
     }
     // A charger waiting on the plug that has not offered: no list, VBUS dark.
@@ -1062,7 +1079,65 @@ static void test_a_renegotiation_back_out_of_band_is_out_of_band() {
     CHECK_EQ(int(s.r.slot(1).verdict), int(Verdict::OutOfBand));
 }
 
+// The source's power claim is dropped by an attach too, and the limiter of a prediction depends on it (the same list reads "limited by the
+// cable" without it). A claim held at start is read again after the last attach, once the K2's own chain is quiet (a message in the source's
+// re-announce slot draws a Hard Reset), and the run ends only then (2026-12-21).
+static void test_claim_comes_back_after_the_proof() {
+    const auto rig = [](Sim& s) {
+        s.claim_drops = true;
+        s.facts.claim_w = 65;
+        s.chain_hold_ms = 900;
+    };
+    {
+        Sim s;
+        rig(s);
+        s.start({1});
+        s.run();
+        CHECK_EQ(int(s.fin), int(Reason::Done));
+        CHECK_EQ(s.count_of("ask claim"), 1);
+        CHECK_COND(s.index_of("ask claim") > s.index_of("impersonate none"));
+        CHECK_COND(s.claim_ask_at >= s.last_attach_at + 900);   // after the chain, never inside it
+        CHECK_EQ(int(s.facts.claim_w), 65);
+        CHECK_EQ(s.log.back() == "finished done", true);
+    }
+    {   // no claim at start: nothing is asked
+        Sim s;
+        rig(s);
+        s.facts.claim_w = 0;
+        s.start({1});
+        s.run();
+        CHECK_EQ(s.count_of("ask claim"), 0);
+        CHECK_EQ(int(s.fin), int(Reason::Done));
+    }
+    {   // a source that never answers: the run still ends, Done, in bounded time
+        Sim s;
+        rig(s);
+        s.claim_silent = true;
+        s.start({1});
+        s.run();
+        CHECK_EQ(int(s.fin), int(Reason::Done));
+        CHECK_EQ(s.count_of("ask claim"), 1);
+    }
+    {   // the claim survived the attaches (a source that re-sends it): nothing to ask
+        Sim s;
+        rig(s);
+        s.claim_drops = false;
+        s.start({1});
+        s.run();
+        CHECK_EQ(s.count_of("ask claim"), 0);
+    }
+    {   // a run that skips every twin touches nothing
+        Sim s;
+        rig(s);
+        s.cap_mv = 9000;
+        s.start({1});
+        s.run();
+        CHECK_EQ(s.count_of("ask claim"), 0);
+    }
+}
+
 int main() {
+    test_claim_comes_back_after_the_proof();
     test_epr_list_comes_back_after_the_proof();
     test_the_chain_is_off_for_a_twin_without_the_svid();
     test_the_chain_stays_for_a_twin_that_declares_the_svid();

@@ -56,6 +56,7 @@ public:
     void hold() override { fusb302::unit_hold(false); }
     pd::Err request(pd::Choice c) override { return fusb302::sink_request(c, true); }
     pd::Err ask_epr_list() override { return fusb302::epr_info_request(false); }
+    pd::Err ask_claim() override { return fusb302::request_source_cap_ext(); }
     void release() override { fusb302::sink_release(); }
     // Off while a twin that does not declare 0x2717 is proven: the sink's proactive Discover SVIDs is what opens the Xiaomi chain on a
     // source that lists it. It is a flag read once per PS_RDY, so setting it before the attach covers the whole twin.
@@ -127,6 +128,7 @@ twin::live::Input make_input(const LiveCtx& c) {
     in.facts = facts_now();
     in.cap_mv = c.cap_mv;
     in.self_powered = fusb302::self_powered() || power_source::bus_powered();   // as the charger test judges it
+    in.chain_busy = fusb302::xiaomi_chain_active();
     in.busy = c.busy || loopguard::locked();   // the HID-cable loop 5 V lock: refused to start (Busy), a run is cancelled to 5 V
     in.inline_link = c.inline_link;
     in.wakeable = !pd::is_fake() && twin::live::may_wake(fusb302::wait_kind(), c.vbus_fast_mv, c.inline_link);
