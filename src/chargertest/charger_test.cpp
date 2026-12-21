@@ -711,7 +711,7 @@ struct PlanCtx {
     s.reason = limit_reason(mv, ctx.in, s.algorithm);
     if (s.reason == Reason::None && !offered) s.reason = Reason::NoOffer;   // outside what the charger reported
     s.verdict = s.reason == Reason::None ? Verdict::Pending : Verdict::Skip;
-    plan_add(ctx, s);
+    plan_emit(ctx, s);
 }
 // User 2026-12-17 (Q3 b, Huawei 100W: limits 3.4-21 V, 0.3-6 A, label 10V4A / 11V6A / 20V5A): SCP rows at 10 V and 11 V asking the reported
 // max current, capped by power. No register is tied to a power limit yet (0x90/0x91 read F8 00 here, 94..99 twice on 20-25 W ports), so
@@ -728,8 +728,10 @@ constexpr unsigned kScpHighStepMa = 500;
     }
 }
 
-[[gnu::noinline]] void plan_levels(PlanCtx& ctx, Step& s, const uint16_t* mvs, size_t count, bool cont_rest, bool cont_first = false) {
-    for (size_t n = 0; n < count; ++n) plan_level(ctx, s, mvs[n], n ? cont_rest : cont_first);
+// A legacy unit's fixed levels in the order asked; `cont`: the levels after the first are retargets in its session.
+struct Levels { uint8_t volts[5]; uint8_t n; bool cont; };
+[[gnu::noinline]] void plan_levels(PlanCtx& ctx, Step& s, const Levels& l, bool cont_first = false) {
+    for (size_t n = 0; n < l.n; ++n) plan_level(ctx, s, l.volts[n] * 1000u, n ? l.cont : cont_first);
 }
 
 [[gnu::noinline]] uint16_t pdo_current(const pd::Pdo& p, const Input& in, unsigned mv, unsigned ceiling = kPlanRowMa) {
@@ -835,32 +837,32 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
             // selected alone opens its own. The engine takes 20 V in a session that started as QC2 / QC3 (qc2_levels, clamp_qc3_mv).
             // QC3 Class B: 20 V first (a Class A charger reads "Class A" from that one row), the 12 V and 5 V down leg only after it passed
             // (coordinator decision 2026-12-08, Q6 = C); the 5 / 12 V up leg was the QC3 unit's own levels again.
-            static constexpr uint16_t kQc3b[] = {20000, 12000, 5000};
-            static constexpr uint16_t kQc3[] = {5000, 9000, 12000, 9000, 5000};
-            static constexpr uint16_t kQc2[] = {5000, 9000, 12000};
-            static constexpr uint16_t kAfc[] = {9000, 12000};
-            static constexpr uint16_t kVivo[] = {5000, 9000, 11000, 5000};
-            static constexpr uint16_t kUfcsDef[] = {5000, 9000, 11000, 5000, 12000};
+            static constexpr Levels kQc3b{{20, 12, 5}, 3, true};
+            static constexpr Levels kLevels[] = {   // by Group, from Qc2; UFCS: the levels asked before its modes are read
+                {{5, 9, 12}, 3, true}, {{5, 9, 12, 9, 5}, 5, true}, {{5, 9, 12, 9, 5}, 5, true},   // QC2, QC3, QC3+
+                {{9, 12}, 2, true}, {{5, 9, 12}, 3, true}, {{5}, 1, false},   // AFC, FCP, SCP
+                {{5}, 1, false}, {{5}, 1, false}, {{5}, 1, false},   // the VOOC family
+                {{5, 9, 11, 5, 12}, 5, true}, {{5, 9, 11, 5}, 4, false},   // UFCS, VIVO
+            };
+            static_assert(std::size(kLevels) == unsigned(Group::Count) - unsigned(Group::Qc2));
+            const Levels& levels = kLevels[unsigned(s.group) - unsigned(Group::Qc2)];
             if (algorithm == Algorithm::Qc2ClassB) { plan_level(ctx, s, 20000, o.contains(Algorithm::Qc2)); continue; }   // Class B (20 V) fixed level
-            if (algorithm == Algorithm::Qc3ClassB) { plan_levels(ctx, s, kQc3b, std::size(kQc3b), true, o.contains(Algorithm::Qc3)); continue; }
+            if (algorithm == Algorithm::Qc3ClassB) { plan_levels(ctx, s, kQc3b, o.contains(Algorithm::Qc3)); continue; }
             switch (s.group) {
-            case Group::Qc2: plan_levels(ctx, s, kQc2, std::size(kQc2), true); break;
             case Group::Qc3:
-            case Group::Qc3Plus:
-                if (s.group == Group::Qc3 && kQc3Sweep && o.level == Level::Deep) {   // the levels, the sweep, then back to 5 V
-                    plan_levels(ctx, s, kQc3, std::size(kQc3) - 1, true);
+                if (kQc3Sweep && o.level == Level::Deep) {   // the levels, the sweep, then back to 5 V
+                    Levels up = levels; --up.n;
+                    plan_levels(ctx, s, up);
                     plan_fc_sweep(ctx, s, in.self_powered ? 5000u : kQc3SweepLoMv, kQc3SweepTopMv, cap, 0);
-                    plan_level(ctx, s, kQc3[std::size(kQc3) - 1], true);
+                    plan_level(ctx, s, 5000, true);
                     break;
                 }
-                plan_levels(ctx, s, kQc3, std::size(kQc3), true); break;
-            case Group::Afc: plan_levels(ctx, s, kAfc, std::size(kAfc), true); break;
-            case Group::Fcp: plan_levels(ctx, s, kQc2, std::size(kQc2), true); break;   // 5000, 9000, 12000
+                plan_levels(ctx, s, levels); break;
             case Group::Ufcs: {
                 const size_t modes = in.fc_caps ? std::min<size_t>(in.fc_caps->ufcs_n, in.fc_caps->ufcs.size()) : 0;
                 const bool ufcs_sweep = kUfcsSweep && o.level == Level::Deep;
                 if (!modes) {
-                    plan_levels(ctx, s, kUfcsDef, std::size(kUfcsDef), true);
+                    plan_levels(ctx, s, levels);
                     plan_level(ctx, s, 20000, true, kUfcs60wMa);
                     if (ufcs_sweep) plan_fc_sweep(ctx, s, 0, 0, cap, 0);   // the placeholder: the modes are read by the unit's first row
                     break;
@@ -901,7 +903,6 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
                 next_mv(5000, *home);
                 break;
             }
-            case Group::Vivo: plan_levels(ctx, s, kVivo, std::size(kVivo), false); break;
             case Group::Scp: {
                 if (!in.fc_caps || !in.fc_caps->scp.valid) {
                     plan_level(ctx, s, 5000); plan_level(ctx, s, 10000, false, kScpLowMa);
@@ -924,7 +925,7 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
                 plan_level(ctx, s, 5000, false, ask(4500), inside(5000));
                 break;
             }
-            default: plan_level(ctx, s, 5000); break;
+            default: plan_levels(ctx, s, levels); break;
             }
             continue;
         }
@@ -939,13 +940,16 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
                 (caps.spec_rev == 1 || caps.spec_rev == 2)) continue;
             plan_skip(ctx, s, Reason::RevisionUntestable); continue;
         }
-        if ((algorithm == Algorithm::Epr || algorithm == Algorithm::EprAvs) && !caps.epr) {
+        const bool epr_row = algorithm == Algorithm::Epr || algorithm == Algorithm::EprAvs;
+        const pd::PdoType kind = algorithm == Algorithm::Pps ? pd::PdoType::Pps :
+            algorithm == Algorithm::SprAvs || algorithm == Algorithm::EprAvs ? pd::PdoType::Avs : pd::PdoType::Fixed;
+        if (epr_row && !caps.epr) {
             // The charger listed its EPR levels without an entry (EPR_Get_Source_Cap in SPR mode): one row per level, named, never run.
             const pd::SourceCaps* info = in.epr_info;
             bool listed = false;
             for (size_t i = 7; info && epr_capable_caps(caps) && i < std::min<size_t>(info->num_pdos, info->pdos.size()); ++i) {
                 const auto& p = info->pdos[i];
-                if (!p.raw || p.type != (algorithm == Algorithm::Epr ? pd::PdoType::Fixed : pd::PdoType::Avs)) continue;
+                if (!p.raw || p.type != kind) continue;
                 listed = true;
                 s.pos = static_cast<uint8_t>(i + 1); s.pdo = p.raw; s.mv = p.max_mv; s.ma = 0; s.continuous = false;
                 s.avs = p.type == pd::PdoType::Avs; s.detail = kDetailEprOffered;
@@ -966,18 +970,14 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
         // row, the attach contract's own level, comes last). Each row still starts from the released 5 V contract, so every request is an
         // up-step from 5 V. The Results grid keeps ascending voltages (result_layout fixed_row); ranges and sweeps keep their order.
         const size_t n_pdo = std::min<size_t>(caps.num_pdos, caps.pdos.size());
-        const bool top_down = algorithm == Algorithm::Pd2Fixed || algorithm == Algorithm::Pd3Fixed || algorithm == Algorithm::Epr;
+        const bool top_down = kind == pd::PdoType::Fixed;
         for (size_t k = 0; k < n_pdo; ++k) {
             const size_t i = top_down ? n_pdo - 1 - k : k;
             const auto& p = caps.pdos[i];
             if (!p.raw) continue;
             const bool epr = i >= 7;
-            const bool belongs = algorithm == Algorithm::Epr ? epr && p.type == pd::PdoType::Fixed :
-                algorithm == Algorithm::EprAvs ? epr && p.type == pd::PdoType::Avs :
-                algorithm == Algorithm::Pps ? !epr && p.type == pd::PdoType::Pps :
-                algorithm == Algorithm::SprAvs ? !epr && p.type == pd::PdoType::Avs :
-                !epr && p.type != pd::PdoType::Pps && p.type != pd::PdoType::Avs;
-            if (!belongs) continue;
+            // An SPR supply that is no APDO (battery, variable) is listed with the fixed rows, which name it unsupported.
+            if (epr != epr_row || (p.type != kind && (epr_row || kind != pd::PdoType::Fixed || p.type == pd::PdoType::Pps || p.type == pd::PdoType::Avs))) continue;
             found = true;
             s.pos = static_cast<uint8_t>(i + 1);
             s.pdo = p.raw;
@@ -985,7 +985,7 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
             s.ma = 0;
             s.continuous = false; s.verdict = Verdict::Pending; s.reason = Reason::None; s.detail = 0;
             s.avs = p.type == pd::PdoType::Avs;
-            if ((algorithm == Algorithm::Epr || algorithm == Algorithm::EprAvs) && !epr_cable(in)) { plan_skip(ctx, s, Reason::CableLimit); continue; }
+            if (epr_row && !epr_cable(in)) { plan_skip(ctx, s, Reason::CableLimit); continue; }
             if ((s.avs && (p.raw >> 28) != (epr ? 0xD : 0xE)) ||
                 (epr && p.type != pd::PdoType::Fixed && !s.avs)) {
                 plan_skip(ctx, s, Reason::UnsupportedOffer); continue;
@@ -1011,14 +1011,13 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
             const unsigned low_mid = std::max(lo, ((lo + mid) / 2) / quantum * quantum);
             const unsigned targets[] = {mid, hi, mid, low_mid, lo};
             for (unsigned n = 0; n < 5; ++n) {
-                s.mv = static_cast<uint16_t>(targets[n]); s.ma = pdo_current(p, in, s.mv); s.continuous = n != 0;
-                s.verdict = s.ma ? Verdict::Pending : Verdict::Skip;
-                s.reason = s.ma ? Reason::None : Reason::NoOffer;
-                if (s.ma && low_programmable(s)) {
-                    if (!ctx.n_low || ctx.low_pos != s.pos) s.continuous = false;   // the first one starts from a released 5 V contract
+                const unsigned ma = pdo_current(p, in, targets[n]);
+                bool cont = n != 0;
+                if (ma && targets[n] < 5000) {
+                    if (!ctx.n_low || ctx.low_pos != s.pos) cont = false;   // the first one starts from a released 5 V contract
                     ++ctx.n_low; ctx.low_pos = s.pos;
                 }
-                plan_emit(ctx, s);
+                plan_level(ctx, s, targets[n], cont, ma, ma != 0);
             }
             if (p.max_mv > cap) {
                 s.mv = p.max_mv; s.ma = pdo_current(p, in, s.mv); s.continuous = false;
@@ -1027,17 +1026,12 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
             if (p.type == pd::PdoType::Pps) {
                 const unsigned advertised = pd::current_limit_ma(p, static_cast<uint16_t>(hi)) / 50 * 50;
                 const bool over5 = advertised > 5000;
-                auto emit_full = [&](uint16_t ma) {
-                    Step f = s; f.mv = static_cast<uint16_t>(hi); f.ma = ma; f.hunt = false;
-                    f.continuous = false; f.verdict = Verdict::Pending; f.reason = Reason::None;
-                    plan_emit(ctx, f);
-                };
                 if (over5 && over5_cable_ma(in) > 5000) {
-                    emit_full(static_cast<uint16_t>(advertised));
+                    plan_level(ctx, s, hi, false, advertised);
                     continue;
                 }
                 const uint16_t full = pdo_current(p, in, hi, ~0u);
-                if (full > pdo_current(p, in, hi)) emit_full(full);
+                if (full > pdo_current(p, in, hi)) plan_level(ctx, s, hi, false, full);
                 if (over5) {
                     s.mv = static_cast<uint16_t>(hi); s.ma = static_cast<uint16_t>(advertised); s.hunt = false; s.continuous = false;
                     plan_skip(ctx, s, Reason::CableLimit);
