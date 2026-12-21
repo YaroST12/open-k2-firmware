@@ -140,8 +140,6 @@ def decode_record(raw):
         raise BadRecord("record length")
     if crc16(raw[:-2]) != _u16(raw, total - 2):
         raise BadRecord("record crc")
-    if not name_valid(raw[14:14 + NAME_MAX].split(b"\0", 1)[0]):
-        raise BadRecord("record invalid")   # emlib::name_valid, checked after the CRC as twin::decode does
     out = {"version": version, "seq": raw[4], "name": raw[14:14 + NAME_MAX].split(b"\0", 1)[0].decode("ascii", errors="replace"),
            "vid": _u16(raw, 6), "pid": _u16(raw, 8), "id_hi": _u16(raw, 10), "pd_rev": raw[12] & 3,
            "pdos": [_u32(raw, HEADER_BYTES + 4 * i) for i in range(n_pdos)], "request": None, "declared": None, "observed": None,
@@ -277,12 +275,11 @@ def encode_record(rec, seq=1):
 def rename_record(raw, name):
     """`raw` with another name (and its CRC redone): what `twin import --name` sends."""
     raw = bytearray(raw)
-    nm = name.encode("ascii")
-    if not 1 <= len(nm) <= NAME_MAX:
-        raise BadRecord(f"name is 1..{NAME_MAX} characters")
-    raw[14:14 + NAME_MAX] = nm.ljust(NAME_MAX, b"\0")
+    if not name_valid(name):
+        raise BadRecord(f"name is 1..{NAME_MAX} characters of A-Z a-z 0-9 space - _ . (no space at either end)")
+    raw[14:14 + NAME_MAX] = name.encode("ascii").ljust(NAME_MAX, b"\0")
     raw[-2:] = _le(crc16(bytes(raw[:-2])), 2)
-    decode_record(raw)   # the name rule (A-Z a-z 0-9 space - _ .) is the library's; fail here, not on the K2
+    decode_record(raw)
     return bytes(raw)
 
 

@@ -75,11 +75,11 @@ class Writer(unittest.TestCase):
         with self.assertRaises(tp.BadRecord):
             tp.rename_record(PIXEL, "x" * 25)
 
-    def test_decoder_checks_the_name_like_the_library(self):
-        b = bytearray(PIXEL[:-2])
-        b[14] = ord("!")
-        with self.assertRaisesRegex(tp.BadRecord, "invalid"):
-            tp.decode_record(bytes(b) + tp.crc16(bytes(b)).to_bytes(2, "little"))
+    def test_name_rule_is_the_librarys(self):
+        for ok in ("A", "Lab 1-b_2.x", "x" * 24):
+            self.assertTrue(tp.name_valid(ok), ok)
+        for bad in ("", " A", "A ", "bad!", "x" * 25, "caf\xe9"):
+            self.assertFalse(tp.name_valid(bad), bad)
 
 
 class Crafter(unittest.TestCase):
