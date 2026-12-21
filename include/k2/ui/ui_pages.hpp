@@ -912,50 +912,48 @@ private:
     struct QtyCommit;
     [[gnu::noinline]] void commit_qty_cell(int si, const QtyCommit &q, const home::Cell &cell);
     // Display filter: V, A, W digits and the box values change at most 4 times a second (one throttle, one set).
-    Throttle thr_{250};
-    int32_t v_mv_ = 0, a_ma_ = 0, w_mw_ = 0;         // |values| as shown
+    // Scalars grouped by access width (u8/bool < 32 B, u16 < 64 B, u32/int < 128 B) for 16-bit Thumb-1 offsets; arrays last.
+    uint8_t mode_ = 0xFF;                             // home::Mode last seen (not reset by invalidate); 0xFF = none yet
+    home::Qty shown_hero_ = home::Qty::W;             // the hero the cells were laid out for
     power::Flow flow_ = power::Flow::Idle;
+    bool statics_ok_ = false;                         // paint_statics() ran since the last invalidate / mode / hero change
+    bool info_ok_ = false;                            // the info cell holds what info_sig_ says
+    bool sweep_ok_ = false;
+    uint8_t head_ok_ = 0, bar_ok_ = 0;                // per slot bit: head_x_ / head_txt_, bar_fw_ hold what the panel shows
+    uint8_t slice_dirty_ = 0;
+    uint8_t rr_slot_ = 0;                             // round-robin cursor across 7 home surfaces (prevents starvation)
+    bool cell_valid_[3] = {false, false, false};
+    bool box_valid_[3] = {false, false, false};
+    uint8_t head_x_[3] = {};                          // per slot: the Max/Peak text's first column as painted
+    uint8_t bar_fw_[3] = {};                          // per slot: the contract bar's fill width as painted
+    uint8_t slice_fw_[3] = {};                        // bar_fw_ when qty slice started
+    int8_t painted_cursor_[3] = {-1, -1, -1};
+    uint16_t sweep_epoch_ = 0;                        // bumped on a reload: the cells repaint whole
+    uint16_t painted_steps_[3] = {};                  // per slot: sw_[].steps the panel's sweep shows (catch_up_steps)
+    int16_t slice_y_[7] = {-1, -1, -1, -1, -1, -1, -1};
+    int32_t v_mv_ = 0, a_ma_ = 0, w_mw_ = 0;         // |values| as shown
+    uint32_t sweep_t_ = 0;
+    uint32_t sweep_seen_ = 0;                         // the `now` of the last update: a replay of one frame never steps
+    uint32_t sweep_scale_ = 0;
+    trend::Window &window_ = ctx_.keep.home_window;   // remembered across page switches
+    Throttle thr_{250};
     struct CardData {                                 // the box & peak values as shown (snapshot with the digits)
         uint32_t peak_mw = 0, peak_mv = 0, peak_ma = 0, sag_bp = 0, sag_level_mv = 0;
         bool has_sag = false;
         home::Drop drop{};
         int32_t lines[4] = {-1, -1, -1, -1};          // CC1, CC2, D+, D- in mV (-1 = no reading)
     } card_;
-    uint8_t mode_ = 0xFF;                             // home::Mode last seen (not reset by invalidate); 0xFF = none yet
-    home::Qty shown_hero_ = home::Qty::W;             // the hero the cells were laid out for
-    bool statics_ok_ = false;                         // paint_statics() ran since the last invalidate / mode / hero change
-    bool info_ok_ = false;                            // the info cell holds what info_sig_ says
     uint32_t info_sig_[3] = {};                       // per zone: info row 1, elapsed, info row 2
-    trend::Window &window_ = ctx_.keep.home_window;   // remembered across page switches
-    // The sweeps survive invalidate() (a capture re-renders strips of one frame); they are reloaded from the
-    // trend after a mode or hero change, a window or scale change, or a long gap (page left, stalled loop).
-    home::Sweep sw_[3];                               // per slot: hero (110 columns), sub-heroes (52 each)
-    bool sweep_ok_ = false;
-    uint32_t sweep_t_ = 0;
-    uint32_t sweep_seen_ = 0;                         // the `now` of the last update: a replay of one frame never steps
-    uint32_t sweep_scale_ = 0;
-    uint16_t sweep_epoch_ = 0;                        // bumped on a reload: the cells repaint whole
-    home::DigitField hd_[3];                          // per slot
-    uint32_t cell_sig_[3][5] = {};                    // per slot: base, head, arrow, bar colours, Max/Peak text signatures
-    uint8_t head_x_[3] = {};                          // per slot: the Max/Peak text's first column as painted
-    char head_txt_[3][20] = {};                       // per slot: that text (its length from head_x_)
-    uint8_t bar_fw_[3] = {};                          // per slot: the contract bar's fill width as painted
-    uint8_t head_ok_ = 0, bar_ok_ = 0;                // per slot bit: head_x_ / head_txt_, bar_fw_ hold what the panel shows
-    bool cell_valid_[3] = {false, false, false};
     uint32_t box_base_[3] = {};                       // per box cell: kind, mode, glow, rotation
-    uint32_t box_sig_[3][3] = {};                     // per box cell: zone signatures (label, row1, row2)
-    bool box_valid_[3] = {false, false, false};
-    // Row cursor & base signature per sliced compositor cell (0..2 qty, 3..5 boxes, 6 info).
-    int16_t slice_y_[7] = {-1, -1, -1, -1, -1, -1, -1};
     uint32_t slice_sig_[7] = {};
-    int8_t painted_cursor_[3] = {-1, -1, -1};
-    uint16_t painted_steps_[3] = {};                  // per slot: sw_[].steps the panel's sweep shows (catch_up_steps)
-    uint8_t slice_dirty_ = 0;
-    uint8_t rr_slot_ = 0;                             // round-robin cursor across 7 home surfaces (prevents starvation)
-    uint32_t slice_parts_[3][4] = {};                 // head, arrow, bar, Max/Peak text signatures when qty slice started
-    uint8_t slice_fw_[3] = {};                        // bar_fw_ when qty slice started
-    uint32_t slice_box_[3][3] = {};                   // zone signatures when box slice started
     uint32_t slice_info_[3] = {};                     // zone signatures when info slice started
+    uint32_t box_sig_[3][3] = {};                     // per box cell: zone signatures (label, row1, row2)
+    uint32_t slice_box_[3][3] = {};                   // zone signatures when box slice started
+    uint32_t slice_parts_[3][4] = {};                 // head, arrow, bar, Max/Peak text signatures when qty slice started
+    uint32_t cell_sig_[3][5] = {};                    // per slot: base, head, arrow, bar colours, Max/Peak text signatures
+    char head_txt_[3][20] = {};                       // per slot: that text (its length from head_x_)
+    home::DigitField hd_[3];                          // per slot
+    home::Sweep sw_[3];                               // per slot: hero (110 columns), sub-heroes (52 each)rted
 };
 
 // Detail page (the Numbers stop's Readings view): the measured values as small text (contract, cable, protocol, R,
@@ -1153,29 +1151,28 @@ private:
     bool ts_busy() const { return false; }
     void ts_disarm() {}
 #endif
-    std::array<conn::Item, conn::kMaxItems> items_{};
-    int n_items_ = 0;
-    Elem status_;                          // bottom status bar cache
-    raguard::PeakWindow guard_;            // CC peaks for the topology (passive reads only)
-    uint32_t guard_t_ = 0;
-    bool guard_primed_ = false;
-    StrBuf<28> op_;                      // last action message, shown in the status bar until op_until_
-    uint32_t op_until_ = 0;
-    // What the body area shows, so a changed row repaints alone: the kind, its tab, its row count and one hash per
-    // painted row (key, value, colour, cut, dim). 40 bytes, no copy of the text.
     static constexpr int kBodyRows = 9;
+    static constexpr uint32_t kHoldMs = 1000;
+    static constexpr uint32_t kVoocNoteMs = 250;
+    static constexpr uint32_t kReqGraceMs = 600;
     enum class Body : uint8_t { None, Rows, Empty, NoPd, Log };
     void open_body(Body b);
+    // Scalars grouped by access width (u8/bool < 32 B, u16 < 64 B, u32/int < 128 B) for 16-bit Thumb-1 offsets; buffers last.
     Body body_ = Body::None;
     conn::Tab body_tab_ = conn::Tab::Source;
     uint8_t body_n_ = 0;
     bool tail_cleared_ = false;
+    bool guard_primed_ = false;
+    bool req_was_ready_ = false, req_inflight_ = false, req_ready_ = false;
     int16_t body_clear_y_ = kFooterY;
-    std::array<uint32_t, kBodyRows> row_sig_{};
-    // Row D (page flicker): debounced volatile inputs. A value must hold kHoldMs before it reaches a row
-    // or a paint signature, so a flapping fast-charge verdict, usb-link family or ADC/VBUS level repaints
-    // nothing on a steady link; a value that settles still reaches the page after ~1 s.
-    static constexpr uint32_t kHoldMs = 1000;
+    int n_items_ = 0;
+    uint32_t guard_t_ = 0;
+    uint32_t op_until_ = 0;
+    std::int32_t draw_ma_ = 0;                          // the raw current when ibus_ last committed (the no-PD Draw row)
+    uint32_t fc_ = 0;                                   // the committed (debounced) values the paint reads
+    std::int32_t dp_ = -1, dm_ = -1, cc1_ = -1, cc2_ = -1, vbus_ = -1, ibus_ = -1;
+    uint32_t vooc_ = 0, vooc_at_ = 0;
+    uint32_t req_ready_sess_ = 0, req_inflight_at_ = 0;
     struct Held {
         uint32_t value = 0, cand = 0, since = 0;
         bool has = false;
@@ -1188,19 +1185,11 @@ private:
     };
     Held fc_h_, dp_h_, dm_h_, cc1_h_, cc2_h_, vbus_h_, ibus_h_, ul_h_;
     usblink::Link ul_{};                                // the USB link, adopted once its key held kHoldMs (Row D)
-    std::int32_t draw_ma_ = 0;                          // the raw current when ibus_ last committed (the no-PD Draw row)
-    uint32_t fc_ = 0;                                   // the committed (debounced) values the paint reads
-    std::int32_t dp_ = -1, dm_ = -1, cc1_ = -1, cc2_ = -1, vbus_ = -1, ibus_ = -1;
-    // The inline VOOC monitor's raw note (Sink tab, no PD): 0 = no live session, else 1 << 16 | the last 0x82 reply word,
-    // sampled at most every kVoocNoteMs (the reply moves every ~45 ms; digits change at most 4 times a second).
-    static constexpr uint32_t kVoocNoteMs = 250;
-    uint32_t vooc_ = 0, vooc_at_ = 0;
-    // Post-Ready transition grace window: during rapid PPS/AVS step changes, Request -> Accept -> PS_RDY drops
-    // contract.ready for ~10-50 ms per step. Keep req_ready_ true for kReqGraceMs after leaving Ready (unless
-    // Rejected or a new session starts) so "Accepted" does not flicker on every voltage/current step.
-    static constexpr uint32_t kReqGraceMs = 600;
-    uint32_t req_ready_sess_ = 0, req_inflight_at_ = 0;
-    bool req_was_ready_ = false, req_inflight_ = false, req_ready_ = false;
+    std::array<uint32_t, kBodyRows> row_sig_{};
+    StrBuf<28> op_;                      // last action message, shown in the status bar until op_until_
+    Elem status_;                          // bottom status bar cache
+    raguard::PeakWindow guard_;            // CC peaks for the topology (passive reads only)
+    std::array<conn::Item, conn::kMaxItems> items_{};
 };
 
 class EmarkerPage final : public PageBase {
@@ -1226,19 +1215,19 @@ private:
     void load_cur();
     void share_cur();
 
-    EmMenu menu_;
-    std::array<std::uint16_t, emlib::kCapacity> seqs_{};   // saved cable numbers, ascending
-    int n_seqs_ = 0;
-    emlib::Entry cur_{};                   // the cable shown in Detail / Confirm (also the flash read buffer)
-    std::uint16_t cur_seq_ = 0;            // seq of cur_, 0 = none loaded
     bool have_cur_ = false;
-    std::array<std::array<char, emlib::kNameMax + 1>, kNameSlots> names_{};
-    std::array<std::uint8_t, kNameSlots> name_idx_{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-    StrBuf<12> note_;                      // what a delete answered, shown in the footer until note_until_
     bool note_caution_ = false;
+    uint16_t cur_seq_ = 0;            // seq of cur_, 0 = none loaded
+    int n_seqs_ = 0;
     uint32_t note_until_ = 0;              // 0 = none
     uint32_t view_sig_ = ~0u;              // the view painted: a change wipes the body once
+    EmMenu menu_;
+    std::array<uint8_t, kNameSlots> name_idx_{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    StrBuf<12> note_;                      // what a delete answered, shown in the footer until note_until_
     Elem body_, foot_;                     // Detail / Confirm body and footer caches
+    std::array<std::uint16_t, emlib::kCapacity> seqs_{};   // saved cable numbers, ascending
+    std::array<std::array<char, emlib::kNameMax + 1>, kNameSlots> names_{};
+    emlib::Entry cur_{};                   // the cable shown in Detail / Confirm (also the flash read buffer)
 };
 
 // Lines: one KvTable of the D+ / D- / CC1 / CC2 volts, the Rp advertisement, the D+/D- classifier, VREF with the MCU
@@ -1320,35 +1309,36 @@ private:
     static void row_fn(void *self, int index, bool focused, kit::RowSpec &out);   // the merged list
     static void scan_row_fn(void *self, int index, bool focused, kit::RowSpec &out);   // a scan step's verdict row
 
+    // Scalars grouped by access width (u8/bool < 32 B, u16 < 64 B, u32/int < 128 B) for 16-bit Thumb-1 offsets; buffers last.
     View view_ = View::None;
     bool fresh_ = false;                  // the view changed this update: lay its ground
-    trig::Pick pick_{};
     bool pd_ = false;                     // the PD wizard is past OFFER (Value, Confirm or Live)
     bool pd_sent_ = false;                // a PD request went out from this page
     bool pd_retarget_ = false;            // PD Live +/-: Value and Confirm again while the contract is held
     bool load_ = false;                   // a live sink behind the K2: every row blocked
     bool waking_ = false;                 // waking the charger for its held offers
-    pd::Err send_err_ = pd::Err::Ok;      // why the last PD send was refused (toast on Confirm)
-    uint32_t armed_at_ = 0;               // PD: when the second-OK window opened (drains the CONFIRM bar)
-    uint32_t rsig_[5] = {};               // the key/value rows last painted
-    uint32_t bsig_ = 0, ysig_ = 0;        // the stage's static part; the scan summary
-    Wizard wiz_;
-    PdoLine line_;                        // the row being built by row_fn (strings stay valid until the next call)
-    SmallField<8> hero_, vbus_v_;
-    kit::ProgressBar range_;              // Value: where the value sits in its range
-    kit::ActionCell send_;                // Confirm: SEND, then CONFIRM with the draining bar
-    StrBuf<12> scan_tail_;                // the scan row being built by scan_row_fn
-    trig::Model &model_ = ctx_.keep.trigger;   // the draft survives leaving the page (cancel() keeps protocol and target)
-    fctrig::Status st_{};
     bool scanning_ = false;
     bool dirty_ = false;                  // accepted an FC request since the last stop/leave
     bool was_running_ = false;
-    uint32_t session_ = 0;
     bool show_scan_ = false;              // the grid shows the scan results
-    std::size_t scan_step_ = 0;
-    std::array<fc::ScanResult, fc::kScanSteps> res_{};
-    std::size_t res_n_ = 0;
+    pd::Err send_err_ = pd::Err::Ok;      // why the last PD send was refused (toast on Confirm)
     fc::Fail refused_ = fc::Fail::None;
+    uint32_t armed_at_ = 0;               // PD: when the second-OK window opened (drains the CONFIRM bar)
+    uint32_t bsig_ = 0, ysig_ = 0;        // the stage's static part; the scan summary
+    uint32_t session_ = 0;
+    std::size_t scan_step_ = 0;
+    std::size_t res_n_ = 0;
+    trig::Model &model_ = ctx_.keep.trigger;   // the draft survives leaving the page (cancel() keeps protocol and target)
+    trig::Pick pick_{};
+    uint32_t rsig_[5] = {};               // the key/value rows last painted
+    SmallField<8> hero_, vbus_v_;
+    StrBuf<12> scan_tail_;                // the scan row being built by scan_row_fn
+    Wizard wiz_;
+    PdoLine line_;                        // the row being built by row_fn (strings stay valid until the next call)
+    kit::ProgressBar range_;              // Value: where the value sits in its range
+    kit::ActionCell send_;                // Confirm: SEND, then CONFIRM with the draining bar
+    fctrig::Status st_{};
+    std::array<fc::ScanResult, fc::kScanSteps> res_{};
 };
 
 class SettingsPage final : public PageBase {

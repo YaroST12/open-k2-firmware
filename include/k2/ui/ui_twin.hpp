@@ -122,67 +122,65 @@ private:
     const Entry *entry_by_seq(uint8_t seq) const;
     const Entry *det_entry() const { return entry_by_seq(det_seq_); }
 
-    std::array<Entry, twin::kCapacity> list_{};
-    int n_ = 0;
-    int full_ = 0;
+    // Scalars grouped by access width (u8/bool < 32 B, u16 < 64 B, u32/int < 128 B) for 16-bit Thumb-1 offsets; buffers last.
     bool have_caps_ = false;
     bool dev_src_ = false;                                   // the partner powering the K2 is a device alone (twin_hw::source_is_device)
     bool loaded_ = false;
     bool wake_ok_ = false;                                   // no list, a charger waits on the plug: Prove live may wake it (twin_hw::can_wake)
     bool hide_proof_ = false;                                // another charger since the last run: its verdicts no longer apply
     bool learn_wait_ = false;                                // this page started an Identify and learns when it ends
-    uint32_t learn_wait_until_ = 0;
     bool iq_wait_ = false;                                   // this page started an inline interrogation (twin_hw::inline_*)
     bool renego_ok_ = false;                                 // a device is inline and the charger listed nothing: the "Ask charger again" row shows
     bool renego_wait_ = false;                               // this page sent the Hard Reset and waits for the charger's list
-    uint32_t renego_until_ = 0;
     bool started_ = false;                                   // this page started the run in flight (leave() stops only that one)
-    uint32_t gen_ = 0, stamp_ = 0;
-    int sel_ = 0;                                            // list cursor
-    Arm arm_ = Arm::None;
-    void arm(Arm a);   // the confirm window opens: a second OK within Ui::kConfirmWindowMs acts
-    uint32_t armed_until_ = 0;
-    StrBuf<16> offer_;                                       // the charger's top offer ("PD 20V3A"), empty without a list
-    StrBuf<28> foot_text_;   // kFooterCells (27) characters and the NUL
-    FooterTone foot_tone_ = FooterTone::Info;
-    StrBuf<28> note_;                                        // refusal / result line (a footer text: up to 27 characters)
-    uint16_t note_color_ = 0;
-    uint32_t note_until_ = 0;
-    StrBuf<40> row_note_;                                    // the row row_fn is building (RowSpec views point into it)
-    Elem foot_;                                              // footer element cache (draw_footer_cached)
     bool toast_drawn_ = false;                               // floating toast pill is currently on screen
-
-    // ---- detail ----
     bool detail_ = false;
+    bool details_ = false;                                   // the Details page is open (over the detail)
+    Arm arm_ = Arm::None;
+    FooterTone foot_tone_ = FooterTone::Info;
     uint8_t det_seq_ = 0;
     uint8_t det_pdos_ = 0;                                   // sink PDO count of open twin
-    uint32_t det_want_mw_ = 0;                               // what the open twin wants (0 if no sink PDOs)
+    uint16_t note_color_ = 0;
+    int16_t box_y_ = kit::kListBottom;                       // top of the action box (rows, the armed cell, the proof)
+    int16_t drows_y_ = kit::kBodyY;                          // where the rows start (under the grid while it shows)
+    int n_ = 0;
+    int full_ = 0;
+    int sel_ = 0;                                            // list cursor
     int act_ = 0;                                            // focused action row
     int first_ = 0;                                          // body lines scrolled off the top
-    int16_t box_y_ = kit::kListBottom;                       // top of the action box (rows, the armed cell, the proof)
-    uint32_t det_sig_ = 0;                                   // what the body was last painted from (0 = repaint)
     int info_n_ = 0;                                         // InfoBlock lines: 2..3 (fixed levels, PPS ranges)
-    std::array<StrBuf<24>, 2> info_l_{};                     // the charger's facts, left column
-    std::array<StrBuf<24>, 2> info_r_{};                     // the device's facts, right column
-    kit::ActionCell cell_;
-    bool details_ = false;                                   // the Details page is open (over the detail)
     int dfirst_ = 0;                                         // its first shown row (PLUS / MINUS scroll)
-    twin::Twin det_{};                                       // the open twin's record, read once on open and on reload()
-    twin_rows::Row drow_;                                    // the Details row row_fn is building (RowSpec views point into it)
-    // The Details page scrolls one index over two bands: the sink PDO grid lines first, then the rows (dfirst_ counts both).
-    kit::ResultGrid dgrid_;
-    twin_rows::GridText gtxt_;                               // the grid line grid_fn is building
     int dgrid_n_ = 0;                                        // grid lines of det_
     int dmax_ = 0;                                           // the last scroll index (grid lines + the rows' own range)
-    int16_t drows_y_ = kit::kBodyY;                          // where the rows start (under the grid while it shows)
-    static void grid_fn(void *ctx, int index, kit::ResultRowSpec &out);
-    void layout_details();                                   // places the grid and the rows for dfirst_
+    uint32_t learn_wait_until_ = 0;
+    uint32_t renego_until_ = 0;
+    uint32_t gen_ = 0, stamp_ = 0;
+    uint32_t armed_until_ = 0;
+    uint32_t note_until_ = 0;
+    uint32_t det_want_mw_ = 0;                               // what the open twin wants (0 if no sink PDOs)
+    uint32_t det_sig_ = 0;                                   // what the body was last painted from (0 = repaint)
     uint32_t vbus_sig_ = 0;                                  // proof box VBUS signature (0 = unpainted)
     uint32_t vbus_next_ = 0;
     uint32_t draw_mw_ = 0;                                   // the live draw of a twin with no sink PDOs, as last painted (milliwatts)
     uint32_t draw_sig_mw_ = 0xFFFFFFFFu;                     // draw_mw_ last painted on line 1
     uint32_t draw_next_ = 0;                                 // next time the draw is sampled for the body's repaint signature
     uint32_t step_sig_ = 0;                                  // proof box Step/Asked signature (0 = unpainted)
+    void arm(Arm a);   // the confirm window opens: a second OK within Ui::kConfirmWindowMs acts
+    static void grid_fn(void *ctx, int index, kit::ResultRowSpec &out);
+    void layout_details();                                   // places the grid and the rows for dfirst_
+    StrBuf<16> offer_;                                       // the charger's top offer ("PD 20V3A"), empty without a list
+    StrBuf<28> foot_text_;   // kFooterCells (27) characters and the NUL
+    StrBuf<28> note_;                                        // refusal / result line (a footer text: up to 27 characters)
+    StrBuf<40> row_note_;                                    // the row row_fn is building (RowSpec views point into it)
+    Elem foot_;                                              // footer element cache (draw_footer_cached)
+    std::array<StrBuf<24>, 2> info_l_{};                     // the charger's facts, left column
+    std::array<StrBuf<24>, 2> info_r_{};                     // the device's facts, right column
+    kit::ActionCell cell_;
+    kit::ResultGrid dgrid_;
+    twin_rows::Row drow_;                                    // the Details row row_fn is building (RowSpec views point into it)
+    twin_rows::GridText gtxt_;                               // the grid line grid_fn is building
+    twin::Twin det_{};                                       // the open twin's record, read once on open and on reload()
+    std::array<Entry, twin::kCapacity> list_{};
 };
 
 }  // namespace k2
