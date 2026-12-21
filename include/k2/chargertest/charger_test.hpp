@@ -355,12 +355,6 @@ inline constexpr int kUnsafeLowMv = pd::kVSafe5MinMv;
 // VBUS (a new attach session, the same cut's tail), so a session change this soon after the comeback is adopted.
 inline constexpr int kDipMinMv = 1000;
 inline constexpr uint32_t kDipTailMs = 1000;
-// pattern fc-exit-port-restart-latch: a unit that ends after a fast-charge release does not take its Rd off at once. The source gets
-// kFcExitSeeMs from the release to show a port restart (seen ~1 s after SCP ends); a reading outside vSafe5V after the output had
-// settled (a dark restart, a dip) holds the Rd on until VBUS has been back in vSafe5V for kFcExitQuietMs. kFcExitMaxMs from the release
-// ends the wait either way (below the Releasing timeout, 8 s). An Anker A120M went dark (2026-12-20) when the Rd-off came 1.4-1.6 s
-// after its restart's last dip, 2.6 s after the release.
-inline constexpr uint32_t kFcExitSeeMs = 2000, kFcExitQuietMs = 3000, kFcExitMaxMs = 6000;
 // pattern legacy-exit-pd-contract: a PD-silent (Legacy) attach on a source that listed PD ends with the sink PD-active again on the SAME
 // Rd (hold(Pd): Soft_Reset, caps, the 5 V request) and the unit's Rd-off follows only once the 5 V contract stands, at most
 // kLegacyExitMs (a settled source answers the Soft_Reset and the Request well inside one second; the Soft_Reset's own silent-source
@@ -1344,8 +1338,6 @@ private:
     uint32_t fc_rel_ms_ K2_BSS_INIT(0);
     bool lx_ K2_BSS_INIT(false); uint32_t lx_ms_ K2_BSS_INIT(0);   // the legacy exit and its start
     uint32_t lx_hr_ K2_BSS_INIT(0), lx_hr_ms_ K2_BSS_INIT(0), lx_dark_ms_ K2_BSS_INIT(0);   // link_resets() at the start, the last Hard Reset's time (0 = none), VBUS dark since
-    // The fc exit watch: the last reading outside vSafe5V after the output had settled (0 = none), the VBUS minimum since the release and its time, the departures.
-    uint32_t fc_bad_ms_ K2_BSS_INIT(0), fc_min_ms_ K2_BSS_INIT(0); int fc_min_mv_ K2_BSS_INIT(0); uint8_t fc_dips_ K2_BSS_INIT(0); bool fc_bad_open_ K2_BSS_INIT(false), fc_settled_ K2_BSS_INIT(false);
     uint32_t oppo_dark_ms_ K2_BSS_INIT(0);   // since when this OPPO-identity attach has had Rp and no vSafe5V (0 = not now)
     bool oppo_att_ K2_BSS_INIT(false);        // this attach wears the OPPO cable identity   // the last fc release (the engine's D+/D- reset starts there); 0 = none since the last unit began
     // pattern usb-a-no-load-auto-off (kCutMv): the cut clocks of the legacy attach. cut_start_ms_ = the first sample under kCutMv of the
@@ -1373,8 +1365,6 @@ private:
     bool fc_join_ = false;   // the next SCP request joins the FCP unit's live session (join_scp_unit)
     void track_cut(const Input&);
     void track_dip(const Input&);                            // the dip clocks above (every poll)
-    void fc_exit_track(const Input&);                           // VBUS min / dips since the last fc release
-    bool fc_exit_hold(const Input&);                            // the unit's detach waits for a settled source after an fc release (true = not yet)
     bool dip_wait(const Input&) const;                       // VBUS is in a dip that may still come back: the 5 V check waits
     bool dip_adopts(const Input&) const;                     // a session change is the dip's (during it, or its tail after the comeback)
     bool cut_hold(const Input&, Verdict, Reason, uint8_t detail);   // finish(): a casualty of a port cut is asked again (true) instead of failed

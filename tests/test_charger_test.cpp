@@ -503,9 +503,7 @@ struct Fake final : ct::Env {
     // decoded caps, i.e. a PD frame arrived less than 2000 ms ago (the legacy-only driver drops stale caps after 2 s of quiet).
     bool link_guard = false; int guard_refusals = 0;
     std::vector<uint32_t> fc_times;   // `now` of every request_fc call the guard let through
-    // pattern fc-exit-port-restart-latch: VBUS readings scripted from rel_dip_base (an fc release's time) while the Rd is on: {offset, length, mV}.
-    struct RelDip { uint32_t at, len; int mv; };
-    std::vector<RelDip> rel_dips; uint32_t rel_dip_base = 0; std::vector<uint32_t> detach_times; std::vector<bool> detach_contract;   // detach_times = `now` of every detach(); detach_contract = a 5 V PDO 1 contract stood at it
+    std::vector<uint32_t> detach_times; std::vector<bool> detach_contract;   // detach_times = `now` of every detach(); detach_contract = a 5 V PDO 1 contract stood at it
     // CJ21-style give-up: after the Legacy attach it cycles 4 s caps, ~1 s hard reset (VBUS low, ~0.8 s of quiet after
     // VBUS is back before caps resume) until it disables PD at give_up_ms after the attach.
     uint32_t give_up_ms = 0, handed_at = 0;
@@ -810,13 +808,8 @@ struct Fake final : ct::Env {
             int bump = 0;
             if (noise_mv && before > 1000) bump = (((in.now / 100) % 2) != 0) != (noise_flip && (pd_requests & 1)) ? noise_mv : -noise_mv;
             in.vbus_mv += bump;
-            int rel_dip = -1;   // rel_dips: a reading for this poll only, the output itself stays where it was
-            if (rel_dip_base && rd_on)
-                for (const auto& d : rel_dips) if (in.now >= rel_dip_base + d.at && in.now < rel_dip_base + d.at + d.len) rel_dip = d.mv;
-            if (rel_dip >= 0) in.vbus_mv = rel_dip;
             ceil_tick();
             r.poll(in, caps);
-            if (rel_dip >= 0 && in.vbus_mv == rel_dip) in.vbus_mv = before;
             if (bump && in.vbus_mv == before + bump) in.vbus_mv = before;
             min_vbus = std::min(min_vbus, in.vbus_mv);
         }
@@ -5700,33 +5693,6 @@ static void test_a_silent_ufcs_retry_after_a_cut_names_the_cut() {
         }
     CHECK_STR(ct::name(ct::Reason::CutNoReply), "VBUS lost, no handshake");
 }
-// pattern fc-exit-port-restart-latch (Anker A120M, 2026-12-20): the Rd-off that ends a unit after an fc release waits until VBUS has been
-// steady in vSafe5V: kFcExitSeeMs from the release for a restart to show, kFcExitQuietMs after the last reading outside vSafe5V, at most
-// kFcExitMaxMs from the release.
-static void test_the_unit_detach_waits_for_a_settled_source_after_an_fc_release() {
-    for (int scene = 0; scene < 3; ++scene) {   // 0 steady, 1 one dip 1 s after the release, 2 three dips, the last one past the bound
-        Fake f; f.caps = {}; ct::Runner r(f);
-        CHECK_EQ(r.start(f.caps, kQc2, f.in, true), ct::Reason::None);
-        // 1 ms steps: the last row's release and the detach after it must not fall inside one coarse step
-        for (unsigned n = 0; n < 120000 && !(count_verdict_any(r, ct::Verdict::Pending) == 0 && f.fc_releases > 0); ++n) f.tick(r, 1);
-        CHECK_EQ(count_verdict_any(r, ct::Verdict::Pending), 0u);
-        const uint32_t rel = f.fc_released_at;
-        f.rel_dip_base = rel;
-        if (scene == 1) f.rel_dips = {{1000, 300, 3400}};
-        if (scene == 2) f.rel_dips = {{500, 200, 4200}, {2000, 200, 4200}, {3500, 200, 4200}};   // the last one would hold the Rd on to 6.7 s
-        const size_t before = f.detach_times.size();
-        const bool detached = run_until(f, r, [&] { return f.detach_times.size() > before; }, 30000);
-        CHECK_EQ(detached, true);
-        if (!detached) continue;
-        const uint32_t at = f.detach_times[before] - rel;
-        // the poll steps are 100 ms: scene 1's last reading outside vSafe5V is the one at +1200 ms
-        const uint32_t floor_ms = scene == 0 ? ct::kFcExitSeeMs : scene == 1 ? 1200 + ct::kFcExitQuietMs : ct::kFcExitMaxMs;
-        if (at < floor_ms || at > floor_ms + 600) fprintf(stderr, "scene %d: detach %u ms after the release, expected %u..+600\n", scene, at, floor_ms);
-        CHECK_EQ(at >= floor_ms, true);                 // never earlier: a dip delays the Rd-off, a steady source waits kFcExitSeeMs
-        CHECK_EQ(at <= floor_ms + 600, true);           // and never later than the window (scene 2: the bound), plus the poll steps
-        CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Done; }, 200000), true);
-    }
-}
 // A row lost to a cut is asked again up to kCutRetries times, each from a clean comeback; it passes on whichever retry the port lets through.
 static void test_several_cuts_in_a_row_then_a_clean_retry_passes() {
     static_assert(ct::kCutRetries == 3);
@@ -6610,7 +6576,7 @@ static uint32_t legacy_run_timing(bool print) {
     }
     return total;
 }
-// 51.4 s before the legacy-fast plan (2026-12-08), 34.9 s after it (34.1 before the 300 ms Baseline floor), 35.3 s with the fc exit wait of the closing Rd-off.
+// 51.4 s before the legacy-fast plan (2026-12-08), 34.9 s after it (34.1 before the 300 ms Baseline floor).
 static void test_legacy_run_timing() { CHECK_EQ(legacy_run_timing(true) < 36000, true); }
 // The Review estimate follows the legacy hold, gap and first wait: within 15 % of the host model's run (every unit passes).
 static void test_review_estimate_follows_the_legacy_timing() {
@@ -6680,8 +6646,7 @@ static void test_own_release_watch_only_when_the_attach_goes_on() {
         CHECK_EQ(run_until(f, r, [&] { return r.steps()[last].verdict == ct::Verdict::Pass; }, 120000), true);
         const uint32_t t = f.in.now;
         CHECK_EQ(run_until(f, r, [&] { return r.state() == ct::State::Detach || !r.busy(); }, 60000), true);   // the session's end
-        // no wait for an announcement; only the closing Rd-off's fc exit wait (kFcExitSeeMs from the release, it overlaps the announcement watch)
-        CHECK_EQ(f.in.now - t < ct::kFcExitSeeMs + 500, true);
+        CHECK_EQ(f.in.now - t < ct::kOwnReleaseCapsMs, true);
     }
     Fake f; ct::Runner r(f); f.reannounce_after_ms = 300; f.reannounce_ms = 2000;   // the next unit rides the attach: the answer is waited out
     const auto o = with_units(ct::bit(A::Fcp) | ct::bit(A::Qc2), {ct::Unit::Fcp, ct::Unit::Qc2});
@@ -10319,7 +10284,7 @@ int main() {
     test_avs_current_and_bad_offers(); test_pd_plan_follows_a_list_that_grows_during_the_attach(); test_reannounced_identical_caps_are_not_a_change();
     test_measured_dwell_and_plan_capacity();
     test_usb_a_sag_tail_session_is_not_source_lost(); test_usb_a_sag_tail_waits_for_vbus_to_climb(); test_usb_a_sag_tail_with_dead_or_low_vbus_is_still_lost(); test_session_change_in_baseline_without_a_sag_is_still_lost(); test_usb_a_midrow_session_opens_the_adopt_window(); test_usb_a_sag_dip_under_1v_inside_the_window_waits();
-    test_cut_in_the_row_then_a_clean_retry_passes(); test_a_retried_first_scp_row_replans_like_an_unretried_one(); test_a_retried_first_scp_row_keeps_the_rows_a_wide_list_offers(); test_a_retried_first_ufcs_row_replans_like_an_unretried_one(); test_ufcs_after_a_port_restart_waits_like_a_fresh_attach(); test_the_unit_detach_waits_for_a_settled_source_after_an_fc_release(); test_a_run_that_ends_detached_presents_no_rd(); test_a_run_that_ends_attached_keeps_its_attach(); test_a_legacy_unit_ends_on_a_5v_contract_before_the_rd_off(); test_a_legacy_exit_without_a_contract_detaches_at_the_bound(); test_a_hard_reset_in_the_legacy_exit_wait_moves_the_bound(); test_a_legacy_exit_on_a_non_pd_source_is_unchanged(); test_a_cancel_around_the_legacy_exit(); test_a_silent_ufcs_retry_after_a_cut_names_the_cut(); test_a_retried_first_vooc_family_row_ends_like_an_unretried_one(); test_several_cuts_in_a_row_then_a_clean_retry_passes(); test_every_retry_cut_is_a_skip_not_a_fail(); test_the_retries_are_counted_per_row(); test_a_cut_that_reads_no_response_does_not_skip_the_family(); test_a_loss_that_does_not_come_back_in_the_window_is_a_fail();
+    test_cut_in_the_row_then_a_clean_retry_passes(); test_a_retried_first_scp_row_replans_like_an_unretried_one(); test_a_retried_first_scp_row_keeps_the_rows_a_wide_list_offers(); test_a_retried_first_ufcs_row_replans_like_an_unretried_one(); test_ufcs_after_a_port_restart_waits_like_a_fresh_attach(); test_a_run_that_ends_detached_presents_no_rd(); test_a_run_that_ends_attached_keeps_its_attach(); test_a_legacy_unit_ends_on_a_5v_contract_before_the_rd_off(); test_a_legacy_exit_without_a_contract_detaches_at_the_bound(); test_a_hard_reset_in_the_legacy_exit_wait_moves_the_bound(); test_a_legacy_exit_on_a_non_pd_source_is_unchanged(); test_a_cancel_around_the_legacy_exit(); test_a_silent_ufcs_retry_after_a_cut_names_the_cut(); test_a_retried_first_vooc_family_row_ends_like_an_unretried_one(); test_several_cuts_in_a_row_then_a_clean_retry_passes(); test_every_retry_cut_is_a_skip_not_a_fail(); test_the_retries_are_counted_per_row(); test_a_cut_that_reads_no_response_does_not_skip_the_family(); test_a_loss_that_does_not_come_back_in_the_window_is_a_fail();
     test_a_dip_shorter_than_the_minimum_is_no_cut(); test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut(); test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run(); test_a_fall_in_a_raised_row_is_no_cut_casualty(); test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer(); test_a_source_hard_reset_in_a_silent_vooc_session_is_blocked_by_pd(); test_the_10_unit_run_over_every_cut_phase_ends_as_without_cuts();
     test_a_cut_in_the_first_baseline_waits_for_the_comeback(); test_a_baseline_dip_that_does_not_come_back_still_stops();
     test_custom_unit_list_runs_in_order(); test_pd_unit_attaches_with_a_contract(); test_a_failed_unit_does_not_stop_the_run();
