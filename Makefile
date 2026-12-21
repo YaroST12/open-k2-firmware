@@ -362,6 +362,11 @@ LDFLAGS += $(STACK_PARAMS)
 # path by 150 B (the option to take if the stack budget gets tight).
 SIZE_FLAGS = -fno-schedule-insns2 -fno-partial-inlining -fipa-pta
 CFLAGS += $(SIZE_FLAGS)
+# StackArena::push (include/k2/ui/page_arena.hpp) zeroes a page's slot before constructing it. That memset
+# is dead to GCC unless the lifetime DSE is limited to 1: dropping this flag silently leaves garbage in
+# page members on ARM, with host tests green.
+CFLAGS += -flifetime-dse=1
+LDFLAGS += -flifetime-dse=1
 # --sort-section=alignment compacts cold text/.bss; safe because hot-path callees (lz, ctsweep, fmt/StrBufBase, fonts, live UI)
 # are explicitly pinned inside the zero-wait hot block in link.ld.
 LDFLAGS += $(SIZE_FLAGS) -flto-partition=one -Wl,--sort-section=alignment
