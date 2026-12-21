@@ -502,7 +502,7 @@ private:
     void message(const char*);
     int step_index(int row) const;
     charger_test::Algorithm algorithm_at(int row) const;
-    Proposal proposal(charger_test::Input) const;
+    Proposal proposal(const charger_test::Input&) const;
     charger_test::Input input(uint32_t) const;
     pd::CableLimits physical_cable() const;   // the driver's reading, else what this run read earlier
     pd::Err request_pd(pd::Choice) override;
@@ -744,7 +744,7 @@ private:
     ChargerTestSession& s_;
     // Session operations a press or a painter asks for.
     charger_test::Input input(uint32_t now) const { return s_.input(now); }
-    Proposal proposal(charger_test::Input in) const { return s_.proposal(in); }
+    Proposal proposal(const charger_test::Input& in) const { return s_.proposal(in); }
     void set_stage(Stage s, int selection = 0) { s_.set_stage(s, selection); }
     void cancel() { s_.cancel(); }
     void wait_abort() { s_.wait_abort(); }

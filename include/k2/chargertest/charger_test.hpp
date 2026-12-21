@@ -1130,7 +1130,7 @@ public:
         return l;
     }
 private:
-    void add(Step);
+    void add(const Step&);
     void dropped(const Step&);
     void build(const pd::SourceCaps&, const Options&, Input);
     void caps_evidence(const pd::SourceCaps&);

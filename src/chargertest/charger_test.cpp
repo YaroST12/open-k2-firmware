@@ -652,7 +652,7 @@ private:
 namespace {
 struct PlanCtx {
     Unit unit;
-    Options o;
+    const Options& o;
     const Input& in;
     AddRef out;
     bool light;
@@ -809,7 +809,7 @@ struct Levels { uint8_t volts[5]; uint8_t n; bool cont; };
 
 // The rows of one unit, in plan order. Pd and PdLow share the PD plan: the low programmable rows (below 5 V) are the PdLow unit.
 // `caps_p` is read by the PD units only: a legacy unit may pass none (replan_fc_rows).
-void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& in, AddRef out) {
+void plan_unit(Unit unit, const pd::SourceCaps* caps_p, const Options& o, const Input& in, AddRef out) {
     // Light (Options::level, with_level): VBUS stays at 5 V. The PD plan asks nothing: every PDO / APDO the source lists (the 5 V
     // one too) is one Advertised row naming the whole offer (by its top), read from the list in hand. Each legacy unit's first
     // 5 V row (its handshake) runs; every other offer is one Advertised row (a UFCS mode by its top, an SCP level inside the limits
@@ -1053,12 +1053,12 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, Options o, const Input& 
 }
 // Row layout: the units in execution order, each with its own rows. The PD rows (Pd, PdLow) can be re-planned when the source list
 // arrives late (replan_pd); `placeholders` stands one unplanned row in for each PD unit until then.
-void plan_pd_unit(Unit u, const pd::SourceCaps& caps, Options o, const Input& in, AddRef add, bool placeholders) {
+void plan_pd_unit(Unit u, const pd::SourceCaps& caps, const Options& o, const Input& in, AddRef add, bool placeholders) {
     if (!placeholders) { plan_unit(u, &caps, o, in, add); return; }
     Step s; s.group = Group::Pd; s.algorithm = u == Unit::Pd ? Algorithm::Pd3Fixed : Algorithm::Pps; s.mv = u == Unit::Pd ? 5000 : 3300;
     add(s);
 }
-void plan_units(const pd::SourceCaps& caps, Options o, const Input& in, const UnitList& units, AddRef add, bool placeholders = false) {
+void plan_units(const pd::SourceCaps& caps, const Options& o, const Input& in, const UnitList& units, AddRef add, bool placeholders = false) {
     for (size_t n = 0; n < units.n; ++n) {
         if (mode(units.u[n]) == Mode::Pd) plan_pd_unit(units.u[n], caps, o, in, add, placeholders);
         else plan_unit(units.u[n], &caps, o, in, add);
@@ -1157,7 +1157,7 @@ void Runner::dropped(const Step& s) {
     K2LOG("[CT] plan full: row dropped (unit %u, %u mV, verdict %u), %u so far\n", unsigned(unit_of(s)), unsigned(s.mv), unsigned(s.verdict),
           unsigned(evidence_.plan_dropped));
 }
-void Runner::add(Step s) {
+void Runner::add(const Step& s) {
     if (count_ < steps_.size()) { steps_[count_++] = s; return; }
     size_t victim = SIZE_MAX;
     int low = drop_rank(s);
@@ -1230,7 +1230,7 @@ void Runner::build(const pd::SourceCaps& caps, const Options& o, Input in) {
     count_ = index_ = 0;
     drop_other_ = drop_pd_ = add_floor_ = 0;
     sweep_used_ = 0; n_sweep_rows_ = 0; sweep_n_ = 0; sweep_mv_ = sweep_lo_ = sweep_hi_ = 0;   // a fresh plan re-sweeps from scratch
-    plan_units(caps, o, in, o.units, [this](Step s) { add(s); }, !caps.valid);
+    plan_units(caps, o, in, o.units, [this](const Step& s) { add(s); }, !caps.valid);
 }
 void Runner::caps_evidence(const pd::SourceCaps& caps) {
     evidence_.wire_rev = caps.valid ? caps.spec_rev : 0;
@@ -1264,7 +1264,7 @@ void Runner::replan_pd(const pd::SourceCaps& caps, const Input& now, bool refres
     add_floor_ = static_cast<uint8_t>(kept); drop_pd_ = 0;   // the PD rows are this pass: the kept rows stay, the PD drops count anew
     evidence_.plan_dropped = drop_other_;
     for (size_t n = 0; n < n_order_; ++n)
-        if (mode(order_[n]) == Mode::Pd) plan_pd_unit(order_[n], caps, opts_, in, [this](Step s) { add(s); }, false);
+        if (mode(order_[n]) == Mode::Pd) plan_pd_unit(order_[n], caps, opts_, in, [this](const Step& s) { add(s); }, false);
     add_floor_ = 0;
     auto rank = [this](const Step& s) {
         const Unit u = unit_of(s);
@@ -1303,7 +1303,7 @@ size_t Runner::replan_fc_rows(const Input& in, size_t& first_out) {
     constexpr size_t kMaxFresh = 2 + 3 * ufcs::kMaxCaps;   // 5 V, three levels per mode, the step back to 5 V
     Step fresh[kMaxFresh];
     size_t nf = 0;
-    plan_unit(u, nullptr, opts_, in, [&](Step s) { if (nf < kMaxFresh) fresh[nf++] = s; });
+    plan_unit(u, nullptr, opts_, in, [&](const Step& s) { if (nf < kMaxFresh) fresh[nf++] = s; });
     size_t end = first;
     while (end < count_ && unit_of(steps_[end]) == u) ++end;
     const size_t tail = count_ - end, new_end = first + nf;

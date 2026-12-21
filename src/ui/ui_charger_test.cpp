@@ -2164,7 +2164,7 @@ ListState ChargerTestPage::list_state() const {
     return {row_count(), ctx_.rows.visible(), ctx_.rows.state().offset};
 }
 
-ChargerTestSession::Proposal ChargerTestSession::proposal(ct::Input in) const {
+ChargerTestSession::Proposal ChargerTestSession::proposal(const ct::Input& in) const {
     const auto& caps = fusb302::caps();
     Proposal out{options_.selected, in.session, in.cap_mv, uint32_t(in.cable_mv), uint32_t(in.cable_ma),
                  uint32_t(in.cable_observed), uint32_t(in.inline_load), uint32_t(in.fake),
