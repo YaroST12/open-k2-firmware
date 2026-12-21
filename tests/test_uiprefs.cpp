@@ -337,7 +337,7 @@ void test_legacy_units_bit() {
     CHECK_EQ(uiprefs::load(v.f).legacy_units, 1);
     CHECK_EQ(uiprefs::save(v.f, Prefs{}) == true, 1);
     CHECK_EQ(uiprefs::load(v.f).legacy_units, 0);
-    CHECK_EQ(uiprefs::legacy_units_shown, 1);   // the runtime flag defaults to shown; main() sets it from the prefs (hidden by default)
+    CHECK_EQ(uiprefs::legacy_units_shown, 0);   // the runtime flag defaults to hidden, like the prefs; main() sets it from them
 }
 }  // namespace
 

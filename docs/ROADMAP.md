@@ -2730,7 +2730,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 
 | Feature | Status | Hardware | Notes |
 |---|---|---|---|
-| HID log + remote channel | done | verified | off by default; Settings > USB Link; left port needs a C-to-A cable |
+| HID log + remote channel | done | verified | on by default (HID+WebUSB, 2026-12-21); Settings > USB Link; left port needs a C-to-A cable |
 | USB link modes (HID, WebUSB, HID+WebUSB, HID+Network) | done | verified | runtime, kept in /usb.cfg on the littlefs volume, applied on replug; PMA budget in ARCHITECTURE |
 | CDC-NCM network, DHCP, HTTP dashboard | done, off by default | verified | lwIP + TinyUSB; `192.168.7.1`; compiled only with `K2_NET=1` (default build frees ~8 KB RAM and ~70 KB flash); the gate builds the variant |
 | Hands-free DFU flasher (`--auto-dfu`), `.k2` packer | done | verified | MINUS at plug-in is the fallback |

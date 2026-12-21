@@ -13,7 +13,7 @@ flash map, USB modes, PD driver model: [`ARCHITECTURE.md`](../architecture/ARCHI
 
 The board, with measured numbers and gotchas: [`hardware/K2.md`](../hardware/K2.md); the ports and the CC front end:
 [`hardware/PORTS.md`](../hardware/PORTS.md); every pin: `include/k2/drivers/pins.hpp`. For working on it, three facts matter
-most: there is no debugger (PA13/PA14 are keys and PA15/PB3/PB4 drive the LCD, so SWJ is off), USB is off by default
+most: there is no debugger (PA13/PA14 are keys and PA15/PB3/PB4 drive the LCD, so SWJ is off), USB Link defaults to HID+WebUSB
 (Settings > USB Link), and the bootloader owns 0x08000000..0x08003800 (the app starts at 0x08003800; flash map:
 `include/k2/drivers/flash_map.hpp`, [`architecture/STORAGE.md`](../architecture/STORAGE.md)).
 
@@ -45,8 +45,7 @@ verified on a K2 on 2026-11-27 (ROADMAP "Native restore").
 3. **Gate**: `make gate` = build with -Werror, layout invariants, map check, command-id uniqueness, all tests,
    size against `tools/size_baseline.txt`. About 20 s with parallel make. Docs-only commits do not need it.
 4. **Smoke**: `make smoke` = gate + flash + `tools/hw_smoke.py`, results in `build/smoke/<hash>/`. It needs the K2
-   on the HID port (C-to-A cable) with USB enabled (Settings > USB Link > HID), because the USB link is **off by
-   default**. The K2 is a shared device with one owner, the coordinator: nobody flashes it or changes VBUS
+   on the HID port (C-to-A cable) with USB Link on (Settings > USB Link > HID; HID+WebUSB is the default). The K2 is a shared device with one owner, the coordinator: nobody flashes it or changes VBUS
    unattended, and run no ad-hoc flash loops.
 5. **Flash by hand**: `python3 tools/k2_flasher.py flash build/open_k2.k2 --auto-dfu` (app running, no button). If
    the app does not answer, hold MINUS while plugging in USB. Log: `build/k2_flasher.log`.

@@ -80,7 +80,7 @@ Shorthand: `R` = `python3 tools/k2_remote.py`, `T` = `python3 tools/pd_trace.py`
 
 ## 1. Setup
 
-1. **USB link: HID on.** USB is **off by default**. On the K2: Settings, select `USB Link`, OK, then
+1. **USB link: HID on.** A fresh K2 has HID+WebUSB on; check Settings > `USB Link` shows HID on. If it was turned off: OK, then
    toggle the **HID** row with OK (footer `Replug to apply`), then replug. Tools and keys: see section 2 of
    each test for the exact presses; a `press` takes `back`, `minus`, `ok`, `plus`.
 2. **Cable:** the left port needs a **USB C-to-A cable** to the PC. A C-to-C cable does not enumerate there.

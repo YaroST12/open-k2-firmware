@@ -325,7 +325,7 @@ What the host pictures cannot show: LCD timing and SPI glitches, real readings, 
 
 ## Download / flash
 
-- **From the browser** (Chrome or Edge, WebHID): open <https://yarost12.github.io/open-k2-firmware/>, press **Connect**, pick the K2, then press **Flash release vX.Y**. The page offers the newest tagged release only. It downloads the image from the site itself and checks its SHA-256 before flashing. To enter the bootloader without the button, enable USB HID (Settings > USB Link). Otherwise hold **MINUS** while plugging in; see "Flashing" below.
+- **From the browser** (Chrome or Edge, WebHID): open <https://yarost12.github.io/open-k2-firmware/>, press **Connect**, pick the K2, then press **Flash release vX.Y**. The page offers the newest tagged release only. It downloads the image from the site itself and checks its SHA-256 before flashing. To enter the bootloader without the button, leave USB Link on (the default HID+WebUSB works). Otherwise hold **MINUS** while plugging in; see "Flashing" below.
 - **A release asset**: every release on the [Releases page](https://github.com/YaroST12/open-k2-firmware/releases) carries `open_k2.k2` (the container to flash), `open_k2.bin`, `open_k2.elf` and `SHA256SUMS`. Flash the `.k2` with the page above (file picker) or `python3 tools/k2_flasher.py flash open_k2.k2 --auto-dfu`.
 - **CI builds** of `main` and of pull requests are workflow artifacts (Actions > ci), not releases; the flasher page never offers them.
 
@@ -364,18 +364,18 @@ The ARM compiler is not on the host. The first `make docker-build` therefore als
 
 ## USB link modes
 
-**USB is off by default.** After a flash the K2 enumerates on the HID port only once you enable USB on the device (Settings > USB Link). The choices apply after a replug and persist in flash:
+**USB Link defaults to HID+WebUSB.** A fresh K2 enumerates on the HID port with HID and WebUSB on; you can turn it off or pick another mode in Settings > USB Link. The choices apply after a replug and persist in flash:
 
 | Mode | What the host sees |
 | :--- | :--- |
-| Off (default) | nothing; the remote, the log and the smoke test have no channel |
+| Off | nothing; the remote, the log and the smoke test have no channel |
 | HID | the logger and remote channel (VID 0x0716 / PID 0x5060), used by `k2_remote.py`, `pd_trace.py`, WebHID |
-| WebUSB, HID + WebUSB | the vendor interface carrying the remote protocol, for the browser dashboard (the only way on Android) and `k2_remote.py`; desktop Chrome offers the dashboard page at plug-in |
+| WebUSB, HID + WebUSB (default) | the vendor interface carrying the remote protocol, for the browser dashboard (the only way on Android) and `k2_remote.py`; desktop Chrome offers the dashboard page at plug-in |
 | HID + Network (**`K2_NET=1` builds only**) | HID plus a CDC-NCM network link; the K2 serves the dashboard at `http://192.168.7.1/` (the host gets 192.168.7.2 by DHCP; Linux, macOS and Windows 11 need no driver) |
 
 The network mode is not in the default build (`K2_NET=0`: no lwIP, no NCM, no HTTP server, no embedded dashboard; Settings > USB Link shows only HID and WebUSB, and a stored "network" setting runs as HID). To get it back, build with `make docker-build K2_NET=1` and flash that image. `make gate` also builds that variant in `build-net/`, so it keeps compiling. The WebHID dashboard in `tools/web` works in every build.
 
-The mass-storage drive (`K2 DRIVE`) was removed in 1.4; a stored Drive setting from older firmware runs as HID (WebUSB when that was on too). Enable HID in Settings > USB Link before you use any `tools/k2_remote.py` command or `make smoke`.
+The mass-storage drive (`K2 DRIVE`) was removed in 1.4; a stored Drive setting from older firmware runs as HID (WebUSB when that was on too). The `tools/k2_remote.py` commands and `make smoke` need HID or WebUSB on (the default); if you turned USB Link off, turn HID back on in Settings > USB Link first.
 
 **Orientation:** open Settings > Autorotate, select Auto or
 Manual 0/90/180/270 deg with short PLUS/MINUS, then press OK to apply. Auto follows gravity;
@@ -569,7 +569,7 @@ With the web flasher, pick the backup ZIP from step 1 with Choose file and press
 `factory-wipe` removes everything this firmware keeps in flash (the littlefs volume and debug ring,
 0x080CB000..0x080FF800) and leaves the K2 in the bootloader, ready for another `.k2` container:
 
-1. Flash this firmware (`make flash`) and enable USB HID in Settings > USB Link, so the remote works.
+1. Flash this firmware (`make flash`); keep USB Link on (the default HID+WebUSB), so the remote works.
 2. `python3 tools/k2_remote.py factory-wipe --confirm`. The K2 unmounts the volume, erases its 105 sectors
    (the bootloader, the info page and the kept top page 0x080FF800 stay untouched), reads every erased one
    back as 0xFF, clears its own backup registers (DR22..DR37) and enters DFU without booting the app

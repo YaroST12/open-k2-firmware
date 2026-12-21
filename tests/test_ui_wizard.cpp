@@ -60,4 +60,7 @@ static void test_pages() {
     CHECK_EQ(ui.charger_test_stage(), 6);
     dump("7_results");
 }
-int main() { test_pages(); return test_report("test_ui_wizard"); }
+int main() {
+    uiprefs::legacy_units_shown = true;   // the wizard walks the full unit list (FCP, SCP and AFC rows included)
+    test_pages();
+    return test_report("test_ui_wizard"); }
