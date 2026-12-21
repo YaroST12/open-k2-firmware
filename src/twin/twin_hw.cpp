@@ -135,15 +135,15 @@ void put_name(twin::Twin& t, std::string_view name) {
     std::memcpy(t.name.data(), name.data(), std::min<std::size_t>(name.size(), twin::kNameMax));
 }
 
-Learned save_learned(Learned out, std::string_view name, bool save) {
+// In place: a by-value Learned (a whole Twin) in and out cost the learners two more Twins of frame on the main loop's deepest path.
+void save_learned(Learned& out, std::string_view name, bool save) {
     put_name(out.twin, name);
     if (!save) {
         out.how = Learn::Ok;
-        return out;
+        return;
     }
     out.store = storage::twin_save(out.twin);
     out.how = out.store.err == twin::Err::Ok ? Learn::Ok : Learn::Store;
-    return out;
 }
 
 }  // namespace
@@ -244,7 +244,7 @@ const twin::live::Runner& live() { return run_obj(); }
     if (!twin::from_identify(fusb302::identify_identity(), st, rev, std::span<const std::uint16_t>(vdm.svids.data(), vdm.num_svids),
                              out.twin))
         return out;   // finished without a single sink PDO: nothing to predict from
-    out = save_learned(out, name, save);
+    save_learned(out, name, save);
     K2LOG("[TWIN] learn identify -> %u vid=%04x pdos=%u modes=%u\n", unsigned(out.how), unsigned(out.twin.vid),
           unsigned(out.twin.num_pdos), unsigned(out.twin.decl.n_modes));
     return out;
@@ -261,7 +261,7 @@ const twin::live::Runner& live() { return run_obj(); }
     if (!twin::from_sniffed(fusb302::contract(), fusb302::caps(), vdm, fusb302::sink_caps(), out.twin)) return out;
     // What the wire configured (Enter_USB, Thunderbolt / DisplayPort Enter_Mode): kept only when something was negotiated.
     twin::make_observed(fusb302::usb_link(-1, -1), fusb302::usb_raw(), out.twin.vid, out.twin.obs);
-    out = save_learned(out, name, save);
+    save_learned(out, name, save);
     K2LOG("[TWIN] learn sniff -> %u vid=%04x pdos=%u obs=%u\n", unsigned(out.how), unsigned(out.twin.vid), unsigned(out.twin.num_pdos),
           unsigned(out.twin.obs.valid));
     return out;
@@ -349,7 +349,7 @@ void mark_interrogated() {
 [[gnu::noinline]] Learned learn_from_interrogated(std::string_view name, bool save) {
     Learned out;
     out.how = Learn::NoContract;
-    if (twin::from_interrogated(fusb302::interrogate_status(), out.twin)) out = save_learned(out, name, save);
+    if (twin::from_interrogated(fusb302::interrogate_status(), out.twin)) save_learned(out, name, save);
     K2LOG("[TWIN] learn inline -> %u vid=%04x pdos=%u req=%u rev=%08x ext=%u\n", unsigned(out.how), unsigned(out.twin.vid),
           unsigned(out.twin.num_pdos), unsigned(out.twin.has_request()), unsigned(out.twin.revision), unsigned(out.twin.sink_ext_len));
     return out;
