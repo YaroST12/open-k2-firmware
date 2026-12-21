@@ -218,6 +218,72 @@ int main() {
         CHECK_EQ(bool(r.id.status().ok_mask & (1u << unsigned(IdStep::SinkCapExt))), true);
     }
 
+    // ---- EPR_Get_Sink_Cap after Get_Sink_Cap_Extended, only for a sink that reaches 20 V; the list comes in two chunks ----
+    {
+        Rig r;
+        r.start();
+        r.to_sink_cap();
+        const std::uint32_t pdos[3] = {0x0A01912Cu, 0x0002D12Cu, 0x0006412Cu};   // 5 V, 9 V, 20 V (3 A)
+        std::uint8_t p[12];
+        for (int i = 0; i < 3; i++) for (int b = 0; b < 4; b++) p[4 * i + b] = std::uint8_t(pdos[i] >> (8 * b));
+        r.id.on_message(Sop::Sop, make_header(kDataSinkCap, 3, 2), p, r.now);
+        r.next();   // Get_Sink_Cap_Extended: not answered, refused
+        r.ctl(kCtlNotSupported);
+        CHECK_EQ(bool(r.next()), true);
+        CHECK_EQ(int(r.last_type()), int(kExtControl));
+        CHECK_EQ(int(r.sent.back().data[2]), int(kEprGetSinkCap));
+        // the answer: 11 objects (44 bytes) in two chunks: 7 SPR slots (the 3 listed, zero padded), then 28 V 5 A, 36 V 5 A, EPR AVS
+        std::uint32_t objs[11] = {pdos[0], pdos[1], pdos[2], 0, 0, 0, 0, ((28000u / 50) << 10 | 500u),
+                                  ((36000u / 50) << 10 | 500u), 0xD0000000u | (480u << 17) | (150u << 8) | 140u, 0};
+        std::uint8_t raw[44];
+        for (int i = 0; i < 11; i++) for (int b = 0; b < 4; b++) raw[4 * i + b] = std::uint8_t(objs[i] >> (8 * b));
+        std::uint8_t c0[28] = {};
+        const std::uint16_t eh0 = std::uint16_t((1u << 15) | 44u);   // chunked, chunk 0, 44 bytes
+        c0[0] = std::uint8_t(eh0); c0[1] = std::uint8_t(eh0 >> 8);
+        for (int i = 0; i < 26; i++) c0[2 + i] = raw[i];
+        r.id.on_message(Sop::Sop, make_header(kExtEprSinkCaps, 7, 2, true), c0, r.now);
+        CHECK_EQ(int(r.id.status().num_epr_pdos), 0);   // not done: chunk 1 is asked for
+        CHECK_EQ(bool(r.next()), true);
+        CHECK_EQ(int(r.last_type()), int(kExtEprSinkCaps));
+        CHECK_EQ(int(r.sent.back().data[1] & 0x84), 0x84);                     // a chunk request
+        CHECK_EQ(int((r.sent.back().data[1] >> 3) & 0xF), 1);                 // for chunk 1
+        std::uint8_t c1[28] = {};
+        const std::uint16_t eh1 = std::uint16_t((1u << 15) | (1u << 11) | 44u);
+        c1[0] = std::uint8_t(eh1); c1[1] = std::uint8_t(eh1 >> 8);
+        for (int i = 0; i < 18; i++) c1[2 + i] = raw[26 + i];
+        r.id.on_message(Sop::Sop, make_header(kExtEprSinkCaps, 5, 2, true), c1, r.now);
+        CHECK_EQ(int(r.id.status().num_epr_pdos), 4);
+        CHECK_EQ(r.id.status().epr_pdos[0], objs[7]);
+        CHECK_EQ(r.id.status().epr_pdos[1], objs[8]);
+        CHECK_EQ(r.id.status().epr_pdos[2], objs[9]);
+        CHECK_EQ(bool(r.id.status().ok_mask & (1u << unsigned(IdStep::EprSinkCap))), true);
+        CHECK_EQ(bool(r.next()), true);
+        CHECK_EQ(int(r.last_type()), int(kCtlGetStatus));   // on with the rest of the questions
+    }
+    {   // a sink that stops at 9 V is never asked; a refusal is a skip, not an error
+        Rig r;
+        r.start();
+        r.to_sink_cap();
+        r.sink_cap(0x0A01912Cu);
+        r.next();
+        r.ctl(kCtlNotSupported);   // Get_Sink_Cap_Extended
+        CHECK_EQ(bool(r.next()), true);
+        CHECK_EQ(int(r.last_type()), int(kCtlGetStatus));
+        CHECK_EQ(bool((r.id.status().ok_mask | r.id.status().skipped_mask) & (1u << unsigned(IdStep::EprSinkCap))), false);
+        Rig q;
+        q.start();
+        q.to_sink_cap();
+        const std::uint8_t p20[4] = {0x2C, 0x41, 0x06, 0x00};   // 20 V 3 A
+        q.id.on_message(Sop::Sop, make_header(kDataSinkCap, 1, 2), p20, q.now);
+        q.next();
+        q.ctl(kCtlNotSupported);
+        q.next();
+        CHECK_EQ(int(q.last_type()), int(kExtControl));
+        q.ctl(kCtlNotSupported);
+        CHECK_EQ(bool(q.id.status().skipped_mask & (1u << unsigned(IdStep::EprSinkCap))), true);
+        CHECK_EQ(int(q.id.status().num_epr_pdos), 0);
+    }
+
     // ---- dual-role: the Baseus bank (HW 2026-11-30): toggled before the attach, answered Get_Sink_Cap, bit 29 clear ----
     {
         Rig r;
@@ -400,6 +466,9 @@ int main() {
         CHECK_STR(id_step_name(IdStep::SinkCapExt), "Get_Sink_Cap_Extended");
         CHECK_EQ(int(IdStep::SinkCapExt), 10);   // mask bits 0..9 keep their place for the tools
         CHECK_EQ(int(id_next_step(IdStep::SinkCap, 2)), int(IdStep::SinkCapExt));
+        CHECK_EQ(int(id_next_step(IdStep::SinkCapExt, 2)), int(IdStep::EprSinkCap));
+        CHECK_EQ(int(id_next_step(IdStep::EprSinkCap, 2)), int(IdStep::Status));
+        CHECK_STR(id_step_name(IdStep::EprSinkCap), "EPR_Get_Sink_Cap");
         CHECK_EQ(int(id_next_step(IdStep::SinkCap, 1)), int(IdStep::Done));
         CHECK_EQ(int(id_next_step(IdStep::BattMfrInfo, 2)), int(IdStep::Done));
     }

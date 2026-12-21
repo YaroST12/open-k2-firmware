@@ -38,6 +38,7 @@ const char* id_step_short(IdStep s) {
         case IdStep::MfrInfo: return K2_P("Mfr info");
         case IdStep::BattMfrInfo: return K2_P("Batt mfr");
         case IdStep::SinkCapExt: return K2_P("Sink PDP");
+        case IdStep::EprSinkCap: return K2_P("EPR caps");
         case IdStep::Done: return "done";
     }
     return "?";
@@ -56,6 +57,7 @@ const char* id_step_name(IdStep s) {
         case IdStep::MfrInfo: return K2_P("Get_Manufacturer_Info");
         case IdStep::BattMfrInfo: return K2_P("Get_Manufacturer_Info (batt)");
         case IdStep::SinkCapExt: return K2_P("Get_Sink_Cap_Extended");
+        case IdStep::EprSinkCap: return K2_P("EPR_Get_Sink_Cap");
         case IdStep::Done: return "done";
     }
     return "?";
@@ -105,6 +107,13 @@ void Identify::attempt_failed(std::uint32_t now) {
     }
     st_.retries++;
     next_at_ = now + kIdBackoffMs * attempts_;
+}
+
+// A sink that cannot take 20 V is no EPR sink: it is not asked (a PD 3.0 phone would answer Not_Supported or nothing, a second lost).
+bool Identify::epr_plausible() const {
+    for (unsigned i = 0; i < st_.num_sink_pdos && i < st_.sink_pdos.size(); i++)
+        if (decode_pdo(st_.sink_pdos[i]).max_mv >= 20000) return true;
+    return false;
 }
 
 bool Identify::build(std::span<const std::uint16_t> svids) {
@@ -164,6 +173,17 @@ bool Identify::build(std::span<const std::uint16_t> svids) {
             m.header = make_header(kExtGetManufacturerInfo, 1, rev_, true);
             m.len = 4;
             m.data[0] = 0x02; m.data[1] = 0x80; m.data[2] = 0x01; m.data[3] = 0x00;
+            break;
+        case IdStep::EprSinkCap:   // Extended_Control, chunked form (as pd::Sink's own EPR control): ext header 0x8002, ECDB type
+            if (!epr_plausible()) {
+                st_.step = id_next_step(IdStep::EprSinkCap, rev_);
+                attempts_ = 0;
+                return false;
+            }
+            m.header = make_header(kExtControl, 1, rev_, true);
+            m.len = 4;
+            m.data[0] = 0x02; m.data[1] = 0x80; m.data[2] = kEprGetSinkCap;
+            epr_have_ = epr_size_ = 0;
             break;
         case IdStep::Done: return false;
     }
@@ -253,6 +273,33 @@ void Identify::on_message(Sop sop, std::uint16_t header, std::span<const std::ui
                 step_ok();
             }
             break;
+        case IdStep::EprSinkCap: {   // chunk 0 is already an answer; the objects past the first chunk come from chunk 1
+            if (!ext || type != kExtEprSinkCaps || payload.size() < 2) break;
+            const ExtHeader x = decode_ext_header(std::uint16_t(payload[0] | (payload[1] << 8)));
+            const std::size_t base = std::size_t(x.chunk_number) * kChunkBytes;
+            if (x.request || x.chunk_number > 1 || x.data_size <= base) break;
+            if (x.chunk_number == 1 && (epr_have_ != kChunkBytes || x.data_size != epr_size_)) break;
+            const std::size_t take = std::min<std::size_t>({std::size_t(x.data_size) - base, kChunkBytes, payload.size() - 2, kIdEprBytes - base});
+            if (take == 0) break;
+            if (x.chunk_number == 0) { epr_raw_ = {}; epr_size_ = std::uint8_t(std::min<std::size_t>(x.data_size, kIdEprBytes)); }
+            std::copy_n(payload.begin() + 2, take, epr_raw_.begin() + base);
+            epr_have_ = std::uint8_t(base + take);
+            TxMsg m;
+            if (x.chunk_number == 0 && x.data_size > kChunkBytes && next_chunk_request(header, payload, rev_, m)) {
+                tx_ = m;   // the rest of the list: asked for like any chunked message
+                tx_pending_ = true;
+                awaiting_ = false;
+                break;
+            }
+            const unsigned objs = epr_have_ / 4;
+            st_.num_epr_pdos = std::uint8_t(objs > 7 ? std::min<unsigned>(objs - 7, kIdEprPdos) : 0);
+            for (unsigned i = 0; i < st_.num_epr_pdos; i++) {
+                const std::uint8_t* b = &epr_raw_[4 * (7 + i)];
+                st_.epr_pdos[i] = b[0] | (b[1] << 8) | (b[2] << 16) | (std::uint32_t(b[3]) << 24);
+            }
+            step_ok();
+            break;
+        }
         case IdStep::Status:
             if (ext && type == kExtStatusMsg) step_ok();
             break;

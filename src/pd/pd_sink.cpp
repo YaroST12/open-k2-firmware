@@ -933,7 +933,7 @@ void Sink::after_ps_rdy(std::uint32_t now) {
 
 // The Chunk Request for the next chunk of the chunked extended message `header` / `payload` (its own type); false when that
 // was the last chunk, a chunk request itself, or not chunked.
-static bool next_chunk_request(std::uint16_t header, std::span<const std::uint8_t> payload, std::uint8_t rev, TxMsg& m) {
+bool next_chunk_request(std::uint16_t header, std::span<const std::uint8_t> payload, std::uint8_t rev, TxMsg& m) {
     if (payload.size() < 2) return false;
     const ExtHeader eh = decode_ext_header(std::uint16_t(payload[0] | (payload[1] << 8)));
     if (eh.request || !eh.chunked) return false;

@@ -155,6 +155,10 @@ constexpr bool above_hv_lock(const Plan& p) {
 // Voltage cap from the power monitor: the lower of the two limits; 5 V when either is unknown (0).
 std::uint32_t request_cap_mv(std::int32_t max_request_mv, std::int32_t max_vbus_mv);
 
+// The Chunk Request for the next chunk of the chunked extended message `header` / `payload` (its own type); false when that was the
+// last chunk, a chunk request itself, or not chunked. The sink and the Identify sequencer ask the rest of a long answer with it.
+bool next_chunk_request(std::uint16_t header, std::span<const std::uint8_t> payload, std::uint8_t rev, TxMsg& m);
+
 enum class SinkCapExtMode : std::uint8_t { Silent, Skedb, NotSupported };
 
 // The K2's Sink_Capabilities_Extended data block (SKEDB, USB PD 3.2 table 6.61, 24 bytes): VID/PID of the HID logger,
