@@ -57,6 +57,8 @@ public:
     const kit::ResultGrid &details_grid_view() const { return dgrid_; }
     int action() const { return act_; }            // the focused action row of the detail (kActDetails .. kActDelete)
     int first_line() const { return first_; }      // detail lines scrolled off the top
+    int body_lines() const { return line_count(); }   // the detail's KvTable lines (tests)
+    bool avs_late_row() const { return late_lines() != 0; }   // the AVS order caution row is in the detail
     bool armed() const { return arm_ != Arm::None; }
     bool reading() const { return learn_wait_; }
     bool asking_again() const { return renego_wait_; }   // this page's inline Hard Reset was sent; the charger has not listed yet
@@ -107,7 +109,8 @@ private:
     void delete_twin();
     void repaint();                                          // title, body and footer of the current view
     // Detail layout: the body lines (name, gets, bar, contract, rule, InfoBlock) and where the action box starts.
-    int line_count() const { return 4 + 2 * info_n_; }
+    int late_lines() const { const Entry *e = det_entry(); return e && e->have && e->out.avs_late ? 1 : 0; }   // the AVS order caution row
+    int line_count() const { return 4 + late_lines() + 2 * info_n_; }
     int16_t line_h(int i) const;
     [[gnu::noinline]] void paint_line(int i, int16_t y);
     void layout_detail();                                    // first_ and the action box for the focused action

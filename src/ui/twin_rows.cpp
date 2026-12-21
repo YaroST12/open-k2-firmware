@@ -162,6 +162,28 @@ int grid_row(const twin::Twin &t, int index, kit::ResultRowSpec &out, GridText &
             in_kind++;
         }
     }
+    // The EPR objects (positions 8..): one "EPR" line, fixed levels as "28V" over "5A", the EPR AVS APDO as "15-36V" over "140W".
+    const std::size_t ne = std::min<std::size_t>(t.num_epr, t.epr.size());
+    if (ne != 0) {
+        line++;
+        if (line - 1 == index) {
+            out = {};
+            out.label = "EPR";
+            out.section = line > 1;
+            for (std::size_t i = 0; i < ne && i < kit::kResultMaxCells; i++) {
+                const pd::Pdo p = pd::decode_pdo(t.epr[i]);
+                StrBuf<12> &v = txt.v[i], &a = txt.a[i];
+                v.clear();
+                a.clear();
+                if (p.type == pd::PdoType::Fixed) home::put_level(v, p.max_mv, 'V');
+                else range_v(v, p);
+                if (p.type == pd::PdoType::Avs) a.put_u32(round::mw_to_w(p.max_mw)).put_char('W');
+                else home::put_level(a, p.max_ma, 'A');
+                out.cells[i] = {kit::Verdict::Noted, v.view(), a.view()};
+                out.n = static_cast<uint8_t>(i + 1);
+            }
+        }
+    }
     return line;
 }
 

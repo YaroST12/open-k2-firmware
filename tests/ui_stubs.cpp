@@ -660,6 +660,13 @@ twin::Err twin_rename(std::uint8_t, std::string_view) { return twin::Err::Ok; }
 }  // namespace k2
 
 // The two twin test hooks are global, like stub_cards_reset.
+std::uint8_t stub_twin_add_epr(const char *name, std::initializer_list<std::uint32_t> sink_pdos, std::initializer_list<std::uint32_t> epr_pdos) {
+    const std::uint8_t seq = stub_twin_add(name, sink_pdos);
+    k2::twin::Twin& t = g_stub.twins.back().second;
+    for (std::uint32_t w : epr_pdos) if (t.num_epr < t.epr.size()) t.epr[t.num_epr++] = w;
+    return seq;
+}
+
 std::uint8_t stub_twin_add(const char *name, std::initializer_list<std::uint32_t> sink_pdos, std::uint16_t vid, std::uint16_t pid) {
     k2::twin::Twin t;
     for (std::size_t i = 0; name[i] && i < k2::twin::kNameMax; i++) t.name[i] = name[i];
@@ -678,6 +685,12 @@ namespace {
 // The live proof, simulated: the REAL twin::live::Runner over a charger that answers with g_stub.caps (grants the Request, or
 // rejects it when g_stub.twin_reject), so the page sees genuine slots and phases. Events fire on the caller's clock.
 enum class Ev : std::uint8_t { None, Dark, Attach, Reply, Release, Wake };
+// What the real twin_hw::facts_now reads: the cable once observed (an unread one is "unknown").
+twin::Facts stub_facts() {
+    twin::Facts f;
+    if (g_stub.cable_limits.observed) { f.cable_ma = g_stub.cable_limits.max_ma; f.cable_mv = g_stub.cable_limits.max_mv; }
+    return f;
+}
 struct StubTwinEnv final : twin::live::Env {
     twin::live::Runner run;
     pd::SinkStatus sink;
@@ -753,6 +766,8 @@ struct StubTwinEnv final : twin::live::Env {
         in.now = c.now;
         in.vbus_mv = g_stub.caps.valid ? vbus : 0;   // a charger that has not listed holds VBUS dark
         in.caps = &g_stub.caps;
+        in.epr = g_stub.epr_info_caps.valid ? &g_stub.epr_info_caps : nullptr;
+        in.facts = stub_facts();
         in.caps_seq = seq;
         in.sink = sink;
         in.cap_mv = 36000;
@@ -770,12 +785,14 @@ bool source_is_device() {
 }
 bool predict(const twin::Twin& t, twin::Outcome& out) {
     if (!g_stub.caps.valid || source_is_device()) return false;
-    out = twin::predict(t, g_stub.caps, twin::Facts{});
+    out = twin::predict(t, g_stub.caps, stub_facts(), &g_stub.epr_info_caps);
     return true;
 }
 std::uint32_t predict_stamp() {
     std::uint32_t h = g_stub.caps.valid ? 2166136261u : 0u;
     for (std::size_t i = 0; g_stub.caps.valid && i < g_stub.caps.num_pdos; i++) h = (h ^ g_stub.caps.pdos[i].raw) * 16777619u;
+    if (g_stub.epr_info_caps.valid) h = (h ^ g_stub.epr_info_caps.num_pdos) * 16777619u;
+    h = (h ^ g_stub.cable_limits.max_mv) * 16777619u;
     return h + g_stub.twin_stamp;
 }
 bool can_wake(const LiveCtx& ctx) { return !g_stub.caps.valid && g_sim.input(ctx).wakeable; }
