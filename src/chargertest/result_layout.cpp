@@ -1232,6 +1232,7 @@ const char* row_label(const CompactGrid& g, size_t row) {
     }
 }
 
+[[gnu::noinline]] RowTokens::RowTokens() = default;
 void row_tokens(const CompactGrid& g, size_t row, std::span<const ct::Step> steps, const ctsweep::View& sweep, RowTokens& out) {
     out.count = 0;
     const CompactRow& cr = g.rows[row];
