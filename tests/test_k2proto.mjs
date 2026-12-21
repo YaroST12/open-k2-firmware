@@ -2815,6 +2815,7 @@ test("twin, PD limit and battery calls: the bytes they send and the replies they
     const p = Array.from(payload || []); sent.push([cmd, p]);
     if (cmd === P.CMD.TWIN && p[0] === 1) { const part = rec.subarray(p[2] * 48, p[2] * 48 + 48); return { payload: u8(0, p[1], p[2], 2, part.length, ...part) }; }
     if (cmd === P.CMD.TWIN && p[0] === 2) return { payload: u8(8) };
+    if (cmd === P.CMD.TWIN && p[0] === 12) return { payload: u8(0, p[1], 0) };   // IMPORT: [err, seq, info]
     if (cmd === P.CMD.TWIN) return { payload: u8(0, p[1] || 0) };
     if (cmd === P.CMD.PD_LIMIT) return { payload: new Uint8Array(48) };
     if (cmd === P.CMD.BATTERY && p[0] === 7) {
@@ -2834,6 +2835,11 @@ test("twin, PD limit and battery calls: the bytes they send and the replies they
   assert.deepEqual(sent.map((s) => s[1]), [[4, 5, 87, 111, 114, 107, 32, 49], [5, 5, 1]]);
   await assert.rejects(k.twinRename(5, "bad/name"), RangeError);
   await assert.rejects(k.twinRename(5, ""), RangeError);
+  sent.length = 0;
+  const made = new Uint8Array(77).map((_, i) => i);   // twin import: parts of 48 bytes, the slot, the last-part bit
+  const imp = await k.twinImport(made, 3);
+  assert.deepEqual(sent.map((s) => [s[1].slice(0, 3), s[1].length - 3]), [[[12, 3, 0], 48], [[12, 3, 0x81], 29]]);
+  assert.deepEqual(imp, { seq: 3, replaced: false });
   sent.length = 0;
   const cfg = { fixed: { enabled: true, max_mv: 15000, max_ma: 3250 }, pps: { enabled: false, max_mv: 0, max_ma: 0 }, avs: { enabled: true, max_mv: 20000, max_ma: 2000 }, limit_mw: 27000, keep_cut: true };
   await k.pdLimitArm(cfg); await k.pdLimitOff();

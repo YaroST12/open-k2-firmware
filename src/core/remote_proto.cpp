@@ -1169,6 +1169,17 @@ Status validate_twin(std::span<const uint8_t> p, bool &needs_write) {
                 if (p[3 + j] == p[3 + i]) return Status::BadArg;
         }
         return (p[1] & kTwRunConfirm) == 0 ? Status::NeedConfirm : Status::Ok;
+#if K2_TWIN_IMPORT
+    case kTwImport: {
+        needs_write = true;
+        if (p.size() < 4) return Status::BadLength;
+        const size_t idx = p[2] & ~kTwImportLast, n = p.size() - 3;
+        if (p[1] > kTwMax || idx >= kTwParts) return Status::BadArg;
+        const bool last = (p[2] & kTwImportLast) != 0;
+        if (n > kTwImportChunk || (!last && n != kTwImportChunk)) return Status::BadLength;
+        return idx * kTwImportChunk + n <= kTwFileMax ? Status::Ok : Status::BadLength;
+    }
+#endif
     case kTwInline:
         if (p.size() < 2) return Status::BadLength;
         switch (p[1]) {

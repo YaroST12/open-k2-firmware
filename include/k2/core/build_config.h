@@ -43,6 +43,11 @@
  *              Inline interrogation (pd_interrogate, fusb302::interrogate_*) stays built in for the Device place.
  *              The host tests pass -DK2_TWIN=1; `make K2_TWIN=0` leaves Device twins out.
  *
+ * K2_TWIN_IMPORT 1 = Cmd::Twin IMPORT (remote op 12, `k2_remote.py twin import`): saves a made-up twin built on the host (tools/twin_make.py)
+ *              into the library, for the two-K2 lab rig (docs/features/DEVICE_TWIN.md, "Made-up twins"). Needs K2_TWIN=1.
+ *          0 = the op answers BadArg (the default: about 570 B of flash). The host tests pass -DK2_TWIN_IMPORT=1;
+ *              `make K2_TWIN_IMPORT=1` builds it in, and the gate builds that variant (hard-gate, or `make gate K2_TWIN_IMPORT=1`).
+ *
  * K2_OPPO_PROBE 1 = the OPPO charger-protocol lab probe (docs/ROADMAP.md, lab docs): the probe sequencer (pd/oppo_probe), the
  *                   shell commands `pd oppo-probe` / `pd oppo-power`, the remote command 0x4D (OPPO_PROBE), the [OPPO] log lines,
  *                   the sink-initiated DR_Swap and the data-role plumbing it needs (the FUSB302 data-role bit in the transmit
@@ -115,6 +120,13 @@
 
 #ifndef K2_TWIN
 #define K2_TWIN 0
+#endif
+
+#ifndef K2_TWIN_IMPORT
+#define K2_TWIN_IMPORT 0
+#endif
+#if K2_TWIN_IMPORT && !K2_TWIN
+#error "K2_TWIN_IMPORT=1 needs K2_TWIN=1: the import saves into the device twin library"
 #endif
 
 #ifndef K2_EEPROM_READ

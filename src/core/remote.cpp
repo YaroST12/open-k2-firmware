@@ -1931,6 +1931,10 @@ struct TwinApi {
                                            spoof.kind == twin::wire::kInlineSpoofSaved, spoof.id);
     }
     void inline_cancel() { twin_hw::inline_cancel(); }
+#if K2_TWIN_IMPORT
+    std::span<uint8_t> import_buf() { return ui.twin_import_buf(); }
+    twin::Result import_save(const twin::Twin& t, uint8_t slot) { return storage::twin_import(t, slot); }
+#endif
     bool inline_running() const { return twin_hw::inline_running(); }
     const twin_hw::InlineLearn& inline_learn() const { return twin_hw::inline_learn(); }
     const pd::IqStatus& inline_status() const { return twin_hw::inline_status(); }
@@ -1940,7 +1944,8 @@ static_assert(remote::kTwList == twin::wire::kOpList && remote::kTwGet == twin::
               remote::kTwRename == twin::wire::kOpRename && remote::kTwDelete == twin::wire::kOpDelete &&
               remote::kTwRun == twin::wire::kOpRun && remote::kTwStatus == twin::wire::kOpStatus &&
               remote::kTwResult == twin::wire::kOpResult && remote::kTwUsb == twin::wire::kOpUsb &&
-              remote::kTwCancel == twin::wire::kOpCancel && remote::kTwInline == twin::wire::kOpInline);
+              remote::kTwCancel == twin::wire::kOpCancel && remote::kTwInline == twin::wire::kOpInline &&
+              remote::kTwImport == twin::wire::kOpImport);   // the op ids stay reserved without K2_TWIN_IMPORT
 static_assert(remote::kTwIqStatus == twin::wire::kInlineStatus && remote::kTwIqStart == twin::wire::kInlineStart &&
               remote::kTwIqAbort == twin::wire::kInlineAbort && remote::kTwIqAnswers == twin::wire::kInlineAnswers &&
               remote::kTwIqDry == twin::wire::kInlineDry && remote::kTwIqConfirm == twin::wire::kInlineConfirm &&
@@ -1948,7 +1953,8 @@ static_assert(remote::kTwIqStatus == twin::wire::kInlineStatus && remote::kTwIqS
               remote::kTwIqParts == twin::wire::kInlineParts);
 static_assert(remote::kTwErrBusy == twin::wire::kErrBusy && remote::kTwNameMax == twin::kNameMax &&
               remote::kTwMax == twin::kCapacity && remote::kTwParts == twin::wire::kMaxParts &&
-              remote::kTwRunConfirm == twin::wire::kRunConfirm);
+              remote::kTwRunConfirm == twin::wire::kRunConfirm && remote::kTwImportLast == twin::wire::kImportLast &&
+              remote::kTwImportChunk == twin::wire::kChunk && remote::kTwFileMax == twin::kMaxFileBytes);
 static_assert(twin::wire::kMaxRsp == remote::kMaxRspPayload);
 }  // namespace
 

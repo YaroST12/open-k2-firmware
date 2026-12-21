@@ -180,6 +180,14 @@ def decode_record(raw):
     return out
 
 
+def name_valid(nm):
+    """emlib::name_valid: 1..24 characters of A-Z a-z 0-9 space - _ . with no space at either end."""
+    if isinstance(nm, str):
+        nm = nm.encode("utf-8")
+    return (1 <= len(nm) <= NAME_MAX and nm[:1] != b" " and nm[-1:] != b" " and
+            all(chr(c).isascii() and (chr(c).isalnum() or chr(c) in " -_.") for c in nm))
+
+
 def epr_pdo_word(w):
     """A word an EPR block may hold: a fixed level above 20 V or an EPR AVS APDO (twin.hpp epr_pdo_word)."""
     return (w >> 30 == 0 and ((w >> 10) & 0x3FF) * 50 > 20000) or (w >> 28) == 0xD
@@ -205,6 +213,76 @@ def pdo_text(pdo):
     return f"APDO 0x{pdo:08X}"
 
 
+# ---- the writer (the inverse of decode_record; mirrors twin::encode in include/k2/twin/library.hpp) -------------------------
+
+MAX_FILE_BYTES = 129   # twin::kMaxFileBytes: the K2 refuses a record past it
+
+
+def _le(v, n):
+    return int(v).to_bytes(n, "little")
+
+
+def encode_record(rec, seq=1):
+    """The record bytes of `rec`, a dict shaped like decode_record's answer (name, vid, pid, id_hi, pd_rev, pdos, epr, request,
+    declared, observed, revision, sink_ext, pref, learned); missing keys are "not present". The version and the block order follow
+    the firmware encoder, so decode_record(encode_record(x)) gives x back and a record read from a K2 re-encodes byte for byte.
+    Raises BadRecord for a twin the format has no room for."""
+    pdos, epr = list(rec.get("pdos") or []), list(rec.get("epr") or [])
+    req, decl, obs = rec.get("request"), rec.get("declared"), rec.get("observed")
+    req = req if req and req["rdo"] and req["pdo"] else None
+    if decl and not (decl["pt"] or decl["svids"] or decl["modes"]):
+        decl = None
+    revision = rec.get("revision") or 0
+    ext = bytes.fromhex(rec["sink_ext"]) if rec.get("sink_ext") else b""
+    pref = PREF_NAMES.index(rec.get("pref", "none"))
+    method = METHOD_NAMES.index(rec.get("learned", METHOD_NAMES[0]))
+    name = rec.get("name", "").encode("ascii")
+    if (len(pdos) > MAX_SINK_PDOS or len(epr) > MAX_EPR_PDOS or len(ext) > SINK_EXT_BYTES or not 1 <= len(name) <= NAME_MAX or
+            (decl and (len(decl["pt"]) > MAX_PT or len(decl["svids"]) > MAX_SVIDS or len(decl["modes"]) > MAX_MODES))):
+        raise BadRecord("twin does not fit the record format")
+    dbytes = b""
+    if decl:
+        dbytes = (bytes([len(decl["pt"]), len(decl["svids"]), len(decl["modes"])]) + b"".join(_le(w, 4) for w in decl["pt"]) +
+                  b"".join(_le(s, 2) for s in decl["svids"]) + b"".join(_le(m["svid"], 2) + _le(m["vdo"], 4) for m in decl["modes"]))
+    eprb = bytes([len(epr)]) + b"".join(_le(w, 4) for w in epr) if epr else b""
+    mand = HEADER_BYTES + 4 * len(pdos) + (8 if req else 0) + len(dbytes) + len(eprb) + 2
+    use_obs = bool(obs) and mand + OBS_BYTES <= MAX_FILE_BYTES   # the EPR block never loses to it
+    base = mand + (OBS_BYTES if use_obs else 0)
+    use_rev = revision != 0 and base + 4 <= MAX_FILE_BYTES
+    with_rev = base + (4 if use_rev else 0)
+    use_ext = bool(ext) and with_rev + 1 + len(ext) <= MAX_FILE_BYTES
+    version = (5 if epr or pref == 3 else 4 if method else 3 if (use_rev or use_ext or pref) else 2 if (decl or use_obs) else 1)
+    flags = ((FLAG_REQUEST if req else 0) | (FLAG_DECLARED if decl else 0) | (FLAG_OBSERVED if use_obs else 0) |
+             (FLAG_REVISION if use_rev else 0) | (FLAG_SINK_EXT if use_ext else 0) | (FLAG_EPR if epr else 0) |
+             (FLAG_PREF_PPS if pref in (1, 3) else 0) | (FLAG_PREF_FIXED if pref in (2, 3) else 0))
+    out = b"K2T" + bytes([version, seq, flags]) + _le(rec.get("vid", 0), 2) + _le(rec.get("pid", 0), 2) + _le(rec.get("id_hi", 0), 2)
+    out += bytes([(rec.get("pd_rev", 0) & 3) | (method << 4), len(pdos)]) + name.ljust(NAME_MAX, b"\0")
+    out += b"".join(_le(w, 4) for w in pdos)
+    if req:
+        out += _le(req["rdo"], 4) + _le(req["pdo"], 4)
+    out += dbytes
+    if use_obs:
+        out += (_le(obs["partner_vid"], 2) + bytes([obs["family"], obs["tbt"], obs["flags"], obs["dp_pin"]]) + _le(obs["mbps"], 4) +
+                _le(obs["enter_usb"], 4) + _le(obs["tbt_enter"], 4))
+    if use_rev:
+        out += _le(revision, 4)
+    if use_ext:
+        out += bytes([len(ext)]) + ext
+    out += eprb
+    return out + _le(crc16(out), 2)
+
+
+def rename_record(raw, name):
+    """`raw` with another name (and its CRC redone): what `twin import --name` sends."""
+    raw = bytearray(raw)
+    if not name_valid(name):
+        raise BadRecord(f"name is 1..{NAME_MAX} characters of A-Z a-z 0-9 space - _ . (no space at either end)")
+    raw[14:14 + NAME_MAX] = name.encode("ascii").ljust(NAME_MAX, b"\0")
+    raw[-2:] = _le(crc16(bytes(raw[:-2])), 2)
+    decode_record(raw)
+    return bytes(raw)
+
+
 # ---- responses ---------------------------------------------------------------------------------------------------------------
 
 def _ok(p, n, what):
@@ -215,6 +293,18 @@ def _ok(p, n, what):
         raise TwinError(f"twin {what}: {ERR_NAMES.get(p[0], f'error {p[0]}')}")
     if len(p) < n:
         raise TwinError(f"twin {what}: response too short ({len(p)} < {n})")
+
+
+IMPORT_CHUNK, IMPORT_LAST = 48, 0x80                  # twin::wire::kChunk / kImportLast
+IMPORT_DEC = ["ok", "short", "magic", "version", "invalid", "crc", "first sink PDO is not 5 V fixed (or none)"]   # twin::Dec, kDecNotImportable
+
+
+def decode_import(p):
+    """[err, seq, info] of the last IMPORT part: the number the twin took, and whether it replaced one. A refused record says why."""
+    if len(p) >= 3 and p[0] == 2:   # twin::Err::Invalid: info is the record's twin::Dec
+        raise TwinError("twin import: the K2 refused the record: " + (IMPORT_DEC[p[2]] if p[2] < len(IMPORT_DEC) else f"reason {p[2]}"))
+    _ok(p, 3, "import")
+    return {"seq": p[1], "replaced": bool(p[2])}
 
 
 check = _ok   # for callers that only need the err byte read (rename, delete)

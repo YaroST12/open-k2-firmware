@@ -337,6 +337,24 @@ struct FakeApi {
     bool inline_running() const { return iq_running; }
     const twin_hw::InlineLearn& inline_learn() const { return iq_learn; }
     const pd::IqStatus& inline_status() const { return iq; }
+    // IMPORT: the staging bytes, and the library save (the first free number with slot 0)
+    std::array<std::uint8_t, kMaxFileBytes> stage{};
+    bool stage_off = false;
+    int imports = 0;
+    std::uint8_t import_slot = 0xFF;
+    Err import_err = Err::Ok;
+    std::span<std::uint8_t> import_buf() { return stage_off ? std::span<std::uint8_t>{} : std::span<std::uint8_t>(stage); }
+    Result import_save(const Twin& t, std::uint8_t slot) {
+        ++imports;
+        import_slot = slot;
+        Result r;
+        r.err = import_err;
+        if (slot == 0) for (unsigned s = 1; s <= kCapacity && slot == 0; ++s) if (!held[s]) slot = std::uint8_t(s);
+        r.seq = slot;
+        r.existed = held[slot];
+        if (r.err == Err::Ok) { held[slot] = true; lib[slot] = t; }
+        return r;
+    }
     void put(std::uint8_t s, const char* name) {
         held[s] = true;
         lib[s] = big_twin();
@@ -455,6 +473,94 @@ void test_handler_run_status_cancel() {
     std::array<std::uint8_t, 4> tiny{};
     std::vector<std::uint8_t> v{wire::kOpList};
     CHECK_EQ(wire::handle(a, v, tiny), 0u);
+}
+
+// IMPORT: the record in parts of 48 bytes, saved by the last one; a damaged, short or unimportable record is refused with the reason
+std::vector<std::uint8_t> import_req(std::uint8_t slot, const std::vector<std::uint8_t>& rec, unsigned part, bool last = true) {
+    std::vector<std::uint8_t> v = {wire::kOpImport, slot, std::uint8_t(part | (last ? wire::kImportLast : 0))};
+    const std::size_t from = std::size_t(part) * wire::kChunk, n = std::min<std::size_t>(wire::kChunk, rec.size() - from);
+    v.insert(v.end(), rec.begin() + long(from), rec.begin() + long(from + n));
+    return v;
+}
+void send_import(FakeApi& a, std::uint8_t slot, const std::vector<std::uint8_t>& rec, std::array<std::uint8_t, wire::kMaxRsp>& out) {
+    const unsigned parts = unsigned((rec.size() + wire::kChunk - 1) / wire::kChunk);
+    const int before = a.imports;
+    for (unsigned p = 0; p < parts; ++p) {
+        const std::vector<std::uint8_t> v = import_req(slot, rec, p, p + 1 == parts);
+        out.fill(0xEE);
+        CHECK_EQ(wire::handle(a, v, out), 3u);
+        if (p + 1 < parts) { CHECK_EQ(int(out[0]) | out[1] | out[2], 0); CHECK_EQ(a.imports, before); }
+    }
+}
+void test_handler_import() {
+    FakeApi a;
+    std::array<std::uint8_t, wire::kMaxRsp> out{};
+    Twin t = big_twin();
+    std::array<std::uint8_t, kMaxFileBytes> raw{};
+    const std::size_t n = encode(t, 1, raw);
+    CHECK_EQ(n > 2 * wire::kChunk, true);   // three parts
+    const std::vector<std::uint8_t> rec(raw.begin(), raw.begin() + long(n));
+    send_import(a, 0, rec, out);
+    CHECK_EQ(int(out[0]), 0);
+    CHECK_EQ(int(out[1]), 1);   // the first free number
+    CHECK_EQ(int(out[2]), 0);   // not a replacement
+    CHECK_EQ(a.imports, 1);
+    CHECK_EQ(int(a.import_slot), 0);
+    CHECK_STR(a.lib[1].name.data(), "Dock with a long nam");
+    CHECK_EQ(a.lib[1].pdos[2], 0xC0DC323Cu);
+    // slot 1 replaces
+    send_import(a, 1, rec, out);
+    CHECK_EQ(int(out[0]), 0);
+    CHECK_EQ(int(out[1]), 1);
+    CHECK_EQ(int(out[2]), 1);
+    CHECK_EQ(int(a.import_slot), 1);
+    // the library's refusal comes back as its err
+    a.import_err = Err::Exists;
+    send_import(a, 0, rec, out);
+    CHECK_EQ(int(out[0]), int(Err::Exists));
+    a.import_err = Err::Ok;
+    // one bit flipped in the record: refused as damaged, nothing saved
+    a.imports = 0;
+    std::vector<std::uint8_t> bad = rec;
+    bad[20] ^= 1;
+    send_import(a, 0, bad, out);
+    CHECK_EQ(int(out[0]), int(Err::Invalid));
+    CHECK_EQ(int(out[2]), int(Dec::Crc));
+    // a part lost on the way: the last part decodes over the old bytes and fails the length or CRC check
+    CHECK_EQ(wire::handle(a, import_req(0, rec, 2), out), 3u);
+    CHECK_EQ(int(out[0]), int(Err::Invalid));
+    // a record that decodes but has no 5 V first sink PDO
+    Twin odd = big_twin();
+    odd.pdos[0] = 0x0002D12C;   // 9 V 3 A
+    const std::size_t m = encode(odd, 1, raw);
+    CHECK_EQ(wire::handle(a, import_req(0, std::vector<std::uint8_t>(raw.begin(), raw.begin() + long(std::min<std::size_t>(m, 48))), 0), out), 3u);
+    send_import(a, 0, std::vector<std::uint8_t>(raw.begin(), raw.begin() + long(m)), out);
+    CHECK_EQ(int(out[0]), int(Err::Invalid));
+    CHECK_EQ(int(out[2]), int(wire::kDecNotImportable));
+    Twin none = big_twin();
+    none.num_pdos = 0;
+    const std::size_t k = encode(none, 1, raw);
+    send_import(a, 0, std::vector<std::uint8_t>(raw.begin(), raw.begin() + long(k)), out);
+    CHECK_EQ(int(out[2]), int(wire::kDecNotImportable));
+    CHECK_EQ(a.imports, 0);
+    // a run or an inline interrogation owns the link, or the staging bytes are taken: Busy, nothing copied or saved
+    a.is_running = true;
+    CHECK_EQ(wire::handle(a, import_req(0, rec, 0, false), out), 1u);
+    CHECK_EQ(int(out[0]), int(wire::kErrBusy));
+    a.is_running = false;
+    a.stage_off = true;
+    CHECK_EQ(wire::handle(a, import_req(0, rec, 0, false), out), 1u);
+    CHECK_EQ(int(out[0]), int(wire::kErrBusy));
+    a.stage_off = false;
+    // a request that is too short, or runs past the longest record
+    std::vector<std::uint8_t> shortv = {wire::kOpImport, 0, wire::kImportLast};
+    CHECK_EQ(wire::handle(a, shortv, out), 1u);
+    CHECK_EQ(int(out[0]), int(Err::Invalid));
+    std::vector<std::uint8_t> longv = {wire::kOpImport, 0, std::uint8_t(2 | wire::kImportLast)};
+    longv.resize(3 + 40, 0);   // 96 + 40 > 129
+    CHECK_EQ(wire::handle(a, longv, out), 1u);
+    CHECK_EQ(int(out[0]), int(Err::Invalid));
+    CHECK_EQ(a.imports, 0);
 }
 
 // INLINE: start passes the name, the dry bit and the confirm; a refusal says which; status, abort and the answers read back.
@@ -629,6 +735,7 @@ int main() {
     test_handler_writes();
     test_handler_run_status_cancel();
     test_handler_inline();
+    test_handler_import();
     test_list();
     test_record_chunks_reassemble();
     test_predict_bytes();

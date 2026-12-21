@@ -177,6 +177,15 @@ twin::Result twin_save(const twin::Twin& in) {
     return r;
 }
 
+#if K2_TWIN_IMPORT
+twin::Result twin_import(const twin::Twin& in, std::uint8_t slot) {
+    const twin::Result r = twin::Library(fs::instance()).import_twin(in, slot);
+    K2LOG("[STORE] twin-import -> %s #%u%s\n", twin::err_name(r.err), static_cast<unsigned>(r.seq), r.existed ? K2_P(" (replaced)") : "");
+    if (r.err == twin::Err::Ok) bump(events::kTwins);
+    return r;
+}
+#endif
+
 twin::Err twin_remove(std::uint8_t seq) {
     const twin::Err e = twin::Library(fs::instance()).remove(seq);
     K2LOG("[STORE] twin-remove #%u -> %s\n", static_cast<unsigned>(seq), twin::err_name(e));

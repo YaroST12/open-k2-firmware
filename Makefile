@@ -51,6 +51,9 @@ K2_PDSPEC ?= 1
 # K2_LOOPPROBE=1 builds Tools > Loop probe in (the HID-cable loop probe: its page, session, stored result and the remote command
 # 0x57; docs/features/LOOP_PROBE.md). Off by default since 2026-11-16 (flash); the host tests always build it (HOST_CXXFLAGS).
 K2_LOOPPROBE ?= 0
+# K2_TWIN_IMPORT=1 builds Cmd::Twin IMPORT in (`k2_remote.py twin import`: a made-up twin from tools/twin_make.py into the library, for the
+# two-K2 lab rig). Off by default (about 570 B of flash); needs K2_TWIN=1. The gate builds the variant (hard-gate, or K2_TWIN_IMPORT=1).
+K2_TWIN_IMPORT ?= 0
 # K2_TWIN=1 builds Device twins (TwinPage, twin_hw, /twin library, remote Cmd::Twin, shell `twin`). Default 1
 # (fits since the app region grew to 750 KB, now 798 KB); K2_TWIN=0 drops it. A K2_SELFTEST=1 image leaves them out (38 KB) to fit
 # beside the selftest; the selftest measures none of it and the stored twins stay as they are (docs/dev/MATH_SELFTEST.md).
@@ -277,7 +280,7 @@ CFLAGS += -Os -g3 -Wall -Wextra -Wdouble-promotion -Wundef -Wformat=2 -ffunction
 # Measured -800 B text under LTO.
 CFLAGS += -fmerge-all-constants
 CFLAGS += -I$(INC_DIR)
-CFLAGS += -DK2_NET=$(K2_NET) -DK2_WEBUSB=$(K2_WEBUSB) -DK2_PDSTRESS=$(K2_PDSTRESS) -DK2_PDLIMIT=$(K2_PDLIMIT) -DK2_PDSPEC=$(K2_PDSPEC) -DK2_LOOPPROBE=$(K2_LOOPPROBE) -DK2_TWIN=$(K2_TWIN) -DK2_OPPO_PROBE=$(K2_OPPO_PROBE) -DK2_EEPROM_READ=$(K2_EEPROM_READ) -DK2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) -DK2_EEPROM_WRITE=$(K2_EEPROM_WRITE) -DK2_SPECROWS=$(K2_SPECROWS) -DK2_SCREENSHOT=$(K2_SCREENSHOT) -DK2_STACKPROBE=$(K2_STACKPROBE) -DK2_PCPROF=$(K2_PCPROF) -DK2_SELFTEST=$(K2_SELFTEST) -DK2_LAB=$(K2_LAB)
+CFLAGS += -DK2_NET=$(K2_NET) -DK2_WEBUSB=$(K2_WEBUSB) -DK2_PDSTRESS=$(K2_PDSTRESS) -DK2_PDLIMIT=$(K2_PDLIMIT) -DK2_PDSPEC=$(K2_PDSPEC) -DK2_LOOPPROBE=$(K2_LOOPPROBE) -DK2_TWIN=$(K2_TWIN) -DK2_TWIN_IMPORT=$(K2_TWIN_IMPORT) -DK2_OPPO_PROBE=$(K2_OPPO_PROBE) -DK2_EEPROM_READ=$(K2_EEPROM_READ) -DK2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) -DK2_EEPROM_WRITE=$(K2_EEPROM_WRITE) -DK2_SPECROWS=$(K2_SPECROWS) -DK2_SCREENSHOT=$(K2_SCREENSHOT) -DK2_STACKPROBE=$(K2_STACKPROBE) -DK2_PCPROF=$(K2_PCPROF) -DK2_SELFTEST=$(K2_SELFTEST) -DK2_LAB=$(K2_LAB)
 CFLAGS += -DK2_HOST_REPORT=$(K2_HOST_REPORT)
 CFLAGS += -DK2_HOT_BLOCK=$(K2_HOT_BLOCK)
 CFLAGS += -MMD -MP
@@ -551,7 +554,7 @@ $(CFG_STAMP): | $(BUILD_DIR)
 
 clean:
 	@rm -rf $(HOST_DIR)
-	@rm -rf $(BUILD_DIR) build-net build-webusb build-nowebusb build-specrows
+	@rm -rf $(BUILD_DIR) build-net build-webusb build-nowebusb build-specrows build-twinimport
 	@echo "Cleaned build artifacts."
 
 # Host unit tests (pure logic only): each tests/test_*.c is one program, built with the host
@@ -585,7 +588,7 @@ HOST_K2_SPECROWS ?= 0
 # DR_Swap, the FUSB302 data-role bit and the command 0x4D run only with `make test K2_OPPO_PROBE=1`. The flag changes the Sink
 # layout, so it is a whole-tree choice with its own object directory (host-build-oppo, host-build-rows-oppo), never a per-object one.
 HOST_K2_OPPO_PROBE ?= $(K2_OPPO_PROBE)
-HOST_CXXFLAGS  = -std=c++23 -Wall -Wextra -O0 -g -I$(INC_DIR) -Itests -I$(LFS_DIR) -I$(QR_DIR) -DK2_NET=$(HOST_K2_NET) -DK2_WEBUSB=$(HOST_K2_WEBUSB) -DK2_PDSTRESS=1 -DK2_PDLIMIT=1 -DK2_PDSPEC=1 -DK2_LOOPPROBE=1 -DK2_TWIN=1 -DK2_OPPO_PROBE=$(HOST_K2_OPPO_PROBE) -DK2_EEPROM_READ=1 -DK2_EEPROM_CAL_CLEAR=1 -DK2_EEPROM_WRITE=1 -DK2_SPECROWS=$(HOST_K2_SPECROWS) -DK2_SCREENSHOT=$(HOST_K2_SCREENSHOT) -DK2_SELFTEST=1 -DK2_TRUNC_LOG=1 -DK2_LAB=1
+HOST_CXXFLAGS  = -std=c++23 -Wall -Wextra -O0 -g -I$(INC_DIR) -Itests -I$(LFS_DIR) -I$(QR_DIR) -DK2_NET=$(HOST_K2_NET) -DK2_WEBUSB=$(HOST_K2_WEBUSB) -DK2_PDSTRESS=1 -DK2_PDLIMIT=1 -DK2_PDSPEC=1 -DK2_LOOPPROBE=1 -DK2_TWIN=1 -DK2_TWIN_IMPORT=1 -DK2_OPPO_PROBE=$(HOST_K2_OPPO_PROBE) -DK2_EEPROM_READ=1 -DK2_EEPROM_CAL_CLEAR=1 -DK2_EEPROM_WRITE=1 -DK2_SPECROWS=$(HOST_K2_SPECROWS) -DK2_SCREENSHOT=$(HOST_K2_SCREENSHOT) -DK2_SELFTEST=1 -DK2_TRUNC_LOG=1 -DK2_LAB=1
 ifneq ($(PRIV_DIR),)
 HOST_CXXFLAGS += -I$(PRIV_DIR)
 endif
@@ -914,7 +917,7 @@ nav-headers:
 	@$(COMPDB)
 
 docker-build: | $(NAV_DIR)/dirs.txt
-	$(DOCKER_RUN) $(DOCKER_IMG) make K2_GIT=$(K2_GIT) K2_FW_VERSION=$(K2_FW_VERSION) K2_WERROR=$(K2_WERROR) K2_NET=$(K2_NET) K2_WEBUSB=$(K2_WEBUSB) K2_PDSTRESS=$(K2_PDSTRESS) K2_PDLIMIT=$(K2_PDLIMIT) K2_PDSPEC=$(K2_PDSPEC) K2_LOOPPROBE=$(K2_LOOPPROBE) K2_TWIN=$(K2_TWIN) K2_OPPO_PROBE=$(K2_OPPO_PROBE) K2_EEPROM_READ=$(K2_EEPROM_READ) K2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) K2_EEPROM_WRITE=$(K2_EEPROM_WRITE) K2_SPECROWS=$(K2_SPECROWS) K2_SCREENSHOT=$(K2_SCREENSHOT) K2_HOST_REPORT=$(K2_HOST_REPORT) K2_HOT_BLOCK=$(K2_HOT_BLOCK) K2_STACKPROBE=$(K2_STACKPROBE) K2_PCPROF=$(K2_PCPROF) K2_SELFTEST=$(K2_SELFTEST) K2_ZW_REF=$(K2_ZW_REF) K2_LAB=$(K2_LAB) K2_LINK_LD=$(K2_LINK_LD) BUILD_DIR=$(BUILD_DIR) K2_HOST_ROOT=$(CURDIR) $(foreach v,EXTRA_CFLAGS EXTRA_LDFLAGS,$(if $(filter command line,$(origin $(v))),$(v)='$($(v))'))
+	$(DOCKER_RUN) $(DOCKER_IMG) make K2_GIT=$(K2_GIT) K2_FW_VERSION=$(K2_FW_VERSION) K2_WERROR=$(K2_WERROR) K2_NET=$(K2_NET) K2_WEBUSB=$(K2_WEBUSB) K2_PDSTRESS=$(K2_PDSTRESS) K2_PDLIMIT=$(K2_PDLIMIT) K2_PDSPEC=$(K2_PDSPEC) K2_LOOPPROBE=$(K2_LOOPPROBE) K2_TWIN=$(K2_TWIN) K2_TWIN_IMPORT=$(K2_TWIN_IMPORT) K2_OPPO_PROBE=$(K2_OPPO_PROBE) K2_EEPROM_READ=$(K2_EEPROM_READ) K2_EEPROM_CAL_CLEAR=$(K2_EEPROM_CAL_CLEAR) K2_EEPROM_WRITE=$(K2_EEPROM_WRITE) K2_SPECROWS=$(K2_SPECROWS) K2_SCREENSHOT=$(K2_SCREENSHOT) K2_HOST_REPORT=$(K2_HOST_REPORT) K2_HOT_BLOCK=$(K2_HOT_BLOCK) K2_STACKPROBE=$(K2_STACKPROBE) K2_PCPROF=$(K2_PCPROF) K2_SELFTEST=$(K2_SELFTEST) K2_ZW_REF=$(K2_ZW_REF) K2_LAB=$(K2_LAB) K2_LINK_LD=$(K2_LINK_LD) BUILD_DIR=$(BUILD_DIR) K2_HOST_ROOT=$(CURDIR) $(foreach v,EXTRA_CFLAGS EXTRA_LDFLAGS,$(if $(filter command line,$(origin $(v))),$(v)='$($(v))'))
 
 # The Xiaomi auth host test in the builder image (its g++ 14), in its own host-build dir: release.yml runs it to prove the
 # key table in priv/ arrived intact (with priv/xiaomi_vectors_priv.h the digests must match) without a host compiler.

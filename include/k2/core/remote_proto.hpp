@@ -1004,13 +1004,19 @@ constexpr size_t kEmNameMax = 24;
 //   RENAME  [4, seq, name...]    DELETE  [5, seq, 1]         RUN     [6, flags, n, seq * n]  flags bit0 = confirm, n 0 = all
 //   STATUS  [7]                  RESULT  [8, seq]            USB     [9, seq, which]  which 0 declared, 1 observed
 //   CANCEL  [10]                 -> [err, was_running]
+//   IMPORT  [12, slot, part, bytes...]   a made-up twin from a host-built record: slot 0 = a new number, 1..kTwMax replaces that one;
+//                                part = index (48 bytes each, the last may be shorter) | 0x80 on the last part, which decodes the whole
+//                                record and saves it -> [err, seq, info]; the parts before it answer [0, 0, 0]
 //   INLINE  [11, sub, ...]       the inline interrogation: sub 0 STATUS [11, 0], 1 START [11, 1, flags, name...] flags bit0 dry,
 //                                bit1 confirm; 2 ABORT [11, 2]; 3 ANSWERS [11, 3, part] part 0..3 (k2/twin/wire.hpp)
-// Writes (LEARN without the dry bit, RENAME, DELETE, RUN, INLINE START) answer Busy + [kTwErrBusy] while a run, a test or an FC
+// Writes (LEARN without the dry bit, RENAME, DELETE, RUN, INLINE START, IMPORT) answer Busy + [kTwErrBusy] while a run, a test or an FC
 // release owns the link; RUN and INLINE START without the confirm bit answer NeedConfirm (a run changes the contract, an
 // interrogation resets the link twice); an accepted RUN arms the HID lease (it holds the output above 5 V).
 constexpr uint8_t kTwList = 0, kTwGet = 1, kTwPredict = 2, kTwLearn = 3, kTwRename = 4, kTwDelete = 5, kTwRun = 6, kTwStatus = 7,
-                  kTwResult = 8, kTwUsb = 9, kTwCancel = 10, kTwInline = 11;
+                  kTwResult = 8, kTwUsb = 9, kTwCancel = 10, kTwInline = 11, kTwImport = 12;
+constexpr uint8_t kTwImportLast = 0x80;   // twin::wire::kImportLast
+constexpr size_t kTwFileMax = 129;        // twin::kMaxFileBytes: the longest record
+constexpr size_t kTwImportChunk = 48;     // twin::wire::kChunk: a part that is not the last carries exactly this many record bytes
 constexpr uint8_t kTwIqStatus = 0, kTwIqStart = 1, kTwIqAbort = 2, kTwIqAnswers = 3;
 constexpr uint8_t kTwIqDry = 1, kTwIqConfirm = 2, kTwIqSpoof = 4, kTwIqParts = 5;
 constexpr size_t kTwIqSpoofHead = 6;   // [kTwInline, kTwIqStart, flags, kind, id u16]: with the spoof bit the name starts here
@@ -1725,7 +1731,7 @@ inline constexpr ShellRule kShellRules[] = {
     {Cmd::Store, ShellKind::Ops, shell_ops(kStoreSaveEmarker, kStoreSaveLog, kStoreScrub)},
     {Cmd::Cards, ShellKind::Ops, shell_ops(kCardsRename, kCardsDelete, kCardsSetId)},
     {Cmd::EmLib, ShellKind::Ops, shell_ops(kEmSave, kEmDelete, kEmRename, kEmSpoof, kEmLearn)},
-    {Cmd::Twin, ShellKind::Ops, shell_ops(kTwLearn, kTwRename, kTwDelete, kTwRun, kTwCancel, kTwInline)},
+    {Cmd::Twin, ShellKind::Ops, shell_ops(kTwLearn, kTwRename, kTwDelete, kTwRun, kTwCancel, kTwInline, kTwImport)},
     {Cmd::BlackBox, ShellKind::Ops, shell_ops(kBbClear, kBbFreeze, kBbCapClear)},
     {Cmd::TransCap, ShellKind::Ops, shell_ops(kTcArm, kTcTrigger, kTcDisarm, kTcSave, kTcClear)},
     {Cmd::Ufcs, ShellKind::Ops, shell_ops(kUfcsSet, kUfcsReset, kUfcsProbe, kUfcsStop)},

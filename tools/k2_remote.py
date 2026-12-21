@@ -93,7 +93,7 @@ CMD_EM_LIB = 0x61         # saved-cable library: list/get/save/delete/rename/spo
 CMD_CARDS = 0x62          # charger report cards: list / get (chunked) / rename / delete
 CMD_TWIN = 0x63           # device twins: list / get (chunked) / predict / learn / rename / delete / run / status / result / usb / cancel
 (TW_LIST, TW_GET, TW_PREDICT, TW_LEARN, TW_RENAME, TW_DELETE, TW_RUN, TW_STATUS, TW_RESULT, TW_USB, TW_CANCEL,
- TW_INLINE) = range(12)
+ TW_INLINE, TW_IMPORT) = range(13)
 TW_RUN_CONFIRM, TW_LEARN_DRY, TW_ERR_NO_CAPS = 1, 1, 8
 TW_RUN_WAIT_S = 180       # how long `twin run` follows a run before it gives up waiting (the run itself goes on)
 TW_IQ_WAIT_S = 45         # `twin learn inline`: the K2 bounds the run itself (20 s of asking + the resets back), then this
@@ -3606,6 +3606,59 @@ def _twin_usb(link, seq):
     return {w: twin_proto.decode_usb(_twin(link, [TW_USB, seq, i]))["text"] for i, w in enumerate(twin_proto.USB_WHICH)}
 
 
+def _twin_import_record(src, pick=None):
+    """The record bytes `twin import` sends: a hex string, a file of hex, or a JSON file (`twin export`, `twin_make.py -o`): the
+    "raw" of its one twin, or of twin number `pick` when it holds several."""
+    text = src.strip()
+    if os.path.isfile(src):
+        with open(src) as f:
+            text = f.read().strip()
+    if text[:1] in "[{":
+        try:
+            recs = json.loads(text)
+        except ValueError as e:
+            raise FcRefused(f"{src}: not JSON ({e})")
+        recs = recs if isinstance(recs, list) else [recs]
+        if pick is not None:
+            recs = [r for r in recs if r.get("seq") == pick]
+            if not recs:
+                raise FcRefused(f"{src}: no twin {pick}")
+        if len(recs) != 1:
+            raise FcRefused(f"{src}: {len(recs)} twins (name one with --from SEQ)")
+        text = recs[0].get("raw", "")
+    try:
+        raw = bytes.fromhex("".join(text.split()))
+    except ValueError:
+        raise FcRefused(f"{src}: not a record hex string, a hex file or a twin JSON file")
+    try:
+        twin_proto.decode_record(raw)   # the K2 decodes it again; this names the reason without a round trip
+    except twin_proto.BadRecord as e:
+        raise FcRefused(f"{src}: {e}")
+    return raw
+
+
+def _twin_import(link, a):
+    """Sends one record in parts of 48 bytes; the K2 decodes it, checks it and saves it as a new twin (or --slot N)."""
+    raw = _twin_import_record(a.source, a.pick)
+    if a.name:
+        raw = twin_proto.rename_record(raw, a.name)
+    slot = a.slot or 0
+    if slot and not a.confirm:
+        raise FcRefused("--slot replaces twin %d: add --confirm" % slot)
+    n = twin_proto.IMPORT_CHUNK
+    parts = [raw[i:i + n] for i in range(0, len(raw), n)]
+    try:
+        for i, chunk in enumerate(parts):
+            last = i == len(parts) - 1
+            p = _twin(link, [TW_IMPORT, slot, i | (twin_proto.IMPORT_LAST if last else 0)] + list(chunk))
+    except RemoteError as e:
+        if e.status == STATUS_BAD_ARG and i == 0:   # every argument was checked here: the firmware does not know the op
+            raise FcRefused("this firmware has no twin import: flash a build made with K2_TWIN_IMPORT=1 (docs/features/DEVICE_TWIN.md)")
+        raise
+    r = twin_proto.decode_import(p)
+    return {"twin": "import", "name": twin_proto.decode_record(raw)["name"], **r}
+
+
 def _twin_name(text):
     try:
         raw = text.encode("ascii")
@@ -3789,6 +3842,8 @@ def cmd_twin(link, a):
         how = 0 if a.source == "identify" else 1
         r = twin_proto.decode_learn(_twin(link, [TW_LEARN, how, TW_LEARN_DRY if a.dry else 0] + list(name)))
         return {"twin": "learn", "source": a.source, "dry": a.dry, "learn": r}
+    if c == "import":
+        return _twin_import(link, a)
     if c == "rename":
         twin_proto.check(_twin(link, [TW_RENAME, a.id] + list(_twin_name(a.name))), 2, "rename")
         return {"twin": "rename", "seq": a.id, "name": a.name}
@@ -3875,6 +3930,8 @@ def render_twin(r):
         if r["dry"]:
             return f"learned (dry run, nothing saved): {what}"
         return f"saved as twin {x['seq']}: {what}" + (" (already known" + (", unchanged)" if x["unchanged"] else ", merged)") if x["existed"] else "")
+    if k == "import":
+        return f"{'replaced' if r['replaced'] else 'imported as'} twin {r['seq']}: {r['name']}"
     if k == "rename":
         return f"twin {r['seq']} is now {r['name']}"
     if k == "delete":
@@ -7399,6 +7456,13 @@ def build_parser():
     sx.add_argument("--wait", type=float, default=TW_IQ_WAIT_S, help=f"inline: seconds to follow the run (default {TW_IQ_WAIT_S})")
     sx.add_argument("--spoof", metavar="TARGET", help="inline: show the charger this cable identity during the run only "
                     "(saved-cable id or builtin:<id|name>, as `emarker spoof` takes it); disarmed when the run ends")
+    sx = sws.add_parser("import", help="save a made-up twin: a record hex, a hex file, or a JSON file (`twin export`, "
+                                       "tools/twin_make.py -o); the K2 checks it like a learned one")
+    sx.add_argument("source", help="record hex, or a file")
+    sx.add_argument("--name", help="1..24 characters: the name to save it under (default: the record's)")
+    sx.add_argument("--slot", type=int, choices=range(1, 13), metavar="N", help="replace twin N instead of taking a new number (needs --confirm)")
+    sx.add_argument("--from", dest="pick", type=int, metavar="SEQ", help="a JSON file with several twins: the one with this number")
+    sx.add_argument("--confirm", action="store_true", help="with --slot: the replace is wanted")
     sx = sws.add_parser("rename", help="rename a twin")
     sx.add_argument("id", type=int)
     sx.add_argument("name")

@@ -95,6 +95,9 @@ struct Twin {
     bool has_epr() const { return num_epr != 0; }
     std::uint8_t ufp_type() const { return std::uint8_t((id_hi >> 4) & 7u); }   // ID Header 29:27: 1 hub, 2 peripheral, 3 power bank
     std::uint8_t dfp_type() const { return std::uint8_t(id_hi & 7u); }          // ID Header 25:23: 1 hub, 2 host, 3 charger
+    // What an imported twin (the made-up ones of the lab rig, Cmd::Twin IMPORT) must hold: sink PDOs, the first the fixed 5 V one
+    // every sink lists first (the learners never keep a list without it).
+    bool importable() const { return num_pdos != 0 && (pdos[0] >> 30) == 0 && ((pdos[0] >> 10) & 0x3FFu) == 100; }
 };
 
 }  // namespace k2::twin

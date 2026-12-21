@@ -53,6 +53,8 @@
             image) in build-specrows/: the same checks
  17 lab     the K2_LAB=1 variant (the CDC command shell and the protocol lab, off by default) in build-lab/: the same checks;
             also on every --hard run, so the lab path cannot rot
+ 18 twinimport the K2_TWIN_IMPORT=1 variant (made-up twin import for the lab rig, off by default: about 570 B) in
+            build-twinimport/: the same checks; also on every --hard run
 
   --static  (opt-in, appended as the last step) tools/static_check.sh all: clang-tidy, ARM g++ -fanalyzer and
             cppcheck, counts printed (report only, never a failure)
@@ -1116,6 +1118,15 @@ def step_lab_variant():
     variant_size("K2_LAB=1", variant_image(LAB_BUILD, "K2_LAB=1"))
 
 
+TWINIMPORT_BUILD = "build-twinimport"  # the K2_TWIN_IMPORT=1 variant's own build directory
+
+
+def step_twinimport_variant():
+    """K2_TWIN_IMPORT=1 (Cmd::Twin IMPORT, the lab rig's made-up twins) is off in the shipping image, so nothing else compiles
+    the firmware with it: build it in its own directory and hold it to the same checks. Size is reported, not compared."""
+    variant_size("K2_TWIN_IMPORT=1", variant_image(TWINIMPORT_BUILD, "K2_TWIN_IMPORT=1"))
+
+
 def parse_size_line(text):
     s = parse_size(text)
     return f"text={s['text']} data={s['data']} bss={s['bss']}"
@@ -1150,6 +1161,7 @@ def _take_flag(name):
 NET = _take_flag("K2_NET")                     # K2_NET=1 variant disabled in hard-gate (overflows 798 KB FLASH); opt-in only
 SPECROWS = _take_flag("K2_SPECROWS") or HARD   # likewise the K2_SPECROWS=1 variant
 LAB = _take_flag("K2_LAB") or HARD             # the K2_LAB=1 variant: opt-in on gate, always on hard-gate
+TWINIMPORT = _take_flag("K2_TWIN_IMPORT") or HARD   # likewise the K2_TWIN_IMPORT=1 variant
 _take_flag("K2_SELFTEST")                      # `make gate K2_SELFTEST=1` (the old pre-release form): the variant runs anyway
 
 PERF_NAME = "perf (device selftest vs tools/perf_baseline.json; skipped without a matching device)"
@@ -1167,7 +1179,8 @@ STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invar
          [(PERF_NAME, step_perf)] if HARD else []) + (
          [("K2_NET=1 variant (-Werror, layout, stack, map)", step_net_variant)] if NET else []) + (
          [("K2_SPECROWS=1 variant (-Werror, layout, stack, map)", step_specrows_variant)] if SPECROWS else []) + (
-         [("K2_LAB=1 variant (-Werror, layout, stack, map)", step_lab_variant)] if LAB else [])
+         [("K2_LAB=1 variant (-Werror, layout, stack, map)", step_lab_variant)] if LAB else []) + (
+         [("K2_TWIN_IMPORT=1 variant (-Werror, layout, stack, map)", step_twinimport_variant)] if TWINIMPORT else [])
 
 CI_STEPS = (step_build, step_invariants, step_stack, step_map, step_hot, step_size)
 

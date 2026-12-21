@@ -7,7 +7,7 @@ The question: **will this charger charge my device, and how fast?** The K2 learn
 
 The output is one screen (Tools > Device twins), one shell block and one JSON.
 
-Updated 2026-12-13: prose pass. 2026-12-21: SPR AVS, EPR fixed and EPR AVS levels, record v5, the AVS-after-PPS caution, the two-K2 rig.
+Updated 2026-12-13: prose pass. 2026-12-21: SPR AVS, EPR fixed and EPR AVS levels, record v5, the AVS-after-PPS caution, the two-K2 rig; made-up twins (`twin import`, `tools/twin_make.py`) for the rig.
 
 Status: built and host-tested (`tests/test_twin_*.cpp`, `tests/test_ui_twin.cpp`, `tests/test_twin_proto.py`). **Not yet run on hardware**; section 10 is the plan.
 
@@ -20,9 +20,9 @@ Status: built and host-tested (`tests/test_twin_*.cpp`, `tests/test_ui_twin.cpp`
 | Live proof (pure state machine) | `live.hpp` | `Runner` over an `Env` seam, host-tested with a fake `Env` |
 | Hardware glue | `include/k2/twin/twin_hw.hpp`, `src/twin/twin_hw.cpp` | flash library via `k2::storage`, Identify, sniff and inline-interrogation learning, the live proof over `fusb302` |
 | Inline interrogation (pure sequencer) | `include/k2/pd/pd_interrogate.hpp`, `src/pd/pd_interrogate.cpp` | reset, sniff, ask, reset; driven by `fusb302::interrogate_*` (section 9) |
-| Remote | `wire.hpp`, `Cmd::Twin = 0x63` | ops List 0, Get 1, Predict 2, Learn 3, Rename 4, Delete 5, Run 6, Status 7, Result 8, Usb 9, Cancel 10, Inline 11 |
+| Remote | `wire.hpp`, `Cmd::Twin = 0x63` | ops List 0, Get 1, Predict 2, Learn 3, Rename 4, Delete 5, Run 6, Status 7, Result 8, Usb 9, Cancel 10, Inline 11, Import 12 (`K2_TWIN_IMPORT=1` builds only) |
 | Shell | `twin list \| status \| cancel \| predict \| run \| learn \| rename \| delete` | `src/core/shell.cpp`, `src/core/shell_hw.cpp` |
-| Host tool | `tools/k2_remote.py twin ...`, `tools/twin_proto.py` | `show`, `usb`, `export` are host-side views of the same records |
+| Host tool | `tools/k2_remote.py twin ...`, `tools/twin_proto.py`, `tools/twin_make.py` | `show`, `usb`, `export` are host-side views of the same records; `twin_make.py` writes a made-up record (section 5, "Made-up twins") |
 | Screen | `src/ui/ui_twin.cpp`, `include/k2/ui/ui_twin.hpp` | Tools > Device twins |
 
 ## 2. The prediction policy
@@ -201,6 +201,7 @@ python3 tools/k2_remote.py pd interrogate --inline --confirm [--save] [--name N]
 python3 tools/k2_remote.py twin rename N NAME | delete N --confirm
 python3 tools/k2_remote.py twin usb N [declared|observed]
 python3 tools/k2_remote.py twin export --out twins.json
+python3 tools/k2_remote.py twin import HEX|FILE [--name N] [--slot N --confirm] [--from SEQ]   (K2_TWIN_IMPORT=1 build; made-up twins)
 ```
 
 Print format of `twin predict` (identical text on the screen, the shell and the table of the host tool):
@@ -278,6 +279,41 @@ After the last twin, the K2's own sink capabilities come back and it attaches on
 After every twin the K2 releases to 5 V, and after the whole run it restores its own sink capabilities. A self-powered K2 cannot drop its own supply, so it holds with a Soft_Reset and keeps its Rd. The run counts as a test for the stop report (`stop`), and a run started from the shell is cancelled when the shell session closes; a run started from the HID tool is left to its own lease. Judge VBUS with `power::vbus_fast_mv()` (the latest sample), never the display filter.
 
 The verdicts stay in the runner until the next run; the page hides them when the charger's list changes.
+
+### Made-up twins (the lab rig)
+
+The two-K2 rig above needs a device to stand in for: charger -> K2-A inline -> K2-B proving a twin. When no real sink here takes the level under test (28 V is the case), the twin is made up. `tools/twin_make.py` writes a v5 record from a readable spec, `twin import` hands it to a K2, and the K2 saves it like a learned twin (it shows in the list, predicts and proves like one). A made-up twin has no learned method (`not recorded`), no USB data and the VID and PID you give (0000 by default).
+
+The firmware part is a lab feature: `make docker-build K2_TWIN_IMPORT=1` (about 570 B of flash; the shipping image answers the op BadArg and `twin import` says so). The gate builds the variant on `make hard-gate` and `make gate K2_TWIN_IMPORT=1`.
+
+```
+python3 tools/twin_make.py SPEC [-o FILE] [--json]     # record hex on stdout, or an export-style JSON file
+python3 tools/k2_remote.py --k2 <port> twin import "$(python3 tools/twin_make.py SPEC)"
+```
+
+The spec, every level as VOLTS:AMPS (a range as MIN-MAX:AMPS):
+- `--fixed V:A` (5-20 V, the first must be 5 V; the 5 V level gets the "needs more than 5 V" flag when any other level exists, `--no-higher-cap` clears it), `--pps MIN-MAX:A`, `--avs 9-15:A` or `9-20:A` (SPR AVS), at most seven in all; the list is written in PD order (fixed by voltage, PPS, AVS).
+- `--epr-fixed V:A` (above 20 V, up to 48 V) and `--epr-avs MIN-MAX:A` (15-48 V; A at the top voltage sets the watts), up to four.
+- `--rdo KIND:V:A[:POS]`, the Request it last made (KIND fixed, pps, avs, epr-fixed, epr-avs; the source PDO it points at is a generic one of that kind), `--pref none|pps|fixed|avs`, `--name`, `--vid`, `--pid`, `--pd-rev`.
+- A level the format cannot hold is refused by the tool; the K2 decodes the record again (record v5 rules, a first sink PDO of 5 V fixed, the name rule, the CRC) and answers why when it refuses.
+
+`twin import` sends the record in parts of 48 bytes; the last part decodes and saves it. `--name` re-names the record before it is sent. A new twin takes the lowest free number and a free name (`name in use` otherwise; a made-up twin never merges with another of the same VID:PID); `--slot N --confirm` replaces twin N. The K2 refuses while a live proof, an inline interrogation or a charger test runs (Busy) and while the Share view is open (the staging bytes are the share record's buffer: nothing is allocated for the import). The log line is `[STORE] twin-import`.
+
+Three examples for the rig:
+
+```
+# an SPR AVS phone, 9-20 V, asked 15 V 2 A
+python3 tools/twin_make.py --fixed 5:3 --fixed 9:3 --fixed 15:3 --fixed 20:3 --pps 3.3-11:3 --avs 9-20:3 \
+    --rdo avs:15:2 --pref avs --name "LAB AVS PHONE"
+# an EPR 28 V 5 A laptop (140 W): wants a 5 A / 50 V cable between charger and K2-B
+python3 tools/twin_make.py --fixed 5:3 --fixed 9:3 --fixed 15:3 --fixed 20:5 --epr-fixed 28:5 \
+    --rdo epr-fixed:28:5 --pref fixed --name "LAB EPR 140W"
+# an EPR AVS device, 15-28 V, asked 20 V 5 A
+python3 tools/twin_make.py --fixed 5:3 --fixed 9:3 --fixed 20:5 --epr-avs 15-28:5 \
+    --rdo epr-avs:20:5 --pref avs --name "LAB EPR AVS"
+```
+
+Their records are pinned: `tests/test_twin_make.py` builds them and `tests/test_twin_lib.cpp` (`test_crafted_goldens`) decodes the same hex with the firmware decoder. Not verified on hardware: a made-up twin proves what the K2 would send, not what a real device does.
 
 ## 6. USB data properties (item 7)
 

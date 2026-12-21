@@ -416,6 +416,25 @@ public:
         return r;
     }
 
+    // Stores a made-up twin (Cmd::Twin IMPORT): as number `slot` (replacing what is there), or as the lowest free number with slot 0. No
+    // merge by device (a made-up twin may repeat an identity); the name must be free (Exists, the twin being replaced does not count).
+    Result import_twin(const Twin& in, std::uint8_t slot) {
+        Result r;
+        if (slot > kCapacity || !in.importable()) { r.err = Err::Invalid; return r; }
+        const scratch::Lease lease(K2_P("twin.import"));
+        All all;
+        const unsigned n = list_in(all);
+        if (slot == 0) {
+            if (n >= kCapacity) { r.err = Err::Full; return r; }
+            slot = next_seq(all, n);
+        }
+        r.seq = slot;
+        for (unsigned i = 0; i < n; i++) r.existed |= all[i] == slot;
+        if (name_taken_in(in.name.data(), slot, all, n)) { r.err = Err::Exists; return r; }
+        r.err = store_in(slot, in);
+        return r;
+    }
+
     Err remove(std::uint8_t seq) {
         if (seq == 0 || seq > kCapacity) return Err::NotFound;
         const scratch::Lease lease(K2_P("twin.remove"));

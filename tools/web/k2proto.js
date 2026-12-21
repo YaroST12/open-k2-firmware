@@ -1520,6 +1520,19 @@ var K2Proto = (function () {
     var b = [3, how, o.dry ? 1 : 0].concat(twinNameBytes(o.name));
     return decodeTwinLearn((await this.link.call(CMD.TWIN, b)).payload);
   };
+  // Imports a made-up twin (tools/twin_make.py record bytes; firmware built with K2_TWIN_IMPORT=1): parts of 48 bytes, the last one
+  // decodes and saves it. slot 0 = a new number, 1..12 replaces that twin. Returns {seq, replaced}.
+  var TWIN_IMPORT_DEC = ["ok", "short", "magic", "version", "invalid", "crc", "first sink PDO is not 5 V fixed"];
+  K2Remote.prototype.twinImport = async function (raw, slot) {
+    var b = raw instanceof Uint8Array ? raw : new Uint8Array(raw), n = Math.ceil(b.length / 48), p;
+    for (var i = 0; i < n; i++) {
+      var req = [12, slot || 0, i | (i === n - 1 ? 0x80 : 0)].concat(Array.prototype.slice.call(b.subarray(i * 48, i * 48 + 48)));
+      p = (await this.link.call(CMD.TWIN, req)).payload;
+      if (p[0] === 2 && p.length >= 3) throw new FrameError("twin import: the K2 refused the record: " + name(TWIN_IMPORT_DEC, p[2]));
+      twinOk(p, 3, "import");
+    }
+    return { seq: p[1], replaced: !!p[2] };
+  };
   K2Remote.prototype.twinInlineStatus = async function () {
     return decodeTwinInlineStatus((await this.link.call(CMD.TWIN, [11, 0])).payload);
   };

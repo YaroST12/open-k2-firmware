@@ -15,6 +15,8 @@
 //   STATUS   [err, running, reason, count, done, current, restoring, verdict mask u16]
 //   RESULT   [err, seq, verdict, skip, measured_mv u16]
 //   INLINE   [err, sub, ...]                         the inline interrogation, see encode_iq_status below
+//   IMPORT   [err, seq, info]                        K2_TWIN_IMPORT=1 builds only; seq = the number the twin took; info = the record's
+//                                                    twin::Dec (or kDecNotImportable) when err is Invalid, else 1 when it replaced a twin
 #pragma once
 #include <algorithm>
 #include <array>
@@ -24,6 +26,7 @@
 #include <span>
 #include <string_view>
 
+#include "k2/core/build_config.h"
 #include "k2/twin/library.hpp"
 #include "k2/twin/live.hpp"
 #include "k2/twin/predict.hpp"
@@ -40,6 +43,8 @@ inline constexpr std::size_t kUsbText = 40;
 inline constexpr std::uint8_t kErrBusy = 7;      // same value as the saved-cable library's busy
 inline constexpr std::uint8_t kErrNoCaps = 8;    // predict: the charger offered no list
 inline constexpr std::uint8_t kErrLearn = 9;     // learn: nothing to learn from, `how` says why
+inline constexpr std::uint8_t kImportLast = 0x80;    // IMPORT part byte: bit 7 = the last part (the record is whole, decode and save it)
+inline constexpr std::uint8_t kDecNotImportable = 6; // IMPORT info after a record that decoded but fails Twin::importable()
 inline constexpr std::uint8_t kUsbDeclared = 0, kUsbObserved = 1;
 inline constexpr std::uint8_t kPredMismatch = 1, kPredObserved = 2, kPredAvsLate = 4;
 
@@ -369,7 +374,7 @@ inline std::size_t encode_iq_answers(const pd::IqStatus& s, std::uint8_t part, s
 // ---- the command handler -----------------------------------------------------------------------------------------------------
 // Op codes: the same numbers as remote::kTw* (static_asserted in src/core/remote.cpp).
 inline constexpr std::uint8_t kOpList = 0, kOpGet = 1, kOpPredict = 2, kOpLearn = 3, kOpRename = 4, kOpDelete = 5, kOpRun = 6,
-                              kOpStatus = 7, kOpResult = 8, kOpUsb = 9, kOpCancel = 10, kOpInline = 11;
+                              kOpStatus = 7, kOpResult = 8, kOpUsb = 9, kOpCancel = 10, kOpInline = 11, kOpImport = 12;
 
 // One Cmd::Twin request over an Api (the hardware one in src/core/remote.cpp, a fake in the host tests). The dispatcher has
 // already checked the lengths and the argument ranges, the confirm bit and the busy guard (k2/core/remote_proto.hpp); this
@@ -384,6 +389,8 @@ inline constexpr std::uint8_t kOpList = 0, kOpGet = 1, kOpPredict = 2, kOpLearn 
 //   const live::Runner& runner() const    bool running() const    void cancel()
 //   pd::IqRefusal inline_start(std::string_view name, bool save, bool confirmed, const InlineSpoof&)    void inline_cancel()
 //   bool inline_running() const    const twin_hw::InlineLearn& inline_learn() const    const pd::IqStatus& inline_status() const
+//   std::span<std::uint8_t> import_buf()                       kMaxFileBytes of staging for IMPORT (smaller: not available now)
+//   Result import_save(const Twin&, std::uint8_t slot)
 // The per-op bodies keep their buffers (a Twin, a file record, the run list) out of handle()'s frame: one op is live at a
 // time, so only that helper's frame is ever on the stack (the combined frame was the sum of every op's locals).
 namespace detail {
@@ -447,6 +454,32 @@ template <class Api>
     const live::Refusal r = api.run(std::span<const std::uint8_t>(seqs, n), q.confirm);
     return encode_run(r, std::uint8_t(n), out);
 }
+
+#if K2_TWIN_IMPORT
+// IMPORT [12, slot, part | kImportLast, bytes...]: the record in parts of kChunk bytes (the last may be shorter), part i at offset
+// i * kChunk of the staging buffer. Only the last part decodes and saves, so a lost or reordered part shows as a failed CRC.
+template <class Api>
+[[gnu::noinline]] std::size_t op_import(Api& api, std::span<const std::uint8_t> p, std::span<std::uint8_t> out) {
+    const std::span<std::uint8_t> buf = api.import_buf();
+    if (p.size() < 4) return err1(out, Err::Invalid);
+    if (buf.size() < kMaxFileBytes || api.running()) { out[0] = kErrBusy; return 1; }
+    const std::size_t off = std::size_t(p[2] & ~kImportLast) * kChunk, n = p.size() - 3;
+    if (off + n > kMaxFileBytes) return err1(out, Err::Invalid);
+    std::memcpy(buf.data() + off, p.data() + 3, n);
+    out[0] = out[1] = out[2] = 0;
+    if ((p[2] & kImportLast) == 0) return 3;
+    Twin t;
+    std::uint8_t seq = 0;
+    std::uint8_t d = std::uint8_t(decode(buf.first(off + n), seq, t));
+    if (d == std::uint8_t(Dec::Ok) && !t.importable()) d = kDecNotImportable;
+    if (d != std::uint8_t(Dec::Ok)) { out[0] = std::uint8_t(Err::Invalid); out[2] = d; return 3; }
+    const Result r = api.import_save(t, p[1]);
+    out[0] = std::uint8_t(r.err);
+    out[1] = r.seq;
+    out[2] = r.existed ? 1 : 0;
+    return 3;
+}
+#endif
 
 template <class Api>
 [[gnu::noinline]] std::size_t op_inline(Api& api, std::span<const std::uint8_t> p, std::span<std::uint8_t> out) {
@@ -520,6 +553,9 @@ std::size_t handle(Api& api, std::span<const std::uint8_t> p, std::span<std::uin
             return 2;
         }
         case kOpInline: return detail::op_inline(api, p, out);
+#if K2_TWIN_IMPORT
+        case kOpImport: return detail::op_import(api, p, out);
+#endif
         default:
             return detail::err1(out, Err::Invalid);
     }
