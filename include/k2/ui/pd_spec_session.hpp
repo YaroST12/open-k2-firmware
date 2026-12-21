@@ -226,6 +226,11 @@ private:
     void loop_stall_reset() override;
 
     pdspec::StartResult start_run(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts);
+    void begin_start(std::uint8_t opts);
+    void drop_engine();                    // the engine and the store pieces lent to it
+    bool other_test() const;               // a charger test or a stress run has the line and the lent store
+    bool saving() const { return save_ == Save::Pending || save_ == Save::RunPending || trim_owed_; }
+    bool save_over(std::uint32_t now_ms);
     void seg_poll(std::uint32_t now_ms);   // the next segment, once the finished one is saved
     void seg_release();                    // the line and the cable given back (the run's end, or a segment that cannot go on)
     pdspec::StartResult run_now(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts);      // start() without the run reset
