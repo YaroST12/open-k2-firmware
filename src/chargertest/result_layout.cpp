@@ -192,6 +192,13 @@ struct TokenBuf {
     emit(ctx, first, count, head);
 }
 
+// The Layout form is for the host tests; the pages use the CompactGrid. A constant on the device, so its branches take no flash.
+#ifdef __arm__
+constexpr bool kLayoutForm = false;
+#else
+constexpr bool kLayoutForm = true;
+#endif
+
 struct Sink {
     Layout* l = nullptr;
     CompactGrid* g = nullptr;
@@ -204,8 +211,9 @@ struct Sink {
     bool active = false;
     uint8_t ltok_cap = 0;
 
+    bool layout() const { return kLayoutForm && l; }
     TokenBuf buf() {
-        if (l) {
+        if (layout()) {
             const uint8_t rem = lrow && l->token_count < l->tokens.size()
                                     ? static_cast<uint8_t>(l->tokens.size() - l->token_count) : 0;
             return {lrow ? l->tokens.data() + l->token_count : nullptr, rem, lrow ? &lrow->count : nullptr, &l->cuts};
@@ -213,14 +221,14 @@ struct Sink {
         return {active ? rt->toks.data() : nullptr, kMaxRowTokens, active ? &rt->count : nullptr, &g->cuts};
     }
 
-    size_t row_count() const { return l ? l->row_count : g->row_count; }
+    size_t row_count() const { return layout() ? l->row_count : g->row_count; }
     size_t line_count() const { return line_n ? *line_n : 0; }
-    uint8_t open_tok_count() const { return l ? (lrow ? lrow->count : 0) : (active ? rt->count : 0); }
+    uint8_t open_tok_count() const { return layout() ? (lrow ? lrow->count : 0) : (active ? rt->count : 0); }
 
     [[gnu::noinline]] void flush() {
         if (!active) return;
         active = false;
-        if (l) {
+        if (layout()) {
             if (lrow) l->token_count += lrow->count;
             lrow = nullptr;
             return;
@@ -266,7 +274,7 @@ struct Sink {
 
     [[gnu::noinline]] void begin(CompactKind kind, std::string_view label, Tone label_tone, A a, uint16_t mv = 0) {
         flush();
-        if (l) {
+        if (layout()) {
             if (l->row_count >= l->rows.size()) { lrow = nullptr; return; }
             lrow = &l->rows[l->row_count++];
             *lrow = {};
@@ -301,19 +309,19 @@ struct Sink {
     // The open fact row's protocol (default Pd): bits 3..4 of CompactRow::algo, above the label Tone.
     void fact(FactOf f) {
         if (!active) return;
-        if (l) { if (lrow) lrow->fact_of = static_cast<uint8_t>(f); }
+        if (layout()) { if (lrow) lrow->fact_of = static_cast<uint8_t>(f); }
         else crow.algo = static_cast<uint8_t>((crow.algo & 7u) | unsigned(f) << 3);
     }
 
     void levels(uint8_t first, uint8_t count) {
-        if (l) { if (lrow) lrow->pos = first; }
+        if (layout()) { if (lrow) lrow->pos = first; }
         else { crow.first = first; crow.count = count; }
     }
 
     void drop_open() {
         if (!active) return;
         active = false;
-        if (l) {
+        if (layout()) {
             if (lrow) --l->row_count;
             lrow = nullptr;
         } else {
@@ -323,7 +331,7 @@ struct Sink {
 
     void rewind(size_t rc, size_t lc) {
         flush();
-        if (l) {
+        if (layout()) {
             l->row_count = rc;
             l->token_count = rc ? l->rows[rc - 1].first + l->rows[rc - 1].count : 0;
         } else {
@@ -1115,7 +1123,7 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
                 continue;
             }
             b.begin(CompactKind::Legacy, display_name(a), Tone::Dim, a);
-            if (b.lrow) b.lrow->label_sweep = fc_sweep_mark(steps, sweep, a, b.lrow->label_tone);
+            if (b.layout() && b.lrow) b.lrow->label_sweep = fc_sweep_mark(steps, sweep, a, b.lrow->label_tone);
             TokenBuf tb = b.buf();
             legacy_row(tb, steps, a);
             if (b.open_tok_count() == 0 && is_skipped_only(steps, a)) {
