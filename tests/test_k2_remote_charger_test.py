@@ -1170,9 +1170,12 @@ class LegacyTune(unittest.TestCase):
         a = kr.build_parser().parse_args(["charger-legacy-tune"])
         out = kr.cmd_charger_legacy_tune(self.Lab(5), a)    # a firmware from before chain_level
         self.assertEqual(list(out), kr.LEGACY_KNOBS[:5])
-        out = kr.cmd_charger_legacy_tune(self.Lab(6), a)
+        out = kr.cmd_charger_legacy_tune(self.Lab(6), a)    # a firmware from before accp_exit
+        self.assertEqual(list(out), kr.LEGACY_KNOBS[:6])
+        out = kr.cmd_charger_legacy_tune(self.Lab(7), a)
         self.assertEqual(list(out), kr.LEGACY_KNOBS)
         self.assertEqual(out["chain_level"], 2505)
+        self.assertEqual(out["accp_exit"], 2506)
 
     def test_named_unknown_knob_still_refused(self):
         a = kr.build_parser().parse_args(["charger-legacy-tune", "chain_level"])

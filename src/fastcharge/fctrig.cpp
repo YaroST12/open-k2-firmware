@@ -352,6 +352,10 @@ struct HwEnv final : fc::Env {
     }
     void reset_bus() override { dpdm::start_reset(); }
     bool reset_busy() override { return dpdm::reset_busy(); }
+    void idle_bus() override { dpdm::idle(); }
+    void log_accp_exit(bool timeout, int vbus_mv, std::uint32_t ms) override {
+        K2LOG("[FC] ACCP exit: %s, VBUS %d mV after %u ms\n", timeout ? K2_P("timeout") : K2_P("reset"), vbus_mv, u(ms));
+    }
 };
 
 HwEnv g_env;

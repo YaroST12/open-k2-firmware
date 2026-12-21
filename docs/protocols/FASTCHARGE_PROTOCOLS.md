@@ -66,6 +66,16 @@ it. Not yet seen on a second adapter family.
 A running SCP session needs ACCP traffic at least every 500 ms or the adapter drops back to 5 V; the engine polls
 voltage and current every 100 ms.
 
+How a session ends (FCP and SCP share the ACCP wire). Dropping D+ and D- to 0 V for 500 ms (the bus reset) makes some
+adapters restart their whole port: the Anker A120M did on 95 of 95 SCP exits, VBUS 5.18 V to ~3.4 V within ~1 s, and about
+1 in 20 restarts never finished (CHARGER_QUIRKS `dark-with-rp-no-vbus`). So an Active or kept session at 5 V takes the
+timeout exit instead: no new traffic and the lines unchanged for 700 ms (the 500 ms keep-alive timeout plus 200 ms), after
+which the adapter has left ACCP on its own and the K2 returns the lines to the passive idle. A session above 5 V gets the 5 V
+write first (the last level written is 5 V). A failed or unknown session, VBUS not at 5 V and a refused write keep the 0 V
+reset, as do QC2, QC3 and AFC (0 V on D+ is QC's own return to 5 V). `charger-legacy-tune accp_exit 0` (RAM only) restores
+the reset for an A/B on one image; each exit logs `[FC] ACCP exit: timeout|reset, VBUS N mV after N ms`. Not verified on
+hardware.
+
 ## 3. OnePlus 15 + SUPERVOOC 120 W, passive D+/D- capture (2026-11-02)
 
 Source: a 71,023-edge capture over 83.4 s (phone charging at 8.6 V / 4.55 A), decoded by `tools/vooc_edges.py`;

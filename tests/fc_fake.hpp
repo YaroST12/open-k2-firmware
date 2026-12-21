@@ -309,6 +309,12 @@ struct FakeCharger : k2::fc::Env {
         apply_at = now + 100;
     }
     bool reset_busy() override { return now < reset_until; }   // the 500 ms hold of dpdm::start_reset
+    // The ACCP timeout exit: the lines go passive without a 0 V step; one line per ACCP exit.
+    int idles = 0;
+    struct AccpExitLog { bool timeout; int vbus_mv; std::uint32_t ms; };
+    std::vector<AccpExitLog> accp_exits;
+    void idle_bus() override { idles++; }
+    void log_accp_exit(bool timeout, int vbus_mv, std::uint32_t ms) override { accp_exits.push_back({timeout, vbus_mv, ms}); }
 
     // VOOC: the charger sends the queued command frames one per vooc_rx call (vooc_raw: whole 9-bit frames, first).
     std::vector<std::uint8_t> vooc_cmds;

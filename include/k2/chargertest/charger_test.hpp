@@ -287,7 +287,8 @@ inline constexpr uint32_t kLegacyBaselineMinMs = 300;
 // constants again at boot. quiet_ms 0 starts the first handshake as soon as VBUS is steady at 5 V, caps still arriving or not.
 // Chain is a level, not a time: 0 = every legacy row opens its own session as before, 1 = the SCP rows of a unit retarget one session
 // (no D+/D- release between them), 2 = also the SCP unit joins the FCP unit's live session (no release, no second handshake).
-enum class LegacyKnob : uint8_t { QuietMs, SteadyMs, FirstWaitMs, GapMs, HoldMs, Chain, Count };
+// AccpExit: 1 = FCP / SCP sessions leave by the timeout exit (default), 0 = the 0 V bus reset (fc::accp_exit_set).
+enum class LegacyKnob : uint8_t { QuietMs, SteadyMs, FirstWaitMs, GapMs, HoldMs, Chain, AccpExit, Count };
 uint32_t legacy_tune(LegacyKnob k);
 bool legacy_tune_set(uint8_t knob, uint32_t value);   // false: unknown knob or out of range
 void legacy_tune_reset();
@@ -547,6 +548,7 @@ struct Input {
     uint8_t fc_tries = 0;   // fctrig::Status::tries
     uint16_t src_vid = 0;   // the source's USB VID decoded before START (Discover Identity, Source_Capabilities_Extended); 0 = unknown
     uint8_t fc_ident = 0;   // fctrig::Status::ident: the VOOC family's ident command of a Detected session (0 = none)
+    bool fc_exiting = false;   // fctrig::ufcs_exiting(): the session left (state Idle) but still holds the lines (UFCS exit, ACCP timeout exit)
     bool fc_held = false;   // fctrig::Status::held: an SCP session whose row ended is kept alive for the next one
     int fc_floor_mv = 0;    // fctrig::Status::floor_mv: the QC3 floor of this session (0 = none)
     int fc_plus_coarse_mv = 0;   // fctrig::Status::plus_coarse_mv: QC3+ moved in ~200 mV steps this session (0 = 20 mV steps)

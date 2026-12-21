@@ -1517,8 +1517,21 @@ static void scp_stop_on_a_held_session_releases_at_once() {
     e.keep(true);
     scp_run_to_end(c, e);
     CHECK(e.held() && c.resets == 0);
-    e.stop();
-    CHECK(c.resets == 1 && !e.held() && e.state() == State::Idle);
+    e.stop();   // a kept session at 5 V leaves by the ACCP timeout exit (no 0 V step); state Idle at once, the lines quiet meanwhile
+    CHECK(c.resets == 0 && !e.held() && e.state() == State::Idle && e.exiting());
+    c.run(e, kAccpExitMs + 20);
+    CHECK(c.resets == 0 && c.idles == 1 && !e.exiting());
+    k2::fc::accp_exit_set(0);   // the A/B knob at 0: the old release at once
+    FakeCharger c0;
+    scp_keep_charger(c0);
+    Engine e0(c0);
+    CHECK(e0.start(Proto::Scp, 5000, false, false, 0) == Fail::None);
+    e0.keep(true);
+    scp_run_to_end(c0, e0);
+    CHECK(e0.held() && c0.resets == 0);
+    e0.stop();
+    k2::fc::accp_exit_set(1);
+    CHECK(c0.resets == 1 && !e0.held() && e0.state() == State::Idle && !e0.exiting() && c0.idles == 0);
 }
 static void scp_kept_detect_session_takes_the_next_rows() {
     FakeCharger c;
@@ -1552,8 +1565,138 @@ static void scp_kept_detect_session_takes_the_next_rows() {
     CHECK(c.regs[accp::kRegScpIset] == accp::hi8(3000) && c.regs[accp::kRegScpIset + 1] == accp::lo8(3000));
     for (size_t i = w0; i < c.writes.size(); ++i) CHECK(c.writes[i].first != accp::kRegScpCtrl0);
     CHECK(c.resets == 0);
+    e.stop();   // Active at 5 V: the timeout exit, not the reset
+    CHECK(c.resets == 0 && !e.held() && e.state() == State::Idle && e.exiting());
+    c.run(e, kAccpExitMs + 20);
+    CHECK(c.resets == 0 && c.idles == 1 && !e.exiting());
+}
+// The ACCP timeout exit (docs/features/CHARGER_QUIRKS.md, dark-with-rp-no-vbus): an Active SCP / FCP session at 5 V stops without the 0 V
+// bus reset: no exchange, the lines as the session held them for kAccpExitMs, then the passive idle.
+static void accp_stop_at_5v_is_a_timeout_exit_not_a_reset() {
+    for (const Proto p : {Proto::Scp, Proto::Fcp}) {
+        FakeCharger c;
+        scp_keep_charger(c);
+        Engine e(c);
+        CHECK(e.start(p, 5000, p == Proto::Fcp ? true : false, false, 3500) == Fail::None);
+        c.run(e, 3000);
+        CHECK(e.state() == State::Active && c.vbus_mv() == 5000);
+        const size_t x0 = c.xfer_times.size(), d0 = c.dm_log.size();
+        e.stop();
+        CHECK(e.state() == State::Idle && e.exiting() && c.resets == 0 && c.idles == 0);
+        c.run(e, kAccpExitMs - 10);
+        CHECK(e.exiting() && c.idles == 0 && c.resets == 0);
+        c.run(e, 20);
+        CHECK(!e.exiting() && c.idles == 1 && c.resets == 0);
+        CHECK(c.xfer_times.size() == x0 && c.dm_log.size() == d0);   // no traffic, no line moved
+        CHECK(c.accp_exits.size() == 1 && c.accp_exits[0].timeout && c.accp_exits[0].vbus_mv == 5000 && c.accp_exits[0].ms >= kAccpExitMs);
+        e.stop();   // idempotent: a stop on the idle engine does nothing more
+        CHECK(c.resets == 0 && c.accp_exits.size() == 1);
+    }
+}
+// A session above 5 V writes the 5 V level first and waits for the output; the window starts after that write.
+static void accp_stop_above_5v_writes_5v_first() {
+    FakeCharger c;
+    fcp_charger(c);
+    Engine e(c);
+    CHECK(e.start(Proto::Fcp, 9000, true) == Fail::None);
+    c.run(e, 3500);
+    CHECK(e.state() == State::Active && c.vbus_mv() == 9000);
     e.stop();
-    CHECK(c.resets == 1 && !e.held() && e.state() == State::Idle);
+    CHECK(e.state() == State::Idle && e.exiting() && c.resets == 0);
+    c.run(e, 50);
+    CHECK(c.regs[accp::kRegFcpVout] == 50 && c.regs[accp::kRegFcpVoutEn] == 1);   // 5 V written, no reset
+    c.run(e, kAccpExitMs + 50);
+    CHECK(!e.exiting() && c.resets == 0 && c.idles == 1 && c.vbus_mv() == 5000);
+    CHECK(c.accp_exits.size() == 1 && c.accp_exits[0].timeout);
+}
+// The 5 V write is refused: the 0 V reset takes over (logged as reset), the engine is Idle.
+static void accp_stop_above_5v_with_refused_write_resets() {
+    FakeCharger c;
+    fcp_charger(c);
+    Engine e(c);
+    CHECK(e.start(Proto::Fcp, 9000, true) == Fail::None);
+    c.run(e, 3500);
+    c.nack_write[accp::kRegFcpVout] = true;
+    e.stop();
+    c.run(e, 100);
+    CHECK(c.resets == 1 && !e.exiting() && e.state() == State::Idle && c.idles == 0);
+    CHECK(c.accp_exits.size() == 1 && !c.accp_exits[0].timeout);
+}
+// Everything else keeps the 0 V reset: a failed session, QC2 / QC3 / AFC, a session still negotiating, the knob at 0.
+static void accp_exit_is_only_for_active_accp_sessions() {
+    {   // a failed SCP session was released by abort(); its stop resets again as before (no exit logged: nothing live)
+        FakeCharger c;
+        scp_keep_charger(c);
+        c.regs[accp::kRegScpType0] = 0;
+        Engine e(c);
+        e.start(Proto::Scp, 5000, false, false, 3500);
+        c.run(e, 3000);
+        CHECK(e.state() == State::Failed);
+        const int r0 = c.resets;
+        e.stop();
+        CHECK(c.resets == r0 + 1 && !e.exiting() && c.idles == 0 && c.accp_exits.empty());
+    }
+    {   // negotiating: unknown level, reset (logged)
+        FakeCharger c;
+        scp_keep_charger(c);
+        Engine e(c);
+        CHECK(e.start(Proto::Scp, 5000, false, false, 3500) == Fail::None);
+        c.run(e, 100);
+        CHECK(e.state() == State::Negotiating);
+        e.stop();
+        CHECK(c.resets == 1 && !e.exiting() && c.idles == 0);
+        CHECK(c.accp_exits.size() == 1 && !c.accp_exits[0].timeout);
+    }
+    for (const Proto p : {Proto::Qc2, Proto::Qc3}) {
+        FakeCharger c;
+        Engine e(c);
+        CHECK(e.start(p, 9000, true) == Fail::None);
+        c.run(e, 4000);
+        CHECK(e.state() == State::Active);
+        e.stop();
+        CHECK(c.resets == 1 && !e.exiting() && c.idles == 0 && c.accp_exits.empty());
+    }
+    {   // the knob at 0 restores the reset for a live 5 V session
+        FakeCharger c;
+        scp_keep_charger(c);
+        Engine e(c);
+        e.start(Proto::Scp, 5000, false, false, 3500);
+        c.run(e, 3000);
+        CHECK(e.state() == State::Active);
+        k2::fc::accp_exit_set(0);
+        CHECK(k2::fc::accp_exit_mode() == 0);
+        e.stop();
+        k2::fc::accp_exit_set(1);
+        CHECK(c.resets == 1 && !e.exiting() && c.idles == 0 && e.state() == State::Idle);
+        CHECK(c.accp_exits.size() == 1 && !c.accp_exits[0].timeout);
+    }
+}
+// A start inside the window cannot wait: it ends the exit with the reset (the charger test and the UI wait for exiting()), then runs.
+// A start after the window needs no re-detection hold: the silence counted.
+static void accp_exit_then_the_next_session() {
+    {
+        FakeCharger c;
+        scp_keep_charger(c);
+        Engine e(c);
+        e.start(Proto::Scp, 5000, false, false, 3500);
+        c.run(e, 3000);
+        e.stop();
+        c.run(e, 300);
+        CHECK(e.start(Proto::Qc2, 9000, true) == Fail::None);
+        CHECK(c.resets == 1 && c.accp_exits.size() == 1 && !c.accp_exits[0].timeout && !e.exiting());
+    }
+    {
+        FakeCharger c;
+        scp_keep_charger(c);
+        Engine e(c);
+        e.start(Proto::Scp, 5000, false, false, 3500);
+        c.run(e, 3000);
+        e.stop();
+        c.run(e, kAccpExitMs + 20);
+        const std::uint32_t t0 = c.now;
+        CHECK(e.start(Proto::Afc, 9000, true) == Fail::None);
+        CHECK(c.resets == 0 && c.dp == Drive::V0p6 && c.now == t0);   // no RedetectHold: the AFC opening is not parked at 0 V
+    }
 }
 static void scp_kept_no_change_session_takes_a_lower_row() {
     FakeCharger c;
@@ -1594,8 +1737,10 @@ static void scp_unkept_or_stale_sessions_release() {
         e.keep(true);   // after start(): a start clears it
         scp_run_to_end(c, e);
         CHECK(e.held() && c.resets == 0);
-        c.run(e, kScpHoldMs + 300);
-        CHECK(!e.held() && c.resets == 1 && e.state() == State::Failed && e.fail() == Fail::Detected);
+        c.run(e, kScpHoldMs + 300);   // the hold's end takes the timeout exit; the failure stays the row's
+        CHECK(!e.held() && c.resets == 0 && e.exiting() && e.state() == State::Failed && e.fail() == Fail::Detected);
+        c.run(e, kAccpExitMs);
+        CHECK(!e.exiting() && c.resets == 0 && c.idles == 1 && e.state() == State::Failed && e.fail() == Fail::Detected);
     }
     {   // the adapter stops answering while held
         FakeCharger c;
@@ -2481,7 +2626,7 @@ int main() {
     scp_cuktech_port_writes_2500_ma_for_the_5a_and_4500ma_rows();
     scp_without_caps_keeps_the_old_cap_and_current();
     scp_session_rereads_caps_and_refuses_above_them();
-    scp_kept_detect_session_takes_the_next_rows(); scp_stop_on_a_held_session_releases_at_once(); scp_kept_no_change_session_takes_a_lower_row(); scp_unkept_or_stale_sessions_release();
+    scp_kept_detect_session_takes_the_next_rows(); scp_stop_on_a_held_session_releases_at_once(); accp_stop_at_5v_is_a_timeout_exit_not_a_reset(); accp_stop_above_5v_writes_5v_first(); accp_stop_above_5v_with_refused_write_resets(); accp_exit_is_only_for_active_accp_sessions(); accp_exit_then_the_next_session(); scp_kept_no_change_session_takes_a_lower_row(); scp_unkept_or_stale_sessions_release();
     scp_not_supported(); scp_down_target_with_unchanged_vbus_is_not_overvoltage();
     scp_acked_write_with_flat_vbus_ends_early(); scp_slow_start_and_small_steps_are_not_cut(); scp_fh22_ignored_16bit_set_is_set_not_taken();
     scp_fh22_follows_10v_through_the_multibyte_set(); scp_fh22_sweep_retargets_in_one_kept_session();

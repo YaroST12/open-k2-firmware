@@ -1049,7 +1049,7 @@ constexpr uint8_t kLabSniff = 1;   // D+/D- edge capture: sub-op cancel 0, arm 1
 // A refused start answers Busy with one byte, a pd::ListenRefusal.
 constexpr uint8_t kLabListen = 2;
 // Legacy timing knobs of the charger test (charger_test::LegacyKnob): [3, knob] reads, [3, knob, value u32 LE] sets (RAM only, the constants
-// again at boot; a value outside 0..60000 ms, or a Hold under the capture floor, is BadArg). Reply: knob u8, value u32 LE (the value now in force).
+// again at boot; a value outside 0..60000 ms, or a Hold under the capture floor, is BadArg; chain_level takes 0..2, accp_exit 0 or 1). Reply: knob u8, value u32 LE (the value now in force).
 constexpr uint8_t kLabTune = 3;
 
 // UFCS op codes (first payload byte of Cmd::Ufcs); the read reply header is off(2) total(2) n(1).

@@ -36,6 +36,11 @@ inline constexpr std::uint32_t kQc2TransitionMs = 12000;
 inline constexpr std::uint32_t kScpNoChangeMs = 2000;
 // A kept SCP session (Engine::keep) nobody retargets within this long is released.
 inline constexpr std::uint32_t kScpHoldMs = 4000;
+// The ACCP timeout exit (FCP / SCP): the lines stay as the session held them, no traffic, for this long, then go passive. The adapter
+// drops out of ACCP after 500 ms of silence (see Engine::keep_alive) and returns to its 5 V default by itself; 700 ms is that timeout
+// plus 200 ms for its timer granularity and the last exchange still on the wire. kAccpExitMaxMs caps the extra wait of a session that was
+// above 5 V at the stop (the adapter slews down by itself): past it the 0 V bus reset takes over.
+inline constexpr std::uint32_t kAccpExitMs = 700, kAccpExitMaxMs = 3000;
 inline constexpr int kScpNoChangeMv = 100, kScpNoChangeStepMv = 300;
 inline constexpr int kScpSetTolMv = 50;   // the set readback (0xB8/0xB9) counts as the target within this (0xCA steps 10 mV)
 // A clamped set: VBUS within kScpClampTolMv of a readback that is not the target and has held kScpClampMs (Engine::scp_clamped).
@@ -154,6 +159,9 @@ struct Env {
     virtual bool vivo_open() { return false; }
     virtual void reset_bus() {}                   // both lines to 0 V now, passive idle after 500 ms
     virtual bool reset_busy() { return false; }
+    virtual void idle_bus() {}                    // both lines to the passive idle now (the ACCP timeout exit: no 0 V step)
+    // One line per ACCP (FCP / SCP) session exit: the 700 ms timeout exit or the 0 V bus reset, VBUS now, ms since the stop.
+    virtual void log_accp_exit(bool /*timeout*/, int /*vbus_mv*/, std::uint32_t /*ms*/) {}
 
 protected:
     ~Env() = default;
@@ -167,6 +175,10 @@ struct Caps {
     std::array<ufcs::Cap, ufcs::kMaxCaps> ufcs K2_BSS_ZERO;
     std::uint8_t ufcs_n K2_BSS_INIT(0);
 };
+
+// RAM-only A/B knob of the ACCP exit (the charger test's legacy tune): 1 = the timeout exit (default), 0 = the 0 V bus reset.
+void accp_exit_set(std::uint8_t mode);
+std::uint8_t accp_exit_mode();
 
 class Engine {
 public:
@@ -202,10 +214,14 @@ public:
     // D- low for 2 ms or more while the source is still in UFCS mode is a hardware reset, which cuts VBUS. Every other
     // protocol and a failed session reset at once; a repeated stop() keeps the wait (stop_now() and start() end it).
     void stop();
+    // An FCP / SCP session that is Active (or kept) at 5 V leaves the other way: the keep-alive and every exchange stop, the lines
+    // stay as the session held them for kAccpExitMs (the adapter's 500 ms ACCP timeout), then go passive: no 0 V step, which makes
+    // some adapters restart the whole port. Above 5 V the 5 V level is written first. A failed or unknown session, VBUS not at 5 V,
+    // or accp_exit_set(0) keeps the 0 V bus reset. exiting() is true meanwhile.
     // Return to 5 V now (reset helper), no Exit_UFCS_Mode wait: the guards' stop (inline, overvoltage, no monitor).
     void stop_now();
     // An Exit_UFCS_Mode wait is running: the state is Idle, but the UART still holds D+/D-.
-    bool exiting() const { return phase_ == Phase::UfcsExit; }
+    bool exiting() const { return phase_ == Phase::UfcsExit || phase_ == Phase::AccpDown || phase_ == Phase::AccpExit; }
     // End an Exit_UFCS_Mode wait now (lines released, the reset stamped); a no-op otherwise. start() calls it.
     void finish_exit();
     void poll();
@@ -271,6 +287,7 @@ private:
         UfcsOpen, UfcsPing, UfcsCaps, UfcsRequest, UfcsPower, UfcsKeep,
         VivoOpen, VivoSeq, VivoRun,
         UfcsExit,                                                 // Exit_UFCS_Mode sent, the UART kept until its ACK
+        AccpDown, AccpExit,                                       // ACCP timeout exit: the 5 V write, then the silence window
     };
     // UFCS message exchange (reverse-engineered): every message that is not an ACK / NCK waits for its ACK.
     enum class UKind : std::uint8_t { Main, Keep, Refuse, Soft };   // Main: Ping opener, Get_Output_Capabilities, Request
@@ -322,6 +339,9 @@ private:
     void abort(Fail why);
     void release_bus();                   // UART closed, both lines to 0 V, the release stamped
     void ufcs_exit_poll(std::uint32_t now);
+    bool accp_exit_ok(bool allow_write) const;
+    void accp_exit_begin(bool keep_fail);
+    void accp_exit_poll(std::uint32_t now);
     void go(Phase p, std::uint32_t wait_ms);
     void apply_target_levels();
     Fail validate(Proto p, int& target_mv, bool confirmed) const;
@@ -363,6 +383,8 @@ private:
     void scp_fresh_start();
     int scp_iset_ma_ K2_BSS_INIT(0);                                  // the current limit written last
     std::uint32_t hold_ms_ K2_BSS_INIT(0);                            // when the hold began
+    std::uint32_t exit_ms_ K2_BSS_INIT(0);                            // when the ACCP timeout exit began (the log's "after")
+    bool accp_quiet_ K2_BSS_INIT(false);   // the last release was the timeout exit: the lines sit passive, a repeated stop() must not reset them
     std::uint32_t join_base_ms_ K2_BSS_INIT(0);   // when the join's output came back to vSafe5V (0 = not there): the baseline before SCP
     void hold_poll(std::uint32_t now);
     std::uint8_t uid_ K2_BSS_INIT(0);                       // message number of our next message (0..15); the source's ACK moves it on

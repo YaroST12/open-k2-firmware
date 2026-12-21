@@ -147,6 +147,9 @@ struct Fake final : ct::Env {
     // lines_stuck = another owner never lets them go. The trigger refuses "D+/D- busy" (svooc::Refusal::Busy) while they are held.
     uint32_t lines_hold_ms = 0; bool lines_stuck = false;
     bool lines_free_now() const { return !lines_stuck && !(fc_released && in.now - fc_released_at < lines_hold_ms); }
+    // The ACCP timeout exit: the engine is Idle after a release but holds the lines this long (fctrig::ufcs_exiting); a start inside it
+    // would have taken the engine's 0 V reset, so the Runner must never ask (started_exiting).
+    uint32_t accp_exit_ms = 0; int started_exiting = 0;
     std::vector<int> fc_mvs;                          // the level each fc request asked for
     int fc_5v_mv = 0;                                 // a 5 V request lands here instead (a charger idling at 5.12 V); 0 = at 5 V
     int fc_low_mv = 0;                                // a request below 5 V lands here (an unloaded output cannot sink down); 0 = at the request
@@ -298,6 +301,7 @@ struct Fake final : ct::Env {
         return pd::Err::Ok;
     }
     fc::Fail request_fc(fc::Proto p, int mv, bool retarget, int ma) override {
+        if (!retarget && in.fc_exiting) ++started_exiting;
         if (!alive()) return fc::Fail::NoHandshake;
         in.fc_held = false;   // a request takes the held lines (a retarget continues them, a new session replaces them)
         floor_end = false;
@@ -634,6 +638,7 @@ struct Fake final : ct::Env {
         for (unsigned n = 0; n < ms; n += step_ms) {
             in.now += step_ms;
             in.lines_free = lines_free_now();
+            in.fc_exiting = accp_exit_ms && fc_released && in.now - fc_released_at < accp_exit_ms;
             in.pd.xiaomi_svid = xiaomi_svid && in.now >= svid_back_at; in.pd.xiaomi_authed = in.pd.xiaomi_svid && auth_at && in.now >= auth_at;
             if (in.pd.xiaomi_authed && !xm.n_pre && caps.valid) {   // the sink keeps the list in force when the chain finished
                 xm.n_pre = uint8_t(std::min<size_t>(caps.num_pdos, xm.pre.size()));
@@ -6484,6 +6489,36 @@ static void test_legacy_waits_between_units() {
     CHECK_EQ(f.redetect_refused, 0);
     CHECK_EQ(count_verdict_any(r, ct::Verdict::Fail), 0u);
 }
+// The ACCP timeout exit holds the lines after the engine reads Idle: the Runner waits for it (Input::fc_exiting) before the next
+// unit's first handshake (its own waits already cover the 700 ms; the flag is the guarantee).
+static void test_runner_waits_for_the_accp_exit() {
+    ct::legacy_tune_reset();
+    CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::GapMs), 100), true);       // the shortest waits the soak draws
+    CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::SteadyMs), 200), true);
+    CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::FirstWaitMs), 300), true);
+    CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::Chain), 0), true);
+    Fake f; ct::Runner r(f); f.accp_exit_ms = 3000;   // longer than the Runner's own waits (a Baseline settle of 500 ms plus the 300 ms floor): only the flag holds it back
+    const auto o = with_units(ct::bit(A::Qc2) | ct::bit(A::Afc) | ct::bit(A::Qc3), {ct::Unit::Qc2, ct::Unit::Afc, ct::Unit::Qc3});
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    CHECK_EQ(run_until(f, r, [&] { return !r.busy(); }, 120000), true);
+    CHECK_EQ(f.started_exiting, 0);
+    CHECK_EQ(f.fc_requests >= 3, true);
+    CHECK_EQ(count_verdict_any(r, ct::Verdict::Fail), 0u);
+    ct::legacy_tune_reset();
+}
+// The A/B knob of the ACCP exit: 0 or 1 only, default 1, pushed into the engine, reset with the others.
+static void test_accp_exit_knob() {
+    ct::legacy_tune_reset();
+    CHECK_EQ(ct::legacy_tune(ct::LegacyKnob::AccpExit), 1u);
+    CHECK_EQ(k2::fc::accp_exit_mode(), 1u);
+    CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::AccpExit), 2), false);
+    CHECK_EQ(ct::legacy_tune_set(uint8_t(ct::LegacyKnob::AccpExit), 0), true);
+    CHECK_EQ(ct::legacy_tune(ct::LegacyKnob::AccpExit), 0u);
+    CHECK_EQ(k2::fc::accp_exit_mode(), 0u);
+    ct::legacy_tune_reset();
+    CHECK_EQ(ct::legacy_tune(ct::LegacyKnob::AccpExit), 1u);
+    CHECK_EQ(k2::fc::accp_exit_mode(), 1u);
+}
 // The Legacy timing knobs: first_wait_ms and gap_ms shorten the waits, quiet_ms 0 starts the handshake while the source still floods caps,
 // a Hold under 300 ms is refused, and a new Runner (a Fake) starts from the constants.
 static void test_legacy_tune_knobs() {
@@ -10288,7 +10323,7 @@ int main() {
     test_a_dip_shorter_than_the_minimum_is_no_cut(); test_a_protocol_failure_after_a_clean_comeback_is_not_a_cut(); test_the_7s_cut_sequence_over_the_5v_steps_of_the_cuktech_run(); test_a_fall_in_a_raised_row_is_no_cut_casualty(); test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer(); test_a_source_hard_reset_in_a_silent_vooc_session_is_blocked_by_pd(); test_the_10_unit_run_over_every_cut_phase_ends_as_without_cuts();
     test_a_cut_in_the_first_baseline_waits_for_the_comeback(); test_a_baseline_dip_that_does_not_come_back_still_stops();
     test_custom_unit_list_runs_in_order(); test_pd_unit_attaches_with_a_contract(); test_a_failed_unit_does_not_stop_the_run();
-    test_default_unit_order_is_vendor_modes_then_pd_then_legacy(); test_default_order_runs_vendor_modes_before_pd_before_legacy(); test_pd_between_vendor_and_legacy_units(); test_pd_replan_in_the_middle_keeps_the_rows_in_order(); test_consecutive_legacy_units_share_one_attach(); test_legacy_session_that_sees_pd_traffic_is_renewed(); test_silent_ufcs_source_reports_no_response_not_pd_active(); test_legacy_waits_between_units(); test_legacy_tune_knobs(); test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor(); test_unit_time_split_adds_up_to_the_run(); test_legacy_run_timing(); test_review_estimate_follows_the_legacy_timing(); test_own_release_watch_only_when_the_attach_goes_on(); test_scp_rows_share_one_session(); test_scp_no_change_held_session_takes_the_next_rows(); test_cancel_while_the_scp_session_is_kept_releases_it(); test_chain_knob_default_and_other_units(); test_qc3plus_rides_the_qc3_session();
+    test_default_unit_order_is_vendor_modes_then_pd_then_legacy(); test_default_order_runs_vendor_modes_before_pd_before_legacy(); test_pd_between_vendor_and_legacy_units(); test_pd_replan_in_the_middle_keeps_the_rows_in_order(); test_consecutive_legacy_units_share_one_attach(); test_legacy_session_that_sees_pd_traffic_is_renewed(); test_silent_ufcs_source_reports_no_response_not_pd_active(); test_legacy_waits_between_units(); test_runner_waits_for_the_accp_exit(); test_accp_exit_knob(); test_legacy_tune_knobs(); test_hold_knob_goes_to_300_and_pd_rows_keep_the_capture_floor(); test_unit_time_split_adds_up_to_the_run(); test_legacy_run_timing(); test_review_estimate_follows_the_legacy_timing(); test_own_release_watch_only_when_the_attach_goes_on(); test_scp_rows_share_one_session(); test_scp_no_change_held_session_takes_the_next_rows(); test_cancel_while_the_scp_session_is_kept_releases_it(); test_chain_knob_default_and_other_units(); test_qc3plus_rides_the_qc3_session();
     test_legacy_attach_that_never_falls_back_is_blocked_by_pd(); test_bbk_unit_on_a_pd_source_gives_up_quick(); test_bbk_rows_follow_the_vid(); test_vooc_family_blocked_once_skips_the_rest(); test_legacy_retry_that_falls_back_runs_the_unit(); test_legacy_attach_waits_out_hard_reset_cycles();
     test_silent_attach_source_that_revives_pd_does_not_go_unsafe(); test_silent_baseline_sag_that_never_returns_is_still_unsafe(); test_silent_sink_output_off_skips_legacy_units_and_runs_pd();
     test_later_unit_output_cut_in_its_baseline_is_a_lost_unit_not_unsafe(); test_later_unit_elevated_or_stuck_baseline_still_ends_unsafe();

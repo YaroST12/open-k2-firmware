@@ -1099,6 +1099,8 @@
   "1102": "[CT] legacy exit: 5V contract in %ums, Rd off\n",
   "1103": "[CT] legacy exit: no contract in %ums (%s), Rd off\n",
   "1104": "[CT] legacy exit: 5V contract in %ums after a Hard Reset, Rd off\n",
-  "1105": "[USBCFG] no valid /usb.cfg: %s from the settings EEPROM\n"
+  "1105": "[USBCFG] no valid /usb.cfg: %s from the settings EEPROM\n",
+  "1106": "[CT] legacy tune quiet=%ums steady=%ums first=%ums gap=%ums hold=%ums chain=%u accp=%u\n",
+  "1107": "[FC] ACCP exit: %s, VBUS %d mV after %u ms\n"
  }
 }
