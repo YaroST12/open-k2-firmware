@@ -2029,7 +2029,9 @@ size_t Remote::battery(std::span<const uint8_t> p, std::span<uint8_t> out) {
     namespace tc = k2::transcap;
     using remote::detail::wr16;
     using remote::detail::wr32;
-    std::array<tc::Meta, tc::kMaxStored> m{};
+    if (scratch::held()) { out[0] = 0; return 1; }
+    const scratch::Lease lease("tc");
+    auto &m = scratch::make<std::array<tc::Meta, tc::kMaxStored>>();
     const size_t n = std::min(tc::list_stored(m), remote::kMaxRspPayload / remote::kTcListEntry);
     out[0] = static_cast<uint8_t>(n);
     for (size_t i = 0; i < n; i++) {
