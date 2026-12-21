@@ -259,7 +259,7 @@ UiAction Ui::tick(uint32_t now_ms) {
 #endif
     const auto fs = fctrig::status().state;
     const auto &sk = fusb302::sink_status();
-    const bool released = fs == fc::State::Idle && !fctrig::scan_running() && !fctrig::svooc_running() &&
+    const bool released = fs == fc::State::Idle && !fctrig::scan_running() && !fctrig::svooc_running() && !fctrig::ufcs_exiting() &&
         !sk.held && !sk.epr_mode &&
         (sk.state == pd::SinkState::Idle || sk.state == pd::SinkState::Failed ||
          (sk.state == pd::SinkState::Ready && sk.mv == 5000));

@@ -45,8 +45,9 @@ bool pd_exit_active();
 // back to 5 V: start(), scan_start() and ufcs_probe_start() refuse with Busy, stop() ends it as well, poll() and
 // service_ufcs() run it. The UI's and the remote's busy checks read it here.
 bool svooc_running();
-// A UFCS session is leaving (Exit_UFCS_Mode sent, its ACK awaited, 200 ms at most): the state is Idle already, but the UART
-// still holds D+/D-. Line users that wait for dpdm::reset_busy() wait for this too.
+// A UFCS session is leaving (Exit_UFCS_Mode sent, its ACK awaited, 200 ms at most) or an FCP / SCP session is on its timeout exit
+// (fc::kAccpExitMs of silence): the state is Idle already, but the UART or the ACCP lines are still held. Line users that wait for
+// dpdm::reset_busy() wait for this too.
 bool ufcs_exiting();
 // A UFCS handshake is running (k2/fastcharge/ufcs_hs.hpp: the engine's open, stepped across main-loop passes): the flash writers and
 // the low clock wait for it, so the 4th signal's D- release stays on time.

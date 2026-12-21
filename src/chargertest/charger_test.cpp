@@ -7,6 +7,7 @@
 #include "k2/core/log.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/fastcharge/accp.hpp"
+#include "k2/fastcharge/fc_engine.hpp"
 #include "k2/pd/link_guard.hpp"
 #include "k2/pd/pd_link.hpp"
 #include "k2/pd/pd_sink.hpp"
@@ -341,7 +342,7 @@ constexpr uint32_t kHoldFloorMs = progcheck::kStableMs + progcheck::kPostMs + 10
 constexpr uint32_t kHoldKnobMinMs = 300;   // the lab knob's own floor: a Legacy row judges after one stable band
 constexpr uint32_t kTuneMaxMs = 60000;
 constexpr uint32_t kChainMaxLevel = 2;
-constexpr std::array<uint32_t, size_t(LegacyKnob::Count)> kTuneDefault = {0, kLegacySteadyMs, kLegacyFirstWaitMs, kLegacyGapMs, kLegacyHoldMs, 2};
+constexpr std::array<uint32_t, size_t(LegacyKnob::Count)> kTuneDefault = {0, kLegacySteadyMs, kLegacyFirstWaitMs, kLegacyGapMs, kLegacyHoldMs, 2, 1};
 static_assert(kHoldFloorMs == kHoldMs, "a PD row's hold is its capture floor whatever the knob says");
 std::array<uint32_t, size_t(LegacyKnob::Count)> g_tune = kTuneDefault;
 uint32_t quiet_ms() { return g_tune[size_t(LegacyKnob::QuietMs)]; }
@@ -361,12 +362,13 @@ static_assert(progcheck::kStableMs + progcheck::kPostMs + 100 <= kHoldMs, "the c
 }  // namespace
 uint32_t legacy_tune(LegacyKnob k) { return k < LegacyKnob::Count ? g_tune[size_t(k)] : 0; }
 bool legacy_tune_set(uint8_t knob, uint32_t value) {
-    if (knob >= size_t(LegacyKnob::Count) || value > (knob == uint8_t(LegacyKnob::Chain) ? kChainMaxLevel : kTuneMaxMs)) return false;
+    if (knob >= size_t(LegacyKnob::Count) || value > (knob == uint8_t(LegacyKnob::Chain) ? kChainMaxLevel : knob == uint8_t(LegacyKnob::AccpExit) ? 1u : kTuneMaxMs)) return false;
     if (knob == uint8_t(LegacyKnob::HoldMs) && value < kHoldKnobMinMs) return false;
     g_tune[knob] = value;
+    if (knob == uint8_t(LegacyKnob::AccpExit)) fc::accp_exit_set(uint8_t(value));
     return true;
 }
-void legacy_tune_reset() { g_tune = kTuneDefault; }
+void legacy_tune_reset() { g_tune = kTuneDefault; fc::accp_exit_set(1); }
 bool legacy_guard_override() { return quiet_ms() < link::kCapsStaleMs; }
 namespace {
 // "A Hard Reset happened on the link", whoever sent it: the sink counts the ones the K2 sent (hard_resets) and the ones the source
@@ -1497,9 +1499,9 @@ Reason Runner::start(const pd::SourceCaps& caps, Options o, Input in, bool confi
     info_ = 0; info_rows_ = false;
     o.units = resolve(o);
     opts_ = o;
-    K2LOG("[CT] legacy tune quiet=%ums steady=%ums first=%ums gap=%ums hold=%ums chain=%u\n", unsigned(legacy_tune(LegacyKnob::QuietMs)),
+    K2LOG("[CT] legacy tune quiet=%ums steady=%ums first=%ums gap=%ums hold=%ums chain=%u accp=%u\n", unsigned(legacy_tune(LegacyKnob::QuietMs)),
           unsigned(legacy_tune(LegacyKnob::SteadyMs)), unsigned(legacy_tune(LegacyKnob::FirstWaitMs)), unsigned(legacy_tune(LegacyKnob::GapMs)),
-          unsigned(legacy_tune(LegacyKnob::HoldMs)), unsigned(legacy_tune(LegacyKnob::Chain)));
+          unsigned(legacy_tune(LegacyKnob::HoldMs)), unsigned(legacy_tune(LegacyKnob::Chain)), unsigned(legacy_tune(LegacyKnob::AccpExit)));
     n_order_ = o.units.n; order_ = o.units.u;
     build(caps, o, in);
     evidence_ = {};
@@ -2812,7 +2814,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
         }
         // PD-silent: caps are heard and recorded, never acknowledged. VBUS cycles around the source's Hard Resets are expected.
         if (late_pd_ && caps.valid) replan_pd(caps, in, true);
-        if (stable_tick(safe5(in.vbus_mv) && in.pd_quiet_ms >= quiet_ms() && in.fc_state == fc::State::Idle,
+        if (stable_tick(safe5(in.vbus_mv) && in.pd_quiet_ms >= quiet_ms() && in.fc_state == fc::State::Idle && !in.fc_exiting,
                         in.now, gap, legacy_tune(LegacyKnob::SteadyMs))) {
             if (handover_.outcome == HandoverOutcome::NotTried) handover_ = {HandoverOutcome::FellBack, in.now - unit_ms_};
             attached_ = silent_ = true; session_ = in.session; resets_ = link_resets(in.pd); hot_ = false; caps_gone_ms_ = in.now;
@@ -3380,7 +3382,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         if (pd_next && tail_wait) wait_caps = true;
     }
     const bool released = ((!pd_owned_ && !sink_up(in) && !sink_busy(in.pd)) || pd_released(in.pd)) &&
-                          (!fc_owned_ || in.fc_state == fc::State::Idle) &&
+                          (!fc_owned_ || (in.fc_state == fc::State::Idle && !in.fc_exiting)) &&
                           (!ceiling_pending_ || in.lines_free);
     const uint32_t need = recover_ ? std::max<uint32_t>(100u, settle_ms_) : (hot_ || pd_owned_) ? 500u : 0u;
     if (stable_tick(safe5(in.vbus_mv) && released && !in.inline_load && in.cap_mv >= 5000, in.now, gap, need) && !wait_caps) {
@@ -3627,7 +3629,7 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
             return;
         }
         gone_ = false;
-        if (stable_tick(safe5(in.vbus_mv) && !in.inline_load && pd_released(in.pd) && in.fc_state == fc::State::Idle, in.now, gap, 500))
+        if (stable_tick(safe5(in.vbus_mv) && !in.inline_load && pd_released(in.pd) && in.fc_state == fc::State::Idle && !in.fc_exiting, in.now, gap, 500))
             stop_run(State::Stopped);
         return;
     }

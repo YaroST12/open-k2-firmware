@@ -54,7 +54,11 @@ constexpr int kUfcsTries = 3;                      // asks per phase (Get_Output
 constexpr std::uint32_t kVivoStepMs = 50, kVivoTickMs = 100, kVivoEntryMs = 2000, kVivoSilenceMs = 2000;
 constexpr int kVivoRampMv = 100, kVivoReleaseSends = 3, kVivoMaxNotices = 4;
 constexpr std::uint32_t kAfcRetryLowMs = 100; // D- low before the one retry of an unanswered first exchange
+bool g_accp_reset = false;   // accp_exit_set(0): the A/B knob, RAM only
 }  // namespace
+
+void accp_exit_set(std::uint8_t mode) { g_accp_reset = mode == 0; }
+std::uint8_t accp_exit_mode() { return g_accp_reset ? 0 : 1; }
 
 const char* name(Proto p) {
     static constexpr const char* const kNames[] = {
@@ -858,7 +862,7 @@ Fail Engine::start(Proto p, int target_mv, bool confirmed, bool allow_inline, in
     finish_exit();   // an Exit_UFCS_Mode wait still holding the lines ends now (its reset counts for the re-detection hold below)
     if (held_) release_bus();   // a kept SCP session ends here: the re-detection hold below counts from this release
     const std::uint32_t now = env_.now_ms();
-    keep_ = false;
+    keep_ = accp_quiet_ = false;
     scp_read_ = scp_on_ = joined_ = false;
     scp_iset_ma_ = 0;
     proto_ = p;
@@ -1041,8 +1045,57 @@ Fail Engine::set_target(int target_mv, bool confirmed, int ufcs_ma, int scp_ma) 
     return Fail::None;
 }
 
+// FCP / SCP leaves by timeout when the session is Active (or kept) at 5 V, or above it with the 5 V level still writable (allow_write).
+// A failed, negotiating or unknown session, VBUS not at 5 V (a sag is a fault, not a quiet source) or the knob at 0 keeps the reset.
+bool Engine::accp_exit_ok(bool allow_write) const {
+    if (g_accp_reset || (proto_ != Proto::Fcp && proto_ != Proto::Scp) || (state_ != State::Active && !held_)) return false;
+    const int v = env_.vbus_mv();
+    if (pd::is_vsafe5(v)) return true;
+    return allow_write && v > pd::kVSafe5MaxMv && v <= env_.ceiling_mv() && (proto_ == Proto::Fcp || (scp_on_ && scp_ma_ > 0));
+}
+
+// keep_fail: a kept row's failure (Detected / NoChange / SetIgnored) stays the state, as after the hold's reset.
+void Engine::accp_exit_begin(bool keep_fail) {
+    exit_ms_ = env_.now_ms();
+    keep_ = held_ = joined_ = false;
+    if (!keep_fail) { state_ = State::Idle; fail_ = Fail::None; }
+    if (pd::is_vsafe5(env_.vbus_mv())) { target_mv_ = 0; return go(Phase::AccpExit, kAccpExitMs); }
+    target_mv_ = applied_mv_ = 5000;   // the last level written is 5 V; the same write the retarget path sends
+    build_script();
+    target_mv_ = 0;
+    script_i_ = 0;
+    go(Phase::AccpDown, 0);
+}
+
+// AccpDown: the 5 V write (a refused one is the 0 V reset). AccpExit: quiet until the adapter's own timeout has passed and VBUS is
+// at 5 V (or kAccpExitMaxMs), then passive idle; the next session's re-detection hold counts from the start of the silence.
+void Engine::accp_exit_poll(std::uint32_t now) {
+    if (phase_ == Phase::AccpDown) {
+        if (now < due_ms_) return;
+        run_script();
+        if (phase_ == Phase::Off) {   // abort(): the lines were reset
+            state_ = State::Idle; fail_ = Fail::None;
+            return env_.log_accp_exit(false, env_.vbus_mv(), now - exit_ms_);
+        }
+        if (phase_ != Phase::AccpDown) go(Phase::AccpExit, kAccpExitMs);   // the script ended (it left ScpKeep / Band)
+        return;
+    }
+    if (now < due_ms_) return;
+    const int v = env_.vbus_mv();
+    const bool high = v > pd::kVSafe5MaxMv;
+    if (high && now - phase_ms_ < kAccpExitMaxMs) return;
+    if (high) release_bus();
+    else { env_.idle_bus(); reset_ms_ = phase_ms_; reset_seen_ = true; accp_quiet_ = true; }
+    phase_ = Phase::Off;
+    env_.log_accp_exit(!high, v, now - exit_ms_);
+}
+
 void Engine::stop() {
-    if (phase_ == Phase::UfcsExit) return;   // already leaving: a repeated stop (stop_all, a test's release) keeps the wait
+    if (phase_ == Phase::UfcsExit || phase_ == Phase::AccpDown || phase_ == Phase::AccpExit) return;   // already leaving: a repeated stop keeps the wait
+    if (accp_quiet_ && state_ == State::Idle) return;   // the timeout exit already left the lines passive; the old repeat would reset them
+    const bool accp = (proto_ == Proto::Fcp || proto_ == Proto::Scp) && (state_ == State::Negotiating || state_ == State::Active || held_);
+    if (accp && accp_exit_ok(true)) return accp_exit_begin(false);
+    if (accp) env_.log_accp_exit(false, env_.vbus_mv(), 0);
     if (proto_ != Proto::Ufcs || !uart_up_ || state_ == State::Failed) return stop_now();
     // Leave UFCS mode the polite way (Exit_UFCS_Mode, reference 5.3): the source goes back to DCP and 5 V with its ACK. The
     // UART keeps D- idle high until that ACK (or kUfcsExitMs); the bus reset right after the frame held D- low while the
@@ -1072,7 +1125,7 @@ void Engine::stop_now() {
 
 // The UART (if it holds the lines) let go, both lines to 0 V, the release stamped for the next session's re-detection hold.
 void Engine::release_bus() {
-    held_ = false;
+    held_ = accp_quiet_ = false;
     if (uopen_) { uopen_ = false; env_.ufcs_open_cancel(); }
     if (uart_up_) { uart_up_ = false; env_.ufcs_close(); }
     env_.reset_bus();
@@ -1080,6 +1133,11 @@ void Engine::release_bus() {
 }
 
 void Engine::finish_exit() {
+    if (phase_ == Phase::AccpDown || phase_ == Phase::AccpExit) {   // a new session cannot wait: the lines take the 0 V reset
+        release_bus();
+        phase_ = Phase::Off;
+        return env_.log_accp_exit(false, env_.vbus_mv(), env_.now_ms() - exit_ms_);
+    }
     if (phase_ != Phase::UfcsExit) return;
     utx_n_ = 0;
     release_bus();
@@ -1217,6 +1275,7 @@ void Engine::service_hs() {
 // A kept SCP session between two rows: the keep-alive goes on, the monitor guards stay, and a session nobody retargets is released.
 void Engine::hold_poll(std::uint32_t now) {
     const int vbus = env_.vbus_mv();
+    if (vbus >= 0 && vbus <= env_.ceiling_mv() && now - hold_ms_ >= kScpHoldMs && accp_exit_ok(false)) return accp_exit_begin(true);
     if (vbus < 0 || vbus > env_.ceiling_mv() || now - hold_ms_ >= kScpHoldMs) {
         vivo_release();
         release_bus();   // the failure stays the row's (Detected / NoChange / SetIgnored)
@@ -1230,6 +1289,7 @@ void Engine::poll() {
     if (busy_) return;
     busy_ = true;
     if (phase_ == Phase::UfcsExit) ufcs_exit_poll(env_.now_ms());   // Idle already: the abort guards of poll_step() do not apply
+    else if (phase_ == Phase::AccpDown || phase_ == Phase::AccpExit) accp_exit_poll(env_.now_ms());
     else if (held_) hold_poll(env_.now_ms());
     else poll_step();
     busy_ = false;

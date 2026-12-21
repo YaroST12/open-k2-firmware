@@ -403,8 +403,16 @@ static void test_lab_tune() {
     { const auto q = request(0x51, 3, {3, 3, 0x2C, 0x01, 0, 0}); CHECK_EQ(run(f, q, r), 1); }     // gap_ms = 300
     check_header(r, 0x51, 3, Status::Ok, 5);
     CHECK_EQ(ct::legacy_tune(ct::LegacyKnob::GapMs), 300u);
-    { const auto q = request(0x51, 4, {3, 6}); CHECK_EQ(run(f, q, r), 1); }                       // unknown knob
+    { const auto q = request(0x51, 4, {3, 7}); CHECK_EQ(run(f, q, r), 1); }                       // unknown knob
     check_header(r, 0x51, 4, Status::BadArg, 0);
+    { const auto q = request(0x51, 11, {3, 6}); CHECK_EQ(run(f, q, r), 1); }                      // accp_exit: the timeout exit is on by default
+    check_header(r, 0x51, 11, Status::Ok, 5);
+    check_bytes(r, kRspHeader, {6, 1, 0, 0, 0});
+    { const auto q = request(0x51, 12, {3, 6, 2, 0, 0, 0}); CHECK_EQ(run(f, q, r), 1); }          // 0 or 1 only
+    check_header(r, 0x51, 12, Status::BadArg, 0);
+    { const auto q = request(0x51, 13, {3, 6, 0, 0, 0, 0}); CHECK_EQ(run(f, q, r), 1); }          // 0 = the 0 V reset
+    check_header(r, 0x51, 13, Status::Ok, 5);
+    CHECK_EQ(k2::fc::accp_exit_mode(), 0u);
     { const auto q = request(0x51, 9, {3, 5}); CHECK_EQ(run(f, q, r), 1); }                       // chain level: on by default
     check_header(r, 0x51, 9, Status::Ok, 5);
     check_bytes(r, kRspHeader, {5, 2, 0, 0, 0});   // the reply starts with the knob id
