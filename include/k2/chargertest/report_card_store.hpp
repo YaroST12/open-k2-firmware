@@ -249,8 +249,12 @@ private:
         std::uint32_t fp, stamp; std::uint16_t card_no;
         bool deep : 1, steps : 1, staged : 1, spec : 1, worth : 1, tested : 1 = false, listed : 1 = false, merged : 1 = false;
         std::uint32_t sid = 0; std::uint16_t lh = 0, w = 0; std::uint8_t cls = 0; std::uint16_t vk = 0, vid0 = 0;
+        // The sidecar's tag: the charger's id and what the index keeps of its list. True when it changed.
+        bool tag_as(std::uint32_t id, const ListTag& t);
     };   // listed: the sidecar's EPR list was heard only (ListTag::listed); vk: vid_key of the card's own VID:PID (0 = none); 28 B as before
     static_assert(sizeof(Ent) <= 28, "the index stays 65 x 28 B");
+    enum class Have : std::uint8_t { Card, Deep, Steps, Spec };   // what a cap counts: every card, or those with this record
+    static bool has(const Ent& e, Have what) { return !e.staged && (what == Have::Card || (what == Have::Deep ? e.deep : what == Have::Steps ? e.steps : e.spec)); }
     struct Order { std::array<std::uint8_t, kMaxCards + 1> at; unsigned n = 0; };
 
     fs::Fs& fs_;
@@ -317,8 +321,14 @@ private:
     [[gnu::noinline]] bool v1_side(unsigned i) const;   // entry i's sidecar is a legacy v1 list (3 A clamped)
     Err rename_one(std::uint16_t card_no, std::string_view name);
     Err rewrite(unsigned i, const Card& c);   // re-encode card idx_[i] in place: the stamp and the block stay
-    // The entry with the lowest stamp among those that hold what the flags ask for (n_ when none); card `keep` is never the one.
-    unsigned lowest(bool deep_only, bool steps_only = false, bool spec_only = false, std::uint16_t keep = 0) const;
+    // The entry with the lowest stamp among those that have `what` (n_ when none); card `keep` is never the one.
+    unsigned lowest(Have what, std::uint16_t keep = 0) const;
+    unsigned count(Have what) const;
+    // One step of a record cap (steps, PD Spec sections): the oldest cards over `cap` lose the record, one database write a call.
+    [[gnu::noinline]] bool record_cap_step(Have what, unsigned cap, std::uint16_t keep = 0);
+    // Card `no`'s sidecar, read into steps_buf(); empty when it has none.
+    [[gnu::noinline]] std::span<const std::uint8_t> side(std::uint16_t no) const;
+    Err db_put(unsigned key, std::span<const std::uint8_t> rec);
     Order order() const;
     // Reads the record of e into rec_buf(); its length (0 when it does not read).
     std::size_t raw(const Ent& e) const;
