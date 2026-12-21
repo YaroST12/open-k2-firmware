@@ -449,7 +449,7 @@ Reply do_fc_json(B& b, std::span<char> out, bool with_ok) {
     return finish(j, 200);
 }
 
-inline void put16(std::uint8_t* p, std::uint32_t v) { p[0] = v & 0xFF; p[1] = (v >> 8) & 0xFF; }
+inline void put16(std::uint8_t* p, std::uint32_t v) { __builtin_memcpy(p, &v, 2); }
 
 }  // namespace detail
 

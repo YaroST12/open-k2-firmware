@@ -211,9 +211,7 @@ constexpr std::uint8_t kErrNotFound = 3;
 std::uint32_t get32(const std::uint8_t* p) {
     return p[0] | (p[1] << 8) | (p[2] << 16) | (static_cast<std::uint32_t>(p[3]) << 24);
 }
-void put32(std::uint8_t* p, std::uint32_t v) {
-    for (unsigned i = 0; i < 4; i++) p[i] = static_cast<std::uint8_t>(v >> (8 * i));
-}
+void put32(std::uint8_t* p, std::uint32_t v) { __builtin_memcpy(p, &v, 4); }
 void put16(std::uint8_t* p, unsigned v) {
     p[0] = static_cast<std::uint8_t>(v);
     p[1] = static_cast<std::uint8_t>(v >> 8);

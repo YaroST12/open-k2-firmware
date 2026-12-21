@@ -296,7 +296,7 @@ inline constexpr std::array<std::uint8_t, 4> kStreamMagic{'K', '2', 'T', 'D'};
 namespace detail {
 constexpr std::uint32_t zz(std::int32_t v) { return (std::uint32_t(v) << 1) ^ std::uint32_t(v >> 31); }
 constexpr std::int32_t unzz(std::uint32_t v) { return std::int32_t(v >> 1) ^ -std::int32_t(v & 1); }
-inline void put32(std::uint8_t* p, std::uint32_t v) { for (int i = 0; i < 4; i++) p[i] = std::uint8_t(v >> (8 * i)); }
+inline void put32(std::uint8_t* p, std::uint32_t v) { __builtin_memcpy(p, &v, 4); }
 inline std::uint32_t get32(const std::uint8_t* p) {
     return std::uint32_t(p[0]) | std::uint32_t(p[1]) << 8 | std::uint32_t(p[2]) << 16 | std::uint32_t(p[3]) << 24;
 }

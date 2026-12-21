@@ -20,7 +20,7 @@ Slowest g_slowest;
 
 std::uint32_t now() { return g_clock ? g_clock() : 0; }
 std::uint16_t le16(const std::uint8_t* p) { return std::uint16_t(p[0] | p[1] << 8); }
-void put16(std::uint8_t* p, std::uint16_t v) { p[0] = std::uint8_t(v); p[1] = std::uint8_t(v >> 8); }
+void put16(std::uint8_t* p, std::uint16_t v) { __builtin_memcpy(p, &v, 2); }
 bool newer(std::uint8_t a, std::uint8_t b) { return std::int8_t(std::uint8_t(a - b)) > 0; }
 
 // One parsed record of a file image.
