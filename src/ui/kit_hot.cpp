@@ -113,8 +113,6 @@ static void paint_link_icon(const Surface &s, Box b, pclink::State st, uint16_t 
     if (!k2::detail::clip_box_to_band(s, b.x, b.y, kN, kN, r0, r1)) return;
     const Icon shape_id = st == pclink::State::Power ? Icon::Socket
                         : st == pclink::State::Host ? Icon::Monitor : Icon::Glass;
-    const uint32_t *shape = kIconBits[static_cast<int>(shape_id)];
-    const uint32_t *fill = kIconBits[static_cast<int>(Icon::Sand)];
     uint16_t ink_pal[4], sand_pal[4];
     icon_palette(ink, ground, ink_pal);
     icon_palette(sand, ground, sand_pal);
@@ -122,9 +120,10 @@ static void paint_link_icon(const Surface &s, Box b, pclink::State st, uint16_t 
     lcd::stream_begin(static_cast<uint16_t>(s.x + b.x), static_cast<uint16_t>(s.y + b.y + r0),
                       static_cast<uint16_t>(s.x + b.x + kN - 1), static_cast<uint16_t>(s.y + b.y + r1 - 1));
     for (int r = r0; r < r1; r++) {
+        const uint32_t shape = icon_row(shape_id, r), fill = st == pclink::State::Shell ? icon_row(Icon::Sand, r) : 0;
         for (int c = 0; c < kN; c++) {
-            const uint8_t sa = st == pclink::State::Shell ? icon_alpha_row(fill[r], c) : 0;
-            line[c] = sa ? sand_pal[sa] : ink_pal[icon_alpha_row(shape[r], c)];
+            const uint8_t sa = icon_alpha_row(fill, c);
+            line[c] = sa ? sand_pal[sa] : ink_pal[icon_alpha_row(shape, c)];
         }
         lcd::stream_pixels({line, static_cast<std::size_t>(kN)});
     }
