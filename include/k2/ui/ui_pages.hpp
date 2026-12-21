@@ -605,7 +605,7 @@ private:
     UiContext& ctx_;
     ChargerTestPage* view_ K2_BSS_INIT(nullptr);     // the painted half while it exists
     const char* fc_words_ K2_BSS_INIT(nullptr);      // the footer words of the handshake the last start() opened (null: that protocol has none)
-    int selection_ K2_BSS_INIT(0), family_ K2_BSS_INIT(0), result_family_ K2_BSS_INIT(-1);
+    int selection_ K2_BSS_INIT(0), family_ K2_BSS_INIT(0), result_family_ = -1;
     uint32_t run_t0_ K2_BSS_INIT(0);                 // when the run entered Running (the m:ss on screen)
     uint32_t wait_t0_ K2_BSS_INIT(0);                // when the press began the wait (the elapsed time on screen and in the log)
     uint32_t confirm_until_ K2_BSS_INIT(0);
