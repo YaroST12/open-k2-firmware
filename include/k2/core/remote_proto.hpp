@@ -2193,23 +2193,12 @@ inline constexpr int32_t kErrBusy    = rsp_err(Status::Busy);
 inline constexpr int32_t kErrConfirm = rsp_err(Status::NeedConfirm);
 inline constexpr int32_t kErrUnknown = rsp_err(Status::UnknownCmd);
 
-inline int32_t rsp_buf(Status st, size_t len) { return st == Status::Ok ? static_cast<int32_t>(len) : rsp_err(st, len); }
-inline int32_t rsp_byte(uint8_t *buf, Status st, uint8_t v) { buf[0] = v; return rsp_buf(st, 1); }
-inline int32_t rsp_ok_byte(uint8_t *buf, uint8_t v) { buf[0] = v; return 1; }
-inline int32_t rsp_status_or_byte(uint8_t *buf, Status st, uint8_t v) {
-    if (st != Status::Ok) return rsp_err(st);
-    buf[0] = v;
-    return 1;
-}
-inline int32_t rsp_copy_ok(uint8_t *buf, const uint8_t *src, size_t n) {
-    __builtin_memcpy(buf, src, n);
-    return static_cast<int32_t>(n);
-}
-inline int32_t rsp_opt_refusal(uint8_t *buf, uint8_t st, uint8_t refusal) {
-    if (refusal == 0) return rsp_err(static_cast<Status>(st));
-    buf[0] = refusal;
-    return rsp_err(static_cast<Status>(st), 1);
-}
+[[gnu::noinline]] int32_t rsp_buf(Status st, size_t len);
+[[gnu::noinline]] int32_t rsp_byte(uint8_t *buf, Status st, uint8_t v);
+[[gnu::noinline]] int32_t rsp_ok_byte(uint8_t *buf, uint8_t v);
+[[gnu::noinline]] int32_t rsp_status_or_byte(uint8_t *buf, Status st, uint8_t v);
+[[gnu::noinline]] int32_t rsp_copy_ok(uint8_t *buf, const uint8_t *src, size_t n);
+[[gnu::noinline]] int32_t rsp_opt_refusal(uint8_t *buf, uint8_t st, uint8_t refusal);
 
 using ChunkReader = size_t (*)(void *ctx, uint16_t off, std::span<uint8_t> dst);
 struct ChunkSpec { uint8_t *buf; uint16_t off; uint16_t total; uint8_t hdr_off; uint8_t max_chunk; };
@@ -2289,25 +2278,29 @@ template <Backend B>
     }
 }
 
-// handle_state's heavy cases: each snapshot struct lives in its own frame, so only the live case's locals sit on the stack
-// (the combined frame sat on the worst main-loop chain, through GetState -> keys()).
-// One snapshot reply per call site (every lambda is its own instantiation), so a snapshot struct held by value lives only
-// in that helper's frame and not in the dispatcher's.
-template <Backend B, class Enc>
-[[gnu::noinline]] int32_t snap_reply(uint8_t *buf, B &backend, Enc enc) {
-    return static_cast<int32_t>(enc(backend, std::span<uint8_t>(buf, kMaxRspPayload)));
+// Keep keys() (part 3, calls Ui::labels() -> page virtuals) in its own frame so other snapshots never sit on its path.
+template <Backend B>
+[[gnu::noinline]] int32_t state_get_keys(uint8_t *buf, B &backend) {
+    return static_cast<int32_t>(encode_keys(std::span<uint8_t>(buf, kMaxRspPayload), backend.keys()));
+}
+
+template <Backend B>
+[[gnu::noinline]] int32_t state_get_snap(uint8_t part, uint8_t *buf, B &backend) {
+    const std::span<uint8_t> o(buf, kMaxRspPayload);
+    switch (part) {
+    case 0: return static_cast<int32_t>(encode_state(o, backend.state()));
+    case 1: return static_cast<int32_t>(encode_session(o, backend.session()));
+    case 2: return static_cast<int32_t>(encode_diag(o, backend.diag()));
+    case 4: return static_cast<int32_t>(encode_calibration(o, backend.calibration_info()));
+    default: return kErrBadArg;
+    }
 }
 
 template <Backend B>
 [[gnu::noinline]] int32_t state_get(const Req &q, B &backend) {
-    switch (q.len == 0 ? 0 : q.p[0]) {
-    case 0: return snap_reply(q.buf, backend, [](B &b, std::span<uint8_t> o) { return encode_state(o, b.state()); });
-    case 1: return snap_reply(q.buf, backend, [](B &b, std::span<uint8_t> o) { return encode_session(o, b.session()); });
-    case 2: return snap_reply(q.buf, backend, [](B &b, std::span<uint8_t> o) { return encode_diag(o, b.diag()); });
-    case 3: return snap_reply(q.buf, backend, [](B &b, std::span<uint8_t> o) { return encode_keys(o, b.keys()); });
-    case 4: return snap_reply(q.buf, backend, [](B &b, std::span<uint8_t> o) { return encode_calibration(o, b.calibration_info()); });
-    default: return kErrBadArg;
-    }
+    const uint8_t part = q.len == 0 ? 0 : q.p[0];
+    if (part == 3) return state_get_keys(q.buf, backend);
+    return state_get_snap(part, q.buf, backend);
 }
 
 template <Backend B>
@@ -2382,30 +2375,26 @@ template <Backend B>
 }
 
 template <Backend B>
-[[gnu::noinline]] int32_t handle_state(const Req &q, B &backend) {
+[[gnu::noinline]] int32_t state_other(const Req &q, B &backend) {
     const auto p = q.payload();
+    const auto o = q.span();
     switch (q.cmd) {
     case Cmd::Ping: {
         if (!p.empty() && p[0] != 1) return kErrBadArg;
-        const bool hw = !p.empty();
-        return snap_reply(q.buf, backend, [hw](B &b, std::span<uint8_t> o) {
-            const PingInfo info = b.ping();
-            return hw ? encode_ping_hw(o, info) : encode_ping(o, info);
-        });
+        const PingInfo info = backend.ping();
+        return static_cast<int32_t>(p.empty() ? encode_ping(o, info) : encode_ping_hw(o, info));
     }
-    case Cmd::GetState: return state_get(q, backend);
-    case Cmd::GetPdos: return state_pdos(q, backend);
     case Cmd::GetEmarker: {
         const uint8_t part = p.empty() ? 0 : p[0];
         if (part > 4) return kErrBadArg;
-        return snap_reply(q.buf, backend, [part](B &b, std::span<uint8_t> o) { return encode_emarker(o, b.emarker(), part); });
+        return static_cast<int32_t>(encode_emarker(o, backend.emarker(), part));
     }
     case Cmd::GetIdentity:
-        return snap_reply(q.buf, backend, [](B &b, std::span<uint8_t> o) { return encode_identity(o, b.identity()); });
+        return static_cast<int32_t>(encode_identity(o, backend.identity()));
     case Cmd::FactoryWipe: {
         const int mode = parse_magic_reset(p, kFactoryWipeMagic);
         if (mode < 0) return mode == -1 ? kErrBadLen : kErrBadArg;
-        return snap_reply(q.buf, backend, [mode](B &b, std::span<uint8_t> o) { return encode_factory_wipe(o, b.factory_wipe(static_cast<uint8_t>(mode))); });
+        return static_cast<int32_t>(encode_factory_wipe(o, backend.factory_wipe(static_cast<uint8_t>(mode))));
     }
     case Cmd::FlashDump: {
         const uint32_t addr = rd32(p.data());
@@ -2416,18 +2405,27 @@ template <Backend B>
         backend.flash_read(addr, std::span<uint8_t>(q.buf + 5, n));
         return static_cast<int32_t>(5 + n);
     }
-    case Cmd::BootInfo: return state_boot_info(q, backend);
-    case Cmd::Screenshot: return state_screenshot(q, backend);
     case Cmd::Memory:
-        return snap_reply(q.buf, backend, [](B &b, std::span<uint8_t> o) { return encode_memory(o, b.memory()); });
-    case Cmd::Power: return state_power(q, backend);
+        return static_cast<int32_t>(encode_memory(o, backend.memory()));
     case Cmd::UsbLink:
-        return snap_reply(q.buf, backend, [](B &b, std::span<uint8_t> o) { return encode_usb_link(o, b.usb_link()); });
-    case Cmd::Settings: return state_settings(q, backend);
+        return static_cast<int32_t>(encode_usb_link(o, backend.usb_link()));
     case Cmd::PdMatch:
-        return snap_reply(q.buf, backend, [](B &b, std::span<uint8_t> o) { return encode_match(o, b.match_info()); });
+        return static_cast<int32_t>(encode_match(o, backend.match_info()));
     default:
         return kErrUnknown;
+    }
+}
+
+template <Backend B>
+[[gnu::noinline]] int32_t handle_state(const Req &q, B &backend) {
+    switch (q.cmd) {
+    case Cmd::GetState:   return state_get(q, backend);
+    case Cmd::GetPdos:    return state_pdos(q, backend);
+    case Cmd::BootInfo:   return state_boot_info(q, backend);
+    case Cmd::Screenshot: return state_screenshot(q, backend);
+    case Cmd::Power:      return state_power(q, backend);
+    case Cmd::Settings:   return state_settings(q, backend);
+    default:              return state_other(q, backend);
     }
 }
 

@@ -22,14 +22,13 @@ namespace {
 // Methods are out-of-line noinline so every call site is one 4-byte Thumb bl instead of inline bounds+shift loops.
 class Writer {
 public:
-    explicit Writer(std::span<uint8_t> out)
-        : p_(out.data()), cap_(static_cast<uint16_t>(std::min<size_t>(out.size(), 0xFFFFu))) {}
+    explicit Writer(std::span<uint8_t> out) : p_(out.data()), cur_(p_), end_(p_ + out.size()) {}
     [[gnu::noinline]] void put(uint32_t v, unsigned ws) {
         for (unsigned i = 0; i < ws; i++) {
-            if (n_ < cap_) p_[n_++] = static_cast<uint8_t>(v >> (8 * i));
+            if (cur_ < end_) *cur_++ = static_cast<uint8_t>(v >> (8 * i));
         }
     }
-    [[gnu::noinline]] void u8(uint8_t v) { if (n_ < cap_) p_[n_++] = v; }
+    [[gnu::noinline]] void u8(uint8_t v) { if (cur_ < end_) *cur_++ = v; }
     [[gnu::noinline]] void u16(uint16_t v) { put(v, 2); }
     [[gnu::noinline]] void u32(uint32_t v) { put(v, 4); }
     void i32(int32_t v) { u32(static_cast<uint32_t>(v)); }
@@ -74,12 +73,12 @@ public:
         }
     }
     template <size_t N> void fields(const void *base, const std::array<uint8_t, N> &t) { fields(base, t.data()); }
-    size_t size() const { return n_; }
+    size_t size() const { return static_cast<size_t>(cur_ - p_); }
 
 private:
     uint8_t *p_;
-    uint16_t n_ = 0;
-    uint16_t cap_;
+    uint8_t *cur_;
+    uint8_t *end_;
 };
 
 // 4-register AAPCS tail-call helper for pure kPack encoders (out.ptr, out.size, base, t).
@@ -766,7 +765,7 @@ size_t encode_screen_info(std::span<uint8_t> out, const ScreenInfo &i) {
 }
 
 // One plug of the full read: svids_ack nsvid mode_ack, then nsvid x [svid(2) mode(4)] (nsvid is clamped to the array).
-static void put_plug(Writer &w, const cable_full::Plug &p) {
+[[gnu::noinline]] static void put_plug(Writer &w, const cable_full::Plug &p) {
     const size_t n = std::min<size_t>(p.nsvid, p.svid.size());
     w.u8(p.svids_ack); w.u8(static_cast<uint8_t>(n)); w.u8(p.mode_ack);
     for (size_t i = 0; i < n; i++) { w.u16(p.svid[i]); w.u32(p.mode[i]); }
@@ -966,6 +965,24 @@ size_t encode_oppo(std::span<uint8_t> out, const OppoView &v, uint8_t part) {
 
 namespace detail {
 
+int32_t rsp_buf(Status st, size_t len) { return st == Status::Ok ? static_cast<int32_t>(len) : rsp_err(st, len); }
+int32_t rsp_byte(uint8_t *buf, Status st, uint8_t v) { buf[0] = v; return rsp_buf(st, 1); }
+int32_t rsp_ok_byte(uint8_t *buf, uint8_t v) { buf[0] = v; return 1; }
+int32_t rsp_status_or_byte(uint8_t *buf, Status st, uint8_t v) {
+    if (st != Status::Ok) return rsp_err(st);
+    buf[0] = v;
+    return 1;
+}
+int32_t rsp_copy_ok(uint8_t *buf, const uint8_t *src, size_t n) {
+    __builtin_memcpy(buf, src, n);
+    return static_cast<int32_t>(n);
+}
+int32_t rsp_opt_refusal(uint8_t *buf, uint8_t st, uint8_t refusal) {
+    if (refusal == 0) return rsp_err(static_cast<Status>(st));
+    buf[0] = refusal;
+    return rsp_err(static_cast<Status>(st), 1);
+}
+
 bool finish_reply(uint8_t *out, uint8_t cmd, uint8_t seq, int32_t res) {
     Status st = Status::Ok;
     size_t n = static_cast<size_t>(res);
@@ -1059,17 +1076,32 @@ Status validate_charger_units(std::span<const uint8_t> p) {
     return Status::Ok;
 }
 
-Status validate_reread(std::span<const uint8_t> p) {
+namespace {
+// Table-driven sub-op validator: byte 0 = op count, then 3 bytes per op: {min_len, max_len, flags}.
+// flags: bit0 = needs_write, bit1 = last byte must be 1 (confirm byte).
+// 4 register args (p.data, p.size, tbl, needs_write).
+constexpr uint8_t kOpWr = 1, kOpConfirm1 = 2;
+[[gnu::noinline]] Status validate_ops(std::span<const uint8_t> p, const uint8_t *t, bool *needs_write = nullptr) {
+    if (needs_write) *needs_write = false;
     if (p.empty()) return Status::BadLength;
-    if (p[0] > 8) return Status::BadArg;
-    const bool has_arg = p[0] == 1 || p[0] == 3 || p[0] == 4 || p[0] == 5 || p[0] == 6 || p[0] == 8;
-    if (p.size() != (has_arg ? 2u : 1u)) return Status::BadLength;
-    if (p[0] == 1 && (p[1] == 0 || p[1] > kRereadMaxMask)) return Status::BadArg;
-    if (p[0] == 3 && p[1] > kSinkCapExtMaxMode) return Status::BadArg;
-    if ((p[0] == 4 || p[0] == 6) && p[1] > 2) return Status::BadArg;
-    if (p[0] == 5 && p[1] > 1) return Status::BadArg;
-    if (p[0] == 8 && p[1] == 0) return Status::BadArg;
+    const uint8_t op = p[0];
+    if (op >= t[0]) return Status::BadArg;
+    const uint8_t *r = t + 1 + 3 * size_t(op);
+    if (r[0] == 0) return Status::BadArg;
+    if (needs_write && (r[2] & kOpWr)) *needs_write = true;
+    if (p.size() < r[0] || p.size() > r[1]) return Status::BadLength;
+    if ((r[2] & kOpConfirm1) && p.back() != 1) return Status::BadArg;
     return Status::Ok;
+}
+}  // namespace
+
+Status validate_reread(std::span<const uint8_t> p) {
+    static constexpr uint8_t kT[] = {9, 1,1,0, 2,2,0, 1,1,0, 2,2,0, 2,2,0, 2,2,0, 2,2,0, 1,1,0, 2,2,0};
+    const Status st = validate_ops(p, kT);
+    if (st != Status::Ok || p.size() < 2) return st;
+    static constexpr uint8_t kMin[] = {0, 1, 0, 0, 0, 0, 0, 0, 1};
+    static constexpr uint8_t kMax[] = {0, kRereadMaxMask, 0, kSinkCapExtMaxMode, 2, 1, 2, 0, 255};
+    return (p[1] < kMin[p[0]] || p[1] > kMax[p[0]]) ? Status::BadArg : Status::Ok;
 }
 
 Status validate_fc_basic(std::span<const uint8_t> p) {
@@ -1108,30 +1140,27 @@ Status validate_svooc_start(std::span<const uint8_t> p, svooc::Params &sp) {
 }
 
 Status validate_emlib(std::span<const uint8_t> p, bool &needs_write) {
-    needs_write = false;
-    if (p.empty()) return Status::BadLength;
-    switch (p[0]) {
-    case kEmList:
-        return p.size() <= 2 ? Status::Ok : Status::BadLength;
-    case kEmSave:
-        needs_write = true;
-        return p.size() == 1 ? Status::Ok : Status::BadLength;
-    case kEmGet:
-        return p.size() == 3 ? Status::Ok : Status::BadLength;
-    case kEmDelete:
-        needs_write = true;
-        if (p.size() != 4) return Status::BadLength;
-        return p[3] == 1 ? Status::Ok : Status::BadArg;
-    case kEmRename:
-        needs_write = true;
-        return (p.size() >= 4 && p.size() <= 3 + kEmNameMax) ? Status::Ok : Status::BadLength;
-    case kEmSpoof:
-        if (p.size() < 2) return Status::BadLength;
+    static_assert(kEmList == 0 && kEmGet == 1 && kEmSave == 2 && kEmDelete == 3 && kEmRename == 4 &&
+                  kEmSpoof == 5 && kEmLearn == 6 && kEmUnmatched == 7);
+    static constexpr uint8_t kT[] = {
+        8,
+        1, 2, 0,                           // kEmList
+        3, 3, 0,                           // kEmGet
+        1, 1, kOpWr,                       // kEmSave
+        4, 4, kOpWr | kOpConfirm1,         // kEmDelete
+        4, 3 + kEmNameMax, kOpWr,          // kEmRename
+        2, 255, 0,                         // kEmSpoof
+        2, 255, 0,                         // kEmLearn
+        2, 2, 0,                           // kEmUnmatched
+    };
+    const Status st = validate_ops(p, kT, &needs_write);
+    if (st != Status::Ok) return st;
+    if (p[0] == kEmSpoof) {
         if (p[1] > kEmSpoofBuiltin) return Status::BadArg;
-        if (p[1] == kEmSpoofBuiltin && p.size() == 3 && !emrec::builtin_id_known(p[2])) return Status::BadArg;   // 3 arms 4, 5..7 arm 1
+        if (p[1] == kEmSpoofBuiltin && p.size() == 3 && !emrec::builtin_id_known(p[2])) return Status::BadArg;
         return p.size() == (p[1] == kEmSpoofArm ? 4u : p[1] == kEmSpoofBuiltin ? 3u : 2u) ? Status::Ok : Status::BadLength;
-    case kEmLearn:
-        if (p.size() < 2) return Status::BadLength;
+    }
+    if (p[0] == kEmLearn) {
         if (p[1] > kEmLearnSave) return Status::BadArg;
         if (p[1] == kEmLearnRun) {
             emk_learn::Options o;
@@ -1139,86 +1168,81 @@ Status validate_emlib(std::span<const uint8_t> p, bool &needs_write) {
             return emk_learn::parse_options(p.subspan(2), o, confirm) ? Status::Ok : Status::BadArg;
         }
         if (p[1] == kEmLearnSave) needs_write = true;
-        if (p[1] == kEmLearnEntry) return p.size() == 3 || p.size() == 4 ? Status::Ok : Status::BadLength;   // [6, 2, i] or [6, 2, i, first word]
+        if (p[1] == kEmLearnEntry) return p.size() == 3 || p.size() == 4 ? Status::Ok : Status::BadLength;
         return p.size() == 2 ? Status::Ok : Status::BadLength;
-    case kEmUnmatched:
-        if (p.size() != 2) return Status::BadLength;
-        return (p[1] == emk_quirk::kSeenTotals || p[1] < emk_quirk::SeenLog::kDepth) ? Status::Ok : Status::BadArg;
-    default:
-        return Status::BadArg;
     }
+    if (p[0] == kEmUnmatched)
+        return (p[1] == emk_quirk::kSeenTotals || p[1] < emk_quirk::SeenLog::kDepth) ? Status::Ok : Status::BadArg;
+    return Status::Ok;
 }
 
 Status validate_cards(std::span<const uint8_t> p, bool &needs_write) {
-    needs_write = false;
-    if (p.empty()) return Status::BadLength;
-    switch (p[0]) {
-    case kCardsList:
-        return (p.size() >= 1 && p.size() <= 3) ? Status::Ok : Status::BadLength;
-    case kCardsGet:
-        if (p.size() != 4) return Status::BadLength;
-        return p[3] < kCardsChunks ? Status::Ok : Status::BadArg;
-    case kCardsSteps: case kCardsDeep:
-        return p.size() == 4 ? Status::Ok : Status::BadLength;
-    case kCardsTag: case kCardsIdent:
-        return p.size() == 3 ? Status::Ok : Status::BadLength;
-    case kCardsProv:
-        if (p.size() != 4) return Status::BadLength;
-        return p[3] <= 1 ? Status::Ok : Status::BadArg;
-    case kCardsDelete:
-        needs_write = true;
-        if (p.size() != 4) return Status::BadLength;
-        return p[3] == 1 ? Status::Ok : Status::BadArg;
-    case kCardsRename:
-        needs_write = true;
-        return (p.size() >= 4 && p.size() <= 3 + kCardsNameMax) ? Status::Ok : Status::BadLength;
-    case kCardsSetId:
-        needs_write = true;
-        return p.size() == 7 ? Status::Ok : Status::BadLength;
-    case kCardsMerge:
-        needs_write = true;
-        if (p.size() != 6) return Status::BadLength;
-        return p[5] == 1 ? Status::Ok : Status::BadArg;
-    default:
-        return Status::BadArg;
-    }
+    static_assert(kCardsList == 0 && kCardsGet == 1 && kCardsRename == 2 && kCardsDelete == 3 &&
+                  kCardsSetId == 4 && kCardsSteps == 5 && kCardsTag == 6 && kCardsDeep == 7 &&
+                  kCardsProv == 8 && kCardsIdent == 9 && kCardsMerge == 10);
+    static constexpr uint8_t kT[] = {
+        11,
+        1, 3, 0,                           // kCardsList
+        4, 4, 0,                           // kCardsGet
+        4, 3 + kCardsNameMax, kOpWr,       // kCardsRename
+        4, 4, kOpWr | kOpConfirm1,         // kCardsDelete
+        7, 7, kOpWr,                       // kCardsSetId
+        4, 4, 0,                           // kCardsSteps
+        3, 3, 0,                           // kCardsTag
+        4, 4, 0,                           // kCardsDeep
+        4, 4, 0,                           // kCardsProv
+        3, 3, 0,                           // kCardsIdent
+        6, 6, kOpWr | kOpConfirm1,         // kCardsMerge
+    };
+    const Status st = validate_ops(p, kT, &needs_write);
+    if (st != Status::Ok) return st;
+    if (p[0] == kCardsGet) return p[3] < kCardsChunks ? Status::Ok : Status::BadArg;
+    if (p[0] == kCardsProv) return p[3] <= 1 ? Status::Ok : Status::BadArg;
+    return Status::Ok;
 }
 
 Status validate_twin(std::span<const uint8_t> p, bool &needs_write) {
-    needs_write = false;
-    if (p.empty()) return Status::BadLength;
+    static_assert(kTwList == 0 && kTwGet == 1 && kTwPredict == 2 && kTwLearn == 3 && kTwRename == 4 &&
+                  kTwDelete == 5 && kTwRun == 6 && kTwStatus == 7 && kTwResult == 8 && kTwUsb == 9 &&
+                  kTwCancel == 10 && kTwInline == 11 && kTwImport == 12);
+    static constexpr uint8_t kT[] = {
+#if K2_TWIN_IMPORT
+        13,
+#else
+        12,
+#endif
+        1, 1, 0,                           // kTwList
+        3, 3, 0,                           // kTwGet
+        2, 2, 0,                           // kTwPredict
+        3, 3 + kTwNameMax, 0,              // kTwLearn
+        3, 2 + kTwNameMax, kOpWr,          // kTwRename
+        3, 3, kOpWr | kOpConfirm1,         // kTwDelete
+        3, 255, kOpWr,                     // kTwRun
+        1, 1, 0,                           // kTwStatus
+        2, 2, 0,                           // kTwResult
+        3, 3, 0,                           // kTwUsb
+        1, 1, 0,                           // kTwCancel
+        2, 255, 0,                         // kTwInline
+#if K2_TWIN_IMPORT
+        4, 255, kOpWr,                     // kTwImport
+#endif
+    };
+    const Status st = validate_ops(p, kT, &needs_write);
+    if (st != Status::Ok) return st;
     auto seq_ok = [&](size_t i) { return p[i] >= 1 && p[i] <= kTwMax; };
     switch (p[0]) {
-    case kTwList:
-    case kTwStatus:
-    case kTwCancel:
-        return p.size() == 1 ? Status::Ok : Status::BadLength;
-    case kTwGet:
-        if (p.size() != 3) return Status::BadLength;
-        return (seq_ok(1) && p[2] < kTwParts) ? Status::Ok : Status::BadArg;
+    case kTwGet:     return (seq_ok(1) && p[2] < kTwParts) ? Status::Ok : Status::BadArg;
     case kTwPredict:
     case kTwResult:
-        if (p.size() != 2) return Status::BadLength;
-        return seq_ok(1) ? Status::Ok : Status::BadArg;
+    case kTwRename:
+    case kTwDelete:  return seq_ok(1) ? Status::Ok : Status::BadArg;
+    case kTwUsb:     return (seq_ok(1) && p[2] <= 1) ? Status::Ok : Status::BadArg;
     case kTwLearn:
-        if (p.size() < 3 || p.size() > 3 + kTwNameMax) return Status::BadLength;
         if (p[1] > 1 || (p[2] & ~kTwLearnDry) != 0) return Status::BadArg;
         needs_write = (p[2] & kTwLearnDry) == 0;
         return Status::Ok;
-    case kTwRename:
-        needs_write = true;
-        if (p.size() < 3 || p.size() > 2 + kTwNameMax) return Status::BadLength;
-        return seq_ok(1) ? Status::Ok : Status::BadArg;
-    case kTwDelete:
-        needs_write = true;
-        if (p.size() != 3) return Status::BadLength;
-        return (seq_ok(1) && p[2] == 1) ? Status::Ok : Status::BadArg;
-    case kTwUsb:
-        if (p.size() != 3) return Status::BadLength;
-        return (seq_ok(1) && p[2] <= 1) ? Status::Ok : Status::BadArg;
     case kTwRun:
-        needs_write = true;
-        if (p.size() < 3 || p.size() != 3u + p[2]) return Status::BadLength;
+        if (p.size() != 3u + p[2]) return Status::BadLength;
         if ((p[1] & ~kTwRunConfirm) != 0 || p[2] > kTwMax) return Status::BadArg;
         for (size_t i = 0; i < p[2]; ++i) {
             if (!seq_ok(3 + i)) return Status::BadArg;
@@ -1228,8 +1252,6 @@ Status validate_twin(std::span<const uint8_t> p, bool &needs_write) {
         return (p[1] & kTwRunConfirm) == 0 ? Status::NeedConfirm : Status::Ok;
 #if K2_TWIN_IMPORT
     case kTwImport: {
-        needs_write = true;
-        if (p.size() < 4) return Status::BadLength;
         const size_t idx = p[2] & ~kTwImportLast, n = p.size() - 3;
         if (p[1] > kTwMax || idx >= kTwParts) return Status::BadArg;
         const bool last = (p[2] & kTwImportLast) != 0;
@@ -1238,7 +1260,6 @@ Status validate_twin(std::span<const uint8_t> p, bool &needs_write) {
     }
 #endif
     case kTwInline:
-        if (p.size() < 2) return Status::BadLength;
         switch (p[1]) {
         case kTwIqStatus:
         case kTwIqAbort:
@@ -1259,61 +1280,41 @@ Status validate_twin(std::span<const uint8_t> p, bool &needs_write) {
             return Status::BadArg;
         }
     default:
-        return Status::BadArg;
+        return Status::Ok;
     }
 }
 
 Status validate_blackbox(std::span<const uint8_t> p, uint32_t &arg) {
-    if (p.empty()) return Status::BadLength;
+    static_assert(kBbRead == 0 && kBbClear == 1 && kBbFreeze == 2 && kBbStatus == 3 &&
+                  kBbCapList == 4 && kBbCapRead == 5 && kBbCapClear == 6);
+    static constexpr uint8_t kT[] = {7, 1,5,0, 1,1,0, 2,2,0, 1,1,0, 1,1,0, 4,4,0, 1,1,0};
     arg = 0;
-    switch (p[0]) {
-    case kBbRead:
+    const Status st = validate_ops(p, kT);
+    if (st != Status::Ok) return st;
+    if (p[0] == kBbRead) {
         if (p.size() != 1 && p.size() != 5) return Status::BadLength;
         if (p.size() == 5) arg = rd32(&p[1]);
-        return Status::Ok;
-    case kBbFreeze:
-        if (p.size() != 2) return Status::BadLength;
+    } else if (p[0] == kBbFreeze) {
         arg = p[1];
-        return Status::Ok;
-    case kBbCapRead:
-        if (p.size() != 4) return Status::BadLength;
+    } else if (p[0] == kBbCapRead) {
         arg = static_cast<uint32_t>(p[1]) << 16 | rd16(&p[2]);
-        return Status::Ok;
-    case kBbClear:
-    case kBbStatus:
-    case kBbCapList:
-    case kBbCapClear:
-        return p.size() == 1 ? Status::Ok : Status::BadLength;
-    default:
-        return Status::BadArg;
     }
+    return Status::Ok;
 }
 
 Status validate_transcap(std::span<const uint8_t> p) {
-    if (p.empty()) return Status::BadLength;
-    switch (p[0]) {
-    case kTcStatus: case kTcArm: case kTcTrigger: case kTcDisarm: case kTcSave: case kTcList: case kTcClear:
-        return p.size() == 1 ? Status::Ok : Status::BadLength;
-    case kTcLive:
-        return p.size() == 5 ? Status::Ok : Status::BadLength;
-    case kTcStored:
-        return p.size() == 9 ? Status::Ok : Status::BadLength;
-    default:
-        return Status::BadArg;
-    }
+    static_assert(kTcStatus == 0 && kTcArm == 1 && kTcTrigger == 2 && kTcDisarm == 3 && kTcSave == 4 &&
+                  kTcLive == 5 && kTcList == 6 && kTcStored == 7 && kTcClear == 8);
+    static constexpr uint8_t kT[] = {9, 1,1,0, 1,1,0, 1,1,0, 1,1,0, 1,1,0, 5,5,0, 1,1,0, 9,9,0, 1,1,0};
+    return validate_ops(p, kT);
 }
 
 Status validate_trace_hid(std::span<const uint8_t> p) {
-    if (p.empty()) return Status::BadLength;
-    switch (p[0]) {
-    case kThStop: case kThKeepalive: case kThStatus:
-        return p.size() == 1 ? Status::Ok : Status::BadLength;
-    case kThStart:
-        if (p.size() != 4) return Status::BadLength;
-        return (p[1] & ~kThFlagAll) == 0 ? Status::Ok : Status::BadArg;
-    default:
-        return Status::BadArg;
-    }
+    static_assert(kThStop == 0 && kThStart == 1 && kThKeepalive == 2 && kThStatus == 3);
+    static constexpr uint8_t kT[] = {4, 1,1,0, 4,4,0, 1,1,0, 1,1,0};
+    const Status st = validate_ops(p, kT);
+    if (st != Status::Ok) return st;
+    return (p[0] == kThStart && (p[1] & ~kThFlagAll) != 0) ? Status::BadArg : Status::Ok;
 }
 
 }  // namespace detail
