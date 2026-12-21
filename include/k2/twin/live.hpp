@@ -37,7 +37,8 @@
 //  After the last twin the K2's own Sink_Capabilities come back (impersonate(nullptr)) and the K2 attaches once more so the
 //  charger's picture of its sink is the K2's again. An attach drops the EPR list read beside the SPR one, so when one was held at start
 //  the run asks for it again after that last attach (epr_list_wait, kEprListMs at most) and only then ends: a prediction shown after the
-//  proof is the one shown before it. cancel() skips that last attach: it asks for 5 V, clears the impersonation
+//  proof is the one shown before it. The source's power claim (Source_Capabilities_Extended, the limiter's input) is dropped by an attach
+//  too: one held at start is asked again (Env::ask_claim) once the K2's own vendor chain is quiet, kClaimMs at most. cancel() skips that last attach: it asks for 5 V, clears the impersonation
 //  and ends; the charger keeps the twin's words until the next attach of any kind.
 //
 // WHAT CANNOT BE IMPERSONATED (reverse-engineered limits, kept honest in docs/features/DEVICE_TWIN.md)
@@ -74,6 +75,9 @@ inline constexpr std::uint32_t kRequestMs = 5000;   // Request -> PS_RDY (the en
 inline constexpr std::uint32_t kHoldMs = 1000;      // in band for this long = granted
 inline constexpr std::uint32_t kBandWaitMs = 4000;  // PS_RDY -> in band
 inline constexpr std::uint32_t kReleaseMs = 8000;   // release -> back at 5 V
+inline constexpr std::uint32_t kClaimSettleMs = 400;   // the K2's own words are back and listed -> the claim is asked (the chain starts ~220 ms after PS_RDY)
+inline constexpr std::uint32_t kClaimMs = 4000;        // ... and the longest the run waits for it (chain and its re-announce included)
+inline constexpr std::uint32_t kClaimAnswerMs = 1000;  // asked -> answered
 
 // Per twin: what became of it. None = not run (the run ended before it, or there was no run).
 enum class Verdict : std::uint8_t {
@@ -167,6 +171,7 @@ struct Input {
     bool self_powered = false;
     bool busy = false;                        // another tool owns the ports (charger test, FC release)
     bool inline_link = false;                 // a real sink sits behind the K2
+    bool chain_busy = false;                  // the K2's own vendor chain is active or just ended (a message of ours would land in the source's re-announce slot)
     bool wakeable = false;                    // may_wake(): a silent charger the K2 may wake with its own Rd (only read without a list)
 };
 
@@ -184,6 +189,9 @@ public:
     // Input::epr and Input::sink.epr_info. Busy = the sink's one-message gate is taken now (asked again on the next poll).
     virtual pd::Err ask_epr_list() { return pd::Err::Busy; }
     virtual void release() = 0;               // back to 5 V
+    // Ask the source's power claim again (Get_Source_Cap_Extended): an attach drops it and the limiter of a prediction reads it. The answer
+    // shows in Input::facts.claim_w. Busy = refused now (asked again on the next poll).
+    virtual pd::Err ask_claim() { return pd::Err::Busy; }
     // The K2's own vendor chain (the proactive Discover SVIDs and the Xiaomi 0x2717 chain it opens) is no behaviour of the device being
     // proven. false = the sink starts none of its own while the twin is impersonated (a charger's own requests are answered as always);
     // true = back to normal. Called with false before the first attach of a twin that does not declare SVID 0x2717, and with true on
@@ -225,6 +233,7 @@ public:
         impersonating_ = false;
         woke_ = false;
         epr_before_ = in.epr != nullptr && in.epr->valid && in.epr->epr;
+        claim_before_ = in.facts.claim_w != 0;
         if (!listed) {
             if (!env.wake()) return Refusal::Inline;   // the driver refused (a sink is inline): nothing changed
             woke_ = true;
@@ -373,6 +382,8 @@ private:
     void to_caps(const Input& in) {
         caps_seq0_ = in.caps_seq;
         epr_waiting_ = epr_settled_ = false;   // this attach's EPR list is asked afresh
+        claim_at_ = claim_ask_at_ = 0;
+        claim_asked_ = false;
         phase_ = Phase::Caps;
         phase_at_ = in.now;
     }
@@ -402,8 +413,8 @@ private:
     void poll_caps(const Input& in) {
         const bool listed = in.caps_seq != caps_seq0_ && in.caps != nullptr && in.caps->valid;
         if (listed && in.sink.state == pd::SinkState::Ready && in.sink.pos == 1) {
-            if (restoring_) {   // an attach drops the EPR list; the predictions after the proof must not lose it
-                if (!epr_list_wait(in)) end(Reason::Done);
+            if (restoring_) {   // an attach drops the EPR list and the source's claim; the predictions after the proof must not lose them
+                if (!epr_list_wait(in) && !claim_wait(in)) end(Reason::Done);
                 return;
             }
             if (epr_list_wait(in)) return;
@@ -435,6 +446,20 @@ private:
             epr_at_ = in.now;
         }
         if (st == pd::EprInfo::None) (void)env_->ask_epr_list();   // Busy: the sink's gate is taken for a moment, asked again next poll
+        return true;
+    }
+
+    // The source's power claim (the limiter's input) comes back with one Get_Source_Cap_Extended once the K2's own chain is quiet. A silent
+    // source ends the wait (kClaimAnswerMs after the ask, kClaimMs at most).
+    bool claim_wait(const Input& in) {
+        if (!claim_before_ || in.facts.claim_w != 0) return false;
+        if (claim_at_ == 0) claim_at_ = in.now ? in.now : 1;
+        const std::uint32_t t = in.now - claim_at_;
+        if (t >= kClaimMs || (claim_asked_ && in.now - claim_ask_at_ >= kClaimAnswerMs)) return false;
+        if (!claim_asked_ && t >= kClaimSettleMs && !in.chain_busy && env_->ask_claim() == pd::Err::Ok) {
+            claim_asked_ = true;
+            claim_ask_at_ = in.now;
+        }
         return true;
     }
 
@@ -586,7 +611,9 @@ private:
     Reason reason_ = Reason::Done;
     pd::DarkWait dark_;   // the detach rule shared with the charger test; also remembers a source that never lets go
     bool detached_ = false, restoring_ = false, requested_above_5v_ = false, impersonating_ = false, woke_ = false;
-    bool twin_epr_ = false, epr_waiting_ = false, epr_settled_ = false, epr_before_ = false;   // the EPR list wait of the twin being proven (epr_list_wait)
+    bool twin_epr_ = false, epr_waiting_ = false, epr_settled_ = false, epr_before_ = false;
+    bool claim_before_ = false, claim_asked_ = false;   // the source's claim was known at start; asked again after the last attach (claim_wait)
+    std::uint32_t claim_at_ = 0, claim_ask_at_ = 0;   // the EPR list wait of the twin being proven (epr_list_wait)
     std::uint32_t phase_at_ = 0, ready_at_ = 0, in_since_ = 0, last_t_ = 0, caps_seq0_ = 0, epr_at_ = 0;
     std::uint32_t reneg_at_ = 0;   // the hold's sink is renegotiating the same position since then (poll_hold), 0 = not
     pd::Choice want_{};
