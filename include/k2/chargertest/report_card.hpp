@@ -191,7 +191,7 @@ struct Counts { unsigned pass = 0, fail = 0, skip = 0; };
 struct Card {
     // Out of line (report_card.cpp): the zeroed arrays and the spread_none() fill are about 130 B, and nine pages and
     // stores each built a Card inline.
-    Card();
+    [[gnu::noinline]] Card();
     Identity id;
     // Member order is flash: the scalars before the arrays, where a load or store takes 2 bytes.
     uint8_t num_pdos = 0, spec_rev = 0, ev_flags = 0;

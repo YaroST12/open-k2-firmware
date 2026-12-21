@@ -12,7 +12,7 @@
 
 namespace k2::report_card {
 
-[[gnu::noinline]] Card::Card() = default;
+Card::Card() = default;
 
 namespace {
 

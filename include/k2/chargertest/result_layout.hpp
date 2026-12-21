@@ -299,7 +299,7 @@ struct CompactGrid {
     std::array<uint32_t, 4> collapsed_masks{};   // [0]=absent, [1]=skipped, [2]=lines open, [3]=not offered (PD steps only: 0)
 };
 struct RowTokens {
-    RowTokens();   // out of line: seven places make one
+    [[gnu::noinline]] RowTokens();   // seven places make one; on the definition alone GCC ignores it for a constructor
     char label[10] = {};
     Tone label_tone = Tone::Dim;
     bool label_sweep = false;   // as Row::label_sweep
