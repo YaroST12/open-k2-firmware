@@ -3017,6 +3017,11 @@ namespace {
 }
 }  // namespace
 
+GridRowArgs ChargerTestPage::grid_args(bool header, bool show_focus, int token, int selection, bool kind_in_cell) const {
+    return {layout_, std::span<const result_layout::CompactLine>(lines_.data(), line_n_), s_.runner_.steps(), s_.runner_.sweep_view(),
+            header, show_focus, token, selection, kind_in_cell};
+}
+
 uint8_t ChargerTestPage::step_text(StrBufBase &out) {
     const ct::Runner &r = s_.runner_;
     const ct::Interlude il = r.interlude();
@@ -3026,12 +3031,11 @@ uint8_t ChargerTestPage::step_text(StrBufBase &out) {
     if (r.steps().empty()) { out.put(K2_P("Starting")); return 0; }
     if (il != ct::Interlude::None) { out.put(step_label::interlude_label(il).view()); return 0; }
     if (line_n_ == 0) return 0;
-    const int line = std::clamp(unit_line_, 0, static_cast<int>(line_n_) - 1);
+    const int line = clamp_row(unit_line_, static_cast<int>(line_n_) - 1);
     const auto ln = lines_[static_cast<size_t>(line)];
     uint16_t tk_mv = 0;
     const int tk = step_token(layout_, ln.row(), r, tk_mv);
-    const GridRowArgs ga{layout_, std::span<const result_layout::CompactLine>(lines_.data(), line_n_), r.steps(), r.sweep_view(),
-                         true, false, tk, -1, true};   // the cell keeps its kind
+    const GridRowArgs ga = grid_args(true, false, tk, -1, true);   // the cell keeps its kind
     kit::ResultRowSpec rs;
     build_grid_row(ga, line, grid_buf_, rs);
     std::string_view cell;
@@ -3248,7 +3252,6 @@ void ChargerTestPage::paint_running(uint32_t now) {
 
 // Running's cells: the unit's lines (index from its first), without the label column or the current brackets. Every row is a volt-only ResultGrid row.
 void ChargerTestPage::unit_row(int index, kit::ResultRowSpec &out) {
-    out = {};
     out.label_w = kit::kResultLabelMinW;
     const ct::Runner &r = s_.runner_;
     if (index < 0 || index >= unit_n_ || line_n_ == 0) return;
@@ -3256,15 +3259,8 @@ void ChargerTestPage::unit_row(int index, kit::ResultRowSpec &out) {
     const auto ln = lines_[static_cast<size_t>(line)];
     result_layout::RowTokens rt;
     result_layout::row_tokens(layout_, ln.row(), r.steps(), r.sweep_view(), rt);
-    const GridRowArgs ga{layout_,
-                         std::span<const result_layout::CompactLine>(lines_.data(), line_n_),
-                         r.steps(),
-                         r.sweep_view(),
-                         false,   // no label: the Step row names the unit
-                         false,   // no focus
-                         running_token(rt, layout_.rows[ln.row()], r),
-                         -1,
-                         true};   // no label strip here: the cell keeps its kind word
+    // no label (the Step row names the unit), so no strip for the badge: the cell keeps its kind word; no focus
+    const GridRowArgs ga = grid_args(false, false, running_token(rt, layout_.rows[ln.row()], r), -1, true);
     build_grid_row(ga, line, grid_buf_, out);
     out.label = {};
     out.section = false;
@@ -3276,10 +3272,10 @@ void ChargerTestPage::result_row_fn(void *p, int index, kit::ResultRowSpec &out)
     static_cast<ChargerTestPage *>(p)->grid_row(index, out);
 }
 
-// Row `index` of the verdict grid (a layout line, or the Changes pseudo-row after them). The text lives in the page's cell buffers.
+// Row `index` of the verdict grid (a layout line, or the Changes pseudo-row after them). The text lives in the page's cell buffers;
+// `out` comes in fresh (kit::ResultGrid makes one per call).
 void ChargerTestPage::grid_row(int index, kit::ResultRowSpec &out) {
     if (s_.stage_ == Stage::Running) { unit_row(index, out); return; }
-    out = {};
     const bool header = s_.stage_ == Stage::Steps;   // the Steps page's header: the picked row's own lines, never focused, no section rule
     const int hdr_line = index;
     if (header) index += hdr_first_;
@@ -3294,14 +3290,7 @@ void ChargerTestPage::grid_row(int index, kit::ResultRowSpec &out) {
         out.focus = results && s_.selection_ == index;
         return;
     }
-    const GridRowArgs ga{layout_,
-                         std::span<const result_layout::CompactLine>(lines_.data(), line_n_),
-                         s_.runner_.steps(),
-                         s_.runner_.sweep_view(),
-                         header,
-                         results,
-                         -1,
-                         s_.selection_};
+    const GridRowArgs ga = grid_args(header, results, -1, s_.selection_, false);
     build_grid_row(ga, index, grid_buf_, out);
     if (header && hdr_line > 0) {   // a row's second header line reads as on the grid: no label (nor sweep mark) of its own
         out.label = {};
@@ -3444,7 +3433,7 @@ void ChargerTestPage::draw_static() {
 void ChargerTestPage::update(uint32_t now) {
     ctx_.cables.sync();   // the library changed: the list is read again (a chosen clone that is gone falls back to Off)
     sync_proposal(now);
-    s_.selection_ = std::clamp(s_.selection_, 0, last_row());
+    s_.selection_ = clamp_row(s_.selection_, last_row());
     fill_cable_names();
     if (s_.stage_ != Stage::Running) {
         StrBuf<32> f;
@@ -3541,7 +3530,7 @@ bool ChargerTestPage::on_event(Event e) {
         if (s_.stage_ == Stage::Review) {   // any key disarms START; -/+ move between START and "Last result"
             invalidate_confirmation();
             s_.message_.clear();
-            s_.selection_ = std::clamp(s_.selection_ + (e.button == Button::Plus ? 1 : -1), 0, row_count() - 1);
+            s_.selection_ = clamp_row(s_.selection_ + (e.button == Button::Plus ? 1 : -1), row_count() - 1);
             update(ctx_.now);
             return true;
         }
@@ -3553,9 +3542,9 @@ bool ChargerTestPage::on_event(Event e) {
                 return ln.head() || layout_.rows[ln.row()].kind == result_layout::CompactKind::Pd;
             };
             while (i >= 0 && i < static_cast<int>(line_n_) && !stops(i)) i += dir;
-            s_.selection_ = std::clamp(i, 0, last_row());
+            s_.selection_ = clamp_row(i, last_row());
         } else {
-            s_.selection_ = std::clamp(s_.selection_ + dir, 0, last_row());
+            s_.selection_ = clamp_row(s_.selection_ + dir, last_row());
         }
         invalidate_confirmation();
         s_.message_.clear();

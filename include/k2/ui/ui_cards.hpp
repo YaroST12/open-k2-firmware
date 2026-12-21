@@ -22,6 +22,8 @@
 
 namespace k2 {
 
+int clamp_row(int row, int last);   // a cursor kept on rows 0..last
+
 // Host-tested text. A card is named by its user name, else "<vendor> <PDP>W N<card no>" ("Anker 100W N3": its auto name, or the
 // vendor of its VID, else "VVVV:PPPP"; "Charger N3" with neither). At most 27 characters.
 void cards_title_text(const report_card::Card &c, StrBuf<32> &out);

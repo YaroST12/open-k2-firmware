@@ -787,6 +787,7 @@ private:
     void unit_row(int index, kit::ResultRowSpec &);   // Running's cells: the unit's lines
     void list_row(int, bool, kit::RowSpec&);   // row_fn's body (fills the page's shared text buffers, consumed at once)
     void grid_row(int, kit::ResultRowSpec&);
+    GridRowArgs grid_args(bool header, bool show_focus, int token, int selection, bool kind_in_cell) const;   // this page's lines and run
     // Build the grid's layout and lines into layout_ / lines_. Results: once per entry of the stage, from the stored run and
     // the frozen facts. Running: the light layout of the plan, only when the runner's revision or step changed (grid_key_).
     [[gnu::noinline]] void build_grid(bool running_grid, bool note_cuts = false);

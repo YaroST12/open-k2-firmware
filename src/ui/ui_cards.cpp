@@ -25,6 +25,8 @@
 
 namespace k2 {
 
+int clamp_row(int row, int last) { return std::clamp(row, 0, last); }
+
 namespace rc = report_card;
 namespace tone = report_card::tone;
 
@@ -885,7 +887,7 @@ bool CardsPage::on_event(Event e) {
             return go(spec_only() ? Mode::Spec : Mode::Detail);
         }
         if (step) {
-            if (n_ > 0) idx_ = std::clamp(idx_ + step, 0, n_ - 1);
+            if (n_ > 0) idx_ = clamp_row(idx_ + step, n_ - 1);
             return go(mode_);
         }
         return false;   // BACK pops the menu
@@ -897,7 +899,7 @@ bool CardsPage::on_event(Event e) {
         }
         if (step > 0 && row_ >= int(specsec::kToolCells) - 1) return go_tail(Mode::Spec);   // down past the last check
         if (step) {
-            row_ = std::clamp(row_ + step, 0, int(specsec::kToolCells) - 1);
+            row_ = clamp_row(row_ + step, int(specsec::kToolCells) - 1);
             return go(mode_);
         }
         if (e.button == Button::Back) return from_spec_ ? false : go(Mode::List);   // from PD Spec: BACK pops to it
@@ -918,7 +920,7 @@ bool CardsPage::on_event(Event e) {
             return go(Mode::Spec);
         }
         if (step) {   // move the focus over the units (cur_ and its grid are loaded)
-            row_ = std::clamp(row_ + step, 0, rows() - 1);
+            row_ = clamp_row(row_ + step, rows() - 1);
             return go(mode_);
         }
         if (e.button == Button::Ok) {   // the focused row's toast, over the card head
@@ -1161,11 +1163,10 @@ void CardsPage::paint_head(kit::Verdict v, std::string_view title, std::string_v
     else put_line(c, kLabelFont, 8, 44, c.w - 16, sub, sub_ink, kBg);
 }
 
-// One line of the open card's grid; when steps are stored, delegates to the shared Results grid painter.
+// One line of the open card's grid (`out` comes in fresh: kit::ResultGrid makes one per call); when steps are stored, delegates to the shared Results grid painter.
 void CardsPage::grid_row_fn(void *self, int index, kit::ResultRowSpec &out) {
     CardsPage &p = *static_cast<CardsPage *>(self);
     if (p.steps_n_ > 0 && index >= int(p.compact_line_n_)) {   // the NOTES rows under the steps' grid: one unit, one line each
-        out = {};
         const int k = index - int(p.compact_line_n_);
         if (k >= p.notes_.n) return;
         const int u = base_units(p.cur_) + k;
@@ -1190,7 +1191,6 @@ void CardsPage::grid_row_fn(void *self, int index, kit::ResultRowSpec &out) {
         build_grid_row(ga, index, p.grid_buf_, out);
         return;
     }
-    out = {};
     if (index < 0 || index >= p.grid_data_.lines) return;
     const GridLine &ln = p.grid_data_.line[index];
     if (ln.head) {
@@ -1235,7 +1235,7 @@ void CardsPage::paint_detail() {
     const Surface &c = ctx_.content;
     load_cur();
     const rc::Card &cd = cur_;
-    row_ = std::clamp(row_, 0, rows() - 1);
+    row_ = clamp_row(row_, rows() - 1);
     StrBuf<32> t;
     cur_title(t);
     StrBuf<32> id;
@@ -1276,7 +1276,6 @@ bool CardsPage::spec_only() {
 // One check of the open card's section, as the tool's Results lists it (a section that cannot be read shows every check pending).
 void CardsPage::spec_row_fn(void *self, int index, kit::ResultRowSpec &out) {
     CardsPage &p = *static_cast<CardsPage *>(self);
-    out = {};
     if (index < 0 || index >= int(specsec::kToolCells)) return;
     const auto t = std::size_t(spectext::view_tool(index));   // grouped rows, the record's cells
     const specsec::Cell cell = p.spec_no_ ? specsec::get_cell(p.spec_w(), p.spec_n_, t) : specsec::Cell{};
@@ -1290,7 +1289,7 @@ void CardsPage::paint_spec() {
     load_spec(cur_no_);
     // A held scratch arena (a screenshot's strips) refuses the read: draw nothing rather than "0P" with empty rows, and rebuild next tick.
     if (!spec_no_ && scratch::held()) { content_sig_ ^= 1u; return; }
-    row_ = std::clamp(row_, 0, int(specsec::kToolCells) - 1);
+    row_ = clamp_row(row_, int(specsec::kToolCells) - 1);
     unsigned n[3] = {};
     if (spec_no_) cards_spec_counts(spec_w(), spec_n_, n);
     StrBuf<32> t;
