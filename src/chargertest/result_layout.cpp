@@ -353,19 +353,44 @@ struct Sink {
     }
 };
 bool is_revision(A a) { return a >= A::Pd30Revision && a <= A::Pd32Revision; }
-// Nothing to show for this protocol: every step is "not advertised", or a legacy protocol never answered at 5 V.
-bool is_absent(std::span<const ct::Step> s, A a) {
-    bool pass = false, all_none = true;
+// What the steps of one unit say together. An empty unit (no step) is absent and skipped only.
+struct Unit {
+    A a;
+    uint8_t verdicts = 0;   // bit per ct::Verdict seen
+    bool none = true;       // every step is "not advertised" or a legacy no-answer
+    bool failed_first = false;
+    bool open = false, class_a = false, no_qc3plus = false;   // a skipped step says so
+
+    bool has(ct::Verdict v) const { return verdicts >> unsigned(v) & 1; }
+    bool skipped_only() const { return !(verdicts & ~(1u << unsigned(ct::Verdict::Skip))); }
+    // Nothing to show for this protocol: every step is "not advertised", or a legacy protocol never answered at 5 V: the first step
+    // failed (QC3 Class B leads with 20 V after QC3 ran: a fail there is a real failure, not absence).
+    bool absent() const { return !has(ct::Verdict::Pass) && (none || (failed_first && a != A::Qc3ClassB)); }
+    // Every row is skipped and one says the lines are open (the runner turns all of a unit's rows at once).
+    bool lines_open() const { return open && skipped_only(); }
+    // A finished QC Class B row of a Class A charger (20 V, and QC3B's down leg, "Class A only", no level failed): any 5 / 12 V passes
+    // are plain QC2 / QC3, so the row is one neutral "Class A" word, not partial chips or a struck 20 V (Baseus FH22, 2026-12-08; the
+    // web grid reads a lone QC2B skip the same, 2026-12-10).
+    bool class_a_ramp() const {
+        return (a == A::Qc3ClassB || a == A::Qc2ClassB) && class_a && !has(ct::Verdict::Fail) && !has(ct::Verdict::Pending) && !has(ct::Verdict::Running);
+    }
+};
+[[gnu::noinline]] Unit unit_of(std::span<const ct::Step> s, A a) {
+    Unit u{a};
     for (const auto& x : s) {
         if (x.algorithm != a) continue;
-        pass |= x.verdict == ct::Verdict::Pass;
-        all_none &= (x.verdict == ct::Verdict::Skip && x.reason == ct::Reason::NoOffer) || is_no_answer(x);
+        if (!u.verdicts) u.failed_first = x.verdict == ct::Verdict::Fail;
+        u.verdicts |= uint8_t(1u << unsigned(x.verdict));
+        const ct::Reason why = x.verdict == ct::Verdict::Skip ? x.reason : ct::Reason::None;
+        u.none &= why == ct::Reason::NoOffer || is_no_answer(x);
+        u.open |= why == ct::Reason::LinesOpen;
+        // A QC Class B (20 V) row the charger did not follow: a Class A charger. It keeps its own row with a neutral "Class A" chip.
+        u.class_a |= why == ct::Reason::ClassAOnly;
+        // A QC3+ run the charger does not do (no movement, or QC3-sized steps): its raised rows are skipped "no QC3+". The row reads as
+        // one neutral word instead of chips, so the 5 V baseline that passed does not look like partial QC3+ support.
+        u.no_qc3plus |= why == ct::Reason::NoQc3Plus;
     }
-    if (pass) return false;
-    if (all_none) return true;
-    // the first step failed (QC3 Class B leads with 20 V after QC3 ran: a fail there is a real failure, not absence)
-    for (const auto& x : s) if (x.algorithm == a) return x.verdict == ct::Verdict::Fail && a != A::Qc3ClassB;
-    return false;
+    return u;
 }
 // The source offered no PD at all: every PD step is "not advertised" (a block with no chip that is not this was skipped).
 bool pd_absent(std::span<const ct::Step> s) {
@@ -373,40 +398,6 @@ bool pd_absent(std::span<const ct::Step> s) {
         if (!x.hunt && !is_revision(x.algorithm) && ct::group(x.algorithm) == ct::Group::Pd &&
             !(x.verdict == ct::Verdict::Skip && x.reason == ct::Reason::NoOffer))
             return false;
-    return true;
-}
-// Every row of unit `a` is skipped and one says the lines are open (the runner turns all of a unit's rows at once).
-bool is_lines_open_unit(std::span<const ct::Step> s, A a) {
-    bool open = false;
-    for (const auto& x : s) {
-        if (x.algorithm != a) continue;
-        if (x.verdict != ct::Verdict::Skip) return false;
-        open |= x.reason == ct::Reason::LinesOpen;
-    }
-    return open;
-}
-bool is_skipped_only(std::span<const ct::Step> s, A a) {
-    for (const auto& x : s) if (x.algorithm == a && x.verdict != ct::Verdict::Skip) return false;
-    return true;
-}
-// A QC Class B (20 V) row the charger did not follow: a Class A charger. It keeps its own row with a neutral "Class A" chip.
-bool is_class_a_only(std::span<const ct::Step> s, A a) {
-    for (const auto& x : s) if (x.algorithm == a && x.verdict == ct::Verdict::Skip && x.reason == ct::Reason::ClassAOnly) return true;
-    return false;
-}
-// A QC3+ run the charger does not do (no movement, or QC3-sized steps): its raised rows are skipped "no QC3+". The row reads as
-// one neutral word instead of chips, so the 5 V baseline that passed does not look like partial QC3+ support.
-bool is_no_qc3plus(std::span<const ct::Step> s, A a) {
-    for (const auto& x : s) if (x.algorithm == a && x.verdict == ct::Verdict::Skip && x.reason == ct::Reason::NoQc3Plus) return true;
-    return false;
-}
-// A finished QC Class B row of a Class A charger (20 V, and QC3B's down leg, "Class A only", no level failed): any 5 / 12 V passes
-// are plain QC2 / QC3, so the row is one neutral "Class A" word, not partial chips or a struck 20 V (Baseus FH22, 2026-12-08; the
-// web grid reads a lone QC2B skip the same, 2026-12-10).
-bool is_class_a_ramp(std::span<const ct::Step> s, A a) {
-    if ((a != A::Qc3ClassB && a != A::Qc2ClassB) || !is_class_a_only(s, a)) return false;
-    for (const auto& x : s)
-        if (x.algorithm == a && (x.verdict == ct::Verdict::Fail || x.verdict == ct::Verdict::Pending || x.verdict == ct::Verdict::Running)) return false;
     return true;
 }
 // The word of a CompactKind::Word row.
@@ -1022,23 +1013,27 @@ namespace {
     }
 }
 
+// The units that fold into the "No reply", "Skipped" and "No D+/D-" rows, a bit per algorithm.
+struct Folded { uint32_t absent = 0, skipped = 0, open = 0; };
+static_assert(unsigned(A::Count) <= 32);
+
 // The VOOC family as level rows (OemNotes::vooc_watts): "VOOC" then "SVOOC", one row per run of equal words in the level table.
 // A family that never answered (no step passed) folds as its lead unit's one word into "No reply" / "Skipped", never three words.
 [[gnu::noinline]] void vooc_rows(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, A lead,
-                                 bool (&absent)[unsigned(A::Count)], bool (&skipped)[unsigned(A::Count)],
-                                 bool (&open)[unsigned(A::Count)]) {
+                                 Folded& folded) {
     bool pass = false, gone = false, skipped_only = true, open_only = true;
     for (const A a : {A::Vooc, A::SuperVooc, A::SuperVooc65}) {
-        bool planned = false;
-        for (const auto& x : steps)
-            if (x.algorithm == a) { planned = true; pass |= x.verdict == ct::Verdict::Pass; }
-        if (!planned) continue;
-        gone |= is_absent(steps, a);
-        skipped_only &= is_skipped_only(steps, a);
-        open_only &= is_lines_open_unit(steps, a);
+        const Unit u = unit_of(steps, a);
+        if (!u.verdicts) continue;   // not planned
+        pass |= u.has(ct::Verdict::Pass);
+        gone |= u.absent();
+        skipped_only &= u.skipped_only();
+        open_only &= u.lines_open();
     }
-    if (!pass && oem.fold && open_only) { open[unsigned(lead)] = true; return; }
-    if (!pass && oem.fold && (gone || skipped_only)) { (gone ? absent : skipped)[unsigned(lead)] = true; return; }
+    if (!pass && oem.fold && (open_only || gone || skipped_only)) {
+        (open_only ? folded.open : gone ? folded.absent : folded.skipped) |= 1u << unsigned(lead);
+        return;
+    }
     const oem_watts::Span sp = oem_watts::span(oem_watts::Family::Vooc);
     for (unsigned i = sp.first; i < unsigned(sp.first) + sp.count;) {
         unsigned j = i + 1;
@@ -1056,7 +1051,7 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
     struct Key { A a; bool probe, pd; };   // a: the protocol, or the PD block's lead (the first PD algorithm the plan runs)
     Key keys[unsigned(A::Count) + 2];
     size_t key_n = 0;
-    bool absent[unsigned(A::Count)] = {}, skipped[unsigned(A::Count)] = {}, open[unsigned(A::Count)] = {};
+    Folded folded;
     for (const auto& s : steps) {
         if (is_revision(s.algorithm)) continue;
         const bool pd = !s.hunt && ct::group(s.algorithm) == ct::Group::Pd;
@@ -1096,8 +1091,9 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
                 continue;
             }
             const A a = key.a;
+            const uint32_t bit = 1u << unsigned(a);
             if (oem.vooc_watts && is_vooc(a)) {   // the family's rows stand where the plan first runs one of its units
-                if (!vooc_done) vooc_rows(b, steps, oem, a, absent, skipped, open);
+                if (!vooc_done) vooc_rows(b, steps, oem, a, folded);
                 vooc_done = true;
                 continue;
             }
@@ -1107,28 +1103,26 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
                 pd_row(tb, steps, sweep, oem.fold);
                 if (b.open_tok_count() == 0) {
                     b.drop_open();
-                    (pd_absent(steps) ? absent : skipped)[unsigned(a)] = true;
+                    (pd_absent(steps) ? folded.absent : folded.skipped) |= bit;
                 } else pd_chips = true;
                 continue;
             }
-            if (oem.fold && is_lines_open_unit(steps, a)) { open[unsigned(a)] = true; continue; }
-            if (oem.fold && is_absent(steps, a)) { absent[unsigned(a)] = true; continue; }
-            if (is_no_qc3plus(steps, a) || is_class_a_ramp(steps, a)) {
+            const Unit u = unit_of(steps, a);
+            if (oem.fold && u.lines_open()) { folded.open |= bit; continue; }
+            if (oem.fold && u.absent()) { folded.absent |= bit; continue; }
+            if (u.no_qc3plus || u.class_a_ramp()) {
                 b.begin(CompactKind::Word, display_name(a), Tone::Dim, a);
                 b.word(row_word(a), Tone::Dim);
                 continue;
             }
-            if (oem.fold && is_skipped_only(steps, a) && !is_class_a_only(steps, a)) {
-                skipped[unsigned(a)] = true;
-                continue;
-            }
+            if (oem.fold && u.skipped_only() && !u.class_a) { folded.skipped |= bit; continue; }
             b.begin(CompactKind::Legacy, display_name(a), Tone::Dim, a);
             if (b.layout() && b.lrow) b.lrow->label_sweep = fc_sweep_mark(steps, sweep, a, b.lrow->label_tone);
             TokenBuf tb = b.buf();
             legacy_row(tb, steps, a);
-            if (b.open_tok_count() == 0 && is_skipped_only(steps, a)) {
+            if (b.open_tok_count() == 0 && u.skipped_only()) {
                 b.drop_open();
-                skipped[unsigned(a)] = true;
+                folded.skipped |= bit;
             }
         }
         b.flush();
@@ -1144,10 +1138,7 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
         for (const auto& s : steps)
             if (chipless(s, ranges)) (never_offered(s) ? none : rest) = true;
     }
-    auto collapsed = [&](const bool (&set)[unsigned(A::Count)], const char* label, Tone t, uint16_t slot) {
-        uint32_t mask = 0;
-        for (size_t i = 0; i < key_n; ++i)
-            if (!keys[i].probe && set[unsigned(keys[i].a)]) mask |= 1u << unsigned(keys[i].a);
+    auto collapsed = [&](uint32_t mask, const char* label, Tone t, uint16_t slot) {
         const bool r = (slot == 1 && rest) || (slot == 3 && none);
         if (!mask && !r) return;
         if (b.g) b.g->collapsed_masks[slot] = mask;
@@ -1156,11 +1147,10 @@ void build_impl(Sink& b, std::span<const ct::Step> steps, const OemNotes& oem, c
         TokenBuf tb = b.buf();
         collapsed_words(tb, steps, mask, r ? (slot == 3 ? 2 : 1) : 0, t);
     };
-    const bool no_units[unsigned(A::Count)] = {};
-    collapsed(absent, K2_P("No reply"), Tone::Dim, 0);
-    collapsed(skipped, K2_P("Skipped"), Tone::Caution, 1);
-    collapsed(no_units, K2_P("None"), Tone::Dim, 3);
-    collapsed(open, K2_P("No D+/D-"), Tone::Caution, 2);
+    collapsed(folded.absent, K2_P("No reply"), Tone::Dim, 0);
+    collapsed(folded.skipped, K2_P("Skipped"), Tone::Caution, 1);
+    collapsed(0, K2_P("None"), Tone::Dim, 3);
+    collapsed(folded.open, K2_P("No D+/D-"), Tone::Caution, 2);
     b.flush();
 }
 }  // namespace
@@ -1438,8 +1428,9 @@ size_t summarize(std::span<const ct::Step> steps, std::span<SummaryLine> out) {
     for (const auto& x : steps) {
         const Fam f = family_of(x);
         if (f == Fam::Count || x.verdict != ct::Verdict::Pass || is_revision(x.algorithm) || ct::is_sweep(x)) continue;
-        if (x.algorithm == A::Qc3Plus && is_no_qc3plus(steps, A::Qc3Plus)) continue;   // the 5 V baseline of a charger without QC3+
-        if (is_class_a_ramp(steps, x.algorithm)) continue;   // plain QC2 / QC3 levels: never "QC3B 12V"
+        const Unit u = unit_of(steps, x.algorithm);
+        if (x.algorithm == A::Qc3Plus && u.no_qc3plus) continue;   // the 5 V baseline of a charger without QC3+
+        if (u.class_a_ramp()) continue;   // plain QC2 / QC3 levels: never "QC3B 12V"
         const bool pd = f == Fam::Pd;
         const unsigned ma = pd || x.hunt ? rank_ma(x) : 0;
         // A D+/D- handshake that proved no voltage (VOOC 5 V handshake, SVOOC frames seen) has no voltage to rank by.
