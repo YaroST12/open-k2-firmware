@@ -1446,7 +1446,7 @@ private:
     void forget_help() { for (uint32_t &s : help_sig_) s = 0; }
 };
 
-// USB link (opened from Settings): USB is off by default; HID (logs and remote), [Network] and WebUSB are switched
+// USB link (opened from Settings): HID+WebUSB by default; HID (logs and remote), [Network] and WebUSB are switched
 // here and remembered in flash (k2/drivers/usbcfg.hpp). [+] picks the row, OK flips it. A change applies at the
 // next boot (the descriptor is built once), so the footer says "Reboot to apply" until they match.
 class UsbLinkPage final : public PageBase {

@@ -286,7 +286,7 @@ Related older claims and where they stand:
 ## 6. Test plan
 
 Each `unverified` row as a concrete procedure. Common: one device tool at a time (`/tmp/k2-device.lock`), never
-`k2_remote fault`, no load, no active PD with the laptop inline, HID off by default (enable it in Tools -> USB link,
+`k2_remote fault`, no load, no active PD with the laptop inline, HID on by default (if USB Link was turned off, enable it in Settings -> USB Link,
 replug; C-to-C or C-to-A on the left port). Save captures under `runs/<date>-connection/<id>/`.
 
 | Row | Hardware | Ports and power | Commands | Witness lines that confirm |

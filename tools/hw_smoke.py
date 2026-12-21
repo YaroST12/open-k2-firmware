@@ -11,10 +11,9 @@ allowlist below. Never sent: fc (any trigger/scan), identify, dfu, factory-wipe,
 emarker scan, anything that can change VBUS. Every USB call runs in a subprocess with a timeout, so
 a wedged hid call cannot hang the run.
 
-USB LINK: since the USB-off-by-default change (k2/drivers/usbcfg.hpp) a fresh or erased device does not enumerate
-at all. Enable HID once by hand (Settings > USB Link > HID > Toggle, then reboot); the setting is kept in
-flash (0x080E6000) and survives flashing a new build, which does not touch that sector. A device with HID
-off has no remote or log channel, so the smoke run fails at "wait for the app" with exit 2. DFU entry
+USB LINK: a fresh or erased device comes up with HID+WebUSB (k2/drivers/usbcfg.hpp); the choice is kept in the
+littlefs volume and the settings EEPROM. A device whose USB Link was turned off (Settings > USB Link) has no remote
+or log channel, so the smoke run fails at "wait for the app" with exit 2; turn HID back on by hand and reboot. DFU entry
 (MINUS held while plugging in) works regardless, and so does flashing from DFU.
 
 Exit codes: 0 pass, 1 a check failed, 2 flash failed or the device did not come back (recovery hint

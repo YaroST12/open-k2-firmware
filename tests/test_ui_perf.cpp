@@ -1011,6 +1011,7 @@ static void test_pipeline_model() {
 }
 
 int main() {
+    uiprefs::legacy_units_shown = true;   // these scenes drive the full unit list (FCP, SCP and AFC rows included)
     test_pulsing_port_paints();
     test_pulsing_port_paints_through_pauses();
     test_pipeline_model();

@@ -1017,7 +1017,7 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     case K2Row::Scrub: case K2Row::BootInfo: break;
     case K2Row::UsbState: {
         const usbcfg::Setting u = usbcfg::current;
-        if (!u.hid && !u.net && !u.webusb) word("off");   // USB is off by default: nothing to configure
+        if (!u.hid && !u.net && !u.webusb) word("off");   // the user turned USB off: nothing to configure
         else if (self->live_.configured) word(K2_PSV("ready"));
         else word(K2_PSV("not configured"), kCaution);
         break;

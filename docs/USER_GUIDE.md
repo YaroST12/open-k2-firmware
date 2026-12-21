@@ -32,16 +32,16 @@ If the K2 is running the app when you press Flash, the page sends it into the bo
 
 If you untick the box, the page warns you that the flash erases the current firmware, and without a backup you cannot restore it.
 
-If the K2 is not recognised (it runs nothing useful, or USB is off), hold **MINUS** while you plug in the USB cable. This puts it in the bootloader, ready to flash.
+If the K2 is not recognised (it runs nothing useful, or you turned USB Link off), hold **MINUS** while you plug in the USB cable. This puts it in the bootloader, ready to flash.
 
 Other ways: pick a `.k2` file with the page's file picker, or use the Python flasher: `python3 tools/k2_flasher.py flash open_k2.k2 --auto-dfu` (it also makes the full backup first, into `runs/k2-backup-<UTC time>`; `--backup-dir <folder>` chooses the place, `--no-backup` skips it). Details: [Backup, restore and recovery](#backup-restore-and-recovery).
 
-## Turn USB on (once)
+## USB link
 
-USB is **off** after a fresh flash. The K2 still works as a meter, but the remote control and the browser tools need USB.
+USB Link is **HID+WebUSB** on a fresh K2, so the remote control and the browser tools work after the first flash. You can turn it off, or pick another mode, in Settings > USB Link:
 
 1. On the K2 press MINUS once from Home. This opens the **K2** page, the last page of the ring. Press OK to enter it.
-2. Open **USB Link**, select **HID** (or **WebUSB** for the browser dashboard on Android), press OK to toggle.
+2. Open **USB Link**, select **HID** or **WebUSB**, press OK to toggle.
 3. Unplug and replug the K2 (the left port, C-to-A or C-to-C).
 
 ## The four buttons
@@ -628,9 +628,9 @@ Toggles: **HID** (logs and remote) and **WebUSB** (the remote over a vendor inte
 
 - "Replug to apply" (amber): the stored choice differs from what is running,
 - "Active this boot" (green): matches,
-- "USB link off": both off.
+- "USB link off": both off (you turned it off).
 
-A network row exists only in `K2_NET=1` builds, which are not released. Stored in flash, off by default. If the flash write is refused the row keeps showing the stored value.
+A network row exists only in `K2_NET=1` builds, which are not released. Stored in flash; a fresh K2 starts as HID + WebUSB. If the flash write is refused the row keeps showing the stored value.
 
 ### Autorotate
 
@@ -752,7 +752,7 @@ A sector the bootloader does not take is listed and stops the flash. Not yet che
 
 | Item | Where | Notes |
 | :--- | :--- | :--- |
-| USB link choice | flash, `/usb.cfg` | off by default, applies after replug |
+| USB link choice | flash, `/usb.cfg` | HID + WebUSB by default, applies after replug |
 | Smoothing, Rotate buttons, Autorotate, Wake port, Test level, Huawei/Samsung, Sweep step, Long Back, Home boxes, Display | flash, `/prefs.cfg` | remembered |
 | Cable identity for the charger test | flash, `/cable.cfg` | remembered once picked (Off included); never written while the EPR 50 V 5 A default is in force |
 | Saved cables (up to 140) | flash | `k2_remote.py emarker` exports them as JSON |
@@ -765,7 +765,7 @@ A sector the bootloader does not take is listed and stops the flash. Not yet che
 
 | Problem | Do |
 | :--- | :--- |
-| The K2 does not appear on the computer | USB is off by default: K2 > USB Link, enable HID (or WebUSB), replug. Use the left port. |
+| The K2 does not appear on the computer | USB Link may be off: K2 > USB Link, enable HID (or WebUSB), replug. Use the left port. |
 | `k2_remote.py` finds no device | Enable HID and replug. Close other tools (one at a time). On Linux check the udev rule. |
 | Web flasher does not list the K2 | Use Chrome or Edge, press **Connect**, pick the K2. After a flash or DFU entry press **Connect** again once the K2 re-enumerates. |
 | WRONG APP, or the K2 does not boot | Hold **MINUS** while plugging in, then reflash a good `.k2`. |

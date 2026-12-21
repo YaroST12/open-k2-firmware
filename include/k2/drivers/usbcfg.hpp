@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The remembered USB link setting. USB is off by default: the device does not enumerate at all
-// until the user enables the HID logger/remote or WebUSB in Settings > USB Link.
+// The remembered USB link setting. A fresh K2 comes up with HID+WebUSB (HID alone in a build without WebUSB); the user
+// can turn it off, or pick another mode, in Settings > USB Link. Off is a stored choice: the device then does not
+// enumerate at all.
 // The choice lives in the file /usb.cfg of the littlefs volume (k2/core/fs.hpp), as an 8-byte record:
-// "K2US", flags (bit0 hid, bit1 retired drive, bit2 net, bit3 webusb), ~flags, 2 zero bytes. Missing or damaged = off. The
-// record was a raw flash page (0x080E6000) before littlefs; init() imports it once. A change takes effect at the
-// next boot, because the configuration descriptor is built once before the host sees the device.
+// "K2US", flags (bit0 hid, bit1 retired drive, bit2 net, bit3 webusb), ~flags, 2 zero bytes. Missing or damaged = the default
+// mode (init() prefers the settings EEPROM copy of the choice over it). The record was a raw flash page (0x080E6000) before
+// littlefs. A change takes effect at the next boot, because the configuration descriptor is built once before the host
+// sees the device.
 // DFU entry (MINUS held at plug-in) is the bootloader's and is never affected.
 #pragma once
 #include <array>
@@ -116,8 +118,13 @@ constexpr Setting from_flags(std::uint8_t f, bool net_built = kNetBuilt, bool we
     return normalize(s, net_built, webusb_built);
 }
 
+// What a K2 with no (or a damaged) record runs: HID+WebUSB, normalized for the build.
+constexpr Setting default_setting(bool net_built = kNetBuilt, bool webusb_built = kWebusbBuilt) {
+    return normalize(Setting{.hid = true, .net = false, .shell = false, .webusb = true}, net_built, webusb_built);
+}
+
 constexpr Setting decode(const std::array<std::uint8_t, 8>& r, bool net_built = kNetBuilt, bool webusb_built = kWebusbBuilt) {
-    if (!valid_record(r)) return {};
+    if (!valid_record(r)) return default_setting(net_built, webusb_built);
     return from_flags(r[4], net_built, webusb_built);
 }
 
@@ -164,11 +171,16 @@ constexpr LinkNote link_note(Setting now, Setting next) {
 }
 // k2-plain-end
 
+// The file's record when it is there, the right size and valid.
+inline bool read_record(fs::Fs& f, std::array<std::uint8_t, 8>& r) {
+    std::size_t n = 0;
+    return f.read_file(kPath, r, n) == fs::Err::Ok && n == r.size() && valid_record(r);
+}
+
+// The stored setting; the default when the file is missing or damaged.
 inline Setting load(fs::Fs& f) {
     std::array<std::uint8_t, 8> r{};
-    std::size_t n = 0;
-    if (f.read_file(kPath, r, n) != fs::Err::Ok || n != r.size()) return {};
-    return decode(r);
+    return read_record(f, r) ? decode(r) : default_setting();
 }
 
 inline bool save(fs::Fs& f, Setting s) {

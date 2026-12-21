@@ -1118,6 +1118,7 @@ void test_rail_reading_order() {
 
 int main() {
     setup_stubs();
+    uiprefs::legacy_units_shown = true;   // the capture scenes walk the full unit list (FCP, SCP and AFC rows included)
     k2::g_missing_glyphs = 0;
     g_stub.pm.vbus_mv = 20000;                       // a live charger, so the link stays attached
     static Ui ui;

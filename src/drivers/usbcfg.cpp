@@ -59,17 +59,18 @@ void init() {
 #if !K2_WEBUSB
     note_webusb_dropped(f);
 #endif
-    g_stored = load(f);
+    g_stored = load(f);   // the default when the file is missing or damaged
     migrate_drive(f);
-    if (f.exists(kPath)) {
+    std::array<std::uint8_t, 8> rec{};
+    if (read_record(f, rec)) {
         eekeep::usb_want(encode(g_stored)[4]);   // the EEPROM copy follows the file (written once the loop is quiet)
     } else if (const auto flags = eekeep::usb_flags()) {
-        // No /usb.cfg (a clean flash or a wiped volume): the copy in the settings EEPROM, kept through both.
+        // No valid /usb.cfg (a clean flash, a wiped volume or a damaged file): the copy in the settings EEPROM, kept through all.
         std::array<std::uint8_t, 8> r = encode({});
         r[4] = *flags;
         r[5] = static_cast<std::uint8_t>(~*flags);
         g_stored = decode(r);
-        K2LOG("[USBCFG] no /usb.cfg: %s from the settings EEPROM\n", describe(g_stored));
+        K2LOG("[USBCFG] no valid /usb.cfg: %s from the settings EEPROM\n", describe(g_stored));
     }
     current = with_shell(g_stored);
 }

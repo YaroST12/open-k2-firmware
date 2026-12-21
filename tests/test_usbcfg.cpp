@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Host tests for the remembered USB link setting (k2/drivers/usbcfg.hpp): record format, blank flash = off,
-// save and reload over a fake flash, a damaged record falls back to off, records of older firmware with the retired
+// Host tests for the remembered USB link setting (k2/drivers/usbcfg.hpp): record format, blank flash = the
+// HID+WebUSB default, save and reload over a fake flash (a stored off stays off), a damaged record falls back to the default, records of older firmware with the retired
 // drive flag migrate to a mode that still enumerates.
 #include <cstring>
 
@@ -30,11 +30,30 @@ std::array<std::uint8_t, 8> rec(std::uint8_t flags) {
 
 bool same(S a, S b) { return usbcfg::same_mode(a, b); }
 
-void test_blank_flash_is_off() {
+// A fresh K2 (no /usb.cfg) runs HID+WebUSB; a build without WebUSB runs HID; the shell follows from either.
+void test_blank_flash_is_default() {
     Vol v_f; fs::Fs& f = v_f.f;
     const S s = usbcfg::load(f);
-    CHECK_EQ(s.hid, 0); CHECK_EQ(s.webusb, 0);
-    CHECK_EQ(usbcfg::any(s), 0);
+    CHECK_EQ(same(s, usbcfg::default_setting()), true);
+    CHECK_EQ(same(usbcfg::default_setting(false, true), S{.hid = true, .webusb = true}), true);
+    CHECK_EQ(same(usbcfg::default_setting(true, true), S{.hid = true, .webusb = true}), true);
+    CHECK_EQ(same(usbcfg::default_setting(false, false), S{.hid = true}), true);   // K2_WEBUSB=0: HID
+    CHECK_EQ(same(usbcfg::default_setting(true, false), S{.hid = true}), true);
+    CHECK_EQ(usbcfg::shell_wanted(usbcfg::default_setting()), true);
+    std::array<std::uint8_t, 8> r{};
+    CHECK_EQ(usbcfg::read_record(f, r), false);
+    if (usbcfg::kWebusbBuilt) CHECK_EQ(same(s, S{.hid = true, .webusb = true}), true);
+    else CHECK_EQ(same(s, S{.hid = true}), true);
+}
+
+// The user chose off: a valid record with no flags stays off (it is a stored choice, not a missing record).
+void test_stored_off_stays_off() {
+    Vol v_f; fs::Fs& f = v_f.f;
+    CHECK_EQ(usbcfg::save(f, S{}), true);
+    CHECK_EQ(usbcfg::any(usbcfg::load(f)), 0);
+    std::array<std::uint8_t, 8> r{};
+    CHECK_EQ(usbcfg::read_record(f, r), true);
+    CHECK_EQ(usbcfg::any(usbcfg::decode(r)), 0);
 }
 
 void test_save_and_reload() {
@@ -48,19 +67,26 @@ void test_save_and_reload() {
     CHECK_EQ(f.exists(usbcfg::kPath), 1);
 }
 
-void test_damaged_record_is_off() {
+void test_damaged_record_is_default() {
     Vol v_f; fs::Fs& f = v_f.f;
     usbcfg::save(f, S{.hid = true});
     auto bad = usbcfg::encode(S{.hid = true});
     bad[4] ^= 0x01;                                                // flags no longer match their complement
     f.write_file(usbcfg::kPath, bad);
-    CHECK_EQ(usbcfg::any(usbcfg::load(f)), 0);
+    CHECK_EQ(same(usbcfg::load(f), usbcfg::default_setting()), true);
+    std::array<std::uint8_t, 8> r{};
+    CHECK_EQ(usbcfg::read_record(f, r), false);
     Vol v_g; fs::Fs& g = v_g.f;
     usbcfg::save(g, S{.hid = true});
     auto bad2 = usbcfg::encode(S{.hid = true});
     bad2[0] = 'X';                                                 // wrong magic
     g.write_file(usbcfg::kPath, bad2);
-    CHECK_EQ(usbcfg::any(usbcfg::load(g)), 0);
+    CHECK_EQ(same(usbcfg::load(g), usbcfg::default_setting()), true);
+    const std::array<std::uint8_t, 4> shortrec{'K', '2', 'U', 'S'};   // wrong size
+    g.write_file(usbcfg::kPath, shortrec);
+    CHECK_EQ(same(usbcfg::load(g), usbcfg::default_setting()), true);
+    CHECK_EQ(same(usbcfg::decode(bad2, true, true), S{.hid = true, .webusb = true}), true);
+    CHECK_EQ(same(usbcfg::decode(bad2, false, false), S{.hid = true}), true);
 }
 
 void test_encode_decode() {
@@ -249,9 +275,10 @@ int main() {
     test_webusb_mode();
     test_webusb_toggle();
     test_net_not_built();
-    test_blank_flash_is_off();
+    test_blank_flash_is_default();
     test_save_and_reload();
-    test_damaged_record_is_off();
+    test_stored_off_stays_off();
+    test_damaged_record_is_default();
     test_encode_decode();
     test_text();
     test_retired_drive_migrates();

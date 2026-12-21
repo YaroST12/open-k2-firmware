@@ -67,9 +67,8 @@ struct Prefs {
     bool operator==(const Prefs&) const = default;
 };
 
-// Huawei/Samsung units shown in the charger test. Defaults to shown so the host UI tests see today's pages; main() sets it
-// from the prefs, where the default is hidden.
-inline bool legacy_units_shown = true;
+// Huawei/Samsung units shown in the charger test: hidden by default, as in the prefs (main() sets it from them at boot).
+inline bool legacy_units_shown = false;
 
 constexpr std::array<std::uint8_t, 8> encode(Prefs p) {
     const std::uint8_t f = static_cast<std::uint8_t>((p.qc_after_pd ? 1 : 0) | (p.screenshot ? 0 : 2));
