@@ -49,8 +49,11 @@
 // 10. Limiter, in this order. The contract meets what the device wants (the best power of its own sink PDOs; for an observed
 //     Request, what it asked for): `Device` when the charger advertises more than the contract (the device takes no more), `None`
 //     ("full") when it advertises no more. Otherwise `Cable` when a known cable clipped the contract or the offer looks held down by
-//     the cable the charger read (rdintent::offer_held_by_cable: its own power claim, else the 20 V / 3.00 A signature), else
-//     `Charger`.
+//     the cable the charger read (rdintent::offer_held_by_cable: its own power claim, else the 20 V / 3.00 A signature) AND a better
+//     cable could remove the shortfall (detail::cable_may_help: the twin runs on a listed level at more current than it gives, or a level
+//     of the twin that the charger lists is held back by a cable not known to carry it), else `Charger`. A level the charger does not
+//     list (an SPR AVS APDO, a 12 V level) is the charger's, never the cable's (2026-12-21: a PPS 33 W contract of an AVS phone said
+//     "limited by the cable" on a charger with no SPR AVS).
 // 11. A learned kind preference (Twin::pref) replaces rule 4's default: a twin whose last sniff saw it take a fixed level above 5 V
 //     while a PPS range was offered ranks fixed above 5 V before PPS (it still falls back to the other kind when its own has no
 //     usable level); a twin that took PPS with fixed levels on offer, and a twin never seen choosing, rank PPS first. A twin that
@@ -286,6 +289,30 @@ inline bool wants_spr_avs(const Twin& t) {
     return (pdspec::pdo_order(caps).bits & pdspec::kOrdAvsPps) != 0;
 }
 
+// Rule 10: could a better cable remove the shortfall? Yes when the twin runs on a listed level at more current than it gives, or when a
+// level of the twin that the charger lists gives more power on a cable that carries everything (a known cable's own limit, an EPR level held
+// back by a cable not known to carry it; PDO 1's EPR bit stands for the EPR list while that is unread). A level the charger does not list
+// at all is the charger's: no cable adds it.
+inline bool cable_may_help(const Twin& t, const pd::SourceCaps& caps, const pd::SourceCaps* epr, const pd::Pdo* sink, std::size_t ns,
+                           const Facts& f, const Cand& best) {
+    if (best.lim_ma < best.need_ma) return true;
+    Facts ideal = f;   // a cable with no limit of its own
+    ideal.cable_ma = 0;
+    ideal.cable_mv = 50000;
+    bool help = false;
+    each_source(caps, epr, [&](const pd::Pdo& p, std::uint8_t pos) {
+        for (std::size_t j = 0; j < ns && !help; ++j) {
+            Cand c, ci;
+            const bool now = candidate(p, pos, sink[j], f, c) && !epr_blocked(c.kind, f);
+            help = (now && c.lim_ma < c.need_ma) || (candidate(p, pos, sink[j], ideal, ci) && (!now || ci.mw > c.mw));
+        }
+        return help;
+    });
+    if (help || t.num_epr == 0 || f.cable_mv > kSprMaxMv || caps.num_pdos == 0) return help;
+    const bool listed = caps.epr || (epr != nullptr && epr->valid && epr->epr);
+    return !listed && caps.pdos[0].type == pd::PdoType::Fixed && (caps.pdos[0].raw & kSrcEprCapable) != 0;
+}
+
 }  // namespace detail
 
 // The best power the twin says it can take: any sink PDO (fixed V x I, PPS and Variable top voltage x current, Battery and AVS their power;
@@ -367,7 +394,8 @@ inline Outcome predict(const Twin& t, const pd::SourceCaps& caps, const Facts& f
     if (met) {
         out.limiter = rdintent::best_power_mw(caps) > out.mw ? Limiter::Device : Limiter::None;
     } else {
-        out.limiter = best.cable_clip || rdintent::offer_held_by_cable(caps, f.claim_w) ? Limiter::Cable : Limiter::Charger;
+        out.limiter = best.cable_clip || (rdintent::offer_held_by_cable(caps, f.claim_w) && detail::cable_may_help(t, caps, epr, sink, ns, f, best))
+                          ? Limiter::Cable : Limiter::Charger;
     }
     return out;
 }

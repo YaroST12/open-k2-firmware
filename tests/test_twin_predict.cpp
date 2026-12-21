@@ -76,8 +76,9 @@ static void test_rule1_fixed_needs_a_sink_pdo_at_that_voltage() {
     const auto src = caps_of({fx(5000, 3000), fx(9000, 3000), fx(15000, 3000), fx(20000, 3000)});
     EXPECT(predict(twin_of({fx(5000, 3000), fx(9000, 3000)}), src, {}), Kind::Fixed, 2, 9000, 3000, Limiter::Device, false);
     EXPECT(predict(twin_of({fx(5000, 3000), fx(20000, 3000)}), src, {}), Kind::Fixed, 4, 20000, 3000, Limiter::None, false);
-    // 12 V is not offered and 15 V is not asked for: only 5 V is common (the 20 V / 3.00 A top level is the cable signature)
-    EXPECT(predict(twin_of({fx(5000, 3000), fx(12000, 3000)}), src, {}), Kind::FiveV, 1, 5000, 3000, Limiter::Cable, false);
+    // 12 V is not offered and 15 V is not asked for: only 5 V is common. The 20 V / 3.00 A top level looks like a cable hold, but no
+    // better cable adds the 12 V level the twin runs on: the charger (rule 10, the cable must be able to remove the shortfall)
+    EXPECT(predict(twin_of({fx(5000, 3000), fx(12000, 3000)}), src, {}), Kind::FiveV, 1, 5000, 3000, Limiter::Charger, false);
 }
 
 // Rule 2: the current is the lesser of what the source offers and what the twin's sink PDO says it needs at that voltage.
@@ -632,6 +633,52 @@ static void test_rule3c_observed_epr() {
     CHECK_EQ(o.observed, false);
 }
 
+// Rule 10, attribution: "limited by the cable" only when a better cable could remove the shortfall (the twin needs more current than a
+// listed level gives, or an EPR level of the twin is held back by the cable). A level the charger does not list at all is the charger's.
+// Real case (2026-12-21, 36 V K2, no cable on the plug): a charger of 100 W (PDP) lists 5/9/15/20 V 3 A, PPS 5-11 V 3 A, PPS 5-21 V 3 A
+// and EPR 28 V 5 A + EPR AVS; the cable is unread. The twin that wants SPR AVS got "limited by the cable" for its PPS 33 W.
+static void test_rule10_cable_needs_a_shortfall_it_can_remove() {
+    Facts claim;
+    claim.claim_w = 100;
+    const auto spr = caps_of({fx(5000, 3000) | (1u << 23), fx(9000, 3000), fx(15000, 3000), fx(20000, 3000), pps(5000, 11000, 3000), pps(5000, 21000, 3000)});
+    const auto eprl = epr_caps_of({fx(5000, 3000) | (1u << 23), fx(9000, 3000), fx(15000, 3000), fx(20000, 3000), pps(5000, 11000, 3000),
+                                   pps(5000, 21000, 3000), 0, fx(28000, 5000), eavs(15000, 28000, 140)});
+    // AVS phone: fixed 5/9/15/20 V 3 A, PPS 3.3-11 V 3 A, SPR AVS 9-20 V 3 A (60 W at 20 V); the charger has no SPR AVS
+    Twin avs = twin_of({fx(5000, 3000), fx(9000, 3000), fx(15000, 3000), fx(20000, 3000), pps(3300, 11000, 3000), savs(3000, 3000)}, "AVS phone");
+    Outcome o = predict(avs, spr, claim, &eprl);   // the live case: the PPS group first (rule 4)
+    EXPECT(o, Kind::Pps, 5, 11000, 3000, Limiter::Charger, false);   // PPS up to 33 W of the 60 W it wants: the charger lists no AVS
+    CHECK_EQ(o.mw, 33000);
+    CHECK_EQ(o.want_mw, 60000);
+    // the same without the claim: the 20 V / 3.00 A signature does not turn it into the cable either
+    EXPECT(predict(avs, spr, {}, &eprl), Kind::Pps, 5, 11000, 3000, Limiter::Charger, false);
+    // the twin needs more current than a listed level gives: the cable (a PPS twin that takes 5 A, the OP15 shape)
+    const Twin pps5 = twin_of({fx(5000, 3000), pps(5000, 11000, 5000)}, "PPS 5A");
+    EXPECT(predict(pps5, spr, claim, &eprl), Kind::Pps, 5, 11000, 3000, Limiter::Cable, true);
+    // an SPR AVS twin that takes 5 A at 20 V against a charger whose AVS APDO gives 3 A: the cable; with no AVS APDO listed: the charger
+    const Twin avs5 = twin_of({fx(5000, 3000), savs(3000, 5000)}, "AVS 5A");
+    const auto with_avs = caps_of({fx(5000, 3000), fx(9000, 3000), fx(20000, 3000), savs(3000, 3000)});
+    o = predict(avs5, with_avs, claim);
+    EXPECT(o, Kind::Avs, 4, 20000, 3000, Limiter::Cable, true);
+    EXPECT(predict(avs5, spr, claim, &eprl), Kind::FiveV, 1, 5000, 3000, Limiter::Charger, false);
+    // a fixed level the twin takes at more current than listed: the cable (rule 9's laptop); a level it runs on that is not listed: the charger
+    const Twin laptop = twin_of({fx(5000, 3000), fx(20000, 4800)}, "MacBook");
+    EXPECT(predict(laptop, spr, claim, &eprl), Kind::Fixed, 4, 20000, 3000, Limiter::Cable, true);
+    const Twin v12 = twin_of({fx(5000, 3000), fx(12000, 3000)}, "12 V");
+    EXPECT(predict(v12, spr, claim, &eprl), Kind::FiveV, 1, 5000, 3000, Limiter::Charger, false);
+    // EPR twins on an unread cable: the contract is the SPR level and the EPR level the charger lists is held back by the cable: Cable
+    Twin e140 = twin_of({fx(5000, 3000), fx(9000, 3000), fx(15000, 3000), fx(20000, 3000)}, "EPR 140W");
+    e140.num_epr = 2;
+    e140.epr[0] = fx(28000, 5000);
+    e140.epr[1] = eavs(15000, 28000, 140);
+    o = predict(e140, spr, claim, &eprl);
+    EXPECT(o, Kind::Fixed, 4, 20000, 3000, Limiter::Cable, false);
+    // with the EPR list unread too (PDO 1 says EPR capable): still the cable
+    EXPECT(predict(e140, spr, claim), Kind::Fixed, 4, 20000, 3000, Limiter::Cable, false);
+    // a charger that is not EPR capable at all: an EPR twin's missing 28 V is the charger's
+    const auto plain = caps_of({fx(5000, 3000), fx(9000, 3000), fx(15000, 3000), fx(20000, 3000)});
+    EXPECT(predict(e140, plain, claim), Kind::Fixed, 4, 20000, 3000, Limiter::Charger, false);
+}
+
 int main() {
     test_rule3b_avs_overlap();
     test_rule4_avs_group_and_pref();
@@ -648,6 +695,7 @@ int main() {
     test_rule7_observed_request();
     test_rule8_advertised_and_cable_limits();
     test_rule9_limiter();
+    test_rule10_cable_needs_a_shortfall_it_can_remove();
     test_rule11_kind_preference();
     test_rule1b_variable_and_battery_sink_pdos();
     test_request_counts_toward_want();
