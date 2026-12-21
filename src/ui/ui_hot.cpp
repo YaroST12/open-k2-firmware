@@ -224,9 +224,9 @@ bool Ui::alert_active() const {
 UiAction Ui::tick(uint32_t now_ms) {
     BudgetScope scope(*this);
     gap::ui.note(now_ms);
-    if (requested_rotation_ < 4) {
-        const uint8_t target = requested_rotation_;
-        requested_rotation_ = 0xFF;
+    if (requested_rotation_) {
+        const uint8_t target = static_cast<uint8_t>(requested_rotation_ - 1);
+        requested_rotation_ = 0;
         set_rotation(target, now_ms);
     }
     ContentViewport viewport(active_dest(), ctx_.content.w, ctx_.content.h);

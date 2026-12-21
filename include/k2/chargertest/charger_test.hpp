@@ -1230,7 +1230,7 @@ private:
     [[gnu::noinline]] void poll_ceiling(const Input&);
     void end_ceiling(const Input&, svooc_ceiling::End);
     void note_ceiling(const Input&, svooc_ceiling::End);
-    svooc_ceiling::End ceil_end_ = svooc_ceiling::End::None;
+    svooc_ceiling::End ceil_end_ K2_BSS_INIT(svooc_ceiling::End::None);
     bool ceiling_pending_ K2_BSS_INIT(false), ceiling_done_ K2_BSS_INIT(false), ceil_stopping_ K2_BSS_INIT(false);
     // ceil_recover_: the release after the stage watches for the adapter dropping VBUS (an Rd cycle brings it back);
     // ceil_low_ms_: when VBUS went under vSafe5V in that release (0 = it is not).
@@ -1240,8 +1240,12 @@ private:
     uint32_t ceil_ms_ K2_BSS_INIT(0), ceil_stop_ms_ K2_BSS_INIT(0), ceil_low_ms_ K2_BSS_INIT(0);
     Env& env_;
     Evidence evidence_;
+#ifdef __arm__
+    union { std::array<Step, kMaxSteps> steps_; };   // unread while count_ == 0; start()/restore() populate steps_[0..count_-1]
+#else
     std::array<Step, kMaxSteps> steps_ K2_BSS_ZERO;
-    size_t count_ K2_BSS_INIT(0), index_ K2_BSS_INIT(0), pd_retry_ = SIZE_MAX;
+#endif
+    size_t count_ K2_BSS_INIT(0), index_ K2_BSS_INIT(0), pd_retry_ K2_BSS_INIT(SIZE_MAX);
     uint8_t retries_ K2_BSS_INIT(0);         // retries the row pd_retry_ has had (a source Hard Reset or loss in the row)
     uint8_t epr_tries_ K2_BSS_INIT(0);       // retries of the baseline EPR entry (a source Hard Reset in the entry)
     uint32_t settle_ms_ K2_BSS_INIT(0);      // extra steady 5 V a retry waits for in Releasing (kEprSettleMs + backoff)
@@ -1310,7 +1314,7 @@ private:
     uint8_t cc_next_ K2_BSS_INIT(0); bool cc_active_ K2_BSS_INIT(false);   // the cable check: the next identity; an attach of it in flight
     uint8_t sw_mark_ K2_BSS_INIT(0); bool sw_armed_ K2_BSS_INIT(false);   // the switching check: legacy passes at the last Pd attach; armed
     bool xiaomi_seen_ K2_BSS_INIT(false), xiaomi_reset_ K2_BSS_INIT(false), x_svid_ K2_BSS_INIT(false), x_authed_ K2_BSS_INIT(false); uint32_t tail_at_ K2_BSS_INIT(0), hr_count_ K2_BSS_INIT(0);
-    size_t cut_index_ = SIZE_MAX;   // a low programmable row whose source went dark: Releasing decides replug-or-carry-on
+    size_t cut_index_ K2_BSS_INIT(SIZE_MAX);   // a low programmable row whose source went dark: Releasing decides replug-or-carry-on
     State state_ K2_BSS_INIT(State::Idle);
     Reason reason_ K2_BSS_INIT(Reason::None);
     uint16_t refusal_mv_ K2_BSS_INIT(0);   // the measured VBUS of the last preflight refusal (note_preflight_refusal)
@@ -1347,24 +1351,24 @@ private:
     // cut_onsets_ = the onsets of the cuts that came back inside kCutWindowMs (the period is read from them), cut_retry_idx_ = the row
     // asked again after a cut (up to kCutRetries per row).
     // cut_dark_ / cut_dark_ms_ / cut_last_mv_ = a fall under kCutMv in progress, its first sample, the sample before it.
-    uint32_t cut_start_ms_ K2_BSS_INIT(0), cut_back_ms_ K2_BSS_INIT(0), cut_dark_ms_ K2_BSS_INIT(0); int row_hi_ K2_BSS_INIT(0), cut_last_mv_ = -1; bool cut_dark_ K2_BSS_INIT(false);
+    uint32_t cut_start_ms_ K2_BSS_INIT(0), cut_back_ms_ K2_BSS_INIT(0), cut_dark_ms_ K2_BSS_INIT(0); int row_hi_ K2_BSS_INIT(0), cut_last_mv_ K2_BSS_INIT(-1); bool cut_dark_ K2_BSS_INIT(false);
     std::array<uint32_t, kCutOnsets> cut_onsets_ K2_BSS_ZERO; uint8_t n_cut_onsets_ K2_BSS_INIT(0);
-    size_t cut_retry_idx_ = SIZE_MAX; uint8_t cut_tries_ K2_BSS_INIT(0);   // the row asked again, and how many times (kCutRetries at most)
+    size_t cut_retry_idx_ K2_BSS_INIT(SIZE_MAX); uint8_t cut_tries_ K2_BSS_INIT(0);   // the row asked again, and how many times (kCutRetries at most)
     // kDipMinMv: dip_open_ = VBUS has been in the dip range since dip_ms_; dip_back_ = it came back to vSafe5V at dip_back_ms_ (its tail
     // session is adopted for kDipTailMs); dips_ = the dips that came back since the last row ran (kCutRetries are waited for).
     uint32_t dip_ms_ K2_BSS_INIT(0), dip_back_ms_ K2_BSS_INIT(0); bool dip_open_ K2_BSS_INIT(false), dip_back_ K2_BSS_INIT(false); uint8_t dips_ K2_BSS_INIT(0);
     // A casualty whose cut is still in progress waits in Releasing (cut_wait_) for VBUS to come back: the row is Pending, the verdict it
     // would have had is kept here (cut_v_ / cut_why_ / cut_detail_ / cut_mv_ = the VBUS of that moment), cut_final_ = the retries of this row are used up.
-    bool cut_wait_ K2_BSS_INIT(false), cut_final_ K2_BSS_INIT(false); Verdict cut_v_ = Verdict::Fail; Reason cut_why_ K2_BSS_INIT(Reason::None); uint8_t cut_detail_ K2_BSS_INIT(0); int cut_mv_ K2_BSS_INIT(0);
+    bool cut_wait_ K2_BSS_INIT(false), cut_final_ K2_BSS_INIT(false); Verdict cut_v_ K2_BSS_INIT(Verdict::Fail); Reason cut_why_ K2_BSS_INIT(Reason::None); uint8_t cut_detail_ K2_BSS_INIT(0); int cut_mv_ K2_BSS_INIT(0);
     // pattern legacy-start-races-announcement: a unit that started inside the source's announcement (PD quiet under kLegacyQuietMs at its
     // first fast-charge request) asks its first step once more after real quiet when it fails with a race-type reason (race_hold).
     // race_seen_ = the unit's first request was made, race_idx_ its row, race_tried_ = the one retry is used, race_wait_ = the retry's
     // Releasing wait (for kLegacyQuietMs of quiet, at most kRestartSettleMs from race_ms_).
     bool race_seen_ K2_BSS_INIT(false), race_fast_ K2_BSS_INIT(false), race_tried_ K2_BSS_INIT(false), race_wait_ K2_BSS_INIT(false);
-    size_t race_idx_ = SIZE_MAX; uint32_t race_ms_ K2_BSS_INIT(0);
+    size_t race_idx_ K2_BSS_INIT(SIZE_MAX); uint32_t race_ms_ K2_BSS_INIT(0);
     bool race_hold(const Input&, Verdict, Reason, uint8_t detail);   // finish(): a first step the announcement spoiled is asked again (true)
     void race_reset() { race_seen_ = race_fast_ = race_tried_ = race_wait_ = false; race_idx_ = SIZE_MAX; }
-    bool fc_join_ = false;   // the next SCP request joins the FCP unit's live session (join_scp_unit)
+    bool fc_join_ K2_BSS_INIT(false);   // the next SCP request joins the FCP unit's live session (join_scp_unit)
     void track_cut(const Input&);
     void track_dip(const Input&);                            // the dip clocks above (every poll)
     bool dip_wait(const Input&) const;                       // VBUS is in a dip that may still come back: the 5 V check waits
@@ -1397,12 +1401,16 @@ private:
     uint32_t list_ms_ K2_BSS_INIT(0), list_sig_ K2_BSS_INIT(0);
     bool list_valid_ K2_BSS_INIT(false), list_tracking_ K2_BSS_INIT(false);
     bool flight_restart_ K2_BSS_INIT(false);   // the row in flight was re-placed by follow_list: re-ask at the new slot/word once the list settles
+#ifdef __arm__
+    union { pd::SourceCaps caps_now_; };   // all-zero default state (.bss already zeroed)
+#else
     pd::SourceCaps caps_now_ K2_BSS_ZERO;     // the list of the last poll (the end-of-unit sweep re-checks the Withdrawn rows against it)
+#endif
     bool wd_wait_ K2_BSS_INIT(false);          // the unit is held open for a withdrawn offer to return (next(), kWithdrawnWaitMs from wd_wait_ms_)
     uint32_t wd_wait_ms_ K2_BSS_INIT(0);
     bool plan_frozen_ K2_BSS_INIT(false);    // a restored run: the journaled rows are the plan, a later list does not replan them
     uint8_t fc_replanned_ K2_BSS_INIT(0);    // bit 0: the SCP rows follow the adapter's limits already, bit 1: the UFCS rows follow its modes
-    bool pd_skips_recorded_ = true;
+    bool pd_skips_recorded_ K2_BSS_INIT(true);
     // alignas(2): pd_skips_held_ + attach_try_ stay one aligned halfword (reset_run_state clears both in one store)
     alignas(2) bool pd_skips_held_ K2_BSS_INIT(false);   // record_pd_skips kept provisional EPR "not offered" rows back (the entry has not decided them yet)
     uint8_t attach_try_ K2_BSS_INIT(0);
@@ -1414,7 +1422,11 @@ private:
     // Caps: the list; Contract: the 5 V contract on it; Ask: the cable-gated list's Get_Source_Cap (attach_ask); Asked: the contract
     // checked again after it.
     enum class Att : uint8_t { Caps, Contract, Ask, Asked } att_ K2_BSS_INIT(Att::Caps);
+#ifdef __arm__
+    union { pd::CapsAsk ask_; };   // all-zero default state (.bss already zeroed)
+#else
     pd::CapsAsk ask_{};
+#endif
     bool attach_ask(const Input&, const pd::SourceCaps&);   // true = the ask is over (or there was none)
     bool rp_restart_ K2_BSS_INIT(false);   // the attach wait was restarted once after a source-side Rp drop (pattern slow-rp-wake)
     bool one_wire_ K2_BSS_INIT(false);     // Input::one_wire seen this run (its first poll restarts a Pd attach's caps wait)

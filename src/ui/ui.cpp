@@ -67,7 +67,9 @@ Ui::Ui() : charger_test_(ctx_)
 #endif
 {
     ctx_.ui = this;
+#ifndef __arm__
     pages_.push<HomePage>(ctx_);   // the arena is never empty: page_ starts on Home
+#endif
 }
 
 // The rotation page, built on an empty arena (set_page has popped the old one).
@@ -90,7 +92,7 @@ PageIf *Ui::build_menu(Menu m) {
     case Menu::Connection: {
         ConnectionPage *p = pages_.push<ConnectionPage>(ctx_);
         if (p) {
-            const conn::Tab t = conn_lock_ >= 0 ? static_cast<conn::Tab>(conn_lock_) : conn::Tab::Source;
+            const conn::Tab t = conn_lock_ ? static_cast<conn::Tab>(conn_lock_ - 1) : conn::Tab::Source;
             if (conn_overview_next_) {
                 p->set_overview(t);
             } else {
@@ -98,7 +100,7 @@ PageIf *Ui::build_menu(Menu m) {
                 if (conn_actions_next_) p->set_actions_mode(true);
             }
         }
-        conn_lock_ = -1;
+        conn_lock_ = 0;
         conn_actions_next_ = false;
         conn_overview_next_ = false;
         return p;
@@ -183,6 +185,7 @@ void Ui::init(uint32_t now_ms, bool cancel_resume) {
     lcd::fill(kBg);
     ring_landing_ = true;   // boots in the ring view, on Home
     views_ = 0;             // Numbers and Graph open on their first view
+    if (pages_.depth() == 0) build_base(Page::Home);
     set_page(Page::Home, now_ms);
     ring_landing_ = false;
     ctx_.cables.load();   // the remembered cable selection, before boot_restore's boot-time arming reads it
@@ -296,9 +299,10 @@ void Ui::configure_rotation(bool automatic, uint8_t rotation) {
     rotation_notice_until_ = 0;
     notice_ = nullptr;
     rotation_notice_drawn_ = false;
-    requested_rotation_ = automatic ? gravity_.rotation() : static_cast<uint8_t>(rotation & 3);
-    K2LOG("[ROT] settings=%s degrees=%u\n", automatic ? "auto" : K2_P("manual"), unsigned(requested_rotation_) * 90);
-    store_orientation(requested_rotation_);
+    const uint8_t target = automatic ? gravity_.rotation() : static_cast<uint8_t>(rotation & 3);
+    requested_rotation_ = static_cast<uint8_t>(target + 1);
+    K2LOG("[ROT] settings=%s degrees=%u\n", automatic ? "auto" : K2_P("manual"), unsigned(target) * 90);
+    store_orientation(target);
 }
 
 void Ui::rotation_gesture(uint32_t now_ms) {
@@ -1145,17 +1149,17 @@ void Ui::feed_chord(uint32_t now_ms) {
 void Ui::set_remote_pressed(Button logical, bool down, uint32_t now_ms) {
     const int l = static_cast<int>(logical);
     if (down) {
-        if (remote_key_[l] != 0xFF) return;   // already held
+        if (remote_key_[l]) return;   // already held
         // Back and OK never move; plus / minus light the key that shows their action.
-        remote_key_[l] = static_cast<uint8_t>(oriented_button(logical, orient_.rotation, rotate_buttons_));
-    } else if (remote_key_[l] == 0xFF) {
+        remote_key_[l] = static_cast<uint8_t>(static_cast<uint8_t>(oriented_button(logical, orient_.rotation, rotate_buttons_)) + 1);
+    } else if (!remote_key_[l]) {
         return;
     }
-    const int k = remote_key_[l];
+    const int k = remote_key_[l] - 1;
     const bool was_held = held(k);
     if (down && !was_held) suppress_chord_[k] = false;
     remote_down_[k] = down;
-    if (!down) remote_key_[l] = 0xFF;
+    if (!down) remote_key_[l] = 0;
     update_lit(k, was_held, now_ms);
     feed_chord(now_ms);
 }
@@ -1250,9 +1254,9 @@ UiAction Ui::on_remote_button(Button logical, ButtonEvent ev, uint32_t now_ms) {
 }
 
 UiAction Ui::finish_button(UiAction action, uint32_t now_ms) {
-    if (requested_rotation_ < 4) {
-        const uint8_t target = requested_rotation_;
-        requested_rotation_ = 0xFF;
+    if (requested_rotation_) {
+        const uint8_t target = static_cast<uint8_t>(requested_rotation_ - 1);
+        requested_rotation_ = 0;
         set_rotation(target, now_ms);
     }
     return action;
@@ -1348,13 +1352,13 @@ bool Ui::ring_show(ring::Pos pos, uint32_t now_ms) {
     bool ok = true;
     if (t.menu != Menu::Count) {
         if (t.menu == Menu::Connection) {
-            if (conn_lock_ < 0) conn_lock_ = static_cast<int8_t>(ctx_.keep.link_tab);   // the card it was left on
+            if (!conn_lock_) conn_lock_ = static_cast<uint8_t>(ctx_.keep.link_tab + 1);   // the card it was left on
             conn_overview_next_ = !conn_actions_next_;
         }
         place_next_ = t.menu == Menu::Diagnosis;   // the PD diagnosis opens as the Log place
         ok = push_menu(t.menu, now_ms);
         place_next_ = false;
-        if (!ok) { conn_lock_ = -1; conn_actions_next_ = false; conn_overview_next_ = false; }
+        if (!ok) { conn_lock_ = 0; conn_actions_next_ = false; conn_overview_next_ = false; }
     }
     ring_landing_ = false;
     return ok;
@@ -1439,11 +1443,11 @@ void Ui::open_place(bench::Place p, uint32_t now_ms) {
         const conn::Tab tab = p == bench::Place::Cable ? conn::Tab::Cable
                             : p == bench::Place::Device ? conn::Tab::Sink
                             : conn::Tab::Source;
-        conn_lock_ = static_cast<int8_t>(tab);
+        conn_lock_ = static_cast<uint8_t>(static_cast<uint8_t>(tab) + 1);
     }
     const bool shown = ring_show(pos, now_ms);
     if (!shown) {
-        conn_lock_ = -1;
+        conn_lock_ = 0;
         conn_overview_next_ = false;
     } else if (ring::can_enter(pos)) {
         ring_enter(now_ms);
@@ -1833,10 +1837,10 @@ bool Ui::open_connection(conn::Tab tab, bool spoof, uint32_t now_ms) {
     }
     if (depth_ > 0) set_page(page_, now_ms);   // a single Connection over the page, whatever was open
     ctx_.now = now_ms;
-    conn_lock_ = static_cast<int8_t>(tab);
+    conn_lock_ = static_cast<uint8_t>(static_cast<uint8_t>(tab) + 1);
     conn_actions_next_ = spoof;
     conn_overview_next_ = false;
-    if (!push_menu(Menu::Connection, now_ms)) { conn_lock_ = -1; conn_actions_next_ = false; conn_overview_next_ = false; return false; }
+    if (!push_menu(Menu::Connection, now_ms)) { conn_lock_ = 0; conn_actions_next_ = false; conn_overview_next_ = false; return false; }
     if (spoof) return push_menu(Menu::Spoof, now_ms);
     pump_paint(now_ms);
     return true;

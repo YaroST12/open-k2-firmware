@@ -170,7 +170,7 @@ public:
     void note_calibration(bool corrupt) { if (corrupt) notice_ = kCalibrationNotice; }
     void set_rotation(uint8_t rotation, uint32_t now_ms);
     uint8_t rotation() const { return orient_.rotation; }
-    uint8_t target_rotation() const { return requested_rotation_ < 4 ? requested_rotation_ : orient_.rotation; }   // a turn not painted yet
+    uint8_t target_rotation() const { return requested_rotation_ ? static_cast<uint8_t>(requested_rotation_ - 1) : orient_.rotation; }   // a turn not painted yet
     bool rotation_locked() const { return rotation_lock_; }
     bool rotate_buttons() const { return rotate_buttons_; }
     void set_rotate_buttons(bool enabled);
@@ -751,13 +751,17 @@ private:
     bool booting_ K2_BSS_INIT(false);
     bool hold_shown_ K2_BSS_INIT(false);        // the reboot HoldCard is on screen
     bool rotation_notice_drawn_ K2_BSS_INIT(false);
-    uint8_t requested_rotation_ = 0xFF;
+    uint8_t requested_rotation_ K2_BSS_INIT(0);   // 0 = none, 1..4 = target rotation + 1
     bool rotation_lock_ K2_BSS_INIT(false);
     bool rotate_buttons_ K2_BSS_INIT(false);
     bool rotation_chord_ K2_BSS_INIT(false);
     uint8_t rotation_steps_ K2_BSS_INIT(0);
-    Orientation orient_ = kDefaultOrientation;
+    Orientation orient_ K2_BSS_INIT(kDefaultOrientation);
+#ifdef __arm__
+    Menu stack_[3];
+#else
     Menu stack_[3] = {Menu::Count, Menu::Count, Menu::Count};
+#endif
     EmStep em_step_ K2_BSS_INIT(EmStep::Off);   // Read cable in flight: the stepped scan, then the CC cycle or the alone miss's probe
 
     // Hottest 32-bit words in offset 32..124 (16-bit ldr/str).
@@ -777,8 +781,8 @@ private:
     uint32_t hold_ms_ K2_BSS_INIT(0);           // chord held time at the last card draw
     uint32_t reset_gap_until_ K2_BSS_INIT(0);
     uint32_t present_req0_ K2_BSS_INIT(0);      // emk_spoof::requests() when the Rd came back
-    int hold_px_ = -1;                          // progress fill drawn so far
-    int hold_left_ = -1;                        // countdown drawn so far
+    int hold_px_ K2_BSS_INIT(-1);               // progress fill drawn so far
+    int hold_left_ K2_BSS_INIT(-1);             // countdown drawn so far
     int16_t clear_y_ K2_BSS_INIT(0);
     int16_t clear_y1_ K2_BSS_INIT(0);
 
@@ -786,7 +790,7 @@ private:
     bool pressed_[4] K2_BSS_ZERO;               // lit, indexed by Button
     bool down_[4] K2_BSS_ZERO;                  // physically down
     bool remote_down_[4] K2_BSS_ZERO;           // a remote +/- is held, indexed by the physical key it lights
-    uint8_t remote_key_[4] = {0xFF, 0xFF, 0xFF, 0xFF};   // by logical button: the physical key lit at press
+    uint8_t remote_key_[4] K2_BSS_ZERO;         // by logical button: 0 = none, 1..4 = physical key + 1
     bool suppress_chord_[4] K2_BSS_ZERO;
     bool suppress_rotated_press_[4] K2_BSS_ZERO;
     bool extremes_live_ K2_BSS_INIT(false);     // VBUS was live at the last tick: a rising edge resets the Home peaks and cards
@@ -799,7 +803,7 @@ private:
     bool capture_paint_critical_ K2_BSS_INIT(false);
     bool emk_ask_ K2_BSS_INIT(false);           // take_emk_ask(): the last VCONN miss wants the user's Go before the CC cycle
     bool em_cut_ K2_BSS_INIT(false);
-    int8_t conn_lock_ = -1;                     // open_connection / open_place -> build_menu: the place tab (Charger / Cable / Device)
+    uint8_t conn_lock_ K2_BSS_INIT(0);          // open_connection / open_place -> build_menu: 0 = none, 1..3 = conn::Tab + 1
     bool conn_actions_next_ K2_BSS_INIT(false); // open_place_actions / open_connection(spoof) -> build_menu: open on Actions sub-page
     bool conn_overview_next_ K2_BSS_INIT(false);// ring_show(Pos::Link) / open_place -> build_menu: open on 3-slice Overview
     bool place_next_ K2_BSS_INIT(false);        // ring_show -> build_menu: the PD diagnosis opens as the Log place
@@ -820,6 +824,21 @@ private:
     uint32_t opp_sig_[4] K2_BSS_ZERO;
     uint32_t lit_since_[4] K2_BSS_ZERO;
     Layout layout_ K2_BSS_ZERO;
+#ifdef __arm__
+    // All-zero default state, trivially destructible: k2_reset_main() zeroes .bss before static ctors.
+    union { shell::Band shell_; };
+    union { pclink::Tracker pc_; };
+    union { orientation::Tracker gravity_; };
+    union { RebootChord chord_; };
+    UiContext::Frozen snap_prev_ K2_BSS_ZERO;   // the live reading one snapshot window ago (note_last compares the next one with it)
+    union { home::SettledLevel sag_settle_; };
+    pd::Choice trig_choice_ K2_BSS_ZERO;
+    union { pd::CurrentSpikeFilter current_filter_; };
+    union { pd::HrRecovery hr_recover_; };
+    union { pd::PresentRead present_; };
+    pd::Link link_;
+    union { trig::Release fc_release_; };
+#else
     shell::Band shell_;
     pclink::Tracker pc_;
     orientation::Tracker gravity_;
@@ -834,13 +853,14 @@ private:
     pd::PresentRead present_;                   // present_cable's re-attach and survey
     pd::Link link_;
     trig::Release fc_release_;
+#endif
 
     // What outlives a page is resident: ctx_ sits right after the hot scalars & small trackers,
     // followed by the large sessions and share record, and the page arena LAST so live pages
     // are destroyed before anything they point at.
     UiContext ctx_;
 #if K2_TWIN
-    CompatSeed compat_seed_{};                  // initial slot seed consumed by build_menu(Menu::Compat)
+    CompatSeed compat_seed_ K2_BSS_ZERO;        // initial slot seed consumed by build_menu(Menu::Compat)
 #endif
     ShareRecord share_rec_;                     // the record the Share view shows: filled by the opener before the page exists
     ChargerTestSession charger_test_;

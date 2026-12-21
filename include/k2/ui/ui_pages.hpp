@@ -111,7 +111,7 @@ struct UiContext {
     struct Remembered {
         trend::Window home_window K2_BSS_INIT(trend::Window::S10);   // Home: the trend window OK short cycles (S10 = 0)
         home::Qty home_hero K2_BSS_INIT(home::Qty::W);               // Home: the hero quantity Long Back cycles (uiprefs, restored at boot; W = 0)
-        std::array<home::BoxKind, home::kBoxCount> home_boxes = home::kDefaultBoxes;   // Settings > Home boxes (uiprefs, restored at boot)
+        std::array<home::BoxKind, home::kBoxCount> home_boxes K2_BSS_INIT(home::kDefaultBoxes);   // Settings > Home boxes (uiprefs, restored at boot)
         home::BoxCycler boxes;                            // Home: the 3 configurable 74x66 boxes + attention dot
         home::Attention attention;                        // Home: what is changing now, drives box highlight/pull
         home::DiagDwell diag_dwell;                       // Home: when row 1 first showed each event finding
@@ -119,6 +119,7 @@ struct UiContext {
         int settings_sel K2_BSS_INIT(0);                  // Settings: the highlighted row
         int tools_sel K2_BSS_INIT(0);                     // Tools: the highlighted row
         trig::Model trigger;                              // FC trigger: the draft (protocol, target) survives cancel()
+#if K2_PDSTRESS
         struct PdStress {                                 // Tools > PD Stress: the setup the next START uses
             std::uint16_t mask = pdstress::kDefaultSeqMask;   // picked sequences (bit = pdstress::Seq)
             std::uint16_t closed_run K2_BSS_INIT(0);      // PdStressSession::run_no() of the result last saved or discarded
@@ -126,6 +127,7 @@ struct UiContext {
             std::uint8_t pace K2_BSS_INIT(0);             // pdstress::Options::pace
             std::uint8_t sel K2_BSS_INIT(0);              // the Setup list's cursor
         } pdstress;
+#endif
         struct PdSpec {                                   // Tools > PD Spec: which result the page has closed
             std::uint16_t closed_run K2_BSS_INIT(0);      // PdSpecSession::run_no() of the result last closed (the page opens Results for a newer run)
             bool unlocks K2_BSS_INIT(false);              // Review's Unlocks row: the next START judges the plain, EPR and Xiaomi cables in turn
@@ -548,10 +550,18 @@ private:
     const char* fc_words_ K2_BSS_INIT(nullptr);    // the footer words of the handshake the last start() opened (null: that protocol has none)
     charger_test::Runner runner_;
     report_card::Identity card_id_ K2_BSS_ZERO;
+#ifdef __arm__
+    union { report_card::ListTag list_; };   // all-zero default state (.bss already zeroed)
+#else
     report_card::ListTag list_ K2_BSS_ZERO;   // the list this run saw (card_id_.list points at it for the save); cls filled from the cable at the save
+#endif
     bool epr_differs_ K2_BSS_INIT(false);      // this run's EPR list did not match its start list (logged once, list_ kept SPR)
     bool epr_info_done_ K2_BSS_INIT(false);    // this run's SPR-mode EPR list (EPR_Get_Source_Cap answer) was judged (once)
+#ifdef __arm__
+    union { report_card::Card card_; };   // overwritten by card_ = Card{} in save_card() before any read
+#else
     report_card::Card card_ K2_BSS_ZERO;   // the run's card while save_card builds and stores it; a member, not a stack copy (the save path is stack-gated, tools/stack_depth.py)
+#endif
     std::array<report_card::DeltaLine, 8> delta_ K2_BSS_ZERO;
     size_t delta_n_ K2_BSS_INIT(0);
     charger_journal::ResumeGate gate_;
@@ -583,7 +593,7 @@ private:
     uint32_t preset_key_ K2_BSS_INIT(0);
     uint32_t run_t0_ K2_BSS_INIT(0);                  // when the run entered Running (the m:ss on screen)
     StrBuf<32> message_;
-    int selection_ K2_BSS_INIT(0), family_ K2_BSS_INIT(0), result_family_ = -1;
+    int selection_ K2_BSS_INIT(0), family_ K2_BSS_INIT(0), result_family_ K2_BSS_INIT(-1);
     // The Steps page opened from a PD Results line lists the steps behind that line's chips, a folded row ("Skipped") its units and
     // the PD steps no chip shows (result_line_, result_layout::line_has), the Xiaomi row its hunt steps (picked():
     // result_layout::row_has on this copy of the row), any other protocol row its own steps (row_has), a fact row (result_family_
@@ -603,7 +613,11 @@ private:
     waitplus::PlusWatch plus_watch_;     // paces the [WAKE] lines while + is held in Waiting (and 2 s after)
     pd::RdGap wait_gap_;                            // the Rd-off between the two attempts (and the warm START's detach gap)
     bool ra_live_ K2_BSS_INIT(false);               // the Ra mode just detached a live source: present_rd holds the Rd off for the gap
+#ifdef __arm__
+    union { raguard::PeakWindow guard_; };   // all-zero default state (.bss already zeroed)
+#else
     raguard::PeakWindow guard_;          // CC peaks over the last ~0.8 s while Cable / Review is open (a PLUS press sags CC2)
+#endif
     uint32_t guard_t_ K2_BSS_INIT(0);               // when the last sample went into guard_
     uint32_t reattach_t0_ K2_BSS_INIT(0);
     void reattach_begin(uint32_t now);

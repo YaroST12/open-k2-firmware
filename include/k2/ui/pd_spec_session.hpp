@@ -291,7 +291,11 @@ private:
     bool wait_hr_ K2_BSS_INIT(false);                                       // the Hard Reset for the cable went out (one per START, plus the wake's)
     bool wait_no_pd_ K2_BSS_ZERO;   // at START the link had settled on "source never offered PD" and no caps were held: no Hard Reset for the cable
     Wake wake_ K2_BSS_INIT(Wake::None);
+#ifdef __arm__
+    union { pd::CapsAsk fresh_; };   // all-zero default state (.bss already zeroed)
+#else
     pd::CapsAsk fresh_{};                       // the wait's Get_Source_Cap once the source read the presented cable (fresh_caps)
+#endif
     std::uint32_t fresh_rx_ K2_BSS_INIT(0);     // fusb302::caps_count() after its answer: the engine's START ask is not sent again
     std::uint32_t wake_req0_ K2_BSS_INIT(0);   // emk_spoof::requests() when the Hard Reset went out / the warm gap ended
     std::uint16_t wait_families_ K2_BSS_INIT(0);
@@ -308,7 +312,11 @@ private:
     bool cable_shown_ K2_BSS_ZERO;                   // present_cable armed an identity this START (Ra and spoof on)
     bool forget_ K2_BSS_ZERO;                        // the gap_ is forget_cable's: its attach goes out on a live source too
     std::uint32_t cable_req0_ K2_BSS_INIT(0);        // emk_spoof::requests() when the identity went on: more = the charger read it
+#ifdef __arm__
+    union { pdspec::Judged judged_; };   // all-zero default state (.bss already zeroed)
+#else
     pdspec::Judged judged_{};                        // what the runs of this START (a list change splits it) have judged (list_epoch.hpp)
+#endif
     bool seg_next_ K2_BSS_ZERO;                      // the finished run ended on a list change: the next segment follows its save
     std::uint16_t seg_fam_ K2_BSS_ZERO;              // the families and options the segment's START asked (the next one asks the same)
     std::uint8_t seg_opts_ K2_BSS_ZERO;
@@ -349,11 +357,15 @@ private:
     bool v6_said_ K2_BSS_ZERO;                       // the version 6 fallback was logged once this save
     std::uint16_t seen_ K2_BSS_INIT(0);
     report_card::Identity id_ K2_BSS_ZERO;           // the charger of the run (note_identity)
+#ifdef __arm__
+    union { report_card::ListTag list_; };   // all-zero default state (.bss already zeroed)
+#else
     report_card::ListTag list_ K2_BSS_ZERO;          // the list it saw (id_.list points at it); cls filled from cable_cls_ at the save
+#endif
     std::uint8_t cable_cls_ K2_BSS_INIT(0);          // the cable class of the run (report_card::kCls*)
     char mfr_[13] K2_BSS_ZERO;                       // its manufacturer text
     std::uint8_t num_pdos_ K2_BSS_INIT(0);           // the length of its source list
-    std::uint8_t foot_fam_ = 0xFF, foot_item_ = 0xFF, foot_items_ = 0xFF, foot_kind_ = 0xFF;
+    std::uint8_t foot_fam_ K2_BSS_INIT(0), foot_item_ K2_BSS_INIT(0), foot_items_ K2_BSS_INIT(0), foot_kind_ K2_BSS_INIT(0);
     StrBuf<28> foot_;
 };
 
