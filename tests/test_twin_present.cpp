@@ -70,6 +70,35 @@ void test_summary() {
     CHECK_STR(sum(Outcome{}), "no contract");
 }
 
+void test_summary_avs_epr() {
+    auto lvl = [](Kind k, std::uint16_t mv, std::uint16_t ma, std::uint32_t want_w, bool seen) {
+        Outcome o;
+        o.kind = k;
+        o.pos = 8;
+        o.mv = mv;
+        o.ma = ma;
+        o.mw = std::uint32_t(mv) * ma / 1000u;
+        o.want_mw = want_w * 1000u;
+        o.observed = seen;
+        return o;
+    };
+    CHECK_STR(sum(lvl(Kind::Avs, 20000, 2250, 45, false)), "AVS up to 45W");
+    CHECK_STR(sum(lvl(Kind::EprAvs, 36000, 3888, 140, false)), "EPR AVS up to 140W");
+    CHECK_STR(sum(lvl(Kind::Avs, 15000, 2000, 30, true)), "30W AVS");
+    CHECK_STR(sum(lvl(Kind::EprAvs, 36000, 3888, 140, true)), "140W EPR AVS");
+    CHECK_STR(sum(lvl(Kind::EprFixed, 28000, 5000, 140, false)), "140W EPR 28V");
+    CHECK_STR(sum(lvl(Kind::EprFixed, 28000, 3000, 140, false)), "84W of 140W");
+    std::array<char, 24> b{};
+    const Outcome a = lvl(Kind::EprAvs, 30000, 3000, 140, false);
+    CHECK_COND(present::summary(a, b) <= 18);   // the widest word: "EPR AVS up to 140W"
+    present::proof(live::Verdict::Granted, 30012, a, b);
+    CHECK_STR(b.data(), "EPR AVS ok 30.0V");
+    present::proof(live::Verdict::Granted, 28012, lvl(Kind::EprFixed, 28000, 5000, 140, false), b);
+    CHECK_STR(b.data(), "140W EPR 28V ok 28.0V");
+    CHECK_STR(present::avs_late_text(false), "AVS listed after PPS: the device may not use it");
+    CHECK_STR(present::avs_late_text(true), "AVS after PPS: may be unused");
+}
+
 void test_summary_fits() {
     // The widest outcome: three digits of watts on both sides.
     Outcome o = pps(21000, 5000, 240, Limiter::Charger);
@@ -193,6 +222,7 @@ void test_footer() {
 int main() {
     test_summary();
     test_summary_fits();
+    test_summary_avs_epr();
     test_note();
     test_verdict_line();
     test_is_full();

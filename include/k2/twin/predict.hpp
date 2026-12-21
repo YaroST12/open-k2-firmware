@@ -14,9 +14,20 @@
 //     sink PDO, the current the device says it needs there (USB PD 3.1 6.4.1.3.1). Never more than the charger advertises.
 //  3. A programmable (PPS) source PDO is usable against each PPS APDO of the twin whose voltage range overlaps it; the voltage is
 //     the top of the overlap, the current min(source, twin) as in rule 2, the power voltage x current.
-//  4. Kind first, then power. A PPS level above 5 V beats every fixed level whatever the power: a device that lists a PPS APDO
-//     takes it (direct charge), so a PPS range that overlaps the twin's wins even against a fixed level of more watts. Inside a
-//     kind the highest power wins, then the higher voltage (less current in the cable), then the lower position. A PPS answer is
+//  3b. An AVS source PDO (SPR AVS 9-15/20 V, EPR AVS 15-48 V) is usable against each AVS sink PDO of the SAME class (SPR with SPR,
+//     EPR with EPR; the twin's EPR words are twin.hpp epr[]) whose range overlaps it, as rule 3: the voltage is the top of the
+//     overlap, the current min(source, twin) at that voltage (SPR: the APDO's 15 V / 20 V current field; EPR: its PDP over the
+//     voltage, at most 5 A), the power voltage x current. A fixed source level above 20 V (EPR fixed) takes the twin's EPR fixed
+//     word of the same voltage, rule 1.
+//  3c. EPR (any level above 20 V) needs all three: the charger lists it (its EPR list, positions 8..: the live list when it is the
+//     EPR one, else the informational EPR_Get_Source_Cap list the caller passes), the twin has the matching EPR sink word, and a
+//     cable known to carry it (Facts::cable_mv at the level: an unknown cable never gets EPR; a cable at 20 V or less refuses it).
+//  4. Kind first, then power. A programmable level above 5 V (PPS, SPR AVS or EPR AVS: one group, the device ranges over a
+//     window) beats every fixed level whatever the power: a device that lists a PPS or AVS APDO takes it (direct charge), so a
+//     range that overlaps the twin's wins even against a fixed level of more watts. Fixed and EPR fixed levels rank together.
+//     Inside a group the highest power wins, then the higher voltage (less current in the cable), then the lower position: AVS
+//     against PPS is settled by power alone (an AVS range runs higher and carries more watts; at equal watts the higher voltage
+//     wins), because the twin declared both and the charger can only serve what it lists. A PPS answer is
 //     a RANGE, not an operating point: its voltage is the top of the overlap and its power the most the device could be given
 //     ("PPS, up to 33W"); the device picks its own voltage inside the range (a direct-charge phone runs ~8-9 V). The live proof
 //     asks for that top. A PPS range that tops out at 5 V is no step up and ranks with the 5 V level.
@@ -41,8 +52,14 @@
 //     `Charger`.
 // 11. A learned kind preference (Twin::pref) replaces rule 4's default: a twin whose last sniff saw it take a fixed level above 5 V
 //     while a PPS range was offered ranks fixed above 5 V before PPS (it still falls back to the other kind when its own has no
-//     usable level); a twin that took PPS with fixed levels on offer, and a twin never seen choosing, rank PPS first. It applies to
-//     any charger, not only an exact-shape match; rule 7's exact-shape Request still wins when it applies.
+//     usable level); a twin that took PPS with fixed levels on offer, and a twin never seen choosing, rank PPS first. A twin that
+//     took AVS (SPR or EPR) while fixed or PPS levels were on offer ranks its AVS levels above PPS and fixed (pref Avs); a pref
+//     Fixed moves EPR fixed with the fixed levels. It applies to any charger, not only an exact-shape match; rule 7's exact-shape
+//     Request still wins when it applies. A learned pref overrides rule 4's power order.
+// 12. AVS ordering caution (Outcome::avs_late): the charger lists an SPR AVS APDO after a PPS APDO (USB PD R3.2 6.4.1.1 order:
+//     fixed, battery, variable, SPR AVS, then PPS: PD Spec's pdo_order, kOrdAvsPps) and the twin wants AVS (a pref Avs, an SPR AVS
+//     sink word, or a sniffed AVS Request). The prediction still states its result; the flag says the device may not use the AVS
+//     level at that charger. Reported by users for newer phones, not verified on a device.
 //
 // WHERE THIS DEVIATES FROM THE SPEC. USB PD lets a sink Request any source PDO that meets its needs, and real sinks do not
 // stay inside their own Sink_Capabilities (a phone with a PPS APDO may take a 9 V fixed level it did not list; a laptop may
@@ -50,7 +67,7 @@
 // correction from what it actually did. Two more deviations are deliberate: rule 4 puts PPS before power (the OnePlus 15, with a
 // PPS APDO among its sink PDOs, always takes PPS even when a fixed level offers more watts), and a PPS prediction is "up to" its
 // top-of-overlap power, not the point the device settles on. Rule 11 is the per-device correction from a sniff that saw it choose.
-// Not modelled: Variable and Battery PDOs on the CHARGER's side (the twin's are, rule 1), SPR AVS and EPR levels (a twin holds SPR words only),
+// Not modelled: Variable and Battery PDOs on the CHARGER's side (the twin's are, rule 1), the SPR AVS level in EPR mode,
 // and anything a vendor protocol adds (Xiaomi 6 A, SuperVOOC, Apple's own steps).
 #pragma once
 #include <algorithm>
@@ -61,11 +78,13 @@
 #include "k2/core/rd_intent.hpp"
 #include "k2/pd/pd.hpp"
 #include "k2/pd/pd_sink.hpp"
+#include "k2/pdspec/plan.hpp"
 #include "k2/twin/twin.hpp"
 
 namespace k2::twin {
 
-enum class Kind : std::uint8_t { None, Fixed, Pps, FiveV };
+// Append-only: the numbers are the wire's (wire.hpp) and the tools' (twin_proto.py KINDS, k2proto.js TWIN_KINDS).
+enum class Kind : std::uint8_t { None, Fixed, Pps, FiveV, Avs, EprFixed, EprAvs };
 enum class Limiter : std::uint8_t { None, Device, Charger, Cable };
 
 // What the caller knows besides the lists. 0 = not known.
@@ -84,7 +103,10 @@ struct Outcome {
     bool mismatch = false;     // the RDO would carry Capability Mismatch
     bool observed = false;     // from the device's own sniffed Request (rule 7), not the policy
     Limiter limiter = Limiter::None;
+    bool avs_late = false;     // rule 12: the charger lists SPR AVS after PPS and the twin wants AVS
 };
+
+inline constexpr std::uint16_t kSprMaxMv = 20000;   // above this a level is an EPR one (rule 3c)
 
 namespace detail {
 
@@ -101,19 +123,38 @@ struct Cand {
     bool cable_clip = false;     // the cable, not the source or the twin, set the current or the voltage
 };
 
+constexpr bool epr_avs(const pd::Pdo& p) { return (p.raw >> 28) == 0xD; }
+constexpr bool programmable(Kind k) { return k == Kind::Pps || k == Kind::Avs || k == Kind::EprAvs; }
+constexpr bool epr_kind(Kind k) { return k == Kind::EprFixed || k == Kind::EprAvs; }   // PPS may top 20 V (21 V) and is still SPR
+// Rule 3c: an EPR level needs a cable known to carry more than 20 V (0 = not known: no EPR).
+constexpr bool epr_blocked(Kind k, const Facts& f) { return epr_kind(k) && f.cable_mv <= kSprMaxMv; }
+
 constexpr Kind kind_at(const pd::Pdo& p, std::uint16_t mv) {
-    return p.type == pd::PdoType::Pps ? Kind::Pps : (mv == pd::kVsafe5vMv ? Kind::FiveV : Kind::Fixed);
+    if (p.type == pd::PdoType::Pps) return Kind::Pps;
+    if (p.type == pd::PdoType::Avs) return epr_avs(p) ? Kind::EprAvs : Kind::Avs;
+    return mv == pd::kVsafe5vMv ? Kind::FiveV : mv > kSprMaxMv ? Kind::EprFixed : Kind::Fixed;
 }
 
-// Rules 4 and 11 order: the preferred kind above 5 V (PPS unless the twin's pref says fixed), then the other kind above 5 V, then
-// the rest (5 V levels); inside a group more power, then the higher voltage; an equal candidate keeps the earlier position.
-constexpr int group(const Cand& c, bool fixed_first) {
-    if (c.mv <= pd::kVsafe5vMv) return 0;
-    return (c.kind == Kind::Pps) != fixed_first ? 2 : 1;
+// The current an AVS APDO gives at `mv` (rule 3b): an SPR one from its 15 V / 20 V field, an EPR one its PDP over the voltage, at most 5 A.
+inline std::uint16_t avs_ma(const pd::Pdo& p, std::uint16_t mv) {
+    if (!epr_avs(p)) return pd::current_limit_ma(p, mv);
+    if (mv == 0) return 0;
+    return std::uint16_t(std::min<std::uint32_t>(p.max_mw * 1000u / mv, 5000u));
 }
-constexpr bool better(const Cand& a, const Cand& b, bool fixed_first) {
+
+// Rules 4 and 11 order: the group a level is in. 0 = the 5 V level; 1 fixed (EPR fixed too) and 2 programmable (PPS, AVS) above 5 V;
+// a learned pref lifts its own kind to 3 (Pps: PPS only; Avs: both AVS kinds; Fixed: fixed and EPR fixed).
+constexpr int group(const Cand& c, KindPref pref) {
+    if (c.mv <= pd::kVsafe5vMv) return 0;
+    const bool prog = programmable(c.kind);
+    const bool lifted = (pref == KindPref::Fixed && !prog) || (pref == KindPref::Pps && c.kind == Kind::Pps) ||
+                        (pref == KindPref::Avs && (c.kind == Kind::Avs || c.kind == Kind::EprAvs));
+    return lifted ? 3 : prog ? 2 : 1;
+}
+// Inside a group more power, then the higher voltage; an equal candidate keeps the earlier position.
+constexpr bool better(const Cand& a, const Cand& b, KindPref pref) {
     if (b.kind == Kind::None) return true;
-    const int ga = group(a, fixed_first), gb = group(b, fixed_first);
+    const int ga = group(a, pref), gb = group(b, pref);
     if (ga != gb) return ga > gb;
     if (a.mw != b.mw) return a.mw > b.mw;
     return a.mv > b.mv;
@@ -134,7 +175,20 @@ constexpr std::uint16_t sink_ma_at(const pd::Pdo& s, std::uint16_t mv) {
     return std::uint16_t(ma > 0xFFFFu ? 0xFFFFu : ma);
 }
 
-// Fills `c` for source PDO `p` at position `pos` against sink PDO `s` (a decoded fixed or PPS word); false when unusable (rules 1-3, 8).
+// Every level of the source by position (1-based): the live list's own, then, when that is the SPR list, the informational EPR list's
+// positions 8.. (the levels above 20 V). `fn(pdo, pos)` returns true to stop.
+template <class Fn>
+inline void each_source(const pd::SourceCaps& caps, const pd::SourceCaps* epr, Fn&& fn) {
+    const std::size_t n = std::min<std::size_t>(caps.num_pdos, caps.pdos.size());
+    for (std::size_t i = 0; i < n; ++i)
+        if (fn(caps.pdos[i], std::uint8_t(i + 1))) return;
+    if (epr == nullptr || epr == &caps || caps.epr || !epr->valid || !epr->epr) return;
+    const std::size_t m = std::min<std::size_t>(epr->num_pdos, epr->pdos.size());
+    for (std::size_t i = 7; i < m; ++i)   // the EPR list's positions 8..
+        if (fn(epr->pdos[i], std::uint8_t(i + 1))) return;
+}
+
+// Fills `c` for source PDO `p` at position `pos` against sink PDO `s` (a decoded word); false when unusable (rules 1-3b, 8).
 inline bool candidate(const pd::Pdo& p, std::uint8_t pos, const pd::Pdo& s, const Facts& f, Cand& c) {
     c = Cand{};
     c.pos = pos;
@@ -145,16 +199,19 @@ inline bool candidate(const pd::Pdo& p, std::uint8_t pos, const pd::Pdo& s, cons
         c.need_ma = sink_ma_at(s, p.max_mv);
         c.lim_ma = clip_ma(p.max_ma, f);
         c.cable_clip = c.lim_ma < std::min(p.max_ma, c.need_ma);
-    } else if (p.type == pd::PdoType::Pps && s.type == pd::PdoType::Pps) {
+    } else if ((p.type == pd::PdoType::Pps && s.type == pd::PdoType::Pps) ||
+               (p.type == pd::PdoType::Avs && s.type == pd::PdoType::Avs && (p.raw >> 28) == (s.raw >> 28))) {
+        const bool avs = p.type == pd::PdoType::Avs;
         const std::uint16_t lo = std::max(p.min_mv, s.min_mv);
         std::uint16_t hi = std::min(p.max_mv, s.max_mv);
         c.cable_clip = f.cable_mv != 0 && f.cable_mv < hi;
         if (c.cable_clip) hi = f.cable_mv;
         if (hi < lo) return false;
         c.mv = hi;
-        c.need_ma = s.max_ma;
-        c.lim_ma = clip_ma(p.max_ma, f);
-        c.cable_clip = c.cable_clip || c.lim_ma < std::min(p.max_ma, s.max_ma);
+        const std::uint16_t src = avs ? avs_ma(p, hi) : p.max_ma;
+        c.need_ma = avs ? avs_ma(s, hi) : s.max_ma;
+        c.lim_ma = clip_ma(src, f);
+        c.cable_clip = c.cable_clip || c.lim_ma < std::min(src, c.need_ma);
     } else {
         return false;
     }
@@ -166,66 +223,84 @@ inline bool candidate(const pd::Pdo& p, std::uint8_t pos, const pd::Pdo& s, cons
 }
 
 // Rule 7: the candidate the device's sniffed Request names in the new list, or false when the list has no PDO of that shape.
-inline bool observed_candidate(const Twin& t, const pd::SourceCaps& caps, const pd::Pdo* sink, std::size_t n_sink, const Facts& f, Cand& c) {
+inline bool observed_candidate(const Twin& t, const pd::SourceCaps& caps, const pd::SourceCaps* epr, const pd::Pdo* sink, std::size_t n_sink,
+                               const Facts& f, Cand& c) {
     if (!t.has_request()) return false;
     const pd::Pdo sp = pd::decode_pdo(t.rdo_pdo);
     const pd::Rdo r = pd::decode_rdo(t.rdo, &sp);
-    if (r.op_ma == 0 || (sp.type != pd::PdoType::Fixed && sp.type != pd::PdoType::Pps)) return false;
+    const bool avs = sp.type == pd::PdoType::Avs;
+    if (r.op_ma == 0 || (sp.type != pd::PdoType::Fixed && sp.type != pd::PdoType::Pps && !avs)) return false;
     std::uint16_t sink_ma = 0;   // the twin's own figure for that voltage, when it listed one (a Variable / Battery range counts, rule 1b)
     for (std::size_t i = 0; i < n_sink; ++i) {
         const pd::Pdo& s = sink[i];
         if (sp.type == pd::PdoType::Fixed) {
             if (sink_takes(s, sp.max_mv)) sink_ma = std::max(sink_ma, sink_ma_at(s, sp.max_mv));
-        } else if (s.type == pd::PdoType::Pps && r.mv >= s.min_mv && r.mv <= s.max_mv) {
-            sink_ma = std::max(sink_ma, s.max_ma);
+        } else if (s.type == sp.type && r.mv >= s.min_mv && r.mv <= s.max_mv && (!avs || (s.raw >> 28) == (sp.raw >> 28))) {
+            sink_ma = std::max(sink_ma, avs ? avs_ma(s, r.mv) : s.max_ma);
         }
     }
-    const std::uint16_t need = r.op_ma < sp.max_ma ? r.op_ma : std::max(r.op_ma, sink_ma);
-    const std::size_t n = std::min<std::size_t>(caps.num_pdos, caps.pdos.size());
-    for (std::size_t i = 0; i < n; ++i) {
-        const pd::Pdo& p = caps.pdos[i];
-        if (p.type != sp.type) continue;
+    const std::uint16_t asked_of = avs ? avs_ma(sp, r.mv) : sp.max_ma;
+    const std::uint16_t need = r.op_ma < asked_of ? r.op_ma : std::max(r.op_ma, sink_ma);
+    bool found = false;
+    each_source(caps, epr, [&](const pd::Pdo& p, std::uint8_t pos) {
+        if (p.type != sp.type || (avs && (p.raw >> 28) != (sp.raw >> 28))) return false;
         std::uint16_t mv;
         if (sp.type == pd::PdoType::Fixed) {
-            if (p.max_mv != sp.max_mv) continue;
+            if (p.max_mv != sp.max_mv) return false;
             mv = p.max_mv;
         } else {
-            if (r.mv < p.min_mv || r.mv > p.max_mv) continue;
+            if (r.mv < p.min_mv || r.mv > p.max_mv) return false;
             mv = r.mv;
         }
-        if (f.cable_mv != 0 && mv > f.cable_mv) continue;
+        if (f.cable_mv != 0 && mv > f.cable_mv) return false;
         c = Cand{};
-        c.pos = std::uint8_t(i + 1);
+        c.pos = pos;
         c.mv = mv;
         c.need_ma = need;
-        c.lim_ma = clip_ma(p.max_ma, f);
-        c.cable_clip = c.lim_ma < std::min(p.max_ma, need);
+        c.lim_ma = clip_ma(avs ? avs_ma(p, mv) : p.max_ma, f);
+        c.cable_clip = c.lim_ma < std::min(avs ? avs_ma(p, mv) : p.max_ma, need);
         c.ma = std::min(c.lim_ma, need);
-        if (c.ma == 0) return false;
-        c.kind = kind_at(p, c.mv);
-        c.mw = mw_of(c.mv, c.ma);
-        c.observed = true;
-        return true;
-    }
-    return false;
+        if (c.ma != 0) {
+            c.kind = kind_at(p, c.mv);
+            c.mw = mw_of(c.mv, c.ma);
+            c.observed = true;
+            found = true;
+        }
+        return true;   // the first PDO of that shape decides, usable or not
+    });
+    return found;
+}
+
+// Rule 12's wish: the twin wants an SPR AVS level (a pref, a sink word of that class, or a sniffed AVS Request).
+inline bool wants_spr_avs(const Twin& t) {
+    if (t.pref == KindPref::Avs) return true;
+    for (std::size_t i = 0; i < t.num_pdos && i < t.pdos.size(); ++i)
+        if ((t.pdos[i] >> 28) == 0xE) return true;
+    return t.has_request() && (t.rdo_pdo >> 28) == 0xE;
+}
+// Rule 12's order: PD Spec's judgement of the list (the one implementation), kept out of line.
+[[gnu::noinline]] inline bool avs_after_pps(const pd::SourceCaps& caps) {
+    return (pdspec::pdo_order(caps).bits & pdspec::kOrdAvsPps) != 0;
 }
 
 }  // namespace detail
 
-// The best power the twin says it can take: any sink PDO (fixed V x I, PPS and Variable top voltage x current, Battery its power),
-// and, when it has sink PDOs, its sniffed Request (the voltage it asked at x the operating current it asked for: a device may take
-// more than it lists). 0 for an empty twin; a twin made from a Request alone stays 0 (the outcome carries what it asked).
+// The best power the twin says it can take: any sink PDO (fixed V x I, PPS and Variable top voltage x current, Battery and AVS their power;
+// the EPR words too), and, when it has sink PDOs, its sniffed Request (the voltage it asked at x the operating current it asked for: a
+// device may take more than it lists). 0 for an empty twin; a twin made from a Request alone stays 0 (the outcome carries what it asked).
+inline std::uint32_t sink_power_mw(const pd::Pdo& s) {
+    if (s.type == pd::PdoType::Fixed || s.type == pd::PdoType::Pps || s.type == pd::PdoType::Variable) return detail::mw_of(s.max_mv, s.max_ma);
+    if (s.type == pd::PdoType::Battery || s.type == pd::PdoType::Avs) return s.max_mw;
+    return 0;
+}
 inline std::uint32_t want_mw(const Twin& t) {
     std::uint32_t best = 0;
-    for (std::size_t i = 0; i < t.num_pdos && i < t.pdos.size(); ++i) {
-        const pd::Pdo s = pd::decode_pdo(t.pdos[i]);
-        if (s.type == pd::PdoType::Fixed || s.type == pd::PdoType::Pps || s.type == pd::PdoType::Variable) best = std::max(best, detail::mw_of(s.max_mv, s.max_ma));
-        else if (s.type == pd::PdoType::Battery) best = std::max(best, s.max_mw);
-    }
+    for (std::size_t i = 0; i < t.num_pdos && i < t.pdos.size(); ++i) best = std::max(best, sink_power_mw(pd::decode_pdo(t.pdos[i])));
+    for (std::size_t i = 0; i < t.num_epr && i < t.epr.size(); ++i) best = std::max(best, sink_power_mw(pd::decode_pdo(t.epr[i])));
     if (best != 0 && t.has_request()) {
         const pd::Pdo sp = pd::decode_pdo(t.rdo_pdo);
         const pd::Rdo r = pd::decode_rdo(t.rdo, &sp);
-        if (sp.type == pd::PdoType::Fixed || sp.type == pd::PdoType::Pps) best = std::max(best, detail::mw_of(r.mv, r.op_ma));
+        if (sp.type == pd::PdoType::Fixed || sp.type == pd::PdoType::Pps || sp.type == pd::PdoType::Avs) best = std::max(best, detail::mw_of(r.mv, r.op_ma));
     }
     return best;
 }
@@ -244,27 +319,33 @@ inline Grade grade(const Outcome& o, std::uint32_t want) {
     return Grade::Poor;
 }
 
-// Rules 1-10. `caps` is the charger's list as in hand (SourceCaps::pdos by position).
-inline Outcome predict(const Twin& t, const pd::SourceCaps& caps, const Facts& f) {
+// Rules 1-12. `caps` is the charger's list as in hand (SourceCaps::pdos by position); `epr` the informational EPR list read beside an SPR
+// list (nullptr = none read: the charger then offers no EPR level, rule 3c).
+inline Outcome predict(const Twin& t, const pd::SourceCaps& caps, const Facts& f, const pd::SourceCaps* epr = nullptr) {
     Outcome out;
     if (!caps.valid || caps.num_pdos == 0 || (t.num_pdos == 0 && !t.has_request())) return out;
-    pd::Pdo sink[kMaxSinkPdos];
-    const std::size_t ns = std::min<std::size_t>(t.num_pdos, kMaxSinkPdos);
-    for (std::size_t i = 0; i < ns; ++i) sink[i] = pd::decode_pdo(t.pdos[i]);
+    out.avs_late = detail::wants_spr_avs(t) && detail::avs_after_pps(caps);   // rule 12
+    pd::Pdo sink[kMaxSinkPdos + kMaxEprPdos];   // the SPR words, then the EPR ones
+    const std::size_t nspr = std::min<std::size_t>(t.num_pdos, kMaxSinkPdos);
+    std::size_t ns = nspr;
+    for (std::size_t i = 0; i < nspr; ++i) sink[i] = pd::decode_pdo(t.pdos[i]);
+    for (std::size_t i = 0; i < t.num_epr && i < kMaxEprPdos; ++i) sink[ns++] = pd::decode_pdo(t.epr[i]);
     // Rule 6. A twin with no sink PDOs (made from a sniffed Request alone) has only rule 7 to go by.
-    if (ns != 0 && (sink[0].type != pd::PdoType::Fixed || sink[0].max_mv != pd::kVsafe5vMv)) return out;
-    const bool higher_cap = ns != 0 && (t.pdos[0] & kPdoHigherCapability) != 0;
+    if (nspr != 0 && (sink[0].type != pd::PdoType::Fixed || sink[0].max_mv != pd::kVsafe5vMv)) return out;
+    const bool higher_cap = nspr != 0 && (t.pdos[0] & kPdoHigherCapability) != 0;
 
     detail::Cand best;
-    const bool seen = detail::observed_candidate(t, caps, sink, ns, f, best);   // rule 7
+    const bool seen = detail::observed_candidate(t, caps, epr, sink, ns, f, best);   // rule 7
     if (!seen && ns != 0) {
-        const std::size_t n = std::min<std::size_t>(caps.num_pdos, caps.pdos.size());
-        for (std::size_t i = 0; i < n; ++i) {
+        detail::each_source(caps, epr, [&](const pd::Pdo& p, std::uint8_t pos) {
             for (std::size_t j = 0; j < ns; ++j) {
                 detail::Cand c;
-                if (detail::candidate(caps.pdos[i], std::uint8_t(i + 1), sink[j], f, c) && detail::better(c, best, t.pref == KindPref::Fixed)) best = c;
+                if (!detail::candidate(p, pos, sink[j], f, c)) continue;
+                if (detail::epr_blocked(c.kind, f)) continue;   // rule 3c: no EPR on a cable not known to carry it
+                if (detail::better(c, best, t.pref)) best = c;
             }
-        }
+            return false;
+        });
     }
     if (best.kind == Kind::None) return out;
 
@@ -293,7 +374,7 @@ inline pd::Choice to_choice(const Outcome& o) {
     pd::Choice c;
     if (o.kind == Kind::None) return c;
     c.pos = o.pos;
-    c.mv = o.kind == Kind::Pps ? o.mv : 0;
+    c.mv = detail::programmable(o.kind) ? o.mv : 0;   // a programmable level carries its voltage
     c.ma = o.ma;
     return c;
 }
