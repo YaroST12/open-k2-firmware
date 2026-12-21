@@ -7,13 +7,16 @@
 // ONE TWIN, STEP BY STEP
 //  1. Plan.     predict() against the list the charger shows now. Nothing usable, or a level above the monitor ceiling
 //               (pd::fits_monitor), ends the twin as Skipped before anything is touched.
-//  2. Attach.   Env::impersonate(twin) points the sink's Get_Sink_Cap answer at the twin's PDOs (pd::Sink::set_sink_cap_override),
+//  2. Attach.   Env::impersonate(twin) points the sink's Get_Sink_Cap answer at the twin's PDOs (pd::Sink::set_sink_cap_override;
+//               its EPR objects, pd::Sink::set_sink_epr_override, answer EPR_Get_Sink_Cap),
 //               then the K2 attaches afresh (Rd off until VBUS is dark, Rd on; a self-powered K2 does a Soft_Reset instead, its
 //               pinned Rd never opens), so the charger reads the sink capabilities of the twin and not of the K2.
 //  3. Caps.     Wait for the charger's list and the automatic 5 V contract, then predict again on THAT list (a charger may list
 //               other levels for another sink; the second prediction is the one that is requested).
 //  4. Request.  The Request predict chose, built by pd::plan_request with hunt = false: never more current than advertised,
-//               never above the monitor ceiling. Accept and PS_RDY decide Refused / NoPsRdy / Reset.
+//               never above the monitor ceiling. Accept and PS_RDY decide Refused / NoPsRdy / Reset. An AVS level carries its
+//               voltage (the top of the overlap) like a PPS one; an EPR level (position 8..) is asked from SPR mode and the sink
+//               enters EPR itself first (pd::Sink::trigger), answering the source's EPR_Get_Sink_Cap with the twin's EPR words.
 //  5. Hold.     VBUS must sit in the level's band, continuously, for kHoldMs (a fixed level is judged on the running mean
 //               kBandTauMs of charger_test, burst-mode ripple is no failure; a PPS level and 5 V on the raw sample).
 //               kBandWaitMs without it: OutOfBand. A sample above pd::overcap_abort_mv, or the engine's own overvoltage
@@ -139,6 +142,7 @@ struct Input {
     std::uint32_t now = 0;
     int vbus_mv = -1;                         // power::vbus_fast_mv(), -1 unknown
     const pd::SourceCaps* caps = nullptr;     // the charger's list as it is now
+    const pd::SourceCaps* epr = nullptr;      // the EPR list read beside it (EPR_Get_Source_Cap), nullptr = none: no EPR level is planned
     std::uint32_t caps_seq = 0;               // fusb302::caps_count(): moves with every Source_Capabilities
     pd::SinkStatus sink{};
     Facts facts{};                            // the source's power claim and the cable in the path
@@ -317,7 +321,7 @@ private:
     bool plan(const Twin& tw, const Input& in, Outcome& o, Skip& why) const {
         why = Skip::None;
         if (in.caps == nullptr) { why = Skip::NoPrediction; return false; }
-        o = predict(tw, *in.caps, in.facts);
+        o = predict(tw, *in.caps, in.facts, in.epr);
         if (o.kind == Kind::None) { why = Skip::NoPrediction; return false; }
         if (!pd::fits_monitor(o.mv, in.cap_mv)) { why = Skip::AboveCeiling; return false; }
         return true;
@@ -433,7 +437,7 @@ private:
         if (kind_ == Kind::FiveV) return pd::is_vsafe5(mv);
         const int level = int(target_mv_);
         const int margin = std::max(100, level / 20);
-        if (kind_ == Kind::Pps) {
+        if (detail::programmable(kind_)) {   // a PPS, SPR AVS or EPR AVS range: the device's own voltage, judged on the sample
             const bool down = from_mv_ > level;
             return mv >= level - margin && mv <= (down || from_mv_ <= 0 ? pd::programmable_ceiling_mv(level) : level + margin);
         }
@@ -455,7 +459,7 @@ private:
         const std::uint32_t gap = in.now - last_t_;
         last_t_ = in.now;
         int level = v;
-        if (kind_ == Kind::Fixed) {
+        if (kind_ == Kind::Fixed || kind_ == Kind::EprFixed) {
             if (gap > 250) band_.clear();   // missing samples cannot be averaged across
             if (v < 0 || std::abs(v - int(target_mv_)) * 100 > int(target_mv_) * int(charger_test::kBandGrossPct)) {
                 band_.clear();

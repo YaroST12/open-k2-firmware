@@ -33,6 +33,7 @@ struct ModuleState {
     std::size_t inline_name_n = 0;
     // The words the sink engine answers Get_Sink_Cap with while a twin is impersonated: the engine keeps the pointer, not a copy.
     std::array<std::uint32_t, twin::kMaxSinkPdos> words{};
+    std::array<std::uint32_t, twin::kMaxEprPdos> epr_words{};   // the twin's EPR objects, same lifetime
 };
 constinit ModuleState g_st;
 
@@ -46,7 +47,8 @@ public:
             return;
         }
         g_st.words = t->pdos;
-        fusb302::sink_cap_override(g_st.words.data(), t->num_pdos);
+        g_st.epr_words = t->epr;
+        fusb302::sink_cap_override(g_st.words.data(), t->num_pdos, g_st.epr_words.data(), t->num_epr);
     }
 
     void detach() override { fusb302::unit_detach(); }
@@ -166,7 +168,7 @@ bool source_is_device() {
 bool predict(const twin::Twin& t, twin::Outcome& out) {
     const pd::SourceCaps& caps = pd::active_caps();   // the debug fake list too: `twin predict` is a calculation
     if (!caps.valid || source_is_device()) return false;
-    out = twin::predict(t, caps, facts_now());
+    out = twin::predict(t, caps, facts_now(), &fusb302::epr_info_list());   // the EPR list read beside an SPR one (invalid: none)
     return true;
 }
 
@@ -181,6 +183,11 @@ std::uint32_t predict_stamp() {
         mix(f.claim_w);
         mix(f.cable_ma);
         mix(f.cable_mv);
+        const pd::SourceCaps& e = fusb302::epr_info_list();   // a list heard later moves EPR levels in or out of the predictions
+        if (e.valid && e.epr) {
+            mix(e.num_pdos);
+            for (std::size_t i = 7; i < e.num_pdos && i < e.pdos.size(); ++i) mix(e.pdos[i].raw);
+        }
     }
     return h;
 }

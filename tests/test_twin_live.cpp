@@ -51,6 +51,8 @@ struct Sim : Env {
     std::vector<std::string> log;
     std::map<std::uint8_t, Slot> recorded;
     pd::SourceCaps caps = kC1, caps_after = kC1;
+    pd::SourceCaps epr_list{};   // the EPR list read beside the SPR one (invalid = none)
+    Facts facts{};
     bool swap_caps = false, no_caps = false, never_dark = false, self_powered = false, busy = false, inline_link = false;
     // A charger that has not offered yet: it lists `offer` once the K2 presents Rd (wake), unless wake_answers is false.
     bool wakeable = false, wake_refused = false, wake_answers = true;
@@ -119,7 +121,10 @@ struct Sim : Env {
     void record(std::uint8_t seq_no, const Slot& s) override { recorded[seq_no] = s; log.push_back(std::string("record ") + std::to_string(seq_no) + " " + name(s.verdict)); }
     void finished(Reason why) override { finished_called = true; fin = why; char d[32]; log.push_back(std::string("finished ") + std::string(k2::strpack::unpack(name(why), d))); }
 
-    int level_of(const pd::Choice& c) const { return c.mv != 0 ? int(c.mv) : int(caps.pdos[c.pos - 1].max_mv); }
+    int level_of(const pd::Choice& c) const {
+        if (c.mv != 0) return int(c.mv);
+        return int(c.pos <= caps.num_pdos ? caps.pdos[c.pos - 1].max_mv : epr_list.pdos[c.pos - 1].max_mv);
+    }
 
     void fire() {
         if (ev == Ev::None || now < ev_at) return;
@@ -157,6 +162,8 @@ struct Sim : Env {
         in.now = now;
         in.vbus_mv = vbus;
         in.caps = &caps;
+        in.epr = epr_list.valid ? &epr_list : nullptr;
+        in.facts = facts;
         in.caps_seq = seq;
         in.sink = sink;
         in.cap_mv = cap_mv;
@@ -658,7 +665,94 @@ static void test_wake_then_skipped_twin_still_ends_done() {
     CHECK_EQ(s.count_of("detach"), 0);                               // nothing was impersonated: the wake is the whole run
 }
 
+// AVS and EPR levels: the twin is proven at the level predict() chose, the request carries the AVS voltage, an EPR level is asked by its
+// position in the EPR list, the monitor ceiling keeps the proof under it, and a twin without the matching words is skipped.
+static void test_avs_and_epr_levels() {
+    constexpr std::uint32_t savs = 0xE0000000u | (300u << 10) | 500u;   // SPR AVS 9-20 V: 3 A to 15 V, 5 A to 20 V
+    constexpr std::uint32_t twin_savs = 0xE0000000u | (200u << 10) | 225u;   // the device: 2 A / 2.25 A
+    {   // SPR AVS: 20 V at the device's 2.25 A, position 3
+        Sim s;
+        s.caps = s.caps_after = caps_of({fx(5000, 3000), fx(9000, 3000), savs});
+        s.twins[4] = twin_of({0x0A01912C, twin_savs}, "AvsPhone");
+        CHECK_EQ(int(s.start({4})), int(Refusal::None));
+        s.run();
+        CHECK_EQ(int(s.r.slot(4).verdict), int(Verdict::Granted));
+        CHECK_EQ(s.last.pos, 3u);
+        CHECK_EQ(s.last.mv, 20000u);
+        CHECK_EQ(s.last.ma, 2250u);
+        CHECK_COND(s.r.slot(4).measured_mv == 20000);
+    }
+    {   // EPR: a 140 W charger's list beside its SPR one, a 5 A 50 V cable, a twin with EPR words: asked at position 8 (28 V 5 A)
+        Sim s;
+        s.caps = s.caps_after = caps_of({fx(5000, 3000), fx(9000, 3000), fx(20000, 5000)});
+        s.epr_list = caps_of({fx(5000, 3000), fx(9000, 3000), fx(20000, 5000), 0, 0, 0, 0, fx(28000, 5000)});
+        s.epr_list.epr = true;
+        s.facts.cable_ma = 5000;
+        s.facts.cable_mv = 50000;
+        Twin t = twin_of({0x0A01912C, 0x0002D12C, fx(20000, 5000)}, "EprLaptop");
+        t.num_epr = 1;
+        t.epr[0] = fx(28000, 5000);
+        s.twins[5] = t;
+        CHECK_EQ(int(s.start({5})), int(Refusal::None));
+        s.run();
+        CHECK_EQ(int(s.r.slot(5).verdict), int(Verdict::Granted));
+        CHECK_EQ(s.last.pos, 8u);
+        CHECK_EQ(s.last.ma, 5000u);
+        CHECK_COND(s.r.slot(5).measured_mv == 28000);
+        // the Env was told which twin is impersonated before the attach (its EPR words travel with it)
+        CHECK_COND(s.index_of("impersonate EprLaptop") < s.index_of("detach"));
+        // the same twin without a cable that carries EPR: the 20 V level
+        Sim u = s;
+        u.facts.cable_mv = 20000;
+        u.recorded.clear(); u.log.clear(); u.r = Runner{};
+        CHECK_EQ(int(u.start({5})), int(Refusal::None));
+        u.run();
+        CHECK_EQ(u.last.pos, 3u);
+        // and the monitor ceiling: a 48 V level on a 36 V monitor is skipped before anything is touched
+        Sim w;
+        w.caps = w.caps_after = s.caps;
+        w.epr_list = caps_of({fx(5000, 3000), fx(9000, 3000), fx(20000, 5000), 0, 0, 0, 0, fx(28000, 5000), fx(48000, 5000)});
+        w.epr_list.epr = true;
+        w.facts = s.facts;
+        Twin big = t;
+        big.num_epr = 2;
+        big.epr[1] = fx(48000, 5000);
+        w.twins[6] = big;
+        w.cap_mv = 36000;
+        CHECK_EQ(int(w.start({6})), int(Refusal::None));
+        w.run();
+        CHECK_EQ(int(w.r.slot(6).verdict), int(Verdict::Skipped));
+        CHECK_EQ(int(w.r.slot(6).skip), int(Skip::AboveCeiling));
+        CHECK_EQ(w.count_of("request"), 0);
+        // 48 V monitor: the same twin is proven at 48 V
+        Sim x;
+        x.caps = x.caps_after = w.caps;
+        x.epr_list = w.epr_list;
+        x.facts = w.facts;
+        x.twins[6] = big;
+        x.cap_mv = 48000;
+        CHECK_EQ(int(x.start({6})), int(Refusal::None));
+        x.run();
+        CHECK_EQ(int(x.r.slot(6).verdict), int(Verdict::Granted));
+        CHECK_EQ(x.last.pos, 9u);
+    }
+    {   // an EPR twin on a charger whose EPR list was not read: nothing EPR is asked, the 20 V level is
+        Sim s;
+        s.caps = s.caps_after = caps_of({fx(5000, 3000), fx(9000, 3000), fx(20000, 5000)});
+        s.facts.cable_ma = 5000;
+        s.facts.cable_mv = 50000;
+        Twin t = twin_of({0x0A01912C, 0x0002D12C, fx(20000, 5000)}, "EprNoList");
+        t.num_epr = 1;
+        t.epr[0] = fx(28000, 5000);
+        s.twins[5] = t;
+        CHECK_EQ(int(s.start({5})), int(Refusal::None));
+        s.run();
+        CHECK_EQ(s.last.pos, 3u);
+    }
+}
+
 int main() {
+    test_avs_and_epr_levels();
     test_may_wake_table();
     test_wake_refusals_touch_nothing();
     test_wake_then_proof();
