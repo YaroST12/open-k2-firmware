@@ -360,7 +360,7 @@ LDFLAGS += $(STACK_PARAMS)
 # (max-inline-insns-single/auto, inline-unit-growth, -finline-limit) and -fno-inline-small-functions grow the
 # text; -fno-inline-functions-called-once is +1.3 KB but cuts the main-loop worst case by 340 B and the fault
 # path by 150 B (the option to take if the stack budget gets tight).
-SIZE_FLAGS = -fno-schedule-insns2 -fno-partial-inlining -fipa-pta
+SIZE_FLAGS = -fno-schedule-insns2 -fno-partial-inlining -fipa-pta -fno-tree-tail-merge
 CFLAGS += $(SIZE_FLAGS)
 # StackArena::push (include/k2/ui/page_arena.hpp) zeroes a page's slot before constructing it. That memset
 # is dead to GCC unless the lifetime DSE is limited to 1: dropping this flag silently leaves garbage in
