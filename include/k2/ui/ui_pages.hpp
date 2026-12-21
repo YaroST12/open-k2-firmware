@@ -797,16 +797,38 @@ private:
     void build_results();      // chips layout of the stored run (k2/chargertest/result_layout.hpp), wrapped into display lines
     // The summary line of Results: the best passing mode per protocol family of the stored run ("PD 20V 3A  QC3 12V").
     void compose_best();
-    // The verdict grid's compact descriptors and display lines live in the page, never in scratch: painting streams to the LCD,
-    // whose idle hook runs other work, and a scratch lease must not span that. Step-backed rows regenerate tokens on demand.
-    result_layout::CompactGrid layout_;
-    std::array<result_layout::CompactLine, result_layout::kMaxLines> lines_{};
-    StrBuf<32> best_;
-    bool best_none_ = false;   // no mode passed: best_ is the PD version and "No passing mode", drawn dim
-    bool best_warn_ = false;   // a handover fault or reboot: best_ is the warning (charger_test::handover_warning), drawn kError
+    // Member order is flash: the small state first, where a load or store takes 2 bytes, the grid's arrays last.
+    // Running's display model (step_key_, hero_*, level_ms_, window_*): what the hero, the window line and the bar show, taken on the
+    // hero's beat. invalidate() keeps it (a whole render, a screenshot, repaints the same reading and judges nothing anew);
+    // entering Running drops it.
+    bool laid_ = false;                   // the stage's static part is on screen
+    bool hero_stale_ = true;               // Running: that reading predates the step, phase or level on screen
+    uint8_t hdr_first_ = 0, hdr_n_ = 0;   // Steps: the picked row's lines shown as the header (its first line, at most two)
+    int16_t clear_y_ = kFooterY;           // progressive stage-transition wipe cursor (< kFooterY = clearing)
+    uint16_t hero_color_ = 0;              // the hero's colour on screen, 0 = not drawn
+    uint8_t unit_first_ = 0, unit_n_ = 0;  // Running: the unit's lines in the cells grid
+    uint16_t sweep_set_ = 0;               // Running: the sweep point the window line last latched on (a new point latches at once)
     size_t line_n_ = 0;
     int results_row_ = 0;      // selected line to restore when BACK leaves the step list
-    uint8_t hdr_first_ = 0, hdr_n_ = 0;   // Steps: the picked row's lines shown as the header (its first line, at most two)
+    int unit_line_ = 0;                    // Running: the grid line of the unit under test
+    int32_t hero_mv_ = -1;                 // Running: the reading the hero shows (the error, the bounds and the needle read it too)
+    uint32_t hero_ms_ = 0;                 // when the hero last took a reading (Running while quiet: 2 Hz)
+    uint32_t hero_sig_ = 0;                // Running: the hero's text signature; 0 = not drawn
+    uint32_t foot_sig_ = 0;                // the footer (tone + text) last shown as a toast; 0 = not drawn
+    uint32_t grid_key_ = 0;                // Running: the runner revision / step the grid was built for
+    uint32_t step_key_ = 0;                // Running: the runner revision / step the model was last reset for
+    uint32_t level_ms_ = 0;                // Running: when that step, phase or level came on screen
+    uint32_t window_ms_ = 0;               // when the window line last repainted in flight
+    uint32_t lad_key_ = 0;
+    const char *hs_ = nullptr;             // Running: the handshake the unit row names (announce), until the window is over
+    bool best_none_ = false;   // no mode passed: best_ is the PD version and "No passing mode", drawn dim
+    bool best_warn_ = false;   // a handover fault or reboot: best_ is the warning (charger_test::handover_warning), drawn kError
+    bool hero_fine_ = false;               // Running: ... and is shown to the mV (a sweep row)
+    uint8_t bar_key_ = 0;                  // the top bar drawn for this stage + 1 (0 = not drawn)
+    uint8_t run_state_ = 0xFF;             // the runner state the window line was last due for
+    bool window_due_ = true;               // latch it again on the next tick whatever the clock (a new step, a new phase)
+    bool window_paint_ = true;             // paint the latched line (a relaid stage, a refused paint)
+    StrBuf<32> best_;
     kit::ActionCell action_;               // Review: START / CONFIRM
     // Review's "Last result" row (user 2026-12-15, as PD Spec's); its state is file-scope in ui_charger_test.cpp, outside the
     // page arena (this page is the arena's largest).
@@ -820,38 +842,18 @@ private:
     Elem foot_;                            // footer cache (draw_footer_cached)
     Elem body_;                            // the static part of a dense stage (laid_)
     uint32_t cell_sig_[12] = {};           // dense stages: per-line caches (Waiting lines, Running texts); 0 = not drawn
-    uint32_t grid_key_ = 0;                // Running: the runner revision / step the grid was built for
-    // Running's display model: what the hero, the window line and the bar show, taken on the hero's beat. invalidate() keeps it
-    // (a whole render, a screenshot, repaints the same reading and judges nothing anew); entering Running drops it.
-    uint32_t step_key_ = 0;                // Running: the runner revision / step the model was last reset for
-    uint32_t hero_ms_ = 0;                 // when the hero last took a reading (Running while quiet: 2 Hz)
-    int32_t hero_mv_ = -1;                 // Running: the reading the hero shows (the error, the bounds and the needle read it too)
-    bool hero_stale_ = true;               // Running: that reading predates the step, phase or level on screen
-    bool hero_fine_ = false;               // Running: ... and is shown to the mV (a sweep row)
-    uint32_t level_ms_ = 0;                // Running: when that step, phase or level came on screen
-    uint16_t sweep_set_ = 0;               // Running: the sweep point the window line last latched on (a new point latches at once)
     CableIdentityList::Row row_;           // the Cable list's row being painted (RowSpec points into it)
     StrBuf<40> row_text_;                  // shared row-text buffers: row specs are consumed at once (docs/ui/UI_DESIGN.md)
     StrBuf<16> row_tail_;
     StrBuf<48> row_note_;
-    uint32_t foot_sig_ = 0;                // the footer (tone + text) last shown as a toast; 0 = not drawn
-    uint32_t hero_sig_ = 0;                // Running: the hero's text signature; 0 = not drawn
-    uint16_t hero_color_ = 0;              // the hero's colour on screen, 0 = not drawn
-    int16_t clear_y_ = kFooterY;           // progressive stage-transition wipe cursor (< kFooterY = clearing)
-    GridRowBuf grid_buf_{};                // the verdict grid's cells: volts, current, and unit label
-    uint8_t bar_key_ = 0;                  // the top bar drawn for this stage + 1 (0 = not drawn)
-    bool laid_ = false;                   // the stage's static part is on screen
     // Running's window bar (kit::WindowBar) and what chose its scale: the row it zooms on.
     kit::WindowBar bar_;
-    uint32_t lad_key_ = 0;
-    uint32_t window_ms_ = 0;               // when the window line last repainted in flight
-    bool window_due_ = true;               // latch it again on the next tick whatever the clock (a new step, a new phase)
-    bool window_paint_ = true;             // paint the latched line (a relaid stage, a refused paint)
     RunWindow win_{};                      // the latched window
-    uint8_t run_state_ = 0xFF;             // the runner state the window line was last due for
-    const char *hs_ = nullptr;             // Running: the handshake the unit row names (announce), until the window is over
-    int unit_line_ = 0;                    // Running: the grid line of the unit under test
-    uint8_t unit_first_ = 0, unit_n_ = 0;  // Running: the unit's lines in the cells grid
+    // The verdict grid's compact descriptors and display lines live in the page, never in scratch: painting streams to the LCD,
+    // whose idle hook runs other work, and a scratch lease must not span that. Step-backed rows regenerate tokens on demand.
+    result_layout::CompactGrid layout_;
+    std::array<result_layout::CompactLine, result_layout::kMaxLines> lines_{};
+    GridRowBuf grid_buf_{};                // the verdict grid's cells: volts, current, and unit label
 };
 
 // The Home protocol row's source: the one derive_proto call site. Home paints from it on every live frame, and the
