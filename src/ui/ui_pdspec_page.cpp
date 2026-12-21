@@ -97,38 +97,39 @@ static_assert(all_fit_p(kFamNames, kSmallAdvPx, 14 * 8), "a family name is wider
 constexpr int16_t kRunNameX = 6, kRunItemX = 122, kRunClockX = 166;
 constexpr unsigned kChipBigCells = runlay::kStepBigCells, kChipSmallCells = runlay::kStepSmallCells;
 constexpr uint32_t kHeroMs = 250;   // digits at most 4 times a second
-constexpr int kUnbounded = 1 << 30;
 constexpr int32_t kHrMv = 2000, kOffMv = 800;
 
-struct LiveChip {
-    sc::Check check;
-    const char *label;
+// Running's bottom live check chips: two rows of four 33 px cells (kLabelFont, at most 4 characters). The programmable kinds share
+// their labels (Lvl ...).
+struct LiveSet {
+    uint8_t label;            // row of kChipLabel
+    sc::Check check[8];
 };
-// Running's bottom live check chips (at most 4 chars in kLabelFont per 33 px cell).
-constexpr LiveChip kChipsFixed[8] = {
-    {sc::Check::AcceptTime, "Acc"},  {sc::Check::PsRdyTime, "Rdy"}, {sc::Check::SrcStart, "Go"},   {sc::Check::RiseTime, "Ris"},
-    {sc::Check::FallTime, "Fal"},    {sc::Check::Overshoot, "Ovs"}, {sc::Check::Accuracy, "Lvl"},  {sc::Check::PsRdyEarly, "Erl"},
+constexpr char kChipLabel[][8][4] = {
+    {"Acc", "Rdy", "Go", "Ris", "Fal", "Ovs", "Lvl", "Erl"},
+    {"Ord", "Fix", "PPS", "AVS", "EPR", "Acc", "Lvl", "Rst"},
+    {"PKA", "EKA", "HR0", "Off", "On", "Cap", "Det", "Rea"},
+    {"Lvl", "Mon", "Bnd", "Rdy", "Ovs", "Trn", "Trk", "Stb"},
 };
-constexpr LiveChip kChipsPps[8] = {
-    {sc::Check::PpsAccuracy, "Lvl"}, {sc::Check::PpsMonotonic, "Mon"}, {sc::Check::PpsBand, "Bnd"},    {sc::Check::PpsPsRdy, "Rdy"},
-    {sc::Check::PpsOvershoot, "Ovs"},{sc::Check::PpsTransient, "Trn"}, {sc::Check::PpsTrack, "Trk"},   {sc::Check::PpsStable, "Stb"},
+enum LiveKind : uint8_t { kLiveFixed, kLiveCaps, kLiveCtrl, kLivePps, kLiveAvs, kLiveEavs };
+constexpr LiveSet kLive[] = {
+    {0, {sc::Check::AcceptTime, sc::Check::PsRdyTime, sc::Check::SrcStart, sc::Check::RiseTime,
+         sc::Check::FallTime, sc::Check::Overshoot, sc::Check::Accuracy, sc::Check::PsRdyEarly}},
+    {1, {sc::Check::PdoOrder, sc::Check::PdpFixed, sc::Check::PdpPps, sc::Check::PdpAvs,
+         sc::Check::PdpEpr, sc::Check::AcceptTime, sc::Check::Accuracy, sc::Check::SourceReset}},
+    {2, {sc::Check::PpsKeepAlive, sc::Check::EprKeepAlive, sc::Check::HrSafe0V, sc::Check::HrRecover,
+         sc::Check::HrTurnOn, sc::Check::HrCaps, sc::Check::DetachSafe0V, sc::Check::Reattach}},
+    {3, {sc::Check::PpsAccuracy, sc::Check::PpsMonotonic, sc::Check::PpsBand, sc::Check::PpsPsRdy,
+         sc::Check::PpsOvershoot, sc::Check::PpsTransient, sc::Check::PpsTrack, sc::Check::PpsStable}},
+    {3, {sc::Check::AvsAccuracy, sc::Check::AvsMonotonic, sc::Check::AvsBand, sc::Check::AvsPsRdy,
+         sc::Check::AvsOvershoot, sc::Check::AvsTransient, sc::Check::AvsTrack, sc::Check::AvsStable}},
+    {3, {sc::Check::EAvsAccuracy, sc::Check::EAvsMonotonic, sc::Check::EAvsBand, sc::Check::EAvsPsRdy,
+         sc::Check::EAvsOvershoot, sc::Check::EAvsTransient, sc::Check::EAvsTrack, sc::Check::EAvsStable}},
 };
-constexpr LiveChip kChipsAvs[8] = {
-    {sc::Check::AvsAccuracy, "Lvl"}, {sc::Check::AvsMonotonic, "Mon"}, {sc::Check::AvsBand, "Bnd"},    {sc::Check::AvsPsRdy, "Rdy"},
-    {sc::Check::AvsOvershoot, "Ovs"},{sc::Check::AvsTransient, "Trn"}, {sc::Check::AvsTrack, "Trk"},   {sc::Check::AvsStable, "Stb"},
-};
-constexpr LiveChip kChipsEavs[8] = {
-    {sc::Check::EAvsAccuracy, "Lvl"}, {sc::Check::EAvsMonotonic, "Mon"}, {sc::Check::EAvsBand, "Bnd"},  {sc::Check::EAvsPsRdy, "Rdy"},
-    {sc::Check::EAvsOvershoot, "Ovs"},{sc::Check::EAvsTransient, "Trn"}, {sc::Check::EAvsTrack, "Trk"}, {sc::Check::EAvsStable, "Stb"},
-};
-constexpr LiveChip kChipsCtrl[8] = {
-    {sc::Check::PpsKeepAlive, "PKA"}, {sc::Check::EprKeepAlive, "EKA"}, {sc::Check::HrSafe0V, "HR0"},    {sc::Check::HrRecover, "Off"},
-    {sc::Check::HrTurnOn, "On"},      {sc::Check::HrCaps, "Cap"},       {sc::Check::DetachSafe0V, "Det"},{sc::Check::Reattach, "Rea"},
-};
-constexpr LiveChip kChipsCaps[8] = {
-    {sc::Check::PdoOrder, "Ord"},     {sc::Check::PdpFixed, "Fix"},     {sc::Check::PdpPps, "PPS"},     {sc::Check::PdpAvs, "AVS"},
-    {sc::Check::PdpEpr, "EPR"},       {sc::Check::AcceptTime, "Acc"},   {sc::Check::Accuracy, "Lvl"},   {sc::Check::SourceReset, "Rst"},
-};
+// The check a family's step is on now (Transitions and Pps look at the phase and the offer).
+constexpr sc::Check kLiveCtrlCheck[] = {sc::Check::PpsKeepAlive, sc::Check::EprKeepAlive, sc::Check::HrSafe0V, sc::Check::DetachSafe0V,
+                                        sc::Check::DetachSafe0V};   // the last: Family::Count, a run past its end
+static_assert(int(sc::Family::PpsKeepAlive) == 2 && int(sc::Family::EprKeepAlive) == 3 && int(sc::Family::HardReset) == 4 && int(sc::Family::Detach) == 5);
 
 constexpr int kResSumChars = 24;   // Results summary line in kSmall (24 * 8 = 192 <= 196 px)
 static_assert(kResSumChars * kSmallAdvPx <= 208 - 12, "Results summary fits body");
@@ -142,22 +143,18 @@ void step(Button b, uint8_t &sel, int n) {
     else if (sel + 1 < n) sel++;
 }
 
+// The Ui's paint budget, or none (host tests, a whole repaint): everything is admitted.
 struct Budget {
-    PaintBudget *pbg = nullptr;
-    int cap;
-    int spent = 0;
-    Budget(int c, int s = 0) : cap(c), spent(s) {}
-    Budget(PaintBudget *p, int c) : pbg(p), cap(c) {}
-    bool admit(int px) {
-        if (pbg) {
-            if (!pbg->admit(px)) return false;
-            spent = pbg->spent;
-            return true;
-        }
-        if (cap >= (1 << 29) || px <= cap - spent) { spent += px; return true; }
-        return false;
+    PaintBudget *pbg;
+    int start = pbg ? pbg->spent : 0;
+    bool admit(int px) { return !pbg || pbg->admit(px); }
+    void spend(int px, bool pending) {   // painted by a part that keeps its own books
+        if (!pbg) return;
+        pbg->spent += px;
+        if (pending) pbg->defer();
     }
-    int left() const { return pbg ? pbg->left() : cap >= (1 << 29) ? (1 << 30) : std::max(0, cap - spent); }
+    bool used() const { return pbg && pbg->spent != start; }
+    int left() const { return pbg ? pbg->left() : 1 << 30; }
 };
 
 // A cached text cell under a paint budget: it repaints only when its text or colour changed and the budget admits its box.
@@ -175,13 +172,12 @@ PdSpecPage::PdSpecPage(UiContext &c) : PageBase(c, Page::Count, rail::kSpec, Ico
 
 PdSpecSession &PdSpecPage::session() const { return ctx_.ui->pd_spec(); }
 
-void PdSpecPage::put_kv(const kit::KvLayout &l, int row, int sig_idx, std::string_view text, uint16_t color, int box_px, int &spent, int cap
-                        K2_TRUNC_DEF) {
-    Budget b{cap, spent};
-    const Font &f = l.value_font ? *l.value_font : kSmall;
-    const int16_t y = static_cast<int16_t>(kit::kv_row_y(l, row) + kit::row_text_y(l.pitch, f.height));
-    put_cell(ctx_.content, f, l.value_x, y, l.value_chars, l.align, sig_[static_cast<std::size_t>(sig_idx)], text, color, box_px, b K2_TRUNC_ARG);
-    spent = b.spent;
+void PdSpecPage::put_kv(int row, std::string_view text, uint16_t color K2_TRUNC_DEF) {
+    constexpr const kit::KvLayout &l = kReviewKv;
+    static_assert(l.value_font == nullptr);
+    const int16_t y = static_cast<int16_t>(kit::kv_row_y(l, row) + kit::row_text_y(l.pitch, kSmall.height));
+    Budget b{nullptr};
+    put_cell(ctx_.content, kSmall, l.value_x, y, l.value_chars, l.align, sig_[static_cast<std::size_t>(row)], text, color, 0, b K2_TRUNC_ARG);
 }
 
 // ---- lifecycle ----------------------------------------------------------------------------------------------------------------------
@@ -297,76 +293,44 @@ void PdSpecPage::count() {
 void PdSpecPage::running_row(int index, kit::ResultRowSpec &out) {
     out = {};
     out.label_w = kit::kResultLabelMinW;
-    const sc::Engine *e = session().engine();
-    if (index == 2) {
-        const unsigned n4[4] = {tally_[0], tally_note_, tally_[1], tally_[2]};
-        const char l4[4] = {'P', 'N', 'F', 'S'};
-        const kit::Verdict v4[4] = {tally_[0] ? kit::Verdict::Pass : kit::Verdict::None,
-                                    tally_note_ ? kit::Verdict::Noted : kit::Verdict::None,
-                                    tally_[1] ? kit::Verdict::Fail : kit::Verdict::None,
-                                    kit::Verdict::None};
-        const int order[4] = {0, 1, 2, 3};
-        int k = 0;
-        for (int idx : order) {
-            if (idx == 1 && tally_note_ == 0) continue;
-            StrBuf<8> t;
-            t.put_u32(n4[idx]).put_char(l4[idx]);
-            const std::size_t len = std::min<std::size_t>(t.view().size(), sizeof(run_txt_[k]) - 1);
-            std::memcpy(run_txt_[k], t.view().data(), len);
-            run_txt_[k][len] = '\0';
-            out.cells[k] = {v4[idx], std::string_view(run_txt_[k], len), {}};
-            ++k;
+    if (index > 1) {   // the tally: pass, noted (when any), fail, skip
+        const uint16_t n[4] = {tally_[0], tally_note_, tally_[1], tally_[2]};
+        constexpr kit::Verdict kLook[4] = {kit::Verdict::Pass, kit::Verdict::Noted, kit::Verdict::Fail, kit::Verdict::None};
+        run_txt_.clear();
+        for (int i = 0; i < 4; i++) {
+            if (i == 1 && n[i] == 0) continue;
+            const std::size_t at = run_txt_.view().size();
+            run_txt_.put_u32(n[i]).put_char("PNFS"[i]);
+            out.cells[out.n++] = {n[i] ? kLook[i] : kit::Verdict::None, run_txt_.view().substr(at), {}};
         }
-        out.n = k;
         return;
     }
-    if (index < 0 || index > 1) return;
+    const sc::Engine *e = session().engine();
     const sc::Engine::Live lv = e ? e->live() : sc::Engine::Live{};
     const sc::Family fam = e ? e->family() : sc::Family::Transitions;
-    const LiveChip *chips = kChipsFixed;
-    sc::Check active = sc::Check::Count;
-    if (lv.phase == sc::Engine::PhaseKind::Setup && fam == sc::Family::Transitions && e && e->item() == 0) {
-        chips = kChipsCaps;
-        active = sc::Check::PdoOrder;
-    } else if (fam == sc::Family::Transitions) {
-        chips = kChipsFixed;
-        active = lv.phase == sc::Engine::PhaseKind::Measure ? sc::Check::Accuracy : sc::Check::AcceptTime;
+    LiveKind kind = kLiveCtrl;
+    if (fam == sc::Family::Transitions) {
+        kind = lv.phase == sc::Engine::PhaseKind::Setup && e && e->item() == 0 ? kLiveCaps : kLiveFixed;
     } else if (fam == sc::Family::Pps) {
-        if (lv.kind == sc::Engine::Point::Kind::Avs && lv.pos >= 8) {
-            chips = kChipsEavs;
-            active = sc::Check::EAvsAccuracy;
-        } else if (lv.kind == sc::Engine::Point::Kind::Avs) {
-            chips = kChipsAvs;
-            active = sc::Check::AvsAccuracy;
-        } else {
-            chips = kChipsPps;
-            active = sc::Check::PpsAccuracy;
-        }
-    } else {
-        chips = kChipsCtrl;
-        active = fam == sc::Family::PpsKeepAlive ? sc::Check::PpsKeepAlive
-               : fam == sc::Family::EprKeepAlive ? sc::Check::EprKeepAlive
-               : fam == sc::Family::HardReset    ? sc::Check::HrSafe0V
-                                                 : sc::Check::DetachSafe0V;
+        kind = lv.kind != sc::Engine::Point::Kind::Avs ? kLivePps : lv.pos >= 8 ? kLiveEavs : kLiveAvs;
     }
+    const LiveSet &set = kLive[kind];
+    const sc::Check active = kind == kLiveCtrl ? kLiveCtrlCheck[int(fam) - int(sc::Family::PpsKeepAlive)]
+                           : kind == kLiveFixed && lv.phase == sc::Engine::PhaseKind::Measure ? sc::Check::Accuracy : set.check[0];
     out.n = 4;
     for (int k = 0; k < 4; ++k) {
-        const LiveChip &ch = chips[index * 4 + k];
+        const int i = index * 4 + k;
+        const sc::Check ck = set.check[i];
         kit::Verdict v = kit::Verdict::Pending;
         if (e) {
-            const sc::Agg &a = e->agg(ch.check);
-            const bool noted = sc::def(ch.check).inferred || sc::marginal(ch.check, a);   // a note, never a fail look
-            if (ch.check == active && e->running() && a.skip == sc::Skip::None) {
-                v = (a.fails && !noted) ? kit::Verdict::Fail : kit::Verdict::Running;
-            } else if (a.fails && !noted) {
-                v = kit::Verdict::Fail;
-            } else if (a.n) {
-                v = noted ? kit::Verdict::Noted : kit::Verdict::Pass;
-            } else if (a.skip != sc::Skip::None) {
-                v = kit::Verdict::Skip;
-            }
+            const sc::Agg &a = e->agg(ck);
+            const bool noted = sc::def(ck).inferred || sc::marginal(ck, a);   // a note, never a fail look
+            if (a.fails && !noted) v = kit::Verdict::Fail;
+            else if (ck == active && e->running() && a.skip == sc::Skip::None) v = kit::Verdict::Running;
+            else if (a.n) v = noted ? kit::Verdict::Noted : kit::Verdict::Pass;
+            else if (a.skip != sc::Skip::None) v = kit::Verdict::Skip;
         }
-        out.cells[k] = {v, ch.label, {}};
+        out.cells[k] = {v, kChipLabel[set.label][i], {}};
     }
 }
 
@@ -509,19 +473,20 @@ void PdSpecPage::paint_review(uint32_t now_ms) {
         action_.init(c, kActionY, kActionH);
         begin_rows(kLastY, &PdSpecPage::last_row_fn);
     }
-    int spent = 0;
     StrBuf<24> t;
     const pd::SourceCaps &caps = fusb302::caps();
     if (caps.valid) put_charger_line(t, caps, kReviewKv.value_chars);
-    put_kv(kReviewKv, 0, 0, t.view().empty() ? std::string_view{kNoCharger} : t.view(), t.view().empty() ? kDim : kText, 0, spent, kUnbounded);
+    const bool none = t.empty();
+    if (none) t.put(kNoCharger);
+    put_kv(0, t.view(), none ? kDim : kText);
     t.clear();
     t.put_u32(static_cast<uint32_t>(kRows)).put(K2_P(" checks"));
-    put_kv(kReviewKv, 1, 1, t.view(), kText, 0, spent, kUnbounded);
+    put_kv(1, t.view(), kText);
     t.clear();
     const int32_t ma = ctx_.pm_online ? std::abs(ctx_.pm.current_ma) : 0;
     if (ctx_.pm_online) t.put_fixed(ma, 2).put_char('A');
     else t.put(kNoMeter);
-    put_kv(kReviewKv, 2, 2, t.view(), !ctx_.pm_online ? kDim : ma > sc::kLoadAbortMa ? kCaution : kAmp, 0, spent, kUnbounded);
+    put_kv(2, t.view(), !ctx_.pm_online ? kDim : ma > sc::kLoadAbortMa ? kCaution : kAmp);
 
     if (confirm_until_ != 0) {
         pg::draw_countdown(action_, K2_P("CONFIRM"), confirm_until_, now_ms);
@@ -648,15 +613,13 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
         hero_tail_.n = 0;
         hero_color_ = 0;   // the hero is drawn whole, whatever its text
         hero_ms_ = 0;
-        clock_s_ = 0xFFFFFFFF;
         lad_key_ = 0;
     }
     const PdSpecSession &ss = session();
     const sc::Engine *e = ss.engine();
     const sc::Engine::Live lv = e ? e->live() : sc::Engine::Live{};
     count();
-    PaintBudget *const pbg = ctx_.budget;
-    Budget b{pbg, pbg ? pbg->cap : (1 << 30)};
+    Budget b{ctx_.budget};
     const int cell16 = kSmall.adv * kSmall.height;
     const int cell12 = kLabelFont.adv * kLabelFont.height;
     const int hero_px = 4 * kBig.adv * kBig.height + kMid.adv * kMid.height;
@@ -671,15 +634,11 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
         if (e && e->items()) it.put_u32(std::min<uint32_t>(e->item() + 1u, e->items())).put_char('/').put_u32(e->items());
         put_cell(c, kLabelFont, kRunItemX, static_cast<int16_t>(runlay::kStripY + 3), 6, Align::Right, sig_[1], it.view(), kDim, 6 * cell12, b);
     }
-    const uint32_t secs = (e ? e->elapsed_ms(now_ms) : 0u) / 1000u;
-    if (secs != clock_s_) {
+    {
         StrBuf<8> clk;
-        runview::put_clock(clk, secs);
-        if (b.admit(runview::kClockCells * cell12)) {
-            kit::text_cell(c, kLabelFont, kRunClockX, static_cast<int16_t>(runlay::kStripY + 3), runview::kClockCells, kit::CellAlign::RightEdge, false,
-                           clk.view(), kDim);
-            clock_s_ = secs;
-        }
+        runview::put_clock(clk, (e ? e->elapsed_ms(now_ms) : 0u) / 1000u);
+        put_cell(c, kLabelFont, kRunClockX, static_cast<int16_t>(runlay::kStripY + 3), runview::kClockCells, Align::Right, sig_[4], clk.view(), kDim,
+                 runview::kClockCells * cell12, b);
     }
     unsigned fams = e ? e->families() & sc::kAllFamilies : 0u;
     if (fams == 0) fams = sc::kAllFamilies;
@@ -736,8 +695,7 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
     // 5. The Window row (min ... set ... max) and the Error row.
     const ct::PassBand pb = pass_band_of(lv);
     runbody::Window w;
-    runbody::window_of(w, static_cast<int>(lv.target_mv), pb, lv.kind == sc::Engine::Point::Kind::Pps || lv.kind == sc::Engine::Point::Kind::Avs,
-                       lv.judged, vbus);
+    runbody::window_of(w, static_cast<int>(lv.target_mv), pb, fine, lv.judged, vbus);
     if (w.sig != sig_[5] && b.admit(runbody::kWindowPx)) {
         sig_[5] = w.sig;
         runbody::paint_window(c, w);
@@ -754,27 +712,16 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
         }
         bar_.needle(vbus, w.out ? kError : kVolt);
         const int room = b.left();
-        if (room > 0) {
-            const int px = bar_.paint(room);
-            if (pbg) pbg->spent += px;
-            b.spent += px;
-        }
-        if (pbg && bar_.pending()) pbg->defer();
+        const int px = room > 0 ? bar_.paint(room) : 0;
+        b.spend(px, bar_.pending());
     }
 
     // 7. Live check chips + run tally in bottom-right ResultGrid.
     {
-        const int ds = grid_.sync_dots();
-        if (pbg) pbg->spent += ds;
-        b.spent += ds;
-        grid_.set_count(3);
+        b.spend(grid_.sync_dots(), false);
         const int room = b.left();
-        const int drawn = room > 0 ? grid_.draw_some(room, -1, pbg && b.spent != 0) : 0;
-        if (pbg) {
-            pbg->spent += drawn;
-            if (grid_.pending()) pbg->defer();
-        }
-        b.spent += drawn;
+        const int drawn = room > 0 ? grid_.draw_some(room, -1, b.used()) : 0;
+        b.spend(drawn, grid_.pending());
     }
 }
 

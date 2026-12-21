@@ -96,8 +96,7 @@ private:
     bool open_list_card(int index);
     [[gnu::noinline]] void paint_warning();         // the list differs from the card's last run: Start anyway / Cancel
     bool on_warning(Event e);
-    void put_kv(const kit::KvLayout &l, int row, int sig_idx, std::string_view text, uint16_t color, int box_px, int &spent, int cap
-                K2_TRUNC_DECL);
+    void put_kv(int row, std::string_view text, uint16_t color K2_TRUNC_DECL);   // a Review row
 
     void sync_last();                              // Review: the "Last result" card (re-read when the card database changed)
     bool open_card(uint16_t no);                   // the Cards page on that card's PD SPEC section; false: refused, the footer says so
@@ -119,7 +118,6 @@ private:
     uint32_t hero_sig_ = 0;
     bool hero_fine_ = false;
     bool foot_shown_ = false;            // a Caution / Error footer is on screen (its end repaints the stage)
-    uint32_t clock_s_ = 0xFFFFFFFF;      // Running: the elapsed second last painted
     uint8_t res_sel_ = 0;                // Results: the grid's row; Warning: the choice
     std::array<uint16_t, 3> tally_{};    // pass, fail, skip
     uint16_t tally_note_ = 0;            // unverified + caps notes
@@ -137,7 +135,7 @@ private:
     Elem foot_;
 
     StrBuf<24> row_text_;                // a grid row's value text (valid until the next callback)
-    std::array<char[8], 4> run_txt_{};   // Running: live tally cell labels ("12P", "0F", "60S", "2N")
+    StrBuf<28> run_txt_;                 // Running: the live tally labels end to end ("12P2N0F60S")
 
     uint16_t last_no_ = 0;               // "Last result": the card number (0 = no card has a section: no row)
     uint32_t last_gen_ = 0;              // the card generation last_no_ was read at
