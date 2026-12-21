@@ -324,6 +324,11 @@ public:
     using CompatSeed = k2::CompatSeed;
     // Opens Menu::Compat seeded with the currently viewed Library item (Source, Cable, or Sink).
     bool open_compat(CompatSeed seed, uint32_t now_ms);
+#if K2_TWIN_IMPORT
+    // The staging bytes of a twin import (Cmd::Twin IMPORT, up to three frames): the share record's buffer, none while the Share view
+    // shows it. A page that fills the buffer in between only fails the record's CRC at the last frame.
+    std::span<std::uint8_t> twin_import_buf() { return find<SharePage>(Menu::Share) ? std::span<std::uint8_t>{} : share_rec_.buffer(); }
+#endif
     // The open Device twins page (host tests); it exists only while Menu::Twin is on the stack. Not const: peek() builds a row.
     TwinPage &twin_page() { return *find<TwinPage>(Menu::Twin); }
     CompatPage *compat_page() const { return find<CompatPage>(Menu::Compat); }

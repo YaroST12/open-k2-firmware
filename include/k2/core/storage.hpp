@@ -9,6 +9,7 @@
 #include <span>
 #include <string_view>
 
+#include "k2/core/build_config.h"
 #include "k2/pd/emlib.hpp"
 #include "k2/pd/emrec.hpp"
 #include "k2/pd/store.hpp"
@@ -47,6 +48,9 @@ unsigned twin_list(std::span<std::uint8_t> out);    // numbers in ascending orde
 bool twin_get(std::uint8_t seq, twin::Twin& out);
 std::uint8_t twin_find(std::uint16_t vid, std::uint16_t pid);   // saved twin seq for VID:PID, or 0
 twin::Result twin_save(const twin::Twin& in);
+#if K2_TWIN_IMPORT
+twin::Result twin_import(const twin::Twin& in, std::uint8_t slot);   // a made-up twin (Cmd::Twin IMPORT): slot 0 = a new number
+#endif
 twin::Err twin_remove(std::uint8_t seq);
 twin::Err twin_rename(std::uint8_t seq, std::string_view name);
 

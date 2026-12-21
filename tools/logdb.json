@@ -1101,6 +1101,7 @@
   "1104": "[CT] legacy exit: 5V contract in %ums after a Hard Reset, Rd off\n",
   "1105": "[USBCFG] no valid /usb.cfg: %s from the settings EEPROM\n",
   "1106": "[CT] legacy tune quiet=%ums steady=%ums first=%ums gap=%ums hold=%ums chain=%u accp=%u\n",
-  "1107": "[FC] ACCP exit: %s, VBUS %d mV after %u ms\n"
+  "1107": "[FC] ACCP exit: %s, VBUS %d mV after %u ms\n",
+  "1108": "[STORE] twin-import -> %s #%u%s\n"
  }
 }

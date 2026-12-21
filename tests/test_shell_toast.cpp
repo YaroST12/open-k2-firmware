@@ -90,6 +90,7 @@ static void test_sub_ops_split_by_op_byte() {
     CHECK_EQ(ctl(Cmd::Twin, {remote::kTwRun, 0, 0}), true);
     CHECK_EQ(ctl(Cmd::Twin, {remote::kTwLearn, 0}), true);
     CHECK_EQ(ctl(Cmd::Twin, {remote::kTwCancel}), true);
+    CHECK_EQ(ctl(Cmd::Twin, {remote::kTwImport, 0, 0x80}), true);
     CHECK_EQ(ctl(Cmd::BlackBox, {remote::kBbRead}), false);
     CHECK_EQ(ctl(Cmd::BlackBox, {remote::kBbStatus}), false);
     CHECK_EQ(ctl(Cmd::BlackBox, {remote::kBbClear}), true);

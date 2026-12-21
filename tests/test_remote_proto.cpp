@@ -632,7 +632,7 @@ static void test_twin_dispatch() {
     check_header(r, 0x63, 11, Status::Ok, 2);
     CHECK_EQ(run(f, request(12, {10}), r), 1);          // cancel is always allowed
     check_header(r, 0x63, 12, Status::Ok, 2);
-    CHECK_EQ(run(f, request(13, {12}), r), 1);          // unknown op
+    CHECK_EQ(run(f, request(13, {13}), r), 1);          // unknown op
     check_header(r, 0x63, 13, Status::BadArg, 0);
     CHECK_EQ(run(f, request(14, {}), r), 1);
     check_header(r, 0x63, 14, Status::BadLength, 0);
@@ -683,7 +683,7 @@ static void test_twin_dispatch() {
     f.twin_first = 0;
     f.ports_busy_value = true;                           // writes refused before the backend: Busy + [kTwErrBusy]
     f.calls = 0;
-    const std::vector<std::vector<uint8_t>> writes = {{6, 1, 0}, {5, 2, 1}, {4, 2, 'X'}, {3, 0, 0}};
+    const std::vector<std::vector<uint8_t>> writes = {{6, 1, 0}, {5, 2, 1}, {4, 2, 'X'}, {3, 0, 0}, {12, 0, 0x80, 1}};
     uint8_t seq = 40;
     for (const auto& w : writes) {
         CHECK_EQ(run(f, request(seq, w), r), 1);
@@ -699,6 +699,34 @@ static void test_twin_dispatch() {
         seq++;
     }
     CHECK_EQ(f.calls, 8);
+
+    // import: [12, slot, part | 0x80, bytes]: parts before the last carry exactly 48 bytes, the last 1..48, 129 in all at most
+    f.ports_busy_value = false;
+    f.calls = 0;
+    seq = 60;
+    auto imp = [&](uint8_t slot, uint8_t part, size_t n) {
+        std::vector<uint8_t> p = {12, slot, part};
+        p.resize(3 + n, 0x55);
+        CHECK_EQ(run(f, request(seq, p), r), 1);
+        return seq++;
+    };
+    check_header(r, 0x63, imp(0, 0, 48), Status::Ok, 2);          // a first part, a new twin
+    check_header(r, 0x63, imp(12, 1, 48), Status::Ok, 2);         // the highest number
+    check_header(r, 0x63, imp(3, 0x82, 33), Status::Ok, 2);       // the last part: 96 + 33 = 129
+    check_header(r, 0x63, imp(0, 0x80, 1), Status::Ok, 2);        // a one-part record (the backend refuses it as too short)
+    check_header(r, 0x63, imp(0, 0x82, 34), Status::BadLength, 0);   // 130 bytes
+    check_header(r, 0x63, imp(0, 0, 47), Status::BadLength, 0);   // a part before the last that is not 48 bytes
+    check_header(r, 0x63, imp(0, 0, 49), Status::BadLength, 0);
+    check_header(r, 0x63, imp(0, 0x80, 49), Status::BadLength, 0);
+    check_header(r, 0x63, imp(0, 0x80, 0), Status::BadLength, 0); // no bytes
+    check_header(r, 0x63, imp(13, 0x80, 8), Status::BadArg, 0);   // no twin 13
+    check_header(r, 0x63, imp(0, 3, 48), Status::BadArg, 0);      // no part 3
+    check_header(r, 0x63, imp(0, 0x83, 8), Status::BadArg, 0);
+    CHECK_EQ(f.calls, 4);
+    f.ports_busy_value = true;                                   // a write: Busy before the backend
+    check_header(r, 0x63, imp(0, 0x80, 8), Status::Busy, 1);
+    CHECK_EQ(f.calls, 4);
+    f.ports_busy_value = false;
 
     // inline interrogation: status / abort / answers are reads; start needs the confirm bit and is a write
     f.ports_busy_value = false;

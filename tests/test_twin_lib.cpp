@@ -1457,7 +1457,105 @@ static void test_learn_epr_and_avs() {
     CHECK_EQ(int(saved.pref), int(KindPref::Avs));
 }
 
+// import_twin (Cmd::Twin IMPORT): made-up twins take the lowest free number, never merge by device, replace by slot, need a free name.
+static void test_import_twin() {
+    Vol v;
+    Library l(v.f);
+    Twin a = pixel("Lab A");
+    const Result r1 = l.import_twin(a, 0);
+    CHECK_EQ(int(r1.err), int(Err::Ok));
+    CHECK_EQ(r1.seq, 1);
+    CHECK_EQ(r1.existed ? 1 : 0, 0);
+    // the same identity again is a second twin (no merge), under another name
+    Twin b = pixel("Lab B");
+    b.num_epr = 2;
+    b.epr = {kEpr28, kEprAvs, 0, 0};
+    b.pref = KindPref::Avs;
+    const Result r2 = l.import_twin(b, 0);
+    CHECK_EQ(int(r2.err), int(Err::Ok));
+    CHECK_EQ(r2.seq, 2);
+    CHECK_EQ(l.count(), 2u);
+    Twin g;
+    CHECK_COND(l.get(2, g));
+    CHECK_EQ(g.num_epr, 2);
+    CHECK_EQ(g.epr[1], kEprAvs);
+    CHECK_EQ(int(g.pref), int(KindPref::Avs));
+    // a name another twin has (any case) is refused; the twin being replaced does not count
+    CHECK_EQ(int(l.import_twin(pixel("lab a"), 0).err), int(Err::Exists));
+    CHECK_EQ(int(l.import_twin(pixel("lab a"), 2).err), int(Err::Exists));
+    const Result rep = l.import_twin(pixel("LAB A"), 1);
+    CHECK_EQ(int(rep.err), int(Err::Ok));
+    CHECK_EQ(rep.seq, 1);
+    CHECK_EQ(rep.existed ? 1 : 0, 1);
+    CHECK_STR(name_of(l, 1).c_str(), "LAB A");
+    // a slot that is free is taken as asked
+    const Result far = l.import_twin(pixel("Lab Far"), 9);
+    CHECK_EQ(int(far.err), int(Err::Ok));
+    CHECK_EQ(far.seq, 9);
+    CHECK_EQ(far.existed ? 1 : 0, 0);
+    // no sink PDOs, a first PDO that is not 5 V fixed, a slot past the library
+    Twin none = pixel("Lab None");
+    none.num_pdos = 0;
+    CHECK_EQ(int(l.import_twin(none, 0).err), int(Err::Invalid));
+    Twin nine = pixel("Lab Nine");
+    nine.pdos[0] = 0x0002D12C;
+    CHECK_EQ(int(l.import_twin(nine, 0).err), int(Err::Invalid));
+    CHECK_EQ(int(l.import_twin(pixel("Lab X"), kCapacity + 1).err), int(Err::Invalid));
+    // full: only a replace still works
+    for (unsigned i = l.count(); i < kCapacity; i++) {
+        char nm[8];
+        std::snprintf(nm, sizeof nm, "Fill %u", i);
+        CHECK_EQ(int(l.import_twin(pixel(nm), 0).err), int(Err::Ok));
+    }
+    CHECK_EQ(l.count(), kCapacity);
+    CHECK_EQ(int(l.import_twin(pixel("One more"), 0).err), int(Err::Full));
+    CHECK_EQ(int(l.import_twin(pixel("Lab A2"), 1).err), int(Err::Ok));
+    CHECK_EQ(l.count(), kCapacity);
+}
+
+// The made-up twins of docs/features/DEVICE_TWIN.md ("Made-up twins"), as tools/twin_make.py writes them (tests/test_twin_make.py holds
+// the same hex): the firmware decoder reads each, they are importable, and the library keeps and re-encodes them byte for byte.
+static void test_crafted_goldens() {
+    struct Case { const char* name; const char* hex; const char* twin_name; std::uint8_t n_pdos, n_epr; KindPref pref; std::uint32_t last_epr; };
+    const Case cases[] = {
+        {"phone", "4b325405016100000000000002064c4142204156532050484f4e4500000000000000000000002c9101102cd102002cb104002c4106003c21dcc02cb104e028b004202cb104e0f6f4",
+         "LAB AVS PHONE", 6, 0, KindPref::Avs, 0},
+        {"laptop", "4b32540501c100000000000002044c41422045505220313430570000000000000000000000002c9101102cd102002cb10400f4410600f4d14720f4c1080001f4c10800bad5",
+         "LAB EPR 140W", 4, 1, KindPref::Fixed, kEpr28},
+        {"eprdev", "4b32540501e100000000000002034c41422045505220415653000000000000000000000000002c9101102cd10200f4410600644046208c96c0d3018c9630d2dfec",
+         "LAB EPR AVS", 3, 1, KindPref::Avs, 0xD0000000u | (280u << 17) | (150u << 8) | 140u},
+    };
+    Vol v;
+    Library lib(v.f);
+    for (const Case& c : cases) {
+        const std::vector<std::uint8_t> raw = unhex(c.hex);
+        std::uint8_t seq = 0;
+        Twin t;
+        CHECK_EQ(int(decode(raw, seq, t)), int(Dec::Ok));
+        CHECK_STR(t.name.data(), c.twin_name);
+        CHECK_EQ(t.num_pdos, c.n_pdos);
+        CHECK_EQ(t.num_epr, c.n_epr);
+        CHECK_EQ(int(t.pref), int(c.pref));
+        CHECK_EQ(t.pdos[0] & 0xC00FFC00u, 100u << 10);   // a fixed 5 V first
+        CHECK_COND(t.importable());
+        CHECK_COND(t.has_request());
+        if (c.n_epr) CHECK_EQ(t.epr[c.n_epr - 1], c.last_epr);
+        // the library keeps it and writes the same bytes (the seq byte is the number it took)
+        const Result r = lib.import_twin(t, 0);
+        CHECK_EQ(int(r.err), int(Err::Ok));
+        Twin back;
+        CHECK_COND(lib.get(r.seq, back));
+        std::array<std::uint8_t, kMaxFileBytes> out{};
+        const std::size_t n = encode(back, seq, out);
+        CHECK_EQ(n, raw.size());
+        CHECK_COND(std::equal(raw.begin(), raw.end(), out.begin()));
+    }
+    CHECK_EQ(lib.count(), 3u);
+}
+
 int main() {
+    test_crafted_goldens();
+    test_import_twin();
     test_learn_epr_and_avs();
     test_v5_migration_from_old_records();
     test_v5_codec();
