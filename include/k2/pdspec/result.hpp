@@ -148,21 +148,27 @@ inline constexpr std::size_t kKeyFamilyCount = sizeof(kKeyFamilies) - 1;
 // or EPR AVS (8..11). A released check's kinds never change (a reader sizes the rows by them).
 inline constexpr std::uint8_t kColRun = 0, kColFix = 1, kColPps = 2, kColAvs = 4, kColEavs = 8, kColAny = 15, kColProg = 6;
 
-// Eight bytes on the K2: the small fields share two.
+// Eight bytes on the K2: the small fields share two (cols:4 + kind:2 + inferred:1 in byte 2; unit:3 + weight:5 in byte 3).
 struct CheckDef {
     char fam;                             // the key's family letter (kKeyFamilies)
     std::uint8_t num;                     // the key's number (10, 20, ..., at most 99: three characters)
     std::uint8_t cols : 4;                // the matrix columns it takes (kCol*; kColRun = none: a run check); frozen once released: v7 row widths
     Kind kind : 2;
-    Unit unit : 3;
-    std::uint8_t weight : 3;    // penalty points per failed measurement (provisional); 0 = a note: a count over the limit reads Unverified
     bool inferred : 1;          // the limit is a K2 figure, not the specification's: the check is reported as Unverified, no penalty
+    Unit unit : 3;
+    std::uint8_t weight : 5;    // penalty points per failed measurement (provisional); 0 = a note: a count over the limit reads Unverified
     const char* label;          // on the K2 (<= 13 characters, the result grid's cell)
     [[no_unique_address]] CheckKey key;   // report / JSON name, "accept_time" (host builds only)
 
+    static void check_def_weight_overflow();
     consteval CheckDef(char f, std::uint8_t n, std::uint8_t c, CheckKey k, const char* l, Kind kd, Unit u, std::uint8_t w, bool inf = false)
-        : fam(f), num(n), cols(c), kind(kd), unit(u), weight(w), inferred(inf), label(l), key(k) {}
+        : fam(f), num(n), cols(c), kind(kd), inferred(inf), unit(u), weight(w), label(l), key(k) {
+        if (w > 31) check_def_weight_overflow();
+    }
 };
+#ifdef __arm__
+static_assert(sizeof(CheckDef) == 8);
+#endif
 
 inline constexpr std::array<CheckDef, kChecks> kDefs{{
     {'T', 10, kColAny, K2_P("accept_time"), K2_P("Accept"), Kind::Max, Unit::Us, 1},
