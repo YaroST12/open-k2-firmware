@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "tools"))
 import battery_rec as br  # noqa: E402
 import k2_remote as kr  # noqa: E402
 import twin_proto as tp  # noqa: E402
-from test_twin_proto import PIXEL, PIXEL_REQ, predict_payload  # noqa: E402
+from test_twin_proto import PIXEL, PIXEL_REQ, V5_AVS, V5_EPR, V5_FULL, predict_payload  # noqa: E402
 from test_k2_remote_battery import fixture_record, make_record, status_block  # noqa: E402
 
 NODE = shutil.which("node")
@@ -54,7 +54,7 @@ def declared_record():
 @unittest.skipUnless(NODE, "no node")
 class Twin(unittest.TestCase):
     def test_records(self):
-        recs = [PIXEL, PIXEL_REQ, CANON_V3, CANON_V4, declared_record()]
+        recs = [PIXEL, PIXEL_REQ, CANON_V3, CANON_V4, declared_record(), V5_EPR, V5_FULL, V5_AVS]
         for raw, got in zip(recs, js("decodeTwinRecord", recs)):
             want = tp.decode_record(raw)
             for k in ("raw",):
@@ -69,11 +69,11 @@ class Twin(unittest.TestCase):
         self.assertEqual([g["error"] for g in got], ["twin record crc", "twin record version 9", "twin record length"])
 
     def test_predict(self):
-        cases = [predict_payload(), predict_payload(kind=1, limiter=3, flags=2, mw=36000, want=55000), bytes([8])]
+        cases = [predict_payload(), predict_payload(kind=6, limiter=3, flags=2 | 4, mw=36000, want=55000), bytes([8])]
         got = js("decodeTwinPredict", cases)
         for raw, g in zip(cases[:2], got):
             want = tp.decode_predict(raw)
-            want.pop("summary"), want.pop("note")
+            want.pop("summary"), want.pop("note"), want.pop("caution")   # the tool's own texts; the web composes its own
             self.assertEqual(g, want)
         self.assertIsNone(got[2], "err 8: no charger list")
 
