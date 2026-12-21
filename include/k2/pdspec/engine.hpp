@@ -42,6 +42,8 @@
 #include "k2/pdspec/result.hpp"
 #include "k2/pdspec/toggle.hpp"
 
+namespace k2 { class PdSpecSession; }
+
 namespace k2::pdspec {
 
 // The fixed transitions and the programmable passes share one record pool (RAM: the K2_PDSPEC build's stack budget). The Transitions
@@ -215,98 +217,112 @@ struct LoopStall {
     std::uint8_t stage = 0;
 };
 
+// The engine's seam. The firmware has one Env, the session, and calls it directly (no vtable); a host test derives its own and is
+// called through the interface.
+#ifdef __arm__
+#define K2_ENV_VIRTUAL
+#define K2_ENV_PURE
+#define K2_ENV_OVERRIDE
+using EnvT = PdSpecSession;
+#else
+#define K2_ENV_VIRTUAL virtual
+#define K2_ENV_PURE = 0
+#define K2_ENV_OVERRIDE override
+using EnvT = class Env;
+#endif
+
 class Env {
 public:
-    virtual Snapshot snapshot() = 0;
-    virtual const pd::SourceCaps& caps() = 0;
-    virtual std::uint32_t cap_mv() = 0;                    // the monitor ceiling a request may ask for
-    virtual bool epr_proof() = 0;                          // the cable proof EPR levels need
+    K2_ENV_VIRTUAL Snapshot snapshot() K2_ENV_PURE;
+    K2_ENV_VIRTUAL const pd::SourceCaps& caps() K2_ENV_PURE;
+    K2_ENV_VIRTUAL std::uint32_t cap_mv() K2_ENV_PURE;                    // the monitor ceiling a request may ask for
+    K2_ENV_VIRTUAL bool epr_proof() K2_ENV_PURE;                          // the cable proof EPR levels need
     // The EPR AVS APDO a Deep run met (kOptEprAvs): its position (0 = none) and the APDO, which the live list loses when the run leaves
     // EPR mode.
-    virtual std::uint8_t epr_avs(pd::Pdo& out) { (void)out; return 0; }
-    virtual pd::Err request(const pd::Choice& c) = 0;      // the sink's own guards apply; Ok = queued
-    virtual void release() = 0;                            // back to 5 V (PDO 1)
-    virtual bool hard_reset() = 0;                         // a K2 Hard Reset on the wire; false = refused
-    virtual void rd_off(bool off) = 0;                     // the detach gap: Rd away (true) / back as a fresh attach (false)
-    virtual void keepalive_silence(Silence s) = 0;         // the sink holds that keep-alive back (bounded by the sink itself)
-    virtual pd::Err ask_pps_status() = 0;                  // a Get_PPS_Status through the sink's guards; Ok = queued
+    K2_ENV_VIRTUAL std::uint8_t epr_avs(pd::Pdo& out) { (void)out; return 0; }
+    K2_ENV_VIRTUAL pd::Err request(const pd::Choice& c) K2_ENV_PURE;      // the sink's own guards apply; Ok = queued
+    K2_ENV_VIRTUAL void release() K2_ENV_PURE;                            // back to 5 V (PDO 1)
+    K2_ENV_VIRTUAL bool hard_reset() K2_ENV_PURE;                         // a K2 Hard Reset on the wire; false = refused
+    K2_ENV_VIRTUAL void rd_off(bool off) K2_ENV_PURE;                     // the detach gap: Rd away (true) / back as a fresh attach (false)
+    K2_ENV_VIRTUAL void keepalive_silence(Silence s) K2_ENV_PURE;         // the sink holds that keep-alive back (bounded by the sink itself)
+    K2_ENV_VIRTUAL pd::Err ask_pps_status() K2_ENV_PURE;                  // a Get_PPS_Status through the sink's guards; Ok = queued
     // The PDO order check: the source's Revision (valid = an RMDO was heard), one Get_Revision through the sink's guards (Ok = queued;
     // the default refuses) and the EPR list heard whole beside the live one (nullptr = none; never asked for here).
-    virtual pd::Revision source_revision() { return {}; }
-    virtual pd::Err ask_revision() { return pd::Err::NoCaps; }
-    virtual const pd::SourceCaps* epr_list() { return nullptr; }
+    K2_ENV_VIRTUAL pd::Revision source_revision() { return {}; }
+    K2_ENV_VIRTUAL pd::Err ask_revision() { return pd::Err::NoCaps; }
+    K2_ENV_VIRTUAL const pd::SourceCaps* epr_list() { return nullptr; }
     // The caps power rules: Source_Capabilities_Extended's SPR / EPR PDP (0 = not read) and whether the source saw a 5 A cable.
-    virtual std::uint8_t ext_pdp_w(bool epr) { (void)epr; return 0; }
+    K2_ENV_VIRTUAL std::uint8_t ext_pdp_w(bool epr) { (void)epr; return 0; }
     // The SCEDB was heard on this attach, and one Get_Source_Cap_Extended through the sink's guards (Ok = queued; the default refuses, as
     // does a PD 2.0 source: no SCEDB to ask for). The stage asks until it is heard, a few times (kSceAttempts).
-    virtual bool sce_heard() { return ext_pdp_w(false) != 0 || ext_pdp_w(true) != 0; }
-    virtual pd::Err ask_sce() { return pd::Err::BadChoice; }   // BadChoice: nothing to ask (no SCEDB on this link / Env)
+    K2_ENV_VIRTUAL bool sce_heard() { return ext_pdp_w(false) != 0 || ext_pdp_w(true) != 0; }
+    K2_ENV_VIRTUAL pd::Err ask_sce() { return pd::Err::BadChoice; }   // BadChoice: nothing to ask (no SCEDB on this link / Env)
     // Get_Source_Cap before each settle window (START and every re-attach) when the run presented a cable the source read: a cable-gated
     // list (pd/caps_ask.hpp) answers only that. caps_gated() = there is such a cable (false: no ask, no wait, no note); cable_quiet() = the
     // source's cable talk is over (the ask waits for it, bounded); ask_caps() sends (Ok = queued, Busy = retried).
-    virtual bool caps_gated() { return false; }
-    virtual bool cable_quiet() { return true; }
-    virtual pd::Err ask_caps() { return pd::Err::BadChoice; }   // BadChoice: no cable-gated list to ask for
+    K2_ENV_VIRTUAL bool caps_gated() { return false; }
+    K2_ENV_VIRTUAL bool cable_quiet() { return true; }
+    K2_ENV_VIRTUAL pd::Err ask_caps() { return pd::Err::BadChoice; }   // BadChoice: no cable-gated list to ask for
     // One EPR_Get_Source_Cap through the sink's guards (Ok = queued; BadChoice = PDO 1 has no EPR bit, nothing to ask; the default refuses)
     // and whether its answer is still awaited. The stage asks it when the source flags EPR and the cable is an EPR one.
-    virtual pd::Err ask_epr_list() { return pd::Err::BadChoice; }
-    virtual bool epr_list_pending() { return false; }
-    virtual bool cable_5a() { return false; }
+    K2_ENV_VIRTUAL pd::Err ask_epr_list() { return pd::Err::BadChoice; }
+    K2_ENV_VIRTUAL bool epr_list_pending() { return false; }
+    K2_ENV_VIRTUAL bool cable_5a() { return false; }
     // The cable the source saw: the PD Spec's choice (an armed spoof, or Off) joined with the e-marker the K2 read; id 0 = no choice (the
     // cable rules stay off, cable_5a() is the only cable fact).
-    virtual Cable cable() { return {}; }
+    K2_ENV_VIRTUAL Cable cable() { return {}; }
     // The live Source_Capabilities came after the K2 answered the source's Get_Sink_Cap_Extended with its SKEDB (AVS bit set) on this
     // attach: an R3.3 source has no reason left to defer its SPR AVS APDO (USB PD R3.3 3.2.4 item 3).
-    virtual bool caps_after_skedb() { return false; }
+    K2_ENV_VIRTUAL bool caps_after_skedb() { return false; }
     // The transition capture: arm and trigger now with a post window of post_us (false = no capture: busy or no monitor), frozen yet,
     // the PD edges from its markers, the analysis of the frozen window, and release.
-    virtual bool capture_start(std::uint32_t post_us) = 0;
-    virtual bool capture_frozen() = 0;
-    virtual Edges capture_edges(std::uint32_t from_us) = 0;
-    virtual TransitionOut capture_transition(const TransitionIn& in) = 0;
-    virtual StepOut capture_step(const StepIn& in) = 0;
-    virtual void capture_stop() = 0;
+    K2_ENV_VIRTUAL bool capture_start(std::uint32_t post_us) K2_ENV_PURE;
+    K2_ENV_VIRTUAL bool capture_frozen() K2_ENV_PURE;
+    K2_ENV_VIRTUAL Edges capture_edges(std::uint32_t from_us) K2_ENV_PURE;
+    K2_ENV_VIRTUAL TransitionOut capture_transition(const TransitionIn& in) K2_ENV_PURE;
+    K2_ENV_VIRTUAL StepOut capture_step(const StepIn& in) K2_ENV_PURE;
+    K2_ENV_VIRTUAL void capture_stop() K2_ENV_PURE;
     // Names the capture just started: the target PDO and mV, and the blob row it measures (a TransRec index, or for a programmable move
     // (pass) its PassRec index). For a reader of the live capture; nothing is judged on it.
-    virtual void capture_label(std::uint8_t /*pos*/, std::uint16_t /*mv*/, std::size_t /*row*/, bool /*pass*/) {}
+    K2_ENV_VIRTUAL void capture_label(std::uint8_t /*pos*/, std::uint16_t /*mv*/, std::size_t /*row*/, bool /*pass*/) {}
     // Reporting hooks (the firmware logs [PDSPEC] lines; the defaults do nothing).
-    virtual std::span<std::uint8_t> record_pool() { return {}; }
-    virtual std::span<std::uint8_t> probe_pool() { return {}; }   // >= kProbeBytes, aligned for ProbeState; else start() answers Busy
-    virtual void on_item(Family, std::uint8_t /*idx*/, std::uint8_t /*total*/) {}
-    virtual void on_note(const char*) {}
-    virtual void on_caps(CapsEv, pd::CapsFault, std::uint8_t /*pos of the first bad PDO*/) {}
+    K2_ENV_VIRTUAL std::span<std::uint8_t> record_pool() { return {}; }
+    K2_ENV_VIRTUAL std::span<std::uint8_t> probe_pool() { return {}; }   // >= kProbeBytes, aligned for ProbeState; else start() answers Busy
+    K2_ENV_VIRTUAL void on_item(Family, std::uint8_t /*idx*/, std::uint8_t /*total*/) {}
+    K2_ENV_VIRTUAL void on_note(const char*) {}
+    K2_ENV_VIRTUAL void on_caps(CapsEv, pd::CapsFault, std::uint8_t /*pos of the first bad PDO*/) {}
     // The source's list settled (a window: START, and every re-attach): how many Source_Capabilities it sent in it and how long it took.
-    virtual void on_settle(std::uint8_t /*lists*/, std::uint16_t /*ms*/) {}
+    K2_ENV_VIRTUAL void on_settle(std::uint8_t /*lists*/, std::uint16_t /*ms*/) {}
     // The K2's own traffic that moves a source's list is on the wire (the sink's vendor chain and the re-announce after it, a survey read):
     // a window does not close while it is. on_settled: the list a window closed on, and how long it waited for that traffic (ms).
-    virtual bool settle_busy() { return false; }
-    virtual void on_settled(const pd::SourceCaps& /*list*/, std::uint16_t /*busy_ms*/) {}
+    K2_ENV_VIRTUAL bool settle_busy() { return false; }
+    K2_ENV_VIRTUAL void on_settled(const pd::SourceCaps& /*list*/, std::uint16_t /*busy_ms*/) {}
     // What the earlier runs of this group judged (list_epoch.hpp): a list that changes mid-run ends the run as a finished segment and the next
     // one skips what is judged. null = no group: a list that changed is a stop, as before.
-    virtual Judged* judged() { return nullptr; }
-    virtual void on_finish(Stop) {}
+    K2_ENV_VIRTUAL Judged* judged() { return nullptr; }
+    K2_ENV_VIRTUAL void on_finish(Stop) {}
     // One measurement of a programmable move (its APDO in m.a & 15), the Accept and Get_PPS_Status included: a caller that keeps
     // per-APDO results (the Deep charger test's range rows) folds it in; the merged aggregates are unchanged by it.
-    virtual void on_apdo(Check, const Meas&) {}
+    K2_ENV_VIRTUAL void on_apdo(Check, const Meas&) {}
     // A pass's shape (judge_pass): the fine pass's effective resolution, its longest flat run and the jump that ended it (0 = none;
     // classes above 0 report 0), the fit's gain error (0.01 %) and offset (mV; both 0 = no fit). The step and gain checks' evidence.
-    virtual void on_shape(std::uint8_t /*pos*/, std::uint8_t /*cls*/, std::int32_t /*res_mv*/, std::uint16_t /*flat*/, std::int32_t /*jump_mv*/,
+    K2_ENV_VIRTUAL void on_shape(std::uint8_t /*pos*/, std::uint8_t /*cls*/, std::int32_t /*res_mv*/, std::uint16_t /*flat*/, std::int32_t /*jump_mv*/,
                           std::int32_t /*gain_e4*/, std::int32_t /*offset_mv*/) {}
     // A level looked at longer (Ph::Hold): its APDO, set point, the spread seen and how long it was held (ms).
-    virtual void on_hold(std::uint8_t /*pos*/, std::uint16_t /*mv*/, std::int32_t /*spread_mv*/, std::uint32_t /*ms*/) {}
+    K2_ENV_VIRTUAL void on_hold(std::uint8_t /*pos*/, std::uint16_t /*mv*/, std::int32_t /*spread_mv*/, std::uint32_t /*ms*/) {}
     // A toggle window of the APDO the probes just finished (Engine::toggles() keeps them all), and a resume after a reset (the level
     // the run was asking for, the resumes of this pass).
-    virtual void on_toggle(const Toggle&) {}
+    K2_ENV_VIRTUAL void on_toggle(const Toggle&) {}
     // The levels of that APDO's passes whose step window spread in doubt with the pass's holds used up: not judged on spread by P25.
-    virtual void on_unheld(std::uint8_t /*pos*/, std::uint16_t /*n*/) {}
-    virtual void on_span(const UdSpan&) {}   // an up/down span (P55) of that APDO
+    K2_ENV_VIRTUAL void on_unheld(std::uint8_t /*pos*/, std::uint16_t /*n*/) {}
+    K2_ENV_VIRTUAL void on_span(const UdSpan&) {}   // an up/down span (P55) of that APDO
     // Every hit as it comes: a toggle level (updown false) or a request over P55's up/down limit; kept false = past the list's caps.
-    virtual void on_hit(bool /*updown*/, std::uint8_t /*pos*/, std::int32_t /*req_mv*/, std::int32_t /*size_mv*/, bool /*kept*/) {}
-    virtual void on_resume(std::uint8_t /*pos*/, std::uint16_t /*mv*/, std::uint8_t /*n*/) {}
+    K2_ENV_VIRTUAL void on_hit(bool /*updown*/, std::uint8_t /*pos*/, std::int32_t /*req_mv*/, std::int32_t /*size_mv*/, bool /*kept*/) {}
+    K2_ENV_VIRTUAL void on_resume(std::uint8_t /*pos*/, std::uint16_t /*mv*/, std::uint8_t /*n*/) {}
     // The main loop's longest stage since loop_stall_reset() (k2/core/stage_meter.hpp run window): START resets it, the end keeps it in
     // the result, so a K2 that stalled (host traffic) says so beside the timings it made suspect.
-    virtual LoopStall loop_stall() { return {}; }
-    virtual void loop_stall_reset() {}
+    K2_ENV_VIRTUAL LoopStall loop_stall() { return {}; }
+    K2_ENV_VIRTUAL void loop_stall_reset() {}
 
 protected:
     ~Env() = default;   // never deleted through the interface (a virtual destructor would pull operator delete into the link)
@@ -390,7 +406,7 @@ inline constexpr std::uint32_t kVbusPeriodMs = 5;
 class Engine {
 public:
     // One engine per run: the session emplaces a fresh one for every start (no reset path that could leave a field behind).
-    explicit Engine(Env& env) : env_(&env), pool_(env.record_pool()) {}
+    explicit Engine(EnvT& env);
 
     // families: the family mask (result.hpp kFam*; 0 = all of them, a mask without kFamNew is an old one: fam_normal). The ones left out
     // read "not selected". opts: kOptFull20 sweeps the whole window at 20 mV (else three 10-step windows); kOptEprAvs adds the EPR AVS
@@ -467,7 +483,7 @@ public:
     Point point() const {
         if (!running()) return {};
         if (fam_ == Family::HardReset || fam_ == Family::Detach) return {Point::Kind::Reset, 0, 0};
-        if (!tgt_pos_ || tgt_pos_ > env_->caps().num_pdos) return {};
+        if (!tgt_pos_ || tgt_pos_ > caps().num_pdos) return {};
         const pd::Pdo& d = pdo(tgt_pos_);
         return {d.type == pd::PdoType::Fixed ? Point::Kind::Fixed : d.type == pd::PdoType::Avs ? Point::Kind::Avs : Point::Kind::Pps,
                 tgt_pos_, static_cast<std::uint16_t>(level_mv(tgt_pos_, tgt_mv_))};
@@ -525,13 +541,15 @@ private:
     // An EPR position the live list does not carry (the SPR list outside EPR mode): the EPR timeout's level from the copy plan() kept
     // (a Hard Reset drops the EPR list), any other from the EPR list heard on this attach.
     const pd::Pdo& pdo(std::uint8_t pos) const {
-        const pd::SourceCaps& c = env_->caps();
+        const pd::SourceCaps& c = caps();
         if (pos <= c.num_pdos) return c.pdos[pos - 1];
         if (pos == L_.epr_ka && ka_pdo_.max_mv) return ka_pdo_;
-        const pd::SourceCaps* el = env_->epr_list();
+        const pd::SourceCaps* el = epr_list();
         return el && pos <= el->num_pdos ? el->pdos[pos - 1] : c.pdos[pos - 1];
     }
     bool listed(std::uint8_t pos) const;
+    const pd::SourceCaps& caps() const;
+    const pd::SourceCaps* epr_list() const;
     std::int32_t level_mv(std::uint8_t pos, std::uint16_t mv) const { return mv ? mv : pdo(pos).max_mv; }
     bool programmable(std::uint8_t pos) const { return pos && pdo(pos).type != pd::PdoType::Fixed; }
     void meas(Check c, const Meas& m, bool also_bad = false);   // out of line (engine.cpp): the record in flight (K2_SPECROWS) and Env::on_apdo
@@ -662,7 +680,7 @@ public:
 
 private:
 
-    Env* env_;
+    EnvT* env_;
     bool running_ = false, finishing_ = false, cancel_ = false, release_unconfirmed_ = false;
     bool hr_epr_ = false;   // the K2's Hard Reset went out in EPR mode
     bool prog_meas_ = false;   // the measurements in flight are a programmable move's: Env::on_apdo gets them too

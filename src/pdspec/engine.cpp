@@ -2,6 +2,9 @@
 // Copyright (C) 2026 Yaraslau Furman
 // PD Spec Check engine state machine (out-of-line in src/pdspec/ so COLD_SIZE_FLAGS applies).
 #include "k2/pdspec/engine.hpp"
+#ifdef __arm__
+#include "k2/ui/pd_spec_session.hpp"
+#endif
 #include "k2/core/strpack.hpp"
 
 namespace k2::pdspec {
@@ -11,6 +14,10 @@ static_assert(kStepWrongMv == kMonoAllowMv && kFoldMv == pd::kTrackFoldMv, "prog
 namespace {
 constexpr std::uint16_t sat16(std::int32_t v) { return static_cast<std::uint16_t>(v < 0 ? 0 : v > 0xFFFF ? 0xFFFF : v); }
 }  // namespace
+
+Engine::Engine(EnvT& env) : env_(&env), pool_(env.record_pool()) {}
+const pd::SourceCaps& Engine::caps() const { return env_->caps(); }
+const pd::SourceCaps* Engine::epr_list() const { return env_->epr_list(); }
 
 StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uint8_t opts) {
     if (running_) return StartResult::Running;

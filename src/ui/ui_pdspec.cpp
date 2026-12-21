@@ -960,7 +960,7 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
     gap_.cancel();
     forget_ = false;
     present_cable(false);
-    engine_.emplace(static_cast<sc::Env&>(*this));
+    engine_.emplace(static_cast<sc::EnvT&>(*this));
     report_card::hw::abandon(report_card::hw::Owner::Spec);   // the last run's save, if a write of it is under way
     save_ = Save::None;
     cancel_asked_ = false;
