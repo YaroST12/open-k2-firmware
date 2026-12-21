@@ -11,6 +11,8 @@
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/chargertest/step_label.hpp"
 #include "k2/drivers/fs_flash.hpp"
+#include "k2/pdspec/result.hpp"
+#include "k2/twin/present.hpp"
 #include "k2/core/log.hpp"
 #include "k2/core/scratch.hpp"
 #include "k2/core/strpack.hpp"
@@ -289,9 +291,20 @@ void cards_id_text(const rc::Card &c, StrBuf<32> &out) {
 
 // ---- notes: the facts that are not a protocol's result -----------------------------------------------------------------
 
-void cards_notes(bool mi, CardNotes &out, std::span<const std::uint8_t> prov) {
+bool cards_avs_late(const rc::Card &c) {
+    unsigned pps = 0, avs = 0;
+    for (unsigned i = 0; i < c.n_ranges && i < c.range.size(); ++i) {
+        const rc::Range &r = c.range[i];
+        if (r.alg == unsigned(charger_test::Algorithm::Pps)) pps = pps && pps < r.pos ? pps : r.pos;
+        else if (r.alg == unsigned(charger_test::Algorithm::SprAvs) && r.pos > avs) avs = r.pos;
+    }
+    return pdspec::avs_follows_pps(pps, avs);
+}
+
+void cards_notes(bool mi, CardNotes &out, std::span<const std::uint8_t> prov, bool avs_late) {
     out.n = 0;
     if (mi) out.kind[out.n++] = NoteKind::Mi;
+    if (avs_late) out.kind[out.n++] = NoteKind::Order;
     provenance::Prov p;
     if (!prov.empty() && provenance::decode(prov, p)) {
         std::memcpy(out.prov.data(), &prov[1], 11);       // flags, version, iteration, hash
@@ -314,6 +327,7 @@ std::string_view cards_note_label(NoteKind k) {
     case NoteKind::Mi: return K2_PSV("Xiaomi");
     case NoteKind::Firmware: return K2_PSV("Firmware");
     case NoteKind::Cable: return K2_PSV("Cable");
+    case NoteKind::Order: return K2_PSV("Order");
     }
     return {};
 }
@@ -439,6 +453,9 @@ FooterTone cards_note_toast(NoteKind k, const rc::deep::MiSection &mi, StrBuf<48
             out.put(std::string_view(t, n));
         }
         return FooterTone::Info;
+    case NoteKind::Order:      // the twin page's short caution, one string
+        out.put(twin::present::avs_late_text(true));
+        return FooterTone::Caution;
     case NoteKind::Mi: {
         out.put(K2_P("Xiaomi "));
         if (!mi_done(mi)) { out.put(mi_unlock::chain_text(mi.chain).view()); return FooterTone::Caution; }
@@ -621,6 +638,7 @@ void legacy_cells(GridBuild &b, const rc::Card &c, unsigned g) {
 int note_cells(GridBuild &b, NoteKind k, const rc::deep::MiSection &mi) {
     switch (k) {
     case NoteKind::Firmware: case NoteKind::Cable: break;   // the caller holds the record
+    case NoteKind::Order: b.add_word(kit::Verdict::Noted, pdspec::order_name(pdspec::kOrdAvsPps), K2_P("AVS late")); break;   // "AVS after PPS"
     case NoteKind::Mi:
         if (mi_done(mi) && mi.n) {
             for (unsigned i = 0; i < mi.n; ++i) {
@@ -764,7 +782,8 @@ void CardsPage::load_cur() {
     // The Xiaomi row of a card with steps is the steps' own unit; else the stored section is a note.
     std::array<std::uint8_t, rc::kSideProv> prov;
     const bool has_prov = rc::hw::prov_of(cur_.card_no, prov);
-    cards_notes(steps_n_ == 0 && mi_.chain != 0, notes_, has_prov ? std::span<const std::uint8_t>(prov) : std::span<const std::uint8_t>{});
+    cards_notes(steps_n_ == 0 && mi_.chain != 0, notes_, has_prov ? std::span<const std::uint8_t>(prov) : std::span<const std::uint8_t>{},
+                cards_avs_late(cur_));
     if (steps_n_ == 0) cards_grid(cur_, notes_, mi_, ctx_.content.w, grid_data_);
 }
 

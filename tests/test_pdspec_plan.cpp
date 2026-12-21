@@ -422,6 +422,22 @@ void pdo_order_sbs_avs_after_pps() {
     CHECK_EQ(int(pdo_order(good).pos), 0);
     CHECK_EQ(int(order_verdict(pdo_order(good), rev(3, 2))), int(Verdict::Pass));
     CHECK_EQ(int(order_verdict(pdo_order(good), pd::Revision{})), int(Verdict::Pass));
+    // The card form (positions only, avs_follows_pps) agrees with the list walk on every list here.
+    const auto by_pos = [](const pd::SourceCaps& c) {
+        unsigned pps = 0, avs = 0;
+        for (std::size_t i = 0; i < c.num_pdos; ++i) {
+            if (c.pdos[i].type == pd::PdoType::Pps && !pps) pps = unsigned(i + 1);
+            if (c.pdos[i].type == pd::PdoType::Avs && (c.pdos[i].raw >> 28) == 0xE) avs = unsigned(i + 1);
+        }
+        return avs_follows_pps(pps, avs);
+    };
+    const auto mixed = spr({k5, wpps(5000, 11000, 5000), wsavs(3000, 3000), wpps(3300, 21000, 3000)});
+    const auto no_avs = spr({k5, wf(9000, 3000), wpps(5000, 11000, 5000)});
+    for (const pd::SourceCaps* l : {&sbs, &good, &mixed, &no_avs})
+        CHECK_EQ(by_pos(*l), (pdo_order(*l).bits & kOrdAvsPps) != 0);
+    CHECK_EQ(by_pos(mixed), true);
+    CHECK_EQ(avs_follows_pps(0, 5), false);
+    CHECK_EQ(avs_follows_pps(3, 0), false);
     // Battery and variable between fixed and the APDOs, each by minimum voltage.
     CHECK_EQ(pdo_order(spr({k5, wf(9000, 3000), wbat(5000, 12000, 20000), wbat(9000, 21000, 20000), wvar(5000, 12000, 2000),
                             wvar(5000, 15000, 2000), wpps(3300, 11000, 3000)})).bits, 0);

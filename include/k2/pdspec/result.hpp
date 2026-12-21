@@ -359,6 +359,9 @@ inline constexpr std::int32_t kOrdType = 4;     // a PDO out of the type order: 
 inline constexpr std::int32_t kOrdVolt = 8;     // a type out of voltage order (fixed and PPS by maximum, battery and variable by minimum)
 inline constexpr std::int32_t kOrdDup = 16;     // two PDOs of the same type and voltage, or a second SPR AVS APDO
 inline constexpr std::int32_t kOrdEpr = 32;     // EPR list: the SPR part not zero-filled to 7, or not fixed 28/36/48 V ascending from 8, then one EPR AVS
+// A stored card keeps its APDOs' 1-based positions, not the list: the finding pdo_order reports as kOrdAvsPps is an SPR AVS APDO at a position
+// beyond the first PPS one (0 = none of that kind). One rule for the lists and for the cards (tests/test_pdspec_plan.cpp keeps them equal).
+constexpr bool avs_follows_pps(unsigned first_pps_pos, unsigned last_avs_pos) { return first_pps_pos != 0 && last_avs_pos > first_pps_pos; }
 // The first revision each order bit is a Shall in (R2.0 6.4.1, R3.1 6.5.15.1, R3.2 6.4.1.1).
 struct OrdWord { std::uint8_t bit, rev; };
 inline constexpr std::array kOrdWords{OrdWord{kOrdFirst, 0x20}, OrdWord{kOrdType, 0x20}, OrdWord{kOrdVolt, 0x20}, OrdWord{kOrdDup, 0x20},

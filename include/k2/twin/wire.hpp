@@ -41,7 +41,7 @@ inline constexpr std::uint8_t kErrBusy = 7;      // same value as the saved-cabl
 inline constexpr std::uint8_t kErrNoCaps = 8;    // predict: the charger offered no list
 inline constexpr std::uint8_t kErrLearn = 9;     // learn: nothing to learn from, `how` says why
 inline constexpr std::uint8_t kUsbDeclared = 0, kUsbObserved = 1;
-inline constexpr std::uint8_t kPredMismatch = 1, kPredObserved = 2;
+inline constexpr std::uint8_t kPredMismatch = 1, kPredObserved = 2, kPredAvsLate = 4;
 
 static_assert(5 + kChunk <= kMaxRsp);
 static_assert(4 + kUsbText <= kMaxRsp);
@@ -97,7 +97,7 @@ inline std::size_t encode_predict(std::uint8_t seq, const Outcome& o, const Fact
     b[1] = seq;
     b[2] = std::uint8_t(o.kind);
     b[3] = std::uint8_t(o.limiter);
-    b[4] = std::uint8_t((o.mismatch ? kPredMismatch : 0) | (o.observed ? kPredObserved : 0));
+    b[4] = std::uint8_t((o.mismatch ? kPredMismatch : 0) | (o.observed ? kPredObserved : 0) | (o.avs_late ? kPredAvsLate : 0));
     b[5] = o.pos;
     detail::le16(&b[6], o.mv);
     detail::le16(&b[8], o.ma);

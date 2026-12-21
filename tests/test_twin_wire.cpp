@@ -127,6 +127,12 @@ void test_predict_bytes() {
     o.mismatch = false;
     wire::encode_predict(3, o, f, out);
     CHECK_EQ(int(out[4]), int(wire::kPredObserved));
+    o.observed = false;
+    o.avs_late = true;
+    o.kind = Kind::EprAvs;
+    wire::encode_predict(3, o, f, out);
+    CHECK_EQ(int(out[2]), int(Kind::EprAvs));
+    CHECK_EQ(int(out[4]), int(wire::kPredAvsLate));
     std::array<std::uint8_t, 8> tiny{};
     CHECK_EQ(wire::encode_predict(3, o, f, tiny), 0u);
 }
