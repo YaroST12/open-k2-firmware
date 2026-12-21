@@ -181,10 +181,7 @@ RESOLVE = [
 # carry the interface's virtual names (read from the header, so a new Env method is followed without a rule edit).
 # (caller regex, header, interface, implementer prefix regex, keys)
 INTERFACES = [
-    # The charger-test Runner's hardware / journal seam: ChargerTestSession implements charger_test::Env (privately).
-    # LTO inlines Runner::start / cancel into the session's begin_run / cancel, so the seam calls show up there too.
-    (r"k2::charger_test::Runner::|k2::ChargerTestSession::(begin_run|cancel)\(", "include/k2/chargertest/charger_test.hpp",
-     "Env", r"k2::ChargerTestSession::", ("env",)),
+    # charger_test::Env is devirtualized on __arm__ (EnvT = ChargerTestSession), so GCC's call graph holds the direct edges.
 ]
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent

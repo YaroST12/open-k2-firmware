@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/chargertest/charger_test.hpp"
+#ifdef __arm__
+#include "k2/ui/ui_pages.hpp"
+#endif
 #include "k2/chargertest/prog_check.hpp"
 #include "k2/chargertest/text_out.hpp"
 #include "k2/core/fmt.hpp"

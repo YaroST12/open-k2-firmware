@@ -341,7 +341,12 @@ bool vid_read_busy(std::uint32_t elapsed_ms);
 // (poll() every tick) and its results stay viewable while the page is not on screen. The painted half is ChargerTestPage,
 // which only exists while the page is visible and registers with the session for its repaint hooks (on_stage and so on).
 // Painting never touches the runner: the page reads it between measurements, the session never draws.
+#ifdef __arm__
+class ChargerTestSession final {
+    friend class charger_test::Runner;
+#else
 class ChargerTestSession final : private charger_test::Env {
+#endif
 public:
     static void debug_vbus_glitch();   // debug: the run's next VBUS sample reads 0 mV once (k2_remote debug vbus-glitch)
     // Wizard step 1 is Algorithms on the wire (the Tests step: the presets, "Custom..." and "Last results"), step 2 Cable, step 3 Review.
@@ -505,43 +510,43 @@ private:
     Proposal proposal(const charger_test::Input&) const;
     charger_test::Input input(uint32_t) const;
     pd::CableLimits physical_cable() const;   // the driver's reading, else what this run read earlier
-    pd::Err request_pd(pd::Choice) override;
-    fc::Fail request_fc(fc::Proto, int, bool, int) override;
-    fc::Fail join_fc(fc::Proto, int, int) override;
-    void fc_keep(bool) override;
-    void release(bool) override;
-    uint8_t ceiling_start() override;   // svooc_trig::start with the Probe profile; 0 = running, else svooc::Refusal
-    void ceiling_stop() override;
-    void hold_begin(const charger_test::Step&) override;   // a PD hold starts: freeze the row's capture 400 ms on, for the web
-    void legacy_only(bool) override;
-    void pd_rescan() override;
-    void detach() override;
-    void attach(charger_test::Mode) override;
-    void identity(bool) override;      // Ra mode + spoof on for the Pd-mode units, off for the Legacy ones (only while detached)
+    pd::Err request_pd(pd::Choice) K2_CT_ENV_OVERRIDE;
+    fc::Fail request_fc(fc::Proto, int, bool, int) K2_CT_ENV_OVERRIDE;
+    fc::Fail join_fc(fc::Proto, int, int) K2_CT_ENV_OVERRIDE;
+    void fc_keep(bool) K2_CT_ENV_OVERRIDE;
+    void release(bool) K2_CT_ENV_OVERRIDE;
+    uint8_t ceiling_start() K2_CT_ENV_OVERRIDE;   // svooc_trig::start with the Probe profile; 0 = running, else svooc::Refusal
+    void ceiling_stop() K2_CT_ENV_OVERRIDE;
+    void hold_begin(const charger_test::Step&) K2_CT_ENV_OVERRIDE;   // a PD hold starts: freeze the row's capture 400 ms on, for the web
+    void legacy_only(bool) K2_CT_ENV_OVERRIDE;
+    void pd_rescan() K2_CT_ENV_OVERRIDE;
+    void detach() K2_CT_ENV_OVERRIDE;
+    void attach(charger_test::Mode) K2_CT_ENV_OVERRIDE;
+    void identity(bool) K2_CT_ENV_OVERRIDE;      // Ra mode + spoof on for the Pd-mode units, off for the Legacy ones (only while detached)
     void drop_identity();              // Ra, forced scan line and spoof off; run_cable_ stays for the card header
     void one_wire_step(uint32_t now);  // pattern ra-on-the-cable-cc: the identity off for the run once the driver names a one-wire cable
     bool one_wire() const;             // this run found a one-wire cable (run_guard_ = report_card::kCableGuardOneWire)
-    bool oppo_available() const override;   // the OPPO units may take the built-in OnePlus cable (no sink inline)
-    bool identity_oppo() override;     // the OnePlus cable identity + Ra mode for a D+/D- OPPO unit (run_cable_ untouched); false = refused
-    charger_test::CableSkip cable_identity(charger_test::CableId) override;   // the cable check's identity for the next attach (run_cable_ untouched)
+    bool oppo_available() const K2_CT_ENV_OVERRIDE;   // the OPPO units may take the built-in OnePlus cable (no sink inline)
+    bool identity_oppo() K2_CT_ENV_OVERRIDE;     // the OnePlus cable identity + Ra mode for a D+/D- OPPO unit (run_cable_ untouched); false = refused
+    charger_test::CableSkip cable_identity(charger_test::CableId) K2_CT_ENV_OVERRIDE;   // the cable check's identity for the next attach (run_cable_ untouched)
     uint16_t oppo_challenges() const;  // SOP' auth challenges left unanswered during the OPPO identity windows of this run
-    void hold(charger_test::Mode) override;
-    bool probe_identity(bool) override;
-    pd::Err epr_info_ask() override;
-    pd::Err ask_caps() override;       // the cable-gated list's Get_Source_Cap (Input::cable_read)
+    void hold(charger_test::Mode) K2_CT_ENV_OVERRIDE;
+    bool probe_identity(bool) K2_CT_ENV_OVERRIDE;
+    pd::Err epr_info_ask() K2_CT_ENV_OVERRIDE;
+    pd::Err ask_caps() K2_CT_ENV_OVERRIDE;       // the cable-gated list's Get_Source_Cap (Input::cable_read)
     bool cable_read() const;           // the source read the presented cable identity on this attach
-    void record(const charger_test::Step&) override;
-    void amend(const charger_test::Step&) override;   // a row's reason changed after it ended (a fold marks its APDO's fixed rows)
+    void record(const charger_test::Step&) K2_CT_ENV_OVERRIDE;
+    void amend(const charger_test::Step&) K2_CT_ENV_OVERRIDE;   // a row's reason changed after it ended (a fold marks its APDO's fixed rows)
     void log_row_gap(size_t idx, uint32_t now);   // the row's `[CT] gap` line: loop / ui gaps, paint cost, blocked-paint window
-    void replan(unsigned follow, unsigned withdrawn, unsigned back) override;   // [TEST] re-plan: a mid-run re-announce was re-planned per row
-    void plan_changed() override;
-    bool journal_ready() override;     // no replan's section files are still to be written (an above-5 V request waits for it)
-    void journal_waited(uint32_t) override;   // [CJRN] wait-for-replan ms=
-    void closing(charger_test::Reason) override;   // the run ends for good: the journal is closed before the rows are skipped
+    void replan(unsigned follow, unsigned withdrawn, unsigned back) K2_CT_ENV_OVERRIDE;   // [TEST] re-plan: a mid-run re-announce was re-planned per row
+    void plan_changed() K2_CT_ENV_OVERRIDE;
+    bool journal_ready() K2_CT_ENV_OVERRIDE;     // no replan's section files are still to be written (an above-5 V request waits for it)
+    void journal_waited(uint32_t) K2_CT_ENV_OVERRIDE;   // [CJRN] wait-for-replan ms=
+    void closing(charger_test::Reason) K2_CT_ENV_OVERRIDE;   // the run ends for good: the journal is closed before the rows are skipped
     void note_transition(const charger_test::Step&);   // transition capture: trigger + keep on a failed step
-    void phase(charger_test::Phase, size_t) override;
+    void phase(charger_test::Phase, size_t) K2_CT_ENV_OVERRIDE;
     void sync_deep();
-    void attempt(size_t, uint8_t) override;
+    void attempt(size_t, uint8_t) K2_CT_ENV_OVERRIDE;
     void resume_run(uint32_t now);
     // A resume on a K2 that is not self-supplied has no Rd on the line: a USB-C source never turns VBUS on, so the gate below
     // would never open. This presents it the way START does (identity after the Ra guard, e-marker scan, Rd) and carries the wait.
