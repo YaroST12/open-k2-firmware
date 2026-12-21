@@ -253,7 +253,7 @@ CapsRules caps_rules(const CapsIn& in) {
     // The PD Spec tool (a cable chosen) names its cells by rank and keeps the bit in lo (caps_named_lo); the charger test's Deep stage
     // keeps the lowest bit: its card forms carry no lo.
     r.named = in.cable_id != 0;
-    const auto heard = static_cast<std::uint8_t>(in.rev.valid ? (in.rev.rev_major << 4 | (in.rev.rev_minor & 15)) : 0);
+    const std::uint8_t heard = rev_code(in.rev);
     for (std::size_t i = 0; i < kCapsChecks; ++i) {
         const Check c = Check(std::size_t(Check::PdpFixed) + i);
         r.f[i].skip = Skip::NoData;
@@ -280,9 +280,9 @@ CapsRules caps_rules(const CapsIn& in) {
     if (!r.sce_lost) {
         // The claim (claim_rev: the Revision answer, else the header's R2.0 / R3.0) picks each revision's form of a rule; with neither known
         // the strictest set stands (every finding a note then). R3.3's relaxed rules need a reported R3.3.
-        const bool r33 = rev_at_least(in.rev, 0x33);
-        const bool pre32 = in.rev.valid && !rev_at_least(in.rev, 0x32);
-        const bool r30 = in.rev.valid && in.rev.rev_major == 3 && in.rev.rev_minor == 0;
+        const bool r33 = heard >= 0x33;
+        const bool pre32 = in.rev.valid && heard < 0x32;
+        const bool r30 = heard == 0x30;
         fixed_set(*c, k, pmax, present, epr_capable(*c, k), in.cable5, r33, pre32, r.pdp_ext ? std::min<std::uint32_t>(in.pdp_w, 100) : 0, r.f[0]);
         spr_avs(*c, k, pmax, present, r33, r.f[1]);
         pps(*c, k, pmax, present, in.cable5, in.cable_unread, r33, r30, in.skedb, r.f[2]);
@@ -302,10 +302,10 @@ Meas caps_meas(const CapsRules& r, std::size_t i, const pd::Revision& rev) {
     // check passes as a note (value <= hi): kCapsNote below R3.2 or with a revision note, the soft bits alone otherwise. A judged bit: 0.
     const Check c = Check(std::size_t(Check::PdpFixed) + i);
     const std::int32_t soft = caps_soft(c);
-    const auto code = static_cast<std::uint8_t>(rev.valid ? (rev.rev_major << 4 | (rev.rev_minor & 15)) : 0);
+    const std::uint8_t code = rev_code(rev);
     const auto [hard, notes] = caps_judge(c, code);
     // A hard bit (the cable limit) fails at every revision; the other findings read as notes below R3.2.
-    const std::int32_t hi = (f.bits & hard) || (f.bits & ~notes) ? 0 : (!rev_32(rev) || (f.bits & ~soft)) ? std::max(kCapsNote, f.bits) : soft;
+    const std::int32_t hi = (f.bits & hard) || (f.bits & ~notes) ? 0 : (code < 0x32 || (f.bits & ~soft)) ? std::max(kCapsNote, f.bits) : soft;
     return {f.bits, 0, std::int32_t(r.pdp_w) | (r.pdp_ext ? 0x100 : 0) | (r.named && f.named ? caps_named_lo(f.named) : 0), hi, f.a, f.b};
 }
 

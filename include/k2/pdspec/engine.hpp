@@ -608,6 +608,7 @@ private:
     void live_band(const Snapshot& s, std::uint32_t now);
     void ka_wait(const Snapshot& s, std::uint32_t now);
     void reset_watch(const Snapshot& s, std::uint32_t now);
+    void detach_begin(std::uint32_t now);
     void detach_gap(const Snapshot& s, std::uint32_t now);
     void recover(const Snapshot& s, std::uint32_t now);
     const Prog& prog() const;
@@ -638,6 +639,7 @@ private:
     void caps_ask_begin(std::uint32_t now, bool reset);   // GetCaps, then the START stages (reset false) or the re-attach window
     void caps_ask_poll(const Snapshot& s, std::uint32_t now);
     void start_stages(std::uint32_t now);  // the SCEDB, else begin_epr
+    bool sound(const pd::SourceCaps& c, bool epr, std::uint32_t now);
     bool epr_list_ok(std::uint32_t now);   // false = a corrupt EPR list stopped the run
     void begin_order(std::uint32_t now);   // after the SCEDB: the one Get_Revision when the order or the caps rules want it, else judged now
     void track_gap(std::uint32_t now);

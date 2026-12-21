@@ -12,6 +12,10 @@ namespace k2::pdspec {
 static_assert(kStepWrongMv == kMonoAllowMv && kFoldMv == pd::kTrackFoldMv, "prog_shape.hpp keeps the engine's margins");
 
 namespace {
+// The 5 V contract stands and VBUS is there.
+bool back_at_5v(const Snapshot& s) {
+    return s.attached && s.state == pd::SinkState::Ready && s.pos == 1 && s.vbus_mv >= pd::spec::kVSafe5VMinMv;
+}
 constexpr std::uint16_t sat16(std::int32_t v) { return static_cast<std::uint16_t>(v < 0 ? 0 : v > 0xFFFF ? 0xFFFF : v); }
 }  // namespace
 
@@ -25,13 +29,11 @@ StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uin
     if (s.inline_link) return StartResult::Inline;
     if (!s.attached || !env_->caps().valid) return StartResult::NoCaps;
     // A list read before its last byte arrived decodes to objects no source offers: never plan, judge or limit from it.
-    if (const pd::CapsCheck k = pd::caps_check(env_->caps()); !k.ok()) {
-        env_->on_caps(CapsEv::Refused, k.fault, k.pos);
-        return StartResult::BadCaps;
-    }
-    if (const pd::SourceCaps* el = env_->epr_list()) {   // an EPR list heard earlier on this attach is judged and limits from too
-        if (const pd::CapsCheck k = pd::caps_check(*el); !k.ok()) {
-            env_->on_caps(CapsEv::Refused, k.fault, std::uint8_t(k.pos));
+    // An EPR list heard earlier on this attach is judged and limits from too.
+    for (const pd::SourceCaps* c : {&env_->caps(), env_->epr_list()}) {
+        if (!c) continue;
+        if (const pd::CapsCheck k = pd::caps_check(*c); !k.ok()) {
+            env_->on_caps(CapsEv::Refused, k.fault, k.pos);
             return StartResult::BadCaps;
         }
     }
@@ -195,12 +197,16 @@ void Engine::segment_end(ChgWhy why, const pd::SourceCaps& nw, std::uint8_t pos,
     finish(Stop::Done, now);
 }
 
+// False = the list is corrupt and stopped the run.
+bool Engine::sound(const pd::SourceCaps& c, bool epr, std::uint32_t now) {
+    const pd::CapsCheck k = pd::caps_check(c);
+    if (!k.ok()) stop_list(ChgWhy::Corrupt, c, static_cast<std::uint8_t>(k.fault), k.pos, epr, now);
+    return k.ok();
+}
+
 bool Engine::list_ok(std::uint32_t now) {
     const pd::SourceCaps& c = env_->caps();
-    if (const pd::CapsCheck k = pd::caps_check(c); !k.ok()) {
-        stop_list(ChgWhy::Corrupt, c, static_cast<std::uint8_t>(k.fault), k.pos, false, now);
-        return false;
-    }
+    if (!sound(c, false, now)) return false;
     std::uint8_t pos = 0;
     if (const ChgWhy w = list_diff(c, pos); w != ChgWhy::None) {
         if (jd_) segment_end(w, c, pos, now);
@@ -274,7 +280,7 @@ void Engine::caps_wait_begin(std::uint32_t now, bool reset) {
 
 void Engine::caps_wait(const Snapshot& s, std::uint32_t now) {
     // A re-attach window needs the contract back: a line that dropped again is a recover of its own.
-    if (cw_reset_ && !(s.attached && s.state == pd::SinkState::Ready && s.pos == 1 && s.vbus_mv >= pd::spec::kVSafe5VMinMv)) {
+    if (cw_reset_ && !back_at_5v(s)) {
         ph_ = Ph::Recover;
         asked_ = false;
         return;
@@ -307,13 +313,8 @@ void Engine::caps_wait(const Snapshot& s, std::uint32_t now) {
             agg_[static_cast<std::size_t>(Check::PpsKeepAlive)].b |= kKaPpsWithdrawn;
             env_->on_note(K2_P("PPS withdrawn after timeout until re-attach"));
             relist_ = true;
-            track_.start(now);
-            env_->rd_off(true);
-            rd_off_ = true;
-            off_at_ = 0;
             rd_back_ = 0;
-            ph_ = Ph::DetachGap;
-            phase_t_ = now;
+            detach_begin(now);
             return;
         }
         if (!list_ok(now) || !epr_list_ok(now)) return;
@@ -321,11 +322,7 @@ void Engine::caps_wait(const Snapshot& s, std::uint32_t now) {
         else next_family();
         return;
     }
-    if (const pd::CapsCheck k = pd::caps_check(env_->caps()); !k.ok()) {
-        stop_list(ChgWhy::Corrupt, env_->caps(), static_cast<std::uint8_t>(k.fault), k.pos, false, now);
-        return;
-    }
-    if (!epr_list_ok(now)) return;
+    if (!sound(env_->caps(), false, now) || !epr_list_ok(now)) return;
     plan();
     if (jd_) {   // the list a segment stands on is known from here (a return to it later is no new list); one that ran before is judged whole
         const std::uint32_t id = list_id(run_);
@@ -681,13 +678,8 @@ void Engine::after(const Snapshot& s, std::uint32_t now) {
             return;
         case After::Detach:
             tm_.det_from_mv = static_cast<std::uint16_t>(s.vbus_mv < 0 ? 0 : s.vbus_mv);
-            track_.start(now);
-            env_->rd_off(true);
+            detach_begin(now);
             note_act(Act::Detach, 0, 0, now);
-            rd_off_ = true;
-            off_at_ = 0;
-            ph_ = Ph::DetachGap;
-            phase_t_ = now;
             return;
         case After::Family: next_family(); return;
         case After::Probe:
@@ -741,22 +733,18 @@ Engine::Lat Engine::latencies(const Edges& e, const Snapshot& s, Check rdy_c, st
         // No edge stamp and no capture marker for the Accept (inferred from the trace: it is read behind the GoodCRC of the same service
         // pass, which takes the only stamp). The sink's ms stamps still time it, to a service pass: Request = send(), PS_RDY = its own read.
         // Everything of the capture's own (microsecond) PS_RDY is dropped: it must not be mixed with a millisecond Accept.
-        req = send_t0_; acc = s.accept_at;
         have_acc = true; have_rdy = false;
         acc_gap = kMsFallbackAcceptGapUs;
-        l.acc_us = (acc - req) * 1000;
-        if (s.ps_rdy_at && static_cast<std::int32_t>(s.ps_rdy_at - s.accept_at) >= 0) {   // 0 while inferred or not come yet
-            rdy = s.ps_rdy_at; have_rdy = true; rdy_gap = kMsFallbackRdyGapUs;
-            l.rdy_us = (rdy - acc) * 1000;
-        }
+        l.acc_us = (s.accept_at - send_t0_) * 1000;
     }
     if (have_acc) {
         l.acc = true;
         if (!acc_gap) l.acc_us = acc - req;
         judge_time(Check::AcceptTime, {std::int32_t(l.acc_us), acc_gap, 0, std::int32_t(pd::spec::kAcceptSpecLimitMs * 1000), a, b}, acc_exact);
     }
-    if (have_acc && !have_rdy && !acc_gap && s.accept_at != accept0_ && s.ps_rdy_at && static_cast<std::int32_t>(s.ps_rdy_at - s.accept_at) >= 0) {
-        // The PS_RDY came but left no edge stamp (another frame's interrupt took it) and no capture marker: the sink's ms stamps time it.
+    if (have_acc && !have_rdy && s.accept_at != accept0_ && s.ps_rdy_at && static_cast<std::int32_t>(s.ps_rdy_at - s.accept_at) >= 0) {
+        // The PS_RDY came but left no edge stamp (another frame's interrupt took it) and no capture marker, or its Accept is a ms stamp:
+        // the sink's ms stamps time it (ps_rdy_at is 0 while inferred or not come yet).
         have_rdy = true;
         rdy_exact = false;
         rdy_gap = kMsFallbackRdyGapUs;
@@ -1642,6 +1630,15 @@ void Engine::reset_watch(const Snapshot& s, std::uint32_t now) {
     recover_begin(now);
 }
 
+void Engine::detach_begin(std::uint32_t now) {
+    track_.start(now);
+    env_->rd_off(true);
+    rd_off_ = true;
+    off_at_ = 0;
+    ph_ = Ph::DetachGap;
+    phase_t_ = now;
+}
+
 void Engine::detach_gap(const Snapshot& s, std::uint32_t now) {
     track_.feed(now, s.vbus_mv, false);
     const ResetTimes& t = track_.times();
@@ -1679,9 +1676,8 @@ void Engine::reattach_judge(std::uint32_t now) {
 }
 
 void Engine::recover(const Snapshot& s, std::uint32_t now) {
-    const bool back = s.attached && s.state == pd::SinkState::Ready && s.pos == 1 && s.vbus_mv >= pd::spec::kVSafe5VMinMv;
     if (fam_ == Family::Detach && rd_back_) track_.feed(now, s.vbus_mv, s.caps_rx != caps0_);
-    if (back) {
+    if (back_at_5v(s)) {
         if (fam_ == Family::Detach && rd_back_) {
             reattach_judge(now);
             tm_.det_back_ms = static_cast<std::uint16_t>(now - rd_back_ > 0xFFFE ? 0xFFFE : now - rd_back_);
@@ -1734,7 +1730,8 @@ CapsRules Engine::caps_rules_now() {
 
 void Engine::judge_order() {
     const pd::Revision rev = env_->source_revision();
-    heard_rev_ = rev.valid ? static_cast<std::uint8_t>(rev.rev_major << 4 | (rev.rev_minor & 15)) : header_claim(env_->caps().spec_rev);
+    const std::uint8_t header = header_claim(env_->caps().spec_rev);
+    heard_rev_ = rev_code(rev, header);
     // R3.3 relaxed the EPR layout: judged again on that answer (only then, and only while the caps still hold).
     if (rev_at_least(rev, 0x33) && env_->caps().valid) order_ = pdo_order(env_->caps(), env_->epr_list(), true);
     if (!(mask_ & kFamCaps)) {   // no revision's rules selected
@@ -1742,7 +1739,6 @@ void Engine::judge_order() {
         for (std::size_t i = 0; i < kCapsChecks; ++i) skip(static_cast<Check>(static_cast<std::size_t>(Check::PdpFixed) + i), Skip::NotSelected);
         return;
     }
-    const std::uint8_t header = header_claim(env_->caps().spec_rev);
     const bool epr = epr_heard();
     meas(Check::PdoOrder, order_meas(order_, rev, header, epr));
     const pd::Revision claim = claim_rev(rev, header, epr);
@@ -1798,11 +1794,7 @@ void Engine::begin_epr(std::uint32_t now) {
 // run that would judge or limit from it stops instead.
 bool Engine::epr_list_ok(std::uint32_t now) {
     const pd::SourceCaps* el = env_->epr_list();
-    if (!el) return true;
-    const pd::CapsCheck k = pd::caps_check(*el);
-    if (k.ok()) return true;
-    stop_list(ChgWhy::Corrupt, *el, static_cast<std::uint8_t>(k.fault), k.pos, true, now);
-    return false;
+    return !el || sound(*el, true, now);
 }
 
 // The stage's one ask (the source's EPR list, or the Get_Revision of the PDO order check): retried while the sink is busy, then its answer

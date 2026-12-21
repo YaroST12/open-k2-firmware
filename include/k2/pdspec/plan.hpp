@@ -277,26 +277,26 @@ inline Order pdo_order(const pd::SourceCaps& caps, const pd::SourceCaps* epr = n
     if (!o.pos) o.pos = acc.note;
     return o;
 }
-// The source reported at least revision code (major << 4 | minor, e.g. 0x33); false with no Revision heard.
-[[gnu::noinline]] constexpr bool rev_at_least(const pd::Revision& r, std::uint8_t code) {
-    return r.valid && (r.rev_major > (code >> 4) || (r.rev_major == (code >> 4) && r.rev_minor >= (code & 15)));
+// The Revision answer as a code (major << 4 | minor, e.g. 0x33); none with no Revision heard.
+[[gnu::noinline]] constexpr std::uint8_t rev_code(const pd::Revision& r, std::uint8_t none = 0) {
+    return static_cast<std::uint8_t>(r.valid ? (r.rev_major << 4 | (r.rev_minor & 15)) : none);
 }
-constexpr bool rev_32(const pd::Revision& r) { return rev_at_least(r, 0x32); }
+// The source reported at least revision code; false with no Revision heard.
+constexpr bool rev_at_least(const pd::Revision& r, std::uint8_t code) { return rev_code(r) >= code; }
 // The claim (claim_of): the Revision answer, else the header's claim (header_claim; 0 = not known), raised to R3.1 by an EPR list.
 constexpr std::uint8_t claim_code(const pd::Revision& r, std::uint8_t header, bool epr) {
-    const auto code = static_cast<std::uint8_t>(r.valid ? (r.rev_major << 4 | (r.rev_minor & 15)) : header);
+    const std::uint8_t code = rev_code(r, header);
     return epr && code < kEprClaim ? kEprClaim : code;
 }
 // The check's measurement: the bits, hi = the bits that stay a note at the revision claimed (kOrdWords), a = the PDO, b = the Revision
 // the source reported (major << 4 | minor; 0 = no answer), lo = the header's claim | kClaimEpr when an EPR list was read.
 inline Meas order_meas(const Order& o, const pd::Revision& r, std::uint8_t header = 0, bool epr = false) {
-    const auto code = static_cast<std::uint8_t>(r.valid ? (r.rev_major << 4 | (r.rev_minor & 15)) : 0);
-    return {o.bits, 0, header | (epr ? kClaimEpr : 0), o.bits & ~order_fail_bits(claim_code(r, header, epr)), o.pos, code};
+    return {o.bits, 0, header | (epr ? kClaimEpr : 0), o.bits & ~order_fail_bits(claim_code(r, header, epr)), o.pos, rev_code(r)};
 }
 // The claim as a Revision (caps_rules, caps_meas): claim_code, minor and all (not valid when nothing is known).
 constexpr pd::Revision claim_rev(const pd::Revision& r, std::uint8_t header, bool epr = false) {
     const std::uint8_t code = claim_code(r, header, epr);
-    if (!code || (r.valid && code == (r.rev_major << 4 | (r.rev_minor & 15)))) return r;
+    if (code == rev_code(r)) return r;
     pd::Revision c;
     c.valid = true; c.rev_major = static_cast<std::uint8_t>(code >> 4); c.rev_minor = static_cast<std::uint8_t>(code & 15);
     return c;
