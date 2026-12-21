@@ -1935,13 +1935,13 @@ void Runner::cut_resolve(Input in) {
 void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
     auto& s = steps_[index_];
     // The first D+/D- unit's "no reply" under open lines is the confirming attempt: it and every other D+/D- row take the one cause.
-    const bool open_cause = v == Verdict::Skip && r == Reason::Request && s.group != Group::Pd && no_reply(s.group, fc::Fail(detail)) && lines_open_cause(in);
+    const bool unanswered = v == Verdict::Skip && r == Reason::Request && s.group != Group::Pd;
+    const bool open_cause = unanswered && no_reply(s.group, fc::Fail(detail)) && lines_open_cause(in);
     if (open_cause) { r = Reason::LinesOpen; detail = uint8_t(silent_code(s.group)); }
     // A row whose output was cut (cut_resolve asked it again) and whose retry got no reply: the silence may be the cut's, not the
     // charger's answer. The skip says both (the soak's UFCS start: VBUS gone 50 ms after the handshake, the retry found D+ held high).
     // A silent VOOC family keeps its own "no answer": its detection fits one clean window (test_a_silent_vooc_family_on_a_7s_cut_port_ends_no_answer).
-    else if (v == Verdict::Skip && r == Reason::Request && s.group != Group::Pd && cut_retry_idx_ == index_ && cut_tries_ &&
-             never_answered(s.group, fc::Fail(detail))) {
+    else if (unanswered && cut_retry_idx_ == index_ && cut_tries_ && never_answered(s.group, fc::Fail(detail))) {
         r = Reason::CutNoReply;
         K2LOG("[CT] cut retry row=%u no reply after %u: skip\n", unsigned(index_), unsigned(cut_tries_));
     }
@@ -1949,10 +1949,16 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
     s.verdict = v; s.reason = r; s.detail = detail;
     if (sweep_row) { s.detail = kDetailSweep; sweep_close(s); }
     if (s.algorithm == Algorithm::Qc3Plus && in.fc_plus_coarse_mv > 0) plus_coarse_grade(in.fc_plus_coarse_mv);
-    const bool vooc_family = s.group >= Group::Vooc && s.group <= Group::SuperVooc65;
-    s.tries = vooc_family ? in.fc_tries : 0;
-    if (vooc_family && v == Verdict::Pass && detail == uint8_t(fc::Fail::Detected) && in.fc_ident) evidence_.vooc_ident = in.fc_ident;
-    if (vooc_family && evidence_.oppo_cable) evidence_.oppo_auth = std::max(evidence_.oppo_auth, in.oppo_auth);
+    const auto why = static_cast<fc::Fail>(detail);
+    const auto family = [](Group g) { return g >= Group::Vooc && g <= Group::SuperVooc65; };
+    const bool vooc_family = family(s.group);
+    const bool vooc_found = vooc_family && v == Verdict::Pass && why == fc::Fail::Detected;
+    s.tries = 0;
+    if (vooc_family) {
+        s.tries = in.fc_tries;
+        if (vooc_found && in.fc_ident) evidence_.vooc_ident = in.fc_ident;
+        if (evidence_.oppo_cable) evidence_.oppo_auth = std::max(evidence_.oppo_auth, in.oppo_auth);
+    }
     if (s.group == Group::Pd) {
         // Item G: the row's PS_RDY quirks go to the run's evidence and the log (no verdict reads them, the card does not show them yet).
         evidence_.ps_rdy_max = std::max<uint8_t>(evidence_.ps_rdy_max, uint8_t(std::min<unsigned>(row_ps_rdy_ms_ / 20u, 255u)));
@@ -1965,11 +1971,11 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
         // that made its list available (epr_tries_, consumed here).
         unsigned retried = pd_retry_ == index_ ? retries_ : 0u;
         if (s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) { retried += epr_tries_; epr_tries_ = 0; }
-        s.tries = retried ? uint8_t(std::min(retried + 1u, 7u)) : uint8_t(0);
+        if (retried) s.tries = uint8_t(std::min(retried + 1u, 7u));
+        // pattern reject-then-reduced-list: a source that has just Rejected is still settling; the next EPR entry waits for it.
+        if (v == Verdict::Fail && r == Reason::Request && detail == static_cast<uint8_t>(pd::SinkResult::Rejected))
+            settle_until_ = in.now + kRejectSettleMs;
     }
-    // pattern reject-then-reduced-list: a source that has just Rejected is still settling; the next EPR entry waits for it.
-    if (s.group == Group::Pd && v == Verdict::Fail && r == Reason::Request && detail == static_cast<uint8_t>(pd::SinkResult::Rejected))
-        settle_until_ = in.now + kRejectSettleMs;
     // A fixed PD row that was judged on the window mean records that mean (a Pass, the Timeout of a level that never came in band,
     // a Voltage drift). A gross excursion cleared the window: the raw sample is the evidence there, as for every other ending.
     int measured = in.vbus_mv;
@@ -2000,9 +2006,7 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
     // (it answers nothing), so the first family session that ended on the ident ("detected"), on nothing heard ("no
     // answer") or on frames without an ident ("no response") decides the family's other rows: a pass for "detected", a skip
     // with that reason otherwise. They keep their names and run no session of their own.
-    const auto family = [](Group g) { return g >= Group::Vooc && g <= Group::SuperVooc65; };
-    const auto why = static_cast<fc::Fail>(detail);
-    if (family(s.group) && (r == Reason::Request || (v == Verdict::Pass && r == Reason::None)) &&
+    if (vooc_family && (r == Reason::Request || (v == Verdict::Pass && r == Reason::None)) &&
         (why == fc::Fail::Detected || why == fc::Fail::NoAnswer || why == fc::Fail::NoResponse))
         for (size_t n = 0; n < count_; ++n) {
             auto& o = steps_[n];
@@ -2013,7 +2017,7 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
             env_.record(o);
         }
     // The SVOOC ceiling stage (svooc_ceiling.hpp) follows a detected family once, after its session is released.
-    if (family(s.group) && v == Verdict::Pass && why == fc::Fail::Detected && ceiling_wanted()) ceiling_pending_ = true;
+    if (vooc_found && ceiling_wanted()) ceiling_pending_ = true;
     if (v == Verdict::Pass) replan_fc(in);
     // pattern qc3-20v-without-qc2-20v: QC3 Class B just reached 20 V, so an earlier "Class A only" QC2 Class B 20 V row was a real miss.
     if (v == Verdict::Pass && s.algorithm == Algorithm::Qc3ClassB && s.mv == 20000)
@@ -2140,14 +2144,17 @@ void Runner::sweep_point(const Input& in, const Step&) {
         sweep_lo_ = sweep_plan_.lo = uint16_t(lo);
         s.pdo = scp_sweep_word(lo, sweep_hi_);
     }
-    const bool cells = sweep_records(s);
-    if (const int c = ctsweep::plan_cell(sweep_plan_, mv); cells && c >= 0 && sweep_first_ + unsigned(c) < ctsweep::kMaxPoints) {
-        sweep_.err[sweep_first_ + unsigned(c)] = int16_t(std::clamp(level - int(mv), -32767, 32767));
+    const int err = std::clamp(level - int(mv), -32767, 32767);
+    const int c = ctsweep::plan_cell(sweep_plan_, mv);
+    const bool cell = c >= 0 && sweep_records(s);
+    const bool off_grid = !cell && !(sweep_scp_floor_ && mv < sweep_lo_);   // points under an SCP floor: the caution says it
+    if (cell && sweep_first_ + unsigned(c) < ctsweep::kMaxPoints) {
+        sweep_.err[sweep_first_ + unsigned(c)] = int16_t(err);
         sweep_n_ = uint16_t(std::max<unsigned>(sweep_n_, unsigned(c) + 1u));
-    } else if ((c < 0 || !cells) && !(sweep_scp_floor_ && mv < sweep_lo_)) {   // points under an SCP floor: the caution says it
+    } else if (off_grid) {
         ctsweep::Summary pt;
         pt.points = 1;
-        pt.min_err = pt.max_err = pt.worst_err = int16_t(std::clamp(level - int(mv), -32767, 32767));
+        pt.min_err = pt.max_err = pt.worst_err = int16_t(err);
         pt.worst_mv = uint16_t(mv);
         pt.peak_mv = uint16_t(std::clamp(level, 0, 65535));
         pt.peak_at_mv = uint16_t(mv);
@@ -2162,11 +2169,7 @@ void Runner::sweep_point(const Input& in, const Step&) {
         const int lv = std::clamp(sweep_scan_.to_mv(), 0, 65535), at = sweep_scan_.req_mv();
         if (!d.dip_mv || lv - at < int(d.dip_mv) - int(d.dip_at_mv)) { d.dip_mv = uint16_t(lv); d.dip_at_mv = uint16_t(at); }
     }
-    if (!sweep_scan_.found() && (!cells || ctsweep::plan_cell(sweep_plan_, mv) < 0) && !(sweep_scp_floor_ && mv < sweep_lo_)) {
-        const int err = std::clamp(level - int(mv), -32767, 32767);
-        const uint16_t ae = uint16_t(err < 0 ? -err : err);
-        if (ae > sweep_off_.track_err_mv) sweep_off_.track_err_mv = ae;
-    }
+    if (off_grid && !sweep_scan_.found()) sweep_off_.track_err_mv = std::max(sweep_off_.track_err_mv, uint16_t(err < 0 ? -err : err));
     sweep_prev_mv_ = uint16_t(mv);
     sweep_prev_lv_ = uint16_t(std::clamp(level, 0, 65535));
     ++sweep_pts_;
@@ -2218,42 +2221,39 @@ void Runner::sweep_close(Step& s) {
     ctsweep::merge_extrema(sum, sweep_off_);
     sum.untaken = sweep_untaken_;
     sum.dip_mv = sweep_off_.dip_mv; sum.dip_at_mv = sweep_off_.dip_at_mv;
-    if (const auto& l = sweep_ref_.result(); sweep_refined_ && l.found && (sum.fold_mv || l.kind == pd::Track::Fold)) {
-        sum.fold_located = true; sum.fold_ok_mv = l.ok_mv; sum.fold_from_mv = l.bad_mv;
-        if (!sum.fold_mv) {
-            sum.fold_mv = l.bad_level_mv;
-            uint16_t te = sweep_off_.track_err_mv;
-            for (unsigned j = 0; j < n && sweep_lo_ + j * ctsweep::kStepMv < l.bad_mv; ++j)
-                if (sweep_.err[first + j] != ctsweep::kHole) {
-                    const int e = sweep_.err[first + j];
-                    te = std::max<uint16_t>(te, uint16_t(e < 0 ? -e : e));
-                }
-            sum.track_err_mv = te;
-        } else {
-            sum.track_err_mv = std::max(sum.track_err_mv, sweep_off_.track_err_mv);
-        }
+    const auto& l = sweep_ref_.result();
+    const bool located = sweep_refined_ && l.found && (sum.fold_mv || l.kind == pd::Track::Fold);
+    if (located) { sum.fold_located = true; sum.fold_ok_mv = l.ok_mv; sum.fold_from_mv = l.bad_mv; }
+    const auto track = [&sum](int e) { sum.track_err_mv = std::max(sum.track_err_mv, uint16_t(e < 0 ? -e : e)); };
+    if (sum.fold_mv) {
+        track(sweep_off_.track_err_mv);
+    } else if (located) {   // the fold sits between two cells: the error up to it, from the cells below and the points off the grid
+        sum.fold_mv = l.bad_level_mv;
+        sum.track_err_mv = sweep_off_.track_err_mv;
+        for (unsigned j = 0; j < n && sweep_lo_ + j * ctsweep::kStepMv < l.bad_mv; ++j)
+            if (const int e = sweep_.err[first + j]; e != ctsweep::kHole) track(e);
     } else if (sweep_off_.points) {
-        if (!sum.fold_mv) {
-            const int wa = sum.worst_err < 0 ? -int(sum.worst_err) : int(sum.worst_err);
-            sum.track_err_mv = uint16_t(std::max<int>(sum.track_err_mv, wa));
-        } else {
-            sum.track_err_mv = std::max(sum.track_err_mv, sweep_off_.track_err_mv);
-        }
+        track(sum.worst_err);
     }
-    if (sweep_records(s)) sweep_used_ = std::max(sweep_used_, uint16_t(std::min<unsigned>(sweep_first_ + n, ctsweep::kMaxPoints)));
-    for (auto& r : std::span(sweep_.rows.data(), sweep_records(s) ? n_sweep_rows_ : 0))
-        if (r.alg == uint8_t(s.algorithm) && r.pos == s.pos && (r.lo_mv < ctsweep::kSplitMv) == (sweep_lo_ < ctsweep::kSplitMv)) {
-            r.n = uint16_t(n); r.lo_mv = sweep_lo_; r.hi_mv = sweep_hi_; r.sum = sum; return;   // a re-run of the same part
+    if (sweep_records(s)) {
+        sweep_used_ = std::max(sweep_used_, uint16_t(first + n));
+        const auto rows = std::span(sweep_.rows.data(), n_sweep_rows_);
+        const auto same = std::ranges::find_if(rows, [&](const auto& r) {
+            return r.alg == uint8_t(s.algorithm) && r.pos == s.pos && (r.lo_mv < ctsweep::kSplitMv) == (sweep_lo_ < ctsweep::kSplitMv);
+        });
+        const bool again = same != rows.end();   // a re-run of the same part
+        if (again || n_sweep_rows_ < sweep_.rows.size()) {
+            auto& r = again ? *same : sweep_.rows[n_sweep_rows_++];
+            if (!again) { r.pos = s.pos; r.alg = uint8_t(s.algorithm); r.first = sweep_first_; }
+            r.n = uint16_t(n); r.lo_mv = sweep_lo_; r.hi_mv = sweep_hi_; r.sum = sum;
         }
-    if (sweep_records(s) && n_sweep_rows_ < sweep_.rows.size()) {
-        auto& r = sweep_.rows[n_sweep_rows_++];
-        r.pos = s.pos; r.alg = uint8_t(s.algorithm); r.lo_mv = sweep_lo_; r.hi_mv = sweep_hi_;
-        r.first = sweep_first_; r.n = uint16_t(n); r.sum = sum;
+        if (again) return;
     }
-    if (sum.fold_mv && s.verdict == Verdict::Pass && s.reason == Reason::None) fold_caution(s, sum);
-    else if (sweep_floor_ && s.verdict == Verdict::Pass && s.reason == Reason::None) s.reason = Reason::QcFloor;
-    else if (sweep_scp_floor_ && s.verdict == Verdict::Pass && s.reason == Reason::None) s.reason = Reason::ScpFloor;
-    else if (sum.dip_mv && s.verdict == Verdict::Pass && s.reason == Reason::None) s.reason = Reason::Dips;   // a fold that stands wins
+    if (s.verdict != Verdict::Pass || s.reason != Reason::None) return;
+    if (sum.fold_mv) fold_caution(s, sum);   // a fold that stands wins over the dips
+    else if (sweep_floor_) s.reason = Reason::QcFloor;
+    else if (sweep_scp_floor_) s.reason = Reason::ScpFloor;
+    else if (sum.dip_mv) s.reason = Reason::Dips;
 }
 // User decision 2026-11-16: a voltage fold is a CAUTION. The sweep row that found it reads Reason::Folded on its Pass; so do the
 // PASSED fixed/range rows of the same APDO (algorithm + slot) whose level is at or above the first folded setpoint and whose reading
