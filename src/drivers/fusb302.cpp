@@ -1157,6 +1157,12 @@ void active_tick() {
         if (tx) reread().on_tx_result(transmit(m) || g_st.tx_timed_out, now);   // a timeout may still have been delivered: wait for the answer
         if (tx) return;
     }
+    // Identify's Chunk Request (the second chunk of EPR_Sink_Capabilities) goes in this pass: the partner stops waiting for it after
+    // tChunkSenderResponse (24-30 ms), well inside the idle gap below.
+    if (!sent && sink_quiet && !g_st.rx_nonempty && ident_running() && ident().chunk_due() && ident().take_tx(m)) {
+        ident().on_tx_result(transmit(m), now);
+        return;
+    }
     if (sent || !sink_quiet || !line_idle(now)) return;
 
     // Not while the Xiaomi auth chain runs: a Get_Source_Cap of ours in the middle of it kills the chain; it stays armed.

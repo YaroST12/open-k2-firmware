@@ -70,7 +70,7 @@ void Identify::start(std::uint8_t rev, std::uint32_t now, bool drp_toggle, std::
     rev_ = rev >= 2 ? 2 : 1;
     mode_idx_ = 0;
     attempts_ = 0;
-    awaiting_ = tx_pending_ = false;
+    awaiting_ = tx_pending_ = chunk_req_ = false;
     next_at_ = now;
     // The first step is Identity; PD 2.0 stops after Get_Sink_Cap (id_next_step).
 }
@@ -78,7 +78,7 @@ void Identify::start(std::uint8_t rev, std::uint32_t now, bool drp_toggle, std::
 void Identify::advance() {
     attempts_ = 0;
     awaiting_ = false;
-    tx_pending_ = false;
+    tx_pending_ = chunk_req_ = false;
     if (st_.step == IdStep::Modes) {
         mode_idx_++;  // stays on Modes until every wanted SVID has been asked (checked in build)
         return;
@@ -99,7 +99,7 @@ void Identify::step_skipped() {
 
 void Identify::attempt_failed(std::uint32_t now) {
     awaiting_ = false;
-    tx_pending_ = false;
+    tx_pending_ = chunk_req_ = false;
     if (++attempts_ >= kIdMaxAttempts) {
         step_skipped();
         next_at_ = now;
@@ -210,7 +210,7 @@ void Identify::tick(std::uint32_t now, bool cc_idle, std::span<const std::uint16
 bool Identify::take_tx(TxMsg& out) {
     if (!tx_pending_) return false;
     out = tx_;
-    tx_pending_ = false;
+    tx_pending_ = chunk_req_ = false;
     tx_sent_ = true;
     return true;
 }
@@ -286,8 +286,8 @@ void Identify::on_message(Sop sop, std::uint16_t header, std::span<const std::ui
             epr_have_ = std::uint8_t(base + take);
             TxMsg m;
             if (x.chunk_number == 0 && x.data_size > kChunkBytes && next_chunk_request(header, payload, rev_, m)) {
-                tx_ = m;   // the rest of the list: asked for like any chunked message
-                tx_pending_ = true;
+                tx_ = m;   // the rest of the list: asked for like any chunked message, at once (chunk_due)
+                tx_pending_ = chunk_req_ = true;
                 awaiting_ = false;
                 break;
             }

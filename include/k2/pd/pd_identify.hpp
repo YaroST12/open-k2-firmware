@@ -124,6 +124,9 @@ public:
     // `svids` = SVIDs found so far (the engine's VdmInfo); `cc_idle` = nothing on the wire right now.
     void tick(std::uint32_t now, bool cc_idle, std::span<const std::uint16_t> svids);
     bool take_tx(TxMsg& out);
+    // A Chunk Request for the rest of an answer waits: the driver sends it without the idle gap, since the partner's
+    // tChunkSenderResponse (24-30 ms) is shorter than that gap.
+    bool chunk_due() const { return tx_pending_ && chunk_req_; }
     const IdStatus& status() const { return st_; }
 
 private:
@@ -140,7 +143,7 @@ private:
     std::uint8_t attempts_ = 0;
     std::uint16_t cur_svid_ = 0;
     std::uint32_t deadline_ = 0, next_at_ = 0;
-    bool awaiting_ = false, tx_pending_ = false, tx_sent_ = false;
+    bool awaiting_ = false, tx_pending_ = false, tx_sent_ = false, chunk_req_ = false;
     TxMsg tx_{};
     std::array<std::uint8_t, kIdEprBytes> epr_raw_{};   // EPR_Sink_Capabilities as its chunks arrive
     std::uint8_t epr_have_ = 0, epr_size_ = 0;

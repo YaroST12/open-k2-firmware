@@ -243,7 +243,9 @@ int main() {
         for (int i = 0; i < 26; i++) c0[2 + i] = raw[i];
         r.id.on_message(Sop::Sop, make_header(kExtEprSinkCaps, 7, 2, true), c0, r.now);
         CHECK_EQ(int(r.id.status().num_epr_pdos), 0);   // not done: chunk 1 is asked for
+        CHECK_EQ(r.id.chunk_due(), true);               // at once: the driver skips its idle gap for it
         CHECK_EQ(bool(r.next()), true);
+        CHECK_EQ(r.id.chunk_due(), false);
         CHECK_EQ(int(r.last_type()), int(kExtEprSinkCaps));
         CHECK_EQ(int(r.sent.back().data[1] & 0x84), 0x84);                     // a chunk request
         CHECK_EQ(int((r.sent.back().data[1] >> 3) & 0xF), 1);                 // for chunk 1
