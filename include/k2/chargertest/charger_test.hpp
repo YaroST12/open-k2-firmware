@@ -461,6 +461,7 @@ constexpr bool is_scp_sweep(const Step& s) { return s.group == Group::Scp && s.d
 inline constexpr bool kQc3Sweep = K2_CT_QC3_SWEEP != 0, kUfcsSweep = K2_CT_UFCS_SWEEP != 0;
 // QC3 from 3.6 V (5 V on a self-powered K2) in 200 mV steps up to the top: a planner parameter, 12 V (Class A) until Q5 picks it.
 inline constexpr unsigned kQc3SweepLoMv = 3600, kQc3SweepTopMv = 12000;
+constexpr bool is_epr(Algorithm a) { return a == Algorithm::Epr || a == Algorithm::EprAvs; }
 constexpr bool is_qc3_sweep(const Step& s) { return s.group == Group::Qc3 && s.detail == kDetailSweep; }
 constexpr bool is_ufcs_sweep(const Step& s) { return s.group == Group::Ufcs && s.detail == kDetailSweep; }
 constexpr bool is_fc_sweep(const Step& s) { return is_scp_sweep(s) || is_qc3_sweep(s) || is_ufcs_sweep(s); }
@@ -1196,6 +1197,9 @@ private:
     void begin_unit(Unit, const Input&);
     void continue_legacy(Unit, const Input&);
     void begin_detach(const Input&);
+    void end_detach(const Input&);
+    void mark_link(const Input&);                    // the session and Hard Reset count later drops are judged against
+    void enter_baseline(const Input&, bool stable);
     [[gnu::noinline]] void poll_detach(const Input&);
     [[gnu::noinline]] void poll_attach(const Input&, const pd::SourceCaps&, uint32_t gap);
     // The legacy exit (kLegacyExitMs): lx_ = the unit's PD-silent attach is being turned PD-active before its Rd-off (State::Attach, mode_ stays Legacy).

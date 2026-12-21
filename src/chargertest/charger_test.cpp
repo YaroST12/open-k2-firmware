@@ -242,7 +242,7 @@ const char* explanation(const Step& s) {
         if (s.algorithm == Algorithm::Pd31Revision) return K2_P("no own PD3.1 test");
         if (s.algorithm == Algorithm::Pd32Revision) return K2_P("no own PD3.2 test");
     }
-    const bool epr_row = s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs;
+    const bool epr_row = is_epr(s.algorithm);
     // Every EPR skip names its cause (results page, card): the row's `detail` says which monitor ceiling (OverCap) or which
     // Enter_Failed data the source sent (EprRefused), see kDetailEprFail.
     if (epr_row && s.reason == Reason::OverCap) return epr_text(s.detail, true, K2_P("over the K2's monitor"));
@@ -690,7 +690,7 @@ struct PlanCtx {
 
 [[gnu::noinline]] void plan_skip(PlanCtx& ctx, Step& s, Reason r) {
     s.verdict = Verdict::Skip; s.reason = r;
-    if (r == Reason::OverCap && (s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs)) s.detail = monitor_detail(ctx.in.cap_mv);
+    if (r == Reason::OverCap && is_epr(s.algorithm)) s.detail = monitor_detail(ctx.in.cap_mv);
     plan_emit(ctx, s);
 }
 
@@ -928,7 +928,7 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, const Options& o, const 
                 (caps.spec_rev == 1 || caps.spec_rev == 2)) continue;
             plan_skip(ctx, s, Reason::RevisionUntestable); continue;
         }
-        const bool epr_row = algorithm == Algorithm::Epr || algorithm == Algorithm::EprAvs;
+        const bool epr_row = is_epr(algorithm);
         const pd::PdoType kind = algorithm == Algorithm::Pps ? pd::PdoType::Pps :
             algorithm == Algorithm::SprAvs || algorithm == Algorithm::EprAvs ? pd::PdoType::Avs : pd::PdoType::Fixed;
         if (epr_row && !caps.epr) {
@@ -1161,7 +1161,7 @@ void Runner::add(const Step& s) {
 // (no contract, ...) leaves it alone.
 void Runner::epr_skips(Reason r, uint8_t detail) {
     for (auto& s : std::span<Step>(steps_.data(), count_)) {
-        if (s.algorithm != Algorithm::Epr && s.algorithm != Algorithm::EprAvs) continue;
+        if (!is_epr(s.algorithm)) continue;
         if (s.verdict == Verdict::Skip && s.detail == kDetailEprOffered) {
             if (r == Reason::EprRefused && detail >= kDetailEprFail && detail <= kDetailEprFail + 5)
                 s.detail = uint8_t(kDetailEprOfferedRefused + (detail - kDetailEprFail));
@@ -1205,7 +1205,7 @@ void Runner::record_pd_skips(bool final) {
     for (size_t n = 0; n < count_; ++n) {
         const Step& s = steps_[n];
         if (s.verdict != Verdict::Skip || mode(unit_of(s)) != Mode::Pd) continue;
-        if (!final && s.reason == Reason::NoOffer && (s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) &&
+        if (!final && s.reason == Reason::NoOffer && is_epr(s.algorithm) &&
             (evidence_.flags & EprCapable) && !(evidence_.flags & EprTable)) { pd_skips_held_ = true; continue; }
         env_.record(s);
     }
@@ -1512,7 +1512,7 @@ Reason Runner::start(const pd::SourceCaps& caps, Options o, Input in, bool confi
     resumed_ = 0; reattach_ = 0; reattach_planned_ = false; loaded_ = false; plan_frozen_ = false;
     reset_run_state();
     selfpwr_ = in.self_powered; held_ = false; jwait_ms_ = 0;
-    session_ = in.session; resets_ = link_resets(in.pd);
+    mark_link(in);
     ceiling_done_ = false; ceil_ms_ = ceil_stop_ms_ = ceil_low_ms_ = 0; ceil_why_ = 0;
     unit_time_.fill(0); time_ms_ = 0; time_pending_ = true;
     dark_wait_.reset(in.no_cc);   // a port with no CC does not go dark: the first detach is the short one too
@@ -1620,12 +1620,12 @@ void Runner::request(const Input& in) {
     // Light: the backstop behind the planner. Whatever a replan left in the plan, no PD Request goes out and a legacy row asks at 5 V only.
     const bool light = opts_.level == Level::Light && (s.group == Group::Pd || s.mv != 5000);
     const bool blind = is_fc_sweep(s) && !s.pdo;   // a legacy sweep's placeholder: the adapter's limits were never read, nothing to sweep
-    if (light || blind || no_qc2 || limit != Reason::None || over5 || ((s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) && !epr_cable(in))) {
+    if (light || blind || no_qc2 || limit != Reason::None || over5 || (is_epr(s.algorithm) && !epr_cable(in))) {
         s.verdict = Verdict::Skip;
         s.reason = light ? (s.group == Group::Pd ? Reason::Advertised : Reason::LightLevel) : blind ? Reason::NoOffer : no_qc2 ? Reason::NoQc2Level :
                    limit == Reason::None ? Reason::CableLimit : limit;
         s.detail = is_fc_sweep(s) ? kDetailSweep :
-                   s.reason == Reason::OverCap && (s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) ? monitor_detail(in.cap_mv) : uint8_t(0);
+                   s.reason == Reason::OverCap && is_epr(s.algorithm) ? monitor_detail(in.cap_mv) : uint8_t(0);
         env_.record(s);
         // A skipped step must not leave a contract held: hand it back and wait for vSafe5V.
         if (pd_owned_ || fc_owned_) { release(in, false); return; }
@@ -1961,7 +1961,7 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
         // Attempts after a retry, the first one included. The first EPR row also carries the retries of the baseline entry
         // that made its list available (epr_tries_, consumed here).
         unsigned retried = pd_retry_ == index_ ? retries_ : 0u;
-        if (s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) { retried += epr_tries_; epr_tries_ = 0; }
+        if (is_epr(s.algorithm)) { retried += epr_tries_; epr_tries_ = 0; }
         if (retried) s.tries = uint8_t(std::min(retried + 1u, 7u));
         // pattern reject-then-reduced-list: a source that has just Rejected is still settling; the next EPR entry waits for it.
         if (v == Verdict::Fail && r == Reason::Request && detail == static_cast<uint8_t>(pd::SinkResult::Rejected))
@@ -2370,7 +2370,7 @@ void Runner::ride_session(size_t i, Unit u, const Input& in) {
     unit_ = u; own_cut_ = false; race_reset();
     pd_retry_ = cut_index_ = SIZE_MAX;
     unit_ms_ = in.now;
-    session_ = in.session; resets_ = link_resets(in.pd); caps_gone_ms_ = in.now;
+    mark_link(in); caps_gone_ms_ = in.now;
     fc_rel_ms_ = 0;
     fc_join_ = true;
     index_ = i;
@@ -2426,20 +2426,20 @@ void Runner::next(const Input& in) {
                 if (!wd_wait_) { wd_wait_ = true; wd_wait_ms_ = in.now; K2LOG("[CT] withdrawn wait rows=%u\n", withdrawn); }
                 if (in.now - wd_wait_ms_ < kWithdrawnWaitMs) {
                     index_ = count_;
-                    if (state_ != State::Baseline) { state_ = State::Baseline; stable_ = false; phase_ms_ = in.now; pre_ms_ = 0; }
+                    if (state_ != State::Baseline) { enter_baseline(in, false); pre_ms_ = 0; }
                     return;
                 }
             }
         }
         if (probe_ == Probe::Pending && mode_ == Mode::Pd && safe5(in.vbus_mv)) {
             // The first Pd unit is done, back at a settled 5 V: ask the charger who it is, bounded (a failure changes no row).
-            probe_ = Probe::Closing; state_ = State::Baseline; stable_ = false; phase_ms_ = in.now; return;
+            probe_ = Probe::Closing; enter_baseline(in, false); return;
         }
         // Legacy -> Legacy keeps the PD-silent session: only the D+/D- cleanup (the release above) sits in between. Any PD traffic
         // since the attach, or a VBUS that is not at 5 V, means the session is gone: detach and attach again as before.
         if (i != SIZE_MAX && legacy_continues(unit_of(steps_[i])) && safe5(in.vbus_mv) && in.pd_quiet_ms >= quiet_ms()) { continue_legacy(unit_of(steps_[i]), in); return; }
         if (legacy_exit_wanted(in)) { begin_legacy_exit(in); return; }   // the PD-silent attach ends in a 5 V contract, then the Rd-off below
-        ending_ = true; begin_detach(in); return;
+        end_detach(in); return;
     }
     // No PD row is pending yet, but the EPR list (heard at the Pd attach) will add some: the Pd unit still runs once.
     if (i == SIZE_MAX && epr_stage_ == 3 && unit_ != Unit::Pd && has_unit(opts_.units, Unit::Pd)) { begin_unit(Unit::Pd, in); return; }
@@ -2503,7 +2503,7 @@ void Runner::note_ps_rdy(const Input& in, const Step& s) {
     if (in.pd.ps_rdy_inferred) { row_timing_ |= PsRdyInferred; return; }
     if (!in.pd.accept_at || in.pd.ps_rdy_at < in.pd.accept_at) return;   // no stamps (a Ready from before this exchange): nothing measured
     const uint32_t ms = in.pd.ps_rdy_at - in.pd.accept_at;
-    if (ps_rdy_late(ms, s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs)) row_timing_ |= PsRdyLate;
+    if (ps_rdy_late(ms, is_epr(s.algorithm))) row_timing_ |= PsRdyLate;
     row_ps_rdy_ms_ = uint16_t(std::max<uint32_t>(row_ps_rdy_ms_, std::min<uint32_t>(ms, 65535)));
 }
 // A programmable row the source Accepted and never made ready, whose VBUS collapsed (under 85 % of the row's level, as a cut)
@@ -2522,7 +2522,7 @@ bool Runner::needs_load(const Input& in) const {
 // (kEprSettleMs + kEprSettleStepMs per earlier retry); every other row gets one.
 bool Runner::can_retry(const Step& s) const {
     if (is_sweep(s)) return false;   // a sweep stops at the first lost source; re-running all its points would double the run
-    const unsigned limit = s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs ? kEprEntryRetries : 1;
+    const unsigned limit = is_epr(s.algorithm) ? kEprEntryRetries : 1;
     return (pd_retry_ == index_ ? retries_ : 0u) < limit;
 }
 // A PD row given up for a lost source or a reset: what the runner saw, and whether the sink still holds the contract (then the
@@ -2535,7 +2535,7 @@ void Runner::retry_pd_row(const Input& in) {
     if (pd_retry_ != index_) retries_ = 0;
     pd_retry_ = index_; ++retries_; end_probe();
     const auto algo = steps_[index_].algorithm;
-    settle_ms_ = algo == Algorithm::Epr || algo == Algorithm::EprAvs ? kEprSettleMs + kEprSettleStepMs * (retries_ - 1u) : 0;
+    settle_ms_ = is_epr(algo) ? kEprSettleMs + kEprSettleStepMs * (retries_ - 1u) : 0;
     if (low_programmable(steps_[index_])) cut_index_ = index_;
     steps_[index_].verdict = Verdict::Pending; steps_[index_].reason = Reason::None;
     note_lost(in);
@@ -2672,8 +2672,8 @@ void Runner::continue_legacy(Unit u, const Input& in) {
     unit_ = u; own_cut_ = false; race_reset();
     pd_owned_ = fc_owned_ = recover_ = hot_ = false; pd_retry_ = cut_index_ = SIZE_MAX;
     unit_ms_ = in.now;
-    session_ = in.session; resets_ = link_resets(in.pd); caps_gone_ms_ = in.now;
-    state_ = State::Baseline; stable_ = true; phase_ms_ = in.now;
+    mark_link(in); caps_gone_ms_ = in.now;
+    enter_baseline(in, true);
     // kLegacyGapMs of D+/D- discharge counted from the engine's reset (the fc release): a >5 V row's 500 ms back at 5 V already
     // covered it, and the engine's own RedetectHold guards the next detection anyway. The Baseline keeps kLegacyBaselineMinMs.
     const uint32_t gap = legacy_tune(LegacyKnob::GapMs), since = fc_rel_ms_ ? in.now - fc_rel_ms_ : 0;
@@ -2681,6 +2681,10 @@ void Runner::continue_legacy(Unit u, const Input& in) {
     baseline_wait(std::max(kLegacyBaselineMinMs, gap - std::min(gap, since)), in.now, pre_ms_, stable_ms_);
 }
 // Detach: Rd off, the 5 V default, then wait for the source to drop its output (VBUS below vSafe0V for kDetachDarkHoldMs).
+// The Rd-off that closes a unit: every other flag the caller sets comes first, a self-powered run goes straight on from here.
+void Runner::end_detach(const Input& in) { ending_ = true; begin_detach(in); }
+void Runner::mark_link(const Input& in) { session_ = in.session; resets_ = link_resets(in.pd); }
+void Runner::enter_baseline(const Input& in, bool stable) { state_ = State::Baseline; stable_ = stable; phase_ms_ = in.now; }
 void Runner::begin_detach(const Input& in) {
     if (selfpwr_) {
         // The K2 runs on this source's VBUS through its pinned Rd: CC is never opened. The boundary is only a bookkeeping step; the
@@ -2738,7 +2742,7 @@ void Runner::fail_unit(const Input& in, const pd::SourceCaps& caps, Reason reaso
                                                         : (measured_mv >= 0 ? measured_mv : in.vbus_mv);   // -1 default: the live reading
     end_rows(bit(unit_), no_pd ? Verdict::Skip : Verdict::Fail,
              !no_pd ? reason : in.self_powered && in.pd_seen_attach ? Reason::PdGaveUp : Reason::NoOffer, measured);
-    ending_ = true; begin_detach(in);
+    end_detach(in);
 }
 // Rule: the Rd-off that ends a PD-silent attach comes from a PD Ready contract, as the plain detaches that never latched the Anker A120M.
 // Not for a self-powered run (the pinned Rd never opens), a source that never listed PD (a USB-A port, a bank: nothing to talk to),
@@ -2766,7 +2770,7 @@ void Runner::poll_legacy_exit(const Input& in, const pd::SourceCaps& caps) {
     else K2LOG("[CT] legacy exit: no contract in %ums (%s), Rd off\n", unsigned(waited),
                gone ? K2_P("source gone") : hr ? K2_P("hard reset") : !caps.valid ? K2_P("no caps") : !safe5(in.vbus_mv) ? K2_P("VBUS off 5 V") : K2_P("not Ready at PDO 1"));
     lx_ = false;
-    ending_ = true; begin_detach(in);
+    end_detach(in);
 }
 void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t gap) {   // gap: ms since the previous poll (poll_impl() has already moved last_ms_)
     if (lx_) { poll_legacy_exit(in, caps); return; }
@@ -2784,11 +2788,11 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
         if (stable_tick(safe5(in.vbus_mv) && in.pd_quiet_ms >= quiet_ms() && in.fc_state == fc::State::Idle && !in.fc_exiting,
                         in.now, gap, legacy_tune(LegacyKnob::SteadyMs))) {
             if (handover_.outcome == HandoverOutcome::NotTried) handover_ = {HandoverOutcome::FellBack, in.now - unit_ms_};
-            attached_ = silent_ = true; session_ = in.session; resets_ = link_resets(in.pd); hot_ = false; caps_gone_ms_ = in.now;
+            attached_ = silent_ = true; mark_link(in); hot_ = false; caps_gone_ms_ = in.now;
             ceil_cycled_ = false; own_rel_ = false; reann_ = 0;
             // The first handshake waits 1000 ms after the PD-silent attach (the baseline settle is 500 of it).
             baseline_wait(legacy_tune(LegacyKnob::FirstWaitMs), in.now, pre_ms_, stable_ms_);
-            state_ = State::Baseline; stable_ = true; phase_ms_ = in.now;
+            enter_baseline(in, true);
             return;
         }
         // A source that keeps its output off for the OPPO identity (Rp on, VBUS under vSafe5V min): the family's rows end with that cause
@@ -2799,7 +2803,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
                 K2LOG("[CT] no VBUS with the OPPO identity: vbus=%dmV after %ums\n", int(in.vbus_mv), unsigned(in.now - att_ms_));
                 skip_unit(Reason::NoVbusOppo);
                 skip_rows(kVoocUnits, Reason::NoVbusOppo);
-                ending_ = true; begin_detach(in);
+                end_detach(in);
                 return;
             }
         } else oppo_dark_ms_ = 0;
@@ -2819,7 +2823,7 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
         // User 2026-11-29: a PD source that kept PD up through one VOOC-family attach keeps it up through the next ones (the attach
         // is the same PD-silent wait whatever the protocol): the family's other units are skipped with it, not waited out again.
         if (quick && vooc_unit(unit_)) skip_rows(kVoocUnits, Reason::BlockedByPd);
-        ending_ = true; begin_detach(in);
+        end_detach(in);
         return;
     }
     // The highest VBUS of the wait and the wrong-contract latch, updated on every poll of the wait (both phases): a
@@ -2869,11 +2873,11 @@ void Runner::poll_attach(const Input& in, const pd::SourceCaps& caps, uint32_t g
     if (cc_active_) { cable_record(in, caps, CableSkip::Ran); return; }   // a cable read: the list is all it wanted
     regrow_plan(caps, in);
     switch_result(Switching::Back);
-    attached_ = true; session_ = in.session; resets_ = link_resets(in.pd); hot_ = false; caps_gone_ms_ = in.now; ceil_cycled_ = false;
+    attached_ = true; mark_link(in); hot_ = false; caps_gone_ms_ = in.now; ceil_cycled_ = false;
     // EPR PDOs only exist after EPR entry: an EPR-capable source on an EPR cable is entered first, then the rows are rebuilt.
     // A cable that cannot carry EPR gets no entry, only the informational list (stage 4).
     if (epr_stage_ == 3 && unit_ == Unit::Pd) decide_epr_stage(caps, in);
-    state_ = State::Baseline; stable_ = false; phase_ms_ = in.now;   // the usual 500 ms of vSafe5V, then the first row
+    enter_baseline(in, false);   // the usual 500 ms of vSafe5V, then the first row
 }
 // The attach's Get_Source_Cap (pd::CapsAsk: the contract and the cable talk quiet 800 ms, 3 s bound; Busy retried 1 s; the answer
 // within 1.5 s). Unanswered or refused is a note: the unit goes on with the list it has.
@@ -3027,7 +3031,7 @@ void Runner::restore(const Options& o, const Evidence& e, uint32_t run_id, std::
     // after the reboot still wins (epr_proven needs !cable_observed). Without the latch the pending EPR rows skipped "cable limit".
     epr_proof_ = (e.flags & EprTable) != 0;
     for (const auto& s : std::span<const Step>(steps_.data(), count_))
-        if ((s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) && s.verdict != Verdict::Skip) epr_proof_ = true;
+        if (is_epr(s.algorithm) && s.verdict != Verdict::Skip) epr_proof_ = true;
     // A run started with no list heard planned one placeholder row per PD unit (evidence: no PDOs). Those rows are not a final plan:
     // the first list heard after the resume replans them, and the EPR entry is decided with it, as in an uninterrupted run.
     late_pd_ = false;
@@ -3040,7 +3044,7 @@ void Runner::restore(const Options& o, const Evidence& e, uint32_t run_id, std::
         bool placeholders = false;
         for (const auto& s : std::span<const Step>(steps_.data(), count_)) {
             if (mode(unit_of(s)) != Mode::Pd) continue;
-            if ((s.algorithm == Algorithm::Epr || s.algorithm == Algorithm::EprAvs) && s.verdict == Verdict::Skip &&
+            if (is_epr(s.algorithm) && s.verdict == Verdict::Skip &&
                 (s.reason == Reason::NoOffer || s.reason == Reason::CableLimit) && s.detail < kDetailEprOfferedRefused)
                 placeholders = true;
         }
@@ -3279,7 +3283,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         if (in.now - ceil_low_ms_ >= svooc_ceiling::kDropMs) {
             K2LOG("[CT] svooc_cap vbus=%dmV after the stage: Rd cycle\n", int(in.vbus_mv));
             ceil_recover_ = false; ceil_low_ms_ = 0; recover_ = false; ceil_cycled_ = true;
-            ending_ = true; begin_detach(in);
+            end_detach(in);
             return;
         }
     } else ceil_low_ms_ = 0;
@@ -3338,7 +3342,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         const size_t i = pick();
         const bool pd_next = i != SIZE_MAX && steps_[i].group == Group::Pd && unit_of(steps_[i]) == unit_;
         wait_caps = !caps.valid && pd_next;
-        if (pd_next && (steps_[i].algorithm == Algorithm::Epr || steps_[i].algorithm == Algorithm::EprAvs) &&
+        if (pd_next && is_epr(steps_[i].algorithm) &&
             !in.pd.epr_mode && in.now < settle_until_) wait_caps = true;
         if (pd_next && is_mi_chain(steps_[i]) && mi_chain_wait(in)) wait_caps = true;
         if (pd_next && tail_wait) wait_caps = true;
@@ -3369,7 +3373,7 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
             if (stopping_) stop_run(State::Stopped); else next(in);
         } else if (fc_owned_ && !pd_owned_ && !selfpwr_ && mode_ == Mode::Legacy && !rel_rd_ && !in.inline_load && in.vbus_mv >= 0 && !safe5(in.vbus_mv)) {
             K2LOG("[CT] release left VBUS at %dmV: Rd off\n", int(in.vbus_mv));
-            rel_rd_ = true; ending_ = true; begin_detach(in);
+            rel_rd_ = true; end_detach(in);
         } else unsafe(Reason::Release);
     }
 }
@@ -3552,7 +3556,7 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
     // Held (the page is still arming the journal): the run has not begun, so nothing in the Baseline is judged and its clocks
     // restart at every poll, with the link as it is now. The PD engine keeps serving the source meanwhile.
     if (held_ && state_ == State::Baseline) {
-        last_ms_ = phase_ms_ = in.now; stable_ = false; session_ = in.session; resets_ = link_resets(in.pd);
+        last_ms_ = phase_ms_ = in.now; stable_ = false; mark_link(in);
         return;
     }
     const uint32_t gap = in.now - last_ms_; last_ms_ = in.now;
@@ -3679,14 +3683,14 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
         in.session != session_ || in.vbus_mv < 1000 ? Reason::Lost : in.fake ? Reason::Fake :
         in.vbus_mv > int(pd::overcap_abort_mv(in.cap_mv)) ? Reason::OverCap :
         in.vbus_mv > cable_guard && !(above_spec && cable_guard == kEprCableGuardMv) ? Reason::CableLimit :
-        !baseline && ((steps_[index_].algorithm == Algorithm::Epr || steps_[index_].algorithm == Algorithm::EprAvs) && !epr_cable(in)) ? Reason::CableLimit :
+        !baseline && (is_epr(steps_[index_].algorithm) && !epr_cable(in)) ? Reason::CableLimit :
         !baseline && steps_[index_].group != Group::Pd && steps_[index_].group != Group::Ufcs &&
             pd_active ? Reason::PdActive : offers_changed ? Reason::CapsChanged : Reason::None;
     if (fault != Reason::None) {
         if (fault == Reason::Lost && baseline && mode_ == Mode::Legacy && !selfpwr_ && in.vbus_mv >= 0 && in.vbus_mv < 1000 &&
             !unit_row_ran() && (own_cut_ || !legacy_row_ran())) {
             if (legacy_row_ran()) skip_unit(Reason::Lost); else skip_legacy_units(Reason::PdOnly);
-            stable_ = false; ending_ = true; begin_detach(in);
+            stable_ = false; end_detach(in);
             return;
         }
         if (fault == Reason::Lost && !baseline && steps_[index_].group != Group::Pd && !pd_owned_) {
