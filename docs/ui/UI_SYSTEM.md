@@ -56,7 +56,7 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
   - Entered at the top level, a short PLUS shows the second view and MINUS the first (`ring::view_flip`, `Ui::view_switch`). The strip names the other view on that key (`Lines` / `Numbers`, `Ripple` / `Trends`) and leaves the other key blank.
   - OK keeps the view's own action (Graphs Zoom, Ripple settings, nothing on Readings / Lines).
   - Ripple's settings rows use the kit value editor (`value_edit.hpp`). OK toggles Capture and Trigger. OK opens Time / div and Scale; - / + step them (stopping at the ends, applied at once); OK or Back closes.
-  - The masthead names the view (`NUMBERS` / `LINES`, `GRAPHS` / `RIPPLE`) in the ring and entered. The opposite rail is the view's own, one rule for every view page (Readings and Trends PK W / SAG V / PK A, Lines and Ripple V / A / W).
+  - The masthead names the view (`NUMBERS` / `LINES`, `TRENDS` / `RIPPLE`) in the ring and entered. The opposite rail is the view's own, one rule for every view page (Readings and Trends PK W / SAG V / PK A, Lines and Ripple V / A / W).
   - The stop keeps the view last shown (`Ui::views_`, RAM, Readings / Trends at boot).
   - Readings has no line volts (CC1, CC2, D+, D-: Lines view only); its receipt is 6 rows.
   - `goto_page` / remote `page 1`, `page 3` show Numbers on that view in the ring view. `page 5`, `page 6` open Graph entered on that view. A rotation keeps an entered view entered.
@@ -343,7 +343,7 @@ Rules:
 | `kSurface2` | 0x2124 | | HoldCard overlay |
 | `kText` | 0xFFFF | | values, row text |
 | `kDim` | 0x8410 | `kDimT` 0x2104 | keys, notes, tails, placeholders in a list |
-| `kFaint` | 0x4208 | `kFaintT` 0x1082 | "no data", pending cells, zero hero |
+| `kFaint` | 0x630C (3.4:1 on black since 2026-12-22, was 2.1:1) | `kFaintT` 0x1082 | "no data", pending cells, zero hero |
 | `kVolt` | 0xFFE0 yellow | `kVoltT` 0x2120 | volts |
 | `kAmp` | 0x07FF cyan | `kAmpT` 0x0124 | amps |
 | `kWatt` | 0xFB2C coral | `kWattT` 0x3083 | watts. Never a warning colour |
@@ -532,7 +532,7 @@ Seen in: `b_ct_algorithms.png` (radio, count tail, note, chevron), `b_ct_cable.p
 | Geometry | full width, y156, 64 px (y156..219). The charger test's Review (2026-12-15): y134, 48 px (y134..181) under the rule at y132, then its "Last result" row at y186. 48 is the floor for a hint: under the landscape squeeze (2 rows in 15) a 44 px ticket lets the hint's native-size glyphs run 1 px past it. A 1 px `kRule` closes the table above |
 | Idle | `kFocusT` fill, 2 px `kFocus` outline, verb in font 24 `kText` centred. Optional hint under it: 11 px `kCaution` triangle + font 12 `kCaution` text |
 | Idle, not focused | when the cursor stands on a settable KvTable row instead (`draw_idle(..., focused = false)`): `kBg` fill, 2 px `kRule` outline, verb and hint in `kInk2`, so the focus is never on two things at once |
-| Armed | `kCaution` fill, black word `CONFIRM` in font 24, black font-12 line `closes in 5s`, 4 px black bar along the bottom that drains to the left over 5 s (`Ui::kConfirmWindowMs`) |
+| Armed | `kCaution` fill, black action word with a question mark (`START?`, `SEND?`, `DELETE?`, `PROVE?`; never a bare `CONFIRM`) in font 24, black font-12 line `closes in 5s`, 4 px black bar along the bottom that drains to the left over 5 s (`Ui::kConfirmWindowMs`) |
 | Repaints | the whole cell on a state or text change; the bar repaints only the columns it leaves |
 | Seen in | `b_ct_review.png` (idle, hint `other port must be empty`), `b_ct_confirm.png` (armed) |
 
@@ -693,7 +693,7 @@ Spec (`runbody::lay_wait` / `paint_wait`, `include/k2/ui/run_body.hpp`).
 
 **Review, arm, confirm.** `b_ct_review.png`, `b_ct_confirm.png`, `planned_reattach_confirm.png`
 - KvTable of what will happen, then an ActionCell with the verb.
-- First OK arms: amber cell, `CONFIRM`, 5 s bar. Footer turns Caution and says what the second press does
+- First OK arms: amber cell, the action with a question mark, 5 s bar. Footer turns Caution and says what the second press does
   (`Press again to start`). Strip: `Confirm`.
 - Second OK inside the window starts. Any other key, or the window running out, disarms.
 - PLUS and MINUS have no short action on a review page, so their short labels are blank. The exception is a settable
@@ -701,7 +701,7 @@ Spec (`runbody::lay_wait` / `paint_wait`, `include/k2/ui/run_body.hpp`).
   the ActionCell, which keeps the focus by default. OK on the control changes the value in place.
 - A hazard that does not block rides in the cell as the hint line.
 - **Review reminder (charger test, 2026-11-21, the user's decision).** Review step 3/3 has no alert band. The ActionCell hint `other port must be empty`
-  under START is the only reminder: the K2 cannot see a device there, and START's arm + CONFIRM is the acknowledgement. The five kv rows
+  under START is the only reminder: the K2 cannot see a device there, and START's arm + `START?` is the acknowledgement. The five kv rows
   (Tests, Depth, Spoof, Peak, Power) lay up under the rule at y132 above the 48 px START ticket; under START, a "Last result" RowList row as PD Spec's
   (2026-12-15: Report icon, tail the card's name; Up / Dn move between START and it, OK reads Open and opens the card's charger test results, BACK
   returns; absent when no card keeps results). PD Spec's Review has the same row under an `Unlocks` toggle row (Check marker, tail On green / Off dim, OK reads Toggle); a START of several runs ends on its Lists page (RowList, Verdict markers, offers text, red `nF` tail, note with the cable / fails / score; `test_ui_pdspec_tool` dumps both in four rotations). Tests counts only the rows that will run: a plan's dropped rows are never named on the K2 (Q5,
@@ -890,7 +890,7 @@ Charger-test verbs: `Pick`, `Open`, `Toggle`, `Set`, `Next`, `Start`, `Confirm`,
 - **Tail.** A number with no label when the column is obvious (`15`), else a value (`5.0V`), else a short word.
 - **Upper case** only for the alert word, the verdict word, the action verb and pills.
 - **Ports** are "top port" and "bottom port".
-- **Placeholders.** `--` in `kDim` or `kFaint`. Never a screen full of them.
+- **Absent values.** A short dim word in its field (`n/a`, `none`, `off`, `not asked`), never `--`. An empty list is one dim row that names what is missing, its note says how to add one.
 
 ### 6.4 Number formats
 
@@ -910,26 +910,26 @@ Charger-test verbs: `Pick`, `Open`, `Toggle`, `Set`, `Next`, `Start`, `Confirm`,
 | Count | number, space, unit word | `41 run, 5 skip`, `1/46 steps` |
 | Step of | words | `step 1 of 3` |
 
-- A unit takes no space from its number: `20.01V`.
+- A unit takes no space from its number: `20.01V`, `60s`, `2min`.
 - Several quantities in one value take one space between them: `20V 5A 100W`.
 
-Protocol rows (InfoBlock, Home): a fixed level has no space, and a range has one space before its current. Home and the Graphs info row
+Protocol rows (InfoBlock, Home): one space before the current, fixed level or range (2026-12-22). Home and the Graphs info row
 draw `PD` / `PPS` / `AVS` / `EPR` as the kind badge and a fast-charge word (`QC3`, `FCP`, `SCP`, `UFCS`, `SVOOC`) as the blue FC badge (5.18).
 `CC` and `DCP` stay text, and the InfoBlock (Charger Info Proto) is text.
 
 | source | row |
 |---|---|
-| PD fixed / EPR | `PD 20V5A` / `EPR 28V5A` |
+| PD fixed / EPR | `PD 20V 5A` / `EPR 28V 5A` |
 | PPS | `PPS 3.3-21V 5A` |
 | AVS | `AVS 15-28V 140W` |
 | QC2 | `QC2 9V` |
 | QC3 / QC3+ | `QC3 3.6-12V` |
-| AFC / FCP | `FCP 9V2A` |
-| SCP | `SCP 10V2.25A` |
+| AFC / FCP | `FCP 9V 2A` |
+| SCP | `SCP 10V 2.25A` |
 | UFCS | `UFCS 5-20V 5A` |
-| VOOC / SVOOC | `SVOOC 10V6.5A` |
-| Type-C only | `CC 5V3A` |
-| BC1.2 | `DCP 5V1.5A` |
+| VOOC / SVOOC | `SVOOC 10V 6.5A` |
+| Type-C only | `CC 5V 3A` |
+| BC1.2 | `DCP 5V 1.5A` |
 
 ### 6.5 Plain prose on the K2 (user, 2026-12-10)
 
@@ -1139,7 +1139,7 @@ first K2 row (`SettingsPage::alias_row`), so `k2_remote.py menu` / the web still
 - Two-value settings (Rotate buttons) stay a plain OK toggle.
 - **Autorotate: OK cycles** Auto, Fixed 0, 90, 180, 270 and wraps, applied and stored at once (strip `Toggle`; -/+ move the
   cursor). It has no editor: a live -/+ step under Rotate buttons swapped the keys at 180, so the next + stepped back (2026-12-05).
-- `Reset boxes` arms (`CONFIRM` tail on a caution tint), a second OK restores the defaults, any other key or the confirm
+- `Reset boxes` arms (`RESET?` tail on a caution tint), a second OK restores the defaults, any other key or the confirm
   window disarms. `Scrub storage` is an action row with a result toast (`Storage clean`, `Scrubbed N block(s)`, `Scrub failed`).
 - Memory rows show compact values (`memstat::row_short`, at most 13 chars) in the level colour; FS free opens the store
   note when low. System rows (USB state, resets, ISRs, log sent / dropped, FUSB302 with `no answer` / `VCONN trip` /
@@ -1448,7 +1448,7 @@ Otherwise the row arms, as the charger test's START does.
 ```
 y150 | USB   2.0 480M                                         |
 y170 +########################################################+  ActionCell, armed
-     |#                      CONFIRM                         #|  kCaution fill, black font 24
+     |#                      PROVE?                          #|  kCaution fill, black font 24
      |#                    closes in 5s                      #|  font 12
      |#===========================================           #|  4 px black bar, drains left
 y220 +--------------------------------------------------------+
@@ -1507,7 +1507,7 @@ y222 | Proved 36 W at 12.0V                                   |  Footer, Ok
 
 ```
 y170 +########################################################+
-     |#                      CONFIRM                         #|
+     |#                      DELETE?                         #|
      |#                    closes in 5s                      #|
      |#===========================================           #|
 y222 | Deletes this twin for good                             |  Footer, Caution

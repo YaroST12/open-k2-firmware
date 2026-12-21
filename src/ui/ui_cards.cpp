@@ -1464,7 +1464,7 @@ void CardsPage::paint_delete(uint32_t now_ms, bool full) {
     }
     if (confirm_until_ != 0 && int32_t(now_ms - confirm_until_) >= 0) confirm_until_ = 0;   // the window closed
     if (confirm_until_ != 0) {
-        pg::draw_countdown(action_, K2_PSV("CONFIRM"), confirm_until_, now_ms);
+        pg::draw_countdown(action_, K2_PSV("DELETE?"), confirm_until_, now_ms);
     } else {
         uint16_t g[rc::kMaxLists];
         const std::size_t lists = n_ > 0 ? rc::hw::group(nums_[idx_], g) : 1;   // the shown list is the one that goes

@@ -1212,7 +1212,7 @@ static void test_review_carries_the_other_port_warning() {
         check_text_at(kSmall, review_row_y(3), "Peak", kDim, kBg, 6);
         check_text_at(kSmall, review_row_y(4), "Power", kDim, kBg, 6);
         check_text_at(kSmall, review_row_y(4), mode ? "From the charger" : "K2 on USB", kText, kBg, 68);
-        CHECK_EQ(start_cell_says("other port must be empty"), true);   // START's hint is the one reminder
+        CHECK_EQ(start_cell_says("Other port must be empty"), true);   // START's hint is the one reminder
         CHECK_EQ(start_cell_says("something else"), false);
         CHECK_EQ(ui.charger_test_view().message_len == (mode ? 27 : 0), true);   // empty, or the self-powered note
         if (mode == 1) CHECK_EQ(footer_says("Self-powered. VBUS stays up", kText), true);

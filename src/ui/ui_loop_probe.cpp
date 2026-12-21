@@ -285,7 +285,7 @@ void LoopProbePage::paint_action(uint32_t now_ms) {
         const int permille = std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000);
         StrBuf<24> sub;
         sub.put("closes in ").put_u32(static_cast<uint32_t>((left + 999) / 1000)).put_char('s');
-        action_.draw_armed("CONFIRM", sub.view(), permille);
+        action_.draw_armed("START?", sub.view(), permille);
     } else {
         action_.draw_idle("START", kHint);
     }

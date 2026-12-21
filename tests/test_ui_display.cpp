@@ -34,13 +34,13 @@ void test_step() {
 
 void test_text() {
     CHECK_STR(span_text(0, false).c_str(), "Never");
-    CHECK_STR(span_text(30, false).c_str(), "30 s");
-    CHECK_STR(span_text(60, false).c_str(), "60 s");
-    CHECK_STR(span_text(120, false).c_str(), "2 min");
-    CHECK_STR(span_text(300, false).c_str(), "5 min");
-    CHECK_STR(span_text(1800, false).c_str(), "30 min");
-    CHECK_STR(span_text(3600, false).c_str(), "1 h");
-    CHECK_STR(span_text(150, false).c_str(), "2 min");   // minutes round down
+    CHECK_STR(span_text(30, false).c_str(), "30s");
+    CHECK_STR(span_text(60, false).c_str(), "60s");
+    CHECK_STR(span_text(120, false).c_str(), "2min");
+    CHECK_STR(span_text(300, false).c_str(), "5min");
+    CHECK_STR(span_text(1800, false).c_str(), "30min");
+    CHECK_STR(span_text(3600, false).c_str(), "1h");
+    CHECK_STR(span_text(150, false).c_str(), "2min");   // minutes round down
     CHECK_STR(span_text(0, true).c_str(), "off");
     CHECK_STR(span_text(60, true).c_str(), "60s");
     CHECK_STR(span_text(300, true).c_str(), "5m");

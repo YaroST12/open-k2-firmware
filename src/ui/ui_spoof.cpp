@@ -109,6 +109,10 @@ void SpoofPage::row_fn(void *self, int index, bool, kit::RowSpec &out) {
     SpoofPage *p = static_cast<SpoofPage *>(self);
     p->row_ = p->ctx_.cables.row(index);
     CableIdentityList::fill_spec(p->row_, out);
+    if (index == 0 && !emk_spoof::active()) {   // nothing answers for the cable: Off is the state in force
+        out.state = 1;
+        out.marker_color = kFocus;
+    }
 }
 
 // The key/value row: what the spoof is doing (the request counts are the shell's: k2_remote spoof). Repainted only when

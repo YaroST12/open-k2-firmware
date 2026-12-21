@@ -2187,7 +2187,7 @@ namespace {
 // (a note stays only for a blocked reason, a needed action or a data value: no explainers on Custom..., Last results, a family)
 constexpr const char *kNoteXiaomi = K2_P("Runs in PD. Nothing to toggle"),
                      *kNotePdFixed = K2_P("Fixed offers: SPR + EPR"), *kNotePps = K2_P("PPS + SPR/EPR AVS offers"),
-                     *kNoteClassB = K2_P("20 V. Class A shows a skip"), *kNoteUfcs = K2_P("UART 5/9/12V. Needs UFCS"),
+                     *kNoteClassB = K2_P("20V. Class A shows a skip"), *kNoteUfcs = K2_P("UART 5/9/12V. Needs UFCS"),
                      *kNoteVivo = K2_P("UART 5/9/11V, unproven"), *kNoteHs = K2_P("Handshake at 5V only"),
                      *kNoteScp = K2_P("Every 100mV, no load"), *kNoteScp200 = K2_P("Every 200mV, no load"), *kNoteScp20 = K2_P("Every 20mV, no load");
 constexpr const char *kNotes[] = {kNoteXiaomi, kNotePdFixed, kNotePps, kNoteClassB,
@@ -2907,10 +2907,10 @@ void ChargerTestPage::paint_review() {
         const int permille = std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000);
         buf.clear();
         buf.put(K2_P("closes in ")).put_u32(static_cast<uint32_t>((left + 999) / 1000)).put_char('s');
-        action_.draw_armed(K2_PSV("CONFIRM"), buf.view(), permille, pbg);
+        action_.draw_armed(K2_PSV("START?"), buf.view(), permille, pbg);
     } else {
         action_.draw_idle("START",   // k2-plain: verb measured by the ticket
-                          K2_PSV("other port must be empty"), pbg, s_.selection_ == 0);
+                          K2_PSV("Other port must be empty"), pbg, s_.selection_ == 0);
     }
     if (g_last.no != 0) {
         ctx_.rows.set_count(1);

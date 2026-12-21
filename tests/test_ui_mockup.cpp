@@ -68,6 +68,13 @@ static void render(Ui& ui, uint32_t& t, const char* name) {
     // A budgeted repaint (a stage change, a page switch) takes more than two ticks: the frame is dumped once it is whole.
     for (int more = 0; more < 40 && ui.painting(); ++more) { ui.tick(t); t += 20; }
     dump(name);
+    // A driver that presses its way to another page renders that page under this name: catch it here, not in review.
+    static const struct { const char* prefix; Menu menu; } kOn[] = {{"twin_", Menu::Twin}, {"trigger", Menu::Trigger}};
+    for (const auto& e : kOn)
+        if (std::strncmp(name, e.prefix, std::strlen(e.prefix)) == 0 && ui.menu() != e.menu) {
+            std::printf("%s shows another page (menu %d)\n", name, int(ui.menu()));
+            CHECK_EQ(int(ui.menu()), int(e.menu));
+        }
 }
 
 // The Battery place: idle, a round trip charging (the running dot), the Bench with the run on its row, then done. Frames are
@@ -396,7 +403,8 @@ int main() {
     render(ui, t, "twin_cable");                                         // OnePlus focused: limited by the cable
     key(Button::Ok);
     render(ui, t, "twin_detail");                                        // OnePlus: gets / wants, Wants / Offer / USB, Prove live
-    key(Button::Plus, 2);
+    key(Button::Plus, 3);
+    CHECK_EQ(ui.twin_page().action(), TwinPage::kActDelete);
     render(ui, t, "twin_detail_delete");                                 // the page scrolled to Delete twin
     key(Button::Ok);
     render(ui, t, "twin_delete_confirm");                                // armed: CONFIRM, the 5 s drain
@@ -422,8 +430,9 @@ int main() {
     g_stub.caps = kept_caps;
     t += 400; ui.tick(t);
     key(Button::Back);
-    key(Button::Minus, 3);
+    key(Button::Minus);
     key(Button::Ok);                                                     // Google's detail
+    CHECK_EQ(ui.twin_page().action(), TwinPage::kActProve);
     key(Button::Ok);
     render(ui, t, "twin_confirm");                                       // Prove live armed
     key(Button::Ok);
@@ -433,7 +442,7 @@ int main() {
     render(ui, t, "twin_done");                                          // proved: the pass cell, "proved 33W"
     key(Button::Back);
     render(ui, t, "twin_list_proved");                                   // the list wears the verdict cell
-    key(Button::Plus, 5);
+    key(Button::Plus, 4);
     render(ui, t, "twin_learn");                                         // the Learn row
     key(Button::Ok);
     render(ui, t, "twin_learn_refused");                                 // nothing identified: the footer says so
@@ -1060,5 +1069,5 @@ int main() {
     }
 
     printf("mockups dumped\n");
-    return 0;
+    return test_report("test_ui_mockup");
 }

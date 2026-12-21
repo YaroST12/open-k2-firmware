@@ -162,10 +162,10 @@ static ProtoText fmt(ProtoInfo p) {
 static void test_protocol_row() {
     ProtoText t = fmt({.kind = ProtoKind::PdFixed, .mv = 20000, .ma = 5000});
     CHECK_STR(t.tag.c_str(), "PD");
-    CHECK_STR(t.value.c_str(), "20V5A");
+    CHECK_STR(t.value.c_str(), "20V 5A");
     t = fmt({.kind = ProtoKind::PdEpr, .mv = 28000, .ma = 5000});
     CHECK_STR(t.tag.c_str(), "EPR");
-    CHECK_STR(t.value.c_str(), "28V5A");
+    CHECK_STR(t.value.c_str(), "28V 5A");
     t = fmt({.kind = ProtoKind::Pps, .lo_mv = 3300, .hi_mv = 21000, .ma = 5000});
     CHECK_STR(t.tag.c_str(), "PPS");
     CHECK_STR(t.value.c_str(), "3.3-21V 5A");
@@ -185,22 +185,22 @@ static void test_protocol_row() {
     CHECK_STR(t.tag.c_str(), "QC3");
     CHECK_STR(t.value.c_str(), "3.6-12V");
     t = fmt({.kind = ProtoKind::Fcp, .mv = 9000, .ma = 2000});
-    CHECK_STR(t.value.c_str(), "9V2A");
+    CHECK_STR(t.value.c_str(), "9V 2A");
     t = fmt({.kind = ProtoKind::Scp, .mv = 10000, .ma = 2250});
     CHECK_STR(t.tag.c_str(), "SCP");
-    CHECK_STR(t.value.c_str(), "10V2.25A");
+    CHECK_STR(t.value.c_str(), "10V 2.25A");
     t = fmt({.kind = ProtoKind::Ufcs, .lo_mv = 5000, .hi_mv = 20000, .ma = 5000});
     CHECK_STR(t.tag.c_str(), "UFCS");
     CHECK_STR(t.value.c_str(), "5-20V 5A");
     t = fmt({.kind = ProtoKind::Svooc, .mv = 10000, .ma = 6500});
     CHECK_STR(t.tag.c_str(), "SVOOC");
-    CHECK_STR(t.value.c_str(), "10V6.5A");
+    CHECK_STR(t.value.c_str(), "10V 6.5A");
     t = fmt({.kind = ProtoKind::TypeC, .mv = 5000, .ma = 3000});
     CHECK_STR(t.tag.c_str(), "CC");
-    CHECK_STR(t.value.c_str(), "5V3A");
+    CHECK_STR(t.value.c_str(), "5V 3A");
     t = fmt({.kind = ProtoKind::Dcp, .mv = 5000, .ma = 1500});
     CHECK_STR(t.tag.c_str(), "DCP");
-    CHECK_STR(t.value.c_str(), "5V1.5A");
+    CHECK_STR(t.value.c_str(), "5V 1.5A");
     t = fmt({.kind = ProtoKind::None});
     CHECK_STR(t.tag.c_str(), "");   // the word alone, never "--"
     CHECK_STR(t.value.c_str(), "No source");

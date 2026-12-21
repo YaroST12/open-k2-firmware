@@ -412,8 +412,10 @@ void EmarkerPage::row_fn(void *ctx, int i, bool, kit::RowSpec &out) {
     out.marker = kit::Marker::Icon;
     out.icon = Icon::Emark;
     if (self->n_seqs_ == 0) {   // the list is one dim row, not a selectable cable
+        out.marker = kit::Marker::None;
         out.text = K2_PSV("No saved cables");
         out.text_color = kDim;
+        out.note = "Read a cable, then Save cable";   // k2-plain: string_view note
         return;
     }
     out.text = self->name_of(i);
@@ -936,10 +938,10 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     static constexpr const char *kTitles[kK2Rows] = {
         K2_P("USB Link"), K2_P("Autorotate"), K2_P("Rotate buttons"),
         K2_P("Smoothing"), text::kTestChg, K2_P("Long Back"),
-        K2_P("Display"), K2_P("Brightness"), K2_P("Dim after"), K2_P("Screen off"),
-        K2_P("Home boxes"), K2_P("Box 1"), K2_P("Box 2"), K2_P("Box 3"), K2_P("Reset boxes"),
-        K2_P("Memory"), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, K2_P("Scrub storage"),
-        K2_P("System"), K2_P("USB link"), K2_P("Resets"), "ISRs", K2_P("Log sent"), K2_P("Log dropped"), K2_P("FUSB302"), "RX", K2_P("Poll gap"),
+        K2_P("DISPLAY"), K2_P("Brightness"), K2_P("Dim after"), K2_P("Screen off"),
+        K2_P("HOME BOXES"), K2_P("Box 1"), K2_P("Box 2"), K2_P("Box 3"), K2_P("Reset boxes"),
+        K2_P("MEMORY"), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, K2_P("Scrub storage"),
+        K2_P("SYSTEM"), K2_P("PC link"), K2_P("Resets"), "ISRs", K2_P("Log sent"), K2_P("Log dropped"), K2_P("FUSB302"), "RX", K2_P("Poll gap"),
         K2_P("Meter"), K2_P("Model"),
         K2_P("Boot info")};
     static constexpr const char *kPresets[smoothing::kPresetCount] = {"Off", "Low", K2_P("Medium"), "High"};
@@ -952,9 +954,8 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     const bool mem = row >= K2Row::MemFirst && row <= K2Row::MemLast;
     if (mem) strpack::assign_sv(out.text, memstat::row_label(static_cast<memstat::Row>(i - static_cast<int>(K2Row::MemFirst))));
     else strpack::assign_sv(out.text, kTitles[i]);
-    if (is_head(row)) {   // a dim group heading under a 2 px divider (as Tools' PD / Other)
-        out.section_before = true;
-        out.text_color = kDim;
+    if (is_head(row)) {   // a group heading under a 2 px divider (as Tools' PD / OTHER)
+        out.section_before = out.head = true;
         return;
     }
     out.tail_edit = focused && self->editing_;
@@ -1007,9 +1008,9 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     case K2Row::Box1: case K2Row::Box2: case K2Row::Box3:
         strpack::assign_sv(out.tail, home::box_short_name(self->ctx_.keep.home_boxes[static_cast<std::size_t>(i - static_cast<int>(K2Row::Box1))]));
         break;
-    case K2Row::ResetBoxes:   // kit ActionCell in a row: the first OK arms (the amber CONFIRM pill), the second resets
+    case K2Row::ResetBoxes:   // kit ActionCell in a row: the first OK arms (the amber RESET? pill), the second resets
         if (self->armed_at_) {
-            out.tail = K2_PSV("CONFIRM");
+            out.tail = K2_PSV("RESET?");
             out.tail_color = kSpotInk;
             out.tail_tint = kCaution;
         }
@@ -1312,7 +1313,7 @@ void ToolsPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &out) {
         out.section_before = (index > 0);
         out.marker = kit::Marker::None;
         out.text = index == 0 ? text::tools::kSecPd : text::tools::kSecOther;
-        out.text_color = kDim;
+        out.head = true;
         return;
     }
     const int item = row_to_item(index);

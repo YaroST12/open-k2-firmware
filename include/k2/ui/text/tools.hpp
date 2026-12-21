@@ -21,7 +21,7 @@ static_assert(all_fit_p(kNames, kSmallAdvPx, 130), "a Tools name is wider than i
 
 // Section headers in Tools (non-selectable dim rows).
 inline constexpr std::string_view kSecPd = "PD";
-inline constexpr std::string_view kSecOther = K2_PSV("Other");
+inline constexpr std::string_view kSecOther = K2_PSV("OTHER");
 inline constexpr std::string_view kSections[] = {kSecPd, kSecOther};
 static_assert(all_fit_p(kSections, kSmallAdvPx, 130), "a Tools section header is wider than its row");
 
@@ -102,7 +102,7 @@ inline constexpr std::string_view kLimHintAmps = K2_PSV("amps for the kept offer
 inline constexpr std::string_view kLimHintCut = K2_PSV("an earlier cut ends the list");
 inline constexpr std::string_view kLimHints[] = {kLimHintVolts, kLimHintOff, kLimHintAmps, kLimHintCut};
 static_assert(all_fit_p(kLimHints, kLabelAdv, kit::kNoteMaxPx), "a PD limit hint is wider than its line");
-inline constexpr std::string_view kLimGo = K2_PSV("CONFIRM"), kLimGoOff = "OFF", kLimGoLive = K2_PSV("resets link");
+inline constexpr std::string_view kLimGo = "SET", kLimGoOff = "OFF", kLimGoLive = K2_PSV("resets link");
 static_assert(all_fit_p(kLimToasts, kLabelAdv, kToastTextPx), "a PD limit result is wider than the toast");
 
 }  // namespace k2::text::tools

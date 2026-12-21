@@ -133,7 +133,7 @@ int main() {
         CHECK(!m.empty() && m.size() <= 8);
         for (int j = i + 1; j < kCount; ++j) CHECK(m != std::string_view(mast_name(static_cast<Pos>(j), Page::Home)));
     }
-    CHECK(std::string_view(mast_name(Pos::Graph, Page::Graphs)) == "GRAPHS");
+    CHECK(std::string_view(mast_name(Pos::Graph, Page::Graphs)) == "TRENDS");
     // A two-view stop names the view in it.
     CHECK(std::string_view(mast_name(Pos::Graph, Page::Ripple)) == "RIPPLE");
     CHECK(std::string_view(mast_name(Pos::Numbers, Page::Detail)) == "NUMBERS");

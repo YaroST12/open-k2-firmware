@@ -38,7 +38,7 @@ static_assert(all_fit(kSeqNames, kSmallAdvPx, kit::kTailX - kit::kTextX), "a seq
 // The focused Setup row's note (font 12, the RowList's note box).
 constexpr const char *kSeqNotes[] = {
     "Fixed levels up, then down", "5V to top level and back", "Same Request at 9V and top", "Get_Source_Cap every 500 ms",
-    "Fixed to PPS at one voltage", "PPS steps 20 mV to 2 V",  "AVS steps 100 mV to 2 V",    "Half current and back",
+    "Fixed to PPS at one voltage", "PPS steps 20mV to 2V",  "AVS steps 100mV to 2V",    "Half current and back",
     "EPR 28V and back. Opt-in",   "Soft_Reset again and again", "PPS requests under 5V",    "Mismatch bit, no mismatch",
 };
 static_assert(std::size(kSeqNotes) == ps::kSeqCount, "one note per sequence");
@@ -84,7 +84,7 @@ constexpr const char *kFooters[] = {
     "Keep the output empty",  "Running. Keep port empty",   "Resuming after K2 reboot", "Stopping. Returning to 5V",
     "Pick at least one test", "Result saved",               "Result discarded",         "Save failed. Flash full",
     "Save failed",            "Result unreadable",          "Another run holds port",   "No PD source",
-    "Load inline. Unplug it", "No picked test applies",     "Busy. Protocol scan runs",   "Already running",
+    "Load attached. Unplug it", "No picked test applies",     "Busy. Protocol scan runs",   "Already running",
     "No power meter",
 };
 enum Foot : uint8_t {
@@ -554,7 +554,7 @@ void PdStressPage::paint_review(uint32_t now_ms) {
         const int permille = std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000);
         StrBuf<24> sub;
         sub.put("closes in ").put_u32(static_cast<uint32_t>((left + 999) / 1000)).put_char('s');
-        action_.draw_armed("CONFIRM", sub.view(), permille);
+        action_.draw_armed("START?", sub.view(), permille);
     } else {
         action_.draw_idle("START", kHint);
     }

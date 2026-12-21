@@ -547,7 +547,6 @@ void TriggerPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out)
         }
         out.text = p->line_.text.view();
         out.tail = p->line_.tail.view();
-        out.tail_color = kWatt;   // the tail is the offer's power
         if (blocked && !p->load_) {
             const pd::Err e = pd::plan_request(caps, pd::Choice{static_cast<uint8_t>(k.index + 1), 0, 0}, p->ctx_.cap_mv, k.index >= 7).err;
             note = e == pd::Err::OverCap ? kNoteOverCap : std::string_view(err_short(e));
@@ -690,7 +689,7 @@ void TriggerPage::paint_value() {
 // Confirm: what will be sent as three rows, then the SEND cell. Up to 5 V one OK sends; above it the first OK arms (CONFIRM,
 // the bar draining over the window) and the second sends. PD arms in Ui (device_trigger), FC in its model.
 void TriggerPage::paint_confirm(uint32_t now_ms) {
-    Kv r[3]{{K2_P("Offer"), {}, kText}, {K2_P("Request"), {}, kText}, {"", {}, kText}};
+    Kv r[3]{{K2_P("Offer"), {}, kText}, {"Ask", {}, kText}, {"", {}, kText}};
     offer_text(r[0].val);
     bool armed = false, high = false;
     int left = 0;
@@ -726,7 +725,7 @@ void TriggerPage::paint_confirm(uint32_t now_ms) {
     paint_kv(r, 3);
     if (fresh_) send_.init(ctx_.content, kSendY, kSendH);
     if (armed) {
-        send_.draw_armed(K2_PSV("CONFIRM"), sub.view(), left);
+        send_.draw_armed(K2_PSV("SEND?"), sub.view(), left);
     } else {
         using namespace std::string_view_literals;
         const std::string_view hint = !pd_ && model_.scan_selected() ? K2_PSV("Scan requests HV") :
@@ -807,7 +806,7 @@ void TriggerPage::scan_row_fn(void *self, int index, bool, kit::RowSpec &out) {
         p->scan_tail_.put_u32(round::mv_to_v(static_cast<uint32_t>(p->res_[k].mv))).put_char('V');
         out.tail_color = kVolt;
         break;
-    case fc::Outcome::Rejected: v = kit::Verdict::Fail; p->scan_tail_.put(K2_P("no reply")); break;
+    case fc::Outcome::Rejected: v = kit::Verdict::None; p->scan_tail_.put(K2_P("no reply")); break;
     case fc::Outcome::Skipped:  v = kit::Verdict::Skip; p->scan_tail_.put(K2_P("skipped")); break;
     case fc::Outcome::None:     break;
     }
