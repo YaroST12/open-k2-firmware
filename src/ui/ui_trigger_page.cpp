@@ -725,7 +725,7 @@ void TriggerPage::paint_confirm(uint32_t now_ms) {
     paint_kv(r, 3);
     if (fresh_) send_.init(ctx_.content, kSendY, kSendH);
     if (armed) {
-        send_.draw_armed("SEND?", sub.view(), left);
+        send_.draw_armed(K2_PSV("SEND?"), sub.view(), left);
     } else {
         using namespace std::string_view_literals;
         const std::string_view hint = !pd_ && model_.scan_selected() ? K2_PSV("Scan requests HV") :

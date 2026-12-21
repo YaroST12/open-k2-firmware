@@ -1010,7 +1010,7 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
         break;
     case K2Row::ResetBoxes:   // kit ActionCell in a row: the first OK arms (the amber RESET? pill), the second resets
         if (self->armed_at_) {
-            out.tail = "RESET?";
+            out.tail = K2_PSV("RESET?");
             out.tail_color = kSpotInk;
             out.tail_tint = kCaution;
         }

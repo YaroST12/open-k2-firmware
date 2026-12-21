@@ -1053,7 +1053,7 @@ void TwinPage::paint_detail(uint32_t now_ms) {
         }
     }
     if (arm_ != Arm::None) {
-        pg::draw_countdown(cell_, arm_ == Arm::Prove ? "PROVE?" : arm_ == Arm::Delete ? K2_PSV("DELETE?") : arm_ == Arm::Learn ? "LEARN?" : "RESET?",
+        pg::draw_countdown(cell_, arm_ == Arm::Prove ? K2_PSV("PROVE?") : arm_ == Arm::Delete ? K2_PSV("DELETE?") : arm_ == Arm::Learn ? K2_PSV("LEARN?") : K2_PSV("RESET?"),
                            armed_until_, now_ms);
     } else if (run) {
         if (vbus_sig_ == 0 || static_cast<int32_t>(now_ms - vbus_next_) >= 0) {

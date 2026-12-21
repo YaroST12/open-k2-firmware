@@ -21,7 +21,7 @@ static_assert(all_fit_p(kNames, kSmallAdvPx, 130), "a Tools name is wider than i
 
 // Section headers in Tools (non-selectable dim rows).
 inline constexpr std::string_view kSecPd = "PD";
-inline constexpr std::string_view kSecOther = "OTHER";
+inline constexpr std::string_view kSecOther = K2_PSV("OTHER");
 inline constexpr std::string_view kSections[] = {kSecPd, kSecOther};
 static_assert(all_fit_p(kSections, kSmallAdvPx, 130), "a Tools section header is wider than its row");
 
