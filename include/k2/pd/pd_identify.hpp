@@ -145,8 +145,8 @@ private:
     std::uint32_t deadline_ = 0, next_at_ = 0;
     bool awaiting_ = false, tx_pending_ = false, tx_sent_ = false, chunk_req_ = false;
     TxMsg tx_{};
-    std::array<std::uint8_t, kIdEprBytes> epr_raw_{};   // EPR_Sink_Capabilities as its chunks arrive
-    std::uint8_t epr_have_ = 0, epr_size_ = 0;
+    std::uint16_t epr_size_ = 0;   // EPR_Sink_Capabilities: the data size chunk 0 announced (chunk 1 must say the same)
+    bool epr_chunk0_ = false;      // chunk 0 of this question arrived
 };
 
 }  // namespace k2::pd

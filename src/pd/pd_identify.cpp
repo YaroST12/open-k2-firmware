@@ -183,7 +183,7 @@ bool Identify::build(std::span<const std::uint16_t> svids) {
             m.header = make_header(kExtControl, 1, rev_, true);
             m.len = 4;
             m.data[0] = 0x02; m.data[1] = 0x80; m.data[2] = kEprGetSinkCap;
-            epr_have_ = epr_size_ = 0;
+            epr_chunk0_ = false;
             break;
         case IdStep::Done: return false;
     }
@@ -273,28 +273,31 @@ void Identify::on_message(Sop sop, std::uint16_t header, std::span<const std::ui
                 step_ok();
             }
             break;
-        case IdStep::EprSinkCap: {   // chunk 0 is already an answer; the objects past the first chunk come from chunk 1
+        case IdStep::EprSinkCap: {   // the EPR objects (positions 8..) start at byte 28, past chunk 0's 26 bytes: only chunk 1 holds them
             if (!ext || type != kExtEprSinkCaps || payload.size() < 2) break;
             const ExtHeader x = decode_ext_header(std::uint16_t(payload[0] | (payload[1] << 8)));
-            const std::size_t base = std::size_t(x.chunk_number) * kChunkBytes;
-            if (x.request || x.chunk_number > 1 || x.data_size <= base) break;
-            if (x.chunk_number == 1 && (epr_have_ != kChunkBytes || x.data_size != epr_size_)) break;
-            const std::size_t take = std::min<std::size_t>({std::size_t(x.data_size) - base, kChunkBytes, payload.size() - 2, kIdEprBytes - base});
-            if (take == 0) break;
-            if (x.chunk_number == 0) { epr_raw_ = {}; epr_size_ = std::uint8_t(std::min<std::size_t>(x.data_size, kIdEprBytes)); }
-            std::copy_n(payload.begin() + 2, take, epr_raw_.begin() + base);
-            epr_have_ = std::uint8_t(base + take);
-            TxMsg m;
-            if (x.chunk_number == 0 && x.data_size > kChunkBytes && next_chunk_request(header, payload, rev_, m)) {
-                tx_ = m;   // the rest of the list: asked for like any chunked message, at once (chunk_due)
-                tx_pending_ = chunk_req_ = true;
-                awaiting_ = false;
+            if (x.request || x.chunk_number > 1 || x.data_size <= std::size_t(x.chunk_number) * kChunkBytes) break;
+            if (x.chunk_number == 0) {
+                epr_size_ = x.data_size;
+                epr_chunk0_ = true;
+                TxMsg m;
+                if (next_chunk_request(header, payload, rev_, m)) {
+                    tx_ = m;   // the rest of the list: asked for like any chunked message, at once (chunk_due)
+                    tx_pending_ = chunk_req_ = true;
+                    awaiting_ = false;
+                    break;
+                }
+                st_.num_epr_pdos = 0;   // one chunk: six objects at most, none of them EPR
+                step_ok();
                 break;
             }
-            const unsigned objs = epr_have_ / 4;
+            if (!epr_chunk0_ || x.data_size != epr_size_) break;
+            // Chunk 1's bytes in hand (the list counts up to kIdEprBytes), then the whole objects past the seven SPR slots.
+            const std::size_t have = std::min<std::size_t>(std::size_t(x.data_size), kIdEprBytes) - kChunkBytes;
+            const unsigned objs = unsigned((kChunkBytes + std::min(have, payload.size() - 2)) / 4);
             st_.num_epr_pdos = std::uint8_t(objs > 7 ? std::min<unsigned>(objs - 7, kIdEprPdos) : 0);
             for (unsigned i = 0; i < st_.num_epr_pdos; i++) {
-                const std::uint8_t* b = &epr_raw_[4 * (7 + i)];
+                const std::uint8_t* b = &payload[2 + (4 * (7 + i) - kChunkBytes)];
                 st_.epr_pdos[i] = b[0] | (b[1] << 8) | (b[2] << 16) | (std::uint32_t(b[3]) << 24);
             }
             step_ok();
