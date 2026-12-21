@@ -68,15 +68,19 @@ constexpr bool is_literal_byte(std::uint8_t b) {
     return static_cast<std::uint8_t>(b - 0x20u) < 0x5Fu || b == '\n' || b == '\t' || b == '\r';
 }
 
+constexpr bool is_esc_byte(std::uint8_t b) {
+    return static_cast<std::uint8_t>(b - 0x7Fu) < 2u;
+}
+
 constexpr int byte_to_idx(std::uint8_t b) {
-    return b >= 0x7Fu ? static_cast<int>(b - 0x7Fu) : (129 + static_cast<int>(b) - 1);
+    return b >= 0x81u ? static_cast<int>(b - 0x81u) : (126 + static_cast<int>(b));
 }
 
 constexpr std::uint8_t idx_to_byte(int idx) {
-    return idx < 129 ? static_cast<std::uint8_t>(0x7F + idx) : static_cast<std::uint8_t>(idx - 129 + 1);
+    return idx < 127 ? static_cast<std::uint8_t>(0x81 + idx) : static_cast<std::uint8_t>(idx - 126);
 }
 
-// Streaming byte-by-byte BPE-157 decoder. Uses 16 bytes of local stack; zero heap or static RAM.
+// Streaming byte-by-byte BPE-155 + bucketed 2-byte dict decoder. Uses 16 bytes on ARM; zero heap or static RAM.
 // constexpr so compile-time round-trip static_asserts and width checks run the exact same code.
 class Reader {
 public:
@@ -98,6 +102,9 @@ public:
         std::uint8_t b;
         if (sp_) {
             b = stk_[--sp_];
+        } else if (sub_rem_) {
+            b = *sub_++;
+            --sub_rem_;
         } else {
             if consteval {
                 if (!*p_) return -1;
@@ -105,6 +112,26 @@ public:
                 if (!p_ || !*p_) return -1;
             }
             b = static_cast<std::uint8_t>(*p_++);
+            if (is_esc_byte(b)) {
+                const auto p = static_cast<std::uint8_t>(*p_++);
+                if (!p) return -1;
+                unsigned slot = (b == 0x7Fu) ? static_cast<unsigned>(p - 1u)
+                                             : static_cast<unsigned>(p + 254u);
+                unsigned off = 0;
+                unsigned len = table::kMinDictLen;
+                for (unsigned bi = 0; bi < table::kDictBuckets; ++bi, ++len) {
+                    const unsigned cnt = table::kDict.count[bi];
+                    if (slot < cnt) {
+                        sub_ = table::kDict.pool + off + slot * len;
+                        b = *sub_++;
+                        sub_rem_ = static_cast<std::uint8_t>(len - 1u);
+                        break;
+                    }
+                    slot -= cnt;
+                    off += cnt * len;
+                }
+                if (len > table::kMaxDictLen) return -1;
+            }
         }
         while (!is_literal_byte(b)) {
             const int idx = byte_to_idx(b);
@@ -120,9 +147,14 @@ private:
     int next_rt();
 
     const char *p_;
-    std::uint8_t stk_[16];
+    const std::uint8_t *sub_ = nullptr;
+    std::uint8_t stk_[table::kMaxStack];
     std::uint8_t sp_ = 0;
+    std::uint8_t sub_rem_ = 0;
 };
+#ifdef __arm__
+static_assert(sizeof(Reader) == 16, "strpack::Reader must stay <= 16 bytes on ARM (tight PSP slack)");
+#endif
 
 // Decode a packed string into `out[0..cap-1]` (always NUL-terminated when cap > 0). Returns full decoded length.
 std::size_t decode(const char *s, char *out, std::size_t cap);
@@ -179,21 +211,22 @@ constexpr int cells_packed(const char *s) {
 
 namespace detail {
 
-// Compile-time expanded byte strings of every rule in table::kPair, for optimal-DP encoding.
+// Compile-time expanded byte strings of every BPE-1 rule and 2-byte dict entry, for optimal-DP encoding.
 struct ExpTable {
     static constexpr int kMaxRuleBytes = 32;
-    std::uint8_t bytes[160][kMaxRuleBytes]{};
-    std::uint8_t len[160]{};
-    std::uint8_t depth[160]{};
+    static constexpr int kTotalRules = table::kTableLen + table::kDictEntries;
+    std::uint8_t bytes[kTotalRules ? kTotalRules : 1][kMaxRuleBytes]{};
+    std::uint8_t len[kTotalRules ? kTotalRules : 1]{};
+    std::uint8_t stk[table::kTableLen ? table::kTableLen : 1]{};
     std::int16_t head[128]{};   // first rule index starting with ASCII byte c, or -1
-    std::int16_t next[160]{};   // next rule index with the same first byte, or -1
+    std::int16_t next[kTotalRules ? kTotalRules : 1]{};   // next rule index with the same first byte, or -1
 };
 
 consteval ExpTable build_exp_table() {
     ExpTable t{};
     for (int i = 0; i < 128; i++) t.head[i] = -1;
-    for (int i = 0; i < 160; i++) t.next[i] = -1;
-    // Populate in multiple passes so topological order is guaranteed regardless of index order.
+    for (int i = 0; i < ExpTable::kTotalRules; i++) t.next[i] = -1;
+    // Populate BPE-1 rules in multiple passes so topological order is guaranteed regardless of index order.
     bool progress = true;
     while (progress) {
         progress = false;
@@ -209,27 +242,59 @@ consteval ExpTable build_exp_table() {
             };
             if (!ready(a) || !ready(b)) continue;
             int out = 0;
-            std::uint8_t da = 0, db = 0;
-            auto append = [&](std::uint8_t x, std::uint8_t &dx) {
+            std::uint8_t sa = 0, sb = 0;
+            auto append = [&](std::uint8_t x, std::uint8_t &sx) {
                 if (is_literal_byte(x)) {
                     if (out < ExpTable::kMaxRuleBytes) t.bytes[i][out++] = x;
-                    dx = 0;
+                    sx = 0;
                 } else {
                     const int j = byte_to_idx(x);
-                    dx = t.depth[j];
+                    sx = t.stk[j];
                     for (int k = 0; k < t.len[j] && out < ExpTable::kMaxRuleBytes; k++)
                         t.bytes[i][out++] = t.bytes[j][k];
                 }
             };
-            append(a, da);
-            append(b, db);
+            append(a, sa);
+            append(b, sb);
             t.len[i] = static_cast<std::uint8_t>(out);
-            t.depth[i] = static_cast<std::uint8_t>((da > db ? da : db) + 1);
-            if (out >= 2 && t.bytes[i][0] < 128) {
+            const std::uint8_t need = static_cast<std::uint8_t>((sa + 1u > sb) ? (sa + 1u) : sb);
+            t.stk[i] = need;
+            if (out >= 2 && need <= table::kMaxStack && t.bytes[i][0] < 128) {
                 t.next[i] = t.head[t.bytes[i][0]];
                 t.head[t.bytes[i][0]] = static_cast<std::int16_t>(i);
             }
             progress = true;
+        }
+    }
+    // Expand length-bucketed 2-byte dictionary entries.
+    unsigned off = 0;
+    int slot = 0;
+    for (unsigned bi = 0; bi < table::kDictBuckets; ++bi) {
+        const unsigned L = table::kMinDictLen + bi;
+        const unsigned cnt = table::kDict.count[bi];
+        for (unsigned e = 0; e < cnt; ++e, ++slot, off += L) {
+            const int r = table::kTableLen + slot;
+            int out = 0;
+            bool ok = true;
+            for (unsigned p = 0; p < L; ++p) {
+                const std::uint8_t x = table::kDict.pool[off + p];
+                if (is_literal_byte(x)) {
+                    if (out < ExpTable::kMaxRuleBytes) t.bytes[r][out++] = x;
+                    else ok = false;
+                } else {
+                    const int j = byte_to_idx(x);
+                    if (j < 0 || j >= table::kTableLen || t.len[j] == 0) { ok = false; break; }
+                    for (int k = 0; k < t.len[j]; ++k) {
+                        if (out < ExpTable::kMaxRuleBytes) t.bytes[r][out++] = t.bytes[j][k];
+                        else ok = false;
+                    }
+                }
+            }
+            if (ok && out > 2 && t.bytes[r][0] < 128) {
+                t.len[r] = static_cast<std::uint8_t>(out);
+                t.next[r] = t.head[t.bytes[r][0]];
+                t.head[t.bytes[r][0]] = static_cast<std::int16_t>(r);
+            }
         }
     }
     return t;
@@ -256,17 +321,19 @@ template <std::size_t N>
 consteval Encoded<N> encode_dp(const Lit<N> &lit) {
     constexpr std::size_t n = N - 1;
     std::array<std::uint16_t, n + 1> best{};
-    std::array<std::uint8_t, n + 1> pick_tok{};
+    std::array<std::int16_t, n + 1> pick_tok{};
     std::array<std::uint8_t, n + 1> pick_adv{};
     best[n] = 0;
     for (std::size_t i = n; i-- > 0;) {
         const auto c0 = static_cast<std::uint8_t>(lit.s[i]);
         best[i] = static_cast<std::uint16_t>(best[i + 1] + 1);
-        pick_tok[i] = c0;
+        pick_tok[i] = -1;
         pick_adv[i] = 1;
         for (int r = c0 < 128 ? kExp.head[c0] : -1; r >= 0; r = kExp.next[r]) {
             const std::uint8_t rl = kExp.len[r];
             if (i + rl > n) continue;
+            const std::uint8_t cost = (r < table::kTableLen) ? 1u : 2u;
+            if (best[i + rl] + cost >= best[i]) continue;
             bool match = true;
             for (std::uint8_t k = 1; k < rl; k++) {
                 if (static_cast<std::uint8_t>(lit.s[i + k]) != kExp.bytes[r][k]) {
@@ -274,9 +341,9 @@ consteval Encoded<N> encode_dp(const Lit<N> &lit) {
                     break;
                 }
             }
-            if (match && best[i + rl] + 1 < best[i]) {
-                best[i] = static_cast<std::uint16_t>(best[i + rl] + 1);
-                pick_tok[i] = idx_to_byte(r);
+            if (match) {
+                best[i] = static_cast<std::uint16_t>(best[i + rl] + cost);
+                pick_tok[i] = static_cast<std::int16_t>(r);
                 pick_adv[i] = rl;
             }
         }
@@ -284,7 +351,21 @@ consteval Encoded<N> encode_dp(const Lit<N> &lit) {
     Encoded<N> out{};
     std::size_t pos = 0;
     for (std::size_t i = 0; i < n;) {
-        out.data[pos++] = static_cast<char>(pick_tok[i]);
+        const int r = pick_tok[i];
+        if (r < 0) {
+            out.data[pos++] = lit.s[i];
+        } else if (r < table::kTableLen) {
+            out.data[pos++] = static_cast<char>(idx_to_byte(r));
+        } else {
+            const unsigned slot = static_cast<unsigned>(r - table::kTableLen);
+            if (slot < 255u) {
+                out.data[pos++] = static_cast<char>(0x7Fu);
+                out.data[pos++] = static_cast<char>(slot + 1u);
+            } else {
+                out.data[pos++] = static_cast<char>(0x80u);
+                out.data[pos++] = static_cast<char>(slot - 254u);
+            }
+        }
         i += pick_adv[i];
     }
     out.data[pos] = '\0';

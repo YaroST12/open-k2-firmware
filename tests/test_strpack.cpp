@@ -78,6 +78,25 @@ int main() {
     CHECK(dst.empty());
     CHECK(!sb.empty() && sb.size() == sb.view().size());
 
+    // 5b. 2-byte escape dictionary round-trip across every bucket slot (both 0x7F and 0x80 prefixes).
+    {
+        unsigned seen_esc = 0;
+        for (const char *s = p1; *s; ++s)
+            if (strpack::is_esc_byte(static_cast<std::uint8_t>(*s))) seen_esc++;
+        CHECK(seen_esc > 0);   // p1 ("Source_Capabilities not answered by the charger") uses dict entries
+        for (unsigned slot = 0; slot < strpack::table::kDictEntries; ++slot) {
+            char tok[3];
+            tok[0] = static_cast<char>(slot < 255u ? 0x7Fu : 0x80u);
+            tok[1] = static_cast<char>(slot < 255u ? slot + 1u : slot - 254u);
+            tok[2] = '\0';
+            char out[64];
+            const std::size_t n = strpack::decode(tok, out, sizeof(out));
+            CHECK(n > 2 && n <= 32);
+            for (std::size_t k = 0; k < n; ++k)
+                CHECK(strpack::is_literal_byte(static_cast<std::uint8_t>(out[k])));
+        }
+    }
+
     // 6. Host guard: a sink gets a packed string whole, a raw seam (usb::log, QR text) never gets one.
     strpack::set_misuse_hook([](const char *) { g_misuse++; });
     CHECK(strpack::is_packed(std::string_view(p1)));
