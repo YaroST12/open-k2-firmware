@@ -328,7 +328,7 @@ bool write(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<const std::uin
                       [&] { return write_once(bus, dev, reg, data); }, [&] { bus_free(bus); });
 }
 
-bool read(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<std::uint8_t> out) {
+[[gnu::noipa]] bool read(Bus bus, std::uint8_t dev, std::uint8_t reg, std::span<std::uint8_t> out) {
     return retry::run(g_st.stats[static_cast<unsigned>(bus)], bus == Bus::Fusb,
                       [&] { return read_once(bus, dev, reg, out); }, [&] { bus_free(bus); });
 }
