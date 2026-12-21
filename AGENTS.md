@@ -45,6 +45,6 @@ Every agent working on this repository must reference and maintain `docs/ROADMAP
 - **Firmware build & gate**: `make docker-build K2_WERROR=1` (no host ARM toolchain); `make gate` runs full checks.
 - **Physical K2 hardware (strict)**:
   - **Always ask the user first** before flashing, rebooting, or running `tools/k2_remote.py`, `tools/k2_flasher.py`, or `make smoke` against a connected K2 — the device may be in active use.
-  - **Never pass `--no-backup`** to `tools/k2_flasher.py`.
+  - **Never pass `--no-backup`** to `tools/k2_flasher.py`, except to recover a K2 that a failed flash left in the bootloader, when a full backup of that K2 is already on disk.
 - **Public tree**: keep vendor docs, stock-firmware mentions, personal details and home paths out of it. Spec text only in the spec references in `docs/protocols/` (`*_SPEC_REFERENCE.md`), which may quote the public specs. Name docs by theme; dated names only in `docs/handoff/`.
 - **Git hygiene**: Never `git push`, create tags, or stage `.claude/` / `.agents/`. Always use explicit `git add <paths>`.
