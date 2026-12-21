@@ -54,8 +54,8 @@ public:
     std::string_view footer() const { return foot_text_.view(); }
     bool armed() const { return confirm_until_ != 0; }
     int result_selected() const { return res_sel_; }
-    unsigned tally(int i) const { return tally_[static_cast<std::size_t>(i)]; }   // pass, fail, skip
-    unsigned tally_note() const { return tally_note_; }                            // unverified + caps notes
+    unsigned tally(int i) const { return tally_[static_cast<std::size_t>(i ? i + 1 : 0)]; }   // pass, fail, skip
+    unsigned tally_note() const { return tally_[1]; }                            // unverified + caps notes
     const specsec::ClaimSum& claim() const { return claim_; }                      // the revision claim (the line and the Claim row)
     // The rows as the ResultGrid gets them (the tests read them the same way).
     void result_row(int index, kit::ResultRowSpec &out);
@@ -84,6 +84,9 @@ private:
     bool start_run();
     void count();                                  // the pass / fail / skip / note counters of the engine's result
     specsec::Cell cell_at(int i) const;            // the cell of kToolOrder[i] (pending without an engine)
+    using CapsCells = std::array<specsec::Cell, specsec::kToolCaps>;
+    CapsCells caps_cells() const;                  // the Caps cells, the first of kToolOrder
+    bool stop_fault() const { return res_stop_ > static_cast<uint8_t>(pdspec::Stop::Cancelled); }   // not Done, not the operator's stop
     unsigned fails_at(int i) const;                // its true fail count (the cell's saturates at 255)
     void running_row(int index, kit::ResultRowSpec &out);   // Running's bottom-right live check + tally rows
 
@@ -119,8 +122,7 @@ private:
     bool hero_fine_ = false;
     bool foot_shown_ = false;            // a Caution / Error footer is on screen (its end repaints the stage)
     uint8_t res_sel_ = 0;                // Results: the grid's row; Warning: the choice
-    std::array<uint16_t, 3> tally_{};    // pass, fail, skip
-    uint16_t tally_note_ = 0;            // unverified + caps notes
+    std::array<uint16_t, 4> tally_{};    // pass, noted (unverified + caps notes), fail, skip: the strip's order
     uint16_t res_done_ = 0;              // checks with a verdict (the Results strip's done of kRows)
     uint32_t res_secs_ = 0;              // Results: elapsed seconds
     uint32_t lad_key_ = 0;               // Running: the window bar's scale key

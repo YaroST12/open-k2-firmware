@@ -74,6 +74,7 @@ constexpr const char *kStopFoot[] = {K2_P("Not finished"),           "Done",    
                                      K2_P("Stopped. Time cap"),      K2_P("Stopped. List changed")};
 static_assert(std::size(kStopFoot) == static_cast<std::size_t>(sc::Stop::CapsChanged) + 1, "one footer per Stop");
 static_assert(all_fit_p(kStopFoot, kSmallAdvPx, kFooterTextPx), "a stop footer is wider than the footer line");
+const char *stop_foot(std::size_t stop) { return kStopFoot[std::min(stop, std::size(kStopFoot) - 1)]; }
 constexpr const char *kNotSaved = K2_P("Not saved to card");
 constexpr const char *kRunFull = K2_P("Storage full. Run unsaved");   // the card has the section, the volume had no room for the run
 constexpr const char *kRunNotSaved = K2_P("Full run not saved");        // the same for any other cause (gave up, result gone)
@@ -258,31 +259,29 @@ unsigned PdSpecPage::fails_at(int i) const {
     return e ? e->agg(specsec::kToolOrder[static_cast<std::size_t>(i)]).fails : 0u;
 }
 
-// The counters as PdSpecSession::status() counts them (plus unverified / caps notes in tally_note_).
+PdSpecPage::CapsCells PdSpecPage::caps_cells() const {
+    CapsCells caps;
+    for (std::size_t i = 0; i < caps.size(); i++) caps[i] = cell_at(static_cast<int>(i));
+    return caps;
+}
+
+// The counters as PdSpecSession::status() counts them, with the unverified and caps notes apart.
 void PdSpecPage::count() {
     tally_ = {};
-    tally_note_ = 0;
     res_done_ = 0;
-    // The claim from the Caps cells, raised to R3.1 by any EPR check measured (spec_tool claim_of without an array of every cell).
-    std::array<specsec::Cell, specsec::kToolCaps> caps{};
-    bool epr = false;
+    bool epr = false;   // any EPR check measured raises the claim to R3.1 (spec_tool claim_of without an array of every cell)
     for (int i = 0; i < kRows; i++) {
         const specsec::Cell c = cell_at(i);
         const sc::Verdict v = c.verdict();
-        res_done_ += v == sc::Verdict::Pass || v == sc::Verdict::Fail || v == sc::Verdict::Skip || v == sc::Verdict::Unverified;
-        switch (v) {
-        case sc::Verdict::Pass:
-            tally_[0]++;
-            if (i < static_cast<int>(specsec::kToolCaps) && c.value != 0) tally_note_++;
-            break;
-        case sc::Verdict::Fail: tally_[1]++; break;
-        case sc::Verdict::Skip: tally_[2]++; break;
-        case sc::Verdict::Unverified: tally_note_++; break;
-        default: break;
+        if (v != sc::Verdict::Pending) {
+            constexpr uint8_t kSlot[] = {0, 0, 2, 3, 1};   // by sc::Verdict: its counter in tally_
+            tally_[kSlot[static_cast<std::size_t>(v)]]++;
+            res_done_++;
+            if (v == sc::Verdict::Pass && i < static_cast<int>(specsec::kToolCaps) && c.value != 0) tally_[1]++;
         }
-        if (i < static_cast<int>(specsec::kToolCaps)) caps[static_cast<std::size_t>(i)] = c;
         epr = epr || (sc::epr_check(specsec::kToolOrder[static_cast<std::size_t>(i)]) && c.measured());
     }
+    const CapsCells caps = caps_cells();
     const specsec::Cell &o = caps[0];
     claim_ = specsec::claim_sum(o.measured() && o.detailed() ? sc::claim_of(o.b, o.lo, 0, epr) : sc::Claim{}, caps.data());
     const sc::Engine *e = session().engine();
@@ -294,14 +293,14 @@ void PdSpecPage::running_row(int index, kit::ResultRowSpec &out) {
     out = {};
     out.label_w = kit::kResultLabelMinW;
     if (index > 1) {   // the tally: pass, noted (when any), fail, skip
-        const uint16_t n[4] = {tally_[0], tally_note_, tally_[1], tally_[2]};
         constexpr kit::Verdict kLook[4] = {kit::Verdict::Pass, kit::Verdict::Noted, kit::Verdict::Fail, kit::Verdict::None};
         run_txt_.clear();
         for (int i = 0; i < 4; i++) {
-            if (i == 1 && n[i] == 0) continue;
+            const uint16_t n = tally_[static_cast<std::size_t>(i)];
+            if (i == 1 && n == 0) continue;
             const std::size_t at = run_txt_.view().size();
-            run_txt_.put_u32(n[i]).put_char("PNFS"[i]);
-            out.cells[out.n++] = {n[i] ? kLook[i] : kit::Verdict::None, run_txt_.view().substr(at), {}};
+            run_txt_.put_u32(n).put_char("PNFS"[i]);
+            out.cells[out.n++] = {n ? kLook[i] : kit::Verdict::None, run_txt_.view().substr(at), {}};
         }
         return;
     }
@@ -371,19 +370,17 @@ void PdSpecPage::compose_footer(uint32_t now_ms) {
         return;
     }
     if (stage_ != Stage::Results) return;
-    const auto st = static_cast<sc::Stop>(res_stop_);
-    if (st != sc::Stop::Done && st != sc::Stop::Cancelled && st != sc::Stop::None) {
+    const PdSpecSession &ss = session();
+    const auto save = ss.save();
+    const char *caution = stop_fault() ? stop_foot(res_stop_)
+                        : save == PdSpecSession::Save::Failed ? kNotSaved
+                        : save == PdSpecSession::Save::Partial ? (ss.run_full() ? kRunFull : kRunNotSaved) : nullptr;
+    if (caution) {
         foot_tone_ = FooterTone::Caution;
-        foot_text_.put(kStopFoot[std::min<std::size_t>(res_stop_, std::size(kStopFoot) - 1)]);
-    } else if (session().save() == PdSpecSession::Save::Failed) {
-        foot_tone_ = FooterTone::Caution;
-        foot_text_.put(kNotSaved);
-    } else if (session().save() == PdSpecSession::Save::Partial) {
-        foot_tone_ = FooterTone::Caution;
-        foot_text_.put(session().run_full() ? kRunFull : kRunNotSaved);
-    } else if (session().save() == PdSpecSession::Save::Same) {
+        foot_text_.put(caution);
+    } else if (save == PdSpecSession::Save::Same) {
         foot_tone_ = FooterTone::Ok;   // a state, not an alarm
-        foot_text_.put(kRunSame).put_u32(session().seen());
+        foot_text_.put(kRunSame).put_u32(ss.seen());
     }
 }
 
@@ -730,7 +727,7 @@ void PdSpecPage::paint_results() {
     if (!laid_) {
         begin_stage();
         // the charger test's Results strip: done/total, then pass / noted (amber, when any) / fail / skip; no clock
-        const runbody::StripIn si{res_done_, unsigned(kRows), {tally_[0], tally_note_, tally_[1], tally_[2]}, kit::Verdict::Noted};
+        const runbody::StripIn si{res_done_, unsigned(kRows), {tally_[0], tally_[1], tally_[2], tally_[3]}, kit::Verdict::Noted};
         runbody::paint_strip(c, runlay::kStripY, si, runview::strip_layout(si.done, si.total, si.n, c.w, false));
         gfx_fill(c, 0, runlay::kResBandH, c.w, 1, kRule);
         gfx_fill(c, 0, runlay::kResRule2Y, c.w, 2, kRule);
@@ -742,14 +739,14 @@ void PdSpecPage::paint_results() {
     const sc::Engine *e = session().engine();
     const uint16_t score = e ? e->score() : 0u;
     const sc::Cable cab = e ? e->cable() : sc::Cable{};
-    const auto st = static_cast<sc::Stop>(res_stop_);
-    const bool fault = st != sc::Stop::Done && st != sc::Stop::Cancelled && st != sc::Stop::None;
-    const uint32_t sig = mix_u32(mix_u32(score, res_secs_), (uint32_t(res_stop_) << 16) ^ (uint32_t(tally_[1] > 0) << 15) ^ cab.id ^ cab.epr()) | 1u;
+    const bool fails = tally_[2] > 0;
+    const uint32_t sig = mix_u32(mix_u32(score, res_secs_), (uint32_t(res_stop_) << 16) ^ (uint32_t(fails) << 15) ^ cab.id ^ cab.epr()) | 1u;
     if (sig != res_sig_) {
         res_sig_ = sig;
-        const uint16_t ink = fault || tally_[1] ? kError : st == sc::Stop::Cancelled ? kCaution : kOk;
+        const bool stopped = res_stop_ > static_cast<uint8_t>(sc::Stop::Done);
+        const uint16_t ink = stop_fault() || fails ? kError : stopped ? kCaution : kOk;
         StrBuf<32> s;
-        s.put(fault ? K2_P("STOP") : tally_[1] ? K2_P("FAIL") : st == sc::Stop::Cancelled ? K2_P("STOP") : K2_P("PASS")).put("  ");
+        s.put(fails && !stop_fault() ? K2_P("FAIL") : stopped ? K2_P("STOP") : K2_P("PASS")).put("  ");
         s.put_u32(score).put("pt  ");
         runview::put_clock(s, res_secs_);
         const char *cstr = (cab.id == sc::kCableUnset || cab.unread()) ? nullptr : cab.epr() ? "EPR" : cab.a5() ? "5A" : "3A";
@@ -846,8 +843,7 @@ bool PdSpecPage::on_results(Event e) {
     case Button::Plus: step(e.button, res_sel_, kGridRows); return true;
     case Button::Ok: {   // the check's value and limit, over the counter strip; the Claim row: the first rule missed
         if (res_sel_ == 0) {
-            std::array<specsec::Cell, specsec::kToolCaps> caps{};
-            for (std::size_t i = 0; i < caps.size(); i++) caps[i] = cell_at(static_cast<int>(i));
+            const CapsCells caps = caps_cells();
             StrBuf<48> s;
             const FooterTone tone = spectext::claim_toast(claim_, caps.data(), s);
             toast(tone, s.view());
@@ -857,13 +853,15 @@ bool PdSpecPage::on_results(Event e) {
         const int check_id = static_cast<int>(specsec::kToolOrder[static_cast<std::size_t>(t)]);
         const specsec::Cell cell = cell_at(t);
         const unsigned nf = fails_at(t);
+        const sc::CheckDef &d = sc::kDefs[static_cast<std::size_t>(check_id)];
+        const auto put_measured = [&](StrBufBase &b) { spectext::put_value(b, d.unit, specsec::dequantize(d.unit, cell.value)); };
+        const bool order = spectext::is_order(check_id);
+        const bool unverified = cell.verdict() == sc::Verdict::Unverified;
         StrBuf<64> s;
         FooterTone tone = spectext::check_toast(check_id, cell, s, nf);
-        if (cell.verdict() == sc::Verdict::Unverified && !spectext::is_order(check_id) && cell.detailed() &&
-            !sc::marginal_check(static_cast<sc::Check>(check_id))) {
-            const sc::CheckDef &d = sc::kDefs[static_cast<std::size_t>(check_id)];
+        if (unverified && !order && cell.detailed() && !sc::marginal_check(static_cast<sc::Check>(check_id))) {
             s.clear();
-            spectext::put_value(s, d.unit, specsec::dequantize(d.unit, cell.value));
+            put_measured(s);
             const std::size_t bare = s.size();
             s.put(K2_P(" (K2 "));
             spectext::put_limit(s, d, cell);
@@ -874,19 +872,15 @@ bool PdSpecPage::on_results(Event e) {
             }
             tone = FooterTone::Info;
         }
-        if (cell.measured() && cell.detailed() && (nf > 0 || cell.verdict() == sc::Verdict::Unverified)) {
+        if (cell.measured() && cell.detailed() && (nf > 0 || unverified)) {
             StrBuf<32> w;
             if (spectext::put_where(check_id, cell.a, cell.b, w)) {
-                if (static_cast<std::size_t>(s.size()) + 2 + static_cast<std::size_t>(w.size()) <= static_cast<std::size_t>(kToastCells)) {
+                if (s.size() + 2u + w.size() <= static_cast<std::size_t>(kToastCells)) {
                     s.put(", ").put(w.view());
                 } else if (nf > 0) {
-                    const sc::CheckDef &d = sc::kDefs[static_cast<std::size_t>(check_id)];
                     StrBuf<48> compact;
-                    if (spectext::is_order(check_id)) {
-                        spectext::put_word(compact, check_id, cell.value, cell.b, cell.lo);
-                    } else {
-                        spectext::put_value(compact, d.unit, specsec::dequantize(d.unit, cell.value));
-                    }
+                    if (order) spectext::put_word(compact, check_id, cell.value, cell.b, cell.lo);
+                    else put_measured(compact);
                     compact.put(", ").put(w.view());
                     if (compact.size() <= static_cast<std::size_t>(kToastCells)) {
                         s.clear();
@@ -938,7 +932,7 @@ void PdSpecPage::list_row(int i, kit::RowSpec &out) {
             ltext_.put(kNoOffers);
         }
         if (stopped) {
-            lnote_.put(kStopFoot[std::min<std::size_t>(r.stop, std::size(kStopFoot) - 1)]);
+            lnote_.put(stop_foot(r.stop));
         } else {
             if (r.pass < std::size(kPassName) && ss.unlocks()) lnote_.put(kPassName[r.pass]).put(". ");
             if (r.fails != 0) lnote_.put_u32(r.fails).put(r.fails == 1 ? K2_P(" fail, score ") : K2_P(" fails, score "));
