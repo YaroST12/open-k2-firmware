@@ -12,6 +12,8 @@
 #define LFS_NAME_MAX 40     /* lfs_info lives on the stack: 41 bytes instead of 256 */
 /* K2 patch (third_party/littlefs/K2_PATCHES.md): reads copy and CRC straight from a memory-mapped volume (lfs_config.mapped). */
 #define LFS_K2_MAPPED
+/* K2 patch: compile out unused littlefs paths (custom userattrs, O_EXCL, mid-file overwrite, SEEK_CUR/END, read-write mixed handles). */
+#define LFS_K2_SLIM
 /* K2 patch: the fetch cache, metadata blocks (this many, 4 bytes each in lfs_t) whose commits passed their CRC: a later fetch
  * skips it. Journal on the host (tests/test_run_writes): 1 slot saves 4 % of the CRC bytes, 2 14 %, 3 81 %, 4 82 %, 8 the same. A walk
  * (mount, used_blocks, pre-erase, scrub) fetches every metadata pair in turn: with fewer slots than pairs (7 on a volume with every

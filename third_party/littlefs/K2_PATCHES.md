@@ -46,6 +46,12 @@ and `lfs_bd_crc` / `lfs_bd_cmp` do that 8 bytes at a time: a metadata fetch of o
    compaction (`lfs_dir_relocatingcommit` erases `dir->pair[1]`) erases first. `Fs::pre_erase_step` erases these at idle and the
    compaction's own erase is skipped by the Fs's blank marks. Only the block device sees a difference; the format is unchanged.
 
+8. `LFS_K2_SLIM` (lfs_cfg.h): compiles out paths no K2 caller reaches: user attributes, `LFS_O_EXCL`, `LFS_SEEK_CUR` / `LFS_SEEK_END`,
+   the in-cache seek shortcut, the zero fill of a write past the end, the copy of the old tail after an overwrite in the middle of
+   a file, and the flushes between reads and writes on one handle.
+   **Rule for callers**: a write handle is `LFS_O_WRONLY` with `LFS_O_TRUNC` or `LFS_O_APPEND` and never seeks; a read handle is
+   `LFS_O_RDONLY` and seeks with `LFS_SEEK_SET`. An overwrite inside a file would lose the rest of it. All of `src/core/fs.cpp` keeps to this.
+
 ## Why it is safe
 
 - A stale half erased at idle: a fetch ranks a pair's blocks by revision (`lfs_dir_fetchmatch`), reads the newer one and falls
