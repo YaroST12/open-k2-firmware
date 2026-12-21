@@ -11,18 +11,18 @@
 #include <utility>
 
 namespace {
-// CRC-32, reflected polynomial 0x04C11DB7, one entry per byte value. A byte a lookup: about half the time of the 64 B nibble table it
-// replaced (two lookups a byte) in the loop the profile put at 9-15 % of a save.
-constexpr std::array<std::uint32_t, 256> crc_table() {
-    std::array<std::uint32_t, 256> t{};
-    for (std::uint32_t i = 0; i < 256; ++i) {
+// CRC-32, reflected polynomial 0x04C11DB7, 16-entry nibble table (64 B in ZW hot block vs 1024 B byte table;
+// LFS_K2_FETCH_CACHE=12 eliminates repeat walk CRCs so flash/ZW savings outweigh the extra shift per byte).
+constexpr std::array<std::uint32_t, 16> crc_table() {
+    std::array<std::uint32_t, 16> t{};
+    for (std::uint32_t i = 0; i < 16; ++i) {
         std::uint32_t c = i;
-        for (int k = 0; k < 8; ++k) c = (c & 1u) ? (c >> 1) ^ 0xEDB88320u : c >> 1;
+        for (int k = 0; k < 4; ++k) c = (c & 1u) ? (c >> 1) ^ 0xEDB88320u : c >> 1;
         t[i] = c;
     }
     return t;
 }
-K2_HOT_DATA constexpr std::array<std::uint32_t, 256> kCrcByte = crc_table();
+K2_HOT_DATA constexpr std::array<std::uint32_t, 16> kCrcNib = crc_table();
 }  // namespace
 
 extern "C" {
@@ -37,7 +37,11 @@ std::uint32_t k2_lfs_read_bytes = 0;                       // bytes littlefs rea
     const std::uint32_t c0 = *reinterpret_cast<volatile const std::uint32_t*>(0xE0001004u);   // DWT CYCCNT
 #endif
     const auto* p = static_cast<const std::uint8_t*>(buffer);   // no p + size: littlefs passes (NULL, 0)
-    for (; size; --size, ++p) crc = (crc >> 8) ^ kCrcByte[(crc ^ *p) & 0xFFu];
+    for (; size; --size, ++p) {
+        crc ^= *p;
+        crc = (crc >> 4) ^ kCrcNib[crc & 0xFu];
+        crc = (crc >> 4) ^ kCrcNib[crc & 0xFu];
+    }
 #if defined(__arm__)
     k2_lfs_crc_cyc += *reinterpret_cast<volatile const std::uint32_t*>(0xE0001004u) - c0;
 #endif
