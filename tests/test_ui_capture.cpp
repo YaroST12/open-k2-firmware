@@ -1689,12 +1689,12 @@ int main() {
         g_stub.pm.vbus_mv = 5000; g_stub.pm.current_ma = 1000;
         g_stub.em = {};               // no cable read
         ui.debug_fake_pdos(0, 30900); // release forced-link fixtures so the live load guard updates
-        ui.context().keep.tools_sel = 0;
+        ui.context().keep.tools_sel = 1;
         ui.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::Tools), 31200);
         test_screen(ui, "bench_charger", 31300);
         CHECK_EQ(ui.menu() == Menu::Tools, 1);
         auto row_y = [&](int row) { return kit::kBodyY + row * kit::kRowH; };
-        const int req_row = ToolsPage::visual_row(0);                  // Visual row 1 in 7 TOOLS (under "PD" header): PD Trigger (blocked by load)
+        const int req_row = ToolsPage::visual_row(1);                  // Trigger, under Scan protocols (blocked by load)
         CHECK_EQ(g_panel[(row_y(req_row) + 10) * 240 + kOx + 134], k2::kFocusFill);
         test_screen(ui, "bench_charger_blocked", 31500);
         CHECK_EQ(count_colours(kOx, kit::kBodyY, kOx + 3, 240, {k2::kFocus}) > 0, true);

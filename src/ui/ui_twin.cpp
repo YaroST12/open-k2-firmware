@@ -101,7 +101,7 @@ constexpr uint32_t kLearnWaitMs = 15000;   // an alone-Identify: contract wait (
 // One KvTable: font-16 rows on the InfoBlock pitch (20 px), keys at x6, values from x66 (17 cells to x202).
 constexpr kit::KvLayout kTwKv{0, kit::kInfoPitch, 6, nullptr, nullptr, static_cast<int16_t>(202 - 17 * 8), 17, Align::Left};
 static_assert(6 + 7 * 8 < kTwKv.value_x, "the longest key (Charger) ends before the values");
-constexpr const char *kSourceWord = K2_P("Source");   // over the charger's side of the header
+constexpr const char *kTwinWord = "Twin";   // the key of the open twin's own name
 constexpr int16_t kCellY = 156, kCellH = 64;     // the armed ActionCell / the proof box (the charger test's START box)
 static_assert(all_fit_p(kLimit, 8, 17 * 8), "a limit word fits the value box");
 // How the proof's ask reads, by kind class: the Prove row's note (lower case) and the armed footer. A level (11V3A / 36V3.9A) follows.
@@ -939,7 +939,7 @@ void TwinPage::paint_line(int i, int16_t y) {
     const bool have = e && e->have && e->out.kind != twin::Kind::None;
     switch (i) {
     case 0:   // the twin's name (external data: fitted, never a gate failure)
-        kit::kv_row(s, kTwKv, y, kSourceWord, e ? std::string_view(e->name.data()) : std::string_view{}, kText);
+        kit::kv_row(s, kTwKv, y, kTwinWord, e ? std::string_view(e->name.data()) : std::string_view{}, kText);
         return;
     case 1: {   // "33W 11V3A": the watts in the prediction's grade ink (present::rating), the level in its unit colours
         const bool proved = e && !hide_proof_ && twin_hw::live().slot(e->seq).verdict == live::Verdict::Granted;

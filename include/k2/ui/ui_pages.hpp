@@ -1468,13 +1468,13 @@ private:
     Elem foot_;                  // footer element cache (draw_footer_cached)
 };
 
-// Ring position 7 TOOLS: PD tools (Trigger, PD Limit, PD Spec, PD Stress) and Other tools (Battery, ...).
+// Ring position 7 TOOLS: charger tools (Scan protocols, Trigger, PD Limit, PD Spec, PD Stress) and Other tools (Battery, ...).
 class ToolsPage final : public PageBase {
 public:
-    // PD Limit is item 1 (right after Trigger) only in a K2_PDLIMIT=1 build; otherwise there is no such row (kLimitRow -1).
+    // PD Limit is item 2 (right after Trigger) only in a K2_PDLIMIT=1 build; otherwise there is no such row (kLimitRow -1).
     static constexpr int kLimRows = K2_PDLIMIT ? 1 : 0;
-    static constexpr int kLimitRow = K2_PDLIMIT ? 1 : -1;
-    static constexpr int kPdItems = bench::kToolsPdBase + kLimRows;    // Trigger [+ PD Limit] + PD Spec + PD Stress
+    static constexpr int kLimitRow = K2_PDLIMIT ? 2 : -1;
+    static constexpr int kPdItems = bench::kToolsPdBase + kLimRows;    // Scan protocols + Trigger [+ PD Limit] + PD Spec + PD Stress
     static constexpr int tool_index(int item) { return item > kLimitRow ? item - kLimRows : item; }   // list item -> bench::tools() index
     static constexpr int visual_row(int item) { return item < kPdItems ? item + 1 : item + 2; }
     static constexpr int row_to_item(int row) { return row == 0 || row == kPdItems + 1 ? -1 : row < kPdItems + 1 ? row - 1 : row - 2; }

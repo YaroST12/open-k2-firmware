@@ -107,9 +107,9 @@ void fixed(StrBuf<20> &s, const ProtoInfo &p) {
         return;
     }
     level(s, p.mv, 'V');
-    if (p.ma) {
+    if (const uint32_t ma = p.used_ma ? p.used_ma : p.ma) {
         s.put_char(' ');
-        level(s, p.ma, 'A');
+        level(s, ma, 'A');
     }
 }
 // "3.3-21V", "3.3-21V 5A": a range, then one space and the current when known. Equal bounds are one

@@ -153,6 +153,7 @@ struct ProtoInfo {
     // ("SVOOC 9.0V3.6A"). `shown_ma` is never a rating, so it drives no limit bar, scale or alarm (that is `ma`).
     bool measured = false;
     uint32_t shown_ma = 0;
+    uint32_t used_ma = 0;     // a fixed level's agreed current (the RDO's operating current): printed instead of `ma`; 0 unknown
 };
 
 struct ProtoText {

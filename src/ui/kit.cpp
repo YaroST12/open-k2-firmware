@@ -506,8 +506,8 @@ void draw_ident_chip(const Surface &c, int16_t x, int16_t y, const Ident::Chip &
         draw_chip(c, x, y, ch.t.view(), dim ? kInk2 : kKindFill[static_cast<unsigned>(kind_of_word(ch.t.view()))], kOnChip, 0, ground);
         return;
     }
-    static constexpr struct { uint16_t fill, ink; } kChipCols[8] = {
-        {kChip, kOnChip}, {kInk2, kInk}, {kPassFill, kOnPass}, {kSpotVolt, kSpotInk}, {kStale, kBg},
+    static constexpr struct { uint16_t fill, ink; } kChipCols[7] = {
+        {kInk2, kInk}, {kPassFill, kOnPass}, {kSpotVolt, kSpotInk}, {kStale, kBg},
         {kCautionT, kCaution}, {kBg2, kInk}, {kBg, kInk2},
     };
     const auto &cc = kChipCols[ch.k];

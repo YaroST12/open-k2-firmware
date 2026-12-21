@@ -937,7 +937,7 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     using namespace std::string_view_literals;
     static constexpr const char *kTitles[kK2Rows] = {
         K2_P("USB Link"), K2_P("Autorotate"), K2_P("Rotate buttons"),
-        K2_P("Smoothing"), text::kTestChg, K2_P("Long Back"),
+        K2_P("Smoothing"), K2_P("Scan setup"), K2_P("Long Back"),
         K2_P("DISPLAY"), K2_P("Brightness"), K2_P("Dim after"), K2_P("Screen off"),
         K2_P("HOME BOXES"), K2_P("Box 1"), K2_P("Box 2"), K2_P("Box 3"), K2_P("Reset boxes"),
         K2_P("MEMORY"), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, K2_P("Scrub storage"),
@@ -1227,13 +1227,13 @@ Strip SettingsPage::labels() const {
 }
 
 // ---------------------------------------------------------------------------------------
-// Ring position 7 TOOLS: PD tools (PD Trigger, PD Limit, PD Spec, PD Stress) and Other tools (FC Trigger, Battery, ...)
+// Ring position 7 TOOLS: charger tools (Scan protocols, Trigger, PD Limit, PD Spec, PD Stress) and Other tools (Battery, ...)
 // ---------------------------------------------------------------------------------------
 
-int ToolsPage::items() const { return bench::tools().n + kLimRows; }   // PD Trigger, PD Limit (item 1, K2_PDLIMIT=1), then the remaining tools
+int ToolsPage::items() const { return bench::tools().n + kLimRows; }   // Scan protocols, Trigger, PD Limit (K2_PDLIMIT=1), then the remaining tools
 static_assert(ToolsPage::tool_index(0) == 0 && ToolsPage::tool_index(ToolsPage::kPdItems) == bench::kToolsPdBase,
               "the Tools list maps around the PD Limit row only when it is built");
-int ToolsPage::rows() const { return items() + 2; }             // +2 non-selectable section header rows ("PD", "Other")
+int ToolsPage::rows() const { return items() + 2; }             // +2 non-selectable section header rows (CHARGER, OTHER)
 
 void ToolsPage::enter() {
     view_ = View::List;
@@ -1312,7 +1312,7 @@ void ToolsPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &out) {
     if (index == 0 || index == kPdItems + 1) {
         out.section_before = (index > 0);
         out.marker = kit::Marker::None;
-        out.text = index == 0 ? text::tools::kSecPd : text::tools::kSecOther;
+        out.text = index == 0 ? text::tools::kSecCharger : text::tools::kSecOther;
         out.head = true;
         return;
     }

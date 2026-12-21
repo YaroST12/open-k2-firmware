@@ -53,7 +53,7 @@ constexpr int16_t row_top(int row) { return static_cast<int16_t>(kGridY0 + row *
 struct Cell { const char *key; uint8_t chars; };
 // In slot order from SWh: left, right, left, right ... The value widths are the cells' worst cases.
 constexpr Cell kCells[SCount - kFirstCell] = {   // k2-plain-begin: keys_clear() measures them at compile time
-    {"Wh", 7}, {"PDO", 9}, {"Ah", 7}, {"Cable", 8}, {"Time", 8}, {"Max", 5}, {"Temp", 4}, {"FC", 8},
+    {"Wh", 7}, {"Used", 9}, {"Ah", 7}, {"Cable", 8}, {"Time", 8}, {"Max", 5}, {"Temp", 4}, {"FC", 8},
     {"R", 6}, {"USB", 10}, {"Flow", 8}, {"Alt", 10},
 };   // k2-plain-end
 constexpr bool keys_clear() {   // a key never reaches into its value's cells

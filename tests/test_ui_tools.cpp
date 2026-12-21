@@ -198,8 +198,10 @@ static void test_bench_places_cover_every_tool() {
     }
     const Acts tl = tools();
     CHECK_EQ(tl.n >= 6, true);
-    CHECK_STR(tl.a[0].name, "Trigger");   // PD offers and FC modes in one tool (2026-12-05)
-    CHECK_EQ(tl.a[0].kind == ActKind::Tool && tl.a[0].arg == 0, true);
+    CHECK_STR(tl.a[0].name, "Scan protocols");   // the main job first
+    CHECK_EQ(tl.a[0].kind == ActKind::Page && tl.a[0].arg == static_cast<uint8_t>(Page::ChargerTest), true);
+    CHECK_STR(tl.a[1].name, "Trigger");   // PD offers and FC modes in one tool (2026-12-05)
+    CHECK_EQ(tl.a[1].kind == ActKind::Tool && tl.a[1].arg == 0, true);
     CHECK_STR(tl.a[kToolsPdBase].name, "Battery");
     CHECK_EQ(tl.a[kToolsPdBase].kind == ActKind::Menu && tl.a[kToolsPdBase].arg == static_cast<uint8_t>(Menu::Battery), true);
     CHECK_STR(tl.a[kToolsPdBase + 1].name, "Spoof");   // Resistance (Cable R) went in 1.4

@@ -511,7 +511,7 @@ void TriggerPage::update(uint32_t now_ms) {
     } else if (!pd_ && refused_ != fc::Fail::None) {
         toast = trig::fail_long(refused_);
     } else if (view_ == View::Scan && !scanning_ && trig::scan_accepted(res_.data(), res_n_) <= 0) {
-        toast = K2_P("Scan done. None answered");
+        toast = K2_P("Done. No mode answered");
         tone = FooterTone::Caution;
     } else if (pd_ && wiz_.step == WizStep::Confirm && send_err_ != pd::Err::Ok) {
         t.put(kRefusedPrefix).put(err_short(send_err_));
@@ -718,7 +718,7 @@ void TriggerPage::paint_confirm(uint32_t now_ms) {
         high = model_.needs_confirm();
         if (armed) {
             sub.put(K2_P("Send again: "));
-            if (scan) sub.put("Scan"); else sub.put_fixed(model_.target_mv(), 2).put_char('V');
+            if (scan) sub.put(K2_P("all modes")); else sub.put_fixed(model_.target_mv(), 2).put_char('V');
             left = static_cast<int>(model_.arm_left_permille(ctx_.now));
         }
     }
@@ -728,7 +728,7 @@ void TriggerPage::paint_confirm(uint32_t now_ms) {
         send_.draw_armed(K2_PSV("SEND?"), sub.view(), left);
     } else {
         using namespace std::string_view_literals;
-        const std::string_view hint = !pd_ && model_.scan_selected() ? K2_PSV("Scan requests HV") :
+        const std::string_view hint = !pd_ && model_.scan_selected() ? K2_PSV("Sends HV requests") :
                                       high ? K2_PSV("Above 5V. Empty other port") : K2_PSV("Other port must be empty");
         send_.draw_idle("SEND"sv, hint);
     }
@@ -840,7 +840,7 @@ void TriggerPage::paint_scan() {
         kit::Verdict sv = kit::Verdict::None;
         if (scanning_) {
             sv = kit::Verdict::Running;
-            label.put(K2_P("SCAN ")).put_u32(static_cast<uint32_t>(scan_step_ + 1)).put(" OF ").put_u32(fc::kScanSteps);
+            label.put("STEP ").put_u32(static_cast<uint32_t>(scan_step_ + 1)).put(" OF ").put_u32(fc::kScanSteps);
         } else if (res_n_ < fc::kScanSteps) {   // the charger left or the user stopped it: never a pass
             sv = kit::Verdict::Partial;
             label.put(K2_P("STOPPED, ")).put_u32(static_cast<uint32_t>(res_n_)).put(" OF ").put_u32(fc::kScanSteps).put(" RUN");

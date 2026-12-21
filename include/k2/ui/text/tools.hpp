@@ -20,9 +20,9 @@ inline constexpr const char *kNames[kSlots] = {K2_P("Trigger"), K2_P("PD Trigger
 static_assert(all_fit_p(kNames, kSmallAdvPx, 130), "a Tools name is wider than its row");
 
 // Section headers in Tools (non-selectable dim rows).
-inline constexpr std::string_view kSecPd = "PD";
+inline constexpr std::string_view kSecCharger = K2_PSV("CHARGER");
 inline constexpr std::string_view kSecOther = K2_PSV("OTHER");
-inline constexpr std::string_view kSections[] = {kSecPd, kSecOther};
+inline constexpr std::string_view kSections[] = {kSecCharger, kSecOther};
 static_assert(all_fit_p(kSections, kSmallAdvPx, 130), "a Tools section header is wider than its row");
 
 // The focused row's note: what the tool needs, port-neutral (never says which port).

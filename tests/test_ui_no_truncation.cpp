@@ -672,7 +672,7 @@ void walk_limit(Ui &ui, int rot, const Scenario &sc) {
     ui.goto_page(static_cast<uint8_t>(Page::Lines), g_t);
     ui.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::Tools), g_t);
     ui.context().keep.tools_sel = 0;
-    press(Button::Plus);   // PD Limit (row 1, right after PD Request)
+    for (int i = 0; i < ToolsPage::kLimitRow; i++) press(Button::Plus);   // PD Limit, right after Trigger
     draw_for_a_while(ui, "limit-tools-row", rot, sc.name);
     press(Button::Ok);     // the overview
     draw_for_a_while(ui, "limit-overview", rot, sc.name);

@@ -436,8 +436,8 @@ struct Ident {
     // Last: the LAST pill of a past session's read; Warn: a caution chip; Neutral: a plain fact chip (cable R);
     // Plain: a normal state as dim text, no pill (pills are for exceptions)
     // Offer: an offer kind the source has (PPS, AVS, EPR), filled in the kind's colour like the kit badge
-    enum Kind : uint8_t { Solid, Outline, Ok, Volt, Last, Warn, Neutral, Plain, Offer };
-    struct Chip { StrBuf<13> t; Kind k = Solid; };   // 12 cells: "21.12V 3.25A", "3.2 Gen2 10G"
+    enum Kind : uint8_t { Outline, Ok, Volt, Last, Warn, Neutral, Plain, Offer };
+    struct Chip { StrBuf<13> t; Kind k = Plain; };   // 12 cells: "21.12V 3.25A", "3.2 Gen2 10G"
     const char *name = "";   // the heading: CHARGER, CABLE, SINK, BATTERY, K2
     StrBuf<16> head;   // the headline row
     bool dim = false;
