@@ -525,7 +525,7 @@ uint16_t measured_cable_limit_mv(const Input& in, Algorithm algorithm) {
 [[gnu::noinline]] Reason limit_reason(unsigned mv, const Input& in, Algorithm algorithm) {
     return !pd::fits_monitor(mv, in.cap_mv) ? Reason::OverCap : mv > cable_limit_mv(in, algorithm) ? Reason::CableLimit : Reason::None;
 }
-Reason refusal(Options o, Input in, bool busy, bool confirmed) {
+Reason refusal(const Options& o, const Input& in, bool busy, bool confirmed) {
     return busy || in.busy ? Reason::Busy : !(o.selected & kAllAlgorithms) ? Reason::EmptySelection :
         in.loop_lock ? Reason::Loop : !confirmed ? Reason::NeedConfirm : in.fake ? Reason::Fake : in.inline_load ? Reason::Inline :
         in.vbus_mv < 0 || in.cap_mv < 5000 ? Reason::NoMonitor : cable_mv(in) < 5000 ? Reason::CableLimit :
@@ -1075,8 +1075,9 @@ uint32_t layout_sig(std::span<const Step> rows) {
 }
 UnitList unit_order(const Options& o) { return resolve(o); }
 constexpr uint32_t kLegacyRowMs = 400;
-Summary Runner::preview(const pd::SourceCaps& caps, Options o, Input in) {
+Summary Runner::preview(const pd::SourceCaps& caps, const Options& o, const Input& now) {
     Summary out;
+    Input in = now;
     in.epr_info = nullptr;   // a preview plans from the source list alone
     in.fc_caps = nullptr;
     out.refusal = refusal(o, in, false, true);
@@ -1139,7 +1140,7 @@ pd::SourceCaps nominal_caps() {
     c.pdos[6] = pd::decode_pdo(0xc0000000 | (200u << 17) | (50u << 8) | 60);   // PPS 3.3-20 V 3 A
     return c;
 }
-unsigned planned_tests(const pd::SourceCaps& caps, Options o, Input in) {
+unsigned planned_tests(const pd::SourceCaps& caps, const Options& o, const Input& in) {
     const auto s = Runner::preview(caps.valid ? caps : nominal_caps(), o, in);
     return unsigned(s.runnable);
 }
@@ -1222,7 +1223,7 @@ void Runner::record_pd_skips(bool final) {
     }
     pd_skips_recorded_ = true;
 }
-void Runner::build(const pd::SourceCaps& caps, Options o, Input in) {
+void Runner::build(const pd::SourceCaps& caps, const Options& o, Input in) {
     in.epr_info = nullptr;
     in.fc_caps = nullptr;   // nothing is known of this charger's SCP / UFCS limits until a row of the unit ran (replan_fc)
     fc_replanned_ = 0;
@@ -1250,8 +1251,9 @@ void Runner::caps_evidence(const pd::SourceCaps& caps) {
 }
 // The PD rows (Pd, PdLow) are planned from the caps of the first attach that hears a list: START's list is provisional (it
 // came from a contract the first unit throws away) and an EPR entry rebuilds the tail from the EPR list.
-void Runner::replan_pd(const pd::SourceCaps& caps, Input in, bool refresh_evidence) {
+void Runner::replan_pd(const pd::SourceCaps& caps, const Input& now, bool refresh_evidence) {
     if (plan_frozen_) return;
+    Input in = now;
     if (!info_rows_) in.epr_info = nullptr;   // the informational EPR list shapes the rows only once it was asked for and heard
     // The PD rows sit between the other units' rows (the vendor modes ahead of them may be final already): those stay as they are,
     // the PD rows are planned again and sorted back into the unit order (stable: each unit keeps its plan order).
@@ -1916,7 +1918,7 @@ bool Runner::cut_hold(const Input& in, Verdict v, Reason r, uint8_t detail) {
 // The held casualty's output is back and steady (Releasing), or the recovery window ran out. A fall of VBUS that lasted
 // kCutMinMs..kCutWindowMs is the port's cut: the row is asked again (cut_retry_idx_, up to kCutRetries times), or, when
 // its last retry was cut too, it reads "port cuts without load". Anything else keeps the verdict it would have had: VBUS not back in the window, or no fall at all.
-void Runner::cut_resolve(Input in) {
+void Runner::cut_resolve(const Input& now) {
     cut_wait_ = false;
     if (index_ >= count_ || steps_[index_].verdict != Verdict::Pending) return;
     const uint32_t dip = cut_start_ms_ && cut_back_ms_ ? cut_back_ms_ - cut_start_ms_ : 0;
@@ -1928,6 +1930,7 @@ void Runner::cut_resolve(Input in) {
         K2LOG("[CT] cut retry row=%u dip=%ums try=%u\n", unsigned(index_), unsigned(dip), unsigned(cut_tries_));
         return;   // the row stays Pending: next() asks it again from a steady 5 V
     }
+    Input in = now;
     in.vbus_mv = cut_mv_;
     if (cut) K2LOG("[CT] cut retry row=%u cut again after %u: skip\n", unsigned(index_), unsigned(cut_tries_));
     finish_row(in, cut ? Verdict::Skip : cut_v_, cut ? Reason::PortCuts : cut_why_, cut ? uint8_t(0) : cut_detail_);
@@ -2977,7 +2980,7 @@ Step Runner::window_step() const {
     default: return steps_[at];   // the ceiling's index did not move: the family row just finished
     }
 }
-void Runner::cancel(Input in) {
+void Runner::cancel(const Input& in) {
     // An explicit stop ends Unsafe at once, whatever VBUS reads (the fc release's rule): the sink is asked once more and the run
     // stops with its reason kept, so the page and START are free again without a host `pd release` (soak 2026-12-04).
     if (state_ == State::Unsafe) {
@@ -3099,7 +3102,7 @@ bool Runner::resumable() const {
     if (!(loaded_ || suspended_) || state_ != State::Stopped || resumed_ >= kMaxResumes) return false;
     return count_rows(kAllUnits, bit(Verdict::Pending));
 }
-Reason Runner::resume(Input in, bool confirmed) {
+Reason Runner::resume(const Input& in, bool confirmed) {
     if (!resumable()) return Reason::Busy;
     const Reason denied = refusal({.selected = kAllAlgorithms}, in, busy(), confirmed);
     if (denied != Reason::None) return denied;

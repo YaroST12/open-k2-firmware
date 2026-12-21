@@ -727,7 +727,7 @@ struct Summary {
 pd::SourceCaps nominal_caps();
 // How many tests a run of `o` would make: the rows that run, the Review's "N run". Without a source list
 // (caps.valid false) it plans the nominal one, so the count still scales with the depth.
-unsigned planned_tests(const pd::SourceCaps&, Options, Input);
+unsigned planned_tests(const pd::SourceCaps&, const Options&, const Input&);
 // A failed row whose VBUS ended above the spec's own ceiling for its level (pd::spec::over_spec_mv: +5 % and vSrcValid; PPS vPpsValid):
 // Reason::Voltage with measured_mv over it, shown as "over spec". Derived from the row alone, so old and new cards read the same.
 bool over_spec(const Step& s);
@@ -1014,7 +1014,7 @@ private:
 class Runner {
 public:
     explicit Runner(Env& env) : env_(env) {}
-    static Summary preview(const pd::SourceCaps&, Options, Input);
+    static Summary preview(const pd::SourceCaps&, const Options&, const Input&);
     [[gnu::noinline]] Reason start(const pd::SourceCaps&, Options, Input, bool confirmed);
     void poll(Input, const pd::SourceCaps&);
     // A START the preflight refused (no run began; the run id stays where it was): one [TEST] log line with the
@@ -1033,7 +1033,7 @@ public:
     // The next above-5 V request is parked in the Baseline until Env::journal_ready() (no contract held, so nothing is in danger
     // meanwhile); the page pumps its journal faster then.
     bool waiting_journal() const { return jwait_ms_ != 0 && state_ == State::Baseline; }
-    void cancel(Input);
+    void cancel(const Input&);
     // Reboot resume. restore() rebuilds a journaled run into State::Stopped (nothing is requested). The interrupted step
     // (an open Request / Handover marker) is not a verdict on the charger: it stays Pending and is run again, and the loss is
     // charged to its unit through Env::attempt(). `attempts` = losses already charged to unit `attempt_unit`: when this loss is the
@@ -1050,7 +1050,7 @@ public:
     // A self-powered run that lost VBUS: Stopped, every unfinished row still Pending (nothing skipped, no verdict), resumable
     // from memory when the power comes back, and from the journal after a reboot. The page must not close the journal then.
     bool suspended() const { return suspended_; }
-    Reason resume(Input, bool confirmed);
+    Reason resume(const Input&, bool confirmed);
     uint8_t resumed() const { return resumed_; }
     ctsweep::Depth sweep_depth() const { return opts_.sweep_depth; }   // the step of the run in hand (the card names it)
     Level level() const { return opts_.level; }   // the level of the run in hand (started or restored)
@@ -1132,9 +1132,9 @@ public:
 private:
     void add(Step);
     void dropped(const Step&);
-    void build(const pd::SourceCaps&, Options, Input);
+    void build(const pd::SourceCaps&, const Options&, Input);
     void caps_evidence(const pd::SourceCaps&);
-    void replan_pd(const pd::SourceCaps&, Input, bool refresh_evidence);
+    void replan_pd(const pd::SourceCaps&, const Input&, bool refresh_evidence);
     void replan_fc(const Input&);   // the SCP / UFCS rows still to run, planned again from what the unit's first row read (fc::Caps)
     [[gnu::noinline]] size_t replan_fc_rows(const Input&, size_t& first);   // its planning half: rows replaced (0 = none)
     void regrow_plan(const pd::SourceCaps&, const Input&);
@@ -1396,7 +1396,7 @@ private:
     bool dip_wait(const Input&) const;                       // VBUS is in a dip that may still come back: the 5 V check waits
     bool dip_adopts(const Input&) const;                     // a session change is the dip's (during it, or its tail after the comeback)
     bool cut_hold(const Input&, Verdict, Reason, uint8_t detail);   // finish(): a casualty of a port cut is asked again (true) instead of failed
-    void cut_resolve(Input);                                 // Releasing: the held casualty's cut came back (retry or skip) or the window ran out (it fails)
+    void cut_resolve(const Input&);                          // Releasing: the held casualty's cut came back (retry or skip) or the window ran out (it fails)
     // Sink Hard Resets sent when the release started: a later one is the sink's own last resort for a release that did not
     // bring VBUS down (pattern budget-reannounce-mid-run), a recovery and not a lost source.
     uint32_t rel_hr_ K2_BSS_INIT(0);
