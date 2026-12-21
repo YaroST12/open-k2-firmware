@@ -808,7 +808,7 @@ void TriggerPage::scan_row_fn(void *self, int index, bool, kit::RowSpec &out) {
         break;
     case fc::Outcome::Rejected: v = kit::Verdict::None; p->scan_tail_.put(K2_P("no reply")); break;
     case fc::Outcome::Skipped:  v = kit::Verdict::Skip; p->scan_tail_.put(K2_P("skipped")); break;
-    case fc::Outcome::None:     break;
+    case fc::Outcome::None:     if (!p->scanning_) p->scan_tail_.put(K2_P("not run")); break;   // the scan ended before this step
     }
     out.marker = kit::Marker::Verdict;
     out.state = static_cast<uint8_t>(v);
@@ -832,7 +832,7 @@ void TriggerPage::paint_scan() {
     // The summary: one verdict cell under the table.
     uint32_t sig = 7;
     sig = sig * 131 + (scanning_ ? 1u + static_cast<uint32_t>(scan_step_) : 0u) + static_cast<uint32_t>(acc) * 17u +
-          static_cast<uint32_t>(maxmv / 100) * 257u;
+          static_cast<uint32_t>(maxmv / 100) * 257u + static_cast<uint32_t>(res_n_) * 65537u;
     if (sig != ysig_) {
         ysig_ = sig;
         gfx_fill(c, 0, static_cast<int16_t>(kit::kBodyY + static_cast<int>(fc::kScanSteps) * kit::kRowH), c.w, 1, kRule);
@@ -841,6 +841,9 @@ void TriggerPage::paint_scan() {
         if (scanning_) {
             sv = kit::Verdict::Running;
             label.put(K2_P("SCAN ")).put_u32(static_cast<uint32_t>(scan_step_ + 1)).put(" OF ").put_u32(fc::kScanSteps);
+        } else if (res_n_ < fc::kScanSteps) {   // the charger left or the user stopped it: never a pass
+            sv = kit::Verdict::Partial;
+            label.put(K2_P("STOPPED, ")).put_u32(static_cast<uint32_t>(res_n_)).put(" OF ").put_u32(fc::kScanSteps).put(" RUN");
         } else if (acc > 0) {
             sv = kit::Verdict::Pass;
             label.put_u32(static_cast<uint32_t>(acc)).put(" OF ").put_u32(fc::kScanSteps).put(K2_P("  MAX "));

@@ -1077,8 +1077,10 @@ void HomePage::paint_info(const Frame &f) {
         diag_fill = row1_val_col;
     }
     const uint16_t diag_ink = diag_fill == kError ? kErrInk : kSpotInk;
-    // The K2's role in words, dim lower case (a 3-letter code in caps read like a cut "PASS"): sink, or passive inline.
-    const std::string_view role = m == hm::Mode::NoMeter ? "" : fusb302::self_powered() ? "sink" : "inline";   // k2-plain: string_view measured
+    // The K2's role in words, dim lower case (a 3-letter code in caps read like a cut "PASS"): sink (a sink-mode boot, or the K2's
+    // own PD session runs), or passive inline.
+    const bool sink = fusb302::self_powered() || fusb302::sink_status().state != pd::SinkState::Idle;
+    const std::string_view role = m == hm::Mode::NoMeter ? "" : sink ? "sink" : "inline";   // k2-plain: string_view measured
 
     hm::Item it[13];   // the most: rule, window, kind badge (2), value, LIM chip (2), elapsed, link, diag fill, tag, value, role
     int n = 0;
