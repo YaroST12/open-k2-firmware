@@ -542,24 +542,16 @@ constexpr bool stable_check(Check c) { return c == Check::PpsStable || c == Chec
 // The checks the PD Spec tool alone judges (the Deep section's 32-check wire is frozen): the stable checks and everything appended after.
 constexpr bool tool_only(Check c) { return stable_check(c) || c >= Check::PpsGain; }
 // The EPR counterpart of an AVS check (the engine files an EPR AVS window's measurement there).
+inline constexpr Check kEavsOf[][2] = {
+    {Check::AvsMonotonic, Check::EAvsMonotonic}, {Check::AvsAccuracy, Check::EAvsAccuracy}, {Check::AvsBand, Check::EAvsBand},
+    {Check::AvsPsRdy, Check::EAvsPsRdy}, {Check::AvsOvershoot, Check::EAvsOvershoot}, {Check::AvsTransient, Check::EAvsTransient},
+    {Check::AvsTrack, Check::EAvsTrack}, {Check::AvsStable, Check::EAvsStable}, {Check::AvsGain, Check::EAvsGain},
+    {Check::AvsStep, Check::EAvsStep}, {Check::AvsRange, Check::EAvsRange}, {Check::AvsRdyEarly, Check::EAvsRdyEarly},
+    {Check::AvsToggle, Check::EAvsToggle}, {Check::AvsBacklash, Check::EAvsBacklash},
+};
 constexpr Check eavs_of(Check c) {
-    switch (c) {
-        case Check::AvsMonotonic: return Check::EAvsMonotonic;
-        case Check::AvsAccuracy: return Check::EAvsAccuracy;
-        case Check::AvsBand: return Check::EAvsBand;
-        case Check::AvsPsRdy: return Check::EAvsPsRdy;
-        case Check::AvsOvershoot: return Check::EAvsOvershoot;
-        case Check::AvsTransient: return Check::EAvsTransient;
-        case Check::AvsTrack: return Check::EAvsTrack;
-        case Check::AvsStable: return Check::EAvsStable;
-        case Check::AvsGain: return Check::EAvsGain;
-        case Check::AvsStep: return Check::EAvsStep;
-        case Check::AvsRange: return Check::EAvsRange;
-        case Check::AvsRdyEarly: return Check::EAvsRdyEarly;
-        case Check::AvsToggle: return Check::EAvsToggle;
-        case Check::AvsBacklash: return Check::EAvsBacklash;
-        default: return c;
-    }
+    for (const auto& p : kEavsOf) if (p[0] == c) return p[1];
+    return c;
 }
 
 // Why a check measured nothing.

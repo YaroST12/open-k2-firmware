@@ -542,12 +542,17 @@ private:
     void begin_family(std::uint32_t now);
     bool prog_offered();
     void go(std::uint8_t pos, std::uint16_t mv, After after, std::uint32_t now);
+    [[gnu::noinline]] void aim(std::uint8_t pos, std::int32_t mv, std::int32_t from_mv, Ph ph, std::uint32_t now);
+    [[gnu::noinline]] std::int32_t held_mv(const Snapshot& s) const;
     bool send(std::uint32_t now);
     int outcome(const Snapshot& s) const;   // 0 pending, 1 Ok, -1 refused (old contract kept), -2 failed (contract gone)
     bool settled(const Snapshot& s) const;
     void measure_begin(std::uint32_t now);
     void measure_done(const Snapshot& s, std::uint32_t now);
     // acc_exact: the Accept time the capture was analysed from is an edge stamp (else VBUS start is a suspect time, judge_time).
+    [[gnu::noinline]] void band_meas(std::int32_t us, std::int32_t gap_us);   // the entry into the new level's band: rise / fall time
+    [[gnu::noinline]] void level_meas(std::int32_t mv);                       // the level it settled at
+    void transition_end(std::uint32_t now) { push_tr(cur_); next_item(now); }
     void judge_transition(const TransitionOut& o, const Edges& e, bool acc_exact, std::uint32_t now);
     void judge_prog(const ProgMove& mv, const StepOut& o, const Edges& e, const Snapshot& s, PassRec& r);
     // The level of the move judge_prog left in lv_: stable (spread over its steady part or the hold), then monotonic and track.
@@ -598,7 +603,7 @@ private:
     void pass_go(std::uint32_t now);   // to the start of pass wp_ of the window (a setup move when not there), then pass_begin
     void prog_next(std::uint32_t now);
     void pass_end(std::uint32_t now);
-    std::array<Check, 11> prog_checks_meter() const;
+    const std::array<Check, 11>& prog_checks_meter() const;
     void judge_pass();   // the pass's shape at its end (prog_shape.hpp): gain, range, the step statistics
     void status_begin(std::uint32_t now);
     void status_poll(const Snapshot& s, std::uint32_t now);
@@ -625,6 +630,7 @@ private:
     void probe_next(std::uint32_t now);             // the next step of the stage in flight (or the next stage)
     void probe_go(std::uint8_t pos, std::int32_t mv, std::uint32_t settle_ms, std::uint32_t dwell_ms, std::uint32_t now);
     void probe_setup(std::uint8_t pos, std::int32_t mv, std::uint32_t now) { go(pos, static_cast<std::uint16_t>(mv), After::Probe, now); }
+    void probe_entry(std::uint8_t pos, std::int32_t mv, std::uint32_t now);   // an entry / handoff level, asked and asked again
     void probe_poll(const Snapshot& s, std::uint32_t now);
     void probe_done(std::uint32_t now);
     void probe_refused(std::uint32_t now);
