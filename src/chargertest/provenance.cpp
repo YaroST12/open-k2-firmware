@@ -4,16 +4,14 @@
 
 #include <algorithm>
 
+#include "k2/chargertest/le_bytes.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/pd/emrec.hpp"
 
 namespace k2::provenance {
 
 namespace {
-void put16(std::uint8_t* p, std::uint32_t v) { p[0] = std::uint8_t(v); p[1] = std::uint8_t(v >> 8); }
-void put32(std::uint8_t* p, std::uint32_t v) { put16(p, v); put16(p + 2, v >> 16); }
-std::uint16_t get16(const std::uint8_t* p) { return std::uint16_t(p[0] | p[1] << 8); }
-std::uint32_t get32(const std::uint8_t* p) { return get16(p) | std::uint32_t(get16(p + 2)) << 16; }
+using le::get16, le::get32, le::put16, le::put32;
 
 // The USB highest speed code as parse_emarker reads it (pd.cpp): a code past the layout's top counts as the top; 5 = Thunderbolt.
 std::uint8_t speed_code(const pd::Emarker& e) {

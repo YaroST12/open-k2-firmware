@@ -236,6 +236,23 @@ void apply_order(std::span<charger_test::Step> rows, const std::uint8_t* order) 
 }
 }  // namespace detail
 
+void scan(std::span<const std::uint8_t> img, ScanFn fn, void* ctx) {
+    std::size_t pos = 0;
+    while (pos + 2 <= img.size()) {
+        if (img[pos] == 0xFF && img[pos + 1] == 0xFF) { pos += 2; continue; }
+        if (img[pos] == kMagic && pos + 4 <= img.size()) {
+            const std::size_t len = img[pos + 2], total = 4 + len + 2;
+            if (len % 2 == 0 && pos + total <= img.size() &&
+                bbstore::crc16(0xFFFF, {img.data() + pos, 4 + len}) == detail::get16(img.data() + pos + 4 + len)) {
+                fn(ctx, Type(img[pos + 1]), std::span<const std::uint8_t>(img.data() + pos + 4, len));
+                pos += total;
+                continue;
+            }
+        }
+        pos += 2;
+    }
+}
+
 Journal::Journal(fs::Fs& f, Staging* st) : fs_(f), st_(st) { forget(); }
 
 bool Journal::staged() const { return st_ && st_->staging(); }

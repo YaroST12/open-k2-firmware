@@ -62,10 +62,12 @@
 #include <cstring>
 #include <memory>
 #include <span>
+#include <type_traits>
 
 #include "k2/core/bbstore.hpp"
 #include "k2/core/build_config.h"
 #include "k2/chargertest/charger_test.hpp"
+#include "k2/chargertest/le_bytes.hpp"
 #include "k2/core/fs.hpp"
 #include "k2/chargertest/journal_stage.hpp"
 
@@ -157,10 +159,7 @@ struct Replay {
 void reset(Replay& r);
 
 namespace detail {
-inline void put16(std::uint8_t* p, std::uint16_t v) { p[0] = std::uint8_t(v); p[1] = std::uint8_t(v >> 8); }
-inline void put32(std::uint8_t* p, std::uint32_t v) { put16(p, std::uint16_t(v)); put16(p + 2, std::uint16_t(v >> 16)); }
-inline std::uint16_t get16(const std::uint8_t* p) { return std::uint16_t(p[0] | (p[1] << 8)); }
-inline std::uint32_t get32(const std::uint8_t* p) { return get16(p) | (std::uint32_t(get16(p + 2)) << 16); }
+using le::get16, le::get32, le::put16, le::put32;
 }  // namespace detail
 
 // Encoders write the whole record (with CRC) into `out` and return its length.
@@ -191,26 +190,14 @@ std::size_t encode_attempt(std::span<std::uint8_t> out, std::size_t idx, std::ui
 void apply(Replay& r, Type t, std::span<const std::uint8_t> p);
 
 // Scans a region image; calls `fn(type, payload)` for every record whose CRC holds. Bytes that do not
-// start a valid record (blank, torn, stale) are stepped over half-word by half-word. Returns the offset
-// just past the last non-blank half-word (the append position).
+// start a valid record (blank, torn, stale) are stepped over half-word by half-word.
+using ScanFn = void (*)(void* ctx, Type, std::span<const std::uint8_t> payload);
+void scan(std::span<const std::uint8_t> img, ScanFn fn, void* ctx);
 template <class Fn>
-std::size_t scan(std::span<const std::uint8_t> img, Fn&& fn) {
-    std::size_t pos = 0, end = 0;
-    while (pos + 2 <= img.size()) {
-        if (img[pos] == 0xFF && img[pos + 1] == 0xFF) { pos += 2; continue; }
-        end = pos + 2;
-        if (img[pos] == kMagic && pos + 4 <= img.size()) {
-            const std::size_t len = img[pos + 2], total = 4 + len + 2;
-            if (len % 2 == 0 && pos + total <= img.size() &&
-                bbstore::crc16(0xFFFF, {img.data() + pos, 4 + len}) == detail::get16(img.data() + pos + 4 + len)) {
-                fn(Type(img[pos + 1]), std::span<const std::uint8_t>(img.data() + pos + 4, len));
-                pos += total; end = pos;
-                continue;
-            }
-        }
-        pos += 2;
-    }
-    return end;
+void scan(std::span<const std::uint8_t> img, Fn&& fn) {
+    using F = std::remove_reference_t<Fn>;
+    scan(img, [](void* c, Type t, std::span<const std::uint8_t> p) { (*static_cast<F*>(c))(t, p); },
+         const_cast<void*>(static_cast<const void*>(&fn)));
 }
 
 // Decides whether the replay still needs the user: a run without Finish and with work left.
