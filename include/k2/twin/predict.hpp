@@ -50,8 +50,8 @@
 //     Request, what it asked for): `Device` when the charger advertises more than the contract (the device takes no more), `None`
 //     ("full") when it advertises no more. Otherwise `Cable` when a known cable clipped the contract or the offer looks held down by
 //     the cable the charger read (rdintent::offer_held_by_cable: its own power claim, else the 20 V / 3.00 A signature) AND a better
-//     cable could remove the shortfall (detail::cable_may_help: the twin runs on a listed level at more current than it gives, or a level
-//     of the twin that the charger lists is held back by a cable not known to carry it), else `Charger`. A level the charger does not
+//     cable could remove the shortfall (detail::cable_may_help: a listed level of the twin, at the current the twin needs there, would beat the
+//     contract; or a level of the twin that the charger lists is held back by a cable not known to carry it), else `Charger`. A level the charger does not
 //     list (an SPR AVS APDO, a 12 V level) is the charger's, never the cable's (2026-12-21: a PPS 33 W contract of an AVS phone said
 //     "limited by the cable" on a charger with no SPR AVS).
 // 11. A learned kind preference (Twin::pref) replaces rule 4's default: a twin whose last sniff saw it take a fixed level above 5 V
@@ -289,10 +289,11 @@ inline bool wants_spr_avs(const Twin& t) {
     return (pdspec::pdo_order(caps).bits & pdspec::kOrdAvsPps) != 0;
 }
 
-// Rule 10: could a better cable remove the shortfall? Yes when the twin runs on a listed level at more current than it gives, or when a
-// level of the twin that the charger lists gives more power on a cable that carries everything (a known cable's own limit, an EPR level held
-// back by a cable not known to carry it; PDO 1's EPR bit stands for the EPR list while that is unread). A level the charger does not list
-// at all is the charger's: no cable adds it.
+// Rule 10: could a better cable remove the shortfall? Yes when a level the twin runs on is listed at less current than it needs AND that
+// level at the current it needs would beat the contract (a level that only reaches the contract's power, like the 2.75 A PPS beside a
+// 3 A one, is no shortfall), or when a level of the twin that the charger lists beats the contract on a cable that carries everything (a
+// known cable's own limit, an EPR level held back by a cable not known to carry it; PDO 1's EPR bit stands for the EPR list while that is
+// unread). A level the charger does not list at all is the charger's: no cable adds it.
 inline bool cable_may_help(const Twin& t, const pd::SourceCaps& caps, const pd::SourceCaps* epr, const pd::Pdo* sink, std::size_t ns,
                            const Facts& f, const Cand& best) {
     if (best.lim_ma < best.need_ma) return true;
@@ -304,7 +305,12 @@ inline bool cable_may_help(const Twin& t, const pd::SourceCaps& caps, const pd::
         for (std::size_t j = 0; j < ns && !help; ++j) {
             Cand c, ci;
             const bool now = candidate(p, pos, sink[j], f, c) && !epr_blocked(c.kind, f);
-            help = (now && c.lim_ma < c.need_ma) || (candidate(p, pos, sink[j], ideal, ci) && (!now || ci.mw > c.mw));
+            if (now && c.lim_ma < c.need_ma) {   // raised to what the twin needs there: would that level beat the contract?
+                c.ma = c.need_ma;
+                c.mw = mw_of(c.mv, c.ma);
+                help = better(c, best, t.pref);
+            }
+            if (!help && candidate(p, pos, sink[j], ideal, ci) && (!now || ci.mw > c.mw)) help = better(ci, best, t.pref);
         }
         return help;
     });

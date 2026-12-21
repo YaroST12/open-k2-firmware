@@ -679,7 +679,28 @@ static void test_rule10_cable_needs_a_shortfall_it_can_remove() {
     EXPECT(predict(e140, plain, claim), Kind::Fixed, 4, 20000, 3000, Limiter::Charger, false);
 }
 
+// The same list gives the same limiter whatever ran before. 2026-12-21, an A120M-class charger after its vendor chain: fixed 5/9/15/20 V 3 A, PPS
+// 5-11 V 3 A, PPS 5-16 V 3 A, PPS 4.5-20 V 2.75 A, PDP 65 W, no SPR AVS, no EPR. Before a proof the claim was known (65 W: the offer is no
+// cable hold); after it the claim was gone and the 20 V / 3.00 A signature said "held by the cable", and the 2.75 A PPS (3 A needed there, but
+// 33 W at most at the twin's 11 V ceiling, the contract's own power) counted as a shortfall a cable could remove.
+static void test_rule10_claim_known_or_not_same_limiter_when_no_cable_could_help() {
+    const auto after_chain = caps_of({fx(5000, 3000), fx(9000, 3000), fx(15000, 3000), fx(20000, 3000), pps(5000, 11000, 3000), pps(5000, 16000, 3000),
+                                      pps(4500, 20000, 2750)});
+    const Twin avs = twin_of({fx(5000, 3000), fx(9000, 3000), fx(15000, 3000), fx(20000, 3000), pps(3300, 11000, 3000), savs(3000, 3000)}, "AVS phone");
+    Facts claim65;
+    claim65.claim_w = 65;
+    const Outcome known = predict(avs, after_chain, claim65), unknown = predict(avs, after_chain, {});
+    EXPECT(known, Kind::Pps, 5, 11000, 3000, Limiter::Charger, false);
+    EXPECT(unknown, Kind::Pps, 5, 11000, 3000, Limiter::Charger, false);
+    // a PPS twin that does need 5 A there: a cable could lift the 3 A levels, with or without the claim it is the signature or the claim
+    // that says so; here the 65 W claim says the charger is the limit, no claim leaves the signature
+    const Twin pps5 = twin_of({fx(5000, 3000), pps(5000, 11000, 5000)}, "PPS 5A");
+    EXPECT(predict(pps5, after_chain, claim65), Kind::Pps, 5, 11000, 3000, Limiter::Charger, true);
+    EXPECT(predict(pps5, after_chain, {}), Kind::Pps, 5, 11000, 3000, Limiter::Cable, true);
+}
+
 int main() {
+    test_rule10_claim_known_or_not_same_limiter_when_no_cable_could_help();
     test_rule3b_avs_overlap();
     test_rule4_avs_group_and_pref();
     test_rule3c_epr();
