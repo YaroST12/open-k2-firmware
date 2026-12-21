@@ -148,16 +148,20 @@ inline constexpr std::size_t kKeyFamilyCount = sizeof(kKeyFamilies) - 1;
 // or EPR AVS (8..11). A released check's kinds never change (a reader sizes the rows by them).
 inline constexpr std::uint8_t kColRun = 0, kColFix = 1, kColPps = 2, kColAvs = 4, kColEavs = 8, kColAny = 15, kColProg = 6;
 
+// Eight bytes on the K2: the small fields share two.
 struct CheckDef {
     char fam;                             // the key's family letter (kKeyFamilies)
     std::uint8_t num;                     // the key's number (10, 20, ..., at most 99: three characters)
-    std::uint8_t cols;                    // the matrix columns it takes (kCol*; kColRun = none: a run check); frozen once released: v7 row widths
+    std::uint8_t cols : 4;                // the matrix columns it takes (kCol*; kColRun = none: a run check); frozen once released: v7 row widths
+    Kind kind : 2;
+    Unit unit : 3;
+    std::uint8_t weight : 3;    // penalty points per failed measurement (provisional); 0 = a note: a count over the limit reads Unverified
+    bool inferred : 1;          // the limit is a K2 figure, not the specification's: the check is reported as Unverified, no penalty
+    const char* label;          // on the K2 (<= 13 characters, the result grid's cell)
     [[no_unique_address]] CheckKey key;   // report / JSON name, "accept_time" (host builds only)
-    const char* label;      // on the K2 (<= 13 characters, the result grid's cell)
-    Kind kind;
-    Unit unit;
-    std::uint8_t weight;    // penalty points per failed measurement (provisional); 0 = a note: a count over the limit reads Unverified
-    bool inferred = false;  // the limit is a K2 figure, not the specification's: the check is reported as Unverified, no penalty
+
+    consteval CheckDef(char f, std::uint8_t n, std::uint8_t c, CheckKey k, const char* l, Kind kd, Unit u, std::uint8_t w, bool inf = false)
+        : fam(f), num(n), cols(c), kind(kd), unit(u), weight(w), inferred(inf), label(l), key(k) {}
 };
 
 inline constexpr std::array<CheckDef, kChecks> kDefs{{
@@ -399,15 +403,18 @@ inline constexpr std::int32_t kCapsNote = 0xFF;
 // The bit every caps rule carries when the source never sent its Source_Capabilities_Extended (the PDP then comes from the PDOs, a lower
 // bound: no finding is a verdict). With it every bit is a note, the check reads "no SCE" beside the finding it would have named.
 inline constexpr std::int32_t kCapsNoSce = 16;
-struct CapsWord {
-    Check check;
-    std::uint16_t bit;
-    char unit;   // 'V', 'A', 'W'; 0 = the text has no '#'
+struct CapsWord {   // members by size (12 bytes), the constructor by meaning
     const char* text;
+    std::uint16_t bit;
+    Check check;
+    char unit;   // 'V', 'A', 'W'; 0 = the text has no '#'
     std::uint8_t rev;   // the first revision it fails on (0x32 = R3.2); 0 = never (a note)
-    bool note = false;  // out of spec but good to have: never a fail, a note at every revision; rev says which revision's rule it is
-    bool hard = false;  // fails at every revision, heard or not (the cable cannot carry the offer)
-    std::uint8_t until = 0;   // the last revision it fails on (a later one replaced the rule); 0 = every one from rev on
+    std::uint8_t until;   // the last revision it fails on (a later one replaced the rule); 0 = every one from rev on
+    bool note;  // out of spec but good to have: never a fail, a note at every revision; rev says which revision's rule it is
+    bool hard;  // fails at every revision, heard or not (the cable cannot carry the offer)
+
+    consteval CapsWord(Check c, std::uint16_t b, char u, const char* t, std::uint8_t r, bool n = false, bool h = false, std::uint8_t to = 0)
+        : text(t), bit(b), check(c), unit(u), rev(r), until(to), note(n), hard(h) {}
 };
 inline constexpr std::array kCapsWords{
     // docs/features/PD_SPEC_RULES.md: the section of every revision, and why each rev / until.
@@ -535,24 +542,16 @@ constexpr bool stable_check(Check c) { return c == Check::PpsStable || c == Chec
 // The checks the PD Spec tool alone judges (the Deep section's 32-check wire is frozen): the stable checks and everything appended after.
 constexpr bool tool_only(Check c) { return stable_check(c) || c >= Check::PpsGain; }
 // The EPR counterpart of an AVS check (the engine files an EPR AVS window's measurement there).
+inline constexpr Check kEavsOf[][2] = {
+    {Check::AvsMonotonic, Check::EAvsMonotonic}, {Check::AvsAccuracy, Check::EAvsAccuracy}, {Check::AvsBand, Check::EAvsBand},
+    {Check::AvsPsRdy, Check::EAvsPsRdy}, {Check::AvsOvershoot, Check::EAvsOvershoot}, {Check::AvsTransient, Check::EAvsTransient},
+    {Check::AvsTrack, Check::EAvsTrack}, {Check::AvsStable, Check::EAvsStable}, {Check::AvsGain, Check::EAvsGain},
+    {Check::AvsStep, Check::EAvsStep}, {Check::AvsRange, Check::EAvsRange}, {Check::AvsRdyEarly, Check::EAvsRdyEarly},
+    {Check::AvsToggle, Check::EAvsToggle}, {Check::AvsBacklash, Check::EAvsBacklash},
+};
 constexpr Check eavs_of(Check c) {
-    switch (c) {
-        case Check::AvsMonotonic: return Check::EAvsMonotonic;
-        case Check::AvsAccuracy: return Check::EAvsAccuracy;
-        case Check::AvsBand: return Check::EAvsBand;
-        case Check::AvsPsRdy: return Check::EAvsPsRdy;
-        case Check::AvsOvershoot: return Check::EAvsOvershoot;
-        case Check::AvsTransient: return Check::EAvsTransient;
-        case Check::AvsTrack: return Check::EAvsTrack;
-        case Check::AvsStable: return Check::EAvsStable;
-        case Check::AvsGain: return Check::EAvsGain;
-        case Check::AvsStep: return Check::EAvsStep;
-        case Check::AvsRange: return Check::EAvsRange;
-        case Check::AvsRdyEarly: return Check::EAvsRdyEarly;
-        case Check::AvsToggle: return Check::EAvsToggle;
-        case Check::AvsBacklash: return Check::EAvsBacklash;
-        default: return c;
-    }
+    for (const auto& p : kEavsOf) if (p[0] == c) return p[1];
+    return c;
 }
 
 // Why a check measured nothing.

@@ -58,6 +58,9 @@ constexpr bool spec_section_matches_engine() {
 static_assert(spec_section_matches_engine(), "specsec::kOrder / kFamilyMask are out of step with the pdspec engine");
 }  // namespace
 
+// The Ra mode's refusal behind cable_why_ (None: the identity, not the Ra).
+static emkra::Refuse refuse_of(std::uint8_t why) { return static_cast<emkra::Refuse>(why <= std::uint8_t(emkra::Refuse::Line) ? why : 0); }
+
 bool PdSpecSession::self_supplied() const { return fusb302::self_powered() || power_source::bus_powered(); }
 
 // Another tool on the ports (a PD Stress run and a twin proof included: foreign_busy() leaves those to their own callers).
@@ -67,6 +70,8 @@ const char* PdSpecSession::foreign_busy() const {
     if (ctx_.ui->pdstress_active()) return K2_P("PD Stress on. Stop it");
     return nullptr;
 }
+
+bool PdSpecSession::other_test() const { return ctx_.ui->charger_test_busy() || ctx_.ui->pdstress_active(); }
 
 // ---- the Env seam -------------------------------------------------------------------------------------------------------------------
 
@@ -485,9 +490,7 @@ void PdSpecSession::on_finish(sc::Stop why) {
     }
     // Every end of a run comes through here, after the 5 V release. The run gives the line back the way the charger test does: the
     // sleeping-port wake may act again, and the run's Rd goes off (sink_release keeps the 5 V contract for its linger first).
-    fusb302::set_run_owner(false);
-    fusb302::rd_for_run(false);
-    drop_cable();
+    seg_release();
     if (unl_on_) {   // the next presentation follows the save; a stopped run ends the sequence, what the earlier passes saved stays
         if (why == sc::Stop::Done && unl_pass_ + 1 < kUnlPasses) unl_next_ = true;
         else if (why != sc::Stop::Done) K2LOG("[PDSPEC] presentations end at %u: the run stopped (%s)\n", unsigned(unl_pass_ + 1), sc::stop_name(why));
@@ -496,8 +499,16 @@ void PdSpecSession::on_finish(sc::Stop why) {
 
 // ---- start, cancel, tick ---------------------------------------------------------------------------------------------------------------
 
+// A START of the user's (not its next segment or presentation): its rows, judged lists and passes from the first.
+void PdSpecSession::begin_start(std::uint8_t opts) {
+    judged_.reset();
+    n_rows_ = 0;
+    seg_next_ = false;
+    unl_reset();
+    unl_on_ = (opts & sc::kOptUnlocks) != 0;
+}
 sc::StartResult PdSpecSession::start(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
-    if (!running()) { judged_.reset(); n_rows_ = 0; seg_next_ = false; unl_reset(); unl_on_ = (opts & sc::kOptUnlocks) != 0; }
+    if (!running()) begin_start(opts);
     return run_now(families, now_ms, opts);
 }
 sc::StartResult PdSpecSession::run_now(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
@@ -514,11 +525,7 @@ sc::StartResult PdSpecSession::run_now(std::uint16_t families, std::uint32_t now
 // zero-length Rd-off, the old blink, was never a detach to UGREEN, the Xiaomi bank and OnePlus). A K2 the charger powers cannot do that
 // (it would go dark), and a Ra mode that refuses leaves the cable unknown: both are start() as before.
 sc::StartResult PdSpecSession::start_waiting(std::uint16_t families, std::uint32_t now_ms, std::uint8_t opts) {
-    if (!warn_hold_ && !waiting_ && !vid_hold_ && !running() && !unl_next_) {
-        judged_.reset(); n_rows_ = 0; seg_next_ = false;
-        unl_reset();
-        unl_on_ = (opts & sc::kOptUnlocks) != 0;
-    }
+    if (!warn_hold_ && !waiting_ && !vid_hold_ && !running() && !unl_next_) begin_start(opts);
     const sc::StartResult r = wait_start(families, now_ms, static_cast<std::uint8_t>(opts & ~sc::kOptUnlocks));
     if (r != sc::StartResult::Ok) unl_reset();
     return r;
@@ -602,9 +609,7 @@ void PdSpecSession::wait_abort() {
     wait_release();   // BACK after the blink: the source the K2 took dark is not left dark either
 }
 void PdSpecSession::wait_release() {
-    fusb302::set_run_owner(false);
-    fusb302::rd_for_run(false);
-    drop_cable();
+    seg_release();
     reattach_if_dark();
 }
 
@@ -678,7 +683,7 @@ void PdSpecSession::dark_gap_poll(std::uint32_t now) {
     forget_ = false;
     // The forget gap's attach goes out on a source still up too: it is what makes the charger read the cable again.
     const bool free = !ctx_.inline_mode && !fusb302::rd_for_run_on() && !fusb302::caps().valid && (forget || ctx_.vbus_fast_mv < pd::kStartVbusMv) &&
-                      !ctx_.ui->charger_test_busy() && !ctx_.ui->pdstress_active();
+                      !other_test();
     if (!free) return;
     if (forget) K2LOG("[PDSPEC] end gap over: plain Rd attach, no Ra (VBUS %d mV)\n", int(ctx_.vbus_fast_mv));
     else K2LOG("[PDSPEC] source left dark: plain Rd attach (VBUS %d mV)\n", int(ctx_.vbus_fast_mv));
@@ -719,7 +724,7 @@ void PdSpecSession::cable_refused() {
 // A warm START whose cable cannot be presented is refused (the user rule: never a run that silently lost its cable). A charger the K2
 // detached for it gets the plain attach back after the gap, as a dark give-up does.
 sc::StartResult PdSpecSession::refuse_cable(bool detached) {
-    const auto why = static_cast<emkra::Refuse>(cable_why_ <= std::uint8_t(emkra::Refuse::Line) ? cable_why_ : 0);
+    const emkra::Refuse why = refuse_of(cable_why_);
     K2LOG("[PDSPEC] start refused: cable not presented (%s)\n", why == emkra::Refuse::None ? K2_P("identity") : emkra::refuse_name(why));
     drop_cable();
     if (detached) {
@@ -955,7 +960,7 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
     gap_.cancel();
     forget_ = false;
     present_cable(false);
-    engine_.emplace(static_cast<sc::Env&>(*this));
+    engine_.emplace(static_cast<sc::EnvT&>(*this));
     report_card::hw::abandon(report_card::hw::Owner::Spec);   // the last run's save, if a write of it is under way
     save_ = Save::None;
     cancel_asked_ = false;
@@ -967,16 +972,13 @@ sc::StartResult PdSpecSession::start_run(std::uint16_t families, std::uint32_t n
     const sc::StartResult r = engine_->start(now_ms, families, opts);
     if (r != sc::StartResult::Ok) {
         K2LOG("[PDSPEC] start refused: %s\n", sc::start_name(r));
-        engine_.reset();
-        pool_ = {};
-        probes_ = {};
+        drop_engine();
         drop_cable();
     } else {
         run_no_++;
         // Every run that lost its picked cable says so (a self-powered K2, a cold START's refused Ra); a toast already up keeps its words.
         if (cable_id_ == sc::kCableRefused && !ctx_.toast.active(now_ms)) {
-            const auto why = static_cast<emkra::Refuse>(cable_why_ <= std::uint8_t(emkra::Refuse::Line) ? cable_why_ : 0);
-            ctx_.toast.show(FooterTone::Caution, emkra::spoof_not_shown(why), now_ms);
+            ctx_.toast.show(FooterTone::Caution, emkra::spoof_not_shown(refuse_of(cable_why_)), now_ms);
         }
         const sc::Levels& L = engine_->levels();
         // (The move count is the host's to work out from the caps: sc::family_moves; not computed here, for the flash budget.)
@@ -1008,11 +1010,15 @@ void PdSpecSession::cancel() {
     update_footer();
 }
 
+void PdSpecSession::drop_engine() {
+    engine_.reset();
+    pool_ = {};
+    probes_ = {};
+}
+
 void PdSpecSession::yield_record() {
     if (engine_ && !engine_->running()) {
-        engine_.reset();
-        pool_ = {};
-        probes_ = {};
+        drop_engine();
         if (save_ == Save::Pending) save_ = Save::Failed;   // the result went before the store could take it
         else if (save_ == Save::RunPending) { K2LOG("[PDSPEC] run file lost: result gone\n"); save_ = Save::Partial; }
         report_card::hw::abandon(report_card::hw::Owner::Spec);
@@ -1072,10 +1078,17 @@ void PdSpecSession::note_identity(bool first) {
 
 // The finished run's section into the charger's card. The wire is built from the engine's aggregates into this frame (495 B) beside
 // the seed card, so nothing is kept between tries; a store that cannot write yet (link busy, arena held) is asked again next pass.
-// The save's give-up clock: started by the first try with the poll's time, so every comparison is on one clock.
-static bool save_expired(std::uint32_t& t0, std::uint32_t now_ms) {
-    if (t0 == 0) t0 = now_ms != 0 ? now_ms : 1;
-    return now_ms - t0 > kSaveGiveUpMs;
+// The save of a result gone, or past its give-up time, ends here (true). The clock is started by the first try with the poll's time, so
+// every comparison is on one clock.
+bool PdSpecSession::save_over(std::uint32_t now_ms) {
+    const bool run = save_ == Save::RunPending;
+    if (!engine_) { save_ = run ? Save::Partial : Save::None; return true; }
+    if (save_t_ == 0) save_t_ = now_ms != 0 ? now_ms : 1;
+    if (now_ms - save_t_ <= kSaveGiveUpMs) return false;
+    if (run) K2LOG("[PDSPEC] run file save gave up\n");
+    else K2LOG("[PDSPEC] card save gave up\n");
+    save_ = run ? Save::Partial : Save::Failed;
+    return true;
 }
 
 bool PdSpecSession::same_as_saved(std::uint16_t no) const {
@@ -1097,9 +1110,7 @@ bool PdSpecSession::same_as_saved(std::uint16_t no) const {
 }
 
 bool PdSpecSession::try_save(std::uint32_t now_ms) {
-    if (!engine_) { save_ = Save::None; return false; }
-    if (save_expired(save_t_, now_ms)) { K2LOG("[PDSPEC] card save gave up\n"); save_ = Save::Failed; return false; }
-    if (!report_card::hw::writable()) return false;
+    if (save_over(now_ms) || !report_card::hw::writable()) return false;
     if (id_.fp == 0) { save_ = Save::Failed; return false; }
     if (!card_in_) {
         // The run's card is keyed on its own settled list. A re-run with the stored run's outcome writes nothing but its count.
@@ -1151,9 +1162,7 @@ static_assert(sc::kMaxBlob + sc::kChangeBytes + sc::kFpBytes + sc::kProvBytes + 
 
 // The blob as the remote's read serves it, in write_chunks pieces: nothing but the piece on the stack.
 bool PdSpecSession::try_save_run(std::uint32_t now_ms) {
-    if (!engine_) { save_ = Save::Partial; return false; }
-    if (save_expired(save_t_, now_ms)) { K2LOG("[PDSPEC] run file save gave up\n"); save_ = Save::Partial; return false; }
-    if (!report_card::hw::writable()) return false;
+    if (save_over(now_ms) || !report_card::hw::writable()) return false;
     const auto fill = [](void* c, std::size_t off, std::span<std::uint8_t> out) { static_cast<const PdSpecSession*>(c)->result_read(off, out); };
     const report_card::Err e = report_card::hw::put_run(card_no_, blob_len(), fill, this, false);
     if (e == report_card::Err::Again) return true;   // a flash step: the same call next pass
@@ -1169,11 +1178,10 @@ bool PdSpecSession::try_save_run(std::uint32_t now_ms) {
 // wrote and the longest specsave stage meanwhile, and drops a write left under way (a give-up).
 bool PdSpecSession::save_poll(std::uint32_t now_ms, bool may_write) {
     if (running()) return false;
-    const auto on = [this] { return save_ == Save::Pending || save_ == Save::RunPending || trim_owed_; };
-    if (!on()) return false;
+    if (!saving()) return false;
     const bool wrote = save_step(now_ms, may_write);
     save_passes_ = std::uint16_t(save_passes_ + (wrote && save_passes_ != 0xFFFF));
-    if (!on()) {
+    if (!saving()) {
         report_card::hw::abandon(report_card::hw::Owner::Spec);
         K2LOG("[PDSPEC] save end %u: %u passes, worst %u us, %u ms from the first try\n", unsigned(save_), unsigned(save_passes_), unsigned(stage::meter.spec_worst()),
               unsigned(save_t_ != 0 ? now_ms - save_t_ : 0));
@@ -1183,14 +1191,7 @@ bool PdSpecSession::save_poll(std::uint32_t now_ms, bool may_write) {
 
 bool PdSpecSession::save_step(std::uint32_t now_ms, bool may_write) {
     if (!may_write) {   // no write this pass; the give-up clock and a result gone still end the save
-        if (save_ != Save::Pending && save_ != Save::RunPending) return false;
-        const bool run = save_ == Save::RunPending;
-        if (!engine_) save_ = run ? Save::Partial : Save::None;
-        else if (save_expired(save_t_, now_ms)) {
-            if (run) K2LOG("[PDSPEC] run file save gave up\n");
-            else K2LOG("[PDSPEC] card save gave up\n");
-            save_ = run ? Save::Partial : Save::Failed;
-        }
+        if (save_ == Save::Pending || save_ == Save::RunPending) save_over(now_ms);
         return false;
     }
     const report_card::hw::Scope scope(report_card::hw::Owner::Spec);
@@ -1212,9 +1213,9 @@ void PdSpecSession::seg_release() {
 }
 
 void PdSpecSession::seg_poll(std::uint32_t now_ms) {
-    if (!engine_ || engine_->running() || ctx_.ui->charger_test_busy() || ctx_.ui->pdstress_active()) { seg_next_ = false; seg_release(); return; }
+    if (!engine_ || engine_->running() || other_test()) { seg_next_ = false; seg_release(); return; }
     fusb302::set_run_owner(true);   // the line stays the run's between two segments
-    if (save_ == Save::Pending || save_ == Save::RunPending || trim_owed_) return;   // the finished one first: a flash write never lands inside a measurement
+    if (saving()) return;   // the finished one first: a flash write never lands inside a measurement
     seg_next_ = false;
     row_card();
     const sc::StartResult r = start_run(seg_fam_, now_ms, seg_opts_);
@@ -1231,8 +1232,8 @@ void PdSpecSession::seg_poll(std::uint32_t now_ms) {
 // runs as plain and is skipped as the same list; a source that never answers ends the sequence (the wait's give-up).
 void PdSpecSession::unl_poll(std::uint32_t now_ms) {
     if (running() || waiting_ || vid_hold_ || warn_hold_ || seg_next_) return;
-    if (ctx_.ui->charger_test_busy() || ctx_.ui->pdstress_active()) { unl_reset(); return; }
-    if (save_ == Save::Pending || save_ == Save::RunPending || trim_owed_) return;
+    if (other_test()) { unl_reset(); return; }
+    if (saving()) return;
     unl_next_ = false;
     row_card();
     ++unl_pass_;
@@ -1249,7 +1250,7 @@ void PdSpecSession::unl_poll(std::uint32_t now_ms) {
 
 void PdSpecSession::poll(std::uint32_t now_ms) {
     if (warn_hold_ && unl_on_ && unl_pass_ > 0) list_continue(now_ms);   // a presentation brings its own list: the sequence is the user's asking for it
-    if (engine_ && !engine_->running() && (ctx_.ui->charger_test_busy() || ctx_.ui->pdstress_active())) yield_record();
+    if (engine_ && !engine_->running() && other_test()) yield_record();
     if (!waiting_ && gap_.active()) dark_gap_poll(now_ms);
     if (waiting_) wait_poll(now_ms);
     if (vid_hold_) vid_hold_poll(now_ms);

@@ -74,6 +74,7 @@ constexpr const char *kStopFoot[] = {K2_P("Not finished"),           "Done",    
                                      K2_P("Stopped. Time cap"),      K2_P("Stopped. List changed")};
 static_assert(std::size(kStopFoot) == static_cast<std::size_t>(sc::Stop::CapsChanged) + 1, "one footer per Stop");
 static_assert(all_fit_p(kStopFoot, kSmallAdvPx, kFooterTextPx), "a stop footer is wider than the footer line");
+const char *stop_foot(std::size_t stop) { return kStopFoot[std::min(stop, std::size(kStopFoot) - 1)]; }
 constexpr const char *kNotSaved = K2_P("Not saved to card");
 constexpr const char *kRunFull = K2_P("Storage full. Run unsaved");   // the card has the section, the volume had no room for the run
 constexpr const char *kRunNotSaved = K2_P("Full run not saved");        // the same for any other cause (gave up, result gone)
@@ -97,38 +98,39 @@ static_assert(all_fit_p(kFamNames, kSmallAdvPx, 14 * 8), "a family name is wider
 constexpr int16_t kRunNameX = 6, kRunItemX = 122, kRunClockX = 166;
 constexpr unsigned kChipBigCells = runlay::kStepBigCells, kChipSmallCells = runlay::kStepSmallCells;
 constexpr uint32_t kHeroMs = 250;   // digits at most 4 times a second
-constexpr int kUnbounded = 1 << 30;
 constexpr int32_t kHrMv = 2000, kOffMv = 800;
 
-struct LiveChip {
-    sc::Check check;
-    const char *label;
+// Running's bottom live check chips: two rows of four 33 px cells (kLabelFont, at most 4 characters). The programmable kinds share
+// their labels (Lvl ...).
+struct LiveSet {
+    uint8_t label;            // row of kChipLabel
+    sc::Check check[8];
 };
-// Running's bottom live check chips (at most 4 chars in kLabelFont per 33 px cell).
-constexpr LiveChip kChipsFixed[8] = {
-    {sc::Check::AcceptTime, "Acc"},  {sc::Check::PsRdyTime, "Rdy"}, {sc::Check::SrcStart, "Go"},   {sc::Check::RiseTime, "Ris"},
-    {sc::Check::FallTime, "Fal"},    {sc::Check::Overshoot, "Ovs"}, {sc::Check::Accuracy, "Lvl"},  {sc::Check::PsRdyEarly, "Erl"},
+constexpr char kChipLabel[][8][4] = {
+    {"Acc", "Rdy", "Go", "Ris", "Fal", "Ovs", "Lvl", "Erl"},
+    {"Ord", "Fix", "PPS", "AVS", "EPR", "Acc", "Lvl", "Rst"},
+    {"PKA", "EKA", "HR0", "Off", "On", "Cap", "Det", "Rea"},
+    {"Lvl", "Mon", "Bnd", "Rdy", "Ovs", "Trn", "Trk", "Stb"},
 };
-constexpr LiveChip kChipsPps[8] = {
-    {sc::Check::PpsAccuracy, "Lvl"}, {sc::Check::PpsMonotonic, "Mon"}, {sc::Check::PpsBand, "Bnd"},    {sc::Check::PpsPsRdy, "Rdy"},
-    {sc::Check::PpsOvershoot, "Ovs"},{sc::Check::PpsTransient, "Trn"}, {sc::Check::PpsTrack, "Trk"},   {sc::Check::PpsStable, "Stb"},
+enum LiveKind : uint8_t { kLiveFixed, kLiveCaps, kLiveCtrl, kLivePps, kLiveAvs, kLiveEavs };
+constexpr LiveSet kLive[] = {
+    {0, {sc::Check::AcceptTime, sc::Check::PsRdyTime, sc::Check::SrcStart, sc::Check::RiseTime,
+         sc::Check::FallTime, sc::Check::Overshoot, sc::Check::Accuracy, sc::Check::PsRdyEarly}},
+    {1, {sc::Check::PdoOrder, sc::Check::PdpFixed, sc::Check::PdpPps, sc::Check::PdpAvs,
+         sc::Check::PdpEpr, sc::Check::AcceptTime, sc::Check::Accuracy, sc::Check::SourceReset}},
+    {2, {sc::Check::PpsKeepAlive, sc::Check::EprKeepAlive, sc::Check::HrSafe0V, sc::Check::HrRecover,
+         sc::Check::HrTurnOn, sc::Check::HrCaps, sc::Check::DetachSafe0V, sc::Check::Reattach}},
+    {3, {sc::Check::PpsAccuracy, sc::Check::PpsMonotonic, sc::Check::PpsBand, sc::Check::PpsPsRdy,
+         sc::Check::PpsOvershoot, sc::Check::PpsTransient, sc::Check::PpsTrack, sc::Check::PpsStable}},
+    {3, {sc::Check::AvsAccuracy, sc::Check::AvsMonotonic, sc::Check::AvsBand, sc::Check::AvsPsRdy,
+         sc::Check::AvsOvershoot, sc::Check::AvsTransient, sc::Check::AvsTrack, sc::Check::AvsStable}},
+    {3, {sc::Check::EAvsAccuracy, sc::Check::EAvsMonotonic, sc::Check::EAvsBand, sc::Check::EAvsPsRdy,
+         sc::Check::EAvsOvershoot, sc::Check::EAvsTransient, sc::Check::EAvsTrack, sc::Check::EAvsStable}},
 };
-constexpr LiveChip kChipsAvs[8] = {
-    {sc::Check::AvsAccuracy, "Lvl"}, {sc::Check::AvsMonotonic, "Mon"}, {sc::Check::AvsBand, "Bnd"},    {sc::Check::AvsPsRdy, "Rdy"},
-    {sc::Check::AvsOvershoot, "Ovs"},{sc::Check::AvsTransient, "Trn"}, {sc::Check::AvsTrack, "Trk"},   {sc::Check::AvsStable, "Stb"},
-};
-constexpr LiveChip kChipsEavs[8] = {
-    {sc::Check::EAvsAccuracy, "Lvl"}, {sc::Check::EAvsMonotonic, "Mon"}, {sc::Check::EAvsBand, "Bnd"},  {sc::Check::EAvsPsRdy, "Rdy"},
-    {sc::Check::EAvsOvershoot, "Ovs"},{sc::Check::EAvsTransient, "Trn"}, {sc::Check::EAvsTrack, "Trk"}, {sc::Check::EAvsStable, "Stb"},
-};
-constexpr LiveChip kChipsCtrl[8] = {
-    {sc::Check::PpsKeepAlive, "PKA"}, {sc::Check::EprKeepAlive, "EKA"}, {sc::Check::HrSafe0V, "HR0"},    {sc::Check::HrRecover, "Off"},
-    {sc::Check::HrTurnOn, "On"},      {sc::Check::HrCaps, "Cap"},       {sc::Check::DetachSafe0V, "Det"},{sc::Check::Reattach, "Rea"},
-};
-constexpr LiveChip kChipsCaps[8] = {
-    {sc::Check::PdoOrder, "Ord"},     {sc::Check::PdpFixed, "Fix"},     {sc::Check::PdpPps, "PPS"},     {sc::Check::PdpAvs, "AVS"},
-    {sc::Check::PdpEpr, "EPR"},       {sc::Check::AcceptTime, "Acc"},   {sc::Check::Accuracy, "Lvl"},   {sc::Check::SourceReset, "Rst"},
-};
+// The check a family's step is on now (Transitions and Pps look at the phase and the offer).
+constexpr sc::Check kLiveCtrlCheck[] = {sc::Check::PpsKeepAlive, sc::Check::EprKeepAlive, sc::Check::HrSafe0V, sc::Check::DetachSafe0V,
+                                        sc::Check::DetachSafe0V};   // the last: Family::Count, a run past its end
+static_assert(int(sc::Family::PpsKeepAlive) == 2 && int(sc::Family::EprKeepAlive) == 3 && int(sc::Family::HardReset) == 4 && int(sc::Family::Detach) == 5);
 
 constexpr int kResSumChars = 24;   // Results summary line in kSmall (24 * 8 = 192 <= 196 px)
 static_assert(kResSumChars * kSmallAdvPx <= 208 - 12, "Results summary fits body");
@@ -136,22 +138,24 @@ static_assert(fits_px_p(kSmallAdvPx, K2_P("STOP  65535pt  999:59"), kResSumChars
 
 constexpr uint32_t kNoteMs = 2500;
 
+// Minus / Plus on a list of n rows: the ends stop.
+void step(Button b, uint8_t &sel, int n) {
+    if (b == Button::Minus) sel -= sel > 0;
+    else if (sel + 1 < n) sel++;
+}
+
+// The Ui's paint budget, or none (host tests, a whole repaint): everything is admitted.
 struct Budget {
-    PaintBudget *pbg = nullptr;
-    int cap;
-    int spent = 0;
-    Budget(int c, int s = 0) : cap(c), spent(s) {}
-    Budget(PaintBudget *p, int c) : pbg(p), cap(c) {}
-    bool admit(int px) {
-        if (pbg) {
-            if (!pbg->admit(px)) return false;
-            spent = pbg->spent;
-            return true;
-        }
-        if (cap >= (1 << 29) || px <= cap - spent) { spent += px; return true; }
-        return false;
+    PaintBudget *pbg;
+    int start = pbg ? pbg->spent : 0;
+    bool admit(int px) { return !pbg || pbg->admit(px); }
+    void spend(int px, bool pending) {   // painted by a part that keeps its own books
+        if (!pbg) return;
+        pbg->spent += px;
+        if (pending) pbg->defer();
     }
-    int left() const { return pbg ? pbg->left() : cap >= (1 << 29) ? (1 << 30) : std::max(0, cap - spent); }
+    bool used() const { return pbg && pbg->spent != start; }
+    int left() const { return pbg ? pbg->left() : 1 << 30; }
 };
 
 // A cached text cell under a paint budget: it repaints only when its text or colour changed and the budget admits its box.
@@ -169,36 +173,24 @@ PdSpecPage::PdSpecPage(UiContext &c) : PageBase(c, Page::Count, rail::kSpec, Ico
 
 PdSpecSession &PdSpecPage::session() const { return ctx_.ui->pd_spec(); }
 
-void PdSpecPage::put_kv(const kit::KvLayout &l, int row, int sig_idx, std::string_view text, uint16_t color, int box_px, int &spent, int cap
-                        K2_TRUNC_DEF) {
-    Budget b{cap, spent};
-    const Font &f = l.value_font ? *l.value_font : kSmall;
-    const int16_t y = static_cast<int16_t>(kit::kv_row_y(l, row) + kit::row_text_y(l.pitch, f.height));
-    put_cell(ctx_.content, f, l.value_x, y, l.value_chars, l.align, sig_[static_cast<std::size_t>(sig_idx)], text, color, box_px, b K2_TRUNC_ARG);
-    spent = b.spent;
+void PdSpecPage::put_kv(int row, std::string_view text, uint16_t color K2_TRUNC_DEF) {
+    constexpr const kit::KvLayout &l = kReviewKv;
+    static_assert(l.value_font == nullptr);
+    const int16_t y = static_cast<int16_t>(kit::kv_row_y(l, row) + kit::row_text_y(l.pitch, kSmall.height));
+    Budget b{nullptr};
+    put_cell(ctx_.content, kSmall, l.value_x, y, l.value_chars, l.align, sig_[static_cast<std::size_t>(row)], text, color, 0, b K2_TRUNC_ARG);
 }
 
 // ---- lifecycle ----------------------------------------------------------------------------------------------------------------------
 
 // A run going on opens on Running (or Waiting), a result nobody closed yet on Results, anything else on Review.
 void PdSpecPage::enter() {
-    confirm_until_ = 0;
     note_.clear();
     note_until_ = 0;
     res_sel_ = 0;
     from_lists_ = false;
-    const PdSpecSession &ss = session();
-    if (ss.list_held()) stage_ = Stage::Warning;
-    else if (ss.running()) stage_ = Stage::Running;
-    else if (ss.waiting()) stage_ = Stage::Waiting;
-    else if (ss.result_ready() && ss.run_no() != ctx_.keep.pdspec.closed_run) {
-        count();
-        stage_ = ss.run_rows() >= 2 ? Stage::Lists : Stage::Results;
-        lists_sel_ = static_cast<uint8_t>(ss.run_rows() - 1);
-    } else {
-        stage_ = Stage::Review;
-    }
-    laid_ = false;
+    go(live_stage(Stage::Review));
+    if (stage_ == Stage::Review && session().result_ready() && session().run_no() != ctx_.keep.pdspec.closed_run) open_result();
     foot_shown_ = false;
     sync_last();
 }
@@ -211,22 +203,42 @@ void PdSpecPage::leave() {
 
 void PdSpecPage::draw_static() { invalidate(); }
 
+// The stage's parts forget what they drew when it is laid again.
 void PdSpecPage::invalidate() {
     laid_ = false;
-    hero_.invalidate();
-    hero_tail_.n = 0;
-    hero_sig_ = 0;
-    hero_fine_ = false;
-    for (uint32_t &s : sig_) s = 0;
-    action_.invalidate();
-    prog_.invalidate();
-    grid_.invalidate();
-    bar_.invalidate();
     foot_.invalidate();
-    clock_s_ = 0xFFFFFFFF;
-    hero_ms_ = 0;
-    lad_key_ = 0;
-    res_sig_ = 0;
+}
+
+void PdSpecPage::begin_stage() {
+    const Surface &c = ctx_.content;
+    if (!ctx_.blank) gfx_fill(c, 0, kit::kBelowBar, c.w, static_cast<int16_t>(kFooterY - kit::kBelowBar), kBg);
+    for (uint32_t &s : sig_) s = 0;
+    hero_.invalidate();
+    laid_ = true;
+}
+
+void PdSpecPage::begin_rows(int16_t y, kit::RowList::RowFn fn) {
+    ctx_.rows.init(ctx_.content, y, fn, this);
+    ctx_.rows.restart();
+    ctx_.rows.invalidate();
+}
+
+void PdSpecPage::draw_rows(int count, int sel) {
+    ctx_.rows.set_count(count);
+    ctx_.rows.select(sel);
+    ctx_.rows.draw(ctx_.now, ctx_.budget);
+}
+
+PdSpecPage::Stage PdSpecPage::live_stage(Stage idle) const {
+    const PdSpecSession &ss = session();
+    return ss.list_held() ? Stage::Warning : ss.running() ? Stage::Running : ss.waiting() ? Stage::Waiting : idle;
+}
+
+void PdSpecPage::open_result() {
+    const int runs = session().run_rows();
+    count();
+    lists_sel_ = static_cast<uint8_t>(runs - 1);
+    go(runs >= 2 ? Stage::Lists : Stage::Results);
 }
 
 void PdSpecPage::go(Stage s) {
@@ -234,15 +246,6 @@ void PdSpecPage::go(Stage s) {
     laid_ = false;
     confirm_until_ = 0;
     if (s == Stage::Results || s == Stage::Warning) res_sel_ = 0;
-    if (s == Stage::Lists) ctx_.rows.invalidate();
-    if (s == Stage::Running || s == Stage::Waiting) {
-        clock_s_ = 0xFFFFFFFF;
-        hero_ms_ = 0;
-        hero_sig_ = 0;
-        hero_tail_.n = 0;
-        lad_key_ = 0;
-    }
-    if (s == Stage::Results) res_sig_ = 0;
 }
 
 specsec::Cell PdSpecPage::cell_at(int i) const {
@@ -256,31 +259,29 @@ unsigned PdSpecPage::fails_at(int i) const {
     return e ? e->agg(specsec::kToolOrder[static_cast<std::size_t>(i)]).fails : 0u;
 }
 
-// The counters as PdSpecSession::status() counts them (plus unverified / caps notes in tally_note_).
+PdSpecPage::CapsCells PdSpecPage::caps_cells() const {
+    CapsCells caps;
+    for (std::size_t i = 0; i < caps.size(); i++) caps[i] = cell_at(static_cast<int>(i));
+    return caps;
+}
+
+// The counters as PdSpecSession::status() counts them, with the unverified and caps notes apart.
 void PdSpecPage::count() {
     tally_ = {};
-    tally_note_ = 0;
     res_done_ = 0;
-    // The claim from the Caps cells, raised to R3.1 by any EPR check measured (spec_tool claim_of without an array of every cell).
-    std::array<specsec::Cell, specsec::kToolCaps> caps{};
-    bool epr = false;
+    bool epr = false;   // any EPR check measured raises the claim to R3.1 (spec_tool claim_of without an array of every cell)
     for (int i = 0; i < kRows; i++) {
         const specsec::Cell c = cell_at(i);
         const sc::Verdict v = c.verdict();
-        res_done_ += v == sc::Verdict::Pass || v == sc::Verdict::Fail || v == sc::Verdict::Skip || v == sc::Verdict::Unverified;
-        switch (v) {
-        case sc::Verdict::Pass:
-            tally_[0]++;
-            if (i < static_cast<int>(specsec::kToolCaps) && c.value != 0) tally_note_++;
-            break;
-        case sc::Verdict::Fail: tally_[1]++; break;
-        case sc::Verdict::Skip: tally_[2]++; break;
-        case sc::Verdict::Unverified: tally_note_++; break;
-        default: break;
+        if (v != sc::Verdict::Pending) {
+            constexpr uint8_t kSlot[] = {0, 0, 2, 3, 1};   // by sc::Verdict: its counter in tally_
+            tally_[kSlot[static_cast<std::size_t>(v)]]++;
+            res_done_++;
+            if (v == sc::Verdict::Pass && i < static_cast<int>(specsec::kToolCaps) && c.value != 0) tally_[1]++;
         }
-        if (i < static_cast<int>(specsec::kToolCaps)) caps[static_cast<std::size_t>(i)] = c;
         epr = epr || (sc::epr_check(specsec::kToolOrder[static_cast<std::size_t>(i)]) && c.measured());
     }
+    const CapsCells caps = caps_cells();
     const specsec::Cell &o = caps[0];
     claim_ = specsec::claim_sum(o.measured() && o.detailed() ? sc::claim_of(o.b, o.lo, 0, epr) : sc::Claim{}, caps.data());
     const sc::Engine *e = session().engine();
@@ -291,76 +292,44 @@ void PdSpecPage::count() {
 void PdSpecPage::running_row(int index, kit::ResultRowSpec &out) {
     out = {};
     out.label_w = kit::kResultLabelMinW;
-    const sc::Engine *e = session().engine();
-    if (index == 2) {
-        const unsigned n4[4] = {tally_[0], tally_note_, tally_[1], tally_[2]};
-        const char l4[4] = {'P', 'N', 'F', 'S'};
-        const kit::Verdict v4[4] = {tally_[0] ? kit::Verdict::Pass : kit::Verdict::None,
-                                    tally_note_ ? kit::Verdict::Noted : kit::Verdict::None,
-                                    tally_[1] ? kit::Verdict::Fail : kit::Verdict::None,
-                                    kit::Verdict::None};
-        const int order[4] = {0, 1, 2, 3};
-        int k = 0;
-        for (int idx : order) {
-            if (idx == 1 && tally_note_ == 0) continue;
-            StrBuf<8> t;
-            t.put_u32(n4[idx]).put_char(l4[idx]);
-            const std::size_t len = std::min<std::size_t>(t.view().size(), sizeof(run_txt_[k]) - 1);
-            std::memcpy(run_txt_[k], t.view().data(), len);
-            run_txt_[k][len] = '\0';
-            out.cells[k] = {v4[idx], std::string_view(run_txt_[k], len), {}};
-            ++k;
+    if (index > 1) {   // the tally: pass, noted (when any), fail, skip
+        constexpr kit::Verdict kLook[4] = {kit::Verdict::Pass, kit::Verdict::Noted, kit::Verdict::Fail, kit::Verdict::None};
+        run_txt_.clear();
+        for (int i = 0; i < 4; i++) {
+            const uint16_t n = tally_[static_cast<std::size_t>(i)];
+            if (i == 1 && n == 0) continue;
+            const std::size_t at = run_txt_.view().size();
+            run_txt_.put_u32(n).put_char("PNFS"[i]);
+            out.cells[out.n++] = {n ? kLook[i] : kit::Verdict::None, run_txt_.view().substr(at), {}};
         }
-        out.n = k;
         return;
     }
-    if (index < 0 || index > 1) return;
+    const sc::Engine *e = session().engine();
     const sc::Engine::Live lv = e ? e->live() : sc::Engine::Live{};
     const sc::Family fam = e ? e->family() : sc::Family::Transitions;
-    const LiveChip *chips = kChipsFixed;
-    sc::Check active = sc::Check::Count;
-    if (lv.phase == sc::Engine::PhaseKind::Setup && fam == sc::Family::Transitions && e && e->item() == 0) {
-        chips = kChipsCaps;
-        active = sc::Check::PdoOrder;
-    } else if (fam == sc::Family::Transitions) {
-        chips = kChipsFixed;
-        active = lv.phase == sc::Engine::PhaseKind::Measure ? sc::Check::Accuracy : sc::Check::AcceptTime;
+    LiveKind kind = kLiveCtrl;
+    if (fam == sc::Family::Transitions) {
+        kind = lv.phase == sc::Engine::PhaseKind::Setup && e && e->item() == 0 ? kLiveCaps : kLiveFixed;
     } else if (fam == sc::Family::Pps) {
-        if (lv.kind == sc::Engine::Point::Kind::Avs && lv.pos >= 8) {
-            chips = kChipsEavs;
-            active = sc::Check::EAvsAccuracy;
-        } else if (lv.kind == sc::Engine::Point::Kind::Avs) {
-            chips = kChipsAvs;
-            active = sc::Check::AvsAccuracy;
-        } else {
-            chips = kChipsPps;
-            active = sc::Check::PpsAccuracy;
-        }
-    } else {
-        chips = kChipsCtrl;
-        active = fam == sc::Family::PpsKeepAlive ? sc::Check::PpsKeepAlive
-               : fam == sc::Family::EprKeepAlive ? sc::Check::EprKeepAlive
-               : fam == sc::Family::HardReset    ? sc::Check::HrSafe0V
-                                                 : sc::Check::DetachSafe0V;
+        kind = lv.kind != sc::Engine::Point::Kind::Avs ? kLivePps : lv.pos >= 8 ? kLiveEavs : kLiveAvs;
     }
+    const LiveSet &set = kLive[kind];
+    const sc::Check active = kind == kLiveCtrl ? kLiveCtrlCheck[int(fam) - int(sc::Family::PpsKeepAlive)]
+                           : kind == kLiveFixed && lv.phase == sc::Engine::PhaseKind::Measure ? sc::Check::Accuracy : set.check[0];
     out.n = 4;
     for (int k = 0; k < 4; ++k) {
-        const LiveChip &ch = chips[index * 4 + k];
+        const int i = index * 4 + k;
+        const sc::Check ck = set.check[i];
         kit::Verdict v = kit::Verdict::Pending;
         if (e) {
-            const sc::Agg &a = e->agg(ch.check);
-            const bool noted = sc::def(ch.check).inferred || sc::marginal(ch.check, a);   // a note, never a fail look
-            if (ch.check == active && e->running() && a.skip == sc::Skip::None) {
-                v = (a.fails && !noted) ? kit::Verdict::Fail : kit::Verdict::Running;
-            } else if (a.fails && !noted) {
-                v = kit::Verdict::Fail;
-            } else if (a.n) {
-                v = noted ? kit::Verdict::Noted : kit::Verdict::Pass;
-            } else if (a.skip != sc::Skip::None) {
-                v = kit::Verdict::Skip;
-            }
+            const sc::Agg &a = e->agg(ck);
+            const bool noted = sc::def(ck).inferred || sc::marginal(ck, a);   // a note, never a fail look
+            if (a.fails && !noted) v = kit::Verdict::Fail;
+            else if (ck == active && e->running() && a.skip == sc::Skip::None) v = kit::Verdict::Running;
+            else if (a.n) v = noted ? kit::Verdict::Noted : kit::Verdict::Pass;
+            else if (a.skip != sc::Skip::None) v = kit::Verdict::Skip;
         }
-        out.cells[k] = {v, ch.label, {}};
+        out.cells[k] = {v, kChipLabel[set.label][i], {}};
     }
 }
 
@@ -378,13 +347,14 @@ void PdSpecPage::result_row_fn(void *ctx, int index, kit::ResultRowSpec &out) { 
 
 // ---- footer -------------------------------------------------------------------------------------------------------------------------
 
-void PdSpecPage::say(const char *text, uint16_t color) {
+void PdSpecPage::say(const char *text) {
     note_.clear();
     note_.put(text);
-    note_color_ = color;
     note_until_ = ctx_.now + kNoteMs;
     if (note_until_ == 0) note_until_ = 1;
 }
+
+void PdSpecPage::toast(FooterTone tone, std::string_view text) { ctx_.toast.show(tone, text, ctx_.now, kToastDefaultMs, true); }
 
 // Only a Caution or Error line is drawn (the pages carry their own words); a refusal for a moment, a stopped run, a card that failed.
 void PdSpecPage::compose_footer(uint32_t now_ms) {
@@ -395,24 +365,22 @@ void PdSpecPage::compose_footer(uint32_t now_ms) {
         note_.clear();
     }
     if (!note_.view().empty()) {
-        foot_tone_ = note_color_ == kDim ? FooterTone::Info : footer_tone_of(note_color_);
+        foot_tone_ = FooterTone::Caution;
         foot_text_.put(note_.view());
         return;
     }
     if (stage_ != Stage::Results) return;
-    const auto st = static_cast<sc::Stop>(res_stop_);
-    if (st != sc::Stop::Done && st != sc::Stop::Cancelled && st != sc::Stop::None) {
+    const PdSpecSession &ss = session();
+    const auto save = ss.save();
+    const char *caution = stop_fault() ? stop_foot(res_stop_)
+                        : save == PdSpecSession::Save::Failed ? kNotSaved
+                        : save == PdSpecSession::Save::Partial ? (ss.run_full() ? kRunFull : kRunNotSaved) : nullptr;
+    if (caution) {
         foot_tone_ = FooterTone::Caution;
-        foot_text_.put(kStopFoot[std::min<std::size_t>(res_stop_, std::size(kStopFoot) - 1)]);
-    } else if (session().save() == PdSpecSession::Save::Failed) {
-        foot_tone_ = FooterTone::Caution;
-        foot_text_.put(kNotSaved);
-    } else if (session().save() == PdSpecSession::Save::Partial) {
-        foot_tone_ = FooterTone::Caution;
-        foot_text_.put(session().run_full() ? kRunFull : kRunNotSaved);
-    } else if (session().save() == PdSpecSession::Save::Same) {
+        foot_text_.put(caution);
+    } else if (save == PdSpecSession::Save::Same) {
         foot_tone_ = FooterTone::Ok;   // a state, not an alarm
-        foot_text_.put(kRunSame).put_u32(session().seen());
+        foot_text_.put(kRunSame).put_u32(ss.seen());
     }
 }
 
@@ -422,11 +390,11 @@ bool PdSpecPage::start_run() {
     PdSpecSession &ss = session();
     const sc::StartResult r = ss.start_waiting(0, ctx_.now, ctx_.keep.pdspec.unlocks ? sc::kOptUnlocks : 0);
     if (r == sc::StartResult::Ok) {
-        go(ss.list_held() ? Stage::Warning : ss.running() ? Stage::Running : Stage::Waiting);
+        go(live_stage(Stage::Waiting));
         return true;
     }
     if (r == sc::StartResult::NoCable) return false;   // the session's toast names the reason
-    say(kRefusal[std::min<std::size_t>(static_cast<std::size_t>(r), std::size(kRefusal) - 1)], kCaution);
+    say(kRefusal[std::min<std::size_t>(static_cast<std::size_t>(r), std::size(kRefusal) - 1)]);
     return false;
 }
 
@@ -456,7 +424,7 @@ void PdSpecPage::sync_last() {
     last_no_ = no;
     last_name_.clear();
     last_name_.put(name.view());
-    if (no == 0) last_focus_ = false;
+    if (no == 0 && focus_ == kFocusLast) focus_ = kFocusStart;
     laid_ = false;
 }
 
@@ -484,62 +452,53 @@ void PdSpecPage::last_row_fn(void *ctx, int index, bool, kit::RowSpec &out) {
     out.note = fits ? std::string_view{} : self->last_name_.view();   // the note only for a name the tail cannot hold
 }
 
-bool PdSpecPage::open_last() {
-    ctx_.keep.pdspec.open_card = last_no_;
+bool PdSpecPage::open_card(uint16_t no) {
+    ctx_.keep.pdspec.open_card = no;
     if (ctx_.ui->push_menu(Menu::Cards, ctx_.now)) return true;
     ctx_.keep.pdspec.open_card = 0;
-    say(kRefusal[1], kCaution);
-    update(ctx_.now);
-    return true;
+    say(kRefusal[1]);
+    return false;
 }
 
 void PdSpecPage::paint_review(uint32_t now_ms) {
     const Surface &c = ctx_.content;
     sync_last();
     if (!laid_) {
-        if (!ctx_.blank) gfx_fill(c, 0, kit::kBelowBar, c.w, static_cast<int16_t>(kFooterY - kit::kBelowBar), kBg);
+        begin_stage();
         kit::kv_static(c, kReviewKv, kReviewKeys, kReviewRows);
         gfx_fill(c, 0, kReviewRuleY, c.w, 2, kRule);
         action_.init(c, kActionY, kActionH);
-        ctx_.rows.init(c, kLastY, &PdSpecPage::last_row_fn, this);
-        ctx_.rows.restart();
-        ctx_.rows.invalidate();
-        for (uint32_t &s : sig_) s = 0;
-        laid_ = true;
+        begin_rows(kLastY, &PdSpecPage::last_row_fn);
     }
-    int spent = 0;
     StrBuf<24> t;
     const pd::SourceCaps &caps = fusb302::caps();
     if (caps.valid) put_charger_line(t, caps, kReviewKv.value_chars);
-    put_kv(kReviewKv, 0, 0, t.view().empty() ? std::string_view{kNoCharger} : t.view(), t.view().empty() ? kDim : kText, 0, spent, kUnbounded);
+    const bool none = t.empty();
+    if (none) t.put(kNoCharger);
+    put_kv(0, t.view(), none ? kDim : kText);
     t.clear();
     t.put_u32(static_cast<uint32_t>(kRows)).put(K2_P(" checks"));
-    put_kv(kReviewKv, 1, 1, t.view(), kText, 0, spent, kUnbounded);
+    put_kv(1, t.view(), kText);
     t.clear();
     const int32_t ma = ctx_.pm_online ? std::abs(ctx_.pm.current_ma) : 0;
     if (ctx_.pm_online) t.put_fixed(ma, 2).put_char('A');
     else t.put(kNoMeter);
-    put_kv(kReviewKv, 2, 2, t.view(), !ctx_.pm_online ? kDim : ma > sc::kLoadAbortMa ? kCaution : kAmp, 0, spent, kUnbounded);
+    put_kv(2, t.view(), !ctx_.pm_online ? kDim : ma > sc::kLoadAbortMa ? kCaution : kAmp);
 
     if (confirm_until_ != 0) {
         pg::draw_countdown(action_, K2_P("CONFIRM"), confirm_until_, now_ms);
     } else {
-        action_.draw_idle(K2_P("START"), kHint, nullptr, !session().self_supplied() && !last_focus_ && !unl_focus_);
+        action_.draw_idle(K2_P("START"), kHint, nullptr, !session().self_supplied() && focus_ == kFocusStart);
     }
-    ctx_.rows.set_count(last_no_ != 0 ? 2 : 1);
-    ctx_.rows.select(unl_focus_ ? 0 : last_focus_ ? 1 : -1);
-    ctx_.rows.draw(now_ms, ctx_.budget);
+    draw_rows(last_no_ != 0 ? 2 : 1, focus_ - 1);
 }
 
 void PdSpecPage::paint_waiting(uint32_t now_ms) {
     const Surface &c = ctx_.content;
     const PdSpecSession &ss = session();
     if (!laid_) {
-        if (!ctx_.blank) gfx_fill(c, 0, kit::kBelowBar, c.w, static_cast<int16_t>(kFooterY - kit::kBelowBar), kBg);
+        begin_stage();
         runbody::lay_wait(c);
-        for (uint32_t &s : sig_) s = 0;
-        hero_.invalidate();
-        laid_ = true;
     }
     runbody::WaitIn in;   // the charger test's Waiting panel: the same hero, lines, give-up bar and checklist
     in.total_ms = ss.wait_total_ms() ? ss.wait_total_ms() : 1u;
@@ -640,7 +599,7 @@ runview::Scale bar_scale_of(const sc::Engine::Live &lv, ct::PassBand pb) {
 void PdSpecPage::paint_running(uint32_t now_ms) {
     const Surface &c = ctx_.content;
     if (!laid_) {
-        if (!ctx_.blank) gfx_fill(c, 0, kit::kBelowBar, c.w, static_cast<int16_t>(kFooterY - kit::kBelowBar), kBg);
+        begin_stage();
         prog_.init(c, 0, runlay::kBarY, c.w);
         runbody::lay(c);
         grid_.init(c, runlay::kCellsY, static_cast<int16_t>(c.h), result_row_fn, this);
@@ -648,23 +607,16 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
         grid_.set_first(0);
         grid_.set_count(3);
         bar_.bind(c, runlay::kWinBarX, runlay::kWinBarY, runlay::kWinBarW, runlay::kWinBarH);
-        for (uint32_t &s : sig_) s = 0;
-        hero_.invalidate();
         hero_tail_.n = 0;
-        hero_sig_ = 0;
-        hero_color_ = 0;
-        hero_fine_ = false;
+        hero_color_ = 0;   // the hero is drawn whole, whatever its text
         hero_ms_ = 0;
-        clock_s_ = 0xFFFFFFFF;
         lad_key_ = 0;
-        laid_ = true;
     }
     const PdSpecSession &ss = session();
     const sc::Engine *e = ss.engine();
     const sc::Engine::Live lv = e ? e->live() : sc::Engine::Live{};
     count();
-    PaintBudget *const pbg = ctx_.budget;
-    Budget b{pbg, pbg ? pbg->cap : (1 << 30)};
+    Budget b{ctx_.budget};
     const int cell16 = kSmall.adv * kSmall.height;
     const int cell12 = kLabelFont.adv * kLabelFont.height;
     const int hero_px = 4 * kBig.adv * kBig.height + kMid.adv * kMid.height;
@@ -679,15 +631,11 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
         if (e && e->items()) it.put_u32(std::min<uint32_t>(e->item() + 1u, e->items())).put_char('/').put_u32(e->items());
         put_cell(c, kLabelFont, kRunItemX, static_cast<int16_t>(runlay::kStripY + 3), 6, Align::Right, sig_[1], it.view(), kDim, 6 * cell12, b);
     }
-    const uint32_t secs = (e ? e->elapsed_ms(now_ms) : 0u) / 1000u;
-    if (secs != clock_s_) {
+    {
         StrBuf<8> clk;
-        runview::put_clock(clk, secs);
-        if (b.admit(runview::kClockCells * cell12)) {
-            kit::text_cell(c, kLabelFont, kRunClockX, static_cast<int16_t>(runlay::kStripY + 3), runview::kClockCells, kit::CellAlign::RightEdge, false,
-                           clk.view(), kDim);
-            clock_s_ = secs;
-        }
+        runview::put_clock(clk, (e ? e->elapsed_ms(now_ms) : 0u) / 1000u);
+        put_cell(c, kLabelFont, kRunClockX, static_cast<int16_t>(runlay::kStripY + 3), runview::kClockCells, Align::Right, sig_[4], clk.view(), kDim,
+                 runview::kClockCells * cell12, b);
     }
     unsigned fams = e ? e->families() & sc::kAllFamilies : 0u;
     if (fams == 0) fams = sc::kAllFamilies;
@@ -744,8 +692,7 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
     // 5. The Window row (min ... set ... max) and the Error row.
     const ct::PassBand pb = pass_band_of(lv);
     runbody::Window w;
-    runbody::window_of(w, static_cast<int>(lv.target_mv), pb, lv.kind == sc::Engine::Point::Kind::Pps || lv.kind == sc::Engine::Point::Kind::Avs,
-                       lv.judged, vbus);
+    runbody::window_of(w, static_cast<int>(lv.target_mv), pb, fine, lv.judged, vbus);
     if (w.sig != sig_[5] && b.admit(runbody::kWindowPx)) {
         sig_[5] = w.sig;
         runbody::paint_window(c, w);
@@ -762,36 +709,25 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
         }
         bar_.needle(vbus, w.out ? kError : kVolt);
         const int room = b.left();
-        if (room > 0) {
-            const int px = bar_.paint(room);
-            if (pbg) pbg->spent += px;
-            b.spent += px;
-        }
-        if (pbg && bar_.pending()) pbg->defer();
+        const int px = room > 0 ? bar_.paint(room) : 0;
+        b.spend(px, bar_.pending());
     }
 
     // 7. Live check chips + run tally in bottom-right ResultGrid.
     {
-        const int ds = grid_.sync_dots();
-        if (pbg) pbg->spent += ds;
-        b.spent += ds;
-        grid_.set_count(3);
+        b.spend(grid_.sync_dots(), false);
         const int room = b.left();
-        const int drawn = room > 0 ? grid_.draw_some(room, -1, pbg && b.spent != 0) : 0;
-        if (pbg) {
-            pbg->spent += drawn;
-            if (grid_.pending()) pbg->defer();
-        }
-        b.spent += drawn;
+        const int drawn = room > 0 ? grid_.draw_some(room, -1, b.used()) : 0;
+        b.spend(drawn, grid_.pending());
     }
 }
 
 void PdSpecPage::paint_results() {
     const Surface &c = ctx_.content;
     if (!laid_) {
-        if (!ctx_.blank) gfx_fill(c, 0, kit::kBelowBar, c.w, static_cast<int16_t>(kFooterY - kit::kBelowBar), kBg);
+        begin_stage();
         // the charger test's Results strip: done/total, then pass / noted (amber, when any) / fail / skip; no clock
-        const runbody::StripIn si{res_done_, unsigned(kRows), {tally_[0], tally_note_, tally_[1], tally_[2]}, kit::Verdict::Noted};
+        const runbody::StripIn si{res_done_, unsigned(kRows), {tally_[0], tally_[1], tally_[2], tally_[3]}, kit::Verdict::Noted};
         runbody::paint_strip(c, runlay::kStripY, si, runview::strip_layout(si.done, si.total, si.n, c.w, false));
         gfx_fill(c, 0, runlay::kResBandH, c.w, 1, kRule);
         gfx_fill(c, 0, runlay::kResRule2Y, c.w, 2, kRule);
@@ -799,19 +735,18 @@ void PdSpecPage::paint_results() {
         grid_.pin_heading(true);
         grid_.set_first(0);
         res_sig_ = 0;
-        laid_ = true;
     }
     const sc::Engine *e = session().engine();
     const uint16_t score = e ? e->score() : 0u;
     const sc::Cable cab = e ? e->cable() : sc::Cable{};
-    const auto st = static_cast<sc::Stop>(res_stop_);
-    const bool fault = st != sc::Stop::Done && st != sc::Stop::Cancelled && st != sc::Stop::None;
-    const uint32_t sig = mix_u32(mix_u32(score, res_secs_), (uint32_t(res_stop_) << 16) ^ (uint32_t(tally_[1] > 0) << 15) ^ cab.id ^ cab.epr()) | 1u;
+    const bool fails = tally_[2] > 0;
+    const uint32_t sig = mix_u32(mix_u32(score, res_secs_), (uint32_t(res_stop_) << 16) ^ (uint32_t(fails) << 15) ^ cab.id ^ cab.epr()) | 1u;
     if (sig != res_sig_) {
         res_sig_ = sig;
-        const uint16_t ink = fault || tally_[1] ? kError : st == sc::Stop::Cancelled ? kCaution : kOk;
+        const bool stopped = res_stop_ > static_cast<uint8_t>(sc::Stop::Done);
+        const uint16_t ink = stop_fault() || fails ? kError : stopped ? kCaution : kOk;
         StrBuf<32> s;
-        s.put(fault ? K2_P("STOP") : tally_[1] ? K2_P("FAIL") : st == sc::Stop::Cancelled ? K2_P("STOP") : K2_P("PASS")).put("  ");
+        s.put(fails && !stop_fault() ? K2_P("FAIL") : stopped ? K2_P("STOP") : K2_P("PASS")).put("  ");
         s.put_u32(score).put("pt  ");
         runview::put_clock(s, res_secs_);
         const char *cstr = (cab.id == sc::kCableUnset || cab.unread()) ? nullptr : cab.epr() ? "EPR" : cab.a5() ? "5A" : "3A";
@@ -827,31 +762,17 @@ void PdSpecPage::paint_results() {
 void PdSpecPage::update(uint32_t now_ms) {
     // The session decides Running and Waiting: a run started elsewhere (the remote, the shell) shows here, and its end opens the result.
     const PdSpecSession &ss = session();
-    if (ss.list_held()) {
-        if (stage_ != Stage::Warning) go(Stage::Warning);
-    } else if (stage_ == Stage::Warning && !ss.running() && !ss.waiting()) {   // cancelled elsewhere (the shell, the inline guard)
+    const Stage live = live_stage(Stage::Review);
+    if (live != Stage::Review) {
+        if (live != stage_) go(live);
+    } else if (stage_ == Stage::Warning) {   // cancelled elsewhere (the shell, the inline guard)
         go(Stage::Review);
-    } else if (ss.running() && stage_ != Stage::Running) {
-        go(Stage::Running);
-    } else if (ss.waiting() && !ss.running() && stage_ != Stage::Waiting) {
-        go(Stage::Waiting);
-    } else if (stage_ == Stage::Running && !ss.running() && ss.between()) {
-        // the START goes on in its next run (a list change, the next unlock pass): the page stays on Running
-    } else if (stage_ == Stage::Running && !ss.running()) {
-        if (ss.result_ready()) {
-            count();
-            if (ss.run_rows() >= 2) {
-                lists_sel_ = static_cast<uint8_t>(ss.run_rows() - 1);
-                go(Stage::Lists);
-            } else {
-                go(Stage::Results);
-            }
-        } else {
-            go(Stage::Review);
-        }
-    } else if (stage_ == Stage::Waiting && !ss.waiting() && !ss.running()) {   // the wait gave up
+    } else if (stage_ == Stage::Running && !ss.between()) {   // between: the START goes on in its next run (a list change, an unlock pass)
+        if (ss.result_ready()) open_result();
+        else go(Stage::Review);
+    } else if (stage_ == Stage::Waiting) {   // the wait gave up
         const auto r = static_cast<std::size_t>(ss.last_start());
-        if (r != 0 && r < std::size(kRefusal)) say(kRefusal[r], kCaution);
+        if (r != 0 && r < std::size(kRefusal)) say(kRefusal[r]);
         go(Stage::Review);
     }
     if (confirm_until_ != 0 && static_cast<int32_t>(now_ms - confirm_until_) >= 0) confirm_until_ = 0;   // the window ran out
@@ -887,12 +808,9 @@ bool PdSpecPage::on_review(Event e) {
         // Plus moves the focus down START -> Unlocks -> "Last result", Minus back up.
         bool moved = false;
         if (e.button != Button::Back) {
-            int at = last_focus_ ? 2 : unl_focus_ ? 1 : 0;
-            const int top = last_no_ != 0 ? 2 : 1;
-            const int to = e.button == Button::Plus ? std::min(at + 1, top) : std::max(at - 1, 0);
-            moved = to != at;
-            last_focus_ = to == 2;
-            unl_focus_ = to == 1;
+            const uint8_t at = focus_;
+            step(e.button, focus_, last_no_ != 0 ? kFocusLast + 1 : kFocusLast);
+            moved = focus_ != at;
         }
         return armed || moved;
     }
@@ -900,7 +818,7 @@ bool PdSpecPage::on_review(Event e) {
         confirm_until_ = 0;
         start_run();
     } else if (const char *busy = ss.busy_reason()) {
-        say(busy, kCaution);                    // refuse before the arm: nothing to confirm
+        say(busy);                              // refuse before the arm: nothing to confirm
     } else {
         confirm_until_ = ctx_.now + Ui::kConfirmWindowMs;
         if (confirm_until_ == 0) confirm_until_ = 1;
@@ -922,31 +840,28 @@ bool PdSpecPage::on_results(Event e) {
         go(Stage::Review);
         return true;
     case Button::Minus:
-        if (res_sel_ > 0) res_sel_--;
-        return true;
-    case Button::Plus:
-        if (res_sel_ + 1 < kGridRows) res_sel_++;
-        return true;
+    case Button::Plus: step(e.button, res_sel_, kGridRows); return true;
     case Button::Ok: {   // the check's value and limit, over the counter strip; the Claim row: the first rule missed
         if (res_sel_ == 0) {
-            std::array<specsec::Cell, specsec::kToolCaps> caps{};
-            for (std::size_t i = 0; i < caps.size(); i++) caps[i] = cell_at(static_cast<int>(i));
+            const CapsCells caps = caps_cells();
             StrBuf<48> s;
             const FooterTone tone = spectext::claim_toast(claim_, caps.data(), s);
-            ctx_.toast.show(tone, s.view(), ctx_.now, kToastDefaultMs, true);
+            toast(tone, s.view());
             return true;
         }
         const int t = spectext::view_tool(res_sel_ - 1);
         const int check_id = static_cast<int>(specsec::kToolOrder[static_cast<std::size_t>(t)]);
         const specsec::Cell cell = cell_at(t);
         const unsigned nf = fails_at(t);
+        const sc::CheckDef &d = sc::kDefs[static_cast<std::size_t>(check_id)];
+        const auto put_measured = [&](StrBufBase &b) { spectext::put_value(b, d.unit, specsec::dequantize(d.unit, cell.value)); };
+        const bool order = spectext::is_order(check_id);
+        const bool unverified = cell.verdict() == sc::Verdict::Unverified;
         StrBuf<64> s;
         FooterTone tone = spectext::check_toast(check_id, cell, s, nf);
-        if (cell.verdict() == sc::Verdict::Unverified && !spectext::is_order(check_id) && cell.detailed() &&
-            !sc::marginal_check(static_cast<sc::Check>(check_id))) {
-            const sc::CheckDef &d = sc::kDefs[static_cast<std::size_t>(check_id)];
+        if (unverified && !order && cell.detailed() && !sc::marginal_check(static_cast<sc::Check>(check_id))) {
             s.clear();
-            spectext::put_value(s, d.unit, specsec::dequantize(d.unit, cell.value));
+            put_measured(s);
             const std::size_t bare = s.size();
             s.put(K2_P(" (K2 "));
             spectext::put_limit(s, d, cell);
@@ -957,19 +872,15 @@ bool PdSpecPage::on_results(Event e) {
             }
             tone = FooterTone::Info;
         }
-        if (cell.measured() && cell.detailed() && (nf > 0 || cell.verdict() == sc::Verdict::Unverified)) {
+        if (cell.measured() && cell.detailed() && (nf > 0 || unverified)) {
             StrBuf<32> w;
             if (spectext::put_where(check_id, cell.a, cell.b, w)) {
-                if (static_cast<std::size_t>(s.size()) + 2 + static_cast<std::size_t>(w.size()) <= static_cast<std::size_t>(kToastCells)) {
+                if (s.size() + 2u + w.size() <= static_cast<std::size_t>(kToastCells)) {
                     s.put(", ").put(w.view());
                 } else if (nf > 0) {
-                    const sc::CheckDef &d = sc::kDefs[static_cast<std::size_t>(check_id)];
                     StrBuf<48> compact;
-                    if (spectext::is_order(check_id)) {
-                        spectext::put_word(compact, check_id, cell.value, cell.b, cell.lo);
-                    } else {
-                        spectext::put_value(compact, d.unit, specsec::dequantize(d.unit, cell.value));
-                    }
+                    if (order) spectext::put_word(compact, check_id, cell.value, cell.b, cell.lo);
+                    else put_measured(compact);
                     compact.put(", ").put(w.view());
                     if (compact.size() <= static_cast<std::size_t>(kToastCells)) {
                         s.clear();
@@ -984,7 +895,7 @@ bool PdSpecPage::on_results(Event e) {
             s.put(K2_P("PPS withdrawn until re-attach"));
             tone = FooterTone::Caution;
         }
-        ctx_.toast.show(tone, s.view(), ctx_.now, kToastDefaultMs, true);
+        toast(tone, s.view());
         return true;
     }
     }
@@ -1021,7 +932,7 @@ void PdSpecPage::list_row(int i, kit::RowSpec &out) {
             ltext_.put(kNoOffers);
         }
         if (stopped) {
-            lnote_.put(kStopFoot[std::min<std::size_t>(r.stop, std::size(kStopFoot) - 1)]);
+            lnote_.put(stop_foot(r.stop));
         } else {
             if (r.pass < std::size(kPassName) && ss.unlocks()) lnote_.put(kPassName[r.pass]).put(". ");
             if (r.fails != 0) lnote_.put_u32(r.fails).put(r.fails == 1 ? K2_P(" fail, score ") : K2_P(" fails, score "));
@@ -1041,20 +952,13 @@ void PdSpecPage::list_row(int i, kit::RowSpec &out) {
 void PdSpecPage::lists_row_fn(void *ctx, int index, bool, kit::RowSpec &out) { static_cast<PdSpecPage *>(ctx)->list_row(index, out); }
 
 void PdSpecPage::paint_lists() {
-    const Surface &c = ctx_.content;
-    const PdSpecSession &ss = session();
     if (!laid_) {
-        if (ctx_.budget && !ctx_.budget->admit(static_cast<int>(c.w) * 24, true)) return;
-        if (!ctx_.blank) gfx_fill(c, 0, kit::kBelowBar, c.w, static_cast<int16_t>(kFooterY - kit::kBelowBar), kBg);
+        if (ctx_.budget && !ctx_.budget->admit(static_cast<int>(ctx_.content.w) * 24, true)) return;
+        begin_stage();
         foot_.invalidate();
-        ctx_.rows.init(c, kit::kBodyY, &PdSpecPage::lists_row_fn, this);
-        ctx_.rows.restart();
-        ctx_.rows.invalidate();
-        laid_ = true;
+        begin_rows(kit::kBodyY, &PdSpecPage::lists_row_fn);
     }
-    ctx_.rows.set_count(ss.run_rows());
-    ctx_.rows.select(lists_sel_);
-    ctx_.rows.draw(ctx_.now, ctx_.budget);
+    draw_rows(session().run_rows(), lists_sel_);
 }
 
 // OK on a row: the run in RAM opens on Results, an earlier run on its card's PD SPEC section.
@@ -1064,7 +968,7 @@ bool PdSpecPage::open_list_card(int i) {
     if (r.flags & PdSpecSession::kRowSame) {
         StrBuf<48> s;
         s.put(K2_P("Same list as list ")).put_u32(r.ref ? r.ref : 1u).put(K2_P(". Nothing measured"));
-        ctx_.toast.show(FooterTone::Info, s.view(), ctx_.now, kToastDefaultMs, true);
+        toast(FooterTone::Info, s.view());
         return true;
     }
     if (i + 1 == ss.run_rows() && ss.result_ready()) {
@@ -1075,29 +979,21 @@ bool PdSpecPage::open_list_card(int i) {
     }
     const uint16_t card = ss.run_card(i);
     if (card == 0) {
-        ctx_.toast.show(FooterTone::Caution, kLNotSaved, ctx_.now, kToastDefaultMs, true);
+        toast(FooterTone::Caution, kLNotSaved);
         return true;
     }
-    ctx_.keep.pdspec.open_card = card;
-    if (ctx_.ui->push_menu(Menu::Cards, ctx_.now)) return true;
-    ctx_.keep.pdspec.open_card = 0;
-    say(kRefusal[1], kCaution);
+    open_card(card);
     return true;
 }
 
 bool PdSpecPage::on_lists(Event e) {
-    const int n = session().run_rows();
     switch (e.button) {
     case Button::Back:
         ctx_.keep.pdspec.closed_run = session().run_no();
         go(Stage::Review);
         return true;
     case Button::Minus:
-        if (lists_sel_ > 0) lists_sel_--;
-        return true;
-    case Button::Plus:
-        if (lists_sel_ + 1 < n) lists_sel_++;
-        return true;
+    case Button::Plus: step(e.button, lists_sel_, session().run_rows()); return true;
     case Button::Ok: return open_list_card(lists_sel_);
     }
     return false;
@@ -1115,45 +1011,27 @@ void PdSpecPage::paint_warning() {
         if (ctx_.budget && !ctx_.budget->admit(static_cast<int>(c.w) * 44 + 1200, true)) return;
         const report_card::ListWarn &w = session().list_warning();
         char head[report_card::kWarnChars + 1], pair[report_card::kWarnBytes + 1];
-        if (!ctx_.blank) gfx_fill(c, 0, kit::kBelowBar, c.w, static_cast<int16_t>(kFooterY - kit::kBelowBar), kBg);
+        begin_stage();
         foot_.invalidate();   // the fill covers the footer's place
         kit::draw_alert_band(c, kit::kBodyY, false, K2_PSV("List changed"));
         gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 46, std::string_view(head, report_card::warn_head(w, head, sizeof head)), kText, kBg);
         gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 26, std::string_view(pair, report_card::warn_pair(w, pair, sizeof pair)), kText, kBg);
         gfx_text(c, kSmall, 6, runlay::kRefuseRowsY - 6, K2_PSV("Other port in use?"), kDim, kBg);   // the hint: a line of the band, not a pill
-        ctx_.rows.init(c, runlay::kListWarnRowsY, &PdSpecPage::warn_row_fn, this);
-        ctx_.rows.restart();
-        ctx_.rows.invalidate();
-        laid_ = true;
+        begin_rows(runlay::kListWarnRowsY, &PdSpecPage::warn_row_fn);
     }
-    ctx_.rows.set_count(2);
-    ctx_.rows.select(res_sel_);
-    ctx_.rows.draw(ctx_.now, ctx_.budget);
+    draw_rows(2, res_sel_);
 }
 
 bool PdSpecPage::on_warning(Event e) {
     PdSpecSession &ss = session();
     switch (e.button) {
     case Button::Minus:
-        if (res_sel_ > 0) res_sel_--;
-        return true;
-    case Button::Plus:
-        if (res_sel_ < 1) res_sel_++;
-        return true;
+    case Button::Plus: step(e.button, res_sel_, 2); return true;
     case Button::Back:
-        ss.list_abort();               // Rd back, nothing started
-        go(Stage::Review);
-        return true;
     case Button::Ok:
-        if (res_sel_ != 0) {
-            ss.list_abort();
-            go(Stage::Review);
-        } else {
-            ss.list_continue(ctx_.now); // Start anyway: the run, or the wait for the charger
-            if (ss.running()) go(Stage::Running);
-            else if (ss.waiting()) go(Stage::Waiting);
-            else go(Stage::Review);     // it did not start: update() names the refusal
-        }
+        if (e.button == Button::Back || res_sel_ != 0) ss.list_abort();   // Rd back, nothing started
+        else ss.list_continue(ctx_.now);                                  // Start anyway: the run, or the wait for the charger
+        go(live_stage(Stage::Review));   // Review after a start that failed: update() names the refusal
         return true;
     }
     return false;
@@ -1166,11 +1044,11 @@ bool PdSpecPage::share() {
     const std::size_t len = session().share_record(buf);
     if (len == 0) {
         ctx_.ui->share_release();
-        say(kNoShare, kCaution);
+        say(kNoShare);
         return true;
     }
     if (!ctx_.ui->open_share(qrshare::Type::PdSpec, qrshare::kSchemaPdSpec, "PD Spec", len, ctx_.now))   // k2-plain: share title is memcpy'd
-        say(kShareBusy, kCaution);   // a release still running (push_menu refuses every menu then)
+        say(kShareBusy);   // a release still running (push_menu refuses every menu then)
     return true;
 }
 
@@ -1180,8 +1058,11 @@ bool PdSpecPage::on_event(Event e) {
     bool used = false;
     switch (stage_) {
     case Stage::Review:
-        if (e.button == Button::Ok && last_focus_ && last_no_ != 0) return open_last();   // the Cards page took over: no repaint here
-        if (e.button == Button::Ok && unl_focus_) {   // the toggle
+        if (e.button == Button::Ok && focus_ == kFocusLast && last_no_ != 0) {
+            if (!open_card(last_no_)) update(ctx_.now);   // else the Cards page took over: no repaint here
+            return true;
+        }
+        if (e.button == Button::Ok && focus_ == kFocusUnlocks) {   // the toggle
             ctx_.keep.pdspec.unlocks = !ctx_.keep.pdspec.unlocks;
             ctx_.rows.invalidate();
             update(ctx_.now);
@@ -1219,8 +1100,8 @@ Strip PdSpecPage::labels() const {
     Strip l = base_labels();
     switch (stage_) {
     case Stage::Review:
-        l = list_strip(l, last_focus_ ? 2 : unl_focus_ ? 1 : 0, last_no_ != 0 ? 3 : 2);   // START, Unlocks, then "Last result"
-        l[Button::Ok] = last_focus_ ? sl::Open : unl_focus_ ? sl::Toggle : confirm_until_ != 0 ? sl::Confirm : sl::Start;
+        l = list_strip(l, focus_, last_no_ != 0 ? 3 : 2);   // START, Unlocks, then "Last result"
+        l[Button::Ok] = focus_ == kFocusLast ? sl::Open : focus_ == kFocusUnlocks ? sl::Toggle : confirm_until_ != 0 ? sl::Confirm : sl::Start;
         break;
     case Stage::Waiting:
     case Stage::Running:
