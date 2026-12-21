@@ -55,6 +55,7 @@ public:
     void attach() override { fusb302::unit_attach(false); }
     void hold() override { fusb302::unit_hold(false); }
     pd::Err request(pd::Choice c) override { return fusb302::sink_request(c, true); }
+    pd::Err ask_epr_list() override { return fusb302::epr_info_request(false); }
     void release() override { fusb302::sink_release(); }
 
     void record(std::uint8_t seq, const twin::live::Slot& s) override {
@@ -117,6 +118,7 @@ twin::live::Input make_input(const LiveCtx& c) {
     in.now = c.now;
     in.vbus_mv = c.vbus_fast_mv;
     in.caps = &fusb302::caps();   // the real list, never the debug fake one
+    in.epr = &fusb302::epr_info_list();   // the EPR list read beside it (invalid until asked: the run asks after each attach)
     in.caps_seq = fusb302::caps_count();
     in.sink = fusb302::sink_status();
     in.facts = facts_now();

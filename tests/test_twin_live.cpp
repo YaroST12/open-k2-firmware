@@ -43,7 +43,7 @@ const Twin kOp15 = twin_of({0x2601912C, 0x0002D12C, 0x0003C12C, 0xC0DC3264}, "OP
 const pd::SourceCaps kC1 = caps_of({0x0A01912C, 0x0002D12C, 0x0003C12C, 0x0004B12C, 0x0006412C, 0xC8DC323C, 0xC990323C});
 
 enum class Mode { Grant, Reject, NoPsRdy, Timeout, OutOfBand, Over, Reset };
-enum class Ev { None, Dark, Attach, Reply, Release, Wake };
+enum class Ev { None, Dark, Attach, Reply, Release, Wake, EprList };
 
 // The charger behind the K2, the Env the runner talks to, and the clock: step() advances 10 ms at a time.
 struct Sim : Env {
@@ -52,6 +52,10 @@ struct Sim : Env {
     std::map<std::uint8_t, Slot> recorded;
     pd::SourceCaps caps = kC1, caps_after = kC1;
     pd::SourceCaps epr_list{};   // the EPR list read beside the SPR one (invalid = none)
+    // As the hardware: an attach drops the EPR list read before (the engine's reset_source); ask_epr_list() reads it again 60 ms later,
+    // or the charger refuses (epr_refuses).
+    bool epr_drops = false, epr_shown = true, epr_refuses = false;
+    int epr_asks = 0;
     Facts facts{};
     bool swap_caps = false, no_caps = false, never_dark = false, self_powered = false, busy = false, inline_link = false;
     // A charger that has not offered yet: it lists `offer` once the K2 presents Rd (wake), unless wake_answers is false.
@@ -106,6 +110,13 @@ struct Sim : Env {
         ev = Ev::Reply; ev_at = now + 100;
         return pd::Err::Ok;
     }
+    pd::Err ask_epr_list() override {
+        log.push_back("ask epr");
+        ++epr_asks;
+        sink.epr_info = pd::EprInfo::Pending;
+        ev = Ev::EprList; ev_at = now + 60;
+        return pd::Err::Ok;
+    }
     void release() override {
         log.push_back("release");
         sink.state = pd::SinkState::Transition;
@@ -135,6 +146,11 @@ struct Sim : Env {
             case Ev::Attach:
                 if (swap_caps) caps = caps_after;
                 if (!no_caps) { ++seq; sink.state = pd::SinkState::Ready; sink.pos = 1; sink.result = pd::SinkResult::None; vbus = 5000; }
+                if (epr_drops) { epr_shown = false; sink.epr_info = pd::EprInfo::None; }
+                break;
+            case Ev::EprList:
+                if (epr_refuses) sink.epr_info = pd::EprInfo::Refused;
+                else { epr_shown = true; sink.epr_info = pd::EprInfo::Got; }
                 break;
             case Ev::Reply:
                 switch (mode) {
@@ -162,7 +178,7 @@ struct Sim : Env {
         in.now = now;
         in.vbus_mv = vbus;
         in.caps = &caps;
-        in.epr = epr_list.valid ? &epr_list : nullptr;
+        in.epr = epr_list.valid && epr_shown ? &epr_list : nullptr;
         in.facts = facts;
         in.caps_seq = seq;
         in.sink = sink;
@@ -751,8 +767,77 @@ static void test_avs_and_epr_levels() {
     }
 }
 
+// The hardware drops the charger's EPR list at every attach: after the twin's attach the run asks it again (once) before it plans, and an
+// EPR level is proven only when the answer came. A refusal, a twin without EPR words or a cable at 20 V: never an EPR level, no hang.
+static void test_epr_list_asked_after_the_attach() {
+    const pd::SourceCaps spr = caps_of({fx(5000, 3000) | (1u << 23), fx(9000, 3000), fx(20000, 5000)});   // PDO 1: EPR capable
+    const pd::SourceCaps epr = [&] {
+        pd::SourceCaps e = caps_of({fx(5000, 3000) | (1u << 23), fx(9000, 3000), fx(20000, 5000), 0, 0, 0, 0, fx(28000, 5000)});
+        e.epr = true;
+        return e;
+    }();
+    Twin t = twin_of({0x0A01912C, 0x0002D12C, fx(20000, 5000)}, "EprLaptop");
+    t.num_epr = 1;
+    t.epr[0] = fx(28000, 5000);
+    const auto rig = [&](Sim& s) {
+        s.caps = s.caps_after = spr;
+        s.epr_list = epr;
+        s.epr_drops = true;
+        s.facts.cable_ma = 5000;
+        s.facts.cable_mv = 50000;
+        s.twins[5] = t;
+    };
+    {   // the list read before START is gone after the attach: asked once, then pos 8
+        Sim s;
+        rig(s);
+        CHECK_EQ(int(s.start({5})), int(Refusal::None));
+        s.run();
+        CHECK_EQ(int(s.r.slot(5).verdict), int(Verdict::Granted));
+        CHECK_EQ(s.last.pos, 8u);
+        CHECK_EQ(s.count_of("ask epr"), 1);
+        CHECK_COND(s.index_of("attach") < s.index_of("ask epr") && s.index_of("ask epr") < s.index_of("request"));
+    }
+    {   // the charger refuses the question: the SPR plan (20 V), asked once
+        Sim s;
+        rig(s);
+        s.epr_refuses = true;
+        CHECK_EQ(int(s.start({5})), int(Refusal::None));
+        s.run();
+        CHECK_EQ(int(s.r.slot(5).verdict), int(Verdict::Granted));
+        CHECK_EQ(s.last.pos, 3u);
+        CHECK_EQ(s.count_of("ask epr"), 1);
+    }
+    {   // no answer at all (the sink's gate stays Pending): kEprListMs, then the SPR plan
+        struct Mute : Sim { pd::Err ask_epr_list() override { log.push_back("ask epr"); sink.epr_info = pd::EprInfo::Pending; return pd::Err::Ok; } };
+        Mute m;
+        rig(m);
+        CHECK_EQ(int(m.start({5})), int(Refusal::None));
+        m.run();
+        CHECK_EQ(int(m.r.slot(5).verdict), int(Verdict::Granted));
+        CHECK_EQ(m.last.pos, 3u);
+        CHECK_EQ(m.count_of("ask epr"), 1);
+    }
+    {   // a twin without EPR words, and a cable that carries 20 V only: nothing asked
+        Sim s;
+        rig(s);
+        s.twins[5] = twin_of({0x0A01912C, 0x0002D12C, fx(20000, 5000)}, "SprLaptop");
+        CHECK_EQ(int(s.start({5})), int(Refusal::None));
+        s.run();
+        CHECK_EQ(s.count_of("ask epr"), 0);
+        CHECK_EQ(s.last.pos, 3u);
+        Sim u;
+        rig(u);
+        u.facts.cable_mv = 20000;
+        CHECK_EQ(int(u.start({5})), int(Refusal::None));
+        u.run();
+        CHECK_EQ(u.count_of("ask epr"), 0);
+        CHECK_EQ(u.last.pos, 3u);
+    }
+}
+
 int main() {
     test_avs_and_epr_levels();
+    test_epr_list_asked_after_the_attach();
     test_may_wake_table();
     test_wake_refusals_touch_nothing();
     test_wake_then_proof();
