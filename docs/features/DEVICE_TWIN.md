@@ -2,12 +2,12 @@
 
 The question: **will this charger charge my device, and how fast?** The K2 learns a device once and keeps it as a *twin*. On any charger it then
 
-1. **predicts**, per twin, the contract that device would get (volts, amps, watts, fixed or PPS) and what limits it (the device, the charger or the cable). Nothing is transmitted.
+1. **predicts**, per twin, the contract that device would get (volts, amps, watts, fixed, PPS, SPR AVS, EPR fixed or EPR AVS) and what limits it (the device, the charger or the cable). Nothing is transmitted.
 2. **proves it live**, on request: answers the charger as the twin (its sink capabilities), sends the Request the prediction chose, checks Accept, PS_RDY and VBUS in band, holds about one second and releases to 5 V.
 
 The output is one screen (Tools > Device twins), one shell block and one JSON.
 
-Updated 2026-12-13: prose pass
+Updated 2026-12-13: prose pass. 2026-12-21: SPR AVS, EPR fixed and EPR AVS levels, record v5, the AVS-after-PPS caution, the two-K2 rig.
 
 Status: built and host-tested (`tests/test_twin_*.cpp`, `tests/test_ui_twin.cpp`, `tests/test_twin_proto.py`). **Not yet run on hardware**; section 10 is the plan.
 
@@ -36,9 +36,11 @@ The rules as built (`predict.hpp`, pinned by `tests/test_twin_predict.cpp`, one 
    - Variable and Battery entries on the *charger's* side are not modelled.
 2. The current is `min(what the source offers after the cable, what the sink PDO says)`.
 3. A PPS offer needs a sink PPS range that overlaps; the voltage is the top of the overlap.
+   - **3b.** An AVS offer (SPR AVS 9-15/20 V, EPR AVS 15-48 V) is usable against a sink AVS PDO of the **same class** (SPR with SPR, EPR with EPR) whose range overlaps. The voltage is the top of the overlap; the current is the smaller of the source's and the twin's at that voltage (SPR: the APDO's 15 V or 20 V field; EPR: PDP over the voltage, at most 5 A). A fixed level above 20 V (EPR fixed) takes the twin's EPR fixed word of the same voltage.
+   - **3c.** An EPR level needs all of: the charger lists it (its EPR source list), the twin has the matching EPR sink word, and a cable known to carry it (cable rating above 20 V). An unknown cable never gets EPR; a 20 V cable refuses it. A PPS range above 20 V (21 V) is still SPR.
 4. **Kind first, then power.**
-   - A PPS level above 5 V beats every fixed level whatever the power. A device that lists a PPS range takes it (direct charge). So a PPS offer that overlaps the twin's range wins even against a fixed level of more watts (the OnePlus 15 on a 3 A charger with PPS 5-11 V is PPS, not 12 V 3 A).
-   - Inside a kind, the highest power wins, then the higher voltage, then the lower position.
+   - A programmable level above 5 V (PPS, SPR AVS or EPR AVS) beats every fixed level whatever the power. A device that lists a PPS or AVS range takes it (direct charge). So an offer that overlaps the twin's range wins even against a fixed level of more watts (the OnePlus 15 on a 3 A charger with PPS 5-11 V is PPS, not 12 V 3 A). Fixed and EPR fixed levels rank together.
+   - Inside a group, the highest power wins, then the higher voltage, then the lower position. PPS against AVS is settled by power alone, never by a kind order: the twin declared both, the charger can only serve what it lists, and an AVS range runs higher, so it carries more watts. The learned preference (rule 11) overrides this.
    - A PPS range that tops out at 5 V is no step up and ranks with the 5 V level.
    - A PPS answer is a **range**, not an operating point. It reads "PPS up to 33W" (the top of the overlap), because the device picks its own voltage inside it (a direct-charge phone runs near 8-9 V).
    - The live proof asks for that top, which is always inside the charger's APDO and the twin's range.
@@ -56,8 +58,14 @@ The rules as built (`predict.hpp`, pinned by `tests/test_twin_predict.cpp`, one 
     - A twin that took PPS, and a twin never seen choosing, rank PPS first.
     - The preference applies to any charger, not only one with an exact-shape match. Rule 7 still wins when it applies.
     - Taking the 5 V level, or a charger that offers one kind only, teaches nothing and leaves the stored preference alone.
-    - The preference lives in two flag bits of the record (section 5), so it adds no bytes.
+    - The preference lives in two flag bits of the record (section 5), so it adds no bytes. **AVS** is both bits at once (a v5 record; in v1-v4 both bits is damage).
+    - A twin that took AVS (SPR or EPR) while fixed or PPS levels were on offer ranks its AVS levels above PPS and fixed; a preference for fixed moves EPR fixed with the fixed levels.
     - The interrogation path does not learn it, because it has no source list to compare against.
+12. **AVS ordering caution** (`Outcome::avs_late`). The charger lists an SPR AVS APDO after a PPS APDO (R3.2 6.4.1.1 order: fixed, battery, variable, SPR AVS, then PPS; the PD Spec check `pdo_order`, bit `kOrdAvsPps`, is the one implementation) **and** the twin wants AVS (a preference for AVS, an SPR AVS sink word, or a sniffed AVS Request).
+    - The prediction still states its AVS result: the contract does not change. The flag says the device may not use that level at this charger.
+    - Texts: "AVS listed after PPS: the device may not use it" (shell, web, charger-card note toast) and "AVS after PPS: may be unused" (the K2's Note row). No device names in any of them.
+    - **Reported by users for new iPhones, not verified on a device.**
+    - A saved charger card has the same finding as a NOTES row "Order: AVS after PPS" (an SPR AVS range at a position after the first PPS range); an older card keeps no positions and makes no claim.
 
 `Facts` carries what the K2 knows about this link:
 - the charger's claimed power (`claim_w`, from Get_Source_Cap_Extended);
@@ -95,6 +103,11 @@ A twin is learned from one of three observations. The record keeps only what is 
 | A Request the K2 **sniffed** inline | shell `twin learn sniff [dry] [name]`; host `twin learn sniff` | a real charger and the real device, the K2 between them sending nothing. The sniffed Request (the contract the device really asked for) is stored next to the sink PDOs. |
 | The device **interrogated** inline | screen: the Learn row with a device inline (confirm first); shell `twin learn inline confirm [dry] [name]`; host `twin learn inline --confirm [--spoof TARGET] [--dry] [--name N]`, lab `pd interrogate --inline --confirm [--save]` | a real charger and the real device, the K2 between them. The K2 resets the link, asks the device as its source and resets it again (section 9). The twin gets the identity, SVIDs, modes, sink PDOs, the sniffed Request, the Revision and Sink_Capabilities_Extended. |
 
+**EPR and AVS.** A twin keeps its EPR sink words (positions 8 to 11), the sink PDOs including SPR AVS APDOs, the last Request (an AVS or EPR one too, with the source PDO it pointed at) and the kind it chose (fixed, PPS or AVS).
+- *Identify alone:* after Get_Sink_Cap (and Get_Sink_Cap_Extended on PD 3.x) the K2 asks **EPR_Get_Sink_Cap** (Extended_Control, ECDB 2, chunked in 26-byte pieces) when a sink PDO reaches 20 V or more (`epr_plausible`). The answer's EPR words are kept; an answer that never comes means "not read", never an error.
+- *Inline sniff:* EPR mode entry, the EPR Source_Capabilities and an EPR or AVS Request are taken from the traffic; the Request pair and the kind choice are stored. The sink's own EPR_Sink_Capabilities is not sniffed passively (the K2 would have to ask), so a sniff-only twin has no EPR words until it is identified or interrogated.
+- *Inline interrogation:* asks EPR_Get_Sink_Cap wherever it asks Get_Sink_Cap (section 9); no answer means "not read".
+
 `dry` shows what would be learned and saves nothing. Learning the same device again merges into its twin: the library says `updated` or `unchanged`.
 
 ### Same device (the merge key)
@@ -115,11 +128,15 @@ The library holds 12 twins, in flash files `/twin/NN.twn`.
 
 ### Record format
 
-Magic "K2T", CRC16 CCITT, three versions:
+Magic "K2T", CRC16 CCITT, five versions (v4 stores how the twin was learned, in bits 5:4 of the pd_rev byte, and costs no bytes):
 
 - **v1**: 40 to 76 bytes: identity, sink PDOs, optionally the sniffed Request pair (flag bit 0).
 - **v2**: v1 plus a **declared block** of 3 to 35 bytes (flag bit 1) and an **observed block** of 18 bytes (flag bit 2). A record without USB data is written as v1, byte-identical to what a firmware without the USB properties wrote, and old records stay readable. Any other flag bit, or flag bit 1 or 2 in a v1 record, is damage.
 - **v3**: v2 plus the PD 3 answers of an inline interrogation: the **Revision** data object, 4 bytes (flag bit 3), and the **Sink_Capabilities_Extended** block, a length byte (1 to 24) and that many bytes (flag bit 4). Written only when one of them is present, so every older record stays byte-identical; flag bit 3 or 4 in a v1 or v2 record is damage.
+- **v5**: v3/v4 plus the **EPR block**, written last (flag bit 7): a count byte (1 to 4) and that many u32 words, each an EPR fixed level above 20 V or an EPR AVS APDO (positions 8 to 11 of the device's EPR_Sink_Capabilities). A record without EPR words or an AVS preference is still written as v1 to v4, byte-identical, so every existing twin loads and re-saves unchanged (golden vectors in `tests/test_twin_lib.cpp`; the migration is that test). Flag bit 7 in a v1-v4 record, a count of 0 or above 4, or a word that is no EPR level is damage.
+  - Why 4: positions 8 to 11 are the whole EPR part of a source list (28, 36, 48 V fixed and one EPR AVS), and a sink needs no more.
+  - Size: the block is 5 to 17 bytes. The EPR block outranks the observed USB block, the Revision and the extended block when the 129-byte cap would pass; then the writer drops the observed block first, the extended block next, then the Revision. The cap and the volume budget are unchanged.
+  - The AVS preference is both preference bits at once and costs no bytes (written as v5).
 - **v3, kind preference**: flag bit 5 = the device took PPS, flag bit 6 = it took a fixed level, when both kinds were offered (rule 11). The bits carry the whole fact, no bytes follow, so a record never grows. A twin with a preference is written as v3; a record without either bit loads as "no preference". Both bits at once, or either in a v1 or v2 record, is damage; flag bit 7 stays unused.
 - Largest record 76 + 35 + 18 = 129 bytes, for every version: twelve of them are what the volume budget holds for `/twin` (one byte more each spills the directory into another metadata pair). The v3 blocks go in only while the record stays within 129 bytes, the extended block left out first, then the Revision; only a twin that also carries full USB blocks loses them. The typical phone (three sink PDOs) is 52 bytes, 89 with a Request and both v3 blocks.
 
@@ -129,6 +146,8 @@ Cross-check vectors (also in `tests/test_twin_lib.cpp` and `tests/test_twin_prot
 PIXEL     (52 B) 4b3254010300d118e14ea0010203506978656c203900000000000000000000000000000000002c9101002cd102002c21dcc8e465
 PIXEL_REQ (60 B) 4b3254010501d118e14ea0010203506978656c203900000000000000000000000000000000002c9101002cd102002c21dcc82cb104102cb10400a8b5
 CANON_V3  (65 B) 4b3254030619000000000000020243616e6f6e000000000000000000000000000000000000002c9101002cb104002cb144432cb10400000010320401020304b427
+EPR_V5    (61 B) 4b3254050780ef170160a00112034c6170746f702031343000000000000000000000000000002c91012a2cd10200f441060002f4c108008c96d0d22816
+AVS_V5    (48 B) 4b3254050260000000000000020241767350686f6e65000000000000000000000000000000002c91010ae12003e041fa
 ```
 
 ## 5. Running it: predict, prove, read
@@ -194,11 +213,33 @@ Print format of `twin predict` (identical text on the screen, the shell and the 
 `present::summary` writes one of these:
 - `PPS up to NNW`: a predicted PPS range (the ceiling, never an operating point).
 - `NNW PPS`: the Request the K2 saw, repeated (a fact).
-- `NNW NV`: fixed.
+- `NNW NV`: fixed; `NNW EPR NV`: an EPR fixed level.
+- `AVS up to NNW`, `EPR AVS up to NNW`: a predicted AVS range; `NNW AVS`, `NNW EPR AVS`: the Request the K2 saw.
 - `NNW of MMW`: it gets less than it wants.
 - `5V only`, or `no contract`.
 
 ### The live proof
+
+A twin with AVS or EPR levels is proven the same way (the steps below). What changes:
+- The Get_Sink_Cap answer carries the twin's SPR words, including SPR AVS APDOs. The **EPR_Get_Sink_Cap** answer (EPR_Sink_Capabilities) is the 7 SPR slots (zero padded) plus the twin's EPR words, in 26-byte chunks (chunk 1 on request), so a charger that asks gets a list it can match.
+- When the prediction is an EPR level (position 8 or up) the K2 enters EPR itself (the sink engine's EPR entry, with the force path), then requests the level. An AVS level is requested like a PPS one (25 mV steps), at the top of the overlap.
+- The monitor ceiling is unchanged: the request ceiling is 36 V on an INA226 K2 and 48 V on an INA237 K2. An EPR level above it ends the twin as Skipped before anything is requested (an EPR 36 V on a 36 V K2 is requested; 48 V is skipped).
+- With no cable read or a cable at 20 V the prediction never picks EPR (rule 3c), so the proof stays SPR.
+
+#### Proving a twin with two K2s
+
+One K2 can learn a device by sniff while a second K2 stands in for that device:
+
+```
+charger -> K2-A (inline, sniffing) -> K2-B (proves a twin; answers as the device)
+```
+
+- K2-B runs `twin run N --confirm` (or Prove live): it presents the twin's sink capabilities, asks the predicted level and holds it a second.
+- K2-A sits between the charger and K2-B, sends nothing, and learns what it sees: the source list, the Request (an EPR or AVS one included), the EPR mode entry. `twin learn sniff` on K2-A saves a twin made from that Request, with the kind chosen.
+- Compare K2-A's twin (`twin show`) with the twin K2-B proved: the Request pair and the kind pref should match what K2-B was asked to send.
+- EPR needs a 5 A / 50 V cable between charger and K2-B (K2-A's cable read; an unknown cable never gets EPR).
+- Each K2 is selected with `--k2 <port path>`; start `k2_stream record --k2 <id>` for both before the run. Never request above the 36 V (INA226) or 48 V (INA237) ceiling.
+- Not verified on hardware (section 10 C).
 
 `Runner` (`include/k2/twin/live.hpp`) refuses in this order: already running (Busy), no twin saved, a tool/test busy, a device inline, no power monitor, no source (`NoSource`: VBUS under 1 V or no valid source capabilities), and a missing confirmation (`NeedConfirm`).
 
@@ -428,6 +469,17 @@ For the main session; the K2 is on PC power, USB HID enabled, left port with a C
 7. Never request above 36 V; a 48 V prediction must show `Skipped` with its reason.
 
 Pass: every verdict matches the prediction table above for the chargers and cable on the desk, no reboot, 5 V restored, no hard reset except the one a refused request causes.
+
+**C. AVS and EPR twins on two K2s** (not verified; K2-A inline between a charger with PPS, SPR AVS and EPR and K2-B; section 5 "Proving a twin with two K2s")
+
+1. Both K2s on PC power, ports selected with `--k2`, `k2_stream record` on each into `runs/`. `ping` on both (hash without `-dirty`).
+2. On K2-B load a twin with SPR AVS and EPR words (learn one from a device alone, or a saved twin of an AVS/EPR laptop). `twin show N` must list the EPR sink PDOs 8..11 and, with an AVS pref, `kind preference: avs`.
+3. K2-A inline on the charger: `twin predict` for that twin. Expect `AVS up to NNW` or `EPR AVS up to NNW` / `NNW EPR 28V` as the charger and the cable allow; with an AVS APDO listed after a PPS one and an AVS twin the row ends with "AVS listed after PPS: the device may not use it" and the Twins page detail shows the Note row.
+4. K2-B: `twin run N --confirm`. Expect `Granted`; for EPR the K2 enters EPR first, VBUS reads the level (28 V, or inside the AVS range), the contract returns to 5 V after.
+5. K2-A: `twin learn sniff --name T`. `twin show` must carry the Request K2-B sent (RDO and source PDO) and the kind it took. A second sniff of the same device merges.
+6. A level above the K2-B monitor ceiling must show `Skipped`; with a 3 A or 20 V cable no EPR level is predicted.
+7. EPR_Get_Sink_Cap: a charger that asks it receives two chunks (check the log for the chunk request on K2-B).
+8. Pass: no reboot of either K2, 5 V restored, every verdict equal to the prediction, no hard reset except one a refused request causes.
 
 ## 11. Related
 
