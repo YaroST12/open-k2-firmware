@@ -511,6 +511,21 @@ fc::Scanner g_scanner{g_engine, g_env};
 
 // Hardware glue of the UFCS probe: the same open / send / receive / close as the engine's UFCS session
 // (so the wire log lines are the same), but driven by the Prober, which never sends a Request.
+#ifdef __arm__
+}  // namespace
+
+std::uint32_t ProbeHw::now_ms() { return systick::millis(); }
+int ProbeHw::vbus_mv() { return g_env.vbus_mv(); }
+bool ProbeHw::inline_now() { return link::inline_now() != link::Reason::None; }
+bool ProbeHw::open(ufcs::Handshake& hs) { return ufcs_session_open(hs); }
+bool ProbeHw::send(std::span<const std::uint8_t> b) { return g_env.ufcs_send(b); }
+std::size_t ProbeHw::recv(std::span<std::uint8_t> out) { return g_env.ufcs_recv(out); }
+ufcs::UartErrors ProbeHw::errors() { return uart2::errors(); }
+void ProbeHw::close() { g_env.ufcs_close(); }
+void ProbeHw::reset_bus() { dpdm::start_reset(); }
+
+namespace {
+#else
 struct ProbeHw final : ufcs::ProbeEnv {
     std::uint32_t now_ms() override { return systick::millis(); }
     int vbus_mv() override { return g_env.vbus_mv(); }
@@ -522,6 +537,8 @@ struct ProbeHw final : ufcs::ProbeEnv {
     void close() override { g_env.ufcs_close(); }
     void reset_bus() override { dpdm::start_reset(); }
 };
+#endif
+
 ProbeHw g_probe_env;
 ufcs::Prober g_prober{g_probe_env};
 
