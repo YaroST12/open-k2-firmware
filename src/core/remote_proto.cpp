@@ -19,48 +19,82 @@ void fld_out_of_range();   // never defined: a bad K2_F entry stops the constant
 namespace {
 
 // Bounded little-endian writer: bytes past the end are dropped, size() reports what fit.
+// Methods are out-of-line noinline so every call site is one 4-byte Thumb bl instead of inline bounds+shift loops.
 class Writer {
 public:
-    explicit Writer(std::span<uint8_t> out) : out_(out) {}
-    void u8(uint8_t v) { if (n_ < out_.size()) out_[n_++] = v; }
-    void u16(uint16_t v) { u8(static_cast<uint8_t>(v)); u8(static_cast<uint8_t>(v >> 8)); }
-    void u32(uint32_t v) { u16(static_cast<uint16_t>(v)); u16(static_cast<uint16_t>(v >> 16)); }
+    explicit Writer(std::span<uint8_t> out)
+        : p_(out.data()), cap_(static_cast<uint16_t>(std::min<size_t>(out.size(), 0xFFFFu))) {}
+    [[gnu::noinline]] void put(uint32_t v, unsigned ws) {
+        for (unsigned i = 0; i < ws; i++) {
+            if (n_ < cap_) p_[n_++] = static_cast<uint8_t>(v >> (8 * i));
+        }
+    }
+    [[gnu::noinline]] void u8(uint8_t v) { if (n_ < cap_) p_[n_++] = v; }
+    [[gnu::noinline]] void u16(uint16_t v) { put(v, 2); }
+    [[gnu::noinline]] void u32(uint32_t v) { put(v, 4); }
     void i32(int32_t v) { u32(static_cast<uint32_t>(v)); }
-    void text(std::string_view s) { strpack::for_chars(s, [this](char c) { u8(static_cast<uint8_t>(c)); }); }
-    void pad_text(std::string_view s, size_t width) {
+    [[gnu::noinline]] void text(std::string_view s) { strpack::for_chars(s, [this](char c) { u8(static_cast<uint8_t>(c)); }); }
+    [[gnu::noinline]] void pad_text(std::string_view s, size_t width) {
         char dec[64];
         s = strpack::unpack(s, dec);
         for (size_t i = 0; i < width; i++) u8(i < s.size() ? static_cast<uint8_t>(s[i]) : 0);
     }
-    // Plain snapshot fields from a kPack table: about a byte of flash a field instead of a call each.
-    [[gnu::noinline]] void fields(const void *base, const uint8_t *t, size_t n) {
+    // Plain & saturating snapshot fields from a length-prefixed kPack table: 3 register args (this, base, t).
+    [[gnu::noinline]] void fields(const void *base, const uint8_t *t) {
         const uint8_t *b = static_cast<const uint8_t *>(base), *p = b;
-        for (const uint8_t *e = t; e < t + n; e++) {
-            if ((*e & 0x0F) == 0x0C) {   // escape: absolute offset, then the field byte
+        const uint8_t *const end = t + 1 + t[0];
+        for (const uint8_t *e = t + 1; e < end; e++) {
+            if ((*e & 0x0F) == 0x0C) {   // escape: 12-bit absolute offset, then the field byte
                 p = b + ((*e >> 4) << 8 | e[1]);
                 e += 2;
             }
             p += *e >> 4;
-            const unsigned ms = 1u << ((*e >> 2) & 3), ws = 1u << (*e & 3);
+            const unsigned mc = (*e >> 2) & 3, wc = *e & 3;
+            unsigned ms, ws;
             uint32_t v = 0;
-            __builtin_memcpy(&v, p, ms);
+            if (wc == 3) {   // saturating encodings: mc=0 u16->u8, mc=1 i32->u16[0..65535], mc=2 u32->u16[0..65535]
+                ms = mc == 0 ? 2u : 4u;
+                ws = mc == 0 ? 1u : 2u;
+                __builtin_memcpy(&v, p, ms);
+                if (mc == 0) {
+                    if (v > 255u) v = 255u;
+                } else if (mc == 1) {
+                    const int32_t sv = static_cast<int32_t>(v);
+                    v = sv < 0 ? 0u : (sv > 0xFFFF ? 0xFFFFu : static_cast<uint32_t>(sv));
+                } else {
+                    if (v > 0xFFFFu) v = 0xFFFFu;
+                }
+            } else {
+                ms = 1u << mc;
+                ws = 1u << wc;
+                __builtin_memcpy(&v, p, ms);
+            }
             p += ms;
-            for (unsigned i = 0; i < ws; i++) u8(static_cast<uint8_t>(v >> (8 * i)));
+            put(v, ws);
         }
     }
-    template <size_t N> void fields(const void *base, const std::array<uint8_t, N> &t) { fields(base, t.data(), N); }
+    template <size_t N> void fields(const void *base, const std::array<uint8_t, N> &t) { fields(base, t.data()); }
     size_t size() const { return n_; }
 
 private:
-    std::span<uint8_t> out_;
-    size_t n_ = 0;
+    uint8_t *p_;
+    uint16_t n_ = 0;
+    uint16_t cap_;
 };
 
-// kPack<K2_F(...)...>: one byte a field, gap from the previous field's end (4 bits), log2 member width (2), log2 wire
-// width (2); a narrower wire keeps the low bytes, a wider one zero-extends (the bytes the old w.uN(s.m) wrote). A
-// backward or long jump is an escape (low nibble 0xC) with a 12-bit absolute offset.
+// 4-register AAPCS tail-call helper for pure kPack encoders (out.ptr, out.size, base, t).
+[[gnu::noinline]] size_t pack_out(std::span<uint8_t> out, const void *base, const uint8_t *t) {
+    Writer w(out);
+    w.fields(base, t);
+    return w.size();
+}
+
+// kPack<K2_F(...)...>: byte 0 = body length; then one byte a field: gap from the previous field's end (4 bits),
+// member width / mode (2), wire width / sat marker (2); a narrower wire keeps the low bytes, a wider one zero-extends.
+// A backward or long jump is an escape (low nibble 0xC) with a 12-bit absolute offset.
 static_assert(std::endian::native == std::endian::little);
-struct Fd { uint16_t off; uint8_t ms, ws; };
+struct Fd { uint16_t off; uint8_t ms, sz; };
+consteval uint8_t fd_lg(unsigned x) { return x == 1 ? 0 : x == 2 ? 1 : 2; }
 template <class M> consteval Fd fd(size_t off, size_t wire) {
     constexpr size_t ms = sizeof(M);
     static_assert(ms == 1 || ms == 2 || ms == 4);
@@ -69,9 +103,16 @@ template <class M> consteval Fd fd(size_t off, size_t wire) {
     if constexpr (std::is_enum_v<M>) sgn = std::is_signed_v<std::underlying_type_t<M>>;
     else sgn = std::is_signed_v<M>;
     if (off >= 4096 || (wire != 1 && wire != 2 && wire != 4) || (wire > ms && sgn)) fld_out_of_range();
-    return {static_cast<uint16_t>(off), static_cast<uint8_t>(ms), static_cast<uint8_t>(wire)};
+    return {static_cast<uint16_t>(off), static_cast<uint8_t>(ms), static_cast<uint8_t>(fd_lg(wire) | fd_lg(ms) << 2)};
 }
-consteval uint8_t fd_lg(unsigned x) { return x == 1 ? 0 : x == 2 ? 1 : 2; }
+template <class M, uint8_t MC> consteval Fd fd_sat(size_t off) {
+    constexpr size_t ms = sizeof(M);
+    if (off >= 4096) fld_out_of_range();
+    if constexpr (MC == 0) { static_assert(ms == 2 && !std::is_signed_v<M>); }
+    else if constexpr (MC == 1) { static_assert(ms == 4 && std::is_signed_v<M>); }
+    else { static_assert(ms == 4 && !std::is_signed_v<M>); }
+    return {static_cast<uint16_t>(off), static_cast<uint8_t>(ms), static_cast<uint8_t>(3u | (MC << 2))};
+}
 consteval bool fd_near(Fd f, size_t end) { return f.off >= end && f.off - end < 16; }
 template <Fd... F> consteval size_t packed_len() {
     size_t n = 0, end = 0;
@@ -79,22 +120,37 @@ template <Fd... F> consteval size_t packed_len() {
     return n;
 }
 template <Fd... F> constexpr auto kPack = [] {
-    std::array<uint8_t, packed_len<F...>()> a{};
-    size_t i = 0, end = 0;
+    constexpr size_t body = packed_len<F...>();
+    static_assert(body <= 255);
+    std::array<uint8_t, 1 + body> a{};
+    a[0] = static_cast<uint8_t>(body);
+    size_t i = 1, end = 0;
     for (const Fd f : {F...}) {
-        const auto sz = static_cast<uint8_t>(fd_lg(f.ws) | fd_lg(f.ms) << 2);
         if (fd_near(f, end)) {
-            a[i++] = static_cast<uint8_t>((f.off - end) << 4 | sz);
+            a[i++] = static_cast<uint8_t>((f.off - end) << 4 | f.sz);
         } else {
             a[i++] = static_cast<uint8_t>(0x0C | (f.off >> 8) << 4);
             a[i++] = static_cast<uint8_t>(f.off);
-            a[i++] = sz;
+            a[i++] = f.sz;
         }
         end = f.off + f.ms;
     }
     return a;
 }();
 #define K2_F(T, m, wire) fd<std::remove_cvref_t<decltype(std::declval<const T &>().m)>>(offsetof(T, m), wire)
+#define K2_F_SATU8(T, m)  fd_sat<std::remove_cvref_t<decltype(std::declval<const T &>().m)>, 0>(offsetof(T, m))
+#define K2_F_SATI16(T, m) fd_sat<std::remove_cvref_t<decltype(std::declval<const T &>().m)>, 1>(offsetof(T, m))
+#define K2_F_SATU16(T, m) fd_sat<std::remove_cvref_t<decltype(std::declval<const T &>().m)>, 2>(offsetof(T, m))
+
+[[gnu::noinline]] void init_frame(std::span<uint8_t, kFrameSize> out, uint8_t cmd, uint8_t seq, Status st, size_t len) {
+    __builtin_memset(out.data(), 0, kFrameSize);
+    out[0] = kRspMagic0;
+    out[1] = kRspMagic1;
+    out[2] = cmd;
+    out[3] = seq;
+    out[4] = static_cast<uint8_t>(st);
+    out[5] = static_cast<uint8_t>(len);
+}
 
 }  // namespace
 
@@ -126,15 +182,9 @@ ParseResult parse_request(std::span<const uint8_t> raw) {
 
 size_t build_response(std::span<uint8_t, kFrameSize> out, uint8_t cmd, uint8_t seq, Status status,
                       std::span<const uint8_t> payload) {
-    std::fill(out.begin(), out.end(), uint8_t{0});
     const size_t len = std::min(payload.size(), kMaxRspPayload);
-    out[0] = kRspMagic0;
-    out[1] = kRspMagic1;
-    out[2] = cmd;
-    out[3] = seq;
-    out[4] = static_cast<uint8_t>(status);
-    out[5] = static_cast<uint8_t>(len);
-    std::copy_n(payload.begin(), len, out.begin() + kRspHeader);
+    init_frame(out, cmd, seq, status, len);
+    if (len) __builtin_memcpy(out.data() + kRspHeader, payload.data(), len);
     return kRspHeader + len;
 }
 
@@ -295,24 +345,24 @@ size_t encode_charger_test_view(std::span<uint8_t> out, const ChargerTestView& v
 }
 
 size_t encode_charger_svooc_cap(std::span<uint8_t> out, const ChargerSvoocCap &c) {
+    using T = ChargerSvoocCap;
     if (out.size() < kChargerSvoocCapLen) return 0;
-    Writer w(out);
-    w.u8(c.mode); w.u8(c.end); w.u8(c.why); w.u8(c.asks); w.u16(c.word); w.u16(c.vmax_mv); w.u16(c.stop_ms); w.u8(c.ident); w.u8(c.oppo_cable); w.u16(c.oppo_auth);
-    return w.size();
+    return pack_out(out, &c, kPack<
+        K2_F(T, mode, 1), K2_F(T, end, 1), K2_F(T, why, 1), K2_F(T, asks, 1), K2_F(T, word, 2),
+        K2_F(T, vmax_mv, 2), K2_F(T, stop_ms, 2), K2_F(T, ident, 1), K2_F(T, oppo_cable, 1),
+        K2_F(T, oppo_auth, 2)>.data());
 }
 
 size_t encode_state(std::span<uint8_t> out, const StateInfo &s) {
     using T = StateInfo;
-    Writer w(out);
-    w.fields(&s, kPack<
+    return pack_out(out, &s, kPack<
         K2_F(T, page, 1), K2_F(T, active_cc, 1), K2_F(T, spec_rev, 1), K2_F(T, num_pdos, 1), K2_F(T, pd_valid, 1),
         K2_F(T, chip, 1), K2_F(T, pm_online, 1), K2_F(T, log_on, 1), K2_F(T, vbus_mv, 4), K2_F(T, current_ma, 4),
         K2_F(T, power_mw, 4), K2_F(T, energy_mwh, 4), K2_F(T, dp_mv, 2), K2_F(T, dm_mv, 2), K2_F(T, cc1_mv, 2),
         K2_F(T, cc2_mv, 2), K2_F(T, aux_mv, 2), K2_F(T, temp_deci_c, 2), K2_F(T, fc, 1), K2_F(T, adc_flags, 1),
         K2_F(T, mcu_temp_deci_c, 2), K2_F(T, link_flags, 1), K2_F(T, age_s, 4), K2_F(T, cable_age_s, 4),
         K2_F(T, reset_flags, 4), K2_F(T, inline_cause, 1), K2_F(T, survey_flags, 1), K2_F(T, survey_resolved, 1),
-        K2_F(T, survey_planned, 1)>);
-    return w.size();
+        K2_F(T, survey_planned, 1)>.data());
 }
 
 size_t encode_session(std::span<uint8_t> out, const SessionInfo &s) {
@@ -331,23 +381,19 @@ size_t encode_session(std::span<uint8_t> out, const SessionInfo &s) {
 
 size_t encode_diag(std::span<uint8_t> out, const DiagInfo &s) {
     using T = DiagInfo;
-    Writer w(out);
-    w.fields(&s, kPack<
+    return pack_out(out, &s, kPack<
         K2_F(T, fusb_id, 1), K2_F(T, pd_rx, 4), K2_F(T, usb_resets, 4), K2_F(T, usb_isrs, 4), K2_F(T, log_sent, 4),
         K2_F(T, log_dropped, 4), K2_F(T, poll_gap_max_ms, 4), K2_F(T, usb_configured, 1), K2_F(T, loop, 1),
         K2_F(T, loop_events, 2), K2_F(T, collisions, 2), K2_F(T, alerts, 2), K2_F(T, rx_full, 2),
         K2_F(T, retry_fail, 2), K2_F(T, tx_timeout, 2), K2_F(T, vconn_ocp, 1), K2_F(T, vconn_ovrtemp, 1),
         K2_F(T, vconn_fault, 1), K2_F(T, cable_fault, 1), K2_F(T, i2c_nacks, 2), K2_F(T, i2c_stretch, 2),
-        K2_F(T, i2c_speed, 1), K2_F(T, i2c_nack_fail, 2), K2_F(T, i2c_ina_nacks, 2)>);
-    return w.size();
+        K2_F(T, i2c_speed, 1), K2_F(T, i2c_nack_fail, 2), K2_F(T, i2c_ina_nacks, 2)>.data());
 }
 
 size_t encode_calibration(std::span<uint8_t> out, const CalibrationInfo &s) {
     using T = CalibrationInfo;
-    Writer w(out);
-    w.fields(&s, kPack<
-        K2_F(T, status, 1), K2_F(T, voltage_gain, 4), K2_F(T, current_zero, 4), K2_F(T, current_gain, 4)>);
-    return w.size();
+    return pack_out(out, &s, kPack<
+        K2_F(T, status, 1), K2_F(T, voltage_gain, 4), K2_F(T, current_zero, 4), K2_F(T, current_gain, 4)>.data());
 }
 
 size_t encode_keys(std::span<uint8_t> out, const KeysInfo &s) {
@@ -362,14 +408,14 @@ size_t encode_keys(std::span<uint8_t> out, const KeysInfo &s) {
 
 size_t encode_pdo(std::span<uint8_t> out, const PdoSnapshot &s, uint8_t index) {
     using T = PdoSnapshot;
+    using R = PdoRec;
     Writer w(out);
     w.fields(&s, kPack<
         K2_F(T, valid, 1), K2_F(T, spec_rev, 1), K2_F(T, num_pdos, 1)>);
     w.u8(index);
     if (index < s.num_pdos && index < s.pdo.size()) {
-        const PdoRec &p = s.pdo[index];
-        w.u8(p.type); w.u32(p.raw);
-        w.u16(p.min_mv); w.u16(p.max_mv); w.u16(p.max_ma); w.u32(p.max_mw);
+        w.fields(&s.pdo[index], kPack<
+            K2_F(R, type, 1), K2_F(R, raw, 4), K2_F(R, min_mv, 2), K2_F(R, max_mv, 2), K2_F(R, max_ma, 2), K2_F(R, max_mw, 4)>);
     }
     w.fields(&s, kPack<
         K2_F(T, pdp_w, 1), K2_F(T, pdp_src, 1), K2_F(T, epr_pdp_w, 1), K2_F(T, raw_header, 2)>);
@@ -378,36 +424,21 @@ size_t encode_pdo(std::span<uint8_t> out, const PdoSnapshot &s, uint8_t index) {
 
 size_t build_stream_frame(std::span<uint8_t, kFrameSize> out, uint8_t seq, uint8_t strip, uint8_t flags,
                           std::span<const uint8_t> rle) {
-    std::fill(out.begin(), out.end(), uint8_t{0});
     const size_t len = std::min(rle.size(), kShotChunk);
-    out[0] = kRspMagic0;
-    out[1] = kRspMagic1;
-    out[2] = kCmdScreenData;
-    out[3] = seq;
-    out[4] = 0;
-    out[5] = static_cast<uint8_t>(2 + len);
+    init_frame(out, kCmdScreenData, seq, Status::Ok, 2 + len);
     out[6] = strip;
     out[7] = flags;
-    std::copy_n(rle.begin(), len, out.begin() + kRspHeader + 2);
+    if (len) __builtin_memcpy(out.data() + kRspHeader + 2, rle.data(), len);
     return kRspHeader + 2 + len;
 }
 
 size_t build_ripple_frame(std::span<uint8_t, kFrameSize> out, uint8_t seq, uint16_t offset,
                           std::span<const uint16_t> samples) {
-    std::fill(out.begin(), out.end(), uint8_t{0});
     const size_t n = std::min(samples.size(), kRippleChunk);
-    out[0] = kRspMagic0;
-    out[1] = kRspMagic1;
-    out[2] = kCmdRippleData;
-    out[3] = seq;
-    out[4] = 0;
-    out[5] = static_cast<uint8_t>(2 + 2 * n);
+    init_frame(out, kCmdRippleData, seq, Status::Ok, 2 + 2 * n);
     out[6] = static_cast<uint8_t>(offset);
     out[7] = static_cast<uint8_t>(offset >> 8);
-    for (size_t i = 0; i < n; i++) {
-        out[kRspHeader + 2 + 2 * i] = static_cast<uint8_t>(samples[i]);
-        out[kRspHeader + 3 + 2 * i] = static_cast<uint8_t>(samples[i] >> 8);
-    }
+    if (n) __builtin_memcpy(out.data() + kRspHeader + 2, samples.data(), 2 * n);
     return kRspHeader + 2 + 2 * n;
 }
 
@@ -432,11 +463,8 @@ size_t encode_pd_limit(std::span<uint8_t> out, const LimitView &v) {
 
 size_t encode_lease(std::span<uint8_t> out, const LeaseInfo &l) {
     using T = LeaseInfo;
-    Writer w(out);
-    w.u8(l.armed ? 1 : 0);
-    w.fields(&l, kPack<
-        K2_F(T, left_s, 2), K2_F(T, length_s, 2), K2_F(T, ended, 1)>);
-    return w.size();
+    return pack_out(out, &l, kPack<
+        K2_F(T, armed, 1), K2_F(T, left_s, 2), K2_F(T, length_s, 2), K2_F(T, ended, 1)>.data());
 }
 
 size_t encode_adc_raw(std::span<uint8_t> out, const AdcRawSnapshot &a) {
@@ -465,22 +493,19 @@ size_t encode_epr_info(std::span<uint8_t> out, const EprInfoSnapshot &s) {
 
 size_t encode_lcd(std::span<uint8_t> out, const LcdSnapshot &s) {
     using T = LcdSnapshot;
-    Writer w(out);
-    w.fields(&s, kPack<
+    return pack_out(out, &s, kPack<
         K2_F(T, flags, 1), K2_F(T, transfers, 4), K2_F(T, stalls, 4), K2_F(T, paint_px, 4), K2_F(T, paint_ms, 4),
         K2_F(T, fs_ms, 4), K2_F(T, spi_div, 1), K2_F(T, blocked_ms, 2), K2_F(T, erases, 4), K2_F(T, erase_ms, 4),
         K2_F(T, erase_max_us, 4), K2_F(T, prog_hw, 4), K2_F(T, prog_ms, 4), K2_F(T, prog_max_us, 4), K2_F(T, irq_wait, 1),
-        K2_F(T, bank, 1), K2_F(T, lost_ms, 4), K2_F(T, prog_words, 4)>);
-    return w.size();
+        K2_F(T, bank, 1), K2_F(T, lost_ms, 4), K2_F(T, prog_words, 4)>.data());
 }
 
 size_t encode_flash(std::span<uint8_t> out, const FlashSnapshot &s) {
     using T = FlashSnapshot;
-    Writer w(out);
-    w.fields(&s, kPack<K2_F(T, op, 1), K2_F(T, err, 1), K2_F(T, status, 1), K2_F(T, sector, 1), K2_F(T, irq_wait, 1),
-                       K2_F(T, prog_us, 4), K2_F(T, erase_us, 4), K2_F(T, lost_ms, 4), K2_F(T, units, 2), K2_F(T, bad, 2),
-                       K2_F(T, wait_spins, 4)>);
-    return w.size();
+    return pack_out(out, &s, kPack<
+        K2_F(T, op, 1), K2_F(T, err, 1), K2_F(T, status, 1), K2_F(T, sector, 1), K2_F(T, irq_wait, 1),
+        K2_F(T, prog_us, 4), K2_F(T, erase_us, 4), K2_F(T, lost_ms, 4), K2_F(T, units, 2), K2_F(T, bad, 2),
+        K2_F(T, wait_spins, 4)>.data());
 }
 
 size_t encode_loop(std::span<uint8_t> out, const LoopSnapshot &s) {
@@ -505,12 +530,16 @@ size_t encode_stages(std::span<uint8_t> out, const StageSnapshot &s) {
 }
 
 size_t encode_cc_probe(std::span<uint8_t> out, const ccprobe::Result &r) {
+    using T = ccprobe::Result;
+    using S = ccprobe::Sample;
     Writer w(out);
     const size_t n = std::min<size_t>(r.n, r.s.size());
-    w.u8(r.flags); w.u8(static_cast<uint8_t>(n)); w.u8(r.sw0); w.u8(r.sw1); w.u8(r.pc); w.u16(r.modes);
+    w.u8(r.flags); w.u8(static_cast<uint8_t>(n));
+    w.fields(&r, kPack<K2_F(T, sw0, 1), K2_F(T, sw1, 1), K2_F(T, pc, 1), K2_F(T, modes, 2)>);
     for (size_t k = 0; k < n; k++) {
-        const ccprobe::Sample &s = r.s[k];
-        w.u32(s.t_us); w.u16(s.cc1_raw); w.u16(s.cc2_raw); w.u16(s.vbus_mv); w.u8(s.st0_cc1); w.u8(s.st0_cc2);
+        w.fields(&r.s[k], kPack<
+            K2_F(S, t_us, 4), K2_F(S, cc1_raw, 2), K2_F(S, cc2_raw, 2), K2_F(S, vbus_mv, 2),
+            K2_F(S, st0_cc1, 1), K2_F(S, st0_cc2, 1)>);
     }
     return w.size();
 }
@@ -540,20 +569,16 @@ size_t encode_fc(std::span<uint8_t> out, const FcInfo &i) {
 
 size_t encode_store(std::span<uint8_t> out, const StoreInfo &i) {
     using T = StoreInfo;
-    Writer w(out);
-    w.fields(&i, kPack<
+    return pack_out(out, &i, kPack<
         K2_F(T, err, 1), K2_F(T, count, 1), K2_F(T, flags, 1), K2_F(T, slot, 1), K2_F(T, log_len, 2),
-        K2_F(T, bank, 1), K2_F(T, native, 1)>);
-    return w.size();
+        K2_F(T, bank, 1), K2_F(T, native, 1)>.data());
 }
 
 size_t encode_factory_wipe(std::span<uint8_t> out, const FactoryWipeInfo &i) {
     using T = FactoryWipeInfo;
-    Writer w(out);
-    w.fields(&i, kPack<
+    return pack_out(out, &i, kPack<
         K2_F(T, err, 1), K2_F(T, sectors, 2), K2_F(T, erased, 2), K2_F(T, verified, 2), K2_F(T, failed, 2),
-        K2_F(T, first_fail, 4), K2_F(T, status, 1)>);
-    return w.size();
+        K2_F(T, first_fail, 4), K2_F(T, status, 1)>.data());
 }
 
 size_t encode_ufcs(std::span<uint8_t> out, const UfcsInfo &i) {
@@ -567,23 +592,22 @@ size_t encode_ufcs(std::span<uint8_t> out, const UfcsInfo &i) {
 
 // ---- PD Stress ----
 size_t encode_pdstress(std::span<uint8_t> out, const PdStressInfo &i) {
-    Writer w(out);
-    w.u8(i.state); w.u8(i.stop); w.u8(i.start); w.u8(i.seq_idx); w.u8(i.seq_total); w.u8(i.seq_cur); w.u8(i.reboots);
-    w.u16(i.transitions); w.u32(i.elapsed_ms); w.u32(i.score_cp); w.u16(i.blob_len);
-    return w.size();
+    using T = PdStressInfo;
+    return pack_out(out, &i, kPack<
+        K2_F(T, state, 1), K2_F(T, stop, 1), K2_F(T, start, 1), K2_F(T, seq_idx, 1), K2_F(T, seq_total, 1),
+        K2_F(T, seq_cur, 1), K2_F(T, reboots, 1), K2_F(T, transitions, 2), K2_F(T, elapsed_ms, 4),
+        K2_F(T, score_cp, 4), K2_F(T, blob_len, 2)>.data());
 }
 // ---- end PD Stress ----
 
 // ---- PD Spec Check ----
 size_t encode_pdspec(std::span<uint8_t> out, const PdSpecInfo &i) {
     using T = PdSpecInfo;
-    Writer w(out);
-    w.fields(&i, kPack<
+    return pack_out(out, &i, kPack<
         K2_F(T, state, 1), K2_F(T, stop, 1), K2_F(T, start, 1), K2_F(T, family, 1), K2_F(T, item, 1),
         K2_F(T, items, 1), K2_F(T, families, 1), K2_F(T, fails, 1), K2_F(T, passes, 1), K2_F(T, skips, 1),
         K2_F(T, flags, 1), K2_F(T, score, 2), K2_F(T, elapsed_s, 2), K2_F(T, blob_len, 2),
-        K2_F(T, save, 1), K2_F(T, seen, 1), K2_F(T, chained, 1)>);
-    return w.size();
+        K2_F(T, save, 1), K2_F(T, seen, 1), K2_F(T, chained, 1)>.data());
 }
 // ---- end PD Spec Check ----
 
@@ -659,38 +683,31 @@ size_t encode_svooc(std::span<uint8_t> out, const SvoocSnapshot &v) {
     using T = SvoocSnapshot;
     Writer w(out);
     const svooc::Report &r = v.report;
-    const svooc::Log &lg = v.log;
-    const auto u16c = [](std::int64_t x) __attribute__((noinline)) { return static_cast<uint16_t>(x < 0 ? 0 : x > 0xFFFF ? 0xFFFF : x); };
     w.fields(&v, kPack<
         K2_F(T, stage, 1), K2_F(T, report.refusal, 1), K2_F(T, report.abort, 1), K2_F(T, report.tries, 1)>);
     w.u8(static_cast<uint8_t>((r.accepted ? 1 : 0) | (r.exit_checked ? 2 : 0) | (r.exit_ok ? 4 : 0) | (v.driving ? 8 : 0) |
                               (r.usb_a ? 16 : 0)));
     w.fields(&v, kPack<
-        K2_F(T, phase, 1), K2_F(T, off_run, 1), K2_F(T, log.last_cmd, 1)>);
-    w.u16(u16c(lg.commands)); w.u16(u16c(lg.replies)); w.u16(u16c(lg.missed)); w.u16(u16c(lg.cut));
-    w.u16(u16c(lg.partials)); w.u16(u16c(lg.pairs_total)); w.u8(static_cast<uint8_t>(std::min<unsigned>(lg.n, 255u)));
-    w.u16(u16c(r.cap_ms)); w.u16(u16c(r.elapsed_ms)); w.u16(u16c(r.vbus_start_mv)); w.u16(u16c(r.vbus_max_mv));
-    w.u16(u16c(r.vbus_exit_mv)); w.u16(u16c(r.ibus_max_ma));
-    w.fields(&v, kPack<
-        K2_F(T, report.contract_start, 1), K2_F(T, report.contract_end, 1), K2_F(T, report.inline_cause, 1)>);
-    // 36..44: the effective responder parameters and the escape outcome
-    w.fields(&v, kPack<
+        K2_F(T, phase, 1), K2_F(T, off_run, 1), K2_F(T, log.last_cmd, 1),
+        K2_F_SATU16(T, log.commands), K2_F_SATU16(T, log.replies), K2_F_SATU16(T, log.missed),
+        K2_F_SATU16(T, log.cut), K2_F_SATU16(T, log.partials), K2_F_SATU16(T, log.pairs_total),
+        K2_F_SATU8(T, log.n),
+        K2_F_SATU16(T, report.cap_ms), K2_F_SATU16(T, report.elapsed_ms),
+        K2_F_SATI16(T, report.vbus_start_mv), K2_F_SATI16(T, report.vbus_max_mv),
+        K2_F_SATI16(T, report.vbus_exit_mv), K2_F_SATI16(T, report.ibus_max_ma),
+        K2_F(T, report.contract_start, 1), K2_F(T, report.contract_end, 1), K2_F(T, report.inline_cause, 1),
         K2_F(T, params.i86_first, 1), K2_F(T, params.i86_esc, 1), K2_F(T, params.r82, 1),
-        K2_F(T, params.vtarget_mv, 2), K2_F(T, params.esc_at_s, 1), K2_F(T, escape, 1)>);
-    w.u16(u16c(v.escape_t_ms));
-    // 45..53: diagnostics
-    w.u16(u16c(lg.edges));
-    w.u16(lg.last_edge_ms); w.u16(u16c(r.poll_gap_max_ms));
-    w.u16(v.rec_edges); w.u8(v.rec_end);
+        K2_F(T, params.vtarget_mv, 2), K2_F(T, params.esc_at_s, 1), K2_F(T, escape, 1),
+        K2_F_SATU16(T, escape_t_ms), K2_F_SATU16(T, log.edges), K2_F(T, log.last_edge_ms, 2),
+        K2_F_SATU16(T, report.poll_gap_max_ms), K2_F(T, rec_edges, 2), K2_F(T, rec_end, 1)>);
     return w.size();
 }
 
 size_t encode_svooc_timing(std::span<uint8_t> out, const SvoocSnapshot &v) {
-    Writer w(out);
-    const auto u16c = [](std::uint32_t x) { return static_cast<uint16_t>(x > 0xFFFF ? 0xFFFF : x); };
-    w.u32(v.stall.us); w.u16(u16c(v.stall.at_ms)); w.u8(static_cast<uint8_t>(v.stall.id)); w.u16(u16c(v.stall.ticked_ms));
-    w.u16(u16c(v.rel_timer)); w.u16(u16c(v.rel_loop)); w.u16(u16c(v.rel_edge));
-    return w.size();
+    using T = SvoocSnapshot;
+    return pack_out(out, &v, kPack<
+        K2_F(T, stall.us, 4), K2_F_SATU16(T, stall.at_ms), K2_F(T, stall.id, 1), K2_F_SATU16(T, stall.ticked_ms),
+        K2_F_SATU16(T, rel_timer), K2_F_SATU16(T, rel_loop), K2_F_SATU16(T, rel_edge)>.data());
 }
 
 size_t encode_svooc_asks(std::span<uint8_t> out, const SvoocSnapshot &v) {
@@ -729,13 +746,15 @@ size_t encode_charger_cable(std::span<uint8_t> out, const ctcable::Info &i) {
 }
 
 size_t encode_charger_hunt(std::span<uint8_t> out, const ChargerHuntReply &r, bool with_slot) {
+    using E = charger_test::HuntEvidence;
     Writer w(out);
     w.u32(r.run_id); w.u8(r.count);
     if (with_slot) {
-        const auto &e = r.slot;
-        w.u8(e.step); w.u8(e.cause); w.u8(e.answer); w.u8(e.last_step); w.u8(e.caps); w.u8(e.pos); w.u8(e.type);
-        w.u16(e.flags); w.u16(e.apdo_ma); w.u16(e.req_mv); w.u16(e.req_ma); w.u16(e.cable_ma); w.u16(e.authed_ms); w.u16(e.answer_ms);
-        w.u32(e.apdo); w.u32(e.rdo);
+        w.fields(&r.slot, kPack<
+            K2_F(E, step, 1), K2_F(E, cause, 1), K2_F(E, answer, 1), K2_F(E, last_step, 1), K2_F(E, caps, 1),
+            K2_F(E, pos, 1), K2_F(E, type, 1), K2_F(E, flags, 2), K2_F(E, apdo_ma, 2), K2_F(E, req_mv, 2),
+            K2_F(E, req_ma, 2), K2_F(E, cable_ma, 2), K2_F(E, authed_ms, 2), K2_F(E, answer_ms, 2),
+            K2_F(E, apdo, 4), K2_F(E, rdo, 4)>);
     }
     return w.size();
 }
@@ -792,10 +811,10 @@ size_t encode_emarker(std::span<uint8_t> out, const EmarkerSnapshot &e, uint8_t 
 }
 
 size_t encode_identity(std::span<uint8_t> out, const IdentitySnapshot &s) {
+    using T = IdentitySnapshot;
     Writer w(out);
     const size_t n = std::min<size_t>(s.num_svids, s.svids.size());
-    w.u8(s.flags); w.u8(s.valid);
-    w.u16(s.vid); w.u16(s.pid); w.u16(s.bcd);
+    w.fields(&s, kPack<K2_F(T, flags, 1), K2_F(T, valid, 1), K2_F(T, vid, 2), K2_F(T, pid, 2), K2_F(T, bcd, 2)>);
     w.u8(static_cast<uint8_t>(n));
     for (size_t i = 0; i < n; i++) w.u16(s.svids[i]);
     w.text(s.vendor); w.u8(0); w.text(s.model);
@@ -804,17 +823,12 @@ size_t encode_identity(std::span<uint8_t> out, const IdentitySnapshot &s) {
 
 size_t encode_pd_trigger(std::span<uint8_t> out, const PdTriggerSnapshot &s) {
     using T = PdTriggerSnapshot;
-    Writer w(out);
-    w.fields(&s, kPack<
+    return pack_out(out, &s, kPack<
         K2_F(T, state, 1), K2_F(T, result, 1), K2_F(T, held, 1), K2_F(T, epr, 1), K2_F(T, pos, 1), K2_F(T, mv, 2),
-        K2_F(T, ma, 2), K2_F(T, hard_resets, 4), K2_F(T, source_hard_resets, 4)>);
-    w.u8(s.pin);   // appended: older clients read the first 17 bytes
-    w.u8(s.trial_line); w.u8(s.trial_moves);   // appended after pin (the direct-plug line fallback): older clients read the first 18 bytes
-    w.u8(s.auto_hold);   // appended: older clients read the first 20 bytes
-    w.u8(s.obs_flags); w.u8(s.obs_pos); w.u16(s.obs_mv); w.u16(s.obs_ma);   // appended: older clients read the first 21 bytes
-    w.u8(s.con_valid); w.u16(s.con_mv); w.u16(s.con_ma);   // appended: older clients read the first 27 bytes
-    w.u8(s.cut_line);   // appended: older clients read the first 32 bytes
-    return w.size();
+        K2_F(T, ma, 2), K2_F(T, hard_resets, 4), K2_F(T, source_hard_resets, 4), K2_F(T, pin, 1),
+        K2_F(T, trial_line, 1), K2_F(T, trial_moves, 1), K2_F(T, auto_hold, 1), K2_F(T, obs_flags, 1),
+        K2_F(T, obs_pos, 1), K2_F(T, obs_mv, 2), K2_F(T, obs_ma, 2), K2_F(T, con_valid, 1),
+        K2_F(T, con_mv, 2), K2_F(T, con_ma, 2), K2_F(T, cut_line, 1)>.data());
 }
 
 size_t encode_match(std::span<uint8_t> out, const MatchSnapshot &s) {
