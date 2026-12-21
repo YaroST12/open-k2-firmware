@@ -71,41 +71,12 @@ class Ui;
 
 // State every page reads; owned by Ui, filled in its tick().
 struct UiContext {
-    Ui *ui K2_BSS_INIT(nullptr);
-    Surface content K2_BSS_ZERO;
-    Surface screen K2_BSS_ZERO;            // the same content area in panel pixels (224 x 240 or 240 x 224 by rotation): what a page draws on unscaled
-    uint32_t now K2_BSS_INIT(0);            // time of the event being dispatched
-    PaintBudget *budget K2_BSS_INIT(nullptr);   // active per-pass slice budget; nullptr during atomic screenshots/boot
-    power::Metrics pm K2_BSS_ZERO;             // what the screen shows: One Euro smoothed (Settings > Smoothing)
-    power::Metrics pm_avg K2_BSS_ZERO;         // the 128-sample average: the charger test's current, link detection
-    std::int32_t vbus_fast_mv K2_BSS_INIT(0);   // VBUS without the 2.5 s average: every judgement of a VBUS transition reads this, pm is display
-    pd::VbusPulse vbus_pulse K2_BSS_ZERO;       // VBUS pulsing with no sink (usb-a-sink-probe-pulse), fed every tick from vbus_fast_mv
-    EnergyMeter meter;
-    trend::CompactTrend trend;   // Home v3 strips & Graphs: V / A / W at 100 ms, 1 s and 10 s resolution
-    uint32_t em_listen_until K2_BSS_INIT(0);   // passive listen window after a sniff that heard nothing (0 = none)
-    std::optional<adc::Reading> analog;                          // averaged ADC sweep, once available
-    vooc::Live vooc K2_BSS_ZERO;           // inline VOOC monitor: a proven session now + the last raw 0x82 reply (fastcharge::vooc_live)
-    uint32_t cap_mv = 5000;      // highest voltage a request may ask for (power monitor limits)
-    // Home's PEAK and SAG cards: peaks and the worst dip since attach (or the last long OK on Home), fed from the raw sample
-    // in Ui::tick against `sag_level_mv`, the level in force (home::sag_level_mv, refreshed every 100 ms while live).
-    home::Extremes extremes;
-    uint32_t sag_level_mv K2_BSS_INIT(0);
-    // Stale lifecycle (design 6.6): when VBUS goes away the screens keep the last live reading.
-    LiveTracker live;                                            // when VBUS was last present
     struct Frozen {
         power::Metrics pm K2_BSS_ZERO;
         std::optional<adc::Reading> analog;
         uint32_t elapsed_s K2_BSS_INIT(0);
         home::ProtoInfo proto K2_BSS_ZERO;                       // the protocol row of that reading
-    } last;   // the last steady live snapshot (Ui::note_last: a falling VBUS or a released contract never lands here)
-    // The one cable-identity list: its selection (what the next charger-test START presents), its saved-clone cache and its
-    // armed marker. The wizard's Cable step and Tools -> Spoof both read and change this, so they always agree.
-    CableIdentityList cables;
-    // The one list view of the simple menu pages (Tools, Settings, Autorotate, USB link): only one is visible at a time, so
-    // they share it instead of each owning a 10-row ListView. A page binds it in draw_static().
-    kit::RowList rows;
-    // Shared transient floating toast pill (Option B: 16 px bottom-center overlay, ~2.5 s auto-expiry).
-    Toast toast;
+    };
     // What a page remembers after it is left. Pages are built when entered and destroyed when left (page_arena.hpp), so
     // anything that must survive a page switch lives here, not in the page; the page holds a reference under its old name.
     struct Remembered {
@@ -144,14 +115,12 @@ struct UiContext {
             uint8_t trigger K2_BSS_INIT(0);                          // 0 = Auto, 1 = Free
             bool hold K2_BSS_INIT(false);
         } ripple;
-    } keep;
+    };
     // The pending QR scan-test request (remote Cmd::QrTest op 1, k2/ui/ui_qrtest.hpp): the (version, px, quiet) of
     // the next show, consumed by QrTestPage::enter(). The page itself lives in the page arena.
-    struct QrTestReq { std::uint8_t version K2_BSS_INIT(0), px K2_BSS_INIT(0), quiet K2_BSS_INIT(0); } qrtest;
-    uint8_t rotation K2_BSS_INIT(0);        // physical LCD rotation, supplied by Ui
-    // The contract's power ceiling in whole watts while live (graphs::limit_mw: under PPS the requested level), refreshed every
-    // 100 ms with the sag level; the trend records it per column for the Graphs page's dotted limit. 0 = none known.
-    uint32_t limit_w K2_BSS_INIT(0);
+    struct QrTestReq { std::uint8_t version K2_BSS_INIT(0), px K2_BSS_INIT(0), quiet K2_BSS_INIT(0); };
+
+    // --- Hot 1-byte flags/enums in offset 0..31 (16-bit Thumb ldrb/strb) ---
     bool pm_online K2_BSS_INIT(false);
     // True while the Ui paints a whole page onto a screen it knows is kBg everywhere (after the full clear or the erase pass:
     // Ui::paint_incoming, render_for_capture). A page's first paint may then skip a body wipe, since the pixels are already
@@ -161,16 +130,58 @@ struct UiContext {
     // (kit::fill_except / kv_ground lay the ground in the same pass, so no pixel is streamed twice).
     bool blank K2_BSS_INIT(false);
     bool keep_status K2_BSS_INIT(false);   // a static repaint that only restores pixels (a toast ended): status toasts are not raised again
+    bool inline_mode K2_BSS_INIT(false);   // a live sink is attached: active operations are gated (refused, no confirm)
+    bool plus_key K2_BSS_INIT(false);      // the physical + key is down right now (Waiting watches it: it is wired to the CC pins)
+    fastcharge::Protocol fc K2_BSS_INIT(fastcharge::Protocol::Pending);         // passive D+/D- verdict
+    fastcharge::Protocol fc_lines K2_BSS_INIT(fastcharge::Protocol::Pending);   // the pair alone (fastcharge::lines())
+    bool trig_armed K2_BSS_INIT(false);    // trigger above 5 V: first OK given, waiting for the second
+    bool id_no_device K2_BSS_INIT(false);  // Identify was refused: nothing on CC, VBUS low (clears itself once something appears)
     bool em_scanned K2_BSS_INIT(false);
     bool em_scanning K2_BSS_INIT(false);
     bool em_found K2_BSS_INIT(false);
-    bool em_quiet K2_BSS_INIT(false);          // the last listen window ended without a cable reply
-    bool inline_mode K2_BSS_INIT(false);    // a live sink is attached: active operations are gated (refused, no confirm)
-    bool plus_key K2_BSS_INIT(false);       // the physical + key is down right now (Waiting watches it: it is wired to the CC pins)
-    fastcharge::Protocol fc K2_BSS_INIT(fastcharge::Protocol::Pending);     // passive D+/D- verdict
-    fastcharge::Protocol fc_lines K2_BSS_INIT(fastcharge::Protocol::Pending);   // the pair alone (fastcharge::lines())
-    bool trig_armed K2_BSS_INIT(false);     // trigger above 5 V: first OK given, waiting for the second
-    bool id_no_device K2_BSS_INIT(false);   // Identify was refused: nothing on CC, VBUS low (clears itself once something appears)
+    bool em_quiet K2_BSS_INIT(false);      // the last listen window ended without a cable reply
+    uint8_t rotation K2_BSS_INIT(0);       // physical LCD rotation, supplied by Ui
+    QrTestReq qrtest;
+
+    // --- Hot 32-bit/16-bit scalars in offset 20..124 (16-bit Thumb ldr/str) ---
+    Ui *ui K2_BSS_INIT(nullptr);
+    PaintBudget *budget K2_BSS_INIT(nullptr);   // active per-pass slice budget; nullptr during atomic screenshots/boot
+    uint32_t now K2_BSS_INIT(0);                // time of the event being dispatched
+    std::int32_t vbus_fast_mv K2_BSS_INIT(0);   // VBUS without the 2.5 s average: every judgement of a VBUS transition reads this, pm is display
+    uint32_t cap_mv = 5000;                     // highest voltage a request may ask for (power monitor limits)
+    // The contract's power ceiling in whole watts while live (graphs::limit_mw: under PPS the requested level), refreshed every
+    // 100 ms with the sag level; the trend records it per column for the Graphs page's dotted limit. 0 = none known.
+    uint32_t limit_w K2_BSS_INIT(0);
+    uint32_t sag_level_mv K2_BSS_INIT(0);
+    uint32_t em_listen_until K2_BSS_INIT(0);    // passive listen window after a sniff that heard nothing (0 = none)
+    Surface content K2_BSS_ZERO;
+    Surface screen K2_BSS_ZERO;                 // the same content area in panel pixels (224 x 240 or 240 x 224 by rotation): what a page draws on unscaled
+    LiveTracker live;                           // Stale lifecycle (design 6.6): when VBUS was last present
+
+    // --- Frequently accessed structs (all well under 1024 B from UiContext*) ---
+    power::Metrics pm K2_BSS_ZERO;              // what the screen shows: One Euro smoothed (Settings > Smoothing)
+    power::Metrics pm_avg K2_BSS_ZERO;          // the 128-sample average: the charger test's current, link detection
+    // Shared transient floating toast pill (Option B: 16 px bottom-center overlay, ~2.5 s auto-expiry).
+    Toast toast;
+    Remembered keep;
+    std::optional<adc::Reading> analog;         // averaged ADC sweep, once available
+    // Home's PEAK and SAG cards: peaks and the worst dip since attach (or the last long OK on Home), fed from the raw sample
+    // in Ui::tick against `sag_level_mv`, the level in force (home::sag_level_mv, refreshed every 100 ms while live).
+    home::Extremes extremes;
+    EnergyMeter meter;
+    vooc::Live vooc K2_BSS_ZERO;                // inline VOOC monitor: a proven session now + the last raw 0x82 reply (fastcharge::vooc_live)
+    pd::VbusPulse vbus_pulse K2_BSS_ZERO;       // VBUS pulsing with no sink (usb-a-sink-probe-pulse), fed every tick from vbus_fast_mv
+    Frozen last;                                // the last steady live snapshot (Ui::note_last: a falling VBUS or a released contract never lands here)
+
+    // --- Large buffers last (keep all hot fields above well under 4096 B) ---
+    // The one cable-identity list: its selection (what the next charger-test START presents), its saved-clone cache and its
+    // armed marker. The wizard's Cable step and Tools -> Spoof both read and change this, so they always agree.
+    CableIdentityList cables;
+    // The one list view of the simple menu pages (Tools, Settings, Autorotate, USB link): only one is visible at a time, so
+    // they share it instead of each owning a 10-row ListView. A page binds it in draw_static().
+    kit::RowList rows;
+    trend::CompactTrend trend;                  // Home v3 strips & Graphs: V / A / W at 100 ms, 1 s and 10 s resolution
+
     // The pure precheck over the live readings (unknown = -1): is there a device to ask at all?
     bool no_device() const {
         return pd::identify_no_device(analog ? analog->cc1_mv : -1, analog ? analog->cc2_mv : -1,
@@ -545,155 +556,133 @@ private:
     void capture_identity();   // charger fingerprint, VID/PID and rated power, taken while the source caps are live
     void save_card();          // report card of a Done run; delta against the charger's earlier card
     [[gnu::noinline]] void save_card_store(std::span<const uint8_t> blk, bool first = false);   // first: capture the provenance record (a retry reuses it)   // save_card's tail: the previous card, the write (with the Deep block) and the delta, on its own frame
-    UiContext& ctx_;
-    ChargerTestPage* view_ K2_BSS_INIT(nullptr);   // the painted half while it exists
-    const char* fc_words_ K2_BSS_INIT(nullptr);    // the footer words of the handshake the last start() opened (null: that protocol has none)
-    charger_test::Runner runner_;
-    report_card::Identity card_id_ K2_BSS_ZERO;
-#ifdef __arm__
-    union { report_card::ListTag list_; };   // all-zero default state (.bss already zeroed)
-#else
-    report_card::ListTag list_ K2_BSS_ZERO;   // the list this run saw (card_id_.list points at it for the save); cls filled from the cable at the save
-#endif
-    bool epr_differs_ K2_BSS_INIT(false);      // this run's EPR list did not match its start list (logged once, list_ kept SPR)
-    bool epr_info_done_ K2_BSS_INIT(false);    // this run's SPR-mode EPR list (EPR_Get_Source_Cap answer) was judged (once)
-#ifdef __arm__
-    union { report_card::Card card_; };   // overwritten by card_ = Card{} in save_card() before any read
-#else
-    report_card::Card card_ K2_BSS_ZERO;   // the run's card while save_card builds and stores it; a member, not a stack copy (the save path is stack-gated, tools/stack_depth.py)
-#endif
-    std::array<report_card::DeltaLine, 8> delta_ K2_BSS_ZERO;
-    size_t delta_n_ K2_BSS_INIT(0);
-    charger_journal::ResumeGate gate_;
-    // Journal writes a row in flight must not do (Runner::quiet()): the section files that hold a decided row or a replanned
-    // plan are noted dirty in the journal itself. A write holds the main loop (and the PD engine) for 5 to 250 ms, so none is done
-    // in one go: journal_pump() does ONE file per tick behind the row, and only while the PD link has been quiet (see record()).
-    uint32_t jr_wait_ms_ K2_BSS_INIT(0);               // when the pending records began to wait for a quiet link (0 = nothing waiting)
-    uint32_t arm_t0_ K2_BSS_INIT(0);
     void claim_step(uint32_t now);
     void decide_reattach();
-    charger_journal::RunMeta arm_meta_ K2_BSS_ZERO;
     void journal_pump(uint32_t now);        // one file at most per call; there is no drain
     void pump_journal();                    // hw::pump
     void arm_step(uint32_t now);
     void arm_abort();
-    ctcable::Choice resume_cable_ K2_BSS_ZERO;     // the journaled identity of that run, re-armed by reapply_cable()
-    uint32_t resume_judged_ K2_BSS_INIT(0);         // when the guard last judged (and logged) for the resume
-    // The draft starts at Medium (no deep sweeps); boot applies the stored Settings > Test level (Ui::charger_test_set_level),
-    // Review's Level row and the remote (Cmd 0x5B) change it, and Deep turns both deep sweeps on (with_level). The Tests list
-    // lines and the remote knob (charger-sweep, Cmd 0x0F) still toggle each sweep on its own after that.
-    // The depth starts at 200 mV (the Options struct keeps Step100 = 0, what a journal without the field ran); boot applies the stored one.
-    charger_test::Options options_ = [] { charger_test::Options o; o.sweep_depth = ctsweep::Depth::Step200; return o; }();
-    uint32_t run_extra_ K2_BSS_INIT(0);          // hidden-unit algorithm bits the run in flight was planned with (not in the draft; the journal header keeps them)
-    bool legacy_hidden_seen_ K2_BSS_INIT(false);   // what sync_legacy() last applied to the draft (the draft starts as shown)
-    bool remote_level_ K2_BSS_INIT(false);         // remote Cmd::ChargerLevel override: serves one run, then restores uiprefs::stored().ct_level
-    charger_test::Summary summary_;
-    // The Tests list's preset counts (planned_tests at the chosen depth), kept until the depth, the source list or the cable changes.
-    std::array<uint8_t, 4> preset_n_ K2_BSS_ZERO;
-    uint32_t preset_key_ K2_BSS_INIT(0);
-    uint32_t run_t0_ K2_BSS_INIT(0);                  // when the run entered Running (the m:ss on screen)
-    StrBuf<32> message_;
-    int selection_ K2_BSS_INIT(0), family_ K2_BSS_INIT(0), result_family_ K2_BSS_INIT(-1);
-    // The Steps page opened from a PD Results line lists the steps behind that line's chips, a folded row ("Skipped") its units and
-    // the PD steps no chip shows (result_line_, result_layout::line_has), the Xiaomi row its hunt steps (picked():
-    // result_layout::row_has on this copy of the row), any other protocol row its own steps (row_has), a fact row (result_family_
-    // -1) its protocol's steps (row_has, result_layout::FactOf).
-    // result_label_ starts the Steps footer: a PD line's kind ("PPS"), else the row's label.
-    result_layout::CompactRow result_row_ K2_BSS_ZERO;
-    result_layout::LinePick result_line_ K2_BSS_ZERO;
-    char result_label_[10] K2_BSS_ZERO;
     const result_layout::CompactRow* picked() const;   // result_row_ while the Steps page lists a protocol or fact row, else nullptr
     const result_layout::LinePick* picked_line() const;   // result_line_ while it lists a PD line or a folded row, else nullptr
     bool shows(size_t index) const;   // the Steps page lists plan step `index`
-    // The identity the next START presents lives in ctx_.cables (the list Tools -> Spoof shares), not here.
-    ctcable::Choice run_cable_ K2_BSS_ZERO;        // the identity of the current / last run
-    ctcable::Facts run_facts_ K2_BSS_ZERO;         // its VID / PID / limits, for the report card
-    pd::StartWait wait_;             // Waiting: the VBUS / caps judgement, the attach scan pace and the one retry
-    uint32_t wait_t0_ K2_BSS_INIT(0);               // when the press began the wait (the elapsed time on screen and in the log)
-    waitplus::PlusWatch plus_watch_;     // paces the [WAKE] lines while + is held in Waiting (and 2 s after)
-    pd::RdGap wait_gap_;                            // the Rd-off between the two attempts (and the warm START's detach gap)
-    bool ra_live_ K2_BSS_INIT(false);               // the Ra mode just detached a live source: present_rd holds the Rd off for the gap
-#ifdef __arm__
-    union { raguard::PeakWindow guard_; };   // all-zero default state (.bss already zeroed)
-#else
-    raguard::PeakWindow guard_;          // CC peaks over the last ~0.8 s while Cable / Review is open (a PLUS press sags CC2)
-#endif
-    uint32_t guard_t_ K2_BSS_INIT(0);               // when the last sample went into guard_
-    uint32_t reattach_t0_ K2_BSS_INIT(0);
     void reattach_begin(uint32_t now);
     void reattach_step(uint32_t now);
     void reattach_drop();
-    uint32_t confirm_until_ K2_BSS_INIT(0);
-    Proposal confirm_proposal_;
-    uint16_t card_no_ K2_BSS_INIT(0), delta_runs_ K2_BSS_INIT(0);   // saved card number (0 = none), runs before this one
-    bool card_off_ K2_BSS_INIT(false);   // the run's card was not saved: card storage is off (k2::fs::rings_ready)
-    // The save found the scratch arena held: poll() retries with card_ and the share buffer's first card_retry_blk_ bytes.
-    bool card_retry_ K2_BSS_INIT(false);
-    uint16_t card_retry_blk_ K2_BSS_INIT(0);
-    char card_name_[24];       // saved card name of this run, the Results heading
-    char mfr_[13];             // Manufacturer_Info name from the source probe, only used to name the card
-    // The run's Discover Identity record (list_tag.hpp kSideIdent: outcome, the ACK's VDOs), saved with the card's list sidecar.
-    std::array<uint8_t, report_card::kSideIdent> ident_;
     void set_ident(pd::IdOut out, std::span<const uint32_t> vdos = {});
-    char run_cable_name_[ctcable::kNameLen];
-    Stage stage_ K2_BSS_INIT(Stage::Algorithms);   // 0
-    raguard::Topology topology_ K2_BSS_INIT(raguard::Topology::Unknown);   // 0   // the guard's last reading (the Warning screen, the run's journal)
-    // The run's journal is armed (its whole plan written, header last) in pieces too, one write per tick on a quiet link, while the
-    // Runner is held in its first Baseline: arm_ 1 = rows and header, 2 = the run's meta record (one more write), 3 = the planned
-    // re-attach's marker and Rd gap (one more write), 4 = the source's own claim is awaited before the blink is decided (no flash
-    // write, bounded by kClaimWaitMs), 0 = done.
-    uint8_t arm_ K2_BSS_INIT(0);
-    // arm_ 1 with prep_: the journal's stage still holds the last run; START drains and erases it first (footer "Saving last run",
-    // at most kPrepMaxSteps steps), then the arm. A drain that failed shows "Last run not saved" until prep_note_until_.
     static constexpr uint8_t kPrepMaxSteps = 40;
     static constexpr uint32_t kPrepNoteMs = 4000;
-    bool prep_ K2_BSS_INIT(false);
-    uint8_t prep_steps_ K2_BSS_INIT(0);
-    uint32_t prep_note_until_ K2_BSS_INIT(0);
-    // The physical cable limits the run has read: the driver forgets them at every attach (a new session per unit, one per source Hard
-    // Reset), the run keeps them (the charger's own SOP' query answered by the real cable is read once, in one unit).
-    mutable uint16_t seen_cable_mv_ K2_BSS_INIT(0);
-    mutable uint16_t seen_cable_ma_ K2_BSS_INIT(0);
-    mutable bool seen_cable_ K2_BSS_INIT(false);
-    uint8_t run_guard_ K2_BSS_INIT(0);                // the Ra guard's reading of the run in flight, journal / card encoding (RunMeta::guard)
-    bool one_wire_warned_ K2_BSS_INIT(false);         // one_wire_step's self-powered warning is logged (once per run)
-    uint8_t reattach_ K2_BSS_INIT(0);
-    bool journal_active_ K2_BSS_INIT(false), resume_pending_ K2_BSS_INIT(false);
-    bool journal_closed_ K2_BSS_INIT(false);   // closing() already wrote this run's Finish (poll() need not write it again)
-    bool capture_kept_ K2_BSS_INIT(false);          // the frozen transition capture already belongs to a failed row: a later failure (another unit) must not take it over
-    bool reattach_ask_ K2_BSS_INIT(false);             // the run's static conditions hold: the source's claim decides the blink (arm_ 4)
-    bool claim_asked_ K2_BSS_INIT(false);              // the claim wait started its probe (Get_Source_Cap_Extended and the rest of the quick probe)
-    bool self_run_ K2_BSS_INIT(false);              // the charger under test powers this K2 (a key-mode boot): the run keeps VBUS up, its card says so
-    bool auto_resume_ K2_BSS_INIT(false);          // the journaled run was unattended (charger-powered K2): resume without the OK press
-    bool resume_rd_ K2_BSS_INIT(false);             // the resume presented the Rd (host-powered K2): wait_ carries the wait for the charger
-    bool resume_hold_ K2_BSS_INIT(false);           // BACK, or the identity could not be armed: no Rd is presented until OK asks again
-    bool resume_refused_ K2_BSS_INIT(false);        // the Ra guard says the charger is behind a cable: the journaled identity cannot be armed
-    bool dialog_spoof_ K2_BSS_INIT(false);          // the run presents the spoof (release_run lets go of it)
-    bool spoof_user_ K2_BSS_INIT(false);            // ... but the user had armed that very identity in Tools first: release_run leaves it armed
-    bool dialog_ra_ K2_BSS_INIT(false);             // the dialog turned the Ra mode on (release_run turns it off)
-    bool cc_armed_ K2_BSS_INIT(false);              // the armed identity is a cable check read's, not the run's choice
-    bool oppo_forced_ K2_BSS_INIT(false);           // the armed identity is the OPPO units' OnePlus cable, not the run's choice
-    bool oppo_user_ K2_BSS_INIT(false);             // ... and the user's own Tools spoof (the run's pick) was armed when the OPPO window began: it comes back after
-    uint16_t oppo_seen_ K2_BSS_INIT(0);             // unanswered OPPO cable challenges of the closed OPPO windows (this run)
-    uint16_t oppo_base_ K2_BSS_INIT(0);             // emk_spoof::oppo_auth() when the open window began
-    uint32_t att_req0_ K2_BSS_INIT(0);              // emk_spoof::requests() at the last unit attach (0 at START: since the arm)
+
+    // --- Hot 1-byte flags/enums in offset 4..31 (16-bit Thumb ldrb/strb after 4 B vptr) ---
+    Stage stage_ K2_BSS_INIT(Stage::Algorithms);   // 0
     bool confirming_ K2_BSS_INIT(false);
-    report_card::ListWarn warn_ K2_BSS_ZERO;         // ListWarn: the last list's and the offered one's difference (12 B; the texts are built when painted)
+    uint8_t arm_ K2_BSS_INIT(0);
     uint8_t vid_read_ K2_BSS_INIT(0);                // the ID read before START's list check and run: 0 not asked, 1 reading, 2 done (start_begin clears it)
-    uint32_t vid_t0_ K2_BSS_ZERO;
+    raguard::Topology topology_ K2_BSS_INIT(raguard::Topology::Unknown);   // 0
+    uint8_t reattach_ K2_BSS_INIT(0);
+    uint8_t run_guard_ K2_BSS_INIT(0);               // the Ra guard's reading of the run in flight, journal / card encoding (RunMeta::guard)
+    bool journal_active_ K2_BSS_INIT(false), resume_pending_ K2_BSS_INIT(false);
+    bool journal_closed_ K2_BSS_INIT(false);         // closing() already wrote this run's Finish (poll() need not write it again)
+    bool self_run_ K2_BSS_INIT(false);               // the charger under test powers this K2 (a key-mode boot): the run keeps VBUS up, its card says so
+    bool auto_resume_ K2_BSS_INIT(false);            // the journaled run was unattended (charger-powered K2): resume without the OK press
+    bool resume_rd_ K2_BSS_INIT(false);              // the resume presented the Rd (host-powered K2): wait_ carries the wait for the charger
+    bool resume_hold_ K2_BSS_INIT(false);            // BACK, or the identity could not be armed: no Rd is presented until OK asks again
+    bool resume_refused_ K2_BSS_INIT(false);         // the Ra guard says the charger is behind a cable: the journaled identity cannot be armed
+    bool dialog_spoof_ K2_BSS_INIT(false);           // the run presents the spoof (release_run lets go of it)
+    bool spoof_user_ K2_BSS_INIT(false);             // ... but the user had armed that very identity in Tools first: release_run leaves it armed
+    bool dialog_ra_ K2_BSS_INIT(false);              // the dialog turned the Ra mode on (release_run turns it off)
+    bool cc_armed_ K2_BSS_INIT(false);               // the armed identity is a cable check read's, not the run's choice
+    bool oppo_forced_ K2_BSS_INIT(false);            // the armed identity is the OPPO units' OnePlus cable, not the run's choice
+    bool oppo_user_ K2_BSS_INIT(false);              // ... and the user's own Tools spoof (the run's pick) was armed when the OPPO window began: it comes back after
     bool list_ok_ K2_BSS_INIT(false);                // "Start anyway" on the list warning (OK, or a remote START while it shows): launch() skips the check once
     bool guard_bypass_ K2_BSS_INIT(false);           // "Start anyway": the guard's reading is recorded, the spoof runs regardless
     bool skip_spoof_run_ K2_BSS_INIT(false);         // "Start, skip spoof" on the Refuse stage: this run carries no identity, the stored pick stays
     bool refuse_pulse_ K2_BSS_INIT(false);           // the Refuse stage is up for a pulsing USB-A port, not a cable the lines showed (its words)
-    // The planned re-attach (rdintent::plan_reattach): a self-powered START with a 6 A identity against a source whose offer the
-    // cable holds down (rdintent::offer_held_by_cable: below its own claim, nothing above 3 A) makes the K2 blink off once, so the
-    // charger reads the cable at a real attach. confirm_reattach_ = the confirmation on screen announces it (only when the
-    // source's claim is already in hand); reattach_plan_ = this run does it (decided in the arm, claim_step); reattach_ 1 = the Rd is off for the gap, 2 = the Rd is
-    // back and the charger's new contract is awaited (the Runner stays held in its Baseline until then or until the K2 died).
     bool confirm_reattach_ K2_BSS_INIT(false);
     bool reattach_plan_ K2_BSS_INIT(false);
-    bool remote_confirm_ K2_BSS_INIT(false);   // a remote START's confirm window: poll() confirms it once the Ra guard's window is full
-    bool entering_ K2_BSS_INIT(false);       // enter() is switching the stage: nothing of this page is on screen yet
+    bool remote_confirm_ K2_BSS_INIT(false);         // a remote START's confirm window: poll() confirms it once the Ra guard's window is full
+
+    // --- Hot 32-bit pointers/scalars in offset 32..124 (16-bit Thumb ldr/str) ---
+    UiContext& ctx_;
+    ChargerTestPage* view_ K2_BSS_INIT(nullptr);     // the painted half while it exists
+    const char* fc_words_ K2_BSS_INIT(nullptr);      // the footer words of the handshake the last start() opened (null: that protocol has none)
+    int selection_ K2_BSS_INIT(0), family_ K2_BSS_INIT(0), result_family_ K2_BSS_INIT(-1);
+    uint32_t run_t0_ K2_BSS_INIT(0);                 // when the run entered Running (the m:ss on screen)
+    uint32_t wait_t0_ K2_BSS_INIT(0);                // when the press began the wait (the elapsed time on screen and in the log)
+    uint32_t confirm_until_ K2_BSS_INIT(0);
+    uint32_t arm_t0_ K2_BSS_INIT(0);
+    uint32_t jr_wait_ms_ K2_BSS_INIT(0);             // when the pending records began to wait for a quiet link (0 = nothing waiting)
+    uint32_t preset_key_ K2_BSS_INIT(0);
+    size_t delta_n_ K2_BSS_INIT(0);
+    uint32_t run_extra_ K2_BSS_INIT(0);              // hidden-unit algorithm bits the run in flight was planned with (not in the draft; the journal header keeps them)
+    uint32_t guard_t_ K2_BSS_INIT(0);                // when the last sample went into guard_
+    uint32_t reattach_t0_ K2_BSS_INIT(0);
+    uint32_t vid_t0_ K2_BSS_ZERO;
+    uint32_t att_req0_ K2_BSS_INIT(0);               // emk_spoof::requests() at the last unit attach (0 at START: since the arm)
+    uint32_t resume_judged_ K2_BSS_INIT(0);          // when the guard last judged (and logged) for the resume
+    uint32_t prep_note_until_ K2_BSS_INIT(0);
+
+    // --- Remaining compact scalars & flags ---
+    uint16_t card_no_ K2_BSS_INIT(0), delta_runs_ K2_BSS_INIT(0);   // saved card number (0 = none), runs before this one
+    uint16_t card_retry_blk_ K2_BSS_INIT(0);
+    mutable uint16_t seen_cable_mv_ K2_BSS_INIT(0);
+    mutable uint16_t seen_cable_ma_ K2_BSS_INIT(0);
+    uint16_t oppo_seen_ K2_BSS_INIT(0);              // unanswered OPPO cable challenges of the closed OPPO windows (this run)
+    uint16_t oppo_base_ K2_BSS_INIT(0);              // emk_spoof::oppo_auth() when the open window began
+    bool entering_ K2_BSS_INIT(false);               // enter() is switching the stage: nothing of this page is on screen yet
+    bool epr_differs_ K2_BSS_INIT(false);            // this run's EPR list did not match its start list (logged once, list_ kept SPR)
+    bool epr_info_done_ K2_BSS_INIT(false);          // this run's SPR-mode EPR list (EPR_Get_Source_Cap answer) was judged (once)
+    bool legacy_hidden_seen_ K2_BSS_INIT(false);     // what sync_legacy() last applied to the draft (the draft starts as shown)
+    bool remote_level_ K2_BSS_INIT(false);           // remote Cmd::ChargerLevel override: serves one run, then restores uiprefs::stored().ct_level
+    bool ra_live_ K2_BSS_INIT(false);                // the Ra mode just detached a live source: present_rd holds the Rd off for the gap
+    bool card_off_ K2_BSS_INIT(false);               // the run's card was not saved: card storage is off (k2::fs::rings_ready)
+    bool card_retry_ K2_BSS_INIT(false);             // save found scratch held: poll() retries with card_ and share buffer
+    bool prep_ K2_BSS_INIT(false);
+    uint8_t prep_steps_ K2_BSS_INIT(0);
+    mutable bool seen_cable_ K2_BSS_INIT(false);
+    bool one_wire_warned_ K2_BSS_INIT(false);        // one_wire_step's self-powered warning is logged (once per run)
+    bool capture_kept_ K2_BSS_INIT(false);           // the frozen transition capture already belongs to a failed row
+    bool reattach_ask_ K2_BSS_INIT(false);           // the run's static conditions hold: the source's claim decides the blink (arm_ 4)
+    bool claim_asked_ K2_BSS_INIT(false);            // the claim wait started its probe (Get_Source_Cap_Extended and the rest of the quick probe)
+    std::array<uint8_t, 4> preset_n_ K2_BSS_ZERO;
+
+    // --- Medium session structs & buffers (all < 2400 B) ---
+    charger_test::Options options_ = [] { charger_test::Options o; o.sweep_depth = ctsweep::Depth::Step200; return o; }();
+    charger_test::Summary summary_;
+    StrBuf<32> message_;
+    report_card::ListWarn warn_ K2_BSS_ZERO;         // ListWarn: the last list's and the offered one's difference (12 B; the texts are built when painted)
+    pd::StartWait wait_;                             // Waiting: the VBUS / caps judgement, the attach scan pace and the one retry
+    waitplus::PlusWatch plus_watch_;                 // paces the [WAKE] lines while + is held in Waiting (and 2 s after)
+    pd::RdGap wait_gap_;                             // the Rd-off between the two attempts (and the warm START's detach gap)
+    charger_journal::ResumeGate gate_;
+    charger_journal::RunMeta arm_meta_ K2_BSS_ZERO;
+    ctcable::Choice resume_cable_ K2_BSS_ZERO;       // the journaled identity of that run, re-armed by reapply_cable()
+    ctcable::Choice run_cable_ K2_BSS_ZERO;          // the identity of the current / last run
+    ctcable::Facts run_facts_ K2_BSS_ZERO;           // its VID / PID / limits, for the report card
+    result_layout::CompactRow result_row_ K2_BSS_ZERO;
+    result_layout::LinePick result_line_ K2_BSS_ZERO;
+    char result_label_[10] K2_BSS_ZERO;
+    char card_name_[24];                             // saved card name of this run, the Results heading
+    char mfr_[13];                                   // Manufacturer_Info name from the source probe, only used to name the card
+    char run_cable_name_[ctcable::kNameLen];
+    std::array<uint8_t, report_card::kSideIdent> ident_;
+    report_card::Identity card_id_ K2_BSS_ZERO;
+#ifdef __arm__
+    union { report_card::ListTag list_; };           // all-zero default state (.bss already zeroed)
+    union { raguard::PeakWindow guard_; };           // all-zero default state (.bss already zeroed)
+#else
+    report_card::ListTag list_ K2_BSS_ZERO;          // the list this run saw (card_id_.list points at it for the save); cls filled from the cable at the save
+    raguard::PeakWindow guard_;                      // CC peaks over the last ~0.8 s while Cable / Review is open (a PLUS press sags CC2)
+#endif
+    std::array<report_card::DeltaLine, 8> delta_ K2_BSS_ZERO;
+    Proposal confirm_proposal_;
+#ifdef __arm__
+    union { report_card::Card card_; };              // overwritten by card_ = Card{} in save_card() before any read
+#else
+    report_card::Card card_ K2_BSS_ZERO;             // the run's card while save_card builds and stores it; a member, not a stack copy (the save path is stack-gated, tools/stack_depth.py)
+#endif
+
+    // --- Largest member last so every session scalar/buffer above stays within Thumb-2 #imm12 (<4096 B) ---
+    charger_test::Runner runner_;
 };
 
 struct PaintSlice;   // ui_charger_test.cpp: one update's share of the page budget
