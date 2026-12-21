@@ -312,7 +312,14 @@ consteval bool verify_roundtrip(const char *packed) {
 namespace {
 template <Lit S>
 struct Store {
+#ifdef __arm__
+    // SHF_MERGE|SHF_STRINGS lets GNU ld tail-merge suffix-shared packed strings inside .k2_strpack.
+    // gnu::aligned(1) suppresses ARM DATA_ALIGNMENT promotion to 4 B (so suffixes merge at any byte offset).
+    // Kept off on host so check_whole() still catches pointers into the middle of a packed string.
+    [[gnu::section("k2_strpack,\"aMS\",%progbits,1@"), gnu::aligned(1)]] static constexpr auto bytes = pack_exact<S>();
+#else
     [[gnu::section("k2_strpack")]] static constexpr auto bytes = pack_exact<S>();
+#endif
     static_assert(verify_roundtrip<S>(bytes.data()), "K2_P round-trip mismatch (non-ASCII literal?)");
 };
 }  // namespace
