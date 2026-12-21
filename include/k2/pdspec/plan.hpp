@@ -337,6 +337,7 @@ struct CapsFind {
     // CapsRules::named: the naming ranks (a fail at the claim, then the cable-not-read note, then a judged bit, then the soft bits);
     // all 0 (the charger test's Deep stage): the lowest bit names the cell, as before.
     std::int32_t fail = 0, unread = 0, soft = 0;
+    std::uint16_t sel = 0xFFFF;   // CapsIn::sel of the check
 };
 struct CapsRules {
     std::array<CapsFind, kCapsChecks> f{};   // by Check::PdpFixed + i
