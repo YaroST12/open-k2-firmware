@@ -92,6 +92,20 @@ test("the record's facts (debug only) are the firmware's words", () => {
   }
 });
 
+test("the Order note: an SPR AVS range at a position after the first PPS range (pdspec avs_follows_pps, ui_cards cards_avs_late)", () => {
+  const rg = (alg, pos) => ({ alg, pos });
+  const order = (ranges) => R.cardNotes({ ranges }).filter((x) => x.key === "Order").map((x) => x.text);
+  assert.deepEqual(order([rg("PPS (PD3.x)", 2), rg("PD3.2+ SPR AVS", 3)]), ["AVS after PPS"]);
+  assert.deepEqual(order([rg("PPS (PD3.x)", 4), rg("PPS (PD3.x)", 2), rg("PD3.2+ SPR AVS", 3)]), ["AVS after PPS"], "the first PPS counts");
+  assert.deepEqual(order([rg("PPS (PD3.x)", 3), rg("PD3.2+ SPR AVS", 2)]), []);
+  assert.deepEqual(order([rg("PPS (PD3.x)", 0), rg("PD3.2+ SPR AVS", 0)]), [], "an older card keeps no positions");
+  assert.deepEqual(order([rg("EPR AVS", 9), rg("PPS (PD3.x)", 2)]), [], "an EPR AVS APDO is no SPR AVS");
+  assert.deepEqual(order(undefined), []);
+  // the record decoder carries the position through
+  const card = C.decodeRecord(bytes(golden.notes[0].record_hex));
+  assert.ok(card.ranges.every((r) => typeof r.pos === "number"));
+});
+
 test("the Xiaomi note: the chain's words, the modes by their watts", () => {
   for (const [code, words] of golden.mi_chain) {
     const done = code === 20 || code === 21;

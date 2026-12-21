@@ -960,6 +960,15 @@ var K2Report = (function () {
     if (!x.modes.length) return "done, no new modes";
     return x.modes.map(function (m) { return m.watts + "W" + (MARK[m.verdict] || " skip"); }).join(" ");
   }
+  // The charger lists an SPR AVS APDO after a PPS one (pdspec avs_follows_pps; the card keeps APDO positions, 0 = an older card).
+  function avsAfterPps(ranges) {
+    var pps = 0, avs = 0;
+    (ranges || []).forEach(function (r) {
+      if (r.alg === "PPS (PD3.x)" && r.pos && (!pps || r.pos < pps)) pps = r.pos;
+      if (r.alg === "PD3.2+ SPR AVS" && r.pos > avs) avs = r.pos;
+    });
+    return !!pps && avs > pps;
+  }
   // The record's identity facts, for debugging (no page shows them since 2026-12-10). card: card.js decodeRecord(). o.lists: the rated
   // watts of every list the charger's cards hold (CARDS op 6 of each card with the same source id). Returns [{key, text, tone}]: QC,
   // OPPO, SCP, Lists, Xiaomi.
@@ -976,6 +985,7 @@ var K2Report = (function () {
     if (w.length >= 2) out.push({ key: "Lists", text: w.map(function (x) { return x + "W"; }).join(" "), tone: "" });
     var mi = miNote(card.deep && card.deep.xiaomi);
     if (mi) out.push({ key: "Xiaomi", text: mi, tone: "" });
+    if (avsAfterPps(card.ranges)) out.push({ key: "Order", text: "AVS after PPS", tone: "" });
     return out;
   }
 

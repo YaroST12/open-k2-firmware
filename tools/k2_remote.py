@@ -3822,13 +3822,17 @@ def render_twin(r):
     if k == "list":
         if not r["list"]:
             return "no twins: learn one with `twin learn identify`"
-        return "\n".join(f"  {t['seq']:3} {t['name'] or '(unnamed)':24} {t['vid']:04X}:{t['pid']:04X} {len(t['pdos'])} sink PDOs  "
+        return "\n".join(f"  {t['seq']:3} {t['name'] or '(unnamed)':24} {t['vid']:04X}:{t['pid']:04X} {len(t['pdos'])} sink PDOs"
+                         f"{' +' + str(len(t['epr'])) + ' EPR' if t['epr'] else ''}  "
                          f"{_twin_flags(t):28} {t['bytes']} B" for t in r["list"])
     if k == "show":
         t = r["record"]
         lines = [f"twin {t['seq']}: {t['name']}  {t['vid']:04X}:{t['pid']:04X}  id header 0x{t['id_hi']:04X}  PD rev {({1: '2.0', 2: '3.x'}).get(t['pd_rev'], t['pd_rev'])}  "
                  f"({t['bytes']} bytes, format {t['version']})", f"  learned: {t['learned']}"]
         lines += [f"  sink PDO {i + 1}: {twin_proto.pdo_text(p)}  raw=0x{p:08X}" for i, p in enumerate(t["pdos"])]
+        lines += [f"  EPR sink PDO {8 + i}: {twin_proto.pdo_text(p)}  raw=0x{p:08X}" for i, p in enumerate(t["epr"])]
+        if t["pref"] != "none":
+            lines.append(f"  kind preference: {t['pref']} (learned from a sniff that saw it choose)")
         if not t["pdos"]:
             lines.append("  no sink PDOs (made from a sniffed Request: the live proof speaks the K2's own capabilities)")
         if t["request"]:
@@ -3843,11 +3847,13 @@ def render_twin(r):
         lines = []
         for w in r["rows"]:
             tail = w["note"] + (" [mismatch]" if w["prediction"] and w["prediction"]["mismatch"] else "")
+            if w["prediction"] and w["prediction"]["caution"]:
+                tail += "; " + w["prediction"]["caution"]
             if k == "run":
                 tail = f"{w['proof']}" + (f" ({w['skip']})" if w["skip"] else "") + f"   predicted {w['summary']}, {w['note']}"
                 lines.append(f"  {w['seq']:3} {w['name']:24} {tail}")
             else:
-                lines.append(f"  {w['seq']:3} {w['name']:24} {w['summary']:14} {tail}")
+                lines.append(f"  {w['seq']:3} {w['name']:24} {w['summary']:18} {tail}")
         full = sum(1 for w in r["rows"] if w["prediction"] and w["note"] in ("full", "the device takes no more"))
         lines.append(f"{full} of {len(r['rows'])} full on this charger" if k == "predict" else f"run {r['run']['reason']}")
         return "\n".join(lines)

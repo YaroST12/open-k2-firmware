@@ -2847,6 +2847,36 @@ test("twin, PD limit and battery calls: the bytes they send and the replies they
   assert.equal(await k.batteryRecord(9), null, "no such run");
 });
 
+test("twin record version 5: EPR sink PDOs, the AVS preference, the new kinds and the AVS-after-PPS bit (twin_proto.py, library.hpp)", () => {
+  const hex = (h) => Uint8Array.from(h.match(/../g).map((x) => parseInt(x, 16)));
+  const crc = (b) => { let c = 0xFFFF; for (const x of b) { c ^= x << 8; for (let k = 0; k < 8; k++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF; } return c; };
+  const fix = (b) => { const o = new Uint8Array(b.length + 2); o.set(b); new DataView(o.buffer).setUint16(b.length, crc(b), true); return o; };
+  // the firmware encoder's records (tests/test_twin_lib.cpp): the twin_proto.py vectors
+  const epr = hex("4b3254050780ef170160a00112034c6170746f702031343000000000000000000000000000002c91012a2cd10200f441060002f4c108008c96d0d22816");
+  const r = P.decodeTwinRecord(epr);
+  assert.equal(r.version, 5); assert.equal(r.name, "Laptop 140"); assert.equal(r.pref, "none"); assert.equal(r.learned, "device alone");
+  assert.deepEqual(r.epr, [(560 << 10) | 500, (0xD0000000 | (360 << 17) | (150 << 8) | 140) >>> 0]);
+  const full = P.decodeTwinRecord(hex("4b32540507f8ef170160a00112034c6170746f702031343000000000000000000000000000002c91012a2cd10200f44106000000103203a9020702f4c108008c96d0d243dd"));
+  assert.equal(full.pref, "avs"); assert.equal(full.sink_ext, "a90207"); assert.equal(full.epr.length, 2);
+  const avs = P.decodeTwinRecord(hex("4b3254050260000000000000020241767350686f6e65000000000000000000000000000000002c91010ae12003e041fa"));
+  assert.deepEqual([avs.pref, avs.epr.length, avs.bytes], ["avs", 0, 48]);
+  // damage: the EPR flag in version 4, no words, a word that is no EPR level, both pref bits in version 4
+  const body = epr.subarray(0, epr.length - 2);
+  const with3 = (i, v) => { const b = Uint8Array.from(body); b[i] = v; return fix(b); };
+  assert.throws(() => P.decodeTwinRecord(with3(3, 4)), /invalid/);
+  assert.throws(() => P.decodeTwinRecord(with3(50, 0)), /invalid/);
+  assert.throws(() => { const b = Uint8Array.from(body); b.set([0x2c, 0x91, 0x01, 0x00], 51); P.decodeTwinRecord(fix(b)); }, /invalid/);
+  assert.throws(() => P.decodeTwinRecord(with3(3, 6)), /version 6/);
+  const v4 = Uint8Array.from(hex("4b3254010501d118e14ea0010203506978656c203900000000000000000000000000000000002c9101002cd102002c21dcc82cb104102cb10400a8b5").subarray(0, 74)); v4[3] = 4; v4[5] |= 96;
+  assert.throws(() => P.decodeTwinRecord(fix(v4)), /invalid/);
+  // the predict flag byte: bit 2 is the AVS-after-PPS caution; the kinds are named in twin::Kind order
+  const pay = (kind, flags) => Uint8Array.from([0, 3, kind, 1, flags, 5, 0x20, 0x4E, 0xCA, 0x08, 0xA8, 0xAF, 0, 0, 0xA8, 0xAF, 0, 0, 65, 0, 0x88, 0x13, 0x20, 0x4E]);
+  const p = P.decodeTwinPredict(pay(4, 4));
+  assert.equal(p.kind, "avs"); assert.equal(p.avs_late, true); assert.equal(p.mismatch, false);
+  assert.deepEqual(["epr_fixed", "epr_avs"], [P.decodeTwinPredict(pay(5, 0)).kind, P.decodeTwinPredict(pay(6, 0)).kind]);
+  assert.equal(P.decodeTwinPredict(pay(2, 3)).avs_late, false);
+});
+
 test("twin learn and inline interrogation decoders and calls", async () => {
   const sent = [];
   const iq = new Uint8Array(55);
