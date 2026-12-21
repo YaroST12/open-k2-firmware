@@ -250,7 +250,7 @@ constexpr SelfPath self_path(Unit u) {
 struct UnitList {
     std::array<Unit, kMaxUnits> u{};
     uint8_t n = 0;
-    bool add(Unit x) { if (n >= u.size() || x >= Unit::Count) return false; u[n++] = x; return true; }
+    [[gnu::noinline]] bool add(Unit x) { if (n >= u.size() || x >= Unit::Count) return false; u[n++] = x; return true; }
 };
 // Legacy attach: the quiet_ms knob defaults to 0 (start inside the source's announcement); set to kLegacyQuietMs (longer than the
 // ~1 s a source stays silent around its own hard reset) it waits for that much PD quiet, plus
@@ -408,7 +408,7 @@ struct Options {
 // and Deep run it after a detected VOOC family, Light stops at the detection and its ident (the Runner follows the level, not
 // svooc_cap; the switch stays for the wire and the card). Medium / Deep turn it on, keeping the mode the operator set (UsbA is
 // the retired waiver and runs as On).
-constexpr Options with_level(Options o, Level l) {
+[[gnu::noinline]] constexpr Options with_level(Options o, Level l) {
     o.level = l;
     o.scp_sweep = l == Level::Deep;
     if (l == Level::Light) o.svooc_cap = svooc_ceiling::Mode::Off;

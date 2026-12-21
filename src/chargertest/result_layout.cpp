@@ -212,7 +212,7 @@ struct Sink {
     uint8_t ltok_cap = 0;
 
     bool layout() const { return kLayoutForm && l; }
-    TokenBuf buf() {
+    [[gnu::noinline]] TokenBuf buf() {
         if (layout()) {
             const uint8_t rem = lrow && l->token_count < l->tokens.size()
                                     ? static_cast<uint8_t>(l->tokens.size() - l->token_count) : 0;

@@ -23,7 +23,7 @@ struct BitR {
         return v & (1 << (n - 1)) ? v - (1 << n) : v;
     }
     // Steps over a field of any width (get() holds at most 32 bits; the SVOOC part is 37).
-    void skip(unsigned n) {
+    [[gnu::noinline]] void skip(unsigned n) {
         if (pos + n > nbits) { bad = true; pos = nbits; return; }
         pos += n;
     }
