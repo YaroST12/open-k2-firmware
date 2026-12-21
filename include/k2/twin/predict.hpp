@@ -22,6 +22,7 @@
 //  3c. EPR (any level above 20 V) needs all three: the charger lists it (its EPR list, positions 8..: the live list when it is the
 //     EPR one, else the informational EPR_Get_Source_Cap list the caller passes), the twin has the matching EPR sink word, and a
 //     cable known to carry it (Facts::cable_mv at the level: an unknown cable never gets EPR; a cable at 20 V or less refuses it).
+//     It holds for rule 7's seen EPR Request too: on such a cable the policy answers instead.
 //  4. Kind first, then power. A programmable level above 5 V (PPS, SPR AVS or EPR AVS: one group, the device ranges over a
 //     window) beats every fixed level whatever the power: a device that lists a PPS or AVS APDO takes it (direct charge), so a
 //     range that overlaps the twin's wins even against a fixed level of more watts. Fixed and EPR fixed levels rank together.
@@ -107,6 +108,7 @@ struct Outcome {
 };
 
 inline constexpr std::uint16_t kSprMaxMv = 20000;   // above this a level is an EPR one (rule 3c)
+inline constexpr std::uint32_t kSrcEprCapable = 1u << 23;   // source PDO 1 (fixed): EPR Mode Capable
 
 namespace detail {
 
@@ -253,6 +255,7 @@ inline bool observed_candidate(const Twin& t, const pd::SourceCaps& caps, const 
             mv = r.mv;
         }
         if (f.cable_mv != 0 && mv > f.cable_mv) return false;
+        if (epr_blocked(kind_at(p, mv), f)) return true;   // rule 3c holds for a seen EPR Request too: the policy decides then
         c = Cand{};
         c.pos = pos;
         c.mv = mv;

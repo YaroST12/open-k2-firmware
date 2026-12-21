@@ -614,10 +614,29 @@ static void test_rule12_avs_after_pps() {
     CHECK_EQ(int(predict(avs_twin, caps_of({fx(5000, 3000), pps(3300, 11000, 3000)}), {}).avs_late), 0);   // no AVS in the list
 }
 
+// Rule 3c holds for a sniffed EPR Request too (rule 7): a cable of unknown capability gets the policy's SPR answer, not the seen level.
+static void test_rule3c_observed_epr() {
+    Twin t = twin_of({fx(5000, 3000), fx(20000, 5000)});
+    t.rdo = 8u << 28 | (5000u / 10u) << 10 | 5000u / 10u;   // EPR_Request at position 8, 5 A
+    t.rdo_pdo = fx(28000, 5000);
+    const auto spr = caps_of({fx(5000, 3000), fx(20000, 5000)});
+    const auto eprl = epr_caps_of({fx(5000, 3000), fx(20000, 5000), 0, 0, 0, 0, 0, fx(28000, 5000)});
+    Facts f;
+    f.cable_ma = 5000;
+    f.cable_mv = 50000;
+    Outcome o = predict(t, spr, f, &eprl);
+    EXPECT_K(o, Kind::EprFixed, 8, 28000, 5000);
+    CHECK_EQ(o.observed, true);
+    o = predict(t, spr, Facts{}, &eprl);
+    EXPECT_K(o, Kind::Fixed, 2, 20000, 5000);
+    CHECK_EQ(o.observed, false);
+}
+
 int main() {
     test_rule3b_avs_overlap();
     test_rule4_avs_group_and_pref();
     test_rule3c_epr();
+    test_rule3c_observed_epr();
     test_rule7_avs_epr_observed();
     test_rule12_avs_after_pps();
     test_rule1_fixed_needs_a_sink_pdo_at_that_voltage();
