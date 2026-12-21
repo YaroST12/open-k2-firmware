@@ -335,6 +335,13 @@ void Sink::do_hard_reset(SinkResult r, SinkState to, bool forced) {
     // A self-powered K2 lives on the source's VBUS: its own timeouts, aborts and over-cap guards end the attempt but never put
     // a Hard Reset on the wire (the source cuts VBUS for ~650 ms and the K2 dies). Only the explicit tool (`forced`) does.
     const bool wire = forced || !never_hard_reset_;
+    // A Hard Reset the K2 sends while it owns the negotiation is answered like the source's own (on_hard_reset_rx): the source's next
+    // Source_Capabilities get a Request, else its SenderResponseTimer ends in a Hard Reset of its own (Anker A120M, 2026-12-21: our
+    // PS_RDY timeout Hard Reset, caps 1 s later met the Failed sink and the start's "already requested" latch, 30 ms, Hard Reset).
+    // Not the tool's (forced: the caller takes the link, the re-read's sniff answers) and not a K2 that never sends one (self-powered).
+    const bool owned = wire && !forced &&
+                       (st_.held || contract_ || st_.state == SinkState::Requesting || st_.state == SinkState::Transition ||
+                        st_.state == SinkState::Aborting || st_.state == SinkState::EprEntering || st_.state == SinkState::EprWaitCaps);
     if (st_.state == SinkState::Aborting || verify_)   // the release's last step (soak 2026-12-04: one line per step)
         K2LOG("[PD] release: %s\n", wire ? K2_P("hard reset") : K2_P("gave up, no hard reset"));
     TxMsg m;
@@ -351,6 +358,7 @@ void Sink::do_hard_reset(SinkResult r, SinkState to, bool forced) {
         queue(m);
         st_.hard_resets++;
     }
+    resume_ = resume_ || owned;
     st_.epr_mode = false;
     contract_ = false;
     st_.pos = 0;

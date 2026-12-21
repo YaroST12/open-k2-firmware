@@ -2063,6 +2063,35 @@ void test_legacy_only_is_pd_silent() {
     end_start_test();
 }
 
+// Anker A120M (hardware 2026-12-21, Black Box): the run start's Request was Accepted, no PS_RDY came, our PS_RDY timeout sent a Hard Reset,
+// the source re-sent its caps 1 s later (GoodCRC sent) and got no Request - the sink sat in Failed with the start's "already requested"
+// latch still set - so the source Hard Reset 30 ms later. A Hard Reset the K2 sends while it owns the negotiation is answered like the
+// source's own: the next Source_Capabilities get the Request for PDO 1.
+void test_the_caps_after_the_sinks_own_hard_reset_get_a_request() {
+    reset_world();
+    fusb302::init();
+    CHECK_EQ(fusb302::rd_for_run(true), true);
+    g_auto_txsent = true;                                                     // the source GoodCRCs everything the K2 sends
+    g_reg[0x40] = 0x20;
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+    g_txfifo.clear();
+    send_caps_5v3a();
+    for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(request_on_the_wire(), true);                                    // the start's Request
+    push_frame(0xE0, std::uint16_t(0x0103 | (2u << 6)), {});                  // Accept, then no PS_RDY
+    const std::uint32_t hr0 = fusb302::sink_status().hard_resets;
+    for (int i = 0; i < int(pd::kPsRdyMs) + 300 && fusb302::sink_status().hard_resets == hr0; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(int(fusb302::sink_status().hard_resets), int(hr0 + 1));         // the PS_RDY timeout's Hard Reset
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Failed));
+    for (int i = 0; i < 1000; i++) { g_ms += 1; fusb302::service(); }         // the source's recovery
+    g_txfifo.clear();
+    push_frame(0xE0, std::uint16_t(0x1001 | (2u << 6)), {0x0801912Cu});       // its caps again, message id 0
+    for (int i = 0; i < 20; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(request_on_the_wire(), true);
+    g_auto_txsent = false;
+    end_start_test();
+}
+
 // The re-read's own attach (no CC yet: Rd presented, Request for PDO 1) must end clean: after the run, or at once on an
 // abort, the sink goes back to PDO 1 and the contract is dropped, Rd and Auto-CRC return to the boot state. Hardware
 // 2026-11-03: the X865 contract and Rd stayed on until a reboot, because a Ready sink keeps Auto-CRC and the sink demand.
@@ -8425,6 +8454,7 @@ int main() {
     test_hard_reset_latched_by_the_post_packet_read_is_handled();
     test_hard_reset_seen_while_waiting_for_txsent_ends_the_wait();
     test_legacy_only_is_pd_silent();
+    test_the_caps_after_the_sinks_own_hard_reset_get_a_request();
     test_reread_abort_drops_the_contract_and_rd();
     test_reread_waits_out_the_xiaomi_chain_before_its_first_message();
     test_reread_end_drops_the_contract_and_rd_after_the_linger();

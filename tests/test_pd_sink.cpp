@@ -80,6 +80,40 @@ static void hard_reset_flags_a_resume_and_pdo1_restores_5v() {
     CHECK_EQ(int(r.sink.status().pos), 1);
 }
 
+// A Hard Reset the K2 sends while it owns the negotiation is answered like the source's: resume flagged, so the next caps get PDO 1.
+// Not the tool's forced one, not a K2 that never sends one (self-powered), not a passive K2 that negotiated nothing.
+static void the_sinks_own_hard_reset_flags_a_resume() {
+    {   // Accept, no PS_RDY: the timeout's Hard Reset, then the resume
+        Rig r;
+        r.sink.trigger({3, 0, 0}, r.now); r.pump(); r.ctl(kCtlAccept);
+        r.run(kPsRdyMs + 50);
+        CHECK_EQ(r.sent.back().hard_reset ? 1 : 0, 1);
+        CHECK_EQ(int(r.sink.status().state), int(SinkState::Failed));
+        CHECK_EQ(r.sink.take_resume(), true);
+        CHECK_EQ(r.sink.take_resume(), false);
+    }
+    {   // the Request itself unanswered: Requesting is owned too
+        Rig r;
+        r.sink.trigger({3, 0, 0}, r.now); r.pump();
+        r.run(2000);
+        CHECK_EQ(r.sink.status().hard_resets >= 1u, true);
+        CHECK_EQ(r.sink.take_resume(), true);
+    }
+    {   // the user's Hard Reset (forced): no resume
+        Rig r;
+        r.sink.trigger({3, 0, 0}, r.now); r.pump(); r.accept_and_ready();
+        r.sink.hard_reset(r.now); r.pump();
+        CHECK_EQ(r.sink.take_resume(), false);
+    }
+    {   // never_hard_reset (self-powered): nothing goes out, nothing to resume
+        Rig r; r.sink.set_never_hard_reset(true);
+        r.sink.trigger({3, 0, 0}, r.now); r.pump(); r.ctl(kCtlAccept);
+        r.run(kPsRdyMs + 50);
+        CHECK_EQ(r.sink.status().hard_resets, 0u);
+        CHECK_EQ(r.sink.take_resume(), false);
+    }
+}
+
 static void release_with_pdo1_in_flight_sends_nothing() {
     Rig r;
     r.sink.trigger({1, 0, 0}, r.now); r.pump();
@@ -830,6 +864,7 @@ int main() {
     }
     // ---- after a hard reset the next Source_Capabilities flag a resume; asking for PDO 1 restores 5 V ----
     hard_reset_flags_a_resume_and_pdo1_restores_5v();
+    the_sinks_own_hard_reset_flags_a_resume();
     // ---- a K2 that never asked for anything has nothing to resume (a passive K2 stays silent after a Hard Reset) ----
     {
         Rig r;
