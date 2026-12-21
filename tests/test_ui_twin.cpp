@@ -141,7 +141,7 @@ void test_rows_and_footer() {
     // the OP15 lists 5 / 9 / 12 V 3 A and PPS 5-11 V 5 A: PPS beats the 12 V level (rule 4), 33 W of the 55 W it wants
     CHECK_STR(note_of(ui, 2).c_str(), "PPS up to 33 of 55W, cable");
     CHECK_STR(text_of(ui, 3).c_str(), "Learn from device");
-    CHECK_STR(footer_of(ui).c_str(), "PD 20V3A: 1 of 3 full");
+    CHECK_STR(footer_of(ui).c_str(), "PD 20V 3A: 1 of 3 full");
     CHECK_STR(label(ui, Button::Ok), "Open");
     CHECK_STR(label(ui, Button::Back), "Back");
     press(ui, Button::Plus);
@@ -212,7 +212,7 @@ void test_repredict_on_new_charger() {
     for (uint32_t w : {0x0A01912Cu, 0x0002D12Cu}) g_stub.caps.pdos[g_stub.caps.num_pdos++] = pd::decode_pdo(w);
     step(ui, 100);
     CHECK_STR(note_of(ui, 0).c_str(), "gets 27 of 33W, charger");
-    CHECK_STR(footer_of(ui).c_str(), "PD 9V3A: 0 of 3 full");
+    CHECK_STR(footer_of(ui).c_str(), "PD 9V 3A: 0 of 3 full");
 }
 
 void test_detail_opens_and_closes() {
@@ -228,7 +228,7 @@ void test_detail_opens_and_closes() {
     CHECK_STR(text_of(ui, 2).c_str(), "Compat");
     CHECK_STR(text_of(ui, 3).c_str(), "Re-learn from device");
     CHECK_STR(text_of(ui, 4).c_str(), "Delete twin");
-    CHECK_STR(note_of(ui, 1).c_str(), "asks for PPS up to 11V3A");   // OP15 on a 3 A PPS charger: PPS, not the 12 V level
+    CHECK_STR(note_of(ui, 1).c_str(), "asks for PPS up to 11V 3A");   // OP15 on a 3 A PPS charger: PPS, not the 12 V level
     CHECK_STR(label(ui, Button::Ok), "Run");
     CHECK_STR(footer_of(ui).c_str(), "Basis: its sink caps");
     press(ui, Button::Plus);
@@ -464,7 +464,7 @@ void test_source_column_lists_fixed_levels() {
     g_stub.caps.pdos[g_stub.caps.num_pdos++] = pd::decode_pdo(0x0A01912Cu);
     Ui &ui3 = open_page();
     open_twin(ui3, 0);
-    CHECK_STR(std::string(ui3.twin_page().info_left(0)).c_str(), "5V3A");
+    CHECK_STR(std::string(ui3.twin_page().info_left(0)).c_str(), "5V 3A");
 }
 
 void test_arm_confirm_run() {
@@ -969,7 +969,7 @@ void test_ask_charger_again() {
     CHECK_STR(note_of(ui, 0).c_str(), "PPS up to 33W, device max");
     CHECK_EQ(ui.twin_page().list_state().count, 4);        // the row is gone: the list is there now
     step(ui, 3000);
-    CHECK_STR(footer_of(ui).c_str(), "PD 20V3A: 1 of 3 full");
+    CHECK_STR(footer_of(ui).c_str(), "PD 20V 3A: 1 of 3 full");
     unplug_inline(ui);
 }
 
@@ -1350,7 +1350,7 @@ void test_avs_epr_twins() {
     CHECK_STR(note_of(ui, 1).c_str(), "PPS up to 33W, device max");
     open_twin(ui, 0);
     CHECK_EQ(ui.twin_page().in_detail() ? 1 : 0, 1);
-    CHECK_STR(note_of(ui, 1).c_str(), "asks for AVS up to 20V2.25A");
+    CHECK_STR(note_of(ui, 1).c_str(), "asks for AVS up to 20V 2.25A");
     CHECK_EQ(ui.twin_page().avs_late_row() ? 1 : 0, 1);   // the Note row: "AVS after PPS"
     press(ui, Button::Back);
     open_twin(ui, 1);
@@ -1374,7 +1374,7 @@ void test_avs_epr_twins() {
     Ui &ui2 = open_page();
     CHECK_STR(note_of(ui2, 0).c_str(), "gets 140W, full");
     open_twin(ui2, 0);
-    CHECK_STR(note_of(ui2, 1).c_str(), "asks for EPR 28V5A");
+    CHECK_STR(note_of(ui2, 1).c_str(), "asks for EPR 28V 5A");
     // without the cable read the same twin falls back to the 20 V level
     g_stub.cable_limits = {};
     g_stub.epr_info_caps.valid = true;

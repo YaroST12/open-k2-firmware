@@ -2187,7 +2187,7 @@ namespace {
 // (a note stays only for a blocked reason, a needed action or a data value: no explainers on Custom..., Last results, a family)
 constexpr const char *kNoteXiaomi = K2_P("Runs in PD. Nothing to toggle"),
                      *kNotePdFixed = K2_P("Fixed offers: SPR + EPR"), *kNotePps = K2_P("PPS + SPR/EPR AVS offers"),
-                     *kNoteClassB = K2_P("20 V. Class A shows a skip"), *kNoteUfcs = K2_P("UART 5/9/12V. Needs UFCS"),
+                     *kNoteClassB = K2_P("20V. Class A shows a skip"), *kNoteUfcs = K2_P("UART 5/9/12V. Needs UFCS"),
                      *kNoteVivo = K2_P("UART 5/9/11V, unproven"), *kNoteHs = K2_P("Handshake at 5V only"),
                      *kNoteScp = K2_P("Every 100mV, no load"), *kNoteScp200 = K2_P("Every 200mV, no load"), *kNoteScp20 = K2_P("Every 20mV, no load");
 constexpr const char *kNotes[] = {kNoteXiaomi, kNotePdFixed, kNotePps, kNoteClassB,

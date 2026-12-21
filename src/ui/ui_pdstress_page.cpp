@@ -38,7 +38,7 @@ static_assert(all_fit(kSeqNames, kSmallAdvPx, kit::kTailX - kit::kTextX), "a seq
 // The focused Setup row's note (font 12, the RowList's note box).
 constexpr const char *kSeqNotes[] = {
     "Fixed levels up, then down", "5V to top level and back", "Same Request at 9V and top", "Get_Source_Cap every 500 ms",
-    "Fixed to PPS at one voltage", "PPS steps 20 mV to 2 V",  "AVS steps 100 mV to 2 V",    "Half current and back",
+    "Fixed to PPS at one voltage", "PPS steps 20mV to 2V",  "AVS steps 100mV to 2V",    "Half current and back",
     "EPR 28V and back. Opt-in",   "Soft_Reset again and again", "PPS requests under 5V",    "Mismatch bit, no mismatch",
 };
 static_assert(std::size(kSeqNotes) == ps::kSeqCount, "one note per sequence");

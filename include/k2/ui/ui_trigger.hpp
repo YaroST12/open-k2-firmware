@@ -368,7 +368,7 @@ inline const char *fail_long(fc::Fail f) {
     switch (f) {
     case fc::Fail::Inline: return K2_P("Refused: load or PD active");
     case fc::Fail::NeedConfirm: return K2_P("Press again to confirm");
-    case fc::Fail::OverLimit: return K2_P("Above the 20 V limit");
+    case fc::Fail::OverLimit: return K2_P("Above the 20V limit");
     case fc::Fail::Unsupported: return K2_P("Not supported here");
     case fc::Fail::NoHandshake: return K2_P("Charger did not answer");
     case fc::Fail::NoResponse: return K2_P("No response to request");

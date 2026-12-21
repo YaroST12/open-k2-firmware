@@ -139,7 +139,7 @@ const char *limiter_word(twin::Limiter l) {
     }
 }
 
-// The charger's top offer in the protocol-row format: its highest-power fixed level, "PD 20V3A" ("EPR 28V5A" above 20 V).
+// The charger's top offer in the protocol-row format: its highest-power fixed level, "PD 20V 3A" ("EPR 28V 5A" above 20 V).
 void put_top_offer(StrBufBase &b, const pd::SourceCaps &caps) {
     const pd::Pdo *best = nullptr;
     for (std::size_t i = 0; caps.valid && i < caps.num_pdos && i < caps.pdos.size(); i++) {
@@ -150,6 +150,7 @@ void put_top_offer(StrBufBase &b, const pd::SourceCaps &caps) {
     if (!best) return;
     b.put(best->max_mv > 20000 ? "EPR " : "PD ");
     put_level(b, best->max_mv, 'V');
+    b.put_char(' ');
     put_level(b, best->max_ma, 'A');
 }
 
@@ -496,6 +497,7 @@ void TwinPage::build_action_row(int index, bool focused, kit::RowSpec &out) {
         } else if (provable) {
             row_note_.put(kAskNote[ask_class(e->out.kind)]);   // a range: the proof asks for its top, the device would pick lower
             put_level(row_note_, e->out.mv, 'V');
+            row_note_.put_char(' ');
             put_level(row_note_, e->out.ma, 'A');
         } else {
             entry_note(*e, false, row_note_);
@@ -877,6 +879,7 @@ void TwinPage::build_info(const twin::Twin &det) {
     }
     if (nfixed == 1) {                                       // one level: it and its own current
         put_level(fixed, hi, 'V');
+        fixed.put_char(' ');
         put_level(fixed, ma, 'A');
     } else if (nfixed > 1) {
         levels.put_char('V');
@@ -951,6 +954,7 @@ void TwinPage::paint_line(int i, int16_t y) {
             StrBuf<16> lv;
             lv.put_char(' ');
             put_level(lv, e->out.mv, 'V');
+            lv.put_char(' ');
             put_level(lv, e->out.ma, 'A');
             kit::draw_units_text(s, kSmall, static_cast<int16_t>(kTwKv.value_x + text_width(kSmall, v.view())),
                                  static_cast<int16_t>(y + kit::row_text_y(kTwKv.pitch, kSmall.height)), lv.view(), kText, kBg);
@@ -1059,7 +1063,7 @@ void TwinPage::paint_detail(uint32_t now_ms) {
         if (vbus_sig_ == 0 || static_cast<int32_t>(now_ms - vbus_next_) >= 0) {
             StrBuf<12> v;
             pg::put_unit_or_dash(v, ctx_.pm_online && ctx_.vbus_fast_mv >= 0, ctx_.vbus_fast_mv, 2, 'V');
-            // "Step: waking the charger" until it lists, then "Asked: 11V3A"; the row repaints only when its text changes.
+            // "Step: waking the charger" until it lists, then "Asked: 11V 3A"; the row repaints only when its text changes.
             const bool waking = twin_hw::live().waking();   // Rd is on, the charger has not listed yet: nothing is asked of it
             StrBuf<24> asked;
             asked.put_char(waking ? 'w' : 'a');
@@ -1067,6 +1071,7 @@ void TwinPage::paint_detail(uint32_t now_ms) {
                 asked.put(kFooters[kFootWaking]);
             } else if (e && e->have) {
                 put_level(asked, e->out.mv, 'V');
+                asked.put_char(' ');
                 put_level(asked, e->out.ma, 'A');
             }
             static constexpr kit::KvLayout kInfoKv{0, kit::kInfoPitch, kit::kInfoTagX, nullptr, nullptr, kit::kInfoValueX, 21, Align::Left, true};
