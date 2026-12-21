@@ -1242,6 +1242,14 @@ void put_request(StrBuf<28> &v, const MatchResult &r, const pd::SourceCaps &caps
     else put_a(v, r.want_ma);
 }
 
+// The request as a row: volts and amps (a battery offer: watts) in their unit colours, as on the Link slices.
+void request_row(Rows &R, const char *key, const MatchResult &r, const pd::SourceCaps &caps) {
+    StrBuf<28> &v = R.add(key, kVolt);
+    put_request(v, r, caps);
+    const std::string_view t = v.view();
+    R.cut_at(static_cast<uint8_t>(t.rfind(' ')), t.back() == 'W' ? kWatt : kAmp);
+}
+
 // USB / Alt rows of the live link: the data speed always, then the alt mode (entered green, advertised
 // amber). With no alt mode at all the Alt row would only show "-", so it is dropped and the freed row
 // lets the Proto row survive the 9-row cap.
@@ -1283,7 +1291,7 @@ void put_line(Rows &R, const offers::Line &l) {
         auto emit = [&R](const offers::Line &l) { put_line(R, l); };
         offers::rows(caps, static_cast<std::size_t>(r.rows), held::epr_raw(), offers::epr_capable(caps),
                      conn::sv_word(survey::state().entry(pd::SvField::EprList)), kValCells, emit);
-        if (r.request_seen) put_request(R.add("Used", kOk), r, caps);
+        if (r.request_seen) request_row(R, "Used", r, caps);
     }
     const pd::VidPid vp = pd::resolve_vid_pid(id, fusb302::ext());
     if (vp.valid()) {
@@ -1337,7 +1345,9 @@ void cable_full_rows(Rows &R, const pd::Emarker &em);
     else if (em.usb4_supported && sp.view().substr(0, 4) != "USB4") put_if_fits(sp, K2_P(" USB4"));
     put_a(R.add(K2_P("Current"), kAmp), uint32_t(em.max_current_a) * 1000);
     StrBuf<28> &volt = R.add(K2_P("Voltage"), kVolt);
-    volt.put_u32(em.max_voltage_v).put_char('V').put_char(' ').put_u32(em.max_power_w).put_char('W');
+    volt.put_u32(em.max_voltage_v).put_char('V');
+    R.cut_at(static_cast<uint8_t>(volt.view().size()), kWatt);
+    volt.put_char(' ').put_u32(em.max_power_w).put_char('W');
     R.add("EPR", em.epr_capable ? kOk : kDim).put(em.epr_capable ? "yes" : "no");
     StrBuf<28> &ty = R.add("Type", kText);
     ty.put(em.is_active ? K2_P("Active") : K2_P("Passive"));
@@ -1750,7 +1760,7 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
         return;
     }
     if (r.request_seen) {
-        put_request(R.add(K2_P("Request"), kAmp), r, *d.caps);
+        request_row(R, K2_P("Request"), r, *d.caps);
         pd::Contract ct = fusb302::contract();
         if (d.req_ready) ct.ready = true;
         StrBuf<28> &st = R.add(K2_P("State"), kDim);
@@ -2862,11 +2872,13 @@ void sec_sink(Section &s, SecOut &o, const void *p) {
     const bool own = !r.request_seen && (sk.state == pd::SinkState::Ready || sk.held) && sk.pos >= 1 && sk.mv > 0;
     const bool have = r.request_seen || own || (ct.valid && ct.mv > 0);
     SecRow row;
+    uint32_t neg_mw = 0;   // 0: no contract, no alarm
     if (have) {
         const uint32_t mv = r.want_mv ? r.want_mv : own ? sk.mv : ct.mv;
         const uint32_t ma = r.want_ma ? r.want_ma : own ? sk.ma : ct.op_ma ? ct.op_ma : ct.max_ma;
         const uint8_t pos = own ? sk.pos : ct.pos;
         const uint32_t mw = r.want_mw ? r.want_mw : round::mv_ma_to_mw(mv, ma);
+        neg_mw = mw;
         const pd::SourceCaps &caps = *d.caps;
         const std::size_t np = std::min<std::size_t>(caps.num_pdos, caps.pdos.size());
         const std::span<const pd::Pdo> cp(caps.pdos.data(), np);
@@ -2900,7 +2912,7 @@ void sec_sink(Section &s, SecOut &o, const void *p) {
         readout::short_watts(w, d.live_mw);
         StrBuf<12> act;
         act.put("Act ").put(w);
-        s.add(act.view(), Ident::Plain);
+        s.add(act.view(), home::alarm_of(d.live_mw, neg_mw) == home::Alarm::Over ? Ident::Warn : Ident::Plain);   // Home's over-contract rule
     }
     o.row(row);
 }

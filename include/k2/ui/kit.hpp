@@ -258,6 +258,7 @@ struct RowSpec {
     uint16_t tail_tint = 0;      // non-zero: the tail is a 12 px pill on this fill (text in tail_color) instead of plain text
     bool tail_yields = false;    // the tail is a hint: it is left out when `text` would not fit beside it (the text then runs up to the scroll lane)
     bool section_before = false; // draw a 2 px kRule divider at the top of this row (separating a pinned top section)
+    bool head = false;           // a group heading, never focused: a font-12 overline in kDim (its text in upper case), so it does not read as a blocked row
     bool tail_units = false;     // the tail's quantities wear their unit colours (V kVolt, A kAmp, W kWatt), the rest tail_color
     bool tail_icons = false;     // two verdict markers in a fixed column at the right (kTailIconX0, kTailIconX1) instead of a tail
     uint8_t tail_icon[2] = {};   // their Verdict values (None = the dim empty look); the text runs up to kTailIconX0 - 4

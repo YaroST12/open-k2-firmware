@@ -3512,7 +3512,7 @@ static void test_pd_limit_landscape_strike_and_confirm_cut() {
         bool confirm_found = false, sub_found = false;
         int confirm_y1 = -1, sub_y0 = -1, sub_y1 = -1;
         for (const CapDrawn &d : cap) {
-            if (d.text == "CONFIRM") { confirm_found = true; confirm_y1 = d.ny + d.h; }
+            if (d.text == "SET?") { confirm_found = true; confirm_y1 = d.ny + d.h; }
             if (d.text == "closes in 5s") { sub_found = true; sub_y0 = d.ny; sub_y1 = d.ny + d.h; }
         }
         CHECK_COND(confirm_found && sub_found);

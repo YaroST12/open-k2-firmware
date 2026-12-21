@@ -540,7 +540,7 @@ void test_arm_expires_and_moves() {
 void test_refusals() {
     struct Case { twin::live::Refusal r; const char *footer; } cases[] = {
         {twin::live::Refusal::Busy, "Tool or test running"},
-        {twin::live::Refusal::Inline, "Device inline. Unplug it"},
+        {twin::live::Refusal::Inline, "Load attached. Unplug it"},
         {twin::live::Refusal::NoMonitor, "Power monitor not ready"},
         {twin::live::Refusal::NoSource, "No charger to run against"},
     };

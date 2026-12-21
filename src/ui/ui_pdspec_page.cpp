@@ -58,12 +58,12 @@ static_assert(fits_px_p(kLabelAdv, kSameNote, kit::kNoteMaxPx) && fits_px_p(kLab
 static_assert(fits_px_p(kSmallAdvPx, K2_P("48V 5A PPS AVS"), 11 * kSmallAdvPx + 8 * kSmallAdvPx), "a Lists row's offers run into its tail");
 constexpr const char *kLNotSaved = K2_P("Not saved to a card");
 static_assert(fits_px_p(kSmallAdvPx, kLNotSaved, kFooterTextPx), "the Lists toast is wider than the footer line");
-constexpr const char *kHint = K2_P("no load on the port");   // the ActionCell's hint (font 12)
+constexpr const char *kHint = K2_P("Other port must be empty");   // the ActionCell's hint (font 12)
 constexpr const char *kNoCharger = K2_P("none yet"), *kNoMeter = K2_P("no meter");
 static_assert(fits_px_p(kSmallAdvPx, kNoCharger, 18 * 8) && fits_px_p(kSmallAdvPx, kNoMeter, 18 * 8), "a Review word is wider than its cell");
 
 // sc::StartResult as the refusal toast (font 16, 25 characters).
-constexpr const char *kRefusal[] = {"", K2_P("Another tool holds port"), K2_P("No PD source"), K2_P("Load inline. Unplug it"), K2_P("K2 powered by charger"), K2_P("No power meter"), K2_P("Already running"), K2_P("Bad source list. Retry"), K2_P("Spoof not shown")};
+constexpr const char *kRefusal[] = {"", K2_P("Another tool holds port"), K2_P("No PD source"), K2_P("Load attached. Unplug it"), K2_P("K2 powered by charger"), K2_P("No power meter"), K2_P("Already running"), K2_P("Bad source list. Retry"), K2_P("Spoof not shown")};
 static_assert(std::size(kRefusal) == static_cast<std::size_t>(sc::StartResult::NoCable) + 1, "one refusal per StartResult");
 static_assert(all_fit_p(kRefusal, kSmallAdvPx, kFooterTextPx), "a refusal is wider than the footer line");
 
@@ -522,7 +522,7 @@ void PdSpecPage::paint_review(uint32_t now_ms) {
     put_kv(kReviewKv, 2, 2, t.view(), !ctx_.pm_online ? kDim : ma > sc::kLoadAbortMa ? kCaution : kAmp, 0, spent, kUnbounded);
 
     if (confirm_until_ != 0) {
-        pg::draw_countdown(action_, K2_P("CONFIRM"), confirm_until_, now_ms);
+        pg::draw_countdown(action_, "START?", confirm_until_, now_ms);
     } else {
         action_.draw_idle(K2_P("START"), kHint, nullptr, !session().self_supplied() && !last_focus_ && !unl_focus_);
     }

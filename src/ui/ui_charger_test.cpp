@@ -2907,10 +2907,10 @@ void ChargerTestPage::paint_review() {
         const int permille = std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000);
         buf.clear();
         buf.put(K2_P("closes in ")).put_u32(static_cast<uint32_t>((left + 999) / 1000)).put_char('s');
-        action_.draw_armed(K2_PSV("CONFIRM"), buf.view(), permille, pbg);
+        action_.draw_armed("START?", buf.view(), permille, pbg);
     } else {
         action_.draw_idle("START",   // k2-plain: verb measured by the ticket
-                          K2_PSV("other port must be empty"), pbg, s_.selection_ == 0);
+                          K2_PSV("Other port must be empty"), pbg, s_.selection_ == 0);
     }
     if (g_last.no != 0) {
         ctx_.rows.set_count(1);

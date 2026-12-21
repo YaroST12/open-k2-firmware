@@ -84,7 +84,7 @@ constexpr const char *kFooters[] = {
     "Keep the output empty",  "Running. Keep port empty",   "Resuming after K2 reboot", "Stopping. Returning to 5V",
     "Pick at least one test", "Result saved",               "Result discarded",         "Save failed. Flash full",
     "Save failed",            "Result unreadable",          "Another run holds port",   "No PD source",
-    "Load inline. Unplug it", "No picked test applies",     "Busy. Protocol scan runs",   "Already running",
+    "Load attached. Unplug it", "No picked test applies",     "Busy. Protocol scan runs",   "Already running",
     "No power meter",
 };
 enum Foot : uint8_t {
@@ -554,7 +554,7 @@ void PdStressPage::paint_review(uint32_t now_ms) {
         const int permille = std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000);
         StrBuf<24> sub;
         sub.put("closes in ").put_u32(static_cast<uint32_t>((left + 999) / 1000)).put_char('s');
-        action_.draw_armed("CONFIRM", sub.view(), permille);
+        action_.draw_armed("START?", sub.view(), permille);
     } else {
         action_.draw_idle("START", kHint);
     }

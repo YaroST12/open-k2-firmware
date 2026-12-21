@@ -20,8 +20,8 @@ inline constexpr int kMaxPct = idle::kMaxPct;
 // The pick lists (0 = never). A value set from the remote that is not listed shows as text and leaves every radio off.
 inline constexpr std::array<std::uint16_t, 5> kDimAfter{0, 30, 60, 120, 300};
 inline constexpr std::array<std::uint16_t, 5> kOffAfter{0, 120, 300, 600, 1800};
-inline constexpr std::array<const char*, 5> kDimNames{K2_P("Never"), "30 s", "60 s", K2_P("2 min"), K2_P("5 min")};
-inline constexpr std::array<const char*, 5> kOffNames{K2_P("Never"), K2_P("2 min"), K2_P("5 min"), K2_P("10 min"), K2_P("30 min")};
+inline constexpr std::array<const char*, 5> kDimNames{K2_P("Never"), "30s", "60s", "2min", "5min"};
+inline constexpr std::array<const char*, 5> kOffNames{K2_P("Never"), "2min", "5min", K2_P("10min"), K2_P("30min")};
 
 // One 10 % step up (dir > 0) or down, from any level; stays in 10..100.
 [[gnu::noinline]] constexpr std::uint8_t step_brightness(std::uint8_t cur, int dir) {
@@ -56,7 +56,7 @@ constexpr std::size_t put_str(std::span<char> out, std::size_t n, std::string_vi
 }
 }  // namespace detail
 
-// "Never", "30 s", "2 min", "1 h" (brief: "off", "30s", "2m", "1h" for the Settings row). From 100 minutes on it counts hours, rounded down.
+// "Never", "30s", "2min", "1h" (brief: "off", "30s", "2m", "1h" for the Settings row). From 100 minutes on it counts hours, rounded down.
 constexpr std::size_t format_span(std::span<char> out, std::uint16_t secs, bool brief) {
     if (out.empty()) return 0;
     std::size_t n = 0;
@@ -64,12 +64,12 @@ constexpr std::size_t format_span(std::span<char> out, std::uint16_t secs, bool 
         n = detail::put_str(out, n, brief ? "off" : K2_P("Never"));
     } else if (secs < 120) {
         n = detail::put_num(out, n, secs);
-        n = detail::put_str(out, n, brief ? "s" : " s");
+        n = detail::put_str(out, n, "s");
     } else {
         const unsigned m = secs / 60u;
         const bool hours = m >= 100 || m % 60 == 0;
         n = detail::put_num(out, n, hours ? m / 60 : m);
-        n = detail::put_str(out, n, hours ? (brief ? "h" : " h") : (brief ? "m" : " min"));
+        n = detail::put_str(out, n, hours ? "h" : brief ? "m" : "min");
     }
     out[n] = '\0';
     return n;

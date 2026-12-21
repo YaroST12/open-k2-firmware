@@ -35,7 +35,7 @@ inline constexpr C kAlarmInk = 0xFFFF;
 
 constexpr Palette classic() {
     Palette p{};
-    p.bg = 0x0000; p.bg2 = 0x2104; p.rule = 0x2945; p.ink = 0xFFFF; p.ink2 = 0x8410; p.ink3 = 0x4208;
+    p.bg = 0x0000; p.bg2 = 0x2104; p.rule = 0x2945; p.ink = 0xFFFF; p.ink2 = 0x8410; p.ink3 = 0x630C;
     p.on_ink = 0x0000; p.on_ink_dim = 0x4208; p.ink_lift = 0x2945; p.stale = 0x2104; p.stale_ink = 0xC618;
     p.volt = 0xFFE0; p.volt_d = 0xD680; p.amp = 0x07FF; p.amp_d = 0x069A;
     p.ok = 0x07E0; p.warn = 0xFC00; p.err = 0xF800; p.err_d = 0xC000;

@@ -1556,7 +1556,7 @@ int main() {
                               {k2::fc::Proto::Afc, k2::fc::Outcome::Rejected, 0}, {k2::fc::Proto::Qc2, k2::fc::Outcome::Accepted, 9020},
                               {k2::fc::Proto::Qc3, k2::fc::Outcome::Accepted, 5960}, {k2::fc::Proto::Vooc, k2::fc::Outcome::Skipped, 0}};
         test_screen(ui, "fc_scan", t += 100);
-        CHECK_EQ(count_colours(kOx + 8, 2, kOx + 20, 24, {k2::kError}) > 0, true);
+        CHECK_EQ(count_colours(kOx + 8, 2, kOx + 20, 24, {k2::kError}), 0);   // no reply: not offered, never red
         CHECK_EQ(count_colours(kOx + 8, 68, kOx + 20, 90, {k2::kOkT}) > 0, true);
         g_stub.fc_scan_res.clear();
         g_stub.pm.vbus_mv = 5000;

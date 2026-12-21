@@ -36,7 +36,7 @@ constexpr const char *kLearnText = K2_P("Learn from device");
 constexpr const char *kAskAgainText = K2_P("Ask charger again");
 constexpr const char *kActionText[] = {K2_P("Details"), K2_P("Prove live"), K2_P("Compat"), K2_P("Re-learn from device"), K2_P("Delete twin")};
 constexpr const char *kFooters[] = {
-    K2_P("Asks the charger. Confirm"), K2_P("Stopped. 5 V back"), K2_P("Tool or test running"), K2_P("Device inline. Unplug it"),
+    K2_P("Asks the charger. Confirm"), K2_P("Stopped. 5V back"), K2_P("Tool or test running"), K2_P("Load attached. Unplug it"),
     K2_P("Power monitor not ready"), K2_P("No charger to run against"), K2_P("No twin yet. Learn one"), K2_P("Twin learned"), K2_P("Twin updated"),
     K2_P("Already known"), K2_P("Plug a device in alone"), K2_P("Nothing to learn from"), K2_P("Library full"), K2_P("Twin not stored"),
     K2_P("Reading the device"), K2_P("Device did not answer"), K2_P("Deletes this twin"), K2_P("Twin deleted"), K2_P("Saved as another twin"),
@@ -1053,7 +1053,8 @@ void TwinPage::paint_detail(uint32_t now_ms) {
         }
     }
     if (arm_ != Arm::None) {
-        pg::draw_countdown(cell_, K2_PSV("CONFIRM"), armed_until_, now_ms);
+        pg::draw_countdown(cell_, arm_ == Arm::Prove ? "PROVE?" : arm_ == Arm::Delete ? K2_PSV("DELETE?") : arm_ == Arm::Learn ? "LEARN?" : "RESET?",
+                           armed_until_, now_ms);
     } else if (run) {
         if (vbus_sig_ == 0 || static_cast<int32_t>(now_ms - vbus_next_) >= 0) {
             StrBuf<12> v;

@@ -98,15 +98,19 @@ void tenths(StrBuf<20> &s, uint32_t milli, char unit) {
     const uint32_t t = round::milli_to_tenths(milli);
     s.put_u32(t / 10).put_char('.').put_char(static_cast<char>('0' + t % 10)).put_char(unit);
 }
-// "20V", "20V5A": the voltage, then the current when the rating is known. A measured pair: "9.0V3.6A".
+// "20V", "20V 5A": the voltage, then the current when the rating is known. A measured pair: "9.0V 3.6A".
 void fixed(StrBuf<20> &s, const ProtoInfo &p) {
     if (p.measured) {
         tenths(s, p.mv, 'V');
+        s.put_char(' ');
         tenths(s, p.shown_ma, 'A');
         return;
     }
     level(s, p.mv, 'V');
-    if (p.ma) level(s, p.ma, 'A');
+    if (p.ma) {
+        s.put_char(' ');
+        level(s, p.ma, 'A');
+    }
 }
 // "3.3-21V", "3.3-21V 5A": a range, then one space and the current when known. Equal bounds are one
 // level ("9V"): a PPS keep-alive labelled from the measured VBUS has no range without caps.
