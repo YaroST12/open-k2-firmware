@@ -15,7 +15,9 @@ LEARN_NAMES = ["ok", "no identify", "not inline", "nothing sniffed", "not stored
 LEARN_HINTS = {"no identify": "run Identify with the device alone on the K2 first",
                "not inline": "sniffing needs the real device behind the K2",
                "nothing sniffed": "no Request with PS_RDY inside the charger's list seen yet"}
-KINDS = ["none", "fixed", "pps", "five_v"]                       # twin::Kind
+KINDS = ["none", "fixed", "pps", "five_v", "avs", "epr_fixed", "epr_avs"]   # twin::Kind (append-only)
+PRED_FLAGS = {"mismatch": 1, "observed": 2, "avs_late": 4}      # byte 4 of the PREDICT answer (wire.hpp kPred*)
+AVS_LATE_TEXT = "AVS listed after PPS: the device may not use it"   # present::avs_late_text(false); the K2 shows "AVS after PPS"
 LIMITERS = ["none", "device", "charger", "cable"]                # twin::Limiter
 VERDICTS = ["not run", "granted", "refused", "no PS_RDY", "out of band", "no list", "link reset", "overvoltage", "skipped",
             "cancelled"]                                          # twin::live::Verdict, name()
@@ -42,15 +44,19 @@ IQ_STATUS_BYTES = 55
 KAPACITY = 12
 NAME_MAX = 24
 MAX_SINK_PDOS = 7
+MAX_EPR_PDOS = 4
 MAX_PT, MAX_SVIDS, MAX_MODES = 2, 6, 2
 HEADER_BYTES = 38
 OBS_BYTES = 18
 FLAG_REQUEST, FLAG_DECLARED, FLAG_OBSERVED, FLAG_REVISION, FLAG_SINK_EXT = 1, 2, 4, 8, 16
 SINK_EXT_BYTES = 24
 FLAG_PREF_PPS, FLAG_PREF_FIXED = 32, 64
+FLAG_EPR = 128                                              # version 5: the EPR sink PDOs follow, last of all
 KNOWN_FLAGS = {1: FLAG_REQUEST, 2: FLAG_REQUEST | FLAG_DECLARED | FLAG_OBSERVED,
                3: FLAG_REQUEST | FLAG_DECLARED | FLAG_OBSERVED | FLAG_REVISION | FLAG_SINK_EXT | FLAG_PREF_PPS | FLAG_PREF_FIXED}
 KNOWN_FLAGS[4] = KNOWN_FLAGS[3]
+KNOWN_FLAGS[5] = KNOWN_FLAGS[4] | FLAG_EPR
+PREF_NAMES = ["none", "pps", "fixed", "avs"]               # flags b5, b6; both = avs (version 5)
 # Version 4: how it was learned, bits 5:4 of the pd_rev byte (twin.hpp Method); 0 = an older record that did not store it.
 METHOD_NAMES = ["not recorded", "device alone", "inline sniff", "inline asked"]
 
@@ -97,11 +103,11 @@ def decode_record(raw):
         raise BadRecord("record short")
     flags = raw[5]
     n_pdos = raw[13]
-    if (flags & ~KNOWN_FLAGS[version] or n_pdos > MAX_SINK_PDOS or (flags & 96) == 96 or
-            raw[12] & ~(0x33 if version == 4 else 0x03)):
+    if (flags & ~KNOWN_FLAGS[version] or n_pdos > MAX_SINK_PDOS or (version < 5 and (flags & 96) == 96) or
+            raw[12] & ~(0x33 if version >= 4 else 0x03)):
         raise BadRecord("record invalid")
     req, decl, obs = bool(flags & FLAG_REQUEST), bool(flags & FLAG_DECLARED), bool(flags & FLAG_OBSERVED)
-    rev, ext = bool(flags & FLAG_REVISION), bool(flags & FLAG_SINK_EXT)
+    rev, ext, epr = bool(flags & FLAG_REVISION), bool(flags & FLAG_SINK_EXT), bool(flags & FLAG_EPR)
     decl_at = HEADER_BYTES + 4 * n_pdos + (8 if req else 0)
     dlen = 0
     if decl:
@@ -119,7 +125,15 @@ def decode_record(raw):
         if raw[ext_at] == 0 or raw[ext_at] > SINK_EXT_BYTES:
             raise BadRecord("record invalid")
         elen = 1 + raw[ext_at]
-    total = ext_at + elen + 2
+    epr_at = ext_at + elen
+    n_epr = 0
+    if epr:
+        if len(raw) < epr_at + 1:
+            raise BadRecord("record short")
+        n_epr = raw[epr_at]
+        if n_epr == 0 or n_epr > MAX_EPR_PDOS:
+            raise BadRecord("record invalid")
+    total = epr_at + (1 + 4 * n_epr if epr else 0) + 2
     if len(raw) < total:
         raise BadRecord("record short")
     if len(raw) > total:
@@ -129,7 +143,8 @@ def decode_record(raw):
     out = {"version": version, "seq": raw[4], "name": raw[14:14 + NAME_MAX].split(b"\0", 1)[0].decode("ascii", errors="replace"),
            "vid": _u16(raw, 6), "pid": _u16(raw, 8), "id_hi": _u16(raw, 10), "pd_rev": raw[12] & 3,
            "pdos": [_u32(raw, HEADER_BYTES + 4 * i) for i in range(n_pdos)], "request": None, "declared": None, "observed": None,
-           "revision": None, "sink_ext": None, "bytes": len(raw), "raw": raw.hex()}
+           "revision": None, "sink_ext": None, "epr": [], "bytes": len(raw), "raw": raw.hex()}
+    out["pref"] = PREF_NAMES[(flags >> 5) & 3]
     at = HEADER_BYTES + 4 * n_pdos
     if req:
         out["request"] = {"rdo": _u32(raw, at), "pdo": _u32(raw, at + 4)}
@@ -156,8 +171,18 @@ def decode_record(raw):
         at += 4
     if ext:
         out["sink_ext"] = raw[at + 1:at + 1 + raw[at]].hex()
+        at += 1 + raw[at]
+    if epr:
+        out["epr"] = [_u32(raw, at + 1 + 4 * i) for i in range(n_epr)]
+        if not all(epr_pdo_word(w) for w in out["epr"]):
+            raise BadRecord("record invalid")
     out["learned"] = METHOD_NAMES[raw[12] >> 4]   # as the learner stored it (the K2's Details page says the same)
     return out
+
+
+def epr_pdo_word(w):
+    """A word an EPR block may hold: a fixed level above 20 V or an EPR AVS APDO (twin.hpp epr_pdo_word)."""
+    return (w >> 30 == 0 and ((w >> 10) & 0x3FF) * 50 > 20000) or (w >> 28) == 0xD
 
 
 def pdo_text(pdo):
@@ -172,6 +197,11 @@ def pdo_text(pdo):
     if (pdo >> 28) & 3 == 0:
         return (f"PPS {((pdo >> 8) & 0xFF) * 100 / 1000:.1f}-{((pdo >> 17) & 0xFF) * 100 / 1000:.1f} V "
                 f"{(pdo & 0x7F) * 50 / 1000:.1f} A")
+    if (pdo >> 28) == 0xD:   # EPR AVS: max V 25:17 and min V 15:8 in 100 mV, the PDP in W
+        return f"EPR AVS {((pdo >> 8) & 0xFF) * 100 / 1000:.1f}-{((pdo >> 17) & 0x1FF) * 100 / 1000:.1f} V {pdo & 0xFF} W"
+    if (pdo >> 28) == 0xE:   # SPR AVS (PD 3.2): 9 V up, 15 V with the current in 19:10 or 20 V with the current in 9:0, 10 mA
+        v20 = (pdo & 0x3FF) != 0
+        return f"AVS 9.0-{20 if v20 else 15}.0 V {((pdo & 0x3FF) if v20 else (pdo >> 10) & 0x3FF) * 10 / 1000:.1f} A"
     return f"APDO 0x{pdo:08X}"
 
 
@@ -214,10 +244,11 @@ def decode_predict(p):
     _ok(p, 24, "predict")
     o = {"seq": p[1], "kind": KINDS[p[2]] if p[2] < len(KINDS) else f"?{p[2]}",
          "limiter": LIMITERS[p[3]] if p[3] < len(LIMITERS) else f"?{p[3]}", "mismatch": bool(p[4] & 1), "observed": bool(p[4] & 2),
-         "pos": p[5], "mv": _u16(p, 6), "ma": _u16(p, 8), "mw": _u32(p, 10), "want_mw": _u32(p, 14),
+         "avs_late": bool(p[4] & 4), "pos": p[5], "mv": _u16(p, 6), "ma": _u16(p, 8), "mw": _u32(p, 10), "want_mw": _u32(p, 14),
          "claim_w": _u16(p, 18), "cable_ma": _u16(p, 20), "cable_mv": _u16(p, 22)}
     o["summary"] = summary(o)
     o["note"] = note(o["limiter"])
+    o["caution"] = AVS_LATE_TEXT if o["avs_late"] else ""   # rule 12 (predict.hpp): reported by users for newer phones, not verified
     return o
 
 
@@ -355,19 +386,25 @@ def volts(mv):
     return f"{d // 10}.{d % 10}V"
 
 
+PROG_WORDS = {"pps": "PPS", "avs": "AVS", "epr_avs": "EPR AVS"}
+
+
 def summary(o):
-    """What the device would get: "PPS up to 27W" (a predicted range), "27W PPS" (a seen Request), "36W 12V", "60W of 96W",
-    "5V only", "no contract"."""
+    """What the device would get: "PPS up to 27W" (a predicted range; "AVS up to 45W", "EPR AVS up to 140W"), "27W PPS" (a seen
+    Request), "36W 12V", "140W EPR 28V", "60W of 96W", "5V only", "no contract"."""
     if o["kind"] == "none":
         return "no contract"
     if o["kind"] == "five_v":
         return "5V only"
-    if o["kind"] == "pps" and not o.get("observed"):
-        return f"PPS up to {_whole_w(o['mw'])}W"   # a predicted range: the ceiling, never an operating point
+    word = PROG_WORDS.get(o["kind"])
+    if word and not o.get("observed"):
+        return f"{word} up to {_whole_w(o['mw'])}W"   # a predicted range: the ceiling, never an operating point
     s = f"{_whole_w(o['mw'])}W"
     if _whole_w(o["want_mw"]) > _whole_w(o["mw"]):
         return f"{s} of {_whole_w(o['want_mw'])}W"
-    return s + (" PPS" if o["kind"] == "pps" else f" {(o['mv'] + 500) // 1000}V")
+    if word:
+        return f"{s} {word}"
+    return s + (" EPR " if o["kind"] == "epr_fixed" else " ") + f"{(o['mv'] + 500) // 1000}V"
 
 
 def note(limiter):
@@ -378,8 +415,8 @@ def note(limiter):
 def proof(verdict, measured_mv, o):
     """The live verdict line: "PPS ok 9.0V", "36W 12V ok 12.0V", "refused", "out of band 7.4V"."""
     if verdict == "granted":
-        if o["kind"] == "pps" and not o.get("observed"):
-            return f"PPS ok {volts(measured_mv)}"
+        if o["kind"] in PROG_WORDS and not o.get("observed"):
+            return f"{PROG_WORDS[o['kind']]} ok {volts(measured_mv)}"
         return f"{summary(o)} ok {volts(measured_mv)}"
     if verdict == "out of band" and measured_mv:
         return f"{verdict} {volts(measured_mv)}"

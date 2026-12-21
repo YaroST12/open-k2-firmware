@@ -55,17 +55,20 @@ void cards_id_text(const report_card::Card &c, StrBuf<32> &out);
 // The rows under a NOTES heading (user, 2026-12-10: only what is needed to read the result): (a card without steps) the Xiaomi
 // section, its only Mi result, and the build and cable the test was made with ("1.4.2-3", "5A 50V EPR") when the card stores them
 // (provenance.hpp). The handover, QC label, OPPO SVID, SCP readout and lists stay in the record and the shell; a handover fault or
-// reboot is the head's warning (charger_test::handover_warning).
-enum class NoteKind : uint8_t { Mi, Firmware, Cable };
+// reboot is the head's warning (charger_test::handover_warning). Order: the charger lists its SPR AVS APDO after a PPS one (R3.2 6.4.1.1;
+// twin::predict rule 12): a fact of the list, kept in the card's range positions.
+enum class NoteKind : uint8_t { Mi, Firmware, Cable, Order };
 // `prov` keeps the record's shown bytes (flags .. commit hash, max A .. built-in id): 15 of its 30 in the page arena.
-struct CardNotes { NoteKind kind[3] = {}; uint8_t n = 0; std::array<std::uint8_t, 15> prov{}; };
+struct CardNotes { NoteKind kind[4] = {}; uint8_t n = 0; std::array<std::uint8_t, 15> prov{}; };
 bool cards_note_prov(const CardNotes &n, provenance::Prov &p);   // the Firmware / Cable rows' record (only those rows read it)
 // `prov`: the test part's record (report_card::hw::prov_of), empty when the card has none.
-void cards_notes(bool mi, CardNotes &out, std::span<const std::uint8_t> prov = {});
+// `avs_late`: cards_avs_late(card).
+void cards_notes(bool mi, CardNotes &out, std::span<const std::uint8_t> prov = {}, bool avs_late = false);
+bool cards_avs_late(const report_card::Card &c);   // an SPR AVS range at a position after the first PPS range (pdspec::avs_follows_pps)
 std::string_view cards_note_label(NoteKind k);
 // OK on a row: the toast (at most kToastCells; the tone is the row's). A range: "19.4V max of 5-21V 5A", "Folds to 19.4V above 19.9V",
 // "Caps at 19.4V of 3.3-21V"; a group: "Max 20V at 3A", "12V max, failed at 20V", the reason ("No reply: timeout"), the UFCS modes;
-// a note: "Xiaomi 55W pass", "Made with 1.4.2-3-abcd1234", "Cable 5A 50V EPR".
+// a note: "Xiaomi 55W pass", "Made with 1.4.2-3-abcd1234", "Cable 5A 50V EPR", "AVS after PPS: may be unused".
 FooterTone cards_range_toast(const report_card::Card &c, unsigned i, StrBuf<48> &out);
 FooterTone cards_group_toast(const report_card::Card &c, unsigned g, StrBuf<48> &out);
 FooterTone cards_note_toast(NoteKind k, const report_card::deep::MiSection &mi, StrBuf<48> &out, const provenance::Prov *prov = nullptr);

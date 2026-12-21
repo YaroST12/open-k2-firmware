@@ -38,6 +38,7 @@ const char* id_step_short(IdStep s) {
         case IdStep::MfrInfo: return K2_P("Mfr info");
         case IdStep::BattMfrInfo: return K2_P("Batt mfr");
         case IdStep::SinkCapExt: return K2_P("Sink PDP");
+        case IdStep::EprSinkCap: return K2_P("EPR caps");
         case IdStep::Done: return "done";
     }
     return "?";
@@ -56,6 +57,7 @@ const char* id_step_name(IdStep s) {
         case IdStep::MfrInfo: return K2_P("Get_Manufacturer_Info");
         case IdStep::BattMfrInfo: return K2_P("Get_Manufacturer_Info (batt)");
         case IdStep::SinkCapExt: return K2_P("Get_Sink_Cap_Extended");
+        case IdStep::EprSinkCap: return K2_P("EPR_Get_Sink_Cap");
         case IdStep::Done: return "done";
     }
     return "?";
@@ -68,7 +70,7 @@ void Identify::start(std::uint8_t rev, std::uint32_t now, bool drp_toggle, std::
     rev_ = rev >= 2 ? 2 : 1;
     mode_idx_ = 0;
     attempts_ = 0;
-    awaiting_ = tx_pending_ = false;
+    awaiting_ = tx_pending_ = chunk_req_ = false;
     next_at_ = now;
     // The first step is Identity; PD 2.0 stops after Get_Sink_Cap (id_next_step).
 }
@@ -76,7 +78,7 @@ void Identify::start(std::uint8_t rev, std::uint32_t now, bool drp_toggle, std::
 void Identify::advance() {
     attempts_ = 0;
     awaiting_ = false;
-    tx_pending_ = false;
+    tx_pending_ = chunk_req_ = false;
     if (st_.step == IdStep::Modes) {
         mode_idx_++;  // stays on Modes until every wanted SVID has been asked (checked in build)
         return;
@@ -97,7 +99,7 @@ void Identify::step_skipped() {
 
 void Identify::attempt_failed(std::uint32_t now) {
     awaiting_ = false;
-    tx_pending_ = false;
+    tx_pending_ = chunk_req_ = false;
     if (++attempts_ >= kIdMaxAttempts) {
         step_skipped();
         next_at_ = now;
@@ -105,6 +107,13 @@ void Identify::attempt_failed(std::uint32_t now) {
     }
     st_.retries++;
     next_at_ = now + kIdBackoffMs * attempts_;
+}
+
+// A sink that cannot take 20 V is no EPR sink: it is not asked (a PD 3.0 phone would answer Not_Supported or nothing, a second lost).
+bool Identify::epr_plausible() const {
+    for (unsigned i = 0; i < st_.num_sink_pdos && i < st_.sink_pdos.size(); i++)
+        if (decode_pdo(st_.sink_pdos[i]).max_mv >= 20000) return true;
+    return false;
 }
 
 bool Identify::build(std::span<const std::uint16_t> svids) {
@@ -165,6 +174,17 @@ bool Identify::build(std::span<const std::uint16_t> svids) {
             m.len = 4;
             m.data[0] = 0x02; m.data[1] = 0x80; m.data[2] = 0x01; m.data[3] = 0x00;
             break;
+        case IdStep::EprSinkCap:   // Extended_Control, chunked form (as pd::Sink's own EPR control): ext header 0x8002, ECDB type
+            if (!epr_plausible()) {
+                st_.step = id_next_step(IdStep::EprSinkCap, rev_);
+                attempts_ = 0;
+                return false;
+            }
+            m.header = make_header(kExtControl, 1, rev_, true);
+            m.len = 4;
+            m.data[0] = 0x02; m.data[1] = 0x80; m.data[2] = kEprGetSinkCap;
+            epr_chunk0_ = false;
+            break;
         case IdStep::Done: return false;
     }
     tx_ = m;
@@ -190,7 +210,7 @@ void Identify::tick(std::uint32_t now, bool cc_idle, std::span<const std::uint16
 bool Identify::take_tx(TxMsg& out) {
     if (!tx_pending_) return false;
     out = tx_;
-    tx_pending_ = false;
+    tx_pending_ = chunk_req_ = false;
     tx_sent_ = true;
     return true;
 }
@@ -253,6 +273,36 @@ void Identify::on_message(Sop sop, std::uint16_t header, std::span<const std::ui
                 step_ok();
             }
             break;
+        case IdStep::EprSinkCap: {   // the EPR objects (positions 8..) start at byte 28, past chunk 0's 26 bytes: only chunk 1 holds them
+            if (!ext || type != kExtEprSinkCaps || payload.size() < 2) break;
+            const ExtHeader x = decode_ext_header(std::uint16_t(payload[0] | (payload[1] << 8)));
+            if (x.request || x.chunk_number > 1 || x.data_size <= std::size_t(x.chunk_number) * kChunkBytes) break;
+            if (x.chunk_number == 0) {
+                epr_size_ = x.data_size;
+                epr_chunk0_ = true;
+                TxMsg m;
+                if (next_chunk_request(header, payload, rev_, m)) {
+                    tx_ = m;   // the rest of the list: asked for like any chunked message, at once (chunk_due)
+                    tx_pending_ = chunk_req_ = true;
+                    awaiting_ = false;
+                    break;
+                }
+                st_.num_epr_pdos = 0;   // one chunk: six objects at most, none of them EPR
+                step_ok();
+                break;
+            }
+            if (!epr_chunk0_ || x.data_size != epr_size_) break;
+            // Chunk 1's bytes in hand (the list counts up to kIdEprBytes), then the whole objects past the seven SPR slots.
+            const std::size_t have = std::min<std::size_t>(std::size_t(x.data_size), kIdEprBytes) - kChunkBytes;
+            const unsigned objs = unsigned((kChunkBytes + std::min(have, payload.size() - 2)) / 4);
+            st_.num_epr_pdos = std::uint8_t(objs > 7 ? std::min<unsigned>(objs - 7, kIdEprPdos) : 0);
+            for (unsigned i = 0; i < st_.num_epr_pdos; i++) {
+                const std::uint8_t* b = &payload[2 + (4 * (7 + i) - kChunkBytes)];
+                st_.epr_pdos[i] = b[0] | (b[1] << 8) | (b[2] << 16) | (std::uint32_t(b[3]) << 24);
+            }
+            step_ok();
+            break;
+        }
         case IdStep::Status:
             if (ext && type == kExtStatusMsg) step_ok();
             break;

@@ -242,7 +242,46 @@ static void test_epr_list_empty_slot_is_no_row() {
     CHECK_EQ(r.src_max_w, 140u);
 }
 
+// An EPR twin (EPR words) and an AVS twin on a charger's list: the pick is the EPR / AVS level with the cable that carries it, rows
+// the twin cannot use stay Unused, and a cable that cannot carry EPR leaves its rows CableCaps.
+static void test_epr_and_avs_twins() {
+    const auto caps = make_caps({fixed_pdo(5000, 3000), fixed_pdo(9000, 3000), fixed_pdo(20000, 5000), 0, 0, 0, 0, fixed_pdo(28000, 5000),
+                                 epr_avs_pdo(15000, 48000, 240)});
+    twin::Twin t = make_twin({fixed_pdo(5000, 3000), fixed_pdo(20000, 5000)});
+    t.num_epr = 2;
+    t.epr = {fixed_pdo(28000, 5000), epr_avs_pdo(15000, 36000, 140), 0, 0};
+    t.pref = twin::KindPref::Fixed;
+    const auto epr_cable = compat::builtin_cable(compat::BuiltinCable::FiveA50VEpr);
+    const compat::Result r = compat::evaluate(t, caps, 240, epr_cable.max_mv, epr_cable.max_ma);
+    CHECK_EQ(int(r.outcome.kind), int(twin::Kind::EprFixed));   // pref Fixed: 28 V 5 A over the EPR AVS level
+    CHECK_EQ(int(r.outcome.pos), 8);
+    CHECK_EQ(int(r.outcome.mv), 28000);
+    t.pref = twin::KindPref::None;
+    const compat::Result a = compat::evaluate(t, caps, 240, epr_cable.max_mv, epr_cable.max_ma);
+    CHECK_EQ(int(a.outcome.kind), int(twin::Kind::EprAvs));
+    CHECK_EQ(int(a.outcome.pos), 9);
+    // the 20 V cable: the EPR rows are blocked (CableCaps, nothing got), the twin falls to its 20 V level
+    const auto c20 = compat::builtin_cable(compat::BuiltinCable::FiveA20V);
+    const compat::Result b = compat::evaluate(t, caps, 240, c20.max_mv, c20.max_ma);
+    CHECK_EQ(int(b.outcome.kind), int(twin::Kind::Fixed));
+    CHECK_EQ(int(b.outcome.mv), 20000);
+    for (int i = 0; i < b.n_rows; i++)
+        if (b.rows[i].pos == 8 || b.rows[i].pos == 9) {
+            CHECK_EQ(int(b.rows[i].verdict), int(compat::PdoVerdict::CableCaps));
+            CHECK_EQ(int(b.rows[i].got_mv), 0);
+        }
+    // an unknown cable (0 / 0) is no EPR cable either
+    CHECK_EQ(int(compat::evaluate(t, caps, 240, 0, 0).outcome.kind), int(twin::Kind::Fixed));
+    // an SPR AVS twin: the AVS row is the pick on an AVS charger
+    const auto avs_caps = make_caps({fixed_pdo(5000, 3000), fixed_pdo(9000, 3000), 0xE0000000u | (300u << 10) | 500u});
+    const twin::Twin phone = make_twin({fixed_pdo(5000, 3000), 0xE0000000u | (200u << 10) | 225u});
+    const compat::Result p = compat::evaluate(phone, avs_caps, 100, 20000, 5000);
+    CHECK_EQ(int(p.outcome.kind), int(twin::Kind::Avs));
+    CHECK_EQ(int(p.outcome.ma), 2250);
+}
+
 int main() {
+    test_epr_and_avs_twins();
     test_epr_list_empty_slot_is_no_row();
     test_builtin_and_record_cables();
     test_laptop_on_100w_charger();

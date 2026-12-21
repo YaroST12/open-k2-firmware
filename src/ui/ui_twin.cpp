@@ -104,6 +104,27 @@ static_assert(6 + 7 * 8 < kTwKv.value_x, "the longest key (Charger) ends before 
 constexpr const char *kSourceWord = K2_P("Source");   // over the charger's side of the header
 constexpr int16_t kCellY = 156, kCellH = 64;     // the armed ActionCell / the proof box (the charger test's START box)
 static_assert(all_fit_p(kLimit, 8, 17 * 8), "a limit word fits the value box");
+// How the proof's ask reads, by kind class: the Prove row's note (lower case) and the armed footer. A level (11V3A / 36V3.9A) follows.
+constexpr int ask_class(twin::Kind k) {
+    switch (k) {
+    case twin::Kind::Pps: return 1;
+    case twin::Kind::Avs: return 2;
+    case twin::Kind::EprAvs: return 3;
+    case twin::Kind::EprFixed: return 4;
+    default: return 0;
+    }
+}
+constexpr const char *kAskNote[] = {K2_P("asks the charger for "), K2_P("asks for PPS up to "), K2_P("asks for AVS up to "),
+                                    K2_P("asks EPR AVS up to "), K2_P("asks for EPR ")};
+constexpr const char *kAskFoot[] = {K2_P("Asks the charger for "), K2_P("Asks for PPS up to "), K2_P("Asks for AVS up to "),
+                                    K2_P("Asks EPR AVS up to "), K2_P("Asks for EPR ")};
+static_assert(all_fit_p(kAskNote, kLabelAdv, kit::kNoteMaxPx - 7 * kLabelAdv), "an ask note with its 36V3.9A level is wider than the note box");
+static_assert(all_fit_p(kAskFoot, kSmallAdvPx, (kFooterCells - 3) * static_cast<int>(kSmallAdvPx)), "an ask footer with its level is wider than the footer line");
+// A caution row of the detail's facts (rule 12): the charger lists SPR AVS after PPS. The key and the short value of the value box.
+constexpr const char *kNoteKey = K2_P("Note");
+constexpr const char *kAvsLate = K2_P("AVS after PPS");
+static_assert(fits_px_p(kSmallAdvPx, kAvsLate, 17 * 8), "the AVS order caution fits the value box");
+static_assert(fits_px_p(kLabelAdv, K2_P("AVS after PPS: may be unused"), kit::kNoteMaxPx), "the AVS order note fits the note box");
 
 using home::put_level;
 void put_w(StrBufBase &b, uint32_t mw) {
@@ -317,10 +338,16 @@ void TwinPage::entry_note(const Entry &e, bool running_this, StrBuf<40> &out) co
     } else {
         // observed: from the device's own Request, what it asked for. A predicted PPS contract is a range, so it says "up to":
         // the device picks its own voltage inside the overlap, the K2 does not claim one.
-        out.put(o.observed ? K2_P("asked ") : o.kind == twin::Kind::Pps ? K2_P("PPS up to ") : K2_P("gets "));
+        const char *pw = present::prog_word(o.kind);
+        if (o.observed) out.put(K2_P("asked "));
+        else if (pw) out.put(pw).put(K2_P(" up to "));
+        else out.put(K2_P("gets "));
         const uint32_t got = round::mw_to_w(o.mw), want = round::mw_to_w(o.want_mw);
         if (want > got) out.put_u32(got).put(" of ").put_u32(want).put("W, ").put(limiter_word(o.limiter));
         else out.put_u32(got).put(o.limiter == twin::Limiter::Device ? K2_P("W, device max") : K2_P("W, full"));
+        // The longest forms ("EPR AVS up to 140W, device max") pass the note box: the limiter goes, the watts stay.
+        const std::size_t cut = out.view().rfind(", ");
+        if (out.view().size() > kit::kNoteMaxPx / kLabelAdv && cut != std::string_view::npos) out.truncate(cut);
     }
 }
 
@@ -454,7 +481,7 @@ void TwinPage::build_action_row(int index, bool focused, kit::RowSpec &out) {
                 out.state = static_cast<uint8_t>(cell);
             }
         }
-        const bool provable = e && e->have && e->out.kind != twin::Kind::None && e->out.kind != twin::Kind::FiveV;
+        const bool provable = e && e->have && e->out.kind != twin::Kind::None && e->out.kind != twin::Kind::FiveV;   // (an EPR level too)
         const bool wakes = e && !e->have && wake_ok_ && !running();   // no list yet, a charger on the plug: the proof wakes it first
         if (!provable && !wakes) out.text_color = kDim;
         if (!focused) return;
@@ -467,13 +494,8 @@ void TwinPage::build_action_row(int index, bool focused, kit::RowSpec &out) {
         } else if (out.marker == kit::Marker::Verdict) {
             entry_note(*e, false, row_note_);
         } else if (provable) {
-            if (e->out.kind == twin::Kind::Pps) {   // a range: the proof asks for its top, the device would pick lower
-                row_note_.put(K2_P("asks for PPS up to "));
-                put_level(row_note_, e->out.mv, 'V');
-            } else {
-                row_note_.put(K2_P("asks the charger for "));
-                put_level(row_note_, e->out.mv, 'V');
-            }
+            row_note_.put(kAskNote[ask_class(e->out.kind)]);   // a range: the proof asks for its top, the device would pick lower
+            put_level(row_note_, e->out.mv, 'V');
             put_level(row_note_, e->out.ma, 'A');
         } else {
             entry_note(*e, false, row_note_);
@@ -529,7 +551,7 @@ void TwinPage::compose_footer() {
         foot_tone_ = FooterTone::Caution;
         const Entry *e = det_entry();
         if (e && e->have) {
-            foot_text_.put(e->out.kind == twin::Kind::Pps ? K2_P("Asks for PPS up to ") : K2_P("Asks the charger for "));
+            foot_text_.put(kAskFoot[ask_class(e->out.kind)]);
             put_level(foot_text_, e->out.mv, 'V');
         } else {
             foot_text_.put(wake_ok_ ? kFooters[kFootWakeArm] : kFooters[0]);
@@ -952,8 +974,15 @@ void TwinPage::paint_line(int i, int16_t y) {
         kit::kv_row(s, kTwKv, y, K2_P("Limit"), w, have ? kText : kDim, true);
         return;
     }
-    default: {   // the charger's offer rows, then the device's wants rows; "none" (nothing known) is dim
-        const int k = i - 4;
+    default: {   // the AVS order caution (when it applies), the charger's offer rows, then the device's wants rows; "none" (nothing known) is dim
+        int k = i - 4;
+        if (late_lines()) {
+            if (k == 0) {
+                kit::kv_row(s, kTwKv, y, kNoteKey, kAvsLate, kCaution);
+                return;
+            }
+            k--;
+        }
         const bool dev = k >= info_n_;
         const auto idx = static_cast<std::size_t>(dev ? k - info_n_ : k);
         if (idx >= info_l_.size()) return;

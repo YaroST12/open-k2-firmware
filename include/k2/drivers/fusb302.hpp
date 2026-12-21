@@ -384,7 +384,8 @@ bool sink_hard_reset(bool lab_inline = false);
 // Device twin live proof: answer the source's Get_Sink_Cap with these caller-owned words (1..7, not copied, they must outlive the
 // override) instead of the K2's own; (nullptr, 0) restores the K2's. Only the Sink_Capabilities answer changes (pd::Sink::
 // set_sink_cap_override). The run that sets it clears it, on every exit path.
-void sink_cap_override(const std::uint32_t* pdos, std::uint8_t n);
+// `epr` / `ne` (1..4 words, positions 8..): the twin's EPR objects, answered with EPR_Get_Sink_Cap in a second chunk; none = the K2's.
+void sink_cap_override(const std::uint32_t* pdos, std::uint8_t n, const std::uint32_t* epr = nullptr, std::uint8_t ne = 0);
 void sink_set_cap(std::uint32_t mv);  // highest voltage a request may ask for (from the power monitor)
 // The HID-cable loop 5 V lock (k2/core/loop_guard.hpp): while on, the sink refuses every request above 5 V (pd::Err::OverCap) and
 // re-announced offers are answered at 5 V; the edge to on releases a contract (or an EPR entry) above 5 V to PDO 1.

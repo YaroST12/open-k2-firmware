@@ -495,6 +495,52 @@ void test_lab_modes_keep_their_own_answers() {
         }
         r.sink.set_sink_cap_override(nullptr, 0);
     }
+    {   // a twin with EPR objects: the seven SPR slots (zero padded) then the EPR words, two chunks, chunk 1 on request
+        Rig r(true);
+        r.contract(true);
+        static const std::uint32_t spr[3] = {0x0001912Cu, 0x0002D12Cu, 0x0006412Cu};
+        static const std::uint32_t epr[2] = {0x0008C1F4u, 0xD0000000u | (360u << 17) | (150u << 8) | 140u};   // 28 V 5 A, EPR AVS 15-36 V 140 W
+        r.sink.set_sink_cap_override(spr, 3);
+        r.sink.set_sink_epr_override(epr, 2);
+        std::size_t m = r.mark();
+        r.ext(kExtControl, {kEprGetSinkCap, 0});
+        CHECK_EQ(r.sent.size(), m + 1);
+        if (r.sent.size() == m + 1) {
+            CHECK_EQ(r.type_at(m), unsigned(kExtEprSinkCaps));
+            CHECK_EQ(std::uint16_t(r.sent[m].data[0] | r.sent[m].data[1] << 8), std::uint16_t(0x8000 | 36));   // chunk 0 of 36 bytes
+            CHECK_EQ((r.sent[m].header >> 12) & 7, 7u);   // 26 bytes + the extended header: 7 objects
+            std::uint32_t w2 = 0;
+            for (int i = 0; i < 4; i++) w2 |= std::uint32_t(r.sent[m].data[10 + i]) << (8 * i);
+            CHECK_EQ(w2, spr[2]);
+            CHECK_EQ(r.sent[m].data[2 + 3 * 4], 0);   // slot 4 is zero padding
+        }
+        m = r.mark();
+        const std::uint8_t req[4] = {0x00, 0x8C, 0, 0};   // Chunk Request for chunk 1
+        r.sink.on_message(Sop::Sop, r.hdr(kExtEprSinkCaps, 1, true), req, r.now);
+        r.pump();
+        CHECK_EQ(r.sent.size(), m + 1);
+        if (r.sent.size() == m + 1) {
+            CHECK_EQ(std::uint16_t(r.sent[m].data[0] | r.sent[m].data[1] << 8), std::uint16_t(0x8000 | (1 << 11) | 36));
+            CHECK_EQ((r.sent[m].header >> 12) & 7, 3u);   // the last 10 bytes: 2 + 10 = 12 bytes, 3 objects
+            // bytes 26..35 are the second half of slot 7, then the EPR words 8 and 9 start at byte 28: offset 2 in this chunk
+            std::uint32_t e0 = 0, e1 = 0;
+            for (int i = 0; i < 4; i++) {
+                e0 |= std::uint32_t(r.sent[m].data[2 + 2 + i]) << (8 * i);
+                e1 |= std::uint32_t(r.sent[m].data[2 + 6 + i]) << (8 * i);
+            }
+            CHECK_EQ(e0, epr[0]);
+            CHECK_EQ(e1, epr[1]);
+        }
+        // without EPR words a chunk request for chunk 1 gets nothing, and the answer is the one-chunk form again
+        r.sink.set_sink_epr_override(nullptr, 0);
+        m = r.mark();
+        r.sink.on_message(Sop::Sop, r.hdr(kExtEprSinkCaps, 1, true), req, r.now);
+        r.pump();
+        CHECK_EQ(r.sent.size(), m);
+        r.ext(kExtControl, {kEprGetSinkCap, 0});
+        CHECK_EQ(std::uint16_t(r.sent[m].data[0] | r.sent[m].data[1] << 8), std::uint16_t(0x8000 | 12));
+        r.sink.set_sink_cap_override(nullptr, 0);
+    }
     {   // the armed Apple readout (lab) owns SVID 0x05AC: its Discover Modes is the readout's, never NAKed
         Rig r;
         r.contract();

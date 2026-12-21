@@ -162,6 +162,12 @@ RESOLVE = [
     # The ring log's record visitors (Ring::each<F>'s thunk under walk) and the record fill of append_fill: the journal's
     # section fill, the stage's patch runs, append()'s span copy.
     (r"k2::ringlog::Ring::walk", r"^k2::ringlog::Ring::each<.*_FUN\(", ("each",)),
+    # Fs's whole-file writers call the caller's chunk fill (Fs::Fill): Fs::write_chunks' callers (the journal's section fill, PD Spec's
+    # run blob through report_card put_run, PD Stress's live fill) and flight(path, data)'s span copy. write_file / rewrite_file /
+    # append_file pass no fill: pour only copies from ctx then.
+    (r"^k2::fs::Fs::(pour|flight)\(",
+     r"^k2::charger_journal::Journal::fill_section\(|^k2::PdSpecSession::.*_FUN\(void\*, unsigned int, std::span<unsigned char"
+     r"|^k2::fs::Fs::flight\(.*_FUN\(|live_fill\(void\*, unsigned int, std::span<unsigned char", ("fsfill",)),
     (r"k2::ringlog::Ring::append_fill",
      r"^k2::charger_journal::.*\(void\*, unsigned int, std::span<unsigned char|^k2::ringlog::Ring::append\(.*_FUN\(", ("fill",)),
     # Fs::list_raw's callback is a storage/journal-layer Fs::list<F> thunk (never a UI page lambda)

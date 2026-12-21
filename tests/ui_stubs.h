@@ -415,4 +415,5 @@ void stub_memstat_scrub(bool ok, uint32_t erased);       // controls k2::memstat
 void stub_battery_reset();    // a fresh battery recorder over an empty RAM volume (k2::battery::hw)
 // Adds a twin to the stub library (the sink PDO words are the device's own); returns its number.
 uint8_t stub_twin_add(const char *name, std::initializer_list<uint32_t> sink_pdos, uint16_t vid = 0, uint16_t pid = 0);
+uint8_t stub_twin_add_epr(const char *name, std::initializer_list<uint32_t> sink_pdos, std::initializer_list<uint32_t> epr_pdos);
 void stub_twin_reset();    // empties the library and the simulated proof (a fresh g_stub does the library; this the runner)

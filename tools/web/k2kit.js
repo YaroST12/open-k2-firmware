@@ -268,9 +268,14 @@ var K2Kit = (function () {
     if (pred.kind === "none") return "no contract, charger";
     if (pred.kind === "five_v") return "5V only, " + twinLimWord(pred.limiter);
     var got = Math.floor((pred.mw + 500) / 1000), want = Math.floor((pred.want_mw + 500) / 1000);
-    var head = pred.observed ? "asked " : pred.kind === "pps" ? "PPS up to " : "gets ";
-    return head + (want > got ? got + " of " + want + "W, " + twinLimWord(pred.limiter) : got + (pred.limiter === "device" ? "W, device max" : "W, full"));
+    var pw = TWIN_PROG_WORDS[pred.kind], head = pred.observed ? "asked " : pw ? pw + " up to " : "gets ";
+    var s = head + (want > got ? got + " of " + want + "W, " + twinLimWord(pred.limiter) : got + (pred.limiter === "device" ? "W, device max" : "W, full"));
+    var cut = s.lastIndexOf(", ");
+    return s.length > 29 && cut >= 0 ? s.slice(0, cut) : s;   // the K2's note box: the longest forms ("EPR AVS up to 140W, device max") lose the limiter
   }
+  // The programmable kinds' words (present.hpp prog_word); the K2's caution for an AVS APDO listed after a PPS one (predict.hpp rule 12).
+  var TWIN_PROG_WORDS = { pps: "PPS", avs: "AVS", epr_avs: "EPR AVS" };
+  var TWIN_AVS_LATE = "AVS listed after PPS: the device may not use it";
   // The list: name, the watts it would get (the K2 shows a marker), the note.
   function twinListRows(list, preds) {
     return list.map(function (t) {
@@ -283,6 +288,7 @@ var K2Kit = (function () {
   // o.plain: the kind as a text label (the badges stay on the Sink panel; Twins and Identify read text).
   function twinGridLines(pdos, o) {
     var kinds = [["fixed", "PD", 5], ["pps", "PPS", 2], ["avs", "AVS", 2], ["variable", "Var", 2], ["battery", "Bat", 2]], out = [];
+    var eprs = o && o.epr || [];
     kinds.forEach(function (k) {
       var n = 0;
       (pdos || []).map(sinkPdo).forEach(function (p) {
@@ -292,6 +298,8 @@ var K2Kit = (function () {
         n++;
       });
     });
+    // The EPR objects (positions 8..): one "EPR" line, "28V" over "5A", or "15-36V" over "140W".
+    if (eprs.length) out.push({ label: "EPR", kind: "", section: out.length > 0, cells: eprs.map(sinkPdo).map(function (p) { return { verdict: "none", label: pdoRange(p), current: pdoAmps(p) }; }) });
     return out;
   }
   function revText(r) { return "rev " + (r >>> 28) + "." + (r >>> 24 & 15) + " v" + (r >>> 20 & 15) + "." + (r >>> 16 & 15); }
@@ -996,7 +1004,7 @@ var K2Kit = (function () {
     fmtV: fmtV, fmtA: fmtA, fmtW: fmtW,
     unitHtml: unitHtml, secHtml: secHtml, idBlockHtml: idBlockHtml, cellsHtml: cellsHtml, segHtml: segHtml, barRowHtml: barRowHtml, tallyHtml: tallyHtml,
     sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
-    sinkPdo: sinkPdo, pdoWordCell: pdoWordCell, twinNote: twinNote, twinListRows: twinListRows, twinGridLines: twinGridLines, twinDetailRows: twinDetailRows,
+    sinkPdo: sinkPdo, pdoWordCell: pdoWordCell, twinNote: twinNote, TWIN_PROG_WORDS: TWIN_PROG_WORDS, TWIN_AVS_LATE: TWIN_AVS_LATE, twinListRows: twinListRows, twinGridLines: twinGridLines, twinDetailRows: twinDetailRows,
     lvl: lvl, isEprPdo: isEprPdo, pdoLabel: pdoLabel, pdoKind: pdoKind, pdoBody: pdoBody, kindOfWord: kindOfWord, kindBadgeHtml: kindBadgeHtml, kindTextHtml: kindTextHtml, fcBadgeHtml: fcBadgeHtml, fcTextHtml: fcTextHtml,
     offerLabelHtml: offerLabelHtml, maxOfferHtml: maxOfferHtml, capsHtml: capsHtml, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, heroOfferW: heroOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText, cableLimited: cableLimited,
     contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows,

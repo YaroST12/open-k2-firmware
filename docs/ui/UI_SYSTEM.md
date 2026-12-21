@@ -1604,6 +1604,22 @@ Sections are split by 2 px rules:
   (`test_ui_no_truncation` walk `twin-details`).
 - No USB rows (unreliable, user 2026-11-26): the shell keeps them.
 
+### 9.11 AVS and EPR twins (2026-12-21)
+
+- **Details grid:** the EPR sink words (positions 8..11) are one more line labelled `EPR` under the others, a 2 px rule above:
+  fixed levels as `28V` over `5A`, the EPR AVS APDO as `15-36V` over `140W` (`twin_rows::grid_row`, `test_twin_rows`). SPR
+  AVS APDOs stay on the `AVS` line.
+- **List and detail notes** (the focused row, `entry_note`): the programmable word before "up to": `AVS up to 45W, full`, `EPR AVS up to
+  100 of 140W`, a fixed EPR level `gets 140W, full`. The note box holds 29 characters: past that the limiter goes and the watts
+  stay (`EPR AVS up to 140W` for `... 140W, device max`). The web mirrors it (`K2Kit.twinNote`).
+- **Prove live asks** (`kAskNote`/`kAskFoot`, width-checked): `asks for AVS up to 20V2.25A`, `asks EPR AVS up to ...`, `asks for EPR 28V5A`.
+- **Note row** (detail page, `kCaution` ink) when the charger lists SPR AVS after PPS and the twin wants AVS: key `Note`, value
+  `AVS after PPS` (28-character form `AVS after PPS: may be unused` for a note box). Reported by users, not verified on a device; no device
+  names appear in any text. The prediction itself is unchanged.
+- **Charger card:** a NOTES row `Order` with the cell `AVS after PPS` (a Noted cell), toast `AVS after PPS: may be unused` in Caution
+  tone; only when the card's ranges carry positions (older cards make no claim).
+- Compat Pick text: `AVS `, `EPR AVS `, `EPR `, `PD `, `PPS ` before the level.
+
 ## 10 Twin-rail walkthrough
 
 1. Start in `Home`: the single 224 x 240 content body keeps the button strip on the physical button edge.

@@ -1330,7 +1330,60 @@ void test_navigation_and_detail_bounded_paint() {
 
 }  // namespace
 
+// AVS and EPR twins on a charger that lists SPR AVS after PPS and an EPR list beside its SPR one: the texts, the caution row.
+void charger_avs_late() {
+    g_stub.caps = {};
+    g_stub.caps.valid = true;
+    g_stub.caps.spec_rev = 2;
+    // 5 / 9 / 20 V 5 A, PPS 3.3-11 V 3 A, then SPR AVS 9-20 V (3 A to 15 V, 5 A to 20 V): AVS after PPS
+    for (uint32_t w : {0x0A01912Cu, 0x0002D12Cu, 0x000641F4u, 0xC8DC323Cu, 0xE0000000u | (300u << 10) | 500u})
+        g_stub.caps.pdos[g_stub.caps.num_pdos++] = pd::decode_pdo(w);
+}
+
+void test_avs_epr_twins() {
+    reset();
+    charger_avs_late();
+    stub_twin_add("Fruit", {0x0A01912C, 0x0002D12C, 0xE0000000u | (200u << 10) | 225u});   // 5 / 9 V, SPR AVS: wants AVS
+    stub_twin_add("Pixel 9", {0x3601912C, 0x0002D12C, 0xC0DC323C});                          // PPS only: no caution
+    Ui &ui = open_page();
+    CHECK_STR(note_of(ui, 0).c_str(), "AVS up to 45W, device max");
+    CHECK_STR(note_of(ui, 1).c_str(), "PPS up to 33W, device max");
+    open_twin(ui, 0);
+    CHECK_EQ(ui.twin_page().in_detail() ? 1 : 0, 1);
+    CHECK_STR(note_of(ui, 1).c_str(), "asks for AVS up to 20V2.25A");
+    CHECK_EQ(ui.twin_page().avs_late_row() ? 1 : 0, 1);   // the Note row: "AVS after PPS"
+    press(ui, Button::Back);
+    open_twin(ui, 1);
+    CHECK_EQ(ui.twin_page().avs_late_row() ? 1 : 0, 0);   // the PPS-only twin has none
+
+    // EPR: a 140 W charger's EPR list beside its SPR list, a 5 A / 50 V cable read: the twin with EPR words is asked 28 V
+    reset();
+    stub_twin_reset();
+    g_stub.caps = {};
+    g_stub.caps.valid = true;
+    g_stub.caps.spec_rev = 2;
+    for (uint32_t w : {0x2A01912Cu, 0x0002D12Cu, 0x000641F4u}) g_stub.caps.pdos[g_stub.caps.num_pdos++] = pd::decode_pdo(w);
+    g_stub.epr_info_caps = {};
+    g_stub.epr_info_caps.valid = true;
+    g_stub.epr_info_caps.epr = true;
+    for (uint32_t w : {0x2A01912Cu, 0x0002D12Cu, 0x000641F4u, 0u, 0u, 0u, 0u, (560u << 10) | 500u}) g_stub.epr_info_caps.pdos[g_stub.epr_info_caps.num_pdos++] = pd::decode_pdo(w);
+    g_stub.cable_limits.observed = true;
+    g_stub.cable_limits.max_ma = 5000;
+    g_stub.cable_limits.max_mv = 50000;
+    stub_twin_add_epr("Laptop 140", {0x2A01912C, 0x0002D12C, 0x000641F4}, {(560u << 10) | 500u});
+    Ui &ui2 = open_page();
+    CHECK_STR(note_of(ui2, 0).c_str(), "gets 140W, full");
+    open_twin(ui2, 0);
+    CHECK_STR(note_of(ui2, 1).c_str(), "asks for EPR 28V5A");
+    // without the cable read the same twin falls back to the 20 V level
+    g_stub.cable_limits = {};
+    g_stub.epr_info_caps.valid = true;
+    Ui &ui3 = open_page();
+    CHECK_STR(note_of(ui3, 0).c_str(), "gets 100 of 140W, charger");
+}
+
 int main() {
+    test_avs_epr_twins();
     test_rows_and_footer();
     test_request_only_twin_says_asked();
     test_no_charger_and_empty();

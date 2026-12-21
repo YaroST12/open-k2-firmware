@@ -3,9 +3,10 @@
 // The device twin's one-line texts, pure: the screen, the CDC shell and the host tool's table print exactly these.
 //
 //   summary   what the device would get, in the Home protocol-row style:
-//             "PPS up to 27W"       (a predicted PPS range: the ceiling, never an operating point)
-//             "27W PPS"             (the Request the K2 saw, repeated: a fact)
-//             "36W 12V"             (the contract meets what the device wants)
+//             "PPS up to 27W"       (a predicted PPS range: the ceiling, never an operating point; likewise "AVS up to 45W",
+//                                    "EPR AVS up to 140W")
+//             "27W PPS"             (the Request the K2 saw, repeated: a fact; "45W AVS", "140W EPR AVS")
+//             "36W 12V"             (the contract meets what the device wants; an EPR fixed level "140W EPR 28V")
 //             "60W of 96W"          (it gets less than it wants)
 //             "5V only"             (the device would sit on the 5 V level)
 //             "no contract"         (the charger offers it nothing, or the list is unusable)
@@ -58,16 +59,33 @@ constexpr std::uint32_t whole_w(std::uint32_t mw) { return round::mw_to_w(mw); }
 
 }  // namespace detail
 
+// The kind word of a programmable level (PPS, SPR AVS, EPR AVS); nullptr for a fixed one.
+constexpr const char* prog_word(Kind k) {
+    switch (k) {
+        case Kind::Pps: return K2_P("PPS");
+        case Kind::Avs: return K2_P("AVS");
+        case Kind::EprAvs: return K2_P("EPR AVS");
+        default: return nullptr;
+    }
+}
+
+// Rule 12's caution (predict.hpp): the long form for the shell, the cards and the web, the short one for the K2's value column.
+inline const char* avs_late_text(bool short_form) {
+    return short_form ? K2_P("AVS after PPS: may be unused") : K2_P("AVS listed after PPS: the device may not use it");
+}
+
 inline int summary(const Outcome& o, std::span<char> out) {
     detail::Out w(out);
+    const char* pw = prog_word(o.kind);
     if (o.kind == Kind::None) {
         w.str(K2_P("no contract"));
     } else if (o.kind == Kind::FiveV) {
         w.str(K2_P("5V only"));
-    } else if (o.kind == Kind::Pps && !o.observed) {
-        // A predicted PPS contract is a range: the device picks its own voltage inside it (a direct-charge phone runs near 8-9 V),
+    } else if (pw && !o.observed) {
+        // A predicted programmable contract is a range: the device picks its own voltage inside it (a direct-charge phone runs near 8-9 V),
         // so the text gives the ceiling, not an operating point. What the device would still want is the note's job.
-        w.str(K2_P("PPS up to "));
+        w.str(pw);
+        w.str(K2_P(" up to "));
         w.num(detail::whole_w(o.mw));
         w.ch('W');
     } else {
@@ -78,10 +96,12 @@ inline int summary(const Outcome& o, std::span<char> out) {
             w.str(" of ");
             w.num(detail::whole_w(o.want_mw));
             w.ch('W');
-        } else if (o.kind == Kind::Pps) {
-            w.str(" PPS");
+        } else if (pw) {
+            w.ch(' ');
+            w.str(pw);
         } else {
             w.ch(' ');
+            if (o.kind == Kind::EprFixed) w.str(K2_P("EPR "));
             w.num((o.mv + 500u) / 1000u);
             w.ch('V');
         }
@@ -136,13 +156,13 @@ inline int footer(unsigned twins, unsigned full, bool have_caps, std::span<char>
 inline int proof(live::Verdict v, std::uint16_t measured_mv, const Outcome& o, std::span<char> out) {
     detail::Out w(out);
     if (v == live::Verdict::Granted) {
-        char s[16];
-        if (o.kind == Kind::Pps && !o.observed) {
-            std::memcpy(s, "PPS", 4);   // the range was predicted, so the proof states what was measured: "PPS ok 9.0V"
+        if (prog_word(o.kind) && !o.observed) {
+            w.str(prog_word(o.kind));   // the range was predicted, so the proof states what was measured: "PPS ok 9.0V"
         } else {
+            char s[16];
             summary(o, s);
+            w.str(s);
         }
-        w.str(s);
         w.str(" ok ");
         w.volts(measured_mv);
         return w.len();

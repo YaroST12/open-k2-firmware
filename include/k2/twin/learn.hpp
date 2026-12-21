@@ -88,6 +88,14 @@ inline bool name_is_legacy_auto(const Twin& t) {
     return true;
 }
 
+// The EPR objects of an EPR_Sink_Capabilities list into the twin: `words` are positions 8.. (the SPR slots 1..7 are the sink PDOs the
+// twin keeps already); a word that is no EPR level (twin.hpp epr_pdo_word) is not kept. Replaces what the twin held.
+inline void take_epr(Twin& out, std::span<const std::uint32_t> words) {
+    out.num_epr = 0;
+    for (std::uint32_t w : words)
+        if (epr_pdo_word(w) && out.num_epr < kMaxEprPdos) out.epr[out.num_epr++] = w;
+}
+
 // A twin from a finished Identify of a device that sat alone on the K2: its identity, its Sink_Capabilities, the wire
 // revision. False when the run did not finish or learned no sink PDOs (nothing to predict from). A missing identity still
 // gives a twin, without a VID (the library then never merges it with another one).
@@ -122,29 +130,29 @@ inline bool from_identify(const pd::Identity& id, const pd::IdStatus& st, std::u
     out.sink_ext_len = std::uint8_t(std::min<std::size_t>(st.sink_ext_len, kSinkExtBytes));   // Get_Sink_Cap_Extended, 0 = none
     std::copy_n(st.sink_ext.begin(), out.sink_ext_len, out.sink_ext.begin());
     out.revision = st.revision;   // Get_Revision's data object, 0 = not answered (record flag b3)
+    take_epr(out, {st.epr_pdos.data(), st.num_epr_pdos});   // EPR_Get_Sink_Cap, asked only of a sink that reaches 20 V
     return true;
 }
 static_assert(kSinkExtBytes == pd::kIdSinkExtBytes, "the twin keeps the whole extended block Identify reads");
+static_assert(kMaxEprPdos == pd::kIdEprPdos, "the twin keeps every EPR object Identify reads");
 
 // Without the SVIDs (the engine kept none): identity words and the recorded modes only.
 inline bool from_identify(const pd::Identity& id, const pd::IdStatus& st, std::uint8_t pd_rev, Twin& out) {
     return from_identify(id, st, pd_rev, std::span<const std::uint16_t>{}, out);
 }
 
-// Which kind the device took at position `pos` when the charger offered both a fixed level above 5 V and a PPS range above 5 V.
-// Taking the 5 V level, or an offer of one kind only, is no choice: None.
+// Which kind the device took at position `pos` when the charger offered at least two kinds above 5 V: a fixed level (EPR ones too),
+// a PPS range, an AVS range (SPR or EPR). Taking the 5 V level, or an offer of one kind only, is no choice: None.
+constexpr unsigned kind_bit(const pd::Pdo& p) {
+    if (p.max_mv <= pd::kVsafe5vMv) return 0;
+    return p.type == pd::PdoType::Fixed ? 1u : p.type == pd::PdoType::Pps ? 2u : p.type == pd::PdoType::Avs ? 4u : 0u;
+}
 inline KindPref kind_choice(std::uint8_t pos, const pd::SourceCaps& caps) {
-    bool fixed = false, pps = false;
-    for (std::size_t i = 0; i < caps.num_pdos && i < caps.pdos.size(); ++i) {
-        const pd::Pdo& p = caps.pdos[i];
-        if (p.max_mv <= pd::kVsafe5vMv) continue;
-        if (p.type == pd::PdoType::Pps) pps = true;
-        else if (p.type == pd::PdoType::Fixed) fixed = true;
-    }
-    if (!fixed || !pps || pos == 0 || pos > caps.num_pdos) return KindPref::None;
-    const pd::Pdo& took = caps.pdos[pos - 1];
-    if (took.max_mv <= pd::kVsafe5vMv) return KindPref::None;
-    return took.type == pd::PdoType::Pps ? KindPref::Pps : took.type == pd::PdoType::Fixed ? KindPref::Fixed : KindPref::None;
+    unsigned seen = 0;
+    for (std::size_t i = 0; i < caps.num_pdos && i < caps.pdos.size(); ++i) seen |= kind_bit(caps.pdos[i]);
+    if ((seen & (seen - 1)) == 0 || pos == 0 || pos > caps.num_pdos) return KindPref::None;   // fewer than two kinds
+    const unsigned took = kind_bit(caps.pdos[pos - 1]);
+    return took == 1u ? KindPref::Fixed : took == 2u ? KindPref::Pps : took == 4u ? KindPref::Avs : KindPref::None;
 }
 
 // A twin from what the K2 saw on the wire between a device and its own charger: the Request the charger accepted (PS_RDY
@@ -209,6 +217,9 @@ inline bool from_interrogated(const pd::IqStatus& st, Twin& out) {
     out.revision = st.revision;
     out.sink_ext_len = std::uint8_t(std::min<std::size_t>(st.sink_ext_len, kSinkExtBytes));
     std::copy_n(st.sink_ext.begin(), out.sink_ext_len, out.sink_ext.begin());
+    // EPR_Get_Sink_Cap: SPR positions 1..7 first, the EPR ones (8..) after (IqStatus::epr_pdos).
+    const std::size_t from = std::min<std::size_t>(7, st.num_epr_pdos);
+    take_epr(out, {st.epr_pdos.data() + from, std::min<std::size_t>(st.num_epr_pdos, st.epr_pdos.size()) - from});
     return true;
 }
 
@@ -265,6 +276,10 @@ inline void merge(Twin& saved, const Twin& in) {
     if (in.num_pdos > 0) {
         saved.num_pdos = in.num_pdos;
         saved.pdos = in.pdos;
+    }
+    if (in.num_epr > 0) {   // a device that answered no EPR list leaves the saved one alone
+        saved.num_epr = in.num_epr;
+        saved.epr = in.epr;
     }
     if (in.pd_rev != 0) saved.pd_rev = in.pd_rev;
     if (in.id_hi != 0) saved.id_hi = in.id_hi;

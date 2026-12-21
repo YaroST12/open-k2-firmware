@@ -2837,7 +2837,10 @@ void sink_set_hv_lock(bool on) {
     trace_sink();
 }
 void sink_set_vbus_external(bool on) { sink().set_vbus_external(on, systick::millis()); }
-void sink_cap_override(const std::uint32_t* pdos, std::uint8_t n) { sink().set_sink_cap_override(pdos, n); }
+void sink_cap_override(const std::uint32_t* pdos, std::uint8_t n, const std::uint32_t* epr, std::uint8_t ne) {
+    sink().set_sink_cap_override(pdos, n);
+    sink().set_sink_epr_override(epr, ne);
+}
 
 const pd::SinkStatus& sink_status() { return sink().status(); }
 const pd::XiaomiTrace& xiaomi_trace() { return sink().xiaomi_trace(); }

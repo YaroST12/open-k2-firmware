@@ -56,6 +56,12 @@ test("every golden link decodes to the card the firmware wrote", () => {
   }
 });
 
+test("a decoded range keeps its list position for the Order note, outside the card's JSON shape", () => {
+  const r = K2Card.parseLink(golden.fh22.link).card.ranges[0];
+  assert.equal(r.pos, 6);
+  assert.ok(!Object.keys(r).includes("pos"));
+});
+
 test("a version '2' card link shows the same card and the same view as the version '1' link of the same record", () => {
   for (const name of ["fh22", "allpass", "fh22_full", "ufcs_modes", "fh22_repeat"]) {
     const v2 = K2Card.parseLink(golden[name].link);

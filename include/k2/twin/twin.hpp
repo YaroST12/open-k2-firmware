@@ -5,10 +5,12 @@
 // tests/test_twin_predict.cpp and tests/test_twin_lib.cpp.
 //
 // Where the words come from (reverse-engineered on the bench, never from a document):
-//  - sink PDOs: the Sink_Capabilities the device answered to Get_Sink_Cap (Identify alone, pd::IdStatus::sink_pdos, at most 7);
+//  - sink PDOs: the Sink_Capabilities the device answered to Get_Sink_Cap (Identify alone, pd::IdStatus::sink_pdos, at most 7;
+//    an SPR AVS APDO is one of them), and the EPR ones of its EPR_Sink_Capabilities (positions 8..11, kMaxEprPdos);
 //  - product type, VID/PID: its Discover Identity answer;
 //  - the Request: sniffed on the wire while the K2 sat inline between this device and its own charger, plus the Source_Capabilities
-//    PDO that Request pointed at (the PDO tells whether the device asked for less than it was offered).
+//    PDO that Request pointed at (the PDO tells whether the device asked for less than it was offered). An EPR or AVS Request is
+//    kept the same way: the RDO and the PDO word (the EPR_Request's copy), the kind follows from that word.
 #pragma once
 #include <array>
 #include <cstddef>
@@ -19,6 +21,14 @@ namespace k2::twin {
 inline constexpr std::size_t kMaxSinkPdos = 7;  // the 3-bit object count of a Sink_Capabilities message
 inline constexpr std::size_t kNameMax = 24;     // same rule and size as the saved-cable names (k2/pd/emlib.hpp)
 inline constexpr std::size_t kSinkExtBytes = 24; // a Sink_Capabilities_Extended data block (PD 3.1 and later: 24 bytes)
+// EPR_Sink_Capabilities holds up to 11 objects; positions 1..7 repeat the SPR ones the twin keeps already (zero-padded), so only
+// positions 8..11 are new: four words, enough for the three fixed levels (28, 36, 48 V) and the one EPR AVS APDO the spec allows
+// (the list order PD Spec's pdo_order judges). A fifth word would never be a legal one.
+inline constexpr std::size_t kMaxEprPdos = 4;
+// An EPR sink object the twin keeps: a fixed level above 20 V, or an EPR AVS APDO. Anything else at positions 8+ is not read.
+constexpr bool epr_pdo_word(std::uint32_t w) {
+    return ((w >> 30) == 0 && ((w >> 10) & 0x3FFu) * 50u > 20000u) || (w >> 28) == 0xDu;
+}
 
 // Sink PDO 1 (the vSafe5V one) carries the flags; bit 28 = Higher Capability: the device needs more than 5 V for full function.
 inline constexpr std::uint32_t kPdoHigherCapability = 1u << 28;
@@ -52,9 +62,10 @@ struct Observed {
     std::uint32_t tbt_enter = 0;      // the Thunderbolt Enter_Mode VDO (flag kObsTbtEnter)
 };
 
-// Which KIND of source level the device chose the last time a sniff saw it choose while both a fixed level above 5 V and a PPS
-// range were offered (k2/twin/learn.hpp from_sniffed). None = never seen choosing between them (the policy's default applies).
-enum class KindPref : std::uint8_t { None, Pps, Fixed };
+// Which KIND of source level the device chose the last time a sniff saw it choose while two of the kinds above 5 V (a fixed level,
+// EPR ones included; a PPS range; an AVS range, SPR or EPR) were offered (k2/twin/learn.hpp from_sniffed). None = never seen
+// choosing (the policy's default applies).
+enum class KindPref : std::uint8_t { None, Pps, Fixed, Avs };
 
 // How the twin was last learned, stamped by the learner (k2/twin/learn.hpp). None = an old record that did not store it.
 enum class Method : std::uint8_t { None, Alone, Sniff, Asked };
@@ -66,6 +77,8 @@ struct Twin {
     std::uint8_t pd_rev = 0;         // wire revision of its messages: 1 PD 2.0, 2 PD 3.x, 0 = not read
     std::uint8_t num_pdos = 0;       // sink PDOs held in `pdos`
     std::array<std::uint32_t, kMaxSinkPdos> pdos{};
+    std::uint8_t num_epr = 0;        // EPR sink PDOs held in `epr` (positions 8..11 of its EPR_Sink_Capabilities; record version 5)
+    std::array<std::uint32_t, kMaxEprPdos> epr{};
     // The last Request seen on the wire from this device. rdo == 0: none. rdo_pdo = the source PDO word it pointed at.
     std::uint32_t rdo = 0, rdo_pdo = 0;
     Declared decl;   // USB data, declared (device alone)
@@ -79,6 +92,7 @@ struct Twin {
     std::array<std::uint8_t, kSinkExtBytes> sink_ext{};
 
     bool has_request() const { return rdo != 0 && rdo_pdo != 0; }
+    bool has_epr() const { return num_epr != 0; }
     std::uint8_t ufp_type() const { return std::uint8_t((id_hi >> 4) & 7u); }   // ID Header 29:27: 1 hub, 2 peripheral, 3 power bank
     std::uint8_t dfp_type() const { return std::uint8_t(id_hi & 7u); }          // ID Header 25:23: 1 hub, 2 host, 3 charger
 };

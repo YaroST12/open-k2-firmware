@@ -7,13 +7,18 @@
 // ONE TWIN, STEP BY STEP
 //  1. Plan.     predict() against the list the charger shows now. Nothing usable, or a level above the monitor ceiling
 //               (pd::fits_monitor), ends the twin as Skipped before anything is touched.
-//  2. Attach.   Env::impersonate(twin) points the sink's Get_Sink_Cap answer at the twin's PDOs (pd::Sink::set_sink_cap_override),
+//  2. Attach.   Env::impersonate(twin) points the sink's Get_Sink_Cap answer at the twin's PDOs (pd::Sink::set_sink_cap_override;
+//               its EPR objects, pd::Sink::set_sink_epr_override, answer EPR_Get_Sink_Cap),
 //               then the K2 attaches afresh (Rd off until VBUS is dark, Rd on; a self-powered K2 does a Soft_Reset instead, its
 //               pinned Rd never opens), so the charger reads the sink capabilities of the twin and not of the K2.
 //  3. Caps.     Wait for the charger's list and the automatic 5 V contract, then predict again on THAT list (a charger may list
-//               other levels for another sink; the second prediction is the one that is requested).
+//               other levels for another sink; the second prediction is the one that is requested). A twin with EPR words first
+//               asks the charger's EPR list (Env::ask_epr_list, EPR_Get_Source_Cap: the attach dropped the one read before) when
+//               PDO 1 says EPR capable and the cable carries more than 20 V, kEprListMs at most (epr_list_wait).
 //  4. Request.  The Request predict chose, built by pd::plan_request with hunt = false: never more current than advertised,
-//               never above the monitor ceiling. Accept and PS_RDY decide Refused / NoPsRdy / Reset.
+//               never above the monitor ceiling. Accept and PS_RDY decide Refused / NoPsRdy / Reset. An AVS level carries its
+//               voltage (the top of the overlap) like a PPS one; an EPR level (position 8..) is asked from SPR mode and the sink
+//               enters EPR itself first (pd::Sink::trigger), answering the source's EPR_Get_Sink_Cap with the twin's EPR words.
 //  5. Hold.     VBUS must sit in the level's band, continuously, for kHoldMs (a fixed level is judged on the running mean
 //               kBandTauMs of charger_test, burst-mode ripple is no failure; a PPS level and 5 V on the raw sample).
 //               kBandWaitMs without it: OutOfBand. A sample above pd::overcap_abort_mv, or the engine's own overvoltage
@@ -58,6 +63,7 @@ namespace k2::twin::live {
 inline constexpr std::uint32_t kDarkMs = pd::kDetachDarkMs, kDarkHoldMs = pd::kDetachDarkHoldMs, kDetachQuickMs = pd::kDetachQuickMs;   // the charger test's detach rule (pd::DarkWait)
 inline constexpr std::uint32_t kCapsMs = 8000;      // attach -> the list and the 5 V contract
 inline constexpr std::uint32_t kWakeMs = 8000;      // Rd presented to a silent charger -> its list and the 5 V contract
+inline constexpr std::uint32_t kEprListMs = 1500;   // attach -> the charger's EPR list (EPR_Get_Source_Cap), when a twin needs it
 inline constexpr std::uint32_t kRequestMs = 5000;   // Request -> PS_RDY (the engine's own limits are shorter; this is the backstop)
 inline constexpr std::uint32_t kHoldMs = 1000;      // in band for this long = granted
 inline constexpr std::uint32_t kBandWaitMs = 4000;  // PS_RDY -> in band
@@ -139,6 +145,7 @@ struct Input {
     std::uint32_t now = 0;
     int vbus_mv = -1;                         // power::vbus_fast_mv(), -1 unknown
     const pd::SourceCaps* caps = nullptr;     // the charger's list as it is now
+    const pd::SourceCaps* epr = nullptr;      // the EPR list read beside it (EPR_Get_Source_Cap), nullptr = none: no EPR level is planned
     std::uint32_t caps_seq = 0;               // fusb302::caps_count(): moves with every Source_Capabilities
     pd::SinkStatus sink{};
     Facts facts{};                            // the source's power claim and the cable in the path
@@ -159,6 +166,9 @@ public:
     virtual void attach() = 0;                // Rd on as a fresh PD attach (unit_attach(false))
     virtual void hold() = 0;                  // a self-powered K2's boundary: Soft_Reset, Rd kept (unit_hold(false))
     virtual pd::Err request(pd::Choice c) = 0;
+    // Ask the charger's EPR list beside the SPR one (EPR_Get_Source_Cap in SPR mode, informational, no EPR entry): the answer shows in
+    // Input::epr and Input::sink.epr_info. Busy = the sink's one-message gate is taken now (asked again on the next poll).
+    virtual pd::Err ask_epr_list() { return pd::Err::Busy; }
     virtual void release() = 0;               // back to 5 V
     virtual void record(std::uint8_t seq, const Slot& s) = 0;   // a twin ended
     // Wake a charger that has not offered: present Rd (rd_for_run(true)); the START path then takes its 5 V contract. False = the
@@ -294,6 +304,7 @@ private:
             if (!env_->load(order_[idx_], tw)) why = Skip::NoTwin;
             else if (!plan(tw, in, o, why)) {}
             if (why == Skip::None) {
+                twin_epr_ = tw.has_epr();
                 env_->impersonate(&tw);
                 impersonating_ = true;
                 begin_attach(in);
@@ -317,7 +328,7 @@ private:
     bool plan(const Twin& tw, const Input& in, Outcome& o, Skip& why) const {
         why = Skip::None;
         if (in.caps == nullptr) { why = Skip::NoPrediction; return false; }
-        o = predict(tw, *in.caps, in.facts);
+        o = predict(tw, *in.caps, in.facts, in.epr);
         if (o.kind == Kind::None) { why = Skip::NoPrediction; return false; }
         if (!pd::fits_monitor(o.mv, in.cap_mv)) { why = Skip::AboveCeiling; return false; }
         return true;
@@ -338,6 +349,7 @@ private:
 
     void to_caps(const Input& in) {
         caps_seq0_ = in.caps_seq;
+        epr_waiting_ = epr_settled_ = false;   // this attach's EPR list is asked afresh
         phase_ = Phase::Caps;
         phase_at_ = in.now;
     }
@@ -368,12 +380,36 @@ private:
         const bool listed = in.caps_seq != caps_seq0_ && in.caps != nullptr && in.caps->valid;
         if (listed && in.sink.state == pd::SinkState::Ready && in.sink.pos == 1) {
             if (restoring_) { end(Reason::Done); return; }
+            if (epr_list_wait(in)) return;
             on_caps(in);
             return;
         }
         if (in.now - phase_at_ < kCapsMs) return;
         if (restoring_) { end(Reason::Done); return; }   // the K2 is back on its own words; no contract is not the run's verdict
         finish_twin(in, Verdict::NoCaps, 0);
+    }
+
+    // Rule 3c plans an EPR level only from the charger's EPR list, and the fresh attach dropped the one read before. A twin with EPR
+    // words asks for it once (Env::ask_epr_list) when the charger's PDO 1 says EPR capable and the cable carries more than 20 V; the
+    // plan waits for the answer, kEprListMs at most. A refusal, a timeout or no answer: the plan has the SPR levels only.
+    bool epr_list_wait(const Input& in) {
+        if (!twin_epr_ || epr_settled_) return false;
+        const pd::SourceCaps& c = *in.caps;
+        const bool have = in.epr != nullptr && in.epr->valid && in.epr->epr;
+        const bool may = !c.epr && c.num_pdos != 0 && c.pdos[0].type == pd::PdoType::Fixed && (c.pdos[0].raw & kSrcEprCapable) != 0 &&
+                         in.facts.cable_mv > kSprMaxMv;
+        const pd::EprInfo st = in.sink.epr_info;
+        if (have || !may || st == pd::EprInfo::Got || st == pd::EprInfo::Refused || st == pd::EprInfo::Timeout ||
+            (epr_waiting_ && in.now - epr_at_ >= kEprListMs)) {
+            epr_settled_ = true;
+            return false;
+        }
+        if (!epr_waiting_) {
+            epr_waiting_ = true;
+            epr_at_ = in.now;
+        }
+        if (st == pd::EprInfo::None) (void)env_->ask_epr_list();   // Busy: the sink's gate is taken for a moment, asked again next poll
+        return true;
     }
 
     // The charger's list for this sink, at 5 V: plan again on it and send the Request.
@@ -433,7 +469,7 @@ private:
         if (kind_ == Kind::FiveV) return pd::is_vsafe5(mv);
         const int level = int(target_mv_);
         const int margin = std::max(100, level / 20);
-        if (kind_ == Kind::Pps) {
+        if (detail::programmable(kind_)) {   // a PPS, SPR AVS or EPR AVS range: the device's own voltage, judged on the sample
             const bool down = from_mv_ > level;
             return mv >= level - margin && mv <= (down || from_mv_ <= 0 ? pd::programmable_ceiling_mv(level) : level + margin);
         }
@@ -455,7 +491,7 @@ private:
         const std::uint32_t gap = in.now - last_t_;
         last_t_ = in.now;
         int level = v;
-        if (kind_ == Kind::Fixed) {
+        if (kind_ == Kind::Fixed || kind_ == Kind::EprFixed) {
             if (gap > 250) band_.clear();   // missing samples cannot be averaged across
             if (v < 0 || std::abs(v - int(target_mv_)) * 100 > int(target_mv_) * int(charger_test::kBandGrossPct)) {
                 band_.clear();
@@ -501,7 +537,8 @@ private:
     Reason reason_ = Reason::Done;
     pd::DarkWait dark_;   // the detach rule shared with the charger test; also remembers a source that never lets go
     bool detached_ = false, restoring_ = false, requested_above_5v_ = false, impersonating_ = false, woke_ = false;
-    std::uint32_t phase_at_ = 0, ready_at_ = 0, in_since_ = 0, last_t_ = 0, caps_seq0_ = 0;
+    bool twin_epr_ = false, epr_waiting_ = false, epr_settled_ = false;   // the EPR list wait of the twin being proven (epr_list_wait)
+    std::uint32_t phase_at_ = 0, ready_at_ = 0, in_since_ = 0, last_t_ = 0, caps_seq0_ = 0, epr_at_ = 0;
     pd::Choice want_{};
     Kind kind_ = Kind::None;
     std::uint16_t target_mv_ = 0;

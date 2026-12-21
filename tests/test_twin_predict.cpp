@@ -446,7 +446,199 @@ static void test_real_matrix() {
     for (const pd::SourceCaps* c : {&c1_3, &c1_5, &asus, &n3, &n5}) EXPECT(predict(kLaptop, *c, {}), Kind::FiveV, 1, 5000, 3000, Limiter::Device, true);
 }
 
+// SPR AVS APDO (PD 3.2): 11:0b11 10 type, 15 V current in 19:10 and 20 V current in 9:0, 10 mA units. EPR AVS APDO: 0xD type,
+// max V 25:17 and min V 15:8 in 100 mV, PDP in W.
+constexpr std::uint32_t savs(unsigned ma15, unsigned ma20) { return 0xE0000000u | (ma15 / 10u) << 10 | ma20 / 10u; }
+constexpr std::uint32_t eavs(unsigned lo_mv, unsigned hi_mv, unsigned pdp_w) { return 0xD0000000u | (hi_mv / 100u) << 17 | (lo_mv / 100u) << 8 | pdp_w; }
+constexpr std::uint32_t avs_rdo(unsigned pos, unsigned mv, unsigned ma) { return pos << 28 | (mv / 25u) << 9 | ma / 50u; }
+
+pd::SourceCaps epr_caps_of(std::initializer_list<std::uint32_t> words) {   // an EPR list: positions 1..7 SPR (zero padded), then 8..
+    pd::SourceCaps c = caps_of(words);
+    c.epr = true;
+    return c;
+}
+
+#define EXPECT_K(o, kind, pos, mv, ma) do { const Outcome o_ = (o); expect(o_, (kind), (pos), (mv), (ma), o_.limiter, o_.mismatch, __LINE__); } while (0)
+
+// Rule 3b: AVS against AVS of the same class, the top of the overlap, the current of the APDO's field at that voltage.
+static void test_rule3b_avs_overlap() {
+    const Twin t = twin_of({fx(5000, 3000), savs(2000, 2250)});   // 9-15 V 2 A, 15-20 V 2.25 A
+    pd::SourceCaps src = caps_of({fx(5000, 3000), fx(9000, 3000), savs(3000, 5000)});
+    EXPECT_K(predict(t, src, {}), Kind::Avs, 3, 20000, 2250);   // 45 W: its own need, the charger lists 100 W
+    src = caps_of({fx(5000, 3000), savs(3000, 0)});   // a 15 V APDO: the 15 V field, the top of the overlap is 15 V
+    EXPECT_K(predict(t, src, {}), Kind::Avs, 2, 15000, 2000);
+    Facts f;
+    f.cable_ma = 1500;
+    src = caps_of({fx(5000, 3000), savs(3000, 5000)});
+    EXPECT_K(predict(t, src, f), Kind::Avs, 2, 20000, 1500);
+    // no AVS word in the twin, or an AVS APDO of the other class: no AVS result
+    EXPECT_K(predict(twin_of({fx(5000, 3000), fx(9000, 3000)}), caps_of({fx(5000, 3000), savs(3000, 5000)}), {}), Kind::FiveV, 1, 5000, 3000);
+    Twin te = twin_of({fx(5000, 3000)});
+    te.num_epr = 1;
+    te.epr[0] = eavs(15000, 36000, 140);
+    EXPECT_K(predict(te, caps_of({fx(5000, 3000), savs(3000, 5000)}), {}), Kind::FiveV, 1, 5000, 3000);
+    // to_choice carries the AVS voltage
+    const Outcome o = predict(t, caps_of({fx(5000, 3000), savs(3000, 5000)}), {});
+    const pd::Choice c = to_choice(o);
+    CHECK_EQ(int(c.pos), 2);
+    CHECK_EQ(int(c.mv), 20000);
+    CHECK_EQ(int(c.ma), 2250);
+}
+
+// Rule 4 and 11: PPS, SPR AVS and fixed.
+static void test_rule4_avs_group_and_pref() {
+    Twin t = twin_of({fx(5000, 3000), fx(9000, 3000), pps(5000, 11000, 5000), savs(2000, 2250)});
+    const auto src = caps_of({fx(5000, 3000), fx(9000, 3000), pps(3300, 11000, 5000), savs(3000, 2250)});
+    // PPS 11 V x 5 A = 55 W against AVS 20 V x 2.25 A = 45 W: one group, power decides
+    EXPECT_K(predict(t, src, {}), Kind::Pps, 3, 11000, 5000);
+    CHECK_EQ(int(predict(t, src, {}).mw), 55000);
+    t.pref = KindPref::Avs;   // a twin seen taking AVS ranks it above PPS and fixed
+    EXPECT_K(predict(t, src, {}), Kind::Avs, 4, 20000, 2250);
+    t.pref = KindPref::Pps;
+    EXPECT_K(predict(t, src, {}), Kind::Pps, 3, 11000, 5000);
+    t.pref = KindPref::Fixed;   // fixed above 5 V first, even against 45 W of AVS
+    EXPECT_K(predict(t, src, {}), Kind::Fixed, 2, 9000, 3000);
+    // a pref Avs with no AVS level on offer falls back to the other kinds
+    t.pref = KindPref::Avs;
+    EXPECT_K(predict(t, caps_of({fx(5000, 3000), fx(9000, 3000)}), {}), Kind::Fixed, 2, 9000, 3000);
+    CHECK_EQ(int(want_mw(t)), 55000);   // the PPS word's 55 W (the AVS word is 45 W)
+    // equal power: the higher voltage wins, AVS (20 V) over PPS (11 V)
+    const Twin eq = twin_of({fx(5000, 3000), pps(5000, 11000, 3000), savs(1650, 1650)});
+    EXPECT_K(predict(eq, caps_of({fx(5000, 3000), pps(3300, 11000, 3000), savs(1650, 1650)}), {}), Kind::Avs, 3, 20000, 1650);
+}
+
+// Rules 3 and 3c: EPR levels need the charger's EPR list, the twin's EPR words and a cable known to carry them.
+static void test_rule3c_epr() {
+    Twin t = twin_of({fx(5000, 3000), fx(20000, 5000)});
+    t.num_epr = 2;
+    t.epr[0] = fx(28000, 5000);
+    t.epr[1] = eavs(15000, 36000, 140);
+    const auto spr = caps_of({fx(5000, 3000), fx(20000, 5000)});
+    auto eprl = epr_caps_of({fx(5000, 3000), fx(20000, 5000), 0, 0, 0, 0, 0, fx(28000, 5000), eavs(15000, 48000, 240)});
+    Facts f;
+    f.cable_ma = 5000;
+    f.cable_mv = 50000;
+    // the programmable EPR AVS level (140 W class: 36 V x 3.88 A) outranks the fixed ones (rule 4), from the informational list
+    Outcome o = predict(t, spr, f, &eprl);
+    CHECK_EQ(int(o.kind), int(Kind::EprAvs));
+    CHECK_EQ(int(o.pos), 9);
+    CHECK_EQ(int(o.mv), 36000);
+    CHECK_EQ(int(o.ma), 3888);
+    CHECK_EQ(int(to_choice(o).pos), 9);
+    CHECK_EQ(int(to_choice(o).mv), 36000);
+    // the live list itself is the EPR one: the same answer without the pointer
+    CHECK_EQ(int(predict(t, eprl, f).kind), int(Kind::EprAvs));
+    // a pref Fixed: the 28 V 5 A level
+    t.pref = KindPref::Fixed;
+    o = predict(t, spr, f, &eprl);
+    EXPECT_K(o, Kind::EprFixed, 8, 28000, 5000);
+    CHECK_EQ(int(o.mw), 140000);
+    t.pref = KindPref::None;
+    // no EPR list read: 20 V fixed. A list not heard whole: its levels are not offered either
+    EXPECT_K(predict(t, spr, f), Kind::Fixed, 2, 20000, 5000);
+    // a cable of unknown capability never gets EPR; one at 20 V refuses it
+    Facts unknown;
+    EXPECT_K(predict(t, spr, unknown, &eprl), Kind::Fixed, 2, 20000, 5000);
+    Facts c20;
+    c20.cable_ma = 5000;
+    c20.cable_mv = 20000;
+    EXPECT_K(predict(t, spr, c20, &eprl), Kind::Fixed, 2, 20000, 5000);   // a cable at 20 V is no EPR cable: no AVS at 20 V either
+    // a 3 A EPR cable clips the current of a level, not the voltage
+    Facts c3 = f;
+    c3.cable_ma = 3000;
+    o = predict(t, spr, c3, &eprl);
+    CHECK_EQ(int(o.kind), int(Kind::EprAvs));
+    CHECK_EQ(int(o.ma), 3000);
+    CHECK_EQ(int(o.limiter), int(Limiter::Cable));
+    // the twin without EPR words (a phone that never answered EPR_Get_Sink_Cap): never EPR
+    Twin plain = twin_of({fx(5000, 3000), fx(20000, 5000)});
+    EXPECT_K(predict(plain, spr, f, &eprl), Kind::Fixed, 2, 20000, 5000);   // the charger lists 140 W
+    // a source list in SPR mode with an EPR list that is not one (epr flag clear): ignored
+    auto notepr = eprl;
+    notepr.epr = false;
+    EXPECT_K(predict(t, spr, f, &notepr), Kind::Fixed, 2, 20000, 5000);
+    CHECK_EQ(int(want_mw(t)), 140000);
+}
+
+// Rule 7 for AVS and EPR Requests.
+static void test_rule7_avs_epr_observed() {
+    Twin r;   // asked an SPR AVS level at 15 V 2 A (4th object) of a charger that lists 3 A there
+    r.rdo = avs_rdo(3, 15000, 2000);
+    r.rdo_pdo = savs(3000, 2250);
+    Outcome o = predict(r, caps_of({fx(5000, 3000), fx(9000, 3000), savs(3000, 2250)}), {});
+    EXPECT_K(o, Kind::Avs, 3, 15000, 2000);
+    CHECK_EQ(int(o.observed), 1);
+    // a charger without that shape of PDO answers None; one with the APDO in another position still matches
+    CHECK_EQ(int(predict(r, caps_of({fx(5000, 3000), fx(9000, 3000)}), {}).kind), int(Kind::None));
+    o = predict(r, caps_of({fx(5000, 3000), savs(3000, 5000), fx(9000, 3000)}), {});
+    EXPECT_K(o, Kind::Avs, 2, 15000, 2000);
+    // an EPR Request: 28 V 5 A fixed, found at position 8 of the informational list
+    Twin e;
+    e.rdo = 8u << 28 | (5000u / 10) << 10 | 5000u / 10 | 1u << 22;
+    e.rdo_pdo = fx(28000, 5000);
+    const auto spr = caps_of({fx(5000, 3000), fx(20000, 5000)});
+    const auto eprl = epr_caps_of({fx(5000, 3000), fx(20000, 5000), 0, 0, 0, 0, 0, fx(28000, 5000)});
+    Facts f;
+    f.cable_ma = 5000;
+    f.cable_mv = 50000;
+    o = predict(e, spr, f, &eprl);
+    EXPECT_K(o, Kind::EprFixed, 8, 28000, 5000);
+    CHECK_EQ(int(o.observed), 1);
+    CHECK_EQ(int(predict(e, spr, f).kind), int(Kind::None));   // no EPR list: nothing of that shape
+    // an EPR AVS Request
+    Twin ea;
+    ea.rdo = avs_rdo(9, 30000, 3000) | 1u << 22;
+    ea.rdo_pdo = eavs(15000, 48000, 240);
+    const auto eprl2 = epr_caps_of({fx(5000, 3000), fx(20000, 5000), 0, 0, 0, 0, 0, fx(28000, 5000), eavs(15000, 48000, 240)});
+    o = predict(ea, spr, f, &eprl2);
+    EXPECT_K(o, Kind::EprAvs, 9, 30000, 3000);
+}
+
+// Rule 12: SPR AVS listed after a PPS APDO, for a twin that wants AVS.
+static void test_rule12_avs_after_pps() {
+    const Twin avs_twin = twin_of({fx(5000, 3000), fx(9000, 3000), savs(2000, 2250)});
+    const auto late = caps_of({fx(5000, 3000), fx(9000, 3000), pps(3300, 11000, 3000), savs(3000, 2250)});
+    const auto ordered = caps_of({fx(5000, 3000), fx(9000, 3000), savs(3000, 2250), pps(3300, 11000, 3000)});
+    Outcome o = predict(avs_twin, late, {});
+    CHECK_EQ(int(o.avs_late), 1);
+    CHECK_EQ(int(o.kind), int(Kind::Avs));   // the prediction itself does not change
+    CHECK_EQ(int(predict(avs_twin, ordered, {}).avs_late), 0);
+    CHECK_EQ(int(predict(kPixel, late, {}).avs_late), 0);   // a twin with no AVS wish: no caution
+    Twin pref = twin_of({fx(5000, 3000), fx(9000, 3000)});
+    pref.pref = KindPref::Avs;
+    CHECK_EQ(int(predict(pref, late, {}).avs_late), 1);
+    Twin seen;
+    seen.rdo = avs_rdo(4, 12000, 1500);
+    seen.rdo_pdo = savs(3000, 2250);
+    CHECK_EQ(int(predict(seen, late, {}).avs_late), 1);
+    CHECK_EQ(int(predict(avs_twin, caps_of({fx(5000, 3000), pps(3300, 11000, 3000)}), {}).avs_late), 0);   // no AVS in the list
+}
+
+// Rule 3c holds for a sniffed EPR Request too (rule 7): a cable of unknown capability gets the policy's SPR answer, not the seen level.
+static void test_rule3c_observed_epr() {
+    Twin t = twin_of({fx(5000, 3000), fx(20000, 5000)});
+    t.rdo = 8u << 28 | (5000u / 10u) << 10 | 5000u / 10u;   // EPR_Request at position 8, 5 A
+    t.rdo_pdo = fx(28000, 5000);
+    const auto spr = caps_of({fx(5000, 3000), fx(20000, 5000)});
+    const auto eprl = epr_caps_of({fx(5000, 3000), fx(20000, 5000), 0, 0, 0, 0, 0, fx(28000, 5000)});
+    Facts f;
+    f.cable_ma = 5000;
+    f.cable_mv = 50000;
+    Outcome o = predict(t, spr, f, &eprl);
+    EXPECT_K(o, Kind::EprFixed, 8, 28000, 5000);
+    CHECK_EQ(o.observed, true);
+    o = predict(t, spr, Facts{}, &eprl);
+    EXPECT_K(o, Kind::Fixed, 2, 20000, 5000);
+    CHECK_EQ(o.observed, false);
+}
+
 int main() {
+    test_rule3b_avs_overlap();
+    test_rule4_avs_group_and_pref();
+    test_rule3c_epr();
+    test_rule3c_observed_epr();
+    test_rule7_avs_epr_observed();
+    test_rule12_avs_after_pps();
     test_rule1_fixed_needs_a_sink_pdo_at_that_voltage();
     test_rule2_current_is_the_minimum();
     test_rule3_pps_overlap();

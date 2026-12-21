@@ -126,7 +126,7 @@ class Record(unittest.TestCase):
         with self.assertRaisesRegex(tp.BadRecord, "invalid"):
             tp.decode_record(bytes(z) + le16(tp.crc16(bytes(z))))
         with self.assertRaisesRegex(tp.BadRecord, "version"):
-            tp.decode_record(raw[:3] + bytes([5]) + raw[4:])
+            tp.decode_record(raw[:3] + bytes([6]) + raw[4:])
 
     def test_sink_pdo_text(self):
         self.assertEqual(tp.pdo_text(0x0001912C), "5.0 V 3.0 A")
@@ -157,6 +157,63 @@ class Record(unittest.TestCase):
         self.assertEqual(tp.decode_record(bytes(b) + le16(tp.crc16(bytes(b))))["learned"], "inline sniff")
 
 
+# Version 5 (the firmware encoder's output, tests/test_twin_lib.cpp v5 cases): EPR sink PDOs, an AVS preference.
+V5_EPR = bytes.fromhex("4b3254050780ef170160a00112034c6170746f702031343000000000000000000000000000002c91012a2cd10200f441060002f4c108008c96d0d22816")
+V5_FULL = bytes.fromhex("4b32540507f8ef170160a00112034c6170746f702031343000000000000000000000000000002c91012a2cd10200f44106000000103203a9020702f4c108008c96d0d243dd")
+V5_AVS = bytes.fromhex("4b3254050260000000000000020241767350686f6e65000000000000000000000000000000002c91010ae12003e041fa")
+
+
+class RecordV5(unittest.TestCase):
+    def test_epr_block_and_pref(self):
+        r = tp.decode_record(V5_EPR)
+        self.assertEqual((r["version"], r["seq"], r["name"], r["learned"], r["pref"]), (5, 7, "Laptop 140", "device alone", "none"))
+        self.assertEqual(r["pdos"], [0x2A01912C, 0x0002D12C, 0x000641F4])
+        self.assertEqual(r["epr"], [(560 << 10) | 500, 0xD0000000 | (360 << 17) | (150 << 8) | 140])
+        self.assertEqual(r["bytes"], 61)
+        full = tp.decode_record(V5_FULL)   # Revision, the extended block and the EPR block together: the EPR block is last
+        self.assertEqual((full["pref"], full["revision"], full["sink_ext"], len(full["epr"])), ("avs", 0x32100000, "a90207", 2))
+        a = tp.decode_record(V5_AVS)
+        self.assertEqual((a["pref"], a["epr"], a["bytes"]), ("avs", [], 48))   # the AVS preference costs no bytes
+
+    def test_older_records_have_no_epr_and_both_pref_bits_stay_damage_there(self):
+        r = tp.decode_record(PIXEL)
+        self.assertEqual((r["epr"], r["pref"]), ([], "none"))
+        b = bytearray(PIXEL[:-2])
+        b[3] = 3
+        b[5] |= 96
+        with self.assertRaisesRegex(tp.BadRecord, "invalid"):
+            tp.decode_record(bytes(b) + le16(tp.crc16(bytes(b))))
+
+    def test_damage(self):
+        def fix(b):
+            return bytes(b) + le16(tp.crc16(bytes(b)))
+        b = bytearray(V5_EPR[:-2])
+        b[3] = 4   # the EPR flag in a version 4 record
+        with self.assertRaisesRegex(tp.BadRecord, "invalid"):
+            tp.decode_record(fix(b))
+        b = bytearray(V5_EPR[:-2])
+        b[50] = 0   # no EPR words
+        with self.assertRaisesRegex(tp.BadRecord, "invalid"):
+            tp.decode_record(fix(b))
+        b = bytearray(V5_EPR[:-2])
+        b[50 + 1 + 3] = 0x0A   # a word that is no EPR level (a 5 V word, type bits of the EPR AVS cleared)
+        b[51:55] = le32(0x0001912C)
+        with self.assertRaisesRegex(tp.BadRecord, "invalid"):
+            tp.decode_record(fix(b))
+        b = bytearray(V5_EPR[:-2])
+        b[3] = 6
+        with self.assertRaisesRegex(tp.BadRecord, "version 6"):
+            tp.decode_record(fix(b))
+        with self.assertRaisesRegex(tp.BadRecord, "short"):
+            tp.decode_record(fix(V5_EPR[:-2][:-6]))
+
+    def test_pdo_text_avs_and_epr(self):
+        self.assertEqual(tp.pdo_text((560 << 10) | 500), "28.0 V 5.0 A")
+        self.assertEqual(tp.pdo_text(0xD0000000 | (360 << 17) | (150 << 8) | 140), "EPR AVS 15.0-36.0 V 140 W")
+        self.assertEqual(tp.pdo_text(0xE0000000 | (200 << 10) | 225), "AVS 9.0-20.0 V 2.2 A")
+        self.assertEqual(tp.pdo_text(0xE0000000 | (300 << 10)), "AVS 9.0-15.0 V 3.0 A")
+
+
 class Responses(unittest.TestCase):
     def test_list(self):
         self.assertEqual(tp.decode_list(bytes([0, 3, 1, 4, 9])), [1, 4, 9])
@@ -185,6 +242,13 @@ class Responses(unittest.TestCase):
         self.assertEqual((p["claim_w"], p["cable_ma"], p["cable_mv"]), (65, 5000, 20000))
         self.assertEqual(p["summary"], "33W of 55W")
         self.assertEqual(p["note"], "limited by the cable")
+
+    def test_predict_avs_late_caution(self):
+        p = tp.decode_predict(predict_payload(kind=4, limiter=1, flags=4, pos=5, mv=20000, ma=2250, mw=45000, want=45000))
+        self.assertEqual((p["kind"], p["avs_late"], p["summary"]), ("avs", True, "AVS up to 45W"))
+        self.assertEqual(p["caution"], "AVS listed after PPS: the device may not use it")
+        q = tp.decode_predict(predict_payload(kind=6, flags=0, pos=9, mv=36000, ma=3888, mw=139968, want=140000))
+        self.assertEqual((q["kind"], q["avs_late"], q["caution"]), ("epr_avs", False, ""))
 
     def test_predict_none_and_five_v(self):
         n = tp.decode_predict(predict_payload(kind=0, mv=0, ma=0, mw=0, want=0, pos=0))
@@ -233,6 +297,18 @@ class Texts(unittest.TestCase):
         self.assertEqual(tp.summary(self.out("none", 0, 0, 0)), "no contract")
         self.assertEqual(tp.summary(dict(self.out("pps", 21000, 5000, 240, "charger", mw=105000), observed=True)), "105W of 240W")
         self.assertEqual(tp.summary(self.out("pps", 21000, 5000, 240, "charger", mw=105000)), "PPS up to 105W")
+
+    def test_avs_and_epr_kinds(self):
+        # the same cases as tests/test_twin_present.cpp test_summary_avs_epr
+        self.assertEqual(tp.summary(self.out("avs", 20000, 2250, 45)), "AVS up to 45W")
+        self.assertEqual(tp.summary(self.out("epr_avs", 36000, 3888, 140)), "EPR AVS up to 140W")
+        self.assertEqual(tp.summary(dict(self.out("avs", 15000, 2000, 30), observed=True)), "30W AVS")
+        self.assertEqual(tp.summary(dict(self.out("epr_avs", 36000, 3888, 140), observed=True)), "140W EPR AVS")
+        self.assertEqual(tp.summary(self.out("epr_fixed", 28000, 5000, 140)), "140W EPR 28V")
+        self.assertEqual(tp.summary(self.out("epr_fixed", 28000, 3000, 140)), "84W of 140W")
+        self.assertEqual(tp.proof("granted", 30012, self.out("epr_avs", 30000, 3000, 140)), "EPR AVS ok 30.0V")
+        self.assertEqual(tp.proof("granted", 28012, self.out("epr_fixed", 28000, 5000, 140)), "140W EPR 28V ok 28.0V")
+        self.assertEqual(tp.proof("granted", 20012, self.out("avs", 20000, 2250, 45)), "AVS ok 20.0V")
 
     def test_note(self):
         self.assertEqual([tp.note(x) for x in ("none", "device", "charger", "cable")],

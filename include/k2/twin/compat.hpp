@@ -81,14 +81,17 @@ inline void evaluate_into(Result& res, const twin::Twin& sink, const pd::SourceC
     res.src_max_w = static_cast<std::uint16_t>(std::min<std::uint32_t>(std::max<std::uint32_t>(caps_w, src_pdp_w), 0xFFFFu));
     if (!caps.valid || caps.num_pdos == 0) return;
 
-    pd::Pdo sink_pdos[twin::kMaxSinkPdos];
-    std::size_t ns = std::min<std::size_t>(sink.num_pdos, twin::kMaxSinkPdos);
-    for (std::size_t j = 0; j < ns; ++j) sink_pdos[j] = pd::decode_pdo(sink.pdos[j]);
-    const bool use_list = ns == 0 || (sink_pdos[0].type == pd::PdoType::Fixed && sink_pdos[0].max_mv == pd::kVsafe5vMv);
-    const bool fixed_first = sink.pref == twin::KindPref::Fixed;
+    pd::Pdo sink_pdos[twin::kMaxSinkPdos + twin::kMaxEprPdos];   // the SPR words, then the EPR ones
+    const std::size_t nspr = std::min<std::size_t>(sink.num_pdos, twin::kMaxSinkPdos);
+    std::size_t ns = nspr;
+    for (std::size_t j = 0; j < nspr; ++j) sink_pdos[j] = pd::decode_pdo(sink.pdos[j]);
+    for (std::size_t j = 0; j < sink.num_epr && j < twin::kMaxEprPdos; ++j) sink_pdos[ns++] = pd::decode_pdo(sink.epr[j]);
+    const bool use_list = nspr == 0 || (sink_pdos[0].type == pd::PdoType::Fixed && sink_pdos[0].max_mv == pd::kVsafe5vMv);
+    const twin::KindPref pref = sink.pref;
 
     // A twin with no sink PDO list, made from its sniffed Request: the Request stands in as its one sink PDO (the fixed level, or the PPS
     // voltage it asked for, at the operating current it asked for), so the candidate rules below match it like a listed one.
+    // (A Request alone for an AVS level is not stood in: the AVS class and range live in the source PDO it named.)
     if (ns == 0 && sink.has_request()) {
         const pd::Pdo sp = pd::decode_pdo(sink.rdo_pdo);
         const pd::Rdo r = pd::decode_rdo(sink.rdo, &sp);
@@ -125,9 +128,11 @@ inline void evaluate_into(Result& res, const twin::Twin& sink, const pd::SourceC
         if (use_list) {
             for (std::size_t j = 0; j < ns; ++j) {
                 twin::detail::Cand c;
-                if (twin::detail::candidate(p, row.pos, sink_pdos[j], uncapped, c) && twin::detail::better(c, raw_best, fixed_first))
+                if (twin::detail::candidate(p, row.pos, sink_pdos[j], uncapped, c) && twin::detail::better(c, raw_best, pref))
                     raw_best = c;
-                if (twin::detail::candidate(p, row.pos, sink_pdos[j], facts, c) && twin::detail::better(c, lim_best, fixed_first))
+                // an EPR level on a cable not known to carry it is blocked, as predict() does (rule 3c)
+                if (twin::detail::candidate(p, row.pos, sink_pdos[j], facts, c) && !twin::detail::epr_blocked(c.kind, facts) &&
+                    twin::detail::better(c, lim_best, pref))
                     lim_best = c;
             }
         }

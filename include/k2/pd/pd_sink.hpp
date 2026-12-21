@@ -155,6 +155,10 @@ constexpr bool above_hv_lock(const Plan& p) {
 // Voltage cap from the power monitor: the lower of the two limits; 5 V when either is unknown (0).
 std::uint32_t request_cap_mv(std::int32_t max_request_mv, std::int32_t max_vbus_mv);
 
+// The Chunk Request for the next chunk of the chunked extended message `header` / `payload` (its own type); false when that was the
+// last chunk, a chunk request itself, or not chunked. The sink and the Identify sequencer ask the rest of a long answer with it.
+bool next_chunk_request(std::uint16_t header, std::span<const std::uint8_t> payload, std::uint8_t rev, TxMsg& m);
+
 enum class SinkCapExtMode : std::uint8_t { Silent, Skedb, NotSupported };
 
 // The K2's Sink_Capabilities_Extended data block (SKEDB, USB PD 3.2 table 6.61, 24 bytes): VID/PID of the HID logger,
@@ -476,6 +480,13 @@ public:
         override_n_ = override_pdos_ != nullptr ? n : 0;
     }
     bool sink_cap_overridden() const { return override_pdos_ != nullptr; }
+    // The same seam for the twin's EPR objects (positions 8.., 1..4 caller-owned words, not copied): EPR_Get_Sink_Cap then answers
+    // the seven SPR slots (the override words, zero padded) followed by these, in two chunks, and the Chunk Request for chunk 1 is
+    // answered. nullptr / 0 / more than 4 = none: the one-chunk answer from the SPR words, as before.
+    void set_sink_epr_override(const std::uint32_t* words, std::uint8_t n) {
+        epr_pdos_ = (words != nullptr && n >= 1 && n <= 4) ? words : nullptr;
+        epr_n_ = epr_pdos_ != nullptr ? n : 0;
+    }
     // Answer to Get_Sink_Cap_Extended: the K2's Sink_Capabilities_Extended (make_skedb, the default: the UGREEN X865 lists its
     // SPR AVS APDO only after it, hardware 2026-11-04), Not_Supported (leaves the X865 at 6 PDOs) or nothing (as the sink
     // did before). Subject to set_gives_sink_cap like the Sink_Capabilities answer.
@@ -553,7 +564,7 @@ private:
     void answer(const TxMsg& m) { ans_ = m; ans_pending_ = true; }
     void answer_ctl(std::uint8_t type);     // 0 = nothing
     void answer_vdm(std::uint32_t word);    // a one-object VDM (a NAK)
-    void answer_epr_sink_caps();
+    void answer_epr_sink_caps(unsigned chunk = 0);
     void answer_revision();
     Err ask_gate(std::uint32_t now);        // request_pps_status / request_revision: may a question go now
     // A sink-initiated Request / EPR entry / release must wait: a message of ours is still queued (one TX slot), or our informational
@@ -636,6 +647,8 @@ private:
     bool sink_cap_pending_ = false;   // a Get_Sink_Cap answer waits; it has its own slot so it never displaces a Request
     std::uint8_t override_n_ = 0;               // words in override_pdos_ (set_sink_cap_override)
     const std::uint32_t* override_pdos_ = nullptr;
+    const std::uint32_t* epr_pdos_ = nullptr;   // the twin's EPR objects (set_sink_epr_override)
+    std::uint8_t epr_n_ = 0;
     SinkCapExtMode sink_cap_ext_mode_ = SinkCapExtMode::Skedb;
     bool skedb_sent_ = false, caps_after_skedb_ = false;
     bool sink_cap_ext_pending_ = false;   // a Get_Sink_Cap_Extended answer waits (own slot, as above)

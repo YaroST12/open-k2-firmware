@@ -421,9 +421,6 @@ struct State {
     alignas(pd::Identify) std::uint8_t ident_raw[sizeof(pd::Identify)]{};
     alignas(pd::Reread) std::uint8_t reread_raw[sizeof(pd::Reread)]{};   // source-cap re-read (after-contract conversation); never retries, ends within kRereadTotalMs
     alignas(pd::Probe) std::uint8_t probe_raw[sizeof(pd::Probe)]{};   // report-card source probe: never retries, ends within kProbeTotalMs
-#if K2_PDLIMIT
-    alignas(pd::Limiter) std::uint8_t lim_raw[sizeof(pd::Limiter)]{};  // PD limiter: the other inline transmitter; one forged list per kLimGapMs, at most kLimMaxInjections per arm
-#endif
     alignas(pd::Interrogate) std::uint8_t iq_raw[sizeof(pd::Interrogate)]{};  // inline interrogation: an inline transmitter, ends within pd::kIqTotalMs plus its resets
 };
 static_assert(sizeof(State) - sizeof(State::iq_raw) < 4096, "every State member must start in reach of a 12-bit offset");

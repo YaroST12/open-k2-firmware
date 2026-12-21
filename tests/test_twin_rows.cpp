@@ -179,6 +179,13 @@ void test_grid() {
     r.pdos[r.num_pdos++] = kBat5to20;
     r.pdos[r.num_pdos++] = kVarOdd;
     CHECK_STR(grid_of(r).c_str(), "PD|5V/3A ;^PPS|3.3-11V/5A ;^Var|5-20V/3.2A 4.75-21.5V/3.25A ;^Bat|5-20V/60W ;");
+    // The EPR objects (positions 8..) on a line of their own below the SPR kinds; an SPR AVS APDO is an AVS cell.
+    twin::Twin e;
+    e.pdos[e.num_pdos++] = kFix5v3a;
+    e.pdos[e.num_pdos++] = 0xE0000000u | (200u << 10) | 225u;   // SPR AVS 9-20 V
+    e.epr[e.num_epr++] = (560u << 10) | 500u;                     // 28 V 5 A
+    e.epr[e.num_epr++] = 0xD0000000u | (360u << 17) | (150u << 8) | 140u;   // EPR AVS 15-36 V 140 W
+    CHECK_STR(grid_of(e).c_str(), "PD|5V/3A ;^AVS|9-20V/45W ;^EPR|28V/5A 15-36V/140W ;");
 }
 
 }  // namespace

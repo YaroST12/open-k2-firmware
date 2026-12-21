@@ -609,7 +609,8 @@ void CompatPage::fill_section(kit::Section &s, kit::SecOut &o, const void *ctx) 
         if (o.kind == twin::Kind::None) {
             kv.put("none");
         } else {
-            kv.put(o.kind == twin::Kind::Pps ? "PPS " : o.mv > 20000 ? "EPR " : "PD ");
+            kv.put(o.kind == twin::Kind::Pps ? "PPS " : o.kind == twin::Kind::Avs ? "AVS " : o.kind == twin::Kind::EprAvs ? K2_P("EPR AVS ")
+                   : o.kind == twin::Kind::EprFixed ? "EPR " : "PD ");
             home::put_level(kv, o.mv, 'V');
             kv.put_char(' ');
             home::put_level(kv, o.ma, 'A');

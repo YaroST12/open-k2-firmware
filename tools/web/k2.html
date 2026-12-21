@@ -2531,9 +2531,9 @@ var K2Proto = (function () {
   var TWIN_IQ_REFUSALS = ["started", "another PD tool is running", "no CC line attached", "no device inline",
                           "a test or trigger owns the ports", "the K2 holds its own contract", "the K2 runs on this VBUS",
                           "needs the confirm", "the spoof target is unknown"];
-  var TWIN_KINDS = ["none", "fixed", "pps", "five_v"], TWIN_LIMITERS = ["none", "device", "charger", "cable"];
+  var TWIN_KINDS = ["none", "fixed", "pps", "five_v", "avs", "epr_fixed", "epr_avs"], TWIN_LIMITERS = ["none", "device", "charger", "cable"];
   var TWIN_METHODS = ["not recorded", "device alone", "inline sniff", "inline asked"];
-  var TWIN_FLAGS = { 1: 1, 2: 7, 3: 127, 4: 127 };   // known flag bits per record version (twin_proto KNOWN_FLAGS)
+  var TWIN_FLAGS = { 1: 1, 2: 7, 3: 127, 4: 127, 5: 255 };   // known flag bits per record version (twin_proto KNOWN_FLAGS)
   function crc16ccitt(b, n) {
     var c = 0xFFFF;
     for (var i = 0; i < n; i++) { c ^= b[i] << 8; for (var k = 0; k < 8; k++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF; }
@@ -2554,7 +2554,7 @@ var K2Proto = (function () {
     if (!TWIN_FLAGS[ver]) bad("version " + ver);
     if (b.length < 40) bad("short");
     flags = b[5]; np = b[13];
-    if (flags & ~TWIN_FLAGS[ver] || np > 7 || (flags & 96) === 96 || b[12] & ~(ver === 4 ? 0x33 : 0x03)) bad("invalid");
+    if (flags & ~TWIN_FLAGS[ver] || np > 7 || (ver < 5 && (flags & 96) === 96) || b[12] & ~(ver >= 4 ? 0x33 : 0x03)) bad("invalid");
     var at = 38 + 4 * np + (flags & 1 ? 8 : 0), dlen = 0;
     if (flags & 2) {
       if (b.length < at + 3) bad("short");
@@ -2567,13 +2567,19 @@ var K2Proto = (function () {
       if (!b[ext] || b[ext] > 24) bad("invalid");
       elen = 1 + b[ext];
     }
-    var total = ext + elen + 2;
+    var epr = ext + elen, nepr = 0;
+    if (flags & 128) {
+      if (b.length < epr + 1) bad("short");
+      nepr = b[epr];
+      if (!nepr || nepr > 4) bad("invalid");
+    }
+    var total = epr + (flags & 128 ? 1 + 4 * nepr : 0) + 2;
     if (b.length < total) bad("short");
     if (b.length > total) bad("length");
     if (crc16ccitt(b, total - 2) !== v.getUint16(total - 2, true)) bad("crc");
     var o = { version: ver, seq: b[4], name: cstr(b.subarray(14, 38)), vid: v.getUint16(6, true), pid: v.getUint16(8, true),
               id_hi: v.getUint16(10, true), pd_rev: b[12] & 3, learned: TWIN_METHODS[b[12] >> 4], pdos: [], request: null, declared: null,
-              observed: null, revision: null, sink_ext: null, bytes: b.length };
+              observed: null, revision: null, sink_ext: null, epr: [], pref: ["none", "pps", "fixed", "avs"][flags >> 5 & 3], bytes: b.length };
     for (var i = 0; i < np; i++) o.pdos.push(v.getUint32(38 + 4 * i, true));
     at = 38 + 4 * np;
     if (flags & 1) { o.request = { rdo: v.getUint32(at, true), pdo: v.getUint32(at + 4, true) }; at += 8; }
@@ -2591,7 +2597,14 @@ var K2Proto = (function () {
       at += 18;
     }
     if (flags & 8) { o.revision = v.getUint32(at, true); if (!o.revision) bad("invalid"); at += 4; }
-    if (flags & 16) o.sink_ext = Array.prototype.map.call(b.subarray(at + 1, at + 1 + b[at]), function (x) { return (x + 0x100).toString(16).slice(1); }).join("");
+    if (flags & 16) { o.sink_ext = Array.prototype.map.call(b.subarray(at + 1, at + 1 + b[at]), function (x) { return (x + 0x100).toString(16).slice(1); }).join(""); at += 1 + b[at]; }
+    if (flags & 128) {
+      for (i = 0; i < nepr; i++) {
+        var w = v.getUint32(at + 1 + 4 * i, true);
+        if (!(w >>> 30 === 0 && (w >>> 10 & 1023) * 50 > 20000) && w >>> 28 !== 0xD) bad("invalid");   // twin.hpp epr_pdo_word
+        o.epr.push(w);
+      }
+    }
     return o;
   }
   // PREDICT: what the charger now on CC would give the twin (twin_proto.decode_predict); null when there is no charger list.
@@ -2599,7 +2612,7 @@ var K2Proto = (function () {
     if (p.length && p[0] === 8) return null;
     twinOk(p, 24, "predict");
     var v = dv(p);
-    return { seq: p[1], kind: name(TWIN_KINDS, p[2]), limiter: name(TWIN_LIMITERS, p[3]), mismatch: !!(p[4] & 1), observed: !!(p[4] & 2),
+    return { seq: p[1], kind: name(TWIN_KINDS, p[2]), limiter: name(TWIN_LIMITERS, p[3]), mismatch: !!(p[4] & 1), observed: !!(p[4] & 2), avs_late: !!(p[4] & 4),
              pos: p[5], mv: v.getUint16(6, true), ma: v.getUint16(8, true), mw: v.getUint32(10, true), want_mw: v.getUint32(14, true),
              claim_w: v.getUint16(18, true), cable_ma: v.getUint16(20, true), cable_mv: v.getUint16(22, true) };
   }
@@ -5692,9 +5705,14 @@ var K2Kit = (function () {
     if (pred.kind === "none") return "no contract, charger";
     if (pred.kind === "five_v") return "5V only, " + twinLimWord(pred.limiter);
     var got = Math.floor((pred.mw + 500) / 1000), want = Math.floor((pred.want_mw + 500) / 1000);
-    var head = pred.observed ? "asked " : pred.kind === "pps" ? "PPS up to " : "gets ";
-    return head + (want > got ? got + " of " + want + "W, " + twinLimWord(pred.limiter) : got + (pred.limiter === "device" ? "W, device max" : "W, full"));
+    var pw = TWIN_PROG_WORDS[pred.kind], head = pred.observed ? "asked " : pw ? pw + " up to " : "gets ";
+    var s = head + (want > got ? got + " of " + want + "W, " + twinLimWord(pred.limiter) : got + (pred.limiter === "device" ? "W, device max" : "W, full"));
+    var cut = s.lastIndexOf(", ");
+    return s.length > 29 && cut >= 0 ? s.slice(0, cut) : s;   // the K2's note box: the longest forms ("EPR AVS up to 140W, device max") lose the limiter
   }
+  // The programmable kinds' words (present.hpp prog_word); the K2's caution for an AVS APDO listed after a PPS one (predict.hpp rule 12).
+  var TWIN_PROG_WORDS = { pps: "PPS", avs: "AVS", epr_avs: "EPR AVS" };
+  var TWIN_AVS_LATE = "AVS listed after PPS: the device may not use it";
   // The list: name, the watts it would get (the K2 shows a marker), the note.
   function twinListRows(list, preds) {
     return list.map(function (t) {
@@ -5707,6 +5725,7 @@ var K2Kit = (function () {
   // o.plain: the kind as a text label (the badges stay on the Sink panel; Twins and Identify read text).
   function twinGridLines(pdos, o) {
     var kinds = [["fixed", "PD", 5], ["pps", "PPS", 2], ["avs", "AVS", 2], ["variable", "Var", 2], ["battery", "Bat", 2]], out = [];
+    var eprs = o && o.epr || [];
     kinds.forEach(function (k) {
       var n = 0;
       (pdos || []).map(sinkPdo).forEach(function (p) {
@@ -5716,6 +5735,8 @@ var K2Kit = (function () {
         n++;
       });
     });
+    // The EPR objects (positions 8..): one "EPR" line, "28V" over "5A", or "15-36V" over "140W".
+    if (eprs.length) out.push({ label: "EPR", kind: "", section: out.length > 0, cells: eprs.map(sinkPdo).map(function (p) { return { verdict: "none", label: pdoRange(p), current: pdoAmps(p) }; }) });
     return out;
   }
   function revText(r) { return "rev " + (r >>> 28) + "." + (r >>> 24 & 15) + " v" + (r >>> 20 & 15) + "." + (r >>> 16 & 15); }
@@ -6420,7 +6441,7 @@ var K2Kit = (function () {
     fmtV: fmtV, fmtA: fmtA, fmtW: fmtW,
     unitHtml: unitHtml, secHtml: secHtml, idBlockHtml: idBlockHtml, cellsHtml: cellsHtml, segHtml: segHtml, barRowHtml: barRowHtml, tallyHtml: tallyHtml,
     sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
-    sinkPdo: sinkPdo, pdoWordCell: pdoWordCell, twinNote: twinNote, twinListRows: twinListRows, twinGridLines: twinGridLines, twinDetailRows: twinDetailRows,
+    sinkPdo: sinkPdo, pdoWordCell: pdoWordCell, twinNote: twinNote, TWIN_PROG_WORDS: TWIN_PROG_WORDS, TWIN_AVS_LATE: TWIN_AVS_LATE, twinListRows: twinListRows, twinGridLines: twinGridLines, twinDetailRows: twinDetailRows,
     lvl: lvl, isEprPdo: isEprPdo, pdoLabel: pdoLabel, pdoKind: pdoKind, pdoBody: pdoBody, kindOfWord: kindOfWord, kindBadgeHtml: kindBadgeHtml, kindTextHtml: kindTextHtml, fcBadgeHtml: fcBadgeHtml, fcTextHtml: fcTextHtml,
     offerLabelHtml: offerLabelHtml, maxOfferHtml: maxOfferHtml, capsHtml: capsHtml, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, heroOfferW: heroOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText, cableLimited: cableLimited,
     contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows,
@@ -8474,6 +8495,15 @@ var K2Report = (function () {
     if (!x.modes.length) return "done, no new modes";
     return x.modes.map(function (m) { return m.watts + "W" + (MARK[m.verdict] || " skip"); }).join(" ");
   }
+  // The charger lists an SPR AVS APDO after a PPS one (pdspec avs_follows_pps; the card keeps APDO positions, 0 = an older card).
+  function avsAfterPps(ranges) {
+    var pps = 0, avs = 0;
+    (ranges || []).forEach(function (r) {
+      if (r.alg === "PPS (PD3.x)" && r.pos && (!pps || r.pos < pps)) pps = r.pos;
+      if (r.alg === "PD3.2+ SPR AVS" && r.pos > avs) avs = r.pos;
+    });
+    return !!pps && avs > pps;
+  }
   // The record's identity facts, for debugging (no page shows them since 2026-12-10). card: card.js decodeRecord(). o.lists: the rated
   // watts of every list the charger's cards hold (CARDS op 6 of each card with the same source id). Returns [{key, text, tone}]: QC,
   // OPPO, SCP, Lists, Xiaomi.
@@ -8490,6 +8520,7 @@ var K2Report = (function () {
     if (w.length >= 2) out.push({ key: "Lists", text: w.map(function (x) { return x + "W"; }).join(" "), tone: "" });
     var mi = miNote(card.deep && card.deep.xiaomi);
     if (mi) out.push({ key: "Xiaomi", text: mi, tone: "" });
+    if (avsAfterPps(card.ranges)) out.push({ key: "Order", text: "AVS after PPS", tone: "" });
     return out;
   }
 
@@ -10488,6 +10519,8 @@ var K2Card = (function () {
       var lo = u(b, q + 2, 2);
       var r = {alg: ALGORITHMS[b[q]], lo_mv: (lo & 0x1FF) * 100, hi_mv: u(b, q + 4, 2) * 100,
         max_mv: u(b, q + 6, 2) * 100, fail_mv: u(b, q + 8, 2) * 100};
+      // The APDO's list position (the AVS-after-PPS note, k2report.js): not enumerable, so the decoded card stays the Python tool's shape.
+      Object.defineProperty(r, "pos", {value: b[q + 1]});
       if (fmt >= 3 && (lo >> 9)) r.max_ma = (lo >> 9) * 50;
       if (fmt >= 9 && b.length >= V9_PAYLOAD) {   // v9: the setpoint error per passed level, low to high
         var errs = [];
@@ -15260,11 +15293,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (p === undefined) return [{ label: "Gets", value: "not read yet" }];
     if (!p) return [{ label: "Gets", value: "no charger to predict from" }];
     var rows = [{ label: "Gets", value: KK.twinNote(p) }];
-    var ct = p.kind === "none" ? "none" : p.kind === "five_v" ? "5V" : (p.kind === "pps" ? "PPS " : "") + "PDO " + p.pos + " " + KK.lvl(p.mv) + "V " + KK.lvl(p.ma) + "A";
+    var ct = p.kind === "none" ? "none" : p.kind === "five_v" ? "5V" : (KK.TWIN_PROG_WORDS[p.kind] ? KK.TWIN_PROG_WORDS[p.kind] + " " : p.kind === "epr_fixed" ? "EPR " : "") + "PDO " + p.pos + " " + KK.lvl(p.mv) + "V " + KK.lvl(p.ma) + "A";
     rows.push({ label: "Contract", value: ct });
     rows.push({ label: "Device wants", value: Math.floor((p.want_mw + 500) / 1000) + "W" + (p.claim_w ? ", claims " + p.claim_w + "W" : "") });
     if (p.cable_ma) rows.push({ label: "Cable", value: KK.lvl(p.cable_mv) + "V " + KK.lvl(p.cable_ma) + "A" });
     if (p.mismatch) rows.push({ label: "Request", value: "capability mismatch", level: "caution", word: "MISMATCH" });
+    if (p.avs_late) rows.push({ label: "Note", value: KK.TWIN_AVS_LATE, level: "caution" });   // predict.hpp rule 12; reported by users, not verified
     return rows;
   }
   function paintTwins() {
@@ -15283,7 +15317,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     setHtml("tw-list", KK.sectionHeadHtml("Twins", list ? list.length + " of 12" : "") + h);
     if (!sel) d = '<section class="k-sec">' + KK.sectionHeadHtml("Details", "") + '<div class="k-hint">' + (list && list.length ? "Select a twin" : "No twin selected") + "</div></section>";
     else {
-      var u = K.twUsb[sel.seq], grid = KK.twinGridLines(sel.pdos, { plain: true }), w = function (s) { return u === undefined ? "not read" : s || "none"; };
+      var u = K.twUsb[sel.seq], grid = KK.twinGridLines(sel.pdos, { plain: true, epr: sel.epr }), w = function (s) { return u === undefined ? "not read" : s || "none"; };
       d = '<section class="k-sec">' + KK.sectionHeadHtml("Details", "sink caps") + KK.idBlockHtml("Twin " + sel.seq, sel.learned) +
         (grid.length ? KK.resultGridHtml(grid) : "") + KK.kvTableHtml([{ label: "Name", value: sel.name || "(unnamed)" }].concat(KK.twinDetailRows(sel, K2Vendors))) + "</section>" +
         KK.secHtml("This charger", "prediction", KK.kvTableHtml(twinPredRows(K.twPred[sel.seq]))) +

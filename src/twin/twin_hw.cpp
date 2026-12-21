@@ -33,6 +33,7 @@ struct ModuleState {
     std::size_t inline_name_n = 0;
     // The words the sink engine answers Get_Sink_Cap with while a twin is impersonated: the engine keeps the pointer, not a copy.
     std::array<std::uint32_t, twin::kMaxSinkPdos> words{};
+    std::array<std::uint32_t, twin::kMaxEprPdos> epr_words{};   // the twin's EPR objects, same lifetime
 };
 constinit ModuleState g_st;
 
@@ -46,13 +47,15 @@ public:
             return;
         }
         g_st.words = t->pdos;
-        fusb302::sink_cap_override(g_st.words.data(), t->num_pdos);
+        g_st.epr_words = t->epr;
+        fusb302::sink_cap_override(g_st.words.data(), t->num_pdos, g_st.epr_words.data(), t->num_epr);
     }
 
     void detach() override { fusb302::unit_detach(); }
     void attach() override { fusb302::unit_attach(false); }
     void hold() override { fusb302::unit_hold(false); }
     pd::Err request(pd::Choice c) override { return fusb302::sink_request(c, true); }
+    pd::Err ask_epr_list() override { return fusb302::epr_info_request(false); }
     void release() override { fusb302::sink_release(); }
 
     void record(std::uint8_t seq, const twin::live::Slot& s) override {
@@ -115,6 +118,7 @@ twin::live::Input make_input(const LiveCtx& c) {
     in.now = c.now;
     in.vbus_mv = c.vbus_fast_mv;
     in.caps = &fusb302::caps();   // the real list, never the debug fake one
+    in.epr = &fusb302::epr_info_list();   // the EPR list read beside it (invalid until asked: the run asks after each attach)
     in.caps_seq = fusb302::caps_count();
     in.sink = fusb302::sink_status();
     in.facts = facts_now();
@@ -133,15 +137,15 @@ void put_name(twin::Twin& t, std::string_view name) {
     std::memcpy(t.name.data(), name.data(), std::min<std::size_t>(name.size(), twin::kNameMax));
 }
 
-Learned save_learned(Learned out, std::string_view name, bool save) {
+// In place: a by-value Learned (a whole Twin) in and out cost the learners two more Twins of frame on the main loop's deepest path.
+void save_learned(Learned& out, std::string_view name, bool save) {
     put_name(out.twin, name);
     if (!save) {
         out.how = Learn::Ok;
-        return out;
+        return;
     }
     out.store = storage::twin_save(out.twin);
     out.how = out.store.err == twin::Err::Ok ? Learn::Ok : Learn::Store;
-    return out;
 }
 
 }  // namespace
@@ -166,7 +170,7 @@ bool source_is_device() {
 bool predict(const twin::Twin& t, twin::Outcome& out) {
     const pd::SourceCaps& caps = pd::active_caps();   // the debug fake list too: `twin predict` is a calculation
     if (!caps.valid || source_is_device()) return false;
-    out = twin::predict(t, caps, facts_now());
+    out = twin::predict(t, caps, facts_now(), &fusb302::epr_info_list());   // the EPR list read beside an SPR one (invalid: none)
     return true;
 }
 
@@ -181,6 +185,11 @@ std::uint32_t predict_stamp() {
         mix(f.claim_w);
         mix(f.cable_ma);
         mix(f.cable_mv);
+        const pd::SourceCaps& e = fusb302::epr_info_list();   // a list heard later moves EPR levels in or out of the predictions
+        if (e.valid && e.epr) {
+            mix(e.num_pdos);
+            for (std::size_t i = 7; i < e.num_pdos && i < e.pdos.size(); ++i) mix(e.pdos[i].raw);
+        }
     }
     return h;
 }
@@ -237,7 +246,7 @@ const twin::live::Runner& live() { return run_obj(); }
     if (!twin::from_identify(fusb302::identify_identity(), st, rev, std::span<const std::uint16_t>(vdm.svids.data(), vdm.num_svids),
                              out.twin))
         return out;   // finished without a single sink PDO: nothing to predict from
-    out = save_learned(out, name, save);
+    save_learned(out, name, save);
     K2LOG("[TWIN] learn identify -> %u vid=%04x pdos=%u modes=%u\n", unsigned(out.how), unsigned(out.twin.vid),
           unsigned(out.twin.num_pdos), unsigned(out.twin.decl.n_modes));
     return out;
@@ -254,7 +263,7 @@ const twin::live::Runner& live() { return run_obj(); }
     if (!twin::from_sniffed(fusb302::contract(), fusb302::caps(), vdm, fusb302::sink_caps(), out.twin)) return out;
     // What the wire configured (Enter_USB, Thunderbolt / DisplayPort Enter_Mode): kept only when something was negotiated.
     twin::make_observed(fusb302::usb_link(-1, -1), fusb302::usb_raw(), out.twin.vid, out.twin.obs);
-    out = save_learned(out, name, save);
+    save_learned(out, name, save);
     K2LOG("[TWIN] learn sniff -> %u vid=%04x pdos=%u obs=%u\n", unsigned(out.how), unsigned(out.twin.vid), unsigned(out.twin.num_pdos),
           unsigned(out.twin.obs.valid));
     return out;
@@ -342,7 +351,7 @@ void mark_interrogated() {
 [[gnu::noinline]] Learned learn_from_interrogated(std::string_view name, bool save) {
     Learned out;
     out.how = Learn::NoContract;
-    if (twin::from_interrogated(fusb302::interrogate_status(), out.twin)) out = save_learned(out, name, save);
+    if (twin::from_interrogated(fusb302::interrogate_status(), out.twin)) save_learned(out, name, save);
     K2LOG("[TWIN] learn inline -> %u vid=%04x pdos=%u req=%u rev=%08x ext=%u\n", unsigned(out.how), unsigned(out.twin.vid),
           unsigned(out.twin.num_pdos), unsigned(out.twin.has_request()), unsigned(out.twin.revision), unsigned(out.twin.sink_ext_len));
     return out;

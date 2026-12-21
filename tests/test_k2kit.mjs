@@ -794,6 +794,18 @@ test("twins: the K2's Details rows and grid, plus Position, SVID numbers and Mod
   assert.equal(K.twinNote({ kind: "fixed", limiter: "device", mw: 36000, want_mw: 36000, observed: true }), "asked 36W, device max");
   assert.equal(K.twinNote({ kind: "pps", limiter: "none", mw: 27000, want_mw: 27000 }), "PPS up to 27W, full");
   assert.equal(K.twinNote({ kind: "five_v", limiter: "charger" }), "5V only, charger");
+  // AVS and EPR kinds (present.hpp prog_word, ui_twin.cpp entry_note): "up to" for a range, the limiter dropped past 29 characters
+  assert.equal(K.twinNote({ kind: "avs", limiter: "none", mw: 45000, want_mw: 45000 }), "AVS up to 45W, full");
+  assert.equal(K.twinNote({ kind: "epr_avs", limiter: "charger", mw: 100000, want_mw: 140000 }), "EPR AVS up to 100 of 140W");
+  assert.equal(K.twinNote({ kind: "epr_avs", limiter: "device", mw: 140000, want_mw: 140000 }), "EPR AVS up to 140W");
+  assert.equal(K.twinNote({ kind: "epr_fixed", limiter: "none", mw: 140000, want_mw: 140000 }), "gets 140W, full");
+  assert.equal(K.twinNote({ kind: "avs", limiter: "none", mw: 30000, want_mw: 30000, observed: true }), "asked 30W, full");
+  assert.equal(K.TWIN_AVS_LATE, "AVS listed after PPS: the device may not use it");
+  // the EPR line of the grid: fixed "28V" over "5A", EPR AVS "15-36V" over "140W"
+  const eprAvs = (0xD0000000 | (360 << 17) | (150 << 8) | 140) >>> 0;
+  assert.equal(K.twinGridLines([fix(5000, 3000)], { epr: [(560 << 10) | 500, eprAvs] }).map((l) => (l.label || "") + "|" + l.cells.map((c) => c.label + "/" + c.current).join(" ")).join("^"),
+    "PD|5V/3A^EPR|28V/5A 15-36V/140W");
+  assert.equal(K.twinGridLines([], { epr: [(560 << 10) | 500] })[0].section, false);
   assert.equal(K.twinNote({ kind: "none" }), "no contract, charger");
   assert.equal(K.twinNote(null), "no charger to predict from");
 });

@@ -933,7 +933,7 @@ void Sink::after_ps_rdy(std::uint32_t now) {
 
 // The Chunk Request for the next chunk of the chunked extended message `header` / `payload` (its own type); false when that
 // was the last chunk, a chunk request itself, or not chunked.
-static bool next_chunk_request(std::uint16_t header, std::span<const std::uint8_t> payload, std::uint8_t rev, TxMsg& m) {
+bool next_chunk_request(std::uint16_t header, std::span<const std::uint8_t> payload, std::uint8_t rev, TxMsg& m) {
     if (payload.size() < 2) return false;
     const ExtHeader eh = decode_ext_header(std::uint16_t(payload[0] | (payload[1] << 8)));
     if (eh.request || !eh.chunked) return false;
@@ -1011,7 +1011,10 @@ void Sink::on_unhandled_ext(std::uint16_t header, std::span<const std::uint8_t> 
     if (!answers_requests() || payload.size() < 2) return;
     update_rev();
     const ExtHeader eh = decode_ext_header(std::uint16_t(payload[0] | (payload[1] << 8)));
-    if (eh.request) return;
+    if (eh.request) {   // the only chunked message of ours with a second chunk: a twin's EPR_Sink_Capabilities
+        if ((header & 0x1F) == kExtEprSinkCaps && epr_n_ != 0 && eh.chunk_number == 1) answer_epr_sink_caps(1);
+        return;
+    }
     const std::uint8_t type = header & 0x1F;
     const std::uint8_t ecdb = payload.size() > 2 ? payload[2] : 0;
     if (type == kExtControl && ecdb == kEprGetSinkCap && eh.chunk_number == 0) { answer_epr_sink_caps(); return; }
@@ -1048,19 +1051,28 @@ void Sink::answer_revision() {
     answer(m);
 }
 
-// EPR_Get_Sink_Cap: EPR_Sink_Capabilities, one chunk (extended header + the sink's PDOs, the same words Get_Sink_Cap gets,
-// at most 6 so the message stays one chunk).
-void Sink::answer_epr_sink_caps() {
+// EPR_Get_Sink_Cap: EPR_Sink_Capabilities. Without EPR words (the K2's own, or a twin that has none): one chunk, the sink's PDOs, the
+// same words Get_Sink_Cap gets, at most 6 so the message stays one chunk. With a twin's EPR words: the seven SPR slots (zero padded),
+// then the EPR objects (positions 8..), 4 * (7 + n) bytes in chunks of 26 bytes; chunk 1 is sent when the source asks for it.
+void Sink::answer_epr_sink_caps(unsigned chunk) {
     const std::uint32_t* words = override_pdos_ != nullptr ? override_pdos_ : kSinkCapPdos;
     std::uint8_t nw = override_pdos_ != nullptr ? override_n_ : 2;
-    if (nw > 6) nw = 6;
+    if (nw > 6 && epr_n_ == 0) nw = 6;
+    const unsigned total = epr_n_ != 0 ? 7u + epr_n_ : nw;   // objects in the whole message
+    std::uint8_t raw[44] = {};
+    for (unsigned w = 0; w < total; w++) {
+        const std::uint32_t v = w < nw ? words[w] : (w >= 7 ? epr_pdos_[w - 7] : 0u);
+        for (int i = 0; i < 4; i++) raw[4 * w + i] = std::uint8_t(v >> (8 * i));
+    }
+    const unsigned size = 4 * total, off = chunk * kChunkBytes;
+    if (off >= size) return;
+    const unsigned len = std::min<unsigned>(kChunkBytes, size - off);
     TxMsg m;
-    const std::uint16_t eh = std::uint16_t((1u << 15) | (4u * nw));   // chunked, chunk 0, data size
+    const std::uint16_t eh = std::uint16_t((1u << 15) | (chunk << 11) | size);   // chunked, this chunk, the whole data size
     m.data[0] = std::uint8_t(eh);
     m.data[1] = std::uint8_t(eh >> 8);
-    for (int w = 0; w < nw; w++)
-        for (int i = 0; i < 4; i++) m.data[2 + 4 * w + i] = std::uint8_t(words[w] >> (8 * i));
-    const std::uint8_t objs = std::uint8_t((2 + 4 * nw + 3) / 4);
+    for (unsigned i = 0; i < len; i++) m.data[2 + i] = raw[off + i];
+    const std::uint8_t objs = std::uint8_t((2 + len + 3) / 4);
     m.header = make_header(kExtEprSinkCaps, objs, rev_, true);
     m.len = std::uint8_t(4 * objs);
     answer(m);

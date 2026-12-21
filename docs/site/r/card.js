@@ -628,6 +628,8 @@ var K2Card = (function () {
       var lo = u(b, q + 2, 2);
       var r = {alg: ALGORITHMS[b[q]], lo_mv: (lo & 0x1FF) * 100, hi_mv: u(b, q + 4, 2) * 100,
         max_mv: u(b, q + 6, 2) * 100, fail_mv: u(b, q + 8, 2) * 100};
+      // The APDO's list position (the AVS-after-PPS note, k2report.js): not enumerable, so the decoded card stays the Python tool's shape.
+      Object.defineProperty(r, "pos", {value: b[q + 1]});
       if (fmt >= 3 && (lo >> 9)) r.max_ma = (lo >> 9) * 50;
       if (fmt >= 9 && b.length >= V9_PAYLOAD) {   // v9: the setpoint error per passed level, low to high
         var errs = [];

@@ -1351,9 +1351,9 @@ var K2Proto = (function () {
   var TWIN_IQ_REFUSALS = ["started", "another PD tool is running", "no CC line attached", "no device inline",
                           "a test or trigger owns the ports", "the K2 holds its own contract", "the K2 runs on this VBUS",
                           "needs the confirm", "the spoof target is unknown"];
-  var TWIN_KINDS = ["none", "fixed", "pps", "five_v"], TWIN_LIMITERS = ["none", "device", "charger", "cable"];
+  var TWIN_KINDS = ["none", "fixed", "pps", "five_v", "avs", "epr_fixed", "epr_avs"], TWIN_LIMITERS = ["none", "device", "charger", "cable"];
   var TWIN_METHODS = ["not recorded", "device alone", "inline sniff", "inline asked"];
-  var TWIN_FLAGS = { 1: 1, 2: 7, 3: 127, 4: 127 };   // known flag bits per record version (twin_proto KNOWN_FLAGS)
+  var TWIN_FLAGS = { 1: 1, 2: 7, 3: 127, 4: 127, 5: 255 };   // known flag bits per record version (twin_proto KNOWN_FLAGS)
   function crc16ccitt(b, n) {
     var c = 0xFFFF;
     for (var i = 0; i < n; i++) { c ^= b[i] << 8; for (var k = 0; k < 8; k++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF; }
@@ -1374,7 +1374,7 @@ var K2Proto = (function () {
     if (!TWIN_FLAGS[ver]) bad("version " + ver);
     if (b.length < 40) bad("short");
     flags = b[5]; np = b[13];
-    if (flags & ~TWIN_FLAGS[ver] || np > 7 || (flags & 96) === 96 || b[12] & ~(ver === 4 ? 0x33 : 0x03)) bad("invalid");
+    if (flags & ~TWIN_FLAGS[ver] || np > 7 || (ver < 5 && (flags & 96) === 96) || b[12] & ~(ver >= 4 ? 0x33 : 0x03)) bad("invalid");
     var at = 38 + 4 * np + (flags & 1 ? 8 : 0), dlen = 0;
     if (flags & 2) {
       if (b.length < at + 3) bad("short");
@@ -1387,13 +1387,19 @@ var K2Proto = (function () {
       if (!b[ext] || b[ext] > 24) bad("invalid");
       elen = 1 + b[ext];
     }
-    var total = ext + elen + 2;
+    var epr = ext + elen, nepr = 0;
+    if (flags & 128) {
+      if (b.length < epr + 1) bad("short");
+      nepr = b[epr];
+      if (!nepr || nepr > 4) bad("invalid");
+    }
+    var total = epr + (flags & 128 ? 1 + 4 * nepr : 0) + 2;
     if (b.length < total) bad("short");
     if (b.length > total) bad("length");
     if (crc16ccitt(b, total - 2) !== v.getUint16(total - 2, true)) bad("crc");
     var o = { version: ver, seq: b[4], name: cstr(b.subarray(14, 38)), vid: v.getUint16(6, true), pid: v.getUint16(8, true),
               id_hi: v.getUint16(10, true), pd_rev: b[12] & 3, learned: TWIN_METHODS[b[12] >> 4], pdos: [], request: null, declared: null,
-              observed: null, revision: null, sink_ext: null, bytes: b.length };
+              observed: null, revision: null, sink_ext: null, epr: [], pref: ["none", "pps", "fixed", "avs"][flags >> 5 & 3], bytes: b.length };
     for (var i = 0; i < np; i++) o.pdos.push(v.getUint32(38 + 4 * i, true));
     at = 38 + 4 * np;
     if (flags & 1) { o.request = { rdo: v.getUint32(at, true), pdo: v.getUint32(at + 4, true) }; at += 8; }
@@ -1411,7 +1417,14 @@ var K2Proto = (function () {
       at += 18;
     }
     if (flags & 8) { o.revision = v.getUint32(at, true); if (!o.revision) bad("invalid"); at += 4; }
-    if (flags & 16) o.sink_ext = Array.prototype.map.call(b.subarray(at + 1, at + 1 + b[at]), function (x) { return (x + 0x100).toString(16).slice(1); }).join("");
+    if (flags & 16) { o.sink_ext = Array.prototype.map.call(b.subarray(at + 1, at + 1 + b[at]), function (x) { return (x + 0x100).toString(16).slice(1); }).join(""); at += 1 + b[at]; }
+    if (flags & 128) {
+      for (i = 0; i < nepr; i++) {
+        var w = v.getUint32(at + 1 + 4 * i, true);
+        if (!(w >>> 30 === 0 && (w >>> 10 & 1023) * 50 > 20000) && w >>> 28 !== 0xD) bad("invalid");   // twin.hpp epr_pdo_word
+        o.epr.push(w);
+      }
+    }
     return o;
   }
   // PREDICT: what the charger now on CC would give the twin (twin_proto.decode_predict); null when there is no charger list.
@@ -1419,7 +1432,7 @@ var K2Proto = (function () {
     if (p.length && p[0] === 8) return null;
     twinOk(p, 24, "predict");
     var v = dv(p);
-    return { seq: p[1], kind: name(TWIN_KINDS, p[2]), limiter: name(TWIN_LIMITERS, p[3]), mismatch: !!(p[4] & 1), observed: !!(p[4] & 2),
+    return { seq: p[1], kind: name(TWIN_KINDS, p[2]), limiter: name(TWIN_LIMITERS, p[3]), mismatch: !!(p[4] & 1), observed: !!(p[4] & 2), avs_late: !!(p[4] & 4),
              pos: p[5], mv: v.getUint16(6, true), ma: v.getUint16(8, true), mw: v.getUint32(10, true), want_mw: v.getUint32(14, true),
              claim_w: v.getUint16(18, true), cable_ma: v.getUint16(20, true), cable_mv: v.getUint16(22, true) };
   }

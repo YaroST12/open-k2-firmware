@@ -1235,7 +1235,7 @@ static void test_card_toasts_page() {
             CHECK_EQ(after == before, true);
             ui.on_button(Button::Plus, ButtonEvent::Short, t += 100); calm();
         }
-        CHECK_STR(last.c_str(), "5V: no response");                  // the last row of the card: its folded No reply row (no NOTES)
+        CHECK_STR(last.c_str(), "AVS after PPS: may be unused");     // the last row of the card: the Order note (PPS at 6, AVS at 7)
         CHECK_EQ(int(cp.mode()), int(CardsPage::Mode::Spec));        // then the PD SPEC section
         ui.on_button(Button::Ok, ButtonEvent::Short, t += 100);
         CHECK_EQ(ui.context().toast.len > 0, true);
@@ -1627,6 +1627,44 @@ static void test_provenance_rows() {
     CHECK_EQ(int(notes.n), plain);
 }
 
+// The Order row: an SPR AVS range at a position after the first PPS range (the card keeps positions, pdspec::avs_follows_pps).
+static void test_order_row() {
+    rc::Card c = cardfx::fh22_full();   // PPS at 6, SPR AVS at 7: the list the finding was made for
+    CHECK_EQ(cards_avs_late(c), true);
+    CHECK_EQ(cards_avs_late(cardfx::grid_mix()), false);   // no AVS range at all
+    for (unsigned i = 0; i < c.n_ranges; ++i) c.range[i].pos = 0;
+    CHECK_EQ(cards_avs_late(c), false);   // positions 0: an older card, no claim
+    const auto at = [&](unsigned pps, unsigned avs) {   // the ranges' order on the card is the run's, not the list's
+        for (unsigned i = 0; i < c.n_ranges; ++i)
+            c.range[i].pos = uint8_t(c.range[i].alg == uint8_t(ct::Algorithm::Pps) ? pps : c.range[i].alg == uint8_t(ct::Algorithm::SprAvs) ? avs : 0);
+        return cards_avs_late(c);
+    };
+    CHECK_EQ(at(2, 3), true);
+    CHECK_EQ(at(3, 2), false);   // AVS first: the order the spec asks for
+    CHECK_EQ(at(4, 3), false);
+    CHECK_EQ(at(0, 3), false);
+    CHECK_EQ(at(2, 3), true);
+    CardNotes notes;
+    cards_notes(false, notes, {}, false);
+    const int none = notes.n;
+    cards_notes(true, notes, {}, true);
+    CHECK_EQ(int(notes.n), none + 2);
+    CHECK_EQ(int(notes.kind[0]), int(NoteKind::Mi));
+    CHECK_EQ(int(notes.kind[1]), int(NoteKind::Order));
+    cards_notes(false, notes, {}, true);
+    CHECK_EQ(int(notes.n), none + 1);
+    char d[16];
+    CHECK_STR(std::string(strpack::unpack(cards_note_label(notes.kind[none]), d)).c_str(), "Order");
+    CardGrid g;
+    cards_grid(c, notes, {}, 208, g);
+    const int base = g.units - notes.n;
+    CHECK_STR(grid_unit(c, g, base + none, notes).c_str(), "AVS after PPS/-");
+    StrBuf<48> s;
+    CHECK_EQ(int(cards_note_toast(NoteKind::Order, {}, s)), int(FooterTone::Caution));
+    CHECK_STR(s.view().data(), "AVS after PPS: may be unused");
+    CHECK_EQ(s.size() <= std::size_t(kToastCells), true);
+}
+
 // Delete on the device takes the shown list (the lead) only; the charger stays with its other list, and goes with its last.
 static void test_delete_one_list() {
     g_stub = StubState();
@@ -1906,6 +1944,7 @@ int main() {
     test_grid_cells();
     test_notes_rows();
     test_provenance_rows();
+    test_order_row();
     test_text();
     test_seen_text();
     test_spec_text();
