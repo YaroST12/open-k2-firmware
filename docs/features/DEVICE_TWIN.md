@@ -51,7 +51,7 @@ The rules as built (`predict.hpp`, pinned by `tests/test_twin_predict.cpp`, one 
 9. **Mismatch** is set when the source current after the cable is below the twin's need, or by rule 5.
 10. **Limiter**:
     - The device gets what it needs: `Device` when the charger offers more (the device is the limit), else `None` ("full").
-    - The device falls short: `Cable` when the cable clipped the offer (or the cable alone holds a bigger offer back), else `Charger`.
+    - The device falls short: `Cable` when the cable clipped the offer, or the offer looks held down by the cable (the source's power claim, else the 20 V / 3.00 A signature) **and a better cable could remove the shortfall** (`detail::cable_may_help`): the twin runs on a listed level at more current than it gives, or gets more power on a cable that carries everything (a known cable's own limit; an EPR level of the twin that the charger lists, or PDO 1's EPR bit while its EPR list is unread, held back by a cable not known to carry it). Else `Charger`. A level the charger does not list at all (an SPR AVS APDO, a 12 V level) is the charger's: no cable adds it. 2026-12-21: on a 100 W charger with fixed 5/9/15/20 V 3 A and PPS 5-11 / 5-21 V 3 A, no cable read, an AVS phone's PPS 33 W said "limited by the cable"; it now says the charger. EPR twins on an unread cable stay `Cable`. Host-tested (`test_rule10_cable_needs_a_shortfall_it_can_remove`).
 11. A **learned kind preference** replaces rule 4's default order.
     - When a sniff sees the device choose while a charger offers both a fixed level above 5 V and a PPS range above 5 V, the twin stores which kind it took (`Twin::pref`, `KindPref`).
     - A twin that took a fixed level ranks fixed above 5 V before PPS. It still falls back to the other kind when its own has no usable level.
@@ -259,8 +259,10 @@ Then per twin, in six steps (`live.hpp` header):
 2. **Attach afresh** with the Get_Sink_Cap answer pointed at the twin's PDOs. Rd goes off until VBUS is dark, then on. A self-powered K2 does a Soft_Reset instead and keeps its Rd.
 3. Wait for the charger's list and predict again on **that** list. A charger may list other levels for another sink, so the second prediction is the one requested.
 4. Send the Request (built by `pd::plan_request`, never more current than advertised).
-5. Hold.
+5. Hold. A source that re-announces its list mid-hold while the sink re-requests the same position and gets its PS_RDY is a renegotiation, not a reset: the hold goes on and the band is judged afresh after that PS_RDY (an honest "granted" says the twin's level held; a changed list that moved the level shows as OutOfBand). No PS_RDY within 5 s of the re-request is NoPsRdy. A Hard Reset or Soft Reset (sink Idle at position 0) stays Reset.
 6. Release to 5 V.
+
+While a twin is impersonated the K2 starts **no vendor chain of its own**: the sink's proactive Discover SVIDs (which opens the Xiaomi 0x2717 chain on a source that lists it) is held off, unless the twin's record declares SVID 0x2717. A real phone never starts that chain, and on a charger that re-announces after it (CHARGER_QUIRKS `chain-reannounce-after-reattach`) the chain changed the list under the proof: the 2026-12-21 run (36 V K2, a charger listing 0x2717) ended all three made-up twins "link reset" although each got its level (Accept and PS_RDY, then the chain, the re-announce and the sink's re-request). The charger's own requests (Identity, Discover SVIDs) are answered as always. `Env::vendor_chain(false)` is set once per twin before its attach and `true` again on every way out (the K2's own words restored, cancel, ports taken); outside a twin proof nothing changes.
 
 After the last twin, the K2's own sink capabilities come back and it attaches once more, so the charger's picture of the sink is the K2's again. A cancel skips that last attach. It asks for 5 V and clears the override, and the charger keeps the twin's words until the next attach of any kind. The checks:
 
@@ -364,7 +366,7 @@ The live proof therefore never changes who the K2 claims to be, only what it cla
 - the **PD revision** of every message: the K2 answers in the revision the charger announced; the twin's own revision is stored but not spoken;
 - the **Sink_Capabilities_Extended** block: the K2 sends its own, the twin keeps none;
 - the **RDO** flags: `plan_request` builds the Request without Capability Mismatch, whatever the real device would set;
-- anything a charger decides from D+/D-, or from a vendor protocol the device speaks.
+- anything a charger decides from D+/D-, or from a vendor protocol the device speaks. The K2's own vendor chain is held off during a proof (section 5), so a source that unlocks levels only after that chain (Xiaomi) is proven on its plain list.
 
 ## 8. Design only: "data and display match" (item 7d)
 

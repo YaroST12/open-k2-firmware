@@ -88,6 +88,7 @@ struct Sim : Env {
         return true;
     }
     void impersonate(const Twin* t) override { log.push_back(t ? std::string("impersonate ") + t->name.data() : "impersonate none"); }
+    void vendor_chain(bool allowed) override { log.push_back(allowed ? "chain on" : "chain off"); }
     void detach() override {
         log.push_back("detach");
         sink.state = pd::SinkState::Idle;
@@ -309,6 +310,7 @@ static void test_skipped_touches_nothing() {
     s.run();
     CHECK_EQ(int(s.r.slot(1).verdict), int(Verdict::Skipped));
     CHECK_EQ(int(s.r.slot(1).skip), int(Skip::AboveCeiling));
+    CHECK_EQ(s.count_of("chain"), 0);
     CHECK_EQ(s.count_of("detach"), 0);
     CHECK_EQ(s.count_of("attach"), 0);
     CHECK_EQ(s.count_of("impersonate"), 0);
@@ -835,7 +837,184 @@ static void test_epr_list_asked_after_the_attach() {
     }
 }
 
+// The K2's own vendor chain (proactive Discover SVIDs, the 0x2717 chain) is no behaviour of the device being proven: a twin that does not
+// declare SVID 0x2717 negotiates without it (2026-12-21: on a charger that lists 0x2717 the chain re-announced the list and every twin
+// ended "link reset"). The Env is told before the first attach and told again on every way out.
+static void test_the_chain_is_off_for_a_twin_without_the_svid() {
+    Sim s;
+    s.start({1});
+    s.run();
+    CHECK_EQ(int(s.r.slot(1).verdict), int(Verdict::Granted));
+    const int off = s.index_of("chain off"), imp = s.index_of("impersonate Pixel"), det = s.index_of("detach"), on = s.index_of("chain on");
+    CHECK_COND(off >= 0 && imp >= 0 && det > off);   // off before the first detach / attach of the twin
+    CHECK_COND(on > s.index_of("release"));          // back on with the K2's own words, before the last attach
+    CHECK_COND(on < s.index_of("detach", s.index_of("impersonate none")) || s.index_of("impersonate none") < on);
+    CHECK_EQ(s.count_of("chain off"), 1);
+    CHECK_EQ(s.log.back() == "finished done", true);
+}
+
+static void test_the_chain_stays_for_a_twin_that_declares_the_svid() {
+    Sim s;
+    Twin x = twin_of({0x3601912C, 0x0002D12C, 0xC0DC323C}, "Mi");
+    x.decl.n_svids = 2;
+    x.decl.svids[0] = 0xFF01;
+    x.decl.svids[1] = 0x2717;
+    s.twins[5] = x;
+    s.start({5});
+    s.run();
+    CHECK_EQ(int(s.r.slot(5).verdict), int(Verdict::Granted));
+    CHECK_EQ(s.count_of("chain off"), 0);
+    CHECK_COND(s.index_of("chain on") >= 0 && s.index_of("chain on") < s.index_of("detach"));
+    // an SVID list without it is not it
+    Sim t;
+    Twin y = x;
+    y.decl.svids[1] = 0x05AC;
+    t.twins[5] = y;
+    t.start({5});
+    t.run();
+    CHECK_EQ(t.count_of("chain off"), 1);
+}
+
+static void test_the_chain_is_back_on_after_every_exit() {
+    {   // cancel in the hold
+        Sim s;
+        s.mode = Mode::NoPsRdy;
+        s.start({1});
+        for (int i = 0; i < 2000 && s.index_of("request") < 0; ++i) s.step();
+        CHECK_COND(s.count_of("chain off") == 1 && s.count_of("chain on") == 0);
+        s.r.cancel();
+        CHECK_EQ(s.count_of("chain on"), 1);
+        CHECK_EQ(s.log.back() == "finished cancelled", true);
+    }
+    {   // cancel while dark
+        Sim s;
+        s.start({1});
+        s.step();
+        s.r.cancel();
+        CHECK_EQ(s.count_of("chain off"), 1);
+        CHECK_EQ(s.count_of("chain on"), 1);
+    }
+    {   // the ports taken mid-run
+        Sim s;
+        s.start({1});
+        for (int i = 0; i < 20; ++i) s.step();
+        s.busy = true;
+        s.step();
+        CHECK_EQ(int(s.fin), int(Reason::Busy));
+        CHECK_EQ(s.count_of("chain on"), 1);
+    }
+    {   // a twin judged Reset, the run goes on to the next one and ends: on again, once
+        Sim s;
+        s.mode = Mode::Reset;
+        s.start({1, 3});
+        s.run();
+        CHECK_EQ(s.count_of("chain on"), 1);
+        CHECK_COND(s.index_of("chain on") > s.index_of("chain off"));
+    }
+    {   // a wake that finds no offer never touched the chain
+        Sim s;
+        s.waiting();
+        s.wake_answers = false;
+        s.start({1});
+        s.run();
+        CHECK_EQ(s.count_of("chain"), 0);
+    }
+}
+
+// The source re-announces its list mid-hold (a vendor chain's last step, a budget change) and the sink answers with a Request for the same
+// position: that is renegotiation, not a reset. The hold continues and is judged after the new PS_RDY. A Hard Reset is still Reset.
+static void hold_until_granted_level(Sim& s) {
+    for (int i = 0; i < 3000 && !(s.index_of("request") >= 0 && s.sink.state == pd::SinkState::Ready && s.sink.pos == s.last.pos && s.last.pos != 0); ++i) s.step();
+}
+
+static void test_reannounce_mid_hold_with_the_same_position_goes_on() {
+    Sim s;
+    s.start({1});
+    hold_until_granted_level(s);
+    for (int i = 0; i < 20; ++i) s.step();   // 200 ms in the band
+    s.sink.state = pd::SinkState::Requesting;   // the source's new list: the sink re-requests position 6 (the pos stays)
+    s.sink.result = pd::SinkResult::Ok;
+    for (int i = 0; i < 5; ++i) s.step();
+    s.sink.state = pd::SinkState::Transition;
+    for (int i = 0; i < 5; ++i) s.step();
+    CHECK_COND(s.r.running());
+    s.sink.state = pd::SinkState::Ready;
+    s.run();
+    CHECK_EQ(int(s.r.slot(1).verdict), int(Verdict::Granted));
+    CHECK_COND(s.r.slot(1).measured_mv == 11000);
+    CHECK_EQ(s.count_of("request"), 1);   // the runner sent no request of its own for it
+}
+
+static void test_reannounce_mid_hold_at_five_volts_goes_on() {
+    Sim s;
+    s.start({2});
+    // the 5 V proof: no request; wait for the attach, then the hold
+    for (int i = 0; i < 3000 && s.index_of("attach") < 0; ++i) s.step();
+    for (int i = 0; i < 400 && s.sink.state != pd::SinkState::Ready; ++i) s.step();
+    for (int i = 0; i < 30; ++i) s.step();
+    s.sink.state = pd::SinkState::Requesting;
+    s.sink.pos = 1;
+    for (int i = 0; i < 10; ++i) s.step();
+    s.sink.state = pd::SinkState::Ready;
+    s.run();
+    CHECK_EQ(int(s.r.slot(2).verdict), int(Verdict::Granted));
+}
+
+static void test_a_renegotiation_that_never_ends_is_no_ps_rdy() {
+    Sim s;
+    s.start({1});
+    hold_until_granted_level(s);
+    s.sink.state = pd::SinkState::Requesting;
+    s.sink.result = pd::SinkResult::Ok;
+    s.run();   // it stays Requesting: not a reset (no Hard Reset happened) but no PS_RDY either
+    CHECK_EQ(int(s.r.slot(1).verdict), int(Verdict::NoPsRdy));
+}
+
+static void test_hard_reset_mid_hold_stays_reset() {
+    Sim s;
+    s.start({1});
+    hold_until_granted_level(s);
+    s.sink.state = pd::SinkState::Idle;
+    s.sink.pos = 0;
+    s.sink.result = pd::SinkResult::HardReset;
+    s.run();
+    CHECK_EQ(int(s.r.slot(1).verdict), int(Verdict::Reset));
+    // a renegotiation that ends in a Hard Reset
+    Sim t;
+    t.start({1});
+    hold_until_granted_level(t);
+    t.sink.state = pd::SinkState::Requesting;
+    t.sink.result = pd::SinkResult::Ok;
+    for (int i = 0; i < 5; ++i) t.step();
+    t.sink.state = pd::SinkState::Idle;
+    t.sink.pos = 0;
+    t.sink.result = pd::SinkResult::HardReset;
+    t.run();
+    CHECK_EQ(int(t.r.slot(1).verdict), int(Verdict::Reset));
+}
+
+static void test_a_renegotiation_back_out_of_band_is_out_of_band() {
+    Sim s;
+    s.start({1});
+    hold_until_granted_level(s);
+    s.sink.state = pd::SinkState::Requesting;
+    s.sink.result = pd::SinkResult::Ok;
+    for (int i = 0; i < 5; ++i) s.step();
+    s.sink.state = pd::SinkState::Ready;   // PS_RDY, but the new list's position sits at another voltage
+    s.vbus = 7000;
+    s.run();
+    CHECK_EQ(int(s.r.slot(1).verdict), int(Verdict::OutOfBand));
+}
+
 int main() {
+    test_the_chain_is_off_for_a_twin_without_the_svid();
+    test_the_chain_stays_for_a_twin_that_declares_the_svid();
+    test_the_chain_is_back_on_after_every_exit();
+    test_reannounce_mid_hold_with_the_same_position_goes_on();
+    test_reannounce_mid_hold_at_five_volts_goes_on();
+    test_a_renegotiation_that_never_ends_is_no_ps_rdy();
+    test_hard_reset_mid_hold_stays_reset();
+    test_a_renegotiation_back_out_of_band_is_out_of_band();
     test_avs_and_epr_levels();
     test_epr_list_asked_after_the_attach();
     test_may_wake_table();

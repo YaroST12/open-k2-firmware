@@ -23,7 +23,11 @@
 //               kBandTauMs of charger_test, burst-mode ripple is no failure; a PPS level and 5 V on the raw sample).
 //               kBandWaitMs without it: OutOfBand. A sample above pd::overcap_abort_mv, or the engine's own overvoltage
 //               abort, ends the twin as Unsafe with the release already asked.
+//     A source that re-announces mid-hold while the sink re-requests the SAME position (the engine keeps pos): renegotiation, the hold goes
+//     on and the band is judged after the new PS_RDY; none within kRequestMs: NoPsRdy; a Hard / Soft Reset stays Reset (poll_hold).
 //  6. Release.  sink_release(): back to 5 V before the next twin.
+//  Vendor chain. A twin that does not declare SVID 0x2717 is proven with the K2's own vendor chain off (Env::vendor_chain: the sink's
+//               proactive Discover SVIDs, which opens the Xiaomi chain on a source listing 0x2717); on again on every exit (clear_impersonation).
 //  0. Wake.     (only when the charger has not offered a list yet) A charger waiting on the plug, or one that holds VBUS but sent
 //               no list, is woken first: Env::wake() presents Rd, the charger raises 5 V and lists, the K2 takes the 5 V contract
 //               (kWakeMs for all of it). Nothing above 5 V is asked before the list is in hand; no list: the run ends as
@@ -134,6 +138,14 @@ constexpr bool may_wake(raguard::WaitKind wait, int vbus_mv, bool inline_link) {
     return wait == raguard::WaitKind::ChargerWaiting || vbus_mv >= 1000;
 }
 
+inline constexpr std::uint16_t kXiaomiSvid = 0x2717;
+// Does the twin's stored Discover SVIDs answer (the first six) hold `svid`? A twin made up or learned without Identify holds none.
+constexpr bool declares_svid(const Twin& t, std::uint16_t svid) {
+    for (std::size_t i = 0; i < t.decl.n_svids && i < t.decl.svids.size(); ++i)
+        if (t.decl.svids[i] == svid) return true;
+    return false;
+}
+
 // What one twin's run left (4 bytes; the table is indexed by the twin's number).
 struct Slot {
     Verdict verdict = Verdict::None;
@@ -170,6 +182,11 @@ public:
     // Input::epr and Input::sink.epr_info. Busy = the sink's one-message gate is taken now (asked again on the next poll).
     virtual pd::Err ask_epr_list() { return pd::Err::Busy; }
     virtual void release() = 0;               // back to 5 V
+    // The K2's own vendor chain (the proactive Discover SVIDs and the Xiaomi 0x2717 chain it opens) is no behaviour of the device being
+    // proven. false = the sink starts none of its own while the twin is impersonated (a charger's own requests are answered as always);
+    // true = back to normal. Called with false before the first attach of a twin that does not declare SVID 0x2717, and with true on
+    // every way out (the K2's own words restored, cancel, ports taken), so a run never leaves it off.
+    virtual void vendor_chain(bool allowed) { (void)allowed; }
     virtual void record(std::uint8_t seq, const Slot& s) = 0;   // a twin ended
     // Wake a charger that has not offered: present Rd (rd_for_run(true)); the START path then takes its 5 V contract. False = the
     // driver refused (a sink is inline): nothing was changed.
@@ -264,6 +281,7 @@ private:
         if (!impersonating_) return;
         impersonating_ = false;
         env_->impersonate(nullptr);
+        env_->vendor_chain(true);
     }
 
     void end(Reason why) {
@@ -306,6 +324,7 @@ private:
             if (why == Skip::None) {
                 twin_epr_ = tw.has_epr();
                 env_->impersonate(&tw);
+                env_->vendor_chain(declares_svid(tw, kXiaomiSvid));   // a twin that never speaks 0x2717 must not trigger its chain either
                 impersonating_ = true;
                 begin_attach(in);
                 return;
@@ -428,6 +447,7 @@ private:
         in_since_ = 0;
         if (o.kind == Kind::FiveV) {   // the 5 V contract is already up: the proof is the charger accepting this sink at 5 V
             ready_at_ = in.now;
+            reneg_at_ = 0;
             phase_ = Phase::Hold;
             return;
         }
@@ -451,6 +471,7 @@ private:
             band_.clear();
             in_since_ = 0;
             last_t_ = in.now;
+            reneg_at_ = 0;
             phase_ = Phase::Hold;
             return;
         }
@@ -484,9 +505,30 @@ private:
             slots_[order_[idx_]].measured_mv = clamp_mv(v);
             return finish_twin_released(in, Verdict::Unsafe, clamp_mv(v));
         }
-        if (kind_ != Kind::FiveV && (s.state != pd::SinkState::Ready || s.pos != want_.pos))
-            return finish_twin(in, s.result == pd::SinkResult::OverCap ? Verdict::Unsafe : Verdict::Reset, clamp_mv(v));
-        if (kind_ == Kind::FiveV && (s.state != pd::SinkState::Ready || s.pos != 1)) return finish_twin(in, Verdict::Reset, clamp_mv(v));
+        const std::uint8_t pos = kind_ == Kind::FiveV ? 1 : want_.pos;
+        if (s.state != pd::SinkState::Ready || s.pos != pos) {
+            // The source re-announced its list mid-hold and the sink re-requests the SAME position (the engine keeps the contract's pos
+            // while it asks again): a renegotiation, not a reset (2026-12-21: a vendor chain's last step made the A120M-class source
+            // announce again, 100 ms after the twin's PS_RDY). The band is judged afresh after its PS_RDY; no PS_RDY within kRequestMs is
+            // NoPsRdy. A Hard Reset or Soft Reset leaves the sink Idle at pos 0 / with that result, and stays Reset.
+            const bool again = (s.state == pd::SinkState::Requesting || s.state == pd::SinkState::Transition) && s.pos == pos &&
+                               (s.result == pd::SinkResult::None || s.result == pd::SinkResult::Ok);
+            if (!again) return finish_twin(in, s.result == pd::SinkResult::OverCap ? Verdict::Unsafe : Verdict::Reset, clamp_mv(v));
+            if (reneg_at_ == 0) {
+                reneg_at_ = in.now ? in.now : 1;
+                band_.clear();
+                in_since_ = 0;
+            }
+            last_t_ = in.now;
+            if (in.now - reneg_at_ >= kRequestMs) finish_twin(in, Verdict::NoPsRdy, clamp_mv(v));
+            return;
+        }
+        if (reneg_at_ != 0) {   // the new contract is up: the band wait and the hold start over
+            reneg_at_ = 0;
+            ready_at_ = in.now;
+            in_since_ = 0;
+            band_.clear();
+        }
         // The judged level: a fixed level above 5 V on the running mean (burst-mode ripple), anything else on the sample.
         const std::uint32_t gap = in.now - last_t_;
         last_t_ = in.now;
@@ -539,6 +581,7 @@ private:
     bool detached_ = false, restoring_ = false, requested_above_5v_ = false, impersonating_ = false, woke_ = false;
     bool twin_epr_ = false, epr_waiting_ = false, epr_settled_ = false;   // the EPR list wait of the twin being proven (epr_list_wait)
     std::uint32_t phase_at_ = 0, ready_at_ = 0, in_since_ = 0, last_t_ = 0, caps_seq0_ = 0, epr_at_ = 0;
+    std::uint32_t reneg_at_ = 0;   // the hold's sink is renegotiating the same position since then (poll_hold), 0 = not
     pd::Choice want_{};
     Kind kind_ = Kind::None;
     std::uint16_t target_mv_ = 0;

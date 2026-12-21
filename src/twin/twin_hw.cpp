@@ -57,6 +57,9 @@ public:
     pd::Err request(pd::Choice c) override { return fusb302::sink_request(c, true); }
     pd::Err ask_epr_list() override { return fusb302::epr_info_request(false); }
     void release() override { fusb302::sink_release(); }
+    // Off while a twin that does not declare 0x2717 is proven: the sink's proactive Discover SVIDs is what opens the Xiaomi chain on a
+    // source that lists it. It is a flag read once per PS_RDY, so setting it before the attach covers the whole twin.
+    void vendor_chain(bool allowed) override { fusb302::set_proactive_discover(allowed); }
 
     void record(std::uint8_t seq, const twin::live::Slot& s) override {
         K2LOG("[TWIN] live #%u %s %u mV skip=%u\n", unsigned(seq), twin::live::name(s.verdict), unsigned(s.measured_mv),
