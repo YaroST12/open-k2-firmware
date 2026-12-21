@@ -149,12 +149,15 @@ pd::Interrogate& iq() {
     return *std::launder(reinterpret_cast<pd::Interrogate*>(g_st.iq_raw));
 }
 #if K2_PDLIMIT
+// The PD limiter (lab build only) keeps its placement buffer outside State: a big buffer there would push the members after it past
+// the 12-bit offset reach (fusb302_internal.hpp).
+alignas(pd::Limiter) static std::uint8_t g_lim_raw[sizeof(pd::Limiter)];
 pd::Limiter& lim() {
     if (!g_st.lim_inited) {
-        new (g_st.lim_raw) pd::Limiter();
+        new (g_lim_raw) pd::Limiter();
         g_st.lim_inited = true;
     }
-    return *std::launder(reinterpret_cast<pd::Limiter*>(g_st.lim_raw));
+    return *std::launder(reinterpret_cast<pd::Limiter*>(g_lim_raw));
 }
 #endif
 bool ident_running() { return g_st.ident_inited && ident().running(); }
