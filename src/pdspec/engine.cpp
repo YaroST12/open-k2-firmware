@@ -8,6 +8,10 @@ namespace k2::pdspec {
 
 static_assert(kStepWrongMv == kMonoAllowMv && kFoldMv == pd::kTrackFoldMv, "prog_shape.hpp keeps the engine's margins");
 
+namespace {
+constexpr std::uint16_t sat16(std::int32_t v) { return static_cast<std::uint16_t>(v < 0 ? 0 : v > 0xFFFF ? 0xFFFF : v); }
+}  // namespace
+
 StartResult Engine::start(std::uint32_t now_ms, std::uint16_t families, std::uint8_t opts) {
     if (running_) return StartResult::Running;
     const Snapshot s = env_->snapshot();
@@ -371,8 +375,23 @@ void Engine::skip_family(Family f, Skip why) {
     for (std::size_t k = 0; k < kChecks; ++k) if (owns(f, Check(k))) skip(Check(k), why);
     // A family cut short (or left out): its levels' unmeasured cells read skip, not "not applicable".
     const bool cut = why == Skip::Refused || why == Skip::Stopped || why == Skip::NotReached || why == Skip::NotSelected || why == Skip::SelfPowered;
-    if (cut && f == Family::Transitions) pb_->mx.skip_cols = static_cast<std::uint16_t>(pb_->mx.skip_cols | pb_->mx.cols_of(kColFix));
-    if (cut && f == Family::Pps) pb_->mx.skip_cols = static_cast<std::uint16_t>(pb_->mx.skip_cols | pb_->mx.cols_of(kColPps | kColAvs | kColEavs));
+    if (cut && f <= Family::Pps) skip_cols(pb_->mx.cols_of(f == Family::Pps ? kColPps | kColAvs | kColEavs : kColFix));
+}
+
+void Engine::skip_cols(std::uint32_t cols) { pb_->mx.skip_cols = static_cast<std::uint16_t>(pb_->mx.skip_cols | cols); }
+
+// The keep-alives go out again (nothing to do when they were not held back).
+void Engine::unsilence() {
+    if (!silenced_) return;
+    env_->keepalive_silence(Silence::Off);
+    silenced_ = false;
+}
+
+// Waits for the 5 V contract to come back.
+void Engine::recover_begin(std::uint32_t now) {
+    ph_ = Ph::Recover;
+    phase_t_ = now;
+    asked_ = false;
 }
 
 void Engine::next_family() {
@@ -454,7 +473,7 @@ void Engine::refused(std::uint32_t now) {
     if (after_ == After::Family && ph_ == Ph::Goto) { finish(Stop::Stuck, now); return; }   // even 5 V refused: nothing to restore to
     if (fam_ == Family::Transitions) {   // that level is left out, the walk goes on with the pairs that do not touch it
         for (std::uint8_t k = 0; k < L_.n_fixed; ++k) if (L_.fixed[k] == tgt_pos_) bad_ = static_cast<std::uint8_t>(bad_ | 1u << k);
-        if (tgt_pos_) pb_->mx.skip_cols = static_cast<std::uint16_t>(pb_->mx.skip_cols | 1u << (tgt_pos_ - 1));   // its cells read skip
+        if (tgt_pos_) skip_cols(1u << (tgt_pos_ - 1));   // its cells read skip
         if (ph_ == Ph::Measure) {
             cur_.flags |= kTrRefused;
             push_tr(cur_);
@@ -483,7 +502,7 @@ void Engine::lost(const Snapshot& s, std::uint32_t now) {
             meas(Check::PsRdyTime, {kNever, 0, 0, std::int32_t((epr ? pd::spec::kSrcTransReqEprMs : pd::spec::kSrcTransReqSprMs) * 1000), tgt_pos_, 0});
         }
     }
-    if (silenced_) { env_->keepalive_silence(Silence::Off); silenced_ = false; }
+    unsilence();
     env_->capture_stop();
     if (ph_ == Ph::Probe && pb_->v.judge) move_meas(pb_->v.bits | kEnReset);   // an entry / handoff that cost the contract: its finding
     toggle_drain(true);
@@ -501,116 +520,107 @@ void Engine::lost(const Snapshot& s, std::uint32_t now) {
         env_->on_resume(tgt_pos_, tgt_mv_, pb_->v.resumes);
         hold_want_ = false;
         resume_ = true;
-        ph_ = Ph::Recover;
-        phase_t_ = now;
-        asked_ = false;
-        return;
+    } else {
+        skip_family(fam_, Skip::Stopped);
+        after_ = After::Family;
     }
-    skip_family(fam_, Skip::Stopped);
-    after_ = After::Family;
-    ph_ = Ph::Recover;
-    phase_t_ = now;
-    asked_ = false;
+    recover_begin(now);
 }
 
 void Engine::restore(std::uint32_t now) { go(1, 0, After::Family, now); }
 
+// The programmable family's checks no window can run read their reason; a kind not selected reads "not selected" (the finish() sweep of
+// the families). False = no window at all.
+bool Engine::prog_offered() {
+    bool pps = false, avs = false, eavs = false;
+    std::uint8_t spr_wins = 0;   // the windows entry and handoff run on (no EPR AVS: it needs EPR mode, not a 5 V contract)
+    for (std::uint8_t k = 0; k < L_.n_prog; ++k) {
+        const Prog& p = L_.prog[k];
+        if (!win_has(p)) continue;   // (a window an earlier list swept still counts as offered)
+        const bool epr = win_epr(p);
+        (p.kind == ProgKind::Pps ? pps : epr ? eavs : avs) = true;
+        if (!epr) ++spr_wins;
+    }
+    const bool epr_cable = cable_.id ? cable_.epr() : env_->epr_proof();
+    for (std::size_t k = 0; k < kChecks; ++k) {
+        const Check c = Check(k);
+        if (!owns(Family::Pps, c)) continue;
+        std::uint16_t fams = kFamPps;
+        Skip why = pps ? Skip::None : Skip::NoPps;
+        if (probe_move_check(c)) {
+            fams = kFamPps | kFamAvs;
+            why = spr_wins == 0 ? Skip::NoPps : c == Check::ApdoHandoff && spr_wins < 2 ? Skip::OneLevel : Skip::None;
+        } else if (eavs_check(c)) {
+            fams = kFamEprAvs;
+            why = eavs ? Skip::None : epr_cable ? Skip::NoAvs : Skip::NoEprProof;
+        } else if (avs_check(c)) {
+            fams = kFamAvs;
+            why = avs ? Skip::None : Skip::NoAvs;
+        }
+        skip(c, mask_ & fams ? why : Skip::NotSelected);
+    }
+    return pps || avs || eavs;
+}
+
 void Engine::begin_family(std::uint32_t now) {
-    if (fam_ != Family::Count && !(mask_ & unit_bits(fam_))) {
-        skip_family(fam_, Skip::NotSelected);
-        next_family();
-        return;
-    }
-    // A single-item family an earlier list of the group judged is not run again (the timeouts only when their level is the same one).
-    if (jd_ && fam_ >= Family::PpsKeepAlive && fam_ < Family::Count && (jd_->fams >> static_cast<unsigned>(fam_) & 1) &&
-        (fam_ == Family::PpsKeepAlive ? jd_->ka[0] == ka_word(false) : fam_ == Family::EprKeepAlive ? jd_->ka[1] == ka_word(true) : true)) {
-        skip_family(fam_, Skip::NotSelected);
-        next_family();
-        return;
-    }
-    // A K2 on the charger's VBUS survives no reset: the checks that cut it are skipped (ROADMAP: resume them after the reset).
-    if (self_ && (fam_ == Family::PpsKeepAlive || fam_ == Family::EprKeepAlive || fam_ == Family::HardReset || fam_ == Family::Detach)) {
-        skip_family(fam_, Skip::SelfPowered);
-        next_family();
-        return;
-    }
-    switch (fam_) {
-        case Family::Transitions:
-            if (L_.n_fixed < 2) { skip_family(fam_, Skip::OneLevel); next_family(); return; }
+    if (fam_ == Family::Count) { finish(Stop::Done, now); return; }
+    const bool pps_ka = fam_ == Family::PpsKeepAlive, epr_ka = fam_ == Family::EprKeepAlive;
+    const bool single = fam_ >= Family::PpsKeepAlive;   // one item: a timeout, the Hard Reset, the detach
+    // The one item's level and what is done there.
+    std::uint8_t pos = L_.top_spr ? L_.top_spr : 1;
+    std::int32_t mv = 0;
+    After then = fam_ == Family::HardReset ? After::HardReset : After::Detach;
+    Skip why = Skip::None;
+    if (!(mask_ & unit_bits(fam_))) {
+        why = Skip::NotSelected;
+    } else if (single && jd_ && (jd_->fams >> static_cast<unsigned>(fam_) & 1) &&
+               (pps_ka ? jd_->ka[0] == ka_word(false) : !epr_ka || jd_->ka[1] == ka_word(true))) {
+        why = Skip::NotSelected;   // an earlier list of the group judged it (the timeouts: only when their level is the same one)
+    } else if (single && self_) {
+        why = Skip::SelfPowered;   // a K2 on the charger's VBUS survives no reset (ROADMAP: resume them after the reset)
+    } else if (fam_ == Family::Transitions) {
+        if (L_.n_fixed < 2) {
+            why = Skip::OneLevel;
+        } else {
             items_ = static_cast<std::uint8_t>(walk_.len - 1);
             env_->on_item(fam_, 0, items_);
             measure_begin(now);
             return;
-        case Family::Pps: {
-            // A kind with no window reads its reason; a kind not selected reads "not selected" (the finish() sweep of the families).
-            bool pps = false, avs = false, eavs = false;
-            for (std::uint8_t k = 0; k < L_.n_prog; ++k) {
-                if (!win_has(L_.prog[k])) continue;   // (a window an earlier list swept still counts as offered)
-                (L_.prog[k].kind == ProgKind::Pps ? pps : win_epr(L_.prog[k]) ? eavs : avs) = true;
-            }
-            const bool epr_cable = cable_.id ? cable_.epr() : env_->epr_proof();
-            std::uint8_t spr_wins = 0;   // the windows entry and handoff run on (no EPR AVS: it needs EPR mode, not a 5 V contract)
-            for (std::uint8_t k = 0; k < L_.n_prog; ++k) if (win_has(L_.prog[k]) && !win_epr(L_.prog[k])) ++spr_wins;
-            for (std::size_t k = 0; k < kChecks; ++k) {
-                if (!owns(fam_, Check(k))) continue;
-                const Check c = Check(k);
-                if (probe_move_check(c)) {
-                    if (!(mask_ & (kFamPps | kFamAvs))) skip(c, Skip::NotSelected);
-                    else if (spr_wins == 0) skip(c, Skip::NoPps);
-                    else if (c == Check::ApdoHandoff && spr_wins < 2) skip(c, Skip::OneLevel);
-                } else if (eavs_check(c)) {
-                    if (!(mask_ & kFamEprAvs)) skip(c, Skip::NotSelected);
-                    else if (!eavs) skip(c, epr_cable ? Skip::NoAvs : Skip::NoEprProof);
-                } else if (avs_check(c)) {
-                    if (!(mask_ & kFamAvs)) skip(c, Skip::NotSelected);
-                    else if (!avs) skip(c, Skip::NoAvs);
-                } else if (!(mask_ & kFamPps)) {
-                    skip(c, Skip::NotSelected);
-                } else if (!pps) {
-                    skip(c, Skip::NoPps);
-                }
-            }
-            if (!pps && !avs && !eavs) { next_family(); return; }
-            items_ = 0;
-            for (w_ = 0; w_ < L_.n_prog; ++w_) if (win_sel(L_.prog[w_])) items_ = static_cast<std::uint8_t>(items_ + window_passes(L_.prog[w_]));
-            w_ = 0;
-            if (!win_sel(prog()) && !win_next()) { next_family(); return; }
-            env_->on_item(fam_, 0, items_);
-            probe_stage(Pr::Entry, now);   // entry and handoff first, from the 5 V contract the family starts on; then the passes
-            return;
         }
-        case Family::PpsKeepAlive: {
-            // The first PPS window, at 5 V when it reaches it (else its nearest end): the level the source keeps longest.
-            const Prog* p = nullptr;
-            for (std::uint8_t k = 0; k < L_.n_prog && !p; ++k) if (L_.prog[k].kind == ProgKind::Pps) p = &L_.prog[k];
-            if (!p) { skip_family(fam_, Skip::NoPps); next_family(); return; }
-            const std::int32_t mv = kPpsKaMv < p->lo ? p->lo : kPpsKaMv > p->hi ? p->hi : kPpsKaMv;
-            items_ = 1;
-            env_->on_item(fam_, 0, 1);
-            go(p->pos, static_cast<std::uint16_t>(mv), After::PpsKa, now);
-            return;
+    } else if (fam_ == Family::Pps) {
+        if (!prog_offered()) { next_family(); return; }
+        items_ = 0;
+        for (w_ = 0; w_ < L_.n_prog; ++w_) if (win_sel(L_.prog[w_])) items_ = static_cast<std::uint8_t>(items_ + window_passes(L_.prog[w_]));
+        w_ = 0;
+        if (!win_sel(prog()) && !win_next()) { next_family(); return; }
+        env_->on_item(fam_, 0, items_);
+        probe_stage(Pr::Entry, now);   // entry and handoff first, from the 5 V contract the family starts on; then the passes
+        return;
+    } else if (pps_ka) {
+        // The first PPS window, at 5 V when it reaches it (else its nearest end): the level the source keeps longest.
+        const Prog* p = nullptr;
+        for (std::uint8_t k = 0; k < L_.n_prog && !p; ++k) if (L_.prog[k].kind == ProgKind::Pps) p = &L_.prog[k];
+        if (p) {
+            pos = p->pos;
+            mv = kPpsKaMv < p->lo ? p->lo : kPpsKaMv > p->hi ? p->hi : kPpsKaMv;
+            then = After::PpsKa;
+        } else {
+            why = Skip::NoPps;
         }
-        case Family::EprKeepAlive:
-            // No level: no EPR offered, no cable proof, or (with the proof) no EPR list heard or no EPR level at or below the cap.
-            if (L_.epr_ka == 0) { skip_family(fam_, L_.epr_offered && !env_->epr_proof() ? Skip::NoEprProof : Skip::NoEpr); next_family(); return; }
-            items_ = 1;
-            env_->on_item(fam_, 0, 1);
-            go(L_.epr_ka, 0, After::EprKa, now);
-            return;
-        case Family::HardReset:
-            items_ = 1;
-            env_->on_item(fam_, 0, 1);
-            go(L_.top_spr ? L_.top_spr : 1, 0, After::HardReset, now);
-            return;
-        case Family::Detach:
-            items_ = 1;
-            env_->on_item(fam_, 0, 1);
-            go(L_.top_spr ? L_.top_spr : 1, 0, After::Detach, now);
-            return;
-        case Family::Count:
-            finish(Stop::Done, now);
-            return;
+    } else if (epr_ka) {
+        // No level: no EPR offered, no cable proof, or (with the proof) no EPR list heard or no EPR level at or below the cap.
+        if (L_.epr_ka == 0) why = L_.epr_offered && !env_->epr_proof() ? Skip::NoEprProof : Skip::NoEpr;
+        pos = L_.epr_ka;
+        then = After::EprKa;
     }
+    if (why != Skip::None) {
+        skip_family(fam_, why);
+        next_family();
+        return;
+    }
+    items_ = 1;
+    env_->on_item(fam_, 0, 1);
+    go(pos, static_cast<std::uint16_t>(mv), then, now);
 }
 
 void Engine::after(const Snapshot& s, std::uint32_t now) {
@@ -631,25 +641,21 @@ void Engine::after(const Snapshot& s, std::uint32_t now) {
             prog_next(now);
             return;
         case After::PpsKa:
-            env_->keepalive_silence(Silence::Pps);
+        case After::EprKa: {
+            const bool epr = after_ == After::EprKa;
+            if (epr && !s.epr_mode) { skip_family(fam_, Skip::Refused); restore(now); return; }
+            env_->keepalive_silence(epr ? Silence::Epr : Silence::Pps);
             silenced_ = true;
-            ka_t0_ = request_origin(s);   // tPPSTimeout runs from the GoodCRC of the last Request
-            ka_extra_ = 0;
+            // tPPSTimeout runs from the GoodCRC of the last Request; the EPR timer from the last EPR_KeepAlive: the sink's stamp, or
+            // (none known) a bracket of one keep-alive period.
+            const bool unknown = epr && !s.epr_ka_at;
+            ka_t0_ = unknown ? now : epr ? s.epr_ka_at : request_origin(s);
+            ka_extra_ = unknown ? pd::kEprKeepAliveMs : 0;
             hr0_ = s.source_hard_resets;
             ph_ = Ph::KaWait;
             phase_t_ = now;
             return;
-        case After::EprKa:
-            if (!s.epr_mode) { skip_family(fam_, Skip::Refused); restore(now); return; }
-            env_->keepalive_silence(Silence::Epr);
-            silenced_ = true;
-            // The source's timer runs from the last EPR_KeepAlive: the sink's stamp, or (none known) a bracket of one keep-alive period.
-            ka_t0_ = s.epr_ka_at ? s.epr_ka_at : now;
-            ka_extra_ = s.epr_ka_at ? 0 : pd::kEprKeepAliveMs;
-            hr0_ = s.source_hard_resets;
-            ph_ = Ph::KaWait;
-            phase_t_ = now;
-            return;
+        }
         case After::HardReset:
             tm_.hr_from_mv = static_cast<std::uint16_t>(s.vbus_mv < 0 ? 0 : s.vbus_mv);
             hr_epr_ = s.epr_mode;   // a reset that leaves EPR mode has the longer tSrcRecover
@@ -1618,23 +1624,18 @@ void Engine::ka_wait(const Snapshot& s, std::uint32_t now) {
     // Without a stamp the last keep-alive went out up to one period before the silence: the value is the upper end, gap the bracket.
     const std::int32_t extra = std::int32_t(ka_extra_);
     const std::int32_t gap = std::int32_t(poll_gap_ + kVbusPeriodMs) + extra;
-    if (s.source_hard_resets != hr0_ || (!s.attached && s.vbus_mv < pd::spec::kVSafe0VMaxMv)) {
+    const bool reset = s.source_hard_resets != hr0_ || (!s.attached && s.vbus_mv < pd::spec::kVSafe0VMaxMv);
+    if (!reset && now - ka_t0_ <= (pps ? kPpsKaWaitMs : kEprKaWaitMs)) return;
+    unsilence();
+    if (reset) {
         hr0_ = s.source_hard_resets;
         const std::int32_t ms = std::int32_t(now - ka_t0_) + extra;
         meas(c, {ms, gap, lo, hi, tgt_pos_, 0});
-        if (pps) tm_.pps_ka_ms = std::uint32_t(ms); else tm_.epr_ka_ms = std::uint32_t(ms);
-        env_->keepalive_silence(Silence::Off);
-        silenced_ = false;
+        (pps ? tm_.pps_ka_ms : tm_.epr_ka_ms) = std::uint32_t(ms);
         after_ = After::Family;
-        ph_ = Ph::Recover;
-        phase_t_ = now;
-        asked_ = false;
-        return;
-    }
-    if (now - ka_t0_ > (pps ? kPpsKaWaitMs : kEprKaWaitMs)) {
+        recover_begin(now);
+    } else {
         meas(c, {kNever, 0, lo, hi, tgt_pos_, 0});   // no reset at all: the source never timed out
-        env_->keepalive_silence(Silence::Off);
-        silenced_ = false;
         env_->on_note(K2_P("no keep-alive timeout"));
         restore(now);
     }
@@ -1643,30 +1644,21 @@ void Engine::ka_wait(const Snapshot& s, std::uint32_t now) {
 void Engine::reset_watch(const Snapshot& s, std::uint32_t now) {
     track_.feed(now, s.vbus_mv, s.caps_rx != caps0_);
     const ResetTimes& t = track_.times();
-    const bool done = t.caps_seen || now - phase_t_ > kResetWatchMs;
-    if (!done) return;
-    const std::int32_t g = std::int32_t(t.gap_ms + kVbusPeriodMs);
-    const std::int32_t el = std::int32_t(now - phase_t_);
-    meas(Check::HrSafe0V, {t.off_seen ? std::int32_t(t.off_ms) : el, g, 0, std::int32_t(pd::spec::kPsHardResetMaxMs + pd::spec::kSafe0VMs), 0, 0});
-    if (t.off_seen) {
-        tm_.hr_off_ms = static_cast<std::uint16_t>(t.off_ms);
-        meas(Check::HrRecover, {t.up_seen ? std::int32_t(t.dark_ms) : el, g,
-                                std::int32_t(hr_epr_ ? pd::spec::kSrcRecoverEprMinMs : pd::spec::kSrcRecoverMinMs),
-                                std::int32_t(hr_epr_ ? pd::spec::kSrcRecoverEprMaxMs : pd::spec::kSrcRecoverMaxMs), 0, 0});
-    }
-    if (t.up_seen) {
-        tm_.hr_dark_ms = static_cast<std::uint16_t>(t.dark_ms);
-        meas(Check::HrTurnOn, {t.on_seen ? std::int32_t(t.turn_on_ms) : el, g, 0, std::int32_t(pd::spec::kSrcTurnOnMs), 0, 0});
-    }
-    if (t.on_seen) {
-        tm_.hr_on_ms = static_cast<std::uint16_t>(t.turn_on_ms);
-        meas(Check::HrCaps, {t.caps_seen ? std::int32_t(t.caps_ms) : el, g, 0, std::int32_t(pd::spec::kFirstSourceCapMs), 0, 0});
-    }
-    if (t.caps_seen) tm_.hr_caps_ms = static_cast<std::uint16_t>(t.caps_ms);
+    const std::uint32_t el = now - phase_t_;
+    if (!t.caps_seen && el <= kResetWatchMs) return;
+    // Each stage counts from the one before it; one that never came reads the whole watch.
+    const auto stage = [&](Check c, bool seen, std::uint32_t ms, std::uint16_t& tm, std::uint32_t lo, std::uint32_t hi) {
+        meas(c, {std::int32_t(seen ? ms : el), std::int32_t(t.gap_ms + kVbusPeriodMs), std::int32_t(lo), std::int32_t(hi), 0, 0});
+        if (seen) tm = static_cast<std::uint16_t>(ms);
+        return seen;
+    };
+    (void)(stage(Check::HrSafe0V, t.off_seen, t.off_ms, tm_.hr_off_ms, 0, pd::spec::kPsHardResetMaxMs + pd::spec::kSafe0VMs) &&
+           stage(Check::HrRecover, t.up_seen, t.dark_ms, tm_.hr_dark_ms, hr_epr_ ? pd::spec::kSrcRecoverEprMinMs : pd::spec::kSrcRecoverMinMs,
+                 hr_epr_ ? pd::spec::kSrcRecoverEprMaxMs : pd::spec::kSrcRecoverMaxMs) &&
+           stage(Check::HrTurnOn, t.on_seen, t.turn_on_ms, tm_.hr_on_ms, 0, pd::spec::kSrcTurnOnMs) &&
+           stage(Check::HrCaps, t.caps_seen, t.caps_ms, tm_.hr_caps_ms, 0, pd::spec::kFirstSourceCapMs));
     after_ = After::Family;
-    ph_ = Ph::Recover;
-    phase_t_ = now;
-    asked_ = false;
+    recover_begin(now);
 }
 
 void Engine::detach_gap(const Snapshot& s, std::uint32_t now) {
@@ -1687,9 +1679,7 @@ void Engine::detach_gap(const Snapshot& s, std::uint32_t now) {
     track_.start(now);   // the way back: VBUS up to vSafe5V, then the first capabilities
     caps0_ = s.caps_rx;
     after_ = After::Family;
-    ph_ = Ph::Recover;
-    phase_t_ = now;
-    asked_ = false;
+    recover_begin(now);
 }
 
 // Rd back -> VBUS at vSafe5V within tCCDebounce + tBulkDischarge + tVBUSON, and the first Source_Capabilities within tFirstSourceCap of
@@ -1834,33 +1824,27 @@ bool Engine::epr_list_ok(std::uint32_t now) {
     return false;
 }
 
-void Engine::epr_poll(std::uint32_t now) {
-    if (!env_->epr_list()) {
-        if (!epr_sent_) {
-            const pd::Err e = env_->ask_epr_list();
-            if (e == pd::Err::Ok) { epr_sent_ = true; phase_t_ = now; return; }
-            if (e == pd::Err::Busy && now - phase_t_ <= kBusyMs) return;
-        } else if (env_->epr_list_pending() && now - phase_t_ <= kEprListMs) {
+// The stage's one ask (the source's EPR list, or the Get_Revision of the PDO order check): retried while the sink is busy, then its answer
+// awaited; judged on what came (no RMDO keeps AVS after PPS a note).
+void Engine::ask_poll(std::uint32_t now) {
+    const bool epr = ph_ == Ph::Epr;
+    if (epr ? !env_->epr_list() : !env_->source_revision().valid) {
+        bool& sent = epr ? epr_sent_ : rev_sent_;
+        const std::uint32_t age = now - phase_t_;
+        if (!sent) {
+            const pd::Err e = epr ? env_->ask_epr_list() : env_->ask_revision();
+            if (e == pd::Err::Ok) { sent = true; phase_t_ = now; return; }
+            if (e == pd::Err::Busy && age <= kBusyMs) return;
+        } else if (epr ? env_->epr_list_pending() && age <= kEprListMs : age <= kRevisionMs) {
             return;
         }
     }
-    caps_wait_begin(now, false);
-}
-
-// The one Get_Revision of the PDO order check: retried while the sink is busy, then its answer awaited; judged on what came (no RMDO
-// keeps AVS after PPS a note).
-void Engine::revision_poll(std::uint32_t now) {
-    if (!env_->source_revision().valid) {
-        if (!rev_sent_) {
-            const pd::Err e = env_->ask_revision();
-            if (e == pd::Err::Ok) { rev_sent_ = true; phase_t_ = now; return; }
-            if (e == pd::Err::Busy && now - phase_t_ <= kBusyMs) return;
-        } else if (now - phase_t_ <= kRevisionMs) {
-            return;
-        }
+    if (epr) {
+        caps_wait_begin(now, false);
+    } else {
+        judge_order();
+        ph_ = Ph::FamStart;
     }
-    judge_order();
-    ph_ = Ph::FamStart;
 }
 
 // ---- the end ----
@@ -1869,7 +1853,7 @@ void Engine::finish(Stop why, std::uint32_t now) {
     if (finishing_) return;
     finishing_ = true;
     stop_ = why;
-    if (silenced_) { env_->keepalive_silence(Silence::Off); silenced_ = false; }
+    unsilence();
     if (rd_off_) { env_->rd_off(false); rd_off_ = false; }
     env_->capture_stop();
     // Checks with no measurement and no reason yet: a family left out of the run was not selected, the family in flight was stopped,
@@ -1891,9 +1875,12 @@ void Engine::finish(Stop why, std::uint32_t now) {
     phase_t_ = now;
 }
 
-void Engine::note_ov(std::uint8_t site, std::int32_t vbus_mv, std::int32_t limit_mv) {
-    const auto u16 = [](std::int32_t v) { return std::uint16_t(v < 0 ? 0 : v > 65535 ? 65535 : v); };
-    ov_ = {site, std::uint8_t(ph_), u16(vbus_mv), u16(limit_mv)};
+// Stops the run on VBUS over the limit; false = it is not.
+bool Engine::over(std::uint8_t site, std::int32_t vbus_mv, std::int32_t limit_mv, std::uint32_t now) {
+    if (vbus_mv <= limit_mv) return false;
+    ov_ = {site, std::uint8_t(ph_), sat16(vbus_mv), sat16(limit_mv)};
+    finish(Stop::Overvoltage, now);
+    return true;
 }
 
 bool Engine::guards(const Snapshot& s, std::uint32_t now) {
@@ -1906,19 +1893,12 @@ bool Engine::guards(const Snapshot& s, std::uint32_t now) {
         return false;
     // Over the monitor ceiling + 5 % at once; over the step's own highest level + 10 % + 1 V for kOvPolls polls in a row (an overshoot
     // spike is a measurement, not a reason to stop).
-    if (s.vbus_mv > std::int32_t(pd::overcap_abort_mv(env_->cap_mv()))) {
-        note_ov(1, s.vbus_mv, std::int32_t(pd::overcap_abort_mv(env_->cap_mv())));
-        finish(Stop::Overvoltage, now);
-        return false;
-    }
+    if (over(1, s.vbus_mv, std::int32_t(pd::overcap_abort_mv(env_->cap_mv())), now)) return false;
     const std::int32_t allowed = (ph_ == Ph::Settle || ph_ == Ph::Goto || ph_ == Ph::Measure || ph_ == Ph::Frozen || ph_ == Ph::LiveBand ||
                                   ph_ == Ph::Hold || ph_ == Ph::Probe)
                                      ? allowed_mv_ : top_mv_;
-    if (s.vbus_mv > ov_limit_mv(allowed)) {
-        if (++ov_polls_ >= kOvPolls) { note_ov(2, s.vbus_mv, ov_limit_mv(allowed)); finish(Stop::Overvoltage, now); return false; }
-    } else {
-        ov_polls_ = 0;
-    }
+    if (s.vbus_mv <= ov_limit_mv(allowed)) ov_polls_ = 0;
+    else if (++ov_polls_ >= kOvPolls && over(2, s.vbus_mv, ov_limit_mv(allowed), now)) return false;
     if (std::abs(s.ibus_ma) > kLoadAbortMa) {
         if (++load_polls_ >= kLoadPolls) { finish(Stop::Load, now); return false; }
     } else {
@@ -1966,14 +1946,20 @@ void Engine::poll(std::uint32_t now) {
     if (!s.attached && !expect_dark) { lost(s, now); return; }
     switch (ph_) {
         case Ph::FamStart: begin_family(now); return;
-        case Ph::Goto: {
+        case Ph::Goto:
+        case Ph::Measure: {
             if (!sent_) { (void)send(now); return; }
             const int o = outcome(s);
             if (o == 0) { if (now - send_t0_ > kStepMaxMs) finish(Stop::Stuck, now); return; }
             if (o == -1) { refused(now); return; }
             if (o == -2) { lost(s, now); return; }
-            ph_ = Ph::Settle;
             phase_t_ = now;
+            if (ph_ == Ph::Measure) {
+                ph_ = Ph::Frozen;
+                if (!captured_) measure_done(s, now);
+                return;
+            }
+            ph_ = Ph::Settle;
             band_since_ = 0;
             ema_mv_ = s.vbus_mv;
             return;
@@ -1988,26 +1974,11 @@ void Engine::poll(std::uint32_t now) {
             band_since_ = 0;
             if (now - phase_t_ > kSettleMaxMs) {
                 // Still over the level's own guard (a fall that never came down, the old level held for it until now): overvoltage.
-                if (s.vbus_mv > ov_limit_mv(level_mv(tgt_pos_, tgt_mv_))) {
-                    note_ov(3, s.vbus_mv, ov_limit_mv(level_mv(tgt_pos_, tgt_mv_)));
-                    finish(Stop::Overvoltage, now);
-                    return;
-                }
+                if (over(3, s.vbus_mv, ov_limit_mv(level_mv(tgt_pos_, tgt_mv_)), now)) return;
                 env_->on_note(K2_P("level not settled"));
                 after(s, now);
             }
             return;
-        case Ph::Measure: {
-            if (!sent_) { (void)send(now); return; }
-            const int o = outcome(s);
-            if (o == 0) { if (now - send_t0_ > kStepMaxMs) finish(Stop::Stuck, now); return; }
-            if (o == -1) { refused(now); return; }
-            if (o == -2) { lost(s, now); return; }
-            ph_ = Ph::Frozen;
-            phase_t_ = now;
-            if (!captured_) measure_done(s, now);
-            return;
-        }
         case Ph::Frozen:
             if (env_->capture_frozen() || now - phase_t_ > kFrozenMaxMs) measure_done(s, now);
             return;
@@ -2019,10 +1990,10 @@ void Engine::poll(std::uint32_t now) {
         case Ph::ResetWatch: reset_watch(s, now); return;
         case Ph::DetachGap: detach_gap(s, now); return;
         case Ph::Recover: recover(s, now); return;
-        case Ph::Revision: revision_poll(now); return;
         case Ph::Sce: sce_poll(now); return;
         case Ph::GetCaps: caps_ask_poll(s, now); return;
-        case Ph::Epr: epr_poll(now); return;
+        case Ph::Epr:
+        case Ph::Revision: ask_poll(now); return;
         case Ph::CapsWait: caps_wait(s, now); return;
         case Ph::Restore:
         case Ph::Finishing:
@@ -2030,111 +2001,75 @@ void Engine::poll(std::uint32_t now) {
     }
 }
 
+// Whether a position is in the lists pdo() reads.
+bool Engine::listed(std::uint8_t pos) const {
+    const pd::SourceCaps* el = env_->epr_list();
+    return pos <= env_->caps().num_pdos || (pos == L_.epr_ka && ka_pdo_.max_mv) || (el && pos <= el->num_pdos);
+}
+
 Engine::Live Engine::live() const {
     Live out;
     if (!running_) return out;
-    const auto clamp_u16 = [](std::int32_t v) { return static_cast<std::uint16_t>(v < 0 ? 0 : v > 0xFFFF ? 0xFFFF : v); };
-    const auto set_5v = [&] {
-        out.kind = Point::Kind::Fixed;
-        out.pos = 1;
-        out.target_mv = 5000;
-        out.band_lo = clamp_u16(band_lo(5000));
-        out.band_hi = clamp_u16(band_hi(5000));
+    const auto band = [&out](std::int32_t mv) {
+        out.target_mv = sat16(mv);
+        out.band_lo = sat16(band_lo(out.target_mv));
+        out.band_hi = sat16(band_hi(out.target_mv));
         out.band_centred = true;
     };
-    const auto fill_limit = [&](std::uint8_t pos, std::uint16_t mv) {
-        if (!pos) return;
-        const pd::SourceCaps& c = env_->caps();
-        const pd::SourceCaps* el = env_->epr_list();
-        const bool ok = pos <= c.num_pdos || (pos == L_.epr_ka && ka_pdo_.max_mv) || (el && pos <= el->num_pdos);
-        if (!ok) return;
+    const auto dark = [&out] { out.band_hi = pd::spec::kVSafe0VMaxMv; };   // 0 V .. vSafe0V
+    // A level's band, and the limit its PDO advertises.
+    const auto level = [&](std::uint8_t pos, std::uint16_t mv) {
+        out.pos = pos;
+        band(level_mv(pos, mv));
+        if (!listed(pos)) return;
         const pd::Pdo& d = pdo(pos);
         if (d.type == pd::PdoType::Avs && ((d.raw >> 28) & 3u) == 1u) out.limit_w = static_cast<std::uint16_t>((d.max_mw + 500u) / 1000u);
-        else if (d.type == pd::PdoType::Pps || d.type == pd::PdoType::Avs) out.limit_ma = pd::current_limit_ma(d, mv ? mv : d.max_mv);
+        else if (d.type == pd::PdoType::Pps || d.type == pd::PdoType::Avs) out.limit_ma = pd::current_limit_ma(d, out.target_mv ? out.target_mv : d.max_mv);
         else out.limit_ma = d.max_ma;
     };
-    if (ph_ == Ph::GetCaps || ph_ == Ph::Sce || ph_ == Ph::Epr || ph_ == Ph::Revision || ph_ == Ph::CapsWait) {
-        out.phase = PhaseKind::Setup;
-        set_5v();
-        fill_limit(1, 5000);
+    const bool cut = fam_ == Family::HardReset || fam_ == Family::Detach;
+    const bool setup = ph_ == Ph::GetCaps || ph_ == Ph::Sce || ph_ == Ph::Epr || ph_ == Ph::Revision || ph_ == Ph::CapsWait;
+    if (setup || ph_ == Ph::Restore || ph_ == Ph::Finishing || ph_ == Ph::Recover) {
+        out.phase = setup ? PhaseKind::Setup : ph_ == Ph::Recover ? PhaseKind::Reset : PhaseKind::Restore;
+        out.kind = ph_ == Ph::Recover && cut ? Point::Kind::Reset : Point::Kind::Fixed;
+        level(1, 5000);
         return out;
     }
-    if (ph_ == Ph::Restore || ph_ == Ph::Finishing) {
-        out.phase = PhaseKind::Restore;
-        set_5v();
-        fill_limit(1, 5000);
-        return out;
-    }
-    if (ph_ == Ph::Recover) {
-        out.phase = PhaseKind::Reset;
-        set_5v();
-        out.kind = (fam_ == Family::HardReset || fam_ == Family::Detach) ? Point::Kind::Reset : Point::Kind::Fixed;
-        fill_limit(1, 5000);
-        return out;
-    }
-    if (ph_ == Ph::DetachGap && fam_ != Family::Detach) {   // the PPS timeout's re-attach
+    if (ph_ == Ph::DetachGap) {   // the detach family's, or the PPS timeout's re-attach
         out.phase = PhaseKind::Detach;
-        out.target_mv = 0;
-        out.band_lo = 0;
-        out.band_hi = pd::spec::kVSafe0VMaxMv;
+        if (cut) out.kind = Point::Kind::Reset;
+        dark();
         return out;
     }
-    if (fam_ == Family::HardReset || fam_ == Family::Detach) {
+    if (cut) {
         out.kind = Point::Kind::Reset;
         if (ph_ == Ph::ResetWatch) {
             out.phase = PhaseKind::Reset;
-            if (!track_.times().up_seen) {
-                out.target_mv = 0;
-                out.band_lo = 0;
-                out.band_hi = pd::spec::kVSafe0VMaxMv;
-            } else {
-                out.target_mv = 5000;
-                out.band_lo = clamp_u16(band_lo(5000));
-                out.band_hi = clamp_u16(band_hi(5000));
-                out.band_centred = true;
-            }
-            return out;
-        }
-        if (ph_ == Ph::DetachGap) {
-            out.phase = PhaseKind::Detach;
-            out.target_mv = 0;
-            out.band_lo = 0;
-            out.band_hi = pd::spec::kVSafe0VMaxMv;
+            if (track_.times().up_seen) band(5000); else dark();
             return out;
         }
         out.phase = PhaseKind::Setup;
-        out.pos = tgt_pos_ ? tgt_pos_ : 1;
-        out.target_mv = clamp_u16(level_mv(out.pos, tgt_mv_));
-        out.band_lo = clamp_u16(band_lo(out.target_mv));
-        out.band_hi = clamp_u16(band_hi(out.target_mv));
-        out.band_centred = true;
-        fill_limit(out.pos, out.target_mv);
+        level(tgt_pos_ ? tgt_pos_ : 1, tgt_mv_);
         return out;
     }
     if (!tgt_pos_) return out;
     out.pos = tgt_pos_;
-    const pd::SourceCaps& c = env_->caps();
-    const pd::SourceCaps* el = env_->epr_list();
-    const bool valid_pos = out.pos <= c.num_pdos || (out.pos == L_.epr_ka && ka_pdo_.max_mv) || (el && out.pos <= el->num_pdos);
-    if (!valid_pos) return out;
-    const pd::Pdo& d = pdo(out.pos);
-    out.kind = d.type == pd::PdoType::Fixed ? Point::Kind::Fixed : d.type == pd::PdoType::Avs ? Point::Kind::Avs : Point::Kind::Pps;
-    out.target_mv = clamp_u16(level_mv(out.pos, tgt_mv_));
-    out.band_lo = clamp_u16(band_lo(out.target_mv));
-    out.band_hi = clamp_u16(band_hi(out.target_mv));
-    out.band_centred = true;
-    fill_limit(out.pos, out.target_mv);
+    if (!listed(tgt_pos_)) return out;
+    const pd::PdoType type = pdo(tgt_pos_).type;
+    out.kind = type == pd::PdoType::Fixed ? Point::Kind::Fixed : type == pd::PdoType::Avs ? Point::Kind::Avs : Point::Kind::Pps;
+    level(tgt_pos_, tgt_mv_);
+    const bool meas = ph_ == Ph::Measure || ph_ == Ph::Frozen;
+    out.phase = PhaseKind::Setup;
     if (fam_ == Family::PpsKeepAlive || fam_ == Family::EprKeepAlive) {
-        out.phase = ph_ == Ph::KaWait ? PhaseKind::KeepAlive : PhaseKind::Setup;
         out.judged = ph_ == Ph::KaWait;
+        if (out.judged) out.phase = PhaseKind::KeepAlive;
         return out;
     }
     if (fam_ == Family::Transitions) {
-        const bool meas = ph_ == Ph::Measure || ph_ == Ph::Frozen || ph_ == Ph::LiveBand;
-        out.phase = meas ? PhaseKind::Measure : PhaseKind::Setup;
-        out.from_pos = cur_.from;
-        out.from_mv = clamp_u16(from_mv_);
         out.judged = ph_ == Ph::LiveBand;
+        if (meas || out.judged) out.phase = PhaseKind::Measure;
+        out.from_pos = cur_.from;
+        out.from_mv = sat16(from_mv_);
         return out;
     }
     // Family::Pps (PPS / AVS / EPR AVS sweeps and probes)
@@ -2146,18 +2081,16 @@ Engine::Live Engine::live() const {
     }
     out.cls = cls_;
     if (w_ < L_.n_prog) {
-        out.lo_mv = clamp_u16(prog().lo);
-        out.hi_mv = clamp_u16(prog().hi);
+        out.lo_mv = sat16(prog().lo);
+        out.hi_mv = sat16(prog().hi);
     }
     out.pps_down = dir_ < 0;
     if (ph_ == Ph::Hold) {
         out.phase = PhaseKind::Hold;
         out.judged = true;
-    } else if (ph_ == Ph::Measure || ph_ == Ph::Frozen) {
+    } else if (meas) {
         out.phase = PhaseKind::Measure;
-        out.from_mv = clamp_u16(from_mv_);
-    } else {
-        out.phase = PhaseKind::Setup;
+        out.from_mv = sat16(from_mv_);
     }
     return out;
 }

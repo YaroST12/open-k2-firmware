@@ -531,6 +531,7 @@ private:
         const pd::SourceCaps* el = env_->epr_list();
         return el && pos <= el->num_pdos ? el->pdos[pos - 1] : c.pdos[pos - 1];
     }
+    bool listed(std::uint8_t pos) const;
     std::int32_t level_mv(std::uint8_t pos, std::uint16_t mv) const { return mv ? mv : pdo(pos).max_mv; }
     bool programmable(std::uint8_t pos) const { return pos && pdo(pos).type != pd::PdoType::Fixed; }
     void meas(Check c, const Meas& m, bool also_bad = false);   // out of line (engine.cpp): the record in flight (K2_SPECROWS) and Env::on_apdo
@@ -539,6 +540,7 @@ private:
     void skip_family(Family f, Skip why);
     void next_family();
     void begin_family(std::uint32_t now);
+    bool prog_offered();
     void go(std::uint8_t pos, std::uint16_t mv, After after, std::uint32_t now);
     bool send(std::uint32_t now);
     int outcome(const Snapshot& s) const;   // 0 pending, 1 Ok, -1 refused (old contract kept), -2 failed (contract gone)
@@ -553,9 +555,12 @@ private:
     void hold_poll(const Snapshot& s, std::uint32_t now);
     void next_item(std::uint32_t now);
     void restore(std::uint32_t now);
+    void recover_begin(std::uint32_t now);
+    void unsilence();
+    void skip_cols(std::uint32_t cols);
     void finish(Stop why, std::uint32_t now);
     bool guards(const Snapshot& s, std::uint32_t now);
-    void note_ov(std::uint8_t site, std::int32_t vbus_mv, std::int32_t limit_mv);
+    bool over(std::uint8_t site, std::int32_t vbus_mv, std::int32_t limit_mv, std::uint32_t now);
     void plan();                                   // L_, the walk, the note, the order, the level guard and the run's list, from the live list
     bool caps_moved(std::uint32_t caps_rx, std::uint32_t now);   // a new Source_Capabilities outside a window: tolerate or stop (false = stopped)
     bool list_ok(std::uint32_t now);               // the live list against the run's: corrupt or changed stops (false = stopped)
@@ -604,9 +609,8 @@ private:
     CapsRules caps_rules_now();
     bool epr_heard() const;   // an EPR list heard whole: the claim is R3.1 at least (claim_rev)
     void judge_order();   // the PDO order and the caps power rules, on the revision known by now
-    void revision_poll(std::uint32_t now);
     void sce_poll(std::uint32_t now);
-    void epr_poll(std::uint32_t now);
+    void ask_poll(std::uint32_t now);
     void begin_epr(std::uint32_t now);     // after the SCEDB: the EPR list when it is wanted, then begin_order
     void caps_ask_begin(std::uint32_t now, bool reset);   // GetCaps, then the START stages (reset false) or the re-attach window
     void caps_ask_poll(const Snapshot& s, std::uint32_t now);
