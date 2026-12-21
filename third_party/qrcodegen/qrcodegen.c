@@ -93,6 +93,18 @@ static int numCharCountBits(enum qrcodegen_Mode mode, int version);
 static const char *ALPHANUMERIC_CHARSET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
 
 // For generating error correction codes.
+#ifdef K2_QR_SLIM
+#define K2_QR_VMAX 25
+testable const uint8_t ECC_CODEWORDS_PER_BLOCK[K2_QR_VMAX + 1] = {
+	0,  7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26,
+};
+#define qrcodegen_REED_SOLOMON_DEGREE_MAX 30  // Based on the table above
+testable const uint8_t NUM_ERROR_CORRECTION_BLOCKS[K2_QR_VMAX + 1] = {
+	0,  1,  1,  1,  1,  1,  2,  2,  2,  2,  4,  4,  4,  4,  4,  6,  6,  6,  6,  7,  8,  8,  9,  9, 10, 12,
+};
+#define K2_ECC_CW(ecl, v)  ((void)(ecl), (int)ECC_CODEWORDS_PER_BLOCK[v])
+#define K2_ECC_BLK(ecl, v) ((void)(ecl), (int)NUM_ERROR_CORRECTION_BLOCKS[v])
+#else
 testable const int8_t ECC_CODEWORDS_PER_BLOCK[4][41] = {
 	// Version: (note that index 0 is for padding, and is set to an illegal value)
 	//0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40    Error correction level
@@ -113,6 +125,9 @@ testable const int8_t NUM_ERROR_CORRECTION_BLOCKS[4][41] = {
 	{-1, 1, 1, 2, 2, 4, 4, 6, 6, 8, 8,  8, 10, 12, 16, 12, 17, 16, 18, 21, 20, 23, 23, 25, 27, 29, 34, 34, 35, 38, 40, 43, 45, 48, 51, 53, 56, 59, 62, 65, 68},  // Quartile
 	{-1, 1, 1, 2, 4, 4, 4, 5, 6, 8, 8, 11, 11, 16, 16, 18, 16, 19, 21, 25, 25, 25, 34, 30, 32, 35, 37, 40, 42, 45, 48, 51, 54, 57, 60, 63, 66, 70, 74, 77, 81},  // High
 };
+#define K2_ECC_CW(ecl, v)  ECC_CODEWORDS_PER_BLOCK[(int)(ecl)][v]
+#define K2_ECC_BLK(ecl, v) NUM_ERROR_CORRECTION_BLOCKS[(int)(ecl)][v]
+#endif
 
 // For automatic mask pattern selection.
 static const int PENALTY_N1 =  3;
@@ -134,23 +149,29 @@ bool qrcodegen_encodeText(const char *text, uint8_t tempBuffer[], uint8_t qrcode
 	
 	size_t textLen = strlen(text);
 	if (textLen == 0)
+#ifdef K2_QR_SLIM
+		goto fail;
+#else
 		return qrcodegen_encodeSegmentsAdvanced(NULL, 0, ecl, minVersion, maxVersion, mask, boostEcl, tempBuffer, qrcode);
+#endif
 	size_t bufLen = qrcodegen_BUFFER_LEN_FOR_VERSION(maxVersion);
 	
 	struct qrcodegen_Segment seg;
+#ifndef K2_QR_SLIM
 	if (qrcodegen_isNumeric(text)) {
 		if (qrcodegen_calcSegmentBufferSize(qrcodegen_Mode_NUMERIC, textLen) > bufLen)
 			goto fail;
 		seg = qrcodegen_makeNumeric(text, tempBuffer);
-	} else if (qrcodegen_isAlphanumeric(text)) {
+	} else
+#endif
+	if (qrcodegen_isAlphanumeric(text)) {
 		if (qrcodegen_calcSegmentBufferSize(qrcodegen_Mode_ALPHANUMERIC, textLen) > bufLen)
 			goto fail;
 		seg = qrcodegen_makeAlphanumeric(text, tempBuffer);
 	} else {
 		if (textLen > bufLen)
 			goto fail;
-		for (size_t i = 0; i < textLen; i++)
-			tempBuffer[i] = (uint8_t)text[i];
+		memcpy(tempBuffer, text, textLen);
 		seg.mode = qrcodegen_Mode_BYTE;
 		seg.bitLength = calcSegmentBitLength(seg.mode, textLen);
 		if (seg.bitLength == -1)
@@ -209,6 +230,12 @@ bool qrcodegen_encodeSegmentsAdvanced(const struct qrcodegen_Segment segs[], siz
 	assert(segs != NULL || len == 0);
 	assert(qrcodegen_VERSION_MIN <= minVersion && minVersion <= maxVersion && maxVersion <= qrcodegen_VERSION_MAX);
 	assert(0 <= (int)ecl && (int)ecl <= 3 && -1 <= (int)mask && (int)mask <= 7);
+#ifdef K2_QR_SLIM
+	ecl = qrcodegen_Ecc_LOW;
+	(void)boostEcl;
+	if (maxVersion > K2_QR_VMAX)
+		maxVersion = K2_QR_VMAX;
+#endif
 	
 	// Find the minimal version number to use
 	int version, dataUsedBits;
@@ -224,15 +251,25 @@ bool qrcodegen_encodeSegmentsAdvanced(const struct qrcodegen_Segment segs[], siz
 	}
 	assert(dataUsedBits != -1);
 	
+#ifndef K2_QR_SLIM
 	// Increase the error correction level while the data still fits in the current version number
 	for (int i = (int)qrcodegen_Ecc_MEDIUM; i <= (int)qrcodegen_Ecc_HIGH; i++) {  // From low to high
 		if (boostEcl && dataUsedBits <= getNumDataCodewords(version, (enum qrcodegen_Ecc)i) * 8)
 			ecl = (enum qrcodegen_Ecc)i;
 	}
+#endif
 	
 	// Concatenate all segments to create the data bit string
 	memset(qrcode, 0, qrcodegen_BUFFER_LEN_FOR_VERSION(version) * sizeof(qrcode[0]));
 	int bitLen = 0;
+#ifdef K2_QR_SLIM
+	(void)len;
+	const struct qrcodegen_Segment *seg = &segs[0];
+	appendBitsToBuffer((int)seg->mode, 4, qrcode, &bitLen);
+	appendBitsToBuffer(seg->numChars, numCharCountBits(seg->mode, version), qrcode, &bitLen);
+	for (int j = 0; j < seg->bitLength; j++)
+		appendBitsToBuffer((seg->data[j >> 3] >> (7 - (j & 7))) & 1, 1, qrcode, &bitLen);
+#else
 	for (size_t i = 0; i < len; i++) {
 		const struct qrcodegen_Segment *seg = &segs[i];
 		appendBitsToBuffer((int)seg->mode, 4, qrcode, &bitLen);
@@ -240,6 +277,7 @@ bool qrcodegen_encodeSegmentsAdvanced(const struct qrcodegen_Segment segs[], siz
 		for (int j = 0; j < seg->bitLength; j++)
 			appendBitsToBuffer((seg->data[j >> 3] >> (7 - (j & 7))) & 1, 1, qrcode, &bitLen);
 	}
+#endif
 	assert(bitLen == dataUsedBits);
 	
 	// Add terminator and pad up to a byte if applicable
@@ -264,7 +302,10 @@ bool qrcodegen_encodeSegmentsAdvanced(const struct qrcodegen_Segment segs[], siz
 	initializeFunctionModules(version, tempBuffer);
 	
 	// Handle masking
-	if (mask == qrcodegen_Mask_AUTO) {  // Automatically choose best mask
+#ifndef K2_QR_SLIM
+	if (mask == qrcodegen_Mask_AUTO)
+#endif
+	{  // Automatically choose best mask
 		long minPenalty = LONG_MAX;
 		for (int i = 0; i < 8; i++) {
 			enum qrcodegen_Mask msk = (enum qrcodegen_Mask)i;
@@ -297,8 +338,8 @@ bool qrcodegen_encodeSegmentsAdvanced(const struct qrcodegen_Segment segs[], siz
 testable void addEccAndInterleave(uint8_t data[], int version, enum qrcodegen_Ecc ecl, uint8_t result[]) {
 	// Calculate parameter numbers
 	assert(0 <= (int)ecl && (int)ecl < 4 && qrcodegen_VERSION_MIN <= version && version <= qrcodegen_VERSION_MAX);
-	int numBlocks = NUM_ERROR_CORRECTION_BLOCKS[(int)ecl][version];
-	int blockEccLen = ECC_CODEWORDS_PER_BLOCK  [(int)ecl][version];
+	int numBlocks = K2_ECC_BLK(ecl, version);
+	int blockEccLen = K2_ECC_CW(ecl, version);
 	int rawCodewords = getNumRawDataModules(version) / 8;
 	int dataLen = getNumDataCodewords(version, ecl);
 	int numShortBlocks = numBlocks - rawCodewords % numBlocks;
@@ -328,11 +369,11 @@ testable void addEccAndInterleave(uint8_t data[], int version, enum qrcodegen_Ec
 // Returns the number of 8-bit codewords that can be used for storing data (not ECC),
 // for the given version number and error correction level. The result is in the range [9, 2956].
 testable int getNumDataCodewords(int version, enum qrcodegen_Ecc ecl) {
-	int v = version, e = (int)ecl;
-	assert(0 <= e && e < 4);
+	int v = version;
+	assert(0 <= (int)ecl && (int)ecl < 4);
 	return getNumRawDataModules(v) / 8
-		- ECC_CODEWORDS_PER_BLOCK    [e][v]
-		* NUM_ERROR_CORRECTION_BLOCKS[e][v];
+		- K2_ECC_CW(ecl, v)
+		* K2_ECC_BLK(ecl, v);
 }
 
 
@@ -517,15 +558,29 @@ static void drawWhiteFunctionModules(uint8_t qrcode[], int version) {
 static void drawFormatBits(enum qrcodegen_Ecc ecl, enum qrcodegen_Mask mask, uint8_t qrcode[]) {
 	// Calculate error correction code and pack bits
 	assert(0 <= (int)mask && (int)mask <= 7);
+#ifdef K2_QR_SLIM
+	(void)ecl;
+	int data = (1 << 3) | (int)mask;  // Ecc_LOW format bits = 1
+#else
 	static const int table[] = {1, 0, 3, 2};
 	int data = table[(int)ecl] << 3 | (int)mask;  // errCorrLvl is uint2, mask is uint3
+#endif
 	int rem = data;
 	for (int i = 0; i < 10; i++)
 		rem = (rem << 1) ^ ((rem >> 9) * 0x537);
 	int bits = (data << 10 | rem) ^ 0x5412;  // uint15
 	assert(bits >> 15 == 0);
 	
-	// Draw first copy
+	// Draw first and second copies
+	int qrsize = qrcodegen_getSize(qrcode);
+#ifdef K2_QR_SLIM
+	for (int i = 0; i < 15; i++) {
+		bool b = getBit(bits, i);
+		setModule(qrcode, i <= 7 ? 8 : (i == 8 ? 7 : 14 - i), i < 6 ? i : (i < 8 ? i + 1 : 8), b);
+		setModule(qrcode, i < 8 ? qrsize - 1 - i : 8, i < 8 ? 8 : qrsize - 15 + i, b);
+	}
+	setModule(qrcode, 8, qrsize - 8, true);  // Always black
+#else
 	for (int i = 0; i <= 5; i++)
 		setModule(qrcode, 8, i, getBit(bits, i));
 	setModule(qrcode, 8, 7, getBit(bits, 6));
@@ -535,12 +590,12 @@ static void drawFormatBits(enum qrcodegen_Ecc ecl, enum qrcodegen_Mask mask, uin
 		setModule(qrcode, 14 - i, 8, getBit(bits, i));
 	
 	// Draw second copy
-	int qrsize = qrcodegen_getSize(qrcode);
 	for (int i = 0; i < 8; i++)
 		setModule(qrcode, qrsize - 1 - i, 8, getBit(bits, i));
 	for (int i = 8; i < 15; i++)
 		setModule(qrcode, 8, qrsize - 15 + i, getBit(bits, i));
 	setModule(qrcode, 8, qrsize - 8, true);  // Always black
+#endif
 }
 
 
@@ -552,8 +607,12 @@ testable int getAlignmentPatternPositions(int version, uint8_t result[7]) {
 	if (version == 1)
 		return 0;
 	int numAlign = version / 7 + 2;
+#ifdef K2_QR_SLIM
+	int step = (version*4 + numAlign*2 + 1) / (numAlign*2 - 2) * 2;
+#else
 	int step = (version == 32) ? 26 :
 		(version*4 + numAlign*2 + 1) / (numAlign*2 - 2) * 2;
+#endif
 	for (int i = numAlign - 1, pos = version * 4 + 10; i >= 1; i--, pos -= step)
 		result[i] = pos;
 	result[0] = 6;
@@ -637,7 +696,40 @@ static void applyMask(const uint8_t functionModules[], uint8_t qrcode[], enum qr
 static long getPenaltyScore(const uint8_t qrcode[]) {
 	int qrsize = qrcodegen_getSize(qrcode);
 	long result = 0;
-	
+#ifdef K2_QR_SLIM
+	// Combined row/column run & finder-pattern scan, accumulating black count on the row pass.
+	int black = 0;
+	for (int dir = 0; dir < 2; dir++) {
+		for (int a = 0; a < qrsize; a++) {
+			unsigned char runHistory[7] = {0};
+			bool color = false;
+			unsigned char run = 0;
+			for (int b = 0; b < qrsize; b++) {
+				bool m = getModule(qrcode, dir ? a : b, dir ? b : a);
+				if (!dir && m)
+					black++;
+				if (m == color) {
+					run++;
+					if (run == 5)
+						result += PENALTY_N1;
+					else if (run > 5)
+						result++;
+				} else {
+					addRunToHistory(run, runHistory);
+					if (!color && hasFinderLikePattern(runHistory))
+						result += PENALTY_N3;
+					color = m;
+					run = 1;
+				}
+			}
+			addRunToHistory(run, runHistory);
+			if (color)
+				addRunToHistory(0, runHistory);  // Dummy run of white
+			if (hasFinderLikePattern(runHistory))
+				result += PENALTY_N3;
+		}
+	}
+#else
 	// Adjacent modules in row having same color, and finder-like patterns
 	for (int y = 0; y < qrsize; y++) {
 		unsigned char runHistory[7] = {0};
@@ -690,6 +782,7 @@ static long getPenaltyScore(const uint8_t qrcode[]) {
 		if (hasFinderLikePattern(runHistory))
 			result += PENALTY_N3;
 	}
+#endif
 	
 	// 2*2 blocks of modules having same color
 	for (int y = 0; y < qrsize - 1; y++) {
@@ -703,6 +796,7 @@ static long getPenaltyScore(const uint8_t qrcode[]) {
 	}
 	
 	// Balance of black and white modules
+#ifndef K2_QR_SLIM
 	int black = 0;
 	for (int y = 0; y < qrsize; y++) {
 		for (int x = 0; x < qrsize; x++) {
@@ -710,6 +804,7 @@ static long getPenaltyScore(const uint8_t qrcode[]) {
 				black++;
 		}
 	}
+#endif
 	int total = qrsize * qrsize;  // Note that size is odd, so black/total != 1/2
 	// Compute the smallest integer k >= 0 such that (45-5k)% <= black/total <= (55+5k)%
 	int k = (int)((labs(black * 20L - total * 10L) + total - 1) / total) - 1;
@@ -844,6 +939,12 @@ testable int calcSegmentBitLength(enum qrcodegen_Mode mode, size_t numChars) {
 	if (numChars > (unsigned int)INT16_MAX)
 		return -1;
 	long result = (long)numChars;
+#ifdef K2_QR_SLIM
+	if (mode == qrcodegen_Mode_ALPHANUMERIC)
+		result = (result * 11 + 1) / 2;
+	else
+		result *= 8;
+#else
 	if (mode == qrcodegen_Mode_NUMERIC)
 		result = (result * 10 + 2) / 3;  // ceil(10/3 * n)
 	else if (mode == qrcodegen_Mode_ALPHANUMERIC)
@@ -858,6 +959,7 @@ testable int calcSegmentBitLength(enum qrcodegen_Mode mode, size_t numChars) {
 		assert(false);
 		return -1;
 	}
+#endif
 	assert(result >= 0);
 	if ((unsigned int)result > (unsigned int)INT16_MAX)
 		return -1;
@@ -981,6 +1083,18 @@ struct qrcodegen_Segment qrcodegen_makeEci(long assignVal, uint8_t buf[]) {
 // many characters to fit its length field, or the total bits exceeds INT16_MAX.
 testable int getTotalBits(const struct qrcodegen_Segment segs[], size_t len, int version) {
 	assert(segs != NULL || len == 0);
+#ifdef K2_QR_SLIM
+	(void)len;
+	int numChars  = segs[0].numChars;
+	int bitLength = segs[0].bitLength;
+	int ccbits = numCharCountBits(segs[0].mode, version);
+	if (numChars >= (1L << ccbits))
+		return -1;
+	long result = 4L + ccbits + bitLength;
+	if (result > INT16_MAX)
+		return -1;
+	return (int)result;
+#else
 	long result = 0;
 	for (size_t i = 0; i < len; i++) {
 		int numChars  = segs[i].numChars;
@@ -997,6 +1111,7 @@ testable int getTotalBits(const struct qrcodegen_Segment segs[], size_t len, int
 	}
 	assert(0 <= result && result <= INT16_MAX);
 	return (int)result;
+#endif
 }
 
 
@@ -1004,6 +1119,11 @@ testable int getTotalBits(const struct qrcodegen_Segment segs[], size_t len, int
 // in a QR Code at the given version number. The result is in the range [0, 16].
 static int numCharCountBits(enum qrcodegen_Mode mode, int version) {
 	assert(qrcodegen_VERSION_MIN <= version && version <= qrcodegen_VERSION_MAX);
+#ifdef K2_QR_SLIM
+	if (mode == qrcodegen_Mode_BYTE)
+		return version < 10 ? 8 : 16;
+	return version < 10 ? 9 : 11;
+#else
 	int i = (version + 7) / 17;
 	switch (mode) {
 		case qrcodegen_Mode_NUMERIC     : { static const int temp[] = {10, 12, 14}; return temp[i]; }
@@ -1013,6 +1133,7 @@ static int numCharCountBits(enum qrcodegen_Mode mode, int version) {
 		case qrcodegen_Mode_ECI         : return 0;
 		default:  assert(false);  return -1;  // Dummy value
 	}
+#endif
 }
 
 int qrcodegen_getMinFitVersion(enum qrcodegen_Ecc ecl, size_t dataLen)

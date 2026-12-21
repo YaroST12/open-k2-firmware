@@ -448,7 +448,7 @@ FW_CC_CMD    = $(CC) $(CFLAGS) $(LTO) $(OWN_WERROR) -c $< -o $@
 FW_CXX_CMD   = $(CXX) $(CXXFLAGS) $(LTO) $(OWN_WERROR) -c $< -o $@
 TP_CC_CMD    = $(CC) $(CFLAGS) $(LTO) -Wno-unused-parameter -c $< -o $@
 LFS_CC_CMD   = $(CC) $(CFLAGS) $(LTO) -Wno-unused-parameter -Wno-cast-function-type -include k2/core/lfs_cfg.h -c $< -o $@
-QR_CC_CMD    = $(CC) $(CFLAGS) $(LTO) -DNDEBUG -Wno-unused-parameter -c $< -o $@
+QR_CC_CMD    = $(CC) $(CFLAGS) $(LTO) -DNDEBUG -DK2_QR_SLIM -Wno-unused-parameter -c $< -o $@
 
 $(BUILD_DIR)/%.o: $(SRC_DIR)/%.c $(CFG_STAMP) | $(BUILD_DIR) $(LOGDB_HDR)
 	@echo "  CC    $<"
@@ -658,7 +658,7 @@ TEST_CXX_BINS  = $(patsubst tests/%.cpp, $(HOST_DIR)/%, $(TEST_CXX_SRCS))
 OBJ_DIR        = $(HOST_DIR)/obj
 LIB_OBJS       = $(patsubst %.cpp, $(OBJ_DIR)/lib/%.o, $(TEST_CXX_LIB)) $(patsubst %.c, $(OBJ_DIR)/ext/%.o, $(LFS_SRCS)) $(patsubst %.c, $(OBJ_DIR)/ext/%.o, $(QR_SRCS))
 # The QR generator is C as well, built the same way (its asserts off, as on the device).
-HOST_QR_CMD    = $(HOST_CC) -c -O0 -g -w -DNDEBUG -MMD -MP -I$(QR_DIR) $< -o $@
+HOST_QR_CMD    = $(HOST_CC) -c -O0 -g -w -DNDEBUG -DK2_QR_SLIM -MMD -MP -I$(QR_DIR) $< -o $@
 # littlefs is third-party and the tests' slowest code (test_emlib lists and reads whole directories at capacity): -O2 there
 # (49 s instead of 90 s for test_fill_to_capacity before its churn cut); the firmware's own code stays -O0 for the sanitizers and debuggers.
 # make does not see a change of flags, so the third-party C objects live in their own set, ext (formerly lfs, built at -O0): an
