@@ -63,12 +63,12 @@ inline std::uint16_t crc16(std::span<const std::uint8_t> d) {
     return c;
 }
 
+// One unaligned store each (both ends are little-endian); GCC does not merge byte stores at -Os.
 inline void put16(std::uint8_t* p, std::uint16_t v) {
-    p[0] = static_cast<std::uint8_t>(v);
-    p[1] = static_cast<std::uint8_t>(v >> 8);
+    __builtin_memcpy(p, &v, 2);
 }
 inline void put32(std::uint8_t* p, std::uint32_t v) {
-    for (int i = 0; i < 4; i++) p[i] = static_cast<std::uint8_t>(v >> (8 * i));
+    __builtin_memcpy(p, &v, 4);
 }
 
 // Frames `len` payload bytes already placed at out[3..]: sync, kind, len in front, the CRC behind. Returns the frame length.

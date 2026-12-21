@@ -19,7 +19,7 @@ constexpr std::uint8_t kKeepFree = 3;        // IN queue slots left for command 
 constexpr unsigned kMaxReportsPerPass = 8;   // bounds the work of one main-loop pass; the pipe takes one report per ms
 
 void put32(std::uint8_t* p, std::uint32_t v) {
-    for (int i = 0; i < 4; i++) p[i] = static_cast<std::uint8_t>(v >> (8 * i));
+    __builtin_memcpy(p, &v, 4);
 }
 
 }  // namespace
