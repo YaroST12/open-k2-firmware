@@ -120,7 +120,8 @@ const char* qc_label_name(QcLabel l) {
     return i < std::size(kNames) ? kNames[i] : "";
 }
 
-size_t qc_pps_span_text(const Card& c, char* out, size_t cap) {
+namespace {
+size_t pps_text(const Card& c, char* out, size_t cap, bool amps) {
     if (cap == 0) return 0;
     out[0] = 0;
     unsigned lo = 0, hi = 0;
@@ -131,26 +132,16 @@ size_t qc_pps_span_text(const Card& c, char* out, size_t cap) {
     o.ch('-');
     o.dv(hi);
     o.ch('V');
-    return o.n;
-}
-
-size_t qc_pps_va_text(const Card& c, char* out, size_t cap) {
-    if (cap == 0) return 0;
-    out[0] = 0;
-    unsigned lo = 0, hi = 0;
-    uint16_t max_ma = 0;
-    if (!pps_span(c, lo, hi, max_ma)) return 0;
-    Out o{out, cap};
-    o.dv(lo);
-    o.ch('-');
-    o.dv(hi);
-    o.ch('V');
-    if (max_ma > 0) {
+    if (amps && max_ma > 0) {
         o.ch(' ');
         o.amps(max_ma);
     }
     return o.n;
 }
+}  // namespace
+
+size_t qc_pps_span_text(const Card& c, char* out, size_t cap) { return pps_text(c, out, cap, false); }
+size_t qc_pps_va_text(const Card& c, char* out, size_t cap) { return pps_text(c, out, cap, true); }
 
 size_t qc_pd_va_text(const Card& c, char* out, size_t cap) {
     if (cap == 0) return 0;
@@ -185,9 +176,6 @@ size_t qc_label_justification(const Card& c, char* out, size_t cap, bool k2_row)
         }
     } else if (qc_pps_va_text(c, sub, sizeof sub)) {
         if (!bare) o.str(K2_P("via PPS "));
-        o.str(sub);
-    } else if (qc_pps_span_text(c, sub, sizeof sub)) {
-        if (!bare) o.str(l == QcLabel::Qc4Plus ? K2_P("Qualcomm VID, PPS ") : "PPS ");
         o.str(sub);
     }
     return o.n;
@@ -349,6 +337,11 @@ void fold_repeat(const Card& prev, Card& c) {
     if (pdp_w) c.id.pdp_w = pdp_w;   // the newest reading: an EPR charger first saved under its SPR power
 }
 
+namespace {
+[[gnu::noinline]] int8_t err8(int mv) { return int8_t(std::clamp(mv, -127, 127)); }
+[[gnu::noinline]] uint16_t dv9(unsigned dv) { return uint16_t(std::min(dv, 511u)); }
+}  // namespace
+
 [[gnu::noinline]] void build_into(Card& c, std::span<const ct::Step> steps, const ct::Evidence& ev, ct::HandoverInfo h, Identity id, Context cx,
                                   ct::State state, ct::Reason reason, const Cable& cable, uint8_t resumed, ctsweep::View sweep) {
     c.id = id; c.num_pdos = ev.num_pdos; c.spec_rev = ev.wire_rev; c.ev_flags = ev.flags; c.cable = cable; c.resumed = resumed;
@@ -358,14 +351,12 @@ void fold_repeat(const Card& prev, Card& c) {
     c.state = state; c.reason = reason; c.fw = cx.fw; c.boots = cx.boots; c.uptime_s = cx.uptime_s;
 
     struct GroupAcc {
-        uint8_t passes = 0, fails = 0, skips = 0;
-        bool have_fail = false, have_skip = false, no_response = false, proven = false, listed = false;
+        bool pass = false, fail = false, skip = false, no_response = false, proven = false, listed = false;
         uint8_t pass_detail = 0;
         GroupResult first_fail{}, first_skip{};
     };
     std::array<GroupAcc, kGroups> ga{};
-    struct SpreadEnt { uint16_t mv = 0; int8_t err = 0; };
-    std::array<std::array<SpreadEnt, kSpreadLevels>, kMaxRanges> lvl{};
+    std::array<std::array<uint16_t, kSpreadLevels>, kMaxRanges> lvl_mv{};   // ascending, beside c.spread
     std::array<uint8_t, kMaxRanges> n_lvl{};
 
     for (auto& a : c.spread) a.fill(kSpreadNone);
@@ -382,21 +373,18 @@ void fold_repeat(const Card& prev, Card& c) {
         const GroupResult why{GV::None, 0, det, uint8_t(s.reason), range_step ? uint16_t(0) : target_dv_mv};
 
         if (s.verdict == ct::Verdict::Pass) {
-            if (acc.passes < 255) ++acc.passes;
+            acc.pass = true;
             if (det != uint8_t(fc::Fail::Detected) && det != uint8_t(fc::Fail::NoVoltage)) acc.proven = true;
             else if (det == uint8_t(fc::Fail::NoVoltage)) acc.pass_detail = det;
             else if (acc.pass_detail == 0) acc.pass_detail = det;
             const uint16_t meas_dv_mv = uint16_t(detail::dv_round(s.measured_mv) * 100u);
             if (!range_step && meas_dv_mv > c.group[g].max_mv) c.group[g].max_mv = meas_dv_mv;
         } else if (s.verdict == ct::Verdict::Fail) {
-            if (acc.fails < 255) ++acc.fails;
-            if (!acc.have_fail || (!range_step && acc.first_fail.fail_mv == 0)) {
-                acc.have_fail = true;
-                acc.first_fail = why;
-            }
+            if (!acc.fail || (!range_step && acc.first_fail.fail_mv == 0)) acc.first_fail = why;
+            acc.fail = true;
         } else if (s.verdict == ct::Verdict::Skip) {
-            if (acc.skips < 255) ++acc.skips;
-            if (!acc.have_skip) { acc.have_skip = true; acc.first_skip = why; }
+            if (!acc.skip) acc.first_skip = why;
+            acc.skip = true;
             if (s.reason == ct::Reason::NoQc3Plus) acc.no_response = true;
             if (s.reason == ct::Reason::Advertised && s.group == ct::Group::Pd) acc.listed = true;   // a Light run asks no PD row: the list is its pass
         }
@@ -438,14 +426,12 @@ void fold_repeat(const Card& prev, Card& c) {
                 }
                 if (s.verdict == ct::Verdict::Fail && rg.fail_dv == 0) rg.fail_dv = detail::dv_round(s.mv);
                 if (s.verdict == ct::Verdict::Pass && n_lvl[ri] < kSpreadLevels) {
-                    auto& a = lvl[ri];
-                    const unsigned n = n_lvl[ri];
-                    unsigned at = n;
-                    while (at > 0 && a[at - 1].mv > s.mv) { a[at] = a[at - 1]; --at; }
-                    if (!(at < n && a[at].mv == s.mv)) {
-                        a[at] = {s.mv, int8_t(std::clamp(int(s.measured_mv) - int(s.mv), -127, 127))};
-                        ++n_lvl[ri];
-                    }
+                    auto& mv = lvl_mv[ri];
+                    auto& err = c.spread[ri];
+                    unsigned at = n_lvl[ri]++;
+                    for (; at > 0 && mv[at - 1] > s.mv; --at) { mv[at] = mv[at - 1]; err[at] = err[at - 1]; }
+                    mv[at] = s.mv;
+                    err[at] = err8(int(s.measured_mv) - int(s.mv));
                 }
             }
         }
@@ -470,29 +456,18 @@ void fold_repeat(const Card& prev, Card& c) {
         }
     }
 
-    for (unsigned i = 0; i < kMaxRanges; ++i) {
-        for (unsigned k = 0; k < kSpreadLevels; ++k)
-            c.spread[i][k] = k < n_lvl[i] ? lvl[i][k].err : kSpreadNone;
-        if (i < c.n_ranges) {
-            const auto rw = sweep.apdo(c.range[i].alg, c.range[i].pos);
-            if (!rw) continue;
-            const auto& sm = rw->sum;
-            c.sweep[i] = {
-                int8_t(std::clamp(int(sm.min_err), -127, 127)),
-                int8_t(std::clamp(int(sm.max_err), -127, 127)),
-                int8_t(std::clamp(int(sm.worst_err), -127, 127)),
-                uint16_t(std::min<unsigned>(sm.worst_mv / 100u, 511u)),
-                uint16_t(std::min<unsigned>(sm.peak_mv / 100u, 511u)),
-                uint16_t(std::min<unsigned>(sm.peak_at_mv / 100u, 511u)),
-                uint16_t(std::min<unsigned>(detail::dv_round(sm.fold_mv), 511u)),
-                uint16_t(std::min<unsigned>(detail::dv_round(sm.fold_from_mv), 511u))};
-        }
+    for (unsigned i = 0; i < c.n_ranges; ++i) {
+        const auto rw = sweep.apdo(c.range[i].alg, c.range[i].pos);
+        if (!rw) continue;
+        const auto& sm = rw->sum;
+        c.sweep[i] = {err8(sm.min_err), err8(sm.max_err), err8(sm.worst_err), dv9(sm.worst_mv / 100u), dv9(sm.peak_mv / 100u),
+                      dv9(sm.peak_at_mv / 100u), dv9(detail::dv_round(sm.fold_mv)), dv9(detail::dv_round(sm.fold_from_mv))};
     }
 
     for (unsigned g = 0; g < kGroups; ++g) {
         const GroupAcc& acc = ga[g];
         GroupResult& r = c.group[g];
-        r.verdict = acc.fails ? GV::Fail : acc.no_response ? GV::Skip : acc.passes || acc.listed ? GV::Pass : acc.skips ? GV::Skip : GV::None;
+        r.verdict = acc.fail ? GV::Fail : acc.no_response ? GV::Skip : acc.pass || acc.listed ? GV::Pass : acc.skip ? GV::Skip : GV::None;
         if (r.verdict == GV::Fail) { r.detail = acc.first_fail.detail; r.reason = acc.first_fail.reason; r.fail_mv = acc.first_fail.fail_mv; }
         else if (r.verdict == GV::Pass) r.detail = acc.proven ? uint8_t(0) : acc.pass_detail;
         else if (r.verdict == GV::Skip) { r.detail = acc.first_skip.detail; r.reason = acc.first_skip.reason; }
@@ -578,13 +553,9 @@ size_t encode_card(std::span<uint8_t> out, const Card& c) {
         uint8_t* q = p + off::kV10 + kSweepBytes * i;
         const auto& w = c.sweep[i];
         q[0] = uint8_t(w.min_err); q[1] = uint8_t(w.max_err); q[2] = uint8_t(w.worst_err);
-        const uint32_t w0 = std::min<unsigned>(w.worst_dv, 511u);
-        const uint32_t w1 = std::min<unsigned>(w.peak_dv, 511u);
-        const uint32_t w2 = std::min<unsigned>(w.peak_at_dv, 511u);
-        const uint32_t w3 = std::min<unsigned>(w.fold_dv, 511u);
-        const uint32_t w4 = std::min<unsigned>(w.fold_from_dv, 511u);
-        put32(q + 3, w0 | (w1 << 9) | (w2 << 18) | (w3 << 27));
-        put16(q + 7, uint16_t((w3 >> 5) | (w4 << 4)));
+        // 9 bits each: build_into and decode_card are the only writers, and both keep them there
+        put32(q + 3, uint32_t(w.worst_dv) | uint32_t(w.peak_dv) << 9 | uint32_t(w.peak_at_dv) << 18 | uint32_t(w.fold_dv) << 27);
+        put16(q + 7, uint16_t(w.fold_dv >> 5 | w.fold_from_dv << 4));
     }
     put16(b + 4 + kPayload, bbstore::crc16(0xFFFF, {b, 4 + kPayload}));
     return kMaxRecord;
@@ -627,8 +598,6 @@ bool decode_card(std::span<const uint8_t> payload, Card& c) {
             d.epr[i].dv = get16(q);
             if (!unpack_group(q + 2, d.epr[i].r)) return false;
         }
-    } else {
-        for (unsigned i = 0; i < kEprLevels; ++i) d.epr[i] = {0, {GV::None, 0, 0, 0, 0}};
     }
     if (p[33] >= 5) get_fields(p, d, kCableBlock);
     if (p[33] >= 6) {
