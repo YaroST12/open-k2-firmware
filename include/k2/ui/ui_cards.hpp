@@ -216,6 +216,10 @@ private:
     bool compat_stop() const;
     void drop_caches();
     void check_gen();
+    bool select(uint16_t no, Mode m);
+    bool go(Mode m);         // show `m` and repaint; true: the key is consumed
+    bool go_tail(Mode from);
+    bool leave_tail();
 };
 
 }  // namespace k2
