@@ -665,87 +665,44 @@ private:
     void draw_opp_slot(unsigned slot);
     void draw_toast_overlay(uint32_t now_ms);
     bool restore_under_toast();   // false: only the band was wiped (no page repaint queued)
-    shell::Band shell_;
-    pclink::Tracker pc_;
-    pclink::State pc_state_ K2_BSS_INIT(pclink::State::None);   // the Back slot's corner icon (slot_sig mixes it in)
     void draw_release_notice();   // the toast notices every page shares, and the battery recorder's running dot
     bool battery_dot() const;     // a battery run is in progress and the page may carry its dot
     static constexpr int16_t kBattDot = 5;
     void sync_panel();   // redraws the slots whose label changed since they were drawn
     uint32_t slot_sig(unsigned slot);
-    uint32_t slot_sig_[4] K2_BSS_ZERO;
-    uint32_t opp_sig_[4] K2_BSS_ZERO;
     void draw_slot(unsigned slot);
     void log_timing(uint32_t now_ms);
 
-    orientation::Tracker gravity_;
-    uint32_t rotation_notice_until_ K2_BSS_INIT(0);
     static constexpr const char *kCalibrationNotice = K2_P("Trim issue. Readouts OK");   // compared by pointer
-    const char *notice_ K2_BSS_INIT(nullptr);   // a literal shown on the notice strip instead of the rotation text (refuse_menu)
     void refuse_menu(Menu m, const char *why, uint32_t now_ms);
     void rotation_gesture(uint32_t now_ms);
     void suppress_flipped_arrows();
     void store_orientation(uint8_t rotation);   // writes the orientation fields into /prefs.cfg when they changed
     void draw_rotation_notice(uint32_t now_ms);
-    Layout layout_ K2_BSS_ZERO;
     void refresh_action_views(uint32_t now_ms);
-    unsigned depth_ K2_BSS_INIT(0);
     void update_lit(int k, bool was_held, uint32_t now_ms);
     bool held(int k) const { return down_[k] || remote_down_[k]; }
     UiAction finish_button(UiAction action, uint32_t now_ms);
-    uint32_t lit_since_[4] K2_BSS_ZERO;
-    // The reboot gesture (OK + Back, ui_calc.hpp RebootChord): fed on every key edge, physical or remote. While it is
-    // active the single-key OK / Back events are dropped, each until that key is pressed afresh.
-    RebootChord chord_;
     void feed_chord(uint32_t now_ms);
-    int hold_px_ = -1;              // progress fill drawn so far
-    int hold_left_ = -1;            // countdown drawn so far
-    uint32_t hold_ms_ K2_BSS_INIT(0);          // chord held time at the last card draw
-    UiContext::Frozen snap_prev_ K2_BSS_ZERO; // the live reading one snapshot window ago (note_last compares the next one with it)
-    uint32_t snap_ms_ K2_BSS_INIT(0);          // when snap_prev_ was taken
-    uint32_t sag_level_ms_ K2_BSS_INIT(0);     // last refresh of ctx_.sag_level_mv
-    home::SettledLevel sag_settle_; // the contract level counts for the sag once it has held 1 s
     void update_hold_card(uint32_t now_ms, RebootChord::Step step);
     void draw_hold_card(uint32_t held_ms);
-
-    // What outlives a page is resident: the context (remembered cursors, the trigger draft, the cable meter, the kit), the
-    // charger test session (the run, its results and the wizard stage), the FC release monitor and the share record. The
-    // arena comes last so the pages are gone before anything they point at.
-    UiContext ctx_;
-    ChargerTestSession charger_test_;
-#if K2_PDSTRESS
-    PdStressSession pdstress_;      // after the charger test: it borrows that session's sweep buffer for its record
-#endif
-#if K2_PDSPEC
-    PdSpecSession pdspec_;          // owns its engine (the result stays readable after the run)
-#endif
-    trig::Release fc_release_;
     [[gnu::noinline]] void fc_release_changed(trig::Release::State previous);   // cold: repaint and log a release's end
-    ShareRecord share_rec_;         // the record the Share view shows: filled by the opener before the page exists
-#if K2_TWIN
-    CompatSeed compat_seed_{};      // initial slot seed consumed by build_menu(Menu::Compat)
-#endif
-    StackArena<PageIf, kPageArenaBytes, kPageArenaDepth> pages_;
-
-    uint32_t last_update_ms_ K2_BSS_INIT(0);
-    uint32_t cable_seq_seen_ K2_BSS_INIT(0);   // fusb302::cable_seq() last folded into the link state
-    bool emk_ask_ K2_BSS_INIT(false);          // take_emk_ask(): the last VCONN miss wants the user's Go before the CC cycle
     enum class EmStep : uint8_t { Off, Scan, Gap, Probe };
-    EmStep em_step_ K2_BSS_INIT(EmStep::Off);  // Read cable in flight: the stepped scan, then the CC cycle or the alone miss's probe
-    bool em_cut_ K2_BSS_INIT(false);
     [[gnu::noinline]] void em_poll(uint32_t now_ms);                                  // each tick while em_step_ is not Off
     [[gnu::noinline]] void em_done(bool found, uint32_t start_ms, pd::EmarkerMode mode);   // the read's result into the link state
     void em_cycle_over(uint32_t now_ms);                                                  // the CC cycle is over: the 3 s listen
     [[gnu::noinline]] bool emk_cycle_allowed_now() const;   // rescanbridge::emk_cycle_allowed on the facts of now
     [[gnu::noinline]] bool emk_ask_now() const;             // rescanbridge::emk_ask_first on the facts of now
-    pd::Link link_;
-    pd::CurrentSpikeFilter current_filter_;
-    uint32_t trig_until_ K2_BSS_INIT(0);
-    pd::Choice trig_choice_ K2_BSS_ZERO;
-
-    // Timing for the [UI] log: static draw time and the slowest update after a page change.
-    uint32_t full_us_ K2_BSS_INIT(0), field_max_us_ K2_BSS_INIT(0), page_since_ms_ K2_BSS_INIT(0);
-    uint32_t full_px_ K2_BSS_INIT(0);   // pixels the current page's last full paint sent: what replaying it to erase it would cost
+    void start_full_clear();
+    void reset_paint_pipeline();
+    void pump_paint(uint32_t now_ms);
+    void hr_recover_poll(uint32_t now_ms);
+    void reset_gap_poll(uint32_t now_ms);
+    void present_poll(uint32_t now_ms);
+    void present_say(const char *text, uint32_t now_ms);
+#if K2_PDLIMIT
+    void lim_refused_poll();   // a give-up for a refusing charger: the off path hands the sink the real list
+#endif
 
     // Progressive slice-paint state (keeps each call under the 20 ms pass ceiling).
     struct BudgetScope {
@@ -770,83 +727,130 @@ private:
         }
         bool more() const { return ui.ctx_.budget && ui.ctx_.budget->more; }
     };
-    void start_full_clear();
-    void reset_paint_pipeline();
-    void pump_paint(uint32_t now_ms);
-    uint32_t (*paint_clock_)() K2_BSS_INIT(nullptr);
-    uint32_t paint_t0_us_ K2_BSS_INIT(0);
-    uint64_t paint_px0_ K2_BSS_INIT(0);
-    int16_t clear_y_ K2_BSS_INIT(0);
-    int16_t clear_y1_ K2_BSS_INIT(0);
-    Orientation orient_ = kDefaultOrientation;
+
+    // --- Hot scalars & flags first (offset 0..~450 B, within Thumb 16-bit and Thumb-2 #imm12 range) ---
+    // Hottest 1-byte fields in offset 0..31 (16-bit ldrb/strb).
     Page page_ K2_BSS_INIT(Page::Home);
-    Menu stack_[3] = {Menu::Count, Menu::Count, Menu::Count};
-    raguard::CrossKind cross_seen_ K2_BSS_INIT(raguard::CrossKind::None);   // the crossed-CC verdict last logged ([LINK] cc cross=...)
-    pd::PdVerdict pd_verdict_seen_ K2_BSS_INIT(pd::PdVerdict::Pending);     // the PD verdict last logged ([LINK] pd verdict=...)
-    uint32_t ct_seen_ms_ K2_BSS_INIT(0);   // last tick with a charger test running: its closing re-attach keeps the held offers
-    bool rotation_lock_ K2_BSS_INIT(false);
-    bool rotation_chord_ K2_BSS_INIT(false);
-    bool rotate_buttons_ K2_BSS_INIT(false);
-    bool suppress_rotated_press_[4] K2_BSS_ZERO;
-    uint8_t rotation_steps_ K2_BSS_INIT(0);
-    uint8_t requested_rotation_ = 0xFF;
-    bool rotation_notice_drawn_ K2_BSS_INIT(false);
-    pd::HrRecovery hr_recover_;   // link_reset's sink Hard Reset: a source that stays dark is woken once (hr_recover_poll)
-    void hr_recover_poll(uint32_t now_ms);
-    bool reset_gap_ K2_BSS_INIT(false);
-    uint32_t reset_gap_until_ K2_BSS_INIT(0);
-    void reset_gap_poll(uint32_t now_ms);
-    pd::PresentRead present_;     // present_cable's re-attach and survey
-    uint32_t present_req0_ K2_BSS_INIT(0);   // emk_spoof::requests() when the Rd came back
-    bool present_asked_ K2_BSS_INIT(false);
-    emkra::Refuse present_why_ K2_BSS_INIT(emkra::Refuse::None);   // the Ra's refusal behind the last Refused (None: not the Ra)
-    bool present_noisy_ K2_BSS_INIT(false);
-    void present_poll(uint32_t now_ms);
-    void present_say(const char *text, uint32_t now_ms);
-#if K2_PDLIMIT
-    void lim_refused_poll();   // a give-up for a refusing charger: the off path hands the sink the real list
-#endif
-    int8_t conn_lock_ = -1;   // open_connection / open_place -> build_menu: the place tab (Charger / Cable / Device)
-    bool conn_actions_next_ K2_BSS_INIT(false);   // open_place_actions / open_connection(spoof) -> build_menu: open on Actions sub-page
-    bool conn_overview_next_ K2_BSS_INIT(false);  // ring_show(Pos::Link) / open_place -> build_menu: open on 3-slice Overview
-    bool place_next_ K2_BSS_INIT(false); // ring_show -> build_menu: the PD diagnosis opens as the Log place
-    bool ring_view_ K2_BSS_INIT(true);      // the keys walk the ring (boots in it, on Home)
-    bool ring_landing_ K2_BSS_INIT(false);  // ring_show builds: the next page lands in the ring view, not entered
-    uint8_t views_ K2_BSS_INIT(0);          // the kept view of Numbers and Graph (ring::kViewLines / kViewRipple)
-    bool pressed_[4] K2_BSS_ZERO;          // lit, indexed by Button
-    bool down_[4] K2_BSS_ZERO;             // physically down
-    bool remote_down_[4] K2_BSS_ZERO;      // a remote +/- is held, indexed by the physical key it lights
-    uint8_t remote_key_[4] = {0xFF, 0xFF, 0xFF, 0xFF};   // by logical button: the physical key lit at press
-    bool suppress_chord_[4] K2_BSS_ZERO;
-    bool hold_shown_ K2_BSS_INIT(false);       // the reboot HoldCard is on screen
-    bool extremes_live_ K2_BSS_INIT(false);    // VBUS was live at the last tick: a rising edge resets the Home peaks and cards
-    bool pdstress_note_ K2_BSS_INIT(false);    // a footer note (the PD Stress run's line or the loop lock) was on screen last tick
-    bool batt_dot_ K2_BSS_INIT(false);         // a battery run was in progress last tick (its dot on screen, draw_release_notice)
-    bool timing_pending_ K2_BSS_INIT(false);
-    bool booting_ K2_BSS_INIT(false);
+    bool ring_view_ K2_BSS_INIT(true);          // the keys walk the ring (boots in it, on Home)
+    bool ring_landing_ K2_BSS_INIT(false);      // ring_show builds: the next page lands in the ring view, not entered
+    uint8_t views_ K2_BSS_INIT(0);              // the kept view of Numbers and Graph (ring::kViewLines / kViewRipple)
     bool paint_pending_ K2_BSS_INIT(false);
-    bool paint_off_ K2_BSS_INIT(false);        // idle power: the screen is off, pump_paint() draws nothing
-    bool alert_over_ K2_BSS_INIT(false);       // the live W or A is over the contract (set in tick, ~100 ms cadence)
+    bool paint_off_ K2_BSS_INIT(false);         // idle power: the screen is off, pump_paint() draws nothing
     bool paint_blank_ K2_BSS_INIT(false);
     bool clear_pending_ K2_BSS_INIT(false);
     bool clear_full_lcd_ K2_BSS_INIT(false);
+    bool static_pending_ K2_BSS_INIT(false);
+    bool panel_pending_ K2_BSS_INIT(false);
+    bool opp_pending_ K2_BSS_INIT(false);
+    uint8_t panel_mask_ K2_BSS_INIT(0);
+    uint8_t opp_mask_ K2_BSS_INIT(0);
     bool chrome_gaps_pending_ K2_BSS_INIT(false);
     bool toast_clear_pending_ K2_BSS_INIT(false);
+    bool timing_in_flight_ K2_BSS_INIT(false);
+    bool timing_pending_ K2_BSS_INIT(false);
+    bool booting_ K2_BSS_INIT(false);
+    bool hold_shown_ K2_BSS_INIT(false);        // the reboot HoldCard is on screen
+    bool rotation_notice_drawn_ K2_BSS_INIT(false);
+    uint8_t requested_rotation_ = 0xFF;
+    bool rotation_lock_ K2_BSS_INIT(false);
+    bool rotate_buttons_ K2_BSS_INIT(false);
+    bool rotation_chord_ K2_BSS_INIT(false);
+    uint8_t rotation_steps_ K2_BSS_INIT(0);
+    Orientation orient_ = kDefaultOrientation;
+    Menu stack_[3] = {Menu::Count, Menu::Count, Menu::Count};
+    EmStep em_step_ K2_BSS_INIT(EmStep::Off);   // Read cable in flight: the stepped scan, then the CC cycle or the alone miss's probe
+
+    // Hottest 32-bit words in offset 32..124 (16-bit ldr/str).
+    unsigned depth_ K2_BSS_INIT(0);
+    uint32_t last_update_ms_ K2_BSS_INIT(0);
+    const char *notice_ K2_BSS_INIT(nullptr);   // a literal shown on the notice strip instead of the rotation text (refuse_menu)
+    uint32_t (*paint_clock_)() K2_BSS_INIT(nullptr);
+    uint32_t rotation_notice_until_ K2_BSS_INIT(0);
+    uint32_t full_us_ K2_BSS_INIT(0), field_max_us_ K2_BSS_INIT(0), page_since_ms_ K2_BSS_INIT(0);
+    uint32_t full_px_ K2_BSS_INIT(0);           // pixels the current page's last full paint sent: what replaying it to erase it would cost
+    uint32_t paint_t0_us_ K2_BSS_INIT(0);
+    uint32_t snap_ms_ K2_BSS_INIT(0);           // when snap_prev_ was taken
+    uint32_t sag_level_ms_ K2_BSS_INIT(0);      // last refresh of ctx_.sag_level_mv
+    uint32_t ct_seen_ms_ K2_BSS_INIT(0);        // last tick with a charger test running: its closing re-attach keeps the held offers
+    uint32_t cable_seq_seen_ K2_BSS_INIT(0);    // fusb302::cable_seq() last folded into the link state
+    uint32_t trig_until_ K2_BSS_INIT(0);
+    uint32_t hold_ms_ K2_BSS_INIT(0);           // chord held time at the last card draw
+    uint32_t reset_gap_until_ K2_BSS_INIT(0);
+    uint32_t present_req0_ K2_BSS_INIT(0);      // emk_spoof::requests() when the Rd came back
+    int hold_px_ = -1;                          // progress fill drawn so far
+    int hold_left_ = -1;                        // countdown drawn so far
+    int16_t clear_y_ K2_BSS_INIT(0);
+    int16_t clear_y1_ K2_BSS_INIT(0);
+
+    // Remaining compact flags, key arrays and small structs (all well below 4096 B).
+    bool pressed_[4] K2_BSS_ZERO;               // lit, indexed by Button
+    bool down_[4] K2_BSS_ZERO;                  // physically down
+    bool remote_down_[4] K2_BSS_ZERO;           // a remote +/- is held, indexed by the physical key it lights
+    uint8_t remote_key_[4] = {0xFF, 0xFF, 0xFF, 0xFF};   // by logical button: the physical key lit at press
+    bool suppress_chord_[4] K2_BSS_ZERO;
+    bool suppress_rotated_press_[4] K2_BSS_ZERO;
+    bool extremes_live_ K2_BSS_INIT(false);     // VBUS was live at the last tick: a rising edge resets the Home peaks and cards
+    bool pdstress_note_ K2_BSS_INIT(false);     // a footer note (the PD Stress run's line or the loop lock) was on screen last tick
+    bool batt_dot_ K2_BSS_INIT(false);          // a battery run was in progress last tick (its dot on screen, draw_release_notice)
+    bool alert_over_ K2_BSS_INIT(false);        // the live W or A is over the contract (set in tick, ~100 ms cadence)
     bool replug_hint_ K2_BSS_INIT(false);       // set_replug_hint: the hand-back's "no Request" result, this attach
     bool capture_state_ K2_BSS_INIT(false);
     bool capture_toast_visible_ K2_BSS_INIT(false);
     bool capture_paint_critical_ K2_BSS_INIT(false);
-    bool static_pending_ K2_BSS_INIT(false);
-    bool panel_pending_ K2_BSS_INIT(false);
-    bool opp_pending_ K2_BSS_INIT(false);
-    bool timing_in_flight_ K2_BSS_INIT(false);
-    uint8_t panel_mask_ K2_BSS_INIT(0);
-    uint8_t opp_mask_ K2_BSS_INIT(0);
+    bool emk_ask_ K2_BSS_INIT(false);           // take_emk_ask(): the last VCONN miss wants the user's Go before the CC cycle
+    bool em_cut_ K2_BSS_INIT(false);
+    int8_t conn_lock_ = -1;                     // open_connection / open_place -> build_menu: the place tab (Charger / Cable / Device)
+    bool conn_actions_next_ K2_BSS_INIT(false); // open_place_actions / open_connection(spoof) -> build_menu: open on Actions sub-page
+    bool conn_overview_next_ K2_BSS_INIT(false);// ring_show(Pos::Link) / open_place -> build_menu: open on 3-slice Overview
+    bool place_next_ K2_BSS_INIT(false);        // ring_show -> build_menu: the PD diagnosis opens as the Log place
+    raguard::CrossKind cross_seen_ K2_BSS_INIT(raguard::CrossKind::None);   // the crossed-CC verdict last logged ([LINK] cc cross=...)
+    pd::PdVerdict pd_verdict_seen_ K2_BSS_INIT(pd::PdVerdict::Pending);     // the PD verdict last logged ([LINK] pd verdict=...)
+    pclink::State pc_state_ K2_BSS_INIT(pclink::State::None);               // the Back slot's corner icon (slot_sig mixes it in)
+    bool reset_gap_ K2_BSS_INIT(false);
+    bool present_asked_ K2_BSS_INIT(false);
+    emkra::Refuse present_why_ K2_BSS_INIT(emkra::Refuse::None);            // the Ra's refusal behind the last Refused (None: not the Ra)
+    bool present_noisy_ K2_BSS_INIT(false);
 #if K2_PDLIMIT
     bool lim_comeback_scrub_ K2_BSS_INIT(false);
+    bool lim_refused_ K2_BSS_INIT(false);       // the give-up lim_refused_poll() acted on
     uint32_t lim_comeback_scrub_at_ms_ K2_BSS_INIT(0);
-    bool lim_refused_ K2_BSS_INIT(false);   // the give-up lim_refused_poll() acted on
 #endif
+    uint64_t paint_px0_ K2_BSS_INIT(0);
+    uint32_t slot_sig_[4] K2_BSS_ZERO;
+    uint32_t opp_sig_[4] K2_BSS_ZERO;
+    uint32_t lit_since_[4] K2_BSS_ZERO;
+    Layout layout_ K2_BSS_ZERO;
+    shell::Band shell_;
+    pclink::Tracker pc_;
+    orientation::Tracker gravity_;
+    // The reboot gesture (OK + Back, ui_calc.hpp RebootChord): fed on every key edge, physical or remote. While it is
+    // active the single-key OK / Back events are dropped, each until that key is pressed afresh.
+    RebootChord chord_;
+    UiContext::Frozen snap_prev_ K2_BSS_ZERO;   // the live reading one snapshot window ago (note_last compares the next one with it)
+    home::SettledLevel sag_settle_;             // the contract level counts for the sag once it has held 1 s
+    pd::Choice trig_choice_ K2_BSS_ZERO;
+    pd::CurrentSpikeFilter current_filter_;
+    pd::HrRecovery hr_recover_;                 // link_reset's sink Hard Reset: a source that stays dark is woken once (hr_recover_poll)
+    pd::PresentRead present_;                   // present_cable's re-attach and survey
+    pd::Link link_;
+    trig::Release fc_release_;
+
+    // What outlives a page is resident: ctx_ sits right after the hot scalars & small trackers,
+    // followed by the large sessions and share record, and the page arena LAST so live pages
+    // are destroyed before anything they point at.
+    UiContext ctx_;
+#if K2_TWIN
+    CompatSeed compat_seed_{};                  // initial slot seed consumed by build_menu(Menu::Compat)
+#endif
+    ShareRecord share_rec_;                     // the record the Share view shows: filled by the opener before the page exists
+    ChargerTestSession charger_test_;
+#if K2_PDSTRESS
+    PdStressSession pdstress_;                  // after the charger test: it borrows that session's sweep buffer for its record
+#endif
+#if K2_PDSPEC
+    PdSpecSession pdspec_;                      // owns its engine (the result stays readable after the run)
+#endif
+    StackArena<PageIf, kPageArenaBytes, kPageArenaDepth> pages_;
 };
 
 }  // namespace k2
