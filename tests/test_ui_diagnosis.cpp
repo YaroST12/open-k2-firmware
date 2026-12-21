@@ -146,6 +146,9 @@ static void test_page_empty() {
 static void test_place_stamp_replaces_top() {
     const diag::Report case1 = diag_fixture::case1();
     CHECK(diag::screen::names_top_finding(case1));
+    const pd::Contract kept = g_stub.contract;
+    g_stub.contract = {};
+    g_stub.contract.valid = true; g_stub.contract.mv = 20000; g_stub.contract.op_ma = 3000; g_stub.contract.max_ma = 3000;
     g_stub.diag_report = case1;
     g_stub.diag_state = 1;
     Ui &ui = fresh_ui();
@@ -155,7 +158,9 @@ static void test_place_stamp_replaces_top() {
     ui.tick(t += 100);
     while (ui.painting()) ui.tick(t += 20);
     const unsigned rows = diag::screen::row_count(case1);
-    CHECK_EQ(ui.diagnosis_page().list_state().count, int(rows) - 1);   // the screen rows less the stamped one
+    const int facts = 2;   // the contract in force and the session's length, after the findings
+    CHECK_EQ(ui.diagnosis_page().list_state().count, int(rows) - 1 + facts);   // the screen rows less the stamped one
+    CHECK(!ui.context().toast.active(t));   // the stamp says the verdict: no pill repeats it
     // the stamp's sub-line (y = stamp + 31 .. 43) carries ink: the top finding's note
     const int y0 = kit::kBelowBar + DiagnosisPage::kStampSubY;
     int ink = 0;
@@ -172,7 +177,13 @@ static void test_place_stamp_replaces_top() {
     ui.tick(t += 100);
     ui.tick(t += 100);
     while (ui.painting()) ui.tick(t += 20);
-    CHECK_EQ(ui.diagnosis_page().list_state().count, int(diag::screen::row_count(healthy)));
+    CHECK_EQ(ui.diagnosis_page().list_state().count, int(diag::screen::row_count(healthy)) + facts);
+    CHECK(!ui.context().toast.active(t));
+    g_stub.diag_state = 2;   // a finished session: its contract is gone, its length stays
+    ui.tick(t += 300);
+    while (ui.painting()) ui.tick(t += 20);
+    CHECK_EQ(ui.diagnosis_page().list_state().count, int(diag::screen::row_count(healthy)) + 1);
+    g_stub.contract = kept;
     ui.on_button(Button::Back, ButtonEvent::Short, t + 100);
 }
 
@@ -187,7 +198,7 @@ static void test_verdict_toast_times_out() {
     Ui &ui = fresh_ui();
     ui.tick(1000);
     std::uint32_t t = 1100;
-    ui.open_place(bench::Place::Log, t);
+    CHECK(ui.push_menu(Menu::Diagnosis, t));
     ui.tick(t += 100);
     while (ui.painting()) ui.tick(t += 20);
     CHECK(ui.context().toast.active(t));
@@ -205,7 +216,7 @@ static void test_verdict_toast_times_out() {
     const int err = count_px(kError);
     for (int i = 0; i < 400; i++) ui.tick(t += 20);
     CHECK_EQ(count_px(kError), err);
-    CHECK(err > 100);
+    CHECK(err > 30);   // the finding's cell and the pill's frame
 }
 
 // "Link OK, K2 is sink" over a Warn finding: the stamp stays amber for the finding, the chip is neutral and times out (no standing pill).
@@ -218,7 +229,7 @@ static void test_sink_verdict_is_no_standing_pill() {
     Ui &ui = fresh_ui();
     ui.tick(1000);
     std::uint32_t t = 1100;
-    ui.open_place(bench::Place::Log, t);
+    CHECK(ui.push_menu(Menu::Diagnosis, t));
     ui.tick(t += 100);
     while (ui.painting()) ui.tick(t += 20);
     CHECK(ui.context().toast.active(t));

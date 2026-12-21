@@ -650,17 +650,23 @@ bool PageBase::kv_below(const kit::KvLayout &L, int rows, bool admit_last) {
 // ---------------------------------------------------------------------------------------
 
 namespace {
-// Meter > Lines (KvTable, 208x240): the four line volts, then Rp, the D+/D- classifier, VREF + MCU temp and the verdict, one
-// 26 px row each from y 4 (ends y 212). Values right-aligned to x 202 in 12 cells after a dot leader; the verdict row
-// (the last) takes 18 cells and no leader (kLnKvWide).
-constexpr int kLnRows = 8;
+// Meter > Lines (KvTable, 208x240): the four line volts as a 2x2 block (D+ D-, CC1 CC2, each cell a half-width table), then Rp,
+// the D+/D- classifier, VREF + MCU temp and the verdict, one 26 px row each from y 4 (ends y 160). Values right-aligned to x 202
+// in 12 cells after a dot leader; the verdict row (the last) takes 18 cells and no leader (kLnKvWide).
+constexpr int kLnRows = 6, kLnPairRows = 2, kLnVolts = 4;
+constexpr int16_t kLnHalfW = 104;
+constexpr kit::KvLayout ln_pair(int row) {   // on a half surface (ln_half)
+    return {static_cast<int16_t>(4 + row * 26), 26, 6, nullptr, nullptr, static_cast<int16_t>(98 - 5 * 8), 5, Align::Right};
+}
+constexpr Surface ln_half(const Surface &c, int col) { return {static_cast<int16_t>(c.x + col * kLnHalfW), c.y, static_cast<int16_t>(col ? c.w - kLnHalfW : kLnHalfW), c.h}; }
 constexpr kit::KvLayout kLnKv{4, 26, 6, nullptr, nullptr, static_cast<int16_t>(202 - 12 * 8), 12, Align::Right};
 constexpr kit::KvLayout kLnKvWide{4, 26, 6, nullptr, nullptr, static_cast<int16_t>(202 - 18 * 8), 18, Align::Right};
 constexpr kit::KvLayout kLnKvLast{kit::kv_row_y(kLnKvWide, kLnRows - 1), 26, 6, nullptr, nullptr, kLnKvWide.value_x, 18, Align::Right};
 static_assert(kit::kv_row_y(kLnKv, kLnRows) <= 240, "the Lines rows fit the 240 px body");
 static_assert(6 + 6 * 8 < kLnKvWide.value_x, "the verdict key (Result) ends before its value box");
-constexpr const char *kLnLabels[kLnRows] = {"D+", "D-", "CC1", "CC2", "Rp", K2_P("D+/D-"), "VREF", K2_P("Result")};
-constexpr uint8_t kLnChars[kLnRows] = {5, 5, 5, 5, 12, 12, 12, 18};
+constexpr const char *kLnVoltKeys[kLnVolts] = {"D+", "D-", "CC1", "CC2"};
+constexpr const char *kLnLabels[kLnRows - kLnPairRows] = {"Rp", K2_P("D+/D-"), "VREF", K2_P("Result")};
+constexpr uint8_t kLnVerdictChars = 18;
 constexpr int32_t kLnFaintMv = 100;                         // a line under 0.1 V reads as nothing on it
 
 uint16_t tone_ink(Tone t) { return t == Tone::Caution ? kCaution : t == Tone::Dim ? kDim : kText; }
@@ -673,16 +679,31 @@ void LinesPage::draw_static() {
         if (bg && !bg->admit(140 * kBarH, true)) return;
         title_bar();
         if (!ctx_.blank) gfx_fill(c, 0, 0, c.w, kLnKv.y0, kBg);
-        kit::kv_cells(c, kLnKv, cells_, kLnRows - 1, kLnChars);
-        kit::kv_cells(c, kLnKvLast, &cells_[kLnRows - 1], 1);
+        for (int i = 0; i < kLnVolts; i++) kit::kv_cells(ln_half(c, i & 1), ln_pair(i >> 1), &cells_[i], 1);
+        for (int r = kLnPairRows; r < kLnRows; r++) {
+            const bool last = r == kLnRows - 1;
+            kit::KvLayout l = last ? kLnKvLast : kLnKv;
+            if (!last) l.y0 = kit::kv_row_y(kLnKv, r);
+            kit::kv_cells(c, l, &cells_[kLnVolts + r - kLnPairRows], 1);
+        }
         static_step_ = 1;
     }
     while (static_step_ >= 1 && static_step_ <= kLnRows) {
         const int r = static_step_ - 1;
         if (bg && !bg->admit(ctx_.blank ? 600 : 3800, true)) return;
-        const kit::KvLayout &l = r == kLnRows - 1 ? kLnKvWide : kLnKv;
-        if (!ctx_.blank) kit::kv_ground_row(c, l, kLnLabels[r], r, kLnChars, 0);
-        kit::kv_static_row(c, l, kLnLabels[r], r, r == kLnRows - 1);
+        if (r < kLnPairRows) {
+            for (int col = 0; col < 2; col++) {
+                const Surface half = ln_half(c, col);
+                const char *key = kLnVoltKeys[r * 2 + col];
+                if (!ctx_.blank) kit::kv_ground_row(half, ln_pair(r), key, 0, nullptr, 0);
+                kit::kv_static_row(half, ln_pair(r), key, 0, false);
+            }
+        } else {
+            const kit::KvLayout &l = r == kLnRows - 1 ? kLnKvWide : kLnKv;
+            const char *key = kLnLabels[r - kLnPairRows];
+            if (!ctx_.blank) kit::kv_ground_row(c, l, key, r, nullptr, 0);
+            kit::kv_static_row(c, l, key, r, r == kLnRows - 1);
+        }
         static_step_++;
     }
     if (static_step_ == kLnRows + 1) {
@@ -722,8 +743,8 @@ bool LinesPage::paint_verdict(const std::optional<adc::Reading> &r, uint32_t now
     if (!pg::put_field(cells_[6], bg, vref.view(), r ? kText : kDim)) return false;
     const std::string_view m = v.main.view(), ex = v.extra.view();
     StrBuf<40> w;
-    if (ex.empty() || ex.size() > kLnChars[7]) w.put(m);
-    else if (m.size() + 1 + ex.size() <= kLnChars[7]) w.put(m).put_char(' ').put(ex);
+    if (ex.empty() || ex.size() > kLnVerdictChars) w.put(m);
+    else if (m.size() + 1 + ex.size() <= kLnVerdictChars) w.put(m).put_char(' ').put(ex);
     else w.put(ex);
     return pg::put_field(cells_[7], bg, w.view(), tone_ink(v.tone));
 }
