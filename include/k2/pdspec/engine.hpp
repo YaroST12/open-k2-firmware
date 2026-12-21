@@ -89,7 +89,6 @@ struct ProbeState {
     ProbeVars v{};
     Matrix mx{};
 };
-inline constexpr Matrix kNoMatrix{};   // matrix() of an engine that never started
 inline constexpr std::size_t kProbeBytes = sizeof(ProbeState);
 static_assert(alignof(ProbeState) <= 4, "lent from an int16_t buffer aligned to 4");
 constexpr bool pool_fits_every_list() {
@@ -437,7 +436,7 @@ public:
     std::uint32_t elapsed_ms(std::uint32_t now_ms) const { return running_ ? now_ms - t0_ : end_ms_ - t0_; }
     const std::array<Agg, kChecks>& agg() const { return agg_; }
     const Agg& agg(Check c) const { return agg_[static_cast<std::size_t>(c)]; }
-    const Matrix& matrix() const { return pb_ ? pb_->mx : kNoMatrix; }   // the verdict per (check, level): the record's matrix
+    const Matrix& matrix() const { return pb_->mx; }   // the verdict per (check, level), of a started engine: the record's matrix
     const Timers& timers() const { return tm_; }
     std::uint8_t suspects() const { return suspect_; }
     std::uint16_t holds() const { return holds_; }   // levels looked at longer (Ph::Hold) over the run
