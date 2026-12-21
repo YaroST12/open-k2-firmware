@@ -136,7 +136,7 @@ RemoteEvent Remote::poll() {
     while (tail_ != head_) {
         const Slot &s = queue_[tail_];
         usb::set_reply_route(s.route);
-        std::array<uint8_t, remote::kFrameSize> out{};
+        std::array<uint8_t, remote::kFrameSize> out;
         const bool answer = remote::handle_request(std::span<const uint8_t>(s.data, s.len), *this, out);
         if (answer) {
             if (out[4] != 0) {

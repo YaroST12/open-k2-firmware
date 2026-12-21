@@ -966,43 +966,86 @@ size_t encode_oppo(std::span<uint8_t> out, const OppoView &v, uint8_t part) {
 
 namespace detail {
 
-bool reply_status(FrameCtx &f, Status st) {
-    build_response(std::span<uint8_t, kFrameSize>(f.out, kFrameSize), f.cmd, f.seq, st, {});
+bool finish_reply(uint8_t *out, uint8_t cmd, uint8_t seq, int32_t res) {
+    Status st = Status::Ok;
+    size_t n = static_cast<size_t>(res);
+    if (res < 0) {
+        const uint32_t u = static_cast<uint32_t>(-res);
+        st = static_cast<Status>(u & 0xFFu);
+        n = u >> 8;
+    }
+    const size_t len = std::min(n, kMaxRspPayload);
+    out[0] = kRspMagic0;
+    out[1] = kRspMagic1;
+    out[2] = cmd;
+    out[3] = seq;
+    out[4] = static_cast<uint8_t>(st);
+    out[5] = static_cast<uint8_t>(len);
+    if (len < kMaxRspPayload) __builtin_memset(out + kRspHeader + len, 0, kMaxRspPayload - len);
     return true;
 }
 
-bool reply_bad_len(FrameCtx &f) { return reply_status(f, Status::BadLength); }
-bool reply_bad_arg(FrameCtx &f) { return reply_status(f, Status::BadArg); }
-bool reply_need_confirm(FrameCtx &f) { return reply_status(f, Status::NeedConfirm); }
-
-bool reply_byte(FrameCtx &f, Status st, uint8_t v) {
-    f.buf[0] = v;
-    build_response(std::span<uint8_t, kFrameSize>(f.out, kFrameSize), f.cmd, f.seq, st,
-                   std::span<const uint8_t>(f.buf, 1));
-    return true;
-}
-
-bool reply_ok(FrameCtx &f, size_t n) {
-    build_response(std::span<uint8_t, kFrameSize>(f.out, kFrameSize), f.cmd, f.seq, Status::Ok,
-                   std::span<const uint8_t>(f.buf, n));
-    return true;
-}
-
-bool reply_ok_byte(FrameCtx &f, uint8_t v) { return reply_byte(f, Status::Ok, v); }
-
-bool reply_status_or_byte(FrameCtx &f, Status st, uint8_t v) {
-    if (st != Status::Ok) return reply_status(f, st);
-    return reply_ok_byte(f, v);
-}
-
-bool reply_chunk_hdr(FrameCtx &f, size_t hdr_off, uint16_t off, uint16_t total, size_t n, size_t stride) {
-    uint8_t *h = f.buf + hdr_off;
-    h[0] = static_cast<uint8_t>(off);
-    h[1] = static_cast<uint8_t>(off >> 8);
-    h[2] = static_cast<uint8_t>(total);
-    h[3] = static_cast<uint8_t>(total >> 8);
+int32_t chunk_hdr(uint8_t *buf, size_t hdr_off, uint16_t off, uint16_t total, size_t n, size_t stride) {
+    uint8_t *h = buf + hdr_off;
+    wr16(h, off);
+    wr16(h + 2, total);
     h[4] = static_cast<uint8_t>(n);
-    return reply_ok(f, hdr_off + 5 + n * stride);
+    return static_cast<int32_t>(hdr_off + 5 + n * stride);
+}
+
+int32_t chunk_read(const ChunkSpec &c, ChunkReader reader, void *ctx) {
+    if (c.off > c.total) return kErrBadArg;
+    const size_t want = std::min<size_t>(c.max_chunk, c.total - c.off);
+    const size_t n = want ? std::min(want, reader(ctx, c.off, std::span<uint8_t>(c.buf + c.hdr_off + 5, want))) : 0;
+    return chunk_hdr(c.buf, c.hdr_off, c.off, c.total, n);
+}
+
+int32_t spec_read_empty(uint8_t *buf, uint32_t run, uint16_t off) {
+    if (off > 0) return kErrBadArg;
+    wr32(buf, run);
+    wr16(buf + 4, 0);
+    wr16(buf + 6, 0);
+    buf[8] = 0;
+    return static_cast<int32_t>(kCtSpecRowsHeader);
+}
+
+#if K2_EEPROM_WRITE || K2_EEPROM_CAL_CLEAR
+int32_t eeprom_cas_rsp(uint8_t *buf, const CasRsp &r) {
+    buf[0] = r.err;
+    buf[1] = r.flags;
+    __builtin_memcpy(buf + 2, r.before, r.len);
+    __builtin_memcpy(buf + 2 + r.len, r.after, r.len);
+    return static_cast<int32_t>(2 + 2 * size_t(r.len));
+}
+#endif
+
+int parse_magic_reset(std::span<const uint8_t> p, uint32_t magic) {
+    if (p.size() != 4 && p.size() != 5) return -1;
+    if (rd32(p.data()) != magic || (p.size() == 5 && p[4] > 1)) return -2;
+    return p.size() == 5 ? p[4] : 0;
+}
+
+Status check_sub_len(std::span<const uint8_t> p, size_t want) {
+    if (want == 0) return Status::BadArg;
+    return p.size() == want ? Status::Ok : Status::BadLength;
+}
+
+Status parse_power_set(std::span<const uint8_t> p, PowerSet &s) {
+    const uint8_t mask = p[0];
+    if ((mask & ~kPowerMaskAll) != 0 || p.size() != power_set_len(mask)) return Status::BadLength;
+    s = {};
+    s.mask = mask;
+    size_t i = 1;
+    if (mask & kPowerBright) s.bright = p[i++];
+    if (mask & kPowerDimBright) s.dim_bright = p[i++];
+    if (mask & kPowerDimAfter) { s.dim_after_s = rd16(&p[i]); i += 2; }
+    if (mask & kPowerOffAfter) { s.off_after_s = rd16(&p[i]); i += 2; }
+    if (mask & kPowerForce) s.force = p[i++];
+    if (mask & kPowerForceDiv) s.force_div = p[i++];
+    if (mask & kPowerWake) s.wake_remote = p[i++];
+    const bool div_ok = s.force_div <= 8 && (s.force_div & (s.force_div - 1)) == 0;
+    if (s.bright > 100 || s.dim_bright > 100 || s.force > 3 || !div_ok || s.wake_remote > 1) return Status::BadArg;
+    return Status::Ok;
 }
 
 Status validate_charger_units(std::span<const uint8_t> p) {

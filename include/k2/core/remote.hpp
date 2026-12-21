@@ -232,16 +232,14 @@ public:
 
 private:
     bool debug_busy_refuse() const;
-    uint16_t spoof_seq_ K2_BSS_INIT(0);   // library number armed through the remote, for the status reply
-    uint8_t ufcs_start_ K2_BSS_INIT(0);   // ufcs::ProbeStart of the last probe op, for the UFCS status block
     static constexpr unsigned kQueueDepth = 4;
     struct Slot { uint8_t data[remote::kFrameSize]; uint16_t len; usb::Route route; };
 
+    // Hot scalars & flags first (offsets 0..96 B -> 16-bit Thumb ldr/str/ldrb/strb/ldrh/strh);
+    // large arrays (virt_[4], queue_[4]) sit at the tail.
     Ui &ui_;
-    Slot queue_[kQueueDepth];
     unsigned head_ K2_BSS_INIT(0), tail_ K2_BSS_INIT(0);
-    uint32_t dropped_ K2_BSS_INIT(0), dropped_reported_ K2_BSS_INIT(0);
-    VirtualButton virt_[4] K2_BSS_ZERO;
+    uint8_t ufcs_start_ K2_BSS_INIT(0);   // ufcs::ProbeStart of the last probe op, for the UFCS status block
     bool reboot_pending_ K2_BSS_INIT(false);
     bool dfu_pending_ K2_BSS_INIT(false);
     uint8_t dfu_mode_ K2_BSS_INIT(0);
@@ -254,10 +252,14 @@ private:
     // A capture holds the scratch arena (k2/core/scratch.hpp) from ripple() to the end of its stream in poll(): the 1 KB of
     // samples are live only inside the one poll() call that runs the command.
     bool ripple_pending_ K2_BSS_INIT(false);
-    remote::RippleInfo ripple_info_ K2_BSS_ZERO;
-    void stream_ripple(uint8_t seq);
     uint8_t shot_seq_ K2_BSS_INIT(0);
+    uint16_t spoof_seq_ K2_BSS_INIT(0);   // library number armed through the remote, for the status reply
+    uint32_t dropped_ K2_BSS_INIT(0), dropped_reported_ K2_BSS_INIT(0);
+    remote::RippleInfo ripple_info_ K2_BSS_ZERO;
     lease::Lease lease_;
+    VirtualButton virt_[4] K2_BSS_ZERO;
+    Slot queue_[kQueueDepth];
+    void stream_ripple(uint8_t seq);
     void lease_tick();
 };
 
