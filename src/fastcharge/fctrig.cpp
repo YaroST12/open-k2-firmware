@@ -215,6 +215,152 @@ struct Glue {
 };
 constinit Glue g_st;
 
+#ifdef __arm__
+}  // namespace
+
+const ufcs::Tuner& HwEnv::ufcs_tuner() { return g_tuner; }
+std::uint32_t HwEnv::now_ms() { return systick::millis(); }
+int HwEnv::vbus_mv() {
+    const auto v = power::vbus_fast_mv();   // the engine judges landed / band / source lost / overvoltage: no 2.5 s average
+    return v ? *v : -1;
+}
+int HwEnv::dp_mv() {
+    const auto r = adc::read();
+    return r ? r->dp_mv : -1;
+}
+int HwEnv::dm_mv() {
+    const auto r = adc::read();
+    return r ? r->dm_mv : -1;
+}
+int HwEnv::ceiling_mv() { return power::max_request_mv(); }
+link::Reason HwEnv::inline_reason() { return guard_reason(); }
+bool HwEnv::silent_caps_only() { return link::silent_caps_only_now(); }
+bool HwEnv::hv_locked() { return loopguard::locked(); }   // the HID-cable loop 5 V lock: no legacy raise, a raised session aborts
+void HwEnv::set_dp(fc::Drive d) { dpdm::set_dp(d); }
+void HwEnv::set_dm(fc::Drive d) { dpdm::set_dm(d); }
+void HwEnv::play(std::span<const fc::Step> s) { dpdm::play(s); }
+bool HwEnv::xfer(std::span<const std::uint8_t> tx, std::span<std::uint8_t> rx) {
+    for (int attempt = 0; attempt < 3; attempt++) {
+        if (exchange_once(tx, rx)) return true;
+        dpdm::set_dm(fc::Drive::V0);
+    }
+    return false;
+}
+// AFC: one attempt; on a miss D- goes low and the engine waits before its one retry.
+bool HwEnv::xfer_once(std::span<const std::uint8_t> tx, std::span<std::uint8_t> rx) {
+    if (exchange_once(tx, rx)) return true;
+    dpdm::set_dm(fc::Drive::V0);
+    return false;
+}
+void HwEnv::log_afc(int n, std::uint8_t tx, int rx, int vbus_mv) {
+    K2LOG("[AFC] n=%d tx=0x%02X rx=%d vbus=%d\n", n, static_cast<unsigned>(tx), rx, vbus_mv);
+}
+void HwEnv::log_afc_settle(int short_mv, int dm_mv, int waited_ms) {
+    K2LOG("[AFC] settle short=%dmV dm=%dmV waited=%dms\n", short_mv, dm_mv, waited_ms);
+}
+void HwEnv::log_reg(std::uint8_t reg, std::uint8_t value) {
+    K2LOG("[FC] reg 0x%02X = 0x%02X\n", reg, value);
+}
+void HwEnv::log_qc3(int vbus_mv, int pending_mv, int step_mv, int n) {
+    K2LOG("[QC3] vbus=%d pending=%d step=%d n=%d\n", vbus_mv, pending_mv, step_mv, n);
+    // The Black Box shows each batch beside the VBUS samples: VBUS before it and the signed pulse count; the next
+    // batch's mark carries the result, so a gap between pulses and voltage reads straight off the timeline.
+    pdtrace::mark(pdtrace::kMarkQc3Batch, std::uint16_t(vbus_mv < 0 ? 0 : vbus_mv > 0xFFFF ? 0xFFFF : vbus_mv), std::uint16_t(std::int16_t(n)));
+}
+void HwEnv::log_qc3_floor(int floor_mv, int target_mv) {
+    K2LOG("[QC3] floor %d mV: down pulses no longer move VBUS (asked %d mV)\n", floor_mv, target_mv);
+}
+void HwEnv::log_qc3_coarse(int step_mv) {
+    K2LOG("[QC3] coarse step ~%d mV/pulse on QC3+: charger steps like QC3\n", step_mv);
+}
+void HwEnv::log_plus_coarse(int step_mv) { K2LOG("[QC3+] steps %d mV, not 20 mV\n", step_mv); }
+void HwEnv::log_scp_floor(int floor_mv, int target_mv) {
+    K2LOG("[FC] SCP floor %d mV: VBUS held above the %d mV set\n", floor_mv, target_mv);
+}
+void HwEnv::log_scp_join(bool fell_back, int vbus_mv) {
+    if (fell_back) K2LOG("[FC] scp join: no SCP answer in the FCP session, fresh start vbus=%dmV\n", vbus_mv);
+    else K2LOG("[FC] scp join: FCP session vbus=%dmV\n", vbus_mv);
+}
+void HwEnv::log_write(std::uint8_t reg, std::uint8_t value, bool acked) {
+    K2LOG("[FC] write 0x%02X = 0x%02X %s\n", reg, value, acked ? "ack" : K2_P("REFUSED"));
+}
+int HwEnv::vooc_rx(std::uint32_t timeout_us) {
+    const int f = dpdm::rx_command(timeout_us);
+    if (f >= 0) {
+        K2LOG("[VOOC] cmd 0x%02X frame 0x%03X\n", static_cast<unsigned>(f >> 1), static_cast<unsigned>(f));
+        g_vooc_miss = 0;
+    } else if (++g_vooc_miss % 150 == 1) {   // no frame: say which D+ pin moves, about every second
+        const dpdm::EdgeCount c = dpdm::count_dp_edges(3000);
+        K2LOG("[VOOC] no frame x%u, D+ falls in 3 ms: PA7=%u PB0=%u\n", static_cast<unsigned>(g_vooc_miss),
+                     static_cast<unsigned>(c.pa7), static_cast<unsigned>(c.pb0));
+    }
+    return f;
+}
+ufcs::HsStep HwEnv::ufcs_open_step(bool begin) { return fctrig::ufcs_open_step(begin); }
+void HwEnv::ufcs_open_cancel() { g_hs.cancel(); }
+// VIVO: release PB1/PB2, set PA7/PB0 to analog input and
+// init USART2; no D+/D- handshake. The hand-over of ufcs_claim() without the tuner.
+bool HwEnv::vivo_open() {
+    dpdm::set_dp(fc::Drive::HiZ);
+    dpdm::set_dm(fc::Drive::HiZ);
+    return uart2::claim();
+}
+bool HwEnv::ufcs_send(std::span<const std::uint8_t> tx) {
+    const unsigned t = u(systick::millis());
+    const bool ok = uart2::tx(tx);
+    log_tx(tx);
+    if (!ok) K2LOG("[UART2] tx failed t=%u n=%d\n", t, static_cast<int>(tx.size()));
+    return ok;
+}
+std::size_t HwEnv::ufcs_recv(std::span<std::uint8_t> out) {
+    const std::size_t n = uart2::rx(out);
+    if (n > 0) log_rx(out.first(n));
+    log_errors(false);
+    return n;
+}
+void HwEnv::ufcs_close() {
+    log_errors(true);
+    uart2::release();
+}
+void HwEnv::log_ufcs_drop(std::span<const std::uint8_t> held, std::size_t used, ufcs::Why why) {
+    char h[2 * ufcs::kHexChunk + 1];
+    ufcs::hex(held.first(std::min(ufcs::kHexChunk, held.size())), h);
+    K2LOG("[UFCS] drop t=%u why=%s used=%d have=%d %s\n", u(systick::millis()), ufcs::why_name(why), static_cast<int>(used),
+          static_cast<int>(held.size()), h);
+}
+void HwEnv::log_ufcs_frame(const ufcs::Frame& f) {
+    K2LOG("[UFCS] frame t=%u %s cmd=%d id=%d len=%d to=%d\n", u(systick::millis()), f.data ? "data" : "ctl", f.cmd, f.id,
+          static_cast<int>(f.payload.size()), static_cast<int>(f.addr));
+    if (f.data && f.cmd == ufcs::kDataOutputCap) {   // the [UART2] hex line is cut short; one decoded line per mode
+        std::array<ufcs::Cap, ufcs::kMaxCaps> caps{};
+        const std::size_t n = ufcs::decode_caps(f.payload, caps);
+        for (std::size_t i = 0; i < n; i++)
+            K2LOG("[UFCS] cap %d: %d-%dmV %d-%dmA\n", static_cast<int>(caps[i].pos), caps[i].min_mv, caps[i].max_mv,
+                  caps[i].min_ma, caps[i].max_ma);
+    }
+    if (ufcs::Refusal r; f.data && f.cmd == ufcs::kDataRefuse && ufcs::decode_refuse(f.payload, r))
+        K2LOG("[UFCS] refused %s cmd=%d id=%d: %s (%d)\n", r.type == 1 ? "data" : r.type == 0 ? "ctl" : K2_P("vendor"), r.cmd, r.id,
+              ufcs::refuse_name(r.reason), r.reason);
+}
+void HwEnv::log_ufcs_busy_retry(std::uint32_t ms) { K2LOG("[UFCS] busy: Request again in %u ms\n", u(ms)); }
+void HwEnv::log_ufcs_exit(bool acked, std::uint32_t ms, int vbus_mv) {
+    K2LOG("[UFCS] exit %s after %u ms vbus=%d\n", acked ? K2_P("acked") : K2_P("unanswered"), u(ms), vbus_mv);
+}
+void HwEnv::log_ufcs_echo() { K2LOG("[UFCS] echo: own frames only, D+/D- shorted (no UFCS)\n"); }
+void HwEnv::log_ufcs_retry(const char* what, int try_no, std::span<const std::uint8_t> pending) {
+    char h[2 * ufcs::kHexChunk + 1];
+    ufcs::hex(pending.first(std::min(ufcs::kHexChunk, pending.size())), h);
+    K2LOG("[UFCS] retry t=%u %s try=%d pending=%d %s\n", u(systick::millis()), what, try_no, static_cast<int>(pending.size()), h);
+}
+void HwEnv::reset_bus() { dpdm::start_reset(); }
+bool HwEnv::reset_busy() { return dpdm::reset_busy(); }
+void HwEnv::idle_bus() { dpdm::idle(); }
+void HwEnv::log_accp_exit(bool timeout, int vbus_mv, std::uint32_t ms) {
+    K2LOG("[FC] ACCP exit: %s, VBUS %d mV after %u ms\n", timeout ? K2_P("timeout") : K2_P("reset"), vbus_mv, u(ms));
+}
+
+namespace {
+#else
 struct HwEnv final : fc::Env {
     const ufcs::Tuner& ufcs_tuner() override { return g_tuner; }
     std::uint32_t now_ms() override { return systick::millis(); }
@@ -357,6 +503,7 @@ struct HwEnv final : fc::Env {
         K2LOG("[FC] ACCP exit: %s, VBUS %d mV after %u ms\n", timeout ? K2_P("timeout") : K2_P("reset"), vbus_mv, u(ms));
     }
 };
+#endif
 
 HwEnv g_env;
 fc::Engine g_engine{g_env};

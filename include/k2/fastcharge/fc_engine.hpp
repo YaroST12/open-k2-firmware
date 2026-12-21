@@ -27,6 +27,8 @@
 #include "k2/fastcharge/vivo.hpp"
 #include "k2/fastcharge/vooc.hpp"
 
+namespace k2::fctrig { struct HwEnv; }
+
 namespace k2::fc {
 
 inline constexpr std::uint32_t kQc2TransitionMs = 12000;
@@ -92,76 +94,90 @@ const char* log_name(State s, Fail f);
 
 // Everything the engine touches. The firmware glue (k2::fctrig) and the host fakes implement it;
 // the defaults do nothing so a test only overrides what it needs.
+// The firmware has one Env, fctrig::HwEnv, and calls it directly (no vtable); host tests keep virtual dispatch.
+#ifdef __arm__
+#define K2_FC_ENV_VIRTUAL
+#define K2_FC_ENV_PURE
+#define K2_FC_ENV_OVERRIDE
+using EnvT = fctrig::HwEnv;
+#else
+#define K2_FC_ENV_VIRTUAL virtual
+#define K2_FC_ENV_PURE = 0
+#define K2_FC_ENV_OVERRIDE override
+struct Env;
+using EnvT = Env;
+#endif
+
 struct Env {
-    virtual std::uint32_t now_ms() { return 0; }
-    virtual int vbus_mv() { return -1; }       // measured VBUS, < 0 when unknown
-    virtual int dp_mv() { return -1; }
-    virtual int dm_mv() { return -1; }
-    virtual int ceiling_mv() { return 0; }     // power::max_request_mv(); 0 = nothing may be triggered
-    virtual link::Reason inline_reason() { return link::Reason::None; }   // k2::link::inline_now()
+    K2_FC_ENV_VIRTUAL std::uint32_t now_ms() { return 0; }
+    K2_FC_ENV_VIRTUAL int vbus_mv() { return -1; }       // measured VBUS, < 0 when unknown
+    K2_FC_ENV_VIRTUAL int dp_mv() { return -1; }
+    K2_FC_ENV_VIRTUAL int dm_mv() { return -1; }
+    K2_FC_ENV_VIRTUAL int ceiling_mv() { return 0; }     // power::max_request_mv(); 0 = nothing may be triggered
+    K2_FC_ENV_VIRTUAL link::Reason inline_reason() { return link::Reason::None; }   // k2::link::inline_now()
     // Only the source's own unanswered caps behind the K2 (k2::link::silent_caps_only_now()): the one inline case a VOOC-family
     // start may override, and only when its caller allowed inline.
-    virtual bool silent_caps_only() { return false; }
+    K2_FC_ENV_VIRTUAL bool silent_caps_only() { return false; }
     // The HID-cable loop 5 V lock (k2::loopguard::locked()): no target above kLockMv starts or is retargeted to (OverLimit),
     // and a running session above it, or with VBUS above kLockVbusMv, is aborted with OverLimit (both lines to 0 V).
-    virtual bool hv_locked() { return false; }
-    virtual void set_dp(Drive) {}
-    virtual void set_dm(Drive) {}
-    virtual void play(std::span<const Step>) {}   // blocking timed list
+    K2_FC_ENV_VIRTUAL bool hv_locked() { return false; }
+    K2_FC_ENV_VIRTUAL void set_dp(Drive) {}
+    K2_FC_ENV_VIRTUAL void set_dm(Drive) {}
+    K2_FC_ENV_VIRTUAL void play(std::span<const Step>) {}   // blocking timed list
     // One ACCP/AFC wire exchange: ping, tx bytes, ping, rx bytes (rx may be empty). False when the
     // charger did not answer the ping or the reply failed its checks.
-    virtual bool xfer(std::span<const std::uint8_t>, std::span<std::uint8_t>) { return false; }
+    K2_FC_ENV_VIRTUAL bool xfer(std::span<const std::uint8_t>, std::span<std::uint8_t>) { return false; }
     // The same exchange tried exactly once (the hardware xfer() repeats it up to three times back to back). AFC uses this one: a
     // missed slave ping is retried by the engine after the lines have sat low, not in a tight loop.
-    virtual bool xfer_once(std::span<const std::uint8_t> tx, std::span<std::uint8_t> rx) { return xfer(tx, rx); }
+    K2_FC_ENV_VIRTUAL bool xfer_once(std::span<const std::uint8_t> tx, std::span<std::uint8_t> rx) { return xfer(tx, rx); }
     // One line per AFC exchange: n counts the session's exchanges from 1, tx is the command byte, rx the byte heard (-1 when the
     // exchange failed), vbus_mv the VBUS sample right after it.
-    virtual void log_afc(int /*n*/, std::uint8_t /*tx*/, int /*rx*/, int /*vbus_mv*/) {}
+    K2_FC_ENV_VIRTUAL void log_afc(int /*n*/, std::uint8_t /*tx*/, int /*rx*/, int /*vbus_mv*/) {}
     // The AFC settle ended: the highest D- level read while D+ sat at 0.6 V (0 = no BC1.2 short seen), D- now, ms waited.
-    virtual void log_afc_settle(int /*short_mv*/, int /*dm_mv*/, int /*waited_ms*/) {}
-    virtual void log_reg(std::uint8_t /*reg*/, std::uint8_t /*value*/) {}   // informational register reads
-    virtual void log_qc3(int /*vbus_mv*/, int /*pending_mv*/, int /*step_mv*/, int /*n*/) {}   // one line per QC3 pulse batch
-    virtual void log_qc3_floor(int /*floor_mv*/, int /*target_mv*/) {}   // QC3 down pulses stopped moving VBUS above the target
-    virtual void log_qc3_coarse(int /*step_mv*/) {}   // a QC3+ session whose pulses move VBUS by QC3-sized steps (ends as no response)
-    virtual void log_write(std::uint8_t /*reg*/, std::uint8_t /*value*/, bool /*acked*/) {}   // each register write and whether it was ACKed
-    virtual void log_scp_join(bool /*fell_back*/, int /*vbus_mv*/) {}   // join_scp() began (false) / fell back to a fresh start (true)
-    virtual void log_scp_floor(int /*floor_mv*/, int /*target_mv*/) {}
-    virtual void log_plus_coarse(int /*step_mv*/) {}   // a QC3+ session's charger moved in a QC3-sized step (the smallest one so far)   // an SCP down set held above its band: the output's floor
+    K2_FC_ENV_VIRTUAL void log_afc_settle(int /*short_mv*/, int /*dm_mv*/, int /*waited_ms*/) {}
+    K2_FC_ENV_VIRTUAL void log_reg(std::uint8_t /*reg*/, std::uint8_t /*value*/) {}   // informational register reads
+    K2_FC_ENV_VIRTUAL void log_qc3(int /*vbus_mv*/, int /*pending_mv*/, int /*step_mv*/, int /*n*/) {}   // one line per QC3 pulse batch
+    K2_FC_ENV_VIRTUAL void log_qc3_floor(int /*floor_mv*/, int /*target_mv*/) {}   // QC3 down pulses stopped moving VBUS above the target
+    K2_FC_ENV_VIRTUAL void log_qc3_coarse(int /*step_mv*/) {}   // a QC3+ session whose pulses move VBUS by QC3-sized steps (ends as no response)
+    K2_FC_ENV_VIRTUAL void log_write(std::uint8_t /*reg*/, std::uint8_t /*value*/, bool /*acked*/) {}   // each register write and whether it was ACKed
+    K2_FC_ENV_VIRTUAL void log_scp_join(bool /*fell_back*/, int /*vbus_mv*/) {}   // join_scp() began (false) / fell back to a fresh start (true)
+    K2_FC_ENV_VIRTUAL void log_scp_floor(int /*floor_mv*/, int /*target_mv*/) {}
+    K2_FC_ENV_VIRTUAL void log_plus_coarse(int /*step_mv*/) {}   // a QC3+ session's charger moved in a QC3-sized step (the smallest one so far)   // an SCP down set held above its band: the output's floor
     // VOOC: one adapter command frame (9 bits: 8 command bits + a trailing 0, D+ clocked) or -1 when none
     // arrived within the timeout. There is no transmit: the engine answers nothing (operator rule 2026-11-11).
-    virtual int vooc_rx(std::uint32_t /*timeout_us*/) { return -1; }
+    K2_FC_ENV_VIRTUAL int vooc_rx(std::uint32_t /*timeout_us*/) { return -1; }
     // UFCS over USART2: ufcs_open() runs the D+/D- handshake and claims the UART (false when the
     // handshake got no answer); ufcs_send() writes one frame; ufcs_recv() moves the bytes received so
     // far into the buffer without blocking; ufcs_close() releases the UART. reset_bus() also closes it.
-    virtual bool ufcs_open() { return false; }
+    K2_FC_ENV_VIRTUAL bool ufcs_open() { return false; }
     // The same open as steps (k2/fastcharge/ufcs_hs.hpp), one per poll while the engine sits in UfcsOpen: `begin` on the first
     // call of a session, Pending until the handshake is up and the UART claimed (Up) or every attempt failed (Failed).
     // ufcs_open_cancel() drops a handshake still running (the session ended under it). The default runs ufcs_open() at once.
-    virtual ufcs::HsStep ufcs_open_step(bool /*begin*/) { return ufcs_open() ? ufcs::HsStep::Up : ufcs::HsStep::Failed; }
-    virtual void ufcs_open_cancel() {}
-    virtual bool ufcs_send(std::span<const std::uint8_t>) { return false; }
-    virtual std::size_t ufcs_recv(std::span<std::uint8_t>) { return 0; }
-    virtual void ufcs_close() {}
+    K2_FC_ENV_VIRTUAL ufcs::HsStep ufcs_open_step(bool /*begin*/) { return ufcs_open() ? ufcs::HsStep::Up : ufcs::HsStep::Failed; }
+    K2_FC_ENV_VIRTUAL void ufcs_open_cancel() {}
+    K2_FC_ENV_VIRTUAL bool ufcs_send(std::span<const std::uint8_t>) { return false; }
+    K2_FC_ENV_VIRTUAL std::size_t ufcs_recv(std::span<std::uint8_t>) { return 0; }
+    K2_FC_ENV_VIRTUAL void ufcs_close() {}
     // The runtime frame/timing tuner (k2/fastcharge/ufcs_tune.hpp); the default is the published standard format.
-    virtual const ufcs::Tuner& ufcs_tuner() { return ufcs::kDefaultTuner; }
+    K2_FC_ENV_VIRTUAL const ufcs::Tuner& ufcs_tuner() { return ufcs::kDefaultTuner; }
     // UFCS wire diagnostics (log only, they never change what the engine decides): bytes the receiver
     // dropped (`held` is the whole accumulator, `used` how many of it went, `why` the parse verdict),
     // each decoded frame, and each retransmit (`what` names the phase, `pending` is the partial
     // frame still waiting in the accumulator).
-    virtual void log_ufcs_drop(std::span<const std::uint8_t> /*held*/, std::size_t /*used*/, ufcs::Why /*why*/) {}
-    virtual void log_ufcs_frame(const ufcs::Frame&) {}
-    virtual void log_ufcs_echo() {}   // the session ends: only our own frames came back (D+/D- shorted)
-    virtual void log_ufcs_retry(const char* /*what*/, int /*try_no*/, std::span<const std::uint8_t> /*pending*/) {}
-    virtual void log_ufcs_exit(bool /*acked*/, std::uint32_t /*ms*/, int /*vbus_mv*/) {}   // the Exit_UFCS_Mode wait ended
-    virtual void log_ufcs_busy_retry(std::uint32_t /*ms*/) {}   // a Request refused as busy goes out again after this wait
+    K2_FC_ENV_VIRTUAL void log_ufcs_drop(std::span<const std::uint8_t> /*held*/, std::size_t /*used*/, ufcs::Why /*why*/) {}
+    K2_FC_ENV_VIRTUAL void log_ufcs_frame(const ufcs::Frame&) {}
+    K2_FC_ENV_VIRTUAL void log_ufcs_echo() {}   // the session ends: only our own frames came back (D+/D- shorted)
+    K2_FC_ENV_VIRTUAL void log_ufcs_retry(const char* /*what*/, int /*try_no*/, std::span<const std::uint8_t> /*pending*/) {}
+    K2_FC_ENV_VIRTUAL void log_ufcs_exit(bool /*acked*/, std::uint32_t /*ms*/, int /*vbus_mv*/) {}   // the Exit_UFCS_Mode wait ended
+    K2_FC_ENV_VIRTUAL void log_ufcs_busy_retry(std::uint32_t /*ms*/) {}   // a Request refused as busy goes out again after this wait
     // VIVO uses the same UART calls; vivo_open() only claims the UART with D+/D- high-Z (there
     // is no D+/D- handshake for it). False when the UART could not be claimed.
-    virtual bool vivo_open() { return false; }
-    virtual void reset_bus() {}                   // both lines to 0 V now, passive idle after 500 ms
-    virtual bool reset_busy() { return false; }
-    virtual void idle_bus() {}                    // both lines to the passive idle now (the ACCP timeout exit: no 0 V step)
+    K2_FC_ENV_VIRTUAL bool vivo_open() { return false; }
+    K2_FC_ENV_VIRTUAL void reset_bus() {}                   // both lines to 0 V now, passive idle after 500 ms
+    K2_FC_ENV_VIRTUAL bool reset_busy() { return false; }
+    K2_FC_ENV_VIRTUAL void idle_bus() {}                    // both lines to the passive idle now (the ACCP timeout exit: no 0 V step)
     // One line per ACCP (FCP / SCP) session exit: the 700 ms timeout exit or the 0 V bus reset, VBUS now, ms since the stop.
-    virtual void log_accp_exit(bool /*timeout*/, int /*vbus_mv*/, std::uint32_t /*ms*/) {}
+    K2_FC_ENV_VIRTUAL void log_accp_exit(bool /*timeout*/, int /*vbus_mv*/, std::uint32_t /*ms*/) {}
 
 protected:
     ~Env() = default;
@@ -180,9 +196,59 @@ struct Caps {
 void accp_exit_set(std::uint8_t mode);
 std::uint8_t accp_exit_mode();
 
+#ifdef __arm__
+}  // namespace k2::fc
+namespace k2::fctrig {
+struct HwEnv final {
+    const ufcs::Tuner& ufcs_tuner();
+    std::uint32_t now_ms();
+    int vbus_mv();
+    int dp_mv();
+    int dm_mv();
+    int ceiling_mv();
+    link::Reason inline_reason();
+    bool silent_caps_only();
+    bool hv_locked();
+    void set_dp(fc::Drive d);
+    void set_dm(fc::Drive d);
+    void play(std::span<const fc::Step> s);
+    bool xfer(std::span<const std::uint8_t> tx, std::span<std::uint8_t> rx);
+    bool xfer_once(std::span<const std::uint8_t> tx, std::span<std::uint8_t> rx);
+    void log_afc(int n, std::uint8_t tx, int rx, int vbus_mv);
+    void log_afc_settle(int short_mv, int dm_mv, int waited_ms);
+    void log_reg(std::uint8_t reg, std::uint8_t value);
+    void log_qc3(int vbus_mv, int pending_mv, int step_mv, int n);
+    void log_qc3_floor(int floor_mv, int target_mv);
+    void log_qc3_coarse(int step_mv);
+    void log_plus_coarse(int step_mv);
+    void log_scp_floor(int floor_mv, int target_mv);
+    void log_scp_join(bool fell_back, int vbus_mv);
+    void log_write(std::uint8_t reg, std::uint8_t value, bool acked);
+    int vooc_rx(std::uint32_t timeout_us);
+    ufcs::HsStep ufcs_open_step(bool begin);
+    void ufcs_open_cancel();
+    bool vivo_open();
+    bool ufcs_send(std::span<const std::uint8_t> tx);
+    std::size_t ufcs_recv(std::span<std::uint8_t> out);
+    void ufcs_close();
+    void log_ufcs_drop(std::span<const std::uint8_t> held, std::size_t used, ufcs::Why why);
+    void log_ufcs_frame(const ufcs::Frame& f);
+    void log_ufcs_busy_retry(std::uint32_t ms);
+    void log_ufcs_exit(bool acked, std::uint32_t ms, int vbus_mv);
+    void log_ufcs_echo();
+    void log_ufcs_retry(const char* what, int try_no, std::span<const std::uint8_t> pending);
+    void reset_bus();
+    bool reset_busy();
+    void idle_bus();
+    void log_accp_exit(bool timeout, int vbus_mv, std::uint32_t ms);
+};
+}  // namespace k2::fctrig
+namespace k2::fc {
+#endif
+
 class Engine {
 public:
-    explicit Engine(Env& env) : env_(env) {}
+    explicit Engine(EnvT& env) : env_(env) {}
 
     // Begin a trigger; Fail::None when accepted. Refusals leave the pins untouched. `allow_inline`
     // overrides the guard against a PD contract or a load behind the K2; it never replaces `confirmed`.
@@ -348,7 +414,7 @@ private:
     Fail admit(Proto p, int& target_mv, bool confirmed) const;   // start()'s first refusals: busy, then validate()
     int guard_mv() const;
 
-    Env& env_;
+    EnvT& env_;
     bool busy_ K2_BSS_INIT(false);           // poll() or service_hs() is running: the other one (reached through a draw) does nothing
     State state_ K2_BSS_INIT(State::Idle);
     Proto proto_ K2_BSS_INIT(Proto::Qc2);
