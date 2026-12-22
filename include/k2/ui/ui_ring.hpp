@@ -87,7 +87,7 @@ constexpr Pos owner(Page base, Menu first, uint8_t /*tab*/) {
 
 // What showing a ring position builds: a base page (a two-view stop: its kept view), or a menu over any base page (Connection
 // Overview for Link).
-struct Target { Page page; Menu menu; uint8_t tab; };
+struct alignas(4) Target { Page page; Menu menu; uint8_t tab; };
 constexpr Target target(Pos p, uint8_t views = 0) {
     switch (p) {
     case Pos::Home: return {Page::Home, Menu::Count, 0};

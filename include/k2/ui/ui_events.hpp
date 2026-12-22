@@ -12,7 +12,7 @@
 namespace k2 {
 
 enum class Press : uint8_t { Short, Long, Hold };
-struct Event { Button button; Press press; };
+struct alignas(4) Event { Button button; Press press; };
 
 constexpr std::optional<Event> to_event(Button b, ButtonEvent ev) {
     switch (ev) {

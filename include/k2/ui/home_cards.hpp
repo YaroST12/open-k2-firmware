@@ -19,7 +19,7 @@ constexpr Qty prev(Qty q) { return q == Qty::W ? Qty::A : q == Qty::V ? Qty::W :
 // The stored setting: 1 = V, 2 = A, anything else (0, a record from older firmware) = W.
 constexpr Qty qty_from(uint8_t s) { return s == 1 ? Qty::V : s == 2 ? Qty::A : Qty::W; }
 constexpr uint8_t qty_byte(Qty q) { return static_cast<uint8_t>(q); }
-struct Ledger { Qty row[2]; };
+struct alignas(4) Ledger { Qty row[2]; };
 constexpr Ledger ledger_of(Qty hero) {
     return hero == Qty::W ? Ledger{{Qty::V, Qty::A}} : hero == Qty::V ? Ledger{{Qty::W, Qty::A}} : Ledger{{Qty::W, Qty::V}};
 }
