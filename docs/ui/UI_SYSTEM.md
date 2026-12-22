@@ -163,6 +163,19 @@ on the place page.
 | Running dot | while a run measures or waits: a 5 x 5 `kFocus` square at content (219, 0) on every page but a QR code (`Ui::draw_release_notice`); the page repaints whole once when the run stops |
 | Bench row | `No run`, `Charging 1h05m, 12.34Wh`, `Charged 12.34Wh, waiting`, `Round trip 80.0%`, `Discharged 9.87Wh`, `Cut short, 12.34Wh`; battery icon |
 
+### 0.4b Bench supply, Fuse, Charge limit
+
+`GuardPage` (`src/ui/ui_guard.cpp`, three rows in Tools after Battery, mastheads `SUPPLY`, `FUSE`, `CHG LIM`) over `k2::guard`. One page class, tested in `tests/test_ui_guard.cpp`.
+
+| part | rule |
+|---|---|
+| Live values | volts and amps in font 48, the state word beside them (`CV`, `CC`, `ARMED`, the trip), then one status line: what runs, what ended it, or what the cut could not do |
+| List | the action first, then its settings. OK opens a value, a second OK takes the fine step, a third closes it. Values are locked while the fuse or limit is armed |
+| Confirm | above 5 V, a link reset for an inline device and a retry take a second OK; Back or a move cancels |
+| Back | `Stop` while the supply is on; long Back leaves with the output on |
+| A cut by itself | a toast on any page: `Fuse tripped. Output off`, `Charge limit. Still 5V` |
+| Over temp | a dim `n/a` row: the connector NTC is not calibrated |
+
 ### 0.5 Changed parts
 
 | part | Fieldbook |
