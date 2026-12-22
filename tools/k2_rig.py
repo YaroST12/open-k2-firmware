@@ -57,6 +57,7 @@ REFUSED_RC = 5             # k2_remote.py: the K2 said no and changed nothing
 NO_CABLE = "none"          # no built-in e-marker presented on the port
 # back to 5 V with the contract still held: after a bare `pd release` the K2 leaves on its own 30 s later
 BACK_TO_5V = ["pd", "request", "1"]
+EPR_WAIT_S = 5.0         # for the EPR list after `pd request 0`, and for the SPR one after leaving EPR mode
 RELEASE_WAIT_S = 2.0       # at the end, after `pd attach`: the list is in before `pd release` lets the hold go
 SAVE_S = 5.0             # `watch` writes run.json this often, so a killed one still reports
 EPR_BIT = 1 << 23        # PDO 1: the source says it can do EPR
@@ -190,14 +191,16 @@ def offered_w(words):
 
 def pick_pdo(offer, args, ceiling, epr):
     """offer = [(pos, mv, ma)] of the fixed PDOs the charger lists now -> the position to request."""
-    ok = [(p, mv, ma) for p, mv, ma in offer if mv <= ceiling and (epr or (p <= 7 and mv <= 20000))]
+    ok = [(p, mv, ma) for p, mv, ma in offer if mv <= ceiling and (epr or (p <= 7 and mv <= 20000))
+          and args.get("over_mv", 0) < mv <= args.get("max_mv", ceiling)]
     if "pdo" in args:
         ok = [o for o in ok if o[0] == args["pdo"]]
     if "mv" in args:
         ok = [o for o in ok if o[1] == args["mv"]]
     if not ok:
         listed = ", ".join(f"{p}: {mv / 1000:g} V" for p, mv, _ in offer) or "none"
-        raise Failed(f"no fixed offer for {args or 'the highest'} within {ceiling / 1000:g} V"
+        what = f"more than {args['over_mv'] / 1000:g} V" if "over_mv" in args else {k: v for k, v in args.items() if k != "max_mv"} or "the highest"
+        raise Failed(f"no fixed offer for {what} within {ceiling / 1000:g} V"
                      f"{'' if epr else ' SPR (--epr allows more)'}; listed: {listed}")
     return max(ok, key=lambda o: (o[1], o[2]))[0]
 
@@ -220,6 +223,7 @@ def events_of(unit, rows, snap, start, at=None, asked=()):
     out, offer, contract = [], list(snap.get("offer") or []), snap.get("contract")
     pending, vbus_on, cut_t = None, None, 0.0
     level, power_t, rebooted, epr_mode = None, None, False, False   # level = the last settled VBUS
+    offer_epr = False   # the list in hand came in EPR mode
 
     def new_timeline():
         tl = pd_trace.Timeline()
@@ -234,8 +238,8 @@ def events_of(unit, rows, snap, start, at=None, asked=()):
 
     def offers(t, words):
         old, new = offer_texts(offer), offer_texts(words)
-        bit = bool(words[0] & EPR_BIT)
-        flipped = bool(offer) and bool(offer[0] & EPR_BIT) != bit
+        bit = epr_mode or bool(words[0] & EPR_BIT)   # a port in EPR mode has EPR, whatever its list's first word says
+        flipped = bool(offer) and (offer_epr or bool(offer[0] & EPR_BIT)) != bit
         if old == new and not flipped:
             return
         a, b = offered_w(offer), offered_w(words)
@@ -246,7 +250,7 @@ def events_of(unit, rows, snap, start, at=None, asked=()):
             text = f"offers changed, {a:g} W to {b:g} W: {', '.join(diff) or ('same list' if old == new else 'order')}"
             if flipped:
                 text += "; EPR-capable bit " + ("set again" if bit else "cleared")
-        emit(t, "offers", text, old=old, new=new, old_w=a, new_w=b, diff=diff, epr_bit=bit)
+        emit(t, "offers", text, old=old, new=new, old_w=a, new_w=b, diff=diff, epr_bit=bit, epr_mode=epr_mode)
 
     rtypes = {v: k for k, v in pd_trace.TYPE_NAMES.items()}
     tl = new_timeline()
@@ -257,7 +261,7 @@ def events_of(unit, rows, snap, start, at=None, asked=()):
                 emit(t, "reboot", "the K2 rebooted" + (" (asked, to detach)" if expected(t) else ""))
                 if contract:
                     emit(t, "contract_dropped", "contract dropped")
-            offer, contract, pending, epr_mode, rebooted = [], None, None, False, True
+            offer, contract, pending, epr_mode, offer_epr, rebooted = [], None, None, False, False, True
             tl = new_timeline()
         elif kind == "gap":
             m = (r.get("marker") or {}).get("marker")
@@ -303,14 +307,14 @@ def events_of(unit, rows, snap, start, at=None, asked=()):
                     if words:
                         if live:
                             offers(t, words)
-                        offer = words
+                        offer, offer_epr = words, False
                 elif (name == "EPR_Source_Capabilities" and not (msg.get("ext_header") or {}).get("request_chunk", True)
                       and len(tl.md.epr_buf) >= tl.md.epr_total > 0):
                     words = [int.from_bytes(tl.md.epr_buf[i:i + 4], "little") for i in range(0, tl.md.epr_total - 3, 4)]
                     if epr_mode:
                         if live:
                             offers(t, words)
-                        offer = words
+                        offer, offer_epr = words, True
                     elif live and any(words[7:]):   # read for information: nothing above 20 V can be asked from it
                         emit(t, "epr_list", "EPR list read: " + ", ".join(offer_texts(words[7:])), pdos=offer_texts(words[7:]))
             elif typ == "TX" and name in ("Request", "EPR_Request") and msg.get("rdo"):
@@ -442,7 +446,7 @@ def collect(out, run):
                                        "settle_s": s["settle_s"], "cmd": [], "rc": None})
         if s["phase"] == "done":
             st.update(done_t=t, cmd=s["cmd"], rc=s["rc"])
-            st.update({k: s[k] for k in ("settled", "settle_ms", "refused", "left") if k in s})
+            st.update({k: s[k] for k in ("settled", "settle_ms", "refused", "left", "fell") if k in s})
         merged.append(dict(t=t, unit=s["unit"], kind="step", n=s["n"], action=s["action"], phase=s["phase"], cmd=s.get("cmd")))
     events.sort(key=lambda e: (e["t"], e["unit"]))
     merged += [dict({k: v for k, v in e.items() if k != "text"}, kind="event", text=e["text"]) for e in events]
@@ -454,6 +458,8 @@ def collect(out, run):
     data["outline"] = outline(data)
     if run.get("balance"):
         data["balance_run"] = run["balance"]
+    if run.get("epr"):
+        data["epr"] = True
     data["balance"] = k2_rig_model.extend(balance.analyse(data, merged), data["units"])
     return data, merged
 
@@ -697,6 +703,7 @@ class Rig:
         self.no_pd_detach = set()   # units whose firmware has no `pd detach`: they reboot instead
         self.ports, self.meta, self.initial = {}, {}, {}
         self.recorders, self.notes, self.detached = {}, [], set()
+        self.in_epr = set()         # units that asked for EPR mode and have not left it
         self.unsure, self.asked = set(), []   # a detach sent but not confirmed; the reboots asked for
         self.sent, self.start, self.n = False, None, 0
         self.recording, self.label = False, None
@@ -818,12 +825,9 @@ class Rig:
                 self.send(unit, *words)
                 self.detached.discard(unit)
             elif action == "release":
-                cmd = [" ".join(BACK_TO_5V)]
-                self.send(unit, *BACK_TO_5V)
+                self.back_to_5v(unit, cmd)
             elif action == "ask":
-                pos = str(self.choose(unit, args))
-                cmd = [f"pd request {pos} --confirm"]
-                self.send(unit, "pd", "request", pos, "--confirm")
+                self.request(unit, args, cmd)
             elif action == "detach":
                 cmd = [self.detach(unit)]
             elif action == "prompt":
@@ -832,8 +836,55 @@ class Rig:
         finally:
             self.step_row(n, step, "done", cmd, rc)
 
+    def request(self, unit, args, cmd):
+        """Asks an offer of the list. With --epr, a charger that says it can do EPR and whose EPR list is not known yet is
+        asked for it first: `pd request 0` enters EPR mode and the list comes with it. cmd gets the words sent."""
+        d = self.ask_k2(unit, "pdos")
+        most = args.get("max_mv", self.meta[unit]["ceiling_mv"])
+        if (self.epr and "pdo" not in args and "mv" not in args and most > 20000 and not self.epr_known(d)
+                and self.offers_epr(d)):
+            self.enter_epr(unit, cmd)
+        pos = self.choose(unit, args)
+        cmd.append(f"pd request {pos} --confirm")
+        if pos > 7:
+            self.in_epr.add(unit)
+        self.send(unit, "pd", "request", str(pos), "--confirm")
+
+    @staticmethod
+    def offers_epr(d):
+        return bool(d.get("valid") and d.get("pdos") and d["pdos"][0]["raw"] & EPR_BIT)
+
+    @staticmethod
+    def epr_known(d):
+        """`pdos` holds an EPR list that counts now: the live one in EPR mode, or one read before."""
+        return len(d.get("pdos", [])) > 7 or bool((d.get("epr_list") or {}).get("listed"))
+
+    def enter_epr(self, unit, cmd):
+        cmd.append("pd request 0 --confirm")
+        self.in_epr.add(unit)
+        rc, _, err = self.try_send(unit, ["pd", "request", "0", "--confirm"])
+        if not rc and self.wait(EPR_WAIT_S, lambda: len(self.ask_k2(unit, "pdos").get("pdos", [])) > 7):
+            return
+        self.in_epr.discard(unit)
+        cmd.append(" ".join(BACK_TO_5V))
+        self.try_send(unit, BACK_TO_5V)   # the hold, which the K2 may have dropped with the refused entry
+        raise Failed(f"{self.who(unit)}: EPR mode not entered: " + (f"`pd request 0` failed: exit {rc} {err}".rstrip() if rc else
+                     f"no EPR list {EPR_WAIT_S:g} s after `pd request 0`"))
+
+    def back_to_5v(self, unit, cmd):
+        """5 V with the contract held. `pd request 1` alone would stay in EPR mode, with the EPR list: `pd release` leaves it."""
+        if unit in self.in_epr:
+            cmd.append("pd release")
+            self.send(unit, "pd", "release")
+            if not self.wait(EPR_WAIT_S, lambda: 0 < len(self.ask_k2(unit, "pdos").get("pdos", [])) <= 7):
+                self.notes.append(f"{self.who(unit)}: still on its EPR list {EPR_WAIT_S:g} s after `pd release`")
+            self.in_epr.discard(unit)
+        cmd.append(" ".join(BACK_TO_5V))
+        self.send(unit, *BACK_TO_5V)
+
     def detach(self, unit):
         """Takes the unit off the charger: `pd detach`, else a reboot. -> the words that were sent."""
+        self.in_epr.discard(unit)
         if unit not in self.no_pd_detach:
             self.unsure.add(unit)   # a Ctrl-C from here on: release() must cover both ends
             rc, _, err = self.try_send(unit, ["pd", "detach"])
@@ -911,7 +962,7 @@ class Rig:
         words = {i + 1: p["raw"] for i, p in enumerate(d.get("pdos", []))}
         epr_list = d.get("epr_list") or {}
         # the K2 keeps the list it read even after the charger withdraws EPR (a second port taken)
-        if epr_list.get("state") == "listed" and not epr_list.get("held") and words.get(1, 0) & EPR_BIT:
+        if epr_list.get("listed") and not epr_list.get("held") and words.get(1, 0) & EPR_BIT:
             for p in epr_list.get("pdos", []):
                 words.setdefault(p["pos"], p["raw"])
         offer = []
@@ -1081,7 +1132,7 @@ class Rig:
 
     def run_record(self, label, status, reason):
         return {"scenario": label, "status": status, "reason": reason, "notes": self.notes, "start_wall": self.start,
-                "end_wall": self.env.now(), "units": self.meta, "initial": self.initial, "asked_reboots": self.asked}
+                "end_wall": self.env.now(), "units": self.meta, "initial": self.initial, "asked_reboots": self.asked, "epr": self.epr}
 
     def save(self, status="running", reason=""):
         """run.json, replaced whole: written at the start, after each step and at the end."""
@@ -1247,12 +1298,13 @@ def main(argv=None, env=None):
                 raise Refused("--repeats, --minutes and --races must be positive (--races may be 0)")
             seed = a.seed if a.seed is not None else explore.seed_now()
             label, steps = "balance", []
-            for line in explore.describe(len(ids), a.mid, a.repeats, a.minutes, a.races, seed):
+            for line in explore.describe(len(ids), a.mid, a.repeats, a.minutes, a.races, seed, a.epr):
                 env.say(line)
         if a.dry_run:
             if a.cmd == "balance":
                 env.say("dry run: nothing is touched. Start: pd detach on each unit (without it: reboot); each step: one of "
-                        "pd attach, pd request <offer> --confirm, pd request 1, pd detach; end: every unit back at 5 V, released"
+                        "pd attach, pd request <offer> --confirm, pd request 1, pd detach"
+                        + (", and for EPR pd request 0 --confirm, pd release" if a.epr else "") + "; end: every unit back at 5 V, released"
                         + "".join(f"; unit {u} attaches with --cable {c}" for u, c in cables.items() if c != NO_CABLE))
             else:
                 dry_run(env, ids, label, steps, a.out, a.hz, watch=a.cmd == "watch", cables=cables)

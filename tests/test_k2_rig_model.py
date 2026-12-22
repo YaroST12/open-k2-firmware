@@ -63,7 +63,33 @@ class Real(unittest.TestCase):
         self.assertRegex(said, r"^P2 plugged in: P1 kept 60 W and lost EPR after 0\.2\d s; P2 got 40 W\.$")
         self.assertEqual(b["summary"]["kind"], "history")
         self.assertEqual([len(r) for r in splits(b).values()], [1, 2, 1])
-        self.assertIn("EPR is offered only while one port is in use.", b["summary"]["lead"])
+        self.assertIn("EPR is offered only while one port is in use. No port was in EPR mode when another one attached.", b["summary"]["lead"])
+        self.assertEqual(b["summary"]["total"], "", "100 and 120 W")
+
+    def test_a_time_limit_needs_three_recordings_on_each_side(self):
+        forget = load("history")["summary"]["forget"]
+        self.assertEqual(forget["title"], "5 recordings, not enough to tell")
+        self.assertIn("A time limit needs at least 3 recordings on each side.", forget["text"])
+
+        def joins(soon, late):
+            return ([dict(level="max", since=0.0, w=(60.0, 40.0), joined=1), dict(level="idle", since=None, w=(60.0, 60.0), joined=2)]
+                    + [dict(level="idle", since=s, w=(60.0, 40.0), joined=3) for s in soon] + [dict(level="idle", since=s, w=(60.0, 60.0), joined=4) for s in late])
+        for soon, late, title in (((1, 2, 3), (7, 8, 9), "Time counts: the split changed between 3.0 and 7.0 s"),
+                                  ((1, 2, 3), (7, 8), "5 recordings, not enough to tell"), ((3,), (9.6,), "2 recordings, not enough to tell"),
+                                  ((1, 2, 9), (7, 8, 10), "There is no fixed time")):
+            self.assertEqual(model._forget(joins(soon, late))["title"], title)
+
+    def test_the_levels_that_leave_the_split_even_are_named(self):
+        s = load("levels")["summary"]
+        self.assertEqual((s["kind"], s["total"]), ("history", "Both splits add up to 140 W."))
+        self.assertEqual(s["rules"], ["If the first port has only been at 5 V or 9 V, both ports get 70 W.",
+                                      "If the first port holds 20 V, it gets 100 W and the second port 40 W."])
+        self.assertEqual([r["cond"] for r in s["rows"]], ["The first port is at 5 V and never asked for 20 V",
+                                                          "The first port holds 9 V and never asked for 20 V",
+                                                          "The first port had gone back from 20 V", "The first port holds 20 V"])
+        self.assertEqual([len(r["splits"]) for r in s["rows"]], [1, 1, 2, 1])
+        self.assertEqual(s["forget"]["title"], "There is no fixed time")
+        self.assertIn("The times overlap.", s["forget"]["text"])
 
     def test_recordings_that_disagree_are_counted_likeliest_first(self):
         b = load("history-time")
@@ -73,8 +99,10 @@ class Real(unittest.TestCase):
         self.assertEqual([(o["label"], o["n"]) for o in late["outcomes"]], [("P2 60 W", 5), ("P2 40 W", 2)])
         forget = b["summary"]["forget"]
         self.assertEqual(len(forget["dots"]), 8)
-        self.assertIn("no fixed limit", forget["title"])
-        self.assertIn("60 W in 5 of 7", forget["text"])
+        self.assertEqual(forget["title"], "There is no fixed time")
+        self.assertIn("60 W in 5 of 8, 8.8 to 15.0 s after", forget["text"])
+        self.assertEqual(b["summary"]["kind"], "thin", "one join each with and without the best offer held")
+        self.assertIn("A rule needs at least 3 recordings of each case.", b["summary"]["lead"])
 
     def test_an_even_splitter_has_no_history_and_no_dot_plot(self):
         b = load("splitter")
@@ -131,7 +159,7 @@ class Simulated(unittest.TestCase):
         b = self.charger("request", "--mid")
         self.assertEqual(b["summary"]["kind"], "ask")
         self.assertEqual([s["level"] for s in b["model"]["stops"]["A"]], ["off", "idle", "mid", "max"])
-        self.assertTrue({"A device asks for its best offer", "A device goes back to 5 V"} <= {lane["title"] for lane in b["summary"]["lanes"]})
+        self.assertTrue({"A device asks for 20 V", "A device goes back to 5 V"} <= {lane["title"] for lane in b["summary"]["lanes"]})
 
     def test_a_hard_reset_and_a_cut_say_how_long_it_was_dark(self):
         for policy, words, kind in (("hardreset", "got a Hard Reset after 0.30 s, had no power for 0.77 s", "reset"),
@@ -160,6 +188,31 @@ class Simulated(unittest.TestCase):
         ((cond, seen),) = splits(b).items()
         self.assertEqual((cond, len(seen)), ("Two ports in use", 2))
         self.assertTrue(all(m["strict"] for k, m in b["model"]["moves"].items() if k.startswith("idle,off|B attach")))
+
+    def test_epr_is_its_own_state_beside_the_best_offer_up_to_20_v(self):
+        b = self.charger("epr", "--epr", "--mid")
+        self.assertEqual([(s["level"], s["mv"], s["w"], s["epr"]) for s in b["model"]["stops"]["A"]],
+                         [("off", [], 0, False), ("idle", [5000], 15.0, False), ("mid", [9000], 27.0, False), ("max", [20000], 100.0, False),
+                          ("epr", [28000], 140.0, True)])
+        (join,) = moves(b, "epr,off|B attach|").values()
+        (o,) = outcomes(join)
+        self.assertEqual((o["ports"]["A"]["w0"], o["ports"]["A"]["w"], o["ports"]["A"]["level"], o["ports"]["A"]["mode"]), (140.0, 120.12, "epr", True))
+        self.assertRegex(o["say"], r"^B plugged in: A stayed in EPR mode and went from 140 W to 120 W after 0\.\d\d s, so its contract went "
+                                   r"from 28 V 5 A to 28 V 4\.29 A; B got 20 W\.$")
+        lead = b["summary"]["lead"]
+        self.assertNotIn("EPR is offered only while one port is in use", lead)
+        self.assertRegex(lead, r"EPR is offered to a port only while it is the only one in use\. A port already at 28 V stayed there in (\d+) of \1 ")
+        self.assertIn("At 28 V a port alone is offered 140 W.", lead)
+        self.assertEqual(b["model"]["budget_w"], 140.12)
+        self.assertEqual(b["summary"]["total"], "All 3 splits add up to 140 W.")
+
+    def test_a_join_that_ends_epr_mode_moves_the_port_to_what_it_holds(self):
+        b = self.charger("eprdrop", "--epr", "--races", "0")
+        (join,) = moves(b, "epr,off|B attach|").values()
+        (o,) = outcomes(join)
+        self.assertEqual((o["ports"]["A"]["level"], o["ports"]["A"]["hit"]), ("idle", "reset"))
+        self.assertIn("lost it every time", b["summary"]["lead"])
+        self.assertEqual(b["run"]["covered"], b["run"]["total"], "states the charger does not allow are left out")
 
     def test_offers_that_never_settle_are_said_so(self):
         b = self.charger("never")
