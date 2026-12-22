@@ -1723,7 +1723,7 @@ constexpr size_t power_set_len(uint8_t mask) {
     if (mask & kPowerWake) n += 1;
     return n;
 }
-// Whether a request counts as activity for the idle machine (wakes the screen, holds the full clock). The read-only
+// Whether a request counts as activity for the idle machine (wakes the screen). The read-only
 // queries do not: a monitoring script polling the K2 must not keep its screen lit. Everything not listed does count,
 // so a new command is conservative by default. POWER with no payload is a read; any POWER with a payload is a change.
 constexpr bool wakes_screen(Cmd cmd, size_t payload_len) {
@@ -3375,7 +3375,7 @@ bool handle_request(std::span<const uint8_t> raw, B &backend, std::span<uint8_t,
     if (r.error == ParseError::None) {
         const Cmd cmd = static_cast<Cmd>(r.cmd);
         const std::span<const uint8_t> p = r.payload;
-        // The idle machine wants to know before the command runs (a wake repaints, the full clock is back for the lab timing).
+        // The idle machine wants to know before the command runs (a wake repaints).
         if constexpr (requires { backend.request_seen(true); }) backend.request_seen(wakes_screen(cmd, p.size()));
         if constexpr (requires { backend.shell_control_seen(); }) { if (shell_control(cmd, p)) backend.shell_control_seen(); }
         if (detail::cmd_len_ok(r.cmd, p.size())) {
