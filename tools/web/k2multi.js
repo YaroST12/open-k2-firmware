@@ -822,8 +822,8 @@
       var why = ["", "", "a device is inline", "a run or scan owns the port", "this K2 is powered from that port", "the K2 holds its Rd fixed"];
       if (what === "detach" && e instanceof P.RemoteError && e.status === P.STATUS.BUSY && why[e.payload[0]]) return { error: "Detach refused: " + why[e.payload[0]] + "." };
       // the port cable's refusals have their own words; a reason this page does not know is shown as its number
-      var reason = e instanceof P.RemoteError && e.payload && e.payload.length && e.payload[0] >= P.PD_ERRS.length ? e.payload[0] : 0;
-      return { error: CABLE_REFUSALS[reason] || e.message + (reason ? " (reason " + reason + ")" : "") };
+      var reason = e instanceof P.RemoteError && e.payload && e.payload.length ? e.payload[0] : 0;
+      return { error: CABLE_REFUSALS[reason] || e.message + (reason >= P.PD_ERRS.length ? " (reason " + reason + ")" : "") };
     }
     this.actions.push(mark);
     if (this.actions.length > 500) this.actions.shift();

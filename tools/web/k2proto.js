@@ -30,7 +30,9 @@ var K2Proto = (function () {
                   "twin-save": 7, "link-reset": 8, "epr-read": 9 };   // Link > Sink "Save as twin"; asking inline resets the link: confirm byte
   // include/k2/pd/pd_sink.hpp and include/k2/pd/pd_identify.hpp enums, in order
   var PD_ERRS = ["ok", "no source caps", "bad PDO position", "over the voltage cap", "voltage outside the PDO range",
-                 "inline: a live sink is attached", "busy", "PDO advertises no current"];
+                 "inline: a live sink is attached", "busy", "PDO advertises no current",
+                 "a spoof is armed on the K2", "through a cable: the charger has to be straight in the top plug",   // 8..11: a port cable
+                 "the K2 is powered from this port", "pinned Rd"];
   var BUSY_WHYS = ["", "a protocol scan or tool owns the port", "legacy unit running (PD-silent)", "identify running", "probe running",
                    "re-announcing the source caps first", "negotiation in flight (previous request not settled)"];
   var SINK_STATES = ["idle", "epr-entering", "epr-wait-caps", "requesting", "transition", "ready", "aborting", "failed"];
