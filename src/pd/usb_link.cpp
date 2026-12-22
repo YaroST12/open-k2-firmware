@@ -170,7 +170,7 @@ AltState format_alt(const Link& l, std::span<char> out, bool tag) {
         return AltState::Entered;
     }
     if (l.dp_adv) { sep(); o.put("DP"); }
-    if (l.tbt_adv) { sep(); o.put("TB"); }
+    if (l.tbt_adv) { sep(); o.put(l.tbt_seen == AltSeen::Read ? "TB3" : "TB"); }
     if (first) { o.put("-"); o.finish(); return AltState::None; }
     if (tag) o.put(K2_P(" (adv)"));
     o.finish();
@@ -208,22 +208,15 @@ void Classifier::on_identity(Sop sop, std::span<const std::uint32_t> v, std::siz
         id_ = true;
         id_usb_host_ = id >> 31;
         id_usb_dev_ = (id >> 30) & 1;
-        const bool ufp_vdo = (ufp_type == 1 || ufp_type == 2) && n > 4;  // PDUSB hub / peripheral
-        if (ufp_vdo && (v[4] & 7) <= 4) {
-            ufp_ = true;
-            ufp_cap_ = std::uint8_t((v[4] >> 24) & 0xF);
-            ufp_alt_ = std::uint8_t((v[4] >> 3) & 7);
-            ufp_speed_ = std::uint8_t(v[4] & 7);
-        }
+        const bool ufp = ufp_type == 1 || ufp_type == 2;  // PDUSB hub / peripheral
+        if (ufp && n > 4 && (v[4] & 7) <= 4) ufp_vdo_ = v[4];
         if (ufp_type == 5 && n > 4) {  // Alternate Mode Adapter VDO, b2:0 USB SS signalling
             static constexpr std::uint8_t kAma[8] = {1, 2, 3, 1, 0, 0, 0, 0};  // rank + 1, 0 none; 3 = billboard only
             ama_rank1_ = kAma[v[4] & 7];
         }
-        const std::size_t di = (ufp_type == 1 || ufp_type == 2) ? 5 : 4;  // DFP VDO follows the UFP VDO
-        if ((dfp_type == 1 || dfp_type == 2) && n > di) {  // PDUSB hub / host
-            dfp_ = true;
-            dfp_cap_ = std::uint8_t((v[di] >> 24) & 7);
-        }
+        std::size_t di = 4;   // after a UFP VDO: PD 3.x puts a zero pad word before the DFP VDO
+        if (ufp) di = n > 6 && v[5] == 0 ? 6 : 5;
+        if ((dfp_type == 1 || dfp_type == 2) && n > di) dfp_vdo_ = v[di];  // PDUSB hub / host
     } else if ((ufp_type == 3 || ufp_type == 4) && n > 4 && (v[4] & 7) <= 4) {  // passive / active cable
         cable_ = true;
         cable_active_ = ufp_type == 4;
@@ -256,12 +249,25 @@ void Classifier::on_vdm(Sop sop, std::span<const std::uint8_t> payload) {
         }
         return;
     }
-    if (sop != Sop::Sop) return;  // alt modes are entered with the partner
     if (svid != kSvidTbt && svid != kSvidDp) return;
-    bool& pend = svid == kSvidTbt ? tbt_pend_ : dp_pend_;
-    bool& active = svid == kSvidTbt ? tbt_active_ : dp_active_;
-    if (cmd == kCmdModes && type == 1 && svid == kSvidTbt && n >= 2) tbt_mode_ = true;
-    else if (cmd == kCmdEnter) {
+    if (sop != Sop::Sop) {  // alt modes are entered with the partner; of the plug only its Thunderbolt cable mode counts
+        if (svid == kSvidTbt && cmd == kCmdModes && type == 1 && n >= 2) cable_tbt_ = v[1];
+        return;
+    }
+    const bool tb = svid == kSvidTbt;
+    if (cmd == kCmdModes) {
+        AltSeen& q = tb ? tbt_q_ : dp_q_;
+        if (type == 1 && n >= 2) {
+            q = AltSeen::Read;
+            (tb ? tbt_mode_vdo_ : dp_mode_vdo_) = v[1];
+        } else if (type >= 2 && q != AltSeen::Read) {
+            q = type == 2 ? AltSeen::Nak : AltSeen::Busy;
+        }
+        return;
+    }
+    bool& pend = tb ? tbt_pend_ : dp_pend_;
+    bool& active = tb ? tbt_active_ : dp_active_;
+    if (cmd == kCmdEnter) {
         if (type == 0) {
             pend = true;
             if (svid == kSvidTbt) tbt_enter_vdo_ = n > 1 ? v[1] : 0;
@@ -306,12 +312,18 @@ void Classifier::on_message(Sop sop, std::uint16_t header, std::span<const std::
     }
 }
 
+void Classifier::on_modes_silent(std::uint8_t mask) {
+    if ((mask & 1) && tbt_q_ == AltSeen::None) tbt_q_ = AltSeen::Silent;
+    if ((mask & 2) && dp_q_ == AltSeen::None) dp_q_ = AltSeen::Silent;
+}
+
 int Classifier::partner_rank() const {
     int r = -1;
-    if (ufp_) r = code_rank(ufp_speed_, ufp_cap_ & 8);
+    if (ufp_vdo_) r = code_rank(ufp_vdo_ & 7, (ufp_vdo_ >> 24) & 8);
     else if (ama_rank1_) r = ama_rank1_ - 1;
-    if (dfp_) {
-        const int d = (dfp_cap_ & 4) ? 4 : (dfp_cap_ & 2) ? 1 : 0;
+    if (dfp_vdo_) {
+        const unsigned cap = dfp_vdo_ >> 24;
+        const int d = (cap & 4) ? 4 : (cap & 2) ? 1 : 0;
         r = r < 0 ? d : std::min(r, d);
     }
     return r;
@@ -326,15 +338,28 @@ int Classifier::cable_rank(int partner) const {
 
 Link Classifier::link() const {
     Link l = link_core();
-    l.dp_adv = dp_svid_;
-    l.tbt_adv = tbt_svid_ || (ufp_alt_ & 1);
+    // A mode answer proves the SVID, even when the list itself was missed.
+    l.dp_adv = dp_svid_ || dp_q_ == AltSeen::Read;
+    l.tbt_adv = tbt_svid_ || tbt_q_ == AltSeen::Read || (ufp_vdo_ & (1u << 3));
     l.dp_2lane = dp_active_ && dp_pin_ != 0 && (dp_pin_ & 0x14) == 0;
+    // Entered wins; a question's outcome only speaks for a mode that is there to be asked.
+    const auto seen = [](bool entered, bool listed, AltSeen q) {
+        return entered ? AltSeen::Entered : !listed ? AltSeen::None : q != AltSeen::None ? q : AltSeen::Listed;
+    };
+    l.dp_seen = seen(l.dp, l.dp_adv, dp_q_);
+    l.tbt_seen = seen(l.tbt != Tbt::None, l.tbt_adv, tbt_q_);
+    l.cable = std::uint8_t(cable_ ? 1 | (cable_active_ ? 2 : 0) | cable_speed_ << 2 : 0);
+    l.dp_mode = dp_mode_vdo_;
+    l.tbt_mode = tbt_mode_vdo_;
+    l.cable_tbt = cable_tbt_;
+    l.ufp_vdo = ufp_vdo_;
+    l.dfp_vdo = dfp_vdo_;
     return l;
 }
 
 Link Classifier::link_core() const {
     Link l;
-    l.billboard = ufp_ && (ufp_cap_ & 2);
+    l.billboard = (ufp_vdo_ >> 24) & 2;
     const auto set_rank = [&](int r) {
         const Speed s = rank_speed(r);
         l.family = s.family;

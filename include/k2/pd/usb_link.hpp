@@ -44,6 +44,9 @@ enum class Confidence : std::uint8_t { None, Hint, Advertised, Negotiated };
 enum class Source : std::uint8_t {
     None, DpDm, Identity, Cable, EnterUsb, EnterTbt, DpAlt, DataReset,
 };
+// How far one of the partner's alternate modes got. Listed = named in its SVIDs (or the UFP VDO's TBT3 flag) only;
+// Nak / Busy / Silent = what Discover Modes got; Read = the mode VDO is in; Entered = Enter_Mode ACKed on the wire.
+enum class AltSeen : std::uint8_t { None, Listed, Nak, Busy, Silent, Read, Entered };
 
 struct Link {
     Family family = Family::Unknown;
@@ -57,7 +60,23 @@ struct Link {
     bool billboard = false;        // partner is a Billboard device (alt mode not entered)
     bool dp_2lane = false;         // DP entered with a 2-lane pin assignment (B, D, F): USB 3 stays alongside
     bool dp_adv = false, tbt_adv = false;  // SVIDs the partner advertised (Discover SVIDs / UFP alt-mode flag)
+    AltSeen dp_seen = AltSeen::None, tbt_seen = AltSeen::None;
+    std::uint8_t cable = 0;  // b0 an e-marker was seen, b1 active, b4:2 its USB speed code
+    // Words as sent, 0 = none: the partner's mode VDOs (Read and later), the cable plug's 0x8087 mode VDO, and the
+    // partner's UFP / DFP VDOs of Discover Identity.
+    std::uint32_t dp_mode = 0, tbt_mode = 0, cable_tbt = 0, ufp_vdo = 0, dfp_vdo = 0;
 };
+
+// What the cable allows Thunderbolt 3, Gbit/s: from its 0x8087 mode VDO when that was read (18:16 per lane: 2 = 10G,
+// 3 = 10 and 20G), else from the e-marker's USB speed code (Gen3 up is a 40G cable, Gen2 allows 20G). 0 = not stated.
+constexpr unsigned tbt_cable_gbps(std::uint8_t cable, std::uint32_t cable_tbt) {
+    if (cable_tbt) {
+        const unsigned s = (cable_tbt >> 16) & 7;
+        return s == 3 ? 40u : s == 2 ? 20u : 0u;
+    }
+    const unsigned code = cable >> 2;
+    return !(cable & 1) || code < 2 ? 0u : code == 2 ? 20u : 40u;
+}
 
 // Display text, e.g. "USB4 40G TBT4", "USB 3.2 Gen2 10G", "USB 1.1/2.0 FS". Returns a static string.
 const char* family_name(Family f);
@@ -75,7 +94,8 @@ std::size_t format_ui(const Link& l, std::span<char> out);
 
 // Split readout for the Detail page and the PD tabs: "USB" = the data speed alone ("3.2 Gen2 10G", "USB4 40G",
 // "Unknown"), "Alt" = the alternate mode. Alt: modes ENTERED ("DP 2-lane", "DP 4-lane", "DP", "TB3/4") ->
-// Entered; none entered but some advertised ("DP, TB (adv)", the tag only when `tag`) -> Advertised;
+// Entered; none entered but some advertised ("DP, TB (adv)", "TB3" once its mode was read; the tag only when `tag`)
+// -> Advertised;
 // "-" -> None. Only real alternate modes count (DisplayPort, Thunderbolt): a vendor SVID (a charging protocol such
 // as 0x2717) is not an alt mode and never appears here; it is a protocol of the source or sink (conn::protocol_text).
 // The UI colours by the state.
@@ -100,6 +120,8 @@ public:
     void on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_t> payload);
     // Idle D+ / D- levels in mV with nothing else known; only used when no PD data decided the link.
     void on_lines(std::int32_t dp_mv, std::int32_t dm_mv);
+    // The K2's own Discover Modes got nothing: bit 0 Thunderbolt, bit 1 DisplayPort. A NAK or BUSY already heard stays.
+    void on_modes_silent(std::uint8_t mask);
     void on_reset() { *this = Classifier{}; }
     Link link() const;
     Raw raw() const { return {eu_ok_, eu_vdo_, tbt_active_, tbt_enter_vdo_, dp_active_, dp_pin_}; }
@@ -109,15 +131,13 @@ private:
     // Partner (SOP) Discover Identity.
     bool id_ = false;
     bool id_usb_host_ = false, id_usb_dev_ = false;
-    bool ufp_ = false;            // a UFP VDO was parsed
-    std::uint8_t ufp_cap_ = 0;    // device capability bits: b0 USB2, b1 Billboard, b2 USB3.2, b3 USB4
-    std::uint8_t ufp_alt_ = 0;    // alt modes: b0 TBT3
-    std::uint8_t ufp_speed_ = 0;  // USB highest speed 0..4
+    // UFP VDO, 0 none: device capability 27:24 (b0 USB2, b1 Billboard, b2 USB3.2, b3 USB4), alt modes 5:3 (b0 TBT3),
+    // USB highest speed 2:0.
+    std::uint32_t ufp_vdo_ = 0;
     // Alternate Mode Adapter VDO (UFP type 5): rank + 1 (rank 0 USB2 .. 2 Gen2), 0 none. Zero means "nothing seen" so a default
     // Classifier is all-zero: the Engine that holds one then lives in .bss, not in the flash-backed .data.
     std::uint8_t ama_rank1_ = 0;
-    bool dfp_ = false;
-    std::uint8_t dfp_cap_ = 0;    // host capability: b0 USB2, b1 USB3.2, b2 USB4
+    std::uint32_t dfp_vdo_ = 0;   // DFP VDO, 0 none: host capability 26:24 (b0 USB2, b1 USB3.2, b2 USB4)
     // Cable (SOP' / SOP'').
     bool cable_ = false;
     bool cable_active_ = false, cable_intel_ = false;
@@ -125,7 +145,8 @@ private:
     bool cable_no_usb3_ = false, cable_no_usb4_ = false;  // active cable VDO2
     // Alt modes.
     bool tbt_svid_ = false, dp_svid_ = false;
-    bool tbt_mode_ = false;       // Discover Modes ACK for 0x8087
+    AltSeen tbt_q_ = AltSeen::None, dp_q_ = AltSeen::None;   // Discover Modes: Nak, Busy, Silent or Read
+    std::uint32_t tbt_mode_vdo_ = 0, dp_mode_vdo_ = 0, cable_tbt_ = 0;
     std::uint32_t tbt_enter_vdo_ = 0;
     bool tbt_pend_ = false, tbt_active_ = false;
     bool dp_pend_ = false, dp_active_ = false;
