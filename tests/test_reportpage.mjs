@@ -81,6 +81,39 @@ test("/r/ draws golden links without layout faults and shares one history with t
   } finally { await srv.close(); }
 });
 
+// The wide layout between a phone and a full window (700 to 1023 px): the offers, ranges, rule, transition, pass, step, compare
+// and history column sets keep their text on screen and apart. The full-tier reports (a K2B text, the dashboard, /chargers/) are
+// put into the page from the shared renderers over the fixtures.
+test("report tables neither clip nor overlap between 700 and 1023 px", { skip, timeout: 120000 }, async () => {
+  const require = (await import("node:module")).createRequire(import.meta.url);
+  const R = require("../tools/web/k2report.js"), P = require("../tools/web/k2proto.js");
+  const blob = (n) => P.decodePdSpecBlob(Uint8Array.from(readFileSync(path.join(root, "tests/fixtures/pdspec", n + ".hex"), "utf8").replace(/\s+/g, "").match(/../g), (h) => parseInt(h, 16)));
+  const A = blob("psc3_fh22_140w");
+  const full = { spec: R.specReportHtml(A, { tier: "full" }), compare: R.compareHtml(A, blob("psc2_gold"), {}) };
+  for (const s of ["baseus-140w", "bench-100w"])
+    full[s] = R.chargerHtml(JSON.parse(readFileSync(path.join(root, "tests/fixtures/chargers", s, "charger.json"), "utf8")), {});
+  const srv = await serve(path.join(site, "out")), L = goldenLinks();
+  try {
+    for (const w of [700, 860, 1023]) {
+      const page = await launch({ width: w, height: 900 });
+      try {
+        await page.size(w, 900);
+        for (const key of ["fh22_full", "pdspec_v7", "pdcaps_epr", "identity"]) {
+          const text = L[key].slice(L[key].indexOf("#") + 1);
+          await page.goto(srv.url + "/r/#" + text);
+          await page.until('(function(){var e=document.getElementById("r-report");return !!e&&!e.hidden&&e.innerHTML.length>0&&document.getElementById("r-text").value===' + JSON.stringify(text) + '})()', 6000, key);
+          await sleep(200);
+          assert.deepEqual(await page.eval(MEASURE), [], key + " at " + w);
+        }
+        for (const [name, body] of Object.entries(full)) {
+          await page.eval("(function(){var e=document.getElementById('r-report');e.innerHTML=" + JSON.stringify(body) + ";e.querySelectorAll('details').forEach(function(d){d.open=true})})()");
+          assert.deepEqual(await page.eval(MEASURE), [], name + " at " + w);
+        }
+      } finally { await page.close(); }
+    }
+  } finally { await srv.close(); }
+});
+
 // A K2B text (the whole PD Spec blob, from the dashboard's Share) draws in full, and focusing a check keeps the full tier.
 test("/r/ keeps a K2B text in full when a check is focused", { skip, timeout: 60000 }, async () => {
   const hex = readFileSync(path.join(root, "tests/fixtures/pdspec/psc2_gold.hex"), "utf8").replace(/\s+/g, "");

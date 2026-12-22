@@ -540,7 +540,7 @@ button.k-bz-bot { position: relative; overflow: hidden; }
 .r-ck .r-at { color: var(--k-dim); }
 .r-ck .r-nn { justify-content: flex-end; }
 .r-ck > .r-why { grid-column: 2 / -1; min-height: 20px; font-size: 12px; color: var(--k-dim); align-items: flex-start; flex-wrap: wrap; }
-.r-whyn { flex-basis: 100%; }
+.r-whyn { flex-basis: 100%; white-space: normal; }
 .r-ck.r-hd { border-top: 0; }
 .r-ck.r-hd > .r-bx { min-height: 22px; font-size: 12px; color: var(--k-faint); text-transform: uppercase; letter-spacing: .06em; }
 .r-ck:not(.r-hd) { cursor: pointer; }
@@ -559,21 +559,21 @@ button.k-bz-bot { position: relative; overflow: hidden; }
 .r-tb .r-vs { width: 100%; }
 .r-tb > .r-same { color: var(--k-dim); }
 .r-tb > .r-same .k-u-err { color: var(--k-dim); }
-.r-trw { grid-template-columns: minmax(0, 1fr) 96px 96px 96px 96px 100px 90px 90px 112px; }
+.r-trw { grid-template-columns: minmax(min-content, 1fr) repeat(4, minmax(min-content, 96px)) minmax(min-content, 100px) repeat(2, minmax(min-content, 90px)) minmax(min-content, 112px); }
 .r-trn { grid-template-columns: minmax(0, 1fr) 92px 92px 92px; }   /* "65534 ms" (a capped PS_RDY) fits */
-.r-psw { grid-template-columns: minmax(0, 1fr) 110px 64px 96px 96px 96px 96px 150px 64px; }
-.r-psw.r-pst { grid-template-columns: minmax(0, 1fr) 110px 64px 90px 90px 90px 90px 130px 52px 112px; }
+.r-psw { grid-template-columns: minmax(min-content, 1fr) minmax(min-content, 110px) minmax(min-content, 64px) repeat(4, minmax(min-content, 96px)) minmax(min-content, 150px) minmax(min-content, 64px); }
+.r-psw.r-pst { grid-template-columns: minmax(min-content, 1fr) minmax(min-content, 110px) minmax(min-content, 64px) repeat(4, minmax(min-content, 90px)) minmax(min-content, 130px) minmax(min-content, 52px) minmax(min-content, 112px); }
 .r-psw:not(.r-pst) > .r-td:nth-child(9n+1), .r-psw.r-pst > .r-td:nth-child(10n+1) { white-space: normal; padding-top: 4px; padding-bottom: 4px; }   /* the pass name wraps, never clipped */
 .r-psn { grid-template-columns: minmax(0, 1fr) 72px 104px; }
 .r-ccw { grid-template-columns: 60px minmax(0, 1fr) minmax(0, 1fr) 110px 110px 110px; }
 .r-ccn { grid-template-columns: 52px minmax(0, 1fr) minmax(0, 1fr); }
-.r-rgw { grid-template-columns: minmax(0, 1fr) 110px 110px 80px 80px 96px 96px 170px; }
+.r-rgw { grid-template-columns: minmax(min-content, 1fr) repeat(2, minmax(min-content, 110px)) repeat(2, minmax(min-content, 80px)) repeat(2, minmax(min-content, 96px)) minmax(min-content, 170px); }
 .r-rgn { grid-template-columns: minmax(0, 1fr) 84px 104px; }
 .r-gpw { grid-template-columns: minmax(0, 220px) 100px minmax(0, 1fr); }
 .r-gpn { grid-template-columns: minmax(0, 1fr) 100px; }
 .r-gpn > .r-td:nth-child(2n+3), .r-gpn > .r-td.r-t0 { white-space: normal; flex-direction: column; align-items: flex-start; justify-content: center; padding-top: 4px; padding-bottom: 4px; }
-.r-stw { grid-template-columns: 64px 136px 44px 72px 92px 152px 96px 64px 92px minmax(0, 1fr); }
-.r-stw > .r-td:nth-child(10n) { white-space: normal; overflow-wrap: anywhere; }   /* the reason wraps in a narrow window, never clipped */
+.r-stw { grid-template-columns: minmax(min-content, 64px) minmax(min-content, 136px) minmax(min-content, 44px) minmax(min-content, 72px) minmax(min-content, 92px) minmax(min-content, 152px) minmax(min-content, 96px) minmax(min-content, 64px) minmax(min-content, 92px) minmax(0, 1fr); }
+.r-stw > .r-td:nth-child(10n), .r-stw > .r-th:nth-child(10n) { white-space: normal; overflow-wrap: anywhere; }   /* the reason wraps in a narrow window, never clipped */
 .r-stn { grid-template-columns: 72px minmax(0, 1fr) 72px 92px; }
 .r-lsw { grid-template-columns: 130px 120px 70px 60px 60px minmax(0, 1fr); }
 .r-lsn { grid-template-columns: minmax(0, 1fr) 104px 70px; }
@@ -605,7 +605,7 @@ button.k-bz-bot { position: relative; overflow: hidden; }
 .r-lnk:hover { text-decoration: underline; }
 .r-ruw { grid-template-columns: 180px minmax(0, 1fr) 80px 80px 130px; }
 .r-run { grid-template-columns: minmax(0, 1fr) 72px 72px; }
-.r-cmw { grid-template-columns: 72px 200px 180px 180px 120px 110px minmax(0, 1fr); }   /* "X20 PPS_Status time" */
+.r-cmw { grid-template-columns: minmax(min-content, 72px) minmax(min-content, 200px) minmax(min-content, 180px) minmax(min-content, 180px) minmax(min-content, 120px) minmax(min-content, 110px) minmax(0, 1fr); }   /* "X20 PPS_Status time" */
 .r-cmw > .r-td:nth-child(7n+2), .r-cmw > .r-td:nth-child(7n+3), .r-cmw > .r-td:nth-child(7n+4) { white-space: normal; padding-top: 4px; padding-bottom: 4px; }   /* wrap, never clipped */
 .r-cmn { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .r-cmn > .r-td { white-space: normal; overflow-wrap: anywhere; padding-top: 4px; padding-bottom: 4px; }   /* a long answer wraps, never clipped */
@@ -646,6 +646,22 @@ button.k-bz-bot { position: relative; overflow: hidden; }
 .r-mx-na { border: 1px dotted var(--k-rule); }
 .r-mx-foc, .r-mxc[data-mx]:focus-visible { outline: 2px solid var(--k-focus); outline-offset: -2px; }
 .r-mx-chg { box-shadow: inset 0 0 0 2px var(--k-caution); }
+/* the wide layout between a phone and a full window: the column sets above give way to their content, the check rows and the
+   history take the whole width, long names wrap */
+@container (min-width: 700px) and (max-width: 1023px) {
+  .r-g38 { grid-template-columns: minmax(0, 1fr); }
+  .r-ck { grid-template-columns: 56px minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 96px; }
+  .r-ck > .r-nm { white-space: normal; line-height: 1.2; padding-top: 3px; padding-bottom: 3px; }
+  .r-rgw > .r-td, .r-rgw > .r-th, .r-trw > .r-td, .r-trw > .r-th, .r-psw > .r-td, .r-psw > .r-th, .r-stw > .r-td, .r-stw > .r-th,
+  .r-cmw > .r-td, .r-cmw > .r-th { padding: 0 4px; font-size: 13px; }
+  .r-cmw { grid-template-columns: minmax(min-content, 72px) repeat(3, minmax(0, 1fr)) repeat(3, minmax(min-content, 1fr)); }
+  .r-cmw > .r-td, .r-cmw > .r-th { white-space: normal; overflow-wrap: anywhere; }
+  .r-ruw > .r-td:nth-child(5n+1), .r-ruw > .r-td:nth-child(5n+2) { white-space: normal; line-height: 1.2; padding-top: 4px; padding-bottom: 4px; }
+  /* the history's name stays on one line; when, kind and result wrap */
+  .r-hrw { grid-template-columns: minmax(min-content, 96px) minmax(min-content, 1fr) minmax(min-content, 1.2fr) minmax(min-content, 1fr) 236px; }
+  .r-hrw > .r-td { white-space: normal; padding: 0 4px; }
+  .r-hrw .r-lnk { white-space: nowrap; }
+}
 @container (max-width: 699px) {
   .r-row { grid-template-columns: minmax(0, 1fr); align-items: start; padding: 4px 0; }
   .r-rk, .r-rv { padding: 0 10px; }
@@ -674,6 +690,7 @@ button.k-bz-bot { position: relative; overflow: hidden; }
 .r-msg.r-bad { background: var(--k-error-t); color: var(--k-ink); }
 .r-msg.r-good { background: var(--k-ok-t); color: var(--k-ok); }
 .r-hw { padding: 6px 12px; font-size: 12px; line-height: 1.4; color: var(--k-dim); white-space: normal; }
+.r-app .k-hint { white-space: normal; }   /* a long note wraps, never clipped */
 .r-welcome { padding: 10px 12px; font-size: 14px; line-height: 1.45; color: var(--k-ink); white-space: normal; }
 .r-foot { padding: 10px 12px; font-size: 12px; color: var(--k-dim); line-height: 1.45; }
 .r-foot a { color: var(--k-focus); }
@@ -843,6 +860,14 @@ main.off[data-route="history"] > #c-off { display: none; }
 .confirm p { margin: 0; }
 progress { width: 100%; height: 10px; accent-color: var(--accent); }
 .vgrid { display: flex; flex-direction: column; gap: 6px; }
+/* the power guard card (K2 page): three columns, one under another when narrow */
+.gd-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); align-items: start; gap: 0 20px; padding: 0 12px 10px; }
+.gd-cols[hidden] { display: none; }
+.gd-col { min-width: 0; }
+.gd-f { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 3px 0; font: 13px var(--k-font); color: var(--k-dim); }
+.gd-f input { width: 112px; }
+.gd-col .k-act { flex: 1 1 88px; min-width: 88px; }
+#gd-trace:not(:empty) { padding: 0 12px 10px; }
 /* the charger-test grid is the K2 kit's ResultGrid (k2kit.css); the page only sizes it and makes a cell tappable */
 #ctr-grid .k-vc { cursor: pointer; }
 #ctr-gridbox { display: flex; flex-direction: column; gap: 8px; --k-rg-max: 720px; }
@@ -1010,6 +1035,39 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
   <div class="k-body k-g2" data-page="k2" aria-label="K2">
     <section class="k-sec" id="k2-info" aria-label="K2 identity"></section>
     <section class="k-sec" id="k2-acts" aria-label="K2 actions"></section>
+    <section class="k-sec k-span" id="c-guard" aria-label="Power guard">
+      <div id="gd-head"></div>
+      <div id="gd-note" class="k-pad k-note" hidden></div>
+      <div id="gd-cols" class="gd-cols">
+        <div class="gd-col" role="group" aria-label="Bench supply">
+          <div class="k-sub">Bench supply</div>
+          <div id="gd-sup"></div>
+          <label class="gd-f">Volts <input type="number" id="gd-v" inputmode="decimal" step="0.1" value="5"></label>
+          <label class="gd-f">Amps <input type="number" id="gd-a" inputmode="decimal" step="0.05" value="1"></label>
+          <div class="k-actions" id="gd-sup-acts"></div>
+        </div>
+        <div class="gd-col" role="group" aria-label="Fuse">
+          <div class="k-sub">Fuse</div>
+          <div id="gd-fuse"></div>
+          <label class="gd-f">Over V <input type="number" id="gd-ov" inputmode="decimal" step="0.1" placeholder="off"></label>
+          <label class="gd-f">Under V <input type="number" id="gd-uv" inputmode="decimal" step="0.1" placeholder="off"></label>
+          <label class="gd-f">Over A <input type="number" id="gd-oc" inputmode="decimal" step="0.05" placeholder="off"></label>
+          <label class="gd-f">Over W <input type="number" id="gd-op" inputmode="decimal" step="1" placeholder="off"></label>
+          <label class="gd-f">Delay ms <input type="number" id="gd-delay" inputmode="numeric" step="10" value="100"></label>
+          <div class="k-actions" id="gd-fuse-acts"></div>
+        </div>
+        <div class="gd-col" role="group" aria-label="Charge limit">
+          <div class="k-sub">Charge limit</div>
+          <div id="gd-chg"></div>
+          <label class="gd-f">Energy Wh <input type="number" id="gd-wh" inputmode="decimal" step="1" placeholder="off"></label>
+          <label class="gd-f">Charge mAh <input type="number" id="gd-mah" inputmode="numeric" step="100" placeholder="off"></label>
+          <label class="gd-f">Time min <input type="number" id="gd-min" inputmode="numeric" step="5" placeholder="off"></label>
+          <label class="gd-f">Tail A <input type="number" id="gd-tail" inputmode="decimal" step="0.05" placeholder="off"></label>
+          <div class="k-actions" id="gd-chg-acts"></div>
+        </div>
+      </div>
+      <div id="gd-trace"></div>
+    </section>
     <section class="k-sec k-span" id="c-memory" aria-label="Memory" hidden><div class="k-shd"><span>Memory</span><span class="k-shd-r" id="mem-age"></span></div>
       <div id="k2-bars"></div>
       <div class="k-pad"><div id="mem" class="empty">No answer yet.</div>
@@ -2820,6 +2878,114 @@ var K2Proto = (function () {
     return decodePdLimit((await this.link.call(CMD.PD_LIMIT, pdLimitConfigBytes(cfg), { timeoutMs: ACTION_TIMEOUT_MS })).payload);
   };
   K2Remote.prototype.pdLimitOff = async function () { return decodePdLimit((await this.link.call(CMD.PD_LIMIT, [2], { timeoutMs: ACTION_TIMEOUT_MS })).payload); };
+
+  // ---- power guard (command 0x5F: bench supply, fuse, charge limit) --------------------------------------------------------
+  // The status blocks' layout is in include/k2/core/remote_proto.hpp; tools/k2_guard.py is the reference decoder, and every
+  // key and word here is its own (tests/test_k2guard.mjs holds the two together).
+  var GUARD_OPS = { status: 0, "fuse-arm": 1, "fuse-off": 2, "fuse-reset": 3, "limit-arm": 4, "limit-off": 5, "supply-set": 6, "supply-off": 7, trace: 8 };
+  var GUARD_WHICH = { fuse: 0, limit: 1, supply: 2 };
+  var GUARD_RESULTS = ["ok", "busy (a test or a cut runs)", "bad value", "needs --confirm", "a fuse is tripped: fuse reset first", "no power monitor",
+                       "a device is inline", "not on"];
+  var GUARD_OWNERS = ["none", "k2-pd", "k2-fast-charge", "inline-pd", "inline-other"];
+  var GUARD_CUTS = ["idle", "release", "detach", "fc-release", "clamp", "pause", "off", "at-5v", "alarm", "gave-up", "failed"];
+  var GUARD_TRIPS = ["none", "over-voltage", "under-voltage", "over-current-fast", "over-current", "over-power"];
+  var GUARD_FUSE_STATES = ["off", "armed", "tripped"];
+  var GUARD_STOPS = ["none", "energy", "charge", "time", "tail", "user", "reboot", "fuse"];
+  var GUARD_SUPPLY_STATES = ["off", "attach", "list", "set", "on"];
+  var GUARD_MODES = ["none", "cv", "cc"];
+  var GUARD_ENDS = ["none", "user", "no-source", "no-level", "refused", "list-changed", "source-reset", "contract-lost", "test-running", "host-gone",
+                    "fuse", "no-monitor", "reboot", "charge-limit", "another-sink"];
+  var GUARD_PDO_TYPES = ["unknown", "fixed", "battery", "variable", "pps", "avs"];
+  var GUARD_SAMPLE_MS = 20;
+  function guardName(table, i) { return i < table.length ? table[i] : "unknown-" + i; }
+  function guardHead(p, v) {
+    var flags = p[2];
+    return { result: guardName(GUARD_RESULTS, p[1]), meter: !!(flags & 1), busy: !!(flags & 2), detached: !!(flags & 4), latched: !!(flags & 8),
+             contract: !!(flags & 16), owner: guardName(GUARD_OWNERS, p[3]), cut: guardName(GUARD_CUTS, p[4]), resets: p[5],
+             cut_ms: v.getUint16(6, true), mv: v.getUint16(8, true), ma: v.getUint16(10, true) };
+  }
+  function decodeGuardFuse(p) {
+    need(p, 40, "fuse block");
+    var v = dv(p), d = guardHead(p, v), w = function (i) { return v.getUint16(20 + 2 * i, true); };
+    d.state = guardName(GUARD_FUSE_STATES, p[12]); d.why = guardName(GUARD_TRIPS, p[13]); d.retries_done = p[14];
+    d.retry_waiting = !!(p[15] & 1); d.ended_by_reboot = !!(p[15] & 2); d.supply_fuse_tripped = !!(p[15] & 4);
+    d.cfg = { ov_mv: w(0), uv_mv: w(1), oc_ma: w(2), op_mw: w(3) * 100, delay_ms: w(4), blank_ms: w(5), fast_pct: p[17],
+              inverse: !!(p[16] & 1), inline_reset: !!(p[16] & 2), retries: p[18], retry_s: p[19] };
+    d.trip_mv = w(6); d.trip_ma = w(7); d.over_ms = w(8); d.gap_ms = w(9);
+    d.reaction_ms = Math.max(GUARD_SAMPLE_MS, d.gap_ms);
+    return d;
+  }
+  function decodeGuardLimit(p) {
+    need(p, 52, "limiter block");
+    var v = dv(p), d = guardHead(p, v), u = function (at) { return v.getUint32(at, true); }, w = function (at) { return v.getUint16(at, true); };
+    d.on = !!p[12]; d.why = guardName(GUARD_STOPS, p[13]); d.peak_seen = !!p[14];
+    d.cfg = { mwh: u(16), mah: u(20), secs: u(24), tail_ma: w(28), start_ma: w(30), tail_s: w(32), inline_reset: !!(p[34] & 2) };
+    d.uwh = u(36); d.uah = u(40); d.secs = u(44); d.tail_ms = u(48);
+    return d;
+  }
+  function decodeGuardSupply(p) {
+    need(p, 56, "supply block");
+    var v = dv(p), d = guardHead(p, v), w = function (at) { return v.getUint16(at, true); };
+    d.state = guardName(GUARD_SUPPLY_STATES, p[12]); d.mode = guardName(GUARD_MODES, p[13]); d.end = guardName(GUARD_ENDS, p[14]);
+    d.pos = p[15]; d.type = guardName(GUARD_PDO_TYPES, p[16]); d.trip = guardName(GUARD_TRIPS, p[17]); d.epr = !!p[18];
+    d.set_mv = w(20); d.set_ma = w(22); d.goal_mv = w(24); d.req_mv = w(26); d.trim_mv = v.getInt16(28, true); d.walk_mv = w(30);
+    ["requests", "settle_ms", "step_mv", "min_mv", "max_mv", "level_ma", "ovp_mv", "ocp_ma", "trip_mv", "trip_ma", "over_ms", "gap_ms"]
+      .forEach(function (k, i) { d[k] = w(32 + 2 * i); });
+    return d;
+  }
+  var GUARD_DECODE = { fuse: decodeGuardFuse, limit: decodeGuardLimit, supply: decodeGuardSupply };
+  // Little-endian u16 / u32 fields; a value out of range is refused here, never wrapped.
+  function guardPack(fields) {
+    var out = [];
+    fields.forEach(function (f) {
+      var size = f[0], v = Math.round(f[1]);
+      if (!(v >= 0 && v < Math.pow(256, size))) throw new RangeError("value out of range");
+      for (var i = 0; i < size; i++, v = Math.floor(v / 256)) out.push(v % 256);
+    });
+    return out;
+  }
+  // o: {ov_mv, uv_mv, oc_ma, op_mw, delay_ms}; a rule left out (0) is off. Alarm only behind a device, no retries (no confirm).
+  function guardFuseBytes(o) {
+    return guardPack([[1, 0], [1, 150], [1, 0], [1, 10], [2, o.ov_mv || 0], [2, o.uv_mv || 0], [2, o.oc_ma || 0], [2, (o.op_mw || 0) / 100],
+                      [2, o.delay_ms || 100], [2, 500]]);
+  }
+  // o: {mwh, mah, secs, tail_ma}: the first to be reached stops the output; the tail counts once 1 A stood for 2 s.
+  function guardLimitBytes(o) {
+    return guardPack([[4, o.mwh || 0], [4, o.mah || 0], [4, o.secs || 0], [2, o.tail_ma || 0], [2, 1000], [2, 60], [1, 0], [1, 0]]);
+  }
+  K2Remote.prototype.guard = async function (which) {
+    return GUARD_DECODE[which]((await this.link.call(CMD.GUARD, [GUARD_OPS.status, GUARD_WHICH[which]])).payload);
+  };
+  // One op and its answered status block. A refusal is an error: "needs --confirm" as NEED_CONFIRM, the rest with their words.
+  K2Remote.prototype.guardOp = async function (which, op, args, what) {
+    var p = (await this.link.call(CMD.GUARD, [GUARD_OPS[op]].concat(args || []))).payload, d = GUARD_DECODE[which](p);
+    if (d.result === "ok") return d;
+    var needs = d.result === "needs --confirm", e = new RemoteError(needs ? STATUS.NEED_CONFIRM : STATUS.BAD_ARG, CMD.GUARD);
+    if (!needs) e.message = what + " refused: " + d.result;
+    throw e;
+  };
+  // Above 5 V and above the setpoint in force the K2 wants confirm (the caller asked the user).
+  K2Remote.prototype.guardSupplySet = async function (mv, ma, confirm) {
+    return this.guardOp("supply", "supply-set", [confirm ? 1 : 0].concat(guardPack([[2, mv], [2, ma]])), "Supply on");
+  };
+  K2Remote.prototype.guardSupplyOff = async function () { return this.guardOp("supply", "supply-off", [], "Supply off"); };
+  K2Remote.prototype.guardFuseArm = async function (o) { return this.guardOp("fuse", "fuse-arm", [0].concat(guardFuseBytes(o)), "Fuse arm"); };
+  K2Remote.prototype.guardFuseOff = async function () { return this.guardOp("fuse", "fuse-off", [], "Fuse off"); };
+  K2Remote.prototype.guardFuseReset = async function () { return this.guardOp("fuse", "fuse-reset", [], "Fuse reset"); };
+  K2Remote.prototype.guardLimitArm = async function (o) { return this.guardOp("limit", "limit-arm", [0].concat(guardLimitBytes(o)), "Charge limit"); };
+  K2Remote.prototype.guardLimitOff = async function () { return this.guardOp("limit", "limit-off", [], "Charge limit off"); };
+  // The samples around the last trip, read in chunks: {trip_point (1-based, 0 = none), points: [{mv, ma, dt_ms}]}.
+  K2Remote.prototype.guardTrace = async function () {
+    var pts = [], n = 1, trip = 0;
+    while (pts.length < n) {
+      var p = (await this.link.call(CMD.GUARD, [GUARD_OPS.trace, pts.length])).payload, v = dv(p), k = p[2];
+      need(p, 3 + 6 * k, "trace");
+      n = p[0]; trip = p[1];
+      if (!k) break;
+      for (var i = 0; i < k; i++) pts.push({ mv: v.getUint16(3 + 6 * i, true), ma: v.getUint16(5 + 6 * i, true), dt_ms: v.getUint16(7 + 6 * i, true) });
+    }
+    return { trip_point: trip, points: pts };
+  };
 
   // ---- battery recorder (command 0x58, tools/battery_rec.py) -----------------------------------------------------------------
   var BAT_STATES = ["idle", "measuring", "between", "done"], BAT_MODES = ["charge", "discharge", "round-trip"], BAT_WIRINGS = ["same-port", "moved"];
@@ -5501,7 +5667,7 @@ var K2Proto = (function () {
     CT_START_FOLLOW_MS: CT_START_FOLLOW_MS, CT_START_POLL_MS: CT_START_POLL_MS,
     decodeChargerCable: decodeChargerCable, decodeChargerSvoocCap: decodeChargerSvoocCap, svoocLines: svoocLines, decodeChargerTestStart: decodeChargerTestStart, ctStartStep: ctStartStep,
     decodeEmarker: decodeEmarker, decodeEmarkerDetail: decodeEmarkerDetail, decodeCableFull: decodeCableFull, decodeActiveExtra: decodeActiveExtra, decodeAdcRaw: decodeAdcRaw,
-    decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, SETTINGS: SETTINGS, SETTINGS_USB_MODES: SETTINGS_USB_MODES, LINK_RESET_RESULTS: LINK_RESET_RESULTS, EPR_READ_RESULTS: EPR_READ_RESULTS, decodeSettings: decodeSettings, settingsSetBytes: settingsSetBytes, settingText: settingText, settingChoices: settingChoices, parseBootInfo: parseBootInfo, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeIdentifyProgress: decodeIdentifyProgress, decodeIdentifyExt: decodeIdentifyExt, PD_ERRS: PD_ERRS,
+    decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, SETTINGS: SETTINGS, SETTINGS_USB_MODES: SETTINGS_USB_MODES, LINK_RESET_RESULTS: LINK_RESET_RESULTS, EPR_READ_RESULTS: EPR_READ_RESULTS, decodeSettings: decodeSettings, settingsSetBytes: settingsSetBytes, settingText: settingText, settingChoices: settingChoices, parseBootInfo: parseBootInfo, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeGuardFuse: decodeGuardFuse, decodeGuardLimit: decodeGuardLimit, decodeGuardSupply: decodeGuardSupply, decodeIdentifyProgress: decodeIdentifyProgress, decodeIdentifyExt: decodeIdentifyExt, PD_ERRS: PD_ERRS,
     decodeFc: decodeFc, decodeVoocSummary: decodeVoocSummary, decodeVoocRows: decodeVoocRows, parseLogStats: parseLogStats,
     formatAgo: formatAgo, formatUptime: formatUptime, isUnknownCmd: isUnknownCmd, FC_PROTOS: FC_PROTOS, FC_LEVELS: FC_LEVELS, FC_NAMES: FC_NAMES,
     ADC_CHANNELS: ADC_CHANNELS, ADC_SCAN: ADC_SCAN, RIPPLE_SAMPLES: RIPPLE_SAMPLES, RIPPLE_FULL_SCALE: RIPPLE_FULL_SCALE,
@@ -6137,7 +6303,7 @@ var K2Kit = (function () {
   }
   function savedRows(list) {
     return list.map(function (c) {
-      return { id: String(c.seq), label: c.name || "(unnamed)", value: hexw(c.vid, 4) + ":" + hexw(c.pid, 4) };
+      return { id: String(c.seq), label: c.name || "(unnamed)", value: realVid(c.vid) ? hexw(c.vid, 4) + ":" + hexw(c.pid, 4) : "none" };
     });
   }
   // title(card): the K2's card name (K2Card.title: "ANKER 100W N3", a typed name as typed); the number leads the note.
@@ -6147,6 +6313,8 @@ var K2Kit = (function () {
                note: "#" + c.no + ", " + hexw(c.vid, 4) + ":" + hexw(c.pid, 4) + ", " + c.pdos + " PDOs, " + c.runs + " runs, " + c.state };
     });
   }
+  // pd::real_vid: 0 and FFFF are "no vendor" placeholders, never shown as an id.
+  function realVid(v) { return !!v && v !== 0xFFFF; }
   function hexw(n, w) { return (n >>> 0).toString(16).toUpperCase().padStart(w, "0"); }
   // What the firmware could not match during a learn: SOP' / SOP'' header and data words, newest the page can read.
   function unmatchedView(t) {
@@ -6513,7 +6681,7 @@ var K2Kit = (function () {
   }
   return {
     actCell: actCell, stepperHtml: stepperHtml, SPEC_FAMILY_NOTES: SPEC_FAMILY_NOTES, specFamilyMask: specFamilyMask, specProgress: specProgress, specSeenText: specSeenText,
-    savedRows: savedRows, cardRows: cardRows, unmatchedView: unmatchedView,
+    savedRows: savedRows, cardRows: cardRows, unmatchedView: unmatchedView, realVid: realVid,
     pdStep: pdStep, pdSelection: pdSelection, contractView: contractView, errorText: errorText, messageTableHtml: messageTableHtml,
     kvTableHtml: kvTableHtml, VERDICTS: VERDICTS, esc: esc, verdictCellHtml: verdictCellHtml, bracketRuns: bracketRuns, resultGridHtml: resultGridHtml,
     rowListHtml: rowListHtml, actionCellHtml: actionCellHtml, alertBandHtml: alertBandHtml,
@@ -8305,7 +8473,7 @@ var K2Report = (function () {
   }
   function cableIdText(c) {
     if (!c) return "";
-    return [c.vid || c.pid ? hex4(c.vid || 0) + ":" + hex4(c.pid || 0) : "", c.speed ? String(c.speed) : ""].filter(Boolean).join(", ");
+    return [c.vid && c.vid !== 0xFFFF ? hex4(c.vid) + ":" + hex4(c.pid || 0) : "", c.speed ? String(c.speed) : ""].filter(Boolean).join(", ");
   }
   // The two facts rows of a part (a card's test or a PD Spec run): "unknown" when the export has none.
   // fb: where the facts come from when p lacks them (the card's copy of its PD Spec section, card.pd_spec), per fact.
@@ -8440,12 +8608,13 @@ var K2Report = (function () {
       var grid = sec("Results", "as the K2 draws them", cardGridHtml(steps, card.pdp_w));
       out += o.step ? '<div class="' + (n ? "k-stk" : "k-body k-gw") + '"><div class="k-stk">' + grid + '</div><div class="k-stk">' + o.step + "</div></div>" : grid;   // the picked step beside the grid
     }
-    out += sec("Groups", "what this charger did", badgeTable(card, n));
+    var secs = C().sections(card), note = secs.reduce(function (a, s) { return s.note || a; }, "");
+    out += sec("Groups", "what this charger did", badgeTable(card, n) + (note ? hint(note) : ""));
     if ((card.ranges || []).length) out += sec("Ranges and sweeps", card.ranges.length + " ranges", rangesTable(card, n));
     out += sweepsHtml(card, n);
     // The Deep run's spec, SVOOC and Xiaomi parts open; every other recorded field (the card sheet's rows, group by group) folded.
     var all = "";
-    C().sections(card).forEach(function (s) {
+    secs.forEach(function (s) {
       if (s.title === "Deep run details") {
         var rest = (s.groups || []).filter(function (g) { return !g.graph; });
         if (rest.length) out += sectionHtml({ title: s.title, groups: rest }, n);
@@ -11318,7 +11487,12 @@ var K2Card = (function () {
       var modeRows = n === "UFCS" && card.ufcs ? card.ufcs.map(function (m, i) { return row("Mode " + (i + 1), ufcsModeText(m)); }) : null;
       legacy.push({title: GROUP_NAMES[n] || n, tone: b.tone, rows: groupRows(n, lg, true, modeRows, card)});
     });
-    out.push({title: "Other fast-charge protocols", groups: legacy, empty: "None were tested."});
+    var others = {title: "Other fast-charge protocols", groups: legacy, empty: "None were tested."};
+    // legacy-off-on-direct-plug (docs/features/CHARGER_QUIRKS.md): some sources never answer on D+/D- with the plug directly in them.
+    if (card.cable && card.cable.guard === "direct" && legacy.length &&
+        !GROUPS.slice(1).some(function (n) { return card.groups[n] && card.groups[n].verdict === "pass"; }))
+      others.note = "Direct plug run. Some sources hide legacy protocols there, so test them through a cable.";
+    out.push(others);
 
     var dp = deepSection(card);
     if (dp) out.push(dp);
@@ -11327,7 +11501,7 @@ var K2Card = (function () {
     if (c && (c.vid || c.pid || c.max_mv || c.max_ma || c.kind || c.observed || c.spoofed || c.seq)) {
       var rows = [row("Cable", (CABLE_KINDS[c.kind] || "kind " + c.kind) + (c.kind === 0 && c.seq ? " #" + c.seq : ""))];
       if (c.max_mv || c.max_ma) rows.push(row("Limits used", (c.max_mv ? volts(c.max_mv) : "-") + " " + (c.max_ma ? amps(c.max_ma) : "-")));
-      if (c.vid || c.pid) rows.push(row("Cable ID", hex4(c.vid) + ":" + hex4(c.pid)));
+      if (c.vid && c.vid !== 0xFFFF) rows.push(row("Cable ID", hex4(c.vid) + ":" + hex4(c.pid)));
       rows.push(row("Cable seen on CC", c.observed ? "yes" : "no"));
       rows.push(row("K2 spoofed a cable", c.spoofed ? "yes" : "no"));
       if (c.self_powered) rows.push(row("Power", "the charger under test powered the K2"));
@@ -11775,7 +11949,10 @@ var K2Records = (function () {
   function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
   function pdRev(n) { return n === 1 ? "PD 2.0" : n === 2 ? "PD 3.x" : "revision " + n; }
 
+  // pd::real_vid: 0 and FFFF are "no vendor" placeholders, never shown as an id.
+  function noVid(vid) { var n = parseInt(vid, 16); return !n || n === 0xFFFF; }
   function brandOf(vid) {
+    if (noVid(vid)) return "none";
     var b = C.BRANDS[parseInt(vid, 16)];
     return b ? b + " (" + vid + ")" : vid;
   }
@@ -11795,8 +11972,9 @@ var K2Records = (function () {
     tiles.push(r.checksum_ok ? tile("Record check", "ok", "pass", "✓") : tile("Record check", "does not match", "fail", "✕"));
     tiles.push(tile("Response quirks", d.quirks ? quirkRows + (quirkRows === 1 ? " row" : " rows") : "none"));
 
+    var usbId = noVid(r.vid) ? "none" : r.vid + ":" + r.pid;
     var ident = [row("Name", d.name || "(none)"), row("Type", cap(r.product_type)), row("Maker", brandOf(r.vid)),
-      row("USB ID", r.vid + ":" + r.pid), row("PD revision", pdRev(r.spec_rev))];
+      row("USB ID", usbId), row("PD revision", pdRev(r.spec_rev))];
     var groups = [{title: "Who it says it is", tone: "", rows: ident}];
     if (cable) {
       groups.push({title: "What it can carry", tone: "", rows: [row("Max voltage", r.max_v + " V"), row("Max current", r.max_a + " A"),
@@ -11822,7 +12000,7 @@ var K2Records = (function () {
     }
     sections.push(qs);
     return {kind: "emarker", kicker: "Open-K2 cable e-marker", badges_title: "What this cable is", full_title: "Cable record",
-      header: {title: d.name || "Cable", facts: facts, ident: "E-marker record · USB ID " + r.vid + ":" + r.pid + " · " + pdRev(r.spec_rev)},
+      header: {title: d.name || "Cable", facts: facts, ident: "E-marker record · USB ID " + usbId + " · " + pdRev(r.spec_rev)},
       badges: tiles, sections: sections};
   }
 
@@ -13977,7 +14155,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
             sess: K2Kit.sessionNew(), win: 5, toolFocus: "spec", setFocus: "display", poll: 500, via: "", vref: null, mem: null, lease: null };
   var MAX_MIN = 60;                                  // history kept, minutes
   // Slower data is refreshed at these intervals (ms) from the poll loop; state itself runs at the poll select.
-  var EVERY = { pdos: 5000, adc: 3000, ping: 5000, lease: 1000, ident: 5000, fc: 1500, trig: 1500, msg: 2000, spec: 1000, learn: 10000, kcab: 10000, spoof: 1000, bb: 5000, ct: 4000, mem: 3000, match: 2000, sess: 2000, power: 5000, twins: 5000, lim: 1500, bat: 2000 };
+  var EVERY = { pdos: 5000, adc: 3000, ping: 5000, lease: 1000, ident: 5000, fc: 1500, trig: 1500, msg: 2000, spec: 1000, learn: 10000, kcab: 10000, spoof: 1000, bb: 5000, ct: 4000, mem: 3000, match: 2000, sess: 2000, power: 5000, twins: 5000, lim: 1500, bat: 2000, guard: 1000 };
 
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function el(tag, text, cls) { var e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
@@ -14387,7 +14565,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
              twins: null, twPred: {}, twUsb: {}, selTwin: null, twOk: null, twDirty: false, twInline: null, lim: null, limCfg: null, limDraft: null, limOk: null,
              bat: null, batRec: undefined, batKey: "", batOk: null,
              learn: null, learnSweep: false, unmatched: null, cr: null,
-             match: null, matchOk: null, session: null, sessOk: null, power: null, settings: null, setOk: null, setArm: null, diag: null, boot: null, bootOk: null };
+             match: null, matchOk: null, session: null, sessOk: null, power: null, settings: null, setOk: null, setArm: null, diag: null, boot: null, bootOk: null,
+             gd: null, gdOk: null };
   }
   var K = kitNew();
   K2Dash.install(P);   // the report views (tools/web/k2dash.js): card, PD Spec, offers, Saved results, step curves
@@ -14530,12 +14709,12 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function bzActInfo() { return BZ.actId && BZ.act.n && Date.now() - BZ.act.t0 > K2Kit.BUSY_LONG_MS ? bzView(BZ.act).text : ""; }
 
   var ACT_TONES = { request: "primary", specstart: "primary", fctrigger: "primary", learn: "primary", twsave: "primary",
-                    cdpublish: "primary", hardreset: "danger", resetlink: "danger", svdel: "danger", cddel: "danger", twdel: "danger", reboot: "danger", dfu: "danger" };
-  function acell(id, label, extra) {
+                    cdpublish: "primary", supon: "primary", hardreset: "danger", resetlink: "danger", svdel: "danger", cddel: "danger", twdel: "danger", reboot: "danger", dfu: "danger" };
+  function acell(id, label, extra, armed) {
     var ob = BZ_ACT_OPS[id] && BZ.sec[BZ_ACT_OPS[id]], opOn = !!(S.k2 && ob && ob.n);
     var off = !S.k2 ? "Not connected" : K.busy ? (K.busy === id ? "busy" : "Another action is running") : opOn ? "busy" : extra || false;
     var bar = BZ.actId === id ? bzView(BZ.act) : opOn ? bzView(ob) : null;
-    return K2Kit.actCell({ id: id, label: label, tone: ACT_TONES[id], reason: typeof off === "string" && off !== "busy" ? off : "" }, K.arm, Date.now(), off, bar);
+    return K2Kit.actCell({ id: id, label: label, armedLabel: armed, tone: ACT_TONES[id], reason: typeof off === "string" && off !== "busy" ? off : "" }, K.arm, Date.now(), off, bar);
   }
   function actions() { return '<div class="k-actions">' + Array.prototype.join.call(arguments, "") + "</div>"; }
   function noteHtml(t) { return '<div class="k-note">' + K2Kit.esc(t) + "</div>"; }
@@ -14576,6 +14755,19 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   // Every action: arm (two presses) or immediate; what() is the footer's description of the armed action; run() does the work and
   // may return a line for the footer. An immediate action that the firmware answers with "needs confirm" turns into an armed one.
   var ACTS = {
+    supon: { arm: false, escalate: true, what: function () { return "switch the supply on"; },
+      run: async function (confirm) {
+        var sv = gdSupply();
+        if (!confirm && gdNeedsConfirm(sv.mv)) throw new P.RemoteError(P.STATUS.NEED_CONFIRM, P.CMD.GUARD);
+        await S.k2.guardSupplySet(sv.mv, sv.ma, confirm);
+        await refreshGuard();
+        return "Supply on. Keep this page open, or it switches off.";
+      } },
+    fusearm: { arm: false, what: function () { return "arm the fuse"; }, run: async function () { await S.k2.guardFuseArm(gdFuse()); await refreshGuard(); return "Fuse armed."; } },
+    fuseoff: { arm: false, what: function () { return "disarm the fuse"; }, run: async function () { await S.k2.guardFuseOff(); await refreshGuard(); return "Fuse off."; } },
+    fusereset: { arm: false, what: function () { return "reset the fuse"; }, run: async function () { await S.k2.guardFuseReset(); await refreshGuard(); return "Fuse armed again."; } },
+    chgarm: { arm: false, what: function () { return "arm the charge limit"; }, run: async function () { await S.k2.guardLimitArm(gdLimit()); await refreshGuard(); return "Charge limit on."; } },
+    chgoff: { arm: false, what: function () { return "stop the charge limit"; }, run: async function () { await S.k2.guardLimitOff(); await refreshGuard(); return "Charge limit off. The output stays as it is."; } },
     request: { arm: true, what: function () { var ps = pdState(); return ps.req ? "request " + pdReqText(ps) : "request"; },
       run: async function () {
         var ps = pdState();
@@ -14934,7 +15126,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   $("main").addEventListener("click", function (ev) {
     var t = ev.target, b;
     if (t.closest("#cd-copy")) { pubCopy(); return; }
-    if ((b = t.closest(".k-act[data-act]"))) { kitPress(b.getAttribute("data-act")); return; }
+    if ((b = t.closest(".k-act[data-act]"))) { if (b.getAttribute("data-act") === "supoff") guardOff(); else kitPress(b.getAttribute("data-act")); return; }
     if ((b = t.closest("[data-seg]"))) { bodySeg(b.getAttribute("data-seg")); return; }
     if ((b = t.closest("[data-item]")) && !b.href) { bodyItem(b.getAttribute("data-item")); return; }
     if ((b = t.closest(".k-btn[data-step]"))) { kitStep(b.getAttribute("data-step")); return; }
@@ -14981,6 +15173,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     else if (t.id === "cd-name") K.ren.card = { id: K.selCard, text: t.value };
     else if (t.id === "lb-q") { K.lbQ = t.value; kitPaint(); }
     else if (t.id === "tw-name") K.ren.twin = { id: K.selTwin, text: t.value };
+    else if (/^gd-/.test(t.id)) { K.arm = null; kitPaint(); }   // an edit changes what an armed press would do
     else if (/^cd-(port|other|what|cable|notes)$/.test(t.id)) {
       pubSet()[t.id.slice(3)] = t.value;
       if (t.id === "cd-other") kitPaint();   // "loaded" asks which
@@ -15113,7 +15306,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (!e && bzReading("cables")) h = noteHtml("Reading...");
     else if (!e || !e.valid) h = noteHtml("No e-marker data. Scan cable runs a discovery and needs a cable with an e-marker.");
     else {
-      var d = e.detail, rows = [{ label: "Vendor", value: e.vendor || "-" }, { label: "VID:PID", value: hex(e.vid, 4) + ":" + hex(e.pid, 4) }, { label: "Speed", value: e.speed || "-" },
+      var d = e.detail, id = K2Kit.realVid(e.vid), rows = [{ label: "Vendor", value: id && e.vendor || "-" }, { label: "VID:PID", value: id ? hex(e.vid, 4) + ":" + hex(e.pid, 4) : "none" }, { label: "Speed", value: e.speed || "-" },
         { label: "Rating", value: e.max_voltage_v + " V, " + e.max_current_a + " A, " + e.max_power_w + " W" }, { label: "Active cable", value: e.active ? "yes" : "no" },
         { label: "XID", value: hex(e.xid, 8) }, { label: "HW / FW", value: e.hw_rev + " / " + e.fw_rev }];
       if (d) {
@@ -15456,7 +15649,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var maxOff = KK.maxOfferHtml(p);
     if (pm && pm.epr_pdp_w > 0 && !p.some(KK.isEprPdo)) maxOff = (maxOff ? maxOff + " · " : "") + KK.kindBadgeHtml("epr") + " " + pm.epr_pdp_w + "W";
     setHtml("lk-chg", sliceInner({ href: "#charger", name: "Charger", id: sourceName() || (p.length ? "not identified" : "no source"), k: "w", value: lim ? KK.maxOfferW(S.pdos || []) : KK.heroOfferW(p, pm), unit: "W max", none: "no offers", chips: ch }));
-    setHtml("lk-cab", sliceInner({ href: "#cable", name: "Cable", id: e && e.valid ? (e.vendor || hex(e.vid, 4)) + ", " + (e.active ? "active" : "passive") : e ? "no e-marker" : "not read",
+    setHtml("lk-cab", sliceInner({ href: "#cable", name: "Cable", id: e && e.valid ? (K2Kit.realVid(e.vid) ? e.vendor || hex(e.vid, 4) : "ID none") + ", " + (e.active ? "active" : "passive") : e ? "no e-marker" : "not read",
                                    k: "w", value: e && e.valid ? String(e.max_power_w || e.max_voltage_v * e.max_current_a) : null, unit: "W", none: "no e-marker", chips: cableChips(e, lim) }));
     setHtml("lk-snk", sliceInner({ href: "#sink", name: "Sink", id: sinkText() || "not read", k: "w", value: st ? (Math.abs(st.power_mw) / 1000).toFixed(1) : null, unit: "W drawn",
                                    chips: (m && !m.request_seen ? [{ text: "NO PD" }] : m && m.request_seen && !m.sink_ok ? [{ text: m.verdict, tone: "caution" }] : []).concat(sinkKindChips()) }));
@@ -15815,6 +16008,122 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       { label: "TX sent/drop", html: u ? KK.esc(u.sent + " / " + u.dropped) : dimHtml("n/a") }, { label: "Gap", html: u ? KK.esc(u.gap_ms + " ms") : dimHtml("n/a") },
       { label: "Reset cause", html: r ? KK.esc((r.flags || "none") + " (" + hex(r.ctrlsts, 8) + ")") : dimHtml("printed at boot") },
       { label: "Last fault", html: f ? KK.esc(f.text) : dimHtml("none seen") }]));
+    paintGuard();
+  }
+
+  // ---- K2: the power guard card (bench supply, fuse, charge limit; CMD GUARD). The page's polling keeps the lease a supply
+  // runs on, so closing the page lets it run out. The fields are static inputs: a repaint never touches what is typed.
+  var GD_ENDS = { user: "switched off", "no-source": "no source", "no-level": "the source has no such level", refused: "the source refused",
+                  "list-changed": "the source changed its list", "source-reset": "the source reset", "contract-lost": "the contract was lost",
+                  "test-running": "a test took the port", "host-gone": "the host stopped answering (lease)", fuse: "the fuse",
+                  "no-monitor": "no power monitor", reboot: "the K2 rebooted", "charge-limit": "the charge limit", "another-sink": "a device is behind the K2" };
+  var GD_CUTS = { off: "output off", "at-5v": "the source stays at 5 V, the K2 cannot cut it further", alarm: "alarm only, nothing was sent",
+                  "gave-up": "the link was reset 3 times and current still flows", failed: "the voltage did not come down, unplug the source" };
+  function gdV(mv) { return (mv / 1000).toFixed(2) + " V"; }
+  function gdA(ma) { return (ma / 1000).toFixed(3) + " A"; }
+  function gdNum(id) { var v = Number($(id).value); return isFinite(v) && v > 0 ? v : 0; }
+  function gdSupply() { return { mv: Math.round(gdNum("gd-v") * 1000), ma: Math.round(gdNum("gd-a") * 1000) }; }
+  function gdFuse() {
+    return { ov_mv: Math.round(gdNum("gd-ov") * 1000), uv_mv: Math.round(gdNum("gd-uv") * 1000), oc_ma: Math.round(gdNum("gd-oc") * 1000),
+             op_mw: Math.round(gdNum("gd-op") * 1000), delay_ms: Math.round(gdNum("gd-delay")) || 100 };
+  }
+  function gdLimit() {
+    return { mwh: Math.round(gdNum("gd-wh") * 1000), mah: Math.round(gdNum("gd-mah")), secs: Math.round(gdNum("gd-min") * 60), tail_ma: Math.round(gdNum("gd-tail") * 1000) };
+  }
+  // The K2's own rule: confirm above 5 V, except to go lower than the setpoint in force.
+  function gdNeedsConfirm(mv) { var s = K.gd && K.gd.sup; return mv > 5000 && !(s && s.state !== "off" && mv <= s.set_mv); }
+  function gdCutRow(d) {
+    if (d.cut === "idle") return [];
+    return [{ label: "Cut", value: (GD_CUTS[d.cut] || d.cut + " in progress") + (d.cut_ms ? " (" + d.cut_ms + " ms)" : "") }];
+  }
+  function gdTripText(why, mv, ma) { return why + " at " + gdV(mv) + " " + gdA(ma); }
+  function gdSupplyRows(d) {
+    var on = d.state !== "off", rows = [{ label: "State", value: d.state === "on" ? "on" + (d.mode === "cv" ? ", constant voltage" : d.mode === "cc" ? ", constant current" : "") : on ? "starting: " + d.state : "off" },
+      { label: "Output", value: gdV(d.mv) + " " + gdA(d.ma) }];
+    if (on || d.set_mv) rows.push({ label: "Set", value: gdV(d.set_mv) + " " + gdA(d.set_ma) + (d.pos && !d.step_mv && d.goal_mv !== d.set_mv ? ", nearest level " + gdV(d.goal_mv) : "") });
+    if (d.pos) {
+      rows.push({ label: "Object", value: d.pos + " " + d.type.toUpperCase() + (d.step_mv ? " " + KK.lvl(d.min_mv) + "-" + KK.lvl(d.max_mv) + " V" : "") + " " + KK.lvl(d.level_ma) + " A" },
+                { label: "Asked", value: gdV(d.req_mv) + (d.trim_mv ? ", trim " + (d.trim_mv > 0 ? "+" : "") + d.trim_mv + " mV" : "") },
+                { label: "Supply fuse", value: "over " + gdV(d.ovp_mv) + ", over " + gdA(d.ocp_ma) });
+    }
+    if (d.trip !== "none") rows.push({ label: "Trip", value: gdTripText(d.trip, d.trip_mv, d.trip_ma), level: "error", word: "TRIP" });
+    if (!on && d.end !== "none") rows.push({ label: "Ended", value: GD_ENDS[d.end] || d.end });
+    return rows.concat(gdCutRow(d));
+  }
+  function gdFuseRows(d) {
+    var c = d.cfg, rows = [{ label: "State", value: d.state, level: d.state === "tripped" ? "error" : undefined, word: d.state === "tripped" ? "TRIP" : undefined }];
+    if (d.state === "tripped") rows.push({ label: "Why", value: gdTripText(d.why, d.trip_mv, d.trip_ma) + (d.over_ms ? ", over for " + d.over_ms + " ms" : "") });
+    if (d.state !== "off") {
+      var r = [];
+      if (c.ov_mv) r.push("over " + gdV(c.ov_mv));
+      if (c.uv_mv) r.push("under " + gdV(c.uv_mv));
+      if (c.oc_ma) r.push("over " + gdA(c.oc_ma) + " for " + c.delay_ms + " ms");
+      if (c.op_mw) r.push("over " + c.op_mw / 1000 + " W for " + c.delay_ms + " ms");
+      rows.push({ label: "Trips", value: r.join(", ") }, { label: "Sampling", value: "every 20 ms, worst gap " + d.gap_ms + " ms" });
+    }
+    if (d.ended_by_reboot) rows.push({ label: "Note", value: "a reboot ended the fuse, arm it again" });
+    if (d.supply_fuse_tripped) rows.push({ label: "Note", value: "the supply's own fuse tripped, RESET clears it" });
+    return rows.concat(gdCutRow(d));
+  }
+  function gdLimitRows(d) {
+    var c = d.cfg, r = [], rows = [{ label: "State", value: d.on ? "on" : d.why !== "none" ? "off, stopped by " + d.why : "off" },
+      { label: "Counted", value: (d.uwh / 1e6).toFixed(3) + " Wh, " + (d.uah / 1000).toFixed(1) + " mAh, " + hms(d.secs) }];
+    if (c.mwh) r.push(c.mwh / 1000 + " Wh");
+    if (c.mah) r.push(c.mah + " mAh");
+    if (c.secs) r.push(hms(c.secs));
+    if (c.tail_ma) r.push("under " + gdA(c.tail_ma) + " for " + c.tail_s + " s (" + (d.peak_seen ? Math.floor(d.tail_ms / 1000) + " s so far" : "waits for " + gdA(c.start_ma) + " first") + ")");
+    if (r.length) rows.push({ label: "Stops at", value: r.join(" or ") });
+    return rows.concat(gdCutRow(d));
+  }
+  function paintGuard() {
+    var g = K.gd, gone = !!S.k2 && K.gdOk === false;
+    setHtml("gd-head", KK.sectionHeadHtml("Power guard", !g || !S.k2 ? "" : g.fuse.state === "tripped" ? "fuse tripped" : g.sup.state !== "off" ? "supply on" : g.fuse.state !== "off" ? "fuse armed" : g.lim.on ? "limit on" : "idle"));
+    $("gd-note").hidden = !gone; setHtml("gd-note", gone ? "This firmware has no power guard." : "");
+    $("gd-cols").hidden = gone;
+    var wait = noteHtml(S.k2 ? "Reading..." : "Not connected."), table = function (rows) { return KK.kvTableHtml(rows, { cls: "k-kv-wrap" }); };
+    var live = !!(g && S.k2);
+    setHtml("gd-sup", live ? table(gdSupplyRows(g.sup)) : wait);
+    setHtml("gd-fuse", live ? table(gdFuseRows(g.fuse)) : wait);
+    setHtml("gd-chg", live ? table(gdLimitRows(g.lim)) : wait);
+    var sv = gdSupply(), on = live && g.sup.state !== "off", word = (on ? "SET " : "ON ") + (sv.mv ? KK.lvl(sv.mv) + " V" : "");
+    var fc = gdFuse(), lc = gdLimit();
+    // OFF is never disabled: it does not go through the one-action-at-a-time gate (see the click handler).
+    setHtml("gd-sup-acts", acell("supon", word.trim(), sv.mv && sv.ma ? false : "Enter volts and amps", "CONFIRM " + KK.lvl(sv.mv) + " V?") +
+      K2Kit.actionCellHtml({ id: "supoff", label: "OFF", tone: "danger" }));
+    setHtml("gd-fuse-acts", acell("fusearm", "ARM", fc.ov_mv || fc.uv_mv || fc.oc_ma || fc.op_mw ? false : "Set a rule") +
+      acell("fuseoff", "DISARM", live && g.fuse.state === "off" && !g.fuse.supply_fuse_tripped ? "Not armed" : false) +
+      acell("fusereset", "RESET", live && g.fuse.state !== "tripped" && !g.fuse.supply_fuse_tripped ? "No trip" : false));
+    setHtml("gd-chg-acts", acell("chgarm", "ARM", lc.mwh || lc.mah || lc.secs || lc.tail_ma ? false : "Set a stop") +
+      acell("chgoff", "STOP", live && !g.lim.on ? "Not armed" : false));
+    var t = live && g.trace;
+    setHtml("gd-trace", t && t.points.length ? '<div class="k-sub">Samples around the trip</div>' + table(t.points.map(function (p, i) {
+      var trip = i + 1 === t.trip_point;
+      return { label: "+" + p.dt_ms + " ms", value: gdV(p.mv) + " " + gdA(p.ma), level: trip ? "error" : undefined, word: trip ? "TRIP" : undefined };
+    })) : "");
+  }
+  function refreshGuard() {
+    S.due.guard = Date.now();
+    return guarded("power guard", async function () {
+      try {
+        var g = { fuse: await S.k2.guard("fuse"), lim: await S.k2.guard("limit"), sup: await S.k2.guard("supply"), trace: null, key: "" };
+        if (g.fuse.state === "tripped" || g.sup.trip !== "none") {   // the samples are read once per trip
+          g.key = [g.fuse.why, g.fuse.trip_mv, g.fuse.trip_ma, g.sup.trip, g.sup.trip_mv, g.sup.trip_ma].join(":");
+          g.trace = K.gd && K.gd.key === g.key && K.gd.trace ? K.gd.trace : await S.k2.guardTrace();
+        }
+        K.gd = g; K.gdOk = true;
+      } catch (e) { if (e instanceof P.RemoteError && e.status === P.STATUS.UNKNOWN_CMD) K.gdOk = false; else throw e; }
+      kitPaint();
+    }, true);
+  }
+  // OFF goes out whatever else is running.
+  async function guardOff() {
+    var gen = S.gen;
+    K.arm = null; K.error = ""; K.info = "";
+    if (!S.k2) { K.error = "Not connected."; kitPaint(); return; }
+    try { await S.k2.guardSupplyOff(); if (S.gen === gen) K.info = "Supply off."; }
+    catch (e) { if (S.gen !== gen) return; K.error = K2Kit.errorText(e, "switch the supply off"); logAppend("[web] supply off: " + (e && e.message || e), true); }
+    await refreshGuard();
+    kitPaint();
   }
   function pickRows(list, cur, name) {
     return list.map(function (x) { return { label: x[1], id: "pick:" + name + ":" + x[0], mark: x[0] === cur ? "solid" : "hollow", tail: x[2] || "" }; });
@@ -17036,6 +17345,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
       [(S.route === "twins" || S.route === "sink") && K.twOk !== false && isDue("twins", EVERY.twins), refreshTwins],
       [S.route === "pdlimit" && K.limOk !== false && isDue("lim", EVERY.lim), refreshLimit],
       [S.route === "battery" && K.batOk !== false && isDue("bat", EVERY.bat), refreshBattery],
+      [S.route === "k2" && K.gdOk !== false && isDue("guard", EVERY.guard), refreshGuard],
       [isDue("adc", EVERY.adc), refreshAdc],
       [isDue("ping", EVERY.ping), refreshPing],
       [isDue("lease", EVERY.lease), refreshLease]

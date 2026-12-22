@@ -5268,6 +5268,37 @@ void test_floating_cc_line_is_not_attached_and_says_so() {
     CHECK_EQ(sw0_rd(), 0u);                                  // the probe's Rd comes off again: idle stays Rd-less
     floating_end();
 }
+// A toggling dual-role source (Thunderbolt dock, 2026-12-22): a scan catches its Rp with no Rd and its Rd phase under our probe,
+// the next scan finds nothing at all. That is not a floating line: a floating net reads the same on every scan.
+void test_toggling_port_is_not_logged_as_a_floating_line() {
+    floating_world(1700, 0);
+    g_lvl_nord[0] = 1700; g_lvl_rd[0] = 0; g_lvl_nord[1] = 6;
+    g_log.clear(); g_usb.clear(); g_usb_fmt.clear();
+    for (unsigned k = 0; k < 12; k++) {
+        g_lvl_nord[0] = k & 1 ? 6 : 1700;   // one scan period each
+        for (unsigned t = 0; t < 500; t += 20) { g_ms += 20; fusb302::sink_vbus(0); fusb302::poll(); fusb302::service(); }
+    }
+    CHECK_EQ(usb_has("Floating CC"), false);
+    CHECK_EQ(int(fusb302::active_cc()), 0);
+    floating_end();
+}
+// The classifier's verdict names it, once: it flaps to "no source" while a probed line is blanked, which is not a new port.
+void test_dual_role_verdict_is_logged_once_per_port() {
+    reset_world();
+    fusb302::init();
+    auto said = [] { int n = 0; for (const auto& f : g_usb_fmt) n += f.find("Dual-role port") != std::string::npos; return n; };
+    g_log.clear(); g_usb.clear(); g_usb_fmt.clear();
+    g_ms += 20000;
+    for (int k = 0; k < 6; k++) {
+        fusb302::set_wait_kind(raguard::WaitKind::DualRolePort); g_ms += 500;
+        fusb302::set_wait_kind(raguard::WaitKind::NoSource); g_ms += 500;
+    }
+    CHECK_EQ(said(), 1);
+    g_ms += 20000;   // gone for a while: the next one is named again
+    fusb302::set_wait_kind(raguard::WaitKind::DualRolePort);
+    CHECK_EQ(said(), 2);
+    fusb302::set_wait_kind(raguard::WaitKind::Unknown);
+}
 // A live link (VBUS up) is never probed: the passive pick stands as before and no Rd of ours touches the line.
 void test_floating_world_with_vbus_up_is_never_probed() {
     floating_world(1700, 0);
@@ -9504,6 +9535,8 @@ int main() {
     test_idle_wake_on_holds_one_rd_on_the_standby_line_and_off_releases_it();
     test_idle_wake_off_after_on_leaves_nothing_behind();
     test_floating_cc_line_is_not_attached_and_says_so();
+    test_toggling_port_is_not_logged_as_a_floating_line();
+    test_dual_role_verdict_is_logged_once_per_port();
     test_rp_with_a_load_still_attaches_through_the_rd_probe();
     test_floating_world_with_vbus_up_is_never_probed();
     test_floating_world_boot_scan_asks_the_monitor_for_vbus();

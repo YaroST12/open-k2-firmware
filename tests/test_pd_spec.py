@@ -578,6 +578,31 @@ class CapsFamilies(unittest.TestCase):
                              [code, ["none", "header", "revision", "epr"][frm], bool(legacy), bool(disagree), missed,
                               keys[first] if first < len(keys) else None, first_bit, judged, bool(skip)], r)
 
+    def test_caps_words_read_the_same_on_bytes_no_run_makes(self):
+        # every finding bit set, every named bit (lo bits 10..13) and want bytes the engine never writes: the card's Deep decoder
+        # (docs/site/r/deep.js, no named bit) and the record's (k2proto.js) say what Python says
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("needs node")
+        keys = pb.load_tables()["caps_keys"]
+        bits = [0] + [1 << i for i in range(16)] + [3, 5, 12, 18, 40, 66, 130, 160, 384, 513, 1023, 0x7FFF]
+        wants = [None, 0, 5, 9, 63, 129, 255]
+        los = [0] + [i << 10 for i in range(1, 16)]
+        src = ("const P=require(%s),D=require(%s);const [ks,bs,ws,ls]=JSON.parse(require('fs').readFileSync(0));const out=[];"
+               "for(const k of ks)for(const v of bs)for(const b of ws){out.push(D.capsText(k,v,b===null?undefined:b));"
+               "for(const lo of ls)out.push(P.pdSpecCapsText(k,v,b,lo),P.pdSpecNoteText(k,v,lo));}console.log(JSON.stringify(out))"
+               % (json.dumps(str(ROOT / "tools/web/k2proto.js")), json.dumps(str(ROOT / "docs/site/r/deep.js"))))
+        got = json.loads(subprocess.run([node, "-e", src], input=json.dumps([keys, bits, wants, los]), capture_output=True,
+                                        text=True, check=True).stdout)
+        want = []
+        for k in keys:
+            for v in bits:
+                for b in wants:
+                    want.append(pb.caps_text(k, v, b))
+                    for lo in los:
+                        want += [pb.caps_text(k, v, b, lo), pb.note_text(k, v, lo)]
+        self.assertEqual(got, want)
+
     def test_a_real_run_reads_the_same_in_python_and_on_the_web(self):
         # the recorded Baseus 140W blob: both decoders judge its word cells again from one table (word_verdicts.tsv locks the engine)
         node = shutil.which("node")

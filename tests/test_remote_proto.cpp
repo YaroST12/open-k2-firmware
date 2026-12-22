@@ -199,8 +199,9 @@ static void test_button() {
 
 // The shell-drive hook (PC-link hourglass): control commands raise it, reads and an unknown id do not.
 struct ShellFake : Fake {
-    int seen = 0;
+    int seen = 0, port_cmds = 0;
     void shell_control_seen() { seen++; }
+    void port_command() { port_cmds++; }
 };
 
 static void test_shell_control_hook() {
@@ -214,6 +215,11 @@ static void test_shell_control_hook() {
     CHECK_EQ(f.seen, 1);
     run(f, request(0x02, 5, {1, 100, 0}), r);
     CHECK_EQ(f.seen, 2);
+    // the same commands are "another command" to a kept `pd attach` level; the host's own lease length is not
+    CHECK_EQ(f.port_cmds, 2);
+    run(f, request(static_cast<uint8_t>(k2::remote::Cmd::Lease), 6, {1, 60, 0}), r);
+    CHECK_EQ(f.seen, 3);
+    CHECK_EQ(f.port_cmds, 2);
 }
 
 static void test_state() {

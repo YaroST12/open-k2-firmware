@@ -7464,8 +7464,9 @@ def _render(name, r):
         return f"spoof {who} requests={r['requests']} replies={r['replies']}"
     if name == "emarker":
         vdos = " ".join(f"0x{v:08X}" for v in r["vdos"])
-        return (f"e-marker valid={r['valid']} active={r['active']} vendor={r['vendor']!r} "
-                f"vid=0x{r['vid']:04X} pid=0x{r['pid']:04X} speed={r['speed']!r}\n"
+        known = r["vid"] not in (0, 0xFFFF)   # pd::real_vid: a placeholder is no identity, never printed
+        ids = f"vid=0x{r['vid']:04X} pid=0x{r['pid']:04X}" if known else "vid=none pid=none"
+        return (f"e-marker valid={r['valid']} active={r['active']} vendor={r['vendor'] if known else 'none'!r} {ids} speed={r['speed']!r}\n"
                 f"  {r['max_voltage_v']} V {r['max_current_a']} A {r['max_power_w']} W  VDOs: {vdos}"
                 + _emarker_detail_text(r))
     if name == "identity":

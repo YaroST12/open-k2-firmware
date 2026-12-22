@@ -246,6 +246,30 @@ test("the full results hold the numbers the badges leave out", () => {
   assert.ok(cable, "a real cable block is shown");
 });
 
+test("a direct-plug run with no legacy answer says the source may hide legacy there", () => {
+  const other = (c) => K2Card.sections(c).find((x) => x.title === "Other fast-charge protocols");
+  const card = JSON.parse(JSON.stringify(K2Card.parseLink(golden.fh22.link).card));
+  for (const [n, g] of Object.entries(card.groups)) if (n !== "PD") g.verdict = "skip";
+  assert.equal(other(card).note, undefined, "no cable reading: nothing to say");
+  card.cable = { guard: "direct" };
+  assert.match(other(card).note, /through a cable/);
+  card.cable = { guard: "cable" };
+  assert.equal(other(card).note, undefined);
+  card.cable = { guard: "direct" };
+  card.groups.QC2.verdict = "pass";
+  assert.equal(other(card).note, undefined, "a source that answered hides nothing");
+  card.groups = { PD: card.groups.PD };
+  assert.equal(other(card).note, undefined, "no legacy protocol was tested");
+});
+
+test("the card report shows the direct-plug note beside the groups, not only in the folded fields", () => {
+  const card = JSON.parse(JSON.stringify(K2Card.parseLink(golden.fh22.link).card));
+  for (const [n, g] of Object.entries(card.groups)) if (n !== "PD") g.verdict = "skip";
+  card.cable = { guard: "direct" };
+  const html = require("../tools/web/k2report.js").cardReportHtml(card, { tier: "qr" });
+  assert.match(html.split("r-all")[0], /through a cable/);
+});
+
 test("a repeated run shows how many times it was seen and when, a single run shows no repeat", () => {
   const card = K2Card.parseLink(golden.fh22_repeat.link).card;
   assert.equal(card.times, 4);

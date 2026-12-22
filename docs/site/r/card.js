@@ -1340,7 +1340,12 @@ var K2Card = (function () {
       var modeRows = n === "UFCS" && card.ufcs ? card.ufcs.map(function (m, i) { return row("Mode " + (i + 1), ufcsModeText(m)); }) : null;
       legacy.push({title: GROUP_NAMES[n] || n, tone: b.tone, rows: groupRows(n, lg, true, modeRows, card)});
     });
-    out.push({title: "Other fast-charge protocols", groups: legacy, empty: "None were tested."});
+    var others = {title: "Other fast-charge protocols", groups: legacy, empty: "None were tested."};
+    // legacy-off-on-direct-plug (docs/features/CHARGER_QUIRKS.md): some sources never answer on D+/D- with the plug directly in them.
+    if (card.cable && card.cable.guard === "direct" && legacy.length &&
+        !GROUPS.slice(1).some(function (n) { return card.groups[n] && card.groups[n].verdict === "pass"; }))
+      others.note = "Direct plug run. Some sources hide legacy protocols there, so test them through a cable.";
+    out.push(others);
 
     var dp = deepSection(card);
     if (dp) out.push(dp);
@@ -1349,7 +1354,7 @@ var K2Card = (function () {
     if (c && (c.vid || c.pid || c.max_mv || c.max_ma || c.kind || c.observed || c.spoofed || c.seq)) {
       var rows = [row("Cable", (CABLE_KINDS[c.kind] || "kind " + c.kind) + (c.kind === 0 && c.seq ? " #" + c.seq : ""))];
       if (c.max_mv || c.max_ma) rows.push(row("Limits used", (c.max_mv ? volts(c.max_mv) : "-") + " " + (c.max_ma ? amps(c.max_ma) : "-")));
-      if (c.vid || c.pid) rows.push(row("Cable ID", hex4(c.vid) + ":" + hex4(c.pid)));
+      if (c.vid && c.vid !== 0xFFFF) rows.push(row("Cable ID", hex4(c.vid) + ":" + hex4(c.pid)));
       rows.push(row("Cable seen on CC", c.observed ? "yes" : "no"));
       rows.push(row("K2 spoofed a cable", c.spoofed ? "yes" : "no"));
       if (c.self_powered) rows.push(row("Power", "the charger under test powered the K2"));

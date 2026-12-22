@@ -1638,6 +1638,114 @@ var K2Proto = (function () {
   };
   K2Remote.prototype.pdLimitOff = async function () { return decodePdLimit((await this.link.call(CMD.PD_LIMIT, [2], { timeoutMs: ACTION_TIMEOUT_MS })).payload); };
 
+  // ---- power guard (command 0x5F: bench supply, fuse, charge limit) --------------------------------------------------------
+  // The status blocks' layout is in include/k2/core/remote_proto.hpp; tools/k2_guard.py is the reference decoder, and every
+  // key and word here is its own (tests/test_k2guard.mjs holds the two together).
+  var GUARD_OPS = { status: 0, "fuse-arm": 1, "fuse-off": 2, "fuse-reset": 3, "limit-arm": 4, "limit-off": 5, "supply-set": 6, "supply-off": 7, trace: 8 };
+  var GUARD_WHICH = { fuse: 0, limit: 1, supply: 2 };
+  var GUARD_RESULTS = ["ok", "busy (a test or a cut runs)", "bad value", "needs --confirm", "a fuse is tripped: fuse reset first", "no power monitor",
+                       "a device is inline", "not on"];
+  var GUARD_OWNERS = ["none", "k2-pd", "k2-fast-charge", "inline-pd", "inline-other"];
+  var GUARD_CUTS = ["idle", "release", "detach", "fc-release", "clamp", "pause", "off", "at-5v", "alarm", "gave-up", "failed"];
+  var GUARD_TRIPS = ["none", "over-voltage", "under-voltage", "over-current-fast", "over-current", "over-power"];
+  var GUARD_FUSE_STATES = ["off", "armed", "tripped"];
+  var GUARD_STOPS = ["none", "energy", "charge", "time", "tail", "user", "reboot", "fuse"];
+  var GUARD_SUPPLY_STATES = ["off", "attach", "list", "set", "on"];
+  var GUARD_MODES = ["none", "cv", "cc"];
+  var GUARD_ENDS = ["none", "user", "no-source", "no-level", "refused", "list-changed", "source-reset", "contract-lost", "test-running", "host-gone",
+                    "fuse", "no-monitor", "reboot", "charge-limit", "another-sink"];
+  var GUARD_PDO_TYPES = ["unknown", "fixed", "battery", "variable", "pps", "avs"];
+  var GUARD_SAMPLE_MS = 20;
+  function guardName(table, i) { return i < table.length ? table[i] : "unknown-" + i; }
+  function guardHead(p, v) {
+    var flags = p[2];
+    return { result: guardName(GUARD_RESULTS, p[1]), meter: !!(flags & 1), busy: !!(flags & 2), detached: !!(flags & 4), latched: !!(flags & 8),
+             contract: !!(flags & 16), owner: guardName(GUARD_OWNERS, p[3]), cut: guardName(GUARD_CUTS, p[4]), resets: p[5],
+             cut_ms: v.getUint16(6, true), mv: v.getUint16(8, true), ma: v.getUint16(10, true) };
+  }
+  function decodeGuardFuse(p) {
+    need(p, 40, "fuse block");
+    var v = dv(p), d = guardHead(p, v), w = function (i) { return v.getUint16(20 + 2 * i, true); };
+    d.state = guardName(GUARD_FUSE_STATES, p[12]); d.why = guardName(GUARD_TRIPS, p[13]); d.retries_done = p[14];
+    d.retry_waiting = !!(p[15] & 1); d.ended_by_reboot = !!(p[15] & 2); d.supply_fuse_tripped = !!(p[15] & 4);
+    d.cfg = { ov_mv: w(0), uv_mv: w(1), oc_ma: w(2), op_mw: w(3) * 100, delay_ms: w(4), blank_ms: w(5), fast_pct: p[17],
+              inverse: !!(p[16] & 1), inline_reset: !!(p[16] & 2), retries: p[18], retry_s: p[19] };
+    d.trip_mv = w(6); d.trip_ma = w(7); d.over_ms = w(8); d.gap_ms = w(9);
+    d.reaction_ms = Math.max(GUARD_SAMPLE_MS, d.gap_ms);
+    return d;
+  }
+  function decodeGuardLimit(p) {
+    need(p, 52, "limiter block");
+    var v = dv(p), d = guardHead(p, v), u = function (at) { return v.getUint32(at, true); }, w = function (at) { return v.getUint16(at, true); };
+    d.on = !!p[12]; d.why = guardName(GUARD_STOPS, p[13]); d.peak_seen = !!p[14];
+    d.cfg = { mwh: u(16), mah: u(20), secs: u(24), tail_ma: w(28), start_ma: w(30), tail_s: w(32), inline_reset: !!(p[34] & 2) };
+    d.uwh = u(36); d.uah = u(40); d.secs = u(44); d.tail_ms = u(48);
+    return d;
+  }
+  function decodeGuardSupply(p) {
+    need(p, 56, "supply block");
+    var v = dv(p), d = guardHead(p, v), w = function (at) { return v.getUint16(at, true); };
+    d.state = guardName(GUARD_SUPPLY_STATES, p[12]); d.mode = guardName(GUARD_MODES, p[13]); d.end = guardName(GUARD_ENDS, p[14]);
+    d.pos = p[15]; d.type = guardName(GUARD_PDO_TYPES, p[16]); d.trip = guardName(GUARD_TRIPS, p[17]); d.epr = !!p[18];
+    d.set_mv = w(20); d.set_ma = w(22); d.goal_mv = w(24); d.req_mv = w(26); d.trim_mv = v.getInt16(28, true); d.walk_mv = w(30);
+    ["requests", "settle_ms", "step_mv", "min_mv", "max_mv", "level_ma", "ovp_mv", "ocp_ma", "trip_mv", "trip_ma", "over_ms", "gap_ms"]
+      .forEach(function (k, i) { d[k] = w(32 + 2 * i); });
+    return d;
+  }
+  var GUARD_DECODE = { fuse: decodeGuardFuse, limit: decodeGuardLimit, supply: decodeGuardSupply };
+  // Little-endian u16 / u32 fields; a value out of range is refused here, never wrapped.
+  function guardPack(fields) {
+    var out = [];
+    fields.forEach(function (f) {
+      var size = f[0], v = Math.round(f[1]);
+      if (!(v >= 0 && v < Math.pow(256, size))) throw new RangeError("value out of range");
+      for (var i = 0; i < size; i++, v = Math.floor(v / 256)) out.push(v % 256);
+    });
+    return out;
+  }
+  // o: {ov_mv, uv_mv, oc_ma, op_mw, delay_ms}; a rule left out (0) is off. Alarm only behind a device, no retries (no confirm).
+  function guardFuseBytes(o) {
+    return guardPack([[1, 0], [1, 150], [1, 0], [1, 10], [2, o.ov_mv || 0], [2, o.uv_mv || 0], [2, o.oc_ma || 0], [2, (o.op_mw || 0) / 100],
+                      [2, o.delay_ms || 100], [2, 500]]);
+  }
+  // o: {mwh, mah, secs, tail_ma}: the first to be reached stops the output; the tail counts once 1 A stood for 2 s.
+  function guardLimitBytes(o) {
+    return guardPack([[4, o.mwh || 0], [4, o.mah || 0], [4, o.secs || 0], [2, o.tail_ma || 0], [2, 1000], [2, 60], [1, 0], [1, 0]]);
+  }
+  K2Remote.prototype.guard = async function (which) {
+    return GUARD_DECODE[which]((await this.link.call(CMD.GUARD, [GUARD_OPS.status, GUARD_WHICH[which]])).payload);
+  };
+  // One op and its answered status block. A refusal is an error: "needs --confirm" as NEED_CONFIRM, the rest with their words.
+  K2Remote.prototype.guardOp = async function (which, op, args, what) {
+    var p = (await this.link.call(CMD.GUARD, [GUARD_OPS[op]].concat(args || []))).payload, d = GUARD_DECODE[which](p);
+    if (d.result === "ok") return d;
+    var needs = d.result === "needs --confirm", e = new RemoteError(needs ? STATUS.NEED_CONFIRM : STATUS.BAD_ARG, CMD.GUARD);
+    if (!needs) e.message = what + " refused: " + d.result;
+    throw e;
+  };
+  // Above 5 V and above the setpoint in force the K2 wants confirm (the caller asked the user).
+  K2Remote.prototype.guardSupplySet = async function (mv, ma, confirm) {
+    return this.guardOp("supply", "supply-set", [confirm ? 1 : 0].concat(guardPack([[2, mv], [2, ma]])), "Supply on");
+  };
+  K2Remote.prototype.guardSupplyOff = async function () { return this.guardOp("supply", "supply-off", [], "Supply off"); };
+  K2Remote.prototype.guardFuseArm = async function (o) { return this.guardOp("fuse", "fuse-arm", [0].concat(guardFuseBytes(o)), "Fuse arm"); };
+  K2Remote.prototype.guardFuseOff = async function () { return this.guardOp("fuse", "fuse-off", [], "Fuse off"); };
+  K2Remote.prototype.guardFuseReset = async function () { return this.guardOp("fuse", "fuse-reset", [], "Fuse reset"); };
+  K2Remote.prototype.guardLimitArm = async function (o) { return this.guardOp("limit", "limit-arm", [0].concat(guardLimitBytes(o)), "Charge limit"); };
+  K2Remote.prototype.guardLimitOff = async function () { return this.guardOp("limit", "limit-off", [], "Charge limit off"); };
+  // The samples around the last trip, read in chunks: {trip_point (1-based, 0 = none), points: [{mv, ma, dt_ms}]}.
+  K2Remote.prototype.guardTrace = async function () {
+    var pts = [], n = 1, trip = 0;
+    while (pts.length < n) {
+      var p = (await this.link.call(CMD.GUARD, [GUARD_OPS.trace, pts.length])).payload, v = dv(p), k = p[2];
+      need(p, 3 + 6 * k, "trace");
+      n = p[0]; trip = p[1];
+      if (!k) break;
+      for (var i = 0; i < k; i++) pts.push({ mv: v.getUint16(3 + 6 * i, true), ma: v.getUint16(5 + 6 * i, true), dt_ms: v.getUint16(7 + 6 * i, true) });
+    }
+    return { trip_point: trip, points: pts };
+  };
+
   // ---- battery recorder (command 0x58, tools/battery_rec.py) -----------------------------------------------------------------
   var BAT_STATES = ["idle", "measuring", "between", "done"], BAT_MODES = ["charge", "discharge", "round-trip"], BAT_WIRINGS = ["same-port", "moved"];
   var BAT_RESULTS = ["ok", "busy", "no-monitor", "bad-arg", "not-now", "no-run", "not-newest"], BAT_KINDS = ["charge", "discharge"];
@@ -4318,7 +4426,7 @@ var K2Proto = (function () {
     CT_START_FOLLOW_MS: CT_START_FOLLOW_MS, CT_START_POLL_MS: CT_START_POLL_MS,
     decodeChargerCable: decodeChargerCable, decodeChargerSvoocCap: decodeChargerSvoocCap, svoocLines: svoocLines, decodeChargerTestStart: decodeChargerTestStart, ctStartStep: ctStartStep,
     decodeEmarker: decodeEmarker, decodeEmarkerDetail: decodeEmarkerDetail, decodeCableFull: decodeCableFull, decodeActiveExtra: decodeActiveExtra, decodeAdcRaw: decodeAdcRaw,
-    decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, SETTINGS: SETTINGS, SETTINGS_USB_MODES: SETTINGS_USB_MODES, LINK_RESET_RESULTS: LINK_RESET_RESULTS, EPR_READ_RESULTS: EPR_READ_RESULTS, decodeSettings: decodeSettings, settingsSetBytes: settingsSetBytes, settingText: settingText, settingChoices: settingChoices, parseBootInfo: parseBootInfo, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeIdentifyProgress: decodeIdentifyProgress, decodeIdentifyExt: decodeIdentifyExt, PD_ERRS: PD_ERRS,
+    decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, SETTINGS: SETTINGS, SETTINGS_USB_MODES: SETTINGS_USB_MODES, LINK_RESET_RESULTS: LINK_RESET_RESULTS, EPR_READ_RESULTS: EPR_READ_RESULTS, decodeSettings: decodeSettings, settingsSetBytes: settingsSetBytes, settingText: settingText, settingChoices: settingChoices, parseBootInfo: parseBootInfo, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeGuardFuse: decodeGuardFuse, decodeGuardLimit: decodeGuardLimit, decodeGuardSupply: decodeGuardSupply, decodeIdentifyProgress: decodeIdentifyProgress, decodeIdentifyExt: decodeIdentifyExt, PD_ERRS: PD_ERRS,
     decodeFc: decodeFc, decodeVoocSummary: decodeVoocSummary, decodeVoocRows: decodeVoocRows, parseLogStats: parseLogStats,
     formatAgo: formatAgo, formatUptime: formatUptime, isUnknownCmd: isUnknownCmd, FC_PROTOS: FC_PROTOS, FC_LEVELS: FC_LEVELS, FC_NAMES: FC_NAMES,
     ADC_CHANNELS: ADC_CHANNELS, ADC_SCAN: ADC_SCAN, RIPPLE_SAMPLES: RIPPLE_SAMPLES, RIPPLE_FULL_SCALE: RIPPLE_FULL_SCALE,
