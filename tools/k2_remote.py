@@ -7680,7 +7680,8 @@ def build_parser():
     sa.add_argument("--confirm", action="store_true", help="allow a voltage above 5 V (the same flag as `pd request`)")
     sa.add_argument("--cable", metavar="NAME", help="the cable the port shows the charger: none, epr-50v, xiaomi-6a, oneplus, "
                                                     "generic (or the built-in id); kept over `pd detach` / `pd attach`, cleared by "
-                                                    "`none`, `stop` and a reboot; the charger has to be straight in the top plug")
+                                                    "`none`, `stop`, a reboot and a port left without a charger for 30 s; the charger "
+                                                    "has to be straight in the top plug")
     _add_lease_args(sa)
     so = spds.add_parser("oppo-probe", help="lab only: the OnePlus brick handshake (SVID 0x22D9) as a phone runs it - DR_Swap to "
                                             "host, AUTH with 4 random words (the reply is recorded, never checked), POWER, EXAPDO, "

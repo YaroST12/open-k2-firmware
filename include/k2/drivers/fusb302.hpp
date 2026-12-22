@@ -667,6 +667,9 @@ pd::fusberr::Counters error_counts();
 pd::VconnFault vconn_fault();
 std::uint8_t device_id();
 std::uint8_t active_cc();  // 0 none, 1 CC1, 2 CC2
+// The latest levels sink_cc() / sink_vbus() stored, in mV (-1 = unknown).
+struct NetLevels { std::int32_t cc1, cc2, vbus; };
+NetLevels net_levels();
 
 // ---- SOP' responder seam (k2::emk_spoof) ----
 // While a hook is set, every received SOP' and SOP'' message is passed to it (`sop` 1 or 2, header, data objects)

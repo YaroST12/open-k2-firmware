@@ -2939,6 +2939,7 @@ bool idle_wake() { return g_st.idle_wake.enabled(); }
 void set_run_owner(bool on) { g_st.run_owner = on; }
 bool run_owner() { return g_st.run_owner; }
 bool ra_active() { return g_st.ra; }
+NetLevels net_levels() { return {g_st.cc1_mv.get(), g_st.cc2_mv.get(), g_st.vbus_mv.get()}; }
 std::uint8_t ra_one_wire() { return g_st.ra && g_st.wire != emkra::kCc1Alive ? g_st.wire : std::uint8_t(0); }
 // ra-on-the-cable-cc, the other orientation: attached on CC2, CC1 dead under the Ra (a direct plug reads its Rp over the Ra, ~0.32 V
 // at 3 A, or the VCONN it then supplies). Fed from sink_cc() with each fresh ADC reading while attached in the mode.
