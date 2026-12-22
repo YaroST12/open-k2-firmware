@@ -5754,7 +5754,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
     else if (first === null) res.method = "nothing";
     else if (!list) res.method = "VBUS moved, no new list";
     else res.method = changed || (before && !after) ? "new list, contract changed" : "new list, contract kept";
-    if (own && inside.some(function (e) { return e.ev === "request_refused"; })) res.method = "request refused";
+    res.refused = own && inside.some(function (e) { return e.ev === "request_refused"; });   // the method stays the PC tool's word
     return res;
   }
   function analyze(ports, actions, now) {
@@ -6583,7 +6583,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
     var cells = c.units.filter(function (u) { return u.method !== "not in use"; }).map(function (u) {
       var td = function (label, body) { return '<td data-l="' + label + '">' + body + "</td>"; };
       return '<tr><th scope="row">' + keyed(u.id) + (u.role === "self" ? ' <span class="k-dim">(acts)</span>' : "") + "</th>" +
-        td("Method", esc(u.method) + (u.lost ? '<span class="res">records lost</span>' : "")) +
+        td("Method", esc(u.method) + (u.refused ? '<span class="res">request not granted</span>' : "") +
+        (u.lost ? '<span class="res">records lost</span>' : "")) +
         td("React", ms(u.react_ms, u.react_res_ms)) + td("Renegotiate", ms(u.renegotiate_ms, u.renegotiate_res_ms)) +
         td("Dark", ms(u.dark_ms, u.dark_ms === null ? null : 50, u.dark_open)) +
         td("Offered", arrow(watts(u.before_w), watts(u.after_w))) +

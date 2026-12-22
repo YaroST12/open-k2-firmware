@@ -361,7 +361,7 @@
     else if (first === null) res.method = "nothing";
     else if (!list) res.method = "VBUS moved, no new list";
     else res.method = changed || (before && !after) ? "new list, contract changed" : "new list, contract kept";
-    if (own && inside.some(function (e) { return e.ev === "request_refused"; })) res.method = "request refused";
+    res.refused = own && inside.some(function (e) { return e.ev === "request_refused"; });   // the method stays the PC tool's word
     return res;
   }
   function analyze(ports, actions, now) {

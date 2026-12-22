@@ -215,6 +215,22 @@ test("refused commands say why and start no change", async () => {
   assert.match((await s.rig.act("2", "attach")).error, /No K2/);
 });
 
+test("a request the charger rejects keeps the PC tool's word and says it was not granted", async () => {
+  const s = setup(), a = s.k2(1);
+  a.plug();
+  await s.run(2000);
+  await s.connect(a);
+  await s.run(2000);
+  a.request = function (pos) {
+    this.msg(false, 2 | 1 << 12, [(pos << 28) >>> 0]);
+    s.world.later(30, () => this.msg(true, 4));      // Reject
+  };
+  await s.rig.act("1", "request", { pos: 5, mv: 20000 });
+  await s.run(12000);
+  const u = unitOf(s.rig.changes()[0], "1");
+  assert.deepEqual([u.method, u.refused], ["own ask", true]);
+});
+
 test("older firmware: no pd detach, no lease, no trace stream", async () => {
   const s = setup(), old = { detach: false, lease: false, trace: false };
   const a = s.k2(1, { features: old }), b = s.k2(2, { features: old, uptime: 5000 });
