@@ -415,7 +415,7 @@ inline constexpr std::uint32_t kPrepRequestDelayMs = 5;  // the request goes out
 
 class TriggerPrep {
 public:
-    enum class Act : std::uint8_t { None, OpenCc, CloseCc, Send };
+    enum class Act : std::uint8_t { None, OpenCc, CloseCc, Send, Answer };   // Answer: a Send that answers the caps just in
     // `caps_acked`: the caps on hand were received with Auto-CRC on, so the source is in a live PD state.
     void start(std::uint32_t now, std::uint32_t caps_count, bool caps_acked) {
         t0_ = now;
@@ -444,7 +444,7 @@ public:
             }
             return Act::None;
         case Step::Delay:
-            if (now - t1_ >= kPrepRequestDelayMs) { step_ = Step::Idle; return Act::Send; }
+            if (now - t1_ >= kPrepRequestDelayMs) { step_ = Step::Idle; return Act::Answer; }
             return Act::None;
         }
         return Act::None;

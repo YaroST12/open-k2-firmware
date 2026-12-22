@@ -887,7 +887,8 @@ namespace {
 bool line_idle(std::uint32_t now) { return !g_st.rx_nonempty && now - g_st.last_rx_ms >= kIdleQuietMs; }
 
 void prep_tick(std::uint32_t now) {
-    switch (g_st.prep.tick(now, g_st.caps_count)) {
+    const pd::TriggerPrep::Act act = g_st.prep.tick(now, g_st.caps_count);
+    switch (act) {
         case pd::TriggerPrep::Act::None: break;
         case pd::TriggerPrep::Act::OpenCc:
             K2LOG("[PD] t=%u Trigger prepare: caps were not ACKed, cycling CC (Auto-CRC on)\n", unsigned(now));
@@ -901,13 +902,14 @@ void prep_tick(std::uint32_t now) {
             g_st.detach.reset();  // the 150 ms the line was open is not a detach
             K2LOG("[PD] t=%u Trigger prepare: CC closed, waiting for Source_Capabilities\n", unsigned(now));
             break;
-        case pd::TriggerPrep::Act::Send: {
+        case pd::TriggerPrep::Act::Send:
+        case pd::TriggerPrep::Act::Answer: {
             if (!g_st.session.fresh()) {
                 K2LOG("[PD] t=%u Trigger not sent: no Source_Capabilities in this attach (session %u)\n",
                             unsigned(now), unsigned(g_st.session.id()));
                 break;
             }
-            const pd::Err e = sink().trigger(g_st.prep_choice, now);
+            const pd::Err e = act == pd::TriggerPrep::Act::Answer ? sink().answer_caps(g_st.prep_choice, now) : sink().trigger(g_st.prep_choice, now);
             detail::log_trigger(g_st.prep_choice, e);
             break;
         }
