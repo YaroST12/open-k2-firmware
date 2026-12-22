@@ -27,8 +27,8 @@ inline Tim &tim1() { return at<Tim>(0x40012C00); }
 constexpr uint32_t kApb2Tim1 = 1u << 11;
 constexpr uint32_t kPwmHz = 80'000;           // 80 kHz switching
 constexpr uint32_t kPeriod = 100;             // ARR 99
-// The timer clock is crm::timer_hz() (APB2 /2 with a prescaler != 1 doubles it: 240 MHz at the full core clock, less with the
-// AHB divider raised). The prescaler is the nearest whole divider, 30 at full speed; at /4 it rounds to 75 kHz, at /8 as well.
+// The timer clock is crm::timer_hz(), the core clock. The prescaler is the nearest whole divider: 30 at 240 MHz, 15 at 120, both
+// 80 kHz; at /4 it rounds to 75 kHz, at /8 as well.
 uint32_t div_for_pwm() {
     const uint32_t step = kPwmHz * kPeriod;
     const uint32_t d = (crm::timer_hz() + step / 2) / step;
@@ -97,6 +97,7 @@ Abort start(uint8_t duty_pct, uint32_t ms) {
     const uint32_t now = systick::millis();
     const Abort a = g_st.pulse.begin(duty_pct, ms, now, inputs());
     if (a != Abort::None) { g_st.last = a; return a; }
+    crm::full_clock();
     // Pin on first, guard armed last: a SysTick hw_off() between the two must find the pin
     // already on, never be undone by a later hw_on() with the guard disarmed (all volatile, so
     // the compiler keeps this order).

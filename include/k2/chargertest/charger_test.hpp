@@ -83,10 +83,10 @@ constexpr bool switching_failed(Switching s) { return s == Switching::NoPd || s 
 static_assert(unsigned(Algorithm::Count) < 32);
 inline constexpr uint32_t kAllAlgorithms = (1u << unsigned(Algorithm::Count)) - 1;
 inline constexpr size_t kMaxSteps = pd::kMaxPdos * 6 + 46;   // 40 + six Class B rows (Qc2ClassB 1, Qc3ClassB 3 since 2026-12-08: 2 spare); the journal's one-block section assert caps this
-// The current a PD plan row requests: 1 A (clamped to the offer and the cable). The one exception is the full-current PPS row, the
-// last row of each PPS APDO: top voltage at the APDO's whole current, so it is the only plain row above this. The Xiaomi unit's mode
-// rows (Step::hunt) ask an unlocked PDO at its new level, never above what it advertises.
-inline constexpr unsigned kPlanRowMa = 1000;
+// A PD plan row asks the offer's maximum current, clamped to the cable (user 2026-12-18); the Xiaomi unit's mode rows (Step::hunt)
+// ask an unlocked PDO at its new level. A source that Rejects a maximum, or resets on it, is asked once more at this current
+// (Reason::MaxRefused when that passes).
+inline constexpr unsigned kFallbackRowMa = 1000;
 constexpr uint32_t bit(Algorithm a) { return a < Algorithm::Count ? 1u << unsigned(a) : 0; }
 inline constexpr uint32_t kPdFixedAlgorithms = bit(Algorithm::Pd2Fixed) | bit(Algorithm::Pd3Fixed) | bit(Algorithm::Epr);
 inline constexpr uint32_t kPpsAlgorithms = bit(Algorithm::Pps) | bit(Algorithm::SprAvs) | bit(Algorithm::EprAvs);
@@ -152,9 +152,11 @@ enum class Reason : uint8_t {
     NoQc2Level,          // user 2026-12-15: the QC3 sweep of a run whose QC2 rows passed nothing above 5 V (its top comes from QC2): a skip
     QcFloor,             // user 2026-12-15: the QC3 sweep's charger stopped above 3.6 V under down pulses (fc floor): the row swept from that
                          // floor (Step::mv, the pdo range word) and passed. A CAUTION on its Pass; a fold that stands wins, it wins over a dip
-    ScpFloor             // user 2026-12-17 (Q2 b, wording c): the SCP sweep's first taken point lay above its listed min (Step::mv holds that min, the
+    ScpFloor,            // user 2026-12-17 (Q2 b, wording c): the SCP sweep's first taken point lay above its listed min (Step::mv holds that min, the
                          // pdo range word's lo the floor; the points below it held at the
                          // adapter's floor, not taken): the pdo range word moves up to it, a CAUTION on its Pass; a fold wins, it wins over a dip
+    MaxRefused           // a PD row whose request at the offer's maximum was Rejected or met a source reset, then passed at kFallbackRowMa: a
+                         // CAUTION on its Pass, detail = the current first asked in 50 mA units (user 2026-12-18)
 };
 // The vendors of the VOOC family and VIVO (OPPO, OnePlus, vivo; tools/vendors.csv). realme has no VID of its own on record.
 constexpr bool bbk_vid(uint16_t v) { return v == 0x22D9 || v == 0x2A70 || v == 0x2D95; }
@@ -318,6 +320,7 @@ inline constexpr uint32_t kDetachDarkMs = pd::kDetachDarkMs, kDetachDarkHoldMs =
 inline constexpr uint32_t kAttachContractMs = 3000;
 // A non-PD source that browned out gets this long (from the drop) to be back at vSafe5V before the run ends.
 inline constexpr uint32_t kRecoverMs = 10000;
+inline constexpr uint32_t kPortOffMs = 2000;   // Unsafe after a failed release: the release re-asks this long before Env::port_off()
 // pattern usb-a-no-load-auto-off (CUKTECH 120W USB-A port, A-to-C cable, no load, 2026-11-15): at 5 V the port cuts its output every 7.0 s,
 // VBUS ~2 V for ~1.0 s (1.96 V at the lowest), then it is back at 5.11 V; it never cut above 5 V. A row that fails while VBUS fell under
 // kCutMv for at least kCutMinMs and was back at vSafe5V within kCutWindowMs of the fall is the cut's casualty, not a verdict: it is asked
@@ -844,6 +847,9 @@ struct Env {
     // the Runner opens the row's own session with request_fc as before.
     K2_CT_ENV_VIRTUAL fc::Fail join_fc(fc::Proto, int /*mv*/, int /*ma*/) { return fc::Fail::Unsupported; }
     K2_CT_ENV_VIRTUAL void release(bool pd) K2_CT_ENV_PURE;
+    // The last resort of a 5 V release that failed: open the CC (`pd detach`) so the source drops VBUS. False = refused (a sink
+    // inline, a K2 powered by the measured port, a pinned Rd): the Unsafe alert then stays.
+    K2_CT_ENV_VIRTUAL bool port_off() { return false; }
     // One unit's attach (docs/features/CHARGER_TEST_FLOW.md). detach(): Rd off, the 5 V default, the source sees a detach and drops its
     // output. attach(mode): Rd on again as a fresh attach, the sink PD-active (Pd: caps, an immediate PDO 1 request) or PD-silent
     // (Legacy: caps are heard, never acknowledged). The runner watches VBUS itself.
@@ -1210,7 +1216,8 @@ private:
     bool cable_due() const;                       // the cable check still has reads to make before the first Pd-mode unit
     void cable_next(const Input&);                // begin_attach(): arm the next read's identity and attach, or the unit's own attach
     void cable_record(const Input&, const pd::SourceCaps&, CableSkip);   // a read's attach is over: keep it, on to the next
-    void unsafe(Reason);
+    void unsafe(Reason, bool raised = true);   // raised: the voltage is the run's own, so Env::port_off() may drop it
+    void open_port(const Input&);
     void begin_unit(Unit, const Input&);
     void continue_legacy(Unit, const Input&);
     void begin_detach(const Input&);
@@ -1240,7 +1247,7 @@ private:
     [[gnu::noinline]] bool finish_class_b(const Input& in, const Step& s, uint8_t detail);
     [[gnu::noinline]] void reset_run_state();
     [[gnu::noinline]] void one_wire_seen(const Input&, const pd::SourceCaps&);
-    [[gnu::noinline]] bool revive_withdrawn_row(Step& s, const pd::SourceCaps& caps);
+    [[gnu::noinline]] bool revive_withdrawn_row(Step& s, const pd::SourceCaps& caps, const Input& in);
     [[gnu::noinline]] void note_replan(unsigned follow, unsigned withdrawn, unsigned back);
     [[gnu::noinline]] void poll_releasing(Input& in, const pd::SourceCaps& caps, uint32_t gap, bool offers_changed, bool legacy_pending, bool pd_active, bool tail_wait);
     [[gnu::noinline]] void poll_baseline(Input& in, const pd::SourceCaps& caps, uint32_t gap, bool pd_active);
@@ -1347,9 +1354,9 @@ private:
     bool sweep_floor_ K2_BSS_INIT(false);     // the QC3 sweep was moved up to the charger's floor (Reason::QcFloor at its pass)
     bool sweep_scp_floor_ K2_BSS_INIT(false); // the SCP sweep's first taken point lay above its listed min (Reason::ScpFloor at its pass)
     uint16_t sweep_scp_min_ K2_BSS_INIT(0);   // that listed min (fc caps), kept in the ScpFloor row's mv for its caution
-    pd::TrackScan sweep_scan_;
+    K2_BSS_OBJ(pd::TrackScan, sweep_scan_);
     ctsweep::Refiner sweep_ref_;
-    ctsweep::Summary sweep_off_ K2_BSS_ZERO;   // extrema / out-of-band / pre-onset track error from off-grid 20 mV points
+    K2_BSS_OBJ(ctsweep::Summary, sweep_off_);   // extrema / out-of-band / pre-onset track error from off-grid 20 mV points
     bool qc3_sweep_top(const Input&, Step&);   // request(): the QC3 sweep's top from the run's QC2 passes; true = QC2 ran, no level above 5 V
     void sweep_begin(const Step&, const Input&);   // request(): the point range from the row's PDO word, the row's record reset
     void sweep_ask(const Input&, const Step&, unsigned mv);   // the Request of one point (or step-back point) through the gate
@@ -1365,6 +1372,7 @@ private:
     bool xiaomi_seen_ K2_BSS_INIT(false), xiaomi_reset_ K2_BSS_INIT(false), x_svid_ K2_BSS_INIT(false), x_authed_ K2_BSS_INIT(false); uint32_t tail_at_ K2_BSS_INIT(0), hr_count_ K2_BSS_INIT(0);
     uint16_t refusal_mv_ K2_BSS_INIT(0);   // the measured VBUS of the last preflight refusal (note_preflight_refusal)
     uint32_t release_ms_ K2_BSS_INIT(0), last_ms_ K2_BSS_INIT(0);
+    uint32_t off_ms_ K2_BSS_INIT(0);   // Unsafe's last resort: 0 = none, 1 = armed, else when Env::port_off() is due
     uint32_t run_id_ K2_BSS_INIT(0);
     uint8_t resumed_ K2_BSS_INIT(0);
     uint8_t reattach_ K2_BSS_INIT(0);        // planned re-attaches this run went through (not counted in resumed_)
@@ -1421,7 +1429,7 @@ private:
     // Sink Hard Resets sent when the release started: a later one is the sink's own last resort for a release that did not
     // bring VBUS down (pattern budget-reannounce-mid-run), a recovery and not a lost source.
     uint32_t rel_hr_ K2_BSS_INIT(0);
-    HandoverInfo handover_ K2_BSS_ZERO;
+    K2_BSS_OBJ(HandoverInfo, handover_);
     // The units of the run in execution order (the rows are laid out in the same order) and the one running.
     std::array<Unit, kMaxUnits> order_ K2_BSS_ZERO;
     bool rel_rd_ K2_BSS_INIT(false);         // the Rd off that answers a D+/D- release which left VBUS up: its end checks VBUS before going on

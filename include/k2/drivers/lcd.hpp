@@ -118,6 +118,8 @@ DmaInfo dma_info();
 // false and changes nothing for anything but 2, 4 and 8, or while a pixel stream is open. The caller forces a full redraw
 // afterwards (a clock the board cannot carry shows as garbage on the panel). The stream service intervals follow it.
 bool set_spi_div(unsigned divider);
+// Ends the open pixel frame and waits for SPI3 to go idle: call it before the core clock changes (crm::set_hclk_div).
+void finish();
 unsigned spi_div();
 
 // Called (after usb::service) once per kServiceUs of a paint, so time-critical work, such as answering PD messages,

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include "at32f403a_407.h"
 #include "k2/battery/battery_hw.hpp"
+#include "k2/guard/guard_hw.hpp"
 #include "k2/core/build_config.h"
 #include "k2/drivers/buttons.hpp"
 #if K2_SCREENSHOT
@@ -12,6 +13,7 @@
 #include "k2/core/eekeep.hpp"
 #include "k2/core/gap_meter.hpp"
 #include "k2/core/idle_hw.hpp"
+#include "k2/core/loop_stats.hpp"
 #include "k2/core/log.hpp"
 #include "k2/core/main_loop.hpp"
 #include "k2/core/pc_prof.hpp"
@@ -236,6 +238,7 @@ k2::mainloop::Context g_loop{g_ui, g_remote, g_bootscreen, g_accelerometer, rebo
             K2LOG("[BB] flash captures removed (RAM only now): %u found, %u sectors erased, %u left in shared sectors\n", p.records,
                   p.erased, p.left);
     }
+    k2::guard::hw::init(warm_reset);        // power guard: a warm reset ends a fuse, a limiter or a supply, and says so
     k2::battery::hw::init(warm_reset);      // battery recorder: a warm reset resumes its run, a cold boot closes a cut one
     k2::systick::delay_ms(20);   // let the DMA ring fill before the raw one-shot sweep
     k2::adc::log_raw();
@@ -292,7 +295,9 @@ extern "C" int main(void) {
     boot();
     k2::mainloop::begin(g_loop);
     for (;;) {
-        k2::mainloop::pass();                       // the loop body, shared with the host world-replay test
+        if (k2::mainloop::pass()) continue;         // the loop body, shared with the host world-replay test; a sliced paint goes on at once
+        const std::uint32_t t0 = k2::systick::micros();
         __asm volatile("wfi");                      // SysTick wakes this every millisecond
+        k2::loopstat::stats.idle_us += k2::systick::micros() - t0;   // the busy share of `debug loop`
     }
 }

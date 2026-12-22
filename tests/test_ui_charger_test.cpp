@@ -703,6 +703,8 @@ static void test_back_ends_an_unsafe_run() {
     for (const uint32_t end = now + 12000; now <= end; now += 100) ui.tick(now);
     CHECK_EQ(int(ui.charger_test_results().state()), int(ct::State::Unsafe));
     CHECK_EQ(ui.charger_test_busy(), true);
+    CHECK_EQ(g_stub.cmd_detaches, 1);   // the last resort: the CC opened (the run's own ownership is not a refusal), and the run keeps the line
+    CHECK_EQ(g_stub.run_owner, true);
     const int releases = g_stub.releases;
     press(ui, Button::Back, now); ui.tick(now + 100);
     CHECK_EQ(ui.charger_test_busy(), false);
@@ -6286,6 +6288,14 @@ static void test_ra_guard_lets_a_direct_charger_through() {
         Ui ui; open(ui); review(ui);
         start_press(ui, 1300); confirm_press_nowait(ui, 1400);   // Off is the default choice
         CHECK_EQ(ui.charger_test_stage(), kWaitStage); CHECK_EQ(g_stub.spoof_arms, 0); CHECK_EQ(g_stub.rd_run, true);
+        CHECK_EQ(ui.charger_test_run_guard(), 0);                // a cable reading is not recorded for a run with no identity
+    }
+    { // a direct plug is recorded with no identity too: the card says so (legacy-off-on-direct-plug)
+        rd_fixture(); set_cc(3300, 3300);
+        Ui ui; open(ui); review(ui);
+        start_press(ui, 1300); confirm_press_nowait(ui, 1400);
+        CHECK_EQ(ui.charger_test_run_guard(), uint8_t(1 + uint8_t(raguard::Topology::DirectReceptacle)));
+        CHECK_EQ(g_stub.spoof_arms, 0);
     }
     { // no ADC reading yet: not judged, not blocked
         rd_fixture();
@@ -8083,6 +8093,34 @@ static void test_card_keeps_the_charger_identity() {
 }
 // A run that hears the EPR list in SPR mode (EPR_Get_Source_Cap answered, never entered) stores it whole, marked listed only; one
 // whose SPR part is another list keeps the start list. Baseus 140W words (2026-12-08).
+// A source accepts EPR entry only over a cable it read as 50 V / 5 A: a passing EPR step says so on the card when nothing
+// read the cable itself. Without one the card keeps what the K2 assumed.
+static void test_a_passing_epr_step_proves_the_cards_cable() {
+    for (const bool enters : {true, false}) {
+        family_offer(); stub_cards_reset();
+        Ui ui; open(ui); CHECK_EQ(ui.charger_test_set_cable(kOff), true); pd_only_review(ui);
+        start_press(ui, 1300); press(ui, Button::Ok, 1400);
+        unsigned reqs = g_stub.requests;
+        uint32_t t = 1500;
+        for (; t <= 900000 && ui.charger_test_busy(); t += 100) {
+            if (enters) g_stub.sink.epr_mode = true;
+            ui.tick(t);
+            if (g_stub.requests != reqs) { reqs = g_stub.requests; g_stub.sink.accept_at = t; g_stub.sink.ps_rdy_at = t + 5; }
+        }
+        ui.tick(t); ui.tick(t + 200);
+        CHECK_EQ(ui.charger_test_stage(), 6);
+        unsigned passed = 0;
+        for (const auto& s : ui.charger_test_results().steps()) passed += ct::is_epr(s.algorithm) && s.verdict == ct::Verdict::Pass;
+        CHECK_EQ(passed != 0, enters);
+        std::array<uint16_t, 8> nums{};
+        report_card::Card c;
+        CHECK_EQ(report_card::hw::numbers(nums), 1u);
+        CHECK_EQ(report_card::hw::get(nums[0], c), true);
+        CHECK_EQ(c.cable.max_mv, enters ? 50000 : 20000);
+        CHECK_EQ(c.cable.max_ma, enters ? 5000 : 3000);
+        CHECK_EQ((c.cable.flags & report_card::kCableObserved) != 0, false);   // proven, not read
+    }
+}
 static void test_card_keeps_a_listed_epr_list() {
     static constexpr uint32_t spr[] = {176263468u, 184620u, 307500u, 410100u, 3369874020u, 3382981220u};
     static constexpr uint32_t epr[] = {176263468u, 184620u, 307500u, 410100u, 3369874020u, 3382981220u, 0u, 0x0008C1F4u, 0xD230968Cu};
@@ -8776,7 +8814,7 @@ int main() {
         CHECK_EQ(c.id.pdp_w, 140);
         CHECK_STR(c.name, "XIAOMI 140W");
     }
-    test_start_reads_the_vid_before_vivo_rows(); test_start_warns_when_the_list_changed(); test_card_keeps_a_listed_epr_list(); test_start_does_not_warn_without_a_known_charger();
+    test_start_reads_the_vid_before_vivo_rows(); test_start_warns_when_the_list_changed(); test_a_passing_epr_step_proves_the_cards_cable(); test_card_keeps_a_listed_epr_list(); test_start_does_not_warn_without_a_known_charger();
     test_card_keeps_the_charger_identity();
     test_start_does_not_warn_by_list_shape_without_an_id(); test_start_reads_the_id_before_the_list_check();
     test_start_compares_within_one_cable_class(); test_start_warns_across_plain_and_five_amp_cables(); test_start_warning_worst_text();

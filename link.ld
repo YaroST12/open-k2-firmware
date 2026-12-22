@@ -29,11 +29,16 @@ _flash_end = ORIGIN(FLASH) + LENGTH(FLASH);
 
 SECTIONS
 {
+  /* The boot layout fixes four words and leaves 1744 B free after the vector table and 1000 B between the model word and
+   * the commit slot. Constant tables of fixed size fill them (both gaps are inside the zero-wait window). Names match the
+   * section of each table; one that grows past its gap fails the link with a section overlap: swap it for another. */
   .isr_vector ORIGIN(FLASH) :
   {
     . = ALIGN(4);
     KEEP(*(.isr_vector))
     . = ALIGN(4);
+    *(.rodata.font_48)                       /* the 48 px digits */
+    *(.rodata._ZN2k24ufcs7kFieldsE*)         /* the UFCS field table */
   } > FLASH
 
   .meta_version 0x08004000 :
@@ -46,6 +51,11 @@ SECTIONS
   {
     . = ALIGN(4);
     KEEP(*(.meta_model))
+    . = ALIGN(4);
+    *(.rodata._ZN2k27strpack5table5kPairE*)  /* the packed-string pair table */
+    *(.rodata._ZN2k22pd2mi*8kSha256KE*)      /* SHA-256 round constants */
+    *(.rodata.k2_webusb_msos0 .rodata.k2_webusb_msos1)
+    *(.rodata.ECC_CODEWORDS_PER_BLOCK .rodata.ECC_CODEWORDS_PER_BLOCK.* .rodata.NUM_ERROR_CORRECTION_BLOCKS .rodata.NUM_ERROR_CORRECTION_BLOCKS.*)
   } > FLASH
 
   .meta_commit 0x08004400 :
@@ -72,10 +82,7 @@ SECTIONS
     /* UI fonts and 12x12 icon table (zero-wait reads speed up glyph decode and badge paints) */
     *(.rodata._ZN2k29kIconBitsE*)
     *(.rodata._ZN2k27font_12E* .rodata._ZN2k27font_16E* .rodata._ZN2k27font_24E* .rodata._ZN2k27font_48E* .rodata._ZN2k27font_64E*)
-    *(.rodata._ZN2k212_GLOBAL__N_1L6bitmapE* .rodata._ZN2k212_GLOBAL__N_1L6glyphsE*)
-    /* The QR generator's block tables, the UFCS field table and the packed-string pair table */
-    *(.rodata.ECC_CODEWORDS_PER_BLOCK .rodata.ECC_CODEWORDS_PER_BLOCK.* .rodata.NUM_ERROR_CORRECTION_BLOCKS .rodata.NUM_ERROR_CORRECTION_BLOCKS.*)
-    *(.rodata._ZN2k24ufcs7kFieldsE* .rodata._ZN2k27strpack5table5kPairE*)
+    *(.rodata.font_*)
     *(.rodata.hot .rodata.hot.*)
     /* Constants an interrupt handler reads: kept off bank 2, so a bank-2 erase or program with interrupts on
        (k2::flash::set_irq_wait) never stalls or faults a handler on them (USB class table, the load's cut-off pin). */

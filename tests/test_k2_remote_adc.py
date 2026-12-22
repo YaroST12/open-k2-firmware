@@ -56,7 +56,7 @@ class State(unittest.TestCase):
     def test_lines_page_name(self):
         self.assertEqual(kr.PAGES[3], "lines")
         self.assertEqual(kr.PAGES[:7], ["home", "detail", "chargertest", "lines", "settings", "graphs", "ripple"])
-        self.assertEqual(kr.PAGES[7:], ["trigger", "emarker", "pdtrigger", "cabler", "blackbox", "spoof", "usblink", "autorotate", "cards", "share", "connection", "diag", "qrtest", "twin", "loopprobe", "pdstress", "diagnosis", "battery", "memory", "display", "tools", "homeboxes", "pdspec", "compat", "ctsettings"])
+        self.assertEqual(kr.PAGES[7:], ["trigger", "emarker", "pdtrigger", "cabler", "blackbox", "spoof", "usblink", "autorotate", "cards", "share", "connection", "diag", "qrtest", "twin", "loopprobe", "pdstress", "diagnosis", "battery", "memory", "display", "tools", "homeboxes", "pdspec", "compat", "ctsettings", "supply", "fuse", "chargelimit"])
 
     def test_inline_cause_is_the_last_byte(self):
         base = STATE_HEAD + STATE_TAIL + bytes(13)   # + link flags(1) age_s(4) cable_age_s(4) reset_flags(4) = 53 bytes
@@ -142,7 +142,7 @@ class Ripple(unittest.TestCase):
             kr.build_parser().parse_args(["ripple", "--code", "8"])
 
     def test_png_plot(self):
-        png = kr.ripple_png(self.SAMPLES, 4095)
+        png = kr.ripple_png(self.SAMPLES, 933, 0)
         self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
         w, h = int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")
         self.assertEqual((w, h), (512, 256))
@@ -156,6 +156,8 @@ class Ripple(unittest.TestCase):
         self.assertEqual(r["png"], out)
         self.assertTrue(Path(out).read_bytes().startswith(b"\x89PNG"))
         self.assertIn("period", kr.render("ripple", r))
+        self.assertIn("PA1 755mVpp  ", kr.render("ripple", r))   # 937 counts
+        self.assertEqual(r["us_per_div"], 50)
 
 
 if __name__ == "__main__":

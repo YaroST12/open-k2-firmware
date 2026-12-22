@@ -230,7 +230,7 @@ raprobe::Refusal ra_probe(const raprobe::Args &a, VbusFn vbus_mv, raprobe::Resul
 // verdict is in pull_down(). Any other chip access ends it first (put back, verdict unclear).
 bool ra_probe_running();
 // The cable presence pulse (k2/pd/cable_presence.hpp): the pull-down probe with the driver's VBUS reader, stepped from service()
-// (it blocked the loop ~410 ms every 3 s), plus an 80 ms tail for a clean ADC sweep. false: refused (or the idle low clock runs),
+// (it blocked the loop ~410 ms every 3 s), plus an 80 ms tail for a clean ADC sweep. false: refused,
 // nothing driven. Then ra_probe_running() until presence_verdict() holds the verdict (NotProbed while running). Quiet, and
 // pull_down() keeps the last read's fact. Read cable ends a pulse in flight (verdict unclear).
 bool presence_start();
@@ -667,6 +667,9 @@ pd::fusberr::Counters error_counts();
 pd::VconnFault vconn_fault();
 std::uint8_t device_id();
 std::uint8_t active_cc();  // 0 none, 1 CC1, 2 CC2
+// The latest levels sink_cc() / sink_vbus() stored, in mV (-1 = unknown).
+struct NetLevels { std::int32_t cc1, cc2, vbus; };
+NetLevels net_levels();
 
 // ---- SOP' responder seam (k2::emk_spoof) ----
 // While a hook is set, every received SOP' and SOP'' message is passed to it (`sop` 1 or 2, header, data objects)

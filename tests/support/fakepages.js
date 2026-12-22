@@ -15,6 +15,15 @@
   F.saved = [{ seq: 1, name: "Cable A", vid: 0x1111, pid: 0x2222 }];
   F.cards = [{ no: 1, name: "Baseus", pass: 3, fail: 0, skip: 1, vid: 0x2B1D, pid: 0x1234, pdos: 7, runs: 2, state: "done", level: "deep" }];
   F.spoof = { active: false, seq: 0, requests: 0, replies: 0 };
+  // The ripple input: a 2 ms cycle holding a 200 us burst of 100 kHz, 60 counts each way, sampled at the asked rate from a moving start.
+  F.ripple = { looks: [], fn: function (t) { var p = t % 2e-3; return p < 2e-4 ? 60 * Math.sin(2 * Math.PI * 1e5 * p) : 0; } };
+  R.ripple = async function (code) {
+    var ns = [933, 1400, 1800, 2800, 3667, 4600, 5600, 16800][code], t = F.ripple.looks.length * 0.37e-3, s = [];
+    F.ripple.looks.push(code);
+    for (var i = 0; i < 512; i++) s.push(Math.round(2056 + F.ripple.fn(t + i * ns * 1e-9)));
+    await new Promise(function (r) { setTimeout(r, 20); });
+    return { code: code, period_ns: ns, count: 512, samples: s };
+  };
 
   // F.seed(): opt-in worst-case data for the page bodies (layout sweep, screenshots): the longest values each field can show.
   // Off by default, so the page tests keep their three-PDO idle K2.
@@ -272,4 +281,60 @@
   R.battery = async function () { return clone(F.bat); };
   R.batteryList = async function () { return F.batRec ? [F.batRec.id] : []; };
   R.batteryRecord = async function (id) { return F.batRec && id === 0 ? clone(F.batRec) : null; };
+
+  // Power guard (CMD_GUARD): the fake answers bytes, so the page's own encoder and decoder run. F.guard.ops records every
+  // write (status and trace reads are only counted); refuse[op] = result code, slow[op] = ms, gone = a firmware without it.
+  var G = F.guard = { ops: [], reads: 0, traces: 0, refuse: {}, slow: {}, gone: false,
+    sup: { state: 0, mode: 0, end: 0, pos: 0, type: 0, trip: 0, set_mv: 0, set_ma: 0, mv: 5000, ma: 0, trip_mv: 0, trip_ma: 0 },
+    fuse: { state: 0, why: 0, ov: 0, uv: 0, oc: 0, op: 0, delay: 100, trip_mv: 0, trip_ma: 0, over: 0 },
+    lim: { on: 0, why: 0, mwh: 0, mah: 0, secs: 0, tail: 0, uwh: 0, uah: 0, run: 0 },
+    trace: [] };
+  function block(which, res) {
+    var p = new Uint8Array([40, 52, 56][which]), v = new DataView(p.buffer), s = G.sup, f = G.fuse, l = G.lim;
+    var w = function (at, x) { v.setUint16(at, x, true); }, u = function (at, x) { v.setUint32(at, x, true); };
+    p[0] = which; p[1] = res; p[2] = 1; p[3] = s.state ? 1 : 0;
+    w(8, s.mv); w(10, s.ma);
+    if (which === 0) {
+      p[12] = f.state; p[13] = f.why; p[17] = 150;
+      [f.ov, f.uv, f.oc, f.op, f.delay, 500, f.trip_mv, f.trip_ma, f.over, 24].forEach(function (x, i) { w(20 + 2 * i, x); });
+    } else if (which === 1) {
+      p[12] = l.on; p[13] = l.why; u(16, l.mwh); u(20, l.mah); u(24, l.secs); w(28, l.tail); w(30, 1000); w(32, 60);
+      u(36, l.uwh); u(40, l.uah); u(44, l.run);
+    } else {
+      p[12] = s.state; p[13] = s.mode; p[14] = s.end; p[15] = s.pos; p[16] = s.type; p[17] = s.trip;
+      [s.set_mv, s.set_ma, s.set_mv, s.set_mv, 0, 0, 1, 40, s.pos ? 20 : 0, 3300, 11000, 3000,
+       s.pos ? s.set_mv + 900 : 0, s.pos ? s.set_ma + 150 : 0, s.trip_mv, s.trip_ma, 0, 22].forEach(function (x, i) { w(20 + 2 * i, x); });
+    }
+    return p;
+  }
+  var guardLink = { call: async function (cmd, payload) {
+    var q = Uint8Array.from(payload), v = new DataView(q.buffer), op = q[0];
+    if (G.gone) throw new P.RemoteError(P.STATUS.UNKNOWN_CMD, cmd);
+    if (op === 0) { G.reads++; return { payload: block(q[1], 0) }; }
+    if (op === 8) {
+      G.traces++;
+      var part = G.trace.slice(q[1], q[1] + 8), t = new Uint8Array(3 + 6 * part.length), tv = new DataView(t.buffer);
+      t[0] = G.trace.length; t[1] = G.trace.length ? 3 : 0; t[2] = part.length;
+      part.forEach(function (x, i) { tv.setUint16(3 + 6 * i, x[0], true); tv.setUint16(5 + 6 * i, x[1], true); tv.setUint16(7 + 6 * i, 20 * (q[1] + i), true); });
+      return { payload: t };
+    }
+    G.ops.push(Array.from(q));
+    if (G.slow[op]) await new Promise(function (r) { setTimeout(r, G.slow[op]); });
+    var which = op < 4 ? 0 : op < 6 ? 1 : 2, res = G.refuse[op] || 0, s = G.sup, f = G.fuse, l = G.lim;
+    if (op === 6 && !res && v.getUint16(2, true) > 5000 && !(s.state && v.getUint16(2, true) <= s.set_mv) && !q[1]) res = 3;
+    if (!res) {
+      if (op === 1) { f.state = 1; f.ov = v.getUint16(6, true); f.uv = v.getUint16(8, true); f.oc = v.getUint16(10, true); f.op = v.getUint16(12, true); f.delay = v.getUint16(14, true); }
+      else if (op === 2) { f.state = 0; G.trace = []; }
+      else if (op === 3) { f.state = 1; G.trace = []; }
+      else if (op === 4) { l.on = 1; l.why = 0; l.mwh = v.getUint32(2, true); l.mah = v.getUint32(6, true); l.secs = v.getUint32(10, true); l.tail = v.getUint16(14, true); }
+      else if (op === 5) { l.on = 0; l.why = 5; }
+      else if (op === 6) { s.state = 4; s.mode = 1; s.end = 0; s.pos = 5; s.type = 4; s.set_mv = v.getUint16(2, true); s.set_ma = v.getUint16(4, true); s.mv = s.set_mv; s.ma = 120; }
+      else if (op === 7) { s.state = 0; s.mode = 0; s.end = 1; s.pos = 0; s.mv = 5000; s.ma = 0; }
+    }
+    return { payload: block(which, res) };
+  } };
+  ["guard", "guardOp", "guardTrace"].forEach(function (name) {
+    var real = R[name];
+    R[name] = function () { var self = Object.create(this); self.link = guardLink; return real.apply(self, arguments); };
+  });
 })();

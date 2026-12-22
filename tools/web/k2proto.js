@@ -12,15 +12,15 @@ var K2Proto = (function () {
   var FACTORY_WIPE_MAGIC = [0x57, 0x49, 0x50, 0x45];   // "WIPE", u32 0x45504957 little endian (kFactoryWipeMagic)
   var CMD = { PING: 1, BUTTON: 2, GET_STATE: 3, GET_PDOS: 4, GET_EMARKER: 5, ACTION: 6, SET_PAGE: 7,
               REBOOT: 8, LOG: 9, SCREENSHOT: 10, CHARGER_TEST: 0x0B, CHARGER_UNITS: 0x0C, CHARGER_CABLE: 0x0D, CHARGER_SWEEP: 0x0F, DEBUG_PDOS: 0x20, ADC_RAW: 0x21, RIPPLE: 0x22, DEBUG_PD_MSG: 0x23,
-              GET_IDENTITY: 0x24, DEBUG_LINK: 0x25, DEBUG_EPR_INFO: 0x28, DEBUG_CC_PROBE: 0x2A, DFU_ENTER: 0x30, DEBUG_FAULT: 0x31, FC: 0x32, FACTORY_WIPE: 0x33, BOOT_INFO: 0x35, MEMORY: 0x36, POWER: 0x37, CABLE_R: 0x50, LAB: 0x51, UFCS: 0x52, QRTEST: 0x53, CHARGER_AVS_SWEEP: 0x54, CHARGER_SCP_SWEEP: 0x5E, PD_STRESS: 0x55, LOOP_PROBE: 0x57, PD_SPEC: 0x5A, CHARGER_LEVEL: 0x5B, CHARGER_SWEEP_DEPTH: 0x5D, SETTINGS: 0x38, BATTERY: 0x58, CHARGER_SVOOC_CAP: 0x59, EM_LIB: 0x61, CARDS: 0x62, TWIN: 0x63, BLACK_BOX: 0x70, TRANS_CAP: 0x71, DIAGNOSE: 0x72,
-              IDENTIFY_DEVICE: 0x40, PD_REQUEST: 0x41, PD_RESET: 0x42, PD_TRIGGER_STATUS: 0x43, PD_RELEASE: 0x44, PD_MATCH: 0x45, PD_ATTACH: 0x48, PD_HANDBACK: 0x49, APPLE_READ: 0x4A, STOP: 0x4B, LEASE: 0x4C, OPPO_PROBE: 0x4D, PD_LIMIT: 0x4E, PD_DETACH: 0x4F,
+              GET_IDENTITY: 0x24, DEBUG_LINK: 0x25, DEBUG_EPR_INFO: 0x28, DEBUG_CC_PROBE: 0x2A, DFU_ENTER: 0x30, DEBUG_FAULT: 0x31, FC: 0x32, FACTORY_WIPE: 0x33, BOOT_INFO: 0x35, MEMORY: 0x36, POWER: 0x37, CABLE_R: 0x50, LAB: 0x51, UFCS: 0x52, QRTEST: 0x53, CHARGER_AVS_SWEEP: 0x54, CHARGER_SCP_SWEEP: 0x5E, PD_STRESS: 0x55, LOOP_PROBE: 0x57, PD_SPEC: 0x5A, CHARGER_LEVEL: 0x5B, CHARGER_SWEEP_DEPTH: 0x5D, SETTINGS: 0x38, GUARD: 0x5F, BATTERY: 0x58, CHARGER_SVOOC_CAP: 0x59, EM_LIB: 0x61, CARDS: 0x62, TWIN: 0x63, BLACK_BOX: 0x70, TRANS_CAP: 0x71, DIAGNOSE: 0x72,
+              IDENTIFY_DEVICE: 0x40, PD_REQUEST: 0x41, PD_RESET: 0x42, PD_TRIGGER_STATUS: 0x43, PD_RELEASE: 0x44, PD_MATCH: 0x45, USB_LINK: 0x46, PD_ATTACH: 0x48, PD_HANDBACK: 0x49, APPLE_READ: 0x4A, STOP: 0x4B, LEASE: 0x4C, OPPO_PROBE: 0x4D, PD_LIMIT: 0x4E, PD_DETACH: 0x4F,
               STORE: 0x60, CDC_STREAM: 0x2C, EVENTS: 0x10,
               SCREEN_DATA: 0x8A, RIPPLE_DATA: 0x8B };
   var STATUS = { OK: 0, UNKNOWN_CMD: 1, BAD_LENGTH: 2, BAD_ARG: 3, BUSY: 4, NEED_CONFIRM: 5 };
   // The main-loop stages (k2/core/stage_meter.hpp stage::name, k2_remote.STAGE_NAMES): PD Spec's timers word 7 names one.
   var STAGE_NAMES = ["none", "idle", "usb", "shell", "msc", "remote", "capture", "fctrig", "transcap", "service", "buttons", "fusb302",
     "power", "psource", "dpsniff", "pdtrace", "diaglive", "adc", "loopguard", "accel", "fastcharge", "boottrace", "session", "rdcomeback",
-    "handback", "rescan", "survey", "bbpersist", "reportcard", "bootscreen", "ui", "stack", "heartbeat", "battery", "memstat", "eekeep", "specsave", "fsprep", "jstage"];
+    "handback", "rescan", "survey", "bbpersist", "reportcard", "bootscreen", "ui", "stack", "heartbeat", "battery", "memstat", "eekeep", "specsave", "fsprep", "jstage", "guard"];
   var STATUS_NAMES = ["ok", "unknown command", "bad length", "bad argument", "busy", "needs confirmation"];
   var SHOT_FLAG_LAST = 0x01, SHOT_FLAG_ABORT = 0x80, SHOT_FORMAT_RLE565 = 1;
   var SHOT_REFUSED_TIMING = 1;   // the one byte of a refused SCREENSHOT (Busy): a PD timing run is on the wire (firmware kShotRefusedTiming)
@@ -34,7 +34,8 @@ var K2Proto = (function () {
                  "a spoof is armed on the K2", "through a cable: the charger has to be straight in the top port",   // 8..11: a port cable
                  "the K2 is powered from this port", "pinned Rd"];
   var BUSY_WHYS = ["", "a protocol scan or tool owns the port", "legacy unit running (PD-silent)", "identify running", "probe running",
-                   "re-announcing the source caps first", "negotiation in flight (previous request not settled)"];
+                   "re-announcing the source caps first", "negotiation in flight (previous request not settled)",
+                   "bench supply on or fuse tripped"];
   var SINK_STATES = ["idle", "epr-entering", "epr-wait-caps", "requesting", "transition", "ready", "aborting", "failed"];
   var SINK_RESULTS = ["none", "ok", "rejected", "wait-exhausted", "timeout", "tx-failed", "hard-reset", "soft-reset",
                       "aborted", "over-cap", "epr-failed", "bad-choice"];
@@ -56,7 +57,7 @@ var K2Proto = (function () {
   var ID_OP_EXT = 3, ID_DRP_WHY = [[1, "cc-toggle"], [2, "sink-pdo"], [4, "drp-bit"]];
   // Rotation pages 0..6; while a submenu is open GET_STATE.page is 7 + index into MENUS (include/k2/ui/ui_types.hpp).
   var PAGES = ["home", "detail", "chargertest", "lines", "settings", "graphs", "ripple"];
-  var MENUS = ["trigger", "emarker", "pdtrigger", "cabler", "blackbox", "spoof", "usblink", "autorotate", "cards", "share", "connection", "diag", "qrtest", "twin", "loopprobe", "pdstress", "diagnosis", "battery", "memory", "display", "tools", "homeboxes", "pdspec", "compat", "ctsettings"];
+  var MENUS = ["trigger", "emarker", "pdtrigger", "cabler", "blackbox", "spoof", "usblink", "autorotate", "cards", "share", "connection", "diag", "qrtest", "twin", "loopprobe", "pdstress", "diagnosis", "battery", "memory", "display", "tools", "homeboxes", "pdspec", "compat", "ctsettings", "supply", "fuse", "chargelimit"];
   var SETTINGS_MENUS = ["usblink", "autorotate", "memory", "display", "ctsettings"];
   function pageName(i) {
     if (i < PAGES.length) return PAGES[i];
@@ -125,7 +126,7 @@ var K2Proto = (function () {
                       "timeout", "voltage outside band", "hard reset", "source lost", "cancelled", "5V release failed",
                       "offers changed", "PD active: use QC port", "revision cannot be forced", "select at least one test",
                       "physical cable limit", "unsupported PDO layout",
-                      "charger stayed in PD", "rebooted during request", "rebooted during handover", "EPR entry refused", "no contract", "source shut off (needs replug)", "no PD after re-attach", "VBUS cut, source recovered", "blocked by PD", "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START", "Class A only (12 V max)", "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target", "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake", "no QC2 level", "floor above QC3 min", "floor above SCP min"];
+                      "charger stayed in PD", "rebooted during request", "rebooted during handover", "EPR entry refused", "no contract", "source shut off (needs replug)", "no PD after re-attach", "VBUS cut, source recovered", "blocked by PD", "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START", "Class A only (12 V max)", "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target", "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake", "no QC2 level", "floor above QC3 min", "floor above SCP min", "max current failed"];
   var TEST_ALL = (1 << TEST_ALGORITHMS.length) - 1;
   // How the Xiaomi 0x2717 auth chain ended, from its row's detail (mi_unlock::chain_text; tools/step_label.py mi_chain_text).
   function miChainText(code) {
@@ -549,6 +550,63 @@ var K2Proto = (function () {
     return { valid: !!p[1], epr: !!(p[0] & 1), epr_partial: !!(p[0] & 2), cuktech: !!(p[0] & 4), xiaomi: !!(p[0] & 8),
              vid: v.getUint16(2, true), pid: v.getUint16(4, true), bcd: v.getUint16(6, true), svids: svids,
              vendor: cstr(nul < 0 ? rest : rest.subarray(0, nul)), model: nul < 0 ? "" : cstr(rest.subarray(nul + 1)) };
+  }
+
+  // ---- USB_LINK (0x46): the classified link and, on request byte 1, the mode and product VDOs. Mirrors k2_remote.py. ----
+  var USB_FAMILIES = ["unknown", "low-speed", "full-speed", "usb2", "usb3.2", "usb4", "usb4v2"];
+  var USB_SEEN = ["none", "listed", "nak", "busy", "no reply", "read", "entered"];   // usblink::AltSeen
+  var DP_ROLES = ["no DP role", "sink", "source", "source and sink"];
+  function hex32(v) { return "0x" + (v >>> 0).toString(16).toUpperCase().padStart(8, "0"); }
+  function bitNames(v, names) { return names.filter(function (n, i) { return (v >>> i) & 1; }); }
+  function decodeUsbLink(p) {
+    need(p, 9, "usb link");
+    return { family: USB_FAMILIES[p[0]] || String(p[0]), tbt: [null, "TBT3", "TBT4", "TBT5"][p[1]] || null,
+             confidence: ["none", "hint", "advertised", "negotiated"][p[2]] || String(p[2]),
+             cable_limited: !!(p[4] & 1), mbps: dv(p).getUint32(5, true), text: new TextDecoder("utf-8").decode(p.subarray(9)) };
+  }
+  function decodeTbtDeviceMode(v) {
+    return { raw: hex32(v), adapter: (v >>> 16) & 1 ? "TBT3" : "legacy", intel_specific: !!((v >>> 26) & 1),
+             vendor_b0: !!((v >>> 30) & 1), vendor_b1: !!((v >>> 31) & 1) };
+  }
+  function decodeDpCaps(v) {   // a plug's two pin fields swap meaning
+    var role = v & 3, receptacle = !!((v >>> 6) & 1), rate = (v >>> 2) & 15, s = "";
+    var pins = (role === 1 || role === 2 ? v >>> ((role === 2) === receptacle ? 8 : 16) : (v >>> 8) | (v >>> 16)) & 63;
+    for (var i = 0; i < 6; i++) if ((pins >> i) & 1) s += String.fromCharCode(65 + i);
+    return { raw: hex32(v), role: DP_ROLES[role], pins: s, receptacle: receptacle,
+             signalling: rate === 2 && ((v >>> 26) & 1) ? "UHBR13.5" : ({ 1: "HBR3", 2: "UHBR10", 3: "UHBR20" }[rate] || "") };
+  }
+  function decodeUsbDetail(p) {
+    need(p, 24, "usb link detail");
+    var v = dv(p), w = [0, 1, 2, 3, 4].map(function (i) { return v.getUint32(4 + 4 * i, true); }), cable = p[2], code = cable >> 2;
+    var cableTbt = w[2], gbps = cableTbt ? ({ 2: 20, 3: 40 }[(cableTbt >>> 16) & 7] || 0) : !(cable & 1) || code < 2 ? 0 : code === 2 ? 20 : 40;
+    return {
+      tbt_seen: USB_SEEN[p[0]] || String(p[0]), dp_seen: USB_SEEN[p[1]] || String(p[1]), tbt_listed: !!(p[3] & 1), dp_listed: !!(p[3] & 2),
+      cable: cable & 1 ? { active: !!(cable & 2), speed_code: code } : null, cable_tbt_gbps: gbps,
+      tbt_mode: w[0] ? decodeTbtDeviceMode(w[0]) : null, dp_mode: w[1] ? decodeDpCaps(w[1]) : null,
+      cable_tbt_mode: cableTbt ? Object.assign({ raw: hex32(cableTbt) }, decodeTbtMode(cableTbt)) : null,
+      ufp_vdo: w[3] ? { raw: hex32(w[3]), device: bitNames((w[3] >>> 24) & 15, ["USB2", "billboard", "USB3", "USB4"]),
+                        alt_modes: bitNames((w[3] >>> 3) & 7, ["TBT3", "reconfigure", "non-reconfigure"]), speed_code: w[3] & 7 } : null,
+      dfp_vdo: w[4] ? { raw: hex32(w[4]), host: bitNames((w[4] >>> 24) & 7, ["USB2", "USB3", "USB4"]) } : null
+    };
+  }
+  // One verdict per link: what the partner declares and how sure, then what the cable allows.
+  function usbVerdict(summary, d) {
+    var out = {}, seen = d.tbt_seen, m = d.dp_mode;
+    var unread = { listed: " listed", nak: " listed, Discover Modes NAK", busy: " listed, Discover Modes BUSY",
+                   "no reply": " listed, no reply to Discover Modes" };
+    if (seen !== "none") {
+      var cls = { TBT4: "TB4 class (inferred)", TBT5: "TB5 class (inferred)" }[summary.tbt];
+      out.partner_tbt = seen in unread ? "Thunderbolt" + unread[seen] :
+        seen === "read" ? "Thunderbolt 3, mode read" : (cls || "Thunderbolt 3") + ", entered on the wire";
+    }
+    seen = d.dp_seen;
+    if (seen !== "none") {
+      var what = "DisplayPort" + (m && m.role !== "no DP role" ? " " + m.role + ", pins " + (m.pins || "none") : "");
+      out.partner_dp = seen in unread ? "DisplayPort" + unread[seen] : seen === "read" ? what + ", mode read" : "DisplayPort, entered on the wire";
+    }
+    if (d.tbt_seen !== "none")
+      out.cable_allows = !d.cable ? "not read" : d.cable_tbt_gbps ? "Thunderbolt 3 at " + d.cable_tbt_gbps + "G" : "Thunderbolt speed not stated";
+    return out;
   }
 
   // The answered tail (4 bytes at `at`, absent on older firmware): which scan orientation and query combination the
@@ -1580,6 +1638,114 @@ var K2Proto = (function () {
   };
   K2Remote.prototype.pdLimitOff = async function () { return decodePdLimit((await this.link.call(CMD.PD_LIMIT, [2], { timeoutMs: ACTION_TIMEOUT_MS })).payload); };
 
+  // ---- power guard (command 0x5F: bench supply, fuse, charge limit) --------------------------------------------------------
+  // The status blocks' layout is in include/k2/core/remote_proto.hpp; tools/k2_guard.py is the reference decoder, and every
+  // key and word here is its own (tests/test_k2guard.mjs holds the two together).
+  var GUARD_OPS = { status: 0, "fuse-arm": 1, "fuse-off": 2, "fuse-reset": 3, "limit-arm": 4, "limit-off": 5, "supply-set": 6, "supply-off": 7, trace: 8 };
+  var GUARD_WHICH = { fuse: 0, limit: 1, supply: 2 };
+  var GUARD_RESULTS = ["ok", "busy (a test or a cut runs)", "bad value", "needs --confirm", "a fuse is tripped: fuse reset first", "no power monitor",
+                       "a device is inline", "not on"];
+  var GUARD_OWNERS = ["none", "k2-pd", "k2-fast-charge", "inline-pd", "inline-other"];
+  var GUARD_CUTS = ["idle", "release", "detach", "fc-release", "clamp", "pause", "off", "at-5v", "alarm", "gave-up", "failed"];
+  var GUARD_TRIPS = ["none", "over-voltage", "under-voltage", "over-current-fast", "over-current", "over-power"];
+  var GUARD_FUSE_STATES = ["off", "armed", "tripped"];
+  var GUARD_STOPS = ["none", "energy", "charge", "time", "tail", "user", "reboot", "fuse"];
+  var GUARD_SUPPLY_STATES = ["off", "attach", "list", "set", "on"];
+  var GUARD_MODES = ["none", "cv", "cc"];
+  var GUARD_ENDS = ["none", "user", "no-source", "no-level", "refused", "list-changed", "source-reset", "contract-lost", "test-running", "host-gone",
+                    "fuse", "no-monitor", "reboot", "charge-limit", "another-sink"];
+  var GUARD_PDO_TYPES = ["unknown", "fixed", "battery", "variable", "pps", "avs"];
+  var GUARD_SAMPLE_MS = 20;
+  function guardName(table, i) { return i < table.length ? table[i] : "unknown-" + i; }
+  function guardHead(p, v) {
+    var flags = p[2];
+    return { result: guardName(GUARD_RESULTS, p[1]), meter: !!(flags & 1), busy: !!(flags & 2), detached: !!(flags & 4), latched: !!(flags & 8),
+             contract: !!(flags & 16), owner: guardName(GUARD_OWNERS, p[3]), cut: guardName(GUARD_CUTS, p[4]), resets: p[5],
+             cut_ms: v.getUint16(6, true), mv: v.getUint16(8, true), ma: v.getUint16(10, true) };
+  }
+  function decodeGuardFuse(p) {
+    need(p, 40, "fuse block");
+    var v = dv(p), d = guardHead(p, v), w = function (i) { return v.getUint16(20 + 2 * i, true); };
+    d.state = guardName(GUARD_FUSE_STATES, p[12]); d.why = guardName(GUARD_TRIPS, p[13]); d.retries_done = p[14];
+    d.retry_waiting = !!(p[15] & 1); d.ended_by_reboot = !!(p[15] & 2); d.supply_fuse_tripped = !!(p[15] & 4);
+    d.cfg = { ov_mv: w(0), uv_mv: w(1), oc_ma: w(2), op_mw: w(3) * 100, delay_ms: w(4), blank_ms: w(5), fast_pct: p[17],
+              inverse: !!(p[16] & 1), inline_reset: !!(p[16] & 2), retries: p[18], retry_s: p[19] };
+    d.trip_mv = w(6); d.trip_ma = w(7); d.over_ms = w(8); d.gap_ms = w(9);
+    d.reaction_ms = Math.max(GUARD_SAMPLE_MS, d.gap_ms);
+    return d;
+  }
+  function decodeGuardLimit(p) {
+    need(p, 52, "limiter block");
+    var v = dv(p), d = guardHead(p, v), u = function (at) { return v.getUint32(at, true); }, w = function (at) { return v.getUint16(at, true); };
+    d.on = !!p[12]; d.why = guardName(GUARD_STOPS, p[13]); d.peak_seen = !!p[14];
+    d.cfg = { mwh: u(16), mah: u(20), secs: u(24), tail_ma: w(28), start_ma: w(30), tail_s: w(32), inline_reset: !!(p[34] & 2) };
+    d.uwh = u(36); d.uah = u(40); d.secs = u(44); d.tail_ms = u(48);
+    return d;
+  }
+  function decodeGuardSupply(p) {
+    need(p, 56, "supply block");
+    var v = dv(p), d = guardHead(p, v), w = function (at) { return v.getUint16(at, true); };
+    d.state = guardName(GUARD_SUPPLY_STATES, p[12]); d.mode = guardName(GUARD_MODES, p[13]); d.end = guardName(GUARD_ENDS, p[14]);
+    d.pos = p[15]; d.type = guardName(GUARD_PDO_TYPES, p[16]); d.trip = guardName(GUARD_TRIPS, p[17]); d.epr = !!p[18];
+    d.set_mv = w(20); d.set_ma = w(22); d.goal_mv = w(24); d.req_mv = w(26); d.trim_mv = v.getInt16(28, true); d.walk_mv = w(30);
+    ["requests", "settle_ms", "step_mv", "min_mv", "max_mv", "level_ma", "ovp_mv", "ocp_ma", "trip_mv", "trip_ma", "over_ms", "gap_ms"]
+      .forEach(function (k, i) { d[k] = w(32 + 2 * i); });
+    return d;
+  }
+  var GUARD_DECODE = { fuse: decodeGuardFuse, limit: decodeGuardLimit, supply: decodeGuardSupply };
+  // Little-endian u16 / u32 fields; a value out of range is refused here, never wrapped.
+  function guardPack(fields) {
+    var out = [];
+    fields.forEach(function (f) {
+      var size = f[0], v = Math.round(f[1]);
+      if (!(v >= 0 && v < Math.pow(256, size))) throw new RangeError("value out of range");
+      for (var i = 0; i < size; i++, v = Math.floor(v / 256)) out.push(v % 256);
+    });
+    return out;
+  }
+  // o: {ov_mv, uv_mv, oc_ma, op_mw, delay_ms}; a rule left out (0) is off. Alarm only behind a device, no retries (no confirm).
+  function guardFuseBytes(o) {
+    return guardPack([[1, 0], [1, 150], [1, 0], [1, 10], [2, o.ov_mv || 0], [2, o.uv_mv || 0], [2, o.oc_ma || 0], [2, (o.op_mw || 0) / 100],
+                      [2, o.delay_ms || 100], [2, 500]]);
+  }
+  // o: {mwh, mah, secs, tail_ma}: the first to be reached stops the output; the tail counts once 1 A stood for 2 s.
+  function guardLimitBytes(o) {
+    return guardPack([[4, o.mwh || 0], [4, o.mah || 0], [4, o.secs || 0], [2, o.tail_ma || 0], [2, 1000], [2, 60], [1, 0], [1, 0]]);
+  }
+  K2Remote.prototype.guard = async function (which) {
+    return GUARD_DECODE[which]((await this.link.call(CMD.GUARD, [GUARD_OPS.status, GUARD_WHICH[which]])).payload);
+  };
+  // One op and its answered status block. A refusal is an error: "needs --confirm" as NEED_CONFIRM, the rest with their words.
+  K2Remote.prototype.guardOp = async function (which, op, args, what) {
+    var p = (await this.link.call(CMD.GUARD, [GUARD_OPS[op]].concat(args || []))).payload, d = GUARD_DECODE[which](p);
+    if (d.result === "ok") return d;
+    var needs = d.result === "needs --confirm", e = new RemoteError(needs ? STATUS.NEED_CONFIRM : STATUS.BAD_ARG, CMD.GUARD);
+    if (!needs) e.message = what + " refused: " + d.result;
+    throw e;
+  };
+  // Above 5 V and above the setpoint in force the K2 wants confirm (the caller asked the user).
+  K2Remote.prototype.guardSupplySet = async function (mv, ma, confirm) {
+    return this.guardOp("supply", "supply-set", [confirm ? 1 : 0].concat(guardPack([[2, mv], [2, ma]])), "Supply on");
+  };
+  K2Remote.prototype.guardSupplyOff = async function () { return this.guardOp("supply", "supply-off", [], "Supply off"); };
+  K2Remote.prototype.guardFuseArm = async function (o) { return this.guardOp("fuse", "fuse-arm", [0].concat(guardFuseBytes(o)), "Fuse arm"); };
+  K2Remote.prototype.guardFuseOff = async function () { return this.guardOp("fuse", "fuse-off", [], "Fuse off"); };
+  K2Remote.prototype.guardFuseReset = async function () { return this.guardOp("fuse", "fuse-reset", [], "Fuse reset"); };
+  K2Remote.prototype.guardLimitArm = async function (o) { return this.guardOp("limit", "limit-arm", [0].concat(guardLimitBytes(o)), "Charge limit"); };
+  K2Remote.prototype.guardLimitOff = async function () { return this.guardOp("limit", "limit-off", [], "Charge limit off"); };
+  // The samples around the last trip, read in chunks: {trip_point (1-based, 0 = none), points: [{mv, ma, dt_ms}]}.
+  K2Remote.prototype.guardTrace = async function () {
+    var pts = [], n = 1, trip = 0;
+    while (pts.length < n) {
+      var p = (await this.link.call(CMD.GUARD, [GUARD_OPS.trace, pts.length])).payload, v = dv(p), k = p[2];
+      need(p, 3 + 6 * k, "trace");
+      n = p[0]; trip = p[1];
+      if (!k) break;
+      for (var i = 0; i < k; i++) pts.push({ mv: v.getUint16(3 + 6 * i, true), ma: v.getUint16(5 + 6 * i, true), dt_ms: v.getUint16(7 + 6 * i, true) });
+    }
+    return { trip_point: trip, points: pts };
+  };
+
   // ---- battery recorder (command 0x58, tools/battery_rec.py) -----------------------------------------------------------------
   var BAT_STATES = ["idle", "measuring", "between", "done"], BAT_MODES = ["charge", "discharge", "round-trip"], BAT_WIRINGS = ["same-port", "moved"];
   var BAT_RESULTS = ["ok", "busy", "no-monitor", "bad-arg", "not-now", "no-run", "not-newest"], BAT_KINDS = ["charge", "discharge"];
@@ -1893,6 +2059,15 @@ var K2Proto = (function () {
   // CABLE_R (0x50) is retired in 1.4 (the cable resistance meter): the id stays reserved; nothing is sent.
   K2Remote.prototype.cableR = async function () { throw new Error("cable-r: removed in 1.4"); };
   K2Remote.prototype.identity = async function () { return decodeIdentity((await this.link.call(CMD.GET_IDENTITY)).payload); };
+  // The classified USB link; `detail` and the verdict strings only on firmware that answers the detail request.
+  K2Remote.prototype.usbLink = async function () {
+    var r = decodeUsbLink((await this.link.call(CMD.USB_LINK)).payload);
+    try {
+      var d = decodeUsbDetail((await this.link.call(CMD.USB_LINK, [1])).payload);
+      Object.assign(r, usbVerdict(r, d), { detail: d });
+    } catch (e) { if (!(e instanceof RemoteError || e instanceof FrameError)) throw e; }
+    return r;
+  };
 
   // Active PD. Every call below can change what the source supplies: above 5 V the caller must have
   // asked the user to confirm (confirm = true); the K2 answers NEED_CONFIRM (5) otherwise.
@@ -4251,7 +4426,7 @@ var K2Proto = (function () {
     CT_START_FOLLOW_MS: CT_START_FOLLOW_MS, CT_START_POLL_MS: CT_START_POLL_MS,
     decodeChargerCable: decodeChargerCable, decodeChargerSvoocCap: decodeChargerSvoocCap, svoocLines: svoocLines, decodeChargerTestStart: decodeChargerTestStart, ctStartStep: ctStartStep,
     decodeEmarker: decodeEmarker, decodeEmarkerDetail: decodeEmarkerDetail, decodeCableFull: decodeCableFull, decodeActiveExtra: decodeActiveExtra, decodeAdcRaw: decodeAdcRaw,
-    decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, SETTINGS: SETTINGS, SETTINGS_USB_MODES: SETTINGS_USB_MODES, LINK_RESET_RESULTS: LINK_RESET_RESULTS, EPR_READ_RESULTS: EPR_READ_RESULTS, decodeSettings: decodeSettings, settingsSetBytes: settingsSetBytes, settingText: settingText, settingChoices: settingChoices, parseBootInfo: parseBootInfo, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeIdentifyProgress: decodeIdentifyProgress, decodeIdentifyExt: decodeIdentifyExt, PD_ERRS: PD_ERRS,
+    decodeRippleInfo: decodeRippleInfo, decodeIdentity: decodeIdentity, decodePdTrigger: decodePdTrigger, decodeMatch: decodeMatch, decodeMemory: decodeMemory, memoryView: memoryView, decodeFsCheck: decodeFsCheck, decodeFsScrub: decodeFsScrub, STORE_OP_SCRUB: STORE_OP_SCRUB, STORE_OP_CHECK: STORE_OP_CHECK, decodePower: decodePower, powerSetBytes: powerSetBytes, SETTINGS: SETTINGS, SETTINGS_USB_MODES: SETTINGS_USB_MODES, LINK_RESET_RESULTS: LINK_RESET_RESULTS, EPR_READ_RESULTS: EPR_READ_RESULTS, decodeSettings: decodeSettings, settingsSetBytes: settingsSetBytes, settingText: settingText, settingChoices: settingChoices, parseBootInfo: parseBootInfo, MEM_FS_CAUTION_PCT: MEM_FS_CAUTION_PCT, MEM_FS_ERROR_PCT: MEM_FS_ERROR_PCT, decodeStop: decodeStop, decodeLease: decodeLease, decodeGuardFuse: decodeGuardFuse, decodeGuardLimit: decodeGuardLimit, decodeGuardSupply: decodeGuardSupply, decodeIdentifyProgress: decodeIdentifyProgress, decodeIdentifyExt: decodeIdentifyExt, PD_ERRS: PD_ERRS,
     decodeFc: decodeFc, decodeVoocSummary: decodeVoocSummary, decodeVoocRows: decodeVoocRows, parseLogStats: parseLogStats,
     formatAgo: formatAgo, formatUptime: formatUptime, isUnknownCmd: isUnknownCmd, FC_PROTOS: FC_PROTOS, FC_LEVELS: FC_LEVELS, FC_NAMES: FC_NAMES,
     ADC_CHANNELS: ADC_CHANNELS, ADC_SCAN: ADC_SCAN, RIPPLE_SAMPLES: RIPPLE_SAMPLES, RIPPLE_FULL_SCALE: RIPPLE_FULL_SCALE,

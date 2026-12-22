@@ -73,7 +73,8 @@ constexpr Pos owner(Page base, Menu first, uint8_t /*tab*/) {
     else if (base == Page::Settings) own = Pos::K2;
     else if (base == Page::ChargerTest) own = Pos::Link;
     switch (first) {
-    case Menu::Trigger: case Menu::PdTrigger: case Menu::Tools: case Menu::Battery: return Pos::Tools;
+    case Menu::Trigger: case Menu::PdTrigger: case Menu::Tools: case Menu::Battery:
+    case Menu::Supply: case Menu::Fuse: case Menu::ChargeLimit: return Pos::Tools;
     case Menu::Cards: case Menu::PdStress: case Menu::PdSpec:
     case Menu::Emarker: case Menu::Spoof: case Menu::LoopProbe:
     case Menu::Twin: case Menu::Compat: case Menu::Connection: return Pos::Link;

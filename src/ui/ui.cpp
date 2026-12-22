@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/ui/ui.hpp"
 #include "k2/battery/battery_hw.hpp"
+#include "k2/guard/guard_hw.hpp"
 #include "k2/core/gap_meter.hpp"
 #include "k2/core/held.hpp"
 #if K2_PDLIMIT
@@ -83,7 +84,7 @@ PageIf *Ui::build_base(Page p) {
     }
 }
 
-PageIf *Ui::build_menu(Menu m) {
+[[gnu::noinline]] PageIf *Ui::build_menu(Menu m) {   // its page constructors would widen push_menu, on the deepest stack path
     switch (m) {
     case Menu::Trigger: return pages_.push<TriggerPage>(ctx_);
     case Menu::Emarker: return pages_.push<EmarkerPage>(ctx_);
@@ -132,6 +133,8 @@ PageIf *Ui::build_menu(Menu m) {
         return p;
     }
     case Menu::Battery: return pages_.push<BatteryPage>(ctx_);
+    case Menu::Supply: case Menu::Fuse: case Menu::ChargeLimit:
+        return pages_.push<GuardPage>(ctx_, static_cast<GuardPage::Kind>(static_cast<int>(m) - static_cast<int>(Menu::Supply)));
     case Menu::Tools: return pages_.push<ToolsPage>(ctx_);
     default: return pages_.push<TriggerPage>(ctx_);   // Menu::PdTrigger is remapped in push_menu
     }
@@ -150,6 +153,7 @@ ListState Ui::list_state() {
 #endif
         case Menu::Diagnosis: return top_as<DiagnosisPage>().list_state();
         case Menu::Battery: return top_as<BatteryPage>().list_state();
+        case Menu::Supply: case Menu::Fuse: case Menu::ChargeLimit: return top_as<GuardPage>().list_state();
         case Menu::Tools: return top_as<ToolsPage>().list_state();
         default: return ListState{};
         }
@@ -369,14 +373,29 @@ void Ui::draw_toast_overlay(uint32_t now_ms) {
 // tests/test_ui_capture.cpp proves each entry: it compares the switch against a clean paint, in all four rotations.
 bool Ui::page_opaque(Page p, bool entering) const {
     switch (p) {
-    case Page::Home: case Page::Detail: case Page::Settings: case Page::Graphs: return true;
+    case Page::Home: case Page::Detail: case Page::Settings: case Page::Graphs: case Page::Ripple: return true;
     case Page::ChargerTest: return charger_test_.paints_opaque(entering);   // the stage decides what its paint covers
     default: return false;
     }
 }
 
 bool Ui::menu_opaque(Menu m) {
-    return m == Menu::PdTrigger;   // full-body menu verified within pixel budget in all 4 rotations
+    switch (m) {
+    case Menu::Connection: case Menu::Trigger: case Menu::PdTrigger:
+    case Menu::Tools: case Menu::UsbLink: case Menu::Battery: return true;
+    default: return false;   // Spoof and Cards leave parts of their bar to the clear, CtSettings and Diagnosis paint 1.1 to 1.4x
+    }
+}
+
+// The one part these three lists do not paint is the band under their last row: cleared alone, 16 rows.
+void Ui::clear_menu_gap() {
+    if (depth_ == 0) return;
+    const Menu m = menu();
+    if (m != Menu::Tools && m != Menu::UsbLink && m != Menu::Battery) return;
+    clear_pending_ = true;
+    clear_full_lcd_ = false;
+    clear_y_ = kit::list_end(kit::kBodyY);
+    clear_y1_ = ctx_.content.h;
 }
 
 void Ui::set_page(Page p, uint32_t now_ms) {
@@ -656,7 +675,8 @@ Ui::Session Ui::session() {
         case Menu::Battery: case Menu::Compat:
             rows = list_state().count > 0;
             break;
-        case Menu::Spoof: case Menu::UsbLink: case Menu::Tools: case Menu::CtSettings: rows = true; break;
+        case Menu::Spoof: case Menu::UsbLink: case Menu::Tools: case Menu::CtSettings: case Menu::Supply: case Menu::Fuse: case Menu::ChargeLimit:
+            rows = true; break;
         case Menu::Connection: {
             const ConnectionPage &cp = connection_page();
             s.sub = static_cast<uint8_t>(static_cast<uint8_t>(cp.tab()) & kSubTabMask);
@@ -811,6 +831,7 @@ void Ui::paint_incoming(uint32_t now_ms, uint32_t t0, bool blank) {
     BudgetScope scope(*this);
     ring_settle();
     sync_surface();
+    if (!blank) clear_menu_gap();
     last_update_ms_ = now_ms;
     current().invalidate();   // the erase pass erased everything the field caches remember; a built page has drawn nothing
     current().sample();
@@ -870,6 +891,7 @@ bool Ui::push_menu(Menu m, uint32_t now_ms) {
     stack_[depth_++] = m;
     ring_view_ = ring_landing_;
     kit::set_browse(ring_view_);
+    ctx_.now = now_ms;   // what the page samples as it enters is dated now, not at the last tick
     page->enter();
     const bool blank = clear_for_incoming(now_ms, *outgoing, menu_opaque(m));
     paint_incoming(now_ms, t0, blank);
@@ -1551,6 +1573,10 @@ Ui::TriggerOutcome Ui::trigger(const pd::Choice &c, uint32_t now_ms, bool confir
         return {pd::Err::Busy, false};
     }
     if (pd::is_fake()) return {pd::Err::NoCaps, false};
+    if (guard::hw::service().holds()) {
+        K2LOG("[GUARD] PD request refused: supply on or fuse tripped\n");
+        return {pd::Err::Busy, false};
+    }
     const bool above_5v = trigger_needs_confirm(pd::active_caps(), c, ctx_.cap_mv);
     if (above_5v && loopguard::locked()) {   // before the confirm prompt: nothing to confirm (the sink refuses the same, OverCap)
         K2LOG("[LOOP] trigger PDO%u refused: 5V lock\n", c.pos);

@@ -398,6 +398,25 @@ void phone_source() {
     g_stub.caps.pdos[g_stub.caps.num_pdos++] = pd::decode_pdo(0x3601905Au);
 }
 
+// The page predicts from the charger's list: while it shows one it keeps the contract (the driver drops a contract nobody uses
+// after 30 s, and the list and the prediction with it).
+void test_twin_page_keeps_the_contract_it_predicts_from() {
+    for (const bool charger : {true, false}) {
+        reset();
+        stub_twin_add("Device 65W", {0x0001912Cu, (2u << 30) | (400u << 20) | (100u << 10) | 320u});
+        if (!charger) g_stub.caps = {};
+        Ui &ui = open_page();
+        const unsigned before = g_stub.in_use_calls;
+        ui.tick(100000);
+        ui.tick(100100);
+        CHECK_EQ(g_stub.in_use_calls != before, charger);
+        const unsigned listed = g_stub.in_use_calls;
+        open_twin(ui, 0);
+        ui.tick(100200);
+        CHECK_EQ(g_stub.in_use_calls != listed, charger);   // the opened twin too
+    }
+}
+
 void test_device_source_predicts_nothing() {
     reset();
     stub_twin_add("Device 65W", {0x0001912Cu, (2u << 30) | (400u << 20) | (100u << 10) | 320u});
@@ -1392,7 +1411,7 @@ int main() {
     test_delete_confirm();
     test_source_column_lists_fixed_levels();
     test_device_column_shows_variable();
-    test_device_source_predicts_nothing();
+    test_twin_page_keeps_the_contract_it_predicts_from(); test_device_source_predicts_nothing();
     test_learn_reads_a_device_source();
     test_details_page();
     test_arm_confirm_run();

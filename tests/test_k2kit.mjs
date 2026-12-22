@@ -503,6 +503,14 @@ test("savedRows and cardRows: the id is the number the firmware renames or delet
   assert.deepEqual(K.savedRows([]), []);
 });
 
+test("a cable with VID 0 or FFFF shows no ids, never 0000:0000", () => {
+  assert.equal(K.realVid(0), false);
+  assert.equal(K.realVid(0xffff), false);
+  assert.equal(K.realVid(0x2b1d), true);
+  const rows = K.savedRows([{ seq: 1, name: "Cheap", vid: 0, pid: 0 }, { seq: 2, name: "", vid: 0xffff, pid: 0xffff }]);
+  assert.deepEqual(rows.map((r) => r.value), ["none", "none"]);
+});
+
 test("unmatchedView: what the firmware held back, with the counts, or an empty note", () => {
   const empty = K.unmatchedView({ total: 0, held: 0, entries: [] });
   assert.equal(empty.rows.length, 1);

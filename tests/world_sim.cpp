@@ -1181,7 +1181,7 @@ namespace idle_hw {
 void service(Ui&, bool, std::uint32_t) {}
 bool press(std::uint32_t) { return !std::exchange(world::idle_swallow_next, false); }
 void touch(std::uint32_t) { world::idle_touches++; }
-void pass_guard() {}
+void pass_guard(const Ui&, std::uint32_t) {}
 }  // namespace idle_hw
 #ifndef K2_WORLD_SVOOC   // the SuperVOOC world's stall injection rides this poll (tests/world_svooc.cpp)
 namespace shell_hw { void poll() {} }
@@ -1218,6 +1218,7 @@ namespace fctrig { void service_ufcs() {} void service_hs() {} }
 #endif
 namespace fault { void trigger(std::uint8_t) {} }
 namespace fastcharge { unsigned init() { return 0; } unsigned log_idle() { return 0; } void poll() {} }
+namespace load { void poll() {} }   // no PA8 load on the host
 namespace dpsniff {
 void poll(std::uint32_t, std::int32_t) {}
 #ifndef K2_WORLD_SVOOC   // that world's own dpsniff stand-ins define it

@@ -123,14 +123,15 @@ class StepLabelTest(unittest.TestCase):
         self.assertIn("- PD: 20V 5A, all pass", text)
         self.assertIn("- Xiaomi: Mi 120W ✓", text)   # an older firmware's 6 A probe row: no "mi" key, inferred
         self.assertIn("- AVS 9-15V 3A: 15V ✓, 15→9V ✓", text)
-        # A PPS offer: the full-current row is last of its group and reads "11V 5A" (the heading carries the range and current).
+        # A PPS offer: a row the cable clamped below the advertised current says what it asked ("11V 3A"); the heading carries
+        # the range and the advertised current, so a row that asked that current repeats nothing.
         pps = dict(row, protocol="pps", pos=6, raw_pdo=0xC0DC3264, avs=False)
         steps = [dict(pps, target_mv=8000, request_ma=1000, continuous=False, measured_mv=8000),
                  dict(pps, target_mv=11000, request_ma=1000, continuous=True, measured_mv=11000),
                  dict(pps, target_mv=11000, request_ma=6000, continuous=False, measured_mv=11000),
-                 dict(pps, target_mv=11000, request_ma=5000, continuous=False, measured_mv=11000)]
+                 dict(pps, target_mv=11000, request_ma=3000, continuous=False, measured_mv=11000)]
         text = charger_summary.summarize({"run_id": 1, "state": "done", "reason": "none", "evidence": {}, "steps": steps})
-        self.assertIn("- PPS 5-11V 5A: 8V ✓, 8→11V ✓, 11V 5A ✓", text)
+        self.assertIn("- PPS 5-11V 5A: 8V ✓, 8→11V ✓, 11V 3A ✓", text)
         self.assertIn("- Xiaomi: Mi 66W ✓", text)
         # the unified Xiaomi unit (the wire's "mi" flag): the grid rule: its modes alone, else one auth verdict
         chain = dict(row, protocol="pd3x-fixed", pos=0, target_mv=0, request_ma=0, raw_pdo=0, continuous=False, mi=True, detail=20)

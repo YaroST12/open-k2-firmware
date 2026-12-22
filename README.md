@@ -80,7 +80,7 @@ Seven stops in one loop: **Home, Numbers, Graph, Link, Tools, Log, K2**. Numbers
 - **Readings** (Numbers) lists energy, charge, time, temperature, resistance, contract, cable rating and flow.
 - **Lines** (Numbers) draws D+, D-, CC1 and CC2, with the PD revision, the Rp current and the D+/D- signature.
 - **Trends** (Graph) plots power, VBUS, IBUS and energy; **OK** (Zoom) changes the time span.
-- **Ripple** (Graph) is the VBUS/IBUS scope with an automatic or held trigger; **OK** opens its settings.
+- **Ripple** (Graph) is a scope for the VBUS ripple up to about 500 kHz; **OK** opens its settings, a long **OK** holds the picture.
 
 ### Link
 

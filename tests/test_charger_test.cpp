@@ -67,6 +67,13 @@ struct Fake final : ct::Env {
     // and the source list stays invalid for caps_after_ms more (the sink must not ask for a PDO before it is announced again).
     uint32_t recover_after_ms = 0, caps_after_ms = 0, latched_at = 0, caps_back_at = 0;
     bool release_ok = true, request_ok = true;
+    bool port_off_ok = false; int port_offs = 0;   // the runner's last resort (`pd detach`): refused unless the test allows it
+    bool port_off() override {
+        ++port_offs;
+        if (!port_off_ok) return false;
+        in.vbus_mv = 0; in.pd.held = in.pd.epr_mode = false; in.pd.state = pd::SinkState::Idle; in.pd.mv = 0;
+        return true;
+    }
     bool release_auto_hold = false;   // the 5 V lands as the driver's own PDO 1 answer (held + auto_hold), as after a Hard Reset's re-request
     std::vector<ct::Step> records;
     std::vector<pd::Choice> choices;
@@ -179,6 +186,7 @@ struct Fake final : ct::Env {
     int entry_resets_row = 0, entry_resets_base = 0; uint32_t reset_dark_ms = 1500, dip_until = 0, reset_at = 0, partial_ms = 150;   // 150: the tick is 100 ms, one poll must see the window
     std::vector<uint32_t> entry_times;   // `now` of every EPR entry attempt
     int reject_mv = 0; std::vector<uint32_t> reject_times;   // a SPR request at reject_mv is Rejected (the 6 A over-offer probe)
+    unsigned reject_above_ma = 0;   // ... only one asking more than this
     // A Xiaomi-style source (SVID 0x2717 listed): the auth chain completes at auth_at (0 = never); until then the sink reports
     // xiaomi_svid without xiaomi_authed.
     bool xiaomi_svid = false; uint32_t auth_at = 0;
@@ -255,7 +263,7 @@ struct Fake final : ct::Env {
             --hr_left; reset_at = in.now + 100; in.pd.state = pd::SinkState::Requesting; in.pd.result = pd::SinkResult::None; in.pd.held = true;
             return pd::Err::Ok;
         }
-        if (reject_mv && int(c.mv) == reject_mv && c.pos < 8) {   // the source Rejects the request and keeps the old contract
+        if (reject_mv && int(c.mv) == reject_mv && c.pos < 8 && c.ma > reject_above_ma) {   // the source Rejects the request and keeps the old contract
             reject_times.push_back(in.now); in.pd.state = pd::SinkState::Ready; in.pd.result = pd::SinkResult::Rejected;
             return pd::Err::Ok;
         }
@@ -855,17 +863,17 @@ static void test_plan_and_run() {
         skips += s.verdict == ct::Verdict::Skip;
         if (s.algorithm == A::Pps) {
             // The full-current row of each APDO asks its advertised 3.2 A.
-            ++pps; CHECK_EQ(s.ma == 1000 || s.ma == 3200, true);
+            ++pps; CHECK_EQ(s.ma, std::min<unsigned>(3200, f.in.cable_ma));
             CHECK_EQ(s.mv >= 5000 && s.mv <= (s.pos == 6 ? 11000 : 21000), true);
         }
     }
-    CHECK_EQ(fixed, 5); CHECK_EQ(pps, 12); CHECK_EQ(skips, 3); CHECK_EQ(r.steps().size(), 60);   // 38 legacy rows (Class B included) and the vendor rows, the PD rows + 2 full-current rows (11V 3.2A, 20V 3.2A) + the Xiaomi chain row (the 6 A hunt rows retired 2026-11-18; no step-walk rows: Deep only)
+    CHECK_EQ(fixed, 5); CHECK_EQ(pps, 10); CHECK_EQ(skips, 3); CHECK_EQ(r.steps().size(), 58);   // 38 legacy rows (Class B included) and the vendor rows, the PD rows + the Xiaomi chain row (the 6 A hunt rows retired 2026-11-18; no step-walk rows: Deep only)
     f.tick(r, 200000);
     CHECK_EQ(r.state(), ct::State::Done);
     read_only(r, f);
     // Every 5 V row of a legacy unit asks the engine (the attach's own 5 V proves nothing): QC3 / QC3+ ramps retarget four times each.
-    // 17 = 19 - the 2 hunt rows: this source advertises its APDOs at 3.2 A, so no 6 A Request goes out (decision 2026-11-07).
-    CHECK_EQ(f.pd_requests, 17); CHECK_EQ(f.fc_requests, 39); CHECK_EQ(f.retargets, 24);   // + the four Class B rows (QC2B 20 V, QC3B 20/12/5 V); retargets: QC2 9/12/20 V, QC3 x4, QC3B 12/5 V (its 20 V row joins back after the QC3+ rows rode the QC3 session), QC3+ x4, UFCS 9/11/5/12/20 V, AFC 12 V, FCP 9/12 V, SCP 10/4.5/5 V (the rows share one session)
+    // 15 = 17 - the 2 extra full-current rows (every row asks the maximum now); 17 = 19 - the 2 hunt rows: this source advertises its APDOs at 3.2 A, so no 6 A Request goes out (decision 2026-11-07).
+    CHECK_EQ(f.pd_requests, 15); CHECK_EQ(f.fc_requests, 39); CHECK_EQ(f.retargets, 24);   // + the four Class B rows (QC2B 20 V, QC3B 20/12/5 V); retargets: QC2 9/12/20 V, QC3 x4, QC3B 12/5 V (its 20 V row joins back after the QC3+ rows rode the QC3 session), QC3+ x4, UFCS 9/11/5/12/20 V, AFC 12 V, FCP 9/12 V, SCP 10/4.5/5 V (the rows share one session)
     // Seven vendor units share ONE PD-silent attach (a session boundary only where the session mode changes), then the Pd unit
     // (detach, Pd attach), then the standard protocols (QC2, QC3, QC3+, UFCS) in a second PD-silent attach; the run ends detached
     // and the Rd stays off (the run is released by its owner).
@@ -1071,12 +1079,12 @@ static void test_planned_tests_of_the_widest_list_fit_a_byte() {
         prev = n;
     }
 }
-// The full-current PPS row: the APDO's top voltage at its whole advertised current (clamped to the cable), after the APDO's
-// other rows. A non-hunt row: it asks what the APDO offers, not the OEM 6 A.
+// The PPS row at the APDO's top voltage: like every plan row it asks the APDO's whole advertised current (clamped to the
+// cable). A non-hunt row: it asks what the APDO offers, not the OEM 6 A.
 static std::vector<ct::Step> full_rows(const ct::Runner& r) {
     std::vector<ct::Step> out;
     for (const auto& s : r.steps())
-        if (s.algorithm == A::Pps && !s.hunt && s.ma > 1000 && s.verdict != ct::Verdict::Skip) out.push_back(s);
+        if (s.algorithm == A::Pps && !s.hunt && s.mv == pd::decode_pdo(s.pdo).max_mv && s.verdict != ct::Verdict::Skip) out.push_back(s);
     return out;
 }
 // One PPS APDO: min_mv..max_mv at ma, behind a 5 V 3 A fixed PDO.
@@ -1086,13 +1094,103 @@ static pd::SourceCaps pps_caps(unsigned max_mv, unsigned ma) {
     c.pdos[1] = pd::decode_pdo(0xc0000000 | ((max_mv / 100) << 17) | (50u << 8) | (ma / 50));
     return c;
 }
+// Every PD plan row asks the offer's maximum, clamped by the cable (user 2026-12-18). A source that Rejects or resets at the
+// maximum gets the row once more at 1 A, and the row says so.
+static void test_every_pd_row_asks_the_offers_maximum() {
+    for (const unsigned cable : {3000u, 5000u}) {
+        Fake f; f.caps = cuktech_caps(); f.in.cable_mv = 20000; f.in.cable_ma = cable; f.in.cable_observed = cable > 3000;
+        ct::Runner r(f);
+        CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
+        size_t rows = 0;
+        for (const auto& s : r.steps()) {
+            if (s.group != ct::Group::Pd || s.hunt || s.verdict == ct::Verdict::Skip || !s.pos) continue;
+            const auto p = pd::decode_pdo(s.pdo);
+            CHECK_EQ(s.ma, std::min<unsigned>(pd::current_limit_ma(p, s.mv), cable) / 50 * 50);
+            ++rows;
+        }
+        CHECK_EQ(rows > 8, true);
+    }
+}
+static std::vector<pd::Choice> asks_at(const Fake& f, unsigned mv) {
+    std::vector<pd::Choice> out;
+    for (const auto& c : f.choices) if (c.pos && c.mv == mv) out.push_back(c);
+    return out;
+}
+static const ct::Step* row_at(const ct::Runner& r, A alg, unsigned mv) {
+    for (const auto& s : r.steps()) if (s.algorithm == alg && s.mv == mv) return &s;
+    return nullptr;
+}
+static void test_a_rejected_maximum_is_asked_once_more_at_1a() {
+    Fake f; f.reject_mv = 9000; f.reject_above_ma = 1000; f.in.cable_ma = 3000; ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed)}, f.in, true), ct::Reason::None);
+    f.tick(r, 200000);
+    CHECK_EQ(r.state(), ct::State::Done);
+    const auto asks = asks_at(f, 9000);
+    CHECK_EQ(asks.size(), 2);
+    if (asks.size() == 2) { CHECK_EQ(asks[0].ma > 1000, true); CHECK_EQ(asks[1].ma, 1000); }
+    const auto* s = row_at(r, A::Pd3Fixed, 9000);
+    CHECK_EQ(s != nullptr, true);
+    if (!s || asks.empty()) return;
+    CHECK_EQ(s->verdict, ct::Verdict::Pass);
+    CHECK_EQ(s->reason, ct::Reason::MaxRefused);
+    CHECK_EQ(s->ma, 1000);
+    CHECK_EQ(s->detail, asks[0].ma / 50);
+    CHECK_EQ(s->tries, 2);
+    CHECK_EQ(result_layout::caution(*s), true);
+    char text[32];
+    ct::caution_text(*s, text);
+    CHECK_EQ(asks[0].ma, 3000);
+    CHECK_STR(text, "3A failed, 1A ok");
+    CHECK_STR(ct::name(ct::Reason::MaxRefused), "max current failed");
+}
+static void test_a_maximum_and_1a_both_rejected_fail_the_row() {
+    Fake f; f.reject_mv = 9000; ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed)}, f.in, true), ct::Reason::None);
+    f.tick(r, 200000);
+    CHECK_EQ(asks_at(f, 9000).size(), 2);
+    const auto* s = row_at(r, A::Pd3Fixed, 9000);
+    CHECK_EQ(s != nullptr, true);
+    if (!s) return;
+    CHECK_EQ(s->verdict, ct::Verdict::Fail);
+    CHECK_EQ(s->reason, ct::Reason::Request);
+    CHECK_EQ(s->detail, uint8_t(pd::SinkResult::Rejected));
+    CHECK_EQ(s->ma, 1000);
+}
+static void test_a_reset_at_the_maximum_is_retried_at_1a() {
+    Fake f; f.hunt_hr = true; f.hr_mv = 9000; f.hr_left = 1; ct::Runner r(f);
+    f.hr_pos = 0;
+    for (unsigned i = 0; i < f.caps.num_pdos; ++i) if (f.caps.pdos[i].max_mv == 9000) f.hr_pos = int(i) + 1;
+    CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pd3Fixed)}, f.in, true), ct::Reason::None);
+    f.tick(r, 200000);
+    const auto asks = asks_at(f, 9000);
+    CHECK_EQ(asks.size(), 2);
+    if (asks.size() == 2) CHECK_EQ(asks[1].ma, 1000);
+    const auto* s = row_at(r, A::Pd3Fixed, 9000);
+    CHECK_EQ(s != nullptr, true);
+    if (!s) return;
+    CHECK_EQ(s->verdict, ct::Verdict::Pass);
+    CHECK_EQ(s->reason, ct::Reason::MaxRefused);
+}
+static void test_a_row_at_the_maximum_follows_a_lowered_current() {
+    // A shared port re-splits its budget: the APDO drops from 5 A to 2 A. The rows stay (their current follows), none withdrawn.
+    Fake f; f.caps = pps_caps(11000, 5000); f.in.cable_mv = 20000; f.in.cable_ma = 5000; f.in.cable_observed = true;
+    ct::Runner r(f);
+    CHECK_EQ(r.start(f.caps, {.selected = ct::bit(A::Pps)}, f.in, true), ct::Reason::None);
+    for (unsigned n = 0; n < 200 && (f.choices.empty() || f.choices.back().ma <= 1000); ++n) f.tick(r, 100);
+    f.caps = pps_caps(11000, 2000);
+    const size_t before = f.choices.size();
+    f.tick(r, 200000);
+    CHECK_EQ(r.state(), ct::State::Done);
+    for (size_t i = before + 1; i < f.choices.size(); ++i) if (f.choices[i].pos == 2) CHECK_EQ(f.choices[i].ma, 2000);
+    for (const auto& s : r.steps()) if (s.algorithm == A::Pps) CHECK_EQ(s.reason == ct::Reason::Withdrawn, false);
+}
 static void test_pps_full_current_row_with_a_5a_cable() {
     Fake f; f.caps = pps_caps(11000, 5000); f.in.cable_mv = 20000; f.in.cable_ma = 5000; f.in.cable_observed = true;
     ct::Runner r(f);
     CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
     const auto rows = full_rows(r);
     CHECK_EQ(rows.size(), 1);
-    if (rows.size() == 1) { CHECK_EQ(rows[0].pos, 2); CHECK_EQ(rows[0].mv, 11000); CHECK_EQ(rows[0].ma, 5000); CHECK_EQ(rows[0].continuous, false); }
+    if (rows.size() == 1) { CHECK_EQ(rows[0].pos, 2); CHECK_EQ(rows[0].mv, 11000); CHECK_EQ(rows[0].ma, 5000); }
     f.tick(r, 200000);
     CHECK_EQ(r.state(), ct::State::Done);
     bool asked = false;
@@ -1170,23 +1268,21 @@ static void test_pps_full_current_row_follows_the_apdos_rows() {
     Fake f; f.caps = cuktech_caps(); f.in.cable_mv = 20000; f.in.cable_ma = 5000; f.in.cable_observed = true;
     ct::Runner r(f);
     CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
-    // Per APDO: the five 1 A targets, then the full-current row last (no 6 A hunt rows: the Xiaomi unit tests what the chain unlocks).
-    const auto& st = r.steps();
+    // Per APDO: the five targets, each asking the APDO's whole current; no extra row (no 6 A hunt rows: the Xiaomi unit tests
+    // what the chain unlocks).
     for (unsigned pos : {6u, 7u}) {
-        int last = -1, hunt = -1, full = -1, top = -1;
-        for (size_t i = 0; i < st.size(); ++i) {
-            if (st[i].algorithm != A::Pps || st[i].pos != pos) continue;
-            last = int(i);
-            if (st[i].hunt) hunt = int(i); else if (st[i].ma > 1000) full = int(i); else top = int(i);
+        unsigned rows = 0;
+        for (const auto& s : r.steps()) {
+            if (s.algorithm != A::Pps || s.pos != pos) continue;
+            ++rows; CHECK_EQ(s.hunt, false); CHECK_EQ(s.ma, 5000);
         }
-        CHECK_EQ(full >= 0, true); CHECK_EQ(full, last); CHECK_EQ(hunt, -1); CHECK_EQ(top < full, true);
-        if (full >= 0) { CHECK_EQ(st[full].mv, pos == 6 ? 11000 : 20000); CHECK_EQ(st[full].ma, 5000); }
+        CHECK_EQ(rows, 5u);
     }
 }
-static void test_pps_full_current_row_is_not_a_duplicate_of_the_1a_row() {
-    Fake f; f.caps = pps_caps(11000, 1000); ct::Runner r(f);   // a 1 A APDO: the 1 A row at the top is already the full current
+static void test_a_1a_apdo_has_one_row_at_its_top() {
+    Fake f; f.caps = pps_caps(11000, 1000); ct::Runner r(f);
     CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::None);
-    CHECK_EQ(full_rows(r).size(), 0);
+    CHECK_EQ(full_rows(r).size(), 1);
 }
 static void test_pps_full_current_row_off_when_pps_is_not_selected() {
     Fake f; f.caps = pps_caps(11000, 5000); ct::Runner r(f);
@@ -1218,7 +1314,8 @@ static void test_pps_full_current_rows_never_overflow_the_plan() {
     CHECK_EQ(mr.steps().size(), preview.total);
     CHECK_EQ(mr.steps().size() <= ct::kMaxSteps, true);
     size_t full = 0;
-    for (const auto& s : mr.steps()) full += s.algorithm == A::Pps && !s.hunt && s.ma > 1000 && s.verdict != ct::Verdict::Skip;
+    for (const auto& s : mr.steps()) full += s.algorithm == A::Pps && !s.hunt && s.verdict != ct::Verdict::Skip &&
+        s.mv == std::min<unsigned>(pd::decode_pdo(s.pdo).max_mv, 15000);
     CHECK_EQ(full, 6);
 }
 // The QC3 and UFCS sweeps (part C) add one row each to their unit at Deep. The worst legal list at Deep with every unit (PDO 1 + six
@@ -1233,8 +1330,8 @@ static void test_worst_deep_plan_fits_the_table() {
     const auto all = ct::with_level({.selected = ct::kAllAlgorithms}, ct::Level::Deep);
     const auto pv = ct::Runner::preview(many.caps, all, many.in);
     ct::Runner r(many); r.start(many.caps, all, many.in, true);
-    const unsigned want = 111;   // the plan's rows (2026-12-19, no PD sweeps or walks)
-    static_assert(ct::kMaxSteps >= 111, "the worst Deep plan fits the table");
+    const unsigned want = 105;   // the plan's rows (no PD sweeps or walks; no extra full-current rows: every row asks the maximum)
+    static_assert(ct::kMaxSteps >= 105, "the worst Deep plan fits the table");
     CHECK_EQ(unsigned(r.steps().size()), want);
     CHECK_EQ(unsigned(pv.total), want);
     CHECK_EQ(unsigned(r.evidence().plan_dropped), 0u);
@@ -1687,6 +1784,62 @@ static void test_cancel_and_failed_release() {
     f.in.vbus_mv = 5269; f.in.pd.held = false; f.in.pd.state = pd::SinkState::Ready; f.in.pd.mv = 5000;
     f.tick(r, 700); CHECK_EQ(r.state(), ct::State::Stopped);
     read_only(r, f);
+}
+// A 5 V release that failed (hardware 2026-12-04: VBUS stayed at 15 V / 9 V): the sink is asked again, then the K2 opens the CC so the
+// source drops VBUS. Never silently: the run ends Stopped with the release as its reason, or stays Unsafe when the CC cannot open.
+static void test_a_failed_release_opens_the_cc_as_the_last_resort() {
+    auto unsafe_at_15v = [](Fake& f, ct::Runner& r) {
+        r.start(f.caps, kPd, f.in, true);
+        for (unsigned n = 0; n < 150 && f.pd_requests < 2; ++n) f.tick(r, 100);
+        CHECK_EQ(f.in.vbus_mv, 15000);
+        f.release_ok = false; r.cancel(f.in); f.tick(r, 8100);
+        CHECK_EQ(r.state(), ct::State::Unsafe);
+    };
+    {   // retried first, then the CC opens, VBUS falls and the run ends
+        Fake f; ct::Runner r(f); f.port_off_ok = true; unsafe_at_15v(f, r);
+        const int releases = f.releases;
+        CHECK_EQ(f.port_offs, 0);
+        f.tick(r, ct::kPortOffMs - 500);
+        CHECK_EQ(f.port_offs, 0);
+        CHECK_COND(f.releases > releases);   // still asking
+        f.tick(r, 1000);
+        CHECK_EQ(f.port_offs, 1);
+        f.tick(r, ct::kUnsafeGoneMs + 500);
+        CHECK_EQ(r.state(), ct::State::Stopped);
+        CHECK_EQ(r.reason(), ct::Reason::Release);
+        CHECK_EQ(f.port_offs, 1);
+    }
+    {   // the sink is still verifying: its own ladder goes first
+        Fake f; ct::Runner r(f); f.port_off_ok = true; unsafe_at_15v(f, r);
+        f.in.pd.verifying = true; f.tick(r, 20000);
+        CHECK_EQ(f.port_offs, 0);
+        f.in.pd.verifying = false; f.tick(r, 200);
+        CHECK_EQ(f.port_offs, 1);
+    }
+    {   // the CC cannot open (a self-powered K2, a sink inline): asked once, the Unsafe alert stays
+        Fake f; ct::Runner r(f); unsafe_at_15v(f, r);
+        f.tick(r, 30000);
+        CHECK_EQ(f.port_offs, 1);
+        CHECK_EQ(r.state(), ct::State::Unsafe);
+    }
+    {   // a stop on an Unsafe run with VBUS still up opens the CC before it ends
+        Fake f; ct::Runner r(f); f.port_off_ok = true; unsafe_at_15v(f, r);
+        r.cancel(f.in);
+        CHECK_EQ(f.port_offs, 1);
+        CHECK_EQ(r.state(), ct::State::Stopped);
+    }
+    {   // a sink behind the K2: its supply is never cut
+        Fake f; ct::Runner r(f); f.port_off_ok = true; unsafe_at_15v(f, r);
+        f.in.inline_load = true; f.tick(r, 20000);
+        CHECK_EQ(f.port_offs, 0);
+        CHECK_EQ(r.state(), ct::State::Unsafe);
+        r.cancel(f.in); CHECK_EQ(f.port_offs, 0);
+    }
+    {   // a START refused on a port already above 5 V is not the K2's voltage: nothing is opened
+        Fake f; ct::Runner r(f); f.port_off_ok = true; f.in.vbus_mv = 9000;
+        CHECK_EQ(r.start(f.caps, kPd, f.in, true), ct::Reason::Release);
+        f.tick(r, 20000); CHECK_EQ(f.port_offs, 0);
+    }
 }
 // Pattern budget-reannounce-mid-run (Anker 2-way splitter): the sink verifies the 5 V release against VBUS, retries, and as the
 // last step sends a Hard Reset of its own. While it verifies the release window stays open (no Unsafe after 8 s); its own Hard Reset
@@ -4488,10 +4641,10 @@ static void test_avs_current_and_bad_offers() {
     f.caps.pdos[1] = pd::decode_pdo(0xE0000000 | (50u << 10) | 200);
     ct::Runner r(f); r.start(f.caps, {.selected = ct::bit(A::SprAvs)}, f.in, true);
     CHECK_EQ(r.steps().size(), 5); CHECK_EQ(r.evidence().flags & ct::SprAvsOffer, ct::SprAvsOffer);
-    for (const auto& s : r.steps()) CHECK_EQ(s.ma, s.mv <= 15000 ? 500 : 1000);
+    for (const auto& s : r.steps()) CHECK_EQ(s.ma, s.mv <= 15000 ? 500 : 2000);   // the offer's maximum at each level
     f.tick(r, 170000);
     CHECK_EQ(f.pd_requests, 5);
-    for (const auto& c : f.choices) CHECK_EQ(c.ma, c.mv <= 15000 ? 500 : 1000);
+    for (const auto& c : f.choices) CHECK_EQ(c.ma, c.mv <= 15000 ? 500 : 2000);
 
     Fake invalid; invalid.caps.num_pdos = 2;
     invalid.caps.pdos[1] = pd::decode_pdo(0xD0000000 | (200u << 17) | (150u << 8) | 100);
@@ -5121,7 +5274,7 @@ static void test_pd_row_cut_twice_by_hard_resets_fails_and_the_run_goes_on() {
 // An ordinary (non-hunt) PD row answered by a Hard Reset the SOURCE sends. The sink counts that in source_hard_resets only (hardware
 // 2026-11-07): the runner must still see it, handle it once (one retry, or the HardReset verdict after the second) and never both.
 static unsigned requests_of(const Fake& f, const ct::Step& s) {
-    unsigned n = 0; for (const auto& c : f.choices) n += c.pos == s.pos && c.mv == s.mv && c.ma == s.ma;
+    unsigned n = 0; for (const auto& c : f.choices) n += c.pos == s.pos && c.mv == s.mv;   // the retry asks 1 A, the first try the maximum
     return n;
 }
 static void test_ordinary_pd_row_answered_by_a_source_hard_reset_is_retried_once() {
@@ -8419,16 +8572,15 @@ static void test_a_reannounce_that_only_raises_a_current_counts_nothing() {
     CHECK_EQ(count_reason_all(r, ct::Reason::Withdrawn), 0u);
     unsigned pps_pass = 0;
     for (const auto& s : r.steps())
-        if (s.algorithm == A::Pps && s.verdict == ct::Verdict::Pass && s.ma <= 1000) {
-            ++pps_pass;
-            CHECK_EQ(pd::decode_pdo(s.pdo).max_ma, 6000u);   // the rows run at the new, higher word
+        if (s.algorithm == A::Pps && s.verdict == ct::Verdict::Pass && pd::decode_pdo(s.pdo).max_ma == 6000u) {
+            ++pps_pass;   // the rows run at the new, higher word
+            CHECK_EQ(s.ma, std::min<unsigned>(6000, f.in.cable_ma));
         }
     CHECK_EQ(pps_pass >= 3u, true);
 }
 // Item 3: a programmable row is still offered when the type matches, its target voltage is inside the new range
-// and its current fits the new limit. A PPS current drop 5 A -> 3 A withdraws only the rows that asked more than
-// 3 A (the full-current row); the 1 A rows run at the new word. A range that no longer covers a target withdraws
-// that row alone.
+// and 1 A still fits the new limit. A PPS current drop 5 A -> 3 A withdraws nothing: every row's current follows the new
+// word. A range that no longer covers a target withdraws that row alone.
 static void test_a_pps_change_keeps_the_rows_whose_target_still_fits() {
     {   // APDO 3.3-11 V 5 A -> 3.3-11 V 3 A
         Fake f; f.caps = pps_src_caps(100);
@@ -8439,16 +8591,12 @@ static void test_a_pps_change_keeps_the_rows_whose_target_still_fits() {
         f.tick(r, 300000);
         CHECK_EQ(r.state(), ct::State::Done);
         CHECK_EQ(count_reason_all(r, ct::Reason::CapsChanged), 0u);
-        unsigned full_withdrawn = 0, pps_pass = 0;
+        unsigned pps_pass = 0;
         for (const auto& s : r.steps()) {
             if (s.algorithm != A::Pps) continue;
-            if (s.ma > 3000 && s.reason == ct::Reason::Withdrawn) ++full_withdrawn;   // the full-current row (5 A): 3 A no longer fits
-            if (s.verdict == ct::Verdict::Pass && s.ma <= 1000) {
-                ++pps_pass;
-                CHECK_EQ(pd::decode_pdo(s.pdo).max_ma, 3000u);   // kept, at the new lower word
-            }
+            CHECK_EQ(s.reason == ct::Reason::Withdrawn, false);
+            if (s.verdict == ct::Verdict::Pass && pd::decode_pdo(s.pdo).max_ma == 3000u) { ++pps_pass; CHECK_EQ(s.ma, 3000); }
         }
-        CHECK_EQ(full_withdrawn, 1u);
         CHECK_EQ(pps_pass >= 3u, true);
     }
     {   // APDO 3.3-11 V -> 7-11 V: the 5.2 V row's target is outside the new range, the higher ones run
@@ -10294,7 +10442,7 @@ int main() {
     test_pps_over_5a_apdo_with_a_5a_cable_is_a_cable_limit_skip(); test_pps_over_5a_apdo_with_an_unread_cable_is_a_cable_limit_skip();
     test_pps_over_5a_apdo_with_a_spoofed_6a_cable_asks_the_advertised_current();
     test_pps_full_current_row_of_a_2a_apdo(); test_pps_full_current_row_follows_the_apdos_rows();
-    test_pps_full_current_row_is_not_a_duplicate_of_the_1a_row(); test_pps_full_current_row_off_when_pps_is_not_selected();
+    test_a_1a_apdo_has_one_row_at_its_top(); test_pps_full_current_row_off_when_pps_is_not_selected();
     test_pps_full_current_rows_fit_the_plan_of_a_legal_list(); test_pps_full_current_rows_never_overflow_the_plan();
     test_unread_cable_limit_follows_the_source_offers();
     test_mi_without_the_svid_reads_no_svid(); test_mi_cuktech_6a_modes_are_tested(); test_mi_mode_above_the_cable_is_a_cable_limit_skip();
@@ -10304,7 +10452,7 @@ int main() {
     test_preauth_list_after_a_hunt_reset_is_not_offers_changed(); test_a_cut_short_list_that_never_grows_is_still_offers_changed();
     test_a_cut_short_list_without_a_xiaomi_chain_is_still_offers_changed();
     test_an_unsolicited_list_change_during_a_normal_row_replans_per_row();
-    test_plan_and_run(); test_an_auto_hold_counts_as_released(); test_quiet_is_exactly_the_row_in_flight(); test_paint_blocked_needs_flight_and_an_engine_window(); test_refusals(); test_hold_keeps_the_baseline_until_released(); test_safe5_baseline();test_cancel_and_failed_release(); test_release_waits_for_the_sink_verification_and_its_hard_reset();
+    test_plan_and_run(); test_an_auto_hold_counts_as_released(); test_quiet_is_exactly_the_row_in_flight(); test_paint_blocked_needs_flight_and_an_engine_window(); test_refusals(); test_hold_keeps_the_baseline_until_released(); test_safe5_baseline();test_cancel_and_failed_release(); test_a_failed_release_opens_the_cc_as_the_last_resort(); test_release_waits_for_the_sink_verification_and_its_hard_reset();
     test_faults(); test_loop_lock_refuses_and_aborts(); test_timeouts_and_skips(); test_one_second_holds(); test_qc2_settles_within_two_percent(); test_qc2_5v_accepts_vsafe5_reading(); test_legacy_5v_accepts_vsafe5_reading(); test_qc3_rows_use_an_asymmetric_band(); test_legacy_rows_use_a_five_percent_band(); test_legacy_5v_row_uses_the_vsafe5_window(); test_scp_4v5_row_judges_the_adapter_readback(); test_qc3plus_without_response_is_a_distinct_skip(); test_unsupported_protocol_skips_its_other_rows(); test_silent_source_fails_every_handshake_row(); test_silent_first_handshake_is_no_reply(); test_a_handshake_that_answered_then_fails_stays_a_fail(); test_open_lines_give_one_cause_after_one_attempt(); test_late_open_verdict_relabels_the_earlier_no_reply_rows(); test_short_or_unknown_lines_keep_the_no_reply_rows(); test_open_lines_on_a_pd_source_give_no_hint(); test_open_lines_but_an_answering_unit_give_no_hint(); test_answered_handshake_passes_the_5v_row(); test_svooc_row_follows_the_adapter_ramp(); test_svooc_detected_is_a_pass(); test_vooc_family_shares_one_session(); test_ceiling_off_runs_no_stage(); test_ceiling_runs_from_medium_and_the_ident_is_kept(); test_oppo_units_present_the_oppo_identity_then_restore_the_run_choice(); test_oppo_identity_without_vbus_skips_the_vooc_family_at_once(); test_oppo_identity_is_the_same_at_light(); test_oppo_identity_refused_falls_back_to_off(); test_oppo_identity_is_for_the_vooc_family_only(); test_oppo_auth_count_is_kept_in_the_evidence(); test_ceiling_judged_ladder_is_the_result(); test_ceiling_refusal_is_recorded_and_the_run_goes_on(); test_ceiling_no_adapter_and_early_abort(); test_ceiling_cap_stops_a_session_that_is_never_judged(); test_ceiling_cancel_stops_the_trigger(); test_ceiling_needs_a_detected_svooc_family(); test_ceiling_waits_for_the_lines_after_the_family_release(); test_ceiling_lines_never_free_is_a_recorded_refusal(); test_ceiling_usb_a_mode_is_the_plain_on(); test_ceiling_quiet_adapter_is_stopped_at(); test_ceiling_runner_guard_names_its_cause(); test_ceiling_vbus_lost_after_the_stage_is_recovered_by_an_rd_cycle(); test_ceiling_vbus_that_never_returns_ends_the_run(); test_ceiling_adapter_ramp_is_part_of_the_stage(); test_ceiling_vbus_stuck_high_after_the_stage_is_unsafe(); test_vivo_no_response_skips_the_other_vivo_rows(); test_vivo_that_answered_then_fails_stays_a_fail(); test_pps_min_step_accepts_unloaded_floor(); test_pps_up_step_uses_the_tight_band();
     test_missing_samples_and_wrap();
     test_fixed_band_judges_a_burst_mode_ripple_on_its_mean(); test_fixed_band_still_fails_a_steady_low_or_high_level(); test_fixed_band_keeps_the_per_sample_overvoltage_guards();
@@ -10380,5 +10528,8 @@ int main() {
     test_a_resumed_light_run_stays_light();
     test_the_page_names_the_run_level();
     test_pps_full_current_row_follows_a_spoofed_5a_identity(); test_pps_full_current_row_follows_a_reannounced_current();
+    test_every_pd_row_asks_the_offers_maximum(); test_a_rejected_maximum_is_asked_once_more_at_1a();
+    test_a_maximum_and_1a_both_rejected_fail_the_row(); test_a_reset_at_the_maximum_is_retried_at_1a();
+    test_a_row_at_the_maximum_follows_a_lowered_current();
     return test_report("test_charger_test");
 }

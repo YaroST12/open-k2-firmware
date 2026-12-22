@@ -18,6 +18,7 @@ struct State {
     std::uint16_t hext_wait;        // failed HEXTSTBL polls before the crystal was stable (kHextTries: never)
     std::uint8_t src;               // ClockSrc the PLL was started from
     std::uint8_t div_m1;            // the AHB divider in force, minus 1 so zero is /1 (init() and deinit() leave it at /1)
+    Listener full;                  // full_clock()'s, from the clock glue
     unsigned n_listeners;
     Listener listeners[kMaxListeners];
 };
@@ -38,6 +39,11 @@ void on_hclk_change(Listener fn) {
     if (g_st.n_listeners < kMaxListeners) g_st.listeners[g_st.n_listeners++] = fn;
 }
 
+void on_full_clock(Listener fn) { g_st.full = fn; }
+void full_clock() {
+    if (g_st.full && hclk_div() != 1) g_st.full();
+}
+
 bool set_hclk_div(std::uint8_t n) {
     if (!hclk_div_valid(n)) return false;
     if (n == hclk_div()) return true;
@@ -45,7 +51,12 @@ bool set_hclk_div(std::uint8_t n) {
     {
         Critical cs;   // the divider, the time base and the bookkeeping change as one step
         reg::Crm& c = reg::crm();
-        c.CFG = (c.CFG & ~reg::Crm::CFG_AHBDIV_MASK) | (ahbdiv_code(n) << reg::Crm::CFG_AHBDIV_SHIFT);
+        const std::uint32_t ahb = ahbdiv_code(n) << reg::Crm::CFG_AHBDIV_SHIFT;
+        // The bus dividers may drop only under the slower HCLK: after it on the way down, before it on the way up.
+        if (n < hclk_div()) c.CFG = bus_cfg(c.CFG, n);
+        c.CFG = (c.CFG & ~reg::Crm::CFG_AHBDIV_MASK) | ahb;
+        (void)c.CFG;
+        c.CFG = bus_cfg(c.CFG, n);
         g_st.div_m1 = std::uint8_t(n - 1);
         systick::set_div(n);
     }

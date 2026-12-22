@@ -8,6 +8,8 @@
 #include "k2/core/survey.hpp"
 #include "k2/chargertest/svooc_ceiling.hpp"
 #include "k2/battery/battery_hw.hpp"
+#include "k2/guard/guard_hw.hpp"
+#include "k2/guard/guard_wire.hpp"
 #include "k2/ui/capture.hpp"
 #include "k2/ui/uiprefs.hpp"
 #include "k2/ui/settings_set.hpp"
@@ -131,6 +133,7 @@ void Remote::enqueue(const uint8_t *data, uint16_t len, usb::Route route) {
 RemoteEvent Remote::poll() {
     lease_tick();
     port_cable::poll(systick::millis(), ui_.ports_busy());
+    attach_wait_tick();
     if (dropped_ != dropped_reported_) {
         dropped_reported_ = dropped_;
         K2LOG("[RMT] request queue overflow, dropped=%d\n", static_cast<int>(dropped_));
@@ -826,7 +829,7 @@ remote::PdOpResult Remote::pd_request(uint8_t pos, uint16_t mv, uint16_t ma, boo
     if (o.need_confirm) return {remote::Status::NeedConfirm, 0};
     remote::PdOpResult r = pd_result(o.err);
     if (o.err == pd::Err::Busy) {   // name the gate: the status alone cannot tell a running test from a request still in flight
-        const pd::BusyWhy why = ui_.ports_busy() ? pd::BusyWhy::Test : fusb302::busy_why();
+        const pd::BusyWhy why = ui_.ports_busy() ? pd::BusyWhy::Test : guard::hw::service().holds() ? pd::BusyWhy::Guard : fusb302::busy_why();
         r.why = static_cast<uint8_t>(why);
         K2LOG("[RMT] pd request busy: %s\n", pd::busy_why_name(why));
     }
@@ -849,7 +852,10 @@ remote::PdDetachResult Remote::pd_detach() {
     f.self_powered = !power_source::decided() || power_source::bus_powered();
     const std::int32_t vbus = power::vbus_fast_mv().value_or(0);
     const pd::CmdDetach r = fusb302::cmd_detach(f);
-    if (r == pd::CmdDetach::Done || r == pd::CmdDetach::Already) port_cable::cancel();
+    if (r == pd::CmdDetach::Done || r == pd::CmdDetach::Already) {
+        port_cable::cancel();
+        attach_wait_.drop();   // the guard's own detach too
+    }
     if (r == pd::CmdDetach::Done) {
         lease_.clear();
         ui_.trigger_forget();
@@ -894,11 +900,12 @@ void Remote::lease_tick() {
     f.held = sk.held;
     f.verifying = sk.verifying;
     f.contract_mv = sk.mv;
-    const bool safe_5v = lease::safe_5v(f);
+    // a supply at 5 V is still the host's, and so is a `pd attach` level that waits for its list
+    const bool safe_5v = lease::safe_5v(f) && !guard::hw::service().supply().on() && !attach_wait_.pending();
     switch (lease_.tick(now, usb::configured(), safe_5v, ui_.run_busy())) {   // a charger test or a PD Stress run
     case lease::Event::None: break;
-    case lease::Event::Expired: K2LOG("[RMT] lease expired: stop\n"); stop(); break;
-    case lease::Event::HostGone: K2LOG("[RMT] host gone: stop\n"); stop(); break;
+    case lease::Event::Expired: K2LOG("[RMT] lease expired: stop\n"); guard::hw::service().supply_off(guard::End::HostGone); stop(); break;
+    case lease::Event::HostGone: K2LOG("[RMT] host gone: stop\n"); guard::hw::service().supply_off(guard::End::HostGone); stop(); break;
     }
 }
 
@@ -918,6 +925,8 @@ remote::StopInfo Remote::stop() {
         bool fc_release_busy() { return r.ui_.fc_release().busy(); }
     } env{*this};
     lease_.clear();   // a stop by the host (or the shell) ends the lease; an expiry has already ended it with its own reason
+    attach_wait_.drop();
+    guard::hw::service().stop();   // the bench supply: its cut starts at the next pass, the release goes out here
     const remote::StopInfo info = k2::stop::stop_all(env);
     port_cable::clear();
     K2LOG("[RMT] stop active=%d vbus=%d fc_rel=%d\n", static_cast<int>(info.active), static_cast<int>(info.vbus_mv),
@@ -988,7 +997,56 @@ remote::HandbackResult Remote::pd_handback(uint8_t flags) {
     return changed ? pd::Err::Ok : pd::Err::Inline;
 }
 
-remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma, bool confirm, uint8_t cable) {
+// The request half of `pd attach`, on the list that is there: the direct path, and the kept level once its list is in.
+remote::Status Remote::attach_select(uint16_t target_mv, uint16_t target_ma, bool confirm, bool& raised) {
+    const pd::SourceCaps& caps = pd::active_caps();
+    const std::int32_t cap_mv = power::max_request_mv();
+    const pd::Choice c = pd::pick_attach_pdo(caps, target_mv, target_ma, cap_mv);
+    if (c.pos == 0) {
+        K2LOG("[RMT] pd attach: no suitable PDO for %d mV\n", static_cast<int>(target_mv));
+        return remote::Status::Ok;
+    }
+    const uint16_t chosen_mv = c.mv != 0 ? c.mv : caps.pdos[c.pos - 1].max_mv;
+    if (chosen_mv > pd::kAttachDefaultMv && !confirm) {
+        K2LOG("[RMT] pd attach refused: confirm needed (chosen pos=%d %d mV)\n", static_cast<int>(c.pos), static_cast<int>(chosen_mv));
+        return remote::Status::NeedConfirm;
+    }
+    const pd::Err e = fusb302::sink_request(c, confirm);
+    if (e != pd::Err::Ok) K2LOG("[RMT] pd attach: sink_request err=%s\n", pd::err_name(e));
+    raised = e == pd::Err::Ok && chosen_mv > pd::kAttachDefaultMv;
+    return remote::Status::Ok;
+}
+
+// An attach that had no list yet: its level is asked once the K2's own contract shows the list is this attach's.
+void Remote::attach_wait_tick() {
+    if (!attach_wait_.pending()) return;
+    const pd::SinkStatus& sk = fusb302::sink_status();
+    const auto vbus = power::vbus_fast_mv();
+    attach_wait::Facts f;
+    f.now = systick::millis();
+    f.vbus_mv = vbus ? *vbus : -1;
+    f.ready = sk.state == pd::SinkState::Ready;
+    f.other_request = pd::user_hold(sk);
+    f.blocked = ui_.ports_busy() || ui_.link().inline_mode() || fusb302::inline_mode() ||
+                fusb302::trigger_refusal() != pd::TriggerRefusal::None || fctrig::status().state != fc::State::Idle ||
+                fctrig::scan_running() || guard::hw::service().latched() || guard::hw::service().holds();
+    const uint16_t mv = attach_wait_.mv(), ma = attach_wait_.ma();
+    switch (attach_wait_.poll(f)) {
+    case attach_wait::Act::None:
+    case attach_wait::Act::Wait: return;
+    case attach_wait::Act::Ask: break;
+    case attach_wait::Act::Timeout: K2LOG("[RMT] pd attach: no list in 10 s, %u mV dropped\n", static_cast<unsigned>(mv)); return;
+    case attach_wait::Act::Gone: K2LOG("[RMT] pd attach: source gone, %u mV dropped\n", static_cast<unsigned>(mv)); return;
+    case attach_wait::Act::Blocked: K2LOG("[RMT] pd attach: port taken, %u mV dropped\n", static_cast<unsigned>(mv)); return;
+    }
+    attach_wait_.drop();
+    K2LOG("[RMT] pd attach: list in, asking %u mV\n", static_cast<unsigned>(mv));
+    bool raised = false;
+    attach_select(mv, ma, true, raised);   // confirmed at the command: only a confirmed level above 5 V is kept
+    if (raised) lease_arm();
+}
+
+remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma, bool confirm, uint8_t cable, bool own) {
     // The verdict runs before anything touches the link: a refused attach puts no Rd on CC and sends nothing.
     // No target = 5 V; above 5 V needs the confirm flag exactly like `pd request`; inline (a sink behind the K2,
     // a sink Rd or a foreign Request on the wire) and busy (a charger test or an FC release owns the ports) are
@@ -996,6 +1054,11 @@ remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma,
     target_mv = pd::attach_target_mv(target_mv);
     const pd::AttachFacts facts{ui_.ports_busy(), ui_.link().inline_mode() || fusb302::inline_mode(),
                                 fusb302::trigger_refusal() != pd::TriggerRefusal::None};
+    // A tripped fuse holds the output off, a running bench supply owns it.
+    if (guard::hw::service().latched() || (!own && guard::hw::service().holds())) {
+        K2LOG("[GUARD] PD request refused: supply on or fuse tripped\n");
+        return {remote::Status::Busy, static_cast<uint8_t>(pd::Err::Busy), {}};
+    }
     const pd::AttachVerdict v = pd::attach_verdict(facts, target_mv, confirm);
     if (v != pd::AttachVerdict::Allowed) {
         K2LOG("[RMT] pd attach refused: %s (target_mv=%d busy=%d inline=%d trigger=%d confirm=%d)\n",
@@ -1007,20 +1070,26 @@ remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma,
         return {r.status, r.err, {}};
     }
 
+    attach_wait_.drop();   // a new attach replaces the level an older one kept
     bool changed = false;
     if (const pd::Err e = pd_attach_cable(cable, changed); e != pd::Err::Ok) {
         K2LOG("[RMT] pd attach refused: cable %u: %s\n", static_cast<unsigned>(cable), pd::err_name(e));
         return {e == pd::Err::Inline ? remote::Status::BadArg : remote::Status::Busy, static_cast<uint8_t>(e), {}};
     }
     port_cable::poll(systick::millis(), false);   // a change whose gap has already passed attaches now
-    // A change's attach is port_cable's: the Rd only, never a Request on the list still in memory from before it.
-    if (changed || port_cable::pending()) return {remote::Status::Ok, 0, pd_trigger()};
-    if (fusb302::cmd_detached() && !port_cable::present())
-        return {remote::Status::Busy, static_cast<uint8_t>(pd::Err::Busy), {}};
-
     // The request ceiling of this unit (36 V INA226, 48 V INA228/237), not the chip's absolute rating (85 V: it wraps in 16 bits).
     const std::int32_t cap_mv = power::max_request_mv();
     target_mv = pd::clamp_attach_target(target_mv, cap_mv);
+    // With no list yet the level is kept and asked when it is in (never for the guard: its supply asks by itself). "raised"
+    // arms the host's lease at once, so a host that goes away takes the level with it.
+    const auto keep = [&] { return !own && attach_wait_.arm(target_mv, target_ma, systick::millis()); };
+    // A change's attach is port_cable's: the Rd only, never a Request on the list still in memory from before it.
+    if (changed || port_cable::pending()) {
+        const bool kept = keep();
+        return {remote::Status::Ok, 0, pd_trigger(), kept};
+    }
+    if (fusb302::cmd_detached() && !port_cable::present())
+        return {remote::Status::Busy, static_cast<uint8_t>(pd::Err::Busy), {}};
 
     K2LOG("[RMT] pd attach target_mv=%d target_ma=%d\n", static_cast<int>(target_mv), static_cast<int>(target_ma));
 
@@ -1031,19 +1100,9 @@ remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma,
     if (fusb302::cmd_detached() || pd::attach_step(caps.valid, caps.num_pdos) == pd::AttachStep::PresentRd) {
         fusb302::unit_attach(false);
         K2LOG("[RMT] pd attach: presented Rd, waiting for caps\n");
-    } else if (const pd::Choice c = pd::pick_attach_pdo(caps, target_mv, target_ma, cap_mv); c.pos == 0) {
-        K2LOG("[RMT] pd attach: no suitable PDO for %d mV\n", static_cast<int>(target_mv));
-    } else {
-        const uint16_t chosen_mv = c.mv != 0 ? c.mv : caps.pdos[c.pos - 1].max_mv;
-        if (chosen_mv > pd::kAttachDefaultMv && !confirm) {
-            K2LOG("[RMT] pd attach refused: confirm needed (chosen pos=%d %d mV)\n", static_cast<int>(c.pos), static_cast<int>(chosen_mv));
-            return {remote::Status::NeedConfirm, 0, {}};
-        }
-        const pd::Err e = fusb302::sink_request(c, confirm);
-        if (e != pd::Err::Ok) {
-            K2LOG("[RMT] pd attach: sink_request err=%s\n", pd::err_name(e));
-        }
-        raised = e == pd::Err::Ok && chosen_mv > pd::kAttachDefaultMv;
+        raised = keep();
+    } else if (const remote::Status s = attach_select(target_mv, target_ma, confirm, raised); s != remote::Status::Ok) {
+        return {s, 0, {}};
     }
     return {remote::Status::Ok, 0, pd_trigger(), raised};
 }
@@ -1106,6 +1165,9 @@ remote::UsbLinkSnapshot Remote::usb_link() {
     s.flags = static_cast<uint8_t>((l.cable_limited ? 1 : 0) | (l.dp_4lane ? 2 : 0) | (l.billboard ? 4 : 0) | (l.dp ? 8 : 0));
     s.mbps = l.mbps;
     s.text_len = static_cast<uint8_t>(usblink::format(l, s.text));
+    s.tbt_seen = static_cast<uint8_t>(l.tbt_seen); s.dp_seen = static_cast<uint8_t>(l.dp_seen); s.cable = l.cable;
+    s.adv = static_cast<uint8_t>((l.tbt_adv ? 1 : 0) | (l.dp_adv ? 2 : 0));
+    s.tbt_mode = l.tbt_mode; s.dp_mode = l.dp_mode; s.cable_tbt = l.cable_tbt; s.ufp_vdo = l.ufp_vdo; s.dfp_vdo = l.dfp_vdo;
     return s;
 }
 
@@ -1500,6 +1562,11 @@ remote::StageSnapshot Remote::debug_stages(bool reset) {
     s.stalls = m.stalls();
     s.n = static_cast<uint8_t>(stage::Id::Count_);
     for (size_t i = 0; i < s.n; i++) s.over20[i] = m.long_count(static_cast<stage::Id>(i));
+    const loopstat::Stats& st = loopstat::stats;
+    s.idle_ms = (reset ? st.idle_before_us : st.idle_us) / 1000u;
+#if K2_STAGESUM
+    m.log_sums();
+#endif
     if (reset) m.shell_reset();
     return s;
 }
@@ -1607,8 +1674,12 @@ remote::StoreInfo Remote::store_cmd(uint8_t op, uint8_t /*slot*/) {
 remote::LabResult Remote::lab_load(uint8_t duty, uint16_t ms) {
     remote::LabResult out;
     if (fc_ports_busy() || dpsniff::armed() || fctrig::svooc_running()) { out.status = static_cast<uint8_t>(remote::Status::Busy); return out; }
+    const bool live = duty & 0x80;   // the main loop runs on, so the guard and the meter see the pulse; no current in the reply
+    duty &= 0x7F;
     if (duty == 0 || duty > load::kMaxDutyPct || ms == 0 || ms > load::kMaxMs) { out.status = static_cast<uint8_t>(remote::Status::BadArg); return out; }
-    const load::Result r = load::probe(duty, ms);
+    load::Result r;
+    if (live) { r.duty = duty; r.ms = ms; r.reason = load::start(duty, ms); }
+    else r = load::probe(duty, ms);
     K2LOG("[LOAD] pin=%u%% duty=%u ms=%u reason=%u idle=%d peak=%d vmin=%d t=%d>%d\n", r.pin_high_pct, r.duty, r.ms,
                  static_cast<unsigned>(r.reason), static_cast<int>(r.idle_ma), static_cast<int>(r.peak_ma),
                  static_cast<int>(r.min_vbus_mv), r.temp_before_deci_c, r.temp_after_deci_c);
@@ -2067,6 +2138,8 @@ void Remote::push_events() {
     const bool can = static_cast<uint8_t>(usb::reply_route()) == h.route() && usb::tx_free() > kEventsKeepFree && !trace_hid_hw::active();
     if (h.take(can, f)) usb::send_report(f.data());
 }
+
+size_t Remote::guard(std::span<const uint8_t> p, std::span<uint8_t> out) { return k2::guard::wire::handle(k2::guard::hw::service(), p, out); }
 
 // The battery recorder: the same Service the Battery place drives.
 size_t Remote::battery(std::span<const uint8_t> p, std::span<uint8_t> out) {

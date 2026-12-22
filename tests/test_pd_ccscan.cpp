@@ -125,10 +125,17 @@ int main() {
     CHECK_EQ(int(rd_window_line(1500, 3300)), 1);
     CHECK_EQ(int(rd_window_line(-1, 1600)), 2);      // unknown (-1) counts as not-in-window
     // Window edges: [200, 2000] mV inclusive.
-    CHECK_EQ(int(rd_window_line(200, 3300)), 1);
+    CHECK_EQ(int(rd_window_line(200, -1)), 1);
     CHECK_EQ(int(rd_window_line(2000, 3300)), 1);
-    CHECK_EQ(int(rd_window_line(199, 3300)), 0);
+    CHECK_EQ(int(rd_window_line(199, -1)), 0);
     CHECK_EQ(int(rd_window_line(2001, 3300)), 0);
+    // An Ra-level net (0.2-0.8 V: a cable's Ra under a 3 A Rp) beside an open Rp is the cable's line, never the CC wire.
+    CHECK_EQ(int(rd_window_line(330, 3260)), 0);
+    CHECK_EQ(int(rd_window_line(3260, 558)), 0);
+    CHECK_EQ(int(rd_window_line(799, 3300)), 0);
+    CHECK_EQ(int(rd_window_line(800, 3300)), 1);
+    CHECK_EQ(int(rd_window_override(3260, 330, 1)), 0);   // attached on the open Rp: stays there
+    CHECK_EQ(int(rd_window_override(3260, 330, 1, true)), 0);
     CHECK_EQ(int(rd_window_line(1600, 1600)), 0);   // shorted pair: both in the window
     CHECK_EQ(int(rd_window_line(-1, -1)), 0);       // nothing known
     // The re-check target when fresh levels arrive after the attach scan ran with unknown levels:

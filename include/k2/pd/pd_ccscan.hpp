@@ -84,14 +84,16 @@ constexpr std::uint8_t pinned_live_line(std::uint8_t pin, std::span<const CcSamp
 // net inside the window while the other net is open or unknown: exactly that pair names the line.
 // Both nets in the window (a shorted pair), neither in it, or a low reading on the other net
 // (Ra / short: not one-live-plus-one-open) are ambiguous and name nothing. -1 = unknown counts as
-// not-in-window and never as low.
-inline constexpr std::int32_t kRdWindowLoMv = 200, kRdWindowHiMv = 2000;
+// not-in-window and never as low. A net under kRaBandMv beside an open one is the cable's Ra (0.2-0.8 V under a 3 A
+// Rp), not the CC wire: nothing is named and the comparator's pick (the open Rp) stands.
+inline constexpr std::int32_t kRdWindowLoMv = 200, kRdWindowHiMv = 2000, kRaBandMv = 800;
 constexpr std::uint8_t rd_window_line(std::int32_t cc1_mv, std::int32_t cc2_mv) {
     const bool in1 = cc1_mv >= kRdWindowLoMv && cc1_mv <= kRdWindowHiMv;
     const bool in2 = cc2_mv >= kRdWindowLoMv && cc2_mv <= kRdWindowHiMv;
     if (in1 == in2) return 0;
     const std::int32_t other = in1 ? cc2_mv : cc1_mv;
     if (other >= 0 && other < kRdWindowLoMv) return 0;
+    if (other > kRdWindowHiMv && (in1 ? cc1_mv : cc2_mv) < kRaBandMv) return 0;
     return in1 ? 1 : 2;
 }
 

@@ -81,6 +81,7 @@ struct SrcAck { bool gcrc_rx = false; bool lead_only = false; std::uint16_t lead
 // never a backlog), within kPhyRetryMs of the original; a newer SOP message or a reset of the world cancels it.
 struct PhyRetry { std::vector<std::uint8_t> bytes; std::uint32_t at_ms = 0; bool pending = false; bool seen_empty = false; int sent = 0; } g_phy;
 constexpr std::uint32_t kPhyRetryMs = 4;
+int g_gcrc_late;   // > 0: I_GCRCSENT comes up after this many INTERRUPTB reads
 
 // The CC nets as the ADC sees them (what adc::latest_cc returns): a physical model for the silent-cable-chip probe. The
 // PLUS-coupling bias on CC2, the chip's VCONN switch (SWITCHES0 bit4 = CC1, bit5 = CC2) and a cable chip's Ra (~1 kohm)
@@ -163,6 +164,7 @@ void push_frame(std::uint8_t token, std::uint16_t header, const std::vector<std:
         g_phy.seen_empty = false;
         g_phy.at_ms = g_ms;
         if (g_phy.pending) g_phy.bytes.assign(g_rx.end() - std::ptrdiff_t(3 + 4 * dos.size() + 4), g_rx.end());
+        else g_reg[0x3F] |= 0x01;   // I_GCRCSENT
     }
 }
 
@@ -358,6 +360,7 @@ bool read(Bus, std::uint8_t, std::uint8_t reg, std::span<std::uint8_t> out) {
             g_phy.pending = false;
             ++g_phy.sent;
             log("PHY RETRY");
+            g_reg[0x3F] |= 0x01;   // the chip GoodCRCs it
             g_rx.insert(g_rx.end(), g_phy.bytes.begin(), g_phy.bytes.end());
         }
     }
@@ -372,6 +375,10 @@ bool read(Bus, std::uint8_t, std::uint8_t reg, std::span<std::uint8_t> out) {
         g_crc_chk_script.pop_front();
     } else if (reg == 0x40 && g_crc_chk_clear_reads > 0) --g_crc_chk_clear_reads;
     else if (reg == 0x40 && !g_crc_chk_off) out[0] |= 0x10;   // CRC_CHK
+    if (reg == 0x3F) {   // clear on read; g_gcrc_late: the chip's GoodCRC goes out after that many more reads
+        g_reg[0x3F] = 0;
+        if (g_gcrc_late > 0 && --g_gcrc_late == 0) g_reg[0x3F] = 0x01;
+    }
     if (reg == 0x3E && !g_ia_script.empty()) { out[0] = g_ia_script.front(); g_ia_script.pop_front(); }
     if (reg == 0x3E && g_auto_txsent) g_reg[0x3E] = 0;   // clear-on-read
     if (reg == 0x3E) g_reg[0x3E] &= std::uint8_t(~0x90);   // I_OCP_TEMP and I_RETRYFAIL clear on read
@@ -460,6 +467,7 @@ void reset_world() {
     k2::fusb302::detail::g_st.cc_open = false;                  // a detach gap an earlier test left open (a boot never has one)
     g_src = SrcAck{};
     g_phy = PhyRetry{};
+    g_gcrc_late = 0;
     g_reg[0x02] = 0x03;                                      // PDWN1|PDWN2 (Rd), nothing measured
     g_reg[0x03] = 0x20;                                      // passive: SPECREV=01, Auto-CRC off
 }
@@ -1803,6 +1811,57 @@ void test_caps_still_arriving_at_the_sniff_end_is_answered() {
     CHECK_EQ(fusb302::caps_count() - caps0, 1u);
     CHECK_EQ(request_on_the_wire(), true);
     CHECK_EQ(g_phy.sent, 0);
+    end_start_test();
+}
+
+// The source's GoodCRC to the cable sits in the FIFO as Auto-CRC comes on, and its caps land right behind it, before the K2 looks again:
+// the chip GoodCRC'd them, so there is no resend, and a drop ends in the source's Hard Reset (Thunderbolt 3 dock, 2026-12-22). late: how
+// many INTERRUPTB reads pass before I_GCRCSENT shows (the read next to the caps can be too early).
+void test_caps_acked_behind_the_backlog_are_answered(int late) {
+    attach_for_start();
+    fusb302::service();
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0u);
+    g_txfifo.clear();
+    g_log.clear();
+    g_usb.clear();
+    const std::uint32_t caps0 = fusb302::caps_count();
+    push_frame(0xC0, std::uint16_t(0x500F | (2u << 6)),
+               {0xFF00A041u, 0x180005ACu, 0x00000000u, 0x00010001u, 0x11082048u});
+    push_frame(0xC0, std::uint16_t(0x0001 | (2u << 6)), {});   // the source's GoodCRC to the cable
+    send_caps_5v3a();
+    g_phy.pending = false;
+    g_reg[0x3F] = 0;
+    g_gcrc_late = late;
+    for (int i = 0; i < 6; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(usb_has("the chip did send those caps a GoodCRC"), true);
+    CHECK_EQ(fusb302::caps_count() - caps0, 1u);
+    CHECK_EQ(request_on_the_wire(), true);
+    CHECK_EQ(g_phy.sent, 0);
+    end_start_test();
+}
+
+// I_GCRCSENT after dropped caps is no proof when another message came in, or a spoof answers SOP': the Baseus 140W Hard Resets on a
+// Request to caps nobody GoodCRC'd. spoof: the hook goes on right after the drop; else an SOP' question lands behind the caps.
+void test_a_goodcrc_to_something_else_never_answers_dropped_caps(bool spoof) {
+    attach_for_start();
+    fusb302::service();
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0u);
+    g_txfifo.clear();
+    g_log.clear();
+    g_usb.clear();
+    const std::uint32_t caps0 = fusb302::caps_count();
+    send_caps_5v3a();
+    if (!spoof) push_frame(0xC0, std::uint16_t(0x100F | (2u << 6)), {0xFF00A001u});
+    g_phy.pending = false;                                   // no resend: the copy alone decides
+    g_gcrc_late = spoof ? 4 : 3;                             // the chip's GoodCRC, to the SOP' question
+    fusb302::service();
+    if (spoof) fusb302::set_sop_prime_hook(+[](std::uint8_t, std::uint16_t, std::span<const std::uint8_t>) {});
+    for (int i = 0; i < 12; i++) { g_ms += 1; fusb302::service(); }
+    fusb302::set_sop_prime_hook(nullptr);
+    CHECK_EQ(usb_has("caps during the attach sniff had no GoodCRC"), true);
+    CHECK_EQ(usb_has("the chip did send those caps a GoodCRC"), false);
+    CHECK_EQ(fusb302::caps_count() - caps0, 0u);
+    CHECK_EQ(request_on_the_wire(), false);
     end_start_test();
 }
 
@@ -5208,6 +5267,37 @@ void test_floating_cc_line_is_not_attached_and_says_so() {
     CHECK_EQ(never_rd_on_both_lines(0), true);
     CHECK_EQ(sw0_rd(), 0u);                                  // the probe's Rd comes off again: idle stays Rd-less
     floating_end();
+}
+// A toggling dual-role source (Thunderbolt dock, 2026-12-22): a scan catches its Rp with no Rd and its Rd phase under our probe,
+// the next scan finds nothing at all. That is not a floating line: a floating net reads the same on every scan.
+void test_toggling_port_is_not_logged_as_a_floating_line() {
+    floating_world(1700, 0);
+    g_lvl_nord[0] = 1700; g_lvl_rd[0] = 0; g_lvl_nord[1] = 6;
+    g_log.clear(); g_usb.clear(); g_usb_fmt.clear();
+    for (unsigned k = 0; k < 12; k++) {
+        g_lvl_nord[0] = k & 1 ? 6 : 1700;   // one scan period each
+        for (unsigned t = 0; t < 500; t += 20) { g_ms += 20; fusb302::sink_vbus(0); fusb302::poll(); fusb302::service(); }
+    }
+    CHECK_EQ(usb_has("Floating CC"), false);
+    CHECK_EQ(int(fusb302::active_cc()), 0);
+    floating_end();
+}
+// The classifier's verdict names it, once: it flaps to "no source" while a probed line is blanked, which is not a new port.
+void test_dual_role_verdict_is_logged_once_per_port() {
+    reset_world();
+    fusb302::init();
+    auto said = [] { int n = 0; for (const auto& f : g_usb_fmt) n += f.find("Dual-role port") != std::string::npos; return n; };
+    g_log.clear(); g_usb.clear(); g_usb_fmt.clear();
+    g_ms += 20000;
+    for (int k = 0; k < 6; k++) {
+        fusb302::set_wait_kind(raguard::WaitKind::DualRolePort); g_ms += 500;
+        fusb302::set_wait_kind(raguard::WaitKind::NoSource); g_ms += 500;
+    }
+    CHECK_EQ(said(), 1);
+    g_ms += 20000;   // gone for a while: the next one is named again
+    fusb302::set_wait_kind(raguard::WaitKind::DualRolePort);
+    CHECK_EQ(said(), 2);
+    fusb302::set_wait_kind(raguard::WaitKind::Unknown);
 }
 // A live link (VBUS up) is never probed: the passive pick stands as before and no Rd of ours touches the line.
 void test_floating_world_with_vbus_up_is_never_probed() {
@@ -8999,6 +9089,67 @@ void test_port_cable_leaves_a_spoof_the_user_armed() {
     port_end();
 }
 
+// Seen on hardware 2026-12-22: a port cable set for an earlier charger stayed armed after it left, and a source plugged in later
+// through a one-wire cable put its Rp on our own Ra: no attach until `stop`. Two ways out, both logged.
+void port_levels(int cc1, int cc2, int vbus, unsigned ms) {
+    for (unsigned i = 0; i < ms; i += 10) {
+        fusb302::sink_cc(cc1, cc2);
+        fusb302::sink_vbus(vbus);
+        port_loop(10);
+    }
+}
+void port_charger_leaves() {
+    g_lvl_nord[0] = g_lvl_nord[1] = 0;
+    g_lvl_rd[0] = g_lvl_rd[1] = 0;
+    g_lvl_ra1 = 0;
+}
+void test_port_cable_is_dropped_on_a_port_left_empty() {
+    port_world();
+    port_attach(kEprByte);
+    port_loop(2000);
+    port_levels(330, 1600, 5000, 2000);                 // the direct charger: CC1 read alive under the Ra
+    g_usb.clear();
+    port_charger_leaves();
+    port_levels(0, 0, 0, 20000);
+    CHECK_EQ(port_cable::holds(), true);                // a replug or a charger's power cycle keeps it
+    port_levels(0, 0, 0, 15000);
+    CHECK_EQ(usb_has("[PD] port cable 2 dropped: port empty"), true);
+    CHECK_EQ(port_cable::holds(), false);
+    CHECK_EQ(fusb302::ra_active(), false);
+    CHECK_EQ(g_pin[0], false);
+    port_end();
+}
+void test_port_cable_stays_over_a_long_pd_detach() {
+    port_world();
+    port_attach(kEprByte);
+    port_loop(2000);
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));
+    g_usb.clear();
+    port_charger_leaves();
+    port_levels(0, 0, 0, 120000);
+    CHECK_EQ(usb_has("dropped"), false);
+    CHECK_EQ(port_cable::holds(), true);
+    port_end();
+}
+void test_port_cable_is_dropped_when_a_source_sits_behind_its_ra() {
+    port_world();
+    port_attach(kEprByte);
+    port_loop(2000);
+    port_levels(330, 1600, 5000, 2000);                 // the direct charger: CC1 read alive under the Ra
+    port_charger_leaves();
+    port_levels(0, 0, 0, 3000);
+    g_usb.clear();
+    g_lvl_nord[0] = 3300;                               // a one-wire cable's source: Rp on our Ra, nothing on the Rd line
+    g_lvl_ra1 = 330;
+    port_levels(330, 6, 0, 1000);
+    CHECK_EQ(port_cable::holds(), true);                // a plug going in touches one line first
+    port_levels(330, 6, 0, 3000);
+    CHECK_EQ(usb_has("[PD] port cable 2 dropped: source on Ra"), true);
+    CHECK_EQ(port_cable::holds(), false);
+    CHECK_EQ(fusb302::ra_active(), false);
+    port_end();
+}
+
 void test_port_cable_is_dropped_on_a_one_wire_cable() {
     port_world();
     CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));
@@ -9334,6 +9485,9 @@ int main() {
     test_run_start_attach_answers_only_the_caps_retry();
     test_run_start_drops_a_queued_unacked_retry_too();
     test_caps_still_arriving_at_the_sniff_end_is_answered();
+    for (int late : {2, 3, 4, 5}) test_caps_acked_behind_the_backlog_are_answered(late);
+    test_a_goodcrc_to_something_else_never_answers_dropped_caps(false);
+    test_a_goodcrc_to_something_else_never_answers_dropped_caps(true);
     test_live_hard_reset_preserves_emarker_when_source_skips_sop_prime();
     test_reread_attach_on_passive_dark_line_sniffs_sop_prime_before_caps();
     test_wake_sniff_tries_passive_rd_on_rp_line_then_falls_back_to_vconn();
@@ -9381,6 +9535,8 @@ int main() {
     test_idle_wake_on_holds_one_rd_on_the_standby_line_and_off_releases_it();
     test_idle_wake_off_after_on_leaves_nothing_behind();
     test_floating_cc_line_is_not_attached_and_says_so();
+    test_toggling_port_is_not_logged_as_a_floating_line();
+    test_dual_role_verdict_is_logged_once_per_port();
     test_rp_with_a_load_still_attaches_through_the_rd_probe();
     test_floating_world_with_vbus_up_is_never_probed();
     test_floating_world_boot_scan_asks_the_monitor_for_vbus();
@@ -9504,7 +9660,8 @@ int main() {
     test_port_cable_the_auto_read_runs_after_the_chargers_cable_question();
     test_port_cable_stays_over_a_release();
     test_port_cable_stays_after_an_unused_contract_is_released();
-    test_port_cable_is_dropped_on_a_one_wire_cable();
+    test_port_cable_is_dropped_on_a_one_wire_cable(); test_port_cable_is_dropped_on_a_port_left_empty();
+    test_port_cable_stays_over_a_long_pd_detach(); test_port_cable_is_dropped_when_a_source_sits_behind_its_ra();
     test_port_cable_ends_when_something_else_takes_the_port();
     test_port_cable_pending_attach_is_cancelled_by_detach_and_cleared_by_stop();
     test_cable_asked_is_set_by_an_sop_prime_message_and_cleared_by_a_detach();

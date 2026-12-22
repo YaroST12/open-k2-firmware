@@ -6,6 +6,7 @@
 
 #include "k2/core/hot.h"
 #include "k2/fastcharge/fc_seq.hpp"
+#include "k2/drivers/crm.hpp"
 #include "k2/drivers/pins.hpp"
 #include "k2/fastcharge/vooc.hpp"
 #include "k2/drivers/regs.hpp"
@@ -21,7 +22,7 @@ namespace {
 
 // Core cycle counter (DWT) as the microsecond time base: SysTick cannot be used while interrupts
 // are masked. If the DWT does not run on this part, waits fall back to systick::delay_us.
-constexpr std::uintptr_t kDemcr = 0xE000EDFC, kDwtCtrl = 0xE0001000, kDwtCyccnt = 0xE0001004;
+constexpr std::uintptr_t kDemcr = 0xE000EDFC, kDwtCtrl = 0xE0001000;
 constexpr std::uint32_t kCyclesPerUs = systick::kSysclkHz / 1'000'000;
 constexpr std::uint32_t kResetHoldMs = 500;
 constexpr std::uint32_t kMaskedLimitUs = 20'000;
@@ -36,7 +37,7 @@ struct ModuleState {
 static_assert(kIdle == Pair{}, "kIdle must stay the zero Pair so g_st stays in .bss");
 constinit ModuleState g_st;
 
-inline std::uint32_t cyc() { return *reinterpret_cast<volatile std::uint32_t*>(kDwtCyccnt); }
+inline std::uint32_t cyc() { return systick::cycles(); }   // nominal cycles: kCyclesPerUs holds at every core clock
 
 void dwt_init() {
     *reinterpret_cast<volatile std::uint32_t*>(kDemcr) |= 1u << 24;   // TRCENA
@@ -96,7 +97,7 @@ struct HwIo {
 }  // namespace
 
 void init() {
-    crm().APB2EN |= Crm::APB2EN_GPIOA | Crm::APB2EN_GPIOB;
+    reg::crm().APB2EN |= Crm::APB2EN_GPIOA | Crm::APB2EN_GPIOB;
     // The ODR bits go low first, so a later switch to output never starts from a stale high level.
     for (const Pin& pin : {p::sw_pa7, p::sw_pb0, p::dp_dm_sw1, p::dp_dm_sw2}) pin.clear();
     idle();
@@ -126,11 +127,13 @@ namespace { bool g_clk_pb0; }
 void set_clock_pin(ClockPin c) { g_clk_pb0 = c == ClockPin::Pb0; }
 ClockPin clock_pin() { return g_clk_pb0 ? ClockPin::Pb0 : ClockPin::Pa7; }
 void set_dp(Drive d) {
+    if (d != kIdle.dp) crm::full_clock();   // whoever leaves the passive idle times what follows
     if (d == Drive::Listen && g_clk_pb0) d = Drive::Sniff;   // both D+ pins floating digital inputs
     apply(p::sw_pa7, p::sw_pb0, dp_pins(d));
     g_st.drive.dp = d;
 }
 void set_dm(Drive d) {
+    if (d != kIdle.dm) crm::full_clock();
     apply(p::dp_dm_sw1, p::dp_dm_sw2, dm_pins(d));
     g_st.drive.dm = d;
 }
@@ -143,6 +146,7 @@ void idle() {
 }
 
 void play(std::span<const Step> steps) {
+    crm::full_clock();   // before the first deadline is taken: the switch can wait a millisecond
     const std::uint32_t total = fc::total_us(steps);
     if (total > kMaskedLimitUs || !g_st.dwt) {     // long lists run with interrupts on
         HwIo io{g_st.dwt ? cyc() : 0};

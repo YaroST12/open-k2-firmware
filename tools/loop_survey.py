@@ -78,6 +78,7 @@ def row(name, loop, lcd0, lcd1, diag):
         "paint_px": lcd1.get("paint_px", 0) - lcd0.get("paint_px", 0),
         "paint_ms": lcd1.get("paint_ms", 0) - lcd0.get("paint_ms", 0),
         "usb_poll_gap_max_ms": (diag or {}).get("poll_gap_max_ms"),
+        "busy_pct": loop.get("busy_pct"), "worst_stage": loop.get("worst_stage"), "worst_stage_ms": loop.get("worst_stage_ms"),
         "over": loop["loop_max_ms"] > CEILING_MS or loop["svc_max_ms"] > SVC_CEILING_MS,
     }
 
@@ -87,12 +88,12 @@ def report_md(head, dwell_s, rows, notes):
           f"Dwell {dwell_s} s per page. Ceilings: pass gap {CEILING_MS} ms, PD service gap {SVC_CEILING_MS} ms "
           "(report only). Buckets <=1 <=2 <=5 <=10 <=20 <=50 <=100 >100 ms.", "",
           "| page | worst pass ms | its px | loop max ms | PD svc max ms | passes >20 ms | paint px | paint ms | "
-          "USB poll gap ms | pass gap histogram | PD service gap histogram |",
-          "|---|---|---|---|---|---|---|---|---|---|---|"]
+          "USB poll gap ms | busy % | pass gap histogram | PD service gap histogram |",
+          "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for r in rows:
         md.append(f"| {r['page']}{' **OVER**' if r['over'] else ''} | {r['page_worst_ms']:.1f} | {r['page_worst_px']} | "
                   f"{r['loop_max_ms']} | {r['svc_max_ms']} | {r['passes_over_20ms']} | {r['paint_px']} | {r['paint_ms']} | "
-                  f"{r['usb_poll_gap_max_ms']} | {' '.join(map(str, r['loop_hist'].values()))} | "
+                  f"{r['usb_poll_gap_max_ms']} | {r['busy_pct']} | {' '.join(map(str, r['loop_hist'].values()))} | "
                   f"{' '.join(map(str, r['svc_hist'].values()))} |")
     if notes:
         md += ["", "## Notes", ""] + [f"- {n}" for n in notes]
@@ -135,7 +136,7 @@ def survey(a):
         r = row(name, loop, lcd0, lcd1, diag)
         rows.append(r)
         print(f"{name:12s} worst pass {r['page_worst_ms']:7.1f} ms ({r['page_worst_px']} px)  loop max {r['loop_max_ms']} ms  "
-              f"PD svc max {r['svc_max_ms']} ms  >20 ms passes {r['passes_over_20ms']}{'  OVER' if r['over'] else ''}",
+              f"PD svc max {r['svc_max_ms']} ms  >20 ms passes {r['passes_over_20ms']}  busy {r['busy_pct']} %{'  OVER' if r['over'] else ''}",
               flush=True)
     remote("page", "home")
     ping1 = remote("ping")

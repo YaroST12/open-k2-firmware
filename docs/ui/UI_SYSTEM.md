@@ -4,6 +4,7 @@ The design language of the K2 screen, measured from the charger test.
 
 Updated 2026-12-15: Link, Compat Setup, the place, Battery and K2 identities on section text rows (5.17)
 Updated 2026-12-22: PD Spec results two to a row (5.10), Lines volts two to a row, Log facts, the K2 header scrolls, one contract form, Scan protocols in Tools
+Updated 2026-12-22: Ripple plot, Envelope row (0.2)
 Updated 2026-12-19: test names Scan protocols / Validate PD Spec; the step walk, the PD sweeps and Then PD Spec left the charger test
 
 - **Reference.** The charger-test flow is the language every page speaks. The user named it the reference.
@@ -56,7 +57,11 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
 - Two-view stops (user 2026-12-05, merge lab Q4-Q6): Numbers = Readings (`DetailPage`) | Lines (`LinesPage`); Graph = Trends (`GraphsPage`) | Ripple (`RipplePage`). Each view stays its own page and `Page` id.
   - Entered at the top level, a short PLUS shows the second view and MINUS the first (`ring::view_flip`, `Ui::view_switch`). The strip names the other view on that key (`Lines` / `Numbers`, `Ripple` / `Trends`) and leaves the other key blank.
   - OK keeps the view's own action (Graphs Zoom, Ripple settings, nothing on Readings / Lines).
-  - Ripple's settings rows use the kit value editor (`value_edit.hpp`). OK toggles Capture and Trigger. OK opens Time / div and Scale; - / + step them (stopping at the ends, applied at once); OK or Back closes.
+  - Ripple's settings rows use the kit value editor (`value_edit.hpp`). OK toggles Capture, Trigger and Envelope. OK opens Time / div and Scale; - / + step them (stopping at the ends, applied at once); OK or Back closes.
+  - Ripple's plot: header p-p (`PA1` in front until the VBUS factor is measured), frequency, RMS, then the chips time/div and mV/div (`A` = auto) and HOLD.
+    The numbers cover 500 ms. The dotted grid is 4 x 4 divisions with 0 mV in the middle; dim dashes at the left edge mark the extremes of the 500 ms; amber edge
+    pixels and an amber `PA1 clipped` mean the signal leaves the scale or the pin's range; a trace at or below the noise floor is grey. Envelope keeps the rows
+    the trace has covered in `kOkT`. The page ticks every 43 ms (`RipplePage::kRefreshMs`), other pages every 100 ms. Why: `docs/research/ripple-scope.md`.
   - The masthead names the view (`NUMBERS` / `LINES`, `TRENDS` / `RIPPLE`) in the ring and entered. The opposite rail is the view's own, one rule for every view page (Readings and Trends PK W / SAG V / PK A, Lines and Ripple V / A / W).
   - The stop keeps the view last shown (`Ui::views_`, RAM, Readings / Trends at boot).
   - Readings has no line volts (CC1, CC2, D+, D-: Lines view only); its receipt is 6 rows.
@@ -162,6 +167,19 @@ on the place page.
 | Footer | Info `Nothing measuring` / `Ends under 50mA for 60s` / `Discharge starts by itself`; Ok `Round trip 80.0% efficient` / `Run 7 saved`; Caution `Run not saved to flash`, `Phase cut by a power loss`; Error `No power monitor`; a refusal (`Last run not saved yet`) for 2.5 s |
 | Running dot | while a run measures or waits: a 5 x 5 `kFocus` square at content (219, 0) on every page but a QR code (`Ui::draw_release_notice`); the page repaints whole once when the run stops |
 | Bench row | `No run`, `Charging 1h05m, 12.34Wh`, `Charged 12.34Wh, waiting`, `Round trip 80.0%`, `Discharged 9.87Wh`, `Cut short, 12.34Wh`; battery icon |
+
+### 0.4b Bench supply, Fuse, Charge limit
+
+`GuardPage` (`src/ui/ui_guard.cpp`, three rows in Tools after Battery, mastheads `SUPPLY`, `FUSE`, `CHG LIM`) over `k2::guard`. One page class, tested in `tests/test_ui_guard.cpp`.
+
+| part | rule |
+|---|---|
+| Live values | volts and amps in font 48, the state word beside them (`CV`, `CC`, `ARMED`, the trip), then one status line: what runs, what ended it, or what the cut could not do |
+| List | the action first, then its settings. OK opens a value, a second OK takes the fine step, a third closes it. Values are locked while the fuse or limit is armed |
+| Confirm | above 5 V, a link reset for an inline device and a retry take a second OK; Back or a move cancels |
+| Back | `Stop` while the supply is on; long Back leaves with the output on |
+| A cut by itself | a toast on any page: `Fuse tripped. Output off`, `Charge limit. Still 5V` |
+| Over temp | a dim `n/a` row: the connector NTC is not calibrated |
 
 ### 0.5 Changed parts
 

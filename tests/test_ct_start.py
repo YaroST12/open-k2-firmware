@@ -126,7 +126,9 @@ class FakeK2:
     """The START screens as the firmware has them: Review -OK-> Review with the confirm window -OK-> (refuse | waiting |
     run); the run starts by itself when the wait ends (or, with `wait_fails`, the K2 is back on Review with a message).
     OK in `waiting` cancels the START (back to review, nothing started), as on the device. One stage poll = 0.5 s."""
-    def __init__(self, wait_polls=0, refuse=False, silent=False, stuck_review=False, wait_fails=False, list_warn=False):
+    def __init__(self, wait_polls=0, refuse=False, silent=False, stuck_review=False, wait_fails=False, list_warn=False,
+                 changed=0):
+        self.changed = changed          # confirms the K2 refuses because the reading changed (a re-announce under the window)
         self.stage, self.run, self.wait_left = "review", 5, 0
         self.wait_polls, self.refuse, self.silent, self.stuck_review = wait_polls, refuse, silent, stuck_review
         self.wait_fails, self.list_warn = wait_fails, list_warn
@@ -137,6 +139,8 @@ class FakeK2:
         if self.stage == "review" and not self.stuck_review:
             if not self.confirm_open:
                 self.confirm_open = True        # the first OK: the window opens, the stage stays Review
+            elif self.changed:
+                self.changed, self.confirm_open = self.changed - 1, False   # "confirm refused": back on Review, nothing done
             elif self.refuse:
                 self.stage, self.confirm_open = "refuse", False
             elif self.list_warn:
@@ -206,6 +210,13 @@ class StartRun(unittest.TestCase):
         self.assertEqual(r, ct_start.FAILED)
         self.assertEqual(k2.presses, 2)    # the refusal is the K2's answer: no new confirmation, no second Rd
 
+    def test_a_confirm_refused_for_a_changed_reading_is_opened_again(self):
+        # 2026-12-21: a Xiaomi chain re-announce landed inside the confirmation; the second window's confirm was never pressed
+        k2 = FakeK2(changed=1)
+        r, _ = self.go(k2)
+        self.assertEqual(r, ct_start.STARTED)
+        self.assertEqual(k2.presses, 4)
+
     def test_the_list_warning_is_printed_and_start_anyway_is_pressed(self):
         k2 = FakeK2(list_warn=True)
         err = io.StringIO()
@@ -241,6 +252,69 @@ class StartRun(unittest.TestCase):
         r, _ = self.go(k2)
         self.assertEqual(r, ct_start.FAILED)
         self.assertEqual(k2.presses, 1)
+
+    def test_a_remote_error_while_the_run_goes_on_is_polled_again(self):
+        # 2026-12-21: one status poll answered an error and the script ended with a traceback while the run went on
+        calls = []
+
+        def fake_ct(link, a):
+            if a.test_cmd == "status":
+                calls.append(1)
+                if len(calls) == 1:
+                    raise ct_start.kr.RemoteError(2, ct_start.kr.CMD_CHARGER_TEST)
+                return {"state": "done", "run_id": 6}
+            return {"state": "done", "run_id": 6, "steps": []}
+
+        class FakeLink:
+            tap = None
+
+            def __init__(self, *a):
+                pass
+
+            def call(self, cmd, payload=b""):
+                return ct_start.kr.Response(cmd, 1, 0, b"")
+
+        class FakeTransport:
+            def __init__(self, path=None, wait_sec=0.0):
+                pass
+
+            def close(self):
+                pass
+
+        class FakeWalk:
+            def __init__(self, link):
+                self.log = []
+
+            def where(self):
+                return ("home", 0)
+
+            def to_algorithms(self):
+                return True
+
+            def pick_all(self):
+                return True
+
+            def press(self, *a):
+                return True
+
+        with patch.dict(os.environ, {"K2_TRANSPORT": "hid"}), \
+             patch.object(ct_start.k2_lock, "acquire", lambda *a, **k: None), \
+             patch.object(ct_start.k2_lock, "release", lambda: None), \
+             patch.object(ct_start.kr, "RemoteLink", FakeLink), \
+             patch.object(ct_start.kr, "LinuxHidTransport", FakeTransport), \
+             patch.object(ct_start, "Walk", FakeWalk), \
+             patch.object(ct_start, "preflight", lambda link: None), \
+             patch.object(ct_start, "run_id_of", lambda link: 5), \
+             patch.object(ct_start, "start_run", lambda *a, **k: ct_start.STARTED), \
+             patch.object(ct_start.kr, "cmd_charger_test", fake_ct), \
+             patch.object(ct_start.kr, "charger_cable", lambda link, choice=None: {"choice": "builtin", "choice_seq": 1, "run": "off"}), \
+             patch.object(ct_start.kr, "charger_level", lambda link, level: level), \
+             patch.object(ct_start.charger_summary, "summarize", lambda r: "SUMMARY"), \
+             patch.object(ct_start.time, "sleep", lambda s: None), \
+             contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            rc = ct_start.main(["--wait", "5"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(calls), 2)
 
     def test_press_rpc_timing_out_is_tolerated(self):
         k2 = FakeK2()

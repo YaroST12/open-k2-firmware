@@ -43,6 +43,11 @@ constinit ModuleState g_st;
 constexpr std::uintptr_t kDemcr = 0xE000EDFC, kDwtCtrl = 0xE0001000, kDwtCyccnt = 0xE0001004;
 inline std::uint32_t cyc() { return *reinterpret_cast<volatile std::uint32_t*>(kDwtCyccnt); }
 void count(std::uint16_t& c) { if (c != 0xFFFFu) c++; }
+#ifdef K2_HOST_PINS
+constexpr std::uint32_t at_clock(std::uint32_t full) { return full; }
+#else
+inline std::uint32_t at_clock(std::uint32_t full) { return timing::cycles_at(full, systick::div()); }   // the AHB divider in force
+#endif
 
 [[gnu::noinline]] void half_bit_slow(Bus bus) {
     if (bus == Bus::Ina) {
@@ -59,12 +64,13 @@ void half_bit(Bus bus) {
     if (bus == Bus::Ina) {
         if (!g_st.dwt_ok) [[unlikely]] { half_bit_slow(bus); return; }
         const std::uint32_t start = cyc();
-        while (cyc() - start < timing::kInaHalfBitCycles) {}
+        const std::uint32_t n = at_clock(timing::kInaHalfBitCycles);
+        while (cyc() - start < n) {}
         return;
     }
     if (g_st.fusb_speed == FusbSpeed::Slow) [[unlikely]] { half_bit_slow(bus); return; }
-    const std::uint32_t start = cyc();
-    while (cyc() - start < timing::kHalfBitCycles) {}
+    const std::uint32_t n = at_clock(timing::kHalfBitCycles), start = cyc();
+    while (cyc() - start < n) {}
 }
 
 [[gnu::noinline]] void count_stretch_timeout(Bus bus) {
@@ -108,8 +114,8 @@ struct BusCtx {
             scl_m,
             sda_m,
             is_ina ? 0u : scl_m,
-            is_ina ? timing::kInaLowCycles : timing::kLowCycles,
-            is_ina ? timing::kInaHighCycles : timing::kHighCycles,
+            at_clock(is_ina ? timing::kInaLowCycles : timing::kLowCycles),
+            at_clock(is_ina ? timing::kInaHighCycles : timing::kHighCycles),
 #ifndef K2_HOST_PINS
             gpio(Port::B),
             reinterpret_cast<volatile std::uint32_t*>(kDwtCyccnt),

@@ -483,18 +483,20 @@ then PdLow). The unit and wire IDs did not change, only the order.
    the PD unit, so the modes it finds run in the same attach; see "Xiaomi unit (SVID 0x2717)" below). It has no algorithm of
    its own: it rides the fixed or the PPS selection.
 
-   **Full-current PPS row**: the PPS rows of an APDO request 1 A. The last row of each PPS APDO
-   requests the APDO's top voltage at its whole advertised current (11 V 5 A on a 5-11 V 5 A APDO, 20 V 2 A on a 5-20 V
-   2 A one). The cable limit the planner uses for every row clamps it (`cable_ma`: 3 A when the cable was not read, 5 A
-   read or EPR-proven; a spoofed identity does not change it).
-   - The row is an ordinary PPS row: same pass band, not continuous, not a probe. It is left out when it would repeat the 1 A
-     row (an APDO of 1 A or less).
-   - Its label states the requested current ("PPS 11V 3A" on an unread cable, "11V 5A ✓" in the summary's PPS group). The
-     other PPS rows keep showing the advertised one.
-   - A failing full row marks the PD group failed on the report card (it is not a continuous row, so the PPS range entries
-     are unaffected).
-   - Host tools tell it from a Xiaomi mode row by the row flag (bit 6, `mi`). Without the flag (an older firmware) they use the
-     request: a plan row asks 5 A at most (`tools/step_label.py` `HUNT_MA`).
+   **Requested current** (user 2026-12-18). Every PD plan row asks its offer's maximum current at the row's level, clamped
+   to the cable (`cable_ma`: 3 A when the cable was not read, 5 A read or EPR-proven; a spoofed identity counts when nothing
+   physical was read). The K2 draws no load, so the current is a negotiation token and a pass says nothing about delivery.
+   - A row follows the list in hand: a re-announce that raises or lowers the offer's current re-reads it, and a lowered
+     current withdraws nothing while 1 A still fits.
+   - A Reject, a Hard Reset or a lost contract at the maximum is retried once at 1 A (`kFallbackRowMa`). A pass after that is
+     a caution, `max current failed` ("3A failed, 1A ok"); a failure after it fails the row as usual, with 1 A as its
+     request.
+   - A PPS APDO above 5 A gets one more row at its advertised current when the cable is vouched for above 5 A, else a neutral
+     `cable limit` skip that names it.
+   - A PPS row's label states the advertised current, or the requested one where the cable clamped it ("PPS 11V 3A" on an
+     unread cable).
+   - Host tools tell a plan row from a Xiaomi mode row by the row flag (bit 6, `mi`). Without the flag (an older firmware)
+     they use the request: a plan row asks 5 A at most (`tools/step_label.py` `HUNT_MA`).
 3. **Legacy / standard D+/D-**: QC2, QC3, QC3+ (with their Class B 20 V rows) and UFCS, a second PD-silent attach.
 4. **Risky units last**: PPS/AVS rows below 5 V (`latch-off-low-pps` / cut-and-recover), after their own detach and Pd
    attach (the `PdLow` unit; it never runs before `Pd`).
@@ -520,7 +522,7 @@ is unchanged (1000 ms after the stable start). Remote export, summary, web grid 
 report card stores the reason but not the flag bits (its detail byte is zeroed: the fast-charge codes share the values).
 
 **PD sweeps live in PD Spec** (user decision 2026-12-19). The charger test checks each offered fixed level and the PPS / AVS
-entry: the range rows at the min and the max and the full-current row. The PPS, SPR AVS and EPR AVS sweeps run only in PD Spec
+entry: the range rows at the min, the middle and the max. The PPS, SPR AVS and EPR AVS sweeps run only in PD Spec
 (`pd_spec.py`, Tools > Validate PD Spec). The charger test and PD Spec run alone: neither starts, waits for or embeds the other.
 - `k2_remote charger-sweep on` and `charger-avs-sweep on` answer BadArg and log `[TEST] pps/avs sweep refused: PD Spec runs the
   sweeps`; `off` answers Ok. `ct_start.py --sweep`, `--no-sweep` and `--avs-sweep` stop with an error naming `tools/pd_spec.py`.

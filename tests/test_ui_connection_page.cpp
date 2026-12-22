@@ -13,6 +13,7 @@
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "ui_stubs.h"
+#include "repaint_cover.h"
 #include "k2/core/held.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/kit.hpp"
@@ -566,6 +567,42 @@ static void test_proto_row_survives_the_row_cap() {
     const auto with_proto = show(ui, 0, t);
     CHECK(with_proto != no_proto);
     g_stub.vdm = {}; g_stub.contract = {}; g_stub.caps = {};
+}
+
+// Thunderbolt and DisplayPort: the Source tab gains TBT, TB max and DP rows for a partner that lists them (the
+// Cable tab its TB max row), and the longest values are drawn whole.
+static void test_thunderbolt_and_dp_rows() {
+    Ui &ui = fresh_ui();
+    ui.debug_link(true, 20000);
+    g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 1;
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+    g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+    pd::Emarker &em = g_stub.em;
+    em.valid = true; em.vid = 0; em.speed_str = "USB4 Gen4 (80G)"; em.max_current_a = 5; em.max_voltage_v = 50; em.max_power_w = 240;
+    em.type_c_plug = true; em.raw_vdos[4] = 0x000A2644;
+    g_stub.ul.family = usblink::Family::Usb32; g_stub.ul.mbps = 10000; g_stub.ul.conf = usblink::Confidence::Advertised;
+    uint32_t t = 21000;
+    ui.tick(t);
+    const auto plain = show(ui, 0, t);
+    const int rows_plain = cp(ui).result_rows();
+    show(ui, 1, t);
+    const int cable_plain = cp(ui).result_rows();
+    g_stub.ul.tbt_adv = g_stub.ul.dp_adv = true;
+    g_stub.ul.tbt_seen = g_stub.ul.dp_seen = usblink::AltSeen::Read;
+    g_stub.ul.dp_mode = 0x00003C46; g_stub.ul.tbt_mode = 1; g_stub.ul.cable = 1 | 4 << 2;
+    CHECK(show(ui, 0, t) != plain);
+    CHECK_EQ(cp(ui).result_rows(), rows_plain + 3);
+    show(ui, 1, t);
+    CHECK_EQ(cp(ui).result_rows(), cable_plain + 1);
+    // the outcome alone repaints the row
+    const auto read = show(ui, 0, t);
+    g_stub.ul.tbt_seen = usblink::AltSeen::Silent;
+    g_stub.ul.dp_mode = 0x00003F46;   // all six pin assignments
+    CHECK(show(ui, 0, t) != read);
+#ifdef K2_TRUNC_LOG
+    CHECK_EQ(k2::trunc::failures(), 0);
+#endif
+    g_stub.em = {}; g_stub.caps = {}; g_stub.ul = {};
 }
 
 // The Data row only appears when it says something the USB row does not: a plain rate that would just
@@ -2969,6 +3006,48 @@ static void test_cable_identity_positive_chips_and_no_trunc() {
     g_stub.em = {};
 }
 
+// An e-marker may declare VID 0 (a placeholder, pd::real_vid): the header's ID line and the ID row never print 0000:0000.
+static void test_cable_with_vid_0_shows_no_zero_ids() {
+    Ui &ui = fresh_ui();
+    make_inline(ui, 50000);
+    g_stub.pm_online = true;
+    pd::Emarker &em = g_stub.em;
+    em.valid = true; em.vid = 0; em.pid = 0; em.vendor_str = "Unknown"; em.speed_str = "USB 2.0"; em.latency_str = "<10 ns (~1 m)";
+    em.max_current_a = 5; em.max_voltage_v = 20; em.max_power_w = 100;
+    uint32_t t = 51000;
+    ui.tick(t);
+    ui.goto_page(kConnTabAlias + 1, t += 100);
+    settle(ui, t);
+    const Surface s = ui.context().screen;
+    const int bw = s.w, bh = kit::kPlaceListY - kit::kIdY, by = kit::kIdY;
+    std::vector<uint16_t> orig(size_t(bw * bh));
+    for (int y = 0; y < bh; y++)
+        std::memcpy(&orig[size_t(y * bw)], &g_panel[size_t((by + y) * LCD_WIDTH + s.x)], size_t(bw) * sizeof(uint16_t));
+    auto header_is = [&](const char *line) {
+        kit::Ident want;
+        want.name = text::conn::kSliceTagCable;
+        want.dim = ui.link().cable_stale();
+        want.head.put("5A 20V");
+        want.add("100W", kit::Ident::Plain);
+        want.add("2.0", kit::Ident::Outline);
+        want.line.put(line);
+        uint32_t sig = 0;
+        kit::paint_ident(s, want, true, sig);
+        bool eq = true;
+        for (int y = 0; y < bh; y++) {
+            eq = eq && !std::memcmp(&orig[size_t(y * bw)], &g_panel[size_t((by + y) * LCD_WIDTH + s.x)], size_t(bw) * sizeof(uint16_t));
+            std::memcpy(&g_panel[size_t((by + y) * LCD_WIDTH + s.x)], &orig[size_t(y * bw)], size_t(bw) * sizeof(uint16_t));
+        }
+        return eq;
+    };
+    CHECK(header_is("ID none, passive"));
+    dump_panel("k2_cable_vid0_header");
+    show(ui, 1, t);
+    CHECK(row_value_is(0, "none", kFaint));
+    dump_panel("k2_cable_vid0_rows");
+    g_stub.em = {};
+}
+
 static void test_device_place_telemetry_rows_and_live_repaints() {
     // 1. Live updates to ext.status, ext.batt_mfr, and iq.sink_ext trigger immediate repaints via dev_sig.
     Ui &ui = fresh_ui();
@@ -4641,6 +4720,7 @@ static void dump_cable_place_rotations(Ui &ui, uint32_t &t, const char *name) {
         char n[64];
         std::snprintf(n, sizeof n, "%s_rot%d", name, r);
         dump_panel(n);
+        CHECK_EQ(repaint_leaves(ui, n, t), 0);
     }
     ui.set_rotation(0, t += 100);
     settle(ui, t);
@@ -5140,6 +5220,7 @@ static void slice_dump(Ui &ui, uint32_t &t, const char *state, bool all_rot = fa
         char name[64];
         std::snprintf(name, sizeof name, "k2_slice_%s_rot%d", state, r);
         dump_panel(name);
+        CHECK_EQ(repaint_leaves(ui, name, t), 0);
     }
     if (all_rot) {
         ui.set_rotation(0, t += 100);
@@ -5955,6 +6036,7 @@ int main() {
     test_sink_tab_omits_empty_data_row();
     test_sink_tab_pwr_row_is_a_budget_without_pd();
     test_proto_row_survives_the_row_cap();
+    test_thunderbolt_and_dp_rows();
     test_data_row_only_when_it_adds_something();
     test_non_displayed_inputs_do_not_run_match_live();
     test_place_aliases_pick_tab();
@@ -5979,6 +6061,7 @@ int main() {
     test_device_place_standalone_and_self_powered_identify();
     test_place_two_page_info_and_actions();
     test_cable_identity_positive_chips_and_no_trunc();
+    test_cable_with_vid_0_shows_no_zero_ids();
     test_device_place_telemetry_rows_and_live_repaints();
     test_cable_read_emarker_ux_paths();
     test_cable_alone_miss_retries_until_back();

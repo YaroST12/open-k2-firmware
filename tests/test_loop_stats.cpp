@@ -82,7 +82,10 @@ static void test_stats_reset_clears_all_and_counts_passes() {
     s.note_pass(2, 9000, 11);
     s.note_pass(2, 1000, 0);
     CHECK_EQ(s.passes, 2u);
+    s.idle_us = 5000;
     s.reset(1234);
+    CHECK_EQ(s.idle_us, 0u);
+    CHECK_EQ(s.idle_before_us, 5000u);   // the closed window's sleep, for the read right after the reset
     CHECK_EQ(s.passes, 0u);
     CHECK_EQ(s.since_ms, 1234u);
     CHECK_EQ(s.loop.samples, 0u);

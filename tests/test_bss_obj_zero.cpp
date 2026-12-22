@@ -57,6 +57,17 @@ static void test_types_left_unconstructed_have_zero_defaults() {
     ZERO(pd::PresentRead);
     ZERO(pd::CapsAsk);
     ZERO(pd::SourceCaps);
+    ZERO(power::Metrics);
+    ZERO(pd::VbusPulse);
+    ZERO(pd::TrackScan);
+    ZERO(ctsweep::Summary);
+    ZERO(charger_test::HandoverInfo);
+    ZERO(charger_journal::RunMeta);
+    ZERO(ctcable::Choice);
+    ZERO(result_layout::LinePick);
+    ZERO(report_card::ListWarn);
+    ZERO(report_card::Identity);
+    ZERO(std::span<std::uint8_t>);
     ZERO(trig::Release);
     ZERO(report_card::ListTag);
     ZERO(raguard::PeakWindow);

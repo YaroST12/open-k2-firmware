@@ -39,7 +39,8 @@ inline constexpr std::uint8_t kRereadDefault = kRereadCapsExt | kRereadIdentity 
 inline constexpr std::uint8_t kRereadMaskAll = kRereadDefault | kRereadGetCap2;
 inline constexpr std::uint8_t kRereadMaskEvery = kRereadMaskAll | kRereadModes | kRereadMfrInfo | kRereadSinkCap;
 inline constexpr std::uint32_t kRereadRespMs = 250, kRereadTotalMs = 2500;
-inline constexpr unsigned kRereadModeSvids = 3;   // Discover Modes goes to at most this many SVIDs of the source
+// Discover Modes goes to at most this many SVIDs of the source, DisplayPort and Thunderbolt first (pd::id_modes_svid).
+inline constexpr unsigned kRereadModeSvids = 3;
 inline constexpr std::uint32_t kRereadAttachMs = 8000;   // longest wait for the contract
 inline constexpr std::uint32_t kRereadSettleMs = 1000;   // quiet time after the contract, before our first message
 
@@ -76,6 +77,7 @@ struct RereadStatus {
     bool avs_seen = false;          // one of them carried an SPR AVS APDO
     bool attaching = false;         // waiting for the contract (and the settle time): no step has started
     bool attach_failed = false;     // no contract within kRereadAttachMs: nothing was sent
+    std::uint8_t modes_silent = 0;  // Discover Modes with no answer: bit 0 Thunderbolt, bit 1 DisplayPort
 };
 
 // SPR AVS APDO: bits 31:30 = 11 (augmented), bits 29:28 = 10 (SPR AVS). Bits 29:28 = 01 is the EPR AVS APDO.

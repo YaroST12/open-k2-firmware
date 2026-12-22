@@ -199,8 +199,9 @@ static void test_button() {
 
 // The shell-drive hook (PC-link hourglass): control commands raise it, reads and an unknown id do not.
 struct ShellFake : Fake {
-    int seen = 0;
+    int seen = 0, port_cmds = 0;
     void shell_control_seen() { seen++; }
+    void port_command() { port_cmds++; }
 };
 
 static void test_shell_control_hook() {
@@ -214,6 +215,11 @@ static void test_shell_control_hook() {
     CHECK_EQ(f.seen, 1);
     run(f, request(0x02, 5, {1, 100, 0}), r);
     CHECK_EQ(f.seen, 2);
+    // the same commands are "another command" to a kept `pd attach` level; the host's own lease length is not
+    CHECK_EQ(f.port_cmds, 2);
+    run(f, request(static_cast<uint8_t>(k2::remote::Cmd::Lease), 6, {1, 60, 0}), r);
+    CHECK_EQ(f.seen, 3);
+    CHECK_EQ(f.port_cmds, 2);
 }
 
 static void test_state() {
@@ -2729,14 +2735,14 @@ static void test_debug_loop() {
 static void test_debug_stages() {
     Fake f; Frame r;
     f.stage_snap.peak_id = 5; f.stage_snap.peak_us = 42000; f.stage_snap.stalls = 3; f.stage_snap.n = 33;
-    f.stage_snap.over20[5] = 216; f.stage_snap.over20[30] = 1;
+    f.stage_snap.over20[5] = 216; f.stage_snap.over20[30] = 1; f.stage_snap.idle_ms = 0x01020304;
     CHECK_EQ(run(f, request(0x29, 1, {2, 0, 0}), r), 1);
-    check_header(r, 0x29, 1, Status::Ok, 10 + 33);
+    check_header(r, 0x29, 1, Status::Ok, 10 + 33 + 4);
     CHECK_EQ(f.stage_reset, false);
     check_bytes(r, kRspHeader, {5, 0x10, 0xA4, 0, 0, 3, 0, 0, 0, 33, 0, 0, 0, 0, 0, 216});
-    check_bytes(r, kRspHeader + 10 + 30, {1, 0, 0});
+    check_bytes(r, kRspHeader + 10 + 30, {1, 0, 0, 0x04, 0x03, 0x02, 0x01});   // the last two stages, then the sleep
     CHECK_EQ(run(f, request(0x29, 2, {2, 0, 1}), r), 1);   // the read that resets the window
-    check_header(r, 0x29, 2, Status::Ok, 10 + 33);
+    check_header(r, 0x29, 2, Status::Ok, 10 + 33 + 4);
     CHECK_EQ(f.stage_reset, true);
 }
 
@@ -3183,8 +3189,14 @@ static void test_active_pd_commands() {
     run(f, request(0x46, 11, {}), r);
     check_header(r, 0x46, 11, Status::Ok, 9 + 19);
     check_bytes(r, kRspHeader, {5, 2, 3, 4, 1, 0x40, 0x9C, 0, 0, 'U', 'S', 'B', '4', ' ', '4', '0', 'G', ' ', 'T', 'B', 'T', '4', ' ', '(', 'n', 'e', 'g', ')'});
-    run(f, request(0x46, 14, {1}), r);
-    check_header(r, 0x46, 14, Status::BadLength, 0);
+    run(f, request(0x46, 14, {1}), r);   // the detail block: tbt_seen, dp_seen, cable, adv, then five u32 words
+    check_header(r, 0x46, 14, Status::Ok, 24);
+    check_bytes(r, kRspHeader, {5, 6, 0x11, 3, 1, 0, 0, 0, 0x46, 0x3C, 0, 0, 0x01, 0x00, 0x08, 0x00,
+                                0x04, 0x03, 0x02, 0x01, 0x14, 0x13, 0x12, 0x11});
+    run(f, request(0x46, 15, {2}), r);
+    check_header(r, 0x46, 15, Status::BadArg, 0);
+    run(f, request(0x46, 16, {1, 0}), r);
+    check_header(r, 0x46, 16, Status::BadLength, 0);
     // PD_MATCH
     run(f, request(0x45, 12, {}), r);
     check_header(r, 0x45, 12, Status::Ok, 21);
@@ -4386,6 +4398,17 @@ static void test_arming_commands_arm_only_when_accepted_above_5v() {
     f.rq_result = {Status::NeedConfirm, 0};
     run(f, request(0x41, 5, {2, 0, 0, 0, 0, 0}), r);
     CHECK_EQ(f.lease_arms, 2);
+    f.guard_res = 3;                                                    // GUARD supply on: refused (its result byte) arms nothing
+    run(f, request(0x5F, 5, {6, 0, 0x28, 0x23, 0xE8, 3}), r);
+    CHECK_EQ(f.lease_arms, 2);
+    f.guard_res = 0;
+    run(f, request(0x5F, 5, {0, 2}), r);                                // nor does a status
+    CHECK_EQ(f.lease_arms, 2);
+    run(f, request(0x5F, 5, {6, 0, 0x28, 0x23, 0xE8}), r);
+    check_header(r, 0x5F, 5, Status::BadLength, 0);
+    run(f, request(0x5F, 5, {6, 0, 0x88, 0x13, 0xE8, 3}), r);           // on, at 5 V too: a supply dies with its host
+    CHECK_EQ(f.lease_arms, 3);
+    f.lease_arms = 2;
     f.rq_result = {};
 
     // pd attach: the default target is 5 V (no arm); above 5 V arms when accepted

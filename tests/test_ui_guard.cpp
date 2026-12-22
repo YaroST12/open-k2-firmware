@@ -1,0 +1,260 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+// Tools > Bench supply, Fuse and Charge limit (k2/ui/ui_guard.hpp) through the real Ui: what a key does to the guard service, the
+// second OK of a confirm, the value editor's coarse and fine steps, BACK as Stop, and every row in every state and rotation.
+#include <cstdio>
+#include <cstdlib>
+#include <string_view>
+
+#include "fake_lcd.h"
+#include "k2/guard/guard_hw.hpp"
+#include "k2/ui/ui.hpp"
+#include "k2/ui/ui_guard.hpp"
+#include "test_util.h"
+#include "ui_stubs.h"
+
+#define CHECK(cond) CHECK_EQ((cond) ? 1 : 0, 1)
+
+using namespace k2;
+namespace gd = k2::guard;
+void stub_guard_reset();
+
+namespace {
+gd::Facts g_f;
+std::uint32_t g_t = 1000;
+gd::Service& sv() { return gd::hw::service(); }
+
+// A PD source with fixed 5..20 V and PPS 5-21 V 3 A that the K2 holds at 5 V.
+void world() {
+    g_stub = {};
+    stub_guard_reset();
+    g_stub.pm_online = true;
+    g_stub.pm.vbus_mv = 5000;
+    static pd::SourceCaps caps;
+    caps = {};
+    caps.valid = true;
+    caps.num_pdos = 2;
+    caps.pdos[0] = {pd::PdoType::Fixed, 0x0801912C, 5000, 5000, 3000, 15000};
+    caps.pdos[1] = {pd::PdoType::Pps, 0xC9A4323C, 5000, 21000, 3000, 63000};
+    g_f = {};
+    g_f.now = 1000;
+    g_f.meter = g_f.host = g_f.ready = true;
+    g_f.own = gd::Own::Pd;
+    g_f.mv = 5000;
+    g_f.pos = 1;
+    g_f.c_mv = g_f.r_mv = 5000;
+    g_f.c_ma = 3000;
+    g_f.cap_mv = 36000;
+    g_f.caps = &caps;
+    static pd::SourceCaps info;
+    g_f.info = &info;
+    sv().poll(g_f);
+}
+
+// The service's world: a Request is granted at once, a Detach opens the port.
+void go(std::uint32_t ms) {
+    for (std::uint32_t e = 0; e < ms; e += 20) {
+        g_f.now += 20;
+        const gd::Act a = sv().poll(g_f);
+        if (a.k == gd::Act::K::Request) { g_f.pos = a.pos; g_f.c_mv = g_f.r_mv = a.mv; g_f.mv = a.mv; g_f.c_ma = a.ma; }
+        if (a.k == gd::Act::K::Release) { g_f.pos = 1; g_f.c_mv = g_f.r_mv = 5000; g_f.mv = 5000; }
+        if (a.k == gd::Act::K::Detach) { g_f.detached = true; g_f.ready = false; g_f.mv = 0; g_f.ma = 0; g_f.own = gd::Own::None; }
+    }
+}
+
+Ui& fresh_ui(int rot) {
+    static Ui* ui = nullptr;
+    delete ui;
+    ui = new Ui();
+    ui->init(g_t, false);
+    ui->set_rotation(std::uint8_t(rot), g_t);
+    ui->tick(g_t += 100);
+    return *ui;
+}
+
+void settle(Ui& ui) {
+    ui.tick(g_t += 300);
+    while (ui.painting()) ui.tick(g_t += 20);
+}
+
+void press(Ui& ui, Button b, int n = 1) {
+    while (n-- > 0) { ui.on_button(b, ButtonEvent::Short, g_t); settle(ui); }
+}
+
+const GuardPage* open(Ui& ui, Menu m) {
+    ui.goto_page(std::uint8_t(Page::Lines), g_t);
+    CHECK(ui.push_menu(m, g_t));
+    settle(ui);
+    return ui.guard_page(m);
+}
+
+void dump(const char* name, int rot) {
+    if (const char* dir = std::getenv("K2_DUMP")) {
+        char path[256];
+        std::snprintf(path, sizeof path, "%s/k2_guard_%s_r%d.panel", dir, name, rot);
+        if (FILE* f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
+    }
+}
+
+void test_supply_keys() {
+    world();
+    Ui& ui = fresh_ui(0);
+    const GuardPage* p = open(ui, Menu::Supply);
+    CHECK(p != nullptr);
+    CHECK_EQ(p->selected(), 0);
+    press(ui, Button::Plus);                                      // Volts
+    press(ui, Button::Ok);                                        // open: 1 V steps
+    press(ui, Button::Plus, 4);                                   // 9 V
+    press(ui, Button::Ok);                                        // 20 mV steps
+    press(ui, Button::Plus);
+    press(ui, Button::Ok);
+    press(ui, Button::Minus);
+    press(ui, Button::Ok);                                        // above 5 V: armed only
+    CHECK(p->armed());
+    CHECK(!sv().supply().on());
+    press(ui, Button::Plus);                                      // another key takes the confirm back
+    CHECK(!p->armed());
+    press(ui, Button::Minus);
+    press(ui, Button::Ok, 2);
+    CHECK(sv().supply().on());
+    CHECK_EQ(sv().supply().set_mv(), 9020);
+    CHECK_EQ(sv().supply().set_ma(), 1000);
+    go(3000); settle(ui);
+    CHECK(p->word() == "CV");
+    CHECK(p->status() == "PPS 9.02V");
+    CHECK(sv().supply_fuse().armed());                            // the output is never on without a fuse
+    press(ui, Button::Plus);                                      // a new setpoint waits for its own row
+    press(ui, Button::Ok); press(ui, Button::Plus); press(ui, Button::Ok, 2);
+    CHECK_EQ(sv().supply().set_mv(), 9020);
+    press(ui, Button::Minus);
+    press(ui, Button::Ok);
+    CHECK_EQ(sv().supply().set_mv(), 9020);
+    CHECK(p->armed());
+    press(ui, Button::Ok);
+    CHECK_EQ(sv().supply().set_mv(), 10000);
+    go(2000); settle(ui);
+    press(ui, Button::Back);                                      // Stop first, then leave
+    CHECK(!sv().supply().on());
+    CHECK_EQ(int(ui.menu()), int(Menu::Supply));
+    go(3000); settle(ui);
+    CHECK(g_f.detached);
+    CHECK(p->word() == "OFF");
+    press(ui, Button::Back);
+    CHECK(ui.guard_page(Menu::Supply) == nullptr);
+}
+
+void test_fuse_and_limit_keys() {
+    world();
+    Ui& ui = fresh_ui(1);
+    const GuardPage* p = open(ui, Menu::Fuse);
+    press(ui, Button::Ok);                                        // the default: 3 A, latch off, alarm inline: no confirm
+    CHECK(sv().fuse().armed());
+    CHECK_EQ(sv().fuse().cfg().oc_ma, 3000);
+    press(ui, Button::Plus);
+    press(ui, Button::Ok); press(ui, Button::Plus);               // locked while armed
+    CHECK_EQ(sv().fuse().cfg().ov_mv, 0);
+    go(1000); g_f.ma = 5000; go(40); settle(ui);
+    CHECK(p->word() == "TRIP");
+    go(2000); settle(ui);
+    CHECK(sv().latched());
+    press(ui, Button::Minus, 9);
+    press(ui, Button::Ok);                                        // Reset fuse
+    CHECK(!sv().latched());
+    CHECK(sv().fuse().armed());
+    CHECK(p->word() == "ARMED");
+    sv().fuse_off();
+    settle(ui);
+    press(ui, Button::Back);
+
+    world();
+    p = open(ui, Menu::ChargeLimit);
+    press(ui, Button::Plus, 7);                                   // Inline
+    press(ui, Button::Ok);
+    press(ui, Button::Minus, 7);
+    press(ui, Button::Ok);
+    CHECK(p->armed());                                            // resetting a device's link is armed by a second OK
+    CHECK(!sv().limiter().on());
+    press(ui, Button::Ok);
+    CHECK(sv().limiter().on());
+    press(ui, Button::Back);                                      // a page change leaves it running
+    CHECK(ui.guard_page(Menu::ChargeLimit) == nullptr);
+    go(1000);
+    CHECK(sv().limiter().on());
+    p = open(ui, Menu::ChargeLimit);
+    press(ui, Button::Ok);
+    CHECK_EQ(int(sv().limiter().why()), int(gd::Stop::User));
+}
+
+void walk(Ui& ui, const char* name, int rot) {
+    char nm[64];
+    const GuardPage* p = ui.guard_page(ui.menu());
+    for (int i = 0; i < p->list_state().count; i++) {
+        std::snprintf(nm, sizeof nm, "%s_%02d", name, i);
+        dump(nm, rot);
+        press(ui, Button::Ok);                                    // the open value (or the armed action)
+        std::snprintf(nm, sizeof nm, "%s_%02d_ok", name, i);
+        dump(nm, rot);
+        if (p->armed() || p->editing()) press(ui, Button::Back);
+        press(ui, Button::Plus);
+    }
+}
+
+void test_frames() {
+    for (int rot = 0; rot < 4; rot++) {
+        world();
+        Ui& ui = fresh_ui(rot);
+        CHECK_EQ(int(sv().supply_set(20000, 3000, true)), int(gd::Res::Ok));
+        go(3000);
+        g_f.ma = 2950;
+        go(60);
+        open(ui, Menu::Supply);
+        dump("supply_on", rot);
+        press(ui, Button::Plus); press(ui, Button::Ok); press(ui, Button::Plus);
+        dump("supply_edit", rot);
+        press(ui, Button::Back); press(ui, Button::Back);
+        go(3000); settle(ui);
+        dump("supply_off", rot);
+        world();
+        gd::FuseCfg c;
+        c.ov_mv = 48000; c.uv_mv = 12340; c.oc_ma = 12000; c.op_dw = 2400; c.delay_ms = 10000; c.retries = 5;
+        c.flags = gd::kFuseInverse | gd::kFuseResetInline;
+        sv().fuse_arm(c, true);
+        sv().fuse_off();
+        open(ui, Menu::Fuse);
+        walk(ui, "fuse", rot);
+        world();
+        c = {}; c.ov_mv = 4000;
+        g_f.mv = 47990; g_f.ma = 11990;
+        sv().fuse_arm(c, true);
+        go(20);
+        open(ui, Menu::Fuse);
+        dump("fuse_trip", rot);
+        for (const gd::Own own : {gd::Own::InlinePd, gd::Own::Fc}) {   // the longest lines: what the cut could not do
+            world();
+            g_f.own = own;
+            c = {}; c.oc_ma = 3000; c.flags = own == gd::Own::InlinePd ? 0 : gd::kFuseResetInline;
+            sv().fuse_arm(c, true);
+            go(1000); g_f.ma = 9000; go(12000);
+            open(ui, Menu::Fuse);
+            dump(own == gd::Own::InlinePd ? "fuse_alarm" : "fuse_fc", rot);
+        }
+        world();
+        gd::LimitCfg l;
+        l.mwh = 1000000; l.mah = 1000000; l.secs = 43200; l.tail_ma = 5000; l.start_ma = 10000; l.tail_s = 600; l.flags = gd::kFuseResetInline;
+        CHECK_EQ(int(sv().limit_arm(l, true)), int(gd::Res::Ok));
+        g_f.mv = 20000; g_f.ma = 11000; go(5000); g_f.ma = 3000; go(5000);
+        open(ui, Menu::ChargeLimit);
+        dump("limit_on", rot);
+        sv().limit_off();
+        settle(ui);
+        walk(ui, "limit", rot);
+    }
+}
+}  // namespace
+
+int main() {
+    test_supply_keys();
+    test_fuse_and_limit_keys();
+    test_frames();
+    return test_report("test_ui_guard");
+}

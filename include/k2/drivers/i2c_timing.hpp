@@ -108,6 +108,10 @@ static_assert(ns_floor(kInaLowCycles - kSkewCycles) + ns_floor(kInaHighCycles - 
 static_assert(ns_floor(kInaLowCycles - kSkewCycles - 1) < kInaLowNeedNs, "INA Fast-mode low count is minimal");
 static_assert(ns_floor(kInaHighCycles - kSkewCycles - 1) < kInaHighNeedNs, "INA Fast-mode high count is minimal");
 
+// A delay above, in cycles of a core at 240 MHz / div: never shorter than at the full clock (rounded up; the skew stays inside,
+// since from /2 on a GPIO write is one core cycle, crm::bus_cfg).
+constexpr std::uint32_t cycles_at(std::uint32_t full, std::uint32_t div) { return div == 1 ? full : (full + div - 1) / div; }
+
 // The fallback keeps the old bit-bang: 30 passes of a volatile-counter loop with a nop (about 11 core cycles a pass in the
 // shipping build, so about 1.4 us a delay, about 350 kHz).
 inline constexpr std::uint32_t kSlowPasses = 30;

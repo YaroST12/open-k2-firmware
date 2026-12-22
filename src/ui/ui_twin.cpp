@@ -1230,6 +1230,8 @@ void TwinPage::update(uint32_t now_ms) {
         if (charger_changed && !running()) hide_proof_ = true;   // another list: the last run's verdicts no longer describe it
     }
     if (running()) hide_proof_ = false;
+    // The rows predict from the charger's list: the driver drops a contract nobody uses after 30 s, and the list with it.
+    if (have_caps_ && !dev_src_) fusb302::sink_in_use();
     if (detail_ && !det_entry()) {                   // the open twin left the library (the shell deleted it)
         close_detail();
         return;

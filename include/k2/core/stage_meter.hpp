@@ -9,12 +9,18 @@
 // The guarded SuperVOOC trigger (k2/fastcharge/svooc_trig.hpp) resets it at each wake and reports the worst stage.
 // Two more windows, each with its own reset, idle left out: the shell's (`debug stages`: the longest stage and, per stage, the
 // passes over kLongUs) and a run's (PD Spec: the longest stage of the run, for its stall caution); stalls() counts the stages over
-// kStallUs since boot. The cycle counter runs at the core clock: under the idle low clock (60 MHz, never with a PD exchange in
-// flight) a stage reads 4x short.
+// kStallUs since boot. The cycle counter is the nominal one (systick::cycles()): 240 a microsecond at every core clock.
+// A K2_STAGESUM=1 build (EXTRA_CFLAGS=-DK2_STAGESUM=1, measuring only) also sums each stage and logs the sums with `debug loop`.
 #pragma once
 #include <array>
 #include <cstdint>
 #include "k2/core/strpack.hpp"
+#ifndef K2_STAGESUM
+#define K2_STAGESUM 0
+#endif
+#if K2_STAGESUM
+#include "k2/core/log.hpp"
+#endif
 
 namespace k2::stage {
 
@@ -22,7 +28,7 @@ namespace k2::stage {
 enum class Id : std::uint8_t {
     None, Idle, Usb, Shell, Msc, Remote, Capture, Fctrig, Transcap, Service, Buttons, Fusb302, Power, PowerSource, Dpsniff,
     Pdtrace, DiagLive, Adc, LoopGuard, Accel, Fastcharge, Boottrace, Session, RdComeback, Handback, Rescan, Survey,
-    Bbpersist, ReportCard, BootScreen, UiTick, Stack, Heartbeat, Battery, Memstat, Eekeep, SpecSave, FsPrep, JStage,
+    Bbpersist, ReportCard, BootScreen, UiTick, Stack, Heartbeat, Battery, Memstat, Eekeep, SpecSave, FsPrep, JStage, Guard,
     Count_
 };
 
@@ -67,6 +73,7 @@ constexpr const char* name(Id id) {
     case Id::SpecSave: return K2_P("specsave");
     case Id::FsPrep: return K2_P("fsprep");
     case Id::JStage: return K2_P("jstage");
+    case Id::Guard: return K2_P("guard");
     case Id::Count_: break;
     }
     return "?";
@@ -98,6 +105,9 @@ public:
     }
     void mark(Id next, std::uint32_t cyc, std::uint32_t ms) {
         const std::uint32_t dc = cyc - start_cyc_;
+#if K2_STAGESUM
+        sum_[static_cast<unsigned>(cur_)] += dc;
+#endif
         if (cur_ == Id::None || dc >= thresh_cyc_ || cur_ == Id::SpecSave) [[unlikely]] {
             record_slow(dc, ms);
         }
@@ -110,9 +120,18 @@ public:
     void shell_reset() {
         peak_ = {};
         long_ = {};
+#if K2_STAGESUM
+        sum_ = {};
+#endif
         floor_us_ = 0;
         update_thresh();
     }
+#if K2_STAGESUM
+    void log_sums() const {   // the shell window's; a window under 17 s, or a sum wraps
+        for (unsigned i = 0; i < sum_.size(); i++)
+            if (sum_[i] >= kCyclesPerUs * 100) K2LOG("[STAGE] %s %u us\n", name(static_cast<Id>(i)), unsigned(sum_[i] / kCyclesPerUs));
+    }
+#endif
     Peak peak() const { return peak_; }
     std::uint8_t long_count(Id id) const { return long_[static_cast<unsigned>(id)]; }
     void run_reset() {
@@ -164,6 +183,9 @@ private:
     Worst worst_{};
     Peak peak_{}, run_{};
     std::array<std::uint8_t, static_cast<unsigned>(Id::Count_)> long_{};
+#if K2_STAGESUM
+    std::array<std::uint32_t, static_cast<unsigned>(Id::Count_)> sum_{};
+#endif
 };
 
 inline Meter meter;

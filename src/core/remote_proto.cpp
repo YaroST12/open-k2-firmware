@@ -246,6 +246,7 @@ uint8_t legacy_reason(charger_test::Reason r, const charger_test::Step* step = n
     case R::NoQc2Level: return static_cast<uint8_t>(R::NoOffer);              // schema 1 has no "no QC2 level": the sweep is "not advertised"
     case R::QcFloor: return static_cast<uint8_t>(R::None);                    // schema 1 has no "floor above QC3 min": the sweep's plain pass
     case R::ScpFloor: return static_cast<uint8_t>(R::None);                   // nor "floor above SCP min"
+    case R::MaxRefused: return static_cast<uint8_t>(R::None);                 // nor "max current failed": the row passed (at 1 A)
     case R::NoContract: return static_cast<uint8_t>(R::NoSource);
     case R::EprRefused: return static_cast<uint8_t>(R::Request);
     case R::StayedPd: case R::BlockedByPd: return static_cast<uint8_t>(R::PdActive);
@@ -532,6 +533,7 @@ size_t encode_stages(std::span<uint8_t> out, const StageSnapshot &s) {
     w.fields(&s, kPack<K2_F(StageSnapshot, peak_id, 1), K2_F(StageSnapshot, peak_us, 4), K2_F(StageSnapshot, stalls, 4)>);
     w.u8(static_cast<uint8_t>(n));
     w.rows(s.over20.data(), n, kU8);
+    w.fields(&s, kPack<K2_F(StageSnapshot, idle_ms, 4)>);
     return w.size();
 }
 
@@ -854,9 +856,15 @@ size_t encode_match(std::span<uint8_t> out, const MatchSnapshot &s) {
     return w.size();
 }
 
-size_t encode_usb_link(std::span<uint8_t> out, const UsbLinkSnapshot &s) {
+size_t encode_usb_link(std::span<uint8_t> out, const UsbLinkSnapshot &s, bool detail) {
     using T = UsbLinkSnapshot;
     Writer w(out);
+    if (detail) {
+        w.fields(&s, kPack<
+            K2_F(T, tbt_seen, 1), K2_F(T, dp_seen, 1), K2_F(T, cable, 1), K2_F(T, adv, 1), K2_F(T, tbt_mode, 4),
+            K2_F(T, dp_mode, 4), K2_F(T, cable_tbt, 4), K2_F(T, ufp_vdo, 4), K2_F(T, dfp_vdo, 4)>);
+        return w.size();
+    }
     w.fields(&s, kPack<
         K2_F(T, family, 1), K2_F(T, tbt, 1), K2_F(T, conf, 1), K2_F(T, source, 1), K2_F(T, flags, 1),
         K2_F(T, mbps, 4)>);

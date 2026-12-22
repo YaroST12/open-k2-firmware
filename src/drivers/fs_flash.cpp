@@ -11,7 +11,6 @@
 
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/core/bbstore.hpp"
-#include "k2/drivers/crm.hpp"
 #include "k2/drivers/dpdm.hpp"
 #include "k2/drivers/flash.hpp"
 #include "k2/drivers/systick.hpp"
@@ -191,7 +190,7 @@ void split_call(packstore::Edge e) {
 }
 
 void log_split(const char* tag, const char* what, const Split& p, unsigned calls) {
-    const std::uint32_t per_ms = crm::hclk_hz() / 1000u;
+    constexpr std::uint32_t per_ms = systick::kReload;   // dpdm::cycles() are nominal
     const std::uint32_t busy = p.cyc / per_ms, flash_ms = p.flash_us / 1000u, read = p.read_cyc / per_ms, crc = p.crc_cyc / per_ms;
     const std::uint32_t known = flash_ms + read + crc;
     K2LOG("[FS] write %s %s: calls=%u busy=%ums flash=%ums read=%ums/%uB crc=%ums/%uB walk=%ums/%u other=%ums", tag, what, calls,
@@ -283,7 +282,7 @@ Bench flash_bench(bool words) {
     const std::uint32_t addr = g_bb.sector_addr(i);
     if (!flash::bench_sector(addr)) { b.err = BenchErr::NoSector; return b; }
     b.sector = static_cast<std::uint8_t>(i);
-    const std::uint32_t per_us = crm::hclk_hz() / 1'000'000u;
+    constexpr std::uint32_t per_us = systick::kSysclkHz / 1'000'000u;
     constexpr unsigned kBytes = 512;
     static_assert(kBytes <= scratch::kSize);
     const scratch::Lease lease(K2_P("flash.bench"));   // the pattern: off the stack (the remote path is deep)

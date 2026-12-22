@@ -36,6 +36,7 @@
 #endif
 #include "k2/ui/ui_diagnosis.hpp"
 #include "k2/ui/ui_battery.hpp"
+#include "k2/ui/ui_guard.hpp"
 #include "k2/ui/ui_connection.hpp"
 #include "k2/ui/ui_share.hpp"
 #include "k2/ui/ui_pages.hpp"
@@ -114,7 +115,7 @@ inline constexpr std::size_t kLongestMenuChain =
               arena_bytes<BatteryPage, SharePage>(), arena_bytes<QrTestPage>(),
               arena_bytes<UsbLinkPage>(), arena_bytes<CtSettingsPage>(), arena_bytes<ToolsPage, TriggerPage>(),
               arena_bytes<ToolsPage, CardsPage, SharePage>(), arena_bytes<ToolsPage, DiagnosisPage>(),
-              arena_bytes<ToolsPage, SpoofPage>()
+              arena_bytes<ToolsPage, SpoofPage>(), arena_bytes<ToolsPage, GuardPage>()
 #if K2_TWIN
               , arena_bytes<ToolsPage, TwinPage>(),
               arena_bytes<ToolsPage, CardsPage, CompatPage>(),
@@ -350,6 +351,7 @@ public:
     const DiagnosisPage &diagnosis_page() const { return *find<DiagnosisPage>(Menu::Diagnosis); }
     // The Battery place while Menu::Battery is on the stack, else nullptr (host tests).
     const BatteryPage *battery_page() const { return find<BatteryPage>(Menu::Battery); }
+    const GuardPage *guard_page(Menu m) const { return find<GuardPage>(m); }   // Supply, Fuse or ChargeLimit (host tests)
     // Top submenu; Menu::Count when none is open.
     Menu menu() const { return depth_ ? stack_[depth_ - 1] : Menu::Count; }
     // Page index for the remote: the rotation page, or kMenuPageBase + menu while one is open.
@@ -382,6 +384,7 @@ public:
     void repaint(uint32_t now_ms);
     // True while a multi-pass page switch, clear, or sliced field repaint still has slices queued for subsequent ticks.
     bool painting() const { return paint_pending_ && !paint_off_; }
+    bool opening() const { return timing_in_flight_ && !paint_off_; }   // a page's first paint is under way
     // Idle power (k2/core/idle.hpp): with painting off, tick() keeps every model and sample running but draws nothing, and
     // pump_paint() returns at once (the panel is asleep or about to be). Switching it back on repaints the whole screen
     // from the current data, so nothing stale survives a sleep. Off draws still land in lcd's drop gate if anything paints
@@ -584,6 +587,7 @@ public:
     // The hand-back (k2/core/handback.hpp), fed by the main loop: the toast when its Hard Reset went out, and the Sink
     // slice's "Replug for fast charge" hint while the far sink stays on Type-C current after it.
     void note_handback(uint32_t now_ms);
+    void note_guard(FooterTone tone, std::string_view text, uint32_t now_ms) { ctx_.toast.show(tone, text, now_ms, 8000); }   // a fuse, a limit or the supply ended on its own
     void set_replug_hint(bool on) { replug_hint_ = on; }
     bool replug_hint() const { return replug_hint_; }
     pclink::State pc_link() const { return pc_state_; }
@@ -640,6 +644,7 @@ private:
     // `entering`: the page is about to be (re)entered (set_page), so its paint is the entry stage's, not the one on screen.
     bool page_opaque(Page p, bool entering = false) const;
     static bool menu_opaque(Menu m);
+    void clear_menu_gap();   // for the incoming opaque menu, before its paint: the band under the list, when the page leaves it alone
     bool clear_for_incoming(uint32_t now_ms, PageIf &outgoing, bool incoming_opaque, bool detach_rows = true);   // returns ctx_.blank for the paint
     void erase_outgoing(uint32_t now_ms, PageIf &outgoing);
     void paint_incoming(uint32_t now_ms, uint32_t t0, bool blank);

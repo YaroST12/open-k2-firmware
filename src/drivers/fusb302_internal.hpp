@@ -41,6 +41,7 @@ using phy::Reg;
 inline constexpr std::uint8_t kAddr = 0x22;   // the chip's I2C address
 
 inline constexpr std::uint8_t kIntHardRst = 1u << 0;
+inline constexpr std::uint8_t kIntGcrcSent = 0x01;   // INTERRUPTB: the chip sent a GoodCRC (Auto-CRC)
 inline constexpr std::uint8_t kIntTxSent = 1u << 2;
 inline constexpr std::uint8_t kIntRetryFail = 1u << 4;
 inline constexpr std::uint8_t kRxEmpty = 1u << 5;
@@ -232,6 +233,7 @@ struct EmkRetry {
 struct State {
     std::uint8_t device_id{}, active_cc{};
     std::uint8_t float_cc{};   // detect_cc_orientation(): lines (bit0 CC1, bit1 CC2) high with no Rd and empty under our Rd probe
+    std::uint8_t float_n{};    // scans in a row that read float_cc so: a floating net does every time, a toggling port does not
     // INTERRUPTA clears on read, and clear_irqs() / transmit() read it for other reasons. A Hard Reset from the source that
     // they happen to catch is kept here for service() (Baseus 140W, Black Box 2026-11-04: it fell in the read after the caps,
     // was lost, and the Request that followed went out on a link the source had already torn down).
@@ -268,6 +270,7 @@ struct State {
     bool hr_sniff = false;
     bool sniff_hold = false;           // an attach sniff held Auto-CRC off on the last tick
     bool rx_pre_ack = false;           // whole frames sat in the RX FIFO when the sniff turned Auto-CRC on: none got our GoodCRC
+    bool gcrc_sent = false;            // the chip sent a GoodCRC (I_GCRCSENT) since the sniff turned Auto-CRC on
     bool cable_this_attach = false;
     std::uint32_t attach_at_ms = 0;
     bool tx_allowed = false;
@@ -375,6 +378,7 @@ struct State {
     unsigned scan_sample_n = 0;
     std::uint32_t cc_recheck_at = 0;   // rate limit of the Rd-window re-check (kCcRecheckMinMs)
     std::uint32_t scan_sig_x = 0;   // detect_cc_orientation(): the last logged scan signature, stored inverted (starts as "none")
+    std::uint32_t drp_ms = 0;       // set_wait_kind: the last dual-role verdict (0 = none yet), so one port is named once
     std::uint32_t tx_start_us = 0;  // micros() right after the last transmit() wrote TX_START (the Request latency's start)
     std::uint32_t vconn_on_ms = 0;  // when VCONN went on; the settled reading is logged ~5 ms later
     std::uint32_t ident_blocked_log_ms = 0;   // active_tick(): the last "[ID] blocked" line (one a second)
@@ -419,6 +423,8 @@ struct State {
     std::array<BootNote, kBootReadbacks> readbacks{};
     std::array<pd::CcSample, 6> scan_samples{};   // the last attach scan's comparator samples, for the Rd-window re-check
     HeldRx rx_held{};
+    HeldRx caps_late{};                // the last caps dropped as un-GoodCRC'd, until the chip shows it did send one (caps_late_ms)
+    std::uint32_t caps_late_ms = 0;
     pd::Identity ident_identity{};
     pd::ExtInfo ident_ext{};
     std::array<std::uint16_t, pd::kMaxSvids> ident_svids{};
@@ -433,7 +439,8 @@ struct State {
     alignas(pd::Probe) std::uint8_t probe_raw[sizeof(pd::Probe)]{};   // report-card source probe: never retries, ends within kProbeTotalMs
     alignas(pd::Interrogate) std::uint8_t iq_raw[sizeof(pd::Interrogate)]{};  // inline interrogation: an inline transmitter, ends within pd::kIqTotalMs plus its resets
 };
-static_assert(sizeof(State) - sizeof(State::iq_raw) < 4096, "every State member must start in reach of a 12-bit offset");
+// Code size only: an offset past 12 bits costs an extra instruction. The OPPO lab probe build, whose Sink is larger, is let off.
+static_assert(K2_OPPO_PROBE || sizeof(State) - sizeof(State::iq_raw) < 4096, "every State member must start in reach of a 12-bit offset");
 extern State g_st;
 
 }  // namespace k2::fusb302::detail

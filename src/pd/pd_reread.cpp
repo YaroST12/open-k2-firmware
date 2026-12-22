@@ -81,6 +81,7 @@ void Reread::step_done(bool ok, bool refused) {
 void Reread::query_done(Reply r) {
     if (r == Reply::Got) modes_got_++;
     else if (r == Reply::Refused) modes_refused_++;
+    else st_.modes_silent |= modes_svid_[modes_i_] == 0x8087 ? 1 : modes_svid_[modes_i_] == 0xFF01 ? 2 : 0;
     pace_until_ = now_ + opts_.pace_ms;
     awaiting_ = tx_pending_ = tx_sent_ = false;
     if (++modes_i_ < modes_n_) return;
@@ -101,11 +102,14 @@ void Reread::build(const RereadLink& link) {
             break;
         }
         case RereadStep::Modes: {
-            if (!modes_loaded_) {   // the first kRereadModeSvids SVIDs of the source, the PD SID itself excluded
+            if (!modes_loaded_) {   // up to kRereadModeSvids SVIDs of the source, the PD SID itself excluded
                 modes_loaded_ = true;
                 modes_n_ = modes_i_ = modes_got_ = modes_refused_ = 0;
-                for (std::uint16_t s : link.svids)
-                    if (s && s != kPdSvid && modes_n_ < kRereadModeSvids) modes_svid_[modes_n_++] = s;
+                for (unsigned i = 0; modes_n_ < kRereadModeSvids; i++) {
+                    const std::uint16_t s = id_modes_svid(link.svids, i);
+                    if (!s) break;
+                    if (s != kPdSvid) modes_svid_[modes_n_++] = s;
+                }
             }
             if (!modes_n_) {   // nothing to ask about: no claim either way, and no pause for a message that is not sent
                 st_.skipped_mask |= reread_bit(st_.step);

@@ -984,6 +984,7 @@ void arm_attach_sniff() {
     g_st.attach_at_ms = systick::millis();
     g_st.caps_acked = false;
     g_st.engine.cable = {};
+    g_st.engine.usb.on_cable_reset();
     g_st.crc_on = false;
     g_st.crc.reset();
     write_sw1();
@@ -1768,9 +1769,6 @@ raprobe::Refusal ra_probe(const raprobe::Args &a, VbusFn vbus_mv, raprobe::Resul
 bool ra_probe_running() { return g_st.retry_lock != er::Lock::Off && g_st.retry.owner == Owner::Probe; }
 
 bool presence_start() {
-#ifndef K2_HOST_PINS
-    if (crm::hclk_div() != 1) return false;   // the low clock slows the ADC sweep the sample times assume
-#endif
     if (rap_begin(raprobe::Args{}, g_st.vbus_source, false) != raprobe::Refusal::None) return false;
     g_st.retry.tail = true;
     return true;
@@ -2367,6 +2365,9 @@ void log_vdm(std::uint16_t header, std::span<const std::uint8_t> payload) {
     const pd::VdmInfo& v = (header >> 8) & 1 ? g_st.engine.vdm : g_st.engine.sink_vdm;
     K2LOG("[VDM] hdr=0x%08X SVID=0x%04X (%s) type=%u cmd=%u\n", unsigned(hdr), unsigned(hdr >> 16),
                 pd::svid_name(hdr >> 16).c_str(), cmd_type, cmd);
+    if (cmd_type == 1 && cmd == 3)   // Discover Modes: the mode VDOs as sent
+        for (std::size_t i = 4; i + 3 < payload.size(); i += 4)
+            K2LOG("[VDM] Mode %d=0x%08X\n", int(i / 4), unsigned(k2::le::get32(&payload[i])));
     if (cmd_type != 1 || (hdr >> 16) != pd::kSvidPd) return;
     if (cmd == 1 && v.identity.valid) {
         K2LOG("[VDM] Identity: VID=0x%04X (%s) PID=0x%04X bcd=0x%04X%s%s\n", v.identity.vid,
@@ -2453,6 +2454,7 @@ void reread_housekeeping(std::uint32_t now) {
     if (!reread_running() && g_st.reread_log_pending) {
         g_st.reread_log_pending = false;
         const pd::RereadStatus& rs = reread().status();
+        g_st.engine.usb.on_modes_silent(rs.modes_silent);
         const unsigned held = g_st.engine.caps.valid ? g_st.engine.caps.num_pdos : 0;
         pdtrace::mark(pdtrace::kMarkReread, std::uint16_t(0x8000 | (rs.skipped_mask << 8) | rs.ok_mask),
                       std::uint16_t((rs.avs_seen ? 0x8000 : 0) | (rs.caps_rx << 8) | rs.pdos_last));
@@ -2619,7 +2621,13 @@ void set_inline(bool on) {
 void set_wait_kind(raguard::WaitKind kind) {
     g_st.wait_kind = kind;
     // The toggle outlives the attach (our Rd voids the trace: Unknown); an empty port or a steady Rp ends it.
-    if (kind == raguard::WaitKind::DualRolePort) g_st.drp_seen = true;
+    if (kind == raguard::WaitKind::DualRolePort) {
+        // the verdict flaps to NoSource while a probed line is blanked: named again only after 10 s without it
+        const std::uint32_t now = systick::millis();
+        if (g_st.drp_ms == 0 || now - g_st.drp_ms >= 10000) K2LOG("[PD] Dual-role port on CC: its Rp comes and goes\n");
+        g_st.drp_ms = now | 1;
+        g_st.drp_seen = true;
+    }
     else if (kind == raguard::WaitKind::NoSource || kind == raguard::WaitKind::ChargerWaiting) g_st.drp_seen = false;
     ident_result_gate(systick::millis());
 }
@@ -2939,6 +2947,7 @@ bool idle_wake() { return g_st.idle_wake.enabled(); }
 void set_run_owner(bool on) { g_st.run_owner = on; }
 bool run_owner() { return g_st.run_owner; }
 bool ra_active() { return g_st.ra; }
+NetLevels net_levels() { return {g_st.cc1_mv.get(), g_st.cc2_mv.get(), g_st.vbus_mv.get()}; }
 std::uint8_t ra_one_wire() { return g_st.ra && g_st.wire != emkra::kCc1Alive ? g_st.wire : std::uint8_t(0); }
 // ra-on-the-cable-cc, the other orientation: attached on CC2, CC1 dead under the Ra (a direct plug reads its Rp over the Ra, ~0.32 V
 // at 3 A, or the VCONN it then supplies). Fed from sink_cc() with each fresh ADC reading while attached in the mode.
@@ -3257,7 +3266,9 @@ void detect_cc_orientation() {
         K2LOG("[EMKRA] source on CC1 under the Ra, no Rp on CC2 for %u ms: a one-CC cable (VBUS %d mV)\n", unsigned(emkra::kUnderRaMs),
               int(g_st.vbus_mv.get()));
     }
-    if (floating != g_st.float_cc && floating != 0)
+    // Named after three equal scans: a toggling dual-role port's Rd phase lands under the probe now and then (set_wait_kind names it).
+    g_st.float_n = floating != g_st.float_cc ? 1 : std::uint8_t(std::min(g_st.float_n + 1, 4));
+    if (floating != 0 && g_st.float_n == 3 && !g_st.drp_seen)
         K2LOG("[FUSB302] Floating CC (lines %u): high with no Rd, nothing under our Rd; not a source, not attached (adc cc1=%d cc2=%d mV)\n",
               unsigned(floating), int(g_st.cc1_mv.get()), int(g_st.cc2_mv.get()));
     g_st.float_cc = floating;

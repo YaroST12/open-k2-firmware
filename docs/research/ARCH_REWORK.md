@@ -1,6 +1,6 @@
 # Main-loop architecture rework
 
-Updated 2026-12-13: prose pass.
+Updated 2026-12-13: prose pass. 2026-12-23: core clock and page switches, before and after.
 
 > **Status (2026-12-13):** phase 1, E1, E2 and step 4 (overdraw) are done (`k2/arch-e1`); E3's key queue is in
 > `src/core/main_loop.cpp`. Steps 5 to 7 are open.
@@ -375,6 +375,41 @@ The host numbers above are the prediction. In particular:
   ~1-2 ms, and what stays over 10 ms is the CC scan (13-24 ms, unattached only) and other blocking driver calls;
 - Home should show passes over 100 ms on a repaint (open Home from another page), after E1 ~10-15 % longer;
 - the shell's `lcd show` prints `service_us=1000` after E1 (`service_px` / `dma_service_px` before).
+
+### The core at 120 MHz, 2026-12-22
+
+Same 48 V K2, same Thunderbolt 3 dock (one 5 V 3 A offer), same commands. Before = 1.4.3-73-b4f98210 (core fixed at 240 MHz) for the
+paints, and 1.4.3-121 forced to 240 MHz for the loop: `debug loop` had no busy share before. After = 1.4.3-160-c1fe90db with the
+automatic clock, what a user gets. Whole-page paint in ms, from the log's `[UI] full=`, 1 to 3 switches per page:
+
+| Page | Before | After | Change | Repaint at a steady 120 MHz (1.4.3-121) |
+|---|---|---|---|---|
+| Home | 56.7 | 59.0 | +4 % | 99.0 |
+| Link | 84.7 | 57.9, 63.0 | -29 % | 112.9 (with the old clear) |
+| Graphs | 53.1 | 53.1, 54.7 | +1 % | 75.6 |
+| Charger test | 42.7 | 44.9 | +5 % | 58.1 |
+| Detail | 45.1 | 41.7 | -8 % | 59.0 |
+| Settings | 45 to 46.5 | 42.7, 43.1 | -6 % | 54.5 |
+| Lines | 47.8 | 47.4 | -1 % | 55.7 |
+
+Loop survey, 10 s per page (worst paint pass ms / loop max ms / PD service max ms / busy %):
+
+| Page | Before, 240 MHz | After, automatic |
+|---|---|---|
+| Home | 7.8 / 8 / 3 / 10.1 | 14.2 / 14 / 3 / 16.7 |
+| Link | 14.7 / 16 / 3 / 9.8 | 14.4 / 16 / 4 / 15.6 |
+| Graphs | 9.3 / 10 / 3 / 9.2 | 12.4 / 12 / 4 / 15.0 |
+| Charger test | 10.9 / 12 / 2 / 8.9 | 11.5 / 11 / 4 / 14.5 |
+| Detail | 6.8 / 7 / 2 / 8.5 | 6.5 / 6 / 3 / 13.7 |
+| Diag | 0 / 6 / 2 / 9.2 | 0 / 7 / 3 / 14.6 |
+| Lines | 14.4 / 15 / 15 / 9.1 | 14.9 / 15 / 15 / 13.0 |
+| Settings | 19.4 / 20 / 20 / 10.1 | 20.1 / 21 / 21 / 15.0 |
+
+- The goal was 30 %. The core clock is down 50 %. A page switch is 30 % faster nowhere but, nearly, on Link; the other pages stay
+  within 8 %, at one to three samples each.
+- Pixels sent by a switch (host count, not timed on the K2): Trigger, Tools, USB link and Battery 1.8 to 1.0 screens, Ripple 1.82 to 1.13.
+- The busy share is up by half: the same work on half the clock. The K2 is still idle 83 % of the time on Home.
+- Lines and Settings are over the 10 ms PD service ceiling before and after, probably the detached CC scan (ROADMAP "Current bugs").
 
 Two differences from the host:
 

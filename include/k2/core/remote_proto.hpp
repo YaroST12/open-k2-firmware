@@ -292,7 +292,7 @@
 //                                    bright / dim_bright / dim_after / off_after are the saved settings; force, force_div and
 //                                    wake_remote are RAM only. The reply is the state after the change. state 0 active, 1 dim, 2 off;
 //                                    bright_now = the level the backlight is asked for now; panel 0 awake, 1 asleep, 2 waking;
-//                                    hclk_div = the AHB divider in force (1 = 240 MHz); blocked = why the low clock is refused (idle_hw
+//                                    hclk_div = the AHB divider in force (1 = 240 MHz); blocked = who holds 240 MHz (idle_hw
 //                                    Block bits); idle_s = seconds since the last activity; clock_src = the PLL source crm::init() found (0 unknown, 1 HEXT crystal, 2 HICK fallback: the crystal did not start), hext_wait = failed
 //                                    crystal-stable polls before it was (crm::kHextTries when never). BadLength for a payload that does not match
 //                                    its mask (or a mask above 0x7F), BadArg for a value out of range. Any request other than the
@@ -552,6 +552,28 @@
 //                                    (Service::continue_run); answers the status block.
 //                                    Wrong length BadLength, unknown op BadArg.
 // ---- end PD Stress --------------------------------------------------------------------------------------------------------------
+// ---- Power guard: programmable fuse, charge limiter, bench supply (k2/guard) ---------------------------------------------------
+//   0x5F GUARD       req op(1) [args]  rsp per op (pure handler: k2/guard/guard_wire.hpp). Little endian; a refusal is Ok + the
+//                                    result byte (guard::Res: 0 ok, 1 busy, 2 bad arg, 3 needs the confirm byte, 4 a fuse is
+//                                    tripped, 5 no monitor, 6 inline, 7 not on).
+//                                    Every status block starts with which(1) result(1) flags(1: bit0 monitor, bit1 a run owns the
+//                                    ports, bit2 detached, bit3 latched, bit4 contract) own(1: guard::Own) cut(1: guard::CutState)
+//                                    resets(1) cut_ms(2) mv(2) ma(2).
+//                                    op 0 status, args which(1: 0 fuse, 1 limiter, 2 supply).
+//                                    op 1 fuse arm, args confirm(1) cfg(16: flags fast_pct retries retry_s ov_mv(2) uv_mv(2)
+//                                    oc_ma(2) op_dw(2) delay_ms(2) blank_ms(2)); the confirm is for the inline reset and retries.
+//                                    op 2 fuse off (clears a trip), op 3 clear a trip and arm again.
+//                                    Fuse block (40): state why retries_done bits(bit0 a retry waits, bit1 a reboot ended it,
+//                                    bit2 the supply's fuse tripped) cfg(16) trip_mv(2) trip_ma(2) over_ms(2) gap_ms(2).
+//                                    op 4 limiter arm, args confirm(1) cfg(20: mwh(4) mah(4) secs(4) tail_ma(2) start_ma(2)
+//                                    tail_s(2) flags(1) 0). op 5 limiter off.
+//                                    Limiter block (52): on why peak 0 cfg(20) uwh(4) uah(4) secs(4) tail_ms(4).
+//                                    op 6 supply on or a new setpoint, args confirm(1) mv(2) ma(2); arms the host lease.
+//                                    op 7 supply off (5 V, then detach).
+//                                    Supply block (56): state mode end pos type trip epr 0 set_mv set_ma goal_mv req_mv trim_mv
+//                                    walk_mv requests settle_ms step lo hi level_ma ov_mv oc_ma trip_mv trip_ma over_ms gap_ms.
+//                                    op 8 trace, args first(1): rsp n(1) trip(1: 1-based, 0 none) k(1) { mv(2) ma(2) dt_ms(2) } x k:
+//                                    the samples around the last trip.
 //   0x32 FC          req op(1) [args] [args]  rsp state proto fail scan_flags scan_step target_mv(2) vbus_mv(2)
 //                                    num_results(1) { proto outcome mv(2) } x num_results
 //                                    op 0 status; op 1 reset (to 5 V, then passive idle);
@@ -656,6 +678,7 @@
 #include <span>
 #include <string_view>
 #include "k2/battery/battery_wire.hpp"
+#include "k2/guard/guard_wire.hpp"
 #include "k2/core/bootinfo.hpp"
 #include "k2/core/change_events.hpp"
 #include "k2/core/fs_maint.hpp"
@@ -777,6 +800,7 @@ enum class Cmd : uint8_t {
                          // journaled; draft selection bit 27 in CHARGER_TEST schema 2). rsp [on(1)]. Busy while a run is active.
     EmarkerProbe = 0x56,    // optional [vconn_pc]: the silent-cable-chip probe, raw ADC samples only -> see encode_ra_probe (k2/pd/ra_probe.hpp); a refusal = Busy + [raprobe::Refusal], a bad argument = BadArg + [raprobe::ArgError]
     LoopProbe = 0x57,       // off(2): the loop probe's stored result file, chunked, see the layout above
+    Guard = 0x5F,           // power guard: fuse / charge limiter / bench supply, see the layout above (k2/guard)
     Battery = 0x58,         // battery efficiency recorder: status / start / end / next / finish / config / list / read / continue, see above
     ChargerSvoocCap = 0x59, // [] reads, [mode(1)] sets (0 off, 1 on, 2 USB-A) the SuperVOOC ceiling stage of the next charger run (opt-in,
                          // an Options flag, not journaled). rsp [mode, end, why, asks, word(2), vmax_mv(2), stop_ms(2)]: the latest
@@ -811,7 +835,7 @@ inline constexpr Cmd kCmdIds[] = {
     Cmd::ChargerUnits, Cmd::ChargerCable, Cmd::ChargerHunt, Cmd::ChargerSweep, Cmd::ChargerAvsSweep, Cmd::BootInfo, Cmd::Memory, Cmd::Power,
     Cmd::PdStress, Cmd::EmarkerProbe, Cmd::LoopProbe, Cmd::Diagnose, Cmd::TraceHid, Cmd::Battery, Cmd::ChargerSvoocCap,
     Cmd::PdSpec, Cmd::ChargerLevel, Cmd::MiCableAuth, Cmd::PdLimit, Cmd::ChargerSweepDepth,
-    Cmd::Settings, Cmd::CdcStream, Cmd::ChargerScpSweep, Cmd::Events,
+    Cmd::Settings, Cmd::CdcStream, Cmd::ChargerScpSweep, Cmd::Events, Cmd::Guard,
 };
 
 constexpr bool cmd_ids_unique() {
@@ -1405,15 +1429,18 @@ static_assert(kLoopSnapshotBytes <= kMaxRspPayload);
 // Which main-loop stage stalled (DebugLcd op 2, k2/core/stage_meter.hpp), since boot or the last reset of this window: the longest
 // non-idle stage (id u8, us u32), the stalls over kStallUs since boot (u32), then n u8 and, per stage id 0..n-1, its passes over
 // 20 ms (u8, saturating). Ids name k2::stage::Id (tools/k2_remote.py STAGE_NAMES).
-inline constexpr size_t kStageSlots = 48;
+// Then idle_ms u32: the main loop's wfi time in the loop window (op 1's elapsed_ms; with the reset flag the window that op 1's
+// reset just closed), so 1 - idle / elapsed is the CPU's busy share.
+inline constexpr size_t kStageSlots = 44;
 struct StageSnapshot {
+    uint32_t idle_ms = 0;
     uint8_t peak_id = 0;
     uint32_t peak_us = 0, stalls = 0;
     uint8_t n = 0;
     std::array<uint8_t, kStageSlots> over20{};
 };
 inline constexpr size_t kStageSnapshotHead = 10;
-static_assert(kStageSnapshotHead + kStageSlots <= kMaxRspPayload);
+static_assert(kStageSnapshotHead + kStageSlots + 4 <= kMaxRspPayload);
 // The flash ops (DebugLcd op 3 [3, op, flags]): reset the store totals of the LcdSnapshot (op 0), set the interrupts-during-wait
 // switch (op 1, flags = k2::flash::kIrqErase | kIrqProgram, RAM only, off at boot), or run the bench (k2::fs::flash_bench)
 // on one blank debug-ring sector: program 256 half-words or 128 words (the word-programming trial), then erase it back. The
@@ -1648,12 +1675,20 @@ constexpr size_t kMatchMaxRows = 11;
 // b2 billboard), mbps u32, text...]. family: 0 unknown 1 low speed 2 full speed 3 USB2 4 USB3.2 5 USB4 6 USB4v2;
 // tbt 0..3 = none / TBT3 / TBT4 / TBT5; confidence 0..3 = none / hint / advertised / negotiated; source 0 none
 // 1 D+/D- 2 identity 3 cable 4 Enter_USB 5 Enter_Mode TBT 6 DP alt 7 Data_Reset; text is the short UI line.
+// Request byte 1 asks for the detail block instead (older firmware: BadLength): [tbt_seen, dp_seen (usblink::AltSeen:
+// 0 none 1 listed 2 NAK 3 busy 4 no reply 5 read 6 entered), cable (b0 e-marker seen, b1 active, b4:2 USB speed code),
+// adv (b0 Thunderbolt listed, b1 DisplayPort listed), tbt_mode u32, dp_mode u32, cable_tbt u32, ufp_vdo u32,
+// dfp_vdo u32]: the words as sent, 0 = not read.
 struct UsbLinkSnapshot {
     uint8_t family = 0, tbt = 0, conf = 0, source = 0, flags = 0;
     uint32_t mbps = 0;
     std::array<char, 28> text{};
     uint8_t text_len = 0;
+    uint8_t tbt_seen = 0, dp_seen = 0, cable = 0, adv = 0;
+    uint32_t tbt_mode = 0, dp_mode = 0, cable_tbt = 0, ufp_vdo = 0, dfp_vdo = 0;
 };
+constexpr size_t kUsbLinkDetail = 4 + 5 * 4;
+static_assert(kUsbLinkDetail <= kMaxRspPayload);
 // MEMORY payload: the memstat::Snapshot on the wire (see the 0x36 block above).
 using MemorySnapshot = memstat::Snapshot;
 constexpr size_t kMemoryPayload = 11 * 4 + 2 + 1 + 1 + 4 + 6;
@@ -1688,7 +1723,7 @@ constexpr size_t power_set_len(uint8_t mask) {
     if (mask & kPowerWake) n += 1;
     return n;
 }
-// Whether a request counts as activity for the idle machine (wakes the screen, holds the full clock). The read-only
+// Whether a request counts as activity for the idle machine (wakes the screen). The read-only
 // queries do not: a monitoring script polling the K2 must not keep its screen lit. Everything not listed does count,
 // so a new command is conservative by default. POWER with no payload is a read; any POWER with a payload is a change.
 constexpr bool wakes_screen(Cmd cmd, size_t payload_len) {
@@ -1755,6 +1790,7 @@ inline constexpr ShellRule kShellRules[] = {
     {Cmd::QRTest, ShellKind::Ops, shell_ops(kQrTestShow, kQrTestStop)},
     {Cmd::PdStress, ShellKind::Ops, shell_ops(kPdStressStart, kPdStressStop)},
     {Cmd::PdSpec, ShellKind::Ops, shell_ops(kPdSpecStart, kPdSpecStop)},
+    {Cmd::Guard, ShellKind::Ops, shell_ops(1, 2, 3, 4, 5, 6, 7)},
     {Cmd::Battery, ShellKind::Ops, shell_ops(1, 2, 3, 4, 5, 8)},   // wire ops: start, end phase, next, finish, config, continue
     {Cmd::CdcStream, ShellKind::Read},   // the CDC streams and the log tap only read the K2 out
     {Cmd::Events, ShellKind::Read},      // change events: a page's keepalive, never a control
@@ -1939,7 +1975,7 @@ size_t encode_emarker(std::span<uint8_t> out, const EmarkerSnapshot &e, uint8_t 
 size_t encode_identity(std::span<uint8_t> out, const IdentitySnapshot &s);
 size_t encode_pd_trigger(std::span<uint8_t> out, const PdTriggerSnapshot &s);
 size_t encode_match(std::span<uint8_t> out, const MatchSnapshot &s);
-size_t encode_usb_link(std::span<uint8_t> out, const UsbLinkSnapshot &s);
+size_t encode_usb_link(std::span<uint8_t> out, const UsbLinkSnapshot &s, bool detail);
 size_t encode_memory(std::span<uint8_t> out, const MemorySnapshot &s);
 size_t encode_fs_check(std::span<uint8_t> out, const FsCheckInfo &c);
 size_t encode_fs_scrub(std::span<uint8_t> out, const FsScrubInfo &s);
@@ -2178,6 +2214,7 @@ concept Backend = requires(B &b, uint8_t u8, uint16_t u16, bool on) {
     { b.diagnose(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // same shape (Cmd::Diagnose)
     { b.trace_hid(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // same shape (Cmd::TraceHid, validated by the dispatcher)
     { b.battery(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;    // same shape (Cmd::Battery)
+    { b.guard(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;      // same shape (Cmd::Guard)
     { b.mi_cable_auth(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // same shape (Cmd::MiCableAuth, validated by the dispatcher)
     { b.cdc_stream(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // same shape (Cmd::CdcStream, validated by the dispatcher)
 };
@@ -2426,7 +2463,8 @@ template <Backend B>
     case Cmd::Memory:
         return static_cast<int32_t>(encode_memory(o, backend.memory()));
     case Cmd::UsbLink:
-        return static_cast<int32_t>(encode_usb_link(o, backend.usb_link()));
+        if (!p.empty() && p[0] != 1) return kErrBadArg;
+        return static_cast<int32_t>(encode_usb_link(o, backend.usb_link(), !p.empty()));
     case Cmd::PdMatch:
         return static_cast<int32_t>(encode_match(o, backend.match_info()));
     default:
@@ -3167,6 +3205,12 @@ template <Backend B>
     case Cmd::Battery:
         if ((vst = check_sub_len(p, k2::battery::wire::req_len(p[0]))) != Status::Ok) return rsp_err(vst);
         return static_cast<int32_t>(backend.battery(p, q.span()));
+    case Cmd::Guard: {
+        if ((vst = check_sub_len(p, k2::guard::wire::req_len(p[0]))) != Status::Ok) return rsp_err(vst);
+        const size_t n = backend.guard(p, q.span());
+        if (p[0] == k2::guard::wire::kSupplySet && q.buf[1] == 0) backend.lease_arm();   // a supply the host switched on dies with it
+        return static_cast<int32_t>(n);
+    }
     default:
         return kErrUnknown;
     }
@@ -3204,7 +3248,7 @@ constexpr CmdGroup cmd_group_of(Cmd cmd) {
     case Cmd::PdStress: case Cmd::PdSpec: case Cmd::QRTest:
         return CmdGroup::Tools;
     case Cmd::EmLib: case Cmd::Cards: case Cmd::Twin: case Cmd::BlackBox:
-    case Cmd::TransCap: case Cmd::Diagnose: case Cmd::TraceHid: case Cmd::Battery:
+    case Cmd::TransCap: case Cmd::Diagnose: case Cmd::TraceHid: case Cmd::Battery: case Cmd::Guard:
         return CmdGroup::Records;
     }
     return CmdGroup::Unknown;
@@ -3241,7 +3285,7 @@ static_assert(cmd_groups_valid(), "all kCmdIds must fit in kCmdGroupTable");
 // bad length, or whose body is compiled out in some builds (UnknownCmd there for any length).
 constexpr uint8_t cmd_len_mask(Cmd cmd) {
     switch (cmd) {
-    case Cmd::Reboot: case Cmd::GetIdentity: case Cmd::Memory: case Cmd::UsbLink: case Cmd::PdMatch:
+    case Cmd::Reboot: case Cmd::GetIdentity: case Cmd::Memory: case Cmd::PdMatch:
     case Cmd::PdRelease: case Cmd::Stop: case Cmd::PdTriggerStatus: case Cmd::AdcRaw: case Cmd::PdDetach:
         return 0x01;   // none
     case Cmd::SetPage: case Cmd::ChargerHunt: case Cmd::ChargerSweep: case Cmd::ChargerAvsSweep: case Cmd::ChargerScpSweep:
@@ -3250,7 +3294,7 @@ constexpr uint8_t cmd_len_mask(Cmd cmd) {
         return 0x02;   // 1
     case Cmd::Log: case Cmd::Ping: case Cmd::GetState: case Cmd::GetPdos: case Cmd::GetEmarker: case Cmd::Screenshot:
     case Cmd::ChargerSvoocCap: case Cmd::ChargerSweepDepth: case Cmd::PdReset: case Cmd::PdHandback: case Cmd::EmarkerProbe:
-    case Cmd::Ripple:
+    case Cmd::Ripple: case Cmd::UsbLink:
         return 0x03;   // 0 or 1
     case Cmd::Action: case Cmd::AppleRead: return 0x06;              // 1 or 2
     case Cmd::Button: case Cmd::BootInfo: return 0x08;               // 3
@@ -3261,7 +3305,7 @@ constexpr uint8_t cmd_len_mask(Cmd cmd) {
     case Cmd::DebugCcProbe: return 0x50;                             // 4 or 6
     case Cmd::DebugPdMsg: return 0xF8;                               // 3 and up
     case Cmd::MiCableAuth: case Cmd::PdLimit: case Cmd::Lease: case Cmd::CdcStream: case Cmd::Store: case Cmd::Lab:
-    case Cmd::Ufcs: case Cmd::QRTest: case Cmd::Diagnose: case Cmd::Battery: case Cmd::Fc:
+    case Cmd::Ufcs: case Cmd::QRTest: case Cmd::Diagnose: case Cmd::Battery: case Cmd::Fc: case Cmd::Guard:
         return 0xFE;   // any but none
     default:
         return 0xFF;
@@ -3331,9 +3375,12 @@ bool handle_request(std::span<const uint8_t> raw, B &backend, std::span<uint8_t,
     if (r.error == ParseError::None) {
         const Cmd cmd = static_cast<Cmd>(r.cmd);
         const std::span<const uint8_t> p = r.payload;
-        // The idle machine wants to know before the command runs (a wake repaints, the full clock is back for the lab timing).
+        // The idle machine wants to know before the command runs (a wake repaints).
         if constexpr (requires { backend.request_seen(true); }) backend.request_seen(wakes_screen(cmd, p.size()));
-        if constexpr (requires { backend.shell_control_seen(); }) { if (shell_control(cmd, p)) backend.shell_control_seen(); }
+        if (shell_control(cmd, p)) {
+            if constexpr (requires { backend.shell_control_seen(); }) backend.shell_control_seen();
+            if constexpr (requires { backend.port_command(); }) { if (cmd != Cmd::Lease) backend.port_command(); }
+        }
         if (detail::cmd_len_ok(r.cmd, p.size())) {
             if (store_read(cmd, p) && backend.timing_busy()) {
                 res = detail::kErrBusy;

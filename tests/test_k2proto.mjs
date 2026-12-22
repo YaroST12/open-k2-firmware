@@ -617,7 +617,7 @@ test("charger-test sweep row: flags bit 5, the detail byte is the recorded point
 test("charger-test schema2 rejects malformed shapes, unknown masks and unselected rows", () => {
   const good = testPage(TEST_HEADER2, 0, [TEST_ROWS[0]]);
   for (const [at, value] of [[0, 3], [11, 107], [23, 0x42], [39, 12], [18, 0xC0], [22, 0x30], [22, 0x04],
-                            [42, 20], [43, 12], [44, 0x80], [51, 5], [52, 62]]) {   // 62 = one past the last reason (61 = ScpFloor); [22, 0x30] = draft bits 28..29 = 3, no level; [22, 0x04] = draft bit 26, below the SCP sweep's bit 27
+                            [42, 20], [43, 12], [44, 0x80], [51, 5], [52, 63]]) {   // 63 = one past the last reason (62 = MaxRefused); [22, 0x30] = draft bits 28..29 = 3, no level; [22, 0x04] = draft bit 26, below the SCP sweep's bit 27
     const bad = new Uint8Array(good); bad[at] = value;
     assert.throws(() => P.decodeChargerTest(bad), P.FrameError, "offset " + at);
   }
@@ -3061,4 +3061,59 @@ test("pdspec marginal: an unverified allowance row is marginal at 1 point per fa
   const c = P.decodePdSpecBlob(b).checks[k];
   assert.deepEqual([c.verdict, c.marginal, c.penalty], ["unverified", true, c.fails]);
   assert.deepEqual(Object.keys(P.PDSPEC_MARGINAL).sort(), ["accept_time", "avs_ps_rdy", "eavs_ps_rdy", "pps_ps_rdy", "pps_status_time"]);
+});
+
+// ---- USB link (cmd 0x46): summary, detail block and the verdict; the vectors of tests/test_k2_remote.py UsbLinkDetail ----
+
+const usbSummary = () => [4, 0, 2, 2, 0, 0x10, 0x27, 0, 0, ...Array.from("USB 3.2 Gen2 10G (adv)", (c) => c.charCodeAt(0))];
+const usbDetail = (seenT, seenD, cable, adv, words) => {
+  const p = new Uint8Array(24), v = new DataView(p.buffer);
+  p.set([seenT, seenD, cable, adv]);
+  words.forEach((w, i) => v.setUint32(4 + 4 * i, w, true));
+  return p;
+};
+const usbLinkFake = (detail) => ({
+  async call(cmd, payload = []) {
+    assert.equal(cmd, P.CMD.USB_LINK);
+    if (payload.length) {
+      assert.deepEqual(Array.from(payload), [1]);
+      if (!detail) throw new P.RemoteError(2, cmd);   // BadLength: firmware before the detail block
+      return { payload: detail };
+    }
+    return { payload: u8(...usbSummary()) };
+  },
+});
+
+test("usbLink: a Thunderbolt 3 dock's modes read", async () => {
+  const r = await new P.K2Remote(usbLinkFake(usbDetail(5, 5, 1 | 4 << 2, 3, [1, 0x3C46, 0, 0, 0]))).usbLink();
+  assert.equal(r.text, "USB 3.2 Gen2 10G (adv)");
+  assert.equal(r.mbps, 10000);
+  assert.equal(r.partner_tbt, "Thunderbolt 3, mode read");
+  assert.equal(r.partner_dp, "DisplayPort source, pins CDEF, mode read");
+  assert.equal(r.cable_allows, "Thunderbolt 3 at 40G");
+  assert.deepEqual(r.detail.tbt_mode, { raw: "0x00000001", adapter: "legacy", intel_specific: false, vendor_b0: false, vendor_b1: false });
+  assert.deepEqual(r.detail.dp_mode, { raw: "0x00003C46", role: "source", pins: "CDEF", receptacle: true, signalling: "HBR3" });
+  assert.equal(r.detail.ufp_vdo, null);
+});
+
+test("usbLink: outcomes without a mode, class words, older firmware", async () => {
+  const link = (d) => new P.K2Remote(usbLinkFake(d)).usbLink();
+  for (const [seen, want] of [[1, "Thunderbolt listed"], [2, "Thunderbolt listed, Discover Modes NAK"],
+    [3, "Thunderbolt listed, Discover Modes BUSY"], [4, "Thunderbolt listed, no reply to Discover Modes"]]) {
+    const r = await link(usbDetail(seen, 0, 0, 1, [0, 0, 0, 0, 0]));
+    assert.equal(r.partner_tbt, want);
+    assert.equal(r.partner_dp, undefined);
+    assert.equal(r.cable_allows, "not read");
+  }
+  const e = await link(usbDetail(6, 6, 1 | 1 << 2, 3, [0, 0, 0, 0, 0]));
+  assert.equal(e.partner_tbt, "Thunderbolt 3, entered on the wire");
+  assert.equal(e.cable_allows, "Thunderbolt speed not stated");
+  const old = await link(null);
+  assert.equal(old.detail, undefined);
+  assert.equal(old.text, "USB 3.2 Gen2 10G (adv)");
+  const v = await link(usbDetail(5, 0, 1 | 3 << 2 | 2, 1, [0x84010001, 0, 0x02EA0001, 0x6B80000B, 0x45800000]));
+  assert.equal(v.detail.tbt_mode.adapter, "TBT3");
+  assert.equal(v.detail.cable_tbt_gbps, 20);
+  assert.deepEqual(v.detail.ufp_vdo, { raw: "0x6B80000B", device: ["USB2", "billboard", "USB4"], alt_modes: ["TBT3"], speed_code: 3 });
+  assert.deepEqual(v.detail.dfp_vdo, { raw: "0x45800000", host: ["USB2", "USB4"] });
 });

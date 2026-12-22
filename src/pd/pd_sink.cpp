@@ -109,6 +109,7 @@ const char* busy_why_name(BusyWhy w) {
         case BusyWhy::Probe: return K2_P("probe running");
         case BusyWhy::Prepare: return K2_P("re-announcing the source caps first");
         case BusyWhy::Negotiating: return K2_P("negotiation in flight (previous request not settled)");
+        case BusyWhy::Guard: return K2_P("bench supply on or fuse tripped");
     }
     return "?";
 }
@@ -972,6 +973,7 @@ void Sink::answer_reannounce(std::uint32_t now) {
         // Also the answer to our own Refresh (request_source_caps): a Source_Capabilities, asked for or not,
         // starts the source's tSenderResponse. An unchanged list plans the same RDO: Accept + PS_RDY, no change.
         Choice hc = lookup_held(*caps_, plan_.mv, plan_.ma, plan_.type);
+        if (st_.auto_hold) hc.ma = want_.ma;   // our own answer asks its own wish again (0 = the max), not the last list's current
         if (hc.pos) {
             const Plan p = plan_for(hc, st_.epr_mode);   // refused under the 5 V lock too: the hold is lost, PDO 1
             if (p.err != Err::Ok) { begin_abort(SinkResult::Aborted, now); return; }
@@ -984,8 +986,8 @@ void Sink::answer_reannounce(std::uint32_t now) {
     } else if (!st_.held && st_.state == SinkState::Ready && contract_ && caps_) {
         // Re-announce with a contract but no trigger (the 5 V contract after a release, caps repeated after
         // our CC rescan): stay silent and a source such as the C135 sends a Hard Reset 28 ms later. Ask for
-        // the contract's own level looked up by voltage, else PDO 1.
-        Choice hc = lookup_held(*caps_, plan_.mv, plan_.ma, plan_.type);
+        // the contract's own level looked up by voltage, else PDO 1. Nobody holds it, so the current follows the offer as a release does.
+        Choice hc = lookup_held(*caps_, plan_.mv, kReleaseMaxMa, plan_.type);
         if (!hc.pos) hc = {1, 0, kReleaseMaxMa};
         Plan p = plan_for(hc, st_.epr_mode);
         if (p.err != Err::Ok && hv_lock_) p = plan_for({1, 0, kReleaseMaxMa}, st_.epr_mode);   // the 5 V lock: PDO 1

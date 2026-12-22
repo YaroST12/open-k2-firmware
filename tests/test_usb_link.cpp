@@ -506,6 +506,184 @@ void test_robust() {
     c.on_message(Sop::Sop, std::uint16_t(0x8000 | hdr(1, kEnterUsb)), {g_pl.data(), g_pl.size()});
 }
 
+// ---- what the dock said (a Thunderbolt 3 dock's port read on a K2, 2026-12-22: the words as they came off the wire) ----
+
+constexpr std::uint32_t kDockIdHdr = 0xAC00042Bu;    // host capable, UFP type 5 (adapter), modal, VID 042B
+constexpr std::uint32_t kDockAma = 0x0000000Au;      // SS signalling: Gen1 and Gen2
+constexpr std::uint32_t kDockDpCaps = 0x00003C46u;   // DFP_D capable receptacle, HBR3, DFP_D pins C D E F
+constexpr std::uint32_t kDockTbtMode = 0x00000001u;
+constexpr std::uint32_t kDockCableVdo = 0x000A2644u; // passive, USB4 Gen4, 5 A, 50 V
+constexpr std::uint32_t kDpModesAck = 0xFF018043u, kDpModesNak = 0xFF018083u, kDpModesBusy = 0xFF0180C3u;
+constexpr std::uint32_t kTbtModesAck = 0x80878043u, kTbtModesNak = 0x80878083u, kTbtModesBusy = 0x808780C3u;
+constexpr std::uint32_t kSvidsAck = 0xFF008042u, kDockSvids = 0xFF018087u;
+
+void dock_read(Classifier& c, bool modes = true) {
+    vdm(c, Sop::SopP, {0xFF00A841u, 0x1C600000u, 0, 0, kDockCableVdo});
+    vdm(c, Sop::Sop, {0xFF008041u, kDockIdHdr, 0, 0x02110000u, kDockAma});
+    vdm(c, Sop::Sop, {kSvidsAck, kDockSvids, 0});
+    if (!modes) return;
+    vdm(c, Sop::Sop, {kDpModesAck, kDockDpCaps});
+    vdm(c, Sop::Sop, {kTbtModesAck, kDockTbtMode});
+}
+
+void test_dock_modes() {
+    {  // listed only: the SVIDs name both, no mode read yet
+        Classifier c;
+        dock_read(c, false);
+        const Link l = c.link();
+        CHECK_EQ(int(l.tbt_seen), int(AltSeen::Listed));
+        CHECK_EQ(int(l.dp_seen), int(AltSeen::Listed));
+        CHECK_EQ(int(l.tbt), int(Tbt::None));
+        CHECK_EQ(l.tbt_mode, 0);
+    }
+    {  // both modes answered: read, still nothing entered
+        Classifier c;
+        dock_read(c);
+        const Link l = c.link();
+        CHECK_EQ(int(l.tbt_seen), int(AltSeen::Read));
+        CHECK_EQ(int(l.dp_seen), int(AltSeen::Read));
+        CHECK_EQ(l.tbt_mode, kDockTbtMode);
+        CHECK_EQ(l.dp_mode, kDockDpCaps);
+        CHECK_EQ(int(l.tbt), int(Tbt::None));   // TB3/4 is claimed from an Enter_Mode only
+        CHECK_EQ(l.dp, false);
+        CHECK_EQ(int(l.conf), int(Confidence::Advertised));
+        CHECK_EQ(int(l.family), int(Family::Usb32));
+        CHECK_EQ(l.mbps, 10000);
+        CHECK_EQ(int(l.cable), 1 | 4 << 2);     // seen, passive, speed code 4
+        CHECK_EQ(int(tbt_cable_gbps(l.cable, l.cable_tbt)), 40);
+        char b[40];
+        CHECK_EQ(int(format_alt(l, b)), int(AltState::Advertised));
+        CHECK_STR(b, "DP, TB3 (adv)");
+    }
+    {  // NAK and BUSY are told apart from each other and from silence; a late silence report changes neither
+        Classifier c;
+        dock_read(c, false);
+        vdm(c, Sop::Sop, {kDpModesBusy});
+        vdm(c, Sop::Sop, {kTbtModesNak});
+        CHECK_EQ(int(c.link().tbt_seen), int(AltSeen::Nak));
+        CHECK_EQ(int(c.link().dp_seen), int(AltSeen::Busy));
+        c.on_modes_silent(3);
+        CHECK_EQ(int(c.link().tbt_seen), int(AltSeen::Nak));
+        CHECK_EQ(int(c.link().dp_seen), int(AltSeen::Busy));
+    }
+    {  // no answer at all
+        Classifier c;
+        dock_read(c, false);
+        c.on_modes_silent(1);
+        CHECK_EQ(int(c.link().tbt_seen), int(AltSeen::Silent));
+        CHECK_EQ(int(c.link().dp_seen), int(AltSeen::Listed));
+        // an answer that comes late still counts
+        vdm(c, Sop::Sop, {kTbtModesAck, kDockTbtMode});
+        CHECK_EQ(int(c.link().tbt_seen), int(AltSeen::Read));
+        c.on_reset();
+        CHECK_EQ(int(c.link().tbt_seen), int(AltSeen::None));
+        CHECK_EQ(int(c.link().dp_seen), int(AltSeen::None));
+    }
+    {  // a mode answer proves the SVID even when the SVID list was missed
+        Classifier c;
+        vdm(c, Sop::Sop, {kTbtModesAck, kDockTbtMode});
+        CHECK_EQ(int(c.link().tbt_seen), int(AltSeen::Read));
+        CHECK_EQ(c.link().tbt_adv, true);
+    }
+    {  // silence about an SVID that was never listed says nothing
+        Classifier c;
+        c.on_modes_silent(3);
+        CHECK_EQ(int(c.link().tbt_seen), int(AltSeen::None));
+    }
+    {  // entered beats read
+        Classifier c;
+        dock_read(c);
+        vdm(c, Sop::Sop, {kTbtEnterReq, 3u << 16});
+        vdm(c, Sop::Sop, {kTbtEnterAck});
+        CHECK_EQ(int(c.link().tbt_seen), int(AltSeen::Entered));
+        vdm(c, Sop::Sop, {kDpEnterReq});
+        vdm(c, Sop::Sop, {kDpEnterAck});
+        CHECK_EQ(int(c.link().dp_seen), int(AltSeen::Entered));
+    }
+}
+
+void test_link_rows_text() {
+    char b[24];
+    const auto tbt = [&](AltSeen s, Tbt t = Tbt::None) { Link l; l.tbt_seen = s; l.tbt = t; CHECK_EQ(int(format_tbt(l, b)), int(std::string_view(b).size())); return std::string(b); };
+    CHECK_STR(tbt(AltSeen::None).c_str(), "");
+    CHECK_STR(tbt(AltSeen::Listed).c_str(), "Thunderbolt listed");
+    CHECK_STR(tbt(AltSeen::Read).c_str(), "Thunderbolt 3");
+    CHECK_STR(tbt(AltSeen::Nak).c_str(), "TB listed, NAK");
+    CHECK_STR(tbt(AltSeen::Busy).c_str(), "TB listed, busy");
+    CHECK_STR(tbt(AltSeen::Silent).c_str(), "TB listed, no reply");
+    CHECK_STR(tbt(AltSeen::Entered, Tbt::Tbt3).c_str(), "TB3 entered");
+    CHECK_STR(tbt(AltSeen::Entered, Tbt::Tbt4).c_str(), "TB4 class");
+    CHECK_STR(tbt(AltSeen::Entered, Tbt::Tbt5).c_str(), "TB5 class");
+    const auto dp = [&](AltSeen s, std::uint32_t mode = 0, bool lane2 = false, bool lane4 = false) {
+        Link l; l.dp_seen = s; l.dp_mode = mode; l.dp_2lane = lane2; l.dp_4lane = lane4;
+        CHECK_EQ(int(format_dp(l, b)), int(std::string_view(b).size()));
+        return std::string(b);
+    };
+    CHECK_STR(dp(AltSeen::None).c_str(), "");
+    CHECK_STR(dp(AltSeen::Listed).c_str(), "listed");
+    CHECK_STR(dp(AltSeen::Nak).c_str(), "listed, NAK");
+    CHECK_STR(dp(AltSeen::Busy).c_str(), "listed, busy");
+    CHECK_STR(dp(AltSeen::Silent).c_str(), "listed, no reply");
+    CHECK_STR(dp(AltSeen::Read, kDockDpCaps).c_str(), "source, pins CDEF");
+    CHECK_STR(dp(AltSeen::Read, 0x000C0045u).c_str(), "sink, pins CD");     // UFP_D receptacle: pins in bits 23:16
+    CHECK_STR(dp(AltSeen::Read, 0x00000C05u).c_str(), "sink, pins CD");     // UFP_D plug: the fields swap
+    CHECK_STR(dp(AltSeen::Read, 0x00003C47u).c_str(), "source and sink");
+    CHECK_STR(dp(AltSeen::Read, 0x00000040u).c_str(), "no DP role");
+    CHECK_STR(dp(AltSeen::Read, 0x00000046u).c_str(), "source, no pins");
+    CHECK_STR(dp(AltSeen::Entered, kDockDpCaps, false, true).c_str(), "4 lanes");
+    CHECK_STR(dp(AltSeen::Entered, kDockDpCaps, true).c_str(), "2 lanes");
+    CHECK_STR(dp(AltSeen::Entered, kDockDpCaps).c_str(), "entered");
+    for (std::uint32_t v = 0; v < 0x400; v++)   // every capability and pin field fits the 19-cell value column
+        CHECK_EQ(int(dp(AltSeen::Read, (v & 3) | 0x40 | (v >> 2) << 8).size() <= 19), 1);
+}
+
+// The cable is heard before the source's first capabilities of an attach (the source asks SOP' first), and that
+// first list starts a new source: the cable's facts live until the cable is read again or unplugged.
+void test_source_reset_keeps_the_cable() {
+    Classifier c;
+    dock_read(c);
+    vdm(c, Sop::SopP, {kTbtModesAck, (3u << 16) | 1u});
+    c.on_source_reset();
+    CHECK_EQ(int(c.link().cable), 1 | 4 << 2);
+    CHECK_EQ(c.link().cable_tbt, (3u << 16) | 1u);
+    CHECK_EQ(int(c.link().tbt_seen), int(AltSeen::None));
+    CHECK_EQ(c.link().dp_mode, 0);
+    CHECK_EQ(int(c.link().conf), int(Confidence::None) );
+    dock_read(c);
+    c.on_cable_reset();
+    CHECK_EQ(int(c.link().cable), 0);
+    CHECK_EQ(c.link().cable_tbt, 0);
+    CHECK_EQ(int(c.link().tbt_seen), int(AltSeen::Read));
+}
+
+void test_cable_tbt() {
+    {  // the cable's own 0x8087 mode VDO (speed 2 = 10G a lane) says more than its USB speed code
+        Classifier c;
+        dock_read(c);
+        vdm(c, Sop::SopP, {kTbtModesAck, (2u << 16) | 1u});
+        const Link l = c.link();
+        CHECK_EQ(l.cable_tbt, (2u << 16) | 1u);
+        CHECK_EQ(int(tbt_cable_gbps(l.cable, l.cable_tbt)), 20);
+        CHECK_EQ(l.tbt_mode, kDockTbtMode);   // the plug's answer is not the partner's
+    }
+    CHECK_EQ(int(tbt_cable_gbps(1 | 3 << 2, 0)), 40);
+    CHECK_EQ(int(tbt_cable_gbps(1 | 2 << 2, 0)), 20);
+    CHECK_EQ(int(tbt_cable_gbps(1 | 1 << 2, 0)), 0);    // not stated
+    CHECK_EQ(int(tbt_cable_gbps(0, 0)), 0);             // no e-marker
+    CHECK_EQ(int(tbt_cable_gbps(1 | 4 << 2, (1u << 16) | 1u)), 0);
+}
+
+// DRD Discover Identity (PD 3.x): UFP VDO, a zero pad word, then the DFP VDO.
+void test_drd_dfp_vdo_after_the_pad() {
+    Classifier c;
+    identity(c, Sop::Sop, kIdDockHub | 0x81000000u, {kUfpTbt4Dock, 0, kDfpUsb4});
+    const Link l = c.link();
+    CHECK_EQ(int(l.family), int(Family::Usb4));
+    CHECK_EQ(l.mbps, 40000);
+    CHECK_EQ(l.ufp_vdo, kUfpTbt4Dock);
+    CHECK_EQ(l.dfp_vdo, kDfpUsb4);
+}
+
 }  // namespace
 
 int main() {
@@ -523,5 +701,10 @@ int main() {
     test_format();
     test_format_ui();
     test_robust();
+    test_dock_modes();
+    test_link_rows_text();
+    test_source_reset_keeps_the_cable();
+    test_cable_tbt();
+    test_drd_dfp_vdo_after_the_pad();
     return test_report("test_usb_link");
 }

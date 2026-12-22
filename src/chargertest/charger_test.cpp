@@ -76,9 +76,9 @@ const char* name(Reason r) {
         K2_P("output folds back"), K2_P("Xiaomi chain"), K2_P("transition check"), K2_P("D+/D- open: flip or data cable"),   // flipping fixes a one-sided plug, a data cable fixes a charge-only one; 30 = the toast pill's cells
         K2_P("VID not OPPO/OnePlus/vivo"), K2_P("no VBUS with OPPO cable"), K2_P("output dips"),
         K2_P("VBUS lost, no handshake"), K2_P("no QC2 level"), K2_P("floor above QC3 min"),
-        K2_P("floor above SCP min")
+        K2_P("floor above SCP min"), K2_P("max current failed")
     };
-    static_assert(std::size(names) == unsigned(Reason::ScpFloor) + 1);
+    static_assert(std::size(names) == unsigned(Reason::MaxRefused) + 1);
     return names[static_cast<unsigned>(r)];
 }
 const char* refusal_words(Reason r) {
@@ -309,6 +309,11 @@ size_t caution_text(const Step& s, std::span<char> out) {
         o.str(K2_P("V, min "));
         o.u(s.mv / 1000u); o.ch('.'); o.u(s.mv / 100u % 10u);
         o.ch('V');
+    } else if (s.reason == Reason::MaxRefused) {   // "3A failed, 1A ok": the current first asked is in detail, 50 mA units
+        const unsigned ma = s.detail * 50u, frac = ma % 1000u;
+        o.u(ma / 1000u);
+        if (frac) { o.ch('.'); o.u(frac / 100u); if (frac % 100u) o.u(frac % 100u / 10u); }
+        o.str(K2_P("A failed, 1A ok"));
     } else if (s.reason == Reason::ProgCheck && s.detail) {
         o.str(progcheck::flag_text(s.detail));
         const unsigned more = unsigned(std::popcount(unsigned(s.detail))) - 1;
@@ -438,17 +443,20 @@ uint16_t over5_cable_ma(const Input& in) { return spoof_cable(in) ? in.spoof_ma 
 // A cable that was read and is not 50 V / 5 A: no EPR entry is attempted. An unread cable does not block the attempt (the START
 // skips the SOP' scan while a source's Rp is on the line), the source's own cable check answers it.
 bool epr_cable_unfit(const Input& in) { return in.cable_observed && !epr_cable(in); }
-// The PPS full-current row (plan_unit: the APDO's top voltage at its whole advertised current, clamped to the cable): when a
-// re-announce changes the APDO's word after the plan (the Xiaomi 0x2717 chain lifts PPS 5-11 V 3 A to 5 A), its current is taken
-// again from the word in hand, so the row asks the offer the source makes now. The 1 A rows, the Xiaomi mode rows, the step walk,
-// the sweeps and an above-5 A row keep their own current.
-bool full_current_row(const Step& s) {
-    return s.group == Group::Pd && !s.hunt && !s.avs && s.detail == 0 && s.ma > kPlanRowMa && s.ma <= 5000 &&
-           pd::decode_pdo(s.pdo).type == pd::PdoType::Pps;
+// A planned PD row asks the offer's maximum: when a re-announce changes the word after the plan (the Xiaomi 0x2717 chain lifts PPS
+// 5-11 V 3 A to 5 A; a shared port re-splits its budget), its current is taken again from the word in hand. The above-5 A row, the
+// Xiaomi mode rows, the step walk, the sweeps and a row fallen back to 1 A (detail set) keep their own current.
+bool follows_offer(const Step& s) { return s.group == Group::Pd && !s.hunt && s.detail == 0 && s.ma && s.ma <= 5000; }
+// A row the source Rejects, or resets on, is worth one more ask at kFallbackRowMa. While it runs, the current first asked rides
+// in detail (50 mA units); fell_back() reads it back.
+bool asks_maximum(const Step& s) { return s.group == Group::Pd && !s.hunt && s.detail == 0 && s.ma > kFallbackRowMa; }
+uint8_t fell_back(const Step& s) {
+    return s.group == Group::Pd && !s.hunt && s.ma == kFallbackRowMa && s.detail > kFallbackRowMa / 50 && s.detail < kDetailStepWalk
+               ? s.detail : uint8_t(0);
 }
-// Place row `s` at slot `at` with offer word `raw`; a full-current row's current follows the word (and the cable, used_cable_ma).
+// Place row `s` at slot `at` with offer word `raw`; a row's current follows the word (and the cable, used_cable_ma).
 void take_offer(Step& s, int at, uint32_t raw, const Input& in) {
-    if (full_current_row(s) && s.pdo != raw)
+    if (follows_offer(s) && s.pdo != raw)
         s.ma = static_cast<uint16_t>(std::min<unsigned>(pd::current_limit_ma(pd::decode_pdo(raw), s.mv), used_cable_ma(in)) / 50 * 50);
     s.pos = static_cast<uint8_t>(at + 1); s.pdo = raw;
 }
@@ -490,7 +498,9 @@ int find_offer(const pd::SourceCaps& caps, const Step& s) {
         const pd::Pdo& now = caps.pdos[i];
         if (planned.type == pd::PdoType::Fixed) return now.type == pd::PdoType::Fixed && now.max_mv == planned.max_mv;
         if (planned.type == pd::PdoType::Pps || planned.type == pd::PdoType::Avs)
-            return now.type == planned.type && s.mv >= now.min_mv && s.mv <= now.max_mv && now.max_ma >= s.ma;
+            // A row that follows the offer survives a lowered current (take_offer lowers it), as long as 1 A still fits.
+            return now.type == planned.type && s.mv >= now.min_mv && s.mv <= now.max_mv &&
+                   now.max_ma >= (follows_offer(s) ? std::min<unsigned>(s.ma, kFallbackRowMa) : unsigned(s.ma));
         return false;
     };
     const bool epr = s.pos >= 8;
@@ -725,9 +735,8 @@ struct Levels { uint8_t volts[5]; uint8_t n; bool cont; };
     for (size_t n = 0; n < l.n; ++n) plan_level(ctx, s, l.volts[n] * 1000u, n ? l.cont : cont_first);
 }
 
-[[gnu::noinline]] uint16_t pdo_current(const pd::Pdo& p, const Input& in, unsigned mv, unsigned ceiling = kPlanRowMa) {
-    return static_cast<uint16_t>(std::min({ceiling, unsigned(pd::current_limit_ma(p, mv)),
-                                           unsigned(used_cable_ma(in))}) / 50 * 50);
+[[gnu::noinline]] uint16_t pdo_current(const pd::Pdo& p, const Input& in, unsigned mv) {
+    return static_cast<uint16_t>(std::min<unsigned>(pd::current_limit_ma(p, mv), used_cable_ma(in)) / 50 * 50);
 }
 
 // The SCP deep sweep row (ROADMAP "SCP deep sweep", user 2026-12-08): from 4.5 V, or the adapter's listed min when lower (never under the
@@ -1021,8 +1030,6 @@ void plan_unit(Unit unit, const pd::SourceCaps* caps_p, const Options& o, const 
                     plan_level(ctx, s, hi, false, advertised);
                     continue;
                 }
-                const uint16_t full = pdo_current(p, in, hi, ~0u);
-                if (full > pdo_current(p, in, hi)) plan_level(ctx, s, hi, false, full);
                 if (over5) {
                     s.mv = static_cast<uint16_t>(hi); s.ma = static_cast<uint16_t>(advertised); s.hunt = false; s.continuous = false;
                     plan_skip(ctx, s, Reason::CableLimit);
@@ -1449,7 +1456,7 @@ void Runner::follow_list(const pd::SourceCaps& caps, const Input& in) {
                 if (at8 >= 0) {
                     const uint32_t raw = caps.pdos[static_cast<size_t>(at8)].raw;
                     if (s.pos != at8 + 1) plan_moved = true;
-                    if (s.pos != at8 + 1 || s.pdo != raw) { s.pos = static_cast<uint8_t>(at8 + 1); s.pdo = raw; moved = true; }
+                    if (s.pos != at8 + 1 || s.pdo != raw) { take_offer(s, at8, raw, in); moved = true; }
                     ++follow;
                 } else { withdraw(s); ++withdrawn; moved = plan_moved = true; }
                 continue;
@@ -1467,7 +1474,7 @@ void Runner::follow_list(const pd::SourceCaps& caps, const Input& in) {
             }
         } else if (s.verdict == Verdict::Skip && s.reason == Reason::Withdrawn && &s != flight_row && unit_of(s) == unit_) {
             // A PDO that came back: the row is pending again (its unit has not ended).
-            if (revive_withdrawn_row(s, caps)) { ++back; moved = plan_moved = true; }
+            if (revive_withdrawn_row(s, caps, in)) { ++back; moved = plan_moved = true; }
         }
     }
     plan_sig_ = caps_sig(caps);
@@ -1529,7 +1536,7 @@ Reason Runner::start(const pd::SourceCaps& caps, Options o, Input in, bool confi
     // An already elevated source is not safe to take over blindly. A reading inside a dip is the fall of a port cut: the Baseline waits for
     // the comeback (bounded, see kDipMinMv) instead of ending the run before it began.
     dip_open_ = dip_reading(in.vbus_mv); dip_ms_ = in.now; dip_back_ = false; dips_ = 0;   // a START inside the dark has its clock from now
-    if (!safe5(in.vbus_mv) && !dip_reading(in.vbus_mv)) { unsafe(Reason::Release); return reason_; }
+    if (!safe5(in.vbus_mv) && !dip_reading(in.vbus_mv)) { unsafe(Reason::Release, false); return reason_; }
     return Reason::None;
 }
 // The level the rail starts the row from: a row in the live session of the one before it (a retarget) starts at the last passed row of
@@ -1940,7 +1947,9 @@ void Runner::finish_row(const Input& in, Verdict v, Reason r, uint8_t detail) {
         K2LOG("[CT] cut retry row=%u no reply after %u: skip\n", unsigned(index_), unsigned(cut_tries_));
     }
     const bool sweep_row = is_sweep(s);   // read before detail is overwritten: the marker survives on sweep rows
+    const uint8_t asked = fell_back(s);
     s.verdict = v; s.reason = r; s.detail = detail;
+    if (asked && v == Verdict::Pass && r == Reason::None) { s.reason = Reason::MaxRefused; s.detail = asked; }
     if (sweep_row) { s.detail = kDetailSweep; sweep_close(s); }
     if (s.algorithm == Algorithm::Qc3Plus && in.fc_plus_coarse_mv > 0) plus_coarse_grade(in.fc_plus_coarse_mv);
     const auto why = static_cast<fc::Fail>(detail);
@@ -2409,7 +2418,7 @@ void Runner::next(const Input& in) {
         unsigned back = 0;
         for (auto& s : std::span<Step>(steps_.data(), count_)) {
             if (s.verdict == Verdict::Skip && s.reason == Reason::Withdrawn && unit_of(s) == unit_ &&
-                revive_withdrawn_row(s, caps_now_)) ++back;
+                revive_withdrawn_row(s, caps_now_, in)) ++back;
         }
         if (back) {
             wd_wait_ = false;   // a revival re-arms the wait for the next re-split
@@ -2540,7 +2549,12 @@ void Runner::retry_pd_row(const Input& in) {
     const auto algo = steps_[index_].algorithm;
     settle_ms_ = is_epr(algo) ? kEprSettleMs + kEprSettleStepMs * (retries_ - 1u) : 0;
     if (low_programmable(steps_[index_])) cut_index_ = index_;
-    steps_[index_].verdict = Verdict::Pending; steps_[index_].reason = Reason::None;
+    Step& s = steps_[index_];
+    s.verdict = Verdict::Pending; s.reason = Reason::None;
+    if (asks_maximum(s)) {   // the maximum was refused or reset on: ask once more at 1 A
+        K2LOG("[CT] pd row %u: %u mA failed, asking 1 A\n", unsigned(index_), unsigned(s.ma));
+        s.detail = uint8_t(s.ma / 50); s.ma = kFallbackRowMa;
+    }
     note_lost(in);
     pd_owned_ = false; recover_ = true; session_ = in.session;
     release(in, false);
@@ -2574,7 +2588,14 @@ void Runner::end_probe() {
 void Runner::end_sag_recovery(const Input& in) {
     sag_open_ = sag_cut_ && !stopping_; sag_cut_ = false; sag_ms_ = in.now;
 }
-void Runner::unsafe(Reason r) { end_probe(); end_legacy(); state_ = State::Unsafe; reason_ = r; stable_ = gone_ = false; skip_pending(r); }
+void Runner::unsafe(Reason r, bool raised) { end_probe(); end_legacy(); state_ = State::Unsafe; reason_ = r; stable_ = gone_ = false; off_ms_ = raised; skip_pending(r); }
+// The release failed and VBUS is still up: open the CC, once. Never a sink's supply.
+void Runner::open_port(const Input& in) {
+    if (!off_ms_ || in.inline_load || in.vbus_mv <= pd::kVSafe5MaxMv) return;
+    off_ms_ = 0;
+    const bool ok = env_.port_off();
+    K2LOG("[CT] 5V release failed vbus=%d: CC open %u\n", int(in.vbus_mv), unsigned(ok));
+}
 // Whatever way a run ends, the sink comes back as a normal attach: Rd on and the PD policy after a detach; the PD policy and a
 // rescan after a Legacy attach.
 // A self-powered K2 never detached: the PD policy comes back with a Soft_Reset hold (no CC open, no rescan).
@@ -2981,6 +3002,7 @@ void Runner::cancel(const Input& in) {
     if (state_ == State::Unsafe) {
         K2LOG("[CT] unsafe ended by stop vbus=%d\n", int(in.vbus_mv));
         if (sink_up(in)) env_.release(true);
+        open_port(in);
         ++revision_; stop_run(State::Stopped);
         return;
     }
@@ -3252,13 +3274,13 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
     return false;
 }
 
-[[gnu::noinline]] bool Runner::revive_withdrawn_row(Step& s, const pd::SourceCaps& caps) {
+[[gnu::noinline]] bool Runner::revive_withdrawn_row(Step& s, const pd::SourceCaps& caps, const Input& in) {
     const int at = s.pos >= 8 ? (caps.epr ? find_offer(caps, s) : (epr_capable_caps(caps) ? 0 : -1))
                               : find_offer(caps, s);
     if (at < 0) return false;
     if (s.pos < 8 || caps.epr) {
         const uint32_t raw = caps.pdos[static_cast<size_t>(at)].raw;
-        s.pos = static_cast<uint8_t>(at + 1); s.pdo = raw;
+        take_offer(s, at, raw, in);
     }
     s.verdict = Verdict::Pending; s.reason = Reason::None; env_.record(s);
     return true;
@@ -3459,6 +3481,14 @@ void Runner::poll(Input in, const pd::SourceCaps& caps) {
         fail_and_recover(in, Verdict::Fail, Reason::HardReset, 0, true);
         return;
     }
+    // A Reject of the maximum is no verdict: the row is asked once more at 1 A, after the settle a source wants behind a Reject.
+    if (s.group == Group::Pd && in.pd.state == pd::SinkState::Ready && in.pd.result == pd::SinkResult::Rejected && asks_maximum(s) &&
+        can_retry(s)) {
+        retry_pd_row(in);
+        settle_ms_ = std::max<uint32_t>(settle_ms_, kRejectSettleMs);
+        settle_until_ = in.now + kRejectSettleMs;
+        return;
+    }
     const bool ready = s.group == Group::Pd ?
         in.pd.state == pd::SinkState::Ready && in.pd.result == pd::SinkResult::Ok && in.pd.pos == s.pos &&
         in.pd.mv == (is_sweep(s) ? sweep_mv_ : s.mv) :
@@ -3597,6 +3627,8 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
             return;
         }
         gone_ = false;
+        if (off_ms_ == 1) off_ms_ = (in.now + kPortOffMs) | 2;
+        else if (off_ms_ && int32_t(in.now - off_ms_) >= 0 && !in.pd.verifying) open_port(in);
         if (stable_tick(safe5(in.vbus_mv) && !in.inline_load && pd_released(in.pd) && in.fc_state == fc::State::Idle && !in.fc_exiting, in.now, gap, 500))
             stop_run(State::Stopped);
         return;

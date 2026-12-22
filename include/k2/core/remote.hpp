@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include "k2/core/attach_wait.hpp"
 #include "k2/core/bss_zero.hpp"
 #include "k2/drivers/adc.hpp"
 #include "k2/drivers/usb.hpp"
@@ -151,7 +152,7 @@ public:
     remote::LeaseInfo lease(uint8_t op, uint16_t secs);   // op 0 status, op 1 set the length (seconds, 0 = default)
     remote::PdOpResult pd_hard_reset(uint8_t flags = 0);   // flags: kPdFlagConfirm | kPdFlagResetInline (lab-only inline reset, remote `pd reset` only)
     remote::HandbackResult pd_handback(uint8_t flags = 0); // flags: kPdFlagConfirm only; lab hand-back (arms the automatic sequence early), verdict in the result
-    remote::PdAttachResult pd_attach(uint16_t target_mv, uint16_t target_ma, bool confirm, uint8_t cable);   // pd::attach_verdict: 5 V default, above 5 V needs confirm, inline / busy refused; cable: core/port_cable.hpp
+    remote::PdAttachResult pd_attach(uint16_t target_mv, uint16_t target_ma, bool confirm, uint8_t cable, bool own = false);   // own = the guard's supply itself; pd::attach_verdict: 5 V default, above 5 V needs confirm, inline / busy refused; cable: core/port_cable.hpp
     [[gnu::noinline]] remote::PdTriggerSnapshot pd_trigger();
     remote::MatchSnapshot match_info();
     remote::UsbLinkSnapshot usb_link();
@@ -160,6 +161,7 @@ public:
     void power_set(const remote::PowerSet& s);
     void request_seen(bool state_changing);   // every request, before it runs: the idle machine counts it as activity
     void shell_control_seen();                // a control request (remote::shell_control): the screen says the shell is driving
+    void port_command() { attach_wait_.drop(); }   // another command: a kept `pd attach` level is not asked any more
     remote::Status fc_cmd(uint8_t op, uint8_t proto, uint16_t mv, uint8_t flags);
     remote::FcInfo fc_info();
     remote::StoreInfo store_cmd(uint8_t op, uint8_t slot);   // explicit flash-store actions (k2::storage)
@@ -229,6 +231,7 @@ public:
     void push_events();
     size_t cdc_stream(std::span<const uint8_t> req, std::span<uint8_t> out);  // CDC stream and log tap (src/core/shell_hw.cpp)
     size_t battery(std::span<const uint8_t> req, std::span<uint8_t> out);    // battery recorder (k2::battery::wire over battery::hw)
+    size_t guard(std::span<const uint8_t> req, std::span<uint8_t> out);      // fuse, limiter, bench supply (k2::guard::wire over guard::hw)
     uint8_t screenshot_seq() const { return shot_seq_; }
     bool log_enabled();
     void set_log(bool on);
@@ -260,10 +263,13 @@ private:
     uint32_t dropped_ K2_BSS_INIT(0), dropped_reported_ K2_BSS_INIT(0);
     remote::RippleInfo ripple_info_ K2_BSS_ZERO;
     lease::Lease lease_;
+    attach_wait::Wait attach_wait_;   // `pd attach <mv>` with no list yet
     VirtualButton virt_[4] K2_BSS_ZERO;
     Slot queue_[kQueueDepth];
     void stream_ripple(uint8_t seq);
     void lease_tick();
+    void attach_wait_tick();
+    remote::Status attach_select(uint16_t target_mv, uint16_t target_ma, bool confirm, bool& raised);   // pick and Request; NeedConfirm or Ok
 };
 
 }  // namespace k2

@@ -4,8 +4,9 @@
 // presented as a plugged cable is: the identity armed (emk_spoof) and its Ra on CC1 before the Rd on CC2 (fusb302::ra_set).
 // `pd detach` takes Ra, Rd and switches off together and the identity stays; the next attach puts them back. `stop`, a reboot
 // and cable "none" clear it. Nothing is stored. It works only with the charger straight in the top plug: a one-wire cable is
-// seen once the Ra is up (fusb302::ra_one_wire) and drops it. Anything else that takes the Ra off or arms another identity
-// (a run, a load inline, `emarker spoof`) ends it too.
+// seen once the Ra is up (fusb302::ra_one_wire) and drops it. So does a port left without VBUS and Rp for 30 s (not under
+// `pd detach`), or a source that shows only on the Ra line for 2 s. Anything else that takes the Ra off or arms another
+// identity (a run, a load inline, `emarker spoof`) ends it too.
 #pragma once
 #include <cstdint>
 
