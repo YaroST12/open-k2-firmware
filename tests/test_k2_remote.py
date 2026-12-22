@@ -1696,6 +1696,48 @@ class ActivePd(unittest.TestCase):
         e = kr.RemoteError(kr.STATUS_NEED_CONFIRM, kr.CMD_PD_ATTACH, bytes([0]))
         self.assertIn("needs --confirm", str(e))
 
+    def test_detach_word(self):
+        link = self.Link({kr.CMD_PD_DETACH: bytes([0]) + (123456).to_bytes(4, "little") + (20010).to_bytes(2, "little")})
+        r = kr.cmd_pd(link, self.args(pd_cmd="detach"))
+        self.assertEqual(link.calls, [(kr.CMD_PD_DETACH, b"")])   # one frame: no trigger status read behind it
+        self.assertEqual(r, {"pd_cmd": "detach", "result": "detached", "t_ms": 123456, "vbus_mv": 20010})
+        self.assertIn("detached at K2 t=123456 ms, VBUS was 20.01 V", kr.render("pd", r))
+        link = self.Link({kr.CMD_PD_DETACH: bytes([1]) + (123456).to_bytes(4, "little") + bytes(2)})
+        r = kr.cmd_pd(link, self.args(pd_cmd="detach"))
+        self.assertEqual(r["result"], "already detached")
+        self.assertNotIn("VBUS was", kr.render("pd", r))
+
+    def test_detach_refusal_and_old_firmware_are_told_apart(self):
+        def refused(status, payload):
+            class Link:
+                def call(_, cmd, data=b""):
+                    raise kr.RemoteError(status, cmd, payload)
+            with self.assertRaises(kr.PdDetachRefused) as c:
+                kr.cmd_pd(Link(), self.args(pd_cmd="detach"))
+            return c.exception.result, str(c.exception)
+        for code, why in enumerate(kr.PD_DETACH_RESULTS[2:], 2):
+            result, text = refused(kr.STATUS_BUSY, bytes([code]))
+            self.assertEqual(result, {"pd_cmd": "detach", "result": "refused", "reason": why})
+            self.assertIn(why, text)
+            self.assertIn("nothing changed", text)
+        result, text = refused(kr.STATUS_UNKNOWN_CMD, b"")
+        self.assertEqual(result, {"pd_cmd": "detach", "result": "not-supported"})
+        self.assertIn("not supported", text)
+
+    def test_detach_parses_and_the_snapshot_says_detached(self):
+        a = kr.build_parser().parse_args(["--json", "pd", "detach"])
+        self.assertEqual((a.command, a.pd_cmd, a.json), ("pd", "detach", True))
+        self.assertFalse(kr.decode_pd_trigger(bytes(33))["detached"])      # older firmware
+        self.assertFalse(kr.decode_pd_trigger(bytes(34))["detached"])
+        r = kr.decode_pd_trigger(bytes(33) + b"\x01")
+        self.assertTrue(r["detached"])
+        self.assertIn("detached by command", kr.render("pd", {"pd_cmd": "status", **r}))
+        state = bytearray(57)
+        state[54] = 0x80
+        st = kr.decode_state(bytes(state))
+        self.assertTrue(st["pd_detached"])
+        self.assertFalse(st["survey"]["running"])
+
     def test_attach_clamps_to_36000mv(self):
         link = self.Link({kr.CMD_PD_ATTACH: self.TRIG})
         r = kr.cmd_pd(link, self.args(pd_cmd="attach", mv=40000))

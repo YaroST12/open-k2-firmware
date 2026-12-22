@@ -8387,6 +8387,261 @@ void test_cc_cycle_gap_does_not_block() {
     cleanup_attached();
 }
 
+// ---- `pd detach` (fusb302::cmd_detach): the Rd and the CC path off and held until a run or `pd attach` takes the Rd ----
+
+unsigned sw0_pdwn() { return g_reg[0x02] & 0x03u; }
+bool path_open() { return !g_pin[0] && !g_pin[1] && !g_pin[2]; }   // PC13 (Ra), PC14, PC15 all low
+// Nothing from the K2 on the wire since the logs were cleared: no frame in the FIFO, no TX_START, no Hard Reset (CONTROL3 bit 6).
+bool sent_nothing() {
+    for (const auto& e : g_log) {
+        if (e.rfind("FIFO", 0) == 0 || e.rfind("W 06=01", 0) == 0) return false;
+        if (e.rfind("W 09=", 0) == 0 && (std::stoul(e.substr(5), nullptr, 16) & 0x40u)) return false;
+    }
+    return g_txfifo.empty();
+}
+// `pd attach` from passive to a held 5 V, then a fixed 20 V request (Accept, PS_RDY).
+void cmd_attach_20v() {
+    g_reg[0x40] = 0x20;
+    fusb302::sink_cc(1600, 1600);                     // the source's Rp is back on the levels, 5 V on the output
+    fusb302::sink_vbus(5000);
+    g_usb.clear();
+    fusb302::unit_attach(false);
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+    fusb302::service();
+    push_frame(0xE0, std::uint16_t(0x2001 | (2u << 6)), {0x0801912Cu, 0x0006412Cu});   // fixed 5 V 3 A, fixed 20 V 3 A
+    for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+    push_frame(0xE0, ctl_msg(3, 1), {});
+    push_frame(0xE0, ctl_msg(6, 2), {});
+    for (int i = 0; i < 30; i++) { g_ms += 1; fusb302::service(); }
+    fusb302::sink_set_cap(36000);
+    for (int i = 0; i < 300; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    CHECK_EQ(int(fusb302::sink_request({2, 20000, 3000}, true)), int(pd::Err::Ok));
+    for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+    push_frame(0xE0, ctl_msg(3, 3), {});
+    push_frame(0xE0, ctl_msg(6, 4), {});
+    for (int i = 0; i < 30; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    CHECK_EQ(int(fusb302::sink_status().mv), 20000);
+    fusb302::sink_vbus(20000);
+}
+void cmd_world_20v() {
+    reset_world();
+    fusb302::init();
+    fusb302::set_proactive_discover(false);
+    for (int i = 0; i < 20; i++) { g_ms += 20; fusb302::poll(); }
+    cmd_attach_20v();
+}
+// The main loop's pass with everything that could put the Rd back: the source's Rp still on the chip, its CC levels as a
+// sleeping port shows them (the idle wake's cue), VBUS dark (the attach scan's and the wake's cue). Every step is checked.
+void cmd_stays_off(int seconds) {
+    bool off = true;
+    for (int i = 0; i < seconds * 50; i++) {
+        g_ms += 20;
+        fusb302::sink_cc(3100, 3100);
+        fusb302::sink_vbus(0);
+        fusb302::scan_service(0);
+        fusb302::attach_scan();
+        fusb302::poll();
+        fusb302::service();
+        off = off && sw0_pdwn() == 0 && path_open() && fusb302::active_cc() == 0 && fusb302::cmd_detached();
+    }
+    CHECK_EQ(off, true);
+}
+void cmd_end_case() {
+    if (fusb302::cmd_detached()) fusb302::rd_for_run(true);
+    end_start_test();
+}
+
+void test_cmd_detach_from_20v_opens_the_line_sends_nothing_and_holds() {
+    cmd_world_20v();
+    g_log.clear(); g_usb.clear(); g_txfifo.clear();
+    g_ms += 7;
+    const std::uint32_t t = g_ms;
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));
+    CHECK_EQ(fusb302::cmd_detached(), true);
+    CHECK_EQ(fusb302::cmd_detached_ms() >= t && fusb302::cmd_detached_ms() <= t + 1, true);
+    CHECK_EQ(path_open(), true);
+    CHECK_EQ(sw0_pdwn(), 0u);
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Idle));
+    CHECK_EQ(fusb302::sink_status().held, false);
+    CHECK_EQ(usb_has("detach by command at"), true);
+    cmd_stays_off(120);                  // past the Rd hold, the 30 s linger and any detach-gap expiry
+    fusb302::sink_release();             // nothing is left to release
+    cmd_stays_off(2);
+    CHECK_EQ(sent_nothing(), true);      // no Request, no keep-alive, no Hard Reset
+    cmd_end_case();
+}
+
+void test_cmd_detach_twice_says_already_and_keeps_the_time() {
+    cmd_world_20v();
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));
+    const std::uint32_t at = fusb302::cmd_detached_ms();
+    g_ms += 5000;
+    pd::CmdDetachFacts busy{};
+    busy.busy = true;                    // already detached is answered first: there is nothing left to protect
+    CHECK_EQ(int(fusb302::cmd_detach(busy)), int(pd::CmdDetach::Already));
+    CHECK_EQ(fusb302::cmd_detached_ms(), at);
+    CHECK_EQ(path_open(), true);
+    cmd_end_case();
+}
+
+void check_refused(pd::CmdDetachFacts f, pd::CmdDetach want) {
+    const unsigned sw0 = g_reg[0x02];
+    const bool pins[3] = {g_pin[0], g_pin[1], g_pin[2]};
+    const auto state = fusb302::sink_status().state;
+    g_log.clear(); g_txfifo.clear();
+    CHECK_EQ(int(fusb302::cmd_detach(f)), int(want));
+    CHECK_EQ(fusb302::cmd_detached(), false);
+    CHECK_EQ(unsigned(g_reg[0x02]), sw0);
+    CHECK_EQ(g_pin[0] == pins[0] && g_pin[1] == pins[1] && g_pin[2] == pins[2], true);
+    CHECK_EQ(int(fusb302::sink_status().state), int(state));
+    CHECK_EQ(sent_nothing(), true);
+}
+
+void test_cmd_detach_refusals_change_nothing() {
+    cmd_world_20v();
+    pd::CmdDetachFacts f{};
+    f.inline_link = true;
+    check_refused(f, pd::CmdDetach::Inline);
+    f = {}; f.busy = true;
+    check_refused(f, pd::CmdDetach::Busy);
+    f = {}; f.self_powered = true;
+    check_refused(f, pd::CmdDetach::SelfPowered);
+    f = {}; f.pinned = true;
+    check_refused(f, pd::CmdDetach::Pinned);
+    end_start_test();
+
+    cmd_world_20v();                                 // the driver's own facts: a re-read on the wire
+    CHECK_EQ(fusb302::reread_start(pd::kRereadGetCap), true);
+    check_refused({}, pd::CmdDetach::Busy);
+    fusb302::reread_abort();
+    end_start_test();
+
+    cmd_world_20v();                                 // and a boot / lab pinned Rd
+    CHECK_EQ(fusb302::debug_pin(1), true);
+    check_refused({}, pd::CmdDetach::Pinned);
+    fusb302::debug_pin(0);
+    end_start_test();
+
+    attach_inline();                                 // and an inline K2
+    check_refused({}, pd::CmdDetach::Inline);
+    end_inline_case();
+}
+
+void test_pd_attach_after_cmd_detach_puts_one_rd_back_and_negotiates() {
+    cmd_world_20v();
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));
+    cmd_stays_off(5);
+    g_line_mv_cc[0] = 100; g_line_mv_cc[1] = 1600;   // the source's Rp is on CC2 now (the plug turned): the scan names it
+    g_log.clear(); g_usb.clear();
+    cmd_attach_20v();                                // the whole flow again: caps, 5 V, 20 V
+    CHECK_EQ(fusb302::cmd_detached(), false);
+    CHECK_EQ(usb_has("detach ended at"), true);
+    CHECK_EQ(g_pin[1] && g_pin[2], true);
+    CHECK_EQ(int(fusb302::active_cc()), 2);
+    bool both = false;                               // never Rd on both lines: the Debug Accessory signature
+    for (const auto& e : g_log)
+        if (e.rfind("W 02=", 0) == 0) both = both || (std::stoul(e.substr(5), nullptr, 16) & 3u) == 3u;
+    CHECK_EQ(both, false);
+    end_start_test();
+}
+
+void test_pd_attach_after_cmd_detach_without_an_rp_keeps_the_line() {
+    cmd_world_20v();
+    const unsigned line = fusb302::active_cc();
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));
+    g_reg[0x40] = 0x00;                              // no Rp to be seen (a port that toggles, a source asleep)
+    g_log.clear();
+    fusb302::unit_attach(false);
+    CHECK_EQ(fusb302::cmd_detached(), false);
+    CHECK_EQ(int(fusb302::active_cc()), int(line));
+    CHECK_EQ(sw0_pdwn(), line == 1 ? 0x01u : 0x02u);
+    end_start_test();
+}
+
+// An EPR contract: 28 V capable list, EPR_Mode Enter, the EPR list, held with keep-alives; detach sends nothing and they stop.
+void test_cmd_detach_from_epr_stops_the_keepalive() {
+    reset_world();
+    fusb302::init();
+    fusb302::set_proactive_discover(false);
+    for (int i = 0; i < 20; i++) { g_ms += 20; fusb302::poll(); }
+    g_auto_txsent = true;
+    fusb302::unit_attach(false);
+    fusb302::sink_set_cap(36000);
+    g_reg[0x40] = 0x20;
+    g_usb.clear();
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+    fusb302::service();
+    unsigned id = 0;
+    auto run = [](unsigned ms) { for (unsigned i = 0; i < ms; i++) { g_ms += 1; fusb302::service(); } };
+    auto msg = [&](unsigned type, const std::vector<std::uint32_t>& d, bool ext = false) {
+        push_frame(0xE0, std::uint16_t((ext ? 0x8000u : 0u) | 0x0100u | type | (2u << 6) | ((id++ & 7u) << 9) | (unsigned(d.size()) << 12)), d);
+        run(30);
+    };
+    push_frame(0xE0, std::uint16_t(0x1001 | (2u << 6)), {0x0881912Cu});   // fixed 5 V 3 A, EPR capable
+    id = 1;
+    run(30);
+    msg(3, {});                                   // Accept
+    msg(6, {});                                   // PS_RDY
+    for (int i = 0; i < 300; i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    CHECK_EQ(int(fusb302::sink_request({0, 0, 0}, true)), int(pd::Err::Ok));   // enter EPR and read the list
+    run(30);
+    msg(10, {2u << 24});                          // EPR_Mode Enter Acknowledged
+    msg(10, {3u << 24});                          // EPR_Mode Enter Succeeded
+    // EPR_Source_Capabilities, one chunk: data size 4 (fixed 5 V)
+    msg(0x11, {std::uint32_t(0x8004u) | (0x912Cu << 16), 0x00000881u}, true);
+    msg(3, {});
+    msg(6, {});
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+    CHECK_EQ(fusb302::sink_status().epr_mode, true);
+    g_log.clear(); g_txfifo.clear();
+    run(1000);
+    CHECK_EQ(sent_nothing(), false);              // the premise: an EPR sink talks on a quiet contract
+    g_log.clear(); g_txfifo.clear();
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));
+    CHECK_EQ(fusb302::sink_status().epr_mode, false);
+    cmd_stays_off(10);
+    CHECK_EQ(sent_nothing(), true);
+    g_auto_txsent = false;
+    cmd_end_case();
+}
+
+// What gives a CC path back elsewhere (a run's end, `stop`, PD Spec's detach gap) gives nothing back here.
+void test_cmd_detach_survives_the_releases_that_close_a_detach_gap() {
+    cmd_world_20v();
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));
+    fusb302::rd_for_run(false);
+    fusb302::sink_release();
+    CHECK_EQ(path_open(), true);
+    fusb302::rd_gap_begin(100);
+    fusb302::rd_gap_end();
+    CHECK_EQ(path_open(), true);
+    CHECK_EQ(sw0_pdwn(), 0u);
+    fusb302::unit_detach();
+    cmd_stays_off(15);                 // past a unit gap's own expiry
+    cmd_end_case();
+}
+
+void test_cmd_detach_refuses_lone_reads_and_a_run_ends_it() {
+    cmd_world_20v();
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));
+    g_log.clear(); g_usb.clear(); g_txfifo.clear();
+    CHECK_EQ(fusb302::reread_start(pd::kRereadGetCap), false);   // the UI's wake, the link-reset recovery, `pd-reread`
+    CHECK_EQ(fusb302::identify_start(), false);
+    CHECK_EQ(fusb302::read_emarker(), false);
+    CHECK_EQ(fusb302::debug_pin(1), false);
+    pd::ListenFacts lf{};
+    CHECK_EQ(int(fusb302::listen_start(5, 0, lf)), int(pd::ListenRefusal::Busy));
+    CHECK_EQ(usb_has("refused: detached by command"), true);
+    cmd_stays_off(2);
+    CHECK_EQ(sent_nothing(), true);
+    CHECK_EQ(fusb302::rd_for_run(true), true);    // a run takes the Rd: the detach is over
+    CHECK_EQ(fusb302::cmd_detached(), false);
+    CHECK_EQ(g_pin[1] && g_pin[2], true);
+    CHECK_EQ(sw0_pdwn() != 0, true);
+    end_start_test();
+}
+
 int main() {
     test_run_rd_survives_the_passive_scan();
     test_trigger_refused_after_a_foreign_request_without_inline();   // first: g_sink keeps state across tests
@@ -8710,6 +8965,14 @@ int main() {
     test_a_transmit_mid_read_restarts_it();
     test_cc_cycle_gap_does_not_block();
     test_direct_retry_attached_keeps_rd_and_hr_arms_sniff();
+    test_cmd_detach_from_20v_opens_the_line_sends_nothing_and_holds();
+    test_cmd_detach_twice_says_already_and_keeps_the_time();
+    test_cmd_detach_refusals_change_nothing();
+    test_pd_attach_after_cmd_detach_puts_one_rd_back_and_negotiates();
+    test_pd_attach_after_cmd_detach_without_an_rp_keeps_the_line();
+    test_cmd_detach_from_epr_stops_the_keepalive();
+    test_cmd_detach_refuses_lone_reads_and_a_run_ends_it();
+    test_cmd_detach_survives_the_releases_that_close_a_detach_gap();
     return test_report("test_fusb302_scan");
 }
 

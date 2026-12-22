@@ -143,6 +143,10 @@ void ident_service(std::uint32_t now);
 void handle_frame_entry(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_t> payload, bool wire);
 bool transmit_msg(const pd::TxMsg& m);
 bool set_rd_for_run(bool on, bool keep_scan);
+// True (and logged) while `pd detach` holds the port: a lone read may not present the Rd or drive the CC lines.
+[[gnu::noinline]] bool cmd_detach_refuses();
+// The run or `pd attach` that ends `pd detach`: the path back, then the line that shows the source's Rp (else the one held before).
+void cmd_detach_end();
 bool cc_net_mv(std::uint16_t& cc1, std::uint16_t& cc2);
 void vconn_mark();
 void vconn_force_off(pd::VconnWhy why);
@@ -296,6 +300,8 @@ struct State {
     std::uint8_t initial_pin_rd = 0;
     bool ra_early = false;
     bool cc_open = false;
+    bool cmd_detached = false;   // `pd detach`: the path stays open (no expiry, no close) until a run or `pd attach` takes the Rd
+    std::uint8_t cmd_line = 0;   // the CC line at that moment: where the Rd goes back if no Rp shows
     bool mark_read = false;
     pd::IqPhase iq_phase{};
     pd::IqStep iq_step{};
@@ -358,6 +364,7 @@ struct State {
     unsigned boot_note_n = 0, boot_note_lost = 0;
     unsigned readback_n = 0;
     std::uint32_t cc_open_until = 0;
+    std::uint32_t cmd_detached_at = 0;
     emkra::UnderRa under_ra{};
     std::uint32_t requests_base = 0;
     std::uint32_t req_seen = 0;       // contract.requests at the last Request handled

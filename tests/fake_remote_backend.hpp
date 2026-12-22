@@ -267,8 +267,12 @@ struct Fake {
         t.trial_line = trig_line;
         t.trial_moves = trig_moves;
         t.auto_hold = trig_auto;
+        t.detached = trig_detached;
         return t;
     }
+    uint8_t trig_detached = 0;
+    PdDetachResult detach_result{}; int detaches = 0;
+    PdDetachResult pd_detach() { calls++; detaches++; return detach_result; }
     uint16_t attach_mv = 0, attach_ma = 0; bool attach_confirm = false; int attaches = 0; PdOpResult attach_verdict{};   // a non-Ok verdict is a refusal: status + err byte, no snapshot
     bool attach_raised = false;   // the accepted attach started / holds a contract above 5 V (false: only Rd, no PDO, a failed request)
     PdAttachResult pd_attach(uint16_t target_mv, uint16_t target_ma, bool confirm) {

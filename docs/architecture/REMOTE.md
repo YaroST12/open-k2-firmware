@@ -250,7 +250,19 @@ python3 tools/k2_remote.py emarker list | save | delete <id> --confirm | rename 
 python3 tools/k2_remote.py store list | save-emarker | save-log | read-log [--out FILE]
 python3 tools/k2_remote.py watch [--interval MS] [--count N]
 python3 tools/k2_remote.py bootinfo [--json]
+python3 tools/k2_remote.py pd {status,request,attach,detach,release,reset}
 ```
+
+`pd detach` takes the K2's Rd and Ra off the charger and holds the CC path open (PC13, PC14, PC15 low) until `pd attach`, a
+run started on the K2 or a reboot: to the charger the cable is pulled, so a multi-port source re-balances. It works from any
+contract, EPR included, and sends nothing on the wire. The reply (`--json pd detach`: `result`, `t_ms`, `vbus_mv`) carries the K2's
+millis() at the instant the line opened; the log line is `[PD] detach by command at <ms> ms: CC<n> open, VBUS was <mV> mV` and
+Black Box mark 10 (`cmd-detach`, a = 1 open, 0 Rd back, b = VBUS mV) is in the `k2_stream` trace. Refused (exit 5, `result`
+`refused` with `reason`): a sink inline, a run or scan owning the ports, a K2 powered from that port, a pinned Rd. Again while
+detached: `already detached`. A firmware without the command: `result` `not-supported`. `pd status` says `detached by command`,
+`state` has `pd_detached`. While detached, Identify, the cable read, re-read, lab listen and the debug pin are refused. Do not
+hold `+` meanwhile: the key puts a hardware Rd on the port side of the CC switches. Wait 2 s before `pd attach`, so the source
+sees the detach.
 
 `press` retries while the firmware answers Busy (the previous virtual press still runs) for the press time + 0.5 s, so presses chain in scripts. `action` waits up to 15 s (an e-marker scan blocks the main loop). On a timeout the client pings once: an answer means "did not finish in time", silence gives the DFU hint. The PING git field is 24 bytes.
 
