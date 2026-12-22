@@ -999,7 +999,9 @@ python3 tools/k2_rig.py balance --a <id> --b <id> [--c <id>] --name-a C1 --name-
   stays; a reboot without `pd detach`, back in about 8 s), `hold`, `prompt` (`"do": "plug"` or `"unplug"`: you move the cable, the run continues when the recording shows it).
 - Output: `report.md` (per step, both units, `+N ms` or `no change`), `rig.json` (units, sync spread, steps, events),
   `rig.jsonl` (both recordings and the steps on one time axis), the recordings in `A/` and `B/`.
-- An EPR list the K2 reads while in SPR mode is shown as its own event and does not count in offers or offered W. A
+- An EPR list the K2 reads while in SPR mode is shown as its own event and does not count in offers or offered W. In EPR
+  mode it is the port's offer list and its watts. With `--epr`, the findings say so when no port offered EPR, when EPR mode
+  was not reached, or when nothing above 20 V was held. A
   VBUS cut in a row folded to one a second, or across a reboot, is given as a time window.
 - The two K2 clocks are aligned to the PC's clock from the receive times. What the K2 logged before a recorder
   (re)connected arrives late in one burst: those rows stay in the timeline but are not clock samples. Events of different
@@ -1018,7 +1020,11 @@ python3 tools/k2_rig.py balance --a <id> --b <id> [--c <id>] --name-a C1 --name-
 `balance` walks the states of each port and records what every change does to every port.
 
 - Port states: off, attached at 5 V, holding its best fixed offer (of the list it has at that moment); `--mid` adds 9 V;
-  `--epr` allows offers above 20 V. Actions: `pd attach`, `pd request`, `pd detach` (a reboot on firmware without it).
+  `--epr` adds the best offer above 20 V as its own state beside the best one up to 20 V. It is entered from 5 V: when the
+  port shows the EPR-capable bit and its EPR list is not known, `pd request 0 --confirm` enters EPR mode and brings the list,
+  then the offer is asked; `pd release` leaves EPR mode, and `pd request 1` holds 5 V again. A state where the charger does
+  not offer EPR is left out and counted in the report. The plan gives the steps for EPR in every state and for EPR only on a
+  port alone in use. Races neither enter nor leave EPR mode. Actions: `pd attach`, `pd request`, `pd detach` (a reboot on firmware without it).
   Nothing else is sent, so the run does only what a normal device does. Going back to 5 V is `pd request 1`, a contract
   the host still holds: 30 s after a bare `pd release` the K2 takes its own Rd off. `pd release` comes only at the end.
   A K2 that leaves by itself anyway (its log says why) is recorded, taken as off, and that step is not counted.
@@ -1049,9 +1055,10 @@ python3 tools/k2_rig.py balance --a <id> --b <id> [--c <id>] --name-a C1 --name-
   of moves, with the median times (real time, 5 times slower, or skip), then says it in one sentence with its count and links
   to the steps. "no data" under a stop, or "Not measured": the run has no recording of that move from there.
 - Below it: the splits by what decides them (evenly, a fixed port, who came first, what the first port did, what is asked, or
-  no simple rule), the joins by time since the first port left its best offer when time tells them apart, and how fast
-  a change reaches the other ports. The findings follow; the power map, the moves and the timing rows are folded.
-- `balance.json` (`schema` 2) holds what the page reads: `model` (stops, and each situation with its outcomes, counts,
+  no simple rule), the joins by time since the first port left its best offer, and how fast a change reaches the other
+  ports. A rule needs 3 recordings of each case, nine in ten alike, before it gets the headline. A time limit needs 3
+  recordings on each side and no overlap: an overlap reads "There is no fixed time", fewer reads "not enough to tell". The findings follow; the power map, the moves and the timing rows are folded.
+- `balance.json` (`schema` 3) holds what the page reads: `model` (stops, and each situation with its outcomes, counts,
   delays and step numbers) and `summary`. An older recording gets both from `report`.
 - The K2 draws no current. A charger that re-balances on measured current looks static here.
 
