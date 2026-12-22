@@ -993,15 +993,16 @@ details.lb-full[open] > :not(summary) { margin-left: 10px; margin-right: 10px; }
   </div>
 
   <div class="k-body k-g1" data-page="ripple" aria-label="Ripple">
-    <section class="k-sec" id="c-ripple" aria-label="Ripple"><div class="k-shd"><span>PA1, AC coupled</span><span class="k-shd-r" id="rp-meta">capture on demand</span></div>
+    <section class="k-sec" id="c-ripple" aria-label="Ripple"><div class="k-shd"><span>VBUS ripple at pin PA1</span><span class="k-shd-r" id="rp-meta">capture on demand</span></div>
       <div class="row k-pad">
-        <label for="rp-code">Sample time</label>
-        <select id="rp-code"></select>
+        <label for="rp-tb">Time / div</label>
+        <select id="rp-tb"></select>
         <button id="rp-go" class="needs-link primary" disabled>Capture</button>
         <span class="msg" id="m-rp"></span>
       </div>
       <canvas id="ripple-plot" class="plot" role="img" aria-label="Captured ripple samples"></canvas>
       <dl class="kv k-pad" id="rp-stats"></dl>
+      <p class="note k-pad" id="rp-note"></p>
     </section>
   </div>
 
@@ -12737,6 +12738,154 @@ var K2ChargerFile = (function () {
 
 if (typeof module !== "undefined" && module.exports) module.exports = K2ChargerFile;
 </script>
+<script id="k2scope">
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Yaraslau Furman
+"use strict";
+// The Ripple scope's rules: the web port of src/core/ripple.cpp (what each rule is for: include/k2/core/ripple.hpp and
+// docs/research/ripple-scope.md). Pure code, no DOM. tests/fixtures/ripple_vectors.txt holds the firmware, this file and
+// tools/ripple_scope.py to the same answers. Embedded into k2.html by tools/web/sync_proto.py (make web-sync); keep it free
+// of a literal script-close tag. Suffixes: Q4 = 1/16 of a count or of a sample.
+var K2Scope = (function () {
+  var SKIP = 4, FLOOR = 10, VREF_MV = 1200, FULL = 4095, NOMINAL_VREF = 1489, GAIN_NUM = 1, GAIN_DEN = 1, CALIBRATED = false;
+  var WINDOW_MS = 500, WINDOW_SHOTS = 24, SLOW_FREQ_MAX = 4200, DIVS = 4;
+  var TIMEBASES = [{ us: 25, code: 0 }, { us: 50, code: 0 }, { us: 100, code: 1 }, { us: 200, code: 3 }, { us: 500, code: 6 },
+                   { us: 1000, code: 7 }, { us: 2000, code: 7 }];
+  var STEPS = [10, 20, 50, 100, 200, 500, 1000];
+  var t = Math.trunc, clamp = function (v, lo, hi) { return Math.min(Math.max(v, lo), hi); };
+  var isqrt = function (v) { return Math.floor(Math.sqrt(v)); };
+
+  function toMv(dQ4, vref) {
+    var mv = t((t(Math.abs(dQ4) * VREF_MV * 2 * GAIN_NUM / ((vref || NOMINAL_VREF) * 16 * GAIN_DEN)) + 1) / 2);
+    return dQ4 < 0 ? -mv : mv;
+  }
+  function stepFor(peak, pct) {
+    for (var i = 0; i < STEPS.length; i++) if (peak * 100 <= STEPS[i] * 2 * pct) return STEPS[i];
+    return 1000;
+  }
+  // The smallest mV/div that holds the peak within 85 % of +-2 divisions; cur 0 = none yet, shrink = a window closed.
+  function autoDiv(cur, peakMv, shrink) {
+    var peak = Math.abs(peakMv), need = stepFor(peak, 85);
+    if (!cur || need > cur) return need;
+    return shrink ? Math.min(cur, stepFor(peak, 68)) : cur;
+  }
+  function autoTimebase(cur, hz) {
+    var cyc = function (i) { var us = TIMEBASES[i].us * DIVS; return hz >= 100000 ? t(us * t(hz / 1000) / 100) : t(us * hz / 100000); };
+    var now = cyc(cur), i = 0;
+    if (cur + 1 < TIMEBASES.length && now >= 15 && now <= 80) return cur;
+    while (i + 1 < TIMEBASES.length && cyc(i) < 25) i++;
+    return i;
+  }
+  // A capture slower than code 0 folds a fast ripple down: above 4.2 kHz only the code 0 look (fast) counts.
+  function trustedFreq(code, own, fast) { return code === 0 ? own : fast ? fast : own <= SLOW_FREQ_MAX ? own : 0; }
+
+  // Extremes, mean square, frequency and trigger of one capture.
+  function analyze(samples, periodNs, tb, free) {
+    var st = { lo: 0, hi: 0, mean: 0, win: 0, start: 0, valid: false, trig: 0, ms: 0, freq: 0, floor: true };
+    if (samples.length <= SKIP + 2 || !periodNs) return st;
+    var s = samples.slice(SKIP), n = s.length, i, sum = 0;
+    st.valid = true;
+    st.win = clamp(t(TIMEBASES[tb].us * DIVS * 16000 / periodNs), 16, (n - 1) * 16);
+    st.lo = st.hi = s[0];
+    for (i = 0; i < n; i++) { st.lo = Math.min(st.lo, s[i]); st.hi = Math.max(st.hi, s[i]); sum += s[i]; }
+    var mean = st.mean = t(sum * 16 / n), raw = t((mean + 8) / 16), sq = 0, e = raw * 16 - mean;
+    for (i = 0; i < n; i++) sq += (s[i] - raw) * (s[i] - raw);
+    st.ms = Math.max(0, t(sq / n) * 16 + t(sq % n * 16 / n) - t(e * e / 16));
+    st.floor = st.hi - st.lo <= FLOOR;
+    if (st.floor) return st;
+
+    var hyst = Math.max(48, t(isqrt(st.ms) * 5 / 2)), arm = Math.min(hyst, t((mean - st.lo * 16) / 2)), fire = Math.min(hyst, t((st.hi * 16 - mean) / 2));
+    var x = [], at = 0, armed = false, prev = s[0] * 16 - mean;
+    for (i = 1; i < n && x.length < 256; i++) {
+      var d = s[i] * 16 - mean;
+      if (prev < 0 && d >= 0) at = (i - 1) * 16 + t(-prev * 16 / (d - prev));
+      if (d <= -arm) armed = true;
+      else if (armed && d >= fire && at) { armed = false; x.push(at); }
+      prev = d;
+    }
+    if (!x.length) return st;
+    var per = [], period = 0;
+    for (i = 1; i < x.length; i++) per.push(x[i] - x[i - 1]);
+    if (per.length) {
+      period = per.slice().sort(function (a, b) { return a - b; })[Math.ceil(per.length / 2) - 1];
+      var good = per.filter(function (p) { return p * 4 >= period * 3 && p * 4 <= period * 5; });
+      var total = good.reduce(function (a, b) { return a + b; }, 0);
+      if (good.length * 2 >= per.length) st.freq = t(t(1e9 / periodNs) * 16 * good.length / total);
+    }
+    if (free) return st;
+    var pre = t(st.win / 4);
+    for (i = 0; i < x.length; i++) {
+      if (x[i] < pre || x[i] - pre + st.win > (n - 1) * 16) continue;
+      var burst = period !== 0 && (i ? x[i] - x[i - 1] : x[i]) * 2 > period * 5;
+      if (!st.trig || burst) st.start = x[i] - pre;
+      st.trig = burst ? 2 : 1;
+      if (burst) break;
+    }
+    return st;
+  }
+
+  // The captures of up to 500 ms put together; add() returns true when out, lo, hi and center are new (the first one at once).
+  function meter() {
+    var m = { out: { vpp: 0, vrms: 0, freq: 0, valid: false, floor: false, clipped: false }, lo: 0, hi: 0, center: 0 };
+    var lo, hi, ref, shots = 0, sum, sq, freq, since;
+    var settle = function (was, now, div) { return Math.abs(now - was) * div <= was ? was : now; };
+    m.add = function (s, hz, vref, nowMs) {
+      if (!s.valid) return false;
+      if (!shots) { lo = s.lo; hi = s.hi; ref = s.mean; sum = sq = freq = 0; since = nowMs; }
+      lo = Math.min(lo, s.lo); hi = Math.max(hi, s.hi);
+      var q2 = t((s.mean - ref) / 4);
+      sum += q2; sq += s.ms + q2 * q2;
+      if (hz) freq = hz;
+      shots++;
+      if (m.out.valid && nowMs - since < WINDOW_MS && shots < WINDOW_SHOTS) return false;
+      var mq2 = t(sum / shots), center = ref + mq2 * 4, pp = (hi - lo) * 16, o = m.out;
+      if (!o.valid || Math.abs(center - m.center) * 64 > pp) m.center = center;
+      m.lo = lo; m.hi = hi;
+      o.floor = hi - lo <= FLOOR; o.clipped = lo === 0 || hi >= FULL;
+      o.vpp = settle(o.vpp, toMv(pp, vref), 32);
+      o.vrms = settle(o.vrms, toMv(isqrt(Math.max(0, t(sq / shots) - mq2 * mq2)) * 4, vref), 32);
+      o.freq = o.floor ? 0 : settle(o.freq, freq, 64);
+      o.valid = true; shots = 0;
+      return true;
+    };
+    return m;
+  }
+
+  // Plot row of a level: 0 = top; center lies on the middle row, +-2 divisions fill the plot.
+  function scale(center, mvPerDiv, vref, h) {
+    var k = t(t((h - 1) / 2) * VREF_MV * GAIN_NUM * 4096 / (mvPerDiv * (DIVS / 2) * (vref || NOMINAL_VREF) * GAIN_DEN));
+    return { h: h, row: function (q4) { return clamp(t((h - 1) / 2) - Math.floor(((q4 - center) * k + 32768) / 65536), 0, h - 1); } };
+  }
+  // The shown window as one vertical span [top, bottom] per column: the straight line through the samples, drawn exactly, so
+  // neighbours always touch and no sample is dropped.
+  function project(samples, st, sc, w) {
+    var cols = [], x, i, mid = t((sc.h - 1) / 2);
+    if (!st.valid) { for (x = 0; x < w; x++) cols.push([mid, mid]); return cols; }
+    var s = samples.slice(SKIP), last = s.length - 1;
+    var level = function (q8) { i = q8 >> 8; return i >= last ? s[last] * 16 : s[i] * 16 + ((s[i + 1] - s[i]) * (q8 & 255) >> 4); };
+    var pos = st.start * 16, v = level(pos);
+    for (x = 0; x < w; x++) {
+      var next = st.start * 16 + t((x + 1) * st.win * 16 / w), v1 = level(next), lo = Math.min(v, v1), hi = Math.max(v, v1);
+      for (i = (pos >> 8) + 1; i * 256 < next && i <= last; i++) { lo = Math.min(lo, s[i] * 16); hi = Math.max(hi, s[i] * 16); }
+      cols.push([sc.row(hi), sc.row(lo)]);
+      pos = next; v = v1;
+    }
+    return cols;
+  }
+
+  var fixed = function (v, n) { var p = Math.pow(10, 3 - n), r = t((v + p / 2) / p), q = Math.pow(10, n); return t(r / q) + "." + String(r % q).padStart(n, "0"); };
+  function fmtVpp(o) {
+    if (!o.valid) return "n/a";
+    return (CALIBRATED ? "" : "PA1 ") + (o.clipped ? "clipped" : o.floor ? "< floor" : o.vpp >= 1000 ? fixed(o.vpp, 2) + "Vpp" : o.vpp + "mVpp");
+  }
+  function fmtVrms(o) { return !o.valid || o.floor ? "n/a" : o.vrms + "mVrms"; }
+  function fmtFreq(o) { var f = o.freq; return !f ? "n/a" : f >= 100000 ? t((f + 500) / 1000) + "kHz" : f >= 1000 ? fixed(f, 1) + "kHz" : f + "Hz"; }
+
+  return { TIMEBASES: TIMEBASES, STEPS: STEPS, DIVS: DIVS, CALIBRATED: CALIBRATED, WINDOW_MS: WINDOW_MS, toMv: toMv, autoDiv: autoDiv, autoTimebase: autoTimebase,
+           trustedFreq: trustedFreq, analyze: analyze, meter: meter, scale: scale, project: project, fmtVpp: fmtVpp, fmtVrms: fmtVrms, fmtFreq: fmtFreq };
+})();
+if (typeof module !== "undefined" && module.exports) module.exports = K2Scope;
+</script>
 <script id="k2dash">
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
@@ -13759,7 +13908,6 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var MAX_MIN = 60;                                  // history kept, minutes
   // Slower data is refreshed at these intervals (ms) from the poll loop; state itself runs at the poll select.
   var EVERY = { pdos: 5000, adc: 3000, ping: 5000, lease: 1000, ident: 5000, fc: 1500, trig: 1500, msg: 2000, spec: 1000, learn: 10000, kcab: 10000, spoof: 1000, bb: 5000, ct: 4000, mem: 3000, match: 2000, sess: 2000, power: 5000, twins: 5000, lim: 1500, bat: 2000 };
-  var RIPPLE_CYCLES = ["1.5", "7.5", "13.5", "28.5", "41.5", "55.5", "71.5", "239.5"];
 
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function el(tag, text, cls) { var e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
@@ -14050,37 +14198,68 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   function refreshAdc() { S.due.adc = Date.now(); return guarded("adc raw", async function () { renderAdc(await S.k2.adcRaw()); }, true); }
 
   // ---- ripple --------------------------------------------------------------------------------------------------------
-  RIPPLE_CYCLES.forEach(function (c, i) { var o = el("option", c + " cycles"); o.value = String(i); if (i === 3) o.selected = true; $("rp-code").appendChild(o); });
+  // The scope's rules are the K2's own (K2Scope, tools/web/k2scope.js): the captures of half a second make one picture and its numbers.
+  function usDiv(us) { return us >= 1000 ? us / 1000 + "ms" : us + "us"; }
+  $("rp-tb").appendChild(el("option", "Auto")).value = "-1";
+  K2Scope.TIMEBASES.forEach(function (b, i) { $("rp-tb").appendChild(el("option", usDiv(b.us) + "/div")).value = String(i); });
+  put("rp-note", (K2Scope.CALIBRATED ? "" : "The millivolts are those at the K2's pin PA1. How many VBUS millivolts one of them stands for is not measured yet. ") +
+    "The K2 samples at 1.07 MS/s at most, so it sees ripple up to about 500 kHz. Faster switching ripple and edge spikes need an oscilloscope.");
   function drawRipple() {
     var c = prep($("ripple-plot")); if (!c) return;
-    var g = c.g, cw = c.cw, ch = c.ch, left = 38, right = 8, top = 6, bottom = 6, FS = P.RIPPLE_FULL_SCALE;
-    var muted = css("--muted"), line = css("--line");
-    var X = function (i, n) { return left + i / Math.max(1, n - 1) * (cw - left - right); };
-    var Y = function (v) { return ch - bottom - v / FS * (ch - top - bottom); };
-    g.strokeStyle = line; g.fillStyle = muted; g.lineWidth = 1; g.textAlign = "right";
-    [0, 1024, 2048, 3072, 4095].forEach(function (v) {
-      var y = Math.round(Y(v)) + 0.5; g.beginPath(); g.moveTo(left, y); g.lineTo(cw - right, y); g.stroke(); g.fillText(String(v), left - 5, y + 4);
+    var g = c.g, w = c.cw, h = c.ch, r = S.ripple, i, x;
+    g.fillStyle = css("--line");
+    for (i = 1; i < K2Scope.DIVS; i++) {
+      for (x = 0; x < w; x += 4) g.fillRect(x, Math.round(h * i / K2Scope.DIVS), 1, 1);
+      for (x = 0; x < h; x += 4) g.fillRect(Math.round(w * i / K2Scope.DIVS), x, 1, 1);
+    }
+    if (!r) { g.fillStyle = css("--muted"); g.textAlign = "center"; g.fillText("no capture yet", w / 2, h / 2 - 8); return; }
+    var sc = K2Scope.scale(r.m.center, r.div, r.vref, h), warn = css("--warn"), ink = css(r.m.out.floor ? "--muted" : "--ok");
+    K2Scope.project(r.samples, r.shot, sc, w).forEach(function (p, i) {
+      g.fillStyle = ink; g.fillRect(i, p[0], 1, p[1] - p[0] + 1);
+      if (p[0] === 0) { g.fillStyle = warn; g.fillRect(i, 0, 1, 2); }
+      if (p[1] === h - 1) { g.fillStyle = warn; g.fillRect(i, h - 2, 1, 2); }
     });
-    var r = S.ripple;
-    if (!r || !r.samples.length) { g.textAlign = "center"; g.fillText("no capture yet", (cw + left) / 2, ch / 2); return; }
-    g.strokeStyle = css("--w"); g.lineWidth = 1.5; g.lineJoin = "round"; g.beginPath();
-    r.samples.forEach(function (v, i) { var x = X(i, r.samples.length), y = Y(v); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
-    g.stroke();
-    g.strokeStyle = css("--muted"); g.setLineDash([4, 4]);
-    [r.min, r.max].forEach(function (v) { var y = Math.round(Y(v)) + 0.5; g.beginPath(); g.moveTo(left, y); g.lineTo(cw - right, y); g.stroke(); });
-    g.setLineDash([]);
+    g.fillStyle = css("--muted");
+    [r.m.lo, r.m.hi].forEach(function (v) { g.fillRect(0, sc.row(v * 16), 6, 1); });
+  }
+  // Auto time/div: the fastest rate first, then slower until something regular shows, as on the K2.
+  async function rippleShots(k2, want) {
+    var tb = want < 0 ? 0 : want, probe = 0, samples, st, hz;
+    var look = async function (i) {
+      var got = await k2.ripple(K2Scope.TIMEBASES[i].code);
+      samples = got.samples; st = K2Scope.analyze(samples, got.period_ns, i);
+      hz = K2Scope.trustedFreq(got.code, st.freq, probe);
+      if (got.code === 0) probe = st.freq;
+      return got;
+    };
+    if (want !== 0) await look(0);
+    if (want < 0 && !st.floor) {
+      while (!hz && tb + 1 < K2Scope.TIMEBASES.length) await look(++tb);
+      if (hz) tb = K2Scope.autoTimebase(tb, hz);
+    } else if (want < 0) tb = 1;
+    var m = K2Scope.meter(), t0 = Date.now(), best = null, vref = S.vref || 0, period;
+    var now = 0, first = true;
+    do {
+      period = (await look(tb)).period_ns;
+      if (!best || st.trig >= best.shot.trig) best = { samples: samples, shot: st };
+      now = Date.now() - t0;
+      if (m.add(st, hz, vref, now) && !first) break;
+      first = false;
+    } while (now < 3 * K2Scope.WINDOW_MS);
+    var peak = K2Scope.toMv(Math.max(m.hi * 16 - m.center, m.center - m.lo * 16), vref);
+    return { samples: best.samples, shot: best.shot, m: m, tb: tb, div: K2Scope.autoDiv(0, peak), vref: vref, period: period };
   }
   function showRipple(r) {
     S.ripple = r; drawRipple();
-    var vdd = S.vdd || 3.3, mv = function (raw) { return (raw / P.RIPPLE_FULL_SCALE * vdd * 1000).toFixed(0) + " mV"; };
-    kv($("rp-stats"), [["Samples", r.count + " at " + (r.period_ns / 1000).toFixed(2) + " µs (" + (r.count * r.period_ns / 1e6).toFixed(2) + " ms window)"],
-      ["Min / max", r.min + " / " + r.max + " counts"], ["Mean", r.mean + " counts (" + mv(r.mean) + ")"],
-      ["Peak to peak", (r.max - r.min) + " counts (" + mv(r.max - r.min) + " at the pin, " + (S.vdd ? "measured" : "assumed 3.3 V") + " VDD)"]]);
+    var o = r.m.out;
+    put("rp-meta", r.div + "mV/div  " + usDiv(K2Scope.TIMEBASES[r.tb].us) + "/div");
+    kv($("rp-stats"), [["Peak to peak", K2Scope.fmtVpp(o) + " (" + (r.m.hi - r.m.lo) + " counts)"], ["RMS", K2Scope.fmtVrms(o)], ["Frequency", K2Scope.fmtFreq(o)],
+      ["Sample rate", Math.round(1e6 / r.period) + " kS/s"], ["Pin voltage scale", r.vref ? "from the measured supply" : "assumes a 3.3 V supply"]]);
   }
   $("rp-go").onclick = async function () {
     if (S.rippleBusy || !S.k2) return;
     S.rippleBusy = true; $("rp-go").disabled = true; msg("m-rp", "Capturing...");
-    try { showRipple(await btnBusy("rp-go", function () { return S.k2.ripple(Number($("rp-code").value)); }, "c-ripple", "Capturing")); msg("m-rp", "Captured " + new Date().toLocaleTimeString()); }
+    try { showRipple(await btnBusy("rp-go", function () { return rippleShots(S.k2, Number($("rp-tb").value)); }, "c-ripple", "Capturing")); msg("m-rp", "Captured " + new Date().toLocaleTimeString()); }
     catch (e) { msg("m-rp", e instanceof P.RemoteError ? "The firmware refused: " + e.message : "", "bad"); if (!(e instanceof P.RemoteError)) reportError("ripple", e); }
     finally { S.rippleBusy = false; $("rp-go").disabled = !S.k2; }
   };

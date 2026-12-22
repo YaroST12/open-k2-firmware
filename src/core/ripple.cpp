@@ -52,9 +52,11 @@ T settle(T shown, T now, T div) {
 }  // namespace
 
 std::int32_t counts_to_mv(std::int32_t delta_q4, std::uint16_t vref_raw) {
-    const std::int32_t num = delta_q4 * static_cast<std::int32_t>(adc::kVrefMv) * kGainNum;
-    const std::int32_t den = std::int32_t{vref_raw ? vref_raw : kNominalVref} * 16 * kGainDen;
-    return (num + (num < 0 ? -den : den) / 2) / den;
+    const std::uint32_t mag = static_cast<std::uint32_t>(delta_q4 < 0 ? -delta_q4 : delta_q4);
+    const std::uint32_t half_mv = math::mul_div_u32(mag, adc::kVrefMv * 2u * static_cast<std::uint32_t>(kGainNum),
+                                                    std::uint32_t{vref_raw ? vref_raw : kNominalVref} * 16u * static_cast<std::uint32_t>(kGainDen));
+    const std::int32_t mv = static_cast<std::int32_t>((half_mv + 1u) / 2u);
+    return delta_q4 < 0 ? -mv : mv;
 }
 
 std::uint16_t auto_mv_per_div(std::uint16_t cur, std::int32_t peak_mv, bool may_shrink) {
