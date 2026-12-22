@@ -105,6 +105,58 @@ svg .slab { fill: var(--k-ink); }
 #rows .rk { color: var(--k-dim); }
 #rows .rx { overflow-wrap: anywhere; white-space: pre-wrap; }
 #rows small { display: block; color: var(--k-dim); }
+#balance .panel, .trow { background: var(--k-surface); border: 1px solid var(--k-rule); border-radius: 8px; }
+#balance .panel { margin-top: 8px; padding: 10px; }
+#balance h3 { margin: 16px 0 4px; }
+#balance .panel h3 { margin-top: 0; }
+.findings li { margin-bottom: 3px; overflow-wrap: anywhere; }
+.maps { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+table.map { border-collapse: separate; border-spacing: 3px; max-width: 100%; }
+table.map caption { text-align: left; color: var(--k-dim); font-size: 12px; padding-bottom: 2px; }
+table.map th { color: var(--k-ink); font-weight: 600; font-size: 12px; padding: 2px 4px; text-align: left; }
+table.map td { background: var(--k-surface); border: 1px solid var(--k-rule); border-radius: 6px; vertical-align: top; }
+table.map td.none { padding: 6px 8px; color: var(--k-dim); background: transparent; border-style: dashed; font-size: 12px; }
+table.map td.differs { border: 2px solid var(--k-caution); }
+.cellbtn { display: block; width: 100%; min-width: 64px; min-height: 44px; padding: 5px 8px; border: 0; background: none; color: var(--k-ink); font: 13px/1.5 var(--k-font); font-variant-numeric: tabular-nums; text-align: left; cursor: pointer; }
+.cellbtn:focus-visible { outline: 2px solid var(--k-focus); border-radius: 6px; }
+.cellbtn b { display: block; color: var(--k-caution); font: 700 11px/1.4 var(--k-ui-font); }
+.cellbtn .var { display: block; }
+.cellbtn .var + .var { margin-top: 3px; border-top: 1px solid var(--k-rule); }
+.cellbtn .var > span, .cellbtn small { display: block; white-space: nowrap; }
+.cellbtn small { color: var(--k-dim); }
+svg.flow { max-width: 100%; overflow: visible; }
+.node > rect { fill: var(--k-surface); stroke: var(--k-btn-border); }
+.node > rect.key, svg rect.key { fill: var(--u); stroke: none; }
+svg .node text { fill: var(--k-ink); font-size: 12px; }
+.edge { fill: none; stroke: var(--k-dim); stroke-width: 1.75; }
+.edge.m-reset { stroke-dasharray: 9 4; stroke-width: 2.25; stroke: var(--k-caution); }
+.edge.m-cut { stroke-dasharray: 2 4; stroke-width: 3.5; stroke: var(--k-error); }
+.edge.m-own { stroke: var(--k-faint); stroke-width: 1.25; }
+.ahead { fill: var(--k-dim); }
+.edgehit { fill: none; stroke: transparent; stroke-width: 14; cursor: pointer; }
+.elabel rect { fill: var(--k-bg); opacity: .92; }
+svg .elabel text { fill: var(--k-ink); font-size: 11px; cursor: pointer; }
+svg .elabel text.sub { fill: var(--k-dim); }
+.num { cursor: pointer; }
+.num circle { fill: var(--k-surface); stroke: var(--k-ink); }
+svg .num text { fill: var(--k-ink); font-weight: 700; }
+.moves { margin: 6px 0 0; padding-left: 26px; }
+.moves li { margin-bottom: 4px; }
+.how { color: var(--k-dim); font-size: 12px; overflow-wrap: anywhere; }
+.how svg { display: inline-block; vertical-align: middle; }
+.legend svg { display: inline-block; vertical-align: middle; }
+.trow { margin-bottom: 6px; padding: 6px 8px; }
+.trow p { margin: 0 0 4px; }
+.vals { margin-top: 2px; font: 12px/1.5 var(--k-font); }
+.vals span { display: inline-block; margin-right: 14px; }
+svg.strip { max-width: 100%; }
+svg.strip.axis { margin-left: 9px; }
+.dot { fill: var(--u); fill-opacity: .55; stroke: var(--k-surface); stroke-width: 1; }
+.median { stroke: var(--k-ink); stroke-width: 2; }
+svg.over .vline { stroke-width: 1.5; stroke-opacity: .6; }
+.trig { stroke: var(--k-ink); stroke-width: 1; stroke-dasharray: 3 3; }
+.jumps { display: flex; flex-wrap: wrap; gap: 6px; }
+details > summary { cursor: pointer; min-height: 28px; font-weight: 600; margin: 12px 0 6px; }
 @media (max-width: 560px) {
   body { padding: 8px; }
   .units dl { grid-template-columns: minmax(0, 1fr); }
@@ -118,6 +170,29 @@ svg .slab { fill: var(--k-ink); }
 <header id="head"></header>
 <p id="live" class="k-note" role="status" hidden></p>
 <main id="main" hidden>
+<section id="balance" hidden>
+  <div class="hrow"><h2 class="k-h">Balance</h2><button class="k-btn" data-act="balance">Export balance.json</button></div>
+  <div id="bhead"></div>
+  <h3 id="bmaph">Power map</h3>
+  <p class="k-note" id="bmapnote">Each cell shows the watts each port is offered. Tap a cell for the offers.</p>
+  <div id="bmap"></div>
+  <div id="bstate" class="panel" hidden></div>
+  <h3 id="bflowh">Moves between splits</h3>
+  <p class="k-note">A split is a set of offers. An arrow is the cause that moved the charger from one to another.</p>
+  <ul class="legend" id="bkey">
+    <li><svg width="26" height="8" aria-hidden="true"><path class="edge m-soft" d="M1 4H25"/></svg> soft: a new list</li>
+    <li><svg width="26" height="8" aria-hidden="true"><path class="edge m-reset" d="M1 4H25"/></svg> Hard Reset</li>
+    <li><svg width="26" height="8" aria-hidden="true"><path class="edge m-cut" d="M1 4H25"/></svg> supply cut</li>
+    <li><svg width="26" height="8" aria-hidden="true"><path class="edge m-own" d="M1 4H25"/></svg> own port only</li>
+  </ul>
+  <div id="bflow"></div>
+  <div id="bmoves"></div>
+  <h3 id="btimeh">Timing on the other ports</h3>
+  <p class="k-note">A dot is one repeat and the line is the median. The longest row comes first.</p>
+  <div id="btime"></div>
+  <div id="bover" class="panel" hidden></div>
+</section>
+<h2 class="k-h">Timeline</h2>
 <div class="bar">
   <button class="k-btn" data-act="in">Zoom in</button>
   <button class="k-btn" data-act="out">Zoom out</button>
@@ -150,8 +225,10 @@ svg .slab { fill: var(--k-ink); }
   <div id="readout"></div>
 </div>
 <section id="compare" hidden></section>
-<h2 class="k-h">Steps</h2>
-<div id="steps"></div>
+<details id="stepsbox">
+  <summary>Steps <span id="stepcount"></span></summary>
+  <div id="steps"></div>
+</details>
 <h2 class="k-h">Rows in the shown window</h2>
 <div class="filters" id="filters">
   <span id="unitfilters" class="filters"></span>
@@ -170,10 +247,12 @@ svg .slab { fill: var(--k-ink); }
 <script type="application/json" id="rig-json">__RIG_JSON__</script>
 <script type="application/x-ndjson" id="rig-jsonl">__RIG_JSONL__</script>
 <script>/*RIG_JS*/</script>
+<script>/*RIG_BALANCE_JS*/</script>
 <script>
 (function () {
   "use strict";
-  var R = window.RigView, LIMIT = 400;
+  var R = window.RigView, B = window.RigBalance, LIMIT = 400;
+  var shown = null;   // what the overlay panel shows: {unit, steps, total, title}
   var $ = function (id) { return document.getElementById(id); };
   var chart = $("chart");
   var jsonText = $("rig-json").textContent.trim(), jsonlText = $("rig-jsonl").textContent.trim();
@@ -194,8 +273,73 @@ svg .slab { fill: var(--k-ink); }
     $("main").hidden = false;
     put("head", R.headerHtml(data));
     put("steps", R.stepsHtml(data));
+    var n = ((data.outline || {}).steps || []).length;
+    $("stepcount").textContent = "(" + n + ")";
+    if (!stepsMade && n) { stepsMade = true; $("stepsbox").open = n <= 20; }
+    balance();
     draw();
   }
+  var stepsMade = false;
+  function inner() { return Math.max($("main").clientWidth, 200); }
+  function balance() {
+    var b = data.balance, on = !!(b && b.transitions && b.transitions.length);
+    $("balance").hidden = !on;
+    if (!on) return;
+    put("bhead", B.headHtml(b));
+    put("bmap", B.mapHtml(b));
+    $("bmaph").hidden = $("bmapnote").hidden = !b.states.length;
+    var d = B.diagram(b, inner());
+    put("bflow", d.svg);
+    put("bmoves", d.svg && d.labelled ? "<details><summary>The moves as a list</summary>" + B.arrowsHtml(b) + "</details>" : B.arrowsHtml(b));
+    $("bflowh").hidden = !b.splits.length;
+    put("btime", B.timingHtml(b, inner() - 18));   // the rows' padding and border
+    if (shown) overlay(shown, false);
+  }
+  function panel(id, html) {
+    put(id, html + '<p><button class="k-btn close">Close</button></p>');
+    $(id).hidden = false;
+    $(id).querySelector(".close").onclick = function () { $(id).hidden = true; if (id === "bover") shown = null; };
+  }
+  var over = null;
+  function overlay(what, scroll) {
+    shown = what;
+    over = B.overlay(data.balance, rows, what.unit, what.steps, what.total);
+    panel("bover", B.overlayHtml(data.balance, over, what.title, inner() - 22));
+    if (scroll) $("bover").scrollIntoView({ block: "nearest" });
+  }
+  function balanceClick(e) {
+    var b = data && data.balance;
+    if (!b) return false;
+    var cellBtn = e.target.closest("[data-state]"), arrow = e.target.closest("[data-arrow]"), row = e.target.closest("[data-trow]");
+    var jump = e.target.closest(".zt");
+    if (cellBtn) {
+      panel("bstate", B.stateHtml(b, Number(cellBtn.dataset.state)));
+      $("bstate").scrollIntoView({ block: "nearest" });
+    } else if (arrow) {
+      var a = b.arrows[Number(arrow.dataset.arrow)];
+      overlay({ unit: a.unit, steps: a.transitions, total: a.total_ms && a.total_ms.max,
+                title: a.cause + ": " + b.splits[a.from].label + " to " + b.splits[a.to].label }, true);
+    } else if (row) {
+      var g = b.timing[Number(row.dataset.trow)];
+      overlay({ unit: g.unit, steps: g.transitions, total: g.total_ms && g.total_ms.max, title: g.cause + ", on " + b.names[g.unit] }, true);
+    } else if (jump) {
+      setView(R.clamp([Number(jump.dataset.t) - 1, Number(jump.dataset.to)], full()));
+      chart.scrollIntoView({ block: "nearest" });
+    } else return false;
+    return true;
+  }
+  $("balance").addEventListener("pointermove", function (e) {
+    var svg = e.target.closest("svg.over");
+    if (!svg || !over) return;
+    var w = Number(svg.getAttribute("width")), box = svg.getBoundingClientRect();
+    var t = B.overlayT(over, (e.clientX - box.left) * w / box.width, w), v = B.overlayAt(over, t);
+    var line = svg.querySelector(".cross");
+    line.setAttribute("visibility", "visible");
+    line.setAttribute("x1", B.overlayX(over, t, w));
+    line.setAttribute("x2", B.overlayX(over, t, w));
+    $("bover").querySelector(".overread").textContent = (t >= 0 ? "+" : "") + t.toFixed(3) + " s: " +
+      (v ? (v.hi - v.lo < 0.05 ? v.lo.toFixed(2) + " V in every repeat" : v.lo.toFixed(2) + " to " + v.hi.toFixed(2) + " V across the repeats") : "no sample");
+  });
   // one lane and one filter box per unit of the run, made once: a live page keeps the boxes' state
   var made = "";
   function units() {
@@ -318,8 +462,9 @@ svg .slab { fill: var(--k-ink); }
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   }
   document.addEventListener("click", function (e) {
+    if (!model || balanceClick(e)) return;
     var b = e.target.closest("button");
-    if (!b || !model) return;
+    if (!b) return;
     var mid = (view[0] + view[1]) / 2, act = b.dataset.act;
     if (b.classList.contains("cmp")) compare(Number(b.dataset.ev));
     else if (b.classList.contains("zstep")) { setView(R.stepView(model.steps, Number(b.dataset.step), full())); chart.scrollIntoView({ block: "nearest" }); }
@@ -330,10 +475,11 @@ svg .slab { fill: var(--k-ink); }
     else if (act === "later") setView(R.pan(view, 0.5, full()));
     else if (act === "json") save("rig.json", jsonText);
     else if (act === "jsonl") save("rig.jsonl", jsonlText);
+    else if (act === "balance") save("balance.json", JSON.stringify(data.balance, null, 1));
   });
   $("filters").addEventListener("input", function () { if (model) drawRows(); });
   var lastWidth = 0;
-  window.addEventListener("resize", function () { if (model && width() !== lastWidth) { lastWidth = width(); draw(); } });
+  window.addEventListener("resize", function () { if (model && width() !== lastWidth) { lastWidth = width(); balance(); draw(); } });
 
   function say(text) { $("live").textContent = text; $("live").hidden = !text; }
   function poll() {

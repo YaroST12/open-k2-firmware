@@ -616,6 +616,8 @@ def _find_order(states, observations, names):
         out.append(f"With {s['text']}, the offers differed between visits: {a['text']} (n={a['n']}, after {', then '.join(a['paths'][0])}) "
                    f"and {b['text']} (n={b['n']}, after {', then '.join(b['paths'][0])})" + (
                        " (the same watts from different lists)" if a["text"] == b["text"] else "") + f"; {why}.")
+    if len(out) > 2:   # the map marks each of them; one line says so
+        out = [out[0], f"The offers differed between visits in {len(out) - 1} more states; the power map marks them."]
     if moving:
         out.append(f"The offers differed between visits in {len(moving)} states, read while the charger was still changing: "
                    "no conclusion about order.")
@@ -625,7 +627,7 @@ def _find_order(states, observations, names):
 def _find_pairs(states, observations, names):
     """Fixed priority or equal treatment of two ports in use together. Claimed only when both joined second at least once
     and every visit agreed."""
-    out = []
+    out, same = [], []
     units = list(names)
     clean = {tuple(s["ports"].values()) for s in states if s["consistent"]}
     for x, y in itertools.combinations(range(len(units)), 2):
@@ -646,6 +648,7 @@ def _find_pairs(states, observations, names):
         a, b = names[units[x]], names[units[y]]
         solo = (f" Alone, {a} offers {alone[x]:g} W and {b} {alone[y]:g} W." if alone[x] is not None and alone[y] is not None else "")
         if wx == wy:
+            same.append((a, b, wx, alone[x], alone[y], len(pair), len(out)))
             less = alone[x] is not None and wx < alone[x]
             out.append(f"{a} and {b} are treated the same: with both in use each offers {wx:g} W, whichever came first "
                        f"(n={len(pair)}).{solo}" if less or alone[x] is None or alone[y] is None or alone[x] == alone[y] else
@@ -655,6 +658,11 @@ def _find_pairs(states, observations, names):
             bigger = alone[x] is not None and alone[y] is not None and alone[x] != alone[y]
             head = f"{hi} keeps more than {lo}" if bigger else f"{hi} has fixed priority over {lo}"
             out.append(f"{head}: with both in use {hi} offers {whi:g} W and {lo} {wlo:g} W, whichever came first (n={len(pair)}).{solo}")
+    # three ports alike: one line instead of one per pair
+    if len(units) == 3 and len(same) == 3 and len({(s[2], s[3], s[4]) for s in same}) == 1 and same[0][3] == same[0][4] is not None:
+        w, full, n = same[0][2], same[0][3], sum(s[5] for s in same)
+        out = [f"All three ports are treated the same: with any two in use each offers {w:g} W, whichever came first (n={n}). "
+               f"Alone each offers {full:g} W."]
     return out
 
 
@@ -668,7 +676,7 @@ def _find_count(states, observations, names):
         by_set.setdefault(on, []).append(s)
     by_count = {}
     for on, group in by_set.items():
-        for s in group:
+        for s in group if on else ():   # all ports free says nothing about a split
             by_count.setdefault(len(on), []).append((on, [s["variants"][0]["w"][u] for u in on]))
     if len(names) >= 3 and set(by_count) >= {1, 2, 3}:
         each = {}
@@ -720,6 +728,10 @@ def _find_return(transitions, states, names):
             (back if e["w_after"] in full else not_back).setdefault((t["actor"], u), []).append((e["total_ms"], e["w_after"]))
     out = [f"After {names[a]} leaves, {names[u]} gets its full {v[0][1]:g} W back: {span_text(stats([x for x, _ in v]))} "
            f"after {names[a]}'s Rd is off." for (a, u), v in sorted(back.items())]
+    if len(back) > 2 and len({v[0][1] for v in back.values()}) == 1:
+        times = stats([x for v in back.values() for x, _ in v])
+        out = [f"After a port leaves, the other one in use gets its full {next(iter(back.values()))[0][1]:g} W back: "
+               f"{span_text(times)} after the Rd of the leaving port is off ({len(back)} pairs of ports)."]
     out += [f"After {names[a]} leaves, {names[u]} stays at {v[0][1]:g} W: its full offer did not come back within the step (n={len(v)})."
             for (a, u), v in sorted(not_back.items())]
     return out
@@ -739,13 +751,18 @@ def _find_cuts(timing, names):
         times = hard if hard >= cut else cut
         often = "" if times == g["n"] else f" in {times} of {g['n']}"
         out.append(f"{g['cause']}: {names[g['unit']]} got {what}{often}; {dark}.")
-    soft = sorted({g["cause"] for g in others if set(g["methods"]) <= {"new list, contract kept", "new list, contract changed"}}
-                  - {g["cause"] for g in others if g["methods"].get("Hard Reset") or any(m.startswith("supply") for m in g["methods"])})
-    if soft:
-        out.append(f"No power was cut when {' or '.join(soft) if len(soft) < 3 else ', '.join(soft[:-1]) + ' or ' + soft[-1]}: "
-                   "the other ports only got a new list.")
-    out += [f"{g['cause']}: {names[g['unit']]} got less than it was holding ({g['taken_away']} of {g['n']})."
-            for g in others if g["taken_away"]]
+    hard = {g["cause"] for g in others if g["methods"].get("Hard Reset") or any(m.startswith("supply") for m in g["methods"])}
+    soft = sorted({g["cause"] for g in others if set(g["methods"]) <= {"new list, contract kept", "new list, contract changed"}} - hard)
+    if soft and not hard and len(soft) > 2:
+        out.append("No power was cut on any other port: every change reached it as a new list only.")
+    elif soft:
+        out.append(f"No power was cut when {' or '.join(soft)}: the other ports only got a new list.")
+    taken = [g for g in others if g["taken_away"]]
+    if len(taken) > 2:
+        out.append("A port got less than it was holding: " + "; ".join(
+            f"{names[g['unit']]} when {g['cause']} ({g['taken_away']} of {g['n']})" for g in taken) + ".")
+    else:
+        out += [f"{g['cause']}: {names[g['unit']]} got less than it was holding ({g['taken_away']} of {g['n']})." for g in taken]
     return out
 
 
@@ -788,15 +805,11 @@ def _find_changes(transitions, names):
             continue
         for u, e in t["units"].items():
             a, b = e["offers_before"], e["offers_after"]
-            if e["role"] != "other" or a is None or b is None or a == b:
-                continue
-            key = (t["cause"], u, e["w_before"], e["w_after"], diff_words(a, b))
+            if e["role"] != "other" or a is None or b is None or a == b or e["w_before"] != e["w_after"]:
+                continue   # a change in watts is in the map and the diagram
+            key = (t["cause"], u, e["w_after"], diff_words(a, b))
             seen[key] = seen.get(key, 0) + 1
-    out = []
-    for (cause, u, w0, w1, what), n in list(seen.items())[:12]:
-        watts = f"{w0:g} W to {w1:g} W" if w0 != w1 else f"still {w1:g} W"
-        out.append(f"{cause}: {names[u]}'s list changes ({watts}; {what}) (n={n}).")
-    return out
+    return [f"{cause}: {names[u]}'s list changes at the same {w:g} W ({what}) (n={n})." for (cause, u, w, what), n in list(seen.items())[:12]]
 
 
 def _find_slowest(timing, names):
@@ -906,8 +919,8 @@ def report_lines(b):
             how = ", ".join(f"{m} {n}" for m, n in g["methods"].items())
             md.append(f"- {g['cause']}, {b['names'][g['unit']]} ({how}): first effect {span_text(g['react_ms'])}, "
                       f"renegotiated in {span_text(g['renegotiate_ms'])}"
-                      + (f", dark {span_text(g['dark_ms'])} +-{g['dark_res_ms']:.0f} ms" if g["dark_ms"] else "")
-                      + f"; times across units +-{g['res_ms']:.0f} ms")
+                      + (f", dark {span_text(g['dark_ms'])} ±{g['dark_res_ms']:.0f} ms" if g["dark_ms"] else "")
+                      + f"; times across units ±{g['res_ms']:.0f} ms")
     quiet = [g for g in b["timing"] if g["role"] == "other" and set(g["methods"]) == {"nothing"}]
     if quiet:
         md += ["", "- no change seen: " + "; ".join(f"{g['cause']} on {b['names'][g['unit']]} (n={g['n']})" for g in quiet)]

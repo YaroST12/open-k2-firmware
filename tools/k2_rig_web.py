@@ -25,6 +25,7 @@ CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'
 def page(data_json="", rows_jsonl=""):
     """The page with the kit CSS, rig.js and the data in it. No data = the live page, which polls."""
     parts = {"/*K2KIT_CSS*/": (WEB / "k2kit.css").read_text(), "/*RIG_JS*/": (WEB / "rig.js").read_text(),
+             "/*RIG_BALANCE_JS*/": (WEB / "rig_balance.js").read_text(),
              "__RIG_JSON__": data_json.replace("<", LT), "__RIG_JSONL__": rows_jsonl.replace("<", LT)}
     # One pass: text from a device that spells a placeholder stays text.
     return re.sub("|".join(map(re.escape, parts)), lambda m: parts[m.group()], (WEB / "rig.html").read_text())

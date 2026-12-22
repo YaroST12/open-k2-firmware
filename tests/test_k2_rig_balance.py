@@ -93,6 +93,15 @@ class Words(unittest.TestCase):
                          "fixed 5 V 3 A to 2 A; gained fixed 9 V 2 A")
 
 
+class Findings(unittest.TestCase):
+    def test_a_race_that_ends_differently_is_named(self):
+        race = {"n": 9, "cause": "race: A attaches and B asks its best, 40 ms apart", "state": "A idle at 5 V, B holding its best offer",
+                "seen": "A 65 W, B 35 W", "expected": "A 50 W, B 50 W", "same": False, "settled": True}
+        text = "\n".join(balance._find_races([race]))
+        self.assertIn("A race ended differently (step 9, A attaches and B asks its best, 40 ms apart)", text)
+        self.assertNotIn("All 1 races", text)
+
+
 class Sim(unittest.TestCase):
     """One run per charger, shared by its checks."""
 
@@ -131,7 +140,7 @@ class Sim(unittest.TestCase):
         self.assertIn("A and B are treated the same: with both in use each offers 50 W", text)
         self.assertIn("What the ports ask does not change the offers", text)
         self.assertIn("A gets its full 100 W back", text)
-        self.assertIn("No power was cut when", text)
+        self.assertIn("No power was cut on any other port", text)
         self.assert_none(text, "priority", "differed between visits", "supply cut", "Hard Reset", "still changing")
         self.assertEqual(self.methods(b) - {"nothing"}, {"new list, contract kept", "new list, contract changed"})
         self.assertEqual({s["label"] for s in b["splits"]}, {"all ports free", "A 100 W", "B 100 W", "A 50 W, B 50 W"})
@@ -191,8 +200,9 @@ class Sim(unittest.TestCase):
 
     def test_three_ports(self):
         text, b, d = self.findings("even", n=3)
-        for pair in ("A and B", "A and C", "B and C"):
-            self.assertIn(f"{pair} are treated the same", text)
+        self.assertIn("All three ports are treated the same: with any two in use each offers 50 W", text)
+        self.assertIn("The split follows the number of ports in use, whichever they are: 1 port in use: 100 W each, "
+                      "2 ports in use: 50 W each, 3 ports in use: 33 W each", text)
         self.assertNotIn("priority", text)
         self.assertEqual(len(b["states"]), 27)
         self.assertTrue(all(s["consistent"] for s in b["states"]))

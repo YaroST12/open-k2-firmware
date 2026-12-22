@@ -240,7 +240,12 @@
     });
     s += text("plab", LEFT, VTOP - 5, "VBUS") + text("plab", LEFT, WTOP - 5, "Offered") + text("ylab", LEFT - 4, CTOP + 12, "PD", "end");
     s += '<g clip-path="url(#' + id + ')">';
-    m.steps.forEach(function (st) { if (st.t >= view[0] && st.t <= view[1]) s += line("stepline", X(st.t), 2, X(st.t), height - 2); });
+    var drawn = -1e9;
+    m.steps.forEach(function (st) {
+      if (st.t < view[0] || st.t > view[1] || X(st.t) - drawn < 6) return;
+      drawn = X(st.t);
+      s += line("stepline", drawn, 2, drawn, height - 2);
+    });
     u.folds.forEach(function (f) {
       if (!f.band || !shown(f.t0, f.t1)) return;
       s += '<rect class="band" x="' + f1(X(f.t0)) + '" y="' + f1(YV(f.hi)) + '" width="' + f1(Math.max(X(f.t1) - X(f.t0), 1)) +
@@ -292,7 +297,8 @@
       var next = i + 1 < m.steps.length ? xOf(m.steps[i + 1].t, view, width) : right;
       var full = st.n + " " + st.title, label = full.length * 6.2 <= Math.max(next - x, 0) * 2 ? full : String(st.n);
       var w = label.length * 6.2 + 6, r = x >= rowEnd[0] ? 0 : 1;
-      if (x < rowEnd[r]) { label = String(st.n); w = 12; }
+      if (x < rowEnd[r]) { label = String(st.n); w = label.length * 6.2 + 6; r = x >= rowEnd[0] ? 0 : x >= rowEnd[1] ? 1 : -1; }
+      if (r < 0) return;   // a long run has more steps than room: zoom in to see them all
       var tx = Math.min(x, right - label.length * 6.2);
       s += '<g class="steplab" data-step="' + i + '" tabindex="0" role="button"><title>' + esc("zoom to step " + full) + "</title>";
       s += line("stepline", x, 3 + r * 12, x, 46);

@@ -215,3 +215,97 @@ test("drawing: a lane holds the band, the step lines, the offer line, the contra
   assert.ok(R.axisSvg(m, [0, 20], 380).includes("1 B ask"));
   assert.ok(!R.axisSvg(m, [0, 20], 380).includes("-"+"5 s"), "no minus as a direction");
 });
+
+// ---- the Balance section (tools/web/rig_balance.js) --------------------------------------------------------------------
+const B = createRequire(import.meta.url)(path.join(root, "tools/web/rig_balance.js"));
+
+const st = (values) => ({ median: values[0], min: Math.min(...values), max: Math.max(...values), n: values.length, values });
+const offers = (a) => [`fixed 20 V ${a} A`];
+const variant = (w, a, n) => ({ w: { A: w, B: w }, text: "", offers: { A: offers(a), B: offers(a) }, n, paths: [["B attaches"]], steps: [2], settled: true });
+const balance = () => ({
+  units: ["A", "B"], names: { A: "A (<i>C1</i>)", B: "B" }, limit: "The K2s draw no current.", findings: ["B attaches: <b>x</b>"],
+  run: { seed: 7, repeats: 3, minutes: null, races: 4, mid: false, covered: 30, total: 30 },
+  states: [
+    { ports: { A: "idle", B: "idle" }, text: "A idle at 5 V, B idle at 5 V", visits: 3, consistent: true, variants: [variant(50, 2.5, 3)] },
+    { ports: { A: "max", B: "idle" }, text: "A best, B idle", visits: 4, consistent: false, variants: [variant(50, 2.5, 3), variant(65, 3.25, 1)] },
+  ],
+  splits: [
+    { id: 0, label: "A 100 W", in_use: 1, w: { A: 100, B: null }, states: ["A idle at 5 V"], n: 1 },
+    { id: 1, label: "A 50 W, B 50 W", in_use: 2, w: { A: 50, B: 50 }, states: ["A idle at 5 V, B idle at 5 V"], n: 3 },
+  ],
+  arrows: [
+    { from: 0, to: 1, cause: "B attaches", method: "supply cut, Rp gone", unit: "A", transitions: [2], n: 1, total_ms: st([2510]) },
+    { from: 1, to: 0, cause: "B detaches", method: "new list, contract kept", unit: "A", transitions: [3], n: 1, total_ms: st([960]) },
+  ],
+  timing: [
+    { cause: "B attaches", unit: "A", role: "other", n: 1, methods: { "supply cut, Rp gone": 1 }, react_ms: st([300]), renegotiate_ms: st([2210]),
+      dark_ms: st([2000]), total_ms: st([2510]), dark_res_ms: 20, res_ms: 4, taken_away: 1, transitions: [2],
+      repeats: [{ n: 2, react_ms: 300, renegotiate_ms: 2210, dark_ms: 2000 }] },
+    { cause: "B attaches", unit: "B", role: "self", n: 1, methods: { "own attach": 1 }, react_ms: st([1]), renegotiate_ms: st([260]), dark_ms: null,
+      total_ms: st([261]), transitions: [2], repeats: [{ n: 2, react_ms: 1, renegotiate_ms: 260, dark_ms: null }] },
+    { cause: "A releases", unit: "B", role: "other", n: 2, methods: { nothing: 2 }, react_ms: null, renegotiate_ms: null, dark_ms: null, total_ms: null,
+      transitions: [4], repeats: [] },
+  ],
+  transitions: [{ n: 2, t_trigger: 10, cause: "B attaches" }],
+});
+
+test("power map: every state of two ports, the differing one marked, the rest as not visited", () => {
+  const html = B.mapHtml(balance());
+  assert.equal((html.match(/<td/g) || []).length, 9);
+  assert.match(html, /all free/);
+  assert.equal((html.match(/not visited/g) || []).length, 6);
+  assert.equal((html.match(/offers differed/g) || []).length, 1);
+  assert.match(html, /B 65 W/);
+  assert.ok(!html.includes("<i>C1"), "a port name is escaped");
+});
+
+test("three ports give one map per state of the third", () => {
+  const b = balance();
+  b.units.push("C");
+  b.names.C = "C";
+  b.states = b.states.map((s) => ({ ...s, ports: { ...s.ports, C: "off" }, variants: s.variants.map((v) => ({ ...v, w: { ...v.w, C: null }, offers: { ...v.offers, C: null } })) }));
+  assert.equal((B.mapHtml(b).match(/<table/g) || []).length, 3);
+});
+
+test("diagram: a method has its line style and its word; the list says the same", () => {
+  const b = balance();
+  const d = B.diagram(b, 900);
+  assert.ok(d.labelled);
+  assert.match(d.svg, /edge m-cut/);
+  assert.match(d.svg, /2\.51 s, supply cut/);
+  assert.match(d.svg, /960 ms, soft/);
+  assert.match(B.arrowsHtml(b), /B attaches: A 100 W to A 50 W, B 50 W/);
+});
+
+test("diagram: more than 8 splits are a list only", () => {
+  const b = balance();
+  for (let i = 2; i < 9; i++) b.splits.push({ ...b.splits[0], id: i });
+  assert.equal(B.diagram(b, 900).svg, "");
+  assert.ok(B.arrowsHtml(b).includes("<ol"));
+});
+
+test("timing: rows with react, renegotiate and dark, the quiet causes in one line, the port that acts folded", () => {
+  const html = B.timingHtml(balance(), 800);
+  assert.match(html, /react median 300 ms, n=1/);
+  assert.match(html, /dark median 2\.00 s, n=1/);
+  assert.match(html, /No change seen: A releases on B \(n=2\)/);
+  assert.match(html, /<details><summary>On the port that acts \(1\)/);
+  assert.ok((html.match(/class="strip axis"[^>]*>(<text[^>]*>[^<]*<\/text>){2,}/) || []).length, "the axis has more than the zero");
+});
+
+test("findings and limit are escaped", () => {
+  const html = B.headHtml(balance());
+  assert.match(html, /seed 7, 3 repeats of each transition, 4 races, 30 of 30/);
+  assert.ok(!html.includes("<b>x"));
+});
+
+test("overlay: the VBUS of each repeat from half a second before its trigger", () => {
+  const rows = [power(8, "A", 20000), power(10.3, "A", 0, { vbus_min: 0 }), power(12.3, "A", 5000), power(10, "B", 9000),
+    { t: 9.9, unit: "A", kind: "trace", type: "VBUS", mv: 20000, text: "VBUS" }];
+  const o = B.overlay(balance(), rows, "A", [2, 99], 2510);
+  assert.equal(o.traces.length, 1);
+  assert.equal(o.traces[0].pts[0].t, -0.5);
+  assert.deepEqual(B.overlayAt(o, 1), { lo: 0, hi: 0 });
+  assert.deepEqual(B.overlayAt(o, -0.4), { lo: 20, hi: 20 });
+  assert.match(B.overlayHtml(balance(), o, "B attaches", 600), /Step 2 at 10\.00 s/);
+});

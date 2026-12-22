@@ -971,6 +971,7 @@ python3 tools/k2_rig.py report $PWD/runs/<name>                         # rebuil
 python3 tools/k2_rig.py run ask-both --a <id> --b <id> --out $PWD/runs/<name> --web [--port N]
 python3 tools/k2_rig.py view $PWD/runs/<name>                           # write view.html, no K2
 python3 tools/k2_rig.py watch --a <id> --b <id> --out $PWD/runs/<name> [--web]   # you plug; it records
+python3 tools/k2_rig.py balance --a <id> --b <id> [--c <id>] --name-a C1 --name-b C2 --out $PWD/runs/<name> [--web]
 ```
 
 - Refused before anything is sent: one id twice, an absent, busy or inline K2, a K2 in the bootloader, one with a pinned
@@ -1006,6 +1007,25 @@ python3 tools/k2_rig.py watch --a <id> --b <id> --out $PWD/runs/<name> [--web]  
   or the arrow keys read both units at one time; click a step to zoom to it, wheel, drag or the buttons to zoom and pan;
   "offers changed" markers show the old and new list side by side; a filter over the log and trace rows of the window;
   buttons to save `rig.json` and `rig.jsonl`.
+
+**Balance: how a multi-port charger re-balances.** Same setup, every port of the charger free except the K2s'.
+`balance` walks the states of each port and records what every change does to every port.
+
+- Port states: off, attached at 5 V, holding its best fixed offer (of the list it has at that moment); `--mid` adds 9 V;
+  `--epr` allows offers above 20 V. Actions: `pd attach`, `pd request`, `pd release`, `pd detach` (a reboot on firmware
+  without it). Nothing else is sent, so the run does only what a normal device does.
+- The walk takes the least visited transition next, `--repeats` times each (default 3), or stops after `--minutes`. Then
+  `--races` pairs of actions on two ports 0 to 1500 ms apart (default 10). `--seed` repeats a run. The plan and its
+  expected time are printed before anything starts, progress after each step.
+- A step ends when no port had an event and VBUS was steady for 1.5 s (at least 2 s, at most 15 s). A port that holds
+  its best offer asks again when its list changes. Power is sampled at 50 Hz; unchanged samples fold.
+- Safety: VBUS over 37.8 V (INA226) or 55 V (INA237, INA228) stops the run. A port that stays under 4 V for 15 s is
+  attached once more; a second loss stops the run. Ctrl-C leaves every port at 5 V.
+- Output: `balance.json` and a "Balance" section in `report.md` and the web page (power map, diagram of the moves between
+  splits, timing per cause and port, the VBUS of all repeats laid over each other). `react` runs from the K2's own
+  trigger (Rd on, Request sent, Rd off) to the first effect on the other port; `renegotiate` from that to the PS_RDY of
+  the contract that stays; `dark` is VBUS under 4 V. Times across units carry the sync spread.
+- The K2 draws no current. A charger that re-balances on measured current looks static here.
 
 ### T20 hardware plan summary
 
