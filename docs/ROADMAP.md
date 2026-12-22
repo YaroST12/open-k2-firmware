@@ -59,9 +59,15 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 - **The first Source_Capabilities after the cable's answer was dropped although the chip had GoodCRC'd it** (2026-12-22, 48 V K2, Thunderbolt 3
   dock, 1.4.3-121). No Request, and the source's Hard Reset ~28 ms later: 1 of 20 attaches at 240 MHz, 5 of 20 at 120, 4 of 4 at 60. The
-  mark for frames that landed before Auto-CRC came on also covered caps right behind them. **Fixed** 85739bc8, 257e92d3 (host-tested; **not
-  verified on hardware**). Validate: 20 `pd detach` / `pd attach` each at `power --hclk 1` and `2` and from a dim screen, no `Hard reset received`;
-  Baseus 140W and OnePlus 120W: `pd attach` and Link Reset & re-read x3 (CHARGER_QUIRKS conflict table).
+  mark for frames that landed before Auto-CRC came on also covered caps right behind them. **Fixed** 85739bc8, 257e92d3. **Verified
+  on hardware** 2026-12-23 (1.4.3-160-c1fe90db, same K2 and dock): 80 of 80 attaches got their Request, no Hard Reset either way; 20 each awake,
+  from a dim screen, forced to 120 and to 240 MHz. The race came up in 3, 3, 7 and 0 of them, each with `the chip did send those caps a
+  GoodCRC: answered`. Still open: Baseus 140W and OnePlus 120W: `pd attach` and Link Reset & re-read x3 (CHARGER_QUIRKS conflict table).
+- **The first Request can wait up to 20 ms, and by the code 50 ms, for the source's Rp** (2026-12-23, 48 V K2, Thunderbolt 3 dock, 1.4.3-160: 5 of
+  80 attaches, 14.3 to 20.0 ms; a like one on 1.4.3-121). `Sink::answer_5v` answers the source's caps through `trigger()`, so the SinkTxOK gate
+  (`pd_txok.hpp`, `kTxOkWaitMs` 50) holds it like a message of our own. The Rp is read every 20 ms, and the Request left 0.2 ms after the first
+  3 A reading each time. The dock took it; a source with a 24-30 ms timer may send a Hard Reset. Not fixed. An answer to caps should not
+  wait for SinkTxOK (CHARGER_QUIRKS conflict table, row 1).
 - **A pass of 15 to 21 ms while nothing is attached** (2026-12-22, 48 V K2, loop survey on Lines and Settings, at 240, 120 and 60 MHz alike).
   Probably the detached CC scan's waits; not proven by a stage name. Not fixed.
 - **Spoof and Cards: an extra full repaint differs from the panel after a key move** (2026-12-22, host test only: up to 11196 px in a Cards
@@ -1713,17 +1719,19 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
     VBUS loss by rebooting).
   - Validate: `make gate`; hardware: each level entered and left 3 times with the meter reading the table above
     (+-10 %), USB and the display back after every `leave()`, PD contract still held at levels where PD is claimed to work.
-- **CPU clock: 120 MHz by default, 240 MHz where it counts** (2026-12-22, `k2/perf-clock`; host-tested, the automatic policy **not verified
-  on hardware**). Facts and the divider table: `docs/hardware/K2.md` section 2; before / after numbers: `docs/research/ARCH_REWORK.md`.
+- **CPU clock: 120 MHz by default, 240 MHz where it counts** (2026-12-22, `k2/perf-clock`; **verified on hardware** 2026-12-23 but for
+  the fast-charge protocols and the watts). Facts and the divider table: `docs/hardware/K2.md` section 2; before / after numbers: `docs/research/ARCH_REWORK.md`.
   - The PLL and USB stay; the AHB divider is 2. 240 MHz comes back for 2 s from VBUS coming up, for a page switch, and for a tool, a
     fast-charge run or a cycle-timed driver plus 2 s; never a slower clock inside a PD exchange. UFCS, SCP, QC and SuperVOOC always run at
     240 MHz: their bit timing was not tested at 120.
   - 60 MHz is a lab value only (`k2_remote.py power --hclk 4`): 4 of 4 attaches lost the first Request there. 96 and 80 MHz are out (USB).
-  - Verified on a 48 V K2 with a Thunderbolt 3 dock at 5 V, clock forced (1.4.3-121): 20 attaches each at 240 and 120 MHz, first Request
-    median 1.4 and 1.9 ms after the caps; protocol scan medium, cable off, 1 pass, 0 fail, 28 skip at both.
+  - Verified on a 48 V K2 with a Thunderbolt 3 dock at 5 V (1.4.3-160-c1fe90db, 2026-12-23): `power` reads 120 MHz at rest, in Dim and with the
+    screen off, 240 right after an attach and after a protocol scan. First Request after the caps, 20 attaches each: median 1.4 ms awake
+    and from dim, 1.2 forced to 120, 1.4 forced to 240. `pd attach` works from a real Dim (85 s idle), from screen-off (330 s) and after
+    10 minutes idle (617 s), USB up throughout. Protocol scan medium, cable off: 1 pass, 0 fail, 28 skip. Page switches take the 240 MHz times (Home 59 ms).
   - Validate: a USB meter on the K2's HID cable, K2 on Home with nothing attached, 5 minutes each at `power --hclk 1`, `2` and `4`: watts per
-    clock (the MCU temperature is only a proxy: 48.1, 44.4, 41.7 C after 10 minutes). Then `--hclk auto`: `power` reads 120 MHz at rest,
-    240 during a page switch, an attach and a protocol scan; a QC3, UFCS and SCP charger scans as before (`240 MHz held by fc`).
+    clock (the MCU temperature is only a proxy: hardware/K2.md section 2). A QC3, a UFCS and an SCP charger scan as before with
+    `--hclk auto`; `power` during the run reads `240 MHz held by  fc`.
 
 - **Who's attached: one survey owner, run on Refresh** (decided 2026-11-09: active queries only on Refresh; since 2026-11-23 one
   exception, the attach's auto read, see Status).
@@ -2883,7 +2891,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 
 | Feature | Status | Hardware | Module | Risk |
 |---|---|---|---|---|
-| Clock tree: 240 MHz PLL, core at 120 MHz by default, HICK fallback | done | 240 MHz and forced 120 MHz verified; the automatic policy not verified | `k2::crm`, `k2::idle` | |
+| Clock tree: 240 MHz PLL, core at 120 MHz by default, HICK fallback | done | verified; fast charge at the automatic clock not verified | `k2::crm`, `k2::idle` | |
 | Layout invariants, flash map | done (gate) | verified | `startup.cpp`, `link.ld`, `flash_map.hpp` | |
 | Image size tracking: `tools/size_track.py` snapshots an ELF (symbols, line-table origin per file, DWARF inline records) and diffs two snapshots (functions, clone swaps, inlining state, defined vs originating file, objects; the flash delta reconciles exactly); `make size-track` diffs the build against HEAD's snapshot; `backfill REV` builds a commit in a worktree under `runs/`; opt-in post-commit hook `make size-hook` | prototype (2026-11-24): snapshot 3 to 10 s, diff under 1 s; same-commit noise +16 B (the `-dirty` version string); a `noinline` on `StrBufBase::view()` read as 379 sites de-inlined, +1440 B | n/a (host tool) | `size_track.py`, `tools/hooks/post-commit` | |
 | Pin map, SWJ disabled | done | verified | `k2::pins` | |
