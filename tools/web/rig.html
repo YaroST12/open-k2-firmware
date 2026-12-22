@@ -1,0 +1,346 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later
+     Copyright (C) 2026 Yaraslau Furman -->
+<!-- The two-K2 rig's web view. tools/k2_rig.py fills the four placeholders: the kit CSS, rig.js, and the run's data
+     (empty = live: the page polls the tool). Read only: it sends nothing to a K2. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:">
+<link rel="icon" href="data:,">
+<title>Two-K2 rig</title>
+<style>/*K2KIT_CSS*/</style>
+<style>
+:root {
+  color-scheme: light dark;
+  --k-bg: #f4f6f9; --k-surface: #ffffff; --k-bg2: #eef1f5; --k-well: #ffffff; --k-ink: #101521; --k-dim: #52607a; --k-faint: #a3aec0;
+  --k-rule: #dbe1ea; --k-btn-bg: linear-gradient(180deg, #ffffff 0%, #eaeef4 100%); --k-btn-hover: linear-gradient(180deg, #ffffff 0%, #dfe6f0 100%);
+  --k-btn-border: #97a5ba; --k-btn-hi: none; --k-focus: #0a7488; --k-focus-t: #d9f3f8;
+  --k-ok: #12703a; --k-ok-t: #dcf5e6; --k-caution: #8a4b00; --k-caution-t: #fdeeda; --k-error: #b3202a; --k-error-t: #fde3e4;
+  --u-a: #2a78d6; --u-b: #d9601c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --k-bg: #0b0e13; --k-surface: #121720; --k-bg2: #1a2230; --k-well: #06080c; --k-ink: #eef3fa; --k-dim: #8b9bb4; --k-faint: #4b586e;
+    --k-rule: #222c3c; --k-btn-bg: linear-gradient(180deg, #2d3d57 0%, #202c40 100%); --k-btn-hover: linear-gradient(180deg, #394d6e 0%, #293852 100%);
+    --k-btn-border: #516a8f; --k-btn-hi: inset 0 1px 0 rgba(255,255,255,.14); --k-focus: #38e8ff; --k-focus-t: #0d2c38;
+    --k-ok: #2ee86c; --k-ok-t: #0c2b1a; --k-caution: #ff9e2c; --k-caution-t: #33200a; --k-error: #ff4d57; --k-error-t: #361015;
+    --u-a: #338ced; --u-b: #e76624;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 1200px; padding: 12px; background: var(--k-bg); color: var(--k-ink); font: 14px/1.4 var(--k-ui-font); }
+h1 { margin: 0; font-size: 19px; overflow-wrap: anywhere; }
+h2 { margin: 0 0 6px; font-size: 14px; }
+h2.k-h { margin: 18px 0 8px; }
+h3 { margin: 0 0 6px; font-size: 14px; }
+h4 { margin: 0 0 4px; font-size: 13px; }
+p { margin: 6px 0; }
+ul { margin: 0; padding-left: 18px; }
+[hidden] { display: none !important; }
+.u-A { --u: var(--u-a); }
+.u-B { --u: var(--u-b); }
+i.key { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; background: var(--u); }
+.k-btn:hover:not(:disabled) { color: var(--k-ink); }
+.k-btn { white-space: normal; text-align: left; }
+.k-in { border-color: var(--k-btn-border); min-width: 0; }
+.hrow { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.reason { color: var(--k-error); overflow-wrap: anywhere; }
+.units, .outcomes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
+.ucard, .step, #compare, .lanebox, #readout { background: var(--k-surface); border: 1px solid var(--k-rule); border-radius: 8px; }
+.ucard { padding: 10px; margin-top: 8px; border-top: 3px solid var(--u); }
+dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 10px; }
+dt { color: var(--k-dim); }
+dd { margin: 0; font-family: var(--k-font); font-size: 13px; }
+.bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 8px; align-items: center; }
+.bar .gap { flex: 1 1 8px; }
+.legend { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0 0 8px; padding: 0; list-style: none; color: var(--k-dim); font-size: 12px; }
+.legend b { display: inline-block; min-width: 16px; margin-right: 4px; border: 1.5px solid var(--k-ink); border-radius: 50%; color: var(--k-ink); text-align: center; font-size: 10px; line-height: 13px; }
+.lanebox { padding: 6px 0 4px; overflow: hidden; }
+#chart { outline: none; touch-action: pan-y; cursor: crosshair; user-select: none; }
+#chart:focus-visible { outline: 2px solid var(--k-focus); outline-offset: 2px; border-radius: 8px; }
+#chart h2 { margin: 6px 0 0 8px; }
+svg { display: block; }
+svg text { fill: var(--k-dim); font: 10px var(--k-font); }
+svg .clab, svg .mklet { fill: var(--k-ink); }
+svg .clab { font-size: 11px; }
+svg .mklet { font-weight: 700; }
+svg .slab { fill: var(--k-ink); }
+.grid { stroke: var(--k-rule); stroke-width: 1; }
+.tick, .stepline { stroke: var(--k-faint); stroke-width: 1; }
+.band { fill: var(--u); fill-opacity: .25; }
+.vline, .wline { fill: none; stroke: var(--u); stroke-width: 2; stroke-linejoin: round; }
+.contract { fill: var(--u); fill-opacity: .18; stroke: var(--u); }
+.mkline { stroke: var(--k-faint); stroke-width: 1; }
+.hit { fill: transparent; }
+.marker { fill: var(--k-surface); stroke: var(--k-ink); stroke-width: 1.5; }
+.mk-vbus_cut .marker, .mk-hard_reset .marker, .mk-link_lost .marker, .mk-refused .marker { stroke: var(--k-error); stroke-width: 2; }
+.mk, .steplab { cursor: pointer; }
+.mk:focus-visible .marker { stroke: var(--k-focus); stroke-width: 3; }
+.steplab:focus-visible .slab { fill: var(--k-focus); }
+.cross { stroke: var(--k-ink); stroke-width: 1; pointer-events: none; }
+#readout { margin-top: 8px; padding: 8px 10px; font-size: 13px; }
+/* it sticks only while it holds a reading: the hint must not cover the chart */
+#readout.on { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 -4px 12px rgba(0,0,0,.18); }
+#readout p { margin: 2px 0; }
+#readout table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+#readout th, #readout td { padding: 0 8px 0 0; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+#readout th[scope="row"] { color: var(--k-dim); font-weight: 400; }
+#readout td { font-family: var(--k-font); font-size: 13px; font-variant-numeric: tabular-nums; }
+#compare { margin-top: 10px; padding: 10px; }
+#compare .k-h { margin-top: 0; }
+#compare li.mark { font-weight: 700; }
+#compare ul { font-family: var(--k-font); font-size: 12px; }
+.step { padding: 10px; margin-bottom: 8px; }
+.step li { overflow-wrap: anywhere; }
+.step .cmp { margin: 8px 6px 0 0; }
+.filters { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.filters label { display: inline-flex; gap: 4px; align-items: center; min-height: 28px; }
+.filters .k-in { flex: 1 1 160px; }
+#rows { margin: 6px 0 0; padding: 0; list-style: none; max-height: 420px; overflow: auto; background: var(--k-surface); border: 1px solid var(--k-rule); border-radius: 8px; font: 12px/1.5 var(--k-font); }
+#rows li { display: grid; grid-template-columns: 62px 14px 44px minmax(0, 1fr); gap: 0 8px; padding: 2px 8px; border-left: 3px solid var(--u, transparent); border-bottom: 1px solid var(--k-rule); }
+#rows .rt { text-align: right; font-variant-numeric: tabular-nums; }
+#rows .rk { color: var(--k-dim); }
+#rows .rx { overflow-wrap: anywhere; white-space: pre-wrap; }
+#rows small { display: block; color: var(--k-dim); }
+@media (max-width: 560px) {
+  body { padding: 8px; }
+  .units dl { grid-template-columns: minmax(0, 1fr); }
+  .units dd { margin-bottom: 3px; }
+  .step .outcomes, #compare .outcomes { grid-template-columns: minmax(0, 1fr); }
+  #rows li { grid-template-columns: 62px 14px minmax(0, 1fr); }
+  #rows .rx { grid-column: 1 / -1; }
+}
+</style>
+</head>
+<body>
+<header id="head"></header>
+<p id="live" class="k-note" role="status" hidden></p>
+<main id="main" hidden>
+<div class="bar">
+  <button class="k-btn" data-act="in">Zoom in</button>
+  <button class="k-btn" data-act="out">Zoom out</button>
+  <button class="k-btn" data-act="fit">Whole run</button>
+  <button class="k-btn" data-act="earlier">Earlier</button>
+  <button class="k-btn" data-act="later">Later</button>
+  <span class="gap"></span>
+  <button class="k-btn" data-act="json">Export rig.json</button>
+  <button class="k-btn" data-act="jsonl">Export rig.jsonl</button>
+</div>
+<ul class="legend">
+  <li>VBUS: line, with a min to max band</li>
+  <li>Offered: the most watts the charger offers</li>
+  <li>PD: the contract</li>
+  <li><b>O</b>offers changed</li>
+  <li><b>E</b>EPR-capable bit cleared or set</li>
+  <li><b>C</b>VBUS cut</li>
+  <li><b>H</b>Hard Reset</li>
+  <li><b>R</b>K2 rebooted</li>
+  <li><b>L</b>link lost</li>
+  <li><b>X</b>request not granted</li>
+</ul>
+<div>
+  <div class="lanebox">
+    <div id="chart" tabindex="0" aria-label="Both units on one time axis. Arrow keys read, plus and minus zoom, 0 shows the whole run.">
+      <div id="axis"></div>
+      <div class="u-A"><h2><i class="key"></i>Unit A</h2><div id="laneA"></div></div>
+      <div class="u-B"><h2><i class="key"></i>Unit B</h2><div id="laneB"></div></div>
+    </div>
+  </div>
+  <div id="readout"></div>
+</div>
+<section id="compare" hidden></section>
+<h2 class="k-h">Steps</h2>
+<div id="steps"></div>
+<h2 class="k-h">Rows in the shown window</h2>
+<div class="filters" id="filters">
+  <label><input type="checkbox" data-unit="A" checked> Unit A</label>
+  <label><input type="checkbox" data-unit="B" checked> Unit B</label>
+  <label><input type="checkbox" data-kind="log" checked> log</label>
+  <label><input type="checkbox" data-kind="trace" checked> trace</label>
+  <label><input type="checkbox" data-kind="event" checked> event</label>
+  <label><input type="checkbox" data-kind="step" checked> step</label>
+  <label><input type="checkbox" data-kind="gap" checked> gap</label>
+  <label><input type="checkbox" data-kind="boot" checked> boot</label>
+  <label><input type="checkbox" data-kind="power"> power</label>
+  <input class="k-in" id="q" type="search" placeholder="Find text" aria-label="Find text in the rows">
+</div>
+<p class="k-note" id="count"></p>
+<ul id="rows"></ul>
+</main>
+<script type="application/json" id="rig-json">__RIG_JSON__</script>
+<script type="application/x-ndjson" id="rig-jsonl">__RIG_JSONL__</script>
+<script>/*RIG_JS*/</script>
+<script>
+(function () {
+  "use strict";
+  var R = window.RigView, LIMIT = 400;
+  var $ = function (id) { return document.getElementById(id); };
+  var chart = $("chart");
+  var jsonText = $("rig-json").textContent.trim(), jsonlText = $("rig-jsonl").textContent.trim();
+  var live = !jsonText, rev = -1, done = !live;
+  var data = null, rows = [], model = null, view = null, fit = true, cursor = null, pinned = false, drag = null, drawn = {};
+
+  function full() { return [model.t0, model.t1]; }
+  function width() { return Math.max(chart.clientWidth, 200); }
+  function put(id, html) { if (drawn[id] !== html) { drawn[id] = html; $(id).innerHTML = html; } }
+
+  function load() {
+    data = JSON.parse(jsonText);
+    rows = jsonlText.split("\n").filter(Boolean).map(function (l) { return JSON.parse(l); });
+    model = R.model(data, rows);
+    view = fit || !view ? full() : R.clamp(view, full());
+    document.title = "Two-K2 rig: " + data.scenario;
+    $("main").hidden = false;
+    put("head", R.headerHtml(data));
+    put("steps", R.stepsHtml(data));
+    draw();
+  }
+  function draw() {
+    var w = width();
+    $("axis").innerHTML = R.axisSvg(model, view, w);
+    $("laneA").innerHTML = R.laneSvg(model, "A", view, w);
+    $("laneB").innerHTML = R.laneSvg(model, "B", view, w);
+    drawCursor();
+    drawRows();
+  }
+  function drawCursor() {
+    var w = width(), t = cursor;
+    chart.querySelectorAll(".cross").forEach(function (l) {
+      var on = t !== null && t >= view[0] && t <= view[1];
+      l.setAttribute("visibility", on ? "visible" : "hidden");
+      if (on) { var x = R.xOf(t, view, w).toFixed(1); l.setAttribute("x1", x); l.setAttribute("x2", x); }
+    });
+    $("readout").classList.toggle("on", t !== null);
+    put("readout", R.readoutHtml(model, t));
+  }
+  function drawRows() {
+    var units = {}, kinds = {};
+    $("filters").querySelectorAll("input[type=checkbox]").forEach(function (c) {
+      if (c.dataset.unit) units[c.dataset.unit] = c.checked; else kinds[c.dataset.kind] = c.checked;
+    });
+    var f = R.filterRows(rows, { t0: view[0], t1: view[1], units: units, kinds: kinds, q: $("q").value, limit: LIMIT });
+    put("rows", R.rowsHtml(f.rows));
+    $("count").textContent = f.total + " rows from " + view[0].toFixed(3) + " s to " + view[1].toFixed(3) + " s" +
+      (f.total > f.rows.length ? ". The first " + f.rows.length + " are listed. Zoom in or filter to see the rest." : "");
+  }
+  function setView(v) {
+    view = v;
+    fit = view[0] <= model.t0 + 1e-9 && view[1] >= model.t1 - 1e-9;
+    draw();
+  }
+  function compare(i) {
+    var box = $("compare");
+    box.innerHTML = R.offersHtml(data.events[i]) + '<button class="k-btn" id="cmpclose">Close</button>';
+    box.hidden = false;
+    $("cmpclose").onclick = function () { box.hidden = true; };
+    box.scrollIntoView({ block: "nearest" });
+  }
+  function timeAt(e) {
+    var x = e.clientX - chart.getBoundingClientRect().left;
+    return Math.min(Math.max(R.tOf(x, view, width()), view[0]), view[1]);
+  }
+  function activate(el) {
+    var mk = el.closest(".mk"), st = el.closest(".steplab");
+    if (st) { setView(R.stepView(model.steps, Number(st.dataset.step), full())); return true; }
+    if (!mk) return false;
+    var m = model.units[mk.dataset.unit].markers[Number(mk.dataset.i)];
+    cursor = m.t; pinned = true; drawCursor();
+    if (m.event.event === "offers") compare(data.events.indexOf(m.event));
+    return true;
+  }
+
+  chart.addEventListener("pointerdown", function (e) {
+    if (e.button) return;
+    drag = { x: e.clientX, view: view.slice(), moved: false, target: e.target };
+    chart.setPointerCapture(e.pointerId);
+  });
+  chart.addEventListener("pointermove", function (e) {
+    if (drag) {
+      var dx = e.clientX - drag.x;
+      if (Math.abs(dx) > 5) drag.moved = true;
+      if (drag.moved) setView(R.pan(drag.view, -dx / Math.max(R.xOf(drag.view[1], drag.view, width()) - R.xOf(drag.view[0], drag.view, width()), 1), full()));
+      return;
+    }
+    if (!pinned) { cursor = timeAt(e); drawCursor(); }
+  });
+  chart.addEventListener("pointerup", function (e) {
+    var d = drag;
+    drag = null;
+    if (!d || d.moved || activate(d.target)) return;
+    var t = timeAt(e);
+    pinned = !pinned || Math.abs(R.xOf(t, view, width()) - R.xOf(cursor, view, width())) > 8;
+    cursor = t;
+    drawCursor();
+  });
+  chart.addEventListener("pointercancel", function () { drag = null; });
+  chart.addEventListener("pointerleave", function () { if (!pinned && !drag) { cursor = null; drawCursor(); } });
+  chart.addEventListener("wheel", function (e) {
+    e.preventDefault();
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) setView(R.pan(view, e.deltaX / width(), full()));
+    else setView(R.zoom(view, e.deltaY > 0 ? 1.25 : 0.8, timeAt(e), full()));
+  }, { passive: false });
+  chart.addEventListener("keydown", function (e) {
+    var span = view[1] - view[0], at = cursor === null ? view[0] + span / 2 : cursor;
+    if ((e.key === "Enter" || e.key === " ") && activate(e.target)) { e.preventDefault(); return; }
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      var dir = e.key === "ArrowLeft" ? -1 : 1;
+      if (e.shiftKey) setView(R.pan(view, dir * 0.25, full()));
+      else {
+        cursor = Math.min(Math.max((cursor === null ? at : cursor + dir * span / 100), model.t0), model.t1);
+        pinned = true;
+        if (cursor < view[0] || cursor > view[1]) setView(R.pan(view, dir * 0.5, full())); else drawCursor();
+      }
+    } else if (e.key === "+" || e.key === "=") setView(R.zoom(view, 0.5, at, full()));
+    else if (e.key === "-") setView(R.zoom(view, 2, at, full()));
+    else if (e.key === "0") setView(full());
+    else if (e.key === "Escape") { pinned = false; cursor = null; drawCursor(); }
+    else return;
+    e.preventDefault();
+  });
+
+  function save(name, text) {
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text + "\n"], { type: "application/json" }));
+    a.download = name;
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (!b || !model) return;
+    var mid = (view[0] + view[1]) / 2, act = b.dataset.act;
+    if (b.classList.contains("cmp")) compare(Number(b.dataset.ev));
+    else if (b.classList.contains("zstep")) { setView(R.stepView(model.steps, Number(b.dataset.step), full())); chart.scrollIntoView({ block: "nearest" }); }
+    else if (act === "in") setView(R.zoom(view, 0.5, mid, full()));
+    else if (act === "out") setView(R.zoom(view, 2, mid, full()));
+    else if (act === "fit") setView(full());
+    else if (act === "earlier") setView(R.pan(view, -0.5, full()));
+    else if (act === "later") setView(R.pan(view, 0.5, full()));
+    else if (act === "json") save("rig.json", jsonText);
+    else if (act === "jsonl") save("rig.jsonl", jsonlText);
+  });
+  $("filters").addEventListener("input", function () { if (model) drawRows(); });
+  var lastWidth = 0;
+  window.addEventListener("resize", function () { if (model && width() !== lastWidth) { lastWidth = width(); draw(); } });
+
+  function say(text) { $("live").textContent = text; $("live").hidden = !text; }
+  function poll() {
+    fetch("data.json?rev=" + rev, { cache: "no-store" }).then(function (r) {
+      if (r.status === 204) return null;
+      if (!r.ok) throw new Error(r.status);
+      return r.json();
+    }).then(function (d) {
+      if (d) { rev = d.rev; done = d.done; jsonText = d.json; jsonlText = d.jsonl; load(); }
+      say(done ? "The run is over. This page shows its final state." : model ? "Live. The page updates about once a second." : "Waiting for the run to start.");
+    }).catch(function () {
+      say("The tool stopped answering. This page shows the last data it received.");
+    }).then(function () { if (!done) setTimeout(poll, 1000); });
+  }
+  if (live) { say("Waiting for the run to start."); poll(); }
+  else load();
+})();
+</script>
+</body>
+</html>
