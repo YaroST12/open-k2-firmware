@@ -1256,16 +1256,26 @@ void request_row(Rows &R, const char *key, const MatchResult &r, const pd::Sourc
     R.cut_at(static_cast<uint8_t>(t.rfind(' ')), t.back() == 'W' ? kWatt : kAmp);
 }
 
-// USB / Alt rows of the live link: the data speed always, then the alt mode (entered green, advertised
-// amber). With no alt mode at all the Alt row would only show "-", so it is dropped and the freed row
-// lets the Proto row survive the 9-row cap.
+// What the cable allows Thunderbolt 3: a partner that lists it makes this worth a row.
+void put_tb_max(Rows &R, std::uint8_t cable, std::uint32_t cable_tbt) {
+    StrBuf<28> &v = R.add(K2_P("TB max"), kText);
+    if (const unsigned g = usblink::tbt_cable_gbps(cable, cable_tbt)) v.put_u32(g).put_char('G');
+    else { v.put(cable & 1 ? K2_P("not stated") : K2_P("not read")); R.colour(kDim); }
+}
+
+// USB / TBT / DP rows of the live link: the data speed always, then each alternate mode the partner lists (entered
+// green, else amber), with what the cable allows under TBT.
 void link_rows(Rows &R, const TabData &d) {
-    std::array<char, usblink::kUiMaxChars + 1> ub{}, ab{};
+    std::array<char, usblink::kUiMaxChars + 1> ub{};
     usblink::format_speed(d.ul, ub);
     R.add("USB", conf_colour(d.ul)).put(ub.data());
-    const usblink::AltState as = usblink::format_alt(d.ul, ab);
-    if (as == usblink::AltState::None) return;
-    R.add("Alt", as == usblink::AltState::Entered ? kOk : kCaution).put(ab.data());
+    std::array<char, kValCells + 1> ab{};
+    const auto colour = [](usblink::AltSeen s) { return s == usblink::AltSeen::Entered ? kOk : kCaution; };
+    if (usblink::format_tbt(d.ul, ab)) {
+        R.add("TBT", colour(d.ul.tbt_seen)).put(ab.data());
+        put_tb_max(R, d.ul.cable, d.ul.cable_tbt);
+    }
+    if (usblink::format_dp(d.ul, ab)) R.add("DP", colour(d.ul.dp_seen)).put(ab.data());
 }
 
 // "Proto Xiaomi PD": the vendor PROTOCOL one side lists by SVID (names only; the row is left out when there is none).
@@ -1338,7 +1348,7 @@ void put_line(Rows &R, const offers::Line &l) {
 
 void cable_full_rows(Rows &R, const pd::Emarker &em);
 
-[[gnu::noinline]] void cable_rows(Rows &R) {
+[[gnu::noinline]] void cable_rows(Rows &R, const TabData &d) {
     const pd::Emarker &em = held::cable_em();
     put_id(R.add("ID"), em.vid, em.pid, em.vendor_str.c_str());
     StrBuf<28> &sp = R.add(K2_P("Speed"), kText);
@@ -1355,6 +1365,7 @@ void cable_full_rows(Rows &R, const pd::Emarker &em);
     R.cut_at(static_cast<uint8_t>(volt.view().size()), kWatt);
     volt.put_char(' ').put_u32(em.max_power_w).put_char('W');
     R.add("EPR", em.epr_capable ? kOk : kDim).put(em.epr_capable ? "yes" : "no");
+    if (d.ul.tbt_adv) put_tb_max(R, std::uint8_t(1 | (em.raw_vdos[4] & 7) << 2), d.ul.cable_tbt);
     StrBuf<28> &ty = R.add("Type", kText);
     ty.put(em.is_active ? K2_P("Active") : K2_P("Passive"));
     ty.put(em.type_c_plug ? K2_P(", Type-C") : K2_P(", captive"));
@@ -2389,7 +2400,7 @@ void build_body_rows(Rows &R, const void *p) {
     }
     switch (ctx.tab) {
     case conn::Tab::Source: source_rows(R, *ctx.d); if (!ctx.d->waiting) details_rows(R); break;
-    case conn::Tab::Cable: cable_rows(R); break;
+    case conn::Tab::Cable: cable_rows(R, *ctx.d); break;
     case conn::Tab::Sink: sink_rows(R, *ctx.d); break;
     }
 }
@@ -2543,6 +2554,9 @@ void state_rows(SecOut &o, const Section &s, const StateRows &t, int slots) {
         const pd_version::Text vtxt = charger_pd_label(caps, p, fusb302::ext().revision);
         if (vtxt.len) s.add(vtxt.view(), Ident::Plain);
     }
+    // Thunderbolt, last so it is the first chip a full heading drops; inline the partner heard is the sink, not this source.
+    if (!f.inline_sink && !d.stale_charger && (d.ul.tbt_adv || d.ul.tbt != usblink::Tbt::None))
+        s.add(d.ul.tbt_seen >= usblink::AltSeen::Read ? "TB3" : K2_P("TB listed"), Ident::Plain);
     // the live contract's PDO; a contract outside the listed offers gets a row of its own
     const pd::Contract &ct = fusb302::contract();
     const int live = ct.valid && ct.pos > 0 && ct.pos <= int(p.size()) ? ct.pos - 1 : -1;
@@ -3296,10 +3310,11 @@ void ConnectionPage::update(uint32_t now_ms) {
     cc2_ = static_cast<int32_t>(cc2_h_.commit(uint32_t(ctx_.analog ? ctx_.analog->cc2_mv : -1), now_ms));
     {   // the USB link from the debounced levels, adopted only once it holds (the classifier can flap on its own)
         const usblink::Link ul = fusb302::usb_link(dp_, dm_);
-        const uint32_t uk = mix_u32(ul.mbps, uint32_t(ul.family) | uint32_t(ul.tbt) << 4 | uint32_t(ul.conf) << 8 | uint32_t(ul.source) << 12 |
-                                                       uint32_t(ul.cable_limited) << 16 | uint32_t(ul.dp_4lane) << 17 | uint32_t(ul.dp) << 18 |
-                                                       uint32_t(ul.billboard) << 19 | uint32_t(ul.dp_2lane) << 20 | uint32_t(ul.dp_adv) << 21 |
-                                                       uint32_t(ul.tbt_adv) << 22);
+        const uint32_t bits = uint32_t(ul.family) | uint32_t(ul.tbt) << 4 | uint32_t(ul.conf) << 8 | uint32_t(ul.source) << 12 |
+                              uint32_t(ul.cable_limited) << 16 | uint32_t(ul.dp_4lane) << 17 | uint32_t(ul.dp) << 18 |
+                              uint32_t(ul.billboard) << 19 | uint32_t(ul.dp_2lane) << 20 | uint32_t(ul.dp_adv) << 21 |
+                              uint32_t(ul.tbt_adv) << 22 | uint32_t(ul.tbt_seen) << 23 | uint32_t(ul.dp_seen) << 26;
+        const uint32_t uk = mix_u32(mix_u32(mix_u32(ul.mbps, bits), ul.dp_mode), mix_u32(ul.cable_tbt, ul.cable));
         if (ul_h_.commit(uk, now_ms) == uk) ul_ = ul;
     }
     vbus_ = static_cast<int32_t>(vbus_h_.commit(uint32_t(typec_vbus_mv(ctx_.pm_online, ctx_.vbus_fast_mv)), now_ms));

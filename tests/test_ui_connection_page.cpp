@@ -568,6 +568,42 @@ static void test_proto_row_survives_the_row_cap() {
     g_stub.vdm = {}; g_stub.contract = {}; g_stub.caps = {};
 }
 
+// Thunderbolt and DisplayPort: the Source tab gains TBT, TB max and DP rows for a partner that lists them (the
+// Cable tab its TB max row), and the longest values are drawn whole.
+static void test_thunderbolt_and_dp_rows() {
+    Ui &ui = fresh_ui();
+    ui.debug_link(true, 20000);
+    g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 1;
+    g_stub.caps.pdos[0] = {pd::PdoType::Fixed, 0, 5000, 5000, 3000, 15000};
+    g_stub.caps.raw_header = 0x1181; g_stub.caps.rx_count++;
+    pd::Emarker &em = g_stub.em;
+    em.valid = true; em.vid = 0; em.speed_str = "USB4 Gen4 (80G)"; em.max_current_a = 5; em.max_voltage_v = 50; em.max_power_w = 240;
+    em.type_c_plug = true; em.raw_vdos[4] = 0x000A2644;
+    g_stub.ul.family = usblink::Family::Usb32; g_stub.ul.mbps = 10000; g_stub.ul.conf = usblink::Confidence::Advertised;
+    uint32_t t = 21000;
+    ui.tick(t);
+    const auto plain = show(ui, 0, t);
+    const int rows_plain = cp(ui).result_rows();
+    show(ui, 1, t);
+    const int cable_plain = cp(ui).result_rows();
+    g_stub.ul.tbt_adv = g_stub.ul.dp_adv = true;
+    g_stub.ul.tbt_seen = g_stub.ul.dp_seen = usblink::AltSeen::Read;
+    g_stub.ul.dp_mode = 0x00003C46; g_stub.ul.tbt_mode = 1; g_stub.ul.cable = 1 | 4 << 2;
+    CHECK(show(ui, 0, t) != plain);
+    CHECK_EQ(cp(ui).result_rows(), rows_plain + 3);
+    show(ui, 1, t);
+    CHECK_EQ(cp(ui).result_rows(), cable_plain + 1);
+    // the outcome alone repaints the row
+    const auto read = show(ui, 0, t);
+    g_stub.ul.tbt_seen = usblink::AltSeen::Silent;
+    g_stub.ul.dp_mode = 0x00003F46;   // all six pin assignments
+    CHECK(show(ui, 0, t) != read);
+#ifdef K2_TRUNC_LOG
+    CHECK_EQ(k2::trunc::failures(), 0);
+#endif
+    g_stub.em = {}; g_stub.caps = {}; g_stub.ul = {};
+}
+
 // The Data row only appears when it says something the USB row does not: a plain rate that would just
 // repeat the USB row ("5G" with no cable read) is omitted; "5G of 10G" (the cable carries more) stays.
 static void test_data_row_only_when_it_adds_something() {
@@ -5955,6 +5991,7 @@ int main() {
     test_sink_tab_omits_empty_data_row();
     test_sink_tab_pwr_row_is_a_budget_without_pd();
     test_proto_row_survives_the_row_cap();
+    test_thunderbolt_and_dp_rows();
     test_data_row_only_when_it_adds_something();
     test_non_displayed_inputs_do_not_run_match_live();
     test_place_aliases_pick_tab();

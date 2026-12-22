@@ -602,6 +602,41 @@ void test_dock_modes() {
     }
 }
 
+void test_link_rows_text() {
+    char b[24];
+    const auto tbt = [&](AltSeen s, Tbt t = Tbt::None) { Link l; l.tbt_seen = s; l.tbt = t; CHECK_EQ(int(format_tbt(l, b)), int(std::string_view(b).size())); return std::string(b); };
+    CHECK_STR(tbt(AltSeen::None).c_str(), "");
+    CHECK_STR(tbt(AltSeen::Listed).c_str(), "Thunderbolt listed");
+    CHECK_STR(tbt(AltSeen::Read).c_str(), "Thunderbolt 3");
+    CHECK_STR(tbt(AltSeen::Nak).c_str(), "TB listed, NAK");
+    CHECK_STR(tbt(AltSeen::Busy).c_str(), "TB listed, busy");
+    CHECK_STR(tbt(AltSeen::Silent).c_str(), "TB listed, no reply");
+    CHECK_STR(tbt(AltSeen::Entered, Tbt::Tbt3).c_str(), "TB3 entered");
+    CHECK_STR(tbt(AltSeen::Entered, Tbt::Tbt4).c_str(), "TB4 class");
+    CHECK_STR(tbt(AltSeen::Entered, Tbt::Tbt5).c_str(), "TB5 class");
+    const auto dp = [&](AltSeen s, std::uint32_t mode = 0, bool lane2 = false, bool lane4 = false) {
+        Link l; l.dp_seen = s; l.dp_mode = mode; l.dp_2lane = lane2; l.dp_4lane = lane4;
+        CHECK_EQ(int(format_dp(l, b)), int(std::string_view(b).size()));
+        return std::string(b);
+    };
+    CHECK_STR(dp(AltSeen::None).c_str(), "");
+    CHECK_STR(dp(AltSeen::Listed).c_str(), "listed");
+    CHECK_STR(dp(AltSeen::Nak).c_str(), "listed, NAK");
+    CHECK_STR(dp(AltSeen::Busy).c_str(), "listed, busy");
+    CHECK_STR(dp(AltSeen::Silent).c_str(), "listed, no reply");
+    CHECK_STR(dp(AltSeen::Read, kDockDpCaps).c_str(), "source, pins CDEF");
+    CHECK_STR(dp(AltSeen::Read, 0x000C0045u).c_str(), "sink, pins CD");     // UFP_D receptacle: pins in bits 23:16
+    CHECK_STR(dp(AltSeen::Read, 0x00000C05u).c_str(), "sink, pins CD");     // UFP_D plug: the fields swap
+    CHECK_STR(dp(AltSeen::Read, 0x00003C47u).c_str(), "source and sink");
+    CHECK_STR(dp(AltSeen::Read, 0x00000040u).c_str(), "no DP role");
+    CHECK_STR(dp(AltSeen::Read, 0x00000046u).c_str(), "source, no pins");
+    CHECK_STR(dp(AltSeen::Entered, kDockDpCaps, false, true).c_str(), "4 lanes");
+    CHECK_STR(dp(AltSeen::Entered, kDockDpCaps, true).c_str(), "2 lanes");
+    CHECK_STR(dp(AltSeen::Entered, kDockDpCaps).c_str(), "entered");
+    for (std::uint32_t v = 0; v < 0x400; v++)   // every capability and pin field fits the 19-cell value column
+        CHECK_EQ(int(dp(AltSeen::Read, (v & 3) | 0x40 | (v >> 2) << 8).size() <= 19), 1);
+}
+
 void test_cable_tbt() {
     {  // the cable's own 0x8087 mode VDO (speed 2 = 10G a lane) says more than its USB speed code
         Classifier c;
@@ -648,6 +683,7 @@ int main() {
     test_format_ui();
     test_robust();
     test_dock_modes();
+    test_link_rows_text();
     test_cable_tbt();
     test_drd_dfp_vdo_after_the_pad();
     return test_report("test_usb_link");

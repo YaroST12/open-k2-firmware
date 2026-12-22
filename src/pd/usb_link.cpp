@@ -177,6 +177,52 @@ AltState format_alt(const Link& l, std::span<char> out, bool tag) {
     return AltState::Advertised;
 }
 
+// A question that did not get the mode: the same words for both modes.
+static const char* unread_text(AltSeen s) {
+    return s == AltSeen::Nak ? K2_P("NAK") : s == AltSeen::Busy ? "busy" : s == AltSeen::Silent ? K2_P("no reply") : nullptr;
+}
+
+std::size_t format_tbt(const Link& l, std::span<char> out) {
+    Out o(out);
+    switch (l.tbt_seen) {
+        case AltSeen::None: break;
+        case AltSeen::Listed: o.put(K2_P("Thunderbolt listed")); break;
+        case AltSeen::Read: o.put(K2_P("Thunderbolt 3")); break;
+        case AltSeen::Entered:   // TB4 / TB5 are certification names: "class" is what Enter_USB plus 0x8087 lets us say
+            o.put(l.tbt == Tbt::Tbt4 ? K2_P("TB4 class") : l.tbt == Tbt::Tbt5 ? K2_P("TB5 class") : K2_P("TB3 entered"));
+            break;
+        default: o.put(K2_P("TB listed, ")); o.put(unread_text(l.tbt_seen)); break;
+    }
+    return o.finish();
+}
+
+std::size_t format_dp(const Link& l, std::span<char> out) {
+    Out o(out);
+    switch (l.dp_seen) {
+        case AltSeen::None: break;
+        case AltSeen::Listed: o.put(K2_P("listed")); break;
+        case AltSeen::Entered: o.put(l.dp_4lane ? K2_P("4 lanes") : l.dp_2lane ? K2_P("2 lanes") : K2_P("entered")); break;
+        case AltSeen::Read: {   // DP capability VDO: 1:0 UFP_D / DFP_D, 6 receptacle, pins 15:8 and 23:16 (a plug swaps them)
+            const unsigned cap = l.dp_mode & 3;
+            if (cap == 0) { o.put(K2_P("no DP role")); break; }
+            if (cap == 3) { o.put(K2_P("source and sink")); break; }
+            const bool source = cap == 2, receptacle = l.dp_mode & (1u << 6);
+            const unsigned pins = (l.dp_mode >> (source == receptacle ? 8 : 16)) & 0x3F;
+            o.put(source ? K2_P("source") : "sink");
+            if (!pins) { o.put(K2_P(", no pins")); break; }
+            o.put(K2_P(", pins "));
+            for (unsigned i = 0; i < 6; i++)
+                if (pins & (1u << i)) {
+                    const char letter[2] = {char('A' + i), 0};
+                    o.put(letter);
+                }
+            break;
+        }
+        default: o.put(K2_P("listed, ")); o.put(unread_text(l.dp_seen)); break;
+    }
+    return o.finish();
+}
+
 std::size_t format_ui(const Link& l, std::span<char> out) {
     Out o(out);
     // Nothing PD-backed (no identity/mode data, only D+/D- hints): no guess.

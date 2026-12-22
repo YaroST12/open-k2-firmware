@@ -100,6 +100,11 @@ std::size_t format_ui(const Link& l, std::span<char> out);
 // as 0x2717) is not an alt mode and never appears here; it is a protocol of the source or sink (conn::protocol_text).
 // The UI colours by the state.
 enum class AltState : std::uint8_t { None, Advertised, Entered };
+// The Link page's TBT and DP values (at most 19 cells), "" when the partner has nothing of the kind. TBT: "Thunderbolt 3"
+// once the 0x8087 mode was read, "Thunderbolt listed" for the SVID alone, else what Discover Modes got or what was
+// entered. DP: the role and pin assignments of its capability VDO, else the same outcomes or the entered lanes.
+std::size_t format_tbt(const Link& l, std::span<char> out);
+std::size_t format_dp(const Link& l, std::span<char> out);
 std::size_t format_speed(const Link& l, std::span<char> out);
 AltState format_alt(const Link& l, std::span<char> out, bool tag = true);
 
