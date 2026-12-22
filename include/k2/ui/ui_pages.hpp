@@ -807,30 +807,32 @@ private:
     // Running's display model (step_key_, hero_*, level_ms_, window_*): what the hero, the window line and the bar show, taken on the
     // hero's beat. invalidate() keeps it (a whole render, a screenshot, repaints the same reading and judges nothing anew);
     // entering Running drops it.
-    bool laid_ = false;                   // the stage's static part is on screen
+    // Scalars grouped by access width (u8/bool < 32 B, u16 < 64 B, u32/int < 128 B) for 16-bit Thumb-1 offsets; arrays last.
+    // StackArena::push zeroes page storage under -flifetime-dse=1; only zero-default members use K2_BSS_*.
+    bool laid_ K2_BSS_INIT(false);         // the stage's static part is on screen
     bool hero_stale_ = true;               // Running: that reading predates the step, phase or level on screen
-    uint8_t hdr_first_ = 0, hdr_n_ = 0;   // Steps: the picked row's lines shown as the header (its first line, at most two)
+    uint8_t hdr_first_ K2_BSS_INIT(0), hdr_n_ K2_BSS_INIT(0);   // Steps: the picked row's lines shown as the header (its first line, at most two)
     int16_t clear_y_ = kFooterY;           // progressive stage-transition wipe cursor (< kFooterY = clearing)
-    uint16_t hero_color_ = 0;              // the hero's colour on screen, 0 = not drawn
-    uint8_t unit_first_ = 0, unit_n_ = 0;  // Running: the unit's lines in the cells grid
-    uint16_t sweep_set_ = 0;               // Running: the sweep point the window line last latched on (a new point latches at once)
-    size_t line_n_ = 0;
-    int results_row_ = 0;      // selected line to restore when BACK leaves the step list
-    int unit_line_ = 0;                    // Running: the grid line of the unit under test
+    uint16_t hero_color_ K2_BSS_INIT(0);   // the hero's colour on screen, 0 = not drawn
+    uint8_t unit_first_ K2_BSS_INIT(0), unit_n_ K2_BSS_INIT(0);  // Running: the unit's lines in the cells grid
+    uint16_t sweep_set_ K2_BSS_INIT(0);    // Running: the sweep point the window line last latched on (a new point latches at once)
+    size_t line_n_ K2_BSS_INIT(0);
+    int results_row_ K2_BSS_INIT(0);       // selected line to restore when BACK leaves the step list
+    int unit_line_ K2_BSS_INIT(0);         // Running: the grid line of the unit under test
     int32_t hero_mv_ = -1;                 // Running: the reading the hero shows (the error, the bounds and the needle read it too)
-    uint32_t hero_ms_ = 0;                 // when the hero last took a reading (Running while quiet: 2 Hz)
-    uint32_t hero_sig_ = 0;                // Running: the hero's text signature; 0 = not drawn
-    uint32_t foot_sig_ = 0;                // the footer (tone + text) last shown as a toast; 0 = not drawn
-    uint32_t grid_key_ = 0;                // Running: the runner revision / step the grid was built for
-    uint32_t step_key_ = 0;                // Running: the runner revision / step the model was last reset for
-    uint32_t level_ms_ = 0;                // Running: when that step, phase or level came on screen
-    uint32_t window_ms_ = 0;               // when the window line last repainted in flight
-    uint32_t lad_key_ = 0;
-    const char *hs_ = nullptr;             // Running: the handshake the unit row names (announce), until the window is over
-    bool best_none_ = false;   // no mode passed: best_ is the PD version and "No passing mode", drawn dim
-    bool best_warn_ = false;   // a handover fault or reboot: best_ is the warning (charger_test::handover_warning), drawn kError
-    bool hero_fine_ = false;               // Running: ... and is shown to the mV (a sweep row)
-    uint8_t bar_key_ = 0;                  // the top bar drawn for this stage + 1 (0 = not drawn)
+    uint32_t hero_ms_ K2_BSS_INIT(0);      // when the hero last took a reading (Running while quiet: 2 Hz)
+    uint32_t hero_sig_ K2_BSS_INIT(0);     // Running: the hero's text signature; 0 = not drawn
+    uint32_t foot_sig_ K2_BSS_INIT(0);     // the footer (tone + text) last shown as a toast; 0 = not drawn
+    uint32_t grid_key_ K2_BSS_INIT(0);     // Running: the runner revision / step the grid was built for
+    uint32_t step_key_ K2_BSS_INIT(0);     // Running: the runner revision / step the model was last reset for
+    uint32_t level_ms_ K2_BSS_INIT(0);     // Running: when that step, phase or level came on screen
+    uint32_t window_ms_ K2_BSS_INIT(0);    // when the window line last repainted in flight
+    uint32_t lad_key_ K2_BSS_INIT(0);
+    const char *hs_ K2_BSS_INIT(nullptr);  // Running: the handshake the unit row names (announce), until the window is over
+    bool best_none_ K2_BSS_INIT(false);    // no mode passed: best_ is the PD version and "No passing mode", drawn dim
+    bool best_warn_ K2_BSS_INIT(false);    // a handover fault or reboot: best_ is the warning (charger_test::handover_warning), drawn kError
+    bool hero_fine_ K2_BSS_INIT(false);    // Running: ... and is shown to the mV (a sweep row)
+    uint8_t bar_key_ K2_BSS_INIT(0);       // the top bar drawn for this stage + 1 (0 = not drawn)
     uint8_t run_state_ = 0xFF;             // the runner state the window line was last due for
     bool window_due_ = true;               // latch it again on the next tick whatever the clock (a new step, a new phase)
     bool window_paint_ = true;             // paint the latched line (a relaid stage, a refused paint)
@@ -843,11 +845,11 @@ private:
     static void last_row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
     kit::ProgressBar prog_;                // Running: steps done of all
     kit::ResultGrid grid_;                 // Running and Results: the verdict grid
-    Field hero_;                           // Waiting and Running: the live VBUS digits
-    kit::HeroTail hero_tail_;              // Running: the hero's mV tail on screen (sweep rows)
-    Elem foot_;                            // footer cache (draw_footer_cached)
-    Elem body_;                            // the static part of a dense stage (laid_)
-    uint32_t cell_sig_[12] = {};           // dense stages: per-line caches (Waiting lines, Running texts); 0 = not drawn
+    K2_BSS_OBJ(Field, hero_);              // Waiting and Running: the live VBUS digits
+    K2_BSS_OBJ(kit::HeroTail, hero_tail_); // Running: the hero's mV tail on screen (sweep rows)
+    K2_BSS_OBJ(Elem, foot_);               // footer cache (draw_footer_cached)
+    K2_BSS_OBJ(Elem, body_);               // the static part of a dense stage (laid_)
+    uint32_t cell_sig_[12] K2_BSS_ZERO;    // dense stages: per-line caches (Waiting lines, Running texts); 0 = not drawn
     CableIdentityList::Row row_;           // the Cable list's row being painted (RowSpec points into it)
     StrBuf<40> row_text_;                  // shared row-text buffers: row specs are consumed at once (docs/ui/UI_DESIGN.md)
     StrBuf<16> row_tail_;
@@ -913,45 +915,46 @@ private:
     [[gnu::noinline]] void commit_qty_cell(int si, const QtyCommit &q, const home::Cell &cell);
     // Display filter: V, A, W digits and the box values change at most 4 times a second (one throttle, one set).
     // Scalars grouped by access width (u8/bool < 32 B, u16 < 64 B, u32/int < 128 B) for 16-bit Thumb-1 offsets; arrays last.
+    // StackArena::push zeroes page storage under -flifetime-dse=1; only zero-default members use K2_BSS_*.
     uint8_t mode_ = 0xFF;                             // home::Mode last seen (not reset by invalidate); 0xFF = none yet
-    home::Qty shown_hero_ = home::Qty::W;             // the hero the cells were laid out for
-    power::Flow flow_ = power::Flow::Idle;
-    bool statics_ok_ = false;                         // paint_statics() ran since the last invalidate / mode / hero change
-    bool info_ok_ = false;                            // the info cell holds what info_sig_ says
-    bool sweep_ok_ = false;
-    uint8_t head_ok_ = 0, bar_ok_ = 0;                // per slot bit: head_x_ / head_txt_, bar_fw_ hold what the panel shows
-    uint8_t slice_dirty_ = 0;
-    uint8_t rr_slot_ = 0;                             // round-robin cursor across 7 home surfaces (prevents starvation)
-    bool cell_valid_[3] = {false, false, false};
-    bool box_valid_[3] = {false, false, false};
-    uint8_t head_x_[3] = {};                          // per slot: the Max/Peak text's first column as painted
-    uint8_t bar_fw_[3] = {};                          // per slot: the contract bar's fill width as painted
-    uint8_t slice_fw_[3] = {};                        // bar_fw_ when qty slice started
+    home::Qty shown_hero_ K2_BSS_INIT(home::Qty::W);  // the hero the cells were laid out for
+    power::Flow flow_ K2_BSS_INIT(power::Flow::Idle);
+    bool statics_ok_ K2_BSS_INIT(false);              // paint_statics() ran since the last invalidate / mode / hero change
+    bool info_ok_ K2_BSS_INIT(false);                 // the info cell holds what info_sig_ says
+    bool sweep_ok_ K2_BSS_INIT(false);
+    uint8_t head_ok_ K2_BSS_INIT(0), bar_ok_ K2_BSS_INIT(0); // per slot bit: head_x_ / head_txt_, bar_fw_ hold what the panel shows
+    uint8_t slice_dirty_ K2_BSS_INIT(0);
+    uint8_t rr_slot_ K2_BSS_INIT(0);                  // round-robin cursor across 7 home surfaces (prevents starvation)
+    bool cell_valid_[3] K2_BSS_ZERO;
+    bool box_valid_[3] K2_BSS_ZERO;
+    uint8_t head_x_[3] K2_BSS_ZERO;                   // per slot: the Max/Peak text's first column as painted
+    uint8_t bar_fw_[3] K2_BSS_ZERO;                   // per slot: the contract bar's fill width as painted
+    uint8_t slice_fw_[3] K2_BSS_ZERO;                 // bar_fw_ when qty slice started
     int8_t painted_cursor_[3] = {-1, -1, -1};
-    uint16_t sweep_epoch_ = 0;                        // bumped on a reload: the cells repaint whole
-    uint16_t painted_steps_[3] = {};                  // per slot: sw_[].steps the panel's sweep shows (catch_up_steps)
+    uint16_t sweep_epoch_ K2_BSS_INIT(0);             // bumped on a reload: the cells repaint whole
+    uint16_t painted_steps_[3] K2_BSS_ZERO;           // per slot: sw_[].steps the panel's sweep shows (catch_up_steps)
     int16_t slice_y_[7] = {-1, -1, -1, -1, -1, -1, -1};
-    int32_t v_mv_ = 0, a_ma_ = 0, w_mw_ = 0;         // |values| as shown
-    uint32_t sweep_t_ = 0;
-    uint32_t sweep_seen_ = 0;                         // the `now` of the last update: a replay of one frame never steps
-    uint32_t sweep_scale_ = 0;
+    int32_t v_mv_ K2_BSS_INIT(0), a_ma_ K2_BSS_INIT(0), w_mw_ K2_BSS_INIT(0); // |values| as shown
+    uint32_t sweep_t_ K2_BSS_INIT(0);
+    uint32_t sweep_seen_ K2_BSS_INIT(0);              // the `now` of the last update: a replay of one frame never steps
+    uint32_t sweep_scale_ K2_BSS_INIT(0);
     trend::Window &window_ = ctx_.keep.home_window;   // remembered across page switches
     Throttle thr_{250};
     struct CardData {                                 // the box & peak values as shown (snapshot with the digits)
-        uint32_t peak_mw = 0, peak_mv = 0, peak_ma = 0, sag_bp = 0, sag_level_mv = 0;
-        bool has_sag = false;
-        home::Drop drop{};
+        uint32_t peak_mw K2_BSS_INIT(0), peak_mv K2_BSS_INIT(0), peak_ma K2_BSS_INIT(0), sag_bp K2_BSS_INIT(0), sag_level_mv K2_BSS_INIT(0);
+        bool has_sag K2_BSS_INIT(false);
+        home::Drop drop K2_BSS_ZERO;
         int32_t lines[4] = {-1, -1, -1, -1};          // CC1, CC2, D+, D- in mV (-1 = no reading)
     } card_;
-    uint32_t info_sig_[3] = {};                       // per zone: info row 1, elapsed, info row 2
-    uint32_t box_base_[3] = {};                       // per box cell: kind, mode, glow, rotation
-    uint32_t slice_sig_[7] = {};
-    uint32_t slice_info_[3] = {};                     // zone signatures when info slice started
-    uint32_t box_sig_[3][3] = {};                     // per box cell: zone signatures (label, row1, row2)
-    uint32_t slice_box_[3][3] = {};                   // zone signatures when box slice started
-    uint32_t slice_parts_[3][4] = {};                 // head, arrow, bar, Max/Peak text signatures when qty slice started
-    uint32_t cell_sig_[3][5] = {};                    // per slot: base, head, arrow, bar colours, Max/Peak text signatures
-    char head_txt_[3][20] = {};                       // per slot: that text (its length from head_x_)
+    uint32_t info_sig_[3] K2_BSS_ZERO;                // per zone: info row 1, elapsed, info row 2
+    uint32_t box_base_[3] K2_BSS_ZERO;                // per box cell: kind, mode, glow, rotation
+    uint32_t slice_sig_[7] K2_BSS_ZERO;
+    uint32_t slice_info_[3] K2_BSS_ZERO;              // zone signatures when info slice started
+    uint32_t box_sig_[3][3] K2_BSS_ZERO;              // per box cell: zone signatures (label, row1, row2)
+    uint32_t slice_box_[3][3] K2_BSS_ZERO;            // zone signatures when box slice started
+    uint32_t slice_parts_[3][4] K2_BSS_ZERO;          // head, arrow, bar, Max/Peak text signatures when qty slice started
+    uint32_t cell_sig_[3][5] K2_BSS_ZERO;             // per slot: base, head, arrow, bar colours, Max/Peak text signatures
+    char head_txt_[3][20] K2_BSS_ZERO;                // per slot: that text (its length from head_x_)
     home::DigitField hd_[3];                          // per slot
     home::Sweep sw_[3];                               // per slot: hero (110 columns), sub-heroes (52 each)rted
 };
@@ -975,7 +978,7 @@ private:
     static constexpr int kFields = 15;   // V, A, W, then 6 rows x 2 receipt cells (Flow paints itself)
     CellState f_[kFields];
     uint8_t flow_sig_ = 0xFF;
-    uint8_t static_step_ = 0;
+    uint8_t static_step_ K2_BSS_INIT(0);
 };
 
 // The live verdict the PD page and the remote PD_MATCH command both show (passive reads only).
@@ -1102,47 +1105,48 @@ private:
     }
     bool paint_empty(bool redraw);
     static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
-    conn::Tab tab_ = conn::Tab::Source;
+    // StackArena::push zeroes page storage under -flifetime-dse=1; only zero-default members use K2_BSS_*.
+    conn::Tab tab_ K2_BSS_INIT(conn::Tab::Source);
     conn::Facts facts_;
-    pd::PdVerdict verdict_ = pd::PdVerdict::Pending;
-    pd::PdNoneWhy none_why_ = pd::PdNoneWhy::None;
-    View view_ = View::Overview;
-    bool direct_spec_ = false;             // entered directly into Spec via open_connection() / remote alias
+    pd::PdVerdict verdict_ K2_BSS_INIT(pd::PdVerdict::Pending);
+    pd::PdNoneWhy none_why_ K2_BSS_INIT(pd::PdNoneWhy::None);
+    View view_ K2_BSS_INIT(View::Overview);
+    bool direct_spec_ K2_BSS_INIT(false);  // entered directly into Spec via open_connection() / remote alias
     bool spec_log_ K2_BSS_INIT(false);     // View::Spec is showing Charger -> Log (survey summary + per-command replies)
     int act_sel_ = -1;                     // focused action row on Actions page, -1 when not in Actions
-    int first_ = 0;                        // first fact row on Spec page (Up / Dn scroll it)
-    uint8_t res_n_ = 0, tot_n_ = 0;        // fact rows and total rows of the last Spec paint
-    uint32_t id_sig_ = 0;                  // identity block's hash (0 = repaint)
-    uint32_t thumb_sig_ = 0;               // scroll thumb's (first, total) as painted
-    std::array<uint32_t, 5> slice_sig_{};  // Overview section hashes (Charger / Cable / Sink / contract), then the ground's end + 1
-    std::array<int16_t, 5> sec_y_{};       // Charger / Cable / Sink tops as last laid out, the list's end, the contract box's top (fixed)
-    uint32_t reset_armed_until_ = 0;       // 2-press confirm window for inline Reset & re-read
-    bool actions_gap_cleared_ = false;     // gap below RowList at kPlaceListY cleared once per Actions entry
+    int first_ K2_BSS_INIT(0);             // first fact row on Spec page (Up / Dn scroll it)
+    uint8_t res_n_ K2_BSS_INIT(0), tot_n_ K2_BSS_INIT(0); // fact rows and total rows of the last Spec paint
+    uint32_t id_sig_ K2_BSS_INIT(0);       // identity block's hash (0 = repaint)
+    uint32_t thumb_sig_ K2_BSS_INIT(0);    // scroll thumb's (first, total) as painted
+    std::array<uint32_t, 5> slice_sig_ K2_BSS_ZERO; // Overview section hashes (Charger / Cable / Sink / contract), then the ground's end + 1
+    std::array<int16_t, 5> sec_y_ K2_BSS_ZERO;      // Charger / Cable / Sink tops as last laid out, the list's end, the contract box's top (fixed)
+    uint32_t reset_armed_until_ K2_BSS_INIT(0);     // 2-press confirm window for inline Reset & re-read
+    bool actions_gap_cleared_ K2_BSS_INIT(false);   // gap below RowList at kPlaceListY cleared once per Actions entry
     conn::DebouncedSense port_sense_;      // 600 ms debounced idle port-sense classifier
     conn::DebouncedSense wake_sense_;      // the same over the port alone (no held offers): the wake's replug edge
-    bool trial_was_live_ = false;          // the direct-plug line trial held our Rd on the last tick
+    bool trial_was_live_ K2_BSS_INIT(false);        // the direct-plug line trial held our Rd on the last tick
     conn::AutoWake wake_;                  // the once-per-episode wake of a sleeping source on the Charger overview
     cablepres::Watch presence_;            // the bare-cable unplug check's schedule and misses
-    bool pulse_live_ = false;              // its pull-down pulse steps in the driver: the verdict lands on a later tick
-    bool port_quiet_ = false;              // this tick's live port sense (no held offers) is empty: no charger, sink or hold of ours
-    bool wake_asleep_ = false;             // wake_candidate held 600 ms on the facts of this tick
-    bool asleep_run_ = false;              // the wake_candidate run is going since asleep_since_
-    uint32_t asleep_since_ = 0;
+    bool pulse_live_ K2_BSS_INIT(false);   // its pull-down pulse steps in the driver: the verdict lands on a later tick
+    bool port_quiet_ K2_BSS_INIT(false);   // this tick's live port sense (no held offers) is empty: no charger, sink or hold of ours
+    bool wake_asleep_ K2_BSS_INIT(false);  // wake_candidate held 600 ms on the facts of this tick
+    bool asleep_run_ K2_BSS_INIT(false);   // the wake_candidate run is going since asleep_since_
+    uint32_t asleep_since_ K2_BSS_INIT(0);
     StrBuf<40> status_txt_;                // last status string (for tests / toast mirror)
-    bool em_read_pending_ = false;         // Read e-marker started a passive listen window from Actions
-    bool em_retry_ = false;                // a cable-alone miss keeps asking the cable (fusb302::cable_retry_*) until it reads or stops
-    bool em_retry_attached_ = false;       // true when the active retry loop started while attached to a source
-    bool em_wait_ = false;                 // Read e-marker started the stepped read: read_cable_done() when ctx.em_scanning drops
-    bool reboot_ask_ = false;              // the REBOOT CHARGER alert covers the body (view_ stays what it was under it)
-    Elem ask_;                             // the alert's one paint (invalidate() repaints it)
-    bool id_asked_ = false;                // Identify started from this page: its progress shows in the status bar
-    bool iq_asked_ = false;                // inline interrogation started from the Device place
-    bool iq_have_ = false;                 // an inline interrogation was started during iq_session_
-    uint32_t iq_armed_until_ = 0;          // 2-press confirm window for inline interrogation
-    uint32_t iq_session_ = 0;              // fusb302::session() of the last inline interrogation started here
+    bool em_read_pending_ K2_BSS_INIT(false);       // Read e-marker started a passive listen window from Actions
+    bool em_retry_ K2_BSS_INIT(false);              // a cable-alone miss keeps asking the cable (fusb302::cable_retry_*) until it reads or stops
+    bool em_retry_attached_ K2_BSS_INIT(false);     // true when the active retry loop started while attached to a source
+    bool em_wait_ K2_BSS_INIT(false);      // Read e-marker started the stepped read: read_cable_done() when ctx.em_scanning drops
+    bool reboot_ask_ K2_BSS_INIT(false);   // the REBOOT CHARGER alert covers the body (view_ stays what it was under it)
+    K2_BSS_OBJ(Elem, ask_);                // the alert's one paint (invalidate() repaints it)
+    bool id_asked_ K2_BSS_INIT(false);     // Identify started from this page: its progress shows in the status bar
+    bool iq_asked_ K2_BSS_INIT(false);     // inline interrogation started from the Device place
+    bool iq_have_ K2_BSS_INIT(false);      // an inline interrogation was started during iq_session_
+    uint32_t iq_armed_until_ K2_BSS_INIT(0);        // 2-press confirm window for inline interrogation
+    uint32_t iq_session_ K2_BSS_INIT(0);            // fusb302::session() of the last inline interrogation started here
 #if K2_TWIN
-    uint32_t ts_armed_until_ = 0;          // "Save as twin": its own 2-press confirm window (the run resets the link)
-    bool ts_wait_ = false;                 // "Save as twin" started an inline run: its result is said when it ends
+    uint32_t ts_armed_until_ K2_BSS_INIT(0);        // "Save as twin": its own 2-press confirm window (the run resets the link)
+    bool ts_wait_ K2_BSS_INIT(false);               // "Save as twin" started an inline run: its result is said when it ends
     void twin_save(uint32_t now_ms);
     void twin_save_end(uint32_t now_ms);
     bool ts_busy() const { return ts_wait_; }
@@ -1158,24 +1162,24 @@ private:
     enum class Body : uint8_t { None, Rows, Empty, NoPd, Log };
     void open_body(Body b);
     // Scalars grouped by access width (u8/bool < 32 B, u16 < 64 B, u32/int < 128 B) for 16-bit Thumb-1 offsets; buffers last.
-    Body body_ = Body::None;
-    conn::Tab body_tab_ = conn::Tab::Source;
-    uint8_t body_n_ = 0;
-    bool tail_cleared_ = false;
-    bool guard_primed_ = false;
-    bool req_was_ready_ = false, req_inflight_ = false, req_ready_ = false;
+    Body body_ K2_BSS_INIT(Body::None);
+    conn::Tab body_tab_ K2_BSS_INIT(conn::Tab::Source);
+    uint8_t body_n_ K2_BSS_INIT(0);
+    bool tail_cleared_ K2_BSS_INIT(false);
+    bool guard_primed_ K2_BSS_INIT(false);
+    bool req_was_ready_ K2_BSS_INIT(false), req_inflight_ K2_BSS_INIT(false), req_ready_ K2_BSS_INIT(false);
     int16_t body_clear_y_ = kFooterY;
-    int n_items_ = 0;
-    uint32_t guard_t_ = 0;
-    uint32_t op_until_ = 0;
-    std::int32_t draw_ma_ = 0;                          // the raw current when ibus_ last committed (the no-PD Draw row)
-    uint32_t fc_ = 0;                                   // the committed (debounced) values the paint reads
+    int n_items_ K2_BSS_INIT(0);
+    uint32_t guard_t_ K2_BSS_INIT(0);
+    uint32_t op_until_ K2_BSS_INIT(0);
+    std::int32_t draw_ma_ K2_BSS_INIT(0);  // the raw current when ibus_ last committed (the no-PD Draw row)
+    uint32_t fc_ K2_BSS_INIT(0);           // the committed (debounced) values the paint reads
     std::int32_t dp_ = -1, dm_ = -1, cc1_ = -1, cc2_ = -1, vbus_ = -1, ibus_ = -1;
-    uint32_t vooc_ = 0, vooc_at_ = 0;
-    uint32_t req_ready_sess_ = 0, req_inflight_at_ = 0;
+    uint32_t vooc_ K2_BSS_INIT(0), vooc_at_ K2_BSS_INIT(0);
+    uint32_t req_ready_sess_ K2_BSS_INIT(0), req_inflight_at_ K2_BSS_INIT(0);
     struct Held {
-        uint32_t value = 0, cand = 0, since = 0;
-        bool has = false;
+        uint32_t value K2_BSS_INIT(0), cand K2_BSS_INIT(0), since K2_BSS_INIT(0);
+        bool has K2_BSS_INIT(false);
         uint32_t commit(uint32_t v, uint32_t now) {
             if (!has) { has = true; value = cand = v; since = now; }
             else if (v != cand) { cand = v; since = now; }
@@ -1184,12 +1188,12 @@ private:
         }
     };
     Held fc_h_, dp_h_, dm_h_, cc1_h_, cc2_h_, vbus_h_, ibus_h_, ul_h_;
-    usblink::Link ul_{};                                // the USB link, adopted once its key held kHoldMs (Row D)
-    std::array<uint32_t, kBodyRows> row_sig_{};
+    usblink::Link ul_ K2_BSS_ZERO;                      // the USB link, adopted once its key held kHoldMs (Row D)
+    std::array<uint32_t, kBodyRows> row_sig_ K2_BSS_ZERO;
     StrBuf<28> op_;                      // last action message, shown in the status bar until op_until_
-    Elem status_;                          // bottom status bar cache
+    K2_BSS_OBJ(Elem, status_);             // bottom status bar cache
     raguard::PeakWindow guard_;            // CC peaks for the topology (passive reads only)
-    std::array<conn::Item, conn::kMaxItems> items_{};
+    std::array<conn::Item, conn::kMaxItems> items_ K2_BSS_ZERO;
 };
 
 class EmarkerPage final : public PageBase {
@@ -1215,19 +1219,21 @@ private:
     void load_cur();
     void share_cur();
 
-    bool have_cur_ = false;
-    bool note_caution_ = false;
-    uint16_t cur_seq_ = 0;            // seq of cur_, 0 = none loaded
-    int n_seqs_ = 0;
-    uint32_t note_until_ = 0;              // 0 = none
-    uint32_t view_sig_ = ~0u;              // the view painted: a change wipes the body once
+    // StackArena::push zeroes page storage under -flifetime-dse=1; only zero-default members use K2_BSS_*.
+    bool have_cur_ K2_BSS_INIT(false);
+    bool note_caution_ K2_BSS_INIT(false);
+    uint16_t cur_seq_ K2_BSS_INIT(0);        // seq of cur_, 0 = none loaded
+    int n_seqs_ K2_BSS_INIT(0);
+    uint32_t note_until_ K2_BSS_INIT(0);     // 0 = none
+    uint32_t view_sig_ = ~0u;                // the view painted: a change wipes the body once
     EmMenu menu_;
     std::array<uint8_t, kNameSlots> name_idx_{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-    StrBuf<12> note_;                      // what a delete answered, shown in the footer until note_until_
-    Elem body_, foot_;                     // Detail / Confirm body and footer caches
-    std::array<std::uint16_t, emlib::kCapacity> seqs_{};   // saved cable numbers, ascending
-    std::array<std::array<char, emlib::kNameMax + 1>, kNameSlots> names_{};
-    emlib::Entry cur_{};                   // the cable shown in Detail / Confirm (also the flash read buffer)
+    StrBuf<12> note_;                        // what a delete answered, shown in the footer until note_until_
+    K2_BSS_OBJ(Elem, body_);
+    K2_BSS_OBJ(Elem, foot_);                 // Detail / Confirm body and footer caches
+    std::array<std::uint16_t, emlib::kCapacity> seqs_ K2_BSS_ZERO; // saved cable numbers, ascending
+    std::array<std::array<char, emlib::kNameMax + 1>, kNameSlots> names_ K2_BSS_ZERO;
+    emlib::Entry cur_ K2_BSS_ZERO;           // the cable shown in Detail / Confirm (also the flash read buffer)
 };
 
 // Lines: one KvTable of the D+ / D- / CC1 / CC2 volts, the Rp advertisement, the D+/D- classifier, VREF with the MCU
@@ -1243,8 +1249,8 @@ public:
     ListState list_state() const { return ListState{}; }   // fixed layout: nothing scrolls
 private:
     [[gnu::noinline]] bool paint_verdict(const std::optional<adc::Reading> &r, uint32_t now_ms);
-    Field cells_[8];             // D+, D-, CC1, CC2 volts; Rp, D+/D- classifier, VREF + MCU temp, verdict
-    uint8_t static_step_ = 0;
+    K2_BSS_OBJ(Field, cells_[8]); // D+, D-, CC1, CC2 volts; Rp, D+/D- classifier, VREF + MCU temp, verdict
+    uint8_t static_step_ K2_BSS_INIT(0);
 };
 
 // The tool slots of the place pages' action rows (ui_places.cpp): slot -> the menu it opens and the name its row shows.
@@ -1310,35 +1316,37 @@ private:
     static void scan_row_fn(void *self, int index, bool focused, kit::RowSpec &out);   // a scan step's verdict row
 
     // Scalars grouped by access width (u8/bool < 32 B, u16 < 64 B, u32/int < 128 B) for 16-bit Thumb-1 offsets; buffers last.
-    View view_ = View::None;
-    bool fresh_ = false;                  // the view changed this update: lay its ground
-    bool pd_ = false;                     // the PD wizard is past OFFER (Value, Confirm or Live)
-    bool pd_sent_ = false;                // a PD request went out from this page
-    bool pd_retarget_ = false;            // PD Live +/-: Value and Confirm again while the contract is held
-    bool load_ = false;                   // a live sink behind the K2: every row blocked
-    bool waking_ = false;                 // waking the charger for its held offers
-    bool scanning_ = false;
-    bool dirty_ = false;                  // accepted an FC request since the last stop/leave
-    bool was_running_ = false;
-    bool show_scan_ = false;              // the grid shows the scan results
-    pd::Err send_err_ = pd::Err::Ok;      // why the last PD send was refused (toast on Confirm)
-    fc::Fail refused_ = fc::Fail::None;
-    uint32_t armed_at_ = 0;               // PD: when the second-OK window opened (drains the CONFIRM bar)
-    uint32_t bsig_ = 0, ysig_ = 0;        // the stage's static part; the scan summary
-    uint32_t session_ = 0;
-    std::size_t scan_step_ = 0;
-    std::size_t res_n_ = 0;
+    // StackArena::push zeroes page storage under -flifetime-dse=1; only zero-default members use K2_BSS_*.
+    View view_ K2_BSS_INIT(View::None);
+    bool fresh_ K2_BSS_INIT(false);       // the view changed this update: lay its ground
+    bool pd_ K2_BSS_INIT(false);          // the PD wizard is past OFFER (Value, Confirm or Live)
+    bool pd_sent_ K2_BSS_INIT(false);     // a PD request went out from this page
+    bool pd_retarget_ K2_BSS_INIT(false); // PD Live +/-: Value and Confirm again while the contract is held
+    bool load_ K2_BSS_INIT(false);        // a live sink behind the K2: every row blocked
+    bool waking_ K2_BSS_INIT(false);      // waking the charger for its held offers
+    bool scanning_ K2_BSS_INIT(false);
+    bool dirty_ K2_BSS_INIT(false);       // accepted an FC request since the last stop/leave
+    bool was_running_ K2_BSS_INIT(false);
+    bool show_scan_ K2_BSS_INIT(false);   // the grid shows the scan results
+    pd::Err send_err_ K2_BSS_INIT(pd::Err::Ok); // why the last PD send was refused (toast on Confirm)
+    fc::Fail refused_ K2_BSS_INIT(fc::Fail::None);
+    uint32_t armed_at_ K2_BSS_INIT(0);    // PD: when the second-OK window opened (drains the CONFIRM bar)
+    uint32_t bsig_ K2_BSS_INIT(0), ysig_ K2_BSS_INIT(0); // the stage's static part; the scan summary
+    uint32_t session_ K2_BSS_INIT(0);
+    std::size_t scan_step_ K2_BSS_INIT(0);
+    std::size_t res_n_ K2_BSS_INIT(0);
     trig::Model &model_ = ctx_.keep.trigger;   // the draft survives leaving the page (cancel() keeps protocol and target)
-    trig::Pick pick_{};
-    uint32_t rsig_[5] = {};               // the key/value rows last painted
-    SmallField<8> hero_, vbus_v_;
+    trig::Pick pick_ K2_BSS_ZERO;
+    uint32_t rsig_[5] K2_BSS_ZERO;        // the key/value rows last painted
+    K2_BSS_OBJ(SmallField<8>, hero_);
+    K2_BSS_OBJ(SmallField<8>, vbus_v_);
     StrBuf<12> scan_tail_;                // the scan row being built by scan_row_fn
     Wizard wiz_;
     PdoLine line_;                        // the row being built by row_fn (strings stay valid until the next call)
     kit::ProgressBar range_;              // Value: where the value sits in its range
     kit::ActionCell send_;                // Confirm: SEND, then CONFIRM with the draining bar
-    fctrig::Status st_{};
-    std::array<fc::ScanResult, fc::kScanSteps> res_{};
+    fctrig::Status st_ K2_BSS_ZERO;
+    std::array<fc::ScanResult, fc::kScanSteps> res_ K2_BSS_ZERO;
 };
 
 class SettingsPage final : public PageBase {
@@ -1395,15 +1403,16 @@ private:
     void commit();                        // closes the editor and stores what it changed (one flash write)
     void disarm();
     // Member order is flash: 1-byte and 4-byte scalars first (Thumb-1 ldrb/ldr), structs/buffers last.
-    uint8_t static_step_ = 0;
-    uint8_t epoch_ = 0;                   // settings::remote_epoch at the last paint: a remote write repaints the rows
-    bool editing_ = false;                // the focused value row is open
+    // StackArena::push zeroes page storage under -flifetime-dse=1; only zero-default members use K2_BSS_*.
+    uint8_t static_step_ K2_BSS_INIT(0);
+    uint8_t epoch_ K2_BSS_INIT(0);        // settings::remote_epoch at the last paint: a remote write repaints the rows
+    bool editing_ K2_BSS_INIT(false);     // the focused value row is open
     int &sel_ = ctx_.keep.settings_sel;   // remembered across page switches
-    uint32_t id_sig_ = 0;   // the identity section as painted (kit::paint_ident)
-    uint32_t armed_at_ = 0;               // Reset boxes armed (the CONFIRM pill) since then; 0 = not armed
-    Elem foot_;
+    uint32_t id_sig_ K2_BSS_INIT(0);      // the identity section as painted (kit::paint_ident)
+    uint32_t armed_at_ K2_BSS_INIT(0);    // Reset boxes armed (the CONFIRM pill) since then; 0 = not armed
+    K2_BSS_OBJ(Elem, foot_);
     Live live_;
-    memstat::Snapshot mem_{};
+    memstat::Snapshot mem_ K2_BSS_ZERO;
     void sync_stored();                   // repaints the rows after a remote write (update and on_event)
     mutable usbcfg::LinkNote usb_note_;   // the USB Link row's note, filled by row_fn and drawn at once
     mutable char tail_[24];               // the row being built: its tail text
@@ -1439,12 +1448,12 @@ private:
     void step(int dir);                   // one -/+ step, applied at once (RAM only)
     void commit();                        // closes the editor; one flash write when the value changed
     void sync_stored();                   // re-reads the stored level and sweep step after a remote write
-    int sel_ = 0;
-    bool editing_ = false;
-    uint8_t level_ = 0;                   // Test level: the stored default (uiprefs::Prefs::ct_level)
+    int sel_ K2_BSS_INIT(0);
+    bool editing_ K2_BSS_INIT(false);
+    uint8_t level_ K2_BSS_INIT(0);        // Test level: the stored default (uiprefs::Prefs::ct_level)
     uint8_t depth_ = 1;                   // Sweep step: the stored one (uiprefs::Prefs::sweep_depth)
-    uint8_t epoch_ = 0;                   // settings::remote_epoch when those were read
-    uint32_t help_sig_[kit::kHelpSlots] = {};   // the help window's slots on screen (0: paint it)
+    uint8_t epoch_ K2_BSS_INIT(0);        // settings::remote_epoch when those were read
+    uint32_t help_sig_[kit::kHelpSlots] K2_BSS_ZERO; // the help window's slots on screen (0: paint it)
     void forget_help() { for (uint32_t &s : help_sig_) s = 0; }
 };
 
@@ -1463,11 +1472,11 @@ public:
     int selected() const { return sel_; }
 private:
     static void row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
-    usbcfg::Setting pending_{};
-    int sel_ = 0;
-    uint8_t epoch_ = 0;          // settings::remote_epoch when pending_ was read: a remote write re-reads it
-    void sync_stored();          // re-reads it after a remote write (update and on_event)
-    Elem foot_;                  // footer element cache (draw_footer_cached)
+    usbcfg::Setting pending_ K2_BSS_ZERO;
+    int sel_ K2_BSS_INIT(0);
+    uint8_t epoch_ K2_BSS_INIT(0); // settings::remote_epoch when pending_ was read: a remote write re-reads it
+    void sync_stored();            // re-reads it after a remote write (update and on_event)
+    K2_BSS_OBJ(Elem, foot_);       // footer element cache (draw_footer_cached)
 };
 
 // Ring position 7 TOOLS: PD tools (Trigger, PD Limit, PD Spec, PD Stress) and Other tools (Battery, ...).
@@ -1530,8 +1539,8 @@ private:
     void drop_confirm();   // the window ends: its "OK again" toast goes with it
 #endif  // K2_PDLIMIT
     int &sel_;
-    View view_ = View::List;
-    Edit edit_ = Edit::None;
+    View view_ K2_BSS_INIT(View::List);
+    Edit edit_ K2_BSS_INIT(Edit::None);
 #if K2_PDLIMIT
     uint8_t lrow_ = 0;           // overview focus: 0 Fixed, 1 PPS, 2 SPR AVS, 3 Apply, 4 Reset link
     uint8_t csel_ = 0;           // Confirm focus: 0 CONFIRM, 1 OFF
@@ -1579,13 +1588,13 @@ public:
 
 private:
     void paint();
-    std::size_t link_len_ = 0;
-    int version_ = 0, px_ = 0, quiet_ = 0, n_ = 0;
-    unsigned encodes_ = 0;
+    std::size_t link_len_ K2_BSS_INIT(0);
+    int version_ K2_BSS_INIT(0), px_ K2_BSS_INIT(0), quiet_ K2_BSS_INIT(0), n_ K2_BSS_INIT(0);
+    unsigned encodes_ K2_BSS_INIT(0);
     // The symbol the last paint left in the scratch arena: reused while no other lease came in between (scratch::epoch), so
     // a screenshot's 240 one-row strips encode once. code_n_ 0: none.
-    std::uint32_t code_epoch_ = 0;
-    std::uint16_t code_key_ = 0;
+    std::uint32_t code_epoch_ K2_BSS_INIT(0);
+    std::uint16_t code_key_ K2_BSS_INIT(0);
     std::uint8_t code_n_ = 0;
     bool painted_ = false;
 };

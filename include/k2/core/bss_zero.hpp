@@ -8,7 +8,11 @@
 #ifdef __arm__
 #define K2_BSS_ZERO
 #define K2_BSS_INIT(val)
+// For trivially-destructible, exact all-bits-zero-default sub-objects embedded in .bss globals or
+// StackArena pages (memset(0) runs before placement-new under -flifetime-dse=1).
+#define K2_BSS_OBJ(Type, name) union { Type name; }
 #else
 #define K2_BSS_ZERO = {}
 #define K2_BSS_INIT(val) = val
+#define K2_BSS_OBJ(Type, name) Type name
 #endif

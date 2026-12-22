@@ -204,24 +204,25 @@ private:
     std::string_view shown_caption() const;            // the link caption, or what a card left out
     void wipe();                                       // the whole panel white (in an erase pass: the background)
 
+    // StackArena::push zeroes page storage under -flifetime-dse=1; only zero-default members use K2_BSS_*.
     ShareRecord &r_;
-    unsigned index_ = 0;
-    bool cycling_ = false;
-    bool link_ = false;          // showing the link form (qrshare_link.hpp); OK switches it with the K2 data frame
-    bool info_ = false;          // the text view is on (Long OK), not the code
-    uint32_t shown_ms_ = 0;
-    int n_ = 0;
-    bool painted_ = false;       // the code on the panel is the part and title now selected
-    int drawn_n_ = 0;            // modules per side of the box the panel holds (a smaller one leaves the old edge behind)
-    bool caption_shown_ = false, busy_shown_ = false;
-    qrview::Plan plan_{};
-    qrview::Look look_{};
-    unsigned encodes_ = 0, paints_ = 0;
+    unsigned index_ K2_BSS_INIT(0);
+    bool cycling_ K2_BSS_INIT(false);
+    bool link_ K2_BSS_INIT(false);          // showing the link form (qrshare_link.hpp); OK switches it with the K2 data frame
+    bool info_ K2_BSS_INIT(false);          // the text view is on (Long OK), not the code
+    uint32_t shown_ms_ K2_BSS_INIT(0);
+    int n_ K2_BSS_INIT(0);
+    bool painted_ K2_BSS_INIT(false);       // the code on the panel is the part and title now selected
+    int drawn_n_ K2_BSS_INIT(0);            // modules per side of the box the panel holds (a smaller one leaves the old edge behind)
+    bool caption_shown_ K2_BSS_INIT(false), busy_shown_ K2_BSS_INIT(false);
+    qrview::Plan plan_ K2_BSS_ZERO;
+    qrview::Look look_ K2_BSS_ZERO;
+    unsigned encodes_ K2_BSS_INIT(0), paints_ K2_BSS_INIT(0);
     // The symbol the last paint left in the scratch arena: reused while no other lease came in between (scratch::epoch), so
     // a screenshot's 240 one-row strips encode once. code_n_ 0: none.
-    std::uint32_t code_epoch_ = 0;
-    std::uint16_t code_key_ = 0;
-    std::uint8_t code_n_ = 0;
+    std::uint32_t code_epoch_ K2_BSS_INIT(0);
+    std::uint16_t code_key_ K2_BSS_INIT(0);
+    std::uint8_t code_n_ K2_BSS_INIT(0);
 };
 
 static_assert(SharePage::left_caption(true, true).size() <= 37 && SharePage::left_caption(true, false).size() <= 37 &&

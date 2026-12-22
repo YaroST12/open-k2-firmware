@@ -58,29 +58,30 @@ private:
     void refuse(const char *text, FooterTone tone);
     bool armed() const;
 
-    View view_ = View::Main;
-    int sel_ = 0;
-    battery::view::Shown shown_{};
-    battery::view::Rows rows_{};
+    // StackArena::push zeroes page storage under -flifetime-dse=1; only zero-default members use K2_BSS_*.
+    View view_ K2_BSS_INIT(View::Main);
+    int sel_ K2_BSS_INIT(0);
+    battery::view::Shown shown_ K2_BSS_ZERO;
+    battery::view::Rows rows_ K2_BSS_ZERO;
     // The record on show: the Stored view's run, or (Main) the run in RAM copied at every build. A member, not a local: the
     // page's paths (an update under the remote's command, the share opener) keep no 250 B record on the stack.
-    battery::Record rec_{};
-    battery::view::Shown runs_[battery::store::kKeep] = {};
-    int n_runs_ = 0;
-    battery::view::Pair pair_{};       // the efficiency of the runs_ recorded apart (view::pair), shown atop Saved runs
-    int runs_sel_ = 0;                 // the Runs view's selection, kept while a stored run is open
-    battery::view::Act cur_ = battery::view::Act::In;   // the row the cursor is on (follow)
-    battery::view::Act armed_act_ = battery::view::Act::In;
-    uint32_t armed_until_ = 0;         // a hand end waits for its second OK until then (0 = none armed)
+    battery::Record rec_ K2_BSS_ZERO;
+    battery::view::Shown runs_[battery::store::kKeep] K2_BSS_ZERO;
+    int n_runs_ K2_BSS_INIT(0);
+    battery::view::Pair pair_ K2_BSS_ZERO;       // the efficiency of the runs_ recorded apart (view::pair), shown atop Saved runs
+    int runs_sel_ K2_BSS_INIT(0);                 // the Runs view's selection, kept while a stored run is open
+    battery::view::Act cur_ K2_BSS_INIT(battery::view::Act::In);   // the row the cursor is on (follow)
+    battery::view::Act armed_act_ K2_BSS_INIT(battery::view::Act::In);
+    uint32_t armed_until_ K2_BSS_INIT(0);         // a hand end waits for its second OK until then (0 = none armed)
     StrBuf<28> note_;                  // a refusal in the footer until note_until_
-    FooterTone note_tone_ = FooterTone::Info;
-    uint32_t note_until_ = 0;
+    FooterTone note_tone_ K2_BSS_INIT(FooterTone::Info);
+    uint32_t note_until_ K2_BSS_INIT(0);
     StrBuf<16> tail_;                  // the row row_fn is building: its tail and note (views valid until the next row)
     StrBuf<32> note_row_;
     StrBuf<20> text_;
-    uint32_t id_sig_ = 0;              // the identity block as painted (kit::paint_ident)
+    uint32_t id_sig_ K2_BSS_INIT(0);              // the identity block as painted (kit::paint_ident)
     bool full_ = true;                 // the next paint lays the identity block whole
-    Elem foot_;                        // footer element cache (draw_footer_cached)
+    K2_BSS_OBJ(Elem, foot_);           // footer element cache (draw_footer_cached)
     StrBuf<28> pill_;                  // the toast pill on screen (empty = none): a change repaints the rows under the old one
 };
 
