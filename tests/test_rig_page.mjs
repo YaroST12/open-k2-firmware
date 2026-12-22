@@ -21,6 +21,7 @@ before(async () => {
     path.join(dir, "run")], { cwd: here, stdio: "ignore" });
   page = await launch({ width: 380, height: 800, mobile: true });
   await page.goto("file://" + path.join(dir, "run", "view.html"));
+  await page.until("!document.getElementById('main').hidden", 5000, "the packed data");
 });
 after(async () => { if (page) await page.close(); if (dir) rmSync(dir, { recursive: true, force: true }); });
 
@@ -44,6 +45,13 @@ test("arrow keys move a port through its stops; a tap on a stop attaches and ask
   await idle();
   assert.match(await text("#simsay"), /^B plugged in: A got a Hard Reset after 0\.30 s, had no power for 0\.77 s and now has 50 W; B got 50 W\./);
   assert.match(await text("[data-port=A] .pnow"), /Hard Reset, no power 0\.77 s/);
+});
+
+test("the diagram comes first; the K2s are folded below it, and the packed rows are all there", { skip }, async () => {
+  assert.equal(await page.eval("document.querySelectorAll('#head .ucard').length"), 0);
+  assert.deepEqual(await page.eval("[document.querySelectorAll('#bunits .ucard').length, document.getElementById('bunits').open]"), [3, false]);
+  assert.match(await page.eval("document.getElementById('rig-jsonl').textContent.slice(0, 3)"), /^gz:/);
+  assert.match(await text("#count"), /^\d{3,} rows /);
 });
 
 test("skip, undo and start over", { skip }, async () => {

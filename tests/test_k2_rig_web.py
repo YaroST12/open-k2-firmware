@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The web view of tools/k2_rig.py without a K2: view.html, the local server and a live run."""
+import base64
+import gzip
 import contextlib
 import getpass
 import http.client
@@ -75,6 +77,17 @@ class View(Base):
         self.assertTrue({"power", "step", "trace"} <= {r["kind"] for r in rows})
         for left in ("/*K2KIT_CSS*/", "/*RIG_JS*/", "__RIG_JSON__", "__RIG_JSONL__"):
             self.assertNotIn(left, html)
+
+    def test_a_long_run_is_packed_whole(self):
+        rows = [{"kind": "log", "t": i, "text": f"line {i} <b>"} for i in range(web.PACK_OVER // 30)]
+        self.out.mkdir(parents=True)
+        html = web.write_view(self.out, {"scenario": "x"}, rows).read_text()
+        self.assertEqual(json.loads(block(html, "rig-json")), {"scenario": "x"})
+        packed = block(html, "rig-jsonl").strip()
+        self.assertTrue(packed.startswith("gz:"))
+        text = gzip.decompress(base64.b64decode(packed[3:])).decode()
+        self.assertEqual([json.loads(x) for x in text.splitlines()], rows)
+        self.assertLess(len(packed), len(text) / 4)
 
     def test_it_asks_the_network_for_nothing(self):
         self.go()

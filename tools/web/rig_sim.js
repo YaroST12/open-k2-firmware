@@ -11,7 +11,7 @@
   var MOST_ROWS = 9;
   var NTH = ["first", "second", "third"];
 
-  function watts(w) { return w === null || w === undefined ? "no offer" : (Math.abs(w - Math.round(w)) < 0.15 ? Math.round(w) : w.toFixed(1)) + " W"; }
+  function watts(w) { return w === null || w === undefined ? "no offer" : Math.round(w) + " W"; }
   function volts(mv) { return Number((mv / 1000).toFixed(2)) + " V"; }
   function secs(ms) { return (ms / 1000).toFixed(2) + " s"; }
   function contract(c) { return !c || !c.mv ? "no contract" : volts(c.mv) + (c.ma ? " " + Number((c.ma / 1000).toFixed(2)) + " A" : ""); }
@@ -21,8 +21,9 @@
 
   // ---- the simulator ----------------------------------------------------------------------------------------------------
   // s.order: the ports in use, first attached first. s.gone: the ports that let their best offer go, newest last.
+  // s.been: the ports that have been at their best EPR offer since they attached.
   function start(m) {
-    var s = { split: m.start, levels: {}, view: {}, order: [], gone: [] };
+    var s = { split: m.start, levels: {}, view: {}, order: [], gone: [], been: [] };
     m.ports.forEach(function (p) { s.levels[p.unit] = "off"; s.view[p.unit] = { w: null, epr: null, contract: null }; });
     return s;
   }
@@ -39,7 +40,7 @@
   function history(s) {
     return s.order.map(function (u) {
       var k = s.gone.indexOf(u);
-      return u + ":" + (best(s.levels[u]) ? "h" : k < 0 ? "n" : k === s.gone.length - 1 ? "R" : "r");
+      return u + ":" + (best(s.levels[u]) ? "h" : k < 0 ? "n" : k === s.gone.length - 1 ? "R" : "r") + (s.levels[u] !== "epr" && s.been.indexOf(u) >= 0 ? "+" : "");
     }).join(" ");
   }
   // -> {cases, exact} or {why}
@@ -59,7 +60,9 @@
     out.cases = f.cases;
     out.k = Math.min((pick && pick.k) || 0, f.cases.length - 1);
     out.o = Math.min((pick && pick.o) || 0, f.cases[out.k].outcomes.length - 1);
-    var a = out.answer = f.cases[out.k].outcomes[out.o], n = { split: a.split, levels: {}, view: {}, order: [], gone: s.gone.slice() };
+    var a = out.answer = f.cases[out.k].outcomes[out.o], n = { split: a.split, levels: {}, view: {}, order: [], gone: s.gone.slice(), been: s.been.slice() };
+    var without = function (list, u) { return list.filter(function (x) { return x !== u; }); };
+    if (action === "attach") n.been = without(n.been, unit);
     out.since = s.gone.length ? s.gone[s.gone.length - 1] : null;
     if (action === "attach" || action === "detach" || action === "ask" || action === "epr") n.gone = n.gone.filter(function (u) { return u !== unit; });
     else if (best(s.levels[unit])) n.gone = n.gone.filter(function (u) { return u !== unit; }).concat(unit);
@@ -67,7 +70,9 @@
       var u = p.unit, q = a.ports[u];
       n.levels[u] = q.level;
       n.view[u] = q.level === "off" ? { w: null, epr: null, contract: null } : { w: q.w, epr: q.epr, mode: q.mode, contract: q.contract, dead: q.dead };
-      if (q.level === "off" || q.again === "attach") n.gone = n.gone.filter(function (x) { return x !== u; });
+      if (u !== unit && best(s.levels[u]) && !best(q.level)) n.gone = without(n.gone, u).concat(u);   // the charger took it away
+      if (q.level === "off" || q.again === "attach") { n.gone = without(n.gone, u); n.been = without(n.been, u); }
+      if (q.level === "epr") n.been = without(n.been, u).concat(u);
     });
     n.order = s.order.concat(s.order.indexOf(unit) < 0 ? [unit] : []).filter(function (u) { return n.levels[u] !== "off"; });
     out.state = n;
@@ -115,10 +120,11 @@
   // ---- the diagram ------------------------------------------------------------------------------------------------------
   function stopText(st) {
     if (st.level === "off") return ["off", ""];
-    var v = st.mv.map(volts);
-    return [(v.length > 1 ? v[0].replace(" V", "") + " to " + v[v.length - 1] : v[0]), watts(st.w)];
+    var v = st.mv.map(volts), top = v[v.length - 1];
+    if (v.length > 1 && best(st.level)) return ["up to " + top, watts(st.w)];   // its best offer: which one depends on the others
+    return [(v.length > 1 ? v[0].replace(" V", "") + " to " + top : v[0]), watts(st.w)];
   }
-  function stopSay(st) { var t = stopText(st); return st.level === "off" ? "off" : t[0] + ", up to " + t[1]; }
+  function stopSay(st) { var t = stopText(st); return st.level === "off" ? "off" : /^up/.test(t[0]) ? "best offer " + t[0] + ", " + t[1] : t[0] + ", up to " + t[1]; }
   function noteHtml(m) {
     var each = m.ports.map(function (p) {
       return p.name + " " + (p.cable === "none" ? "no e-marked cable" : p.cable + (p.read === false ? " (the charger did not read it)" : ""));
@@ -154,7 +160,7 @@
     if (q && !playing) {
       if (q.hit === "reset") chips.push('<span class="k-chip c-hit">Hard Reset' + (q.dark_ms ? ", no power " + secs(q.dark_ms.median) : "") + "</span>");
       if (q.hit === "cut") chips.push('<span class="k-chip c-hit">power cut' + (q.dead ? "" : q.dark_ms ? " " + secs(q.dark_ms.median) : "") + "</span>");
-      if (q.dropped && !q.dead) chips.push('<span class="k-chip c-hit">contract lowered</span>');
+      if (q.dropped && !q.dead) chips.push('<span class="k-chip c-hit">' + (q.gone ? "level no longer offered" : "contract lowered") + "</span>");
       if (q.again === "attach") chips.push('<span class="k-chip c-hit">attached again</span>');
     }
     var state = v.dead ? "no power" : v.note ? v.note : "holds " + contract(v.contract);
@@ -164,6 +170,7 @@
   function budgetHtml(m, view) {
     var used = 0, segs = "", top;
     m.ports.forEach(function (p) { used += view[p.unit].w || 0; });
+    if (used) used = Math.max(m.budget_w, used) - used <= Math.max(0.5, 0.01 * m.budget_w) ? Math.max(m.budget_w, used) : used;   // one budget, in 10 mA steps
     top = Math.max(m.budget_w, used) || 1;
     m.ports.forEach(function (p) {
       var w = view[p.unit].w;

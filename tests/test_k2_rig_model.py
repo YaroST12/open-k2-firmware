@@ -72,24 +72,57 @@ class Real(unittest.TestCase):
         self.assertIn("A time limit needs at least 3 recordings on each side.", forget["text"])
 
         def joins(soon, late):
-            return ([dict(level="max", since=0.0, w=(60.0, 40.0), joined=1), dict(level="idle", since=None, w=(60.0, 60.0), joined=2)]
-                    + [dict(level="idle", since=s, w=(60.0, 40.0), joined=3) for s in soon] + [dict(level="idle", since=s, w=(60.0, 60.0), joined=4) for s in late])
+            return ([dict(level="max", top="max", since=0.0, w=(60.0, 40.0), joined=1), dict(level="idle", top="idle", since=None, w=(60.0, 60.0), joined=2)]
+                    + [dict(level="idle", top="max", since=s, w=(60.0, 40.0), joined=3) for s in soon]
+                    + [dict(level="idle", top="max", since=s, w=(60.0, 60.0), joined=4) for s in late])
         for soon, late, title in (((1, 2, 3), (7, 8, 9), "Time counts: the split changed between 3.0 and 7.0 s"),
                                   ((1, 2, 3), (7, 8), "5 recordings, not enough to tell"), ((3,), (9.6,), "2 recordings, not enough to tell"),
                                   ((1, 2, 9), (7, 8, 10), "There is no fixed time")):
-            self.assertEqual(model._forget(joins(soon, late))["title"], title)
+            self.assertEqual(model._forget(joins(soon, late), {})["title"], title)
 
     def test_the_levels_that_leave_the_split_even_are_named(self):
         s = load("levels")["summary"]
         self.assertEqual((s["kind"], s["total"]), ("history", "Both splits add up to 140 W."))
         self.assertEqual(s["rules"], ["If the first port has only been at 5 V or 9 V, both ports get 70 W.",
+                                      "If the first port went to 20 V and is lower now, it gets 100 W and the second port 40 W (5 of 7).",
                                       "If the first port holds 20 V, it gets 100 W and the second port 40 W."])
-        self.assertEqual([r["cond"] for r in s["rows"]], ["The first port is at 5 V and never asked for 20 V",
-                                                          "The first port holds 9 V and never asked for 20 V",
-                                                          "The first port had gone back from 20 V", "The first port holds 20 V"])
+        self.assertEqual([r["cond"] for r in s["rows"]], ["The first port never went above 5 V", "The first port went to 9 V at most",
+                                                          "The first port went to 20 V and is lower now", "The first port holds 20 V"])
         self.assertEqual([len(r["splits"]) for r in s["rows"]], [1, 1, 2, 1])
         self.assertEqual(s["forget"]["title"], "There is no fixed time")
         self.assertIn("The times overlap.", s["forget"]["text"])
+
+    def test_the_highest_level_since_the_attach_decides_also_once_it_is_lower(self):
+        b = load("highest")
+        s = b["summary"]
+        self.assertEqual((s["kind"], s["headline"]), ("history", "The highest level the first device asked for decides the split"))
+        self.assertEqual([(r["cond"], r["n"], [x["w"] for x in r["splits"]]) for r in s["rows"]], [
+            ("The first port never went above 5 V", 3, [[70.0, 70.0]]), ("The first port went to 9 V at most", 8, [[70.0, 70.0]]),
+            ("The first port went to 20 V at most and is lower now", 2, [[100.0, 40.05]]),
+            ("The first port holds 20 V and went no higher", 8, [[100.0, 40.05]]),
+            ("The first port went to 28 V and is lower now", 6, [[100.0, 20.04]]), ("The first port holds 28 V", 19, [[120.12, 20.04]])])
+        self.assertIn("If the first port went to 28 V and is lower now, it gets 100 W and the second port 20 W.", s["rules"])
+        self.assertIn("120 to 140 W with two ports in use", s["lead"], "120.12 + 20.04 W is the 140 W of 100 + 40.05 W")
+        (join,) = moves(b, "idle,off|B attach|").values()
+        self.assertEqual({h: [o["ports"]["B"]["w"] for c in cs for o in c["outcomes"]] for h, cs in join["by"].items()},
+                         {"A:n": [70.0], "A:R": [40.05], "A:R+": [20.04]})
+        joined = next(lane for lane in s["lanes"] if lane["title"] == "A device plugs in")
+        self.assertIn("Its current was lowered at the same voltage in 19 of 46.", joined["text"])
+        left = next(lane for lane in s["lanes"] if lane["title"] == "A device leaves")
+        self.assertTrue(left["text"].endswith(" In 4 of 44 its level was no longer offered (12 V), it went to 5 V."), left["text"])
+        said = [o["say"] for k, m in b["model"]["moves"].items() if " detach|" in k for o in outcomes(m)]
+        self.assertTrue(any("its level was no longer offered (12 V), it went to 5 V and got 20 V when it asked again" in x for x in said), said)
+        self.assertEqual(b["model"]["asks"]["ask"], "asks for its best offer up to 20 V")
+
+    def test_the_level_that_is_held_can_decide_too(self):
+        def joins(*seen):
+            return [dict(top=top, level=level, w=(60.0, w)) for top, level, w, n in seen for _ in range(n)]
+        held = joins(("idle", "idle", 60.0, 5), ("max", "max", 40.0, 5), ("max", "idle", 60.0, 5))
+        self.assertEqual(model._decider(held), "The level the first device holds decides the split")
+        kept = joins(("idle", "idle", 60.0, 5), ("max", "max", 40.0, 5), ("max", "idle", 40.0, 5))
+        self.assertEqual(model._decider(kept), "The highest level the first device asked for decides the split")
+        thin = joins(("idle", "idle", 60.0, 5), ("max", "max", 40.0, 5), ("max", "idle", 40.0, 2))
+        self.assertEqual(model._decider(thin), "What the first device did decides what the second one gets")
 
     def test_recordings_that_disagree_are_counted_likeliest_first(self):
         b = load("history-time")
@@ -204,7 +237,9 @@ class Simulated(unittest.TestCase):
         self.assertRegex(lead, r"EPR is offered to a port only while it is the only one in use\. A port already at 28 V stayed there in (\d+) of \1 ")
         self.assertIn("At 28 V a port alone is offered 140 W.", lead)
         self.assertEqual(b["model"]["budget_w"], 140.12)
-        self.assertEqual(b["summary"]["total"], "All 3 splits add up to 140 W.")
+        self.assertIn(("The first port went to 28 V and is lower now", [[100.0, 20.0]]),
+                      [(r["cond"], [x["w"] for x in r["splits"]]) for r in b["summary"]["rows"]])
+        self.assertFalse([f for f in b["findings"] if "no simple rule" in f], "the findings do not contradict the page")
 
     def test_a_join_that_ends_epr_mode_moves_the_port_to_what_it_holds(self):
         b = self.charger("eprdrop", "--epr", "--races", "0")

@@ -29,7 +29,7 @@
     if (/VBUS moved/.test(method)) return { cls: "m-soft", word: "VBUS moved" };
     return { cls: "m-soft", word: "soft" };
   }
-  function watts(u, w) { return w === null || w === undefined ? u + " off" : u + " " + Number(w.toFixed(1)) + " W"; }
+  function watts(u, w) { return w === null || w === undefined ? u + " off" : u + " " + Math.round(w) + " W"; }
   function key(u) { return '<i class="key"></i>'; }
 
   // ---- findings and limit ----------------------------------------------------------------------------------------------
@@ -312,6 +312,7 @@
   function timingRow(b, g, i, sc, width) {
     return '<div class="trow u-' + g.unit + '"><p><button class="k-btn" data-trow="' + i + '">' + key(g.unit) + esc(g.cause) +
       (g.role === "other" ? ", on " + esc(b.names[g.unit]) : "") + "</button> <span class=\"how\">" + esc(methodsText(g)) +
+      (g.gone || []).map(function (x) { return "; " + esc(x[0]) + " no longer offered, moved to " + esc(x[1]) + " " + esc(x[2]) + " times"; }).join("") +
       (g.taken_away ? "; got less than it held " + esc(g.taken_away) + " times" : "") + "</span></p>" +
       (PARTS.some(function (p) { return g[p[0]]; }) ? strip(g, sc, width) : "") + (g.dips ? '<p class="dips">' + esc(dipText(g)) + "</p>" : "") +
       '<p class="vals">' + PARTS.filter(function (p) { return g[p[0]]; }).map(function (p) {

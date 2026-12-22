@@ -68,6 +68,7 @@ class SimEnv(FakeEnv):
         self.flip = 0
         self.held = set()
         self.needs_cable = False                       # over 3 A only with an e-marked cable on the port
+        self.been, self.short = set(), False           # policy "epr": ports at 28 V since they attached; such a first port, lower at the join
         self.in_epr, self.epr_read = set(), {}         # ports in EPR mode; the EPR offers each K2 read and still counts
         self.let_go, self.low, self.window, self.joins = {}, False, 4.0, 0   # policy "history": each release, what the join found, how long one counts
 
@@ -134,6 +135,8 @@ class SimEnv(FakeEnv):
             if n < 2:
                 return {p: 140 if p in self.in_epr else 100 for p in self.on}
             first, *rest = self.on
+            if self.short:
+                return {first: 100, **{p: 20 // len(rest) for p in rest}}
             keeps = 120 if first in self.in_epr else 100 if self.low else 70
             return {first: keeps, **{p: (140 - keeps) // len(rest) for p in rest}}
         return {p: 100 // n for p in self.on}
@@ -142,6 +145,7 @@ class SimEnv(FakeEnv):
         """Every port in use is told its new list, the way the policy tells it."""
         if joined and len(self.on) == 2:
             first = self.on[0]
+            self.short = self.policy == "epr" and first in self.been - self.in_epr
             self.joins += 1
             if self.window is None:                    # by nothing a K2 did: every third join
                 self.low = self.joins % 3 == 0
@@ -229,6 +233,7 @@ class SimEnv(FakeEnv):
             return
         self.epr_mode(port, t + 0.01, "RX", 3, "Enter_Succeeded")
         self.in_epr.add(port)
+        self.been.add(port)
         self.want[port] = want
         self.at(t + 0.02, lambda u: self.tell(port, u, self.offers_for(port, self.watts()[port])))
 
@@ -298,6 +303,7 @@ class SimEnv(FakeEnv):
             self.dips(port, when)
         self.on.remove(port)
         self.in_epr.discard(port)
+        self.been.discard(port)
         self.epr_read.pop(port, None)
         self.list[port] = []
         if mark:

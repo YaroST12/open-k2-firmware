@@ -245,9 +245,9 @@ def events_of(unit, rows, snap, start, at=None, asked=()):
         a, b = offered_w(offer), offered_w(words)
         diff = list_diff(old, new) if old else []
         if not old:
-            text = f"offers listed, {b:g} W: {', '.join(new)}"
+            text = f"offers listed, {balance.whole(b)}: {', '.join(new)}"
         else:
-            text = f"offers changed, {a:g} W to {b:g} W: {', '.join(diff) or ('same list' if old == new else 'order')}"
+            text = f"offers changed, {balance.whole(a)} to {balance.whole(b)}: {', '.join(diff) or ('same list' if old == new else 'order')}"
             if flipped:
                 text += "; EPR-capable bit " + ("set again" if bit else "cleared")
         emit(t, "offers", text, old=old, new=new, old_w=a, new_w=b, diff=diff, epr_bit=bit, epr_mode=epr_mode)
