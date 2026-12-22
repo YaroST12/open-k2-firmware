@@ -855,9 +855,15 @@ size_t encode_match(std::span<uint8_t> out, const MatchSnapshot &s) {
     return w.size();
 }
 
-size_t encode_usb_link(std::span<uint8_t> out, const UsbLinkSnapshot &s) {
+size_t encode_usb_link(std::span<uint8_t> out, const UsbLinkSnapshot &s, bool detail) {
     using T = UsbLinkSnapshot;
     Writer w(out);
+    if (detail) {
+        w.fields(&s, kPack<
+            K2_F(T, tbt_seen, 1), K2_F(T, dp_seen, 1), K2_F(T, cable, 1), K2_F(T, adv, 1), K2_F(T, tbt_mode, 4),
+            K2_F(T, dp_mode, 4), K2_F(T, cable_tbt, 4), K2_F(T, ufp_vdo, 4), K2_F(T, dfp_vdo, 4)>);
+        return w.size();
+    }
     w.fields(&s, kPack<
         K2_F(T, family, 1), K2_F(T, tbt, 1), K2_F(T, conf, 1), K2_F(T, source, 1), K2_F(T, flags, 1),
         K2_F(T, mbps, 4)>);

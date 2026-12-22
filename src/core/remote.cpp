@@ -1106,6 +1106,9 @@ remote::UsbLinkSnapshot Remote::usb_link() {
     s.flags = static_cast<uint8_t>((l.cable_limited ? 1 : 0) | (l.dp_4lane ? 2 : 0) | (l.billboard ? 4 : 0) | (l.dp ? 8 : 0));
     s.mbps = l.mbps;
     s.text_len = static_cast<uint8_t>(usblink::format(l, s.text));
+    s.tbt_seen = static_cast<uint8_t>(l.tbt_seen); s.dp_seen = static_cast<uint8_t>(l.dp_seen); s.cable = l.cable;
+    s.adv = static_cast<uint8_t>((l.tbt_adv ? 1 : 0) | (l.dp_adv ? 2 : 0));
+    s.tbt_mode = l.tbt_mode; s.dp_mode = l.dp_mode; s.cable_tbt = l.cable_tbt; s.ufp_vdo = l.ufp_vdo; s.dfp_vdo = l.dfp_vdo;
     return s;
 }
 

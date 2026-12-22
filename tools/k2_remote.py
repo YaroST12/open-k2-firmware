@@ -1307,8 +1307,127 @@ def decode_usb_link(p):
             "mbps": int.from_bytes(p[5:9], "little"), "text": p[9:].decode("ascii", "replace")}
 
 
+USB_SEEN = ["none", "listed", "nak", "busy", "no reply", "read", "entered"]   # usblink::AltSeen
+DP_ROLES = ["no DP role", "sink", "source", "source and sink"]
+DP_SIGNALLING = {1: "HBR3", 2: "UHBR10", 3: "UHBR20"}
+
+
+def decode_tbt_device_mode(v):
+    """Thunderbolt 3 device mode VDO (Discover Modes of SVID 0x8087; bit layout of the public Linux typec_tbt.h)."""
+    return {"raw": f"0x{v:08X}", "adapter": "TBT3" if v >> 16 & 1 else "legacy", "intel_specific": bool(v >> 26 & 1),
+            "vendor_b0": bool(v >> 30 & 1), "vendor_b1": bool(v >> 31 & 1)}
+
+
+def decode_dp_caps(v):
+    """DisplayPort capabilities VDO of a port (typec_dp.h): a plug's two pin fields swap meaning."""
+    role, receptacle = v & 3, bool(v >> 6 & 1)
+    pins = v >> (8 if (role == 2) == receptacle else 16) & 0x3F if role in (1, 2) else (v >> 8 | v >> 16) & 0x3F
+    rate = v >> 2 & 15
+    return {"raw": f"0x{v:08X}", "role": DP_ROLES[role], "pins": "".join(chr(65 + i) for i in range(6) if pins >> i & 1),
+            "receptacle": receptacle, "signalling": "UHBR13.5" if rate == 2 and v >> 26 & 1 else DP_SIGNALLING.get(rate, "")}
+
+
+def _bits(v, names):
+    return [n for i, n in enumerate(names) if n and v >> i & 1]
+
+
+def decode_ufp_vdo(v):
+    return {"raw": f"0x{v:08X}", "device": _bits(v >> 24 & 15, ["USB2", "billboard", "USB3", "USB4"]),
+            "alt_modes": _bits(v >> 3 & 7, ["TBT3", "reconfigure", "non-reconfigure"]), "speed_code": v & 7}
+
+
+def decode_dfp_vdo(v):
+    return {"raw": f"0x{v:08X}", "host": _bits(v >> 24 & 7, ["USB2", "USB3", "USB4"])}
+
+
+def tbt_cable_gbps(cable, cable_tbt):
+    """What the cable allows Thunderbolt 3, mirrored from usblink::tbt_cable_gbps. 0 = not stated."""
+    if cable_tbt:
+        return {2: 20, 3: 40}.get(cable_tbt >> 16 & 7, 0)
+    code = cable >> 2
+    return 0 if not cable & 1 or code < 2 else 20 if code == 2 else 40
+
+
+def decode_usb_detail(p):
+    """USB_LINK with request byte 1: see remote_proto.hpp UsbLinkSnapshot."""
+    _need(p, 24, "usb link detail")
+    tbt_mode, dp_mode, cable_tbt, ufp, dfp = (int.from_bytes(p[4 + 4 * i:8 + 4 * i], "little") for i in range(5))
+    cable = p[2]
+    return {"tbt_seen": _name_of(USB_SEEN, p[0]), "dp_seen": _name_of(USB_SEEN, p[1]),
+            "tbt_listed": bool(p[3] & 1), "dp_listed": bool(p[3] & 2),
+            "cable": {"active": bool(cable & 2), "speed_code": cable >> 2} if cable & 1 else None,
+            "cable_tbt_gbps": tbt_cable_gbps(cable, cable_tbt),
+            "tbt_mode": decode_tbt_device_mode(tbt_mode) if tbt_mode else None,
+            "dp_mode": decode_dp_caps(dp_mode) if dp_mode else None,
+            "cable_tbt_mode": {"raw": f"0x{cable_tbt:08X}", **decode_tbt_mode(cable_tbt)} if cable_tbt else None,
+            "ufp_vdo": decode_ufp_vdo(ufp) if ufp else None, "dfp_vdo": decode_dfp_vdo(dfp) if dfp else None}
+
+
+def usb_verdict(summary, d):
+    """One verdict per link: what the partner declares and how sure, then what the cable allows."""
+    out = {}
+    seen = d["tbt_seen"]
+    if seen != "none":
+        cls = {"TBT4": "TB4 class (inferred)", "TBT5": "TB5 class (inferred)"}.get(summary.get("tbt"))
+        out["partner_tbt"] = {"listed": "Thunderbolt listed", "nak": "Thunderbolt listed, Discover Modes NAK",
+                              "busy": "Thunderbolt listed, Discover Modes BUSY",
+                              "no reply": "Thunderbolt listed, no reply to Discover Modes",
+                              "read": "Thunderbolt 3, mode read",
+                              "entered": f"{cls or 'Thunderbolt 3'}, entered on the wire"}.get(seen, seen)
+    seen = d["dp_seen"]
+    if seen != "none":
+        m = d["dp_mode"]
+        what = "DisplayPort" + (f" {m['role']}, pins {m['pins'] or 'none'}" if m and m["role"] != "no DP role" else "")
+        out["partner_dp"] = {"listed": "DisplayPort listed", "nak": "DisplayPort listed, Discover Modes NAK",
+                             "busy": "DisplayPort listed, Discover Modes BUSY",
+                             "no reply": "DisplayPort listed, no reply to Discover Modes",
+                             "read": f"{what}, mode read", "entered": "DisplayPort, entered on the wire"}.get(seen, seen)
+    if d["tbt_seen"] != "none":
+        g = d["cable_tbt_gbps"]
+        out["cable_allows"] = (f"Thunderbolt 3 at {g}G" if g else "Thunderbolt speed not stated") if d["cable"] \
+            else "not read"
+    return out
+
+
+def _usb_detail(link, summary):
+    """The verdict and the decoded VDOs; {} on firmware before the detail block."""
+    try:
+        d = decode_usb_detail(link.call(CMD_USB_LINK, bytes([1])).payload)
+    except RemoteError:
+        return {}
+    return {**usb_verdict(summary, d), "detail": d}
+
+
+def _usb_lines(r):
+    """The verdict as indented text lines, each with the decoded mode behind it."""
+    d, lines = r.get("detail"), []
+    if not d:
+        return lines
+    if "partner_tbt" in r:
+        m = d["tbt_mode"]
+        tail = "" if not m else (f": adapter {m['adapter']}, intel_specific {int(m['intel_specific'])}, "
+                                 f"vendor bits {int(m['vendor_b0'])}{int(m['vendor_b1'])} ({m['raw']})")
+        lines.append(f"  {r['partner_tbt']}{tail}")
+    if "partner_dp" in r:
+        m = d["dp_mode"]
+        tail = "" if not m else (f": {m['signalling'] or 'signalling not stated'}, "
+                                 f"{'receptacle' if m['receptacle'] else 'plug'} ({m['raw']})")
+        lines.append(f"  {r['partner_dp']}{tail}")
+    if "cable_allows" in r:
+        lines.append(f"  cable allows: {r['cable_allows']}")
+    for key, name in (("ufp_vdo", "UFP"), ("dfp_vdo", "DFP")):
+        v = d[key]
+        if v:
+            caps = ", ".join(v.get("device", v.get("host", []))) or "none"
+            alt = f"; alt modes {', '.join(v['alt_modes']) or 'none'}" if "alt_modes" in v else ""
+            lines.append(f"  {name} VDO {v['raw']}: {caps}{alt}")
+    return lines
+
+
 def cmd_usblink(link, a):
-    return decode_usb_link(link.call(CMD_USB_LINK).payload)
+    r = decode_usb_link(link.call(CMD_USB_LINK).payload)
+    r.update(_usb_detail(link, r))
+    return r
 
 
 MEMORY_PAYLOAD = 11 * 4 + 2 + 1
@@ -4112,6 +4231,11 @@ def cmd_emarker_data(link, a):
 def cmd_identity(link, a):
     out = decode_identity(link.call(CMD_GET_IDENTITY).payload)
     out.update(_link_fields(link, ("stale", "waiting", "age_s")))
+    if out["valid"]:
+        try:
+            out.update(_usb_detail(link, decode_usb_link(link.call(CMD_USB_LINK).payload)))
+        except RemoteError:
+            pass   # a build without USB_LINK
     return out
 
 
@@ -7291,7 +7415,8 @@ def _render(name, r):
         svids = " ".join(f"0x{s:04X}" for s in r["svids"]) or "none"
         flags = ",".join(k for k in ("epr", "epr_partial", "cuktech", "xiaomi") if r[k]) or "-"
         return (f"source vid=0x{r['vid']:04X} ({r['vendor']}) pid=0x{r['pid']:04X} bcd=0x{r['bcd']:04X}"
-                f"{' model=' + repr(r['model']) if r['model'] else ''}\n  SVIDs: {svids}  flags: {flags}")
+                f"{' model=' + repr(r['model']) if r['model'] else ''}\n  SVIDs: {svids}  flags: {flags}"
+                + "".join("\n" + line for line in _usb_lines(r)))
     if name == "adc-raw":
         lines = ["raw ADC channels (12 bit):" + ("" if r["ok"] else "  (sweep failed)")]
         lines += [f"  ch{ch:<2} {v:5}  0x{v:03X}" for ch, v in r["channels"].items()]
@@ -7411,6 +7536,10 @@ def _render(name, r):
     if name == "screenshot":
         return (f"wrote {r['file']} ({r['width']}x{r['height']}), {r['rle_bytes']} bytes "
                 f"compressed in {r['ms']} ms")
+    if name == "usblink":
+        own = ("partner_tbt", "partner_dp", "cable_allows", "detail")
+        head = "ok " + " ".join(f"{k}={v}" for k, v in r.items() if k not in own)
+        return "\n".join([head, *_usb_lines(r)])
     return "ok " + " ".join(f"{k}={v}" for k, v in r.items())
 
 

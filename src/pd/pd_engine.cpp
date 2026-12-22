@@ -114,7 +114,7 @@ void Engine::reset_source() {
     sink_vdm = {};
     ext = {};
     mfr_target_batt = false;
-    usb.on_reset();
+    usb.on_source_reset();   // the cable's facts go with reset_cable()
     contract = {};
     caps.rx_count = rx;
     contract.requests = req;

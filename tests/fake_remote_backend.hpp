@@ -334,7 +334,10 @@ struct Fake {
     UsbLinkSnapshot usb_link() {
         UsbLinkSnapshot s; s.family = 5; s.tbt = 2; s.conf = 3; s.source = 4; s.flags = 1; s.mbps = 40000;
         const char t[] = "USB4 40G TBT4 (neg)"; for (unsigned i = 0; i + 1 < sizeof t; i++) s.text[i] = t[i];
-        s.text_len = sizeof t - 1; return s;
+        s.text_len = sizeof t - 1;
+        s.tbt_seen = 5; s.dp_seen = 6; s.cable = 0x11; s.adv = 3; s.tbt_mode = 1; s.dp_mode = 0x3C46;
+        s.cable_tbt = 0x00080001; s.ufp_vdo = 0x01020304; s.dfp_vdo = 0x11121314;
+        return s;
     }
     MatchSnapshot match_info() {
         MatchSnapshot m; m.caps_seen = 1; m.request_seen = 1; m.flags = 2; m.verdict = 3; m.rows = 2; m.want_pos = 2;

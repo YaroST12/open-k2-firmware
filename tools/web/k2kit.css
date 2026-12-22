@@ -181,6 +181,7 @@
 .k-kv-v { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .k-kv-row.k-caution .k-kv-v { color: var(--k-caution); }
 .k-kv-row.k-error .k-kv-v { color: var(--k-error); }
+.k-kv-wrap .k-kv-v { white-space: normal; overflow-wrap: break-word; }
 .k-kv-w { font-size: 11px; letter-spacing: .04em; }
 .k-foot { max-width: var(--k-kv-max, 420px); margin-top: 6px; padding: 4px 8px; font: 13px/18px var(--k-font); }
 .k-foot-info { background: var(--k-surface); color: var(--k-dim); box-shadow: inset 0 0 0 1px var(--k-rule); }

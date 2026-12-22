@@ -272,21 +272,26 @@ reads `unknown` or `-`.
 
 | Tab | Rows (key) |
 |---|---|
-| Source | `ID` (VID:PID and vendor of the charger), `PD` (revision, `EPR` when advertised, maximum watts), `Fixed` (one row per current group, `5/9/15V 3A`), `PPS` / `AVS` (voltage range and current), `Used` (the PDO the sink requested), then `USB`, `Alt` and `Proto` when a link is known. A charger without PD caps shows `Type-C` (the Rp current) and `Legacy` (the detected fast-charge protocol). Waiting for caps shows one `PD` row |
-| Cable | `ID` (e-marker VID:PID and vendor), `Speed`, `Current`, `Voltage`, `EPR`, `Type`, `Length` |
-| Sink | `ID` (`unknown` until Identify answers), `Request` (PDO, volts, amps, `PPS`) with `State`, `Pwr` and `Data` (the match rows below), `USB`, `Alt`, `Proto`, `Caps` (the sink's own capabilities, whole entries, ` +` when more follow); when the K2 draws the power itself the tab reads `K2 (sink mode PLUS)` or `K2 (sink mode OK)` |
+| Source | `ID` (VID:PID and vendor of the charger), `PD` (revision, `EPR` when advertised, maximum watts), `Fixed` (one row per current group, `5/9/15V 3A`), `PPS` / `AVS` (voltage range and current), `Used` (the PDO the sink requested), then `USB`, `TBT` with `TB max`, `DP` and `Proto` when a link is known. A charger without PD caps shows `Type-C` (the Rp current) and `Legacy` (the detected fast-charge protocol). Waiting for caps shows one `PD` row |
+| Cable | `ID` (e-marker VID:PID and vendor), `Speed`, `Current`, `Voltage`, `EPR`, `TB max` (when the partner lists Thunderbolt), `Type`, `Length` |
+| Sink | `ID` (`unknown` until Identify answers), `Request` (PDO, volts, amps, `PPS`) with `State`, `Pwr` and `Data` (the match rows below), `USB`, `TBT` with `TB max`, `DP`, `Proto`, `Caps` (the sink's own capabilities, whole entries, ` +` when more follow); when the K2 draws the power itself the tab reads `K2 (sink mode PLUS)` or `K2 (sink mode OK)` |
 
 Match rows (Sink tab):
 - `Pwr` reads `18W of 100W` (requested of offered), or `60W by cable` when the cable is the limit.
   - The judgement uses the kind of the live contract, as the Overview's `LIMIT` does. A 100W cable does not limit a fixed 20V 5A contract on a charger whose 105W is only PPS 21V 5A.
   - Without a decoded PD contract it reads the Type-C default budget instead, `up to 2.5W` / `up to 15W` (5 V x the advertised current, exact, `pdtabs::budget_line`). A bare wattage would read as a measurement.
 - `Data` reads `5G of 10G` or `5G by cable`. It is amber only when the cable limits the link. `?` means the cable is assumed (no e-marker read, 3 A). Full wording: the Who's attached page section below.
-- Only real alt modes (DisplayPort, Thunderbolt) count as `Alt`. A vendor SVID such as 0x2717 is a charging protocol and shows as the Proto row (`Xiaomi PD`) of the side that listed it.
+- Only real alt modes (DisplayPort, Thunderbolt) get a `DP` or `TBT` row. A vendor SVID such as 0x2717 is a charging protocol and shows as the Proto row (`Xiaomi PD`) of the side that listed it.
 - A VDM answer is filed by the sender's power role (header bit 8). The Source tab reads the source's answers and the Sink tab the sink's (`pd::Engine::vdm` / `sink_vdm`), so a phone's ACK never overwrites the charger's identity.
 
-Colour: negotiated or used = green, advertised = amber (`Alt`), unknown or none = faint. `USB` is the data speed only
-(`usblink::format_speed`); `Alt` is `usblink::format_alt`: entered modes green (`DP 2-lane`, `DP 4-lane`, `TB3/4`),
-else advertised ones amber, `-` for none. Home keeps the combined `usblink::format_ui` in its data half.
+Colour: negotiated or used = green, advertised = amber, unknown or none = faint. `USB` is the data speed only
+(`usblink::format_speed`). `TBT` is `usblink::format_tbt`: `Thunderbolt 3` once the 0x8087 mode was read,
+`Thunderbolt listed` for the SVID alone, `TB listed, NAK` / `busy` / `no reply`, or entered in green (`TB3 entered`,
+`TB4 class`, `TB5 class`; the last two are inferred, DEVICE_TWIN.md 6.2). `TB max` is what the cable allows (`40G`,
+`20G`, `not stated`, `not read`). `DP` is `usblink::format_dp`: the role and pin assignments of the mode's capability
+VDO (`source, pins CDEF`), else the same outcomes or the entered lanes. The charger slice of the Link view adds a
+`TB3` or `TB listed` chip. The Detail page keeps `usblink::format_alt`; Home keeps the combined
+`usblink::format_ui` in its data half.
 
 ### 4.2 Other pages: key decisions
 - **Who's attached.** The offers-versus-request comparison, the e-marker reader and Identify are tabs and actions of the Who's attached page (4.0.1, 5.1). No separate PD, Match or protocol-reader page exists.

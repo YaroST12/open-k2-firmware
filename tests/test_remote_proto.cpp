@@ -3183,8 +3183,14 @@ static void test_active_pd_commands() {
     run(f, request(0x46, 11, {}), r);
     check_header(r, 0x46, 11, Status::Ok, 9 + 19);
     check_bytes(r, kRspHeader, {5, 2, 3, 4, 1, 0x40, 0x9C, 0, 0, 'U', 'S', 'B', '4', ' ', '4', '0', 'G', ' ', 'T', 'B', 'T', '4', ' ', '(', 'n', 'e', 'g', ')'});
-    run(f, request(0x46, 14, {1}), r);
-    check_header(r, 0x46, 14, Status::BadLength, 0);
+    run(f, request(0x46, 14, {1}), r);   // the detail block: tbt_seen, dp_seen, cable, adv, then five u32 words
+    check_header(r, 0x46, 14, Status::Ok, 24);
+    check_bytes(r, kRspHeader, {5, 6, 0x11, 3, 1, 0, 0, 0, 0x46, 0x3C, 0, 0, 0x01, 0x00, 0x08, 0x00,
+                                0x04, 0x03, 0x02, 0x01, 0x14, 0x13, 0x12, 0x11});
+    run(f, request(0x46, 15, {2}), r);
+    check_header(r, 0x46, 15, Status::BadArg, 0);
+    run(f, request(0x46, 16, {1, 0}), r);
+    check_header(r, 0x46, 16, Status::BadLength, 0);
     // PD_MATCH
     run(f, request(0x45, 12, {}), r);
     check_header(r, 0x45, 12, Status::Ok, 21);
