@@ -3005,6 +3005,48 @@ static void test_cable_identity_positive_chips_and_no_trunc() {
     g_stub.em = {};
 }
 
+// An e-marker may declare VID 0 (a placeholder, pd::real_vid): the header's ID line and the ID row never print 0000:0000.
+static void test_cable_with_vid_0_shows_no_zero_ids() {
+    Ui &ui = fresh_ui();
+    make_inline(ui, 50000);
+    g_stub.pm_online = true;
+    pd::Emarker &em = g_stub.em;
+    em.valid = true; em.vid = 0; em.pid = 0; em.vendor_str = "Unknown"; em.speed_str = "USB 2.0"; em.latency_str = "<10 ns (~1 m)";
+    em.max_current_a = 5; em.max_voltage_v = 20; em.max_power_w = 100;
+    uint32_t t = 51000;
+    ui.tick(t);
+    ui.goto_page(kConnTabAlias + 1, t += 100);
+    settle(ui, t);
+    const Surface s = ui.context().screen;
+    const int bw = s.w, bh = kit::kPlaceListY - kit::kIdY, by = kit::kIdY;
+    std::vector<uint16_t> orig(size_t(bw * bh));
+    for (int y = 0; y < bh; y++)
+        std::memcpy(&orig[size_t(y * bw)], &g_panel[size_t((by + y) * LCD_WIDTH + s.x)], size_t(bw) * sizeof(uint16_t));
+    auto header_is = [&](const char *line) {
+        kit::Ident want;
+        want.name = text::conn::kSliceTagCable;
+        want.dim = ui.link().cable_stale();
+        want.head.put("5A 20V");
+        want.add("100W", kit::Ident::Plain);
+        want.add("2.0", kit::Ident::Outline);
+        want.line.put(line);
+        uint32_t sig = 0;
+        kit::paint_ident(s, want, true, sig);
+        bool eq = true;
+        for (int y = 0; y < bh; y++) {
+            eq = eq && !std::memcmp(&orig[size_t(y * bw)], &g_panel[size_t((by + y) * LCD_WIDTH + s.x)], size_t(bw) * sizeof(uint16_t));
+            std::memcpy(&g_panel[size_t((by + y) * LCD_WIDTH + s.x)], &orig[size_t(y * bw)], size_t(bw) * sizeof(uint16_t));
+        }
+        return eq;
+    };
+    CHECK(header_is("ID none, passive"));
+    dump_panel("k2_cable_vid0_header");
+    show(ui, 1, t);
+    CHECK(row_value_is(0, "none", kFaint));
+    dump_panel("k2_cable_vid0_rows");
+    g_stub.em = {};
+}
+
 static void test_device_place_telemetry_rows_and_live_repaints() {
     // 1. Live updates to ext.status, ext.batt_mfr, and iq.sink_ext trigger immediate repaints via dev_sig.
     Ui &ui = fresh_ui();
@@ -6016,6 +6058,7 @@ int main() {
     test_device_place_standalone_and_self_powered_identify();
     test_place_two_page_info_and_actions();
     test_cable_identity_positive_chips_and_no_trunc();
+    test_cable_with_vid_0_shows_no_zero_ids();
     test_device_place_telemetry_rows_and_live_repaints();
     test_cable_read_emarker_ux_paths();
     test_cable_alone_miss_retries_until_back();

@@ -621,6 +621,15 @@ class Decoders(unittest.TestCase):
         self.assertEqual(e["vdos"], [0xAABBCCDD, 0x01020304])
         self.assertNotIn("sop", e)
 
+    def test_emarker_vid_0_prints_no_zero_ids(self):
+        part0 = bytes([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 5, 20, 100, 0, 0]) + b"Unknown\x00USB2.0"
+        e = kr.decode_emarker(part0)
+        text = kr.render("emarker", e)
+        self.assertIn("vid=none pid=none", text)
+        self.assertNotIn("0x0000", text)
+        self.assertNotIn("Unknown", text)
+        self.assertEqual(e["vid"], 0)   # --json keeps what the cable said
+
     def test_emarker_detail_and_identity(self):
         part0 = bytes([1, 1, 0xAC, 0x05, 0x34, 0x12, 0, 0, 0, 0, 2, 3, 5, 50, 240, 0, 0]) + b"Apple\x00USB4"
         p2 = bytes([1, 2, 1, 3, 3, 0x8C, 60, 70, 2, 2])

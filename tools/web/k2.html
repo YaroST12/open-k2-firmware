@@ -6137,7 +6137,7 @@ var K2Kit = (function () {
   }
   function savedRows(list) {
     return list.map(function (c) {
-      return { id: String(c.seq), label: c.name || "(unnamed)", value: hexw(c.vid, 4) + ":" + hexw(c.pid, 4) };
+      return { id: String(c.seq), label: c.name || "(unnamed)", value: realVid(c.vid) ? hexw(c.vid, 4) + ":" + hexw(c.pid, 4) : "none" };
     });
   }
   // title(card): the K2's card name (K2Card.title: "ANKER 100W N3", a typed name as typed); the number leads the note.
@@ -6147,6 +6147,8 @@ var K2Kit = (function () {
                note: "#" + c.no + ", " + hexw(c.vid, 4) + ":" + hexw(c.pid, 4) + ", " + c.pdos + " PDOs, " + c.runs + " runs, " + c.state };
     });
   }
+  // pd::real_vid: 0 and FFFF are "no vendor" placeholders, never shown as an id.
+  function realVid(v) { return !!v && v !== 0xFFFF; }
   function hexw(n, w) { return (n >>> 0).toString(16).toUpperCase().padStart(w, "0"); }
   // What the firmware could not match during a learn: SOP' / SOP'' header and data words, newest the page can read.
   function unmatchedView(t) {
@@ -6513,7 +6515,7 @@ var K2Kit = (function () {
   }
   return {
     actCell: actCell, stepperHtml: stepperHtml, SPEC_FAMILY_NOTES: SPEC_FAMILY_NOTES, specFamilyMask: specFamilyMask, specProgress: specProgress, specSeenText: specSeenText,
-    savedRows: savedRows, cardRows: cardRows, unmatchedView: unmatchedView,
+    savedRows: savedRows, cardRows: cardRows, unmatchedView: unmatchedView, realVid: realVid,
     pdStep: pdStep, pdSelection: pdSelection, contractView: contractView, errorText: errorText, messageTableHtml: messageTableHtml,
     kvTableHtml: kvTableHtml, VERDICTS: VERDICTS, esc: esc, verdictCellHtml: verdictCellHtml, bracketRuns: bracketRuns, resultGridHtml: resultGridHtml,
     rowListHtml: rowListHtml, actionCellHtml: actionCellHtml, alertBandHtml: alertBandHtml,
@@ -8305,7 +8307,7 @@ var K2Report = (function () {
   }
   function cableIdText(c) {
     if (!c) return "";
-    return [c.vid || c.pid ? hex4(c.vid || 0) + ":" + hex4(c.pid || 0) : "", c.speed ? String(c.speed) : ""].filter(Boolean).join(", ");
+    return [c.vid && c.vid !== 0xFFFF ? hex4(c.vid) + ":" + hex4(c.pid || 0) : "", c.speed ? String(c.speed) : ""].filter(Boolean).join(", ");
   }
   // The two facts rows of a part (a card's test or a PD Spec run): "unknown" when the export has none.
   // fb: where the facts come from when p lacks them (the card's copy of its PD Spec section, card.pd_spec), per fact.
@@ -11327,7 +11329,7 @@ var K2Card = (function () {
     if (c && (c.vid || c.pid || c.max_mv || c.max_ma || c.kind || c.observed || c.spoofed || c.seq)) {
       var rows = [row("Cable", (CABLE_KINDS[c.kind] || "kind " + c.kind) + (c.kind === 0 && c.seq ? " #" + c.seq : ""))];
       if (c.max_mv || c.max_ma) rows.push(row("Limits used", (c.max_mv ? volts(c.max_mv) : "-") + " " + (c.max_ma ? amps(c.max_ma) : "-")));
-      if (c.vid || c.pid) rows.push(row("Cable ID", hex4(c.vid) + ":" + hex4(c.pid)));
+      if (c.vid && c.vid !== 0xFFFF) rows.push(row("Cable ID", hex4(c.vid) + ":" + hex4(c.pid)));
       rows.push(row("Cable seen on CC", c.observed ? "yes" : "no"));
       rows.push(row("K2 spoofed a cable", c.spoofed ? "yes" : "no"));
       if (c.self_powered) rows.push(row("Power", "the charger under test powered the K2"));
@@ -11775,7 +11777,10 @@ var K2Records = (function () {
   function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
   function pdRev(n) { return n === 1 ? "PD 2.0" : n === 2 ? "PD 3.x" : "revision " + n; }
 
+  // pd::real_vid: 0 and FFFF are "no vendor" placeholders, never shown as an id.
+  function noVid(vid) { var n = parseInt(vid, 16); return !n || n === 0xFFFF; }
   function brandOf(vid) {
+    if (noVid(vid)) return "none";
     var b = C.BRANDS[parseInt(vid, 16)];
     return b ? b + " (" + vid + ")" : vid;
   }
@@ -11795,8 +11800,9 @@ var K2Records = (function () {
     tiles.push(r.checksum_ok ? tile("Record check", "ok", "pass", "✓") : tile("Record check", "does not match", "fail", "✕"));
     tiles.push(tile("Response quirks", d.quirks ? quirkRows + (quirkRows === 1 ? " row" : " rows") : "none"));
 
+    var usbId = noVid(r.vid) ? "none" : r.vid + ":" + r.pid;
     var ident = [row("Name", d.name || "(none)"), row("Type", cap(r.product_type)), row("Maker", brandOf(r.vid)),
-      row("USB ID", r.vid + ":" + r.pid), row("PD revision", pdRev(r.spec_rev))];
+      row("USB ID", usbId), row("PD revision", pdRev(r.spec_rev))];
     var groups = [{title: "Who it says it is", tone: "", rows: ident}];
     if (cable) {
       groups.push({title: "What it can carry", tone: "", rows: [row("Max voltage", r.max_v + " V"), row("Max current", r.max_a + " A"),
@@ -11822,7 +11828,7 @@ var K2Records = (function () {
     }
     sections.push(qs);
     return {kind: "emarker", kicker: "Open-K2 cable e-marker", badges_title: "What this cable is", full_title: "Cable record",
-      header: {title: d.name || "Cable", facts: facts, ident: "E-marker record · USB ID " + r.vid + ":" + r.pid + " · " + pdRev(r.spec_rev)},
+      header: {title: d.name || "Cable", facts: facts, ident: "E-marker record · USB ID " + usbId + " · " + pdRev(r.spec_rev)},
       badges: tiles, sections: sections};
   }
 
@@ -15113,7 +15119,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     if (!e && bzReading("cables")) h = noteHtml("Reading...");
     else if (!e || !e.valid) h = noteHtml("No e-marker data. Scan cable runs a discovery and needs a cable with an e-marker.");
     else {
-      var d = e.detail, rows = [{ label: "Vendor", value: e.vendor || "-" }, { label: "VID:PID", value: hex(e.vid, 4) + ":" + hex(e.pid, 4) }, { label: "Speed", value: e.speed || "-" },
+      var d = e.detail, id = K2Kit.realVid(e.vid), rows = [{ label: "Vendor", value: id && e.vendor || "-" }, { label: "VID:PID", value: id ? hex(e.vid, 4) + ":" + hex(e.pid, 4) : "none" }, { label: "Speed", value: e.speed || "-" },
         { label: "Rating", value: e.max_voltage_v + " V, " + e.max_current_a + " A, " + e.max_power_w + " W" }, { label: "Active cable", value: e.active ? "yes" : "no" },
         { label: "XID", value: hex(e.xid, 8) }, { label: "HW / FW", value: e.hw_rev + " / " + e.fw_rev }];
       if (d) {
@@ -15456,7 +15462,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
     var maxOff = KK.maxOfferHtml(p);
     if (pm && pm.epr_pdp_w > 0 && !p.some(KK.isEprPdo)) maxOff = (maxOff ? maxOff + " · " : "") + KK.kindBadgeHtml("epr") + " " + pm.epr_pdp_w + "W";
     setHtml("lk-chg", sliceInner({ href: "#charger", name: "Charger", id: sourceName() || (p.length ? "not identified" : "no source"), k: "w", value: lim ? KK.maxOfferW(S.pdos || []) : KK.heroOfferW(p, pm), unit: "W max", none: "no offers", chips: ch }));
-    setHtml("lk-cab", sliceInner({ href: "#cable", name: "Cable", id: e && e.valid ? (e.vendor || hex(e.vid, 4)) + ", " + (e.active ? "active" : "passive") : e ? "no e-marker" : "not read",
+    setHtml("lk-cab", sliceInner({ href: "#cable", name: "Cable", id: e && e.valid ? (K2Kit.realVid(e.vid) ? e.vendor || hex(e.vid, 4) : "ID none") + ", " + (e.active ? "active" : "passive") : e ? "no e-marker" : "not read",
                                    k: "w", value: e && e.valid ? String(e.max_power_w || e.max_voltage_v * e.max_current_a) : null, unit: "W", none: "no e-marker", chips: cableChips(e, lim) }));
     setHtml("lk-snk", sliceInner({ href: "#sink", name: "Sink", id: sinkText() || "not read", k: "w", value: st ? (Math.abs(st.power_mw) / 1000).toFixed(1) : null, unit: "W drawn",
                                    chips: (m && !m.request_seen ? [{ text: "NO PD" }] : m && m.request_seen && !m.sink_ok ? [{ text: m.verdict, tone: "caution" }] : []).concat(sinkKindChips()) }));

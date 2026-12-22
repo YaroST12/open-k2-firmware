@@ -1349,7 +1349,7 @@ var K2Card = (function () {
     if (c && (c.vid || c.pid || c.max_mv || c.max_ma || c.kind || c.observed || c.spoofed || c.seq)) {
       var rows = [row("Cable", (CABLE_KINDS[c.kind] || "kind " + c.kind) + (c.kind === 0 && c.seq ? " #" + c.seq : ""))];
       if (c.max_mv || c.max_ma) rows.push(row("Limits used", (c.max_mv ? volts(c.max_mv) : "-") + " " + (c.max_ma ? amps(c.max_ma) : "-")));
-      if (c.vid || c.pid) rows.push(row("Cable ID", hex4(c.vid) + ":" + hex4(c.pid)));
+      if (c.vid && c.vid !== 0xFFFF) rows.push(row("Cable ID", hex4(c.vid) + ":" + hex4(c.pid)));
       rows.push(row("Cable seen on CC", c.observed ? "yes" : "no"));
       rows.push(row("K2 spoofed a cable", c.spoofed ? "yes" : "no"));
       if (c.self_powered) rows.push(row("Power", "the charger under test powered the K2"));

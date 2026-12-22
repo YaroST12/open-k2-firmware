@@ -683,7 +683,7 @@ var K2Report = (function () {
   }
   function cableIdText(c) {
     if (!c) return "";
-    return [c.vid || c.pid ? hex4(c.vid || 0) + ":" + hex4(c.pid || 0) : "", c.speed ? String(c.speed) : ""].filter(Boolean).join(", ");
+    return [c.vid && c.vid !== 0xFFFF ? hex4(c.vid) + ":" + hex4(c.pid || 0) : "", c.speed ? String(c.speed) : ""].filter(Boolean).join(", ");
   }
   // The two facts rows of a part (a card's test or a PD Spec run): "unknown" when the export has none.
   // fb: where the facts come from when p lacks them (the card's copy of its PD Spec section, card.pd_spec), per fact.

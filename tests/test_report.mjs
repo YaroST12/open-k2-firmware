@@ -296,6 +296,10 @@ test("cable seen: a spoof name that states the rating is not repeated", () => {
   assert.equal(R.cableSeenText({ kind: "spoof", name: "EPR 50V 5A", max_voltage_v: 50, max_current_a: 5, epr: true }), "spoof, EPR 50V 5A");
   assert.equal(R.cableSeenText({ kind: "spoof", name: "Xiaomi", max_voltage_v: 50, max_current_a: 5, epr: true }), "spoof, Xiaomi, 50V 5A, EPR");
   assert.equal(R.cableSeenText({ kind: "emarker", max_voltage_v: 20, max_current_a: 5 }), "e-marker, 20V 5A");
+  // an e-marker with a placeholder VID has no id to show; the speed stays
+  assert.equal(R.cableIdText({ kind: "emarker", vid: 0, pid: 0, speed: "USB 2.0" }), "USB 2.0");
+  assert.equal(R.cableIdText({ kind: "emarker", vid: 0xffff, pid: 1 }), "");
+  assert.equal(R.cableIdText({ kind: "emarker", vid: 0x2b1d, pid: 0 }), "2B1D:0000");
 });
 
 // P60 judges a small PPS step as the USB-IF source test does (325 ms + 2); P61 keeps the spec figure (25 ms + 2) as a note. The engine-run

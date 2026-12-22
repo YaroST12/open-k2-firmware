@@ -262,7 +262,10 @@ var K2Records = (function () {
   function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
   function pdRev(n) { return n === 1 ? "PD 2.0" : n === 2 ? "PD 3.x" : "revision " + n; }
 
+  // pd::real_vid: 0 and FFFF are "no vendor" placeholders, never shown as an id.
+  function noVid(vid) { var n = parseInt(vid, 16); return !n || n === 0xFFFF; }
   function brandOf(vid) {
+    if (noVid(vid)) return "none";
     var b = C.BRANDS[parseInt(vid, 16)];
     return b ? b + " (" + vid + ")" : vid;
   }
@@ -282,8 +285,9 @@ var K2Records = (function () {
     tiles.push(r.checksum_ok ? tile("Record check", "ok", "pass", "✓") : tile("Record check", "does not match", "fail", "✕"));
     tiles.push(tile("Response quirks", d.quirks ? quirkRows + (quirkRows === 1 ? " row" : " rows") : "none"));
 
+    var usbId = noVid(r.vid) ? "none" : r.vid + ":" + r.pid;
     var ident = [row("Name", d.name || "(none)"), row("Type", cap(r.product_type)), row("Maker", brandOf(r.vid)),
-      row("USB ID", r.vid + ":" + r.pid), row("PD revision", pdRev(r.spec_rev))];
+      row("USB ID", usbId), row("PD revision", pdRev(r.spec_rev))];
     var groups = [{title: "Who it says it is", tone: "", rows: ident}];
     if (cable) {
       groups.push({title: "What it can carry", tone: "", rows: [row("Max voltage", r.max_v + " V"), row("Max current", r.max_a + " A"),
@@ -309,7 +313,7 @@ var K2Records = (function () {
     }
     sections.push(qs);
     return {kind: "emarker", kicker: "Open-K2 cable e-marker", badges_title: "What this cable is", full_title: "Cable record",
-      header: {title: d.name || "Cable", facts: facts, ident: "E-marker record · USB ID " + r.vid + ":" + r.pid + " · " + pdRev(r.spec_rev)},
+      header: {title: d.name || "Cable", facts: facts, ident: "E-marker record · USB ID " + usbId + " · " + pdRev(r.spec_rev)},
       badges: tiles, sections: sections};
   }
 
