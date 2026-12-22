@@ -33,7 +33,8 @@ public:
 
     // true = hold the sink-initiated message back (the caller asks again on its next tick); false = send it. `rev` is the wire revision
     // in use (2 = PD 3.x). Asking again keeps the same episode; the bound runs from the first ask.
-    bool hold(std::uint8_t rev, std::uint32_t now) {
+    // noipa: Sink::tick, its caller, comes out the same in the K2_SELFTEST image (gate 12).
+    [[gnu::noipa]] bool hold(std::uint8_t rev, std::uint32_t now) {
         if (rev < 2) return false;
         if (!have_ || now - at_ > kTxOkFreshMs || level_ != kRpTxNg || !ok_seen_) { end_episode(); return false; }
         if (holding_ && now - last_ask_ > 2 * kTxOkWaitMs) end_episode();   // nobody asked for a while: this is a new message
