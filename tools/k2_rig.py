@@ -48,7 +48,8 @@ CUT_MV = 3000
 OFF_MV = 1000            # VBUS under this = no Rd of ours on the port
 REBOOT_S = 40.0          # a rebooted K2 is back and streaming within about 8 s
 DETACH_S = 5.0           # after `pd detach`: VBUS is gone well within this
-UNSUPPORTED = ("unknown command", "invalid choice")   # how older firmware or an older k2_remote.py refuses a new word
+# how a new word is turned down: k2_remote.py on older firmware, its own `pd detach` refusal, an older k2_remote.py
+UNSUPPORTED = ("unknown command", "not supported by this firmware", "invalid choice")
 BUSY_WORDS, BUSY_TRIES = ("busy", "owns the ports"), 3   # a K2 still reading the charger turns an action down for a moment
 SAVE_S = 5.0             # `watch` writes run.json this often, so a killed one still reports
 EPR_BIT = 1 << 23        # PDO 1: the source says it can do EPR

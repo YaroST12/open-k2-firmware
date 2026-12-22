@@ -616,6 +616,19 @@ class Runner(unittest.TestCase):
         self.assertEqual([e for e in d["events"] if e["event"] == "reboot"], [])
         self.assertIn("detaches with pd detach", (self.out / "report.md").read_text())
 
+    def test_the_refusal_of_a_firmware_without_pd_detach_falls_back_to_the_reboot(self):
+        run = self.env.run
+
+        def old_firmware(port, words):   # as k2_remote.py --json words it: exit 5, the result as data
+            if words == ["pd", "detach"]:
+                self.env.log.append((port, "pd detach"))
+                return 5, {"pd_cmd": "detach", "result": "not-supported"}, (
+                    "refused: pd detach is not supported by this firmware (detach by reboot)")
+            return run(port, words)
+        self.env.run = old_firmware
+        self.assertEqual(self.go(scenario="join-leave"), 0, self.rig_json()["reason"])
+        self.assertEqual({v["detach_with"] for v in self.rig_json()["units"].values()}, {"reboot"})
+
     def test_pd_detach_that_leaves_vbus_up_fails(self):
         self.env.has_detach = {"1-1", "1-2"}
         self.env.detach = lambda port: None
