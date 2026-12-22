@@ -18,7 +18,7 @@ STOPS = ["none", "energy", "charge", "time", "tail", "user", "reboot", "fuse"]
 SUPPLY_STATES = ["off", "attach", "list", "set", "on"]
 MODES = ["none", "cv", "cc"]
 ENDS = ["none", "user", "no-source", "no-level", "refused", "list-changed", "source-reset", "contract-lost", "test-running", "host-gone",
-        "fuse", "no-monitor", "reboot", "charge-limit"]
+        "fuse", "no-monitor", "reboot", "charge-limit", "another-sink"]
 PDO_TYPES = ["unknown", "fixed", "battery", "variable", "pps", "avs"]
 CUT_TEXT = {"off": "output off", "at-5v": "the source stays at 5 V: the K2 cannot cut it further", "alarm": "alarm only: nothing was sent",
             "gave-up": "the link was reset 3 times and current still flows", "failed": "the voltage did not come down: unplug the source"}

@@ -71,6 +71,7 @@ class Guard(unittest.TestCase):
         self.assertIn("--confirm", str(c.exception))
 
     def test_limit(self):
+        self.assertEqual(g.ENDS.index("another-sink"), 14)   # guard::End::Inline
         link, r = run("charge-limit", "arm", "--wh", "10", "--time", "3600", "--tail", "0.12")
         self.assertEqual(link.calls[0][1], bytes([4, 0]) + struct.pack("<3I3H2B", 10000, 0, 3600, 120, 1000, 60, 0, 0))
         self.assertEqual((r["limit"]["uwh"], r["limit"]["secs"], r["limit"]["tail_ms"]), (2500000, 61, 12000))

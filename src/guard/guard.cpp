@@ -291,8 +291,14 @@ Act Service::poll(const Facts& f) {
     if (host_gone) supply_off(End::HostGone);
     if (f.meter && !pending_) judge(f.now, f.mv, f.ma);
     if (supply_.on() && f.now - meter_at_ >= Supply::kLostMs) supply_off(End::NoMeter);
-    const bool sup = supply_.on();         // its contract is the K2's own whatever the link looks like now
-    const Own own = sup ? Own::Pd : f.own;
+    // A far sink's own Request: the contract is that sink's, so the K2 stops driving it and sends nothing more (the cut is an alarm).
+    const bool far = f.own == Own::InlinePd || f.own == Own::InlineDpdm;
+    if (supply_.on() && far && !pending_) {
+        end_supply(End::Inline);
+        begin_cut(f.own, false);
+    }
+    const bool sup = supply_.on();
+    const Own own = sup && !far ? Own::Pd : f.own;
     if (pending_) {
         pending_ = false;
         end_supply(End::Fuse);

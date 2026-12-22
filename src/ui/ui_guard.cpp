@@ -72,8 +72,8 @@ constexpr const char *kEndText[] = {K2_P("Output off"), K2_P("Output off"), K2_P
                                     K2_P("Off. Charger refused"), K2_P("Off. Charger changed its list"), K2_P("Off. Charger reset"),
                                     K2_P("Off. Contract lost"), K2_P("Off. A test took the port"), K2_P("Off. PC went silent"),
                                     K2_P("Off. Fuse tripped"), K2_P("Off. Power meter lost"), K2_P("Off. K2 rebooted"),
-                                    K2_P("Off. Charge limit reached")};
-static_assert(std::size(kEndText) == static_cast<std::size_t>(gd::End::Limit) + 1);
+                                    K2_P("Off. Charge limit reached"), K2_P("Ended. Device took over")};
+static_assert(std::size(kEndText) == static_cast<std::size_t>(gd::End::Inline) + 1);
 constexpr const char *kStopText[] = {K2_P("Not running"), K2_P("Energy reached"), K2_P("Charge reached"), K2_P("Time is up"), K2_P("Tail reached"),
                                      K2_P("Ended by hand"), K2_P("Ended. K2 rebooted"), K2_P("Ended. Fuse tripped")};
 static_assert(std::size(kStopText) == static_cast<std::size_t>(gd::Stop::Fuse) + 1);

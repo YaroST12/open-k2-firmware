@@ -7,6 +7,7 @@
 
 #include "test_util.h"
 #include "k2/guard/guard.hpp"
+#include "k2/pd/pd_link.hpp"
 #include "k2/pd/pd_sink.hpp"
 
 using namespace k2;
@@ -66,7 +67,7 @@ struct Rig {
         max_v = std::max(max_v, int(f.mv));
         if (i < 100) max_no_load_req = std::max(max_no_load_req, req_mv);
         const Act a = s.poll(f);
-        CHECK_COND(s.own_output() || f.ma <= 50);   // pd::Link would latch inline and drop the Rd under the load
+        CHECK_COND(s.own_output() || f.ma <= 50 || f.own == Own::InlinePd);   // pd::Link would latch inline and drop the Rd under the load
         switch (a.k) {
         case Act::K::Attach: attaches++; if (answers) { attached = true; ask(1, 5000, 3000); requests--; done_at = f.now + 400; } break;
         case Act::K::Request: ask(a.pos, a.mv, a.ma); break;
@@ -236,6 +237,50 @@ void test_every_end_goes_off() {
     { Rig r; r.on(9000, 1000); r.go(3000); r.f.busy = true; r.go(100); CHECK_EQ(int(r.s.supply().why()), int(End::Busy)); CHECK_EQ(r.releases, 0); }
 }
 
+// The real link verdict (pd::Link) fed the way ui_hot does it, and the owner the way guard_hw does it.
+struct Linked : Rig {
+    pd::Link link;
+    std::uint32_t far_requests = 0;
+    int far_ma = 0, hard = 0;              // a device's own draw; Hard Resets and clamps the guard asked for
+    void pass(std::uint32_t ms) {
+        for (std::uint32_t t = 0; t < ms; t += 20) {
+            step();
+            pd::LinkInput in;
+            in.now_ms = f.now; in.vbus_known = in.current_known = true;
+            in.vbus_mv = far_ma ? 5000 : f.mv; in.current_ma = f.ma + far_ma; in.cc = 1; in.requests = far_requests;
+            in.own_contract = f.own == Own::Pd && f.ready;
+            in.self_supply_ma = s.own_output() ? pd::kOwnOutputMa : 0;
+            link.update(in);
+            if (link.inline_mode()) { f.own = Own::InlinePd; f.ready = f.negotiating = false; }   // the driver drops its own contract
+            const auto c = s.cut().state();
+            if (c == CutState::Clamp || c == CutState::Pause) hard++;
+        }
+    }
+};
+
+void test_a_far_sink_still_latches_inline() {
+    { Linked r; r.pass(500); CHECK_COND(!r.link.inline_mode());        // supply off, the K2 asked for nothing: a draw is a device
+      r.far_ma = 100; r.pass(100); CHECK_COND(r.link.inline_mode()); CHECK_EQ(int(r.link.inline_cause()), int(pd::InlineCause::Load));
+      CHECK_EQ(int(r.on(5000, 1000)), int(Res::Inline)); }
+    { Linked r; r.far_ma = 10; r.pass(500); r.far_requests = 1; r.pass(40);                         // supply off, its PD Request
+      CHECK_COND(r.link.inline_mode()); CHECK_EQ(int(r.link.inline_cause()), int(pd::InlineCause::Request)); }
+    { Linked r; r.on(9000, 2000); r.pass(3000); r.load_mohm = 9000; r.pass(3000);                    // on, with a 1 A load of its own
+      CHECK_COND(r.is_on()); CHECK_COND(!r.link.inline_mode()); CHECK_COND(r.f.ma > 900);
+      const std::uint32_t rel = r.releases, det = r.detaches, req = r.requests, att = r.attaches;
+      r.far_requests = 1; r.pass(60);                                                               // a device makes its own contract
+      CHECK_COND(r.link.inline_mode()); CHECK_EQ(int(r.link.inline_cause()), int(pd::InlineCause::Request));
+      CHECK_COND(!r.s.supply().on()); CHECK_EQ(int(r.s.supply().why()), int(End::Inline));
+      CHECK_COND(!r.s.own_output()); CHECK_COND(!r.s.supply_fuse().armed());
+      r.pass(10000);                                                                                // and the K2 stays silent
+      CHECK_COND(r.releases == rel && r.detaches == det && r.requests == req && r.attaches == att);
+      CHECK_EQ(r.hard, 0); CHECK_COND(r.s.cut().state() == CutState::Alarm);
+      CHECK_EQ(int(r.on(5000, 1000)), int(Res::Inline)); }
+    { Linked r; r.on(5000, 1000); r.pass(3000); r.s.supply_off(); r.pass(1000);                      // after the cut the rule is back
+      CHECK_COND(r.s.cut().state() == CutState::Off); CHECK_COND(!r.s.own_output());
+      r.f.detached = false; r.far_ma = 100; r.pass(100);
+      CHECK_COND(r.link.inline_mode()); CHECK_EQ(int(r.link.inline_cause()), int(pd::InlineCause::Load)); }
+}
+
 void test_a_refused_trim_keeps_the_level() {
     Rig r; r.r_mohm = 150; r.load_mohm = 6000;
     r.on(12000, 3000); r.go(900);
@@ -260,6 +305,7 @@ int main() {
     test_down_and_up_and_below_5v();
     test_epr_range_waits_for_the_list();
     test_every_end_goes_off();
+    test_a_far_sink_still_latches_inline();
     test_a_refused_trim_keeps_the_level();
     return test_report("test_guard_supply");
 }

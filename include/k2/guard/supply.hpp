@@ -19,7 +19,8 @@ namespace k2::guard {
 enum class SupplyState : std::uint8_t { Off, Attach, List, Set, On };
 enum class Mode : std::uint8_t { None, Cv, Cc };
 enum class End : std::uint8_t {
-    None, User, NoSource, NoLevel, Refused, ListChanged, SourceReset, Lost, Busy, HostGone, Fuse, NoMeter, Reboot, Limit
+    None, User, NoSource, NoLevel, Refused, ListChanged, SourceReset, Lost, Busy, HostGone, Fuse, NoMeter, Reboot, Limit,
+    Inline   // another sink made its own contract with the source: the output is no longer the K2's
 };
 
 struct Level {
