@@ -1120,6 +1120,10 @@
   "1123": "[LIMIT] on=%u why=%u uwh=%u uah=%u s=%u\n",
   "1124": "[GUARD] a reset ended marks=%u\n",
   "1125": "[GUARD] PD request refused: supply on or fuse tripped\n",
-  "1126": "[PD] Dual-role port on CC: its Rp comes and goes\n"
+  "1126": "[PD] Dual-role port on CC: its Rp comes and goes\n",
+  "1127": "[RMT] pd attach: no list in 10 s, %u mV dropped\n",
+  "1128": "[RMT] pd attach: source gone, %u mV dropped\n",
+  "1129": "[RMT] pd attach: port taken, %u mV dropped\n",
+  "1130": "[RMT] pd attach: list in, asking %u mV\n"
  }
 }
