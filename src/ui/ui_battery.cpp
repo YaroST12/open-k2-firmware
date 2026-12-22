@@ -165,7 +165,7 @@ void BatteryPage::invalidate() {
 
 void BatteryPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
     auto *p = static_cast<BatteryPage *>(self);
-    out = kit::RowSpec{};
+    kit::reset(out);
     p->tail_.clear();
     p->note_row_.clear();
     p->text_.clear();

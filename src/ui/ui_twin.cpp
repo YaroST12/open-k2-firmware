@@ -351,7 +351,7 @@ void TwinPage::build_row(int index, bool focused, kit::RowSpec &out) {
 
 // What a list row shows: the shape marker (or the verdict cell after a proof) and the full name; the note when focused.
 void TwinPage::build_list_row(int index, bool focused, kit::RowSpec &out) {
-    out = kit::RowSpec{};
+    kit::reset(out);
     if (index == n_) {   // "Learn from device"
         out.marker = kit::Marker::Icon;
         out.icon = Icon::Chip;
@@ -393,7 +393,7 @@ int TwinPage::details_rows() const {
 }
 
 void TwinPage::build_details_row(int index, kit::RowSpec &out) {
-    out = kit::RowSpec{};
+    kit::reset(out);
     twin_rows::row(det_, index, drow_);
     out.section_before = (drow_.flags & twin_rows::kFRule) != 0;
     if (drow_.flags & twin_rows::kFText) {
@@ -457,7 +457,7 @@ void TwinPage::show_details(bool on) {
 
 // The detail's action rows: Details (drills in), Prove live (the verdict cell once proved), Re-learn from device, Delete twin.
 void TwinPage::build_action_row(int index, bool focused, kit::RowSpec &out) {
-    out = kit::RowSpec{};
+    kit::reset(out);
     out.text = kActionText[std::clamp(index, 0, kActions - 1)];
     if (index == kActDetails || index == kActCompat) {
         out.chevron = true;

@@ -27,7 +27,7 @@ bool section_break(const result_layout::CompactGrid &l, std::span<const result_l
 }  // namespace
 
 void build_grid_row(const GridRowArgs &args, int index, GridRowBuf &buf, kit::ResultRowSpec &out) {
-    out = {};
+    kit::reset(out);
     if (index < 0 || index >= int(args.lines.size())) return;
     const auto ln = args.lines[static_cast<size_t>(index)];
     const size_t r_idx = ln.row();

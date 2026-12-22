@@ -1048,7 +1048,7 @@ static constexpr std::uint8_t kRowCard = 1, kRowTest = 2, kRowSpec = 4;
 // Everything comes from the row records (fill_rows): no store read per row or per cursor move.
 void CardsPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
     CardsPage &p = *static_cast<CardsPage *>(self);
-    out = kit::RowSpec{};
+    kit::reset(out);
     if (index < 0 || index >= p.n_ || !p.fill_rows()) return;   // refused: draw nothing
     const std::uint8_t *r = p.row_rec(index);
     if (!(r[2] & kRowCard)) return;   // the store gave no card for this number
@@ -1266,7 +1266,7 @@ bool CardsPage::spec_only() {
 // Two checks of the open card's section, as the tool's Results lists it (a section that cannot be read shows every check pending).
 void CardsPage::spec_row_fn(void *self, int index, kit::ResultRowSpec &out) {
     CardsPage &p = *static_cast<CardsPage *>(self);
-    out = {};
+    kit::reset(out);
     spectext::pair_head(index, out);
     for (int h = 0; h < 2; h++) {
         const int v = spectext::pair_item(index, h, false);

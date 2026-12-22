@@ -2417,7 +2417,7 @@ void ChargerTestPage::row_fn(void *p, int index, bool focused, kit::RowSpec &out
 // Row `index` of the stage's list. The text lives in the page's shared buffers (consumed at once by the kit's paint).
 void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
     using namespace std::string_view_literals;
-    out = {};
+    kit::reset(out);
     row_text_.clear();
     row_tail_.clear();
     row_note_.clear();

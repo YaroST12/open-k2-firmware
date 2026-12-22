@@ -524,7 +524,7 @@ void TriggerPage::update(uint32_t now_ms) {
 // divider, then Scan and the FC modes with their kind word. A blocked row is dim and says why in its note.
 void TriggerPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
     auto *p = static_cast<TriggerPage *>(self);
-    out = kit::RowSpec{};
+    kit::reset(out);
     const int n = p->pdos();
     if (index < 0 || index >= trig::list_rows(n)) return;
     const trig::Pick k = trig::pick_at(index, n);

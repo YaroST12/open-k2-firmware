@@ -164,7 +164,7 @@ Recorder::Start Recorder::start(Mode m, Wiring w, const Config &c, std::uint16_t
     dirty_ = phases_ == 2;   // a first phase is written when it ends: a run that never measured takes no kept slot
 }
 
-void Recorder::close_phase(End e, std::uint32_t tail_ms) {
+[[gnu::noinline]] void Recorder::close_phase(End e, std::uint32_t tail_ms) {
     Phase &p = ph_[current()];
     p.end = e;
     p.ms = p.ms > tail_ms ? p.ms - tail_ms : 0;

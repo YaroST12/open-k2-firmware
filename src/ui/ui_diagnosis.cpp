@@ -181,7 +181,7 @@ void DiagnosisPage::invalidate() {
 // verdict. The label, tail and note are views into row_, valid until the next row.
 void DiagnosisPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
     auto *p = static_cast<DiagnosisPage *>(self);
-    out = kit::RowSpec{};
+    kit::reset(out);
     const diag::Report &r = live::report();
     if (const int f = index - p->findings(), nf = p->facts(); f >= 0 && nf) {
         if (f < nf) {

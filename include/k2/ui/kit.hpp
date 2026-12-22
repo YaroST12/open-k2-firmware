@@ -643,6 +643,9 @@ struct ResultRowSpec {
     Verdict label_mark = Verdict::None;   // not None: a deep sweep of the unit ran: "+S" after the label or kind badge ("PPS+S", "SCP+S")
                                           // in the worst sweep's verdict ink
 };
+// A row function starts from the defaults; out of line, as every page has one.
+void reset(RowSpec &out);
+void reset(ResultRowSpec &out);
 constexpr int16_t kResultHeadH = 16;                        // a group heading: font-12 overline at x4 + hairline to the edge
 constexpr int16_t result_section_h(const ResultRowSpec &r) {
     return r.section ? (r.heading.empty() ? kResultSectionH : kResultHeadH) : int16_t(0);

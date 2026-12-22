@@ -1308,7 +1308,8 @@ void proto_row(Rows &R, const pd::VdmInfo &vdm) {
 }
 
 // One Line of the offer model as a row: volts in kVolt, the tail (a current, or the watts of an AVS) in its own colour.
-void put_line(Rows &R, const offers::Line &l) {
+void put_line(void *rows, const offers::Line &l) {
+    Rows &R = *static_cast<Rows *>(rows);
     R.add(l.key, l.dim ? kFaint : kVolt).put(l.text);
     if (l.cut) R.cut_at(l.cut, l.tail_watts ? kWatt : kAmp);
 }
@@ -1326,7 +1327,7 @@ void put_line(Rows &R, const offers::Line &l) {
     const bool traffic = fusb302::pd_traffic();
     if (r.caps_seen) {
         // The headline and chips carry the revision and the watts; the rows are the four offer groups, then who made them.
-        auto emit = [&R](const offers::Line &l) { put_line(R, l); };
+        const offers::Emit emit{&R, put_line};
         offers::rows(caps, static_cast<std::size_t>(r.rows), held::epr_raw(), offers::epr_capable(caps),
                      conn::sv_word(survey::state().entry(pd::SvField::EprList)), kValCells, emit);
         if (r.request_seen) request_row(R, "Used", r, caps);
@@ -1488,7 +1489,7 @@ void cable_full_rows(Rows &R, const pd::Emarker &em) {
 }
 
 void sink_pdo_rows(Rows &R, std::span<const uint32_t> sink) {
-    auto emit = [&R](const offers::Line &l) { put_line(R, l); };
+    const offers::Emit emit{&R, put_line};
     offers::FixedRun run("PD");
     for (uint32_t raw : sink) {
         const pd::Pdo p = pd::decode_pdo(raw);
@@ -3127,7 +3128,7 @@ bool ConnectionPage::paint_no_pd_locked(const char *line, uint32_t rp_ma) {
 
 void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &out) {
     auto *p = static_cast<ConnectionPage *>(ctx);
-    out = kit::RowSpec{};
+    kit::reset(out);
     const int idx = index;
     if (idx < 0 || idx >= p->n_items_) return;
     const conn::Item &it = p->items_[static_cast<std::size_t>(idx)];

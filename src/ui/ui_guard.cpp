@@ -264,7 +264,7 @@ void GuardPage::value_text(Id id) {
 
 void GuardPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
     auto *p = static_cast<GuardPage *>(self);
-    out = kit::RowSpec{};
+    kit::reset(out);
     p->text_.clear();
     p->tail_.clear();
     p->note_.clear();

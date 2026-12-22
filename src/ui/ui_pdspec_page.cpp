@@ -290,7 +290,7 @@ void PdSpecPage::count() {
 }
 
 void PdSpecPage::running_row(int index, kit::ResultRowSpec &out) {
-    out = {};
+    kit::reset(out);
     out.label_w = kit::kResultLabelMinW;
     if (index > 1) {   // the tally: pass, noted (when any), fail, skip
         constexpr kit::Verdict kLook[4] = {kit::Verdict::Pass, kit::Verdict::Noted, kit::Verdict::Fail, kit::Verdict::None};

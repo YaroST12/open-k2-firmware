@@ -10,6 +10,9 @@
 
 namespace k2::kit {
 
+[[gnu::noinline]] void reset(RowSpec &out) { out = RowSpec{}; }
+[[gnu::noinline]] void reset(ResultRowSpec &out) { out = ResultRowSpec{}; }
+
 namespace {
 bool g_browse;   // .bss zero: boot paints entered until Ui sets the ring state
 // Text centred in a box (x, w) on the line whose top is `y`.

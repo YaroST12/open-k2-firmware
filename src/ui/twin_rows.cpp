@@ -142,7 +142,7 @@ int grid_row(const twin::Twin &t, int index, kit::ResultRowSpec &out, GridText &
             const bool mine = line - 1 == index;
             if (mine) {
                 if (cell == 0) {
-                    out = {};
+                    kit::reset(out);
                     if (in_kind == 0) {
                         out.label = k.label;
                         out.section = line > 1;
@@ -167,7 +167,7 @@ int grid_row(const twin::Twin &t, int index, kit::ResultRowSpec &out, GridText &
     if (ne != 0) {
         line++;
         if (line - 1 == index) {
-            out = {};
+            kit::reset(out);
             out.label = "EPR";
             out.section = line > 1;
             for (std::size_t i = 0; i < ne && i < kit::kResultMaxCells; i++) {

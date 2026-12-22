@@ -40,13 +40,14 @@ struct Got {
 };
 static Got rows_of(const pd::SourceCaps &c, std::span<const uint32_t> epr, bool capable, const char *word = "") {
     Got g;
-    offers::rows(c, c.num_pdos, epr, capable, word, 19, [&](const offers::Line &l) {
+    offers::rows(c, c.num_pdos, epr, capable, word, 19, {&g, [](void *ctx, const offers::Line &l) {
+        Got &g = *static_cast<Got *>(ctx);
         g.row.push_back(std::string(l.dim ? "~" : "") + l.key + " " + std::string(l.text));
         g.cut.push_back(l.cut);
         g.watts.push_back(l.tail_watts);
         g.dim.push_back(l.dim);
         g.widest = std::max(g.widest, l.text.size());
-    });
+    }});
     return g;
 }
 

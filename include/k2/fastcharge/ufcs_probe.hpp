@@ -229,15 +229,10 @@ public:
         for (const int us : hs) put16(static_cast<std::uint16_t>(static_cast<std::int16_t>(us < -1 ? -1 : us > 32767 ? 32767 : us)));
         put8(static_cast<unsigned>(res_.tx_frames > 255 ? 255 : res_.tx_frames));
         put8(static_cast<unsigned>(res_.rx_frames > 255 ? 255 : res_.rx_frames));
-        put16(sat(res_.rx_bytes));
-        put16(sat(static_cast<int>(res_.err.framing)));
-        put16(sat(static_cast<int>(res_.err.noise)));
-        put16(sat(static_cast<int>(res_.err.overrun)));
-        put16(sat(static_cast<int>(res_.err.parity)));
-        put16(sat(res_.vbus_start));
-        put16(sat(res_.vbus_min));
-        put16(sat(res_.vbus_max));
-        put16(sat(res_.total_ms));
+        const int counts[] = {res_.rx_bytes, static_cast<int>(res_.err.framing), static_cast<int>(res_.err.noise),
+                              static_cast<int>(res_.err.overrun), static_cast<int>(res_.err.parity),
+                              res_.vbus_start, res_.vbus_min, res_.vbus_max, res_.total_ms};
+        for (const int v : counts) put16(sat(v));
         put16(static_cast<unsigned>(log_n_));
         put8(res_.truncated ? 1 : 0);
         put8(0);
