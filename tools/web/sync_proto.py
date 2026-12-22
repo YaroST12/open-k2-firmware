@@ -15,7 +15,7 @@ k2.html must stay one self-contained file, so these are embedded verbatim:
   cardsteps.js / transcap.js -> <script id="cardsteps"> <script id="transcap">  a card's per-step block, the K2TD capture stream
   k2dash.js   -> <script id="k2dash">    the dashboard's report views (card, PD Spec, offers, Saved results, step curves)
   chargerfile.js -> <script id="chargerfile">  the /chargers/ file of a card (the Publish button)
-k2multi.html takes k2proto.js, k2kit.css, rig.js and k2multi.js the same way.
+k2multi.html takes k2proto.js, k2kit.css, rig.js, k2multi.js, k2split.js and k2measure.js the same way.
 tests/test_k2proto.mjs, tests/test_ctgrid.mjs and tests/test_k2multi.mjs fail when an embed drifts. Run via `make web-sync`.
 
 Before the embeds it writes the generated blocks of k2proto.js (between `// @generated <name> begin` and `end`) from the C++ tables,
@@ -93,7 +93,7 @@ EMBEDS = (("script", "k2proto", "k2proto.js"), ("script", "k2kit", "k2kit.js"),
 
 # lists, not tuples: tests/test_reportpage.mjs takes every tuple of this file for a block of k2.html
 MULTI_EMBEDS = [["script", "k2proto", "k2proto.js"], ["style", "k2kit", "k2kit.css"], ["script", "rigview", "rig.js"],
-                ["script", "k2multi", "k2multi.js"]]
+                ["script", "k2split", "k2split.js"], ["script", "k2multi", "k2multi.js"], ["script", "k2measure", "k2measure.js"]]
 
 
 def embedded(page, blocks):

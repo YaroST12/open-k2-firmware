@@ -610,7 +610,46 @@ details { margin-top: 10px; }
 summary { cursor: pointer; padding: 6px 0; }
 details dt { font-weight: 700; margin-top: 6px; }
 details dd { margin: 0; }
+/* the charger and its ports */
+#charger { background: var(--k-surface); border: 1px solid var(--k-rule); border-radius: 12px; padding: 16px; }
+#charger h2 { font-size: 20px; line-height: 1.3; text-wrap: balance; }
+.sub { color: var(--k-dim); }
+.go { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 12px; }
+.go label { display: flex; gap: 6px; align-items: center; min-height: 32px; }
+.go select { min-height: 34px; max-width: 100%; color: var(--k-ink); }
+.k-btn.main { min-height: 44px; padding: 0 20px; background: var(--k-focus); border-color: var(--k-focus); color: var(--k-surface); font-weight: 700; font-size: 15px; }
+.k-btn.main:hover:not(:disabled) { background: var(--k-focus); color: var(--k-surface); filter: brightness(1.1); }
+.k-btn.main:disabled { background: var(--k-bg2); border-color: var(--k-rule); color: var(--k-dim); }
+#prog { height: 8px; margin: 12px 0 4px; border-radius: 4px; background: var(--k-bg2); overflow: hidden; }
+#prog i { display: block; height: 100%; background: var(--k-focus); transition: width .3s; }
+.budget { margin: 16px 0 4px; }
+.budget p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; margin: 0 0 4px; }
+.budget b { font: 700 18px var(--k-font); }
+.track { display: flex; gap: 2px; height: 26px; border-radius: 4px; background: var(--k-bg2); overflow: hidden; }
+.seg { position: relative; flex: none; background: color-mix(in srgb, var(--u) 32%, var(--k-surface)); transition: width .25s; }
+.seg i { display: block; height: 100%; background: var(--u); transition: width .25s; }
+.who { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 6px 0 0; padding: 0; list-style: none; }
+.who b { font-family: var(--k-font); margin-left: 4px; }
+.ordr { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 10px 0 0; }
+.ports { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; margin-top: 14px; }
+.port { min-width: 0; padding: 12px; background: var(--k-bg); border: 1px solid var(--k-rule); border-top: 4px solid var(--u); border-radius: 8px; }
+.port.act { border-color: var(--k-focus); border-top-color: var(--u); }
+.port .pname { width: 100%; font-size: 15px; font-weight: 700; font-family: var(--k-ui-font); }
+.port .big { margin: 10px 0 0; font: 700 34px/1.1 var(--k-font); }
+.port .small { min-height: 20px; margin: 2px 0 0; font-family: var(--k-font); }
+.port .was { min-height: 20px; margin: 2px 0 0; font-weight: 700; }
+.port .now { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--k-rule); color: var(--k-dim); font-size: 13px; }
+.port .wants { display: block; margin-top: 12px; }
+.port input[type="range"] { display: block; width: 100%; height: 32px; margin: 2px 0 0; accent-color: var(--u); cursor: pointer; }
+.stops { display: flex; justify-content: space-between; font: 12px var(--k-font); color: var(--k-dim); }
+.stops span { min-width: 16px; text-align: center; white-space: nowrap; }
+.stops span.on { color: var(--k-ink); font-weight: 700; }
+.facts { margin: 14px 0 0; padding-left: 18px; }
+.facts li { margin: 3px 0; }
+#details > summary { font-size: 16px; font-weight: 700; }
 @media (max-width: 620px) {
+  #charger { padding: 12px; }
+  #charger h2 { font-size: 18px; }
   main { padding: 8px; }
   .k-mast .k-brand { display: none; }
   .changes table.data thead { position: absolute; left: -9999px; }
@@ -630,12 +669,37 @@ details dd { margin: 0; }
   <span class="k-mb"><button id="releaseall" type="button" disabled>Release all</button></span>
 </header>
 <main>
-  <p class="intro">Connect up to three K2s, one on each port of a charger. The page shows what each port gets and how the charger re-balances.</p>
-  <p class="intro">A charger offers more than 3&nbsp;A only behind a 5&nbsp;A cable. A K2 plugged straight into a port has none,
-    but it can present one. Choose it under Cable.</p>
+  <p id="top" role="status"></p>
+  <section id="charger" aria-labelledby="head">
+    <h2 id="head"></h2>
+    <p class="sub" id="lead"></p>
+    <div id="prog" role="progressbar" aria-label="Measurement" aria-valuemin="0" aria-valuemax="100" hidden><i></i></div>
+    <div class="budget" id="budget" hidden></div>
+    <div class="ordr" id="order" hidden></div>
+    <div class="ports" id="ports"></div>
+    <ul class="facts" id="facts" hidden></ul>
+    <p class="k-note" id="timing" hidden></p>
+    <div class="go" id="setup">
+      <button class="k-btn main" type="button" id="find">Find the power split</button>
+      <label id="cablebox">Cable <select class="k-in" id="cable"><option value="epr">EPR 50 V 5 A, shown by the K2</option><option value="keep">as it is now</option></select></label>
+      <label><input type="checkbox" id="more"> More repeats</label>
+    </div>
+    <p class="k-note" id="consent"></p>
+    <div class="go" id="tools" hidden>
+      <button class="k-btn" type="button" id="stop" hidden>Stop</button>
+      <button class="k-btn" type="button" id="again" hidden>Measure again</button>
+      <button class="k-btn" type="button" id="forget" hidden>Clear result</button>
+      <label id="keptbox" hidden>Saved results <select class="k-in" id="kept"></select></label>
+    </div>
+  </section>
+
+  <details id="details">
+  <summary>Details</summary>
+  <div class="bar"><button class="k-btn" type="button" id="exportsplit" disabled>Export result as JSON</button></div>
+  <div id="observed"></div>
   <p class="intro">Close the dashboard and other K2 tools first. Two programs that talk to one K2 mix up its answers.
     A request above 5&nbsp;V holds while this page is open. Each K2 releases it 30&nbsp;s after the page closes.</p>
-  <p id="top" role="status"></p>
+  <h2 class="sec">Manual control</h2>
   <div class="slots" id="slots"></div>
 
   <h2 class="sec">Timeline</h2>
@@ -700,6 +764,7 @@ details dd { margin: 0; }
       <dt>Polling</dt><dd>The page sends each K2 about 2 requests a second and pauses the readouts while a negotiation runs.
         The K2 pushes its trace records by itself.</dd>
     </dl>
+  </details>
   </details>
 </main>
 <script id="k2proto">
@@ -5424,6 +5489,466 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
   else root.RigView = api;
 })(this);
 </script>
+<script id="k2split">
+/* SPDX-License-Identifier: GPL-3.0-or-later
+   Copyright (C) 2026 Yaraslau Furman */
+/* How a multi-port charger shares its power, from what was seen on its ports: the plan of the measurement, the lookup
+   "devices plugged in in this order, each asking for this level -> what each gets", the rule behind it and its words.
+   No DOM, no K2: k2measure.js feeds it, k2multi.html draws it. Nothing here knows a charger.
+
+   A step is one action and what every port had once the charger was quiet again:
+     { act: {id, what: "attach" | "ask" | "detach", mv}, settled, ports: {id: look or null},
+       other: {id: {react_ms, total_ms, dark_ms, hit: null | "reset" | "cut" | "lost"}} }
+   look = { w, epr, offers: [[mv, ma]], got: {mv, ma} | null, eprOffers?: [[mv, ma]] }: w the most the port is offered in its
+   present mode, epr = the charger says it can do more in EPR mode. mv of an ask is the level the device wants: it takes the
+   best offer up to it. */
+(function (root, factory) {
+  if (typeof module !== "undefined" && module.exports) module.exports = factory();
+  else root.K2Split = factory();
+})(this, function () {
+  "use strict";
+  var SPR_MV = 20000, MID_MV = 9000, FIVE = 5000;
+  var SAME_W = 1;                  // offers come in 10 mA steps: 40.05 W is 40 W
+  var FIT = 0.1;                   // a rule may miss this share of the plug-ins and still be the rule
+  var ENOUGH = 3;                  // a case that disagrees is measured this often
+  var CAP_S = 600;                 // three ports: no new case is started after this
+
+  function num(v) { return Number(v.toFixed(2)).toString(); }
+  function watts(w) { return (Math.abs(w - Math.round(w)) < 0.3 ? Math.round(w) : w.toFixed(1)) + " W"; }
+  function volts(mv) { return num(mv / 1000) + " V"; }
+  function median(list) {
+    var s = list.slice().sort(function (a, b) { return a - b; });
+    return s.length ? s[Math.floor((s.length - 1) / 2)] : null;
+  }
+  // the offer a device takes that wants up to mv
+  function pick(offers, mv) {
+    return offers.reduce(function (best, o) { return o[0] <= mv && (!best || o[0] > best[0] || (o[0] === best[0] && o[1] > best[1])) ? o : best; }, null);
+  }
+  function power(o) { return o ? o[0] * o[1] / 1e6 : 0; }
+
+  // The levels worth trying on a port, from what it is offered alone: 5 V, one in the middle, the best up to 20 V, the best above.
+  function levelsOf(look) {
+    var out = [FIVE], spr = look.offers.filter(function (o) { return o[0] <= SPR_MV; }), best = pick(spr, SPR_MV);
+    if (!best || best[0] <= FIVE) return out;
+    var mid = spr.filter(function (o) { return o[0] > FIVE && o[0] < best[0]; })
+      .sort(function (a, b) { return Math.abs(a[0] - MID_MV) - Math.abs(b[0] - MID_MV); })[0];
+    if (mid) out.push(mid[0]);
+    out.push(best[0]);
+    var high = (look.eprOffers || []).filter(function (o) { return o[0] > SPR_MV; })
+      .sort(function (a, b) { return Math.round(power(b) - power(a)) || a[0] - b[0]; })[0];
+    if (high && power(high) > power(best)) out.push(high[0]);
+    return out;
+  }
+
+  // ---- the steps, replayed ----------------------------------------------------------------------------------------------
+  function keyOf(order, want) { return order.map(function (id) { return id + ":" + want[id]; }).join(">"); }
+  function sameLook(a, b) { return !!a === !!b && (!a || (Math.abs(a.w - b.w) <= SAME_W && a.epr === b.epr)); }
+  function sameOffers(a, b, ids) { return ids.every(function (id) { return sameLook(a[id], b[id]); }); }
+  // every state with its history: order, the level each wants, the highest it asked for since its own attach
+  function replay(steps) {
+    var order = [], want = {}, high = {}, clean = true, join = null, prev = {}, out = [];
+    steps.forEach(function (s, n) {
+      var id = s.act.id, what = s.act.what, x = { n: n, act: s.act, before: prev, ports: s.ports, other: s.other || {}, settled: s.settled !== false, was: order.slice() };
+      if (what === "attach") {
+        if (order.indexOf(id) < 0) order = order.concat(id);
+        join = { joiner: id, want: Object.assign({}, want), high: Object.assign({}, high) };
+        if (order.length === 1) clean = true;
+        // devices that came back from a higher level are a history of their own, not the plain case
+        else clean = clean && order.every(function (o) { return o === id || want[o] === high[o]; });
+        want[id] = high[id] = FIVE;
+        x.join = join;
+      } else if (what === "ask") {
+        want[id] = s.act.mv;
+        high[id] = Math.max(high[id] || 0, s.act.mv);
+        // the plain case is each device settling its level before the next one plugs in
+        if (order.length > 1 && id !== order[order.length - 1]) clean = false;
+      } else {
+        order = order.filter(function (o) { return o !== id; });
+        delete want[id]; delete high[id];
+        clean = order.length < 2;
+      }
+      x.order = order.slice();
+      x.want = Object.assign({}, want);
+      x.plain = clean && (order.length < 2 ? order.every(function (o) { return want[o] === high[o]; }) : want[order[order.length - 1]] === high[order[order.length - 1]]);
+      x.whole = order.length > 0 && order.every(function (o) { return s.ports[o]; });
+      out.push(x);
+      prev = s.ports;
+    });
+    return out;
+  }
+  // the answers of one case, the most frequent first
+  function vote(list, same) {
+    var groups = [];
+    list.forEach(function (x) {
+      var g = groups.filter(function (y) { return same(y[0], x); })[0];
+      if (g) g.push(x); else groups.push([x]);
+    });
+    return groups.sort(function (a, b) { return b.length - a.length; });
+  }
+
+  // ---- the model ----------------------------------------------------------------------------------------------------------
+  // ids: the ports measured. -> {ids, levels, alone, cases, total, rule, sticky, back, times, hits}
+  function build(steps, ids) {
+    var states = replay(steps).filter(function (x) { return x.settled; });
+    var m = { ids: ids.slice(), levels: {}, alone: {}, cases: {}, total: {}, joins: [] };
+    states.forEach(function (x) {
+      if (!x.whole) return;
+      if (x.order.length === 1) {
+        var id = x.order[0], a = x.ports[id], old = m.alone[id];
+        if (x.plain && (!old || !old.eprOffers)) m.alone[id] = a.eprOffers || !old ? a : old;
+      } else {
+        var sum = x.order.reduce(function (t, o) { return t + x.ports[o].w; }, 0), k = x.order.length;
+        m.total[k] = Math.max(m.total[k] || 0, sum);
+      }
+      if (x.plain) {
+        var key = keyOf(x.order, x.want);
+        (m.cases[key] = m.cases[key] || { order: x.order, want: x.want, seen: [] }).seen.push(x.ports);
+      }
+      if (x.join && x.order.length > 1) m.joins.push(x);
+    });
+    ids.forEach(function (id) {
+      var asked = {};
+      states.forEach(function (x) { if (x.act.id === id && x.act.what === "ask") asked[x.act.mv] = true; });
+      m.levels[id] = m.alone[id] ? levelsOf(m.alone[id]) : [FIVE];
+      // a level that was measured is a level, whatever the list of the port alone says
+      Object.keys(asked).map(Number).forEach(function (mv) { if (m.levels[id].indexOf(mv) < 0) m.levels[id].push(mv); });
+      m.levels[id].sort(function (a, b) { return a - b; });
+    });
+    Object.keys(m.cases).forEach(function (key) {
+      var c = m.cases[key], groups = vote(c.seen, function (a, b) { return sameOffers(a, b, c.order); });
+      c.ports = groups[0][0]; c.n = c.seen.length; c.agree = groups[0].length;
+      delete c.seen;
+    });
+    asks(m, states);
+    m.rule = rule(m);
+    m.back = back(m);
+    m.times = times(states);
+    m.hits = hits(states);
+    return m;
+  }
+  // Does a request move the others? Every ask with two or more ports in use, before and after it.
+  function asks(m, states) {
+    var tried = 0, moved = 0;
+    states.forEach(function (x) {
+      if (x.act.what !== "ask" || x.order.length < 2 || !x.whole) return;
+      var others = x.order.filter(function (o) { return o !== x.act.id; });
+      if (!others.every(function (o) { return x.before[o]; })) return;
+      tried++;
+      if (!sameOffers(x.before, x.ports, others)) moved++;
+    });
+    m.asks = { tried: tried, moved: moved };
+    m.live = moved > 0 && moved >= 0.2 * tried;
+    m.sticky = tried > 0 && moved === 0;
+  }
+  // the share of plug-ins that a rule of this key does not explain
+  function misfit(joins, key, value) {
+    var by = {}, wrong = 0;
+    joins.forEach(function (j) { var k = key(j); (by[k] = by[k] || []).push(value(j)); });
+    var same = function (a, b) { return a.length === b.length && a.every(function (v, i) { return Math.abs(v - b[i]) <= SAME_W; }); };
+    Object.keys(by).forEach(function (k) { wrong += by[k].length - vote(by[k], same)[0].length; });
+    return joins.length ? wrong / joins.length : 0;
+  }
+  function rule(m) {
+    var two = m.joins.filter(function (x) { return x.order.length === 2; });
+    if (!two.length) return { kind: "none" };
+    var first = function (x) { return x.order[0]; }, second = function (x) { return x.order[1]; };
+    var pair = function (x) { return x.order.slice().sort().join(); };
+    var byPort = function (x) { return x.order.slice().sort().map(function (id) { return x.ports[id].w; }); };
+    var byRank = function (x) { return x.order.map(function (id) { return x.ports[id].w; }); };
+    var joined = function (x) { return [x.ports[second(x)].w]; };       // the first one's own cap says nothing about the split
+    var held = function (x) { return x.join.want[first(x)]; }, high = function (x) { return x.join.high[first(x)]; };
+    var none = function () { return ""; };
+    if (m.live) return { kind: "live" };
+    // the later one gets what it gets alone, and so does the first: the ports do not share at all
+    if (two.every(function (x) { return x.order.every(function (id) { return m.alone[id] && x.ports[id].w >= m.alone[id].w - SAME_W && x.ports[id].epr === m.alone[id].epr; }); }))
+      return { kind: "free" };
+    if (misfit(two, pair, byPort) <= FIT) {
+      var even = two.every(function (x) { return Math.abs(x.ports[first(x)].w - x.ports[second(x)].w) <= SAME_W; });
+      return { kind: even && misfit(two, none, byPort) <= FIT ? "even" : "fixed" };
+    }
+    if (misfit(two, none, byRank) <= FIT) return { kind: "order" };
+    var h = misfit(two, held, joined), t = misfit(two, high, joined);
+    var kept = two.some(function (x) { return held(x) !== high(x); });
+    if (Math.min(h, t) > FIT) {
+      var ph = misfit(two, function (x) { return first(x) + held(x); }, joined), pt = misfit(two, function (x) { return first(x) + high(x); }, joined);
+      if (Math.min(ph, pt) < Math.min(h, t) - FIT) return { kind: pt < ph ? "high" : "held", ports: true, known: kept, miss: Math.min(ph, pt) };
+    }
+    if (Math.min(h, t) > 0.35) return { kind: "mixed" };
+    return { kind: t < h ? "high" : "held", known: kept, miss: Math.min(h, t) };
+  }
+  // The first device had asked for more and came back before the second plugged in: does the charger remember?
+  function back(m) {
+    var out = {};
+    m.joins.forEach(function (x) {
+      if (x.order.length !== 2) return;
+      var f = x.order[0], s = x.order[1], was = x.join.high[f], now = x.join.want[f];
+      if (was === now) return;
+      var at = function (mv) { var w = {}; w[f] = mv; w[s] = FIVE; var c = m.cases[keyOf(x.order, w)]; return c ? c.ports[s] : null; };
+      var a = at(was), b = at(now);
+      if (!a || !b || sameLook(a, b)) return;
+      var got = x.ports[s], k = sameLook(got, a) ? "kept" : sameLook(got, b) ? "forgot" : "other";
+      (out[was] = out[was] || { kept: 0, forgot: 0, other: 0 })[k]++;
+    });
+    return out;
+  }
+  function times(states) {
+    var t = { attach: [], detach: [] }, dark = [];
+    states.forEach(function (x) {
+      if (x.act.what === "ask") return;
+      x.was.forEach(function (id) {
+        var o = x.other[id];
+        if (id === x.act.id || !o) return;
+        if (o.total_ms !== null && o.total_ms !== undefined) t[x.act.what].push(o.total_ms);
+        if (o.dark_ms) dark.push(o.dark_ms);
+      });
+    });
+    return { join_ms: median(t.attach), leave_ms: median(t.detach), dark_ms: median(dark) };
+  }
+  function hits(states) {
+    var out = [];
+    states.forEach(function (x) {
+      Object.keys(x.other).forEach(function (id) {
+        var o = x.other[id];
+        if (id === x.act.id || !o.hit) return;
+        var h = out.filter(function (y) { return y.id === id && y.hit === o.hit && y.what === x.act.what; })[0];
+        if (!h) out.push(h = { id: id, hit: o.hit, what: x.act.what, n: 0, dark: [] });
+        h.n++;
+        if (o.dark_ms) h.dark.push(o.dark_ms);
+      });
+    });
+    out.forEach(function (h) { h.dark_ms = median(h.dark); delete h.dark; });
+    return out.sort(function (a, b) { return b.n - a.n; });
+  }
+
+  // ---- the lookup ---------------------------------------------------------------------------------------------------------
+  function given(ports, order, want, last, via) {
+    var out = { ports: {}, total: 0, via: via };
+    order.forEach(function (id) {
+      var look = ports[id], got = look.got && look.got.mv ? [look.got.mv, look.got.ma || 0] : null;
+      if (id === last) got = pick(look.offers, want[id]);        // the level was not asked for: the offer read for it says it
+      out.ports[id] = { w: look.w, mv: got ? got[0] : null, ma: got ? got[1] : null, gets: power(got) };
+      out.total += look.w;
+    });
+    return out;
+  }
+  // Devices plugged in in this order, each at its level before the next: {ports: {id: {w, mv, ma, gets}}, total, via}, or null
+  // when nobody measured it. via: "seen", "offers" (the lists around it were read and did not move), "rule" (three ports).
+  function lookup(m, order, want) {
+    if (!order.length) return { ports: {}, total: 0, via: "seen" };
+    var c = m.cases[keyOf(order, want)], last = order[order.length - 1];
+    if (c) return given(c.ports, order, want, null, "seen");
+    if (order.length === 1 && m.alone[last]) {
+      var a = m.alone[last], more = want[last] > SPR_MV && a.eprOffers;
+      var look = more ? { w: Math.max(a.w, power(pick(a.eprOffers, want[last]))), offers: a.eprOffers } : a;
+      return pick(look.offers, want[last]) ? given(Object.assign({}, { [last]: look }), order, want, last, "offers") : null;
+    }
+    // the last one's level between two that were tried and moved nothing
+    var near = Object.keys(m.cases).map(function (k) { return m.cases[k]; }).filter(function (x) {
+      return x.order.join() === order.join() && order.every(function (id) { return id === last || x.want[id] === want[id]; });
+    }).sort(function (x, y) { return x.want[last] - y.want[last]; });
+    var low = near.filter(function (x) { return x.want[last] < want[last]; }).pop(), up = near.filter(function (x) { return x.want[last] > want[last]; })[0];
+    // over the last one tried: the same request, when the list has nothing above it
+    if (low && !up && near.length > 1 && !low.ports[last].epr) {
+      var top = pick(low.ports[last].offers, want[last]), was = pick(low.ports[last].offers, low.want[last]);
+      if (top && was && top[0] === was[0]) up = low;
+    }
+    if (low && up && sameOffers(low.ports, up.ports, order)) return given(low.ports, order, want, last, "offers");
+    if (order.length < 3) return null;
+    // three ports, too many cases to try: when different orders and levels all gave the same split, it is the split
+    var all = Object.keys(m.cases).map(function (k) { return m.cases[k]; }).filter(function (x) { return x.order.length === order.length; });
+    var orders = {}, wants = {};
+    all.forEach(function (x) { orders[x.order.join()] = 1; wants[x.order.map(function (id) { return x.want[id]; }).join()] = 1; });
+    if (Object.keys(orders).length < 2 || Object.keys(wants).length < 3 || !all.every(function (x) { return sameOffers(x.ports, all[0].ports, order); })) return null;
+    var out = given(all[0].ports, order, want, null, "rule");
+    order.forEach(function (id) {
+      var o = pick(all[0].ports[id].offers, want[id]);
+      Object.assign(out.ports[id], { mv: o ? o[0] : null, ma: o ? o[1] : null, gets: power(o) });
+    });
+    return out;
+  }
+  // does it matter who came first, for these levels or for any?
+  function orderMatters(m) {
+    if (m.rule.kind === "even" || m.rule.kind === "fixed" || m.rule.kind === "free") return false;
+    return Object.keys(m.cases).some(function (k) {
+      var c = m.cases[k];
+      if (c.order.length < 2) return false;
+      return Object.keys(m.cases).some(function (j) {
+        var d = m.cases[j];
+        return d.order.length === c.order.length && d.order.join() !== c.order.join() && c.order.every(function (id) { return d.want[id] === c.want[id]; }) &&
+          !sameOffers(c.ports, d.ports, c.order);
+      });
+    });
+  }
+
+  // ---- the plan -----------------------------------------------------------------------------------------------------------
+  // What is left to try, the most useful first. info: {ids, done: {key: times}, tries: {key: times}, repeats, spent_s}.
+  // A case = {key, order, high: [per earlier port], want: [per earlier port], asks: [the last one's levels], change, leave}.
+  function todo(steps, info) {
+    var ids = info.ids, m = build(steps, ids), out = [], reps = info.repeats || 1;
+    function add(order, high, want, asks_, need) {
+      var c = { order: order, high: high, want: want, asks: asks_ };
+      c.key = order.join(">") + "|" + high.join() + "|" + want.join() + "|" + asks_.join();
+      var done = info.done[c.key] || 0, tries = info.tries[c.key] || 0;
+      for (var i = done; i < need && tries + i - done < need + 1; i++) out.push(c);
+    }
+    var pairs = [];
+    ids.forEach(function (id) { if (!m.alone[id]) add([id], [], [], [], 1); });
+    ids.forEach(function (a, i) { ids.slice(i + 1).forEach(function (b) { pairs.push([a, b], [b, a]); }); });
+    var levels = function (id) { return m.alone[id] || out.length === 0 ? m.levels[id] : [FIVE, MID_MV, SPR_MV]; };
+    var lastAsks = function (id) { var l = levels(id); return m.live ? l.slice(1) : l.slice(-1).filter(function (mv) { return mv > FIVE; }); };
+    // the first at its best, at 5 V, then between
+    var rank = function (l) { return [l[l.length - 1], l[0]].concat(l.slice(1, -1).reverse()).filter(function (v, i, a) { return a.indexOf(v) === i; }); };
+    var most = Math.max.apply(null, ids.map(function (id) { return levels(id).length; }));
+    for (var i = 0; i < most; i++) pairs.forEach(function (p) {
+      var mv = rank(levels(p[0]))[i];
+      if (mv) add(p, [mv], [mv], lastAsks(p[1]), Math.max(reps, again(m, p, mv)));
+    });
+    // went high, came back: only between levels that split differently
+    var split = function (p, mv) { var w = {}; w[p[0]] = mv; w[p[1]] = FIVE; var c = m.cases[keyOf(p, w)]; return c ? c.ports : null; };
+    if (!m.live) pairs.forEach(function (p) {
+      var l = levels(p[0]);
+      for (var h = l.length - 1; h > 0; h--) for (var k = h - 1; k >= 0; k--) {
+        if (k !== h - 1 && k !== 0) continue;
+        var a = split(p, l[h]), b = split(p, l[k]);
+        if (!a || !b) { if (info.guess) add(p, [l[h]], [l[k]], [], reps); continue; }   // for the time left: it may be needed
+        if (sameLook(a[p[1]], b[p[1]])) continue;
+        var tally = m.back[l[h]], torn = tally && (tally.kept > 0) + (tally.forgot > 0) + (tally.other > 0) > 1;
+        add(p, [l[h]], [l[k]], [], Math.max(reps, torn ? ENOUGH : 1));
+      }
+    });
+    if (ids.length > 2 && (info.spent_s || 0) < CAP_S) three(m, ids, levels, lastAsks, add, reps);
+    // the first tries of a kind also say whether the split moves later, and what a leave gives back
+    out.forEach(function (c) {
+      if (c.order.length < 2) return;
+      var f = c.order[0], plain = c.high.join() === c.want.join();
+      c.change = plain && c.want[0] === (c.order.length === 2 ? rank(levels(f))[c.order[0] < c.order[1] ? 0 : 1] : -1);
+      c.leave = plain && c.order.length === 2 && c.want[0] === rank(levels(f))[0];
+      if (c.change) { var l = levels(f); c.to = c.want[0] > FIVE ? FIVE : l[l.length - 1]; c.change = c.to !== c.want[0]; }
+    });
+    return out;
+  }
+  // how often a plain case is needed: more when it disagreed with itself or stands against the rule
+  function again(m, p, mv) {
+    var w = {}; w[p[0]] = mv; w[p[1]] = FIVE;
+    var c = m.cases[keyOf(p, w)], k = m.rule.kind;
+    if (!c) return 1;
+    if (c.agree < c.n) return ENOUGH;
+    if (k === "high" || k === "held") {
+      var mirror = {}; mirror[p[1]] = mv; mirror[p[0]] = FIVE;
+      var d = m.cases[keyOf([p[1], p[0]], mirror)];
+      if (d && !m.rule.ports && !sameLook(c.ports[p[1]], d.ports[p[0]])) return ENOUGH;
+    }
+    if (k === "mixed") return ENOUGH;
+    return 1;
+  }
+  function three(m, ids, levels, lastAsks, add, reps) {
+    var orders = [], simple = m.rule.kind === "even" || m.rule.kind === "fixed" || m.rule.kind === "free";
+    ids.forEach(function (a) { ids.forEach(function (b) { ids.forEach(function (c) { if (a !== b && b !== c && a !== c) orders.push([a, b, c]); }); }); });
+    var best = function (id) { return levels(id)[levels(id).length - 1]; };
+    if (simple) {
+      add(orders[0], [best(orders[0][0]), best(orders[0][1])], [best(orders[0][0]), best(orders[0][1])], lastAsks(orders[0][2]), reps);
+      add(orders[5], [FIVE, FIVE], [FIVE, FIVE], lastAsks(orders[5][2]), reps);
+      add(orders[3], [FIVE, best(orders[3][1])], [FIVE, best(orders[3][1])], lastAsks(orders[3][2]), reps);
+      if (levelsAgree(m)) return;
+    }
+    [[1, 1], [0, 0], [1, 0], [0, 1]].forEach(function (hi) {
+      orders.forEach(function (o) { var w = [hi[0] ? best(o[0]) : FIVE, hi[1] ? best(o[1]) : FIVE]; add(o, w, w, lastAsks(o[2]), reps); });
+    });
+  }
+  function levelsAgree(m) {
+    var all = Object.keys(m.cases).map(function (k) { return m.cases[k]; }).filter(function (c) { return c.order.length === 3; });
+    return all.every(function (c) { return sameOffers(c.ports, all[0].ports, m.ids); });
+  }
+  // seconds for a list of cases; t = what an action has taken so far on this charger
+  var USUAL = { attach: 2.6, ask: 1.6, epr: 3, detach: 3.5 };
+  function seconds(cases, t) {
+    t = Object.assign({}, USUAL, t);
+    return cases.reduce(function (sum, c) {
+      var ask = function (mv) { return mv <= FIVE ? 0 : mv > SPR_MV ? t.epr : t.ask; };
+      c.high.forEach(function (mv, i) { sum += ask(mv) + (c.want[i] !== mv ? t.ask : 0); });
+      c.asks.forEach(function (mv) { sum += ask(mv); });
+      return sum + c.order.length * t.attach + (c.change ? t.ask : 0) + (c.leave ? t.detach : 0) + t.detach;
+    }, 0);
+  }
+  // before anything is known: a charger with these levels
+  function guess(n, levels, repeats) {
+    var ids = ["1", "2", "3"].slice(0, n), offers = levels.filter(function (mv) { return mv <= SPR_MV; }).map(function (mv) { return [mv, 3000]; });
+    var steps = [];
+    ids.forEach(function (id) {
+      var ports = {}; ports[id] = { w: 60, epr: false, offers: offers, eprOffers: levels.map(function (mv) { return [mv, 5000]; }), got: null };
+      steps.push({ act: { id: id, what: "attach" }, ports: ports }, { act: { id: id, what: "detach" }, ports: {} });
+    });
+    var back_ = 2 * (n * (n - 1) / 2) * Math.max(0, levels.length - 2) * (repeats || 1) * 11;
+    var t = seconds(todo(steps, { ids: ids, done: {}, tries: {}, repeats: repeats }), {}) + n * 6 + back_;
+    return n > 2 ? Math.min(t, CAP_S + 60) : t;
+  }
+  function minutes(s) { return s < 50 ? "less than a minute" : s < 90 ? "about a minute" : "about " + Math.round(s / 60) + " min"; }
+
+  // ---- the words ----------------------------------------------------------------------------------------------------------
+  function listed(a) { return a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]; }
+  // the splits by the level of the first: [{levels, w: [first, second]}], highest first
+  function splits(m) {
+    var by = {};
+    Object.keys(m.cases).forEach(function (k) {
+      var c = m.cases[k];
+      if (c.order.length !== 2 || c.want[c.order[1]] !== FIVE) return;
+      var mv = c.want[c.order[0]];
+      (by[mv] = by[mv] || []).push([c.ports[c.order[0]].w, c.ports[c.order[1]].w]);
+    });
+    var out = [];
+    Object.keys(by).map(Number).sort(function (a, b) { return b - a; }).forEach(function (mv) {
+      var w = vote(by[mv], function (a, b) { return Math.abs(a[0] - b[0]) <= SAME_W && Math.abs(a[1] - b[1]) <= SAME_W; })[0][0], l = out[out.length - 1];
+      if (l && Math.abs(l.w[0] - w[0]) <= SAME_W && Math.abs(l.w[1] - w[1]) <= SAME_W) l.levels.push(mv);
+      else out.push({ levels: [mv], w: w });
+    });
+    return out;
+  }
+  // {headline, facts: [at most 3], timing}
+  function words(m, name) {
+    var k = m.rule.kind, facts = [], head, total = m.total[2] ? watts(m.total[2]) + " for two ports. " : "";
+    if (k === "none") head = "Not enough was measured to say how the ports share.";
+    else if (k === "free") head = "The ports do not take power from each other.";
+    else if (k === "live") head = total + "The split follows what each device asks for.";
+    else if (k === "even") head = total + "Each port gets half. The order does not matter.";
+    else if (k === "fixed") head = total + "Each port has its own share. The order does not matter.";
+    else if (k === "order") head = total + "The device that was plugged in first gets " + shareOf(m, 0) + ", the second " + shareOf(m, 1) + ".";
+    else if (k === "mixed") head = total + "The split changed between tries, with no clear rule.";
+    else head = total + (k === "high" ? "The highest level the first device asked for decides the split." : "The level the first device holds when the second plugs in decides the split.");
+    m.hits.slice(0, 1).forEach(function (h) {
+      var when = h.what === "attach" ? " when another device plugged in" : h.what === "detach" ? " when another device left" : " when another device changed its level";
+      facts.push(name(h.id) + (h.hit === "reset" ? " got a Hard Reset" : h.hit === "lost" ? " lost its contract" : " lost power") + (h.dark_ms ? (h.hit === "cut" ? " for " : ": no power for ") + num(h.dark_ms / 1000) + " s" : "") + when + ".");
+    });
+    if (k === "even" || k === "fixed") {
+      var most = Math.max.apply(null, m.ids.map(function (id) { return m.alone[id] ? m.alone[id].w : 0; }));
+      if (most) facts.push("A device alone on the charger gets up to " + watts(most) + ".");
+    }
+    if (k === "free") facts.push("If this is a surprise, check that the K2s are on the same charger.");
+    if (k === "high" || k === "held") {
+      facts.push(splits(m).map(function (s, i, all) {
+        var top = volts(s.levels[0]);
+        return (i ? "at " : "First device at ") + (i === all.length - 1 && s.levels.length > 1 ? top + " or less" : listed(s.levels.map(volts))) + ": " + watts(s.w[0]) + " and " + watts(s.w[1]);
+      }).join("; ") + ".");
+    }
+    if (m.sticky && k !== "even" && k !== "fixed" && k !== "free") facts.push("The split then stays until a device leaves, whatever either asks for.");
+    var torn = Object.keys(m.back).map(Number).filter(function (mv) { return m.back[mv].kept && m.back[mv].forgot; });
+    var kept = Object.keys(m.back).some(function (mv) { return m.back[mv].kept; }), other = Object.keys(m.back).some(function (mv) { return m.back[mv].other; });
+    if (torn.length) facts.push("A first device that went back from " + listed(torn.map(volts)) + " before the second plugged in is sometimes forgotten.");
+    else if (kept && k === "high" && !other) facts.push("Going back to a lower level before the second device plugs in does not change that.");
+    if (m.total[3]) facts.push("With three ports in use: up to " + watts(m.total[3]) + " together.");
+    return { headline: head, facts: facts.slice(0, 3), timing: timing(m) };
+  }
+  function shareOf(m, i) { var s = splits(m)[0]; return s ? watts(s.w[i]) : "its share"; }
+  function timing(m) {
+    var t = m.times, s = function (ms) { return num(ms / 1000) + " s"; };
+    if (t.join_ms === null && t.leave_ms === null) return "";
+    var text = "The other port gets its new offer " + [t.join_ms === null ? "" : s(t.join_ms) + " after a device plugs in", t.leave_ms === null ? "" : s(t.leave_ms) + " after one leaves"].filter(Boolean).join(" and ");
+    return text + (m.hits.length ? "." : "; power stays on.");
+  }
+
+  return { SPR_MV: SPR_MV, FIVE: FIVE, CAP_S: CAP_S, build: build, lookup: lookup, orderMatters: orderMatters, todo: todo, seconds: seconds, guess: guess, minutes: minutes,
+           words: words, splits: splits, levelsOf: levelsOf, pick: pick, watts: watts, volts: volts, keyOf: keyOf, listed: listed };
+});
+</script>
 <script id="k2multi">
 /* SPDX-License-Identifier: GPL-3.0-or-later
    Copyright (C) 2026 Yaraslau Furman */
@@ -6386,6 +6911,335 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
            pdoText: pdoText, offeredW: offeredW, fixedOffers: fixedOffers, contractText: contractText, num: num };
 });
 </script>
+<script id="k2measure">
+/* SPDX-License-Identifier: GPL-3.0-or-later
+   Copyright (C) 2026 Yaraslau Furman */
+/* "Find the power split": drives the K2s of k2multi.js through the cases k2split.js asks for, one device action at a time,
+   waits until the charger is quiet, and records what every port has. Only what a device does: attach, ask a listed offer,
+   go back to 5 V, detach. However it ends, every port it can still reach is left attached at 5 V. No DOM here. */
+(function (root, factory) {
+  if (typeof module !== "undefined" && module.exports) module.exports = factory(require("./k2proto.js"), require("./k2multi.js"), require("./k2split.js"));
+  else root.K2Measure = factory(root.K2Proto, root.K2Multi, root.K2Split);
+})(this, function (P, M, S) {
+  "use strict";
+  var EPR_BIT = 1 << 23, EPR_CABLE = 1;       // the built-in EPR 50 V 5 A
+  var TICK_MS = 50;
+  var QUIET_MS = 600;                         // no event on any port for this long
+  var GRANT_MS = 6000;                        // a request (or a plug-in) has its contract by then
+  var EPR_LIST_MS = 3000;                     // the K2 reads the EPR offers by itself after an attach
+  var CAP_MS = 15000;                         // a step ends by then, quiet or not
+  // How long another port may take to be told, until this charger has shown it: then twice the slowest seen, inside [min, max].
+  var WAIT = { attach: { first: 2000, min: 1000, max: 6000, none: 1500 }, ask: { first: 1200, min: 700, max: 4000, none: 700 }, detach: { first: 3500, min: 1500, max: 8000, none: 2500 } };
+  var LEARNT = 2;
+
+  function nameOf(s) { return s.name || "Port " + s.id; }
+  function Halt(why, text) { this.why = why; this.message = text; }   // why: "stopped" | "lost" | "error"
+
+  // Why these K2s cannot be used, or null. slots = the slots with a K2.
+  function refusal(slots) {
+    if (slots.length < 2) return "Connect two or three K2s, one on each port of the charger.";
+    for (var i = 0; i < slots.length; i++) {
+      var u = slots[i].unit, who = nameOf(slots[i]);
+      if (u.inline()) return who + ": a device is attached through this K2. Take it off first.";
+      if (!u.has.detach || !u.has.trace) return who + ": this firmware is too old. Update the K2.";
+    }
+    return null;
+  }
+
+  // o: {repeats, cable (default true), onChange()}
+  function Run(rig, slots, o) {
+    this.rig = rig;
+    this.ids = slots.map(function (s) { return s.id; });
+    this.o = o || {};
+    this.steps = [];
+    this.done = {}; this.tries = {};
+    this.now = null;                 // the case being tried
+    this.notes = [];
+    this.identity = null;
+    this.state = "ready";            // "running" | "ending" | "done" | "stopped" | "failed"
+    this.error = "";
+    this.halt = null;
+    this.on = {};
+    this.seen = { attach: [], ask: [], detach: [] };       // reactions, ms
+    this.quietSteps = { attach: 0, ask: 0, detach: 0 };    // steps with another port in use that told it nothing
+    this.took = {};
+    this.startedAt = 0;
+  }
+  Run.prototype.clock = function () { return this.rig.env.now(); };
+  Run.prototype.slot = function (id) { return this.rig.slot(id); };
+  Run.prototype.stop = function () { if (!this.halt) this.halt = new Halt("stopped", "Stopped."); };
+  Run.prototype.check = function () {
+    if (this.halt) throw this.halt;
+    for (var i = 0; i < this.ids.length; i++) {
+      var s = this.slot(this.ids[i]);
+      if (!s.unit) throw new Halt("lost", nameOf(s) + " is gone. Connect it again to measure more.");
+      if (s.unit.inline()) throw new Halt("error", nameOf(s) + ": a device was attached through this K2.");
+      if (s.track.clocks.length !== this.boots[s.id]) throw new Halt("lost", nameOf(s) + " restarted.");
+    }
+  };
+  Run.prototype.info = function () {
+    return { ids: this.ids, done: this.done, tries: this.tries, repeats: this.o.repeats || 1, spent_s: (this.clock() - this.startedAt) / 1000 };
+  };
+  Run.prototype.left_s = function () {
+    if (this.state !== "running") return 0;
+    if (!this.first) return S.guess(this.ids.length, [5000, 9000, 20000, 28000], this.o.repeats);
+    var t = {}, self = this;
+    Object.keys(this.took).forEach(function (k) { var l = self.took[k]; t[k] = l.reduce(function (a, b) { return a + b; }, 0) / l.length / 1000; });
+    var s = S.seconds(S.todo(this.steps, Object.assign(this.info(), { guess: true })), t);
+    return this.ids.length > 2 ? Math.min(s, Math.max(30, S.CAP_S + 30 - this.info().spent_s)) : s;
+  };
+  Run.prototype.changed = function () { if (this.o.onChange) this.o.onChange(this); };
+
+  // ---- what a port has ------------------------------------------------------------------------------------------------------
+  function look(slot) {
+    var u = slot.unit, tr = slot.track, words = tr.words, last = tr.vbus[tr.vbus.length - 1];
+    if (!words.length) return { w: 0, epr: false, offers: [], got: null, dead: true };
+    var list = function (w) { return M.fixedOffers(w, u.ceilingMv()).map(function (f) { return [f.mv, f.ma]; }); };
+    var spr = words.slice(0, 7), mode = tr.eprMode, c = tr.contract;
+    var out = { w: M.offeredW(mode ? words : spr), epr: mode || !!(words[0] & EPR_BIT), offers: list(mode ? words : spr), got: c ? { mv: c.mv, ma: c.ma } : null };
+    if (words.length > 7) out.eprOffers = list(words);
+    if (last && last.mv < M.DARK_MV) { out.dead = true; out.w = 0; out.got = null; }
+    return out;
+  }
+  Run.prototype.looks = function () {
+    var self = this, out = {};
+    this.ids.forEach(function (id) { if (self.on[id]) out[id] = look(self.slot(id)); });
+    return out;
+  };
+
+  // ---- one step ---------------------------------------------------------------------------------------------------------------
+  Run.prototype.wait = async function (ms, ok) {
+    var until = this.clock() + ms;
+    while (this.clock() < until) {
+      if (ok && ok()) return true;
+      await this.rig.env.sleep(TICK_MS);
+      this.check();
+    }
+    return !!(ok && ok());
+  };
+  Run.prototype.act = async function (id, what, arg) {
+    var r = await this.rig.act(id, what, arg);
+    if (r.error) { this.check(); throw new Halt("error", nameOf(this.slot(id)) + ": " + r.error); }
+    return r;
+  };
+  // the offer for a level: the best one up to it. Above 20 V the EPR list has to be known first.
+  Run.prototype.offer = async function (id, mv) {
+    var u = this.slot(id).unit, tr = this.slot(id).track;
+    var best = function () {
+      return M.fixedOffers(tr.words, Math.min(mv, u.ceilingMv())).filter(function (f) { return mv > S.SPR_MV || f.pos < 8; })
+        .reduce(function (b, f) { return !b || f.mv > b.mv ? f : b; }, null);
+    };
+    if (mv > S.SPR_MV && tr.words.length && (tr.words[0] & EPR_BIT) && tr.words.length < 8) {
+      if (!await this.wait(EPR_LIST_MS, function () { return tr.words.length > 7; })) {
+        try { await u.k2.pdRequest(0, { confirm: true }); } catch (e) { if (!(e instanceof P.RemoteError)) throw e; }
+        await this.wait(EPR_LIST_MS, function () { return tr.words.length > 7; });
+      }
+    }
+    return best();
+  };
+  Run.prototype.step = async function (id, what, mv) {
+    this.check();
+    var self = this, slot = this.slot(id), tr = slot.track, target = null, from = this.clock();
+    var others = this.ids.filter(function (x) { return x !== id && self.on[x]; });
+    this.doing = { id: id, what: what, mv: mv };
+    this.changed();
+    if (what === "ask" && tr.eprMode && mv <= S.SPR_MV) {    // EPR mode ends with a release, and the 20 V list comes back
+      await this.act(id, "release");
+      if (!await this.wait(GRANT_MS, function () { return !tr.eprMode && tr.contract && tr.contract.mv === 5000; })) throw new Halt("error", nameOf(slot) + " did not get back to 5 V.");
+      await this.wait(300);
+    }
+    var last = {}, t0 = this.clock(), count = this.rig.actions.length;
+    this.ids.forEach(function (x) { var e = self.slot(x).track.events; last[x] = e[e.length - 1]; });
+    var mark = Object.assign({}, last);
+    if (what === "attach") { this.on[id] = true; await this.act(id, "attach"); }
+    else if (what === "detach") { await this.act(id, "detach"); this.on[id] = false; }
+    else {
+      target = await this.offer(id, mv);
+      var c = tr.contract;
+      if (!target) throw new Halt("error", nameOf(slot) + " has no offers to choose from.");
+      if (mv === 5000) await this.act(id, "release");
+      else if (!(c && c.mv === target.mv && c.pos === target.pos)) await this.act(id, "request", target);
+    }
+    // until every port is quiet: the port itself has its contract, and the others had their time to be told
+    var active = this.clock(), told = {}, w = WAIT[what], seen = this.seen[what], refused = false, settled = false;
+    var hold = seen.length >= LEARNT ? Math.min(w.max, Math.max(w.min, 2 * Math.max.apply(null, seen) + 200)) : this.quietSteps[what] >= 3 && !seen.length ? w.none : w.first;
+    for (;;) {
+      await this.rig.env.sleep(TICK_MS);
+      this.check();
+      var now = this.clock(), dark = false;
+      this.ids.forEach(function (x) {
+        var t = self.slot(x).track, e = t.events[t.events.length - 1], v = t.vbus[t.vbus.length - 1];
+        if (e !== last[x]) {
+          active = now;
+          for (var i = t.events.length - 1; i >= 0 && t.events[i] !== last[x]; i--) {
+            var ev = t.events[i].ev;
+            if (x !== id && self.on[x] && told[x] === undefined && (ev === "offers" || ev === "hard_reset" || ev === "vbus_cut")) told[x] = now - t0;
+            if (x === id && ev === "request_refused") refused = true;
+          }
+          last[x] = e;
+        }
+        if (self.on[x] && x !== id && v && v.mv < M.DARK_MV) dark = true;
+      });
+      var own = what === "detach" ? true
+        : what === "attach" ? !!tr.contract && (!tr.words.length || slot.cable !== EPR_CABLE || !(tr.words[0] & EPR_BIT) || tr.words.length > 7 || now - t0 > EPR_LIST_MS + 1000)
+        : refused || (!!tr.contract && tr.contract.mv === (mv === 5000 ? 5000 : target.mv));
+      if (!own && now - t0 > GRANT_MS + (what === "attach" ? 4000 : 0)) own = true;
+      var all = others.length > 0 && others.every(function (x) { return told[x] !== undefined; });
+      if (own && !dark && now - active >= QUIET_MS && (all || now - t0 >= hold)) { settled = true; break; }
+      if (now - t0 >= CAP_MS) break;
+    }
+    if (what === "attach" && !tr.words.length) throw new Halt("error", nameOf(slot) + " got no offers. Is it plugged straight into the charger?");
+    var heard = Object.keys(told).map(function (x) { return told[x]; });
+    if (heard.length) seen.push(Math.max.apply(null, heard)); else if (others.length) this.quietSteps[what]++;
+    var kind = what === "ask" && mv > S.SPR_MV ? "epr" : what;
+    (this.took[kind] = this.took[kind] || []).push(this.clock() - from);
+    var step = { act: { id: id, what: what, mv: what === "ask" ? mv : null }, settled: settled, ports: this.looks(), other: this.effects(others, mark, count) };
+    if (refused) step.refused = true;
+    this.steps.push(step);
+    this.changed();
+    // a port whose supply was taken away and that did not come back: that is the answer, and the case ends here
+    if (others.some(function (x) { return step.ports[x].dead; })) throw new Dead();
+    return step;
+  };
+  function Dead() {}
+  // the reaction times come from the K2s' own stamps, as the page's table of changes has them
+  Run.prototype.effects = function (others, mark, count) {
+    var self = this, out = {}, a = this.rig.actions[this.rig.actions.length - 1];
+    if (!others.length) return out;
+    var change = null;
+    if (this.rig.actions.length > count && a) change = this.rig.changes().filter(function (c) { return c.source === "page" && c.id === a.id && c.what === a.what; }).pop();
+    others.forEach(function (x) {
+      var u = change ? change.units.filter(function (y) { return y.id === x; })[0] : null, ev = self.slot(x).track.events, from = ev.lastIndexOf(mark[x]);
+      var fresh = ev.slice(from + 1).map(function (e) { return e.ev; });
+      var hit = fresh.indexOf("hard_reset") >= 0 ? "reset" : fresh.indexOf("vbus_cut") >= 0 ? "cut" : fresh.indexOf("contract_dropped") >= 0 ? "lost" : null;
+      out[x] = { react_ms: u ? u.react_ms : null, total_ms: u ? u.total_ms : null, dark_ms: u ? u.dark_ms : null, hit: hit };
+    });
+    return out;
+  };
+
+  // ---- one case -----------------------------------------------------------------------------------------------------------------
+  Run.prototype.clear = async function () {
+    var ids = this.ids.filter(function (id) { return this.on[id]; }, this);
+    for (var i = 0; i < ids.length; i++) {
+      // the last one's step waits for the charger to forget
+      if (i < ids.length - 1) { await this.act(ids[i], "detach"); this.on[ids[i]] = false; this.steps.push({ act: { id: ids[i], what: "detach", mv: null }, settled: false, ports: {}, other: {} }); }
+      else await this.step(ids[i], "detach");
+    }
+  };
+  Run.prototype.tryCase = async function (c) {
+    var order = c.order;
+    try {
+      for (var i = 0; i < order.length; i++) {
+        await this.step(order[i], "attach");
+        if (i < order.length - 1) {
+          if (c.high[i] > 5000) await this.step(order[i], "ask", c.high[i]);
+          if (c.want[i] !== c.high[i]) await this.step(order[i], "ask", c.want[i]);
+        }
+      }
+      var last = order[order.length - 1];
+      for (i = 0; i < c.asks.length; i++) await this.step(last, "ask", c.asks[i]);
+      if (c.change) await this.step(order[0], "ask", c.to);
+      if (c.leave) await this.step(last, "detach");
+    } catch (e) {
+      if (!(e instanceof Dead)) throw e;
+    }
+    await this.clear();
+  };
+
+  // ---- the whole run -------------------------------------------------------------------------------------------------------------
+  Run.prototype.start = async function () {
+    var self = this;
+    this.boots = {};
+    this.ids.forEach(function (id) { self.boots[id] = self.slot(id).track.clocks.length; });
+    this.state = "running";
+    this.startedAt = this.clock();
+    this.changed();
+    try {
+      await this.prepare();
+      for (;;) {
+        this.check();
+        var c = S.todo(this.steps, this.info())[0];
+        if (!c) break;
+        this.now = c;
+        this.tries[c.key] = (this.tries[c.key] || 0) + 1;
+        await this.tryCase(c);
+        this.done[c.key] = (this.done[c.key] || 0) + 1;
+        if (!this.identity) await this.who();
+        this.first = true;
+      }
+      this.state = "ending";
+    } catch (e) {
+      this.reason = e instanceof Halt ? e.why : "error";
+      this.error = e.message || String(e);
+      this.state = "ending";
+    }
+    this.now = this.doing = null;
+    this.changed();
+    await this.finish();
+    this.took_s = Math.round((this.clock() - this.startedAt) / 1000);
+    this.state = !this.reason ? "done" : this.reason === "stopped" ? "stopped" : "failed";
+    this.changed();
+    return this;
+  };
+  // Every K2 off the charger, with the cable it will present: a K2 that cannot do it says so before any level is raised.
+  Run.prototype.prepare = async function () {
+    for (var i = 0; i < this.ids.length; i++) {
+      var id = this.ids[i], s = this.slot(id), u = s.unit;
+      if (this.o.cable !== false && u.has.cable && u.cable !== EPR_CABLE) {
+        this.doing = { id: id, what: "cable" };
+        this.changed();
+        var r = await this.rig.act(id, "cable", { cable: EPR_CABLE });
+        this.check();
+        if (r.error) this.notes.push(nameOf(s) + ": measured without the 5 A cable. " + r.error);
+      } else if (!u.has.cable) this.notes.push(nameOf(s) + ": this firmware presents no 5 A cable, so 3 A is the limit.");
+      await this.act(id, "detach");
+      this.on[id] = false;
+    }
+    await this.wait(WAIT.detach.first);
+  };
+  // which charger this is: what it says of itself, else what a port offers alone
+  Run.prototype.who = async function () {
+    var u = this.slot(this.ids[0]).unit, d = null;
+    try { d = await u.k2.identity(); } catch (e) { if (!(e instanceof P.RemoteError || e instanceof P.FrameError)) throw e; }
+    this.identity = d && d.valid ? { vid: d.vid, pid: d.pid, vendor: d.vendor, model: d.model } : { vid: null, pid: null, vendor: "", model: "" };
+  };
+  // 5 V first where the output is up, then every detached port back on the charger. Works with whatever K2s are left.
+  Run.prototype.finish = async function () {
+    var self = this, live = function (id) { return !!self.slot(id).unit && !self.slot(id).unit.inline(); };
+    await Promise.all(this.ids.filter(live).map(async function (id) {
+      var u = self.slot(id).unit, tr = self.slot(id).track;
+      try {
+        // an attach on its way counts as raised: the K2 is asked, not the page's memory
+        if (!(u.status && u.status.detached) || tr.contract) {
+          var r = await self.rig.act(id, "release");
+          if (!r.error) return;
+        }
+      } catch (e) { /* gone meanwhile: its lease ends the hold */ }
+    }));
+    for (var i = 0; i < this.ids.length; i++) {
+      var id = this.ids[i];
+      if (!live(id)) continue;
+      try {
+        await this.slot(id).unit.pd();
+        if (this.slot(id).unit.status.detached) await this.rig.act(id, "attach");
+        this.on[id] = true;
+      } catch (e) { /* gone meanwhile */ }
+    }
+    var up = function (id) { var c = self.slot(id).track.contract; return !live(id) || (c && c.mv <= 5000); };
+    for (var until = this.clock() + 4000; this.clock() < until && !this.ids.every(up);) await this.rig.env.sleep(TICK_MS);
+    this.atRest = this.ids.every(up);
+  };
+  // {ids, date, model, steps, ...}: what the page keeps and exports
+  Run.prototype.result = function () {
+    var self = this, m = S.build(this.steps, this.ids);
+    delete m.joins;
+    return { version: 1, tool: "k2multi split", date: new Date().toISOString(), complete: this.state === "done", stopped: this.error || null, took_s: this.took_s, repeats: this.o.repeats || 1,
+             identity: this.identity, notes: this.notes.slice(), ids: this.ids.slice(), names: this.ids.map(function (id) { return self.slot(id).name; }), model: m, steps: this.steps };
+  };
+
+  return { Run: Run, refusal: refusal, nameOf: nameOf, look: look, EPR_CABLE: EPR_CABLE };
+});
+</script>
 <script>
 (function () {
   "use strict";
@@ -6402,7 +7256,20 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
   function store(key, list) {
     try { localStorage.setItem(key, JSON.stringify(list)); } catch (e) { /* no storage */ }
   }
-  var rig = new M.Rig({ names: stored(NAMES), cables: stored(CABLES) });
+  // sleeps end on the worker's tick (clock() below): a background tab slows a page's own timers down to one a minute
+  var sleepers = [];
+  function sleep(ms) { return new Promise(function (r) { sleepers.push({ at: performance.now() + ms, wake: r }); }); }
+  function wake() {
+    var now = performance.now(), due = sleepers.filter(function (s) { return s.at <= now; });
+    sleepers = sleepers.filter(function (s) { return s.at > now; });
+    due.forEach(function (s) { s.wake(); });
+  }
+  var rig = new M.Rig({ names: stored(NAMES), cables: stored(CABLES), sleep: sleep });
+  var hooks = { busy: function () { return false; }, render: function () {} };   // the power split part below fills them
+  function rename(s, text) {
+    s.name = text.trim();
+    store(NAMES, rig.slots.map(function (x) { return x.name; }));
+  }
   var kept = "";                          // the cables as last stored
   var ignored = [];                       // devices the user disconnected: left alone until replugged
   var cards = {};
@@ -6503,8 +7370,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
       ["hid", "usb", "clear", "yes", "cyes", "attach", "detach", "release", "identify", "drop"].forEach(function (k) { c[k] = q('[data-act="' + k + '"]'); });
       c.name.value = s.name;
       c.name.addEventListener("input", function () {
-        s.name = c.name.value.trim();
-        store(NAMES, rig.slots.map(function (x) { return x.name; }));
+        rename(s, c.name.value);
       });
       c.select.addEventListener("change", function () { choose(s); });
     });
@@ -6593,7 +7459,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
         ' aria-label="Request ' + esc(num(f.mv / 1000)) + " V on " + esc(rig.nameOf(s)) + '">Request</button>' : "";
       return "<li" + (pos === i + 1 ? ' class="now"' : "") + "><span>" + esc(text) + (pos === i + 1 ? " (in use)" : "") + "</span>" + button + "</li>";
     }).join(""));
-    var blocked = inline || c.busy;
+    var blocked = inline || c.busy || hooks.busy();
+    if (c.name !== document.activeElement && c.name.value.trim() !== s.name) c.name.value = s.name;
     enable(c.attach, !blocked);
     show(c.detach, u.has.detach);
     enable(c.detach, !blocked && !detached);
@@ -6617,6 +7484,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
     var b = e.target.closest("button"), box = e.target.closest("[data-slot]");
     if (!b || !box) return;
     var s = rig.slot(box.dataset.slot), c = cards[s.id], act = b.dataset.act;
+    if (hooks.busy() && act !== "hid" && act !== "usb") { say(s.id, "A measurement is running. Stop it first.", true); return; }
     if (b.dataset.req && s.unit) {
       var pos = Number(b.dataset.req), offer = M.fixedOffers(s.unit.words(), s.unit.ceilingMv()).filter(function (f) { return f.pos === pos; })[0];
       if (!offer) return;
@@ -6860,13 +7728,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
     enable($("releaseall"), rig.slots.some(function (s) { return s.unit && !s.unit.inline(); }));
     // the chart follows new data at once, and the running time once a second
     var rev = revision();
-    if (!drag && !document.hidden && (rev !== seen || (now - drawnAt > 950 && rig.slots.some(function (s) { return s.unit; })))) {
+    if (!drag && !document.hidden && !(hooks.busy() && !$("details").open) && (rev !== seen || (now - drawnAt > 950 && rig.slots.some(function (s) { return s.unit; })))) {
       redraw();
       seen = rev;
       drawnAt = now;
     }
   }
-  function step() { rig.tick(); render(false); }
+  function step() { rig.tick(); wake(); render(false); hooks.render(); }
   // a worker's timer keeps its pace in a background tab, where a page's own timer slows to once a minute and a hold would end
   function clock() {
     try {
@@ -6878,8 +7746,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
   }
 
   document.addEventListener("click", function (e) { onSlot(e); onView(e); });
+  $("details").addEventListener("toggle", function () { if ($("details").open) { redraw(); if (model) draw(); } });
   $("releaseall").addEventListener("click", function () {
     say(null, "");
+    if (hooks.busy()) { hooks.stop(); return; }      // a stopped measurement releases every port itself
     rig.releaseAll().then(function (list) {
       var bad = list.filter(function (x) { return x.result.error; });
       say(null, bad.length ? bad.map(function (x) { return rig.nameOf(rig.slot(x.id)) + ": " + x.result.error; }).join(" ") : "All ports released to 5 V.");
@@ -6896,11 +7766,287 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
   var lastWidth = 0;
   window.addEventListener("resize", function () { if (model && width() !== lastWidth) { lastWidth = width(); draw(); } });
 
-  window.__k2multi = { rig: rig };
+  window.__k2multi = { rig: rig, hooks: hooks, ask: ask, rename: rename, hasHid: hasHid, hasUsb: hasUsb };
   build();
   render(true);
   watch();
   clock();
+})();
+</script>
+<script>
+/* The charger picture: the ports as they are, the measurement (k2measure.js), then its result (k2split.js) to play with. */
+(function () {
+  "use strict";
+  var S = window.K2Split, X = window.K2Measure, V = window.RigView, M = window.K2Multi, page = window.__k2multi, rig = page.rig, esc = V.esc;
+  var KEPT = "k2multi.splits", MOST = 8;
+  var $ = function (id) { return document.getElementById(id); };
+  var run = null, shown = null;       // the measurement that runs, the result on show
+  var want = {}, order = [], before = {};   // the choices: port -> mV (0 = off), who was plugged in first, the watts before the last choice
+  var kept = [], shape = "";
+  try { kept = JSON.parse(localStorage.getItem(KEPT)) || []; } catch (e) { /* none kept */ }
+  kept = kept.filter(function (k) { return k && k.version === 1 && k.model && k.ids; });
+
+  function set(el, text) { if (el.textContent !== text) el.textContent = text; }
+  function html(el, s) { if (el._html !== s) { el._html = s; el.innerHTML = s; } }
+  function show(el, on) { if (el.hidden === !!on) el.hidden = !on; }
+  function name(id) { return X.nameOf(rig.slot(id)); }
+  function busy() { return !!run && (run.state === "running" || run.state === "ending"); }
+  function holding(c) { return S.volts(c.mv) + (c.ma ? " " + Number((c.ma / 1000).toFixed(2)) + " A" : ""); }
+
+  // ---- results in this browser ------------------------------------------------------------------------------------------
+  // one entry per charger: what it says of itself, and what a port gets alone
+  function identity(r) {
+    var i = r.identity || {}, a = r.ids.map(function (id) { return JSON.stringify((r.model.alone[id] || {}).offers || []); }).sort();
+    return [i.vid || "", i.pid || "", r.ids.length, a[a.length - 1]].join("|");
+  }
+  function save() { try { localStorage.setItem(KEPT, JSON.stringify(kept)); } catch (e) { /* no storage */ } }
+  function keep(r) {
+    var key = identity(r), old = kept.filter(function (k) { return identity(k) === key; })[0];
+    if (old && old.complete && !r.complete) return;
+    kept = [r].concat(kept.filter(function (k) { return k !== old; })).slice(0, MOST);
+    save();
+  }
+  function title(r) {
+    var i = r.identity || {}, w = Math.max.apply(null, r.ids.map(function (id) { return best(r.model, id); }).concat([0]));
+    return ([i.vendor, i.model].filter(Boolean).join(" ") || "Charger") + ", " + S.watts(w) + ", " + r.ids.length + " ports, " + new Date(r.date).toLocaleDateString();
+  }
+  // the most a port gets alone
+  function best(m, id) {
+    var l = m.levels[id], x = S.lookup(m, [id], one(id, l[l.length - 1]));
+    return x ? x.ports[id].w : 0;
+  }
+  function one(id, mv) { var w = {}; w[id] = mv; return w; }
+  function measured(m) { return Object.keys(m.cases).some(function (k) { return m.cases[k].order.length > 1; }); }
+  function open(r) {
+    shown = r; order = r.ids.slice(); before = {}; want = {};
+    r.ids.forEach(function (id) { var l = r.model.levels[id]; want[id] = l[l.length - 1]; });
+    // start on a case that was measured
+    if (!answer()) order.reverse();
+    render(true);
+  }
+  function answer() { return shown ? S.lookup(shown.model, order, want) : null; }
+
+  // ---- the choices --------------------------------------------------------------------------------------------------------
+  function choose(change) {
+    var old = answer();
+    before = {};
+    if (old) shown.ids.forEach(function (id) { before[id] = old.ports[id] ? old.ports[id].w : 0; });
+    change();
+    render(true);
+  }
+  function setLevel(id, mv) {
+    choose(function () {
+      want[id] = mv;
+      if (!mv) order = order.filter(function (x) { return x !== id; });
+      else if (order.indexOf(id) < 0) order.push(id);
+    });
+  }
+
+  // ---- the ports ------------------------------------------------------------------------------------------------------------
+  function ids() {
+    var on = rig.slots.filter(function (s) { return s.unit; }).map(function (s) { return s.id; });
+    if (busy()) return run.ids;
+    if (shown) return shown.ids.concat(on.filter(function (id) { return shown.ids.indexOf(id) < 0; })).sort();
+    return rig.slots.map(function (s) { return s.id; });
+  }
+  function build(list) {
+    $("ports").innerHTML = list.map(function (id) {
+      var l = shown && !busy() && shown.model.levels[id];
+      return '<div class="port u-' + id + '" data-port="' + id + '"><input class="k-in pname" maxlength="12" autocomplete="off" aria-label="Name of port ' + id + '" placeholder="Port ' + id + '">' +
+        (l ? '<label class="wants">Device wants <b class="lvl"></b><input type="range" min="0" max="' + l.length + '" step="1" aria-label="What the device on port ' + id + ' wants"></label>' +
+          '<div class="stops" aria-hidden="true"><span>Off</span>' + l.map(function (mv) { return "<span>" + esc(S.volts(mv)) + "</span>"; }).join("") + "</div>" : "") +
+        '<p class="big"></p><p class="small"></p>' + (l ? '<p class="was" role="status"></p>' : "") +
+        '<p class="now"><span></span> <button class="k-btn" type="button" data-connect="' + id + '">Connect K2</button></p></div>';
+    }).join("");
+    list.forEach(function (id) {
+      var box = port(id), field = box.querySelector(".pname"), range = box.querySelector("input[type=range]");
+      field.addEventListener("input", function () { page.rename(rig.slot(id), field.value); render(true); });
+      if (range) range.addEventListener("input", function () { setLevel(id, Number(range.value) ? shown.model.levels[id][range.value - 1] : 0); });
+    });
+  }
+  function port(id) { return document.querySelector('[data-port="' + id + '"]'); }
+  // what the K2 on a port sees now
+  function live(id) {
+    var s = rig.slot(id), u = s.unit;
+    if (!u) return { text: s.track ? "The link to this K2 is lost." : "No K2 connected.", w: 0 };
+    if (u.inline()) return { text: "A device is attached through this K2.", w: 0 };
+    if (!s.track.words.length || (u.status && u.status.detached)) return { text: "Off the charger.", off: true, w: 0 };
+    var look = X.look(s), p = u.state ? Math.abs(u.state.power_mw) / 1000 : 0;
+    return { text: (look.got ? holding(look.got) : "no contract") + ", " + S.watts(p) + " drawn", look: look, w: look.w };
+  }
+  function portRender(id, a) {
+    var box = port(id), q = function (c) { return box.querySelector(c); }, now = live(id), s = rig.slot(id), field = q(".pname");
+    if (field !== document.activeElement && field.value.trim() !== s.name) field.value = s.name;
+    var act = busy() && run.doing && run.doing.id === id ? run.doing : null;
+    box.classList.toggle("act", !!act);
+    var button = q("[data-connect]");
+    show(button, !s.unit && !busy() && (page.hasHid || page.hasUsb));
+    var range = q("input[type=range]");
+    if (!range) {
+      set(q(".big"), now.look ? S.watts(now.w) : s.unit ? "0 W" : "");
+      set(q(".small"), act ? ({ attach: "plugs in", detach: "leaves", cable: "shows its 5 A cable" })[act.what] || "asks for " + S.volts(act.mv) : now.look ? "offered now" : "");
+      set(q(".now span"), now.text);
+      return;
+    }
+    var l = shown.model.levels[id], at = want[id] ? l.indexOf(want[id]) + 1 : 0, alone = at ? S.lookup(shown.model, [id], one(id, want[id])) : null;
+    if (Number(range.value) !== at) range.value = at;
+    var up = alone ? alone.ports[id].gets : 0, level = at ? S.volts(want[id]) + (up ? ", up to " + S.watts(up) : "") : "nothing";
+    range.setAttribute("aria-valuetext", at ? level : "Off");
+    set(q(".lvl"), at ? level : "Off");
+    box.querySelectorAll(".stops span").forEach(function (e, i) { e.classList.toggle("on", i === at); });
+    var p = a && a.ports[id];
+    set(q(".big"), !at ? "0 W" : p ? S.watts(p.gets) : "Not measured");
+    set(q(".small"), p ? (p.mv ? holding(p) : "no power") + (p.w - p.gets > 1 ? " of " + S.watts(p.w) + " offered" : "") : at ? "Nobody tried this case." : "");
+    var w = p ? p.w : 0, old = before[id];
+    set(q(".was"), old !== undefined && (p || !at) && Math.abs(old - w) > 1 ? (w > old ? "▲" : "▼") + " offer was " + S.watts(old) : "");
+    set(q(".now span"), "Now: " + now.text);
+  }
+  // the total and who has it: solid = what the device takes, light = held for it
+  function budget(parts, total, top) {
+    show($("budget"), total > 0);
+    if (!total) return;
+    var scale = Math.max(top, total);
+    var text = parts.map(function (p) { return name(p.id) + " " + S.watts(p.w); }).join(", ");
+    var spare = parts.some(function (p) { return p.w - p.gets > 1; });
+    html($("budget"), "<p><b>" + esc(S.watts(total)) + '</b><span class="sub">' + (spare ? "Solid: taken. Light: offered, not taken." : "") + "</span></p>" +
+      '<div class="track" role="img" aria-label="' + esc(S.watts(total) + " shared: " + text) + '">' + parts.map(function (p) {
+        return '<div class="seg u-' + p.id + '" style="width:calc(' + (p.w / scale * 100).toFixed(2) + '% - 2px)" title="' + esc(name(p.id) + ": " + S.watts(p.w) + " offered, " + S.watts(p.gets) + " taken") +
+          '"><i style="width:' + (p.w ? Math.min(100, p.gets / p.w * 100) : 0).toFixed(1) + '%"></i></div>';
+      }).join("") + '</div><ul class="who">' + parts.map(function (p) { return '<li class="u-' + p.id + '"><i class="key"></i>' + esc(name(p.id)) + " <b>" + esc(S.watts(p.w)) + "</b></li>"; }).join("") + "</ul>");
+  }
+  function orderRender() {
+    var on = !!shown && !busy() && order.length > 1 && S.orderMatters(shown.model);
+    show($("order"), on);
+    if (!on) return;
+    html($("order"), order.length === 2 ? "<span>" + esc(name(order[0])) + ' was plugged in first.</span><button class="k-btn" type="button" data-first="' + order[1] + '">Swap order</button>'
+      : "<span>Plugged in, first to last:</span>" + order.map(function (id, i) {
+        return i ? '<button class="k-btn" type="button" data-first="' + id + '" aria-label="Plug ' + esc(name(id)) + ' in one place earlier">' + (i + 1) + ". " + esc(name(id)) + " ↑</button>" : "<b>1. " + esc(name(id)) + "</b>";
+      }).join(""));
+  }
+
+  // ---- everything --------------------------------------------------------------------------------------------------------------
+  function doingText() {
+    if (run.state === "ending") return "Putting every port back to 5 V.";
+    var c = run.now;
+    if (!c) return "Getting the K2s ready.";
+    var last = c.order[c.order.length - 1];
+    if (c.order.length === 1) return "Reading what " + name(last) + " gets alone.";
+    var early = c.order.slice(0, -1).map(function (id, i) { return name(id) + (c.high[i] !== c.want[i] ? " back from " + S.volts(c.high[i]) + " to " : " at ") + S.volts(c.want[i]); });
+    return "Trying " + S.listed(early) + ", then " + name(last) + ".";
+  }
+  var renderedAt = 0, leftAt = 0, left = 0;
+  function render(force) {
+    var t = performance.now();
+    if (!force && t - renderedAt < 240) return;
+    renderedAt = t;
+    var on = busy(), slots = rig.slots.filter(function (s) { return s.unit; }), list = ids();
+    var made = list.join() + (shown && !on ? shown.date : "live");
+    if (made !== shape) { shape = made; build(list); }
+    var a = !on && shown ? answer() : null, words = shown && !on ? S.words(shown.model, name) : null;
+    list.forEach(function (id) { portRender(id, a); });
+    var picture = shown && !on;
+    if (picture) {
+      var top = Math.max.apply(null, Object.keys(shown.model.total).map(function (k) { return shown.model.total[k]; }).concat(shown.ids.map(function (id) { return best(shown.model, id); })));
+      budget(a ? order.map(function (id) { return { id: id, w: a.ports[id].w, gets: a.ports[id].gets }; }) : [], a ? a.total : 0, top);
+    } else {
+      var parts = list.map(function (id) { var n = live(id); return { id: id, w: n.w, gets: n.look && n.look.got ? Math.min(n.w, n.look.got.mv * (n.look.got.ma || 0) / 1e6) : 0 }; }).filter(function (p) { return p.w; });
+      budget(parts, parts.reduce(function (s, p) { return s + p.w; }, 0), on ? Math.max.apply(null, [100].concat(parts.map(function (p) { return p.w; }))) : 0);
+    }
+    orderRender();
+    if (on && t - leftAt > 900) { leftAt = t; left = run.left_s(); }
+    set($("head"), on ? doingText() : words ? words.headline : "How does this charger share its power?");
+    var why = X.refusal(slots);
+    set($("lead"), on ? "Case " + (Object.keys(run.done).length + 1) + ". " + (run.state === "ending" ? "" : S.minutes(left).replace(/^./, function (c) { return c.toUpperCase(); }) + " left.")
+      : shown ? title(shown) + "." + (shown.stopped ? " " + shown.stopped + " Only part of it was measured." : "") + (a && a.via === "rule" ? " This case follows from the others." : "") : "Plug two or three K2s straight into the ports of one charger, and connect them here.");
+    show($("prog"), on);
+    if (on) {
+      var spent = (rig.env.now() - run.startedAt) / 1000, pct = Math.round(Math.min(99, spent / Math.max(1, spent + left) * 100));
+      $("prog").firstChild.style.width = pct + "%";
+      $("prog").setAttribute("aria-valuenow", pct);
+    }
+    show($("facts"), words && words.facts.length);
+    html($("facts"), words ? words.facts.map(function (f) { return "<li>" + esc(f) + "</li>"; }).join("") : "");
+    show($("timing"), words && words.timing);
+    set($("timing"), words ? words.timing : "");
+    show($("setup"), !on && !shown);
+    show($("consent"), !on && !shown);
+    show($("cablebox"), slots.some(function (s) { return s.unit.has.cable; }));
+    $("find").disabled = !!why;
+    var time = "Takes " + S.minutes(S.guess(Math.max(2, slots.length), [5000, 9000, 20000, 28000], $("more").checked ? 3 : 1)) + ".";
+    set($("consent"), why && slots.length ? why : "The outputs go up to their highest level, 28 V if the charger has it. " + time);
+    show($("tools"), on || !!shown);
+    show($("stop"), on);
+    $("stop").disabled = !!run && !!run.halt;
+    show($("again"), picture);
+    $("again").disabled = !!why;
+    show($("forget"), picture);
+    show($("keptbox"), !on && kept.length > (shown ? 1 : 0));
+    html($("kept"), (shown ? "" : "<option value=''>choose</option>") + kept.map(function (k) { return '<option value="' + esc(k.date) + '"' + (shown && k.date === shown.date ? " selected" : "") + ">" + esc(title(k)) + "</option>"; }).join(""));
+    $("exportsplit").disabled = !shown || on;
+    html($("observed"), shown && !on ? observed(shown) : "");
+  }
+  // every case of the result, for the folded part
+  function observed(r) {
+    var rows = Object.keys(r.model.cases).map(function (k) { return r.model.cases[k]; }).filter(function (c) { return c.order.length > 1; });
+    return '<h2 class="sec">Measured cases</h2>' + (r.notes || []).map(function (n) { return "<p>" + esc(n) + "</p>"; }).join("") +
+      '<p class="k-note">Devices are listed in the order they were plugged in. The measurement took ' + esc(S.minutes(r.took_s)) + '.</p><div class="tablebox"><table class="data"><thead><tr><th scope="col">Devices ask for</th><th scope="col">Offered</th><th scope="col">Tries</th></tr></thead><tbody>' +
+      rows.map(function (c) {
+        return "<tr><td>" + c.order.map(function (id) { return esc(name(id) + " " + S.volts(c.want[id])); }).join(", ") + "</td><td>" + c.order.map(function (id) { return esc(S.watts(c.ports[id].w)); }).join(" + ") +
+          "</td><td>" + c.n + (c.agree < c.n ? ", " + c.agree + " alike" : "") + "</td></tr>";
+      }).join("") + "</tbody></table></div>";
+  }
+
+  // ---- the measurement ------------------------------------------------------------------------------------------------------------
+  function start() {
+    var slots = rig.slots.filter(function (s) { return s.unit; });
+    if (busy() || X.refusal(slots)) return;
+    $("top").textContent = "";
+    run = new X.Run(rig, slots, { repeats: $("more").checked ? 3 : 1, cable: $("cable").value === "epr" });
+    leftAt = 0;
+    render(true);
+    run.start().then(function () {
+      var r = run.result();
+      if (measured(r.model)) { keep(r); open(r); }
+      if (run.error) $("top").textContent = run.reason === "stopped" ? "Stopped. The ports are back at 5 V." : run.error;
+      render(true);
+    });
+  }
+  page.hooks.busy = busy;
+  page.hooks.stop = function () { if (run) run.stop(); };
+  page.hooks.render = function () { render(false); };
+  $("find").addEventListener("click", start);
+  $("again").addEventListener("click", function () {
+    // the setup line comes back first: the click on Find is the consent
+    shown = null;
+    render(true);
+    $("find").focus();
+  });
+  $("stop").addEventListener("click", function () { run.stop(); render(true); });
+  $("more").addEventListener("change", function () { render(true); });
+  $("forget").addEventListener("click", function () {
+    kept = kept.filter(function (k) { return k.date !== shown.date; });
+    save();
+    shown = null;
+    render(true);
+  });
+  $("kept").addEventListener("change", function () { var k = kept.filter(function (x) { return x.date === $("kept").value; })[0]; if (k) open(k); });
+  $("charger").addEventListener("click", function (e) {
+    var c = e.target.closest("[data-connect]"), f = e.target.closest("[data-first]");
+    if (c) page.ask(page.hasHid ? "hid" : "usb", c.dataset.connect);
+    if (f) choose(function () { var i = order.indexOf(f.dataset.first); order.splice(i, 1); order.splice(i - 1, 0, f.dataset.first); });
+  });
+  $("exportsplit").addEventListener("click", function () {
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(shown, null, 1) + "\n"], { type: "application/json" }));
+    a.download = "power-split.json";
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  });
+  // the page goes: the outputs go down as far as the last frames still leave; the K2s' own 30 s lease covers the rest
+  window.addEventListener("pagehide", function () { if (busy()) { run.stop(); rig.releaseAll(); } });
+
+  page.split = { start: start, get run() { return run; }, get shown() { return shown; }, busy: busy };
+  if (kept.length) open(kept[0]); else render(true);
 })();
 </script>
 </body>

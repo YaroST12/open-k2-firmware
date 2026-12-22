@@ -40,7 +40,38 @@
     this.cut = o.cut || {};           // port -> ms of VBUS cut when its list changes
     this.reset = o.reset || {};       // port -> true: a Hard Reset when its list changes
     this.sag = o.sag || {};           // port -> mV: VBUS sags to this for 200 ms, 50 ms after a change on another port
+    // a charger with a memory: charger(world, cause) -> {port: {spr, epr}} at every join, leave and request ("ask")
+    this.charger = typeof o.charger === "string" ? CHARGERS[o.charger] : o.charger || null;
+    this.joinMs = o.joinMs || 150;
+    this.leaveMs = o.leaveMs || 1500;
+    this.order = [];                  // ports in use, the first one first
+    this.want = {};                   // port -> mV it asks for now, and the highest since it attached
+    this.high = {};
+    this.given = {};
+    this.memo = {};                   // the charger's own notes
   }
+  World.prototype.share = function (cause, ms, but) {
+    var self = this, old = this.given;
+    this.given = this.charger(this, cause);
+    this.order.forEach(function (port) {
+      if (port === but) return;
+      var k2 = self.ports[port], g = self.given[port], text = function (x) { return JSON.stringify(x); };
+      if (old[port] && text(old[port]) === text(g)) return;
+      self.later(ms, function () {
+        if (self.ports[port] !== k2 || self.given[port] !== g) return;
+        if (self.cut[port]) k2.cut(self.cut[port], g.spr);
+        else if (self.reset[port]) k2.hardReset(g.spr);
+        else if (k2.eprMode && g.epr) k2.eprCaps(g.spr, g.epr, true);
+        else k2.caps(g.spr);
+      });
+    });
+  };
+  World.prototype.asked = function (port, mv) {
+    if (!this.charger || this.order.indexOf(port) < 0) return;
+    this.want[port] = mv;
+    this.high[port] = Math.max(this.high[port] || 0, mv);
+    this.share("ask", this.joinMs);
+  };
   World.prototype.now = function () { return this.t; };
   World.prototype.listFor = function (port) {
     var list = this.rule(port, this.inUse());
@@ -82,17 +113,62 @@
   World.prototype.join = function (port, k2) {
     var self = this;
     this.ports[port] = k2;
-    var list = this.listFor(port);
+    if (this.charger) {
+      this.order = this.order.filter(function (p) { return p !== port; }).concat(port);
+      this.want[port] = this.high[port] = 5000;
+      this.share("join", this.joinMs, port);
+    }
+    var list = this.charger ? this.given[port].spr : this.listFor(port);
     this.later(60, function () { if (self.ports[port] === k2) k2.vbus(5000); });
-    this.later(160, function () { if (self.ports[port] === k2) { k2.cc(true); k2.caps(list); } });
-    this.rebalance(port);
+    this.later(160, function () { if (self.ports[port] === k2) { k2.cc(true); k2.caps(self.charger ? self.given[port].spr : list); } });
+    if (!this.charger) this.rebalance(port);
   };
   World.prototype.leave = function (port) {
     var k2 = this.ports[port];
     if (!k2) return;
     delete this.ports[port];
     this.later(30, function () { k2.vbus(0); k2.cc(false); });
-    this.rebalance(port);
+    if (this.charger) {
+      this.order = this.order.filter(function (p) { return p !== port; });
+      delete this.want[port]; delete this.high[port]; delete this.given[port];
+      if (!this.order.length) this.memo = {};
+      this.share("leave", this.leaveMs);
+    } else this.rebalance(port);
+  };
+
+  // ---- chargers with a rule --------------------------------------------------------------------------------------------------
+  var EPR_BIT = 1 << 23;
+  function offers(w, epr) {           // a list for w watts: 5, 9, 15 and 20 V at 3 A where it reaches, 5 A at 100 W
+    var out = [5, 9, 15, 20].filter(function (v) { return v < 15 || w >= v * 1.5; }).map(function (v) {
+      return fixed(v, Math.min(v === 20 ? 5 : 3, Math.floor(w * 100 / v) / 100));
+    });
+    if (epr) out[0] = (out[0] | EPR_BIT) >>> 0;
+    var words = out.slice();
+    while (words.length < 7) words.push(0);
+    return { spr: out, epr: epr ? words.concat([fixed(28, Math.floor(epr * 100 / 28) / 100)]) : null };
+  }
+  // two ports share what is set when the second one plugs in, by the highest level the first one asked for until then
+  function baseus(world, cause) {
+    var o = world.order, out = {}, m = world.memo;
+    if (cause !== "ask" || !m.split) {
+      var top = world.high[o[0]];
+      m.split = o.length < 2 ? null : o.length > 2 ? [offers(65), offers(35), offers(35)]
+        : top > 20000 ? [offers(100, 120), offers(20)] : top > 9000 ? [offers(100), offers(40)] : [offers(70), offers(70)];
+    }
+    o.forEach(function (p, i) { out[p] = o.length < 2 ? offers(100, 140) : m.split[i]; });
+    return out;
+  }
+  var CHARGERS = {
+    baseus: baseus,
+    even: function (world) { var out = {}; world.order.forEach(function (p) { out[p] = offers(Math.floor(60 / world.order.length)); }); return out; },
+    first: function (world) { var out = {}; world.order.forEach(function (p, i) { out[p] = offers(world.order.length < 2 ? 100 : i ? 30 : 65); }); return out; },
+    // what each asks for now decides, whoever came first
+    live: function (world) {
+      var out = {}, o = world.order, big = o.filter(function (p) { return world.want[p] > 9000; });
+      o.forEach(function (p) { out[p] = offers(o.length < 2 ? 100 : big.length === 1 ? (big[0] === p ? 80 : 20) : 50); });
+      return out;
+    },
+    apart: function (world) { var out = {}; world.order.forEach(function (p) { out[p] = offers(65); }); return out; }
   };
 
   // ---- one K2 ---------------------------------------------------------------------------------------------------------
@@ -135,6 +211,7 @@
     this.detached = false;
     this.cable = null;
     this.epr = [];
+    this.eprMode = false;
   };
   FakeK2.prototype.millis = function () { return this.world.t - this.bootAt; };
   FakeK2.prototype.open = function () { this.opened = true; return Promise.resolve(); };
@@ -181,14 +258,15 @@
   };
   FakeK2.prototype.vbus = function (mv) { this.mv = mv; this.record(12, bytes(2, mv).concat([0, 0])); };
   FakeK2.prototype.cc = function (on) {
-    if (!on) { this.list = []; this.epr = []; this.pos = 0; this.held = 0; }
+    if (!on) { this.list = []; this.epr = []; this.pos = 0; this.held = 0; this.eprMode = false; }
     this.record(6, [on ? 1 : 2, on ? 1 : 0, 0]);
   };
   FakeK2.prototype.word = function (pos) { return pos > 7 ? this.epr[pos - 1] : this.list[pos - 1]; };
   FakeK2.prototype.levelOf = function (pos) { return ((this.word(pos) >>> 10) & 0x3FF) * 50; };
   // EPR_Source_Capabilities in chunks, as the K2's own read in SPR mode sees it
-  FakeK2.prototype.eprCaps = function (words) {
+  FakeK2.prototype.eprCaps = function (words, epr, ask) {
     var self = this, data = [];
+    if (epr) { this.list = words.slice(); words = epr; }
     words.forEach(function (w) { data = data.concat(bytes(4, w)); });
     this.epr = words.slice();
     for (var at = 0, n = 0; at < data.length; at += 26, n++) {
@@ -196,6 +274,22 @@
       while ((p.length - 3) % 4) p.push(0);
       self.record(1, p.concat([0, 0, 0, 0]));
     }
+    if (ask) this.world.later(10, function () { self.request(self.best(self.held)); });
+  };
+  // the highest offer up to a level
+  FakeK2.prototype.best = function (mv) {
+    var pos = 1, n = this.eprMode ? this.epr.length : this.list.length;
+    for (var i = 1; i <= n; i++) if (this.word(i) && this.levelOf(i) <= mv && this.levelOf(i) > this.levelOf(pos)) pos = i;
+    return pos;
+  };
+  // EPR mode: the charger says yes, sends its EPR list, the K2 asks from it
+  FakeK2.prototype.enterEpr = function () {
+    var self = this, g = this.world.given[this.port];
+    this.world.later(200, function () {
+      self.eprMode = true;
+      self.msg(true, 10 | 1 << 12, [3 << 24]);
+      self.eprCaps(g.spr, g.epr, true);
+    });
   };
   // the charger sends a list; the K2 answers it on its own with its held level, or 5 V
   FakeK2.prototype.caps = function (list) {
@@ -204,7 +298,12 @@
     this.msg(true, 1 | list.length << 12, list);
     var pos = 1;
     for (var i = 0; i < list.length; i++) if (this.held && this.levelOf(i + 1) === this.held) pos = i + 1;
+    if (this.world.charger) { this.eprMode = false; pos = this.best(Math.min(this.held, 20000)); }
     this.world.later(10, function () { self.request(pos); });
+    if (this.world.charger && this.cable === 1) this.world.later(500, function () {
+      var g = self.world.given[self.port];
+      if (g && g.epr && self.list.length && !self.eprMode) self.eprCaps(g.spr, g.epr);
+    });
     // behind an EPR cable the K2 reads the EPR offers on its own, after the contract
     if (this.world.needCable && this.cable === 1) this.world.later(400, function () { if (self.list.length) self.eprCaps(eprOf(self.list)); });
   };
@@ -284,12 +383,16 @@
         if (this.levelOf(pos) > 5000 && !p[1]) return [5];
         if (!this.word(pos)) return [3, [2]];
         this.held = this.levelOf(pos);
-        this.world.later(3, function () { self.request(pos); });
+        this.world.asked(this.port, this.held);
+        if (this.world.charger && pos > 7 && !this.eprMode) this.enterEpr();
+        else this.world.later(3, function () { self.request(pos); });
         return ok();
       }
       case 0x44:
         this.held = 0;
-        if (this.pos) this.world.later(3, function () { self.request(1); });
+        this.world.asked(this.port, 5000);
+        if (this.eprMode) this.world.later(50, function () { self.eprMode = false; self.msg(true, 10 | 1 << 12, [5 << 24]); self.caps(self.list); });
+        else if (this.pos) this.world.later(3, function () { self.request(1); });
         return ok();
       case 0x48:
         if (this.inline) return [3, [5]];
@@ -348,7 +451,7 @@
     };
   }
 
-  var api = { World: World, FakeK2: FakeK2, fakeHid: fakeHid, LISTS: LISTS, fixed: fixed, defaultRule: defaultRule, eprOf: eprOf };
+  var api = { World: World, FakeK2: FakeK2, fakeHid: fakeHid, LISTS: LISTS, fixed: fixed, defaultRule: defaultRule, eprOf: eprOf, CHARGERS: CHARGERS, offers: offers };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.FakeMulti = api;
 })(this);
