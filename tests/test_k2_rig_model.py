@@ -162,7 +162,11 @@ class Simulated(unittest.TestCase):
         self.assertTrue(all(m["strict"] for k, m in b["model"]["moves"].items() if k.startswith("idle,off|B attach")))
 
     def test_offers_that_never_settle_are_said_so(self):
-        self.assertEqual(self.charger("never")["summary"]["kind"], "unsettled")
+        b = self.charger("never")
+        self.assertEqual(b["summary"]["kind"], "unsettled")
+        self.assertIn("steps the offers were still changing at the end", b["summary"]["lead"])
+        still = {t["n"] for t in b["transitions"] if not t["settled"]}
+        self.assertFalse(still & {n for lane in b["summary"]["lanes"] for n in lane["steps"]}, "no time from an unfinished change")
 
     def test_a_run_and_report_write_the_page_by_themselves(self):
         self.charger("even", n=3)

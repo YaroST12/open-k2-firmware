@@ -379,6 +379,11 @@ def _forget(joins):
             "dots": [{"s": round(v["since"], 1), "row": rows.index(v["w"]), "step": v["joined"]} for v in seen]}
 
 
+def _open(t, e):
+    """The step ended with the offers still changing: its times are not those of a finished change. A port left dark counts."""
+    return not t["settled"] and not e["dark_open"]
+
+
 def _lanes(b):
     """How a change reaches the ports already in use, pooled over ports: one lane per cause and kind of change."""
     groups, chances = {}, Counter()
@@ -386,7 +391,7 @@ def _lanes(b):
         if t["part"] != "cover" or t["failed"] or t["action"] not in CAUSE:
             continue
         for e in t["units"].values():
-            if e["role"] != "other" or e["method"] == "not in use":
+            if e["role"] != "other" or e["method"] == "not in use" or _open(t, e):
                 continue
             chances[t["action"]] += 1
             hit = _hit(e)
@@ -435,6 +440,10 @@ def _summary(b, observations, explained):
             bits[len(x["on"]) > 1] |= {e for e in x["epr"] if e is not None}
         if bits.get(False) == {True} and bits.get(True) == {False}:
             out["lead"] += " EPR is offered only while one port is in use."
+    still = sum(t["part"] == "cover" and not t["failed"] and t["action"] in CAUSE and any(e["role"] == "other" and _open(t, e) for e in t["units"].values())
+                for t in b["transitions"])
+    if still:
+        out["lead"] += f" In {still} step{'s' if still > 1 else ''} the offers were still changing at the end; the changeover times leave {'them' if still > 1 else 'it'} out."
     if not many:
         if any(sum(level != "off" for level in t["after"].values()) > 1 and any(e["dark_open"] for e in t["units"].values()) for t in b["transitions"]):
             out.update(kind="dead", headline="A device that plugs in takes the power of a port in use")
