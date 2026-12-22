@@ -116,6 +116,8 @@ async function attach(opts, prof, exited, alive, stop) {
     const send = (method, params) => raw(method, params, sessionId);
     const page = {
       send, console: [], errors: [],
+      // a DevTools event of this tab
+      on(method, fn) { listeners.push((d) => { if (d.sessionId === sessionId && d.method === method) fn(d.params); }); },
       async size(width, height) {
         await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: !!opts.mobile });
       },
@@ -154,7 +156,8 @@ async function attach(opts, prof, exited, alive, stop) {
       },
       // the whole page, not just the viewport
       async shot(file, o = {}) {
-        const w = opts.width || 1200;
+        const w = o.width || opts.width || 1200;
+        if (o.width) { await page.size(w, opts.height || 900); await sleep(80); }   // the height below is this width's
         const h = o.full === false ? opts.height || 900 : Math.max(opts.height || 900, o.minHeight || 0, await page.eval("document.documentElement.scrollHeight"));   // minHeight: a page that scrolls inside a box
         await page.size(w, h);
         await sleep(80);
