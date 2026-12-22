@@ -360,9 +360,21 @@ def _jsonl(path):
     return out
 
 
+def load_run(out):
+    """run.json. One that never got its end (killed, or still going) ends at the last thing recorded."""
+    out = Path(out)
+    run = json.loads((out / "run.json").read_text())
+    if run["status"] == "running":
+        walls = [r.get("wall", 0) for u in run["units"] for r in k2_stream.load_rows(out / u)]
+        walls += [s["wall"] for s in _jsonl(out / "steps.jsonl")]
+        run.update(status="unfinished", reason="the run never wrote its end: killed, or still going",
+                   end_wall=max([run["end_wall"], *walls]))
+    return run
+
+
 def build(out):
     out = Path(out)
-    data, merged = collect(out, json.loads((out / "run.json").read_text()))
+    data, merged = collect(out, load_run(out))
     (out / "rig.jsonl").write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in merged))
     (out / "rig.json").write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
     (out / "report.md").write_text(report_md(data))
@@ -586,7 +598,7 @@ class Rig:
         self.recorders, self.notes, self.detached = {}, [], set()
         self.unsure, self.asked = set(), []   # reboot sent but not confirmed; the reboots asked for
         self.sent, self.start, self.n = False, None, 0
-        self.recording = False
+        self.recording, self.label = False, None
 
     def who(self, unit):
         return f"unit {unit} ({self.ports[unit]})"
@@ -688,6 +700,7 @@ class Rig:
         ask = {"unit": unit, "sent": self.env.now(), "done": None}
         self.asked.append(ask)
         self.unsure.add(unit)
+        self.save()   # a killed run's report must still know this reboot was asked for
         self.send(unit, "reboot")
         last = {}
 
@@ -706,6 +719,7 @@ class Rig:
         ask["done"] = self.env.now()
         self.unsure.discard(unit)
         self.detached.add(unit)
+        self.save()
 
     def start_detached(self):
         """Step 0: the first attach shows the charger's full list only if neither unit is on it."""
@@ -835,11 +849,13 @@ class Rig:
 
     def execute(self, label, steps):
         status, reason = "ok", ""
+        self.label = label
         self.start = self.env.now()
         try:
             self.record()
             self.start = self.env.now()
             self.recording = True
+            self.save()
             self.start_detached()
             for n, step in enumerate(steps, 1):
                 self.n = n
@@ -850,6 +866,7 @@ class Rig:
                 unit = step["unit"]
                 if step["action"] == "attach" and self.meta[unit]["charger"] is None:
                     self.meta[unit]["charger"] = self.charger(unit)
+                self.save()
         except Failed as e:
             status, reason = "failed", str(e)
         except KeyboardInterrupt:
@@ -859,7 +876,7 @@ class Rig:
         finally:
             old = {s: signal.signal(s, signal.SIG_IGN) for s in STOP_SIGNALS}
             try:
-                self.finish(label, status, reason)
+                self.finish(status, reason)
             finally:
                 for s, h in old.items():
                     signal.signal(s, h)
@@ -867,6 +884,12 @@ class Rig:
     def run_record(self, label, status, reason):
         return {"scenario": label, "status": status, "reason": reason, "notes": self.notes, "start_wall": self.start,
                 "end_wall": self.env.now(), "units": self.meta, "initial": self.initial, "asked_reboots": self.asked}
+
+    def save(self, status="running", reason=""):
+        """run.json, replaced whole: written at the start, after each step and at the end."""
+        tmp = self.out / "run.json.tmp"
+        tmp.write_text(json.dumps(self.run_record(self.label, status, reason), indent=1) + "\n")
+        os.replace(tmp, self.out / "run.json")
 
     def snapshot(self, label):
         """The run record so far, for the live view. None before both recorders are up."""
@@ -877,7 +900,7 @@ class Rig:
         except RuntimeError:   # the runner changed a list while we copied; the next cycle takes it
             return None
 
-    def finish(self, label, status, reason):
+    def finish(self, status, reason):
         if self.sent:
             step = {"unit": None, "action": "cleanup", "args": {}, "settle_s": 2}
             self.step_row(self.n + 1, step, "sent")
@@ -895,7 +918,7 @@ class Rig:
                     self.meta[unit]["charger"] = self.charger(unit)
                 except Failed:
                     pass
-        (self.out / "run.json").write_text(json.dumps(self.run_record(label, status, reason), indent=1) + "\n")
+        self.save(status, reason)
 
 
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
@@ -929,7 +952,7 @@ def dry_run(env, ids, label, steps, out, hz):
 def show_end(env, server, out):
     """The run is over: the final state to an open page and into view.html. The run's result stands if this fails."""
     try:
-        data, rows = collect(out, json.loads((out / "run.json").read_text()))
+        data, rows = collect(out, load_run(out))
         server.publish(*k2_rig_web.texts(out, data, rows), done=True)
         env.say(f"view: {k2_rig_web.write_view(out, data, rows)}")
         server.drain()
@@ -972,8 +995,7 @@ def main(argv=None, env=None):
             print(f"k2_rig: no run.json in {a.out}", file=sys.stderr)
             return 2
         if a.cmd == "view":
-            run = json.loads((Path(a.out) / "run.json").read_text())
-            env.say(str(k2_rig_web.write_view(a.out, *collect(a.out, run))))
+            env.say(str(k2_rig_web.write_view(a.out, *collect(a.out, load_run(a.out)))))
         else:
             env.say(f"{Path(a.out) / 'report.md'}: {build(a.out)['status']}")
         return 0

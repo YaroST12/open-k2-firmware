@@ -980,6 +980,9 @@ python3 tools/k2_rig.py view $PWD/runs/<name>                           # write 
 - Every end, a failure and Ctrl-C included, leaves both units attached at 5 V (`pd release`; `pd attach` for a detached
   one). A unit that does not answer is named: check it by hand (`k2_remote.py --k2 <id> pd release`). A reboot the run
   did not ask for, or a lost link, fails the run; the partial report is written.
+- `run.json` is written at the start, after each step and at the end. After a kill that skips the cleanup (`kill -9`),
+  `report` and `view` work on what was recorded and say `unfinished`. The recorders may still run and a unit may still
+  hold its request: check both (`ps`, `pd release`).
 - A scenario file is `{"name": "x", "steps": [{"unit": "B", "action": "ask", "args": {"mv": 9000}, "settle_s": 8}]}`.
   Actions: `attach`, `ask` (`pdo` or `mv`; the highest offer when neither), `release`, `detach` (a reboot: Rd off, the
   cable stays; back in about 8 s), `hold`, `prompt` (`"do": "plug"` or `"unplug"`: you move the cable, the run continues when the recording shows it).

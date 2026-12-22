@@ -4,6 +4,7 @@
 
 The frame words are the ones a real charger sent a K2 (Source_Capabilities and Request, as k2_stream records them)."""
 import json
+import shutil
 import os
 import random
 import struct
@@ -487,6 +488,34 @@ class Runner(unittest.TestCase):
             (self.out / n).unlink()
         self.assertEqual(rig.main(["report", str(self.out)], env=self.env), 0)
         self.assertEqual(first, [(self.out / n).read_bytes() for n in names])
+
+    def test_report_works_on_a_killed_run(self):
+        # a kill leaves the directory as it is at that moment: copy it inside B's detach, after two steps
+        killed, seen = Path(self.tmp.name) / "killed", []
+        reboot = self.env.reboot
+
+        def copy_at_third(port):
+            reboot(port)
+            seen.append(port)
+            if len(seen) == 3:
+                shutil.copytree(self.out, killed)
+
+        self.env.reboot = copy_at_third
+        self.assertEqual(self.go(scenario="join-leave"), 0)
+        run = json.loads((killed / "run.json").read_text())
+        self.assertEqual(run["status"], "running")
+        self.assertEqual(rig.main(["report", str(killed)], env=self.env), 0)
+        d = json.loads((killed / "rig.json").read_text())
+        self.assertEqual(d["status"], "unfinished")
+        self.assertIn("killed, or still going", d["reason"])
+        self.assertGreater(d["duration_s"], 8)
+        self.assertEqual([s["action"] for s in d["steps"]], ["start", "attach", "attach", "detach"])
+        reboots = [e for e in d["events"] if e["event"] == "reboot"]
+        self.assertEqual(len(reboots), 3)
+        self.assertTrue(all("asked" in e["text"] for e in reboots), reboots)
+        self.assertIn("unfinished", (killed / "report.md").read_text())
+        self.assertEqual(rig.main(["view", str(killed)], env=self.env), 0)
+        self.assertIn("unfinished", (killed / "view.html").read_text())
 
     def test_ceiling_and_spr_limit_the_ask(self):
         offer = [(1, 5000, 3000), (4, 20000, 3000), (8, 28000, 5000), (10, 48000, 5000)]
