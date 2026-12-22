@@ -955,11 +955,12 @@ python3 tools/k2_mixsoak.py report $PWD/runs/<name>          # rebuild summary.m
   Stops at the first reboot (`--keep-going` overrides); Ctrl-C leaves the K2 idle (pd-spec stop, stop, release).
 - Pass: no reboot, no baseline failure, no difference that follows a predecessor. Never part of `make gate`.
 
-### T29 Two-K2 rig (power sharing on a multi-port charger)
+### T29 K2 rig (power sharing on a multi-port charger)
 
-Two K2s on two ports of one charger, host-powered from this PC, nothing on their other ports. `tools/k2_rig.py` names them A
-and B by their `k2_select.py list` ids, records both (`k2_stream.py`), runs a scenario and shows on one timeline what
-changed on each unit after each step. Built-ins: `baseline`, `ask`, `ask-both`, `swap`, `replug`, `join-leave` (A
+One to three K2s, one per port of one charger, host-powered from this PC, nothing on their other ports. `tools/k2_rig.py`
+names them A, B and C by their `k2_select.py list` ids (`--b` and `--c` optional), records each (`k2_stream.py`), runs a
+scenario and shows on one timeline what changed on each unit after each step. `--name-a C1 --name-b C2 --name-c A` puts
+the charger's port names next to the letters. Built-ins: `baseline`, `ask`, `ask-both`, `swap`, `replug`, `join-leave` (A
 attaches, B joins, B leaves, A leaves).
 
 ```
@@ -969,13 +970,16 @@ python3 tools/k2_rig.py run ask-both --a <id> --b <id> --out $PWD/runs/<name>
 python3 tools/k2_rig.py report $PWD/runs/<name>                         # rebuild the merged files, no K2
 python3 tools/k2_rig.py run ask-both --a <id> --b <id> --out $PWD/runs/<name> --web [--port N]
 python3 tools/k2_rig.py view $PWD/runs/<name>                           # write view.html, no K2
+python3 tools/k2_rig.py watch --a <id> --b <id> --out $PWD/runs/<name> [--web]   # you plug; it records
 ```
 
 - Refused before anything is sent: one id twice, an absent, busy or inline K2, a K2 in the bootloader, one with a pinned
   CC line, an `--out` that already holds a run.
-- Every run starts with both units detached: a unit with VBUS is rebooted (its Rd drops and stays off until the next
-  `attach`), so the first offers seen are the un-split ones. A K2 the charger powers would go dark, hence host power.
-  A unit that keeps VBUS after the reboot fails the step.
+- Every scenario starts with every unit detached, so the first offers seen are the un-split ones: `pd detach`, or on
+  firmware without it a reboot (Rd drops and stays off until the next `attach`). The report says which each unit used.
+  A K2 the charger powers would go dark on a reboot, hence host power. A unit that keeps VBUS fails the step.
+- `watch` attaches every unit at 5 V, sends nothing more, and records until Ctrl-C, then releases. Plug other devices
+  into the charger by hand (a phone on its USB-A port, say); what each K2 sees shows as events under the `watch` step.
 - Requests only take offers the unit lists at that moment, SPR unless `--epr`, never above the unit's request ceiling.
 - Every end, a failure and Ctrl-C included, leaves both units attached at 5 V (`pd release`; `pd attach` for a detached
   one). A unit that does not answer is named: check it by hand (`k2_remote.py --k2 <id> pd release`). A reboot the run
@@ -984,8 +988,8 @@ python3 tools/k2_rig.py view $PWD/runs/<name>                           # write 
   `report` and `view` work on what was recorded and say `unfinished`. The recorders may still run and a unit may still
   hold its request: check both (`ps`, `pd release`).
 - A scenario file is `{"name": "x", "steps": [{"unit": "B", "action": "ask", "args": {"mv": 9000}, "settle_s": 8}]}`.
-  Actions: `attach`, `ask` (`pdo` or `mv`; the highest offer when neither), `release`, `detach` (a reboot: Rd off, the
-  cable stays; back in about 8 s), `hold`, `prompt` (`"do": "plug"` or `"unplug"`: you move the cable, the run continues when the recording shows it).
+  Actions: `attach`, `ask` (`pdo` or `mv`; the highest offer when neither), `release`, `detach` (Rd off, the cable
+  stays; a reboot without `pd detach`, back in about 8 s), `hold`, `prompt` (`"do": "plug"` or `"unplug"`: you move the cable, the run continues when the recording shows it).
 - Output: `report.md` (per step, both units, `+N ms` or `no change`), `rig.json` (units, sync spread, steps, events),
   `rig.jsonl` (both recordings and the steps on one time axis), the recordings in `A/` and `B/`.
 - An EPR list the K2 reads while in SPR mode is shown as its own event and does not count in offers or offered W. A

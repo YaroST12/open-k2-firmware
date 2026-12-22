@@ -137,6 +137,22 @@ test("reading one time gives both units", () => {
   assert.match(html, /<th scope="row">Offered<\/th><td>60 W<\/td><td>45 W<\/td>/);
 });
 
+test("the unit list and the port names come from the data", () => {
+  const three = { ...data, units: { A: { ...unit(100), port_name: "C1" }, B: { ...unit(30), port_name: "<i>C2" }, C: unit(12) } };
+  const m3 = R.model(three, rows);
+  assert.deepEqual(m3.list, ["A", "B", "C"]);
+  assert.equal(R.unitName(three, "A"), "A (C1)");
+  assert.equal(R.unitName(three, "C"), "C");
+  assert.equal(R.readAt(m3, 0.6).C.w, 12);
+  const html = R.readoutHtml(m3, 0.6) + R.headerHtml(three) + R.stepsHtml(three) + R.laneSvg(m3, "B", [0, 20], 400);
+  assert.match(html, /Unit A \(C1\)/);
+  assert.match(html, /Unit C</);
+  assert.ok(html.includes("&lt;i&gt;C2") && !html.includes("<i>C2"), "a port name is escaped");
+  const one = R.model({ ...data, units: { A: unit(60) }, events: [] }, []);
+  assert.deepEqual(one.list, ["A"]);
+  assert.deepEqual(R.filterRows(rows, { t0: 0, t1: 20, units: { A: false, B: false, C: true }, kinds: { log: true }, q: "", limit: 10 }).rows, []);
+});
+
 test("zoom and pan stay inside the run", () => {
   const full = [0, 20];
   assert.deepEqual(R.zoom(full, 0.5, 10, full), [5, 15]);

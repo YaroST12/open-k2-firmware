@@ -1,7 +1,7 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later
      Copyright (C) 2026 Yaraslau Furman -->
-<!-- The two-K2 rig's web view. tools/k2_rig.py fills the four placeholders: the kit CSS, rig.js, and the run's data
+<!-- The K2 rig's web view (one to three units). tools/k2_rig.py fills the four placeholders: the kit CSS, rig.js, and the run's data
      (empty = live: the page polls the tool). Read only: it sends nothing to a K2. -->
 <html lang="en">
 <head>
@@ -9,7 +9,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:">
 <link rel="icon" href="data:,">
-<title>Two-K2 rig</title>
+<title>K2 rig</title>
 <style>/*K2KIT_CSS*/</style>
 <style>
 :root {
@@ -18,7 +18,7 @@
   --k-rule: #dbe1ea; --k-btn-bg: linear-gradient(180deg, #ffffff 0%, #eaeef4 100%); --k-btn-hover: linear-gradient(180deg, #ffffff 0%, #dfe6f0 100%);
   --k-btn-border: #97a5ba; --k-btn-hi: none; --k-focus: #0a7488; --k-focus-t: #d9f3f8;
   --k-ok: #12703a; --k-ok-t: #dcf5e6; --k-caution: #8a4b00; --k-caution-t: #fdeeda; --k-error: #b3202a; --k-error-t: #fde3e4;
-  --u-a: #2a78d6; --u-b: #d9601c;
+  --u-a: #2a78d6; --u-b: #d9601c; --u-c: #00896b;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -26,7 +26,7 @@
     --k-rule: #222c3c; --k-btn-bg: linear-gradient(180deg, #2d3d57 0%, #202c40 100%); --k-btn-hover: linear-gradient(180deg, #394d6e 0%, #293852 100%);
     --k-btn-border: #516a8f; --k-btn-hi: inset 0 1px 0 rgba(255,255,255,.14); --k-focus: #38e8ff; --k-focus-t: #0d2c38;
     --k-ok: #2ee86c; --k-ok-t: #0c2b1a; --k-caution: #ff9e2c; --k-caution-t: #33200a; --k-error: #ff4d57; --k-error-t: #361015;
-    --u-a: #338ced; --u-b: #e76624;
+    --u-a: #338ced; --u-b: #e76624; --u-c: #00a888;
   }
 }
 * { box-sizing: border-box; }
@@ -41,13 +41,14 @@ ul { margin: 0; padding-left: 18px; }
 [hidden] { display: none !important; }
 .u-A { --u: var(--u-a); }
 .u-B { --u: var(--u-b); }
+.u-C { --u: var(--u-c); }
 i.key { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; background: var(--u); }
 .k-btn:hover:not(:disabled) { color: var(--k-ink); }
 .k-btn { white-space: normal; text-align: left; }
 .k-in { border-color: var(--k-btn-border); min-width: 0; }
 .hrow { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
 .reason { color: var(--k-error); overflow-wrap: anywhere; }
-.units, .outcomes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; overflow-wrap: anywhere; }
+.units, .outcomes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 8px; overflow-wrap: anywhere; }
 .ucard, .step, #compare, .lanebox, #readout { background: var(--k-surface); border: 1px solid var(--k-rule); border-radius: 8px; }
 .ucard { padding: 10px; margin-top: 8px; border-top: 3px solid var(--u); }
 dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 10px; }
@@ -108,7 +109,6 @@ svg .slab { fill: var(--k-ink); }
   body { padding: 8px; }
   .units dl { grid-template-columns: minmax(0, 1fr); }
   .units dd { margin-bottom: 3px; }
-  .step .outcomes, #compare .outcomes { grid-template-columns: minmax(0, 1fr); }
   #rows li { grid-template-columns: 62px 14px minmax(0, 1fr); }
   #rows .rx { grid-column: 1 / -1; }
 }
@@ -142,10 +142,9 @@ svg .slab { fill: var(--k-ink); }
 </ul>
 <div>
   <div class="lanebox">
-    <div id="chart" tabindex="0" aria-label="Both units on one time axis. Arrow keys read, plus and minus zoom, 0 shows the whole run.">
+    <div id="chart" tabindex="0" aria-label="Every unit on one time axis. Arrow keys read, plus and minus zoom, 0 shows the whole run.">
       <div id="axis"></div>
-      <div class="u-A"><h2><i class="key"></i>Unit A</h2><div id="laneA"></div></div>
-      <div class="u-B"><h2><i class="key"></i>Unit B</h2><div id="laneB"></div></div>
+      <div id="lanes"></div>
     </div>
   </div>
   <div id="readout"></div>
@@ -155,8 +154,7 @@ svg .slab { fill: var(--k-ink); }
 <div id="steps"></div>
 <h2 class="k-h">Rows in the shown window</h2>
 <div class="filters" id="filters">
-  <label><input type="checkbox" data-unit="A" checked> Unit A</label>
-  <label><input type="checkbox" data-unit="B" checked> Unit B</label>
+  <span id="unitfilters" class="filters"></span>
   <label><input type="checkbox" data-kind="log" checked> log</label>
   <label><input type="checkbox" data-kind="trace" checked> trace</label>
   <label><input type="checkbox" data-kind="event" checked> event</label>
@@ -191,17 +189,29 @@ svg .slab { fill: var(--k-ink); }
     rows = jsonlText.split("\n").filter(Boolean).map(function (l) { return JSON.parse(l); });
     model = R.model(data, rows);
     view = fit || !view ? full() : R.clamp(view, full());
-    document.title = "Two-K2 rig: " + data.scenario;
+    document.title = "K2 rig: " + data.scenario;
+    units();
     $("main").hidden = false;
     put("head", R.headerHtml(data));
     put("steps", R.stepsHtml(data));
     draw();
   }
+  // one lane and one filter box per unit of the run, made once: a live page keeps the boxes' state
+  var made = "";
+  function units() {
+    if (made === model.list.join()) return;
+    made = model.list.join();
+    $("lanes").innerHTML = model.list.map(function (u) {
+      return '<div class="u-' + u + '"><h2><i class="key"></i>Unit ' + R.esc(model.names[u]) + '</h2><div id="lane' + u + '"></div></div>';
+    }).join("");
+    $("unitfilters").innerHTML = model.list.map(function (u) {
+      return '<label><input type="checkbox" data-unit="' + u + '" checked> Unit ' + R.esc(model.names[u]) + "</label>";
+    }).join("");
+  }
   function draw() {
     var w = width();
     $("axis").innerHTML = R.axisSvg(model, view, w);
-    $("laneA").innerHTML = R.laneSvg(model, "A", view, w);
-    $("laneB").innerHTML = R.laneSvg(model, "B", view, w);
+    model.list.forEach(function (u) { $("lane" + u).innerHTML = R.laneSvg(model, u, view, w); });
     drawCursor();
     drawRows();
   }

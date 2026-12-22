@@ -5,7 +5,6 @@
 (function (root) {
   "use strict";
 
-  var UNITS = ["A", "B"];
   var LEFT = 40, RIGHT = 8;              // px: the y labels, the right margin
   var MIN_SPAN = 0.1;                    // s: the closest zoom
   var BREAK_S = 2.5;                     // a silence this long breaks the VBUS line (a steady VBUS still gives a row a second)
@@ -23,6 +22,12 @@
   }
   function num(v, dec) { return Number(v.toFixed(dec === undefined ? 2 : dec)).toString(); }
   function secs(t) { return num(t, 3) + " s"; }
+  // the run's units, in letter order, and each one's letter with the charger port's name when the run has one
+  function unitsOf(data) { return Object.keys((data && data.units) || {}).sort(); }
+  function unitName(data, u) {
+    var port = (((data && data.units) || {})[u] || {}).port_name;
+    return port ? u + " (" + port + ")" : u;
+  }
 
   // ---- model ------------------------------------------------------------------------------------------------------------
   // A power row stands for the span_ms before t: vbus_mv is the newest sample, read at t; min and max are of all of them.
@@ -100,9 +105,11 @@
     var end = data.duration_s || 0;
     rows.forEach(function (r) { if (r.t > end) end = r.t; });
     end = Math.max(end, 1);
-    var m = { t0: 0, t1: end, vMax: 5, wMax: 20, steps: (data.outline && data.outline.steps) || [], units: {} };
+    var m = { t0: 0, t1: end, vMax: 5, wMax: 20, steps: (data.outline && data.outline.steps) || [], units: {},
+              list: unitsOf(data), names: {} };
     var vTop = 0, wTop = 0;
-    UNITS.forEach(function (name) {
+    m.list.forEach(function (name) {
+      m.names[name] = unitName(data, name);
       var events = (data.events || []).filter(function (e) { return e.unit === name; });
       var u = pieces((data.units[name] || {}).initial, events, end);
       var trace = vbusTrace(rows.filter(function (r) { return r.kind === "power" && r.unit === name; }), events);
@@ -143,7 +150,7 @@
   }
   function readAt(m, t, near) {
     var out = {};
-    UNITS.forEach(function (name) {
+    m.list.forEach(function (name) {
       var u = m.units[name], o = pieceAt(u.offer, t);
       out[name] = { v: vbusAt(u, t), w: o ? o.w : null, contract: pieceAt(u.contract, t),
                     markers: u.markers.filter(function (x) { return Math.abs(x.t - t) <= (near === undefined ? 0.25 : near); }) };
@@ -185,7 +192,7 @@
     var q = (o.q || "").toLowerCase(), out = [], total = 0;
     rows.forEach(function (r) {
       if (r.t < o.t0 || r.t > o.t1 || !o.kinds[r.kind]) return;
-      if (r.unit ? !o.units[r.unit] : !(o.units.A || o.units.B)) return;
+      if (r.unit ? !o.units[r.unit] : !Object.keys(o.units).some(function (u) { return o.units[u]; })) return;
       if (q && (rowText(r) + " " + (r.detail || []).join(" ")).toLowerCase().indexOf(q) < 0) return;
       total++;
       if (out.length < o.limit) out.push(r);
@@ -224,7 +231,7 @@
     var height = MTOP + MH * (1 + Math.max.apply(null, rowOf.concat([0]))) + 2;
     var id = "clip-" + name;
     var s = '<svg class="lane u-' + name + '" width="' + width + '" height="' + height + '" viewBox="0 0 ' + width + " " + height +
-      '" role="img" aria-label="Unit ' + name + ': VBUS, offered power, contract and events over time">';
+      '" role="img" aria-label="Unit ' + esc(m.names[name]) + ': VBUS, offered power, contract and events over time">';
     s += '<defs><clipPath id="' + id + '"><rect x="' + LEFT + '" y="0" width="' + (right - LEFT) + '" height="' + height + '"/></clipPath></defs>';
     [[YV, [0, m.vMax / 2, m.vMax], " V"], [YW, [0, m.wMax], " W"]].forEach(function (a) {
       a[1].forEach(function (v) {
@@ -312,18 +319,18 @@
     return [c.vendor, c.model, hex(c.vid) + ":" + hex(c.pid)].filter(Boolean).join(" ");
   }
   function headerHtml(d) {
-    var s = '<div class="hrow"><h1>Two-K2 rig: ' + esc(d.scenario) + "</h1>" + pill(d.status) + "</div>";
+    var s = '<div class="hrow"><h1>K2 rig: ' + esc(d.scenario) + "</h1>" + pill(d.status) + "</div>";
     if (d.reason) s += '<p class="reason">' + esc(d.reason) + "</p>";
     s += '<div class="units">';
-    UNITS.forEach(function (name) {
+    unitsOf(d).forEach(function (name) {
       var u = d.units[name];
-      if (!u) return;
       var sync = u.sync || { spread_ms: 0, boots: [] };
       var shift = (sync.boots || []).reduce(function (a, b) { return a + b.shift_ms; }, 0);
       var items = [["K2 port", u.id], ["Chip", u.chip + (u.hw ? " (" + u.hw + ")" : "")], ["Firmware", u.firmware],
                    ["Charger", chargerText(u.charger)], ["Sync spread", num(sync.spread_ms, 1) + " ms"]];
+      if (u.detach_with) items.push(["Detaches with", u.detach_with]);
       if (shift && Math.abs(shift) >= sync.spread_ms) items.push(["K2 clock moved", num(shift, 0) + " ms against the PC (mapped)"]);
-      s += '<section class="ucard u-' + name + '"><h2><i class="key"></i>Unit ' + name + "</h2><dl>" +
+      s += '<section class="ucard u-' + name + '"><h2><i class="key"></i>Unit ' + esc(unitName(d, name)) + "</h2><dl>" +
         items.map(function (i) { return "<dt>" + i[0] + "</dt><dd>" + esc(i[1]) + "</dd>"; }).join("") + "</dl></section>";
     });
     s += "</div>";
@@ -349,9 +356,9 @@
       s += '<section class="step"><h3><button class="k-btn zstep" data-step="' + i + '">Step ' + esc(st.n) + ": " + esc(st.title) + "</button></h3>";
       s += '<p class="k-note">at ' + esc(secs(st.t)) + ": " + esc(st.cmd) + (st.rc ? " (exit " + esc(st.rc) + ")" : "") +
         (st.args ? " " + esc(st.args) : "") + '</p><div class="outcomes">';
-      UNITS.forEach(function (name) {
+      unitsOf(d).forEach(function (name) {
         if (!st.units[name]) return;
-        s += '<div class="u-' + name + '"><h4><i class="key"></i>Unit ' + name + "</h4><ul>" +
+        s += '<div class="u-' + name + '"><h4><i class="key"></i>Unit ' + esc(unitName(d, name)) + "</h4><ul>" +
           st.units[name].map(function (l) { return "<li>" + esc(l) + "</li>"; }).join("") + "</ul></div>";
       });
       s += "</div>" + st.notes.map(function (n) { return '<p class="k-note">' + esc(n) + "</p>"; }).join("") + compare(bounds[i], bounds[i + 1]) + "</section>";
@@ -359,10 +366,10 @@
     return s;
   }
   function readoutHtml(m, t) {
-    if (t === null) return '<p class="k-note">Hover, tap or use the arrow keys on the chart to read both units at one time.</p>';
+    if (t === null) return '<p class="k-note">Hover, tap or use the arrow keys on the chart to read every unit at one time.</p>';
     // one small table, so that the readout covers little of the chart it sits on
-    var r = readAt(m, t), s = '<table><thead><tr><th scope="col">At ' + esc(secs(t)) + "</th>" + UNITS.map(function (name) {
-      return '<th scope="col" class="u-' + name + '"><i class="key"></i>Unit ' + name + "</th>";
+    var r = readAt(m, t), s = '<table><thead><tr><th scope="col">At ' + esc(secs(t)) + "</th>" + m.list.map(function (name) {
+      return '<th scope="col" class="u-' + name + '"><i class="key"></i>Unit ' + esc(m.names[name]) + "</th>";
     }).join("") + "</tr></thead><tbody>";
     var lines = [
       ["VBUS", function (u) {
@@ -373,11 +380,11 @@
       ["Offered", function (u) { return u.w === null ? "none" : num(u.w, 1) + " W"; }],
       ["Contract", function (u) { return u.contract ? u.contract.label : "none"; }]];
     lines.forEach(function (l) {
-      s += '<tr><th scope="row">' + l[0] + "</th>" + UNITS.map(function (name) { return "<td>" + esc(l[1](r[name])) + "</td>"; }).join("") + "</tr>";
+      s += '<tr><th scope="row">' + l[0] + "</th>" + m.list.map(function (name) { return "<td>" + esc(l[1](r[name])) + "</td>"; }).join("") + "</tr>";
     });
     s += "</tbody></table>";
-    UNITS.forEach(function (name) {
-      s += r[name].markers.map(function (x) { return "<p>" + esc("Unit " + name + ": " + x.label + " at " + secs(x.t)) + "</p>"; }).join("");
+    m.list.forEach(function (name) {
+      s += r[name].markers.map(function (x) { return "<p>" + esc("Unit " + m.names[name] + ": " + x.label + " at " + secs(x.t)) + "</p>"; }).join("");
     });
     return s;
   }
@@ -402,7 +409,7 @@
     }).join("");
   }
 
-  var api = { esc: esc, model: model, readAt: readAt, zoom: zoom, pan: pan, clamp: clamp, stepView: stepView, ticks: ticks,
+  var api = { esc: esc, unitsOf: unitsOf, unitName: unitName, model: model, readAt: readAt, zoom: zoom, pan: pan, clamp: clamp, stepView: stepView, ticks: ticks,
     filterRows: filterRows, rowText: rowText, offerDiff: offerDiff, xOf: xOf, tOf: tOf, laneSvg: laneSvg, axisSvg: axisSvg,
     headerHtml: headerHtml, stepsHtml: stepsHtml, readoutHtml: readoutHtml, offersHtml: offersHtml, rowsHtml: rowsHtml };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
