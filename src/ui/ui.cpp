@@ -67,9 +67,7 @@ Ui::Ui() : charger_test_(ctx_)
 #endif
 {
     ctx_.ui = this;
-#ifndef __arm__
-    pages_.push<HomePage>(ctx_);   // the arena is never empty: page_ starts on Home
-#endif
+    build_base(Page::Home);   // the arena is never empty: page_ starts on Home, and init() and the restore_ calls before it use current()
 }
 
 // The rotation page, built on an empty arena (set_page has popped the old one).
@@ -185,7 +183,6 @@ void Ui::init(uint32_t now_ms, bool cancel_resume) {
     lcd::fill(kBg);
     ring_landing_ = true;   // boots in the ring view, on Home
     views_ = 0;             // Numbers and Graph open on their first view
-    if (pages_.depth() == 0) build_base(Page::Home);
     set_page(Page::Home, now_ms);
     ring_landing_ = false;
     ctx_.cables.load();   // the remembered cable selection, before boot_restore's boot-time arming reads it
