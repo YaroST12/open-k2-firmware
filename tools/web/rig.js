@@ -347,10 +347,12 @@
     var hex = function (v) { return ("000" + (v || 0).toString(16)).slice(-4); };
     return [c.vendor, c.model, hex(c.vid) + ":" + hex(c.pid)].filter(Boolean).join(" ");
   }
-  function headerHtml(d) {
-    var s = '<div class="hrow"><h1>K2 rig: ' + esc(d.scenario) + "</h1>" + pill(d.status) + "</div>";
-    if (d.reason) s += '<p class="reason">' + esc(d.reason) + "</p>";
-    s += '<div class="units">';
+  // part: "title" = the name and the result, "units" = the K2s and the notes; none = both
+  function headerHtml(d, part) {
+    var t = '<div class="hrow"><h1>K2 rig: ' + esc(d.scenario) + "</h1>" + pill(d.status) + "</div>";
+    if (d.reason) t += '<p class="reason">' + esc(d.reason) + "</p>";
+    if (part === "title") return t;
+    var s = (part ? "" : t) + '<div class="units">';
     unitsOf(d).forEach(function (name) {
       var u = d.units[name];
       var sync = u.sync || { spread_ms: 0, boots: [] };
@@ -408,7 +410,7 @@
         if (u.v.range) return num(u.v.lo) + " to " + num(u.v.hi) + "\xa0V";   // "V" does not wrap alone
         return num(u.v.v) + " V" + (u.v.hi - u.v.lo > 0.05 ? " (" + num(u.v.lo) + " to " + num(u.v.hi) + ")" : "");
       }],
-      ["Offered", function (u) { return u.w === null ? "none" : num(u.w, 1) + " W"; }],
+      ["Offered", function (u) { return u.w === null ? "none" : num(u.w, 0) + " W"; }],
       ["Contract", function (u) { return u.contract ? u.contract.label : "none"; }]];
     lines.forEach(function (l) {
       s += '<tr><th scope="row">' + l[0] + "</th>" + m.list.map(function (name) { return "<td>" + esc(l[1](r[name])) + "</td>"; }).join("") + "</tr>";
@@ -426,7 +428,7 @@
         return "<li" + (i.mark ? ' class="mark"' : "") + ">" + (i.mark ? (gone ? "gone: " : "new: ") : "") + esc(i.text) + "</li>";
       }).join("") + "</ul>";
     }
-    var watts = function (w) { return w === undefined ? "" : ", " + esc(num(w, 1)) + " W"; };
+    var watts = function (w) { return w === undefined ? "" : ", " + esc(num(w, 0)) + " W"; };
     return '<h2 class="k-h">Unit ' + esc(e.unit) + ": offers at " + esc(secs(e.t)) + '</h2><div class="outcomes">' +
       "<div><h4>Before" + watts(e.old_w) + "</h4>" + list(d.old, true) + "</div>" +
       "<div><h4>After" + watts(e.new_w) + "</h4>" + list(d.new, false) + "</div></div>" +

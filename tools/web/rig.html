@@ -261,6 +261,7 @@ details > summary { cursor: pointer; min-height: 28px; font-weight: 600; margin:
     <div id="simlog"></div>
     <div id="bsum"></div>
   </div>
+  <details id="bunits"><summary>The K2s and the run's notes</summary><div id="bhead2"></div></details>
   <h3 id="bheadh">Findings</h3>
   <div id="bhead"></div>
   <details id="bmore"><summary>Power map, moves between splits and timing</summary>
@@ -356,6 +357,13 @@ details > summary { cursor: pointer; min-height: 28px; font-weight: 600; margin:
   function width() { return Math.max(chart.clientWidth, 200); }
   function put(id, html) { if (drawn[id] !== html) { drawn[id] = html; $(id).innerHTML = html; } }
 
+  // "gz:" + base64 = a long run's text, packed by tools/k2_rig_web.py
+  function unpack(text) {
+    if (text.slice(0, 3) !== "gz:") return Promise.resolve(text);
+    var bin = atob(text.slice(3)), bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+  }
   function load() {
     data = JSON.parse(jsonText);
     rows = jsonlText.split("\n").filter(Boolean).map(function (l) { return JSON.parse(l); });
@@ -364,7 +372,10 @@ details > summary { cursor: pointer; min-height: 28px; font-weight: 600; margin:
     document.title = "K2 rig: " + data.scenario;
     units();
     $("main").hidden = false;
-    put("head", R.headerHtml(data));
+    var walk = !!(data.balance && data.balance.model && data.balance.transitions.length);   // there the diagram comes first
+    put("head", R.headerHtml(data, walk ? "title" : ""));
+    put("bhead2", walk ? R.headerHtml(data, "units") : "");
+    $("bunits").hidden = !walk;
     put("steps", R.stepsHtml(data));
     var n = ((data.outline || {}).steps || []).length;
     $("stepcount").textContent = "(" + n + ")";
@@ -717,7 +728,11 @@ details > summary { cursor: pointer; min-height: 28px; font-weight: 600; margin:
     }).then(function () { if (!done) setTimeout(poll, 1000); });
   }
   if (live) { say("Waiting for the run to start."); poll(); }
-  else load();
+  else if (jsonText.slice(0, 3) !== "gz:" && jsonlText.slice(0, 3) !== "gz:") load();
+  else Promise.all([unpack(jsonText), unpack(jsonlText)]).then(function (t) {
+    jsonText = t[0].trim(); jsonlText = t[1].trim();
+    load();
+  }).catch(function (e) { say("This browser cannot unpack the run's data (" + e.message + "). Use a newer browser."); });
 })();
 </script>
 </body>

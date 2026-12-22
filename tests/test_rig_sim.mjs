@@ -124,6 +124,20 @@ test("the first port's levels: the rules and the total are drawn, and 9 V before
   assert.match(S.summaryHtml(b, 800), /<li>If the first port has only been at 5 V or 9 V, both ports get 70 W\.<\/li>/);
 });
 
+test("a first port that was at 28 V is looked up apart from one that was not; the stop is the best offer up to 20 V", () => {
+  const b = load("highest");
+  const was = go(b, ["A", "attach"], ["A", "epr"], ["A", "release"], ["B", "attach"]);
+  assert.equal(S.history(was.moves[3].before), "A:R+");
+  assert.deepEqual(["A", "B"].map((u) => S.watts(was.state.view[u].w)), ["100 W", "20 W"]);
+  assert.equal(S.watts(go(b, ["A", "attach"], ["A", "ask"], ["A", "release"], ["B", "attach"]).state.view.B.w), "40 W");
+  const stop = b.model.stops.A.filter((s) => s.level === "max")[0];
+  assert.deepEqual(stop.mv, [12000, 20000]);
+  assert.deepEqual(S.stopText(stop), ["up to 20 V", "100 W"]);
+  assert.equal(S.stopSay(stop), "best offer up to 20 V, 100 W");
+  const twelve = go(b, ["A", "attach"], ["A", "epr"], ["B", "attach"], ["B", "ask"]);
+  assert.match(S.nowHtml(b.model, twelve.state.view.B, true, 1), /holds 12 V 1\.67 A/);
+});
+
 test("names from the run are escaped, and the summary draws only what it has", () => {
   const b = JSON.parse(JSON.stringify(history));
   b.model.ports[0].name = "<i>C1</i>";
