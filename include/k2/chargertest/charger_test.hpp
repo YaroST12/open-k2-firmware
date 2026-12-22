@@ -1354,9 +1354,9 @@ private:
     bool sweep_floor_ K2_BSS_INIT(false);     // the QC3 sweep was moved up to the charger's floor (Reason::QcFloor at its pass)
     bool sweep_scp_floor_ K2_BSS_INIT(false); // the SCP sweep's first taken point lay above its listed min (Reason::ScpFloor at its pass)
     uint16_t sweep_scp_min_ K2_BSS_INIT(0);   // that listed min (fc caps), kept in the ScpFloor row's mv for its caution
-    pd::TrackScan sweep_scan_;
+    K2_BSS_OBJ(pd::TrackScan, sweep_scan_);
     ctsweep::Refiner sweep_ref_;
-    ctsweep::Summary sweep_off_ K2_BSS_ZERO;   // extrema / out-of-band / pre-onset track error from off-grid 20 mV points
+    K2_BSS_OBJ(ctsweep::Summary, sweep_off_);   // extrema / out-of-band / pre-onset track error from off-grid 20 mV points
     bool qc3_sweep_top(const Input&, Step&);   // request(): the QC3 sweep's top from the run's QC2 passes; true = QC2 ran, no level above 5 V
     void sweep_begin(const Step&, const Input&);   // request(): the point range from the row's PDO word, the row's record reset
     void sweep_ask(const Input&, const Step&, unsigned mv);   // the Request of one point (or step-back point) through the gate
@@ -1429,7 +1429,7 @@ private:
     // Sink Hard Resets sent when the release started: a later one is the sink's own last resort for a release that did not
     // bring VBUS down (pattern budget-reannounce-mid-run), a recovery and not a lost source.
     uint32_t rel_hr_ K2_BSS_INIT(0);
-    HandoverInfo handover_ K2_BSS_ZERO;
+    K2_BSS_OBJ(HandoverInfo, handover_);
     // The units of the run in execution order (the rows are laid out in the same order) and the one running.
     std::array<Unit, kMaxUnits> order_ K2_BSS_ZERO;
     bool rel_rd_ K2_BSS_INIT(false);         // the Rd off that answers a D+/D- release which left VBUS up: its end checks VBUS before going on

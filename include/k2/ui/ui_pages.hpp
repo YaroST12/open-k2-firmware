@@ -71,6 +71,7 @@ class Ui;
 
 // State every page reads; owned by Ui, filled in its tick().
 struct UiContext {
+    UiContext() {}   // the K2_BSS_OBJ members delete the implicit default constructor
     struct Frozen {
         power::Metrics pm K2_BSS_ZERO;
         std::optional<adc::Reading> analog;
@@ -160,8 +161,8 @@ struct UiContext {
     LiveTracker live;                           // Stale lifecycle (design 6.6): when VBUS was last present
 
     // --- Frequently accessed structs (all well under 1024 B from UiContext*) ---
-    power::Metrics pm K2_BSS_ZERO;              // what the screen shows: One Euro smoothed (Settings > Smoothing)
-    power::Metrics pm_avg K2_BSS_ZERO;          // the 128-sample average: the charger test's current, link detection
+    K2_BSS_OBJ(power::Metrics, pm);              // what the screen shows: One Euro smoothed (Settings > Smoothing)
+    K2_BSS_OBJ(power::Metrics, pm_avg);          // the 128-sample average: the charger test's current, link detection
     // Shared transient floating toast pill (Option B: 16 px bottom-center overlay, ~2.5 s auto-expiry).
     Toast toast;
     Remembered keep;
@@ -171,7 +172,7 @@ struct UiContext {
     home::Extremes extremes;
     EnergyMeter meter;
     vooc::Live vooc K2_BSS_ZERO;                // inline VOOC monitor: a proven session now + the last raw 0x82 reply (fastcharge::vooc_live)
-    pd::VbusPulse vbus_pulse K2_BSS_ZERO;       // VBUS pulsing with no sink (usb-a-sink-probe-pulse), fed every tick from vbus_fast_mv
+    K2_BSS_OBJ(pd::VbusPulse, vbus_pulse);       // VBUS pulsing with no sink (usb-a-sink-probe-pulse), fed every tick from vbus_fast_mv
     Frozen last;                                // the last steady live snapshot (Ui::note_last: a falling VBUS or a released contract never lands here)
 
     // --- Large buffers last (keep all hot fields above well under 4096 B) ---
@@ -656,23 +657,23 @@ private:
     charger_test::Options options_ = [] { charger_test::Options o; o.sweep_depth = ctsweep::Depth::Step200; return o; }();
     charger_test::Summary summary_;
     StrBuf<32> message_;
-    report_card::ListWarn warn_ K2_BSS_ZERO;         // ListWarn: the last list's and the offered one's difference (12 B; the texts are built when painted)
+    K2_BSS_OBJ(report_card::ListWarn, warn_);         // ListWarn: the last list's and the offered one's difference (12 B; the texts are built when painted)
     pd::StartWait wait_;                             // Waiting: the VBUS / caps judgement, the attach scan pace and the one retry
     waitplus::PlusWatch plus_watch_;                 // paces the [WAKE] lines while + is held in Waiting (and 2 s after)
     pd::RdGap wait_gap_;                             // the Rd-off between the two attempts (and the warm START's detach gap)
     charger_journal::ResumeGate gate_;
-    charger_journal::RunMeta arm_meta_ K2_BSS_ZERO;
-    ctcable::Choice resume_cable_ K2_BSS_ZERO;       // the journaled identity of that run, re-armed by reapply_cable()
-    ctcable::Choice run_cable_ K2_BSS_ZERO;          // the identity of the current / last run
+    K2_BSS_OBJ(charger_journal::RunMeta, arm_meta_);
+    K2_BSS_OBJ(ctcable::Choice, resume_cable_);       // the journaled identity of that run, re-armed by reapply_cable()
+    K2_BSS_OBJ(ctcable::Choice, run_cable_);          // the identity of the current / last run
     ctcable::Facts run_facts_ K2_BSS_ZERO;           // its VID / PID / limits, for the report card
     result_layout::CompactRow result_row_ K2_BSS_ZERO;
-    result_layout::LinePick result_line_ K2_BSS_ZERO;
+    K2_BSS_OBJ(result_layout::LinePick, result_line_);
     char result_label_[10] K2_BSS_ZERO;
     char card_name_[24];                             // saved card name of this run, the Results heading
     char mfr_[13];                                   // Manufacturer_Info name from the source probe, only used to name the card
     char run_cable_name_[ctcable::kNameLen];
     std::array<uint8_t, report_card::kSideIdent> ident_;
-    report_card::Identity card_id_ K2_BSS_ZERO;
+    K2_BSS_OBJ(report_card::Identity, card_id_);
 #ifdef __arm__
     union { report_card::ListTag list_; };           // all-zero default state (.bss already zeroed)
     union { raguard::PeakWindow guard_; };           // all-zero default state (.bss already zeroed)

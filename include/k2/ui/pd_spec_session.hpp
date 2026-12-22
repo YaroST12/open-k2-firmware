@@ -333,8 +333,8 @@ private:
     std::uint32_t vid_t0_ K2_BSS_ZERO;
     std::uint32_t cable_req0_ K2_BSS_INIT(0);       // emk_spoof::requests() when the identity went on: more = the charger read it
     std::uint32_t save_t_ K2_BSS_INIT(0);           // the first save try's poll time (the give-up clock; 0 = not tried yet)
-    std::span<std::uint8_t> pool_ K2_BSS_ZERO;      // borrowed from ChargerTestSession
-    std::span<std::uint8_t> probes_ K2_BSS_ZERO;    // its bytes past the record pool (pdspec::ProbeState)
+    K2_BSS_OBJ(std::span<std::uint8_t>, pool_);      // borrowed from ChargerTestSession
+    K2_BSS_OBJ(std::span<std::uint8_t>, probes_);    // its bytes past the record pool (pdspec::ProbeState)
     std::uint16_t run_no_ K2_BSS_INIT(0);
     std::uint16_t wait_families_ K2_BSS_INIT(0);
     std::uint16_t seg_fam_ K2_BSS_ZERO;            // with seg_opts_: what the segment's START asked (the next one asks the same)
@@ -358,14 +358,14 @@ private:
     char mfr_[13] K2_BSS_ZERO;             // the charger's manufacturer text
 
     // --- Medium structs & buffers ---
-    report_card::ListWarn warn_ K2_BSS_ZERO;   // what differs (12 B)
+    K2_BSS_OBJ(report_card::ListWarn, warn_);   // what differs (12 B)
     // The Rd-off gap before a plain attach: the retry's, the plain wake's, and a dark give-up's (it outlives the wait).
     pd::RdGap gap_;
     pd::StartWait wait_;                   // the VBUS wait, the scan pace and the one retry (the plain wake stands in for it: mark_retried)
     // Latched when the run ends: a stepped write is made again each pass from the same inputs (report_card::hw::Scope).
-    report_card::Context save_cx_ K2_BSS_ZERO;                             // a new card's fw, boots, uptime
+    K2_BSS_OBJ(report_card::Context, save_cx_);                             // a new card's fw, boots, uptime
     std::array<std::uint8_t, provenance::kBytes> save_prov_ K2_BSS_ZERO;   // the section's provenance (prov_now)
-    report_card::Identity id_ K2_BSS_ZERO;                                 // the charger of the run (note_identity)
+    K2_BSS_OBJ(report_card::Identity, id_);                                 // the charger of the run (note_identity)
     StrBuf<28> foot_;
     // fresh_: the wait's Get_Source_Cap once the source read the presented cable (fresh_poll). list_: the list the run saw (id_.list
     // points at it), cls filled from cable_cls_ at the save. judged_: what the runs of this START have judged (list_epoch.hpp).
