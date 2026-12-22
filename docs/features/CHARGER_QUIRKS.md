@@ -1206,6 +1206,7 @@ Ports (operator, 2026-11-10): C1 and C2 are the 120 W ports (20 V 6 A with the X
     later it re-announced 5 -> 4 PDOs (`budget-reannounce-mid-run`, shared-budget re-split).
   - No shared-bus voltage and no PPS collapse behind these two chargers: `shared-bus-split` and `pps-off-at-no-load` were
     seen only behind the Baseus 140 W top port (which balances its ports by cutting power, see its section).
+- Fed by an Anker IQ4, two K2s on its outputs with no load (2026-12-22, `k2_rig` join-leave, ask-both, swap, replug): one output in use lists 35 W (5/9 V 3 A, 12 V 2.91 A, 15 V 2.33 A, 20 V 1.75 A, PPS 3.3-11 V 3.85 A); with both in use each lists 17 W (5/9 V 1.5 A, 12 V 1.41 A, 15 V 1.13 A, 20 V 0.85 A) and no PPS. An even split by count, not by request: both hold 20 V (19.7 V) at once and neither list moves. The first output's new list comes 0.32 to 0.37 s after the other K2's `pd attach`, with no VBUS cut and no Hard Reset; the 35 W list returns when the other output is free. Same result with either K2 first.
 
 ### Huawei SuperCharge 100W HW-200500C02 (USB-C: PD 5/9/12/15 V 3 A, 20 V 2.25 A, PPS 3.6-11 V 6 A and 3.6-20 V 6 A; USB-A: QC2/QC3/QC3+, FCP, SCP, AFC)
 - 2026-12-17, 1.4.2-1094-0194b8f2, K2 HW Q7.03 (INA237), K2 top plug straight into the port, nothing else on the charger. Medium run: 38 pass / 1 fail / 17 skip. Deep run: 39 pass / 3 caution / 3 fail / 20 skip. QC2 / QC3 / FCP / AFC pass; SCP 5 / 10 / 20 / 4.5 V pass.
