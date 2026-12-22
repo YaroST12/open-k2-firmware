@@ -70,6 +70,50 @@ test("VBUS: min/max band, a folded row covers its span, a silence breaks the lin
   assert.equal(a[1][0].t, 8);
 });
 
+const wide = (t, mv, span_ms, lo, hi) => power(t, "A", mv, { span_ms, vbus_min: lo, vbus_max: hi });
+const ramp = [power(1.0, "A", 5000), wide(1.6, 9621, 550, 4999, 9621), power(1.65, "A", 18836), power(1.7, "A", 19974)];
+const line = (rows, events) => R.model({ ...data, events: events || [] }, rows).units.A;
+
+test("VBUS: a folded window across an edge holds the last level up to the event, never the window's own reading", () => {
+  const u = line(ramp, [ev(1.7, "A", "vbus_level", "VBUS 5.0 V to 20.0 V")]);
+  assert.equal(u.vbus.length, 1);
+  assert.deepEqual(u.vbus[0].map((p) => [p.t, p.v]),
+    [[1.0, 5], [1.6, 5], [1.6, 9.621], [1.65, 18.836], [1.7, 19.974]]);
+  assert.deepEqual(u.folds.map((f) => [f.lo, f.hi, f.band]), [[4.999, 9.621, false]]);
+  // the event inside the window places the edge there
+  const inside = line([power(1.0, "A", 5000), wide(2.0, 20000, 950, 4999, 20000)],
+    [ev(1.4, "A", "vbus_level", "VBUS 5.0 V to 20.0 V")]);
+  assert.deepEqual(inside.vbus[0].map((p) => [p.t, p.v]), [[1.0, 5], [1.4, 5], [1.4, 20], [2.0, 20]]);
+  // a dip that the two levels do not explain stays visible as the band
+  const dip = line([power(1.0, "A", 5000), wide(2.0, 5000, 950, 0, 5010)], [ev(2.0, "A", "vbus_cut", "VBUS cut")]);
+  assert.deepEqual(dip.folds.map((f) => f.band), [true]);
+});
+
+test("VBUS: a folded window across an edge without an event is the min to max band only", () => {
+  const u = line(ramp);
+  assert.deepEqual(u.vbus.map((s) => s.map((p) => [p.t, p.v])), [[[1.0, 5]], [[1.6, 9.621], [1.65, 18.836], [1.7, 19.974]]]);
+  assert.equal(u.folds.length, 1);
+  assert.ok(Math.abs(u.folds[0].t0 - 1.05) < 1e-9 && u.folds[0].t1 === 1.6 && u.folds[0].band);
+  // an event already behind the last sample is not this window's edge
+  assert.equal(line(ramp, [ev(1.0, "A", "vbus_level", "old")]).vbus.length, 2);
+  const m2 = R.model({ ...data, events: [] }, ramp);
+  assert.match(R.laneSvg(m2, "A", [0, 3], 500), /<rect class="band"/);
+  assert.ok(R.model({ ...data, events: [] }, [power(1.0, "A", 5000), wide(2.0, 5000, 950, 5000, 28000)]).vMax >= 28);
+});
+
+test("VBUS: a quiet folded window stays a flat line at its level", () => {
+  const u = line([power(0.5, "A", 5000), wide(1.5, 5002, 950, 4990, 5012)]);
+  assert.equal(u.folds.length, 0);
+  assert.deepEqual(u.vbus[0].map((p) => [Math.round(p.t * 100) / 100, p.v]), [[0.5, 5], [0.55, 5.002], [1.5, 5.002]]);
+});
+
+test("reading a folded window says its range, not one value", () => {
+  const m2 = R.model({ ...data, events: [ev(1.7, "A", "vbus_level", "x")] }, ramp);
+  assert.match(R.readoutHtml(m2, 1.3), /<td>5 to 9\.62\sV<\/td>/);
+  assert.match(R.readoutHtml(m2, 1.62), /<td>9\.62 V<\/td>|<td>18\.84 V<\/td>/);
+  assert.match(R.readoutHtml(m2, 1.0), /<td>5 V<\/td>/);
+});
+
 test("markers: offers changed, EPR bit, VBUS cut, Hard Reset, asked reboot; a first listing is not a change", () => {
   assert.deepEqual(m.units.A.markers.map((x) => x.kind), ["reboot_asked"]);
   assert.deepEqual(m.units.B.markers.map((x) => x.kind), ["epr_off", "vbus_cut", "hard_reset"]);

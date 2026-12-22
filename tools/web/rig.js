@@ -9,6 +9,9 @@
   var LEFT = 40, RIGHT = 8;              // px: the y labels, the right margin
   var MIN_SPAN = 0.1;                    // s: the closest zoom
   var BREAK_S = 2.5;                     // a silence this long breaks the VBUS line (a steady VBUS still gives a row a second)
+  var WIDE_V = 0.5;                      // V: a folded row with min and max further apart than this held no one level
+  var LATE_S = 0.35;                     // s: the event of an edge may come this long after the window that saw it first
+  var EDGES = ["vbus_level", "vbus_cut", "vbus_back"];
   var MARKS = {                          // kind -> letter, words
     offers: ["O", "offers changed"], epr_off: ["E", "EPR-capable bit cleared"], epr_on: ["E", "EPR-capable bit set again"],
     vbus_cut: ["C", "VBUS cut"], hard_reset: ["H", "Hard Reset"], reboot: ["R", "K2 rebooted"],
@@ -22,20 +25,37 @@
   function secs(t) { return num(t, 3) + " s"; }
 
   // ---- model ------------------------------------------------------------------------------------------------------------
-  function vbusSegments(rows) {
-    var segs = [], seg = null, last = -1e9;
+  // A power row stands for the span_ms before t: vbus_mv is the newest sample, read at t; min and max are of all of them.
+  // A wide window held no one level. The line keeps the level before it up to the edge's event; with no event it stops,
+  // and the window shows only its min to max band.
+  function vbusTrace(rows, events) {
+    var segs = [], folds = [], seg = null, last = -1e9;
+    var edges = events.filter(function (e) { return EDGES.indexOf(e.event) >= 0; });
+    function at(t, v) { return { t: t, v: v, lo: v, hi: v }; }
     rows.forEach(function (r) {
       var span = (r.span_ms || 0) / 1000;
       if (r.valid === false || r.vbus_mv === undefined) { seg = null; return; }
       var p = { t: r.t, v: r.vbus_mv / 1000, lo: (r.vbus_min === undefined ? r.vbus_mv : r.vbus_min) / 1000,
                 hi: (r.vbus_max === undefined ? r.vbus_mv : r.vbus_max) / 1000 };
-      var from = Math.max(r.t - span, seg ? last : 0);     // a folded row stands for the span before it
+      var from = Math.max(r.t - span, seg ? last : 0);
       if (!seg || from - last > BREAK_S) { seg = []; segs.push(seg); from = Math.max(r.t - span, 0); }
-      if (span > 0.3 && r.t - from > 0.05) seg.push({ t: from, v: p.v, lo: p.lo, hi: p.hi });
+      if (span > 0 && p.hi - p.lo > WIDE_V) {
+        var prev = seg[seg.length - 1], f = { t0: from, t1: r.t, lo: p.lo, hi: p.hi, band: true };
+        var edge = prev && edges.filter(function (e) { return e.t > prev.t && e.t <= r.t + LATE_S; })[0];
+        folds.push(f);
+        p = at(r.t, p.v);
+        if (edge) {
+          var e = Math.max(Math.min(edge.t, r.t), from);
+          seg.push(at(e, prev.v));
+          if (e < r.t) seg.push(at(e, p.v));
+          // a dip or a spike that the two levels do not explain stays in sight
+          f.band = f.lo < Math.min(prev.v, p.v) - WIDE_V || f.hi > Math.max(prev.v, p.v) + WIDE_V;
+        } else if (prev) { seg = []; segs.push(seg); }
+      } else if (span > 0.3 && r.t - from > 0.05) seg.push({ t: from, v: p.v, lo: p.lo, hi: p.hi });
       seg.push(p);
       last = r.t;
     });
-    return segs;
+    return { segs: segs, folds: folds };
   }
   // Events in time order -> the offered W and the contract as [t0, t1) pieces; a gap = nothing known.
   function pieces(initial, events, t1) {
@@ -85,13 +105,16 @@
     UNITS.forEach(function (name) {
       var events = (data.events || []).filter(function (e) { return e.unit === name; });
       var u = pieces((data.units[name] || {}).initial, events, end);
-      u.vbus = vbusSegments(rows.filter(function (r) { return r.kind === "power" && r.unit === name; }));
+      var trace = vbusTrace(rows.filter(function (r) { return r.kind === "power" && r.unit === name; }), events);
+      u.vbus = trace.segs;
+      u.folds = trace.folds;
       u.markers = [];
       events.forEach(function (e) {
         var k = markKind(e);
         if (k) u.markers.push({ t: e.t, kind: k, short: MARKS[k][0], label: MARKS[k][1], event: e });
       });
       u.vbus.forEach(function (s) { s.forEach(function (p) { if (p.hi > vTop) vTop = p.hi; }); });
+      u.folds.forEach(function (f) { if (f.hi > vTop) vTop = f.hi; });
       u.offer.forEach(function (o) { if (o.w > wTop) wTop = o.w; });
       m.units[name] = u;
     });
@@ -101,11 +124,16 @@
   }
 
   // ---- reading and moving ------------------------------------------------------------------------------------------------
+  // The VBUS reading at t: the range of a wide window that covers t, else the nearest point (of two at one time, the later).
+  function vbusAt(u, t) {
+    var f = u.folds.filter(function (x) { return t >= x.t0 && t <= x.t1; })[0];
+    return f ? { range: true, lo: f.lo, hi: f.hi } : sampleAt(u.vbus, t);
+  }
   function sampleAt(segs, t) {
     var best = null;
     segs.forEach(function (s) {
       if (t < s[0].t - 0.5 || t > s[s.length - 1].t + 1) return;
-      s.forEach(function (p) { if (!best || Math.abs(p.t - t) < Math.abs(best.t - t)) best = p; });
+      s.forEach(function (p) { if (!best || Math.abs(p.t - t) <= Math.abs(best.t - t)) best = p; });
     });
     return best;
   }
@@ -117,7 +145,7 @@
     var out = {};
     UNITS.forEach(function (name) {
       var u = m.units[name], o = pieceAt(u.offer, t);
-      out[name] = { v: sampleAt(u.vbus, t), w: o ? o.w : null, contract: pieceAt(u.contract, t),
+      out[name] = { v: vbusAt(u, t), w: o ? o.w : null, contract: pieceAt(u.contract, t),
                     markers: u.markers.filter(function (x) { return Math.abs(x.t - t) <= (near === undefined ? 0.25 : near); }) };
     });
     return out;
@@ -206,6 +234,11 @@
     s += text("plab", LEFT, VTOP - 5, "VBUS") + text("plab", LEFT, WTOP - 5, "Offered") + text("ylab", LEFT - 4, CTOP + 12, "PD", "end");
     s += '<g clip-path="url(#' + id + ')">';
     m.steps.forEach(function (st) { if (st.t >= view[0] && st.t <= view[1]) s += line("stepline", X(st.t), 2, X(st.t), height - 2); });
+    u.folds.forEach(function (f) {
+      if (!f.band || !shown(f.t0, f.t1)) return;
+      s += '<rect class="band" x="' + f1(X(f.t0)) + '" y="' + f1(YV(f.hi)) + '" width="' + f1(Math.max(X(f.t1) - X(f.t0), 1)) +
+        '" height="' + f1(Math.max(YV(f.lo) - YV(f.hi), 1)) + '"/>';
+    });
     u.vbus.forEach(function (seg) {
       if (!shown(seg[0].t, seg[seg.length - 1].t)) return;
       var hi = seg.map(function (p) { return f1(X(p.t)) + "," + f1(YV(p.hi)); });
@@ -332,7 +365,11 @@
       return '<th scope="col" class="u-' + name + '"><i class="key"></i>Unit ' + name + "</th>";
     }).join("") + "</tr></thead><tbody>";
     var lines = [
-      ["VBUS", function (u) { return u.v ? num(u.v.v) + " V" + (u.v.hi - u.v.lo > 0.05 ? " (" + num(u.v.lo) + " to " + num(u.v.hi) + ")" : "") : "no sample"; }],
+      ["VBUS", function (u) {
+        if (!u.v) return "no sample";
+        if (u.v.range) return num(u.v.lo) + " to " + num(u.v.hi) + "\xa0V";   // "V" does not wrap alone
+        return num(u.v.v) + " V" + (u.v.hi - u.v.lo > 0.05 ? " (" + num(u.v.lo) + " to " + num(u.v.hi) + ")" : "");
+      }],
       ["Offered", function (u) { return u.w === null ? "none" : num(u.w, 1) + " W"; }],
       ["Contract", function (u) { return u.contract ? u.contract.label : "none"; }]];
     lines.forEach(function (l) {
