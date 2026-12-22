@@ -792,6 +792,78 @@ def rle_runs(px):
     return bytes(out)
 
 
+class UsbLinkDetail(unittest.TestCase):
+    """usblink / identity: the mode and product VDOs, and the one verdict per link. The words are what a Thunderbolt 3 dock sent."""
+    SUMMARY = bytes([4, 0, 2, 2, 0, 0x10, 0x27, 0, 0]) + b"USB 3.2 Gen2 10G (adv)"
+    DOCK = struct.pack("<4B5I", 5, 5, 1 | 4 << 2, 3, 0x00000001, 0x00003C46, 0, 0, 0)
+
+    def link(self, detail=None):
+        summary, detail = self.SUMMARY, self.DOCK if detail is None else detail
+
+        class Link:
+            def call(self, cmd, payload=b""):
+                if cmd == kr.CMD_USB_LINK and payload == b"\x01":
+                    if not detail:
+                        raise kr.RemoteError(3, cmd)   # BadLength: firmware before the detail block
+                    return kr.parse_response(rsp(cmd, 1, 0, detail))
+                assert cmd == kr.CMD_USB_LINK and payload == b"", (cmd, payload)
+                return kr.parse_response(rsp(cmd, 1, 0, summary))
+
+        return Link()
+
+    def test_dock_read(self):
+        r = kr.cmd_usblink(self.link(), None)
+        self.assertEqual(r["partner_tbt"], "Thunderbolt 3, mode read")
+        self.assertEqual(r["partner_dp"], "DisplayPort source, pins CDEF, mode read")
+        self.assertEqual(r["cable_allows"], "Thunderbolt 3 at 40G")
+        d = r["detail"]
+        self.assertEqual((d["tbt_seen"], d["dp_seen"], d["cable_tbt_gbps"]), ("read", "read", 40))
+        self.assertEqual(d["tbt_mode"], {"raw": "0x00000001", "adapter": "legacy", "intel_specific": False,
+                                         "vendor_b0": False, "vendor_b1": False})
+        self.assertEqual(d["dp_mode"], {"raw": "0x00003C46", "role": "source", "pins": "CDEF", "receptacle": True,
+                                        "signalling": "HBR3"})
+        self.assertIsNone(d["ufp_vdo"])
+        text = kr.render("usblink", r)
+        self.assertEqual(text.splitlines()[0].split()[0], "ok")
+        for s in ("text=USB 3.2 Gen2 10G (adv)", "Thunderbolt 3, mode read: adapter legacy",
+                  "DisplayPort source, pins CDEF, mode read: HBR3, receptacle", "cable allows: Thunderbolt 3 at 40G"):
+            self.assertIn(s, text)
+
+    def test_outcomes_without_a_mode(self):
+        for seen, want in ((1, "Thunderbolt listed"), (2, "Thunderbolt listed, Discover Modes NAK"),
+                           (3, "Thunderbolt listed, Discover Modes BUSY"), (4, "Thunderbolt listed, no reply to Discover Modes")):
+            r = kr.cmd_usblink(self.link(struct.pack("<4B5I", seen, 0, 0, 1, 0, 0, 0, 0, 0)), None)
+            self.assertEqual(r["partner_tbt"], want)
+            self.assertNotIn("partner_dp", r)
+            self.assertEqual(r["cable_allows"], "not read")
+            self.assertIsNone(r["detail"]["tbt_mode"])
+
+    def test_entered_and_class_words(self):
+        r = kr.cmd_usblink(self.link(struct.pack("<4B5I", 6, 6, 1 | 1 << 2, 3, 0, 0, 0, 0, 0)), None)
+        self.assertEqual(r["partner_tbt"], "Thunderbolt 3, entered on the wire")
+        self.assertEqual(r["partner_dp"], "DisplayPort, entered on the wire")
+        self.assertEqual(r["cable_allows"], "Thunderbolt speed not stated")
+
+    def test_vdos(self):
+        d = kr.decode_usb_detail(struct.pack("<4B5I", 5, 0, 1 | 3 << 2 | 2, 1, 0x84010001, 0, 0x02EA0001,
+                                             0x6B80000B, 0x45800000))
+        self.assertEqual(d["tbt_mode"]["adapter"], "TBT3")
+        self.assertEqual((d["tbt_mode"]["intel_specific"], d["tbt_mode"]["vendor_b1"]), (True, True))
+        self.assertEqual(d["cable"], {"active": True, "speed_code": 3})
+        self.assertEqual((d["cable_tbt_mode"]["speed"], d["cable_tbt_mode"]["retimer"], d["cable_tbt_mode"]["active"]),
+                         ("10G", True, True))
+        self.assertEqual(d["cable_tbt_gbps"], 20)
+        self.assertEqual(d["ufp_vdo"], {"raw": "0x6B80000B", "device": ["USB2", "billboard", "USB4"],
+                                        "alt_modes": ["TBT3"], "speed_code": 3})
+        self.assertEqual(d["dfp_vdo"], {"raw": "0x45800000", "host": ["USB2", "USB4"]})
+
+    def test_older_firmware_keeps_the_summary(self):
+        r = kr.cmd_usblink(self.link(detail=b""), None)
+        self.assertEqual(r["text"], "USB 3.2 Gen2 10G (adv)")
+        self.assertNotIn("detail", r)
+        self.assertNotIn("partner_tbt", r)
+
+
 class Screenshot(unittest.TestCase):
     def setUp(self):
         # a K2 on this desk must not turn the fake-transport tests into CDC ones

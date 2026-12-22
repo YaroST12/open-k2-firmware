@@ -1648,12 +1648,20 @@ constexpr size_t kMatchMaxRows = 11;
 // b2 billboard), mbps u32, text...]. family: 0 unknown 1 low speed 2 full speed 3 USB2 4 USB3.2 5 USB4 6 USB4v2;
 // tbt 0..3 = none / TBT3 / TBT4 / TBT5; confidence 0..3 = none / hint / advertised / negotiated; source 0 none
 // 1 D+/D- 2 identity 3 cable 4 Enter_USB 5 Enter_Mode TBT 6 DP alt 7 Data_Reset; text is the short UI line.
+// Request byte 1 asks for the detail block instead (older firmware: BadLength): [tbt_seen, dp_seen (usblink::AltSeen:
+// 0 none 1 listed 2 NAK 3 busy 4 no reply 5 read 6 entered), cable (b0 e-marker seen, b1 active, b4:2 USB speed code),
+// adv (b0 Thunderbolt listed, b1 DisplayPort listed), tbt_mode u32, dp_mode u32, cable_tbt u32, ufp_vdo u32,
+// dfp_vdo u32]: the words as sent, 0 = not read.
 struct UsbLinkSnapshot {
     uint8_t family = 0, tbt = 0, conf = 0, source = 0, flags = 0;
     uint32_t mbps = 0;
     std::array<char, 28> text{};
     uint8_t text_len = 0;
+    uint8_t tbt_seen = 0, dp_seen = 0, cable = 0, adv = 0;
+    uint32_t tbt_mode = 0, dp_mode = 0, cable_tbt = 0, ufp_vdo = 0, dfp_vdo = 0;
 };
+constexpr size_t kUsbLinkDetail = 4 + 5 * 4;
+static_assert(kUsbLinkDetail <= kMaxRspPayload);
 // MEMORY payload: the memstat::Snapshot on the wire (see the 0x36 block above).
 using MemorySnapshot = memstat::Snapshot;
 constexpr size_t kMemoryPayload = 11 * 4 + 2 + 1 + 1 + 4 + 6;
@@ -1939,7 +1947,7 @@ size_t encode_emarker(std::span<uint8_t> out, const EmarkerSnapshot &e, uint8_t 
 size_t encode_identity(std::span<uint8_t> out, const IdentitySnapshot &s);
 size_t encode_pd_trigger(std::span<uint8_t> out, const PdTriggerSnapshot &s);
 size_t encode_match(std::span<uint8_t> out, const MatchSnapshot &s);
-size_t encode_usb_link(std::span<uint8_t> out, const UsbLinkSnapshot &s);
+size_t encode_usb_link(std::span<uint8_t> out, const UsbLinkSnapshot &s, bool detail);
 size_t encode_memory(std::span<uint8_t> out, const MemorySnapshot &s);
 size_t encode_fs_check(std::span<uint8_t> out, const FsCheckInfo &c);
 size_t encode_fs_scrub(std::span<uint8_t> out, const FsScrubInfo &s);
@@ -2426,7 +2434,8 @@ template <Backend B>
     case Cmd::Memory:
         return static_cast<int32_t>(encode_memory(o, backend.memory()));
     case Cmd::UsbLink:
-        return static_cast<int32_t>(encode_usb_link(o, backend.usb_link()));
+        if (!p.empty() && p[0] != 1) return kErrBadArg;
+        return static_cast<int32_t>(encode_usb_link(o, backend.usb_link(), !p.empty()));
     case Cmd::PdMatch:
         return static_cast<int32_t>(encode_match(o, backend.match_info()));
     default:
@@ -3241,7 +3250,7 @@ static_assert(cmd_groups_valid(), "all kCmdIds must fit in kCmdGroupTable");
 // bad length, or whose body is compiled out in some builds (UnknownCmd there for any length).
 constexpr uint8_t cmd_len_mask(Cmd cmd) {
     switch (cmd) {
-    case Cmd::Reboot: case Cmd::GetIdentity: case Cmd::Memory: case Cmd::UsbLink: case Cmd::PdMatch:
+    case Cmd::Reboot: case Cmd::GetIdentity: case Cmd::Memory: case Cmd::PdMatch:
     case Cmd::PdRelease: case Cmd::Stop: case Cmd::PdTriggerStatus: case Cmd::AdcRaw: case Cmd::PdDetach:
         return 0x01;   // none
     case Cmd::SetPage: case Cmd::ChargerHunt: case Cmd::ChargerSweep: case Cmd::ChargerAvsSweep: case Cmd::ChargerScpSweep:
@@ -3250,7 +3259,7 @@ constexpr uint8_t cmd_len_mask(Cmd cmd) {
         return 0x02;   // 1
     case Cmd::Log: case Cmd::Ping: case Cmd::GetState: case Cmd::GetPdos: case Cmd::GetEmarker: case Cmd::Screenshot:
     case Cmd::ChargerSvoocCap: case Cmd::ChargerSweepDepth: case Cmd::PdReset: case Cmd::PdHandback: case Cmd::EmarkerProbe:
-    case Cmd::Ripple:
+    case Cmd::Ripple: case Cmd::UsbLink:
         return 0x03;   // 0 or 1
     case Cmd::Action: case Cmd::AppleRead: return 0x06;              // 1 or 2
     case Cmd::Button: case Cmd::BootInfo: return 0x08;               // 3
