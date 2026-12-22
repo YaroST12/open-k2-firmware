@@ -967,7 +967,7 @@ attaches, B joins, B leaves, A leaves).
 python3 tools/k2_rig.py --list                                          # the built-in scenarios
 python3 tools/k2_rig.py run ask-both --a <id> --b <id> --dry-run        # the commands only, touches nothing
 python3 tools/k2_rig.py run ask-both --a <id> --b <id> --out $PWD/runs/<name>
-python3 tools/k2_rig.py report $PWD/runs/<name>                         # rebuild the merged files, no K2
+python3 tools/k2_rig.py report $PWD/runs/<name>                         # rebuild the merged files and view.html, no K2
 python3 tools/k2_rig.py run ask-both --a <id> --b <id> --out $PWD/runs/<name> --web [--port N]
 python3 tools/k2_rig.py view $PWD/runs/<name>                           # write view.html, no K2
 python3 tools/k2_rig.py watch --a <id> --b <id> --out $PWD/runs/<name> [--web]   # you plug; it records
@@ -1043,6 +1043,16 @@ python3 tools/k2_rig.py balance --a <id> --b <id> [--c <id>] --name-a C1 --name-
   attached; or released it less than some time before) and give the best with its count and the steps that do not fit,
   or say that no simple rule fits (under 90 %, under 4 visits, or more than two splits). The power map shows each
   variant with its condition and the watts of the ports together.
+- `balance` and `report` write `view.html` with nothing filled in by hand. The Balance section starts with the charger: its
+  ports by name, a slider each and one bar of the watts offered, split by port, up to the highest total seen. The stops are
+  the states the run measured for that port. Moving one plays what the charger did in the recordings after the same sequence
+  of moves, with the median times (real time, 5 times slower, or skip), then says it in one sentence with its count and links
+  to the steps. "no data" under a stop, or "Not measured": the run has no recording of that move from there.
+- Below it: the splits by what decides them (evenly, a fixed port, who came first, what the first port did, what is asked, or
+  no simple rule), the joins by time since the first port left its best offer when time tells them apart, and how fast
+  a change reaches the other ports. The findings follow; the power map, the moves and the timing rows are folded.
+- `balance.json` (`schema` 2) holds what the page reads: `model` (stops, and each situation with its outcomes, counts,
+  delays and step numbers) and `summary`. An older recording gets both from `report`.
 - The K2 draws no current. A charger that re-balances on measured current looks static here.
 
 ### T20 hardware plan summary
