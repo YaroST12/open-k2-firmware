@@ -8,7 +8,7 @@
   var esc = R.esc;
 
   var LEVEL = { off: "off", idle: "5 V", mid: "9 V", max: "best offer" };
-  var ORDER = ["off", "idle", "mid", "max"];
+  var ORDER = ["off", "idle", "mid", "max", "epr"];
   var NARROW = 640, MAX_NODES = 8;
 
   function span(ms) {

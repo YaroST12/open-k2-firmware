@@ -161,6 +161,8 @@ svg.over .vline { stroke-width: 1.5; stroke-opacity: .6; }
 .jumps { display: flex; flex-wrap: wrap; gap: 6px; }
 .card, .charger { background: var(--k-surface); border: 1px solid var(--k-rule); border-radius: 8px; padding: 12px; margin-top: 8px; }
 #balance .card h3 { margin-top: 0; }
+#btotal { margin: 2px 0 0; }
+.rules { margin: 0 0 10px; padding-left: 20px; }
 #bhl { margin: 4px 0 0; font-size: 20px; line-height: 1.25; text-wrap: balance; }
 .lead { font-size: 15px; }
 .r-0 { --u: var(--r-0); } .r-1 { --u: var(--r-1); } .r-2 { --u: var(--r-2); } .r-any { --u: var(--k-dim); }
@@ -246,6 +248,7 @@ details > summary { cursor: pointer; min-height: 28px; font-weight: 600; margin:
   <div class="hrow"><h2 class="k-h">Balance</h2><button class="k-btn" data-act="balance">Export balance.json</button></div>
   <div id="sim" hidden>
     <h3 id="bhl"></h3>
+    <p id="btotal" hidden></p>
     <div id="simbox"></div>
     <div class="bar" id="simbar">
       <button class="k-btn" data-sim="skip" disabled>Skip to the end</button>
@@ -393,6 +396,8 @@ details > summary { cursor: pointer; min-height: 28px; font-weight: 600; margin:
     if (!b.model) return;
     var m = b.model, text = S.skeleton(m);   // made anew only when a port or a stop is new: a live page keeps the sliders
     $("bhl").textContent = b.summary.headline;
+    $("btotal").textContent = b.summary.total || "";
+    $("btotal").hidden = !b.summary.total;
     sim.model = m;
     if (text !== sim.text) { sim.text = text; $("simbox").innerHTML = text; }
     redo(false);   // a live page's model grows: the moves are looked up again
