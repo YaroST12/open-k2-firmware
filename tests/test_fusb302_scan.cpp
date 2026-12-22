@@ -9019,6 +9019,42 @@ void test_port_cable_is_dropped_on_a_one_wire_cable() {
     port_end();
 }
 
+// The main loop as main_loop.cpp runs it: the auto read's gate is the one Ui::auto_read_block asks (survey::attach_blocks).
+void port_survey_loop(unsigned ms) {
+    for (unsigned i = 0; i < ms; i += 10) {
+        port_loop(10);
+        survey::poll(false, survey::attach_blocks(false) ? pd::SvWhy::ChargerTest : pd::SvWhy::None);
+    }
+}
+// Seen on hardware 2026-12-22: the charger asks the cable at every attach, the first Ready comes 70 ms after its last SOP'
+// message, and the K2 never read the charger (no EPR list, so no 28 V).
+void test_port_cable_the_auto_read_runs_after_the_chargers_cable_question() {
+    port_world();
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));
+    survey::poll(false, pd::SvWhy::None);   // the survey forgets the case before this one
+    g_src.gcrc_rx = true;
+    g_usb.clear();
+    g_ms += pd::kRdHoldMs;
+    port_attach(kEprByte);
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) port_survey_loop(10);
+    CHECK_EQ(usb_has("Active CC detected"), true);
+    port_survey_loop(550);
+    push_frame(0xC0, 0x108F, {0xFF008001u});   // Discover Identity on SOP'
+    port_survey_loop(10);
+    CHECK_EQ(emk_spoof::frames(), 1u);
+    port_contract();
+    CHECK_EQ(survey::sop_quiet(), false);      // the first Ready falls inside the quiet window
+    port_survey_loop(3000);
+    CHECK_EQ(usb_has("[SURVEY] auto read:"), true);
+    CHECK_EQ(usb_has("[SURVEY] wire started"), true);
+    for (int i = 0; i < 2000 && !usb_has("[SURVEY] done"); i++) port_survey_loop(10);
+    CHECK_EQ(usb_has("[SURVEY] done"), true);
+    CHECK_EQ(int(survey::state().entry(pd::SvField::EprList).state) != int(pd::SvState::NotAsked), true);   // the EPR list was asked for
+    check_presented();
+    g_src.gcrc_rx = false;
+    port_end();
+}
+
 // `pd release` (Ui::trigger_release: the idle charger test's release_run gives the run's Rd back, then the sink goes to 5 V).
 void test_port_cable_stays_over_a_release() {
     port_world();
@@ -9465,6 +9501,7 @@ int main() {
     test_port_cable_stays_over_detach_and_attach_and_over_a_source_cut();
     test_port_cable_none_disarms_and_attaches_without_the_ra();
     test_port_cable_leaves_a_spoof_the_user_armed();
+    test_port_cable_the_auto_read_runs_after_the_chargers_cable_question();
     test_port_cable_stays_over_a_release();
     test_port_cable_stays_after_an_unused_contract_is_released();
     test_port_cable_is_dropped_on_a_one_wire_cable();

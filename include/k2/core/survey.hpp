@@ -13,6 +13,7 @@
 // The view is forgotten when the attach session changes (a detach or a new source).
 #pragma once
 #include "k2/core/rescan.hpp"
+#include "k2/drivers/fusb302.hpp"
 #include "k2/pd/pd_survey.hpp"
 
 namespace k2::survey {
@@ -32,6 +33,14 @@ void poll(bool charger_test, pd::SvWhy block);
 // The charger has sent no SOP' message to the armed spoof for pd::kSopQuietMs (always true with no spoof): a survey question
 // waits for it, and so does the Link's presented read before its Refresh (rev-fw finding 1: one transmitter).
 bool sop_quiet();
+// What the attach itself holds the auto read for (Ui::auto_read_block adds the Ui's owners): a negotiation or a PD tool in the
+// driver, a tool's Ra, or the charger talking to an armed spoof (unless `spoof_ok`). The port's own cable (`pd attach --cable`) is
+// none of it: the charger asks it at every attach, right before the first Ready, and an attach blocked then is never read. The
+// survey holds each question for sop_quiet() anyway.
+inline bool attach_blocks(bool spoof_ok) {
+    if (fusb302::busy_why() != pd::BusyWhy::None) return true;
+    return !fusb302::ra_port() && (fusb302::ra_active() || (!spoof_ok && !sop_quiet()));
+}
 // A charger-test START beats the survey (a background read): ends a running one, dropping its queued wire message (one already on the
 // wire is not recalled) and keeping what was read, so the Ra arm and the Rd are not refused "busy". False = no survey was running.
 bool cancel_for_start();

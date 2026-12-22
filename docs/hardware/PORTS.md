@@ -44,8 +44,8 @@ powered cable, sends SOP' Discover Identity, and the armed e-marker spoof answer
     and presents Rd. The wait for the charger is the last stage, and the run then starts by itself.
   - The last choice is the default and persists across power cycles in `/cable.cfg`. Review shows it as the "Spoof" row
     and the card header shows "SPOOF: <name>".
-  - Port cable (`k2_remote pd attach --cable`, `core/port_cable.hpp`; built, not yet on hardware): the same Ra mode as
-    a property of the port, outside a test. The topology is not read first: a one-wire cable is seen once the Ra is up
+  - Port cable (`k2_remote pd attach --cable`, `core/port_cable.hpp`; seen on a Baseus 140W 2026-12-22): the same Ra
+    mode as a property of the port, outside a test. The topology is not read first: a one-wire cable is seen once the Ra is up
     (`ra-on-the-cable-cc`) and drops it.
   - Remote: `k2_remote charger-cable [off|builtin|builtin:<id|name>|saved:N]` (CMD 0x0D; kind Builtin carries the
     built-in id in seq) and `ct_start.py --cable` (default off).
