@@ -142,14 +142,39 @@ void log_errors(bool force) {
 }
 
 // UFCS physical handshake (k2/fastcharge/ufcs_hs.hpp): the steps run on these pins, one per main-loop pass.
+#ifdef __arm__
+#define K2_HS_OV
+#else
+#define K2_HS_OV override
+#endif
 struct HsHw final : ufcs::HsPins {
-    void set_dp(fc::Drive d) override { dpdm::set_dp(d); }
-    void set_dm(fc::Drive d) override { dpdm::set_dm(d); }
-    bool dp() override { return dpdm::read().pa7; }
-    int wait_dp(bool level, std::uint32_t timeout_us) override { return dpdm::wait_dp(level, timeout_us); }
-    void delay_us(std::uint32_t us) override { dpdm::delay_us(us); }
-    std::uint32_t now_us() override { return systick::micros(); }
+    void set_dp(fc::Drive d) K2_HS_OV { dpdm::set_dp(d); }
+    void set_dm(fc::Drive d) K2_HS_OV { dpdm::set_dm(d); }
+    bool dp() K2_HS_OV { return dpdm::read().pa7; }
+    int wait_dp(bool level, std::uint32_t timeout_us) K2_HS_OV { return dpdm::wait_dp(level, timeout_us); }
+    void delay_us(std::uint32_t us) K2_HS_OV { dpdm::delay_us(us); }
+    std::uint32_t now_us() K2_HS_OV { return systick::micros(); }
 };
+#ifdef __arm__
+void hs_set_dp(fc::Drive d) { HsHw{}.set_dp(d); }
+void hs_set_dm(fc::Drive d) { HsHw{}.set_dm(d); }
+bool hs_dp() { return HsHw{}.dp(); }
+int hs_wait_dp(bool level, std::uint32_t timeout_us) { return HsHw{}.wait_dp(level, timeout_us); }
+void hs_delay_us(std::uint32_t us) { HsHw{}.delay_us(us); }
+std::uint32_t hs_now_us() { return HsHw{}.now_us(); }
+}  // namespace
+}  // namespace k2::fctrig
+namespace k2::ufcs {
+void HsPins::set_dp(dpdm::Drive d) { fctrig::hs_set_dp(d); }
+void HsPins::set_dm(dpdm::Drive d) { fctrig::hs_set_dm(d); }
+bool HsPins::dp() { return fctrig::hs_dp(); }
+int HsPins::wait_dp(bool level, std::uint32_t timeout_us) { return fctrig::hs_wait_dp(level, timeout_us); }
+void HsPins::delay_us(std::uint32_t us) { fctrig::hs_delay_us(us); }
+std::uint32_t HsPins::now_us() { return fctrig::hs_now_us(); }
+}  // namespace k2::ufcs
+namespace k2::fctrig {
+namespace {
+#endif
 constinit HsHw g_hs_pins;
 constinit ufcs::HsRun g_hs{g_hs_pins};
 

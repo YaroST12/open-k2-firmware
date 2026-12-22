@@ -84,7 +84,17 @@ struct BootInfo {
 };
 
 // What the firmware knows and the pure code does not: the clock, the readings, the boot header.
+// The firmware has one Probe (dbg_hw::HwProbe) and calls it directly on ARM (no vtable); host tests keep virtual dispatch.
 struct Probe {
+#ifdef __arm__
+    std::uint32_t now_ms();
+    bool power(PowerSample& s);
+    void beat(BeatInfo& b);
+    std::size_t boot_len();
+    void boot_read(std::size_t off, std::span<std::uint8_t> out);
+    std::string_view hash();
+    void boot(BootInfo& b);
+#else
     virtual std::uint32_t now_ms() = 0;
     virtual bool power(PowerSample& s) = 0;                       // the latest readings, false when there are none
     virtual void beat(BeatInfo& b) = 0;
@@ -92,6 +102,7 @@ struct Probe {
     virtual void boot_read(std::size_t off, std::span<std::uint8_t> out) = 0;
     virtual std::string_view hash() = 0;
     virtual void boot(BootInfo& b) = 0;                           // boot id and reset cause, for the Boot frame
+#endif
 
 protected:
     ~Probe() = default;

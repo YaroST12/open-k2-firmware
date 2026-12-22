@@ -48,15 +48,23 @@ inline constexpr std::uint32_t kJournalFloor = 7;
 const char* err_name(Err e);
 
 // Block device seam. Return 0 on success, kIoFail or kIoCorrupt (a bad block: littlefs relocates it).
+// The firmware has one BlockDevice (fs_flash FlashDevice) and calls it directly on ARM (no vtable); host tests keep virtual dispatch.
 inline constexpr int kIoFail = -5, kIoCorrupt = -84;
 class BlockDevice {
 public:
+#ifdef __arm__
+    int read(std::uint32_t block, std::uint32_t off, void* buf, std::uint32_t n);
+    int prog(std::uint32_t block, std::uint32_t off, const void* buf, std::uint32_t n);
+    int erase(std::uint32_t block);
+    const std::uint8_t* mapped();
+#else
     virtual int read(std::uint32_t block, std::uint32_t off, void* buf, std::uint32_t n) = 0;
     virtual int prog(std::uint32_t block, std::uint32_t off, const void* buf, std::uint32_t n) = 0;
     virtual int erase(std::uint32_t block) = 0;
     // The volume mapped into memory (block b at mapped() + b * kBlockSize, every block below the grown size), or nullptr.
     // With a map littlefs copies and CRCs straight from it and read() goes unused (third_party/littlefs/K2_PATCHES.md).
     virtual const std::uint8_t* mapped() { return nullptr; }
+#endif
 protected:
     ~BlockDevice() = default;
 };

@@ -30,13 +30,23 @@ inline constexpr std::uint32_t kHsFallSpinUs = 1'000;
 inline constexpr std::uint32_t kBurstMaxUs = 2 * kHsHighUs + kHsLowPulseUs + kHsFallSpinUs;
 
 // The pins and the clock the steps drive (the hardware is dpdm + systick).
+// The firmware has one HsPins (fctrig::HsHw) and calls it directly on ARM (no vtable); host tests keep virtual dispatch.
 struct HsPins {
+#ifdef __arm__
+    void set_dp(dpdm::Drive d);
+    void set_dm(dpdm::Drive d);
+    bool dp();
+    int wait_dp(bool level, std::uint32_t timeout_us);
+    void delay_us(std::uint32_t us);
+    std::uint32_t now_us();
+#else
     virtual void set_dp(dpdm::Drive d) = 0;
     virtual void set_dm(dpdm::Drive d) = 0;
     virtual bool dp() = 0;                                       // D+ as a digital bit (PA7)
     virtual int wait_dp(bool level, std::uint32_t timeout_us) = 0;   // busy-wait for D+; microseconds waited or -1
     virtual void delay_us(std::uint32_t us) = 0;
     virtual std::uint32_t now_us() = 0;
+#endif
 
 protected:
     ~HsPins() = default;
