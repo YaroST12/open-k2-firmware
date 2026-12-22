@@ -438,6 +438,13 @@ void log_packed16(std::uint32_t idsig, ...) {
     va_end(ap);
 }
 
+void log_packed16_hi(std::uint32_t idsig, ...) {
+    std::va_list ap;
+    va_start(ap, idsig);
+    vlog_packed(static_cast<std::uint16_t>((idsig & ((1u << kFoldIdBits) - 1u)) | 1u << kFoldIdBits), idsig >> kFoldIdBits, ap);
+    va_end(ap);
+}
+
 StatsSnapshot stats_snapshot() {
     return {stats.resets, stats.isrs, stats.log_sent, stats.log_dropped, stats.poll_gap_max};
 }

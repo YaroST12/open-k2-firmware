@@ -49,9 +49,11 @@ namespace k2::usb {
 // Emits "msg#<id> args\n" through log(); `sig` is logfmt::signature of the format.
 void log_packed(std::uint16_t id, std::uint32_t sig, ...);
 // Same line from one word, id | sig << kFoldIdBits: K2LOG uses it when id and sig fit (one constant to load, and the
-// arguments start a register earlier: -1264 B). Ids past the fold take log_packed. The wire format is unchanged.
+// arguments start a register earlier: -1264 B). Ids past the two folds take log_packed. The wire format is unchanged.
 inline constexpr unsigned kFoldIdBits = 10;
 void log_packed16(std::uint32_t idsig, ...);
+// The same for the next fold of ids: the id is id - (1 << kFoldIdBits).
+void log_packed16_hi(std::uint32_t idsig, ...);
 // Never defined: only named inside sizeof, so the compiler checks the format and arguments.
 int log_format_check(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 }  // namespace k2::usb
@@ -64,6 +66,8 @@ template <std::uint32_t Id, std::uint32_t Sig, class... A>
 [[gnu::always_inline]] inline void log_line(A... a) {
     if constexpr (Id < (1u << kFoldIdBits) && Sig < (1u << (32 - kFoldIdBits)))
         log_packed16(Id | Sig << kFoldIdBits, a...);
+    else if constexpr (Id < (2u << kFoldIdBits) && Sig < (1u << (32 - kFoldIdBits)))
+        log_packed16_hi((Id - (1u << kFoldIdBits)) | Sig << kFoldIdBits, a...);
     else
         log_packed(static_cast<std::uint16_t>(Id), Sig, a...);
 }
