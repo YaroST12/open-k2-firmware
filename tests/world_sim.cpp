@@ -1218,6 +1218,7 @@ namespace fctrig { void service_ufcs() {} void service_hs() {} }
 #endif
 namespace fault { void trigger(std::uint8_t) {} }
 namespace fastcharge { unsigned init() { return 0; } unsigned log_idle() { return 0; } void poll() {} }
+namespace load { void poll() {} }   // no PA8 load on the host
 namespace dpsniff {
 void poll(std::uint32_t, std::int32_t) {}
 #ifndef K2_WORLD_SVOOC   // that world's own dpsniff stand-ins define it

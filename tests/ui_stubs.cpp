@@ -1043,7 +1043,6 @@ DcpCheck dcp_lines() { return static_cast<DcpCheck>(g_stub.dcp_lines); }
 
 #ifndef K2_WORLD_STUBS   // the worlds define their own (tests/world_sim.cpp, tests/world_svooc.cpp)
 namespace dpsniff { bool armed() { return false; } }
-namespace load { void poll() {} }   // no PA8 load on the host
 #endif
 
 namespace power_source {
