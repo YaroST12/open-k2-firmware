@@ -388,7 +388,7 @@ fc::Proto proto(Group g) {
     default: return fc::Proto::Count;
     }
 }
-bool safe5(int mv) { return pd::is_vsafe5(mv); }
+[[gnu::noinline]] bool safe5(int mv) { return pd::is_vsafe5(mv); }
 // A cable nobody read is taken as 20 V / 3 A, except while the source has us in EPR mode: it only accepts EPR_Mode Enter after it
 // has checked the cable itself (Enter_Failed data 1 otherwise), so that contract proves a 50 V / 5 A cable.
 bool epr_proven(const Input& in) { return !in.cable_observed && (in.pd.epr_mode || in.epr_proof); }
