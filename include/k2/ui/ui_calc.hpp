@@ -184,6 +184,7 @@ public:
     [[gnu::noinline]] StrBufBase &put_count_capped(uint32_t v);
     [[gnu::noinline]] StrBufBase &put_fixed(int32_t milli, int decimals, int width = 0);
     [[gnu::noinline]] StrBufBase &put_abs_fixed(int32_t milli, int decimals, int width = 0);
+    [[gnu::noinline]] StrBufBase &put_exact(uint32_t milli);   // thousandths with the decimals they have: 5, 9.5, 3.25, 21.125
     [[gnu::noinline]] StrBufBase &put_hex(uint32_t v, int digits);
     [[gnu::noinline]] StrBufBase &put_hms(uint32_t seconds);
     [[gnu::noinline]] StrBufBase &put_age(uint32_t seconds);
@@ -214,7 +215,6 @@ protected:
 
 private:
     [[gnu::noinline]] StrBufBase &putf(const char *coded, ...);
-    void put_level(uint32_t milli);
     // The characters follow the header in the derived StrBuf<N> (its only member, char-aligned: offset sizeof(StrBufBase)).
     char *data() { return reinterpret_cast<char *>(this) + sizeof(StrBufBase); }
     const char *data() const { return reinterpret_cast<const char *>(this) + sizeof(StrBufBase); }

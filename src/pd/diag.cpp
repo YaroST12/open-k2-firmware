@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Black Box diagnosis, see k2/pd/diag.hpp. Pure logic over records: no I/O, no heap.
+#include "k2/core/dec_digits.hpp"
 #include "k2/pd/diag.hpp"
 
 #include <cstdarg>
@@ -1722,8 +1723,7 @@ namespace detail {
 [[gnu::noinline]] void Out::unit(const char* t) { if (!tight) c(' '); s(t); }
 [[gnu::noinline]] void Out::u(std::uint32_t v) {
     char t[10];
-    int k = 0;
-    do { t[k++] = char('0' + v % 10); v /= 10; } while (v);
+    int k = static_cast<int>(k2::dec_digits(t, v));
     while (k) c(t[--k]);
 }
 [[gnu::noinline]] void Out::milli(std::int32_t v, int dec) {

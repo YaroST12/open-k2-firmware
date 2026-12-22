@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include "k2/core/dec_digits.hpp"
 #include "k2/core/strpack.hpp"
 
 namespace k2::pdtabs {
@@ -76,8 +77,7 @@ constexpr std::size_t fmt_rate(std::span<char> out, std::int32_t mbps) {
     std::size_t n = 0;
     auto put = [&](char c) { if (n + 1 < out.size()) out[n++] = c; };
     auto num = [&](std::uint32_t v) {
-        char t[10]; int k = 0;
-        do { t[k++] = static_cast<char>('0' + v % 10); v /= 10; } while (v);
+        char t[10]; int k = static_cast<int>(k2::dec_digits(t, v));
         while (k) put(t[--k]);
     };
     if (mbps < 0) put('?');
@@ -94,7 +94,7 @@ constexpr std::size_t fmt_watts(std::span<char> out, std::int32_t w) {
     else {
         char t[10]; int k = 0;
         std::uint32_t v = static_cast<std::uint32_t>(w);
-        do { t[k++] = static_cast<char>('0' + v % 10); v /= 10; } while (v);
+        k = k2::dec_digits(t, v);
         while (k) put(t[--k]);
         put('W');
     }
@@ -172,8 +172,7 @@ constexpr std::size_t budget_line(std::span<char> out, std::uint32_t typec_ma) {
     if (mw == 0) { c.s("?"); return c.end(); }
     c.s(K2_P("up to "));
     auto digits = [&](std::uint32_t v) {
-        char t[10]; int k = 0;
-        do { t[k++] = static_cast<char>('0' + v % 10); v /= 10; } while (v);
+        char t[10]; int k = static_cast<int>(k2::dec_digits(t, v));
         while (k) c.p(t[--k]);
     };
     digits(mw / 1000);

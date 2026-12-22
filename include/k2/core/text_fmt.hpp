@@ -7,7 +7,8 @@
 //   %c  character                 %0 %1 %2 %3  thousandths with that many decimals (put_fixed)
 //   %a0 .. %a3  the same of |v|   %x2 %x4 %x8  hex, zero padded          %%  a percent sign
 //   %l  thousandths as a level, the decimals it has up to two, rounded: 5, 9.5, 3.25    %d  the same of tenths: 95 -> 9.5
-//   %w  milliwatts as whole watts, rounded
+//   %m  thousandths as they are, the decimals they have up to three: 5, 9.5, 3.25, 21.125
+//   %w  milliwatts as whole watts, rounded        %r  a revision byte, one digit per nibble: 0x31 -> 3.1
 #pragma once
 #include <array>
 #include <cstddef>
@@ -20,7 +21,7 @@
 namespace k2::textfmt {
 
 // The bytes the packed format carries for an argument; tab, CR and LF never occur in a one-line text.
-inline constexpr char kU32 = '\t', kStr = '\r', kExt = '\n';   // kExt + one of: c v (string_view) 0-3 e-h (|v|) x y z (hex 4 2 8) l d w n (StrBuf::set: clear first)
+inline constexpr char kU32 = '\t', kStr = '\r', kExt = '\n';   // kExt + one of: c v (string_view) 0-3 e-h (|v|) x y z (hex 4 2 8) l d w m r n (StrBuf::set: clear first)
 
 void bad_format(const char *why);   // never defined: naming it stops the compile-time evaluation
 
@@ -61,7 +62,7 @@ consteval Conv<N> convert(const char (&f)[N]) {
         if (c == '%') o.s[o.n++] = '%';
         else if (c == 'u') { want('u'); o.s[o.n++] = kU32; }
         else if (c == 'c') { want('c'); ext('c'); }
-        else if (c == 'l' || c == 'd' || c == 'w') { want('u'); ext(c); }
+        else if (c == 'l' || c == 'd' || c == 'w' || c == 'm' || c == 'r') { want('u'); ext(c); }
         else if (Diag && (c == 'V' || c == 'Q' || c == 'A' || c == 'W')) { want('u'); ext(c); }
         else if (c == 's') {
             if (arg >= sizeof...(A)) bad_format("argument missing");

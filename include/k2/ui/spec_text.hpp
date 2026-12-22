@@ -229,11 +229,11 @@ inline void put_note(StrBufBase& s, int check, std::int32_t value, std::uint8_t 
     const unsigned rev = w && w->rev ? w->rev : is_caps(check) ? 0x32u : sc::order_rev(value);
     if (is_caps(check) && !(value & ~sc::caps_soft(c))) {   // the soft bits alone: the finding; an out of spec offer names its revision
         put_word(s, check, value, b, lo);
-        if (w && w->note) s.fmt<" (R%u.%u)">(rev >> 4, rev & 15u);
+        if (w && w->note) s.fmt<" (R%r)">(rev);
         return;
     }
-    s.fmt<"note, R%u.%u">(rev >> 4, rev & 15u);
-    if (w && w->until) { s.fmt<"-%u.%u">(w->until >> 4, w->until & 15u); return; }   // a rule a later revision replaced
+    s.fmt<"note, R%r">(rev);
+    if (w && w->until) { s.fmt<"-%r">(w->until); return; }   // a rule a later revision replaced
     s.put(K2_P(" rule"));
 }
 
@@ -277,7 +277,7 @@ inline bool put_where(int k, std::uint8_t a, std::uint8_t b, StrBufBase& s) {
     if (is_order(k)) {   // a = the PDO; the order's b = the source's Revision (major << 4 | minor, 0 = no answer), a caps rule's the want
         if (!a) { s.put(K2_P("the source")); return false; }
         s.fmt<"PDO %u">(a);
-        if (b && !is_caps(k)) s.fmt<", rev %u.%u">(b >> 4u, b & 15u);
+        if (b && !is_caps(k)) s.fmt<", rev %r">(b);
         return true;
     }
     const bool fixed_walk = k < static_cast<int>(sc::Check::PpsMonotonic);

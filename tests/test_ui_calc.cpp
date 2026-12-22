@@ -451,6 +451,8 @@ static void test_fmt() {
     // a level keeps the decimals it has, two at most, rounded; tenths; whole watts, rounded
     a.set<"%l %l %l %l|%d %d|%wW">(5000u, 9500u, 3250u, 19419u, 95u, 200u, 64999u);
     CHECK_STR(a.c_str(), "5 9.5 3.25 19.42|9.5 20|65W");
+    a.set<"%m %m %m %m|PD %r v%r">(5000u, 9500u, 3250u, 21125u, 0x3102u >> 8, 0x3102u);
+    CHECK_STR(a.c_str(), "5 9.5 3.25 21.125|PD 3.1 v0.2");
     a.clear();
     a.fmt<"%u%u">(0u, UINT32_MAX).fmt<"!">();
     CHECK_STR(a.c_str(), "04294967295!");

@@ -237,7 +237,7 @@ inline uint32_t mix_str(std::string_view s) { return k2::mix(s); }
 [[gnu::noinline]] void put_unit_or_dash(StrBufBase &out, bool ok, int32_t val, int dec, char unit, bool abs_val = false);
 [[gnu::noinline]] std::string_view trim_left(std::string_view s);
 inline void put_dv(StrBufBase &out, unsigned dv) { put_exact_unit(out, dv * 100u, 'V'); }
-inline void put_volts_trim(StrBufBase &out, int32_t mv) { put_exact_unit(out, mv < 0 ? 0u : static_cast<uint32_t>(mv), 0); }
+inline void put_volts_trim(StrBufBase &out, int32_t mv) { out.put_exact(mv < 0 ? 0u : static_cast<uint32_t>(mv)); }
 }  // namespace pg
 
 // "20V 3A" for the negotiated PD contract (home_contract_text without the "PD " tag), "QC3 9V" for legacy.

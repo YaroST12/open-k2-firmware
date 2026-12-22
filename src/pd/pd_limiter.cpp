@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // PD limiter, pure logic: see include/k2/pd/pd_limiter.hpp.
+#include "k2/core/dec_digits.hpp"
 #include "k2/pd/pd_limiter.hpp"
 
 #include <algorithm>
@@ -44,8 +45,7 @@ struct LabelOut {
     }
     void u(std::uint32_t v) {
         char t[10];
-        std::size_t k = 0;
-        do { t[k++] = static_cast<char>('0' + v % 10); } while ((v /= 10) != 0);
+        std::size_t k = k2::dec_digits(t, v);
         while (k) ch(t[--k]);
     }
     void tenth(std::uint16_t milli, char unit) {   // "9V", "1.5A": tenths only when both characters fit

@@ -96,7 +96,7 @@ public:
     explicit FixedRun(const char *key) : key_(key) {}
     void add(const pd::Pdo &p, std::size_t cells, Emit emit) {
         StrBuf<12> vs, as;
-        put_v(vs, p.max_mv);
+        vs.put_exact(p.max_mv);
         put_a(as, p.max_ma);
         const std::size_t joined = head_.view().size() + (head_.view().empty() ? 0 : 1) + vs.view().size();
         if (!head_.view().empty() && (p.max_ma != cur_ma_ || joined + 2 + as.view().size() > cells)) flush(emit);
@@ -109,8 +109,7 @@ public:
         StrBuf<28> v;
         v.fmt<"%sV">(head_.c_str());
         const uint8_t cut = static_cast<uint8_t>(v.view().size());
-        v.put_char(' ');
-        put_a(v, cur_ma_);
+        v.fmt<" %mA">(cur_ma_);
         emit(Line{key_, v.view(), cut, false, false});
         head_.clear();
         any_ = true;
@@ -127,13 +126,11 @@ private:
 // "3.3-21V 5A", or with `watts` "15-28V 140W" (an AVS range is rated in watts).
 inline void range_line(const char *key, const pd::Pdo &p, bool watts, Emit emit) {
     StrBuf<28> v;
-    if (p.min_mv != p.max_mv) { put_v(v, p.min_mv); v.put_char('-'); }
-    put_v(v, p.max_mv);
-    v.put_char('V');
+    if (p.min_mv != p.max_mv) v.fmt<"%m-">(p.min_mv);
+    v.fmt<"%mV">(p.max_mv);
     const uint8_t cut = static_cast<uint8_t>(v.view().size());
-    v.put_char(' ');
-    if (watts) v.fmt<"%wW">(p.max_mw);
-    else put_a(v, p.max_ma);
+    if (watts) v.fmt<" %wW">(p.max_mw);
+    else v.fmt<" %mA">(p.max_ma);
     emit(Line{key, v.view(), cut, watts, false});
 }
 
@@ -285,7 +282,7 @@ inline void stack_text(const StackItem &it, std::span<const pd::Pdo> p, StrBufBa
         if (it.mask & 1u << i) first = int(i);
     if ((it.kind == StackKind::Pps || it.kind == StackKind::Avs) && first >= 0) {
         const pd::Pdo &a = p[std::size_t(first)];
-        if (a.min_mv != a.max_mv) { put_v(v, a.min_mv); v.put_char('-'); }
+        if (a.min_mv != a.max_mv) v.fmt<"%m-">(a.min_mv);
         put_v(v, a.max_mv);
     } else if (first >= 0) {
         uint16_t last = 0;   // the levels upwards
@@ -303,8 +300,7 @@ inline void stack_text(const StackItem &it, std::span<const pd::Pdo> p, StrBufBa
     }
     v.put_char('V');
     cut = static_cast<uint8_t>(v.view().size());
-    v.put_char(' ');
-    put_a(v, it.ma);
+    v.fmt<" %mA">(it.ma);
     w.fmt<"%uW">((it.mw + 500u) / 1000u);
 }
 

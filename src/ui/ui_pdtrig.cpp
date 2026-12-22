@@ -111,8 +111,7 @@ int identify_rows(const pd::IdStatus &st, const pd::VdmInfo &vdm, IdRow *rows) {
     }
     if (st.revision) {
         add(rows, n, RowTone::Text, [&](StrBufBase &s) {
-            s.fmt<"PD %u.%u ver %u.%u">(st.revision >> 28, (st.revision >> 24) & 0xF, (st.revision >> 20) & 0xF,
-                (st.revision >> 16) & 0xF);
+            s.fmt<"PD %r ver %r">(st.revision >> 24, st.revision >> 16);
         });
     }
     if (st.ok_mask & (1u << unsigned(pd::IdStep::Status))) add(rows, n, RowTone::Text, [](auto &s) { s.put(K2_P("Status: answered")); });
@@ -144,7 +143,7 @@ bool identify_card(const pd::IdStatus &st, const pd::VdmInfo &vdm, IdCard &out) 
     if (st.state != pd::IdState::Done || !id.valid) return false;
     put_cut(out.name, id.model ? id.model : !id.vendor.empty() ? id.vendor.c_str() : K2_P("Device"), pd::kVendorMax);
     put_cut(out.vendor, id.vendor.c_str(), pd::kVendorMax);
-    if (st.revision) out.pd.fmt<"PD %u.%u">(st.revision >> 28, (st.revision >> 24) & 0xF);
+    if (st.revision) out.pd.fmt<"PD %r">(st.revision >> 24);
     uint32_t best = 0;
     int bi = -1;
     for (int i = 0; i < st.num_sink_pdos; i++) {

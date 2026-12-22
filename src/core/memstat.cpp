@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // The memory readout's pure part: row labels, value texts with their units, levels and the footer (k2/core/memstat.hpp).
+#include "k2/core/dec_digits.hpp"
 #include "k2/core/memstat.hpp"
 
 #include <algorithm>
@@ -21,8 +22,7 @@ struct Out {
     }
     Out& u32(std::uint32_t v) {
         char tmp[10];
-        int i = 0;
-        do { tmp[i++] = static_cast<char>('0' + v % 10); v /= 10; } while (v);
+        int i = static_cast<int>(k2::dec_digits(tmp, v));
         while (i && n < buf.size()) buf[n++] = tmp[--i];
         return *this;
     }

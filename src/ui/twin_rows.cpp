@@ -201,8 +201,7 @@ int row(const twin::Twin &t, int index, Row &out) {
     }
     StrBuf<32> v;
     if (t.revision) {   // Revision data object: 31:28 revision major, 27:24 minor, 23:20 version major, 19:16 minor
-        v.fmt<"rev %u.%u v%u.%u">(t.revision >> 28, (t.revision >> 24) & 15u, (t.revision >> 20) & 15u,
-            (t.revision >> 16) & 15u);
+        v.fmt<"rev %r v%r">(t.revision >> 24, t.revision >> 16);
         e.lines("PD", v.view());
     } else {
         e.put("PD", t.pd_rev == 2 ? K2_P("rev 3.x") : t.pd_rev == 1 ? K2_P("rev 2.0") : K2_P("not read"), t.pd_rev ? 0 : kFDim);

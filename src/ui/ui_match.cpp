@@ -19,18 +19,6 @@ bool compatible(const pd::Pdo &src, const pd::Pdo &snk) {
            src.min_mv <= snk.max_mv && snk.min_mv <= src.max_mv;
 }
 
-void put_amps(StrBuf<32> &o, uint32_t ma) {
-    o.put_u32(ma / 1000);
-    uint32_t f = ma % 1000;
-    if (f == 0) { o.put_char('A'); return; }
-    o.put_char('.');
-    char d[3] = {char('0' + f / 100), char('0' + f / 10 % 10), char('0' + f % 10)};
-    int n = 3;
-    while (n > 1 && d[n - 1] == '0') n--;
-    for (int i = 0; i < n; i++) o.put_char(d[i]);
-    o.put_char('A');
-}
-
 void put_volts(StrBuf<32> &o, uint32_t mv) {
     if (mv % 1000 == 0) o.put_u32(mv / 1000);
     else o.put_fixed(int32_t(mv), 1);
@@ -39,18 +27,7 @@ void put_volts(StrBuf<32> &o, uint32_t mv) {
 }  // namespace
 
 void put_a(StrBufBase &s, uint32_t ma) {   // "3A", "1.5A", "3.25A"
-    if (ma % 1000 == 0) s.put_u32(ma / 1000);
-    else if (ma % 100 == 0) s.put_fixed(int32_t(ma / 100 * 100), 1);
-    else if (ma % 10 == 0) s.put_fixed(int32_t(ma), 2);
-    else s.put_fixed(int32_t(ma), 3);
-    s.put_char('A');
-}
-
-void put_v(StrBufBase &s, uint32_t mv) {
-    if (mv % 1000 == 0) s.put_u32(mv / 1000);
-    else if (mv % 100 == 0) s.put_fixed(int32_t(mv), 1);
-    else if (mv % 10 == 0) s.put_fixed(int32_t(mv), 2);
-    else s.put_fixed(int32_t(mv), 3);
+    s.put_exact(ma).put_char('A');
 }
 
 #if K2_PDLIMIT
@@ -64,9 +41,7 @@ void put_lim_chip(StrBufBase &s, const pd::LimConfig &cfg) {
 void typec_row_text(std::int32_t vbus_mv, std::uint32_t typec_ma, StrBuf<28> &out) {
     out.clear();
     if (vbus_mv >= 1000) {
-        put_v(out, uint32_t(vbus_mv));
-        out.put_char('V');
-        if (typec_ma) out.put_char(' ');
+        out.fmt<"%mV%s">(uint32_t(vbus_mv), typec_ma ? " " : "");
     }
     if (typec_ma == 500) out.put(K2_P("USB default"));   // a default-USB Rp: 500 mA (USB 2.0) or 900 mA (USB 3.x)
     else if (typec_ma) put_a(out, typec_ma);
@@ -216,7 +191,7 @@ void match_footer(const MatchResult &r, StrBuf<32> &out) {
     out.clear();
     if (r.typec_ma && !r.caps_seen) {
         out.put(K2_P("No PD: Type-C "));
-        put_amps(out, r.typec_ma);
+        put_a(out, r.typec_ma);
         out.put(K2_P(" source"));
         return;
     }
@@ -232,16 +207,8 @@ void match_footer(const MatchResult &r, StrBuf<32> &out) {
             out.put_char('V');
             break;
         case Verdict::CurrentLimited:
-            out.put(K2_P("Charger gives "));
-            put_amps(out, r.have_ma);
-            out.put(K2_P(", wants "));
-            put_amps(out, r.need_ma);
-            if (out.view().size() > 30) {
-                out.set<"Gives ">();
-                put_amps(out, r.have_ma);
-                out.put(K2_P(", wants "));
-                put_amps(out, r.need_ma);
-            }
+            out.fmt<"Charger gives %mA, wants %mA">(r.have_ma, r.need_ma);
+            if (out.view().size() > 30) out.set<"Gives %mA, wants %mA">(r.have_ma, r.need_ma);
             break;
         case Verdict::MismatchBit: out.put(K2_P("Capability mismatch bit set")); break;
         case Verdict::SinkUnknown: out.put(K2_P("Sink caps not seen")); break;

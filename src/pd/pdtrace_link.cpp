@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
+#include "k2/core/dec_digits.hpp"
 #include "k2/pd/pdtrace_link.hpp"
 #include "k2/chargertest/le_bytes.hpp"
 
@@ -24,8 +25,7 @@ struct Cursor {
     void put(const char* s) { strpack::for_chars(s, [this](char ch) { put(ch); }); }   // packed or plain
     void num(unsigned v) {
         char t[10];
-        int k = 0;
-        do { t[k++] = char('0' + v % 10); v /= 10; } while (v);
+        int k = static_cast<int>(k2::dec_digits(t, v));
         while (k) put(t[--k]);
     }
 };

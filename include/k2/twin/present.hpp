@@ -20,6 +20,7 @@
 #include <cstring>
 #include <span>
 
+#include "k2/core/dec_digits.hpp"
 #include "k2/twin/live.hpp"
 #include "k2/twin/predict.hpp"
 #include "k2/core/round.hpp"
@@ -40,8 +41,7 @@ struct Out {
     void str(const char* s) { strpack::for_chars(s, [this](char c) { ch(c); }); }
     void num(std::uint32_t v) {
         char t[10];
-        int k = 0;
-        do { t[k++] = char('0' + v % 10); v /= 10; } while (v && k < 10);
+        int k = static_cast<int>(k2::dec_digits(t, v));
         while (k) ch(t[--k]);
     }
     // 9012 mV -> "9.0V" (one decimal, rounded).

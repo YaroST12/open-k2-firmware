@@ -1264,10 +1264,8 @@ void put_request(StrBuf<28> &v, const MatchResult &r, const pd::SourceCaps &caps
     const pd::Pdo *p = r.want_pos > 0 && r.want_pos <= caps.num_pdos ? &caps.pdos[r.want_pos - 1] : nullptr;
     const pd::PdoType ty = p ? p->type : pd::PdoType::Fixed;
     if (ty != pd::PdoType::Fixed) v.put(ty == pd::PdoType::Pps ? "PPS " : ty == pd::PdoType::Avs ? "AVS " : "BAT ");
-    put_v(v, r.want_mv);
-    v.put("V ");
-    if (ty == pd::PdoType::Battery) v.fmt<"%wW">(r.want_mw);
-    else put_a(v, r.want_ma);
+    if (ty == pd::PdoType::Battery) v.fmt<"%mV %wW">(r.want_mv, r.want_mw);
+    else v.fmt<"%mV %mA">(r.want_mv, r.want_ma);
 }
 
 // The request as a row: volts and amps (a battery offer: watts) in their unit colours, as on the Link slices.
@@ -1382,7 +1380,7 @@ void cable_full_rows(Rows &R, const pd::Emarker &em);
     if (em.is_active && em.vdo2_valid && em.usb_lanes == 2) put_if_fits(sp, " x2");
     if (em.vid == 0x8087 || held::cable_thunderbolt()) { if (sp.view().substr(0, 2) != "TB") put_if_fits(sp, " TB"); }
     else if (em.usb4_supported && sp.view().substr(0, 4) != "USB4") put_if_fits(sp, K2_P(" USB4"));
-    put_a(R.add(K2_P("Current"), kAmp), uint32_t(em.max_current_a) * 1000);
+    R.row<kAmp, "%uA">(K2_P("Current"), em.max_current_a);
     StrBuf<28> &volt = R.row<kVolt, "%uV">(K2_P("Voltage"), em.max_voltage_v);
     R.cut_at(static_cast<uint8_t>(volt.view().size()), kWatt);
     volt.fmt<" %uW">(em.max_power_w);
@@ -1506,9 +1504,8 @@ void sink_pdo_rows(Rows &R, std::span<const uint32_t> sink) {
         const pd::Pdo p = pd::decode_pdo(raw);
         if (p.type != pd::PdoType::Battery) continue;
         StrBuf<28> &v = R.add(K2_P("BatPDO"), kVolt);
-        if (p.min_mv != p.max_mv) { put_v(v, p.min_mv); v.put_char('-'); }
-        put_v(v, p.max_mv);
-        v.fmt<"V %wW">(p.max_mw);
+        if (p.min_mv != p.max_mv) v.fmt<"%m-">(p.min_mv);
+        v.fmt<"%mV %wW">(p.max_mv, p.max_mw);
     }
 }
 
@@ -1600,7 +1597,7 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
     // PD Revision (RMDO): from inline interrogation or Identify.
     const uint32_t rev = (iq_ok && iq.revision) ? iq.revision : (id_cur ? fusb302::identify_status().revision : 0u);
     if (rev != 0) {
-        R.row<kText, "PD %u.%u v%u.%u">("Rev", (rev >> 28) & 0xFu, (rev >> 24) & 0xFu, (rev >> 20) & 0xFu, (rev >> 16) & 0xFu);
+        R.row<kText, "PD %r v%r">("Rev", rev >> 24, rev >> 16);
     }
 
     // Dual-role: the port toggled before the attach, or as the source it answered Get_Sink_Cap (pd::kIdDrp*).
@@ -2152,9 +2149,7 @@ void put_line_id(StrBufBase &l, uint16_t vid, uint16_t pid, const char *vendor) 
 // power, its PD revision and offer kinds, the contract in use and its ID; Cable = the rating, its power and EPR, the chip's
 // ID; Device = what it asks, the request's state and offer, and what that is of the offer.
 void put_va(StrBufBase &s, uint32_t mv, uint32_t ma) {
-    put_v(s, mv);
-    s.put("V ");
-    put_a(s, ma);
+    s.fmt<"%mV %mA">(mv, ma);
 }
 
 void add_pps_avs(Ident &id, bool pps, bool avs) {   // an offer kind: filled in the kind colour
@@ -2296,7 +2291,7 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
             const uint32_t irev = fusb302::identify_status().revision;
             if (irev != 0) {
                 StrBuf<12> rv;
-                rv.fmt<"PD %u.%u">((irev >> 28) & 0xFu, (irev >> 24) & 0xFu);
+                rv.fmt<"PD %r">(irev >> 24);
                 id.add(rv.view(), Ident::Plain);
             }
             bool pps = false, avs = false;
@@ -2437,7 +2432,7 @@ void build_no_pd_rows(Rows &R, const void *p) {
         if (v.view().empty()) v.put(K2_P("n/a"));
     }
     if (ctx.tab == conn::Tab::Sink) {
-        put_a(R.add("Draw", kAmp), uint32_t(power::abs_sat(ctx.current_ma)));
+        R.row<kAmp, "%mA">("Draw", uint32_t(power::abs_sat(ctx.current_ma)));
         vooc_row(R, ctx.vooc);
     } else if (legacy_row_protocol(ctx.fc) && ctx.fc != fastcharge::Protocol::Pending) {
         StrBuf<6> fcn;
@@ -2666,7 +2661,7 @@ void add_device_name(Section &s, const pd::Identity &id) {
 void add_pd_rev(Section &s, uint32_t irev) {
     if (irev == 0) return;
     StrBuf<10> rv;
-    rv.fmt<"PD%u.%u">((irev >> 28) & 0xFu, (irev >> 24) & 0xFu);
+    rv.fmt<"PD%r">(irev >> 24);
     s.add(rv.view(), Ident::Plain);
 }
 

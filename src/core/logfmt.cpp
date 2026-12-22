@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Compact log line encoder, see k2/core/log.hpp and k2/core/logfmt.hpp.
+#include "k2/core/dec_digits.hpp"
 #include "k2/core/logfmt.hpp"
 
 #include "k2/core/hot.h"
@@ -23,8 +24,7 @@ struct Out {
     }
     void dec(std::uint32_t v) {
         char d[10];
-        int n = 0;
-        do { d[n++] = static_cast<char>('0' + v % 10); v /= 10; } while (v);
+        int n = static_cast<int>(k2::dec_digits(d, v));
         while (n) put(d[--n]);
     }
 };

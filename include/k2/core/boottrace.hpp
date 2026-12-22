@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "k2/core/dec_digits.hpp"
 #include "k2/core/ringlog.hpp"
 #include "k2/core/strpack.hpp"
 
@@ -126,8 +127,7 @@ inline std::size_t format_sample(char* out, std::size_t n, const Sample& s, std:
     auto str = [&](const char* p) { strpack::for_chars(p, put); };
     auto num = [&](unsigned v) {
         char t[10];
-        int k = 0;
-        do { t[k++] = char('0' + v % 10); v /= 10; } while (v);
+        int k = static_cast<int>(k2::dec_digits(t, v));
         while (k) put(t[--k]);
     };
     str("t="); num(t_ms); str(K2_P("ms vbus=")); num(s.vbus_mv); str(K2_P(" aux=")); num(s.aux_mv);

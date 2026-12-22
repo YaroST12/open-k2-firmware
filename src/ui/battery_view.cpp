@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // The Battery place, pure half: see k2/ui/battery_view.hpp.
+#include "k2/core/dec_digits.hpp"
 #include "k2/ui/battery_view.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/core/math_opt.hpp"
@@ -15,8 +16,7 @@ void app(Num &x, std::string_view s) {
 }
 void app_u(Num &x, uint32_t v, int width = 0) {
     char d[10];
-    int n = 0;
-    do { d[n++] = static_cast<char>('0' + v % 10); v /= 10; } while (v);
+    int n = static_cast<int>(k2::dec_digits(d, v));
     while (n < width) d[n++] = '0';
     while (n) app(x, std::string_view(&d[--n], 1));
 }

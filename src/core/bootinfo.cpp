@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Pure formatter of the boot-info text (see k2/core/bootinfo.hpp).
+#include "k2/core/dec_digits.hpp"
 #include "k2/core/bootinfo.hpp"
 #include "k2/core/strpack.hpp"
 
@@ -21,8 +22,7 @@ struct Out {
     void str(const char* s) { strpack::for_cstr(s, [this](char c) { put(c); }); }   // literals and char arrays: no strlen per call
     void dec(std::uint32_t v) {
         char t[10];
-        int k = 0;
-        do { t[k++] = char('0' + v % 10); v /= 10; } while (v);
+        int k = static_cast<int>(k2::dec_digits(t, v));
         while (k) put(t[--k]);
     }
     void sdec(std::int32_t v) {

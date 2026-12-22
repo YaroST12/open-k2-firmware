@@ -105,8 +105,7 @@ std::string_view stash_str(char *dst, std::size_t cap, std::string_view s) {
 }
 
 [[gnu::noinline]] void put_exact_unit(StrBufBase &out, uint32_t milli, char unit) {
-    if (milli % 1000 == 0) out.put_u32(milli / 1000);
-    else out.put_fixed(static_cast<int32_t>(milli), milli % 100 == 0 ? 1 : milli % 10 == 0 ? 2 : 3);
+    out.put_exact(milli);
     if (unit) out.put_char(unit);
 }
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
+#include "k2/core/dec_digits.hpp"
 #include "k2/ui/ui_calc.hpp"
 
 #include <cstdarg>
@@ -304,7 +305,9 @@ StrBufBase &StrBufBase::vputf(strpack::Reader &r, std::va_list ap) {
         case 'y': put_hex(v, 2); break;
         case 'z': put_hex(v, 8); break;
         case 'd': v *= 100u; [[fallthrough]];
-        case 'l': put_level(v); break;
+        case 'l': v = round::milli_to_hundredths(v) * 10u; [[fallthrough]];
+        case 'm': put_exact(v); break;
+        case 'r': put_u32(v >> 4 & 15u).put_char('.').put_u32(v & 15u); break;
         case 'w': v = round::mw_to_w(v); [[fallthrough]];
         case 'u': put_u32(v); break;
         default:
@@ -315,19 +318,13 @@ StrBufBase &StrBufBase::vputf(strpack::Reader &r, std::va_list ap) {
     }
     return *this;
 }
-void StrBufBase::put_level(uint32_t milli) {
-    const uint32_t h = round::milli_to_hundredths(milli), f = h % 100;
-    put_u32(h / 100);
-    if (f == 0) return;
-    put_char('.');
-    put_char(static_cast<char>('0' + f / 10));
-    if (f % 10 != 0) put_char(static_cast<char>('0' + f % 10));
+StrBufBase &StrBufBase::put_exact(uint32_t milli) {
+    return milli % 1000 == 0 ? put_u32(milli / 1000) : put_fixed(static_cast<int32_t>(milli), milli % 100 == 0 ? 1 : milli % 10 == 0 ? 2 : 3);
 }
 
 int fmt_u32(std::span<char> out, uint32_t value, int width) {
     char digits[12];
-    int nd = 0;
-    do { digits[nd++] = static_cast<char>('0' + value % 10); value /= 10; } while (value != 0);
+    int nd = static_cast<int>(k2::dec_digits(digits, value));
     char tmp[12];
     for (int i = 0; i < nd; i++) tmp[i] = digits[nd - 1 - i];
     return emit_aligned(out, tmp, nd, width);
@@ -350,8 +347,7 @@ int fmt_hms(std::span<char> out, uint32_t seconds) {
     char tmp[16];
     int n = 0;
     char hd[10];
-    int nh = 0;
-    do { hd[nh++] = static_cast<char>('0' + h % 10); h /= 10; } while (h != 0);
+    int nh = static_cast<int>(k2::dec_digits(hd, h));
     while (nh > 0) tmp[n++] = hd[--nh];
     tmp[n++] = ':'; tmp[n++] = static_cast<char>('0' + m / 10); tmp[n++] = static_cast<char>('0' + m % 10);
     tmp[n++] = ':'; tmp[n++] = static_cast<char>('0' + s / 10); tmp[n++] = static_cast<char>('0' + s % 10);

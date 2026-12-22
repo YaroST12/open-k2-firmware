@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
+#include "k2/core/dec_digits.hpp"
 #include "k2/ui/home_cards.hpp"
 #include "k2/core/math_opt.hpp"
 #include "k2/core/round.hpp"
@@ -13,8 +14,7 @@ uint32_t mag(int32_t v) { return v < 0 ? static_cast<uint32_t>(-static_cast<int6
 // Appends `v` in decimal; returns the new length (stops at the buffer's end, leaving room for the terminator).
 int put_uint(std::span<char> out, int n, uint32_t v) {
     char tmp[10];
-    int k = 0;
-    do { tmp[k++] = static_cast<char>('0' + v % 10); v /= 10; } while (v && k < 10);
+    int k = static_cast<int>(k2::dec_digits(tmp, v));
     while (k && n + 1 < static_cast<int>(out.size())) out[n++] = tmp[--k];
     return n;
 }

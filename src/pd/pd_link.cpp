@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
+#include "k2/core/dec_digits.hpp"
 #include "k2/pd/pd_link.hpp"
 #include "k2/drivers/power_calc.hpp"
 
@@ -239,8 +240,7 @@ void format_ago(std::uint32_t s, char* out, std::size_t n) {
     std::size_t k = 0;
     auto put_u = [&](std::uint32_t v, int digits) {
         char d[10];
-        int c = 0;
-        do { d[c++] = char('0' + v % 10); v /= 10; } while (v);
+        int c = static_cast<int>(k2::dec_digits(d, v));
         while (c < digits) d[c++] = '0';
         while (c) tmp[k++] = d[--c];
     };

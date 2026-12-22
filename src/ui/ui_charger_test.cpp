@@ -2904,10 +2904,7 @@ void ChargerTestPage::paint_review() {
         for (size_t n = 0; n < caps.num_pdos && n < caps.pdos.size(); ++n)
             if (!best || caps.pdos[n].max_mw > best->max_mw) best = &caps.pdos[n];
     if (best) {
-        pg::put_volts_trim(buf, best->max_mv);
-        buf.put("V ");
-        pg::put_volts_trim(buf, best->max_ma);
-        buf.put_char('A');
+        buf.fmt<"%mV %mA">(best->max_mv, best->max_ma);
         if (best->max_mw) buf.fmt<" %wW">(best->max_mw);
     } else if (s_.summary_.max_mv) {
         pg::put_volts_trim(buf, static_cast<int32_t>(s_.summary_.max_mv));
