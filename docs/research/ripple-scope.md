@@ -26,7 +26,7 @@ The input is one DMA capture of pin PA1, which sees VBUS through a coupling capa
 - **1-2-5 steps and a settled scale.** The mV/div grows at once, and shrinks only when the half-second window closes with a fifth
   to spare. The grid is dotted and darker than the trace.
 - **Persistence shows rare events** ([Pico, persistence][ppers]; infinite persistence in the [Rigol manual][rigol]). The Envelope
-  row keeps every row the trace has covered in dark green. It costs two bytes per column and no intensity grades.
+  row keeps every row the trace has covered in dark green. It costs two bytes per three columns and has no intensity grades.
 - **Peak to peak is the figure to print** ([TI SLVA630A][slva630]). It covers 500 ms of captures, because one 0.48 ms look can fall
   between two bursts.
 

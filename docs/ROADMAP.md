@@ -1859,7 +1859,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   captured every 100 ms although its constant said 50. Now: one capture per 43 ms (86 ms at 1 and 2 ms/div), a sub-sample trigger with
   hold-off for bursts, an exact line (no gap in 100 frames of each signal), numbers over 500 ms, "PA1" in front of the p-p, Envelope.
   Modelled paint time per capture at SPI /2, before -> after: sine 3.6 -> 3.4 ms, burst 5.3 -> 1.0, triangle 3.1 -> 2.8, noise 3.2 -> 0.6,
-  clipped 2.9 -> 1.7, 40 Hz 2.8 -> 1.7, spike 3.1 -> 1.7, 300 kHz 5.4 -> 5.0. Image 772556 -> 774572 B (+2016), bss +280 (page arena).
+  clipped 2.9 -> 1.7, 40 Hz 2.8 -> 1.7, spike 3.1 -> 1.7, 300 kHz 5.4 -> 5.0. Image 772556 -> 774616 B (+2060), bss +0.
   Known limit: a ripple slower than about 120 Hz has no trigger and no frequency (one capture holds less than a cycle of it).
   - Validate (36 V K2, top plug in a Baseus 140W, nothing on the bottom port, recorder running):
     (1) HID only, no charger: `page ripple` reads `PA1 < floor` with a grey trace; `ripple --code 0`, `3`, `7` ten times each: note the p-p

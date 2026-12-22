@@ -136,10 +136,11 @@ void RipplePage::clear_env() {
 void RipplePage::fit_screen(const Surface &S) {
     if (screen_w_ != 0 && screen_w_ != S.w) {
         const Surface was{0, 0, screen_w_, screen_h_};
-        for (Columns *c : {&cols_, &env_})
-            ripple::refit(*c, static_cast<uint16_t>(plot_w_for(was)), static_cast<uint16_t>(plot_w_for(S)),
-                          static_cast<uint8_t>(plot_h_for(was)), static_cast<uint8_t>(plot_h_for(S)));
-        ripple::refit({&marks_, 1}, 1, 1, static_cast<uint8_t>(plot_h_for(was)), static_cast<uint8_t>(plot_h_for(S)));
+        const uint16_t w0 = static_cast<uint16_t>(plot_w_for(was)), w1 = static_cast<uint16_t>(plot_w_for(S));
+        const uint8_t h0 = static_cast<uint8_t>(plot_h_for(was)), h1 = static_cast<uint8_t>(plot_h_for(S));
+        ripple::refit(cols_, w0, w1, h0, h1);
+        ripple::refit(env_, env_cells(w0), env_cells(w1), h0, h1);
+        ripple::refit({&marks_, 1}, 1, 1, h0, h1);
     }
     if (screen_w_ == 0) clear_env();
     redraw_ = true;
@@ -281,7 +282,10 @@ void RipplePage::take_sample(uint32_t now_ms) {
     ripple::project(w.buf, shot, ripple::Scale(meter_.center_q4, mv_per_div_, vref, static_cast<uint8_t>(plot_h_for(ctx_.screen))), cols);
     if (cfg.envelope)
         for (size_t x = 0; x < cols.size(); x++)
-            if (ripple::widen(env_[x], cols[x])) shown_[x] = {ripple::kNoCol, ripple::kNoCol};
+            if (ripple::widen(env_[x / kEnvStep], cols[x])) {
+                const auto first = shown_.begin() + static_cast<std::ptrdiff_t>(x - x % kEnvStep);
+                std::fill(first, std::min(first + kEnvStep, shown_.end()), ripple::ColSpan{ripple::kNoCol, ripple::kNoCol});
+            }
     last_draw_ms_ = now_ms;
     redraw_ = false;
     have_sample_ = true;
@@ -351,7 +355,7 @@ void RipplePage::draw_col(const Surface &S, int16_t x, int16_t plot_w, int16_t p
     const auto put = [&](int16_t from, int16_t to, uint16_t ink) {
         for (int16_t y = std::max(y0, from); y <= std::min(y1, to); y++) buf[y - y0] = ink;
     };
-    if (ctx_.keep.ripple.envelope && env_[x].lo != ripple::kNoCol) put(env_[x].lo, env_[x].hi, kOkT);
+    if (const ripple::ColSpan env = env_[static_cast<size_t>(x / kEnvStep)]; ctx_.keep.ripple.envelope && env.lo != ripple::kNoCol) put(env.lo, env.hi, kOkT);
     if (x < kMarkW && have_sample_) {
         put(marks_.lo, marks_.lo, kDim);
         put(marks_.hi, marks_.hi, kDim);

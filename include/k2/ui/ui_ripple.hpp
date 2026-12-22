@@ -36,6 +36,7 @@ public:
     uint8_t active_timebase() const { return time_.tb; }
 
 private:
+    static constexpr uint16_t env_cells(uint16_t w) { return static_cast<uint16_t>((w + kEnvStep - 1) / kEnvStep); }
     static void build_row(void *ctx, int index, bool focused, kit::RowSpec &out);
 
     void init_fields(const Surface &S);
@@ -92,7 +93,11 @@ private:
     using Columns = std::array<ripple::ColSpan, kMaxPlotW>;
     K2_BSS_OBJ(Columns, cols_);
     K2_BSS_OBJ(Columns, shown_);
-    K2_BSS_OBJ(Columns, env_);    // Envelope on: everything the trace covered since the picture last changed scale
+    // Envelope on: everything the trace covered since the picture last changed scale. One span per kEnvStep columns keeps this page
+    // no larger than the charger test's, the largest base of the page arena.
+    static constexpr int16_t kEnvStep = 3;
+    using Envelope = std::array<ripple::ColSpan, (kMaxPlotW + kEnvStep - 1) / kEnvStep>;
+    K2_BSS_OBJ(Envelope, env_);
 };
 
 }  // namespace k2
