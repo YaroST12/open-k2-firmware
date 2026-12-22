@@ -840,7 +840,7 @@ void TriggerPage::paint_scan() {
         kit::Verdict sv = kit::Verdict::None;
         if (scanning_) {
             sv = kit::Verdict::Running;
-            label.put("STEP ").put_u32(static_cast<uint32_t>(scan_step_ + 1)).put(" OF ").put_u32(fc::kScanSteps);
+            label.put(K2_P("STEP ")).put_u32(static_cast<uint32_t>(scan_step_ + 1)).put(" OF ").put_u32(fc::kScanSteps);
         } else if (res_n_ < fc::kScanSteps) {   // the charger left or the user stopped it: never a pass
             sv = kit::Verdict::Partial;
             label.put(K2_P("STOPPED, ")).put_u32(static_cast<uint32_t>(res_n_)).put(" OF ").put_u32(fc::kScanSteps).put(" RUN");
