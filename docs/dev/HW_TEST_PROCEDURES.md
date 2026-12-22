@@ -967,6 +967,8 @@ python3 tools/k2_rig.py --list                                          # the bu
 python3 tools/k2_rig.py run ask-both --a <id> --b <id> --dry-run        # the commands only, touches nothing
 python3 tools/k2_rig.py run ask-both --a <id> --b <id> --out $PWD/runs/<name>
 python3 tools/k2_rig.py report $PWD/runs/<name>                         # rebuild the merged files, no K2
+python3 tools/k2_rig.py run ask-both --a <id> --b <id> --out $PWD/runs/<name> --web [--port N]
+python3 tools/k2_rig.py view $PWD/runs/<name>                           # write view.html, no K2
 ```
 
 - Refused before anything is sent: one id twice, an absent, busy or inline K2, a K2 in the bootloader, one with a pinned
@@ -978,6 +980,9 @@ python3 tools/k2_rig.py report $PWD/runs/<name>                         # rebuil
 - Every end, a failure and Ctrl-C included, leaves both units attached at 5 V (`pd release`; `pd attach` for a detached
   one). A unit that does not answer is named: check it by hand (`k2_remote.py --k2 <id> pd release`). A reboot the run
   did not ask for, or a lost link, fails the run; the partial report is written.
+- `run.json` is written at the start, after each step and at the end. After a kill that skips the cleanup (`kill -9`),
+  `report` and `view` work on what was recorded and say `unfinished`. The recorders may still run and a unit may still
+  hold its request: check both (`ps`, `pd release`).
 - A scenario file is `{"name": "x", "steps": [{"unit": "B", "action": "ask", "args": {"mv": 9000}, "settle_s": 8}]}`.
   Actions: `attach`, `ask` (`pdo` or `mv`; the highest offer when neither), `release`, `detach` (a reboot: Rd off, the
   cable stays; back in about 8 s), `hold`, `prompt` (`"do": "plug"` or `"unplug"`: you move the cable, the run continues when the recording shows it).
@@ -988,6 +993,15 @@ python3 tools/k2_rig.py report $PWD/runs/<name>                         # rebuil
 - The two K2 clocks are aligned to the PC's clock from the receive times. What the K2 logged before a recorder
   (re)connected arrives late in one burst: those rows stay in the timeline but are not clock samples. Events of different
   units closer than the sum of the two sync spreads (in the report) have no known order.
+- `view <out>` writes `<out>/view.html`: one file with the run's data inside, so it opens by double click and can be sent
+  to someone. Home paths, the run directory, the user name and the host name are replaced.
+- `run --web` serves the same page on 127.0.0.1 and prints the URL; `--port` picks the port (default: a free one, a busy
+  one refuses before anything is sent). The page updates about once a second and only reads. At the end of the run it shows
+  the final state and the tool writes `view.html`.
+- The page: a header per unit; VBUS, offered W and contract per unit on one time axis with the steps as marks; hover, tap
+  or the arrow keys read both units at one time; click a step to zoom to it, wheel, drag or the buttons to zoom and pan;
+  "offers changed" markers show the old and new list side by side; a filter over the log and trace rows of the window;
+  buttons to save `rig.json` and `rig.jsonl`.
 
 ### T20 hardware plan summary
 

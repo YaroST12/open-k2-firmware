@@ -805,9 +805,7 @@ class K2Updater:
         (bootloader and application area) is read (backup_kind "app-only"). A failure below APP_LIMIT is
         always an error. The files also go into one K2_BACKUP_<version>_<UTC time>.zip next to dest_dir.
         """
-        if dest_dir.exists() and any(dest_dir.iterdir()):
-            raise ValueError(f"Destination directory {dest_dir} already exists and is not empty")
-        dest_dir.mkdir(parents=True, exist_ok=True)
+        prepare_backup_dir(dest_dir)
 
         self._stage("probe")
         ident = self._identify()
@@ -1448,6 +1446,16 @@ def write_backup_zip(dest_dir, manifest, recovery_name):
     return path
 
 
+def prepare_backup_dir(dest_dir):
+    """Makes the folder a backup goes into; refuses one that holds anything."""
+    if dest_dir.exists():
+        if not dest_dir.is_dir():
+            raise ValueError(f"{dest_dir} exists and is not a directory")
+        if any(dest_dir.iterdir()):
+            raise ValueError(f"Destination directory {dest_dir} already exists and is not empty")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+
+
 def default_backup_dir(now=None):
     """runs/k2-backup-<UTC time> under the repository root (runs/ is not tracked)."""
     now = now or datetime.now(timezone.utc)
@@ -1712,6 +1720,14 @@ def run(args, log):
             msg = None
         if msg:
             print(msg, file=sys.stderr)
+            sys.exit(1)
+
+    # before the bootloader: a refusal inside the backup step would leave the K2 there
+    if args.command == "flash" and args.backup_dir and not args.no_backup:
+        try:
+            prepare_backup_dir(Path(args.backup_dir))
+        except (OSError, ValueError) as e:
+            print(f"Backup folder refused: {e}. Nothing was done to the K2.", file=sys.stderr)
             sys.exit(1)
 
     transport = None

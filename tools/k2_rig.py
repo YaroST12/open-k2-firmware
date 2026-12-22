@@ -6,12 +6,15 @@
   k2_rig.py --list
   k2_rig.py run ask-both --a 1-1.2 --b 1-1.3 --out runs/rig [--epr] [--dry-run]
   k2_rig.py report runs/rig                  rebuilds rig.jsonl, rig.json and report.md, no hardware
+  k2_rig.py view runs/rig                    writes view.html: both ports on one time axis, opens by double click
+  k2_rig.py run ask-both ... --web [--port N]   serves that page on 127.0.0.1 while the run goes
 
 Every run starts with both units off the charger: a reboot drops a K2's Rd until the next `pd attach`, so both K2s must
 be powered from the host.
 """
 import argparse
 import bisect
+import copy
 import json
 import os
 import signal
@@ -25,6 +28,7 @@ TOOLS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TOOLS)
 import k2_lock  # noqa: E402
 import k2_remote as kr  # noqa: E402
+import k2_rig_web  # noqa: E402
 import k2_select  # noqa: E402
 import k2_stream  # noqa: E402
 import pd_trace  # noqa: E402
@@ -43,7 +47,7 @@ SETTLE_S = {"attach": 5, "ask": 8, "release": 8, "detach": 5, "hold": 30, "promp
 QUIET = ("REG", "IRQ", "POLL", "STATUS0", "TX_RESULT", "EDGES")   # trace types a viewer does not need
 KEEP = {"log": ("text",), "run": ("code", "a", "b", "c", "d", "text"), "trace": ("type", "text", "detail"),
         "gap": ("text", "marker"), "boot": ("text", "marker"), "hello": ("text",),
-        "power": ("valid", "vbus_mv", "ibus_ma", "vbus_min", "vbus_max", "ibus_min", "ibus_max", "cc1_mv", "cc2_mv", "dp_mv", "dm_mv")}
+        "power": ("valid", "span_ms", "vbus_mv", "ibus_ma", "vbus_min", "vbus_max", "ibus_min", "ibus_max", "cc1_mv", "cc2_mv", "dp_mv", "dm_mv")}
 
 
 class Refused(Exception):
@@ -356,9 +360,30 @@ def _jsonl(path):
     return out
 
 
-def build(out):
+def load_run(out):
+    """run.json. One that never got its end (killed, or still going) ends at the last thing recorded."""
     out = Path(out)
     run = json.loads((out / "run.json").read_text())
+    if run["status"] == "running":
+        walls = [r.get("wall", 0) for u in run["units"] for r in k2_stream.load_rows(out / u)]
+        walls += [s["wall"] for s in _jsonl(out / "steps.jsonl")]
+        run.update(status="unfinished", reason="the run never wrote its end: killed, or still going",
+                   end_wall=max([run["end_wall"], *walls]))
+    return run
+
+
+def build(out):
+    out = Path(out)
+    data, merged = collect(out, load_run(out))
+    (out / "rig.jsonl").write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in merged))
+    (out / "rig.json").write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+    (out / "report.md").write_text(report_md(data))
+    return data
+
+
+def collect(out, run):
+    """The recordings and the run record (run.json's content) -> (rig.json, the rows of rig.jsonl). Writes nothing."""
+    out = Path(out)
     start = run["start_wall"]
     merged, events, units = [], [], {}
     asked = {}
@@ -367,7 +392,10 @@ def build(out):
     for name, meta in run["units"].items():
         rows = k2_stream.load_rows(out / name)
         at, clocks = align(rows)
-        units[name] = dict(meta, sync=sync_of(clocks, start))
+        first = run["initial"].get(name, {})
+        words = first.get("offer") or []
+        units[name] = dict(meta, sync=sync_of(clocks, start), initial={
+            "offer": offer_texts(words), "offer_w": offered_w(words), "contract": first.get("contract")})
         events += events_of(name, rows, run["initial"].get(name, {}), start, at, asked.get(name, ()))
         for r in rows:
             t = at[id(r)] - start
@@ -388,10 +416,39 @@ def build(out):
     data = {"scenario": run["scenario"], "status": run["status"], "reason": run["reason"], "notes": run["notes"],
             "start_wall": start, "duration_s": round(run["end_wall"] - start, 3), "units": units, "sync_pair_ms": pair,
             "steps": [steps[n] for n in sorted(steps)], "events": events}
-    (out / "rig.jsonl").write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in merged))
-    (out / "rig.json").write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
-    (out / "report.md").write_text(report_md(data))
-    return data
+    data["outline"] = outline(data)
+    return data, merged
+
+
+def outline(d):
+    """The steps with what each unit showed during each, in words: report.md and the web view print the same."""
+    bounds = [s["t"] for s in d["steps"]] + [float("inf")]
+    before = [{"unit": e["unit"], "text": f"+{e['t'] * 1000:.0f} ms: {e['text']}"} for e in d["events"] if e["t"] < bounds[0]]
+    steps = []
+    for i, s in enumerate(d["steps"]):
+        window = [e for e in d["events"] if s["t"] <= e["t"] < bounds[i + 1]]
+        asked = next((e for e in window if e["unit"] == s["unit"] and e["event"] == "request"), None)
+        units, notes = {}, []
+        for name in d["units"]:
+            mine = [e for e in window if e["unit"] == name]
+            lines = units[name] = []
+            for e in mine:
+                after = f"+{(e['t'] - s['t']) * 1000:.0f} ms"
+                if asked and name != s["unit"] and e["t"] >= asked["t"]:
+                    after += f" ({(e['t'] - asked['t']) * 1000:.0f} ms after {s['unit']}'s Request)"
+                lines.append(f"{after}: {e['text']}")
+            if not mine:
+                lines.append("no change")
+            elif all(e["event"] == "request" for e in mine):
+                lines.append("no outcome seen for the request")
+        for x, y in zip(window, window[1:]):
+            if x["unit"] != y["unit"] and (y["t"] - x["t"]) * 1000 < d["sync_pair_ms"]:
+                notes.append("order not resolved: " + " / ".join(f"{e['unit']} {e['event'].replace('_', ' ')}" for e in (x, y)))
+        steps.append({"n": s["n"], "unit": s["unit"], "action": s["action"], "t": s["t"],
+                      "title": " ".join(filter(None, (s["unit"], s["action"]))),
+                      "args": json.dumps(s["args"]) if s["args"] else "", "cmd": "; ".join(s["cmd"]) or "no command",
+                      "rc": s["rc"] or 0, "units": units, "notes": notes})
+    return {"before": before, "steps": steps}
 
 
 def report_md(d):
@@ -405,33 +462,16 @@ def report_md(d):
                   + (f"; the K2 clock moved {shift:+.0f} ms against the PC (mapped)" if abs(shift) >= u["sync"]["spread_ms"] else ""))
     md.append(f"- events of different units closer than {d['sync_pair_ms']:g} ms have no known order")
     md += [f"- note: {n}" for n in d["notes"]]
-    bounds = [s["t"] for s in d["steps"]] + [float("inf")]
-    early = [e for e in d["events"] if e["t"] < bounds[0]]
-    if early:
+    o = d.get("outline") or outline(d)
+    if o["before"]:
         md += ["", "## Before the first step", ""]
-        md += [f"- {e['unit']} +{e['t'] * 1000:.0f} ms: {e['text']}" for e in early]
-    for i, s in enumerate(d["steps"]):
-        args = " " + json.dumps(s["args"]) if s["args"] else ""
-        head = " ".join(filter(None, (s["unit"], s["action"])))
-        md += ["", f"## Step {s['n']}: {head}{args}", ""]
-        cmd = "; ".join(s["cmd"]) or "no command"
-        md.append(f"- at {s['t']:.3f} s: {cmd}" + ("" if s["rc"] in (0, None) else f" (exit {s['rc']})"))
-        window = [e for e in d["events"] if s["t"] <= e["t"] < bounds[i + 1]]
-        asked = next((e for e in window if e["unit"] == s["unit"] and e["event"] == "request"), None)
-        for name in d["units"]:
-            mine = [e for e in window if e["unit"] == name]
-            for e in mine:
-                after = f"+{(e['t'] - s['t']) * 1000:.0f} ms"
-                if asked and name != s["unit"] and e["t"] >= asked["t"]:
-                    after += f" ({(e['t'] - asked['t']) * 1000:.0f} ms after {s['unit']}'s Request)"
-                md.append(f"- {name} {after}: {e['text']}")
-            if not mine:
-                md.append(f"- {name}: no change")
-            elif all(e["event"] == "request" for e in mine):
-                md.append(f"- {name}: no outcome seen for the request")
-        for x, y in zip(window, window[1:]):
-            if x["unit"] != y["unit"] and (y["t"] - x["t"]) * 1000 < d["sync_pair_ms"]:
-                md.append("- order not resolved: " + " / ".join(f"{e['unit']} {e['event'].replace('_', ' ')}" for e in (x, y)))
+        md += [f"- {b['unit']} {b['text']}" for b in o["before"]]
+    for s in o["steps"]:
+        md += ["", f"## Step {s['n']}: {s['title']}" + (f" {s['args']}" if s["args"] else ""), ""]
+        md.append(f"- at {s['t']:.3f} s: {s['cmd']}" + (f" (exit {s['rc']})" if s["rc"] else ""))
+        for name, lines in s["units"].items():
+            md += [f"- {name} {line}" if line.startswith("+") else f"- {name}: {line}" for line in lines]
+        md += [f"- {n}" for n in s["notes"]]
     return "\n".join(md) + "\n"
 
 
@@ -558,6 +598,7 @@ class Rig:
         self.recorders, self.notes, self.detached = {}, [], set()
         self.unsure, self.asked = set(), []   # reboot sent but not confirmed; the reboots asked for
         self.sent, self.start, self.n = False, None, 0
+        self.recording, self.label = False, None
 
     def who(self, unit):
         return f"unit {unit} ({self.ports[unit]})"
@@ -659,6 +700,7 @@ class Rig:
         ask = {"unit": unit, "sent": self.env.now(), "done": None}
         self.asked.append(ask)
         self.unsure.add(unit)
+        self.save()   # a killed run's report must still know this reboot was asked for
         self.send(unit, "reboot")
         last = {}
 
@@ -677,6 +719,7 @@ class Rig:
         ask["done"] = self.env.now()
         self.unsure.discard(unit)
         self.detached.add(unit)
+        self.save()
 
     def start_detached(self):
         """Step 0: the first attach shows the charger's full list only if neither unit is on it."""
@@ -806,10 +849,13 @@ class Rig:
 
     def execute(self, label, steps):
         status, reason = "ok", ""
+        self.label = label
         self.start = self.env.now()
         try:
             self.record()
             self.start = self.env.now()
+            self.recording = True
+            self.save()
             self.start_detached()
             for n, step in enumerate(steps, 1):
                 self.n = n
@@ -820,6 +866,7 @@ class Rig:
                 unit = step["unit"]
                 if step["action"] == "attach" and self.meta[unit]["charger"] is None:
                     self.meta[unit]["charger"] = self.charger(unit)
+                self.save()
         except Failed as e:
             status, reason = "failed", str(e)
         except KeyboardInterrupt:
@@ -829,12 +876,31 @@ class Rig:
         finally:
             old = {s: signal.signal(s, signal.SIG_IGN) for s in STOP_SIGNALS}
             try:
-                self.finish(label, status, reason)
+                self.finish(status, reason)
             finally:
                 for s, h in old.items():
                     signal.signal(s, h)
 
-    def finish(self, label, status, reason):
+    def run_record(self, label, status, reason):
+        return {"scenario": label, "status": status, "reason": reason, "notes": self.notes, "start_wall": self.start,
+                "end_wall": self.env.now(), "units": self.meta, "initial": self.initial, "asked_reboots": self.asked}
+
+    def save(self, status="running", reason=""):
+        """run.json, replaced whole: written at the start, after each step and at the end."""
+        tmp = self.out / "run.json.tmp"
+        tmp.write_text(json.dumps(self.run_record(self.label, status, reason), indent=1) + "\n")
+        os.replace(tmp, self.out / "run.json")
+
+    def snapshot(self, label):
+        """The run record so far, for the live view. None before both recorders are up."""
+        if not self.recording:
+            return None
+        try:
+            return copy.deepcopy(self.run_record(label, "running", ""))
+        except RuntimeError:   # the runner changed a list while we copied; the next cycle takes it
+            return None
+
+    def finish(self, status, reason):
         if self.sent:
             step = {"unit": None, "action": "cleanup", "args": {}, "settle_s": 2}
             self.step_row(self.n + 1, step, "sent")
@@ -852,10 +918,7 @@ class Rig:
                     self.meta[unit]["charger"] = self.charger(unit)
                 except Failed:
                     pass
-        (self.out / "run.json").write_text(json.dumps(
-            {"scenario": label, "status": status, "reason": reason, "notes": self.notes, "start_wall": self.start,
-             "end_wall": self.env.now(), "units": self.meta, "initial": self.initial, "asked_reboots": self.asked},
-            indent=1) + "\n")
+        self.save(status, reason)
 
 
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
@@ -886,6 +949,21 @@ def dry_run(env, ids, label, steps, out, hz):
             "lease read every 5 s while waiting")
 
 
+def show_end(env, server, out):
+    """The run is over: the final state to an open page and into view.html. The run's result stands if this fails."""
+    try:
+        data, rows = collect(out, load_run(out))
+        server.publish(*k2_rig_web.texts(out, data, rows), done=True)
+        env.say(f"view: {k2_rig_web.write_view(out, data, rows)}")
+        server.drain()
+    except KeyboardInterrupt:
+        pass
+    except Exception as e:   # noqa: BLE001
+        print(f"k2_rig: web view not written: {type(e).__name__}: {e}", file=sys.stderr)
+    finally:
+        server.close()
+
+
 def main(argv=None, env=None):
     env = env or Env()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -900,25 +978,33 @@ def main(argv=None, env=None):
     run.add_argument("--hz", type=int, default=20, help="power samples per second")
     run.add_argument("--settle", type=float, help="seconds to wait after every step")
     run.add_argument("--dry-run", action="store_true")
+    run.add_argument("--web", action="store_true", help="serve the view on 127.0.0.1 while the run goes")
+    run.add_argument("--port", type=int, help="port of --web (default: any free one)")
     rep = sub.add_parser("report")
     rep.add_argument("out")
+    view = sub.add_parser("view", help="write view.html from a run directory")
+    view.add_argument("out")
     a = ap.parse_args(argv)
 
     if a.list:
         for name, (what, steps) in BUILTIN.items():
             env.say(f"{name}: {what} ({', '.join(f'{s['unit']} {s['action']}' for s in steps)})")
         return 0
-    if a.cmd == "report":
+    if a.cmd in ("report", "view"):
         if not (Path(a.out) / "run.json").is_file():
             print(f"k2_rig: no run.json in {a.out}", file=sys.stderr)
             return 2
-        env.say(f"{Path(a.out) / 'report.md'}: {build(a.out)['status']}")
+        if a.cmd == "view":
+            env.say(str(k2_rig_web.write_view(a.out, *collect(a.out, load_run(a.out)))))
+        else:
+            env.say(f"{Path(a.out) / 'report.md'}: {build(a.out)['status']}")
         return 0
     if a.cmd != "run":
         ap.print_help()
         return 2
 
     ids = {u: getattr(a, u.lower()) for u in UNITS}
+    server = None
     try:
         label, steps = load_scenario(a.scenario, a.settle)
         if a.dry_run:
@@ -930,19 +1016,37 @@ def main(argv=None, env=None):
         if any((out / n).exists() for n in ("run.json", "steps.jsonl", *UNITS)):
             raise Refused(f"{out} already holds a run")
         rig = Rig(env, ids, out, a.epr, a.hz)
+        if a.web:   # before preflight: a busy port refuses with nothing sent
+            try:
+                server = k2_rig_web.Server(a.port or 0)
+            except (OSError, OverflowError) as e:
+                raise Refused(f"--web: cannot listen on 127.0.0.1:{a.port}: {e}") from e
+        elif a.port is not None:
+            raise Refused("--port needs --web")
         rig.preflight()
     except Refused as e:
         print(f"k2_rig: refused: {e}", file=sys.stderr)
+        if server:
+            server.close()
         return 2
     out.mkdir(parents=True, exist_ok=True)
+    live = None
+    if server:
+        env.say(f"web view: {server.url}")
+        live = k2_rig_web.Live(server, out, lambda: rig.snapshot(label), lambda run: collect(out, run))
+        live.start()
     old = {s: signal.signal(s, _interrupt) for s in STOP_SIGNALS}
     try:
         rig.execute(label, steps)
     finally:
         for s, h in old.items():
             signal.signal(s, h)
+        if live:
+            live.stop()
     d = build(out)
     env.say(f"{d['status']}: {out / 'report.md'}" + (f" ({d['reason']})" if d["reason"] else ""))
+    if server:
+        show_end(env, server, out)
     return 0 if d["status"] == "ok" else 1
 
 
