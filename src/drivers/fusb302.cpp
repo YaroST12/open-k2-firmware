@@ -23,6 +23,7 @@
 #include "k2/drivers/fusb302.hpp"
 #include "fusb302_internal.hpp"
 
+#include <algorithm>
 #include <array>
 #include <new>
 #include <span>
@@ -277,6 +278,7 @@ void clear_irqs() {
     std::uint8_t i = 0, a = 0, b = 0;
     rd_int(i); rd_ia(a); rd(kInterruptB, b);
     if (a & kIntHardRst) g_st.hr_latched = true;
+    if (b & kIntGcrcSent) g_st.gcrc_sent = true;
     pdtrace::irq(a, b, i);
 }
 // PC13 is the Ra (and VCONN's supply): it stays low for as long as a detach gap holds the CC path open (g_st.cc_open).
@@ -490,13 +492,19 @@ void flush_rx() {
     const std::uint32_t seq0 = g_st.rxstamp.seq();
     wr(kControl1, ctl1());
     g_st.rx_held.valid = false;
+    g_st.caps_late.valid = false;
     g_st.rx_wait_on = false;
     g_st.rx_pre_ack = false;
     g_st.rxstamp.drained(seq0);   // the frames those edges were for are gone
 }
 // An attach sniff is about to turn Auto-CRC on: a whole frame already in the RX FIFO (STATUS0 CRC_CHK holds until the next SOP)
 // landed with no GoodCRC of ours, and the source's PHY is retrying it; rx_take's next empty or still-arriving look ends the backlog.
+// The mark can cover one frame too many: caps that begin after this look and are whole before the next one. The chip answers those,
+// so I_GCRCSENT is counted from here (see caps_acked_after_all).
 void note_pre_ack_backlog() {
+    std::uint8_t b = 0;
+    rd(kInterruptB, b);
+    g_st.gcrc_sent = false;
     std::uint8_t st1 = kRxEmpty, st0 = 0;
     g_st.rx_pre_ack = rd(kStatus1, st1) && !(st1 & kRxEmpty) && rd(kStatus0, st0) && (st0 & kCrcChk);   // plain reads: rd_st1 stays inlined in rx_take
 }
@@ -670,7 +678,13 @@ void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_
         const bool unacked = wire && !inline_now() &&
                              (g_st.rx_pre_ack || (!g_st.crc_on && g_st.crc_wanted && !g_st.attach_sniff_done));
         end_attach_sniff(systick::millis());
+        g_st.caps_late.valid = false;   // this copy is the newer one
         if (unacked) {
+            HeldRx& h = g_st.caps_late;
+            h.valid = true;
+            h.pre = {0xE0, std::uint8_t(header), std::uint8_t(header >> 8)};
+            std::copy_n(payload.begin(), std::min(payload.size(), h.body.size()), h.body.begin());
+            g_st.caps_late_ms = systick::millis();
             K2LOG("[PD] caps during the attach sniff had no GoodCRC: dropped, waiting for the resend\n");
             return;
         }
@@ -1372,6 +1386,25 @@ void poll() {
     service();
 }
 
+// The FIFO is empty and the last caps were dropped as un-GoodCRC'd. When the chip did send a GoodCRC since Auto-CRC came on, it was for
+// them (a resend would be in the FIFO by then, and is the newer copy): the source waits for a Request, and silence is its Hard Reset
+// 24-30 ms later (acked-caps-without-request; Thunderbolt 3 dock, 2026-12-22: 1 of 20 attaches at 240 MHz, 5 of 20 at 120).
+// true: look at the FIFO once more. kCapsLateMs is past the source's last PHY retry.
+constexpr std::uint32_t kCapsLateMs = 8;
+K2_COLD [[gnu::noinline]] static bool caps_acked_after_all() {
+    if (!g_st.gcrc_sent) {
+        if (systick::millis() - g_st.caps_late_ms > kCapsLateMs) g_st.caps_late.valid = false;
+        clear_irqs();
+        return g_st.gcrc_sent;   // first seen after the empty look: a resend may have landed between the two
+    }
+    const HeldRx h = g_st.caps_late;
+    g_st.caps_late.valid = false;
+    const std::uint16_t header = std::uint16_t(h.pre[1] | (h.pre[2] << 8));
+    K2LOG("[PD] the chip did send those caps a GoodCRC: answered\n");
+    handle_frame(pd::Sop::Sop, header, {h.body.data(), ((header >> 12) & 7u) * 4u}, false);   // the watch had them already
+    return false;
+}
+
 // Receive and answer: hard reset, FIFO drain, transmit engines. Cheap when idle (two register
 // reads), so the main loop runs it every millisecond to meet tSenderResponse (~30 ms).
 // The source's Hard Reset reached us (rx IRQ flag or one latched by an earlier read): the link restarts, every owner of it is
@@ -1420,6 +1453,7 @@ void service() {
     const bool poll_due = g_st.irq ||
                           int_n_asserted() ||
                           g_st.rx_held.valid ||
+                          g_st.caps_late.valid ||
                           g_st.hr_latched ||
                           g_st.rx_wait_on ||
                           g_st.ra ||
@@ -1452,7 +1486,10 @@ void service() {
                 if (rx == Rx::Fail) { rx_failed = true; break; }
                 // The streak is the RX look's own (STATUS1, then the FIFO): a good read of another register does not end it.
                 if (!held && g_st.bus_guard.ok()) bus_fast_again();
-                if (rx == Rx::Empty) break;
+                if (rx == Rx::Empty) {
+                    if (g_st.caps_late.valid && caps_acked_after_all()) [[unlikely]] continue;
+                    break;
+                }
                 g_st.rx_nonempty = true;
                 g_st.last_rx_ms = systick::millis();
                 if (rx == Rx::Wait) { deferred = true; break; }
