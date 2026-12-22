@@ -43,6 +43,7 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include "k2/core/bss_zero.hpp"
 #include <string_view>
 
 #include "k2/chargertest/list_tag.hpp"
@@ -260,25 +261,30 @@ private:
     fs::Fs& fs_;
     Work work_;
     // Member order is flash: the small state before the database and the index.
-    mutable bool valid_ = false;
-    bool stepped_ = false;
-    bool tag_pending_ = false;     // the staged tag's sidecar and group cap are not written yet (flush_tag)
-    bool tag_side_done_ = false;   // flush_tag: the sidecar is written, the group cap goes on (stepped mode)
-    bool defer_caps_ = false;      // commit() leaves the card cap to trim_step (spec_card of a stepped save)
-    bool prov_on_ = false;         // prov_ is the saved run's provenance, written with its sidecar (a charger with no stable id: its list untagged, sid 0)
-    std::uint8_t prov_n_ = 0;      // kSideProv, or kSideTail with the identity record behind it
-    mutable std::uint8_t merge_ph_ = 0;    // 1: the card caps, then the steps; 2: the steps cap, then the run file's removal
-    mutable std::uint16_t merge_no_ = 0;   // the card a stepped merge has committed (0: none); its steps and run file are next
-    mutable std::uint16_t last_spec_no_ = 0, last_spec_seq_ = 0;   // the newest section's card and its sequence number (ensure() finds them)
-    std::uint16_t tag_no_ = 0;
-    mutable unsigned n_ = 0;
-    std::uint32_t tag_sid_ = 0;
-    std::size_t adopt_n_ = 0;   // bytes of the file adopt() is packing in pack_work()
+    // The firmware instance is a .bss singleton: zero-default fields elide redundant stores in _sub_I_65535_0.0.
+    mutable bool valid_ K2_BSS_INIT(false);
+    bool stepped_ K2_BSS_INIT(false);
+    bool tag_pending_ K2_BSS_INIT(false);   // the staged tag's sidecar and group cap are not written yet (flush_tag)
+    bool tag_side_done_ K2_BSS_INIT(false); // flush_tag: the sidecar is written, the group cap goes on (stepped mode)
+    bool defer_caps_ K2_BSS_INIT(false);    // commit() leaves the card cap to trim_step (spec_card of a stepped save)
+    bool prov_on_ K2_BSS_INIT(false);       // prov_ is the saved run's provenance, written with its sidecar (a charger with no stable id: its list untagged, sid 0)
+    std::uint8_t prov_n_ K2_BSS_INIT(0);    // kSideProv, or kSideTail with the identity record behind it
+    mutable std::uint8_t merge_ph_ K2_BSS_INIT(0);    // 1: the card caps, then the steps; 2: the steps cap, then the run file's removal
+    mutable std::uint16_t merge_no_ K2_BSS_INIT(0);   // the card a stepped merge has committed (0: none); its steps and run file are next
+    mutable std::uint16_t last_spec_no_ K2_BSS_INIT(0), last_spec_seq_ K2_BSS_INIT(0); // the newest section's card and its sequence number (ensure() finds them)
+    std::uint16_t tag_no_ K2_BSS_INIT(0);
+    mutable unsigned n_ K2_BSS_INIT(0);
+    std::uint32_t tag_sid_ K2_BSS_INIT(0);
+    std::size_t adopt_n_ K2_BSS_INIT(0);    // bytes of the file adopt() is packing in pack_work()
     // The list of the run being saved (prepare()/put_spec() take it from Identity::list), written as the entry's sidecar once its record is.
-    ListTag tag_;
+    K2_BSS_OBJ(ListTag, tag_);
     mutable packstore::Store db_;
-    mutable std::array<Ent, kMaxCards + 1> idx_;   // + 1: the staged card of a new charger before its merge
-    std::array<std::uint8_t, kSideTail> prov_{};
+#ifdef __arm__
+    union { mutable std::array<Ent, kMaxCards + 1> idx_; };   // + 1: the staged card of a new charger before its merge
+#else
+    mutable std::array<Ent, kMaxCards + 1> idx_;              // + 1: the staged card of a new charger before its merge
+#endif
+    std::array<std::uint8_t, kSideTail> prov_ K2_BSS_ZERO;
     std::span<const std::uint8_t> prov_tail() const { return std::span<const std::uint8_t>(prov_).first(prov_n_); }
 
     std::span<std::uint8_t> pack_work() const { return work_().first(packstore::kWork); }
