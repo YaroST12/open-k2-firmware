@@ -14,39 +14,39 @@
             headroom; fails on a lambda of a hot-block function that landed past the window; SKIPPED with
             K2_HOT_BLOCK=0. Also prints, as info only, the fill and what the hot list still covers: names matched,
             listed bytes kept in the window and the share of the profile's samples they hold (drift since the profile)
-    boot    the image boots in a CPU emulator (tools/boot_emu.py): reset vector to the main loop and usb::init(), then a
+  6 boot    the image boots in a CPU emulator (tools/boot_emu.py): reset vector to the main loop and usb::init(), then a
             random key walk; fails on a CPU exception, an access outside the memory map or a reset. The host tests never run
             the ARM image, so a mistake only it has (an elided initialiser, an #ifdef __arm__ path) shows here
-  6 ids     remote command ids unique across remote_proto.hpp, k2_remote.py, k2proto.js
-  7 64bit   no unallowlisted 64-bit integer types in src/ or include/k2/ (tools/check_64bit.py)
+  7 ids     remote command ids unique across remote_proto.hpp, k2_remote.py, k2proto.js
   8 strings no plain text literal in src/ or include/k2/ outside K2_P(...), a `// k2-plain: <reason>` mark or
             tools/check_strings_allow.txt (tools/check_strings.py)
-    quirks  every row of the pattern and conflict tables in docs/features/CHARGER_QUIRKS.md has a Guard cell; each cited
+  9 links   no dead path or heading in a doc link (tools/check_doc_links.py)
+ 10 quirks  every row of the pattern and conflict tables in docs/features/CHARGER_QUIRKS.md has a Guard cell; each cited
             host test is defined in its file and reached from that test binary's main(); every test_* function of a C/C++
             test is reached from its main() in the default host pass, or tools/check_quirk_guards_allow.txt names the flag
             pass that runs it (tools/check_quirk_guards.py)
-  9 tests   make test (C++, Python, node; the web page tests always run), then make test-specrows (the K2_SPECROWS=1 host pass: the
+ 11 tests   make test (C++, Python, node; the web page tests always run), then make test-specrows (the K2_SPECROWS=1 host pass: the
             per-transition row tests that the default pass compiles out)
- 10 sanitizers  tools/static_check.sh sanitize: every host test under ASan + UBSan in the builder image, once with
+ 12 sanitizers  tools/static_check.sh sanitize: every host test under ASan + UBSan in the builder image, once with
             g++ and once with clang (extras: float casts, local bounds, sign change); any report from our code or any
             failed test fails; incremental in build/san-gcc and build/san-clang
- 11 size    "image free N B" (0x080CB000 minus the image end): a WARNING under 4096 B, a failure under 512 B; deltas against
+ 13 size    "image free N B" (0x080CB000 minus the image end): a WARNING under 4096 B, a failure under 512 B; deltas against
             the branch's last passing gate (runs/size-track/last-gate-<branch>.txt in the main checkout: a WARNING when text
             grew more than 1024 B) and HEAD~1's size_track snapshot; tools/size_baseline.txt reported as the release
             reference. A passing gate rewrites last-gate-<branch>.txt and snapshots its build (size_track.py snap)
- 12 perf    the on-device `selftest` (3 runs, per-check minimum cycles) against tools/perf_baseline.json, on the build
+    perf    the on-device `selftest` (3 runs, per-check minimum cycles) against tools/perf_baseline.json, on the build
             that is ON the K2 now (the gate runs before a flash and never flashes): fails on a FAIL line, a zw 1 -> 0,
             or a check slower than baseline + tolerance; SKIPPED (never failed, repeated after "GATE PASSED") when no
             K2 answers, the K2 runs another build than the one just built, the baseline is unseeded, or the image has no
-            selftest (the shipping image; flash build-selftest/open_k2.k2 from step 13 for it).
+            selftest (the shipping image; flash build-selftest/open_k2.k2 from the selftest step for it).
             `make perf-check` (`gate.py --perf-only`) runs just this step after a flash; `make perf-baseline`
             (`gate.py --perf-baseline`) re-takes the baseline (5 runs); see tools/perf_gate.py, docs/dev/MATH_SELFTEST.md
- 13 selftest the K2_SELFTEST=1 image (the perf gate's, docs/dev/MATH_SELFTEST.md) in build-selftest/, its zero-wait fill
+ 14 selftest the K2_SELFTEST=1 image (the perf gate's, docs/dev/MATH_SELFTEST.md) in build-selftest/, its zero-wait fill
             copied from build/ (tools/zw_place.py --match): -Werror build, layout invariants, stack, map, hot block; fails
             when a function out of line in both images sits on another side of 0x08040000 than in build/ (the
             measured ones are counted apart), or under 512 B free
             (a WARNING under 4096 B). On gate and gate-quick, not --ci. `make gate K2_SELFTEST=1` is the same gate
- 14 nowebusb the K2_WEBUSB=0 variant in build-nowebusb/: -Werror build and layout invariants; on make gate and
+ 15 nowebusb the K2_WEBUSB=0 variant in build-nowebusb/: -Werror build and layout invariants; on make gate and
             hard-gate (not gate-quick), incremental after the first run
 
   Each only when its own flag is given (`make K2_NET=1 gate`, `make K2_SPECROWS=1 gate`, or the env); the flag then

@@ -21,7 +21,7 @@
 namespace k2::shell_hw {
 
 namespace {
-// A named function, not a lambda: the function-pointer thunk of a lambda does not carry K2_HOT.
+// A named function, not a lambda: the function-pointer thunk of a lambda cannot be listed in tools/zw_hot.txt by a stable name.
 void cdc_write_frame(std::span<const std::uint8_t> f) {
     tud_cdc_write(f.data(), static_cast<std::uint32_t>(f.size()));
 }

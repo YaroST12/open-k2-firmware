@@ -14,7 +14,8 @@ GCC records an indirect call as an edge to "__indirect_call". RESOLVE maps the c
 virtuals, list row callbacks, littlefs block callbacks, the systick hooks, the charger-test and fast-charge
 hardware seams, the LCD sink and idle hook, TinyUSB class drivers, lwIP callbacks) to the functions they can reach.
 INTERFACES does the same by name for an abstract interface: the implementer's methods that carry the
-interface's virtual names, read from the header (charger_test::Env -> ChargerTestSession). Resolving
+interface's virtual names, read from the header (empty now: each interface has one
+implementer that the ARM build calls directly). Resolving
 a caller to *every* function that matches would chain unrelated pages through each other (a page's update
 calling Ui::redraw calling the next page's update ...), so each rule counts its dispatches along a chain
 and a dispatch past the rule's limit is not followed: that is the model, a call chain holds at most `limit`
@@ -22,7 +23,7 @@ nested dispatches of that kind. The limits are the real nesting depths of this f
 
   page virtual   2   Ui::tick -> page.on_event -> Ui::set_page -> page.draw_static (never three)
   list row       1   ListView::draw -> row callback (a row does not draw another list)
-  charger seam   2   Runner -> Env (ChargerTestSession) -> a session helper that calls the Runner back
+  charger seam   2   fast-charge Engine -> HwEnv -> a helper that calls the Engine back
   idle hook      1   LCD stream -> run_round -> mainloop::idle_hook (the pacer never nests a round)
   ...
 
@@ -562,7 +563,8 @@ def main():
             return 1
         res = {"main": r, "isr": {}}
         g.via = None
-        res["isr"] = analyze(g, a.root, [x for x in a.isr.split(",") if x] or None, tiers)["isr"]
+        full = analyze(g, a.root, [x for x in a.isr.split(",") if x] or None, tiers)
+        res["isr"], res["isr_nested"] = full["isr"], full["isr_nested"]
     else:
         res = analyze(g, a.root, [r for r in a.isr.split(",") if r] or None, tiers)
     d, chain = res["main"]
