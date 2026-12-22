@@ -274,7 +274,7 @@ the Rd, a plain `pd attach` brings it back, `--cable none`, `stop` and a reboot 
 cable on an attached port is a detach, the 1.5 s gap and an attach in the one command; the host then polls until the
 attach is over. It needs the charger straight in the K2's top plug: through a cable it is dropped within about a second
 (`[PD] port cable <n> dropped: <why>`, exit 5). A run on the K2, a sink inline, `emarker spoof` or `pd-reread --ra off`
-drop it too. Refused (exit 5): a spoof armed on the K2 (`emarker spoof off` or `stop` first), a cable that answered on
+drop it too; `pd release` keeps it. Refused (exit 5): a spoof armed on the K2 (`emarker spoof off` or `stop` first), a cable that answered on
 this attach, an inline sink, a busy port, a K2 powered from that port, a pinned Rd. A firmware without it: "--cable is
 not supported by this firmware", nothing sent. `pd status` and `state` JSON have `cable` (the name, `none`, or `other`
 for a saved identity armed on the K2) and `cable_asked` (the source sent SOP' on this attach).

@@ -2693,7 +2693,7 @@ bool rd_for_run(bool on) {
     listen_lost();
     g_st.reread_owns_rd = false; g_st.ident_owns_rd = false;
     g_st.reread_made_contract = false;
-    if (g_st.ra) {
+    if (g_st.ra && !g_st.ra_port) {   // the port cable's Ra is not a run's: `pd release` and a run's end leave it
         g_st.ra_run = on;
         if (!on) ra_set(false);
     }

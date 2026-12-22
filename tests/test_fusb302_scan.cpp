@@ -9019,6 +9019,49 @@ void test_port_cable_is_dropped_on_a_one_wire_cable() {
     port_end();
 }
 
+// `pd release` (Ui::trigger_release: the idle charger test's release_run gives the run's Rd back, then the sink goes to 5 V).
+void test_port_cable_stays_over_a_release() {
+    port_world();
+    port_attach(kEprByte);
+    port_loop(2000);
+    port_contract();
+    g_usb.clear();
+    fusb302::rd_for_run(false);
+    fusb302::sink_release();
+    port_loop(2000);
+    CHECK_EQ(usb_has("dropped"), false);
+    CHECK_EQ(port_cable::holds(), true);
+    check_presented();
+    port_end();
+}
+
+// The 30 s linger of a contract nobody holds: whatever the port does then, the cable stays chosen for the next attach.
+void test_port_cable_stays_after_an_unused_contract_is_released() {
+    port_world();
+    port_attach(kEprByte);
+    port_loop(2000);
+    port_contract();
+    g_usb.clear();
+    fusb302::rd_for_run(false);
+    fusb302::sink_release();
+    port_loop(31000);
+    // Rd off with the Ra on reads "a cable, no sink" to the charger: VBUS goes, its Rp stays. The main loop feeds both.
+    for (int i = 0; i < 20; i++) { fusb302::sink_vbus(5000); port_loop(10); }
+    for (int i = 0; i < 500; i++) { fusb302::sink_vbus(0); fusb302::sink_cc(330, 3100); port_loop(10); }
+    CHECK_EQ(usb_has("dropped"), false);
+    CHECK_EQ(port_cable::holds(), true);
+    CHECK_EQ(int(port_cable::shown()), int(kEprByte));
+    CHECK_EQ(int(fusb302::active_cc()), 0);    // the port has left
+    CHECK_EQ(usb_has("[PD] Contract released: Rd off"), true);
+    // The next plain `pd attach` (Remote: no caps held, unit_attach): the Ra is still there, the Rd goes on CC2.
+    fusb302::unit_attach(false);
+    for (int i = 0; i < 100; i++) { fusb302::sink_cc(330, 1600); fusb302::sink_vbus(5000); port_loop(10); }
+    CHECK_EQ(int(fusb302::active_cc()), 2);
+    CHECK_EQ(usb_has("dropped"), false);
+    check_presented();
+    port_end();
+}
+
 void test_port_cable_ends_when_something_else_takes_the_port() {
     // A run.
     port_world();
@@ -9422,6 +9465,8 @@ int main() {
     test_port_cable_stays_over_detach_and_attach_and_over_a_source_cut();
     test_port_cable_none_disarms_and_attaches_without_the_ra();
     test_port_cable_leaves_a_spoof_the_user_armed();
+    test_port_cable_stays_over_a_release();
+    test_port_cable_stays_after_an_unused_contract_is_released();
     test_port_cable_is_dropped_on_a_one_wire_cable();
     test_port_cable_ends_when_something_else_takes_the_port();
     test_port_cable_pending_attach_is_cancelled_by_detach_and_cleared_by_stop();
