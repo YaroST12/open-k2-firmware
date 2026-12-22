@@ -335,8 +335,9 @@ void begin(Context& ctx) {
     g_st.last_heartbeat_ms = g_st.last_ms;
 }
 
-[[gnu::noinline]] void pass() {   // noinline: main() would otherwise swallow it into its cold boot-time body
+[[gnu::noinline]] bool pass() {   // noinline: main() would otherwise swallow it into its cold boot-time body
     Context& c = *detail::g_ctx;
+    bool more_paint = false;
     const uint32_t pass_t0_us = k2::systick::micros();          // instrumentation (k2/core/loop_stats.hpp): this pass's length
     const uint64_t pass_px0 = k2::paint::meter.px_count();      // and the pixels it sent
     k2::loopstat::stats.loop.note(k2::systick::millis());
@@ -418,7 +419,7 @@ void begin(Context& ctx) {
         // switch to 20 ms per slice. One slice is bounded by the paint budget (about 8 ms), the pass work above is the
         // same as on any pass, and the button, PD and USB services keep their 1 ms rhythm between slices.
         mark(Stage::UiTick);
-        c.ui.paint_more(now);
+        more_paint = c.ui.paint_more(now) && c.ui.painting();
     }
 
     if (now - g_st.last_heartbeat_ms >= kHeartbeatMs) {
@@ -429,6 +430,7 @@ void begin(Context& ctx) {
     k2::loopstat::stats.note_pass(c.ui.page_index(), k2::systick::micros() - pass_t0_us,
                                   static_cast<uint32_t>(k2::paint::meter.px_count() - pass_px0));
     mark(Stage::Idle);   // the wfi up to the next pass
+    return more_paint;
 }
 
 }  // namespace k2::mainloop

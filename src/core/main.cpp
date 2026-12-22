@@ -295,7 +295,7 @@ extern "C" int main(void) {
     boot();
     k2::mainloop::begin(g_loop);
     for (;;) {
-        k2::mainloop::pass();                       // the loop body, shared with the host world-replay test
+        if (k2::mainloop::pass()) continue;         // the loop body, shared with the host world-replay test; a sliced paint goes on at once
         const std::uint32_t t0 = k2::systick::micros();
         __asm volatile("wfi");                      // SysTick wakes this every millisecond
         k2::loopstat::stats.idle_us += k2::systick::micros() - t0;   // the busy share of `debug loop`
