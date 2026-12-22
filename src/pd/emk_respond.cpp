@@ -23,7 +23,7 @@ Frame make_frame(std::uint8_t sop, std::uint16_t header, std::span<const std::ui
     f.t[n++] = static_cast<std::uint8_t>(header);
     f.t[n++] = static_cast<std::uint8_t>(header >> 8);
     for (std::uint32_t w : words)
-        for (int i = 0; i < 4; i++) f.t[n++] = static_cast<std::uint8_t>(w >> (8 * i));
+        { k2::le::put32(&f.t[n], w); n += 4; }
     f.t[n++] = 0xFF;   // JAM_CRC
     f.t[n++] = 0x14;   // EOP
     f.t[n++] = 0xFE;   // TXOFF

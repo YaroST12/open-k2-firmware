@@ -124,14 +124,14 @@ bool Identify::build(std::span<const std::uint16_t> svids) {
             const std::uint32_t h = vdm_header(kPdSvid, kVdmDiscoverIdentity, rev_);
             m.header = make_header(kMsgVendorDefined, 1, rev_);
             m.len = 4;
-            for (int i = 0; i < 4; i++) m.data[i] = std::uint8_t(h >> (8 * i));
+            k2::le::put32(&m.data[0], h);
             break;
         }
         case IdStep::Svids: {
             const std::uint32_t h = vdm_header(kPdSvid, kVdmDiscoverSvids, rev_);
             m.header = make_header(kMsgVendorDefined, 1, rev_);
             m.len = 4;
-            for (int i = 0; i < 4; i++) m.data[i] = std::uint8_t(h >> (8 * i));
+            k2::le::put32(&m.data[0], h);
             break;
         }
         case IdStep::Modes: {
@@ -148,7 +148,7 @@ bool Identify::build(std::span<const std::uint16_t> svids) {
             const std::uint32_t h = vdm_header(cur_svid_, kVdmDiscoverModes, rev_);
             m.header = make_header(kMsgVendorDefined, 1, rev_);
             m.len = 4;
-            for (int i = 0; i < 4; i++) m.data[i] = std::uint8_t(h >> (8 * i));
+            k2::le::put32(&m.data[0], h);
             break;
         }
         case IdStep::SinkCap: m.header = make_header(kCtlGetSinkCap, 0, rev_); break;

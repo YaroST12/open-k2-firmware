@@ -37,7 +37,7 @@ void Probe::build() {
             const std::uint32_t h = vdm_header(kPdSvid, kVdmDiscoverIdentity, rev_);
             m.header = make_header(kMsgVendorDefined, 1, rev_);
             m.len = 4;
-            for (int i = 0; i < 4; i++) m.data[i] = std::uint8_t(h >> (8 * i));
+            k2::le::put32(&m.data[0], h);
             break;
         }
         case ProbeStep::MfrInfo: m = get_manufacturer_info_msg(rev_); break;

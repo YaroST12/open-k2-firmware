@@ -424,7 +424,7 @@ void Interrogate::build() {
         const std::uint32_t w = vdm_header(svid, cmd, rev);
         m.header = make_header(kMsgVendorDefined, 1, rev);
         m.len = 4;
-        for (int i = 0; i < 4; i++) m.data[i] = std::uint8_t(w >> (8 * i));
+        k2::le::put32(&m.data[0], w);
     };
     switch (st_.step) {
         case IqStep::Identity: vdm(kSvidPd, kVdmIdentity); break;

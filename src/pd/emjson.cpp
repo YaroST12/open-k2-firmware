@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/pd/emjson.hpp"
+#include "k2/chargertest/le_bytes.hpp"
 
 #include "k2/pd/emname.hpp"
 #include "k2/pd/pd.hpp"
@@ -15,7 +16,7 @@ std::size_t render(const emlib::Entry& e, std::span<char> out) {
     std::array<std::uint32_t, 5> v{};
     for (unsigned i = 0; i < 5; i++) {
         v[i] = emrec::vdo(e.rec, i);
-        for (unsigned b = 0; b < 4; b++) raw[4 * i + b] = static_cast<std::uint8_t>(v[i] >> (8 * b));
+        k2::le::put32(&raw[4 * i], v[i]);
     }
     const pd::Emarker em = pd::parse_emarker(raw, 5);
     // The name is limited to [A-Za-z0-9 -_.] by emlib::name_valid, so it needs no JSON escaping;

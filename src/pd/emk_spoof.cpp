@@ -74,7 +74,7 @@ Frame mi_auth_frame(std::uint32_t req_vdm, std::span<const std::uint8_t> challen
     f.t[n++] = static_cast<std::uint8_t>(h);
     f.t[n++] = static_cast<std::uint8_t>(h >> 8);
     for (std::uint32_t v : w)
-        for (int i = 0; i < 4; i++) f.t[n++] = static_cast<std::uint8_t>(v >> (8 * i));
+        { k2::le::put32(&f.t[n], v); n += 4; }
     f.t[n++] = 0xFF;   // JAM_CRC
     f.t[n++] = 0x14;   // EOP
     f.t[n++] = 0xFE;   // TXOFF

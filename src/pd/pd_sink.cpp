@@ -37,7 +37,7 @@ static TxMsg vdm_txmsg(const AppleVdm& v, std::uint8_t rev) {
     m.header = make_header(kMsgVendorDefined, v.n, rev);
     m.len = std::uint8_t(v.n * 4);
     for (unsigned i = 0; i < v.n; i++)
-        for (int b = 0; b < 4; b++) m.data[4 * i + b] = std::uint8_t(v.w[i] >> (8 * b));
+        k2::le::put32(&m.data[4 * i], v.w[i]);
     return m;
 }
 
@@ -247,7 +247,7 @@ bool Sink::take_tx(TxMsg& out) {
         out.header = make_header(kDataSinkCap, nw, rev_);
         out.len = std::uint8_t(4 * nw);
         for (int w = 0; w < nw; w++)
-            for (int i = 0; i < 4; i++) out.data[4 * w + i] = std::uint8_t(words[w] >> (8 * i));
+            k2::le::put32(&out.data[4 * w], words[w]);
 #if K2_OPPO_PROBE
         with_role(out, dfp_);
         last_tx_ = out;
@@ -536,8 +536,8 @@ void Sink::send_request(std::uint32_t now, bool may_defer) {
         m.header = make_header(kDataRequest, 1, rev_);
         m.len = 4;
     }
-    for (int i = 0; i < 4; i++) m.data[i] = std::uint8_t(plan_.rdo >> (8 * i));
-    if (st_.epr_mode) for (int i = 0; i < 4; i++) m.data[4 + i] = std::uint8_t(plan_.pdo >> (8 * i));
+    k2::le::put32(&m.data[0], plan_.rdo);
+    if (st_.epr_mode) k2::le::put32(&m.data[4], plan_.pdo);
     deadline_ = now + kAcceptMs;
     tx_retries_ = 0;
     retx_pending_ = false;
@@ -1037,7 +1037,7 @@ void Sink::answer_vdm(std::uint32_t word) {
     TxMsg m;
     m.header = make_header(kMsgVendorDefined, 1, rev_);
     m.len = 4;
-    for (int b = 0; b < 4; b++) m.data[b] = std::uint8_t(word >> (8 * b));
+    k2::le::put32(&m.data[0], word);
     answer(m);
 }
 
@@ -1048,7 +1048,7 @@ void Sink::answer_revision() {
     m.header = make_header(kDataRevision, 1, rev_);
     m.len = 4;
     const std::uint32_t rmdo = kSinkRmdo;
-    for (int b = 0; b < 4; b++) m.data[b] = std::uint8_t(rmdo >> (8 * b));
+    k2::le::put32(&m.data[0], rmdo);
     answer(m);
 }
 
@@ -1063,7 +1063,7 @@ void Sink::answer_epr_sink_caps(unsigned chunk) {
     std::uint8_t raw[44] = {};
     for (unsigned w = 0; w < total; w++) {
         const std::uint32_t v = w < nw ? words[w] : (w >= 7 ? epr_pdos_[w - 7] : 0u);
-        for (int i = 0; i < 4; i++) raw[4 * w + i] = std::uint8_t(v >> (8 * i));
+        k2::le::put32(&raw[4 * w], v);
     }
     const unsigned size = 4 * total, off = chunk * kChunkBytes;
     if (off >= size) return;
@@ -1452,7 +1452,7 @@ void Sink::tick(std::uint32_t now) {
         m.header = make_header(kMsgVendorDefined, 1, rev_);
         m.len = 4;
         const std::uint32_t h = build_vdm_header(0xFF00, true, 0, 2);  // Discover SVIDs REQ
-        for (int b = 0; b < 4; b++) m.data[b] = std::uint8_t(h >> (8 * b));
+        k2::le::put32(&m.data[0], h);
         queue(m);
         return;
     }
@@ -1597,7 +1597,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
                                        0x00000000u,
                                        kXiaomiProductVdo};
         for (int w = 0; w < 4; w++)
-            for (int b = 0; b < 4; b++) m.data[4 * w + b] = std::uint8_t(vdos[w] >> (8 * b));
+            k2::le::put32(&m.data[4 * w], vdos[w]);
         queue(m);
         return;
     }
@@ -1960,7 +1960,7 @@ bool Sink::oppo_line_idle(std::uint32_t now) const {
             m.header = make_header(kMsgVendorDefined, a.vdm.n, rev_);
             m.len = std::uint8_t(4 * a.vdm.n);
             for (unsigned i = 0; i < a.vdm.n; i++)
-                for (int b = 0; b < 4; b++) m.data[4 * i + b] = std::uint8_t(a.vdm.w[i] >> (8 * b));
+                k2::le::put32(&m.data[4 * i], a.vdm.w[i]);
             queue(m);
             tx_owner_ = TxOwner::Probe;
             break;

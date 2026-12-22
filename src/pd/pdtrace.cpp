@@ -110,7 +110,7 @@ bool edges_chunk(std::uint32_t ts_us, std::span<const std::uint8_t> payload) {
     if (len > r.size()) return false;
     r[0] = std::uint8_t(len);
     r[1] = std::uint8_t(Type::Edges);
-    for (int i = 0; i < 4; i++) r[2 + i] = std::uint8_t(ts_us >> (8 * i));
+    k2::le::put32(&r[2], ts_us);
     for (std::size_t i = 0; i < payload.size(); i++) r[kHeader + i] = payload[i];
     return g_caps.append(g_st.edge_slot, {r.data(), len});
 }
@@ -257,14 +257,14 @@ std::size_t remote(std::uint8_t op, std::uint32_t arg, std::span<std::uint8_t> o
         static_assert(need >= kReadHeader);
         if (out.size() < need) return 0;
         const std::uint32_t now = systick::millis();
-        for (int i = 0; i < 4; i++) out[i] = std::uint8_t(now >> (8 * i));
+        k2::le::put32(&out[0], now);
         for (std::size_t k = 0; k < kCapSlots; k++) {
             const auto& s = g_caps.slot(k);
             std::uint8_t* o = &out[4 + k * 7];
             o[0] = std::uint8_t(s.seq ? s.trigger : Trigger::None);
             o[1] = lo(s.len); o[2] = hi(s.len);
             const std::uint32_t age = s.seq && !s.stored ? now - s.at_ms : 0;
-            for (int i = 0; i < 4; i++) o[3 + i] = std::uint8_t(age >> (8 * i));
+            k2::le::put32(&o[3], age);
             out[list + k] = std::uint8_t(s.seq && s.stored ? 1 : 0);
         }
         const RetainInfo& r = g_st.retained;
@@ -291,8 +291,8 @@ std::size_t remote(std::uint8_t op, std::uint32_t arg, std::span<std::uint8_t> o
         }
         out[0] = s.filling ? kFlagFilling : 0;
         const std::uint32_t next = off + n, len = s.seq ? s.len : 0;
-        for (int i = 0; i < 4; i++) out[1 + i] = std::uint8_t(next >> (8 * i));
-        for (int i = 0; i < 4; i++) out[5 + i] = std::uint8_t(len >> (8 * i));
+        k2::le::put32(&out[1], next);
+        k2::le::put32(&out[5], len);
         return kReadHeader + n;
     }
     if (op == kOpCapClear) clear_captures();
@@ -307,9 +307,9 @@ std::size_t remote(std::uint8_t op, std::uint32_t arg, std::span<std::uint8_t> o
         r.next = g_ring.tail();
     }
     out[0] = r.flags;
-    for (int i = 0; i < 4; i++) out[1 + i] = std::uint8_t(r.next >> (8 * i));
+    k2::le::put32(&out[1], r.next);
     const std::uint32_t head = g_ring.head();
-    for (int i = 0; i < 4; i++) out[5 + i] = std::uint8_t(head >> (8 * i));
+    k2::le::put32(&out[5], head);
     return kReadHeader + r.bytes;
 }
 
