@@ -460,7 +460,7 @@ public:
     // The driver hands over a microsecond stamp right before on_message (the frame's RX edge) and before on_tx_result (the TX_START of
     // the message that result is for). One-shot: the next call to either takes it and clears it. 0 = no stamp.
     void set_stamp_us(std::uint32_t us) { stamp_us_ = us ? (us | 1) : 0; }
-    void tick(std::uint32_t now);
+    [[gnu::noipa]] void tick(std::uint32_t now);   // one code in the shipping and the selftest image (gate 12)
 
     // Answer Get_Sink_Cap with Sink_Capabilities (spec PE_SNK_Give_Sink_Cap, two words). Off for the
     // PD-silent legacy session and while the K2 sits inline: there it must not transmit at all.

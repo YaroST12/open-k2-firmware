@@ -709,7 +709,7 @@ private:
         Ui &ui;
         PaintBudget owned K2_BSS_ZERO;
         PaintBudget *prev K2_BSS_INIT(nullptr);
-        bool active K2_BSS_INIT(false);
+        bool active = false;   // a stack object: no K2_BSS_*
         explicit BudgetScope(Ui &u) : ui(u), prev(u.ctx_.budget) {
             if (!u.booting_ && prev == nullptr) {
                 if (u.paint_clock_) owned.arm(u.paint_clock_, PaintBudget::kPassUs);
