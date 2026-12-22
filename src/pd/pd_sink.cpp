@@ -229,6 +229,12 @@ void Sink::update_rev() {
 }
 
 // One out-of-line copy: the TxMsg copy inlined at its ~20 callers cost about 0.7 KB.
+[[gnu::noinline]] void set_object(TxMsg& m, std::uint8_t type, std::uint8_t rev, std::uint32_t word) {
+    m.header = make_header(std::uint8_t(type & ~kObjExt), 1, rev, (type & kObjExt) != 0);
+    m.len = 4;
+    k2::le::put32(&m.data[0], word);
+}
+
 [[gnu::noinline]] void Sink::queue(const TxMsg& m) {
     tx_ = m;
     tx_pending_ = true;
@@ -554,10 +560,7 @@ void Sink::send_epr_enter(std::uint32_t now, bool may_defer) {
     deferred_ = Deferred::None;
     txok_.sent();
     TxMsg m;
-    m.header = make_header(kDataEprMode, 1, rev_);
-    m.len = 4;
-    m.data[2] = kEprSinkPdpW;
-    m.data[3] = kEprEnter;
+    set_object(m, kDataEprMode, rev_, std::uint32_t(kEprSinkPdpW) << 16 | std::uint32_t(kEprEnter) << 24);
     st_.epr_fail = 0;
     deadline_ = now + kEprEnterMs;
     tx_retries_ = 0;
@@ -567,11 +570,8 @@ void Sink::send_epr_enter(std::uint32_t now, bool may_defer) {
 
 void Sink::queue_epr_control(std::uint8_t kind) {  // Extended_Control: ext header (size 2) + type + data
     TxMsg m;
-    m.header = make_header(kExtControl, 1, rev_, true);
-    m.len = 4;
-    m.data[0] = 2;
-    m.data[1] = 0x80;  // Chunked: a source without unchunked extended messages rejects the plain form
-    m.data[2] = kind;
+    // Chunked: a source without unchunked extended messages rejects the plain form
+    set_object(m, kExtControl | kObjExt, rev_, 0x8002u | std::uint32_t(kind) << 16);
     queue(m);
 }
 
@@ -1035,9 +1035,7 @@ void Sink::answer_ctl(std::uint8_t type) {
 
 void Sink::answer_vdm(std::uint32_t word) {
     TxMsg m;
-    m.header = make_header(kMsgVendorDefined, 1, rev_);
-    m.len = 4;
-    k2::le::put32(&m.data[0], word);
+    set_object(m, kMsgVendorDefined, rev_, word);
     answer(m);
 }
 
@@ -1045,10 +1043,7 @@ void Sink::answer_vdm(std::uint32_t word) {
 // (bits 31..28 revision major, 27..24 minor, 23..20 version major, 19..16 minor).
 void Sink::answer_revision() {
     TxMsg m;
-    m.header = make_header(kDataRevision, 1, rev_);
-    m.len = 4;
-    const std::uint32_t rmdo = kSinkRmdo;
-    k2::le::put32(&m.data[0], rmdo);
+    set_object(m, kDataRevision, rev_, kSinkRmdo);
     answer(m);
 }
 
@@ -1449,10 +1444,7 @@ void Sink::tick(std::uint32_t now) {
 #endif
         discover_svids_pending_ = false;
         TxMsg m;
-        m.header = make_header(kMsgVendorDefined, 1, rev_);
-        m.len = 4;
-        const std::uint32_t h = build_vdm_header(0xFF00, true, 0, 2);  // Discover SVIDs REQ
-        k2::le::put32(&m.data[0], h);
+        set_object(m, kMsgVendorDefined, rev_, build_vdm_header(0xFF00, true, 0, 2));  // Discover SVIDs REQ
         queue(m);
         return;
     }
@@ -1692,9 +1684,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
         case 2: {
             // RX 0x27170202 -> TX 0x27170103
             TxMsg m;
-            m.header = make_header(kMsgVendorDefined, 1, rev_);
-            m.len = 4;
-            m.data[0] = 0x03; m.data[1] = 0x01; m.data[2] = 0x17; m.data[3] = 0x27;
+            set_object(m, kMsgVendorDefined, rev_, 0x27170103u);
             queue(m);
             break;
         }

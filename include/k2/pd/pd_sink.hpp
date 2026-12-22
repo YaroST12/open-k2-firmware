@@ -89,6 +89,10 @@ struct TxMsg {
     // neither stamps nor counts it), and the chip sends it once, without its automatic retries, with Auto-CRC off.
     bool inline_tx = false;
 };
+// One data object after the header (a VDM header, an RMDO, or a short extended request behind its chunked ext header);
+// `type` with kObjExt set is an extended message type. m.sop and the flags are the caller's.
+inline constexpr std::uint8_t kObjExt = 0x80;
+void set_object(TxMsg& m, std::uint8_t type, std::uint8_t rev, std::uint32_t word);
 
 // Header of a sink-to-source message: port power role sink, data role UFP, MessageID 0.
 // `rev` is the 2-bit wire value (1 = PD 2.0, 2 = PD 3.x).

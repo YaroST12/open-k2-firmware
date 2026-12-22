@@ -420,12 +420,7 @@ void Interrogate::build() {
     TxMsg m;
     m.inline_tx = true;
     const std::uint8_t rev = st_.rev;
-    auto vdm = [&](std::uint16_t svid, std::uint8_t cmd) {
-        const std::uint32_t w = vdm_header(svid, cmd, rev);
-        m.header = make_header(kMsgVendorDefined, 1, rev);
-        m.len = 4;
-        k2::le::put32(&m.data[0], w);
-    };
+    auto vdm = [&](std::uint16_t svid, std::uint8_t cmd) { set_object(m, kMsgVendorDefined, rev, vdm_header(svid, cmd, rev)); };
     switch (st_.step) {
         case IqStep::Identity: vdm(kSvidPd, kVdmIdentity); break;
         case IqStep::Svids: vdm(kSvidPd, kVdmSvids); break;
@@ -437,44 +432,22 @@ void Interrogate::build() {
         case IqStep::SinkCapExt: m.header = make_header(kCtlGetSinkCapExt, 0, rev); break;
         case IqStep::Revision: m.header = make_header(kCtlGetRevision, 0, rev); break;
         case IqStep::EprSinkCap:   // Extended_Control, chunked form (as the sink's own EPR control messages): ext header 0x8002, ECDB type
-            m.header = make_header(kExtControl, 1, rev, true);
-            m.len = 4;
-            m.data[0] = 0x02;
-            m.data[1] = 0x80;
-            m.data[2] = kEprGetSinkCap;
+            set_object(m, kExtControl | kObjExt, rev, 0x8002u | std::uint32_t(kEprGetSinkCap) << 16);
             epr_raw_ = {};
             epr_size_ = epr_have_ = 0;
             chunk_pending_ = false;
             break;
         case IqStep::BatteryCap:   // Get_Battery_Cap (0x03), chunked, 1-byte GBCDB: ref 0 (Fixed Battery 0)
-            m.header = make_header(kExtGetBatteryCap, 1, rev, true);
-            m.len = 4;
-            m.data[0] = 0x01;
-            m.data[1] = 0x80;
-            m.data[2] = 0x00;
+            set_object(m, kExtGetBatteryCap | kObjExt, rev, 0x8001u);
             break;
         case IqStep::BatteryStatus:   // Get_Battery_Status (0x04), chunked, 1-byte GBSDB: ref 0 (Fixed Battery 0)
-            m.header = make_header(kExtGetBatteryStatus, 1, rev, true);
-            m.len = 4;
-            m.data[0] = 0x01;
-            m.data[1] = 0x80;
-            m.data[2] = 0x00;
+            set_object(m, kExtGetBatteryStatus | kObjExt, rev, 0x8001u);
             break;
         case IqStep::MfrInfo:   // Get_Manufacturer_Info (0x06), chunked, 2-byte GMIDB: target 0 (Port), ref 0
-            m.header = make_header(kExtGetManufacturerInfo, 1, rev, true);
-            m.len = 4;
-            m.data[0] = 0x02;
-            m.data[1] = 0x80;
-            m.data[2] = 0x00;
-            m.data[3] = 0x00;
+            set_object(m, kExtGetManufacturerInfo | kObjExt, rev, 0x8002u);
             break;
         case IqStep::BattMfrInfo:   // Get_Manufacturer_Info (0x06), chunked, 2-byte GMIDB: target 1 (Battery), ref 0
-            m.header = make_header(kExtGetManufacturerInfo, 1, rev, true);
-            m.len = 4;
-            m.data[0] = 0x02;
-            m.data[1] = 0x80;
-            m.data[2] = 0x01;
-            m.data[3] = 0x00;
+            set_object(m, kExtGetManufacturerInfo | kObjExt, rev, 0x18002u);
             break;
         case IqStep::Status: m.header = make_header(kCtlGetStatus, 0, rev); break;
         case IqStep::Done: return;
@@ -490,11 +463,7 @@ void Interrogate::build() {
 void Interrogate::build_chunk_request() {
     TxMsg m;
     m.inline_tx = true;
-    m.header = make_header(kExtEprSinkCaps, 1, st_.rev, true);
-    m.len = 4;
-    const std::uint16_t req = std::uint16_t((1u << 15) | (1u << 10) | (1u << 11));
-    m.data[0] = std::uint8_t(req);
-    m.data[1] = std::uint8_t(req >> 8);
+    set_object(m, kExtEprSinkCaps | kObjExt, st_.rev, (1u << 15) | (1u << 10) | (1u << 11));
     m.header = watch_.stamp(m.header);
     tx_ = m;
     tx_chunk_ = true;

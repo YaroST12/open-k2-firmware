@@ -122,16 +122,12 @@ bool Identify::build(std::span<const std::uint16_t> svids) {
     switch (st_.step) {
         case IdStep::Identity: {
             const std::uint32_t h = vdm_header(kPdSvid, kVdmDiscoverIdentity, rev_);
-            m.header = make_header(kMsgVendorDefined, 1, rev_);
-            m.len = 4;
-            k2::le::put32(&m.data[0], h);
+            set_object(m, kMsgVendorDefined, rev_, h);
             break;
         }
         case IdStep::Svids: {
             const std::uint32_t h = vdm_header(kPdSvid, kVdmDiscoverSvids, rev_);
-            m.header = make_header(kMsgVendorDefined, 1, rev_);
-            m.len = 4;
-            k2::le::put32(&m.data[0], h);
+            set_object(m, kMsgVendorDefined, rev_, h);
             break;
         }
         case IdStep::Modes: {
@@ -146,44 +142,24 @@ bool Identify::build(std::span<const std::uint16_t> svids) {
             }
             cur_svid_ = id_modes_svid(svids, mode_idx_);
             const std::uint32_t h = vdm_header(cur_svid_, kVdmDiscoverModes, rev_);
-            m.header = make_header(kMsgVendorDefined, 1, rev_);
-            m.len = 4;
-            k2::le::put32(&m.data[0], h);
+            set_object(m, kMsgVendorDefined, rev_, h);
             break;
         }
         case IdStep::SinkCap: m.header = make_header(kCtlGetSinkCap, 0, rev_); break;
         case IdStep::Status: m.header = make_header(kCtlGetStatus, 0, rev_); break;
         case IdStep::Revision: m.header = make_header(kCtlGetRevision, 0, rev_); break;
         case IdStep::SinkCapExt: m.header = make_header(kCtlGetSinkCapExt, 0, rev_); break;
-        case IdStep::BatCap:
-            m.header = make_header(kExtGetBatteryCap, 1, rev_, true);
-            m.len = 4;
-            m.data[0] = 0x01; m.data[1] = 0x80; m.data[2] = 0x00;
-            break;
-        case IdStep::BatStatus:
-            m.header = make_header(kExtGetBatteryStatus, 1, rev_, true);
-            m.len = 4;
-            m.data[0] = 0x01; m.data[1] = 0x80; m.data[2] = 0x00;
-            break;
-        case IdStep::MfrInfo:
-            m.header = make_header(kExtGetManufacturerInfo, 1, rev_, true);
-            m.len = 4;
-            m.data[0] = 0x02; m.data[1] = 0x80; m.data[2] = 0x00; m.data[3] = 0x00;
-            break;
-        case IdStep::BattMfrInfo:
-            m.header = make_header(kExtGetManufacturerInfo, 1, rev_, true);
-            m.len = 4;
-            m.data[0] = 0x02; m.data[1] = 0x80; m.data[2] = 0x01; m.data[3] = 0x00;
-            break;
+        case IdStep::BatCap: set_object(m, kExtGetBatteryCap | kObjExt, rev_, 0x8001u); break;
+        case IdStep::BatStatus: set_object(m, kExtGetBatteryStatus | kObjExt, rev_, 0x8001u); break;
+        case IdStep::MfrInfo: set_object(m, kExtGetManufacturerInfo | kObjExt, rev_, 0x8002u); break;
+        case IdStep::BattMfrInfo: set_object(m, kExtGetManufacturerInfo | kObjExt, rev_, 0x18002u); break;
         case IdStep::EprSinkCap:   // Extended_Control, chunked form (as pd::Sink's own EPR control): ext header 0x8002, ECDB type
             if (!epr_plausible()) {
                 st_.step = id_next_step(IdStep::EprSinkCap, rev_);
                 attempts_ = 0;
                 return false;
             }
-            m.header = make_header(kExtControl, 1, rev_, true);
-            m.len = 4;
-            m.data[0] = 0x02; m.data[1] = 0x80; m.data[2] = kEprGetSinkCap;
+            set_object(m, kExtControl | kObjExt, rev_, 0x8002u | std::uint32_t(kEprGetSinkCap) << 16);
             epr_chunk0_ = false;
             break;
         case IdStep::Done: return false;
