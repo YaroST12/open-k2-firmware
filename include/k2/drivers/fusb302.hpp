@@ -586,6 +586,12 @@ bool debug_pin(std::uint8_t line);
 // A charger-test run takes over the Ra mode that is on (the mode then survives the run's unit detaches, as after a START's
 // rd_for_run(true)). ra_set(false) hands it back, so a run that drops the Ra for its Legacy units calls this after each ra_set(true).
 void ra_run_own();
+// The Ra as the port's cable (core/port_cable.cpp): it survives the source's detaches and does not hold the K2's own read of
+// the charger back. ra_port() is false again once anything takes the Ra off; ra_port_forget() hands a standing Ra to a new owner.
+void ra_port_own();
+void ra_port_forget();
+bool ra_port();
+bool cable_asked();   // the source sent SOP' to an armed identity on this attach
 // The run is over: ownership goes, the Ra mode stays on (the next real detach drops it).
 void ra_run_release();
 // A real CC-level detach for `debug detach`: every owner of Rd is dropped (sink, re-read, run Rd, forced line, Ra), Rd goes

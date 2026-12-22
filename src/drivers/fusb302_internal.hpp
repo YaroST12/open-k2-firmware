@@ -294,6 +294,8 @@ struct State {
     bool ra = false;
     emkra::Refuse ra_refused = emkra::Refuse::None;
     bool ra_run = false;
+    bool ra_port = false;       // that Ra is the port's cable (ra_port_own)
+    bool cable_asked = false;   // SOP' from the source reached the armed identity on this attach
     std::uint8_t wire = 0;   // ra-on-the-cable-cc: the one-wire cable's CC line found under this arming (fusb302::ra_one_wire)
     std::uint8_t msg_id{};
     bool getcap_force = false;
