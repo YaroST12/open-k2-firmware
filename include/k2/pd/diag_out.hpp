@@ -31,9 +31,9 @@ struct Out {
     // Several pieces in one call: o.fmt<"on %V%A">(mv, ma). The conversions: k2/core/text_fmt.hpp, diag_coded().
     template <strpack::detail::Lit F, class... A>
     [[gnu::always_inline]] void fmt(A... a) {
-        putf(strpack::detail::Store<textfmt::diag_coded<F, A...>()>::bytes.data(), textfmt::arg(a)...);
+        putf(strpack::detail::ref<textfmt::diag_coded<F, A...>()>(), textfmt::arg(a)...);
     }
-    [[gnu::noinline]] void putf(const char* coded, ...);
+    [[gnu::noinline]] void putf(strpack::detail::Ref coded, ...);
 };
 
 // A VDM command by its spec name, <= 17 characters (key: SVID << 8 | command).

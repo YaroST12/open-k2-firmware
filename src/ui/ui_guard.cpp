@@ -238,13 +238,13 @@ void GuardPage::step(int dir) {
 void GuardPage::value_text(Id id) {
     const int32_t v = value(id);
     const Item &it = kItems[id - Volts];
-    if (!v && (it.first || id == Time || id == Blank)) { tail_.put("Off"); return; }
+    if (!v && (it.first || id == Time || id == Blank)) { tail_.fmt<"Off">(); return; }
     switch (it.fmt) {
     case Fmt::Mv: tail_.fmt<"%2V">(v); break;
     case Fmt::Ma: tail_.fmt<"%2A">(v); break;
     case Fmt::Dw: tail_.fmt<"%1W">(v * 100); break;
-    case Fmt::Mwh: tail_.put_fixed(v, v >= 100000 ? 0 : 1).put("Wh"); break;
-    case Fmt::Mah: tail_.put_fixed(v, v >= 100000 ? 0 : 1).put("Ah"); break;
+    case Fmt::Mwh: tail_.put_fixed(v, v >= 100000 ? 0 : 1).fmt<"Wh">(); break;
+    case Fmt::Mah: tail_.put_fixed(v, v >= 100000 ? 0 : 1).fmt<"Ah">(); break;
     case Fmt::Ms:
         if (v < 1000) tail_.fmt<"%ums">(static_cast<uint32_t>(v));
         else tail_.fmt<"%us">(static_cast<uint32_t>(v) / 1000u);
@@ -301,7 +301,7 @@ void GuardPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
     out.tail_edit = p->edit_;
     if (p->edit_ && it.coarse != it.fine) {
         const int32_t st = p->fine_ ? it.fine : it.coarse;
-        p->note_.put(K2_P("steps of "));
+        p->note_.fmt<"steps of ">();
         if (it.fmt == Fmt::Dw) p->note_.fmt<"%1W">(st * 100);
         else p->note_.fmt<"%2%s">(st,
             it.fmt == Fmt::Mv ? "V" : it.fmt == Fmt::Ma ? "A" : it.fmt == Fmt::Mwh ? "Wh" : "Ah");
@@ -357,29 +357,29 @@ void GuardPage::compose() {
             line_.put(kEndText[static_cast<int>(p.why())]);
             if (p.why() > gd::End::User) ink = kCaution;
         } else if (p.state() != gd::SupplyState::On) {
-            line_.put(K2_P("Asking the charger"));
+            line_.fmt<"Asking the charger">();
         } else {
             line_.fmt<"%s%2V">(
                 p.level().step == 0 ? K2_P("Fixed ") : p.level().type == pd::PdoType::Pps ? "PPS " : "AVS ",
                 p.req_mv());
             if (p.level().step == 0) line_.put(p.goal_mv() == p.set_mv() ? K2_P(". Fuse is the amps limit") : K2_P(". Nearest below"));
-            else if (p.mode() == gd::Mode::Cc) line_.put(K2_P(" held at ")), line_.fmt<"%2A">(p.set_ma());
+            else if (p.mode() == gd::Mode::Cc) line_.fmt<" held at ">(), line_.fmt<"%2A">(p.set_ma());
         }
         break;
     case Kind::Fuse:
         if (s.latched()) {
-            word_.put("TRIP");
+            word_.fmt<"TRIP">();
             if (cut) break;
             line_.fmt<"%s: %2V %2A%s">(kTripWord[static_cast<int>(tripped.why())], tripped.trip_mv(),
                 tripped.trip_ma(),
                 s.retry_waiting() ? K2_P(". Retrying") : s.cut().state() == gd::CutState::Off ? K2_P(". Off") : "");
             ink = kError;
         } else if (s.fuse().armed()) {
-            word_.put(K2_P("ARMED"));
+            word_.fmt<"ARMED">();
             if (cut) break;
             line_.fmt<"Reacts in %ums at best">(std::max<uint32_t>(gd::kSampleMs, s.fuse().gap_ms()));
         } else {
-            word_.put("OFF");
+            word_.fmt<"OFF">();
             if (cut) break;
             line_.put(s.rebooted_fuse() ? K2_P("Off. K2 rebooted") : K2_P("Not armed"));
             if (s.rebooted_fuse()) ink = kCaution;

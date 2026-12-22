@@ -190,22 +190,22 @@ void LoopProbePage::compose_steps() {
             v.fmt<"skip %s">(kWhyShort[why]);
             break;
         case lp::Status::Aborted:
-            if (static_cast<lp::Why>(st.why) == lp::Why::Cancelled) v.put("stopped");
+            if (static_cast<lp::Why>(st.why) == lp::Why::Cancelled) v.fmt<"stopped">();
             else {
                 v.fmt<"stop %s">(kWhyShort[why]);
                 color = kCaution;
             }
             break;
         case lp::Status::Interrupted:
-            v.put("rebooted");
+            v.fmt<"rebooted">();
             color = kCaution;
             break;
         default:
             if (live && static_cast<std::size_t>(runner_.step()) == i) {
-                v.put("running");
+                v.fmt<"running">();
                 color = kFocus;
             } else {
-                v.put("off");   // not run yet: a dim word, never "--"
+                v.fmt<"off">();   // not run yet: a dim word, never "--"
             }
             break;
         }

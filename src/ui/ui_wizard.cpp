@@ -144,7 +144,7 @@ pd::Choice Wizard::choice(const pd::SourceCaps &caps) const {
 
 void Wizard::title(const pd::SourceCaps &caps, StrBuf<24> &out) const {
     if (step == WizStep::Live) {
-        out.put("LIVE");
+        out.fmt<"LIVE">();
         return;
     }
     static constexpr const char *kNames[] = {K2_P("OFFER"), K2_P("VOLTAGE"), K2_P("CURRENT"), K2_P("CONFIRM")};
@@ -154,14 +154,14 @@ void Wizard::title(const pd::SourceCaps &caps, StrBuf<24> &out) const {
 void Wizard::footer(const pd::SourceCaps &caps, uint32_t cap_mv, bool armed, StrBuf<32> &out) const {
     switch (step) {
         // Facts about the step, never the keys: the panel strip already names what each button does.
-        case WizStep::Offer: out.put(K2_P("Pick an offer")); break;
+        case WizStep::Offer: out.fmt<"Pick an offer">(); break;
         case WizStep::Voltage: out.fmt<"%umV steps">(volt_step_mv(caps)); break;
-        case WizStep::Current: out.put(K2_P("50mA steps")); break;
+        case WizStep::Current: out.fmt<"50mA steps">(); break;
         case WizStep::Confirm:
-            if (!trigger_needs_confirm(caps, choice(caps), cap_mv)) out.put(K2_P("Ready to send"));
+            if (!trigger_needs_confirm(caps, choice(caps), cap_mv)) out.fmt<"Ready to send">();
             else out.put(armed ? K2_P("Above 5V. Send again") : K2_P("Above 5V. Send twice"));
             break;
-        case WizStep::Live: out.put(K2_P("Exit releases to 5V")); break;
+        case WizStep::Live: out.fmt<"Exit releases to 5V">(); break;
     }
 }
 

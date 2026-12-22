@@ -595,7 +595,7 @@ bool protocol_text(std::span<const std::uint16_t> svids, StrBuf<N> &out) {
 // kept whole or left out, never cut.
 inline void id_value(StrBufBase &out, int val_cells, bool asked, std::uint16_t vid, std::uint16_t pid, const char *vendor) {
     out.clear();
-    if (!asked && out.view().size() + 6 + 9 <= static_cast<std::size_t>(val_cells)) out.put(K2_P("sniff "));
+    if (!asked && out.view().size() + 6 + 9 <= static_cast<std::size_t>(val_cells)) out.fmt<"sniff ">();
     out.fmt<"%x4:%x4">(vid, pid);
     if (asked && vendor && pd::vendor_known(vendor) &&
         out.view().size() + 1 + std::string_view(vendor).size() <= static_cast<std::size_t>(val_cells)) {

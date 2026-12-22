@@ -153,7 +153,7 @@ bool paint_wait(const UiContext &ctx, Field &hero, uint32_t *sig, const WaitIn &
     // VBUS: amber between 0.5 V and the start threshold, faint at 0
     const uint16_t color = vbus >= pd::kStartVbusMv ? kVolt : vbus > 500 ? kCaution : kFaint;
     StrBuf<12> s;
-    if (vbus < 0) s.put("--");
+    if (vbus < 0) s.fmt<"--">();
     else s.put_fixed(vbus, 2);
     const uint32_t hsig = mix_u32(pg::mix_str(s.view()), color) | 1u;
     if (hsig != sig[0]) {
@@ -181,7 +181,7 @@ bool paint_wait(const UiContext &ctx, Field &hero, uint32_t *sig, const WaitIn &
             }
         } else {
             if (dv) s.fmt<"%2V">(std::max(vals[i], 0));
-            else { s.put("n/a"); ink = kFaint; }
+            else { s.fmt<"n/a">(); ink = kFaint; }
             sv = s.view();
         }
         const uint32_t ls = mix_u32(pg::mix_str(sv), ink) | 1u;

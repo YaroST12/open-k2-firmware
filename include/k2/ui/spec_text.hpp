@@ -158,10 +158,10 @@ inline void put_int(StrBufBase& s, std::int32_t v) {
 
 // One measured value in its unit: us as ms with one decimal, ms whole, mV as volts with two decimals, a count bare.
 inline void put_value(StrBufBase& s, sc::Unit u, std::int32_t v) {
-    if (v >= static_cast<std::int32_t>(sc::kNever)) { s.put(K2_P("not seen")); return; }
+    if (v >= static_cast<std::int32_t>(sc::kNever)) { s.fmt<"not seen">(); return; }
     switch (u) {
         case sc::Unit::Us: s.fmt<"%1ms">(v); return;
-        case sc::Unit::Ms: put_int(s, v); s.put("ms"); return;
+        case sc::Unit::Ms: put_int(s, v); s.fmt<"ms">(); return;
         case sc::Unit::Mv: s.fmt<"%2V">(v); return;
         case sc::Unit::Count: put_int(s, v); return;
         case sc::Unit::Pct: s.fmt<"%2%%">(v * 10); return;   // hundredths of a percent
@@ -172,12 +172,12 @@ inline void put_value(StrBufBase& s, sc::Unit u, std::int32_t v) {
 // The limit a check was judged against, from its bounds in the check's unit.
 inline void put_limit(StrBufBase& s, const sc::CheckDef& d, std::int32_t lo, std::int32_t hi) {
     switch (d.kind) {
-        case sc::Kind::Max: s.put("max "); put_value(s, d.unit, hi); return;
-        case sc::Kind::Min: s.put("min "); put_value(s, d.unit, lo); return;
+        case sc::Kind::Max: s.fmt<"max ">(); put_value(s, d.unit, hi); return;
+        case sc::Kind::Min: s.fmt<"min ">(); put_value(s, d.unit, lo); return;
         case sc::Kind::Range:
             // One open side (an overshoot): only the bound that applies.
-            if (lo <= -sc::kOpenLimit) { s.put("max "); put_value(s, d.unit, hi); return; }
-            if (hi >= sc::kOpenLimit) { s.put("min "); put_value(s, d.unit, lo); return; }
+            if (lo <= -sc::kOpenLimit) { s.fmt<"max ">(); put_value(s, d.unit, hi); return; }
+            if (hi >= sc::kOpenLimit) { s.fmt<"min ">(); put_value(s, d.unit, lo); return; }
             put_value(s, d.unit, lo);
             s.put_char('-');
             put_value(s, d.unit, hi);
@@ -224,7 +224,7 @@ inline void put_word(StrBufBase& s, int check, std::int32_t value, std::uint8_t 
 // caps word's rev; the PDO order's AVS after PPS is R3.2).
 inline void put_note(StrBufBase& s, int check, std::int32_t value, std::uint8_t b, std::int32_t lo = 0) {
     const sc::Check c = static_cast<sc::Check>(check);
-    if (is_caps(check) && (value & sc::kCapsNoSce)) { s.put(K2_P("no SCE")); return; }   // the PDOs' PDP is a bound: every finding a note
+    if (is_caps(check) && (value & sc::kCapsNoSce)) { s.fmt<"no SCE">(); return; }   // the PDOs' PDP is a bound: every finding a note
     const sc::CapsWord* w = is_caps(check) ? sc::caps_word(c, value, lo) : nullptr;
     const unsigned rev = w && w->rev ? w->rev : is_caps(check) ? 0x32u : sc::order_rev(value);
     if (is_caps(check) && !(value & ~sc::caps_soft(c))) {   // the soft bits alone: the finding; an out of spec offer names its revision
@@ -234,7 +234,7 @@ inline void put_note(StrBufBase& s, int check, std::int32_t value, std::uint8_t 
     }
     s.fmt<"note, R%r">(rev);
     if (w && w->until) { s.fmt<"-%r">(w->until); return; }   // a rule a later revision replaced
-    s.put(K2_P(" rule"));
+    s.fmt<" rule">();
 }
 
 // The pass-shape checks whose cell carries more than its value (result.hpp kDefs): the gain's offset in b, the range's ends.
@@ -251,10 +251,10 @@ inline void put_gain(StrBufBase& s, int k, const specsec::Cell& c) {
     const std::int32_t e4 = specsec::dequantize(sc::Unit::Pct, c.value), off = sc::offset_of_byte(c.b);
     if (e4 > 0) s.put_char('+');
     put_value(s, sc::Unit::Pct, e4);
-    s.put(K2_P(", off "));
+    s.fmt<", off ">();
     if (off > 0) s.put_char('+');
     put_value(s, sc::Unit::Mv, off);
-    if (k != static_cast<int>(sc::Check::PpsGain) && sc::units_bug(e4)) s.put(K2_P(", units bug"));
+    if (k != static_cast<int>(sc::Check::PpsGain) && sc::units_bug(e4)) s.fmt<", units bug">();
 }
 // A range cell's finding: "adv 5.0-21.0V, eff 5.0-20.9V" (the advertised top is the limit plus the pass's step, its bottom in hi, the
 // effective bottom in b). A window cut at the K2's ceiling (a bit 6) reads "K2 max 36.0V, eff 15.0-35.0V": the 30-cell toast has no
@@ -263,7 +263,7 @@ inline void put_range(StrBufBase& s, int k, const specsec::Cell& c) {
     const sc::ProgKind kind = k == static_cast<int>(sc::Check::PpsRange) ? sc::ProgKind::Pps : sc::ProgKind::Avs;
     const std::int32_t lim = specsec::dequantize(sc::Unit::Mv, c.lo), step = sc::step_mv(kind, static_cast<std::uint8_t>((c.a >> 4) & 3u));
     if (c.a & sc::kRangeK2Max) {
-        s.put(K2_P("K2 max "));
+        s.fmt<"K2 max ">();
     } else {
         s.fmt<"adv %1-">(specsec::dequantize(sc::Unit::Mv, c.hi));
     }
@@ -275,7 +275,7 @@ inline void put_range(StrBufBase& s, int k, const specsec::Cell& c) {
 // Where the worst measurement happened (the aggregate's a / b, result.hpp "where"). false = no object ("the source").
 inline bool put_where(int k, std::uint8_t a, std::uint8_t b, StrBufBase& s) {
     if (is_order(k)) {   // a = the PDO; the order's b = the source's Revision (major << 4 | minor, 0 = no answer), a caps rule's the want
-        if (!a) { s.put(K2_P("the source")); return false; }
+        if (!a) { s.fmt<"the source">(); return false; }
         s.fmt<"PDO %u">(a);
         if (b && !is_caps(k)) s.fmt<", rev %r">(b);
         return true;
@@ -296,7 +296,7 @@ inline bool put_where(int k, std::uint8_t a, std::uint8_t b, StrBufBase& s) {
     } else if (a) {
         s.fmt<"PDO %u">(a);
     } else {
-        s.put(K2_P("the source"));
+        s.fmt<"the source">();
         return false;
     }
     return true;
@@ -304,8 +304,8 @@ inline bool put_where(int k, std::uint8_t a, std::uint8_t b, StrBufBase& s) {
 
 // One measured value for a half-row cell: at most 6 characters for what a charger does (a whole ms from 100 ms on), 8 at worst.
 inline void put_short(StrBufBase& s, sc::Unit u, std::int32_t v) {
-    if (v >= static_cast<std::int32_t>(sc::kNever)) { s.put(K2_P("never")); return; }
-    if (u == sc::Unit::Us && (v >= 99950 || v <= -99950)) { put_int(s, (v + (v < 0 ? -500 : 500)) / 1000); s.put("ms"); return; }
+    if (v >= static_cast<std::int32_t>(sc::kNever)) { s.fmt<"never">(); return; }
+    if (u == sc::Unit::Us && (v >= 99950 || v <= -99950)) { put_int(s, (v + (v < 0 ? -500 : 500)) / 1000); s.fmt<"ms">(); return; }
     put_value(s, u, v);
 }
 
@@ -340,15 +340,15 @@ inline FooterTone check_toast(int check, const specsec::Cell& c, StrBufBase& s, 
     const sc::Verdict v = c.verdict();
     s.clear();
     if (v == sc::Verdict::Skip) { s.fmt<"Skipped: %s">(sc::skip_name(c.skip())); return FooterTone::Info; }
-    if (v == sc::Verdict::Pending) { s.put(K2_P("Not reached")); return FooterTone::Info; }
+    if (v == sc::Verdict::Pending) { s.fmt<"Not reached">(); return FooterTone::Info; }
     if (is_order(check) && c.measured()) {
         if (v == sc::Verdict::Unverified) put_note(s, check, c.value, c.b, c.lo);
         else put_word(s, check, c.value, c.b, c.lo);
         return v == sc::Verdict::Fail ? FooterTone::Error : v == sc::Verdict::Pass ? FooterTone::Ok : FooterTone::Info;
     }
     const bool marg = v == sc::Verdict::Unverified && sc::marginal_check(static_cast<sc::Check>(check));
-    if (marg) s.put(K2_P("Marginal "));
-    else if (v == sc::Verdict::Unverified) { s.put(K2_P("Unverified. K2's own limit")); return FooterTone::Info; }
+    if (marg) s.fmt<"Marginal ">();
+    else if (v == sc::Verdict::Unverified) { s.fmt<"Unverified. K2's own limit">(); return FooterTone::Info; }
     const bool shape = c.detailed() && (gain_check(check) || range_check(check));
     if (shape && gain_check(check)) put_gain(s, check, c);
     else if (shape) put_range(s, check, c);
@@ -357,8 +357,8 @@ inline FooterTone check_toast(int check, const specsec::Cell& c, StrBufBase& s, 
     auto clip = [&](std::size_t to) { if (s.size() > static_cast<std::size_t>(kToastCells)) s.truncate(to); };
     if (c.detailed() && !shape) {
         const std::int32_t lo = specsec::dequantize_limit(d.unit, c.lo, false), hi = specsec::dequantize_limit(d.unit, c.hi, true);
-        s.put(", ");
-        if (d.kind == sc::Kind::Range && lo > -sc::kOpenLimit && hi < sc::kOpenLimit) s.put(K2_P("wants "));
+        s.fmt<", ">();
+        if (d.kind == sc::Kind::Range && lo > -sc::kOpenLimit && hi < sc::kOpenLimit) s.fmt<"wants ">();
         put_limit(s, d, lo, hi);
         clip(bare);
     }
@@ -389,7 +389,7 @@ inline void range_footer(StrBufBase& f, const specsec::Apdo& p, const specsec::R
     for (int part = 2; part >= 0; --part) {
         g.set<"%s: ">(label(c));
         if (part != 1) put_value(g, u, specsec::dequantize(u, cell.value));
-        if (part == 2) g.put(", ");
+        if (part == 2) g.fmt<", ">();
         if (part >= 1) g.fmt<"%u%s">(cell.fails,
             sc::def(c).inferred || cell.verdict() == sc::Verdict::Unverified ? K2_P(" over") : K2_P(" fail"));
         if (text_cells(g.view()) <= 27) break;
@@ -404,14 +404,14 @@ inline void slot_tail(int check, const specsec::Cell& c, StrBufBase& s) {
 // ... and the limit and count as its note (31 cells): "max 9.65V, 14 measured", the skip reason, or "not judged".
 inline void slot_note(int check, const specsec::Cell& c, StrBufBase& s) {
     if (c.verdict() == sc::Verdict::Skip) { s.put(sc::skip_name(c.skip())); return; }
-    if (!c.measured()) { s.put(K2_P("not judged")); return; }
-    if (!c.detailed()) { s.put("-"); return; }
+    if (!c.measured()) { s.fmt<"not judged">(); return; }
+    if (!c.detailed()) { s.fmt<"-">(); return; }
     StrBuf<48> g;
     for (int part = 2; part >= 0; --part) {
         g.clear();
         put_limit(g, sc::kDefs[static_cast<std::size_t>(check)], c);
         if (part) g.fmt<", %u">(c.n);
-        if (part == 2) g.put(K2_P(" measured"));
+        if (part == 2) g.fmt<" measured">();
         if (text_cells(g.view()) <= static_cast<int>(kit::kNoteMaxPx / kLabelAdv)) break;
     }
     s.put(g.view());
@@ -475,7 +475,7 @@ inline void put_row_name(const specsec::Row& r, StrBufBase& s) {
         s.fmt<"V ">();
         const std::uint8_t cls = specsec::row_class(r);
         if (cls >= sc::kSlam) {
-            s.put("slam");
+            s.fmt<"slam">();
         } else {
             const bool avs = row_known(r) && sc::avs_check(static_cast<sc::Check>(r.check));
             const std::int32_t mv = sc::step_mv(avs ? sc::ProgKind::Avs : sc::ProgKind::Pps, cls);
@@ -508,7 +508,7 @@ inline void put_row_pct(StrBufBase& s, std::int32_t v, bool sign) {
 // The value in the check's unit: 9.21V, 4.5ms, 169ms, 1.5s; signed millivolts for a programmable pass's error; `never` for no event.
 inline void put_row_value(const specsec::Row& r, StrBufBase& s) {
     if (!row_known(r)) return;
-    if (r.value == specsec::kUnseen) { s.put(K2_P("never")); return; }
+    if (r.value == specsec::kUnseen) { s.fmt<"never">(); return; }
     const std::int32_t v = r.value;
     switch (sc::kDefs[r.check].unit) {
         case sc::Unit::Us: rowtext::put_time(s, v, false); return;
@@ -518,7 +518,7 @@ inline void put_row_value(const specsec::Row& r, StrBufBase& s) {
             if (v > -100 && v < 100) {   // under a volt: whole millivolts with their sign
                 if (v > 0) s.put_char('+');
                 put_int(s, v * 10);
-                s.put("mV");
+                s.fmt<"mV">();
             } else {
                 rowtext::put_volts(s, v * 10, true);
             }
@@ -526,7 +526,7 @@ inline void put_row_value(const specsec::Row& r, StrBufBase& s) {
         case sc::Unit::Count: put_int(s, v); return;
         case sc::Unit::Pct: put_row_pct(s, v, false); return;
         case sc::Unit::Mv1:
-            if (v > -1000 && v < 1000) { if (v > 0) s.put_char('+'); put_int(s, v); s.put("mV"); }
+            if (v > -1000 && v < 1000) { if (v > 0) s.put_char('+'); put_int(s, v); s.fmt<"mV">(); }
             else rowtext::put_volts(s, v, true);
             return;
     }
@@ -537,7 +537,7 @@ inline void put_row_tail(const specsec::Row& r, StrBufBase& s) {
     if (!row_known(r)) return;
     if (r.flags & specsec::kRowProg) {
         const std::int32_t n = r.margin < 0 ? 0 : r.margin;
-        if (n > 99) s.put(">99");
+        if (n > 99) s.fmt<">99">();
         else if (n) s.fmt<"%u bad">(static_cast<std::uint32_t>(n));
         else s.put((r.flags & specsec::kRowFail) ? "bad" : "ok");
         return;

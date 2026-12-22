@@ -145,9 +145,8 @@ constexpr const char *kVerdictWords[] = {"Clean", "Issues", "Not run", "Not offe
 constexpr uint32_t kNoteMs = 2500;
 
 // A score in hundredths as the screen shows it: one decimal, "999+" past 999.9.
-template <std::size_t N>
-void put_score(StrBuf<N> &s, uint32_t cp) {
-    if (cp >= 100000u) s.put("999+");
+void put_score(StrBufBase &s, uint32_t cp) {
+    if (cp >= 100000u) s.fmt<"999+">();
     else s.put_fixed(static_cast<int32_t>(cp * 10u), 1);
 }
 
@@ -247,12 +246,12 @@ void PdStressPage::bar() {
     StrBuf<20> t;
     int step = 0;
     switch (stage_) {
-    case Stage::Setup: t.put("Sequences"); step = 1; break;
-    case Stage::Review: t.put("Review"); step = 2; break;
-    case Stage::Running: t.put("PD Stress"); break;
+    case Stage::Setup: t.fmt<"Sequences">(); step = 1; break;
+    case Stage::Review: t.fmt<"Review">(); step = 2; break;
+    case Stage::Running: t.fmt<"PD Stress">(); break;
     case Stage::Results:
         if (viewing_) t.fmt<"Result #%u">(viewing_);
-        else t.put("Result");
+        else t.fmt<"Result">();
         break;
     case Stage::Detail: t.put(kRowLabels[static_cast<std::size_t>(detail_seq_)]); break;
     }
@@ -395,7 +394,7 @@ void PdStressPage::setup_row(int i, bool, kit::RowSpec &out) {
     out.icon = Icon::Report;
     row_text_.set<"Result #%u">(sv.id);
     out.text = row_text_.view();
-    row_tail_.put("score ");
+    row_tail_.fmt<"score ">();
     put_score(row_tail_, sv.score_cp);
     out.tail = row_tail_.view();
     row_note_.set<"%u%s%s">(sv.n, sv.n == 1 ? " sequence, " : " sequences, ",
@@ -586,7 +585,7 @@ void PdStressPage::paint_running(uint32_t now_ms) {
     if (hero_ms_ == 0 || now_ms - hero_ms_ >= kHeroMs) {
         const int32_t mv = std::max<int32_t>(0, ctx_.pm.vbus_mv);
         StrBuf<8> t;
-        if (!ctx_.pm_online) t.put("--");
+        if (!ctx_.pm_online) t.fmt<"--">();
         else if (mv < 10000) t.put_fixed(mv, 2);
         else t.put_fixed(mv, 1);
         const bool full = hero_ms_ == 0;
@@ -622,7 +621,7 @@ void PdStressPage::paint_running(uint32_t now_ms) {
     if (e && e->seq_total()) {
         t.fmt<"seq %u/%u">(std::min<uint32_t>(e->seq_index() + 1u, e->seq_total()), e->seq_total());
     } else {
-        t.put("seq");
+        t.fmt<"seq">();
     }
     put_cell(c, kSmall, 6, kSeqY, 12, Align::Left, sig_[0], t.view(), kText, 12 * cell16, b);
     put_cell(c, kSmall, 6, kNameY, 26, Align::Left, sig_[2], e && e->seq_total() ? kSeqNames[static_cast<std::size_t>(e->seq())] : "",

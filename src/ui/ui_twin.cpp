@@ -310,14 +310,14 @@ void TwinPage::entry_note(const Entry &e, bool running_this, StrBuf<40> &out) co
         case live::Verdict::NoCaps: out.put(kNotes[6]); return;
         case live::Verdict::Unsafe: out.put(kNotes[7]); return;
         case live::Verdict::OutOfBand:
-            out.put(K2_P("out of band"));
+            out.fmt<"out of band">();
             if (slot.measured_mv) {
                 out.fmt<" %1V">(slot.measured_mv);
             }
             return;
-        case live::Verdict::Refused: out.put(K2_P("charger refused ")); break;
-        case live::Verdict::NoPsRdy: out.put(K2_P("no PS_RDY at ")); break;
-        case live::Verdict::Reset: out.put(K2_P("charger reset at ")); break;
+        case live::Verdict::Refused: out.fmt<"charger refused ">(); break;
+        case live::Verdict::NoPsRdy: out.fmt<"no PS_RDY at ">(); break;
+        case live::Verdict::Reset: out.fmt<"charger reset at ">(); break;
         default: out.put(live::name(slot.verdict)); return;
         }
         out.fmt<"%lV">(o.mv);
@@ -331,9 +331,9 @@ void TwinPage::entry_note(const Entry &e, bool running_this, StrBuf<40> &out) co
         // observed: from the device's own Request, what it asked for. A predicted PPS contract is a range, so it says "up to":
         // the device picks its own voltage inside the overlap, the K2 does not claim one.
         const char *pw = present::prog_word(o.kind);
-        if (o.observed) out.put(K2_P("asked "));
+        if (o.observed) out.fmt<"asked ">();
         else if (pw) out.fmt<"%s up to ">(pw);
-        else out.put(K2_P("gets "));
+        else out.fmt<"gets ">();
         const uint32_t got = round::mw_to_w(o.mw), want = round::mw_to_w(o.want_mw);
         if (want > got) out.fmt<"%u of %uW, %s">(got, want, limiter_word(o.limiter));
         else out.fmt<"%u%s">(got, o.limiter == twin::Limiter::Device ? K2_P("W, device max") : K2_P("W, full"));
@@ -871,8 +871,8 @@ void TwinPage::build_info(const twin::Twin &det) {
         }
     }
     if (phi) range(pps, "PPS ", plo, phi, pma);
-    if (fixed.view().empty()) fixed.put("none");    // no charger listing (or a device as the source): dim, never "--"
-    if (wfixed.view().empty()) wfixed.put("none");
+    if (fixed.view().empty()) fixed.fmt<"none">();    // no charger listing (or a device as the source): dim, never "--"
+    if (wfixed.view().empty()) wfixed.fmt<"none">();
     add(fixed, wfixed);
     if (!pps.view().empty() || !wpps.view().empty()) add(pps, wpps);
 }
@@ -939,7 +939,7 @@ void TwinPage::paint_line(int i, int16_t y) {
         StrBuf<8> v;
         const bool unknown = det_pdos_ == 0;
         if (!unknown) v.fmt<"%wW">(det_want_mw_);
-        else if (draw_mw_ == kNoDraw) { v.put("none"); ink = kDim; }
+        else if (draw_mw_ == kNoDraw) { v.fmt<"none">(); ink = kDim; }
         else if (draw_mw_ < 10000) v.fmt<"%1W">(static_cast<int32_t>(draw_mw_));
         else v.fmt<"%wW">(draw_mw_);
         kit::kv_row(s, kTwKv, y, unknown ? K2_P("Draws") : K2_P("Wants"), v.view(), ink, true);

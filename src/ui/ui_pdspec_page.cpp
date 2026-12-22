@@ -514,12 +514,12 @@ void PdSpecPage::paint_waiting(uint32_t now_ms) {
 namespace {
 
 void running_chip(const sc::Engine *e, const sc::Engine::Live &lv, StrBufBase &out) {
-    if (!e || !e->running()) { out.put(K2_P("Starting")); return; }
+    if (!e || !e->running()) { out.fmt<"Starting">(); return; }
     using PK = sc::Engine::PhaseKind;
     using K = sc::Engine::Point::Kind;
-    if (lv.phase == PK::Restore) { out.put(K2_P("5V restore")); return; }
-    if (lv.phase == PK::Reset && e->family() == sc::Family::HardReset) { out.put(K2_P("Hard Reset")); return; }
-    if (lv.phase == PK::Detach || (lv.phase == PK::Reset && e->family() == sc::Family::Detach)) { out.put(K2_P("Detach gap")); return; }
+    if (lv.phase == PK::Restore) { out.fmt<"5V restore">(); return; }
+    if (lv.phase == PK::Reset && e->family() == sc::Family::HardReset) { out.fmt<"Hard Reset">(); return; }
+    if (lv.phase == PK::Detach || (lv.phase == PK::Reset && e->family() == sc::Family::Detach)) { out.fmt<"Detach gap">(); return; }
     if (lv.phase == PK::KeepAlive) {
         out.put(e->family() == sc::Family::EprKeepAlive ? K2_P("EPR timeout") : K2_P("PPS timeout"));
         return;
@@ -533,14 +533,14 @@ void running_chip(const sc::Engine *e, const sc::Engine::Live &lv, StrBufBase &o
     }
     if (e->family() == sc::Family::Transitions && lv.from_mv && lv.target_mv) {
         pg::put_volts_trim(out, lv.from_mv);
-        out.put("->");
+        out.fmt<"->">();
         pg::put_volts_trim(out, lv.target_mv);
         out.put_char('V');
         return;
     }
     if (e->family() == sc::Family::Pps && lv.pos && lv.kind != K::Fixed) {
         out.fmt<"%s%u ">(lv.kind == K::Avs ? "AVS " : "PPS ", lv.pos);
-        if (lv.cls >= sc::kSlam) out.put(K2_P("slam"));
+        if (lv.cls >= sc::kSlam) out.fmt<"slam">();
         else {
             const std::int32_t mv = sc::step_mv(lv.kind == K::Avs ? sc::ProgKind::Avs : sc::ProgKind::Pps, lv.cls);
             if (mv >= 1000) out.fmt<"%uV">(static_cast<uint32_t>(mv / 1000));
@@ -554,21 +554,21 @@ void running_chip(const sc::Engine *e, const sc::Engine::Live &lv, StrBufBase &o
         out.put_char('V');
         return;
     }
-    out.put(K2_P("Caps & 5V"));
+    out.fmt<"Caps & 5V">();
 }
 
 void running_phase(const sc::Engine *e, const sc::Engine::Live &lv, int32_t vbus, StrBufBase &out) {
     if (!e) return;
     using PK = sc::Engine::PhaseKind;
     switch (lv.phase) {
-    case PK::Setup: out.put(K2_P("Setup")); return;
-    case PK::Restore: out.put(K2_P("Restore")); return;
-    case PK::Probe: out.put(K2_P("Probe")); return;
-    case PK::Hold: out.put(K2_P("Hold")); break;
+    case PK::Setup: out.fmt<"Setup">(); return;
+    case PK::Restore: out.fmt<"Restore">(); return;
+    case PK::Probe: out.fmt<"Probe">(); return;
+    case PK::Hold: out.fmt<"Hold">(); break;
     case PK::Measure:
-        if (e->family() == sc::Family::Pps && lv.cls >= sc::kSlam) { out.put(K2_P("Slam")); return; }
-        if (e->family() == sc::Family::Pps && lv.lo_mv < lv.hi_mv) { out.put(K2_P("Sweep")); break; }
-        out.put(K2_P("Measure"));
+        if (e->family() == sc::Family::Pps && lv.cls >= sc::kSlam) { out.fmt<"Slam">(); return; }
+        if (e->family() == sc::Family::Pps && lv.lo_mv < lv.hi_mv) { out.fmt<"Sweep">(); break; }
+        out.fmt<"Measure">();
         return;
     case PK::KeepAlive: out.put(vbus < kHrMv ? "HR" : K2_P("Wait HR")); return;
     case PK::Reset:
@@ -674,7 +674,7 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
     const bool fine = lv.kind == sc::Engine::Point::Kind::Pps || lv.kind == sc::Engine::Point::Kind::Avs;
     if (hero_ms_ == 0 || now_ms - hero_ms_ >= kHeroMs || fine != hero_fine_) {
         StrBuf<12> ht;
-        if (vbus < 0) ht.put("--");
+        if (vbus < 0) ht.fmt<"--">();
         else ht.put_fixed(vbus, fine ? 3 : vbus < 10000 ? 2 : 1);
         const int tail = static_cast<int>(ht.view().size()) > runlay::kHeroChars ? static_cast<int>(ht.view().size()) - runlay::kHeroChars + 1 : 0;
         const bool shape = tail != hero_tail_.n;
@@ -863,12 +863,12 @@ bool PdSpecPage::on_results(Event e) {
             s.clear();
             put_measured(s);
             const std::size_t bare = s.size();
-            s.put(K2_P(" (K2 "));
+            s.fmt<" (K2 ">();
             spectext::put_limit(s, d, cell);
             s.put_char(')');
             if (s.size() > static_cast<std::size_t>(kToastCells)) {
                 s.truncate(bare);
-                s.put(K2_P(" (K2 lim)"));
+                s.fmt<" (K2 lim)">();
             }
             tone = FooterTone::Info;
         }
@@ -925,8 +925,8 @@ void PdSpecPage::list_row(int i, kit::RowSpec &out) {
             else if (ma % 100 == 0) ltext_.put_fixed(ma / 100, 1);
             else ltext_.put_fixed(ma / 10, 2);
             ltext_.put_char('A');
-            if (r.flags & PdSpecSession::kRowPps) ltext_.put(K2_P(" PPS"));
-            if (r.flags & PdSpecSession::kRowAvs) ltext_.put(K2_P(" AVS"));
+            if (r.flags & PdSpecSession::kRowPps) ltext_.fmt<" PPS">();
+            if (r.flags & PdSpecSession::kRowAvs) ltext_.fmt<" AVS">();
         } else {
             ltext_.put(kNoOffers);
         }
@@ -936,7 +936,7 @@ void PdSpecPage::list_row(int i, kit::RowSpec &out) {
             if (r.pass < std::size(kPassName) && ss.unlocks()) lnote_.fmt<"%s. ">(kPassName[r.pass]);
             if (r.fails != 0) lnote_.fmt<"%u%s">(r.fails,
                 r.fails == 1 ? K2_P(" fail, score ") : K2_P(" fails, score "));
-            else lnote_.put(K2_P("Passed, score "));
+            else lnote_.fmt<"Passed, score ">();
             lnote_.put_u32(r.score);
         }
         if (r.fails != 0 && !stopped) {

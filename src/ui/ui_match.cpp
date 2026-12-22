@@ -43,7 +43,7 @@ void typec_row_text(std::int32_t vbus_mv, std::uint32_t typec_ma, StrBuf<28> &ou
     if (vbus_mv >= 1000) {
         out.fmt<"%mV%s">(uint32_t(vbus_mv), typec_ma ? " " : "");
     }
-    if (typec_ma == 500) out.put(K2_P("USB default"));   // a default-USB Rp: 500 mA (USB 2.0) or 900 mA (USB 3.x)
+    if (typec_ma == 500) out.fmt<"USB default">();   // a default-USB Rp: 500 mA (USB 2.0) or 900 mA (USB 3.x)
     else if (typec_ma) put_a(out, typec_ma);
 }
 
@@ -190,19 +190,19 @@ bool gone_footer(const MatchResult &r, StrBuf<32> &out) {
 void match_footer(const MatchResult &r, StrBuf<32> &out) {
     out.clear();
     if (r.typec_ma && !r.caps_seen) {
-        out.put(K2_P("No PD: Type-C "));
+        out.fmt<"No PD: Type-C ">();
         put_a(out, r.typec_ma);
-        out.put(K2_P(" source"));
+        out.fmt<" source">();
         return;
     }
     switch (r.verdict) {
-        case Verdict::NoCaps: out.put(K2_P("Waiting for Source_Caps")); break;
-        case Verdict::NoRequest: out.put(K2_P("Replug device on the charger")); break;
+        case Verdict::NoCaps: out.fmt<"Waiting for Source_Caps">(); break;
+        case Verdict::NoRequest: out.fmt<"Replug device on the charger">(); break;
         case Verdict::OutsideCaps: out.fmt<"Request PDO%u not in caps">(uint32_t(r.want_pos)); break;
         case Verdict::WantsHigherV:
-            out.put(K2_P("Wants "));
+            out.fmt<"Wants ">();
             put_volts(out, r.sink_max_mv);
-            out.put(K2_P("V, charger max "));
+            out.fmt<"V, charger max ">();
             put_volts(out, r.src_max_mv);
             out.put_char('V');
             break;
@@ -210,9 +210,9 @@ void match_footer(const MatchResult &r, StrBuf<32> &out) {
             out.fmt<"Charger gives %mA, wants %mA">(r.have_ma, r.need_ma);
             if (out.view().size() > 30) out.set<"Gives %mA, wants %mA">(r.have_ma, r.need_ma);
             break;
-        case Verdict::MismatchBit: out.put(K2_P("Capability mismatch bit set")); break;
-        case Verdict::SinkUnknown: out.put(K2_P("Sink caps not seen")); break;
-        case Verdict::Matches: out.put(K2_P("Request matches the offer")); break;
+        case Verdict::MismatchBit: out.fmt<"Capability mismatch bit set">(); break;
+        case Verdict::SinkUnknown: out.fmt<"Sink caps not seen">(); break;
+        case Verdict::Matches: out.fmt<"Request matches the offer">(); break;
     }
 }
 
@@ -247,7 +247,7 @@ void rdo_flags_text(uint8_t flags, std::size_t room, StrBuf<32> &out) {
         if (!(flags & f.bit)) continue;
         const std::size_t need = (shown ? 2 : 0) + plain_len(f.name);
         if (used + need > room) break;
-        if (shown) out.put(", ");
+        if (shown) out.fmt<", ">();
         out.put(f.name);
         used += need;
         shown++;

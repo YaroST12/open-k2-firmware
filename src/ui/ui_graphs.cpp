@@ -95,7 +95,7 @@ void GraphsPage::sample_shown(Shown &s, uint32_t now_ms) {
         if (hm::format_diag(s.mode, pd::diag::live::report(), dt)) {
             const std::string_view w = dt.value.view();
             // Nothing wrong reads "Fine": the word column is narrow, a finding keeps its own words.
-            if (w == "Healthy" || w == "Link healthy") s.word.put("Fine");
+            if (w == "Healthy" || w == "Link healthy") s.word.fmt<"Fine">();
             else s.word.put(w);
             s.word_ink = dt.tone == hm::DiagTone::Error ? kError : dt.tone == hm::DiagTone::Caution ? kCaution : kDim;
         }

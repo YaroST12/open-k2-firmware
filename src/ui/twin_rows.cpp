@@ -107,15 +107,15 @@ void put_skedb_pdp(StrBufBase &b, const std::uint8_t *s, std::size_t n) {
     const std::size_t at = b.view().size();
     auto sep = [&] { if (b.view().size() != at) b.put_char(' '); };
     if (spr_max) {
-        b.put("SPR ");
+        b.fmt<"SPR ">();
         if (spr_op && spr_op != spr_max && !epr_max) b.fmt<"%u/">(spr_op);
         b.fmt<"%uW">(spr_max);
     }
     if (epr_max) { sep(); b.fmt<"EPR %uW">(epr_max); }
-    if (modes & 0x01) { sep(); b.put("PPS"); }
-    if (modes & 0x20) { sep(); b.put("AVS"); }
+    if (modes & 0x01) { sep(); b.fmt<"PPS">(); }
+    if (modes & 0x20) { sep(); b.fmt<"AVS">(); }
     if (spr_max && spr_min && spr_min != spr_max && !spr_op && !epr_max) { sep(); b.fmt<"min %u">(spr_min); }
-    if (b.view().size() == at) b.put(K2_P("Present"));
+    if (b.view().size() == at) b.fmt<"Present">();
 }
 
 std::size_t wrap(std::string_view text, std::size_t max) {

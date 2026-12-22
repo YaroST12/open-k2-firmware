@@ -227,7 +227,7 @@ bool measured_shown(const ct::Step& s) {
 }
 [[gnu::noinline]] void put_measured_v(StrBufBase& b, uint16_t& col, const ct::Step& s, int decimals) {
     if (measured_shown(s)) { b.put_fixed(s.measured_mv, decimals).put_char('V'); col = kVolt; }
-    else { b.put("n/a"); col = kFaint; }
+    else { b.fmt<"n/a">(); col = kFaint; }
 }
 // A caution by tracking (a passing sweep whose worst error passes the pass window, result_layout::deviates): the reason words, "off 450mV".
 void put_off(StrBufBase& b, const ctsweep::View& v, const ct::Step& s) {
@@ -242,7 +242,7 @@ void put_sentence(StrBufBase& b, const char* word) {
 void put_step_reason(StrBufBase& b, const ct::Step& s, const ctsweep::View& view) {
     const bool listing = result_layout::noted(s), none = result_layout::never_offered(s);
     char wk[28] = {};
-    if (result_layout::deviates(s, view)) { b.put(": "); put_off(b, view, s); return; }
+    if (result_layout::deviates(s, view)) { b.fmt<": ">(); put_off(b, view, s); return; }
     if (ct::caution_text(s, wk)) { b.fmt<": %s">(wk); return; }
     if (!result_layout::caution(s, view) && (listing || none || (s.verdict != ct::Verdict::Fail && s.verdict != ct::Verdict::Skip))) return;
     const char* r = detail_name(s);
@@ -2549,7 +2549,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
                 put_sentence(row_note_, result_layout::verdict_word(s, view));
                 const size_t at = row_note_.size();
                 put_step_reason(row_note_, s, view);
-                if (row_note_.size() == at && s.verdict == ct::Verdict::Skip && !listing && !none) row_note_.put(K2_P(": not run"));
+                if (row_note_.size() == at && s.verdict == ct::Verdict::Skip && !listing && !none) row_note_.fmt<": not run">();
             }
             out.note = row_note_.view().substr(0, kit::kNoteMaxPx / kLabelAdv);
         }
@@ -2774,7 +2774,7 @@ using Budget = PaintSlice;
 // The hero reading: 2 decimals below 10 V, 1 above; an unknown reading is two dashes. `fine` is every mV ("7.253", "20.043"):
 // Running's sweep rows show its first 4 cells at 48 px and the rest in font 24 (kit::HeroTail).
 void hero_text(StrBuf<12> &b, int32_t mv, bool fine) {
-    if (mv < 0) { b.put("--"); return; }
+    if (mv < 0) { b.fmt<"--">(); return; }
     b.put_fixed(mv, fine ? 3 : mv < 10000 ? 2 : 1);
 }
 // The volt scale of a graph with no target of its own (an interlude): up to the plan's highest level, at least 6 V.
@@ -2888,7 +2888,7 @@ void ChargerTestPage::paint_review() {
 
     buf.clear();
     const auto sel = ctx_.cables.selected();
-    if (sel.kind == ctcable::Kind::Off) buf.put("Off");   // plain: a START with Off disarms whatever is armed
+    if (sel.kind == ctcable::Kind::Off) buf.fmt<"Off">();   // plain: a START with Off disarms whatever is armed
     else {
         row_ = ctx_.cables.row(ctx_.cables.index_of(sel), CableIdentityList::View::CableStep);
         buf.put(row_.text.view());
@@ -2910,7 +2910,7 @@ void ChargerTestPage::paint_review() {
         pg::put_volts_trim(buf, static_cast<int32_t>(s_.summary_.max_mv));
         buf.put_char('V');
     } else {
-        buf.put("n/a");
+        buf.fmt<"n/a">();
     }
     if (!review_kv(3, "Peak", buf.view(), buf.view() == "n/a" ? kDim : kText)) return;
     if (!review_kv(4, K2_P("Power"), self_supplied() ? K2_PSV("From the charger") : K2_PSV("K2 on USB"), kText)) return;
@@ -3038,9 +3038,9 @@ uint8_t ChargerTestPage::step_text(StrBufBase &out) {
     const ct::Runner &r = s_.runner_;
     const ct::Interlude il = r.interlude();
     if (hs_) { out.put(hs_); return 0; }
-    if (s_.prep_) { out.put(K2_P("Saving last run")); return 0; }   // START waits for the last run's drain (no toast over Running)
-    if (s_.prep_note_until_ && static_cast<int32_t>(ctx_.now - s_.prep_note_until_) < 0) { out.put(K2_P("Last run not saved")); return 0; }
-    if (r.steps().empty()) { out.put(K2_P("Starting")); return 0; }
+    if (s_.prep_) { out.fmt<"Saving last run">(); return 0; }   // START waits for the last run's drain (no toast over Running)
+    if (s_.prep_note_until_ && static_cast<int32_t>(ctx_.now - s_.prep_note_until_) < 0) { out.fmt<"Last run not saved">(); return 0; }
+    if (r.steps().empty()) { out.fmt<"Starting">(); return 0; }
     if (il != ct::Interlude::None) { out.put(step_label::interlude_label(il).view()); return 0; }
     if (line_n_ == 0) return 0;
     const int line = clamp_row(unit_line_, static_cast<int>(line_n_) - 1);
@@ -3595,14 +3595,14 @@ bool ChargerTestPage::on_event(Event e) {
         }
     }
     if (const size_t n = ct::caution_text(s, wk)) { t.put(std::string_view(wk, n)); return tone; }
-    if (result_layout::deviates(s, view)) { t.put(K2_P("Sweep ")); put_off(t, view, s); return FooterTone::Caution; }
+    if (result_layout::deviates(s, view)) { t.fmt<"Sweep ">(); put_off(t, view, s); return FooterTone::Caution; }
     if (is_capped(s)) { t.fmt<"Reached %s">(
         result_layout::reach_span(result_layout::reach(steps, s.algorithm, s.pos)).c_str()); return tone; }
     if (ct::is_mi_chain(s)) { t.fmt<"Auth %s">(mi_unlock::chain_text(s.detail).c_str()); return tone; }
     if (result_layout::noted(s)) { put_sentence(t, result_layout::verdict_word(s, view)); return FooterTone::Info; }
     const char* r = detail_name(s);
     if (s.verdict == ct::Verdict::Skip || s.verdict == ct::Verdict::Pending) {
-        t.put(K2_P("Not run"));
+        t.fmt<"Not run">();
         if (r && *r) t.fmt<": %s">(r);
     } else if (const ct::PassBand b = ct::step_band(steps, si);   // the window the verdict judged (charger_test.cpp pass_band)
                s.mv && measured_shown(s) && (s.verdict == ct::Verdict::Fail) != (int(s.measured_mv) >= b.lo && int(s.measured_mv) <= b.hi)) {

@@ -202,14 +202,14 @@ void note(const Report& r, const Finding& f, Out& o, Out& n) {
         o.s(f.d ? K2_P(", no PD") : K2_P(", with PD"));
         break;
     case Code::ContractUnseen:   // made before the K2 attached
-        o.s(K2_P("made before K2, "));
+        o.fmt<"made before K2, ">();
         if (f.b) { o.fmt<"VBUS %V">(f.a); }
-        else o.s(K2_P("no VBUS"));
+        else o.fmt<"no VBUS">();
         break;
     case Code::ActiveSink:   // the K2 itself draws: no device draw to judge
         if (f.a) { o.fmt<"%V%A">(f.a, f.b); }
         else { o.fmt<"PDO %u">(un(f.c)); }
-        o.s(K2_P(", no draw to judge"));
+        o.fmt<", no draw to judge">();
         break;
     case Code::SoftReset:
         times(n, f);
@@ -232,7 +232,7 @@ void note(const Report& r, const Finding& f, Out& o, Out& n) {
     }
     case Code::VbusLost:   // the source cut out: CC stayed attached
         if (f.c && f.b * 1000 > f.c * 1050) { o.fmt<"CC kept, drew %A%s%A">(f.b, kNoteStrs[S_on], f.c); }
-        else o.s(K2_P("CC kept attached"));
+        else o.fmt<"CC kept attached">();
         break;
     case Code::OverSustained:   // "3.89A on 3.25A, 83% of 20s"
         o.fmt<"%A%s%A, %u">(f.a, kNoteStrs[S_on], f.b, un(f.c) >> 16);
@@ -242,13 +242,13 @@ void note(const Report& r, const Finding& f, Out& o, Out& n) {
         if (f.a == 1) {   // the partner's answer by its message name: "Reject; source at 20V" / "no answer; stays sink"
             const unsigned t = un(f.c);
             o.s(t == kReject ? K2_P("Reject") : t == kWait ? "Wait" : t == kNotSupported ? K2_P("Not_Supported") : K2_P("no answer"));
-            if (f.b) { o.s(K2_P("; source at ")); o.milli(f.d ? f.d : 5000, 0); o.s("V"); }
-            else o.s(K2_P("; stays sink"));
+            if (f.b) { o.fmt<"; source at ">(); o.milli(f.d ? f.d : 5000, 0); o.fmt<"V">(); }
+            else o.fmt<"; stays sink">();
         } else {
             o.fmt<"%s not accepted">(f.a == 2 ? K2_P("DR_Swap") : f.a == 4 ? K2_P("VCONN_Swap") : K2_P("FR_Swap"));
         }
         break;
-    case Code::ModeNak: o.s(K2_P("Enter_Mode NAK")); if (f.b) o.s(K2_P(" on SOP'")); break;
+    case Code::ModeNak: o.fmt<"Enter_Mode NAK">(); if (f.b) o.fmt<" on SOP'">(); break;
     case Code::EprFailed: detail::epr_reason(o, un(f.a)); break;
     case Code::VdmLoop: {   // "Discover_SVIDs 5x, ACK" (the answer only when it fits)
         o.fmt<"%s %ux">(detail::vdm_cmd(un(f.a)), un(f.b));
@@ -267,17 +267,17 @@ unsigned healthy_count(const Report& r) {
 
 void lanes_note(const Report& r, Out& o) {   // "PD agreed: USB4 TBT DP pin D" (the K2 never sees the lanes themselves)
     const auto& l = r.lanes;
-    o.s(K2_P("PD agreed: "));
+    o.fmt<"PD agreed: ">();
     bool any = false;
     auto sep = [&] { if (any) o.c(' '); any = true; };
     if (l.eusb) { sep(); o.s(l.usb_mode == 2 ? "USB4" : l.usb_mode == 1 ? "USB3" : "USB2"); }
-    if (l.tbt) { sep(); o.s("TBT"); }
+    if (l.tbt) { sep(); o.fmt<"TBT">(); }
     if (l.dp) {
         sep();
-        if (!l.eusb && !l.tbt && !l.dp_pin) o.s(K2_P("DP alt mode"));
-        else { o.s("DP"); if (l.dp_pin) { o.fmt<" pin %c">(l.dp_pin); } }
+        if (!l.eusb && !l.tbt && !l.dp_pin) o.fmt<"DP alt mode">();
+        else { o.fmt<"DP">(); if (l.dp_pin) { o.fmt<" pin %c">(l.dp_pin); } }
     }
-    if (!any) o.s(K2_P("no alt mode"));
+    if (!any) o.fmt<"no alt mode">();
 }
 
 const char* power_word(std::uint8_t p) {   // <= 12 characters
@@ -299,7 +299,7 @@ void evidence(const Row& w, std::span<char> out) {
     std::fill(out.begin(), out.end(), '\0');
     Out o{out.first(out.size() - 1)};
     o.s(w.count.data());
-    if (w.count[0] && w.note[0]) o.s(", ");
+    if (w.count[0] && w.note[0]) o.fmt<", ">();
     o.s(w.note.data());
 }
 
@@ -321,11 +321,11 @@ bool row(const Report& r, unsigned idx, Row& out) {
     }
     idx -= r.n;
     out.sev = Sev::Ok;
-    if (r.quiet_contract && r.quiet_link && idx-- == 0) { lb.s(K2_P("No resets")); nt.s(K2_P("no resets, retries or rejects")); return true; }
-    if (r.quiet_quality && r.band_checked && idx-- == 0) { lb.s(K2_P("VBUS in band")); nt.s(K2_P("within 5% of the contract")); return true; }
-    if (r.quiet_roles && idx-- == 0) { lb.s(K2_P("No refusals")); nt.s(K2_P("no refused swaps or modes")); return true; }
+    if (r.quiet_contract && r.quiet_link && idx-- == 0) { lb.fmt<"No resets">(); nt.fmt<"no resets, retries or rejects">(); return true; }
+    if (r.quiet_quality && r.band_checked && idx-- == 0) { lb.fmt<"VBUS in band">(); nt.fmt<"within 5%% of the contract">(); return true; }
+    if (r.quiet_roles && idx-- == 0) { lb.fmt<"No refusals">(); nt.fmt<"no refused swaps or modes">(); return true; }
     out.lanes = true;
-    lb.s(K2_P("Data lanes"));
+    lb.fmt<"Data lanes">();
     lanes_note(r, nt);
     return true;
 }
@@ -334,7 +334,7 @@ void verdict(const Report& r, std::span<char> out) {
     Out o{out};
     o.tight = true;
     if (!out.empty()) out[0] = 0;
-    if (r.empty) { o.s(K2_P("No PD session yet")); return; }
+    if (r.empty) { o.fmt<"No PD session yet">(); return; }
     if (r.no_pd) { o.fmt<"No PD seen, VBUS %V">(r.vbus_mv); return; }
     o.fmt<"%s%s">(r.link == 2 ? K2_P("Link unstable, ") : r.link == 1 ? K2_P("Link degraded, ") : K2_P("Link OK, "),
         power_word(r.power));
@@ -369,8 +369,8 @@ void word(const Report& r, std::span<char> out, Sev& sev, std::uint16_t hide) {
     Out o{out};
     if (!out.empty()) out[0] = 0;
     sev = Sev::Ok;
-    if (r.empty) { o.s(K2_P("No PD session")); return; }
-    if (r.no_pd) { o.s(K2_P("No PD seen")); return; }
+    if (r.empty) { o.fmt<"No PD session">(); return; }
+    if (r.no_pd) { o.fmt<"No PD seen">(); return; }
     for (unsigned i = 0; i < r.n && r.f[i].sev <= Sev::Warn; i++) {   // findings are ranked: the first shown is the worst
         if (i < 16 && (hide >> i & 1u)) continue;
         sev = r.f[i].sev;

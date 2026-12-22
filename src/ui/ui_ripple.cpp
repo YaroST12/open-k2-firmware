@@ -323,12 +323,12 @@ void RipplePage::draw_chips() {
     };
     if (cfg.hold) place_right("HOLD", kCaution, kBg);
     StrBuf<12> chip;
-    if (cfg.scale == 0) chip.put("A ");
-    if (mv_per_div_ >= 1000) chip.put("1V");
+    if (cfg.scale == 0) chip.fmt<"A ">();
+    if (mv_per_div_ >= 1000) chip.fmt<"1V">();
     else if (mv_per_div_ != 0) chip.fmt<"%umV">(mv_per_div_);
     if (mv_per_div_ != 0) place_right(chip.view(), kRule, kDim);
     chip.clear();
-    if (cfg.timebase == 0) chip.put("A ");
+    if (cfg.timebase == 0) chip.fmt<"A ">();
     chip.put(ripple::kTimebases[time_.tb].label);
     place_right(chip.view(), kRule, kAccent);
     chip_sig_ = sig;
@@ -476,7 +476,7 @@ void RipplePage::update(uint32_t now_ms) {
         ripple::fmt_freq(meter_.out, freq_s);
         ripple::fmt_vrms(meter_.out, vrms_s);
     } else {
-        vpp_s.put("n/a");   // one dim word for the readout, its companions stay blank (never "--")
+        vpp_s.fmt<"n/a">();   // one dim word for the readout, its companions stay blank (never "--")
     }
     const uint16_t vpp_ink = !have_sample_ || meter_.out.below_floor ? kDim : meter_.out.clipped ? kCaution : cfg.hold ? kStale : kText;
     const uint16_t freq_ink = !have_sample_ || meter_.out.freq_hz == 0 ? kDim : cfg.hold ? kStale : kAccent;

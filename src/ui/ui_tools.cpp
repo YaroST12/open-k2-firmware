@@ -205,7 +205,7 @@ Row row(Place p, const Facts &f) {
     switch (p) {
     case Place::Meter:
         r.known = f.vbus;
-        if (!f.vbus) { s.put(K2_P("No VBUS")); break; }
+        if (!f.vbus) { s.fmt<"No VBUS">(); break; }
         s.put_abs_fixed(f.mw, f.mw >= 99995 ? 1 : 2).fmt<"W  %2V  %a3A">(f.mv, f.ma);
         break;
     case Place::Charger:
@@ -216,19 +216,19 @@ Row row(Place p, const Facts &f) {
         } else if (f.fc) {
             s.fmt<"%s on the lines">(f.fc);
         } else {
-            s.put(K2_P("None on either port"));
+            s.fmt<"None on either port">();
         }
         break;
     case Place::Cable:
         r.known = f.cable;
-        if (!f.cable) { s.put(K2_P("Not read")); break; }
+        if (!f.cable) { s.fmt<"Not read">(); break; }
         s.fmt<"%uA %uV">(f.cable_a, f.cable_v);
         if (f.cable_w) s.fmt<", %uW">(f.cable_w);
         break;
     case Place::Device:
         r.known = f.contract;
-        if (!f.contract) { s.put(K2_P("None inline")); break; }
-        s.put(K2_P("Asks "));
+        if (!f.contract) { s.fmt<"None inline">(); break; }
+        s.fmt<"Asks ">();
         put_volts(s, f.ctr_mv);
         s.put_char(' ');
         put_amps(s, f.ctr_ma);
@@ -253,10 +253,10 @@ Row row(Place p, const Facts &f) {
 }
 
 void fact(const Facts &f, StrBuf<28> &out) {
-    if (f.caps) out.put(K2_P("Charger on a port, PD"));
+    if (f.caps) out.fmt<"Charger on a port, PD">();
     else if (f.fc) out.fmt<"Charger on a port, %s">(f.fc);
-    else if (f.vbus) out.put(K2_P("Power on the line"));
-    else out.put(K2_P("Nothing attached"));
+    else if (f.vbus) out.fmt<"Power on the line">();
+    else out.fmt<"Nothing attached">();
 }
 
 }  // namespace bench

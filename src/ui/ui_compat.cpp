@@ -555,7 +555,7 @@ void CompatPage::fill_section(kit::Section &s, kit::SecOut &o, const void *ctx) 
     if (!p.src_has_caps_) {
         s.add(K2_P("NO PD"), kit::Ident::Warn);
         kit::SecRow row;
-        row.v.put(K2_P("No saved PD list"));
+        row.v.fmt<"No saved PD list">();
         row.ink = kit::SecRow::Warn;
         if (p.src_w_ > 0) row.w.fmt<"%uW">(p.src_w_);
         o.row(row);
@@ -606,7 +606,7 @@ void CompatPage::fill_section(kit::Section &s, kit::SecOut &o, const void *ctx) 
         // 2. Compact 2-row KvTable (Pick + Limit). Pick carries no watts: the band and the Limit row do.
         StrBuf<24> kv;   // the Pick value, then the Limit value
         if (o.kind == twin::Kind::None) {
-            kv.put("none");
+            kv.fmt<"none">();
         } else {
             kv.fmt<"%s%lV %lA">(
                 o.kind == twin::Kind::Pps ? "PPS " : o.kind == twin::Kind::Avs ? "AVS " : o.kind == twin::Kind::EprAvs ? K2_P("EPR AVS ")

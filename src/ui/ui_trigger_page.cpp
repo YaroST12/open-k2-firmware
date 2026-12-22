@@ -60,7 +60,7 @@ const char *err_short(pd::Err e) {
 // A measured quantity that never runs over its cell: two decimals, one from 100, none from 1000 (a broken reading stays
 // readable; pdo_line sheds amps the same way).
 void put_shed(StrBufBase &s, bool ok, int32_t milli, char unit) {
-    if (!ok) { s.put("n/a"); return; }
+    if (!ok) { s.fmt<"n/a">(); return; }
     const uint32_t m = milli < 0 ? (milli == INT32_MIN ? 2147483648u : static_cast<uint32_t>(-milli)) : static_cast<uint32_t>(milli);
     if (m < 100000u) s.put_fixed(static_cast<int32_t>(m), 2);
     else if (m < 1000000u) s.put_fixed(static_cast<int32_t>(m), 1);
@@ -79,9 +79,9 @@ void fc_offered_text(const trig::Entry &e, StrBufBase &s) {
         }
         s.put_char('V');
     } else if (e.kind == trig::Kind::Scan) {
-        s.put(K2_P("HV sweep"));
+        s.fmt<"HV sweep">();
     } else {
-        s.put(K2_P("5V only"));
+        s.fmt<"5V only">();
     }
 }
 const char *fc_kind_word(const trig::Entry &e) {
@@ -709,7 +709,7 @@ void TriggerPage::paint_confirm(uint32_t now_ms) {
         }
     } else {
         const bool scan = model_.scan_selected();
-        if (scan) r[1].val.put(K2_P("HV sweep"));
+        if (scan) r[1].val.fmt<"HV sweep">();
         else r[1].val.fmt<"%2V">(model_.target_mv());
         r[2].key = K2_P("Measured");
         put_shed(r[2].val, ctx_.pm_online, ctx_.pm.vbus_mv, 'V');
@@ -717,8 +717,8 @@ void TriggerPage::paint_confirm(uint32_t now_ms) {
         armed = model_.armed();
         high = model_.needs_confirm();
         if (armed) {
-            sub.put(K2_P("Send again: "));
-            if (scan) sub.put(K2_P("all modes")); else sub.fmt<"%2V">(model_.target_mv());
+            sub.fmt<"Send again: ">();
+            if (scan) sub.fmt<"all modes">(); else sub.fmt<"%2V">(model_.target_mv());
             left = static_cast<int>(model_.arm_left_permille(ctx_.now));
         }
     }
@@ -753,7 +753,7 @@ void TriggerPage::paint_live() {
         if (live_bad(ls)) r[4].ink = kError;
     } else {
         r[1].val.fmt<"%2V">(model_.target_mv());
-        r[3].val.put("n/a");
+        r[3].val.fmt<"n/a">();
         // A QC3 target below the charger's floor (user 2026-12-15, no silent ignores): the engine holds the floor, the row names it.
         if (trigger_at_floor(run(), refused_ != fc::Fail::None, model_.target_mv(), st_.floor_mv))
             r[4].val.fmt<"Floor %1V">(st_.floor_mv);
@@ -765,7 +765,7 @@ void TriggerPage::paint_live() {
         r[2].val.put_char(' ');
         put_shed(r[2].val, true, ctx_.pm.current_ma, 'A');
     } else {
-        r[2].val.put("n/a");
+        r[2].val.fmt<"n/a">();
         r[2].ink = kDim;
     }
     paint_kv(r, 5);
@@ -806,9 +806,9 @@ void TriggerPage::scan_row_fn(void *self, int index, bool, kit::RowSpec &out) {
         p->scan_tail_.fmt<"%uV">(round::mv_to_v(static_cast<uint32_t>(p->res_[k].mv)));
         out.tail_color = kVolt;
         break;
-    case fc::Outcome::Rejected: v = kit::Verdict::None; p->scan_tail_.put(K2_P("no reply")); break;
-    case fc::Outcome::Skipped:  v = kit::Verdict::Skip; p->scan_tail_.put(K2_P("skipped")); break;
-    case fc::Outcome::None:     if (!p->scanning_) p->scan_tail_.put(K2_P("not run")); break;   // the scan ended before this step
+    case fc::Outcome::Rejected: v = kit::Verdict::None; p->scan_tail_.fmt<"no reply">(); break;
+    case fc::Outcome::Skipped:  v = kit::Verdict::Skip; p->scan_tail_.fmt<"skipped">(); break;
+    case fc::Outcome::None:     if (!p->scanning_) p->scan_tail_.fmt<"not run">(); break;   // the scan ended before this step
     }
     out.marker = kit::Marker::Verdict;
     out.state = static_cast<uint8_t>(v);
@@ -848,7 +848,7 @@ void TriggerPage::paint_scan() {
             sv = kit::Verdict::Pass;
             label.fmt<"%u OF %u  MAX %1V">(static_cast<uint32_t>(acc), fc::kScanSteps, maxmv);
         } else {
-            label.put(K2_P("NONE ANSWERED"));
+            label.fmt<"NONE ANSWERED">();
         }
         kit::draw_verdict(c, 0, kScanSumY, c.w, kScanSumH, sv, label.view(), kBg);
     }

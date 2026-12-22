@@ -283,10 +283,10 @@ StrBufBase &StrBufBase::put_age(uint32_t seconds) {
     return put({t, static_cast<size_t>(len)});
 }
 
-StrBufBase &StrBufBase::putf(const char *coded, ...) {
+StrBufBase &StrBufBase::putf(strpack::detail::Ref coded, ...) {
     std::va_list ap;
     va_start(ap, coded);
-    strpack::Reader r(coded);
+    strpack::Reader r(coded.get());
     vputf(r, ap);
     va_end(ap);
     return *this;

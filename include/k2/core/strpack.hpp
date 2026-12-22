@@ -405,6 +405,31 @@ struct Store {
 };
 }  // namespace
 
+// A packed literal passed by value to a function that decodes it: on ARM the low half of its address, one movw instead of a
+// literal-pool load and its word (2 B less a call). The section is far below 64 KB, so the low half finds the string.
+struct Ref {
+#ifdef __arm__
+    std::uint32_t lo;
+    const char *get() const {
+        const auto base = reinterpret_cast<std::uintptr_t>(__start_k2_strpack);
+        return __start_k2_strpack + static_cast<std::uint16_t>(lo - base);
+    }
+#else
+    const char *p;
+    const char *get() const { return p; }
+#endif
+};
+template <Lit S>
+[[gnu::always_inline]] inline Ref ref() {
+#ifdef __arm__
+    Ref r;
+    asm("movw %0, #:lower16:%c1" : "=r"(r.lo) : "i"(Store<S>::bytes.data()));
+    return r;
+#else
+    return {Store<S>::bytes.data()};
+#endif
+}
+
 template <Lit S>
 constexpr std::string_view packed_sv() noexcept {
     return {Store<S>::bytes.data(), Store<S>::bytes.size() - 1};

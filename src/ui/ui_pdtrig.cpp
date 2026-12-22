@@ -41,20 +41,20 @@ void add(IdRow *rows, int &n, RowTone tone, auto &&fill) {
 
 void identify_status_text(const pd::IdStatus &st, StrBuf<24> &out) {
     switch (st.state) {
-        case pd::IdState::Idle: out.put(K2_P("OK: identify device")); break;
+        case pd::IdState::Idle: out.fmt<"OK: identify device">(); break;
         case pd::IdState::Running: out.fmt<"%s...">(pd::id_step_name(st.step)); break;
         case pd::IdState::Done:
-            if (!st.ok_mask) out.put(K2_P("Device didn't answer"));
+            if (!st.ok_mask) out.fmt<"Device didn't answer">();
             else out.fmt<"Done, %u">(__builtin_popcount(st.ok_mask))   // of the steps it asked (PD 2.0 asks 4)
                      .fmt<"/%u answered">(__builtin_popcount(st.ok_mask | st.skipped_mask));
             break;
         case pd::IdState::Aborted: {
-            out.put(K2_P("Aborted: "));
+            out.fmt<"Aborted: ">();
             switch (st.why) {
-                case pd::IdWhy::Detached: out.put(K2_P("unplugged")); break;
-                case pd::IdWhy::HardReset: out.put(K2_P("hard reset")); break;
-                case pd::IdWhy::Stopped: out.put(K2_P("stopped")); break;
-                default: out.put(K2_P("link dropped")); break;
+                case pd::IdWhy::Detached: out.fmt<"unplugged">(); break;
+                case pd::IdWhy::HardReset: out.fmt<"hard reset">(); break;
+                case pd::IdWhy::Stopped: out.fmt<"stopped">(); break;
+                default: out.fmt<"link dropped">(); break;
             }
             break;
         }
@@ -62,8 +62,8 @@ void identify_status_text(const pd::IdStatus &st, StrBuf<24> &out) {
 }
 
 void identify_result_text(const pd::IdStatus &st, StrBuf<64> &out) {
-    if (!st.skipped_mask) { out.put(K2_P("Identified")); return; }
-    out.put(K2_P("No reply:"));
+    if (!st.skipped_mask) { out.fmt<"Identified">(); return; }
+    out.fmt<"No reply:">();
     bool first = true;
     for (unsigned b = 0; b < 6; b++)
         if (st.skipped_mask & (1u << b)) {
@@ -76,7 +76,7 @@ int identify_rows(const pd::IdStatus &st, const pd::VdmInfo &vdm, IdRow *rows) {
     int n = 0;
     const pd::Identity &id = vdm.identity;
     if (id.valid) {
-        add(rows, n, RowTone::Head, [](auto &s) { s.put(K2_P("-- Identity --")); });
+        add(rows, n, RowTone::Head, [](StrBufBase &s) { s.fmt<"-- Identity --">(); });
         // "VID xxxx " leaves 13 of the row's 22 cells: a longer name takes a row of its own, never a cut.
         const std::string_view vendor = pd::vendor_known(id.vendor.view()) ? id.vendor.view() : std::string_view("n/a");
         const bool beside = vendor.size() <= 13;
@@ -85,7 +85,7 @@ int identify_rows(const pd::IdStatus &st, const pd::VdmInfo &vdm, IdRow *rows) {
         add(rows, n, RowTone::Text, [&](StrBufBase &s) { s.fmt<"PID %x4 bcd %x4">(id.pid, id.bcd); });
         if (id.model) add(rows, n, RowTone::Value, [&](StrBufBase &s) { s.put(id.model); });
     } else if (st.state == pd::IdState::Done) {
-        add(rows, n, RowTone::Dim, [](auto &s) { s.put(K2_P("No identity answer")); });
+        add(rows, n, RowTone::Dim, [](StrBufBase &s) { s.fmt<"No identity answer">(); });
     }
     const int svids = std::min<int>(vdm.num_svids, 4);
     for (int i = 0; i < svids; i++) {
@@ -96,7 +96,7 @@ int identify_rows(const pd::IdStatus &st, const pd::VdmInfo &vdm, IdRow *rows) {
         if (!beside) add(rows, n, RowTone::Text, [&](StrBufBase &s) { s.put(nm.view()); });
     }
     if (st.num_sink_pdos) {
-        add(rows, n, RowTone::Head, [](auto &s) { s.put(K2_P("-- Sink wants --")); });
+        add(rows, n, RowTone::Head, [](StrBufBase &s) { s.fmt<"-- Sink wants --">(); });
         for (int i = 0; i < st.num_sink_pdos; i++) {
             const pd::Pdo p = pd::decode_pdo(st.sink_pdos[i]);
             add(rows, n, RowTone::Text, [&](StrBufBase &s) {
@@ -114,9 +114,9 @@ int identify_rows(const pd::IdStatus &st, const pd::VdmInfo &vdm, IdRow *rows) {
             s.fmt<"PD %r ver %r">(st.revision >> 24, st.revision >> 16);
         });
     }
-    if (st.ok_mask & (1u << unsigned(pd::IdStep::Status))) add(rows, n, RowTone::Text, [](auto &s) { s.put(K2_P("Status: answered")); });
+    if (st.ok_mask & (1u << unsigned(pd::IdStep::Status))) add(rows, n, RowTone::Text, [](StrBufBase &s) { s.fmt<"Status: answered">(); });
     if (st.skipped_mask) {
-        add(rows, n, RowTone::Head, [](auto &s) { s.put(K2_P("-- No reply --")); });
+        add(rows, n, RowTone::Head, [](StrBufBase &s) { s.fmt<"-- No reply --">(); });
         for (unsigned b = 0; b < 6; b++)
             if (st.skipped_mask & (1u << b))
                 add(rows, n, RowTone::Dim, [&](StrBufBase &s) { s.put(pd::id_step_short(static_cast<pd::IdStep>(b))); });
@@ -153,7 +153,7 @@ bool identify_card(const pd::IdStatus &st, const pd::VdmInfo &vdm, IdCard &out) 
     }
     if (bi >= 0) {
         const pd::Pdo p = pd::decode_pdo(st.sink_pdos[bi]);
-        out.wants.put(K2_P("wants "));
+        out.wants.fmt<"wants ">();
         put_volts(out.wants, p.max_mv);
         out.wants.put_char('V');
         if (p.max_ma) out.wants.put_char(' ').put_fixed(int32_t(p.max_ma), 1, 0).put_char('A');
@@ -169,14 +169,14 @@ void identify_kv(const pd::IdStatus &, const pd::VdmInfo &vdm, int i, StrBuf<12>
     const int svids = std::min<int>(vdm.num_svids, kIdSvids);
     const pd::Identity &id = vdm.identity;
     const char *type = pd::id_product_type(id.id_header), *usb = pd::id_usb_role(id.id_header);
-    if (i == 0) { key.put("VID"); val.put_hex(id.vid, 4); return; }
-    if (i == 1) { key.put("PID"); val.put_hex(id.pid, 4); return; }
+    if (i == 0) { key.fmt<"VID">(); val.put_hex(id.vid, 4); return; }
+    if (i == 1) { key.fmt<"PID">(); val.put_hex(id.pid, 4); return; }
     i -= 2;
-    if (*type) { if (i-- == 0) { key.put("Type"); val.put(type); return; } }
-    if (*usb) { if (i-- == 0) { key.put("USB"); val.put(usb); return; } }
+    if (*type) { if (i-- == 0) { key.fmt<"Type">(); val.put(type); return; } }
+    if (*usb) { if (i-- == 0) { key.fmt<"USB">(); val.put(usb); return; } }
     if (i < svids) {
         const uint16_t sv = vdm.svids[i];
-        key.put("SVID");
+        key.fmt<"SVID">();
         val.fmt<"%x4 ">(sv);
         const pd::VendorName nm = pd::svid_name(sv);
         size_t len = 0;

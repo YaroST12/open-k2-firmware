@@ -191,12 +191,12 @@ public:
     // Several pieces in one call: b.fmt<"PD %u.%u %s">(maj, min, name). The conversions: k2/core/text_fmt.hpp.
     template <strpack::detail::Lit F, class... A>
     [[gnu::always_inline]] StrBufBase &fmt(A... a) {
-        return putf(strpack::detail::Store<textfmt::coded<false, F, A...>()>::bytes.data(), textfmt::arg(a)...);
+        return putf(strpack::detail::ref<textfmt::coded<false, F, A...>()>(), textfmt::arg(a)...);
     }
     // clear(), then fmt<>: the whole text. An argument must not point into this buffer.
     template <strpack::detail::Lit F, class... A>
     [[gnu::always_inline]] StrBufBase &set(A... a) {
-        return putf(strpack::detail::Store<textfmt::coded<true, F, A...>()>::bytes.data(), textfmt::arg(a)...);
+        return putf(strpack::detail::ref<textfmt::coded<true, F, A...>()>(), textfmt::arg(a)...);
     }
     // The rest of a coded format, for a builder that reads its own codes first (ui_connection_page.cpp Rows::rowf).
     StrBufBase &vputf(strpack::Reader &r, std::va_list ap);
@@ -214,7 +214,7 @@ protected:
     [[gnu::noinline]] void init(uint16_t cap);
 
 private:
-    [[gnu::noinline]] StrBufBase &putf(const char *coded, ...);
+    [[gnu::noinline]] StrBufBase &putf(strpack::detail::Ref coded, ...);
     // The characters follow the header in the derived StrBuf<N> (its only member, char-aligned: offset sizeof(StrBufBase)).
     char *data() { return reinterpret_cast<char *>(this) + sizeof(StrBufBase); }
     const char *data() const { return reinterpret_cast<const char *>(this) + sizeof(StrBufBase); }

@@ -335,13 +335,13 @@ inline void put_volts(StrBuf<24> &s, int mv) { s.fmt<"%1V">(mv); }
 // "Confirm: SCAN" while armed (target 0 = scan).
 inline void state_text(fc::State st, fc::Proto p, fc::Fail f, int target_mv, bool armed, StrBuf<24> &s,
                        bool override_load = false) {
-    if (armed && override_load) { s.put(K2_P("OVERRIDE LOAD?")); return; }
+    if (armed && override_load) { s.fmt<"OVERRIDE LOAD?">(); return; }
     if (armed) {
-        s.put(K2_P("Confirm: "));
-        if (target_mv <= 0) s.put("SCAN"); else s.fmt<"%1V">(target_mv);
+        s.fmt<"Confirm: ">();
+        if (target_mv <= 0) s.fmt<"SCAN">(); else s.fmt<"%1V">(target_mv);
         return;
     }
-    if (st == fc::State::Idle) { s.put("IDLE"); return; }
+    if (st == fc::State::Idle) { s.fmt<"IDLE">(); return; }
     s.put(fc::name(p));
     switch (st) {
     case fc::State::Negotiating: s.fmt<" WAIT %1V">(target_mv); break;
@@ -361,9 +361,9 @@ inline void scan_row_text(const fc::ScanResult &r, StrBuf<24> &s) {
     switch (r.outcome) {
     case fc::Outcome::Accepted: s.fmt<"OK %1V">(
         static_cast<int32_t>(round::snap_u32(static_cast<uint32_t>(r.mv), 100u))); break;
-    case fc::Outcome::Rejected: s.put("no"); break;
-    case fc::Outcome::Skipped:  s.put(K2_P("skipped")); break;
-    default:                    s.put("-"); break;
+    case fc::Outcome::Rejected: s.fmt<"no">(); break;
+    case fc::Outcome::Skipped:  s.fmt<"skipped">(); break;
+    default:                    s.fmt<"-">(); break;
     }
 }
 

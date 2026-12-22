@@ -23,7 +23,7 @@ int layout(const pd::Emarker &e, bool tbt, uint8_t *kinds) {
 
 // "<10 ns (~1 m)" -> "<10 ns": the text before the bracket.
 void latency_short(const char *s, StrBuf<20> &out) {
-    if (!s) { out.put("n/a"); return; }
+    if (!s) { out.fmt<"n/a">(); return; }
     for (; *s && *s != '('; s++)
         if (!(*s == ' ' && s[1] == '(')) out.put_char(*s);
 }
@@ -35,12 +35,12 @@ void emarker_watts_text(const pd::Emarker &e, StrBuf<8> &out) { out.fmt<"%uW">(e
 
 void emarker_speed_pill(const pd::Emarker &e, StrBuf<12> &out) {
     const char *s = e.speed_str ? e.speed_str : "USB 2.0";   // k2-plain: strncmp below
-    if (!std::strncmp(s, "Thunderbolt", 11)) out.put("TBT");
-    else if (!std::strncmp(s, "USB 3.2 Gen1", 12)) out.put(K2_P("USB3.2 G1"));
-    else if (!std::strncmp(s, "USB 3.2 Gen2", 12)) out.put(K2_P("USB3.2 G2"));
-    else if (!std::strncmp(s, "USB4 Gen3", 9)) out.put(K2_P("USB4 G3"));
-    else if (!std::strncmp(s, "USB4 Gen4", 9)) out.put(K2_P("USB4 G4"));
-    else out.put(K2_P("USB2.0"));
+    if (!std::strncmp(s, "Thunderbolt", 11)) out.fmt<"TBT">();
+    else if (!std::strncmp(s, "USB 3.2 Gen1", 12)) out.fmt<"USB3.2 G1">();
+    else if (!std::strncmp(s, "USB 3.2 Gen2", 12)) out.fmt<"USB3.2 G2">();
+    else if (!std::strncmp(s, "USB4 Gen3", 9)) out.fmt<"USB4 G3">();
+    else if (!std::strncmp(s, "USB4 Gen4", 9)) out.fmt<"USB4 G4">();
+    else out.fmt<"USB2.0">();
 }
 
 int emarker_kv_count(const pd::Emarker &e, bool tbt) {
@@ -53,32 +53,32 @@ void emarker_kv(const pd::Emarker &e, bool tbt, int i, StrBuf<12> &key, StrBuf<2
     const int n = layout(e, tbt, k);
     if (i < 0 || i >= n) return;
     switch (k[i]) {
-    case Vendor: key.put(K2_P("Vendor")); val.put(pd::vendor_known(e.vendor_str.view()) ? e.vendor_str.c_str() : K2_P("n/a")); break;
-    case Vid: key.put("VID"); val.put_hex(e.vid, 4); break;
-    case Pid: key.put("PID"); val.put_hex(e.pid, 4); break;
-    case HwFw: key.put(K2_P("HW/FW")); val.fmt<"%u / %u">(e.hw_rev, e.fw_rev); break;
+    case Vendor: key.fmt<"Vendor">(); val.put(pd::vendor_known(e.vendor_str.view()) ? e.vendor_str.c_str() : K2_P("n/a")); break;
+    case Vid: key.fmt<"VID">(); val.put_hex(e.vid, 4); break;
+    case Pid: key.fmt<"PID">(); val.put_hex(e.pid, 4); break;
+    case HwFw: key.fmt<"HW/FW">(); val.fmt<"%u / %u">(e.hw_rev, e.fw_rev); break;
     case Length:
-        key.put(K2_P("Length"));
+        key.fmt<"Length">();
         if (e.latency_code >= 1 && e.latency_code <= 7) val.fmt<"~%u m">(e.latency_code);
-        else if (e.latency_code == 8) val.put(">7 m");
-        else val.put("n/a");
+        else if (e.latency_code == 8) val.fmt<">7 m">();
+        else val.fmt<"n/a">();
         break;
-    case Latency: key.put(K2_P("Latency")); latency_short(e.latency_str, val); break;
+    case Latency: key.fmt<"Latency">(); latency_short(e.latency_str, val); break;
     case Term:
-        key.put("Term");
+        key.fmt<"Term">();
         val.put(e.termination == 1 ? K2_P("VCONN req") : e.termination == 2 ? K2_P("active 1") : e.termination == 3 ? K2_P("active 2") : K2_P("passive"));
         break;
-    case Xid: key.put("XID"); val.put_hex(e.xid, 8); break;
+    case Xid: key.fmt<"XID">(); val.put_hex(e.xid, 8); break;
     case Sop:
-        key.put("SOP");
+        key.fmt<"SOP">();
         val.fmt<"%s%s">(e.sop == 2 ? "''" : "'", e.spec_rev == 1 ? K2_P(" PD2.0") : K2_P(" PD3.x"));
         break;
-    case Temp: key.put("Temp"); val.fmt<"%u/%uC">(e.max_temp_c, e.shutdown_temp_c); break;
+    case Temp: key.fmt<"Temp">(); val.fmt<"%u/%uC">(e.max_temp_c, e.shutdown_temp_c); break;
     case Usb4:
-        key.put("USB4");
+        key.fmt<"USB4">();
         val.fmt<"%s%uln">(e.usb4_supported ? "yes " : "no ", e.usb_lanes);
         break;
-    case Tbt: key.put("TBT"); val.put(K2_P("SVID 8087")); break;
+    case Tbt: key.fmt<"TBT">(); val.fmt<"SVID 8087">(); break;
     default: {
         int idx = 0;
         for (int j = 0; j < i; j++) if (k[j] == Vdo) idx++;

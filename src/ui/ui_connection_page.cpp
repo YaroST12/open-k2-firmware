@@ -1153,12 +1153,12 @@ struct Rows {
     }
     template <uint16_t C, strpack::detail::Lit F, class... A>
     [[gnu::always_inline]] StrBuf<28> &row(const char *key, A... a) {
-        return rowf(key, strpack::detail::Store<textfmt::led_coded<ink(C), F, A...>()>::bytes.data(), textfmt::arg(a)...);
+        return rowf(key, strpack::detail::ref<textfmt::led_coded<ink(C), F, A...>()>(), textfmt::arg(a)...);
     }
-    [[gnu::noinline]] StrBuf<28> &rowf(const char *key, const char *coded, ...) {
+    [[gnu::noinline]] StrBuf<28> &rowf(const char *key, strpack::detail::Ref coded, ...) {
         std::va_list ap;
         va_start(ap, coded);
-        strpack::Reader r(coded);
+        strpack::Reader r(coded.get());
         StrBuf<28> &v = add(key, kInk[r.next() - '0']);
         v.vputf(r, ap);
         va_end(ap);
@@ -1217,7 +1217,7 @@ uint16_t conf_colour(const usblink::Link &l) {
 }
 
 void put_id(StrBuf<28> &v, uint16_t vid, uint16_t pid, const char *vendor) {
-    if (!pd::real_vid(vid)) { v.put(K2_P("none")); return; }   // 0 / FFFF is no identity: never printed
+    if (!pd::real_vid(vid)) { v.fmt<"none">(); return; }   // 0 / FFFF is no identity: never printed
     v.fmt<"%x4:%x4">(vid, pid);
     // The ids always show; the vendor name only when the whole name fits the value column (never a cut name).
     if (vendor && pd::vendor_known(vendor) && v.size() + 1 + std::strlen(vendor) <= static_cast<std::size_t>(kValCells))
@@ -1428,7 +1428,7 @@ void cable_active_rows(Rows &R, const pd::Emarker &em) {
         if (em.optical_isolated) put_if_fits(b, " iso");
     }
     StrBuf<28> &u = R.add("USB");
-    if (x.usb2) u.put("USB2");
+    if (x.usb2) u.fmt<"USB2">();
     if (x.usb32) put_tag(u, "USB3");
     if (em.usb4_supported) put_tag(u, "USB4");
     StrBuf<28> &l = R.row<kText, "%u%s%s">(K2_P("Lanes"),
@@ -1446,7 +1446,7 @@ void cable_plug_rows(Rows &R, const cable_full::Plug &p, bool second) {
     if (p.svids_ack) {
         StrBuf<28> &v = R.add(second ? K2_P("SVIDs 2") : K2_P("SVIDs"));
         if (p.nsvid) put_svid_list(v, p.svid.data(), p.nsvid);
-        else v.put("none");
+        else v.fmt<"none">();
     }
     for (unsigned i = 0; i < p.nsvid && i < cable_full::kMaxSvids; i++) {
         if (!(p.mode_ack >> i & 1u)) continue;
@@ -1526,7 +1526,7 @@ bool cable_power_limits(const MatchResult &r, uint32_t cable_w, uint32_t cable_v
     const bool attached = r.caps_seen || r.typec_ma;
     {   // power
         StrBuf<28> &v = R.add("Pwr");
-        if (!attached) v.put(K2_P("n/a"));
+        if (!attached) v.fmt<"n/a">();
         else if (!r.caps_seen) {
             // No decoded PD contract: the only figure is the Type-C default budget (5 V x the advertised
             // current), and without PD there is no e-marker either, so no cable term. Budget wording, exact.
@@ -1636,7 +1636,7 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
             m.fmt<"min %u">(spr_min);
             put_tag(v, m.view());
         }
-        if (v.view().empty()) v.put(K2_P("Present"));
+        if (v.view().empty()) v.fmt<"Present">();
     }
 
     // SKEDB Sink details: FW/HW versions, power source flags, battery count, and load step.
@@ -1686,7 +1686,7 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
                 }
             } else if (bst.capacity_known()) {
                 put_dwh(v, bst.present_dwh);
-                v.put("Wh");
+                v.fmt<"Wh">();
                 if (st[0]) v.fmt<" %s">(st);
             } else {
                 v.put(st[0] ? st : K2_P("Present"));
@@ -1701,7 +1701,7 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
             put_dwh(v, bat.last_full_dwh);
             v.put_char('/');
             put_dwh(v, bat.design_dwh);
-            v.put("Wh");
+            v.fmt<"Wh">();
             if (hlth >= 0) {
                 StrBuf<8> hs;
                 hs.fmt<" %u%%">(static_cast<uint32_t>(hlth));
@@ -1709,10 +1709,10 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
             }
         } else if (bat.design_known()) {
             put_dwh(v, bat.design_dwh);
-            v.put(K2_P("Wh design"));
+            v.fmt<"Wh design">();
         } else {
             put_dwh(v, bat.last_full_dwh);
-            v.put(K2_P("Wh full"));
+            v.fmt<"Wh full">();
         }
     }
 
@@ -1730,7 +1730,7 @@ void put_dwh(StrBuf<28> &v, uint16_t dwh) {
         const bool otp_ts = st.temp_status == 3;
         const uint16_t col = (otp_ts || (st.event_flags & 0x0E) != 0) ? kError : st.temp_status == 2 ? kCaution : kText;
         StrBuf<28> sv;
-        if (st.internal_temp_c == 1) sv.put("<2C");
+        if (st.internal_temp_c == 1) sv.fmt<"<2C">();
         else if (st.internal_temp_c >= 2) sv.fmt<"%uC">(st.internal_temp_c);
         if (st.temp_status == 2) put_tag(sv, "Warn");
         else if (otp_ts) put_tag(sv, "OTP");
@@ -2139,7 +2139,7 @@ using kit::Ident;
 
 // "2B01:0001 Anker": the ids, the vendor only when it fits the line whole.
 void put_line_id(StrBufBase &l, uint16_t vid, uint16_t pid, const char *vendor) {
-    if (!pd::real_vid(vid)) { l.put(K2_P("none")); return; }
+    if (!pd::real_vid(vid)) { l.fmt<"none">(); return; }
     l.fmt<"%x4:%x4">(vid, pid);
     if (vendor && vendor[0] && l.view().size() + 1 + std::string_view(vendor).size() <= kit::kIdLineCells) l.fmt<" %s">(
         vendor);
@@ -2215,12 +2215,12 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
     const MatchResult &r = *d.r;
     switch (tab) {
     case conn::Tab::Source: {
-        if (d.waiting) { id.head.put(K2_P("Waiting")); id.dim = true; id.line.put(K2_P("for the charger's offers")); return; }
+        if (d.waiting) { id.head.fmt<"Waiting">(); id.dim = true; id.line.fmt<"for the charger's offers">(); return; }
         if (!r.caps_seen) {
             const bool typec = r.typec_ma || r.typec_rp;
             id.head.put(typec ? K2_P("Type-C") : text::conn::kOffersNone);
             id.dim = true;
-            if (typec) id.line.put(K2_P("no PD offers on the line"));
+            if (typec) id.line.fmt<"no PD offers on the line">();
             return;
         }
         const pd::SourceCaps &caps = *d.caps;
@@ -2262,7 +2262,7 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
         if (!em.valid) { id.head.put(text::conn::kCableNone); id.dim = true; id.line.put(text::conn::kCableNoneL); return; }
         id.head.fmt<"%uA %uV">(em.max_current_a, em.max_voltage_v);
         id.dim = d.stale_cable;   // the Overview slice's LAST: a past session's read, grey with one LAST pill
-        if (!pd::real_vid(em.vid)) id.line.put("ID ");
+        if (!pd::real_vid(em.vid)) id.line.fmt<"ID ">();
         put_line_id(id.line, em.vid, em.pid, em.vendor_str.c_str());
         const std::string_view kind = em.is_active ? std::string_view(", active") : std::string_view(", passive");   // k2-plain: size() measured
         if (id.line.size() + kind.size() <= kit::kIdLineCells) id.line.put(kind);
@@ -2285,7 +2285,7 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
             const bool has_vendor = pid.valid && !pid.vendor.empty() && pid.vendor.view().size() < 16 &&
                                     text_width(kMid, pid.vendor.c_str()) <= 224;
             if (has_vendor) id.head.put(pid.vendor.c_str());
-            else id.head.put(K2_P("Device read"));
+            else id.head.fmt<"Device read">();
             id.dim = false;
 
             const uint32_t irev = fusb302::identify_status().revision;
@@ -2320,8 +2320,8 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
             }
             return;
         }
-        if (d.k2_sink) { id.head.put("K2"); id.line.put(K2_P("The K2 draws the power itself")); return; }
-        if (!r.request_seen) { id.head.put(K2_P("No request")); id.dim = true; id.line.put(K2_P("Not asked yet")); return; }
+        if (d.k2_sink) { id.head.fmt<"K2">(); id.line.fmt<"The K2 draws the power itself">(); return; }
+        if (!r.request_seen) { id.head.fmt<"No request">(); id.dim = true; id.line.fmt<"Not asked yet">(); return; }
         put_va(id.head, r.want_mv, r.want_ma);
         pd::Contract ct = fusb302::contract();
         if (d.req_ready) ct.ready = true;
@@ -2429,7 +2429,7 @@ void build_no_pd_rows(Rows &R, const void *p) {
     {
         StrBuf<28> &v = R.add(K2_P("Type-C"));
         typec_row_text(ctx.vbus_mv, ctx.rp_ma, v);   // the debounced VBUS (Row D), like the list body
-        if (v.view().empty()) v.put(K2_P("n/a"));
+        if (v.view().empty()) v.fmt<"n/a">();
     }
     if (ctx.tab == conn::Tab::Sink) {
         R.row<kAmp, "%mA">("Draw", uint32_t(power::abs_sat(ctx.current_ma)));
@@ -2589,8 +2589,8 @@ void state_rows(SecOut &o, const Section &s, const StateRows &t, int slots) {
 
 // "Active, re-timer": an active cable's element when its VDO 2 says it (VDO 1.3), else "Active".
 void put_cable_kind(StrBufBase &v, const pd::Emarker &em) {
-    if (!em.is_active) { v.put(K2_P("Passive")); return; }
-    v.put(K2_P("Active"));
+    if (!em.is_active) { v.fmt<"Passive">(); return; }
+    v.fmt<"Active">();
     if (!em.vdo2_valid || em.vdo_version < 3) return;
     const cable_full::ActiveExtra x = cable_full::decode_active_extra(em.raw_vdos[5], true);
     v.put(x.optical ? K2_P(", optical") : x.retimer ? K2_P(", re-timer") : K2_P(", re-driver"));
@@ -2754,7 +2754,7 @@ void add_pd_rev(Section &s, uint32_t irev) {
             if (!put_legacy_fc()) t.line.put(text::conn::kNoPdNeverL);
             return;
         }
-        t.head.put(K2_P("No PD"));
+        t.head.fmt<"No PD">();
         t.line.put(text::conn::kNoPdNeverL);
         StrBuf<28> tc;
         typec_row_text(d.vbus_mv, rp_ma, tc);
@@ -2763,34 +2763,34 @@ void add_pd_rev(Section &s, uint32_t irev) {
     } else if (r.typec_ma || r.typec_rp) {
         if (d.vbus_mv >= 1000 && rp_ma > 0) {
             put_rp_live(K2_P("TYPE-C"));
-            t.line.put(K2_P("No PD offers on the line"));
+            t.line.fmt<"No PD offers on the line">();
             return;
         }
-        t.head.put(K2_P("Type-C"));
-        t.line.put(K2_P("No PD offers on the line"));
+        t.head.fmt<"Type-C">();
+        t.line.fmt<"No PD offers on the line">();
         StrBuf<28> tc;
         typec_row_text(d.vbus_mv, r.typec_ma, tc);
         if (!tc.view().empty()) t.line2.put(tc.view());
     } else if (f.cross == raguard::CrossKind::Crossed) {
-        t.head.put(K2_P("CC crossed"));
+        t.head.fmt<"CC crossed">();
         s.add("WARN", Ident::Warn);
     } else if (f.cross == raguard::CrossKind::Hint) {
-        t.head.put(K2_P("Flip cable?"));
+        t.head.fmt<"Flip cable?">();
         s.add("WARN", Ident::Warn);
         t.line.put(text::conn::kFlipL);
     } else if (conn::source_asleep(f)) {
         s.dim = false;
-        t.head.put(K2_P("Ready"));
+        t.head.fmt<"Ready">();
         s.add(K2_P("ASLEEP"), Ident::Ok);
     } else if (f.wait == raguard::WaitKind::ChargerWaiting) {
         s.dim = false;
-        t.head.put(K2_P("Ready"));
+        t.head.fmt<"Ready">();
         s.add("WAIT", Ident::Ok);
     } else if (f.wait == raguard::WaitKind::DualRolePort) {
-        t.head.put(K2_P("Dual-role"));
+        t.head.fmt<"Dual-role">();
         t.line.put(text::conn::kDualRoleL);
     } else {
-        t.head.put(K2_P("No charger"));
+        t.head.fmt<"No charger">();
     }
 }
 
@@ -2798,19 +2798,19 @@ void add_pd_rev(Section &s, uint32_t irev) {
     s.warn = d.ul.cable_limited;   // read cables, plain ones and a direct plug have rows (cable_rows)
     s.dim = true;
     if (f.cable_fact == cablefact::Fact::ChipSilent) {
-        t.head.put(K2_P("Silent chip"));
+        t.head.fmt<"Silent chip">();
         s.add("CHIP", Ident::Warn);
     } else if (f.cable_fact == cablefact::Fact::VconnOcp || f.cable_fact == cablefact::Fact::ChipHot) {
-        t.head.put(K2_P("Not read"));   // the PD chip cut VCONN: the reason in caution ink
+        t.head.fmt<"Not read">();   // the PD chip cut VCONN: the reason in caution ink
         t.line2_warn = true;
         t.line2.put(f.cable_fact == cablefact::Fact::VconnOcp ? text::conn::kVconnOcpL : text::conn::kChipHotL);
     } else {
-        t.head.put(K2_P("Not read"));
+        t.head.fmt<"Not read">();
         if (!f.inline_sink && f.vbus_mv >= 0 && f.vbus_mv < raguard::kVbusAttachedMv) {
             s.add(K2_P("VCONN OK"), Ident::Plain);
-            t.line.put(K2_P("No VBUS"));
+            t.line.fmt<"No VBUS">();
         } else if (f.inline_sink) {
-            t.line.put(K2_P("Inline link"));
+            t.line.fmt<"Inline link">();
         }
     }
 }
@@ -2820,7 +2820,7 @@ void add_pd_rev(Section &s, uint32_t irev) {
     if (fusb302::identify_current()) {   // read, no PDOs
         const pd::Identity &pid = fusb302::identify_identity();
         add_pd_rev(s, fusb302::identify_status().revision);
-        t.head.put(K2_P("Device read"));
+        t.head.fmt<"Device read">();
         if (pid.valid) {
             t.line.fmt<"%x4:%x4">(pid.vid, pid.pid);
             if (!pid.vendor.empty()) {
@@ -2832,7 +2832,7 @@ void add_pd_rev(Section &s, uint32_t irev) {
         return;
     }
     if (d.k2_sink) {
-        t.head.put("K2");
+        t.head.fmt<"K2">();
         s.add("SELF", Ident::Outline);
         if (d.live_vbus_mv >= 1000 && d.ibus_ma >= 0) {
             t.head.put_char(' ');
@@ -2855,10 +2855,10 @@ void add_pd_rev(Section &s, uint32_t irev) {
     const bool drp_src = f.charger && (fusb302::source_is_drp() ||
                                        (d.caps && d.caps->valid && d.caps->num_pdos && pd::id_pdo_drp(d.caps->pdos[0].raw)));
     if (f.wait == raguard::WaitKind::DualRolePort || drp_src) {
-        t.head.put(K2_P("Dual-role"));
+        t.head.fmt<"Dual-role">();
         t.line.put(text::conn::kDualRoleSinkHint);
     } else {
-        t.head.put(K2_P("No sink"));
+        t.head.fmt<"No sink">();
     }
 }
 
@@ -2935,9 +2935,9 @@ void sec_sink(Section &s, SecOut &o, const void *p) {
         neg.fmt<"Neg %s">(w);
         s.add(neg.view(), Ident::Plain);
     } else if (reading) {
-        row.v.put(K2_P("no PD"));
+        row.v.fmt<"no PD">();
     } else {
-        row.v.put("none");
+        row.v.fmt<"none">();
         row.ink = SecRow::Dim;
     }
     if (reading) {   // two decimals, as the rail: "20.04V 1.83A", so the longest range and reading share the row (28 cells)
@@ -3207,9 +3207,9 @@ void ConnectionPage::paint_status(uint32_t now_ms) {
               : p == pd::IqPhase::Reset2 || p == pd::IqPhase::Sniff2 ? K2_P("Restoring link...")
                                                                      : K2_P("Asking device..."));
     } else if (ctx_.em_scanning) {
-        txt.put(K2_P("Reading cable..."));
+        txt.fmt<"Reading cable...">();
     } else if (before(now_ms, ctx_.em_listen_until)) {
-        txt.put(K2_P("Listening for cable..."));
+        txt.fmt<"Listening for cable...">();
     } else {
         bool showed_id = false;
         if (id_asked_) {

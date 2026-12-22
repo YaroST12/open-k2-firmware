@@ -392,8 +392,8 @@ uint32_t HomePage::qty_head(int si, hm::Qty q, const Frame &f, QtyHead &h, hm::I
     if (hero) {
         pill = near_ ? hm::Pill::None : hm::pill_of(m, hm::Alarm::None, f.pin, f.pulsing);
         switch (pill) {
-        case hm::Pill::Last:   ptxt.put(K2_P("LAST ")).put_age(ctx_.live.age_s(f.now)); break;
-        case hm::Pill::NoVbus: ptxt.put(K2_P("NO VBUS")); break;
+        case hm::Pill::Last:   ptxt.fmt<"LAST ">().put_age(ctx_.live.age_s(f.now)); break;
+        case hm::Pill::NoVbus: ptxt.fmt<"NO VBUS">(); break;
         case hm::Pill::Pin:    ptxt.fmt<"Rd pin CC%c">(static_cast<char>('0' + f.pin)); break;
         case hm::Pill::Over: case hm::Pill::None: break;
         }

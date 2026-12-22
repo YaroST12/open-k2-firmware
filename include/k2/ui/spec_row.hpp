@@ -45,19 +45,19 @@ inline void put_rev(StrBufBase& s, std::uint8_t code) { s.fmt<"R%r">(code); }
 // "Claims R3.2 (Revision): meets", "Claims R3.0 (header): 2 missed", "No claim. Caps not judged" (no caps heard, or the caps rules not
 // selected; font 12, x4 on the 208 px body).
 inline void claim_line(StrBufBase& s, const specsec::ClaimSum& c) {
-    if (!c.claim.code) { s.put(K2_P("No claim. Caps not judged")); return; }
-    s.put(K2_P("Claims "));
+    if (!c.claim.code) { s.fmt<"No claim. Caps not judged">(); return; }
+    s.fmt<"Claims ">();
     put_rev(s, c.claim.code);
     s.fmt<"%s: ">(kClaimFrom[static_cast<std::size_t>(c.claim.from)]);
     if (c.missed) s.fmt<"%u missed">(c.missed);
-    else s.put(K2_P("meets"));
+    else s.fmt<"meets">();
 }
 static_assert(fits_px_p(kLabelAdv, K2_P("Claims R3.3 (Revision): 99 missed"), 208 - 6), "the claim line is wider than the body");
 // The Claim, the first unit of CAPS: the claimed revision in a verdict cell (pass: meets, fail: a rule missed, none: no claim).
 [[gnu::noinline]] inline void claim_unit(const specsec::ClaimSum& c, bool focus, StrBufBase& text, kit::ResultRowSpec& out) {
     text.clear();
     if (c.claim.code) put_rev(text, c.claim.code);
-    else text.put("none");
+    else text.fmt<"none">();
     const kit::Verdict k = !c.claim.code ? kit::Verdict::None : c.missed ? kit::Verdict::Fail : kit::Verdict::Pass;
     pair_unit(out, 0, K2_P("Claim"), focus, {k, text.view(), {}});
 }
@@ -69,9 +69,9 @@ inline FooterTone claim_toast(const specsec::ClaimSum& c, const specsec::Cell* c
     if (!c.missed) {
         if (!c.caps_judged && c.caps_skip != sc::Skip::None) { s.fmt<"PDP rules skipped: %s">(
             sc::skip_name(c.caps_skip)); return FooterTone::Info; }
-        s.put(K2_P("Meets every "));
+        s.fmt<"Meets every ">();
         put_rev(s, c.claim.code);
-        s.put(K2_P(" rule"));
+        s.fmt<" rule">();
         return FooterTone::Ok;
     }
     const sc::Check k = specsec::kToolOrder[c.first];

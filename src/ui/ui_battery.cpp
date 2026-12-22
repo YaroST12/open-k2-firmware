@@ -198,7 +198,7 @@ void BatteryPage::action_row(Act a, bool focused, kit::RowSpec &out) {
         break;
     case Act::Eff:
         if (s.eff != bt::kNoRatio) tail_.put(view::pct(s.eff).view());
-        else tail_.put("none");
+        else tail_.fmt<"none">();
         out.tail_color = s.eff_final ? kInk : kInk2;
         note = s.eff_final ? kNotes[6] : kNotes[5];
         break;
@@ -246,7 +246,7 @@ void BatteryPage::run_row(int i, bool focused, kit::RowSpec &out) {
     out.text = text_.view();
     out.chevron = false;
     if (r.eff_final) tail_.put(view::pct(r.eff).view());
-    else if (r.lost) tail_.put("cut");
+    else if (r.lost) tail_.fmt<"cut">();
     else tail_.put(view::wh(r.mode == bt::Mode::Discharge ? r.sum.uwh_out : r.sum.uwh_in).view());
     out.tail = tail_.view();
     out.tail_color = r.eff_final ? kInk : kInk2;
@@ -280,7 +280,7 @@ void BatteryPage::update(uint32_t now_ms) {
         id.add(ids.view(), pair_.eff <= 1000 ? kit::Ident::Ok : kit::Ident::Outline);   // over 100 %: a part measured
         id.line.fmt<"%s out / %s in">(view::wh(pair_.uwh_out).c_str(), view::wh(pair_.uwh_in).c_str());
     } else if (view_ == View::Runs) {
-        id.head.put(K2_P("Saved runs"));
+        id.head.fmt<"Saved runs">();
         id.dim = n_runs_ == 0;
         id.line.put(n_runs_ ? K2_P("Newest first, OK opens one") : K2_P("A run is saved when it ends"));
     } else {

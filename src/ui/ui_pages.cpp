@@ -111,7 +111,7 @@ std::string_view stash_str(char *dst, std::size_t cap, std::string_view s) {
 
 [[gnu::noinline]] void put_unit_or_dash(StrBufBase &out, bool ok, int32_t val, int dec, char unit, bool abs_val) {
     out.clear();
-    if (!ok) { out.put("n/a"); return; }
+    if (!ok) { out.fmt<"n/a">(); return; }
     if (abs_val) out.put_abs_fixed(val, dec);
     else out.put_fixed(val < 0 ? 0 : val, dec);
     if (unit) out.put_char(unit);
@@ -128,7 +128,7 @@ void lines_row_text(int i, const std::optional<adc::Reading> &r, fastcharge::Pro
     auto mv_row = [&](const char *label, int32_t mv) {
         s.put(label);
         if (r) s.fmt<"%umV">(static_cast<uint32_t>(mv < 0 ? 0 : mv));
-        else s.put("n/a");   // empty fields: a short word, never "--"
+        else s.fmt<"n/a">();   // empty fields: a short word, never "--"
     };
     switch (i) {
     case 0: mv_row(K2_P("D+   "), r ? r->dp_mv : 0); break;
@@ -136,24 +136,24 @@ void lines_row_text(int i, const std::optional<adc::Reading> &r, fastcharge::Pro
     case 2: mv_row(K2_P("CC1  "), r ? r->cc1_mv : 0); break;
     case 3: mv_row(K2_P("CC2  "), r ? r->cc2_mv : 0); break;
     case 4:
-        s.put(K2_P("AUX  "));
-        if (r) s.fmt<"%3V">(r->aux_mv); else s.put("n/a");
+        s.fmt<"AUX  ">();
+        if (r) s.fmt<"%3V">(r->aux_mv); else s.fmt<"n/a">();
         break;
     case 5:
-        s.put(K2_P("MCU  "));
+        s.fmt<"MCU  ">();
         if (r && r->mcu.valid) {
             s.fmt<"%1C">(r->mcu.deci_c * 100);
-            if (!r->mcu.calibrated) s.put(K2_P(" uncal"));
+            if (!r->mcu.calibrated) s.fmt<" uncal">();
         } else {
-            s.put("n/a");
+            s.fmt<"n/a">();
         }
         break;
     case 6:   // board temperature: live data showed no exposed channel (ch1/ch6/ch7) tracks it
-        s.put(K2_P("BRD  n/a (no sensor)"));
+        s.fmt<"BRD  n/a (no sensor)">();
         break;
     case 7:
-        s.put(K2_P("VREF "));
-        if (r) s.fmt<"%u %2V">(r->vref_raw, r->vdd_mv); else s.put("n/a");
+        s.fmt<"VREF ">();
+        if (r) s.fmt<"%u %2V">(r->vref_raw, r->vdd_mv); else s.fmt<"n/a">();
         break;
     default:
         s.fmt<"FC   %s">(fastcharge::name(p));
@@ -162,13 +162,13 @@ void lines_row_text(int i, const std::optional<adc::Reading> &r, fastcharge::Pro
 
 void temp_short_text(const std::optional<adc::Reading> &r, StrBuf<8> &s) {
     if (!r || !r->mcu.valid) {
-        s.put(K2_P("MCU n/a"));
+        s.fmt<"MCU n/a">();
         return;
     }
     const int32_t d = r->mcu.deci_c;
     const int32_t whole = round::div10_i32(d);   // round half away from zero
-    if (whole > 99) s.put(K2_P("MCU>99"));        // keep the field at 6 characters
-    else if (whole < -9) s.put(K2_P("MCU<-9"));
+    if (whole > 99) s.fmt<"MCU>99">();        // keep the field at 6 characters
+    else if (whole < -9) s.fmt<"MCU<-9">();
     else s.fmt<"MCU%0C">(whole * 1000);
 }
 
@@ -248,9 +248,9 @@ void fc_pill_text(fastcharge::Protocol p, StrBuf<6> &out) {
     using P = fastcharge::Protocol;
     switch (p) {
     case P::NoInput: case P::NoQuick: return;
-    case P::Pending: out.put("AI.."); return;
-    case P::Svooc: out.put("VOOC"); return;
-    case P::PdLikely: out.put("PD?"); return;
+    case P::Pending: out.fmt<"AI..">(); return;
+    case P::Svooc: out.fmt<"VOOC">(); return;
+    case P::PdLikely: out.fmt<"PD?">(); return;
     default: break;
     }
     char dec[12];
@@ -265,9 +265,9 @@ void fc_pill_text(fastcharge::Protocol p, StrBuf<6> &out) {
 void home_contract_text(const pd::Contract &c, fastcharge::Protocol p, int32_t vbus_mv, StrBuf<13> &out) {
     if (vbus_mv < 1000) return;
     if (c.valid) {
-        out.put("PD ");
-        if (c.mv) { out.fmt<"%dV">(round::milli_to_tenths(c.mv)); } else out.put("?V");
-        if (!c.ready) { out.put(" .."); return; }
+        out.fmt<"PD ">();
+        if (c.mv) { out.fmt<"%dV">(round::milli_to_tenths(c.mv)); } else out.fmt<"?V">();
+        if (!c.ready) { out.fmt<" ..">(); return; }
         out.put_char(' ');
         if (c.op_ma % 1000 == 0) out.put_u32(c.op_ma / 1000); else out.put_fixed(static_cast<int32_t>(c.op_ma), 1, 0);
         out.put_char('A');
@@ -290,15 +290,15 @@ void home_contract_short(const pd::Contract &c, fastcharge::Protocol p, int32_t 
 }
 
 void home_cable_text(const pd::Emarker &em, StrBuf<12> &out) {
-    if (!em.valid) { out.put(K2_P("no e-marker")); return; }
+    if (!em.valid) { out.fmt<"no e-marker">(); return; }
     out.fmt<"%uA %uW">(em.max_current_a, em.max_power_w);
 }
 
 void detail_cable_text(const pd::Emarker &em, StrBuf<28> &out) {
-    if (!em.valid) { out.put(K2_P("no e-marker")); return; }
+    if (!em.valid) { out.fmt<"no e-marker">(); return; }
     out.fmt<"%uA %uW %uV">(em.max_current_a, em.max_power_w, em.max_voltage_v);
-    if (em.epr_capable) out.put(" EPR");
-    if (em.is_active) out.put(K2_P(" active"));
+    if (em.epr_capable) out.fmt<" EPR">();
+    if (em.is_active) out.fmt<" active">();
 }
 
 void detail_offer_text(const pd::SourceCaps &caps, StrBuf<28> &out) {
@@ -311,7 +311,7 @@ void detail_offer_text(const pd::SourceCaps &caps, StrBuf<28> &out) {
 
 void home_cc_text(int cc, int32_t mv, StrBuf<10> &out) {
     out.fmt<"CC%c ">(cc == 1 ? '1' : cc == 2 ? '2' : '-');
-    if (mv < 0) out.put("-.--"); else out.put_fixed(mv, 2, 0);
+    if (mv < 0) out.fmt<"-.--">(); else out.put_fixed(mv, 2, 0);
     out.put_char('V');
 }
 
@@ -325,12 +325,12 @@ void contract_text(const pd::Contract &c, StrBuf<24> &out) {
     if (!c.valid) return;
     StrBuf<24> t;
     t.fmt<"PDO%u ">(c.pos);
-    if (c.mv) { t.fmt<"%dV">(round::milli_to_tenths(c.mv)); } else t.put("?V");
+    if (c.mv) { t.fmt<"%dV">(round::milli_to_tenths(c.mv)); } else t.fmt<"?V">();
     t.put_char(' ');
     if (c.op_ma % 1000 == 0) t.put_u32(c.op_ma / 1000); else t.put_fixed(c.op_ma, 3 - 2, 0);
     t.put_char('A');
-    if (!c.ready) t.put(" ..");
-    if (t.view().size() + 9 <= std::min<std::size_t>(kContentChars, 23)) out.put(K2_P("Contract "));   // 23: out's room
+    if (!c.ready) t.fmt<" ..">();
+    if (t.view().size() + 9 <= std::min<std::size_t>(kContentChars, 23)) out.fmt<"Contract ">();   // 23: out's room
     out.put(t.view());
 }
 
@@ -463,10 +463,10 @@ void EmarkerPage::update(uint32_t now_ms) {
         st.put(note_.view());
         tone = note_caution_ ? FooterTone::Caution : FooterTone::Info;
     } else if (n == 0) {
-        st.put(K2_P("Nothing saved yet"));
+        st.fmt<"Nothing saved yet">();
     } else {
         st.fmt<"Cable %u of %u">(static_cast<uint32_t>(idx + 1), static_cast<uint32_t>(n));
-        if (menu_.view == EmView::Confirm) { st.put(K2_P(". Not deleted")); tone = FooterTone::Caution; }
+        if (menu_.view == EmView::Confirm) { st.fmt<". Not deleted">(); tone = FooterTone::Caution; }
     }
     if (note_until_ || menu_.view == EmView::Confirm) {
         draw_footer_cached(c, tone, st.view(), foot_);
@@ -727,7 +727,7 @@ bool LinesPage::paint_verdict(const std::optional<adc::Reading> &r, uint32_t now
             vref.fmt<" %s">(t.c_str());
         }
     } else {
-        vref.put("n/a");   // a dim word, never "--"
+        vref.fmt<"n/a">();   // a dim word, never "--"
     }
     if (!pg::put_field(cells_[6], bg, vref.view(), r ? kText : kDim)) return false;
     const std::string_view m = v.main.view(), ex = v.extra.view();
@@ -900,7 +900,7 @@ void SettingsPage::paint_identity() {
     }
     const uint32_t up_min = ctx_.now / 60000u;
     StrBuf<40> line;
-    line.put("up ");
+    line.fmt<"up ">();
     if (up_min >= 60) {
         line.fmt<"%uh">(up_min / 60);
         if (up_min % 60 < 10) line.put_char('0');

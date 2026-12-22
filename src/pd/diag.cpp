@@ -1554,7 +1554,7 @@ void title(const Report& r, const Finding& f, Out& o) {
         break;
     }
     case Code::ModeNak:
-        if (f.b) o.s(K2_P("Cable plug refused "));
+        if (f.b) o.fmt<"Cable plug refused ">();
         o.s(f.a & 1 ? (f.b ? K2_P("DP alt mode") : K2_P("DP alt mode refused")) : f.a & 2 ? (f.b ? K2_P("Thunderbolt mode") : K2_P("Thunderbolt mode refused"))
                     : (f.b ? K2_P("an alt mode") : K2_P("Alt mode refused")));
         break;
@@ -1567,9 +1567,9 @@ void note(const Report& r, const Finding& f, Out& o) {
     if (off != 0xFFFF) { emit_prog(r, f, o, &kNoteProg[off]); return; }
     switch (f.code) {
     case Code::PowerShort:
-        o.s(K2_P("need: "));
-        if (r.need_from == NeedFrom::SinkCaps) o.s(K2_P("its sink caps on the wire, "));
-        else if (r.need_from == NeedFrom::Skedb) { o.s(K2_P("its PDP over PD (Sink_Capabilities_Extended)")); break; }
+        o.fmt<"need: ">();
+        if (r.need_from == NeedFrom::SinkCaps) o.fmt<"its sink caps on the wire, ">();
+        else if (r.need_from == NeedFrom::Skedb) { o.fmt<"its PDP over PD (Sink_Capabilities_Extended)">(); break; }
         else {
             o.fmt<"%s%s\", ">(r.need_from == NeedFrom::AssumedTwin ? K2_P("assumed twin \"") : K2_P("twin \""),
                 r.twin ? r.twin : "?");
@@ -1586,25 +1586,25 @@ void note(const Report& r, const Finding& f, Out& o) {
         if (bursts > 1) {   // "2 bursts, 1.5-2.4 s, from 2:07"
             o.fmt<"%u bursts, ">(bursts); tenths(lo);
             if (hi != lo) { o.c('-'); tenths(hi); }
-            o.s(K2_P(" s, from "));
+            o.fmt<" s, from ">();
         } else if (bursts) {   // one long stretch: "above 3.46 A for 7.9 s from 0:05"
-            o.fmt<"above %A for ">(limit); tenths(hi); o.s(K2_P(" s from "));
+            o.fmt<"above %A for ">(limit); tenths(hi); o.fmt<" s from ">();
         } else {               // a share of the time: "40 % of the time above 3.46 A from 0:12"
             o.fmt<"%u %% of the time above %A from ">(std::uint32_t(f.c) & 0xFF, limit);
         }
         o.clock(f.t_ms);
         // worst case fits a line: "offer 3.5 A; 100 % of the time above 3.46 A from 10:00; VBUS fell, hard reset"
-        if ((f.d & 3) == 3) o.s(K2_P("; VBUS fell, hard reset"));
-        else if (f.d & 1) o.s(K2_P("; then VBUS fell"));
-        else if (f.d & 2) o.s(K2_P("; then a hard reset"));
+        if ((f.d & 3) == 3) o.fmt<"; VBUS fell, hard reset">();
+        else if (f.d & 1) o.fmt<"; then VBUS fell">();
+        else if (f.d & 2) o.fmt<"; then a hard reset">();
         break;
     }
     case Code::SwapRefused:
         if (f.a == 1) {
             o.fmt<"PR_Swap %s">(ctl_answer(std::uint32_t(f.c)));
             if (f.t_ms) { o.s(kStrs[S_sp_at]); o.clock(f.t_ms); }
-            if (f.b) { o.s(K2_P("; it stays the ")); o.milli(f.d ? f.d : 5000, 0); o.s(K2_P(" V source")); }
-            else o.s(K2_P("; it stays the sink"));
+            if (f.b) { o.fmt<"; it stays the ">(); o.milli(f.d ? f.d : 5000, 0); o.fmt<" V source">(); }
+            else o.fmt<"; it stays the sink">();
         } else {
             o.fmt<"%s not accepted">(f.a == 2 ? K2_P("DR_Swap") : f.a == 4 ? K2_P("VCONN_Swap") : K2_P("FR_Swap"));
         }
@@ -1615,16 +1615,16 @@ void note(const Report& r, const Finding& f, Out& o) {
 
 void lanes_note(const Report& r, Out& o) {
     const auto& l = r.lanes;
-    o.s(K2_P("agreed over PD: "));
+    o.fmt<"agreed over PD: ">();
     bool any = false;
-    auto sep = [&] { if (any) o.s(", "); any = true; };
+    auto sep = [&] { if (any) o.fmt<", ">(); any = true; };
     if (l.eusb) { sep(); o.s(l.usb_mode == 2 ? K2_P("USB4 entry") : l.usb_mode == 1 ? K2_P("USB 3 entry") : K2_P("USB 2 entry")); }
-    if (l.tbt) { sep(); o.s(K2_P("Thunderbolt mode")); }
+    if (l.tbt) { sep(); o.fmt<"Thunderbolt mode">(); }
     if (l.dp) {
-        sep(); o.s(K2_P("DP alt mode"));
+        sep(); o.fmt<"DP alt mode">();
         if (l.dp_pin) { o.fmt<" pin %c">(l.dp_pin); }
     }
-    if (!any) o.s(K2_P("no alt mode, no USB4"));
+    if (!any) o.fmt<"no alt mode, no USB4">();
 }
 
 const char* head_power(std::uint8_t p) {
@@ -1636,7 +1636,7 @@ const char* head_power(std::uint8_t p) {
 }
 
 void head(const Report& r, Out& o) {
-    if (r.empty) { o.s(K2_P("No session yet")); return; }
+    if (r.empty) { o.fmt<"No session yet">(); return; }
     if (r.no_pd) {
         o.fmt<"No PD seen, VBUS %V">(r.vbus_mv);
         return;
@@ -1682,11 +1682,11 @@ bool line(const Report& r, unsigned idx, Line& out) {
     idx -= 2u * r.n;
     out.sev = Sev::Ok;
     out.kind = LineKind::Healthy;
-    if (r.quiet_contract && r.quiet_link) { if (idx-- == 0) { o.s(K2_P("No resets, no retries, no rejects")); return true; } }
-    if (r.quiet_quality && r.band_checked) { if (idx-- == 0) { o.s(K2_P("VBUS within the contract band")); return true; } }
-    if (r.quiet_roles) { if (idx-- == 0) { o.s(K2_P("No refused swaps or modes")); return true; } }
+    if (r.quiet_contract && r.quiet_link) { if (idx-- == 0) { o.fmt<"No resets, no retries, no rejects">(); return true; } }
+    if (r.quiet_quality && r.band_checked) { if (idx-- == 0) { o.fmt<"VBUS within the contract band">(); return true; } }
+    if (r.quiet_roles) { if (idx-- == 0) { o.fmt<"No refused swaps or modes">(); return true; } }
     out.kind = LineKind::Lanes;
-    if (idx == 0) { o.s(K2_P("Data lanes pass through the K2, not observed")); return true; }
+    if (idx == 0) { o.fmt<"Data lanes pass through the K2, not observed">(); return true; }
     if (idx == 1) { out.kind = LineKind::Note; lanes_note(r, o); return true; }
     return false;
 }
@@ -1749,10 +1749,10 @@ namespace detail {
     if (mw < 10000) milli(mw, 1); else u(round::mw_to_w(static_cast<std::uint32_t>(mw)));
     unit("W");
 }
-void Out::putf(const char* coded, ...) {
+void Out::putf(strpack::detail::Ref coded, ...) {
     std::va_list ap;
     va_start(ap, coded);
-    k2::strpack::Reader r(coded);
+    k2::strpack::Reader r(coded.get());
     for (int k; (k = r.next()) >= 0;) {
         if (k == textfmt::kStr) { s(va_arg(ap, const char*)); continue; }
         if (k != textfmt::kU32 && k != textfmt::kExt) { c(static_cast<char>(k)); continue; }
