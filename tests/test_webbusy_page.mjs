@@ -133,7 +133,7 @@ for (const width of [1280, 420]) test(`followed runs at ${width} px: the K2's n/
     await page.eval('document.getElementById("ctr-go").click()');
     await page.until('!document.getElementById("ctr-live").hidden && !!__fake.run', 10000, "the run started");
     await page.eval("__fake.advance(3)");
-    await page.until('/k-bz-det/.test(document.getElementById("c-ctrun").className) && /^Charger test 3\\/\\d+/.test(document.getElementById("c-ctrun").getAttribute("data-bz") || "")', 6000, "the charger test bar at 3/n");
+    await page.until('/k-bz-det/.test(document.getElementById("c-ctrun").className) && /^Scan protocols 3\\/\\d+/.test(document.getElementById("c-ctrun").getAttribute("data-bz") || "")', 6000, "the charger test bar at 3/n");
     assert.doesNotMatch(await page.eval(cls("c-ctrun")), /k-bz-dim/);
     assert.equal(await page.eval('getComputedStyle(document.getElementById("ctr-live")).opacity'), "1", "the live run stays at full strength");
     assert.equal(await page.eval("document.documentElement.scrollWidth <= innerWidth"), true, "no horizontal scroll");
