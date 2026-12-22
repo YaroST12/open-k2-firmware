@@ -1012,6 +1012,12 @@ void ChargerTestSession::capture_identity() {
         if (run_guard_ & 0x80) cable.flags |= report_card::kCableGuardBypassed;
     }
     if (runner_.reattach_count()) cable.flags |= report_card::kCableReattach;   // the run went through the planned re-attach (its reboot is not a resume)
+    // A source accepts EPR entry only over a cable it read as 50 V / 5 A: a passing EPR step proves one nothing read.
+    if (!(cable.flags & report_card::kCableObserved) && std::ranges::any_of(runner_.steps(), [](const ct::Step& s) {
+            return ct::is_epr(s.algorithm) && s.verdict == ct::Verdict::Pass;
+        })) {
+        cable.max_mv = 50000; cable.max_ma = 5000;
+    }
     // A fresh card per run (the fields build_into does not set: name, card_no, runs, ...); the NSDMI values
     // (format, times) come back through the default constructor.
     list_.cls = report_card::cable_class(cable);
