@@ -959,7 +959,8 @@ python3 tools/k2_mixsoak.py report $PWD/runs/<name>          # rebuild summary.m
 
 Two K2s on two ports of one charger, host-powered from this PC, nothing on their other ports. `tools/k2_rig.py` names them A
 and B by their `k2_select.py list` ids, records both (`k2_stream.py`), runs a scenario and shows on one timeline what
-changed on each unit after each step.
+changed on each unit after each step. Built-ins: `baseline`, `ask`, `ask-both`, `swap`, `replug`, `join-leave` (A
+attaches, B joins, B leaves, A leaves).
 
 ```
 python3 tools/k2_rig.py --list                                          # the built-in scenarios
@@ -968,16 +969,22 @@ python3 tools/k2_rig.py run ask-both --a <id> --b <id> --out $PWD/runs/<name>
 python3 tools/k2_rig.py report $PWD/runs/<name>                         # rebuild the merged files, no K2
 ```
 
-- Refused before anything is sent: one id twice, an absent, busy or inline K2, a K2 in the bootloader, an `--out` that
-  already holds a run.
+- Refused before anything is sent: one id twice, an absent, busy or inline K2, a K2 in the bootloader, one with a pinned
+  CC line, an `--out` that already holds a run.
+- Every run starts with both units detached: a unit with VBUS is rebooted (its Rd drops and stays off until the next
+  `attach`), so the first offers seen are the un-split ones. A K2 the charger powers would go dark, hence host power.
+  A unit that keeps VBUS after the reboot fails the step.
 - Requests only take offers the unit lists at that moment, SPR unless `--epr`, never above the unit's request ceiling.
-- Every end, a failure and Ctrl-C included, releases both units to 5 V. A unit that does not answer is named: check it by
-  hand (`k2_remote.py --k2 <id> pd release`). A reboot or a lost link fails the run; the partial report is written.
+- Every end, a failure and Ctrl-C included, leaves both units attached at 5 V (`pd release`; `pd attach` for a detached
+  one). A unit that does not answer is named: check it by hand (`k2_remote.py --k2 <id> pd release`). A reboot the run
+  did not ask for, or a lost link, fails the run; the partial report is written.
 - A scenario file is `{"name": "x", "steps": [{"unit": "B", "action": "ask", "args": {"mv": 9000}, "settle_s": 8}]}`.
-  Actions: `attach`, `ask` (`pdo` or `mv`; the highest offer when neither), `release`, `detach` (Rd off, the cable stays),
-  `hold`, `prompt` (`"do": "plug"` or `"unplug"`: you move the cable, the run continues when the recording shows it).
+  Actions: `attach`, `ask` (`pdo` or `mv`; the highest offer when neither), `release`, `detach` (a reboot: Rd off, the
+  cable stays; back in about 8 s), `hold`, `prompt` (`"do": "plug"` or `"unplug"`: you move the cable, the run continues when the recording shows it).
 - Output: `report.md` (per step, both units, `+N ms` or `no change`), `rig.json` (units, sync spread, steps, events),
   `rig.jsonl` (both recordings and the steps on one time axis), the recordings in `A/` and `B/`.
+- An EPR list the K2 reads while in SPR mode is shown as its own event and does not count in offers or offered W. A
+  VBUS cut in a row folded to one a second, or across a reboot, is given as a time window.
 - The two K2 clocks are aligned to the PC's clock from the receive times. Events of different units closer than the sum of
   the two sync spreads (in the report) have no known order.
 
