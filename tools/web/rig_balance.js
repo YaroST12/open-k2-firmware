@@ -34,7 +34,7 @@
 
   // ---- findings and limit ----------------------------------------------------------------------------------------------
   function headHtml(b) {
-    var run = b.run, s = '<p class="k-note">' + esc(b.limit) + "</p>";
+    var run = b.run, s = b.model ? "" : '<p class="k-note">' + esc(b.limit) + "</p>";   // the diagram says it
     if (run) {
       s += '<p class="k-note">Walk: seed ' + esc(run.seed) + ", " +
         esc(run.repeats ? run.repeats + " repeats of each transition" : run.minutes + " minutes") + ", " + esc(run.races) +
@@ -105,7 +105,7 @@
     else if (u.length === 2) s = table(b, levels, u[0], u[1], {});
     else levels.forEach(function (l) { var fixed = {}; fixed[u[2]] = l; s += table(b, levels, u[0], u[1], fixed); });
     var cables = b.cables || {}, with_ = u.some(function (x) { return cables[x] && cables[x] !== "none"; });
-    var note = with_ ? '<p class="k-note cables">Cable presented: ' +
+    var note = with_ && !b.model ? '<p class="k-note cables">Cable presented: ' +
       esc(u.map(function (x) { return b.names[x] + " " + (cables[x] || "none"); }).join(", ")) + ".</p>" : "";
     return note + '<div class="maps">' + s + "</div>";
   }

@@ -174,6 +174,8 @@ class Simulated(unittest.TestCase):
         self.assertEqual(rig.main(["report", str(self.out)], env=self.env), 0)
         self.assertEqual(json.loads((self.out / "balance.json").read_text()), old, "an older recording gets the model too")
         self.assertEqual((self.out / "view.html").read_text(), page)
+        self.assertIn('id="sim"', page)
+        self.assertNotIn("/*RIG_SIM_JS*/", page)
 
 
 if __name__ == "__main__":

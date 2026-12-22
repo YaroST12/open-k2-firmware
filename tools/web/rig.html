@@ -1,7 +1,7 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later
      Copyright (C) 2026 Yaraslau Furman -->
-<!-- The K2 rig's web view (one to three units). tools/k2_rig.py fills the four placeholders: the kit CSS, rig.js, and the run's data
+<!-- The K2 rig's web view (one to three units). tools/k2_rig.py fills the placeholders: the kit CSS, rig.js, rig_balance.js, rig_sim.js, and the run's data
      (empty = live: the page polls the tool). Read only: it sends nothing to a K2. -->
 <html lang="en">
 <head>
@@ -18,7 +18,7 @@
   --k-rule: #dbe1ea; --k-btn-bg: linear-gradient(180deg, #ffffff 0%, #eaeef4 100%); --k-btn-hover: linear-gradient(180deg, #ffffff 0%, #dfe6f0 100%);
   --k-btn-border: #97a5ba; --k-btn-hi: none; --k-focus: #0a7488; --k-focus-t: #d9f3f8;
   --k-ok: #12703a; --k-ok-t: #dcf5e6; --k-caution: #8a4b00; --k-caution-t: #fdeeda; --k-error: #b3202a; --k-error-t: #fde3e4;
-  --u-a: #2a78d6; --u-b: #d9601c; --u-c: #00896b;
+  --u-a: #2a78d6; --u-b: #d9601c; --u-c: #00896b; --r-0: #6b4fc0; --r-1: #b8427f; --r-2: #5f7a1e; --on: #ffffff;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -26,7 +26,7 @@
     --k-rule: #222c3c; --k-btn-bg: linear-gradient(180deg, #2d3d57 0%, #202c40 100%); --k-btn-hover: linear-gradient(180deg, #394d6e 0%, #293852 100%);
     --k-btn-border: #516a8f; --k-btn-hi: inset 0 1px 0 rgba(255,255,255,.14); --k-focus: #38e8ff; --k-focus-t: #0d2c38;
     --k-ok: #2ee86c; --k-ok-t: #0c2b1a; --k-caution: #ff9e2c; --k-caution-t: #33200a; --k-error: #ff4d57; --k-error-t: #361015;
-    --u-a: #338ced; --u-b: #e76624; --u-c: #00a888;
+    --u-a: #338ced; --u-b: #e76624; --u-c: #00a888; --r-0: #8f78e0; --r-1: #dc6a8e; --r-2: #8ba33c; --on: #0b0e13;
   }
 }
 * { box-sizing: border-box; }
@@ -159,6 +159,75 @@ svg.strip.axis { margin-left: 9px; }
 svg.over .vline { stroke-width: 1.5; stroke-opacity: .6; }
 .trig { stroke: var(--k-ink); stroke-width: 1; stroke-dasharray: 3 3; }
 .jumps { display: flex; flex-wrap: wrap; gap: 6px; }
+.card, .charger { background: var(--k-surface); border: 1px solid var(--k-rule); border-radius: 8px; padding: 12px; margin-top: 8px; }
+#balance .card h3 { margin-top: 0; }
+#bhl { margin: 4px 0 0; font-size: 20px; line-height: 1.25; text-wrap: balance; }
+.lead { font-size: 15px; }
+.r-0 { --u: var(--r-0); } .r-1 { --u: var(--r-1); } .r-2 { --u: var(--r-2); } .r-any { --u: var(--k-dim); }
+.btext b { font-size: 22px; }
+.bbar, .sbar { display: flex; gap: 2px; }
+.bbar { height: 34px; margin: 4px 0 12px; }
+.sbar { height: 28px; flex: 1 1 0; min-width: 0; }
+.seg { display: flex; align-items: center; min-width: 0; overflow: hidden; background: var(--u); color: var(--on); font-size: 13px; white-space: nowrap; container-type: inline-size; }
+.seg:last-child { border-radius: 0 4px 4px 0; }
+.seg span { padding: 0 8px; }
+.seg i { font-style: normal; }
+@container (max-width: 76px) { .seg i { display: none; } .seg span { padding: 0 4px; } }
+@container (max-width: 34px) { .seg span { display: none; } }
+.seg.rest { background: repeating-linear-gradient(135deg, transparent 0 6px, var(--k-rule) 6px 8px); color: var(--k-dim); border: 1px dashed var(--k-faint); }
+.ports { display: flex; }
+.ports .body { flex: 0 0 34px; border-radius: 8px 4px 4px 8px; background: var(--k-bg2); border: 1px solid var(--k-btn-border); display: flex; align-items: center; justify-content: center; }
+.body span { writing-mode: vertical-rl; transform: rotate(180deg); color: var(--k-dim); font-size: 12px; }
+.plist { flex: 1 1 0; min-width: 0; display: grid; gap: 10px; }
+.port { display: flex; align-items: flex-start; min-width: 0; }
+.sock { flex: none; margin: 8px 0 0 -7px; overflow: visible; }
+.shell { fill: var(--k-surface); stroke: var(--k-btn-border); stroke-width: 2; }
+.pin { fill: var(--k-faint); }
+.wire { stroke: none; stroke-width: 4; }
+.port.on .shell { stroke: var(--u); } .port.on .pin { fill: var(--u); } .port.on .wire { stroke: var(--u); }
+.port.dark .wire { stroke: var(--k-error); stroke-dasharray: 3 3; }
+.dev { flex: 1 1 0; min-width: 0; border: 1px solid var(--k-rule); border-left: 4px solid var(--k-faint); border-radius: 6px; padding: 8px 10px 6px; }
+.port.on .dev { border-left-color: var(--u); }
+.phead, .pnow { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.phead { min-height: 30px; }
+.pname { font-size: 15px; overflow-wrap: anywhere; }
+.big { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.holds { color: var(--k-dim); }
+.holds.bad { color: var(--k-error); font-weight: 700; }
+.pnow .k-chip { padding: 1px 6px; }
+.c-epr { border-color: var(--k-ok); color: var(--k-ok); }
+.c-hit { border-color: var(--k-error); color: var(--k-error); }
+.slide input { display: block; width: 100%; height: 28px; margin: 4px 0 0; accent-color: var(--u); cursor: pointer; }
+.stops { position: relative; height: 38px; margin: 0 8px; }
+.stop { position: absolute; top: 0; left: calc(var(--at) * 100%); transform: translateX(calc(var(--at) * -100%)); padding: 0 2px; border: 0; background: none; color: var(--k-ink); font: 13px/1.3 var(--k-ui-font); text-align: center; white-space: nowrap; cursor: pointer; min-height: 36px; }
+.stop:first-child { margin-left: -8px; text-align: left; } .stop:last-child { margin-left: 8px; text-align: right; }
+.stop small { display: block; min-height: 1.2em; color: var(--k-dim); font-size: 12px; }
+.stop.at b { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.stop.no b { color: var(--k-dim); font-weight: 400; }
+#sim .k-note { font: 13px/1.4 var(--k-ui-font); }
+#sim .k-btn:disabled { background: none; border-color: var(--k-rule); color: var(--k-dim); }
+.answer { min-height: 92px; }
+.say { font-size: 15px; font-weight: 600; margin: 2px 0 6px; }
+.pick { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 6px 0; padding: 0; border: 0; min-width: 0; }
+.pick legend { float: left; padding: 0; margin-right: 4px; color: var(--k-dim); line-height: 28px; }
+.pick label { display: inline-flex; gap: 4px; align-items: center; min-height: 28px; }
+button.zn { min-height: 24px; padding: 0 2px; border: 0; background: none; color: var(--k-focus); font: inherit; text-decoration: underline; cursor: pointer; }
+g.zn { cursor: pointer; } g.zn:focus-visible .fdot { stroke: var(--k-focus); stroke-width: 3; }
+#simbar { margin: 8px 0 0; }
+.srow { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 4px 16px; align-items: center; padding: 10px 0; border-top: 1px solid var(--k-rule); }
+.srow:first-of-type { border-top: 0; }
+.cond small, .cnt { display: block; color: var(--k-dim); font-size: 12px; }
+.split { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; } .split + .split { margin-top: 6px; }
+.split .cnt { flex: 1 0 100%; } .stot { flex: 0 0 56px; text-align: right; font-variant-numeric: tabular-nums; }
+.fdot { fill: var(--r-1); stroke: var(--k-surface); stroke-width: 2; }
+svg.forget { max-width: 100%; } svg.forget text { font: 12px var(--k-ui-font); } svg.forget .lab { fill: var(--k-ink); font-weight: 600; }
+.lane { margin-top: 12px; } .lane p { margin: 2px 0; }
+.ltrack { position: relative; height: 22px; } .lseg { position: absolute; top: 0; bottom: 0; }
+.lk { display: inline-block; width: 18px; height: 10px; margin-right: 6px; vertical-align: baseline; }
+.l-old { border: 2px solid var(--k-btn-border); } .l-sw { background: var(--k-ink); } .l-new { background: var(--k-btn-border); }
+.l-dark { background: repeating-linear-gradient(135deg, var(--k-error) 0 5px, transparent 5px 8px); }
+@media (max-width: 700px) { .srow { grid-template-columns: minmax(0, 1fr); } .pick legend { float: none; line-height: 20px; } }
+@media (forced-colors: active) { .seg, .lseg, .key { forced-color-adjust: none; } }
 details > summary { cursor: pointer; min-height: 28px; font-weight: 600; margin: 12px 0 6px; }
 @media (max-width: 560px) {
   body { padding: 8px; }
@@ -175,7 +244,23 @@ details > summary { cursor: pointer; min-height: 28px; font-weight: 600; margin:
 <main id="main" hidden>
 <section id="balance" hidden>
   <div class="hrow"><h2 class="k-h">Balance</h2><button class="k-btn" data-act="balance">Export balance.json</button></div>
+  <div id="sim" hidden>
+    <h3 id="bhl"></h3>
+    <div id="simbox"></div>
+    <div class="bar" id="simbar">
+      <button class="k-btn" data-sim="skip" disabled>Skip to the end</button>
+      <button class="k-btn" data-sim="undo" disabled>Undo last move</button>
+      <button class="k-btn" data-sim="reset" disabled>Start over</button>
+      <fieldset class="pick" id="simspeed"><legend>Speed</legend><label><input type="radio" name="speed" value="1" checked> real time</label><label><input type="radio" name="speed" value="5"> 5 times slower</label></fieldset>
+      <span id="simclock" class="k-note"></span>
+    </div>
+    <div class="card answer" id="simsay" aria-live="polite"></div>
+    <div id="simlog"></div>
+    <div id="bsum"></div>
+  </div>
+  <h3 id="bheadh">Findings</h3>
   <div id="bhead"></div>
+  <details id="bmore"><summary>Power map, moves between splits and timing</summary>
   <h3 id="bmaph">Power map</h3>
   <p class="k-note" id="bmapnote">Each cell shows the watts each port is offered. Tap a cell for the offers.</p>
   <div id="bmap"></div>
@@ -194,6 +279,7 @@ details > summary { cursor: pointer; min-height: 28px; font-weight: 600; margin:
   <p class="k-note">A dot is one repeat and the line is the median. The longest row comes first.</p>
   <div id="btime"></div>
   <div id="bover" class="panel" hidden></div>
+  </details>
 </section>
 <h2 class="k-h">Timeline</h2>
 <div class="bar">
@@ -251,10 +337,11 @@ details > summary { cursor: pointer; min-height: 28px; font-weight: 600; margin:
 <script type="application/x-ndjson" id="rig-jsonl">__RIG_JSONL__</script>
 <script>/*RIG_JS*/</script>
 <script>/*RIG_BALANCE_JS*/</script>
+<script>/*RIG_SIM_JS*/</script>
 <script>
 (function () {
   "use strict";
-  var R = window.RigView, B = window.RigBalance, LIMIT = 400;
+  var R = window.RigView, B = window.RigBalance, S = window.RigSim, LIMIT = 400;
   var shown = null;   // what the overlay panel shows: {unit, steps, total, title}
   var $ = function (id) { return document.getElementById(id); };
   var chart = $("chart");
@@ -288,6 +375,7 @@ details > summary { cursor: pointer; min-height: 28px; font-weight: 600; margin:
     var b = data.balance, on = !!(b && b.transitions && b.transitions.length);
     $("balance").hidden = !on;
     if (!on) return;
+    diagram(b);
     put("bhead", B.headHtml(b));
     put("bmap", B.mapHtml(b));
     $("bmaph").hidden = $("bmapnote").hidden = !b.states.length;
@@ -298,6 +386,131 @@ details > summary { cursor: pointer; min-height: 28px; font-weight: 600; margin:
     put("btime", B.timingHtml(b, inner() - 18));   // the rows' padding and border
     if (shown) overlay(shown, false);
   }
+  // ---- the charger diagram: sim.log is every move; the rest follows from it
+  var sim = { model: null, text: "", log: [], moves: [], state: null, queue: [], play: null, miss: null };
+  function diagram(b) {
+    $("sim").hidden = !b.model;
+    if (!b.model) return;
+    var m = b.model, text = S.skeleton(m);   // made anew only when a port or a stop is new: a live page keeps the sliders
+    $("bhl").textContent = b.summary.headline;
+    sim.model = m;
+    if (text !== sim.text) { sim.text = text; $("simbox").innerHTML = text; }
+    redo(false);   // a live page's model grows: the moves are looked up again
+    put("bsum", S.summaryHtml(b, inner()));
+  }
+  function redo(play) {
+    var r = S.replay(sim.model, sim.log);
+    sim.log = sim.log.slice(0, r.moves.length);
+    sim.moves = r.moves;
+    sim.state = r.state;
+    if (play && r.moves.length) animate(r.moves[r.moves.length - 1]);
+    else if (!sim.play) show(sim.state.view, false);
+    words();
+  }
+  function words() {
+    var last = sim.moves[sim.moves.length - 1], old = document.activeElement, pick = old && $("simsay").contains(old) && old.name ? old.name : null;
+    put("simsay", sim.miss ? S.missingHtml(sim.model, sim.miss) : S.answerHtml(sim.model, last));
+    if (pick) { var again = $("simsay").querySelector('input[name="' + pick + '"]:checked'); if (again) again.focus(); }
+    put("simlog", S.logHtml(sim.moves));
+    $("simbar").querySelector("[data-sim=undo]").disabled = $("simbar").querySelector("[data-sim=reset]").disabled = !sim.log.length;
+  }
+  function show(view, playing) {
+    var m = sim.model, last = sim.moves[sim.moves.length - 1], bud = S.budgetHtml(m, view);
+    var bar = $("simbox").querySelector(".bbar"), text = $("simbox").querySelector(".btext");
+    if (bar.innerHTML !== bud.bar) bar.innerHTML = bud.bar;
+    bar.setAttribute("aria-label", bud.label);
+    text.innerHTML = bud.text;
+    m.ports.forEach(function (p) {
+      var box = $("simbox").querySelector('[data-port="' + p.unit + '"]'), v = view[p.unit], level = sim.state.levels[p.unit], on = level !== "off";
+      box.classList.toggle("on", on);
+      box.classList.toggle("dark", !!(v.dark || v.dead));
+      var html = S.nowHtml(m, v, on, sim.state.order.indexOf(p.unit), last && last.answer.ports[p.unit], playing), now = box.querySelector(".pnow");
+      if (now.innerHTML !== html) now.innerHTML = html;
+      var range = box.querySelector("input"), at = m.stops[p.unit].map(function (s) { return s.level; }).indexOf(level);
+      if (!range) return;
+      if (!range.matches(":active")) range.value = Math.max(at, 0);   // never under a finger
+      range.setAttribute("aria-valuetext", S.stopSay(m.stops[p.unit][Math.max(at, 0)]));
+      box.querySelectorAll(".stop").forEach(function (b, i) {
+        var can = S.reach(m, sim.state, p.unit, m.stops[p.unit][i].level);
+        b.classList.toggle("at", i === at);
+        b.classList.toggle("no", !can);
+        b.title = can ? "" : "Not measured from here";
+        b.lastChild.textContent = can ? S.stopText(m.stops[p.unit][i])[1] : "no data";
+      });
+    });
+  }
+  var still = window.matchMedia("(prefers-reduced-motion: reduce)");
+  function animate(x) {
+    if (sim.play) cancelAnimationFrame(sim.play.id);
+    var total = S.duration(x), slow = Number($("simspeed").querySelector("input:checked").value), t0 = null;
+    if (still.matches || !total) { finish(); return; }
+    sim.play = { id: 0 };
+    $("simbar").querySelector("[data-sim=skip]").disabled = false;
+    (function tick(now) {
+      if (now !== undefined && t0 === null) t0 = now;
+      var t = now === undefined ? 0 : (now - t0) / slow;
+      if (t >= total) { finish(); return; }
+      show(S.frame(x, t), true);
+      $("simclock").textContent = (t / 1000).toFixed(2) + " s of " + (total / 1000).toFixed(2) + " s";
+      sim.play.id = requestAnimationFrame(tick);
+    })();
+  }
+  function finish() {
+    var skip = $("simbar").querySelector("[data-sim=skip]"), last = sim.moves[sim.moves.length - 1];
+    if (sim.play) cancelAnimationFrame(sim.play.id);
+    sim.play = null;
+    skip.disabled = true;
+    $("simclock").textContent = last ? "Took " + (S.duration(last) / 1000).toFixed(2) + " s" : "";
+    show(sim.state.view, false);
+    if (sim.queue.length) next();
+  }
+  function next() {
+    var a = sim.queue.shift(), x = S.move(sim.model, sim.state, a.unit, a.action);
+    sim.miss = x.ok ? null : x;
+    if (!x.ok) { sim.queue = []; show(sim.state.view, false); words(); return; }
+    sim.log.push({ unit: a.unit, action: a.action, k: 0, o: 0 });
+    redo(true);
+  }
+  function settle() { sim.queue = []; if (sim.play) finish(); sim.miss = null; }
+  function slide(unit, i) {
+    var level = sim.model.stops[unit][i].level;
+    settle();
+    sim.queue = S.path(sim.state.levels[unit], level).map(function (a) { return { unit: unit, action: a }; });
+    if (sim.queue.length) next(); else { show(sim.state.view, false); words(); }
+  }
+  $("sim").addEventListener("change", function (e) {
+    var el = e.target, last = sim.log[sim.log.length - 1];
+    if (el.dataset.slide) slide(el.dataset.slide, Number(el.value));
+    else if ((el.name === "pk" || el.name === "po") && last) {
+      settle();
+      if (el.name === "pk") { last.k = Number(el.value); last.o = 0; } else last.o = Number(el.value);
+      redo(true);
+    }
+  });
+  $("sim").addEventListener("click", function (e) {
+    var stop = e.target.closest("[data-stop]"), b = e.target.closest("[data-sim]");
+    if (stop) {
+      var at = stop.dataset.stop.split(":");
+      slide(at[0], Number(at[1]));
+      $("simbox").querySelector('[data-slide="' + at[0] + '"]').focus({ preventScroll: true });
+    } else if (b && b.dataset.sim === "skip") finish();
+    else if (b) {
+      settle();
+      sim.log = b.dataset.sim === "undo" ? sim.log.slice(0, -1) : [];
+      $("simclock").textContent = "";
+      redo(false);
+    }
+  });
+  function zoomTo(n) {
+    var i = model.steps.map(function (s) { return s.n; }).indexOf(n);
+    if (i < 0) return;
+    setView(R.stepView(model.steps, i, full()));
+    chart.scrollIntoView({ block: "nearest" });
+  }
+  $("sim").addEventListener("keydown", function (e) {
+    var g = e.target.closest("g.zn");
+    if (g && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); zoomTo(Number(g.dataset.n)); }
+  });
   function panel(id, html) {
     put(id, html + '<p><button class="k-btn close">Close</button></p>');
     $(id).hidden = false;
@@ -314,7 +527,8 @@ details > summary { cursor: pointer; min-height: 28px; font-weight: 600; margin:
     var b = data && data.balance;
     if (!b) return false;
     var cellBtn = e.target.closest("[data-state]"), arrow = e.target.closest("[data-arrow]"), row = e.target.closest("[data-trow]");
-    var jump = e.target.closest(".zt");
+    var jump = e.target.closest(".zt"), step = e.target.closest(".zn");
+    if (step) { zoomTo(Number(step.dataset.n)); return true; }
     if (cellBtn) {
       panel("bstate", B.stateHtml(b, Number(cellBtn.dataset.state)));
       $("bstate").scrollIntoView({ block: "nearest" });
