@@ -4,6 +4,7 @@
 #include <cstdint>
 #include "at32f403a_407.h"
 #include "k2/battery/battery_hw.hpp"
+#include "k2/guard/guard_hw.hpp"
 #include "k2/core/build_config.h"
 #include "k2/drivers/buttons.hpp"
 #if K2_SCREENSHOT
@@ -237,6 +238,7 @@ k2::mainloop::Context g_loop{g_ui, g_remote, g_bootscreen, g_accelerometer, rebo
             K2LOG("[BB] flash captures removed (RAM only now): %u found, %u sectors erased, %u left in shared sectors\n", p.records,
                   p.erased, p.left);
     }
+    k2::guard::hw::init(warm_reset);        // power guard: a warm reset ends a fuse, a limiter or a supply, and says so
     k2::battery::hw::init(warm_reset);      // battery recorder: a warm reset resumes its run, a cold boot closes a cut one
     k2::systick::delay_ms(20);   // let the DMA ring fill before the raw one-shot sweep
     k2::adc::log_raw();

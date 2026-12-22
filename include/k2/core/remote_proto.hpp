@@ -552,6 +552,28 @@
 //                                    (Service::continue_run); answers the status block.
 //                                    Wrong length BadLength, unknown op BadArg.
 // ---- end PD Stress --------------------------------------------------------------------------------------------------------------
+// ---- Power guard: programmable fuse, charge limiter, bench supply (k2/guard) ---------------------------------------------------
+//   0x5F GUARD       req op(1) [args]  rsp per op (pure handler: k2/guard/guard_wire.hpp). Little endian; a refusal is Ok + the
+//                                    result byte (guard::Res: 0 ok, 1 busy, 2 bad arg, 3 needs the confirm byte, 4 a fuse is
+//                                    tripped, 5 no monitor, 6 inline, 7 not on).
+//                                    Every status block starts with which(1) result(1) flags(1: bit0 monitor, bit1 a run owns the
+//                                    ports, bit2 detached, bit3 latched, bit4 contract) own(1: guard::Own) cut(1: guard::CutState)
+//                                    resets(1) cut_ms(2) mv(2) ma(2).
+//                                    op 0 status, args which(1: 0 fuse, 1 limiter, 2 supply).
+//                                    op 1 fuse arm, args confirm(1) cfg(16: flags fast_pct retries retry_s ov_mv(2) uv_mv(2)
+//                                    oc_ma(2) op_dw(2) delay_ms(2) blank_ms(2)); the confirm is for the inline reset and retries.
+//                                    op 2 fuse off (clears a trip), op 3 clear a trip and arm again.
+//                                    Fuse block (40): state why retries_done bits(bit0 a retry waits, bit1 a reboot ended it,
+//                                    bit2 the supply's fuse tripped) cfg(16) trip_mv(2) trip_ma(2) over_ms(2) gap_ms(2).
+//                                    op 4 limiter arm, args confirm(1) cfg(20: mwh(4) mah(4) secs(4) tail_ma(2) start_ma(2)
+//                                    tail_s(2) flags(1) 0). op 5 limiter off.
+//                                    Limiter block (52): on why peak 0 cfg(20) uwh(4) uah(4) secs(4) tail_ms(4).
+//                                    op 6 supply on or a new setpoint, args confirm(1) mv(2) ma(2); arms the host lease.
+//                                    op 7 supply off (5 V, then detach).
+//                                    Supply block (56): state mode end pos type trip epr 0 set_mv set_ma goal_mv req_mv trim_mv
+//                                    walk_mv requests settle_ms step lo hi level_ma ov_mv oc_ma trip_mv trip_ma over_ms gap_ms.
+//                                    op 8 trace, args first(1): rsp n(1) trip(1: 1-based, 0 none) k(1) { mv(2) ma(2) dt_ms(2) } x k:
+//                                    the samples around the last trip.
 //   0x32 FC          req op(1) [args] [args]  rsp state proto fail scan_flags scan_step target_mv(2) vbus_mv(2)
 //                                    num_results(1) { proto outcome mv(2) } x num_results
 //                                    op 0 status; op 1 reset (to 5 V, then passive idle);
@@ -656,6 +678,7 @@
 #include <span>
 #include <string_view>
 #include "k2/battery/battery_wire.hpp"
+#include "k2/guard/guard_wire.hpp"
 #include "k2/core/bootinfo.hpp"
 #include "k2/core/change_events.hpp"
 #include "k2/core/fs_maint.hpp"
@@ -777,6 +800,7 @@ enum class Cmd : uint8_t {
                          // journaled; draft selection bit 27 in CHARGER_TEST schema 2). rsp [on(1)]. Busy while a run is active.
     EmarkerProbe = 0x56,    // optional [vconn_pc]: the silent-cable-chip probe, raw ADC samples only -> see encode_ra_probe (k2/pd/ra_probe.hpp); a refusal = Busy + [raprobe::Refusal], a bad argument = BadArg + [raprobe::ArgError]
     LoopProbe = 0x57,       // off(2): the loop probe's stored result file, chunked, see the layout above
+    Guard = 0x5F,           // power guard: fuse / charge limiter / bench supply, see the layout above (k2/guard)
     Battery = 0x58,         // battery efficiency recorder: status / start / end / next / finish / config / list / read / continue, see above
     ChargerSvoocCap = 0x59, // [] reads, [mode(1)] sets (0 off, 1 on, 2 USB-A) the SuperVOOC ceiling stage of the next charger run (opt-in,
                          // an Options flag, not journaled). rsp [mode, end, why, asks, word(2), vmax_mv(2), stop_ms(2)]: the latest
@@ -811,7 +835,7 @@ inline constexpr Cmd kCmdIds[] = {
     Cmd::ChargerUnits, Cmd::ChargerCable, Cmd::ChargerHunt, Cmd::ChargerSweep, Cmd::ChargerAvsSweep, Cmd::BootInfo, Cmd::Memory, Cmd::Power,
     Cmd::PdStress, Cmd::EmarkerProbe, Cmd::LoopProbe, Cmd::Diagnose, Cmd::TraceHid, Cmd::Battery, Cmd::ChargerSvoocCap,
     Cmd::PdSpec, Cmd::ChargerLevel, Cmd::MiCableAuth, Cmd::PdLimit, Cmd::ChargerSweepDepth,
-    Cmd::Settings, Cmd::CdcStream, Cmd::ChargerScpSweep, Cmd::Events,
+    Cmd::Settings, Cmd::CdcStream, Cmd::ChargerScpSweep, Cmd::Events, Cmd::Guard,
 };
 
 constexpr bool cmd_ids_unique() {
@@ -1766,6 +1790,7 @@ inline constexpr ShellRule kShellRules[] = {
     {Cmd::QRTest, ShellKind::Ops, shell_ops(kQrTestShow, kQrTestStop)},
     {Cmd::PdStress, ShellKind::Ops, shell_ops(kPdStressStart, kPdStressStop)},
     {Cmd::PdSpec, ShellKind::Ops, shell_ops(kPdSpecStart, kPdSpecStop)},
+    {Cmd::Guard, ShellKind::Ops, shell_ops(1, 2, 3, 4, 5, 6, 7)},
     {Cmd::Battery, ShellKind::Ops, shell_ops(1, 2, 3, 4, 5, 8)},   // wire ops: start, end phase, next, finish, config, continue
     {Cmd::CdcStream, ShellKind::Read},   // the CDC streams and the log tap only read the K2 out
     {Cmd::Events, ShellKind::Read},      // change events: a page's keepalive, never a control
@@ -2189,6 +2214,7 @@ concept Backend = requires(B &b, uint8_t u8, uint16_t u16, bool on) {
     { b.diagnose(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // same shape (Cmd::Diagnose)
     { b.trace_hid(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // same shape (Cmd::TraceHid, validated by the dispatcher)
     { b.battery(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;    // same shape (Cmd::Battery)
+    { b.guard(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;      // same shape (Cmd::Guard)
     { b.mi_cable_auth(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // same shape (Cmd::MiCableAuth, validated by the dispatcher)
     { b.cdc_stream(std::span<const uint8_t>{}, std::span<uint8_t>{}) } -> std::same_as<size_t>;   // same shape (Cmd::CdcStream, validated by the dispatcher)
 };
@@ -3179,6 +3205,12 @@ template <Backend B>
     case Cmd::Battery:
         if ((vst = check_sub_len(p, k2::battery::wire::req_len(p[0]))) != Status::Ok) return rsp_err(vst);
         return static_cast<int32_t>(backend.battery(p, q.span()));
+    case Cmd::Guard: {
+        if ((vst = check_sub_len(p, k2::guard::wire::req_len(p[0]))) != Status::Ok) return rsp_err(vst);
+        const size_t n = backend.guard(p, q.span());
+        if (p[0] == k2::guard::wire::kSupplySet && q.buf[1] == 0) backend.lease_arm();   // a supply the host switched on dies with it
+        return static_cast<int32_t>(n);
+    }
     default:
         return kErrUnknown;
     }
@@ -3216,7 +3248,7 @@ constexpr CmdGroup cmd_group_of(Cmd cmd) {
     case Cmd::PdStress: case Cmd::PdSpec: case Cmd::QRTest:
         return CmdGroup::Tools;
     case Cmd::EmLib: case Cmd::Cards: case Cmd::Twin: case Cmd::BlackBox:
-    case Cmd::TransCap: case Cmd::Diagnose: case Cmd::TraceHid: case Cmd::Battery:
+    case Cmd::TransCap: case Cmd::Diagnose: case Cmd::TraceHid: case Cmd::Battery: case Cmd::Guard:
         return CmdGroup::Records;
     }
     return CmdGroup::Unknown;
@@ -3273,7 +3305,7 @@ constexpr uint8_t cmd_len_mask(Cmd cmd) {
     case Cmd::DebugCcProbe: return 0x50;                             // 4 or 6
     case Cmd::DebugPdMsg: return 0xF8;                               // 3 and up
     case Cmd::MiCableAuth: case Cmd::PdLimit: case Cmd::Lease: case Cmd::CdcStream: case Cmd::Store: case Cmd::Lab:
-    case Cmd::Ufcs: case Cmd::QRTest: case Cmd::Diagnose: case Cmd::Battery: case Cmd::Fc:
+    case Cmd::Ufcs: case Cmd::QRTest: case Cmd::Diagnose: case Cmd::Battery: case Cmd::Fc: case Cmd::Guard:
         return 0xFE;   // any but none
     default:
         return 0xFF;

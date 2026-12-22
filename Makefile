@@ -630,7 +630,7 @@ TEST_CXX_LIB  += $(SRC_DIR)/ui/ui_pdstress_page.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/ui_pdspec.cpp $(SRC_DIR)/ui/ui_pdspec_page.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/pd/diag.cpp $(SRC_DIR)/pd/diag_screen.cpp $(SRC_DIR)/ui/ui_diagnosis.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/battery/battery.cpp $(SRC_DIR)/battery/battery_store.cpp $(SRC_DIR)/battery/battery_wire.cpp
-TEST_CXX_LIB  += $(SRC_DIR)/ui/battery_view.cpp $(SRC_DIR)/ui/ui_battery.cpp
+TEST_CXX_LIB  += $(SRC_DIR)/ui/battery_view.cpp $(SRC_DIR)/ui/ui_battery.cpp $(SRC_DIR)/ui/ui_guard.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/core/math_selftest.cpp $(SRC_DIR)/core/memstat.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/pd/pd_interrogate.cpp $(SRC_DIR)/pd/pd_ccmode.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/pd/pd_limiter.cpp
@@ -649,6 +649,7 @@ TEST_CXX_LIB  += $(SRC_DIR)/core/packstore.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/twin_rows.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/settings_set.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/core/change_events.cpp
+TEST_CXX_LIB  += $(SRC_DIR)/guard/guard.cpp $(SRC_DIR)/guard/supply.cpp $(SRC_DIR)/guard/guard_wire.cpp
 TEST_CXX_BINS  = $(patsubst tests/%.cpp, $(HOST_DIR)/%, $(TEST_CXX_SRCS))
 
 # Every library source is compiled once into $(HOST_DIR)/obj/<set>/<path>.o (with -MMD -MP
@@ -818,7 +819,7 @@ test-run: $(TEST_STAMPS)
 	@$(COMPDB)
 # The node web tests. The browser ones drive a headless Chrome whose waits can time out on a loaded CI runner: on CI (CI set)
 # they get up to 3 tries; locally one.
-NODE_TESTS = tests/test_k2proto.mjs tests/test_webbusy.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2term.mjs tests/test_report.mjs tests/test_cardsteps.mjs tests/test_transcap_js.mjs tests/test_webcard.mjs tests/test_chargerfile.mjs tests/test_charger_submission.mjs tests/test_rig_web.mjs tests/test_rig_sim.mjs tests/test_k2multi.mjs tests/test_k2split.mjs
+NODE_TESTS = tests/test_k2proto.mjs tests/test_webbusy.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2term.mjs tests/test_report.mjs tests/test_cardsteps.mjs tests/test_transcap_js.mjs tests/test_webcard.mjs tests/test_chargerfile.mjs tests/test_charger_submission.mjs tests/test_rig_web.mjs tests/test_rig_sim.mjs tests/test_k2multi.mjs tests/test_k2split.mjs tests/test_k2scope.mjs
 NODE_BROWSER_TESTS = tests/test_ctpage.mjs tests/test_webbusy_page.mjs tests/test_mempage.mjs tests/test_k2pages.mjs tests/test_termpage.mjs tests/test_weblayout.mjs tests/test_reportpage.mjs tests/test_dashreport.mjs tests/test_webparity.mjs tests/test_chargerspage.mjs tests/test_publishpage.mjs tests/test_ctlayout.mjs tests/test_librarypage.mjs tests/test_webrelay.mjs tests/test_webdisconnect.mjs tests/test_linkparts.mjs tests/test_k2multi_page.mjs tests/test_k2split_page.mjs tests/test_rig_page.mjs
 test-py: test-run $(HOST_DIR)/bbdiag
 	@K2_DEVICE=any python3 -m unittest discover -s tests -p 'test_*.py'

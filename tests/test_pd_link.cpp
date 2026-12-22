@@ -246,6 +246,19 @@ static void test_self_supply_is_not_a_load() {
     CHECK_EQ(h.inline_mode(), 1);
 }
 
+// The guard's own output feeds a load: no current latches, a far sink's Request still does.
+static void test_own_output_is_not_a_far_sink() {
+    Link l;
+    LinkInput i = inl(0, 20000, 0, 0, true);
+    i.self_supply_ma = kOwnOutputMa;
+    l.update(i);
+    i.now_ms = 100; i.current_ma = 5000; l.update(i);
+    CHECK_EQ(l.inline_mode(), 0);
+    i.now_ms = 200; i.requests = 1; l.update(i);
+    CHECK_EQ(l.inline_mode(), 1);
+    CHECK_EQ(int(l.inline_cause()), int(InlineCause::Request));
+}
+
 static void test_inline_by_foreign_request() {
     Link l;
     l.update(inl(0, 5000, 0, 0));
@@ -1048,6 +1061,7 @@ int main() {
     test_failed_reread_marks_cable_stale();
     test_inline_by_current();
     test_self_supply_is_not_a_load();
+    test_own_output_is_not_a_far_sink();
     test_inline_by_foreign_request();
     test_a_foreign_vbus_level_or_rise_never_latches();
     test_own_trigger_rise_after_the_trigger_ended_is_not_a_sink();

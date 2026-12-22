@@ -120,7 +120,7 @@ const char* err_name(Err e);
 
 // Why a Busy refusal (Err::Busy) was given: it rides PD_REQUEST's reply as an optional second payload byte, so the
 // err enum stays as it is. Append only: k2_remote.py, k2proto.js and k2.html carry the names in this order.
-enum class BusyWhy : std::uint8_t { None, Test, Legacy, Identify, Probe, Prepare, Negotiating };
+enum class BusyWhy : std::uint8_t { None, Test, Legacy, Identify, Probe, Prepare, Negotiating, Guard };
 const char* busy_why_name(BusyWhy w);
 
 struct Choice {

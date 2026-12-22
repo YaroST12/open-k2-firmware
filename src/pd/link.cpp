@@ -11,7 +11,11 @@ namespace k2::link {
 namespace {
 bool g_sticky_inline = false;
 pd::InlineCause g_inline_cause = pd::InlineCause::None;
+bool g_own_output = false;
 }
+
+void set_own_output(bool on) { g_own_output = on; }
+int own_ma() { return g_own_output ? pd::kOwnOutputMa : usb::configured() ? 0 : pd::kSelfSupplyAllowanceMa; }
 
 void set_inline_mode(bool on, pd::InlineCause cause) {
     g_sticky_inline = on;
@@ -34,7 +38,7 @@ Probe probe_now() {
     p.sink_request_seen = fusb302::contract().valid;
     p.sticky_inline = g_sticky_inline;
     p.inline_cause = g_inline_cause;
-    p.self_supply_ma = usb::configured() ? 0 : pd::kSelfSupplyAllowanceMa;   // no USB host: the K2 may run on this VBUS
+    p.self_supply_ma = own_ma();
     if (const auto m = power::read()) {
         p.vbus_known = p.current_known = true;
         p.vbus_mv = m->vbus_mv;

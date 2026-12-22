@@ -4,6 +4,7 @@
 #include "k2/core/ripple.hpp"
 
 #include <algorithm>
+#include "k2/core/math_opt.hpp"
 #include "k2/drivers/adc_calc.hpp"
 #include "k2/core/strpack.hpp"
 
@@ -26,45 +27,43 @@ std::uint32_t isqrt32(std::uint32_t n) {
     return x;
 }
 
-std::uint32_t span_samples_for(std::uint8_t timebase_idx, std::uint32_t period_ns, std::size_t total) {
-    if (period_ns == 0 || total == 0) return 0;
-    const std::uint8_t tb = timebase_idx < kTimebaseCount ? timebase_idx : kDefaultTimebase;
-    const std::uint32_t window_us = std::uint32_t{kTimebases[tb].us_per_div} * kHorizDivs;
-    // window_us * 1000 fits in uint32_t (max 8000 * 1000 = 8,000,000).
-    const std::uint32_t n = (window_us * 1000u + period_ns / 2u) / period_ns;
-    if (n < 2u) return static_cast<std::uint32_t>(std::min<std::size_t>(total, 2u));
-    return static_cast<std::uint32_t>(std::min<std::size_t>(n, total));
+// The shown window of a timebase in 1/16 samples (at most 8000 us * 1000 * 16 = 1.3e8).
+std::uint32_t window_q4(std::uint8_t tb, std::uint32_t period_ns, std::uint32_t last) {
+    const std::uint32_t us = std::uint32_t{kTimebases[tb < kTimebaseCount ? tb : kDefaultTimebase].us_per_div} * kHorizDivs;
+    return std::clamp<std::uint32_t>(us * 16000u / period_ns, 16u, last * 16u);
+}
+
+constexpr std::uint16_t kAutoSteps[] = {10, 20, 50, 100, 200, 500, 1000};
+
+// Smallest step whose +-2 divisions hold peak_mv at `pct` percent of full scale.
+std::uint16_t step_for(std::uint32_t peak_mv, std::uint32_t pct) {
+    for (const std::uint16_t step : kAutoSteps)
+        if (peak_mv * 100u <= std::uint32_t{step} * 2u * pct) return step;
+    return 1000;
+}
+
+// A printed value stays while the new one is within 1/div of it.
+template <class T>
+T settle(T shown, T now, T div) {
+    const T d = now > shown ? now - shown : shown - now;
+    return d * div <= shown ? shown : now;
 }
 
 }  // namespace
 
-std::int32_t delta_to_mv(std::int32_t delta_counts, std::uint16_t vref_raw) {
-    const bool neg = delta_counts < 0;
-    const std::uint32_t mag = static_cast<std::uint32_t>(neg ? -delta_counts : delta_counts);
-    std::uint32_t mv = 0;
-    if (vref_raw != 0) {
-        // mag * kVrefMv * kGainNum / (vref_raw * kGainDen), rounded.
-        const std::uint32_t num = mag * adc::kVrefMv * static_cast<std::uint32_t>(kGainNum);
-        const std::uint32_t den = std::uint32_t{vref_raw} * static_cast<std::uint32_t>(kGainDen);
-        mv = (num + den / 2u) / den;
-    } else {
-        const std::uint32_t num = mag * static_cast<std::uint32_t>(kNominalVddMv * kGainNum);
-        const std::uint32_t den = adc::kFullScale * static_cast<std::uint32_t>(kGainDen);
-        mv = (num + den / 2u) / den;
-    }
-    return neg ? -static_cast<std::int32_t>(mv) : static_cast<std::int32_t>(mv);
+std::int32_t counts_to_mv(std::int32_t delta_q4, std::uint16_t vref_raw) {
+    const std::uint32_t mag = static_cast<std::uint32_t>(delta_q4 < 0 ? -delta_q4 : delta_q4);
+    const std::uint32_t half_mv = math::mul_div_u32(mag, adc::kVrefMv * 2u * static_cast<std::uint32_t>(kGainNum),
+                                                    std::uint32_t{vref_raw ? vref_raw : kNominalVref} * 16u * static_cast<std::uint32_t>(kGainDen));
+    const std::int32_t mv = static_cast<std::int32_t>((half_mv + 1u) / 2u);
+    return delta_q4 < 0 ? -mv : mv;
 }
 
-std::uint16_t resolve_mv_per_div(std::uint8_t scale_idx, std::int32_t peak_mv) {
-    if (scale_idx > 0 && scale_idx < kScaleCount) return kScaleMv[scale_idx];
-    const std::int32_t abs_peak = peak_mv < 0 ? -peak_mv : peak_mv;
-    // Plot has +-2 vertical divisions; keep ~15% headroom so peaks don't clip the frame.
-    constexpr std::uint16_t kAutoSteps[] = {10, 20, 50, 100, 200, 500, 1000};
-    for (const std::uint16_t step : kAutoSteps) {
-        const std::int32_t cap = static_cast<std::int32_t>(step) * 2 * 85 / 100;
-        if (abs_peak <= cap) return step;
-    }
-    return 1000;
+std::uint16_t auto_mv_per_div(std::uint16_t cur, std::int32_t peak_mv, bool may_shrink) {
+    const std::uint32_t peak = static_cast<std::uint32_t>(peak_mv < 0 ? -peak_mv : peak_mv);
+    const std::uint16_t need = step_for(peak, 85);
+    if (cur == 0 || need > cur) return need;
+    return may_shrink ? std::min(cur, step_for(peak, 68)) : cur;
 }
 
 const char *timebase_menu_label(std::uint8_t setting) {
@@ -73,171 +72,235 @@ const char *timebase_menu_label(std::uint8_t setting) {
     return kTimebases[idx].menu_label;
 }
 
-std::uint8_t resolve_auto_timebase(std::uint8_t cur_tb, const Stats &st) {
-    if (cur_tb >= kTimebaseCount) cur_tb = kDefaultTimebase;
-    if (!st.valid || st.below_floor) return cur_tb;
-
-    auto cycles_x10_for = [](std::uint8_t tb, std::uint32_t freq_hz) -> std::uint32_t {
-        const std::uint32_t win_us = std::uint32_t{kTimebases[tb].us_per_div} * kHorizDivs;
-        return (freq_hz >= 100000u) ? (win_us * (freq_hz / 1000u) / 100u)
-                                    : ((win_us * freq_hz) / 100000u);
+std::uint8_t resolve_auto_timebase(std::uint8_t cur_tb, std::uint32_t freq_hz) {
+    const auto cycles_x10 = [freq_hz](std::uint8_t tb) {
+        const std::uint32_t us = std::uint32_t{kTimebases[tb].us_per_div} * kHorizDivs;
+        return freq_hz >= 100000u ? us * (freq_hz / 1000u) / 100u : us * freq_hz / 100000u;
     };
-
-    if (st.freq_hz > 0) {
-        const std::uint32_t cur_cycles_x10 = cycles_x10_for(cur_tb, st.freq_hz);
-        if (cur_cycles_x10 >= 15u && cur_cycles_x10 <= 80u) return cur_tb;
-        for (std::uint8_t tb = 0; tb < kTimebaseCount; tb++) {
-            if (cycles_x10_for(tb, st.freq_hz) >= 25u) return tb;
-        }
-        return static_cast<std::uint8_t>(kTimebaseCount - 1);
-    }
-
-    return cur_tb + 1 < kTimebaseCount ? static_cast<std::uint8_t>(cur_tb + 1) : cur_tb;
+    if (cur_tb >= kTimebaseCount) cur_tb = kDefaultTimebase;
+    const std::uint32_t now = cycles_x10(cur_tb);
+    if (cur_tb + 1 < kTimebaseCount && now >= 15u && now <= 80u) return cur_tb;   // the slowest rarely triggers: left when it can be
+    std::uint8_t tb = 0;
+    while (tb + 1 < kTimebaseCount && cycles_x10(tb) < 25u) tb++;
+    return tb;
 }
 
-Stats analyze(std::span<const std::uint16_t> samples, std::uint32_t period_ns, std::uint16_t vref_raw,
-              std::uint8_t timebase_idx, Trigger trig) {
-    Stats st;
-    if (samples.size() <= kSkipSamples + 2 || period_ns == 0) return st;
-    const auto usable = samples.subspan(kSkipSamples);
-    st.valid = true;
+bool AutoTime::step(std::uint32_t freq_hz, bool below_floor, bool window_closed) {
+    if (below_floor || (locked && !window_closed)) return false;
+    const std::uint8_t was = tb;
+    if (freq_hz != 0) tb = resolve_auto_timebase(tb, freq_hz);
+    else if (tb + 1 < kTimebaseCount) tb++;
+    if (freq_hz != 0 || tb == kTimebaseCount - 1) locked = true;
+    return tb != was;
+}
 
-    std::uint16_t lo = usable[0], hi = usable[0];
+bool Meter::add(const Shot &s, std::uint32_t freq_hz, std::uint16_t vref_raw, std::uint32_t now_ms) {
+    if (!s.valid) return false;
+    if (shots_ == 0) {
+        run_lo_ = s.lo;
+        run_hi_ = s.hi;
+        ref_q4_ = s.mean_q4;
+        sum_q2_ = 0;
+        sum_sq_q4_ = freq_ = 0;
+        since_ms_ = now_ms;
+    }
+    run_lo_ = std::min(run_lo_, s.lo);
+    run_hi_ = std::max(run_hi_, s.hi);
+    const std::int32_t m_q2 = (std::int32_t{s.mean_q4} - ref_q4_) / 4;
+    sum_q2_ += m_q2;
+    sum_sq_q4_ += s.ms_q4 + static_cast<std::uint32_t>(m_q2 * m_q2);
+    if (freq_hz != 0) freq_ = freq_hz;
+    shots_++;
+    if (out.valid && now_ms - since_ms_ < kWindowMs && shots_ < kWindowMaxShots) return false;
+
+    const std::int32_t n = shots_;
+    const std::int32_t mean_q2 = sum_q2_ / n;
+    const std::uint32_t mean_sq = static_cast<std::uint32_t>(mean_q2 * mean_q2);
+    const std::uint32_t sq = sum_sq_q4_ / static_cast<std::uint32_t>(n);
+    const std::int32_t rms_mv = counts_to_mv(static_cast<std::int32_t>(isqrt32(sq > mean_sq ? sq - mean_sq : 0) * 4u), vref_raw);
+    const std::int32_t pp_q4 = (run_hi_ - run_lo_) * 16;
+    const std::int32_t center = ref_q4_ + mean_q2 * 4;
+    const std::int32_t moved = center - center_q4;
+    if (!out.valid || (moved < 0 ? -moved : moved) * 64 > pp_q4) center_q4 = static_cast<std::uint16_t>(center);
+    lo = run_lo_;
+    hi = run_hi_;
+    const std::int32_t pp_mv = counts_to_mv(pp_q4, vref_raw);
+    out.below_floor = hi - lo <= kNoiseFloorCounts;
+    out.clipped = lo == 0 || hi >= adc::kFullScale;
+    out.vpp_mv = settle(out.vpp_mv, pp_mv, std::int32_t{32});
+    out.vrms_mv = settle(out.vrms_mv, rms_mv, std::int32_t{32});
+    out.freq_hz = out.below_floor ? 0 : settle(out.freq_hz, freq_, std::uint32_t{64});
+    out.valid = true;
+    shots_ = 0;
+    return true;
+}
+
+Shot analyze(std::span<const std::uint16_t> samples, std::uint32_t period_ns, std::uint8_t timebase_idx, Trigger trig,
+             std::span<std::uint16_t> work) {
+    Shot st;
+    if (samples.size() <= kSkipSamples + 2 || period_ns == 0) return st;
+    const auto s = samples.subspan(kSkipSamples);
+    const std::uint32_t n = static_cast<std::uint32_t>(s.size());
+    st.valid = true;
+    st.win_q4 = static_cast<std::uint16_t>(window_q4(timebase_idx, period_ns, n - 1u));
+
     std::uint32_t sum = 0;
-    for (const std::uint16_t v : usable) {
-        if (v < lo) lo = v;
-        if (v > hi) hi = v;
+    st.lo = st.hi = s[0];
+    for (const std::uint16_t v : s) {
+        st.lo = std::min(st.lo, v);
+        st.hi = std::max(st.hi, v);
         sum += v;
     }
-    const std::uint32_t n = static_cast<std::uint32_t>(usable.size());
-    st.mean_raw = static_cast<std::uint16_t>((sum + n / 2u) / n);
-    st.pp_raw = static_cast<std::uint16_t>(hi - lo);
-    st.below_floor = st.pp_raw <= kNoiseFloorCounts;
-    st.min_ac_mv = delta_to_mv(static_cast<std::int32_t>(lo) - st.mean_raw, vref_raw);
-    st.max_ac_mv = delta_to_mv(static_cast<std::int32_t>(hi) - st.mean_raw, vref_raw);
-    st.vpp_mv = delta_to_mv(static_cast<std::int32_t>(st.pp_raw), vref_raw);
+    const std::int32_t mean = static_cast<std::int32_t>(sum * 16u / n);
+    st.mean_q4 = static_cast<std::uint16_t>(mean);
+    // Squares around the rounded mean (512 * 2048^2 fits), then the rounding taken out again.
+    const std::int32_t mean_raw = (mean + 8) / 16;
+    std::uint32_t sq = 0;
+    for (const std::uint16_t v : s) sq += static_cast<std::uint32_t>((v - mean_raw) * (v - mean_raw));
+    const std::int32_t e = mean_raw * 16 - mean;
+    const std::uint32_t ms = (sq / n) * 16u + (sq % n) * 16u / n, off = static_cast<std::uint32_t>(e * e) / 16u;
+    st.ms_q4 = ms > off ? ms - off : 0;
+    if (st.below_floor()) return st;
 
-    std::uint32_t sum_sq = 0;
-    for (const std::uint16_t v : usable) {
-        const std::int32_t d = static_cast<std::int32_t>(v) - st.mean_raw;
-        sum_sq += static_cast<std::uint32_t>(d * d);
-    }
-    const std::uint32_t rms_counts = isqrt32((sum_sq + n / 2u) / n);
-    st.vrms_mv = delta_to_mv(static_cast<std::int32_t>(rms_counts), vref_raw);
-
-    // Rising zero-crossings with hysteresis (1/6 of p-p, minimum 3 counts) for both frequency and trigger.
-    const std::int32_t hyst = std::max<std::int32_t>(3, st.pp_raw / 6);
-    const std::uint32_t win = span_samples_for(timebase_idx, period_ns, usable.size());
-    const std::uint32_t max_trig = usable.size() > win ? static_cast<std::uint32_t>(usable.size() - win) : 0u;
-
+    // Rising crossings of the mean, each confirmed by a swing from `arm` below it to `fire` above it, placed on the line between
+    // the two samples around it. The swing follows the RMS, not the p-p, so one spike does not desensitise it; the halved
+    // extremes keep narrow pulses of either sign in reach.
+    const std::int32_t hyst = std::max<std::int32_t>(48, static_cast<std::int32_t>(isqrt32(st.ms_q4)) * 5 / 2);
+    const std::int32_t arm = std::min(hyst, (mean - st.lo * 16) / 2), fire = std::min(hyst, (st.hi * 16 - mean) / 2);
+    std::uint32_t count = 0;
+    std::uint16_t at = 0;
     bool armed = false;
-    std::uint32_t crossings = 0;
-    std::uint32_t first_cross = 0, last_cross = 0;
-    bool trig_found = false;
-
-    for (std::uint32_t i = 0; i < n; i++) {
-        const std::int32_t d = static_cast<std::int32_t>(usable[i]) - st.mean_raw;
-        if (!armed) {
-            if (d <= -hyst) armed = true;
-        } else if (d >= hyst) {
+    std::int32_t prev = s[0] * 16 - mean;
+    for (std::uint32_t i = 1; i < n && count < work.size(); i++) {
+        const std::int32_t d = s[i] * 16 - mean;
+        if (prev < 0 && d >= 0) at = static_cast<std::uint16_t>((i - 1u) * 16u + static_cast<std::uint32_t>(-prev * 16 / (d - prev)));
+        if (d <= -arm) armed = true;
+        else if (armed && d >= fire && at != 0) {
             armed = false;
-            if (crossings == 0) first_cross = i;
-            last_cross = i;
-            crossings++;
-            if (trig == Trigger::Auto && !trig_found && i <= max_trig) {
-                st.trigger_idx = static_cast<std::uint16_t>(i);
-                trig_found = true;
-            }
+            work[count++] = at;
         }
+        prev = d;
+    }
+    if (count == 0) return st;
+
+    // The median period, by halving the range it can lie in: the quiet time between two bursts must not count as a cycle.
+    std::uint32_t period = 0;
+    if (count >= 2) {
+        std::uint32_t lo = 1, hi = n * 16u;
+        while (lo < hi) {
+            const std::uint32_t mid = (lo + hi) / 2u;
+            std::uint32_t le = 0;
+            for (std::uint32_t i = 1; i < count; i++) le += static_cast<std::uint32_t>(work[i] - work[i - 1]) <= mid;
+            if (le * 2u >= count - 1u) hi = mid;
+            else lo = mid + 1u;
+        }
+        period = lo;
+        // Its mean over the cycles within a quarter of the median; fewer than half of them there = nothing regular.
+        std::uint32_t good = 0, total = 0;
+        for (std::uint32_t i = 1; i < count; i++) {
+            const std::uint32_t p = static_cast<std::uint32_t>(work[i] - work[i - 1]);
+            if (p * 4u >= period * 3u && p * 4u <= period * 5u) { good++; total += p; }
+        }
+        if (good * 2u >= count - 1u) st.freq_hz = math::mul_div_u32(1'000'000'000u / period_ns * 16u, good, total);
     }
 
-    if (!st.below_floor && crossings >= 2 && last_cross > first_cross) {
-        const std::uint32_t cycles = crossings - 1u;
-        const std::uint32_t span = last_cross - first_cross;
-        const std::uint32_t fs_hz = 1'000'000'000u / period_ns;
-        st.freq_hz = (cycles * fs_hz + span / 2u) / span;
+    if (trig != Trigger::Auto) return st;
+    // Trigger: the first crossing the window fits around; one that ends a quiet time (a burst start) wins over it, the hold-off of
+    // a scope without a knob.
+    const std::uint32_t pre = st.win_q4 / 4u, last = (n - 1u) * 16u;
+    for (std::uint32_t i = 0; i < count; i++) {
+        const std::uint32_t p = work[i];
+        if (p < pre || p - pre + st.win_q4 > last) continue;
+        const std::uint32_t quiet = i ? p - work[i - 1] : p;
+        const bool burst = period != 0 && quiet * 2u > period * 5u;
+        if (st.trig == 0 || burst) st.start_q4 = static_cast<std::uint16_t>(p - pre);
+        st.trig = burst ? 2 : 1;
+        if (burst) break;
     }
     return st;
 }
 
-void project(std::span<const std::uint16_t> samples, std::uint32_t period_ns, std::uint16_t vref_raw,
-             const Stats &stats, std::uint8_t timebase_idx, std::uint16_t mv_per_div,
-             std::uint8_t plot_h, std::span<ColSpan> cols) {
-    if (cols.empty() || plot_h < 2) return;
-    const std::uint8_t mid = static_cast<std::uint8_t>(plot_h / 2u);
-    if (!stats.valid || samples.size() <= kSkipSamples + 2 || period_ns == 0 || mv_per_div == 0) {
+Scale::Scale(std::uint16_t center, std::uint16_t mv_per_div, std::uint16_t vref_raw, std::uint8_t h)
+    : k_q12(math::mul_div_u32((h - 1u) / 2u * adc::kVrefMv * static_cast<std::uint32_t>(kGainNum), 4096u,
+                              std::uint32_t{mv_per_div} * (kVertDivs / 2) * (vref_raw ? vref_raw : kNominalVref) *
+                                  static_cast<std::uint32_t>(kGainDen))),
+      center_q4(center), plot_h(h) {}
+
+std::uint8_t Scale::row(std::uint32_t level_q4) const {
+    // 65520 * k_q12 stays under 2^31 down to 5 mV/div; the shift rounds to the nearest row.
+    const std::int32_t up = ((static_cast<std::int32_t>(level_q4) - center_q4) * static_cast<std::int32_t>(k_q12) + 32768) >> 16;
+    return static_cast<std::uint8_t>(std::clamp<std::int32_t>((plot_h - 1) / 2 - up, 0, plot_h - 1));
+}
+
+void project(std::span<const std::uint16_t> samples, const Shot &shot, const Scale &scale, std::span<ColSpan> cols) {
+    const std::uint32_t w = static_cast<std::uint32_t>(cols.size());
+    if (!shot.valid) {
+        const std::uint8_t mid = static_cast<std::uint8_t>((scale.plot_h - 1) / 2);
         for (ColSpan &c : cols) c = {mid, mid};
         return;
     }
-
-    const auto usable = samples.subspan(kSkipSamples);
-    const std::uint32_t win = span_samples_for(timebase_idx, period_ns, usable.size());
-    const std::uint32_t start = std::min<std::uint32_t>(stats.trigger_idx,
-        usable.size() > win ? static_cast<std::uint32_t>(usable.size() - win) : 0u);
-    const std::int32_t half_fs_mv = static_cast<std::int32_t>(mv_per_div) * (kVertDivs / 2);
-    const std::int32_t half_px = static_cast<std::int32_t>(plot_h - 1) / 2;
-    const std::uint32_t w = static_cast<std::uint32_t>(cols.size());
-
-    auto to_y = [&](std::uint16_t raw) -> std::uint8_t {
-        const std::int32_t mv = delta_to_mv(static_cast<std::int32_t>(raw) - stats.mean_raw, vref_raw);
-        std::int32_t y = half_px - (mv * half_px) / half_fs_mv;
-        if (y < 0) y = 0;
-        if (y >= plot_h) y = plot_h - 1;
-        return static_cast<std::uint8_t>(y);
+    const auto s = samples.subspan(kSkipSamples);
+    const std::uint32_t last = static_cast<std::uint32_t>(s.size()) - 1u;
+    const auto level = [&](std::uint32_t pos_q8) -> std::uint32_t {   // the line between two samples, 1/16 counts
+        const std::uint32_t i = pos_q8 >> 8;
+        if (i >= last) return s[last] * 16u;
+        return static_cast<std::uint32_t>(s[i] * 16 + (((s[i + 1u] - s[i]) * static_cast<std::int32_t>(pos_q8 & 255u)) >> 4));
     };
-
-    std::uint8_t prev_lo = 0, prev_hi = 0;
+    std::uint32_t pos = shot.start_q4 * 16u, v = level(pos);
     for (std::uint32_t x = 0; x < w; x++) {
-        std::uint32_t i0 = start + (x * win) / w;
-        std::uint32_t i1 = start + ((x + 1u) * win) / w;
-        if (i1 <= i0) i1 = i0 + 1u;
-        if (i0 >= usable.size()) i0 = static_cast<std::uint32_t>(usable.size() - 1);
-        if (i1 > usable.size()) i1 = static_cast<std::uint32_t>(usable.size());
-
-        std::uint8_t ylo = 255, yhi = 0;
-        for (std::uint32_t i = i0; i < i1; i++) {
-            const std::uint8_t y = to_y(usable[i]);
-            if (y < ylo) ylo = y;
-            if (y > yhi) yhi = y;
+        const std::uint32_t next = shot.start_q4 * 16u + (x + 1u) * shot.win_q4 * 16u / w, v1 = level(next);
+        std::uint32_t lo = std::min(v, v1), hi = std::max(v, v1);
+        for (std::uint32_t i = (pos >> 8) + 1u; i * 256u < next && i <= last; i++) {
+            const std::uint32_t q = s[i] * 16u;
+            lo = std::min(lo, q);
+            hi = std::max(hi, q);
         }
-        // Connect to previous column so steep edges form a continuous trace.
-        if (x > 0) {
-            if (ylo > prev_hi + 1) ylo = static_cast<std::uint8_t>(prev_hi + 1);
-            if (yhi + 1 < prev_lo) yhi = static_cast<std::uint8_t>(prev_lo - 1);
-        }
-        cols[x] = {ylo, yhi};
-        prev_lo = ylo;
-        prev_hi = yhi;
+        cols[x] = {scale.row(hi), scale.row(lo)};
+        pos = next;
+        v = v1;
     }
 }
 
-void fmt_vpp(const Stats &s, StrBuf<16> &out) {
-    out.clear();
-    if (!s.valid) { out.put("n/a"); return; }
-    if (s.below_floor) { out.put(K2_P("< floor")); return; }
-    if (s.vpp_mv >= 1000) {
-        out.put_fixed(s.vpp_mv, 2).put(" Vpp");
-    } else {
-        out.put_u32(static_cast<std::uint32_t>(s.vpp_mv)).put(K2_P(" mVpp"));
-    }
+bool widen(ColSpan &env, ColSpan c) {
+    const ColSpan was = env;
+    if (env.lo == kNoCol) env = c;
+    else env = {std::min(env.lo, c.lo), std::max(env.hi, c.hi)};
+    return !(env == was);
 }
 
-void fmt_vrms(const Stats &s, StrBuf<16> &out) {
-    out.clear();
-    if (!s.valid || s.below_floor) { out.put("n/a"); return; }
-    out.put_u32(static_cast<std::uint32_t>(s.vrms_mv)).put(K2_P(" mVrms"));
+void refit(std::span<ColSpan> cols, std::uint16_t w0, std::uint16_t w1, std::uint8_t h0, std::uint8_t h1) {
+    const auto row = [&](std::uint32_t y) { return static_cast<std::uint8_t>((y * (h1 - 1u) + (h0 - 1u) / 2u) / (h0 - 1u)); };
+    const auto fit = [&](std::uint32_t x) {
+        ColSpan c = cols[x * w0 / w1];
+        if (c.lo != kNoCol) c = {row(c.lo), row(c.hi)};
+        cols[x] = c;
+    };
+    if (w1 > w0) for (std::uint32_t x = w1; x-- > 0;) fit(x);   // reads at or left of x: from the right
+    else for (std::uint32_t x = 0; x < w1; x++) fit(x);
 }
 
-void fmt_freq(const Stats &s, StrBuf<16> &out) {
+void fmt_vpp(const Readout &r, StrBuf<16> &out) {
     out.clear();
-    if (!s.valid || s.below_floor || s.freq_hz == 0) { out.put("n/a"); return; }
-    if (s.freq_hz >= 100000u) {
-        out.put_u32((s.freq_hz + 500u) / 1000u).put(" kHz");
-    } else if (s.freq_hz >= 1000u) {
-        out.put_fixed(static_cast<std::int32_t>(s.freq_hz), 1).put(" kHz");
-    } else {
-        out.put_u32(s.freq_hz).put(" Hz");
-    }
+    if (!r.valid) { out.put("n/a"); return; }
+    if constexpr (!kCalibrated) out.put("PA1 ");
+    if (r.clipped) out.put(K2_P("clipped"));
+    else if (r.below_floor) out.put(K2_P("< floor"));
+    else if (r.vpp_mv >= 1000) out.put_fixed(r.vpp_mv, 2).put("Vpp");
+    else out.put_u32(static_cast<std::uint32_t>(r.vpp_mv)).put("mVpp");
+}
+
+void fmt_vrms(const Readout &r, StrBuf<16> &out) {
+    out.clear();
+    if (!r.valid || r.below_floor) { out.put("n/a"); return; }
+    out.put_u32(static_cast<std::uint32_t>(r.vrms_mv)).put(K2_P("mVrms"));
+}
+
+void fmt_freq(const Readout &r, StrBuf<16> &out) {
+    out.clear();
+    if (r.freq_hz == 0) out.put("n/a");
+    else if (r.freq_hz >= 100000u) out.put_u32((r.freq_hz + 500u) / 1000u).put("kHz");
+    else if (r.freq_hz >= 1000u) out.put_fixed(static_cast<std::int32_t>(r.freq_hz), 1).put("kHz");
+    else out.put_u32(r.freq_hz).put("Hz");
 }
 
 }  // namespace k2::ripple

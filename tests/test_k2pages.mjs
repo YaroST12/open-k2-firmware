@@ -109,6 +109,21 @@ test("PD: the identity panel and the contract table fill", { skip }, async () =>
   assert.match(await page.eval(`${$("pt-body")}.textContent`), /Contract/);
 });
 
+test("Ripple: Auto finds the time base, half a second of captures makes the numbers, the plot is drawn", { skip }, async () => {
+  await go("ripple");
+  assert.match(await page.eval(`${$("rp-note")}.textContent`), /pin PA1.*not measured yet.*up to about 500 kHz/);
+  await page.eval(`${$("rp-go")}.click()`);
+  await page.until(`/Captured/.test(${$("m-rp")}.textContent)`, 8000, "the capture");
+  const stats = await page.eval(`${$("rp-stats")}.textContent`);
+  assert.match(stats, /PA1 9[5-9]mVpp \(1\d\d counts\)/, stats);   // also when the last look fell between two bursts
+  assert.match(stats, /(?:99\.\d|100\.0|10[01])kHz/, stats);
+  assert.equal(await page.eval(`${$("rp-meta")}.textContent`), "50mV/div  25us/div");
+  assert.ok(await page.eval("__fake.ripple.looks.length") > 5);
+  const lines = await page.eval(`(function () { var c = ${$("ripple-plot")}, d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data, n = 0;
+    for (var i = 0; i < d.length; i += 4) n += d[i + 1] > 150 && d[i] < 100; return n / c.width; })()`);
+  assert.ok(lines >= 1, "a line in every column: " + lines);
+});
+
 test("Fast charge: QC is never offered above 12 V, VOOC has no trigger button, ENGAGE needs two presses", { skip }, async () => {
   await go("fc");
   await page.until('document.querySelectorAll("#fc-body .k-rl-row").length > 3', 4000, "protocols");

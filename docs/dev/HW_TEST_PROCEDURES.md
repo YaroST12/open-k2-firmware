@@ -1095,6 +1095,30 @@ node tools/web_hw_run.mjs --k2 1-1.2 --k2 1-1.3 --fake baseus --speed 4 --out <d
   light and dark. Exit 0: complete, every port seen at 5 V, no page error.
 - Pass: exit 0; the watts agree with `k2_rig.py balance` on the same charger (T29); every K2 reads 5 V afterwards.
 
+### T31 Ripple: PA1 to VBUS factor and the scope page
+
+The Ripple page prints millivolts at pin PA1 until this factor is measured. `k2_remote.py ripple-cal` takes PA1 captures and
+INA VBUS readings in turn for a minute, brings both to averages of the same length and compares their spread over six
+stretches of the run. It only reads.
+
+- Setup: a charger whose VBUS swings slowly by 200 mV or more at no load. Known: the pattern `burst-mode-ripple-at-20v`
+  (TOPADRE 65W on its 20 V level, 20 Hz, about 1 V). Nothing on the K2's other port. Start a recorder first (T25).
+
+```
+python3 tools/k2_remote.py pdos                                   # N = the position of the 20 V offer
+python3 tools/k2_remote.py pd request N --confirm --lease 600
+python3 tools/k2_remote.py --json ripple-cal --seconds 60         # INA237 (48 V K2): add --ina-us 1050
+python3 tools/k2_remote.py ripple --code 7 --png <run dir>/pa1.png
+python3 tools/k2_remote.py pd release
+```
+
+- Exit 0 and `kGainNum` / `kGainDen`: measured. Exit 2 and `NOT CALIBRATED`: the reason follows (INA swing under 200 mV, PA1
+  clipped or still, too few readings, stretches that differ by more than 10 %). Do not use its counts per volt then.
+- Repeat on a second level or charger. The factors must agree within their two errors. A factor that falls with a slower ripple
+  shows the low corner of the coupling capacitor: take the one from the faster ripple and write the corner down.
+- Then set `kGainNum`, `kGainDen` and `kCalibrated` in `include/k2/core/ripple.hpp`, `GAIN_*` and `CALIBRATED` in
+  `tools/web/k2scope.js` and `tools/ripple_scope.py`, and write the vectors again (`K2_WRITE_VECTORS=1 ./host-build/test_ripple_lab`).
+
 ### T20 hardware plan summary
 
 Handover (T20) and journal (T21) were built on the host only; nothing here is hardware-verified yet. First hardware run: T20 with the CJ21 (confirm the 300 ms CC detach makes the charger drop PD and offer QC3/AFC/FCP; measure the 20 s timeout), then T21 steps 1 to 5.

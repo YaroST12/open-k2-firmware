@@ -25,6 +25,7 @@ import charger_summary  # noqa: E402
 import eeprom_dump  # noqa: E402
 import step_label  # noqa: E402
 import report_card  # noqa: E402
+import ripple_scope  # noqa: E402
 import twin_proto  # noqa: E402
 from k2_flasher import FRAME_SIZE, LinuxHidTransport  # noqa: E402
 
@@ -181,6 +182,7 @@ PSC_FAMILY_ALIASES = {"pps-steps": "pps"}   # older names of the PPS walk
 # ---- Loop probe (docs/features/LOOP_PROBE.md): constants ----
 CMD_LOOP_PROBE = 0x57     # loop probe: the stored result file /lp/last.rec, chunked read only (k2/loopprobe/loop_probe_hw.hpp)
 LOOP_CHUNK = 48           # remote::kLoopProbeChunk
+CMD_GUARD = 0x5F          # power guard: fuse / charge limiter / bench supply (k2/guard, tools/k2_guard.py)
 CMD_BATTERY = 0x58        # battery efficiency recorder: status / start / end / next / finish / config / list / read / continue (k2/battery)
 BATTERY_CHUNK = 48        # battery::wire::kChunk
 # ---- end Loop probe constants ----
@@ -253,7 +255,7 @@ LINK_RESET_RESULTS = ["rescanning", "resetting link (Hard Reset)", "needs confir
 SOPS = {"sop": 0, "sop1": 1, "sop2": 2}
 # Rotation pages (settable with `page`; they land entered, not in the ring view), then the submenus (opened from a ring page's
 # actions or from Settings): the state reports a showing submenu as 7 + its index. Connection and Diag can also be opened remotely.
-PAGES = ["home", "detail", "chargertest", "lines", "settings", "graphs", "ripple", "trigger", "emarker", "pdtrigger", "cabler", "blackbox", "spoof", "usblink", "autorotate", "cards", "share", "connection", "diag", "qrtest", "twin", "loopprobe", "pdstress", "diagnosis", "battery", "memory", "display", "tools", "homeboxes", "pdspec", "compat", "ctsettings"]
+PAGES = ["home", "detail", "chargertest", "lines", "settings", "graphs", "ripple", "trigger", "emarker", "pdtrigger", "cabler", "blackbox", "spoof", "usblink", "autorotate", "cards", "share", "connection", "diag", "qrtest", "twin", "loopprobe", "pdstress", "diagnosis", "battery", "memory", "display", "tools", "homeboxes", "pdspec", "compat", "ctsettings", "supply", "fuse", "chargelimit"]
 ROTATION_PAGES = 7
 # Names the old numbering used, still accepted by `page`: they open Connection on the matching tab. The firmware
 # reads kConnTabAlias + tab (include/k2/ui/ui_types.hpp) as "open Connection on that tab"; the state itself reports a
@@ -289,7 +291,8 @@ PD_ERR_INLINE = PD_ERRS.index("inline: a live sink is attached")   # pd::Err::In
 PD_ERR_BUSY = PD_ERRS.index("busy")   # pd::Err::Busy: the status name already says it, so the text adds only the reason below
 # pd::BusyWhy in order (include/k2/pd/pd_sink.hpp): the optional second payload byte of a refused PD_REQUEST
 BUSY_WHYS = ["", "a protocol scan or tool owns the port", "legacy unit running (PD-silent)", "identify running", "probe running",
-             "re-announcing the source caps first", "negotiation in flight (previous request not settled)"]
+             "re-announcing the source caps first", "negotiation in flight (previous request not settled)",
+             "bench supply on or fuse tripped"]
 # pd::HandbackVerdict in order: the reply payload byte of CMD_PD_HANDBACK (allowed or the refusal reason)
 # pd::InlineCause in order (include/k2/pd/inline_cause.hpp, inline_cause_name): what latched the inline state
 INLINE_CAUSES = ["none", "load", "sink request", "vbus rise", "foreign vbus", "far rd"]
@@ -4535,25 +4538,27 @@ def cmd_adc_raw(link, a):
     return decode_adc_raw(link.call(CMD_ADC_RAW).payload)
 
 
-def ripple_png(samples, full_scale=RIPPLE_FULL_SCALE, height=256):
-    """Plot of the capture: one column per sample, dark background, trace joined between samples."""
-    w = len(samples)
-    px = bytearray(b"\x14\x14\x1e" * (w * height))
-    ys = [height - 1 - min(height - 1, v * (height - 1) // full_scale) for v in samples]
-    for gy in range(0, height, height // 4):     # quarter-scale grid
-        for x in range(w):
-            i = (gy * w + x) * 3
-            px[i:i + 3] = b"\x30\x30\x44"
-    for x in range(w):
-        lo, hi = sorted((ys[x], ys[x - 1] if x else ys[x]))
-        for y in range(lo, hi + 1):
-            i = (y * w + x) * 3
-            px[i:i + 3] = b"\xff\xd0\x30"
-    return png_bytes(bytes(px), w, height)
+def ripple_png(samples, period_ns, tb, vref=0, width=512, height=256):
+    """The scope picture of a capture: 4 x 4 divisions, 0 mV in the middle, auto mV/div, the line drawn as the K2 draws it."""
+    st = ripple_scope.analyze(samples, period_ns, tb)
+    div = ripple_scope.auto_div(ripple_scope.to_mv(max(st["hi"] * 16 - st["mean"], st["mean"] - st["lo"] * 16), vref))
+    px = bytearray(b"\x14\x14\x1e" * (width * height))
+
+    def dot(x, y, rgb):
+        px[(y * width + x) * 3:(y * width + x) * 3 + 3] = rgb
+    for k in range(1, 4):
+        for x in range(0, width, 4):
+            dot(x, height * k // 4, b"\x50\x50\x64")
+        for y in range(0, height, 4):
+            dot(width * k // 4, y, b"\x50\x50\x64")
+    row = ripple_scope.make_row(st["mean"], div, vref, height)
+    for x, (top, bottom) in enumerate(ripple_scope.project(samples, st, row, width)):
+        for y in range(top, bottom + 1):
+            dot(x, y, b"\x40\xe0\x40")
+    return png_bytes(bytes(px), width, height)
 
 
-def cmd_ripple(link, a):
-    payload = b"" if a.code is None else bytes([a.code])
+def _ripple_capture(link, payload=b""):
     rsp = link.call(CMD_RIPPLE, payload)
     info = decode_ripple_info(rsp.payload)
     n = info["count"]
@@ -4571,10 +4576,42 @@ def cmd_ripple(link, a):
                 got += 1
             samples[off + i] = int.from_bytes(data[2 * i:2 * i + 2], "little")
     info["samples"] = samples
-    if a.png:
-        Path(a.png).write_bytes(ripple_png(samples))
-        info["png"] = a.png
     return info
+
+
+def cmd_ripple(link, a):
+    """One capture. The numbers are this capture's alone; the K2's page puts half a second of captures together."""
+    info = _ripple_capture(link, b"" if a.code is None else bytes([a.code]))
+    tb = max(i for i, (_, code) in enumerate(ripple_scope.TIMEBASES) if code <= info["code"])
+    st = ripple_scope.analyze(info["samples"], info["period_ns"], tb)
+    out = ripple_scope.readout(st)
+    info.update(vpp_mv=out["vpp"], vrms_mv=out["vrms"], freq_hz=out["freq"], below_floor=out["floor"], clipped=out["clipped"],
+                calibrated=ripple_scope.CALIBRATED, text=list(ripple_scope.fmt(out)))
+    if a.png:
+        Path(a.png).write_bytes(ripple_png(info["samples"], info["period_ns"], tb))
+        info["png"] = a.png
+        info["us_per_div"] = ripple_scope.TIMEBASES[tb][0]
+    return info
+
+
+def cmd_ripple_cal(link, a):
+    """PA1 counts per VBUS volt, from PA1 captures and INA readings taken in turn over the same seconds. Reads only."""
+    vref = decode_adc_raw(link.call(CMD_ADC_RAW).payload)["scan"]["vref"]
+    if not vref:
+        raise FrameError("the K2 has no supply reading (VREFINT 0): try again")
+    pa1, ina, clipped, vbus = [], [], False, []
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < a.seconds:
+        cap = _ripple_capture(link, b"\x07")
+        now = time.monotonic() - t0
+        used = cap["samples"][ripple_scope.SKIP:]
+        clipped = clipped or min(used) == 0 or max(used) >= ripple_scope.FULL
+        pa1 += [(now, m) for m in ripple_scope.block_means(cap["samples"], cap["period_ns"], a.ina_us)]
+        vbus.append(decode_state(link.call(CMD_GET_STATE).payload)["vbus_mv"])
+        ina.append((time.monotonic() - t0, vbus[-1]))
+    out = ripple_scope.calibrate(pa1, ina, vref, clipped)
+    out.update(seconds=round(time.monotonic() - t0, 1), vref=vref, vbus_mv=[min(vbus, default=0), max(vbus, default=0)])
+    return out
 
 
 class FcRefused(Exception):
@@ -4735,7 +4772,7 @@ SVOOC_MASKED_MS = 5             # a stage this much longer than the ms clock mov
 STAGE_NAMES = ["none", "idle", "usb", "shell", "msc", "remote", "capture", "fctrig", "transcap", "service", "buttons",
                "fusb302", "power", "psource", "dpsniff", "pdtrace", "diaglive", "adc", "loopguard", "accel", "fastcharge",
                "boottrace", "session", "rdcomeback", "handback", "rescan", "survey", "bbpersist", "reportcard",
-               "bootscreen", "ui", "stack", "heartbeat", "battery", "memstat", "eekeep", "specsave", "fsprep", "jstage"]   # k2::stage::Id (include/k2/core/stage_meter.hpp)
+               "bootscreen", "ui", "stack", "heartbeat", "battery", "memstat", "eekeep", "specsave", "fsprep", "jstage", "guard"]   # k2::stage::Id (include/k2/core/stage_meter.hpp)
 SVOOC_START_EXT = 10            # the start request with the responder parameters (op 5 / 1 / flags / cap / 6 bytes)
 SVOOC_I86_DEFAULT, SVOOC_I86_MIN, SVOOC_I86_MAX = 0x005, 1, 0x023   # the 0x86 answer, a count of about 100 mA
 SVOOC_R82_DEFAULT, SVOOC_R82_MAX = 0x051, 0x07E                    # the steady 0x82 answer (0x07F is the escape word)
@@ -5858,6 +5895,23 @@ def render_battery(r):
 # ---- end Battery ----
 
 
+# ---- Power guard (tools/k2_guard.py): CMD_GUARD 0x5F ----
+def cmd_fuse(link, a):
+    import k2_guard
+    return k2_guard.cmd_fuse(link, a)
+
+
+def cmd_charge_limit(link, a):
+    import k2_guard
+    return k2_guard.cmd_limit(link, a)
+
+
+def cmd_supply(link, a):
+    import k2_guard
+    return k2_guard.cmd_supply(link, a)
+# ---- end Power guard ----
+
+
 def cmd_loop_probe(link, a):
     if getattr(a, "host", False):
         import host_report_rec
@@ -5995,7 +6049,7 @@ def cmd_lab(link, a):
     if a.lab_cmd == "listen-attach":
         return cmd_listen_attach(link, a)
     if a.lab_cmd == "load":
-        args = bytes([0, a.duty]) + a.ms.to_bytes(2, "little") + bytes([1 if a.confirm else 0])
+        args = bytes([0, a.duty | (0x80 if a.live else 0)]) + a.ms.to_bytes(2, "little") + bytes([1 if a.confirm else 0])
         return decode_lab(link.call(CMD_LAB, args).payload)
     if a.lab_cmd == "sniff":
         sub = {"cancel": 0, "arm": 1, "status": 2, "selftest": 3}[a.sniff_cmd]
@@ -7431,8 +7485,18 @@ def _render(name, r):
         khz = 1e6 / r["period_ns"] if r["period_ns"] else 0
         text = (f"ripple code {r['code']}: {r['count']} samples, period {r['period_ns']} ns "
                 f"({khz:.0f} kS/s), min {r['min']} max {r['max']} mean {r['mean']} "
-                f"p-p {r['max'] - r['min']} counts")
+                f"p-p {r['max'] - r['min']} counts\n{'  '.join(r['text'])}")
         return text + (f"\nwrote {r['png']}" if "png" in r else "")
+    if name == "ripple-cal":
+        lines = [f"{r['pa1_points']} PA1 and {r['ina_points']} INA readings in {r['seconds']} s, "
+                 f"VBUS {r['vbus_mv'][0]}..{r['vbus_mv'][1]} mV"]
+        if "ina_swing_mv" in r:
+            lines.append(f"swing (5 to 95 %): INA {r['ina_swing_mv']} mV, PA1 {r['pa1_swing_counts']} counts")
+        if "counts_per_volt" in r:
+            lines.append(f"{r['counts_per_volt']} counts per VBUS volt, spread {r['spread_pct']} % over {r['segments']}")
+        if r["calibrated"]:
+            lines.append(f"{r['pin_mv_per_volt']} mV at PA1 per VBUS volt, +-{r['error_pct']} %: kGainNum {r['gain_num']}, kGainDen {r['gain_den']}")
+        return "\n".join(lines + ["NOT CALIBRATED: " + why for why in r["refused"]])
     if name == "debug" and "header" in r:
         return f"fed sop={r['sop']} header=0x{r['header']:04X} objects={r['objects']}"
     if name == "store" and r.get("action") == "read-log":
@@ -7503,6 +7567,9 @@ def _render(name, r):
         return render_loop_probe(r)
     if name == "battery":      # Battery efficiency recorder
         return render_battery(r)
+    if name in ("fuse", "charge-limit", "supply"):   # Power guard
+        import k2_guard
+        return k2_guard.render(r)
     if name == "ufcs":
         return render_ufcs(r)
     if name == "qrtest":
@@ -7553,13 +7620,13 @@ COMMANDS = {"ping": cmd_ping, "info": cmd_info, "press": cmd_press, "state": cmd
             "sink": cmd_sink, "action": cmd_action, "page": cmd_page,
             "reboot": cmd_reboot, "dfu": cmd_dfu, "factory-wipe": cmd_factory_wipe, "flash-dump": cmd_flash_dump, "bootinfo": cmd_bootinfo, "fault": cmd_fault, "log": cmd_log, "watch": cmd_watch, "events": cmd_events,
             "screenshot": cmd_screenshot, "debug": cmd_debug,
-            "adc-raw": cmd_adc_raw, "ripple": cmd_ripple, "fc": cmd_fc,
+            "adc-raw": cmd_adc_raw, "ripple": cmd_ripple, "ripple-cal": cmd_ripple_cal, "fc": cmd_fc,
             "pd": cmd_pd, "identify-device": cmd_identify_device, "pd-reread": cmd_pd_reread, "apple-read": cmd_apple_read,
             "stop": cmd_stop, "lease": cmd_lease, "store": cmd_store, "blackbox": cmd_blackbox, "transcap": cmd_transcap,
             "diagnose": cmd_diagnose, "cable-r": cmd_cable_r, "ufcs": cmd_ufcs, "pd-stress": cmd_pd_stress, "pd-limit": cmd_pd_limit, "pd-spec": cmd_pd_spec, "loop-probe": cmd_loop_probe, "battery": cmd_battery, "lab": cmd_lab, "charger-legacy-tune": cmd_charger_legacy_tune, "qrtest": cmd_qrtest, "charger-test": cmd_charger_test, "charger-units": cmd_charger_units,
             "charger-cable": cmd_charger_cable, "charger-sweep": cmd_charger_sweep, "charger-avs-sweep": cmd_charger_avs_sweep, "charger-scp-sweep": cmd_charger_scp_sweep, "charger-level": cmd_charger_level, "charger-sweep-depth": cmd_charger_sweep_depth, "charger-svooc-cap": cmd_charger_svooc_cap, "cards": cmd_cards,
             "mi-cable-auth": cmd_mi_cable_auth, "mi-sink-key": cmd_mi_sink_key,
-            "twin": cmd_twin, "fs": cmd_fs}
+            "twin": cmd_twin, "fs": cmd_fs, "fuse": cmd_fuse, "charge-limit": cmd_charge_limit, "supply": cmd_supply}
 
 
 def _add_lease_args(parser):
@@ -8076,7 +8143,11 @@ def build_parser():
     sr = sub.add_parser("ripple", help="sample PA1 at high rate and plot the ripple")
     sr.add_argument("--code", type=int, choices=range(8), metavar="N",
                     help="ADC sample time code 0..7 (default: firmware default)")
-    sr.add_argument("--png", metavar="FILE", help="plot the samples to FILE")
+    sr.add_argument("--png", metavar="FILE", help="draw the capture to FILE as the K2's scope page draws it")
+    src = sub.add_parser("ripple-cal", help="measure PA1 counts per VBUS volt on a source with slow ripple (docs/dev/HW_TEST_PROCEDURES.md)")
+    src.add_argument("--seconds", type=float, default=60, metavar="S", help="how long to read (default 60)")
+    src.add_argument("--ina-us", type=int, default=4500, metavar="US",
+                     help="averaging time of the K2's meter chip: 4500 for the INA226 (36 V K2, default), 1050 for the INA237 (48 V K2)")
     sbb = sub.add_parser("blackbox", help="PD black box ring control (read it with tools/pd_trace.py)")
     sbbs = sbb.add_subparsers(dest="bb_cmd", required=True)
     sbbs.add_parser("status", help="ring fill and frozen state")
@@ -8106,6 +8177,7 @@ def build_parser():
     sll.add_argument("duty", type=int)
     sll.add_argument("ms", type=int)
     sll.add_argument("--confirm", action="store_true", help="required: acknowledges the PA8 pulse")
+    sll.add_argument("--live", action="store_true", help="start the pulse and return, the main loop runs on: a fuse or the supply sees the load")
     slla = sls.add_parser("listen-attach", help="detach first (Rd off until VBUS < 0.8 V or 1.5 s), then Rd on, Auto-CRC off, passive receive of SOP/SOP'/SOP'' for --secs; transmits nothing; frames go to the Black Box")
     slla.add_argument("--secs", type=int, default=10, help="window length, 1..30 (default 10)")
     slla.add_argument("--port", choices=sorted(LISTEN_PORTS), default="auto", help="label only: both ports share the CC nets")
@@ -8206,6 +8278,8 @@ def build_parser():
     sbrd.add_argument("--all", action="store_true", help="every stored run")
     sbct = sbats.add_parser("continue", help="reopen the newest run's last phase (ended too early or cut); refused while one runs")
     sbct.add_argument("id", type=int, nargs="?", default=0, help="the newest run's id (0 or omitted: the newest)")
+    import k2_guard
+    k2_guard.add_parsers(sub, _add_lease_args)
     sc = sub.add_parser("cable-r", help="removed in 1.4 (the cable resistance meter)")
     sc.add_argument("cable_cmd", nargs="*", help=argparse.SUPPRESS)
     sq = sub.add_parser("qrtest", help="QR scan-test rig (draws a full-screen test QR only): list the fit table, "
@@ -8303,7 +8377,7 @@ def _main(a):
             transport.close()
             secs = confirm_reset(a.command)
             print(f"confirmed: the K2 is the {RESETS[a.command][0]} after {secs:g} s", file=sys.stderr)
-        return 0
+        return 2 if a.command == "ripple-cal" and result["refused"] else 0
     except KeyboardInterrupt:
         return 0
     except BootloaderDetected:
