@@ -173,6 +173,11 @@ public:
     std::uint8_t marks() const;                            // what a reboot would end now
 
     bool latched() const { return fuse_.state() == Fuse::State::Tripped || sfuse_.state() == Fuse::State::Tripped; }
+    // The current through the K2 is a load on the K2's own output, not a sink that brought its own contract: a supply, or an
+    // armed fuse or limit over the K2's own contract, up to the end of its cut and through a retry. pd::Link latches "inline" on any
+    // current above 50 mA otherwise, which drops the Rd under the load. A far sink's Request still latches (own = Inline*).
+    // Called once after each poll().
+    bool own_output();
     bool holds() const { return latched() || supply_.on(); }   // nobody else may move the output
     bool supply_latched() const { return sfuse_.state() == Fuse::State::Tripped; }
     const Fuse& fuse() const { return fuse_; }
@@ -194,7 +199,7 @@ private:
     void end_supply(End why);              // the state and its fuse only, no cut
     void push(std::uint32_t now, std::int32_t mv, std::int32_t ma);
     Trip judge(std::uint32_t now, std::int32_t mv, std::int32_t ma);
-    bool pending_ = false, retry_wait_ = false, raise_ = false, reboot_fuse_ = false, host_ = false, live_ = false, own_trip_ = false;
+    bool pending_ = false, retry_wait_ = false, raise_ = false, reboot_fuse_ = false, host_ = false, live_ = false, own_trip_ = false, out_ = false;
     std::uint8_t retries_ = 0, n_ = 0, head_ = 0, post_ = 0, trip_n_ = 0;
     std::uint16_t r_mv_ = 0, held_mv_ = 0, held_ma_ = 0, goal_ = 0;
     std::uint32_t retry_at_ = 0, seen_at_ = 0, meter_at_ = 0;

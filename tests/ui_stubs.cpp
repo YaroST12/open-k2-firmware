@@ -75,6 +75,7 @@ namespace link {
 #ifndef K2_WORLD_SVOOC   // the SuperVOOC world keeps the cause too (its probe_now reports it to the trigger's guards)
 void set_inline_mode(bool on, pd::InlineCause) { g_stub.link_inline = on; }
 #endif
+int own_ma() { return usb::configured() ? 0 : pd::kSelfSupplyAllowanceMa; }
 Reason inline_now() {
     Probe p;
     p.pd_active = g_stub.caps.valid && g_stub.caps.active_cc != 0;
@@ -1510,6 +1511,8 @@ bool monitor_online() { return k2::power::read_raw().has_value(); }
 static std::unique_ptr<k2::guard::Service> g_guard = std::make_unique<k2::guard::Service>();
 void stub_guard_reset() { g_guard = std::make_unique<k2::guard::Service>(); }
 k2::guard::Service& k2::guard::hw::service() { return *g_guard; }
+void k2::guard::hw::poll(uint32_t, k2::Remote&, k2::Ui&) {}   // the worlds' main loop: no guard armed
+void k2::guard::hw::fast(uint32_t) {}
 // The memory readout cache (k2/core/memstat.hpp): the device poll is a no-op here, tests set the snapshot the pages read.
 namespace {
 k2::memstat::Snapshot g_memstat = [] {

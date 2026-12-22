@@ -323,6 +323,33 @@ void test_retry_raises_to_the_held_level() {
     CHECK_COND(b.s.fuse().armed());
 }
 
+// The link latches "inline" on any current above 50 mA. The guard's own output is exempt, and nothing else is.
+void test_own_output_exempts_the_load_only_while_the_guard_owns_it() {
+    Bench b;                               // the K2's own 9 V contract, nothing armed: the ordinary rule
+    CHECK_COND(!b.s.own_output());
+    FuseCfg c = oc(1000, 100); c.retries = 1; c.retry_s = 5;
+    b.s.fuse_arm(c, true); b.go(600);
+    CHECK_COND(b.s.own_output());
+    b.f.busy = true; b.go(20); CHECK_COND(!b.s.own_output());         // a charger test keeps its load guard
+    b.f.busy = false; b.go(600); CHECK_COND(b.s.own_output());
+    b.f.ma = 1500; b.go(300); CHECK_COND(b.s.own_output());           // tripped: up to the end of the cut
+    b.f.detached = true; b.f.ready = false; b.f.own = Own::None; b.f.mv = b.f.ma = 0; b.go(1000);
+    CHECK_COND(b.s.cut().state() == CutState::Off);
+    CHECK_COND(b.s.own_output());                                     // the retry pause
+    for (int i = 0; i < 300 && !b.count(Act::K::Attach); i++) { b.go(20); CHECK_COND(b.s.own_output()); }
+    b.f.detached = false; b.go(400); CHECK_COND(b.s.own_output());    // the attach itself
+    b.f.own = Own::InlinePd; b.go(20); CHECK_COND(!b.s.own_output()); // a far sink's Request: its contract, not ours
+    Bench d;                               // latched for good: a device plugged in later is a far sink again
+    d.s.fuse_arm(oc(1000, 100), true); d.go(600); d.f.ma = 1500; d.go(300);
+    d.f.detached = true; d.f.ready = false; d.f.own = Own::None; d.f.mv = d.f.ma = 0; d.go(1000);
+    CHECK_COND(d.s.latched());
+    CHECK_COND(!d.s.own_output());
+    Bench e;                               // a limit armed with no contract of the K2's own
+    LimitCfg l; l.secs = 600; e.f.own = Own::None; e.f.ready = false; e.go(20);
+    e.s.limit_arm(l, true); e.go(1000);
+    CHECK_COND(!e.s.own_output());
+}
+
 void test_a_run_stands_the_guard_down_and_marks() {
     Bench b;
     FuseCfg c; c.ov_mv = 9500;
@@ -427,6 +454,7 @@ int main() {
     test_cut_inline_alarm_is_silent_and_reset_is_limited();
     test_retry_is_limited_and_never_after_an_overvoltage();
     test_retry_raises_to_the_held_level();
+    test_own_output_exempts_the_load_only_while_the_guard_owns_it();
     test_a_run_stands_the_guard_down_and_marks();
     test_fast_path_and_trace();
     test_a_level_change_opens_the_inrush_window_a_trim_does_not();

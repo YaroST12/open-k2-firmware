@@ -66,6 +66,7 @@ struct Rig {
         max_v = std::max(max_v, int(f.mv));
         if (i < 100) max_no_load_req = std::max(max_no_load_req, req_mv);
         const Act a = s.poll(f);
+        CHECK_COND(s.own_output() || f.ma <= 50);   // pd::Link would latch inline and drop the Rd under the load
         switch (a.k) {
         case Act::K::Attach: attaches++; if (answers) { attached = true; ask(1, 5000, 3000); requests--; done_at = f.now + 400; } break;
         case Act::K::Request: ask(a.pos, a.mv, a.ma); break;

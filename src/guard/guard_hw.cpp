@@ -14,6 +14,7 @@
 #include "k2/drivers/power_monitor.hpp"
 #include "k2/drivers/usb.hpp"
 #include "k2/fastcharge/fctrig.hpp"
+#include "k2/pd/link.hpp"
 #include "k2/pd/pd_source.hpp"
 #include "k2/ui/ui.hpp"
 
@@ -152,6 +153,7 @@ void poll(std::uint32_t now, Remote& remote, Ui& ui) {
         break;
     }
     }
+    link::set_own_output(s.own_output());
     log_changes(s, ui, now);
     g_mark = kMagic | s.marks();
 }

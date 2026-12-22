@@ -352,7 +352,7 @@ UiAction Ui::tick(uint32_t now_ms) {
                               (sk.state == pd::SinkState::Requesting || sk.state == pd::SinkState::Transition || sk.state == pd::SinkState::Ready);
         in.sink_answered = fusb302::over_load_facts().far_pd_message || own_sink;
     }
-    in.self_supply_ma = usb::configured() ? 0 : pd::kSelfSupplyAllowanceMa;   // no USB host: the K2 may run on this VBUS
+    in.self_supply_ma = link::own_ma();   // no USB host: the K2 may run on this VBUS; or the guard's own output feeds a load
     // The waiting classifier's input: the passive CC levels and the same passive gate the connection page uses.
     // A line the scan's Rd probe found floating carries no Rp, whatever its level (CC2 floats at 1.7-3.3 V with nothing plugged in).
     const std::uint8_t fl = fusb302::floating_cc();

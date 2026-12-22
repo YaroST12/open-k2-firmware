@@ -258,6 +258,13 @@ void Service::end_supply(End why) {
     if (sfuse_.armed()) sfuse_.off();
 }
 
+bool Service::own_output() {
+    const bool pd = f_.own == Own::Pd && !f_.busy && (fuse_.armed() || lim_.on());   // a charger test keeps its own load guard
+    const bool retry = retry_wait_ || raise_ || (retries_ && f_.now - retry_at_ < fuse_.cfg().retry_s * 1000u + 5000u);
+    out_ = f_.own != Own::InlinePd && f_.own != Own::InlineDpdm && (supply_.on() || (pd && f_.ready) || (out_ && (pd || cut_.busy() || retry)));
+    return out_;
+}
+
 Act Service::poll(const Facts& f) {
     const bool host_gone = host_ && !f.host;
     host_ = f.host;
