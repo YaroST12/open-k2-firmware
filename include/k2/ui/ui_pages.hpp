@@ -114,6 +114,7 @@ struct UiContext {
             uint8_t scale K2_BSS_INIT(0);                            // 0 = Auto
             uint8_t trigger K2_BSS_INIT(0);                          // 0 = Auto, 1 = Free
             bool hold K2_BSS_INIT(false);
+            bool envelope K2_BSS_INIT(false);                        // keep every column the trace covered, dark, behind it
         } ripple;
     };
     // The pending QR scan-test request (remote Cmd::QrTest op 1, k2/ui/ui_qrtest.hpp): the (version, px, quiet) of

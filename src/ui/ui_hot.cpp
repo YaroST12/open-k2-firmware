@@ -442,7 +442,7 @@ UiAction Ui::tick(uint32_t now_ms) {
     // and redraw the hold card on top afterward so no background slice punches a hole through it.
     if (hold_shown_ && chord == RebootChord::Step::None) update_hold_card(now_ms, chord);
     if (!hold_shown_ || paint_pending_) {
-        const bool period = !hold_shown_ && (now_ms - last_update_ms_ >= kPageTickMs);
+        const bool period = !hold_shown_ && (now_ms - last_update_ms_ >= (page() == Page::Ripple && menu_depth() == 0 ? RipplePage::kRefreshMs : kPageTickMs));
         if (period || paint_pending_) {
             const uint32_t t0 = now_us();
             if (period) {

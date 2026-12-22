@@ -15,6 +15,7 @@ k2.html must stay one self-contained file, so these are embedded verbatim:
   cardsteps.js / transcap.js -> <script id="cardsteps"> <script id="transcap">  a card's per-step block, the K2TD capture stream
   k2dash.js   -> <script id="k2dash">    the dashboard's report views (card, PD Spec, offers, Saved results, step curves)
   chargerfile.js -> <script id="chargerfile">  the /chargers/ file of a card (the Publish button)
+  k2scope.js  -> <script id="k2scope">   the Ripple scope's rules
 k2multi.html takes k2proto.js, k2kit.css, rig.js, k2multi.js, k2split.js and k2measure.js the same way.
 tests/test_k2proto.mjs, tests/test_ctgrid.mjs and tests/test_k2multi.mjs fail when an embed drifts. Run via `make web-sync`.
 
@@ -88,7 +89,8 @@ EMBEDS = (("script", "k2proto", "k2proto.js"), ("script", "k2kit", "k2kit.js"),
           ("script", "r-deep", "../../docs/site/r/deep.js"), ("script", "r-card", "../../docs/site/r/card.js"),
           ("script", "r-pdspec", "../../docs/site/r/pdspec.js"), ("script", "r-records", "../../docs/site/r/records.js"),
           ("script", "cardsteps", "cardsteps.js"), ("script", "transcap", "transcap.js"),
-          ("script", "k2dash", "k2dash.js"), ("script", "chargerfile", "chargerfile.js"))
+          ("script", "k2dash", "k2dash.js"), ("script", "chargerfile", "chargerfile.js"),
+          ("script", "k2scope", "k2scope.js"))
 
 
 # lists, not tuples: tests/test_reportpage.mjs takes every tuple of this file for a block of k2.html

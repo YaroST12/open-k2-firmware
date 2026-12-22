@@ -113,6 +113,9 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 - **A toggling dual-role source is logged as a floating CC line** (2026-12-22, 1.4.3-73-b4f98210, 48 V K2, a Thunderbolt 3 dock). With the K2 presenting no Rd the dock toggles; when the 5 ms Rd probe lands in its Rd phase the scan logs `Floating CC (lines 1): ... not a source`. The port is still classified "Dual-role port" and `pd attach` attaches. Log wording only; not fixed.
 - **A cable whose e-marker declares VID 0 shows `0000:0000`** (2026-12-22, same setup): the Link CABLE header and `ID` row read `0000:0000 Unknown`, against the rule that VID:PID goes through `pd::resolve_vid_pid()` and never shows zeros. Not fixed.
 - **The web test "a partial backup stops an Open-K2 flash before anything is erased" fails under load** (2026-12-22, `tests/test_flasher_page.mjs`): 1 failure in a full run at load average above 20, passes alone (about 9 s). Not diagnosed.
+- **Two statements about the hardware are wrong** (2026-12-22, found by reading the code; docs only, not fixed). (1) `docs/hardware/K2.md` says the INA226 runs the
+  fast mode with a value every 280 us. The normal mode is 16 averages, a value about every 4.5 ms; the fast mode is on during a transition capture only. (2) The 2026-12-06 entry
+  "Ripple DMA speedup" says SPI3 stays at 30 MHz. The Ripple page raises it to /2 (60 MHz) while it shows. Decide whether that is wanted: a screenshot cannot show SPI glitches.
 - **The EPR list outlived the charger's EPR offer** (2026-12-22, 1.4.2-1443-a34dc219, two K2s on two ports of a Baseus 140W). When the second K2 attached, the first got a new list 108 ms after the second's Rd: 5/9/12/15/20 V and PPS 5-16 V in place of 5/9/15/20 V, PPS 5-11 V and 5-21 V, EPR-capable bit cleared, no VBUS cut, no Hard Reset. The EPR list read before stayed (28 V, 15-28 V), and Validate PD Spec and the twin prediction read it. Fixed in 166ae996: a list with the bit cleared drops it, and it can be asked again once the bit returns; Link still shows the peak offer on purpose. **Verified on hardware 2026-12-22** (1.4.3-1-166ae996 on the 48 V K2, the 36 V K2 on the other port, both top plugs): alone, `debug epr-info status` reads 9 PDOs, held=False; after the second K2 attached, held=True (before the fix: still live); the second K2 gone, the full list came back.
 - **k2_flasher enters the bootloader before it checks `--backup-dir`** (2026-12-22): a folder that is not empty is refused, nothing is erased, but the K2 stays in the bootloader until the next flash or `reboot`. **Fixed** in 64530c40: `flash` checks `--backup-dir` before the entry and refuses a file or a folder that holds anything. Host-tested (`tests/test_flasher_backup.py`), **verified on hardware 2026-12-22** (48 V K2: refused, still in the app). Validate: with a K2 running the app, `k2_flasher.py flash <image> --auto-dfu --backup-dir <a folder that is not empty>` ends with `Backup folder refused` and the K2 still runs the app.
 - ~~**Opening a twin loses its prediction when the contract is older than 30 s**~~ (2026-12-22, 48 V K2, 1.4.2-1436, Anker A120M). The Sink library shows "Gets 60 of 140W, charger"; about 0.5 s after the page opens the K2 logs `[PD] Contract released: Rd off, unused for 30 s`, VBUS goes off, and the opened twin reads "Gets none", "Limit not offered". The pages that predict from the live charger should count as using the contract, or keep the last list. Seen 2 of 2; not fixed. **Fixed** f87f37bf (host-tested, `test_ui_twin`; **not verified on hardware**): the twin page keeps the contract in use while it predicts from a charger's list. Validate: with a contract idle 30 s or more, open a sink in the Sink library: the prediction stays, no `Contract released` line.
@@ -1596,9 +1599,10 @@ and the hardware check). A row leaves this list when its fix is merged and the h
     stats module (step 2 of "Ripple: calibrate PA1" below).
   - Slow scales (10 ms..10 s): INA226 VBUS in the transition capture's fast mode (`power::fast_begin`, a value every
     ~280 us, the current reading is stale meanwhile), decimated to the screen. Does not need the INA226 sampling plan.
-  - Needs first: the PA1 calibration (step 1 below, TOPADRE 65 W at 20 V) so the fast scales read mV.
-  - UI: a Tools page (k2-micro-gui: lab first, the user picks the design); the web Ripple card gains time/div and stats.
-  - Shell: the capture and stats reachable over `k2_remote --json` (shell-first rule).
+  - Fast scales, web card and shell: **built** (2026-12-22, `k2/ripple-scope`, 14fad2fc, 9b73416d), **not verified on hardware**. See
+    "Ripple scope rework" under "Not verified on hardware". The PA1 factor is still open (next entry).
+  - Slow scales: **not built** (2026-12-22). Fast mode changes the INA setup that the PD judgements read and freezes the current, so it
+    needs a hardware proof first; Trends already shows 10 s and longer. Estimate, not measured: 1.2 to 1.8 KB flash and about 1 KB page arena.
 - **Battery efficiency recorder**: merged (k2/battery-eff, 2026-11-13), built and host-tested, NOT hardware-verified.
   Spec and behaviour: `docs/features/BATTERY_RECORDER.md`. (User decisions 2026-11-11 and 2026-11-12: three modes Charge /
   Discharge / Round trip, wirings same port or moved, running in the background; since the ring (2026-11-20) its screen is
@@ -1800,23 +1804,15 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   - Seen on hardware (2026-11-09, HID power only, no charger): `k2_remote ripple` returns
     512 samples at every sample-time code; mid-scale ~2056 counts (AC-coupled bias), floor 44-47 counts p-p at code
     0 (1072 kS/s), 3 (366 kS/s) and 7 (60 kS/s). The floor is the same at every rate, so it is ADC/board noise.
-  - Step 1, calibrate (hardware, no code): TOPADRE 65 W on the bottom port, HID connected, hold 20 V unloaded
-    (`k2_remote pd-reread --wait 10`, then request the 20 V PDO) so the charger runs in burst mode
-    (`burst-mode-ripple-at-20v`: ~1 V swing, INA sigma ~0.70 V). Take `ripple --code 7 --png` (8.6 ms window, whole
-    burst cycles) and `--code 3` several times, and the INA samples over the same seconds (`k2_stream.py record
-    --kinds power=50`). Counts per volt = PA1 p-p counts / INA p-p volts; repeat at 5 V and 9 V on a second charger
-    to check it is linear and level-independent (AC coupling: the bias must not move with the level). Note the
-    coupling's low corner if slow bursts look sagged (droop across the window). Record the factor and the floor in mV.
-  - Step 2, firmware: a pure `k2::ripple` stats module (p-p, RMS, dominant period from zero crossings of the
-    mean-removed signal, floor subtraction; mV from the step-1 factor as one named constant) with host tests on
-    synthetic waveforms (sine, burst, noise-only -> "below floor").
-  - Step 3, UI: on the Detail (or Lines) page a ripple readout (mV p-p, frequency) refreshed on demand or every few
-    seconds (a capture pauses the ADC scan: keep it short and never during a transition capture); "< floor" when under
-    the noise. The k2-micro-gui skill applies.
+    Later finding: that figure included the mux settling of the first samples (-33 / +16 counts). The page skips four samples and calls
+    10 counts the floor; the noise without the settling is still to be measured on hardware.
+  - Step 1, calibrate: the tool is built (2026-12-22, 9b73416d, host-tested on simulated signals): `k2_remote.py ripple-cal`, procedure T31 in
+    `docs/dev/HW_TEST_PROCEDURES.md`. **Open: run it** on the TOPADRE 65 W at 20 V unloaded (`burst-mode-ripple-at-20v`), then on a second level.
+  - Steps 2 and 3, stats module and page: built (see "Ripple scope rework"). The page says "PA1" and gives the pin's millivolts until step 1 is done.
   - Step 4, charger test: a ripple figure per fixed PDO row, taken after the level settles, reported in the journal and
     card as information (no pass/fail until a threshold is agreed).
-  - Validate: host tests for the stats (red before green), `make gate`; on hardware the TOPADRE 20 V reads a p-p within
-    20 % of the INA's swing, HID-only reads "< floor", and a charger-test card shows a ripple figure per fixed PDO.
+  - Validate: after step 1 the TOPADRE 20 V reads a p-p within 20 % of the INA's swing, HID-only reads "PA1 < floor", and a
+    charger-test card shows a ripple figure per fixed PDO.
 
 - ~~**PPS coverage: floor, 20 mV steps, accuracy spread**~~ completed: f733009 + 91a9839; step walk (CUKTECH C1, IQ4), spread (card 55: +10..-49 mV) and floor (IQ4 3.3 V -> 3285 mV) verified 2026-11-10. Open: the floor's fail shape needs a source that floors; `cards show` spread print fixed in 45f170e, hardware check pending. Step walk follow-up (2026-11-10): one run failed a good charger "steps ignored" because its output creeps 20-36 mV for ~2 s after each step, so a single move can read <= 0; the walk is now judged by the 5-step total (100 +- 20 mV) and the slope over the six levels (10..30 mV/step), and only a jump of 40 mV or more fails a single step (pattern `pps-output-creep`): fixed in b1c3b7d, hardware check pending.
 - **PPS deep sweep, a separate entry in the charger-test Tests list** (2026-11-10, user decision; after the coverage row
@@ -1864,6 +1860,25 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 ## Not verified on hardware
 - **Web "Data link" section and unanswered Discover Modes** (2026-12-22, b1a9d869, a35f146e). The web section and the `NAK`, `busy` and `no reply` outcomes are host-tested only (the dock on hand answers both modes). Validate: the web Link page with the K2 on a Thunderbolt dock lists Thunderbolt 3 (mode read), DisplayPort source pins CDEF and cable 40G; on a partner that lists 0x8087 and does not answer Discover Modes the K2 reads `Thunderbolt listed, no reply` and asks once.
 - **A cable's Ra level beside an open Rp is no longer taken for the CC wire** (2026-12-22, 4d509c06, host-tested). Validate: an e-marked cable with Ra on the other CC line under a 3 A Rp: the K2 attaches on the Rp line and logs no `CC override` naming the Ra line; rerun the charger setups that made the ADC cross-check necessary (93db6035: a source whose comparator levels tie between an open and a live line). A default-USB Rp seen through a downstream sink (about 0.42 V) is no longer named by the ADC cross-check.
+- **Ripple scope rework** (2026-12-22, `k2/ripple-scope`, 14fad2fc, 9b73416d; host tests, host renders and ARM build only). Rules and
+  sources: `docs/research/ripple-scope.md`. What host renders of eight synthetic signals showed before: the trace jumped 1.3 to 12 px per
+  column between captures, a 127 mVpp burst read 22 mVpp, clipping was not marked, the digits changed up to 10 times a second, and the page
+  captured every 100 ms although its constant said 50. Now: one capture per 43 ms (86 ms at 1 and 2 ms/div), a sub-sample trigger with
+  hold-off for bursts, an exact line (no gap in 100 frames of each signal), numbers over 500 ms, "PA1" in front of the p-p, Envelope.
+  Modelled paint time per capture at SPI /2, before -> after: sine 3.6 -> 3.4 ms, burst 5.3 -> 1.0, triangle 3.1 -> 2.8, noise 3.2 -> 0.6,
+  clipped 2.9 -> 1.7, 40 Hz 2.8 -> 1.7, spike 3.1 -> 1.7, 300 kHz 5.4 -> 5.0. Image 772556 -> 774616 B (+2060), bss +0.
+  Known limit: a ripple slower than about 120 Hz has no trigger and no frequency (one capture holds less than a cycle of it).
+  - Validate (36 V K2, top plug in a Baseus 140W, nothing on the bottom port, recorder running):
+    (1) HID only, no charger: `page ripple` reads `PA1 < floor` with a grey trace; `ripple --code 0`, `3`, `7` ten times each: note the p-p
+    counts without the first four samples. If they pass 10, `kNoiseFloorCounts` must rise.
+    (2) `pdos`, then `pd request N --confirm --lease 600` for 5, 9, 15 and 20 V, idle. At each level: `page ripple`, wait 3 s, `screenshot
+    --scale 2` three times, `--json ripple --code 0` and `--code 7`. The three pictures show the same trace position; time/div and mV/div stay;
+    p-p, RMS and frequency agree with the JSON of the same rate (the page covers 500 ms, so its p-p may be higher).
+    (3) At the level with the most ripple: Envelope On for 10 s, screenshot; HOLD (long OK), turn the K2, screenshot: the same trace, grey.
+    (4) Heartbeat `stack_free` and the loop gaps (`debug loop --reset`, 30 s on the page, `debug loop`) against the Trends page; no PD
+    message is lost in the trace.
+    (5) Web card: Capture at 5 V and 20 V; its p-p and frequency agree with the K2's page.
+    (6) T31 with `ripple-cal` at each level. A refusal ("VBUS moved only ... mV") is the expected answer when the charger is quiet.
 - **UI logic and density** (2026-12-22, 7a1f7bd5, 7e1f8301, 185be356, e88107a9, `k2/ui-logic`). Seen on the 36 V K2 (2026-12-22, fw 1.4.2-1313-d299b71a, 65 W charger with VID 0x2717): every changed screen, Back and Long Back from Scan protocols to Tools, the contract `PD 5V 3A` on Link and `Used 5V` on Numbers, a stored PD Spec section two to a row. Still to validate: a live Validate PD Spec run on its own Results page. One name per thing: `Scan setup` on the K2 page, `Find modes` in Trigger, Scan protocols first in Tools and Back returns there. The contract shows the agreed current on Link, Trends and Numbers. PD Spec results and the card's PD SPEC section put two checks on a row (12 or so visible, was 6); Lines puts its four volts on two rows; the K2 page header scrolls away; Log says its verdict once and adds the contract and session rows. Validate: run Validate PD Spec, step every check with +, OK shows the limit and count.
 - **UI wording and state colours** (2026-12-22, 2509b7e5, `k2/ui-rework`). Armed cells name the action (`START?`, `DELETE?`), protocols that never reply to the Trigger scan are grey, Link marks power over the contract, group headings are font-12 overlines, `kFaint` is lighter, one wording per blocked state. Seen on the 36 V K2 (2026-12-22, 1.4.2-1305-30580717): card delete and twin delete arm as `DELETE?` and cancel with Back (5 cards, 6 twins before and after), `SEND?` on the Trigger scan, headings, `20V 3A` spacing, unit colours. Still to validate: a Trigger scan on a charger that leaves a protocol unanswered (grey dash); Tools with a load attached; draw more than the contract and see `Act` in the caution chip on Link.
 - **Device twins model SPR AVS, EPR fixed and EPR AVS, plus an AVS-after-PPS caution** (user decision 2026-12-21; `k2/twin-avs-epr` bd27a198, a1dd8bf4, b4bcffa0, a4b825bf, bbd6413a and b678706b; review fixes 1dbf9864, dd2fec05, 846a2f32, 610f3a52, d12a02c0, 22eae91b, 2763785c, efd047b8; host tests only, **not verified on hardware**). Text +2980 B, bss +64 B over main a2f716de (flash image free 4744 B after, 7724 B before); main-loop stack worst 7456 B (main 7432 B), PSP 1464 B free.

@@ -15,6 +15,15 @@
   F.saved = [{ seq: 1, name: "Cable A", vid: 0x1111, pid: 0x2222 }];
   F.cards = [{ no: 1, name: "Baseus", pass: 3, fail: 0, skip: 1, vid: 0x2B1D, pid: 0x1234, pdos: 7, runs: 2, state: "done", level: "deep" }];
   F.spoof = { active: false, seq: 0, requests: 0, replies: 0 };
+  // The ripple input: a 2 ms cycle holding a 200 us burst of 100 kHz, 60 counts each way, sampled at the asked rate from a moving start.
+  F.ripple = { looks: [], fn: function (t) { var p = t % 2e-3; return p < 2e-4 ? 60 * Math.sin(2 * Math.PI * 1e5 * p) : 0; } };
+  R.ripple = async function (code) {
+    var ns = [933, 1400, 1800, 2800, 3667, 4600, 5600, 16800][code], t = F.ripple.looks.length * 0.37e-3, s = [];
+    F.ripple.looks.push(code);
+    for (var i = 0; i < 512; i++) s.push(Math.round(2056 + F.ripple.fn(t + i * ns * 1e-9)));
+    await new Promise(function (r) { setTimeout(r, 20); });
+    return { code: code, period_ns: ns, count: 512, samples: s };
+  };
 
   // F.seed(): opt-in worst-case data for the page bodies (layout sweep, screenshots): the longest values each field can show.
   // Off by default, so the page tests keep their three-PDO idle K2.

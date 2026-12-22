@@ -10,6 +10,7 @@
 #include "k2/ui/kit.hpp"
 #include "k2/ui/value_edit.hpp"
 #include "k2/ui/ui_viewport.hpp"
+#include "k2/ui/trunc.hpp"
 
 namespace k2 {
 
@@ -21,7 +22,8 @@ constexpr int16_t kPlotX = 2;
 constexpr int16_t kPlotY = 46;
 
 constexpr int16_t kRow1Y = 4;
-constexpr uint8_t kSettingRows = 4;   // Capture, Time / div, Scale, Trigger
+constexpr uint8_t kSettingRows = 5;   // Capture, Time / div, Scale, Trigger, Envelope
+constexpr int16_t kMarkW = 4;         // the window's extremes: a dash this long at the left edge
 constexpr int16_t kRow2Y = 26;
 
 int16_t plot_w_for(const Surface &S) {
@@ -36,9 +38,9 @@ bool budget_ok(PaintBudget *bg, int px, bool fill = false) {
     return !bg || bg->admit(px, true, fill);
 }
 
-uint32_t hash_chips(uint8_t tb, bool is_auto, uint8_t sc, bool hold) {
-    return 1u + (uint32_t{tb} << 9) + (is_auto ? (1u << 8) : 0u) + (uint32_t{sc} << 4) + (hold ? 1u : 0u);
-}
+// What the numbers and the picture can be trusted for, under the row it limits.
+constexpr const char *kNotes[] = {K2_P("Sees ripple up to 500kHz"), K2_P("PA1 pin mV, not VBUS mV")};
+static_assert(all_fit_p(kNotes, kLabelAdv, kit::kNoteMaxPx), "a note is wider than the row note");
 
 }  // namespace
 
@@ -61,17 +63,24 @@ void RipplePage::build_row(void *ctx, int index, bool focused, kit::RowSpec &out
         out.text = K2_PSV("Time / div");
         strpack::assign_sv(out.tail, ripple::timebase_menu_label(cfg.timebase));
         out.tail_color = kDim;
+        strpack::assign_sv(out.note, kNotes[0]);
         break;
     case 2:
         out.text = K2_PSV("Scale");
         strpack::assign_sv(out.tail, ripple::kScaleMenu[sc]);
         out.tail_color = kDim;
+        if constexpr (!ripple::kCalibrated) strpack::assign_sv(out.note, kNotes[1]);
         break;
     case 3:
-    default:
         out.text = K2_PSV("Trigger");
         out.tail = free_trig ? "Free"sv : "Auto"sv;
         out.tail_color = kDim;
+        break;
+    case 4:
+    default:
+        out.text = K2_PSV("Envelope");
+        out.tail = cfg.envelope ? "On"sv : "Off"sv;
+        out.tail_color = cfg.envelope ? kOk : kDim;
         break;
     }
 }
@@ -112,17 +121,37 @@ void RipplePage::invalidate() {
 
 // Every plot column repaints from the left on the next pass.
 void RipplePage::forget_plot() {
-    for (ripple::ColSpan &c : shown_) c = {kNoCol, kNoCol};
+    for (ripple::ColSpan &c : shown_) c = {ripple::kNoCol, ripple::kNoCol};
     plot_col_ = 0;
     last_trace_ink_ = 0;
     plot_dirty_ = true;
 }
 
-// The scope view laid out for screen `S` with every paint cache dropped (the caller grounds the screen).
-void RipplePage::reset_scope(const Surface &S) {
+void RipplePage::clear_env() {
+    for (ripple::ColSpan &c : env_) c = {ripple::kNoCol, ripple::kNoCol};
+    forget_plot();
+}
+
+// The plot takes the size of screen `S`. A held picture has no next capture to be drawn from, so it is stretched to fit.
+void RipplePage::fit_screen(const Surface &S) {
+    if (screen_w_ != 0 && screen_w_ != S.w) {
+        const Surface was{0, 0, screen_w_, screen_h_};
+        const uint16_t w0 = static_cast<uint16_t>(plot_w_for(was)), w1 = static_cast<uint16_t>(plot_w_for(S));
+        const uint8_t h0 = static_cast<uint8_t>(plot_h_for(was)), h1 = static_cast<uint8_t>(plot_h_for(S));
+        ripple::refit(cols_, w0, w1, h0, h1);
+        ripple::refit(env_, env_cells(w0), env_cells(w1), h0, h1);
+        ripple::refit({&marks_, 1}, 1, 1, h0, h1);
+    }
+    if (screen_w_ == 0) clear_env();
+    redraw_ = true;
     screen_w_ = S.w;
     screen_h_ = S.h;
     init_fields(S);
+}
+
+// The scope view laid out for screen `S` with every paint cache dropped (the caller grounds the screen).
+void RipplePage::reset_scope(const Surface &S) {
+    fit_screen(S);
     frame_ok_ = false;
     chip_sig_ = 0;
     forget_plot();
@@ -182,6 +211,7 @@ void RipplePage::edit_step(int dir) {
     if (settings_sel_ == 1) cfg.timebase = static_cast<uint8_t>(kit::edit_step(cfg.timebase, ripple::kTimebaseSettingCount, dir));
     else cfg.scale = static_cast<uint8_t>(kit::edit_step(cfg.scale, ripple::kScaleCount, dir));
     if (!cfg.hold) cap_due_ = true;
+    redraw_ = true;
     ctx_.rows.invalidate();
 }
 
@@ -191,65 +221,83 @@ bool RipplePage::can_edit_step(int dir) const {
                               : kit::edit_can_step(cfg.scale, ripple::kScaleCount, dir);
 }
 
+void RipplePage::set_marks(uint16_t vref) {
+    const ripple::Scale sc(meter_.center_q4, mv_per_div_, vref, static_cast<uint8_t>(plot_h_for(ctx_.screen)));
+    const ripple::ColSpan m{sc.row(meter_.hi * 16u), sc.row(meter_.lo * 16u)};
+    if (m == marks_) return;
+    marks_ = m;
+    for (int x = 0; x < kMarkW; x++) shown_[x] = {ripple::kNoCol, ripple::kNoCol};
+    plot_dirty_ = true;
+}
+
 void RipplePage::take_sample(uint32_t now_ms) {
     last_cap_ms_ = now_ms;
     cap_due_ = false;
     if (scratch::held()) return;
-    auto &cfg = ctx_.keep.ripple;
-    const bool is_auto_tb = cfg.timebase == 0;
-    const uint8_t tb = is_auto_tb ? (active_tb_ < ripple::kTimebaseCount ? active_tb_ : ripple::kDefaultTimebase)
-                                  : (cfg.timebase - 1 < ripple::kTimebaseCount ? static_cast<uint8_t>(cfg.timebase - 1)
-                                                                               : ripple::kDefaultTimebase);
-    const uint8_t sc = cfg.scale < ripple::kScaleCount ? cfg.scale : 0;
+    const auto &cfg = ctx_.keep.ripple;
+    const bool auto_tb = cfg.timebase == 0;
+    const uint8_t was_tb = time_.tb;
+    if (!auto_tb) time_.tb = static_cast<uint8_t>(std::min<int>(cfg.timebase, ripple::kTimebaseCount) - 1);
+    const uint8_t tb = time_.tb, code = ripple::kTimebases[tb].sample_code;
     const auto trig = static_cast<ripple::Trigger>(cfg.trigger & 1u);
+    const uint16_t vref = ctx_.analog ? ctx_.analog->vref_raw : 0;
+    if (tb != was_tb) probe_due_ = redraw_ = true;
 
-    using Buf = std::array<uint16_t, adc::kRippleSamples>;
-    scratch::acquire(K2_P("ripple_ui"));
-    Buf &buf = scratch::as<Buf>();
-    const uint32_t period_ns = adc::capture_ripple(buf, ripple::kTimebases[tb].sample_code);
-    if (period_ns == 0) {
-        scratch::release();
+    struct Work {
+        std::array<uint16_t, adc::kRippleSamples> buf;
+        std::array<uint16_t, ripple::kWorkSize> cross;
+    };
+    const scratch::Lease lease(K2_P("ripple_ui"));
+    Work &w = scratch::as<Work>();
+    if (code != 0 && probe_due_) {
+        const ripple::Shot fast = ripple::analyze(w.buf, adc::capture_ripple(w.buf, 0), tb, ripple::Trigger::Free, w.cross);
+        probe_hz_ = fast.pp() * 2 >= meter_.hi - meter_.lo ? fast.freq_hz : 0;
+        probe_due_ = false;
+    }
+    const ripple::Shot shot = ripple::analyze(w.buf, adc::capture_ripple(w.buf, code), tb, trig, w.cross);
+    if (!shot.valid) return;
+    const uint32_t hz = ripple::trusted_freq(code, shot.freq_hz, probe_hz_);
+    const bool closed = meter_.add(shot, hz, vref, now_ms);
+    if (closed) probe_due_ = true;
+    if (auto_tb && time_.step(closed ? meter_.out.freq_hz : hz, closed ? meter_.out.below_floor : shot.below_floor(), closed)) {
+        probe_due_ = redraw_ = cap_due_ = true;   // this capture was taken for the old window
         return;
     }
-    const uint16_t vref = ctx_.analog ? ctx_.analog->vref_raw : 0;
-    stats_ = ripple::analyze(buf, period_ns, vref, tb, trig);
-    uint8_t used_tb = tb;
-    if (is_auto_tb) {
-        const uint8_t next_tb = ripple::resolve_auto_timebase(tb, stats_);
-        if (next_tb != tb) {
-            active_tb_ = next_tb;
-            if (ripple::kTimebases[next_tb].sample_code == ripple::kTimebases[tb].sample_code) {
-                used_tb = next_tb;
-                stats_ = ripple::analyze(buf, period_ns, vref, used_tb, trig);
-            } else {
-                cap_due_ = true;
-            }
-        } else {
-            active_tb_ = tb;
-        }
+
+    const uint16_t was_mv = mv_per_div_;
+    if (cfg.scale != 0 && cfg.scale < ripple::kScaleCount) {
+        mv_per_div_ = ripple::kScaleMv[cfg.scale];
     } else {
-        active_tb_ = tb;
+        const int32_t up = (closed ? meter_.hi : shot.hi) * 16 - meter_.center_q4, down = meter_.center_q4 - (closed ? meter_.lo : shot.lo) * 16;
+        mv_per_div_ = ripple::auto_mv_per_div(was_mv, ripple::counts_to_mv(std::max(up, down), vref), closed);
     }
-    const int32_t peak_mv = std::max(stats_.max_ac_mv, -stats_.min_ac_mv);
-    mv_per_div_ = ripple::resolve_mv_per_div(sc, peak_mv);
-    const int16_t pw = plot_w_for(ctx_.screen);
-    const int16_t ph = plot_h_for(ctx_.screen);
-    ripple::project(buf, period_ns, vref, stats_, used_tb, mv_per_div_, static_cast<uint8_t>(ph),
-                    std::span<ripple::ColSpan>(cols_.data(), static_cast<size_t>(pw)));
-    scratch::release();
+    if (mv_per_div_ != was_mv) redraw_ = true;
+    if (redraw_) clear_env();
+    if (closed || redraw_) set_marks(vref);
+    const bool worse = shot.trig < drawn_trig_ || (shot.trig == 0 && trig == ripple::Trigger::Auto);
+    if (!redraw_ && worse && now_ms - last_draw_ms_ < (meter_.out.freq_hz ? ripple::kWaitTriggerMs : ripple::kFreeRunMs)) return;
+    drawn_trig_ = shot.trig;
+
+    const std::span<ripple::ColSpan> cols(cols_.data(), static_cast<size_t>(plot_w_for(ctx_.screen)));
+    ripple::project(w.buf, shot, ripple::Scale(meter_.center_q4, mv_per_div_, vref, static_cast<uint8_t>(plot_h_for(ctx_.screen))), cols);
+    if (cfg.envelope)
+        for (size_t x = 0; x < cols.size(); x++)
+            if (ripple::widen(env_[x / kEnvStep], cols[x])) {
+                const auto first = shown_.begin() + static_cast<std::ptrdiff_t>(x - x % kEnvStep);
+                std::fill(first, std::min(first + kEnvStep, shown_.end()), ripple::ColSpan{ripple::kNoCol, ripple::kNoCol});
+            }
+    last_draw_ms_ = now_ms;
+    redraw_ = false;
     have_sample_ = true;
     plot_col_ = 0;
     plot_dirty_ = true;
 }
 
+// HOLD, time/div and mV/div as drawn; "A" = picked by the K2.
 void RipplePage::draw_chips() {
     const auto &cfg = ctx_.keep.ripple;
-    const bool is_auto_tb = cfg.timebase == 0;
-    const uint8_t tb = is_auto_tb ? (active_tb_ < ripple::kTimebaseCount ? active_tb_ : ripple::kDefaultTimebase)
-                                  : (cfg.timebase - 1 < ripple::kTimebaseCount ? static_cast<uint8_t>(cfg.timebase - 1)
-                                                                               : ripple::kDefaultTimebase);
-    const uint8_t sc = cfg.scale < ripple::kScaleCount ? cfg.scale : 0;
-    const uint32_t sig = hash_chips(tb, is_auto_tb, sc, cfg.hold);
+    const uint32_t sig = 1u + (cfg.hold ? 2u : 0u) + (cfg.timebase ? 4u : 0u) + (cfg.scale ? 8u : 0u) + (uint32_t{time_.tb} << 4) +
+                         (uint32_t{mv_per_div_} << 8);
     if (sig == chip_sig_) return;
 
     const Surface &S = ctx_.screen;
@@ -258,19 +306,22 @@ void RipplePage::draw_chips() {
     gfx_fill(S, kClearX, static_cast<int16_t>(kRow2Y - 1), static_cast<int16_t>(S.w - kClearX), 16, kBg);
 
     int16_t x = static_cast<int16_t>(S.w - 4);
-    auto place_right = [&](const char *txt, uint16_t fill, uint16_t ink, bool framed) {
-        const int16_t w = static_cast<int16_t>(std::string_view(txt).size() * kLabelFont.adv + 8);
-        x = static_cast<int16_t>(x - w);
-        if (framed) kit::draw_chip_frame(S, x, static_cast<int16_t>(kRow2Y - 1), txt, fill, ink, kBg);
-        else kit::draw_chip(S, x, static_cast<int16_t>(kRow2Y - 1), txt, fill, ink);
-        x = static_cast<int16_t>(x - 3);
+    const auto place_right = [&](std::string_view txt, uint16_t frame, uint16_t ink) {
+        x = static_cast<int16_t>(x - (static_cast<int16_t>(txt.size()) * kLabelFont.adv + 8));
+        if (frame == kCaution) kit::draw_chip(S, x, static_cast<int16_t>(kRow2Y - 1), txt, frame, ink);
+        else kit::draw_chip_frame(S, x, static_cast<int16_t>(kRow2Y - 1), txt, frame, ink, kBg);
+        x = static_cast<int16_t>(x - 2);
     };
-    if (cfg.hold) place_right("HOLD", kCaution, kBg, false);
-    place_right(ripple::kScaleLabel[sc], kRule, kDim, true);
-    StrBuf<12> tb_chip;
-    if (is_auto_tb) tb_chip.put("A ");
-    tb_chip.put(ripple::kTimebases[tb].label);
-    place_right(tb_chip.c_str(), kRule, kAccent, true);
+    if (cfg.hold) place_right("HOLD", kCaution, kBg);
+    StrBuf<12> chip;
+    if (cfg.scale == 0) chip.put("A ");
+    if (mv_per_div_ >= 1000) chip.put("1V");
+    else if (mv_per_div_ != 0) chip.put_u32(mv_per_div_).put("mV");
+    if (mv_per_div_ != 0) place_right(chip.view(), kRule, kDim);
+    chip.clear();
+    if (cfg.timebase == 0) chip.put("A ");
+    chip.put(ripple::kTimebases[time_.tb].label);
+    place_right(chip.view(), kRule, kAccent);
     chip_sig_ = sig;
 }
 
@@ -301,10 +352,19 @@ void RipplePage::draw_col(const Surface &S, int16_t x, int16_t plot_w, int16_t p
             if (q3y >= y0 && q3y <= y1) buf[q3y - y0] = kRule;
         }
     }
+    const auto put = [&](int16_t from, int16_t to, uint16_t ink) {
+        for (int16_t y = std::max(y0, from); y <= std::min(y1, to); y++) buf[y - y0] = ink;
+    };
+    if (const ripple::ColSpan env = env_[static_cast<size_t>(x / kEnvStep)]; ctx_.keep.ripple.envelope && env.lo != ripple::kNoCol) put(env.lo, env.hi, kOkT);
+    if (x < kMarkW && have_sample_) {
+        put(marks_.lo, marks_.lo, kDim);
+        put(marks_.hi, marks_.hi, kDim);
+    }
     if (col.lo <= col.hi && col.hi < plot_h) {
-        const int16_t t0 = std::max<int16_t>(y0, col.lo);
-        const int16_t t1 = std::min<int16_t>(y1, col.hi);
-        for (int16_t y = t0; y <= t1; y++) buf[y - y0] = trace_ink;
+        put(col.lo, col.hi, trace_ink);
+        // Off the scale: the edge the trace ran into says so.
+        if (col.lo == 0 && y0 == 0) buf[0] = kCaution;
+        if (col.hi == plot_h - 1 && y1 == col.hi) buf[span_h - 1] = kCaution;
     }
 
     gfx_stream_col(S, static_cast<int16_t>(kPlotX + x), static_cast<int16_t>(kPlotY + y0), span_h, buf);
@@ -325,19 +385,19 @@ bool RipplePage::paint_plot() {
     if (!plot_dirty_) return true;
 
     const bool hold = ctx_.keep.ripple.hold;
-    const uint16_t trace_ink = !have_sample_ ? kRule : hold ? kStale : stats_.below_floor ? kDim : kOk;
+    const uint16_t trace_ink = !have_sample_ ? kRule : hold ? kStale : meter_.out.below_floor ? kDim : kOk;
     if (trace_ink != last_trace_ink_) {
         forget_plot();
         last_trace_ink_ = trace_ink;
     }
     for (int16_t x = static_cast<int16_t>(plot_col_); x < plot_w; x++) {
         const ripple::ColSpan want = have_sample_ ? cols_[x]
-                                                  : ripple::ColSpan{static_cast<uint8_t>(plot_h / 2),
-                                                                    static_cast<uint8_t>(plot_h / 2)};
-        if (shown_[x].lo == want.lo && shown_[x].hi == want.hi) continue;
+                                                  : ripple::ColSpan{static_cast<uint8_t>((plot_h - 1) / 2),
+                                                                    static_cast<uint8_t>((plot_h - 1) / 2)};
+        if (shown_[x] == want) continue;
         int16_t y0 = 0;
         int16_t y1 = static_cast<int16_t>(plot_h - 1);
-        if (shown_[x].lo != kNoCol) {
+        if (shown_[x].lo != ripple::kNoCol) {
             int16_t lo = plot_h;
             int16_t hi = -1;
             auto expand = [&](ripple::ColSpan s) {
@@ -391,27 +451,26 @@ void RipplePage::update(uint32_t now_ms) {
     const Surface &S = ctx_.screen;
     const auto &cfg = ctx_.keep.ripple;
     if (S.w != screen_w_ || S.h != screen_h_) {
-        screen_w_ = S.w;
-        screen_h_ = S.h;
-        init_fields(S);
+        fit_screen(S);
         invalidate();
         if (!cfg.hold) cap_due_ = true;
     }
 
-    if (!cfg.hold && (cap_due_ || !have_sample_ || now_ms - last_cap_ms_ >= kRefreshMs)) {
+    // A picture is painted to its last column before the next capture, so two captures never share the screen.
+    if (!cfg.hold && (cap_due_ || !have_sample_ || (!plot_dirty_ && now_ms - last_cap_ms_ >= (ripple::kTimebases[time_.tb].sample_code == 7 ? 2 * kRefreshMs : kRefreshMs)))) {
         take_sample(now_ms);
     }
 
     StrBuf<16> vpp_s, freq_s, vrms_s;
     if (have_sample_) {
-        ripple::fmt_vpp(stats_, vpp_s);
-        ripple::fmt_freq(stats_, freq_s);
-        ripple::fmt_vrms(stats_, vrms_s);
+        ripple::fmt_vpp(meter_.out, vpp_s);
+        ripple::fmt_freq(meter_.out, freq_s);
+        ripple::fmt_vrms(meter_.out, vrms_s);
     } else {
         vpp_s.put("n/a");   // one dim word for the readout, its companions stay blank (never "--")
     }
-    const uint16_t vpp_ink = !have_sample_ || stats_.below_floor ? kDim : cfg.hold ? kStale : kText;
-    const uint16_t freq_ink = !have_sample_ || stats_.below_floor || stats_.freq_hz == 0 ? kDim : cfg.hold ? kStale : kAccent;
+    const uint16_t vpp_ink = !have_sample_ || meter_.out.below_floor ? kDim : meter_.out.clipped ? kCaution : cfg.hold ? kStale : kText;
+    const uint16_t freq_ink = !have_sample_ || meter_.out.freq_hz == 0 ? kDim : cfg.hold ? kStale : kAccent;
     if (vpp_ink != vpp_ink_) { vpp_ink_ = vpp_ink; vpp_f_.set_colors(vpp_ink, kBg); vpp_f_.invalidate(); }
     vpp_f_.draw(vpp_s.c_str());
     if (freq_ink != freq_ink_) { freq_ink_ = freq_ink; freq_f_.set_colors(freq_ink, kBg); freq_f_.invalidate(); }
@@ -450,6 +509,7 @@ bool RipplePage::on_event(Event e) {
         }
         if (e.button == Button::Ok) {
             if (settings_sel_ == 0) cfg.hold = !cfg.hold;
+            else if (settings_sel_ == 4) { cfg.envelope = !cfg.envelope; clear_env(); }
             else cfg.trigger = static_cast<uint8_t>((cfg.trigger + 1) & 1u);
             if (!cfg.hold) cap_due_ = true;
             ctx_.rows.invalidate();
