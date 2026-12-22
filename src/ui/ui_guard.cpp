@@ -29,14 +29,16 @@ enum class Fmt : uint8_t { Mv, Ma, Dw, Mwh, Mah, Ms, Sec, Count, Curve, Inline }
 struct Item {
     const char *name;
     Fmt fmt;
-    int32_t min, max, first, coarse, fine;                // first: what + gives from Off (0 = the row has no Off)
+    uint16_t min;
+    int32_t max;
+    uint16_t first, coarse, fine;                         // first: what + gives from Off (0 = the row has no Off)
     const char *note;
 };
-constexpr int32_t kMsList[] = {1, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000};
-constexpr int32_t kBlankList[] = {0, 100, 200, 500, 1000, 2000, 5000};
-constexpr int32_t kTimeList[] = {0, 60, 300, 600, 1800, 3600, 7200, 10800, 14400, 21600, 28800, 43200};
-constexpr int32_t kTailList[] = {10, 30, 60, 120, 300, 600};
-struct List { const int32_t *v; int n; };
+constexpr uint16_t kMsList[] = {1, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000};
+constexpr uint16_t kBlankList[] = {0, 100, 200, 500, 1000, 2000, 5000};
+constexpr uint16_t kTimeList[] = {0, 60, 300, 600, 1800, 3600, 7200, 10800, 14400, 21600, 28800, 43200};
+constexpr uint16_t kTailList[] = {10, 30, 60, 120, 300, 600};
+struct List { const uint16_t *v; int n; };
 
 // Volts .. StartA, in Id order. The coarse and fine steps of a value with both are named in the open row's note.
 constexpr Item kItems[] = {
@@ -231,7 +233,7 @@ void GuardPage::step(int dir) {
     if (id == Volts) hi = std::min<int32_t>(hi, static_cast<int32_t>(sv().facts().cap_mv));
     if (it.first && v == 0) v = dir > 0 ? it.first : 0;
     else if (it.first && dir < 0 && v <= it.min) v = 0;
-    else v = std::clamp(dir > 0 ? (v / st + 1) * st : (v - 1) / st * st, it.min, hi);   // on the step's grid
+    else v = std::clamp<int32_t>(dir > 0 ? (v / st + 1) * st : (v - 1) / st * st, it.min, hi);   // on the step's grid
     put(id, v);
 }
 
