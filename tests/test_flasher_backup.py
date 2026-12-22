@@ -18,6 +18,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 
@@ -429,6 +430,53 @@ class FlashWithBackup(unittest.TestCase):
             self.go(u, fw=SimpleNamespace(app=bytes(app)))
         self.assertEqual([c[0] for c in u.calls], ["backup"])
         self.assertIn("nothing was erased", str(ctx.exception))
+
+
+class BackupDirBeforeTheBootloader(unittest.TestCase):
+    """flash --auto-dfu leaves the K2 in the bootloader, so a folder the backup will refuse is refused first."""
+
+    def run_flash(self, *extra):
+        args = kf.build_parser().parse_args(["flash", "x.k2", "--auto-dfu", *extra])
+        err = io.StringIO()
+        with mock.patch.object(kf, "RealDfuEnv"), \
+                mock.patch.object(kf, "ensure_dfu", side_effect=kf.DfuEntryError("stub")) as dfu, \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit) as ctx:
+            kf.run(args, None)
+        self.assertEqual(ctx.exception.code, 1)
+        return dfu, err.getvalue()
+
+    def refused(self, path, words):
+        dfu, err = self.run_flash("--backup-dir", str(path))
+        dfu.assert_not_called()
+        self.assertIn(words, err)
+        self.assertIn("Nothing was done to the K2", err)
+
+    def test_a_folder_that_is_not_empty_is_refused_first(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "old.bin").write_bytes(b"x")
+            self.refused(d, "not empty")
+            self.assertEqual((Path(d) / "old.bin").read_bytes(), b"x")
+
+    def test_a_file_in_place_of_the_folder_is_refused_first(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "bk"
+            f.write_bytes(b"x")
+            self.refused(f, "not a directory")
+            self.refused(f / "sub", "Not a directory")
+
+    def test_a_new_or_empty_folder_goes_on_to_the_bootloader(self):
+        with tempfile.TemporaryDirectory() as d:
+            for path in (Path(d), Path(d) / "a" / "b"):
+                dfu, _ = self.run_flash("--backup-dir", str(path))
+                dfu.assert_called_once()
+                self.assertTrue(path.is_dir())
+
+    def test_no_backup_does_not_look_at_the_folder(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "old.bin").write_bytes(b"x")
+            dfu, _ = self.run_flash("--no-backup", "--backup-dir", d)
+            dfu.assert_called_once()
 
 
 if __name__ == "__main__":
