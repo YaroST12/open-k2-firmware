@@ -84,7 +84,7 @@ constexpr std::uint8_t idx_to_byte(int idx) {
 // constexpr so compile-time round-trip static_asserts and width checks run the exact same code.
 class Reader {
 public:
-    constexpr explicit Reader(const char *s) : p_(s) {
+    [[gnu::noinline]] constexpr explicit Reader(const char *s) : p_(s) {   // one copy: ~30 sites
         if consteval {
             for (auto &x : stk_) x = 0;
         }
