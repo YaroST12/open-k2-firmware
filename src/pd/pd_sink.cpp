@@ -32,7 +32,8 @@ constexpr std::uint32_t build_vdm_header(std::uint16_t svid, bool structured, st
 }
 
 // A Vendor_Defined SOP message out of the readout engine's words (one tx slot, like everything else).
-static TxMsg vdm_txmsg(const AppleVdm& v, std::uint8_t rev) {
+// Never inlined: pinned by name (tools/zw_hot.txt).
+[[gnu::noinline]] static TxMsg vdm_txmsg(const AppleVdm& v, std::uint8_t rev) {
     TxMsg m;
     m.header = make_header(kMsgVendorDefined, v.n, rev);
     m.len = std::uint8_t(v.n * 4);
@@ -600,22 +601,21 @@ Err Sink::request_source_caps(std::uint32_t now) {
         return Err::Busy;
     if (txok_.hold(rev_, now)) return Err::Busy;   // a sink-initiated message: SinkTxNG (1.5 A) means the source asks us to wait
     txok_.sent();
-#if K2_OPPO_PROBE
     queue_get_caps(now);
     return Err::Ok;
 }
 
-void Sink::queue_get_caps(std::uint32_t now) {
-#endif
+[[gnu::noinline]] void Sink::send_ctl(std::uint8_t type) {
     TxMsg m;
-    m.header = make_header(kCtlGetSourceCap, 0, rev_);
+    m.header = make_header(type, 0, rev_);
     queue(m);
+}
+
+void Sink::queue_get_caps(std::uint32_t now) {
+    send_ctl(kCtlGetSourceCap);
     get_cap_sent_ = true;
     refresh_pending_ = true;
     refresh_deadline_ = now + kGetCapAnswerMs;
-#if !K2_OPPO_PROBE
-    return Err::Ok;
-#endif
 }
 
 // The gate of a sink-initiated question (Get_PPS_Status, Get_Revision): one negotiation at a time and SinkTxOK. Ok = it may go now.
@@ -635,9 +635,7 @@ Err Sink::request_revision(std::uint32_t now) {
     update_rev();
     if (caps_ && rev_ < 2) return Err::BadChoice;   // Get_Revision is a PD 3 message
     if (const Err e = ask_gate(now); e != Err::Ok) return e;
-    TxMsg m;
-    m.header = make_header(kCtlGetRevision, 0, rev_);
-    queue(m);
+    send_ctl(kCtlGetRevision);
     return Err::Ok;
 }
 
@@ -645,9 +643,7 @@ Err Sink::request_source_cap_ext(std::uint32_t now) {
     update_rev();
     if (caps_ && rev_ < 2) return Err::BadChoice;   // Get_Source_Cap_Extended is a PD 3 message
     if (const Err e = ask_gate(now); e != Err::Ok) return e;
-    TxMsg m;
-    m.header = make_header(kCtlGetSourceCapExt, 0, rev_);
-    queue(m);
+    send_ctl(kCtlGetSourceCapExt);
     sce_ask_ = true;
     return Err::Ok;
 }
@@ -658,9 +654,7 @@ Err Sink::request_pps_status(std::uint32_t now) {
     pps_ = PpsAnswer{};   // before the queue: its TX_START stamp (on_tx_result) must survive
     pps_.seq = seq;
     pps_.ask = PpsAsk::Pending;
-    TxMsg m;
-    m.header = make_header(kCtlGetPpsStatus, 0, rev_);
-    queue(m);
+    send_ctl(kCtlGetPpsStatus);
     pps_deadline_ = now + kPpsStatusAnswerMs;
     return Err::Ok;
 }
@@ -1408,7 +1402,8 @@ void Sink::on_vbus(std::int32_t mv, std::uint32_t now) {
     if (!falling) begin_abort(SinkResult::Aborted, now);
 }
 
-void Sink::tick(std::uint32_t now) {
+// Never inlined: pinned by name (tools/zw_hot.txt).
+[[gnu::noinline]] void Sink::tick(std::uint32_t now) {
     if (retx_pending_ && now >= retx_at_ && !tx_pending_) {
         retx_pending_ = false;
         queue(last_tx_);
@@ -1463,12 +1458,7 @@ void Sink::tick(std::uint32_t now) {
     auto due = [now](std::uint32_t t) { return std::int32_t(now - t) >= 0; };
     if (sr_wait_ && !tx_pending_ && due(sr_at_)) {   // the source is silent after our Soft_Reset: ask for its caps once
         sr_wait_ = false;
-        TxMsg m;
-        m.header = make_header(kCtlGetSourceCap, 0, rev_);
-        queue(m);
-        get_cap_sent_ = true;
-        refresh_pending_ = true;   // the same answer window as a Refresh: soft_reset_pending() ends with it
-        refresh_deadline_ = now + kGetCapAnswerMs;
+        queue_get_caps(now);   // the same answer window as a Refresh: soft_reset_pending() ends with it
         return;
     }
     if (refresh_pending_ && due(refresh_deadline_)) {   // a silent source: the answer window of our Refresh is over
@@ -1767,15 +1757,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
             if (num_do >= 2 && payload.size() >= 8)
                 w8 = k2::le::get32(&payload[4]);
             if (w8 == 1) {
-                xiaomi_authed_ = true;
-                st_.xiaomi_authed = true;
-                xiaomi_cmd_ = cmd;
-                xm_.authed = true; xm_.authed_at = now; xm_.reannounced = false; xm_.reannounce_at = 0;
-                note_xiaomi_finish(0x08);
-                TxMsg m;
-                m.header = make_header(kCtlGetSourceCap, 0, rev_);
-                queue(m);
-                get_cap_sent_ = true;
+                xiaomi_finish(0x08, cmd, now);
             } else {
                 const std::array<std::uint32_t, 2> vdos = {0x2717010Au, 0x00000001u};
                 send_xiaomi_vdm_reply(cmd, std::span<const std::uint32_t>(vdos), now);
@@ -1786,17 +1768,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
             // RX 0x2717020A (the CUKTECH-style finish after our 0x2717010A): mark authed and fetch
             // the re-announced caps. Idempotent with a 0x27170208-payload-1 finish: the authed chain
             // already asked for the caps, a second Get_Source_Cap could land inside that AMS.
-            if (!xiaomi_authed_) {
-                xiaomi_authed_ = true;
-                st_.xiaomi_authed = true;
-                xiaomi_cmd_ = cmd;
-                xm_.authed = true; xm_.authed_at = now; xm_.reannounced = false; xm_.reannounce_at = 0;
-                note_xiaomi_finish(0x0A);
-                TxMsg m;
-                m.header = make_header(kCtlGetSourceCap, 0, rev_);
-                queue(m);
-                get_cap_sent_ = true;
-            }
+            if (!xiaomi_authed_) xiaomi_finish(0x0A, cmd, now);
             break;
         }
         default:
@@ -1806,7 +1778,13 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
 
 // The chain finished at `step`: keep the SPR list in force now, the offer before the source's re-announce (diagnostics and the
 // charger test's unlock diff only; nothing in the sink reads it back).
-void Sink::note_xiaomi_finish(std::uint8_t step) {
+void Sink::xiaomi_finish(std::uint8_t step, std::uint8_t cmd, std::uint32_t now) {
+    xiaomi_authed_ = true;
+    st_.xiaomi_authed = true;
+    xiaomi_cmd_ = cmd;
+    xm_.authed = true; xm_.authed_at = now; xm_.reannounced = false; xm_.reannounce_at = 0;
+    send_ctl(kCtlGetSourceCap);
+    get_cap_sent_ = true;
     xm_.finish = step;
     xm_.pre = {};
     xm_.n_pre = 0;

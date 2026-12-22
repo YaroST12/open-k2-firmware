@@ -561,12 +561,14 @@ private:
     void answer_reannounce(std::uint32_t now);
     void update_rev();
     void on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, std::uint32_t now);
-    void note_xiaomi_finish(std::uint8_t step);
     void send_xiaomi_vdm_reply(std::uint8_t cmd, std::span<const std::uint32_t> vdos, std::uint32_t now);
     // Requests are answered only by a live Pd-mode sink that is the line's only sink (gives_sink_cap_ implies answers_sop_).
     bool answers_requests() const { return gives_sink_cap_ && answers_sop_; }
     void answer(const TxMsg& m) { ans_ = m; ans_pending_ = true; }
     void answer_ctl(std::uint8_t type);     // 0 = nothing
+    void send_ctl(std::uint8_t type);       // queue a control message of our own
+    void queue_get_caps(std::uint32_t now);   // the Get_Source_Cap of request_source_caps, past its gate
+    void xiaomi_finish(std::uint8_t step, std::uint8_t cmd, std::uint32_t now);   // the chain is done: fetch the new caps
     void answer_vdm(std::uint32_t word);    // a one-object VDM (a NAK)
     void answer_epr_sink_caps(unsigned chunk = 0);
     void answer_revision();
@@ -578,7 +580,6 @@ private:
     // DR_Swap and the OPPO probe (request_dr_swap, oppo_start)
     void queue_dr_swap(bool to_dfp, std::uint32_t now);
     void end_swap(DrSwap r, std::uint32_t now);
-    void queue_get_caps(std::uint32_t now);                 // the Get_Source_Cap of request_source_caps, past its gate
     bool ams_open() const { return swap_ == DrSwap::Pending || op_.awaiting(); }   // an answer of a lab AMS is outstanding
     bool oppo_line_idle(std::uint32_t now) const;           // no AMS open, nothing queued, the line quiet for oppo::kGapMs
     bool oppo_tick(std::uint32_t now);                      // true = the probe queued a message
