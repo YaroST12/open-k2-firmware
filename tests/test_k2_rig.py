@@ -104,6 +104,34 @@ class ClockMapping(unittest.TestCase):
         c = rig.Clock(late)
         self.check(late, truth, c, 3.0)
 
+    def test_rows_replayed_at_a_reconnect_are_not_clock_samples(self):
+        # after a reboot the recorder comes back seconds later and drains what the K2 logged meanwhile; 30 s of it here,
+        # longer than the envelope's window
+        backlog = [row("log", t, 230.001 + t / 1e7, boot=2, text="") for t in range(100, 30000, 100)]
+        hello = row("hello", 30000, 230.0, boot=2, history=True)
+        live = [row("power", t, 200.0 + t / 1000 + (t % 700) / 1e6, boot=2) for t in range(30000, 36000, 100)]
+        at, clocks = rig.align([hello] + backlog + live)
+        for r in backlog[::50] + live[::10]:
+            self.assertAlmostEqual(at[id(r)], 200.0 + r["t_ms"] / 1000, delta=0.005)
+        self.assertEqual(sorted(at[id(r)] for r in backlog), [at[id(r)] for r in backlog])
+        sync = rig.sync_of(clocks, start=0.0)
+        self.assertLess(sync["spread_ms"], 5.0)
+        self.assertEqual(sync["boots"][0]["rows"], len(live))
+
+    def test_a_boot_with_only_replayed_rows_still_maps(self):
+        rows = [row("hello", 5000, 100.0, history=True), row("log", 1000, 100.001, text=""), row("log", 2000, 100.001, text="")]
+        at, _clocks = rig.align(rows)
+        self.assertAlmostEqual(at[id(rows[2])] - at[id(rows[1])], 1.0, delta=0.01)
+
+    def test_order_not_resolved_names_the_events(self):
+        ev = [{"unit": u, "event": e, "t": t, "text": "offers changed: a long list"} for u, e, t in
+              (("A", "offers", 1.0), ("B", "vbus_back", 1.001))]
+        unit = {"id": "1-1", "sync": {"spread_ms": 5.0, "boots": []}}
+        md = rig.report_md({"scenario": "x", "status": "ok", "reason": "", "notes": [], "units": {"A": unit, "B": unit},
+                            "sync_pair_ms": 10.0, "events": ev,
+                            "steps": [{"n": 1, "unit": "B", "action": "attach", "args": {}, "t": 0.0, "cmd": [], "rc": 0}]})
+        self.assertIn("- order not resolved: A offers / B vbus back\n", md)
+
     def test_reboot_restarts_the_k2_clock(self):
         a = [row("beat", i * 1000, 100.0 + i) for i in range(30)]
         b = [row("beat", 30000 + i * 1000, 500.0 + i, boot=2) for i in range(30)]

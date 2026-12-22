@@ -985,8 +985,9 @@ python3 tools/k2_rig.py report $PWD/runs/<name>                         # rebuil
   `rig.jsonl` (both recordings and the steps on one time axis), the recordings in `A/` and `B/`.
 - An EPR list the K2 reads while in SPR mode is shown as its own event and does not count in offers or offered W. A
   VBUS cut in a row folded to one a second, or across a reboot, is given as a time window.
-- The two K2 clocks are aligned to the PC's clock from the receive times. Events of different units closer than the sum of
-  the two sync spreads (in the report) have no known order.
+- The two K2 clocks are aligned to the PC's clock from the receive times. What the K2 logged before a recorder
+  (re)connected arrives late in one burst: those rows stay in the timeline but are not clock samples. Events of different
+  units closer than the sum of the two sync spreads (in the report) have no known order.
 
 ### T20 hardware plan summary
 

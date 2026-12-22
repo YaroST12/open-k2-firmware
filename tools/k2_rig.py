@@ -62,6 +62,7 @@ class Clock:
 
     def __init__(self, samples):   # (t_ms, wall_ms - t_ms)
         s = sorted(samples)
+        self.samples = s
         self.t = [t for t, _ in s]
         self.env = [0.0] * len(s)
         low = deque()              # indices; offsets ascend from the left
@@ -91,13 +92,23 @@ def _sample(r):
     return r["t_ms"], r["wall"] * 1000.0 - r["t_ms"]
 
 
+def _replayed(rows):
+    """ids of the rows a recorder drained after a (re)connect: the K2 logged them before the hello, so their lateness
+    is the age of the backlog, not clock jitter"""
+    hellos = [(r.get("boot_index", 1), r["t_ms"], r["wall"]) for r in rows if r["kind"] == "hello" and "wall" in r]
+    return {id(r) for r in rows if _stamped(r) and any(
+        b == r.get("boot_index", 1) and r["t_ms"] < t and r["wall"] >= w for b, t, w in hellos)}
+
+
 def align(rows):
     """-> ({id(row): wall s}, {boot_index: Clock})."""
+    old = _replayed(rows)
     by_boot = {}
     for r in rows:
         if _stamped(r):
-            by_boot.setdefault(r.get("boot_index", 1), []).append(_sample(r))
-    clocks = {b: Clock(s) for b, s in by_boot.items()}
+            live, late = by_boot.setdefault(r.get("boot_index", 1), ([], []))
+            (late if id(r) in old else live).append(_sample(r))
+    clocks = {b: Clock(live or late) for b, (live, late) in by_boot.items()}
     at = {}
     for r in rows:
         c = clocks.get(r.get("boot_index", 1))
@@ -108,10 +119,10 @@ def align(rows):
     return at, clocks
 
 
-def sync_of(rows, clocks, start):
+def sync_of(clocks, start):
     boots = []
     for b, c in sorted(clocks.items()):
-        s = [_sample(r) for r in rows if _stamped(r) and r.get("boot_index", 1) == b and r["wall"] >= start]
+        s = [(t, off) for t, off in c.samples if (t + off) / 1000.0 >= start]   # t + off is the receive time
         boots.append({"boot": b, "rows": len(s), "spread_ms": round(c.spread_ms(s), 1), "shift_ms": round(c.shift_ms, 1)})
     return {"spread_ms": max((b["spread_ms"] for b in boots), default=2.0), "boots": boots}
 
@@ -356,7 +367,7 @@ def build(out):
     for name, meta in run["units"].items():
         rows = k2_stream.load_rows(out / name)
         at, clocks = align(rows)
-        units[name] = dict(meta, sync=sync_of(rows, clocks, start))
+        units[name] = dict(meta, sync=sync_of(clocks, start))
         events += events_of(name, rows, run["initial"].get(name, {}), start, at, asked.get(name, ()))
         for r in rows:
             t = at[id(r)] - start
@@ -420,7 +431,7 @@ def report_md(d):
                 md.append(f"- {name}: no outcome seen for the request")
         for x, y in zip(window, window[1:]):
             if x["unit"] != y["unit"] and (y["t"] - x["t"]) * 1000 < d["sync_pair_ms"]:
-                md.append(f"- order not resolved: {x['unit']} {x['text']} / {y['unit']} {y['text']}")
+                md.append("- order not resolved: " + " / ".join(f"{e['unit']} {e['event'].replace('_', ' ')}" for e in (x, y)))
     return "\n".join(md) + "\n"
 
 
