@@ -49,29 +49,43 @@ std::size_t past_run(std::span<const std::uint8_t> img, std::size_t off) {
     return q;
 }
 
-// Walks the records of a file image; v(rec) returns false to stop. A header that runs past the image skips the run of 0xFF it
-// starts (erased flash; one `bad` per run, the records after it are recovered ones), or else ends the walk (counted in `bad`).
-template <class V>
-void walk(std::span<const std::uint8_t> img, V&& v, unsigned* bad = nullptr) {
+// Walks the records of a file image. A header that runs past the image skips the run of 0xFF it starts (erased flash; one `bad`
+// per run, the records after it are recovered ones), or else ends the walk (counted in `bad`).
+struct Cursor {
+    std::span<const std::uint8_t> img;
+    unsigned* bad;
     std::size_t off = 0;
     bool skipped = false;
-    while (off + kOverhead <= img.size()) {
-        const std::uint8_t* p = &img[off];
-        const std::size_t len = le16(p + 2);
-        if (len > kMaxData || off + kOverhead + len > img.size()) {
-            if (p[0] != 0xFF) break;
-            if (bad) ++*bad;
-            off = past_run(img, off);
-            skipped = true;
-            continue;
+
+    // The next record into r; false at the end. One copy: every walk() instantiation loops on it.
+    [[gnu::noinline]] bool next(Rec& r) {
+        while (off + kOverhead <= img.size()) {
+            const std::uint8_t* p = &img[off];
+            const std::size_t len = le16(p + 2);
+            if (len > kMaxData || off + kOverhead + len > img.size()) {
+                if (p[0] != 0xFF) break;
+                if (bad) ++*bad;
+                off = past_run(img, off);
+                skipped = true;
+                continue;
+            }
+            r = Rec{off, kOverhead + len, le16(p), p[4], p[5], crc_of(p, len) == le16(p + kHeader + len), skipped || p[5] == kRecovered,
+                    {p + kHeader, len}};
+            if (!r.ok && bad) ++*bad;
+            off += r.size;   // the caller may rewrite this record (tidy), never past it
+            return true;
         }
-        Rec r{off, kOverhead + len, le16(p), p[4], p[5], crc_of(p, len) == le16(p + kHeader + len), skipped || p[5] == kRecovered,
-              {p + kHeader, len}};
-        if (!r.ok && bad) ++*bad;
-        if (!v(r)) return;
-        off += r.size;
+        if (off < img.size() && bad) ++*bad;
+        return false;
     }
-    if (off < img.size() && bad) ++*bad;
+};
+
+// v(rec) returns false to stop.
+template <class V>
+void walk(std::span<const std::uint8_t> img, V&& v, unsigned* bad = nullptr) {
+    Cursor c{img, bad};
+    for (Rec r{}; c.next(r);)
+        if (!v(r)) return;
 }
 
 // The k-th good recovered record of an image (false when it has fewer).

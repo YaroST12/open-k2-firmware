@@ -59,7 +59,7 @@ constexpr std::int32_t dequantize(sc::Unit u, std::int16_t s) { return s == kUns
 constexpr std::int16_t quantize_limit(sc::Unit u, std::int32_t v) {
     return (v >= sc::kOpenLimit || v <= -sc::kOpenLimit) ? kUnseen : quantize(u, v);
 }
-constexpr std::int32_t dequantize_limit(sc::Unit u, std::int16_t s, bool high) {
+[[gnu::noinline]] constexpr std::int32_t dequantize_limit(sc::Unit u, std::int16_t s, bool high) {
     return s == kUnseen ? (high ? sc::kOpenLimit : -sc::kOpenLimit) : static_cast<std::int32_t>(s) * unit_step(u);
 }
 

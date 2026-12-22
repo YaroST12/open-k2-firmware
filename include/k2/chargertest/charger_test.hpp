@@ -371,7 +371,7 @@ inline constexpr uint32_t kLegacyExitMs = 3000;
 // VBUS under 1 V that long after a Hard Reset is a source that is gone (three of the Anker's restarts), nothing left to disturb.
 // kLegacyExitCapMs from the hold ends it whatever happens (a source resetting in a loop).
 inline constexpr uint32_t kLegacyExitHrMs = 5000, kLegacyExitGoneMs = 3000, kLegacyExitCapMs = 12000;
-constexpr bool dip_reading(int mv) { return mv >= kDipMinMv && mv < pd::kVSafe5MinMv; }
+[[gnu::noinline]] constexpr bool dip_reading(int mv) { return mv >= kDipMinMv && mv < pd::kVSafe5MinMv; }
 // What the first Legacy attach of the last run did; the report card keeps it with its duration (ms from the unit's detach).
 // InContract is no longer produced (stored cards of the old flow still carry it).
 enum class HandoverOutcome : uint8_t { NotTried, FellBack, StayedPd, Fault, Reboot, InContract };
