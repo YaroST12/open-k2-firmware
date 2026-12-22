@@ -36,6 +36,7 @@
 #endif
 #include "k2/ui/ui_diagnosis.hpp"
 #include "k2/ui/ui_battery.hpp"
+#include "k2/ui/ui_guard.hpp"
 #include "k2/ui/ui_connection.hpp"
 #include "k2/ui/ui_share.hpp"
 #include "k2/ui/ui_pages.hpp"
@@ -114,7 +115,7 @@ inline constexpr std::size_t kLongestMenuChain =
               arena_bytes<BatteryPage, SharePage>(), arena_bytes<QrTestPage>(),
               arena_bytes<UsbLinkPage>(), arena_bytes<CtSettingsPage>(), arena_bytes<ToolsPage, TriggerPage>(),
               arena_bytes<ToolsPage, CardsPage, SharePage>(), arena_bytes<ToolsPage, DiagnosisPage>(),
-              arena_bytes<ToolsPage, SpoofPage>()
+              arena_bytes<ToolsPage, SpoofPage>(), arena_bytes<ToolsPage, GuardPage>()
 #if K2_TWIN
               , arena_bytes<ToolsPage, TwinPage>(),
               arena_bytes<ToolsPage, CardsPage, CompatPage>(),
@@ -350,6 +351,7 @@ public:
     const DiagnosisPage &diagnosis_page() const { return *find<DiagnosisPage>(Menu::Diagnosis); }
     // The Battery place while Menu::Battery is on the stack, else nullptr (host tests).
     const BatteryPage *battery_page() const { return find<BatteryPage>(Menu::Battery); }
+    const GuardPage *guard_page(Menu m) const { return find<GuardPage>(m); }   // Supply, Fuse or ChargeLimit (host tests)
     // Top submenu; Menu::Count when none is open.
     Menu menu() const { return depth_ ? stack_[depth_ - 1] : Menu::Count; }
     // Page index for the remote: the rotation page, or kMenuPageBase + menu while one is open.
@@ -584,6 +586,7 @@ public:
     // The hand-back (k2/core/handback.hpp), fed by the main loop: the toast when its Hard Reset went out, and the Sink
     // slice's "Replug for fast charge" hint while the far sink stays on Type-C current after it.
     void note_handback(uint32_t now_ms);
+    void note_guard(FooterTone tone, std::string_view text, uint32_t now_ms) { ctx_.toast.show(tone, text, now_ms, 8000); }   // a fuse, a limit or the supply ended on its own
     void set_replug_hint(bool on) { replug_hint_ = on; }
     bool replug_hint() const { return replug_hint_; }
     pclink::State pc_link() const { return pc_state_; }

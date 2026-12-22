@@ -133,6 +133,8 @@ PageIf *Ui::build_menu(Menu m) {
         return p;
     }
     case Menu::Battery: return pages_.push<BatteryPage>(ctx_);
+    case Menu::Supply: case Menu::Fuse: case Menu::ChargeLimit:
+        return pages_.push<GuardPage>(ctx_, static_cast<GuardPage::Kind>(static_cast<int>(m) - static_cast<int>(Menu::Supply)));
     case Menu::Tools: return pages_.push<ToolsPage>(ctx_);
     default: return pages_.push<TriggerPage>(ctx_);   // Menu::PdTrigger is remapped in push_menu
     }
@@ -151,6 +153,7 @@ ListState Ui::list_state() {
 #endif
         case Menu::Diagnosis: return top_as<DiagnosisPage>().list_state();
         case Menu::Battery: return top_as<BatteryPage>().list_state();
+        case Menu::Supply: case Menu::Fuse: case Menu::ChargeLimit: return top_as<GuardPage>().list_state();
         case Menu::Tools: return top_as<ToolsPage>().list_state();
         default: return ListState{};
         }
@@ -657,7 +660,8 @@ Ui::Session Ui::session() {
         case Menu::Battery: case Menu::Compat:
             rows = list_state().count > 0;
             break;
-        case Menu::Spoof: case Menu::UsbLink: case Menu::Tools: case Menu::CtSettings: rows = true; break;
+        case Menu::Spoof: case Menu::UsbLink: case Menu::Tools: case Menu::CtSettings: case Menu::Supply: case Menu::Fuse: case Menu::ChargeLimit:
+            rows = true; break;
         case Menu::Connection: {
             const ConnectionPage &cp = connection_page();
             s.sub = static_cast<uint8_t>(static_cast<uint8_t>(cp.tab()) & kSubTabMask);

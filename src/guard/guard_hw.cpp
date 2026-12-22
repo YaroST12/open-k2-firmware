@@ -43,7 +43,24 @@ Own owner(const pd::SinkStatus& sk, Ui& ui) {
     return sk.state == pd::SinkState::Ready || sk.held || fusb302::own_rd() ? Own::Pd : Own::None;
 }
 
-void log_changes(const Service& s) {
+// The guard cut the output by itself: said on whatever page is up.
+void tell(const Service& s, Ui& ui, std::uint32_t now) {
+    const Stop l = s.limiter().why();
+    StrBuf<32> t;
+    if (s.latched()) t.put(K2_P("Fuse tripped"));
+    else if (l >= Stop::Energy && l <= Stop::Tail && s.supply().why() <= End::User) t.put(K2_P("Charge limit"));
+    else if (s.supply().why() == End::Limit) t.put(K2_P("Charge limit"));
+    else if (s.supply().why() > End::User) t.put(K2_P("Supply stopped"));
+    else return;
+    switch (s.cut().state()) {
+    case CutState::Off: t.put(K2_P(". Output off")); break;
+    case CutState::At5V: t.put(K2_P(". Still 5V")); break;
+    default: t.put(K2_P(". Unplug it")); break;
+    }
+    ui.note_guard(s.cut().state() == CutState::Off ? FooterTone::Caution : FooterTone::Error, t.view(), now);
+}
+
+void log_changes(const Service& s, Ui& ui, std::uint32_t now) {
     const Cut& c = s.cut();
     const Supply& p = s.supply();
     if (c.state() != g_st.cut) {
@@ -53,6 +70,7 @@ void log_changes(const Service& s) {
                   unsigned(c.took_ms()), unsigned(u.why()), int(u.trip_mv()), int(u.trip_ma()), unsigned(u.over_ms()), unsigned(u.gap_ms()));
         }
         g_st.cut = c.state();
+        if (c.state() >= CutState::Off) tell(s, ui, now);
     }
     if (p.state() != g_st.supply || p.mode() != g_st.mode) {
         g_st.supply = p.state();
@@ -134,7 +152,7 @@ void poll(std::uint32_t now, Remote& remote, Ui& ui) {
         break;
     }
     }
-    log_changes(s);
+    log_changes(s, ui, now);
     g_mark = kMagic | s.marks();
 }
 
