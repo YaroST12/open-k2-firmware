@@ -527,11 +527,17 @@ void ConnectionPage::set_op(const char *text, uint32_t now_ms, uint32_t ms) {
     if (op_until_ == 0) op_until_ = 1;
     const std::string_view sv = op_.view();
     if (view_ != View::Actions && sv == "Device read") return;
-    const FooterTone tone = (sv == "Cable saved" || sv == "Device read" || sv == "Rescanned (rebooted)") ? FooterTone::Ok
-                          : (sv == "Flash error" || sv == "Library full" || sv == "Storage full" || sv == "Failed to read") ? FooterTone::Error
-                          : (sv == "Power K2 via USB port" || sv == "OK again resets the link" || sv == "Reboot refused. Read again" ||
-                             sv == "Replug charger to read") ? FooterTone::Caution
-                          : FooterTone::Info;
+    // The messages with a tone of their own, grouped: 3 Ok, 4 Error, the rest Caution. The same packed strings the callers pass.
+    static constexpr std::array<const char *, 11> kToned{
+        K2_P("Cable saved"), K2_P("Device read"), K2_P("Rescanned (rebooted)"),
+        K2_P("Flash error"), K2_P("Library full"), K2_P("Storage full"), K2_P("Failed to read"),
+        K2_P("Power K2 via USB port"), K2_P("OK again resets the link"), K2_P("Reboot refused. Read again"), K2_P("Replug charger to read")};
+    FooterTone tone = FooterTone::Info;
+    for (std::size_t i = 0; i < kToned.size(); i++) {
+        StrBuf<28> t;
+        t.put(kToned[i]);
+        if (t.view() == sv) tone = i < 3 ? FooterTone::Ok : i < 7 ? FooterTone::Error : FooterTone::Caution;
+    }
     ctx_.toast.show(tone, sv, now_ms, ms);
 }
 

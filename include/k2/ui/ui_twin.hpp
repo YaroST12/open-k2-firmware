@@ -77,7 +77,7 @@ public:
     static constexpr uint32_t kRenegWaitMs = 10000;   // after the Hard Reset: VBUS back and the charger's Source_Capabilities
 
 private:
-    struct Entry {
+    struct Entry {                                           // all-zero by default: list_ has no constructor on the K2
         uint8_t seq = 0;
         bool have = false;                                   // a prediction exists (the charger listed something)
         twin::Outcome out{};
@@ -180,8 +180,9 @@ private:
     kit::ResultGrid dgrid_;
     twin_rows::Row drow_;                                    // the Details row row_fn is building (RowSpec views point into it)
     twin_rows::GridText gtxt_;                               // the grid line grid_fn is building
-    twin::Twin det_ K2_BSS_ZERO;                             // the open twin's record, read once on open and on reload()
-    std::array<Entry, twin::kCapacity> list_ K2_BSS_ZERO;
+    K2_BSS_OBJ(twin::Twin, det_);                            // the open twin's record, read once on open and on reload()
+    using EntryList = std::array<Entry, twin::kCapacity>;
+    K2_BSS_OBJ(EntryList, list_);
 };
 
 }  // namespace k2

@@ -189,7 +189,7 @@ constexpr Id dim_if(Id id, bool off) { return off ? dim(id) : id; }
 }  // namespace sl
 
 // What a page returns for its four buttons (Button order Back, Minus, Ok, Plus): four pool ids, 4 bytes.
-struct Strip {
+struct alignas(4) Strip {   // one word: every page's labels() returns it
     sl::Id b[4];
     sl::Id &operator[](Button x) { return b[static_cast<int>(x)]; }
     sl::Id operator[](Button x) const { return b[static_cast<int>(x)]; }

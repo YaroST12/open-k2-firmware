@@ -215,8 +215,8 @@ private:
     bool painted_ K2_BSS_INIT(false);       // the code on the panel is the part and title now selected
     int drawn_n_ K2_BSS_INIT(0);            // modules per side of the box the panel holds (a smaller one leaves the old edge behind)
     bool caption_shown_ K2_BSS_INIT(false), busy_shown_ K2_BSS_INIT(false);
-    qrview::Plan plan_ K2_BSS_ZERO;
-    qrview::Look look_ K2_BSS_ZERO;
+    K2_BSS_OBJ(qrview::Plan, plan_);
+    K2_BSS_OBJ(qrview::Look, look_);
     unsigned encodes_ K2_BSS_INIT(0), paints_ K2_BSS_INIT(0);
     // The symbol the last paint left in the scratch arena: reused while no other lease came in between (scratch::epoch), so
     // a screenshot's 240 one-row strips encode once. code_n_ 0: none.

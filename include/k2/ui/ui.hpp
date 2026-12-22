@@ -624,7 +624,7 @@ private:
     }
     template <class T>
     T &top_as() { return static_cast<T &>(current()); }
-    PageIf *build_base(Page p);   // builds the rotation page on an empty arena
+    [[gnu::noinline]] PageIf *build_base(Page p);   // builds the rotation page on an empty arena
     PageIf *build_menu(Menu m);   // builds a menu above the pages that are alive; nullptr when it does not fit
     void set_page(Page p, uint32_t now_ms);
     // A page / menu switch clears the screen, then paints the incoming page from scratch over a fresh arena. How it clears:
