@@ -991,7 +991,7 @@ remote::HandbackResult Remote::pd_handback(uint8_t flags) {
     return changed ? pd::Err::Ok : pd::Err::Inline;
 }
 
-remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma, bool confirm, uint8_t cable) {
+remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma, bool confirm, uint8_t cable, bool own) {
     // The verdict runs before anything touches the link: a refused attach puts no Rd on CC and sends nothing.
     // No target = 5 V; above 5 V needs the confirm flag exactly like `pd request`; inline (a sink behind the K2,
     // a sink Rd or a foreign Request on the wire) and busy (a charger test or an FC release owns the ports) are
@@ -999,7 +999,11 @@ remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma,
     target_mv = pd::attach_target_mv(target_mv);
     const pd::AttachFacts facts{ui_.ports_busy(), ui_.link().inline_mode() || fusb302::inline_mode(),
                                 fusb302::trigger_refusal() != pd::TriggerRefusal::None};
-    if (guard::hw::service().latched()) return {remote::Status::Busy, static_cast<uint8_t>(pd::Err::Busy), {}};   // a tripped fuse holds the output off
+    // A tripped fuse holds the output off, a running bench supply owns it.
+    if (guard::hw::service().latched() || (!own && guard::hw::service().holds())) {
+        K2LOG("[GUARD] PD request refused: supply on or fuse tripped\n");
+        return {remote::Status::Busy, static_cast<uint8_t>(pd::Err::Busy), {}};
+    }
     const pd::AttachVerdict v = pd::attach_verdict(facts, target_mv, confirm);
     if (v != pd::AttachVerdict::Allowed) {
         K2LOG("[RMT] pd attach refused: %s (target_mv=%d busy=%d inline=%d trigger=%d confirm=%d)\n",

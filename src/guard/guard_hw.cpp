@@ -143,7 +143,7 @@ void poll(std::uint32_t now, Remote& remote, Ui& ui) {
     case Act::K::Clamp: dpdm::start_reset(); break;
     case Act::K::HardReset: fusb302::sink_hard_reset(true); break;
     case Act::K::Attach: {
-        const auto r = remote.pd_attach(a.mv, a.ma, true, port_cable::kKeep);
+        const auto r = remote.pd_attach(a.mv, a.ma, true, port_cable::kKeep, true);
         if (r.status != remote::Status::Ok) s.refused(r.status == remote::Status::Busy);
         break;
     }
