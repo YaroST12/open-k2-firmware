@@ -47,6 +47,8 @@ void Engine::on_message(Sop sop, std::uint16_t header, std::span<const std::uint
         decode_source_caps(caps, header, payload, cc);
         epr_total_ = 0;  // a plain Source_Capabilities supersedes any EPR message
         epr_mask_ = 0;
+        // EPR withdrawn mid-attach (a port split on a shared charger): the EPR list heard before it no longer stands.
+        if (!(caps.pdos[0].raw >> 23 & 1u)) epr_info = {};
         // Caps sniffed after the Request (a boot mid-contract, a re-announce while inline): the
         // contract on record is re-decoded against the list that just arrived.
         if (contract.valid && contract.rdo) apply_rdo(contract.rdo, contract.pos);
