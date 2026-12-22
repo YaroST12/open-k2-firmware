@@ -395,8 +395,12 @@ $(HOT_MATH_O3_OBJS): CFLAGS += -O3
 # -fno-tree-ter (+1.1 KB), -fno-split-wide-types (+624 B), -fbranch-target-load-optimize (0 B), -fweb (-16 B), -fno-tree-copy-prop (+16 B).
 # -foptimize-strlen (off at -Os/-Oz) folds strlen of known strings: -124 B.
 # -Oz on cold objects stops GCC LTO from inlining cold callees into -Os hot callers (-124 B .text, -14.8 KB hot block, -56 B stack).
+# The two --param, on an image of 787728 B: aggregates up to 64 bytes are split into their fields (-800 B) and a call is
+# counted as costing one instruction, so fewer bodies are inlined (-240 B more). Rejected there, under 100 B alone:
+# --param=max-jump-thread-duplication-stmts=5, --param=max-grow-copy-bb-insns=1, -fno-schedule-insns (no effect at -Oz).
 COLD_SIZE_FLAGS = -Oz -fno-reorder-blocks -fno-caller-saves -fno-if-conversion -fno-tree-dominator-opts -fno-tree-loop-im \
-                  -fno-move-loop-invariants -fno-optimize-sibling-calls -fno-inline-functions -foptimize-strlen
+                  -fno-move-loop-invariants -fno-optimize-sibling-calls -fno-inline-functions -foptimize-strlen \
+                  --param=sra-max-scalarization-size-Osize=64 --param=uninlined-function-insns=1
 HOT_SRC_FILES = $(shell sed -e 's/\#.*//' -e '/^[[:space:]]*$$/d' tools/speed_files.txt)
 COLD_CXX_SRCS = $(filter-out $(HOT_SRC_FILES) $(FONT_SRCS) $(SRC_DIR)/battery/battery.cpp $(SRC_DIR)/fastcharge/dpsniff.cpp \
                 $(SRC_DIR)/drivers/adc_calc.cpp $(SRC_DIR)/drivers/power_calc.cpp $(SRC_DIR)/fastcharge/fastcharge_classify.cpp,$(CXX_SRCS))
