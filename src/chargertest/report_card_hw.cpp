@@ -32,7 +32,7 @@ void bumped(std::uint8_t what = events::kCards) {   // a card write: the generat
     ++g_st.gen;
     events::mark(what);
 }
-Err written(Err e, std::uint8_t what = events::kCards) {
+[[gnu::noinline]] Err written(Err e, std::uint8_t what = events::kCards) {
     if (e == Err::Ok) bumped(what);
     else K2LOG("[CARD] write refused: %d\n", int(e));
     return e;
