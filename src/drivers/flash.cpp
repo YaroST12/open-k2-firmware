@@ -13,7 +13,6 @@
 
 #include <cstdint>
 
-#include "k2/drivers/crm.hpp"
 #include "k2/drivers/dpdm.hpp"
 #include "k2/drivers/regs.hpp"
 #include "k2/drivers/systick.hpp"
@@ -185,8 +184,7 @@ struct OpGuard {
 };
 
 std::uint32_t us_since(std::uint32_t c0) {
-    const std::uint32_t per_us = crm::hclk_hz() / 1'000'000u;
-    return (dpdm::cycles() - c0) / (per_us != 0 ? per_us : 1u);
+    return (dpdm::cycles() - c0) / (systick::kSysclkHz / 1'000'000u);
 }
 void add_sat(std::uint32_t& sum, std::uint32_t v) { sum = sum + v < sum ? 0xFFFFFFFFu : sum + v; }
 void add_max(std::uint32_t& sum, std::uint32_t& max, std::uint32_t v) { add_sat(sum, v); if (v > max) max = v; }

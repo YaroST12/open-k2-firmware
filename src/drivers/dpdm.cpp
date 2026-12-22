@@ -21,7 +21,7 @@ namespace {
 
 // Core cycle counter (DWT) as the microsecond time base: SysTick cannot be used while interrupts
 // are masked. If the DWT does not run on this part, waits fall back to systick::delay_us.
-constexpr std::uintptr_t kDemcr = 0xE000EDFC, kDwtCtrl = 0xE0001000, kDwtCyccnt = 0xE0001004;
+constexpr std::uintptr_t kDemcr = 0xE000EDFC, kDwtCtrl = 0xE0001000;
 constexpr std::uint32_t kCyclesPerUs = systick::kSysclkHz / 1'000'000;
 constexpr std::uint32_t kResetHoldMs = 500;
 constexpr std::uint32_t kMaskedLimitUs = 20'000;
@@ -36,7 +36,7 @@ struct ModuleState {
 static_assert(kIdle == Pair{}, "kIdle must stay the zero Pair so g_st stays in .bss");
 constinit ModuleState g_st;
 
-inline std::uint32_t cyc() { return *reinterpret_cast<volatile std::uint32_t*>(kDwtCyccnt); }
+inline std::uint32_t cyc() { return systick::cycles(); }   // nominal cycles: kCyclesPerUs holds at every core clock
 
 void dwt_init() {
     *reinterpret_cast<volatile std::uint32_t*>(kDemcr) |= 1u << 24;   // TRCENA

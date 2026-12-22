@@ -6,15 +6,26 @@
 
 namespace k2::crm {
 
-// The AHB divider: HCLK = 240 MHz / n. APB1 and APB2 stay at /2 of HCLK, and a timer on a /2 bus runs at twice the bus
-// clock, which is HCLK again. The USB core's 48 MHz comes from the PLL through USBDIV and does not move with it.
-// Valid dividers are 1, 2, 4 and 8: at /16 APB1 would be 7.5 MHz, under the 8 MHz the USB register interface needs
-// (inferred from the STM32F1-family rule; not measured on this part).
+// The AHB divider: HCLK = 240 MHz / n. The bus and ADC dividers move with it (bus_cfg), so the peripherals keep their clocks:
+//   n   HCLK   APB1 = APB2   ADC   timers
+//   1   240    /2  120       /8 15   240 (a timer on a divided bus runs at twice the bus clock)
+//   2   120    /1  120       /8 15   120 (on an undivided bus: the bus clock)
+//   4    60    /1   60       /4 15    60
+//   8    30    /1   30       /2 15    30
+// The timer clock is HCLK in every row. The USB core's 48 MHz comes from the PLL through USBDIV and does not move with it.
+// Valid dividers are 1, 2, 4 and 8. /16 would leave APB1 at 15 MHz, but the SPI and the ADC could not keep their rates and
+// nothing asks for it.
 inline constexpr std::uint32_t kHclkFullHz = 240'000'000;
 constexpr bool hclk_div_valid(unsigned n) { return n == 1 || n == 2 || n == 4 || n == 8; }
 constexpr unsigned ahbdiv_code(unsigned n) { return n == 1 ? 0u : n == 2 ? 8u : n == 4 ? 9u : 10u; }   // CFG bits 7:4
 constexpr std::uint32_t hclk_hz_for(unsigned n) { return kHclkFullHz / n; }
-constexpr std::uint32_t apb1_hz_for(unsigned n) { return hclk_hz_for(n) / 2; }
+constexpr std::uint32_t apb1_hz_for(unsigned n) { return hclk_hz_for(n) / (n == 1 ? 2 : 1); }
+constexpr unsigned adc_div_for(unsigned n) { return n <= 2 ? 8u : n == 4 ? 4u : 2u; }
+// CFG with the APB1 (10:8), APB2 (13:11) and ADC (15:14, code n / 2 - 1) fields of divider n; every other bit as it was.
+constexpr std::uint32_t kBusCfgMask = 0xFF00;
+constexpr std::uint32_t bus_cfg(std::uint32_t cfg, unsigned n) {
+    return (cfg & ~kBusCfgMask) | (n == 1 ? 0x2400u : 0u) | (adc_div_for(n) / 2 - 1) << 14;
+}
 constexpr std::uint32_t timer_hz_for(unsigned n) { return hclk_hz_for(n); }
 
 // The single source of truth for the divider: every driver that derives a rate from the core, bus or timer clock reads
@@ -25,10 +36,10 @@ std::uint32_t apb1_hz();
 std::uint32_t timer_hz();
 
 // Switch the AHB divider (1, 2, 4 or 8; false for anything else, true when already there). SysTick is re-programmed in
-// the same step, aligned to a millisecond edge, so millis(), micros() and ticks() keep running in real time; then every
-// listener runs once. Call it from the main loop with interrupts enabled. It does not check what is running: DWT cycle
-// timing (the D+/D- engines), a running one-shot or load pulse and the LCD stream must be idle (the idle glue,
-// src/core/idle_hw.cpp, refuses a raise while any of them is).
+// the same step, aligned to a millisecond edge (the call waits for it, up to 1 ms), so millis(), micros() and ticks() keep
+// running in real time, and systick::cycles() goes on without a jump; then every listener runs once. No bus runs above its
+// 240 MHz-table clock on the way. Call it from the main loop with interrupts enabled. It does not check what is running: a
+// one-shot, a load pulse, a UART frame and the LCD stream (lcd::finish()) must be idle (the glue, src/core/idle_hw.cpp).
 bool set_hclk_div(std::uint8_t n);
 
 // A driver that programmed a clock-derived value (timer prescaler, baud divisor) registers a function that re-programs it

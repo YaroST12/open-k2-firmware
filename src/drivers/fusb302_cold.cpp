@@ -1769,9 +1769,6 @@ raprobe::Refusal ra_probe(const raprobe::Args &a, VbusFn vbus_mv, raprobe::Resul
 bool ra_probe_running() { return g_st.retry_lock != er::Lock::Off && g_st.retry.owner == Owner::Probe; }
 
 bool presence_start() {
-#ifndef K2_HOST_PINS
-    if (crm::hclk_div() != 1) return false;   // the low clock slows the ADC sweep the sample times assume
-#endif
     if (rap_begin(raprobe::Args{}, g_st.vbus_source, false) != raprobe::Refusal::None) return false;
     g_st.retry.tail = true;
     return true;
