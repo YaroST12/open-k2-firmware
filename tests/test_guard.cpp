@@ -306,8 +306,9 @@ void test_retry_raises_to_the_held_level() {
     Bench b;
     FuseCfg c = oc(1000, 100); c.retries = 1; c.retry_s = 5;
     b.s.fuse_arm(c, true);
-    b.f.ma = 1500; b.go(700);
-    b.f.detached = true; b.f.ready = false; b.f.mv = 0; b.f.ma = 0; b.go(1000);
+    b.go(600);
+    b.f.ma = 1500; b.f.ready = false; b.f.c_mv = 0; b.go(700);    // the trip lands inside a transition: no level just then
+    b.f.detached = true; b.f.mv = 0; b.f.ma = 0; b.go(1000);
     CHECK_COND(b.s.cut().state() == CutState::Off);
     b.go(5000);
     CHECK_EQ(b.count(Act::K::Attach), 1);

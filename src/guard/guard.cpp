@@ -250,8 +250,6 @@ bool Service::fast(std::uint32_t now, std::int32_t mv, std::int32_t ma) {
 }
 
 void Service::begin_cut(Own own, bool reset_inline) {
-    held_mv_ = f_.c_mv;
-    held_ma_ = f_.c_ma;
     cut_.start(own, reset_inline, Cut::dead(f_), f_.now);
 }
 
@@ -271,6 +269,8 @@ Act Service::poll(const Facts& f) {
     live_ = live;
     r_mv_ = f.r_mv;
     if (f.meter) meter_at_ = f.now;
+    // The level a retry goes back to: the last contract that stood (a trip can land inside a transition).
+    if (f.ready && f.c_mv && !cut_.busy() && !pending_ && !raise_) { held_mv_ = f.c_mv; held_ma_ = f.c_ma; }
     if (f.detached || cut_.busy()) fuse_.forget_uv();
     if (supply_.on() && supply_.state() != SupplyState::On) sfuse_.hold_ov(6000, f.now);
 
