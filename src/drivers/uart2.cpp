@@ -38,8 +38,8 @@ static_assert(sizeof(DmaChannel) == 0x14);
 inline UsartRegs& usart() { return reg::at<UsartRegs>(0x40004400); }
 inline DmaRegs& dma1() { return reg::at<DmaRegs>(0x40020000); }
 
+constexpr std::uint32_t kApb1enUsart2 = 1u << 17, kAhbenDma1 = 1u << 0;
 // The baud divisor comes from crm::apb1_hz() (120 MHz at 240 and 120 MHz core clock) at claim and is re-derived on a clock change.
-// with the AHB divider raised. The baud divisor is derived from it at claim and re-derived on a clock change.
 std::uint32_t baud_div(std::uint32_t baud) { return baud >= 1200 && baud <= 230400 ? crm::apb1_hz() / baud : crm::apb1_hz() / kBaud; }
 
 alignas(4) std::array<std::uint8_t, kRingBytes> g_ring;
