@@ -1860,6 +1860,24 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   the sweep hero and range gauge are gone.
 
 ## Not verified on hardware
+- **Firmware size: 5.9 KB back** (2026-12-22, `k2/size-1222`, 4d75fa8d..d7414ce2; ARM build, host tests and boot emulator only).
+  Image 791720 -> 785784 B (-5936), .bss +0, main-loop stack 6136 -> 6112 B. No feature, text or test dropped.
+  - 4d75fa8d, -3992 B: constant tables (fonts, UFCS fields, hash constants, vendor names, string-pack pairs, ECC tables, the MS OS
+    descriptors) sit in the unused flash behind the vector table and the version words. A table that outgrows its gap fails the link.
+  - 9fc430fd and e0c9728a, -1448 B: cold objects take `--param=sra-max-scalarization-size-Osize=64` (-800 B) and
+    `--param=uninlined-function-insns=0` (-632 B), with `Ui::build_menu` out of line.
+  - 23bdd14d, -312 B: all-zero session members start from .bss; the static initialiser is 1408 -> 1088 B.
+  - d7414ce2, -184 B: the guard pages' value table and step lists use 16-bit fields.
+  - Tried and dropped: retraining the packed-string dictionary (0 B); outlining repeated instruction sequences (no target over
+    100 B); `max-jump-thread-duplication-stmts`, `max-grow-copy-bb-insns`, `-fno-schedule-insns` and 19 more cold flags
+    (under 100 B, or bigger; the Makefile lists them).
+  - Inlining changed in hot code too (52 of 654 hot-list functions differ, mostly a few instructions; `mainloop::pass` and
+    `shell_hw::poll` take in more callees): `make perf-check` has not run.
+  - Validate on a K2: (1) flash one unit first: it boots, `info` answers and a second flash over it works (the first image with
+    data between 0x08003930 and 0x08004400; the bootloader is only known to read the version, model and commit words);
+    (2) every page and font draws; (3) a charger test on a Xiaomi charger (hash constants) and on a UFCS one (field table);
+    (4) `usblink` and the e-marker vendor name (vendor tables); (5) the web page connects on Windows (MS OS descriptors);
+    (6) `make perf-check`.
 - **Web "Data link" section and unanswered Discover Modes** (2026-12-22, b1a9d869, a35f146e). The web section and the `NAK`, `busy` and `no reply` outcomes are host-tested only (the dock on hand answers both modes). Validate: the web Link page with the K2 on a Thunderbolt dock lists Thunderbolt 3 (mode read), DisplayPort source pins CDEF and cable 40G; on a partner that lists 0x8087 and does not answer Discover Modes the K2 reads `Thunderbolt listed, no reply` and asks once.
 - **A cable's Ra level beside an open Rp is no longer taken for the CC wire** (2026-12-22, 4d509c06, host-tested). Validate: an e-marked cable with Ra on the other CC line under a 3 A Rp: the K2 attaches on the Rp line and logs no `CC override` naming the Ra line; rerun the charger setups that made the ADC cross-check necessary (93db6035: a source whose comparator levels tie between an open and a live line). A default-USB Rp seen through a downstream sink (about 0.42 V) is no longer named by the ADC cross-check.
 - **Ripple scope rework** (2026-12-22, `k2/ripple-scope`, 14fad2fc, 9b73416d; host tests, host renders and ARM build only). Rules and
@@ -3011,8 +3029,8 @@ B. **USB identity view**: the Link page (Source / Cable / Sink) is built; Thunde
 C. Small follow-ups: ~~the card's cable block should reflect a passing EPR step~~ (876b8329, host-tested, **not verified on
    hardware**: a run whose EPR rows pass saves 50 V 5 A for a cable nothing read); ~~the CC scan taking an Ra-level line
    beside an open Rp for the CC wire~~ (4d509c06, not verified with a cable's Ra on hardware).
-D. Flash compaction levers still open: startup memsets and zero-init constructors in `_sub_I_65535_0.0` (about
-   2 KB); cold factoring in the largest -Oz UI and charger-test files.
+D. Flash compaction levers still open: the rest of `_sub_I_65535_0.0` (1088 B after 23bdd14d; non-zero defaults and
+   nested zero members) and cold factoring in the largest -Oz UI and charger-test files.
 E. Self-powered boot: run T24 (HID-powered boot stays passive), then T23 (`HW_TEST_PROCEDURES.md`).
 F. Hardware-verify the Not verified list, starting with the direct PPS step-down.
 G. Apple battery/serial readers and the "PD Compat." toggle.

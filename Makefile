@@ -397,7 +397,11 @@ $(HOT_MATH_O3_OBJS): CFLAGS += -O3
 # -Oz on cold objects stops GCC LTO from inlining cold callees into -Os hot callers (-124 B .text, -14.8 KB hot block, -56 B stack).
 # The two --param, on an image of 787728 B: aggregates up to 64 bytes are split into their fields (-800 B) and a
 # function's own overhead counts as nothing, so fewer bodies are inlined (-240 B more at 1, -352 B again at 0). Rejected there, under 100 B alone:
-# --param=max-jump-thread-duplication-stmts=5, --param=max-grow-copy-bb-insns=1, -fno-schedule-insns (no effect at -Oz).
+# --param=max-jump-thread-duplication-stmts=5, --param=max-grow-copy-bb-insns=1, -fno-schedule-insns (no effect at -Oz),
+# --param=early-inlining-insns=0 and -fira-region=one (0 B), -fno-shrink-wrap (-16 B); all these grow it: -fno-tree-sink,
+# -fno-tree-forwprop, -fno-tree-fre, -fno-tree-switch-conversion, -fno-store-merging, -fno-tree-coalesce-vars,
+# -fno-code-hoisting, -fira-algorithm=priority, -fno-cse-follow-jumps, -fno-if-conversion2, -fno-expensive-optimizations,
+# -fno-tree-bit-ccp, -fno-ipa-icf-functions, -fno-ipa-bit-cp, -flive-range-shrinkage.
 COLD_SIZE_FLAGS = -Oz -fno-reorder-blocks -fno-caller-saves -fno-if-conversion -fno-tree-dominator-opts -fno-tree-loop-im \
                   -fno-move-loop-invariants -fno-optimize-sibling-calls -fno-inline-functions -foptimize-strlen \
                   --param=sra-max-scalarization-size-Osize=64 --param=uninlined-function-insns=0
