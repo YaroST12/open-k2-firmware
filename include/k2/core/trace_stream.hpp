@@ -88,7 +88,7 @@ public:
 
     // Begin at the current head (only records written from now on) or, with `all`, at the oldest record.
     template <std::size_t N>
-    void start(const pdtrace::Ring<N>& r, bool all) {
+    [[gnu::noinline]] void start(const pdtrace::Ring<N>& r, bool all) {
         running_ = true;
         announced_ = false;
         all_ = all;
