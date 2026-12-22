@@ -7,6 +7,8 @@
   k2_rig.py run ask-both --a 1-1.2 --b 1-1.3 --out runs/rig [--epr] [--dry-run]
   k2_rig.py run ... --c 1-1.4 --name-a C1 --name-b C2 --name-c A    a third unit, and the charger's port names
   k2_rig.py watch --a 1-1.2 --b 1-1.3 --out runs/rig [--web]  attach at 5 V and record until Ctrl-C
+  k2_rig.py balance --a 1-1.2 --b 1-1.3 --name-a C1 --name-b C2 --out runs/bal [--web] [--dry-run]
+                    walk every port state, measure how the charger re-balances (balance.json)
   k2_rig.py report runs/rig                  rebuilds rig.jsonl, rig.json and report.md, no hardware
   k2_rig.py view runs/rig                    writes view.html: every port on one time axis, opens by double click
   k2_rig.py run ask-both ... --web [--port N]   serves that page on 127.0.0.1 while the run goes
@@ -22,14 +24,18 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections import deque
 from pathlib import Path
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TOOLS)
+if __name__ == "__main__":   # k2_rig_explore imports this module: it must get this one, not a second copy
+    sys.modules["k2_rig"] = sys.modules[__name__]
 import k2_lock  # noqa: E402
 import k2_remote as kr  # noqa: E402
+import k2_rig_balance as balance  # noqa: E402
 import k2_rig_web  # noqa: E402
 import k2_select  # noqa: E402
 import k2_stream  # noqa: E402
@@ -43,6 +49,7 @@ OFF_MV = 1000            # VBUS under this = no Rd of ours on the port
 REBOOT_S = 40.0          # a rebooted K2 is back and streaming within about 8 s
 DETACH_S = 5.0           # after `pd detach`: VBUS is gone well within this
 UNSUPPORTED = ("unknown command", "invalid choice")   # how older firmware or an older k2_remote.py refuses a new word
+BUSY_WORDS, BUSY_TRIES = ("busy", "owns the ports"), 3   # a K2 still reading the charger turns an action down for a moment
 SAVE_S = 5.0             # `watch` writes run.json this often, so a killed one still reports
 EPR_BIT = 1 << 23        # PDO 1: the source says it can do EPR
 EPR_MODE_ENTERED, EPR_MODE_EXIT = 3, 5
@@ -381,13 +388,26 @@ def build(out):
     out = Path(out)
     data, merged = collect(out, load_run(out))
     (out / "rig.jsonl").write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in merged))
-    (out / "rig.json").write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+    rig_json = {k: v for k, v in data.items() if k != "balance"}
+    (out / "rig.json").write_text(json.dumps(rig_json, indent=1, sort_keys=True) + "\n")
+    (out / "balance.json").write_text(json.dumps(data["balance"], indent=1, sort_keys=True) + "\n")
     (out / "report.md").write_text(report_md(data))
     return data
 
 
+def _trace_extra(r):
+    """What the analysis needs from a trace row beyond its text: a VBUS record's mV, a mark's code and words."""
+    raw = bytes.fromhex(r.get("raw") or "")
+    if r.get("type") == "VBUS" and len(raw) >= 2:
+        return {"mv": int.from_bytes(raw[:2], "little")}
+    if r.get("type") == "MARK" and len(raw) >= 5:
+        return {"mark": [raw[0], int.from_bytes(raw[1:3], "little"), int.from_bytes(raw[3:5], "little")]}
+    return {}
+
+
 def collect(out, run):
-    """The recordings and the run record (run.json's content) -> (rig.json, the rows of rig.jsonl). Writes nothing."""
+    """The recordings and the run record (run.json's content) -> (rig.json with "balance", the rows of rig.jsonl). Writes
+    nothing."""
     out = Path(out)
     start = run["start_wall"]
     merged, events, units = [], [], {}
@@ -405,7 +425,8 @@ def collect(out, run):
         for r in rows:
             t = at[id(r)] - start
             if r["kind"] in KEEP and t >= 0 and not (r["kind"] == "trace" and r.get("type") in QUIET):
-                merged.append(dict(t=round(t, 4), unit=name, kind=r["kind"], **{k: r[k] for k in KEEP[r["kind"]] if k in r}))
+                merged.append(dict(t=round(t, 4), unit=name, kind=r["kind"], **{k: r[k] for k in KEEP[r["kind"]] if k in r},
+                                   **(_trace_extra(r) if r["kind"] == "trace" else {})))
     steps = {}
     for s in _jsonl(out / "steps.jsonl"):
         t = round(s["wall"] - start, 4)
@@ -413,6 +434,7 @@ def collect(out, run):
                                        "settle_s": s["settle_s"], "cmd": [], "rc": None})
         if s["phase"] == "done":
             st.update(done_t=t, cmd=s["cmd"], rc=s["rc"])
+            st.update({k: s[k] for k in ("settled", "settle_ms") if k in s})
         merged.append(dict(t=t, unit=s["unit"], kind="step", n=s["n"], action=s["action"], phase=s["phase"], cmd=s.get("cmd")))
     events.sort(key=lambda e: (e["t"], e["unit"]))
     merged += [dict({k: v for k, v in e.items() if k != "text"}, kind="event", text=e["text"]) for e in events]
@@ -422,6 +444,9 @@ def collect(out, run):
             "start_wall": start, "duration_s": round(run["end_wall"] - start, 3), "units": units, "sync_pair_ms": pair,
             "steps": [steps[n] for n in sorted(steps)], "events": events}
     data["outline"] = outline(data)
+    if run.get("balance"):
+        data["balance_run"] = run["balance"]
+    data["balance"] = balance.analyse(data, merged)
     return data, merged
 
 
@@ -484,6 +509,8 @@ def report_md(d):
         for name, lines in s["units"].items():
             md += [f"- {name} {line}" if line.startswith("+") else f"- {name}: {line}" for line in lines]
         md += [f"- {n}" for n in s["notes"]]
+    if d.get("balance"):
+        md[md.index("") if "" in md else len(md):0] = [""] + balance.report_lines(d["balance"])   # before the steps
     return "\n".join(md) + "\n"
 
 
@@ -585,6 +612,20 @@ class Env:
     def say(self, text):
         print(text, flush=True)
 
+    def pair(self, port1, words1, port2, words2, gap_s):
+        """Two commands gap_s apart, each on its own K2, neither waiting for the other. -> the two results of run()."""
+        out = [None, None]
+
+        def one(i, port, words):
+            out[i] = self.run(port, words)
+
+        first = threading.Thread(target=one, args=(0, port1, words1))
+        first.start()
+        time.sleep(gap_s)
+        one(1, port2, words2)
+        first.join()
+        return out
+
     def run(self, port, words):
         end = time.monotonic() + BUSY_S
         try:
@@ -611,7 +652,7 @@ class Rig:
         self.no_pd_detach = set()   # units whose firmware has no `pd detach`: they reboot instead
         self.ports, self.meta, self.initial = {}, {}, {}
         self.recorders, self.notes, self.detached = {}, [], set()
-        self.unsure, self.asked = set(), []   # reboot sent but not confirmed; the reboots asked for
+        self.unsure, self.asked = set(), []   # a detach sent but not confirmed; the reboots asked for
         self.sent, self.start, self.n = False, None, 0
         self.recording, self.label = False, None
 
@@ -676,9 +717,17 @@ class Rig:
 
     # -- steps --
 
-    def send(self, unit, *words):
+    def try_send(self, unit, words):
+        """One command; a K2 that says a scan still owns its ports (the read after an attach) is asked again."""
         self.sent = True
-        rc, data, err = self.env.run(self.ports[unit], list(words))
+        for again in range(BUSY_TRIES, -1, -1):
+            rc, data, err = self.env.run(self.ports[unit], list(words))
+            if not rc or not again or not any(w in err for w in BUSY_WORDS):
+                return rc, data, err
+            self.env.sleep(1.0)
+
+    def send(self, unit, *words):
+        rc, data, err = self.try_send(unit, words)
         if rc:
             raise Failed(f"{self.who(unit)}: `{' '.join(words)}` failed: exit {rc} {err}".rstrip())
         return data
@@ -714,28 +763,38 @@ class Rig:
     def detach(self, unit):
         """Takes the unit off the charger: `pd detach`, else a reboot. -> the words that were sent."""
         if unit not in self.no_pd_detach:
-            self.sent = True
-            rc, _, err = self.env.run(self.ports[unit], ["pd", "detach"])
+            self.unsure.add(unit)   # a Ctrl-C from here on: release() must cover both ends
+            rc, _, err = self.try_send(unit, ["pd", "detach"])
             if not rc:
                 self.meta[unit]["detach_with"] = "pd detach"
                 if not self.wait(DETACH_S, lambda: self.ask_k2(unit, "state").get("vbus_mv", OFF_MV) < OFF_MV):
                     raise Failed(f"{self.who(unit)}: VBUS is still up {DETACH_S:g} s after `pd detach`")
                 self.detached.add(unit)
+                self.unsure.discard(unit)
                 return "pd detach"
+            self.unsure.discard(unit)   # refused: the K2 did nothing
             if not any(w in err for w in UNSUPPORTED):
                 raise Failed(f"{self.who(unit)}: `pd detach` failed: exit {rc} {err}".rstrip())
             self.no_pd_detach.add(unit)
+            self.env.say(f"{self.who(unit)}: this firmware has no `pd detach`, detaching by reboot")
         self.reboot_off(unit)
         self.meta[unit]["detach_with"] = "reboot"
         return "reboot"
 
     def reboot_off(self, unit):
         """Reboot: the K2 drops Rd and stays off the port until `pd attach`. Its own VBUS says whether it did."""
-        ask = {"unit": unit, "sent": self.env.now(), "done": None}
+        ask = self.reboot_begins(unit)
+        self.send(unit, "reboot")
+        self.reboot_ends(unit, ask)
+
+    def reboot_begins(self, unit, later=0.0):
+        ask = {"unit": unit, "sent": self.env.now() + later, "done": None}
         self.asked.append(ask)
         self.unsure.add(unit)
         self.save()   # a killed run's report must still know this reboot was asked for
-        self.send(unit, "reboot")
+        return ask
+
+    def reboot_ends(self, unit, ask):
         last = {}
 
         def off():
@@ -877,7 +936,7 @@ class Rig:
                         rc, _, err = self.env.run(port, w)
                 except Exception as e:   # noqa: BLE001 - the other unit must still be tried
                     rc, err = -1, repr(e)
-                if rc:
+                if rc and not (unit in self.unsure and w == ["pd", "release"]):   # the attach that follows decides
                     bad.append(f"`{' '.join(w)}` failed on {self.who(unit)}: exit {rc} {err}; check it by hand".rstrip())
         return cmds, bad
 
@@ -1054,6 +1113,15 @@ def main(argv=None, env=None):
     run.add_argument("--settle", type=float, help="seconds to wait after every step")
     watch = sub.add_parser("watch", help="attach every unit at 5 V and record until Ctrl-C")
     hardware(watch)
+    bal = sub.add_parser("balance", help="walk the port states and record how the charger re-balances")
+    hardware(bal, hz=50)   # 20 ms windows; unchanged samples fold, so three units add little to the link
+    goal = bal.add_mutually_exclusive_group()
+    goal.add_argument("--repeats", type=int, default=3, help="times each transition is taken (default 3)")
+    goal.add_argument("--minutes", type=float, help="stop after this long instead")
+    bal.add_argument("--races", type=int, default=10, help="pairs of actions close together, after the walk (default 10)")
+    bal.add_argument("--seed", type=int, help="ties of the walk and the races (printed and stored)")
+    bal.add_argument("--mid", action="store_true", help="add the 9 V state")
+    bal.add_argument("--epr", action="store_true", help="allow requests above 20 V")
     rep = sub.add_parser("report")
     rep.add_argument("out")
     view = sub.add_parser("view", help="write view.html from a run directory")
@@ -1073,7 +1141,7 @@ def main(argv=None, env=None):
         else:
             env.say(f"{Path(a.out) / 'report.md'}: {build(a.out)['status']}")
         return 0
-    if a.cmd not in ("run", "watch"):
+    if a.cmd not in ("run", "watch", "balance"):
         ap.print_help()
         return 2
 
@@ -1086,17 +1154,32 @@ def main(argv=None, env=None):
             missing = sorted({s["unit"] for s in steps if s["unit"]} - set(ids))
             if missing:
                 raise Refused(f"scenario {label} uses unit {', '.join(missing)}: give {', '.join('--' + u.lower() for u in missing)}")
-        else:
+        elif a.cmd == "watch":
             label, steps = "watch", [_s(u, "attach") | {"settle_s": SETTLE_S["attach"]} for u in ids]
+        else:
+            import k2_rig_explore as explore
+            if (a.repeats < 1) or (a.minutes is not None and a.minutes <= 0) or a.races < 0:
+                raise Refused("--repeats, --minutes and --races must be positive (--races may be 0)")
+            seed = a.seed if a.seed is not None else explore.seed_now()
+            label, steps = "balance", []
+            for line in explore.describe(len(ids), a.mid, a.repeats, a.minutes, a.races, seed):
+                env.say(line)
         if a.dry_run:
-            dry_run(env, ids, label, steps, a.out, a.hz, watch=a.cmd == "watch")
+            if a.cmd == "balance":
+                env.say("dry run: nothing is touched. Start: pd detach on each unit (without it: reboot); each step: one of "
+                        "pd attach, pd request <offer> --confirm, pd release, pd detach; end: every unit back at 5 V")
+            else:
+                dry_run(env, ids, label, steps, a.out, a.hz, watch=a.cmd == "watch")
             return 0
         if not a.out:
             raise Refused(f"{a.cmd} needs --out DIR")
         out = Path(a.out)
         if any((out / n).exists() for n in ("run.json", "steps.jsonl", *UNITS)):
             raise Refused(f"{out} already holds a run")
-        rig = Rig(env, ids, out, getattr(a, "epr", False), a.hz, names)
+        if a.cmd == "balance":
+            rig = explore.Explorer(env, ids, out, a.epr, a.hz, names, seed, a.repeats, a.minutes, a.races, a.mid)
+        else:
+            rig = Rig(env, ids, out, getattr(a, "epr", False), a.hz, names)
         if a.web:   # before preflight: a busy port refuses with nothing sent
             try:
                 server = k2_rig_web.Server(a.port or 0)
@@ -1120,6 +1203,8 @@ def main(argv=None, env=None):
     try:
         if a.cmd == "watch":
             rig.execute(label, rig.watch, stopped=("ok", ""))
+        elif a.cmd == "balance":
+            rig.execute(label, rig.body, stopped=("stopped", "interrupted"))
         else:
             rig.execute(label, lambda: rig.steps(steps))
     finally:
@@ -1128,10 +1213,13 @@ def main(argv=None, env=None):
         if live:
             live.stop()
     d = build(out)
+    if a.cmd == "balance":
+        for f in d["balance"]["findings"]:
+            env.say(f"- {f}")
     env.say(f"{d['status']}: {out / 'report.md'}" + (f" ({d['reason']})" if d["reason"] else ""))
     if server:
         show_end(env, server, out)
-    return 0 if d["status"] == "ok" else 1
+    return 0 if d["status"] in ("ok", "stopped") else 1
 
 
 if __name__ == "__main__":
