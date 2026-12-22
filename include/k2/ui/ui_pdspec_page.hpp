@@ -113,38 +113,38 @@ private:
     static void lists_row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
     static void warn_row_fn(void *ctx, int index, bool focused, kit::RowSpec &out);
 
+    // Member order is flash: 1-byte, 2-byte, 4-byte scalars first (Thumb-1 ldrb/ldrh/ldr), buffers/widgets last.
     Stage stage_ = Stage::Review;
     bool laid_ = false;                  // the stage's static part is on screen
-    uint32_t confirm_until_ = 0;
-    uint32_t hero_ms_ = 0;               // the last VBUS repaint (4 Hz)
-    uint16_t hero_color_ = 0;
-    uint32_t hero_sig_ = 0;
     bool hero_fine_ = false;
     bool foot_shown_ = false;            // a Caution / Error footer is on screen (its end repaints the stage)
     uint8_t res_sel_ = 0;                // Results: the grid's row; Warning: the choice
-    std::array<uint16_t, 4> tally_{};    // pass, noted (unverified + caps notes), fail, skip: the strip's order
-    uint16_t res_done_ = 0;              // checks with a verdict (the Results strip's done of kRows)
-    uint32_t res_secs_ = 0;              // Results: elapsed seconds
-    uint32_t lad_key_ = 0;               // Running: the window bar's scale key
-    specsec::ClaimSum claim_{};          // count(): the claim over the Caps cells
-    uint32_t res_sig_ = 0;               // Results: summary line signature
     uint8_t res_stop_ = 0;               // pdspec::Stop of the result on show
-
-    StrBuf<28> note_;                    // a refusal for a moment
-    uint32_t note_until_ = 0;
-    StrBuf<28> foot_text_;
     FooterTone foot_tone_ = FooterTone::Info;
-    Elem foot_;
-
-    StrBuf<24> row_text_;                // a grid row's value text (valid until the next callback)
-    StrBuf<28> run_txt_;                 // Running: the live tally labels end to end ("12P2N0F60S")
-
-    uint16_t last_no_ = 0;               // "Last result": the card number (0 = no card has a section: no row)
-    uint32_t last_gen_ = 0;              // the card generation last_no_ was read at
     bool last_known_ = false;            // last_no_ was read (false: ask again, the first read or the arena was held)
     uint8_t focus_ = kFocusStart;        // Review: START, the Unlocks row or "Last result"
     bool from_lists_ = false;            // Results was opened from Lists: BACK returns there
     uint8_t lists_sel_ = 0;              // Lists: the row
+    uint16_t hero_color_ = 0;
+    uint16_t res_done_ = 0;              // checks with a verdict (the Results strip's done of kRows)
+    uint16_t last_no_ = 0;               // "Last result": the card number (0 = no card has a section: no row)
+    uint32_t confirm_until_ = 0;
+    uint32_t hero_ms_ = 0;               // the last VBUS repaint (4 Hz)
+    uint32_t hero_sig_ = 0;
+    uint32_t res_secs_ = 0;              // Results: elapsed seconds
+    uint32_t lad_key_ = 0;               // Running: the window bar's scale key
+    uint32_t res_sig_ = 0;               // Results: summary line signature
+    uint32_t note_until_ = 0;
+    uint32_t last_gen_ = 0;              // the card generation last_no_ was read at
+    std::array<uint16_t, 4> tally_{};    // pass, noted (unverified + caps notes), fail, skip: the strip's order
+    specsec::ClaimSum claim_{};          // count(): the claim over the Caps cells
+
+    StrBuf<28> note_;                    // a refusal for a moment
+    StrBuf<28> foot_text_;
+    Elem foot_;
+
+    StrBuf<24> row_text_;                // a grid row's value text (valid until the next callback)
+    StrBuf<28> run_txt_;                 // Running: the live tally labels end to end ("12P2N0F60S")
     StrBuf<24> ltext_;                   // a Lists row's offers (valid until the next callback)
     StrBuf<32> lnote_;                   // and its note
     StrBuf<4> ltail_;                    // and its tail

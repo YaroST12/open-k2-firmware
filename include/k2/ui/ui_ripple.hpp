@@ -52,18 +52,7 @@ private:
                   ripple::ColSpan col, uint16_t trace_ink);
     void paint_footer();
 
-    SmallField<16> vpp_f_, freq_f_, vrms_f_;
-    Elem foot_elem_{};
-    ripple::Stats stats_{};
-    int16_t screen_w_ = 0;
-    int16_t screen_h_ = 0;
-    uint16_t mv_per_div_ = 50;
-    uint16_t vpp_ink_ = 0;
-    uint16_t freq_ink_ = 0;
-    uint16_t last_trace_ink_ = 0;
-    uint16_t plot_col_ = 0;
-    uint32_t last_cap_ms_ = 0;
-    uint32_t chip_sig_ = 0;
+    // Member order is flash: 1-byte, 2-byte, 4-byte scalars first (Thumb-1 ldrb/ldrh/ldr), arrays last.
     uint8_t settings_sel_ = 0;
     uint8_t active_tb_ = ripple::kDefaultTimebase;
     uint8_t saved_spi_div_ = 0;   // non-zero when SPI3 was boosted to /2 (60 MHz) on entry
@@ -73,6 +62,19 @@ private:
     bool cap_due_ = true;
     bool frame_ok_ = false;
     bool plot_dirty_ = true;
+    int16_t screen_w_ = 0;
+    int16_t screen_h_ = 0;
+    uint16_t mv_per_div_ = 50;
+    uint16_t vpp_ink_ = 0;
+    uint16_t freq_ink_ = 0;
+    uint16_t last_trace_ink_ = 0;
+    uint16_t plot_col_ = 0;
+    uint32_t last_cap_ms_ = 0;
+    uint32_t chip_sig_ = 0;
+
+    SmallField<16> vpp_f_, freq_f_, vrms_f_;
+    Elem foot_elem_{};
+    ripple::Stats stats_{};
 
     std::array<ripple::ColSpan, kMaxPlotW> cols_{};
     std::array<ripple::ColSpan, kMaxPlotW> shown_{};

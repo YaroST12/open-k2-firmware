@@ -680,79 +680,7 @@ public:
     std::uint8_t probe_stage() const { return static_cast<std::uint8_t>(pr_); }   // 0 none, 1 entry, 2 handoff, 3 zoom, 4 revisit, 5 backlash
 
 private:
-
-    EnvT* env_;
-    bool running_ = false, finishing_ = false, cancel_ = false, release_unconfirmed_ = false;
-    bool hr_epr_ = false;   // the K2's Hard Reset went out in EPR mode
-    bool prog_meas_ = false;   // the measurements in flight are a programmable move's: Env::on_apdo gets them too
-    Stop stop_ = Stop::None;
-    std::uint32_t t0_ = 0, end_ms_ = 0;
-    Levels L_{};
-    Walk walk_{};
-    Family fam_ = Family::Transitions;
-    std::uint16_t mask_ = kFamAll;
-    std::uint8_t heard_rev_ = 0;        // the PD revision heard, major << 4 | minor (0x20, 0x30 .. 0x33; 0 = not heard)
-    Cable cable_{};                     // the cable the source saw (Env::cable at the start)
-    Ph ph_ = Ph::FamStart;
-    After after_ = After::Family;
-    std::uint8_t item_ = 0, items_ = 0;
-    // The level being asked for and its Request.
-    std::uint8_t tgt_pos_ = 0;
-    std::uint16_t tgt_mv_ = 0;
-    bool sent_ = false;
-    std::uint32_t send_t0_ = 0, phase_t_ = 0, band_since_ = 0;
-    std::uint32_t accept0_ = 0, hard0_ = 0;
-    std::uint16_t rej0_ = 0, wait0_ = 0;
-    std::uint8_t bad_ = 0;              // walk nodes the source refused (bit per node): pairs with them are left out
-    std::int32_t allowed_mv_ = 5000;    // the highest level the step in flight may show (the overvoltage guard)
-    std::int32_t top_mv_ = 5000;        // the highest level of the run (the guard between steps: resets, recovery)
-    // The run's list: the first seven PDO words of the settled list the plan stands on (0 = no object). A list that differs later,
-    // other than by more current, stops the run (list_diff). seen_rx_ = the Source_Capabilities count the guard judged last.
-    std::uint32_t run_[7] = {};
-    std::uint32_t seen_rx_ = 0;
-    CapsChange chg_{};
-    Judged* jd_ = nullptr;     // Env::judged() at the start
-    bool cont_ = false;
-    bool same_ = false;
-    std::uint32_t same_id_ = 0;
-    SegInfo seg_{};
-    struct LastAct { std::uint8_t kind = 0, pos = 0; std::uint16_t mv = 0; std::uint32_t at = 0; } act_{};   // the K2's last move on the line
-    // The settle window: start, last change of the list (its content), the list's signature and count, the lists heard in it.
-    std::uint32_t cw_t0_ = 0, cw_last_ = 0, cw_sig_ = 0, cw_rx_ = 0;
-    std::uint8_t cw_lists_ = 0;
-    std::uint32_t cw_busy_last_ = 0, cw_busy_t_ = 0;   // Env::settle_busy was set in this window (first poll, last poll)
-    std::uint16_t cw_busy_ms_ = 0;                      // ... the window's age at the last one (ms)
-    bool cw_reset_ = false;   // after a re-attach (compared with the run's list), else the start (the run's list is made from it)
-    pd::CapsAsk ask_{};       // GetCaps (cw_reset_ says which window follows it)
-    std::uint32_t ask_rx_ = 0;   // caps_rx of the last answered ask: one ask per list (ask_heard_)
-    bool ask_heard_ = false;
-#if K2_SPECROWS
-    std::array<std::uint16_t, kMaxNodes> fixed_mv_{};   // the mV of L_.fixed[k]
-#endif
-    std::uint8_t ov_polls_ = 0;
-    OvWhere ov_{};
-    // The measurement in flight.
-    std::uint32_t from_us_ = 0;
-    std::int32_t from_mv_ = 0;
-    bool captured_ = false;
-    TransRec cur_{};
-    std::uint32_t live_t_ = 0, live_n_ = 0, last_poll_ = 0, poll_gap_ = 0;
-    bool live_first_ = false, live_unseen_ = false;
-    // The programmable sweep.
-    std::uint8_t w_ = 0, cls_ = 0;      // the window (L_.prog) and the step class of the pass in flight
-    std::uint8_t wp_ = 0;               // the pass in flight within its window (pass_step)
-    Part part_ = Part::Whole;
-    Fine fine_ = Fine::Zones;           // the 20 mV pass's preset (opts: kOptFull20, kOptPhone)
-    std::size_t base_ = 0, rec_ = 0;    // the window's first pass record, and the pass in flight's
-    Sweep sw_{};
-    Move pend_{};                       // a move held back while Get_PPS_Status is asked
-    bool have_pend_ = false, asked_top_ = false, asked_end_ = false;
-    std::int8_t dir_ = 0;               // the direction of the last measured move
-    std::int32_t cur_mv_ = 0;           // the level last requested
-    std::int32_t prev_mv_ = 0;          // the last settled level the next move's monotonic check compares with
-    bool prev_valid_ = false;           // prev_mv_ was reached by a measured step of the pass (a setup move or a jump leaves it false)
-    std::int32_t ema_mv_ = 0;
-    // The level of the last measured move, judged once steady (at once, or after the hold).
+    struct LastAct { std::uint8_t kind = 0, pos = 0; std::uint16_t mv = 0; std::uint32_t at = 0; };
     struct Level {
         ProgMove mv{};
         std::int32_t final_mv = 0;
@@ -761,53 +689,122 @@ private:
         bool up = false;
         std::uint8_t a = 0, b = 0;
     };
-    Level lv_{};
-    HoldTrack hold_{};
+
+    // Member order is flash: 1-byte flags/enums first (offset 0..~45 B, Thumb-1 ldrb/strb), then 2-byte, then 4-byte/ptrs, then structs/arrays.
+    bool running_ = false, finishing_ = false, cancel_ = false, release_unconfirmed_ = false;
+    bool hr_epr_ = false;   // the K2's Hard Reset went out in EPR mode
+    bool prog_meas_ = false;   // the measurements in flight are a programmable move's: Env::on_apdo gets them too
+    Stop stop_ = Stop::None;
+    Family fam_ = Family::Transitions;
+    std::uint8_t heard_rev_ = 0;        // the PD revision heard, major << 4 | minor (0x20, 0x30 .. 0x33; 0 = not heard)
+    Ph ph_ = Ph::FamStart;
+    After after_ = After::Family;
+    std::uint8_t item_ = 0, items_ = 0;
+    std::uint8_t tgt_pos_ = 0;
+    bool sent_ = false;
+    std::uint8_t bad_ = 0;              // walk nodes the source refused (bit per node): pairs with them are left out
+    bool cont_ = false;
+    bool same_ = false;
+    std::uint8_t cw_lists_ = 0;
+    bool cw_reset_ = false;   // after a re-attach (compared with the run's list), else the start (the run's list is made from it)
+    bool ask_heard_ = false;
+    std::uint8_t ov_polls_ = 0;
+    bool captured_ = false;
+    bool live_first_ = false, live_unseen_ = false;
+    std::uint8_t w_ = 0, cls_ = 0;      // the window (L_.prog) and the step class of the pass in flight
+    std::uint8_t wp_ = 0;               // the pass in flight within its window (pass_step)
+    Part part_ = Part::Whole;
+    Fine fine_ = Fine::Zones;           // the 20 mV pass's preset (opts: kOptFull20, kOptPhone)
+    bool have_pend_ = false, asked_top_ = false, asked_end_ = false;
+    std::int8_t dir_ = 0;               // the direction of the last measured move
+    bool prev_valid_ = false;           // prev_mv_ was reached by a measured step of the pass (a setup move or a jump leaves it false)
     bool hold_want_ = false;
     std::uint8_t holds_pass_ = 0;
-    std::uint16_t unheld_ = 0;          // the window's levels in doubt not held (holds_pass_ used up): logged at its probes' end
-    // The pass's shape, fed by judge_level and judged at its end (pass_end): running sums only.
-    GainFit fit_{};
-    StepStats steps_{};
-    StepBase step_base_{};              // *_step's base: past unsteady levels, and the skip after a failed step
-    RangeTrack range_{};
-    std::uint16_t holds_ = 0;
-    std::uint32_t hold_ms_ = 0;
-    // The probes and the toggle map.
-    ProbeState* pb_ = nullptr;          // in the lent probe pool (start)
     Pr pr_ = Pr::None;
     Rs rs_ = Rs::Pass;
     bool resume_ = false;               // a reset is being recovered from: resume_go, not the next family
     std::uint8_t resumes_run_ = 0;
-    Toggle* pr_t_ = nullptr;            // the toggle the zoom / revisit is about (into ProbeState::tmap)
     bool st_sent_ = false;
     std::uint8_t st_seq0_ = 0;
     CapsNote note_ = CapsNote::None;
-    Order order_{};                     // start(): the PDO order findings, judged once the revision is known
     bool rev_sent_ = false;
     bool epr_sent_ = false;             // EPR_Get_Source_Cap queued (the stage's one ask)
-    pd::Pdo ka_pdo_{};                  // the EPR timeout's level as plan() took it from the EPR list (kept past a Hard Reset)
     bool sce_tried_ = false;            // Get_Source_Cap_Extended was asked for (or could not get through): a SCEDB not heard by then is lost
     std::uint8_t sce_sent_ = 0;         // asks made (kSceAttempts at most)
-    std::uint16_t sce0_ = 0;            // Snapshot::sce_refusals at the start: a rise is the source's Not_Supported, final
     bool self_ = false;                 // the K2 runs on the charger's VBUS: the checks that cut it are skipped
-    std::uint32_t sce_due_ = 0;         // the next ask is due then (the last one's answer window ends)
-    // Timers.
-    ResetTrack track_{};
-    std::uint32_t ka_t0_ = 0, ka_extra_ = 0, rd_back_ = 0, off_at_ = 0, dark_since_ = 0;
     bool rd_off_ = false, silenced_ = false, asked_ = false, left_ready_ = false;
     bool relist_ = false;               // the PPS timeout's re-attach (pps_withdrawn): a detach gap that judges nothing, once a run
-    std::uint32_t hr0_ = 0, caps0_ = 0, src_resets_ = 0;
     std::uint8_t load_polls_ = 0;
-    // Results.
-    std::array<Agg, kChecks> agg_{};
-    Timers tm_{};
     std::uint8_t suspect_ = 0;   // timings judge_time left out (saturating)
+
+    std::uint16_t mask_ = kFamAll;
+    std::uint16_t tgt_mv_ = 0;
+    std::uint16_t rej0_ = 0, wait0_ = 0;
+    std::uint16_t cw_busy_ms_ = 0;                      // ... the window's age at the last one (ms)
+    std::uint16_t unheld_ = 0;          // the window's levels in doubt not held (holds_pass_ used up): logged at its probes' end
+    std::uint16_t holds_ = 0;
+    std::uint16_t sce0_ = 0;            // Snapshot::sce_refusals at the start: a rise is the source's Not_Supported, final
+
+    EnvT* env_;
+    ProbeState* pb_ = nullptr;          // in the lent probe pool (start)
+    Toggle* pr_t_ = nullptr;            // the toggle the zoom / revisit is about (into ProbeState::tmap)
+    Judged* jd_ = nullptr;              // Env::judged() at the start
+    std::uint32_t t0_ = 0, end_ms_ = 0;
+    std::uint32_t send_t0_ = 0, phase_t_ = 0, band_since_ = 0;
+    std::uint32_t accept0_ = 0, hard0_ = 0;
+    std::int32_t allowed_mv_ = 5000;    // the highest level the step in flight may show (the overvoltage guard)
+    std::int32_t top_mv_ = 5000;        // the highest level of the run (the guard between steps: resets, recovery)
+    std::uint32_t seen_rx_ = 0;
+    std::uint32_t same_id_ = 0;
+    std::uint32_t cw_t0_ = 0, cw_last_ = 0, cw_sig_ = 0, cw_rx_ = 0;
+    std::uint32_t cw_busy_last_ = 0, cw_busy_t_ = 0;   // Env::settle_busy was set in this window (first poll, last poll)
+    std::uint32_t ask_rx_ = 0;   // caps_rx of the last answered ask: one ask per list (ask_heard_)
+    std::uint32_t from_us_ = 0;
+    std::int32_t from_mv_ = 0;
+    std::uint32_t live_t_ = 0, live_n_ = 0, last_poll_ = 0, poll_gap_ = 0;
+    std::size_t base_ = 0, rec_ = 0;    // the window's first pass record, and the pass in flight's
+    std::int32_t cur_mv_ = 0;           // the level last requested
+    std::int32_t prev_mv_ = 0;          // the last settled level the next move's monotonic check compares with
+    std::int32_t ema_mv_ = 0;
+    std::uint32_t hold_ms_ = 0;
+    std::uint32_t sce_due_ = 0;         // the next ask is due then (the last one's answer window ends)
+    std::uint32_t ka_t0_ = 0, ka_extra_ = 0, rd_back_ = 0, off_at_ = 0, dark_since_ = 0;
+    std::uint32_t hr0_ = 0, caps0_ = 0, src_resets_ = 0;
     // The record pool (borrowed via Env::record_pool(), up to kPoolBytes): n_tr_ TransRec from the front, then n_pass_ PassRec. Empty
     // when no pool was lent (the charger test's spec section reads agg() only).
     std::span<std::uint8_t> pool_{};
     std::size_t n_tr_ = 0;
     std::size_t n_pass_ = 0;
+
+    // --- Large structs & arrays last ---
+    Levels L_{};
+    Walk walk_{};
+    Cable cable_{};                     // the cable the source saw (Env::cable at the start)
+    // The run's list: the first seven PDO words of the settled list the plan stands on (0 = no object). A list that differs later,
+    // other than by more current, stops the run (list_diff). seen_rx_ = the Source_Capabilities count the guard judged last.
+    std::uint32_t run_[7] = {};
+    CapsChange chg_{};
+    SegInfo seg_{};
+    LastAct act_{};                     // the K2's last move on the line
+    pd::CapsAsk ask_{};                 // GetCaps (cw_reset_ says which window follows it)
+#if K2_SPECROWS
+    std::array<std::uint16_t, kMaxNodes> fixed_mv_{};   // the mV of L_.fixed[k]
+#endif
+    OvWhere ov_{};
+    TransRec cur_{};
+    Sweep sw_{};
+    Move pend_{};                       // a move held back while Get_PPS_Status is asked
+    Level lv_{};
+    HoldTrack hold_{};
+    GainFit fit_{};
+    StepStats steps_{};
+    StepBase step_base_{};              // *_step's base: past unsteady levels, and the skip after a failed step
+    RangeTrack range_{};
+    Order order_{};                     // start(): the PDO order findings, judged once the revision is known
+    pd::Pdo ka_pdo_{};                  // the EPR timeout's level as plan() took it from the EPR list (kept past a Hard Reset)
+    ResetTrack track_{};
+    std::array<Agg, kChecks> agg_{};
+    Timers tm_{};
     void push_tr(const TransRec& r) {
         if (n_pass_ == 0 && (n_tr_ + 1) * sizeof(TransRec) <= pool_.size()) ::new (pool_.data() + n_tr_++ * sizeof(TransRec)) TransRec(r);
     }

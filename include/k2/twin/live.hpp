@@ -650,24 +650,25 @@ private:
 
     static std::uint16_t clamp_mv(int mv) { return static_cast<std::uint16_t>(std::clamp(mv, 0, 65535)); }
 
-    EnvT* env_ = nullptr;
-    std::array<Slot, kCapacity + 1> slots_{};
-    std::array<std::uint8_t, kCapacity> order_{};
+    // Member order is flash: 1-byte flags/enums, 2-byte, 4-byte/ptrs first (Thumb-1 ldrb/ldrh/ldr), arrays/structs last.
     std::uint8_t n_ = 0, idx_ = 0;
     Phase phase_ = Phase::Idle;
     Reason reason_ = Reason::Done;
-    pd::DarkWait dark_;   // the detach rule shared with the charger test; also remembers a source that never lets go
+    Kind kind_ = Kind::None;
     bool detached_ = false, restoring_ = false, requested_above_5v_ = false, impersonating_ = false, woke_ = false;
     bool twin_epr_ = false, epr_waiting_ = false, epr_settled_ = false, epr_before_ = false;
     bool claim_before_ = false, claim_asked_ = false;   // the source's claim was known at start; asked again after the last attach (claim_wait)
+    std::uint16_t target_mv_ = 0;
+    EnvT* env_ = nullptr;
     std::uint32_t claim_at_ = 0, claim_ask_at_ = 0;   // the EPR list wait of the twin being proven (epr_list_wait)
     std::uint32_t phase_at_ = 0, ready_at_ = 0, in_since_ = 0, last_t_ = 0, caps_seq0_ = 0, epr_at_ = 0;
     std::uint32_t reneg_at_ = 0;   // the hold's sink is renegotiating the same position since then (poll_hold), 0 = not
-    pd::Choice want_{};
-    Kind kind_ = Kind::None;
-    std::uint16_t target_mv_ = 0;
     int from_mv_ = 0;
+    pd::Choice want_{};
+    pd::DarkWait dark_;   // the detach rule shared with the charger test; also remembers a source that never lets go
     charger_test::VbusMean band_;
+    std::array<std::uint8_t, kCapacity> order_{};
+    std::array<Slot, kCapacity + 1> slots_{};
 };
 
 }  // namespace k2::twin::live

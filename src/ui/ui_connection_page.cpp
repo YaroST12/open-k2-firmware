@@ -3135,7 +3135,6 @@ void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &ou
 // through the footer cache, so a steady state writes nothing.
 void ConnectionPage::paint_status(uint32_t now_ms) {
     StrBuf<40> txt;
-    FooterTone tone = FooterTone::Info;
     const pd::IdStatus &ids = fusb302::identify_status();
     const int focus = act_sel_ < 0 ? 0 : first_act() + act_sel_;
     const bool focus_off = focus >= 0 && focus < n_items_ && !items_[static_cast<std::size_t>(focus)].enabled;
@@ -3143,10 +3142,8 @@ void ConnectionPage::paint_status(uint32_t now_ms) {
     const conn::Item *row = act_sel_ >= 0 && focus < n_items_ ? &items_[static_cast<std::size_t>(focus)] : nullptr;
     if (focus_off && act_sel_ >= 0) {
         txt.put(items_[static_cast<std::size_t>(focus)].why);
-        tone = row && row->act == conn::Act::Bench ? FooterTone::Error : FooterTone::Caution;   // a blocked tool, as on the Bench
     } else if (row && row->caution && row->why && row->why[0]) {
         txt.put(row->why);
-        tone = FooterTone::Caution;
     } else if (row && row->act == conn::Act::Bench && !before(now_ms, op_until_)) {   // the focused tool's note
         const bench::Acts b = bench::actions(conn::place_of(tab_));
         if (row->arg >= 0 && row->arg < b.n) {   // the note in footer voice: a sentence
@@ -3194,8 +3191,6 @@ void ConnectionPage::paint_status(uint32_t now_ms) {
                 s.diag = dv;
             }
             conn::status_text(s, txt);
-            if (!op && s.spoof_armed && facts_.charger) tone = FooterTone::Caution;
-            else if (diag_on && txt.view() == s.diag) tone = DiagnosisPage::tone_of(dr);
         }
     }
     // The bottom bar is not painted in the twin-rail chrome: live survey progress reaches the screen as a toast,
@@ -3205,7 +3200,6 @@ void ConnectionPage::paint_status(uint32_t now_ms) {
         if (sv.running()) ctx_.toast.show(FooterTone::Info, txt.view(), now_ms, 1500);
     }
     status_txt_ = txt;
-    (void)tone;
 }
 
 void ConnectionPage::update(uint32_t now_ms) {

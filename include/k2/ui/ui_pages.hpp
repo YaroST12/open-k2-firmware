@@ -1394,15 +1394,16 @@ private:
     void step(int dir);                   // one -/+ step of the open value, applied at once (RAM only)
     void commit();                        // closes the editor and stores what it changed (one flash write)
     void disarm();
-    int &sel_ = ctx_.keep.settings_sel;   // remembered across page switches
-    Elem foot_;
-    uint32_t id_sig_ = 0;   // the identity section as painted (kit::paint_ident)
-    Live live_;
-    memstat::Snapshot mem_{};
-    uint32_t armed_at_ = 0;               // Reset boxes armed (the CONFIRM pill) since then; 0 = not armed
+    // Member order is flash: 1-byte and 4-byte scalars first (Thumb-1 ldrb/ldr), structs/buffers last.
     uint8_t static_step_ = 0;
     uint8_t epoch_ = 0;                   // settings::remote_epoch at the last paint: a remote write repaints the rows
     bool editing_ = false;                // the focused value row is open
+    int &sel_ = ctx_.keep.settings_sel;   // remembered across page switches
+    uint32_t id_sig_ = 0;   // the identity section as painted (kit::paint_ident)
+    uint32_t armed_at_ = 0;               // Reset boxes armed (the CONFIRM pill) since then; 0 = not armed
+    Elem foot_;
+    Live live_;
+    memstat::Snapshot mem_{};
     void sync_stored();                   // repaints the rows after a remote write (update and on_event)
     mutable usbcfg::LinkNote usb_note_;   // the USB Link row's note, filled by row_fn and drawn at once
     mutable char tail_[24];               // the row being built: its tail text
