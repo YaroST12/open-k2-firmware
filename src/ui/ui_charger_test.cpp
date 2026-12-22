@@ -2332,8 +2332,8 @@ static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
         // No VBUS and no sink inline is no blocker: START presents the Rd and wakes the charger (open_confirmation's "later"), so say that, not
         // a caution that reads like a refusal.
         if (s_.summary_.refusal == ct::Reason::NoSource && pd::start_needs_rd(ctx_.inline_mode, ctx_.vbus_fast_mv, ctx_.vbus_pulse.active())) {
-            f.put(K2_P("No VBUS. START wakes it"));
-            return FooterTone::Info;
+            msg = K2_P("No VBUS. START wakes it");
+            break;
         }
         if (s_.summary_.refusal != ct::Reason::None) {
             review_refusal(s_.summary_.refusal, ctx_.ui->busy_reason(),
@@ -2375,9 +2375,9 @@ static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
     }
     case Stage::Results:
     case Stage::Steps:   // the storage state only (no cursor summaries: the counts are the page's)
-        if (s_.card_off_) { f.put(K2_P("Card not saved. Storage off")); return FooterTone::Caution; }
-        if (report_card::hw::full()) { f.put(K2_P("Card waits. Storage full")); return FooterTone::Error; }
-        return tone;
+        if (s_.card_off_) { msg = K2_P("Card not saved. Storage off"); tone = FooterTone::Caution; }
+        else if (report_card::hw::full()) { msg = K2_P("Card waits. Storage full"); tone = FooterTone::Error; }
+        break;
     case Stage::Changes: f.put_u32(s_.delta_n_).put(K2_P(" changed, was run ")).put_u32(s_.delta_runs_); return tone;
     case Stage::Resume: {
         const auto w = resume_words(ctx_.now);
@@ -3573,15 +3573,13 @@ bool ChargerTestPage::on_event(Event e) {
     // an SCP set the readback never showed ran but proved nothing: the engine's words, not "Not run"
     if (s.verdict == ct::Verdict::Skip && s.reason == ct::Reason::Request && s.group == ct::Group::Scp &&
         s.detail == uint8_t(fc::Fail::SetIgnored)) { t.put(trig::fail_long(fc::Fail::SetIgnored)); return tone; }
-    if (s.reason == ct::Reason::Folded) {
+    if (s.reason == ct::Reason::Folded || s.reason == ct::Reason::Dips) {
         const auto rw = view.apdo(uint8_t(s.algorithm), s.pos);
         char nb[ctsweep::kFoldTextMax];
-        if (const size_t n = rw && rw->sum.points ? ctsweep::format_fold(rw->sum, nb) : 0) { t.put(std::string_view(nb, n)); return FooterTone::Caution; }
-    }
-    if (s.reason == ct::Reason::Dips) {   // "dips to 12.3V at 13.04V"
-        const auto rw = view.apdo(uint8_t(s.algorithm), s.pos);
-        char nb[ctsweep::kFoldTextMax];
-        if (const size_t n = rw && rw->sum.points ? ctsweep::format_dip(rw->sum, nb) : 0) { t.put(std::string_view(nb, n)); return FooterTone::Caution; }
+        if (rw && rw->sum.points) {
+            const size_t n = s.reason == ct::Reason::Folded ? ctsweep::format_fold(rw->sum, nb) : ctsweep::format_dip(rw->sum, nb);
+            if (n) { t.put(std::string_view(nb, n)); return FooterTone::Caution; }
+        }
     }
     if (const size_t n = ct::caution_text(s, wk)) { t.put(std::string_view(wk, n)); return tone; }
     if (result_layout::deviates(s, view)) { t.put(K2_P("Sweep ")); put_off(t, view, s); return FooterTone::Caution; }
@@ -3602,12 +3600,14 @@ bool ChargerTestPage::on_event(Event e) {
         if (s.verdict == ct::Verdict::Fail && r && *r) t.put(": ").put(r);
     }
     if (t.size() > static_cast<size_t>(kToastCells)) {   // the reason alone
-        const auto at = t.view().find(": ");
+        const std::string_view v = t.view();
+        const auto at = v.find(": ");
         if (at != std::string_view::npos) {
-            StrBuf<48> rest;
-            rest.put(t.view().substr(at + 2));
+            char tmp[48];
+            const size_t n = v.size() - (at + 2);
+            std::memcpy(tmp, v.data() + at + 2, n);
             t.clear();
-            t.put(rest.view());
+            t.put(std::string_view(tmp, n));
         }
     }
     return tone;
