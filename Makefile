@@ -649,6 +649,7 @@ TEST_CXX_LIB  += $(SRC_DIR)/core/packstore.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/twin_rows.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/ui/settings_set.cpp
 TEST_CXX_LIB  += $(SRC_DIR)/core/change_events.cpp
+TEST_CXX_LIB  += $(SRC_DIR)/guard/guard.cpp $(SRC_DIR)/guard/supply.cpp $(SRC_DIR)/guard/guard_wire.cpp
 TEST_CXX_BINS  = $(patsubst tests/%.cpp, $(HOST_DIR)/%, $(TEST_CXX_SRCS))
 
 # Every library source is compiled once into $(HOST_DIR)/obj/<set>/<path>.o (with -MMD -MP

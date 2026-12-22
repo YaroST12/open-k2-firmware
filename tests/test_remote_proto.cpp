@@ -4386,6 +4386,17 @@ static void test_arming_commands_arm_only_when_accepted_above_5v() {
     f.rq_result = {Status::NeedConfirm, 0};
     run(f, request(0x41, 5, {2, 0, 0, 0, 0, 0}), r);
     CHECK_EQ(f.lease_arms, 2);
+    f.guard_res = 3;                                                    // GUARD supply on: refused (its result byte) arms nothing
+    run(f, request(0x5F, 5, {6, 0, 0x28, 0x23, 0xE8, 3}), r);
+    CHECK_EQ(f.lease_arms, 2);
+    f.guard_res = 0;
+    run(f, request(0x5F, 5, {0, 2}), r);                                // nor does a status
+    CHECK_EQ(f.lease_arms, 2);
+    run(f, request(0x5F, 5, {6, 0, 0x28, 0x23, 0xE8}), r);
+    check_header(r, 0x5F, 5, Status::BadLength, 0);
+    run(f, request(0x5F, 5, {6, 0, 0x88, 0x13, 0xE8, 3}), r);           // on, at 5 V too: a supply dies with its host
+    CHECK_EQ(f.lease_arms, 3);
+    f.lease_arms = 2;
     f.rq_result = {};
 
     // pd attach: the default target is 5 V (no arm); above 5 V arms when accepted

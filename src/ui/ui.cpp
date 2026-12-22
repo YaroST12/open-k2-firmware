@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/ui/ui.hpp"
 #include "k2/battery/battery_hw.hpp"
+#include "k2/guard/guard_hw.hpp"
 #include "k2/core/gap_meter.hpp"
 #include "k2/core/held.hpp"
 #if K2_PDLIMIT
@@ -1551,6 +1552,10 @@ Ui::TriggerOutcome Ui::trigger(const pd::Choice &c, uint32_t now_ms, bool confir
         return {pd::Err::Busy, false};
     }
     if (pd::is_fake()) return {pd::Err::NoCaps, false};
+    if (guard::hw::service().holds()) {
+        K2LOG("[GUARD] PD request refused: supply on or fuse tripped\n");
+        return {pd::Err::Busy, false};
+    }
     const bool above_5v = trigger_needs_confirm(pd::active_caps(), c, ctx_.cap_mv);
     if (above_5v && loopguard::locked()) {   // before the confirm prompt: nothing to confirm (the sink refuses the same, OverCap)
         K2LOG("[LOOP] trigger PDO%u refused: 5V lock\n", c.pos);

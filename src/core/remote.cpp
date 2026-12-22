@@ -8,6 +8,8 @@
 #include "k2/core/survey.hpp"
 #include "k2/chargertest/svooc_ceiling.hpp"
 #include "k2/battery/battery_hw.hpp"
+#include "k2/guard/guard_hw.hpp"
+#include "k2/guard/guard_wire.hpp"
 #include "k2/ui/capture.hpp"
 #include "k2/ui/uiprefs.hpp"
 #include "k2/ui/settings_set.hpp"
@@ -826,7 +828,7 @@ remote::PdOpResult Remote::pd_request(uint8_t pos, uint16_t mv, uint16_t ma, boo
     if (o.need_confirm) return {remote::Status::NeedConfirm, 0};
     remote::PdOpResult r = pd_result(o.err);
     if (o.err == pd::Err::Busy) {   // name the gate: the status alone cannot tell a running test from a request still in flight
-        const pd::BusyWhy why = ui_.ports_busy() ? pd::BusyWhy::Test : fusb302::busy_why();
+        const pd::BusyWhy why = ui_.ports_busy() ? pd::BusyWhy::Test : guard::hw::service().holds() ? pd::BusyWhy::Guard : fusb302::busy_why();
         r.why = static_cast<uint8_t>(why);
         K2LOG("[RMT] pd request busy: %s\n", pd::busy_why_name(why));
     }
@@ -894,7 +896,7 @@ void Remote::lease_tick() {
     f.held = sk.held;
     f.verifying = sk.verifying;
     f.contract_mv = sk.mv;
-    const bool safe_5v = lease::safe_5v(f);
+    const bool safe_5v = lease::safe_5v(f) && !guard::hw::service().supply().on();   // a supply at 5 V is still the host's
     switch (lease_.tick(now, usb::configured(), safe_5v, ui_.run_busy())) {   // a charger test or a PD Stress run
     case lease::Event::None: break;
     case lease::Event::Expired: K2LOG("[RMT] lease expired: stop\n"); stop(); break;
@@ -918,6 +920,7 @@ remote::StopInfo Remote::stop() {
         bool fc_release_busy() { return r.ui_.fc_release().busy(); }
     } env{*this};
     lease_.clear();   // a stop by the host (or the shell) ends the lease; an expiry has already ended it with its own reason
+    guard::hw::service().stop();   // the bench supply: its cut starts at the next pass, the release goes out here
     const remote::StopInfo info = k2::stop::stop_all(env);
     port_cable::clear();
     K2LOG("[RMT] stop active=%d vbus=%d fc_rel=%d\n", static_cast<int>(info.active), static_cast<int>(info.vbus_mv),
@@ -996,6 +999,7 @@ remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma,
     target_mv = pd::attach_target_mv(target_mv);
     const pd::AttachFacts facts{ui_.ports_busy(), ui_.link().inline_mode() || fusb302::inline_mode(),
                                 fusb302::trigger_refusal() != pd::TriggerRefusal::None};
+    if (guard::hw::service().latched()) return {remote::Status::Busy, static_cast<uint8_t>(pd::Err::Busy), {}};   // a tripped fuse holds the output off
     const pd::AttachVerdict v = pd::attach_verdict(facts, target_mv, confirm);
     if (v != pd::AttachVerdict::Allowed) {
         K2LOG("[RMT] pd attach refused: %s (target_mv=%d busy=%d inline=%d trigger=%d confirm=%d)\n",
@@ -2067,6 +2071,8 @@ void Remote::push_events() {
     const bool can = static_cast<uint8_t>(usb::reply_route()) == h.route() && usb::tx_free() > kEventsKeepFree && !trace_hid_hw::active();
     if (h.take(can, f)) usb::send_report(f.data());
 }
+
+size_t Remote::guard(std::span<const uint8_t> p, std::span<uint8_t> out) { return k2::guard::wire::handle(k2::guard::hw::service(), p, out); }
 
 // The battery recorder: the same Service the Battery place drives.
 size_t Remote::battery(std::span<const uint8_t> p, std::span<uint8_t> out) {

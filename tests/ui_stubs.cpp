@@ -42,6 +42,7 @@
 #include "k2/core/trace_hid_hw.hpp"
 #include "k2/loopprobe/loop_probe_hw.hpp"
 #include "k2/battery/battery_hw.hpp"
+#include "k2/guard/guard_hw.hpp"
 #include "k2/core/held.hpp"
 #include "k2/core/lim_comeback.hpp"
 #include "k2/core/memstat.hpp"
@@ -1505,6 +1506,10 @@ void poll(std::uint32_t now_ms, bool may_write) {
 Service& service() { return g_batt->service; }
 bool monitor_online() { return k2::power::read_raw().has_value(); }
 }  // namespace k2::battery::hw
+// The power guard: the real Service, polled by the tests themselves.
+static std::unique_ptr<k2::guard::Service> g_guard = std::make_unique<k2::guard::Service>();
+void stub_guard_reset() { g_guard = std::make_unique<k2::guard::Service>(); }
+k2::guard::Service& k2::guard::hw::service() { return *g_guard; }
 // The memory readout cache (k2/core/memstat.hpp): the device poll is a no-op here, tests set the snapshot the pages read.
 namespace {
 k2::memstat::Snapshot g_memstat = [] {

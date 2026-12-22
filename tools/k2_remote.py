@@ -181,6 +181,7 @@ PSC_FAMILY_ALIASES = {"pps-steps": "pps"}   # older names of the PPS walk
 # ---- Loop probe (docs/features/LOOP_PROBE.md): constants ----
 CMD_LOOP_PROBE = 0x57     # loop probe: the stored result file /lp/last.rec, chunked read only (k2/loopprobe/loop_probe_hw.hpp)
 LOOP_CHUNK = 48           # remote::kLoopProbeChunk
+CMD_GUARD = 0x5F          # power guard: fuse / charge limiter / bench supply (k2/guard, tools/k2_guard.py)
 CMD_BATTERY = 0x58        # battery efficiency recorder: status / start / end / next / finish / config / list / read / continue (k2/battery)
 BATTERY_CHUNK = 48        # battery::wire::kChunk
 # ---- end Loop probe constants ----
@@ -289,7 +290,8 @@ PD_ERR_INLINE = PD_ERRS.index("inline: a live sink is attached")   # pd::Err::In
 PD_ERR_BUSY = PD_ERRS.index("busy")   # pd::Err::Busy: the status name already says it, so the text adds only the reason below
 # pd::BusyWhy in order (include/k2/pd/pd_sink.hpp): the optional second payload byte of a refused PD_REQUEST
 BUSY_WHYS = ["", "a protocol scan or tool owns the port", "legacy unit running (PD-silent)", "identify running", "probe running",
-             "re-announcing the source caps first", "negotiation in flight (previous request not settled)"]
+             "re-announcing the source caps first", "negotiation in flight (previous request not settled)",
+             "bench supply on or fuse tripped"]
 # pd::HandbackVerdict in order: the reply payload byte of CMD_PD_HANDBACK (allowed or the refusal reason)
 # pd::InlineCause in order (include/k2/pd/inline_cause.hpp, inline_cause_name): what latched the inline state
 INLINE_CAUSES = ["none", "load", "sink request", "vbus rise", "foreign vbus", "far rd"]
@@ -4609,7 +4611,7 @@ SVOOC_MASKED_MS = 5             # a stage this much longer than the ms clock mov
 STAGE_NAMES = ["none", "idle", "usb", "shell", "msc", "remote", "capture", "fctrig", "transcap", "service", "buttons",
                "fusb302", "power", "psource", "dpsniff", "pdtrace", "diaglive", "adc", "loopguard", "accel", "fastcharge",
                "boottrace", "session", "rdcomeback", "handback", "rescan", "survey", "bbpersist", "reportcard",
-               "bootscreen", "ui", "stack", "heartbeat", "battery", "memstat", "eekeep", "specsave", "fsprep", "jstage"]   # k2::stage::Id (include/k2/core/stage_meter.hpp)
+               "bootscreen", "ui", "stack", "heartbeat", "battery", "memstat", "eekeep", "specsave", "fsprep", "jstage", "guard"]   # k2::stage::Id (include/k2/core/stage_meter.hpp)
 SVOOC_START_EXT = 10            # the start request with the responder parameters (op 5 / 1 / flags / cap / 6 bytes)
 SVOOC_I86_DEFAULT, SVOOC_I86_MIN, SVOOC_I86_MAX = 0x005, 1, 0x023   # the 0x86 answer, a count of about 100 mA
 SVOOC_R82_DEFAULT, SVOOC_R82_MAX = 0x051, 0x07E                    # the steady 0x82 answer (0x07F is the escape word)
@@ -5730,6 +5732,23 @@ def render_battery(r):
             + ("\n" + battery_rec.render_pair(r["battery_pair"]) if r["battery_records"] else "")
     return battery_rec.render_status(r["battery"])
 # ---- end Battery ----
+
+
+# ---- Power guard (tools/k2_guard.py): CMD_GUARD 0x5F ----
+def cmd_fuse(link, a):
+    import k2_guard
+    return k2_guard.cmd_fuse(link, a)
+
+
+def cmd_charge_limit(link, a):
+    import k2_guard
+    return k2_guard.cmd_limit(link, a)
+
+
+def cmd_supply(link, a):
+    import k2_guard
+    return k2_guard.cmd_supply(link, a)
+# ---- end Power guard ----
 
 
 def cmd_loop_probe(link, a):
@@ -7371,6 +7390,9 @@ def _render(name, r):
         return render_loop_probe(r)
     if name == "battery":      # Battery efficiency recorder
         return render_battery(r)
+    if name in ("fuse", "charge-limit", "supply"):   # Power guard
+        import k2_guard
+        return k2_guard.render(r)
     if name == "ufcs":
         return render_ufcs(r)
     if name == "qrtest":
@@ -7423,7 +7445,7 @@ COMMANDS = {"ping": cmd_ping, "info": cmd_info, "press": cmd_press, "state": cmd
             "diagnose": cmd_diagnose, "cable-r": cmd_cable_r, "ufcs": cmd_ufcs, "pd-stress": cmd_pd_stress, "pd-limit": cmd_pd_limit, "pd-spec": cmd_pd_spec, "loop-probe": cmd_loop_probe, "battery": cmd_battery, "lab": cmd_lab, "charger-legacy-tune": cmd_charger_legacy_tune, "qrtest": cmd_qrtest, "charger-test": cmd_charger_test, "charger-units": cmd_charger_units,
             "charger-cable": cmd_charger_cable, "charger-sweep": cmd_charger_sweep, "charger-avs-sweep": cmd_charger_avs_sweep, "charger-scp-sweep": cmd_charger_scp_sweep, "charger-level": cmd_charger_level, "charger-sweep-depth": cmd_charger_sweep_depth, "charger-svooc-cap": cmd_charger_svooc_cap, "cards": cmd_cards,
             "mi-cable-auth": cmd_mi_cable_auth, "mi-sink-key": cmd_mi_sink_key,
-            "twin": cmd_twin, "fs": cmd_fs}
+            "twin": cmd_twin, "fs": cmd_fs, "fuse": cmd_fuse, "charge-limit": cmd_charge_limit, "supply": cmd_supply}
 
 
 def _add_lease_args(parser):
@@ -8069,6 +8091,8 @@ def build_parser():
     sbrd.add_argument("--all", action="store_true", help="every stored run")
     sbct = sbats.add_parser("continue", help="reopen the newest run's last phase (ended too early or cut); refused while one runs")
     sbct.add_argument("id", type=int, nargs="?", default=0, help="the newest run's id (0 or omitted: the newest)")
+    import k2_guard
+    k2_guard.add_parsers(sub, _add_lease_args)
     sc = sub.add_parser("cable-r", help="removed in 1.4 (the cable resistance meter)")
     sc.add_argument("cable_cmd", nargs="*", help=argparse.SUPPRESS)
     sq = sub.add_parser("qrtest", help="QR scan-test rig (draws a full-screen test QR only): list the fit table, "

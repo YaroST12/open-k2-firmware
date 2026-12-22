@@ -22,7 +22,7 @@ namespace k2::stage {
 enum class Id : std::uint8_t {
     None, Idle, Usb, Shell, Msc, Remote, Capture, Fctrig, Transcap, Service, Buttons, Fusb302, Power, PowerSource, Dpsniff,
     Pdtrace, DiagLive, Adc, LoopGuard, Accel, Fastcharge, Boottrace, Session, RdComeback, Handback, Rescan, Survey,
-    Bbpersist, ReportCard, BootScreen, UiTick, Stack, Heartbeat, Battery, Memstat, Eekeep, SpecSave, FsPrep, JStage,
+    Bbpersist, ReportCard, BootScreen, UiTick, Stack, Heartbeat, Battery, Memstat, Eekeep, SpecSave, FsPrep, JStage, Guard,
     Count_
 };
 
@@ -67,6 +67,7 @@ constexpr const char* name(Id id) {
     case Id::SpecSave: return K2_P("specsave");
     case Id::FsPrep: return K2_P("fsprep");
     case Id::JStage: return K2_P("jstage");
+    case Id::Guard: return K2_P("guard");
     case Id::Count_: break;
     }
     return "?";

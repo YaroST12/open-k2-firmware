@@ -525,6 +525,13 @@ struct Fake {
         out[0] = 0xBA; out[1] = req[0];
         return 2;
     }
+    std::vector<uint8_t> guard_req;
+    uint8_t guard_res = 0;
+    size_t guard(std::span<const uint8_t> req, std::span<uint8_t> out) {
+        calls++; guard_req.assign(req.begin(), req.end());
+        out[0] = 2; out[1] = guard_res;
+        return 2;
+    }
     std::vector<uint8_t> mi_auth_req;
     size_t mi_cable_auth(std::span<const uint8_t> req, std::span<uint8_t> out) {
         calls++; mi_auth_req.assign(req.begin(), req.end());

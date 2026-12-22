@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "k2/battery/battery_hw.hpp"
+#include "k2/guard/guard_hw.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
 #include "k2/chargertest/session_store.hpp"
 #include "k2/core/bootinfo_hw.hpp"
@@ -212,6 +213,8 @@ constexpr uint32_t kEraseQuietMs = 1000;
     k2::fusb302::poll();
     mark(Stage::Power);
     k2::power::poll();
+    mark(Stage::Guard);
+    k2::guard::hw::poll(now, c.remote, c.ui);   // the fuses, the limiter and the supply on the fresh sample
     mark(Stage::PowerSource);
     k2::power_source::poll(now);
     mark(Stage::Dpsniff);
@@ -297,6 +300,7 @@ void idle_hook() {   // drain PD frames during long draws (tSenderResponse ~30 m
         k2::loopstat::stats.service.note(t);   // instrumentation: the PD service cadence inside a paint
         k2::fusb302::service(); k2::fctrig::service_ufcs(); k2::fctrig::service_hs();
     }
+    k2::guard::hw::fast(t);   // an armed fuse keeps its sampling through a long draw
     sample_buttons(t);   // capture 1 ms button edges even across long draws (E3)
     // Unattached, poll() does not run during a long redraw (a Home repaint as VBUS appears is ~150 ms): read VBUS here and
     // let a rise kick the CC scan, or the source's offers ~130 ms after its VBUS go by unrouted (fusb302.hpp scan_service).

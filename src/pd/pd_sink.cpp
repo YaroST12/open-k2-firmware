@@ -109,6 +109,7 @@ const char* busy_why_name(BusyWhy w) {
         case BusyWhy::Probe: return K2_P("probe running");
         case BusyWhy::Prepare: return K2_P("re-announcing the source caps first");
         case BusyWhy::Negotiating: return K2_P("negotiation in flight (previous request not settled)");
+        case BusyWhy::Guard: return K2_P("bench supply on or fuse tripped");
     }
     return "?";
 }
