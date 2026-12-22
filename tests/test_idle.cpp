@@ -661,7 +661,6 @@ static void test_clock_div() {
     using namespace k2::idle;
     ClockIn in;
     in.now = kRunDiv;
-    in.since_boost_ms = 60000;
     CHECK_EQ(clock_div(in), kRunDiv);
     in.low_ok = true;
     CHECK_EQ(clock_div(in), kLowDiv);
@@ -671,14 +670,13 @@ static void test_clock_div() {
     in.low_ok = false;                        // but a raise never waits
     CHECK_EQ(clock_div(in), kRunDiv);
     in.busy = true;                           // a run starts
-    in.since_boost_ms = 0;
     CHECK_EQ(clock_div(in), kFullDiv);
     in.busy = false;
     in.now = kFullDiv;
     in.pd_negotiating = false;
-    in.since_boost_ms = kBoostHoldMs - 1;     // the tail
+    in.boosted = true;                        // the tail
     CHECK_EQ(clock_div(in), kFullDiv);
-    in.since_boost_ms = kBoostHoldMs;
+    in.boosted = false;
     in.pd_negotiating = true;                 // over, but a PD exchange is running: still 240
     CHECK_EQ(clock_div(in), kFullDiv);
     in.pd_negotiating = false;
@@ -691,8 +689,35 @@ static void test_clock_div() {
     CHECK_EQ(clock_div(in), kFullDiv);
 }
 
+// The boost holds: the longest ask wins, it ends by itself, and it works across the tick's wrap. VBUS up counts once per rise.
+static void test_boost() {
+    using namespace k2::idle;
+    Boost b;
+    CHECK_EQ(b.active(5), false);
+    b.hold(1000, kBoostHoldMs);
+    b.hold(1100, kPaintHoldMs);               // a shorter ask does not cut it
+    CHECK_EQ(b.active(2999), true);
+    CHECK_EQ(b.active(3000), false);
+    CHECK_EQ(b.active(3000u + 0x80000001u), false);   // over stays over
+    b.hold(4000, kPaintHoldMs);
+    b.hold(4200, kPaintHoldMs);               // a later one extends it
+    CHECK_EQ(b.active(4499), true);
+    CHECK_EQ(b.active(4500), false);
+    b.hold(0xFFFFFFF0u, 100);
+    CHECK_EQ(b.active(10), true);
+    CHECK_EQ(b.active(84), false);
+    VbusRise r;
+    CHECK_EQ(r.step(300), false);
+    CHECK_EQ(r.step(kVbusPresentMv), true);
+    CHECK_EQ(r.step(5150), false);
+    CHECK_EQ(r.step(20000), false);           // a contract is no attach
+    CHECK_EQ(r.step(0), false);               // a Hard Reset cycles VBUS: the next rise counts
+    CHECK_EQ(r.step(4760), true);
+}
+
 int main() {
     test_clock_div();
+    test_boost();
     test_off_to_dim_on_vbus_relights_the_backlight();
     test_forced_off_then_active_at_the_same_level_relights();
     test_backlight_write_waits_for_a_settled_panel();

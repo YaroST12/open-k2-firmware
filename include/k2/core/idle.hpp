@@ -59,24 +59,50 @@ constexpr bool backlight_write_due(bool settled, std::uint8_t on_pwm, std::uint8
 
 // The core clock as a divider of 240 MHz. 120 MHz is the everyday clock: the buses, the ADC and the LCD run as at 240 MHz
 // (crm.hpp), PD replies stay far inside their limits. 240 MHz is for what counts in microseconds or judges the charger's timing: a
-// D+/D- engine, a load pulse, a UART lab, Ripple, a tool that owns the ports; it stays kBoostHoldMs after the last of them, so
-// back-to-back steps never toggle it. 60 MHz is for an unattended K2 (Output::low_clock_ok).
+// D+/D- engine, a load pulse, a UART lab, Ripple, a tool that owns the ports; an attach (VBUS comes up: the source's first
+// Source_Capabilities race the end of the attach sniff, and lost once in 11 attaches at 120 MHz, 4 in 4 at 60); a page switch,
+// from the key press on (Home paints in 56 ms, in 99 at 120 MHz). The holds keep back-to-back steps from toggling it. 60 MHz is
+// for an unattended K2 (Output::low_clock_ok).
 inline constexpr std::uint8_t kFullDiv = 1, kRunDiv = 2, kLowDiv = 4;
-inline constexpr std::uint32_t kBoostHoldMs = 2000;
+inline constexpr std::uint32_t kBoostHoldMs = 2000;   // after a tool's last step, or VBUS coming up
+inline constexpr std::uint32_t kPaintHoldMs = 300;    // after a key press or the last slice of a page's first paint
+
+// The full clock asked for until a time; the longest ask wins.
+struct Boost {
+    std::uint32_t end = 0;
+    bool on = false;
+    void hold(std::uint32_t now_ms, std::uint32_t ms) {
+        if (!active(now_ms) || static_cast<std::int32_t>(now_ms + ms - end) > 0) end = now_ms + ms;
+        on = true;
+    }
+    bool active(std::uint32_t now_ms) {
+        if (on && static_cast<std::int32_t>(now_ms - end) >= 0) on = false;
+        return on;
+    }
+};
+// VBUS coming up through kVbusPresentMv: true once per rise.
+struct VbusRise {
+    bool lit = false;
+    bool step(std::int32_t mv) {
+        const bool was = lit;
+        lit = mv >= kVbusPresentMv;
+        return lit && !was;
+    }
+};
 
 struct ClockIn {
     std::uint8_t now = kFullDiv;    // the divider in force
     std::uint8_t forced = 0;        // the bench override, 0 = automatic; a cycle user still wins
     bool cycle_user = false;        // cycle timing or a shared timer runs (idle_hw::Block but the hold), or Ripple
     bool busy = false;              // Inputs::busy
-    std::uint32_t since_boost_ms = 0;   // since cycle_user or busy was last seen
+    bool boosted = false;           // Boost::active
     bool low_ok = false;            // Output::low_clock_ok and the glue's own conditions (panel asleep, no hold)
     bool pd_negotiating = false;    // Inputs::pd_negotiating: a slower clock waits until it is over
 };
 constexpr std::uint8_t clock_div(const ClockIn& in) {
     if (in.cycle_user) return kFullDiv;
     if (in.forced != 0) return in.forced;
-    const std::uint8_t want = in.busy || in.since_boost_ms < kBoostHoldMs ? kFullDiv : in.low_ok ? kLowDiv : kRunDiv;
+    const std::uint8_t want = in.busy || in.boosted ? kFullDiv : in.low_ok ? kLowDiv : kRunDiv;
     return in.pd_negotiating && want > in.now ? in.now : want;
 }
 

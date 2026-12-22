@@ -5,9 +5,10 @@
 // 20 ms before the UI tick; the button path calls press() / touch(); the remote dispatcher calls request() before each
 // command runs. The settings are idle::Config; the bench levers (force, forced divider, wake-on-remote) are RAM only.
 //
-// The core clock (idle::clock_div): 120 MHz by default, 240 MHz while a tool owns the ports or something in Block runs, 60 MHz
+// The core clock (idle::clock_div): 120 MHz by default; 240 MHz while a tool owns the ports or something in Block runs, from
+// VBUS coming up (an attach) for 2 s and from a key press to the end of a page switch, but no switch inside a PD exchange; 60 MHz
 // while the machine reports Dim or Off with no contract being set up or changed (idle::pd_settling) and nothing busy (Off only
-// once the panel sleeps, Dim only once the wake repaint is done). From 60 MHz it goes back to 120 on the first sign of life: a PD
+// once the panel sleeps, Dim only once the wake repaint is done). From 60 MHz it goes up on the first sign of life: a PD
 // message or VBUS move (checked every pass by pass_guard()), any state-changing remote command or shell input, a button
 // (press() and touch() raise it at once), or the machine returning to Active.
 #pragma once
@@ -60,8 +61,9 @@ void touch(std::uint32_t now);
 // A remote request is about to run. state_changing = it is not on the read-only list (remote::wakes_screen): it counts as
 // activity (when Config::wake_on_remote) and the 60 MHz clock is off for kClockHoldMs. Shell input comes here too.
 void request(bool state_changing, std::uint32_t now);
-// Every main-loop pass: back to 120 MHz at the first PD message, VBUS move or CC attach while the clock is low.
-void pass_guard();
+// Every main-loop pass: the full clock as VBUS comes up, while a page paints for the first time, and at the first PD message, VBUS
+// move or CC attach at 60 MHz.
+void pass_guard(const Ui& ui, std::uint32_t now);
 
 Status status();
 const idle::Config& config();

@@ -57,7 +57,8 @@ struct ModuleState {
     std::uint32_t hold_until_ms{};
     std::uint32_t last_tick_ms{};
     std::uint32_t dirty_ms{};  // when it last changed
-    std::uint32_t boost_ms{};  // when the full clock was last needed
+    idle::Boost boost;         // the full clock's holds
+    idle::VbusRise rise;
     // What /idle.cfg holds (or the defaults when it was missing). load_config() sets it at boot before anything reads it,
     // so it starts all zero (in .bss) instead of at Config's defaults.
     idle::Config saved{.dim_after_s = 0, .off_after_s = 0, .brightness = 0, .dim_brightness = 0, .wake_on_remote = false};
@@ -86,15 +87,28 @@ void apply_div(std::uint8_t n) {
     crm::set_hclk_div(n);
 }
 
-// Out of the unattended 60 MHz, at once; service() decides about the full clock.
+// Out of the unattended 60 MHz, at once.
 void run_clock() {
     if (g_st.force_div == 0 && crm::hclk_div() > idle::kRunDiv) apply_div(idle::kRunDiv);
+}
+
+// The full clock now and for `ms`; service() lets it go.
+void boost(std::uint32_t now, std::uint32_t ms) {
+    if (g_st.force_div != 0) return;
+    g_st.boost.hold(now, ms);
+    apply_div(idle::kFullDiv);
 }
 
 // The sink engine is mid-negotiation: Requesting, Transition, an EPR entry or an Abort (Idle, Ready and Failed are quiet).
 bool sink_in_flight() {
     const pd::SinkState s = fusb302::sink_status().state;
     return s != pd::SinkState::Idle && s != pd::SinkState::Ready && s != pd::SinkState::Failed;
+}
+
+// A page is about to paint, or paints. In a PD exchange the clock stays where it is, but for the way out of 60 MHz.
+void paint_boost(std::uint32_t now) {
+    if (idle::pd_settling(sink_in_flight(), pdtrace::since_activity_ms())) run_clock();
+    else boost(now, idle::kPaintHoldMs);
 }
 
 }  // namespace
@@ -140,7 +154,7 @@ void force_div(std::uint8_t n) {
 // A button wakes the machine and the clock goes up here, not at the next 20 ms service pass.
 bool press(std::uint32_t now) {
     const bool deliver = g_m.press(now);
-    run_clock();
+    paint_boost(now);   // the page it opens comes with the release
     return deliver;
 }
 
@@ -157,9 +171,11 @@ void request(bool state_changing, std::uint32_t now) {
     run_clock();
 }
 
-void pass_guard() {
-    if (crm::hclk_div() <= idle::kRunDiv || g_st.force_div != 0) return;
-    if (pdtrace::since_activity_ms() < kPassGuardMs || sink_in_flight()) run_clock();
+void pass_guard(const Ui& ui, std::uint32_t now) {
+    if (g_st.force_div != 0) return;
+    if (const auto v = power::vbus_fast_mv(); v && g_st.rise.step(*v)) boost(now, idle::kBoostHoldMs);
+    if (ui.opening()) paint_boost(now);
+    if (crm::hclk_div() > idle::kRunDiv && (pdtrace::since_activity_ms() < kPassGuardMs || sink_in_flight())) boost(now, idle::kBoostHoldMs);
 }
 
 Status status() {
@@ -237,8 +253,8 @@ void service(Ui& ui, bool boot_screen, std::uint32_t now) {
     ck.forced = g_st.force_div;
     ck.cycle_user = (blocked & ~kBlockHold) != 0 || ripple_boost;
     ck.busy = in.busy;
-    if (ck.cycle_user || ck.busy) g_st.boost_ms = now;
-    ck.since_boost_ms = now - g_st.boost_ms;
+    if (ck.cycle_user || ck.busy) g_st.boost.hold(now, idle::kBoostHoldMs);
+    ck.boosted = g_st.boost.active(now);
     ck.low_ok = o.low_clock_ok && !g_st.waking && !g_st.wait_paint && (o.state != idle::State::Off || g_st.asleep) && blocked == 0;
     ck.pd_negotiating = in.pd_negotiating;
     apply_div(idle::clock_div(ck));

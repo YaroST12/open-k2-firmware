@@ -384,6 +384,7 @@ public:
     void repaint(uint32_t now_ms);
     // True while a multi-pass page switch, clear, or sliced field repaint still has slices queued for subsequent ticks.
     bool painting() const { return paint_pending_ && !paint_off_; }
+    bool opening() const { return timing_in_flight_ && !paint_off_; }   // a page's first paint is under way
     // Idle power (k2/core/idle.hpp): with painting off, tick() keeps every model and sample running but draws nothing, and
     // pump_paint() returns at once (the panel is asleep or about to be). Switching it back on repaints the whole screen
     // from the current data, so nothing stale survives a sleep. Off draws still land in lcd's drop gate if anything paints
