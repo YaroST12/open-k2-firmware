@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/pd/pdtrace_link.hpp"
+#include "k2/chargertest/le_bytes.hpp"
 
 #include "k2/pd/pdtrace.hpp"
 #include "k2/core/strpack.hpp"
@@ -51,7 +52,7 @@ void LinkAcc::feed_message(bool rx, std::span<const std::uint8_t> payload) {
     const std::size_t skip = rx ? 1 : 0;
     if (payload.size() < skip + 2) return;
     const std::uint8_t token = rx ? payload[0] : 0xE0;
-    const unsigned hdr = payload[skip] | payload[skip + 1] << 8;
+    const unsigned hdr = k2::le::get16(&payload[skip]);
     const unsigned n = hdr >> 12 & 7;
     if (!n || (hdr >> 15 & 1) || payload.size() < skip + 2 + 4 * n) return;
     const std::uint8_t* o = &payload[skip + 2];

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/pd/pd_identify.hpp"
+#include "k2/chargertest/le_bytes.hpp"
 #include "k2/pd/pd_ext.hpp"
 
 #include <algorithm>
@@ -121,16 +122,12 @@ bool Identify::build(std::span<const std::uint16_t> svids) {
     switch (st_.step) {
         case IdStep::Identity: {
             const std::uint32_t h = vdm_header(kPdSvid, kVdmDiscoverIdentity, rev_);
-            m.header = make_header(kMsgVendorDefined, 1, rev_);
-            m.len = 4;
-            for (int i = 0; i < 4; i++) m.data[i] = std::uint8_t(h >> (8 * i));
+            set_object(m, kMsgVendorDefined, rev_, h);
             break;
         }
         case IdStep::Svids: {
             const std::uint32_t h = vdm_header(kPdSvid, kVdmDiscoverSvids, rev_);
-            m.header = make_header(kMsgVendorDefined, 1, rev_);
-            m.len = 4;
-            for (int i = 0; i < 4; i++) m.data[i] = std::uint8_t(h >> (8 * i));
+            set_object(m, kMsgVendorDefined, rev_, h);
             break;
         }
         case IdStep::Modes: {
@@ -145,44 +142,24 @@ bool Identify::build(std::span<const std::uint16_t> svids) {
             }
             cur_svid_ = id_modes_svid(svids, mode_idx_);
             const std::uint32_t h = vdm_header(cur_svid_, kVdmDiscoverModes, rev_);
-            m.header = make_header(kMsgVendorDefined, 1, rev_);
-            m.len = 4;
-            for (int i = 0; i < 4; i++) m.data[i] = std::uint8_t(h >> (8 * i));
+            set_object(m, kMsgVendorDefined, rev_, h);
             break;
         }
         case IdStep::SinkCap: m.header = make_header(kCtlGetSinkCap, 0, rev_); break;
         case IdStep::Status: m.header = make_header(kCtlGetStatus, 0, rev_); break;
         case IdStep::Revision: m.header = make_header(kCtlGetRevision, 0, rev_); break;
         case IdStep::SinkCapExt: m.header = make_header(kCtlGetSinkCapExt, 0, rev_); break;
-        case IdStep::BatCap:
-            m.header = make_header(kExtGetBatteryCap, 1, rev_, true);
-            m.len = 4;
-            m.data[0] = 0x01; m.data[1] = 0x80; m.data[2] = 0x00;
-            break;
-        case IdStep::BatStatus:
-            m.header = make_header(kExtGetBatteryStatus, 1, rev_, true);
-            m.len = 4;
-            m.data[0] = 0x01; m.data[1] = 0x80; m.data[2] = 0x00;
-            break;
-        case IdStep::MfrInfo:
-            m.header = make_header(kExtGetManufacturerInfo, 1, rev_, true);
-            m.len = 4;
-            m.data[0] = 0x02; m.data[1] = 0x80; m.data[2] = 0x00; m.data[3] = 0x00;
-            break;
-        case IdStep::BattMfrInfo:
-            m.header = make_header(kExtGetManufacturerInfo, 1, rev_, true);
-            m.len = 4;
-            m.data[0] = 0x02; m.data[1] = 0x80; m.data[2] = 0x01; m.data[3] = 0x00;
-            break;
+        case IdStep::BatCap: set_object(m, kExtGetBatteryCap | kObjExt, rev_, 0x8001u); break;
+        case IdStep::BatStatus: set_object(m, kExtGetBatteryStatus | kObjExt, rev_, 0x8001u); break;
+        case IdStep::MfrInfo: set_object(m, kExtGetManufacturerInfo | kObjExt, rev_, 0x8002u); break;
+        case IdStep::BattMfrInfo: set_object(m, kExtGetManufacturerInfo | kObjExt, rev_, 0x18002u); break;
         case IdStep::EprSinkCap:   // Extended_Control, chunked form (as pd::Sink's own EPR control): ext header 0x8002, ECDB type
             if (!epr_plausible()) {
                 st_.step = id_next_step(IdStep::EprSinkCap, rev_);
                 attempts_ = 0;
                 return false;
             }
-            m.header = make_header(kExtControl, 1, rev_, true);
-            m.len = 4;
-            m.data[0] = 0x02; m.data[1] = 0x80; m.data[2] = kEprGetSinkCap;
+            set_object(m, kExtControl | kObjExt, rev_, 0x8002u | std::uint32_t(kEprGetSinkCap) << 16);
             epr_chunk0_ = false;
             break;
         case IdStep::Done: return false;
@@ -242,11 +219,11 @@ void Identify::on_message(Sop sop, std::uint16_t header, std::span<const std::ui
             const std::uint8_t want = st_.step == IdStep::Identity ? kVdmDiscoverIdentity
                                     : st_.step == IdStep::Svids ? kVdmDiscoverSvids : kVdmDiscoverModes;
             if (cmd != want || ctype == 0) return;  // our own request echoed or someone else's command
-            if (st_.step == IdStep::Modes && std::uint16_t(payload[2] | (payload[3] << 8)) != cur_svid_) return;
+            if (st_.step == IdStep::Modes && k2::le::get16(&payload[2]) != cur_svid_) return;
             if (ctype == 1) {
                 if (st_.step == IdStep::Modes && payload.size() >= 8 && st_.num_modes < kIdModeSvids) {
                     st_.mode_svid[st_.num_modes] = cur_svid_;
-                    st_.mode_vdo[st_.num_modes++] = payload[4] | (payload[5] << 8) | (payload[6] << 16) | (std::uint32_t(payload[7]) << 24);
+                    st_.mode_vdo[st_.num_modes++] = k2::le::get32(&payload[4]);
                 }
                 step_ok();
             } else if (ctype == 2) step_skipped();
@@ -257,8 +234,7 @@ void Identify::on_message(Sop sop, std::uint16_t header, std::span<const std::ui
             if (!ext && type == kDataSinkCap) {
                 st_.num_sink_pdos = std::uint8_t(std::min<unsigned>(std::min<unsigned>(num_do, 7), payload.size() / 4));
                 for (unsigned i = 0; i < st_.num_sink_pdos; i++)
-                    st_.sink_pdos[i] = payload[4 * i] | (payload[4 * i + 1] << 8) | (payload[4 * i + 2] << 16) |
-                                       (std::uint32_t(payload[4 * i + 3]) << 24);
+                    st_.sink_pdos[i] = k2::le::get32(&payload[4 * i]);
                 if (st_.num_sink_pdos && id_sink_pdo_real(st_.sink_pdos[0])) st_.dual_role |= kIdDrpSinkPdo;
                 if (st_.num_sink_pdos && id_pdo_drp(st_.sink_pdos[0])) st_.dual_role |= kIdDrpBit;
                 step_ok();
@@ -275,7 +251,7 @@ void Identify::on_message(Sop sop, std::uint16_t header, std::span<const std::ui
             break;
         case IdStep::EprSinkCap: {   // the EPR objects (positions 8..) start at byte 28, past chunk 0's 26 bytes: only chunk 1 holds them
             if (!ext || type != kExtEprSinkCaps || payload.size() < 2) break;
-            const ExtHeader x = decode_ext_header(std::uint16_t(payload[0] | (payload[1] << 8)));
+            const ExtHeader x = decode_ext_header(k2::le::get16(&payload[0]));
             if (x.request || x.chunk_number > 1 || x.data_size <= std::size_t(x.chunk_number) * kChunkBytes) break;
             if (x.chunk_number == 0) {
                 epr_size_ = x.data_size;
@@ -298,7 +274,7 @@ void Identify::on_message(Sop sop, std::uint16_t header, std::span<const std::ui
             st_.num_epr_pdos = std::uint8_t(objs > 7 ? std::min<unsigned>(objs - 7, kIdEprPdos) : 0);
             for (unsigned i = 0; i < st_.num_epr_pdos; i++) {
                 const std::uint8_t* b = &payload[2 + (4 * (7 + i) - kChunkBytes)];
-                st_.epr_pdos[i] = b[0] | (b[1] << 8) | (b[2] << 16) | (std::uint32_t(b[3]) << 24);
+                st_.epr_pdos[i] = k2::le::get32(b);
             }
             step_ok();
             break;
@@ -308,7 +284,7 @@ void Identify::on_message(Sop sop, std::uint16_t header, std::span<const std::ui
             break;
         case IdStep::Revision:
             if (!ext && type == kDataRevision && payload.size() >= 4) {
-                st_.revision = payload[0] | (payload[1] << 8) | (payload[2] << 16) | (std::uint32_t(payload[3]) << 24);
+                st_.revision = k2::le::get32(&payload[0]);
                 step_ok();
             }
             break;

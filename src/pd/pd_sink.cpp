@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/pd/pd_sink.hpp"
+#include "k2/chargertest/le_bytes.hpp"
 #include "k2/core/strpack.hpp"
 
 #include <algorithm>
@@ -31,12 +32,13 @@ constexpr std::uint32_t build_vdm_header(std::uint16_t svid, bool structured, st
 }
 
 // A Vendor_Defined SOP message out of the readout engine's words (one tx slot, like everything else).
-static TxMsg vdm_txmsg(const AppleVdm& v, std::uint8_t rev) {
+// Never inlined: pinned by name (tools/zw_hot.txt).
+[[gnu::noinline]] static TxMsg vdm_txmsg(const AppleVdm& v, std::uint8_t rev) {
     TxMsg m;
     m.header = make_header(kMsgVendorDefined, v.n, rev);
     m.len = std::uint8_t(v.n * 4);
     for (unsigned i = 0; i < v.n; i++)
-        for (int b = 0; b < 4; b++) m.data[4 * i + b] = std::uint8_t(v.w[i] >> (8 * b));
+        k2::le::put32(&m.data[4 * i], v.w[i]);
     return m;
 }
 
@@ -228,6 +230,12 @@ void Sink::update_rev() {
 }
 
 // One out-of-line copy: the TxMsg copy inlined at its ~20 callers cost about 0.7 KB.
+[[gnu::noinline]] void set_object(TxMsg& m, std::uint8_t type, std::uint8_t rev, std::uint32_t word) {
+    m.header = make_header(std::uint8_t(type & ~kObjExt), 1, rev, (type & kObjExt) != 0);
+    m.len = 4;
+    k2::le::put32(&m.data[0], word);
+}
+
 [[gnu::noinline]] void Sink::queue(const TxMsg& m) {
     tx_ = m;
     tx_pending_ = true;
@@ -246,7 +254,7 @@ bool Sink::take_tx(TxMsg& out) {
         out.header = make_header(kDataSinkCap, nw, rev_);
         out.len = std::uint8_t(4 * nw);
         for (int w = 0; w < nw; w++)
-            for (int i = 0; i < 4; i++) out.data[4 * w + i] = std::uint8_t(words[w] >> (8 * i));
+            k2::le::put32(&out.data[4 * w], words[w]);
 #if K2_OPPO_PROBE
         with_role(out, dfp_);
         last_tx_ = out;
@@ -535,8 +543,8 @@ void Sink::send_request(std::uint32_t now, bool may_defer) {
         m.header = make_header(kDataRequest, 1, rev_);
         m.len = 4;
     }
-    for (int i = 0; i < 4; i++) m.data[i] = std::uint8_t(plan_.rdo >> (8 * i));
-    if (st_.epr_mode) for (int i = 0; i < 4; i++) m.data[4 + i] = std::uint8_t(plan_.pdo >> (8 * i));
+    k2::le::put32(&m.data[0], plan_.rdo);
+    if (st_.epr_mode) k2::le::put32(&m.data[4], plan_.pdo);
     deadline_ = now + kAcceptMs;
     tx_retries_ = 0;
     retx_pending_ = false;
@@ -553,10 +561,7 @@ void Sink::send_epr_enter(std::uint32_t now, bool may_defer) {
     deferred_ = Deferred::None;
     txok_.sent();
     TxMsg m;
-    m.header = make_header(kDataEprMode, 1, rev_);
-    m.len = 4;
-    m.data[2] = kEprSinkPdpW;
-    m.data[3] = kEprEnter;
+    set_object(m, kDataEprMode, rev_, std::uint32_t(kEprSinkPdpW) << 16 | std::uint32_t(kEprEnter) << 24);
     st_.epr_fail = 0;
     deadline_ = now + kEprEnterMs;
     tx_retries_ = 0;
@@ -566,11 +571,8 @@ void Sink::send_epr_enter(std::uint32_t now, bool may_defer) {
 
 void Sink::queue_epr_control(std::uint8_t kind) {  // Extended_Control: ext header (size 2) + type + data
     TxMsg m;
-    m.header = make_header(kExtControl, 1, rev_, true);
-    m.len = 4;
-    m.data[0] = 2;
-    m.data[1] = 0x80;  // Chunked: a source without unchunked extended messages rejects the plain form
-    m.data[2] = kind;
+    // Chunked: a source without unchunked extended messages rejects the plain form
+    set_object(m, kExtControl | kObjExt, rev_, 0x8002u | std::uint32_t(kind) << 16);
     queue(m);
 }
 
@@ -599,22 +601,21 @@ Err Sink::request_source_caps(std::uint32_t now) {
         return Err::Busy;
     if (txok_.hold(rev_, now)) return Err::Busy;   // a sink-initiated message: SinkTxNG (1.5 A) means the source asks us to wait
     txok_.sent();
-#if K2_OPPO_PROBE
     queue_get_caps(now);
     return Err::Ok;
 }
 
-void Sink::queue_get_caps(std::uint32_t now) {
-#endif
+[[gnu::noinline]] void Sink::send_ctl(std::uint8_t type) {
     TxMsg m;
-    m.header = make_header(kCtlGetSourceCap, 0, rev_);
+    m.header = make_header(type, 0, rev_);
     queue(m);
+}
+
+void Sink::queue_get_caps(std::uint32_t now) {
+    send_ctl(kCtlGetSourceCap);
     get_cap_sent_ = true;
     refresh_pending_ = true;
     refresh_deadline_ = now + kGetCapAnswerMs;
-#if !K2_OPPO_PROBE
-    return Err::Ok;
-#endif
 }
 
 // The gate of a sink-initiated question (Get_PPS_Status, Get_Revision): one negotiation at a time and SinkTxOK. Ok = it may go now.
@@ -634,9 +635,7 @@ Err Sink::request_revision(std::uint32_t now) {
     update_rev();
     if (caps_ && rev_ < 2) return Err::BadChoice;   // Get_Revision is a PD 3 message
     if (const Err e = ask_gate(now); e != Err::Ok) return e;
-    TxMsg m;
-    m.header = make_header(kCtlGetRevision, 0, rev_);
-    queue(m);
+    send_ctl(kCtlGetRevision);
     return Err::Ok;
 }
 
@@ -644,9 +643,7 @@ Err Sink::request_source_cap_ext(std::uint32_t now) {
     update_rev();
     if (caps_ && rev_ < 2) return Err::BadChoice;   // Get_Source_Cap_Extended is a PD 3 message
     if (const Err e = ask_gate(now); e != Err::Ok) return e;
-    TxMsg m;
-    m.header = make_header(kCtlGetSourceCapExt, 0, rev_);
-    queue(m);
+    send_ctl(kCtlGetSourceCapExt);
     sce_ask_ = true;
     return Err::Ok;
 }
@@ -657,9 +654,7 @@ Err Sink::request_pps_status(std::uint32_t now) {
     pps_ = PpsAnswer{};   // before the queue: its TX_START stamp (on_tx_result) must survive
     pps_.seq = seq;
     pps_.ask = PpsAsk::Pending;
-    TxMsg m;
-    m.header = make_header(kCtlGetPpsStatus, 0, rev_);
-    queue(m);
+    send_ctl(kCtlGetPpsStatus);
     pps_deadline_ = now + kPpsStatusAnswerMs;
     return Err::Ok;
 }
@@ -935,7 +930,7 @@ void Sink::after_ps_rdy(std::uint32_t now) {
 // was the last chunk, a chunk request itself, or not chunked.
 bool next_chunk_request(std::uint16_t header, std::span<const std::uint8_t> payload, std::uint8_t rev, TxMsg& m) {
     if (payload.size() < 2) return false;
-    const ExtHeader eh = decode_ext_header(std::uint16_t(payload[0] | (payload[1] << 8)));
+    const ExtHeader eh = decode_ext_header(k2::le::get16(&payload[0]));
     if (eh.request || !eh.chunked) return false;
     if ((unsigned(eh.chunk_number) + 1) * kChunkBytes >= eh.data_size) return false;  // that was the last chunk
     m = TxMsg{};
@@ -1010,7 +1005,7 @@ bool Sink::request_chunk(std::uint16_t header, std::span<const std::uint8_t> pay
 void Sink::on_unhandled_ext(std::uint16_t header, std::span<const std::uint8_t> payload) {
     if (!answers_requests() || payload.size() < 2) return;
     update_rev();
-    const ExtHeader eh = decode_ext_header(std::uint16_t(payload[0] | (payload[1] << 8)));
+    const ExtHeader eh = decode_ext_header(k2::le::get16(&payload[0]));
     if (eh.request) {   // the only chunked message of ours with a second chunk: a twin's EPR_Sink_Capabilities
         if ((header & 0x1F) == kExtEprSinkCaps && epr_n_ != 0 && eh.chunk_number == 1) answer_epr_sink_caps(1);
         return;
@@ -1034,9 +1029,7 @@ void Sink::answer_ctl(std::uint8_t type) {
 
 void Sink::answer_vdm(std::uint32_t word) {
     TxMsg m;
-    m.header = make_header(kMsgVendorDefined, 1, rev_);
-    m.len = 4;
-    for (int b = 0; b < 4; b++) m.data[b] = std::uint8_t(word >> (8 * b));
+    set_object(m, kMsgVendorDefined, rev_, word);
     answer(m);
 }
 
@@ -1044,10 +1037,7 @@ void Sink::answer_vdm(std::uint32_t word) {
 // (bits 31..28 revision major, 27..24 minor, 23..20 version major, 19..16 minor).
 void Sink::answer_revision() {
     TxMsg m;
-    m.header = make_header(kDataRevision, 1, rev_);
-    m.len = 4;
-    const std::uint32_t rmdo = kSinkRmdo;
-    for (int b = 0; b < 4; b++) m.data[b] = std::uint8_t(rmdo >> (8 * b));
+    set_object(m, kDataRevision, rev_, kSinkRmdo);
     answer(m);
 }
 
@@ -1062,7 +1052,7 @@ void Sink::answer_epr_sink_caps(unsigned chunk) {
     std::uint8_t raw[44] = {};
     for (unsigned w = 0; w < total; w++) {
         const std::uint32_t v = w < nw ? words[w] : (w >= 7 ? epr_pdos_[w - 7] : 0u);
-        for (int i = 0; i < 4; i++) raw[4 * w + i] = std::uint8_t(v >> (8 * i));
+        k2::le::put32(&raw[4 * w], v);
     }
     const unsigned size = 4 * total, off = chunk * kChunkBytes;
     if (off >= size) return;
@@ -1098,7 +1088,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
     if (ext) {
         if (type == kExtPpsStatusMsg) {   // the answer to our Get_PPS_Status: extended header (2) + PPSSDB (4), one chunk
             if (pps_.ask == PpsAsk::Pending && payload.size() >= 6) {
-                pps_.mv_raw = std::uint16_t(payload[2] | payload[3] << 8);
+                pps_.mv_raw = k2::le::get16(&payload[2]);
                 pps_.ma_raw = payload[4];
                 pps_.flags = payload[5];
                 pps_.rx_us = edge_us;
@@ -1412,7 +1402,8 @@ void Sink::on_vbus(std::int32_t mv, std::uint32_t now) {
     if (!falling) begin_abort(SinkResult::Aborted, now);
 }
 
-void Sink::tick(std::uint32_t now) {
+// Never inlined: pinned by name (tools/zw_hot.txt).
+[[gnu::noinline]] void Sink::tick(std::uint32_t now) {
     if (retx_pending_ && now >= retx_at_ && !tx_pending_) {
         retx_pending_ = false;
         queue(last_tx_);
@@ -1448,10 +1439,7 @@ void Sink::tick(std::uint32_t now) {
 #endif
         discover_svids_pending_ = false;
         TxMsg m;
-        m.header = make_header(kMsgVendorDefined, 1, rev_);
-        m.len = 4;
-        const std::uint32_t h = build_vdm_header(0xFF00, true, 0, 2);  // Discover SVIDs REQ
-        for (int b = 0; b < 4; b++) m.data[b] = std::uint8_t(h >> (8 * b));
+        set_object(m, kMsgVendorDefined, rev_, build_vdm_header(0xFF00, true, 0, 2));  // Discover SVIDs REQ
         queue(m);
         return;
     }
@@ -1470,12 +1458,7 @@ void Sink::tick(std::uint32_t now) {
     auto due = [now](std::uint32_t t) { return std::int32_t(now - t) >= 0; };
     if (sr_wait_ && !tx_pending_ && due(sr_at_)) {   // the source is silent after our Soft_Reset: ask for its caps once
         sr_wait_ = false;
-        TxMsg m;
-        m.header = make_header(kCtlGetSourceCap, 0, rev_);
-        queue(m);
-        get_cap_sent_ = true;
-        refresh_pending_ = true;   // the same answer window as a Refresh: soft_reset_pending() ends with it
-        refresh_deadline_ = now + kGetCapAnswerMs;
+        queue_get_caps(now);   // the same answer window as a Refresh: soft_reset_pending() ends with it
         return;
     }
     if (refresh_pending_ && due(refresh_deadline_)) {   // a silent source: the answer window of our Refresh is over
@@ -1560,8 +1543,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
     note_xiaomi_exchange(now);   // any VDM once the source listed 0x2717 is the chain talking (the chain guard counts from it)
 
     // Parse first VDO (header)
-    const std::uint32_t vdm_hdr = std::uint32_t(payload[0]) | (std::uint32_t(payload[1]) << 8) |
-                                  (std::uint32_t(payload[2]) << 16) | (std::uint32_t(payload[3]) << 24);
+    const std::uint32_t vdm_hdr = k2::le::get32(&payload[0]);
     const std::uint16_t svid = vdm_hdr >> 16;
     const bool structured = (vdm_hdr >> 15) & 1;
     const std::uint8_t cmd_type = (vdm_hdr >> 6) & 3;
@@ -1597,7 +1579,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
                                        0x00000000u,
                                        kXiaomiProductVdo};
         for (int w = 0; w < 4; w++)
-            for (int b = 0; b < 4; b++) m.data[4 * w + b] = std::uint8_t(vdos[w] >> (8 * b));
+            k2::le::put32(&m.data[4 * w], vdos[w]);
         queue(m);
         return;
     }
@@ -1626,8 +1608,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
     if (svid == 0xFF00 && structured && cmd_type == 1 && cmd == 2) {
         bool xiaomi_listed = false;
         for (std::size_t i = 1; i < num_do && i * 4 + 3 < payload.size(); i++) {
-            const std::uint32_t svid_vdo = std::uint32_t(payload[i * 4 + 0]) | (std::uint32_t(payload[i * 4 + 1]) << 8) |
-                                           (std::uint32_t(payload[i * 4 + 2]) << 16) | (std::uint32_t(payload[i * 4 + 3]) << 24);
+            const std::uint32_t svid_vdo = k2::le::get32(&payload[i * 4]);
             // OPPO's SVID is only recorded (a passive note: nothing is sent to it). A word carries two SVIDs.
             if (svid_vdo >> 16 == 0x22D9 || (svid_vdo & 0xFFFFu) == 0x22D9) st_.oppo_svid = true;
             if (svid_vdo >> 16 == 0x2717 && !xiaomi_listed) {
@@ -1650,8 +1631,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
         const unsigned n = num_do < rx.w.size() ? num_do : unsigned(rx.w.size());
         unsigned got = 0;
         for (unsigned i = 0; i < n && i * 4 + 3 < payload.size(); i++) {
-            rx.w[i] = std::uint32_t(payload[i * 4]) | (std::uint32_t(payload[i * 4 + 1]) << 8) |
-                      (std::uint32_t(payload[i * 4 + 2]) << 16) | (std::uint32_t(payload[i * 4 + 3]) << 24);
+            rx.w[i] = k2::le::get32(&payload[i * 4]);
             got++;
         }
         rx.n = std::uint8_t(got);
@@ -1694,9 +1674,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
         case 2: {
             // RX 0x27170202 -> TX 0x27170103
             TxMsg m;
-            m.header = make_header(kMsgVendorDefined, 1, rev_);
-            m.len = 4;
-            m.data[0] = 0x03; m.data[1] = 0x01; m.data[2] = 0x17; m.data[3] = 0x27;
+            set_object(m, kMsgVendorDefined, rev_, 0x27170103u);
             queue(m);
             break;
         }
@@ -1727,8 +1705,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
             const bool have_rx = num_do >= 5 && payload.size() >= 20;
             if (have_rx)
                 for (unsigned w = 0; w < 4; w++)
-                    rx[w] = std::uint32_t(payload[4 + 4 * w]) | (std::uint32_t(payload[4 + 4 * w + 1]) << 8) |
-                            (std::uint32_t(payload[4 + 4 * w + 2]) << 16) | (std::uint32_t(payload[4 + 4 * w + 3]) << 24);
+                    rx[w] = k2::le::get32(&payload[4 + 4 * w]);
             std::uint8_t digest[32];
             std::uint32_t chosen = primary;
             bool matched = false;
@@ -1778,18 +1755,9 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
             //    0x2717010A and answers 0x2717020A, which then finishes the auth (case 0x0A below).
             std::uint32_t w8 = 0;
             if (num_do >= 2 && payload.size() >= 8)
-                w8 = std::uint32_t(payload[4]) | (std::uint32_t(payload[5]) << 8) |
-                     (std::uint32_t(payload[6]) << 16) | (std::uint32_t(payload[7]) << 24);
+                w8 = k2::le::get32(&payload[4]);
             if (w8 == 1) {
-                xiaomi_authed_ = true;
-                st_.xiaomi_authed = true;
-                xiaomi_cmd_ = cmd;
-                xm_.authed = true; xm_.authed_at = now; xm_.reannounced = false; xm_.reannounce_at = 0;
-                note_xiaomi_finish(0x08);
-                TxMsg m;
-                m.header = make_header(kCtlGetSourceCap, 0, rev_);
-                queue(m);
-                get_cap_sent_ = true;
+                xiaomi_finish(0x08, cmd, now);
             } else {
                 const std::array<std::uint32_t, 2> vdos = {0x2717010Au, 0x00000001u};
                 send_xiaomi_vdm_reply(cmd, std::span<const std::uint32_t>(vdos), now);
@@ -1800,17 +1768,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
             // RX 0x2717020A (the CUKTECH-style finish after our 0x2717010A): mark authed and fetch
             // the re-announced caps. Idempotent with a 0x27170208-payload-1 finish: the authed chain
             // already asked for the caps, a second Get_Source_Cap could land inside that AMS.
-            if (!xiaomi_authed_) {
-                xiaomi_authed_ = true;
-                st_.xiaomi_authed = true;
-                xiaomi_cmd_ = cmd;
-                xm_.authed = true; xm_.authed_at = now; xm_.reannounced = false; xm_.reannounce_at = 0;
-                note_xiaomi_finish(0x0A);
-                TxMsg m;
-                m.header = make_header(kCtlGetSourceCap, 0, rev_);
-                queue(m);
-                get_cap_sent_ = true;
-            }
+            if (!xiaomi_authed_) xiaomi_finish(0x0A, cmd, now);
             break;
         }
         default:
@@ -1820,7 +1778,13 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
 
 // The chain finished at `step`: keep the SPR list in force now, the offer before the source's re-announce (diagnostics and the
 // charger test's unlock diff only; nothing in the sink reads it back).
-void Sink::note_xiaomi_finish(std::uint8_t step) {
+void Sink::xiaomi_finish(std::uint8_t step, std::uint8_t cmd, std::uint32_t now) {
+    xiaomi_authed_ = true;
+    st_.xiaomi_authed = true;
+    xiaomi_cmd_ = cmd;
+    xm_.authed = true; xm_.authed_at = now; xm_.reannounced = false; xm_.reannounce_at = 0;
+    send_ctl(kCtlGetSourceCap);
+    get_cap_sent_ = true;
     xm_.finish = step;
     xm_.pre = {};
     xm_.n_pre = 0;
@@ -1854,8 +1818,7 @@ namespace {
 std::size_t objs_to_words(std::span<const std::uint8_t> payload, unsigned num_do, std::array<std::uint32_t, 7>& w) {
     const std::size_t n = std::min({std::size_t(num_do), w.size(), payload.size() / 4});
     for (std::size_t i = 0; i < n; i++)
-        w[i] = std::uint32_t(payload[4 * i]) | std::uint32_t(payload[4 * i + 1]) << 8 | std::uint32_t(payload[4 * i + 2]) << 16 |
-               std::uint32_t(payload[4 * i + 3]) << 24;
+        w[i] = k2::le::get32(&payload[4 * i]);
     return n;
 }
 }  // namespace
@@ -1965,7 +1928,7 @@ bool Sink::oppo_line_idle(std::uint32_t now) const {
             m.header = make_header(kMsgVendorDefined, a.vdm.n, rev_);
             m.len = std::uint8_t(4 * a.vdm.n);
             for (unsigned i = 0; i < a.vdm.n; i++)
-                for (int b = 0; b < 4; b++) m.data[4 * i + b] = std::uint8_t(a.vdm.w[i] >> (8 * b));
+                k2::le::put32(&m.data[4 * i], a.vdm.w[i]);
             queue(m);
             tx_owner_ = TxOwner::Probe;
             break;

@@ -10,6 +10,7 @@
 // Auto-CRC off, so arming is refused then. The source only asks a cable that it believes is
 // e-marked (Ra on the second CC); see docs/hardware/PORTS.md.
 #pragma once
+#include "k2/chargertest/le_bytes.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -28,10 +29,10 @@ inline constexpr std::size_t kFrameSize = 4 + 1 + 2 + kVdoBytes + 3;  // 30 byte
 
 // True for a non-extended Vendor_Defined_Message that carries a Structured VDM header with
 // SVID 0xFF00, command type REQ (0) and command Discover Identity (1).
-constexpr bool is_discover_identity_req(std::uint16_t header, std::span<const std::uint8_t> payload) {
+inline bool is_discover_identity_req(std::uint16_t header, std::span<const std::uint8_t> payload) {
     if ((header & 0x8000) != 0) return false;                         // extended
     if ((header & 0x1F) != kMsgVendorDefined || ((header >> 12) & 7) < 1 || payload.size() < 4) return false;
-    const std::uint32_t vdm = payload[0] | (payload[1] << 8) | (payload[2] << 16) | (std::uint32_t(payload[3]) << 24);
+    const std::uint32_t vdm = k2::le::get32(&payload[0]);
     return (vdm & 0xFFFF8000u) == 0xFF008000u && ((vdm >> 6) & 3) == 0 && (vdm & 0x1F) == 1;
 }
 
