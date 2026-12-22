@@ -6389,7 +6389,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
     var b = e.target.closest("button"), box = e.target.closest("[data-slot]");
     if (!b || !box) return;
     var s = rig.slot(box.dataset.slot), c = cards[s.id], act = b.dataset.act;
-    if (b.dataset.req) {
+    if (b.dataset.req && s.unit) {
       var pos = Number(b.dataset.req), offer = M.fixedOffers(s.unit.words(), s.unit.ceilingMv()).filter(function (f) { return f.pos === pos; })[0];
       if (!offer) return;
       // above 5 V: asked once for each port, and again only for a higher voltage
