@@ -508,6 +508,9 @@ def _main(argv, held):
                 st = kr.cmd_charger_test(link, Namespace(test_cmd="status"))
             except (kr.RemoteTimeout, kr.FrameError):   # busy bit-banging a handshake, or a short reply while the run sets up: ask again
                 st = None
+            except kr.RemoteError as e:   # an error answer: the run goes on without this tool, ask again until --wait
+                print(f"status poll: {e}; asking again", file=sys.stderr)
+                st = None
         if st is not None and st["state"] in TERMINAL:
             break
         time.sleep(1 if st is None else 2)

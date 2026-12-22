@@ -253,6 +253,69 @@ class StartRun(unittest.TestCase):
         self.assertEqual(r, ct_start.FAILED)
         self.assertEqual(k2.presses, 1)
 
+    def test_a_remote_error_while_the_run_goes_on_is_polled_again(self):
+        # 2026-12-21: one status poll answered an error and the script ended with a traceback while the run went on
+        calls = []
+
+        def fake_ct(link, a):
+            if a.test_cmd == "status":
+                calls.append(1)
+                if len(calls) == 1:
+                    raise ct_start.kr.RemoteError(2, ct_start.kr.CMD_CHARGER_TEST)
+                return {"state": "done", "run_id": 6}
+            return {"state": "done", "run_id": 6, "steps": []}
+
+        class FakeLink:
+            tap = None
+
+            def __init__(self, *a):
+                pass
+
+            def call(self, cmd, payload=b""):
+                return ct_start.kr.Response(cmd, 1, 0, b"")
+
+        class FakeTransport:
+            def __init__(self, path=None, wait_sec=0.0):
+                pass
+
+            def close(self):
+                pass
+
+        class FakeWalk:
+            def __init__(self, link):
+                self.log = []
+
+            def where(self):
+                return ("home", 0)
+
+            def to_algorithms(self):
+                return True
+
+            def pick_all(self):
+                return True
+
+            def press(self, *a):
+                return True
+
+        with patch.dict(os.environ, {"K2_TRANSPORT": "hid"}), \
+             patch.object(ct_start.k2_lock, "acquire", lambda *a, **k: None), \
+             patch.object(ct_start.k2_lock, "release", lambda: None), \
+             patch.object(ct_start.kr, "RemoteLink", FakeLink), \
+             patch.object(ct_start.kr, "LinuxHidTransport", FakeTransport), \
+             patch.object(ct_start, "Walk", FakeWalk), \
+             patch.object(ct_start, "preflight", lambda link: None), \
+             patch.object(ct_start, "run_id_of", lambda link: 5), \
+             patch.object(ct_start, "start_run", lambda *a, **k: ct_start.STARTED), \
+             patch.object(ct_start.kr, "cmd_charger_test", fake_ct), \
+             patch.object(ct_start.kr, "charger_cable", lambda link, choice=None: {"choice": "builtin", "choice_seq": 1, "run": "off"}), \
+             patch.object(ct_start.kr, "charger_level", lambda link, level: level), \
+             patch.object(ct_start.charger_summary, "summarize", lambda r: "SUMMARY"), \
+             patch.object(ct_start.time, "sleep", lambda s: None), \
+             contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            rc = ct_start.main(["--wait", "5"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(calls), 2)
+
     def test_press_rpc_timing_out_is_tolerated(self):
         k2 = FakeK2()
         real = k2.press
