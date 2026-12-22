@@ -1840,6 +1840,31 @@ void test_caps_acked_behind_the_backlog_are_answered(int late) {
     end_start_test();
 }
 
+// I_GCRCSENT after dropped caps is no proof when another message came in, or a spoof answers SOP': the Baseus 140W Hard Resets on a
+// Request to caps nobody GoodCRC'd. spoof: the hook goes on right after the drop; else an SOP' question lands behind the caps.
+void test_a_goodcrc_to_something_else_never_answers_dropped_caps(bool spoof) {
+    attach_for_start();
+    fusb302::service();
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0u);
+    g_txfifo.clear();
+    g_log.clear();
+    g_usb.clear();
+    const std::uint32_t caps0 = fusb302::caps_count();
+    send_caps_5v3a();
+    if (!spoof) push_frame(0xC0, std::uint16_t(0x100F | (2u << 6)), {0xFF00A001u});
+    g_phy.pending = false;                                   // no resend: the copy alone decides
+    g_gcrc_late = spoof ? 4 : 3;                             // the chip's GoodCRC, to the SOP' question
+    fusb302::service();
+    if (spoof) fusb302::set_sop_prime_hook(+[](std::uint8_t, std::uint16_t, std::span<const std::uint8_t>) {});
+    for (int i = 0; i < 12; i++) { g_ms += 1; fusb302::service(); }
+    fusb302::set_sop_prime_hook(nullptr);
+    CHECK_EQ(usb_has("caps during the attach sniff had no GoodCRC"), true);
+    CHECK_EQ(usb_has("the chip did send those caps a GoodCRC"), false);
+    CHECK_EQ(fusb302::caps_count() - caps0, 0u);
+    CHECK_EQ(request_on_the_wire(), false);
+    end_start_test();
+}
+
 // The caps of a sniffed attach (the ordinary 1000 ms window, no forced sniff) got no GoodCRC: answered, the Request met the source's
 // PHY retry and the source sent a Hard Reset ~35 ms later (Baseus 140W, 2026-12-15: Link "Reset & re-read" 3 of 3). The copy is dropped
 // uncounted, the retry gets the one Request, nothing sends or provokes a Hard Reset.
@@ -9430,6 +9455,8 @@ int main() {
     test_run_start_drops_a_queued_unacked_retry_too();
     test_caps_still_arriving_at_the_sniff_end_is_answered();
     for (int late : {2, 3, 4, 5}) test_caps_acked_behind_the_backlog_are_answered(late);
+    test_a_goodcrc_to_something_else_never_answers_dropped_caps(false);
+    test_a_goodcrc_to_something_else_never_answers_dropped_caps(true);
     test_live_hard_reset_preserves_emarker_when_source_skips_sop_prime();
     test_reread_attach_on_passive_dark_line_sniffs_sop_prime_before_caps();
     test_wake_sniff_tries_passive_rd_on_rp_line_then_falls_back_to_vconn();

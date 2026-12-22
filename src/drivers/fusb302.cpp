@@ -647,6 +647,9 @@ void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_
     const unsigned msg_type = header & 0x1F, num_do = (header >> 12) & 7;
     g_st.pd_traffic = true;
     g_st.pd_seen_attach = true;
+    // Any message after the dropped caps may be the one the chip's GoodCRC answered (an SOP' question beside a spoof is): the copy is
+    // no longer proven acked. The FIFO is empty before it is taken, so the chip never GoodCRC'd a frame that has not passed here.
+    if (wire && !(num_do == 0 && !ext && msg_type == pd::kCtlGoodCrc)) g_st.caps_late.valid = false;
     // Every wire frame, also with no run going: the watch keeps the sniffed contract and the source's MessageID, so a run on a
     // fresh contract can skip its first reset.
     if (wire) {
@@ -678,7 +681,6 @@ void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_
         const bool unacked = wire && !inline_now() &&
                              (g_st.rx_pre_ack || (!g_st.crc_on && g_st.crc_wanted && !g_st.attach_sniff_done));
         end_attach_sniff(systick::millis());
-        g_st.caps_late.valid = false;   // this copy is the newer one
         if (unacked) {
             HeldRx& h = g_st.caps_late;
             h.valid = true;
@@ -1392,6 +1394,10 @@ void poll() {
 // true: look at the FIFO once more. kCapsLateMs is past the source's last PHY retry.
 constexpr std::uint32_t kCapsLateMs = 8;
 K2_COLD [[gnu::noinline]] static bool caps_acked_after_all() {
+    if (g_st.sop_prime_hook != nullptr) {   // a spoof answers SOP': I_GCRCSENT does not say whose
+        g_st.caps_late.valid = false;
+        return false;
+    }
     if (!g_st.gcrc_sent) {
         if (systick::millis() - g_st.caps_late_ms > kCapsLateMs) g_st.caps_late.valid = false;
         clear_irqs();
