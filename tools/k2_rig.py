@@ -46,6 +46,7 @@ UNITS = ("A", "B", "C")
 WINDOW_MS = 20000.0      # the clock envelope looks this far ahead
 CUT_MV = 3000
 OFF_MV = 1000            # VBUS under this = no Rd of ours on the port
+LET_GO_MV = 3000         # after `pd detach`: under this the source has let go; the rest bleeds off alone, 1 V after about 6 s
 REBOOT_S = 40.0          # a rebooted K2 is back and streaming within about 8 s
 DETACH_S = 5.0           # after `pd detach`: VBUS is gone well within this
 # how a new word is turned down: k2_remote.py on older firmware, its own `pd detach` refusal, an older k2_remote.py
@@ -768,7 +769,7 @@ class Rig:
             rc, _, err = self.try_send(unit, ["pd", "detach"])
             if not rc:
                 self.meta[unit]["detach_with"] = "pd detach"
-                if not self.wait(DETACH_S, lambda: self.ask_k2(unit, "state").get("vbus_mv", OFF_MV) < OFF_MV):
+                if not self.wait(DETACH_S, lambda: self.ask_k2(unit, "state").get("vbus_mv", LET_GO_MV) < LET_GO_MV):
                     raise Failed(f"{self.who(unit)}: VBUS is still up {DETACH_S:g} s after `pd detach`")
                 self.detached.add(unit)
                 self.unsure.discard(unit)

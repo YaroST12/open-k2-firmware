@@ -11,6 +11,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
@@ -634,6 +635,16 @@ class Runner(unittest.TestCase):
         self.env.detach = lambda port: None
         self.assertEqual(self.go(scenario="baseline"), 1)
         self.assertIn("still up", self.rig_json()["reason"])
+
+    def test_pd_detach_does_not_wait_for_the_bus_to_bleed_off(self):
+        ask = rig.Rig.ask_k2
+
+        def bleeding(self, unit, *words):
+            s = ask(self, unit, *words)
+            return dict(s, vbus_mv=max(s["vbus_mv"], 1900)) if "vbus_mv" in s and unit in self.unsure else s
+        self.env.has_detach = {"1-1", "1-2"}
+        with unittest.mock.patch.object(rig.Rig, "ask_k2", bleeding):
+            self.assertEqual(self.go(scenario="baseline"), 0, self.rig_json()["reason"])
 
     def test_three_units_with_port_names(self):
         p = Path(self.tmp.name) / "s.json"
