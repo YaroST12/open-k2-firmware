@@ -35,7 +35,7 @@ inline Tmr& tmr7() { return reg::at<Tmr>(0x40001400); }
 
 constexpr std::uint32_t kApb1EnTmr7 = 1u << 5;
 constexpr unsigned kIrq = 55;                  // TMR7 global
-// The timer clock is crm::timer_hz(): APB1 /2 = 120 MHz, timer clock x2 = 240 MHz at the full core clock, and it follows the
+// The timer clock is crm::timer_hz(): the core clock, whatever the AHB divider (x2 of APB1 when that runs at /2). It follows the
 // AHB divider (crm::set_hclk_div), so the 1 us prescaler is derived from it and re-derived on a change.
 std::uint32_t div_for_1mhz() { return crm::timer_hz() / 1'000'000 - 1; }
 
