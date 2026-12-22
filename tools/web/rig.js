@@ -63,7 +63,7 @@
     return { segs: segs, folds: folds };
   }
   // Events in time order -> the offered W and the contract as [t0, t1) pieces; a gap = nothing known.
-  function pieces(initial, events, t1) {
+  function pieces(initial, events, t1, unknownAfter) {
     var offer = [], contract = [], o = null, c = null;
     function close(list, cur, t) { if (cur && t > cur.t0) { cur.t1 = t; list.push(cur); } return null; }
     if (initial && initial.offer && initial.offer.length) o = { t0: 0, t1: t1, w: initial.offer_w };
@@ -74,6 +74,7 @@
       else if (e.event === "reboot") { o = close(offer, o, e.t); c = close(contract, c, e.t); }
       else if (e.event === "contract_made" || e.event === "contract_changed") { c = close(contract, c, e.t); c = contractAt(e.t, e); }
       else if (e.event === "contract_dropped") c = close(contract, c, e.t);
+      else if (unknownAfter && unknownAfter.indexOf(e.event) >= 0) { o = close(offer, o, e.t); c = close(contract, c, e.t); }
     });
     close(offer, o, t1);
     close(contract, c, t1);
@@ -94,6 +95,11 @@
     if (e.event === "link_lost" || e.event === "link_gave_up") return "link_lost";
     return e.event === "vbus_cut" || e.event === "hard_reset" ? e.event : null;
   }
+  function markOf(e, more) {
+    var k = markKind(e);
+    if (k) return { kind: k, words: MARKS[k] };
+    return more && Object.prototype.hasOwnProperty.call(more, e.event) ? { kind: e.event, words: more[e.event] } : null;
+  }
   function niceMax(v, floor) {
     v = Math.max(v, floor);
     var mag = Math.pow(10, Math.floor(Math.log(v) / Math.LN10));
@@ -101,24 +107,27 @@
     for (var i = 0; i < steps.length; i++) if (steps[i] * mag >= v - 1e-9) return steps[i] * mag;
     return 10 * mag;
   }
-  function model(data, rows) {
+  // opts (the browser's multi-K2 page): marks = more event -> [letter, words]; unknownAfter = events after which the offer and
+  // the contract are unknown; word = what the page calls a unit.
+  function model(data, rows, opts) {
+    opts = opts || {};
     var end = data.duration_s || 0;
     rows.forEach(function (r) { if (r.t > end) end = r.t; });
     end = Math.max(end, 1);
     var m = { t0: 0, t1: end, vMax: 5, wMax: 20, steps: (data.outline && data.outline.steps) || [], units: {},
-              list: unitsOf(data), names: {} };
+              list: unitsOf(data), names: {}, word: opts.word || "Unit" };
     var vTop = 0, wTop = 0;
     m.list.forEach(function (name) {
       m.names[name] = unitName(data, name);
       var events = (data.events || []).filter(function (e) { return e.unit === name; });
-      var u = pieces((data.units[name] || {}).initial, events, end);
+      var u = pieces((data.units[name] || {}).initial, events, end, opts.unknownAfter);
       var trace = vbusTrace(rows.filter(function (r) { return r.kind === "power" && r.unit === name; }), events);
       u.vbus = trace.segs;
       u.folds = trace.folds;
       u.markers = [];
       events.forEach(function (e) {
-        var k = markKind(e);
-        if (k) u.markers.push({ t: e.t, kind: k, short: MARKS[k][0], label: MARKS[k][1], event: e });
+        var k = markOf(e, opts.marks);
+        if (k) u.markers.push({ t: e.t, kind: k.kind, short: k.words[0], label: k.words[1], event: e });
       });
       u.vbus.forEach(function (s) { s.forEach(function (p) { if (p.hi > vTop) vTop = p.hi; }); });
       u.folds.forEach(function (f) { if (f.hi > vTop) vTop = f.hi; });
@@ -231,7 +240,7 @@
     var height = MTOP + MH * (1 + Math.max.apply(null, rowOf.concat([0]))) + 2;
     var id = "clip-" + name;
     var s = '<svg class="lane u-' + name + '" width="' + width + '" height="' + height + '" viewBox="0 0 ' + width + " " + height +
-      '" role="img" aria-label="Unit ' + esc(m.names[name]) + ': VBUS, offered power, contract and events over time">';
+      '" role="img" aria-label="' + esc(m.word) + " " + esc(m.names[name]) + ': VBUS, offered power, contract and events over time">';
     s += '<defs><clipPath id="' + id + '"><rect x="' + LEFT + '" y="0" width="' + (right - LEFT) + '" height="' + height + '"/></clipPath></defs>';
     [[YV, [0, m.vMax / 2, m.vMax], " V"], [YW, [0, m.wMax], " W"]].forEach(function (a) {
       a[1].forEach(function (v) {
@@ -372,10 +381,10 @@
     return s;
   }
   function readoutHtml(m, t) {
-    if (t === null) return '<p class="k-note">Hover, tap or use the arrow keys on the chart to read every unit at one time.</p>';
+    if (t === null) return '<p class="k-note">Hover, tap or use the arrow keys on the chart to read every ' + esc(m.word.toLowerCase()) + " at one time.</p>";
     // one small table, so that the readout covers little of the chart it sits on
     var r = readAt(m, t), s = '<table><thead><tr><th scope="col">At ' + esc(secs(t)) + "</th>" + m.list.map(function (name) {
-      return '<th scope="col" class="u-' + name + '"><i class="key"></i>Unit ' + esc(m.names[name]) + "</th>";
+      return '<th scope="col" class="u-' + name + '"><i class="key"></i>' + esc(m.word) + " " + esc(m.names[name]) + "</th>";
     }).join("") + "</tr></thead><tbody>";
     var lines = [
       ["VBUS", function (u) {
@@ -390,7 +399,7 @@
     });
     s += "</tbody></table>";
     m.list.forEach(function (name) {
-      s += r[name].markers.map(function (x) { return "<p>" + esc("Unit " + m.names[name] + ": " + x.label + " at " + secs(x.t)) + "</p>"; }).join("");
+      s += r[name].markers.map(function (x) { return "<p>" + esc(m.word + " " + m.names[name] + ": " + x.label + " at " + secs(x.t)) + "</p>"; }).join("");
     });
     return s;
   }

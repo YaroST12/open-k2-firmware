@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
-"""Copy the shared web sources into their embedded blocks of tools/web/k2.html.
+"""Copy the shared web sources into their embedded blocks of tools/web/k2.html and tools/web/k2multi.html.
 
 k2.html must stay one self-contained file, so these are embedded verbatim:
   k2proto.js  -> <script id="k2proto">   the protocol layer
@@ -15,7 +15,8 @@ k2.html must stay one self-contained file, so these are embedded verbatim:
   cardsteps.js / transcap.js -> <script id="cardsteps"> <script id="transcap">  a card's per-step block, the K2TD capture stream
   k2dash.js   -> <script id="k2dash">    the dashboard's report views (card, PD Spec, offers, Saved results, step curves)
   chargerfile.js -> <script id="chargerfile">  the /chargers/ file of a card (the Publish button)
-tests/test_k2proto.mjs and tests/test_ctgrid.mjs fail when an embed drifts. Run via `make web-sync`.
+k2multi.html takes k2proto.js, k2kit.css, rig.js and k2multi.js the same way.
+tests/test_k2proto.mjs, tests/test_ctgrid.mjs and tests/test_k2multi.mjs fail when an embed drifts. Run via `make web-sync`.
 
 Before the embeds it writes the generated blocks of k2proto.js (between `// @generated <name> begin` and `end`) from the C++ tables,
 through the parser tools/pdspec_blob.py uses, so the web, Python and the firmware read one table:
@@ -90,6 +91,24 @@ EMBEDS = (("script", "k2proto", "k2proto.js"), ("script", "k2kit", "k2kit.js"),
           ("script", "k2dash", "k2dash.js"), ("script", "chargerfile", "chargerfile.js"))
 
 
+# lists, not tuples: tests/test_reportpage.mjs takes every tuple of this file for a block of k2.html
+MULTI_EMBEDS = [["script", "k2proto", "k2proto.js"], ["style", "k2kit", "k2kit.css"], ["script", "rigview", "rig.js"],
+                ["script", "k2multi", "k2multi.js"]]
+
+
+def embedded(page, blocks):
+    """page's text with each (tag, id, source file) block of it rewritten."""
+    new = page.read_text()
+    for tag, ident, name in blocks:
+        src = (web / name).read_text()
+        if "</" + tag in src:
+            sys.exit(f"{name} contains a literal </{tag}: it cannot be embedded")
+        new, n = re.subn(rf'(<{tag} id="{ident}">\n).*?(</{tag}>)', lambda m: m.group(1) + src + m.group(2), new, count=1, flags=re.S)
+        if n != 1:
+            sys.exit(f'{page.name} has no <{tag} id="{ident}"> block')
+    return new
+
+
 def main():
     proto = web / "k2proto.js"
     old = proto.read_text()
@@ -97,17 +116,11 @@ def main():
     if new != old:
         proto.write_text(new)
         print("k2proto.js: generated blocks updated")
-    text = new = html.read_text()
-    for tag, ident, name in EMBEDS:
-        src = (web / name).read_text()
-        if "</" + tag in src:
-            sys.exit(f"{name} contains a literal </{tag}: it cannot be embedded")
-        new, n = re.subn(rf'(<{tag} id="{ident}">\n).*?(</{tag}>)', lambda m: m.group(1) + src + m.group(2), new, count=1, flags=re.S)
-        if n != 1:
-            sys.exit(f'k2.html has no <{tag} id="{ident}"> block')
-    if new != text:
-        html.write_text(new)
-        print("k2.html: embedded blocks updated")
+    for page, blocks in ((html, EMBEDS), (web / "k2multi.html", MULTI_EMBEDS)):
+        new = embedded(page, blocks)
+        if new != page.read_text():
+            page.write_text(new)
+            print(f"{page.name}: embedded blocks updated")
 
 
 if __name__ == "__main__":
