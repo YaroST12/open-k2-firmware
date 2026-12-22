@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Yaraslau Furman
 """Host tests for tools/decision_audit.py."""
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -253,6 +255,69 @@ class DecisionAuditTest(unittest.TestCase):
             with um.patch.object(da.subprocess, "run", return_value=R()), \
                  um.patch("perf_gate.image_version", return_value="1.0.0-435-2f4e6a71"):
                 self.assertTrue(da.describe_build_dir(root / "build", root)["matches_head"])
+
+    def _repo(self, td):
+        """A git repository with one image source and a build dir; returns (root, git, commit hash of HEAD)."""
+        root = Path(td)
+        def git(*args):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+        git("init", "-q")
+        for p, t in (("src/a.cpp", "1"), ("other/a.txt", "1")):
+            (root / p).parent.mkdir(exist_ok=True)
+            (root / p).write_text(t)
+        git("add", "src", "other")
+        git("commit", "-qm", "one")
+        (root / "build").mkdir()
+        (root / "build" / "open_k2.elf").write_text("")
+        return root, git, lambda: git("rev-parse", "--short=8", "HEAD")
+
+    def test_stale_reason(self):
+        with tempfile.TemporaryDirectory() as td:
+            root, git, head = self._repo(td)
+            b, first = root / "build", head()
+            ver = f"1.0.0-1-{first}"
+            self.assertEqual(da.stale_reason(b, ver, first, root), "")
+            (root / "other/a.txt").write_text("2")
+            git("commit", "-qam", "other")
+            self.assertEqual(da.stale_reason(b, ver, first, root), "")          # not in the image
+            (root / "src/a.cpp").write_text("2")
+            self.assertIn("src/a.cpp", da.stale_reason(b, ver, first, root))     # an uncommitted edit counts
+            git("commit", "-qam", "src")
+            self.assertIn("2 commits behind HEAD, 1 image source", da.stale_reason(b, ver, first, root))
+            os.utime(root / "src/a.cpp", (1, 1))
+            self.assertEqual(da.stale_reason(b, ver + "-dirty", first, root), "")   # built after the last edit
+            os.utime(root / "src/a.cpp", (2**32, 2**32))
+            self.assertIn("src/a.cpp", da.stale_reason(b, ver + "-dirty", first, root))
+            self.assertIn("not in this repository", da.stale_reason(b, "1.0.0-1-0123abcd", "0123abcd", root))
+            self.assertIn("names no commit", da.stale_reason(b, None, "", root))
+            self.assertIn("no image", da.stale_reason(root / "none", ver, first, root))
+
+    def test_stale_build_is_refused(self):
+        import contextlib
+        import io
+        import unittest.mock as um
+        info = {"path": "p", "version": "v", "head": "h", "matches_head": False, "outside_tree": False, "stale": "image v is 9 commits behind"}
+        err = io.StringIO()
+        with um.patch.object(da, "describe_build_dir", return_value=info), um.patch.object(da, "latest_functions_tsv", return_value=None), \
+             um.patch.object(da, "run_host_elf_tools", side_effect=AssertionError("audited")), \
+             contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(da.main(["--dry-run"]), 5)
+            with self.assertRaises(AssertionError):   # --allow-stale goes on to the image
+                da.main(["--dry-run", "--allow-stale"])
+        self.assertIn("REFUSED", err.getvalue())
+        self.assertIn("9 commits behind", err.getvalue())
+
+    def test_size_report_of_the_same_image_only(self):
+        with tempfile.TemporaryDirectory() as td:
+            for n, v in (("a", "1.0.0-1-aaaaaaaa"), ("b", "1.0.0-2-bbbbbbbb"), ("c", None)):
+                d = Path(td) / "runs/size" / n
+                d.mkdir(parents=True)
+                (d / "functions.tsv").write_text("")
+                if v:
+                    (d / "image.txt").write_text(v + "\n")
+            self.assertEqual(da.latest_functions_tsv(Path(td), "1.0.0-1-aaaaaaaa").parent.name, "a")
+            self.assertIsNone(da.latest_functions_tsv(Path(td), "1.0.0-3-cccccccc"))
+            self.assertIsNotNone(da.latest_functions_tsv(Path(td)))
 
     def test_zw_occupant_placed_by_and_payload(self):
         zw = [{"kind": "P", "heat": 50.0, "bytes": 900, "mangled": "_ZN2k25listedEv"}]

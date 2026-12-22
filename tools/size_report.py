@@ -28,6 +28,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import perf_gate  # noqa: E402 - same directory as this script
+
 ROOT = Path(__file__).resolve().parent.parent
 IMAGE = "open-k2-builder:latest"
 WORKSPACE = "/workspace/"
@@ -257,6 +259,10 @@ def main():
     out = Path(a.out) if a.out else ROOT / "runs/size" / describe
     out.mkdir(parents=True, exist_ok=True)
     (out / "summary.txt").write_text(text + "\n")
+    (out / "image.txt").unlink(missing_ok=True)
+    version = None if a.nm else perf_gate.image_version(ROOT / a.build / "open_k2.bin")
+    if version:                              # which image this measured: decision_audit.py uses only a report of its own
+        (out / "image.txt").write_text(version + "\n")
     code = sorted(code_syms(syms), key=lambda s: -s.size)
     (out / "functions.tsv").write_text("size\tkind\tname\tsource\n" + "".join(
         f"{s.size}\t{s.kind}\t{s.name}\t{s.path or '-'}:{s.line}\n" for s in code))

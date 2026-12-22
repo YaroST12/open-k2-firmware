@@ -16,6 +16,9 @@ Usage:
     python3 tools/decision_audit.py --dry-run --perf-log perf.txt --perf-base runs/perf-cmp/<old> --perf-cur runs/perf-cmp/<new>
         (no model needed: each regressed check is classified code / placement / both from the two ELFs)
 
+An image older than the sources is refused with exit 5 (--allow-stale: audited, and the report says so); docs, tests and
+host tools do not count. Rebuild build/ and build-selftest/, then run size_report.py: only a report of the same image is used.
+
 perf-check prints its failures ("PERF FAILED: ...") to stderr, so pipe with 2>&1 (it exits non-zero on a skip too).
 --fail-on-risk is a model score: advice for a human, never a gate step (the same diff can pass once and fail the next).
 """
@@ -608,12 +611,20 @@ def rel_workspace_path(path: str | None) -> str:
     return path
 
 
-def latest_functions_tsv(root: Path = ROOT) -> Path | None:
-    """Find newest runs/size/*/functions.tsv by modification time."""
+def tsv_image(tsv: Path) -> str:
+    """The version of the image a size report measured (image.txt, written by tools/size_report.py), "" when not recorded."""
+    p = tsv.parent / "image.txt"
+    return p.read_text().strip() if p.is_file() else ""
+
+
+def latest_functions_tsv(root: Path = ROOT, version: str | None = None) -> Path | None:
+    """Find newest runs/size/*/functions.tsv by modification time; with a version, only reports of that image."""
     size_dir = root / "runs" / "size"
     if not size_dir.is_dir():
         return None
     cands = sorted(size_dir.glob("*/functions.tsv"), key=lambda p: p.stat().st_mtime, reverse=True)
+    if version is not None:
+        cands = [c for c in cands if tsv_image(c) == version]
     return cands[0] if cands else None
 
 
@@ -762,20 +773,51 @@ def describe_build_dir(build_dir: Path, root: Path = ROOT) -> dict[str, Any]:
         ver = None
     head = subprocess.run(["git", "rev-parse", "--short=8", "HEAD"], cwd=root, capture_output=True, text=True).stdout.strip()
     ver_hash = ver.rsplit("-", 1)[-1] if ver and "-" in ver else ""
+    if ver_hash == "dirty":
+        ver_hash = ver.rsplit("-", 2)[-2]
     match = bool(ver_hash and head and (head.startswith(ver_hash[:7]) or ver_hash.startswith(head[:7])))
     try:
         outside = root.resolve() not in build_dir.resolve().parents
     except OSError:
         outside = False
-    return {"path": str(build_dir), "version": ver, "head": head, "matches_head": match, "outside_tree": outside}
+    info = {"path": str(build_dir), "version": ver, "head": head, "matches_head": match, "outside_tree": outside}
+    info["stale"] = stale_reason(build_dir, ver, ver_hash, root)
+    return info
+
+
+# What goes into the image: a commit that touches none of these (docs, tests, host tools) does not make a build stale.
+IMAGE_INPUTS = ("src", "include", "third_party", "Makefile", "*.ld", "tools/zw_hot.txt", "tools/zw_place.py", "tools/speed_files.txt")
+
+
+def stale_reason(build_dir: Path, version: str | None, commit: str, root: Path = ROOT) -> str:
+    """Why the image in build_dir does not describe the sources of root ("" = it does). Compared with the work tree, so
+    uncommitted edits count. A -dirty image is current while no changed input is newer than its ELF."""
+    elf = build_dir / "open_k2.elf"
+    if not elf.is_file():
+        return f"no image in {build_dir}"
+    if not version or not re.fullmatch(r"[0-9a-f]{7,40}", commit):
+        return f"image version {version or 'unknown'} names no commit"
+    r = subprocess.run(["git", "diff", "--name-only", "--ignore-submodules=dirty", commit, "--", *IMAGE_INPUTS], cwd=root, capture_output=True, text=True)
+    if r.returncode != 0:
+        return f"commit {commit} of image {version} is not in this repository"
+    changed = r.stdout.split()
+    if version.endswith("-dirty"):
+        built = elf.stat().st_mtime
+        changed = [f for f in changed if not (root / f).exists() or (root / f).stat().st_mtime > built]
+    if not changed:
+        return ""
+    n = subprocess.run(["git", "rev-list", "--count", f"{commit}..HEAD"], cwd=root, capture_output=True, text=True).stdout.strip()
+    return f"image {version} is {n or '?'} commits behind HEAD, {len(changed)} image source files differ ({', '.join(changed[:3])}{', ...' if len(changed) > 3 else ''})"
 
 
 def format_build_note(label: str, info: dict[str, Any]) -> list[str]:
     lines = [f"{label} build: {info['path']}  version: {info['version'] or 'unknown'}  (HEAD {info['head']})"]
     if info["outside_tree"]:
         lines.append(f"WARNING: {label} build is outside this worktree (fell back to another checkout's build).")
-    if not info["matches_head"]:
-        lines.append(f"WARNING: {label} build version {info['version'] or 'unknown'} is not HEAD {info['head']}: numbers describe another commit.")
+    if info.get("stale"):
+        lines.append(f"WARNING: STALE {label} build: {info['stale']}.")
+    elif not info["matches_head"]:
+        lines.append(f"{label} build is not HEAD, but no image source changed since.")
     return lines
 
 
@@ -2455,6 +2497,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--model", default=DEFAULT_MODEL, help=f"Decisions model (default: {DEFAULT_MODEL})")
     ap.add_argument("--workers", type=int, default=4, help="parallel API requests (default: 4)")
     ap.add_argument("--dry-run", action="store_true", help="print full telemetry, targets, and cost estimate without calling API")
+    ap.add_argument("--allow-stale", action="store_true", help="audit a build older than the sources anyway (the report says so)")
     ap.add_argument("--out", type=Path, help="output directory (default: runs/decision-audit)")
     a = ap.parse_args(argv)
 
@@ -2466,8 +2509,18 @@ def main(argv: list[str] | None = None) -> int:
     st_dir = resolve_build_dir(a.selftest_build, ROOT)
     out_dir = a.out or (ROOT / "runs" / "decision-audit")
 
-    for note in format_build_note("shipping", describe_build_dir(build_dir, ROOT)) + format_build_note("selftest", describe_build_dir(st_dir, ROOT)):
+    ship, st = describe_build_dir(build_dir, ROOT), describe_build_dir(st_dir, ROOT)
+    for note in format_build_note("shipping", ship) + format_build_note("selftest", st):
         print(note, file=sys.stderr if note.startswith("WARNING") else sys.stdout)
+    stale = [f"STALE {label} build: {i['stale']}" for label, i in (("shipping", ship), ("selftest", st)) if i.get("stale")]
+    tsv = a.tsv or latest_functions_tsv(ROOT, ship["version"] or "")
+    if a.tsv and tsv_image(a.tsv) != ship["version"]:
+        stale.append(f"STALE size report {a.tsv}: it measured {tsv_image(a.tsv) or 'an unrecorded image'}, the shipping build is {ship['version'] or 'unknown'}")
+    if stale and not a.allow_stale:
+        print("\n".join(["REFUSED, nothing audited:"] + [f"  {s}" for s in stale] + [
+            "Rebuild both images (make gate-quick, or make docker-build and the K2_SELFTEST=1 build), then python3 tools/size_report.py.",
+            "--allow-stale audits the old image anyway."]), file=sys.stderr)
+        return 5
     elf_path = build_dir / "open_k2.elf"
     secs, elf_syms, mangled_elf = run_host_elf_tools(elf_path)
     zw_entries = parse_zw_hot(ROOT / "tools" / "zw_hot.txt")
@@ -2477,9 +2530,12 @@ def main(argv: list[str] | None = None) -> int:
 
     prev_layout_path = a.prev_layout or (out_dir / "last-layout.json")
     prev_layout = json.loads(prev_layout_path.read_text(errors="replace")) if prev_layout_path.is_file() else {}
-    layout_alerts = diff_layouts(prev_layout, st_layout)
+    layout_alerts = stale + diff_layouts(prev_layout, st_layout)
+    if tsv is None and "flash" in want:
+        note = f"No size report of image {ship['version'] or 'unknown'} (python3 tools/size_report.py): flash targets come without inline origins"
+        print(f"WARNING: {note}", file=sys.stderr)
+        layout_alerts = layout_alerts + [note]
 
-    tsv = a.tsv or latest_functions_tsv(ROOT)
     inlined = parse_inline_tsv(tsv.parent / "inline.tsv") if tsv and tsv.is_file() else {}
     sym_addrs = {normalize_sym(s["name"]): (s["addr"], s["size"]) for s in elf_syms if FLASH_BASE <= s["addr"] < FLASH_END and s["kind"] in "TtWw"}
 
@@ -2620,12 +2676,14 @@ def main(argv: list[str] | None = None) -> int:
         ram_results=r_res, perf_results=p_res, zw_results=z_res, diff_results=d_res, triage_results=t_res,
         st_layout=st_layout, layout_alerts=layout_alerts,
     )
+    banner = "".join(f"> **{s}**\n" for s in stale) + ("\n" if stale else "")
+    md = f"{banner}Image: `{ship['version'] or 'unknown'}`, HEAD `{ship['head']}`\n\n" + md
     if perf_log_empty:
         md = f"**{PERF_EMPTY_WARNING}**\n\n" + md
     if perf_verdicts:
         md += "\n" + "\n".join(format_verdict_section(perf_verdicts))
     payload_json = {
-        "model": a.model, "telemetry": tel, "selftest_layout": st_layout, "layout_alerts": layout_alerts,
+        "model": a.model, "image": ship["version"], "head": ship["head"], "stale": stale, "telemetry": tel, "selftest_layout": st_layout, "layout_alerts": layout_alerts,
         "flash_stack": f_res, "ram_static": r_res, "perf_hot": p_res, "zw_evict": z_res,
         "diff_zw": d_res, "perf_triage": t_res, "perf_verdicts": perf_verdicts,
     }
@@ -2634,7 +2692,7 @@ def main(argv: list[str] | None = None) -> int:
     (run_dir / "layout.json").write_text(json.dumps(st_layout, indent=2) + "\n")  # last-layout.json moves only with --save-layout
     if f_res:
         (run_dir / "backlog.json").write_text(json.dumps(f_res, indent=2) + "\n")
-        (run_dir / "backlog.md").write_text(format_markdown_report(f_res, a.model))
+        (run_dir / "backlog.md").write_text(banner + format_markdown_report(f_res, a.model))
     point_latest(out_dir, run_dir)
     print("\n" + md)
     print(f"Saved run to {run_dir} (also {out_dir / 'latest'}): report.md, report.json, layout.json")
