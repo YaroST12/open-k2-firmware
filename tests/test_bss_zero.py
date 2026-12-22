@@ -20,6 +20,7 @@ UNREAD = {
     "card_": "ui_charger_test.cpp: save_card assigns Card{} first",
     "steps_": "charger_test.cpp: read below count_ only",
     "idx_": "report_card_store.hpp: read below the entry count only",
+    "list_": "ui_twin.hpp: TwinPage::Entry is private; its members are zeros and a twin::Outcome (checked)",
 }
 
 # member: the code that writes it before its first read.
@@ -107,7 +108,8 @@ class BssZero(unittest.TestCase):
         for path, text in self.texts.items():
             code = re.sub(r"//[^\n]*", "", text)
             for m in list(OBJ.finditer(code)) + list(UNION.finditer(code)):
-                used.setdefault(m.group(1).split("::")[-1], []).append((path.relative_to(ROOT), m.group(2)))
+                alias = re.search(rf"\busing\s+{re.escape(m.group(1))}\s*=\s*std::array<\s*([\w:]+)\s*,", code)
+                used.setdefault((alias or m).group(1).split("::")[-1], []).append((path.relative_to(ROOT), m.group(2)))
         self.assertGreater(len(used), 15)
         missing = [f"{p}: {name} ({t})" for t, uses in used.items() if t not in checked for p, name in uses if name not in UNREAD]
         self.assertEqual(missing, [], "add ZERO(type) to tests/test_bss_obj_zero.cpp")

@@ -61,6 +61,20 @@ static void test_types_left_unconstructed_have_zero_defaults() {
     ZERO(report_card::ListTag);
     ZERO(raguard::PeakWindow);
     ZERO(pdspec::Judged);
+    ZERO(battery::view::Rows);
+    ZERO(CardGrid);
+    ZERO(CardNotes);
+    ZERO(GridRowBuf);
+    ZERO(charger_test::DeepChecks);
+    ZERO(qrview::Look);
+    ZERO(qrview::Plan);
+    ZERO(report_card::Context);
+    ZERO(report_card::deep::MiSection);
+    ZERO(result_layout::CompactGrid);
+    ZERO(result_layout::CompactLine);
+    ZERO(ripple::ColSpan);
+    ZERO(twin::Outcome);
+    ZERO(twin::Twin);
 }
 
 int main() {
