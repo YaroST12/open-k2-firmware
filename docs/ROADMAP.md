@@ -63,11 +63,18 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
   on hardware** 2026-12-23 (1.4.3-160-c1fe90db, same K2 and dock): 80 of 80 attaches got their Request, no Hard Reset either way; 20 each awake,
   from a dim screen, forced to 120 and to 240 MHz. The race came up in 3, 3, 7 and 0 of them, each with `the chip did send those caps a
   GoodCRC: answered`. Still open: Baseus 140W and OnePlus 120W: `pd attach` and Link Reset & re-read x3 (CHARGER_QUIRKS conflict table).
-- **The first Request can wait up to 20 ms, and by the code 50 ms, for the source's Rp** (2026-12-23, 48 V K2, Thunderbolt 3 dock, 1.4.3-160: 5 of
-  80 attaches, 14.3 to 20.0 ms; a like one on 1.4.3-121). `Sink::answer_5v` answers the source's caps through `trigger()`, so the SinkTxOK gate
-  (`pd_txok.hpp`, `kTxOkWaitMs` 50) holds it like a message of our own. The Rp is read every 20 ms, and the Request left 0.2 ms after the first
-  3 A reading each time. The dock took it; a source with a 24-30 ms timer may send a Hard Reset. Not fixed. An answer to caps should not
-  wait for SinkTxOK (CHARGER_QUIRKS conflict table, row 1).
+- **The first Request waited up to 20 ms, and by the code 50 ms, for the source's Rp** (found 2026-12-23, 48 V K2, Thunderbolt 3 dock,
+  1.4.3-160: 5 of 80 attaches, 14.3 to 20.0 ms; a like one on 1.4.3-121). `Sink::answer_5v` answered the source's caps through
+  `trigger()`, so the SinkTxOK gate held it like a message of our own. Fixed in a69989ba, **not verified** on a K2: an answer to caps
+  (`Sink::answer_caps`: the attach, the run start, the trigger right after a CC re-attach) goes out at once; voltage changes, the PPS
+  keep-alive, Get_* and the VDMs still wait for 3 A. Guard: `tests/test_pd_txok.cpp`, `tests/test_fusb302_scan.cpp:
+  test_first_request_does_not_wait_for_the_sources_rp`. Validate: 20 attaches on the dock at each clock, every Request under 5 ms after the
+  caps, no Hard Reset; then one `pd attach` on the Baseus 140W and the OnePlus 120W.
+- **Black over black stays off the LCD wire, and a wrong map would leave old ink on the panel** (new code, 2026-12-23, 50d4c751; **not verified**
+  on a K2). The driver keeps one bit per 16 px of a row it knows to be black (`include/k2/drivers/black_map.hpp`). Host tests hold every
+  stream against what was asked for, but a glitch on the real wire is now repaired only when that spot is drawn in a colour, or by a rotation or
+  a screen wake. Validate: 30 page switches in every rotation, then dim, off and wake, and look for leftovers on the panel itself (a
+  screenshot renders again and cannot show them); `[UI] full=` per page against docs/research/ARCH_REWORK.md.
 - **A pass of 15 to 21 ms while nothing is attached** (2026-12-22, 48 V K2, loop survey on Lines and Settings, at 240, 120 and 60 MHz alike).
   Probably the detached CC scan's waits; not proven by a stage name. Not fixed.
 - **Spoof and Cards: an extra full repaint differs from the panel after a key move** (2026-12-22, host test only: up to 11196 px in a Cards

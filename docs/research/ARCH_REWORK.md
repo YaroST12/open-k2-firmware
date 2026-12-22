@@ -411,6 +411,32 @@ Loop survey, 10 s per page (worst paint pass ms / loop max ms / PD service max m
 - The busy share is up by half: the same work on half the clock. The K2 is still idle 83 % of the time on Home.
 - Lines and Settings are over the 10 ms PD service ceiling before and after, probably the detached CC scan (ROADMAP "Current bugs").
 
+#### Black over black, 2026-12-23 (host counts, not timed on a K2)
+
+The pages above send each pixel once, so what is left is the wire: 57600 px at 0.533 us are 31 ms. On most pages about a third of that is
+black sent over black. The driver now leaves it out: one bit per 16 px of a panel row says "known to be black" (480 B), a black rectangle shrinks to the
+boxes that may hold ink, and black rows of a pixel stream move the window down (`include/k2/drivers/black_map.hpp`). Average over the 17
+switches into a page, rotation 0, in screens of 57600 px, and the wire time that is:
+
+| Page | Sent before | On the wire now | Wire ms before | Wire ms now | Measured before | Expected |
+|---|---|---|---|---|---|---|
+| Home | 1.01 | 0.88 | 31 | 27 | 59 | under 55 |
+| Graphs | 1.01 | 0.60 | 31 | 18 | 53 to 55 | about 41 |
+| Lines | 1.25 | 0.75 | 38 | 23 | 47 | about 32 |
+| Charger test | 1.01 | 0.62 | 31 | 19 | 45 | about 33 |
+| Settings | 1.01 | 0.64 | 31 | 20 | 43 | about 31 |
+| Detail | 1.01 | 0.64 | 31 | 20 | 42 | about 30 |
+
+- "Expected" takes the wire time saved off the measured paint one to one. That is the best case: wire time that overlaps rendering saves less.
+- It depends on the page before: from Cards 0.39 to 0.47 for these five, into Lines from Ripple 1.07.
+- Home is held up by the CPU, not the wire: a repaint took 57 ms at 240 MHz and 99 at 120. Its compositor now keeps each glyph's decoder from row to
+  row, skips items outside the 64 px column window it paints and lays the ground per row. Host instructions of the whole repaint, test
+  harness included, went from 9.2 to 8.0 million.
+- A graph column is laid in layers, not decided pixel by pixel: `paint_col` takes a fifth of the host instructions it took.
+- A paint pass is bounded by its 8 ms clock; the pixel cap beside it went from 4500 to 9000 units.
+- No clock boost for a full repaint of Home outside a page switch: `painting()` is also true for the live digits, so it would hold the core at
+  240 MHz whenever Home shows a load.
+
 Two differences from the host:
 
 - The device includes CPU work outside the stream calls, which the host model does not charge.
