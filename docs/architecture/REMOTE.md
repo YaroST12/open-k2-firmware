@@ -255,7 +255,7 @@ python3 tools/k2_remote.py pd {status,request,attach,detach,release,reset}
 
 `pd detach` takes the K2's Rd and Ra off the charger and holds the CC path open (PC13, PC14, PC15 low) until `pd attach`, a
 run started on the K2 or a reboot: to the charger the cable is pulled, so a multi-port source re-balances. It works from any
-contract, EPR included, and sends nothing on the wire. The reply (`--json`: `result`, `t_ms`, `vbus_mv`) carries the K2's
+contract, EPR included, and sends nothing on the wire. The reply (`--json pd detach`: `result`, `t_ms`, `vbus_mv`) carries the K2's
 millis() at the instant the line opened; the log line is `[PD] detach by command at <ms> ms: CC<n> open, VBUS was <mV> mV` and
 Black Box mark 10 (`cmd-detach`, a = 1 open, 0 Rd back, b = VBUS mV) is in the `k2_stream` trace. Refused (exit 5, `result`
 `refused` with `reason`): a sink inline, a run or scan owning the ports, a K2 powered from that port, a pinned Rd. Again while
