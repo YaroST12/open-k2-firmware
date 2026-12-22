@@ -57,9 +57,9 @@ import ct_soak  # noqa: E402
 import ct_start  # noqa: E402
 import k2_remote as kr  # noqa: E402
 import k2_select  # noqa: E402
+from k2_caps import VBUS_HI, VBUS_LO, caps_diff, caps_of, caps_text  # noqa: E402
 
 PY = sys.executable
-VBUS_LO, VBUS_HI = 4500, 5500
 QC_MAX_V = 12          # QC2/QC3 top out at 12 V: never ask more
 CEILING_MV = 36000     # the unit's request ceiling, never request above it: 36 V until main() reads the monitor chip (48 V INA228/237)
 CT_RUNNING = {"baseline", "requesting", "holding", "releasing", "detach charger", "initializing...", "svooc ceiling", "pd spec"}
@@ -159,18 +159,6 @@ def poll(dev, args, done, timeout_s, step_s=0.5):
 
 
 # ---- the charger, as first seen ----
-
-def caps_of(pdos_reply):
-    """The comparable caps: one (type, min_mv, max_mv, max_ma) tuple per PDO, in order."""
-    return [(p.get("type"), p.get("min_mv"), p.get("max_mv"), p.get("max_ma")) for p in (pdos_reply or {}).get("pdos", [])]
-
-
-def caps_text(caps):
-    out = []
-    for i, (t, lo, hi, ma) in enumerate(caps, 1):
-        out.append(f"{i}:{t} {hi / 1000:g}V {ma / 1000:g}A" if t == "fixed" else f"{i}:{t} {lo / 1000:g}-{hi / 1000:g}V {ma / 1000:g}A")
-    return ", ".join(out) or "none"
-
 
 # ---- the pool ----
 # Each kind: est (s, for the budget), weight (the random draws after the coverage passes), long (only with --long).
@@ -422,12 +410,6 @@ def caps_over_3a(caps):
 # other path's reference (a test that re-attached on its own, a `pd attach` that kept the asked list).
 ASKED_KINDS = ("pd-reread", "pd-rescan")
 ATTACH_KINDS = ("pd-attach",)
-
-
-def caps_diff(a, b):
-    """The PDOs of caps text b missing from a (+) and of a missing from b (-), positions dropped."""
-    pa, pb = [x.split(":", 1)[-1] for x in a.split(", ")], [x.split(":", 1)[-1] for x in b.split(", ")]
-    return [f"+ {x}" for x in pb if x not in pa] + [f"- {x}" for x in pa if x not in pb]
 
 
 class CapsRef:

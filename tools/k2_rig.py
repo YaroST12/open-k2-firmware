@@ -1,0 +1,811 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Yaraslau Furman
+"""Two K2s on two ports of one multi-port charger: one script, two recordings, one timeline.
+
+  k2_rig.py --list
+  k2_rig.py run ask-both --a 1-1.2 --b 1-1.3 --out runs/rig [--epr] [--dry-run]
+  k2_rig.py report runs/rig                  rebuilds rig.jsonl, rig.json and report.md, no hardware
+"""
+import argparse
+import bisect
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from collections import deque
+from pathlib import Path
+
+TOOLS = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, TOOLS)
+import k2_lock  # noqa: E402
+import k2_remote as kr  # noqa: E402
+import k2_select  # noqa: E402
+import k2_stream  # noqa: E402
+import pd_trace  # noqa: E402
+from k2_caps import VBUS_LO, list_diff  # noqa: E402
+
+UNITS = ("A", "B")
+WINDOW_MS = 20000.0      # the clock envelope looks this far ahead
+CUT_MV = 3000
+TICK_S, LEASE_S, HELLO_S, BUSY_S = 0.5, 5.0, 15.0, 10.0
+ACTIONS = ("attach", "ask", "release", "detach", "hold", "prompt")
+SETTLE_S = {"attach": 3, "ask": 8, "release": 8, "detach": 5, "hold": 30, "prompt": 8}
+QUIET = ("REG", "IRQ", "POLL", "STATUS0", "TX_RESULT", "EDGES")   # trace types a viewer does not need
+KEEP = {"log": ("text",), "run": ("code", "a", "b", "c", "d", "text"), "trace": ("type", "text", "detail"),
+        "gap": ("text", "marker"), "boot": ("text", "marker"), "hello": ("text",),
+        "power": ("valid", "vbus_mv", "ibus_ma", "vbus_min", "vbus_max", "ibus_min", "ibus_max", "cc1_mv", "cc2_mv", "dp_mv", "dm_mv")}
+
+
+class Refused(Exception):
+    """Nothing was sent."""
+
+
+class Failed(Exception):
+    """The run cannot go on."""
+
+
+# ---- clock ---------------------------------------------------------------------------------------
+
+class Clock:
+    """K2 ms to PC ms for one boot of one unit. A row is received late, never early, and the K2's millis now and then
+    loses ticks (the offset steps up), so the offset at t is the smallest wall - t_ms of the rows in the window after t."""
+
+    def __init__(self, samples):   # (t_ms, wall_ms - t_ms)
+        s = sorted(samples)
+        self.t = [t for t, _ in s]
+        self.env = [0.0] * len(s)
+        low = deque()              # indices; offsets ascend from the left
+        for i in range(len(s) - 1, -1, -1):
+            while low and s[low[-1]][1] >= s[i][1]:
+                low.pop()
+            low.append(i)
+            while s[low[0]][0] > s[i][0] + WINDOW_MS:
+                low.popleft()
+            self.env[i] = s[low[0]][1]
+        self.shift_ms = self.env[-1] - self.env[0] if s else 0.0   # how far the K2 clock fell behind the PC's
+
+    def offset(self, t_ms):
+        return self.env[min(bisect.bisect_left(self.t, t_ms), len(self.env) - 1)]
+
+    def spread_ms(self, samples):
+        """90th percentile of how late rows are against the envelope: the honest timing uncertainty."""
+        r = sorted(off - self.offset(t) for t, off in samples)
+        return max(2.0, r[int(0.9 * (len(r) - 1))]) if r else 2.0
+
+
+def _stamped(r):
+    return r["kind"] not in ("gap", "boot", "hello") and "wall" in r   # those carry a copied or restarted t_ms
+
+
+def _sample(r):
+    return r["t_ms"], r["wall"] * 1000.0 - r["t_ms"]
+
+
+def align(rows):
+    """-> ({id(row): wall s}, {boot_index: Clock})."""
+    by_boot = {}
+    for r in rows:
+        if _stamped(r):
+            by_boot.setdefault(r.get("boot_index", 1), []).append(_sample(r))
+    clocks = {b: Clock(s) for b, s in by_boot.items()}
+    at = {}
+    for r in rows:
+        c = clocks.get(r.get("boot_index", 1))
+        if _stamped(r) and c:
+            at[id(r)] = (r["t_ms"] + c.offset(r["t_ms"])) / 1000.0
+        else:
+            at[id(r)] = r.get("wall", 0.0)
+    return at, clocks
+
+
+def sync_of(rows, clocks, start):
+    boots = []
+    for b, c in sorted(clocks.items()):
+        s = [_sample(r) for r in rows if _stamped(r) and r.get("boot_index", 1) == b and r["wall"] >= start]
+        boots.append({"boot": b, "rows": len(s), "spread_ms": round(c.spread_ms(s), 1), "shift_ms": round(c.shift_ms, 1)})
+    return {"spread_ms": max((b["spread_ms"] for b in boots), default=2.0), "boots": boots}
+
+
+# ---- offers --------------------------------------------------------------------------------------
+
+def pdo_text(d):
+    k = d.get("kind")
+    if k == "fixed":
+        return f"fixed {d['mv'] / 1000:g} V {d['ma'] / 1000:g} A"
+    if k == "pps":
+        return f"pps {d['min_mv'] / 1000:g}-{d['max_mv'] / 1000:g} V {d['max_ma'] / 1000:g} A"
+    if k == "variable":
+        return f"variable {d['min_mv'] / 1000:g}-{d['max_mv'] / 1000:g} V {d['max_ma'] / 1000:g} A"
+    if k == "battery":
+        return f"battery {d['min_mv'] / 1000:g}-{d['max_mv'] / 1000:g} V {d['max_mw'] / 1000:g} W"
+    if k == "epr-avs":
+        return f"epr-avs {d['min_mv'] / 1000:g}-{d['max_mv'] / 1000:g} V {d['pdp_w']:g} W"
+    if k == "spr-avs":
+        return f"spr-avs 9-15 V {d['ma_9_15v'] / 1000:g} A, 15-20 V {d['ma_15_20v'] / 1000:g} A"
+    return k or "?"
+
+
+def offer_texts(words):
+    return [pdo_text(pd_trace.decode_pdo(w)[0]) for w in words if w]
+
+
+def offered_w(words):
+    """The largest fixed offer (or EPR AVS PDP): PPS current times its top voltage over-states a port."""
+    best = 0.0
+    for w in words:
+        d = pd_trace.decode_pdo(w)[0] if w else {}
+        if d.get("kind") == "fixed":
+            best = max(best, d["mv"] * d["ma"] / 1e6)
+        elif d.get("kind") == "battery":
+            best = max(best, d["max_mw"] / 1000)
+        elif d.get("kind") == "epr-avs":
+            best = max(best, float(d["pdp_w"]))
+    return round(best, 2)
+
+
+def pick_pdo(offer, args, ceiling, epr):
+    """offer = [(pos, mv, ma)] of the fixed PDOs the charger lists now -> the position to request."""
+    ok = [(p, mv, ma) for p, mv, ma in offer if mv <= ceiling and (epr or (p <= 7 and mv <= 20000))]
+    if "pdo" in args:
+        ok = [o for o in ok if o[0] == args["pdo"]]
+    if "mv" in args:
+        ok = [o for o in ok if o[1] == args["mv"]]
+    if not ok:
+        listed = ", ".join(f"{p}: {mv / 1000:g} V" for p, mv, _ in offer) or "none"
+        raise Failed(f"no fixed offer for {args or 'the highest'} within {ceiling / 1000:g} V"
+                     f"{'' if epr else ' SPR (--epr allows more)'}; listed: {listed}")
+    return max(ok, key=lambda o: (o[1], o[2]))[0]
+
+
+# ---- events --------------------------------------------------------------------------------------
+
+def events_of(unit, rows, snap, start, at=None):
+    """Events of one unit from its recorded rows. snap = {"offer": words by position, "contract": {pos,mv,ma} or None}
+    taken before the run; rows before start only prime the decoder and the VBUS state."""
+    at = at or align(rows)[0]
+    out, offer, contract = [], list(snap.get("offer") or []), snap.get("contract")
+    pending, vbus_on, cut_t = None, None, 0.0
+
+    def new_timeline():
+        tl = pd_trace.Timeline()
+        tl.md.caps = [pd_trace.decode_pdo(w)[0] for w in offer]
+        return tl
+
+    def emit(t, event, text, **kw):
+        out.append(dict(t=round(t - start, 4), unit=unit, event=event, text=text, **kw))
+
+    rtypes = {v: k for k, v in pd_trace.TYPE_NAMES.items()}
+    tl = new_timeline()
+    for r in sorted(rows, key=lambda r: at[id(r)]):
+        t, kind, live = at[id(r)], r["kind"], at[id(r)] >= start
+        if kind == "boot" and r.get("marker") == "boot_boundary":
+            if live:
+                emit(t, "reboot", "the K2 rebooted")
+                if contract:
+                    emit(t, "contract_dropped", "contract dropped")
+                contract = None
+            tl, pending = new_timeline(), None
+        elif kind == "gap":
+            m = (r.get("marker") or {}).get("marker")
+            names = {"link_lost": "link lost", "link_back": "link back", "gave_up": "link gave up"}
+            if live and m in names:
+                emit(t, names[m].replace(" ", "_"), names[m])
+        elif kind == "power" and r.get("valid"):
+            mv = r["vbus_mv"]
+            if vbus_on is None:
+                vbus_on = mv >= CUT_MV
+            if vbus_on and r.get("vbus_min", mv) < CUT_MV:
+                vbus_on, cut_t = False, t
+                if live:
+                    emit(t, "vbus_cut", "VBUS cut")
+            if not vbus_on and mv >= VBUS_LO:
+                vbus_on = True
+                if live:
+                    gap = round((t - cut_t) * 1000) if cut_t else None
+                    emit(t, "vbus_back", "VBUS back" + (f" after {gap} ms" if gap is not None else ""), gap_ms=gap)
+        elif kind == "trace" and r.get("type") in rtypes and r.get("raw") is not None:
+            typ = r["type"]
+            ev = tl.event(rtypes[typ], int(r["t_ms"] * 1000) & 0xFFFFFFFF, bytes.fromhex(r["raw"]))
+            msg = ev.get("msg") or {}
+            name = msg.get("name")
+            if typ == "RX" and msg.get("sop") == "SOP":
+                words = None
+                if name == "Source_Capabilities":
+                    words = [int(o, 16) for o in msg.get("objects", [])]
+                elif name == "EPR_Source_Capabilities" and not (msg.get("ext_header") or {}).get("request_chunk", True):
+                    if len(tl.md.epr_buf) >= tl.md.epr_total > 0:
+                        words = [int.from_bytes(tl.md.epr_buf[i:i + 4], "little") for i in range(0, tl.md.epr_total - 3, 4)]
+                if words and live:
+                    old, new = offer_texts(offer), offer_texts(words)
+                    if old != new:
+                        a, b = offered_w(offer), offered_w(words)
+                        diff = list_diff(old, new)
+                        emit(t, "offers", f"offers changed, {a:g} W to {b:g} W: {', '.join(diff) or 'order'}",
+                             old=old, new=new, old_w=a, new_w=b, diff=diff)
+                    offer = words
+            elif typ == "TX" and name in ("Request", "EPR_Request") and msg.get("rdo"):
+                rdo = msg["rdo"]
+                caps = tl.md.caps
+                pdo = caps[rdo["pos"] - 1] if 1 <= rdo["pos"] <= len(caps) else {}
+                pending = (rdo["pos"], rdo.get("mv", pdo.get("mv")), rdo.get("ma", rdo.get("op_ma")))
+                if live:
+                    emit(t, "request", f"request sent: PDO {pending[0]}" + _va(pending[1], pending[2]), pos=pending[0],
+                         mv=pending[1], ma=pending[2])
+            elif typ == "SINK" and ev.get("sink") and live:
+                s = ev["sink"]
+                if pending and s["state"] in ("ready", "failed") and s["result"] not in ("ok", "none"):
+                    emit(t, "request_refused", f"request not granted: {s['result']}", pos=pending[0], result=s["result"])
+                    pending = None
+                if s["state"] == "ready" and s["held"] and s["pos"]:
+                    pos = s["pos"]
+                    if pending and pending[0] == pos:
+                        new = {"pos": pos, "mv": pending[1], "ma": pending[2]}
+                        pending = None
+                    elif contract and contract["pos"] == pos:
+                        new = contract
+                    else:
+                        pdo = tl.md.caps[pos - 1] if 1 <= pos <= len(tl.md.caps) else {}
+                        new = {"pos": pos, "mv": pdo.get("mv"), "ma": pdo.get("ma")}
+                    if new != contract:
+                        how = "changed" if contract else "made"
+                        emit(t, f"contract_{how}", f"contract {how}: PDO {pos}" + _va(new["mv"], new["ma"]), **new)
+                        contract = new
+                elif contract and (s["state"] == "failed" or (s["state"] == "idle" and not s["held"])):
+                    emit(t, "contract_dropped", "contract dropped")
+                    contract = None
+            elif typ == "RESET" and ev.get("reset") and ev["reset"].startswith("Hard") and live:
+                emit(t, "hard_reset", ev["reset"])
+            elif typ == "CC" and live:
+                what = "attached" if r["raw"].startswith("01") else "detached"
+                emit(t, what, f"CC {what}")
+    return out
+
+
+def _va(mv, ma):
+    return (f", {mv / 1000:g} V" if mv else "") + (f" {ma / 1000:g} A" if ma else "")
+
+
+# ---- report --------------------------------------------------------------------------------------
+
+def _jsonl(path):
+    try:
+        lines = Path(path).read_text().splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            pass
+    return out
+
+
+def build(out):
+    out = Path(out)
+    run = json.loads((out / "run.json").read_text())
+    start = run["start_wall"]
+    merged, events, units = [], [], {}
+    for name, meta in run["units"].items():
+        rows = k2_stream.load_rows(out / name)
+        at, clocks = align(rows)
+        units[name] = dict(meta, sync=sync_of(rows, clocks, start))
+        events += events_of(name, rows, run["initial"].get(name, {}), start, at)
+        for r in rows:
+            t = at[id(r)] - start
+            if r["kind"] in KEEP and t >= 0 and not (r["kind"] == "trace" and r.get("type") in QUIET):
+                merged.append(dict(t=round(t, 4), unit=name, kind=r["kind"], **{k: r[k] for k in KEEP[r["kind"]] if k in r}))
+    steps = {}
+    for s in _jsonl(out / "steps.jsonl"):
+        t = round(s["wall"] - start, 4)
+        st = steps.setdefault(s["n"], {"n": s["n"], "unit": s["unit"], "action": s["action"], "args": s["args"], "t": t,
+                                       "settle_s": s["settle_s"], "cmd": [], "rc": None})
+        if s["phase"] == "done":
+            st.update(done_t=t, cmd=s["cmd"], rc=s["rc"])
+        merged.append(dict(t=t, unit=s["unit"], kind="step", n=s["n"], action=s["action"], phase=s["phase"], cmd=s.get("cmd")))
+    events.sort(key=lambda e: (e["t"], e["unit"]))
+    merged += [dict({k: v for k, v in e.items() if k != "text"}, kind="event", text=e["text"]) for e in events]
+    merged.sort(key=lambda r: (r["t"], r["unit"] or ""))
+    pair = round(sum(sorted((u["sync"]["spread_ms"] for u in units.values()), reverse=True)[:2]), 1)
+    data = {"scenario": run["scenario"], "status": run["status"], "reason": run["reason"], "notes": run["notes"],
+            "start_wall": start, "duration_s": round(run["end_wall"] - start, 3), "units": units, "sync_pair_ms": pair,
+            "steps": [steps[n] for n in sorted(steps)], "events": events}
+    (out / "rig.jsonl").write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in merged))
+    (out / "rig.json").write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+    (out / "report.md").write_text(report_md(data))
+    return data
+
+
+def report_md(d):
+    md = [f"# Two-K2 rig: {d['scenario']}", "", f"- status: {d['status']}" + (f" ({d['reason']})" if d["reason"] else "")]
+    for name, u in d["units"].items():
+        c = u.get("charger") or {}
+        shift = sum(b["shift_ms"] for b in u["sync"]["boots"])
+        md.append(f"- unit {name}: K2 {u['id']}, {u.get('chip')}, firmware {u.get('firmware')}; charger "
+                  + (f"{c.get('vendor')} {c.get('model')} {c.get('vid', 0):04x}:{c.get('pid', 0):04x}" if c else "not identified")
+                  + f"; sync spread {u['sync']['spread_ms']:g} ms"
+                  + (f"; the K2 clock moved {shift:+.0f} ms against the PC (mapped)" if abs(shift) >= u["sync"]["spread_ms"] else ""))
+    md.append(f"- events of different units closer than {d['sync_pair_ms']:g} ms have no known order")
+    md += [f"- note: {n}" for n in d["notes"]]
+    bounds = [s["t"] for s in d["steps"]] + [float("inf")]
+    early = [e for e in d["events"] if e["t"] < bounds[0]]
+    if early:
+        md += ["", "## Before the first step", ""]
+        md += [f"- {e['unit']} +{e['t'] * 1000:.0f} ms: {e['text']}" for e in early]
+    for i, s in enumerate(d["steps"]):
+        args = " " + json.dumps(s["args"]) if s["args"] else ""
+        head = " ".join(filter(None, (s["unit"], s["action"])))
+        md += ["", f"## Step {s['n']}: {head}{args}", ""]
+        cmd = "; ".join(s["cmd"]) or "no command"
+        md.append(f"- at {s['t']:.3f} s: {cmd}" + ("" if s["rc"] in (0, None) else f" (exit {s['rc']})"))
+        window = [e for e in d["events"] if s["t"] <= e["t"] < bounds[i + 1]]
+        asked = next((e for e in window if e["unit"] == s["unit"] and e["event"] == "request"), None)
+        for name in d["units"]:
+            mine = [e for e in window if e["unit"] == name]
+            for e in mine:
+                after = f"+{(e['t'] - s['t']) * 1000:.0f} ms"
+                if asked and name != s["unit"] and e["t"] >= asked["t"]:
+                    after += f" ({(e['t'] - asked['t']) * 1000:.0f} ms after {s['unit']}'s Request)"
+                md.append(f"- {name} {after}: {e['text']}")
+            if not [e for e in mine if e["event"] != "request"]:
+                md.append(f"- {name}: no change")
+        for x, y in zip(window, window[1:]):
+            if x["unit"] != y["unit"] and (y["t"] - x["t"]) * 1000 < d["sync_pair_ms"]:
+                md.append(f"- order not resolved: {x['unit']} {x['text']} / {y['unit']} {y['text']}")
+    return "\n".join(md) + "\n"
+
+
+# ---- scenarios -----------------------------------------------------------------------------------
+
+def _s(unit, action, **args):
+    return {"unit": unit, "action": action, "args": args}
+
+
+def _swap(steps):
+    return [dict(s, unit={"A": "B", "B": "A"}.get(s["unit"], s["unit"])) for s in steps]
+
+
+_ATTACH = [_s("A", "attach"), _s("B", "attach")]
+_BOTH = [_s("A", "ask"), _s("B", "ask"), _s("A", "release"), _s("B", "release")]
+BUILTIN = {
+    "baseline": ("both attached, hold", _ATTACH + [_s("A", "hold")]),
+    "ask": ("B asks its highest fixed offer, then back to 5 V", _ATTACH + [_s("B", "ask"), _s("B", "release")]),
+    "ask-both": ("A asks high, then B, then they release in the same order", _ATTACH + _BOTH),
+    "swap": ("ask-both with the units exchanged", _swap(_ATTACH + _BOTH)),
+    "replug": ("B lets go of its port (Rd off) and attaches again", _ATTACH + [_s("B", "detach"), _s("B", "attach")]),
+}
+
+
+def load_scenario(name, settle=None):
+    """A built-in name or a JSON file -> (name, steps), validated as a whole."""
+    if name in BUILTIN:
+        label, steps = name, BUILTIN[name][1]
+    else:
+        try:
+            doc = json.loads(Path(name).read_text())
+            label, steps = str(doc.get("name") or Path(name).stem), list(doc["steps"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            raise Refused(f"no built-in scenario {name!r} and not a scenario file: {e}") from e
+    out = []
+    for n, s in enumerate(steps, 1):
+        def bad(why):
+            raise Refused(f"scenario step {n}: {why}")
+        if not isinstance(s, dict) or s.get("action") not in ACTIONS:
+            bad(f"action must be one of {', '.join(ACTIONS)}")
+        action, args, unit = s["action"], s.get("args") or {}, s.get("unit")
+        if unit not in UNITS and not (action == "hold" and unit is None):
+            bad(f"unit must be one of {', '.join(UNITS)}")
+        allowed = {"ask": ("pdo", "mv"), "prompt": ("do", "timeout_s")}.get(action, ())
+        if not isinstance(args, dict) or any(k not in allowed for k in args):
+            bad(f"{action} takes {', '.join(allowed) or 'no args'}")
+        if action == "prompt" and args.get("do") not in ("plug", "unplug"):
+            bad('prompt needs "do": "plug" or "unplug"')
+        wait = settle if settle is not None else s.get("settle_s", SETTLE_S[action])
+        if not isinstance(wait, (int, float)) or wait < 0:
+            bad("settle_s must be a number of seconds")
+        out.append({"unit": unit, "action": action, "args": dict(args), "settle_s": wait})
+    if not out:
+        raise Refused("the scenario has no steps")
+    return label, out
+
+
+# ---- runner --------------------------------------------------------------------------------------
+
+def remote_cmd(port, words):
+    return [sys.executable, os.path.join(TOOLS, "k2_remote.py"), "--json", "--k2", port, *words]
+
+
+def recorder_cmd(port, out, hz):
+    return [sys.executable, os.path.join(TOOLS, "k2_stream.py"), "record", "--out", str(out), "--k2", port,
+            "--kinds", f"log,trace,run,power={hz}", "--quiet", "--reconnect-wait", "10"]
+
+
+class Recorder:
+    def __init__(self, port, out, hz):
+        self.log = open(f"{out}.recorder.log", "w")
+        self.p = subprocess.Popen(recorder_cmd(port, out, hz), stdout=self.log, stderr=subprocess.STDOUT,
+                                  env=dict(os.environ, K2_DEVICE=port), start_new_session=True)
+
+    def poll(self):
+        return self.p.poll()
+
+    def stop(self):
+        if self.p.poll() is None:
+            self.p.terminate()
+            try:
+                self.p.wait(10)
+            except subprocess.TimeoutExpired:
+                self.p.kill()
+                self.p.wait()
+        self.log.close()
+        return self.p.returncode
+
+
+class Env:
+    """Everything that touches the PC or a K2; tests replace it."""
+    list_k2s = staticmethod(k2_select.list_k2s)
+    probe = staticmethod(k2_lock.probe)
+    spawn = staticmethod(Recorder)
+    now = staticmethod(time.time)
+    sleep = staticmethod(time.sleep)
+
+    def say(self, text):
+        print(text, flush=True)
+
+    def run(self, port, words):
+        end = time.monotonic() + BUSY_S
+        try:
+            while True:
+                r = subprocess.run(remote_cmd(port, words), capture_output=True, text=True, timeout=30,
+                                   env=dict(os.environ, K2_DEVICE=port), start_new_session=True)
+                if r.returncode != 2 or time.monotonic() >= end:   # 2 = nothing was sent: the K2's lock or port is taken
+                    break
+                time.sleep(0.5)
+        except subprocess.TimeoutExpired:
+            return 124, None, "host timeout"
+        try:
+            data = json.loads(r.stdout)
+        except ValueError:
+            data = None
+        return r.returncode, data, (r.stderr.strip().splitlines() or [""])[-1]
+
+
+class Rig:
+    def __init__(self, env, ids, out, epr, hz):
+        self.env, self.ids, self.out, self.epr, self.hz = env, ids, out, epr, hz
+        self.ports, self.meta, self.initial = {}, {}, {}
+        self.recorders, self.notes, self.detached = {}, [], set()
+        self.sent, self.start, self.n = False, None, 0
+
+    def who(self, unit):
+        return f"unit {unit} ({self.ports[unit]})"
+
+    def ask_k2(self, unit, *words):
+        rc, data, err = self.env.run(self.ports[unit], list(words))
+        if rc or data is None:
+            raise Failed(f"{self.who(unit)} does not answer `{' '.join(words)}`: exit {rc} {err}".rstrip())
+        return data
+
+    def preflight(self):
+        """Every reason to refuse, before anything is sent."""
+        k2s = self.env.list_k2s()
+        for unit, ident in self.ids.items():
+            if ident.strip() in ("", k2_select.ANY):
+                raise Refused(f"unit {unit}: name one K2 (port path), not {ident!r}")
+            try:
+                k = k2_select.find(ident, k2s)
+            except k2_select.K2SelectError as e:
+                raise Refused(f"unit {unit}: {e}") from e
+            if k["port"] in self.ports.values():
+                raise Refused(f"unit {unit}: {ident} is the same K2 as another unit")
+            self.ports[unit] = k["port"]
+            if k["mode"] != "app":
+                raise Refused(f"{self.who(unit)} is in {k['mode']} mode, not the app")
+            holder = self.env.probe(k["port"])
+            if holder:
+                raise Refused(f"{self.who(unit)} is busy: {holder}")
+        try:
+            for unit in self.ids:
+                self.read_unit(unit)
+        except Failed as e:
+            raise Refused(str(e)) from e
+
+    def read_unit(self, unit):
+        state = self.ask_k2(unit, "state")
+        if state.get("inline") is not False:
+            raise Refused(f"{self.who(unit)} is inline (a live sink is attached) or does not say; both need the charger alone")
+        if state.get("busy", "none") != "none":
+            raise Refused(f"{self.who(unit)} is running {state['busy']}: a release would cancel it")
+        ping = self.ask_k2(unit, "ping")
+        pdos = self.ask_k2(unit, "pdos")
+        pd = self.ask_k2(unit, "pd", "status")
+        live = pdos.get("valid") and not (pdos.get("stale") or pdos.get("waiting"))
+        self.initial[unit] = {
+            "offer": [p["raw"] for p in pdos.get("pdos", [])] if live else [],
+            "contract": {k: pd[k] for k in ("pos", "mv", "ma")} if pd.get("held") and pd.get("pos") else None}
+        monitor = ping.get("monitor")
+        self.meta[unit] = {"id": self.ports[unit], "chip": monitor, "hw": ping.get("hw"), "firmware": ping.get("version"),
+                           "charger": self.charger(unit), "ceiling_mv": kr.request_ceiling_mv(monitor)}
+
+    def charger(self, unit):
+        d = self.ask_k2(unit, "identity")
+        return {k: d.get(k) for k in ("vid", "pid", "vendor", "model")} if d.get("valid") else None
+
+    # -- steps --
+
+    def send(self, unit, *words):
+        self.sent = True
+        rc, data, err = self.env.run(self.ports[unit], list(words))
+        if rc:
+            raise Failed(f"{self.who(unit)}: `{' '.join(words)}` failed: exit {rc} {err}".rstrip())
+        return data
+
+    def step_row(self, n, step, phase, cmd=(), rc=None):
+        with open(self.out / "steps.jsonl", "a") as f:
+            f.write(json.dumps(dict(step, n=n, phase=phase, cmd=list(cmd), rc=rc, wall=self.env.now())) + "\n")
+
+    def act(self, n, step):
+        unit, action, args = step["unit"], step["action"], step["args"]
+        self.step_row(n, step, "sent")
+        cmd, rc = [], None
+        try:
+            if action == "attach":
+                cmd = ["pd attach"]
+                self.send(unit, "pd", "attach")
+                self.detached.discard(unit)
+            elif action == "release":
+                cmd = ["pd release"]
+                self.send(unit, "pd", "release")
+            elif action == "ask":
+                pos = str(self.choose(unit, args))
+                cmd = [f"pd request {pos} --confirm"]
+                self.send(unit, "pd", "request", pos, "--confirm")
+            elif action == "detach":
+                if self.ask_k2(unit, "pd", "status").get("pin") != 0:
+                    raise Failed(f"{self.who(unit)} pins Rd at boot: it cannot detach without unplugging")
+                cmd = ["pd-reread --abort"]
+                self.detached.add(unit)
+                self.send(unit, "pd-reread", "--abort")
+            elif action == "prompt":
+                self.prompt(unit, args)
+            rc = 0
+        finally:
+            self.step_row(n, step, "done", cmd, rc)
+
+    def choose(self, unit, args):
+        d = self.ask_k2(unit, "pdos")
+        if not d.get("valid") or d.get("stale") or d.get("waiting"):
+            raise Failed(f"{self.who(unit)} has no current offer list to choose from")
+        words = {i + 1: p["raw"] for i, p in enumerate(d.get("pdos", []))}
+        epr_list = d.get("epr_list") or {}
+        if epr_list.get("state") == "listed" and not epr_list.get("held"):
+            for p in epr_list.get("pdos", []):
+                words.setdefault(p["pos"], p["raw"])
+        offer = []
+        for pos, w in sorted(words.items()):
+            pdo = pd_trace.decode_pdo(w)[0] if w else {}
+            if pdo.get("kind") == "fixed":
+                offer.append((pos, pdo["mv"], pdo["ma"]))
+        try:
+            return pick_pdo(offer, args, self.meta[unit]["ceiling_mv"], self.epr)
+        except Failed as e:
+            raise Failed(f"{self.who(unit)}: {e}") from e
+
+    def prompt(self, unit, args):
+        """The operator moves a cable; the unit's own recording says when."""
+        do, timeout = args["do"], args.get("timeout_s", 60)
+        since = self.env.now()
+        self.env.say(f">>> {do.upper()} {self.who(unit)} {'into' if do == 'plug' else 'from'} the charger now ({timeout:g} s)")
+        want = ("attached", "vbus_back") if do == "plug" else ("detached", "vbus_cut")
+
+        def seen():
+            events = events_of(unit, k2_stream.load_rows(self.out / unit), self.initial[unit], since)
+            return any(e["event"] in want for e in events)
+
+        if not self.wait(timeout, seen):
+            raise Failed(f"{self.who(unit)}: no {do} seen within {timeout:g} s")
+
+    # -- watching --
+
+    def check(self):
+        for unit, rec in self.recorders.items():
+            if rec.poll() is not None:
+                raise Failed(f"{self.who(unit)}: its recorder stopped (see {unit}.recorder.log)")
+            for r in _jsonl(self.out / unit / "gaps.jsonl"):
+                m = (r.get("marker") or {}).get("marker")
+                if m in ("link_lost", "gave_up") and r.get("wall", 0) >= self.start:
+                    raise Failed(f"{self.who(unit)}: link lost")
+            for r in _jsonl(self.out / unit / "boot.jsonl"):
+                if r.get("marker") == "boot_boundary" and r.get("wall", 0) >= self.start:
+                    raise Failed(f"{self.who(unit)} rebooted")
+
+    def lease(self):
+        """Reading the lease also refreshes it: a raised output is dropped by the K2 after 30 s of silence."""
+        for unit in self.ports:
+            d = self.ask_k2(unit, "lease")
+            if d.get("ended") in ("expired", "host gone"):
+                note = f"{self.who(unit)}: the K2 ended its host lease ({d['ended']}) and may have released by itself"
+                if note not in self.notes:
+                    self.notes.append(note)
+
+    def wait(self, s, done=None):
+        """Records for s seconds, or until done(); both units watched and their leases kept."""
+        end = self.env.now() + s
+        next_lease = self.env.now() + LEASE_S
+        while self.env.now() < end:
+            self.env.sleep(min(TICK_S, max(0.01, end - self.env.now())))
+            self.check()
+            if self.env.now() >= next_lease:
+                self.lease()
+                next_lease += LEASE_S
+            if done and done():
+                return True
+        self.lease()
+        return False
+
+    def record(self):
+        for unit, port in self.ports.items():
+            self.recorders[unit] = self.env.spawn(port, self.out / unit, self.hz)
+        end = self.env.now() + HELLO_S
+        for unit, rec in self.recorders.items():
+            while not _jsonl(self.out / unit / "boot.jsonl"):
+                if rec.poll() is not None or self.env.now() >= end:
+                    raise Failed(f"{self.who(unit)}: the recorder got no hello (see {unit}.recorder.log)")
+                self.env.sleep(0.1)
+
+    def release(self):
+        """Both back to 5 V, each tried whatever the other does. -> the units that did not."""
+        bad = []
+        for unit, port in self.ports.items():
+            words = [["pd", "release"]] + ([["pd", "attach"]] if unit in self.detached else [])
+            for w in words:
+                try:
+                    rc, _, err = self.env.run(port, w)
+                    if rc:
+                        rc, _, err = self.env.run(port, w)
+                except Exception as e:   # noqa: BLE001 - the other unit must still be tried
+                    rc, err = -1, repr(e)
+                if rc:
+                    bad.append(f"`{' '.join(w)}` failed on {self.who(unit)}: exit {rc} {err}; check it by hand".rstrip())
+        return bad
+
+    def execute(self, label, steps):
+        status, reason = "ok", ""
+        self.start = self.env.now()
+        try:
+            self.record()
+            self.start = self.env.now()
+            for n, step in enumerate(steps, 1):
+                self.n = n
+                self.env.say(f"step {n}/{len(steps)}: {step['unit'] or ''} {step['action']}")
+                self.act(n, step)
+                self.check()
+                self.wait(step["settle_s"])
+        except Failed as e:
+            status, reason = "failed", str(e)
+        except KeyboardInterrupt:
+            status, reason = "failed", "interrupted"
+        except Exception as e:   # noqa: BLE001 - the units must still be released
+            status, reason = "failed", f"{type(e).__name__}: {e}"
+        finally:
+            old = {s: signal.signal(s, signal.SIG_IGN) for s in STOP_SIGNALS}
+            try:
+                self.finish(label, status, reason)
+            finally:
+                for s, h in old.items():
+                    signal.signal(s, h)
+
+    def finish(self, label, status, reason):
+        if self.sent:
+            step = {"unit": None, "action": "cleanup", "args": {}, "settle_s": 2}
+            self.step_row(self.n + 1, step, "sent")
+            bad = self.release()
+            self.notes += bad
+            if bad:
+                status, reason = "failed", reason or bad[0]
+            self.env.sleep(2)
+            self.step_row(self.n + 1, step, "done", ["pd release on each unit"], 1 if bad else 0)
+        for unit, rec in self.recorders.items():
+            rec.stop()
+        for unit in self.recorders:
+            if self.meta[unit]["charger"] is None:
+                try:
+                    self.meta[unit]["charger"] = self.charger(unit)
+                except Failed:
+                    pass
+        (self.out / "run.json").write_text(json.dumps(
+            {"scenario": label, "status": status, "reason": reason, "notes": self.notes, "start_wall": self.start,
+             "end_wall": self.env.now(), "units": self.meta, "initial": self.initial}, indent=1) + "\n")
+
+
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+def _interrupt(signum, frame):
+    raise KeyboardInterrupt
+
+
+def dry_run(env, ids, label, steps, out, hz):
+    out = Path(out or "OUT")
+    env.say(f"dry run of {label}: nothing is touched")
+    for u, i in ids.items():
+        env.say(f"recorder {u}: {' '.join(recorder_cmd(i, out / u, hz))}")
+    for u, i in ids.items():
+        env.say(f"preflight {u}: {' '.join(remote_cmd(i, []))} state | ping | pdos | pd status | identity")
+    words = {"attach": "pd attach", "release": "pd release", "ask": "pdos, then pd request <highest fixed offer> --confirm",
+             "detach": "pd status, then pd-reread --abort", "hold": "(wait)", "prompt": "(operator)"}
+    for n, s in enumerate(steps, 1):
+        w = words[s["action"]]
+        if s["args"]:
+            w += f" {json.dumps(s['args'])}"
+        head = f"{n}. {s['unit'] or '-'} {s['action']}"
+        cmd = "" if s["action"] in ("hold", "prompt") else " ".join(remote_cmd(ids[s["unit"]], [])) + " "
+        env.say(f"{head}: {cmd}{w}; then {s['settle_s']:g} s")
+    env.say("end, and on any failure: pd release on each unit; lease read every 5 s while waiting")
+
+
+def main(argv=None, env=None):
+    env = env or Env()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--list", action="store_true", help="print the built-in scenarios")
+    sub = ap.add_subparsers(dest="cmd")
+    run = sub.add_parser("run")
+    run.add_argument("scenario", help="a built-in name or a JSON file")
+    for u in UNITS:
+        run.add_argument(f"--{u.lower()}", required=True, help=f"K2 of unit {u} (port path, k2_select.py list)")
+    run.add_argument("--out")
+    run.add_argument("--epr", action="store_true", help="allow requests above 20 V")
+    run.add_argument("--hz", type=int, default=20, help="power samples per second")
+    run.add_argument("--settle", type=float, help="seconds to wait after every step")
+    run.add_argument("--dry-run", action="store_true")
+    rep = sub.add_parser("report")
+    rep.add_argument("out")
+    a = ap.parse_args(argv)
+
+    if a.list:
+        for name, (what, steps) in BUILTIN.items():
+            env.say(f"{name}: {what} ({', '.join(f'{s['unit']} {s['action']}' for s in steps)})")
+        return 0
+    if a.cmd == "report":
+        if not (Path(a.out) / "run.json").is_file():
+            print(f"k2_rig: no run.json in {a.out}", file=sys.stderr)
+            return 2
+        env.say(f"{Path(a.out) / 'report.md'}: {build(a.out)['status']}")
+        return 0
+    if a.cmd != "run":
+        ap.print_help()
+        return 2
+
+    ids = {u: getattr(a, u.lower()) for u in UNITS}
+    try:
+        label, steps = load_scenario(a.scenario, a.settle)
+        if a.dry_run:
+            dry_run(env, ids, label, steps, a.out, a.hz)
+            return 0
+        if not a.out:
+            raise Refused("run needs --out DIR")
+        out = Path(a.out)
+        if any((out / n).exists() for n in ("run.json", "steps.jsonl", *UNITS)):
+            raise Refused(f"{out} already holds a run")
+        rig = Rig(env, ids, out, a.epr, a.hz)
+        rig.preflight()
+    except Refused as e:
+        print(f"k2_rig: refused: {e}", file=sys.stderr)
+        return 2
+    out.mkdir(parents=True, exist_ok=True)
+    old = {s: signal.signal(s, _interrupt) for s in STOP_SIGNALS}
+    try:
+        rig.execute(label, steps)
+    finally:
+        for s, h in old.items():
+            signal.signal(s, h)
+    d = build(out)
+    env.say(f"{d['status']}: {out / 'report.md'}" + (f" ({d['reason']})" if d["reason"] else ""))
+    return 0 if d["status"] == "ok" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

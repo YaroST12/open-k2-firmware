@@ -1,0 +1,415 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""tools/k2_rig.py without a K2: clock mapping, events from recorded rows, refusals, abort, report rebuild.
+
+The frame words are the ones a real charger sent a K2 (Source_Capabilities and Request, as k2_stream records them)."""
+import json
+import os
+import random
+import struct
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+import k2_rig as rig  # noqa: E402
+
+# 5/9/15/20 V fixed, SPR-AVS, two PPS
+CAPS = [0x0A01912C, 0x0002D12C, 0x0004B12C, 0x00064145, 0x45B90660, 0xC8DC3264, 0xC9A41241]
+CAPS = list(struct.unpack("<7I", bytes.fromhex("2c91010a2cd102002cb104004541060045b906e06432dcc8412da4c9")))
+REAL_CAPS_RAW = "e0a1712c91010a2cd102002cb104004541060045b906e06432dcc8412da4c96833bcac"
+REAL_REQUEST_RAW = "82102cb10413e0"   # PDO 1 at 3 A
+LESS = CAPS[:3] + [0x0006412C] + CAPS[4:]   # 20 V drops to 3 A
+
+
+def caps_raw(words):
+    return (b"\xe0" + struct.pack("<H", 0x01A1 | len(words) << 12) + struct.pack(f"<{len(words)}I", *words) + b"\0" * 4).hex()
+
+
+def request_raw(pos, ma):
+    rdo = pos << 28 | (ma // 10) << 10 | (ma // 10)
+    return (struct.pack("<HI", 0x1082, rdo) + b"\xe0").hex()
+
+
+def sink_raw(state, result, held, pos):
+    return bytes([["idle", "epr-entering", "epr-wait-caps", "requesting", "transition", "ready", "aborting", "failed"].index(state),
+                  ["none", "ok", "rejected", "wait-exhausted", "timeout", "tx-failed", "hard-reset", "soft-reset"].index(result),
+                  int(held), pos]).hex()
+
+
+def row(kind, t_ms, wall, boot=1, **kw):
+    return dict(kind=kind, t_ms=float(t_ms), wall=wall, boot_index=boot, **kw)
+
+
+def trace(t_ms, wall, type_, raw, boot=1):
+    return row("trace", t_ms, wall, boot, type=type_, raw=raw, text=type_, detail=[])
+
+
+def power(t_ms, wall, mv, vmin=None, boot=1):
+    return row("power", t_ms, wall, boot, valid=True, vbus_mv=mv, ibus_ma=0, vbus_min=vmin if vmin is not None else mv,
+               vbus_max=mv, ibus_min=0, ibus_max=0, text="")
+
+
+SNAP = {"offer": CAPS, "contract": {"pos": 1, "mv": 5000, "ma": 3000}}
+
+
+class ClockMapping(unittest.TestCase):
+    def samples(self, n, step_at=None, step_ms=0.0, drift=0.0, offset=1000.0, seed=1):
+        rnd = random.Random(seed)
+        out, truth = [], {}
+        for i in range(n):
+            t = i * 100.0
+            true = offset + t * (1 + drift) + (step_ms if step_at is not None and t >= step_at else 0.0)
+            out.append((t, true + rnd.expovariate(1 / 3.0) - t))
+            truth[t] = true
+        return out, truth
+
+    def check(self, samples, truth, clock, tol, skip=0):
+        for t, _off in samples[skip:-20]:
+            self.assertLess(abs(t + clock.offset(t) - truth[t]), tol, t)
+
+    def test_jitter_and_drift(self):
+        s, truth = self.samples(2000, drift=-30e-6)
+        c = rig.Clock(s)
+        self.check(s, truth, c, 3.0)
+        self.assertLess(c.spread_ms(s), 12.0)
+        self.assertAlmostEqual(c.shift_ms, -6.0, delta=5.0)
+
+    def test_step_when_the_k2_loses_ticks(self):
+        s, truth = self.samples(2000, step_at=90000.0, step_ms=500.0)
+        c = rig.Clock(s)
+        self.check(s, truth, c, 10.0)   # just before a step only a few rows are left to take the minimum of
+        self.assertAlmostEqual(c.shift_ms, 500.0, delta=15.0)
+
+    def test_backlog_at_the_start_maps_by_the_later_rows(self):
+        s, truth = self.samples(500)
+        late = [(t, off + 5000.0 - t * 0.5) for t, off in s[:50]] + s[50:]   # a ring drained at the stream start
+        c = rig.Clock(late)
+        self.check(late, truth, c, 3.0)
+
+    def test_reboot_restarts_the_k2_clock(self):
+        a = [row("beat", i * 1000, 100.0 + i) for i in range(30)]
+        b = [row("beat", 30000 + i * 1000, 500.0 + i, boot=2) for i in range(30)]
+        boot = row("boot", 30000, 500.0, boot=2, marker="boot_boundary")
+        at, clocks = rig.align(a + [boot] + b)
+        self.assertAlmostEqual(at[id(a[5])], 105.0, delta=0.01)
+        self.assertAlmostEqual(at[id(b[5])], 505.0, delta=0.01)
+        self.assertAlmostEqual(at[id(boot)], 500.0, delta=0.01)
+        self.assertEqual(sorted(clocks), [1, 2])
+
+
+class Events(unittest.TestCase):
+    def events(self, rows, snap=SNAP):
+        return rig.events_of("B", rows, snap, start=100.0)
+
+    def of(self, ev, name):
+        return [e for e in ev if e["event"] == name]
+
+    def test_offers_from_real_frames(self):
+        rows = [trace(1000, 101.0, "RX", REAL_CAPS_RAW), trace(3000, 103.0, "RX", caps_raw(LESS))]
+        ev = self.of(self.events(rows), "offers")
+        self.assertEqual(len(ev), 1)                                   # the first list is the snapshot's
+        self.assertEqual((ev[0]["old_w"], ev[0]["new_w"]), (65.0, 60.0))
+        self.assertEqual(ev[0]["diff"], ["+ fixed 20 V 3 A", "- fixed 20 V 3.25 A"])
+        self.assertAlmostEqual(ev[0]["t"], 3.0, delta=0.01)
+
+    def test_contract_made_changed_dropped(self):
+        rows = [trace(1000, 101.0, "SINK", sink_raw("idle", "none", False, 0)),
+                trace(2000, 102.0, "TX", REAL_REQUEST_RAW),
+                trace(2050, 102.05, "SINK", sink_raw("ready", "ok", True, 1)),
+                trace(3000, 103.0, "TX", request_raw(4, 3000)),
+                trace(3010, 103.01, "SINK", sink_raw("requesting", "ok", True, 1)),
+                trace(3060, 103.06, "SINK", sink_raw("ready", "ok", True, 4)),
+                trace(4000, 104.0, "SINK", sink_raw("idle", "none", False, 0))]
+        ev = self.events(rows, {"offer": CAPS, "contract": None})
+        self.assertEqual([e["event"] for e in ev], ["request", "contract_made", "request", "contract_changed", "contract_dropped"])
+        self.assertEqual((ev[1]["mv"], ev[1]["ma"]), (5000, 3000))
+        self.assertEqual((ev[3]["mv"], ev[3]["ma"]), (20000, 3000))
+
+    def test_refused_request_keeps_the_contract(self):
+        rows = [trace(1000, 101.0, "TX", request_raw(4, 3000)),
+                trace(1050, 101.05, "SINK", sink_raw("ready", "rejected", True, 1))]
+        ev = self.events(rows)
+        self.assertEqual([e["event"] for e in ev], ["request", "request_refused"])
+
+    def test_vbus_cut_and_return(self):
+        rows = [power(t * 50, 101.0 + t * 0.05, 5000) for t in range(5)]
+        rows += [power(250, 101.25, 120, vmin=120), power(300, 101.30, 200), power(1000, 102.0, 5100, vmin=4900)]
+        ev = self.events(rows)
+        self.assertEqual([e["event"] for e in ev], ["vbus_cut", "vbus_back"])
+        self.assertAlmostEqual(ev[1]["gap_ms"], 750, delta=1)
+
+    def test_a_dip_inside_one_frame_is_a_cut(self):
+        rows = [power(0, 101.0, 5000), power(50, 101.05, 5000, vmin=300)]
+        self.assertEqual([e["event"] for e in self.events(rows)], ["vbus_cut", "vbus_back"])
+
+    def test_hard_reset_reboot_and_link(self):
+        rows = [trace(1000, 101.0, "RESET", "00"), trace(1100, 101.1, "RESET", "02"),
+                row("gap", 1100, 102.0, src="host", marker={"marker": "link_lost"}, text="link lost"),
+                row("boot", 1101, 103.0, boot=2, marker="boot_boundary", text="")]
+        ev = self.events(rows)
+        self.assertEqual([e["event"] for e in ev], ["hard_reset", "link_lost", "reboot", "contract_dropped"])
+        self.assertIn("received", ev[0]["text"])
+
+    def test_nothing_before_the_start(self):
+        rows = [trace(10, 99.0, "RX", caps_raw(LESS)), power(20, 99.0, 100)]
+        self.assertEqual(self.events(rows), [])
+
+
+K2S = [{"port": p, "mode": "app", "hidraw": [], "tty": [], "serial": "0001", "bus": "1", "devnum": "1", "product": "K2", "usb": ""}
+       for p in ("1-1", "1-2")]
+
+
+class FakeRecorder:
+    def __init__(self, env, port):
+        self.env, self.port, self.stopped, self.dead = env, port, False, False
+
+    def poll(self):
+        return 1 if self.dead else None
+
+    def stop(self):
+        self.stopped = True
+        return 0
+
+
+class FakeEnv:
+    """Two K2s on one charger: a request is recorded on the unit that made it; taking 20 V on one port cuts the other's offer."""
+
+    def __init__(self):
+        self.t, self.log, self.recorders, self.dirs = 1000.0, [], [], {}
+        self.k2s = [dict(k) for k in K2S]
+        self.busy_lock, self.session, self.inline, self.mute = {}, {}, set(), set()
+        self.fail_on = None
+        self.pos = {"1-1": 1, "1-2": 1}
+        self.on_request = None
+
+    def list_k2s(self):
+        return self.k2s
+
+    def probe(self, port):
+        return self.busy_lock.get(port)
+
+    def now(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += s
+        for port in self.dirs:
+            self.write(port, "beat", row("beat", self.ms(), self.t, stack_free=1, text=""))
+
+    def say(self, text):
+        pass
+
+    def ms(self):
+        return (self.t - 990.0) * 1000.0
+
+    def write(self, port, stem, r):
+        with open(self.dirs[port] / f"{stem}.jsonl", "a") as f:
+            f.write(json.dumps(r) + "\n")
+
+    def spawn(self, port, out, hz):
+        out.mkdir(parents=True)
+        self.dirs[port] = out
+        self.write(port, "boot", row("hello", self.ms(), self.t, boot_id=7, text="hello"))
+        self.recorders.append(FakeRecorder(self, port))
+        return self.recorders[-1]
+
+    def run(self, port, words):
+        self.log.append((port, " ".join(words)))
+        self.t += 0.1
+        if port in self.mute and words[0] in ("pd", "lease"):
+            return 4, None, "no reply"
+        if self.fail_on and self.fail_on[:2] == (port, words[1] if len(words) > 1 else words[0]):
+            exc = self.fail_on[2]
+            self.fail_on = None
+            raise exc
+        if words == ["state"]:
+            return 0, {"inline": port in self.inline, "busy": self.session.get(port, "none")}, ""
+        if words == ["ping"]:
+            return 0, {"version": "1.0.0-1-abc", "monitor": "INA228"}, ""
+        if words == ["identity"]:
+            return 0, {"valid": True, "vid": 0x1234, "pid": 1, "vendor": "Acme", "model": "Twin"}, ""
+        if words == ["pdos"]:
+            pdos = [{"type": "fixed", "raw": w} for w in CAPS]
+            for p in pdos[:4]:
+                p.update(min_mv=(p["raw"] >> 10 & 0x3FF) * 50, max_mv=(p["raw"] >> 10 & 0x3FF) * 50, max_ma=(p["raw"] & 0x3FF) * 10)
+            for p in pdos[4:]:
+                p["type"] = "pps"
+            return 0, {"valid": True, "pdos": pdos}, ""
+        if words == ["lease"]:
+            return 0, {"armed": False, "ended": "none"}, ""
+        if words == ["pd", "status"]:
+            return 0, {"state": "ready", "held": True, "pos": self.pos[port], "mv": 5000, "ma": 3000, "pin": 0}, ""
+        if words[:2] == ["pd", "request"]:
+            pos = int(words[2])
+            self.contract(port, pos)
+            if self.on_request:
+                self.on_request(port, pos)
+            return 0, {"pd_cmd": "request"}, ""
+        if words == ["pd", "release"]:
+            self.contract(port, 1)
+            return 0, {"pd_cmd": "release"}, ""
+        if words == ["pd", "attach"] or words == ["pd-reread", "--abort"]:
+            return 0, {}, ""
+        return 2, None, "unknown words"
+
+    def contract(self, port, pos):
+        if port not in self.dirs:
+            return
+        self.pos[port] = pos
+        self.write(port, "trace", trace(self.ms(), self.t, "TX", request_raw(pos, 3000)))
+        self.write(port, "trace", trace(self.ms() + 30, self.t + 0.03, "SINK", sink_raw("ready", "ok", True, pos)))
+        other = "1-1" if port == "1-2" else "1-2"
+        self.write(other, "trace", trace(self.ms() + 200, self.t + 0.2, "RX", caps_raw(LESS if pos == 4 else CAPS)))
+
+
+class Runner(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.out = Path(self.tmp.name) / "out"
+        self.env = FakeEnv()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def go(self, *extra, scenario="ask", a="1-1", b="1-2"):
+        return rig.main(["run", scenario, "--a", a, "--b", b, "--out", str(self.out), *extra], env=self.env)
+
+    def sent(self):
+        return [(p, w) for p, w in self.env.log if w.split()[0] in ("pd", "pd-reread") and w != "pd status"]
+
+    def rig_json(self):
+        return json.loads((self.out / "rig.json").read_text())
+
+    def test_ask_records_and_reports(self):
+        self.assertEqual(self.go(), 0)
+        self.assertIn(("1-2", "pd request 4 --confirm"), self.env.log)     # highest fixed: 20 V
+        self.assertTrue(all(r.stopped for r in self.env.recorders))
+        d = self.rig_json()
+        self.assertEqual(d["status"], "ok")
+        self.assertEqual(d["units"]["A"]["chip"], "INA228")
+        offers = [e for e in d["events"] if e["event"] == "offers" and e["unit"] == "A"]
+        self.assertEqual((offers[0]["old_w"], offers[0]["new_w"]), (65.0, 60.0))
+        rows = [json.loads(x) for x in (self.out / "rig.jsonl").read_text().splitlines()]
+        self.assertEqual({r["unit"] for r in rows if r["kind"] != "step"}, {"A", "B"})
+        self.assertTrue(any(r["kind"] == "step" for r in rows))
+        self.assertEqual(rows, sorted(rows, key=lambda r: r["t"]))
+        report = (self.out / "report.md").read_text()
+        self.assertIn("no change", report)
+        self.assertIn("## Step 5: cleanup", report)
+        self.assertNotIn("|", report)
+
+    def test_rebuild_gives_the_same_files(self):
+        self.go()
+        names = ("rig.jsonl", "rig.json", "report.md")
+        first = [(self.out / n).read_bytes() for n in names]
+        for n in names:
+            (self.out / n).unlink()
+        self.assertEqual(rig.main(["report", str(self.out)], env=self.env), 0)
+        self.assertEqual(first, [(self.out / n).read_bytes() for n in names])
+
+    def test_ceiling_and_spr_limit_the_ask(self):
+        offer = [(1, 5000, 3000), (4, 20000, 3000), (8, 28000, 5000), (10, 48000, 5000)]
+        self.assertEqual(rig.pick_pdo(offer, {}, ceiling=48000, epr=False), 4)
+        self.assertEqual(rig.pick_pdo(offer, {}, ceiling=36000, epr=True), 8)
+        self.assertEqual(rig.pick_pdo(offer, {}, ceiling=48000, epr=True), 10)
+        self.assertEqual(rig.pick_pdo(offer, {"mv": 5000}, ceiling=36000, epr=False), 1)
+        for args, epr in (({"pdo": 8}, False), ({"pdo": 10}, True), ({"pdo": 3}, False), ({"mv": 9000}, False)):
+            with self.assertRaises(rig.Failed):
+                rig.pick_pdo(offer, args, ceiling=36000, epr=epr)
+
+    def refused(self, *words, **kw):
+        self.assertEqual(self.go(**kw), 2)
+        self.assertEqual(self.sent(), [])
+        self.assertEqual(self.env.recorders, [])
+
+    def test_refuses_the_same_unit_twice(self):
+        self.refused(b="1-1")
+
+    def test_refuses_an_absent_unit(self):
+        self.refused(b="1-9")
+
+    def test_refuses_a_bootloader(self):
+        self.env.k2s[1]["mode"] = "bootloader"
+        self.refused()
+
+    def test_refuses_a_locked_unit(self):
+        self.env.busy_lock["1-2"] = "k2_remote.py pid 5"
+        self.refused()
+
+    def test_refuses_a_unit_that_is_busy(self):
+        self.env.session["1-2"] = "test-running"
+        self.refused()
+
+    def test_refuses_an_inline_unit(self):
+        self.env.inline.add("1-1")
+        self.refused()
+
+    def test_abort_releases_both_and_names_the_silent_one(self):
+        self.env.fail_on = ("1-2", "request", KeyboardInterrupt())
+        self.env.mute = set()
+        self.assertEqual(self.go(), 1)
+        self.assertEqual({p for p, w in self.env.log if w == "pd release"}, {"1-1", "1-2"})
+        self.assertTrue(all(r.stopped for r in self.env.recorders))
+        d = self.rig_json()
+        self.assertEqual(d["status"], "failed")
+        self.assertIn("interrupted", d["reason"])
+        self.assertTrue((self.out / "report.md").exists())
+
+    def test_a_silent_unit_is_named(self):
+        self.env.on_request = lambda port, pos: self.env.mute.add("1-1")
+        self.assertEqual(self.go(), 1)
+        self.assertIn("A", self.rig_json()["reason"])
+        self.assertIn("release", " ".join(self.rig_json()["notes"]))
+
+    def test_link_loss_fails_the_run(self):
+        def lose(port, pos):
+            self.env.write("1-1", "gaps", row("gap", self.env.ms(), self.env.t, src="host", marker={"marker": "link_lost"},
+                                              text="link lost"))
+        self.env.on_request = lose
+        self.assertEqual(self.go(), 1)
+        self.assertIn("A", self.rig_json()["reason"])
+        self.assertIn("link lost", (self.out / "report.md").read_text())
+
+    def test_scenario_file(self):
+        p = Path(self.tmp.name) / "s.json"
+        p.write_text(json.dumps({"name": "mine", "steps": [{"unit": "B", "action": "ask", "args": {"mv": 9000}, "settle_s": 1}]}))
+        self.assertEqual(self.go(scenario=str(p)), 0)
+        self.assertIn(("1-2", "pd request 2 --confirm"), self.env.log)
+
+    def test_bad_scenario_is_refused_before_anything(self):
+        p = Path(self.tmp.name) / "s.json"
+        p.write_text(json.dumps({"name": "x", "steps": [{"unit": "C", "action": "ask"}]}))
+        self.refused(scenario=str(p))
+
+    def test_prompt_times_out(self):
+        p = Path(self.tmp.name) / "s.json"
+        p.write_text(json.dumps({"name": "x", "steps": [{"unit": "B", "action": "prompt", "args": {"do": "unplug",
+                                                                                                    "timeout_s": 5}}]}))
+        self.assertEqual(self.go(scenario=str(p)), 1)
+        self.assertIn("unplug", self.rig_json()["reason"])
+
+    def test_prompt_continues_when_the_cable_moves(self):
+        p = Path(self.tmp.name) / "s.json"
+        p.write_text(json.dumps({"name": "x", "steps": [{"unit": "B", "action": "prompt", "args": {"do": "unplug"}, "settle_s": 1}]}))
+        sleep, moved = self.env.sleep, []
+
+        def unplug_later(s):
+            sleep(s)
+            if self.env.t > 1012 and not moved:
+                moved.append(True)
+                self.env.write("1-2", "trace", trace(self.env.ms(), self.env.t, "CC", "000100"))
+        self.env.sleep = unplug_later
+        self.assertEqual(rig.main(["run", str(p), "--a", "1-1", "--b", "1-2", "--out", str(self.out)], env=self.env), 0)
+        self.assertGreaterEqual(sum(1 for x in self.env.log if x == ("1-1", "lease")), 2)   # kept while waiting for the operator
+
+    def test_dry_run_and_list_touch_nothing(self):
+        self.assertEqual(rig.main(["--list"], env=self.env), 0)
+        self.assertEqual(self.go("--dry-run", scenario="swap"), 0)
+        self.assertEqual(self.env.log, [])
+        self.assertFalse(self.out.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
