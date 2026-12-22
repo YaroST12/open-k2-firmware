@@ -53,6 +53,22 @@ def power(t_ms, wall, mv, vmin=None, boot=1):
 
 SNAP = {"offer": CAPS, "contract": {"pos": 1, "mv": 5000, "ma": 3000}}
 
+# One 140 W two-port charger: its list to a single unit (EPR-capable bit set), the answer to the SPR-mode EPR read, and the
+# list once the second port is taken (12 V added, bit cleared).
+FULL_RAW = "e0a1612c91810a2cd102002cb104002c4106003c32dcc83c32a4c932f63ad8"
+EPR_CHUNKS = ("e0b1fb24802c91810a2cd102002cb104002c4106003c32dcc83c32a4c90000d8869717",
+              "e0b1bd24880000f4c108008c9630d2d4eba946")
+SPLIT_RAW = "e0a16f2c91010a2cd102002cc103002cb104002c4106003c3240c9f7de49cf"
+SPLIT = list(struct.unpack("<6I", bytes.fromhex(SPLIT_RAW[6:-8])))
+
+
+def epr_mode_raw(action):
+    return (b"\xe0" + struct.pack("<HI", 0x11AA, action << 24) + b"\0" * 4).hex()
+
+
+def folded(t_ms, wall, mv, vmin, vmax, span_ms, boot=1):
+    return dict(power(t_ms, wall, mv, vmin=vmin, boot=boot), vbus_max=vmax, span_ms=span_ms, n=19)
+
 
 class ClockMapping(unittest.TestCase):
     def samples(self, n, step_at=None, step_ms=0.0, drift=0.0, offset=1000.0, seed=1):
@@ -152,6 +168,61 @@ class Events(unittest.TestCase):
         self.assertEqual([e["event"] for e in ev], ["hard_reset", "link_lost", "reboot", "contract_dropped"])
         self.assertIn("received", ev[0]["text"])
 
+    def test_release_is_a_contract_change(self):
+        rows = [power(0, 101.0, 20022), trace(100, 101.1, "TX", request_raw(1, 3000)),
+                trace(110, 101.11, "SINK", sink_raw("aborting", "ok", False, 5)),
+                folded(200, 101.2, 15016, 15016, 20022, 867), power(250, 101.25, 6035), power(300, 101.3, 5013),
+                trace(400, 101.4, "SINK", sink_raw("ready", "ok", False, 1))]
+        ev = self.events(rows, {"offer": SPLIT, "contract": {"pos": 5, "mv": 20000, "ma": 3000}})
+        self.assertEqual([e["event"] for e in ev], ["request", "vbus_level", "contract_changed"])
+        self.assertEqual(ev[1]["text"], "VBUS 20.0 V to 5.0 V")
+        self.assertEqual(ev[2]["text"], "contract changed: PDO 1, 5 V 3 A")
+
+    def test_a_request_that_keeps_the_contract_says_so(self):
+        rows = [trace(100, 101.1, "TX", request_raw(1, 3000)), trace(200, 101.2, "SINK", sink_raw("ready", "ok", False, 1))]
+        ev = self.events(rows)
+        self.assertEqual([e["text"] for e in ev][1:], ["contract unchanged: PDO 1, 5 V 3 A"])
+
+    def test_vbus_rises_with_the_contract(self):
+        rows = [power(0, 101.0, 5000), trace(100, 101.1, "TX", request_raw(4, 3000)), power(150, 101.15, 11000),
+                power(200, 101.2, 20022), trace(300, 101.3, "SINK", sink_raw("ready", "ok", True, 4)), power(400, 101.4, 19990)]
+        ev = [e for e in self.events(rows) if e["event"] == "vbus_level"]
+        self.assertEqual([e["text"] for e in ev], ["VBUS 5.0 V to 20.0 V"])
+
+    def test_the_epr_list_read_in_spr_mode_is_not_an_offer(self):
+        rows = [trace(100, 101.1, "RX", FULL_RAW), trace(200, 101.2, "RX", EPR_CHUNKS[0]),
+                trace(210, 101.21, "RX", EPR_CHUNKS[1]), trace(900, 101.9, "RX", SPLIT_RAW)]
+        ev = self.events(rows, {"offer": [], "contract": None})
+        self.assertEqual([e["event"] for e in ev], ["offers", "epr_list", "offers"])
+        self.assertEqual(ev[1]["text"], "EPR list read: fixed 28 V 5 A, epr-avs 15-28 V 140 W")
+        self.assertEqual([e["new_w"] for e in (ev[0], ev[2])], [60.0, 60.0])
+        self.assertTrue(ev[0]["text"].startswith("offers listed, 60 W: fixed 5 V 3 A"))
+        self.assertIn("EPR-capable bit cleared", ev[2]["text"])
+        self.assertIn("+ fixed 12 V 3 A", ev[2]["text"])
+
+    def test_in_epr_mode_the_epr_list_is_the_offer(self):
+        rows = [trace(100, 101.1, "RX", FULL_RAW), trace(150, 101.15, "RX", epr_mode_raw(3)),
+                trace(200, 101.2, "RX", EPR_CHUNKS[0]), trace(210, 101.21, "RX", EPR_CHUNKS[1])]
+        ev = self.of(self.events(rows, {"offer": [], "contract": None}), "offers")
+        self.assertEqual(ev[-1]["new_w"], 140.0)
+
+    def test_a_cut_inside_a_folded_row_is_a_window(self):
+        rows = [power(0, 101.0, 5000), folded(2000, 103.0, 5000, 300, 5000, 992)]
+        ev = self.events(rows)
+        self.assertEqual([e["text"] for e in ev], ["VBUS cut (some time in the 1.0 s before)", "VBUS back"])
+
+    def test_an_asked_reboot(self):
+        rows = [power(0, 101.0, 5000), row("gap", 0, 102.0, marker={"marker": "link_lost"}, text="link lost"),
+                row("boot", 1, 108.0, boot=2, marker="boot_boundary", text=""),
+                row("gap", 1, 108.0, boot=2, marker={"marker": "link_back"}, text="link back"),
+                power(100, 108.1, 20, boot=2), trace(200, 108.2, "RX", FULL_RAW, boot=2)]
+        ev = rig.events_of("B", rows, SNAP, start=100.0, asked=[(101.5, 109.0)])
+        self.assertEqual([e["event"] for e in ev], ["reboot", "contract_dropped", "vbus_cut", "offers"])
+        self.assertIn("asked", ev[0]["text"])
+        self.assertIn("in the 7", ev[2]["text"])                      # last seen up before the reboot
+        self.assertEqual(ev[3]["old"], [])                            # the new boot has read no list yet
+        self.assertIn("link_lost", [e["event"] for e in self.events(rows)])
+
     def test_nothing_before_the_start(self):
         rows = [trace(10, 99.0, "RX", caps_raw(LESS)), power(20, 99.0, 100)]
         self.assertEqual(self.events(rows), [])
@@ -174,7 +245,8 @@ class FakeRecorder:
 
 
 class FakeEnv:
-    """Two K2s on one charger: a request is recorded on the unit that made it; taking 20 V on one port cuts the other's offer."""
+    """Two K2s on one charger: a request is recorded on the unit that made it; taking 20 V on one port cuts the other's offer.
+    A reboot drops Rd: the unit comes back with VBUS near 0 until the next `pd attach`."""
 
     def __init__(self):
         self.t, self.log, self.recorders, self.dirs = 1000.0, [], [], {}
@@ -183,6 +255,8 @@ class FakeEnv:
         self.fail_on = None
         self.pos = {"1-1": 1, "1-2": 1}
         self.on_request = None
+        self.boot, self.vbus = {"1-1": 1, "1-2": 1}, {"1-1": 5000, "1-2": 5000}
+        self.pinned, self.stays_powered, self.epr_list = set(), False, False
 
     def list_k2s(self):
         return self.k2s
@@ -205,6 +279,7 @@ class FakeEnv:
         return (self.t - 990.0) * 1000.0
 
     def write(self, port, stem, r):
+        r["boot_index"] = self.boot[port]
         with open(self.dirs[port] / f"{stem}.jsonl", "a") as f:
             f.write(json.dumps(r) + "\n")
 
@@ -225,7 +300,7 @@ class FakeEnv:
             self.fail_on = None
             raise exc
         if words == ["state"]:
-            return 0, {"inline": port in self.inline, "busy": self.session.get(port, "none")}, ""
+            return 0, {"inline": port in self.inline, "busy": self.session.get(port, "none"), "vbus_mv": self.vbus[port]}, ""
         if words == ["ping"]:
             return 0, {"version": "1.0.0-1-abc", "monitor": "INA228"}, ""
         if words == ["identity"]:
@@ -236,11 +311,12 @@ class FakeEnv:
                 p.update(min_mv=(p["raw"] >> 10 & 0x3FF) * 50, max_mv=(p["raw"] >> 10 & 0x3FF) * 50, max_ma=(p["raw"] & 0x3FF) * 10)
             for p in pdos[4:]:
                 p["type"] = "pps"
-            return 0, {"valid": True, "pdos": pdos}, ""
+            epr = {"state": "listed", "held": False, "pdos": [{"pos": 8, "raw": 0x0008C1F4}]} if self.epr_list else {}
+            return 0, {"valid": True, "pdos": pdos, "epr_list": epr}, ""
         if words == ["lease"]:
             return 0, {"armed": False, "ended": "none"}, ""
         if words == ["pd", "status"]:
-            return 0, {"state": "ready", "held": True, "pos": self.pos[port], "mv": 5000, "ma": 3000, "pin": 0}, ""
+            return 0, {"state": "ready", "held": True, "pos": self.pos[port], "mv": 5000, "ma": 3000, "pin": int(port in self.pinned)}, ""
         if words[:2] == ["pd", "request"]:
             pos = int(words[2])
             self.contract(port, pos)
@@ -250,9 +326,37 @@ class FakeEnv:
         if words == ["pd", "release"]:
             self.contract(port, 1)
             return 0, {"pd_cmd": "release"}, ""
-        if words == ["pd", "attach"] or words == ["pd-reread", "--abort"]:
+        if words == ["pd", "attach"]:
+            self.attach(port)
+            return 0, {}, ""
+        if words == ["reboot"]:
+            self.reboot(port)
             return 0, {}, ""
         return 2, None, "unknown words"
+
+    def other(self, port):
+        return "1-1" if port == "1-2" else "1-2"
+
+    def attach(self, port):
+        self.vbus[port] = 5000
+        if port in self.dirs:
+            self.pos[port] = 1
+            self.write(port, "power", power(self.ms(), self.t, 5000))
+            self.write(port, "trace", trace(self.ms(), self.t, "RX", caps_raw(CAPS)))
+            self.write(port, "trace", trace(self.ms() + 30, self.t + 0.03, "SINK", sink_raw("ready", "ok", True, 1)))
+
+    def reboot(self, port):
+        self.boot[port] += 1
+        if not self.stays_powered:
+            self.vbus[port] = 0
+        self.t += 8
+        if port not in self.dirs:
+            return
+        for marker in ("link_lost", "link_back"):
+            self.write(port, "gaps", row("gap", self.ms(), self.t, src="host", marker={"marker": marker}, text=marker))
+        self.write(port, "boot", row("boot", self.ms(), self.t, marker="boot_boundary", text=""))
+        self.write(port, "power", power(self.ms(), self.t, self.vbus[port]))
+        self.write(self.other(port), "trace", trace(self.ms(), self.t, "RX", caps_raw(CAPS)))
 
     def contract(self, port, pos):
         if port not in self.dirs:
@@ -260,8 +364,7 @@ class FakeEnv:
         self.pos[port] = pos
         self.write(port, "trace", trace(self.ms(), self.t, "TX", request_raw(pos, 3000)))
         self.write(port, "trace", trace(self.ms() + 30, self.t + 0.03, "SINK", sink_raw("ready", "ok", True, pos)))
-        other = "1-1" if port == "1-2" else "1-2"
-        self.write(other, "trace", trace(self.ms() + 200, self.t + 0.2, "RX", caps_raw(LESS if pos == 4 else CAPS)))
+        self.write(self.other(port), "trace", trace(self.ms() + 200, self.t + 0.2, "RX", caps_raw(LESS if pos == 4 else CAPS)))
 
 
 class Runner(unittest.TestCase):
@@ -277,7 +380,7 @@ class Runner(unittest.TestCase):
         return rig.main(["run", scenario, "--a", a, "--b", b, "--out", str(self.out), *extra], env=self.env)
 
     def sent(self):
-        return [(p, w) for p, w in self.env.log if w.split()[0] in ("pd", "pd-reread") and w != "pd status"]
+        return [(p, w) for p, w in self.env.log if w.split()[0] in ("pd", "reboot") and w != "pd status"]
 
     def rig_json(self):
         return json.loads((self.out / "rig.json").read_text())
@@ -290,7 +393,8 @@ class Runner(unittest.TestCase):
         self.assertEqual(d["status"], "ok")
         self.assertEqual(d["units"]["A"]["chip"], "INA228")
         offers = [e for e in d["events"] if e["event"] == "offers" and e["unit"] == "A"]
-        self.assertEqual((offers[0]["old_w"], offers[0]["new_w"]), (65.0, 60.0))
+        self.assertEqual((offers[-1]["old_w"], offers[-1]["new_w"]), (60.0, 65.0))   # B took 20 V, then gave it back
+        self.assertIn((65.0, 60.0), [(e["old_w"], e["new_w"]) for e in offers])
         rows = [json.loads(x) for x in (self.out / "rig.jsonl").read_text().splitlines()]
         self.assertEqual({r["unit"] for r in rows if r["kind"] != "step"}, {"A", "B"})
         self.assertTrue(any(r["kind"] == "step" for r in rows))
@@ -299,6 +403,53 @@ class Runner(unittest.TestCase):
         self.assertIn("no change", report)
         self.assertIn("## Step 5: cleanup", report)
         self.assertNotIn("|", report)
+
+    def words(self, port):
+        return [w for p, w in self.env.log if p == port and (w == "reboot" or w.startswith("pd ") and w != "pd status")]
+
+    def test_every_run_starts_detached(self):
+        self.env.vbus["1-2"] = 0                                          # already dark: nothing to reboot
+        self.assertEqual(self.go(scenario="baseline"), 0)
+        self.assertEqual(self.words("1-1")[:2], ["reboot", "pd attach"])
+        self.assertEqual(self.words("1-2")[0], "pd attach")
+        report = (self.out / "report.md").read_text()
+        self.assertIn("## Step 0: start", report)
+        self.assertIn("A: reboot", report)
+
+    def test_join_leave_detaches_by_reboot(self):
+        self.assertEqual(self.go(scenario="join-leave"), 0, self.rig_json()["reason"])
+        self.assertNotIn("pd-reread", " ".join(w for _, w in self.env.log))
+        self.assertEqual(self.words("1-2"), ["reboot", "pd attach", "reboot", "pd attach"])   # start, attach, detach, cleanup
+        self.assertEqual(self.words("1-1"), ["reboot", "pd attach", "reboot", "pd attach"])
+        d = self.rig_json()
+        self.assertEqual([e for e in d["events"] if e["event"] == "link_lost"], [])
+        self.assertTrue(all("asked" in e["text"] for e in d["events"] if e["event"] == "reboot"))
+        first = [(self.out / n).read_bytes() for n in ("rig.jsonl", "rig.json", "report.md")]
+        rig.build(self.out)
+        self.assertEqual(first, [(self.out / n).read_bytes() for n in ("rig.jsonl", "rig.json", "report.md")])
+
+    def test_a_detach_that_leaves_vbus_up_fails(self):
+        self.env.vbus["1-1"] = self.env.vbus["1-2"] = 0
+        self.env.stays_powered = True
+        p = Path(self.tmp.name) / "s.json"
+        p.write_text(json.dumps({"name": "x", "steps": [{"unit": "B", "action": "attach"}, {"unit": "B", "action": "detach"}]}))
+        self.assertEqual(self.go(scenario=str(p)), 1)
+        self.assertIn("not detached", self.rig_json()["reason"])
+        self.assertEqual(self.words("1-2")[-2:], ["pd release", "pd attach"])
+
+    def test_a_reboot_nobody_asked_for_fails(self):
+        self.env.on_request = lambda port, pos: self.env.reboot("1-1")
+        self.assertEqual(self.go(), 1)
+        self.assertIn("rebooted", self.rig_json()["reason"])
+
+    def test_refuses_a_charger_powered_unit(self):
+        self.env.pinned.add("1-2")
+        self.refused()
+
+    def test_a_listed_epr_list_counts_only_while_the_charger_says_epr(self):
+        self.env.epr_list = True                                          # CAPS has the EPR-capable bit clear
+        self.assertEqual(self.go("--epr"), 0)
+        self.assertIn(("1-2", "pd request 4 --confirm"), self.env.log)
 
     def test_rebuild_gives_the_same_files(self):
         self.go()
@@ -393,11 +544,12 @@ class Runner(unittest.TestCase):
     def test_prompt_continues_when_the_cable_moves(self):
         p = Path(self.tmp.name) / "s.json"
         p.write_text(json.dumps({"name": "x", "steps": [{"unit": "B", "action": "prompt", "args": {"do": "unplug"}, "settle_s": 1}]}))
-        sleep, moved = self.env.sleep, []
+        sleep, moved, asked = self.env.sleep, [], []
+        self.env.say = lambda text: asked.append(self.env.t) if text.startswith(">>>") else None
 
         def unplug_later(s):
             sleep(s)
-            if self.env.t > 1012 and not moved:
+            if asked and self.env.t > asked[0] + 12 and not moved:
                 moved.append(True)
                 self.env.write("1-2", "trace", trace(self.env.ms(), self.env.t, "CC", "000100"))
         self.env.sleep = unplug_later
