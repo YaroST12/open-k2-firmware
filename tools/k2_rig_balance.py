@@ -158,6 +158,11 @@ def _v(mv):
     return f"{mv / 1000:g} V"
 
 
+def whole(w):
+    """Watts as every sentence says them: whole, half up (as the page's script rounds)."""
+    return f"{int(w + 0.5)} W"
+
+
 def contract_text(c):
     if not c:
         return "none"
@@ -318,7 +323,7 @@ def effects(u, trigger, end, attached_before, attached_after, own, slack):
            "epr_before": offers0[2] if offers0 and attached_before else None, "epr_after": offers1[2] if offers1 else None,
            "epr_mode_before": bool(offers0 and attached_before and offers0[3]), "epr_mode_after": bool(offers1 and offers1[3]), "react_ms": None, "renegotiate_ms": None, "total_ms": None,
            "dark_ms": None, "dark_res_ms": None, "dark_max_ms": None, "dark_open": False, "vbus_min_mv": None,
-           "dip": None, "taken_away": False}
+           "dip": None, "taken_away": False, "level_gone": False}
     if not attached_before and not own:
         out["method"] = "not in use"
         return out
@@ -377,7 +382,9 @@ def effects(u, trigger, end, attached_before, attached_after, own, slack):
     else:
         method = "new list, contract changed" if changed else "new list, contract kept"
     out["method"] = method
-    if not own and before and before.get("mv", 0) and before["mv"] > 5000:
+    if not own and before and (before.get("mv") or 0) > 5000:
+        fixed = {_split_offer(o)[0] for o in out["offers_after"] or ()}
+        out["level_gone"] = bool(after_c and after_c.get("mv") and after_c["mv"] != before["mv"] and f"fixed {_v(before['mv'])}" not in fixed)
         out["taken_away"] = not after_c or (after_c.get("mv") or 0) < before["mv"] or (after_c.get("ma") or 0) < (before.get("ma") or 0)
     return out
 
@@ -588,7 +595,7 @@ def state_text(names, state):
 
 
 def watts_text(names, obs):
-    on = [f"{names[u]} {o['w']:g} W" for u, o in obs.items() if o]
+    on = [f"{names[u]} {whole(o['w'])}" for u, o in obs.items() if o]
     return ", ".join(on) or "all ports free"
 
 
@@ -709,6 +716,11 @@ def dip_words(dips):
     return f"down to {dips['low_mv'] / 1000:.2f} V for {long}, starting {typical}{f' ({rng})' if rng else ''} after the trigger"
 
 
+def gone_levels(effects):
+    """{("12 V" held, "5 V" now): times} of the ports whose level left the list: nobody lowered them, there was nothing to hold."""
+    return Counter((_v(e["contract_before"]["mv"]), _v(e["contract_after"]["mv"])) for e in effects if e.get("level_gone"))
+
+
 def _timing(transitions, names):
     """One row per cause and affected port over every repeat, sorted by the longest."""
     groups = {}
@@ -734,7 +746,8 @@ def _timing(transitions, names):
                         vbus_min_mv=min((e["vbus_min_mv"] for e in eff if e["vbus_min_mv"] is not None), default=None),
                         res_ms=max((e["res_ms"] for e in eff), default=None),
                         dips=_dips_of([e["dip"] for e in eff]),
-                        taken_away=sum(e["taken_away"] for e in eff),
+                        taken_away=sum(e["taken_away"] and not e["level_gone"] for e in eff),
+                        gone=[[a, b, n] for (a, b), n in sorted(gone_levels(eff).items())],
                         repeats=[{"n": n, "react_ms": e["react_ms"], "renegotiate_ms": e["renegotiate_ms"],
                                   "total_ms": e["total_ms"], "dark_ms": e["dark_ms"]} for n, e in zip(g["transitions"], eff)]))
     out.sort(key=lambda g: (-(g["total_ms"] or {}).get("median", -1), g["cause"], g["unit"]))
@@ -748,10 +761,13 @@ def _one(states):
     return {tuple(s["ports"].values()): s for s in states if s["consistent"]}
 
 
+RANK = ("off", "idle", "mid", "max", "epr")   # levels, lowest first
+
+
 def _histories(transitions, names):
     """What the second port to attach found, after each transition. A port's record: its level, whether it asked for
-    its best since it attached, when it let that go, and for a second port what the first one was like then."""
-    fresh = {"on": False, "level": "off", "asked": False, "released": None, "join": None}
+    its best since it attached, the highest level it had ("top"), when it let its best go, and for a second port what the first one was like then."""
+    fresh = {"on": False, "level": "off", "top": "off", "asked": False, "released": None, "join": None}
     ports, out = {u: dict(fresh) for u in names}, []
     for t in transitions:
         happened = {} if t["failed"] and t["part"] != "race" and not t["left"] else t["times"]
@@ -768,13 +784,14 @@ def _histories(transitions, names):
                     if len(others) == 1:
                         f = ports[others[0]]
                         since = 0.0 if f["level"] in BEST else None if f["released"] is None else at - f["released"]
-                        p["join"] = {"first": others[0], "n": t["n"], "level": f["level"], "asked": f["asked"], "since": since}
+                        p["join"] = {"first": others[0], "n": t["n"], "level": f["level"], "top": f["top"], "asked": f["asked"], "since": since}
             elif action in ("ask", "reask", "epr"):
                 p.update(level=p["level"] if action == "reask" and p["on"] else after(p["level"], action), asked=True, released=None)
             elif action in ("release", "mid"):
                 if p["level"] in BEST:
                     p["released"] = at
                 p["level"] = "mid" if action == "mid" else "idle"
+            p["top"] = max(p["top"], p["level"], key=RANK.index)
         for u, level in (t.get("fell") or {}).items():
             if level not in BEST and ports[u]["level"] in BEST:
                 ports[u]["released"] = t["t"]
@@ -861,6 +878,9 @@ def _when(visits, names):
     return "; ".join(said)
 
 
+NO_RULE = "and there is no simple rule to give"
+
+
 def _history(transitions, observations, states, names):
     """Where the same two ports were offered different watts, what tells the visits apart: by what the first port had
     done when the second attached. -> the finding (or None) and the states it explains; each of their variants gets its
@@ -877,11 +897,11 @@ def _history(transitions, observations, states, names):
                "epr": [v for v in joins if v["level"] == "epr"], "released": [v for v in joins if _how(v) == "released"]}
     pure = all(len({v["w"] for v in mine}) == 1 for how, mine in classes.items() if mine and how != "released")
     if (len(splits) > 2 and not (classes["epr"] and pure and len({v["w"] for v in classes["released"]}) < 3)) or len(joins) < 4:
-        return (f"{head}, and there is no simple rule to give: {len(splits)} different splits over {len(joins)} times a "
+        return (f"{head}, {NO_RULE}: {len(splits)} different splits over {len(joins)} times a "
                 "second port attached."), []
     high = splits[-1]
     alike = len({w[0] for w in splits}) == 1
-    watts = (lambda w: f"{w[1]:g} W") if alike else (lambda w: f"{w[0]:g} W and {w[1]:g} W")
+    watts = (lambda w: f"{whole(w[1])}") if alike else (lambda w: f"{whole(w[0])} and {whole(w[1])}")
     clauses, majors, sure = [], {v["w"] for v in classes["released"]}, []
     for how, where in (("never", "the first had not asked for its best since it attached"), ("held", "the first held its best"),
                        ("epr", "the first held its best EPR offer")):
@@ -966,23 +986,23 @@ def _find_pairs(states, observations, names):
             continue   # the order or what is asked changes it: other findings say so
         wx, wy = ws.pop()
         a, b = names[units[x]], names[units[y]]
-        solo = (f" Alone, {a} offers {alone[x]:g} W and {b} {alone[y]:g} W." if alone[x] is not None and alone[y] is not None else "")
+        solo = (f" Alone, {a} offers {whole(alone[x])} and {b} {whole(alone[y])}." if alone[x] is not None and alone[y] is not None else "")
         if wx == wy:
             same.append((a, b, wx, alone[x], alone[y], len(pair), len(out)))
             less = alone[x] is not None and wx < alone[x]
-            out.append(f"{a} and {b} are treated the same: with both in use each offers {wx:g} W, whichever came first "
+            out.append(f"{a} and {b} are treated the same: with both in use each offers {whole(wx)}, whichever came first "
                        f"(n={len(pair)}).{solo}" if less or alone[x] is None or alone[y] is None or alone[x] == alone[y] else
-                       f"With {a} and {b} both in use each offers {wx:g} W (n={len(pair)}).{solo}")
+                       f"With {a} and {b} both in use each offers {whole(wx)} (n={len(pair)}).{solo}")
         else:
             hi, lo, whi, wlo = (a, b, wx, wy) if wx > wy else (b, a, wy, wx)
             bigger = alone[x] is not None and alone[y] is not None and alone[x] != alone[y]
             head = f"{hi} keeps more than {lo}" if bigger else f"{hi} has fixed priority over {lo}"
-            out.append(f"{head}: with both in use {hi} offers {whi:g} W and {lo} {wlo:g} W, whichever came first (n={len(pair)}).{solo}")
+            out.append(f"{head}: with both in use {hi} offers {whole(whi)} and {lo} {whole(wlo)}, whichever came first (n={len(pair)}).{solo}")
     # three ports alike: one line instead of one per pair
     if len(units) == 3 and len(same) == 3 and len({(s[2], s[3], s[4]) for s in same}) == 1 and same[0][3] == same[0][4] is not None:
         w, full, n = same[0][2], same[0][3], sum(s[5] for s in same)
-        out = [f"All three ports are treated the same: with any two in use each offers {w:g} W, whichever came first (n={n}). "
-               f"Alone each offers {full:g} W."]
+        out = [f"All three ports are treated the same: with any two in use each offers {whole(w)}, whichever came first (n={n}). "
+               f"Alone each offers {whole(full)}."]
     return out
 
 
@@ -1005,7 +1025,7 @@ def _find_count(states, observations, names):
             if len(values) == 1 and (k == len(names) or len({on for on, _ in seen}) >= 2):
                 each[k] = values.pop()
         if set(each) == set(by_count) and len(set(each.values())) > 1:
-            parts = ", ".join(f"{k} port{'s' if k > 1 else ''} in use: {w:g} W each" for k, w in sorted(each.items()))
+            parts = ", ".join(f"{k} port{'s' if k > 1 else ''} in use: {whole(w)} each" for k, w in sorted(each.items()))
             out.append(f"The split follows the number of ports in use, whichever they are: {parts} "
                        f"({sum(len(v) for v in by_count.values())} states).")
     compared, differ = 0, None
@@ -1077,7 +1097,7 @@ def _find_return(transitions, states, names):
     pooled = [v for v in back.values() if all(lower and e["offers_before"] == e["offers_after"] for e, lower in v)]
     if len(back) > 2 and len(pooled) == len(back) and len({v[0][0]["w_after"] for v in back.values()}) == 1:
         times = stats([e["total_ms"] for v in back.values() for e, _ in v])
-        out.append(f"After a port leaves, the other one in use gets its full {next(iter(back.values()))[0][0]['w_after']:g} W "
+        out.append(f"After a port leaves, the other one in use gets its full {whole(next(iter(back.values()))[0][0]['w_after'])} "
                    f"back: {span_text(times)} after the Rd of the leaving port is off ({len(back)} pairs of ports).")
         back = {}
     for (a, u), seen in sorted(back.items()):
@@ -1086,16 +1106,16 @@ def _find_return(transitions, states, names):
         words = Counter(_came_back(e["offers_before"], e["offers_after"], e["epr_before"], e["epr_after"])
                         for e, _ in seen if e["offers_before"] != e["offers_after"] or (e["epr_after"] and e["epr_before"] is False))
         if k == n:
-            out.append(f"After {names[a]} leaves, {names[u]} gets its full {watts:g} W back: {took} after {names[a]}'s Rd is off.")
+            out.append(f"After {names[a]} leaves, {names[u]} gets its full {whole(watts)} back: {took} after {names[a]}'s Rd is off.")
             continue
         told.add((a, u))
         what = words.most_common(1)[0][0] if words else "the same list"
         was = sorted({e["w_before"] for e, lower in seen if lower})
-        how = (f"In {k} of {n} its watts came back too ({', '.join(f'{w:g}' for w in was)} to {watts:g} W); in the other "
-               f"{n - k} it had {watts:g} W all along." if k else f"It had {watts:g} W all along (n={n}).")
+        how = (f"In {k} of {n} its watts came back too ({', '.join(dict.fromkeys(whole(w)[:-2] for w in was))} to {whole(watts)}); in the other "
+               f"{n - k} it had {whole(watts)} all along." if k else f"It had {whole(watts)} all along (n={n}).")
         out.append(f"After {names[a]} leaves, {names[u]} has its full list again, with {what}: {took} after {names[a]}'s Rd "
                    f"is off. {how}")
-    out += [f"After {names[a]} leaves, {names[u]} stays at {v[0]['w_after']:g} W: its full offer did not come back within "
+    out += [f"After {names[a]} leaves, {names[u]} stays at {whole(v[0]['w_after'])}: its full offer did not come back within "
             f"the step (n={len(v)})." for (a, u), v in sorted(not_back.items())]
     return out, told
 
@@ -1122,6 +1142,9 @@ def _find_cuts(timing, names):
                                                              "every change reached it as a new list only."))
     elif soft:
         out.append(f"No power was cut when {' or '.join(soft)}: the other ports only got a new list.")
+    missing = [f"{names[g['unit']]} from {a} to {b} when {g['cause']} ({n} of {g['n']})" for g in others for a, b, n in g["gone"]]
+    if missing:
+        out.append("A port's level was no longer offered, so it moved: " + "; ".join(missing) + ".")
     taken = [g for g in others if g["taken_away"]]
     if len(taken) > 2:
         out.append("A port got less than it was holding: " + "; ".join(
@@ -1234,7 +1257,7 @@ def _find_changes(transitions, names, told=()):
                 [f"EPR-capable bit {'set' if e['epr_after'] else 'cleared'}"] if flipped else [])
             many = seen.setdefault((t["cause"], u, e["w_after"]), Counter())
             many[", ".join(what)] += 1
-    return [f"{cause}: {names[u]}'s list changes at the same {w:g} W: "
+    return [f"{cause}: {names[u]}'s list changes at the same {whole(w)}: "
             + "; ".join(f"{what} (n={n})" for what, n in many.most_common()) + "." for (cause, u, w), many in list(seen.items())[:12]]
 
 
@@ -1325,7 +1348,7 @@ def _find_epr(data, units, transitions, names):
         watts = sorted({(e["w_before"], e["w_after"]) for e in kept}, key=str)
         out.append((f"When another port attached, a port in EPR mode stayed in it in {len(kept)} of {len(met)}" if kept else
                     f"When another port attached, a port in EPR mode lost EPR every time ({len(met)} of {len(met)})")
-                   + (": its offer went " + _and([f"from {a:g} to {b:g} W" if a != b else f"on at {a:g} W" for a, b in watts
+                   + (": its offer went " + _and([f"from {whole(a)[:-2]} to {whole(b)}" if a != b else f"on at {whole(a)}" for a, b in watts
                                                  if a is not None and b is not None]) if kept else "") + ".")
     return out
 

@@ -126,7 +126,7 @@ class Returns(unittest.TestCase):
         self.assertEqual(told, {("A", "B")})
         self.assertIn("After A leaves, B has its full list again, with the EPR-capable bit and PPS 5-21 V back", out[0])
         self.assertIn("(in place of 12 V and PPS 5-16 V)", out[0])
-        self.assertIn("In 1 of 2 its watts came back too (40.05 to 60 W); in the other 1 it had 60 W all along.", out[0])
+        self.assertIn("In 1 of 2 its watts came back too (40 to 60 W); in the other 1 it had 60 W all along.", out[0])
         out, told = balance._find_return([left(60.0, shared)], states, {"A": "A", "B": "B"})
         self.assertIn("It had 60 W all along (n=1).", out[0])
         out, told = balance._find_return([left(40.05, lower)], states, {"A": "A", "B": "B"})
@@ -586,7 +586,7 @@ class Epr(unittest.TestCase):
             for u, e in t["units"].items():
                 if t["after"][u] == "epr":
                     self.assertIn(e["w_after"], (140.0, 120.12), "the offers of a port in EPR mode are the EPR list's")
-        self.assertTrue(any(re.search(r"stayed in it in (\d+) of \1: its offer went from 140 to 120.12 W", f) for f in b["findings"]))
+        self.assertTrue(any(re.search(r"stayed in it in (\d+) of \1: its offer went from 140 to 120 W", f) for f in b["findings"]))
 
     def test_the_plan_counts_the_epr_state_and_says_what_a_charger_may_leave_out(self):
         env = SimEnv("epr")

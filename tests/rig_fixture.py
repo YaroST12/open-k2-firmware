@@ -5,6 +5,7 @@
   history-time  the same charger, the first port back at 5 V for 6 to 19 s before the second attaches
   splitter      a splitter that shares evenly, whatever came before
   levels        140 W with a 5 A cable: 5 V and 9 V on the first port leave the split even, 20 V does not; no fixed time after it
+  highest       the same with 28 V as well: the highest level the first port asked for decides, also once it is lower
 
 python3 tests/rig_fixture.py NAME prints one (the node tests read it that way)."""
 import json
