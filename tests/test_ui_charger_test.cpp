@@ -6288,6 +6288,14 @@ static void test_ra_guard_lets_a_direct_charger_through() {
         Ui ui; open(ui); review(ui);
         start_press(ui, 1300); confirm_press_nowait(ui, 1400);   // Off is the default choice
         CHECK_EQ(ui.charger_test_stage(), kWaitStage); CHECK_EQ(g_stub.spoof_arms, 0); CHECK_EQ(g_stub.rd_run, true);
+        CHECK_EQ(ui.charger_test_run_guard(), 0);                // a cable reading is not recorded for a run with no identity
+    }
+    { // a direct plug is recorded with no identity too: the card says so (legacy-off-on-direct-plug)
+        rd_fixture(); set_cc(3300, 3300);
+        Ui ui; open(ui); review(ui);
+        start_press(ui, 1300); confirm_press_nowait(ui, 1400);
+        CHECK_EQ(ui.charger_test_run_guard(), uint8_t(1 + uint8_t(raguard::Topology::DirectReceptacle)));
+        CHECK_EQ(g_stub.spoof_arms, 0);
     }
     { // no ADC reading yet: not judged, not blocked
         rd_fixture();

@@ -8442,12 +8442,13 @@ var K2Report = (function () {
       var grid = sec("Results", "as the K2 draws them", cardGridHtml(steps, card.pdp_w));
       out += o.step ? '<div class="' + (n ? "k-stk" : "k-body k-gw") + '"><div class="k-stk">' + grid + '</div><div class="k-stk">' + o.step + "</div></div>" : grid;   // the picked step beside the grid
     }
-    out += sec("Groups", "what this charger did", badgeTable(card, n));
+    var secs = C().sections(card), note = secs.reduce(function (a, s) { return s.note || a; }, "");
+    out += sec("Groups", "what this charger did", badgeTable(card, n) + (note ? hint(note) : ""));
     if ((card.ranges || []).length) out += sec("Ranges and sweeps", card.ranges.length + " ranges", rangesTable(card, n));
     out += sweepsHtml(card, n);
     // The Deep run's spec, SVOOC and Xiaomi parts open; every other recorded field (the card sheet's rows, group by group) folded.
     var all = "";
-    C().sections(card).forEach(function (s) {
+    secs.forEach(function (s) {
       if (s.title === "Deep run details") {
         var rest = (s.groups || []).filter(function (g) { return !g.graph; });
         if (rest.length) out += sectionHtml({ title: s.title, groups: rest }, n);
@@ -11320,7 +11321,12 @@ var K2Card = (function () {
       var modeRows = n === "UFCS" && card.ufcs ? card.ufcs.map(function (m, i) { return row("Mode " + (i + 1), ufcsModeText(m)); }) : null;
       legacy.push({title: GROUP_NAMES[n] || n, tone: b.tone, rows: groupRows(n, lg, true, modeRows, card)});
     });
-    out.push({title: "Other fast-charge protocols", groups: legacy, empty: "None were tested."});
+    var others = {title: "Other fast-charge protocols", groups: legacy, empty: "None were tested."};
+    // legacy-off-on-direct-plug (docs/features/CHARGER_QUIRKS.md): some sources never answer on D+/D- with the plug directly in them.
+    if (card.cable && card.cable.guard === "direct" && legacy.length &&
+        !GROUPS.slice(1).some(function (n) { return card.groups[n] && card.groups[n].verdict === "pass"; }))
+      others.note = "Direct plug run. Some sources hide legacy protocols there, so test them through a cable.";
+    out.push(others);
 
     var dp = deepSection(card);
     if (dp) out.push(dp);

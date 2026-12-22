@@ -818,12 +818,13 @@ var K2Report = (function () {
       var grid = sec("Results", "as the K2 draws them", cardGridHtml(steps, card.pdp_w));
       out += o.step ? '<div class="' + (n ? "k-stk" : "k-body k-gw") + '"><div class="k-stk">' + grid + '</div><div class="k-stk">' + o.step + "</div></div>" : grid;   // the picked step beside the grid
     }
-    out += sec("Groups", "what this charger did", badgeTable(card, n));
+    var secs = C().sections(card), note = secs.reduce(function (a, s) { return s.note || a; }, "");
+    out += sec("Groups", "what this charger did", badgeTable(card, n) + (note ? hint(note) : ""));
     if ((card.ranges || []).length) out += sec("Ranges and sweeps", card.ranges.length + " ranges", rangesTable(card, n));
     out += sweepsHtml(card, n);
     // The Deep run's spec, SVOOC and Xiaomi parts open; every other recorded field (the card sheet's rows, group by group) folded.
     var all = "";
-    C().sections(card).forEach(function (s) {
+    secs.forEach(function (s) {
       if (s.title === "Deep run details") {
         var rest = (s.groups || []).filter(function (g) { return !g.graph; });
         if (rest.length) out += sectionHtml({ title: s.title, groups: rest }, n);

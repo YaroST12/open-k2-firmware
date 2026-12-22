@@ -1340,7 +1340,12 @@ var K2Card = (function () {
       var modeRows = n === "UFCS" && card.ufcs ? card.ufcs.map(function (m, i) { return row("Mode " + (i + 1), ufcsModeText(m)); }) : null;
       legacy.push({title: GROUP_NAMES[n] || n, tone: b.tone, rows: groupRows(n, lg, true, modeRows, card)});
     });
-    out.push({title: "Other fast-charge protocols", groups: legacy, empty: "None were tested."});
+    var others = {title: "Other fast-charge protocols", groups: legacy, empty: "None were tested."};
+    // legacy-off-on-direct-plug (docs/features/CHARGER_QUIRKS.md): some sources never answer on D+/D- with the plug directly in them.
+    if (card.cable && card.cable.guard === "direct" && legacy.length &&
+        !GROUPS.slice(1).some(function (n) { return card.groups[n] && card.groups[n].verdict === "pass"; }))
+      others.note = "Direct plug run. Some sources hide legacy protocols there, so test them through a cable.";
+    out.push(others);
 
     var dp = deepSection(card);
     if (dp) out.push(dp);
