@@ -1529,7 +1529,7 @@ Reason Runner::start(const pd::SourceCaps& caps, Options o, Input in, bool confi
     // An already elevated source is not safe to take over blindly. A reading inside a dip is the fall of a port cut: the Baseline waits for
     // the comeback (bounded, see kDipMinMv) instead of ending the run before it began.
     dip_open_ = dip_reading(in.vbus_mv); dip_ms_ = in.now; dip_back_ = false; dips_ = 0;   // a START inside the dark has its clock from now
-    if (!safe5(in.vbus_mv) && !dip_reading(in.vbus_mv)) { unsafe(Reason::Release); return reason_; }
+    if (!safe5(in.vbus_mv) && !dip_reading(in.vbus_mv)) { unsafe(Reason::Release, false); return reason_; }
     return Reason::None;
 }
 // The level the rail starts the row from: a row in the live session of the one before it (a retarget) starts at the last passed row of
@@ -2574,7 +2574,14 @@ void Runner::end_probe() {
 void Runner::end_sag_recovery(const Input& in) {
     sag_open_ = sag_cut_ && !stopping_; sag_cut_ = false; sag_ms_ = in.now;
 }
-void Runner::unsafe(Reason r) { end_probe(); end_legacy(); state_ = State::Unsafe; reason_ = r; stable_ = gone_ = false; skip_pending(r); }
+void Runner::unsafe(Reason r, bool raised) { end_probe(); end_legacy(); state_ = State::Unsafe; reason_ = r; stable_ = gone_ = false; off_ms_ = raised; skip_pending(r); }
+// The release failed and VBUS is still up: open the CC, once. Never a sink's supply.
+void Runner::open_port(const Input& in) {
+    if (!off_ms_ || in.inline_load || in.vbus_mv <= pd::kVSafe5MaxMv) return;
+    off_ms_ = 0;
+    const bool ok = env_.port_off();
+    K2LOG("[CT] 5V release failed vbus=%d: CC open %u\n", int(in.vbus_mv), unsigned(ok));
+}
 // Whatever way a run ends, the sink comes back as a normal attach: Rd on and the PD policy after a detach; the PD policy and a
 // rescan after a Legacy attach.
 // A self-powered K2 never detached: the PD policy comes back with a Soft_Reset hold (no CC open, no rescan).
@@ -2981,6 +2988,7 @@ void Runner::cancel(const Input& in) {
     if (state_ == State::Unsafe) {
         K2LOG("[CT] unsafe ended by stop vbus=%d\n", int(in.vbus_mv));
         if (sink_up(in)) env_.release(true);
+        open_port(in);
         ++revision_; stop_run(State::Stopped);
         return;
     }
@@ -3597,6 +3605,8 @@ void Runner::poll_impl(Input& in, const pd::SourceCaps& caps) {
             return;
         }
         gone_ = false;
+        if (off_ms_ == 1) off_ms_ = (in.now + kPortOffMs) | 2;
+        else if (off_ms_ && int32_t(in.now - off_ms_) >= 0 && !in.pd.verifying) open_port(in);
         if (stable_tick(safe5(in.vbus_mv) && !in.inline_load && pd_released(in.pd) && in.fc_state == fc::State::Idle && !in.fc_exiting, in.now, gap, 500))
             stop_run(State::Stopped);
         return;

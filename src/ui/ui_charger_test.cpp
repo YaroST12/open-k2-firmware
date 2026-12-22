@@ -467,6 +467,18 @@ void ChargerTestSession::release(bool pd) {
     if (pd) fusb302::sink_release();
     else fctrig::stop();
 }
+// The run owns the ports, so its own ownership is not a reason to refuse; every other rule of `pd detach` stands (inline, a K2
+// powered by the measured port, a pinned Rd). The Rd stays off until `pd attach` or the next run.
+bool ChargerTestSession::port_off() {
+    pd::CmdDetachFacts f{};
+    f.inline_link = ctx_.inline_mode;
+    f.self_powered = !power_source::decided() || power_source::bus_powered();
+    fusb302::set_run_owner(false);
+    const bool done = fusb302::cmd_detach(f) == pd::CmdDetach::Done;
+    fusb302::set_run_owner(true);   // the run is still Unsafe: poll() keeps it
+    if (done) message(K2_P("5V release failed. Port off"));
+    return done;
+}
 // The SVOOC ceiling stage (docs/features/CHARGER_TEST_FLOW.md): the no-load trigger with the Probe responder (the 0x86 ladder asked
 // of the adapter, never answered with a draw). `ports_busy` is false: this session is the owner and has released the family
 // session before it asks. The trigger's own guards (50 mA, 5 V, the far-sink check, no PD) refuse by themselves.

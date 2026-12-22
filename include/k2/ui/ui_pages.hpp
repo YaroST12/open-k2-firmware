@@ -515,6 +515,7 @@ private:
     fc::Fail join_fc(fc::Proto, int, int) K2_CT_ENV_OVERRIDE;
     void fc_keep(bool) K2_CT_ENV_OVERRIDE;
     void release(bool) K2_CT_ENV_OVERRIDE;
+    bool port_off() K2_CT_ENV_OVERRIDE;          // `pd detach` for the run's own failed release
     uint8_t ceiling_start() K2_CT_ENV_OVERRIDE;   // svooc_trig::start with the Probe profile; 0 = running, else svooc::Refusal
     void ceiling_stop() K2_CT_ENV_OVERRIDE;
     void hold_begin(const charger_test::Step&) K2_CT_ENV_OVERRIDE;   // a PD hold starts: freeze the row's capture 400 ms on, for the web

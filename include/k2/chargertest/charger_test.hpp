@@ -318,6 +318,7 @@ inline constexpr uint32_t kDetachDarkMs = pd::kDetachDarkMs, kDetachDarkHoldMs =
 inline constexpr uint32_t kAttachContractMs = 3000;
 // A non-PD source that browned out gets this long (from the drop) to be back at vSafe5V before the run ends.
 inline constexpr uint32_t kRecoverMs = 10000;
+inline constexpr uint32_t kPortOffMs = 2000;   // Unsafe after a failed release: the release re-asks this long before Env::port_off()
 // pattern usb-a-no-load-auto-off (CUKTECH 120W USB-A port, A-to-C cable, no load, 2026-11-15): at 5 V the port cuts its output every 7.0 s,
 // VBUS ~2 V for ~1.0 s (1.96 V at the lowest), then it is back at 5.11 V; it never cut above 5 V. A row that fails while VBUS fell under
 // kCutMv for at least kCutMinMs and was back at vSafe5V within kCutWindowMs of the fall is the cut's casualty, not a verdict: it is asked
@@ -844,6 +845,9 @@ struct Env {
     // the Runner opens the row's own session with request_fc as before.
     K2_CT_ENV_VIRTUAL fc::Fail join_fc(fc::Proto, int /*mv*/, int /*ma*/) { return fc::Fail::Unsupported; }
     K2_CT_ENV_VIRTUAL void release(bool pd) K2_CT_ENV_PURE;
+    // The last resort of a 5 V release that failed: open the CC (`pd detach`) so the source drops VBUS. False = refused (a sink
+    // inline, a K2 powered by the measured port, a pinned Rd): the Unsafe alert then stays.
+    K2_CT_ENV_VIRTUAL bool port_off() { return false; }
     // One unit's attach (docs/features/CHARGER_TEST_FLOW.md). detach(): Rd off, the 5 V default, the source sees a detach and drops its
     // output. attach(mode): Rd on again as a fresh attach, the sink PD-active (Pd: caps, an immediate PDO 1 request) or PD-silent
     // (Legacy: caps are heard, never acknowledged). The runner watches VBUS itself.
@@ -1210,7 +1214,8 @@ private:
     bool cable_due() const;                       // the cable check still has reads to make before the first Pd-mode unit
     void cable_next(const Input&);                // begin_attach(): arm the next read's identity and attach, or the unit's own attach
     void cable_record(const Input&, const pd::SourceCaps&, CableSkip);   // a read's attach is over: keep it, on to the next
-    void unsafe(Reason);
+    void unsafe(Reason, bool raised = true);   // raised: the voltage is the run's own, so Env::port_off() may drop it
+    void open_port(const Input&);
     void begin_unit(Unit, const Input&);
     void continue_legacy(Unit, const Input&);
     void begin_detach(const Input&);
@@ -1365,6 +1370,7 @@ private:
     bool xiaomi_seen_ K2_BSS_INIT(false), xiaomi_reset_ K2_BSS_INIT(false), x_svid_ K2_BSS_INIT(false), x_authed_ K2_BSS_INIT(false); uint32_t tail_at_ K2_BSS_INIT(0), hr_count_ K2_BSS_INIT(0);
     uint16_t refusal_mv_ K2_BSS_INIT(0);   // the measured VBUS of the last preflight refusal (note_preflight_refusal)
     uint32_t release_ms_ K2_BSS_INIT(0), last_ms_ K2_BSS_INIT(0);
+    uint32_t off_ms_ K2_BSS_INIT(0);   // Unsafe's last resort: 0 = none, 1 = armed, else when Env::port_off() is due
     uint32_t run_id_ K2_BSS_INIT(0);
     uint8_t resumed_ K2_BSS_INIT(0);
     uint8_t reattach_ K2_BSS_INIT(0);        // planned re-attaches this run went through (not counted in resumed_)

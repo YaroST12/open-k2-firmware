@@ -224,6 +224,11 @@ bool idle_wake() { return g_stub.idle_wake; }
 bool xiaomi_chain_active() { return g_stub.xiaomi_chain; }
 void set_run_owner(bool on) { g_stub.run_owner = on; }
 bool run_owner() { return g_stub.run_owner; }
+pd::CmdDetach cmd_detach(pd::CmdDetachFacts f) {
+    g_stub.cmd_detaches++;
+    f.busy = f.busy || g_stub.run_owner;
+    return pd::cmd_detach_verdict(f);
+}
 void rd_glitch_begin() {
     if (g_stub.ra_ons_at_glitch < 0) { g_stub.ra_ons_at_glitch = g_stub.ra_ons; g_stub.ra_on_at_glitch = g_stub.ra_on; }
     g_stub.glitch_begins++;

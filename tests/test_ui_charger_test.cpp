@@ -703,6 +703,8 @@ static void test_back_ends_an_unsafe_run() {
     for (const uint32_t end = now + 12000; now <= end; now += 100) ui.tick(now);
     CHECK_EQ(int(ui.charger_test_results().state()), int(ct::State::Unsafe));
     CHECK_EQ(ui.charger_test_busy(), true);
+    CHECK_EQ(g_stub.cmd_detaches, 1);   // the last resort: the CC opened (the run's own ownership is not a refusal), and the run keeps the line
+    CHECK_EQ(g_stub.run_owner, true);
     const int releases = g_stub.releases;
     press(ui, Button::Back, now); ui.tick(now + 100);
     CHECK_EQ(ui.charger_test_busy(), false);
