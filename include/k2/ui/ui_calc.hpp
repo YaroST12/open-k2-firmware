@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // Pure helpers for the UI: energy integration and number formatting. No hardware access.
 #pragma once
+#include <cstdarg>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -196,6 +197,8 @@ public:
     [[gnu::always_inline]] StrBufBase &set(A... a) {
         return putf(strpack::detail::Store<textfmt::coded<true, F, A...>()>::bytes.data(), textfmt::arg(a)...);
     }
+    // The rest of a coded format, for a builder that reads its own codes first (ui_connection_page.cpp Rows::rowf).
+    StrBufBase &vputf(strpack::Reader &r, std::va_list ap);
     std::string_view view() const { return {data(), n_}; }
     const char *c_str() const { return data(); }
     uint16_t size() const { return n_; }

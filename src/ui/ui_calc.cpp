@@ -286,6 +286,11 @@ StrBufBase &StrBufBase::putf(const char *coded, ...) {
     std::va_list ap;
     va_start(ap, coded);
     strpack::Reader r(coded);
+    vputf(r, ap);
+    va_end(ap);
+    return *this;
+}
+StrBufBase &StrBufBase::vputf(strpack::Reader &r, std::va_list ap) {
     for (int c; (c = r.next()) >= 0;) {
         if (c != textfmt::kU32 && c != textfmt::kStr && c != textfmt::kExt) { put_char(static_cast<char>(c)); continue; }
         if (c == textfmt::kStr) { put(va_arg(ap, const char *)); continue; }
@@ -308,7 +313,6 @@ StrBufBase &StrBufBase::putf(const char *coded, ...) {
             break;
         }
     }
-    va_end(ap);
     return *this;
 }
 void StrBufBase::put_level(uint32_t milli) {

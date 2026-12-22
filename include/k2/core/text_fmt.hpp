@@ -92,6 +92,15 @@ consteval auto coded() {
     return strpack::detail::Lit<at + o.n + 1>(out);
 }
 
+// coded(), after one byte of the caller's own (a colour index): the reader takes it off first.
+template <char Lead, strpack::detail::Lit F, class... A>
+consteval auto led_coded() {
+    constexpr auto o = convert<false, sizeof(F.s), A...>(F.s);
+    char out[o.n + 2]{Lead};
+    for (std::size_t i = 0; i < o.n; i++) out[1 + i] = o.s[i];
+    return strpack::detail::Lit<o.n + 2>(out);
+}
+
 // The format of pd::diag::detail::Out: %u %s (C string) %c, and with the unit its form asks for %V volts, %Q volts to
 // 0.01, %A amps, %W watts.
 template <strpack::detail::Lit F, class... A>

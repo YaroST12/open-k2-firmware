@@ -227,7 +227,7 @@ def literals(text: str) -> list[Literal]:
             return "compare"
         if re.search(r"[!=]=\s*$", s[max(0, at - 64):at]):
             return "compare"
-        if prev_ident is None and re.search(r"\b(?:fmt|set)\s*<\s*$", s[max(0, at - 16):at]):   # StrBufBase::fmt<"...">(...) packs it
+        if prev_ident is None and re.search(r"\b(?:fmt|set|row)\s*<\s*(?:\w+\s*,\s*)?$", s[max(0, at - 16):at]):   # StrBufBase::fmt<"...">(...) packs it
             return "K2_FMT"
         return ""
 
