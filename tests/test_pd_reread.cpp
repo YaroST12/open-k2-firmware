@@ -17,7 +17,7 @@ struct Rig {
     std::uint32_t now = 8000;
     std::vector<TxMsg> sent;
     RereadLink link{.contract = true, .pdos = 6, .rev = 0};
-    std::uint16_t svids_[4] = {};
+    std::uint16_t svids_[8] = {};
     void start(std::uint8_t mask = kRereadDefault, std::uint8_t rev = 2, std::uint8_t pdos = 6, bool attach = false, RereadOpts opts = {}) {
         r.start(rev, mask, pdos, now, attach, opts);
     }
