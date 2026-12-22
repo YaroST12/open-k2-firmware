@@ -61,6 +61,19 @@ constexpr TextOrigin center_in_box(Rect box, TextBounds tb) {
 int render_row(const Font &f, std::string_view s, int row, const uint16_t (&lut)[16],
                uint16_t *out, int max_px);
 
+// Reads one glyph's rows from the top down. The rows of a glyph are one run-length stream per 8 rows, so a row read on its own costs
+// a scan of up to 7 before it; the row after the last one read costs nothing extra. Any other glyph or row starts over.
+class GlyphReader {
+public:
+    // Coverage 0..15 of row gy (0 = the top of the ink box, below g.h), g.w pixels into cov.
+    void row(const Font &f, const Glyph &g, int gy, uint8_t *cov);
+
+private:
+    const Glyph *g_ = nullptr;
+    const uint8_t *p_ = nullptr;   // where the decoder stands: the byte, the nibble, the run being handed out
+    uint8_t next_ = 0, lo_ = 0, lvl_ = 0, left_ = 0;
+};
+
 // The window [x0, x0 + count) of that row, written to out[0..]: a caller with a short buffer streams a wide
 // row as consecutive windows. Clipped at the text width; returns the pixels written. render_row is x0 = 0.
 int render_row_span(const Font &f, std::string_view s, int row, const uint16_t (&lut)[16],

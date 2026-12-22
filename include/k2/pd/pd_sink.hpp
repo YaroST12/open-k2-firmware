@@ -424,7 +424,10 @@ public:
 
     // Start a trigger. Err::Ok = queued; anything else = nothing was sent.
     Err trigger(Choice c, std::uint32_t now);
-    // trigger() for the driver's own 5 V answer to caps (PDO 1): the same Request, with SinkStatus::auto_hold set when accepted.
+    // trigger() for a Request that answers a Source_Capabilities just received: it is part of the source's own sequence, so it waits
+    // for nothing, not for SinkTxOK either.
+    Err answer_caps(Choice c, std::uint32_t now);
+    // answer_caps() for the driver's own 5 V (PDO 1): the same Request, with SinkStatus::auto_hold set when accepted.
     Err answer_5v(Choice c, std::uint32_t now);
     // Back to 5 V: Request for PDO 1 (EPR_Request in EPR mode); hard reset when impossible.
     void release(std::uint32_t now);
@@ -544,6 +547,7 @@ private:
     // `may_defer`: a sink-initiated Request waits while a Xiaomi chain runs (tick sends it when the chain ends). Answers to the
     // source (re-announced caps) and the safety abort pass false and always go out.
     void send_request(std::uint32_t now, bool may_defer = false);
+    bool answering_ = false;              // answer_caps() is running trigger()
     void send_epr_enter(std::uint32_t now, bool may_defer = false);
     void note_xiaomi_svid(std::uint32_t now);
     void note_xiaomi_exchange(std::uint32_t now) { if (source_has_xiaomi_svid_) chain_at_ = now; }

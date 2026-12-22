@@ -3,6 +3,8 @@
 // Hot-path GraphsPage column painters placed in the zero-wait flash window (tools/zw_hot.txt).
 #include "k2/ui/ui_graphs.hpp"
 
+#include <algorithm>
+#include <iterator>
 #include <span>
 #include "k2/core/hot.h"
 #include "k2/drivers/lcd.hpp"
@@ -24,20 +26,22 @@ namespace k2 {
     const uint16_t dot = mode_ == static_cast<uint8_t>(home::Mode::Stale) ? kDim : kText;
     const int dx0 = dot_x0();
     uint16_t buf[4 * 16];
-    int n = 0;
+    const int kRows = cw > 0 ? static_cast<int>(std::size(buf)) / cw : 1;   // whole rows of the column at a time (a column is a few px wide)
     lcd::stream_begin(px0, py0, static_cast<uint16_t>(px0 + cw - 1), static_cast<uint16_t>(py0 + h - 1));
-    for (int r = r0; r <= r1; r++) {
-        uint16_t px = kBg;
-        if (lim == r) px = kWattL;
-        if (now.lo != kNoRow && now.lo <= r && r <= now.hi) px = line;
-        const bool dot_row = dot_r != kNoRow && r >= dot_r && r <= dot_r + 2;
-        for (int i = 0; i < cw; i++) {
-            const int x = x0 + i;
-            buf[n++] = dot_row && x >= dx0 && x <= dx0 + 2 ? dot : px;
-            if (n == static_cast<int>(sizeof buf / sizeof *buf)) { lcd::stream_pixels({buf, static_cast<size_t>(n)}); n = 0; }
-        }
+    for (int r = r0; r <= r1; r += kRows) {
+        const int re = std::min(r + kRows - 1, r1);
+        // Rows a..b of the column, the part of them in this piece, in one colour; the later layer wins.
+        const auto lay = [&](int a, int b, int i0, int i1, uint16_t color) {
+            for (int y = std::max(a, r), e = std::min(b, re); y <= e; y++)
+                for (int i = i0; i < i1; i++) buf[(y - r) * cw + i] = color;
+        };
+        const int n = (re - r + 1) * cw;
+        std::fill(buf, buf + n, kBg);
+        if (lim != kNoRow) lay(lim, lim, 0, cw, kWattL);
+        if (now.lo != kNoRow) lay(now.lo, now.hi, 0, cw, line);
+        if (dot_r != kNoRow) lay(dot_r, dot_r + 2, std::max(dx0 - x0, 0), std::min(dx0 + 3 - x0, cw), dot);
+        lcd::stream_pixels({buf, static_cast<size_t>(n)});
     }
-    if (n) lcd::stream_pixels({buf, static_cast<size_t>(n)});
     lcd::stream_end();
 }
 

@@ -92,6 +92,21 @@ Pix open_at(const Font &f, const Glyph &g, int gx, int gy) {
 
 }  // namespace
 
+void GlyphReader::row(const Font &f, const Glyph &g, int gy, uint8_t *cov) {
+    Pix px{p_, f.zmax, lo_ != 0, lvl_, left_};
+    if (g_ != &g || gy != next_ || (gy & 7) == 0) px = open_at(f, g, 0, gy);
+    for (int n = g.w; n > 0;) {
+        if (!px.left) px.token();
+        const int run = std::min<int>(px.left, n);
+        for (int i = 0; i < run; i++) *cov++ = px.lvl;
+        px.left = static_cast<uint8_t>(px.left - run);
+        n -= run;
+    }
+    g_ = &g;
+    next_ = static_cast<uint8_t>(gy + 1);
+    p_ = px.p; lo_ = px.lo; lvl_ = px.lvl; left_ = px.left;
+}
+
 const Glyph *find_glyph(const Font &f, uint32_t cp) {
     const Glyph *g = lookup(f, cp);
 #ifdef K2_TRUNC_LOG

@@ -11,10 +11,6 @@
 namespace k2::home {
 namespace {
 
-// Identity look-up table: render_row() then returns the 0..15 coverage of each pixel, which is
-// blended against the pixel already in the row instead of one fixed background.
-constexpr uint16_t kCoverage[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
-
 // The 22 x 22 arrow pointing up: a 16 px wide head over a 6 px shaft.
 bool up_hit(int x, int y) {
     if (x < 0 || y < 0 || x >= kArrowBox || y >= kArrowBox) return false;
@@ -24,35 +20,45 @@ bool up_hit(int x, int y) {
     return y >= 8 && a <= 5;
 }
 
-void put_text_row(const Item &it, int y, int x0, int x1, uint16_t *out) {
+// The glyphs of a row in the order they are drawn, each with its reader: the next row draws the same ones.
+constexpr unsigned kReaders = 16;
+GlyphReader g_reader[kReaders];
+
+// `slot` counts the glyphs drawn in this row so far.
+void put_text_row(const Item &it, int y, int x0, int x1, uint16_t *out, unsigned &slot) {
     const Font &f = *it.font;
+    if (y < it.y - f.height || y >= it.y + it.h + f.height) return;   // wherever a badge centres it
     TextOrigin orig{it.x, it.y};
     if (it.w > 0 && it.h > 0) orig = center_in_box({it.x, it.y, it.w, it.h}, badge_text_bounds(f, it.text));
     const int ty = y - orig.y;
     if (ty < 0 || ty >= f.height) return;
-    uint16_t cov[64];
-    for (size_t k = 0; k < it.text.size(); k++) {
+    uint8_t cov[64];
+    for (size_t k = x0 > orig.x ? static_cast<size_t>((x0 - orig.x) / f.adv) : 0; k < it.text.size(); k++) {
         const int cx = orig.x + static_cast<int>(k) * f.adv;
-        if (cx > x1 || cx + f.adv - 1 < x0) continue;
+        if (cx > x1) break;
         if (it.text[k] == ' ') continue;
-        const int n = render_row(f, it.text.substr(k, 1), ty, kCoverage, cov, f.adv);
-        for (int i = 0; i < n; i++) {
-            const int x = cx + i;
-            if (x < x0 || x > x1 || cov[i] == 0) continue;
-            uint16_t &px = out[x - x0];
+        size_t at = 0;
+        const Glyph *g = find_glyph(f, next_codepoint(it.text.substr(k, 1), at));
+        if (!g) continue;
+        const int gy = ty - (f.ascent - g->top), gx = cx + g->left;
+        if (gy < 0 || gy >= g->h || g->w > sizeof cov) continue;
+        g_reader[slot++ % kReaders].row(f, *g, gy, cov);
+        for (int i = std::max(0, x0 - gx), e = std::min<int>(g->w, x1 - gx + 1); i < e; i++) {
+            if (cov[i] == 0) continue;
+            uint16_t &px = out[gx + i - x0];
             px = cov[i] >= 15 ? it.color : blend565(it.color, px, cov[i]);
         }
     }
 }
 
-void put_item_row(const Item &it, int y, int x0, int x1, uint16_t *out) {
+void put_item_row(const Item &it, int y, int x0, int x1, uint16_t *out, unsigned &slot) {
     switch (it.kind) {
     case ItemKind::Fill:
         if (y < it.y || y >= it.y + it.h) return;
         for (int x = it.x < x0 ? x0 : it.x, e = (it.x + it.w - 1) > x1 ? x1 : (it.x + it.w - 1); x <= e; x++) out[x - x0] = it.color;
         break;
     case ItemKind::Text:
-        if (it.font) put_text_row(it, y, x0, x1, out);
+        if (it.font) put_text_row(it, y, x0, x1, out, slot);
         break;
     case ItemKind::Arrow: {
         const int s = arrow_box(it);   // a smaller box samples the 22 px mask (nearest pixel)
@@ -110,6 +116,25 @@ int link_hit(uint8_t state, int x, int y) {
     return icon_alpha(shape, y, x) > 0 ? 1 : 0;
 }
 
+// The ground of columns x0..x1 of one row: bg_at() for each, with what the row decides taken out of the loop.
+static void ground_row(const Cell &c, int y, int x0, int x1, uint16_t *out) {
+    if (!c.sweep || !c.sw || y < c.geom.t0 || y > c.geom.t1 || x1 < c.sweep_x0) {
+        std::fill(out, out + (x1 - x0 + 1), c.bg);
+        return;
+    }
+    int x = x0;
+    for (; x < c.sweep_x0; x++) *out++ = c.bg;
+    const int k = c.geom.t1 - y + 1;   // 1 at the bottom sweep row
+    for (; x <= x1; x++) {
+        const int col = col_of_x(x, c.sweep_x0);
+        if (col >= c.sw->n) break;
+        const int r = c.sw->rows[col];
+        *out++ = col == c.sw->cursor && x == x_of_col(col, c.sweep_x0) ? c.cursor_line   // the thin cursor line; the old trace stays beside it
+                 : k < r ? c.tint : k == r ? c.line : c.bg;                              // r = 0: no trace here, k is never below 1
+    }
+    for (; x <= x1; x++) *out++ = c.bg;
+}
+
 uint16_t bg_at(const Cell &c, int x, int y) {
     if (!c.sweep || !c.sw || y < c.geom.t0 || y > c.geom.t1 || x < c.sweep_x0) return c.bg;
     const int col = col_of_x(x, c.sweep_x0);
@@ -124,20 +149,24 @@ uint16_t bg_at(const Cell &c, int x, int y) {
 namespace {
 // with_text=false leaves the Text items out: the stretched-rotation compositor stretches the rest of the
 // row to panel pixels first and lays the glyphs over it at their native size.
-void compose_row_impl(const Cell &c, int y, int x0, int x1, uint16_t *out, bool with_text) {
-    for (int x = x0; x <= x1; x++) out[x - x0] = bg_at(c, x, y);
+// Bit i of `items` clear: item i has nothing between columns x0..x1 (ink_rows).
+void compose_row_impl(const Cell &c, int y, int x0, int x1, uint16_t *out, bool with_text, uint32_t items = ~0u) {
+    ground_row(c, y, x0, x1, out);
+    unsigned slot = 0, i = 0;
     for (const Item &it : c.items) {
+        if (i < 32 && !(items >> i++ & 1u)) continue;
         if (!with_text && (it.kind == ItemKind::Text || it.kind == ItemKind::Link)) continue;
-        put_item_row(it, y, x0, x1, out);
+        put_item_row(it, y, x0, x1, out, slot);
     }
 }
 
 // Which rows of y0..y1 something inks between columns x0..x1 (an item, or the sweep band); the rest are the base colour alone.
 // Bit (y - y0); a row past kInkRows reads as inked. with_text=false leaves the Text / Link items out (the stretched path lays
-// those over at native size itself).
+// those over at native size itself). `items` gets a bit for each item that shares a column with x0..x1, on any row.
 constexpr int kInkRows = 256;
 struct InkRows {
     uint32_t w[kInkRows / 32] = {};
+    uint32_t items = 0;
     int y0 = 0;
     void mark(int lo, int hi, int y1) {
         lo = std::max(lo, y0);
@@ -150,7 +179,10 @@ struct InkRows {
 void ink_rows(const Cell &c, int x0, int y0, int x1, int y1, bool with_text, InkRows &out) {
     out.y0 = y0;
     if (c.sweep && c.sw && x1 >= c.sweep_x0) out.mark(c.geom.t0, c.geom.t1, y1);
+    unsigned i = 0;
     for (const Item &it : c.items) {
+        const uint32_t bit = i < 32 ? 1u << i : 0;
+        i++;
         int ix0 = it.x, iy0 = it.y, iw = 0, ih = 0;
         switch (it.kind) {
         case ItemKind::Fill: iw = it.w; ih = it.h; break;
@@ -171,6 +203,7 @@ void ink_rows(const Cell &c, int x0, int y0, int x1, int y1, bool with_text, Ink
         }
         }
         if (iw <= 0 || ih <= 0 || ix0 > x1 || ix0 + iw - 1 < x0) continue;
+        out.items |= bit;
         out.mark(iy0, iy0 + ih - 1, y1);
     }
 }
@@ -182,7 +215,7 @@ struct TextBox {
 };
 constexpr size_t kMaxTextBoxes = 16;
 // Panel pixels composed and streamed at a time (160 B of stack instead of a 480 B full row).
-constexpr int kRowChunk = 80;
+constexpr int kRowChunk = 64;
 
 // A landscape rotation maps the 224x240 logical content onto a 240x224 panel box with a non-integer,
 // non-square stretch, while a glyph keeps its native pixel size. The rectangle is therefore composed per
@@ -268,6 +301,7 @@ void paint_stretched(const Cell &c, int x0, int y0, int x1, int y1, uint16_t *ro
             continue;
         }
         const int ly = ContentViewport::source_y(py);
+        unsigned slot = 0;
         // The row goes out in windows of at most kRowChunk panel pixels (consecutive stream_pixels calls continue
         // the open window); every pixel depends on its own column only, so the windows equal one full-width pass.
         for (int cx0 = rx0; cx0 <= rx1;) {
@@ -299,7 +333,7 @@ void paint_stretched(const Cell &c, int x0, int y0, int x1, int y1, uint16_t *ro
                 glyphs.y = r.y;
                 glyphs.w = 0;
                 glyphs.h = 0;
-                put_text_row(glyphs, py, cx0, r.x + r.w - 1 < cx1 ? r.x + r.w - 1 : cx1, row);
+                put_text_row(glyphs, py, cx0, r.x + r.w - 1 < cx1 ? r.x + r.w - 1 : cx1, row, slot);
             }
             lcd::stream_pixels({row, static_cast<size_t>(cw)});
             cx0 = cx1 + 1;
@@ -334,31 +368,36 @@ void paint(const Cell &c, int x0, int y0, int x1, int y1) {
     if (y0 < c.geom.top) y0 = c.geom.top;
     if (y1 > c.geom.bottom) y1 = c.geom.bottom;
     if (x0 > x1 || y0 > y1) return;
-    if (!ContentViewport::stretched()) {   // a capture strip keeps 4 rows: compose only the rows it keeps
+    if (!ContentViewport::scaled()) {   // a capture strip keeps 4 rows: compose only the rows it keeps
         uint16_t by = static_cast<uint16_t>(y0), bh = static_cast<uint16_t>(y1 - y0 + 1);
         if (!lcd::clip_to_band(by, bh)) return;
         y0 = by;
         y1 = by + bh - 1;
     }
     uint16_t row[kRowChunk];
-    if (!ContentViewport::stretched()) {
-        InkRows ink;   // rows nothing inks go out as one solid stream (a quarter of the units, PaintBudget::units)
-        ink_rows(c, x0, y0, x1, y1, true, ink);
-        lcd::stream_begin(static_cast<uint16_t>(x0), static_cast<uint16_t>(y0), static_cast<uint16_t>(x1), static_cast<uint16_t>(y1));
-        for (int y = y0; y <= y1; y++) {
-            if (!ink.inked(y)) {
-                const int ys = y;
-                while (y < y1 && !ink.inked(y + 1)) y++;
-                lcd::stream_fill(c.bg, static_cast<uint32_t>(x1 - x0 + 1) * static_cast<uint32_t>(y - ys + 1));
-                continue;
+    if (!ContentViewport::scaled()) {
+        // One window per kRowChunk columns, not one with every row in pieces: a piece that is black over black is then a whole
+        // row of its window, which the driver leaves out (black_map.hpp).
+        // The pieces end on that map's 16 px cells.
+        const int px0 = ContentViewport::mapped_rect({static_cast<int16_t>(x0), static_cast<int16_t>(y0), 1, 1}).x;
+        for (int x = x0, cx1 = 0; x <= x1; x = cx1 + 1) {
+            cx1 = std::min(x + kRowChunk - 1 - ((px0 + x - x0) & 15), x1);
+            const uint32_t w = static_cast<uint32_t>(cx1 - x + 1);
+            InkRows ink;   // rows nothing inks go out as one solid stream
+            ink_rows(c, x, y0, cx1, y1, true, ink);
+            lcd::stream_begin(static_cast<uint16_t>(x), static_cast<uint16_t>(y0), static_cast<uint16_t>(cx1), static_cast<uint16_t>(y1));
+            for (int y = y0; y <= y1; y++) {
+                if (!ink.inked(y)) {
+                    const int ys = y;
+                    while (y < y1 && !ink.inked(y + 1)) y++;
+                    lcd::stream_fill(c.bg, w * static_cast<uint32_t>(y - ys + 1));
+                    continue;
+                }
+                compose_row_impl(c, y, x, cx1, row, true, ink.items);
+                lcd::stream_pixels({row, w});
             }
-            for (int x = x0; x <= x1; x += kRowChunk) {
-                const int cx1 = x + kRowChunk - 1 < x1 ? x + kRowChunk - 1 : x1;
-                compose_row(c, y, x, cx1, row);
-                lcd::stream_pixels({row, static_cast<size_t>(cx1 - x + 1)});
-            }
+            lcd::stream_end();
         }
-        lcd::stream_end();
         return;
     }
     paint_stretched(c, x0, y0, x1, y1, row);

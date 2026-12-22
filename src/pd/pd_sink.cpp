@@ -692,12 +692,19 @@ Err Sink::trigger(Choice c, std::uint32_t now) {
     }
     fresh_ = true;
     st_.state = SinkState::Requesting;
-    send_request(now, true);
+    send_request(now, !answering_);
     return Err::Ok;
 }
 
-Err Sink::answer_5v(Choice c, std::uint32_t now) {
+Err Sink::answer_caps(Choice c, std::uint32_t now) {
+    answering_ = true;
     const Err e = trigger(c, now);
+    answering_ = false;
+    return e;
+}
+
+Err Sink::answer_5v(Choice c, std::uint32_t now) {
+    const Err e = answer_caps(c, now);
     if (e == Err::Ok) st_.auto_hold = true;
     return e;
 }
