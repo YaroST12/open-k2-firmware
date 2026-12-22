@@ -3,6 +3,7 @@
 The design language of the K2 screen, measured from the charger test.
 
 Updated 2026-12-15: Link, Compat Setup, the place, Battery and K2 identities on section text rows (5.17)
+Updated 2026-12-22: PD Spec results two to a row (5.10), Lines volts two to a row, Log facts, the K2 header scrolls, one contract form, Scan protocols in Tools
 Updated 2026-12-19: test names Scan protocols / Validate PD Spec; the step walk, the PD sweeps and Then PD Spec left the charger test
 
 - **Reference.** The charger-test flow is the language every page speaks. The user named it the reference.
@@ -56,14 +57,14 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
   - Entered at the top level, a short PLUS shows the second view and MINUS the first (`ring::view_flip`, `Ui::view_switch`). The strip names the other view on that key (`Lines` / `Numbers`, `Ripple` / `Trends`) and leaves the other key blank.
   - OK keeps the view's own action (Graphs Zoom, Ripple settings, nothing on Readings / Lines).
   - Ripple's settings rows use the kit value editor (`value_edit.hpp`). OK toggles Capture and Trigger. OK opens Time / div and Scale; - / + step them (stopping at the ends, applied at once); OK or Back closes.
-  - The masthead names the view (`NUMBERS` / `LINES`, `GRAPHS` / `RIPPLE`) in the ring and entered. The opposite rail is the view's own, one rule for every view page (Readings and Trends PK W / SAG V / PK A, Lines and Ripple V / A / W).
+  - The masthead names the view (`NUMBERS` / `LINES`, `TRENDS` / `RIPPLE`) in the ring and entered. The opposite rail is the view's own, one rule for every view page (Readings and Trends PK W / SAG V / PK A, Lines and Ripple V / A / W).
   - The stop keeps the view last shown (`Ui::views_`, RAM, Readings / Trends at boot).
   - Readings has no line volts (CC1, CC2, D+, D-: Lines view only); its receipt is 6 rows.
   - `goto_page` / remote `page 1`, `page 3` show Numbers on that view in the ring view. `page 5`, `page 6` open Graph entered on that view. A rotation keeps an entered view entered.
 - Home entered keeps Home 2c: PLUS / MINUS move the hero, OK cycles the span, long OK resets the energy, Back exits to the ring.
   Graph entered: OK = Zoom, PLUS = Ripple view.
 - `6 LINK` is `ConnectionPage` in 3-slice Overview mode (`View::Overview`): full-height `208 x 238`, no permanent bottom footer.
-  - Three sections of text rows (5.17): `CHARGER`, `CABLE` and `SINK`; the focused one expands. The contract is an outlined info box pinned to the bottom of the screen (user 2026-12-20): a document icon, `CONTRACT`, the PDO in use and the live V A, with Neg and Act watts in its heading. It takes no focus and scrolls with nothing.
+  - Three sections of text rows (5.17): `CHARGER`, `CABLE` and `SINK`; the focused one expands. The contract is an outlined info box pinned to the bottom of the screen (user 2026-12-20): a document icon, `CONTRACT`, the PDO in use with the agreed current and the live V A, with Neg and Act watts in its heading. It takes no focus and scrolls with nothing.
   - The cable's power `LIMIT` is judged in the kind of the live contract: the best fixed offer for a fixed or no contract, the PPS / AVS APDOs for a PPS / AVS one. A cable that carries that offer by current and voltage never limits, and a 20V cable carries SPR's PPS 21V.
   - A section with data (the charger's offers, a read or plain cable or a direct plug, a request or an Identify read) lists one badge row per offer sorted by watts, the active mode kept in view. A state section (`No charger`, `Not read`, `PD missed`, `Type-C` ...) shows its word and up to two dim lines.
   - Chips mark exceptions (`PEAK`, `3A?`, `LIMIT`, `LIM`, `CHIP`, `WARN`, `NO PD`) next to the plain facts (`PDx.y`, `Dual-role`, `SELF`). There is no provenance letter and no `LIVE` / `INLINE` chip, because an inline link is a normal state. The offer and e-marker source (sniffed or probed) stays in the data, the remote and the journal.
@@ -77,7 +78,7 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
   - Other standalone/detached states run rescan + survey.
   - The slice's own interrogation & tool entries follow, including `Spec & offers` / `Sink details`, which open the full scrollable `View::Spec` sheet. On Cable, `Read e-marker` opens it once the read ends, also on a failed read when a cable record is held.
 - `7 TOOLS` is `ToolsPage` (`Menu::Tools`, appended right before `Menu::Count` to preserve wire page IDs): a full-height `kit::RowList` under two dim non-selectable section headers, with live readiness tags/notes.
-  - **PD**: `Trigger` (`Menu::Trigger`, rail `TRIGGER`; PD offers and FC modes in one list since 2026-12-05, `Menu::PdTrigger` kept as an alias), opt-in `PD Limit` (`K2_PDLIMIT=1`, off by default since 2026-12-13), `PD Spec`, and opt-in `PD Stress`.
+  - **Charger**: `Scan protocols` first (the charger test; Back and Long Back from it return to Tools, `Ui::ct_from_tools_`), `Trigger` (`Menu::Trigger`, rail `TRIGGER`; PD offers and FC modes in one list since 2026-12-05, `Menu::PdTrigger` kept as an alias), opt-in `PD Limit` (`K2_PDLIMIT=1`, off by default since 2026-12-13), `PD Spec`, and opt-in `PD Stress`.
   - **Other**: `Battery` (`Menu::Battery`), `Spoof`, `Charger library`, `Sink library`, and opt-in `Loop probe`.
 - The Link Charger, Cable and Sink saved lists are named `Library` (they open Charger library, Saved cables and Sink library).
   - `Compat` (`Menu::Compat`, `CompatPage` in `ui_compat.hpp`) opens from the Charger card, Saved cable Detail and Sink twin Detail. It starts on a 3-section `kit::Section` Setup (`SOURCE` / `CABLE` / `SINK`, 5.17). There is no CHECK button: it evaluates into Result once all 3 slots are filled.
@@ -133,6 +134,8 @@ on the place page.
   - A finding is never repeated. When the word is the top finding's label (`screen::names_top_finding`) the list starts at the
     second finding, and that finding's evidence (`screen::evidence`: "count, note") is the stamp's sub-line (font 12, y+19).
     With no finding to name, the word is centred and the list holds every row.
+  - After the findings come the facts (`DiagnosisPage::Fact`): the contract, and the session with its resets. The place shows no verdict toast,
+    because the stamp says it.
   - The list is the dense RowList (5.4a): a Verdict marker on every row (lanes and waiting rows the dim empty
     mark), the label (info findings dim), the count in its column one space after the longest label, the time as the tail.
   - OK opens nothing (the Black Box row went with its page, 2026-12-12).
@@ -140,7 +143,8 @@ on the place page.
   units and values keep their case (`mV`, `5.27V`).
 - **K2**: the identity section (0.3): `K2` and the hash chip (amber on a dirty build) in the heading, the version, then
   `up 1h05m  USB HID+WebUSB` (this boot's mode, `usbcfg::describe`); the settings list from y48. The USB Link row's note is `usbcfg::link_note` (`HID+WebUSB
-  active`, `USB link off` or `HID after a replug`), the same truth the USB Link page's footer states. The Display, Home boxes,
+  active`, `USB link off` or `HID after a replug`), the same truth the USB Link page's footer states.
+  The identity section shows while the focus is on the rows down to Long Back; below that it scrolls away and the list takes the whole body (8 rows). The Display, Home boxes,
   Memory and System sections (7.10) and `Boot info` (this boot's K2B1 record shared as QR codes) follow.
 - A RowList that starts below an identity section or a stamp ends above y220. The page fills that gap once
   (`kit::fill_list_gap`, or `RowList::fill_gap` for any pitch).
@@ -343,7 +347,7 @@ Rules:
 | `kSurface2` | 0x2124 | | HoldCard overlay |
 | `kText` | 0xFFFF | | values, row text |
 | `kDim` | 0x8410 | `kDimT` 0x2104 | keys, notes, tails, placeholders in a list |
-| `kFaint` | 0x4208 | `kFaintT` 0x1082 | "no data", pending cells, zero hero |
+| `kFaint` | 0x630C (3.4:1 on black since 2026-12-22, was 2.1:1) | `kFaintT` 0x1082 | "no data", pending cells, zero hero |
 | `kVolt` | 0xFFE0 yellow | `kVoltT` 0x2120 | volts |
 | `kAmp` | 0x07FF cyan | `kAmpT` 0x0124 | amps |
 | `kWatt` | 0xFB2C coral | `kWattT` 0x3083 | watts. Never a warning colour |
@@ -532,7 +536,7 @@ Seen in: `b_ct_algorithms.png` (radio, count tail, note, chevron), `b_ct_cable.p
 | Geometry | full width, y156, 64 px (y156..219). The charger test's Review (2026-12-15): y134, 48 px (y134..181) under the rule at y132, then its "Last result" row at y186. 48 is the floor for a hint: under the landscape squeeze (2 rows in 15) a 44 px ticket lets the hint's native-size glyphs run 1 px past it. A 1 px `kRule` closes the table above |
 | Idle | `kFocusT` fill, 2 px `kFocus` outline, verb in font 24 `kText` centred. Optional hint under it: 11 px `kCaution` triangle + font 12 `kCaution` text |
 | Idle, not focused | when the cursor stands on a settable KvTable row instead (`draw_idle(..., focused = false)`): `kBg` fill, 2 px `kRule` outline, verb and hint in `kInk2`, so the focus is never on two things at once |
-| Armed | `kCaution` fill, black word `CONFIRM` in font 24, black font-12 line `closes in 5s`, 4 px black bar along the bottom that drains to the left over 5 s (`Ui::kConfirmWindowMs`) |
+| Armed | `kCaution` fill, black action word with a question mark (`START?`, `SEND?`, `DELETE?`, `PROVE?`; never a bare `CONFIRM`) in font 24, black font-12 line `closes in 5s`, 4 px black bar along the bottom that drains to the left over 5 s (`Ui::kConfirmWindowMs`) |
 | Repaints | the whole cell on a state or text change; the bar repaints only the columns it leaves |
 | Seen in | `b_ct_review.png` (idle, hint `other port must be empty`), `b_ct_confirm.png` (armed) |
 
@@ -620,6 +624,11 @@ It is drawn by the page today (`paint_detail`). It belongs in the kit beside Ale
 | Seen in | `flight_step15.png`, `flight_deep_scrolled.png`, `results_end.png`, `results_scrolled2.png`, `fold_results.png` (merged PPS chip) |
 | Report card (Tools > Charger library, open card) | The same grid under the card head (y60..footer), fed from the stored card (`cards_grid`, `ui_cards.hpp`), with tones through `report_card::tone` and the Results' `tone_verdict`. One unit per row. `PD` shows the highest SPR level that passed, the first fixed target that failed, and one cell per EPR level. Each range shows `3.3-11V` over its current, the label `PPS+S` when a sweep is stored, caution amber for a fold or deviation (else green), then `caps 19.4V` / `at 13V`. Each tested legacy protocol shows its top level passed and first target failed, or `no reply` when it never answered. A `NOTES` heading then sits over one-word rows: Xiaomi one cell per mode (a card without steps), `Firmware` and `Cable` (the build and cable the test was made with). There is no Handover, QC, OPPO, SCP or Lists row (user, 2026-12-10). PLUS/MINUS move the unit focus and scroll. OK raises the row's value as a top toast (`cards_range_toast` / `cards_group_toast` / `cards_note_toast`, at most 30 cells, cut only at a clause; `Caps at 19.4V of 3.3-21V 5A`, `5V max, failed at 10V`, `Xiaomi 55W pass`). A stored-steps row without a group gets its own words (`No reply: VOOC UFCS VIVO`). There are no sheets. Head: the title (`ANKER 100W N3`, `Charger N3`) and `100W  ZIMI` (or `No PD identity`), no fingerprint. A handover fault or reboot replaces that line with `Handover fault` / `Rebooted in the handover` in `kError` (as the Results' best line). The list note reads `Scan 3/6 pass, spec 30/37`. The list has a row for every list of a charger (`Store::numbers_with_lists`: the lead, then its other lists newest first); a user-named card of a charger with several lists reads `<name> N<no>`, an auto name carries its number already. PD Spec's Lists and Last result open the run's own card on its PD SPEC section whichever list it is. PLUS past the last unit (or the last PD SPEC check) opens the Delete page: the card head and a `DELETE` ActionCell (`History is lost for good`). OK arms it to `CONFIRM`, the bar drains over the confirm window, a second OK deletes, any other key disarms, and BACK or MINUS leave. A card with stored steps draws the Results grid from them, but OK still raises the toast: there is no Steps page on a card (the steps stay in the shell and the web, `k2_remote cards steps`) |
 
+**Pair row** (`ResultRowSpec::label_w = kResultPair`, 2026-12-22): two units side by side, each on its 104 px half: a left-aligned label (`kResultPairLabelW` 50 px, font 16, font 12 when it is wider) and one cell.
+`label` / `cells[0]` / `focus` are the left unit, `label2` / `cells[1]` / `focus2` the right one; with `n` 1 the right half is blank. The group's name is an overline (`section`, `heading`).
+The PD Spec Results and the card's PD SPEC section use it (`spec_row.hpp`; `spectext::pair_pos` / `pair_item` map the cursor's item to a row and a half). The cursor steps item by item, left to right.
+A cell holds at most 8 characters: the worst value, `ok` / `fail` / `note` for a word check, the dash for a skip. The limit, the fail count and the reason are the OK toast's.
+
 ### 5.11 ProgressBar: `kit::ProgressBar`
 
 | | |
@@ -693,7 +702,7 @@ Spec (`runbody::lay_wait` / `paint_wait`, `include/k2/ui/run_body.hpp`).
 
 **Review, arm, confirm.** `b_ct_review.png`, `b_ct_confirm.png`, `planned_reattach_confirm.png`
 - KvTable of what will happen, then an ActionCell with the verb.
-- First OK arms: amber cell, `CONFIRM`, 5 s bar. Footer turns Caution and says what the second press does
+- First OK arms: amber cell, the action with a question mark, 5 s bar. Footer turns Caution and says what the second press does
   (`Press again to start`). Strip: `Confirm`.
 - Second OK inside the window starts. Any other key, or the window running out, disarms.
 - PLUS and MINUS have no short action on a review page, so their short labels are blank. The exception is a settable
@@ -701,7 +710,7 @@ Spec (`runbody::lay_wait` / `paint_wait`, `include/k2/ui/run_body.hpp`).
   the ActionCell, which keeps the focus by default. OK on the control changes the value in place.
 - A hazard that does not block rides in the cell as the hint line.
 - **Review reminder (charger test, 2026-11-21, the user's decision).** Review step 3/3 has no alert band. The ActionCell hint `other port must be empty`
-  under START is the only reminder: the K2 cannot see a device there, and START's arm + CONFIRM is the acknowledgement. The five kv rows
+  under START is the only reminder: the K2 cannot see a device there, and START's arm + `START?` is the acknowledgement. The five kv rows
   (Tests, Depth, Spoof, Peak, Power) lay up under the rule at y132 above the 48 px START ticket; under START, a "Last result" RowList row as PD Spec's
   (2026-12-15: Report icon, tail the card's name; Up / Dn move between START and it, OK reads Open and opens the card's charger test results, BACK
   returns; absent when no card keeps results). PD Spec's Review has the same row under an `Unlocks` toggle row (Check marker, tail On green / Off dim, OK reads Toggle); a START of several runs ends on its Lists page (RowList, Verdict markers, offers text, red `nF` tail, note with the cable / fails / score; `test_ui_pdspec_tool` dumps both in four rotations). Tests counts only the rows that will run: a plan's dropped rows are never named on the K2 (Q5,
@@ -787,7 +796,7 @@ Link Overview: Charger, Cable, Sink from y2, the contract box pinned at `kPinY` 
 Charger its top offer, the Cable its rating, the Sink its live row, a state section its word (or its caution reason, the
 replug hint). The focused section takes the rows the others leave (8 in portrait and landscape), `+N more` only when its rows
 still overflow, the live row kept in view. The contract box is never focused and always shows (the layout does not depend on the data): the `Report` icon, `CONTRACT`,
-the PDO in use (a range and its current, a fixed level) `→` the reading (`PPS 5-11V 5A → 9.02V 2.65A`); no contract: `no PD → 5.02V 1.20A` or a dim `none`; after a detach it goes grey with the `LAST` pill. A reading tick repaints the box alone.
+the PDO in use (a range and its current; a fixed level with the agreed current, not its rating, as Trends and Numbers `Used` print it) `→` the reading (`PPS 5-11V 5A → 9.02V 2.65A`); no contract: `no PD → 5.02V 1.20A` or a dim `none`; after a detach it goes grey with the `LAST` pill. A reading tick repaints the box alone.
 
 Rows: Charger = its offers (watts first, equal watts the higher volts first, `offers::build_stack`; fixed PDOs of one kind and
 current share a row, `5/9/12/15V 3A`; a throttled charger's last row `Now offering 60W` in caution ink); Cable = the rating
@@ -890,7 +899,7 @@ Charger-test verbs: `Pick`, `Open`, `Toggle`, `Set`, `Next`, `Start`, `Confirm`,
 - **Tail.** A number with no label when the column is obvious (`15`), else a value (`5.0V`), else a short word.
 - **Upper case** only for the alert word, the verdict word, the action verb and pills.
 - **Ports** are "top port" and "bottom port".
-- **Placeholders.** `--` in `kDim` or `kFaint`. Never a screen full of them.
+- **Absent values.** A short dim word in its field (`n/a`, `none`, `off`, `not asked`), never `--`. An empty list is one dim row that names what is missing, its note says how to add one.
 
 ### 6.4 Number formats
 
@@ -910,26 +919,26 @@ Charger-test verbs: `Pick`, `Open`, `Toggle`, `Set`, `Next`, `Start`, `Confirm`,
 | Count | number, space, unit word | `41 run, 5 skip`, `1/46 steps` |
 | Step of | words | `step 1 of 3` |
 
-- A unit takes no space from its number: `20.01V`.
+- A unit takes no space from its number: `20.01V`, `60s`, `2min`.
 - Several quantities in one value take one space between them: `20V 5A 100W`.
 
-Protocol rows (InfoBlock, Home): a fixed level has no space, and a range has one space before its current. Home and the Graphs info row
+Protocol rows (InfoBlock, Home): one space before the current, fixed level or range (2026-12-22). Home and the Graphs info row
 draw `PD` / `PPS` / `AVS` / `EPR` as the kind badge and a fast-charge word (`QC3`, `FCP`, `SCP`, `UFCS`, `SVOOC`) as the blue FC badge (5.18).
 `CC` and `DCP` stay text, and the InfoBlock (Charger Info Proto) is text.
 
 | source | row |
 |---|---|
-| PD fixed / EPR | `PD 20V5A` / `EPR 28V5A` |
+| PD fixed / EPR | `PD 20V 5A` / `EPR 28V 5A` |
 | PPS | `PPS 3.3-21V 5A` |
 | AVS | `AVS 15-28V 140W` |
 | QC2 | `QC2 9V` |
 | QC3 / QC3+ | `QC3 3.6-12V` |
-| AFC / FCP | `FCP 9V2A` |
-| SCP | `SCP 10V2.25A` |
+| AFC / FCP | `FCP 9V 2A` |
+| SCP | `SCP 10V 2.25A` |
 | UFCS | `UFCS 5-20V 5A` |
-| VOOC / SVOOC | `SVOOC 10V6.5A` |
-| Type-C only | `CC 5V3A` |
-| BC1.2 | `DCP 5V1.5A` |
+| VOOC / SVOOC | `SVOOC 10V 6.5A` |
+| Type-C only | `CC 5V 3A` |
+| BC1.2 | `DCP 5V 1.5A` |
 
 ### 6.5 Plain prose on the K2 (user, 2026-12-10)
 
@@ -1040,7 +1049,7 @@ kit parts only, the charger test's flow without its Steps stage (grouping B: the
 | Review | KvTable (Charger, Checks, Output), ActionCell START (two-press confirm); a refusal is the footer (`StartResult` words; a self-powered K2 reads START dim). Under it one RowList row "Last result" (Report icon, tail the card's name when it fits, else the focused row's note; absent when no card has a PD SPEC section) | Up / Dn move the focus (START, row); OK Start / Confirm, or Open on the row (the card's section, BACK returns) |
 | Waiting | the charger test's Waiting: VBUS at 48 px, the give-up clock, the checklist (Rd presented, VBUS up, Source caps) | BACK Stop (gives up) |
 | Running | family and item over a ProgressBar; pass / fail / skip counters; VBUS at 48 px (the keep-alive and Hard Reset families add a word); the item's min / elapsed / max; at most `kRunBudgetPx` painted a tick | BACK Stop |
-| Results | the charger test's Results strip (`runbody::paint_strip`, no clock): checks with a verdict of all checks, then pass / noted (amber, when any) / fail / skip; the revision-claim line (font 12, `spectext::claim_line`: "Claims R3.2 (Revision): 1 missed", its word the verdict, kOk / kError ink) and a ResultGrid: the Claim row first under CAPS (the claimed revision in a verdict cell; OK toasts the first rule missed, `claim_toast`), then one row per check (in six groups, worst value in the cell, 8-character labels from `spec_text.hpp`); the footer names how the run ended and "Not saved to card" when the save failed | Up / Dn, OK Open |
+| Results | the charger test's Results strip (`runbody::paint_strip`, no clock): checks with a verdict of all checks, then pass / noted (amber, when any) / fail / skip; the revision-claim line (font 12, `spectext::claim_line`: "Claims R3.2 (Revision): 1 missed", its word the verdict, kOk / kError ink) and a ResultGrid: the Claim first under CAPS (the claimed revision in a verdict cell; OK toasts the first rule missed, `claim_toast`), then the checks two to a row (pair rows, 5.10; six groups, worst value in the cell, 8-character labels from `spec_text.hpp`); the footer names how the run ended and "Not saved to card" when the save failed | Up / Dn, OK Open |
 | Detail | verdict band + the check's worst value, limit, count and place; Up / Dn step through the checks | Up / Dn |
 
 The card's PD SPEC section (Charger library) paints the same rows with the same grid painter; the list tail reads T (charger test), S (spec) or
@@ -1094,7 +1103,7 @@ No current render. Read from the code and the 2026-11-08 renders.
 ### 7.7 Lines
 
 Render: `mock_lines.png`. Since 2026-12-05 the second view of the Numbers stop (strip `Numbers` on MINUS, masthead `LINES`); the only place the line volts show.
-Since 2026-12-15 (UI slim, user) one KvTable, 8 rows of 26 px from y4: D+, D-, CC1, CC2 (volts, faint under 0.1 V), Rp,
+Since 2026-12-15 (UI slim, user) six rows of 26 px from y4: D+ and D-, CC1 and CC2 two to a row (volts, faint under 0.1 V; 2026-12-22), then Rp,
 D+/D-, VREF (+ MCU temp), Result (the verdict word in its tone ink, its detail beside it when both fit 18 cells, else the
 detail). No bars, ticks or pills.
 
@@ -1130,7 +1139,7 @@ with dim section headings (`section_before`): settings, `Display`, `Home boxes`,
 The Memory, Display, Autorotate, Home boxes and Diag sub-pages are gone; their menu ids stay reserved and alias to their
 first K2 row (`SettingsPage::alias_row`), so `k2_remote.py menu` / the web still land there.
 
-- **Charger test** (chevron, note `Level, sweep, AFC/FCP, wake`): opens the charger test settings (7.10a). Test level,
+- **Scan setup** (chevron, note `Level, sweep, AFC/FCP, wake`): opens the charger test settings (7.10a). Test level,
   Sweep resolution, Huawei/Samsung and Wake port left the K2 list for it (`k2/ct-settings`).
 - **Value editor** (kit, `RowSpec::tail_edit`, logic in `include/k2/ui/value_edit.hpp`): Smoothing,
   Long Back, Brightness, Dim after, Screen off after and Box 1-3. OK boxes the tail (1 px `kFocus` frame, `kTicket` fill,
@@ -1139,7 +1148,7 @@ first K2 row (`SettingsPage::alias_row`), so `k2_remote.py menu` / the web still
 - Two-value settings (Rotate buttons) stay a plain OK toggle.
 - **Autorotate: OK cycles** Auto, Fixed 0, 90, 180, 270 and wraps, applied and stored at once (strip `Toggle`; -/+ move the
   cursor). It has no editor: a live -/+ step under Rotate buttons swapped the keys at 180, so the next + stepped back (2026-12-05).
-- `Reset boxes` arms (`CONFIRM` tail on a caution tint), a second OK restores the defaults, any other key or the confirm
+- `Reset boxes` arms (`RESET?` tail on a caution tint), a second OK restores the defaults, any other key or the confirm
   window disarms. `Scrub storage` is an action row with a result toast (`Storage clean`, `Scrubbed N block(s)`, `Scrub failed`).
 - Memory rows show compact values (`memstat::row_short`, at most 13 chars) in the level colour; FS free opens the store
   note when low. System rows (USB state, resets, ISRs, log sent / dropped, FUSB302 with `no answer` / `VCONN trip` /
@@ -1155,9 +1164,9 @@ Renders (`test_ui_mockup`): `settings`, `settings_ct`, `k2_autorotate`, `setting
 
 ### 7.10a Charger test settings (`CtSettingsPage`, masthead `SETUP`; the charger test's own masthead is `SCAN`, user 2026-12-19)
 
-Lab (user 2026-12-05). One page, two entries: the K2 page's `Scan protocols` row and the charger
+Lab (user 2026-12-05). One page, two entries: the K2 page's `Scan setup` row and the charger
 test's Tests `Settings` row. It is a menu (`Menu::CtSettings`, remote page `ctsettings`, `settings/ctsettings`) pushed over
-the opener, so BACK returns to the row that opened it. By name (remote) it opens over the K2 page on its Scan protocols row.
+the opener, so BACK returns to the row that opened it. By name (remote) it opens over the K2 page on its Scan setup row.
 
 - One-line rows, no notes (`RowList::init_rows`): `Test level` (Light / Medium / Deep) and `Sweep step` (200mV / 100mV /
   20mV) are value editors (7.10); `Huawei/Samsung` and `Wake port` are OK toggles (`On` green).
@@ -1448,7 +1457,7 @@ Otherwise the row arms, as the charger test's START does.
 ```
 y150 | USB   2.0 480M                                         |
 y170 +########################################################+  ActionCell, armed
-     |#                      CONFIRM                         #|  kCaution fill, black font 24
+     |#                      PROVE?                          #|  kCaution fill, black font 24
      |#                    closes in 5s                      #|  font 12
      |#===========================================           #|  4 px black bar, drains left
 y220 +--------------------------------------------------------+
@@ -1507,7 +1516,7 @@ y222 | Proved 36 W at 12.0V                                   |  Footer, Ok
 
 ```
 y170 +########################################################+
-     |#                      CONFIRM                         #|
+     |#                      DELETE?                         #|
      |#                    closes in 5s                      #|
      |#===========================================           #|
 y222 | Deletes this twin for good                             |  Footer, Caution

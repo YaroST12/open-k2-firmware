@@ -86,7 +86,7 @@ constexpr PlaceList place_list(Place p, bool loopprobe, bool twin) {
     return PlaceList::None;
 }
 Acts tools();
-inline constexpr int kToolsPdBase = 1 + K2_PDSPEC + K2_PDSTRESS;   // PD entries at the front of tools() (ToolsPage adds PD Limit)
+inline constexpr int kToolsPdBase = 2 + K2_PDSPEC + K2_PDSTRESS;   // charger entries at the front of tools() (ToolsPage adds PD Limit)
 const char *place_name(Place p);
 const char *act_hint(const Act &a);
 

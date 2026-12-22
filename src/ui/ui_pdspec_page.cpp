@@ -58,12 +58,12 @@ static_assert(fits_px_p(kLabelAdv, kSameNote, kit::kNoteMaxPx) && fits_px_p(kLab
 static_assert(fits_px_p(kSmallAdvPx, K2_P("48V 5A PPS AVS"), 11 * kSmallAdvPx + 8 * kSmallAdvPx), "a Lists row's offers run into its tail");
 constexpr const char *kLNotSaved = K2_P("Not saved to a card");
 static_assert(fits_px_p(kSmallAdvPx, kLNotSaved, kFooterTextPx), "the Lists toast is wider than the footer line");
-constexpr const char *kHint = K2_P("no load on the port");   // the ActionCell's hint (font 12)
+constexpr const char *kHint = K2_P("Other port must be empty");   // the ActionCell's hint (font 12)
 constexpr const char *kNoCharger = K2_P("none yet"), *kNoMeter = K2_P("no meter");
 static_assert(fits_px_p(kSmallAdvPx, kNoCharger, 18 * 8) && fits_px_p(kSmallAdvPx, kNoMeter, 18 * 8), "a Review word is wider than its cell");
 
 // sc::StartResult as the refusal toast (font 16, 25 characters).
-constexpr const char *kRefusal[] = {"", K2_P("Another tool holds port"), K2_P("No PD source"), K2_P("Load inline. Unplug it"), K2_P("K2 powered by charger"), K2_P("No power meter"), K2_P("Already running"), K2_P("Bad source list. Retry"), K2_P("Spoof not shown")};
+constexpr const char *kRefusal[] = {"", K2_P("Another tool holds port"), K2_P("No PD source"), K2_P("Load attached. Unplug it"), K2_P("K2 powered by charger"), K2_P("No power meter"), K2_P("Already running"), K2_P("Bad source list. Retry"), K2_P("Spoof not shown")};
 static_assert(std::size(kRefusal) == static_cast<std::size_t>(sc::StartResult::NoCable) + 1, "one refusal per StartResult");
 static_assert(all_fit_p(kRefusal, kSmallAdvPx, kFooterTextPx), "a refusal is wider than the footer line");
 
@@ -337,10 +337,14 @@ void PdSpecPage::running_row(int index, kit::ResultRowSpec &out) {
 
 void PdSpecPage::result_row(int i, kit::ResultRowSpec &out) {
     if (stage_ == Stage::Running) { running_row(i, out); return; }
-    if (i == 0) { spectext::claim_row(claim_, res_sel_ == 0, row_text_, out); return; }   // the Claim row opens CAPS
-    const int t = spectext::view_tool(i - 1);   // the rows are grouped for reading; the cells keep the record's order
-    spectext::tool_row(i - 1, cell_at(t), i == res_sel_, row_text_, out, fails_at(t));
-    if (i == 1) out.section = false;   // CAPS opened on the Claim row
+    spectext::pair_head(i, out);
+    for (int h = 0; h < 2; h++) {
+        const int item = spectext::pair_item(i, h, true);
+        if (item < 0) return;
+        if (item == 0) { spectext::claim_unit(claim_, res_sel_ == 0, row_text_[h], out); continue; }
+        const int t = spectext::view_tool(item - 1);   // grouped for reading; the cells keep the record's order
+        spectext::tool_unit(item - 1, cell_at(t), item == res_sel_, row_text_[h], out, h, fails_at(t));
+    }
 }
 
 void PdSpecPage::result_row_fn(void *ctx, int index, kit::ResultRowSpec &out) { static_cast<PdSpecPage *>(ctx)->result_row(index, out); }
@@ -486,7 +490,7 @@ void PdSpecPage::paint_review(uint32_t now_ms) {
     put_kv(2, t.view(), !ctx_.pm_online ? kDim : ma > sc::kLoadAbortMa ? kCaution : kAmp);
 
     if (confirm_until_ != 0) {
-        pg::draw_countdown(action_, K2_P("CONFIRM"), confirm_until_, now_ms);
+        pg::draw_countdown(action_, K2_PSV("START?"), confirm_until_, now_ms);
     } else {
         action_.draw_idle(K2_P("START"), kHint, nullptr, !session().self_supplied() && focus_ == kFocusStart);
     }
@@ -754,8 +758,8 @@ void PdSpecPage::paint_results() {
             s.put("  ").put(cstr);
         kit::text_cell(c, kSmall, 6, runlay::kResBestY, kResSumChars, kit::CellAlign::Left, false, s.view(), ink);
     }
-    grid_.set_count(kGridRows);
-    grid_.show(res_sel_);
+    grid_.set_count(spectext::kPairRows);
+    grid_.show(spectext::pair_pos(res_sel_, true).row);
     grid_.draw();
 }
 
@@ -840,7 +844,7 @@ bool PdSpecPage::on_results(Event e) {
         go(Stage::Review);
         return true;
     case Button::Minus:
-    case Button::Plus: step(e.button, res_sel_, kGridRows); return true;
+    case Button::Plus: step(e.button, res_sel_, kItems); return true;
     case Button::Ok: {   // the check's value and limit, over the counter strip; the Claim row: the first rule missed
         if (res_sel_ == 0) {
             const CapsCells caps = caps_cells();
@@ -880,6 +884,7 @@ bool PdSpecPage::on_results(Event e) {
                 } else if (nf > 0) {
                     StrBuf<48> compact;
                     if (order) spectext::put_word(compact, check_id, cell.value, cell.b, cell.lo);
+                    else if (nf > 1) compact.put_u32(nf).put(K2_P(" fails"));   // the cell reads the value: how often and where
                     else put_measured(compact);
                     compact.put(", ").put(w.view());
                     if (compact.size() <= static_cast<std::size_t>(kToastCells)) {
@@ -1109,7 +1114,7 @@ Strip PdSpecPage::labels() const {
         l[Button::Minus] = l[Button::Plus] = l[Button::Ok] = sl::None;
         break;
     case Stage::Results:
-        l = list_strip(l, res_sel_, kGridRows);
+        l = list_strip(l, res_sel_, kItems);
         l[Button::Ok] = sl::ViewShare;   // OK toasts the value and limit, Long OK the share (held OK reads "Share")
         break;
     case Stage::Detail: break;

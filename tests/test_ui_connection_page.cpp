@@ -2946,7 +2946,7 @@ static void test_cable_identity_positive_chips_and_no_trunc() {
     expected.name = text::conn::kSliceTagCable;
     expected.dim = ui.link().cable_stale();
     expected.head.put("5A 20V");
-    expected.add("100W", kit::Ident::Solid);
+    expected.add("100W", kit::Ident::Plain);
     expected.add("2.0", kit::Ident::Outline);
     expected.line.put("2E99:0000 Baseus, passive");
     CHECK(matches_ident(expected));
@@ -2955,7 +2955,7 @@ static void test_cable_identity_positive_chips_and_no_trunc() {
     with_no_epr.name = text::conn::kSliceTagCable;
     with_no_epr.dim = ui.link().cable_stale();
     with_no_epr.head.put("5A 20V");
-    with_no_epr.add("100W", kit::Ident::Solid);
+    with_no_epr.add("100W", kit::Ident::Plain);
     with_no_epr.add("no EPR", kit::Ident::Outline);
     with_no_epr.line.put("2E99:0000 Baseus, passive");
     CHECK(!matches_ident(with_no_epr));
@@ -4305,16 +4305,34 @@ static void test_tools_ring_position_and_triggers() {
     CHECK_EQ(ui.menu() == Menu::Tools, true);
     CHECK_EQ(ui.ring_view(), true);
     CHECK_EQ(ui.page_index(), kMenuPageBase + static_cast<uint8_t>(Menu::Tools));
-    // Enter 7 TOOLS -> PD section (Trigger, PD Limit, PD Spec, PD Stress), then Other (Battery, Spoof, ...).
+    // Enter 7 TOOLS -> Charger section (Scan protocols, Trigger, PD Limit, PD Spec, PD Stress), then Other (Battery, Spoof, ...).
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
     settle(ui, t);
     CHECK_EQ(ui.ring_view(), false);
     CHECK_EQ(ui.context().keep.tools_sel, 0);
+    // Scan protocols heads the list; Back returns to Tools, entered on its row, a long Back to the Tools ring page.
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
+    settle(ui, t);
+    CHECK_EQ(ui.menu() == Menu::Count && ui.page() == Page::ChargerTest, true);
+    ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
+    settle(ui, t);
+    CHECK_EQ(ui.menu() == Menu::Tools && !ui.ring_view(), true);
+    CHECK_EQ(ui.context().keep.tools_sel, 0);
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
+    settle(ui, t);
+    CHECK_EQ(ui.page() == Page::ChargerTest, true);
+    ui.on_button(Button::Back, ButtonEvent::Long, t += 50);
+    settle(ui, t);
+    CHECK_EQ(ui.menu() == Menu::Tools && ui.ring_view(), true);
+    ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
+    settle(ui, t);
+    ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
+    CHECK_EQ(ui.context().keep.tools_sel, 1);
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
     CHECK_EQ(ui.menu() == Menu::Trigger, true);   // one Trigger (PD offers and FC modes)
     ui.on_button(Button::Back, ButtonEvent::Short, t += 50);
     CHECK_EQ(ui.menu() == Menu::Tools, true);
-    for (int i = 0; i < ToolsPage::kPdItems; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
+    for (int i = 1; i < ToolsPage::kPdItems; i++) ui.on_button(Button::Plus, ButtonEvent::Short, t += 50);
     CHECK_EQ(ui.context().keep.tools_sel, ToolsPage::kPdItems);
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 50);
     CHECK_EQ(ui.menu() == Menu::Battery, true);

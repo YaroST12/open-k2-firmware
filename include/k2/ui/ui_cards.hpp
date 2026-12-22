@@ -189,7 +189,7 @@ private:
     std::uint8_t *spec_w() { return reinterpret_cast<std::uint8_t *>(steps_.data()); }
     report_card::RunSeen spec_seen_ K2_BSS_ZERO;
     report_card::Context spec_now_ K2_BSS_ZERO;   // the K2's boots / uptime when the section was read: the seen line's age holds still across repaints
-    StrBuf<24> spec_text_;          // a spec row's value text (valid until the next row callback)
+    StrBuf<12> spec_text_[2];       // a spec row's value texts (valid until the next row callback)
     kit::ResultGrid grid_;
     report_card::deep::MiSection mi_ K2_BSS_ZERO;   // the open card's Xiaomi section (chain 0: none)
     CardNotes notes_;               // the open card's NOTES rows

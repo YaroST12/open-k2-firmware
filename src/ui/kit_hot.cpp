@@ -393,6 +393,7 @@ uint32_t RowList::row_sig_cb(void *ctx, int index) {
                        (static_cast<uint32_t>(r.section_before) << 19) | (static_cast<uint32_t>(r.tail_units) << 20) |
                        (static_cast<uint32_t>(r.tail_icons) << 21) | (static_cast<uint32_t>(r.tail_icon[0]) << 22) |
                        (static_cast<uint32_t>(r.tail_icon[1]) << 26));
+    if (r.head) h = mix_u32(h, 1u);
     h = mix_u32(h, r.marker_color | (static_cast<uint32_t>(r.text_color) << 16));
     h = mix_u32(h, r.tail_color | (static_cast<uint32_t>(r.tail_tint) << 16));
     h = mix(h, r.text);
@@ -410,7 +411,7 @@ void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, Field &)
     // The dense look (init_dense): font 12, the dense columns, a heading row, col2 after the text or in the list's column.
     const bool dense = self->dense_, head = dense && sp.section_before;
     const RowGeo &g = kRowGeo[dense];
-    const Font &f = *g.font;
+    const Font &f = sp.head ? kLabelFont : *g.font;
     const int16_t y = r.y, pitch = self->pitch_;
     const int16_t tail_x = g.tail_x, mark_x = g.mark_x, msz = g.mark;
     const int16_t my = static_cast<int16_t>(y + g.mark_dy);
@@ -419,6 +420,7 @@ void RowList::draw_row_cb(void *ctx, int index, const Rect &r, bool hi, Field &)
     const uint16_t bar_col = kFocusBar;
     const uint16_t dim = hi ? kOnFocusDim : kDim;
     const uint16_t col2_ink = dense && sp.marker == Marker::None && sp.marker_color ? sp.marker_color : dim;
+    if (sp.head) sp.text_color = dim;
     if (head) { sp.marker = Marker::None; sp.text_color = sp.tail_color = dim; }
     if (hi && !bar) {
         sp.text_color = kOnFocus;

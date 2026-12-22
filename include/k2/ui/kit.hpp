@@ -258,6 +258,7 @@ struct RowSpec {
     uint16_t tail_tint = 0;      // non-zero: the tail is a 12 px pill on this fill (text in tail_color) instead of plain text
     bool tail_yields = false;    // the tail is a hint: it is left out when `text` would not fit beside it (the text then runs up to the scroll lane)
     bool section_before = false; // draw a 2 px kRule divider at the top of this row (separating a pinned top section)
+    bool head = false;           // a group heading, never focused: a font-12 overline in kDim (its text in upper case), so it does not read as a blocked row
     bool tail_units = false;     // the tail's quantities wear their unit colours (V kVolt, A kAmp, W kWatt), the rest tail_color
     bool tail_icons = false;     // two verdict markers in a fixed column at the right (kTailIconX0, kTailIconX1) instead of a tail
     uint8_t tail_icon[2] = {};   // their Verdict values (None = the dim empty look); the text runs up to kTailIconX0 - 4
@@ -435,8 +436,8 @@ struct Ident {
     // Last: the LAST pill of a past session's read; Warn: a caution chip; Neutral: a plain fact chip (cable R);
     // Plain: a normal state as dim text, no pill (pills are for exceptions)
     // Offer: an offer kind the source has (PPS, AVS, EPR), filled in the kind's colour like the kit badge
-    enum Kind : uint8_t { Solid, Outline, Ok, Volt, Last, Warn, Neutral, Plain, Offer };
-    struct Chip { StrBuf<13> t; Kind k = Solid; };   // 12 cells: "21.12V 3.25A", "3.2 Gen2 10G"
+    enum Kind : uint8_t { Outline, Ok, Volt, Last, Warn, Neutral, Plain, Offer };
+    struct Chip { StrBuf<13> t; Kind k = Plain; };   // 12 cells: "21.12V 3.25A", "3.2 Gen2 10G"
     const char *name = "";   // the heading: CHARGER, CABLE, SINK, BATTERY, K2
     StrBuf<16> head;   // the headline row
     bool dim = false;
@@ -622,6 +623,8 @@ constexpr int16_t kResultRowH = 26, kResultRowHCur = 40;    // volt-only and wit
 // of the rule and the tallest verdict part (a volt-only row under a section rule: 26 - 1).
 constexpr int kMarkRowMaxPx = run_mark_px(208 - kResultLabelMinW - 1, kResultRowH - 1);
 constexpr int16_t kResultSectionH = 2;                      // the rule above a family's first row
+// A pair row (ResultRowSpec::label_w == kResultPair): two units side by side, each a left-aligned label and one cell on its half of the row.
+constexpr int16_t kResultPair = -1, kResultPairLabelW = 50;
 struct ResultCell {
     Verdict verdict = Verdict::Pending;
     std::string_view label;     // the volt text ("5V"), or the reason on a lone never-ran cell
@@ -636,6 +639,8 @@ struct ResultRowSpec {
     bool focus = false;         // the unit under the cursor
     int16_t label_w = 0;        // 0: the kResultLabelW strip, label right-aligned; else a column this wide, label left-aligned at x6
     std::string_view heading;   // the row's group: with section, a kResultHeadH overline replaces the 2 px rule (a pinned grid shows it on top)
+    std::string_view label2;    // a pair row's right unit (cells[1]; n 1: the right half is blank)
+    bool focus2 = false;
     uint8_t label_kind = 0;     // an OfferKind: the label is that badge, grey while no cell is offered or run (the charger test's grids only)
     Verdict label_mark = Verdict::None;   // not None: a deep sweep of the unit ran: "+S" after the label or kind badge ("PPS+S", "SCP+S")
                                           // in the worst sweep's verdict ink

@@ -1213,8 +1213,8 @@ void CardsPage::grid_row_fn(void *self, int index, kit::ResultRowSpec &out) {
 // The focused unit's lines on screen (its first line kept when the unit is taller than the window), then the changed rows.
 void CardsPage::paint_grid() {
     if (mode_ == Mode::Spec) {
-        grid_.set_count(int(specsec::kToolCells));
-        grid_.show(row_);
+        grid_.set_count(spectext::kPairRows);
+        grid_.show(spectext::pair_pos(row_, false).row);
     } else if (steps_n_ > 0) {
         grid_.set_count(int(compact_line_n_) + notes_.n);
         grid_.show(row_);
@@ -1273,16 +1273,21 @@ bool CardsPage::spec_only() {
     return cur_has_spec_ && !cards_has_test(cur_);
 }
 
-// One check of the open card's section, as the tool's Results lists it (a section that cannot be read shows every check pending).
+// Two checks of the open card's section, as the tool's Results lists it (a section that cannot be read shows every check pending).
 void CardsPage::spec_row_fn(void *self, int index, kit::ResultRowSpec &out) {
     CardsPage &p = *static_cast<CardsPage *>(self);
-    if (index < 0 || index >= int(specsec::kToolCells)) return;
-    const auto t = std::size_t(spectext::view_tool(index));   // grouped rows, the record's cells
-    const specsec::Cell cell = p.spec_no_ ? specsec::get_cell(p.spec_w(), p.spec_n_, t) : specsec::Cell{};
-    spectext::tool_row(index, cell, index == p.row_, p.spec_text_, out, p.spec_no_ ? specsec::get_fails(p.spec_w(), p.spec_n_, t) : 0u);
+    out = {};
+    spectext::pair_head(index, out);
+    for (int h = 0; h < 2; h++) {
+        const int v = spectext::pair_item(index, h, false);
+        if (v < 0) return;
+        const auto t = std::size_t(spectext::view_tool(v));   // grouped rows, the record's cells
+        const specsec::Cell cell = p.spec_no_ ? specsec::get_cell(p.spec_w(), p.spec_n_, t) : specsec::Cell{};
+        spectext::tool_unit(v, cell, v == p.row_, p.spec_text_[h], out, h, p.spec_no_ ? specsec::get_fails(p.spec_w(), p.spec_n_, t) : 0u);
+    }
 }
 
-// The PD SPEC section: a verdict cell and the title, "PD SPEC" with the tally under them, then a row per check (one ResultGrid).
+// The PD SPEC section: a verdict cell and the title, "PD SPEC" with the tally under them, then the checks two to a row (one ResultGrid).
 void CardsPage::paint_spec() {
     const Surface &c = ctx_.content;
     if (nums_[idx_] != grid_no_) load_cur();   // not when the section holds the steps' room: load_cur would read them over it
@@ -1434,7 +1439,7 @@ void CardsPage::paint_delete(uint32_t now_ms, bool full) {
     }
     if (confirm_until_ != 0 && int32_t(now_ms - confirm_until_) >= 0) confirm_until_ = 0;   // the window closed
     if (confirm_until_ != 0) {
-        pg::draw_countdown(action_, K2_PSV("CONFIRM"), confirm_until_, now_ms);
+        pg::draw_countdown(action_, K2_PSV("DELETE?"), confirm_until_, now_ms);
     } else {
         uint16_t g[rc::kMaxLists];
         const std::size_t lists = n_ > 0 ? rc::hw::group(nums_[idx_], g) : 1;   // the shown list is the one that goes

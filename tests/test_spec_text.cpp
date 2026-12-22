@@ -114,19 +114,19 @@ static void test_cell_text() {
     // Pass: the value alone.
     CHECK_EQ(static_cast<int>(spectext::cell_view(0, cell_of(sc::Verdict::Pass, 0, 123), s, shown)), static_cast<int>(kit::Verdict::Pass));
     CHECK_COND(shown == "12.3ms");   // AcceptTime is in us: 123 x 0.1 ms
-    // Fail: the value and the count.
+    // Fail: the value; the toast has the count.
     s.clear();
     CHECK_EQ(static_cast<int>(spectext::cell_view(8, cell_of(sc::Verdict::Fail, 3, 505), s, shown)), static_cast<int>(kit::Verdict::Fail));
-    CHECK_COND(shown == "5.05V, 3 fail");
-    // Unverified: the number, no pass/fail look.
+    CHECK_COND(shown == "5.05V");
+    // Unverified: the number as a note.
     s.clear();
-    CHECK_EQ(static_cast<int>(spectext::cell_view(11, cell_of(sc::Verdict::Unverified, 0, 40), s, shown)), static_cast<int>(kit::Verdict::None));
+    CHECK_EQ(static_cast<int>(spectext::cell_view(11, cell_of(sc::Verdict::Unverified, 0, 40), s, shown)), static_cast<int>(kit::Verdict::Noted));
     CHECK_COND(!shown.empty());
-    // Marginal (an Unverified cell on a wire-allowance row): the word, then the value; the toast names it and its limit.
+    // Marginal (an Unverified cell on a wire-allowance row): the value, whole ms from 100 on; the toast names it and its limit.
     s.clear();
     CHECK_EQ(static_cast<int>(spectext::cell_view(int(sc::Check::PpsPsRdy), cell_of(sc::Verdict::Unverified, 3, 2780), s, shown)),
-             static_cast<int>(kit::Verdict::None));
-    CHECK_COND(shown == "marginal 278.0ms");
+             static_cast<int>(kit::Verdict::Noted));
+    CHECK_COND(shown == "278ms");
     {
         specsec::Cell m = cell_of(sc::Verdict::Unverified, 3, 2780);
         m.hi = 2770;
@@ -135,24 +135,24 @@ static void test_cell_text() {
         CHECK_COND(t.view().starts_with("Marginal 278.0ms"));
         CHECK_COND(t.view().find("fail") == std::string_view::npos);
     }
-    // Skip: the reason, struck out by the grid.
+    // Skip: the dash glyph (no text); the toast has the reason.
     s.clear();
     CHECK_EQ(static_cast<int>(spectext::cell_view(9, cell_of(sc::Verdict::Skip, 0, 0, sc::Skip::NoPps), s, shown)), static_cast<int>(kit::Verdict::Skip));
-    CHECK_COND(shown == sc::skip_name(sc::Skip::NoPps));
+    CHECK_COND(shown.empty());
     // Pending: an empty cell.
     s.clear();
     CHECK_EQ(static_cast<int>(spectext::cell_view(9, cell_of(sc::Verdict::Pending, 0, 0), s, shown)), static_cast<int>(kit::Verdict::Pending));
     CHECK_COND(shown.empty());
-    // The same cell in a nutshell: the most extreme value any cell can hold still fits the 24-byte buffer whole.
+    // The same cell in a nutshell: the most extreme value any cell can hold still fits a half-row cell (8 characters).
     s.clear();
     spectext::cell_view(0, cell_of(sc::Verdict::Fail, 255, -32766), s, shown);
-    CHECK_COND(shown == "-3276.6ms, 255 fail");
+    CHECK_COND(shown == "-3277ms");
     s.clear();
     spectext::cell_view(8, cell_of(sc::Verdict::Fail, 255, -32766), s, shown);
-    CHECK_COND(shown == "-327.66V, 255 fail");
+    CHECK_COND(shown == "-327.66V");
     s.clear();
     spectext::cell_view(8, cell_of(sc::Verdict::Fail, 255, specsec::kUnseen), s, shown);
-    CHECK_COND(shown == "not seen, 255 fail");
+    CHECK_COND(shown == "never");
 }
 
 // OK on a Results row toasts the value and its limit, a skip's reason, or what an inferred limit means (at most kToastCells).
@@ -165,7 +165,7 @@ static void test_check_toast() {
     a.n = 4; a.fails = 2; a.worst = 5050; a.lo = 4750; a.hi = 5250; a.a = 0x02; a.b = 3;
     const specsec::Cell kept = specsec::cell_of(sc::Check::Accuracy, a);
     CHECK_EQ(int(spectext::check_toast(8, kept, s)), int(FooterTone::Error));
-    CHECK_COND(s.view() == "5.05V, wants 4.75V-5.25V");   // ", 2 fails" would pass 30 cells: dropped
+    CHECK_COND(s.view() == "4.75V-5.25V, 2 fails");   // all three would pass 30 cells: the cell reads the value
     sc::Agg m;
     m.n = 2; m.fails = 3; m.worst = 18200; m.hi = 15000;
     CHECK_EQ(int(spectext::check_toast(0, specsec::cell_of(sc::Check::AcceptTime, m), s)), int(FooterTone::Error));
@@ -483,8 +483,8 @@ static void test_caps_rule_words() {
         StrBuf<48> t, v;
         std::string_view shown;
         const kit::Verdict kv = spectext::cell_view(static_cast<int>(sc::Check::PdpAvs), c, t, shown);
-        CHECK_COND(shown == "15-20V want 5A");
-        CHECK_EQ(int(kv), int(r32 ? kit::Verdict::Fail : kit::Verdict::None));
+        CHECK_COND(shown == (r32 ? "fail" : "note"));   // the words are the toast's
+        CHECK_EQ(int(kv), int(r32 ? kit::Verdict::Fail : kit::Verdict::Noted));
         const FooterTone tone = spectext::check_toast(static_cast<int>(sc::Check::PdpAvs), c, v);   // the finding; a note names its revision
         CHECK_EQ(int(tone), int(r32 ? FooterTone::Error : FooterTone::Info));
         CHECK_COND(v.view().substr(0, 14) == "15-20V want 5A" || v.view() == "note, R3.2 rule");
@@ -512,7 +512,10 @@ static void test_caps_rule_words() {
         std::string_view shown2;
         StrBuf<20> t2;
         spectext::cell_view(static_cast<int>(sc::Check::PdpAvs), back.cells[specsec::kCells - 3], t2, shown2);
-        CHECK_COND(shown2 == "15-20V want 5A");
+        CHECK_COND(shown2 == "note");
+        t2.clear();
+        spectext::put_word(t2, static_cast<int>(sc::Check::PdpAvs), back.cells[specsec::kCells - 3].value, back.cells[specsec::kCells - 3].b, back.cells[specsec::kCells - 3].lo);
+        CHECK_COND(t2.view() == "15-20V want 5A");
     }
 }
 
@@ -525,7 +528,7 @@ static void test_pdp_fail_look_on_the_grid() {
     for (const sc::Verdict v : {sc::Verdict::Fail, sc::Verdict::Unverified}) {
         StrBuf<24> t;
         kit::ResultRowSpec spec;
-        spectext::tool_row(static_cast<int>(row), specsec::make_cell(v, sc::Skip::None, v == sc::Verdict::Fail ? 1 : 0, 100), false, t, spec);
+        spectext::tool_unit(static_cast<int>(row), specsec::make_cell(v, sc::Skip::None, v == sc::Verdict::Fail ? 1 : 0, 100), false, t, spec, 0);
         const kit::Verdict kv = spec.cells[0].verdict;
         const kit::VerdictStyle st = kit::verdict_style(kv);
         if (v == sc::Verdict::Fail) {

@@ -27,7 +27,7 @@ void test_classic_values() {
     CHECK_EQ(p.rule, 0x2945);
     CHECK_EQ(p.ink, 0xFFFF);
     CHECK_EQ(p.ink2, 0x8410);
-    CHECK_EQ(p.ink3, 0x4208);
+    CHECK_EQ(p.ink3, 0x630C);
     CHECK_EQ(p.focus, 0x0146);
     CHECK_EQ(p.focus_bar, 0x07FF);
     CHECK_EQ(p.accent, 0x07FF);

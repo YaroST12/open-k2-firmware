@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// The source list in one line, for the tool pages' Review ("PD 20V5A PPS 21V"): the highest fixed level with its current, then the widest
+// The source list in one line, for the tool pages' Review ("PD 20V 5A PPS 21V"): the highest fixed level with its current, then the widest
 // PPS range's top. Shared by PD Stress and PD Spec.
 #pragma once
 #include <cstddef>
@@ -23,7 +23,7 @@ void put_charger_line(StrBuf<N> &s, const pd::SourceCaps &caps, std::size_t max_
     char t[12];
     StrBuf<24> line;
     if (fixed) {
-        line.put("PD ").put({t, static_cast<std::size_t>(home::fmt_level(t, fixed->max_mv))}).put_char('V');
+        line.put("PD ").put({t, static_cast<std::size_t>(home::fmt_level(t, fixed->max_mv))}).put("V ");
         line.put({t, static_cast<std::size_t>(home::fmt_level(t, fixed->max_ma))}).put_char('A');
     }
     if (pps) {

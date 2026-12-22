@@ -187,10 +187,10 @@ void ToolsPage::lim_paint() {
             go_.init({c.x, c.y, gw, c.h}, ty, th);
             off_.init({static_cast<int16_t>(c.x + gw), c.y, static_cast<int16_t>(c.w - gw), c.h}, ty, th);
         }
-        if (confirmed_for(1u)) pg::draw_countdown(go_, tx::kLimGo, confirm_until_, ctx_.now);
+        if (confirmed_for(1u)) pg::draw_countdown(go_, "SET?", confirm_until_, ctx_.now);
         else go_.draw_idle(tx::kLimGo, ctx_.ui->pd_limit_link_live() ? tx::kLimGoLive : std::string_view{}, nullptr, csel_ == 0);
         if (armed) {
-            if (confirmed_for(0u)) pg::draw_countdown(off_, tx::kLimGoOff, confirm_until_, ctx_.now);
+            if (confirmed_for(0u)) pg::draw_countdown(off_, "OFF?", confirm_until_, ctx_.now);
             else off_.draw_idle(tx::kLimGoOff, {}, nullptr, csel_ == 1);
         }
         y = static_cast<int16_t>(ty + th);

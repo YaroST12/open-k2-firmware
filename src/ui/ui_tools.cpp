@@ -114,7 +114,8 @@ constexpr Act kCharger[] = {
 #endif
 };
 constexpr Act kTools[] = {
-    // PD section (ToolsPage inserts PD Limit right after Trigger)
+    // Charger section (ToolsPage inserts PD Limit right after Trigger)
+    {text::kTestChg, K::Page, pg(Page::ChargerTest), K2_P("Test PD and FC, no load")},
     {K2_P("Trigger"), K::Tool, 0, nullptr},
 #if K2_PDSPEC
     {text::kTestSpec, K::Tool, 14, nullptr},
@@ -133,7 +134,7 @@ constexpr Act kTools[] = {
     {K2_P("Loop probe"), K::Tool, 12, nullptr},
 #endif
 };
-static_assert(kTools[0].kind == K::Tool && kTools[0].arg == 0, "Trigger heads the PD section");
+static_assert(kTools[0].kind == K::Page && kTools[1].kind == K::Tool && kTools[1].arg == 0, "Scan protocols, then Trigger, head the Charger section");
 static_assert(kTools[kToolsPdBase].kind == K::Menu && kTools[kToolsPdBase].arg == static_cast<uint8_t>(Menu::Battery), "kToolsPdBase ends right before Battery");
 #if K2_LOOPPROBE
 constexpr Act kCable[] = {

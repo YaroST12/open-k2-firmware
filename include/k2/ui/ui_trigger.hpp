@@ -40,7 +40,7 @@ struct Entry {   // 16-bit fields: every value is under 20 V in mV (24 B a row, 
 };
 
 inline constexpr std::array<Entry, kEntries> kList = {{
-    {"Scan",    fc::Proto::Qc2,         Kind::Scan,   0, {0, 0, 0, 0},                 0, 0, 0,         0},
+    {K2_P("Find modes"), fc::Proto::Qc2,   Kind::Scan,   0, {0, 0, 0, 0},                 0, 0, 0,         0},
     {"QC2",     fc::Proto::Qc2,         Kind::Levels, 4, {5000, 9000, 12000, 20000},   0, 0, 0,         9000},
     {"QC3",     fc::Proto::Qc3,         Kind::Range,  0, {0, 0, 0, 0},                 3600, 20000, 200, 9000},
     {"QC3+",    fc::Proto::Qc3Plus,     Kind::Range,  0, {0, 0, 0, 0},                 3600, 12000, 200, 9000},
@@ -54,7 +54,7 @@ inline constexpr std::array<Entry, kEntries> kList = {{
 
 inline const Entry &entry(int i) { return kList[static_cast<std::size_t>(i < 0 ? 0 : i >= kEntries ? kEntries - 1 : i)]; }
 
-// The merged Trigger list (user 2026-12-05): the charger's PD offers (one blocked NoPd row without them), then Scan and the
+// The merged Trigger list (user 2026-12-05): the charger's PD offers (one blocked NoPd row without them), then Find modes and the
 // nine FC modes. A pick is its kind and index, never its row: a re-advertised PD list moves the FC rows under the cursor.
 struct Pick {
     enum Kind : uint8_t { Pd, NoPd, Fc } kind = Pd;
@@ -368,7 +368,7 @@ inline const char *fail_long(fc::Fail f) {
     switch (f) {
     case fc::Fail::Inline: return K2_P("Refused: load or PD active");
     case fc::Fail::NeedConfirm: return K2_P("Press again to confirm");
-    case fc::Fail::OverLimit: return K2_P("Above the 20 V limit");
+    case fc::Fail::OverLimit: return K2_P("Above the 20V limit");
     case fc::Fail::Unsupported: return K2_P("Not supported here");
     case fc::Fail::NoHandshake: return K2_P("Charger did not answer");
     case fc::Fail::NoResponse: return K2_P("No response to request");

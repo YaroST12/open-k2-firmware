@@ -35,7 +35,7 @@ public:
     enum class Stage : uint8_t { Review, Waiting, Running, Results, Detail, Warning, Lists };
 
     static constexpr int kRows = static_cast<int>(specsec::kToolCells);
-    static constexpr int kGridRows = kRows + 1;   // Results: the Claim row first, then a row per check
+    static constexpr int kItems = kRows + 1;   // Results: the Claim first, then the checks, two to a row
     // Running paints at most kRunBudgetPx a tick after its layout (docs/ui/UI_DESIGN.md paint budgets).
     static constexpr int kRunBudgetPx = 6000;
 
@@ -119,7 +119,7 @@ private:
     bool laid_ K2_BSS_INIT(false);                  // the stage's static part is on screen
     bool hero_fine_ K2_BSS_INIT(false);
     bool foot_shown_ K2_BSS_INIT(false);            // a Caution / Error footer is on screen (its end repaints the stage)
-    uint8_t res_sel_ K2_BSS_INIT(0);                // Results: the grid's row; Warning: the choice
+    uint8_t res_sel_ K2_BSS_INIT(0);                // Results: the unit under the cursor (spectext::pair_item); Warning: the choice
     uint8_t res_stop_ K2_BSS_INIT(0);               // pdspec::Stop of the result on show
     FooterTone foot_tone_ K2_BSS_INIT(FooterTone::Info);
     bool last_known_ K2_BSS_INIT(false);            // last_no_ was read (false: ask again, the first read or the arena was held)
@@ -144,7 +144,7 @@ private:
     StrBuf<28> foot_text_;
     K2_BSS_OBJ(Elem, foot_);
 
-    StrBuf<24> row_text_;                // a grid row's value text (valid until the next callback)
+    StrBuf<12> row_text_[2];             // a grid row's value texts (valid until the next callback)
     StrBuf<28> run_txt_;                 // Running: the live tally labels end to end ("12P2N0F60S")
     StrBuf<24> ltext_;                   // a Lists row's offers (valid until the next callback)
     StrBuf<32> lnote_;                   // and its note

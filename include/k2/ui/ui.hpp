@@ -804,6 +804,7 @@ private:
     bool emk_ask_ K2_BSS_INIT(false);           // take_emk_ask(): the last VCONN miss wants the user's Go before the CC cycle
     bool em_cut_ K2_BSS_INIT(false);
     uint8_t conn_lock_ K2_BSS_INIT(0);          // open_connection / open_place -> build_menu: 0 = none, 1..3 = conn::Tab + 1
+    bool ct_from_tools_ K2_BSS_INIT(false);     // Scan protocols was opened from Tools: Back returns there, not to Link > Charger
     bool conn_actions_next_ K2_BSS_INIT(false); // open_place_actions / open_connection(spoof) -> build_menu: open on Actions sub-page
     bool conn_overview_next_ K2_BSS_INIT(false);// ring_show(Pos::Link) / open_place -> build_menu: open on 3-slice Overview
     bool place_next_ K2_BSS_INIT(false);        // ring_show -> build_menu: the PD diagnosis opens as the Log place

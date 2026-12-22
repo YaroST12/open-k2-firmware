@@ -643,7 +643,7 @@ here only. The status byte 19 (`chained`) is written 0; the settings id of "Then
   confirm; under it the "Last result" row, tail the card's name: Plus focuses it, OK opens that card's PD SPEC section on the Cards page, BACK
   comes back; absent while no card has a section; so results are reachable after a restart) -> Waiting (the Rd is on, VBUS at 48 px, the give-up clock and a three-line checklist; BACK gives up) -> Running (family and item over
   a ProgressBar, pass / fail / skip counters, VBUS at 48 px with a word for the keep-alive and reset families, the item's min / elapsed / max;
-  BACK reads Stop) -> Results (the counters and a ResultGrid, one row per check with its worst value) (grouped under family headings; OK on a row toasts its worst value, limit and fail count; the Detail page is gone since 1.4.0). Leaving the page while it waits gives up the wait; a run in flight goes on
+  BACK reads Stop) -> Results (the counters and a ResultGrid, two checks to a row, each with its worst value) (grouped under family headings; OK on a row toasts its worst value, limit and fail count; the Detail page is gone since 1.4.0). Leaving the page while it waits gives up the wait; a run in flight goes on
   (`PdSpecSession` is resident in `Ui`) and every other page shows the one-line footer.
 - **Checks:** 41, in six groups (`specsec::kToolOrder`, `kToolGroupSize` 5 / 9 / 10 / 7 / 2 / 8): Caps (the PDO order, the R3.3 power rules), Fixed
   (the transition walk), PPS, AVS, Timeout (the PPS and EPR keep-alives), Reset (the observer, the K2's Hard Reset, the detach). A cell is a

@@ -7,8 +7,11 @@
 #include <string_view>
 
 #include "k2/pd/diag_live.hpp"
+#include "k2/drivers/fusb302.hpp"
+#include "k2/ui/home_model.hpp"
 #include "k2/ui/trunc.hpp"
 #include "k2/ui/ui.hpp"
+#include "k2/ui/ui_pages.hpp"
 #include "k2/ui/ui_style.hpp"
 #include "k2/ui/ui_widgets.hpp"
 
@@ -115,7 +118,35 @@ unsigned DiagnosisPage::skip() const { return place_ && screen::names_top_findin
 
 int DiagnosisPage::rows() const {
     const unsigned n = screen::row_count(live::report()) - skip();
-    return n ? static_cast<int>(n) : 1;
+    return n ? static_cast<int>(n) + facts() : 1;
+}
+
+int DiagnosisPage::findings() const { return static_cast<int>(live::report().n - skip()); }
+
+bool DiagnosisPage::contract_row() const {
+    if (live::state() != live::State::Open) return false;
+    const pd::SinkStatus &sk = fusb302::sink_status();
+    return fusb302::contract().valid || sk.state == pd::SinkState::Ready || sk.held;
+}
+
+int DiagnosisPage::facts() const { return !place_ || live::report().empty ? 0 : contract_row() ? 2 : 1; }
+
+void DiagnosisPage::fact_row(Fact f, kit::RowSpec &out) {
+    row_ = {};   // its note holds the tail's text: a fact has no note
+    std::size_t n = 0;
+    if (f == Fact::Contract) {
+        strpack::assign_sv(out.text, K2_P("Contract"));
+        home::ProtoText t;
+        home::format_proto(home::live_proto(ctx_, ctx_.pm), t);
+        StrBuf<32> s;
+        s.put(t.tag.view()).put_char(' ').put(t.value.view());
+        n = s.view().copy(row_.note.data(), row_.note.size());
+    } else {
+        strpack::assign_sv(out.text, K2_P("Session"));
+        n = static_cast<std::size_t>(home::fmt_elapsed(row_.note, live::report().dur_ms / 1000u));
+    }
+    out.tail = {row_.note.data(), n};
+    out.tail_color = kText;
 }
 
 void DiagnosisPage::draw_static() {
@@ -152,6 +183,14 @@ void DiagnosisPage::row_fn(void *self, int index, bool focused, kit::RowSpec &ou
     auto *p = static_cast<DiagnosisPage *>(self);
     out = kit::RowSpec{};
     const diag::Report &r = live::report();
+    if (const int f = index - p->findings(), nf = p->facts(); f >= 0 && nf) {
+        if (f < nf) {
+            out.marker = kit::Marker::Verdict;   // the dim empty mark, as the lanes
+            p->fact_row(nf == 2 && f == 0 ? Fact::Contract : Fact::Session, out);
+            return;
+        }
+        index -= nf;
+    }
     if (!screen::row(r, static_cast<unsigned>(index) + p->skip(), p->row_)) {   // no session yet: the waiting row
         out.marker = kit::Marker::Verdict;   // the dim empty mark (Verdict::None)
         strpack::assign_sv(out.text, kWaitText);
@@ -183,10 +222,10 @@ void DiagnosisPage::update(uint32_t now_ms) {
     ctx_.rows.set_count(list_rows());
     ctx_.rows.select(sel_);
     ctx_.rows.draw(now_ms, bg);
-    if (bg && bg->more) return;
+    if (place_ || (bg && bg->more)) return;
     char v[screen::kVerdictChars + 8];
     screen::verdict(r, v);
-    // The verdict toasts once when it changes and times out: the rows' verdict cells (and the Log's stamp) carry it after.
+    // The verdict toasts once when it changes and times out: the rows' verdict cells carry it after. The Log's stamp says it all along.
     status_toast(ctx_.toast, now_ms, toast_sig_, verdict_tone(r), v);
 }
 

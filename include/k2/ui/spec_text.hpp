@@ -107,8 +107,49 @@ static_assert([] {
 }(), "the Results rows list every check once, and the groups cover them");
 constexpr int view_tool(int v) { return kViewTool[static_cast<std::size_t>(v)]; }
 
-// A skip reason as the lone grid cell (font 16, 150 px).
-static_assert(fits_px_p(kSmallAdvPx, sc::skip_name(sc::Skip::NoEprProof), 150), "a skip reason is wider than its cell");
+// The grid pairs a group's checks two to a row (kit pair rows), left to right; the Results page's Claim takes the first place of CAPS.
+// An item is what the cursor steps over: with `claim` 0 is the Claim and i the view row i - 1, else the view row itself.
+constexpr int group_rows(std::size_t g) { return (kViewGroupSize[g] + 1) / 2; }
+static_assert((kViewGroupSize[0] & 1) == 1, "the Claim fills the odd place of CAPS: as many rows with it as without");
+inline constexpr int kPairRows = [] {
+    int n = 0;
+    for (std::size_t g = 0; g < std::size(kViewGroupSize); ++g) n += group_rows(g);
+    return n;
+}();
+struct PairPos { int row; int half; };
+constexpr PairPos pair_pos(int item, bool claim) {
+    int row = 0;
+    for (std::size_t g = 0; g < std::size(kViewGroupSize); ++g) {
+        const int n = kViewGroupSize[g] + (g == 0 && claim ? 1 : 0);
+        if (item < n) return {row + item / 2, item & 1};
+        item -= n;
+        row += group_rows(g);
+    }
+    return {kPairRows - 1, 0};
+}
+// The item at a row's half (-1: none), and the row's group.
+constexpr int pair_item(int row, int half, bool claim, std::size_t* group = nullptr) {
+    int first = 0;
+    for (std::size_t g = 0; g < std::size(kViewGroupSize); ++g) {
+        const int n = kViewGroupSize[g] + (g == 0 && claim ? 1 : 0);
+        if (row < group_rows(g)) {
+            if (group) *group = g;
+            const int p = row * 2 + half;
+            return p < n ? first + p : -1;
+        }
+        row -= group_rows(g);
+        first += n;
+    }
+    return -1;
+}
+static_assert([] {
+    for (const bool claim : {false, true})
+        for (int i = 0; i < static_cast<int>(kViewRows) + claim; ++i) {
+            const PairPos p = pair_pos(i, claim);
+            if (pair_item(p.row, p.half, claim) != i) return false;
+        }
+    return true;
+}(), "pair_pos and pair_item agree");
 
 inline void put_int(StrBufBase& s, std::int32_t v) {
     if (v < 0) s.put_char('-');
@@ -263,9 +304,16 @@ inline bool put_where(int k, std::uint8_t a, std::uint8_t b, StrBufBase& s) {
     return true;
 }
 
-// The grid cell of one check (one wide VerdictCell). `text` holds the number; `shown` is what the cell prints.
-//   skip: the reason, struck out. pending: empty. unverified (an inferred limit): the number, no pass/fail look.
-//   pass / fail: the number, then ", N fail" when it failed.
+// One measured value for a half-row cell: at most 6 characters for what a charger does (a whole ms from 100 ms on), 8 at worst.
+inline void put_short(StrBufBase& s, sc::Unit u, std::int32_t v) {
+    if (v >= static_cast<std::int32_t>(sc::kNever)) { s.put(K2_P("never")); return; }
+    if (u == sc::Unit::Us && (v >= 99950 || v <= -99950)) { put_int(s, (v + (v < 0 ? -500 : 500)) / 1000); s.put("ms"); return; }
+    put_value(s, u, v);
+}
+
+// The grid cell of one check (a half-row VerdictCell). `text` holds the number; `shown` is what the cell prints.
+//   skip: the dash the counter strip counts skips with. pending: empty. pass / fail / unverified (an inferred limit, a note): the worst value.
+//   A word check: "ok", "fail" or "note". The reason, the limit, the fail count and the words are the OK toast's.
 // `fails`: the true count of a tool cell (the Cell's own saturates at 255); kCellFails = the cell's own.
 inline constexpr unsigned kCellFails = ~0u;
 inline kit::Verdict cell_view(int check, const specsec::Cell& c, StrBufBase& text, std::string_view& shown, unsigned fails = kCellFails) {
@@ -273,27 +321,16 @@ inline kit::Verdict cell_view(int check, const specsec::Cell& c, StrBufBase& tex
     const sc::Unit u = sc::kDefs[static_cast<std::size_t>(check)].unit;
     text.clear();
     shown = {};
-    if (is_order(check) && c.measured()) {
-        put_word(text, check, c.value, c.b, c.lo);
-        shown = text.view();
-        return c.verdict() == sc::Verdict::Fail ? kit::Verdict::Fail : c.verdict() == sc::Verdict::Pass ? kit::Verdict::Pass : kit::Verdict::None;
+    const sc::Verdict v = c.verdict();
+    if (v == sc::Verdict::Skip) return kit::Verdict::Skip;
+    if (v == sc::Verdict::Pending) return kit::Verdict::Pending;
+    if (is_order(check)) {
+        shown = v == sc::Verdict::Pass ? "ok" : v == sc::Verdict::Fail ? "fail" : "note";
+        return v == sc::Verdict::Pass ? kit::Verdict::Pass : v == sc::Verdict::Fail ? kit::Verdict::Fail : kit::Verdict::Noted;
     }
-    switch (c.verdict()) {
-        case sc::Verdict::Skip: shown = sc::skip_name(c.skip()); return kit::Verdict::Skip;
-        case sc::Verdict::Pending: return kit::Verdict::Pending;
-        case sc::Verdict::Unverified:
-            if (sc::marginal_check(static_cast<sc::Check>(check))) text.put(K2_P("marginal "));   // over by no more than the wire allowance
-            put_value(text, u, specsec::dequantize(u, c.value));
-            shown = text.view();
-            return kit::Verdict::None;
-        case sc::Verdict::Pass:
-        case sc::Verdict::Fail:
-            put_value(text, u, specsec::dequantize(u, c.value));
-            if (nf) text.put(", ").put_u32(nf).put(K2_P(" fail"));
-            shown = text.view();
-            return nf ? kit::Verdict::Fail : kit::Verdict::Pass;
-    }
-    return kit::Verdict::None;
+    put_short(text, u, specsec::dequantize(u, c.value));
+    shown = text.view();
+    return v == sc::Verdict::Unverified ? kit::Verdict::Noted : nf ? kit::Verdict::Fail : kit::Verdict::Pass;
 }
 
 // What OK on a check toasts (at most kToastCells): the worst value and its limit ("18.2ms, max 15.0ms", "20.85V, wants
@@ -330,7 +367,14 @@ inline FooterTone check_toast(int check, const specsec::Cell& c, StrBufBase& s, 
     if (nf > 1) {   // a repeat fail: its count when it fits
         const std::size_t at = s.size();
         s.put(", ").put_u32(nf).put(marg ? K2_P(" over") : K2_P(" fails"));
-        clip(at);
+        if (s.size() > static_cast<std::size_t>(kToastCells)) {
+            s.truncate(at);
+            if (at > bare && !marg) {   // the limit and the count: the cell already reads the value
+                s.clear();
+                put_limit(s, d, c);
+                s.put(", ").put_u32(nf).put(K2_P(" fails"));
+            }
+        }
     }
     return marg ? FooterTone::Info : nf ? FooterTone::Error : FooterTone::Ok;
 }

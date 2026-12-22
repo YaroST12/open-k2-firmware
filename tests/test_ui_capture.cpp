@@ -1554,10 +1554,15 @@ int main() {
         g_stub.fc_scanning = false; g_stub.fc_scan_step = 0;
         g_stub.fc_scan_res = {{k2::fc::Proto::Fcp, k2::fc::Outcome::Rejected, 0}, {k2::fc::Proto::Scp, k2::fc::Outcome::Rejected, 0},
                               {k2::fc::Proto::Afc, k2::fc::Outcome::Rejected, 0}, {k2::fc::Proto::Qc2, k2::fc::Outcome::Accepted, 9020},
-                              {k2::fc::Proto::Qc3, k2::fc::Outcome::Accepted, 5960}, {k2::fc::Proto::Vooc, k2::fc::Outcome::Skipped, 0}};
+                              {k2::fc::Proto::Qc3, k2::fc::Outcome::Accepted, 5960}, {k2::fc::Proto::Vooc, k2::fc::Outcome::Skipped, 0}, {k2::fc::Proto::Qc3Plus, k2::fc::Outcome::Rejected, 0}};
         test_screen(ui, "fc_scan", t += 100);
-        CHECK_EQ(count_colours(kOx + 8, 2, kOx + 20, 24, {k2::kError}) > 0, true);
+        CHECK_EQ(count_colours(kOx, 190, 224, 212, {k2::kPartFill}), 0);
+        CHECK_EQ(count_colours(kOx + 8, 2, kOx + 20, 24, {k2::kError}), 0);   // no reply: not offered, never red
         CHECK_EQ(count_colours(kOx + 8, 68, kOx + 20, 90, {k2::kOkT}) > 0, true);
+        g_stub.fc_scan_res.resize(2);                  // the charger left after two steps: orange, not a green result
+        g_stub.fc_scan_res[1] = {k2::fc::Proto::Scp, k2::fc::Outcome::Accepted, 5160};
+        test_screen(ui, "fc_scan_cut", t += 100);
+        CHECK_EQ(count_colours(kOx, 190, 224, 212, {k2::kPartFill}) > 0, true);
         g_stub.fc_scan_res.clear();
         g_stub.pm.vbus_mv = 5000;
         for (int n = 0; n < 6; ++n) ui.tick(t += 100);
@@ -1648,19 +1653,19 @@ int main() {
     test_screen(ui, "home_dots_1dec", 24000);
     g_stub.pm.vbus_mv = 5100; g_stub.pm.current_ma = 40; g_stub.pm.power_mw = 204;
     test_screen(ui, "home_dots_small", 25000);
-    {   // Lines: one KvTable (rows of 26 px from y 4, values right-aligned to x 202), the verdict in the last row
+    {   // Lines: the four volts 2x2, then KvTable rows (26 px from y 4, values right-aligned to x 202), the verdict in the last row
         adc::Reading r;
         r.dp_mv = 600; r.dm_mv = 600; r.cc1_mv = 1680; r.cc2_mv = 0; r.mcu = {324, true, true};
         g_stub.adc = r;
         g_stub.fc = fastcharge::Protocol::Dcp5V;
         ui.goto_page(static_cast<uint8_t>(Page::Lines), 26000);
         test_screen(ui, "lines_dcp", 26100);
-        CHECK_EQ(count_colours(kOx + 150, 4, kOx + 202, 30, {k2::kText}) > 20, true);   // D+ 0.60V
-        CHECK_EQ(count_colours(kOx + 100, 186, kOx + 202, 212, {k2::kText}) > 40, true);   // Result: DCP short
+        CHECK_EQ(count_colours(kOx + 58, 4, kOx + 98, 30, {k2::kText}) > 20, true);   // D+ 0.60V, left half
+        CHECK_EQ(count_colours(kOx + 100, 134, kOx + 202, 160, {k2::kText}) > 40, true);   // Result: DCP short
         g_stub.adc->dp_mv = 3300; g_stub.adc->dm_mv = 0;      // QC 9 V pattern: D+ full, D- empty
         g_stub.fc = fastcharge::Protocol::Qc2_9V;
         test_screen(ui, "lines_qc9", 27000);
-        CHECK_EQ(count_colours(kOx + 100, 186, kOx + 202, 212, {k2::kText}) > 40, true);   // Result: QC2.0 9V
+        CHECK_EQ(count_colours(kOx + 100, 134, kOx + 202, 160, {k2::kText}) > 40, true);   // Result: QC2.0 9V
         g_stub.adc.reset();                                   // no reading: dim words
         test_screen(ui, "lines_none", 28000);
         CHECK_EQ(count_colours(kOx + 150, 4, kOx + 202, 30, {k2::kText}), 0);
@@ -1684,12 +1689,12 @@ int main() {
         g_stub.pm.vbus_mv = 5000; g_stub.pm.current_ma = 1000;
         g_stub.em = {};               // no cable read
         ui.debug_fake_pdos(0, 30900); // release forced-link fixtures so the live load guard updates
-        ui.context().keep.tools_sel = 0;
+        ui.context().keep.tools_sel = 1;
         ui.goto_page(kMenuPageBase + static_cast<uint8_t>(Menu::Tools), 31200);
         test_screen(ui, "bench_charger", 31300);
         CHECK_EQ(ui.menu() == Menu::Tools, 1);
         auto row_y = [&](int row) { return kit::kBodyY + row * kit::kRowH; };
-        const int req_row = ToolsPage::visual_row(0);                  // Visual row 1 in 7 TOOLS (under "PD" header): PD Trigger (blocked by load)
+        const int req_row = ToolsPage::visual_row(1);                  // Trigger, under Scan protocols (blocked by load)
         CHECK_EQ(g_panel[(row_y(req_row) + 10) * 240 + kOx + 134], k2::kFocusFill);
         test_screen(ui, "bench_charger_blocked", 31500);
         CHECK_EQ(count_colours(kOx, kit::kBodyY, kOx + 3, 240, {k2::kFocus}) > 0, true);
