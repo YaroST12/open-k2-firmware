@@ -461,7 +461,9 @@ and the curves the K2 stored.
 <sub>Rendered against the simulated K2 of the web tests (`tests/support/fakek2.js`), not a real session.</sub>
 
 - **Open it** at <https://yarost12.github.io/open-k2-firmware/k2.html>. With WebUSB on, the K2 announces this page: desktop Chrome offers it when the K2 is plugged in. Locally: `make web` serves `tools/web` on http://localhost:8765/k2.html.
-- **Multi-port** (`k2multi.html`, linked from the dashboard): connect up to three K2s, one on each port of a charger, and watch it re-balance.
+- **Multi-port** (`k2multi.html`, linked from the dashboard): connect two or three K2s, one on each port of a charger, and press **Find the power split**.
+  The page drives the K2s and measures how the ports share the power. Then choose what each device wants and see the watts every port gets.
+  The outputs go up to 28 V on an EPR charger. **Details** keeps the manual controls.
   The page shows one timeline, the react, renegotiate and dark times of each change, and the watts every port was offered. It exports JSON.
   A charger offers more than 3 A only behind a 5 A cable: the **Cable** choice makes the K2 present one (needs a firmware with a port cable).
 - **Connect**: **Connect** uses WebHID (Settings > USB Link > HID). **Connect via WebUSB** uses the vendor interface (USB Link > WebUSB); it is the only way on Android Chrome.

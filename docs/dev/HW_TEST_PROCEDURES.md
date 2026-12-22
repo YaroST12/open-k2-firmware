@@ -1068,6 +1068,31 @@ python3 tools/k2_rig.py balance --a <id> --b <id> [--c <id>] --name-a C1 --name-
   delays and step numbers) and `summary`. An older recording gets both from `report`.
 - The K2 draws no current. A charger that re-balances on measured current looks static here.
 
+### T30 Power split page (two or three K2s on a multi-port charger)
+
+"Find the power split" on `tools/web/k2multi.html` drives the K2s and shows how the charger shares its power. By hand: close
+the dashboard and the K2 tools, connect each K2 on the page and press the button. From the shell, on the same page in
+headless Chrome over `/dev/hidraw*`:
+
+```
+node tools/web_hw_run.mjs --k2 <port path> --k2 <port path> [--k2 <port path>] --names C1,C2 --out $PWD/runs/<name>
+node tools/web_hw_run.mjs --k2 1-1.2 --k2 1-1.3 --fake baseus --speed 4 --out <dir>     # simulated, touches no K2
+```
+
+- Setup: each K2 straight in a charger port, powered by this PC, nothing on its other port. The outputs go up to the best
+  level, 28 V on an EPR charger. The K2s present the built-in EPR 50 V 5 A cable; `--cable keep` leaves the cable as it is.
+- `tools/web_hid_bridge.py` holds each K2's lock for the whole run, so a `k2_stream.py` recorder on the same K2 is refused.
+  `session.json` holds every PD event and VBUS sample the page read.
+- Order of the cases: each port alone, then each order of two ports with the first at its best, 5 V, up to 20 V and the
+  middle level. The result shows here, about 2 min for two ports. The cases where the first device goes back to a lower
+  level follow, at most 2 min more. With three ports, the third joins in every order first. Finer cases stop after 10 min.
+- `--more` tries each case three times. `--limit <s>` presses Stop. Ctrl-C presses Stop and waits for 5 V.
+- The run ends when a K2 is lost or restarts, a device shows up inline, or VBUS passes 37.8 V (INA226) or 55 V (INA237). The
+  other ports go back to 5 V.
+- Output: `result.json` (steps and model), `session.json`, screenshots before, running, first and result at 1280 and 380 px,
+  light and dark. Exit 0: complete, every port seen at 5 V, no page error.
+- Pass: exit 0; the watts agree with `k2_rig.py balance` on the same charger (T29); every K2 reads 5 V afterwards.
+
 ### T20 hardware plan summary
 
 Handover (T20) and journal (T21) were built on the host only; nothing here is hardware-verified yet. First hardware run: T20 with the CJ21 (confirm the 300 ms CC detach makes the charger drop PD and offer QC3/AFC/FCP; measure the 20 s timeout), then T21 steps 1 to 5.
