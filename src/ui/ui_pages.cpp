@@ -49,8 +49,8 @@
 
 namespace k2 {
 
-[[gnu::noinline]] PageBase::PageBase(UiContext &c, Page id, rail::Title title) : ctx_(c), id_(id), title_(title) {}
-[[gnu::noinline]] PageBase::PageBase(UiContext &c, Page id, rail::Title title, Icon)
+[[gnu::noinline]] PageBase::PageBase(UiContext &c, Page id, const rail::Title &title) : ctx_(c), id_(id), title_(title) {}
+[[gnu::noinline]] PageBase::PageBase(UiContext &c, Page id, const rail::Title &title, Icon)
     : ctx_(c), id_(id), title_(title) {}
 
 namespace {
