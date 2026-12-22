@@ -57,6 +57,25 @@ int main() {
         CHECK_EQ(ev, 1);
     }
 
+    // The loop stalls past the long-press time right after the first sample (seen as a 100 ms press logged long): a short
+    // press stays one Short, a long one still reads Long.
+    for (uint32_t stall : {500u, 600u, 900u, 3000u}) {
+        for (const uint32_t ms : {100u, 700u}) {
+            VirtualButton sv;
+            ButtonDetector sd;
+            int shorts = 0, longs = 0;
+            sv.press(1, ms);
+            for (uint32_t now = 1; now < 6000; now++) {
+                if (now > 1 && now < 1 + stall) continue;
+                const ButtonEvent e = sd.update(sv.down(now), now);
+                shorts += e == ButtonEvent::Short;
+                longs += e == ButtonEvent::Long;
+            }
+            CHECK_EQ(shorts, ms < ButtonDetector::kLongMs ? 1 : 0);
+            CHECK_EQ(longs, ms < ButtonDetector::kLongMs ? 0 : 1);
+        }
+    }
+
     // Plus then OK back to back (OK sent while the plus press is still held), stalls after each edge.
     for (uint32_t stall : {0u, 40u, 120u, 300u}) {
         VirtualButton p, o;
