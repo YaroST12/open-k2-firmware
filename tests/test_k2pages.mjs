@@ -207,6 +207,24 @@ test("Cables: the spoof state with its asked / replied counters, read again whil
   assert.deepEqual([...await page.errors], []);
 });
 
+test("Cables: a cable whose e-marker declares VID 0 shows no zeros on the Cable page or the Link header", { skip }, async () => {
+  await page.eval("__fake.realEmarker = K2Proto.K2Remote.prototype.emarker");
+  await page.eval(`K2Proto.K2Remote.prototype.emarker = async function () {
+    return { valid: true, vendor: "Unknown", vid: 0, pid: 0, speed: "USB 2.0", max_voltage_v: 20, max_current_a: 5, max_power_w: 100,
+             active: false, xid: 0, hw_rev: 1, fw_rev: 1, detail: null, num_vdos: 0, vdos: [] };
+  }`);
+  await page.eval("__fake.realSaved = __fake.saved; __fake.saved = [{ seq: 1, name: 'Cheap', vid: 0, pid: 0 }]");
+  await go("cable");
+  await press("emscan");
+  await page.until(`/VID:PID\\s*none/.test(${$("emarker")}.textContent)`, 6000, "the id row reads none");
+  assert.doesNotMatch(await page.eval(`${$("emarker")}.textContent + ${$("saved")}.textContent`), /0000:0000|0x0000:/);
+  await go("link");
+  await page.until(`/ID none, passive/.test(${$("lk-cab")}.textContent)`, 6000, "the Link header");
+  assert.doesNotMatch(await page.eval(`${$("lk-cab")}.textContent`), /0000|Unknown/);
+  await page.eval("K2Proto.K2Remote.prototype.emarker = __fake.realEmarker; __fake.saved = __fake.realSaved");
+  assert.deepEqual([...await page.errors], []);
+});
+
 test("Cables: DELETE of a saved cable and of a report card each need two presses; rename is one", { skip }, async () => {
   await go("cable");
   await page.until('document.querySelectorAll("#saved .k-rl-row").length === 4', 6000, "saved + built-in list");

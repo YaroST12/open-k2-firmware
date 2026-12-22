@@ -3377,7 +3377,10 @@ bool handle_request(std::span<const uint8_t> raw, B &backend, std::span<uint8_t,
         const std::span<const uint8_t> p = r.payload;
         // The idle machine wants to know before the command runs (a wake repaints).
         if constexpr (requires { backend.request_seen(true); }) backend.request_seen(wakes_screen(cmd, p.size()));
-        if constexpr (requires { backend.shell_control_seen(); }) { if (shell_control(cmd, p)) backend.shell_control_seen(); }
+        if (shell_control(cmd, p)) {
+            if constexpr (requires { backend.shell_control_seen(); }) backend.shell_control_seen();
+            if constexpr (requires { backend.port_command(); }) { if (cmd != Cmd::Lease) backend.port_command(); }
+        }
         if (detail::cmd_len_ok(r.cmd, p.size())) {
             if (store_read(cmd, p) && backend.timing_busy()) {
                 res = detail::kErrBusy;

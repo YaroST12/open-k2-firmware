@@ -1196,6 +1196,7 @@ uint16_t conf_colour(const usblink::Link &l) {
 }
 
 void put_id(StrBuf<28> &v, uint16_t vid, uint16_t pid, const char *vendor) {
+    if (!pd::real_vid(vid)) { v.put(K2_P("none")); return; }   // 0 / FFFF is no identity: never printed
     v.put_hex(vid, 4).put_char(':').put_hex(pid, 4);
     // The ids always show; the vendor name only when the whole name fits the value column (never a cut name).
     if (vendor && pd::vendor_known(vendor) && v.size() + 1 + std::strlen(vendor) <= static_cast<std::size_t>(kValCells))
@@ -1350,7 +1351,8 @@ void cable_full_rows(Rows &R, const pd::Emarker &em);
 
 [[gnu::noinline]] void cable_rows(Rows &R, const TabData &d) {
     const pd::Emarker &em = held::cable_em();
-    put_id(R.add("ID"), em.vid, em.pid, em.vendor_str.c_str());
+    if (pd::real_vid(em.vid)) put_id(R.add("ID"), em.vid, em.pid, em.vendor_str.c_str());
+    else R.add("ID", kFaint).put(K2_P("none"));
     StrBuf<28> &sp = R.add(K2_P("Speed"), kText);
     char sb[24];
     pdtabs::speed_short(sb, em.speed_str ? em.speed_str : "n/a");
@@ -2130,6 +2132,7 @@ using kit::Ident;
 
 // "2B01:0001 Anker": the ids, the vendor only when it fits the line whole.
 void put_line_id(StrBufBase &l, uint16_t vid, uint16_t pid, const char *vendor) {
+    if (!pd::real_vid(vid)) { l.put(K2_P("none")); return; }
     l.put_hex(vid, 4).put_char(':').put_hex(pid, 4);
     if (vendor && vendor[0] && l.view().size() + 1 + std::string_view(vendor).size() <= kit::kIdLineCells) l.put_char(' ').put(vendor);
 }
@@ -2252,6 +2255,7 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
         if (!em.valid) { id.head.put(text::conn::kCableNone); id.dim = true; id.line.put(text::conn::kCableNoneL); return; }
         id.head.put_u32(em.max_current_a).put("A ").put_u32(em.max_voltage_v).put_char('V');
         id.dim = d.stale_cable;   // the Overview slice's LAST: a past session's read, grey with one LAST pill
+        if (!pd::real_vid(em.vid)) id.line.put("ID ");
         put_line_id(id.line, em.vid, em.pid, em.vendor_str.c_str());
         const std::string_view kind = em.is_active ? std::string_view(", active") : std::string_view(", passive");   // k2-plain: size() measured
         if (id.line.size() + kind.size() <= kit::kIdLineCells) id.line.put(kind);
@@ -2604,7 +2608,7 @@ void put_cable_kind(StrBufBase &v, const pd::Emarker &em) {
     if (limits) s.add(K2_P("LIMIT"), Ident::Warn);
     if (!em.valid) s.add(K2_P("no e-mark"), Ident::Plain);
     else if (!em.vendor_str.empty()) add_name(s, em.vendor_str.c_str());
-    else {
+    else if (pd::real_vid(em.vid)) {
         StrBuf<10> id;
         id.put_hex(em.vid, 4).put_char(':').put_hex(em.pid, 4);
         s.add(id.view(), Ident::Plain);

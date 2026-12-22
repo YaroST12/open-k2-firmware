@@ -233,6 +233,7 @@ struct EmkRetry {
 struct State {
     std::uint8_t device_id{}, active_cc{};
     std::uint8_t float_cc{};   // detect_cc_orientation(): lines (bit0 CC1, bit1 CC2) high with no Rd and empty under our Rd probe
+    std::uint8_t float_n{};    // scans in a row that read float_cc so: a floating net does every time, a toggling port does not
     // INTERRUPTA clears on read, and clear_irqs() / transmit() read it for other reasons. A Hard Reset from the source that
     // they happen to catch is kept here for service() (Baseus 140W, Black Box 2026-11-04: it fell in the read after the caps,
     // was lost, and the Request that followed went out on a link the source had already torn down).
@@ -377,6 +378,7 @@ struct State {
     unsigned scan_sample_n = 0;
     std::uint32_t cc_recheck_at = 0;   // rate limit of the Rd-window re-check (kCcRecheckMinMs)
     std::uint32_t scan_sig_x = 0;   // detect_cc_orientation(): the last logged scan signature, stored inverted (starts as "none")
+    std::uint32_t drp_ms = 0;       // set_wait_kind: the last dual-role verdict (0 = none yet), so one port is named once
     std::uint32_t tx_start_us = 0;  // micros() right after the last transmit() wrote TX_START (the Request latency's start)
     std::uint32_t vconn_on_ms = 0;  // when VCONN went on; the settled reading is logged ~5 ms later
     std::uint32_t ident_blocked_log_ms = 0;   // active_tick(): the last "[ID] blocked" line (one a second)

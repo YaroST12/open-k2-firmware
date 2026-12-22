@@ -58,6 +58,14 @@ test("a version '2' cable link gives the same record as the version '1' packed l
   assert.deepEqual(v2.view, v1.view);
 });
 
+test("an e-marker record with VID 0 shows no 0x0000 as its maker or USB id", () => {
+  const data = plain(K2Records.read(golden.emk_rows4.link).data);
+  data.record.vid = "0x0000"; data.record.pid = "0x0000";
+  const view = K2Records.VIEWS.emarker(data);
+  assert.doesNotMatch(JSON.stringify([view.header, view.badges, view.sections[0]]), /0x0000/);
+  assert.equal(view.badges.find((t) => t.label === "Maker").status, "none");
+});
+
 test("the kind 't' row (the QR scan test) decodes to the trimmed text and renders one test tile", () => {
   const r = K2Records.read(golden.qrtest.link);
   assert.equal(r.version, "1");

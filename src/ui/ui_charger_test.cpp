@@ -1710,6 +1710,8 @@ void ChargerTestSession::confirmed_start() {
         }
         run_guard_ = static_cast<uint8_t>((1 + static_cast<uint8_t>(topology_)) | (refused ? 0x80 : 0));
         if (refused) K2LOG("[GUARD] started anyway against a %s reading\n", raguard::name(topology_));
+    } else if (raguard::start_topology(guard_topology(ctx_.now), ctx_.vbus_pulse.active()) == raguard::Topology::DirectReceptacle) {
+        run_guard_ = 1 + static_cast<uint8_t>(raguard::Topology::DirectReceptacle);   // no identity: the card still says "direct"
     }
     // A self-powered K2 is attached to the charger before it can show a cable, and a charger that reads the e-marker does so at its
     // attach: no warning for that. The run goes straight on; begin_run plans the re-attach when it pays (plan_reattach).

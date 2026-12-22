@@ -615,7 +615,7 @@ var K2Kit = (function () {
   }
   function savedRows(list) {
     return list.map(function (c) {
-      return { id: String(c.seq), label: c.name || "(unnamed)", value: hexw(c.vid, 4) + ":" + hexw(c.pid, 4) };
+      return { id: String(c.seq), label: c.name || "(unnamed)", value: realVid(c.vid) ? hexw(c.vid, 4) + ":" + hexw(c.pid, 4) : "none" };
     });
   }
   // title(card): the K2's card name (K2Card.title: "ANKER 100W N3", a typed name as typed); the number leads the note.
@@ -625,6 +625,8 @@ var K2Kit = (function () {
                note: "#" + c.no + ", " + hexw(c.vid, 4) + ":" + hexw(c.pid, 4) + ", " + c.pdos + " PDOs, " + c.runs + " runs, " + c.state };
     });
   }
+  // pd::real_vid: 0 and FFFF are "no vendor" placeholders, never shown as an id.
+  function realVid(v) { return !!v && v !== 0xFFFF; }
   function hexw(n, w) { return (n >>> 0).toString(16).toUpperCase().padStart(w, "0"); }
   // What the firmware could not match during a learn: SOP' / SOP'' header and data words, newest the page can read.
   function unmatchedView(t) {
@@ -991,7 +993,7 @@ var K2Kit = (function () {
   }
   return {
     actCell: actCell, stepperHtml: stepperHtml, SPEC_FAMILY_NOTES: SPEC_FAMILY_NOTES, specFamilyMask: specFamilyMask, specProgress: specProgress, specSeenText: specSeenText,
-    savedRows: savedRows, cardRows: cardRows, unmatchedView: unmatchedView,
+    savedRows: savedRows, cardRows: cardRows, unmatchedView: unmatchedView, realVid: realVid,
     pdStep: pdStep, pdSelection: pdSelection, contractView: contractView, errorText: errorText, messageTableHtml: messageTableHtml,
     kvTableHtml: kvTableHtml, VERDICTS: VERDICTS, esc: esc, verdictCellHtml: verdictCellHtml, bracketRuns: bracketRuns, resultGridHtml: resultGridHtml,
     rowListHtml: rowListHtml, actionCellHtml: actionCellHtml, alertBandHtml: alertBandHtml,
