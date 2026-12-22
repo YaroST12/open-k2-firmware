@@ -1463,7 +1463,7 @@ and the hardware check). A row leaves this list when its fix is merged and the h
     3. `run join-leave --web`: the offers-changed marker on A shows the old and new list; the status, chip, firmware and sync spread in the header match `report.md`.
     4. `view.html` holds no home path, user name or host name (`rg` it).
     5. Ctrl-C during a run with `--web`: both units read 5 V, the page and `view.html` show the interrupted state.
-  - **Up to three K2s, watch and balance explorer** (user request 2026-12-22; built 5a025872 and the k2/balance commits; host-tested against a simulated charger, not verified on hardware). `k2_rig.py` takes units A, B and C with port names, `watch` records hand-plugged devices, `balance` walks the port states and races two ports, and the page has a Balance section (procedure T29).
+  - **Up to three K2s, watch and balance explorer** (user request 2026-12-22; built 5a025872 and the k2/balance commits, then dab1da2c, fde42bae (history rule, held idle ports, refusals, cleanup) and ce65b97c (`--cable`); host-tested against a simulated charger, not verified on hardware). `k2_rig.py` takes units A, B and C with port names, `watch` records hand-plugged devices, `balance` walks the port states and races two ports, and the page has a Balance section (procedure T29). `--cable` needs firmware whose `pd attach` takes a cable.
   - **Validate (two or three K2s on the ports of one multi-port charger, such as the NOVOO GaN 100W 2C1A, none inline):**
     1. `balance --repeats 1 --races 2` ends ok: covered equals total, every unit reads 5 V, no recorder process is left.
     2. The power map shows the watts the K2 screens show in two states picked by hand, C1 alone and C1 with C2.
