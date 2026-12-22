@@ -102,6 +102,59 @@ class Findings(unittest.TestCase):
         self.assertNotIn("All 1 races", text)
 
 
+def unit(volts, rows=()):
+    """One unit holding 5 V before t = 10, then these (seconds after 10, mV) VBUS readings."""
+    events = [{"unit": "A", "t": 1.0, "event": "contract_made", "pos": 1, "mv": 5000, "ma": 3000},
+              {"unit": "A", "t": 1.0, "event": "offers", "new": ["fixed 5 V 3 A"], "new_w": 15.0}]
+    trace = [{"unit": "A", "kind": "trace", "t": t, "mv": mv} for t, mv in [(9.0, 5080)] + [(10 + s, v) for s, v in volts]]
+    return balance.Unit("A", {}, sorted(trace + list(rows), key=lambda r: r["t"]), events)
+
+
+def seen(u, own=None):
+    return balance.effects(u, 10.0, 15.0, True, True, own, 0.0)
+
+
+def new_list(s):
+    return {"unit": "A", "kind": "trace", "t": 10 + s, "type": "RX", "text": "RX        SOP  Source_Capabilities"}
+
+
+class Dips(unittest.TestCase):
+    """A sag that comes back is not the reaction: the list, the reset or the cut after it is."""
+
+    def test_the_reaction_is_the_new_list_after_the_dip(self):
+        ready = {"unit": "A", "kind": "trace", "t": 12.15, "type": "RX", "text": "RX        SOP  PS_RDY"}
+        e = seen(unit([(0.052, 4420), (0.252, 5070)], [new_list(2.01), ready]))
+        self.assertEqual((e["react_ms"], e["renegotiate_ms"]), (2010.0, 140.0))
+        self.assertEqual(e["dip"], {"low_mv": 4420, "at_ms": 52, "ms": 200, "max_ms": None, "res_ms": 50})
+        self.assertEqual(e["method"], "new list, contract kept")
+
+    def test_a_dip_alone_has_its_own_method_and_no_times(self):
+        e = seen(unit([(0.055, 4400), (0.25, 4920)]))
+        self.assertEqual(e["method"], "a VBUS dip, no new list")
+        self.assertEqual((e["react_ms"], e["renegotiate_ms"], e["total_ms"]), (None, None, None))
+        self.assertEqual((e["dip"]["low_mv"], e["dip"]["ms"]), (4400, 195))
+
+    def test_half_a_volt_is_a_dip_from_either_level(self):
+        for low in (4395, 4416, 4420):   # the real sag sits at the 500 mV edge of a level change
+            self.assertIsNotNone(seen(unit([(0.05, low), (0.25, 5080)]))["dip"], low)
+        self.assertEqual(seen(unit([(0.05, 4900), (0.25, 5080)]))["method"], "nothing")
+
+    def test_a_level_that_stays_down_is_a_move_not_a_dip(self):
+        e = seen(unit([(0.1, 4400)]))
+        self.assertEqual((e["method"], e["react_ms"], e["dip"]), ("VBUS moved, no new list", 100.0, None))
+
+    def test_a_cut_is_the_reaction_and_takes_the_dip_before_it(self):
+        e = seen(unit([(0.05, 4400), (0.3, 1000), (1.0, 5080)]))
+        self.assertEqual((e["method"], e["react_ms"], e["dip"]), ("supply cut", 300.0, None))
+        self.assertEqual(e["dark_ms"], 700)
+
+    def test_a_sag_only_a_window_s_minimum_saw(self):
+        window = {"unit": "A", "kind": "power", "t": 10.2, "valid": True, "vbus_mv": 5080, "vbus_min": 4400, "span_ms": 20}
+        e = seen(unit([], [window]))
+        self.assertEqual(e["method"], "a VBUS dip, no new list")
+        self.assertEqual((e["dip"]["ms"], e["dip"]["max_ms"], e["dip"]["low_mv"]), (None, 20, 4400))
+
+
 class Sim(unittest.TestCase):
     """One run per charger, shared by its checks."""
 
@@ -150,6 +203,23 @@ class Sim(unittest.TestCase):
             if g["role"] == "other" and g["action"] in ("attach", "detach") and g["react_ms"]:
                 self.assertLess(g["react_ms"]["max"], 1500)
                 self.assertIsNone(g["dark_ms"])
+
+    def test_an_idle_port_that_sags_is_one_rule(self):
+        text, b, d = self.findings("dip")
+        self.assertIn("VBUS dips on a port idle at 5 V: every time the other one", text)
+        self.assertNotIn("sometimes", text)
+        self.assertIn("never when it attaches", text)
+        self.assertIn("A port holding its best offer never did", text)
+        self.assertIn("down to 4.40 V for", text)
+        self.assertIn("a dip may be deeper than read", text)
+        self.assertIn("no Hard Reset, and VBUS never went under 4 V", text)
+        self.assertNotIn("VBUS moved", text)
+        self.assertIn("a VBUS dip, no new list", self.methods(b))
+        left = [g for g in b["timing"] if g["role"] == "other" and g["action"] == "detach"]
+        self.assertTrue(any(g["dips"] for g in left))
+        for g in left:   # the list comes 2 s later: the dip before it is not the reaction
+            self.assertGreater(g["react_ms"]["min"], 1900)
+        self.assertIn("a VBUS dip in", "\n".join(balance.report_lines(b)))
 
     def test_a_priority_port_is_named(self):
         text, b, d = self.findings("priority")

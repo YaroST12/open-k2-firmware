@@ -105,7 +105,7 @@ class SimEnv(FakeEnv):
 
     def rebalance(self, when, actor, joined):
         """Every port in use is told its new list, the way the policy tells it."""
-        delay = 0.3 if joined else 0.9
+        delay = 0.3 if joined else 2.0 if self.policy == "dip" else 0.9
         for port, watts in self.watts().items():
             words = offers(watts)
             if port == actor and joined:
@@ -192,9 +192,20 @@ class SimEnv(FakeEnv):
         self.k2log(port, when, "[RMT] pd attach target_mv=5000 target_ma=0")
         self.at(when + 0.4, rd_on)
 
+    def dips(self, actor, when):
+        """policy "dip": a port idle at 5 V sags to 4.4 V for 0.2 s when the other one's level changes."""
+        if self.policy != "dip":
+            return
+        for p in self.on:
+            if p != actor and self.want[p] == 5000:
+                self.at(when + 0.05, lambda t, p=p: self.volts(p, t, 4400))
+                self.at(when + 0.25, lambda t, p=p: self.volts(p, t, 5000))
+
     def unplug(self, port, when, mark=True):
         if port not in self.on:
             return
+        if self.want[port] > 5000:
+            self.dips(port, when)
         self.on.remove(port)
         self.list[port] = []
         if mark:
@@ -251,7 +262,9 @@ class SimEnv(FakeEnv):
             pos = 1 if words[1] == "release" else int(words[2])
             if pos > len(self.list[port]):
                 return 5, None, "refused: no such PDO"
-            self.want[port] = ma_mv(self.list[port][pos - 1])[0]
+            was, self.want[port] = self.want[port], ma_mv(self.list[port][pos - 1])[0]
+            if was != self.want[port]:
+                self.dips(port, self.t)
             self.ask(port, self.t + 0.02)
             if self.policy == "request":
                 self.rebalance(self.t + 0.09, port, False)

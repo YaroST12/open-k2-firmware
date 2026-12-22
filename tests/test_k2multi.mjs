@@ -147,6 +147,36 @@ test("timing: VBUS cut and Hard Reset are told apart, dark is the time under 4 V
   }
 });
 
+test("timing: a dip before the new list is not the reaction", async () => {
+  const s = setup({ sag: { 1: 4400 }, reactMs: 2000 }), a = s.k2(1), b = s.k2(2);
+  a.plug();
+  await s.run(2000);
+  await s.connect(a); await s.connect(b);
+  await s.run(1000);
+  assert.deepEqual(await s.rig.act("2", "attach"), { ok: true });
+  await s.run(12000);
+  const u = unitOf(s.rig.changes()[0], "1");
+  near(u.react_ms, 2000, 60, "react");
+  assert.equal(u.method, "new list, contract kept");
+  assert.deepEqual([u.dip.low_mv, u.dip.res_ms], [4400, 50]);
+  near(u.dip.ms, 200, 10, "dip length");
+  near(u.dip.at_ms, 50, 40, "dip start");
+});
+
+test("timing: a dip with no new list has its own method and no times; a cut takes the dip before it", () => {
+  const port = (vbus, events = []) => ({ id: "1", name: "C1", events, vbus: [{ t: 0, mv: 5080 }].concat(vbus) });
+  const action = [{ id: "2", what: "request", mv: 20000, t: 1000, unc: 0 }];
+  const of = (p) => unitOf(M.analyze([p, { id: "2", name: "C2", events: [], vbus: [{ t: 0, mv: 5080 }] }], action, 20000)[0], "1");
+  const alone = of(port([{ t: 1055, mv: 4395 }, { t: 1252, mv: 4920 }]));
+  assert.deepEqual([alone.method, alone.react_ms, alone.total_ms], ["a VBUS dip, no new list", null, null]);
+  assert.deepEqual(alone.dip, { low_mv: 4395, at_ms: 55, ms: 197, res_ms: 50 });
+  assert.equal(of(port([{ t: 1050, mv: 4900 }, { t: 1250, mv: 5080 }])).method, "nothing");
+  const stays = of(port([{ t: 1100, mv: 4400 }]));
+  assert.deepEqual([stays.method, stays.react_ms, stays.dip], ["VBUS moved, no new list", 100, null]);
+  const cut = of(port([{ t: 1050, mv: 4400 }, { t: 1300, mv: 1000 }, { t: 2000, mv: 5080 }]));
+  assert.deepEqual([cut.method, cut.react_ms, cut.dip, cut.dark_ms], ["supply cut", 300, null, 700]);
+});
+
 test("detach: the K2's own time stamp is the trigger, the other port gets its full list back", async () => {
   const s = await joinSetup();
   await s.rig.act("2", "attach");

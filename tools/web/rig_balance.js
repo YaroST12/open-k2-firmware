@@ -25,6 +25,7 @@
     if (/Hard Reset/.test(method)) return { cls: "m-reset", word: "Hard Reset" };
     if (/supply cut/.test(method)) return { cls: "m-cut", word: "supply cut" };
     if (/^own/.test(method) || method === "nothing") return { cls: "m-own", word: "own port only" };
+    if (/VBUS dip/.test(method)) return { cls: "m-soft", word: "VBUS dip" };
     if (/VBUS moved/.test(method)) return { cls: "m-soft", word: "VBUS moved" };
     return { cls: "m-soft", word: "soft" };
   }
@@ -244,7 +245,16 @@
 
   // ---- timing ----------------------------------------------------------------------------------------------------------
   var PARTS = [["react_ms", "react"], ["renegotiate_ms", "renegotiate"], ["dark_ms", "dark"]];
-  function seen(g) { return PARTS.some(function (p) { return g[p[0]]; }); }
+  function seen(g) { return !!g.dips || PARTS.some(function (p) { return g[p[0]]; }); }
+  // a dip is not a reaction: it has its own words beside the row, never a mark on the react line
+  function dipText(g) {
+    var d = g.dips;
+    if (!d) return "";
+    function over(s) { return span(s.median) + (s.min === s.max ? "" : " (" + span(s.min) + " to " + span(s.max) + ")"); }
+    return "VBUS dip in " + d.n + " of " + g.n + ": down to " + (d.low_mv / 1000).toFixed(2) + " V for " +
+      (d.ms ? over(d.ms) + " ±" + Math.round(d.res_ms) + " ms" : "under " + span(d.max_ms)) + ", starting " + over(d.at_ms) +
+      " after the trigger.";
+  }
   // one axis for a group of rows: 0 to a round number at or over the longest, with its ticks
   function scale(groups, width) {
     var max = 100;
@@ -291,7 +301,8 @@
   function timingRow(b, g, i, sc, width) {
     return '<div class="trow u-' + g.unit + '"><p><button class="k-btn" data-trow="' + i + '">' + key(g.unit) + esc(g.cause) +
       (g.role === "other" ? ", on " + esc(b.names[g.unit]) : "") + "</button> <span class=\"how\">" + esc(methodsText(g)) +
-      (g.taken_away ? "; got less than it held " + esc(g.taken_away) + " times" : "") + "</span></p>" + strip(g, sc, width) +
+      (g.taken_away ? "; got less than it held " + esc(g.taken_away) + " times" : "") + "</span></p>" +
+      (PARTS.some(function (p) { return g[p[0]]; }) ? strip(g, sc, width) : "") + (g.dips ? '<p class="dips">' + esc(dipText(g)) + "</p>" : "") +
       '<p class="vals">' + PARTS.filter(function (p) { return g[p[0]]; }).map(function (p) {
         return "<span>" + p[1] + " median " + esc(stat(g[p[0]])) + "</span>";
       }).join("") + (g.dark_ms && g.dark_res_ms ? "<span>dark resolution " + esc(span(g.dark_res_ms)) + "</span>" : "") +
@@ -305,9 +316,11 @@
     });
     function rows(list) {
       var sc = scale(list.map(function (x) { return x[0]; }), width);
-      return axis(sc, width) + list.map(function (x) { return timingRow(b, x[0], x[1], sc, width); }).join("");
+      return (list.some(function (x) { return PARTS.some(function (p) { return x[0][p[0]]; }); }) ? axis(sc, width) : "") + list.map(function (x) { return timingRow(b, x[0], x[1], sc, width); }).join("");
     }
     var s = others.length ? rows(others) : '<p class="k-note">No change on another port was seen.</p>';
+    if (others.concat(own).some(function (x) { return x[0].dips; }))
+      s = '<p class="k-note">A VBUS dip is not a reaction, so it is written under its row. Samples are 20 ms apart: a dip may be deeper than read.</p>' + s;
     if (quiet.length) s += '<p class="k-note">No change seen: ' + esc(quiet.join("; ")) + ".</p>";
     if (own.length) s += '<details><summary>On the port that acts (' + own.length + ")</summary>" + rows(own) + "</details>";
     return s;
@@ -322,7 +335,7 @@
     rows.forEach(function (r) {
       if (r.unit !== unit) return;
       if (r.kind === "power" && r.valid !== false && r.vbus_mv !== undefined) {
-        if (r.span_ms && r.vbus_min !== undefined && r.vbus_mv - r.vbus_min > 500) mine.push({ t: r.t - r.span_ms / 2000, v: r.vbus_min / 1000 });
+        if (r.span_ms && r.vbus_min !== undefined && r.vbus_mv - r.vbus_min > 300) mine.push({ t: r.t - r.span_ms / 2000, v: r.vbus_min / 1000 });
         mine.push({ t: r.t, v: r.vbus_mv / 1000 });
       } else if (r.kind === "trace" && r.mv !== undefined) mine.push({ t: r.t, v: r.mv / 1000 });
     });

@@ -30,6 +30,7 @@
     this.reactMs = o.reactMs === undefined ? 400 : o.reactMs;
     this.cut = o.cut || {};           // port -> ms of VBUS cut when its list changes
     this.reset = o.reset || {};       // port -> true: a Hard Reset when its list changes
+    this.sag = o.sag || {};           // port -> mV: VBUS sags to this for 200 ms, 50 ms after a change on another port
   }
   World.prototype.now = function () { return this.t; };
   World.prototype.later = function (ms, fn) { this.tasks.push({ at: this.t + ms, fn: fn }); };
@@ -52,6 +53,10 @@
       var k2 = self.ports[port];
       if (port === but) return;
       var list = self.rule(port, used);
+      if (self.sag[port]) {
+        self.later(50, function () { k2.vbus(self.sag[port]); });
+        self.later(250, function () { k2.vbus(5000); });
+      }
       if (list.join() === k2.list.join()) return;
       self.later(self.reactMs, function () {
         if (self.ports[port] !== k2) return;

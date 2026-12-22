@@ -24,7 +24,9 @@
   // cause; renegotiate = from there to the contract; dark = VBUS under 4 V; method = what the port saw, worst last.
   var DARK_MV = 4000;              // VBUS under this is dark
   var LEVEL_MV = 500, LEVEL_PART = 0.05;   // a VBUS move beyond both is an effect
-  var METHODS = ["nothing", "new list, contract kept", "new list, contract changed", "VBUS moved, no new list", "supply cut",
+  var DIP_MV = 300, DIP_PART = 0.025;      // VBUS this far down that comes back is a dip
+  var DIP = "a VBUS dip, no new list";
+  var METHODS = ["nothing", DIP, "new list, contract kept", "new list, contract changed", "VBUS moved, no new list", "supply cut",
                  "supply cut, Rp gone", "Hard Reset"];
   var OWN = { attach: "own attach", detach: "own detach", request: "own ask", release: "own release" };
   var VBUS_RES_MS = 50;            // the ring records VBUS at most every 50 ms
@@ -282,6 +284,31 @@
     }
     return { ms: ms + (since === null ? 0 : to - since), open: since !== null };
   }
+  // VBUS that went down after from and came back before to, without going under 4 V: {low_mv, at_ms (after t0), ms, res_ms}.
+  // A level that stays down is no dip, and what goes under 4 V before it came back belongs to the cut.
+  function dipIn(vbus, level, from, to, t0) {
+    var floor = level - Math.max(DIP_MV, level * DIP_PART), since = null, at = null, low = level, total = 0;
+    for (var i = 0; i < vbus.length; i++) {
+      var s = vbus[i];
+      if (s.t < from || s.t > to) continue;
+      if (s.mv < DARK_MV) break;
+      if (s.mv < floor) {
+        if (since === null) since = s.t;
+        low = Math.min(low, s.mv);
+      } else if (since !== null) {
+        total += s.t - since;
+        if (at === null) at = since;
+        since = null;
+      }
+    }
+    return total ? { low_mv: low, at_ms: Math.max(0, Math.round(at - t0)), ms: Math.round(total), res_ms: VBUS_RES_MS } : null;
+  }
+  // The first sample that left the level for good, or went up and out of it: a dip that came back is not one.
+  function movedAt(vbus, level, from, to) {
+    var th = Math.max(LEVEL_MV, level * LEVEL_PART), seen = vbus.filter(function (s) { return s.t >= from && s.t <= to; });
+    var stays = seen.length > 0 && level - seen[seen.length - 1].mv > th;
+    return seen.filter(function (s) { return s.mv - level > th || (stays && level - s.mv > th); })[0];
+  }
   function triggerText(what, mv) {
     var v = mv ? " " + num(mv / 1000) + " V" : "";
     return what === "attach" ? "attaches" : what === "detach" ? "detaches" : what === "release" ? "releases to 5 V" : "requests" + v;
@@ -313,7 +340,7 @@
     var level = mvAt(port.vbus, from), on = level !== null && level >= DARK_MV;
     var res = { id: port.id, role: own ? "self" : "other", method: "nothing", react_ms: null, renegotiate_ms: null, total_ms: null,
                 dark_ms: null, dark_open: false, before_w: offeredAt(port.events, from), after_w: offeredAt(port.events, end + 0.001),
-                before: before, after: after, react_res_ms: null, renegotiate_res_ms: null,
+                dip: null, before: before, after: after, react_res_ms: null, renegotiate_res_ms: null,
                 lost: inside.some(function (e) { return e.ev === "lost" || e.ev === "link_lost"; }) };
     // a port with no VBUS before the cause was not in use
     if (!own && !on) { res.method = "not in use"; return res; }
@@ -329,9 +356,13 @@
     var gone = inside.filter(function (e) { return e.ev === "detached"; })[0];
     if (list) effect(list.t, list.unc);
     if (reset) effect(reset.t, reset.unc);
-    if (gone && !(own && trig.what === "detach")) effect(gone.t, gone.unc);
-    if (level !== null) {
-      var moved = port.vbus.filter(function (s) { return s.t >= trig.t && s.t <= end && Math.abs(s.mv - level) > Math.max(LEVEL_MV, level * LEVEL_PART); })[0];
+    var leaving = own && trig.what === "detach";
+    if (gone && !leaving) effect(gone.t, gone.unc);
+    var cut = on && !leaving && port.vbus.filter(function (s) { return s.t >= trig.t && s.t <= end && s.mv < DARK_MV; })[0];
+    if (cut) effect(cut.t, VBUS_RES_MS);
+    // a new list, a Hard Reset or a cut is the reaction; VBUS moving before it is not
+    if (level !== null && (own || first === null)) {
+      var moved = movedAt(port.vbus, level, trig.t, end);
       if (moved) effect(moved.t, VBUS_RES_MS);
     }
     var contracts = inside.filter(function (e) { return isContract(e) || e.ev === "contract_dropped"; });
@@ -342,7 +373,8 @@
     var dark = on && !(own && trig.what === "detach") ? darkIn(port.vbus, trig.t, end) : null;
     var isDark = !!dark && (dark.ms > 0 || dark.open);
     if (isDark) { res.dark_ms = Math.round(dark.ms); res.dark_open = dark.open; }
-    if (own && trig.what === "detach") { res.method = "own detach"; return res; }
+    if (leaving) { res.method = "own detach"; return res; }
+    if (on) res.dip = dipIn(port.vbus, level, trig.t, end, trig.t);
     if (first !== null) {
       res.react_ms = Math.max(0, Math.round(first - trig.t));
       res.react_res_ms = Math.round(how + trig.unc);
@@ -358,7 +390,7 @@
     if (reset) res.method = "Hard Reset";
     else if (isDark) res.method = gone ? "supply cut, Rp gone" : "supply cut";
     else if (own) res.method = OWN[trig.what];
-    else if (first === null) res.method = "nothing";
+    else if (first === null) res.method = res.dip ? DIP : "nothing";
     else if (!list) res.method = "VBUS moved, no new list";
     else res.method = changed || (before && !after) ? "new list, contract changed" : "new list, contract kept";
     res.refused = own && inside.some(function (e) { return e.ev === "request_refused"; });   // the method stays the PC tool's word

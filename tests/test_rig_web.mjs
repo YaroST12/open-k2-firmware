@@ -216,6 +216,31 @@ test("drawing: a lane holds the band, the step lines, the offer line, the contra
   assert.ok(!R.axisSvg(m, [0, 20], 380).includes("-"+"5 s"), "no minus as a direction");
 });
 
+test("a long run's steps are thinned until zoomed in", () => {
+  const steps = Array.from({ length: 153 }, (_, i) => ({ n: i + 1, unit: "A", action: "ask", title: "A ask", t: 0.5 + i * 2, units: {}, notes: [] }));
+  const long = R.model({ ...data, outline: { before: [], steps } }, rows.concat(power(310, "A", 5000)));
+  const count = (svg, cls) => svg.split('class="' + cls + '"').length - 1;
+  for (const width of [380, 1280]) {
+    const axis = R.axisSvg(long, [0, 310], width), lane = R.laneSvg(long, "A", [0, 310], width);
+    const labels = count(axis, "slab"), lines = count(lane, "stepline");
+    assert.ok(labels > 2 && labels <= width / 48, width + " px: " + labels + " labels");
+    assert.equal(lines, labels, "a line for each label and no more");
+    assert.match(axis, /zoom in for every step/);
+    const xs = [...lane.matchAll(/class="stepline" x1="([\d.]+)"/g)].map((x) => +x[1]);
+    assert.ok(xs.every((x, i) => !i || x - xs[i - 1] >= 48), "spaced by their labels");
+    const events = Array.from({ length: 200 }, (_, i) => ev(1 + i * 1.5, "A", "vbus_cut", "cut"));
+    events.push(ev(150, "A", "hard_reset", "Hard Reset"));
+    const busy = R.laneSvg(R.model({ ...data, events, outline: { before: [], steps } }, rows.concat(power(310, "A", 5000))), "A", [0, 310], width);
+    assert.ok(!busy.includes('class="mkline"'), "no line from every marker");
+    const drawn = [...busy.matchAll(/class="marker" cx="([\d.]+)" cy="(\d+)"/g)].map((x) => [+x[1], x[2]]);
+    assert.ok(drawn.length > 3 && drawn.every(([x, y], i) => drawn.every(([a, b], j) => i === j || b !== y || Math.abs(a - x) >= 14.9)), "no marker on another");
+    assert.match(busy, /mk-hard_reset/);
+    const near = R.axisSvg(long, [10, 30], width);
+    assert.equal(count(near, "slab"), 10, "zoomed in, every step");
+    assert.doesNotMatch(near, /zoom in/);
+  }
+});
+
 // ---- the Balance section (tools/web/rig_balance.js) --------------------------------------------------------------------
 const B = createRequire(import.meta.url)(path.join(root, "tools/web/rig_balance.js"));
 
@@ -291,6 +316,19 @@ test("timing: rows with react, renegotiate and dark, the quiet causes in one lin
   assert.match(html, /No change seen: A releases on B \(n=2\)/);
   assert.match(html, /<details><summary>On the port that acts \(1\)/);
   assert.ok((html.match(/class="strip axis"[^>]*>(<text[^>]*>[^<]*<\/text>){2,}/) || []).length, "the axis has more than the zero");
+});
+
+test("timing: a dip has its own words beside the row and is no react mark", () => {
+  const b = balance();
+  const dips = { n: 3, low_mv: 4390, at_ms: st([52, 22, 80]), ms: st([200, 180, 212]), max_ms: null, res_ms: 50 };
+  b.timing = [{ cause: "B asks its best", actor: "B", action: "ask", unit: "A", role: "other", n: 7, methods: { "a VBUS dip, no new list": 3, nothing: 4 },
+    react_ms: null, renegotiate_ms: null, dark_ms: null, dips, res_ms: 21, taken_away: 0, transitions: [1], repeats: [{ n: 1 }] }];
+  const html = B.timingHtml(b, 800);
+  assert.match(html, /VBUS dip in 3 of 7: down to 4\.39 V for 200 ms \(180 ms to 212 ms\) ±50 ms, starting 52 ms \(22 ms to 80 ms\) after the trigger/);
+  assert.match(html, /a VBUS dip, no new list 3 of 7/);
+  assert.doesNotMatch(html, /No change seen|class="strip/);
+  assert.equal(html.split("may be deeper than read").length, 2, "the resolution, once");
+  assert.equal(B.style("a VBUS dip, no new list").word, "VBUS dip");
 });
 
 test("findings and limit are escaped", () => {

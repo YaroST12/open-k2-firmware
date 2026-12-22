@@ -106,11 +106,13 @@ def estimate_s(walk, races, detach="detach"):
 
 DARK_MV = 4000           # VBUS under this = the port is dark
 LEVEL_MV, LEVEL_PART = 500, 0.05   # a VBUS move beyond both is an effect
+DIP_MV, DIP_PART = 300, 0.025      # VBUS this far down that comes back is a dip (readings wander 0.1 V at 20 V)
 TRACE_GATE_MS = 50.0     # the K2 records a VBUS change at most this often: the resolution of a cut's length
 LOG_RES_MS = 1.0
 CLUSTER_S = 1.5          # a quiet gap this long ends one change made by hand
 BIG = float("inf")
-METHODS = ("nothing", "new list, contract kept", "new list, contract changed", "VBUS moved, no new list", "supply cut",
+DIP = "a VBUS dip, no new list"
+METHODS = ("nothing", DIP, "new list, contract kept", "new list, contract changed", "VBUS moved, no new list", "supply cut",
            "supply cut, Rp gone", "Hard Reset")   # worst last
 
 
@@ -198,8 +200,10 @@ def dark_of(u, trigger, end):
     pre = u.level_before(trigger)
     if pre is None or pre < DARK_MV:
         return None
-    total, since, res, last, dip = 0.0, None, TRACE_GATE_MS, trigger, None
+    total, since, res, last, dip, first = 0.0, None, TRACE_GATE_MS, trigger, None, None
     for t, mv, src, span, low in u.volts_in(trigger, end):
+        if first is None and min(mv, low) < DARK_MV:
+            first = t   # when the cut began, as far as the samples say
         if since is None and mv < DARK_MV:
             since, res = t, TRACE_GATE_MS if src == "trace" else max(span, 20.0)
         elif since is not None and mv >= DARK_MV:
@@ -210,10 +214,52 @@ def dark_of(u, trigger, end):
         last = t
     if since is not None:
         total += (end - since) * 1000 if end != BIG else (last - since) * 1000
-        return {"ms": round(total), "res_ms": res, "open": True}
+        return {"ms": round(total), "res_ms": res, "open": True, "at": first}
     if total:
-        return {"ms": round(total), "res_ms": res, "open": False}
-    return {"ms": None, "max_ms": round(dip), "res_ms": dip, "open": False} if dip else None
+        return {"ms": round(total), "res_ms": res, "open": False, "at": first}
+    return {"ms": None, "max_ms": round(dip), "res_ms": dip, "open": False, "at": first} if dip else None
+
+
+def _sample_ms(src, span):
+    """How close one sample places a VBUS level in time: the trace records a change at most every 50 ms."""
+    return TRACE_GATE_MS if src == "trace" else max(span, 20.0)
+
+
+def dip_of(u, trigger, until):
+    """VBUS that went down after trigger and came back, without going under 4 V: {"low_mv", "at_ms" (after the
+    trigger), "ms" (how long, all of them), "max_ms", "res_ms"}; ms None with "max_ms" = only a window's minimum saw
+    it. A level that stays down is no dip, and what goes under 4 V before it came back belongs to the cut."""
+    level = u.level_before(trigger)
+    if level is None or level < DARK_MV:
+        return None
+    floor = level - max(DIP_MV, level * DIP_PART)
+    since, at, low_mv, total, res, hidden = None, None, None, 0.0, 0.0, 0.0
+    for t, mv, src, span, low in u.volts_in(trigger, until):
+        if min(mv, low) < DARK_MV:
+            break
+        if mv < floor:
+            if since is None:
+                since, res = t, max(res, _sample_ms(src, span))
+        elif since is not None:
+            total, since, res = total + (t - since) * 1000, None, max(res, _sample_ms(src, span))
+        elif low < floor:
+            hidden = max(hidden, _sample_ms(src, span))   # between two readings at the level: only the minimum saw it
+        else:
+            continue
+        at = t if at is None else at
+        low_mv = min(low, mv, level if low_mv is None else low_mv)
+    if not total and not hidden:
+        return None
+    return {"low_mv": low_mv, "at_ms": round(max(at - trigger, 0) * 1000), "ms": round(total) if total else None,
+            "max_ms": None if total else round(hidden), "res_ms": round(res or hidden)}
+
+
+def moved_at(u, trigger, end, level):
+    """The first sample that left the level for good, or went up and out of it: a dip that came back is not one."""
+    th = max(LEVEL_MV, level * LEVEL_PART)
+    seen = u.volts_in(trigger, end)
+    stays = bool(seen) and level - seen[-1][1] > th
+    return next((t for t, mv, _, _, low in seen if mv - level > th or (stays and level - low > th)), None)
 
 
 def _rx(r, name):
@@ -232,7 +278,7 @@ def effects(u, trigger, end, attached_before, attached_after, own, slack):
            "offers_before": list(offers0[0]) if offers0 and attached_before else None,
            "offers_after": list(offers1[0]) if offers1 else None, "react_ms": None, "renegotiate_ms": None, "total_ms": None,
            "dark_ms": None, "dark_res_ms": None, "dark_max_ms": None, "dark_open": False, "vbus_min_mv": None,
-           "taken_away": False}
+           "dip": None, "taken_away": False}
     if not attached_before and not own:
         out["method"] = "not in use"
         return out
@@ -243,13 +289,13 @@ def effects(u, trigger, end, attached_before, attached_after, own, slack):
     reset = next((e["t"] for e in events if e["event"] == "hard_reset"), None)
     gone = next((e["t"] for e in events if e["event"] == "detached"), None)
     level = u.level_before(trigger)
-    moved = None
-    if level is not None:
-        moved = next((t for t, mv, _, _, low in u.volts_in(trigger, end)
-                      if max(abs(mv - level), level - low) > max(LEVEL_MV, level * LEVEL_PART)), None)
     dark = dark_of(u, trigger, end) if attached_before and own != "detach" else None
     contract = [e for e in events if e["event"] in ("contract_made", "contract_changed", "contract_dropped", "contract_kept")]
-    firsts = [t for t in (caps, reset, gone if own != "detach" else None, moved) if t is not None]
+    # a new list, a Hard Reset or a cut is the reaction; VBUS moving before it is not
+    firsts = [t for t in (caps, reset, gone if own != "detach" else None, dark["at"] if dark else None) if t is not None]
+    if level is not None and (own or not firsts):
+        moved = moved_at(u, trigger, end, level)
+        firsts += [] if moved is None else [moved]
     if own:
         firsts += [e["t"] for e in contract] + [e["t"] for e in events if e["event"] in ("attached", "vbus_back")]
     elif not firsts:
@@ -257,6 +303,8 @@ def effects(u, trigger, end, attached_before, attached_after, own, slack):
     first = min(firsts) if firsts else None
     if dark:
         out.update(dark_ms=dark["ms"], dark_res_ms=dark["res_ms"], dark_max_ms=dark.get("max_ms"), dark_open=dark["open"])
+    if attached_before and own != "detach":
+        out["dip"] = dip_of(u, trigger, end)
     if own == "detach":
         out["method"] = "own detach"
         return out
@@ -281,7 +329,7 @@ def effects(u, trigger, end, attached_before, attached_after, own, slack):
     elif own:
         method = f"own {own}"
     elif first is None:
-        method = "nothing"
+        method = DIP if out["dip"] else "nothing"
     elif caps is None:
         method = "VBUS moved, no new list"
     else:
@@ -563,6 +611,30 @@ def _arrows(transitions, observations, where):
     return sorted(out, key=lambda a: (a["from"], a["to"], a["cause"]))
 
 
+def _dips_of(dips):
+    """The dips of one group's repeats, or None."""
+    seen = [d for d in dips if d]
+    if not seen:
+        return None
+    return {"n": len(seen), "low_mv": min(d["low_mv"] for d in seen), "at_ms": stats([d["at_ms"] for d in seen]),
+            "ms": stats([d["ms"] for d in seen]), "max_ms": max((d["max_ms"] for d in seen if d["max_ms"]), default=None),
+            "res_ms": max(d["res_ms"] for d in seen)}
+
+
+def dip_words(dips):
+    """"down to 4.39 V for 200 ms (180 to 212, ±50 ms), starting 52 ms (21 to 67) after the trigger"."""
+    def over(s):
+        rng = f"{s['min']:.0f} to {s['max']:.0f}" if s["max"] > s["min"] else ""
+        return f"{s['median']:.0f} ms", rng
+    if dips["ms"]:
+        typical, rng = over(dips["ms"])
+        long = f"{typical} ({rng + ', ' if rng else ''}±{dips['res_ms']:.0f} ms)"
+    else:
+        long = f"under {dips['max_ms']:.0f} ms"
+    typical, rng = over(dips["at_ms"])
+    return f"down to {dips['low_mv'] / 1000:.2f} V for {long}, starting {typical}{f' ({rng})' if rng else ''} after the trigger"
+
+
 def _timing(transitions, names):
     """One row per cause and affected port over every repeat, sorted by the longest."""
     groups = {}
@@ -587,6 +659,7 @@ def _timing(transitions, names):
                         dark_res_ms=max((e["dark_res_ms"] for e in eff if e["dark_res_ms"]), default=None),
                         vbus_min_mv=min((e["vbus_min_mv"] for e in eff if e["vbus_min_mv"] is not None), default=None),
                         res_ms=max((e["res_ms"] for e in eff), default=None),
+                        dips=_dips_of([e["dip"] for e in eff]),
                         taken_away=sum(e["taken_away"] for e in eff),
                         repeats=[{"n": n, "react_ms": e["react_ms"], "renegotiate_ms": e["renegotiate_ms"],
                                   "total_ms": e["total_ms"], "dark_ms": e["dark_ms"]} for n, e in zip(g["transitions"], eff)]))
@@ -752,9 +825,11 @@ def _find_cuts(timing, names):
         often = "" if times == g["n"] else f" in {times} of {g['n']}"
         out.append(f"{g['cause']}: {names[g['unit']]} got {what}{often}; {dark}.")
     hard = {g["cause"] for g in others if g["methods"].get("Hard Reset") or any(m.startswith("supply") for m in g["methods"])}
+    moved = any(DIP in g["methods"] or "VBUS moved, no new list" in g["methods"] for g in others)
     soft = sorted({g["cause"] for g in others if set(g["methods"]) <= {"new list, contract kept", "new list, contract changed"}} - hard)
     if soft and not hard and len(soft) > 2:
-        out.append("No power was cut on any other port: every change reached it as a new list only.")
+        out.append("No power was cut on any other port: " + ("no Hard Reset, and VBUS never went under 4 V." if moved else
+                                                             "every change reached it as a new list only."))
     elif soft:
         out.append(f"No power was cut when {' or '.join(soft)}: the other ports only got a new list.")
     taken = [g for g in others if g["taken_away"]]
@@ -763,6 +838,58 @@ def _find_cuts(timing, names):
             f"{names[g['unit']]} when {g['cause']} ({g['taken_away']} of {g['n']})" for g in taken) + ".")
     else:
         out += [f"{g['cause']}: {names[g['unit']]} got less than it was holding ({g['taken_away']} of {g['n']})." for g in taken]
+    return out
+
+
+DIP_PORT = {"idle": "idle at 5 V", "mid": "holding 9 V", "max": "holding its best offer"}
+DIP_NOTE = "The samples are 20 ms apart, so a dip may be deeper than read."
+
+
+def _find_dips(transitions, names):
+    """When a port's VBUS dips: by the state of the port that dips and by what the other one did."""
+    other = "the other one" if len(names) == 2 else "another port"
+    held = {"mid": "holding 9 V", "max": "holding its best offer", "idle": "idle at 5 V"}
+    verbs = {"attach": "attaches", "recover": "attaches again", "ask": "asks its best", "mid": "asks 9 V", "release": "releases",
+             "reask": "asks again"}
+    seen, dips = {}, []
+    for t in transitions:
+        if t["part"] in ("race", "outside") or t["failed"]:
+            continue
+        for u, e in t["units"].items():
+            if e["role"] != "other" or t["before"][u] == "off" or e["method"] == "not in use":
+                continue
+            what = verbs.get(t["action"]) or f"leaves while {held.get(t['before'][t['actor']], 'in use')}"
+            k = seen.setdefault(t["before"][u], {}).setdefault(what, [0, 0])
+            k[0], k[1] = k[0] + bool(e["dip"]), k[1] + 1
+            if e["dip"]:
+                dips.append(e["dip"])
+    if not dips:
+        return []
+
+    def both(items):
+        return ", ".join(items[:-1]) + (" or " if items[1:] else "") + items[-1]
+
+    out, never = [], []
+    for state, kinds in sorted(seen.items(), key=lambda x: -sum(h for h, _ in x[1].values())):
+        hits, n = sum(h for h, _ in kinds.values()), sum(n for _, n in kinds.values())
+        if not hits:
+            never.append(f"A port {DIP_PORT[state]} never did (0 of {n}).")
+            continue
+        always = [w for w, (h, m) in kinds.items() if h == m]
+        some = [f"{w} ({h} of {m})" for w, (h, m) in kinds.items() if 0 < h < m]
+        none = [w for w, (h, _) in kinds.items() if not h]
+        parts = []
+        if always:
+            parts.append(f"every time {other} {both(always)} ({sum(kinds[w][1] for w in always)} of "
+                         f"{sum(kinds[w][1] for w in always)})")
+        if some:
+            parts.append(f"sometimes when it {both(some)}")
+        if none:
+            parts.append(f"never when it {both(none)} (0 of {sum(kinds[w][1] for w in none)})")
+        out.append(f"VBUS dips on a port {DIP_PORT[state]}: {'; '.join(parts)}.")
+    d = _dips_of(dips)
+    out[0] += "".join(f" {s}" for s in never)
+    out[0] += f" The dips go {dip_words(d)}. {DIP_NOTE}"
     return out
 
 
@@ -814,7 +941,7 @@ def _find_changes(transitions, names):
 
 def _find_slowest(timing, names):
     rows = [g for g in timing if g["role"] == "other" and g["total_ms"]
-            and set(g["methods"]) - {"nothing", "VBUS moved, no new list"}]
+            and set(g["methods"]) - {"nothing", DIP, "VBUS moved, no new list"}]
     if len(rows) < 2:
         return []
     g = rows[0]
@@ -885,6 +1012,7 @@ def analyse(data, rows):
     findings += _find_return(transitions, states, names)
     findings += _find_changes(transitions, names)
     findings += _find_cuts(timing, names)
+    findings += _find_dips(transitions, names)
     findings += _find_moves(timing, names)
     findings += _find_slowest(timing, names)
     findings += _find_races(races)
@@ -916,11 +1044,14 @@ def report_lines(b):
     if moved:
         md += ["", "### Timing on the other ports", ""]
         for g in moved:
-            how = ", ".join(f"{m} {n}" for m, n in g["methods"].items())
-            md.append(f"- {g['cause']}, {b['names'][g['unit']]} ({how}): first effect {span_text(g['react_ms'])}, "
-                      f"renegotiated in {span_text(g['renegotiate_ms'])}"
-                      + (f", dark {span_text(g['dark_ms'])} ±{g['dark_res_ms']:.0f} ms" if g["dark_ms"] else "")
-                      + f"; times across units ±{g['res_ms']:.0f} ms")
+            how = "; ".join(f"{m} {n}" for m, n in g["methods"].items())
+            said = ([f"first effect {span_text(g['react_ms'])}, renegotiated in {span_text(g['renegotiate_ms'])}"
+                     + (f", dark {span_text(g['dark_ms'])} ±{g['dark_res_ms']:.0f} ms" if g["dark_ms"] else "")]
+                    if g["react_ms"] else [])
+            if g["dips"]:
+                said.append(f"a VBUS dip in {g['dips']['n']} of {g['n']}: {dip_words(g['dips'])}")
+            md.append(f"- {g['cause']}, {b['names'][g['unit']]} ({how}): {'; '.join(said) or 'no time to give'}"
+                      f"; times across units ±{g['res_ms']:.0f} ms")
     quiet = [g for g in b["timing"] if g["role"] == "other" and set(g["methods"]) == {"nothing"}]
     if quiet:
         md += ["", "- no change seen: " + "; ".join(f"{g['cause']} on {b['names'][g['unit']]} (n={g['n']})" for g in quiet)]

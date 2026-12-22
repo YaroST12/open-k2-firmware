@@ -1023,8 +1023,12 @@ python3 tools/k2_rig.py balance --a <id> --b <id> [--c <id>] --name-a C1 --name-
   attached once more; a second loss stops the run. Ctrl-C leaves every port at 5 V.
 - Output: `balance.json` and a "Balance" section in `report.md` and the web page (power map, diagram of the moves between
   splits, timing per cause and port, the VBUS of all repeats laid over each other). `react` runs from the K2's own
-  trigger (Rd on, Request sent, Rd off) to the first effect on the other port; `renegotiate` from that to the PS_RDY of
-  the contract that stays; `dark` is VBUS under 4 V. Times across units carry the sync spread.
+  trigger (Rd on, Request sent, Rd off) to a new list, a Hard Reset or a supply cut on the other port (with none of
+  these, to a VBUS move that stays); `renegotiate` from that to the PS_RDY of the contract that stays; `dark` is VBUS
+  under 4 V. Times across units carry the sync spread.
+- A VBUS dip goes down more than 0.3 V (2.5% at high levels), stays at 4 V or over and comes back. It is not a
+  reaction: it is given beside the timing row (lowest V, how long, when after the trigger), and the findings say by the
+  dipping port's level and by the other port's action when it happens. Samples are 20 ms apart, so it may be deeper.
 - The K2 draws no current. A charger that re-balances on measured current looks static here.
 
 ### T20 hardware plan summary

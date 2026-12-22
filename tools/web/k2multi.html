@@ -679,10 +679,11 @@ details dd { margin: 0; }
     <summary>How the times are measured</summary>
     <dl>
       <dt>Trigger</dt><dd>The K2's own time for the action: the Rd going on or off, or the Request it sends.</dd>
-      <dt>React</dt><dd>From the trigger to the first thing another port sees: a new list, a Hard Reset, a VBUS move or an unplug.</dd>
+      <dt>React</dt><dd>From the trigger to a new list, a Hard Reset, a supply cut under 4&nbsp;V or an unplug on another port. With none of these, to a VBUS move that stays.</dd>
       <dt>Renegotiate</dt><dd>From that first effect to the last contract message on the port.</dd>
       <dt>Dark</dt><dd>The time VBUS stays under 4&nbsp;V.</dd>
-      <dt>Method</dt><dd>Nothing; new list, contract kept; new list, contract changed; VBUS moved, no new list; supply cut; supply cut, Rp gone; Hard Reset.</dd>
+      <dt>VBUS dip</dt><dd>VBUS that goes down by more than 0.3&nbsp;V (2.5% at high levels), stays at 4&nbsp;V or over and comes back. It is not a reaction, so it has its own line. A K2 records VBUS at most every 50&nbsp;ms, so a dip may be deeper than read.</dd>
+      <dt>Method</dt><dd>Nothing; a VBUS dip, no new list; new list, contract kept; new list, contract changed; VBUS moved, no new list; supply cut; supply cut, Rp gone; Hard Reset.</dd>
       <dt>Resolution</dt><dd>Each K2 stamps its PD messages in microseconds, and each value here shows its own bound after ±.
         Renegotiate uses one K2's clock. React compares two clocks, which the page matches over USB, so its bound follows the USB round trip.
         A K2 records VBUS at most every 50&nbsp;ms, which limits dark.</dd>
@@ -5189,6 +5190,20 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
     return '<text class="' + cls + '" x="' + f1(x) + '" y="' + f1(y) + '"' + (anchor ? ' text-anchor="' + anchor + '"' : "") + ">" + esc(s) + "</text>";
   }
   var VTOP = 16, VH = 92, WTOP = 132, WH = 52, CTOP = 192, CH = 18, MTOP = 218, MH = 18;
+  // which marker keeps its place when there is no room for all: a reset, reboot, lost link or refusal, then a cut
+  function rank(mk) { return mk.kind === "vbus_cut" ? 1 : /^(hard_reset|reboot|reboot_asked|link_lost|refused)$/.test(mk.kind) ? 0 : 2; }
+  // The steps to draw: all of them while they have room, else one every STEP_GAP until the view is zoomed in.
+  var STEP_ROOM = 32, STEP_GAP = 48;
+  function stepMarks(m, view, width) {
+    var seen = [], last = -1e9;
+    m.steps.forEach(function (st, i) { if (st.t >= view[0] && st.t <= view[1]) seen.push({ st: st, i: i, x: xOf(st.t, view, width) }); });
+    if (seen.length * STEP_ROOM <= width - LEFT - RIGHT) return { thinned: false, list: seen };
+    return { thinned: true, list: seen.filter(function (o) {
+      if (o.x - last < STEP_GAP) return false;
+      last = o.x;
+      return true;
+    }) };
+  }
   function laneSvg(m, name, view, width) {
     var u = m.units[name], right = width - RIGHT;
     var X = function (t) { return xOf(t, view, width); };
@@ -5196,12 +5211,15 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
     var YV = function (v) { return VTOP + VH - Math.min(Math.max(v / m.vMax, 0), 1) * VH; };
     var YW = function (w) { return WTOP + WH - Math.min(Math.max(w / m.wMax, 0), 1) * WH; };
     var marks = u.markers.filter(function (x) { return x.t >= view[0] && x.t <= view[1]; });
-    var lastX = [], rowOf = marks.map(function (mk) {   // close markers stack in up to three rows
-      var x = X(mk.t), r = 0;
-      while (r < 2 && lastX[r] !== undefined && x - lastX[r] < 15) r++;
-      lastX[r] = x;
-      return r;
+    var placed = [[], [], []], rowOf = [];   // close markers stack in up to three rows; the rest wait for a zoom
+    marks.map(function (mk, i) { return i; }).sort(function (a, b) { return rank(marks[a]) - rank(marks[b]) || a - b; }).forEach(function (i) {
+      var x = X(marks[i].t), r = 0;
+      while (r < 3 && placed[r].some(function (o) { return Math.abs(x - o) < 15; })) r++;
+      if (r < 3) placed[r].push(x);
+      rowOf[i] = r < 3 ? r : -1;
     });
+    var steps = stepMarks(m, view, width);
+    var crowded = steps.thinned || rowOf.indexOf(-1) >= 0;   // then a line from every marker would be a fence
     var height = MTOP + MH * (1 + Math.max.apply(null, rowOf.concat([0]))) + 2;
     var id = "clip-" + name;
     var s = '<svg class="lane u-' + name + '" width="' + width + '" height="' + height + '" viewBox="0 0 ' + width + " " + height +
@@ -5214,12 +5232,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
     });
     s += text("plab", LEFT, VTOP - 5, "VBUS") + text("plab", LEFT, WTOP - 5, "Offered") + text("ylab", LEFT - 4, CTOP + 12, "PD", "end");
     s += '<g clip-path="url(#' + id + ')">';
-    var drawn = -1e9;
-    m.steps.forEach(function (st) {
-      if (st.t < view[0] || st.t > view[1] || X(st.t) - drawn < 6) return;
-      drawn = X(st.t);
-      s += line("stepline", drawn, 2, drawn, height - 2);
-    });
+    steps.list.forEach(function (o) { s += line("stepline", o.x, 2, o.x, height - 2); });
     u.folds.forEach(function (f) {
       if (!f.band || !shown(f.t0, f.t1)) return;
       s += '<rect class="band" x="' + f1(X(f.t0)) + '" y="' + f1(YV(f.hi)) + '" width="' + f1(Math.max(X(f.t1) - X(f.t0), 1)) +
@@ -5251,10 +5264,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
     });
     s += "</g>";
     marks.forEach(function (mk, i) {
+      if (rowOf[i] < 0) return;
       var x = Math.min(Math.max(X(mk.t), LEFT), right), y = MTOP + MH * rowOf[i] + 7;
       s += '<g class="mk mk-' + mk.kind + '" data-unit="' + name + '" data-i="' + u.markers.indexOf(mk) + '" tabindex="0"><title>' +
         esc(mk.label + " at " + secs(mk.t) + ": " + mk.event.text) + "</title>";
-      s += line("mkline", x, VTOP, x, y - 7);
+      if (!crowded) s += line("mkline", x, VTOP, x, y - 7);
       s += '<circle class="hit" cx="' + f1(x) + '" cy="' + y + '" r="12"/>';
       s += '<circle class="marker" cx="' + f1(x) + '" cy="' + y + '" r="7"/>';
       s += text("mklet", x, y + 3.5, mk.short, "middle") + "</g>";
@@ -5263,16 +5277,17 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
     return s + "</svg>";
   }
   function axisSvg(m, view, width) {
-    var right = width - RIGHT, s = '<svg class="axis" width="' + width + '" height="46" viewBox="0 0 ' + width + ' 46" role="img" aria-label="Time and steps">';
+    var right = width - RIGHT, marks = stepMarks(m, view, width);
+    var s = '<svg class="axis" width="' + width + '" height="46" viewBox="0 0 ' + width + ' 46" role="img" aria-label="Time and steps' +
+      (marks.thinned ? ", zoom in for every step" : "") + '">';
     var rowEnd = [-1e9, -1e9];
-    m.steps.forEach(function (st, i) {
-      if (st.t < view[0] || st.t > view[1]) return;
-      var x = xOf(st.t, view, width);
+    marks.list.forEach(function (o) {
+      var st = o.st, i = o.i, x = o.x;
       var next = i + 1 < m.steps.length ? xOf(m.steps[i + 1].t, view, width) : right;
-      var full = st.n + " " + st.title, label = full.length * 6.2 <= Math.max(next - x, 0) * 2 ? full : String(st.n);
+      var full = st.n + " " + st.title, label = !marks.thinned && full.length * 6.2 <= Math.max(next - x, 0) * 2 ? full : String(st.n);
       var w = label.length * 6.2 + 6, r = x >= rowEnd[0] ? 0 : 1;
       if (x < rowEnd[r]) { label = String(st.n); w = label.length * 6.2 + 6; r = x >= rowEnd[0] ? 0 : x >= rowEnd[1] ? 1 : -1; }
-      if (r < 0) return;   // a long run has more steps than room: zoom in to see them all
+      if (r < 0) return;   // steps this close share the two rows of labels: zoom in
       var tx = Math.min(x, right - label.length * 6.2);
       s += '<g class="steplab" data-step="' + i + '" tabindex="0" role="button"><title>' + esc("zoom to step " + full) + "</title>";
       s += line("stepline", x, 3 + r * 12, x, 46);
@@ -5423,7 +5438,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
   // cause; renegotiate = from there to the contract; dark = VBUS under 4 V; method = what the port saw, worst last.
   var DARK_MV = 4000;              // VBUS under this is dark
   var LEVEL_MV = 500, LEVEL_PART = 0.05;   // a VBUS move beyond both is an effect
-  var METHODS = ["nothing", "new list, contract kept", "new list, contract changed", "VBUS moved, no new list", "supply cut",
+  var DIP_MV = 300, DIP_PART = 0.025;      // VBUS this far down that comes back is a dip
+  var DIP = "a VBUS dip, no new list";
+  var METHODS = ["nothing", DIP, "new list, contract kept", "new list, contract changed", "VBUS moved, no new list", "supply cut",
                  "supply cut, Rp gone", "Hard Reset"];
   var OWN = { attach: "own attach", detach: "own detach", request: "own ask", release: "own release" };
   var VBUS_RES_MS = 50;            // the ring records VBUS at most every 50 ms
@@ -5681,6 +5698,31 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
     }
     return { ms: ms + (since === null ? 0 : to - since), open: since !== null };
   }
+  // VBUS that went down after from and came back before to, without going under 4 V: {low_mv, at_ms (after t0), ms, res_ms}.
+  // A level that stays down is no dip, and what goes under 4 V before it came back belongs to the cut.
+  function dipIn(vbus, level, from, to, t0) {
+    var floor = level - Math.max(DIP_MV, level * DIP_PART), since = null, at = null, low = level, total = 0;
+    for (var i = 0; i < vbus.length; i++) {
+      var s = vbus[i];
+      if (s.t < from || s.t > to) continue;
+      if (s.mv < DARK_MV) break;
+      if (s.mv < floor) {
+        if (since === null) since = s.t;
+        low = Math.min(low, s.mv);
+      } else if (since !== null) {
+        total += s.t - since;
+        if (at === null) at = since;
+        since = null;
+      }
+    }
+    return total ? { low_mv: low, at_ms: Math.max(0, Math.round(at - t0)), ms: Math.round(total), res_ms: VBUS_RES_MS } : null;
+  }
+  // The first sample that left the level for good, or went up and out of it: a dip that came back is not one.
+  function movedAt(vbus, level, from, to) {
+    var th = Math.max(LEVEL_MV, level * LEVEL_PART), seen = vbus.filter(function (s) { return s.t >= from && s.t <= to; });
+    var stays = seen.length > 0 && level - seen[seen.length - 1].mv > th;
+    return seen.filter(function (s) { return s.mv - level > th || (stays && level - s.mv > th); })[0];
+  }
   function triggerText(what, mv) {
     var v = mv ? " " + num(mv / 1000) + " V" : "";
     return what === "attach" ? "attaches" : what === "detach" ? "detaches" : what === "release" ? "releases to 5 V" : "requests" + v;
@@ -5712,7 +5754,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
     var level = mvAt(port.vbus, from), on = level !== null && level >= DARK_MV;
     var res = { id: port.id, role: own ? "self" : "other", method: "nothing", react_ms: null, renegotiate_ms: null, total_ms: null,
                 dark_ms: null, dark_open: false, before_w: offeredAt(port.events, from), after_w: offeredAt(port.events, end + 0.001),
-                before: before, after: after, react_res_ms: null, renegotiate_res_ms: null,
+                dip: null, before: before, after: after, react_res_ms: null, renegotiate_res_ms: null,
                 lost: inside.some(function (e) { return e.ev === "lost" || e.ev === "link_lost"; }) };
     // a port with no VBUS before the cause was not in use
     if (!own && !on) { res.method = "not in use"; return res; }
@@ -5728,9 +5770,13 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
     var gone = inside.filter(function (e) { return e.ev === "detached"; })[0];
     if (list) effect(list.t, list.unc);
     if (reset) effect(reset.t, reset.unc);
-    if (gone && !(own && trig.what === "detach")) effect(gone.t, gone.unc);
-    if (level !== null) {
-      var moved = port.vbus.filter(function (s) { return s.t >= trig.t && s.t <= end && Math.abs(s.mv - level) > Math.max(LEVEL_MV, level * LEVEL_PART); })[0];
+    var leaving = own && trig.what === "detach";
+    if (gone && !leaving) effect(gone.t, gone.unc);
+    var cut = on && !leaving && port.vbus.filter(function (s) { return s.t >= trig.t && s.t <= end && s.mv < DARK_MV; })[0];
+    if (cut) effect(cut.t, VBUS_RES_MS);
+    // a new list, a Hard Reset or a cut is the reaction; VBUS moving before it is not
+    if (level !== null && (own || first === null)) {
+      var moved = movedAt(port.vbus, level, trig.t, end);
       if (moved) effect(moved.t, VBUS_RES_MS);
     }
     var contracts = inside.filter(function (e) { return isContract(e) || e.ev === "contract_dropped"; });
@@ -5741,7 +5787,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
     var dark = on && !(own && trig.what === "detach") ? darkIn(port.vbus, trig.t, end) : null;
     var isDark = !!dark && (dark.ms > 0 || dark.open);
     if (isDark) { res.dark_ms = Math.round(dark.ms); res.dark_open = dark.open; }
-    if (own && trig.what === "detach") { res.method = "own detach"; return res; }
+    if (leaving) { res.method = "own detach"; return res; }
+    if (on) res.dip = dipIn(port.vbus, level, trig.t, end, trig.t);
     if (first !== null) {
       res.react_ms = Math.max(0, Math.round(first - trig.t));
       res.react_res_ms = Math.round(how + trig.unc);
@@ -5757,7 +5804,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
     if (reset) res.method = "Hard Reset";
     else if (isDark) res.method = gone ? "supply cut, Rp gone" : "supply cut";
     else if (own) res.method = OWN[trig.what];
-    else if (first === null) res.method = "nothing";
+    else if (first === null) res.method = res.dip ? DIP : "nothing";
     else if (!list) res.method = "VBUS moved, no new list";
     else res.method = changed || (before && !after) ? "new list, contract changed" : "new list, contract kept";
     res.refused = own && inside.some(function (e) { return e.ev === "request_refused"; });   // the method stays the PC tool's word
@@ -6582,6 +6629,10 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
     var text = v >= 10000 ? num(v / 1000) + " s" : v + " ms";
     return (open ? "over " : "") + esc(text) + (res ? '<span class="res">± ' + esc(res) + " ms</span>" : "");
   }
+  function dipNote(d) {
+    return '<span class="res">VBUS dip to ' + esc((d.low_mv / 1000).toFixed(2)) + " V for " + esc(d.ms) + " ms ±" + esc(d.res_ms) + ", " + esc(d.at_ms) +
+      " ms after the trigger</span>";
+  }
   function watts(w) { return w === null ? "none" : num(w) + " W"; }
   function arrow(a, b) { return a === b ? esc(a) : esc(a) + " → " + esc(b); }
   function keyed(id) { return '<i class="key u-' + id + '"></i>' + esc(rig.nameOf(rig.slot(id))); }
@@ -6590,7 +6641,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
       var td = function (label, body) { return '<td data-l="' + label + '">' + body + "</td>"; };
       return '<tr><th scope="row">' + keyed(u.id) + (u.role === "self" ? ' <span class="k-dim">(acts)</span>' : "") + "</th>" +
         td("Method", esc(u.method) + (u.refused ? '<span class="res">request not granted</span>' : "") +
-        (u.lost ? '<span class="res">records lost</span>' : "")) +
+        (u.dip ? dipNote(u.dip) : "") + (u.lost ? '<span class="res">records lost</span>' : "")) +
         td("React", ms(u.react_ms, u.react_res_ms)) + td("Renegotiate", ms(u.renegotiate_ms, u.renegotiate_res_ms)) +
         td("Dark", ms(u.dark_ms, u.dark_ms === null ? null : 50, u.dark_open)) +
         td("Offered", arrow(watts(u.before_w), watts(u.after_w))) +

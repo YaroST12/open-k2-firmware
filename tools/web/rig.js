@@ -224,6 +224,20 @@
     return '<text class="' + cls + '" x="' + f1(x) + '" y="' + f1(y) + '"' + (anchor ? ' text-anchor="' + anchor + '"' : "") + ">" + esc(s) + "</text>";
   }
   var VTOP = 16, VH = 92, WTOP = 132, WH = 52, CTOP = 192, CH = 18, MTOP = 218, MH = 18;
+  // which marker keeps its place when there is no room for all: a reset, reboot, lost link or refusal, then a cut
+  function rank(mk) { return mk.kind === "vbus_cut" ? 1 : /^(hard_reset|reboot|reboot_asked|link_lost|refused)$/.test(mk.kind) ? 0 : 2; }
+  // The steps to draw: all of them while they have room, else one every STEP_GAP until the view is zoomed in.
+  var STEP_ROOM = 32, STEP_GAP = 48;
+  function stepMarks(m, view, width) {
+    var seen = [], last = -1e9;
+    m.steps.forEach(function (st, i) { if (st.t >= view[0] && st.t <= view[1]) seen.push({ st: st, i: i, x: xOf(st.t, view, width) }); });
+    if (seen.length * STEP_ROOM <= width - LEFT - RIGHT) return { thinned: false, list: seen };
+    return { thinned: true, list: seen.filter(function (o) {
+      if (o.x - last < STEP_GAP) return false;
+      last = o.x;
+      return true;
+    }) };
+  }
   function laneSvg(m, name, view, width) {
     var u = m.units[name], right = width - RIGHT;
     var X = function (t) { return xOf(t, view, width); };
@@ -231,12 +245,15 @@
     var YV = function (v) { return VTOP + VH - Math.min(Math.max(v / m.vMax, 0), 1) * VH; };
     var YW = function (w) { return WTOP + WH - Math.min(Math.max(w / m.wMax, 0), 1) * WH; };
     var marks = u.markers.filter(function (x) { return x.t >= view[0] && x.t <= view[1]; });
-    var lastX = [], rowOf = marks.map(function (mk) {   // close markers stack in up to three rows
-      var x = X(mk.t), r = 0;
-      while (r < 2 && lastX[r] !== undefined && x - lastX[r] < 15) r++;
-      lastX[r] = x;
-      return r;
+    var placed = [[], [], []], rowOf = [];   // close markers stack in up to three rows; the rest wait for a zoom
+    marks.map(function (mk, i) { return i; }).sort(function (a, b) { return rank(marks[a]) - rank(marks[b]) || a - b; }).forEach(function (i) {
+      var x = X(marks[i].t), r = 0;
+      while (r < 3 && placed[r].some(function (o) { return Math.abs(x - o) < 15; })) r++;
+      if (r < 3) placed[r].push(x);
+      rowOf[i] = r < 3 ? r : -1;
     });
+    var steps = stepMarks(m, view, width);
+    var crowded = steps.thinned || rowOf.indexOf(-1) >= 0;   // then a line from every marker would be a fence
     var height = MTOP + MH * (1 + Math.max.apply(null, rowOf.concat([0]))) + 2;
     var id = "clip-" + name;
     var s = '<svg class="lane u-' + name + '" width="' + width + '" height="' + height + '" viewBox="0 0 ' + width + " " + height +
@@ -249,12 +266,7 @@
     });
     s += text("plab", LEFT, VTOP - 5, "VBUS") + text("plab", LEFT, WTOP - 5, "Offered") + text("ylab", LEFT - 4, CTOP + 12, "PD", "end");
     s += '<g clip-path="url(#' + id + ')">';
-    var drawn = -1e9;
-    m.steps.forEach(function (st) {
-      if (st.t < view[0] || st.t > view[1] || X(st.t) - drawn < 6) return;
-      drawn = X(st.t);
-      s += line("stepline", drawn, 2, drawn, height - 2);
-    });
+    steps.list.forEach(function (o) { s += line("stepline", o.x, 2, o.x, height - 2); });
     u.folds.forEach(function (f) {
       if (!f.band || !shown(f.t0, f.t1)) return;
       s += '<rect class="band" x="' + f1(X(f.t0)) + '" y="' + f1(YV(f.hi)) + '" width="' + f1(Math.max(X(f.t1) - X(f.t0), 1)) +
@@ -286,10 +298,11 @@
     });
     s += "</g>";
     marks.forEach(function (mk, i) {
+      if (rowOf[i] < 0) return;
       var x = Math.min(Math.max(X(mk.t), LEFT), right), y = MTOP + MH * rowOf[i] + 7;
       s += '<g class="mk mk-' + mk.kind + '" data-unit="' + name + '" data-i="' + u.markers.indexOf(mk) + '" tabindex="0"><title>' +
         esc(mk.label + " at " + secs(mk.t) + ": " + mk.event.text) + "</title>";
-      s += line("mkline", x, VTOP, x, y - 7);
+      if (!crowded) s += line("mkline", x, VTOP, x, y - 7);
       s += '<circle class="hit" cx="' + f1(x) + '" cy="' + y + '" r="12"/>';
       s += '<circle class="marker" cx="' + f1(x) + '" cy="' + y + '" r="7"/>';
       s += text("mklet", x, y + 3.5, mk.short, "middle") + "</g>";
@@ -298,16 +311,17 @@
     return s + "</svg>";
   }
   function axisSvg(m, view, width) {
-    var right = width - RIGHT, s = '<svg class="axis" width="' + width + '" height="46" viewBox="0 0 ' + width + ' 46" role="img" aria-label="Time and steps">';
+    var right = width - RIGHT, marks = stepMarks(m, view, width);
+    var s = '<svg class="axis" width="' + width + '" height="46" viewBox="0 0 ' + width + ' 46" role="img" aria-label="Time and steps' +
+      (marks.thinned ? ", zoom in for every step" : "") + '">';
     var rowEnd = [-1e9, -1e9];
-    m.steps.forEach(function (st, i) {
-      if (st.t < view[0] || st.t > view[1]) return;
-      var x = xOf(st.t, view, width);
+    marks.list.forEach(function (o) {
+      var st = o.st, i = o.i, x = o.x;
       var next = i + 1 < m.steps.length ? xOf(m.steps[i + 1].t, view, width) : right;
-      var full = st.n + " " + st.title, label = full.length * 6.2 <= Math.max(next - x, 0) * 2 ? full : String(st.n);
+      var full = st.n + " " + st.title, label = !marks.thinned && full.length * 6.2 <= Math.max(next - x, 0) * 2 ? full : String(st.n);
       var w = label.length * 6.2 + 6, r = x >= rowEnd[0] ? 0 : 1;
       if (x < rowEnd[r]) { label = String(st.n); w = label.length * 6.2 + 6; r = x >= rowEnd[0] ? 0 : x >= rowEnd[1] ? 1 : -1; }
-      if (r < 0) return;   // a long run has more steps than room: zoom in to see them all
+      if (r < 0) return;   // steps this close share the two rows of labels: zoom in
       var tx = Math.min(x, right - label.length * 6.2);
       s += '<g class="steplab" data-step="' + i + '" tabindex="0" role="button"><title>' + esc("zoom to step " + full) + "</title>";
       s += line("stepline", x, 3 + r * 12, x, 46);
