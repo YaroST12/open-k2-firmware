@@ -60,6 +60,8 @@
       var s = this.slot(this.ids[i]);
       if (!s.unit) throw new Halt("lost", nameOf(s) + " is gone. Connect it again to measure more.");
       if (s.unit.inline()) throw new Halt("error", nameOf(s) + ": a device was attached through this K2.");
+      var v = s.track.vbus[s.track.vbus.length - 1], limit = s.unit.ceilingMv() > 36000 ? 55000 : 37800;    // the PC tool's limits
+      if (v && v.mv > limit) throw new Halt("error", nameOf(s) + ": " + S.volts(v.mv) + " is over the " + S.volts(limit) + " limit.");
       if (s.track.clocks.length !== this.boots[s.id]) throw new Halt("lost", nameOf(s) + " restarted.");
     }
   };
