@@ -6555,6 +6555,8 @@ def cmd_debug(link, a):
         except RemoteError as e:
             if e.status != STATUS_BAD_ARG:
                 raise
+        if "idle_ms" in out and 0 < out["elapsed_ms"] < IDLE_WRAP_MS:
+            out["busy_pct"] = round(100.0 * max(0.0, 1 - out["idle_ms"] / out["elapsed_ms"]), 1)
         return {"loop": out}
     if a.debug_cmd == "cc-probe":
         payload = bytes([a.sw0, a.pc]) + a.ms.to_bytes(2, "little") + (a.modes.to_bytes(2, "little") if a.modes is not None else b"")
@@ -6692,6 +6694,7 @@ def decode_flash(p):
             **({"wait_spins": u32(21)} if len(p) >= 25 else {})}
 
 
+IDLE_WRAP_MS = 4_294_967   # the K2 sums the sleep in a u32 of microseconds: a longer window has no busy share
 LOOP_BUCKETS = ["<=1", "<=2", "<=5", "<=10", "<=20", "<=50", "<=100", ">100"]   # ms, k2/core/loop_stats.hpp kEdgesMs
 
 
@@ -6717,7 +6720,8 @@ def decode_loop(p):
 
 def decode_stages(p):
     """DebugLcd op 2 reply: the longest non-idle main-loop stage since the last reset (id u8, us u32), the stalls over 10 ms
-    since boot (u32), n u8, then per stage id its passes over 20 ms (u8, saturating at 255). k2::stage (stage_meter.hpp)."""
+    since boot (u32), n u8, then per stage id its passes over 20 ms (u8, saturating at 255), then (firmware since 2026-12-22)
+    the main loop's sleep in ms (u32) over op 1's window. k2::stage (stage_meter.hpp)."""
     _need(p, 10, "stages")
     n = p[9]
     _need(p, 10 + n, "stages")
@@ -6726,7 +6730,8 @@ def decode_stages(p):
         return STAGE_NAMES[i] if i < len(STAGE_NAMES) else str(i)
     return {"worst_stage": name(p[0]), "worst_stage_ms": int.from_bytes(p[1:5], "little") / 1000.0,
             "stalls_since_boot": int.from_bytes(p[5:9], "little"),
-            "stage_over_20ms": {name(i): p[10 + i] for i in range(n) if p[10 + i]}}
+            "stage_over_20ms": {name(i): p[10 + i] for i in range(n) if p[10 + i]},
+            **({"idle_ms": int.from_bytes(p[10 + n:14 + n], "little")} if len(p) >= 14 + n else {})}
 
 
 def cmd_reboot(link, a):

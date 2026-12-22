@@ -1503,6 +1503,11 @@ remote::StageSnapshot Remote::debug_stages(bool reset) {
     s.stalls = m.stalls();
     s.n = static_cast<uint8_t>(stage::Id::Count_);
     for (size_t i = 0; i < s.n; i++) s.over20[i] = m.long_count(static_cast<stage::Id>(i));
+    const loopstat::Stats& st = loopstat::stats;
+    s.idle_ms = (reset ? st.idle_before_us : st.idle_us) / 1000u;
+#if K2_STAGESUM
+    m.log_sums();
+#endif
     if (reset) m.shell_reset();
     return s;
 }

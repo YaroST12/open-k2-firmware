@@ -1405,15 +1405,18 @@ static_assert(kLoopSnapshotBytes <= kMaxRspPayload);
 // Which main-loop stage stalled (DebugLcd op 2, k2/core/stage_meter.hpp), since boot or the last reset of this window: the longest
 // non-idle stage (id u8, us u32), the stalls over kStallUs since boot (u32), then n u8 and, per stage id 0..n-1, its passes over
 // 20 ms (u8, saturating). Ids name k2::stage::Id (tools/k2_remote.py STAGE_NAMES).
-inline constexpr size_t kStageSlots = 48;
+// Then idle_ms u32: the main loop's wfi time in the loop window (op 1's elapsed_ms; with the reset flag the window that op 1's
+// reset just closed), so 1 - idle / elapsed is the CPU's busy share.
+inline constexpr size_t kStageSlots = 44;
 struct StageSnapshot {
+    uint32_t idle_ms = 0;
     uint8_t peak_id = 0;
     uint32_t peak_us = 0, stalls = 0;
     uint8_t n = 0;
     std::array<uint8_t, kStageSlots> over20{};
 };
 inline constexpr size_t kStageSnapshotHead = 10;
-static_assert(kStageSnapshotHead + kStageSlots <= kMaxRspPayload);
+static_assert(kStageSnapshotHead + kStageSlots + 4 <= kMaxRspPayload);
 // The flash ops (DebugLcd op 3 [3, op, flags]): reset the store totals of the LcdSnapshot (op 0), set the interrupts-during-wait
 // switch (op 1, flags = k2::flash::kIrqErase | kIrqProgram, RAM only, off at boot), or run the bench (k2::fs::flash_bench)
 // on one blank debug-ring sector: program 256 half-words or 128 words (the word-programming trial), then erase it back. The
