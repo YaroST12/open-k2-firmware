@@ -56,7 +56,9 @@ class Fake(unittest.TestCase):
         add_k2(self.root, "7-1.4", 7, 9, "hidraw2", "ttyACM1")
         add_k2(self.root, "1-4", 1, 5, "hidraw0", None, product="Mouse", serial="x", vid="046d", pid="c077")
         (self.root / "bus" / "usb" / "devices" / "usb3").mkdir(parents=True)
-        self.env = patch.dict(os.environ, {"K2_SYSFS": str(self.root), "K2_LOCK_FILE": str(Path(self.tmp.name) / "k2.lock")})
+        self.proc_dir = Path(self.tmp.name) / "proc"
+        self.proc_dir.mkdir()
+        self.env = patch.dict(os.environ, {"K2_SYSFS": str(self.root), "K2_PROC": str(self.proc_dir), "K2_LOCK_FILE": str(Path(self.tmp.name) / "k2.lock")})
         self.env.start()
         for k in ("K2_DEVICE", "K2_LOCK_OWNER_PID"):
             os.environ.pop(k, None)
@@ -113,6 +115,14 @@ class Listing(Fake):
         self.assertEqual({k["port"]: k["mode"] for k in sel.list_k2s()}, {"3-2": "bootloader", "7-1.4": "app"})
 
 
+def add_program(proc, pid, comm, target):
+    fds = Path(proc) / str(pid) / "fd"
+    fds.mkdir(parents=True)
+    os.symlink("/dev/null", fds / "0")
+    os.symlink(target, fds / "5")
+    put(Path(proc) / str(pid) / "comm", comm)
+
+
 class Holders(unittest.TestCase):
     """Who has a K2 open, on a fake /proc: the lock does not show a browser."""
 
@@ -121,14 +131,11 @@ class Holders(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             for pid, comm, target in ((12, "chrome", "/dev/hidraw3"), (13, "browser", "/dev/bus/usb/003/007"),
                                       (14, "other", "/dev/hidraw4"), (os.getpid(), "me", "/dev/hidraw3")):
-                fds = Path(d) / str(pid) / "fd"
-                fds.mkdir(parents=True)
-                os.symlink("/dev/null", fds / "0")
-                os.symlink(target, fds / "5")
-                put(Path(d) / str(pid) / "comm", comm)
+                add_program(d, pid, comm, target)
             (Path(d) / "15").mkdir()      # gone meanwhile, or another user's
-            self.assertEqual(sel.holders(k, d), ["chrome (pid 12)", "browser (pid 13)"])
-            self.assertEqual(sel.holders({"hidraw": ["/dev/hidraw9"], "bus": None, "devnum": None}, d), [])
+            with patch.dict(os.environ, {"K2_PROC": d}):
+                self.assertEqual(sel.holders(k), ["chrome (pid 12)", "browser (pid 13)"])
+                self.assertEqual(sel.holders({"hidraw": ["/dev/hidraw9"], "bus": None, "devnum": None}), [])
 
     def test_the_bridge_refuses_and_names_it(self):
         import web_hid_bridge as bridge
@@ -437,6 +444,16 @@ class Locks(Fake):
         self.assertEqual(r.returncode, 1)
         self.assertIn("busy", r.stdout)
         self.assertEqual(run("free", "--k2", "7-1.4").returncode, 0)
+
+    def test_free_names_a_program_that_has_the_k2_open_without_the_lock(self):
+        run = lambda *a: subprocess.run([sys.executable, str(TOOLS / "k2_select.py"), "free", *a], env=dict(os.environ),
+                                        capture_output=True, text=True)
+        add_program(self.proc_dir, 4242, "chrome", "/dev/hidraw3")
+        r = run("--k2", "3-2")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("busy: chrome (pid 4242) has the K2 on 3-2 open", r.stdout)
+        self.assertEqual(run("--k2", "7-1.4").returncode, 0)
+        self.assertEqual(run("--k2", "any").returncode, 1)
 
     def test_reentrant_and_released(self):
         with k2_lock.hold(wait_s=0.2, device="3-2"):

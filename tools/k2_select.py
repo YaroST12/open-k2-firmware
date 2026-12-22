@@ -13,10 +13,11 @@ re-enumeration of a flash. Select with --k2 <id> or K2_DEVICE=<id>; <id> is one 
     any              no selection and no sysfs scan at start (the tests): opening a K2 still refuses when several are plugged in
 apply() resolves it to the port path and writes that to K2_DEVICE, so every child process inherits the same K2.
 With no selector and one K2 plugged in, apply() pins that K2; with two or more it refuses and lists them: never
-picks one silently. The listing reads sysfs only (no USB traffic). K2_SYSFS overrides /sys (tests).
+picks one silently. The listing reads sysfs only (no USB traffic). K2_SYSFS overrides /sys and K2_PROC /proc (tests).
 
     python3 tools/k2_select.py list [--json] [--ping]
     python3 tools/k2_select.py free [--k2 ID]       exit 0 when no tool holds that K2 (or, without ID, the old global lock)
+                                                    and no other program, such as a browser, has it open
     python3 tools/k2_select.py resolve [--k2 ID]    prints the port path
 """
 import argparse
@@ -119,9 +120,10 @@ def list_k2s(root=None):
     return out
 
 
-def holders(k, proc="/proc"):
+def holders(k):
     """The other programs that have this K2 open, which no lock shows (a browser over WebHID or WebUSB): ["chrome (pid 12)"].
     Only processes of this user can be read."""
+    proc = os.environ.get("K2_PROC", "/proc")
     nodes = set(k["hidraw"]) | ({f"/dev/bus/usb/{k['bus']:03d}/{k['devnum']:03d}"} if k["bus"] and k["devnum"] else set())
     out = []
     for pid in sorted((p for p in os.listdir(proc) if p.isdigit()), key=int):
@@ -312,7 +314,7 @@ def main(argv=None):
     pl = sub.add_parser("list", help="every K2 on the USB bus")
     pl.add_argument("--json", action="store_true")
     pl.add_argument("--ping", action="store_true", help="ask each app K2 for its firmware version (takes its lock briefly)")
-    pf = sub.add_parser("free", help="exit 0 when no tool holds the K2 (the check before a flash or a run)")
+    pf = sub.add_parser("free", help="exit 0 when no tool holds the K2 and no other program has it open (the check before a flash or a run)")
     add_argument(pf)
     pr = sub.add_parser("resolve", help="print the port path a selector names")
     add_argument(pr)
@@ -338,6 +340,10 @@ def main(argv=None):
     who = k2_lock.probe(port)
     if who:
         print(f"busy: {who}")
+        return 1
+    opened = [f"{who} has the K2 on {k['port']} open" for k in list_k2s() if port in (None, k["port"]) for who in holders(k)]
+    if opened:
+        print(f"busy: {'; '.join(opened)} (a browser: disconnect the K2 or close its tab)")
         return 1
     print(f"free: {port or 'the K2'}")
     return 0
