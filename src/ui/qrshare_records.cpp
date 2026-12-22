@@ -8,6 +8,7 @@
 #include <array>
 #include <cstring>
 
+#include "k2/chargertest/bit_writer.hpp"
 #include "k2/core/fmt.hpp"
 
 namespace k2::qrshare::records {
@@ -18,53 +19,56 @@ namespace rc = report_card;
 
 namespace v2 {
 
-// LSB-first bit stream into `out`: put() masks the value to `width` bits and appends, varint() is 7 value bits + 1 continuation
-// bit per group. finish() flushes the last partial byte (zero padded) and returns the length, 0 when `out` was too small.
-class BitW {
-public:
-    explicit BitW(std::span<std::uint8_t> out) : out_(out) {}
-    void put(std::uint32_t v, unsigned width) {
-        const std::uint32_t mask = width >= 32 ? ~0u : (1u << width) - 1u;
-        acc_ |= std::uint64_t(v & mask) << nbits_;
-        nbits_ += width;
-        while (nbits_ >= 8) flush();
-    }
-    void varint(std::uint32_t v) {
-        while (v >= 128) {
-            put(v & 0x7F, 7);
-            put(1, 1);
-            v >>= 7;
-        }
-        put(v, 7);
-        put(0, 1);
-    }
-    std::size_t bits() const { return bytes_ * 8 + nbits_; }   // written so far
-    std::size_t finish() {
-        if (!overflow_ && nbits_ != 0) flush();
-        return overflow_ ? 0 : bytes_;
-    }
+// The bit writer of the card blocks plus what the share records add: varints, names and field lists.
+struct Field {
+    std::uint8_t off, bits;   // the low bits of the bytes at `off`; bits + kVar: a varint of that many
+};
+inline constexpr std::uint8_t kVar = 0x80;
 
-private:
-    [[gnu::noinline]] void flush() {
-        if (bytes_ >= out_.size()) overflow_ = true;
-        else out_[bytes_++] = std::uint8_t(acc_ & 0xFF);
-        acc_ >>= 8;
-        nbits_ -= 8;
+class BitW : public rc::detail::BitW {
+public:
+    explicit BitW(std::span<std::uint8_t> out) : rc::detail::BitW{out.data(), unsigned(out.size()) * 8u} {}
+    [[gnu::noinline]] void varint(std::uint32_t v) {   // 7 value bits + 1 continuation bit per group
+        for (; v >= 128; v >>= 7) put(v | 0x80u, 8);
+        put(v, 8);
     }
-    std::span<std::uint8_t> out_;
-    std::uint64_t acc_ = 0;
-    unsigned nbits_ = 0;
-    std::size_t bytes_ = 0;
-    bool overflow_ = false;
+    [[gnu::noinline]] void fields(const std::uint8_t* rec, std::span<const Field> f) {
+        for (const Field& x : f) {
+            if (!(x.bits & kVar)) { bits(rec + x.off, x.bits); continue; }
+            std::uint32_t v = 0;
+            std::memcpy(&v, rec + x.off, x.bits == (kVar | 32) ? 4 : 2);
+            varint(v);
+        }
+    }
+    [[gnu::noinline]] void name(const std::uint8_t* s, unsigned max) {   // a 5-bit length, then 7 bits per character
+        unsigned n = 0;
+        while (n < max && s[n]) n++;
+        put(n, 5);
+        for (unsigned i = 0; i < n; i++) put(s[i], 7);
+    }
+    [[gnu::noinline]] void block(std::span<const std::uint8_t> blob, unsigned nbits, unsigned len_bits) {   // present, length, the bits
+        put(1u | nbits << 1, 1 + len_bits);
+        bits(blob.data() + 2, nbits);
+    }
+    [[gnu::noinline]] void tail(const std::uint8_t* s, unsigned n, std::uint8_t empty) {   // a presence bit, then n bytes unless all are `empty`
+        bool has = false;
+        for (unsigned i = 0; i < n; ++i) has |= s[i] != empty;
+        put(has, 1);
+        if (has) bits(s, n * 8u);
+    }
+    std::size_t finish() const { return over ? 0 : bytes(); }
 };
 
 // One group result (verdict/reason/detail byte + the u24 of max_dv | fail_dv<<9 | detail<<18), as both layouts store it.
 inline void put_group(BitW& w, std::uint8_t vr, std::uint32_t v) {
     w.put(vr >> 6, 2);
-    w.put(vr & 0x3F, 6);
+    w.put(vr, 6);
     w.put(v >> 18, 6);                       // the packed detail, 6 bits, unchanged
-    if (v & 0x1FF) { w.put(1, 1); w.put(v & 0x1FF, 9); } else w.put(0, 1);
-    if (v >> 9 & 0x1FF) { w.put(1, 1); w.put(v >> 9 & 0x1FF, 9); } else w.put(0, 1);
+    for (unsigned i = 0; i < 2; i++, v >>= 9) {   // max_dv, fail_dv: a presence bit, then 9 bits
+        const unsigned dv = v & 0x1FF;
+        if (dv) w.put(1u | dv << 1, 10);
+        else w.put(0, 1);
+    }
 }
 
 // The cable kind's 3-bit code (0 = 0, 1 = 1, 2 = 2, 3 = 4, 4 = 0xFF; anything else reads as 0).
@@ -110,44 +114,26 @@ static std::size_t pack_card_v2(std::span<const std::uint8_t> rec, std::span<std
     if (p[31] > rc::kMaxRanges) return 0;
     const unsigned n_ranges = p[31];
     v2::BitW w(out);
+    static constexpr v2::Field kHead[] = {
+        {0, 64},                                                    // the source's ID words
+        {8, v2::kVar | 16}, {10, v2::kVar | 16},                    // card_no, runs
+        {12, v2::kVar | 32}, {16, v2::kVar | 32},                   // boots, uptime_s
+        {20, 32}, {24, v2::kVar | 16},                              // fw, handover_ds
+        {26, 2}, {27, 4}, {28, 3}, {29, 4}, {30, 6}, {31, 3}, {32, 8},   // spec_rev, num_pdos, handover, state, reason, n_ranges, ev_flags
+    };
     w.put(kSchemaV2, 8);
-    w.put(rc::detail::get32(p + 0), 32);
-    w.put(rc::detail::get16(p + 4), 16);
-    w.put(rc::detail::get16(p + 6), 16);
-    w.varint(rc::detail::get16(p + 8));                 // card_no
-    w.varint(rc::detail::get16(p + 10));                // runs
-    w.varint(rc::detail::get32(p + 12));                // boots
-    w.varint(rc::detail::get32(p + 16));                // uptime_s
-    w.put(rc::detail::get32(p + 20), 32);               // fw
-    w.varint(rc::detail::get16(p + 24));                // handover_ds
-    w.put(p[26], 2);                            // spec_rev
-    w.put(p[27], 4);                            // num_pdos
-    w.put(p[28], 3);                            // handover
-    w.put(p[29], 4);                            // state
-    w.put(p[30], 6);                            // reason
-    w.put(n_ranges, 3);
-    w.put(p[32], 8);                            // ev_flags
-    unsigned nl = 0;
-    while (nl < rc::kNameMax && p[rc::off::kName + nl] != 0) nl++;
-    w.put(nl, 5);
-    for (unsigned i = 0; i < nl; i++) w.put(p[rc::off::kName + i], 7);
-    w.put(p[rc::off::kPdp], 8);                 // pdp_w
-    w.put(p[rc::off::kFlags] & 1, 1);           // name_auto
-    w.put(p[rc::off::kFlags] >> 1, 7);          // pd_ma50
+    w.fields(p, kHead);
+    w.name(p + rc::off::kName, rc::kNameMax);
+    w.bits(p + rc::off::kPdp, 16);              // pdp_w; the flags byte: name_auto, pd_ma50
     for (unsigned g = 0; g < rc::kGroups; g++) {
         const std::uint8_t* q = p + rc::off::kGroups + 4 * g;
         v2::put_group(w, q[0], std::uint32_t(q[1]) | std::uint32_t(q[2]) << 8 | std::uint32_t(q[3]) << 16);
     }
     for (unsigned i = 0; i < n_ranges; i++) {
         const std::uint8_t* q = p + rc::off::kRanges + 10 * i;
-        const std::uint16_t lo = rc::detail::get16(q + 2);
-        w.put(q[0], 5);                         // alg
-        w.put(q[1], 8);                         // pos
-        w.put(lo & 0x1FF, 9);                   // lo_dv
-        w.put(rc::detail::get16(q + 4), 9);             // hi_dv
-        w.put(rc::detail::get16(q + 6), 9);             // max_dv
-        w.put(rc::detail::get16(q + 8), 9);             // fail_dv
-        w.put(lo >> 9, 7);                      // ma50
+        static constexpr v2::Field kRange[] = {{0, 5}, {1, 8}, {2, 9}, {4, 9}, {6, 9}, {8, 9}};   // alg, pos, lo, hi, max, fail (dV)
+        w.fields(q, kRange);
+        w.put(q[3] >> 1, 7);                    // ma50, above lo_dv's 9 bits
     }
     for (unsigned i = 0; i < rc::kEprLevels; i++) {
         const std::uint8_t* q = p + rc::off::kEpr + 6 * i;
@@ -160,60 +146,28 @@ static std::size_t pack_card_v2(std::span<const std::uint8_t> rec, std::span<std
     for (unsigned i = 0; i < 16; i++) has_cable = has_cable || cb[i] != 0;
     if (has_cable) {
         w.put(1, 1);
-        w.varint(rc::detail::get32(cb));                // seq
-        w.put(rc::detail::get16(cb + 4), 16);           // vid
-        w.put(rc::detail::get16(cb + 6), 16);           // pid
-        w.put(rc::detail::get16(cb + 8), 16);           // max_mv
-        w.put(rc::detail::get16(cb + 10), 16);          // max_ma
+        w.varint(rc::detail::get32(cb));        // seq
+        w.bits(cb + 4, 64);                     // vid, pid, max_mv, max_ma
         w.put(v2::cable_kind_code(cb[12]), 3);  // kind
-        w.put(cb[13], 8);                       // flags
-        w.put(cb[14], 8);                       // resumed
-        w.put(cb[15], 8);                       // src_flags
+        w.bits(cb + 13, 24);                    // flags, resumed, src_flags
     } else {
         w.put(0, 1);
     }
+    const std::uint8_t* const uf = p + rc::off::kUfcs;   // 3 bytes a mode: lo_dv 8, hi_dv 9, ma50 7; all zero = none
+    const auto used = [uf](unsigned i) { return (uf[3 * i] | uf[3 * i + 1] | uf[3 * i + 2]) != 0; };
     unsigned n_ufcs = 0;
-    std::array<std::uint32_t, rc::kMaxUfcs> uf{};
-    for (unsigned i = 0; i < rc::kMaxUfcs; i++) {
-        const std::uint8_t* q = p + rc::off::kUfcs + 3 * i;
-        const std::uint32_t v = q[0] | std::uint32_t(q[1]) << 8 | std::uint32_t(q[2]) << 16;
-        if (v != 0) uf[n_ufcs++] = v;
-    }
+    for (unsigned i = 0; i < rc::kMaxUfcs; i++) n_ufcs += used(i);
     w.put(n_ufcs, 3);
-    for (unsigned i = 0; i < n_ufcs; i++) {
-        w.put(uf[i] & 0xFF, 8);                 // lo_dv
-        w.put(uf[i] >> 8 & 0x1FF, 9);           // hi_dv
-        w.put(uf[i] >> 17, 7);                  // ma50
-    }
+    for (unsigned i = 0; i < rc::kMaxUfcs; i++)
+        if (used(i)) w.bits(uf + 3 * i, 24);
     const unsigned times = p[rc::off::kRepeat];
     w.varint(times);
-    if (times > 1) {
-        w.put(rc::detail::get16(p + rc::off::kRepeat + 1), 16);   // last_boots
-        w.put(std::uint32_t(p[rc::off::kRepeat + 3]) | std::uint32_t(p[rc::off::kRepeat + 4]) << 8 |
-                  std::uint32_t(p[rc::off::kRepeat + 5]) << 16,
-              24);                                     // last_uptime_s
-    }
+    if (times > 1) w.bits(p + rc::off::kRepeat + 1, 40);   // last_boots, last_uptime_s
     w.varint(p[33] >= 8 ? p[rc::off::kV8] : 0);   // v8: the source's mid-run re-balance count (0 on a v7 record)
     // v9: the per-level setpoint-error spread, behind a presence bit so records packed before it end at the count
-    bool has_spread = false;
-    for (unsigned i = 0; i < rc::kMaxRanges && !has_spread; ++i)
-        for (unsigned k = 0; k < rc::kSpreadLevels; ++k)
-            has_spread |= p[rc::off::kV9 + rc::kSpreadLevels * i + k] != 0x80;
-    w.put(has_spread ? 1 : 0, 1);
-    if (has_spread)
-        for (unsigned i = 0; i < rc::kMaxRanges; ++i)
-            for (unsigned k = 0; k < rc::kSpreadLevels; ++k)
-                w.put(p[rc::off::kV9 + rc::kSpreadLevels * i + k], 8);   // int8 mV, 0x80 = no level there
+    w.tail(p + rc::off::kV9, rc::kMaxRanges * rc::kSpreadLevels, 0x80);   // int8 mV, 0x80 = no level there
     // v10: the deep-sweep summary per range, behind a presence bit so records packed before it end at the spread
-    bool has_sweep = false;
-    for (unsigned i = 0; i < rc::kMaxRanges && !has_sweep; ++i)
-        for (unsigned k = 0; k < rc::kSweepBytes; ++k)
-            has_sweep |= p[rc::off::kV10 + rc::kSweepBytes * i + k] != 0;
-    w.put(has_sweep ? 1 : 0, 1);
-    if (has_sweep)
-        for (unsigned i = 0; i < rc::kMaxRanges; ++i)
-            for (unsigned k = 0; k < rc::kSweepBytes; ++k)
-                w.put(p[rc::off::kV10 + rc::kSweepBytes * i + k], 8);
+    w.tail(p + rc::off::kV10, rc::kMaxRanges * rc::kSweepBytes, 0);
     // the run's level (v8 spare byte, 1 Light, 2 Deep): a whole byte, only when not Medium, so a Medium card packs as before
     // and a reader tells it from the CRC's padding (at most 7 bits) by needing 8 bits more than the CRC
     // format 12: a Medium card with a block (its Xiaomi section) writes the level byte too (0), so the block has its place behind it
@@ -225,8 +179,8 @@ static std::size_t pack_card_v2(std::span<const std::uint8_t> rec, std::span<std
     const bool valid_steps = rc::steps::blob_valid(steps_blk);
     const unsigned steps_bits = valid_steps ? (1u + 13u + rc::steps::blob_bits(steps_blk)) : 0u;
     const bool want_deep = valid_deep && (p[33] >= 12 || (p[33] >= 8 && p[rc::off::kV8 + 1] == 2));
-    const bool deep_fits = want_deep && w.bits() + 8u + deep_bits + 16u <= cap_bits;
-    const unsigned after_deep = w.bits() + 8u + (deep_fits ? deep_bits : 1u);
+    const bool deep_fits = want_deep && w.pos + 8u + deep_bits + 16u <= cap_bits;
+    const unsigned after_deep = w.pos + 8u + (deep_fits ? deep_bits : 1u);
     const bool steps_fits = valid_steps && after_deep + steps_bits + 16u <= cap_bits;
     const bool has_level = p[33] >= 8 && (p[rc::off::kV8 + 1] != 0 || deep_fits || steps_fits);
     if (left) {   // judged on what is written: a block that fits but has no level byte to ride behind is left out too
@@ -234,25 +188,14 @@ static std::size_t pack_card_v2(std::span<const std::uint8_t> rec, std::span<std
         left->cap_bits = static_cast<std::uint16_t>(cap_bits);
         left->deep = want_deep && !(has_level && deep_fits);
         left->steps = valid_steps && !(has_level && steps_fits);
-        left->deep_need_bits = static_cast<std::uint16_t>(w.bits() + 8u + deep_bits + 16u);
+        left->deep_need_bits = static_cast<std::uint16_t>(w.pos + 8u + deep_bits + 16u);
         left->steps_need_bits = static_cast<std::uint16_t>(after_deep + steps_bits + 16u);
     }
     if (has_level) w.put(p[rc::off::kV8 + 1], 8);
     if (has_level && (deep_fits || steps_fits)) {
-        if (deep_fits) {
-            const unsigned nbits = rc::deep::blob_bits(ext);
-            w.put(1, 1);
-            w.put(nbits, 12);
-            for (unsigned i = 0; i < nbits; i += 8) w.put(ext[2 + i / 8], std::min(8u, nbits - i));
-        } else {
-            w.put(0, 1);
-        }
-        if (steps_fits) {
-            const unsigned snbits = rc::steps::blob_bits(steps_blk);
-            w.put(1, 1);
-            w.put(snbits, 13);
-            for (unsigned i = 0; i < snbits; i += 8) w.put(steps_blk[2 + i / 8], std::min(8u, snbits - i));
-        }
+        if (deep_fits) w.block(ext, rc::deep::blob_bits(ext), 12);
+        else w.put(0, 1);
+        if (steps_fits) w.block(steps_blk, rc::steps::blob_bits(steps_blk), 13);
     }
     w.put(crc16, 16);                           // the v1 record's CRC-16: the integrity check is unchanged
     return w.finish();
@@ -267,42 +210,31 @@ static std::size_t pack_emk_v2(std::span<const std::uint8_t> rec, std::span<std:
     const bool has_q = (e[0] & kEmarkerQuirks) != 0;
     v2::BitW w(out);
     w.put(kSchemaV2, 8);
-    unsigned nl = 0;
-    while (nl < kEmarkerName && e[1 + nl] != 0) nl++;
-    w.put(nl, 5);
-    for (unsigned i = 0; i < nl; i++) w.put(e[1 + i], 7);
-    w.put(e[0], 8);                             // flags
+    w.name(e + 1, kEmarkerName);
+    w.bits(e, 8);                               // flags
     const std::uint8_t* r = e + 1 + kEmarkerName;   // the 66-byte emrec
-    unsigned rl = 0;
-    while (rl < emrec::kNameLen && r[rl] != 0) rl++;
-    w.put(rl, 5);
-    for (unsigned i = 0; i < rl; i++) w.put(r[i], 7);
-    w.put(r[emrec::kNameLen], 2);               // spec_rev
-    for (unsigned i = 0; i < 5; i++) w.put(rc::detail::get32(r + 21 + 4 * i), 32);   // the five VDOs
-    w.put(r[emrec::kRecordSize - 1], 8);        // checksum
+    w.name(r, emrec::kNameLen);
+    w.bits(r + emrec::kNameLen, 2);             // spec_rev
+    w.bits(r + 21, 5 * 32);                     // the five VDOs
+    w.bits(r + emrec::kRecordSize - 1, 8);      // checksum
     if (has_q) {
         const std::uint8_t* q = e + kEmarkerHead;
         const unsigned count = q[2];
         w.put(1, 1);
-        w.put(q[0], 2);                         // flags
-        w.put(q[1], 2);                         // unmatched
-        w.put(count, 4);
+        static constexpr v2::Field kQuirks[] = {{0, 2}, {1, 2}, {2, 4}};   // flags, unmatched, count
+        w.fields(q, kQuirks);
         for (unsigned i = 0; i < count; i++) {
             const std::uint8_t* row = q + emk_quirk::kBlockHeader + emk_quirk::kRowBytes * i;
-            const std::uint32_t hdr_val = rc::detail::get32(row + 4), hdr_mask = rc::detail::get32(row + 8);
-            w.put(row[0], 2);                   // sop
-            w.put(row[1], 2);                   // kind
-            w.put(row[2], 2);                   // nreq
-            w.put(row[3], 3);                   // nrep
-            const bool full = hdr_mask == emk_quirk::kSvdmMask;
-            w.put(full ? 1 : 0, 1);
-            w.put(hdr_val, 32);
-            if (!full) w.put(hdr_mask, 32);
+            static constexpr v2::Field kRow[] = {{0, 2}, {1, 2}, {2, 2}, {3, 3}};   // sop, kind, nreq, nrep
+            w.fields(row, kRow);
+            const bool full = rc::detail::get32(row + 8) == emk_quirk::kSvdmMask;
+            w.put(full, 1);
+            w.bits(row + 4, full ? 32 : 64);    // hdr_val, hdr_mask unless it is the usual one
             for (unsigned k = 0; k < row[2]; k++) {
-                w.put(rc::detail::get32(row + 12 + 4 * k), 32);   // req_val[k]
-                w.put(rc::detail::get32(row + 20 + 4 * k), 32);   // req_mask[k]
+                w.bits(row + 12 + 4 * k, 32);   // req_val[k]
+                w.bits(row + 20 + 4 * k, 32);   // req_mask[k]
             }
-            for (unsigned k = 0; k < row[3]; k++) w.put(rc::detail::get32(row + 28 + 4 * k), 32);   // rep
+            w.bits(row + 28, 32u * row[3]);     // rep
         }
     } else {
         w.put(0, 1);
