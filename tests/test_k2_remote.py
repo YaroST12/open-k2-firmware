@@ -1752,7 +1752,7 @@ class ActivePd(unittest.TestCase):
             self.assertEqual(kr.decode_pd_trigger(self.snap(cable=2, length=n))["cable"], name)
 
     def test_attach_cable_refusals_name_the_reason(self):
-        for code, text in ((8, "spoof is armed"), (9, "straight in the top plug"), (10, "powered from this port"), (11, "pinned Rd"),
+        for code, text in ((8, "spoof is armed"), (9, "straight in the top port"), (10, "powered from this port"), (11, "pinned Rd"),
                            (40, "(reason 40)")):
             self.assertIn(text, str(kr.RemoteError(kr.STATUS_BUSY, kr.CMD_PD_ATTACH, bytes([code]))))
 

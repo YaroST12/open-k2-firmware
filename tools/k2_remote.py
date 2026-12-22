@@ -284,7 +284,7 @@ def page_name(i):
 PD_ERRS = ["ok", "no source caps", "bad PDO position", "over the voltage cap", "voltage outside the PDO range",
            "inline: a live sink is attached", "busy", "PDO advertises no current",
            "a spoof is armed on the K2 (`emarker spoof off` or `stop` first)",   # 8..11: `pd attach --cable`
-           "through a cable: the charger has to be straight in the top plug", "the K2 is powered from this port", "pinned Rd"]
+           "through a cable: the charger has to be straight in the top port", "the K2 is powered from this port", "pinned Rd"]
 PD_ERR_INLINE = PD_ERRS.index("inline: a live sink is attached")   # pd::Err::Inline, carried by refusals' payload byte 0
 PD_ERR_BUSY = PD_ERRS.index("busy")   # pd::Err::Busy: the status name already says it, so the text adds only the reason below
 # pd::BusyWhy in order (include/k2/pd/pd_sink.hpp): the optional second payload byte of a refused PD_REQUEST
