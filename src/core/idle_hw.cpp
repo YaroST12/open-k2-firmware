@@ -22,9 +22,25 @@
 #include "k2/ui/ui.hpp"
 #include "k2/core/strpack.hpp"
 
+// K2_CLOCKLAB=1 (EXTRA_CFLAGS, measuring builds only): boots at a forced 240 MHz, so `power --hclk auto` starts the policy, and the
+// first --hclk starts the watchdog (about 13 s, fed by service()): a clock that hangs the K2 ends in a reset at 240 MHz.
+#ifndef K2_CLOCKLAB
+#define K2_CLOCKLAB 0
+#endif
+
 namespace k2::idle_hw {
 
 namespace {
+
+#if K2_CLOCKLAB
+void wdt(std::uint32_t key) { *reinterpret_cast<volatile std::uint32_t*>(0x40003000) = key; }
+void wdt_start() {
+    wdt(0xCCCC);
+    wdt(0x5555);
+    *reinterpret_cast<volatile std::uint32_t*>(0x40003004) = 5;   // LICK 40 kHz / 128, reload 4095 (the reset value)
+    wdt(0xAAAA);
+}
+#endif
 
 constexpr std::uint32_t kPassGuardMs = 100;   // PD or VBUS activity this recent pulls a low clock back up
 
@@ -86,6 +102,9 @@ bool sink_in_flight() {
 void init() {}
 
 void load_config() {
+#if K2_CLOCKLAB
+    g_st.force_div = idle::kFullDiv;
+#endif
     idle::Config c = g_m.config();
     const idle::Config s = idle_cfg::load(fs::instance());
     c.brightness = s.brightness;
@@ -112,6 +131,9 @@ void force(idle::Force f) { g_m.force(f); }
 
 void force_div(std::uint8_t n) {
     if (n != 0 && !crm::hclk_div_valid(n)) return;
+#if K2_CLOCKLAB
+    wdt_start();
+#endif
     g_st.force_div = n;
 }
 
@@ -155,6 +177,9 @@ Status status() {
 }
 
 void service(Ui& ui, bool boot_screen, std::uint32_t now) {
+#if K2_CLOCKLAB
+    wdt(0xAAAA);   // does nothing until wdt_start()
+#endif
     const bool ripple_boost = ui.page() == Page::Ripple && ui.menu_depth() == 0;
     idle::Inputs in;
     in.now_ms = now;
