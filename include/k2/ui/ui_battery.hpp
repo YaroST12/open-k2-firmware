@@ -62,7 +62,7 @@ private:
     View view_ K2_BSS_INIT(View::Main);
     int sel_ K2_BSS_INIT(0);
     battery::view::Shown shown_ K2_BSS_ZERO;
-    battery::view::Rows rows_ K2_BSS_ZERO;
+    K2_BSS_OBJ(battery::view::Rows, rows_);
     // The record on show: the Stored view's run, or (Main) the run in RAM copied at every build. A member, not a local: the
     // page's paths (an update under the remote's command, the share opener) keep no 250 B record on the stack.
     battery::Record rec_ K2_BSS_ZERO;

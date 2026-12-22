@@ -182,26 +182,27 @@ private:
     kit::ActionCell action_;
     StrBuf<24> note_;
     K2_BSS_OBJ(Elem, foot_);        // the footer band
-    CardGrid grid_data_;            // the open card's summary grid lines (cards_grid), when no steps are stored
+    K2_BSS_OBJ(CardGrid, grid_data_);// the open card's summary grid lines (cards_grid), when no steps are stored
     UnitCells cells_;               // the cells of the line grid_row_fn hands the grid (the row spec views them)
     // The section of spec_no_ lives in steps_ (a card is read as steps or as a section, never both: no extra page RAM). List rows read it
     // too, for the tally; steps_clobbered_ makes load_cur read the steps again.
     std::uint8_t *spec_w() { return reinterpret_cast<std::uint8_t *>(steps_.data()); }
     report_card::RunSeen spec_seen_ K2_BSS_ZERO;
-    report_card::Context spec_now_ K2_BSS_ZERO;   // the K2's boots / uptime when the section was read: the seen line's age holds still across repaints
+    K2_BSS_OBJ(report_card::Context, spec_now_);  // the K2's boots / uptime when the section was read: the seen line's age holds still across repaints
     StrBuf<12> spec_text_[2];       // a spec row's value texts (valid until the next row callback)
     kit::ResultGrid grid_;
-    report_card::deep::MiSection mi_ K2_BSS_ZERO;   // the open card's Xiaomi section (chain 0: none)
-    CardNotes notes_;               // the open card's NOTES rows
-    charger_test::DeepChecks deep_ K2_BSS_ZERO;   // the Deep-only checks the steps blob carries (format 5): the Cable, D+/D-, Switch rows
+    K2_BSS_OBJ(report_card::deep::MiSection, mi_);  // the open card's Xiaomi section (chain 0: none)
+    K2_BSS_OBJ(CardNotes, notes_);  // the open card's NOTES rows
+    K2_BSS_OBJ(charger_test::DeepChecks, deep_);  // the Deep-only checks the steps blob carries (format 5): the Cable, D+/D-, Switch rows
     report_card::Card cur_ K2_BSS_ZERO;           // the card at idx_ (see load_cur); in List mode also a list row's read (cur_no_ tracks it)
     // The list holds only the card numbers (a charger's lead, then its other lists; chargers newest first); a card is read from the store
     // when it is drawn. multi_: bit i = row i is one of several lists of a charger.
     std::array<std::uint16_t, report_card::kMaxCards> nums_ K2_BSS_ZERO;
     std::uint64_t multi_ K2_BSS_INIT(0);
-    result_layout::CompactGrid compact_ K2_BSS_ZERO;
-    std::array<result_layout::CompactLine, result_layout::kMaxLines> compact_lines_ K2_BSS_ZERO;
-    GridRowBuf grid_buf_ K2_BSS_ZERO;
+    K2_BSS_OBJ(result_layout::CompactGrid, compact_);
+    using CompactLines = std::array<result_layout::CompactLine, result_layout::kMaxLines>;
+    K2_BSS_OBJ(CompactLines, compact_lines_);
+    K2_BSS_OBJ(GridRowBuf, grid_buf_);
     std::array<charger_test::Step, charger_test::kMaxSteps> steps_ K2_BSS_ZERO;
     // What every list row draws, one kRowBytes record per list index, filled by one pass over the store (rc::hw::each_row): a
     // cursor move (and each screenshot strip) reads no flash. The records live in steps_' bytes (List mode has no open card):

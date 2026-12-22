@@ -4,8 +4,12 @@
 // is left, and what must outlive a page (the remembered cursors, the trigger draft, the share record, the charger test) lives
 // outside it. The arena class itself is tested in test_page_arena.cpp; the charger test's own cases are in
 // test_ui_charger_test.cpp.
+#include <algorithm>
+#include <cstring>
 #include <memory>
+#include <new>
 #include <string_view>
+#include <type_traits>
 
 #include "fake_lcd.h"
 #include "k2/ui/ui.hpp"
@@ -254,7 +258,33 @@ static void test_a_menu_reenters_on_its_default() {
     CHECK(ui.connection_page().tab() == dflt);
 }
 
+// Members a page declares with K2_BSS_OBJ get no constructor on the K2: the arena's zeroing is their initial value, so each
+// type's default has to be all zero bytes.
+template <class T>
+static bool default_is_zero() {
+    static_assert(std::is_trivially_destructible_v<T>);
+    alignas(T) static unsigned char mem[sizeof(T)];
+    std::memset(mem, 0, sizeof mem);
+    const T *const t = new (mem) T;
+    const unsigned char *const b = reinterpret_cast<const unsigned char *>(t);
+    return std::all_of(b, b + sizeof(T), [](unsigned char c) { return c == 0; });
+}
+
+static void test_members_without_a_constructor_default_to_zero() {
+    CHECK(default_is_zero<twin::Twin>());
+    CHECK(default_is_zero<CardGrid>());
+    CHECK(default_is_zero<CardNotes>());
+    CHECK(default_is_zero<GridRowBuf>());
+    CHECK(default_is_zero<report_card::Context>());
+    CHECK(default_is_zero<report_card::deep::MiSection>());
+    CHECK(default_is_zero<charger_test::DeepChecks>());
+    CHECK(default_is_zero<result_layout::CompactGrid>());
+    CHECK(default_is_zero<result_layout::CompactLine>());
+    CHECK(default_is_zero<battery::view::Rows>());
+}
+
 int main() {
+    test_members_without_a_constructor_default_to_zero();
     test_only_the_visible_pages_exist();
     test_the_deepest_chain_fits();
     test_every_base_fits_every_reachable_chain();
