@@ -128,6 +128,9 @@ public:
     // The K2's own Discover Modes got nothing: bit 0 Thunderbolt, bit 1 DisplayPort. A NAK or BUSY already heard stays.
     void on_modes_silent(std::uint8_t mask);
     void on_reset() { *this = Classifier{}; }
+    // The partner is gone or new, the cable stays: its facts were heard on SOP' and go with on_cable_reset().
+    void on_source_reset();
+    void on_cable_reset();
     Link link() const;
     Raw raw() const { return {eu_ok_, eu_vdo_, tbt_active_, tbt_enter_vdo_, dp_active_, dp_pin_}; }
 

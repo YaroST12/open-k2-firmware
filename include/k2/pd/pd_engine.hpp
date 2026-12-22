@@ -120,7 +120,7 @@ public:
     // New charger: drop its caps, identity, extended data and contract; the counters keep running.
     void reset_source();
     void reset_sink() { sink = {}; sink_ctl_seen = false; }
-    void reset_cable() { cable = {}; cable_vdm = {}; apple = {}; }
+    void reset_cable() { cable = {}; cable_vdm = {}; apple = {}; usb.on_cable_reset(); }
     bool cable_thunderbolt() const;  // the cable advertised SVID 0x8087
 
 private:

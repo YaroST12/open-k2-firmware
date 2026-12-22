@@ -358,6 +358,24 @@ void Classifier::on_message(Sop sop, std::uint16_t header, std::span<const std::
     }
 }
 
+void Classifier::on_source_reset() {
+    const Classifier old = *this;
+    on_reset();
+    cable_ = old.cable_;
+    cable_active_ = old.cable_active_;
+    cable_intel_ = old.cable_intel_;
+    cable_speed_ = old.cable_speed_;
+    cable_no_usb3_ = old.cable_no_usb3_;
+    cable_no_usb4_ = old.cable_no_usb4_;
+    cable_tbt_ = old.cable_tbt_;
+}
+
+void Classifier::on_cable_reset() {
+    cable_ = cable_active_ = cable_intel_ = cable_no_usb3_ = cable_no_usb4_ = false;
+    cable_speed_ = 0;
+    cable_tbt_ = 0;
+}
+
 void Classifier::on_modes_silent(std::uint8_t mask) {
     if ((mask & 1) && tbt_q_ == AltSeen::None) tbt_q_ = AltSeen::Silent;
     if ((mask & 2) && dp_q_ == AltSeen::None) dp_q_ = AltSeen::Silent;

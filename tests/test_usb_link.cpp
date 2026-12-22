@@ -637,6 +637,25 @@ void test_link_rows_text() {
         CHECK_EQ(int(dp(AltSeen::Read, (v & 3) | 0x40 | (v >> 2) << 8).size() <= 19), 1);
 }
 
+// The cable is heard before the source's first capabilities of an attach (the source asks SOP' first), and that
+// first list starts a new source: the cable's facts live until the cable is read again or unplugged.
+void test_source_reset_keeps_the_cable() {
+    Classifier c;
+    dock_read(c);
+    vdm(c, Sop::SopP, {kTbtModesAck, (3u << 16) | 1u});
+    c.on_source_reset();
+    CHECK_EQ(int(c.link().cable), 1 | 4 << 2);
+    CHECK_EQ(c.link().cable_tbt, (3u << 16) | 1u);
+    CHECK_EQ(int(c.link().tbt_seen), int(AltSeen::None));
+    CHECK_EQ(c.link().dp_mode, 0);
+    CHECK_EQ(int(c.link().conf), int(Confidence::None) );
+    dock_read(c);
+    c.on_cable_reset();
+    CHECK_EQ(int(c.link().cable), 0);
+    CHECK_EQ(c.link().cable_tbt, 0);
+    CHECK_EQ(int(c.link().tbt_seen), int(AltSeen::Read));
+}
+
 void test_cable_tbt() {
     {  // the cable's own 0x8087 mode VDO (speed 2 = 10G a lane) says more than its USB speed code
         Classifier c;
@@ -684,6 +703,7 @@ int main() {
     test_robust();
     test_dock_modes();
     test_link_rows_text();
+    test_source_reset_keeps_the_cable();
     test_cable_tbt();
     test_drd_dfp_vdo_after_the_pad();
     return test_report("test_usb_link");
