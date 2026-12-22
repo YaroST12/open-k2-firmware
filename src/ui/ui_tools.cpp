@@ -211,8 +211,8 @@ Row row(Place p, const Facts &f) {
     case Place::Charger:
         r.known = f.caps || f.fc;
         if (f.caps) {
-            s.fmt<"%s%wW, %u%s">(f.spec_rev >= 2 ? K2_P("PD3.x ") : f.spec_rev == 1 ? K2_P("PD2.0 ") : "PD ",
-                f.max_mw, f.offers, f.offers == 1 ? K2_P(" offer") : K2_P(" offers"));
+            s.fmt<"%s%wW, %u%s">(f.spec_rev >= 2 ? K2_R("PD3.x ") : f.spec_rev == 1 ? K2_R("PD2.0 ") : K2_R("PD "),
+                f.max_mw, f.offers, f.offers == 1 ? K2_R(" offer") : K2_R(" offers"));
         } else if (f.fc) {
             s.fmt<"%s on the lines">(f.fc);
         } else {
@@ -241,12 +241,12 @@ Row row(Place p, const Facts &f) {
     case Place::Log:
         r.known = true;
         s.put(f.diag.view().empty() ? std::string_view(K2_P("No session")) : f.diag.view());
-        if (f.captures) s.fmt<", %u%s">(f.captures, f.captures == 1 ? K2_P(" capture") : K2_P(" captures"));
+        if (f.captures) s.fmt<", %u%s">(f.captures, f.captures == 1 ? K2_R(" capture") : K2_R(" captures"));
         break;
     case Place::K2:
         r.known = true;
         s.fmt<"%s%s">(short_version(f.version),
-            f.hid ? K2_P(", HID on") : f.webusb ? K2_P(", WebUSB on") : K2_P(", HID off"));
+            f.hid ? K2_R(", HID on") : f.webusb ? K2_R(", WebUSB on") : K2_R(", HID off"));
         break;
     }
     return r;

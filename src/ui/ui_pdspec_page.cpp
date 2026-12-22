@@ -521,7 +521,7 @@ void running_chip(const sc::Engine *e, const sc::Engine::Live &lv, StrBufBase &o
     if (lv.phase == PK::Reset && e->family() == sc::Family::HardReset) { out.fmt<"Hard Reset">(); return; }
     if (lv.phase == PK::Detach || (lv.phase == PK::Reset && e->family() == sc::Family::Detach)) { out.fmt<"Detach gap">(); return; }
     if (lv.phase == PK::KeepAlive) {
-        out.put(e->family() == sc::Family::EprKeepAlive ? K2_P("EPR timeout") : K2_P("PPS timeout"));
+        out.put(e->family() == sc::Family::EprKeepAlive ? K2_R("EPR timeout") : K2_R("PPS timeout"));
         return;
     }
     if (lv.phase == PK::Probe) {
@@ -539,7 +539,7 @@ void running_chip(const sc::Engine *e, const sc::Engine::Live &lv, StrBufBase &o
         return;
     }
     if (e->family() == sc::Family::Pps && lv.pos && lv.kind != K::Fixed) {
-        out.fmt<"%s%u ">(lv.kind == K::Avs ? "AVS " : "PPS ", lv.pos);
+        out.fmt<"%s%u ">(lv.kind == K::Avs ? K2_R("AVS ") : K2_R("PPS "), lv.pos);
         if (lv.cls >= sc::kSlam) out.fmt<"slam">();
         else {
             const std::int32_t mv = sc::step_mv(lv.kind == K::Avs ? sc::ProgKind::Avs : sc::ProgKind::Pps, lv.cls);
@@ -570,11 +570,11 @@ void running_phase(const sc::Engine *e, const sc::Engine::Live &lv, int32_t vbus
         if (e->family() == sc::Family::Pps && lv.lo_mv < lv.hi_mv) { out.fmt<"Sweep">(); break; }
         out.fmt<"Measure">();
         return;
-    case PK::KeepAlive: out.put(vbus < kHrMv ? "HR" : K2_P("Wait HR")); return;
+    case PK::KeepAlive: out.put(vbus < kHrMv ? K2_R("HR") : K2_R("Wait HR")); return;
     case PK::Reset:
     case PK::Detach:
-        if (lv.target_mv == 0) out.put(vbus < kOffMv ? K2_P("VBUS off") : K2_P("To 0V"));
-        else out.put(vbus >= static_cast<int32_t>(pd::spec::kVSafe5VMinMv) ? K2_P("VBUS on") : K2_P("Recover"));
+        if (lv.target_mv == 0) out.put(vbus < kOffMv ? K2_R("VBUS off") : K2_R("To 0V"));
+        else out.put(vbus >= static_cast<int32_t>(pd::spec::kVSafe5VMinMv) ? K2_R("VBUS on") : K2_R("Recover"));
         return;
     case PK::None: return;
     }
@@ -747,7 +747,7 @@ void PdSpecPage::paint_results() {
         const bool stopped = res_stop_ > static_cast<uint8_t>(sc::Stop::Done);
         const uint16_t ink = stop_fault() || fails ? kError : stopped ? kCaution : kOk;
         StrBuf<32> s;
-        s.fmt<"%s  %upt  ">(fails && !stop_fault() ? K2_P("FAIL") : stopped ? K2_P("STOP") : K2_P("PASS"), score);
+        s.fmt<"%s  %upt  ">(fails && !stop_fault() ? K2_R("FAIL") : stopped ? K2_R("STOP") : K2_R("PASS"), score);
         runview::put_clock(s, res_secs_);
         const char *cstr = (cab.id == sc::kCableUnset || cab.unread()) ? nullptr : cab.epr() ? "EPR" : cab.a5() ? "5A" : "3A";
         if (cstr && static_cast<int>(s.view().size()) + 2 + static_cast<int>(std::string_view(cstr).size()) <= kResSumChars)
@@ -935,7 +935,7 @@ void PdSpecPage::list_row(int i, kit::RowSpec &out) {
         } else {
             if (r.pass < std::size(kPassName) && ss.unlocks()) lnote_.fmt<"%s. ">(kPassName[r.pass]);
             if (r.fails != 0) lnote_.fmt<"%u%s">(r.fails,
-                r.fails == 1 ? K2_P(" fail, score ") : K2_P(" fails, score "));
+                r.fails == 1 ? K2_R(" fail, score ") : K2_R(" fails, score "));
             else lnote_.fmt<"Passed, score ">();
             lnote_.put_u32(r.score);
         }

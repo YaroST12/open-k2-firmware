@@ -187,12 +187,12 @@ void BatteryPage::action_row(Act a, bool focused, kit::RowSpec &out) {
         tail_.put(view::wh(in ? s.sum.uwh_in : s.sum.uwh_out).view());
         out.tail_color = kDim;
         note_row_.fmt<"%s%s">(view::mah(in ? s.sum.uah_in : s.sum.uah_out).c_str(),
-            in ? K2_P(" into the bank") : K2_P(" out of the bank"));
+            in ? K2_R(" into the bank") : K2_R(" out of the bank"));
         break;
     }
     case Act::Time:
         tail_.put(view::hms(s.secs).view());
-        if (s.gaps) note_row_.fmt<"%u%s">(s.gaps, s.gaps == 1 ? K2_P(" gap not counted") : K2_P(" gaps not counted"));
+        if (s.gaps) note_row_.fmt<"%u%s">(s.gaps, s.gaps == 1 ? K2_R(" gap not counted") : K2_R(" gaps not counted"));
         else if (s.phases == 2) note_row_.fmt<"%s in, %s out">(view::hms(s.secs - s.phase_secs).c_str(),
             view::hms(s.phase_secs).c_str());
         break;
@@ -209,7 +209,7 @@ void BatteryPage::action_row(Act a, bool focused, kit::RowSpec &out) {
     case Act::Next:
     case Act::Finish: break;
     case Act::Wiring:
-        tail_.put(same ? K2_P("Same port") : K2_P("Moved"));
+        tail_.put(same ? K2_R("Same port") : K2_R("Moved"));
         note = same ? kNotes[3] : kNotes[4];
         break;
     case Act::EndMa:
@@ -257,7 +257,7 @@ void BatteryPage::run_row(int i, bool focused, kit::RowSpec &out) {
         } else {
             note_row_.fmt<"%s%s%s">(
                 r.lost ? view::wh(dis ? r.sum.uwh_out : r.sum.uwh_in).c_str() : view::mah(dis ? r.sum.uah_out : r.sum.uah_in).c_str(),
-                dis ? K2_P(" out, ") : K2_P(" in, "), view::hm(r.secs).c_str());
+                dis ? K2_R(" out, ") : K2_R(" in, "), view::hm(r.secs).c_str());
         }
         out.note = note_row_.view();
     }
@@ -282,7 +282,7 @@ void BatteryPage::update(uint32_t now_ms) {
     } else if (view_ == View::Runs) {
         id.head.fmt<"Saved runs">();
         id.dim = n_runs_ == 0;
-        id.line.put(n_runs_ ? K2_P("Newest first, OK opens one") : K2_P("A run is saved when it ends"));
+        id.line.put(n_runs_ ? K2_R("Newest first, OK opens one") : K2_R("A run is saved when it ends"));
     } else {
         view::ident(shown_, id);
     }

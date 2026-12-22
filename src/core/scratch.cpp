@@ -42,6 +42,8 @@ void acquire(const char* owner_tag) {
     g_epoch++;
 }
 
+void acquire(strpack::detail::Ref owner_tag) { acquire(owner_tag.get()); }
+
 [[gnu::noinline]] void release() { g_owner = nullptr; }   // one copy: ~70 leases end here
 [[gnu::noinline]] bool held() { return g_owner != nullptr; }
 std::uint32_t epoch() { return g_epoch; }

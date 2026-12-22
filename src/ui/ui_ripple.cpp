@@ -256,7 +256,7 @@ void RipplePage::take_sample(uint32_t now_ms) {
         std::array<uint16_t, adc::kRippleSamples> buf;
         std::array<uint16_t, ripple::kWorkSize> cross;
     };
-    const scratch::Lease lease(K2_P("ripple_ui"));
+    const scratch::Lease lease(K2_R("ripple_ui"));
     Work &w = scratch::as<Work>();
     if (code != 0 && probe_due_) {
         const ripple::Shot fast = ripple::analyze(w.buf, adc::capture_ripple(w.buf, 0), tb, ripple::Trigger::Free, w.cross);

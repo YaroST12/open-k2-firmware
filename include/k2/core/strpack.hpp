@@ -434,6 +434,23 @@ template <class Text>
 template <Lit S>
 [[gnu::always_inline]] inline Ref ref() { return ref<Store<S>>(); }
 
+// A Ref through a "%s" that also takes a real pointer: no string lives below 64 KB on ARM.
+inline const char *as_arg(Ref r) {
+#ifdef __arm__
+    return reinterpret_cast<const char *>(r.lo);
+#else
+    return r.p;
+#endif
+}
+inline const char *from_arg(const char *p) {
+#ifdef __arm__
+    const auto a = reinterpret_cast<std::uintptr_t>(p);
+    return a < 0x10000u ? Ref{a}.get() : p;
+#else
+    return p;
+#endif
+}
+
 // names<>: the texts of the values lo..hi in one packed run, NUL after each, then the fallback. No pointer per text.
 template <Lit S>
 inline constexpr auto kPacked = pack_exact<S>();
@@ -523,5 +540,7 @@ inline constexpr TextList<std::make_integer_sequence<int, sizeof...(S)>, S...> t
 
 // Pack an ASCII string literal into section `k2_strpack`, returning a plain `const char*`.
 #define K2_P(lit) (::k2::strpack::detail::Store<::k2::strpack::detail::Lit(lit)>::bytes.data())
+// The same text by its 16-bit reference, for a function that takes a strpack::detail::Ref and for a "%s" of fmt<>.
+#define K2_R(lit) (::k2::strpack::detail::ref<::k2::strpack::detail::Lit(lit)>())
 // Same, returning a compile-time sized `std::string_view` with zero runtime `strlen`.
 #define K2_PSV(lit) (::k2::strpack::detail::packed_sv<::k2::strpack::detail::Lit(lit)>())

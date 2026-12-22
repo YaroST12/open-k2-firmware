@@ -159,7 +159,7 @@ void Wizard::footer(const pd::SourceCaps &caps, uint32_t cap_mv, bool armed, Str
         case WizStep::Current: out.fmt<"50mA steps">(); break;
         case WizStep::Confirm:
             if (!trigger_needs_confirm(caps, choice(caps), cap_mv)) out.fmt<"Ready to send">();
-            else out.put(armed ? K2_P("Above 5V. Send again") : K2_P("Above 5V. Send twice"));
+            else out.put(armed ? K2_R("Above 5V. Send again") : K2_R("Above 5V. Send twice"));
             break;
         case WizStep::Live: out.fmt<"Exit releases to 5V">(); break;
     }

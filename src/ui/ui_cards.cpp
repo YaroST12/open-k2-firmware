@@ -229,7 +229,7 @@ static void put_tally(const unsigned (*test)[2], const unsigned (*spec)[2], StrB
     if (test) out.fmt<"Scan %u/%u pass">(std::min((*test)[0], 99u), std::min((*test)[1], 99u));
     if (spec) {
         const bool lead = !out.size();
-        out.fmt<"%s%u/%u">(lead ? K2_P("Spec ") : K2_P(", spec "), std::min((*spec)[0], 99u),
+        out.fmt<"%s%u/%u">(lead ? K2_R("Spec ") : K2_R(", spec "), std::min((*spec)[0], 99u),
             std::min((*spec)[1], 99u));
         if (lead) out.fmt<" pass">();
     }
@@ -255,7 +255,7 @@ void cards_seen_text(const rc::RunSeen *seen, uint16_t now_boots, uint32_t now_u
     } else if (boots > 99) {
         out.fmt<">99 boots ago">();
     } else {
-        out.fmt<"%u%s">(boots, boots == 1 ? K2_P(" boot ago") : K2_P(" boots ago"));
+        out.fmt<"%u%s">(boots, boots == 1 ? K2_R(" boot ago") : K2_R(" boots ago"));
     }
 }
 
@@ -337,7 +337,7 @@ rc::deep::MiSection read_card_mi(std::uint16_t card_no) {
         K2LOG("[CARD] Xiaomi section not read: scratch held by %s\n", scratch::owner() ? scratch::owner() : "?");
         return rc::deep::read_mi({});
     }
-    const scratch::Lease lease(K2_P("card.mi"));
+    const scratch::Lease lease(K2_R("card.mi"));
     return rc::deep::read_mi(rc::hw::ext(card_no));
 }
 bool mi_done(const rc::deep::MiSection &m) { return m.chain == mi_unlock::kCodeVerified || m.chain == mi_unlock::kCodeFinished; }
@@ -390,7 +390,7 @@ FooterTone cards_group_toast(const rc::Card &c, unsigned g, StrBuf<48> &out) {
     if (own) {
         StrBuf<48> why;
         why.put(rc::group_why(g, r));
-        if (!why.size()) why.put(r.verdict == rc::GV::Fail ? K2_P("failed") : K2_P("skipped"));
+        if (!why.size()) why.put(r.verdict == rc::GV::Fail ? K2_R("failed") : K2_R("skipped"));
         if (top) {   // answered, then a higher level failed: "12V max, failed at 20V", else the reason
             out.fmt<"%dV max">(top);
             if (fail) { out.fmt<", failed at %dV">(fail); }
@@ -424,7 +424,7 @@ FooterTone cards_group_toast(const rc::Card &c, unsigned g, StrBuf<48> &out) {
         if (a.size()) out.fmt<" at %s">(a.c_str());
         return tn;
     }
-    out.put(r.verdict == rc::GV::Pass ? "Pass" : K2_P("Not run"));
+    out.put(r.verdict == rc::GV::Pass ? K2_R("Pass") : K2_R("Not run"));
     return tn;
 }
 
@@ -463,7 +463,7 @@ FooterTone cards_note_toast(NoteKind k, const rc::deep::MiSection &mi, StrBuf<48
             fail += v == kit::Verdict::Fail;
             if (i) w.fmt<", ">();
             w.fmt<"%uW %s">(rc::deep::mi_watts(mi.mode[i]),
-                v == kit::Verdict::Pass ? "pass" : v == kit::Verdict::Fail ? "fail" : "skip");
+                v == kit::Verdict::Pass ? K2_R("pass") : v == kit::Verdict::Fail ? K2_R("fail") : K2_R("skip"));
         }
         if (toast_fits(w.size())) { out.set<"%s">(w.view()); }
         else {   // the counts
@@ -791,7 +791,7 @@ void CardsPage::share_cur() {
         return;
     }
     {   // one lease: the Deep block (at kExtOff) and the steps blob (arena start), read only by stage_share()
-        const scratch::Lease lease(K2_P("card.share"));
+        const scratch::Lease lease(K2_R("card.share"));
         const auto ext = rc::hw::ext(cur_.card_no);
         std::span<const std::uint8_t> blk;
         if (steps_n_ > 0) {

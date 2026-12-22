@@ -48,15 +48,15 @@ Own owner(const pd::SinkStatus& sk, Ui& ui) {
 void tell(const Service& s, Ui& ui, std::uint32_t now) {
     const Stop l = s.limiter().why();
     StrBuf<32> t;
-    if (s.latched()) t.put(K2_P("Fuse tripped"));
-    else if (l >= Stop::Energy && l <= Stop::Tail && s.supply().why() <= End::User) t.put(K2_P("Charge limit"));
-    else if (s.supply().why() == End::Limit) t.put(K2_P("Charge limit"));
-    else if (s.supply().why() > End::User) t.put(K2_P("Supply stopped"));
+    if (s.latched()) t.put(K2_R("Fuse tripped"));
+    else if (l >= Stop::Energy && l <= Stop::Tail && s.supply().why() <= End::User) t.put(K2_R("Charge limit"));
+    else if (s.supply().why() == End::Limit) t.put(K2_R("Charge limit"));
+    else if (s.supply().why() > End::User) t.put(K2_R("Supply stopped"));
     else return;
     switch (s.cut().state()) {
-    case CutState::Off: t.put(K2_P(". Output off")); break;
-    case CutState::At5V: t.put(K2_P(". Still 5V")); break;
-    default: t.put(K2_P(". Unplug it")); break;
+    case CutState::Off: t.put(K2_R(". Output off")); break;
+    case CutState::At5V: t.put(K2_R(". Still 5V")); break;
+    default: t.put(K2_R(". Unplug it")); break;
     }
     ui.note_guard(s.cut().state() == CutState::Off ? FooterTone::Caution : FooterTone::Error, t.view(), now);
 }

@@ -178,6 +178,7 @@ public:
     [[gnu::noinline]] void clear();
     [[gnu::noinline]] StrBufBase &put(std::string_view s);  // appends what fits into the first cap-1 characters, keeps the text NUL-terminated
     [[gnu::noinline]] StrBufBase &put(const char *s);       // the same for a NUL-terminated string (a literal: one pointer at the call site)
+    [[gnu::noinline]] StrBufBase &put(strpack::detail::Ref s);   // a literal: K2_R("...")
     [[gnu::noinline]] StrBufBase &put_char(char c);
     [[gnu::noinline]] StrBufBase &put_u32(uint32_t v, int width = 0);
     [[gnu::noinline]] StrBufBase &put_u32_compact(uint32_t v);

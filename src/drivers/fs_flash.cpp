@@ -220,7 +220,7 @@ void open_stores() {
 
 fsmaint::Check check() {
     report_card::hw::abandon();   // a stepped card write is not a damaged file (its .tmp); its owner starts it again
-    const scratch::Lease lease(K2_P("fs.check"));
+    const scratch::Lease lease(K2_R("fs.check"));
     const std::span<std::uint8_t> work(scratch::arena(), packstore::kWork);
     const fsmaint::Check c = fsmaint::check(g_fs, report_card::hw::store().db(), emlib::Library(g_fs).db(), work);
     K2LOG("[FS] check: ok=%u used=%u/%u floor=%u cards=%u/%u bad=%u cables=%u/%u bad=%u", c.ok, c.used, c.total, c.floor_ok,
@@ -230,7 +230,7 @@ fsmaint::Check check() {
 
 fsmaint::Scrub scrub() {
     report_card::hw::abandon();   // the repack moves the files a stepped card write stands on; its owner starts it again
-    const scratch::Lease lease(K2_P("fs.scrub"));
+    const scratch::Lease lease(K2_R("fs.scrub"));
     const std::span<std::uint8_t> work(scratch::arena(), packstore::kWork);
     emlib::Library lib(g_fs);
     twin::Library tlib(g_fs);
@@ -285,7 +285,7 @@ Bench flash_bench(bool words) {
     constexpr std::uint32_t per_us = systick::kSysclkHz / 1'000'000u;
     constexpr unsigned kBytes = 512;
     static_assert(kBytes <= scratch::kSize);
-    const scratch::Lease lease(K2_P("flash.bench"));   // the pattern: off the stack (the remote path is deep)
+    const scratch::Lease lease(K2_R("flash.bench"));   // the pattern: off the stack (the remote path is deep)
     std::uint8_t* const buf = scratch::arena();
     for (unsigned k = 0; k < kBytes; ++k) buf[k] = static_cast<std::uint8_t>(0xA5 ^ k ^ (k >> 8));
     std::uint32_t c0 = dpdm::cycles();

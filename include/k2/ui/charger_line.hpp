@@ -21,7 +21,7 @@ inline void put_charger_line(StrBufBase &s, const pd::SourceCaps &caps, std::siz
     }
     StrBuf<24> line;
     if (fixed) line.fmt<"PD %lV %lA">(fixed->max_mv, fixed->max_ma);
-    if (pps) line.fmt<"%sPPS %lV">(fixed ? " " : "", pps->max_mv);
+    if (pps) line.fmt<"%sPPS %lV">(fixed ? K2_R(" ") : K2_R(""), pps->max_mv);
     if (line.view().size() > max_chars && fixed) {
         line.set<"PD %lV">(fixed->max_mv);
         if (pps) line.fmt<" PPS %lV">(pps->max_mv);

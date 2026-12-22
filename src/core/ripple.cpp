@@ -283,8 +283,8 @@ void fmt_vpp(const Readout &r, StrBuf<16> &out) {
     out.clear();
     if (!r.valid) { out.put("n/a"); return; }
     if constexpr (!kCalibrated) out.put("PA1 ");
-    if (r.clipped) out.put(K2_P("clipped"));
-    else if (r.below_floor) out.put(K2_P("< floor"));
+    if (r.clipped) out.put(K2_R("clipped"));
+    else if (r.below_floor) out.put(K2_R("< floor"));
     else if (r.vpp_mv >= 1000) out.fmt<"%2Vpp">(r.vpp_mv);
     else out.fmt<"%umVpp">(static_cast<std::uint32_t>(r.vpp_mv));
 }

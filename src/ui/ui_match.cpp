@@ -41,7 +41,7 @@ void put_lim_chip(StrBufBase &s, const pd::LimConfig &cfg) {
 void typec_row_text(std::int32_t vbus_mv, std::uint32_t typec_ma, StrBuf<28> &out) {
     out.clear();
     if (vbus_mv >= 1000) {
-        out.fmt<"%mV%s">(uint32_t(vbus_mv), typec_ma ? " " : "");
+        out.fmt<"%mV%s">(uint32_t(vbus_mv), typec_ma ? K2_R(" ") : K2_R(""));
     }
     if (typec_ma == 500) out.fmt<"USB default">();   // a default-USB Rp: 500 mA (USB 2.0) or 900 mA (USB 3.x)
     else if (typec_ma) put_a(out, typec_ma);
@@ -183,7 +183,7 @@ Severity verdict_severity(Verdict v) {
 bool gone_footer(const MatchResult &r, StrBuf<32> &out) {
     out.clear();
     if (r.gone <= 0) return false;
-    out.fmt<"%u%s not sent now">(uint32_t(r.gone), r.gone == 1 ? K2_P(" offer") : K2_P(" offers"));
+    out.fmt<"%u%s not sent now">(uint32_t(r.gone), r.gone == 1 ? K2_R(" offer") : K2_R(" offers"));
     return true;
 }
 

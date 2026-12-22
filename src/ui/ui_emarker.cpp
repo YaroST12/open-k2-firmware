@@ -66,17 +66,17 @@ void emarker_kv(const pd::Emarker &e, bool tbt, int i, StrBuf<12> &key, StrBuf<2
     case Latency: key.fmt<"Latency">(); latency_short(e.latency_str, val); break;
     case Term:
         key.fmt<"Term">();
-        val.put(e.termination == 1 ? K2_P("VCONN req") : e.termination == 2 ? K2_P("active 1") : e.termination == 3 ? K2_P("active 2") : K2_P("passive"));
+        val.put(e.termination == 1 ? K2_R("VCONN req") : e.termination == 2 ? K2_R("active 1") : e.termination == 3 ? K2_R("active 2") : K2_R("passive"));
         break;
     case Xid: key.fmt<"XID">(); val.put_hex(e.xid, 8); break;
     case Sop:
         key.fmt<"SOP">();
-        val.fmt<"%s%s">(e.sop == 2 ? "''" : "'", e.spec_rev == 1 ? K2_P(" PD2.0") : K2_P(" PD3.x"));
+        val.fmt<"%s%s">(e.sop == 2 ? K2_R("''") : K2_R("'"), e.spec_rev == 1 ? K2_R(" PD2.0") : K2_R(" PD3.x"));
         break;
     case Temp: key.fmt<"Temp">(); val.fmt<"%u/%uC">(e.max_temp_c, e.shutdown_temp_c); break;
     case Usb4:
         key.fmt<"USB4">();
-        val.fmt<"%s%uln">(e.usb4_supported ? "yes " : "no ", e.usb_lanes);
+        val.fmt<"%s%uln">(e.usb4_supported ? K2_R("yes ") : K2_R("no "), e.usb_lanes);
         break;
     case Tbt: key.fmt<"TBT">(); val.fmt<"SVID 8087">(); break;
     default: {

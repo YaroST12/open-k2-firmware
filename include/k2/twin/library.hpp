@@ -293,7 +293,7 @@ public:
     // Twin numbers in ascending order into `out`; returns how many (at most out.size()). A record counts by its key and
     // size alone: a damaged or newer-version record still takes its number (get() says it cannot be read).
     unsigned list(std::span<std::uint8_t> out) const {
-        const scratch::Lease lease(K2_P("twin.list"));
+        const scratch::Lease lease(K2_R("twin.list"));
         return list_in(out);
     }
 
@@ -306,7 +306,7 @@ public:
     // only removes its file. A file that reads but is not a valid twin record is removed; one that does not read is kept.
     Moved migrate() {
         Moved m;
-        const scratch::Lease lease(K2_P("twin.migrate"));
+        const scratch::Lease lease(K2_R("twin.migrate"));
         auto& s = scratch();
         db_.settle(s.work);
         All old;
@@ -362,14 +362,14 @@ public:
 
     // False when the twin is missing, damaged, or written by a newer build.
     bool get(std::uint8_t seq, Twin& out) const {
-        const scratch::Lease lease(K2_P("twin.get"));
+        const scratch::Lease lease(K2_R("twin.get"));
         return get_in(seq, out);
     }
 
     // The number of the twin of this device (same VID and PID); 0 when none, and always 0 for a twin with no VID.
     std::uint8_t find(std::uint16_t vid, std::uint16_t pid) const {
         if (vid == 0) return 0;
-        const scratch::Lease lease(K2_P("twin.find"));
+        const scratch::Lease lease(K2_R("twin.find"));
         All all;
         const unsigned n = list_in(all);
         for (unsigned i = 0; i < n; i++) {
@@ -385,7 +385,7 @@ public:
     Result save(const Twin& in) {
         Result r;
         if (in.num_pdos > kMaxSinkPdos || (in.name[0] != 0 && !emlib::name_valid(in.name.data()))) { r.err = Err::Invalid; return r; }
-        const scratch::Lease lease(K2_P("twin.save"));
+        const scratch::Lease lease(K2_R("twin.save"));
         All all;
         const unsigned n = list_in(all);
         for (unsigned i = 0; i < n; i++) {
@@ -415,7 +415,7 @@ public:
     Result import_twin(const Twin& in, std::uint8_t slot) {
         Result r;
         if (slot > kCapacity || !in.importable()) { r.err = Err::Invalid; return r; }
-        const scratch::Lease lease(K2_P("twin.import"));
+        const scratch::Lease lease(K2_R("twin.import"));
         All all;
         const unsigned n = list_in(all);
         if (slot == 0) {
@@ -431,7 +431,7 @@ public:
 
     Err remove(std::uint8_t seq) {
         if (seq == 0 || seq > kCapacity) return Err::NotFound;
-        const scratch::Lease lease(K2_P("twin.remove"));
+        const scratch::Lease lease(K2_R("twin.remove"));
         const packstore::Err e = db_.remove(seq, scratch().work);
         return e == packstore::Err::Ok ? Err::Ok : e == packstore::Err::NotFound ? Err::NotFound : Err::Flash;
     }
@@ -439,7 +439,7 @@ public:
     // Gives the twin a new name (emlib::name_valid, not used by another twin, compared ignoring case).
     Err rename(std::uint8_t seq, std::string_view name) {
         if (!emlib::name_valid(name)) return Err::Invalid;
-        const scratch::Lease lease(K2_P("twin.rename"));
+        const scratch::Lease lease(K2_R("twin.rename"));
         Twin cur;
         if (!get_in(seq, cur)) return Err::NotFound;
         if (std::string_view(cur.name.data()) == name) return Err::Ok;

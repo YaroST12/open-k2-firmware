@@ -1075,6 +1075,7 @@ private:
     void exit_actions();
     void activate(const conn::Item &it, uint32_t now_ms);
     void set_op(const char *text, uint32_t now_ms, uint32_t ms = kToastDefaultMs);
+    void set_op(strpack::detail::Ref text, uint32_t now_ms, uint32_t ms = kToastDefaultMs) { set_op(text.get(), now_ms, ms); }
     void share_caps(uint32_t now_ms);
     void share_cable(uint32_t now_ms);
     void read_cable(uint32_t now_ms);      // the cable read of Read e-marker; a good read opens the chip details

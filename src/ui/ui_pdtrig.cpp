@@ -67,7 +67,7 @@ void identify_result_text(const pd::IdStatus &st, StrBuf<64> &out) {
     bool first = true;
     for (unsigned b = 0; b < 6; b++)
         if (st.skipped_mask & (1u << b)) {
-            out.fmt<"%s%s">(first ? " " : ", ", pd::id_step_short(static_cast<pd::IdStep>(b)));
+            out.fmt<"%s%s">(first ? K2_R(" ") : K2_R(", "), pd::id_step_short(static_cast<pd::IdStep>(b)));
             first = false;
         }
 }
@@ -101,7 +101,7 @@ int identify_rows(const pd::IdStatus &st, const pd::VdmInfo &vdm, IdRow *rows) {
             const pd::Pdo p = pd::decode_pdo(st.sink_pdos[i]);
             add(rows, n, RowTone::Text, [&](StrBufBase &s) {
                 s.fmt<"%u %s">(i + 1,
-                    p.type == pd::PdoType::Fixed ? "PD " : p.type == pd::PdoType::Pps ? "PPS " : p.type == pd::PdoType::Avs ? "AVS " : "VAR ");
+                    p.type == pd::PdoType::Fixed ? K2_R("PD ") : p.type == pd::PdoType::Pps ? K2_R("PPS ") : p.type == pd::PdoType::Avs ? K2_R("AVS ") : K2_R("VAR "));
                 if (p.type == pd::PdoType::Pps || p.type == pd::PdoType::Avs) { put_volts(s, p.min_mv); s.put_char('-'); }
                 put_volts(s, p.max_mv);
                 s.put_char('V');

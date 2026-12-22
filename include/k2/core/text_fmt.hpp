@@ -28,7 +28,7 @@ void bad_format(const char *why);   // never defined: naming it stops the compil
 template <class A>
 consteval char kind() {
     if constexpr (std::is_same_v<A, char>) return 'c';
-    else if constexpr (std::is_same_v<A, const char *> || std::is_same_v<A, char *>) return 's';
+    else if constexpr (std::is_same_v<A, const char *> || std::is_same_v<A, char *> || std::is_same_v<A, strpack::detail::Ref>) return 's';
     else if constexpr (std::is_same_v<A, std::string_view>) return 'v';
     else if constexpr (std::is_integral_v<A> && sizeof(A) <= sizeof(std::size_t)) return 'u';
     else return 0;
@@ -38,6 +38,7 @@ consteval char kind() {
 template <class A>
 constexpr auto arg(A a) {
     if constexpr (sizeof(A) > 4 && std::is_integral_v<A>) return static_cast<std::uint32_t>(a);
+    else if constexpr (std::is_same_v<A, strpack::detail::Ref>) return strpack::detail::as_arg(a);
     else return a;
 }
 

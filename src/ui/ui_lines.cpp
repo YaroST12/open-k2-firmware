@@ -21,7 +21,7 @@ void rp_text(StrBuf<24> &s, bool have, std::uint8_t active_cc, int32_t cc1, int3
     else if (mv < 1230) s.fmt<"1.5A">();
     else if (mv < 2200) s.fmt<"3.0A">();
     else s.fmt<"n/a">();
-    s.put(second ? K2_P(" on CC2") : K2_P(" on CC1"));
+    s.put(second ? K2_R(" on CC2") : K2_R(" on CC1"));
 }
 
 void mcu_text(StrBuf<24> &s, bool valid, int32_t d) {

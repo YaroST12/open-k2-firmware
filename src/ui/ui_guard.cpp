@@ -255,8 +255,8 @@ void GuardPage::value_text(Id id) {
         else tail_.fmt<"%uh">(static_cast<uint32_t>(v) / 3600u);
         break;
     case Fmt::Count: tail_.put_u32(static_cast<uint32_t>(v)); break;
-    case Fmt::Curve: tail_.put(v ? K2_P("Inverse") : K2_P("Fixed")); break;
-    case Fmt::Inline: tail_.put(v ? K2_P("Reset") : K2_P("Alarm")); break;
+    case Fmt::Curve: tail_.put(v ? K2_R("Inverse") : K2_R("Fixed")); break;
+    case Fmt::Inline: tail_.put(v ? K2_R("Reset") : K2_R("Alarm")); break;
     }
 }
 
@@ -304,7 +304,7 @@ void GuardPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
         p->note_.fmt<"steps of ">();
         if (it.fmt == Fmt::Dw) p->note_.fmt<"%1W">(st * 100);
         else p->note_.fmt<"%2%s">(st,
-            it.fmt == Fmt::Mv ? "V" : it.fmt == Fmt::Ma ? "A" : it.fmt == Fmt::Mwh ? "Wh" : "Ah");
+            it.fmt == Fmt::Mv ? K2_R("V") : it.fmt == Fmt::Ma ? K2_R("A") : it.fmt == Fmt::Mwh ? K2_R("Wh") : K2_R("Ah"));
     } else if (id == Inline) p->note_.put(kNoteInline[p->value(Inline)]);
     else if (it.note) p->note_.put(it.note);
     out.note = p->note_.view();
@@ -360,9 +360,9 @@ void GuardPage::compose() {
             line_.fmt<"Asking the charger">();
         } else {
             line_.fmt<"%s%2V">(
-                p.level().step == 0 ? K2_P("Fixed ") : p.level().type == pd::PdoType::Pps ? "PPS " : "AVS ",
+                p.level().step == 0 ? K2_R("Fixed ") : p.level().type == pd::PdoType::Pps ? K2_R("PPS ") : K2_R("AVS "),
                 p.req_mv());
-            if (p.level().step == 0) line_.put(p.goal_mv() == p.set_mv() ? K2_P(". Fuse is the amps limit") : K2_P(". Nearest below"));
+            if (p.level().step == 0) line_.put(p.goal_mv() == p.set_mv() ? K2_R(". Fuse is the amps limit") : K2_R(". Nearest below"));
             else if (p.mode() == gd::Mode::Cc) line_.fmt<" held at ">(), line_.fmt<"%2A">(p.set_ma());
         }
         break;
@@ -372,7 +372,7 @@ void GuardPage::compose() {
             if (cut) break;
             line_.fmt<"%s: %2V %2A%s">(kTripWord[static_cast<int>(tripped.why())], tripped.trip_mv(),
                 tripped.trip_ma(),
-                s.retry_waiting() ? K2_P(". Retrying") : s.cut().state() == gd::CutState::Off ? K2_P(". Off") : "");
+                s.retry_waiting() ? K2_R(". Retrying") : s.cut().state() == gd::CutState::Off ? K2_R(". Off") : K2_R(""));
             ink = kError;
         } else if (s.fuse().armed()) {
             word_.fmt<"ARMED">();
@@ -381,7 +381,7 @@ void GuardPage::compose() {
         } else {
             word_.fmt<"OFF">();
             if (cut) break;
-            line_.put(s.rebooted_fuse() ? K2_P("Off. K2 rebooted") : K2_P("Not armed"));
+            line_.put(s.rebooted_fuse() ? K2_R("Off. K2 rebooted") : K2_R("Not armed"));
             if (s.rebooted_fuse()) ink = kCaution;
         }
         break;

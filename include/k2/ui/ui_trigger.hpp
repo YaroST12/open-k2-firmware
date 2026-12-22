@@ -336,7 +336,7 @@ inline void state_text(fc::State st, fc::Proto p, fc::Fail f, int target_mv, boo
     case fc::State::Negotiating: s.fmt<" WAIT %1V">(target_mv); break;
     case fc::State::Active:      s.fmt<" ACTIVE %1V">(target_mv); break;
     default:                     s.fmt<"%s%s">(
-        (f == fc::Fail::Detected || f == fc::Fail::NoVoltage || f == fc::Fail::NoAnswer) ? " " : K2_P(" FAIL "),
+        (f == fc::Fail::Detected || f == fc::Fail::NoVoltage || f == fc::Fail::NoAnswer) ? K2_R(" ") : K2_R(" FAIL "),
         fail_short(f)); break;
     }
 }

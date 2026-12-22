@@ -394,7 +394,7 @@ inline void status_text(const StatusIn &s, StrBufBase &out) {
         if (a.size() + 2 + b.size() <= kStatusCells) out.fmt<", %s">(b);
         return;
     }
-    out.put(s.tab == Tab::Source ? K2_P("Charger") : s.tab == Tab::Cable ? K2_P("Cable read") : s.f.inline_sink ? K2_P("Device inline") : K2_P("Sink seen on CC"));
+    out.put(s.tab == Tab::Source ? K2_R("Charger") : s.tab == Tab::Cable ? K2_R("Cable read") : s.f.inline_sink ? K2_R("Device inline") : K2_R("Sink seen on CC"));
     const char *w = topology_word(s.f.topo);
     if (w[0]) out.fmt<", %s">(w);
 }

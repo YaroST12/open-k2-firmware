@@ -219,7 +219,7 @@ void bench_status(const Shown &s, StrBuf<29> &out) {
     if (!s.any) return;
     switch (s.state) {
     case RunState::Measuring:
-        out.fmt<"%s%s, %s">(s.kind == Kind::Charge ? K2_P("Charging ") : K2_P("Discharging "),
+        out.fmt<"%s%s, %s">(s.kind == Kind::Charge ? K2_R("Charging ") : K2_R("Discharging "),
             hm(s.phase_secs).c_str(), wh(s.phase_uwh).view());
         return;
     case RunState::Between:
@@ -230,31 +230,31 @@ void bench_status(const Shown &s, StrBuf<29> &out) {
     }
     if (s.eff_final) { out.fmt<"Round trip %s">(pct(s.eff).c_str()); return; }
     const uint64_t e = s.mode == Mode::Discharge ? s.sum.uwh_out : s.sum.uwh_in;
-    if (s.lost) out.put(K2_P("Cut short, "));
-    else out.put(s.mode == Mode::Discharge ? K2_P("Discharged ") : K2_P("Charged "));
+    if (s.lost) out.put(K2_R("Cut short, "));
+    else out.put(s.mode == Mode::Discharge ? K2_R("Discharged ") : K2_R("Charged "));
     out.put(wh(e).view());
 }
 
 void ident(const Shown &s, kit::Ident &out) {
     using K = kit::Ident;
     if (!s.any) {
-        out.head.put(K2_P("No run"));
+        out.head.put(K2_R("No run"));
         out.dim = true;
-        out.line.put(K2_P("Charge, discharge or round trip"));
+        out.line.put(K2_R("Charge, discharge or round trip"));
         return;
     }
     const bool trip = s.mode == Mode::RoundTrip;
     switch (s.state) {
     case RunState::Measuring:
-        out.head.put(s.kind == Kind::Charge ? K2_P("Charging") : K2_P("Discharging"));
+        out.head.put(s.kind == Kind::Charge ? K2_R("Charging") : K2_R("Discharging"));
         if (trip) out.add(s.phases == 1 ? K2_P("1 of 2") : K2_P("2 of 2"), K::Plain);
         // no "in"/"out": the head says it; "Same port, 99h59m59s, 123.4Wh" stays inside kit::kIdLineCells
         out.line.fmt<"%s, %s, %s">(wiring_word(s.wiring), hms(s.phase_secs).c_str(), wh(s.phase_uwh).c_str());
         return;
     case RunState::Between:
-        out.head.put(K2_P("Charged"));
+        out.head.put(K2_R("Charged"));
         out.add(K2_P("1 of 2"), K::Plain);
-        out.line.put(s.wiring == Wiring::Moved ? K2_P("Move the bank to the input port") : K2_P("Unplug charger, load the bank"));
+        out.line.put(s.wiring == Wiring::Moved ? K2_R("Move the bank to the input port") : K2_R("Unplug charger, load the bank"));
         return;
     case RunState::Done:
         break;
@@ -271,24 +271,24 @@ void ident(const Shown &s, kit::Ident &out) {
 }
 
 FooterTone footer(const Shown &s, bool monitor, bool write_failed, bool unwritten, bool discarded, StrBuf<28> &out, bool full) {
-    if (!monitor) { out.put(K2_P("No power monitor")); return FooterTone::Error; }
-    if (write_failed && full) { out.put(K2_P("Storage full. Not saved")); return FooterTone::Error; }
-    if (write_failed) { out.put(K2_P("Run not saved to flash")); return FooterTone::Caution; }
-    if (!s.any) { out.put(K2_P("Nothing measuring")); return FooterTone::Info; }
+    if (!monitor) { out.put(K2_R("No power monitor")); return FooterTone::Error; }
+    if (write_failed && full) { out.put(K2_R("Storage full. Not saved")); return FooterTone::Error; }
+    if (write_failed) { out.put(K2_R("Run not saved to flash")); return FooterTone::Caution; }
+    if (!s.any) { out.put(K2_R("Nothing measuring")); return FooterTone::Info; }
     switch (s.state) {
     case RunState::Measuring:
         out.fmt<"Ends under %umA for %us">(s.cfg.end_ma, s.cfg.end_s);
         return FooterTone::Info;
     case RunState::Between:
-        out.put(K2_P("Discharge starts by itself"));
+        out.put(K2_R("Discharge starts by itself"));
         return FooterTone::Info;
     case RunState::Done:
         break;
     }
-    if (discarded) { out.put(K2_P("Empty run, not saved")); return FooterTone::Caution; }
-    if (s.lost) { out.put(K2_P("Phase cut by a power loss")); return FooterTone::Caution; }
+    if (discarded) { out.put(K2_R("Empty run, not saved")); return FooterTone::Caution; }
+    if (s.lost) { out.put(K2_R("Phase cut by a power loss")); return FooterTone::Caution; }
     if (s.eff_final) { out.fmt<"Round trip %s efficient">(pct(s.eff).c_str()); return FooterTone::Ok; }
-    out.fmt<"Run %u%s">(s.id, unwritten ? K2_P(" done, not saved") : K2_P(" saved"));
+    out.fmt<"Run %u%s">(s.id, unwritten ? K2_R(" done, not saved") : K2_R(" saved"));
     return FooterTone::Ok;
 }
 

@@ -291,7 +291,7 @@ inline bool put_where(int k, std::uint8_t a, std::uint8_t b, StrBufBase& s) {
                (k >= static_cast<int>(sc::Check::PpsBand) && k <= static_cast<int>(sc::Check::AvsTransient)) ||
                k >= static_cast<int>(sc::Check::PpsTrack)) {
         // A programmable move: APDO, step class, direction and the level asked for ("APDO 5 c2 dn 10.9V").
-        s.fmt<"APDO %u c%u%s">(a & 0x0Fu, (a >> 4) & 7u, a & 0x80u ? " dn " : " up ");
+        s.fmt<"APDO %u c%u%s">(a & 0x0Fu, (a >> 4) & 7u, a & 0x80u ? K2_R(" dn ") : K2_R(" up "));
         s.fmt<"%u.%uV">(b / 10u, b % 10u);
     } else if (a) {
         s.fmt<"PDO %u">(a);
@@ -364,7 +364,7 @@ inline FooterTone check_toast(int check, const specsec::Cell& c, StrBufBase& s, 
     }
     if (nf > 1) {   // a repeat fail: its count when it fits
         const std::size_t at = s.size();
-        s.fmt<", %u%s">(nf, marg ? K2_P(" over") : K2_P(" fails"));
+        s.fmt<", %u%s">(nf, marg ? K2_R(" over") : K2_R(" fails"));
         if (s.size() > static_cast<std::size_t>(kToastCells)) {
             s.truncate(at);
             if (at > bare && !marg) {   // the limit and the count: the cell already reads the value
@@ -391,7 +391,7 @@ inline void range_footer(StrBufBase& f, const specsec::Apdo& p, const specsec::R
         if (part != 1) put_value(g, u, specsec::dequantize(u, cell.value));
         if (part == 2) g.fmt<", ">();
         if (part >= 1) g.fmt<"%u%s">(cell.fails,
-            sc::def(c).inferred || cell.verdict() == sc::Verdict::Unverified ? K2_P(" over") : K2_P(" fail"));
+            sc::def(c).inferred || cell.verdict() == sc::Verdict::Unverified ? K2_R(" over") : K2_R(" fail"));
         if (text_cells(g.view()) <= 27) break;
     }
     f.put(g.view());

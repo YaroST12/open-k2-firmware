@@ -50,6 +50,7 @@ public:
     void put(const char* s) {
         strpack::for_chars(s, [this](char c) { if (n_ + 1 < b_.size()) b_[n_++] = c; });   // packed or plain
     }
+    void put(strpack::detail::Ref s) { put(s.get()); }
     std::size_t finish() {
         if (!b_.empty()) b_[n_] = 0;
         return n_;
@@ -93,7 +94,7 @@ const char* confidence_name(Confidence c) {
 std::size_t format(const Link& l, std::span<char> out) {
     Out o(out);
     if (l.family == Family::Unknown && l.tbt == Tbt::None) {
-        o.put(l.dp ? K2_P("DP alt") : "--");
+        o.put(l.dp ? K2_R("DP alt") : K2_R("--"));
         if (l.dp) {
             o.put(" (");
             o.put(confidence_name(l.conf));
@@ -102,12 +103,12 @@ std::size_t format(const Link& l, std::span<char> out) {
         return o.finish();
     }
     switch (l.family) {
-        case Family::LowSpeed: o.put(K2_P("USB 1.x LS")); break;
-        case Family::FullSpeed: o.put(K2_P("USB 1.1/2.0 FS")); break;
-        case Family::Usb2: o.put(K2_P("USB 2.0 480M")); break;
-        case Family::Usb32: o.put(l.mbps >= 10000 ? K2_P("USB 3.2 Gen2 10G") : K2_P("USB 3.2 Gen1 5G")); break;
-        case Family::Usb4: o.put(l.mbps >= 40000 ? K2_P("USB4 40G") : K2_P("USB4 20G")); break;
-        case Family::Usb4v2: o.put(K2_P("USB4v2 80G")); break;
+        case Family::LowSpeed: o.put(K2_R("USB 1.x LS")); break;
+        case Family::FullSpeed: o.put(K2_R("USB 1.1/2.0 FS")); break;
+        case Family::Usb2: o.put(K2_R("USB 2.0 480M")); break;
+        case Family::Usb32: o.put(l.mbps >= 10000 ? K2_R("USB 3.2 Gen2 10G") : K2_R("USB 3.2 Gen1 5G")); break;
+        case Family::Usb4: o.put(l.mbps >= 40000 ? K2_R("USB4 40G") : K2_R("USB4 20G")); break;
+        case Family::Usb4v2: o.put(K2_R("USB4v2 80G")); break;
         default: break;
     }
     if (l.tbt != Tbt::None) {
@@ -125,12 +126,12 @@ std::size_t format(const Link& l, std::span<char> out) {
 namespace {
 void put_speed(Out& o, const Link& l) {
     switch (l.family) {
-        case Family::LowSpeed: o.put(K2_P("1.x LS")); break;
+        case Family::LowSpeed: o.put(K2_R("1.x LS")); break;
         case Family::FullSpeed: o.put("FS"); break;
-        case Family::Usb2: o.put(K2_P("2.0 480M")); break;
-        case Family::Usb32: o.put(l.mbps >= 10000 ? K2_P("3.2 Gen2 10G") : K2_P("3.2 Gen1 5G")); break;
-        case Family::Usb4: o.put(l.mbps >= 40000 ? K2_P("USB4 40G") : K2_P("USB4 20G")); break;
-        case Family::Usb4v2: o.put(K2_P("USB4v2 80G")); break;
+        case Family::Usb2: o.put(K2_R("2.0 480M")); break;
+        case Family::Usb32: o.put(l.mbps >= 10000 ? K2_R("3.2 Gen2 10G") : K2_R("3.2 Gen1 5G")); break;
+        case Family::Usb4: o.put(l.mbps >= 40000 ? K2_R("USB4 40G") : K2_R("USB4 20G")); break;
+        case Family::Usb4v2: o.put(K2_R("USB4v2 80G")); break;
         default: break;
     }
 }
@@ -153,7 +154,7 @@ AltState format_alt(const Link& l, std::span<char> out, bool tag) {
     bool first = true;
     const auto sep = [&] { if (!first) o.put(", "); first = false; };
     if (l.dp || l.tbt != Tbt::None) {
-        if (l.dp) { sep(); o.put(l.dp_4lane ? K2_P("DP 4-lane") : l.dp_2lane ? K2_P("DP 2-lane") : "DP"); }
+        if (l.dp) { sep(); o.put(l.dp_4lane ? K2_R("DP 4-lane") : l.dp_2lane ? K2_R("DP 2-lane") : K2_R("DP")); }
         if (l.tbt != Tbt::None) { sep(); o.put(tbt_name(l.tbt)); }
         o.finish();
         return AltState::Entered;
@@ -161,7 +162,7 @@ AltState format_alt(const Link& l, std::span<char> out, bool tag) {
     if (l.dp_adv) { sep(); o.put("DP"); }
     if (l.tbt_adv) { sep(); o.put(l.tbt_seen == AltSeen::Read ? "TB3" : "TB"); }
     if (first) { o.put("-"); o.finish(); return AltState::None; }
-    if (tag) o.put(K2_P(" (adv)"));
+    if (tag) o.put(K2_R(" (adv)"));
     o.finish();
     return AltState::Advertised;
 }
@@ -175,12 +176,12 @@ std::size_t format_tbt(const Link& l, std::span<char> out) {
     Out o(out);
     switch (l.tbt_seen) {
         case AltSeen::None: break;
-        case AltSeen::Listed: o.put(K2_P("Thunderbolt listed")); break;
-        case AltSeen::Read: o.put(K2_P("Thunderbolt 3")); break;
+        case AltSeen::Listed: o.put(K2_R("Thunderbolt listed")); break;
+        case AltSeen::Read: o.put(K2_R("Thunderbolt 3")); break;
         case AltSeen::Entered:   // TB4 / TB5 are certification names: "class" is what Enter_USB plus 0x8087 lets us say
-            o.put(l.tbt == Tbt::Tbt4 ? K2_P("TB4 class") : l.tbt == Tbt::Tbt5 ? K2_P("TB5 class") : K2_P("TB3 entered"));
+            o.put(l.tbt == Tbt::Tbt4 ? K2_R("TB4 class") : l.tbt == Tbt::Tbt5 ? K2_R("TB5 class") : K2_R("TB3 entered"));
             break;
-        default: o.put(K2_P("TB listed, ")); o.put(unread_text(l.tbt_seen)); break;
+        default: o.put(K2_R("TB listed, ")); o.put(unread_text(l.tbt_seen)); break;
     }
     return o.finish();
 }
@@ -189,17 +190,17 @@ std::size_t format_dp(const Link& l, std::span<char> out) {
     Out o(out);
     switch (l.dp_seen) {
         case AltSeen::None: break;
-        case AltSeen::Listed: o.put(K2_P("listed")); break;
-        case AltSeen::Entered: o.put(l.dp_4lane ? K2_P("4 lanes") : l.dp_2lane ? K2_P("2 lanes") : K2_P("entered")); break;
+        case AltSeen::Listed: o.put(K2_R("listed")); break;
+        case AltSeen::Entered: o.put(l.dp_4lane ? K2_R("4 lanes") : l.dp_2lane ? K2_R("2 lanes") : K2_R("entered")); break;
         case AltSeen::Read: {   // DP capability VDO: 1:0 UFP_D / DFP_D, 6 receptacle, pins 15:8 and 23:16 (a plug swaps them)
             const unsigned cap = l.dp_mode & 3;
-            if (cap == 0) { o.put(K2_P("no DP role")); break; }
-            if (cap == 3) { o.put(K2_P("source and sink")); break; }
+            if (cap == 0) { o.put(K2_R("no DP role")); break; }
+            if (cap == 3) { o.put(K2_R("source and sink")); break; }
             const bool source = cap == 2, receptacle = l.dp_mode & (1u << 6);
             const unsigned pins = (l.dp_mode >> (source == receptacle ? 8 : 16)) & 0x3F;
-            o.put(source ? K2_P("source") : "sink");
-            if (!pins) { o.put(K2_P(", no pins")); break; }
-            o.put(K2_P(", pins "));
+            o.put(source ? K2_R("source") : K2_R("sink"));
+            if (!pins) { o.put(K2_R(", no pins")); break; }
+            o.put(K2_R(", pins "));
             for (unsigned i = 0; i < 6; i++)
                 if (pins & (1u << i)) {
                     const char letter[2] = {char('A' + i), 0};
@@ -207,7 +208,7 @@ std::size_t format_dp(const Link& l, std::span<char> out) {
                 }
             break;
         }
-        default: o.put(K2_P("listed, ")); o.put(unread_text(l.dp_seen)); break;
+        default: o.put(K2_R("listed, ")); o.put(unread_text(l.dp_seen)); break;
     }
     return o.finish();
 }
@@ -217,13 +218,13 @@ std::size_t format_ui(const Link& l, std::span<char> out) {
     // Nothing PD-backed (no identity/mode data, only D+/D- hints): no guess.
     const bool hint_only = l.conf <= Confidence::Hint;
     if (l.tbt == Tbt::None && (l.family == Family::Unknown || hint_only)) {
-        o.put(l.dp ? K2_P("DP alt") : K2_P("n/a"));
+        o.put(l.dp ? K2_R("DP alt") : K2_R("n/a"));
         return o.finish();
     }
     put_speed(o, l);
     if (l.tbt != Tbt::None) {
         if (l.family != Family::Unknown) o.put(" ");
-        o.put(l.tbt == Tbt::Tbt3 ? K2_P("TB3/4") : l.tbt == Tbt::Tbt4 ? "TB4" : "TB5");
+        o.put(l.tbt == Tbt::Tbt3 ? K2_R("TB3/4") : l.tbt == Tbt::Tbt4 ? K2_R("TB4") : K2_R("TB5"));
         if (l.family == Family::Unknown && l.mbps) o.put(l.mbps >= 40000 ? " 40G" : l.mbps >= 20000 ? " 20G" : " 10G");
     }
     if (l.dp) o.put(" +DP");

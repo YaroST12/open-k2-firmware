@@ -197,7 +197,7 @@ Err deep_chunk(std::uint16_t card_no, std::uint8_t chunk, std::size_t chunk_sz, 
     if (g_st.ready && (scratch::held() || locked_out())) return Err::Busy;   // the caller keeps the card and retries on its next pass (no log per try)
     Err e = Err::Flash;
     if (g_st.ready) {
-        const scratch::Lease lease(K2_P("card.put"));
+        const scratch::Lease lease(K2_R("card.put"));
         e = g_store.stage(c, prev, had, blk, steps_list, prov, dropped, deep);
     }
     K2LOG("[CARD] save #%u fp=%08x runs=%u times=%u -> %d\n", unsigned(c.card_no), unsigned(c.id.fp), unsigned(c.runs), unsigned(c.times), int(e));

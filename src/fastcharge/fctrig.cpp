@@ -87,7 +87,7 @@ bool exchange_once(std::span<const std::uint8_t> tx, std::span<std::uint8_t> rx)
         // them), so it comes from the scratch arena instead of a 585 B static in .bss. Main loop only, and
         // nothing on this path leases the arena (the leases are bootscreen, share pack/paint,
         // emlib, transcap.save, the journal replay - none of them run the wire exchange).
-        const scratch::Lease lease(K2_P("fctrig.exchange"));
+        const scratch::Lease lease(K2_R("fctrig.exchange"));
         auto& s = scratch::as<std::array<std::uint8_t, kMaxRxBytes * kRxSamplesPerByte + 60>>();
         const std::span<std::uint8_t> cap{s.data(), rx.size() * kRxSamplesPerByte + 60};
         dpdm::capture_dm(cap, wire::kRxPeriodUs);

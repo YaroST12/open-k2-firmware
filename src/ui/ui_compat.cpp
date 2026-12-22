@@ -533,7 +533,7 @@ void CompatPage::fill_section(kit::Section &s, kit::SecOut &o, const void *ctx) 
         kit::SecRow r;
         r.badge = p.cab_ma_ >= 5000 ? kit::SecRow::Amber : kit::SecRow::Grey;
         r.key = p.cab_ma_ >= 5000 ? "5A" : "3A";
-        r.v.put(p.cab_mv_ > 20000 ? K2_P("50V EPR") : "20V");
+        r.v.put(p.cab_mv_ > 20000 ? K2_R("50V EPR") : K2_R("20V"));
         r.w.fmt<"%uW">(cable_watts(p.cab_mv_, p.cab_ma_));
         o.row(r);
         name_row(o, p.cab_name_, 0);
@@ -609,8 +609,8 @@ void CompatPage::fill_section(kit::Section &s, kit::SecOut &o, const void *ctx) 
             kv.fmt<"none">();
         } else {
             kv.fmt<"%s%lV %lA">(
-                o.kind == twin::Kind::Pps ? "PPS " : o.kind == twin::Kind::Avs ? "AVS " : o.kind == twin::Kind::EprAvs ? K2_P("EPR AVS ")
-                   : o.kind == twin::Kind::EprFixed ? "EPR " : "PD ",
+                o.kind == twin::Kind::Pps ? K2_R("PPS ") : o.kind == twin::Kind::Avs ? K2_R("AVS ") : o.kind == twin::Kind::EprAvs ? K2_R("EPR AVS ")
+                   : o.kind == twin::Kind::EprFixed ? K2_R("EPR ") : K2_R("PD "),
                 o.mv, o.ma);
         }
         kit::kv_row_units(c, kResKv, kit::kv_row_y(kResKv, 0), "Pick", kv.view(), o.kind == twin::Kind::None ? kDim : kText);

@@ -177,7 +177,7 @@ void model_row_text(StrBuf<24> &s) {
 }
 
 void rx_row_text(uint32_t rx_count, uint8_t cc, StrBuf<24> &s) {
-    s.put_count_capped(rx_count).put(cc == 1 ? K2_P(" on CC1") : cc == 2 ? K2_P(" on CC2") : K2_P(", CC off"));
+    s.put_count_capped(rx_count).put(cc == 1 ? K2_R(" on CC1") : cc == 2 ? K2_R(" on CC2") : K2_R(", CC off"));
 }
 
 // ---------------------------------------------------------------------------------------
@@ -491,7 +491,7 @@ void EmarkerPage::share_cur() {
     if (menu_.idx < 0 || menu_.idx >= n_seqs_) return;
     std::size_t len = 0;
     {
-        const scratch::Lease lease(K2_P("emk.share"));
+        const scratch::Lease lease(K2_R("emk.share"));
         auto &quirks = scratch::make<emk_quirk::Quirks>();
         if (!storage::lib_get(seqs_[menu_.idx], cur_, quirks)) return;
         cur_seq_ = seqs_[menu_.idx];
@@ -524,7 +524,7 @@ void em_detail_value(int index, const emlib::Entry &ent, StrBuf<24> &out) {
     case 3: out.put(rec[0x14] == 1 ? "2.0" : "3.x"); break;
     case 4: {   // cable VDO 1: bits 6:5 current (1 = 3 A, 2 = 5 A), bits 10:9 max VBUS (20/30/40/50 V)
         const uint32_t cur = (cab >> 5) & 3, volt = (cab >> 9) & 3;
-        out.fmt<"%s%uV">(cur == 2 ? "5A " : cur == 1 ? "3A " : "?A ", 20 + 10 * volt);
+        out.fmt<"%s%uV">(cur == 2 ? K2_R("5A ") : cur == 1 ? K2_R("3A ") : K2_R("?A "), 20 + 10 * volt);
         break;
     }
     default: {   // 5 Type, 6 Speed: the record parsed as the e-marker it copied
@@ -532,7 +532,7 @@ void em_detail_value(int index, const emlib::Entry &ent, StrBuf<24> &out) {
         for (unsigned i = 0; i < 5; i++)
             for (unsigned b = 0; b < 4; b++) raw[4 * i + b] = static_cast<uint8_t>(emrec::vdo(rec, i) >> (8 * b));
         const pd::Emarker em = pd::parse_emarker(raw, 5);
-        if (index == 5) { out.put(em.is_active ? K2_P("active") : K2_P("passive")); break; }
+        if (index == 5) { out.put(em.is_active ? K2_R("active") : K2_R("passive")); break; }
         char sp[20];
         out.put(std::string_view(sp, pdtabs::speed_short(sp, em.speed_str ? em.speed_str : "")));   // k2-plain: empty
         break;
@@ -552,7 +552,7 @@ void EmarkerPage::run_cmd(EmCmd cmd) {
     const int i = menu_.idx;
     if (i >= 0 && i < n_seqs_) {
         const bool ok = storage::lib_remove(seqs_[i]) == emlib::Err::Ok;
-        note_.set<"%s">(ok ? K2_P("Deleted") : K2_P("Flash error"));
+        note_.set<"%s">(ok ? K2_R("Deleted") : K2_R("Flash error"));
         note_caution_ = !ok;
         note_until_ = ctx_.now + 2500;
         if (note_until_ == 0) note_until_ = 1;
@@ -1227,7 +1227,7 @@ bool SettingsPage::on_event(Event e) {
                 ctx_.toast.show(FooterTone::Ok, K2_PSV("Storage clean"), ctx_.now);
             } else {
                 StrBuf<24> msg;
-                msg.fmt<"Scrubbed %u%s">(erased, erased == 1 ? K2_P(" block") : K2_P(" blocks"));
+                msg.fmt<"Scrubbed %u%s">(erased, erased == 1 ? K2_R(" block") : K2_R(" blocks"));
                 ctx_.toast.show(FooterTone::Ok, msg.view(), ctx_.now);
             }
             break;
@@ -1559,7 +1559,7 @@ void QrTestPage::paint() {
         std::uint8_t code[qrtest::kWsBufLen];
     };
     static_assert(sizeof(PaintWork) <= scratch::kSize, "qrtest paint fits the scratch arena");
-    scratch::Lease lease(K2_P("qrtest"));
+    scratch::Lease lease(K2_R("qrtest"));
     auto &pw = scratch::as<PaintWork>();
     const std::uint16_t key = static_cast<std::uint16_t>((version_ << 8) | (px_ & 0xFF));
     const bool kept = code_n_ != 0 && code_key_ == key && scratch::epoch() == code_epoch_ + 1;

@@ -42,7 +42,7 @@ void format_lines(const bootinfo::Snapshot& s, std::uint32_t frame, Lines& out) 
 }
 
 void draw(const bootinfo::Snapshot& s, std::uint32_t frame) {
-    scratch::Lease lease(K2_P("bootscreen"));
+    scratch::Lease lease(K2_R("bootscreen"));
     auto& k = scratch::as<Work>();
     const std::size_t len = bootinfo::format(s, k.record);
     const std::size_t tl = qrshare::encode_part(

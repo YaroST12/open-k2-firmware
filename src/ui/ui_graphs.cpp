@@ -101,7 +101,7 @@ void GraphsPage::sample_shown(Shown &s, uint32_t now_ms) {
         }
         if (stale) s.word_ink = kDim;
     } else {
-        s.word.put(s.mode == hm::Mode::NoMeter ? K2_P("No meter") : s.pulsing ? K2_P("Port pulses") : K2_P("No source"));
+        s.word.put(s.mode == hm::Mode::NoMeter ? K2_R("No meter") : s.pulsing ? K2_R("Port pulses") : K2_R("No source"));
         s.word_ink = kDim;
     }
 }

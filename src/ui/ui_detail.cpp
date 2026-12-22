@@ -203,7 +203,7 @@ void DetailPage::paint_flow(bool live, power::Flow flow) {
     std::string_view s = "none";   // no direction decided: a dim word, never "--"
     if (sig != 0x80) {
         const bool fwd = flow == power::Flow::Forward;
-        t.fmt<"%s%s">(kArrow[home::arrow_dir(fwd, ctx_.rotation)], fwd ? K2_P(" to top") : K2_P(" bottom"));
+        t.fmt<"%s%s">(kArrow[home::arrow_dir(fwd, ctx_.rotation)], fwd ? K2_R(" to top") : K2_R(" bottom"));
         s = t.view();
     }
     const int16_t w = static_cast<int16_t>(text_width(kSmall, s));

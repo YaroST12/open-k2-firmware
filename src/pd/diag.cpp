@@ -1571,7 +1571,7 @@ void note(const Report& r, const Finding& f, Out& o) {
         if (r.need_from == NeedFrom::SinkCaps) o.fmt<"its sink caps on the wire, ">();
         else if (r.need_from == NeedFrom::Skedb) { o.fmt<"its PDP over PD (Sink_Capabilities_Extended)">(); break; }
         else {
-            o.fmt<"%s%s\", ">(r.need_from == NeedFrom::AssumedTwin ? K2_P("assumed twin \"") : K2_P("twin \""),
+            o.fmt<"%s%s\", ">(r.need_from == NeedFrom::AssumedTwin ? K2_R("assumed twin \"") : K2_R("twin \""),
                 r.twin ? r.twin : "?");
         }
         o.fmt<"%V %A">(f.c, f.d);
@@ -1606,7 +1606,7 @@ void note(const Report& r, const Finding& f, Out& o) {
             if (f.b) { o.fmt<"; it stays the ">(); o.milli(f.d ? f.d : 5000, 0); o.fmt<" V source">(); }
             else o.fmt<"; it stays the sink">();
         } else {
-            o.fmt<"%s not accepted">(f.a == 2 ? K2_P("DR_Swap") : f.a == 4 ? K2_P("VCONN_Swap") : K2_P("FR_Swap"));
+            o.fmt<"%s not accepted">(f.a == 2 ? K2_R("DR_Swap") : f.a == 4 ? K2_R("VCONN_Swap") : K2_R("FR_Swap"));
         }
         break;
     default: break;
@@ -1642,7 +1642,7 @@ void head(const Report& r, Out& o) {
         return;
     }
     o.fmt<"%s%s">(
-        r.link == 2 ? K2_P("PD link unstable, ") : r.link == 1 ? K2_P("PD link degraded, ") : K2_P("PD link healthy, "),
+        r.link == 2 ? K2_R("PD link unstable, ") : r.link == 1 ? K2_R("PD link degraded, ") : K2_R("PD link healthy, "),
         head_power(r.power));
 }
 
@@ -1754,7 +1754,7 @@ void Out::putf(strpack::detail::Ref coded, ...) {
     va_start(ap, coded);
     k2::strpack::Reader r(coded.get());
     for (int k; (k = r.next()) >= 0;) {
-        if (k == textfmt::kStr) { s(va_arg(ap, const char*)); continue; }
+        if (k == textfmt::kStr) { s(k2::strpack::detail::from_arg(va_arg(ap, const char*))); continue; }
         if (k != textfmt::kU32 && k != textfmt::kExt) { c(static_cast<char>(k)); continue; }
         if (k == textfmt::kExt) k = r.next();
         const std::uint32_t v = va_arg(ap, std::uint32_t);

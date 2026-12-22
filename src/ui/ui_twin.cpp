@@ -144,7 +144,7 @@ void put_top_offer(StrBufBase &b, const pd::SourceCaps &caps) {
         if (!best || p.max_mw > best->max_mw || (p.max_mw == best->max_mw && p.max_mv > best->max_mv)) best = &p;
     }
     if (!best) return;
-    b.fmt<"%s%lV %lA">(best->max_mv > 20000 ? "EPR " : "PD ", best->max_mv, best->max_ma);
+    b.fmt<"%s%lV %lA">(best->max_mv > 20000 ? K2_R("EPR ") : K2_R("PD "), best->max_mv, best->max_ma);
 }
 
 // The ink of a prediction (present::rating, the list marker's rule too): green all it needs, amber from 60 %, red below.
@@ -336,7 +336,7 @@ void TwinPage::entry_note(const Entry &e, bool running_this, StrBuf<40> &out) co
         else out.fmt<"gets ">();
         const uint32_t got = round::mw_to_w(o.mw), want = round::mw_to_w(o.want_mw);
         if (want > got) out.fmt<"%u of %uW, %s">(got, want, limiter_word(o.limiter));
-        else out.fmt<"%u%s">(got, o.limiter == twin::Limiter::Device ? K2_P("W, device max") : K2_P("W, full"));
+        else out.fmt<"%u%s">(got, o.limiter == twin::Limiter::Device ? K2_R("W, device max") : K2_R("W, full"));
         // The longest forms ("EPR AVS up to 140W, device max") pass the note box: the limiter goes, the watts stay.
         const std::size_t cut = out.view().rfind(", ");
         if (out.view().size() > kit::kNoteMaxPx / kLabelAdv && cut != std::string_view::npos) out.truncate(cut);
@@ -853,7 +853,7 @@ void TwinPage::build_info(const twin::Twin &det) {
             ma = std::max<uint32_t>(ma, p.max_ma);
             mw = std::max<uint32_t>(mw, p.max_mw);
             nfixed++;
-            levels.fmt<"%s%l">(levels.view().size() ? " " : "", p.max_mv);
+            levels.fmt<"%s%l">(levels.view().size() ? K2_R(" ") : K2_R(""), p.max_mv);
         } else if (p.type == pd::PdoType::Pps && static_cast<uint32_t>(p.max_mv - p.min_mv) > phi - plo) {
             plo = p.min_mv, phi = p.max_mv, pma = p.max_ma;
         }

@@ -397,7 +397,7 @@ void PdStressPage::setup_row(int i, bool, kit::RowSpec &out) {
     row_tail_.fmt<"score ">();
     put_score(row_tail_, sv.score_cp);
     out.tail = row_tail_.view();
-    row_note_.set<"%u%s%s">(sv.n, sv.n == 1 ? " sequence, " : " sequences, ",
+    row_note_.set<"%u%s%s">(sv.n, sv.n == 1 ? K2_R(" sequence, ") : K2_R(" sequences, "),
         kStopShort[std::min<std::size_t>(sv.stop, std::size(kStopShort) - 1)]);
     out.note = row_note_.view();
 }
@@ -424,7 +424,7 @@ void PdStressPage::result_row(int i, kit::ResultRowSpec &out) {
             c = {kit::Verdict::Partial, "K2 reboots", {}};
             return;
         }
-        cell_text_.fmt<"%u%s">(n, n == 1 ? " issue" : " issues");
+        cell_text_.fmt<"%u%s">(n, n == 1 ? K2_R(" issue") : K2_R(" issues"));
         c = {kit::Verdict::Partial, cell_text_.view(), {}};
         return;
     }
@@ -530,7 +530,7 @@ void PdStressPage::paint_review(uint32_t now_ms) {
     constexpr int kUnbounded = 1 << 30;
     StrBuf<24> t;
     const unsigned n = static_cast<unsigned>(std::popcount(static_cast<unsigned>(k.mask & ps::kAllSeqMask)));
-    t.fmt<"%u%s">(n, n == 1 ? " sequence" : " sequences");
+    t.fmt<"%u%s">(n, n == 1 ? K2_R(" sequence") : K2_R(" sequences"));
     put_kv(kReviewKv, 0, 0, t.view(), kText, 0, spent, kUnbounded);
     t.set<"%u %%">(kCyclesPct[std::min<std::size_t>(k.cycles, kCyclesPct.size() - 1)]);
     put_kv(kReviewKv, 1, 1, t.view(), kText, 0, spent, kUnbounded);

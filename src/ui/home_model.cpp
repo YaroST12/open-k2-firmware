@@ -176,7 +176,7 @@ void format_idle_wait(raguard::WaitKind wait, ProtoText &out) {
 void format_lines(bool data_lines, int32_t a_mv, int32_t b_mv, LinesText &out) {
     out.tag.clear();
     out.value.clear();
-    out.tag.put(data_lines ? K2_P("D+/D-") : K2_P("CC1/2"));
+    out.tag.put(data_lines ? K2_R("D+/D-") : K2_R("CC1/2"));
     for (int i = 0; i < 2; i++) {
         const int32_t mv = i ? b_mv : a_mv;
         if (mv < 0) out.value.fmt<"-.--">();

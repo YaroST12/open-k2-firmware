@@ -410,9 +410,9 @@ uint32_t HomePage::qty_head(int si, hm::Qty q, const Frame &f, QtyHead &h, hm::I
     if (pill == hm::Pill::None && al == hm::Alarm::None && shown) {
         const bool has_max = live && shown_max > 0;
         const bool has_pk = shown_pk > 0;
-        if (has_max && has_pk) mtxt.fmt<"%s%l%c/%l%c">(hero ? K2_P("Max/Peak ") : "", shown_max, uc, shown_pk, uc);
-        else if (has_pk) mtxt.fmt<"%s%l%c">(hero ? K2_P("Peak ") : "", shown_pk, uc);
-        else if (has_max) mtxt.fmt<"%s%l%c">(hero ? "Max " : "", shown_max, uc);
+        if (has_max && has_pk) mtxt.fmt<"%s%l%c/%l%c">(hero ? K2_R("Max/Peak ") : K2_R(""), shown_max, uc, shown_pk, uc);
+        else if (has_pk) mtxt.fmt<"%s%l%c">(hero ? K2_R("Peak ") : K2_R(""), shown_pk, uc);
+        else if (has_max) mtxt.fmt<"%s%l%c">(hero ? K2_R("Max ") : K2_R(""), shown_max, uc);
         if (!mtxt.view().empty()) {
             const int16_t mn = static_cast<int16_t>(mtxt.view().size());
             hm::set_text(it[n++], kLabelFont, static_cast<int16_t>(right_x + 1 - 6 * mn), ly, mtxt.view(),
@@ -864,7 +864,7 @@ void HomePage::box_row2(hm::BoxKind box, BoxPen &pen, const Frame &f) {
             const uint32_t req_ma = ctr.valid && ctr.op_ma ? ctr.op_ma : p.ma;
             if (p.kind == hm::ProtoKind::Pps && req_mv) pen.sb[1].fmt<"%2V">(static_cast<int32_t>(req_mv));
             else if (req_mv) pen.sb[1].fmt<"%lV">(req_mv);
-            if (req_ma) pen.sb[1].fmt<"%s%lA">(pen.sb[1].view().empty() ? "" : " ", req_ma);
+            if (req_ma) pen.sb[1].fmt<"%s%lA">(pen.sb[1].view().empty() ? K2_R("") : K2_R(" "), req_ma);
             pen.fit_right(1, pen.sb[1].view(), live ? kAccent : kDim);
         } else if (shown && p.kind != hm::ProtoKind::None) {
             pen.right(kLabelFont, 46, "no PD", kFaint);   // k2-plain: pen.right() measures size()
@@ -1008,7 +1008,7 @@ void HomePage::paint_info(const Frame &f) {
     StrBuf<12> lim;   // "LIM 27W" pill after the protocol, when a PD limit is armed
     const bool starting = m == hm::Mode::NoMeter && hm::meter_starting(false, f.now);
     if (m == hm::Mode::NoMeter) {
-        pt.value.put(starting ? K2_P("Powah metah startin") : K2_P("No power meter"));   // the first is on purpose
+        pt.value.put(starting ? K2_R("Powah metah startin") : K2_R("No power meter"));   // the first is on purpose
     } else if (m == hm::Mode::Idle) {
         if (f.pulsing) pt.value.put(kPulseState);
         else hm::format_idle_wait(ctx_.ui->link().wait_kind(), pt);

@@ -780,7 +780,7 @@ bool ChargerTestSession::boot_load(bool cancel) {
         // The replay (~2.6 KB) is transient: it is leased from the scratch arena only while its fields move into the Runner and
         // the page (steps, options, cable identity); a pending resume keeps those copies, never the Replay. The lease covers
         // pure copies and a log line, nothing that leases again; the journal write below runs after it is released.
-        const scratch::Lease lease(K2_P("cjrn.boot"));
+        const scratch::Lease lease(K2_R("cjrn.boot"));
         auto& r = scratch::make<cj::Replay>();
         if (!cj::hw::load(r)) {
             if (fusb302::rd_inherited()) fusb302::self_power_release();
@@ -2520,11 +2520,11 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
         } else {
             row_text_.put(report_card::detail::alg_label(d.index));
             if (d.kind == DL::RangeMax || (d.was_dv && d.now_dv)) {
-                row_text_.put(d.kind == DL::RangeMax ? " max" : K2_P(" fail"));
+                row_text_.put(d.kind == DL::RangeMax ? K2_R(" max") : K2_R(" fail"));
                 row_tail_.fmt<"%dV > %dV">(d.was_dv, d.now_dv);
             } else {
                 row_text_.fmt<" %dV">(d.was_dv ? d.was_dv : d.now_dv);
-                row_tail_.put(d.was_dv ? K2_P("FAIL > PASS") : K2_P("PASS > FAIL"));
+                row_tail_.put(d.was_dv ? K2_R("FAIL > PASS") : K2_R("PASS > FAIL"));
             }
             out.tail_color = (d.was_dv && !d.now_dv) ? kOk : kCaution;
         }
@@ -3419,7 +3419,7 @@ void ChargerTestPage::share_card() {
         return;
     }
     {   // one lease: the Deep block (at kExtOff) and the steps blob (arena start), read only by stage_share()
-        const scratch::Lease lease(K2_P("ct.share"));
+        const scratch::Lease lease(K2_R("ct.share"));
         const auto ext = report_card::hw::ext(s_.card_no_);
         std::span<const std::uint8_t> blk;
         if (!s_.runner_.steps().empty()) {
@@ -3607,7 +3607,7 @@ bool ChargerTestPage::on_event(Event e) {
     } else if (const ct::PassBand b = ct::step_band(steps, si);   // the window the verdict judged (charger_test.cpp pass_band)
                s.mv && measured_shown(s) && (s.verdict == ct::Verdict::Fail) != (int(s.measured_mv) >= b.lo && int(s.measured_mv) <= b.hi)) {
         // the reading form only when the word and the span agree (a timing fail inside the band reads its reason instead)
-        t.fmt<"%2V%s">(s.measured_mv, s.verdict == ct::Verdict::Fail ? K2_P(" out of ") : K2_P(" in "));
+        t.fmt<"%2V%s">(s.measured_mv, s.verdict == ct::Verdict::Fail ? K2_R(" out of ") : K2_R(" in "));
         t.fmt<"%2-%2V">(b.lo, b.hi);
     } else {
         put_sentence(t, result_layout::verdict_word(s, view));

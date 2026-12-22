@@ -180,7 +180,7 @@ void note(const Report& r, const Finding& f, Out& o, Out& n) {
     switch (f.code) {
     case Code::PowerShort:   // "needs 65W (twin), gets 60W" (the offer's top)
         o.fmt<"needs %W%s, offer %W">(f.a,
-            r.need_from == NeedFrom::SinkCaps ? K2_P(" (caps)") : r.need_from == NeedFrom::Skedb ? K2_P(" (PDP)") : K2_P(" (twin)"),
+            r.need_from == NeedFrom::SinkCaps ? K2_R(" (caps)") : r.need_from == NeedFrom::Skedb ? K2_R(" (PDP)") : K2_R(" (twin)"),
             f.b);
         break;
     case Code::OverDraw: {   // "6.05A on 3.25A, 48 bursts" / "for 7.9s" / ", 40% of time"
@@ -225,9 +225,9 @@ void note(const Report& r, const Finding& f, Out& o, Out& n) {
         o.fmt<"%Q%s%V">(f.a, kNoteStrs[S_on], f.b);
         const bool lo = f.code == Code::VbusLow;
         if (f.b > 0 && (lo || f.a > f.b)) {
-            o.fmt<"%s%u%%">(lo ? " -" : " +", (un(lo ? f.b - f.a : f.a - f.b) * 100 + un(f.b) / 2) / un(f.b));
+            o.fmt<"%s%u%%">(lo ? K2_R(" -") : K2_R(" +"), (un(lo ? f.b - f.a : f.a - f.b) * 100 + un(f.b) / 2) / un(f.b));
         }
-        if (lo) { o.fmt<"%s%A">(o.n + 10 <= kNoteChars ? " at " : " ", f.c); }
+        if (lo) { o.fmt<"%s%A">(o.n + 10 <= kNoteChars ? K2_R(" at ") : K2_R(" "), f.c); }
         break;
     }
     case Code::VbusLost:   // the source cut out: CC stayed attached
@@ -245,7 +245,7 @@ void note(const Report& r, const Finding& f, Out& o, Out& n) {
             if (f.b) { o.fmt<"; source at ">(); o.milli(f.d ? f.d : 5000, 0); o.fmt<"V">(); }
             else o.fmt<"; stays sink">();
         } else {
-            o.fmt<"%s not accepted">(f.a == 2 ? K2_P("DR_Swap") : f.a == 4 ? K2_P("VCONN_Swap") : K2_P("FR_Swap"));
+            o.fmt<"%s not accepted">(f.a == 2 ? K2_R("DR_Swap") : f.a == 4 ? K2_R("VCONN_Swap") : K2_R("FR_Swap"));
         }
         break;
     case Code::ModeNak: o.fmt<"Enter_Mode NAK">(); if (f.b) o.fmt<" on SOP'">(); break;
@@ -331,7 +331,7 @@ void verdict(const Report& r, std::span<char> out) {
     if (!out.empty()) out[0] = 0;
     if (r.empty) { o.fmt<"No PD session yet">(); return; }
     if (r.no_pd) { o.fmt<"No PD seen, VBUS %V">(r.vbus_mv); return; }
-    o.fmt<"%s%s">(r.link == 2 ? K2_P("Link unstable, ") : r.link == 1 ? K2_P("Link degraded, ") : K2_P("Link OK, "),
+    o.fmt<"%s%s">(r.link == 2 ? K2_R("Link unstable, ") : r.link == 1 ? K2_R("Link degraded, ") : K2_R("Link OK, "),
         power_word(r.power));
 }
 

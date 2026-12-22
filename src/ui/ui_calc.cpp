@@ -214,6 +214,7 @@ StrBufBase &StrBufBase::put(std::string_view s) {
     b[n_] = '\0';
     return *this;
 }
+StrBufBase &StrBufBase::put(strpack::detail::Ref s) { return put(s.get()); }
 StrBufBase &StrBufBase::put(const char *s) {
     char *b = data();
     if (strpack::is_packed(s)) {
@@ -294,7 +295,7 @@ StrBufBase &StrBufBase::putf(strpack::detail::Ref coded, ...) {
 StrBufBase &StrBufBase::vputf(strpack::Reader &r, std::va_list ap) {
     for (int c; (c = r.next()) >= 0;) {
         if (c != textfmt::kU32 && c != textfmt::kStr && c != textfmt::kExt) { put_char(static_cast<char>(c)); continue; }
-        if (c == textfmt::kStr) { put(va_arg(ap, const char *)); continue; }
+        if (c == textfmt::kStr) { put(strpack::detail::from_arg(va_arg(ap, const char *))); continue; }
         const int k = c == textfmt::kExt ? r.next() : 'u';
         if (k == 'n') { clear(); continue; }
         if (k == 'v') { put(va_arg(ap, std::string_view)); continue; }
