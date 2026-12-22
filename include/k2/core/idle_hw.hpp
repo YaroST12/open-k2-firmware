@@ -5,11 +5,11 @@
 // 20 ms before the UI tick; the button path calls press() / touch(); the remote dispatcher calls request() before each
 // command runs. The settings are idle::Config; the bench levers (force, forced divider, wake-on-remote) are RAM only.
 //
-// Low clock: while the machine reports Dim or Off with no contract being set up or changed (idle::pd_settling) and nothing busy, the core drops to
-// 240 MHz / kLowClockDiv (Off only once the panel sleeps, Dim only once the wake repaint is done). It goes back to full speed
-// on the first sign of life: a PD message or VBUS move (checked every pass by pass_guard()), any state-changing remote command
-// or shell input, a button (press() and touch() raise it at once), or the machine returning to Active. It is also refused (and
-// reverted) while a DWT-cycle user runs (the D+/D- engines hardcode 240 cycles per microsecond), see Block.
+// The core clock (idle::clock_div): 120 MHz by default; 240 MHz while a tool owns the ports or something in Block runs, from
+// VBUS coming up (an attach) for 2 s and from a key press to the end of a page switch, but no switch for a paint inside a PD
+// exchange. Dim and Off run at 120 too: at 60 MHz the K2 missed the Request to a source's first Source_Capabilities (4 of 4
+// attaches, 2026-12-22). A driver that is about to count core cycles on a wire asks through crm::full_clock(), so the clock is
+// up before its first edge.
 #pragma once
 
 #include <cstdint>
@@ -22,18 +22,15 @@ class Ui;
 
 namespace k2::idle_hw {
 
-inline constexpr std::uint8_t kLowClockDiv = 4;       // 60 MHz; /16 would put APB under the USB register interface's minimum
 inline constexpr std::uint32_t kSaveDelayMs = 2000;    // one flash write per burst of PLUS/MINUS steps
-inline constexpr std::uint32_t kClockHoldMs = 10000;   // after a state-changing remote command the clock stays full this long
 
-// Why the low clock is refused right now (Status::blocked): a running user of DWT cycle timing or of a shared timer.
+// Who keeps the core at 240 MHz (Status::blocked), over a forced divider too: a running user of cycle timing or of a shared timer.
 enum Block : std::uint8_t {
     kBlockLoad = 1 << 0,        // a load pulse on PA8
     kBlockUart2 = 1 << 1,       // USART2 claimed (the loop probe / a protocol lab)
     kBlockSniff = 1 << 2,       // the D+/D- edge sniffer is armed
     kBlockMonitor = 1 << 3,     // the passive SuperVOOC monitor is running
-    kBlockFc = 1 << 4,          // a Quick Charge / SuperVOOC / UFCS trigger or scan is running
-    kBlockHold = 1 << 5,        // a state-changing remote command ran within kClockHoldMs
+    kBlockFc = 1 << 4,          // a fast-charge trigger or scan runs, or a D+/D- line is not at its passive idle
 };
 
 struct Status {
@@ -48,9 +45,7 @@ struct Status {
     idle::Config cfg;
 };
 
-// Boot: nothing to start yet (the saved settings are loaded by load_config() once the file system is up).
-void init();
-// Boot, after the file system is mounted: the saved levels and timeouts (defaults when none).
+// Boot, after the file system is mounted: the saved levels and timeouts (defaults when none), and the crm::full_clock() hook.
 void load_config();
 // Every 20 ms from the slow tasks, before the UI tick. boot_screen = the QR screen owns the panel.
 void service(Ui& ui, bool boot_screen, std::uint32_t now);
@@ -59,10 +54,10 @@ bool press(std::uint32_t now);
 // Any other physical button event (release, long press).
 void touch(std::uint32_t now);
 // A remote request is about to run. state_changing = it is not on the read-only list (remote::wakes_screen): it counts as
-// activity (when Config::wake_on_remote) and the clock goes back to full speed for kClockHoldMs. Shell input comes here too.
+// activity (when Config::wake_on_remote). Shell input comes here too.
 void request(bool state_changing, std::uint32_t now);
-// Every main-loop pass: back to full clock at the first PD message, VBUS move or CC attach while the clock is low.
-void pass_guard();
+// Every main-loop pass: the full clock as VBUS comes up and while a page paints for the first time.
+void pass_guard(const Ui& ui, std::uint32_t now);
 
 Status status();
 const idle::Config& config();

@@ -42,6 +42,6 @@ void idle_hook();
 void begin(Context& ctx);
 
 // One pass of the loop body; the caller sleeps until the next SysTick (wfi) between passes.
-void pass();
+bool pass();   // true: a sliced paint has more to send, no need to sleep up to the next tick
 
 }  // namespace k2::mainloop

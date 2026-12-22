@@ -178,7 +178,17 @@ static void test_boot_divider() {   // /4 (30 MHz) at every boot since 2026-11-1
     CHECK_EQ(kBootSpiDiv, SpiDiv::Div4);
 }
 
+static void test_divider_at_a_lower_bus_clock() {   // the wire keeps its rate while a divider reaches it
+    CHECK_EQ(spi_div_at(SpiDiv::Div4, 1), SpiDiv::Div4);   // APB1 120 MHz (HCLK 240 and 120)
+    CHECK_EQ(spi_div_at(SpiDiv::Div4, 2), SpiDiv::Div2);   // 60 MHz: 30 MHz still
+    CHECK_EQ(spi_div_at(SpiDiv::Div4, 4), SpiDiv::Div2);   // 30 MHz: 15 MHz, the fastest there is
+    CHECK_EQ(spi_div_at(SpiDiv::Div8, 2), SpiDiv::Div4);
+    CHECK_EQ(spi_div_at(SpiDiv::Div8, 1), SpiDiv::Div8);
+    CHECK_EQ(spi_div_at(SpiDiv::Div2, 2), SpiDiv::Div2);
+}
+
 int main() {
+    test_divider_at_a_lower_bus_clock();
     test_service_pacer();
     test_lab_divider();
     test_boot_divider();

@@ -5,7 +5,6 @@
 #include "k2/core/pc_prof.hpp"
 #include "k2/chargertest/charger_journal_hw.hpp"
 
-#include "k2/drivers/crm.hpp"
 #include "k2/drivers/dpdm.hpp"
 #include "k2/drivers/flash.hpp"
 #include "k2/drivers/fs_flash.hpp"
@@ -201,7 +200,8 @@ void pump(std::uint32_t run_id, const charger_test::Options& o, const charger_te
     g_job.read_cyc += io1.read_cyc - io0.read_cyc; g_job.read_bytes += io1.read_bytes - io0.read_bytes;
     g_job.crc_cyc += io1.crc_cyc - io0.crc_cyc; g_job.crc_bytes += io1.crc_bytes - io0.crc_bytes;
     const std::uint32_t t1 = systick::millis();
-    const std::uint32_t per_ms = crm::hclk_hz() / 1000u, ms = cyc / per_ms;
+    constexpr std::uint32_t per_ms = systick::kReload;   // dpdm::cycles() are nominal
+    const std::uint32_t ms = cyc / per_ms;
     ++g_job.pumps; g_job.busy_cyc += cyc;
     if (cyc > g_job.worst_cyc) g_job.worst_cyc = cyc;
     slow(g_job.arm ? K2_P("begin pump") : K2_P("section pump"), ms);

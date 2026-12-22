@@ -50,7 +50,7 @@ bool svooc_running();
 // dpdm::reset_busy() wait for this too.
 bool ufcs_exiting();
 // A UFCS handshake is running (k2/fastcharge/ufcs_hs.hpp: the engine's open, stepped across main-loop passes): the flash writers and
-// the low clock wait for it, so the 4th signal's D- release stays on time.
+// a slower clock wait for it, so the 4th signal's D- release stays on time.
 bool ufcs_opening();
 
 // Call every main-loop iteration: runs the engine and the dpdm reset hold; logs state changes

@@ -2729,14 +2729,14 @@ static void test_debug_loop() {
 static void test_debug_stages() {
     Fake f; Frame r;
     f.stage_snap.peak_id = 5; f.stage_snap.peak_us = 42000; f.stage_snap.stalls = 3; f.stage_snap.n = 33;
-    f.stage_snap.over20[5] = 216; f.stage_snap.over20[30] = 1;
+    f.stage_snap.over20[5] = 216; f.stage_snap.over20[30] = 1; f.stage_snap.idle_ms = 0x01020304;
     CHECK_EQ(run(f, request(0x29, 1, {2, 0, 0}), r), 1);
-    check_header(r, 0x29, 1, Status::Ok, 10 + 33);
+    check_header(r, 0x29, 1, Status::Ok, 10 + 33 + 4);
     CHECK_EQ(f.stage_reset, false);
     check_bytes(r, kRspHeader, {5, 0x10, 0xA4, 0, 0, 3, 0, 0, 0, 33, 0, 0, 0, 0, 0, 216});
-    check_bytes(r, kRspHeader + 10 + 30, {1, 0, 0});
+    check_bytes(r, kRspHeader + 10 + 30, {1, 0, 0, 0x04, 0x03, 0x02, 0x01});   // the last two stages, then the sleep
     CHECK_EQ(run(f, request(0x29, 2, {2, 0, 1}), r), 1);   // the read that resets the window
-    check_header(r, 0x29, 2, Status::Ok, 10 + 33);
+    check_header(r, 0x29, 2, Status::Ok, 10 + 33 + 4);
     CHECK_EQ(f.stage_reset, true);
 }
 

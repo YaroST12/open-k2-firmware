@@ -230,7 +230,7 @@ raprobe::Refusal ra_probe(const raprobe::Args &a, VbusFn vbus_mv, raprobe::Resul
 // verdict is in pull_down(). Any other chip access ends it first (put back, verdict unclear).
 bool ra_probe_running();
 // The cable presence pulse (k2/pd/cable_presence.hpp): the pull-down probe with the driver's VBUS reader, stepped from service()
-// (it blocked the loop ~410 ms every 3 s), plus an 80 ms tail for a clean ADC sweep. false: refused (or the idle low clock runs),
+// (it blocked the loop ~410 ms every 3 s), plus an 80 ms tail for a clean ADC sweep. false: refused,
 // nothing driven. Then ra_probe_running() until presence_verdict() holds the verdict (NotProbed while running). Quiet, and
 // pull_down() keeps the last read's fact. Read cable ends a pulse in flight (verdict unclear).
 bool presence_start();

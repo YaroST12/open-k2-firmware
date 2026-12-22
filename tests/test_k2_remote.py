@@ -424,6 +424,10 @@ class Decoders(unittest.TestCase):
         old.old = True
         r = kr.COMMANDS["debug"](old, a)   # firmware without op 2: the loop counters alone
         self.assertNotIn("worst_stage", r["loop"])
+        self.assertNotIn("busy_pct", kr.COMMANDS["debug"](Link(), a)["loop"])   # firmware before the sleep meter
+        stages += (45000).to_bytes(4, "little")
+        d = kr.COMMANDS["debug"](Link(), a)["loop"]
+        self.assertEqual((d["idle_ms"], d["busy_pct"]), (45000, 25.0))   # 45 s asleep of 60
         with self.assertRaises(Exception):
             kr.decode_stages(stages[:9])
         with self.assertRaises(Exception):

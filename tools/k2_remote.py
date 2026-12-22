@@ -1593,7 +1593,7 @@ CLOCK_SRCS = ("unknown", "hext", "hick")   # k2::crm::ClockSrc
 POWER_STATES = ("active", "dim", "off")
 POWER_FORCES = ("auto", "active", "dim", "off")
 POWER_PANELS = ("awake", "asleep", "waking")
-POWER_BLOCKS = (("load", 1), ("uart2", 2), ("sniff", 4), ("monitor", 8), ("fc", 16), ("hold", 32))   # k2::idle_hw::Block bits
+POWER_BLOCKS = (("load", 1), ("uart2", 2), ("sniff", 4), ("monitor", 8), ("fc", 16), ("hold", 32))   # k2::idle_hw::Block bits; hold: firmware before 2026-12-22
 
 
 def decode_power(p):
@@ -1738,7 +1738,7 @@ def render_power(r):
              f"panel          {r['panel']}",
              f"core clock     {r['hclk_mhz']} MHz (divider {r['hclk_div']}" + (f", forced {r['force_div']}" if r["force_div"] else "")
              + clock_src_note(r) + ")",
-             f"low clock held by  {', '.join(r['blocked_by']) or 'nothing'}",
+             f"240 MHz held by  {', '.join(r['blocked_by']) or 'nothing'}",
              f"wake on remote {'yes' if r['wake_on_remote'] else 'no'}"]
     return "\n".join(lines)
 
@@ -6609,6 +6609,8 @@ def cmd_debug(link, a):
         except RemoteError as e:
             if e.status != STATUS_BAD_ARG:
                 raise
+        if "idle_ms" in out and 0 < out["elapsed_ms"] < IDLE_WRAP_MS:
+            out["busy_pct"] = round(100.0 * max(0.0, 1 - out["idle_ms"] / out["elapsed_ms"]), 1)
         return {"loop": out}
     if a.debug_cmd == "cc-probe":
         payload = bytes([a.sw0, a.pc]) + a.ms.to_bytes(2, "little") + (a.modes.to_bytes(2, "little") if a.modes is not None else b"")
@@ -6746,6 +6748,7 @@ def decode_flash(p):
             **({"wait_spins": u32(21)} if len(p) >= 25 else {})}
 
 
+IDLE_WRAP_MS = 4_294_967   # the K2 sums the sleep in a u32 of microseconds: a longer window has no busy share
 LOOP_BUCKETS = ["<=1", "<=2", "<=5", "<=10", "<=20", "<=50", "<=100", ">100"]   # ms, k2/core/loop_stats.hpp kEdgesMs
 
 
@@ -6771,7 +6774,8 @@ def decode_loop(p):
 
 def decode_stages(p):
     """DebugLcd op 2 reply: the longest non-idle main-loop stage since the last reset (id u8, us u32), the stalls over 10 ms
-    since boot (u32), n u8, then per stage id its passes over 20 ms (u8, saturating at 255). k2::stage (stage_meter.hpp)."""
+    since boot (u32), n u8, then per stage id its passes over 20 ms (u8, saturating at 255), then (firmware since 2026-12-22)
+    the main loop's sleep in ms (u32) over op 1's window. k2::stage (stage_meter.hpp)."""
     _need(p, 10, "stages")
     n = p[9]
     _need(p, 10 + n, "stages")
@@ -6780,7 +6784,8 @@ def decode_stages(p):
         return STAGE_NAMES[i] if i < len(STAGE_NAMES) else str(i)
     return {"worst_stage": name(p[0]), "worst_stage_ms": int.from_bytes(p[1:5], "little") / 1000.0,
             "stalls_since_boot": int.from_bytes(p[5:9], "little"),
-            "stage_over_20ms": {name(i): p[10 + i] for i in range(n) if p[10 + i]}}
+            "stage_over_20ms": {name(i): p[10 + i] for i in range(n) if p[10 + i]},
+            **({"idle_ms": int.from_bytes(p[10 + n:14 + n], "little")} if len(p) >= 14 + n else {})}
 
 
 def cmd_reboot(link, a):
@@ -7814,7 +7819,7 @@ def build_parser():
     sp.add_argument("--dim-after", type=int, choices=range(0, 65536), metavar="S", help="seconds idle before Dim, 0 = never (saved)")
     sp.add_argument("--off-after", type=int, choices=range(0, 65536), metavar="S", help="seconds idle before Off, 0 = never (saved)")
     sp.add_argument("--force", choices=POWER_FORCES, help="hold a state for measuring (RAM only); auto = the timers decide")
-    sp.add_argument("--hclk", choices=("auto", "1", "2", "4", "8"), help="hold the AHB divider (240 MHz / n, RAM only); refused while a cycle-timed lab runs")
+    sp.add_argument("--hclk", choices=("auto", "1", "2", "4", "8"), help="hold the AHB divider (240 MHz / n, RAM only); a fast-charge run still gets 240 MHz. WARNING: at 4 (60 MHz) and 8 the K2 misses the first Request of an attach and the source sends a Hard Reset; lab use only")
     sp.add_argument("--wake-on-remote", choices=("on", "off"), help="whether a state-changing remote command counts as activity (RAM only)")
     sst = sub.add_parser("settings", help="the K2 Settings rows: read all (no subcommand), get KEY, or set KEY VALUE (saved as the K2 page saves it)")
     sst_sub = sst.add_subparsers(dest="settings_cmd")

@@ -4,7 +4,8 @@
 // changes no behaviour. src/core/main_loop.cpp notes
 //   - `loop`: the top of every pass (a healthy gap is 1 ms: SysTick ends the wfi), as a histogram with its maximum;
 //   - `service`: every 1 ms PD service (fusb302::service from the pass and from the LCD idle hook), the cadence PD sees;
-//   - `pages`: the longest pass on each page (Ui::page_index at the end of the pass) and the pixels it sent.
+//   - `pages`: the longest pass on each page (Ui::page_index at the end of the pass) and the pixels it sent;
+//   - `idle_us`: the time in the wfi between passes (src/core/main.cpp), so 1 - idle / elapsed is the CPU's busy share.
 // The remote reads them with `debug loop` (DebugLcd op 1); the host world replay reads the same counters.
 #pragma once
 #include <array>
@@ -75,12 +76,15 @@ struct Stats {
         loop.reset();
         service.reset();
         pages.reset();
-        passes = 0;
+        idle_before_us = idle_us;
+        passes = idle_us = 0;
         since_ms = now_ms;
     }
     Gaps loop, service;
     PageWorst pages;
     std::uint32_t passes = 0, since_ms = 0;
+    std::uint32_t idle_us = 0;   // wraps after 71 idle minutes: read it over a window that starts with a reset
+    std::uint32_t idle_before_us = 0;   // the window the last reset closed (`debug loop --reset` asks for it right after)
 };
 
 inline Stats stats;

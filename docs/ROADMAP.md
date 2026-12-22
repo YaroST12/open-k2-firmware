@@ -57,6 +57,15 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 - **Standalone VCONN rail boost (`PB15` high + `PC14`/`PC15` analog float) & `0x65` Orientation-A revert** (2026-12-06, `k2/integ`, HW `1.4.1-5-ce80364f-dirty`). Reverted the `0x65` (`PU_EN1 | PDWN1`, `HOST_CUR=180uA`) Orientation-A bias experiment (`emk_attached.hpp`, `pd_phy.hpp`, `test_emk_attached.cpp`, `test_fusb302_scan.cpp`). In `read_emarker_impl()` (`src/drivers/fusb302_cold.cpp`), standalone (`!plan.attached`) VCONN scans now drive `PB15` HIGH (`OutPp50`) and float `PC14`/`PC15` (`Mode::Analog`) so the 3.3 V push-pull drivers do not clamp the CC switch gates, restoring `PB15 = Analog` and `PC14`/`PC15 = OutPp50` afterward. Verified on HW: raised measured VCONN by `+405 mV` (`VCONN_CC2` `2.64 V -> 3.04 V` (`cc2_raw=3775`), `VCONN_CC1` `2.87 V -> 3.28 V` (`cc1_raw=4067`)). Note: several `Ra`-on-`CC2` cables (including a cable whose e-marker answered on this K2 in the bottom port with HID connected) still return `SOP' RETRYFAIL` on standalone reads — tracked under `## Current bugs
 
+- **The first Source_Capabilities after the cable's answer was dropped although the chip had GoodCRC'd it** (2026-12-22, 48 V K2, Thunderbolt 3
+  dock, 1.4.3-121). No Request, and the source's Hard Reset ~28 ms later: 1 of 20 attaches at 240 MHz, 5 of 20 at 120, 4 of 4 at 60. The
+  mark for frames that landed before Auto-CRC came on also covered caps right behind them. **Fixed** 85739bc8, 257e92d3 (host-tested; **not
+  verified on hardware**). Validate: 20 `pd detach` / `pd attach` each at `power --hclk 1` and `2` and from a dim screen, no `Hard reset received`;
+  Baseus 140W and OnePlus 120W: `pd attach` and Link Reset & re-read x3 (CHARGER_QUIRKS conflict table).
+- **A pass of 15 to 21 ms while nothing is attached** (2026-12-22, 48 V K2, loop survey on Lines and Settings, at 240, 120 and 60 MHz alike).
+  Probably the detached CC scan's waits; not proven by a stage name. Not fixed.
+- **Spoof and Cards: an extra full repaint differs from the panel after a key move** (2026-12-22, host test only: up to 11196 px in a Cards
+  list, 1113 px in Spoof). Not diagnosed, not seen on a K2.
 - **The Trigger scan ends when the charger cuts VBUS after an SCP step** (open, found 2026-12-22, 36 V K2, fw 1.4.2-1305-30580717, charger with VID 0x2717, 65 W, 7 PDOs, K2 powered over USB). Log: `scan SCP ACCEPTED 5169mV`, `ACCP exit: reset, VBUS 5169 mV after 1 ms`, `AFC negotiating` at 191198 ms, VBUS 2225 mV 35 ms later, `stop: reset to 5V`; VBUS stayed at 0 V for the next 60 s. AFC, QC2, QC3, VOOC and QC3+ never ran. The charger test waits for a source to come back; `fc::Scanner::poll` stops on `SourceLost`.
 - **A cut-short Trigger scan showed a green "2 OF 7", and Home said "inline" while the K2 was the sink** (same run; fixed in 36998d0d). The summary now reads `STOPPED, 2 OF 7 RUN` in orange and the steps that never ran say `not run`; the role word is `sink` while the K2's own PD session runs, not only after a sink-mode boot. Home **verified on hardware 2026-12-22** (36 V K2, fw 1.4.2-1307-47d01353, the same charger, 7 offers after `pd attach`): the Diag row reads `K2 is the sink`, role `sink`. Cut-short summary **verified 2026-12-22** (same K2 and charger, fw 1.4.2-1313-d299b71a): FCP 9 V and SCP 5 V accepted, VBUS cut in the AFC step, the summary reads `STOPPED, 2 OF 7 RUN` in orange with `not run` on the other five.
 - **Device twin: the same list read "limited by the cable" or "by this charger" depending on what ran before** (2026-12-21, 36 V K2 top plug in the 48 V K2, fw 1.4.2-1296, Anker A120M 65W, no e-marker, after the proof the sink's own chain left PPS 5-11 / 5-16 / 4.5-20 V 2.75 A, no AVS, no EPR): `twin predict` before the run said "PPS up to 33W, limited by this charger" for LAB AVS PHONE and "limited by this charger" for the EPR twins; after it `[TWIN] predict #5 kind=2 11000 mV 3000 mA want=60000 mW lim=3` (the cable) for all. Two causes. (1) The source's power claim (Source_Capabilities_Extended, PDP 65 W) is dropped by every attach: with it known the offer is no cable hold (65 W < 60 W + 10 W margin), without it the 20 V / 3.00 A signature said "held by the cable". (2) `cable_may_help` counted the 2.75 A PPS (3 A needed there) as a shortfall a cable could remove although that level at 3 A gives the contract's own 33 W. **Fixed** (host-tested, **not verified on hardware**): `70c95c81` a shortfall level counts only when it, raised to the twin's need, beats the contract (the AVS phone now reads the charger with or without the claim); `7792377a`: a claim known at the start is asked again after the proof's last attach (`Env::ask_claim`, after the K2's own chain, bounded), so the EPR twins keep "this charger" (their 20 V 5 A level on a 3 A list is a cable guess only when the claim is unknown). Validate: the same rig, `twin predict` before and after `twin run 4 5 6 --confirm` on the A120M reads the same limiter for every twin; the stream shows one Get_Source_Cap_Extended after the last attach, after the chain, no Hard Reset, then `[TWIN] live end done`.
@@ -1686,8 +1695,8 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
   - Validate: host tests of the timeout state machine (dim, off, wake, the wake press swallowed, a running test never
     off); hardware: each timeout value observed, START is never pressed by a wake press.
   - Status 2026-11-18 (k2/idle-power, built only): `k2::idle` machine Active -> Dim (30 %, 60 s) -> Off (300 s), host-tested.
-    With VBUS present it stops at Dim. Off = panel sleep, painting stopped, AHB /4 (60 MHz; /16 is excluded, APB would fall
-    under the inferred USB minimum). Settings > Display sets brightness, Dim after and Screen off after; the dim level is
+    With VBUS present it stops at Dim. Off = panel sleep, painting stopped. The clock is 120 MHz there as elsewhere since
+    2026-12-22 (it was AHB /4 = 60 MHz; see "CPU frequency plan"). Settings > Display sets brightness, Dim after and Screen off after; the dim level is
     remote-only. Remote 0x37: `k2_remote.py power [--brightness N] [--dim-brightness N] [--dim-after S] [--off-after S]
     [--force auto|active|dim|off] [--hclk auto|1|2|4|8] [--wake-on-remote on|off]`.
 - **Low-power level API and lab op** (from the experiment's ladder).
@@ -1700,13 +1709,17 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
     VBUS loss by rebooting).
   - Validate: `make gate`; hardware: each level entered and left 3 times with the meter reading the table above
     (+-10 %), USB and the display back after every `leave()`, PD contract still held at levels where PD is claimed to work.
-- **CPU frequency plan** (no implementation yet).
-  - Do: a costed plan in the docs. Facts to confirm: PLL input 4 MHz x up to 64, AHB /1 to /512; USB needs exactly
-    48 MHz (today PLL 240 MHz / 5) or the HICK 48 MHz with ACC (`crm.hpp` mentions the gates), which would free SYSCLK.
-    List the compile-time 240 MHz users that a runtime change must convert (`systick::kSysclkHz`: SysTick reload, the
-    bit-banged I2C timing, the D+/D- DWT edge timing, LCD delays, flash wait states).
-  - Validate: the plan names every `kSysclkHz` user (a `git grep kSysclkHz` count matches the list) and the USB clock
-    option chosen, with the draw at 48/72/96/120 MHz to be measured when implemented.
+- **CPU clock: 120 MHz by default, 240 MHz where it counts** (2026-12-22, `k2/perf-clock`; host-tested, the automatic policy **not verified
+  on hardware**). Facts and the divider table: `docs/hardware/K2.md` section 2; before / after numbers: `docs/research/ARCH_REWORK.md`.
+  - The PLL and USB stay; the AHB divider is 2. 240 MHz comes back for 2 s from VBUS coming up, for a page switch, and for a tool, a
+    fast-charge run or a cycle-timed driver plus 2 s; never a slower clock inside a PD exchange. UFCS, SCP, QC and SuperVOOC always run at
+    240 MHz: their bit timing was not tested at 120.
+  - 60 MHz is a lab value only (`k2_remote.py power --hclk 4`): 4 of 4 attaches lost the first Request there. 96 and 80 MHz are out (USB).
+  - Verified on a 48 V K2 with a Thunderbolt 3 dock at 5 V, clock forced (1.4.3-121): 20 attaches each at 240 and 120 MHz, first Request
+    median 1.4 and 1.9 ms after the caps; protocol scan medium, cable off, 1 pass, 0 fail, 28 skip at both.
+  - Validate: a USB meter on the K2's HID cable, K2 on Home with nothing attached, 5 minutes each at `power --hclk 1`, `2` and `4`: watts per
+    clock (the MCU temperature is only a proxy: 48.1, 44.4, 41.7 C after 10 minutes). Then `--hclk auto`: `power` reads 120 MHz at rest,
+    240 during a page switch, an attach and a protocol scan; a QC3, UFCS and SCP charger scans as before (`240 MHz held by fc`).
 
 - **Who's attached: one survey owner, run on Refresh** (decided 2026-11-09: active queries only on Refresh; since 2026-11-23 one
   exception, the attach's auto read, see Status).
@@ -2864,7 +2877,7 @@ Measured draw on the HID port at 5 V (inline meter, 2026-11-09):
 
 | Feature | Status | Hardware | Module | Risk |
 |---|---|---|---|---|
-| 240 MHz clock tree, HICK fallback | done | verified | `k2::crm` | |
+| Clock tree: 240 MHz PLL, core at 120 MHz by default, HICK fallback | done | 240 MHz and forced 120 MHz verified; the automatic policy not verified | `k2::crm`, `k2::idle` | |
 | Layout invariants, flash map | done (gate) | verified | `startup.cpp`, `link.ld`, `flash_map.hpp` | |
 | Image size tracking: `tools/size_track.py` snapshots an ELF (symbols, line-table origin per file, DWARF inline records) and diffs two snapshots (functions, clone swaps, inlining state, defined vs originating file, objects; the flash delta reconciles exactly); `make size-track` diffs the build against HEAD's snapshot; `backfill REV` builds a commit in a worktree under `runs/`; opt-in post-commit hook `make size-hook` | prototype (2026-11-24): snapshot 3 to 10 s, diff under 1 s; same-commit noise +16 B (the `-dirty` version string); a `noinline` on `StrBufBase::view()` read as 379 sites de-inlined, +1440 B | n/a (host tool) | `size_track.py`, `tools/hooks/post-commit` | |
 | Pin map, SWJ disabled | done | verified | `k2::pins` | |

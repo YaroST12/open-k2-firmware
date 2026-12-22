@@ -43,6 +43,7 @@ private:
     void forget_plot();
     void clear_env();
     void fit_screen(const Surface &S);
+    void ground_scope(const Surface &S);
     void reset_scope(const Surface &S);
     void set_marks(uint16_t vref);
     void settings_rows();

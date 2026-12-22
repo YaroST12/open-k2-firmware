@@ -44,17 +44,14 @@ static void test_outputs_per_state() {
     CHECK_EQ(o.brightness, 100);
     CHECK_EQ(o.panel_on, true);
     CHECK_EQ(o.paint, true);
-    CHECK_EQ(o.low_clock_ok, false);
     o = m.tick(quiet(60000));
     CHECK_EQ(o.brightness, 30);        // dim: the content stays, only the backlight drops
     CHECK_EQ(o.panel_on, true);
     CHECK_EQ(o.paint, true);
-    CHECK_EQ(o.low_clock_ok, true);    // and nobody is looking: the core runs at the low clock, as in Off
     o = m.tick(quiet(300000));
     CHECK_EQ(o.brightness, 0);
     CHECK_EQ(o.panel_on, false);
     CHECK_EQ(o.paint, false);
-    CHECK_EQ(o.low_clock_ok, true);
 }
 
 static void test_dim_never_brighter_than_the_brightness() {
@@ -374,7 +371,6 @@ static void test_attached_stops_at_dim() {
     CHECK_EQ(o.state == idle::State::Dim, true);     // the off timeout passed: still Dim with a source attached
     CHECK_EQ(o.panel_on, true);
     CHECK_EQ(o.paint, true);
-    CHECK_EQ(o.low_clock_ok, true);
     CHECK_EQ(m.tick(attached(3600000)).state == idle::State::Dim, true);
     CHECK_EQ(m.tick(attached(86400000)).state == idle::State::Dim, true);
 }
@@ -388,7 +384,6 @@ static void test_detach_wakes_then_goes_off() {
     CHECK_EQ(m.tick(quiet(460020)).state == idle::State::Dim, true);
     idle::Output o = m.tick(quiet(700020));
     CHECK_EQ(o.state == idle::State::Off, true);
-    CHECK_EQ(o.low_clock_ok, true);
     CHECK_EQ(m.tick(attached(700040)).state == idle::State::Active, true);   // plugging in wakes, and the timer restarts
     CHECK_EQ(m.tick(attached(1100040)).state == idle::State::Dim, true);
 }
@@ -439,78 +434,14 @@ static void test_attached_force_off_and_off_before_dim() {
     CHECK_EQ(m.tick(attached(200000)).state == idle::State::Dim, true);
 }
 
-static void test_low_clock_gate() {
-    idle::Machine m;
-    m.tick(quiet(0));
-    idle::Inputs in = quiet(300000);
-    CHECK_EQ(m.tick(in).low_clock_ok, true);
-    in.now_ms = 300020;
-    in.pd_negotiating = true;                        // a contract in progress: full clock
-    CHECK_EQ(m.tick(in).low_clock_ok, false);
-    CHECK_EQ(m.state() == idle::State::Off, true);   // the screen stays off, only the clock is held up
-    in.now_ms = 300040;
-    in.pd_negotiating = false;
-    CHECK_EQ(m.tick(in).low_clock_ok, true);
-    in.busy = true;                                  // busy wakes and never lowers the clock
-    in.now_ms = 300060;
-    idle::Output o = m.tick(in);
-    CHECK_EQ(o.low_clock_ok, false);
-    CHECK_EQ(o.state == idle::State::Active, true);
-    m.force(idle::Force::Dim);
-    in.busy = false;
-    in.now_ms = 300080;
-    CHECK_EQ(m.tick(in).low_clock_ok, true);         // Dim takes the same low clock
-    in.pd_negotiating = true;
-    in.now_ms = 300100;
-    CHECK_EQ(m.tick(in).low_clock_ok, false);        // with the same blocker
-    m.force(idle::Force::Active);
-    in.pd_negotiating = false;
-    in.now_ms = 300120;
-    CHECK_EQ(m.tick(in).low_clock_ok, false);        // never in Active
-}
-
-// pd_negotiating is fed by idle::pd_settling: a contract being set up or changed, or PD traffic in the last 2 s. A settled quiet
-// contract, a PD-silent source and passive inline all let Dim run at the low clock.
+// A contract being set up or changed, or PD traffic in the last 2 s, holds the clock against a slower one (clock_div). A settled
+// quiet contract, a PD-silent source and passive inline do not.
 static void test_pd_settling_holds_the_clock_only_while_the_contract_moves() {
     CHECK_EQ(idle::pd_settling(false, 2000), false);          // settled: Ready or no engine session, 2 s of silence
     CHECK_EQ(idle::pd_settling(false, 1999), true);           // a PD message in the last 2 s
     CHECK_EQ(idle::pd_settling(false, 0), true);
     CHECK_EQ(idle::pd_settling(true, 600000), true);          // Request / Transition / EPR entry / Abort in progress
     CHECK_EQ(idle::pd_settling(false, 0xFFFFFFFFu), false);
-    idle::Machine m;
-    m.tick(attached(0));
-    idle::Inputs in = attached(60000);
-    in.pd_negotiating = idle::pd_settling(false, 61000);      // quiet contract
-    CHECK_EQ(m.tick(in).low_clock_ok, true);
-    in.now_ms = 60020;
-    in.pd_negotiating = idle::pd_settling(false, 100);        // a message 100 ms ago
-    CHECK_EQ(m.tick(in).low_clock_ok, false);
-    CHECK_EQ(m.state() == idle::State::Dim, true);            // the screen stays dim, only the clock is held up
-}
-
-static void test_dim_low_clock_ends_with_any_activity_in_the_same_tick() {
-    idle::Machine m;
-    m.tick(attached(0));
-    CHECK_EQ(m.tick(attached(60000)).low_clock_ok, true);
-    idle::Inputs in = attached(60020);
-    in.pd_event = true;
-    idle::Output o = m.tick(in);
-    CHECK_EQ(o.state == idle::State::Active, true);
-    CHECK_EQ(o.low_clock_ok, false);                 // full clock before the PD work is handled
-    CHECK_EQ(m.tick(attached(120020)).low_clock_ok, true);
-    in = attached(120040);
-    in.ibus_ma = 60;
-    CHECK_EQ(m.tick(in).low_clock_ok, false);
-    CHECK_EQ(m.tick(attached(180040)).low_clock_ok, true);
-    in = attached(180060);
-    in.vbus_mv = 9000;
-    o = m.tick(in);
-    CHECK_EQ(o.state == idle::State::Active, true);
-    CHECK_EQ(o.low_clock_ok, false);
-    m.tick(attached(240060));
-    CHECK_EQ(m.tick(attached(300060)).low_clock_ok, true);
-    CHECK_EQ(m.press(300080), false);                // the wake press
-    CHECK_EQ(m.tick(attached(300100)).low_clock_ok, false);
 }
 
 // A remote 0 % is a runtime level: the machine honours it (the saved copy is idle_cfg's business, tests/test_idle_cfg.cpp).
@@ -525,18 +456,6 @@ static void test_zero_brightness_is_honoured_at_runtime() {
     c.dim_brightness = 0;
     m.set_config(c);
     CHECK_EQ(m.tick(quiet(60020)).brightness, 0);
-}
-
-static void test_low_clock_is_off_during_a_forced_off_with_a_negotiation() {
-    idle::Machine m;
-    m.tick(quiet(0));
-    m.force(idle::Force::Off);
-    idle::Inputs in = quiet(10);
-    in.pd_negotiating = true;
-    CHECK_EQ(m.tick(in).low_clock_ok, false);
-    in.pd_negotiating = false;
-    in.now_ms = 30;
-    CHECK_EQ(m.tick(in).low_clock_ok, true);
 }
 
 static void test_idle_seconds_and_config_change() {
@@ -656,7 +575,71 @@ static void test_backlight_write_waits_for_a_settled_panel() {
     CHECK_EQ(idle::backlight_write_due(true, 100, 30), true);
 }
 
+// The core clock: 120 MHz by default and at the least, whatever the screen does; 240 for cycle users and tools with a tail; no
+// slowdown inside PD traffic.
+static void test_clock_div() {
+    using namespace k2::idle;
+    ClockIn in;
+    in.now = kRunDiv;
+    CHECK_EQ(clock_div(in), kRunDiv);
+    in.pd_negotiating = true;
+    CHECK_EQ(clock_div(in), kRunDiv);
+    in.busy = true;                           // a run starts: a raise never waits
+    CHECK_EQ(clock_div(in), kFullDiv);
+    in.busy = false;
+    in.now = kFullDiv;
+    in.boosted = true;                        // the tail
+    in.pd_negotiating = false;
+    CHECK_EQ(clock_div(in), kFullDiv);
+    in.boosted = false;
+    in.pd_negotiating = true;                 // over, but a PD exchange is running: still 240
+    CHECK_EQ(clock_div(in), kFullDiv);
+    in.pd_negotiating = false;
+    CHECK_EQ(clock_div(in), kRunDiv);
+    // no automatic input takes it below 120 MHz: a source can attach at any time
+    for (unsigned m = 0; m < 128; m++) {
+        ClockIn x;
+        x.now = std::uint8_t(1u << (m & 3));
+        x.cycle_user = m & 4; x.busy = m & 8; x.boosted = m & 16; x.pd_negotiating = m & 32;
+        if (x.now <= kRunDiv) CHECK_EQ(clock_div(x) <= kRunDiv, true);
+    }
+    in.forced = 8;                            // the bench override, also inside a run and a PD exchange
+    in.busy = true;
+    in.pd_negotiating = true;
+    CHECK_EQ(clock_div(in), 8);
+    in.cycle_user = true;                     // never over a cycle user
+    CHECK_EQ(clock_div(in), kFullDiv);
+}
+
+// The boost holds: the longest ask wins, it ends by itself, and it works across the tick's wrap. VBUS up counts once per rise.
+static void test_boost() {
+    using namespace k2::idle;
+    Boost b;
+    CHECK_EQ(b.active(5), false);
+    b.hold(1000, kBoostHoldMs);
+    b.hold(1100, kPaintHoldMs);               // a shorter ask does not cut it
+    CHECK_EQ(b.active(2999), true);
+    CHECK_EQ(b.active(3000), false);
+    CHECK_EQ(b.active(3000u + 0x80000001u), false);   // over stays over
+    b.hold(4000, kPaintHoldMs);
+    b.hold(4200, kPaintHoldMs);               // a later one extends it
+    CHECK_EQ(b.active(4499), true);
+    CHECK_EQ(b.active(4500), false);
+    b.hold(0xFFFFFFF0u, 100);
+    CHECK_EQ(b.active(10), true);
+    CHECK_EQ(b.active(84), false);
+    VbusRise r;
+    CHECK_EQ(r.step(300), false);
+    CHECK_EQ(r.step(kVbusPresentMv), true);
+    CHECK_EQ(r.step(5150), false);
+    CHECK_EQ(r.step(20000), false);           // a contract is no attach
+    CHECK_EQ(r.step(0), false);               // a Hard Reset cycles VBUS: the next rise counts
+    CHECK_EQ(r.step(4760), true);
+}
+
 int main() {
+    test_clock_div();
+    test_boost();
     test_off_to_dim_on_vbus_relights_the_backlight();
     test_forced_off_then_active_at_the_same_level_relights();
     test_backlight_write_waits_for_a_settled_panel();
@@ -689,10 +672,7 @@ int main() {
     test_unknown_vbus_never_goes_off();
     test_unknown_after_a_reading_keeps_the_last_presence();
     test_attached_force_off_and_off_before_dim();
-    test_low_clock_gate();
-    test_low_clock_is_off_during_a_forced_off_with_a_negotiation();
     test_pd_settling_holds_the_clock_only_while_the_contract_moves();
-    test_dim_low_clock_ends_with_any_activity_in_the_same_tick();
     test_zero_brightness_is_honoured_at_runtime();
     test_idle_seconds_and_config_change();
     test_clock_wrap_and_long_gaps();

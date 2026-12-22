@@ -43,10 +43,19 @@ bool g_ready;
 Handler volatile g_handler;
 volatile std::uint32_t g_fired;
 
-// A shot already running keeps the old prescaler until it ends (DIV is buffered; arm_us() reloads it): the idle glue does not
-// change the clock while a shot is armed.
+// The prescaler is buffered, so a shot already running is armed again with what is left of it: it ends when it should, late by
+// the few microseconds between the clock switch and this call at most.
 void on_clock_change() {
-    if (g_ready) tmr7().DIV = div_for_1mhz();
+    if (!g_ready) return;
+    Critical cs;
+    Tmr& t = tmr7();
+    const std::uint32_t ctrl = t.CTRL1;
+    t.CTRL1 = ctrl & ~Tmr::CTRL1_TMREN;
+    t.DIV = div_for_1mhz();
+    if ((ctrl & Tmr::CTRL1_TMREN) == 0 || (t.ISTS & Tmr::ISTS_OVFIF)) return;   // none running, or it just ended: its interrupt is pending
+    t.PR = t.PR - t.CVAL;
+    t.SWEVT = Tmr::SWEVT_OVFSWTR;   // load DIV/PR, counter to 0 (no flag: OVFS)
+    t.CTRL1 = ctrl;
 }
 
 void setup() {

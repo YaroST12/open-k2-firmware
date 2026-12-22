@@ -81,6 +81,7 @@ struct SrcAck { bool gcrc_rx = false; bool lead_only = false; std::uint16_t lead
 // never a backlog), within kPhyRetryMs of the original; a newer SOP message or a reset of the world cancels it.
 struct PhyRetry { std::vector<std::uint8_t> bytes; std::uint32_t at_ms = 0; bool pending = false; bool seen_empty = false; int sent = 0; } g_phy;
 constexpr std::uint32_t kPhyRetryMs = 4;
+int g_gcrc_late;   // > 0: I_GCRCSENT comes up after this many INTERRUPTB reads
 
 // The CC nets as the ADC sees them (what adc::latest_cc returns): a physical model for the silent-cable-chip probe. The
 // PLUS-coupling bias on CC2, the chip's VCONN switch (SWITCHES0 bit4 = CC1, bit5 = CC2) and a cable chip's Ra (~1 kohm)
@@ -163,6 +164,7 @@ void push_frame(std::uint8_t token, std::uint16_t header, const std::vector<std:
         g_phy.seen_empty = false;
         g_phy.at_ms = g_ms;
         if (g_phy.pending) g_phy.bytes.assign(g_rx.end() - std::ptrdiff_t(3 + 4 * dos.size() + 4), g_rx.end());
+        else g_reg[0x3F] |= 0x01;   // I_GCRCSENT
     }
 }
 
@@ -358,6 +360,7 @@ bool read(Bus, std::uint8_t, std::uint8_t reg, std::span<std::uint8_t> out) {
             g_phy.pending = false;
             ++g_phy.sent;
             log("PHY RETRY");
+            g_reg[0x3F] |= 0x01;   // the chip GoodCRCs it
             g_rx.insert(g_rx.end(), g_phy.bytes.begin(), g_phy.bytes.end());
         }
     }
@@ -372,6 +375,10 @@ bool read(Bus, std::uint8_t, std::uint8_t reg, std::span<std::uint8_t> out) {
         g_crc_chk_script.pop_front();
     } else if (reg == 0x40 && g_crc_chk_clear_reads > 0) --g_crc_chk_clear_reads;
     else if (reg == 0x40 && !g_crc_chk_off) out[0] |= 0x10;   // CRC_CHK
+    if (reg == 0x3F) {   // clear on read; g_gcrc_late: the chip's GoodCRC goes out after that many more reads
+        g_reg[0x3F] = 0;
+        if (g_gcrc_late > 0 && --g_gcrc_late == 0) g_reg[0x3F] = 0x01;
+    }
     if (reg == 0x3E && !g_ia_script.empty()) { out[0] = g_ia_script.front(); g_ia_script.pop_front(); }
     if (reg == 0x3E && g_auto_txsent) g_reg[0x3E] = 0;   // clear-on-read
     if (reg == 0x3E) g_reg[0x3E] &= std::uint8_t(~0x90);   // I_OCP_TEMP and I_RETRYFAIL clear on read
@@ -460,6 +467,7 @@ void reset_world() {
     k2::fusb302::detail::g_st.cc_open = false;                  // a detach gap an earlier test left open (a boot never has one)
     g_src = SrcAck{};
     g_phy = PhyRetry{};
+    g_gcrc_late = 0;
     g_reg[0x02] = 0x03;                                      // PDWN1|PDWN2 (Rd), nothing measured
     g_reg[0x03] = 0x20;                                      // passive: SPECREV=01, Auto-CRC off
 }
@@ -1803,6 +1811,57 @@ void test_caps_still_arriving_at_the_sniff_end_is_answered() {
     CHECK_EQ(fusb302::caps_count() - caps0, 1u);
     CHECK_EQ(request_on_the_wire(), true);
     CHECK_EQ(g_phy.sent, 0);
+    end_start_test();
+}
+
+// The source's GoodCRC to the cable sits in the FIFO as Auto-CRC comes on, and its caps land right behind it, before the K2 looks again:
+// the chip GoodCRC'd them, so there is no resend, and a drop ends in the source's Hard Reset (Thunderbolt 3 dock, 2026-12-22). late: how
+// many INTERRUPTB reads pass before I_GCRCSENT shows (the read next to the caps can be too early).
+void test_caps_acked_behind_the_backlog_are_answered(int late) {
+    attach_for_start();
+    fusb302::service();
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0u);
+    g_txfifo.clear();
+    g_log.clear();
+    g_usb.clear();
+    const std::uint32_t caps0 = fusb302::caps_count();
+    push_frame(0xC0, std::uint16_t(0x500F | (2u << 6)),
+               {0xFF00A041u, 0x180005ACu, 0x00000000u, 0x00010001u, 0x11082048u});
+    push_frame(0xC0, std::uint16_t(0x0001 | (2u << 6)), {});   // the source's GoodCRC to the cable
+    send_caps_5v3a();
+    g_phy.pending = false;
+    g_reg[0x3F] = 0;
+    g_gcrc_late = late;
+    for (int i = 0; i < 6; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(usb_has("the chip did send those caps a GoodCRC"), true);
+    CHECK_EQ(fusb302::caps_count() - caps0, 1u);
+    CHECK_EQ(request_on_the_wire(), true);
+    CHECK_EQ(g_phy.sent, 0);
+    end_start_test();
+}
+
+// I_GCRCSENT after dropped caps is no proof when another message came in, or a spoof answers SOP': the Baseus 140W Hard Resets on a
+// Request to caps nobody GoodCRC'd. spoof: the hook goes on right after the drop; else an SOP' question lands behind the caps.
+void test_a_goodcrc_to_something_else_never_answers_dropped_caps(bool spoof) {
+    attach_for_start();
+    fusb302::service();
+    CHECK_EQ(unsigned(g_reg[0x03] & 0x04u), 0u);
+    g_txfifo.clear();
+    g_log.clear();
+    g_usb.clear();
+    const std::uint32_t caps0 = fusb302::caps_count();
+    send_caps_5v3a();
+    if (!spoof) push_frame(0xC0, std::uint16_t(0x100F | (2u << 6)), {0xFF00A001u});
+    g_phy.pending = false;                                   // no resend: the copy alone decides
+    g_gcrc_late = spoof ? 4 : 3;                             // the chip's GoodCRC, to the SOP' question
+    fusb302::service();
+    if (spoof) fusb302::set_sop_prime_hook(+[](std::uint8_t, std::uint16_t, std::span<const std::uint8_t>) {});
+    for (int i = 0; i < 12; i++) { g_ms += 1; fusb302::service(); }
+    fusb302::set_sop_prime_hook(nullptr);
+    CHECK_EQ(usb_has("caps during the attach sniff had no GoodCRC"), true);
+    CHECK_EQ(usb_has("the chip did send those caps a GoodCRC"), false);
+    CHECK_EQ(fusb302::caps_count() - caps0, 0u);
+    CHECK_EQ(request_on_the_wire(), false);
     end_start_test();
 }
 
@@ -9395,6 +9454,9 @@ int main() {
     test_run_start_attach_answers_only_the_caps_retry();
     test_run_start_drops_a_queued_unacked_retry_too();
     test_caps_still_arriving_at_the_sniff_end_is_answered();
+    for (int late : {2, 3, 4, 5}) test_caps_acked_behind_the_backlog_are_answered(late);
+    test_a_goodcrc_to_something_else_never_answers_dropped_caps(false);
+    test_a_goodcrc_to_something_else_never_answers_dropped_caps(true);
     test_live_hard_reset_preserves_emarker_when_source_skips_sop_prime();
     test_reread_attach_on_passive_dark_line_sniffs_sop_prime_before_caps();
     test_wake_sniff_tries_passive_rd_on_rp_line_then_falls_back_to_vconn();

@@ -41,6 +41,7 @@ using phy::Reg;
 inline constexpr std::uint8_t kAddr = 0x22;   // the chip's I2C address
 
 inline constexpr std::uint8_t kIntHardRst = 1u << 0;
+inline constexpr std::uint8_t kIntGcrcSent = 0x01;   // INTERRUPTB: the chip sent a GoodCRC (Auto-CRC)
 inline constexpr std::uint8_t kIntTxSent = 1u << 2;
 inline constexpr std::uint8_t kIntRetryFail = 1u << 4;
 inline constexpr std::uint8_t kRxEmpty = 1u << 5;
@@ -268,6 +269,7 @@ struct State {
     bool hr_sniff = false;
     bool sniff_hold = false;           // an attach sniff held Auto-CRC off on the last tick
     bool rx_pre_ack = false;           // whole frames sat in the RX FIFO when the sniff turned Auto-CRC on: none got our GoodCRC
+    bool gcrc_sent = false;            // the chip sent a GoodCRC (I_GCRCSENT) since the sniff turned Auto-CRC on
     bool cable_this_attach = false;
     std::uint32_t attach_at_ms = 0;
     bool tx_allowed = false;
@@ -419,6 +421,8 @@ struct State {
     std::array<BootNote, kBootReadbacks> readbacks{};
     std::array<pd::CcSample, 6> scan_samples{};   // the last attach scan's comparator samples, for the Rd-window re-check
     HeldRx rx_held{};
+    HeldRx caps_late{};                // the last caps dropped as un-GoodCRC'd, until the chip shows it did send one (caps_late_ms)
+    std::uint32_t caps_late_ms = 0;
     pd::Identity ident_identity{};
     pd::ExtInfo ident_ext{};
     std::array<std::uint16_t, pd::kMaxSvids> ident_svids{};

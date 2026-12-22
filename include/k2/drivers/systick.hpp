@@ -42,6 +42,19 @@ void wait_reload();
 void set_div(std::uint32_t div);
 std::uint32_t div();
 
+// The DWT cycle counter in nominal 240 MHz cycles, whatever the divider: CYCCNT x div + off, where a switch picks off so the
+// count goes on. For whoever times edges or code in cycles: 240 of them are 1 us at every clock. Runs with interrupts masked.
+struct CycleScale {
+    std::uint32_t div_m1 = 0, off = 0;
+    constexpr std::uint32_t at(std::uint32_t cyccnt) const { return cyccnt + cyccnt * div_m1 + off; }
+    constexpr void switch_to(std::uint32_t div, std::uint32_t cyccnt) {
+        const std::uint32_t now = at(cyccnt);
+        div_m1 = div - 1;
+        off = now - cyccnt * div;
+    }
+};
+std::uint32_t cycles();
+
 // Called from SysTick_Handler once per millisecond.
 void tick();
 

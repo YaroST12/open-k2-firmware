@@ -384,6 +384,7 @@ public:
     void repaint(uint32_t now_ms);
     // True while a multi-pass page switch, clear, or sliced field repaint still has slices queued for subsequent ticks.
     bool painting() const { return paint_pending_ && !paint_off_; }
+    bool opening() const { return timing_in_flight_ && !paint_off_; }   // a page's first paint is under way
     // Idle power (k2/core/idle.hpp): with painting off, tick() keeps every model and sample running but draws nothing, and
     // pump_paint() returns at once (the panel is asleep or about to be). Switching it back on repaints the whole screen
     // from the current data, so nothing stale survives a sleep. Off draws still land in lcd's drop gate if anything paints
@@ -643,6 +644,7 @@ private:
     // `entering`: the page is about to be (re)entered (set_page), so its paint is the entry stage's, not the one on screen.
     bool page_opaque(Page p, bool entering = false) const;
     static bool menu_opaque(Menu m);
+    void clear_menu_gap();   // for the incoming opaque menu, before its paint: the band under the list, when the page leaves it alone
     bool clear_for_incoming(uint32_t now_ms, PageIf &outgoing, bool incoming_opaque, bool detach_rows = true);   // returns ctx_.blank for the paint
     void erase_outgoing(uint32_t now_ms, PageIf &outgoing);
     void paint_incoming(uint32_t now_ms, uint32_t t0, bool blank);
