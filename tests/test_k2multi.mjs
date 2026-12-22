@@ -356,6 +356,147 @@ test("k2multi.html is one file with the shared sources unchanged, and k2.html li
   assert.equal(readFileSync(path.join(web, "k2.html"), "utf8").split('href="k2multi.html"').length, 2);
 });
 
+// ---- the port's cable -------------------------------------------------------------------------------------------------
+const attaches = (dev) => dev.sent.filter(([cmd]) => cmd === P.CMD.PD_ATTACH).map(([, p]) => p);
+async function cableSetup(o, dev) {
+  const s = setup(Object.assign({ needCable: true }, o)), a = s.k2(1, dev);
+  a.plug();
+  await s.run(2000);
+  await s.connect(a);
+  s.rig.slot("1").name = "C1";
+  await s.run(2000);
+  a.sent.length = 0;
+  return { ...s, a, slot: s.rig.slot("1") };
+}
+
+test("the cable list is the firmware's built-in table", () => {
+  const src = readFileSync(path.join(root, "src/pd/emrec.cpp"), "utf8");
+  const table = src.slice(src.indexOf("kBuiltins{{"), src.indexOf("}};", src.indexOf("kBuiltins{{")));
+  const labels = [...table.matchAll(/\{"\[[^\]]*\]", "([^"]+)"/g)].map((m) => m[1]);
+  const retired = Number(src.match(/kRetiredMagId = (\d+)/) ? src.match(/kRetiredMagId = (\d+)/)[1]
+    : readFileSync(path.join(root, "include/k2/pd/emrec.hpp"), "utf8").match(/kRetiredMagId = (\d+)/)[1]);
+  const rows = labels.map((label, row) => ({ id: row < retired ? row : row + 1, label }));
+  const mine = M.CABLES.filter((c) => c.id !== null).sort((a, b) => a.id - b.id);
+  assert.deepEqual(mine, rows);
+  assert.deepEqual(M.CABLES.slice(0, 2).map((c) => c.id), [null, 1], "None, then the EPR cable");
+});
+
+test("a port stays at 3 A until it presents a cable; then 5 A and the EPR offers", async () => {
+  const s = await cableSetup();
+  const u = s.slot.unit;
+  assert.equal(u.has.cable, true);
+  assert.equal(u.cable, null);
+  assert.equal(s.slot.cable, null);
+  assert.equal(M.threeAmpOnly(u.words()), true);
+  assert.deepEqual(await s.rig.act("1", "cable", { cable: 1 }), { ok: true });
+  assert.deepEqual(attaches(s.a), [[0x88, 0x13, 0, 0, 0, 2]], "one attach: 5 V, built-in 1 as byte 2");
+  await s.run(12000);
+  assert.equal(s.slot.cable, 1);
+  assert.equal(u.cable, 1);
+  assert.equal(u.asked, true);
+  assert.equal(M.threeAmpOnly(u.words()), false);
+  const offers = M.fixedOffers(u.words(), u.ceilingMv());
+  assert.deepEqual(offers.slice(-3).map((f) => [f.pos, f.mv, f.ma]), [[5, 20000, 5000], [8, 28000, 5000], [9, 36000, 3900]]);
+  const c = s.rig.changes().at(-1);
+  assert.equal(c.title, "C1 presents EPR 50V 5A");
+  assert.equal(unitOf(c, "1").method, "own attach");
+  assert.equal(unitOf(c, "1").dark_ms, null, "its own re-attach is not a supply cut");
+  assert.equal(s.rig.changes().length, 1);
+  assert.ok(R.model(s.rig.view().data, s.rig.view().rows, { marks: { cable: ["M", "cable changed"] } }).units["1"].markers.some((m) => m.kind === "cable"));
+});
+
+test("a 28 V EPR offer is requested by its position, and the SPR list keeps it listed", async () => {
+  const s = await cableSetup();
+  await s.rig.act("1", "cable", { cable: 1 });
+  await s.run(5000);
+  assert.deepEqual(await s.rig.act("1", "request", { pos: 8, mv: 28000 }), { ok: true });
+  await s.run(5000);
+  assert.deepEqual(s.a.sent.filter(([cmd]) => cmd === P.CMD.PD_REQUEST).map(([, p]) => p[0]), [8]);
+  assert.equal(M.contractText(s.slot.track.contract), "28 V 5 A");
+  s.a.caps(s.a.list);   // the charger repeats its SPR list
+  await s.run(2000);
+  assert.equal(s.slot.unit.words().length, 9, "the EPR offers of the same list stay");
+  s.a.caps(F.LISTS.low);
+  await s.run(100);
+  assert.equal(s.slot.unit.words().length, 4, "another list drops them");
+});
+
+test("detach and Attach keep the cable; after a reboot Attach presents it again; None takes it away", async () => {
+  const s = await cableSetup();
+  await s.rig.act("1", "cable", { cable: 2 });
+  await s.run(3000);
+  await s.rig.act("1", "detach");
+  await s.run(2000);
+  s.a.sent.length = 0;
+  await s.rig.act("1", "attach");
+  assert.deepEqual(attaches(s.a), [[0x88, 0x13, 0, 0, 0]], "no cable byte: the K2 keeps it");
+  await s.run(3000);
+  assert.equal(s.slot.unit.cable, 2);
+
+  s.a.reboot(); await s.rig.lose(s.a);
+  await s.run(4000);
+  s.a.unplugged = false;
+  await s.connect(s.a);
+  s.a.plug();
+  await s.run(3000);
+  assert.equal(s.slot.unit.cable, null, "a reboot clears it on the K2");
+  assert.equal(s.slot.cable, 2, "the slot remembers the choice");
+  s.a.sent.length = 0;
+  await s.rig.act("1", "attach");
+  assert.deepEqual(attaches(s.a), [[0x88, 0x13, 0, 0, 0, 3]]);
+  await s.run(3000);
+  assert.equal(s.slot.unit.cable, 2);
+
+  s.a.sent.length = 0;
+  assert.deepEqual(await s.rig.act("1", "cable", { cable: null }), { ok: true });
+  assert.deepEqual(attaches(s.a), [[0x88, 0x13, 0, 0, 0, 0]]);
+  assert.equal(s.slot.cable, null);
+  await s.run(5000);
+  assert.equal(s.rig.changes().at(-1).title, "C1 takes its cable away");
+});
+
+test("a saved clone armed on the K2 is shown and kept", async () => {
+  const s = setup({ needCable: true }), a = s.k2(1);
+  a.plug();
+  await s.run(2000);
+  a.cable = "saved";
+  await s.connect(a);
+  assert.equal(s.rig.slot("1").cable, "saved");
+  a.sent.length = 0;
+  await s.rig.act("1", "attach");
+  assert.deepEqual(attaches(a), [[0x88, 0x13, 0, 0, 0]]);
+  assert.equal(M.cableLabel("saved"), "saved cable");
+});
+
+test("firmware without the port cable never gets the cable byte", async () => {
+  for (const features of [{ cable: false }, { cable: false, detach: false }]) {
+    const s = await cableSetup({}, { features });
+    s.slot.cable = 1;
+    assert.equal(s.slot.unit.has.cable, false);
+    assert.match((await s.rig.act("1", "cable", { cable: 1 })).error, /cannot present a cable/);
+    assert.equal(attaches(s.a).length, 0);
+    assert.deepEqual(await s.rig.act("1", "attach"), { ok: true });
+    assert.ok(attaches(s.a).every((p) => p.length <= 5), JSON.stringify(attaches(s.a)));
+  }
+});
+
+test("a cable the K2 does not take, and a refusal this page does not know, are said", async () => {
+  const s = await cableSetup();
+  s.a.takes = false;
+  assert.match((await s.rig.act("1", "cable", { cable: 1 })).error, /did not take the cable/);
+  assert.equal(s.slot.cable, null);
+  s.a.takes = true;
+  s.a.drops = true;
+  assert.match((await s.rig.act("1", "cable", { cable: 1 })).error, /dropped the cable/);
+  assert.equal(s.slot.cable, null);
+  s.a.drops = false;
+  s.a.refuse[P.CMD.PD_ATTACH] = [P.STATUS.BUSY, [8]];
+  assert.match((await s.rig.act("1", "cable", { cable: 1 })).error, /e-marker spoof is on/);
+  s.a.refuse[P.CMD.PD_ATTACH] = [P.STATUS.BUSY, [42]];
+  assert.match((await s.rig.act("1", "cable", { cable: 1 })).error, /reason 42/);
+  assert.equal(s.rig.actions.length, 0, "a failed change is not an action of the page");
+});
+
 test("clock: the least late report maps K2 time, a ping bounds the error", () => {
   const c = new M.Clock();
   c.add(1000, 505, 498);
