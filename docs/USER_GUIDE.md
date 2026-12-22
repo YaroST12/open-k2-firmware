@@ -77,8 +77,8 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
    Charger        Reset & re-read, Spec & offers, Scan protocols, Validate PD Spec, Library
    Cable          Reset & re-read, Read e-marker, Save cable, Library, Spoof as...
    Sink           Reset & re-read, Sink details, Ask device, Save as twin, Library
- Tools ........ PD (PD Trigger, [PD Limit], Validate PD Spec, [PD Stress])
-                Other (FC Trigger, Battery, Spoof,
+ Tools ........ Charger (Scan protocols, Trigger, [PD Limit], Validate PD Spec, [PD Stress])
+                Other (Battery, Spoof,
                        Charger library, Sink library, [Loop probe])
  Log .......... the PD diagnosis
  K2 ........... version, uptime, USB mode and the settings
@@ -233,12 +233,12 @@ Use it when you want the contract and the line levels next to the live numbers. 
 
 ![Lines](img/ui/lines.png)
 
-Four bars for **D+**, **D-**, **CC1** and **CC2** with ticks at 0.4 V and 2.0 V (the usual PD and Rp thresholds), plus:
+The voltages of **D+**, **D-**, **CC1** and **CC2**, two to a row, then:
 
-- a status badge ("No VBUS", and so on),
-- an **Rp** row naming the current advertisement on a CC line (for example "3.0A on CC2") when a source is attached,
-- the **MCU temperature**,
-- a toast hint when nothing is attached ("Plug in a source").
+- **Rp**: the current advertised on a CC line (for example "3.0A on CC2") when a source is attached,
+- **D+/D-**: what the data lines look like,
+- **VREF** and the MCU temperature,
+- **Result**: what the lines say in one word or line.
 
 Read-only. Use it to see whether a charger is waiting, which CC line the cable uses and what D+/D- are doing.
 
@@ -268,7 +268,8 @@ Three slices, one per party on the two ports: **Charger** (the best offer in W, 
 
 | Row | Opens |
 | :--- | :--- |
-| **PD** | |
+| **Charger** | |
+| Scan protocols | [Charger test](#charger-test); BACK returns to Tools |
 | PD Trigger | [PD Trigger](#pd-trigger) |
 | PD Limit | [PD Limit](#pd-limit) (tail: `Off` or the armed limit in amber); only in builds made with `K2_PDLIMIT=1` |
 | PD Spec | [PD Spec](#pd-spec) |
@@ -286,7 +287,7 @@ A row the setup blocks is grey with a short tail (for example `load`) and says w
 
 ![Charger test, Tests step](img/ui/ct-tests.png)
 
-Start it from **Link > Charger > Scan protocols** (enter Link, select the Charger slice, OK, Scan protocols). It runs alone: PD Spec is a separate test (**Validate PD Spec**), and neither starts the other. A guided, no-load test of what a charger really negotiates: fixed PDOs, PPS and AVS ranges and the legacy protocols. It checks **voltage negotiation**, not maximum current or loaded power. Full description of the units and their order: [`CHARGER_TEST_FLOW.md`](features/CHARGER_TEST_FLOW.md). Status: **partly verified** (PD and several legacy units were run on real chargers; not every unit on every charger).
+Start it from **Tools > Scan protocols** or **Link > Charger > Scan protocols**. It runs alone: PD Spec is a separate test (**Validate PD Spec**), and neither starts the other. A guided, no-load test of what a charger really negotiates: fixed PDOs, PPS and AVS ranges and the legacy protocols. It checks **voltage negotiation**, not maximum current or loaded power. Full description of the units and their order: [`CHARGER_TEST_FLOW.md`](features/CHARGER_TEST_FLOW.md). Status: **partly verified** (PD and several legacy units were run on real chargers; not every unit on every charger).
 
 Steps of the wizard:
 
@@ -372,7 +373,7 @@ Notes:
 
 ![Settings](img/ui/settings.png)
 
-The **K2** page, the last of the ring. The top shows the firmware version, uptime and the USB mode, then the rows:
+The **K2** page, the last of the ring. The top shows the firmware version, uptime and the USB mode; it scrolls away as you go down the rows:
 
 | Row | Value | Kept |
 | :--- | :--- | :--- |
@@ -380,6 +381,7 @@ The **K2** page, the last of the ring. The top shows the firmware version, uptim
 | Autorotate | Auto / Locked, opens a submenu | across boots |
 | Rotate buttons | On / Off | across boots |
 | Smoothing | Off / Low / Medium / High | across boots |
+| Scan setup | opens the next four rows | |
 | Wake port | On / Off (default Off) | across boots |
 | Test level | Light / Medium / Deep (default Medium) | across boots |
 | Huawei/Samsung | On / Off (default Off): FCP, SCP, AFC in the charger test | across boots |
@@ -572,7 +574,7 @@ The pages:
 - Review shows the charger and the number of checks, and asks for a two-press START.
 - Waiting wakes the charger.
 - Running shows the family, VBUS and the counts. BACK stops the run and returns the charger to 5 V.
-- Results groups the checks under headings, each a pass, fail or skip. OK on a check shows its worst value and, where it fits, the limit (or why it was skipped) as a toast. Long OK shares the result.
+- Results groups the checks under headings, two to a row. A cell shows the worst value, or `ok` / `fail` / `note` for a check without a number; a dash is a skipped check. OK on a check shows its limit and how often it failed (or why it was skipped) as a toast. Long OK shares the result.
 
 The full report is on the dashboard's PD Spec page and the QR results page. It holds the one-line why, the measured value and the window of every check. The score is a penalty: 0 = ideal.
 
