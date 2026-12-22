@@ -16,16 +16,17 @@ from collections import Counter
 
 import k2_rig_balance as balance
 
-SCHEMA = 2
+SCHEMA = 3
+ENOUGH = 3               # recordings of each case before a rule gets a headline: fewer is said as "not enough to tell"
 QUIET = ("nothing", balance.DIP, "VBUS moved, no new list")
-DID = {"attach": "plugged in", "ask": "asked for its best offer", "mid": "asked for 9 V", "release": "went back to 5 V", "detach": "left"}
+DID = {"attach": "plugged in", "ask": "asked for its best offer", "mid": "asked for 9 V", "epr": "asked for its best EPR offer", "release": "went back to 5 V", "detach": "left"}
 CAUSE = {"attach": "A device plugs in", "ask": "A device asks for its best offer", "mid": "A device asks for 9 V",
-         "release": "A device goes back to 5 V", "detach": "A device leaves"}
+         "epr": "A device asks for its best EPR offer", "release": "A device goes back to 5 V", "detach": "A device leaves"}
 COUNT = {1: "one", 2: "two", 3: "three"}
 
 
 def watts(w):
-    return "no offer" if w is None else f"{round(w)} W" if abs(w - round(w)) < 0.1 else f"{w:.1f} W"
+    return "no offer" if w is None else f"{round(w)} W" if abs(w - round(w)) < 0.15 else f"{w:.1f} W"
 
 
 def secs(ms):
@@ -39,6 +40,22 @@ def _median(s):
 def _most(values):
     seen = Counter(repr(v) for v in values)
     return max(values, key=lambda v: seen[repr(v)]) if values else None
+
+
+def _volts(b):
+    """The voltage behind "its best offer" and "its best EPR offer" as held in the recordings, where the run has more than
+    one level above 5 V: then the voltage says which. {} otherwise."""
+    held = {}
+    for t in b["transitions"]:
+        for u, e in t["units"].items():
+            if t["after"][u] in ("mid", *balance.BEST) and e["contract_after"] and e["contract_after"].get("mv"):
+                held.setdefault(t["after"][u], []).append(e["contract_after"]["mv"])
+    return {level: f"{_most(mv) / 1000:g} V" for level, mv in held.items()} if len(held) > 1 else {}
+
+
+def _worded(texts, volts):
+    return {**texts, **{a: texts[a].replace("its best offer" if a == "ask" else "its best EPR offer", volts[level])
+                        for a, level in (("ask", "max"), ("epr", "epr")) if level in volts}}
 
 
 # ---- the recordings, one record per step ------------------------------------------------------------
@@ -57,9 +74,9 @@ def _dead(effects):
 
 
 def _flags(order, ports):
-    let_go = [u for u in order if ports[u]["released"] is not None and ports[u]["level"] != "max"]
+    let_go = [u for u in order if ports[u]["released"] is not None and ports[u]["level"] not in balance.BEST]
     last = max(let_go, key=lambda u: ports[u]["released"], default=None)
-    return " ".join(f"{u}:" + ("h" if ports[u]["level"] == "max" else "R" if u == last else "r" if u in let_go else "n")
+    return " ".join(f"{u}:" + ("h" if ports[u]["level"] in balance.BEST else "R" if u == last else "r" if u in let_go else "n")
                     for u in order), last
 
 
@@ -91,6 +108,7 @@ def _records(b, observations):
             ports[u] = {"level": steps[o["end"]]["after"][u], "w": seen["w"] if seen and not dead else None,
                         "offers": seen["offers"] if seen else None, "dead": dead,
                         "contract": end[-1]["contract_after"] if on and not dead else None, "epr": end[-1]["epr_after"] if on else None,
+                        "mode": bool(on and end[-1].get("epr_mode_after")), "mode0": bool(e.get("epr_mode_before")),
                         "w0": e["w_before"], "contract0": e["contract_before"], "epr0": e["epr_before"], "offers0": e["offers_before"],
                         "react_ms": e["react_ms"], "renegotiate_ms": e["renegotiate_ms"], "dark_ms": e["dark_ms"],
                         "dark_max_ms": e["dark_max_ms"], "dark_open": e["dark_open"], "hit": _hit(e) if e["role"] == "other" else None,
@@ -125,7 +143,7 @@ def _port(seen):
     was = [p["epr0"] for p in seen if p["epr0"] is not None]
     dark = balance.stats([p["dark_ms"] for p in seen])
     return {"level": seen[0]["level"], "w": seen[0]["w"], "epr": known[0] if known else None, "contract": _most([p["contract"] for p in seen]),
-            "w0": seen[0]["w0"], "contract0": _most([p["contract0"] for p in seen]), "epr0": _most(was) if was else None,
+            "mode": seen[0]["mode"], "mode0": seen[0]["mode0"], "w0": seen[0]["w0"], "contract0": _most([p["contract0"] for p in seen]), "epr0": _most(was) if was else None,
             "listed": any(p["offers"] != p["offers0"] for p in seen if p["offers0"] is not None),
             "react_ms": balance.stats([p["react_ms"] for p in seen]), "renegotiate_ms": balance.stats([p["renegotiate_ms"] for p in seen]),
             "dark_ms": dark, "dark_max_ms": max((p["dark_max_ms"] or 0 for p in seen), default=0) or None,
@@ -163,6 +181,9 @@ def _other_text(name, p):
     held, holds = p["contract0"], p["contract"]
     cut = (f", so its contract went from {balance.contract_text(held)} to {balance.contract_text(holds)}"
            if p["dropped"] and held != holds else "")
+    if p["mode0"] and p["mode"]:
+        return (f"{name} stayed in EPR mode " + (f"and went from {watts(p['w0'])} to {watts(p['w'])}{_after(p)}" if p["w"] != p["w0"] else
+                                                 f"with {watts(p['w'])}") + cut)
     if p["w"] != p["w0"] and p["w0"] is not None:
         epr = " and lost EPR" if p["epr0"] and p["epr"] is False else " and got EPR back" if p["epr0"] is False and p["epr"] else ""
         return f"{name} went from {watts(p['w0'])} to {watts(p['w'])}{epr}{_after(p)}{cut}"
@@ -184,17 +205,17 @@ def _own_text(name, action, p):
     return said + (f" and is now offered {watts(p['w'])}" if p["w"] != p["w0"] and p["w0"] is not None else "")
 
 
-def _say(names, unit, action, ports):
+def _say(names, unit, action, ports, did):
     """One plain sentence: who did what, what the others saw, what the port itself got."""
     others = [_other_text(names[u], p) for u, p in ports.items() if u != unit and p["w0"] is not None]
     own = _own_text(names[unit], action, ports[unit])
     if not others:
         if action == "release":
             return f"{names[unit]} went back to 5 V."
-        return f"{names[unit]} {DID[action]}" + (f" and {own[len(names[unit]) + 1:]}" if own else "") + "."
+        return f"{names[unit]} {did[action]}" + (f" and {own[len(names[unit]) + 1:]}" if own else "") + "."
     if action == "release":
         own = ""
-    return f"{names[unit]} {DID[action]}: " + "; ".join(others + ([own] if own else [])) + "."
+    return f"{names[unit]} {did[action]}: " + "; ".join(others + ([own] if own else [])) + "."
 
 
 def _labels(outcomes, names, unit):
@@ -209,13 +230,13 @@ def _labels(outcomes, names, unit):
         o["label"] = ", ".join(f"{names[u]} {bits(o, u)}" for u in differ) or f"list {k}"
 
 
-def _outcomes(records, names, splits):
+def _outcomes(records, names, splits, did):
     out = []
     for g in _group(records):
         unit, action = g[0]["unit"], g[0]["action"]
         ports = {u: _port([r["ports"][u] for r in g]) for u in names}
         out.append({"n": len(g), "steps": [r["n"] for r in g], "split": splits.id({u: p["offers"] for u, p in g[0]["ports"].items()}),
-                    "ports": ports, "say": _say(names, unit, action, ports), "settled": all(r["settled"] for r in g)})
+                    "ports": ports, "say": _say(names, unit, action, ports, did), "settled": all(r["settled"] for r in g)})
     if len(out) > 1:
         _labels(out, names, records[0]["unit"])
     return out
@@ -232,14 +253,14 @@ class _Splits:
         return self.seen.setdefault(key, len(self.seen))
 
 
-def _cases(records, names, splits):
+def _cases(records, names, splits, did):
     """By how long ago the best offer was let go, when that is known: the recordings up to the first one that ended
     differently, and the ones from there on. The limits are recorded times, never a made-up threshold."""
     timed = sorted((r for r in records if r["since"] is not None), key=lambda r: r["since"])
     if len(timed) != len(records):
-        return [{"from": None, "to": None, "n": len(records), "outcomes": _outcomes(records, names, splits)}]
+        return [{"from": None, "to": None, "n": len(records), "outcomes": _outcomes(records, names, splits, did)}]
     cut = next((i for i, r in enumerate(timed) if not _alike(r, timed[0])), len(timed))
-    return [{"from": part[0]["since"], "to": part[-1]["since"], "n": len(part), "outcomes": _outcomes(part, names, splits)}
+    return [{"from": part[0]["since"], "to": part[-1]["since"], "n": len(part), "outcomes": _outcomes(part, names, splits, did)}
             for part in (timed[:cut], timed[cut:]) if part]
 
 
@@ -253,7 +274,7 @@ def _stops(records, names):
             if p["level"] != "off" and p["contract"] and p["contract"].get("mv"):
                 held.setdefault(p["level"], []).append((p["contract"]["mv"], p["contract"].get("ma") or 0))
         out[u] = [{"level": "off", "mv": [], "w": 0, "epr": False, "n": sum(r["ports"][u]["level"] == "off" for r in records)}]
-        for level in ("idle", "mid", "max"):
+        for level in ("idle", "mid", *balance.BEST):
             if level in held:
                 mv = sorted({m for m, _ in held[level]})
                 out[u].append({"level": level, "mv": mv, "w": max(m * a for m, a in held[level]) / 1e6, "epr": mv[-1] > 20000, "n": len(held[level])})
@@ -262,7 +283,7 @@ def _stops(records, names):
 
 def _model(b, records, units, strict):
     names, splits, found = b["names"], _Splits(), {}
-    start = splits.id({u: None for u in names})
+    start, did = splits.id({u: None for u in names}), _worded(DID, _volts(b))
     for r in records:
         before = splits.id({u: r["ports"][u]["offers0"] for u in names})
         found.setdefault((",".join(r["before"][u] for u in names), f"{r['unit']} {r['action']}", before), []).append(r)
@@ -275,21 +296,24 @@ def _model(b, records, units, strict):
         if m["same"]:
             since = [r["since"] for r in seen if r["since"] is not None]
             m["cases"] = [{"from": min(since) if len(since) == len(seen) else None, "to": max(since) if len(since) == len(seen) else None,
-                           "n": len(seen), "outcomes": _outcomes(seen, names, splits)}]
+                           "n": len(seen), "outcomes": _outcomes(seen, names, splits, did)}]
         else:
-            m["by"] = {h: _cases(rs, names, splits) for h, rs in sorted(hists.items())}
+            m["by"] = {h: _cases(rs, names, splits, did) for h, rs in sorted(hists.items())}
         moves[f"{levels}|{act}|{before}"] = m
     totals = [sum(p["w"] or 0 for p in r["ports"].values()) for r in records if r["settled"]]
     cables = [{"unit": u, "name": names[u], "cable": units.get(u, {}).get("cable", "none"), "read": units.get(u, {}).get("cable_read")} for u in names]
     epr = any(p["epr"] for r in records for p in r["ports"].values())
-    return {"epr": epr, "ports": cables, "stops": _stops(records, names), "start": start, "budget_w": max(totals, default=0), "moves": moves}
+    asks = {a: did[a].replace("asked", "asks") for a in ("ask", "mid", "epr")}   # for a move the page has no recording of
+    return {"epr": epr, "asks": asks, "ports": cables, "stops": _stops(records, names), "start": start, "budget_w": max(totals, default=0), "moves": moves}
 
 
 # ---- the summary ------------------------------------------------------------------------------------
 
 def _range(values):
     lo, hi = min(values), max(values)
-    return watts(lo) if watts(lo) == watts(hi) else f"{watts(lo)[:-2]} to {watts(hi)}"
+    if hi - lo <= 0.5:   # one power, from offers in 10 mA steps
+        return watts(round(lo) if lo != hi else lo)
+    return f"{watts(lo)[:-2]} to {watts(hi)}"
 
 
 def _looks(b, observations):
@@ -301,7 +325,8 @@ def _looks(b, observations):
             on = [u for u in b["names"] if o["obs"][u]]
             order = [u for u in o["order"] if u in on]
             out.append({"on": tuple(on), "levels": o["state"], "n": o["n"], "w": tuple(o["obs"][u]["w"] for u in on), "order": tuple(order),
-                        "rank": tuple(o["obs"][u]["w"] for u in order), "epr": [steps[o["end"]]["units"][u]["epr_after"] for u in on]})
+                        "rank": tuple(o["obs"][u]["w"] for u in order), "epr": [steps[o["end"]]["units"][u]["epr_after"] for u in on],
+                        "mode": [bool(steps[o["end"]]["units"][u].get("epr_mode_after")) for u in on]})
     return out
 
 
@@ -332,13 +357,26 @@ def _in_use(names, on):
 
 
 HOW = (("never", "The first port never asked for its best offer"), ("released", "The first port had gone back from its best offer"),
-       ("held", "The first port holds its best offer"))
+       ("max", "The first port holds its best offer"), ("epr", "The first port holds its best EPR offer"))
 
 
-def _join_rows(joins):
+def _case(v):
+    """What the first port had done when the second one attached, with the level it held."""
+    return v["level"] if v["level"] in balance.BEST else balance._how(v)
+
+
+def _join_rows(joins, volts):
+    """One row per case. With volts (a run with several levels) a port that never asked for its best gets a row per level."""
+    best = " or ".join(volts[level] for level in balance.BEST if level in volts) or "its best offer"
+    cases = [(how, None, text) for how, text in HOW]
+    if volts:
+        cases = [("never", "idle", f"The first port is at 5 V and never asked for {best}"),
+                 ("never", "mid", f"The first port holds {volts.get('mid')} and never asked for {best}"),
+                 ("released", None, f"The first port had gone back from {best}")] + [
+                     (level, None, f"The first port holds {volts.get(level, 'its best offer')}") for level in balance.BEST]
     rows = []
-    for how, text in HOW:
-        mine = [v for v in joins if balance._how(v) == how]
+    for case, level, text in cases:
+        mine = [v for v in joins if _case(v) == case and level in (None, v["level"])]
         count = Counter(v["w"] for v in mine)
         if mine:
             rows.append({"cond": text, "n": len(mine), "splits": [
@@ -346,37 +384,104 @@ def _join_rows(joins):
     return rows
 
 
+def _level_text(joins, volts):
+    """Which levels of the first port lead to which split, from the levels whose joins all ended alike."""
+    seen = {}
+    for v in joins:
+        if _case(v) != "released":
+            seen.setdefault(v["level"], []).append(v["w"])
+    sure = {level: ws[0] for level, ws in seen.items() if len(ws) >= ENOUGH and len(set(ws)) == 1}
+    groups = {}
+    for level in ("idle", "mid", *balance.BEST):
+        if level in sure:
+            groups.setdefault((level in balance.BEST, sure[level]), []).append("5 V" if level == "idle" else volts.get(level))
+    if len(groups) < 2 or not volts:
+        return []
+    said = []
+    for (high, w), at in groups.items():
+        gets = f"both ports get {watts(w[0])}" if w[0] == w[1] else f"it gets {watts(w[0])} and the second port {watts(w[1])}"
+        said.append(f"If the first port {'holds' if high else 'has only been at'} {' or '.join(at)}, {gets}.")
+    return said
+
+
+def _verdict(joins):
+    """Does what the first port did decide the split? "history" (yes), "none" (no: the same case ended in both splits) or
+    "thin" (not enough recordings of each case). Each case needs ENOUGH recordings, nine in ten alike."""
+    cases = {}
+    for v in joins:
+        if _case(v) != "released":
+            cases.setdefault(_case(v), []).append(v["w"])
+    usual = {c: Counter(ws).most_common(1)[0] for c, ws in cases.items() if len(ws) >= ENOUGH}
+    if any(n < 0.9 * len(cases[c]) for c, (_, n) in usual.items()):
+        return "none"
+    if len({w for w, _ in usual.values()}) > 1:
+        return "history"
+    return "none" if usual and len(usual) == len(cases) > 1 else "thin"
+
+
 def _forget(joins):
-    """The joins after the first port let its best go, by time, when time tells them apart: soon after it they end as if
-    the port still held it, later mostly as if it had never asked."""
+    """The joins after the first port let its best go, by time. A time limit gets the title only with ENOUGH recordings on
+    each side and no overlap; an overlap says there is none; anything else is not enough to tell."""
     usual = {}
-    for how in ("held", "never"):
-        count = Counter(v["w"] for v in joins if balance._how(v) == how).most_common(1)
-        if count and count[0][1] >= 0.9 * sum(balance._how(v) == how for v in joins):
-            usual[how] = count[0][0]
-        elif count:
+    for case in ("max", "never"):
+        ws = [v["w"] for v in joins if _case(v) == case]
+        if len(set(ws)) > 1 and Counter(ws).most_common(1)[0][1] < 0.9 * len(ws):
             return None
-    seen = sorted((v for v in joins if balance._how(v) == "released"), key=lambda v: v["since"])
-    if len({v["w"] for v in seen}) != 2:
+        if ws:
+            usual[case] = Counter(ws).most_common(1)[0][0]
+    seen = sorted((v for v in joins if _case(v) == "released"), key=lambda v: v["since"])
+    kinds = {v["w"] for v in seen}
+    if len(kinds) != 2 or not usual or len(set(usual.values())) < len(usual) or not set(usual.values()) <= kinds:
         return None
-    alike = len({v["w"][0] for v in seen}) == 1
+    held = usual.get("max") or next(w for w in kinds if w != usual["never"])
+    soon, late = [v["since"] for v in seen if v["w"] == held], [v["since"] for v in seen if v["w"] != held]
+    if min(soon) > max(late):   # forgets the wrong way round: no story to tell
+        return None
+    other = next(w for w in kinds if w != held)
+    alike = held[0] == other[0]
     text = (lambda w: watts(w[1])) if alike else (lambda w: f"{watts(w[0])} and {watts(w[1])}")
-    cut = next(i for i, v in enumerate(seen) if v["w"] != seen[0]["w"])
-    soon, rest = seen[:cut], seen[cut:]
-    new = sum(v["w"] != soon[0]["w"] for v in rest)
-    if 2 * new <= len(rest) or usual.get("held", soon[0]["w"]) != soon[0]["w"] or usual.get("never", rest[0]["w"]) != rest[0]["w"]:
-        return None
-    a, z = soon[-1]["since"], rest[0]["since"]
-    clean = new == len(rest)
     who = "the second port got" if alike else "the two ports got"
-    title = f"Time counts: the split changed between {a:.1f} and {z:.1f} s" if clean else "Time counts, but there is no fixed limit"
-    said = (f"Each dot is one time a second device plugged in after the first port had gone back from its best offer. "
-            f"Up to {a:.1f} s after that, {who} {text(soon[0]['w'])} every time ({len(soon)} of {len(soon)}). "
-            f"From {z:.1f} s on it was {text(rest[0]['w'])} in {new} of {len(rest)}.")
-    rows = sorted({v["w"] for v in seen}, key=lambda w: (-sum(w), w))
+    ran = lambda v: f"{v[0]:.1f} s" if f"{v[0]:.1f}" == f"{v[-1]:.1f}" else f"{v[0]:.1f} to {v[-1]:.1f} s"
+    said = "Each dot is one time a second device plugged in after the first port had gone back from its best offer. "
+    if max(soon) > min(late):
+        title = "There is no fixed time"
+        said += (f"{who.capitalize()} {text(held)} in {len(soon)} of {len(seen)}, {ran(soon)} after that, and {text(other)} in "
+                 f"{len(late)} of {len(seen)}, {ran(late)} after. The times overlap.")
+    else:
+        sure = min(len(soon), len(late)) >= ENOUGH
+        title = (f"Time counts: the split changed between {soon[-1]:.1f} and {late[0]:.1f} s" if sure else
+                 f"{len(seen)} recordings, not enough to tell")
+        said += f"{who.capitalize()} {text(held)} {ran(soon)} after that ({len(soon)} of {len(soon)}) and {text(other)} {ran(late)} after ({len(late)} of {len(late)})."
+        if not sure:
+            said += f" A time limit needs at least {ENOUGH} recordings on each side."
+    rows = sorted(kinds, key=lambda w: (-sum(w), w))
     return {"title": title, "text": said, "rows": [f"{'Second port' if alike else 'Ports'} {text(w)}" for w in rows],
             "n": len(seen), "axis": "Time since the first port left its best offer",
             "dots": [{"s": round(v["since"], 1), "row": rows.index(v["w"]), "step": v["joined"]} for v in seen]}
+
+
+def _total(many):
+    """All splits seen add up to the same power, when there is more than one split."""
+    found = {tuple(sorted(x["w"])): sum(x["w"]) for x in many}
+    if len(found) < 2 or max(found.values()) - min(found.values()) > 0.5:
+        return ""
+    return f"{'Both' if len(found) == 2 else f'All {len(found)}'} splits add up to {_range(list(found.values()))}."
+
+
+def _epr_text(b, looks, volts):
+    """When EPR is offered, by the data: to a port alone, to one that shares, and to one already in EPR mode."""
+    bits = {True: set(), False: set()}
+    for x in looks:
+        bits[len(x["on"]) == 1] |= {e for e, mode in zip(x["epr"], x["mode"]) if e is not None and not mode}
+    met = [t["after"][u] == "epr" for t in b["transitions"] if t["action"] == "attach" and t["part"] == "cover" and not t["failed"]
+           for u in b["names"] if u != t["actor"] and t["before"][u] == "epr"]
+    if bits != {True: {True}, False: {False}}:
+        return ""
+    if not met:
+        return " EPR is offered only while one port is in use. No port was in EPR mode when another one attached."
+    how = f"stayed there in {sum(met)} of {len(met)}" if any(met) else f"lost it every time ({len(met)} of {len(met)})"
+    at = f"at {volts['epr']}" if "epr" in volts else "in EPR mode"
+    return f" EPR is offered to a port only while it is the only one in use. A port already {at} {how} when another one attached."
 
 
 def _open(t, e):
@@ -384,8 +489,9 @@ def _open(t, e):
     return not t["settled"] and not e["dark_open"]
 
 
-def _lanes(b):
+def _lanes(b, volts):
     """How a change reaches the ports already in use, pooled over ports: one lane per cause and kind of change."""
+    causes = _worded(CAUSE, volts)
     groups, chances = {}, Counter()
     for t in b["transitions"]:
         if t["part"] != "cover" or t["failed"] or t["action"] not in CAUSE:
@@ -419,27 +525,29 @@ def _lanes(b):
             said += f" Its power dips for less than {secs(short)}."
         if dropped:
             said += f" It got less than it held in {dropped} of {len(eff)}."
-        out.append({"title": CAUSE[action], "kind": kind, "n": len(eff), "of": of, "steps": sorted({n for n, _ in seen}), "text": said,
+        out.append({"title": causes[action], "kind": kind, "n": len(eff), "of": of, "steps": sorted({n for n, _ in seen}), "text": said,
                     "dead": dead * 2 > len(eff), "react_ms": react, "renegotiate_ms": again, "dark_ms": dark, "total_ms": _median(react) + _median(again)})
     return out
 
 
-def _summary(b, observations, explained):
-    names, looks = b["names"], _looks(b, observations)
-    alone = {u: sorted({x["w"][0] for x in looks if x["on"] == (u,)}) for u in names}
+def _summary(b, observations):
+    names, looks, volts = b["names"], _looks(b, observations), _volts(b)
+    alone = {u: sorted({x["w"][0] for x in looks if x["on"] == (u,) and not x["mode"][0]}) for u in names}
+    in_epr = {u: sorted({x["w"][0] for x in looks if x["on"] == (u,) and x["mode"][0]}) for u in names}
     many = [x for x in looks if len(x["on"]) > 1]
-    out = {"kind": "single", "headline": "No two ports were in use together", "lead": "", "title": "What each port is offered", "by": "port", "rows": [], "forget": None, "lanes": _lanes(b),
-           "alone": [{"unit": u, "name": names[u], "w": w[-1]} for u, w in alone.items() if w]}
+    out = {"kind": "single", "headline": "No two ports were in use together", "lead": "", "rules": [], "total": _total(many), "title": "What each port is offered", "by": "port", "rows": [], "forget": None, "lanes": _lanes(b, volts),
+           "alone": [{"unit": u, "name": names[u], "w": w[-1]} for u, w in alone.items() if w]
+                    + [{"unit": u, "name": names[u], "w": w[-1], "at": volts.get("epr", "its best EPR offer")} for u, w in in_epr.items() if w]}
     if looks:
-        totals = {k: _range([sum(x["w"]) for x in looks if len(x["on"]) == k]) for k in sorted({len(x["on"]) for x in looks})}
+        plain = [x for x in looks if len(x["on"]) > 1 or not x["mode"][0]] or looks
+        totals = {k: _range([sum(x["w"]) for x in plain if len(x["on"]) == k]) for k in sorted({len(x["on"]) for x in plain})}
         parts = [f"{t} with {COUNT.get(k, k)} port{'s' if k > 1 else ''} in use" for k, t in totals.items()]
         out["lead"] = "The charger offers " + (balance._and(parts) if len(set(totals.values())) > 1 or len(totals) < 2 else
                                                f"{next(iter(totals.values()))} in total, however many ports are in use") + "."
-        bits = {len(x["on"]) > 1: set() for x in looks}
-        for x in looks:
-            bits[len(x["on"]) > 1] |= {e for e in x["epr"] if e is not None}
-        if bits.get(False) == {True} and bits.get(True) == {False}:
-            out["lead"] += " EPR is offered only while one port is in use."
+        most = sorted({w for ws in in_epr.values() for w in ws})
+        if most:
+            out["lead"] += f" At {volts.get('epr', 'its best EPR offer')} a port alone is offered {_range(most)}."
+        out["lead"] += _epr_text(b, looks, volts)
     still = sum(t["part"] == "cover" and not t["failed"] and t["action"] in CAUSE and any(e["role"] == "other" and _open(t, e) for e in t["units"].values())
                 for t in b["transitions"])
     if still:
@@ -451,11 +559,13 @@ def _summary(b, observations, explained):
             out.update(kind="unsettled", headline="With two ports in use the offers never settled")
         return out
     joins = balance._joins(balance._visits(b["transitions"], observations, names))
-    forget = _forget(joins)
+    verdict = _verdict(joins)
     by_count = _rows(many, lambda x: len(x["on"]), lambda x: x["rank"], lambda x: f"{COUNT.get(len(x['on']), len(x['on'])).capitalize()} ports in use", _ranks)
     by_ports = _rows(many, lambda x: x["on"], lambda x: x["w"], lambda x: _in_use(names, x["on"]), lambda x: [names[u] for u in x["on"]])
     by_ask = _rows(many, lambda x: x["levels"], lambda x: x["w"], lambda x: balance.state_text(names, x["levels"]), lambda x: [names[u] for u in x["on"]])
-    if _sure(by_count) and all(len(set(r["splits"][0]["w"])) == 1 for r in by_count):
+    if len(many) < ENOUGH:
+        out.update(kind="thin", rows=by_ports, headline=f"{COUNT[len(many)].capitalize()} recording{'s' if len(many) > 1 else ''} with several ports in use, not enough to tell")
+    elif _sure(by_count) and all(len(set(r["splits"][0]["w"])) == 1 for r in by_count):
         full = all(len(alone[u]) == 1 and x["w"][x["on"].index(u)] == alone[u][0] for x in many for u in x["on"])
         out.update(kind="even", by="any", rows=by_count, headline="Every port keeps its full power when others are in use" if full else
                    "The ports in use share the power evenly")
@@ -469,9 +579,14 @@ def _summary(b, observations, explained):
                    "The order the devices plug in decides the split")
     elif _sure(by_ask) and len(many) >= 2 * len(by_ask):   # one visit each would explain anything
         out.update(kind="ask", rows=by_ask, headline="What the devices ask for decides the split")
-    elif explained or (forget and forget["n"] >= 4 and all(len(x["on"]) == 2 for x in many)):
-        out.update(kind="history", by="rank", title="When a second device plugs in", rows=_join_rows(joins), forget=forget,
-                   headline="What the first device did decides what the second one gets")
+    elif verdict != "none" and joins and len({v["w"] for v in joins}) > 1:
+        out.update(kind=verdict, by="rank", title="When a second device plugs in", rows=_join_rows(joins, volts), forget=_forget(joins),
+                   headline="What the first device did decides what the second one gets" if verdict == "history" else
+                   "Too few recordings to say what decides the split")
+        if verdict == "history":
+            out["rules"] = _level_text(joins, volts)
+        else:
+            out["lead"] += f" A rule needs at least {ENOUGH} recordings of each case."
     else:
         out.update(kind="none", by="rank", rows=by_count, headline="The split varies, and no simple rule explains it")
     return out
@@ -481,8 +596,7 @@ def extend(b, units=None):
     """balance.json's content -> the same with "schema", "model" and "summary". units = rig.json's, for the cables."""
     names = b["names"]
     observations = balance._observations(b["transitions"], names)
-    _, explained = balance._history(b["transitions"], observations, b["states"], names)
-    summary = _summary(b, observations, explained)
+    summary = _summary(b, observations)
     records = _records(b, observations)
-    b.update(schema=SCHEMA, summary=summary, model=_model(b, records, units or {}, summary["kind"] in ("history", "none")))
+    b.update(schema=SCHEMA, summary=summary, model=_model(b, records, units or {}, summary["kind"] in ("history", "none", "thin")))
     return b

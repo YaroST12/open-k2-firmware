@@ -12,23 +12,26 @@ from collections import Counter
 
 # ---- port states and the walk -----------------------------------------------------------------------
 
-LEVEL_WORDS = {"off": "off", "idle": "idle at 5 V", "mid": "holding 9 V", "max": "holding its best offer"}
+LEVEL_WORDS = {"off": "off", "idle": "idle at 5 V", "mid": "holding 9 V", "max": "holding its best offer", "epr": "holding its best EPR offer"}
+BEST = ("max", "epr")    # the levels of a port that asked for all it can get, without and with EPR
 # what one action costs on the bench, in seconds: the command, then the adaptive settle
-EST_S = {"attach": 4.5, "ask": 3.0, "mid": 3.0, "release": 3.0, "detach": 3.0, "reboot": 10.0, "race": 7.0, "start": 6.0, "end": 5.0}
+EST_S = {"attach": 4.5, "ask": 3.0, "mid": 3.0, "epr": 5.0, "release": 3.0, "detach": 3.0, "reboot": 10.0, "race": 7.0, "start": 6.0, "end": 5.0}
 
 
-def levels(mid):
-    return ("off", "idle", "mid", "max") if mid else ("off", "idle", "max")
+def levels(mid, epr=False):
+    return ("off", "idle") + (("mid",) if mid else ()) + ("max",) + (("epr",) if epr else ())
 
 
-def actions(level, mid=False):
-    """The actions a port in this state can take: attach, ask (its best offer), mid (9 V), release, detach."""
-    return {"off": ["attach"], "idle": ["ask"] + (["mid"] if mid else []) + ["detach"], "mid": ["ask", "release", "detach"],
-            "max": ["release"] + (["mid"] if mid else []) + ["detach"]}[level]
+def actions(level, mid=False, epr=False):
+    """The actions a port in this state can take: attach, ask (its best offer; with epr the best up to 20 V), mid (9 V),
+    epr (its best offer above 20 V; from 5 V only), release, detach."""
+    return {"off": ["attach"], "idle": ["ask"] + (["mid"] if mid else []) + (["epr"] if epr else []) + ["detach"],
+            "mid": ["ask", "release", "detach"], "max": ["release"] + (["mid"] if mid else []) + ["detach"],
+            "epr": ["release", "detach"]}[level]
 
 
 def after(level, action):
-    return {"attach": "idle", "ask": "max", "mid": "mid", "release": "idle", "detach": "off"}.get(action, level)
+    return {"attach": "idle", "ask": "max", "mid": "mid", "epr": "epr", "release": "idle", "detach": "off"}.get(action, level)
 
 
 def apply(state, unit, action):
@@ -37,13 +40,43 @@ def apply(state, unit, action):
 
 class Planner:
     """The next transition is the least visited one; the shortest path leads to it; ties go by the seeded RNG.
-    repeats = None: no end (a time limit ends the run)."""
+    repeats = None: no end (a time limit ends the run). What the charger does not allow is taken out as the walk meets it:
+    shut() a transition it does not offer, went() one that ended in another state. States only those led to go with them."""
 
-    def __init__(self, units, mid, repeats, seed):
-        self.units, self.mid, self.repeats = units, mid, repeats
+    def __init__(self, units, mid, repeats, seed, epr=False):
+        self.units, self.mid, self.repeats, self.epr = units, mid, repeats, epr
         self.rng = random.Random(seed)
-        self.counts = {(s, i, a): 0 for s in itertools.product(levels(mid), repeat=units)
-                       for i in range(units) for a in actions(s[i], mid)}
+        self.counts = {(s, i, a): 0 for s in itertools.product(levels(mid, epr), repeat=units)
+                       for i in range(units) for a in actions(s[i], mid, epr)}
+        self.closed, self.leads = set(), {}
+        self.dropped = 0           # transitions taken out
+
+    def _to(self, state, i, a):
+        return self.leads.get((state, i, a)) or apply(state, i, a)
+
+    def _prune(self):
+        start = ("off",) * self.units
+        seen, todo = {start}, [start]
+        while todo:
+            s = todo.pop()
+            for i in range(self.units):
+                for a in actions(s[i], self.mid, self.epr):
+                    t = self._to(s, i, a)
+                    if (s, i, a) not in self.closed and t not in seen:
+                        seen.add(t)
+                        todo.append(t)
+        kept = {k: n for k, n in self.counts.items() if k[0] in seen and k not in self.closed}
+        self.dropped += len(self.counts) - len(kept)
+        self.counts = kept
+
+    def shut(self, state, i, a):
+        self.closed.add((state, i, a))
+        self._prune()
+
+    def went(self, state, i, a, to):
+        if (state, i, a) in self.counts and self._to(state, i, a) != to:
+            self.leads[(state, i, a)] = to
+            self._prune()
 
     def total(self):
         """transitions times repeats"""
@@ -57,7 +90,7 @@ class Planner:
             self.counts[(state, unit, action)] += 1
 
     def _next(self, state):
-        out = [(i, a) for i in range(self.units) for a in actions(state[i], self.mid)]
+        out = [(i, a) for i in range(self.units) for a in actions(state[i], self.mid, self.epr) if (state, i, a) not in self.closed]
         self.rng.shuffle(out)
         return out
 
@@ -68,14 +101,14 @@ class Planner:
             return []
         frontier, seen = [(state, [])], {state}
         while frontier:
-            here = [(p, i, a) for s, p in frontier for i, a in self._next(s) if self.counts[(s, i, a)] == least]
+            here = [(p, i, a) for s, p in frontier for i, a in self._next(s) if self.counts.get((s, i, a)) == least]
             if here:
                 p, i, a = self.rng.choice(here)
                 return p + [(i, a)]
             grown = []
             for s, p in frontier:
                 for i, a in self._next(s):
-                    t = apply(s, i, a)
+                    t = self._to(s, i, a)
                     if t not in seen:
                         seen.add(t)
                         grown.append((t, p + [(i, a)]))
@@ -83,9 +116,13 @@ class Planner:
         return []
 
 
-def plan(units, mid, repeats, seed):
-    """The walk from all ports off, without a K2: -> {"transitions", "steps", "actions": Counter}."""
-    p, state, count = Planner(units, mid, repeats, seed), ("off",) * units, Counter()
+def plan(units, mid, repeats, seed, epr=False, alone=False):
+    """The walk from all ports off, without a K2: -> {"transitions", "steps", "actions": Counter}. alone = a charger that
+    offers EPR only to a port that is alone in use."""
+    p, state, count = Planner(units, mid, repeats, seed, epr), ("off",) * units, Counter()
+    for s, i, a in list(p.counts) if alone else ():
+        if a == "epr" and any(x != "off" for k, x in enumerate(s) if k != i):
+            p.shut(s, i, a)
     while True:
         path = p.path(state)
         if not path:
@@ -190,9 +227,9 @@ class Unit:
         """-> (offer texts, offered W, EPR-capable bit or None) of the newest list before t, or None."""
         for e in reversed(self.events[:bisect.bisect_left(self.et, t)]):
             if e["event"] == "offers":
-                return (tuple(e["new"]), e["new_w"], e.get("epr_bit"))
+                return (tuple(e["new"]), e["new_w"], e.get("epr_bit"), bool(e.get("epr_mode")))
         first = self.meta.get("initial") or {}
-        return (tuple(first["offer"]), first.get("offer_w", 0), None) if first.get("offer") else None
+        return (tuple(first["offer"]), first.get("offer_w", 0), None, False) if first.get("offer") else None
 
 
 def dark_of(u, trigger, end):
@@ -278,7 +315,8 @@ def effects(u, trigger, end, attached_before, attached_after, own, slack):
            "w_before": offers0[1] if offers0 and attached_before else None, "w_after": offers1[1] if offers1 else None,
            "offers_before": list(offers0[0]) if offers0 and attached_before else None,
            "offers_after": list(offers1[0]) if offers1 else None,
-           "epr_before": offers0[2] if offers0 and attached_before else None, "epr_after": offers1[2] if offers1 else None, "react_ms": None, "renegotiate_ms": None, "total_ms": None,
+           "epr_before": offers0[2] if offers0 and attached_before else None, "epr_after": offers1[2] if offers1 else None,
+           "epr_mode_before": bool(offers0 and attached_before and offers0[3]), "epr_mode_after": bool(offers1 and offers1[3]), "react_ms": None, "renegotiate_ms": None, "total_ms": None,
            "dark_ms": None, "dark_res_ms": None, "dark_max_ms": None, "dark_open": False, "vbus_min_mv": None,
            "dip": None, "taken_away": False}
     if not attached_before and not own:
@@ -287,7 +325,9 @@ def effects(u, trigger, end, attached_before, attached_after, own, slack):
     lows = [v[4] for v in u.volts_in(trigger, end)]
     out["vbus_min_mv"] = min(lows) if lows and attached_before else None
     firsts = []
-    caps = next((r["t"] for r in rows if _rx(r, "Source_Capabilities")), None)
+    # an EPR list is a new list to a port in EPR mode; in SPR mode it is only read
+    caps = next((r["t"] for r in rows if _rx(r, "Source_Capabilities")
+                 or (out["epr_mode_before"] and _rx(r, "EPR_Source_Capabilities"))), None)
     reset = next((e["t"] for e in events if e["event"] == "hard_reset"), None)
     gone = next((e["t"] for e in events if e["event"] == "detached"), None)
     level = u.level_before(trigger)
@@ -374,6 +414,10 @@ def trigger_of(u, action, t, end, lag):
             if r["kind"] == "log" and r.get("text", "").startswith(("[PD] detach by command at", "[RMT] pd detach")):
                 return r["t"], "Rd off", LOG_RES_MS
     else:
+        if action == "epr":
+            for r in rows:
+                if r["kind"] == "trace" and r.get("type") == "TX" and "EPR_Mode Enter" in r.get("text", ""):
+                    return r["t"], "EPR mode asked", 0.1
         for e in u.events_in(t - 0.05, end):
             if e["event"] == "request":
                 return e["t"], "Request sent", 0.1
@@ -383,7 +427,7 @@ def trigger_of(u, action, t, end, lag):
 # ---- the analysis -----------------------------------------------------------------------------------
 
 def cause_text(names, unit, action):
-    verb = {"attach": "attaches", "ask": "asks its best", "mid": "asks 9 V", "release": "releases", "detach": "detaches",
+    verb = {"attach": "attaches", "ask": "asks its best", "mid": "asks 9 V", "epr": "asks its best EPR offer", "release": "releases", "detach": "detaches",
             "reask": "asks again", "recover": "attaches again"}.get(action, action)
     return f"{names[unit]} {verb}"
 
@@ -391,7 +435,7 @@ def cause_text(names, unit, action):
 def _action_of(step):
     if step["action"] == "ask":
         args = step.get("args") or {}
-        return "mid" if args.get("mv") == 9000 else "ask"
+        return "epr" if args.get("epr") else "mid" if args.get("mv") == 9000 else "ask"
     return step["action"]
 
 
@@ -436,11 +480,16 @@ def _walk(data, units):
                 continue
         elif action in ("attach", "ask", "release", "detach", "reask", "recover"):
             acts, part = [(s["unit"], _action_of(s))], "followup" if action in ("reask", "recover") else "cover"
+            if acts[0][1] == "ask" and any(e["event"] == "request" and (e.get("mv") or 0) > 20000
+                                           for e in units[s["unit"]].events_in(s["t"], end)):
+                acts = [(s["unit"], "epr")]   # a scenario's ask takes the highest offer of the list
         else:
             continue
         if not base["failed"] or part == "race":
             for u, a in acts:
                 state[u] = "idle" if a == "recover" else after(state[u], a)
+        fell = {u: level for u, level in (s.get("fell") or {}).items() if state.get(u, "off") != "off"}
+        state.update(fell)   # the charger took EPR from the port: it holds less than it asked for
         left = dict(s.get("left") or {})
         for u in order:   # and as the recording has it, for scenarios and older runs
             if state[u] != "off":
@@ -451,7 +500,7 @@ def _walk(data, units):
         if left:   # a K2 took its own Rd off: it is off from here, and what this step shows is not the cause's alone
             state.update({u: "off" for u in left})
             base["failed"] = True
-        base["left"] = left
+        base["left"], base["fell"] = left, fell
         out.append(dict(base, part=part, actions=acts, refused=refused, after=dict(state), gap_ms=args.get("gap_ms")))
     return out
 
@@ -462,7 +511,7 @@ def _transitions(data, units, names):
     out = []
     for w in _walk(data, units):
         t = {k: w[k] for k in ("n", "part", "settled", "failed")}
-        t["left"] = w.get("left", {})
+        t["left"], t["fell"] = w.get("left", {}), w.get("fell", {})
         t.update(before=w["before"], after=w["after"], t=w["t"])
         acts = w["actions"]
         t.update(times={}, refused=[list(x) for x in w.get("refused", ())])
@@ -473,7 +522,7 @@ def _transitions(data, units, names):
             unit, action = acts[0]
             found = {}
             for u, a in acts:
-                kind = "ask" if a in ("mid", "reask") else "attach" if a == "recover" else a
+                kind = "ask" if a in ("mid", "reask") else "epr" if a == "epr" else "attach" if a == "recover" else a
                 found[u] = trigger_of(units[u], kind, w["t"], w["end"], lag)
                 t["times"][u] = [a, round(found[u][0], 4)]
             at, src, res = found[unit]
@@ -486,7 +535,7 @@ def _transitions(data, units, names):
         t["units"] = {}
         for name, u in units.items():
             mine = own.get(name)
-            mine = {"mid": "request", "ask": "request", "reask": "request", "recover": "attach"}.get(mine, mine)
+            mine = {"mid": "request", "ask": "request", "epr": "request", "reask": "request", "recover": "attach"}.get(mine, mine)
             e = effects(u, t["t_trigger"], w["end"], w["before"][name] != "off" or not acts, w["after"][name] != "off" or not acts,
                         mine, slack if name != t["actor"] else 0.002)
             e["res_ms"] = LOG_RES_MS if name == t["actor"] else data.get("sync_pair_ms", 0)
@@ -718,14 +767,18 @@ def _histories(transitions, names):
                     p.update(on=True, level="idle")
                     if len(others) == 1:
                         f = ports[others[0]]
-                        since = 0.0 if f["level"] == "max" else None if f["released"] is None else at - f["released"]
+                        since = 0.0 if f["level"] in BEST else None if f["released"] is None else at - f["released"]
                         p["join"] = {"first": others[0], "n": t["n"], "level": f["level"], "asked": f["asked"], "since": since}
-            elif action in ("ask", "reask"):
-                p.update(level="max", asked=True, released=None)
+            elif action in ("ask", "reask", "epr"):
+                p.update(level=p["level"] if action == "reask" and p["on"] else after(p["level"], action), asked=True, released=None)
             elif action in ("release", "mid"):
-                if p["level"] == "max":
+                if p["level"] in BEST:
                     p["released"] = at
                 p["level"] = "mid" if action == "mid" else "idle"
+        for u, level in (t.get("fell") or {}).items():
+            if level not in BEST and ports[u]["level"] in BEST:
+                ports[u]["released"] = t["t"]
+            ports[u]["level"] = level
         for u in t["left"]:
             ports[u] = dict(fresh)
         out.append({u: dict(p) for u, p in ports.items()})
@@ -763,7 +816,7 @@ def _joins(visits):
 
 def _how(v):
     """What the first port had done by the time the second attached."""
-    return "held" if v["level"] == "max" else "never" if v["since"] is None else "released"
+    return "held" if v["level"] in BEST else "never" if v["since"] is None else "released"
 
 
 def _seconds(values):
@@ -820,15 +873,18 @@ def _history(transitions, observations, states, names):
     if not differ or len(splits) < 2:
         return None, []
     head = "With two ports in use the offers depend on what happened before"
-    if len(splits) > 2 or len(joins) < 4:
+    classes = {"never": [v for v in joins if _how(v) == "never"], "held": [v for v in joins if v["level"] == "max"],
+               "epr": [v for v in joins if v["level"] == "epr"], "released": [v for v in joins if _how(v) == "released"]}
+    pure = all(len({v["w"] for v in mine}) == 1 for how, mine in classes.items() if mine and how != "released")
+    if (len(splits) > 2 and not (classes["epr"] and pure and len({v["w"] for v in classes["released"]}) < 3)) or len(joins) < 4:
         return (f"{head}, and there is no simple rule to give: {len(splits)} different splits over {len(joins)} times a "
                 "second port attached."), []
-    low, high = splits
-    alike = low[0] == high[0]
+    high = splits[-1]
+    alike = len({w[0] for w in splits}) == 1
     watts = (lambda w: f"{w[1]:g} W") if alike else (lambda w: f"{w[0]:g} W and {w[1]:g} W")
-    classes = {how: [v for v in joins if _how(v) == how] for how in ("never", "held", "released")}
     clauses, majors, sure = [], {v["w"] for v in classes["released"]}, []
-    for how, where in (("never", "the first had not asked for its best since it attached"), ("held", "the first held its best")):
+    for how, where in (("never", "the first had not asked for its best since it attached"), ("held", "the first held its best"),
+                       ("epr", "the first held its best EPR offer")):
         mine = classes[how]
         if not mine:
             continue
@@ -1075,15 +1131,14 @@ def _find_cuts(timing, names):
     return out
 
 
-DIP_PORT = {"idle": "idle at 5 V", "mid": "holding 9 V", "max": "holding its best offer"}
+DIP_PORT = {k: v for k, v in LEVEL_WORDS.items() if k != "off"}
 DIP_NOTE = "The samples are 20 ms apart, so a dip may be deeper than read."
 
 
 def _find_dips(transitions, names):
     """When a port's VBUS dips: by the state of the port that dips and by what the other one did."""
     other = "the other one" if len(names) == 2 else "another port"
-    held = {"mid": "holding 9 V", "max": "holding its best offer", "idle": "idle at 5 V"}
-    verbs = {"attach": "attaches", "recover": "attaches again", "ask": "asks its best", "mid": "asks 9 V", "release": "releases",
+    verbs = {"attach": "attaches", "recover": "attaches again", "ask": "asks its best", "mid": "asks 9 V", "epr": "asks its best EPR offer", "release": "releases",
              "reask": "asks again"}
     seen, dips = {}, []
     for t in transitions:
@@ -1092,7 +1147,7 @@ def _find_dips(transitions, names):
         for u, e in t["units"].items():
             if e["role"] != "other" or t["before"][u] == "off" or e["method"] == "not in use":
                 continue
-            what = verbs.get(t["action"]) or f"leaves while {held.get(t['before'][t['actor']], 'in use')}"
+            what = verbs.get(t["action"]) or f"leaves while {DIP_PORT.get(t['before'][t['actor']], 'in use')}"
             k = seen.setdefault(t["before"][u], {}).setdefault(what, [0, 0])
             k[0], k[1] = k[0] + bool(e["dip"]), k[1] + 1
             if e["dip"]:
@@ -1245,6 +1300,36 @@ def _find_cables(units, names):
     return [out]
 
 
+def _find_epr(data, units, transitions, names):
+    """What --epr came to: whether a port offered EPR, whether anything above 20 V was held, and what a join did to a port
+    in EPR mode."""
+    if not (data.get("epr") or (data.get("balance_run") or {}).get("epr")):
+        return []
+    said = [u for u in names if any(e["event"] == "offers" and e.get("epr_bit") for e in units[u].events)]
+    tried = [t for t in transitions if t["action"] == "epr"]
+    got = [t for t in tried if not t["failed"]]
+    if not said:
+        return ["--epr was asked for, but no port offered EPR: nothing above 20 V was asked."]
+    out = []
+    bad = [t for t in tried if t["failed"] and not t["left"]]
+    if bad:
+        out.append(f"EPR was asked for and not reached in {len(bad)} of {len(tried)} tries (step{'s' if len(bad) > 1 else ''} "
+                   f"{', '.join(str(t['n']) for t in bad[:8])}; the notes say why).")
+    if not got and any(t["action"] in ("ask", "epr") for t in transitions):
+        out.append(f"--epr was asked for and {_and([names[u] for u in said])} offered EPR, but no port held more than 20 V: "
+                   "nothing above 20 V was measured.")
+    met = [(t["units"][u], t["after"][u]) for t in transitions if t["action"] == "attach" and t["part"] == "cover" and not t["failed"]
+           for u in names if u != t["actor"] and t["before"][u] == "epr"]
+    if met:
+        kept = [e for e, level in met if level == "epr"]
+        watts = sorted({(e["w_before"], e["w_after"]) for e in kept}, key=str)
+        out.append((f"When another port attached, a port in EPR mode stayed in it in {len(kept)} of {len(met)}" if kept else
+                    f"When another port attached, a port in EPR mode lost EPR every time ({len(met)} of {len(met)})")
+                   + (": its offer went " + _and([f"from {a:g} to {b:g} W" if a != b else f"on at {a:g} W" for a, b in watts
+                                                 if a is not None and b is not None]) if kept else "") + ".")
+    return out
+
+
 def analyse(data, rows):
     """rig.json and the rows of rig.jsonl -> balance.json."""
     names = {u: (m.get("port_name") or u) for u, m in sorted(data.get("units", {}).items())}
@@ -1257,6 +1342,7 @@ def analyse(data, rows):
     timing = _timing(transitions, names)
     races = _races(transitions, observations, states, names)
     findings = _find_cables(data.get("units", {}), names)
+    findings += _find_epr(data, units, transitions, names)
     unsettled = [t for t in transitions if not t["settled"]]
     if unsettled:
         findings.append(f"{len(unsettled)} step{'s were' if len(unsettled) > 1 else ' was'} still changing after 15 s: "
@@ -1303,13 +1389,14 @@ def report_lines(b):
     """The balance part of report.md."""
     md = ["## Balance", "", f"- limit: {b['limit']}"]
     if b.get("summary"):
-        md.append(f"- in short: {b['summary']['headline']}. {b['summary']['lead']}".rstrip())
+        md.append("- in short: " + " ".join(filter(None, (b["summary"]["headline"] + ".", b["summary"].get("total"), b["summary"]["lead"], *b["summary"].get("rules", ())))))
     run = b.get("run")
     if run:
         md.append(f"- walk: seed {run['seed']}, "
                   + (f"{run['repeats']} repeats of each transition" if run.get("repeats") else f"{run['minutes']:g} min")
                   + f", {run['races']} races" + (", with 9 V" if run.get("mid") else "") + (", EPR allowed" if run.get("epr") else "")
-                  + (f"; covered {run['covered']} of {run['total']}" if run.get("total") else ""))
+                  + (f"; covered {run['covered']} of {run['total']}" if run.get("total") else "")
+                  + (f"; {run['dropped']} transitions left out, because the charger did not offer EPR there or took it away" if run.get("dropped") else ""))
     md += ["", "### Findings", ""] + [f"- {f}" for f in b["findings"] or ["Nothing to say yet."]]
     if b["states"]:
         md += ["", "### States", ""]

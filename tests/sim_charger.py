@@ -10,6 +10,10 @@ recording as time passes. Policies:
   hardreset even, and every change is told with a Hard Reset
   never     even, and with two ports in use it keeps changing the list
   kill      even, and a join takes another port's supply away until it attaches again
+  epr       140 W: 100 W alone with EPR up to 28 V 5 A. The second port gets 70 W, or 40 W when the first one held its best.
+            EPR is offered only to a port alone in use; one in EPR mode stays in it with 28 V 4.29 A, and the second gets 20 W
+  eprdrop   the same, but a join takes a port out of EPR mode with a Hard Reset
+  eprno     the same, but EPR mode is never granted
 """
 import struct
 
@@ -27,6 +31,17 @@ def offers(watts):
     """A source's fixed list for a power budget."""
     mw = watts * 1000
     return [fixed(mv, min(top, int(mw * 1000 / mv) // 10 * 10)) for mv, top in ((5000, 3000), (9000, 3000), (15000, 3000), (20000, 5000))]
+
+
+def epr_raws(words):
+    """An EPR_Source_Capabilities message as its two chunks of 26 bytes and the rest."""
+    data, out = struct.pack(f"<{len(words)}I", *words), []
+    for k in range(0, len(data), 26):
+        part = data[k:k + 26]
+        header = 0x8000 | (len(part) + 2 + 3) // 4 << 12 | 0x0BB1 & 0x0FFF
+        body = struct.pack("<HH", header, 0x8000 | k // 26 << 11 | len(data)) + part
+        out.append((b"\xe0" + body + b"\0" * (-(len(part) + 2) % 4) + b"\0" * 4).hex())
+    return out
 
 
 def ma_mv(word):
@@ -53,6 +68,7 @@ class SimEnv(FakeEnv):
         self.flip = 0
         self.held = set()
         self.needs_cable = False                       # over 3 A only with an e-marked cable on the port
+        self.in_epr, self.epr_read = set(), {}         # ports in EPR mode; the EPR offers each K2 read and still counts
         self.let_go, self.low, self.window, self.joins = {}, False, 4.0, 0   # policy "history": each release, what the join found, how long one counts
 
     # -- time --
@@ -114,6 +130,12 @@ class SimEnv(FakeEnv):
             return {p: 100 * weight[p] // sum(weight.values()) for p in self.on}
         if self.policy == "history":                   # decided when the second port joins, kept until one leaves
             return {p: 40 if n == 2 and i == 1 and self.low else 60 for i, p in enumerate(self.on)}
+        if self.policy.startswith("epr"):
+            if n < 2:
+                return {p: 140 if p in self.in_epr else 100 for p in self.on}
+            first, *rest = self.on
+            keeps = 120 if first in self.in_epr else 100 if self.low else 70
+            return {first: keeps, **{p: (140 - keeps) // len(rest) for p in rest}}
         return {p: 100 // n for p in self.on}
 
     def rebalance(self, when, actor, joined):
@@ -124,7 +146,13 @@ class SimEnv(FakeEnv):
             if self.window is None:                    # by nothing a K2 did: every third join
                 self.low = self.joins % 3 == 0
             else:
-                self.low = self.want[first] > 5000 or when - self.let_go.get(first, -1e9) < self.window
+                high = 20000 if self.policy.startswith("epr") else 5001   # there 9 V does not count as its best
+                self.low = self.want[first] >= high or when - self.let_go.get(first, -1e9) < self.window
+        if joined and self.policy == "eprdrop":
+            dropped = self.in_epr - {actor}
+            self.in_epr -= dropped
+        else:
+            dropped = ()
         delay = 0.3 if joined else 2.0 if self.policy == "dip" else 0.9
         for port, watts in self.watts().items():
             words = self.offers_for(port, watts)
@@ -135,7 +163,7 @@ class SimEnv(FakeEnv):
                 self.cut(port, when + delay, words)
             elif port != actor and joined and self.policy == "kill":
                 self.at(when + delay, lambda t, p=port: self.volts(p, t, 0))
-            elif changed and self.policy == "hardreset" and port != actor:
+            elif port in dropped or changed and self.policy == "hardreset" and port != actor:
                 self.hard_reset(port, when + delay, words)
             elif changed:
                 self.at(when + delay, lambda t, p=port, w=words: self.tell(p, t, w))
@@ -151,7 +179,11 @@ class SimEnv(FakeEnv):
         self.at(when + 0.6, self.churn)
 
     def offers_for(self, port, watts):
-        words = offers(watts)
+        words = offers(min(watts, 100))
+        if self.policy.startswith("epr") and (len(self.on) == 1 or port in self.in_epr):
+            words[0] |= 1 << 23
+        if port in self.in_epr:
+            return words + [0] * (7 - len(words)) + [fixed(28000, -(-watts * 100 // 28) * 10)]
         if self.needs_cable and self.cable.get(port, "none") == "none":   # no e-marked cable: 3 A at most
             words = [fixed(mv, min(ma, 3000)) for mv, ma in map(ma_mv, words)]
         return words
@@ -161,7 +193,14 @@ class SimEnv(FakeEnv):
         if port not in self.on:
             return
         self.list[port] = words
-        self.put(port, "trace", when, dict(trace(0, 0, "RX", caps_raw(words)), text="RX        SOP  Source_Capabilities"))
+        if not words[0] >> 23 & 1:
+            self.epr_read.pop(port, None)
+        if port in self.in_epr:
+            self.epr_read[port] = words
+            for k, raw in enumerate(epr_raws(words)):
+                self.put(port, "trace", when + k * 0.001, dict(trace(0, 0, "RX", raw), text="RX        SOP  EPR_Source_Capabilities"))
+        else:
+            self.put(port, "trace", when, dict(trace(0, 0, "RX", caps_raw(words)), text="RX        SOP  Source_Capabilities"))
         self.ask(port, when + 0.002)
 
     def ask(self, port, when):
@@ -175,6 +214,31 @@ class SimEnv(FakeEnv):
         self.at(when + 0.03, lambda t, p=port, v=mv: self.volts(p, t, v))
         self.put(port, "trace", when + 0.06, control(6, 0, 0, "PS_RDY"))
         self.put(port, "trace", when + 0.061, dict(trace(0, 0, "SINK", sink_raw("ready", "ok", True, pos)), text="SINK"))
+
+    def epr_mode(self, port, when, kind, action, name):
+        raw = struct.pack("<HI", 0x108A if kind == "TX" else 0x11AA, action << 24)
+        raw = raw + b"\xe0" if kind == "TX" else b"\xe0" + raw + b"\0" * 4
+        self.put(port, "trace", when, dict(trace(0, 0, kind, raw.hex()), text=f"{kind}        SOP  EPR_Mode {name}"))
+
+    def enter_epr(self, port, want):
+        """The K2 asks for EPR mode, and with it comes the EPR list."""
+        t = self.t + 0.02
+        self.epr_mode(port, t, "TX", 1, "Enter")
+        if self.policy == "eprno":
+            self.epr_mode(port, t + 0.01, "RX", 4, "Enter_Failed")
+            return
+        self.epr_mode(port, t + 0.01, "RX", 3, "Enter_Succeeded")
+        self.in_epr.add(port)
+        self.want[port] = want
+        self.at(t + 0.02, lambda u: self.tell(port, u, self.offers_for(port, self.watts()[port])))
+
+    def leave_epr(self, port):
+        self.want[port] = 5000
+        self.ask(port, self.t + 0.02)
+        self.epr_mode(port, self.t + 0.1, "TX", 5, "Exit")
+        self.in_epr.discard(port)
+        self.at(self.t + 0.12, lambda u: self.tell(port, u, self.offers_for(port, self.watts().get(port, 100))))
+        self.rebalance(self.t + 0.12, port, False)
 
     def cut(self, port, when, words):
         def down(t):
@@ -233,6 +297,8 @@ class SimEnv(FakeEnv):
         if self.want[port] > 5000:
             self.dips(port, when)
         self.on.remove(port)
+        self.in_epr.discard(port)
+        self.epr_read.pop(port, None)
         self.list[port] = []
         if mark:
             raw = struct.pack("<BHH", 10, 1, self.vbus[port]).hex()
@@ -273,7 +339,11 @@ class SimEnv(FakeEnv):
         if words == ["pdos"]:
             self.log_call(port, words)
             listed = self.list[port] if port in self.on else []
-            return 0, {"valid": bool(listed), "pdos": [{"type": "fixed", "raw": w} for w in listed]}, ""
+            d = {"valid": bool(listed), "pdos": [{"type": "fixed", "raw": w} for w in listed]}
+            if listed and len(listed) < 8:
+                more = [{"pos": k + 1, "raw": w} for k, w in enumerate(self.epr_read.get(port, ())) if k > 6 and w]
+                d["epr_list"] = {"state": "got" if more else "none", "listed": bool(more), "held": False, "pdos": more}
+            return 0, d, ""
         if words == ["state"]:
             self.log_call(port, words)
             return 0, {"inline": False, "busy": "pd-hold" if port in self.held else "none", "vbus_mv": self.vbus[port]}, ""
@@ -299,9 +369,17 @@ class SimEnv(FakeEnv):
             if not self.list[port]:   # a release is never refused, there is just nothing to do
                 return (0, {}, "") if words[1] == "release" else (5, None, "refused: no charger")
             pos = 1 if words[1] == "release" else int(words[2])
-            if pos > len(self.list[port]):
+            if words[1] == "release" and port in self.in_epr:
+                if self.want[port] > 5000:
+                    self.let_go[port] = self.t
+                self.leave_epr(port)
+                return 0, {}, ""
+            if port not in self.in_epr and self.list[port][0] >> 23 & 1 and (pos == 0 or pos == 8 and port in self.epr_read):
+                self.enter_epr(port, 28000 if pos else 5000)
+                return 0, {}, ""
+            if pos < 1 or pos > len(self.list[port]):
                 return 5, None, "refused: no such PDO"
-            if pos == 1 and self.want[port] > 5000:
+            if pos == 1 and self.want[port] >= (20000 if self.policy.startswith("epr") else 5001):
                 self.let_go[port] = self.t
             was, self.want[port] = self.want[port], ma_mv(self.list[port][pos - 1])[0]
             if was != self.want[port]:

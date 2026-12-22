@@ -564,5 +564,71 @@ class Recording(unittest.TestCase):
             self.assertEqual((tail.vbus, tail.active), (5000, 3.0))
 
 
+class Epr(unittest.TestCase):
+    """--epr against a charger with an EPR list, one that refuses EPR mode and one without EPR."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = Path(tmp.name) / "run"
+
+    def test_the_epr_list_is_asked_for_before_the_best_offer_is_picked(self):
+        rc, env, said, d, b = run("epr", self.out, "--epr", "--races", "0")
+        self.assertEqual((rc, d["status"], d["notes"]), (0, "ok", []))
+        sent = [w for p, w in env.log if p == "1-1" and w.split()[0] == "pd" and w not in QUIET]
+        first = sent.index("pd request 0 --confirm")
+        self.assertEqual(sent[first + 1], "pd request 8 --confirm")
+        self.assertIn("pd request 4 --confirm", sent, "20 V stays a state of its own")
+        after = sent[sent.index("pd release"):]
+        self.assertEqual(after[1], "pd request 1", "it leaves EPR mode, then holds 5 V")
+        self.assertEqual(b["run"]["covered"], b["run"]["total"])
+        for t in b["transitions"]:
+            for u, e in t["units"].items():
+                if t["after"][u] == "epr":
+                    self.assertIn(e["w_after"], (140.0, 120.12), "the offers of a port in EPR mode are the EPR list's")
+        self.assertTrue(any(re.search(r"stayed in it in (\d+) of \1: its offer went from 140 to 120.12 W", f) for f in b["findings"]))
+
+    def test_the_plan_counts_the_epr_state_and_says_what_a_charger_may_leave_out(self):
+        env = SimEnv("epr")
+        env.say = (said := []).append
+        self.assertEqual(rig.main(["balance", "--a", "1-1", "--b", "1-2", "--epr", "--dry-run", "--seed", "7", "--repeats", "2"], env=env), 0)
+        self.assertEqual(env.log, [])
+        full, alone = balance.plan(2, False, 2, 7, True), balance.plan(2, False, 2, 7, True, True)
+        self.assertEqual((full["transitions"], alone["transitions"]), (64, 54))
+        self.assertIn(f"states off, idle, max, epr; with EPR offered in every state: 64 transitions x 2 = {full['steps']} steps", said[0])
+        self.assertIn(f"with EPR offered only to a port that is alone in use: 54 transitions x 2 = {alone['steps']} steps", said[2])
+        self.assertIn("pd request 0 --confirm", said[-1])
+
+    def test_a_refused_entry_is_said_and_the_walk_goes_on(self):
+        rc, env, said, d, b = run("eprno", self.out, "--epr", "--races", "0")
+        self.assertEqual((rc, d["status"]), (0, "ok"))
+        self.assertTrue(any("EPR mode not entered: no EPR list 5 s after `pd request 0`" in n for n in d["notes"]))
+        report = (self.out / "report.md").read_text()
+        self.assertIn("EPR was asked for and not reached in 2 of 2 tries", report)
+        self.assertIn("no port held more than 20 V", report)
+
+    def test_a_charger_without_epr_is_said(self):
+        rc, env, said, d, b = run("even", self.out, "--epr", "--races", "0")
+        self.assertEqual(rc, 0)
+        self.assertNotIn("pd request 0 --confirm", [w for _, w in env.log])
+        self.assertIn("--epr was asked for, but no port offered EPR: nothing above 20 V was asked.", (self.out / "report.md").read_text())
+        self.assertEqual(b["run"]["total"], 30, "as without --epr")
+
+    def test_a_scenario_ask_reads_the_epr_list_too(self):
+        env = SimEnv("epr")
+        env.say = lambda text: None
+        rc = rig.main(["run", "ask", "--a", "1-1", "--b", "1-2", "--out", str(self.out)], env=env)
+        self.assertEqual(rc, 0)
+        self.assertNotIn(("1-2", "pd request 0 --confirm"), env.log)
+        env, out = SimEnv("epr"), self.out.with_name("two")
+        env.say = lambda text: None
+        steps = self.out.with_name("s.json")
+        steps.write_text(json.dumps({"steps": [{"unit": "B", "action": "attach"}, {"unit": "B", "action": "ask"}, {"unit": "A", "action": "attach"}]}))
+        self.assertEqual(rig.main(["run", str(steps), "--a", "1-1", "--b", "1-2", "--out", str(out), "--epr"], env=env), 0)
+        self.assertIn(("1-2", "pd request 0 --confirm"), env.log)
+        b = json.loads((out / "balance.json").read_text())
+        self.assertEqual([t["after"]["B"] for t in b["transitions"]], ["idle", "epr", "epr"])
+        self.assertEqual(b["transitions"][-1]["units"]["B"]["w_after"], 120.12)
+
 if __name__ == "__main__":
     unittest.main()

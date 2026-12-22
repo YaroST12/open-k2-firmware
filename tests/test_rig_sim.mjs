@@ -21,6 +21,10 @@ test("a slider's way between two stops is made of recorded actions", () => {
   assert.deepEqual(S.path("max", "idle"), ["release"]);
   assert.deepEqual(S.path("max", "mid"), ["mid"]);
   assert.deepEqual(S.path("mid", "mid"), []);
+  assert.deepEqual(S.path("off", "epr"), ["attach", "epr"]);
+  assert.deepEqual(S.path("max", "epr"), ["release", "epr"], "EPR mode is entered from 5 V");
+  assert.deepEqual(S.path("epr", "max"), ["release", "ask"]);
+  assert.deepEqual(S.path("epr", "off"), ["detach"]);
 });
 
 test("the sequence of moves picks the answer: the second port gets less when the first holds its best", () => {
@@ -111,6 +115,13 @@ test("budget: the offers of the ports in use and the rest up to the highest tota
   assert.match(b.bar, /60 W.*40 W.*20 W <i>not offered/);
   assert.match(b.text, /100 W<\/b> offered in total\. The highest total seen is 120 W/);
   assert.match(S.budgetHtml(m, S.start(m).view).bar, /120 W <i>not offered/);
+});
+
+test("the first port's levels: the rules and the total are drawn, and 9 V before the join changes nothing", () => {
+  const b = load("levels");
+  assert.equal(S.watts(go(b, ["B", "attach"], ["B", "mid"], ["A", "attach"]).state.view.A.w), "70 W");
+  assert.equal(S.watts(go(b, ["B", "attach"], ["B", "ask"], ["A", "attach"]).state.view.A.w), "40 W");
+  assert.match(S.summaryHtml(b, 800), /<li>If the first port has only been at 5 V or 9 V, both ports get 70 W\.<\/li>/);
 });
 
 test("names from the run are escaped, and the summary draws only what it has", () => {

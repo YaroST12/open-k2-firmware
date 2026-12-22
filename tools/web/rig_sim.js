@@ -7,11 +7,11 @@
   "use strict";
   var R = typeof require === "function" ? require("./rig.js") : root.RigView;
   var esc = R.esc;
-  var DID = { attach: "attaches", ask: "asks for its best offer", mid: "asks for the middle level", release: "goes back to 5 V", detach: "leaves" };
+  var DID = { attach: "attaches", ask: "asks for its best offer", mid: "asks for 9 V", epr: "asks for its best EPR offer", release: "goes back to 5 V", detach: "leaves" };
   var MOST_ROWS = 9;
   var NTH = ["first", "second", "third"];
 
-  function watts(w) { return w === null || w === undefined ? "no offer" : (Math.abs(w - Math.round(w)) < 0.1 ? Math.round(w) : w.toFixed(1)) + " W"; }
+  function watts(w) { return w === null || w === undefined ? "no offer" : (Math.abs(w - Math.round(w)) < 0.15 ? Math.round(w) : w.toFixed(1)) + " W"; }
   function volts(mv) { return Number((mv / 1000).toFixed(2)) + " V"; }
   function secs(ms) { return (ms / 1000).toFixed(2) + " s"; }
   function contract(c) { return !c || !c.mv ? "no contract" : volts(c.mv) + (c.ma ? " " + Number((c.ma / 1000).toFixed(2)) + " A" : ""); }
@@ -26,17 +26,20 @@
     m.ports.forEach(function (p) { s.levels[p.unit] = "off"; s.view[p.unit] = { w: null, epr: null, contract: null }; });
     return s;
   }
+  function best(level) { return level === "max" || level === "epr"; }
   // the actions that take a port from one stop to another
   function path(from, to) {
     if (from === to) return [];
     if (to === "off") return ["detach"];
     if (from === "off") return to === "idle" ? ["attach"] : ["attach"].concat(path("idle", to));
+    if (to === "epr") return from === "idle" ? ["epr"] : ["release", "epr"];   // EPR mode starts at 5 V, as the walk does
+    if (from === "epr") return ["release"].concat(path("idle", to));
     return [{ idle: "release", mid: "mid", max: "ask" }[to]];
   }
   function history(s) {
     return s.order.map(function (u) {
       var k = s.gone.indexOf(u);
-      return u + ":" + (s.levels[u] === "max" ? "h" : k < 0 ? "n" : k === s.gone.length - 1 ? "R" : "r");
+      return u + ":" + (best(s.levels[u]) ? "h" : k < 0 ? "n" : k === s.gone.length - 1 ? "R" : "r");
     }).join(" ");
   }
   // -> {cases, exact} or {why}
@@ -58,12 +61,12 @@
     out.o = Math.min((pick && pick.o) || 0, f.cases[out.k].outcomes.length - 1);
     var a = out.answer = f.cases[out.k].outcomes[out.o], n = { split: a.split, levels: {}, view: {}, order: [], gone: s.gone.slice() };
     out.since = s.gone.length ? s.gone[s.gone.length - 1] : null;
-    if (action === "attach" || action === "detach" || action === "ask") n.gone = n.gone.filter(function (u) { return u !== unit; });
-    else if (s.levels[unit] === "max") n.gone = n.gone.filter(function (u) { return u !== unit; }).concat(unit);
+    if (action === "attach" || action === "detach" || action === "ask" || action === "epr") n.gone = n.gone.filter(function (u) { return u !== unit; });
+    else if (best(s.levels[unit])) n.gone = n.gone.filter(function (u) { return u !== unit; }).concat(unit);
     m.ports.forEach(function (p) {
       var u = p.unit, q = a.ports[u];
       n.levels[u] = q.level;
-      n.view[u] = q.level === "off" ? { w: null, epr: null, contract: null } : { w: q.w, epr: q.epr, contract: q.contract, dead: q.dead };
+      n.view[u] = q.level === "off" ? { w: null, epr: null, contract: null } : { w: q.w, epr: q.epr, mode: q.mode, contract: q.contract, dead: q.dead };
       if (q.level === "off" || q.again === "attach") n.gone = n.gone.filter(function (x) { return x !== u; });
     });
     n.order = s.order.concat(s.order.indexOf(unit) < 0 ? [unit] : []).filter(function (u) { return n.levels[u] !== "off"; });
@@ -101,10 +104,10 @@
       var q = x.answer.ports[u], was = x.before.view[u], now = x.state.view[u], at = med(q.react_ms);
       if (t >= ends(q) || (u === x.unit && x.action === "detach") || (x.before.levels[u] === "off" && u !== x.unit)) out[u] = now;
       else if (u === x.unit) out[u] = x.action === "attach" ? { w: null, epr: null, contract: null, note: "attaching" }
-        : { w: was.w, epr: was.epr, contract: was.contract, note: "asking" };
+        : { w: was.w, epr: was.epr, mode: was.mode, contract: was.contract, note: "asking" };
       else if (t < at) out[u] = was;
       else if (q.dark_ms && t < at + q.dark_ms.median) out[u] = { w: null, epr: null, contract: null, dark: true, note: "no power" };
-      else out[u] = { w: now.w, epr: now.epr, contract: q.hit ? null : was.contract, note: "new list, new contract next" };
+      else out[u] = { w: now.w, epr: now.epr, mode: now.mode, contract: q.hit ? null : was.contract, note: "new list, new contract next" };
     });
     return out;
   }
@@ -113,7 +116,7 @@
   function stopText(st) {
     if (st.level === "off") return ["off", ""];
     var v = st.mv.map(volts);
-    return [(v.length > 1 ? v[0].replace(" V", "") + " to " + v[v.length - 1] : v[0]), watts(st.w) + (st.epr ? " EPR" : "")];
+    return [(v.length > 1 ? v[0].replace(" V", "") + " to " + v[v.length - 1] : v[0]), watts(st.w)];
   }
   function stopSay(st) { var t = stopText(st); return st.level === "off" ? "off" : t[0] + ", up to " + t[1]; }
   function noteHtml(m) {
@@ -147,7 +150,7 @@
     if (!on && !v.note) return '<span class="big">off</span>';
     var chips = [];
     if (rank >= 0) chips.push('<span class="k-chip">' + NTH[rank] + " in</span>");
-    if (m.epr && v.epr !== null && v.epr !== undefined) chips.push('<span class="k-chip' + (v.epr ? " c-epr" : "") + '">' + (v.epr ? "EPR" : "no EPR") + "</span>");
+    if (m.epr && v.epr !== null && v.epr !== undefined) chips.push('<span class="k-chip' + (v.epr ? " c-epr" : "") + '">' + (v.mode ? "in EPR mode" : v.epr ? "EPR" : "no EPR") + "</span>");
     if (q && !playing) {
       if (q.hit === "reset") chips.push('<span class="k-chip c-hit">Hard Reset' + (q.dark_ms ? ", no power " + secs(q.dark_ms.median) : "") + "</span>");
       if (q.hit === "cut") chips.push('<span class="k-chip c-hit">power cut' + (q.dead ? "" : q.dark_ms ? " " + secs(q.dark_ms.median) : "") + "</span>");
@@ -198,7 +201,7 @@
     return s;
   }
   function missingHtml(m, x) {
-    return '<p class="say">Not measured: ' + esc(nameOf(m, x.unit) + " " + DID[x.action]) + ' in this situation.</p><p class="k-note">' +
+    return '<p class="say">Not measured: ' + esc(nameOf(m, x.unit) + " " + ((m.asks || {})[x.action] || DID[x.action])) + ' in this situation.</p><p class="k-note">' +
       (x.why === "history" ? "The run holds " + x.n + " recording" + (x.n > 1 ? "s" : "") + " of this move, none after this sequence of moves, and this charger looks at the sequence."
         : "The run holds no recording of it.") + " The ports stay as they were.</p>";
   }
@@ -219,9 +222,13 @@
     sum.rows.forEach(function (r) { r.splits.forEach(function (x) { top = Math.max(top, x.total); }); });
     sum.alone.forEach(function (a) { top = Math.max(top, a.w); });
     function cls(name, i) { return sum.by === "port" ? "u-" + units[name] : sum.by === "rank" ? "r-" + i : "r-any"; }
-    var same = sum.alone.every(function (a) { return a.w === sum.alone[0].w; }) && sum.alone.length > 1;
-    var alone = (same ? [{ cond: "One port in use", w: sum.alone[0].w, cls: sum.by === "rank" ? "r-0" : "r-any" }]
-      : sum.alone.map(function (a) { return { cond: "Only " + a.name + " in use", w: a.w, cls: "u-" + a.unit }; }));
+    // the ports alone in use, and the same at their EPR offer: one row when they are alike
+    var alone = [];
+    [sum.alone.filter(function (a) { return !a.at; }), sum.alone.filter(function (a) { return a.at; })].forEach(function (g) {
+      var at = g.length && g[0].at ? " at " + g[0].at : "";
+      if (g.length > 1 && g.every(function (a) { return a.w === g[0].w; })) alone.push({ cond: "One port in use" + at, w: g[0].w, cls: sum.by === "rank" ? "r-0" : "r-any" });
+      else g.forEach(function (a) { alone.push({ cond: "Only " + a.name + " in use" + at, w: a.w, cls: "u-" + a.unit }); });
+    });
     var s = alone.map(function (a) {
       return '<div class="srow"><div class="cond"><b>' + esc(a.cond) + '</b></div><div class="splits"><div class="split"><div class="sbar">' + segment(a.cls, a.w, "", top) +
         "</div><b class=\"stot\">" + watts(a.w) + "</b></div></div></div>";
@@ -292,7 +299,8 @@
       }).join("") + '<p class="k-note">All bars start at the cause and end at ' + secs(top) + ".</p>";
   }
   function summaryHtml(b, width) {
-    var sum = b.summary, s = '<p class="lead">' + esc(sum.lead) + "</p>";
+    var sum = b.summary, s = '<p class="lead">' + esc(sum.lead) + "</p>" +
+      ((sum.rules || []).length ? '<ul class="rules">' + sum.rules.map(function (r) { return "<li>" + esc(r) + "</li>"; }).join("") + "</ul>" : "");
     if (sum.rows.length || sum.alone.length) s += '<div class="card">' + splitsHtml(b.model, sum) + "</div>";
     if (sum.forget) s += '<div class="card">' + forgetHtml(sum.forget, width - 26) + "</div>";
     if (sum.lanes.length) s += '<div class="card">' + lanesHtml(sum.lanes) + "</div>";

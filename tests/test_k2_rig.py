@@ -383,7 +383,7 @@ class FakeEnv:
                 p.update(min_mv=(p["raw"] >> 10 & 0x3FF) * 50, max_mv=(p["raw"] >> 10 & 0x3FF) * 50, max_ma=(p["raw"] & 0x3FF) * 10)
             for p in pdos[4:]:
                 p["type"] = "pps"
-            epr = {"state": "listed", "held": False, "pdos": [{"pos": 8, "raw": 0x0008C1F4}]} if self.epr_list else {}
+            epr = {"state": "got", "listed": True, "held": False, "pdos": [{"pos": 8, "raw": 0x0008C1F4}]} if self.epr_list else {}
             return 0, {"valid": True, "pdos": pdos, "epr_list": epr}, ""
         if words == ["lease"]:
             return 0, {"armed": False, "ended": "none"}, ""
