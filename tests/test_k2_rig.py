@@ -289,6 +289,8 @@ class FakeEnv:
         self.boot, self.vbus = {k["port"]: 1 for k in K2S}, {k["port"]: 5000 for k in K2S}
         self.has_detach = set()
         self.pinned, self.stays_powered, self.epr_list = set(), False, False
+        self.held = set()                  # K2s holding a contract the host asked for: `state` says pd-hold
+        self.unused = {}                   # K2s after a bare `pd release`: when the K2 takes its Rd off by itself
 
     def list_k2s(self):
         return self.k2s
@@ -299,8 +301,19 @@ class FakeEnv:
     def now(self):
         return self.t
 
+    def linger(self):
+        for port, due in list(self.unused.items()):
+            if self.t >= due:
+                del self.unused[port]
+                self.leaves(port, due)
+
+    def leaves(self, port, when):
+        self.vbus[port] = 0
+        self.write(port, "log", row("log", (when - 990.0) * 1000.0, when, text="[PD] Contract released: Rd off, unused for 30 s"))
+
     def sleep(self, s):
         self.t += s
+        self.linger()
         for port in self.dirs:
             self.write(port, "beat", row("beat", self.ms(), self.t, stack_free=1, text=""))
 
@@ -332,7 +345,8 @@ class FakeEnv:
             self.fail_on = None
             raise exc
         if words == ["state"]:
-            return 0, {"inline": port in self.inline, "busy": self.session.get(port, "none"), "vbus_mv": self.vbus[port]}, ""
+            busy = self.session.get(port, "pd-hold" if port in self.held else "none")
+            return 0, {"inline": port in self.inline, "busy": busy, "vbus_mv": self.vbus[port]}, ""
         if words == ["ping"]:
             return 0, {"version": "1.0.0-1-abc", "monitor": "INA228"}, ""
         if words == ["identity"]:
@@ -349,6 +363,7 @@ class FakeEnv:
             return 0, {"armed": False, "ended": "none"}, ""
         if words == ["pd", "status"]:
             return 0, {"state": "ready", "held": True, "pos": self.pos[port], "mv": 5000, "ma": 3000, "pin": int(port in self.pinned)}, ""
+        self.holding(port, words)
         if words[:2] == ["pd", "request"]:
             pos = int(words[2])
             self.contract(port, pos)
@@ -370,6 +385,23 @@ class FakeEnv:
             self.reboot(port)
             return 0, {}, ""
         return 2, None, "unknown words"
+
+    def attached(self, port):
+        return bool(self.vbus[port])
+
+    def holding(self, port, words):
+        """What the words do to the host's hold, and to the 30 s after which a K2 nobody holds leaves."""
+        if words == ["pd", "release"]:
+            self.held.discard(port)
+            if self.attached(port):
+                self.unused[port] = self.t + 30.0
+        elif words[:2] == ["pd", "request"] or words == ["pd", "attach"]:
+            self.unused.pop(port, None)
+            if words[1] == "request" or self.attached(port):   # an attach on an attached unit asks 5 V: a hold
+                self.held.add(port)
+        elif words == ["reboot"] or words == ["pd", "detach"] and port in self.has_detach:
+            self.held.discard(port)
+            self.unused.pop(port, None)
 
     def others(self, port):
         return [p for p in self.dirs if p != port]
@@ -468,8 +500,8 @@ class Runner(unittest.TestCase):
         self.assertEqual(self.go(scenario="join-leave"), 0, self.rig_json()["reason"])
         self.assertNotIn("pd-reread", " ".join(w for _, w in self.env.log))
         # start, attach, detach, cleanup; `pd detach` is asked once, then the reboot does it
-        self.assertEqual(self.words("1-2"), ["pd detach", "reboot", "pd attach", "reboot", "pd attach"])
-        self.assertEqual(self.words("1-1"), ["pd detach", "reboot", "pd attach", "reboot", "pd attach"])
+        self.assertEqual(self.words("1-2"), ["pd detach", "reboot", "pd attach", "reboot", "pd attach", "pd release"])
+        self.assertEqual(self.words("1-1"), ["pd detach", "reboot", "pd attach", "reboot", "pd attach", "pd release"])
         d = self.rig_json()
         self.assertEqual({u: v["detach_with"] for u, v in d["units"].items()}, {"A": "reboot", "B": "reboot"})
         self.assertEqual([e for e in d["events"] if e["event"] == "link_lost"], [])
@@ -485,7 +517,33 @@ class Runner(unittest.TestCase):
         p.write_text(json.dumps({"name": "x", "steps": [{"unit": "B", "action": "attach"}, {"unit": "B", "action": "detach"}]}))
         self.assertEqual(self.go(scenario=str(p)), 1)
         self.assertIn("not detached", self.rig_json()["reason"])
-        self.assertEqual(self.words("1-2")[-2:], ["pd release", "pd attach"])
+        self.assertEqual(self.words("1-2")[-2:], ["pd attach", "pd release"])   # the release comes last
+
+    def test_the_cleanup_leaves_no_hold_the_next_run_trips_over(self):
+        self.env.has_detach = {"1-1", "1-2"}
+
+        def stuck(port, pos):
+            raise KeyboardInterrupt   # both attached, one holding 20 V
+        self.env.on_request = stuck
+        self.assertEqual(self.go(), 1)
+        self.assertEqual(self.env.held, set())
+        self.env.on_request = None
+        self.out = Path(self.tmp.name) / "again"
+        self.assertEqual(self.go(scenario="join-leave"), 0, self.rig_json()["reason"])
+        self.assertEqual(self.env.held, set())
+        # a detach that fails leaves the unit unsure: attach, then release
+        self.env.stays_powered = True
+        self.out = Path(self.tmp.name) / "third"
+        self.go(scenario="replug")
+        self.assertEqual(self.env.held, set())
+
+    def test_a_scenario_release_keeps_the_contract_held(self):
+        self.assertEqual(self.go(scenario="ask-both"), 0, self.rig_json()["reason"])
+        for port in ("1-1", "1-2"):
+            words = [w for p, w in self.env.log if p == port and w.startswith("pd ") and w != "pd status"]
+            self.assertIn("pd request 1", words)
+            self.assertEqual(words.count("pd release"), 1)
+            self.assertEqual(words[-1], "pd release")
 
     def test_a_reboot_nobody_asked_for_fails(self):
         self.env.on_request = lambda port, pos: self.env.reboot("1-1")
@@ -611,7 +669,7 @@ class Runner(unittest.TestCase):
         self.env.has_detach = {"1-1", "1-2"}
         self.assertEqual(self.go(scenario="join-leave"), 0, self.rig_json()["reason"])
         self.assertNotIn("reboot", " ".join(w for _, w in self.env.log))
-        self.assertEqual(self.words("1-2"), ["pd detach", "pd attach", "pd detach", "pd attach"])
+        self.assertEqual(self.words("1-2"), ["pd detach", "pd attach", "pd detach", "pd attach", "pd release"])
         d = self.rig_json()
         self.assertEqual({u: v["detach_with"] for u, v in d["units"].items()}, {"A": "pd detach", "B": "pd detach"})
         self.assertEqual([e for e in d["events"] if e["event"] == "reboot"], [])

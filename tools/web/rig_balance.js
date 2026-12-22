@@ -59,6 +59,11 @@
     }
     return -1;
   }
+  // what the ports in use are offered together, when there are two or more
+  function totalWatts(b, v) {
+    var w = b.units.map(function (u) { return v.w[u]; }).filter(function (x) { return x !== null && x !== undefined; });
+    return w.length < 2 ? "" : Math.round(w.reduce(function (a, c) { return a + c; }, 0)) + " W total";
+  }
   function cell(b, ports) {
     var i = stateAt(b, ports);
     if (i < 0) {
@@ -66,9 +71,11 @@
       return '<td class="none">' + (free ? "all free" : "not visited") + "</td>";
     }
     var s = b.states[i], lines = s.variants.map(function (v) {
-      return '<span class="var">' + b.units.map(function (u) {
+      var total = totalWatts(b, v);
+      return '<span class="var">' + (total ? '<b class="total">' + total + "</b>" : "") + b.units.map(function (u) {
         return '<span class="u-' + u + '">' + key(u) + esc(watts(b.names[u], v.w[u])) + "</span>";
-      }).join("") + (s.consistent ? "" : "<small>n=" + esc(v.n) + "</small>") + "</span>";
+      }).join("") + (v.when ? '<small class="when">' + esc(v.when) + "</small>" : "") +
+        (s.consistent ? "" : "<small>n=" + esc(v.n) + "</small>") + "</span>";
     }).join("");
     return '<td class="' + (s.consistent ? "" : "differs") + '"><button class="cellbtn" data-state="' + i + '" aria-label="' +
       esc(s.text + ": show the offers") + '">' + (s.consistent ? "" : "<b>! offers differed</b>") + lines + "</button></td>";
@@ -107,7 +114,8 @@
         var offers = v.offers[u];
         return '<div class="u-' + u + '"><h4>' + key(u) + esc(watts(b.names[u], v.w[u])) + "</h4>" +
           (offers ? "<ul>" + offers.map(function (o) { return "<li>" + esc(o) + "</li>"; }).join("") + "</ul>" : "<p>no list</p>") + "</div>";
-      }).join("") + "</div>" + '<p class="k-note">Seen ' + esc(v.n) + " time" + (v.n > 1 ? "s" : "") + ", such as after " +
+      }).join("") + "</div>" + '<p class="k-note">' + (totalWatts(b, v) ? esc(totalWatts(b, v)) + ". " : "") +
+        (v.when ? "When: " + esc(v.when) + ". " : "") + "Seen " + esc(v.n) + " time" + (v.n > 1 ? "s" : "") + ", such as after " +
         esc(v.paths[0].join(", then ")) + (v.settled ? "." : ". The charger was still changing.") + "</p>";
     }).join("");
   }

@@ -52,6 +52,10 @@ DETACH_S = 5.0           # after `pd detach`: VBUS is gone well within this
 # how a new word is turned down: k2_remote.py on older firmware, its own `pd detach` refusal, an older k2_remote.py
 UNSUPPORTED = ("unknown command", "not supported by this firmware", "invalid choice")
 BUSY_WORDS, BUSY_TRIES = ("busy", "owns the ports"), 3   # a K2 still reading the charger turns an action down for a moment
+REFUSED_RC = 5             # k2_remote.py: the K2 said no and changed nothing
+# back to 5 V with the contract still held: after a bare `pd release` the K2 leaves on its own 30 s later
+BACK_TO_5V = ["pd", "request", "1"]
+RELEASE_WAIT_S = 2.0       # at the end, after `pd attach`: the list is in before `pd release` lets the hold go
 SAVE_S = 5.0             # `watch` writes run.json this often, so a killed one still reports
 EPR_BIT = 1 << 23        # PDO 1: the source says it can do EPR
 EPR_MODE_ENTERED, EPR_MODE_EXIT = 3, 5
@@ -436,7 +440,7 @@ def collect(out, run):
                                        "settle_s": s["settle_s"], "cmd": [], "rc": None})
         if s["phase"] == "done":
             st.update(done_t=t, cmd=s["cmd"], rc=s["rc"])
-            st.update({k: s[k] for k in ("settled", "settle_ms") if k in s})
+            st.update({k: s[k] for k in ("settled", "settle_ms", "refused", "left") if k in s})
         merged.append(dict(t=t, unit=s["unit"], kind="step", n=s["n"], action=s["action"], phase=s["phase"], cmd=s.get("cmd")))
     events.sort(key=lambda e: (e["t"], e["unit"]))
     merged += [dict({k: v for k, v in e.items() if k != "text"}, kind="event", text=e["text"]) for e in events]
@@ -748,8 +752,8 @@ class Rig:
                 self.send(unit, "pd", "attach")
                 self.detached.discard(unit)
             elif action == "release":
-                cmd = ["pd release"]
-                self.send(unit, "pd", "release")
+                cmd = [" ".join(BACK_TO_5V)]
+                self.send(unit, *BACK_TO_5V)
             elif action == "ask":
                 pos = str(self.choose(unit, args))
                 cmd = [f"pd request {pos} --confirm"]
@@ -923,23 +927,25 @@ class Rig:
                 self.env.sleep(0.1)
 
     def release(self):
-        """Every unit back on the charger at 5 V, each tried whatever the other does. -> (commands, what failed)."""
+        """Every unit back on the charger at 5 V and released, each tried whatever the other does. `pd attach` on a unit
+        that is attached already is a hold, which the next run would trip over, so the release always comes last.
+        -> (commands, what failed)."""
+        off = [u for u in self.ports if u in self.unsure or u in self.detached]
         cmds, bad = [], []
-        for unit, port in self.ports.items():
-            if unit in self.unsure:
-                words = [["pd", "release"], ["pd", "attach"]]
-            else:
-                words = [["pd", "attach"]] if unit in self.detached else [["pd", "release"]]
-            for w in words:
-                cmds.append(f"{unit}: {' '.join(w)}")
+        for words, units in ((["pd", "attach"], off), (["pd", "release"], list(self.ports))):
+            if words == ["pd", "release"] and off:
+                self.env.sleep(RELEASE_WAIT_S)
+            for unit in units:
+                cmds.append(f"{unit}: {' '.join(words)}")
                 try:
-                    rc, _, err = self.env.run(port, w)
+                    rc, _, err = self.env.run(self.ports[unit], words)
                     if rc:
-                        rc, _, err = self.env.run(port, w)
+                        self.env.sleep(1.0)
+                        rc, _, err = self.env.run(self.ports[unit], words)
                 except Exception as e:   # noqa: BLE001 - the other unit must still be tried
                     rc, err = -1, repr(e)
-                if rc and not (unit in self.unsure and w == ["pd", "release"]):   # the attach that follows decides
-                    bad.append(f"`{' '.join(w)}` failed on {self.who(unit)}: exit {rc} {err}; check it by hand".rstrip())
+                if rc:
+                    bad.append(f"`{' '.join(words)}` failed on {self.who(unit)}: exit {rc} {err}; check it by hand".rstrip())
         return cmds, bad
 
     def steps(self, steps):
@@ -1059,7 +1065,7 @@ def dry_run(env, ids, label, steps, out, hz, watch=False):
         env.say(f"recorder {u}: {' '.join(recorder_cmd(i, out / u, hz))}")
     for u, i in ids.items():
         env.say(f"preflight {u}: {' '.join(remote_cmd(i, []))} state | ping | pdos | pd status | identity")
-    words = {"attach": "pd attach", "release": "pd release", "ask": "pdos, then pd request <highest fixed offer> --confirm",
+    words = {"attach": "pd attach", "release": "pd request 1 (5 V, still held)", "ask": "pdos, then pd request <highest fixed offer> --confirm",
              "detach": "pd detach (without it: reboot), then wait for its VBUS near 0", "hold": "(wait)", "prompt": "(operator)"}
     if not watch:
         env.say("0. start: each unit that sees VBUS: pd detach (without it: reboot), then wait for its VBUS near 0")

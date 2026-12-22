@@ -51,6 +51,8 @@ class SimEnv(FakeEnv):
         self.list = {p: [] for p in PORTS}             # what the charger last sent each port
         self.vbus = {p: 0 for p in PORTS}
         self.flip = 0
+        self.held = set()
+        self.let_go, self.low, self.window, self.joins = {}, False, 4.0, 0   # policy "history": each release, what the join found, how long one counts
 
     # -- time --
 
@@ -70,9 +72,17 @@ class SimEnv(FakeEnv):
         end = self.t + s
         while self.t < end - 1e-9:
             self.t = min(end, self.t + 0.05)
+            self.linger()
             self.flush()
         for port in self.dirs:
             self.write(port, "beat", row("beat", self.ms(), self.t, stack_free=1, text=""))
+
+    def attached(self, port):
+        return port in self.on and bool(self.vbus[port])
+
+    def leaves(self, port, when):
+        self.k2log(port, when, "[PD] Contract released: Rd off, unused for 30 s")
+        self.unplug(port, when, mark=False)
 
     def put(self, port, stem, when, r):
         if port in self.dirs:
@@ -101,10 +111,19 @@ class SimEnv(FakeEnv):
         if self.policy == "request":
             weight = {p: 3 if self.want[p] > 5000 else 1 for p in self.on}
             return {p: 100 * weight[p] // sum(weight.values()) for p in self.on}
+        if self.policy == "history":                   # decided when the second port joins, kept until one leaves
+            return {p: 40 if n == 2 and i == 1 and self.low else 60 for i, p in enumerate(self.on)}
         return {p: 100 // n for p in self.on}
 
     def rebalance(self, when, actor, joined):
         """Every port in use is told its new list, the way the policy tells it."""
+        if joined and len(self.on) == 2:
+            first = self.on[0]
+            self.joins += 1
+            if self.window is None:                    # by nothing a K2 did: every third join
+                self.low = self.joins % 3 == 0
+            else:
+                self.low = self.want[first] > 5000 or when - self.let_go.get(first, -1e9) < self.window
         delay = 0.3 if joined else 2.0 if self.policy == "dip" else 0.9
         for port, watts in self.watts().items():
             words = offers(watts)
@@ -241,7 +260,11 @@ class SimEnv(FakeEnv):
             return 0, {"valid": bool(listed), "pdos": [{"type": "fixed", "raw": w} for w in listed]}, ""
         if words == ["state"]:
             self.log_call(port, words)
-            return 0, {"inline": False, "busy": "none", "vbus_mv": self.vbus[port]}, ""
+            return 0, {"inline": False, "busy": "pd-hold" if port in self.held else "none", "vbus_mv": self.vbus[port]}, ""
+        if words == ["pd", "attach"] and port not in self.on:
+            self.let_go.pop(port, None)
+        if words[0] in ("pd", "reboot") and words != ["pd", "status"]:
+            self.holding(port, words)
         if words == ["pd", "status"]:
             self.log_call(port, words)
             return 0, {"state": "ready", "held": False, "pos": 0, "mv": 0, "ma": 0, "pin": 0}, ""
@@ -257,11 +280,13 @@ class SimEnv(FakeEnv):
             return 0, {}, ""
         if words == ["pd", "release"] or words[:2] == ["pd", "request"]:
             self.log_call(port, words)
-            if not self.list[port]:
-                return 5, None, "refused: no charger"
+            if not self.list[port]:   # a release is never refused, there is just nothing to do
+                return (0, {}, "") if words[1] == "release" else (5, None, "refused: no charger")
             pos = 1 if words[1] == "release" else int(words[2])
             if pos > len(self.list[port]):
                 return 5, None, "refused: no such PDO"
+            if pos == 1 and self.want[port] > 5000:
+                self.let_go[port] = self.t
             was, self.want[port] = self.want[port], ma_mv(self.list[port][pos - 1])[0]
             if was != self.want[port]:
                 self.dips(port, self.t)

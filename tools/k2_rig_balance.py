@@ -112,6 +112,7 @@ LOG_RES_MS = 1.0
 CLUSTER_S = 1.5          # a quiet gap this long ends one change made by hand
 BIG = float("inf")
 DIP = "a VBUS dip, no new list"
+LEFT_LOG = "[PD] Contract released: Rd off"   # the K2 takes itself off the charger: nobody held the contract for 30 s
 METHODS = ("nothing", DIP, "new list, contract kept", "new list, contract changed", "VBUS moved, no new list", "supply cut",
            "supply cut, Rp gone", "Hard Reset")   # worst last
 
@@ -186,12 +187,12 @@ class Unit:
         return (self.meta.get("initial") or {}).get("contract")
 
     def offers_at(self, t):
-        """-> (offer texts, offered W) of the newest list before t, or None."""
+        """-> (offer texts, offered W, EPR-capable bit or None) of the newest list before t, or None."""
         for e in reversed(self.events[:bisect.bisect_left(self.et, t)]):
             if e["event"] == "offers":
-                return (tuple(e["new"]), e["new_w"])
+                return (tuple(e["new"]), e["new_w"], e.get("epr_bit"))
         first = self.meta.get("initial") or {}
-        return (tuple(first["offer"]), first.get("offer_w", 0)) if first.get("offer") else None
+        return (tuple(first["offer"]), first.get("offer_w", 0), None) if first.get("offer") else None
 
 
 def dark_of(u, trigger, end):
@@ -276,7 +277,8 @@ def effects(u, trigger, end, attached_before, attached_after, own, slack):
     out = {"role": "self" if own else "other", "contract_before": before if attached_before else None, "contract_after": after_c,
            "w_before": offers0[1] if offers0 and attached_before else None, "w_after": offers1[1] if offers1 else None,
            "offers_before": list(offers0[0]) if offers0 and attached_before else None,
-           "offers_after": list(offers1[0]) if offers1 else None, "react_ms": None, "renegotiate_ms": None, "total_ms": None,
+           "offers_after": list(offers1[0]) if offers1 else None,
+           "epr_before": offers0[2] if offers0 and attached_before else None, "epr_after": offers1[2] if offers1 else None, "react_ms": None, "renegotiate_ms": None, "total_ms": None,
            "dark_ms": None, "dark_res_ms": None, "dark_max_ms": None, "dark_open": False, "vbus_min_mv": None,
            "dip": None, "taken_away": False}
     if not attached_before and not own:
@@ -424,9 +426,14 @@ def _walk(data, units):
                 stop = clusters[k + 1][0]["t"] if k + 1 < len(clusters) else end
                 out.append(dict(base, t=c[0]["t"], end=stop, part="outside", actions=[], after=dict(state), what=what))
             continue
+        refused = []
         if action == "race":
-            acts = [(a["unit"], a["action"]) for a in (args.get("first"), args.get("second")) if a]
+            asked = [(a["unit"], a["action"]) for a in (args.get("first"), args.get("second")) if a]
+            refused = [(u, a) for u, a in asked if u in (s.get("refused") or ())]
+            acts = [x for x in asked if x not in refused]
             part = "race"
+            if not acts:   # the K2s refused both: nothing happened
+                continue
         elif action in ("attach", "ask", "release", "detach", "reask", "recover"):
             acts, part = [(s["unit"], _action_of(s))], "followup" if action in ("reask", "recover") else "cover"
         else:
@@ -434,7 +441,18 @@ def _walk(data, units):
         if not base["failed"] or part == "race":
             for u, a in acts:
                 state[u] = "idle" if a == "recover" else after(state[u], a)
-        out.append(dict(base, part=part, actions=acts, after=dict(state), gap_ms=args.get("gap_ms")))
+        left = dict(s.get("left") or {})
+        for u in order:   # and as the recording has it, for scenarios and older runs
+            if state[u] != "off":
+                why = next((r["text"] for r in units[u].rows_in(s["t"], end)
+                            if r["kind"] == "log" and r.get("text", "").startswith(LEFT_LOG)), None)
+                if why:
+                    left.setdefault(u, why.removeprefix("[PD] "))
+        if left:   # a K2 took its own Rd off: it is off from here, and what this step shows is not the cause's alone
+            state.update({u: "off" for u in left})
+            base["failed"] = True
+        base["left"] = left
+        out.append(dict(base, part=part, actions=acts, refused=refused, after=dict(state), gap_ms=args.get("gap_ms")))
     return out
 
 
@@ -444,16 +462,23 @@ def _transitions(data, units, names):
     out = []
     for w in _walk(data, units):
         t = {k: w[k] for k in ("n", "part", "settled", "failed")}
+        t["left"] = w.get("left", {})
         t.update(before=w["before"], after=w["after"], t=w["t"])
         acts = w["actions"]
+        t.update(times={}, refused=[list(x) for x in w.get("refused", ())])
         if not acts:   # made by hand: the first thing any unit saw starts the clock
             t.update(cause=w["what"], actor=None, action=w["what"], t_trigger=w["t"], trigger_src="first effect seen",
                      trigger_res_ms=data.get("sync_pair_ms", 0))
         else:
             unit, action = acts[0]
-            kind = "ask" if action in ("mid", "reask") else "attach" if action == "recover" else action
-            at, src, res = trigger_of(units[unit], kind, w["t"], w["end"], lag)
-            cause = " and ".join(cause_text(names, u, a) for u, a in acts)
+            found = {}
+            for u, a in acts:
+                kind = "ask" if a in ("mid", "reask") else "attach" if a == "recover" else a
+                found[u] = trigger_of(units[u], kind, w["t"], w["end"], lag)
+                t["times"][u] = [a, round(found[u][0], 4)]
+            at, src, res = found[unit]
+            cause = " and ".join([cause_text(names, u, a) for u, a in acts]
+                                 + [f"{cause_text(names, u, a)} (refused)" for u, a in w.get("refused", ())])
             if w["part"] == "race":
                 cause = f"race: {cause}, {w.get('gap_ms') or 0:.0f} ms apart"
             t.update(cause=cause, actor=unit, action=action, t_trigger=round(at, 4), trigger_src=src, trigger_res_ms=res)
@@ -499,7 +524,7 @@ def _observations(transitions, names):
             k -= 1
         o = transitions[k]
         out.append({"n": o["n"], "part": o["part"], "state": state, "obs": obs, "path": path, "order": list(attached),
-                    "settled": t["settled"], "failed": o["failed"], "index": k})
+                    "settled": t["settled"], "failed": o["failed"], "index": k, "end": i})
     return out
 
 
@@ -674,6 +699,172 @@ def _one(states):
     return {tuple(s["ports"].values()): s for s in states if s["consistent"]}
 
 
+def _histories(transitions, names):
+    """What the second port to attach found, after each transition. A port's record: its level, whether it asked for
+    its best since it attached, when it let that go, and for a second port what the first one was like then."""
+    fresh = {"on": False, "level": "off", "asked": False, "released": None, "join": None}
+    ports, out = {u: dict(fresh) for u in names}, []
+    for t in transitions:
+        happened = {} if t["failed"] and t["part"] != "race" and not t["left"] else t["times"]
+        for u, (action, at) in sorted(happened.items(), key=lambda x: x[1][1]):
+            p = ports[u]
+            if action in ("attach", "recover", "detach"):
+                for other in ports.values():
+                    if other["join"] and other["join"]["first"] == u:
+                        other["join"] = None
+                p.update(fresh)
+                if action != "detach":
+                    others = [x for x in names if x != u and ports[x]["on"]]
+                    p.update(on=True, level="idle")
+                    if len(others) == 1:
+                        f = ports[others[0]]
+                        since = 0.0 if f["level"] == "max" else None if f["released"] is None else at - f["released"]
+                        p["join"] = {"first": others[0], "n": t["n"], "level": f["level"], "asked": f["asked"], "since": since}
+            elif action in ("ask", "reask"):
+                p.update(level="max", asked=True, released=None)
+            elif action in ("release", "mid"):
+                if p["level"] == "max":
+                    p["released"] = at
+                p["level"] = "mid" if action == "mid" else "idle"
+        for u in t["left"]:
+            ports[u] = dict(fresh)
+        out.append({u: dict(p) for u, p in ports.items()})
+    return out
+
+
+def _visits(transitions, observations, names):
+    """Every settled look at two ports in use: which came first, what each was offered, what the second one found."""
+    past, out = _histories(transitions, names), []
+    for o in observations:
+        if o["state"] is None or o["failed"] or not o["settled"] or not _complete(o):
+            continue
+        on = [u for u, level in zip(names, o["state"]) if level != "off"]
+        if len(on) != 2:
+            continue
+        second = next((u for u in on if past[o["end"]][u]["join"]), None)
+        if second is None:
+            continue
+        join = past[o["end"]][second]["join"]
+        first = join["first"]
+        if first not in on or not o["obs"][first] or not o["obs"][second]:
+            continue
+        out.append(dict(join, n=o["n"], joined=join["n"], second=second, state=o["state"],
+                        w=(o["obs"][first]["w"], o["obs"][second]["w"])))
+    return out
+
+
+def _joins(visits):
+    """One per time a second port attached: what the first settled look after it showed."""
+    first = {}
+    for v in sorted(visits, key=lambda v: v["n"]):
+        first.setdefault(v["joined"], v)
+    return list(first.values())
+
+
+def _how(v):
+    """What the first port had done by the time the second attached."""
+    return "held" if v["level"] == "max" else "never" if v["since"] is None else "released"
+
+
+def _seconds(values):
+    said = [f"{x:.1f}" for x in values[:5]]
+    return _and(said) + (f" (and {len(values) - 5} more)" if len(values) > 5 else "") + " s"
+
+
+def _after_release(joins, watts, high):
+    """The joins after the first port had let its best go, by how long ago: no time limit is made up."""
+    joins = sorted(joins, key=lambda v: v["since"])
+    cut = next((i for i, v in enumerate(joins) if v["w"] != joins[0]["w"]), len(joins))
+    soon, rest = joins[:cut], joins[cut:]
+    head = f"after the first released it, {watts(soon[0]['w'])} in {len(soon)} of {len(soon)}"
+    if not rest:
+        a, b = soon[0]["since"], soon[-1]["since"]
+        return head + (f", {a:.1f} s after" if len(soon) == 1 else f", {a:.1f} to {b:.1f} s after")
+    head += f" up to {soon[-1]['since']:.1f} s after"
+    count = Counter(v["w"] for v in rest)
+    major = max(count, key=lambda w: (count[w], w == high))
+    if len(count) == 1:
+        return f"{head}, {watts(major)} in {len(rest)} of {len(rest)} from {rest[0]['since']:.1f} s after"
+    odd = [v for v in rest if v["w"] != major]
+    return (f"{head}; from {rest[0]['since']:.1f} to {rest[-1]['since']:.1f} s after, {watts(major)} in {count[major]} of "
+            f"{len(rest)} and {watts(odd[0]['w'])} at {_seconds([v['since'] for v in odd])}, so there is no fixed time")
+
+
+def _when(visits, names):
+    """The visits of one variant of a state, in words: who attached second, and what the first had done."""
+    said = []
+    for second in sorted({v["second"] for v in visits}):
+        mine = _joins([v for v in visits if v["second"] == second])
+        first, parts = names[mine[0]["first"]], []
+        if any(_how(v) == "held" for v in mine):
+            parts.append("held its best")
+        if any(_how(v) == "never" for v in mine):
+            parts.append("had not asked")
+        since = sorted(v["since"] for v in mine if _how(v) == "released")
+        if since:
+            span = f"{since[0]:.1f}" if len(since) == 1 else f"{since[0]:.1f} to {since[-1]:.1f}"
+            parts.append(f"released it {span} s before")
+        said.append(f"{names[second]} attached: {first} " + ", or ".join(parts))
+    return "; ".join(said)
+
+
+def _history(transitions, observations, states, names):
+    """Where the same two ports were offered different watts, what tells the visits apart: by what the first port had
+    done when the second attached. -> the finding (or None) and the states it explains; each of their variants gets its
+    condition in words ("when")."""
+    differ = [s for s in states if not s["consistent"] and sum(x != "off" for x in s["ports"].values()) == 2
+              and len({tuple(v["w"].values()) for v in s["variants"]}) == len(s["variants"])]
+    visits = _visits(transitions, observations, names)
+    joins = _joins(visits)
+    splits = sorted({v["w"] for v in joins}, key=lambda w: (sum(w), w[1]))
+    if not differ or len(splits) < 2:
+        return None, []
+    head = "With two ports in use the offers depend on what happened before"
+    if len(splits) > 2 or len(joins) < 4:
+        return (f"{head}, and there is no simple rule to give: {len(splits)} different splits over {len(joins)} times a "
+                "second port attached."), []
+    low, high = splits
+    alike = low[0] == high[0]
+    watts = (lambda w: f"{w[1]:g} W") if alike else (lambda w: f"{w[0]:g} W and {w[1]:g} W")
+    classes = {how: [v for v in joins if _how(v) == how] for how in ("never", "held", "released")}
+    clauses, majors, sure = [], {v["w"] for v in classes["released"]}, []
+    for how, where in (("never", "the first had not asked for its best since it attached"), ("held", "the first held its best")):
+        mine = classes[how]
+        if not mine:
+            continue
+        count = Counter(v["w"] for v in mine)
+        major = max(count, key=lambda w: (count[w], w == high))
+        odd = sorted(v["n"] for v in mine if v["w"] != major)
+        clauses.append(f"{watts(major)} in {count[major]} of {len(mine)} where {where}"
+                       + (f" (not at step{'s' if len(odd) > 1 else ''} {', '.join(map(str, odd[:8]))})" if odd else ""))
+        majors.add(major)
+        if len(mine) >= 4:
+            sure.append(count[major] >= 0.9 * len(mine))
+    if classes["released"]:
+        clauses.append(_after_release(classes["released"], watts, high))
+    fits = bool(sure) and all(sure) and len(majors) > 1
+    lead = "the second port to attach gets" if alike else "the first and second port to attach get"
+    opening = (f", and it is settled when the second port attaches ({len(joins)} times)" if fits
+               else ", and no simple rule fits. By what the first port had done when the second attached")
+    text = f"{head}{opening}: {lead} " + "; ".join(clauses) + "."
+    per_join = {}
+    for v in visits:
+        per_join.setdefault(v["joined"], []).append(v["w"])
+    later = sum(len(w) - 1 for w in per_join.values())
+    if later and all(len(set(w)) == 1 for w in per_join.values()):
+        text += f" The split set at that moment stays until a port leaves ({later} later visits)."
+    if not fits:
+        return text, []
+    for s in differ:
+        key = tuple(s["ports"].values())
+        for variant in s["variants"]:
+            mine = [v for v in visits if v["state"] == key and all(variant["w"][u] == v["w"][i]
+                                                                  for i, u in enumerate((v["first"], v["second"])))]
+            if mine:
+                variant["when"] = _when(mine, names)
+    return text, differ
+
+
 def _find_order(states, observations, names):
     out, moving = [], []
     for s in states:
@@ -780,34 +971,77 @@ def _find_count(states, observations, names):
     return out
 
 
+def _short(offer):
+    """"fixed 20 V 3 A" -> "20 V", "pps 5-21 V 3 A" -> "PPS 5-21 V"."""
+    name = _split_offer(offer)[0]
+    return name[6:] if name.startswith("fixed ") else name[:3].upper() + name[3:]
+
+
+def _and(items):
+    return ", ".join(items[:-1]) + (" and " if items[1:] else "") + items[-1]
+
+
+def _came_back(before, after, epr_before, epr_after):
+    """What a port's new list gave back, in words: the EPR-capable bit, offers, current."""
+    x, y = dict(map(_split_offer, before)), dict(map(_split_offer, after))
+    got = (["the EPR-capable bit"] if epr_after and epr_before is False else []) + [_short(o) for o in after if _split_offer(o)[0] not in x]
+    more = [_short(o) for o in after if _split_offer(o)[0] in x and float(_split_offer(o)[1].split()[0]) > float(x[_split_offer(o)[0]].split()[0])]
+    got += [f"more current at {_and(more)}"] if more else []
+    lost = [_short(o) for o in before if _split_offer(o)[0] not in y]
+    return (_and(got) if got else "another list") + " back" + (f" (in place of {_and(lost)})" if lost else "")
+
+
 def _find_return(transitions, states, names):
-    """After a port leaves, does the others' full offer come back, and how fast."""
+    """After a port leaves, does the others' full offer come back, and how fast. -> the findings and the (cause, unit)
+    whose list change they tell."""
     alone = {}
     for s in states:
         on = [u for u, level in s["ports"].items() if level != "off"]
         if len(on) == 1 and s["consistent"]:
-            alone.setdefault(on[0], set()).add(s["variants"][0]["w"][on[0]])
+            v = s["variants"][0]
+            alone.setdefault(on[0], []).append((v["w"][on[0]], v["offers"][on[0]]))
     back, not_back = {}, {}
     for t in transitions:
         if t["action"] != "detach" or t["part"] != "cover" or t["failed"]:
             continue
         for u, e in t["units"].items():
-            full = alone.get(u)
-            if e["role"] != "other" or not full or e["w_before"] is None or e["w_after"] is None or e["w_before"] >= min(full):
+            if e["role"] != "other" or u not in alone or e["w_before"] is None or e["w_after"] is None:
                 continue
-            left = sum(1 for x, level in t["after"].items() if level != "off")
-            if left != 1:
+            if sum(1 for level in t["after"].values() if level != "off") != 1:
                 continue
-            (back if e["w_after"] in full else not_back).setdefault((t["actor"], u), []).append((e["total_ms"], e["w_after"]))
-    out = [f"After {names[a]} leaves, {names[u]} gets its full {v[0][1]:g} W back: {span_text(stats([x for x, _ in v]))} "
-           f"after {names[a]}'s Rd is off." for (a, u), v in sorted(back.items())]
-    if len(back) > 2 and len({v[0][1] for v in back.values()}) == 1:
-        times = stats([x for v in back.values() for x, _ in v])
-        out = [f"After a port leaves, the other one in use gets its full {next(iter(back.values()))[0][1]:g} W back: "
-               f"{span_text(times)} after the Rd of the leaving port is off ({len(back)} pairs of ports)."]
-    out += [f"After {names[a]} leaves, {names[u]} stays at {v[0][1]:g} W: its full offer did not come back within the step (n={len(v)})."
-            for (a, u), v in sorted(not_back.items())]
-    return out
+            watts, lists = min(w for w, _ in alone[u]), [offers for _, offers in alone[u]]
+            lower = e["w_before"] < watts
+            changed = e["offers_after"] in lists and (e["offers_before"] != e["offers_after"]
+                                                      or (e["epr_after"] and e["epr_before"] is False))
+            if e["w_after"] >= watts and (lower or changed):
+                back.setdefault((t["actor"], u), []).append((e, lower))
+            elif e["w_after"] < watts and lower:
+                not_back.setdefault((t["actor"], u), []).append(e)
+    out, told = [], set()
+    pooled = [v for v in back.values() if all(lower and e["offers_before"] == e["offers_after"] for e, lower in v)]
+    if len(back) > 2 and len(pooled) == len(back) and len({v[0][0]["w_after"] for v in back.values()}) == 1:
+        times = stats([e["total_ms"] for v in back.values() for e, _ in v])
+        out.append(f"After a port leaves, the other one in use gets its full {next(iter(back.values()))[0][0]['w_after']:g} W "
+                   f"back: {span_text(times)} after the Rd of the leaving port is off ({len(back)} pairs of ports).")
+        back = {}
+    for (a, u), seen in sorted(back.items()):
+        watts, k, n = seen[0][0]["w_after"], sum(lower for _, lower in seen), len(seen)
+        took = span_text(stats([e["total_ms"] for e, _ in seen]))
+        words = Counter(_came_back(e["offers_before"], e["offers_after"], e["epr_before"], e["epr_after"])
+                        for e, _ in seen if e["offers_before"] != e["offers_after"] or (e["epr_after"] and e["epr_before"] is False))
+        if k == n:
+            out.append(f"After {names[a]} leaves, {names[u]} gets its full {watts:g} W back: {took} after {names[a]}'s Rd is off.")
+            continue
+        told.add((a, u))
+        what = words.most_common(1)[0][0] if words else "the same list"
+        was = sorted({e["w_before"] for e, lower in seen if lower})
+        how = (f"In {k} of {n} its watts came back too ({', '.join(f'{w:g}' for w in was)} to {watts:g} W); in the other "
+               f"{n - k} it had {watts:g} W all along." if k else f"It had {watts:g} W all along (n={n}).")
+        out.append(f"After {names[a]} leaves, {names[u]} has its full list again, with {what}: {took} after {names[a]}'s Rd "
+                   f"is off. {how}")
+    out += [f"After {names[a]} leaves, {names[u]} stays at {v[0]['w_after']:g} W: its full offer did not come back within "
+            f"the step (n={len(v)})." for (a, u), v in sorted(not_back.items())]
+    return out, told
 
 
 def _find_cuts(timing, names):
@@ -924,19 +1158,29 @@ def diff_words(a, b):
     return "; ".join(parts) or "the same offers in another order"
 
 
-def _find_changes(transitions, names):
-    """What a cause changed in another port's offers, when its watts alone do not say."""
+def _find_changes(transitions, names, told=()):
+    """What a cause changed in another port's offers, when its watts alone do not say. told = the (actor, unit) pairs
+    whose list on a leave is said already."""
     seen = {}
     for t in transitions:
         if t["part"] in ("race", "followup") or t["failed"]:
             continue
         for u, e in t["units"].items():
             a, b = e["offers_before"], e["offers_after"]
-            if e["role"] != "other" or a is None or b is None or a == b or e["w_before"] != e["w_after"]:
+            flipped = None not in (e["epr_before"], e["epr_after"]) and e["epr_before"] != e["epr_after"]
+            if e["role"] != "other" or a is None or b is None or (a == b and not flipped) or e["w_before"] != e["w_after"]:
                 continue   # a change in watts is in the map and the diagram
-            key = (t["cause"], u, e["w_after"], diff_words(a, b))
-            seen[key] = seen.get(key, 0) + 1
-    return [f"{cause}: {names[u]}'s list changes at the same {w:g} W ({what}) (n={n})." for (cause, u, w, what), n in list(seen.items())[:12]]
+            if t["action"] == "detach" and (t["actor"], u) in told:
+                continue
+            x, y = [_split_offer(o)[0] for o in a], [_split_offer(o)[0] for o in b]
+            new, gone = [_short(o) for o in b if _split_offer(o)[0] not in x], [_short(o) for o in a if _split_offer(o)[0] not in y]
+            swapped = f"{_and(new)} in place of {_and(gone)}" if new and gone else None
+            what = ([swapped or diff_words(a, b)] if a != b else []) + (
+                [f"EPR-capable bit {'set' if e['epr_after'] else 'cleared'}"] if flipped else [])
+            many = seen.setdefault((t["cause"], u, e["w_after"]), Counter())
+            many[", ".join(what)] += 1
+    return [f"{cause}: {names[u]}'s list changes at the same {w:g} W: "
+            + "; ".join(f"{what} (n={n})" for what, n in many.most_common()) + "." for (cause, u, w), many in list(seen.items())[:12]]
 
 
 def _find_slowest(timing, names):
@@ -953,9 +1197,9 @@ def _races(transitions, observations, states, names):
     known = {tuple(s["ports"].values()): s for s in states}
     out = []
     for o in observations:
-        if o["part"] != "race":
-            continue
         t = transitions[o["index"]]
+        if o["part"] != "race" or t["left"]:
+            continue
         ref = known.get(o["state"])
         race = {"n": o["n"], "cause": t["cause"], "state": state_text(names, o["state"]), "seen": watts_text(names, o["obs"]),
                 "expected": None, "same": None, "settled": o["settled"]}
@@ -1002,15 +1246,28 @@ def analyse(data, rows):
         findings.append(f"{len(unsettled)} step{'s were' if len(unsettled) > 1 else ' was'} still changing after 15 s: "
                         + "; ".join(f"step {t['n']}, {t['cause']}" for t in unsettled[:6])
                         + (f"; and {len(unsettled) - 6} more" if len(unsettled) > 6 else "") + ".")
-    failed = [t for t in transitions if t["failed"]]
+    for u in names:
+        gone = [t for t in transitions if u in t["left"]]
+        if gone:
+            findings.append(f"{names[u]} left the charger by itself {len(gone)} time{'s' if len(gone) > 1 else ''} (step "
+                            f"{', '.join(str(t['n']) for t in gone[:8])}; the K2: {gone[0]['left'][u]}). The walk went on with "
+                            "it off, and those steps are not counted.")
+    failed = [t for t in transitions if t["failed"] and not t["left"]]
     if failed:
         findings.append(f"{len(failed)} action{'s' if len(failed) > 1 else ''} did not go through: "
                         + "; ".join(f"step {t['n']}, {t['cause']}" for t in failed[:6]) + ".")
-    findings += _find_order(states, observations, names)
+    rule, explained = _history(transitions, observations, states, names)
+    findings += [rule] if rule else []
+    findings += _find_order([s for s in states if s not in explained], observations, names)
+    refused = [t for t in transitions if t["refused"]]
+    if refused:
+        findings.append(f"The K2 refused {len(refused)} action{'s' if len(refused) > 1 else ''} in a race, and the walk went on: "
+                        + "; ".join(f"step {t['n']}, {', '.join(cause_text(names, u, a) for u, a in t['refused'])}"
+                                    for t in refused[:6]) + ".")
     findings += _find_pairs(states, observations, names)
     findings += _find_count(states, observations, names)
-    findings += _find_return(transitions, states, names)
-    findings += _find_changes(transitions, names)
+    returned, told = _find_return(transitions, states, names)
+    findings += returned + _find_changes(transitions, names, told)
     findings += _find_cuts(timing, names)
     findings += _find_dips(transitions, names)
     findings += _find_moves(timing, names)

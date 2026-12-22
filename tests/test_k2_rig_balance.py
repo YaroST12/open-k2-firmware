@@ -4,6 +4,7 @@
 explorer and every finding it may report, with the findings each charger must not get."""
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -91,6 +92,45 @@ class Words(unittest.TestCase):
     def test_one_changed_offer_and_a_new_one(self):
         self.assertEqual(balance.diff_words(["fixed 5 V 3 A"], ["fixed 5 V 2 A", "fixed 9 V 2 A"]),
                          "fixed 5 V 3 A to 2 A; gained fixed 9 V 2 A")
+
+
+class Joins(unittest.TestCase):
+    """What the second port got, by what the first had done: the shape of two Baseus 140W runs, where no time limit holds."""
+
+    def test_released_times_that_overlap_make_no_threshold(self):
+        def join(since, w, level="idle"):
+            return {"since": since, "level": level, "w": (60.0, w), "n": 1}
+        joins = [join(s, 40.05) for s in (2.3, 6.3)] + [join(s, 60.0) for s in (8.8, 11.2, 12.8, 13.8, 15.0, 15.8)]
+        joins += [join(s, 40.05) for s in (8.4, 11.6, 18.7)]
+        said = balance._after_release(joins, lambda w: f"{w[1]:g} W", (60.0, 60.0))
+        self.assertEqual(said, "after the first released it, 40.05 W in 3 of 3 up to 8.4 s after; from 8.8 to 18.7 s after, "
+                               "60 W in 6 of 8 and 40.05 W at 11.6 and 18.7 s, so there is no fixed time")
+
+
+class Returns(unittest.TestCase):
+    """A port had its watts all along and only its list came back: say what came back."""
+
+    def test_what_came_back_is_named(self):
+        full = ["fixed 5 V 3 A", "fixed 20 V 3 A", "pps 5-21 V 3 A"]
+        shared = ["fixed 5 V 3 A", "fixed 12 V 3 A", "fixed 20 V 3 A", "pps 5-16 V 3 A"]
+        states = [{"ports": {"A": "off", "B": "idle"}, "consistent": True,
+                   "variants": [{"w": {"A": None, "B": 60.0}, "offers": {"A": None, "B": full}}]}]
+
+        def left(before_w, offers):
+            e = {"role": "other", "w_before": before_w, "w_after": 60.0, "offers_before": offers, "offers_after": full,
+                 "epr_before": False, "epr_after": True, "total_ms": 1500.0}
+            return {"action": "detach", "part": "cover", "failed": False, "actor": "A", "after": {"A": "off", "B": "idle"},
+                    "units": {"B": e}}
+        lower = ["fixed 5 V 3 A", "fixed 20 V 2 A"]
+        out, told = balance._find_return([left(60.0, shared), left(40.05, lower)], states, {"A": "A", "B": "B"})
+        self.assertEqual(told, {("A", "B")})
+        self.assertIn("After A leaves, B has its full list again, with the EPR-capable bit and PPS 5-21 V back", out[0])
+        self.assertIn("(in place of 12 V and PPS 5-16 V)", out[0])
+        self.assertIn("In 1 of 2 its watts came back too (40.05 to 60 W); in the other 1 it had 60 W all along.", out[0])
+        out, told = balance._find_return([left(60.0, shared)], states, {"A": "A", "B": "B"})
+        self.assertIn("It had 60 W all along (n=1).", out[0])
+        out, told = balance._find_return([left(40.05, lower)], states, {"A": "A", "B": "B"})
+        self.assertEqual((out[0].split(":")[0], told), ("After A leaves, B gets its full 60 W back", set()))
 
 
 class Findings(unittest.TestCase):
@@ -233,6 +273,38 @@ class Sim(unittest.TestCase):
         self.assertNotIn("fixed priority", text)
         self.assertTrue(any(not s["consistent"] for s in b["states"]))
 
+    def history(self, window):
+        env = SimEnv("history")
+        env.window = window
+        rc, env, said, d, b = run("history", self.tmp / f"h{window}", "--repeats", "3", env=env)
+        self.assertEqual((rc, d["status"]), (0, "ok"), d["reason"])
+        return "\n".join(b["findings"]), b
+
+    def test_a_split_by_what_the_first_port_did_is_named_with_its_bounds(self):
+        text, b = self.history(4.0)
+        self.assertIn("With two ports in use the offers depend on what happened before, and it is settled when the second port "
+                      "attaches", text)
+        self.assertRegex(text, r"the second port to attach gets 60 W in (\d+) of \1 where the first had not asked for its best "
+                               r"since it attached; 40 W in (\d+) of \2 where the first held its best; after the first released it, ")
+        bounds = re.search(r"40 W in (\d+) of \1 up to ([\d.]+) s after, 60 W in (\d+) of \3 from ([\d.]+) s after", text)
+        self.assertLess(float(bounds[2]), 4.0)
+        self.assertGreater(float(bounds[4]), 4.0)
+        self.assertIn("stays until a port leaves", text)
+        self.assert_none(text, "the order or the history matters", "no simple rule", "differed between visits", "fixed time")
+        when = [v.get("when", "") for s in b["states"] if not s["consistent"] for v in s["variants"]]
+        self.assertTrue(any("B attached: A held its best" in w for w in when), when)
+        self.assertTrue(any("A had not asked" in w for w in when), when)
+
+    def test_a_split_by_what_the_first_port_holds(self):
+        text, b = self.history(0.5)
+        self.assertRegex(text, r"40 W in (\d+) of \1 where the first held its best; after the first released it, 60 W in (\d+) of \2, ")
+
+    def test_no_simple_rule_is_said_so(self):
+        text, b = self.history(None)
+        self.assertIn("no simple rule", text)
+        self.assertNotIn("it is settled when", text)
+        self.assertIn("the offers differed between visits", text)
+
     def test_a_split_by_what_is_asked(self):
         text, b, d = self.findings("request")
         self.assertIn("What the ports ask changes the split", text)
@@ -301,7 +373,7 @@ class Sim(unittest.TestCase):
             for _, words in env.log:
                 if words in QUIET:
                     continue
-                self.assertRegex(words, r"^(pd attach|pd release|pd detach|reboot|pd request [1-7] --confirm)$")
+                self.assertRegex(words, r"^(pd attach|pd release|pd detach|reboot|pd request 1|pd request [1-7] --confirm)$")
 
     def test_the_run_ends_with_every_port_at_5_v(self):
         rc, env, said, d, b, out = self.get("even")
@@ -356,6 +428,71 @@ class Stops(unittest.TestCase):
         self.assertGreater(d["duration_s"], 60)
         self.assertEqual(b["run"]["minutes"], 2)
         self.assertEqual(len([s for s in d["steps"] if s["action"] == "race"]), 2)
+
+    def test_an_idle_port_stays_attached_past_30_s_after_a_release(self):
+        env = SimEnv("even")
+        rc, env, said, d, b = run("even", self.tmp / "o", env=env)
+        self.assertEqual((rc, d["status"]), (0, "ok"), d["reason"])
+        sent = [w for _, w in env.log]
+        end = next(i for i, w in enumerate(sent) if w == "pd release")
+        self.assertIn("pd request 1", sent[:end])
+        self.assertEqual(set(sent[end:]) - {"pd release", "pd attach", "lease", "state", "pd status"}, set(), "release only at the end")
+        self.assertFalse([t for t in b["transitions"] if t["left"]])
+        for port in ("1-1", "1-2"):   # a bare release is still what ends the run: the K2 leaves 30 s later
+            self.assertIn(port, env.unused)
+
+    def test_a_port_that_leaves_by_itself_is_noticed_with_the_reason(self):
+        env = SimEnv("even")
+        send, done = env.run, []
+
+        def forgets(port, words):
+            res = send(port, words)
+            if words == ["pd", "request", "1"] and not done:   # this K2 lets go at once, hold or not
+                done.append(port)
+                env.held.discard(port)
+                env.unused[port] = env.t + 0.5
+            return res
+        env.run = forgets
+        rc, env, said, d, b = run("even", self.tmp / "o", env=env)
+        self.assertEqual((rc, d["status"]), (0, "ok"), d["reason"])
+        unit = {"1-1": "A", "1-2": "B"}[done[0]]
+        gone = [t for t in b["transitions"] if t["left"]]
+        self.assertEqual(len(gone), 1)
+        self.assertEqual(gone[0]["left"], {unit: "Contract released: Rd off, unused for 30 s"})
+        self.assertEqual(gone[0]["after"][unit], "off")
+        text = "\n".join(b["findings"])
+        self.assertIn(f"{unit} left the charger by itself 1 time", text)
+        self.assertIn("unused for 30 s", text)
+        self.assertNotIn("did not go through", text)
+        self.assertNotIn("supply", text)
+        self.assertTrue(any("left the charger by itself" in n for n in d["notes"]), d["notes"])
+        self.assertEqual(env.held, set())
+
+    def test_a_refusal_in_a_race_is_recorded_and_the_walk_goes_on(self):
+        env = SimEnv("even")
+        pair, turned = env.pair, []
+
+        def scan(port1, words1, port2, words2, gap_s):
+            for i, (port, words) in enumerate(((port1, words1), (port2, words2))):
+                if words == ["pd", "detach"] and not turned:
+                    turned.append(port)
+                    other = env.run(*((port2, words2) if i == 0 else (port1, words1)))
+                    no = (5, None, "refused: pd detach: a run or scan owns the ports; nothing changed")
+                    return [no, other] if i == 0 else [other, no]
+            return pair(port1, words1, port2, words2, gap_s)
+        env.pair = scan
+        rc, env, said, d, b = run("even", self.tmp / "o", "--races", "8", env=env)
+        self.assertTrue(turned, "no race tried a detach")
+        self.assertEqual((rc, d["status"]), (0, "ok"), d["reason"])
+        self.assertEqual(len([s for s in d["steps"] if s["action"] == "race"]), 8)
+        text = "\n".join(b["findings"])
+        self.assertIn("The K2 refused 1 action in a race, and the walk went on", text)
+        self.assertNotIn("did not go through", text)
+        t = next(t for t in b["transitions"] if t["refused"])
+        self.assertIn("(refused)", t["cause"])
+        unit = t["refused"][0][0]
+        self.assertEqual(t["after"][unit], t["before"][unit], "a refused action changes nothing")
+        self.assertEqual(env.held, set())
 
     def test_vbus_over_the_abort_limit_stops_the_run(self):
         env = SimEnv("even")

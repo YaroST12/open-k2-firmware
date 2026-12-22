@@ -982,8 +982,9 @@ python3 tools/k2_rig.py balance --a <id> --b <id> [--c <id>] --name-a C1 --name-
 - `watch` attaches every unit at 5 V, sends nothing more, and records until Ctrl-C, then releases. Plug other devices
   into the charger by hand (a phone on its USB-A port, say); what each K2 sees shows as events under the `watch` step.
 - Requests only take offers the unit lists at that moment, SPR unless `--epr`, never above the unit's request ceiling.
-- Every end, a failure and Ctrl-C included, leaves both units attached at 5 V (`pd release`; `pd attach` for a detached
-  one). A unit that does not answer is named: check it by hand (`k2_remote.py --k2 <id> pd release`). A reboot the run
+- Every end, a failure and Ctrl-C included, leaves the units attached at 5 V and released (`pd attach` for a detached
+  one, then `pd release` for all: an attach on an attached unit is a hold, which the next run refuses). A unit that does
+  not answer is named: check it by hand (`k2_remote.py --k2 <id> pd release`). A reboot the run
   did not ask for, or a lost link, fails the run; the partial report is written.
 - `run.json` is written at the start, after each step and at the end. After a kill that skips the cleanup (`kill -9`),
   `report` and `view` work on what was recorded and say `unfinished`. The recorders may still run and a unit may still
@@ -1012,11 +1013,14 @@ python3 tools/k2_rig.py balance --a <id> --b <id> [--c <id>] --name-a C1 --name-
 `balance` walks the states of each port and records what every change does to every port.
 
 - Port states: off, attached at 5 V, holding its best fixed offer (of the list it has at that moment); `--mid` adds 9 V;
-  `--epr` allows offers above 20 V. Actions: `pd attach`, `pd request`, `pd release`, `pd detach` (a reboot on firmware
-  without it). Nothing else is sent, so the run does only what a normal device does.
+  `--epr` allows offers above 20 V. Actions: `pd attach`, `pd request`, `pd detach` (a reboot on firmware without it).
+  Nothing else is sent, so the run does only what a normal device does. Going back to 5 V is `pd request 1`, a contract
+  the host still holds: 30 s after a bare `pd release` the K2 takes its own Rd off. `pd release` comes only at the end.
+  A K2 that leaves by itself anyway (its log says why) is recorded, taken as off, and that step is not counted.
 - The walk takes the least visited transition next, `--repeats` times each (default 3), or stops after `--minutes`. Then
   `--races` pairs of actions on two ports 0 to 1500 ms apart (default 10). `--seed` repeats a run. The plan and its
   expected time are printed before anything starts, progress after each step.
+- In a race, an action the K2 refuses (exit 5) is recorded and the walk goes on; three refusals in a row end the run.
 - A step ends when no port had an event and VBUS was steady for 1.5 s (at least 2 s, at most 15 s). A port that holds
   its best offer asks again when its list changes. Power is sampled at 50 Hz; unchanged samples fold.
 - Safety: VBUS over 37.8 V (INA226) or 55 V (INA237, INA228) stops the run. A port that stays under 4 V for 15 s is
@@ -1029,6 +1033,11 @@ python3 tools/k2_rig.py balance --a <id> --b <id> [--c <id>] --name-a C1 --name-
 - A VBUS dip goes down more than 0.3 V (2.5% at high levels), stays at 4 V or over and comes back. It is not a
   reaction: it is given beside the timing row (lowest V, how long, when after the trigger), and the findings say by the
   dipping port's level and by the other port's action when it happens. Samples are 20 ms apart, so it may be deeper.
+- Where two ports in use were offered different watts at different visits, the findings try simple rules on the history
+  (the second port to attach gets less: always; when the first holds its best offer then; has asked for it since it
+  attached; or released it less than some time before) and give the best with its count and the steps that do not fit,
+  or say that no simple rule fits (under 90 %, under 4 visits, or more than two splits). The power map shows each
+  variant with its condition and the watts of the ports together.
 - The K2 draws no current. A charger that re-balances on measured current looks static here.
 
 ### T20 hardware plan summary

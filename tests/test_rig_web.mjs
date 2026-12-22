@@ -284,6 +284,19 @@ test("power map: every state of two ports, the differing one marked, the rest as
   assert.ok(!html.includes("<i>C1"), "a port name is escaped");
 });
 
+test("power map: a cell with two ports in use leads with the total, and a variant says when", () => {
+  const b = balance();
+  b.states[1].variants[0].w = { A: 60, B: 40.05 };
+  b.states[1].variants[0].when = "<b> attached while A held its best";
+  b.states[1].variants[1].w = { A: 60, B: 60 };
+  const html = B.mapHtml(b);
+  assert.match(html, /<b class="total">100 W total<\/b>/);
+  assert.match(html, /<b class="total">120 W total<\/b>/);
+  assert.match(html, /&lt;b&gt; attached while A held its best/);
+  b.states[0].variants[0].w = { A: 100, B: null };
+  assert.doesNotMatch(B.mapHtml(b).split("</td>").find((c) => c.includes("B off")) || "", /total/);
+});
+
 test("three ports give one map per state of the third", () => {
   const b = balance();
   b.units.push("C");

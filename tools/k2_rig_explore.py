@@ -32,11 +32,12 @@ class Tail:
     """One recording as it grows: what the unit saw last, and when."""
 
     def __init__(self, path):
-        self.files = [[path / "trace.jsonl", 0, b""], [path / "power.jsonl", 0, b""], [path / "boot.jsonl", 0, b""]]
+        self.files = [[path / f"{stem}.jsonl", 0, b""] for stem in ("trace", "power", "boot", "log")]
         self.timeline = pd_trace.Timeline()
         self.active = 0.0          # wall time of the newest event
         self.vbus, self.vmax = None, 0
         self.words, self.asked, self.held = [], None, None   # the offer list, the last Request, the contract
+        self.left = None           # the K2's own words for taking its Rd off
 
     def poll(self):
         for f in self.files:
@@ -69,6 +70,8 @@ class Tail:
             self.timeline = pd_trace.Timeline()
         elif kind == "trace":
             self.trace(r, wall)
+        elif kind == "log" and r.get("text", "").startswith(balance.LEFT_LOG):
+            self.left, self.held, self.active = r["text"].removeprefix("[PD] "), None, max(self.active, wall)
 
     def trace(self, r, wall):
         typ, raw = r.get("type"), r.get("raw")
@@ -111,6 +114,7 @@ class Explorer(rig.Rig):
                      "epr": epr, "covered": 0, "total": 0}
         self.level, self.tails, self.fails, self.next_lease = {}, {}, 0, 0.0
         self.recovered = set()
+        self.left = {}             # units that left by themselves since the last step row
 
     def run_record(self, label, status, reason):
         return dict(super().run_record(label, status, reason), balance=dict(self.info))
@@ -138,6 +142,12 @@ class Explorer(rig.Rig):
             self.next_lease = self.env.now() + rig.LEASE_S
         for unit, tail in self.tails.items():
             tail.poll()
+            why, tail.left = tail.left, None
+            if why and self.level.get(unit, "off") != "off":
+                self.level[unit] = "off"
+                self.detached.add(unit)
+                self.left[unit] = why
+                self.note(f"step {self.n}: {self.who(unit)} left the charger by itself ({why}); the walk goes on with it off")
             limit = ABORT_MV.get(self.meta[unit]["ceiling_mv"], min(ABORT_MV.values()))
             if tail.vmax > limit:
                 raise rig.Failed(f"{self.who(unit)}: VBUS {tail.vmax / 1000:.2f} V is over the {limit / 1000:g} V abort limit")
@@ -151,7 +161,7 @@ class Explorer(rig.Rig):
         if action == "attach":
             return ["pd", "attach"]
         if action == "release":
-            return ["pd", "release"]
+            return list(rig.BACK_TO_5V)
         if action == "detach":
             return ["reboot"] if unit in self.no_pd_detach else ["pd", "detach"]
         args = {"mv": MID_MV} if action == "mid" else {}
@@ -182,7 +192,7 @@ class Explorer(rig.Rig):
                 self.did(unit, action)
                 self.fails = 0
             except rig.Failed as e:
-                if action not in ("ask", "mid", "reask"):   # only a request may be turned down and the walk go on
+                if action not in ("ask", "mid", "reask", "release"):   # only a request may be turned down and the walk go on
                     raise
                 self.note(str(e))
                 self.fails += 1
@@ -191,8 +201,13 @@ class Explorer(rig.Rig):
             quiet, ms = self.settle()
             extra = {"settled": quiet, "settle_ms": ms}
         finally:
-            self.step_row(self.n, dict(step, **extra), "done", cmd, rc)
+            self.step_row(self.n, dict(step, **extra, **self.gone()), "done", cmd, rc)
         return rc == 0
+
+    def gone(self):
+        """For the step's row: who left by itself during it."""
+        left, self.left = self.left, {}
+        return {"left": left} if left else {}
 
     def note(self, text):
         if text not in self.notes:
@@ -310,7 +325,7 @@ class Explorer(rig.Rig):
         step = {"unit": None, "action": "race", "settle_s": 0,
                 "args": {"part": "race", "first": acts[0], "second": acts[1], "gap_ms": gap}}
         self.step_row(self.n, step, "sent")
-        rc, extra, reboots = 1, {}, []
+        rc, extra, reboots, refused = 1, {}, [], []
         try:
             for i, (a, w) in enumerate(zip(acts, words)):
                 if w == ["pd", "detach"]:
@@ -322,21 +337,31 @@ class Explorer(rig.Rig):
             for a, w, (code, _, err) in zip(acts, words, results):
                 if not code:
                     self.did(a["unit"], a["action"])
-                elif a["action"] in ("ask", "mid"):
+                    self.fails = 0
+                elif code == rig.REFUSED_RC or a["action"] in ("ask", "mid", "release"):
                     self.note(f"race {k}: {self.who(a['unit'])}: `{' '.join(w)}` turned down: exit {code} {err}".rstrip())
+                    refused.append(a["unit"])
+                    self.fails += 1
                 else:
                     raise rig.Failed(f"{self.who(a['unit'])}: `{' '.join(w)}` failed: exit {code} {err}".rstrip())
             for unit, ask in reboots:
-                self.reboot_ends(unit, ask)
+                if unit in refused:   # no reboot came of it
+                    self.asked.remove(ask)
+                    self.unsure.discard(unit)
+                else:
+                    self.reboot_ends(unit, ask)
             for a in acts:
                 if a["action"] == "detach":
-                    self.detached.add(a["unit"])
+                    if a["unit"] not in refused:
+                        self.detached.add(a["unit"])
                     self.unsure.discard(a["unit"])
+            if self.fails >= FAILS:
+                raise rig.Failed(f"the K2s refused {self.fails} actions in a row, the last in race {k}")
             rc = 0
             quiet, ms = self.settle()
-            extra = {"settled": quiet, "settle_ms": ms}
+            extra = {"settled": quiet, "settle_ms": ms, **({"refused": refused} if refused else {})}
         finally:
-            self.step_row(self.n, dict(step, **extra), "done", [" ".join(w) for w in words], rc)
+            self.step_row(self.n, dict(step, **extra, **self.gone()), "done", [" ".join(w) for w in words], rc)
         return True
 
 
