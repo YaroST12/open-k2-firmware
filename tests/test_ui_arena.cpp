@@ -281,6 +281,9 @@ static void test_members_without_a_constructor_default_to_zero() {
     CHECK(default_is_zero<result_layout::CompactGrid>());
     CHECK(default_is_zero<result_layout::CompactLine>());
     CHECK(default_is_zero<battery::view::Rows>());
+    CHECK(default_is_zero<ripple::ColSpan>());
+    CHECK(default_is_zero<qrview::Plan>());
+    CHECK(default_is_zero<qrview::Look>());
 }
 
 int main() {

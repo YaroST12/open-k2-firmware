@@ -79,8 +79,9 @@ private:
     K2_BSS_OBJ(Elem, foot_elem_);
     ripple::Stats stats_ K2_BSS_ZERO;
 
-    std::array<ripple::ColSpan, kMaxPlotW> cols_ K2_BSS_ZERO;
-    std::array<ripple::ColSpan, kMaxPlotW> shown_ K2_BSS_ZERO;
+    using Columns = std::array<ripple::ColSpan, kMaxPlotW>;
+    K2_BSS_OBJ(Columns, cols_);
+    K2_BSS_OBJ(Columns, shown_);
 };
 
 }  // namespace k2
