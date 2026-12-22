@@ -462,6 +462,7 @@ and the curves the K2 stored.
 - **Open it** at <https://yarost12.github.io/open-k2-firmware/k2.html>. With WebUSB on, the K2 announces this page: desktop Chrome offers it when the K2 is plugged in. Locally: `make web` serves `tools/web` on http://localhost:8765/k2.html.
 - **Multi-port** (`k2multi.html`, linked from the dashboard): connect up to three K2s, one on each port of a charger, and watch it re-balance.
   The page shows one timeline, the react, renegotiate and dark times of each change, and the watts every port was offered. It exports JSON.
+  A charger offers more than 3 A only behind a 5 A cable: the **Cable** choice makes the K2 present one (needs a firmware with a port cable).
 - **Connect**: **Connect** uses WebHID (Settings > USB Link > HID). **Connect via WebUSB** uses the vendor interface (USB Link > WebUSB); it is the only way on Android Chrome.
 - **Terminal**: the `k2_remote.py` commands (state, pdos, emarker, identity, memory, press, page, stop, ...) with help, Tab completion, history and watch, plus Stop and key buttons for phones.
 - **Reports**: Charger library and Validate PD Spec read the K2's cards and draw the same report as the results page (one

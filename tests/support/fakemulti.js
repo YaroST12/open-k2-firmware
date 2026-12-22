@@ -7,6 +7,14 @@
   "use strict";
   function fixed(v, a) { return ((v * 20) << 10 | a * 100) >>> 0; }
   var FIVE = [fixed(5, 3)];
+  // what a port offers without a 5 A cable: every fixed level at 3 A at most (o.needCable)
+  function thin(list) { return list.map(function (w) { return (w & 0x3FF) > 300 ? (w - (w & 0x3FF) + 300) >>> 0 : w; }); }
+  // the EPR list behind an EPR cable: the SPR list zero padded to seven, then 28 V 5 A and 36 V 3.9 A
+  function eprOf(list) {
+    var w = list.slice();
+    while (w.length < 7) w.push(0);
+    return w.concat([fixed(28, 5), fixed(36, 3.9)]);
+  }
   // what a port offers by the ports in use: alone 100 W; with two in use port 1 keeps 65 W and port 2 drops to 30 W
   var LISTS = {
     full: FIVE.concat([fixed(9, 3), fixed(12, 3), fixed(15, 3), fixed(20, 5)]),
@@ -28,11 +36,16 @@
     this.ports = {};                  // port number -> the FakeK2 whose Rd the charger sees
     this.rule = o.rule || defaultRule;
     this.reactMs = o.reactMs === undefined ? 400 : o.reactMs;
+    this.needCable = !!o.needCable;   // more than 3 A, and EPR, only behind a presented cable
     this.cut = o.cut || {};           // port -> ms of VBUS cut when its list changes
     this.reset = o.reset || {};       // port -> true: a Hard Reset when its list changes
     this.sag = o.sag || {};           // port -> mV: VBUS sags to this for 200 ms, 50 ms after a change on another port
   }
   World.prototype.now = function () { return this.t; };
+  World.prototype.listFor = function (port) {
+    var list = this.rule(port, this.inUse());
+    return this.needCable && this.ports[port].cable === null ? thin(list) : list;
+  };
   World.prototype.later = function (ms, fn) { this.tasks.push({ at: this.t + ms, fn: fn }); };
   World.prototype.advance = function (ms) {
     var end = this.t + ms;
@@ -52,7 +65,7 @@
     used.forEach(function (port) {
       var k2 = self.ports[port];
       if (port === but) return;
-      var list = self.rule(port, used);
+      var list = self.listFor(port);
       if (self.sag[port]) {
         self.later(50, function () { k2.vbus(self.sag[port]); });
         self.later(250, function () { k2.vbus(5000); });
@@ -69,7 +82,7 @@
   World.prototype.join = function (port, k2) {
     var self = this;
     this.ports[port] = k2;
-    var list = this.rule(port, this.inUse());
+    var list = this.listFor(port);
     this.later(60, function () { if (self.ports[port] === k2) k2.vbus(5000); });
     this.later(160, function () { if (self.ports[port] === k2) { k2.cc(true); k2.caps(list); } });
     this.rebalance(port);
@@ -94,7 +107,10 @@
     this.version = o.version || "1.5.0-9-abc1234";
     this.monitor = o.monitor || 2;
     this.hwMinor = o.minor === undefined ? 3 : o.minor;
-    this.features = Object.assign({ detach: true, trace: true, lease: true, power: true }, o.features);
+    this.features = Object.assign({ detach: true, cable: true, trace: true, lease: true, power: true }, o.features);
+    this.cable = null;                 // the cable the port presents: null, a built-in id, "saved"
+    this.epr = [];                     // the EPR list the K2 read on this attach
+    this.takes = true;                 // false: the K2 answers Ok to a cable and keeps the old one
     this.inline = false;
     this.refuse = {};                  // cmd -> [status, payload]
     this.vendorId = 0x0716; this.productId = 0x5060; this.productName = "Open-K2";
@@ -116,6 +132,8 @@
     this.leaseS = 30;
     this.force = 0;
     this.detached = false;
+    this.cable = null;
+    this.epr = [];
   };
   FakeK2.prototype.millis = function () { return this.world.t - this.bootAt; };
   FakeK2.prototype.open = function () { this.opened = true; return Promise.resolve(); };
@@ -162,10 +180,22 @@
   };
   FakeK2.prototype.vbus = function (mv) { this.mv = mv; this.record(12, bytes(2, mv).concat([0, 0])); };
   FakeK2.prototype.cc = function (on) {
-    if (!on) { this.list = []; this.pos = 0; this.held = 0; }
+    if (!on) { this.list = []; this.epr = []; this.pos = 0; this.held = 0; }
     this.record(6, [on ? 1 : 2, on ? 1 : 0, 0]);
   };
-  FakeK2.prototype.levelOf = function (pos) { return ((this.list[pos - 1] >>> 10) & 0x3FF) * 50; };
+  FakeK2.prototype.word = function (pos) { return pos > 7 ? this.epr[pos - 1] : this.list[pos - 1]; };
+  FakeK2.prototype.levelOf = function (pos) { return ((this.word(pos) >>> 10) & 0x3FF) * 50; };
+  // EPR_Source_Capabilities in chunks, as the K2's own read in SPR mode sees it
+  FakeK2.prototype.eprCaps = function (words) {
+    var self = this, data = [];
+    words.forEach(function (w) { data = data.concat(bytes(4, w)); });
+    this.epr = words.slice();
+    for (var at = 0, n = 0; at < data.length; at += 26, n++) {
+      var head = 0x8000 | n << 11 | data.length, p = [0xE0].concat(bytes(2, 0x8000 | 17 | 7 << 12), bytes(2, head), data.slice(at, at + 26));
+      while ((p.length - 3) % 4) p.push(0);
+      self.record(1, p.concat([0, 0, 0, 0]));
+    }
+  };
   // the charger sends a list; the K2 answers it on its own with its held level, or 5 V
   FakeK2.prototype.caps = function (list) {
     var self = this;
@@ -174,12 +204,15 @@
     var pos = 1;
     for (var i = 0; i < list.length; i++) if (this.held && this.levelOf(i + 1) === this.held) pos = i + 1;
     this.world.later(10, function () { self.request(pos); });
+    // behind an EPR cable the K2 reads the EPR offers on its own, after the contract
+    if (this.world.needCable && this.cable === 1) this.world.later(400, function () { if (self.list.length) self.eprCaps(eprOf(self.list)); });
   };
   FakeK2.prototype.request = function (pos) {
     var self = this;
-    if (!this.list[pos - 1]) return;
-    var ma = this.list[pos - 1] & 0x3FF;
-    this.msg(false, 2 | 1 << 12, [(pos << 28 | ma << 10 | ma) >>> 0]);
+    if (!this.word(pos)) return;
+    var ma = this.word(pos) & 0x3FF, rdo = (pos << 28 | ma << 10 | ma) >>> 0;
+    if (pos > 7) this.msg(false, 9 | 2 << 12, [rdo, this.word(pos)]);
+    else this.msg(false, 2 | 1 << 12, [rdo]);
     this.world.later(30, function () { self.msg(true, 3); });
     this.world.later(80, function () {
       self.pos = pos;
@@ -211,11 +244,13 @@
     return Promise.resolve();
   };
   FakeK2.prototype.pdStatus = function () {
-    var mv = this.pos ? this.levelOf(this.pos) : 0, ma = this.pos ? (this.list[this.pos - 1] & 0x3FF) * 10 : 0;
+    var mv = this.pos ? this.levelOf(this.pos) : 0, ma = this.pos ? (this.word(this.pos) & 0x3FF) * 10 : 0;
     var p = [this.pos ? 5 : 0, 1, this.held ? 1 : 0, 0, this.pos].concat(bytes(2, mv), bytes(2, ma), bytes(4, 0));
     while (p.length < 27) p.push(0);
     p = p.concat([this.pos ? 1 : 0], bytes(2, mv), bytes(2, ma), [0]);
     if (this.features.detach) p.push(this.detached ? 1 : 0);
+    if (this.features.detach && this.features.cable) p.push(this.cable === null ? 0 : this.cable === "saved" ? 0xFF : this.cable + 1,
+                                                            this.cable === 1 && this.list.length ? 1 : 0);
     return p;
   };
   FakeK2.prototype.answer = function (cmd, p) {
@@ -246,7 +281,7 @@
         var pos = p[0];
         if (this.inline) return [3, [5]];
         if (this.levelOf(pos) > 5000 && !p[1]) return [5];
-        if (!this.list[pos - 1]) return [3, [2]];
+        if (!this.word(pos)) return [3, [2]];
         this.held = this.levelOf(pos);
         this.world.later(3, function () { self.request(pos); });
         return ok();
@@ -257,6 +292,14 @@
         return ok();
       case 0x48:
         if (this.inline) return [3, [5]];
+        var want = p.length > 5 && this.features.cable ? (p[5] ? p[5] - 1 : null) : this.cable;
+        if (want !== this.cable && this.takes) {   // open the CC, wait the gap, attach with the new cable
+          this.detached = true;
+          this.cable = want;
+          this.unplug();
+          this.world.later(300, function () { self.plug(); });
+          return ok(this.pdStatus());
+        }
         if (!this.world.ports[this.port]) this.world.later(1, function () { self.plug(); });
         this.detached = false;
         return ok(this.pdStatus());
@@ -301,7 +344,7 @@
     };
   }
 
-  var api = { World: World, FakeK2: FakeK2, fakeHid: fakeHid, LISTS: LISTS, fixed: fixed, defaultRule: defaultRule };
+  var api = { World: World, FakeK2: FakeK2, fakeHid: fakeHid, LISTS: LISTS, fixed: fixed, defaultRule: defaultRule, eprOf: eprOf };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.FakeMulti = api;
 })(this);

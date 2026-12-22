@@ -54,3 +54,47 @@ test("older firmware: no Detach button", { skip, timeout: 60000 }, async () => {
     assert.equal((await slot(page, 1)).detach, false);
   } finally { await close(); }
 });
+
+const pick = (page, n, value) => page.eval(`(function () { var e = document.querySelector('[data-slot="${n}"] .pick'); e.value = "${value}"; e.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+const cable = (page, n) => page.eval(`(function () { var s = document.querySelector('[data-slot="${n}"]'), q = function (c) { var e = s.querySelector(c); return e && !e.closest("[hidden]") ? e.textContent : null; };
+  var e = s.querySelector(".pick"); return { choice: e.closest("[hidden]") ? null : e.value, note: q(".cnote"), ask: q(".cq"), offers: q(".offers"), stored: localStorage.getItem("k2multi.cables") }; })()`);
+
+test("the cable: the 3 A line, a choice that asks, the 5 A and EPR offers, a 28 V request", { skip, timeout: 90000 }, async () => {
+  const { page, close } = await openPage({ k2s: [{ port: 1, plugged: true }], world: { needCable: true } }, { width: 1280, height: 900 });
+  try {
+    await page.until('document.querySelector(\'[data-slot="1"] .offered\').textContent === "best 60 W"', 20000, "3 A offers");
+    let c = await cable(page, 1);
+    assert.equal(c.choice, "none");
+    assert.equal(c.note, "No 5 A cable seen: the charger stays at 3 A. Choose a cable to present one.");
+    await pick(page, 1, "1");
+    c = await cable(page, 1);
+    assert.match(c.ask, /^Present EPR 50V 5A on .*\? The port re-attaches: power drops for a moment\.$/);
+    await click(page, 1, '[data-act="cno"]');
+    assert.equal((await cable(page, 1)).choice, "none", "Cancel keeps the port as it is");
+    await pick(page, 1, "1");
+    await click(page, 1, '[data-act="cyes"]');
+    await page.until('document.querySelector(\'[data-slot="1"] [data-req="8"]\')', 20000, "the 28 V offer");
+    await page.until('document.querySelector(\'[data-slot="1"] .cnote\').textContent === "The charger read this cable."', 20000, "the cable line");
+    c = await cable(page, 1);
+    assert.equal(c.choice, "1");
+    assert.equal(c.stored, "[1,null,null]");
+    await click(page, 1, '[data-req="8"]');
+    await click(page, 1, '[data-act="yes"]');
+    await page.until('document.querySelector(\'[data-slot="1"] .contract\').textContent === "28 V 5 A"', 20000, "28 V");
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 380, height: 800, deviceScaleFactor: 1, mobile: true });
+    await page.until("window.innerWidth === 380", 5000, "380 px");
+    assert.equal(await page.eval("document.documentElement.scrollWidth <= window.innerWidth"), true);
+    assert.deepEqual(page.errors, []);
+  } finally { await close(); }
+});
+
+test("older firmware: no cable choice, and the line says why", { skip, timeout: 60000 }, async () => {
+  const { page, close } = await openPage({ k2s: [{ port: 1, plugged: true, features: { cable: false } }], world: { needCable: true } }, { width: 1280, height: 900 });
+  try {
+    await page.until('document.querySelector(\'[data-slot="1"] .offered\').textContent === "best 60 W"', 20000, "connected");
+    const c = await cable(page, 1);
+    assert.equal(c.choice, null);
+    assert.equal(c.note, "No 5 A cable seen: the charger stays at 3 A. To present a cable, update the K2 firmware.");
+    assert.deepEqual(page.errors, []);
+  } finally { await close(); }
+});

@@ -28,11 +28,41 @@
   var DIP = "a VBUS dip, no new list";
   var METHODS = ["nothing", DIP, "new list, contract kept", "new list, contract changed", "VBUS moved, no new list", "supply cut",
                  "supply cut, Rp gone", "Hard Reset"];
-  var OWN = { attach: "own attach", detach: "own detach", request: "own ask", release: "own release" };
+  var OWN = { attach: "own attach", cable: "own attach", detach: "own detach", request: "own ask", release: "own release" };
   var VBUS_RES_MS = 50;            // the ring records VBUS at most every 50 ms
   var BUSY_MS = 1500, BUSY_MAX_MS = 3000;   // no readout polls this long after wire traffic, and never longer than the second
   var POLL = { state: 1000, pd: 2000, keep: 2000, ping: 5000 };   // ms: 2.2 requests a second for each K2
   var EPR_BIT = 1 << 23;
+
+  // ---- the cable a port presents ----------------------------------------------------------------------------------------
+  // A charger offers more than 3 A only behind a 5 A cable, and the K2 can show one (the e-marker spoof). null = none, a
+  // number = a built-in (the firmware's ids and labels, src/pd/emrec.cpp kBuiltins; the test pins this list to it),
+  // "saved" = a saved clone armed on the K2, which this page does not offer.
+  var CABLES = [{ id: null, label: "None" }, { id: 1, label: "EPR 50V 5A" }, { id: 0, label: "generic 20V 5A" },
+                { id: 2, label: "Xiaomi 6A" }, { id: 4, label: "OnePlus 100W" }];
+  var SAVED = 0xFF, STATUS_CABLE = DETACH_LEN, STATUS_ASKED = DETACH_LEN + 1;
+  function cableLabel(id) {
+    if (id === "saved") return "saved cable";
+    var c = CABLES.filter(function (x) { return x.id === id; })[0];
+    return c ? c.label : "built-in " + id;
+  }
+  // PD_ATTACH [mv u16, ma u16, flags, cable?]: the cable byte absent = keep, 0 = none, n = built-in id n-1.
+  function attachPayload(mv, cable) {
+    var p = [mv & 255, mv >> 8, 0, 0, 0];
+    return cable === undefined ? p : p.concat([cable === null ? 0 : cable + 1]);
+  }
+  // PD_TRIGGER_STATUS bytes 34 (the same encoding, 0xFF = a saved clone) and 35 (the charger asked the cable on this attach).
+  // A shorter reply = firmware without them: it could drop a cable byte and attach bare, so none is ever sent there.
+  function cableOf(status) {
+    if (status.length <= STATUS_CABLE) return undefined;
+    var c = status[STATUS_CABLE];
+    return c === SAVED ? "saved" : c ? c - 1 : null;
+  }
+  // the charger offers no fixed level above 3 A: it sees no 5 A cable
+  function threeAmpOnly(words) {
+    var fixed = fixedOffers(words, Infinity);
+    return fixed.length > 0 && fixed.every(function (f) { return f.ma <= 3000; });
+  }
 
   // ---- clock ----------------------------------------------------------------------------------------------------------
   // K2 ms to page ms for one boot. A sample's hi = receive time - K2 time: a report arrives late, never early, so the
@@ -131,6 +161,8 @@
     this.vbus = [];
     this.spans = [];               // [from, to] page ms the K2 was connected; to = null while it is
     this.words = [];               // the charger's list now (positions kept)
+    this.epr = null;               // {spr, words}: the last EPR list and the SPR list it belongs to
+    this.cable = undefined;        // the cable the port presents, as last read
     this.contract = null;
     this.pending = null;
     this.eprMode = false;
@@ -175,6 +207,7 @@
   Track.prototype.reboot = function (k) {
     this.clocks.push(new Clock());
     this.words = []; this.contract = null; this.pending = null; this.eprMode = false; this.ext = null; this.freshCaps = null; this.off = null;
+    this.epr = null; this.cable = undefined;
     this.emit(k, "reboot", {});
   };
   // One Black Box record as P.parseBbRecords gives it, at K2 ms k.
@@ -204,7 +237,7 @@
   Track.prototype.rx = function (k, r) {
     var type = r.header & 0x1F;
     if (r.header & 0x8000) { if (type === 17) this.extended(k, r); return; }
-    if (r.name === "Source_Capabilities") { this.eprMode = false; if (r.objects.length) this.offers(k, r.objects); }
+    if (r.name === "Source_Capabilities") { this.eprMode = false; if (r.objects.length) this.spr(k, r.objects); }
     else if (r.name === "PS_RDY" && this.pending) {
       var next = this.pending, was = this.contract;
       this.pending = null;
@@ -217,6 +250,17 @@
       var action = r.objects[0] >>> 24;
       if (action === 3 || action === 5) this.eprMode = action === 3;
     }
+  };
+  // The SPR list; the EPR offers read for that very list stay listed beside it.
+  Track.prototype.spr = function (k, objects) {
+    var held = this.epr;
+    if (held && held.spr.join() !== objects.join()) held = this.epr = null;
+    this.offers(k, held ? held.words : objects);
+  };
+  // the whole EPR list: positions 1-7 repeat the SPR one (zero padded), the EPR offers start at 8
+  Track.prototype.eprList = function (k, words) {
+    this.epr = words.length > 7 ? { spr: words.slice(0, 7).filter(Boolean), words: words.slice() } : null;
+    this.offers(k, words);
   };
   // EPR_Source_Capabilities arrives in chunks: [extended header u16][bytes], the Request Chunk bit marks our asks
   Track.prototype.extended = function (k, r) {
@@ -232,7 +276,7 @@
     var words = [];
     for (var i = 0; i + 4 <= size; i += 4) words.push(u32le(this.ext, 2 * i));
     this.ext = null;
-    if (this.eprMode) this.offers(k, words);
+    this.eprList(k, words);   // in EPR mode, and the K2's informational read in SPR mode
   };
   Track.prototype.tx = function (k, r) {
     if ((r.name !== "Request" && r.name !== "EPR_Request") || !r.objects.length) return;
@@ -253,7 +297,7 @@
   };
   Track.prototype.forget = function () {
     var k = this.events.length ? this.events[this.events.length - 1].k : 0;
-    this.gap = true; this.pending = null; this.eprMode = false; this.words = []; this.drop(k);
+    this.gap = true; this.pending = null; this.eprMode = false; this.words = []; this.epr = null; this.drop(k);
   };
 
   // ---- the changes ------------------------------------------------------------------------------------------------------
@@ -309,12 +353,13 @@
     var stays = seen.length > 0 && level - seen[seen.length - 1].mv > th;
     return seen.filter(function (s) { return s.mv - level > th || (stays && level - s.mv > th); })[0];
   }
-  function triggerText(what, mv) {
+  function triggerText(what, mv, cable) {
+    if (what === "cable") return cable === null ? "takes its cable away" : "presents " + cableLabel(cable);
     var v = mv ? " " + num(mv / 1000) + " V" : "";
     return what === "attach" ? "attaches" : what === "detach" ? "detaches" : what === "release" ? "releases to 5 V" : "requests" + v;
   }
   function triggersOf(ports, actions) {
-    var out = actions.map(function (a) { return { id: a.id, what: a.what, mv: a.mv, t: a.t, unc: a.unc, action: true }; });
+    var out = actions.map(function (a) { return { id: a.id, what: a.what, mv: a.mv, cable: a.cable, t: a.t, unc: a.unc, action: true }; });
     var cands = [];
     ports.forEach(function (p) {
       p.events.forEach(function (e) {
@@ -370,7 +415,8 @@
       contracts.forEach(function (e) { effect(e.t, e.unc); });
       inside.forEach(function (e) { if (e.ev === "attached" || e.ev === "vbus_back") effect(e.t, e.unc); });
     } else if (first === null && contracts[0] && contracts[0].ev === "contract_dropped") effect(contracts[0].t, contracts[0].unc);
-    var dark = on && !(own && trig.what === "detach") ? darkIn(port.vbus, trig.t, end) : null;
+    // a port that detaches or re-attaches by its own command is dark on purpose
+    var dark = on && !(own && (trig.what === "detach" || trig.what === "cable")) ? darkIn(port.vbus, trig.t, end) : null;
     var isDark = !!dark && (dark.ms > 0 || dark.open);
     if (isDark) { res.dark_ms = Math.round(dark.ms); res.dark_open = dark.open; }
     if (leaving) { res.method = "own detach"; return res; }
@@ -404,7 +450,7 @@
       var end = Math.min(limit, now);
       var units = ports.map(function (p) { return measure(p, t, end); });
       return { n: i + 1, t: t.t, unc_ms: Math.round(t.unc), id: t.id, what: t.what, mv: t.mv || null, source: t.action ? "page" : "K2",
-               title: names[t.id] + " " + triggerText(t.what, t.mv), open: now < limit, units: units,
+               title: names[t.id] + " " + triggerText(t.what, t.mv, t.cable), open: now < limit, units: units,
                attached: ports.filter(function (p) {
                  var mv = mvAt(p.vbus, end + 0.001), plug = lastBefore(p.events, end + 0.001, function (e) { return e.ev === "attached" || e.ev === "detached"; });
                  return mv !== null && mv >= DARK_MV && !(plug && plug.ev === "detached");
@@ -437,7 +483,9 @@
     this.info = null;
     this.state = null;
     this.status = null;
-    this.has = { detach: false, trace: false, lease: true, power: true };
+    this.has = { detach: false, cable: false, trace: false, lease: true, power: true };
+    this.cable = undefined;          // null, a built-in id or "saved"; undefined = the firmware has no port cable
+    this.asked = false;
     this.seq = null;
     this.wire = -1e9;                // page ms of the last PD or VBUS record
     this.due = {};
@@ -511,10 +559,11 @@
     var tr = this.track, st = await this.k2.state(), status = await this.pd();
     var words = [], list = await this.k2.pdos();
     list.pdos.forEach(function (d) { words.push(d.raw); });
+    var spr = words.slice();
     if (list.num_pdos) {
       try {
         var epr = await this.k2.eprInfo();
-        if (epr.ok && epr.raw_pdos.length > 7) words = epr.raw_pdos.slice();
+        if (epr.ok && epr.raw_pdos.length > 7) { words = epr.raw_pdos.slice(); tr.epr = { spr: spr, words: words }; }
       } catch (e) { if (!(e instanceof P.RemoteError || e instanceof P.FrameError)) throw e; }
     }
     this.state = st;
@@ -533,6 +582,14 @@
     this.has.detach = p.length >= DETACH_LEN;
     this.status = P.decodePdTrigger(p);
     this.status.detached = this.has.detach && !!p[DETACH_LEN - 1];
+    this.cable = cableOf(p);
+    this.has.cable = this.cable !== undefined;
+    this.asked = !!p[STATUS_ASKED];
+    var tr = this.track;
+    if (tr && tr.cable !== this.cable) {
+      if (tr.cable !== undefined) tr.emit(this.k2Now(), "cable", { cable: this.cable });
+      tr.cable = this.cable;
+    }
     return this.status;
   };
   Unit.prototype.inline = function () { return !!(this.state && this.state.link && this.state.link.inline); };
@@ -583,7 +640,8 @@
     this.actions = [];
     this.slots = [];
     for (var i = 0; i < MAX_SLOTS; i++)
-      this.slots.push({ id: String(i + 1), name: (env.names && env.names[i]) || "", unit: null, track: null, sig: null, info: null, confirmed: 0, doubt: false });
+      this.slots.push({ id: String(i + 1), name: (env.names && env.names[i]) || "", cable: env.cables && typeof env.cables[i] === "number" ? env.cables[i] : null,
+                        unit: null, track: null, sig: null, info: null, confirmed: 0, doubt: false });
     this.queue = Promise.resolve();
   }
   Rig.prototype.nameOf = function (s) { return s.name || "K2 " + s.id; };
@@ -654,6 +712,9 @@
       if (track.spans.length > 1) track.emit(u.k2Now(), "link_back", {});
       await u.begin();
       u.early.splice(0).forEach(function (x) { u.trace(x[0], x[1]); });
+      // a cable set elsewhere: the slot shows what the port presents
+      if (u.cable === "saved" || typeof u.cable === "number") slot.cable = u.cable;
+      else if (slot.cable === "saved") slot.cable = null;
       return { slot: slot };
     } catch (e) {
       if (u) await this.lose(u.device);
@@ -701,17 +762,40 @@
   };
 
   // ---- actions ----------------------------------------------------------------------------------------------------------
-  // what: "attach" | "detach" | "request" (arg = offer {pos, mv}) | "release". Resolves {ok} or {error}.
+  // The reply to a cable change may come before the K2 has attached again: watch until it has.
+  Rig.prototype.presented = async function (u, cable) {
+    for (var i = 0; i < 12; i++) {
+      await this.env.sleep(400);          // a few polls: the K2 negotiates meanwhile
+      await u.pd();
+      if (u.cable === cable && !u.status.detached) return true;
+    }
+    return false;
+  };
+  // what: "attach" | "cable" (arg = {cable}: present it, re-attaching) | "detach" | "request" (arg = offer {pos, mv}) |
+  // "release". Resolves {ok} or {error}. An attach presents the slot's cable where the firmware can.
   Rig.prototype.act = async function (id, what, arg) {
     var s = this.slot(id), u = s.unit;
     if (!u) return { error: "No K2 in this slot." };
     if (u.inline()) return { error: "Refused: a device is attached through this K2 (inline)." };
     if (what === "request" && arg.mv > u.ceilingMv()) return { error: "Above this K2's limit of " + num(u.ceilingMv() / 1000) + " V." };
     var tr = u.track, sentAt = this.env.now();
-    var mark = { id: id, what: what, mv: what === "request" ? arg.mv : null, boot: tr.boot(), sent: u.k2Now(), k: null };
+    if (what === "cable" && !u.has.cable) return { error: "This firmware cannot present a cable. Update it." };
+    var cable = what === "cable" ? arg.cable : s.cable;
+    var mark = { id: id, what: what, mv: what === "request" ? arg.mv : null, cable: cable, boot: tr.boot(), sent: u.k2Now(), k: null };
     u.wire = sentAt;   // hold the readout polls from the start
     try {
-      if (what === "attach") { tr.mark = mark; await u.k2.pdAttach(5000); }
+      if (what === "attach" || what === "cable") {
+        tr.mark = mark;
+        if (!u.has.cable) await u.k2.pdAttach(5000);
+        else {
+          // a plain attach keeps the port's cable; the byte goes along only to change it
+          var change = what === "cable" || (cable !== u.cable && cable !== "saved");
+          await u.link.call(P.CMD.PD_ATTACH, attachPayload(5000, change ? cable : undefined));
+          if (change && !(await this.presented(u, cable))) { tr.mark = null; return { error: "The K2 did not take the cable." }; }
+          if (change) s.cable = cable;
+          else await u.pd();
+        }
+      }
       else if (what === "request") await u.k2.pdRequest(arg.pos, { confirm: true });
       else if (what === "release") await u.k2.pdRelease();
       else if (what === "detach") {
@@ -725,7 +809,9 @@
       tr.mark = null;
       var why = ["", "", "a device is inline", "a run or scan owns the port", "this K2 is powered from that port", "the K2 holds its Rd fixed"];
       if (what === "detach" && e instanceof P.RemoteError && e.status === P.STATUS.BUSY && why[e.payload[0]]) return { error: "Detach refused: " + why[e.payload[0]] + "." };
-      return { error: e.message };
+      // a reason this page does not know yet is shown as its number
+      var reason = e instanceof P.RemoteError && e.payload && e.payload.length && e.payload[0] >= P.PD_ERRS.length;
+      return { error: e.message + (reason ? " (reason " + e.payload[0] + ")" : "") };
     }
     this.actions.push(mark);
     if (this.actions.length > 500) this.actions.shift();
@@ -787,7 +873,7 @@
       }
       var known = k !== null;
       if (!known) k = a.sent;   // no record of it: the time the command was sent
-      return { id: a.id, what: a.what, mv: a.mv, t: k + clock.offset(k), unc: clock.unc(k) + (known ? 0 : 50) };
+      return { id: a.id, what: a.what, mv: a.mv, cable: a.cable, t: k + clock.offset(k), unc: clock.unc(k) + (known ? 0 : 50) };
     }).filter(Boolean);
   };
   Rig.prototype.changes = function () {
@@ -804,7 +890,7 @@
       p.events.forEach(function (e) {
         if (e.ev === "caps" || e.ev === "lost" || e.ev === "vbus_back" || e.ev === "soft_reset") return;
         var d = { t: Math.max(sec(e.t), 0), unit: p.id, event: e.ev, text: eventText(e) };
-        ["old", "new", "old_w", "new_w", "pos", "mv", "ma"].forEach(function (n) { if (e[n] !== undefined) d[n] = e[n]; });
+        ["old", "new", "old_w", "new_w", "pos", "mv", "ma", "cable"].forEach(function (n) { if (e[n] !== undefined) d[n] = e[n]; });
         data.events.push(d);
       });
       p.spans.forEach(function (span) {
@@ -831,6 +917,7 @@
       case "contract_made": case "contract_changed": case "contract_kept": return e.ev.replace("_", " ") + ": " + contractText(e);
       case "vbus_cut": return "VBUS under 4 V";
       case "hard_reset": case "soft_reset": return e.text;
+      case "cable": return "cable: " + cableLabel(e.cable);
       default: return e.ev.replace(/_/g, " ");
     }
   }
@@ -841,20 +928,21 @@
     return {
       tool: "k2multi", dark_under_mv: DARK_MV, vbus_resolution_ms: VBUS_RES_MS,
       ports: this.slots.filter(function (s) { return s.track; }).map(function (s) {
-        return { id: s.id, name: s.name || "K2 " + s.id, hw: s.info.hw, chip: s.info.monitor, firmware: s.info.version, trace: !s.unit || s.unit.has.trace };
+        return { id: s.id, name: s.name || "K2 " + s.id, hw: s.info.hw, chip: s.info.monitor, firmware: s.info.version, trace: !s.unit || s.unit.has.trace,
+                 cable: s.track.cable === undefined ? null : cableLabel(s.track.cable) };
       }),
       changes: changes.map(function (c) { var o = {}; for (var k in c) o[k] = c[k]; o.t = sec(c.t); return o; }),
       sharing: sharing(changes),
       events: [].concat.apply([], ports.map(function (p) {
         return p.events.map(function (e) {
           var o = { t: sec(e.t), unc_ms: Math.round(e.unc), port: p.id, event: e.ev };
-          ["new", "new_w", "pos", "mv", "ma", "own", "text"].forEach(function (n) { if (e[n] !== undefined) o[n] = e[n]; });
+          ["new", "new_w", "pos", "mv", "ma", "own", "text", "cable"].forEach(function (n) { if (e[n] !== undefined) o[n] = e[n]; });
           return o;
         });
       })).sort(function (a, b) { return a.t - b.t; })
     };
   };
 
-  return { MAX_SLOTS: MAX_SLOTS, DARK_MV: DARK_MV, METHODS: METHODS, POLL: POLL, Clock: Clock, Track: Track, Rig: Rig, analyze: analyze, sharing: sharing,
+  return { MAX_SLOTS: MAX_SLOTS, DARK_MV: DARK_MV, METHODS: METHODS, CABLES: CABLES, cableLabel: cableLabel, threeAmpOnly: threeAmpOnly, POLL: POLL, Clock: Clock, Track: Track, Rig: Rig, analyze: analyze, sharing: sharing,
            pdoText: pdoText, offeredW: offeredW, fixedOffers: fixedOffers, contractText: contractText, num: num };
 });
