@@ -395,7 +395,7 @@ bool same_results(const Card& prev, const Card& run);
 void fold_repeat(const Card& prev, Card& c);
 
 namespace detail {
-constexpr uint16_t dv_round(unsigned mv) { return uint16_t((mv + 50) / 100); }
+[[gnu::noinline]] constexpr uint16_t dv_round(unsigned mv) { return uint16_t((mv + 50) / 100); }
 using le::get16, le::get32, le::put16, le::put32;
 }  // namespace detail
 
