@@ -275,7 +275,8 @@ def list_errors(nm_sized, list_text, limit=12):
       - a P entry (pin, deadline code) must lie inside the hot block (__hot_start..__hot_end);
       - an H entry (sampled code, heat > 0) must lie below the window end, 0x08040000: the window is full when one does not,
         and the message names the coldest ones past it.
-    A name that matches no function is the list's staleness (list_coverage reports it). Unlisted code past the window is
+      - a P entry must match a function: a rename (a namespace or a signature change) drops the pin without a word.
+    An H name that matches no function is the list's staleness (list_coverage reports it). Unlisted code past the window is
     not an error; its biggest members are listed as info (the profile has no samples there)."""
     funcs = list_functions(nm_sized)
     sym = {}
@@ -284,18 +285,24 @@ def list_errors(nm_sized, list_text, limit=12):
         if len(f) == 3 and f[2] in ("__hot_start", "__hot_end"):
             sym[f[2]] = int(f[0], 16)
     entries = [f.split() for f in list_text.splitlines() if f.split("#", 1)[0].split()[:1] in (["P"], ["H"])]
-    pins_out, past = [], []
+    pins_out, past, pins_gone = [], [], []
     listed = set()
     for kind, heat, size, name in (e[:4] for e in entries):
         listed.add(name.split(".")[0])
         if zw_place.DENY.match(name):   # never placed by design (systick::delay_*: a busy loop timed against flash speed)
             continue
-        for a, s in funcs.get(name.split(".")[0], []):
+        hits = funcs.get(name.split(".")[0], [])
+        if kind == "P" and not hits:
+            pins_gone.append(name)
+        for a, s in hits:
             if kind == "P" and not (sym.get("__hot_start", 0) <= a and a + s <= sym.get("__hot_end", 0)):
                 pins_out.append((float(heat), a, s, name))
             elif kind == "H" and a + s > FAST_FLASH_END:
                 past.append((float(heat), a, s, name))
     errs = []
+    if pins_gone:
+        errs.append(f"{len(pins_gone)} P-listed (pinned) names match no function: renamed, inlined or removed; fix the line in "
+                    "tools/zw_hot.txt:\n    " + "\n    ".join(pins_gone[:limit]))
     if pins_out:
         errs.append(f"{len(pins_out)} P-listed (pinned) functions lie outside the hot block 0x{sym.get('__hot_start', 0):08x}.."
                     f"0x{sym.get('__hot_end', 0):08x}:\n    " + "\n    ".join(
