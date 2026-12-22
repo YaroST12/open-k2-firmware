@@ -72,7 +72,7 @@ Home > Lines > Numbers > Graph > Ripple > Link > Tools > Log > K2 > (Home)
  Lines ........ D+, D-, CC1, CC2 levels, Rp, PD revision
  Numbers ...... every reading in a grid
  Graph ........ power, VBUS, IBUS, energy trends; entered: Zoom
- Ripple ....... VBUS / IBUS scope
+ Ripple ....... VBUS ripple scope
  Link ......... Charger, Cable and Sink slices; OK on a slice opens its actions:
    Charger        Reset & re-read, Spec & offers, Scan protocols, Validate PD Spec, Library
    Cable          Reset & re-read, Read e-marker, Save cable, Library, Spoof as...
@@ -244,7 +244,15 @@ Read-only. Use it to see whether a charger is waiting, which CC line the cable u
 
 ### Ripple
 
-The VBUS / IBUS ripple scope with its channel, time base and an automatic or free trigger. Entered, OK is Set / Hold.
+A small oscilloscope for the ripple on VBUS. The top line shows peak to peak and the frequency, with RMS below. They cover the last half second.
+Entered, OK opens the settings and a long OK holds the picture.
+
+- **Time / div** and **Scale** follow the signal in Auto. The chips show the values in use, with an `A` in front for Auto.
+- **Trigger** Auto keeps a repeating signal still. Free shows each capture as it comes.
+- **Envelope** keeps every place the trace has been in dark green, so a rare spike stays visible.
+- `PA1 < floor` means there is no more ripple than the K2's own noise. `PA1 clipped` means the ripple is too large to measure.
+- The millivolts are those at the K2's pin PA1. Their ratio to VBUS is not measured yet, so use them to compare, not as a VBUS figure.
+- The K2 sees ripple up to about 500 kHz. Faster switching ripple and edge spikes need a real oscilloscope.
 
 ### Link
 
