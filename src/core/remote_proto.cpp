@@ -830,7 +830,8 @@ size_t encode_pd_trigger(std::span<uint8_t> out, const PdTriggerSnapshot &s) {
         K2_F(T, ma, 2), K2_F(T, hard_resets, 4), K2_F(T, source_hard_resets, 4), K2_F(T, pin, 1),
         K2_F(T, trial_line, 1), K2_F(T, trial_moves, 1), K2_F(T, auto_hold, 1), K2_F(T, obs_flags, 1),
         K2_F(T, obs_pos, 1), K2_F(T, obs_mv, 2), K2_F(T, obs_ma, 2), K2_F(T, con_valid, 1),
-        K2_F(T, con_mv, 2), K2_F(T, con_ma, 2), K2_F(T, cut_line, 1), K2_F(T, detached, 1)>.data());
+        K2_F(T, con_mv, 2), K2_F(T, con_ma, 2), K2_F(T, cut_line, 1), K2_F(T, detached, 1),
+        K2_F(T, cable, 1), K2_F(T, cable_asked, 1)>.data());
 }
 
 size_t encode_pd_detach(std::span<uint8_t> out, const PdDetachResult &r) {

@@ -539,7 +539,8 @@ void reread_take_over();
 // in the survey's order, 220 ms between messages, bounded by kSurveyWireMs. Never attaches (no Rd, no Request): false when
 // there is no Ready contract, a sink inline, the PD-silent mode, or anything else owns the wire. The answer is in
 // reread_status() (ok_mask / notsup_mask / skipped_mask) once it is no longer running.
-bool survey_wire_start(std::uint8_t mask);
+// auto_read: the run is the attach's own auto read, which `pd detach` ends instead of being refused by it.
+bool survey_wire_start(std::uint8_t mask, bool auto_read = false);
 // Ends the survey's wire run now (the auto read lost the link to a load or a tool): the next message is not sent. Sends nothing,
 // touches no Rd and no contract (the survey never made any), and is safe when no run is going.
 void survey_wire_abort();
@@ -585,6 +586,12 @@ bool debug_pin(std::uint8_t line);
 // A charger-test run takes over the Ra mode that is on (the mode then survives the run's unit detaches, as after a START's
 // rd_for_run(true)). ra_set(false) hands it back, so a run that drops the Ra for its Legacy units calls this after each ra_set(true).
 void ra_run_own();
+// The Ra as the port's cable (core/port_cable.cpp): it survives the source's detaches and does not hold the K2's own read of
+// the charger back. ra_port() is false again once anything takes the Ra off; ra_port_forget() hands a standing Ra to a new owner.
+void ra_port_own();
+void ra_port_forget();
+bool ra_port();
+bool cable_asked();   // the source sent SOP' to an armed identity on this attach
 // The run is over: ownership goes, the Ra mode stays on (the next real detach drops it).
 void ra_run_release();
 // A real CC-level detach for `debug detach`: every owner of Rd is dropped (sink, re-read, run Rd, forced line, Ra), Rd goes
@@ -594,6 +601,8 @@ bool cc_detach();
 // `pd detach`: cc_detach() that holds. The CC path stays open and no scan, wake or Rd write ends it; only a run or `pd attach`
 // presenting the Rd (rd_for_run / unit_attach) or a reboot does. A lone read (re-read, Identify, cable read, listen) is refused
 // meanwhile. Nothing is sent. The caller gives what only it knows (runs, inline latch, the K2's supply); the driver adds its own.
+// The attach's auto read is not a reason to refuse: it is aborted (core/survey.cpp then forgets it). A read the user or the host
+// started (pd-reread, a Refresh, Identify, Read cable, listen) is.
 // Refused = nothing changed. cmd_detached_ms() is millis() at the moment the path opened.
 pd::CmdDetach cmd_detach(pd::CmdDetachFacts outside);
 bool cmd_detached();

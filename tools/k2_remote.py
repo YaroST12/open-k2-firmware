@@ -64,7 +64,7 @@ CMD_USB_LINK = 0x46  # USB / Thunderbolt link from sniffed PD
 CMD_PD_REREAD = 0x47  # [op, mask] source-cap re-read (PD mode): 0 status, 1 start + mask, 2 abort, 5 Ra mode on/off
 CMD_PD_RELEASE = 0x44       # back to 5 V
 CMD_PD_DETACH = 0x4F       # no payload: Rd and Ra off, held until `pd attach` -> [result, t_ms u32, vbus_mv u16]; refused = Busy + [result]
-CMD_PD_ATTACH = 0x48       # [target_mv u16] [target_ma u16] [flags: bit0 confirm] -> trigger snapshot; default 5000 mV, above that needs the flag; refused inline / busy = status + [pd::Err]
+CMD_PD_ATTACH = 0x48       # [target_mv u16] [target_ma u16] [flags: bit0 confirm] [cable u8, optional: 0 none, n built-in n-1; absent = keep] -> trigger snapshot; default 5000 mV, above that needs the flag; refused inline / busy = status + [pd::Err]
 CMD_PD_HANDBACK = 0x49     # optional [flags]: bit0 confirm -> [HandbackVerdict]; lab hand-back (arms the automatic one early)
 CMD_APPLE_READ = 0x4A      # lab-only Apple charger readout (SVID 0x05AC): [1] arm + re-request the current contract, [0, part] header (part 0) or one field (1..6)
 CMD_STOP = 0x4B            # no payload, no confirm: cancel a charger test, stop FC (measured 5 V release), release PD, disarm a spoof -> [active mask, vbus_mv i32, fc_release_busy]
@@ -282,7 +282,9 @@ def page_name(i):
 
 # include/k2/pd/pd_sink.hpp / pd_identify.hpp enums, in order
 PD_ERRS = ["ok", "no source caps", "bad PDO position", "over the voltage cap", "voltage outside the PDO range",
-           "inline: a live sink is attached", "busy", "PDO advertises no current"]
+           "inline: a live sink is attached", "busy", "PDO advertises no current",
+           "a spoof is armed on the K2 (`emarker spoof off` or `stop` first)",   # 8..11: `pd attach --cable`
+           "through a cable: the charger has to be straight in the top plug", "the K2 is powered from this port", "pinned Rd"]
 PD_ERR_INLINE = PD_ERRS.index("inline: a live sink is attached")   # pd::Err::Inline, carried by refusals' payload byte 0
 PD_ERR_BUSY = PD_ERRS.index("busy")   # pd::Err::Busy: the status name already says it, so the text adds only the reason below
 # pd::BusyWhy in order (include/k2/pd/pd_sink.hpp): the optional second payload byte of a refused PD_REQUEST
@@ -435,6 +437,8 @@ class RemoteError(RuntimeError):
                      else " (the K2 is not passive: a protocol scan is running, or the port is not idle)")
         if cmd == CMD_EMARKER_PROBE and status == STATUS_BAD_ARG and payload and 0 < payload[0] < len(RA_PROBE_ARG_ERRORS):
             text += f" ({RA_PROBE_ARG_ERRORS[payload[0]]})"
+        if cmd == CMD_PD_ATTACH and payload and payload[0] >= len(PD_ERRS):
+            text += f" (reason {payload[0]})"
         if cmd in (CMD_PD_REQUEST, CMD_PD_RESET, CMD_PD_RELEASE, CMD_PD_ATTACH) and payload and payload[0] < len(PD_ERRS) and payload[0]:
             if payload[0] != PD_ERR_BUSY:
                 text += f" ({PD_ERRS[payload[0]]})"
@@ -1263,7 +1267,11 @@ def decode_pd_trigger(p):
             "contract": ({"mv": u16(28), "ma": u16(30)} if p[27] else None) if len(p) >= 32 else None,
             # the line our Rd is held on after the source cut VBUS and kept its Rp (pattern vbus-cut-rp-stays); absent before: 0
             "cut_line": p[32] if len(p) >= 33 else 0,
-            "detached": bool(p[33]) if len(p) >= 34 else False}   # detached by `pd detach` (absent before: False)
+            "detached": bool(p[33]) if len(p) >= 34 else False,   # detached by `pd detach` (absent before: False)
+            # the e-marker identity the K2 presents (`pd attach --cable`, or a spoof armed on the K2) and whether the charger
+            # asked it (SOP') on this attach; absent before: none, not asked
+            "cable": cable_name(p[34]) if len(p) >= CABLE_TRIGGER_LEN else "none",
+            "cable_asked": bool(p[35]) if len(p) >= CABLE_TRIGGER_LEN + 1 else False}
 
 
 MATCH_VERDICTS = ["no-caps", "no-request", "outside-caps", "wants-higher-v", "current-limited",
@@ -2433,6 +2441,27 @@ BUILTIN_NAMES = {"generic": 0, "epr-50v": 1, "generic-epr": 1, "xiaomi-6a": 2, "
 DIALOG_BUILTINS = (1, 2, 4)                        # the ids the charger-test START dialog lists (3 is a retired alias of 4)
 
 
+CABLE_TRIGGER_LEN = 35        # PD_TRIGGER_STATUS shorter than this: firmware without `pd attach --cable`
+CABLE_OTHER = 0xFF            # an armed identity that is not a built-in (a saved clone)
+CABLE_NAMES = {0: "generic", 1: "epr-50v", 2: "xiaomi-6a", 4: "oneplus"}   # the spelling `--cable` takes back
+
+
+def cable_name(byte):
+    """The port's cable byte (0 none, n = built-in id n-1, 0xFF another identity) as text."""
+    if byte == 0:
+        return "none"
+    return "other" if byte == CABLE_OTHER else CABLE_NAMES.get(byte - 1, str(byte - 1))
+
+
+def parse_port_cable(text):
+    """`pd attach --cable`: 'none', a built-in spelling or its id, with or without 'builtin:' -> the wire byte, or None."""
+    t = text.strip().lower()
+    if t == "none":
+        return 0
+    bid = parse_builtin(t.partition(":")[2] if t.startswith(("builtin:", "built-in:")) else t)
+    return None if bid is None else (4 if bid == 3 else bid) + 1
+
+
 def parse_builtin(text):
     """'4', 'oneplus-mag' ... -> the built-in id, or None when `text` is no built-in spelling (the id is not range-checked by name)."""
     t = text.strip().lower()
@@ -2995,6 +3024,11 @@ def cmd_state(link, a):
         cal = _state_part(link, 4, decode_calibration)
         if cal is not None:
             out["cal"] = cal
+        try:   # the port's cable rides the trigger snapshot
+            pd = decode_pd_trigger(link.call(CMD_PD_TRIGGER_STATUS).payload)
+            out.update({"cable": pd["cable"], "cable_asked": pd["cable_asked"]})
+        except (RemoteError, FrameError):
+            pass
     return out
 
 
@@ -6243,6 +6277,9 @@ def cmd_pd(link, a):
         if mv > DEFAULT_CEILING_MV:
             mv = min(mv, link_ceiling_mv(link))
         payload = mv.to_bytes(2, "little")
+        cable = getattr(a, "cable", None)
+        if cable is not None:
+            return {"pd_cmd": sub, "target_mv": mv, "target_ma": ma, **_pd_attach_cable(link, cable, mv, ma, confirm)}
         if ma > 0 or confirm:
             payload += ma.to_bytes(2, "little")
         if confirm:
@@ -6251,6 +6288,34 @@ def cmd_pd(link, a):
         return {"pd_cmd": sub, "target_mv": mv, "target_ma": ma, **st}
     st = decode_pd_trigger(link.call(CMD_PD_TRIGGER_STATUS).payload)
     return {"pd_cmd": sub, **st}
+
+
+CABLE_ATTACH_S = 6.0       # the detach gap (1.5 s), the attach and the contract
+CABLE_SETTLE_S = 1.0       # a one-wire cable is seen 0.5 s after the attach and drops the identity
+
+
+def _pd_attach_cable(link, text, mv, ma, confirm, sleep=time.sleep, clock=time.monotonic):
+    """`pd attach --cable`: never attaches without the cable silently. The K2 answers before the detach gap is over, so the
+    state is polled until the port is attached, then once more; -> the trigger snapshot. Raises FcRefused."""
+    want = parse_port_cable(text)
+    if want is None:
+        raise FcRefused("--cable takes none or a built-in cable: " + ", ".join(CABLE_NAMES.values()) + " (or its id 0..4)")
+    if len(link.call(CMD_PD_TRIGGER_STATUS).payload) < CABLE_TRIGGER_LEN:
+        raise FcRefused("--cable is not supported by this firmware")
+    payload = mv.to_bytes(2, "little") + ma.to_bytes(2, "little") + bytes([1 if confirm else 0, want])
+    st = decode_pd_trigger(link.call(CMD_PD_ATTACH, payload).payload)
+    deadline = clock() + CABLE_ATTACH_S
+    while (st["detached"] or st["state"] != "ready") and clock() < deadline:
+        sleep(0.2)
+        st = decode_pd_trigger(link.call(CMD_PD_TRIGGER_STATUS).payload)
+    if st["detached"]:
+        raise FcRefused("pd attach --cable: the port is still detached (see the log)")
+    sleep(CABLE_SETTLE_S)
+    st = decode_pd_trigger(link.call(CMD_PD_TRIGGER_STATUS).payload)
+    if st["cable"] != cable_name(want):
+        raise FcRefused(f"pd attach: the cable '{cable_name(want)}' was dropped, the port has '{st['cable']}' "
+                        "(through a cable? the charger has to be straight in the top plug; see the log)")
+    return st
 
 
 def cmd_identify_device(link, a, sleep=time.sleep, clock=time.monotonic):
@@ -7068,7 +7133,8 @@ def _render(name, r):
                 + (f" Rd trying CC{r['trial_line']}" if r.get("trial_line") else "")   # the direct-plug schedule is live on that line
                 + (f" line_moves={r['trial_moves']}" if r.get("trial_moves") else "")
                 + (f" VBUS cut, Rd held on CC{r['cut_line']}" if r.get("cut_line") else "")
-                + (" detached by command (`pd attach` ends it)" if r.get("detached") else ""))
+                + (" detached by command (`pd attach` ends it)" if r.get("detached") else "")
+                + (f" cable={r['cable']}{' (charger asked it)' if r.get('cable_asked') else ''}" if r.get("cable", "none") != "none" else ""))
     if name == "pd-reread":
         extra = " attaching" if r.get("attaching") else (" no contract" if r.get("attach_failed") else "")
         extra += " ra" if r.get("ra") else ""
@@ -7610,6 +7676,9 @@ def build_parser():
     sa.add_argument("mv", type=int, nargs="?", default=5000, help="target voltage in mV (default 5000)")
     sa.add_argument("ma", type=int, nargs="?", default=0, help="target current in mA (default 0 = PDO max)")
     sa.add_argument("--confirm", action="store_true", help="allow a voltage above 5 V (the same flag as `pd request`)")
+    sa.add_argument("--cable", metavar="NAME", help="the cable the port shows the charger: none, epr-50v, xiaomi-6a, oneplus, "
+                                                    "generic (or the built-in id); kept over `pd detach` / `pd attach`, cleared by "
+                                                    "`none`, `stop` and a reboot; the charger has to be straight in the top plug")
     _add_lease_args(sa)
     so = spds.add_parser("oppo-probe", help="lab only: the OnePlus brick handshake (SVID 0x22D9) as a phone runs it - DR_Swap to "
                                             "host, AUTH with 4 random words (the reply is recorded, never checked), POWER, EXAPDO, "
@@ -7632,7 +7701,8 @@ def build_parser():
     _add_lease_args(sp)
     spds.add_parser("detach", help="take the Rd and Ra off the charger, as a pulled cable looks, and stay off until `pd attach` (or "
                                    "a run on the K2, or a reboot). From any contract, nothing is sent. Refused inline, during a run or "
-                                   "scan, on a K2 powered from that port or with a pinned Rd (--json: result, reason); exit 5 then, and "
+                                   "scan (the K2's own read after an attach is aborted instead), on a K2 powered from that port or with a "
+                                   "pinned Rd (--json: result, reason); exit 5 then, and "
                                    "on a firmware without it (result not-supported)")
     spds.add_parser("status", help="trigger engine state")
     si = sub.add_parser("identify-device", help="ask the attached device for its identity (idle CC only)")

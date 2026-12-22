@@ -413,7 +413,7 @@ pd::SvWhy Ui::auto_read_block(bool asked, bool spoof_ok) const {
     // pd::kSopQuietMs: the survey's SOP questions share the transmitter with the spoof's answers): the read is not ours. A spoof
     // armed with no SOP' traffic (no Ra, nobody asks the cable) blocks nothing.
     if (port_owner_busy() || busy_why(asked) != BusyWhy::None || fusb302::busy_why() != pd::BusyWhy::None || (!spoof_ok && !survey::sop_quiet()) ||
-        fusb302::ra_active() || present_.ra_phase())
+        (fusb302::ra_active() && !fusb302::ra_port()) || present_.ra_phase())   // the port's own cable is no reason
         return pd::SvWhy::ChargerTest;
     return pd::SvWhy::None;
 }

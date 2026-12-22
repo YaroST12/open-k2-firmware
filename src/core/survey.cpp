@@ -59,7 +59,7 @@ void begin(SvAct a, std::uint32_t now) {
     case SvAct::Caps: break;   // the Refresh already asked; service() waits for rescan to finish
     case SvAct::Wire: {
         const std::uint8_t mask = g_st.s.wire_mask();
-        g_st.wire_started = fusb302::survey_wire_start(mask);
+        g_st.wire_started = fusb302::survey_wire_start(mask, g_st.auto_run);
         if (!g_st.wire_started) {
             K2LOG("[SURVEY] wire refused\n");
             g_st.s.finish(now);
@@ -180,6 +180,16 @@ void start_auto(std::uint32_t now) {
 void poll(bool charger_test, pd::SvWhy block) {
     const std::uint32_t now = systick::millis();
     g_st.sopp.see(emk_spoof::frames(), now);
+    // `pd detach` took the attach: the read ends here (the driver already aborted its wire run) and leaves no memory, so the next
+    // attach is read as any other (a session change seen mid-run would skip it for kAutoLostMs).
+    if (fusb302::cmd_detached()) {
+        if (g_st.s.running()) K2LOG("[SURVEY] read stopped: pd detach\n");
+        g_st.s.clear();
+        g_st.wire_started = g_st.auto_run = g_st.unlogged = false;
+        g_st.session = fusb302::session();
+        g_st.auto_ = pd::AutoRead{};
+        return;
+    }
     pd::AutoIn in;
     in.session = fusb302::session();
     in.contract = owns_contract();

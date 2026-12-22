@@ -1696,6 +1696,72 @@ class ActivePd(unittest.TestCase):
         e = kr.RemoteError(kr.STATUS_NEED_CONFIRM, kr.CMD_PD_ATTACH, bytes([0]))
         self.assertIn("needs --confirm", str(e))
 
+    # ---- `pd attach --cable` ----
+    class CableLink:
+        """PD_TRIGGER_STATUS answers from a list (the last one repeats); PD_ATTACH answers the first one still detached."""
+        def __init__(self, *status):
+            self.status, self.calls = list(status), []
+
+        def call(self, cmd, data=b""):
+            self.calls.append((cmd, bytes(data)))
+            if cmd == kr.CMD_PD_ATTACH:
+                return types.SimpleNamespace(payload=self.status[0])
+            return types.SimpleNamespace(payload=self.status.pop(0) if len(self.status) > 1 else self.status[0])
+
+    @staticmethod
+    def snap(cable=0, asked=0, detached=0, state=5, length=36):
+        return (bytes([state]) + bytes(32) + bytes([detached, cable, asked]))[:length]
+
+    def cable_attach(self, link, text="epr-50v", **kw):
+        now = iter(range(1000))
+        return kr._pd_attach_cable(link, text, 5000, 0, False, sleep=lambda s: None, clock=lambda: next(now) * 0.5)
+
+    def test_attach_cable_sends_the_byte_and_waits_for_the_attach(self):
+        link = self.CableLink(self.snap(detached=1, cable=2, state=0), self.snap(detached=1, cable=2, state=0),
+                              self.snap(cable=2, state=3), self.snap(cable=2, asked=1))
+        r = self.cable_attach(link)
+        self.assertEqual(link.calls[0], (kr.CMD_PD_TRIGGER_STATUS, b""))   # asked before a byte an old K2 would ignore
+        self.assertEqual(link.calls[1], (kr.CMD_PD_ATTACH, (5000).to_bytes(2, "little") + bytes([0, 0, 0, 2])))
+        self.assertEqual((r["cable"], r["cable_asked"], r["detached"], r["state"]), ("epr-50v", True, False, "ready"))
+        self.assertIn("cable=epr-50v (charger asked it)", kr.render("pd", {"pd_cmd": "attach", **r}))
+
+    def test_attach_cable_is_never_silently_dropped(self):
+        old = self.CableLink(self.snap(length=34))
+        with self.assertRaisesRegex(kr.FcRefused, "not supported by this firmware"):
+            self.cable_attach(old)
+        self.assertNotIn(kr.CMD_PD_ATTACH, [c for c, _ in old.calls])
+        dropped = self.CableLink(self.snap(), self.snap(cable=2, state=3), self.snap(cable=0))
+        with self.assertRaisesRegex(kr.FcRefused, "'epr-50v' was dropped"):
+            self.cable_attach(dropped)
+        stuck = self.CableLink(self.snap(cable=2, detached=1, state=0))
+        with self.assertRaisesRegex(kr.FcRefused, "still detached"):
+            self.cable_attach(stuck)
+        with self.assertRaisesRegex(kr.FcRefused, "--cable takes"):
+            self.cable_attach(self.CableLink(self.snap()), "5a")
+
+    def test_cable_words_and_bytes(self):
+        for text, byte in (("none", 0), ("generic", 1), ("epr-50v", 2), ("builtin:epr-50v", 2), ("1", 2), ("xiaomi-6a", 3),
+                           ("oneplus", 5), ("3", 5), ("4", 5)):
+            self.assertEqual(kr.parse_port_cable(text), byte, text)
+        self.assertIsNone(kr.parse_port_cable("saved:1"))
+        self.assertEqual([kr.cable_name(b) for b in (0, 1, 2, 3, 5, 0xFF)],
+                         ["none", "generic", "epr-50v", "xiaomi-6a", "oneplus", "other"])
+        a = kr.build_parser().parse_args(["pd", "attach", "--cable", "none"])
+        self.assertEqual((a.pd_cmd, a.cable, a.mv), ("attach", "none", 5000))
+        for n, name in ((34, "none"), (36, "epr-50v")):
+            self.assertEqual(kr.decode_pd_trigger(self.snap(cable=2, length=n))["cable"], name)
+
+    def test_attach_cable_refusals_name_the_reason(self):
+        for code, text in ((8, "spoof is armed"), (9, "straight in the top plug"), (10, "powered from this port"), (11, "pinned Rd"),
+                           (40, "(reason 40)")):
+            self.assertIn(text, str(kr.RemoteError(kr.STATUS_BUSY, kr.CMD_PD_ATTACH, bytes([code]))))
+
+    def test_pd_err_names_cover_the_firmware_enum(self):
+        import re
+        hdr = (ROOT / "include/k2/pd/pd_sink.hpp").read_text()
+        enum = re.search(r"enum class Err[^{]*\{([^}]*)\}", hdr).group(1).split(",")
+        self.assertEqual(len(enum), len(kr.PD_ERRS))
+
     def test_detach_word(self):
         link = self.Link({kr.CMD_PD_DETACH: bytes([0]) + (123456).to_bytes(4, "little") + (20010).to_bytes(2, "little")})
         r = kr.cmd_pd(link, self.args(pd_cmd="detach"))

@@ -1924,6 +1924,9 @@ static void test_auto_read_gate() {
     CHECK_EQ(int(ui.auto_read_block()), int(pd::SvWhy::None));
     g_stub.ra_on = true;
     CHECK_EQ(int(ui.auto_read_block()), int(pd::SvWhy::ChargerTest));
+    g_stub.ra_port = true;                                         // the port's own cable: the charger is read under it
+    CHECK_EQ(int(ui.auto_read_block()), int(pd::SvWhy::None));
+    g_stub.ra_port = false;
     g_stub.ra_on = false;
     g_stub.legacy_active = true;
     CHECK_EQ(int(ui.auto_read_block()), int(pd::SvWhy::ChargerTest));

@@ -806,8 +806,10 @@ void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_
     // Inline, the spoof answers only inside the run's window and only a frame the chip acknowledged (Auto-CRC on): the first
     // query arrives unacknowledged (the window opens on it), and an answer to a message the charger counts as lost would confuse it.
     // Never without Auto-CRC: the spoof's demand is what turns it on (pd::spoof_demand), so no Rd of ours = no answer.
-    if (sop != pd::Sop::Sop && g_st.sop_prime_hook && g_st.crc_on && (!inline_now() || iq().sopp_window(systick::millis())))
+    if (sop != pd::Sop::Sop && g_st.sop_prime_hook && g_st.crc_on && (!inline_now() || iq().sopp_window(systick::millis()))) {
+        g_st.cable_asked = true;
         g_st.sop_prime_hook(sop == pd::Sop::SopP ? 1 : 2, header, payload);
+    }
     if (sop != pd::Sop::Sop) {  // passive SOP'/SOP'' traffic: report, never answer
         K2LOG("[PD] SOP%s %s 0x%04X, %d objects\n", sop == pd::Sop::SopP ? "'" : "''",
                     msg_type == pd::kMsgVendorDefined ? "VDM" : "msg", header, num_do);

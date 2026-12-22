@@ -1910,13 +1910,14 @@ bool reread_start(std::uint8_t mask) {
     return true;
 }
 
-bool survey_wire_start(std::uint8_t mask) {
+bool survey_wire_start(std::uint8_t mask, bool auto_read) {
     if (inline_now() || g_st.legacy_only || g_st.active_cc == 0 || ident_running() || probe_running() || reread_running() ||
         g_st.prep.active() || sink().status().state != pd::SinkState::Ready || g_st.reread_log_pending)
         return false;
     const unsigned held = g_st.engine.caps.valid ? g_st.engine.caps.num_pdos : 0;
     g_st.reread_log_pending = true;
     g_st.reread_wire = true;
+    g_st.reread_auto = auto_read;
     pd::RereadOpts opts;
     opts.survey_order = true;
     opts.pace_ms = pd::kSurveyPaceMs;
@@ -1973,6 +1974,7 @@ bool ra_set(bool on) {
         return true;
     }
     if (on == g_st.ra) return true;
+    g_st.ra_port = false;
     g_st.wire = 0;
     g_st.under_ra.reset();
     if (!on) {
@@ -2040,8 +2042,10 @@ std::uint32_t cmd_detached_ms() { return g_st.cmd_detached_at; }
 pd::CmdDetach cmd_detach(pd::CmdDetachFacts f) {
     f.detached = g_st.cmd_detached;
     f.inline_link = f.inline_link || inline_now() || downstream_now() || trigger_refusal() != pd::TriggerRefusal::None;
+    const bool own_read = g_st.reread_wire && g_st.reread_auto;   // the K2 asks on its own: cc_detach() aborts it
+    const bool cable_read = (g_st.retry.owner == Owner::Scan && (g_st.retry_lock != emk_retry::Lock::Off || g_st.retry.wait)) || cable_gap_running();
     f.busy = f.busy || g_st.run_owner || g_st.lh || g_st.listen.running() || ident_running() || g_st.ident_wait || probe_running() ||
-             reread_running() || g_st.vconn.state() != pd::VconnState::Off;
+             (reread_running() && !own_read) || cable_read || g_st.vconn.state() != pd::VconnState::Off;
     f.pinned = f.pinned || g_st.pin_rd != 0;
     const pd::CmdDetach r = pd::cmd_detach_verdict(f);
     if (r != pd::CmdDetach::Done) {
@@ -2949,6 +2953,10 @@ void detail::ra_wire_poll() {
 }
 emkra::Refuse ra_refusal() { return g_st.ra_refused; }
 void ra_run_own() { if (g_st.ra) g_st.ra_run = true; }
+void ra_port_own() { if (g_st.ra) g_st.ra_run = g_st.ra_port = true; }
+void ra_port_forget() { g_st.ra_port = false; }
+bool ra_port() { return g_st.ra_port; }
+bool cable_asked() { return g_st.cable_asked; }
 void ra_run_release() { g_st.ra_run = false; }
 const pd::RereadStatus& reread_status() { return reread().status(); }
 bool reread_own_hold() { return pd::reread_own_hold(sink().status(), g_st.reread_made_contract); }
@@ -3340,8 +3348,9 @@ void detach_reset(std::uint8_t status0) {
         K2LOG("[PD] hand-back silence over: detach\n");
     }
     g_st.scan_pace.scanned(systick::millis());
+    g_st.cable_asked = false;
     if (g_st.ra && !emkra::survives_detach(g_st.ra_run)) {
-        g_st.ra = false;
+        g_st.ra = g_st.ra_port = false;
         K2LOG("[EMKRA] off (detach)\n");
     }
     pc13_write(g_st.ra);
@@ -3456,7 +3465,8 @@ void cmd_detach_end() {
     // The source's Rp names the line BEFORE our Rd goes on: with no line known a run's Rd would go on both, the Debug Accessory
     // signature (quirk rd-rd-debug-accessory-latch). A source that shows no Rp keeps the line it was on.
     detect_cc_orientation();
-    if (g_st.active_cc == 0 && g_st.cmd_line != 0) apply_cc_choice({true, 3, g_st.cmd_line}, false, 0);
+    // With the Ra on, CC1 is taken: the Rd goes on CC2 alone, whichever line the last attach had.
+    if (g_st.active_cc == 0 && g_st.cmd_line != 0 && !g_st.ra) apply_cc_choice({true, 3, g_st.cmd_line}, false, 0);
 }
 
 }  // namespace detail

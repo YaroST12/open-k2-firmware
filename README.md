@@ -422,6 +422,7 @@ In the network mode (a `make docker-build K2_NET=1` image only; Settings > USB L
 
 - Live readings and the log: `python3 tools/k2_remote.py state`, `log`
 - Saved cables (JSON, see `docs/features/EMARKER_JSON.md`): `python3 tools/k2_remote.py emarker list | save | rename <id> "<name>" | delete <id> --confirm | spoof <id>|builtin:<id|name>|off`
+- A charger straight in the top plug sees no cable and offers at most 3 A: `python3 tools/k2_remote.py pd attach --cable epr-50v` shows it a 5 A e-marked cable (`--cable none`, `stop` or a reboot clear it; details in `docs/architecture/REMOTE.md`).
 - Charger library: `python3 tools/k2_remote.py cards list | show <id> | export --out cards.json`
 - Black Box captures: `python3 tools/pd_trace.py captures`
 - The saved log (`store save-log` writes it): `python3 tools/k2_remote.py store read-log --out log.txt`, or SAVED LOG on the dashboard's K2 page
