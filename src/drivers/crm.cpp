@@ -18,6 +18,7 @@ struct State {
     std::uint16_t hext_wait;        // failed HEXTSTBL polls before the crystal was stable (kHextTries: never)
     std::uint8_t src;               // ClockSrc the PLL was started from
     std::uint8_t div_m1;            // the AHB divider in force, minus 1 so zero is /1 (init() and deinit() leave it at /1)
+    Listener full;                  // full_clock()'s, from the clock glue
     unsigned n_listeners;
     Listener listeners[kMaxListeners];
 };
@@ -36,6 +37,11 @@ void on_hclk_change(Listener fn) {
         if (g_st.listeners[i] == fn) return;
     }
     if (g_st.n_listeners < kMaxListeners) g_st.listeners[g_st.n_listeners++] = fn;
+}
+
+void on_full_clock(Listener fn) { g_st.full = fn; }
+void full_clock() {
+    if (g_st.full && hclk_div() != 1) g_st.full();
 }
 
 bool set_hclk_div(std::uint8_t n) {

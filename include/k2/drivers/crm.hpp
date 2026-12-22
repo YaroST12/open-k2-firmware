@@ -48,6 +48,11 @@ inline constexpr unsigned kMaxListeners = 6;
 using Listener = void (*)();
 void on_hclk_change(Listener fn);
 
+// "240 MHz before the next line": a driver calls it ahead of its first edge on a wire it times in core cycles (dpdm, uart2, load).
+// The clock glue registers the function that raises it; without one the clock is at 240 MHz anyway.
+void on_full_clock(Listener fn);
+void full_clock();
+
 // Run once, first thing in main(). Leaves SYSCLK 240 MHz, APB2 120 MHz, APB1 120 MHz.
 void init();
 

@@ -69,6 +69,7 @@ void on_clock_change() {
 
 bool claim(const Config& cfg) {
     if (g_st.claimed) return false;
+    crm::full_clock();
     adc::release_dpdm_pins();   // scan off, PA2/PA3 no longer analog
     reg::Crm& c = reg::crm();
     c.APB2EN |= reg::Crm::APB2EN_GPIOA;

@@ -292,7 +292,7 @@
 //                                    bright / dim_bright / dim_after / off_after are the saved settings; force, force_div and
 //                                    wake_remote are RAM only. The reply is the state after the change. state 0 active, 1 dim, 2 off;
 //                                    bright_now = the level the backlight is asked for now; panel 0 awake, 1 asleep, 2 waking;
-//                                    hclk_div = the AHB divider in force (1 = 240 MHz); blocked = why the low clock is refused (idle_hw
+//                                    hclk_div = the AHB divider in force (1 = 240 MHz); blocked = who holds 240 MHz (idle_hw
 //                                    Block bits); idle_s = seconds since the last activity; clock_src = the PLL source crm::init() found (0 unknown, 1 HEXT crystal, 2 HICK fallback: the crystal did not start), hext_wait = failed
 //                                    crystal-stable polls before it was (crm::kHextTries when never). BadLength for a payload that does not match
 //                                    its mask (or a mask above 0x7F), BadArg for a value out of range. Any request other than the

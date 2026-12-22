@@ -9,6 +9,7 @@
 #include "k2/core/log.hpp"
 #include "k2/drivers/fs_flash.hpp"
 #include "k2/drivers/crm.hpp"
+#include "k2/drivers/dpdm.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/lcd.hpp"
 #include "k2/drivers/load.hpp"
@@ -42,8 +43,6 @@ void wdt_start() {
 }
 #endif
 
-constexpr std::uint32_t kPassGuardMs = 100;   // PD or VBUS activity this recent pulls a low clock back up
-
 idle::Machine g_m;
 // The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
 struct ModuleState {
@@ -51,10 +50,8 @@ struct ModuleState {
     bool waking{};            // the wake sequence is running (lcd::panel_poll drives it)
     bool wait_paint{};        // woken and repainting: the backlight comes up when the repaint is done
     std::uint8_t force_div{}; // 0 = automatic
-    bool hold{};
     bool tick_seen{};
     bool dirty{};              // the persisted part changed since g_st.saved
-    std::uint32_t hold_until_ms{};
     std::uint32_t last_tick_ms{};
     std::uint32_t dirty_ms{};  // when it last changed
     idle::Boost boost;         // the full clock's holds
@@ -65,18 +62,15 @@ struct ModuleState {
 };
 constinit ModuleState g_st;
 
-bool before(std::uint32_t t, std::uint32_t now) { return static_cast<std::int32_t>(now - t) < 0; }
-
-std::uint8_t blocked_mask(std::uint32_t now) {
+std::uint8_t blocked_mask() {
     std::uint8_t m = 0;
     if (load::active()) m |= kBlockLoad;
     if (uart2::claimed()) m |= kBlockUart2;
     if (dpsniff::armed()) m |= kBlockSniff;
     if (dpsniff::monitoring()) m |= kBlockMonitor;
     if (fctrig::svooc_running() || fctrig::scan_running() || fctrig::ufcs_probe_running() || fctrig::ufcs_exiting() || fctrig::ufcs_opening() ||
-        svooc_trig::running())
+        svooc_trig::running() || dpdm::drive() != dpdm::kIdle)   // any D+/D- line driven or listened on, whoever does it
         m |= kBlockFc;
-    if (g_st.hold && before(now, g_st.hold_until_ms)) m |= kBlockHold;
     return m;
 }
 
@@ -85,11 +79,6 @@ void apply_div(std::uint8_t n) {
     if (crm::hclk_div() == n) return;
     lcd::finish();
     crm::set_hclk_div(n);
-}
-
-// Out of the unattended 60 MHz, at once.
-void run_clock() {
-    if (g_st.force_div == 0 && crm::hclk_div() > idle::kRunDiv) apply_div(idle::kRunDiv);
 }
 
 // The full clock now and for `ms`; service() lets it go.
@@ -105,17 +94,23 @@ bool sink_in_flight() {
     return s != pd::SinkState::Idle && s != pd::SinkState::Ready && s != pd::SinkState::Failed;
 }
 
-// A page is about to paint, or paints. In a PD exchange the clock stays where it is, but for the way out of 60 MHz.
+// A page is about to paint, or paints. In a PD exchange the clock stays where it is.
 void paint_boost(std::uint32_t now) {
-    if (idle::pd_settling(sink_in_flight(), pdtrace::since_activity_ms())) run_clock();
-    else boost(now, idle::kPaintHoldMs);
+    if (!idle::pd_settling(sink_in_flight(), pdtrace::since_activity_ms())) boost(now, idle::kPaintHoldMs);
+}
+
+// crm::full_clock(): somebody is about to count core cycles on a wire. Over a forced divider too, and before the first edge; the
+// next service() finds the user in blocked_mask(). An interrupt only asks while its user runs, at the full clock already.
+void wire_clock() {
+    if (crm::hclk_div() == idle::kFullDiv) return;
+    g_st.boost.hold(systick::millis(), idle::kBoostHoldMs);
+    apply_div(idle::kFullDiv);
 }
 
 }  // namespace
 
-void init() {}
-
 void load_config() {
+    crm::on_full_clock(wire_clock);
 #if K2_CLOCKLAB
     g_st.force_div = idle::kFullDiv;
 #endif
@@ -158,24 +153,16 @@ bool press(std::uint32_t now) {
     return deliver;
 }
 
-void touch(std::uint32_t now) {
-    g_m.touch(now);
-    run_clock();
-}
+void touch(std::uint32_t now) { g_m.touch(now); }
 
 void request(bool state_changing, std::uint32_t now) {
-    if (!state_changing) return;
-    g_m.remote_activity(now);
-    g_st.hold = true;
-    g_st.hold_until_ms = now + kClockHoldMs;
-    run_clock();
+    if (state_changing) g_m.remote_activity(now);
 }
 
 void pass_guard(const Ui& ui, std::uint32_t now) {
     if (g_st.force_div != 0) return;
     if (const auto v = power::vbus_fast_mv(); v && g_st.rise.step(*v)) boost(now, idle::kBoostHoldMs);
     if (ui.opening()) paint_boost(now);
-    if (crm::hclk_div() > idle::kRunDiv && (pdtrace::since_activity_ms() < kPassGuardMs || sink_in_flight())) boost(now, idle::kBoostHoldMs);
 }
 
 Status status() {
@@ -186,7 +173,7 @@ Status status() {
     s.panel = g_st.waking ? 2 : g_st.asleep ? 1 : 0;
     s.hclk_div = crm::hclk_div();
     s.force_div = g_st.force_div;
-    s.blocked = blocked_mask(systick::millis());
+    s.blocked = blocked_mask();
     s.idle_s = g_m.idle_s();
     s.cfg = g_m.config();
     return s;
@@ -203,7 +190,6 @@ void service(Ui& ui, bool boot_screen, std::uint32_t now) {
     in.alarm = ui.alert_active();
     // A PD message or VBUS move after the last tick: its age is shorter than the time since that tick.
     const std::uint32_t since = pdtrace::since_activity_ms();
-    in.pd_negotiating = idle::pd_settling(sink_in_flight(), since);
     in.pd_event = g_st.tick_seen && since < now - g_st.last_tick_ms;
     g_st.last_tick_ms = now;
     g_st.tick_seen = true;
@@ -218,7 +204,7 @@ void service(Ui& ui, bool boot_screen, std::uint32_t now) {
         }
         in.ibus_ma = pm->current_ma;
     }
-    const std::uint8_t blocked = blocked_mask(now);
+    const std::uint8_t blocked = blocked_mask();
     const idle::Output o = g_m.tick(in);
 
     // The panel: off stops the paint first, then sleeps; on wakes, repaints, and only then the backlight comes up.
@@ -231,7 +217,6 @@ void service(Ui& ui, bool boot_screen, std::uint32_t now) {
         g_st.waking = false;
         g_st.wait_paint = false;
     } else if (g_st.asleep && !g_st.waking) {
-        run_clock();
         lcd::panel_sleep(false);
         g_st.waking = true;
     }
@@ -247,16 +232,15 @@ void service(Ui& ui, bool boot_screen, std::uint32_t now) {
     if (idle::backlight_write_due(!g_st.asleep && !g_st.waking && !g_st.wait_paint && !ui.loop_probe_busy(), lcd::brightness(), target_bright))
         lcd::set_brightness(target_bright);
 
-    // The clock (idle::clock_div). The low one waits in Off for the panel to be asleep, in Dim for the wake repaint to finish.
+    // The clock (idle::clock_div).
     idle::ClockIn ck;
     ck.now = crm::hclk_div();
     ck.forced = g_st.force_div;
-    ck.cycle_user = (blocked & ~kBlockHold) != 0 || ripple_boost;
+    ck.cycle_user = blocked != 0 || ripple_boost;
     ck.busy = in.busy;
     if (ck.cycle_user || ck.busy) g_st.boost.hold(now, idle::kBoostHoldMs);
     ck.boosted = g_st.boost.active(now);
-    ck.low_ok = o.low_clock_ok && !g_st.waking && !g_st.wait_paint && (o.state != idle::State::Off || g_st.asleep) && blocked == 0;
-    ck.pd_negotiating = in.pd_negotiating;
+    ck.pd_negotiating = idle::pd_settling(sink_in_flight(), since);
     apply_div(idle::clock_div(ck));
 
     // Deferred save: one flash write per burst, never while a test owns the ports.

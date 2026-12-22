@@ -1593,7 +1593,7 @@ CLOCK_SRCS = ("unknown", "hext", "hick")   # k2::crm::ClockSrc
 POWER_STATES = ("active", "dim", "off")
 POWER_FORCES = ("auto", "active", "dim", "off")
 POWER_PANELS = ("awake", "asleep", "waking")
-POWER_BLOCKS = (("load", 1), ("uart2", 2), ("sniff", 4), ("monitor", 8), ("fc", 16), ("hold", 32))   # k2::idle_hw::Block bits
+POWER_BLOCKS = (("load", 1), ("uart2", 2), ("sniff", 4), ("monitor", 8), ("fc", 16), ("hold", 32))   # k2::idle_hw::Block bits; hold: firmware before 2026-12-22
 
 
 def decode_power(p):
@@ -1738,7 +1738,7 @@ def render_power(r):
              f"panel          {r['panel']}",
              f"core clock     {r['hclk_mhz']} MHz (divider {r['hclk_div']}" + (f", forced {r['force_div']}" if r["force_div"] else "")
              + clock_src_note(r) + ")",
-             f"low clock held by  {', '.join(r['blocked_by']) or 'nothing'}",
+             f"240 MHz held by  {', '.join(r['blocked_by']) or 'nothing'}",
              f"wake on remote {'yes' if r['wake_on_remote'] else 'no'}"]
     return "\n".join(lines)
 
@@ -7819,7 +7819,7 @@ def build_parser():
     sp.add_argument("--dim-after", type=int, choices=range(0, 65536), metavar="S", help="seconds idle before Dim, 0 = never (saved)")
     sp.add_argument("--off-after", type=int, choices=range(0, 65536), metavar="S", help="seconds idle before Off, 0 = never (saved)")
     sp.add_argument("--force", choices=POWER_FORCES, help="hold a state for measuring (RAM only); auto = the timers decide")
-    sp.add_argument("--hclk", choices=("auto", "1", "2", "4", "8"), help="hold the AHB divider (240 MHz / n, RAM only); refused while a cycle-timed lab runs")
+    sp.add_argument("--hclk", choices=("auto", "1", "2", "4", "8"), help="hold the AHB divider (240 MHz / n, RAM only); a fast-charge run still gets 240 MHz. WARNING: at 4 (60 MHz) and 8 the K2 misses the first Request of an attach and the source sends a Hard Reset; lab use only")
     sp.add_argument("--wake-on-remote", choices=("on", "off"), help="whether a state-changing remote command counts as activity (RAM only)")
     sst = sub.add_parser("settings", help="the K2 Settings rows: read all (no subcommand), get KEY, or set KEY VALUE (saved as the K2 page saves it)")
     sst_sub = sst.add_subparsers(dest="settings_cmd")

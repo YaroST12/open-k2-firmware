@@ -25,9 +25,6 @@
 // force() pins the state for the bench (the remote "power" command): Active holds the screen awake, Dim and Off pin it down
 // until a press (which wakes and releases the pin) or force(Auto). Auto restarts the idle time.
 //
-// low_clock_ok tells the glue the 60 MHz clock is fine: in Dim or Off, with no PD contract being negotiated and nothing
-// busy. Any activity above returns to Active in the same tick, so the clock is up again before the work is handled (clock_div).
-//
 // All times are the 32-bit millisecond clock. The machine adds each tick's elapsed time to a saturating idle counter, so the
 // clock wrap is harmless and an idle period longer than the wrap never reads as activity. A stamp older than the last one
 // (callers sample the clock at different points of a loop pass) adds nothing.
@@ -48,7 +45,7 @@ inline constexpr std::uint32_t kPdQuietMs = 2000;       // PD traffic this recen
 inline constexpr std::uint8_t kMaxPct = 100;
 inline constexpr std::uint8_t kMinSavedPct = 10;       // a saved or Settings level never goes below this (0 % is a black screen at boot)
 
-// Inputs::pd_negotiating: the sink engine is mid-negotiation (not Idle, Ready or Failed), or a PD message / VBUS record is younger
+// A PD exchange is under way (no slower clock): the sink engine is mid-negotiation (not Idle, Ready or Failed), or a PD message / VBUS record is younger
 // than kPdQuietMs. A settled quiet contract, a PD-silent source and passive inline are not negotiating.
 constexpr bool pd_settling(bool sink_in_flight, std::uint32_t since_pd_ms) { return sink_in_flight || since_pd_ms < kPdQuietMs; }
 
@@ -61,9 +58,9 @@ constexpr bool backlight_write_due(bool settled, std::uint8_t on_pwm, std::uint8
 // (crm.hpp), PD replies stay far inside their limits. 240 MHz is for what counts in microseconds or judges the charger's timing: a
 // D+/D- engine, a load pulse, a UART lab, Ripple, a tool that owns the ports; an attach (VBUS comes up: the source's first
 // Source_Capabilities race the end of the attach sniff, and lost once in 11 attaches at 120 MHz, 4 in 4 at 60); a page switch,
-// from the key press on (Home paints in 56 ms, in 99 at 120 MHz). The holds keep back-to-back steps from toggling it. 60 MHz is
-// for an unattended K2 (Output::low_clock_ok).
-inline constexpr std::uint8_t kFullDiv = 1, kRunDiv = 2, kLowDiv = 4;
+// from the key press on (Home paints in 56 ms, in 99 at 120 MHz). The holds keep back-to-back steps from toggling it. Never
+// lower by itself, Dim and Off included: a source can attach at any time (60 MHz is a bench value, power --hclk 4).
+inline constexpr std::uint8_t kFullDiv = 1, kRunDiv = 2;
 inline constexpr std::uint32_t kBoostHoldMs = 2000;   // after a tool's last step, or VBUS coming up
 inline constexpr std::uint32_t kPaintHoldMs = 300;    // after a key press or the last slice of a page's first paint
 
@@ -93,16 +90,15 @@ struct VbusRise {
 struct ClockIn {
     std::uint8_t now = kFullDiv;    // the divider in force
     std::uint8_t forced = 0;        // the bench override, 0 = automatic; a cycle user still wins
-    bool cycle_user = false;        // cycle timing or a shared timer runs (idle_hw::Block but the hold), or Ripple
+    bool cycle_user = false;        // cycle timing or a shared timer runs (idle_hw::Block), or Ripple
     bool busy = false;              // Inputs::busy
     bool boosted = false;           // Boost::active
-    bool low_ok = false;            // Output::low_clock_ok and the glue's own conditions (panel asleep, no hold)
-    bool pd_negotiating = false;    // Inputs::pd_negotiating: a slower clock waits until it is over
+    bool pd_negotiating = false;    // pd_settling: a slower clock waits until it is over
 };
 constexpr std::uint8_t clock_div(const ClockIn& in) {
     if (in.cycle_user) return kFullDiv;
     if (in.forced != 0) return in.forced;
-    const std::uint8_t want = in.busy || in.boosted ? kFullDiv : in.low_ok ? kLowDiv : kRunDiv;
+    const std::uint8_t want = in.busy || in.boosted ? kFullDiv : kRunDiv;
     return in.pd_negotiating && want > in.now ? in.now : want;
 }
 
@@ -118,7 +114,6 @@ struct Inputs {
     std::uint32_t now_ms = 0;
     bool busy = false;
     bool alarm = false;
-    bool pd_negotiating = false;           // a contract is being set up or changed (pd_settling): the core clock stays up
     bool pd_event = false;                 // a PD message or attach / detach since the last tick
     bool vbus_known = false;
     std::int32_t vbus_mv = 0;
@@ -130,7 +125,6 @@ struct Output {
     std::uint8_t brightness = kMaxPct;     // target backlight, percent
     bool panel_on = true;
     bool paint = true;                     // the UI may paint (false only in Off)
-    bool low_clock_ok = false;
     bool woke = false;                     // the screen left Off since the last tick: repaint everything
 };
 

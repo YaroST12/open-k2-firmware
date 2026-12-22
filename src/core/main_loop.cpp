@@ -288,7 +288,7 @@ constexpr uint32_t kEraseQuietMs = 1000;
     if (c.bootscreen.active()) detail::boot_screen_step(now);   // waits for the key's 3 s, then owns the panel
     // The QR screen owns the panel: the UI does not draw meanwhile. The UI's tick ends the OK + Back reboot chord.
     mark(Stage::UiTick);
-    idle_hw::service(c.ui, c.bootscreen.active(), now);   // dim / off / low clock, before the UI paints
+    idle_hw::service(c.ui, c.bootscreen.active(), now);   // dim / off / core clock, before the UI paints
     if (!c.bootscreen.showing() && c.ui.tick(now) == k2::UiAction::Reboot) c.reboot();
 }
 
@@ -350,7 +350,7 @@ void begin(Context& ctx) {
     if (k2::usbcfg::current.net) k2::http_server::service();
 #endif
     mark(Stage::Remote);
-    idle_hw::pass_guard(c.ui, k2::systick::millis());   // 240 MHz for an attach, a page switch and the first sign of life at 60
+    idle_hw::pass_guard(c.ui, k2::systick::millis());   // 240 MHz for an attach and a page switch
     switch (c.remote.poll()) {
     case k2::RemoteEvent::Reboot:     c.reboot(); break;
     case k2::RemoteEvent::Screenshot:
