@@ -535,7 +535,7 @@ void update_crc(bool crc_busy, bool rd_busy) {
 namespace detail {
 
 std::uint8_t idle_rd() {
-    if (g_st.lh || downstream_now()) return 0;
+    if (g_st.lh || downstream_now() || g_st.cmd_detached) return 0;
     const std::uint8_t run = g_st.rd_start ? pd::key_rd_lines(emkra::run_rd_lines(g_st.ra, g_st.is_inline, 0), g_st.pin_rd, 0) : std::uint8_t(0);
     const std::uint8_t own = std::uint8_t(g_st.pin_rd | run) & (kPdwn1 | kPdwn2);
     if (own != 0) return own;
@@ -1262,7 +1262,7 @@ void poll() {
     }
     // A detach gap nobody closed (the page was left, the run aborted): the path comes back by itself, Ra and switches, then the Rd the
     // owners of the line say (none for a run that is over).
-    if (g_st.cc_open && static_cast<std::int32_t>(systick::millis() - g_st.cc_open_until) >= 0) {
+    if (g_st.cc_open && !g_st.cmd_detached && static_cast<std::int32_t>(systick::millis() - g_st.cc_open_until) >= 0) {
         cc_open_close(true);
         apply_rd();
     }

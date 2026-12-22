@@ -591,6 +591,13 @@ void ra_run_release();
 // off, and it stays off for kRdHoldMs (longer than tPDDebounce) so the source sees the sink leave. false (nothing done)
 // inline or with a boot-pinned Rd. The scan re-attaches afterwards if a source is still there.
 bool cc_detach();
+// `pd detach`: cc_detach() that holds. The CC path stays open and no scan, wake or Rd write ends it; only a run or `pd attach`
+// presenting the Rd (rd_for_run / unit_attach) or a reboot does. A lone read (re-read, Identify, cable read, listen) is refused
+// meanwhile. Nothing is sent. The caller gives what only it knows (runs, inline latch, the K2's supply); the driver adds its own.
+// Refused = nothing changed. cmd_detached_ms() is millis() at the moment the path opened.
+pd::CmdDetach cmd_detach(pd::CmdDetachFacts outside);
+bool cmd_detached();
+std::uint32_t cmd_detached_ms();
 const pd::RereadStatus& reread_status();
 // How the Pd-mode sink answers Get_Sink_Cap_Extended (pd::SinkCapExtMode): the K2's SKEDB (default), Not_Supported or
 // silent. A lab experiment switch, kept in RAM only (reboot = SKEDB).

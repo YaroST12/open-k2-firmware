@@ -506,6 +506,8 @@ public:
     bool twin_live_busy() const;
     // ports_busy() plus the wire's other owners (a listen window, an FC session or sniff): the gate for a feature that forges traffic.
     bool port_owner_busy() const;
+    // `pd detach`: the arming goes with the contract the driver already forgot; no release, nothing to send.
+    void trigger_forget() { ctx_.trig_armed = false; }
     // The attach's auto read gate (core/survey.cpp): Inline = the inline latch (a downstream sink or load); ChargerTest = a tool,
     // a spoof, the Ra mode or any other owner holds the link; None = free to ask.
     // `asked`: the read the user's own Reset & re-read re-armed (survey::user_asked): the user's held contract does not block it,

@@ -144,6 +144,32 @@ private:
     std::uint32_t due_ K2_BSS_INIT(0);
 };
 
+// `pd detach` (remote): the K2 takes its Rd and Ra off a source and keeps them off until `pd attach` or a run takes the Rd, the
+// way a pulled cable looks to the charger. The values are the wire's result byte (Cmd::PdDetach).
+enum class CmdDetach : std::uint8_t { Done, Already, Inline, Busy, SelfPowered, Pinned };
+struct CmdDetachFacts {
+    bool detached;       // already detached by this command
+    bool inline_link;    // a sink behind the K2: inline, its Rd read, or a Request of its own seen
+    bool busy;           // a run or a scan owns the ports
+    bool pinned;         // a boot / lab pinned Rd
+    bool self_powered;   // the K2 lives from the measured port (or that is not decided yet): the source's VBUS off is the K2 off
+};
+constexpr CmdDetach cmd_detach_verdict(const CmdDetachFacts& f) {
+    return f.detached ? CmdDetach::Already : f.inline_link ? CmdDetach::Inline : f.busy ? CmdDetach::Busy
+         : f.pinned ? CmdDetach::Pinned : f.self_powered ? CmdDetach::SelfPowered : CmdDetach::Done;
+}
+constexpr const char* cmd_detach_name(CmdDetach r) {
+    switch (r) {
+        case CmdDetach::Done: return K2_P("detached");
+        case CmdDetach::Already: return K2_P("already detached");
+        case CmdDetach::Inline: return K2_P("a sink is inline");
+        case CmdDetach::Busy: return K2_P("a run or scan owns the ports");
+        case CmdDetach::SelfPowered: return K2_P("the K2 is powered from this port");
+        case CmdDetach::Pinned: return K2_P("pinned Rd");
+    }
+    return "?";
+}
+
 // Trigger gate, one for the wizard and the remote. A live sink on the far side already has a contract
 // with the source: a Request from the K2 would renegotiate (or hard-reset) its supply, so no Request is
 // transmitted while any of these holds.
