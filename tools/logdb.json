@@ -1102,6 +1102,15 @@
   "1105": "[USBCFG] no valid /usb.cfg: %s from the settings EEPROM\n",
   "1106": "[CT] legacy tune quiet=%ums steady=%ums first=%ums gap=%ums hold=%ums chain=%u accp=%u\n",
   "1107": "[FC] ACCP exit: %s, VBUS %d mV after %u ms\n",
-  "1108": "[STORE] twin-import -> %s #%u%s\n"
+  "1108": "[STORE] twin-import -> %s #%u%s\n",
+  "1109": "[PD] detach by command: %s\n",
+  "1110": "[PD] detach by command at %u ms: CC%u open, VBUS was %d mV\n",
+  "1111": "[PD] detach ended at %u ms: Rd back on CC%u\n",
+  "1112": "[PD] refused: detached by command, `pd attach` ends it\n",
+  "1113": "[SURVEY] read stopped: pd detach\n",
+  "1114": "[PD] port cable %u set\n",
+  "1115": "[PD] port cable %u dropped: %s\n",
+  "1116": "[PD] port cable %u: the Ra mode refused, the port stays detached\n",
+  "1117": "[RMT] pd attach refused: cable %u: %s\n"
  }
 }

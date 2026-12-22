@@ -676,6 +676,8 @@ $(OBJ_DIR)/ext/%.o: %.c include/k2/core/lfs_cfg.h
 	@$(call RUN,HOST_LFS_CMD)
 SCAN_TEST_LIB  = $(SRC_DIR)/drivers/fusb302.cpp $(SRC_DIR)/drivers/fusb302_cold.cpp $(SRC_DIR)/pd/pdtrace.cpp $(SRC_DIR)/pd/pdtrace_link.cpp $(SRC_DIR)/pd/pd.cpp $(SRC_DIR)/pd/pd_engine.cpp $(SRC_DIR)/pd/pd_ext.cpp $(SRC_DIR)/pd/pd_vdm.cpp $(SRC_DIR)/pd/usb_link.cpp $(SRC_DIR)/pd/pd_sink.cpp $(SRC_DIR)/pd/xiaomi_auth.cpp $(SRC_DIR)/pd/pd_identify.cpp $(SRC_DIR)/pd/pd_probe.cpp $(SRC_DIR)/pd/pd_source.cpp $(SRC_DIR)/pd/apple_readout.cpp
 SCAN_TEST_LIB += $(SRC_DIR)/pd/pd_reread.cpp $(SRC_DIR)/pd/diag.cpp $(SRC_DIR)/core/strpack.cpp
+SCAN_TEST_LIB += $(SRC_DIR)/core/survey.cpp $(SRC_DIR)/pd/pd_survey.cpp
+SCAN_TEST_LIB += $(SRC_DIR)/core/port_cable.cpp $(SRC_DIR)/pd/emk_spoof.cpp $(SRC_DIR)/pd/emk_respond.cpp $(SRC_DIR)/pd/emk_quirk.cpp
 SCAN_TEST_LIB += $(SRC_DIR)/pd/pd_interrogate.cpp
 SCAN_TEST_LIB += $(SRC_DIR)/pd/pd_limiter.cpp
 SCAN_TEST_LIB += $(SRC_DIR)/pd/cable_full.cpp $(SRC_DIR)/pd/emk_learn.cpp $(SRC_DIR)/pd/emrec.cpp $(SRC_DIR)/core/fmt.cpp
@@ -816,8 +818,8 @@ test-run: $(TEST_STAMPS)
 	@$(COMPDB)
 # The node web tests. The browser ones drive a headless Chrome whose waits can time out on a loaded CI runner: on CI (CI set)
 # they get up to 3 tries; locally one.
-NODE_TESTS = tests/test_k2proto.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2term.mjs tests/test_report.mjs tests/test_cardsteps.mjs tests/test_transcap_js.mjs tests/test_webcard.mjs tests/test_chargerfile.mjs tests/test_charger_submission.mjs tests/test_rig_web.mjs
-NODE_BROWSER_TESTS = tests/test_ctpage.mjs tests/test_mempage.mjs tests/test_k2pages.mjs tests/test_termpage.mjs tests/test_weblayout.mjs tests/test_reportpage.mjs tests/test_dashreport.mjs tests/test_webparity.mjs tests/test_chargerspage.mjs tests/test_publishpage.mjs tests/test_ctlayout.mjs tests/test_librarypage.mjs tests/test_webrelay.mjs tests/test_webdisconnect.mjs tests/test_linkparts.mjs
+NODE_TESTS = tests/test_k2proto.mjs tests/test_webbusy.mjs tests/test_k2boot.mjs tests/test_flasher_page.mjs tests/test_cardpage.mjs tests/test_recordspage.mjs tests/test_dataframes.mjs tests/test_ctgrid.mjs tests/test_k2kit.mjs tests/test_k2tools.mjs tests/test_k2term.mjs tests/test_report.mjs tests/test_cardsteps.mjs tests/test_transcap_js.mjs tests/test_webcard.mjs tests/test_chargerfile.mjs tests/test_charger_submission.mjs tests/test_rig_web.mjs tests/test_rig_sim.mjs tests/test_k2multi.mjs tests/test_k2split.mjs
+NODE_BROWSER_TESTS = tests/test_ctpage.mjs tests/test_webbusy_page.mjs tests/test_mempage.mjs tests/test_k2pages.mjs tests/test_termpage.mjs tests/test_weblayout.mjs tests/test_reportpage.mjs tests/test_dashreport.mjs tests/test_webparity.mjs tests/test_chargerspage.mjs tests/test_publishpage.mjs tests/test_ctlayout.mjs tests/test_librarypage.mjs tests/test_webrelay.mjs tests/test_webdisconnect.mjs tests/test_linkparts.mjs tests/test_k2multi_page.mjs tests/test_k2split_page.mjs tests/test_rig_page.mjs
 test-py: test-run $(HOST_DIR)/bbdiag
 	@K2_DEVICE=any python3 -m unittest discover -s tests -p 'test_*.py'
 	@python3 -m pytest -q tests/test_report_card_py.py
@@ -847,7 +849,7 @@ web:
 	@(sleep 1; xdg-open http://localhost:$(WEB_PORT)/k2.html >/dev/null 2>&1 || true) &
 	@python3 -m http.server --bind 127.0.0.1 -d tools/web $(WEB_PORT)
 
-# k2.html embeds tools/web/k2proto.js; run this after editing the protocol file.
+# k2.html and k2multi.html embed tools/web/k2proto.js and more; run this after editing one of those sources.
 web-sync:
 	@python3 tools/web/sync_proto.py
 
@@ -855,14 +857,14 @@ web-sync:
 # tools/web/k2kit.css next to it, the layout .github/workflows/pages.yml publishes; nothing is tracked twice.
 webhid:
 	@mkdir -p $(BUILD_DIR)/webhid
-	@cp webhid-flasher/index.html webhid-flasher/k2boot.js tools/web/k2proto.js tools/web/k2kit.css tools/web/k2.html $(BUILD_DIR)/webhid/
+	@cp webhid-flasher/index.html webhid-flasher/k2boot.js tools/web/k2proto.js tools/web/k2kit.css tools/web/k2.html tools/web/k2multi.html $(BUILD_DIR)/webhid/
 	@echo "Open http://localhost:$(WEB_PORT)/ in Chrome or Edge (Ctrl-C stops the server)"
 	@(sleep 1; xdg-open http://localhost:$(WEB_PORT)/ >/dev/null 2>&1 || true) &
 	@python3 -m http.server --bind 127.0.0.1 -d $(BUILD_DIR)/webhid $(WEB_PORT)
 
 # The whole GitHub Pages site: .github/workflows/pages.yml builds the firmware, then runs this very target with
 # SITE_DIR=_site, so the workflow and a local run cannot drift. Layout: the flasher at the root, the dashboard
-# (tools/web/k2.html, the WebUSB landing page the K2 announces) as k2.html beside it, docs/site/ copied over it
+# (tools/web/k2.html, the WebUSB landing page the K2 announces) as k2.html beside it with k2multi.html, docs/site/ copied over it
 # (the results viewer at /r/, the chargers page at /chargers/ with the $(CHARGER_DATA) files), and, when $(BUILD_DIR)/open_k2.k2 exists, fw/open_k2.k2 + fw/latest.json (tools/stage_fw.py;
 # the flasher's "Latest build" row reads them). Without a build the site is staged without fw/ and the row stays hidden.
 # Open http://localhost:$(WEB_PORT)/r/#<link> to try a K2 results link.
@@ -875,7 +877,7 @@ site:
 	@mkdir -p $(SITE_DIR)
 	@cp webhid-flasher/index.html webhid-flasher/k2boot.js tools/web/k2proto.js $(SITE_DIR)/
 	@cp tools/web/k2kit.js tools/web/k2kit.css tools/web/k2report.js tools/web/k2report.css tools/web/k2history.js tools/web/ctgrid.js tools/web/cardsteps.js $(SITE_DIR)/
-	@cp tools/web/k2.html $(SITE_DIR)/k2.html
+	@cp tools/web/k2.html tools/web/k2multi.html $(SITE_DIR)/
 	@cp -r docs/site/. $(SITE_DIR)/
 	@$(PYTHON) tools/charger_index.py --data $(CHARGER_DATA) --out $(SITE_DIR)/chargers
 	@$(PYTHON) tools/stage_fw.py --build $(BUILD_DIR) --out $(SITE_DIR) --optional

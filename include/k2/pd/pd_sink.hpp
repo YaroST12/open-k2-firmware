@@ -112,7 +112,10 @@ std::uint32_t rdo_avs(std::uint8_t pos, std::uint16_t mv, std::uint16_t ma, bool
 
 // No value may be added: the charger test's card stores 128 + Err below kDetailEprFail (136). The HID-cable loop 5 V lock
 // (set_hv_lock) refuses with OverCap: it is a 5 V cap; the layers above name the lock from k2::loopguard.
-enum class Err : std::uint8_t { Ok, NoCaps, BadPos, OverCap, BadVoltage, Inline, Busy, BadChoice };
+// Append only: the numbers ride replies, and k2_remote.py carries the names in this order. The four after BadChoice are
+// refusals of `pd attach` with a cable (core/port_cable.hpp): the sink engine never returns them, so no step's detail holds
+// one (128 + Err there, under the EPR codes at 136).
+enum class Err : std::uint8_t { Ok, NoCaps, BadPos, OverCap, BadVoltage, Inline, Busy, BadChoice, SpoofArmed, ThroughCable, SelfPowered, PinnedRd };
 const char* err_name(Err e);
 
 // Why a Busy refusal (Err::Busy) was given: it rides PD_REQUEST's reply as an optional second payload byte, so the

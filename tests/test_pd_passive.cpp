@@ -351,5 +351,12 @@ int main() {
     CHECK_EQ(int(over_load_verdict(true, true, false)), int(OverLoadVerdict::NeedConfirm));     // above 5 V, --over-load alone
     CHECK_EQ(int(over_load_verdict(true, true, true)), int(OverLoadVerdict::Proceed));          // both flags: the far-sink gate decides
     CHECK_EQ(int(over_load_verdict(true, false, false)), int(OverLoadVerdict::Proceed));        // 5 V and below: no confirm rule
+    // `pd detach`: already detached is answered first; inline before a busy port before the K2's own supply.
+    CHECK_EQ(int(cmd_detach_verdict({false, false, false, false, false})), int(CmdDetach::Done));
+    CHECK_EQ(int(cmd_detach_verdict({true, true, true, true, true})), int(CmdDetach::Already));
+    CHECK_EQ(int(cmd_detach_verdict({false, true, true, true, true})), int(CmdDetach::Inline));
+    CHECK_EQ(int(cmd_detach_verdict({false, false, true, true, true})), int(CmdDetach::Busy));
+    CHECK_EQ(int(cmd_detach_verdict({false, false, false, true, true})), int(CmdDetach::Pinned));   // a pinned K2 is self-powered too: the pin names it
+    CHECK_EQ(int(cmd_detach_verdict({false, false, false, false, true})), int(CmdDetach::SelfPowered));
     return test_report("test_pd_passive");
 }

@@ -535,7 +535,7 @@ void update_crc(bool crc_busy, bool rd_busy) {
 namespace detail {
 
 std::uint8_t idle_rd() {
-    if (g_st.lh || downstream_now()) return 0;
+    if (g_st.lh || downstream_now() || g_st.cmd_detached) return 0;
     const std::uint8_t run = g_st.rd_start ? pd::key_rd_lines(emkra::run_rd_lines(g_st.ra, g_st.is_inline, 0), g_st.pin_rd, 0) : std::uint8_t(0);
     const std::uint8_t own = std::uint8_t(g_st.pin_rd | run) & (kPdwn1 | kPdwn2);
     if (own != 0) return own;
@@ -806,8 +806,10 @@ void handle_frame(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_
     // Inline, the spoof answers only inside the run's window and only a frame the chip acknowledged (Auto-CRC on): the first
     // query arrives unacknowledged (the window opens on it), and an answer to a message the charger counts as lost would confuse it.
     // Never without Auto-CRC: the spoof's demand is what turns it on (pd::spoof_demand), so no Rd of ours = no answer.
-    if (sop != pd::Sop::Sop && g_st.sop_prime_hook && g_st.crc_on && (!inline_now() || iq().sopp_window(systick::millis())))
+    if (sop != pd::Sop::Sop && g_st.sop_prime_hook && g_st.crc_on && (!inline_now() || iq().sopp_window(systick::millis()))) {
+        g_st.cable_asked = true;
         g_st.sop_prime_hook(sop == pd::Sop::SopP ? 1 : 2, header, payload);
+    }
     if (sop != pd::Sop::Sop) {  // passive SOP'/SOP'' traffic: report, never answer
         K2LOG("[PD] SOP%s %s 0x%04X, %d objects\n", sop == pd::Sop::SopP ? "'" : "''",
                     msg_type == pd::kMsgVendorDefined ? "VDM" : "msg", header, num_do);
@@ -1262,7 +1264,7 @@ void poll() {
     }
     // A detach gap nobody closed (the page was left, the run aborted): the path comes back by itself, Ra and switches, then the Rd the
     // owners of the line say (none for a run that is over).
-    if (g_st.cc_open && static_cast<std::int32_t>(systick::millis() - g_st.cc_open_until) >= 0) {
+    if (g_st.cc_open && !g_st.cmd_detached && static_cast<std::int32_t>(systick::millis() - g_st.cc_open_until) >= 0) {
         cc_open_close(true);
         apply_rd();
     }

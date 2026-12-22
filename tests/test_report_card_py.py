@@ -275,8 +275,12 @@ def _switch_names(path, fn):
 ])
 def test_detail_tables_match_the_engines(header, enum, cpp, fn, table):
     # The card names a group's cause from the engine's own enum; these tables are what the decoder prints.
-    assert len(_enum_names(header, enum)) == len(table)
-    assert _switch_names(cpp, fn) == table
+    names, cases = _enum_names(header, enum), _switch_names(cpp, fn)
+    if enum == "Err":   # a step's detail holds the sink engine's reasons only; the `pd attach` refusals come after them
+        end = names.index("BadChoice") + 1
+        names, cases = names[:end], cases[:end]
+    assert len(names) == len(table)
+    assert cases == table
 
 
 def test_group_why_prefers_the_engine_code_and_falls_back_to_the_reason():

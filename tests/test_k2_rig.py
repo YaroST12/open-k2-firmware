@@ -11,6 +11,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
@@ -258,7 +259,7 @@ class Events(unittest.TestCase):
 
 
 K2S = [{"port": p, "mode": "app", "hidraw": [], "tty": [], "serial": "0001", "bus": "1", "devnum": "1", "product": "K2", "usb": ""}
-       for p in ("1-1", "1-2")]
+       for p in ("1-1", "1-2", "1-3")]
 
 
 class FakeRecorder:
@@ -274,18 +275,25 @@ class FakeRecorder:
 
 
 class FakeEnv:
-    """Two K2s on one charger: a request is recorded on the unit that made it; taking 20 V on one port cuts the other's offer.
-    A reboot drops Rd: the unit comes back with VBUS near 0 until the next `pd attach`."""
+    """K2s on one charger: a request is recorded on the unit that made it; taking 20 V on one port cuts the others' offer.
+    A reboot drops Rd: the unit comes back with VBUS near 0 until the next `pd attach`. `pd detach` does the same without
+    the reboot, on a K2 whose firmware has it (has_detach)."""
 
     def __init__(self):
         self.t, self.log, self.recorders, self.dirs = 1000.0, [], [], {}
         self.k2s = [dict(k) for k in K2S]
         self.busy_lock, self.session, self.inline, self.mute = {}, {}, set(), set()
         self.fail_on = None
-        self.pos = {"1-1": 1, "1-2": 1}
+        self.pos = {k["port"]: 1 for k in K2S}
         self.on_request = None
-        self.boot, self.vbus = {"1-1": 1, "1-2": 1}, {"1-1": 5000, "1-2": 5000}
+        self.boot, self.vbus = {k["port"]: 1 for k in K2S}, {k["port"]: 5000 for k in K2S}
+        self.has_detach = set()
         self.pinned, self.stays_powered, self.epr_list = set(), False, False
+        self.held = set()                  # K2s holding a contract the host asked for: `state` says pd-hold
+        self.unused = {}                   # K2s after a bare `pd release`: when the K2 takes its Rd off by itself
+        self.has_cable = set()             # K2s whose firmware presents a built-in cable
+        self.cable, self.sop = {}, set()   # the one each presents, and on which the charger has read it
+        self.reads_cable = True
 
     def list_k2s(self):
         return self.k2s
@@ -296,8 +304,19 @@ class FakeEnv:
     def now(self):
         return self.t
 
+    def linger(self):
+        for port, due in list(self.unused.items()):
+            if self.t >= due:
+                del self.unused[port]
+                self.leaves(port, due)
+
+    def leaves(self, port, when):
+        self.vbus[port] = 0
+        self.write(port, "log", row("log", (when - 990.0) * 1000.0, when, text="[PD] Contract released: Rd off, unused for 30 s"))
+
     def sleep(self, s):
         self.t += s
+        self.linger()
         for port in self.dirs:
             self.write(port, "beat", row("beat", self.ms(), self.t, stack_free=1, text=""))
 
@@ -319,9 +338,32 @@ class FakeEnv:
         self.recorders.append(FakeRecorder(self, port))
         return self.recorders[-1]
 
+    def present(self, port, words):
+        """`pd attach --cable X` -> (plain words or None when refused, the cable changed)."""
+        if words[:3] != ["pd", "attach", "--cable"]:
+            return words, False
+        if port not in self.has_cable:
+            return None, False
+        want = "none" if words[3] == "none" else rig.kr.BUILTIN_LABELS[rig.kr.parse_builtin(words[3])]
+        changed = self.cable.get(port, "none") != want
+        self.cable[port] = want
+        if changed:
+            self.sop.discard(port)
+        if want != "none" and self.reads_cable:
+            self.sop.add(port)
+        return words[:2], changed
+
+    def cable_status(self, port):
+        if port not in self.has_cable:
+            return {}
+        return {"cable": self.cable.get(port, "none"), "cable_asked": int(port in self.sop)}
+
     def run(self, port, words):
         self.log.append((port, " ".join(words)))
         self.t += 0.1
+        words, changed = self.present(port, words)
+        if words is None:
+            return 5, None, "refused: --cable is not supported by this firmware"
         if port in self.mute and words[0] in ("pd", "lease"):
             return 4, None, "no reply"
         if self.fail_on and self.fail_on[:2] == (port, words[1] if len(words) > 1 else words[0]):
@@ -329,7 +371,8 @@ class FakeEnv:
             self.fail_on = None
             raise exc
         if words == ["state"]:
-            return 0, {"inline": port in self.inline, "busy": self.session.get(port, "none"), "vbus_mv": self.vbus[port]}, ""
+            busy = self.session.get(port, "pd-hold" if port in self.held else "none")
+            return 0, {"inline": port in self.inline, "busy": busy, "vbus_mv": self.vbus[port]}, ""
         if words == ["ping"]:
             return 0, {"version": "1.0.0-1-abc", "monitor": "INA228"}, ""
         if words == ["identity"]:
@@ -340,12 +383,15 @@ class FakeEnv:
                 p.update(min_mv=(p["raw"] >> 10 & 0x3FF) * 50, max_mv=(p["raw"] >> 10 & 0x3FF) * 50, max_ma=(p["raw"] & 0x3FF) * 10)
             for p in pdos[4:]:
                 p["type"] = "pps"
-            epr = {"state": "listed", "held": False, "pdos": [{"pos": 8, "raw": 0x0008C1F4}]} if self.epr_list else {}
+            epr = {"state": "got", "listed": True, "held": False, "pdos": [{"pos": 8, "raw": 0x0008C1F4}]} if self.epr_list else {}
             return 0, {"valid": True, "pdos": pdos, "epr_list": epr}, ""
         if words == ["lease"]:
             return 0, {"armed": False, "ended": "none"}, ""
         if words == ["pd", "status"]:
-            return 0, {"state": "ready", "held": True, "pos": self.pos[port], "mv": 5000, "ma": 3000, "pin": int(port in self.pinned)}, ""
+            return 0, {"state": "ready", "held": True, "pos": self.pos[port], "mv": 5000, "ma": 3000, "pin": int(port in self.pinned),
+                       **self.cable_status(port)}, ""
+        if not changed:   # another cable is a fresh attach, not a Request on the one that stands
+            self.holding(port, words)
         if words[:2] == ["pd", "request"]:
             pos = int(words[2])
             self.contract(port, pos)
@@ -358,13 +404,44 @@ class FakeEnv:
         if words == ["pd", "attach"]:
             self.attach(port)
             return 0, {}, ""
+        if words == ["pd", "detach"]:
+            if port not in self.has_detach:
+                return 1, None, "error: command 75 failed: unknown command"
+            self.detach(port)
+            return 0, {"pd_cmd": "detach"}, ""
         if words == ["reboot"]:
             self.reboot(port)
             return 0, {}, ""
         return 2, None, "unknown words"
 
-    def other(self, port):
-        return "1-1" if port == "1-2" else "1-2"
+    def attached(self, port):
+        return bool(self.vbus[port])
+
+    def holding(self, port, words):
+        """What the words do to the host's hold, and to the 30 s after which a K2 nobody holds leaves."""
+        if words == ["pd", "release"]:
+            self.held.discard(port)
+            if self.attached(port):
+                self.unused[port] = self.t + 30.0
+        elif words[:2] == ["pd", "request"] or words == ["pd", "attach"]:
+            self.unused.pop(port, None)
+            if words[1] == "request" or self.attached(port):   # an attach on an attached unit asks 5 V: a hold
+                self.held.add(port)
+        elif words == ["reboot"] or words == ["pd", "detach"] and port in self.has_detach:
+            self.held.discard(port)
+            self.unused.pop(port, None)
+
+    def others(self, port):
+        return [p for p in self.dirs if p != port]
+
+    def detach(self, port):
+        self.vbus[port] = 0
+        if port not in self.dirs:
+            return
+        self.write(port, "log", row("log", self.ms(), self.t, text="[RMT] pd detach"))
+        self.write(port, "power", power(self.ms(), self.t, 0))
+        for p in self.others(port):
+            self.write(p, "trace", trace(self.ms() + 100, self.t + 0.1, "RX", caps_raw(CAPS)))
 
     def attach(self, port):
         self.vbus[port] = 5000
@@ -376,6 +453,8 @@ class FakeEnv:
 
     def reboot(self, port):
         self.boot[port] += 1
+        self.cable.pop(port, None)
+        self.sop.discard(port)
         if not self.stays_powered:
             self.vbus[port] = 0
         self.t += 8
@@ -385,7 +464,8 @@ class FakeEnv:
             self.write(port, "gaps", row("gap", self.ms(), self.t, src="host", marker={"marker": marker}, text=marker))
         self.write(port, "boot", row("boot", self.ms(), self.t, marker="boot_boundary", text=""))
         self.write(port, "power", power(self.ms(), self.t, self.vbus[port]))
-        self.write(self.other(port), "trace", trace(self.ms(), self.t, "RX", caps_raw(CAPS)))
+        for p in self.others(port):
+            self.write(p, "trace", trace(self.ms(), self.t, "RX", caps_raw(CAPS)))
 
     def contract(self, port, pos):
         if port not in self.dirs:
@@ -393,7 +473,8 @@ class FakeEnv:
         self.pos[port] = pos
         self.write(port, "trace", trace(self.ms(), self.t, "TX", request_raw(pos, 3000)))
         self.write(port, "trace", trace(self.ms() + 30, self.t + 0.03, "SINK", sink_raw("ready", "ok", True, pos)))
-        self.write(self.other(port), "trace", trace(self.ms() + 200, self.t + 0.2, "RX", caps_raw(LESS if pos == 4 else CAPS)))
+        for p in self.others(port):
+            self.write(p, "trace", trace(self.ms() + 200, self.t + 0.2, "RX", caps_raw(LESS if pos == 4 else CAPS)))
 
 
 class Runner(unittest.TestCase):
@@ -439,7 +520,7 @@ class Runner(unittest.TestCase):
     def test_every_run_starts_detached(self):
         self.env.vbus["1-2"] = 0                                          # already dark: nothing to reboot
         self.assertEqual(self.go(scenario="baseline"), 0)
-        self.assertEqual(self.words("1-1")[:2], ["reboot", "pd attach"])
+        self.assertEqual(self.words("1-1")[:3], ["pd detach", "reboot", "pd attach"])   # this firmware has no pd detach
         self.assertEqual(self.words("1-2")[0], "pd attach")
         report = (self.out / "report.md").read_text()
         self.assertIn("## Step 0: start", report)
@@ -448,9 +529,11 @@ class Runner(unittest.TestCase):
     def test_join_leave_detaches_by_reboot(self):
         self.assertEqual(self.go(scenario="join-leave"), 0, self.rig_json()["reason"])
         self.assertNotIn("pd-reread", " ".join(w for _, w in self.env.log))
-        self.assertEqual(self.words("1-2"), ["reboot", "pd attach", "reboot", "pd attach"])   # start, attach, detach, cleanup
-        self.assertEqual(self.words("1-1"), ["reboot", "pd attach", "reboot", "pd attach"])
+        # start, attach, detach, cleanup; `pd detach` is asked once, then the reboot does it
+        self.assertEqual(self.words("1-2"), ["pd detach", "reboot", "pd attach", "reboot", "pd attach", "pd release"])
+        self.assertEqual(self.words("1-1"), ["pd detach", "reboot", "pd attach", "reboot", "pd attach", "pd release"])
         d = self.rig_json()
+        self.assertEqual({u: v["detach_with"] for u, v in d["units"].items()}, {"A": "reboot", "B": "reboot"})
         self.assertEqual([e for e in d["events"] if e["event"] == "link_lost"], [])
         self.assertTrue(all("asked" in e["text"] for e in d["events"] if e["event"] == "reboot"))
         first = [(self.out / n).read_bytes() for n in ("rig.jsonl", "rig.json", "report.md")]
@@ -464,7 +547,75 @@ class Runner(unittest.TestCase):
         p.write_text(json.dumps({"name": "x", "steps": [{"unit": "B", "action": "attach"}, {"unit": "B", "action": "detach"}]}))
         self.assertEqual(self.go(scenario=str(p)), 1)
         self.assertIn("not detached", self.rig_json()["reason"])
-        self.assertEqual(self.words("1-2")[-2:], ["pd release", "pd attach"])
+        self.assertEqual(self.words("1-2")[-2:], ["pd attach", "pd release"])   # the release comes last
+
+    def test_the_cleanup_leaves_no_hold_the_next_run_trips_over(self):
+        self.env.has_detach = {"1-1", "1-2"}
+
+        def stuck(port, pos):
+            raise KeyboardInterrupt   # both attached, one holding 20 V
+        self.env.on_request = stuck
+        self.assertEqual(self.go(), 1)
+        self.assertEqual(self.env.held, set())
+        self.env.on_request = None
+        self.out = Path(self.tmp.name) / "again"
+        self.assertEqual(self.go(scenario="join-leave"), 0, self.rig_json()["reason"])
+        self.assertEqual(self.env.held, set())
+        # a detach that fails leaves the unit unsure: attach, then release
+        self.env.stays_powered = True
+        self.out = Path(self.tmp.name) / "third"
+        self.go(scenario="replug")
+        self.assertEqual(self.env.held, set())
+
+    def test_a_scenario_release_keeps_the_contract_held(self):
+        self.assertEqual(self.go(scenario="ask-both"), 0, self.rig_json()["reason"])
+        for port in ("1-1", "1-2"):
+            words = [w for p, w in self.env.log if p == port and w.startswith("pd ") and w != "pd status"]
+            self.assertIn("pd request 1", words)
+            self.assertEqual(words.count("pd release"), 1)
+            self.assertEqual(words[-1], "pd release")
+
+    def test_a_cable_is_refused_on_firmware_without_it(self):
+        for has in (set(), {"1-1"}):   # one K2 without it is enough
+            self.env.has_cable = has
+            self.assertEqual(self.go("--cable", "epr-50v"), 2, has)
+            self.assertEqual(self.sent(), [])
+            self.assertEqual(self.env.recorders, [])
+
+    def test_a_cable_nobody_knows_is_refused(self):
+        self.env.has_cable = {"1-1", "1-2"}
+        for extra in (["--cable", "gold"], ["--cable-b", "saved:3"], ["--cable-c", "epr-50v"]):
+            self.assertEqual(self.go(*extra), 2, extra)
+        self.assertEqual(self.env.log, [])
+
+    def test_every_attach_names_the_cable_and_the_end_takes_it_off(self):
+        self.env.has_cable = self.env.has_detach = {"1-1", "1-2"}
+        self.assertEqual(self.go("--cable", "epr-50v", "--cable-b", "none", scenario="join-leave"), 0, self.rig_json()["reason"])
+        for port, cable in (("1-1", "1"), ("1-2", "none")):
+            attaches = [w for p, w in self.env.log if p == port and w.startswith("pd attach")]
+            self.assertEqual(attaches[:-1], [f"pd attach --cable {cable}"] * (len(attaches) - 1), port)
+            self.assertEqual(attaches[-1], "pd attach --cable none", port)
+            self.assertEqual(self.env.cable[port], "none")
+        self.assertEqual(self.env.held, set())
+        units = self.rig_json()["units"]
+        self.assertEqual((units["A"]["cable"], units["A"]["cable_read"]), ("EPR 50V 5A", True))
+        self.assertEqual((units["B"]["cable"], units["B"].get("cable_read")), ("none", None))
+        report = (self.out / "report.md").read_text()
+        self.assertIn("cable presented: EPR 50V 5A (the charger read it)", report)
+        self.assertIn("cable presented: none;", report)
+
+    def test_no_cable_is_said_to_firmware_that_has_them(self):
+        self.env.has_cable = {"1-1"}
+        self.assertEqual(self.go(), 0, self.rig_json()["reason"])
+        attaches = {p: {w for q, w in self.env.log if q == p and w.startswith("pd attach")} for p in ("1-1", "1-2")}
+        self.assertEqual(attaches, {"1-1": {"pd attach --cable none"}, "1-2": {"pd attach"}})
+
+    def test_a_cable_the_k2_does_not_present_fails_the_run(self):
+        self.env.has_cable = {"1-1", "1-2"}
+        status = self.env.cable_status
+        self.env.cable_status = lambda port: dict(status(port), cable="none")
+        self.assertEqual(self.go("--cable", "epr-50v"), 1)
+        self.assertIn("presents cable 'none', not EPR 50V 5A", self.rig_json()["reason"])
 
     def test_a_reboot_nobody_asked_for_fails(self):
         self.env.on_request = lambda port, pos: self.env.reboot("1-1")
@@ -585,6 +736,120 @@ class Runner(unittest.TestCase):
         p.write_text(json.dumps({"name": "mine", "steps": [{"unit": "B", "action": "ask", "args": {"mv": 9000}, "settle_s": 1}]}))
         self.assertEqual(self.go(scenario=str(p)), 0)
         self.assertIn(("1-2", "pd request 2 --confirm"), self.env.log)
+
+    def test_pd_detach_when_the_firmware_has_it(self):
+        self.env.has_detach = {"1-1", "1-2"}
+        self.assertEqual(self.go(scenario="join-leave"), 0, self.rig_json()["reason"])
+        self.assertNotIn("reboot", " ".join(w for _, w in self.env.log))
+        self.assertEqual(self.words("1-2"), ["pd detach", "pd attach", "pd detach", "pd attach", "pd release"])
+        d = self.rig_json()
+        self.assertEqual({u: v["detach_with"] for u, v in d["units"].items()}, {"A": "pd detach", "B": "pd detach"})
+        self.assertEqual([e for e in d["events"] if e["event"] == "reboot"], [])
+        self.assertIn("detaches with pd detach", (self.out / "report.md").read_text())
+
+    def test_the_refusal_of_a_firmware_without_pd_detach_falls_back_to_the_reboot(self):
+        run = self.env.run
+
+        def old_firmware(port, words):   # as k2_remote.py --json words it: exit 5, the result as data
+            if words == ["pd", "detach"]:
+                self.env.log.append((port, "pd detach"))
+                return 5, {"pd_cmd": "detach", "result": "not-supported"}, (
+                    "refused: pd detach is not supported by this firmware (detach by reboot)")
+            return run(port, words)
+        self.env.run = old_firmware
+        self.assertEqual(self.go(scenario="join-leave"), 0, self.rig_json()["reason"])
+        self.assertEqual({v["detach_with"] for v in self.rig_json()["units"].values()}, {"reboot"})
+
+    def test_pd_detach_that_leaves_vbus_up_fails(self):
+        self.env.has_detach = {"1-1", "1-2"}
+        self.env.detach = lambda port: None
+        self.assertEqual(self.go(scenario="baseline"), 1)
+        self.assertIn("still up", self.rig_json()["reason"])
+
+    def test_pd_detach_does_not_wait_for_the_bus_to_bleed_off(self):
+        ask = rig.Rig.ask_k2
+
+        def bleeding(self, unit, *words):
+            s = ask(self, unit, *words)
+            return dict(s, vbus_mv=max(s["vbus_mv"], 1900)) if "vbus_mv" in s and unit in self.unsure else s
+        self.env.has_detach = {"1-1", "1-2"}
+        with unittest.mock.patch.object(rig.Rig, "ask_k2", bleeding):
+            self.assertEqual(self.go(scenario="baseline"), 0, self.rig_json()["reason"])
+
+    def test_three_units_with_port_names(self):
+        p = Path(self.tmp.name) / "s.json"
+        p.write_text(json.dumps({"name": "three", "steps": [{"unit": u, "action": "attach"} for u in "ABC"] +
+                                                              [{"unit": "C", "action": "ask"}]}))
+        self.assertEqual(self.go("--c", "1-3", "--name-a", "C1", "--name-b", "C2", "--name-c", "A", scenario=str(p)), 0,
+                         self.said())
+        d = self.rig_json()
+        self.assertEqual({u: v["port_name"] for u, v in d["units"].items()}, {"A": "C1", "B": "C2", "C": "A"})
+        report = (self.out / "report.md").read_text()
+        self.assertIn("- unit C (A): K2 1-3", report)
+        self.assertIn("## Step 4: C ask", report)
+        self.assertEqual({e["unit"] for e in d["events"]}, {"A", "B", "C"})
+
+    def test_one_unit(self):
+        p = Path(self.tmp.name) / "s.json"
+        p.write_text(json.dumps({"name": "one", "steps": [{"unit": "A", "action": "attach"}]}))
+        self.assertEqual(rig.main(["run", str(p), "--a", "1-1", "--out", str(self.out)], env=self.env), 0)
+        self.assertEqual(list(self.rig_json()["units"]), ["A"])
+
+    def test_a_scenario_that_needs_a_unit_not_given_is_refused(self):
+        self.assertEqual(rig.main(["run", "ask", "--a", "1-1", "--out", str(self.out)], env=self.env), 2)
+        self.assertEqual(self.sent(), [])
+        self.assertEqual(self.env.recorders, [])
+
+    def test_a_run_folder_without_the_new_fields_still_builds(self):
+        self.go()
+        run = json.loads((self.out / "run.json").read_text())
+        for meta in run["units"].values():
+            meta.pop("detach_with", None)
+            meta.pop("port_name", None)
+        (self.out / "run.json").write_text(json.dumps(run))
+        self.assertEqual(rig.main(["report", str(self.out)], env=self.env), 0)
+        self.assertNotIn("detaches with", (self.out / "report.md").read_text())
+
+    def watch_until(self, seconds, happen=None):
+        sleep, start, done = self.env.sleep, self.env.t, []
+
+        def until(s):
+            sleep(s)
+            if happen and self.env.t > start + 14 and True not in done:
+                done.append(True)
+                happen()
+            if self.env.t > start + seconds and "stopped" not in done:
+                done.append("stopped")   # one Ctrl-C: the cleanup sleeps too
+                raise KeyboardInterrupt
+        self.env.sleep = until
+        try:
+            return rig.main(["watch", "--a", "1-1", "--b", "1-2", "--out", str(self.out)], env=self.env)
+        finally:
+            self.env.sleep = sleep
+
+    def test_watch_sends_only_attach_and_release(self):
+        def phone():   # a device appears on a third port: the charger re-advertises to both
+            for port in ("1-1", "1-2"):
+                self.env.write(port, "trace", trace(self.env.ms(), self.env.t, "RX", caps_raw(LESS)))
+
+        self.assertEqual(self.watch_until(40, phone), 0)
+        sent = [(p, w) for p, w in self.env.log if w not in ("state", "ping", "pdos", "pd status", "identity")]
+        self.assertEqual(sent, [("1-1", "pd attach"), ("1-2", "pd attach"), ("1-1", "pd release"), ("1-2", "pd release")])
+        d = self.rig_json()
+        self.assertEqual((d["status"], d["scenario"]), ("ok", "watch"))
+        self.assertEqual([s["action"] for s in d["steps"]], ["attach", "attach", "watch", "cleanup"])
+        self.assertTrue(any(e["event"] == "offers" and e["t"] > d["steps"][2]["t"] for e in d["events"]))
+        self.assertTrue(all(r.stopped for r in self.env.recorders))
+
+    def test_watch_dry_run(self):
+        said = []
+        self.env.say = said.append
+        self.assertEqual(rig.main(["watch", "--a", "1-1", "--dry-run"], env=self.env), 0)
+        self.assertEqual(self.env.log, [])
+        self.assertIn("record only", " ".join(said))
+
+    def said(self):
+        return (self.out / "report.md").read_text() if (self.out / "report.md").exists() else ""
 
     def test_bad_scenario_is_refused_before_anything(self):
         p = Path(self.tmp.name) / "s.json"

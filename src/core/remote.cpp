@@ -53,6 +53,7 @@
 #include "k2/drivers/i2c.hpp"
 #include "k2/drivers/lcd.hpp"
 #include "k2/pd/pd_passive.hpp"
+#include "k2/pd/power_source.hpp"
 #include "k2/pd/pd_source.hpp"
 #include "k2/pd/pdtrace.hpp"
 #include "k2/chargertest/report_card_hw.hpp"
@@ -129,6 +130,7 @@ void Remote::enqueue(const uint8_t *data, uint16_t len, usb::Route route) {
 
 RemoteEvent Remote::poll() {
     lease_tick();
+    port_cable::poll(systick::millis(), ui_.ports_busy());
     if (dropped_ != dropped_reported_) {
         dropped_reported_ = dropped_;
         K2LOG("[RMT] request queue overflow, dropped=%d\n", static_cast<int>(dropped_));
@@ -409,7 +411,7 @@ remote::StateInfo Remote::state() {
     s.reset_flags = sysreset::reset_flags() & 0xFC000000u;   // CTRLSTS reset-cause bits 26..31 only
     s.inline_cause = static_cast<uint8_t>(link.inline_cause());
     const pd::Survey &sv = survey::state();   // the web's "Reading charger n/m", as the Connection page's status line
-    s.survey_flags = uint8_t((sv.running() ? 1 : 0) | (survey::auto_due() ? 2 : 0));
+    s.survey_flags = uint8_t((sv.running() ? 1 : 0) | (survey::auto_due() ? 2 : 0) | (fusb302::cmd_detached() ? remote::kStatePdDetached : 0));
     s.survey_resolved = static_cast<uint8_t>(std::min(sv.resolved(), 255u));
     s.survey_planned = static_cast<uint8_t>(std::min(sv.planned(), 255u));
     return s;
@@ -838,6 +840,25 @@ remote::PdOpResult Remote::pd_release() {
     return {};
 }
 
+// `pd detach`: the driver judges with its own facts plus the three only the Ui and the supply latch know. Done, the host's lease and the
+// trigger's arming go with the contract the driver already forgot.
+remote::PdDetachResult Remote::pd_detach() {
+    pd::CmdDetachFacts f{};
+    f.inline_link = ui_.link().inline_mode();
+    f.busy = ui_.port_owner_busy();
+    f.self_powered = !power_source::decided() || power_source::bus_powered();
+    const std::int32_t vbus = power::vbus_fast_mv().value_or(0);
+    const pd::CmdDetach r = fusb302::cmd_detach(f);
+    if (r == pd::CmdDetach::Done || r == pd::CmdDetach::Already) port_cable::cancel();
+    if (r == pd::CmdDetach::Done) {
+        lease_.clear();
+        ui_.trigger_forget();
+    }
+    const bool done = r == pd::CmdDetach::Done || r == pd::CmdDetach::Already;
+    return {static_cast<uint8_t>(r), done ? fusb302::cmd_detached_ms() : 0u,
+            static_cast<uint16_t>(r == pd::CmdDetach::Done ? std::clamp<std::int32_t>(vbus, 0, 0xFFFF) : 0)};
+}
+
 // The host dead-man lease (k2/core/lease.hpp). The dispatcher arms it for the host commands that can hold the output above
 // 5 V and refreshes it on every request; poll() ticks it once per main-loop pass and runs the same stop path on expiry or
 // an unplug. A charger test is never stopped by it: the lease ends when a test takes the ports.
@@ -898,6 +919,7 @@ remote::StopInfo Remote::stop() {
     } env{*this};
     lease_.clear();   // a stop by the host (or the shell) ends the lease; an expiry has already ended it with its own reason
     const remote::StopInfo info = k2::stop::stop_all(env);
+    port_cable::clear();
     K2LOG("[RMT] stop active=%d vbus=%d fc_rel=%d\n", static_cast<int>(info.active), static_cast<int>(info.vbus_mv),
           info.fc_release_busy ? 1 : 0);
     return info;
@@ -949,7 +971,24 @@ remote::HandbackResult Remote::pd_handback(uint8_t flags) {
     return {remote::Status::Ok, uint8_t(v)};
 }
 
-remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma, bool confirm) {
+// The port's cable (core/port_cable.hpp): refused before anything changes. Another cable is a detach, the detach gap, then
+// the attach (port_cable::poll), all from this one command; with no byte the port keeps what it has.
+[[gnu::noinline]] pd::Err Remote::pd_attach_cable(uint8_t cable, bool& changed) {
+    if (cable == port_cable::kKeep) return pd::Err::Ok;
+    if (const pd::Err e = port_cable::check(cable); e != pd::Err::Ok) return e;
+    if (!port_cable::differs(cable)) return pd::Err::Ok;
+    switch (static_cast<pd::CmdDetach>(pd_detach().result)) {
+        case pd::CmdDetach::Done: case pd::CmdDetach::Already: break;
+        case pd::CmdDetach::Inline: return pd::Err::Inline;
+        case pd::CmdDetach::Busy: return pd::Err::Busy;
+        case pd::CmdDetach::SelfPowered: return pd::Err::SelfPowered;
+        case pd::CmdDetach::Pinned: return pd::Err::PinnedRd;
+    }
+    changed = port_cable::change(cable, fusb302::cmd_detached_ms() + pd::kRdHoldMs);
+    return changed ? pd::Err::Ok : pd::Err::Inline;
+}
+
+remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma, bool confirm, uint8_t cable) {
     // The verdict runs before anything touches the link: a refused attach puts no Rd on CC and sends nothing.
     // No target = 5 V; above 5 V needs the confirm flag exactly like `pd request`; inline (a sink behind the K2,
     // a sink Rd or a foreign Request on the wire) and busy (a charger test or an FC release owns the ports) are
@@ -968,6 +1007,17 @@ remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma,
         return {r.status, r.err, {}};
     }
 
+    bool changed = false;
+    if (const pd::Err e = pd_attach_cable(cable, changed); e != pd::Err::Ok) {
+        K2LOG("[RMT] pd attach refused: cable %u: %s\n", static_cast<unsigned>(cable), pd::err_name(e));
+        return {e == pd::Err::Inline ? remote::Status::BadArg : remote::Status::Busy, static_cast<uint8_t>(e), {}};
+    }
+    port_cable::poll(systick::millis(), false);   // a change whose gap has already passed attaches now
+    // A change's attach is port_cable's: the Rd only, never a Request on the list still in memory from before it.
+    if (changed || port_cable::pending()) return {remote::Status::Ok, 0, pd_trigger()};
+    if (fusb302::cmd_detached() && !port_cable::present())
+        return {remote::Status::Busy, static_cast<uint8_t>(pd::Err::Busy), {}};
+
     // The request ceiling of this unit (36 V INA226, 48 V INA228/237), not the chip's absolute rating (85 V: it wraps in 16 bits).
     const std::int32_t cap_mv = power::max_request_mv();
     target_mv = pd::clamp_attach_target(target_mv, cap_mv);
@@ -977,7 +1027,8 @@ remote::PdAttachResult Remote::pd_attach(uint16_t target_mv, uint16_t target_ma,
     const pd::SourceCaps& caps = pd::active_caps();
 
     bool raised = false;
-    if (pd::attach_step(caps.valid, caps.num_pdos) == pd::AttachStep::PresentRd) {
+    // After `pd detach` any list still in memory is from before it: the attach starts at the Rd.
+    if (fusb302::cmd_detached() || pd::attach_step(caps.valid, caps.num_pdos) == pd::AttachStep::PresentRd) {
         fusb302::unit_attach(false);
         K2LOG("[RMT] pd attach: presented Rd, waiting for caps\n");
     } else if (const pd::Choice c = pd::pick_attach_pdo(caps, target_mv, target_ma, cap_mv); c.pos == 0) {
@@ -1015,6 +1066,9 @@ remote::PdTriggerSnapshot Remote::pd_trigger() {
     t.trial_line = lt.line;      // the line under trial while the direct-plug schedule is live, else 0
     t.trial_moves = lt.moves;
     t.cut_line = lt.cut;         // pattern vbus-cut-rp-stays: the line our Rd is held on after the source cut VBUS
+    t.detached = fusb302::cmd_detached();
+    t.cable = port_cable::shown();
+    t.cable_asked = fusb302::cable_asked();
     const pd::Contract &c = fusb302::contract();
     if (fusb302::inline_mode() && c.valid) {   // inline: the live contract is the sniffed one, not our own sink's
         t.obs_flags = static_cast<uint8_t>(1u | (c.ready ? 2u : 0u));

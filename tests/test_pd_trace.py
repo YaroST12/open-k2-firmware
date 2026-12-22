@@ -289,6 +289,15 @@ class DecodeTests(unittest.TestCase):
         self.assertIn("no Source_Capabilities", none)
         self.assertNotIn("AVS", none)
 
+    def test_cmd_detach_marks(self):
+        tl = pt.Timeline()
+        off = tl.event(pt.T_MARK, 0, struct.pack("<BHH", 10, 1, 20010))
+        self.assertIn("cmd-detach: CC path open, Rd off, VBUS 20010 mV", off["text"])
+        self.assertEqual((off["detached"], off["vbus_mv"]), (True, 20010))
+        back = tl.event(pt.T_MARK, 0, struct.pack("<BHH", 10, 0, 0))
+        self.assertIn("over, Rd back", back["text"])
+        self.assertFalse(back["detached"])
+
     def test_start_wait_mark(self):
         tl = pt.Timeline()
         up = tl.event(pt.T_MARK, 0, struct.pack("<BHH", 4, 4980, 0x8000 | 1200))["text"]

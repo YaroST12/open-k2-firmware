@@ -355,6 +355,7 @@ void scan_restore(const ScanPre& pre, bool pb15_on, bool tx_was_allowed, bool fo
 // one (cable_scan_start) both start here.
 bool scan_begin(ScanPre& pre, emk_attached::Plan& plan, bool& tx_was_allowed) {
     g_st.read_info = {};
+    if (cmd_detach_refuses()) return false;
     if (!emkra::vconn_switch_allowed(g_st.ra)) {
         K2LOG("[EMARK] Refused: the Ra mode is on (the chip's VCONN switch would fight the Ra on CC1)\n");
         return false;
@@ -824,7 +825,7 @@ LineTrial line_trial() {
 }
 
 bool debug_pin(std::uint8_t line) {
-    if (line > 2 || inline_now()) return false;
+    if (line > 2 || inline_now() || cmd_detach_refuses()) return false;
     if (line == 0) {
         g_st.lab_pin = false;
         g_st.rd_inherited = false;
@@ -1824,6 +1825,7 @@ bool get_source_caps(bool confirmed) {
 }
 
 bool identify_start(bool confirmed) {
+    if (cmd_detach_refuses()) return false;
     if (inline_now()) {
         K2LOG("[ID] Identify refused (inline: an inline K2 never transmits)\n");
         return false;
@@ -1877,7 +1879,7 @@ bool probe_start() {
 }
 
 bool reread_start(std::uint8_t mask) {
-    if (inline_now() || g_st.legacy_only || ident_running() || probe_running() || reread_running() || g_st.prep.active()) return false;
+    if (cmd_detach_refuses() || inline_now() || g_st.legacy_only || ident_running() || probe_running() || reread_running() || g_st.prep.active()) return false;
     const pd::SinkState ss = sink().status().state;
     const bool have_contract = ss == pd::SinkState::Ready;
     if (!have_contract && ss != pd::SinkState::Idle && ss != pd::SinkState::Failed) return false;
@@ -1908,13 +1910,14 @@ bool reread_start(std::uint8_t mask) {
     return true;
 }
 
-bool survey_wire_start(std::uint8_t mask) {
+bool survey_wire_start(std::uint8_t mask, bool auto_read) {
     if (inline_now() || g_st.legacy_only || g_st.active_cc == 0 || ident_running() || probe_running() || reread_running() ||
         g_st.prep.active() || sink().status().state != pd::SinkState::Ready || g_st.reread_log_pending)
         return false;
     const unsigned held = g_st.engine.caps.valid ? g_st.engine.caps.num_pdos : 0;
     g_st.reread_log_pending = true;
     g_st.reread_wire = true;
+    g_st.reread_auto = auto_read;
     pd::RereadOpts opts;
     opts.survey_order = true;
     opts.pace_ms = pd::kSurveyPaceMs;
@@ -1971,6 +1974,7 @@ bool ra_set(bool on) {
         return true;
     }
     if (on == g_st.ra) return true;
+    g_st.ra_port = false;
     g_st.wire = 0;
     g_st.under_ra.reset();
     if (!on) {
@@ -2030,6 +2034,33 @@ bool cc_detach() {
     cc_open_begin(pd::kRdHoldMs);   // the hold is a real detach: the Ra and the switches go too, and the scan stays out of it
     K2LOG("[PD] CC detach: Rd off for %u ms\n", unsigned(pd::kRdHoldMs));
     return true;
+}
+
+bool cmd_detached() { return g_st.cmd_detached; }
+std::uint32_t cmd_detached_ms() { return g_st.cmd_detached_at; }
+
+pd::CmdDetach cmd_detach(pd::CmdDetachFacts f) {
+    f.detached = g_st.cmd_detached;
+    f.inline_link = f.inline_link || inline_now() || downstream_now() || trigger_refusal() != pd::TriggerRefusal::None;
+    const bool own_read = g_st.reread_wire && g_st.reread_auto;   // the K2 asks on its own: cc_detach() aborts it
+    const bool cable_read = (g_st.retry.owner == Owner::Scan && (g_st.retry_lock != emk_retry::Lock::Off || g_st.retry.wait)) || cable_gap_running();
+    f.busy = f.busy || g_st.run_owner || g_st.lh || g_st.listen.running() || ident_running() || g_st.ident_wait || probe_running() ||
+             (reread_running() && !own_read) || cable_read || g_st.vconn.state() != pd::VconnState::Off;
+    f.pinned = f.pinned || g_st.pin_rd != 0;
+    const pd::CmdDetach r = pd::cmd_detach_verdict(f);
+    if (r != pd::CmdDetach::Done) {
+        K2LOG("[PD] detach by command: %s\n", pd::cmd_detach_name(r));
+        return r;
+    }
+    const std::int32_t vbus = g_st.vbus_mv.get();
+    g_st.cmd_line = g_st.active_cc;
+    cc_open_begin(0);   // the line opens here, before any bookkeeping: this instant is the one reported
+    g_st.cmd_detached_at = systick::millis();
+    g_st.cmd_detached = true;
+    cc_detach();
+    pdtrace::mark(pdtrace::kMarkCmdDetach, 1, std::uint16_t(std::max<std::int32_t>(vbus, 0)));
+    K2LOG("[PD] detach by command at %u ms: CC%u open, VBUS was %d mV\n", unsigned(g_st.cmd_detached_at), unsigned(g_st.cmd_line), int(vbus));
+    return r;
 }
 
 bool reread_abort() {
@@ -2662,7 +2693,7 @@ bool rd_for_run(bool on) {
     listen_lost();
     g_st.reread_owns_rd = false; g_st.ident_owns_rd = false;
     g_st.reread_made_contract = false;
-    if (g_st.ra) {
+    if (g_st.ra && !g_st.ra_port) {   // the port cable's Ra is not a run's: `pd release` and a run's end leave it
         g_st.ra_run = on;
         if (!on) ra_set(false);
     }
@@ -2728,7 +2759,7 @@ void listen_tick() {
 
 pd::ListenRefusal listen_start(std::uint8_t secs, std::uint8_t port, const pd::ListenFacts& remote, bool detach) {
     pd::ListenFacts f = remote;
-    f.ports_busy = f.ports_busy || g_st.run_owner || busy_why() != pd::BusyWhy::None || g_st.rd_start || g_st.rd_op || g_st.ident_wait ||
+    f.ports_busy = f.ports_busy || g_st.cmd_detached || g_st.run_owner || busy_why() != pd::BusyWhy::None || g_st.rd_start || g_st.rd_op || g_st.ident_wait ||
                    g_st.ident_owns_rd || g_st.reread_owns_rd || g_st.reread_made_contract || reread_running() || probe_running() ||
                    g_st.prep.active() || g_st.hr_tool_armed || g_st.cable_read
 #if K2_HOST_REPORT
@@ -2922,6 +2953,10 @@ void detail::ra_wire_poll() {
 }
 emkra::Refuse ra_refusal() { return g_st.ra_refused; }
 void ra_run_own() { if (g_st.ra) g_st.ra_run = true; }
+void ra_port_own() { if (g_st.ra) g_st.ra_run = g_st.ra_port = true; }
+void ra_port_forget() { g_st.ra_port = false; }
+bool ra_port() { return g_st.ra_port; }
+bool cable_asked() { return g_st.cable_asked; }
 void ra_run_release() { g_st.ra_run = false; }
 const pd::RereadStatus& reread_status() { return reread().status(); }
 bool reread_own_hold() { return pd::reread_own_hold(sink().status(), g_st.reread_made_contract); }
@@ -3276,6 +3311,8 @@ void cc_window_recheck() {
 
 bool set_rd_for_run(bool on, bool keep_scan) {
     if (on && g_st.is_inline) return false;
+    const bool was_detached = on && g_st.cmd_detached;
+    if (was_detached) cmd_detach_end();
     if (!on && !keep_scan) self_power_restore();
     if (on || !keep_scan) cc_open_close(false);   // a gap is over (Ra and switches back before the Rd below)
     if (g_st.rd_start == on) return true;
@@ -3295,6 +3332,10 @@ bool set_rd_for_run(bool on, bool keep_scan) {
     if (on) g_st.start_requested = false;
     else if (g_st.start_requested) { g_st.start_requested = false; sink().release(systick::millis()); }
     apply_rd();
+    if (was_detached) {
+        pdtrace::mark(pdtrace::kMarkCmdDetach, 0, std::uint16_t(std::max<std::int32_t>(g_st.vbus_mv.get(), 0)));
+        K2LOG("[PD] detach ended at %u ms: Rd back on CC%u\n", unsigned(systick::millis()), unsigned(g_st.active_cc));
+    }
     if (on && g_st.active_cc != 0 && !g_st.legacy_only && !g_st.sop_prime_hook && g_st.pin_rd == 0) write_sw1();
     usb::log(on ? K2_P("[PD] Run start: Rd presented\n") : keep_scan ? K2_P("[PD] Run start: Rd paused\n") : K2_P("[PD] Run start over: Rd off\n"));
     return true;
@@ -3307,8 +3348,9 @@ void detach_reset(std::uint8_t status0) {
         K2LOG("[PD] hand-back silence over: detach\n");
     }
     g_st.scan_pace.scanned(systick::millis());
+    g_st.cable_asked = false;
     if (g_st.ra && !emkra::survives_detach(g_st.ra_run)) {
-        g_st.ra = false;
+        g_st.ra = g_st.ra_port = false;
         K2LOG("[EMKRA] off (detach)\n");
     }
     pc13_write(g_st.ra);
@@ -3403,12 +3445,28 @@ bool cc_open_begin(std::uint32_t ms) {
 }
 
 void cc_open_close(bool expired) {
-    if (!g_st.cc_open) return;
+    if (!g_st.cc_open || g_st.cmd_detached) return;   // `pd detach` holds the path until cmd_detach_end()
     g_st.cc_open = false;
     pc13_write(emkra::pc13_high(g_st.vconn_applied, g_st.ra) || g_st.ra_early);   // the Ra first: a source samples it at the Rd's edge
     cc_switches(g_st.vconn_applied, cc_mask());                             // then the chip's switches (and so the Rd the caller writes next)
     if (expired) K2LOG("[CC] path closed by the safety expiry: Ra %d, switches %u, VBUS %d mV\n", int(g_st.ra), unsigned(cc_mask() & 3), int(g_st.vbus_mv.get()));
     else K2LOG("[CC] path closed: Ra %d, switches %u, VBUS %d mV\n", int(g_st.ra), unsigned(cc_mask() & 3), int(g_st.vbus_mv.get()));
+}
+
+bool cmd_detach_refuses() {
+    if (g_st.cmd_detached) K2LOG("[PD] refused: detached by command, `pd attach` ends it\n");
+    return g_st.cmd_detached;
+}
+
+void cmd_detach_end() {
+    g_st.cmd_detached = false;
+    g_st.rd_hold.cancel();
+    cc_open_close(false);
+    // The source's Rp names the line BEFORE our Rd goes on: with no line known a run's Rd would go on both, the Debug Accessory
+    // signature (quirk rd-rd-debug-accessory-latch). A source that shows no Rp keeps the line it was on.
+    detect_cc_orientation();
+    // With the Ra on, CC1 is taken: the Rd goes on CC2 alone, whichever line the last attach had.
+    if (g_st.active_cc == 0 && g_st.cmd_line != 0 && !g_st.ra) apply_cc_choice({true, 3, g_st.cmd_line}, false, 0);
 }
 
 }  // namespace detail

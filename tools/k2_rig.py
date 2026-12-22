@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Yaraslau Furman
-"""Two K2s on two ports of one multi-port charger: one script, two recordings, one timeline.
+"""One to three K2s on the ports of one multi-port charger: one script, one recording each, one timeline.
 
   k2_rig.py --list
   k2_rig.py run ask-both --a 1-1.2 --b 1-1.3 --out runs/rig [--epr] [--dry-run]
-  k2_rig.py report runs/rig                  rebuilds rig.jsonl, rig.json and report.md, no hardware
-  k2_rig.py view runs/rig                    writes view.html: both ports on one time axis, opens by double click
+  k2_rig.py run ... --c 1-1.4 --name-a C1 --name-b C2 --name-c A    a third unit, and the charger's port names
+  k2_rig.py watch --a 1-1.2 --b 1-1.3 --out runs/rig [--web]  attach at 5 V and record until Ctrl-C
+  k2_rig.py balance --a 1-1.2 --b 1-1.3 --name-a C1 --name-b C2 --out runs/bal [--web] [--dry-run]
+                    walk every port state, measure how the charger re-balances (balance.json, view.html)
+  k2_rig.py report runs/rig                  rebuilds rig.jsonl, rig.json, balance.json, report.md and view.html, no hardware
+  k2_rig.py view runs/rig                    writes view.html: every port on one time axis, opens by double click
   k2_rig.py run ask-both ... --web [--port N]   serves that page on 127.0.0.1 while the run goes
 
-Every run starts with both units off the charger: a reboot drops a K2's Rd until the next `pd attach`, so both K2s must
-be powered from the host.
+A scenario starts with every unit off the charger: `pd detach`, or on firmware without it a reboot, which drops the
+K2's Rd until the next `pd attach`. Every K2 must be powered from the host.
 """
 import argparse
 import bisect
@@ -20,25 +24,42 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from collections import deque
 from pathlib import Path
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TOOLS)
+if __name__ == "__main__":   # k2_rig_explore imports this module: it must get this one, not a second copy
+    sys.modules["k2_rig"] = sys.modules[__name__]
 import k2_lock  # noqa: E402
 import k2_remote as kr  # noqa: E402
+import k2_rig_balance as balance  # noqa: E402
+import k2_rig_model  # noqa: E402
 import k2_rig_web  # noqa: E402
 import k2_select  # noqa: E402
 import k2_stream  # noqa: E402
 import pd_trace  # noqa: E402
 from k2_caps import VBUS_LO, list_diff  # noqa: E402
 
-UNITS = ("A", "B")
+UNITS = ("A", "B", "C")
 WINDOW_MS = 20000.0      # the clock envelope looks this far ahead
 CUT_MV = 3000
 OFF_MV = 1000            # VBUS under this = no Rd of ours on the port
+LET_GO_MV = 3000         # after `pd detach`: under this the source has let go; the rest bleeds off alone, 1 V after about 6 s
 REBOOT_S = 40.0          # a rebooted K2 is back and streaming within about 8 s
+DETACH_S = 5.0           # after `pd detach`: VBUS is gone well within this
+# how a new word is turned down: k2_remote.py on older firmware, its own `pd detach` refusal, an older k2_remote.py
+UNSUPPORTED = ("unknown command", "not supported by this firmware", "invalid choice")
+BUSY_WORDS, BUSY_TRIES = ("busy", "owns the ports"), 3   # a K2 still reading the charger turns an action down for a moment
+REFUSED_RC = 5             # k2_remote.py: the K2 said no and changed nothing
+NO_CABLE = "none"          # no built-in e-marker presented on the port
+# back to 5 V with the contract still held: after a bare `pd release` the K2 leaves on its own 30 s later
+BACK_TO_5V = ["pd", "request", "1"]
+EPR_WAIT_S = 5.0         # for the EPR list after `pd request 0`, and for the SPR one after leaving EPR mode
+RELEASE_WAIT_S = 2.0       # at the end, after `pd attach`: the list is in before `pd release` lets the hold go
+SAVE_S = 5.0             # `watch` writes run.json this often, so a killed one still reports
 EPR_BIT = 1 << 23        # PDO 1: the source says it can do EPR
 EPR_MODE_ENTERED, EPR_MODE_EXIT = 3, 5
 TICK_S, LEASE_S, HELLO_S, BUSY_S = 0.5, 5.0, 15.0, 10.0
@@ -170,14 +191,16 @@ def offered_w(words):
 
 def pick_pdo(offer, args, ceiling, epr):
     """offer = [(pos, mv, ma)] of the fixed PDOs the charger lists now -> the position to request."""
-    ok = [(p, mv, ma) for p, mv, ma in offer if mv <= ceiling and (epr or (p <= 7 and mv <= 20000))]
+    ok = [(p, mv, ma) for p, mv, ma in offer if mv <= ceiling and (epr or (p <= 7 and mv <= 20000))
+          and args.get("over_mv", 0) < mv <= args.get("max_mv", ceiling)]
     if "pdo" in args:
         ok = [o for o in ok if o[0] == args["pdo"]]
     if "mv" in args:
         ok = [o for o in ok if o[1] == args["mv"]]
     if not ok:
         listed = ", ".join(f"{p}: {mv / 1000:g} V" for p, mv, _ in offer) or "none"
-        raise Failed(f"no fixed offer for {args or 'the highest'} within {ceiling / 1000:g} V"
+        what = f"more than {args['over_mv'] / 1000:g} V" if "over_mv" in args else {k: v for k, v in args.items() if k != "max_mv"} or "the highest"
+        raise Failed(f"no fixed offer for {what} within {ceiling / 1000:g} V"
                      f"{'' if epr else ' SPR (--epr allows more)'}; listed: {listed}")
     return max(ok, key=lambda o: (o[1], o[2]))[0]
 
@@ -200,6 +223,7 @@ def events_of(unit, rows, snap, start, at=None, asked=()):
     out, offer, contract = [], list(snap.get("offer") or []), snap.get("contract")
     pending, vbus_on, cut_t = None, None, 0.0
     level, power_t, rebooted, epr_mode = None, None, False, False   # level = the last settled VBUS
+    offer_epr = False   # the list in hand came in EPR mode
 
     def new_timeline():
         tl = pd_trace.Timeline()
@@ -214,19 +238,19 @@ def events_of(unit, rows, snap, start, at=None, asked=()):
 
     def offers(t, words):
         old, new = offer_texts(offer), offer_texts(words)
-        bit = bool(words[0] & EPR_BIT)
-        flipped = bool(offer) and bool(offer[0] & EPR_BIT) != bit
+        bit = epr_mode or bool(words[0] & EPR_BIT)   # a port in EPR mode has EPR, whatever its list's first word says
+        flipped = bool(offer) and (offer_epr or bool(offer[0] & EPR_BIT)) != bit
         if old == new and not flipped:
             return
         a, b = offered_w(offer), offered_w(words)
         diff = list_diff(old, new) if old else []
         if not old:
-            text = f"offers listed, {b:g} W: {', '.join(new)}"
+            text = f"offers listed, {balance.whole(b)}: {', '.join(new)}"
         else:
-            text = f"offers changed, {a:g} W to {b:g} W: {', '.join(diff) or ('same list' if old == new else 'order')}"
+            text = f"offers changed, {balance.whole(a)} to {balance.whole(b)}: {', '.join(diff) or ('same list' if old == new else 'order')}"
             if flipped:
                 text += "; EPR-capable bit " + ("set again" if bit else "cleared")
-        emit(t, "offers", text, old=old, new=new, old_w=a, new_w=b, diff=diff, epr_bit=bit)
+        emit(t, "offers", text, old=old, new=new, old_w=a, new_w=b, diff=diff, epr_bit=bit, epr_mode=epr_mode)
 
     rtypes = {v: k for k, v in pd_trace.TYPE_NAMES.items()}
     tl = new_timeline()
@@ -237,7 +261,7 @@ def events_of(unit, rows, snap, start, at=None, asked=()):
                 emit(t, "reboot", "the K2 rebooted" + (" (asked, to detach)" if expected(t) else ""))
                 if contract:
                     emit(t, "contract_dropped", "contract dropped")
-            offer, contract, pending, epr_mode, rebooted = [], None, None, False, True
+            offer, contract, pending, epr_mode, offer_epr, rebooted = [], None, None, False, False, True
             tl = new_timeline()
         elif kind == "gap":
             m = (r.get("marker") or {}).get("marker")
@@ -283,14 +307,14 @@ def events_of(unit, rows, snap, start, at=None, asked=()):
                     if words:
                         if live:
                             offers(t, words)
-                        offer = words
+                        offer, offer_epr = words, False
                 elif (name == "EPR_Source_Capabilities" and not (msg.get("ext_header") or {}).get("request_chunk", True)
                       and len(tl.md.epr_buf) >= tl.md.epr_total > 0):
                     words = [int.from_bytes(tl.md.epr_buf[i:i + 4], "little") for i in range(0, tl.md.epr_total - 3, 4)]
                     if epr_mode:
                         if live:
                             offers(t, words)
-                        offer = words
+                        offer, offer_epr = words, True
                     elif live and any(words[7:]):   # read for information: nothing above 20 V can be asked from it
                         emit(t, "epr_list", "EPR list read: " + ", ".join(offer_texts(words[7:])), pdos=offer_texts(words[7:]))
             elif typ == "TX" and name in ("Request", "EPR_Request") and msg.get("rdo"):
@@ -376,13 +400,26 @@ def build(out):
     out = Path(out)
     data, merged = collect(out, load_run(out))
     (out / "rig.jsonl").write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in merged))
-    (out / "rig.json").write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+    rig_json = {k: v for k, v in data.items() if k != "balance"}
+    (out / "rig.json").write_text(json.dumps(rig_json, indent=1, sort_keys=True) + "\n")
+    (out / "balance.json").write_text(json.dumps(data["balance"], indent=1, sort_keys=True) + "\n")
     (out / "report.md").write_text(report_md(data))
     return data
 
 
+def _trace_extra(r):
+    """What the analysis needs from a trace row beyond its text: a VBUS record's mV, a mark's code and words."""
+    raw = bytes.fromhex(r.get("raw") or "")
+    if r.get("type") == "VBUS" and len(raw) >= 2:
+        return {"mv": int.from_bytes(raw[:2], "little")}
+    if r.get("type") == "MARK" and len(raw) >= 5:
+        return {"mark": [raw[0], int.from_bytes(raw[1:3], "little"), int.from_bytes(raw[3:5], "little")]}
+    return {}
+
+
 def collect(out, run):
-    """The recordings and the run record (run.json's content) -> (rig.json, the rows of rig.jsonl). Writes nothing."""
+    """The recordings and the run record (run.json's content) -> (rig.json with "balance", the rows of rig.jsonl). Writes
+    nothing."""
     out = Path(out)
     start = run["start_wall"]
     merged, events, units = [], [], {}
@@ -400,7 +437,8 @@ def collect(out, run):
         for r in rows:
             t = at[id(r)] - start
             if r["kind"] in KEEP and t >= 0 and not (r["kind"] == "trace" and r.get("type") in QUIET):
-                merged.append(dict(t=round(t, 4), unit=name, kind=r["kind"], **{k: r[k] for k in KEEP[r["kind"]] if k in r}))
+                merged.append(dict(t=round(t, 4), unit=name, kind=r["kind"], **{k: r[k] for k in KEEP[r["kind"]] if k in r},
+                                   **(_trace_extra(r) if r["kind"] == "trace" else {})))
     steps = {}
     for s in _jsonl(out / "steps.jsonl"):
         t = round(s["wall"] - start, 4)
@@ -408,6 +446,7 @@ def collect(out, run):
                                        "settle_s": s["settle_s"], "cmd": [], "rc": None})
         if s["phase"] == "done":
             st.update(done_t=t, cmd=s["cmd"], rc=s["rc"])
+            st.update({k: s[k] for k in ("settled", "settle_ms", "refused", "left", "fell") if k in s})
         merged.append(dict(t=t, unit=s["unit"], kind="step", n=s["n"], action=s["action"], phase=s["phase"], cmd=s.get("cmd")))
     events.sort(key=lambda e: (e["t"], e["unit"]))
     merged += [dict({k: v for k, v in e.items() if k != "text"}, kind="event", text=e["text"]) for e in events]
@@ -417,6 +456,11 @@ def collect(out, run):
             "start_wall": start, "duration_s": round(run["end_wall"] - start, 3), "units": units, "sync_pair_ms": pair,
             "steps": [steps[n] for n in sorted(steps)], "events": events}
     data["outline"] = outline(data)
+    if run.get("balance"):
+        data["balance_run"] = run["balance"]
+    if run.get("epr"):
+        data["epr"] = True
+    data["balance"] = k2_rig_model.extend(balance.analyse(data, merged), data["units"])
     return data, merged
 
 
@@ -451,14 +495,24 @@ def outline(d):
     return {"before": before, "steps": steps}
 
 
+def unit_title(units, name):
+    """"A", or "A (C1)" when the run named the charger port."""
+    port = (units.get(name) or {}).get("port_name")
+    return f"{name} ({port})" if port else name
+
+
 def report_md(d):
-    md = [f"# Two-K2 rig: {d['scenario']}", "", f"- status: {d['status']}" + (f" ({d['reason']})" if d["reason"] else "")]
+    md = [f"# K2 rig: {d['scenario']}", "", f"- status: {d['status']}" + (f" ({d['reason']})" if d["reason"] else "")]
     for name, u in d["units"].items():
         c = u.get("charger") or {}
         shift = sum(b["shift_ms"] for b in u["sync"]["boots"])
-        md.append(f"- unit {name}: K2 {u['id']}, {u.get('chip')}, firmware {u.get('firmware')}; charger "
+        md.append(f"- unit {unit_title(d['units'], name)}: K2 {u['id']}, {u.get('chip')}, firmware {u.get('firmware')}; charger "
                   + (f"{c.get('vendor')} {c.get('model')} {c.get('vid', 0):04x}:{c.get('pid', 0):04x}" if c else "not identified")
+                  + (f"; cable presented: {u['cable']}" if "cable" in u else "")   # older runs did not record one
+                  + ("" if u.get("cable", NO_CABLE) == NO_CABLE else
+                     " (the charger read it)" if u.get("cable_read") else " (the charger did not read it)")
                   + f"; sync spread {u['sync']['spread_ms']:g} ms"
+                  + (f"; detaches with {u['detach_with']}" if u.get("detach_with") else "")
                   + (f"; the K2 clock moved {shift:+.0f} ms against the PC (mapped)" if abs(shift) >= u["sync"]["spread_ms"] else ""))
     md.append(f"- events of different units closer than {d['sync_pair_ms']:g} ms have no known order")
     md += [f"- note: {n}" for n in d["notes"]]
@@ -472,6 +526,8 @@ def report_md(d):
         for name, lines in s["units"].items():
             md += [f"- {name} {line}" if line.startswith("+") else f"- {name}: {line}" for line in lines]
         md += [f"- {n}" for n in s["notes"]]
+    if d.get("balance"):
+        md[md.index("") if "" in md else len(md):0] = [""] + balance.report_lines(d["balance"])   # before the steps
     return "\n".join(md) + "\n"
 
 
@@ -573,13 +629,28 @@ class Env:
     def say(self, text):
         print(text, flush=True)
 
+    def pair(self, port1, words1, port2, words2, gap_s):
+        """Two commands gap_s apart, each on its own K2, neither waiting for the other. -> the two results of run()."""
+        out = [None, None]
+
+        def one(i, port, words):
+            out[i] = self.run(port, words)
+
+        first = threading.Thread(target=one, args=(0, port1, words1))
+        first.start()
+        time.sleep(gap_s)
+        one(1, port2, words2)
+        first.join()
+        return out
+
     def run(self, port, words):
         end = time.monotonic() + BUSY_S
         try:
             while True:
                 r = subprocess.run(remote_cmd(port, words), capture_output=True, text=True, timeout=30,
                                    env=dict(os.environ, K2_DEVICE=port), start_new_session=True)
-                if r.returncode != 2 or time.monotonic() >= end:   # 2 = nothing was sent: the K2's lock or port is taken
+                # 2 = nothing was sent: the K2's lock or port is taken, or this k2_remote.py does not know the word
+                if r.returncode != 2 or "invalid choice" in r.stderr or time.monotonic() >= end:
                     break
                 time.sleep(0.5)
         except subprocess.TimeoutExpired:
@@ -591,12 +662,49 @@ class Env:
         return r.returncode, data, (r.stderr.strip().splitlines() or [""])[-1]
 
 
+def cable_id(text):
+    """'none', or a built-in e-marker by id, name or label (with or without "builtin:") -> 'none' or its id; None when
+    it is neither."""
+    t = str(text).strip().lower().removeprefix("builtin:")
+    if t == NO_CABLE:
+        return NO_CABLE
+    i = kr.parse_builtin(t)
+    if i is None:
+        i = next((k for k, label in kr.BUILTIN_LABELS.items() if label.lower() == t), None)
+    return 4 if i == 3 else i       # 3 is retired: the K2 reads it as 4
+
+
+def cable_label(i):
+    return NO_CABLE if i == NO_CABLE else kr.BUILTIN_LABELS[i]
+
+
+def cables_of(a, ids):
+    """--cable and --cable-a/-b/-c -> {unit: 'none' or a built-in id}."""
+    out = {}
+    for u in UNITS:
+        said = getattr(a, f"cable_{u.lower()}")
+        if said is not None and u not in ids:
+            raise Refused(f"--cable-{u.lower()} without --{u.lower()}")
+        if u in ids:
+            said = said if said is not None else a.cable if a.cable is not None else NO_CABLE
+            out[u] = cable_id(said)
+            if out[u] is None:
+                raise Refused(f"unknown cable {said!r}: none, or a built-in by id or name "
+                              f"({', '.join(sorted(kr.BUILTIN_NAMES))})")
+    return out
+
+
 class Rig:
-    def __init__(self, env, ids, out, epr, hz):
+    def __init__(self, env, ids, out, epr, hz, names=None):
         self.env, self.ids, self.out, self.epr, self.hz = env, ids, out, epr, hz
+        self.names = names or {}
+        self.cables = {}            # unit -> 'none' or a built-in id (--cable)
+        self.cable_fw = set()       # units whose firmware can present one: every attach says which
+        self.no_pd_detach = set()   # units whose firmware has no `pd detach`: they reboot instead
         self.ports, self.meta, self.initial = {}, {}, {}
         self.recorders, self.notes, self.detached = {}, [], set()
-        self.unsure, self.asked = set(), []   # reboot sent but not confirmed; the reboots asked for
+        self.in_epr = set()         # units that asked for EPR mode and have not left it
+        self.unsure, self.asked = set(), []   # a detach sent but not confirmed; the reboots asked for
         self.sent, self.start, self.n = False, None, 0
         self.recording, self.label = False, None
 
@@ -645,6 +753,11 @@ class Rig:
         if pd.get("pin") != 0:
             raise Refused(f"{self.who(unit)} is powered by the charger (or does not say): every run starts by detaching "
                           "it, and it would go dark. Power it from the host")
+        wanted = self.cables.get(unit, NO_CABLE)
+        if "cable" in pd:
+            self.cable_fw.add(unit)
+        elif wanted != NO_CABLE:   # an older K2 might drop the choice and attach without the cable
+            raise Refused(f"{self.who(unit)}: --cable is not supported by this firmware")
         live = pdos.get("valid") and not (pdos.get("stale") or pdos.get("waiting"))
         self.initial[unit] = {
             "offer": [p["raw"] for p in pdos.get("pdos", [])] if live else [],
@@ -652,16 +765,47 @@ class Rig:
         monitor = ping.get("monitor")
         self.meta[unit] = {"id": self.ports[unit], "chip": monitor, "hw": ping.get("hw"), "firmware": ping.get("version"),
                            "charger": self.charger(unit), "ceiling_mv": kr.request_ceiling_mv(monitor)}
+        self.meta[unit]["cable"] = cable_label(wanted)
+        if wanted != NO_CABLE:
+            self.meta[unit]["cable_read"] = False
+        if self.names.get(unit):
+            self.meta[unit]["port_name"] = self.names[unit]
 
     def charger(self, unit):
         d = self.ask_k2(unit, "identity")
         return {k: d.get(k) for k in ("vid", "pid", "vendor", "model")} if d.get("valid") else None
 
+    # -- the cable a port presents --
+
+    def attach_words(self, unit, cable=None):
+        if unit not in self.cable_fw:
+            return ["pd", "attach"]
+        return ["pd", "attach", "--cable", str(self.cables.get(unit, NO_CABLE) if cable is None else cable)]
+
+    def note_cables(self):
+        """After a step: each attached unit with a cable still presents it, and has the charger read it?"""
+        for unit, wanted in self.cables.items():
+            if wanted == NO_CABLE or unit in self.detached or unit in self.unsure:
+                continue
+            pd = self.ask_k2(unit, "pd", "status")
+            if cable_id(pd.get("cable")) not in (wanted, None):
+                raise Failed(f"{self.who(unit)} presents cable {pd.get('cable')!r}, not {cable_label(wanted)}")
+            if pd.get("cable_asked"):
+                self.meta[unit]["cable_read"] = True
+
     # -- steps --
 
-    def send(self, unit, *words):
+    def try_send(self, unit, words):
+        """One command; a K2 that says a scan still owns its ports (the read after an attach) is asked again."""
         self.sent = True
-        rc, data, err = self.env.run(self.ports[unit], list(words))
+        for again in range(BUSY_TRIES, -1, -1):
+            rc, data, err = self.env.run(self.ports[unit], list(words))
+            if not rc or not again or not any(w in err for w in BUSY_WORDS):
+                return rc, data, err
+            self.env.sleep(1.0)
+
+    def send(self, unit, *words):
+        rc, data, err = self.try_send(unit, words)
         if rc:
             raise Failed(f"{self.who(unit)}: `{' '.join(words)}` failed: exit {rc} {err}".rstrip())
         return data
@@ -676,32 +820,104 @@ class Rig:
         cmd, rc = [], None
         try:
             if action == "attach":
-                cmd = ["pd attach"]
-                self.send(unit, "pd", "attach")
+                words = self.attach_words(unit)
+                cmd = [" ".join(words)]
+                self.send(unit, *words)
                 self.detached.discard(unit)
             elif action == "release":
-                cmd = ["pd release"]
-                self.send(unit, "pd", "release")
+                self.back_to_5v(unit, cmd)
             elif action == "ask":
-                pos = str(self.choose(unit, args))
-                cmd = [f"pd request {pos} --confirm"]
-                self.send(unit, "pd", "request", pos, "--confirm")
+                self.request(unit, args, cmd)
             elif action == "detach":
-                cmd = ["reboot"]
-                self.detach(unit)
+                cmd = [self.detach(unit)]
             elif action == "prompt":
                 self.prompt(unit, args)
             rc = 0
         finally:
             self.step_row(n, step, "done", cmd, rc)
 
+    def request(self, unit, args, cmd):
+        """Asks an offer of the list. With --epr, a charger that says it can do EPR and whose EPR list is not known yet is
+        asked for it first: `pd request 0` enters EPR mode and the list comes with it. cmd gets the words sent."""
+        d = self.ask_k2(unit, "pdos")
+        most = args.get("max_mv", self.meta[unit]["ceiling_mv"])
+        if (self.epr and "pdo" not in args and "mv" not in args and most > 20000 and not self.epr_known(d)
+                and self.offers_epr(d)):
+            self.enter_epr(unit, cmd)
+        pos = self.choose(unit, args)
+        cmd.append(f"pd request {pos} --confirm")
+        if pos > 7:
+            self.in_epr.add(unit)
+        self.send(unit, "pd", "request", str(pos), "--confirm")
+
+    @staticmethod
+    def offers_epr(d):
+        return bool(d.get("valid") and d.get("pdos") and d["pdos"][0]["raw"] & EPR_BIT)
+
+    @staticmethod
+    def epr_known(d):
+        """`pdos` holds an EPR list that counts now: the live one in EPR mode, or one read before."""
+        return len(d.get("pdos", [])) > 7 or bool((d.get("epr_list") or {}).get("listed"))
+
+    def enter_epr(self, unit, cmd):
+        cmd.append("pd request 0 --confirm")
+        self.in_epr.add(unit)
+        rc, _, err = self.try_send(unit, ["pd", "request", "0", "--confirm"])
+        if not rc and self.wait(EPR_WAIT_S, lambda: len(self.ask_k2(unit, "pdos").get("pdos", [])) > 7):
+            return
+        self.in_epr.discard(unit)
+        cmd.append(" ".join(BACK_TO_5V))
+        self.try_send(unit, BACK_TO_5V)   # the hold, which the K2 may have dropped with the refused entry
+        raise Failed(f"{self.who(unit)}: EPR mode not entered: " + (f"`pd request 0` failed: exit {rc} {err}".rstrip() if rc else
+                     f"no EPR list {EPR_WAIT_S:g} s after `pd request 0`"))
+
+    def back_to_5v(self, unit, cmd):
+        """5 V with the contract held. `pd request 1` alone would stay in EPR mode, with the EPR list: `pd release` leaves it."""
+        if unit in self.in_epr:
+            cmd.append("pd release")
+            self.send(unit, "pd", "release")
+            if not self.wait(EPR_WAIT_S, lambda: 0 < len(self.ask_k2(unit, "pdos").get("pdos", [])) <= 7):
+                self.notes.append(f"{self.who(unit)}: still on its EPR list {EPR_WAIT_S:g} s after `pd release`")
+            self.in_epr.discard(unit)
+        cmd.append(" ".join(BACK_TO_5V))
+        self.send(unit, *BACK_TO_5V)
+
     def detach(self, unit):
+        """Takes the unit off the charger: `pd detach`, else a reboot. -> the words that were sent."""
+        self.in_epr.discard(unit)
+        if unit not in self.no_pd_detach:
+            self.unsure.add(unit)   # a Ctrl-C from here on: release() must cover both ends
+            rc, _, err = self.try_send(unit, ["pd", "detach"])
+            if not rc:
+                self.meta[unit]["detach_with"] = "pd detach"
+                if not self.wait(DETACH_S, lambda: self.ask_k2(unit, "state").get("vbus_mv", LET_GO_MV) < LET_GO_MV):
+                    raise Failed(f"{self.who(unit)}: VBUS is still up {DETACH_S:g} s after `pd detach`")
+                self.detached.add(unit)
+                self.unsure.discard(unit)
+                return "pd detach"
+            self.unsure.discard(unit)   # refused: the K2 did nothing
+            if not any(w in err for w in UNSUPPORTED):
+                raise Failed(f"{self.who(unit)}: `pd detach` failed: exit {rc} {err}".rstrip())
+            self.no_pd_detach.add(unit)
+            self.env.say(f"{self.who(unit)}: this firmware has no `pd detach`, detaching by reboot")
+        self.reboot_off(unit)
+        self.meta[unit]["detach_with"] = "reboot"
+        return "reboot"
+
+    def reboot_off(self, unit):
         """Reboot: the K2 drops Rd and stays off the port until `pd attach`. Its own VBUS says whether it did."""
-        ask = {"unit": unit, "sent": self.env.now(), "done": None}
+        ask = self.reboot_begins(unit)
+        self.send(unit, "reboot")
+        self.reboot_ends(unit, ask)
+
+    def reboot_begins(self, unit, later=0.0):
+        ask = {"unit": unit, "sent": self.env.now() + later, "done": None}
         self.asked.append(ask)
         self.unsure.add(unit)
         self.save()   # a killed run's report must still know this reboot was asked for
-        self.send(unit, "reboot")
+        return ask
+
+    def reboot_ends(self, unit, ask):
         last = {}
 
         def off():
@@ -732,11 +948,10 @@ class Rig:
                     self.detached.add(unit)
             for unit in self.ports:
                 if unit not in self.detached:
-                    cmd.append(f"{unit}: reboot")
-                    self.detach(unit)
+                    cmd.append(f"{unit}: {self.detach(unit)}")
             rc = 0
         finally:
-            self.step_row(0, step, "done", cmd or ["both already detached"], rc)
+            self.step_row(0, step, "done", cmd or ["all already detached"], rc)
         if cmd:
             self.wait(step["settle_s"])
 
@@ -747,7 +962,7 @@ class Rig:
         words = {i + 1: p["raw"] for i, p in enumerate(d.get("pdos", []))}
         epr_list = d.get("epr_list") or {}
         # the K2 keeps the list it read even after the charger withdraws EPR (a second port taken)
-        if epr_list.get("state") == "listed" and not epr_list.get("held") and words.get(1, 0) & EPR_BIT:
+        if epr_list.get("listed") and not epr_list.get("held") and words.get(1, 0) & EPR_BIT:
             for p in epr_list.get("pdos", []):
                 words.setdefault(p["pos"], p["raw"])
         offer = []
@@ -802,19 +1017,20 @@ class Rig:
                 if note not in self.notes:
                     self.notes.append(note)
 
-    def wait(self, s, done=None):
-        """Records for s seconds, or until done(); both units watched and their leases kept."""
+    def wait(self, s, done=None, lease=True):
+        """Records for s seconds, or until done(); every unit watched and its lease kept."""
         end = self.env.now() + s
         next_lease = self.env.now() + LEASE_S
         while self.env.now() < end:
             self.env.sleep(min(TICK_S, max(0.01, end - self.env.now())))
             self.check()
-            if self.env.now() >= next_lease:
+            if lease and self.env.now() >= next_lease:
                 self.lease()
                 next_lease += LEASE_S
             if done and done():
                 return True
-        self.lease()
+        if lease:
+            self.lease()
         return False
 
     def record(self):
@@ -828,26 +1044,69 @@ class Rig:
                 self.env.sleep(0.1)
 
     def release(self):
-        """Every unit back on the charger at 5 V, each tried whatever the other does. -> (commands, what failed)."""
+        """Every unit back on the charger at 5 V and released, each tried whatever the other does. `pd attach` on a unit
+        that is attached already is a hold, which the next run would trip over, so the release always comes last.
+        A unit that presented a cable is attached once more without it. -> (commands, what failed)."""
+        off = [u for u in self.ports if u in self.unsure or u in self.detached or self.cables.get(u, NO_CABLE) != NO_CABLE]
+        todo = [(u, self.attach_words(u, NO_CABLE)) for u in off] + [(u, ["pd", "release"]) for u in self.ports]
         cmds, bad = [], []
-        for unit, port in self.ports.items():
-            if unit in self.unsure:
-                words = [["pd", "release"], ["pd", "attach"]]
-            else:
-                words = [["pd", "attach"]] if unit in self.detached else [["pd", "release"]]
-            for w in words:
-                cmds.append(f"{unit}: {' '.join(w)}")
-                try:
-                    rc, _, err = self.env.run(port, w)
-                    if rc:
-                        rc, _, err = self.env.run(port, w)
-                except Exception as e:   # noqa: BLE001 - the other unit must still be tried
-                    rc, err = -1, repr(e)
+        for k, (unit, words) in enumerate(todo):
+            if off and k == len(off):
+                self.env.sleep(RELEASE_WAIT_S)
+            cmds.append(f"{unit}: {' '.join(words)}")
+            try:
+                rc, _, err = self.env.run(self.ports[unit], words)
                 if rc:
-                    bad.append(f"`{' '.join(w)}` failed on {self.who(unit)}: exit {rc} {err}; check it by hand".rstrip())
+                    self.env.sleep(1.0)
+                    rc, _, err = self.env.run(self.ports[unit], words)
+            except Exception as e:   # noqa: BLE001 - the other unit must still be tried
+                rc, err = -1, repr(e)
+            if rc:
+                bad.append(f"`{' '.join(words)}` failed on {self.who(unit)}: exit {rc} {err}; check it by hand".rstrip())
         return cmds, bad
 
-    def execute(self, label, steps):
+    def steps(self, steps):
+        self.start_detached()
+        for n, step in enumerate(steps, 1):
+            self.n = n
+            self.env.say(f"step {n}/{len(steps)}: {step['unit'] or ''} {step['action']}")
+            self.act(n, step)
+            self.check()
+            self.wait(step["settle_s"])
+            self.note_cables()
+            unit = step["unit"]
+            if step["action"] == "attach" and self.meta[unit]["charger"] is None:
+                self.meta[unit]["charger"] = self.charger(unit)
+            self.save()
+
+    def watch(self):
+        """Attaches every unit at 5 V, then only records, until Ctrl-C."""
+        for n, unit in enumerate(self.ports, 1):
+            self.n = n
+            step = {"unit": unit, "action": "attach", "args": {}, "settle_s": SETTLE_S["attach"]}
+            self.act(n, step)
+            self.wait(step["settle_s"], lease=False)   # 5 V holds need no lease, and watch sends nothing else
+            self.note_cables()
+            if self.meta[unit]["charger"] is None:
+                self.meta[unit]["charger"] = self.charger(unit)
+        self.n += 1
+        step = {"unit": None, "action": "watch", "args": {}, "settle_s": 0}
+        self.step_row(self.n, step, "sent")
+        self.save()
+        self.env.say("watching: plug and unplug what you like on the other ports; Ctrl-C ends")
+        next_save = self.env.now() + SAVE_S
+        try:
+            while True:
+                self.env.sleep(TICK_S)
+                self.check()
+                if self.env.now() >= next_save:
+                    self.save()
+                    next_save = self.env.now() + SAVE_S
+        finally:
+            self.step_row(self.n, step, "done", ["no command"], 0)
+
+    def execute(self, label, body, stopped=("failed", "interrupted")):
+        """Records, runs body, releases. stopped = the status and reason a Ctrl-C ends with."""
         status, reason = "ok", ""
         self.label = label
         self.start = self.env.now()
@@ -856,21 +1115,11 @@ class Rig:
             self.start = self.env.now()
             self.recording = True
             self.save()
-            self.start_detached()
-            for n, step in enumerate(steps, 1):
-                self.n = n
-                self.env.say(f"step {n}/{len(steps)}: {step['unit'] or ''} {step['action']}")
-                self.act(n, step)
-                self.check()
-                self.wait(step["settle_s"])
-                unit = step["unit"]
-                if step["action"] == "attach" and self.meta[unit]["charger"] is None:
-                    self.meta[unit]["charger"] = self.charger(unit)
-                self.save()
+            body()
         except Failed as e:
             status, reason = "failed", str(e)
         except KeyboardInterrupt:
-            status, reason = "failed", "interrupted"
+            status, reason = stopped
         except Exception as e:   # noqa: BLE001 - the units must still be released
             status, reason = "failed", f"{type(e).__name__}: {e}"
         finally:
@@ -883,7 +1132,7 @@ class Rig:
 
     def run_record(self, label, status, reason):
         return {"scenario": label, "status": status, "reason": reason, "notes": self.notes, "start_wall": self.start,
-                "end_wall": self.env.now(), "units": self.meta, "initial": self.initial, "asked_reboots": self.asked}
+                "end_wall": self.env.now(), "units": self.meta, "initial": self.initial, "asked_reboots": self.asked, "epr": self.epr}
 
     def save(self, status="running", reason=""):
         """run.json, replaced whole: written at the start, after each step and at the end."""
@@ -928,25 +1177,33 @@ def _interrupt(signum, frame):
     raise KeyboardInterrupt
 
 
-def dry_run(env, ids, label, steps, out, hz):
+def dry_run(env, ids, label, steps, out, hz, watch=False, cables=None):
     out = Path(out or "OUT")
     env.say(f"dry run of {label}: nothing is touched")
     for u, i in ids.items():
         env.say(f"recorder {u}: {' '.join(recorder_cmd(i, out / u, hz))}")
     for u, i in ids.items():
         env.say(f"preflight {u}: {' '.join(remote_cmd(i, []))} state | ping | pdos | pd status | identity")
-    words = {"attach": "pd attach", "release": "pd release", "ask": "pdos, then pd request <highest fixed offer> --confirm",
-             "detach": "reboot, then wait for its VBUS near 0", "hold": "(wait)", "prompt": "(operator)"}
-    env.say("0. start: each unit that sees VBUS: reboot, then wait for its VBUS near 0")
+    words = {"attach": "pd attach", "release": "pd request 1 (5 V, still held)", "ask": "pdos, then pd request <highest fixed offer> --confirm",
+             "detach": "pd detach (without it: reboot), then wait for its VBUS near 0", "hold": "(wait)", "prompt": "(operator)"}
+    if not watch:
+        env.say("0. start: each unit that sees VBUS: pd detach (without it: reboot), then wait for its VBUS near 0")
     for n, s in enumerate(steps, 1):
         w = words[s["action"]]
+        cable = (cables or {}).get(s["unit"], NO_CABLE)
+        if s["action"] == "attach" and cable != NO_CABLE:
+            w += f" --cable {cable}"
         if s["args"]:
             w += f" {json.dumps(s['args'])}"
         head = f"{n}. {s['unit'] or '-'} {s['action']}"
         cmd = "" if s["action"] in ("hold", "prompt") else " ".join(remote_cmd(ids[s["unit"]], [])) + " "
         env.say(f"{head}: {cmd}{w}; then {s['settle_s']:g} s")
-    env.say("end, and on any failure: pd release on each attached unit, pd attach on each detached one; "
-            "lease read every 5 s while waiting")
+    if watch:
+        env.say("then: record only, nothing is sent, until Ctrl-C")
+        env.say("end, and on any failure: pd release on each unit")
+    else:
+        env.say("end, and on any failure: pd attach on each detached unit (one with a cable: once more without it), then "
+                "pd release on each; lease read every 5 s while waiting")
 
 
 def show_end(env, server, out):
@@ -969,17 +1226,36 @@ def main(argv=None, env=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--list", action="store_true", help="print the built-in scenarios")
     sub = ap.add_subparsers(dest="cmd")
-    run = sub.add_parser("run")
+    def hardware(p, hz=20):
+        for u in UNITS:
+            p.add_argument(f"--{u.lower()}", required=u == "A", help=f"K2 of unit {u} (port path, k2_select.py list)")
+            p.add_argument(f"--name-{u.lower()}", help=f"name of the charger port unit {u} is on, such as C1")
+        p.add_argument("--cable", help="e-marker every unit presents on its top plug: none (default) or a built-in by id or "
+                                       "name, such as epr-50v")
+        for u in UNITS:
+            p.add_argument(f"--cable-{u.lower()}", help=f"the same for unit {u} alone")
+        p.add_argument("--out")
+        p.add_argument("--hz", type=int, default=hz, help="power samples per second")
+        p.add_argument("--dry-run", action="store_true")
+        p.add_argument("--web", action="store_true", help="serve the view on 127.0.0.1 while the run goes")
+        p.add_argument("--port", type=int, help="port of --web (default: any free one)")
+
+    run = sub.add_parser("run", help="run a scenario")
     run.add_argument("scenario", help="a built-in name or a JSON file")
-    for u in UNITS:
-        run.add_argument(f"--{u.lower()}", required=True, help=f"K2 of unit {u} (port path, k2_select.py list)")
-    run.add_argument("--out")
+    hardware(run)
     run.add_argument("--epr", action="store_true", help="allow requests above 20 V")
-    run.add_argument("--hz", type=int, default=20, help="power samples per second")
     run.add_argument("--settle", type=float, help="seconds to wait after every step")
-    run.add_argument("--dry-run", action="store_true")
-    run.add_argument("--web", action="store_true", help="serve the view on 127.0.0.1 while the run goes")
-    run.add_argument("--port", type=int, help="port of --web (default: any free one)")
+    watch = sub.add_parser("watch", help="attach every unit at 5 V and record until Ctrl-C")
+    hardware(watch)
+    bal = sub.add_parser("balance", help="walk the port states and record how the charger re-balances")
+    hardware(bal, hz=50)   # 20 ms windows; unchanged samples fold, so three units add little to the link
+    goal = bal.add_mutually_exclusive_group()
+    goal.add_argument("--repeats", type=int, default=3, help="times each transition is taken (default 3)")
+    goal.add_argument("--minutes", type=float, help="stop after this long instead")
+    bal.add_argument("--races", type=int, default=10, help="pairs of actions close together, after the walk (default 10)")
+    bal.add_argument("--seed", type=int, help="ties of the walk and the races (printed and stored)")
+    bal.add_argument("--mid", action="store_true", help="add the 9 V state")
+    bal.add_argument("--epr", action="store_true", help="allow requests above 20 V")
     rep = sub.add_parser("report")
     rep.add_argument("out")
     view = sub.add_parser("view", help="write view.html from a run directory")
@@ -998,24 +1274,51 @@ def main(argv=None, env=None):
             env.say(str(k2_rig_web.write_view(a.out, *collect(a.out, load_run(a.out)))))
         else:
             env.say(f"{Path(a.out) / 'report.md'}: {build(a.out)['status']}")
+            env.say(f"view: {k2_rig_web.write_view(a.out, *collect(a.out, load_run(a.out)))}")
         return 0
-    if a.cmd != "run":
+    if a.cmd not in ("run", "watch", "balance"):
         ap.print_help()
         return 2
 
-    ids = {u: getattr(a, u.lower()) for u in UNITS}
+    ids = {u: getattr(a, u.lower()) for u in UNITS if getattr(a, u.lower())}
+    names = {u: getattr(a, f"name_{u.lower()}") for u in ids}
     server = None
     try:
-        label, steps = load_scenario(a.scenario, a.settle)
+        cables = cables_of(a, ids)
+        if a.cmd == "run":
+            label, steps = load_scenario(a.scenario, a.settle)
+            missing = sorted({s["unit"] for s in steps if s["unit"]} - set(ids))
+            if missing:
+                raise Refused(f"scenario {label} uses unit {', '.join(missing)}: give {', '.join('--' + u.lower() for u in missing)}")
+        elif a.cmd == "watch":
+            label, steps = "watch", [_s(u, "attach") | {"settle_s": SETTLE_S["attach"]} for u in ids]
+        else:
+            import k2_rig_explore as explore
+            if (a.repeats < 1) or (a.minutes is not None and a.minutes <= 0) or a.races < 0:
+                raise Refused("--repeats, --minutes and --races must be positive (--races may be 0)")
+            seed = a.seed if a.seed is not None else explore.seed_now()
+            label, steps = "balance", []
+            for line in explore.describe(len(ids), a.mid, a.repeats, a.minutes, a.races, seed, a.epr):
+                env.say(line)
         if a.dry_run:
-            dry_run(env, ids, label, steps, a.out, a.hz)
+            if a.cmd == "balance":
+                env.say("dry run: nothing is touched. Start: pd detach on each unit (without it: reboot); each step: one of "
+                        "pd attach, pd request <offer> --confirm, pd request 1, pd detach"
+                        + (", and for EPR pd request 0 --confirm, pd release" if a.epr else "") + "; end: every unit back at 5 V, released"
+                        + "".join(f"; unit {u} attaches with --cable {c}" for u, c in cables.items() if c != NO_CABLE))
+            else:
+                dry_run(env, ids, label, steps, a.out, a.hz, watch=a.cmd == "watch", cables=cables)
             return 0
         if not a.out:
-            raise Refused("run needs --out DIR")
+            raise Refused(f"{a.cmd} needs --out DIR")
         out = Path(a.out)
         if any((out / n).exists() for n in ("run.json", "steps.jsonl", *UNITS)):
             raise Refused(f"{out} already holds a run")
-        rig = Rig(env, ids, out, a.epr, a.hz)
+        if a.cmd == "balance":
+            rig = explore.Explorer(env, ids, out, a.epr, a.hz, names, seed, a.repeats, a.minutes, a.races, a.mid)
+        else:
+            rig = Rig(env, ids, out, getattr(a, "epr", False), a.hz, names)
+        rig.cables = cables
         if a.web:   # before preflight: a busy port refuses with nothing sent
             try:
                 server = k2_rig_web.Server(a.port or 0)
@@ -1037,17 +1340,30 @@ def main(argv=None, env=None):
         live.start()
     old = {s: signal.signal(s, _interrupt) for s in STOP_SIGNALS}
     try:
-        rig.execute(label, steps)
+        if a.cmd == "watch":
+            rig.execute(label, rig.watch, stopped=("ok", ""))
+        elif a.cmd == "balance":
+            rig.execute(label, rig.body, stopped=("stopped", "interrupted"))
+        else:
+            rig.execute(label, lambda: rig.steps(steps))
     finally:
         for s, h in old.items():
             signal.signal(s, h)
         if live:
             live.stop()
     d = build(out)
+    if a.cmd == "balance":
+        for f in d["balance"]["findings"]:
+            env.say(f"- {f}")
     env.say(f"{d['status']}: {out / 'report.md'}" + (f" ({d['reason']})" if d["reason"] else ""))
     if server:
         show_end(env, server, out)
-    return 0 if d["status"] == "ok" else 1
+    elif a.cmd == "balance":
+        try:
+            env.say(f"view: {k2_rig_web.write_view(out, *collect(out, load_run(out)))}")
+        except Exception as e:   # noqa: BLE001 - the run's result stands without its page
+            print(f"k2_rig: view.html not written: {type(e).__name__}: {e}", file=sys.stderr)
+    return 0 if d["status"] in ("ok", "stopped") else 1
 
 
 if __name__ == "__main__":

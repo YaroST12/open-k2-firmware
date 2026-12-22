@@ -142,6 +142,8 @@ public:
     // `over_load` is the lab-only bypass (k2_remote `pd request --over-load`); the UI never sets it.
     remote::PdOpResult pd_request(uint8_t pos, uint16_t mv, uint16_t ma, bool confirm, bool over_load = false);
     remote::PdOpResult pd_release();
+    remote::PdDetachResult pd_detach();
+    pd::Err pd_attach_cable(uint8_t cable, bool& changed);   // Ok = go on; changed: the port was detached and port_cable attaches it
     [[gnu::noinline]] remote::StopInfo stop();   // cancel a charger test, stop FC (measured 5 V release), release PD, disarm a spoof (k2/core/stop.hpp)
     // The host dead-man lease (k2/core/lease.hpp): the dispatcher arms / refreshes it, poll() ticks it and runs stop() on expiry or an unplug.
     void lease_touch();
@@ -149,7 +151,7 @@ public:
     remote::LeaseInfo lease(uint8_t op, uint16_t secs);   // op 0 status, op 1 set the length (seconds, 0 = default)
     remote::PdOpResult pd_hard_reset(uint8_t flags = 0);   // flags: kPdFlagConfirm | kPdFlagResetInline (lab-only inline reset, remote `pd reset` only)
     remote::HandbackResult pd_handback(uint8_t flags = 0); // flags: kPdFlagConfirm only; lab hand-back (arms the automatic sequence early), verdict in the result
-    remote::PdAttachResult pd_attach(uint16_t target_mv, uint16_t target_ma, bool confirm);   // pd::attach_verdict: 5 V default, above 5 V needs confirm, inline / busy refused
+    remote::PdAttachResult pd_attach(uint16_t target_mv, uint16_t target_ma, bool confirm, uint8_t cable);   // pd::attach_verdict: 5 V default, above 5 V needs confirm, inline / busy refused; cable: core/port_cable.hpp
     [[gnu::noinline]] remote::PdTriggerSnapshot pd_trigger();
     remote::MatchSnapshot match_info();
     remote::UsbLinkSnapshot usb_link();

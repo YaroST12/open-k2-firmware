@@ -56,7 +56,7 @@ TX_RESULTS = ["TXSENT (GoodCRC)", "RETRYFAIL (no GoodCRC)", "timeout (no TXSENT 
 RESET_KINDS = ["Hard Reset received", "Hard Reset sent", "Soft_Reset received", "Soft_Reset sent"]
 CC_EVENTS = ["detach", "attach"]
 MARKS = {1: "caps-seen", 2: "start-request", 3: "trace-start", 4: "start-wait", 5: "reread", 6: "qc3-batch", 7: "vconn", 8: "hunt-refusal",
-         9: "interrogate"}
+         9: "interrogate", 10: "cmd-detach"}
 # pd::SinkState / SinkResult / Err names, as in tools/k2_remote.py
 SINK_STATES = ["idle", "epr-entering", "epr-wait-caps", "requesting", "transition", "ready", "aborting", "failed"]
 SINK_RESULTS = ["none", "ok", "rejected", "wait-exhausted", "timeout", "tx-failed", "hard-reset", "soft-reset"]
@@ -655,6 +655,9 @@ class Timeline:
                 cn = HUNT_CAUSES[cause] if cause < len(HUNT_CAUSES) else str(cause)
                 an = HUNT_ANSWERS[ans] if ans < len(HUNT_ANSWERS) else str(ans)
                 return [f"MARK      {nm}: cause={cn} answer={an}{' (timeout)' if a & 0x1000 else ''} apdo_limit={b} mA"]
+            if code == 10:   # `pd detach`: a = 1 the CC path opened, 0 the Rd is back (a run or `pd attach`), b = VBUS mV
+                ev["detached"], ev["vbus_mv"] = bool(a), b
+                return [f"MARK      {nm}: {'CC path open, Rd off' if a else 'over, Rd back'}, VBUS {b} mV"]
             return [f"MARK      {nm}"]
         if rtype == T_RXREPEAT:
             # The firmware collapses a Source_Capabilities frame equal to the one recorded before (MessageID and CRC aside)

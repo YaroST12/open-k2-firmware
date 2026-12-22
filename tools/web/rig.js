@@ -5,7 +5,6 @@
 (function (root) {
   "use strict";
 
-  var UNITS = ["A", "B"];
   var LEFT = 40, RIGHT = 8;              // px: the y labels, the right margin
   var MIN_SPAN = 0.1;                    // s: the closest zoom
   var BREAK_S = 2.5;                     // a silence this long breaks the VBUS line (a steady VBUS still gives a row a second)
@@ -23,6 +22,12 @@
   }
   function num(v, dec) { return Number(v.toFixed(dec === undefined ? 2 : dec)).toString(); }
   function secs(t) { return num(t, 3) + " s"; }
+  // the run's units, in letter order, and each one's letter with the charger port's name when the run has one
+  function unitsOf(data) { return Object.keys((data && data.units) || {}).sort(); }
+  function unitName(data, u) {
+    var port = (((data && data.units) || {})[u] || {}).port_name;
+    return port ? u + " (" + port + ")" : u;
+  }
 
   // ---- model ------------------------------------------------------------------------------------------------------------
   // A power row stands for the span_ms before t: vbus_mv is the newest sample, read at t; min and max are of all of them.
@@ -58,7 +63,7 @@
     return { segs: segs, folds: folds };
   }
   // Events in time order -> the offered W and the contract as [t0, t1) pieces; a gap = nothing known.
-  function pieces(initial, events, t1) {
+  function pieces(initial, events, t1, unknownAfter) {
     var offer = [], contract = [], o = null, c = null;
     function close(list, cur, t) { if (cur && t > cur.t0) { cur.t1 = t; list.push(cur); } return null; }
     if (initial && initial.offer && initial.offer.length) o = { t0: 0, t1: t1, w: initial.offer_w };
@@ -69,6 +74,7 @@
       else if (e.event === "reboot") { o = close(offer, o, e.t); c = close(contract, c, e.t); }
       else if (e.event === "contract_made" || e.event === "contract_changed") { c = close(contract, c, e.t); c = contractAt(e.t, e); }
       else if (e.event === "contract_dropped") c = close(contract, c, e.t);
+      else if (unknownAfter && unknownAfter.indexOf(e.event) >= 0) { o = close(offer, o, e.t); c = close(contract, c, e.t); }
     });
     close(offer, o, t1);
     close(contract, c, t1);
@@ -89,6 +95,11 @@
     if (e.event === "link_lost" || e.event === "link_gave_up") return "link_lost";
     return e.event === "vbus_cut" || e.event === "hard_reset" ? e.event : null;
   }
+  function markOf(e, more) {
+    var k = markKind(e);
+    if (k) return { kind: k, words: MARKS[k] };
+    return more && Object.prototype.hasOwnProperty.call(more, e.event) ? { kind: e.event, words: more[e.event] } : null;
+  }
   function niceMax(v, floor) {
     v = Math.max(v, floor);
     var mag = Math.pow(10, Math.floor(Math.log(v) / Math.LN10));
@@ -96,22 +107,27 @@
     for (var i = 0; i < steps.length; i++) if (steps[i] * mag >= v - 1e-9) return steps[i] * mag;
     return 10 * mag;
   }
-  function model(data, rows) {
+  // opts (the browser's multi-K2 page): marks = more event -> [letter, words]; unknownAfter = events after which the offer and
+  // the contract are unknown; word = what the page calls a unit.
+  function model(data, rows, opts) {
+    opts = opts || {};
     var end = data.duration_s || 0;
     rows.forEach(function (r) { if (r.t > end) end = r.t; });
     end = Math.max(end, 1);
-    var m = { t0: 0, t1: end, vMax: 5, wMax: 20, steps: (data.outline && data.outline.steps) || [], units: {} };
+    var m = { t0: 0, t1: end, vMax: 5, wMax: 20, steps: (data.outline && data.outline.steps) || [], units: {},
+              list: unitsOf(data), names: {}, word: opts.word || "Unit" };
     var vTop = 0, wTop = 0;
-    UNITS.forEach(function (name) {
+    m.list.forEach(function (name) {
+      m.names[name] = unitName(data, name);
       var events = (data.events || []).filter(function (e) { return e.unit === name; });
-      var u = pieces((data.units[name] || {}).initial, events, end);
+      var u = pieces((data.units[name] || {}).initial, events, end, opts.unknownAfter);
       var trace = vbusTrace(rows.filter(function (r) { return r.kind === "power" && r.unit === name; }), events);
       u.vbus = trace.segs;
       u.folds = trace.folds;
       u.markers = [];
       events.forEach(function (e) {
-        var k = markKind(e);
-        if (k) u.markers.push({ t: e.t, kind: k, short: MARKS[k][0], label: MARKS[k][1], event: e });
+        var k = markOf(e, opts.marks);
+        if (k) u.markers.push({ t: e.t, kind: k.kind, short: k.words[0], label: k.words[1], event: e });
       });
       u.vbus.forEach(function (s) { s.forEach(function (p) { if (p.hi > vTop) vTop = p.hi; }); });
       u.folds.forEach(function (f) { if (f.hi > vTop) vTop = f.hi; });
@@ -143,7 +159,7 @@
   }
   function readAt(m, t, near) {
     var out = {};
-    UNITS.forEach(function (name) {
+    m.list.forEach(function (name) {
       var u = m.units[name], o = pieceAt(u.offer, t);
       out[name] = { v: vbusAt(u, t), w: o ? o.w : null, contract: pieceAt(u.contract, t),
                     markers: u.markers.filter(function (x) { return Math.abs(x.t - t) <= (near === undefined ? 0.25 : near); }) };
@@ -185,7 +201,7 @@
     var q = (o.q || "").toLowerCase(), out = [], total = 0;
     rows.forEach(function (r) {
       if (r.t < o.t0 || r.t > o.t1 || !o.kinds[r.kind]) return;
-      if (r.unit ? !o.units[r.unit] : !(o.units.A || o.units.B)) return;
+      if (r.unit ? !o.units[r.unit] : !Object.keys(o.units).some(function (u) { return o.units[u]; })) return;
       if (q && (rowText(r) + " " + (r.detail || []).join(" ")).toLowerCase().indexOf(q) < 0) return;
       total++;
       if (out.length < o.limit) out.push(r);
@@ -208,6 +224,20 @@
     return '<text class="' + cls + '" x="' + f1(x) + '" y="' + f1(y) + '"' + (anchor ? ' text-anchor="' + anchor + '"' : "") + ">" + esc(s) + "</text>";
   }
   var VTOP = 16, VH = 92, WTOP = 132, WH = 52, CTOP = 192, CH = 18, MTOP = 218, MH = 18;
+  // which marker keeps its place when there is no room for all: a reset, reboot, lost link or refusal, then a cut
+  function rank(mk) { return mk.kind === "vbus_cut" ? 1 : /^(hard_reset|reboot|reboot_asked|link_lost|refused)$/.test(mk.kind) ? 0 : 2; }
+  // The steps to draw: all of them while they have room, else one every STEP_GAP until the view is zoomed in.
+  var STEP_ROOM = 32, STEP_GAP = 48;
+  function stepMarks(m, view, width) {
+    var seen = [], last = -1e9;
+    m.steps.forEach(function (st, i) { if (st.t >= view[0] && st.t <= view[1]) seen.push({ st: st, i: i, x: xOf(st.t, view, width) }); });
+    if (seen.length * STEP_ROOM <= width - LEFT - RIGHT) return { thinned: false, list: seen };
+    return { thinned: true, list: seen.filter(function (o) {
+      if (o.x - last < STEP_GAP) return false;
+      last = o.x;
+      return true;
+    }) };
+  }
   function laneSvg(m, name, view, width) {
     var u = m.units[name], right = width - RIGHT;
     var X = function (t) { return xOf(t, view, width); };
@@ -215,16 +245,19 @@
     var YV = function (v) { return VTOP + VH - Math.min(Math.max(v / m.vMax, 0), 1) * VH; };
     var YW = function (w) { return WTOP + WH - Math.min(Math.max(w / m.wMax, 0), 1) * WH; };
     var marks = u.markers.filter(function (x) { return x.t >= view[0] && x.t <= view[1]; });
-    var lastX = [], rowOf = marks.map(function (mk) {   // close markers stack in up to three rows
-      var x = X(mk.t), r = 0;
-      while (r < 2 && lastX[r] !== undefined && x - lastX[r] < 15) r++;
-      lastX[r] = x;
-      return r;
+    var placed = [[], [], []], rowOf = [];   // close markers stack in up to three rows; the rest wait for a zoom
+    marks.map(function (mk, i) { return i; }).sort(function (a, b) { return rank(marks[a]) - rank(marks[b]) || a - b; }).forEach(function (i) {
+      var x = X(marks[i].t), r = 0;
+      while (r < 3 && placed[r].some(function (o) { return Math.abs(x - o) < 15; })) r++;
+      if (r < 3) placed[r].push(x);
+      rowOf[i] = r < 3 ? r : -1;
     });
+    var steps = stepMarks(m, view, width);
+    var crowded = steps.thinned || rowOf.indexOf(-1) >= 0;   // then a line from every marker would be a fence
     var height = MTOP + MH * (1 + Math.max.apply(null, rowOf.concat([0]))) + 2;
     var id = "clip-" + name;
     var s = '<svg class="lane u-' + name + '" width="' + width + '" height="' + height + '" viewBox="0 0 ' + width + " " + height +
-      '" role="img" aria-label="Unit ' + name + ': VBUS, offered power, contract and events over time">';
+      '" role="img" aria-label="' + esc(m.word) + " " + esc(m.names[name]) + ': VBUS, offered power, contract and events over time">';
     s += '<defs><clipPath id="' + id + '"><rect x="' + LEFT + '" y="0" width="' + (right - LEFT) + '" height="' + height + '"/></clipPath></defs>';
     [[YV, [0, m.vMax / 2, m.vMax], " V"], [YW, [0, m.wMax], " W"]].forEach(function (a) {
       a[1].forEach(function (v) {
@@ -233,7 +266,7 @@
     });
     s += text("plab", LEFT, VTOP - 5, "VBUS") + text("plab", LEFT, WTOP - 5, "Offered") + text("ylab", LEFT - 4, CTOP + 12, "PD", "end");
     s += '<g clip-path="url(#' + id + ')">';
-    m.steps.forEach(function (st) { if (st.t >= view[0] && st.t <= view[1]) s += line("stepline", X(st.t), 2, X(st.t), height - 2); });
+    steps.list.forEach(function (o) { s += line("stepline", o.x, 2, o.x, height - 2); });
     u.folds.forEach(function (f) {
       if (!f.band || !shown(f.t0, f.t1)) return;
       s += '<rect class="band" x="' + f1(X(f.t0)) + '" y="' + f1(YV(f.hi)) + '" width="' + f1(Math.max(X(f.t1) - X(f.t0), 1)) +
@@ -265,10 +298,11 @@
     });
     s += "</g>";
     marks.forEach(function (mk, i) {
+      if (rowOf[i] < 0) return;
       var x = Math.min(Math.max(X(mk.t), LEFT), right), y = MTOP + MH * rowOf[i] + 7;
       s += '<g class="mk mk-' + mk.kind + '" data-unit="' + name + '" data-i="' + u.markers.indexOf(mk) + '" tabindex="0"><title>' +
         esc(mk.label + " at " + secs(mk.t) + ": " + mk.event.text) + "</title>";
-      s += line("mkline", x, VTOP, x, y - 7);
+      if (!crowded) s += line("mkline", x, VTOP, x, y - 7);
       s += '<circle class="hit" cx="' + f1(x) + '" cy="' + y + '" r="12"/>';
       s += '<circle class="marker" cx="' + f1(x) + '" cy="' + y + '" r="7"/>';
       s += text("mklet", x, y + 3.5, mk.short, "middle") + "</g>";
@@ -277,15 +311,17 @@
     return s + "</svg>";
   }
   function axisSvg(m, view, width) {
-    var right = width - RIGHT, s = '<svg class="axis" width="' + width + '" height="46" viewBox="0 0 ' + width + ' 46" role="img" aria-label="Time and steps">';
+    var right = width - RIGHT, marks = stepMarks(m, view, width);
+    var s = '<svg class="axis" width="' + width + '" height="46" viewBox="0 0 ' + width + ' 46" role="img" aria-label="Time and steps' +
+      (marks.thinned ? ", zoom in for every step" : "") + '">';
     var rowEnd = [-1e9, -1e9];
-    m.steps.forEach(function (st, i) {
-      if (st.t < view[0] || st.t > view[1]) return;
-      var x = xOf(st.t, view, width);
+    marks.list.forEach(function (o) {
+      var st = o.st, i = o.i, x = o.x;
       var next = i + 1 < m.steps.length ? xOf(m.steps[i + 1].t, view, width) : right;
-      var full = st.n + " " + st.title, label = full.length * 6.2 <= Math.max(next - x, 0) * 2 ? full : String(st.n);
+      var full = st.n + " " + st.title, label = !marks.thinned && full.length * 6.2 <= Math.max(next - x, 0) * 2 ? full : String(st.n);
       var w = label.length * 6.2 + 6, r = x >= rowEnd[0] ? 0 : 1;
-      if (x < rowEnd[r]) { label = String(st.n); w = 12; }
+      if (x < rowEnd[r]) { label = String(st.n); w = label.length * 6.2 + 6; r = x >= rowEnd[0] ? 0 : x >= rowEnd[1] ? 1 : -1; }
+      if (r < 0) return;   // steps this close share the two rows of labels: zoom in
       var tx = Math.min(x, right - label.length * 6.2);
       s += '<g class="steplab" data-step="' + i + '" tabindex="0" role="button"><title>' + esc("zoom to step " + full) + "</title>";
       s += line("stepline", x, 3 + r * 12, x, 46);
@@ -311,19 +347,23 @@
     var hex = function (v) { return ("000" + (v || 0).toString(16)).slice(-4); };
     return [c.vendor, c.model, hex(c.vid) + ":" + hex(c.pid)].filter(Boolean).join(" ");
   }
-  function headerHtml(d) {
-    var s = '<div class="hrow"><h1>Two-K2 rig: ' + esc(d.scenario) + "</h1>" + pill(d.status) + "</div>";
-    if (d.reason) s += '<p class="reason">' + esc(d.reason) + "</p>";
-    s += '<div class="units">';
-    UNITS.forEach(function (name) {
+  // part: "title" = the name and the result, "units" = the K2s and the notes; none = both
+  function headerHtml(d, part) {
+    var t = '<div class="hrow"><h1>K2 rig: ' + esc(d.scenario) + "</h1>" + pill(d.status) + "</div>";
+    if (d.reason) t += '<p class="reason">' + esc(d.reason) + "</p>";
+    if (part === "title") return t;
+    var s = (part ? "" : t) + '<div class="units">';
+    unitsOf(d).forEach(function (name) {
       var u = d.units[name];
-      if (!u) return;
       var sync = u.sync || { spread_ms: 0, boots: [] };
       var shift = (sync.boots || []).reduce(function (a, b) { return a + b.shift_ms; }, 0);
       var items = [["K2 port", u.id], ["Chip", u.chip + (u.hw ? " (" + u.hw + ")" : "")], ["Firmware", u.firmware],
                    ["Charger", chargerText(u.charger)], ["Sync spread", num(sync.spread_ms, 1) + " ms"]];
+      if (u.cable && u.cable !== "none") items.push(["Cable presented", u.cable + (u.cable_read ? ", read by the charger" : ", not read by the charger")]);
+      else if (u.cable) items.push(["Cable presented", "none"]);
+      if (u.detach_with) items.push(["Detaches with", u.detach_with]);
       if (shift && Math.abs(shift) >= sync.spread_ms) items.push(["K2 clock moved", num(shift, 0) + " ms against the PC (mapped)"]);
-      s += '<section class="ucard u-' + name + '"><h2><i class="key"></i>Unit ' + name + "</h2><dl>" +
+      s += '<section class="ucard u-' + name + '"><h2><i class="key"></i>Unit ' + esc(unitName(d, name)) + "</h2><dl>" +
         items.map(function (i) { return "<dt>" + i[0] + "</dt><dd>" + esc(i[1]) + "</dd>"; }).join("") + "</dl></section>";
     });
     s += "</div>";
@@ -349,9 +389,9 @@
       s += '<section class="step"><h3><button class="k-btn zstep" data-step="' + i + '">Step ' + esc(st.n) + ": " + esc(st.title) + "</button></h3>";
       s += '<p class="k-note">at ' + esc(secs(st.t)) + ": " + esc(st.cmd) + (st.rc ? " (exit " + esc(st.rc) + ")" : "") +
         (st.args ? " " + esc(st.args) : "") + '</p><div class="outcomes">';
-      UNITS.forEach(function (name) {
+      unitsOf(d).forEach(function (name) {
         if (!st.units[name]) return;
-        s += '<div class="u-' + name + '"><h4><i class="key"></i>Unit ' + name + "</h4><ul>" +
+        s += '<div class="u-' + name + '"><h4><i class="key"></i>Unit ' + esc(unitName(d, name)) + "</h4><ul>" +
           st.units[name].map(function (l) { return "<li>" + esc(l) + "</li>"; }).join("") + "</ul></div>";
       });
       s += "</div>" + st.notes.map(function (n) { return '<p class="k-note">' + esc(n) + "</p>"; }).join("") + compare(bounds[i], bounds[i + 1]) + "</section>";
@@ -359,10 +399,10 @@
     return s;
   }
   function readoutHtml(m, t) {
-    if (t === null) return '<p class="k-note">Hover, tap or use the arrow keys on the chart to read both units at one time.</p>';
+    if (t === null) return '<p class="k-note">Hover, tap or use the arrow keys on the chart to read every ' + esc(m.word.toLowerCase()) + " at one time.</p>";
     // one small table, so that the readout covers little of the chart it sits on
-    var r = readAt(m, t), s = '<table><thead><tr><th scope="col">At ' + esc(secs(t)) + "</th>" + UNITS.map(function (name) {
-      return '<th scope="col" class="u-' + name + '"><i class="key"></i>Unit ' + name + "</th>";
+    var r = readAt(m, t), s = '<table><thead><tr><th scope="col">At ' + esc(secs(t)) + "</th>" + m.list.map(function (name) {
+      return '<th scope="col" class="u-' + name + '"><i class="key"></i>' + esc(m.word) + " " + esc(m.names[name]) + "</th>";
     }).join("") + "</tr></thead><tbody>";
     var lines = [
       ["VBUS", function (u) {
@@ -370,14 +410,14 @@
         if (u.v.range) return num(u.v.lo) + " to " + num(u.v.hi) + "\xa0V";   // "V" does not wrap alone
         return num(u.v.v) + " V" + (u.v.hi - u.v.lo > 0.05 ? " (" + num(u.v.lo) + " to " + num(u.v.hi) + ")" : "");
       }],
-      ["Offered", function (u) { return u.w === null ? "none" : num(u.w, 1) + " W"; }],
+      ["Offered", function (u) { return u.w === null ? "none" : num(u.w, 0) + " W"; }],
       ["Contract", function (u) { return u.contract ? u.contract.label : "none"; }]];
     lines.forEach(function (l) {
-      s += '<tr><th scope="row">' + l[0] + "</th>" + UNITS.map(function (name) { return "<td>" + esc(l[1](r[name])) + "</td>"; }).join("") + "</tr>";
+      s += '<tr><th scope="row">' + l[0] + "</th>" + m.list.map(function (name) { return "<td>" + esc(l[1](r[name])) + "</td>"; }).join("") + "</tr>";
     });
     s += "</tbody></table>";
-    UNITS.forEach(function (name) {
-      s += r[name].markers.map(function (x) { return "<p>" + esc("Unit " + name + ": " + x.label + " at " + secs(x.t)) + "</p>"; }).join("");
+    m.list.forEach(function (name) {
+      s += r[name].markers.map(function (x) { return "<p>" + esc(m.word + " " + m.names[name] + ": " + x.label + " at " + secs(x.t)) + "</p>"; }).join("");
     });
     return s;
   }
@@ -388,7 +428,7 @@
         return "<li" + (i.mark ? ' class="mark"' : "") + ">" + (i.mark ? (gone ? "gone: " : "new: ") : "") + esc(i.text) + "</li>";
       }).join("") + "</ul>";
     }
-    var watts = function (w) { return w === undefined ? "" : ", " + esc(num(w, 1)) + " W"; };
+    var watts = function (w) { return w === undefined ? "" : ", " + esc(num(w, 0)) + " W"; };
     return '<h2 class="k-h">Unit ' + esc(e.unit) + ": offers at " + esc(secs(e.t)) + '</h2><div class="outcomes">' +
       "<div><h4>Before" + watts(e.old_w) + "</h4>" + list(d.old, true) + "</div>" +
       "<div><h4>After" + watts(e.new_w) + "</h4>" + list(d.new, false) + "</div></div>" +
@@ -402,7 +442,7 @@
     }).join("");
   }
 
-  var api = { esc: esc, model: model, readAt: readAt, zoom: zoom, pan: pan, clamp: clamp, stepView: stepView, ticks: ticks,
+  var api = { esc: esc, unitsOf: unitsOf, unitName: unitName, model: model, readAt: readAt, zoom: zoom, pan: pan, clamp: clamp, stepView: stepView, ticks: ticks,
     filterRows: filterRows, rowText: rowText, offerDiff: offerDiff, xOf: xOf, tOf: tOf, laneSvg: laneSvg, axisSvg: axisSvg,
     headerHtml: headerHtml, stepsHtml: stepsHtml, readoutHtml: readoutHtml, offersHtml: offersHtml, rowsHtml: rowsHtml };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

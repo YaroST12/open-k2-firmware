@@ -6,7 +6,9 @@ while the run goes (k2_rig.py run --web). Read only: nothing here talks to a K2.
 
 The data that goes into a page is scrubbed: a view.html may be sent to someone.
 """
+import base64
 import getpass
+import gzip
 import os
 import re
 import socket
@@ -18,6 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parent / "web"
+PACK_OVER = 200_000        # characters of a data block
 LT = "\\" + "u003c"          # "<" inside the data blocks: still the same JSON, and no "</script>" can appear
 CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:"
 
@@ -25,6 +28,7 @@ CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'
 def page(data_json="", rows_jsonl=""):
     """The page with the kit CSS, rig.js and the data in it. No data = the live page, which polls."""
     parts = {"/*K2KIT_CSS*/": (WEB / "k2kit.css").read_text(), "/*RIG_JS*/": (WEB / "rig.js").read_text(),
+             "/*RIG_BALANCE_JS*/": (WEB / "rig_balance.js").read_text(), "/*RIG_SIM_JS*/": (WEB / "rig_sim.js").read_text(),
              "__RIG_JSON__": data_json.replace("<", LT), "__RIG_JSONL__": rows_jsonl.replace("<", LT)}
     # One pass: text from a device that spells a placeholder stays text.
     return re.sub("|".join(map(re.escape, parts)), lambda m: parts[m.group()], (WEB / "rig.html").read_text())
@@ -68,9 +72,14 @@ def texts(out, data, rows):
             "".join(json.dumps(scrub(r), sort_keys=True) + "\n" for r in rows))
 
 
+def pack(text):
+    """A long run's data block, gzipped: the page unpacks it, so nothing in it is lost. Short ones stay readable."""
+    return text if len(text) < PACK_OVER else "gz:" + base64.b64encode(gzip.compress(text.encode(), mtime=0)).decode()
+
+
 def write_view(out, data, rows):
     path = Path(out) / "view.html"
-    path.write_text(page(*texts(out, data, rows)))
+    path.write_text(page(*map(pack, texts(out, data, rows))))
     return path
 
 

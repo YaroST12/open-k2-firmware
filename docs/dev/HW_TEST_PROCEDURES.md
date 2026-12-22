@@ -955,40 +955,53 @@ python3 tools/k2_mixsoak.py report $PWD/runs/<name>          # rebuild summary.m
   Stops at the first reboot (`--keep-going` overrides); Ctrl-C leaves the K2 idle (pd-spec stop, stop, release).
 - Pass: no reboot, no baseline failure, no difference that follows a predecessor. Never part of `make gate`.
 
-### T29 Two-K2 rig (power sharing on a multi-port charger)
+### T29 K2 rig (power sharing on a multi-port charger)
 
-Two K2s on two ports of one charger, host-powered from this PC, nothing on their other ports. `tools/k2_rig.py` names them A
-and B by their `k2_select.py list` ids, records both (`k2_stream.py`), runs a scenario and shows on one timeline what
-changed on each unit after each step. Built-ins: `baseline`, `ask`, `ask-both`, `swap`, `replug`, `join-leave` (A
+One to three K2s, one per port of one charger, host-powered from this PC, nothing on their other ports. `tools/k2_rig.py`
+names them A, B and C by their `k2_select.py list` ids (`--b` and `--c` optional), records each (`k2_stream.py`), runs a
+scenario and shows on one timeline what changed on each unit after each step. `--name-a C1 --name-b C2 --name-c A` puts
+the charger's port names next to the letters. Built-ins: `baseline`, `ask`, `ask-both`, `swap`, `replug`, `join-leave` (A
 attaches, B joins, B leaves, A leaves).
 
 ```
 python3 tools/k2_rig.py --list                                          # the built-in scenarios
 python3 tools/k2_rig.py run ask-both --a <id> --b <id> --dry-run        # the commands only, touches nothing
 python3 tools/k2_rig.py run ask-both --a <id> --b <id> --out $PWD/runs/<name>
-python3 tools/k2_rig.py report $PWD/runs/<name>                         # rebuild the merged files, no K2
+python3 tools/k2_rig.py report $PWD/runs/<name>                         # rebuild the merged files and view.html, no K2
 python3 tools/k2_rig.py run ask-both --a <id> --b <id> --out $PWD/runs/<name> --web [--port N]
 python3 tools/k2_rig.py view $PWD/runs/<name>                           # write view.html, no K2
+python3 tools/k2_rig.py watch --a <id> --b <id> --out $PWD/runs/<name> [--web]   # you plug; it records
+python3 tools/k2_rig.py balance --a <id> --b <id> [--c <id>] --name-a C1 --name-b C2 --out $PWD/runs/<name> [--web]
 ```
 
+- A K2 straight in a charger port has no 5 A cable, so the charger offers 3 A at most. `--cable NAME` (a built-in by id or
+  name, such as `epr-50v`; `--cable-a`, `--cable-b`, `--cable-c` for one unit) makes each K2 present that e-marker on its
+  top plug at every attach (`pd attach --cable`); the default is `none`, and the end of the run takes the cable off.
+  Refused when a unit's firmware lacks it. The report, `balance.json` and the page say per unit which cable it presented
+  and whether the charger read it; compare runs only with the same cables.
 - Refused before anything is sent: one id twice, an absent, busy or inline K2, a K2 in the bootloader, one with a pinned
   CC line, an `--out` that already holds a run.
-- Every run starts with both units detached: a unit with VBUS is rebooted (its Rd drops and stays off until the next
-  `attach`), so the first offers seen are the un-split ones. A K2 the charger powers would go dark, hence host power.
-  A unit that keeps VBUS after the reboot fails the step.
+- Every scenario starts with every unit detached, so the first offers seen are the un-split ones: `pd detach`, or on
+  firmware without it a reboot (Rd drops and stays off until the next `attach`). The report says which each unit used.
+  A K2 the charger powers would go dark on a reboot, hence host power. A unit that keeps VBUS fails the step.
+- `watch` attaches every unit at 5 V, sends nothing more, and records until Ctrl-C, then releases. Plug other devices
+  into the charger by hand (a phone on its USB-A port, say); what each K2 sees shows as events under the `watch` step.
 - Requests only take offers the unit lists at that moment, SPR unless `--epr`, never above the unit's request ceiling.
-- Every end, a failure and Ctrl-C included, leaves both units attached at 5 V (`pd release`; `pd attach` for a detached
-  one). A unit that does not answer is named: check it by hand (`k2_remote.py --k2 <id> pd release`). A reboot the run
+- Every end, a failure and Ctrl-C included, leaves the units attached at 5 V and released (`pd attach` for a detached
+  one, then `pd release` for all: an attach on an attached unit is a hold, which the next run refuses). A unit that does
+  not answer is named: check it by hand (`k2_remote.py --k2 <id> pd release`). A reboot the run
   did not ask for, or a lost link, fails the run; the partial report is written.
 - `run.json` is written at the start, after each step and at the end. After a kill that skips the cleanup (`kill -9`),
   `report` and `view` work on what was recorded and say `unfinished`. The recorders may still run and a unit may still
   hold its request: check both (`ps`, `pd release`).
 - A scenario file is `{"name": "x", "steps": [{"unit": "B", "action": "ask", "args": {"mv": 9000}, "settle_s": 8}]}`.
-  Actions: `attach`, `ask` (`pdo` or `mv`; the highest offer when neither), `release`, `detach` (a reboot: Rd off, the
-  cable stays; back in about 8 s), `hold`, `prompt` (`"do": "plug"` or `"unplug"`: you move the cable, the run continues when the recording shows it).
+  Actions: `attach`, `ask` (`pdo` or `mv`; the highest offer when neither), `release`, `detach` (Rd off, the cable
+  stays; a reboot without `pd detach`, back in about 8 s), `hold`, `prompt` (`"do": "plug"` or `"unplug"`: you move the cable, the run continues when the recording shows it).
 - Output: `report.md` (per step, both units, `+N ms` or `no change`), `rig.json` (units, sync spread, steps, events),
   `rig.jsonl` (both recordings and the steps on one time axis), the recordings in `A/` and `B/`.
-- An EPR list the K2 reads while in SPR mode is shown as its own event and does not count in offers or offered W. A
+- An EPR list the K2 reads while in SPR mode is shown as its own event and does not count in offers or offered W. In EPR
+  mode it is the port's offer list and its watts. With `--epr`, the findings say so when no port offered EPR, when EPR mode
+  was not reached, or when nothing above 20 V was held. A
   VBUS cut in a row folded to one a second, or across a reboot, is given as a time window.
 - The two K2 clocks are aligned to the PC's clock from the receive times. What the K2 logged before a recorder
   (re)connected arrives late in one burst: those rows stay in the timeline but are not clock samples. Events of different
@@ -1002,6 +1015,85 @@ python3 tools/k2_rig.py view $PWD/runs/<name>                           # write 
   or the arrow keys read both units at one time; click a step to zoom to it, wheel, drag or the buttons to zoom and pan;
   "offers changed" markers show the old and new list side by side; a filter over the log and trace rows of the window;
   buttons to save `rig.json` and `rig.jsonl`.
+
+**Balance: how a multi-port charger re-balances.** Same setup, every port of the charger free except the K2s'.
+`balance` walks the states of each port and records what every change does to every port.
+
+- Port states: off, attached at 5 V, holding its best fixed offer (of the list it has at that moment); `--mid` adds 9 V;
+  `--epr` adds the best offer above 20 V as its own state beside the best one up to 20 V. It is entered from 5 V: when the
+  port shows the EPR-capable bit and its EPR list is not known, `pd request 0 --confirm` enters EPR mode and brings the list,
+  then the offer is asked; `pd release` leaves EPR mode, and `pd request 1` holds 5 V again. A state where the charger does
+  not offer EPR is left out and counted in the report. The plan gives the steps for EPR in every state and for EPR only on a
+  port alone in use. Races neither enter nor leave EPR mode. Actions: `pd attach`, `pd request`, `pd detach` (a reboot on firmware without it).
+  Nothing else is sent, so the run does only what a normal device does. Going back to 5 V is `pd request 1`, a contract
+  the host still holds: 30 s after a bare `pd release` the K2 takes its own Rd off. `pd release` comes only at the end.
+  A K2 that leaves by itself anyway (its log says why) is recorded, taken as off, and that step is not counted.
+- The walk takes the least visited transition next, `--repeats` times each (default 3), or stops after `--minutes`. Then
+  `--races` pairs of actions on two ports 0 to 1500 ms apart (default 10). `--seed` repeats a run. The plan and its
+  expected time are printed before anything starts, progress after each step.
+- In a race, an action the K2 refuses (exit 5) is recorded and the walk goes on; three refusals in a row end the run.
+- A step ends when no port had an event and VBUS was steady for 1.5 s (at least 2 s, at most 15 s). A port that holds
+  its best offer asks again when its list changes. Power is sampled at 50 Hz; unchanged samples fold.
+- Safety: VBUS over 37.8 V (INA226) or 55 V (INA237, INA228) stops the run. A port that stays under 4 V for 15 s is
+  attached once more; a second loss stops the run. Ctrl-C leaves every port at 5 V.
+- Output: `balance.json` and a "Balance" section in `report.md` and the web page (power map, diagram of the moves between
+  splits, timing per cause and port, the VBUS of all repeats laid over each other). `react` runs from the K2's own
+  trigger (Rd on, Request sent, Rd off) to a new list, a Hard Reset or a supply cut on the other port (with none of
+  these, to a VBUS move that stays); `renegotiate` from that to the PS_RDY of the contract that stays; `dark` is VBUS
+  under 4 V. Times across units carry the sync spread.
+- A VBUS dip goes down more than 0.3 V (2.5% at high levels), stays at 4 V or over and comes back. It is not a
+  reaction: it is given beside the timing row (lowest V, how long, when after the trigger), and the findings say by the
+  dipping port's level and by the other port's action when it happens. Samples are 20 ms apart, so it may be deeper.
+- Where two ports in use were offered different watts at different visits, the findings try simple rules on the history
+  (the second port to attach gets less: always; when the first holds its best offer then; has asked for it since it
+  attached; or released it less than some time before) and give the best with its count and the steps that do not fit,
+  or say that no simple rule fits (under 90 %, under 4 visits, or more than two splits). The power map shows each
+  variant with its condition and the watts of the ports together.
+- `balance` and `report` write `view.html` with nothing filled in by hand. The Balance section starts with the charger: its
+  ports by name, a slider each and one bar of the watts offered, split by port, up to the highest total seen. The stops are
+  the states the run measured for that port. Moving one plays what the charger did in the recordings after the same sequence
+  of moves, with the median times (real time, 5 times slower, or skip), then says it in one sentence with its count and links
+  to the steps. "no data" under a stop, or "Not measured": the run has no recording of that move from there.
+- Below it: the splits by what decides them (evenly, a fixed port, who came first, what the first port did, what is asked, or
+  no simple rule), the joins by time since the first port left its best offer, and how fast a change reaches the other
+  ports. A rule needs 3 recordings of each case, nine in ten alike, before it gets the headline. A time limit needs 3
+  recordings on each side and no overlap: an overlap reads "There is no fixed time", fewer reads "not enough to tell".
+  For the first port the search compares the highest level it asked for since it attached with the level it holds, and names
+  the one that is right in nine of ten joins and at least 3 times more often than the other. The findings follow; the power
+  map, the moves and the timing rows are folded, and so are the K2s and the run's notes.
+- A stop "up to 20 V" is the best offer up to 20 V, where the port also got a lower one (12 V beside a port at 28 V); the
+  port's own line shows what it holds. Totals within 1 % count as one budget.
+- `view.html` holds every row. Data blocks over 200 KB are gzipped; the page unpacks them (a browser from 2023 or later).
+- `balance.json` (`schema` 3) holds what the page reads: `model` (stops, and each situation with its outcomes, counts,
+  delays and step numbers) and `summary`. An older recording gets both from `report`.
+- The K2 draws no current. A charger that re-balances on measured current looks static here.
+
+### T30 Power split page (two or three K2s on a multi-port charger)
+
+"Find the power split" on `tools/web/k2multi.html` drives the K2s and shows how the charger shares its power. By hand: close
+the dashboard and the K2 tools, connect each K2 on the page and press the button. From the shell, on the same page in
+headless Chrome over `/dev/hidraw*`:
+
+```
+node tools/web_hw_run.mjs --k2 <port path> --k2 <port path> [--k2 <port path>] --names C1,C2 --out $PWD/runs/<name>
+node tools/web_hw_run.mjs --k2 1-1.2 --k2 1-1.3 --fake baseus --speed 4 --out <dir>     # simulated, touches no K2
+```
+
+- Setup: each K2 straight in a charger port, powered by this PC, nothing on its other port. The outputs go up to the best
+  level, 28 V on an EPR charger. The K2s present the built-in EPR 50 V 5 A cable; `--cable keep` leaves the cable as it is.
+- `tools/web_hid_bridge.py` holds each K2's lock for the whole run, so a `k2_stream.py` recorder on the same K2 is refused.
+  `session.json` holds every PD event and VBUS sample the page read.
+- A browser takes no lock. The script refuses a K2 whose hidraw or USB node another program has open, and names it. A program
+  that opens the K2 later ends the run with "another program is using this K2".
+- Order of the cases: each port alone, then each order of two ports with the first at its best, 5 V, up to 20 V and the
+  middle level. The result shows here, about 2 min for two ports. The cases where the first device goes back to a lower
+  level follow, at most 2 min more. With three ports, the third joins in every order first. Finer cases stop after 10 min.
+- `--more` tries each case three times. `--limit <s>` presses Stop. Ctrl-C presses Stop and waits for 5 V.
+- The run ends when a K2 is lost or restarts, a device shows up inline, or VBUS passes 37.8 V (INA226) or 55 V (INA237). The
+  other ports go back to 5 V.
+- Output: `result.json` (steps and model), `session.json`, screenshots before, running, first and result at 1280 and 380 px,
+  light and dark. Exit 0: complete, every port seen at 5 V, no page error.
+- Pass: exit 0; the watts agree with `k2_rig.py balance` on the same charger (T29); every K2 reads 5 V afterwards.
 
 ### T20 hardware plan summary
 

@@ -143,6 +143,10 @@ void ident_service(std::uint32_t now);
 void handle_frame_entry(pd::Sop sop, std::uint16_t header, std::span<const std::uint8_t> payload, bool wire);
 bool transmit_msg(const pd::TxMsg& m);
 bool set_rd_for_run(bool on, bool keep_scan);
+// True (and logged) while `pd detach` holds the port: a lone read may not present the Rd or drive the CC lines.
+[[gnu::noinline]] bool cmd_detach_refuses();
+// The run or `pd attach` that ends `pd detach`: the path back, then the line that shows the source's Rp (else the one held before).
+void cmd_detach_end();
 bool cc_net_mv(std::uint16_t& cc1, std::uint16_t& cc2);
 void vconn_mark();
 void vconn_force_off(pd::VconnWhy why);
@@ -278,6 +282,7 @@ struct State {
     bool probe_log_pending{};
     bool reread_log_pending{};
     bool reread_wire = false;   // the run in flight is the survey's wire run on a contract it did not make
+    bool reread_auto = false;   // that wire run is the attach's auto read, not a Refresh's (`pd detach` ends it)
     bool reread_owns_rd = false;
     bool reread_made_contract = false;
     bool run_left_contract = false;   // pd::run_left_hold: the 5 V contract on the link is a finished run's leftover
@@ -289,6 +294,8 @@ struct State {
     bool ra = false;
     emkra::Refuse ra_refused = emkra::Refuse::None;
     bool ra_run = false;
+    bool ra_port = false;       // that Ra is the port's cable (ra_port_own)
+    bool cable_asked = false;   // SOP' from the source reached the armed identity on this attach
     std::uint8_t wire = 0;   // ra-on-the-cable-cc: the one-wire cable's CC line found under this arming (fusb302::ra_one_wire)
     std::uint8_t msg_id{};
     bool getcap_force = false;
@@ -296,6 +303,8 @@ struct State {
     std::uint8_t initial_pin_rd = 0;
     bool ra_early = false;
     bool cc_open = false;
+    bool cmd_detached = false;   // `pd detach`: the path stays open (no expiry, no close) until a run or `pd attach` takes the Rd
+    std::uint8_t cmd_line = 0;   // the CC line at that moment: where the Rd goes back if no Rp shows
     bool mark_read = false;
     pd::IqPhase iq_phase{};
     pd::IqStep iq_step{};
@@ -358,6 +367,7 @@ struct State {
     unsigned boot_note_n = 0, boot_note_lost = 0;
     unsigned readback_n = 0;
     std::uint32_t cc_open_until = 0;
+    std::uint32_t cmd_detached_at = 0;
     emkra::UnderRa under_ra{};
     std::uint32_t requests_base = 0;
     std::uint32_t req_seen = 0;       // contract.requests at the last Request handled

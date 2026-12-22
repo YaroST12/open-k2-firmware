@@ -250,7 +250,34 @@ python3 tools/k2_remote.py emarker list | save | delete <id> --confirm | rename 
 python3 tools/k2_remote.py store list | save-emarker | save-log | read-log [--out FILE]
 python3 tools/k2_remote.py watch [--interval MS] [--count N]
 python3 tools/k2_remote.py bootinfo [--json]
+python3 tools/k2_remote.py pd {status,request,attach,detach,release,reset}
 ```
+
+`pd detach` takes the K2's Rd and Ra off the charger and holds the CC path open (PC13, PC14, PC15 low) until `pd attach`, a
+run started on the K2 or a reboot: to the charger the cable is pulled, so a multi-port source re-balances. It works from any
+contract, EPR included, and sends nothing on the wire. The reply (`--json pd detach`: `result`, `t_ms`, `vbus_mv`) carries the K2's
+millis() at the instant the line opened; the log line is `[PD] detach by command at <ms> ms: CC<n> open, VBUS was <mV> mV` and
+Black Box mark 10 (`cmd-detach`, a = 1 open, 0 Rd back, b = VBUS mV) is in the `k2_stream` trace. Refused (exit 5, `result`
+`refused` with `reason`): a sink inline, a run or scan owning the ports, a K2 powered from that port, a pinned Rd. Again while
+detached: `already detached`. A firmware without the command: `result` `not-supported`. `pd status` says `detached by command`,
+`state` has `pd_detached`. The charger read the K2 starts by itself after an attach (`[SURVEY] auto read`) does not
+refuse it: the detach aborts that read, and the next attach reads again. A re-read, Refresh, Identify or cable read someone
+asked for does refuse it. While detached, Identify, the cable read, re-read, lab listen and the debug pin are refused. Do not
+hold `+` meanwhile: the key puts a hardware Rd on the port side of the CC switches. Wait 2 s before `pd attach`, so the source
+sees the detach.
+
+`pd attach --cable <none|epr-50v|xiaomi-6a|oneplus|generic>` (or the built-in id) sets the cable the port shows the
+charger: the built-in e-marker identity armed, and its Ra on CC1 before the Rd on CC2, so a source that looks at its cable
+as it attaches finds it and offers what that cable carries (20 V 5 A and EPR with `epr-50v`). Without it, the K2 plugged
+straight into a charger shows no cable and gets 3 A. The cable is a property of the port: `pd detach` takes it off with
+the Rd, a plain `pd attach` brings it back, `--cable none`, `stop` and a reboot clear it, and nothing is stored. Another
+cable on an attached port is a detach, the 1.5 s gap and an attach in the one command; the host then polls until the
+attach is over. It needs the charger straight in the K2's top plug: through a cable it is dropped within about a second
+(`[PD] port cable <n> dropped: <why>`, exit 5). A run on the K2, a sink inline, `emarker spoof` or `pd-reread --ra off`
+drop it too; `pd release` keeps it. Refused (exit 5): a spoof armed on the K2 (`emarker spoof off` or `stop` first), a cable that answered on
+this attach, an inline sink, a busy port, a K2 powered from that port, a pinned Rd. A firmware without it: "--cable is
+not supported by this firmware", nothing sent. `pd status` and `state` JSON have `cable` (the name, `none`, or `other`
+for a saved identity armed on the K2) and `cable_asked` (the source sent SOP' on this attach).
 
 `press` retries while the firmware answers Busy (the previous virtual press still runs) for the press time + 0.5 s, so presses chain in scripts. `action` waits up to 15 s (an e-marker scan blocks the main loop). On a timeout the client pings once: an answer means "did not finish in time", silence gives the DFU hint. The PING git field is 24 bytes.
 

@@ -92,6 +92,10 @@ const char* err_name(Err e) {
         case Err::Inline: return K2_P("live sink attached");
         case Err::Busy: return "busy";
         case Err::BadChoice: return K2_P("PDO advertises no current");
+        case Err::SpoofArmed: return K2_P("spoof armed");
+        case Err::ThroughCable: return K2_P("via a cable");
+        case Err::SelfPowered: return K2_P("self-powered");
+        case Err::PinnedRd: return K2_P("pinned Rd");
     }
     return "?";
 }

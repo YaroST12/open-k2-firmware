@@ -212,6 +212,7 @@ bool ra_set_attached() {
     return true;
 }
 bool ra_active() { return g_stub.ra_on; }
+bool ra_port() { return g_stub.ra_on && g_stub.ra_port; }
 std::uint8_t ra_one_wire() { return g_stub.ra_on ? g_stub.one_wire : std::uint8_t(0); }
 emkra::Refuse ra_refusal() { return g_stub.model_ra ? g_stub.ra_why : g_stub.inl ? emkra::Refuse::Inline : g_stub.ra_refuse ? emkra::Refuse::Contract : emkra::Refuse::None; }
 void ra_run_own() { if (g_stub.ra_on) { g_stub.ra_owned++; g_stub.ra_run = true; } }   // a run takes the Ra mode over (it survives the unit detaches)
