@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 // Cold main-loop paths (2 s heartbeat and boot-screen stepping) compiled under COLD_SIZE_FLAGS (-Oz).
-// Hot per-pass dispatch, the 20 ms periodic poll bodies (slow_tasks) and the 1 ms hooks stay in main_loop.cpp (K2_HOT).
+// Hot per-pass dispatch, the 20 ms periodic poll bodies (slow_tasks) and the 1 ms hooks stay in main_loop.cpp (zero-wait, tools/zw_hot.txt).
 #include "k2/core/main_loop.hpp"
 
 #include <cstdint>

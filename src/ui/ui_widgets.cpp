@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Hot-path UI widgets placed in the zero-wait flash window (K2_HOT).
+// Hot-path UI widgets placed in the zero-wait flash window (tools/zw_hot.txt).
 #include "k2/ui/ui_widgets.hpp"
 #include "ui_widgets_internal.hpp"
 #include "k2/core/hot.h"

@@ -36,7 +36,7 @@ constexpr std::uint16_t crc16_bits(std::uint16_t crc, std::uint8_t b, int bits) 
     return crc;
 }
 
-std::uint16_t crc16_run(std::uint16_t crc, const std::uint8_t* p, std::size_t n);   // src/core/ringlog.cpp, K2_HOT
+std::uint16_t crc16_run(std::uint16_t crc, const std::uint8_t* p, std::size_t n);   // src/core/ringlog.cpp
 
 constexpr std::uint16_t crc16(std::uint16_t crc, std::span<const std::uint8_t> d) {
     if consteval {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Internal declarations shared between shell_hw.cpp (cold) and shell_hw_hot.cpp (K2_HOT).
+// Internal declarations shared between shell_hw.cpp (cold) and shell_hw_hot.cpp (hot).
 #pragma once
 
 #include <cstdint>

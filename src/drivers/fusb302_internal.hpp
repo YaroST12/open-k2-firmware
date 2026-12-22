@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
-// Internal state and helpers shared between fusb302.cpp (K2_HOT + core active loop) and fusb302_cold.cpp (cold setup/probes).
+// Internal state and helpers shared between fusb302.cpp (hot: the active loop) and fusb302_cold.cpp (cold setup/probes).
 #pragma once
 
 #include <array>

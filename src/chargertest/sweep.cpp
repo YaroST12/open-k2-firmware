@@ -40,7 +40,7 @@ Summary summarize(std::span<const int16_t> err, unsigned lo_mv) { return summari
 
 // The points in setpoint order: segment a from a_lo_mv, then segment b from b_lo_mv (the parts of a split sweep; b empty for one row).
 // A kHole cell (not measured at this depth) is skipped; the fold rule then judges neighbouring MEASURED points.
-// K2_HOT keeps this file off the cold -Oz flags and flatten inlines TrackScan::feed; the per-point state lives in locals, stored
+// tools/speed_files.txt keeps this file off the cold -Oz flags and flatten inlines TrackScan::feed; the per-point state lives in locals, stored
 // once at the end (selftest sweep_sum).
 [[gnu::flatten]] Summary summarize(std::span<const int16_t> a, unsigned a_lo_mv, std::span<const int16_t> b, unsigned b_lo_mv) {
     Summary s;
