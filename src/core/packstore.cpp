@@ -19,7 +19,7 @@ Call g_call = nullptr;
 Slowest g_slowest;
 
 std::uint32_t now() { return g_clock ? g_clock() : 0; }
-std::uint16_t le16(const std::uint8_t* p) { return std::uint16_t(p[0] | p[1] << 8); }
+std::uint16_t le16(const std::uint8_t* p) { std::uint16_t v; __builtin_memcpy(&v, p, 2); return v; }
 void put16(std::uint8_t* p, std::uint16_t v) { __builtin_memcpy(p, &v, 2); }
 bool newer(std::uint8_t a, std::uint8_t b) { return std::int8_t(std::uint8_t(a - b)) > 0; }
 

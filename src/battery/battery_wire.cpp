@@ -12,7 +12,7 @@ namespace k2::battery::wire {
 namespace {
 void put16(std::uint8_t *p, std::uint32_t v) { __builtin_memcpy(p, &v, 2); }
 void put32(std::uint8_t *p, std::uint32_t v) { __builtin_memcpy(p, &v, 4); }
-std::uint16_t get16(const std::uint8_t *p) { return std::uint16_t(p[0] | p[1] << 8); }
+std::uint16_t get16(const std::uint8_t *p) { std::uint16_t v; __builtin_memcpy(&v, p, 2); return v; }
 
 std::size_t status(Service &s, bool monitor, Result res, std::span<std::uint8_t> out) {
     const Recorder &r = s.rec();

@@ -27,8 +27,8 @@ int alphabet_index(char c) {
 
 void put16(std::uint8_t* p, std::uint32_t v) { __builtin_memcpy(p, &v, 2); }
 void put32(std::uint8_t* p, std::uint32_t v) { __builtin_memcpy(p, &v, 4); }
-std::uint32_t get16(const std::uint8_t* p) { return p[0] | std::uint32_t(p[1]) << 8; }
-std::uint32_t get32(const std::uint8_t* p) { return get16(p) | get16(p + 2) << 16; }
+std::uint32_t get16(const std::uint8_t* p) { std::uint16_t v; __builtin_memcpy(&v, p, 2); return v; }
+std::uint32_t get32(const std::uint8_t* p) { std::uint32_t v; __builtin_memcpy(&v, p, 4); return v; }
 
 std::size_t chunk(std::size_t record_len, unsigned count) { return (record_len + count - 1) / count; }
 

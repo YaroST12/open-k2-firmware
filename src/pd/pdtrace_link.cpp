@@ -9,7 +9,8 @@ namespace k2::pdtrace::view {
 namespace {
 
 constexpr std::uint32_t rd32(const std::uint8_t* p) {
-    return p[0] | p[1] << 8 | p[2] << 16 | std::uint32_t(p[3]) << 24;
+    if consteval { return p[0] | p[1] << 8 | p[2] << 16 | std::uint32_t(p[3]) << 24; }
+    std::uint32_t v; __builtin_memcpy(&v, p, 4); return v;
 }
 
 constexpr std::uint16_t kSvidTbt = 0x8087, kSvidDp = 0xFF01, kSvidPd = 0xFF00;

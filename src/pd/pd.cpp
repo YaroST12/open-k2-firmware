@@ -41,7 +41,8 @@ Rdo decode_rdo(std::uint32_t raw, const Pdo* pdo) {
 namespace {
 
 constexpr std::uint32_t le32(const std::uint8_t* p) {
-    return p[0] | (p[1] << 8) | (p[2] << 16) | (std::uint32_t(p[3]) << 24);
+    if consteval { return p[0] | (p[1] << 8) | (p[2] << 16) | (std::uint32_t(p[3]) << 24); }
+    std::uint32_t v; __builtin_memcpy(&v, p, 4); return v;
 }
 
 }  // namespace

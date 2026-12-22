@@ -256,7 +256,7 @@ private:
     fs::Fs& fs_;
     mutable packstore::Store db_;
 
-    static std::uint16_t le16(const std::uint8_t* p) { return static_cast<std::uint16_t>(p[0] | (p[1] << 8)); }
+    static std::uint16_t le16(const std::uint8_t* p) { std::uint16_t v; __builtin_memcpy(&v, p, 2); return v; }
 
     static void make_path(std::uint16_t seq, char (&p)[kPathLen]) {
         std::memcpy(p, "/emk/0000.emk", 14);

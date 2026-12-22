@@ -50,7 +50,7 @@ static_assert(kChunk + 2 <= 58, "a chunk fits one response payload (kMaxRspPaylo
 static_assert(kSideMax <= 58, "a sidecar (without its version byte, behind the status byte) fits one response payload");
 
 namespace detail {
-inline std::uint16_t le16(const std::uint8_t* q) { return std::uint16_t(q[0] | (q[1] << 8)); }
+inline std::uint16_t le16(const std::uint8_t* q) { std::uint16_t v; __builtin_memcpy(&v, q, 2); return v; }
 inline std::size_t err_rsp(std::uint8_t* out, unsigned e) { out[0] = std::uint8_t(e); return 1; }
 
 template <class Api>

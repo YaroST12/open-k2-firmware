@@ -297,9 +297,7 @@ namespace detail {
 constexpr std::uint32_t zz(std::int32_t v) { return (std::uint32_t(v) << 1) ^ std::uint32_t(v >> 31); }
 constexpr std::int32_t unzz(std::uint32_t v) { return std::int32_t(v >> 1) ^ -std::int32_t(v & 1); }
 inline void put32(std::uint8_t* p, std::uint32_t v) { __builtin_memcpy(p, &v, 4); }
-inline std::uint32_t get32(const std::uint8_t* p) {
-    return std::uint32_t(p[0]) | std::uint32_t(p[1]) << 8 | std::uint32_t(p[2]) << 16 | std::uint32_t(p[3]) << 24;
-}
+inline std::uint32_t get32(const std::uint8_t* p) { std::uint32_t v; __builtin_memcpy(&v, p, 4); return v; }
 }  // namespace detail
 
 // Chunked encoder: read() fills the caller's buffer with the next bytes of the stream, so a capture of any

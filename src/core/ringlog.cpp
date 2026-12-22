@@ -16,10 +16,8 @@ K2_HOT_DATA constexpr std::uint16_t kCrcNib[16] = {
     crc16_bits(0, 0x80, 4), crc16_bits(0, 0x90, 4), crc16_bits(0, 0xA0, 4), crc16_bits(0, 0xB0, 4),
     crc16_bits(0, 0xC0, 4), crc16_bits(0, 0xD0, 4), crc16_bits(0, 0xE0, 4), crc16_bits(0, 0xF0, 4)};
 
-std::uint16_t get16(const std::uint8_t* p) { return std::uint16_t(p[0] | p[1] << 8); }
-std::uint32_t get32(const std::uint8_t* p) {
-    return std::uint32_t(p[0]) | std::uint32_t(p[1]) << 8 | std::uint32_t(p[2]) << 16 | std::uint32_t(p[3]) << 24;
-}
+std::uint16_t get16(const std::uint8_t* p) { std::uint16_t v; __builtin_memcpy(&v, p, 2); return v; }
+std::uint32_t get32(const std::uint8_t* p) { std::uint32_t v; __builtin_memcpy(&v, p, 4); return v; }
 void put16(std::uint8_t* p, std::uint16_t v) { __builtin_memcpy(p, &v, 2); }
 void put32(std::uint8_t* p, std::uint32_t v) { __builtin_memcpy(p, &v, 4); }
 

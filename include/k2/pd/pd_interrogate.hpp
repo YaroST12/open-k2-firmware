@@ -143,9 +143,7 @@ constexpr std::uint8_t type_of(std::uint16_t h) { return std::uint8_t(h & 0x1F);
 constexpr unsigned ndo_of(std::uint16_t h) { return (h >> 12) & 7; }
 constexpr bool ext_of(std::uint16_t h) { return (h & 0x8000) != 0; }
 constexpr std::uint8_t id_of(std::uint16_t h) { return std::uint8_t((h >> 9) & 7); }
-inline std::uint32_t le32(const std::uint8_t* p) {
-    return std::uint32_t(p[0]) | (std::uint32_t(p[1]) << 8) | (std::uint32_t(p[2]) << 16) | (std::uint32_t(p[3]) << 24);
-}
+inline std::uint32_t le32(const std::uint8_t* p) { std::uint32_t v; __builtin_memcpy(&v, p, 4); return v; }
 }  // namespace wire
 
 // The passive half: the contract and the source's MessageID as the wire shows them. Always fed, also while no run is going

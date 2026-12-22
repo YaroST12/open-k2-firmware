@@ -19,9 +19,7 @@ constexpr std::uint8_t kBias = 0xA5;
 void put_le32(std::uint8_t* p, std::uint32_t v) {
     p[0] = v & 0xFF; p[1] = (v >> 8) & 0xFF; p[2] = (v >> 16) & 0xFF; p[3] = (v >> 24) & 0xFF;
 }
-std::uint32_t get_le32(const std::uint8_t* p) {
-    return p[0] | (p[1] << 8) | (p[2] << 16) | (static_cast<std::uint32_t>(p[3]) << 24);
-}
+std::uint32_t get_le32(const std::uint8_t* p) { std::uint32_t v; __builtin_memcpy(&v, p, 4); return v; }
 std::uint8_t sum_bias(const std::uint8_t* p, std::size_t n) {
     std::uint8_t s = kBias;
     for (std::size_t i = 0; i < n; i++) s = static_cast<std::uint8_t>(s + p[i]);

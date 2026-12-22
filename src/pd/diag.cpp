@@ -38,7 +38,8 @@ namespace {
 using pdtrace::Type;
 
 constexpr std::uint32_t rd32(const std::uint8_t* p) {
-    return p[0] | p[1] << 8 | p[2] << 16 | std::uint32_t(p[3]) << 24;
+    if consteval { return p[0] | p[1] << 8 | p[2] << 16 | std::uint32_t(p[3]) << 24; }
+    std::uint32_t v; __builtin_memcpy(&v, p, 4); return v;
 }
 
 // Message types (header bits 4:0) the rules read.
@@ -49,7 +50,8 @@ enum : std::uint8_t {
 enum : std::uint8_t { kSrcCaps = 1, kRequest = 2, kSnkCaps = 4, kEnterUsb = 8, kEprRequest = 9, kEprMode = 10, kVdm = 15 };
 enum : std::uint8_t { kExtSkedb = 15 };
 constexpr std::uint16_t rd16(const std::uint8_t* p) {
-    return std::uint16_t(p[0] | p[1] << 8);
+    if consteval { return std::uint16_t(p[0] | p[1] << 8); }
+    std::uint16_t v; __builtin_memcpy(&v, p, 2); return v;
 }
 
 // A request waiting for its answer.

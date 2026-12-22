@@ -7,7 +7,7 @@
 namespace k2::pd {
 
 namespace {
-std::uint16_t le16(const std::uint8_t* p) { return std::uint16_t(p[0] | (p[1] << 8)); }
+std::uint16_t le16(const std::uint8_t* p) { std::uint16_t v; __builtin_memcpy(&v, p, 2); return v; }
 }  // namespace
 
 bool parse_source_caps_ext(std::span<const std::uint8_t> d, SourceCapsExt& o) {

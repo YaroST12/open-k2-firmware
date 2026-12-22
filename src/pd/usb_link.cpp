@@ -20,9 +20,7 @@ constexpr std::uint8_t kCtlAccept = 3, kCtlReject = 4, kCtlDataReset = 14, kCtlN
 constexpr std::uint16_t kSvidPd = 0xFF00, kSvidTbt = 0x8087, kSvidDp = 0xFF01;
 constexpr unsigned kCmdIdentity = 1, kCmdSvids = 2, kCmdModes = 3, kCmdEnter = 4, kCmdExit = 5, kCmdDpConfigure = 17;
 
-std::uint32_t le32(const std::uint8_t* p) {
-    return std::uint32_t(p[0]) | (std::uint32_t(p[1]) << 8) | (std::uint32_t(p[2]) << 16) | (std::uint32_t(p[3]) << 24);
-}
+std::uint32_t le32(const std::uint8_t* p) { std::uint32_t v; __builtin_memcpy(&v, p, 4); return v; }
 
 int code_rank(unsigned code, bool usb4) {
     switch (code) {
