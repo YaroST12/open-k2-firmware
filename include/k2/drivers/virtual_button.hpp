@@ -32,6 +32,14 @@ public:
             return true;
         }
         if (confirmed_) return false;
+        // A short press sampled once, then nothing for longer than a long press: holding the level now would read as Long
+        // (the detector times from that first sample). Release it and press again from the next sample.
+        if (ms_ < ButtonDetector::kLongMs && now_ms - first_ms_ >= ButtonDetector::kLongMs) {
+            sampled_ = false;
+            until_ms_ = now_ms + 1 + ms_;
+            free_ms_ = until_ms_ + kReleaseGapMs;
+            return false;
+        }
         if (seen) {                                                    // seen high long enough
             confirmed_ = true;
             until_ms_ = now_ms + 1;                                    // this sample is the last high one

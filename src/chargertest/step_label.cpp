@@ -46,9 +46,9 @@ unsigned mi_watts(const ct::Step& s) { return s.hunt ? (s.mv * s.ma + 500000u) /
 
 unsigned amps_ma(const ct::Step& s) {
     if (s.hunt) return 0;   // a Xiaomi mode is named by its watts (mi_watts)
-    // The full-current PPS row asks the APDO's whole current (cable-clamped, so it can be below the advertised one): the label
-    // says what was requested. The other PPS rows request at most 1 A and show the advertised current.
-    if (s.algorithm == A::Pps && s.ma > ct::kPlanRowMa) return s.ma;
+    // A PPS row asks the APDO's maximum, cable-clamped, so it can be below the advertised one: the label says what was
+    // requested. A row fallen back to 1 A shows the advertised current (its caution names the request).
+    if (s.algorithm == A::Pps && s.ma > ct::kFallbackRowMa) return s.ma;
     switch (s.algorithm) {
     case A::Pd2Fixed: case A::Pd3Fixed: case A::Pps: case A::Epr: {
         if (s.avs || !s.pdo) return 0;

@@ -443,13 +443,13 @@ class ChargerTest(unittest.TestCase):
     def test_reason_42_withdrawn_by_source_decodes(self):
         # Hardware-run item 8 (2026-11-09): the re-plan row's new Reason::Withdrawn (#42)
         # must decode, not raise FrameError("invalid charger-test row") - ct_start.py crashed at the summary with it.
-        self.assertEqual(len(kr.TEST_REASONS), 62)   # + NotBbk (#55) + NoVbusOppo (#56) + Dips (#57) + CutNoReply (#58) + NoQc2Level (#59) + QcFloor (#60) + ScpFloor (#61); 43 reasons + WrongVoltage (#43) + NeedsLoad (#44) + Floored (#45) + StepResolution (#46) + Loop (#47) + Advertised (#48) + LightLevel (#49) + PortCuts (#50) + Folded (#51) + MiChain (#52) + ProgCheck (#53) + LinesOpen (#54)
+        self.assertEqual(len(kr.TEST_REASONS), 63)   # + MaxRefused (#62) + NotBbk (#55) + NoVbusOppo (#56) + Dips (#57) + CutNoReply (#58) + NoQc2Level (#59) + QcFloor (#60) + ScpFloor (#61); 43 reasons + WrongVoltage (#43) + NeedsLoad (#44) + Floored (#45) + StepResolution (#46) + Loop (#47) + Advertised (#48) + LightLevel (#49) + PortCuts (#50) + Folded (#51) + MiChain (#52) + ProgCheck (#53) + LinesOpen (#54)
         self.assertEqual(kr.TEST_REASONS[42], "withdrawn by source")
         row = struct.pack("<BBBHHHBBBI", 2, 4, 0, 20000, 0, 0, 4, 42, 0, 0)   # a pd3-fixed 20 V row, skip, why 42
         step = kr.decode_charger_test(page(HEADER2, 0, [row]))["steps"][0]
         self.assertEqual((step["result"], step["reason"]), ("skip", "withdrawn by source"))
         self.assertEqual(step["explanation"], "withdrawn by source")
-        bad = bytearray(row); bad[10] = 62   # the why byte, one past the last reason, still fails the row check
+        bad = bytearray(row); bad[10] = 63   # the why byte, one past the last reason, still fails the row check
         with self.assertRaises(kr.FrameError):
             kr.decode_charger_test(page(HEADER2, 0, [bytes(bad)]))
 
@@ -463,7 +463,7 @@ class ChargerTest(unittest.TestCase):
         self.assertEqual((step["result"], step["reason"]), ("fail", "wrong voltage on 5V contract"))
         self.assertEqual(step["explanation"], "wrong voltage on 5V contract")
         self.assertEqual(step["measured_mv"], 7600)
-        bad = bytearray(row); bad[10] = 62   # the why byte, one past the last reason, still fails the row check
+        bad = bytearray(row); bad[10] = 63   # the why byte, one past the last reason, still fails the row check
         with self.assertRaises(kr.FrameError):
             kr.decode_charger_test(page(HEADER2, 0, [bytes(bad)]))
 
@@ -476,7 +476,7 @@ class ChargerTest(unittest.TestCase):
         self.assertEqual((step["result"], step["reason"]), ("skip", "needs load"))
         self.assertEqual(step["explanation"], "needs load")
         self.assertEqual(step["measured_mv"], 1800)
-        bad = bytearray(row); bad[10] = 62   # one past the last reason
+        bad = bytearray(row); bad[10] = 63   # one past the last reason
         with self.assertRaises(kr.FrameError):
             kr.decode_charger_test(page(HEADER2, 0, [bytes(bad)]))
 
@@ -493,7 +493,7 @@ class ChargerTest(unittest.TestCase):
         step = kr.decode_charger_test(page(HEADER2, 0, [row]))["steps"][0]
         self.assertEqual((step["result"], step["reason"], step["detail"]), ("fail", "step resolution", 100))
         self.assertEqual(step["explanation"], "step resolution 100mV")
-        bad = bytearray(row); bad[10] = 62   # one past the last reason
+        bad = bytearray(row); bad[10] = 63   # one past the last reason
         with self.assertRaises(kr.FrameError):
             kr.decode_charger_test(page(HEADER2, 0, [bytes(bad)]))
 
@@ -515,7 +515,7 @@ class ChargerTest(unittest.TestCase):
         row = struct.pack("<BBBHHHBBBI", 5, 0, 0, 5000, 0, 1970, 4, 50, 0, 0)   # a QC2 5 V row, skip, why 50
         step = kr.decode_charger_test(page(HEADER2, 0, [row]))["steps"][0]
         self.assertEqual((step["result"], step["reason"]), ("skip", "port cuts without load"))
-        past = struct.pack("<BBBHHHBBBI", 5, 0, 0, 5000, 0, 0, 4, 62, 0, 0)    # one past the last reason
+        past = struct.pack("<BBBHHHBBBI", 5, 0, 0, 5000, 0, 0, 4, 63, 0, 0)    # one past the last reason
         with self.assertRaises(kr.FrameError):
             kr.decode_charger_test(page(HEADER2, 0, [past]))
 
@@ -828,7 +828,7 @@ class ChargerHunt(unittest.TestCase):
         self.assertTrue(step_label.is_hunt({"protocol": "pps", "request_ma": 5000, "mi": True}))     # the flag decides
         cable = re.search(r"uint16_t cable_ma\((?:const Input& |Input )in\) \{.*?: std::min<unsigned>\(in\.cable_ma, in\.cable_observed \? (\d+) : (\d+)\)", src)
         self.assertEqual(int(cable.group(1)), step_label.HUNT_MA)   # the most a plan row can ask: the 5 A cable
-        self.assertEqual(int(re.search(r"kPlanRowMa = (\d+);", hdr).group(1)), step_label.PLAN_ROW_MA)
+        self.assertEqual(int(re.search(r"kFallbackRowMa = (\d+);", hdr).group(1)), step_label.FALLBACK_MA)
 
     def test_a_not_unlocked_skip_is_a_refusal_too(self):
         rows = [dict(EXPECTED_ROWS[2], index=2, protocol="pps", request_ma=6000, result="skip", reason="not unlocked")]

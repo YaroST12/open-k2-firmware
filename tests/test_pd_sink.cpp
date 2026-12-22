@@ -509,6 +509,48 @@ static void sink_request_waits_for_our_epr_info_list() {
     }
 }
 
+// Anker 2-way splitter, 2026-12-22: the list fell to 5 V 1.5 A when a second sink joined and went back to 3 A when it left;
+// the driver's own hold kept asking 1.5 A. It asks what it wished (0 = the offer's max) on every new list.
+static void the_drivers_own_hold_follows_the_offer_back_up() {
+    const std::uint32_t lo5 = 0x00019096, hi5 = 0x0001912C;   // 5 V 1.5 A / 3 A
+    auto list = [](Rig& r, std::uint32_t five) { r.caps.pdos[0] = decode_pdo(five); r.data(0x01, five); };
+    {   // auto hold (answer_5v)
+        Rig r;
+        CHECK_EQ(r.sink.answer_5v({1, 0, 0}, r.now), Err::Ok);
+        r.pump(); r.accept_and_ready();
+        list(r, lo5);
+        CHECK_EQ(r.last_rdo(), rdo_fixed(1, 1500, 1500, false));
+        r.accept_and_ready();
+        list(r, hi5);
+        CHECK_EQ(r.last_rdo(), rdo_fixed(1, 3000, 3000, false));
+    }
+    {   // the self-powered hold keeps its own modest current
+        Rig r;
+        CHECK_EQ(r.sink.answer_5v({1, 0, 1000}, r.now), Err::Ok);
+        r.pump(); r.accept_and_ready();
+        list(r, lo5); r.accept_and_ready();
+        list(r, hi5);
+        CHECK_EQ(r.last_rdo(), rdo_fixed(1, 1000, 1000, false));
+    }
+    {   // a released contract (nobody holds it)
+        Rig r;
+        CHECK_EQ(r.sink.answer_5v({1, 0, 0}, r.now), Err::Ok);
+        r.pump(); r.accept_and_ready();
+        r.sink.release(r.now);
+        list(r, lo5); r.accept_and_ready();
+        list(r, hi5);
+        CHECK_EQ(r.last_rdo(), rdo_fixed(1, 3000, 3000, false));
+    }
+    {   // a user's hold keeps the current that was asked
+        Rig r;
+        CHECK_EQ(r.sink.trigger({1, 0, 500}, r.now), Err::Ok);
+        r.pump(); r.accept_and_ready();
+        list(r, lo5); r.accept_and_ready();
+        list(r, hi5);
+        CHECK_EQ(r.last_rdo(), rdo_fixed(1, 500, 500, false));
+    }
+}
+
 int main() {
     for (uint8_t wire : {1, 2, 3}) {
         Rig r;
@@ -864,6 +906,7 @@ int main() {
     }
     // ---- after a hard reset the next Source_Capabilities flag a resume; asking for PDO 1 restores 5 V ----
     hard_reset_flags_a_resume_and_pdo1_restores_5v();
+    the_drivers_own_hold_follows_the_offer_back_up();
     the_sinks_own_hard_reset_flags_a_resume();
     // ---- a K2 that never asked for anything has nothing to resume (a passive K2 stays silent after a Hard Reset) ----
     {

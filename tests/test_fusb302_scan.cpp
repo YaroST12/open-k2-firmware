@@ -8999,6 +8999,67 @@ void test_port_cable_leaves_a_spoof_the_user_armed() {
     port_end();
 }
 
+// Seen on hardware 2026-12-22: a port cable set for an earlier charger stayed armed after it left, and a source plugged in later
+// through a one-wire cable put its Rp on our own Ra: no attach until `stop`. Two ways out, both logged.
+void port_levels(int cc1, int cc2, int vbus, unsigned ms) {
+    for (unsigned i = 0; i < ms; i += 10) {
+        fusb302::sink_cc(cc1, cc2);
+        fusb302::sink_vbus(vbus);
+        port_loop(10);
+    }
+}
+void port_charger_leaves() {
+    g_lvl_nord[0] = g_lvl_nord[1] = 0;
+    g_lvl_rd[0] = g_lvl_rd[1] = 0;
+    g_lvl_ra1 = 0;
+}
+void test_port_cable_is_dropped_on_a_port_left_empty() {
+    port_world();
+    port_attach(kEprByte);
+    port_loop(2000);
+    port_levels(330, 1600, 5000, 2000);                 // the direct charger: CC1 read alive under the Ra
+    g_usb.clear();
+    port_charger_leaves();
+    port_levels(0, 0, 0, 20000);
+    CHECK_EQ(port_cable::holds(), true);                // a replug or a charger's power cycle keeps it
+    port_levels(0, 0, 0, 15000);
+    CHECK_EQ(usb_has("[PD] port cable 2 dropped: port empty"), true);
+    CHECK_EQ(port_cable::holds(), false);
+    CHECK_EQ(fusb302::ra_active(), false);
+    CHECK_EQ(g_pin[0], false);
+    port_end();
+}
+void test_port_cable_stays_over_a_long_pd_detach() {
+    port_world();
+    port_attach(kEprByte);
+    port_loop(2000);
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));
+    g_usb.clear();
+    port_charger_leaves();
+    port_levels(0, 0, 0, 120000);
+    CHECK_EQ(usb_has("dropped"), false);
+    CHECK_EQ(port_cable::holds(), true);
+    port_end();
+}
+void test_port_cable_is_dropped_when_a_source_sits_behind_its_ra() {
+    port_world();
+    port_attach(kEprByte);
+    port_loop(2000);
+    port_levels(330, 1600, 5000, 2000);                 // the direct charger: CC1 read alive under the Ra
+    port_charger_leaves();
+    port_levels(0, 0, 0, 3000);
+    g_usb.clear();
+    g_lvl_nord[0] = 3300;                               // a one-wire cable's source: Rp on our Ra, nothing on the Rd line
+    g_lvl_ra1 = 330;
+    port_levels(330, 6, 0, 1000);
+    CHECK_EQ(port_cable::holds(), true);                // a plug going in touches one line first
+    port_levels(330, 6, 0, 3000);
+    CHECK_EQ(usb_has("[PD] port cable 2 dropped: source on Ra"), true);
+    CHECK_EQ(port_cable::holds(), false);
+    CHECK_EQ(fusb302::ra_active(), false);
+    port_end();
+}
+
 void test_port_cable_is_dropped_on_a_one_wire_cable() {
     port_world();
     CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));
@@ -9504,7 +9565,8 @@ int main() {
     test_port_cable_the_auto_read_runs_after_the_chargers_cable_question();
     test_port_cable_stays_over_a_release();
     test_port_cable_stays_after_an_unused_contract_is_released();
-    test_port_cable_is_dropped_on_a_one_wire_cable();
+    test_port_cable_is_dropped_on_a_one_wire_cable(); test_port_cable_is_dropped_on_a_port_left_empty();
+    test_port_cable_stays_over_a_long_pd_detach(); test_port_cable_is_dropped_when_a_source_sits_behind_its_ra();
     test_port_cable_ends_when_something_else_takes_the_port();
     test_port_cable_pending_attach_is_cancelled_by_detach_and_cleared_by_stop();
     test_cable_asked_is_set_by_an_sop_prime_message_and_cleared_by_a_detach();

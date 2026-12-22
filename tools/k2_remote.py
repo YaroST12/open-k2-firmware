@@ -370,7 +370,7 @@ TEST_REASONS = ["none", "disabled", "not advertised", "over voltage cap", "not i
                 "rebooted during request", "rebooted during handover", "EPR entry refused", "no contract",
                 "source shut off (needs replug)", "no PD after re-attach", "VBUS cut, source recovered", "blocked by PD",
                 "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START", "Class A only (12 V max)",
-                "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target", "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake", "no QC2 level", "floor above QC3 min", "floor above SCP min"]
+                "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target", "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake", "no QC2 level", "floor above QC3 min", "floor above SCP min", "max current failed"]
 TEST_MAX_STEPS = 112  # Runner's bounded storage: pd::kMaxPdos * 6 + 46
 # fastcharge::Protocol in enum order (include/k2/fastcharge/fastcharge_classify.hpp)
 FC_NAMES = ["...", "NO INPUT", "NO QUICK", "DCP 5V", "QC3.0", "QC2.0 5V", "QC2.0 9V", "QC2.0 12V",
@@ -2290,6 +2290,8 @@ def decode_charger_test(p):
             detail_reason = "deep sweep"
         elif why == TEST_REASONS.index("Xiaomi chain") and group == 0:   # the chain row: the detail is how the 0x2717 chain ended
             detail_reason = step_label.mi_chain_text(detail)
+        elif why == TEST_REASONS.index("max current failed") and group == 0:   # the detail is the current first asked, 50 mA units
+            detail_reason = f"{step_label.milli(detail * 50)}A failed"
         elif detail and why == 46:   # StepResolution: the detail is the measured move in mV, not a code
             detail_reason = f"{detail} mV move"
         elif detail:
@@ -7678,7 +7680,8 @@ def build_parser():
     sa.add_argument("--confirm", action="store_true", help="allow a voltage above 5 V (the same flag as `pd request`)")
     sa.add_argument("--cable", metavar="NAME", help="the cable the port shows the charger: none, epr-50v, xiaomi-6a, oneplus, "
                                                     "generic (or the built-in id); kept over `pd detach` / `pd attach`, cleared by "
-                                                    "`none`, `stop` and a reboot; the charger has to be straight in the top plug")
+                                                    "`none`, `stop`, a reboot and a port left without a charger for 30 s; the charger "
+                                                    "has to be straight in the top plug")
     _add_lease_args(sa)
     so = spds.add_parser("oppo-probe", help="lab only: the OnePlus brick handshake (SVID 0x22D9) as a phone runs it - DR_Swap to "
                                             "host, AUTH with 4 random words (the reply is recorded, never checked), POWER, EXAPDO, "

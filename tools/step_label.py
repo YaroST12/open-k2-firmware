@@ -7,12 +7,12 @@ vectors tests/fixtures/step_labels.txt are checked against both, so the device, 
 word a step the same. A row here is the dict k2_remote.parse_charger_test_results() returns: protocol, pos,
 target_mv, request_ma, continuous, avs, raw_pdo, mi. "mi" is the wire's Xiaomi-unit flag (the chain row and the modes
 the 0x2717 chain unlocked), present only when set; a row without it (an older firmware, a saved export) falls back to the
-old rule: a PD-family row that requests more than 5 A is a hunt row (the retired 6 A probe). A plan row requests at most
-1 A, except the full-current PPS row (the last row of each PPS APDO: top voltage at the APDO's whole current, clamped to
-the cable, so 5 A at most), which shows what it requests.
+old rule: a PD-family row that requests more than 5 A is a hunt row (the retired 6 A probe). A plan row asks its offer's
+maximum current, clamped to the cable; a PPS row the cable clamped shows what it requests, and a row whose maximum was
+refused (1 A retry) shows the advertised current with the "max current failed" caution.
 """
 
-PLAN_ROW_MA = 1000   # a plan row requests at most this, except the full-current PPS row (include/k2/chargertest/charger_test.hpp kPlanRowMa)
+FALLBACK_MA = 1000   # a row whose maximum was refused is asked once more at this (include/k2/chargertest/charger_test.hpp kFallbackRowMa)
 HUNT_MA = 5000       # without the wire flag (older firmware): above it the row is a hunt (Mi) row: the cable ceiling, the most a plan row can ask
 SWEEP_DETAIL = 161   # Step.detail of a deep-sweep row (kDetailSweep): one row per APDO part, the points live in the sweep record
 SWEEP_SPLIT_MV = 5000   # ctsweep::kSplitMv: a PPS sweep's part below it is the PdLow row, the part from it up the Pd row
@@ -59,8 +59,10 @@ def is_fc_sweep(s):
 
 
 def is_full_current(s):
-    """The full-current PPS row: not a hunt, asks more than a plan row's 1 A (the APDO's whole current, cable-clamped)."""
-    return s["protocol"] == "pps" and PLAN_ROW_MA < s.get("request_ma", 0) <= HUNT_MA and not is_hunt(s)
+    """A PPS row whose request the offer does not say: above 1 A, not the APDO's advertised current (the cable clamped it), not a
+    hunt. Every plan row asks its offer's maximum; a row fallen back to 1 A shows the advertised current."""
+    ma = s.get("request_ma", 0)
+    return s["protocol"] == "pps" and FALLBACK_MA < ma <= HUNT_MA and ma != pdo_ma(s.get("raw_pdo", 0)) and not is_hunt(s)
 
 
 def _is_avs(s):

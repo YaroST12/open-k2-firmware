@@ -8,7 +8,7 @@
 // Python tool, so the device, the host tools and this page word a step the same. Embedded into k2.html by
 // tools/web/sync_proto.py; keep it free of a literal script-close tag.
 var CtGrid = (function () {
-  var PLAN_ROW_MA = 1000;     // a plan row requests at most this, except the full-current PPS row
+  var FALLBACK_MA = 1000;     // a row whose maximum was refused is asked once more at this (kFallbackRowMa)
   var HUNT_MA = 5000;         // above it a PD-family row is the OEM 6 A probe ("Mi")
   var SWEEP_DETAIL = 161;     // an older firmware's deep-sweep marker (newer: the row's sweep flag)
   var PD_FAMILY = ["pd2-fixed", "pd3x-fixed", "pps"];
@@ -54,7 +54,8 @@ var CtGrid = (function () {
   // A Xiaomi mode is named by its power level: volts asked times current asked, whole watts ("Mi 55W"; step_label.hpp mi_watts).
   function miWatts(s) { return isHunt(s) ? Math.floor(((s.target_mv || 0) * (s.request_ma || 0) + 500000) / 1000000) : 0; }
   function isSweep(s) { return has(PROGRAMMABLE, s.protocol) && (s.detail === SWEEP_DETAIL || s.sweep === true); }
-  function isFullCurrent(s) { return s.protocol === "pps" && (s.request_ma || 0) > PLAN_ROW_MA && s.request_ma <= HUNT_MA && !isHunt(s); }
+  // A PPS row whose request the offer does not say (the cable clamped it below the advertised current).
+  function isFullCurrent(s) { return s.protocol === "pps" && (s.request_ma || 0) > FALLBACK_MA && s.request_ma <= HUNT_MA && s.request_ma !== pdoMa(s.raw_pdo || 0) && !isHunt(s); }
   function isAvs(s) { return s.protocol === "spr-avs" || s.protocol === "epr-avs" || (s.protocol === "epr-fixed" && !!s.avs); }
 
   function protocolWord(s) {
@@ -206,7 +207,7 @@ var CtGrid = (function () {
   }
   // A pass the run marked a caution (result_layout caution): a voltage fold, a step walk the source did not follow at its quantum
   // (the detail is the measured move in mV, 0 = ignored) or a transition that broke a spec limit (the detail is progcheck's flag bits).
-  var CAUTIONS = { "output folds back": 1, "output dips": 1, "step resolution": 1, "transition check": 1, "floor above QC3 min": 1, "floor above SCP min": 1 };
+  var CAUTIONS = { "output folds back": 1, "output dips": 1, "step resolution": 1, "transition check": 1, "floor above QC3 min": 1, "floor above SCP min": 1, "max current failed": 1 };
   var PROG_FLAGS = ["overshoot", "slow rise", "transient", "level off"];
   function isCaution(s) { return s.result === "pass" && CAUTIONS[s.reason] === 1; }
   // The caution's words, as charger_test::caution_text says them on the device.
@@ -220,6 +221,7 @@ var CtGrid = (function () {
       return (f[0] || s.reason) + (f.length > 1 ? " +" + (f.length - 1) : "");
     }
     if (s.reason === "output dips") return "dips";   // charger_test detail_name: the sweep's one-point dip
+    if (s.reason === "max current failed") return milli(s.detail * 50) + "A failed, 1A ok";   // detail = the current first asked, 50 mA units
     if (s.reason === "floor above QC3 min") return "floor " + ((s.pdo & 0xFFFF) / 1000).toFixed(1) + "V (QC3 allows 3.6V)";   // the QC3 sweep starts at the floor
     if (s.reason === "floor above SCP min") return "floor " + ((s.pdo & 0xFFFF) / 1000).toFixed(1) + "V, min " + (s.mv / 1000).toFixed(1) + "V";   // range lo = the floor, mv = the listed min
     return s.reason;
