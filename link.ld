@@ -108,10 +108,7 @@ SECTIONS
      * chance. The code after the list moves 1280 B later (unlisted code: past the window by its heat), unless the
      * fill already reaches the window end. 1280 B fits pd_sink + ufcs_codec (about 1190 B) but not pd_codec (1172 B), whose
      * baseline was taken past the window; more room would move it in and change its cycles. */
-    /* The room holds the USB-IF vendor name tables (the selftest image keeps them elsewhere), padded to 0x500 */
-    __zw_room = .;
-    *(.rodata._ZN2k22pd12vendor_table*)
-    . = (__zw_room + 0x500 <= 0x08040000) ? MAX(., __zw_room + 0x500) : .;
+    . += (. + 0x500 <= 0x08040000) ? 0x500 : 0;
     /* K2_HOT_FILL_END */
     __hot_fill_end = .;
 
