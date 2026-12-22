@@ -21,19 +21,20 @@ status: `docs/ROADMAP.md`.
    add new entries, do not reorder, rename or reformat existing ones. Keeps parallel branches mergeable.
 5. **Tests first for pure logic.** Decoders, parsers, formatters and state machines get a host test under `tests/` before
    the change (`make test`: C++, Python, node). Hardware-facing code is verified on the device.
-6. **`make gate` before every commit, after the last commit.** The gate has 12 steps, and a commit is ready when all pass:
+6. **`make gate` before every commit, after the last commit.** The gate has 13 steps, and a commit is ready when all pass:
    1. build with `-Werror` on our sources;
    2. section layout and four symbols;
    3. stack budget (worst call depth against the PSP/MSP, no interrupt priorities);
    4. map (no `malloc` / `operator new` / `__cxa_` / 64-bit divmod);
    5. hot block inside the zero-wait flash window;
-   6. command ids;
-   7. 64-bit integer guard;
-   8. the plain string literal guard;
-   9. the host tests;
-   10. the ASan/UBSan host tests (g++ and clang);
-   11. the size step (image free, deltas against the branch's last passing gate and HEAD~1's snapshot, `tools/size_baseline.txt` as the release reference);
-   12. the perf check (device selftest; SKIPPED without a matching K2).
+   6. the image boots in a CPU emulator (`tools/boot_emu.py`, `make boot-emu`): the host tests never run the ARM image;
+   7. command ids;
+   8. 64-bit integer guard;
+   9. the plain string literal guard;
+   10. the host tests;
+   11. the ASan/UBSan host tests (g++ and clang);
+   12. the size step (image free, deltas against the branch's last passing gate and HEAD~1's snapshot, `tools/size_baseline.txt` as the release reference);
+   13. the perf check (device selftest; SKIPPED without a matching K2).
 
    Text growth over 1024 B since the last passing gate is a WARNING: explain it in the commit body. All host, Python and
    node tests always run. `make K2_NET=1 gate` / `make K2_SPECROWS=1 gate` add that firmware variant's build.

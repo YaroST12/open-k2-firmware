@@ -437,9 +437,25 @@ class SanitizeStep(unittest.TestCase):
 
     def test_ci_runs_only_the_image_steps(self):
         names = [fn.__name__ for _, fn in g.STEPS if fn in g.CI_STEPS]
-        self.assertEqual(names, ["step_build", "step_invariants", "step_stack", "step_map", "step_hot", "step_size"])
+        self.assertEqual(names, ["step_build", "step_invariants", "step_stack", "step_map", "step_hot", "step_boot", "step_size"])
         for host_side in (g.step_tests, g.step_sanitize, g.step_perf, g.step_static):
             self.assertNotIn(host_side, g.CI_STEPS)
+
+    def test_boot_step_fails_when_the_emulator_does(self):
+        import types
+        old, reply = g.run, {}
+        g.run = lambda cmd, **kw: types.SimpleNamespace(**reply)
+        try:
+            for out, want in (("boot: CPU exception 3 at main+0x4", "does not boot"),
+                              ("ModuleNotFoundError: No module named 'unicorn'", "make docker-image")):
+                reply.update(returncode=1, stdout="", stderr=out)
+                with self.assertRaises(g.GateError) as e:
+                    g.step_boot()
+                self.assertIn(want, str(e.exception))
+            reply.update(returncode=0, stdout="boot: main loop and USB reached", stderr="")
+            g.step_boot()
+        finally:
+            g.run = old
 
     def test_perf_only_runs_the_perf_step(self):
         ran = []
