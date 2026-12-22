@@ -501,7 +501,7 @@ def report_md(d):
         shift = sum(b["shift_ms"] for b in u["sync"]["boots"])
         md.append(f"- unit {unit_title(d['units'], name)}: K2 {u['id']}, {u.get('chip')}, firmware {u.get('firmware')}; charger "
                   + (f"{c.get('vendor')} {c.get('model')} {c.get('vid', 0):04x}:{c.get('pid', 0):04x}" if c else "not identified")
-                  + f"; cable presented: {u.get('cable', NO_CABLE)}"
+                  + (f"; cable presented: {u['cable']}" if "cable" in u else "")   # older runs did not record one
                   + ("" if u.get("cable", NO_CABLE) == NO_CABLE else
                      " (the charger read it)" if u.get("cable_read") else " (the charger did not read it)")
                   + f"; sync spread {u['sync']['spread_ms']:g} ms"
