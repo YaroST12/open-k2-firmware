@@ -3,9 +3,12 @@
 // Black Box diagnosis, see k2/pd/diag.hpp. Pure logic over records: no I/O, no heap.
 #include "k2/pd/diag.hpp"
 
+#include <cstdarg>
+
 #include "k2/core/math_opt.hpp"
 #include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
+#include "k2/core/text_fmt.hpp"
 
 #include "k2/pd/diag_out.hpp"
 #include "k2/pd/pd.hpp"
@@ -1236,7 +1239,7 @@ const char* vdm_cmd(std::uint32_t key) {
 
 void epr_reason(Out& o, std::uint32_t why) {   // the spec's Enter Failed Data values 0..5 (pd::epr_fail_name), else "invalid reason N"
     o.s(pd::epr_fail_name(std::uint8_t(why > 5 ? 6 : why)));
-    if (why > 5) { o.s(K2_P(" ")); o.u(why); }
+    if (why > 5) { o.fmt<" %u">(why); }
 }
 
 }  // namespace detail
@@ -1505,7 +1508,7 @@ static constexpr auto kNoteProg = trim_prog<kNoteTbl>();
         case OP_LIMIT_B: o.u(f.code == Code::LateAccept ? spec::kAcceptLimitMs : f.b ? spec::kPsTransitionEprMaxMs : spec::kPsTransitionMaxMs); break;
         case OP_EPR_REASON: detail::epr_reason(o, std::uint32_t(f.a)); break;
         case OP_OVER_LIM_B: o.amps(std::int32_t(over_limit_ma(std::uint32_t(f.b)))); break;
-        case OP_PCT_AB: o.c('-'); o.u(std::uint32_t((f.b - f.a) * 100 + f.b / 2) / std::uint32_t(f.b)); break;
+        case OP_PCT_AB: o.fmt<"-%u">(std::uint32_t((f.b - f.a) * 100 + f.b / 2) / std::uint32_t(f.b)); break;
         case OP_SEL_D_BIT: {
             const std::uint8_t bit = *p++, idx = *p++;
             const bool set = bit >= 32 ? f.d != 0 : (std::uint32_t(f.d) >> bit & 1) != 0;
@@ -1567,27 +1570,26 @@ void note(const Report& r, const Finding& f, Out& o) {
         if (r.need_from == NeedFrom::SinkCaps) o.s(K2_P("its sink caps on the wire, "));
         else if (r.need_from == NeedFrom::Skedb) { o.s(K2_P("its PDP over PD (Sink_Capabilities_Extended)")); break; }
         else {
-            o.s(r.need_from == NeedFrom::AssumedTwin ? K2_P("assumed twin \"") : K2_P("twin \""));
-            o.s(r.twin ? r.twin : "?");
-            o.s("\", ");
+            o.fmt<"%s%s\", ">(r.need_from == NeedFrom::AssumedTwin ? K2_P("assumed twin \"") : K2_P("twin \""),
+                r.twin ? r.twin : "?");
         }
-        o.volts(f.c); o.c(' '); o.amps(f.d);
+        o.fmt<"%V %A">(f.c, f.d);
         break;
     case Code::OverDraw: {
         const unsigned bursts = std::uint32_t(f.c) >> 8 & 0xFF, lo = std::uint32_t(f.d) >> 2 & 0x3FF, hi = std::uint32_t(f.d) >> 12 & 0x3FF;
-        const auto tenths = [&o](unsigned ds) { o.u(ds / 10); o.c('.'); o.u(ds % 10); };
+        const auto tenths = [&o](unsigned ds) { o.fmt<"%u.%u">(ds / 10, ds % 10); };
         // the offer's own maximum, when the peak went past it too (the "far above" title)
         const std::uint32_t offer = (std::uint32_t(f.c) >> 16) * 10;
-        if (offer && (f.d >> 22 & 1)) { o.s(K2_P("offer ")); o.amps(std::int32_t(offer)); o.s("; "); }
+        if (offer && (f.d >> 22 & 1)) { o.fmt<"offer %A; ">(std::int32_t(offer)); }
         const std::int32_t limit = std::int32_t(over_limit_ma(std::uint32_t(f.b)));
         if (bursts > 1) {   // "2 bursts, 1.5-2.4 s, from 2:07"
-            o.u(bursts); o.s(K2_P(" bursts, ")); tenths(lo);
+            o.fmt<"%u bursts, ">(bursts); tenths(lo);
             if (hi != lo) { o.c('-'); tenths(hi); }
             o.s(K2_P(" s, from "));
         } else if (bursts) {   // one long stretch: "above 3.46 A for 7.9 s from 0:05"
-            o.s(K2_P("above ")); o.amps(limit); o.s(K2_P(" for ")); tenths(hi); o.s(K2_P(" s from "));
+            o.fmt<"above %A for ">(limit); tenths(hi); o.s(K2_P(" s from "));
         } else {               // a share of the time: "40 % of the time above 3.46 A from 0:12"
-            o.u(std::uint32_t(f.c) & 0xFF); o.s(K2_P(" % of the time above ")); o.amps(limit); o.s(K2_P(" from "));
+            o.fmt<"%u %% of the time above %A from ">(std::uint32_t(f.c) & 0xFF, limit);
         }
         o.clock(f.t_ms);
         // worst case fits a line: "offer 3.5 A; 100 % of the time above 3.46 A from 10:00; VBUS fell, hard reset"
@@ -1598,12 +1600,12 @@ void note(const Report& r, const Finding& f, Out& o) {
     }
     case Code::SwapRefused:
         if (f.a == 1) {
-            o.s(K2_P("PR_Swap ")); o.s(ctl_answer(std::uint32_t(f.c)));
+            o.fmt<"PR_Swap %s">(ctl_answer(std::uint32_t(f.c)));
             if (f.t_ms) { o.s(kStrs[S_sp_at]); o.clock(f.t_ms); }
             if (f.b) { o.s(K2_P("; it stays the ")); o.milli(f.d ? f.d : 5000, 0); o.s(K2_P(" V source")); }
             else o.s(K2_P("; it stays the sink"));
         } else {
-            o.s(f.a == 2 ? K2_P("DR_Swap") : f.a == 4 ? K2_P("VCONN_Swap") : K2_P("FR_Swap")); o.s(K2_P(" not accepted"));
+            o.fmt<"%s not accepted">(f.a == 2 ? K2_P("DR_Swap") : f.a == 4 ? K2_P("VCONN_Swap") : K2_P("FR_Swap"));
         }
         break;
     default: break;
@@ -1619,7 +1621,7 @@ void lanes_note(const Report& r, Out& o) {
     if (l.tbt) { sep(); o.s(K2_P("Thunderbolt mode")); }
     if (l.dp) {
         sep(); o.s(K2_P("DP alt mode"));
-        if (l.dp_pin) { o.s(K2_P(" pin ")); o.c(l.dp_pin); }
+        if (l.dp_pin) { o.fmt<" pin %c">(l.dp_pin); }
     }
     if (!any) o.s(K2_P("no alt mode, no USB4"));
 }
@@ -1635,12 +1637,12 @@ const char* head_power(std::uint8_t p) {
 void head(const Report& r, Out& o) {
     if (r.empty) { o.s(K2_P("No session yet")); return; }
     if (r.no_pd) {
-        o.s(K2_P("No PD seen, VBUS "));
-        o.volts(r.vbus_mv);
+        o.fmt<"No PD seen, VBUS %V">(r.vbus_mv);
         return;
     }
-    o.s(r.link == 2 ? K2_P("PD link unstable, ") : r.link == 1 ? K2_P("PD link degraded, ") : K2_P("PD link healthy, "));
-    o.s(head_power(r.power));
+    o.fmt<"%s%s">(
+        r.link == 2 ? K2_P("PD link unstable, ") : r.link == 1 ? K2_P("PD link degraded, ") : K2_P("PD link healthy, "),
+        head_power(r.power));
 }
 
 }  // namespace
@@ -1746,6 +1748,26 @@ namespace detail {
 [[gnu::noinline]] void Out::watts(std::int32_t mw) {
     if (mw < 10000) milli(mw, 1); else u(round::mw_to_w(static_cast<std::uint32_t>(mw)));
     unit("W");
+}
+void Out::putf(const char* coded, ...) {
+    std::va_list ap;
+    va_start(ap, coded);
+    k2::strpack::Reader r(coded);
+    for (int k; (k = r.next()) >= 0;) {
+        if (k == textfmt::kStr) { s(va_arg(ap, const char*)); continue; }
+        if (k != textfmt::kU32 && k != textfmt::kExt) { c(static_cast<char>(k)); continue; }
+        if (k == textfmt::kExt) k = r.next();
+        const std::uint32_t v = va_arg(ap, std::uint32_t);
+        switch (k) {
+        case 'V': volts(std::int32_t(v)); break;
+        case 'Q': volts2(std::int32_t(v)); break;
+        case 'A': amps(std::int32_t(v)); break;
+        case 'W': watts(std::int32_t(v)); break;
+        case 'c': c(char(v)); break;
+        default: u(v); break;
+        }
+    }
+    va_end(ap);
 }
 [[gnu::noinline]] void Out::two(std::uint32_t v) { c(char('0' + v / 10 % 10)); c(char('0' + v % 10)); }
 [[gnu::noinline]] void Out::clock(std::uint32_t ms) {

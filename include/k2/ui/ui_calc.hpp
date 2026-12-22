@@ -9,7 +9,7 @@
 
 #include "k2/core/bss_zero.hpp"
 #include "k2/core/math_opt.hpp"
-#include "k2/ui/text_fmt.hpp"
+#include "k2/core/text_fmt.hpp"
 
 namespace k2 {
 
@@ -186,7 +186,7 @@ public:
     [[gnu::noinline]] StrBufBase &put_hex(uint32_t v, int digits);
     [[gnu::noinline]] StrBufBase &put_hms(uint32_t seconds);
     [[gnu::noinline]] StrBufBase &put_age(uint32_t seconds);
-    // Several pieces in one call: b.fmt<"PD %u.%u %s">(maj, min, name). The conversions: k2/ui/text_fmt.hpp.
+    // Several pieces in one call: b.fmt<"PD %u.%u %s">(maj, min, name). The conversions: k2/core/text_fmt.hpp.
     template <strpack::detail::Lit F, class... A>
     [[gnu::always_inline]] StrBufBase &fmt(A... a) {
         return putf(strpack::detail::Store<textfmt::coded<false, F, A...>()>::bytes.data(), textfmt::arg(a)...);

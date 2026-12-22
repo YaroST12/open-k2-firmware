@@ -219,8 +219,8 @@ void bench_status(const Shown &s, StrBuf<29> &out) {
     if (!s.any) return;
     switch (s.state) {
     case RunState::Measuring:
-        out.fmt<"%s%s, ">(s.kind == Kind::Charge ? K2_P("Charging ") : K2_P("Discharging "), hm(s.phase_secs).c_str());
-        out.put(wh(s.phase_uwh).view());
+        out.fmt<"%s%s, %s">(s.kind == Kind::Charge ? K2_P("Charging ") : K2_P("Discharging "),
+            hm(s.phase_secs).c_str(), wh(s.phase_uwh).view());
         return;
     case RunState::Between:
         out.fmt<"Charged %s, waiting">(wh(s.sum.uwh_in).c_str());

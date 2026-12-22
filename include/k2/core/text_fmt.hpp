@@ -47,7 +47,7 @@ struct Conv {
 };
 
 // k2-plain-begin: compile-time messages, never in the image
-template <std::size_t N, class... A>
+template <bool Diag, std::size_t N, class... A>
 consteval Conv<N> convert(const char (&f)[N]) {
     constexpr char kinds[] = {kind<A>()..., 0};
     Conv<N> o;
@@ -62,6 +62,7 @@ consteval Conv<N> convert(const char (&f)[N]) {
         else if (c == 'u') { want('u'); o.s[o.n++] = kU32; }
         else if (c == 'c') { want('c'); ext('c'); }
         else if (c == 'l' || c == 'd' || c == 'w') { want('u'); ext(c); }
+        else if (Diag && (c == 'V' || c == 'Q' || c == 'A' || c == 'W')) { want('u'); ext(c); }
         else if (c == 's') {
             if (arg >= sizeof...(A)) bad_format("argument missing");
             const char k = kinds[arg++];
@@ -83,12 +84,22 @@ consteval Conv<N> convert(const char (&f)[N]) {
 
 template <bool Clear, strpack::detail::Lit F, class... A>
 consteval auto coded() {
-    constexpr auto o = convert<sizeof(F.s), A...>(F.s);
+    constexpr auto o = convert<false, sizeof(F.s), A...>(F.s);
     constexpr std::size_t at = Clear ? 2 : 0;
     char out[at + o.n + 1]{};
     if (Clear) out[0] = kExt, out[1] = 'n';
     for (std::size_t i = 0; i < o.n; i++) out[at + i] = o.s[i];
     return strpack::detail::Lit<at + o.n + 1>(out);
+}
+
+// The format of pd::diag::detail::Out: %u %s (C string) %c, and with the unit its form asks for %V volts, %Q volts to
+// 0.01, %A amps, %W watts.
+template <strpack::detail::Lit F, class... A>
+consteval auto diag_coded() {
+    constexpr auto o = convert<true, sizeof(F.s), A...>(F.s);
+    char out[o.n + 1]{};
+    for (std::size_t i = 0; i < o.n; i++) out[i] = o.s[i];
+    return strpack::detail::Lit<o.n + 1>(out);
 }
 
 }  // namespace k2::textfmt

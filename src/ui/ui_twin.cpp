@@ -305,7 +305,7 @@ void TwinPage::entry_note(const Entry &e, bool running_this, StrBuf<40> &out) co
     const twin::Outcome &o = e.out;
     if (!hide_proof_ && cell_of(slot.verdict) != kit::Verdict::None) {
         switch (slot.verdict) {
-        case live::Verdict::Granted: out.put(K2_P("proved ")); out.fmt<"%wW">(o.mw); return;
+        case live::Verdict::Granted: out.fmt<"proved %wW">(o.mw); return;
         case live::Verdict::Cancelled: out.put(kNotes[5]); return;
         case live::Verdict::NoCaps: out.put(kNotes[6]); return;
         case live::Verdict::Unsafe: out.put(kNotes[7]); return;
