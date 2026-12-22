@@ -193,6 +193,7 @@
 .k-kv-v { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .k-kv-row.k-caution .k-kv-v { color: var(--k-caution); }
 .k-kv-row.k-error .k-kv-v { color: var(--k-error); }
+.k-kv-wrap .k-kv-v { white-space: normal; overflow-wrap: break-word; }
 .k-kv-w { font-size: 11px; letter-spacing: .04em; }
 .k-foot { max-width: var(--k-kv-max, 420px); margin-top: 6px; padding: 4px 8px; font: 13px/18px var(--k-font); }
 .k-foot-info { background: var(--k-surface); color: var(--k-dim); box-shadow: inset 0 0 0 1px var(--k-rule); }
@@ -1194,7 +1195,7 @@ var K2Proto = (function () {
   var CMD = { PING: 1, BUTTON: 2, GET_STATE: 3, GET_PDOS: 4, GET_EMARKER: 5, ACTION: 6, SET_PAGE: 7,
               REBOOT: 8, LOG: 9, SCREENSHOT: 10, CHARGER_TEST: 0x0B, CHARGER_UNITS: 0x0C, CHARGER_CABLE: 0x0D, CHARGER_SWEEP: 0x0F, DEBUG_PDOS: 0x20, ADC_RAW: 0x21, RIPPLE: 0x22, DEBUG_PD_MSG: 0x23,
               GET_IDENTITY: 0x24, DEBUG_LINK: 0x25, DEBUG_EPR_INFO: 0x28, DEBUG_CC_PROBE: 0x2A, DFU_ENTER: 0x30, DEBUG_FAULT: 0x31, FC: 0x32, FACTORY_WIPE: 0x33, BOOT_INFO: 0x35, MEMORY: 0x36, POWER: 0x37, CABLE_R: 0x50, LAB: 0x51, UFCS: 0x52, QRTEST: 0x53, CHARGER_AVS_SWEEP: 0x54, CHARGER_SCP_SWEEP: 0x5E, PD_STRESS: 0x55, LOOP_PROBE: 0x57, PD_SPEC: 0x5A, CHARGER_LEVEL: 0x5B, CHARGER_SWEEP_DEPTH: 0x5D, SETTINGS: 0x38, BATTERY: 0x58, CHARGER_SVOOC_CAP: 0x59, EM_LIB: 0x61, CARDS: 0x62, TWIN: 0x63, BLACK_BOX: 0x70, TRANS_CAP: 0x71, DIAGNOSE: 0x72,
-              IDENTIFY_DEVICE: 0x40, PD_REQUEST: 0x41, PD_RESET: 0x42, PD_TRIGGER_STATUS: 0x43, PD_RELEASE: 0x44, PD_MATCH: 0x45, PD_ATTACH: 0x48, PD_HANDBACK: 0x49, APPLE_READ: 0x4A, STOP: 0x4B, LEASE: 0x4C, OPPO_PROBE: 0x4D, PD_LIMIT: 0x4E, PD_DETACH: 0x4F,
+              IDENTIFY_DEVICE: 0x40, PD_REQUEST: 0x41, PD_RESET: 0x42, PD_TRIGGER_STATUS: 0x43, PD_RELEASE: 0x44, PD_MATCH: 0x45, USB_LINK: 0x46, PD_ATTACH: 0x48, PD_HANDBACK: 0x49, APPLE_READ: 0x4A, STOP: 0x4B, LEASE: 0x4C, OPPO_PROBE: 0x4D, PD_LIMIT: 0x4E, PD_DETACH: 0x4F,
               STORE: 0x60, CDC_STREAM: 0x2C, EVENTS: 0x10,
               SCREEN_DATA: 0x8A, RIPPLE_DATA: 0x8B };
   var STATUS = { OK: 0, UNKNOWN_CMD: 1, BAD_LENGTH: 2, BAD_ARG: 3, BUSY: 4, NEED_CONFIRM: 5 };
@@ -1730,6 +1731,63 @@ var K2Proto = (function () {
     return { valid: !!p[1], epr: !!(p[0] & 1), epr_partial: !!(p[0] & 2), cuktech: !!(p[0] & 4), xiaomi: !!(p[0] & 8),
              vid: v.getUint16(2, true), pid: v.getUint16(4, true), bcd: v.getUint16(6, true), svids: svids,
              vendor: cstr(nul < 0 ? rest : rest.subarray(0, nul)), model: nul < 0 ? "" : cstr(rest.subarray(nul + 1)) };
+  }
+
+  // ---- USB_LINK (0x46): the classified link and, on request byte 1, the mode and product VDOs. Mirrors k2_remote.py. ----
+  var USB_FAMILIES = ["unknown", "low-speed", "full-speed", "usb2", "usb3.2", "usb4", "usb4v2"];
+  var USB_SEEN = ["none", "listed", "nak", "busy", "no reply", "read", "entered"];   // usblink::AltSeen
+  var DP_ROLES = ["no DP role", "sink", "source", "source and sink"];
+  function hex32(v) { return "0x" + (v >>> 0).toString(16).toUpperCase().padStart(8, "0"); }
+  function bitNames(v, names) { return names.filter(function (n, i) { return (v >>> i) & 1; }); }
+  function decodeUsbLink(p) {
+    need(p, 9, "usb link");
+    return { family: USB_FAMILIES[p[0]] || String(p[0]), tbt: [null, "TBT3", "TBT4", "TBT5"][p[1]] || null,
+             confidence: ["none", "hint", "advertised", "negotiated"][p[2]] || String(p[2]),
+             cable_limited: !!(p[4] & 1), mbps: dv(p).getUint32(5, true), text: new TextDecoder("utf-8").decode(p.subarray(9)) };
+  }
+  function decodeTbtDeviceMode(v) {
+    return { raw: hex32(v), adapter: (v >>> 16) & 1 ? "TBT3" : "legacy", intel_specific: !!((v >>> 26) & 1),
+             vendor_b0: !!((v >>> 30) & 1), vendor_b1: !!((v >>> 31) & 1) };
+  }
+  function decodeDpCaps(v) {   // a plug's two pin fields swap meaning
+    var role = v & 3, receptacle = !!((v >>> 6) & 1), rate = (v >>> 2) & 15, s = "";
+    var pins = (role === 1 || role === 2 ? v >>> ((role === 2) === receptacle ? 8 : 16) : (v >>> 8) | (v >>> 16)) & 63;
+    for (var i = 0; i < 6; i++) if ((pins >> i) & 1) s += String.fromCharCode(65 + i);
+    return { raw: hex32(v), role: DP_ROLES[role], pins: s, receptacle: receptacle,
+             signalling: rate === 2 && ((v >>> 26) & 1) ? "UHBR13.5" : ({ 1: "HBR3", 2: "UHBR10", 3: "UHBR20" }[rate] || "") };
+  }
+  function decodeUsbDetail(p) {
+    need(p, 24, "usb link detail");
+    var v = dv(p), w = [0, 1, 2, 3, 4].map(function (i) { return v.getUint32(4 + 4 * i, true); }), cable = p[2], code = cable >> 2;
+    var cableTbt = w[2], gbps = cableTbt ? ({ 2: 20, 3: 40 }[(cableTbt >>> 16) & 7] || 0) : !(cable & 1) || code < 2 ? 0 : code === 2 ? 20 : 40;
+    return {
+      tbt_seen: USB_SEEN[p[0]] || String(p[0]), dp_seen: USB_SEEN[p[1]] || String(p[1]), tbt_listed: !!(p[3] & 1), dp_listed: !!(p[3] & 2),
+      cable: cable & 1 ? { active: !!(cable & 2), speed_code: code } : null, cable_tbt_gbps: gbps,
+      tbt_mode: w[0] ? decodeTbtDeviceMode(w[0]) : null, dp_mode: w[1] ? decodeDpCaps(w[1]) : null,
+      cable_tbt_mode: cableTbt ? Object.assign({ raw: hex32(cableTbt) }, decodeTbtMode(cableTbt)) : null,
+      ufp_vdo: w[3] ? { raw: hex32(w[3]), device: bitNames((w[3] >>> 24) & 15, ["USB2", "billboard", "USB3", "USB4"]),
+                        alt_modes: bitNames((w[3] >>> 3) & 7, ["TBT3", "reconfigure", "non-reconfigure"]), speed_code: w[3] & 7 } : null,
+      dfp_vdo: w[4] ? { raw: hex32(w[4]), host: bitNames((w[4] >>> 24) & 7, ["USB2", "USB3", "USB4"]) } : null
+    };
+  }
+  // One verdict per link: what the partner declares and how sure, then what the cable allows.
+  function usbVerdict(summary, d) {
+    var out = {}, seen = d.tbt_seen, m = d.dp_mode;
+    var unread = { listed: " listed", nak: " listed, Discover Modes NAK", busy: " listed, Discover Modes BUSY",
+                   "no reply": " listed, no reply to Discover Modes" };
+    if (seen !== "none") {
+      var cls = { TBT4: "TB4 class (inferred)", TBT5: "TB5 class (inferred)" }[summary.tbt];
+      out.partner_tbt = seen in unread ? "Thunderbolt" + unread[seen] :
+        seen === "read" ? "Thunderbolt 3, mode read" : (cls || "Thunderbolt 3") + ", entered on the wire";
+    }
+    seen = d.dp_seen;
+    if (seen !== "none") {
+      var what = "DisplayPort" + (m && m.role !== "no DP role" ? " " + m.role + ", pins " + (m.pins || "none") : "");
+      out.partner_dp = seen in unread ? "DisplayPort" + unread[seen] : seen === "read" ? what + ", mode read" : "DisplayPort, entered on the wire";
+    }
+    if (d.tbt_seen !== "none")
+      out.cable_allows = !d.cable ? "not read" : d.cable_tbt_gbps ? "Thunderbolt 3 at " + d.cable_tbt_gbps + "G" : "Thunderbolt speed not stated";
+    return out;
   }
 
   // The answered tail (4 bytes at `at`, absent on older firmware): which scan orientation and query combination the
@@ -3074,6 +3132,15 @@ var K2Proto = (function () {
   // CABLE_R (0x50) is retired in 1.4 (the cable resistance meter): the id stays reserved; nothing is sent.
   K2Remote.prototype.cableR = async function () { throw new Error("cable-r: removed in 1.4"); };
   K2Remote.prototype.identity = async function () { return decodeIdentity((await this.link.call(CMD.GET_IDENTITY)).payload); };
+  // The classified USB link; `detail` and the verdict strings only on firmware that answers the detail request.
+  K2Remote.prototype.usbLink = async function () {
+    var r = decodeUsbLink((await this.link.call(CMD.USB_LINK)).payload);
+    try {
+      var d = decodeUsbDetail((await this.link.call(CMD.USB_LINK, [1])).payload);
+      Object.assign(r, usbVerdict(r, d), { detail: d });
+    } catch (e) { if (!(e instanceof RemoteError || e instanceof FrameError)) throw e; }
+    return r;
+  };
 
   // Active PD. Every call below can change what the source supplies: above 5 V the caller must have
   // asked the user to confirm (confirm = true); the K2 answers NEED_CONFIRM (5) otherwise.
@@ -14133,7 +14200,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   var kitCache = {};
   function kitNew() {
     return { arm: null, wasArmed: false, busy: "", error: "", info: "", picked: null, sp: null, contract: null, msgs: [], bbCursor: undefined,
-             ident: null, identify: null, fc: null, vooc: null, fcPick: null, spChecked: [true, true, true, true, true, true], spFull20: false, spPhone: false, spStatus: null, spBlob: null, spSeen: null, spSeenTry: false,
+             ident: null, identify: null, usb: null, fc: null, vooc: null, fcPick: null, spChecked: [true, true, true, true, true, true], spFull20: false, spPhone: false, spStatus: null, spBlob: null, spSeen: null, spSeenTry: false,
              spTry: false, em: null, emScanAt: 0, saved: [], spoof: null, cards: [], selSaved: null, selCard: null, libRead: false, specEpoch: 0, libDirty: false, libBusy: false, libErr: "", lbQ: "", lbFilter: "all", lbLegacy: false, ren: { saved: null, card: null, twin: null },
              twins: null, twPred: {}, twUsb: {}, selTwin: null, twOk: null, twDirty: false, twInline: null, lim: null, limCfg: null, limDraft: null, limOk: null,
              bat: null, batRec: undefined, batKey: "", batOk: null,
@@ -15213,7 +15280,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
                                    chips: (m && !m.request_seen ? [{ text: "NO PD" }] : m && m.request_seen && !m.sink_ok ? [{ text: m.verdict, tone: "caution" }] : []).concat(sinkKindChips()) }));
     setHtml("lk-low", KK.secHtml("Contract", st && st.pd_valid ? st.spec_rev : "no PD", KK.kvHtml([
         { label: "Contract", html: contractHtml(c, p) }, { label: "Max offered", html: maxOff || dimHtml("none") },
-        { label: "Lease", html: l && l.armed ? KK.esc(l.left_s + " s of " + l.length_s + " s") : dimHtml("off") }])) + offersSec(c && c.pos));
+        { label: "Lease", html: l && l.armed ? KK.esc(l.left_s + " s of " + l.length_s + " s") : dimHtml("off") }])) + dataLinkSec() + offersSec(c && c.pos));
   }
   // The sink's programmable kinds as filled badges (the K2's Sink sheet head): PPS, AVS from its sink PDOs, when read.
   function sinkKindChips() {
@@ -15789,10 +15856,26 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
 
   // Background refreshes (PROBES entries, asked only while their page is open).
   function refreshTrig() { S.due.trig = Date.now(); return guarded("PD status", async function () { K.contract = await S.k2.pdStatus(); kitPaint(); }, true); }
+  // The classified USB link for Link > Data link (older firmware and older fakes: none).
+  async function readUsbLink() {
+    if (typeof S.k2.usbLink !== "function") return;
+    try { K.usb = await S.k2.usbLink(); } catch (e) { if (!P.isUnknownCmd(e)) throw e; K.usb = null; }
+  }
+  // Link > Data link: what the partner declares, how sure, and what the cable allows Thunderbolt.
+  function dataLinkSec() {
+    var u = K.usb;
+    if (!u || (u.confidence === "none" && !u.partner_tbt && !u.partner_dp)) return "";
+    var rows = [{ label: "USB data", value: u.text }];
+    if (u.partner_tbt) rows.push({ label: "Thunderbolt", value: u.partner_tbt });
+    if (u.partner_dp) rows.push({ label: "DisplayPort", value: u.partner_dp.replace(/^DisplayPort,? /, "") });
+    if (u.cable_allows) rows.push({ label: "Cable allows", value: u.cable_allows });
+    return KK.secHtml("Data link", u.confidence, KK.kvHtml(rows), "k-kv-wrap");
+  }
   function refreshIdent() {
     S.due.ident = Date.now();
     return guarded("identity", async function () {
       K.ident = await S.k2.identity();
+      await readUsbLink();
       if (S.route === "sink" && typeof S.k2.identifyDevice === "function") {
         try {
           var idp = await S.k2.identifyDevice(0);
@@ -16662,7 +16745,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Transcap
   // succeeds; "unknown command" keeps it hidden. PD trigger has no command on any branch yet: add its probe here.
   var PROBES = [
     { card: "c-memory", run: function () { return S.k2.probe(async function () { renderMemory(await S.k2.memory()); S.memShown = true; }); }, refresh: refreshMemory, every: EVERY.mem, key: "mem" },
-    { card: "c-ident", run: function () { return S.k2.probe(async function () { K.ident = await S.k2.identity(); }); }, refresh: refreshIdent, every: EVERY.ident, key: "ident", route: ["sink", "home", "link", "charger"] },
+    { card: "c-ident", run: function () { return S.k2.probe(async function () { K.ident = await S.k2.identity(); await readUsbLink(); }); }, refresh: refreshIdent, every: EVERY.ident, key: "ident", route: ["sink", "home", "link", "charger"] },
     { card: "c-pdtrig", run: function () { return S.k2.probe(async function () { K.contract = await S.k2.pdStatus(); }); }, refresh: refreshTrig, every: EVERY.trig, key: "trig", route: ["pdreq", "home", "link", "charger"] },
     { card: "c-pdmsg", run: function () { return S.k2.probe(async function () { await S.k2.blackboxRead(); }); }, refresh: refreshMsgs, every: EVERY.msg, key: "msg", route: ["log"] },
     { card: "c-fc", run: function () { return S.k2.probe(async function () { K.fc = await S.k2.fc("status"); }); }, refresh: refreshFc, every: EVERY.fc, key: "fc", route: ["fc"] },
