@@ -514,17 +514,18 @@ def c_source(f, banner):
     sparse = n - dense
     assert dense <= 255 and all(a["cp"] < b["cp"] for a, b in zip(f["glyphs"], f["glyphs"][1:])), f["name"]
     lines = [banner, '#include "k2/ui/font_aa.hpp"', "", "namespace k2 {", "", "namespace {", ""]
-    lines.append(f"const uint8_t bitmap[{len(f['bitmap'])}] = {{")
+    sec = f'[[gnu::section(".rodata.{f["name"]}")]] '   # link.ld places each font by this name
+    lines.append(f"{sec}const uint8_t bitmap[{len(f['bitmap'])}] = {{")
     for i in range(0, len(f["bitmap"]), 16):
         lines.append("    " + ", ".join(f"0x{b:02X}" for b in f["bitmap"][i:i + 16]) + ",")
     lines.append("};\n")
     if sparse:
-        lines.append(f"const uint16_t codepoints[{sparse}] = {{")
+        lines.append(f"{sec}const uint16_t codepoints[{sparse}] = {{")
         cps = [f"0x{g['cp']:04X}" for g in f["glyphs"][dense:]]
         for i in range(0, sparse, 12):
             lines.append("    " + ", ".join(cps[i:i + 12]) + ",")
         lines.append("};\n")
-    lines.append(f"const Glyph glyphs[{n}] = {{")
+    lines.append(f"{sec}const Glyph glyphs[{n}] = {{")
     lines.append("    /* offset, w, h, left, top */")
     for g in f["glyphs"]:
         ch = chr(g["cp"])
