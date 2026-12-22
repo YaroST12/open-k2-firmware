@@ -1306,7 +1306,7 @@ var K2Proto = (function () {
                       "timeout", "voltage outside band", "hard reset", "source lost", "cancelled", "5V release failed",
                       "offers changed", "PD active: use QC port", "revision cannot be forced", "select at least one test",
                       "physical cable limit", "unsupported PDO layout",
-                      "charger stayed in PD", "rebooted during request", "rebooted during handover", "EPR entry refused", "no contract", "source shut off (needs replug)", "no PD after re-attach", "VBUS cut, source recovered", "blocked by PD", "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START", "Class A only (12 V max)", "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target", "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake", "no QC2 level", "floor above QC3 min", "floor above SCP min"];
+                      "charger stayed in PD", "rebooted during request", "rebooted during handover", "EPR entry refused", "no contract", "source shut off (needs replug)", "no PD after re-attach", "VBUS cut, source recovered", "blocked by PD", "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START", "Class A only (12 V max)", "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target", "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution", "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load", "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable", "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips", "VBUS lost, no handshake", "no QC2 level", "floor above QC3 min", "floor above SCP min", "max current failed"];
   var TEST_ALL = (1 << TEST_ALGORITHMS.length) - 1;
   // How the Xiaomi 0x2717 auth chain ended, from its row's detail (mi_unlock::chain_text; tools/step_label.py mi_chain_text).
   function miChainText(code) {
@@ -6478,7 +6478,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Kit;
 // Python tool, so the device, the host tools and this page word a step the same. Embedded into k2.html by
 // tools/web/sync_proto.py; keep it free of a literal script-close tag.
 var CtGrid = (function () {
-  var PLAN_ROW_MA = 1000;     // a plan row requests at most this, except the full-current PPS row
+  var FALLBACK_MA = 1000;     // a row whose maximum was refused is asked once more at this (kFallbackRowMa)
   var HUNT_MA = 5000;         // above it a PD-family row is the OEM 6 A probe ("Mi")
   var SWEEP_DETAIL = 161;     // an older firmware's deep-sweep marker (newer: the row's sweep flag)
   var PD_FAMILY = ["pd2-fixed", "pd3x-fixed", "pps"];
@@ -6524,7 +6524,8 @@ var CtGrid = (function () {
   // A Xiaomi mode is named by its power level: volts asked times current asked, whole watts ("Mi 55W"; step_label.hpp mi_watts).
   function miWatts(s) { return isHunt(s) ? Math.floor(((s.target_mv || 0) * (s.request_ma || 0) + 500000) / 1000000) : 0; }
   function isSweep(s) { return has(PROGRAMMABLE, s.protocol) && (s.detail === SWEEP_DETAIL || s.sweep === true); }
-  function isFullCurrent(s) { return s.protocol === "pps" && (s.request_ma || 0) > PLAN_ROW_MA && s.request_ma <= HUNT_MA && !isHunt(s); }
+  // A PPS row whose request the offer does not say (the cable clamped it below the advertised current).
+  function isFullCurrent(s) { return s.protocol === "pps" && (s.request_ma || 0) > FALLBACK_MA && s.request_ma <= HUNT_MA && s.request_ma !== pdoMa(s.raw_pdo || 0) && !isHunt(s); }
   function isAvs(s) { return s.protocol === "spr-avs" || s.protocol === "epr-avs" || (s.protocol === "epr-fixed" && !!s.avs); }
 
   function protocolWord(s) {
@@ -6676,7 +6677,7 @@ var CtGrid = (function () {
   }
   // A pass the run marked a caution (result_layout caution): a voltage fold, a step walk the source did not follow at its quantum
   // (the detail is the measured move in mV, 0 = ignored) or a transition that broke a spec limit (the detail is progcheck's flag bits).
-  var CAUTIONS = { "output folds back": 1, "output dips": 1, "step resolution": 1, "transition check": 1, "floor above QC3 min": 1, "floor above SCP min": 1 };
+  var CAUTIONS = { "output folds back": 1, "output dips": 1, "step resolution": 1, "transition check": 1, "floor above QC3 min": 1, "floor above SCP min": 1, "max current failed": 1 };
   var PROG_FLAGS = ["overshoot", "slow rise", "transient", "level off"];
   function isCaution(s) { return s.result === "pass" && CAUTIONS[s.reason] === 1; }
   // The caution's words, as charger_test::caution_text says them on the device.
@@ -6690,6 +6691,7 @@ var CtGrid = (function () {
       return (f[0] || s.reason) + (f.length > 1 ? " +" + (f.length - 1) : "");
     }
     if (s.reason === "output dips") return "dips";   // charger_test detail_name: the sweep's one-point dip
+    if (s.reason === "max current failed") return milli(s.detail * 50) + "A failed, 1A ok";   // detail = the current first asked, 50 mA units
     if (s.reason === "floor above QC3 min") return "floor " + ((s.pdo & 0xFFFF) / 1000).toFixed(1) + "V (QC3 allows 3.6V)";   // the QC3 sweep starts at the floor
     if (s.reason === "floor above SCP min") return "floor " + ((s.pdo & 0xFFFF) / 1000).toFixed(1) + "V, min " + (s.mv / 1000).toFixed(1) + "V";   // range lo = the floor, mv = the listed min
     return s.reason;

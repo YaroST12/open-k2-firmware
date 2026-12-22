@@ -83,10 +83,10 @@ constexpr bool switching_failed(Switching s) { return s == Switching::NoPd || s 
 static_assert(unsigned(Algorithm::Count) < 32);
 inline constexpr uint32_t kAllAlgorithms = (1u << unsigned(Algorithm::Count)) - 1;
 inline constexpr size_t kMaxSteps = pd::kMaxPdos * 6 + 46;   // 40 + six Class B rows (Qc2ClassB 1, Qc3ClassB 3 since 2026-12-08: 2 spare); the journal's one-block section assert caps this
-// The current a PD plan row requests: 1 A (clamped to the offer and the cable). The one exception is the full-current PPS row, the
-// last row of each PPS APDO: top voltage at the APDO's whole current, so it is the only plain row above this. The Xiaomi unit's mode
-// rows (Step::hunt) ask an unlocked PDO at its new level, never above what it advertises.
-inline constexpr unsigned kPlanRowMa = 1000;
+// A PD plan row asks the offer's maximum current, clamped to the cable (user 2026-12-18); the Xiaomi unit's mode rows (Step::hunt)
+// ask an unlocked PDO at its new level. A source that Rejects a maximum, or resets on it, is asked once more at this current
+// (Reason::MaxRefused when that passes).
+inline constexpr unsigned kFallbackRowMa = 1000;
 constexpr uint32_t bit(Algorithm a) { return a < Algorithm::Count ? 1u << unsigned(a) : 0; }
 inline constexpr uint32_t kPdFixedAlgorithms = bit(Algorithm::Pd2Fixed) | bit(Algorithm::Pd3Fixed) | bit(Algorithm::Epr);
 inline constexpr uint32_t kPpsAlgorithms = bit(Algorithm::Pps) | bit(Algorithm::SprAvs) | bit(Algorithm::EprAvs);
@@ -152,9 +152,11 @@ enum class Reason : uint8_t {
     NoQc2Level,          // user 2026-12-15: the QC3 sweep of a run whose QC2 rows passed nothing above 5 V (its top comes from QC2): a skip
     QcFloor,             // user 2026-12-15: the QC3 sweep's charger stopped above 3.6 V under down pulses (fc floor): the row swept from that
                          // floor (Step::mv, the pdo range word) and passed. A CAUTION on its Pass; a fold that stands wins, it wins over a dip
-    ScpFloor             // user 2026-12-17 (Q2 b, wording c): the SCP sweep's first taken point lay above its listed min (Step::mv holds that min, the
+    ScpFloor,            // user 2026-12-17 (Q2 b, wording c): the SCP sweep's first taken point lay above its listed min (Step::mv holds that min, the
                          // pdo range word's lo the floor; the points below it held at the
                          // adapter's floor, not taken): the pdo range word moves up to it, a CAUTION on its Pass; a fold wins, it wins over a dip
+    MaxRefused           // a PD row whose request at the offer's maximum was Rejected or met a source reset, then passed at kFallbackRowMa: a
+                         // CAUTION on its Pass, detail = the current first asked in 50 mA units (user 2026-12-18)
 };
 // The vendors of the VOOC family and VIVO (OPPO, OnePlus, vivo; tools/vendors.csv). realme has no VID of its own on record.
 constexpr bool bbk_vid(uint16_t v) { return v == 0x22D9 || v == 0x2A70 || v == 0x2D95; }
@@ -1245,7 +1247,7 @@ private:
     [[gnu::noinline]] bool finish_class_b(const Input& in, const Step& s, uint8_t detail);
     [[gnu::noinline]] void reset_run_state();
     [[gnu::noinline]] void one_wire_seen(const Input&, const pd::SourceCaps&);
-    [[gnu::noinline]] bool revive_withdrawn_row(Step& s, const pd::SourceCaps& caps);
+    [[gnu::noinline]] bool revive_withdrawn_row(Step& s, const pd::SourceCaps& caps, const Input& in);
     [[gnu::noinline]] void note_replan(unsigned follow, unsigned withdrawn, unsigned back);
     [[gnu::noinline]] void poll_releasing(Input& in, const pd::SourceCaps& caps, uint32_t gap, bool offers_changed, bool legacy_pending, bool pd_active, bool tail_wait);
     [[gnu::noinline]] void poll_baseline(Input& in, const pd::SourceCaps& caps, uint32_t gap, bool pd_active);
