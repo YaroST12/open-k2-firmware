@@ -49,8 +49,8 @@ static_assert(fits_px_p(kLabelAdv, text::tools::kLoadAttached, kit::kNoteMaxPx),
 // Short refusal forms: pd::err_name feeds the remote and the log, its longest ("PDO advertises no current") cannot follow
 // "Refused: " in a toast.
 constexpr const char *kRefusedPrefix = K2_P("Refused: ");
-constexpr const char *kErrShort[] = {"ok", K2_P("no PD offers"), K2_P("bad offer"), K2_P("above K2 limit"), K2_P("bad voltage"),
-                                     K2_P("load attached"), "busy", K2_P("offer has no current")};
+constexpr auto kErrShort = strpack::texts<"ok", "no PD offers", "bad offer", "above K2 limit", "bad voltage",
+                                     "load attached", "busy", "offer has no current">;
 static_assert(all_fit_p(kErrShort, kLabelAdv, kToastTextPx - 9 * static_cast<int>(kLabelAdv)), "a refusal is wider than the toast");
 const char *err_short(pd::Err e) {
     const auto i = static_cast<std::size_t>(e);

@@ -159,15 +159,10 @@ constexpr CmdDetach cmd_detach_verdict(const CmdDetachFacts& f) {
          : f.pinned ? CmdDetach::Pinned : f.self_powered ? CmdDetach::SelfPowered : CmdDetach::Done;
 }
 constexpr const char* cmd_detach_name(CmdDetach r) {
-    switch (r) {
-        case CmdDetach::Done: return K2_P("detached");
-        case CmdDetach::Already: return K2_P("already detached");
-        case CmdDetach::Inline: return K2_P("a sink is inline");
-        case CmdDetach::Busy: return K2_P("a run or scan owns the ports");
-        case CmdDetach::SelfPowered: return K2_P("the K2 is powered from this port");
-        case CmdDetach::Pinned: return K2_P("pinned Rd");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<CmdDetach::Done, "detached">, strpack::Of<CmdDetach::Already, "already detached">,
+        strpack::Of<CmdDetach::Inline, "a sink is inline">, strpack::Of<CmdDetach::Busy, "a run or scan owns the ports">,
+        strpack::Of<CmdDetach::SelfPowered, "the K2 is powered from this port">, strpack::Of<CmdDetach::Pinned, "pinned Rd">>(r);
 }
 
 // Trigger gate, one for the wizard and the remote. A live sink on the far side already has a contract
@@ -296,16 +291,14 @@ constexpr HandbackVerdict handback_verdict(const HandbackFacts& f, bool flag_con
     return HandbackVerdict::Allowed;
 }
 constexpr const char* handback_verdict_name(HandbackVerdict v) {
-    switch (v) {
-    case HandbackVerdict::Allowed: return K2_P("allowed");
-    case HandbackVerdict::RefusedBusy: return K2_P("protocol scan running");
-    case HandbackVerdict::NeedConfirm: return K2_P("confirm needed");
-    case HandbackVerdict::RefusedNotInline: return K2_P("not inline");
-    case HandbackVerdict::RefusedNoContract: return K2_P("no contract owned");
-    case HandbackVerdict::RefusedFarRequest: return K2_P("far sink Request seen this attach");
-    case HandbackVerdict::RefusedAgain: return K2_P("already handed back this attach");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<HandbackVerdict::Allowed, "allowed">,
+        strpack::Of<HandbackVerdict::RefusedBusy, "protocol scan running">,
+        strpack::Of<HandbackVerdict::NeedConfirm, "confirm needed">,
+        strpack::Of<HandbackVerdict::RefusedNotInline, "not inline">,
+        strpack::Of<HandbackVerdict::RefusedNoContract, "no contract owned">,
+        strpack::Of<HandbackVerdict::RefusedFarRequest, "far sink Request seen this attach">,
+        strpack::Of<HandbackVerdict::RefusedAgain, "already handed back this attach">>(v);
 }
 
 // Type-C current advertised by the source's Rp, from the FUSB302 BC_LVL (STATUS0 bits 1:0):

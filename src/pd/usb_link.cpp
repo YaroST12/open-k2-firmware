@@ -62,15 +62,10 @@ private:
 }  // namespace
 
 const char* family_name(Family f) {
-    switch (f) {
-        case Family::LowSpeed: return K2_P("USB LS");
-        case Family::FullSpeed: return K2_P("USB FS");
-        case Family::Usb2: return K2_P("USB 2.0");
-        case Family::Usb32: return K2_P("USB 3.2");
-        case Family::Usb4: return "USB4";
-        case Family::Usb4v2: return K2_P("USB4v2");
-        default: return K2_P("n/a");
-    }
+    return strpack::names<"n/a",
+        strpack::Of<Family::LowSpeed, "USB LS">, strpack::Of<Family::FullSpeed, "USB FS">,
+        strpack::Of<Family::Usb2, "USB 2.0">, strpack::Of<Family::Usb32, "USB 3.2">, strpack::Of<Family::Usb4, "USB4">,
+        strpack::Of<Family::Usb4v2, "USB4v2">>(f);
 }
 const char* tbt_name(Tbt t) {
     switch (t) {
@@ -81,16 +76,10 @@ const char* tbt_name(Tbt t) {
     }
 }
 const char* source_name(Source s) {
-    switch (s) {
-        case Source::DpDm: return K2_P("D+/D-");
-        case Source::Identity: return K2_P("Identity");
-        case Source::Cable: return K2_P("Cable");
-        case Source::EnterUsb: return K2_P("Enter_USB");
-        case Source::EnterTbt: return K2_P("Enter_Mode TBT");
-        case Source::DpAlt: return K2_P("DP alt");
-        case Source::DataReset: return K2_P("Data_Reset");
-        default: return "none";
-    }
+    return strpack::names<"none",
+        strpack::Of<Source::DpDm, "D+/D-">, strpack::Of<Source::Identity, "Identity">, strpack::Of<Source::Cable, "Cable">,
+        strpack::Of<Source::EnterUsb, "Enter_USB">, strpack::Of<Source::EnterTbt, "Enter_Mode TBT">,
+        strpack::Of<Source::DpAlt, "DP alt">, strpack::Of<Source::DataReset, "Data_Reset">>(s);
 }
 const char* confidence_name(Confidence c) {
     switch (c) {

@@ -176,6 +176,13 @@ class SharedScanner(unittest.TestCase):
         src = 'f(K2_P("Cable "\n       "read")); g("plain text"); h(K2_P("x\\ty")); K2_TPUT(t, "n=%u", n);'
         self.assertEqual(c.wrapped_literals(src), [b"Cable read", b"x\ty", b"n=%u"])
 
+    def test_packed_runs(self):
+        src = 'auto a = strpack::texts<"first text", "second">;\n' \
+              'return strpack::names<"unknown", strpack::Of<E::A, "a power bank">>(e);\n' \
+              'bool b = x < y; const char *c = "still plain";\n'
+        lits = c.literals(src)
+        self.assertEqual([x.context for x in lits], ["K2_RUN"] * 4 + [""])
+
 
 if __name__ == "__main__":
     unittest.main()

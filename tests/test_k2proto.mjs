@@ -314,7 +314,7 @@ test("charger-test stage table matches the firmware enum and k2_remote.py", () =
 // status table their lower-case form, in k2_remote.py and here alike.
 test("charger-test state words match the firmware names and k2_remote.py", () => {
   const cpp = readFileSync(path.join(here, "../src/chargertest/charger_test.cpp"), "utf8")
-    .match(/names\[\] = \{((?:K2_P\()?"Setup"[^}]*)\}/);
+    .match(/names = strpack::texts<("Setup"[^>]*)>/);
   assert.ok(cpp, "name(State) not found in src/chargertest/charger_test.cpp");
   const firmware = Array.from(cpp[1].matchAll(/"([^"]+)"/g), (m) => m[1]);
   const py = readFileSync(path.join(here, "../tools/k2_remote.py"), "utf8").match(/^TEST_STATES = \[([^\]]*)\]/m);

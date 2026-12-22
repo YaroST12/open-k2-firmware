@@ -32,16 +32,11 @@ struct CapsCheck {
 inline constexpr std::uint16_t kCapsMaxMa = 6000;   // PD 3.x tops at 5 A; the Xiaomi 6 A offers are real
 
 constexpr const char* caps_fault_name(CapsFault f) {
-    switch (f) {
-        case CapsFault::None: return "ok";
-        case CapsFault::Empty: return K2_P("empty");
-        case CapsFault::NotSafe5V: return "pdo1";
-        case CapsFault::FixedRange: return K2_P("fixed-v");
-        case CapsFault::ZeroCurrent: return K2_P("zero-a");
-        case CapsFault::OverCurrent: return K2_P("over-a");
-        case CapsFault::BadRange: return K2_P("range");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<CapsFault::None, "ok">, strpack::Of<CapsFault::Empty, "empty">,
+        strpack::Of<CapsFault::NotSafe5V, "pdo1">, strpack::Of<CapsFault::FixedRange, "fixed-v">,
+        strpack::Of<CapsFault::ZeroCurrent, "zero-a">, strpack::Of<CapsFault::OverCurrent, "over-a">,
+        strpack::Of<CapsFault::BadRange, "range">>(f);
 }
 
 // First fault of `c` (valid lists only; an invalid one is NotSafe5V-free and reported as Empty).

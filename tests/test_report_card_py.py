@@ -8,6 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+import cxx_names  # noqa: E402
 import report_card  # noqa: E402
 
 FIX = ROOT / "tests" / "fixtures"
@@ -66,7 +67,7 @@ def test_steps_format_5_carries_the_deep_checks():
 
 def test_format_byte_matches_the_firmware():
     # "card format is newer than this decoder" on a card the same build made means the two constants drifted apart
-    hpp = (ROOT / "include" / "k2" / "chargertest" / "report_card.hpp").read_text()
+    hpp = cxx_names.read(ROOT / "include" / "k2" / "chargertest" / "report_card.hpp")
     fw = int(re.search(r"kFormat\s*=\s*(\d+);", hpp).group(1))
     assert report_card.FORMAT == fw
     rec = bytearray(PAYLOAD)
@@ -199,10 +200,10 @@ def test_in_contract_handover_record_decodes():
 
 
 def test_handover_table_covers_the_enum():
-    hdr = (ROOT / "include" / "k2" / "chargertest" / "charger_test.hpp").read_text()
+    hdr = cxx_names.read(ROOT / "include" / "k2" / "chargertest" / "charger_test.hpp")
     enum = re.search(r"enum class HandoverOutcome[^{]*\{(.*?)\}", hdr, re.S).group(1)
     assert len(report_card.HANDOVER) == len(enum.split(","))
-    src = (ROOT / "src" / "chargertest" / "report_card_json.cpp").read_text()
+    src = cxx_names.read(ROOT / "src" / "chargertest" / "report_card_json.cpp")
     row = re.search(r"kHandover\[\]\s*=\s*\{(.*?)\};", src, re.S).group(1)
     assert re.findall(r'"([^"]*)"', row) == report_card.HANDOVER
 
@@ -241,7 +242,7 @@ def _cpp_string_names(src, marker):
 
 
 def _cpp_table(fn_marker):
-    src = _plain((ROOT / "src" / "chargertest" / "charger_test.cpp").read_text())
+    src = _plain(cxx_names.read(ROOT / "src" / "chargertest" / "charger_test.cpp"))
     return _cpp_string_names(src, fn_marker)
 
 
@@ -258,13 +259,13 @@ def test_name_tables_match_charger_test_cpp(marker, table):
 
 
 def _enum_names(header, name):
-    body = re.search(rf"enum class {name}\b[^{{]*\{{(.*?)\}}", (ROOT / "include" / "k2" / header).read_text(), re.S).group(1)
+    body = re.search(rf"enum class {name}\b[^{{]*\{{(.*?)\}}", cxx_names.read(ROOT / "include" / "k2" / header), re.S).group(1)
     body = re.sub(r"//[^\n]*", "", body)
     return [x.strip().split("=")[0].strip() for x in body.split(",") if x.strip()]
 
 
 def _switch_names(path, fn):
-    src = _plain((ROOT / "src" / path).read_text())
+    src = _plain(cxx_names.read(ROOT / "src" / path))
     return _cpp_string_names(src, fn)
 
 
@@ -309,7 +310,7 @@ def test_group_why_prefers_the_engine_code_and_falls_back_to_the_reason():
 
 
 def test_epr_detail_names_match_the_firmware_and_the_tools():
-    src = _plain((ROOT / "src" / "chargertest" / "charger_test.cpp").read_text())
+    src = _plain(cxx_names.read(ROOT / "src" / "chargertest" / "charger_test.cpp"))
     tbl = src[src.index("kEprTexts[] = {"):]
     tbl = tbl[:tbl.index("};")]
     fulls = re.findall(r'\{\s*"([^"]*)"\s*,\s*"[^"]*"\s*\}', tbl)
@@ -317,7 +318,7 @@ def test_epr_detail_names_match_the_firmware_and_the_tools():
     codes = list(range(144, 149)) + list(range(155, 160))
     cpp = dict(zip(codes, fulls))
     # the Enter_Failed data (kDetailEprFail + 0..7, kDetailEprOfferedRefused + 0..5) reads pd::epr_fail_name, Diag's decoder
-    sink = _plain((ROOT / "src" / "pd" / "diag.cpp").read_text())
+    sink = _plain(cxx_names.read(ROOT / "src" / "pd" / "diag.cpp"))
     sink = sink[sink.index("kEprFailNames[] = {"):]
     sink = sink[:sink.index("};")]
     names = re.findall(r'"([^"]*)"', sink)

@@ -37,7 +37,7 @@ void paint_strip(const Surface &c, int16_t y, const StripIn &s, const runview::S
 }
 
 namespace {
-constexpr const char *kKeys[] = {K2_P("Step"), K2_P("Phase"), "VBUS", K2_P("Window"), K2_P("Error")};
+constexpr auto kKeys = strpack::texts<"Step", "Phase", "VBUS", "Window", "Error">;
 constexpr int16_t kKeyY[] = {runlay::kStepY + 3, runlay::kPhaseY + 3, runlay::kHeroY + 2, runlay::kSetY + 3, runlay::kErrY + 3};
 static_assert(all_fit_p(kKeys, 6, runlay::kKeyCells * 6), "a Running key is wider than its column");
 constexpr unsigned kStepBig = runlay::kStepBigCells;

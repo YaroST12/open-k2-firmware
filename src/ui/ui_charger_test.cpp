@@ -116,10 +116,10 @@ constinit LastResult g_last{};
 constexpr int kStartRow = 0;
 // The presets are subsets of "All tests" (the default set, Class B included): PD = the PD family (its Xiaomi rows ride
 // along), Legacy = every D+/D- family (OEM vendor modes + QC / UFCS), Vendor modes = the OEM D+/D- families only.
-constexpr const char* kPresetNames[kPresets] = {K2_P("All tests"), K2_P("PD only"), K2_P("Legacy only"), K2_P("Vendor modes")};
+constexpr auto kPresetNames = strpack::texts<"All tests", "PD only", "Legacy only", "Vendor modes">;
 // The 12 px note under the focused row (x28 .. 202, 29 chars): the protocols the preset covers.
-constexpr const char* kPresetNotes[kPresets] = {K2_P("PD, QC, UFCS, vendor modes"), K2_P("PD fixed, PPS, EPR, Xiaomi"),
-                                                K2_P("QC, UFCS, vendor modes"), K2_P("Huawei, Samsung, OPPO, vivo")};
+constexpr auto kPresetNotes = strpack::texts<"PD, QC, UFCS, vendor modes", "PD fixed, PPS, EPR, Xiaomi",
+                                                "QC, UFCS, vendor modes", "Huawei, Samsung, OPPO, vivo">;
 static_assert(all_fit_p(kPresetNotes, kLabelAdv, kit::kNoteMaxPx), "a preset note is wider than the row note");
 static_assert(all_fit_p(kPresetNames, kSmallAdvPx, 150), "a preset name is wider than its row");
 // The count is a byte (ev8 clamps at 255): its three digits fit beside the widest name.

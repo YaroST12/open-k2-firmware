@@ -98,19 +98,11 @@ bool is_tmp(const char* name) {
 }  // namespace
 
 const char* err_name(Err e) {
-    switch (e) {
-        case Err::Ok: return "ok";
-        case Err::NotFound: return K2_P("not found");
-        case Err::NoSpace: return K2_P("no space");
-        case Err::Corrupt: return K2_P("corrupt");
-        case Err::Io: return "io";
-        case Err::Invalid: return K2_P("invalid");
-        case Err::TooBig: return K2_P("too big");
-        case Err::Exists: return K2_P("exists");
-        case Err::NotReady: return K2_P("not ready");
-        case Err::Again: return K2_P("again");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Err::Ok, "ok">, strpack::Of<Err::NotFound, "not found">, strpack::Of<Err::NoSpace, "no space">,
+        strpack::Of<Err::Corrupt, "corrupt">, strpack::Of<Err::Io, "io">, strpack::Of<Err::Invalid, "invalid">,
+        strpack::Of<Err::TooBig, "too big">, strpack::Of<Err::Exists, "exists">, strpack::Of<Err::NotReady, "not ready">,
+        strpack::Of<Err::Again, "again">>(e);
 }
 
 // The block device behind littlefs, counting the cost of every save.

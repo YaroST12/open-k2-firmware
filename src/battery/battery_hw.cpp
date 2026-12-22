@@ -32,13 +32,9 @@ Service &service_obj() {
 }
 
 const char *state_name(State s) {
-    switch (s) {
-    case State::Idle: return "idle";
-    case State::Measuring: return K2_P("measuring");
-    case State::Between: return K2_P("between");
-    case State::Done: return "done";
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<State::Idle, "idle">, strpack::Of<State::Measuring, "measuring">,
+        strpack::Of<State::Between, "between">, strpack::Of<State::Done, "done">>(s);
 }
 }  // namespace
 
@@ -51,7 +47,7 @@ void init(bool warm_reset) {
     auto *ckpt = std::launder(reinterpret_cast<Service::Checkpoint *>(g_ckpt_raw));   // trivially copyable: bytes are the object
     Service &svc = service_obj();
     const Service::Boot b = svc.boot(&f, ckpt, warm_reset);
-    static constexpr const char *kBoot[] = {K2_P("nothing"), K2_P("resumed"), K2_P("waiting"), "lost", K2_P("closed"), K2_P("continued")};
+    static constexpr auto kBoot = strpack::texts<"nothing", "resumed", "waiting", "lost", "closed", "continued">;
     const Recorder &r = svc.rec();
     K2LOG("[BATT] boot %s run=%u resumes=%u\n", kBoot[static_cast<int>(b)], static_cast<unsigned>(r.id()),
           static_cast<unsigned>(r.resumes()));

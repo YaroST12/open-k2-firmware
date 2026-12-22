@@ -137,31 +137,20 @@ bool lim_unpack(std::span<const std::uint8_t, kLimPackBytes> in, LimConfig& c) {
 }
 
 const char* lim_state_name(LimState s) {
-    switch (s) {
-        case LimState::Off: return "off";
-        case LimState::Armed: return K2_P("armed");
-        case LimState::Negotiating: return K2_P("negotiating");
-        case LimState::Pending: return K2_P("pending");
-        case LimState::Injected: return K2_P("injected");
-        case LimState::Limited: return K2_P("limited");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<LimState::Off, "off">, strpack::Of<LimState::Armed, "armed">,
+        strpack::Of<LimState::Negotiating, "negotiating">, strpack::Of<LimState::Pending, "pending">,
+        strpack::Of<LimState::Injected, "injected">, strpack::Of<LimState::Limited, "limited">>(s);
 }
 
 const char* lim_why_name(LimWhy w) {
-    switch (w) {
-        case LimWhy::None: return "none";
-        case LimWhy::User: return K2_P("turned off");
-        case LimWhy::Detached: return K2_P("detached");
-        case LimWhy::Epr: return K2_P("EPR is not covered");
-        case LimWhy::Rate: return K2_P("too many lists");
-        case LimWhy::ChargerResets: return K2_P("the charger resets");
-        case LimWhy::SinkResets: return K2_P("the sink resets");
-        case LimWhy::SinkIgnores: return K2_P("the sink ignores it");
-        case LimWhy::NoFit: return K2_P("not on this charger");
-        case LimWhy::ChargerRefuses: return K2_P("the charger refuses re-offers");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<LimWhy::None, "none">, strpack::Of<LimWhy::User, "turned off">,
+        strpack::Of<LimWhy::Detached, "detached">, strpack::Of<LimWhy::Epr, "EPR is not covered">,
+        strpack::Of<LimWhy::Rate, "too many lists">, strpack::Of<LimWhy::ChargerResets, "the charger resets">,
+        strpack::Of<LimWhy::SinkResets, "the sink resets">, strpack::Of<LimWhy::SinkIgnores, "the sink ignores it">,
+        strpack::Of<LimWhy::NoFit, "not on this charger">,
+        strpack::Of<LimWhy::ChargerRefuses, "the charger refuses re-offers">>(w);
 }
 
 const char* lim_refusal_name(LimRefusal r) {

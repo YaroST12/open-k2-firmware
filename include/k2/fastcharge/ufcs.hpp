@@ -316,14 +316,9 @@ constexpr bool decode_refuse(std::span<const std::uint8_t> p, Refusal& out) {
 
 // The reason of a Refuse in plain words (table 24); "reserved" for a code the table does not define.
 constexpr const char* refuse_name(std::uint8_t reason) {
-    switch (reason) {
-    case kRefuseUnknown: return K2_P("not recognised");
-    case kRefuseUnsupported: return K2_P("not supported");
-    case kRefuseBusy: return "busy";
-    case kRefuseRange: return K2_P("out of range");
-    case kRefuseOther: return K2_P("other");
-    default: return K2_P("reserved");
-    }
+    return strpack::names<"reserved",
+        strpack::Of<kRefuseUnknown, "not recognised">, strpack::Of<kRefuseUnsupported, "not supported">,
+        strpack::Of<kRefuseBusy, "busy">, strpack::Of<kRefuseRange, "out of range">, strpack::Of<kRefuseOther, "other">>(reason);
 }
 
 // What a sink answers to a message it cannot serve: a Refuse with reason "unsupported" (8.2.4.9, table 24,

@@ -68,6 +68,13 @@ constexpr bool all_fit_p(const char *const (&table)[N], unsigned adv, int max_px
     return true;
 }
 
+template <class Seq, strpack::detail::Lit... S>
+consteval bool all_fit_p(strpack::TextList<Seq, S...> table, unsigned adv, int max_px) {
+    for (unsigned i = 0; i < table.size(); i++)
+        if (!fits_px_p(adv, table[i], max_px)) return false;
+    return true;
+}
+
 constexpr bool fits_px_p(unsigned adv, std::string_view s, int max_px) {
     return strpack::cells_packed(s.data()) * static_cast<int>(adv) <= max_px;
 }

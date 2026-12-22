@@ -306,27 +306,16 @@ inline sl::Id ok_label(const Model &m, Run run) {
 }
 
 inline const char *fail_short(fc::Fail f) {
-    switch (f) {
-    case fc::Fail::None: return "";
-    case fc::Fail::NeedConfirm: return K2_P("confirm");
-    case fc::Fail::OverLimit: return K2_P("limit");
-    case fc::Fail::NoMonitor: return K2_P("no mon");
-    case fc::Fail::Busy: return "busy";
-    case fc::Fail::Unsupported: return K2_P("unsupp");
-    case fc::Fail::NoHandshake: return K2_P("no hs");
-    case fc::Fail::NoResponse: return K2_P("no resp");
-    case fc::Fail::NoBand: return K2_P("no volt");
-    case fc::Fail::Overvoltage: return K2_P("overV");
-    case fc::Fail::SourceLost: return "lost";
-    case fc::Fail::Aborted: return K2_P("abort");
-    case fc::Fail::Inline: return "load";
-    case fc::Fail::NoAnswer: return K2_P("no answer");
-    case fc::Fail::NoVoltage: return K2_P("handshake ok");
-    case fc::Fail::Detected: return K2_P("detected");
-    case fc::Fail::NoChange: return K2_P("no move");
-    case fc::Fail::SetIgnored: return K2_P("not taken");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<fc::Fail::None, "">, strpack::Of<fc::Fail::NeedConfirm, "confirm">,
+        strpack::Of<fc::Fail::OverLimit, "limit">, strpack::Of<fc::Fail::NoMonitor, "no mon">,
+        strpack::Of<fc::Fail::Busy, "busy">, strpack::Of<fc::Fail::Unsupported, "unsupp">,
+        strpack::Of<fc::Fail::NoHandshake, "no hs">, strpack::Of<fc::Fail::NoResponse, "no resp">,
+        strpack::Of<fc::Fail::NoBand, "no volt">, strpack::Of<fc::Fail::Overvoltage, "overV">,
+        strpack::Of<fc::Fail::SourceLost, "lost">, strpack::Of<fc::Fail::Aborted, "abort">,
+        strpack::Of<fc::Fail::Inline, "load">, strpack::Of<fc::Fail::NoAnswer, "no answer">,
+        strpack::Of<fc::Fail::NoVoltage, "handshake ok">, strpack::Of<fc::Fail::Detected, "detected">,
+        strpack::Of<fc::Fail::NoChange, "no move">, strpack::Of<fc::Fail::SetIgnored, "not taken">>(f);
 }
 
 inline void put_volts(StrBuf<24> &s, int mv) { s.fmt<"%1V">(mv); }
@@ -368,24 +357,18 @@ inline void scan_row_text(const fc::ScanResult &r, StrBuf<24> &s) {
 }
 
 inline const char *fail_long(fc::Fail f) {
-    switch (f) {
-    case fc::Fail::Inline: return K2_P("Refused: load or PD active");
-    case fc::Fail::NeedConfirm: return K2_P("Press again to confirm");
-    case fc::Fail::OverLimit: return K2_P("Above the 20V limit");
-    case fc::Fail::Unsupported: return K2_P("Not supported here");
-    case fc::Fail::NoHandshake: return K2_P("Charger did not answer");
-    case fc::Fail::NoResponse: return K2_P("No response to request");
-    case fc::Fail::NoBand: return K2_P("Voltage not offered");
-    case fc::Fail::Overvoltage: return K2_P("Aborted. VBUS too high");
-    case fc::Fail::SourceLost: return K2_P("Charger lost");
-    case fc::Fail::Aborted: return K2_P("Aborted");
-    case fc::Fail::NoAnswer: return K2_P("No answer to either wake");
-    case fc::Fail::NoVoltage: return K2_P("Handshake ok (no voltage)");
-    case fc::Fail::Detected: return K2_P("Adapter detected (no load)");
-    case fc::Fail::NoChange: return K2_P("Acked, voltage did not move");
-    case fc::Fail::SetIgnored: return K2_P("Charger ignored the set");
-    default: return K2_P("Refused");
-    }
+    return strpack::names<"Refused",
+        strpack::Of<fc::Fail::Inline, "Refused: load or PD active">,
+        strpack::Of<fc::Fail::NeedConfirm, "Press again to confirm">,
+        strpack::Of<fc::Fail::OverLimit, "Above the 20V limit">, strpack::Of<fc::Fail::Unsupported, "Not supported here">,
+        strpack::Of<fc::Fail::NoHandshake, "Charger did not answer">,
+        strpack::Of<fc::Fail::NoResponse, "No response to request">, strpack::Of<fc::Fail::NoBand, "Voltage not offered">,
+        strpack::Of<fc::Fail::Overvoltage, "Aborted. VBUS too high">, strpack::Of<fc::Fail::SourceLost, "Charger lost">,
+        strpack::Of<fc::Fail::Aborted, "Aborted">, strpack::Of<fc::Fail::NoAnswer, "No answer to either wake">,
+        strpack::Of<fc::Fail::NoVoltage, "Handshake ok (no voltage)">,
+        strpack::Of<fc::Fail::Detected, "Adapter detected (no load)">,
+        strpack::Of<fc::Fail::NoChange, "Acked, voltage did not move">,
+        strpack::Of<fc::Fail::SetIgnored, "Charger ignored the set">>(f);
 }
 
 // ---- design v2 widgets: the gauges, the 10 s trace and the scan summary (pure) ----------------------

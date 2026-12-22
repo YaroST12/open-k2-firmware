@@ -66,36 +66,19 @@ enum class Reason : std::uint8_t { None, Manual, ShutOff, NoPsRdy, HardReset, De
 enum class State : std::uint8_t { Off, Armed, Post, Frozen };
 
 constexpr const char* reason_name(Reason r) {
-    switch (r) {
-    case Reason::Manual: return K2_P("manual");
-    case Reason::ShutOff: return K2_P("shutoff");
-    case Reason::NoPsRdy: return K2_P("no-psrdy");
-    case Reason::HardReset: return K2_P("hardreset");
-    case Reason::Detach: return K2_P("detach");
-    case Reason::Timeout: return K2_P("timeout");
-    case Reason::Voltage: return K2_P("voltage");
-    case Reason::Other: return K2_P("other");
-    default: return "none";
-    }
+    return strpack::names<"none",
+        strpack::Of<Reason::Manual, "manual">, strpack::Of<Reason::ShutOff, "shutoff">,
+        strpack::Of<Reason::NoPsRdy, "no-psrdy">, strpack::Of<Reason::HardReset, "hardreset">,
+        strpack::Of<Reason::Detach, "detach">, strpack::Of<Reason::Timeout, "timeout">,
+        strpack::Of<Reason::Voltage, "voltage">, strpack::Of<Reason::Other, "other">>(r);
 }
 constexpr const char* mark_name(Mark m) {
-    switch (m) {
-    case Mark::Arm: return "arm";
-    case Mark::TxRequest: return K2_P("request");
-    case Mark::Accept: return K2_P("accept");
-    case Mark::PsRdy: return K2_P("ps_rdy");
-    case Mark::Reject: return K2_P("reject");
-    case Mark::Wait: return "wait";
-    case Mark::SoftReset: return K2_P("soft_reset");
-    case Mark::HardReset: return K2_P("hard_reset");
-    case Mark::Attach: return K2_P("attach");
-    case Mark::Detach: return K2_P("detach");
-    case Mark::Trigger: return K2_P("trigger");
-    case Mark::Rx: return "rx";
-    case Mark::Tx: return "tx";
-    case Mark::Cc: return "cc";
-    default: return "none";
-    }
+    return strpack::names<"none",
+        strpack::Of<Mark::Arm, "arm">, strpack::Of<Mark::TxRequest, "request">, strpack::Of<Mark::Accept, "accept">,
+        strpack::Of<Mark::PsRdy, "ps_rdy">, strpack::Of<Mark::Reject, "reject">, strpack::Of<Mark::Wait, "wait">,
+        strpack::Of<Mark::SoftReset, "soft_reset">, strpack::Of<Mark::HardReset, "hard_reset">,
+        strpack::Of<Mark::Attach, "attach">, strpack::Of<Mark::Detach, "detach">, strpack::Of<Mark::Trigger, "trigger">,
+        strpack::Of<Mark::Rx, "rx">, strpack::Of<Mark::Tx, "tx">, strpack::Of<Mark::Cc, "cc">>(m);
 }
 
 // Auto-trigger rule: a Hard Reset (either direction) or a detach while armed freezes the capture on its own.

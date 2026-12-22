@@ -92,50 +92,30 @@ enum class Reason : std::uint8_t { Done, Cancelled, Busy, NoOffer };   // NoOffe
 enum class Refusal : std::uint8_t { None, NeedConfirm, Busy, Inline, NoMonitor, NoSource, NoTwins };
 
 constexpr const char* name(Verdict v) {
-    switch (v) {
-        case Verdict::None: return K2_P("not run");
-        case Verdict::Granted: return K2_P("granted");
-        case Verdict::Refused: return K2_P("refused");
-        case Verdict::NoPsRdy: return K2_P("no PS_RDY");
-        case Verdict::OutOfBand: return K2_P("out of band");
-        case Verdict::NoCaps: return K2_P("no list");
-        case Verdict::Reset: return K2_P("link reset");
-        case Verdict::Unsafe: return K2_P("overvoltage");
-        case Verdict::Skipped: return K2_P("skipped");
-        case Verdict::Cancelled: return K2_P("cancelled");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Verdict::None, "not run">, strpack::Of<Verdict::Granted, "granted">,
+        strpack::Of<Verdict::Refused, "refused">, strpack::Of<Verdict::NoPsRdy, "no PS_RDY">,
+        strpack::Of<Verdict::OutOfBand, "out of band">, strpack::Of<Verdict::NoCaps, "no list">,
+        strpack::Of<Verdict::Reset, "link reset">, strpack::Of<Verdict::Unsafe, "overvoltage">,
+        strpack::Of<Verdict::Skipped, "skipped">, strpack::Of<Verdict::Cancelled, "cancelled">>(v);
 }
 constexpr const char* name(Skip s) {
-    switch (s) {
-        case Skip::None: return "";
-        case Skip::NoPrediction: return K2_P("nothing usable");
-        case Skip::AboveCeiling: return K2_P("above the monitor ceiling");
-        case Skip::RequestRefused: return K2_P("request not buildable");
-        case Skip::NoTwin: return K2_P("twin unreadable");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Skip::None, "">, strpack::Of<Skip::NoPrediction, "nothing usable">,
+        strpack::Of<Skip::AboveCeiling, "above the monitor ceiling">,
+        strpack::Of<Skip::RequestRefused, "request not buildable">, strpack::Of<Skip::NoTwin, "twin unreadable">>(s);
 }
 constexpr const char* name(Refusal r) {
-    switch (r) {
-        case Refusal::None: return "ok";
-        case Refusal::NeedConfirm: return K2_P("confirm needed");
-        case Refusal::Busy: return "busy";
-        case Refusal::Inline: return K2_P("link inline");
-        case Refusal::NoMonitor: return K2_P("no power monitor");
-        case Refusal::NoSource: return K2_P("no charger");
-        case Refusal::NoTwins: return K2_P("no twins");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Refusal::None, "ok">, strpack::Of<Refusal::NeedConfirm, "confirm needed">,
+        strpack::Of<Refusal::Busy, "busy">, strpack::Of<Refusal::Inline, "link inline">,
+        strpack::Of<Refusal::NoMonitor, "no power monitor">, strpack::Of<Refusal::NoSource, "no charger">,
+        strpack::Of<Refusal::NoTwins, "no twins">>(r);
 }
 constexpr const char* name(Reason r) {
-    switch (r) {
-        case Reason::Done: return "done";
-        case Reason::Cancelled: return K2_P("cancelled");
-        case Reason::Busy: return K2_P("ports taken");
-        case Reason::NoOffer: return K2_P("no offer");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Reason::Done, "done">, strpack::Of<Reason::Cancelled, "cancelled">,
+        strpack::Of<Reason::Busy, "ports taken">, strpack::Of<Reason::NoOffer, "no offer">>(r);
 }
 
 // May the K2 present Rd to make a charger that has not offered yet show its list? A charger waiting on the plug (Rp steady, VBUS

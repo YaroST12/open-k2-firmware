@@ -273,16 +273,10 @@ inline Dec decode(std::span<const std::uint8_t> in, std::uint8_t& seq, Twin& out
 enum class Err : std::uint8_t { Ok, Full, Invalid, NotFound, Flash, Exists, Floor };
 
 constexpr const char* err_name(Err e) {
-    switch (e) {
-    case Err::Ok: return "ok";
-    case Err::Full: return K2_P("library full");
-    case Err::Invalid: return K2_P("invalid twin");
-    case Err::NotFound: return K2_P("no such twin");
-    case Err::Flash: return K2_P("flash error");
-    case Err::Exists: return K2_P("name in use");
-    case Err::Floor: return K2_P("storage full");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Err::Ok, "ok">, strpack::Of<Err::Full, "library full">, strpack::Of<Err::Invalid, "invalid twin">,
+        strpack::Of<Err::NotFound, "no such twin">, strpack::Of<Err::Flash, "flash error">,
+        strpack::Of<Err::Exists, "name in use">, strpack::Of<Err::Floor, "storage full">>(e);
 }
 
 struct Result {

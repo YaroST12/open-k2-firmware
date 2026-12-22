@@ -72,14 +72,10 @@ const char *dfp_word(unsigned t) {
 }  // namespace
 
 const char *tag(pd::PdoType t) {
-    switch (t) {
-    case pd::PdoType::Fixed: return K2_P("Fixed");
-    case pd::PdoType::Variable: return "Var";
-    case pd::PdoType::Battery: return K2_P("Battery");
-    case pd::PdoType::Pps: return "PPS";
-    case pd::PdoType::Avs: return "AVS";
-    default: return "?";
-    }
+    return strpack::names<"?",
+        strpack::Of<pd::PdoType::Fixed, "Fixed">, strpack::Of<pd::PdoType::Variable, "Var">,
+        strpack::Of<pd::PdoType::Battery, "Battery">, strpack::Of<pd::PdoType::Pps, "PPS">,
+        strpack::Of<pd::PdoType::Avs, "AVS">>(t);
 }
 
 void put_pdo(StrBufBase &b, const pd::Pdo &p) {

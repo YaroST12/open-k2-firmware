@@ -9,13 +9,14 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+import cxx_names  # noqa: E402
 import k2_remote as kr  # noqa: E402
 
-PROTO = (ROOT / "include" / "k2" / "core" / "remote_proto.hpp").read_text()
-CT_HPP = (ROOT / "include" / "k2" / "chargertest" / "charger_test.hpp").read_text()
-CT_CPP = (ROOT / "src" / "chargertest" / "charger_test.cpp").read_text()
-PAGES_HPP = (ROOT / "include" / "k2" / "ui" / "ui_pages.hpp").read_text()
-GUARD_HPP = (ROOT / "include" / "k2" / "pd" / "ra_guard.hpp").read_text()
+PROTO = cxx_names.read(ROOT / "include" / "k2" / "core" / "remote_proto.hpp")
+CT_HPP = cxx_names.read(ROOT / "include" / "k2" / "chargertest" / "charger_test.hpp")
+CT_CPP = cxx_names.read(ROOT / "src" / "chargertest" / "charger_test.cpp")
+PAGES_HPP = cxx_names.read(ROOT / "include" / "k2" / "ui" / "ui_pages.hpp")
+GUARD_HPP = cxx_names.read(ROOT / "include" / "k2" / "pd" / "ra_guard.hpp")
 
 
 def constexpr_u8(name):
@@ -92,7 +93,7 @@ class K2Remote(unittest.TestCase):
         # the Refuse stage's USB-A variant: the remote message, and the footer that tells it apart (printed packed by the page)
         self.assertEqual(kr.CT_PULSE_REFUSAL, guard_text("kPulseRefusalText"))
         self.assertEqual(kr.CT_PULSE_FOOTER, guard_text("kPulseFooter"))
-        page = (ROOT / "src" / "ui" / "ui_charger_test.cpp").read_text()
+        page = cxx_names.read(ROOT / "src" / "ui" / "ui_charger_test.cpp")
         self.assertIn('K2_P("%s")' % kr.CT_PULSE_FOOTER, page)
         self.assertIn("use --cable off", kr.ct_guard_refusal({"message": kr.CT_PULSE_FOOTER}))
         self.assertNotIn("top port", kr.ct_guard_refusal({"message": kr.CT_PULSE_FOOTER}))

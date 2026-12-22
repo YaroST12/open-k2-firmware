@@ -14,27 +14,17 @@
 namespace k2::pd {
 
 const char* apple_why_name(AppleWhy w) {
-    switch (w) {
-        case AppleWhy::Running: return K2_P("running");
-        case AppleWhy::Done: return "done";
-        case AppleWhy::Nak: return "nak";
-        case AppleWhy::Timeout: return K2_P("timeout");
-        case AppleWhy::Range: return K2_P("range");
-        case AppleWhy::Cap: return "cap";
-        case AppleWhy::NoMode: return K2_P("nomode");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<AppleWhy::Running, "running">, strpack::Of<AppleWhy::Done, "done">, strpack::Of<AppleWhy::Nak, "nak">,
+        strpack::Of<AppleWhy::Timeout, "timeout">, strpack::Of<AppleWhy::Range, "range">, strpack::Of<AppleWhy::Cap, "cap">,
+        strpack::Of<AppleWhy::NoMode, "nomode">>(w);
 }
 
 const char* apple_refusal_name(AppleRefusal r) {
-    switch (r) {
-        case AppleRefusal::None: return "none";
-        case AppleRefusal::Inline: return K2_P("inline");
-        case AppleRefusal::NoContract: return K2_P("no contract");
-        case AppleRefusal::NotPartner: return K2_P("not partner");
-        case AppleRefusal::Busy: return "busy";
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<AppleRefusal::None, "none">, strpack::Of<AppleRefusal::Inline, "inline">,
+        strpack::Of<AppleRefusal::NoContract, "no contract">, strpack::Of<AppleRefusal::NotPartner, "not partner">,
+        strpack::Of<AppleRefusal::Busy, "busy">>(r);
 }
 
 void AppleReadout::reset() {

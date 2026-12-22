@@ -13,15 +13,10 @@ namespace k2::pd {
 // values stay for the wire (remote summaries, journals) and the names of old records, and nothing sets them.
 enum class InlineCause : std::uint8_t { None, Load, Request, Rise, Vbus, FarRd };
 constexpr const char* inline_cause_name(InlineCause c) {
-    switch (c) {
-        case InlineCause::None: return "none";
-        case InlineCause::Load: return "load";
-        case InlineCause::Request: return K2_P("sink request");
-        case InlineCause::Rise: return K2_P("vbus rise");
-        case InlineCause::Vbus: return K2_P("foreign vbus");
-        case InlineCause::FarRd: return K2_P("far rd");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<InlineCause::None, "none">, strpack::Of<InlineCause::Load, "load">,
+        strpack::Of<InlineCause::Request, "sink request">, strpack::Of<InlineCause::Rise, "vbus rise">,
+        strpack::Of<InlineCause::Vbus, "foreign vbus">, strpack::Of<InlineCause::FarRd, "far rd">>(c);
 }
 
 }  // namespace k2::pd}  // namespace k2::pd

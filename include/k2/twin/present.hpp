@@ -110,13 +110,9 @@ inline int summary(const Outcome& o, std::span<char> out) {
 }
 
 constexpr const char* note(Limiter l) {
-    switch (l) {
-        case Limiter::None: return "full";
-        case Limiter::Device: return K2_P("the device takes no more");
-        case Limiter::Charger: return K2_P("limited by this charger");
-        case Limiter::Cable: return K2_P("limited by the cable");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Limiter::None, "full">, strpack::Of<Limiter::Device, "the device takes no more">,
+        strpack::Of<Limiter::Charger, "limited by this charger">, strpack::Of<Limiter::Cable, "limited by the cable">>(l);
 }
 
 // The device would get all it needs: a contract exists, no capability mismatch, and nothing the charger or the cable holds

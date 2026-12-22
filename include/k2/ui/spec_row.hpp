@@ -40,7 +40,7 @@ inline void pair_unit(kit::ResultRowSpec &out, int half, std::string_view label,
 }
 
 // ---- the revision claim (docs/features/PD_SPEC_RULES.md "The claim"): the Results line over the grid and the Claim first in CAPS ----------
-inline constexpr const char* kClaimFrom[] = {"", K2_P(" (header)"), K2_P(" (Revision)"), K2_P(" (EPR)")};   // by sc::ClaimFrom
+inline constexpr auto kClaimFrom = strpack::texts<"", " (header)", " (Revision)", " (EPR)">;   // by sc::ClaimFrom
 inline void put_rev(StrBufBase& s, std::uint8_t code) { s.fmt<"R%r">(code); }
 // "Claims R3.2 (Revision): meets", "Claims R3.0 (header): 2 missed", "No claim. Caps not judged" (no caps heard, or the caps rules not
 // selected; font 12, x4 on the 208 px body).

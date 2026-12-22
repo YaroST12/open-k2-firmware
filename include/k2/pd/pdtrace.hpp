@@ -519,14 +519,10 @@ private:
 // What a boot found in the retained ring and slots (Retained::boot).
 enum class Retain : std::uint8_t { None = 0, Por = 1, Unsealed = 2, BadHeader = 3, BadCrc = 4, Kept = 5 };
 constexpr const char* retain_name(Retain r) {
-    switch (r) {
-    case Retain::Por: return "por";
-    case Retain::Unsealed: return K2_P("unsealed");
-    case Retain::BadHeader: return K2_P("bad header");
-    case Retain::BadCrc: return K2_P("bad crc");
-    case Retain::Kept: return "kept";
-    default: return "none";
-    }
+    return strpack::names<"none",
+        strpack::Of<Retain::Por, "por">, strpack::Of<Retain::Unsealed, "unsealed">,
+        strpack::Of<Retain::BadHeader, "bad header">, strpack::Of<Retain::BadCrc, "bad crc">,
+        strpack::Of<Retain::Kept, "kept">>(r);
 }
 struct RetainInfo {
     Retain result = Retain::None;

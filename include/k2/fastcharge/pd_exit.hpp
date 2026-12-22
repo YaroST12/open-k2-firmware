@@ -59,20 +59,11 @@ constexpr std::uint16_t own_pd_refusal(const OwnSession& s) {
 constexpr bool own_pd_only(const OwnSession& s) { return own_pd_refusal(s) == 0; }
 
 inline const char* why_name(unsigned bit) {
-    switch (bit) {
-    case 0: return K2_P("no PD");
-    case 1: return K2_P("inline latch");
-    case 2: return "load";
-    case 3: return K2_P("foreign Request");
-    case 4: return K2_P("no Rd of ours");
-    case 5: return K2_P("no own contract");
-    case 6: return K2_P("own supply on VBUS");
-    case 7: return K2_P("Ra mode");
-    case 8: return K2_P("run owns line");
-    case 9: return K2_P("re-read");
-    case 10: return K2_P("VBUS not vSafe5V");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<0, "no PD">, strpack::Of<1, "inline latch">, strpack::Of<2, "load">, strpack::Of<3, "foreign Request">,
+        strpack::Of<4, "no Rd of ours">, strpack::Of<5, "no own contract">, strpack::Of<6, "own supply on VBUS">,
+        strpack::Of<7, "Ra mode">, strpack::Of<8, "run owns line">, strpack::Of<9, "re-read">,
+        strpack::Of<10, "VBUS not vSafe5V">>(bit);
 }
 
 // The failing inputs of `mask` by name, comma-separated, into `out` (always terminated; cut at its end).

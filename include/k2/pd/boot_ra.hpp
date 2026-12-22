@@ -53,17 +53,11 @@ constexpr Verdict decide(const In& in) {
 }
 
 constexpr const char* name(Verdict v) {
-    switch (v) {
-        case Verdict::NotRun: return "-";
-        case Verdict::Arm: return "arm";
-        case Verdict::NotSelfPowered: return K2_P("plain");
-        case Verdict::NoIdentity: return "noid";
-        case Verdict::Refused: return K2_P("refused");
-        case Verdict::Cable: return K2_P("cable");
-        case Verdict::NoReading: return K2_P("noread");
-        case Verdict::Failed: return "fail";
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Verdict::NotRun, "-">, strpack::Of<Verdict::Arm, "arm">, strpack::Of<Verdict::NotSelfPowered, "plain">,
+        strpack::Of<Verdict::NoIdentity, "noid">, strpack::Of<Verdict::Refused, "refused">,
+        strpack::Of<Verdict::Cable, "cable">, strpack::Of<Verdict::NoReading, "noread">,
+        strpack::Of<Verdict::Failed, "fail">>(v);
 }
 
 // What this boot decided, RAM only: shown in the boot-info text.

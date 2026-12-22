@@ -361,7 +361,7 @@ namespace {
 // e-marker icon instead of a key.
 constexpr kit::KvLayout kEmKv{kit::kBodyY, kit::kRowH, kit::kTextX, &kLabelFont, nullptr, 104, 14, Align::Left};
 constexpr kit::KvLayout kEmNameKv{kit::kBodyY, kit::kRowH, kit::kTextX, &kLabelFont, nullptr, kit::kTextX, 24, Align::Left};
-constexpr const char *kEmKey[kEmDetailRows] = {"", K2_P("VID:PID"), K2_P("Vendor"), "PD", K2_P("Rating"), "Type", K2_P("Speed")};
+constexpr auto kEmKey = strpack::texts<"", "VID:PID", "Vendor", "PD", "Rating", "Type", "Speed">;
 static_assert(all_fit_p(kEmKey, kLabelAdv, 104 - kit::kTextX - 4), "a saved-cable key is wider than its column");
 static_assert(kit::kBodyY + kEmDetailRows * kit::kRowH < kFooterY, "the saved-cable table reaches the footer");
 constexpr int16_t kEmConfirmY = kit::kBodyY + kit::kAlertH + 10;   // first line under the delete band
@@ -654,7 +654,7 @@ constexpr kit::KvLayout kLnKvLast{kit::kv_row_y(kLnKvWide, kLnRows - 1), 26, 6, 
 static_assert(kit::kv_row_y(kLnKv, kLnRows) <= 240, "the Lines rows fit the 240 px body");
 static_assert(6 + 6 * 8 < kLnKvWide.value_x, "the verdict key (Result) ends before its value box");
 constexpr const char *kLnVoltKeys[kLnVolts] = {"D+", "D-", "CC1", "CC2"};
-constexpr const char *kLnLabels[kLnRows - kLnPairRows] = {"Rp", K2_P("D+/D-"), "VREF", K2_P("Result")};
+constexpr auto kLnLabels = strpack::texts<"Rp", "D+/D-", "VREF", "Result">;
 constexpr uint8_t kLnVerdictChars = 18;
 constexpr int32_t kLnFaintMv = 100;                         // a line under 0.1 V reads as nothing on it
 
@@ -819,7 +819,7 @@ constexpr bool is_toggle(K2Row r) {
 }
 constexpr bool is_system(K2Row r) { return r >= K2Row::UsbState && r <= K2Row::Model; }
 
-constexpr const char *kRotNames[5] = {"Auto", K2_P("Fixed 0"), K2_P("Fixed 90"), K2_P("Fixed 180"), K2_P("Fixed 270")};
+constexpr auto kRotNames = strpack::texts<"Auto", "Fixed 0", "Fixed 90", "Fixed 180", "Fixed 270">;
 
 // One flash write per close, and none when the value came back to the stored one.
 void store_prefs(const uiprefs::Prefs &p) {
@@ -947,17 +947,17 @@ void SettingsPage::sample() {
 // Everything is read live, so the rows keep no value text of their own beyond the one row being built.
 void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     using namespace std::string_view_literals;
-    static constexpr const char *kTitles[kK2Rows] = {
-        K2_P("USB Link"), K2_P("Autorotate"), K2_P("Rotate buttons"),
-        K2_P("Smoothing"), K2_P("Scan setup"), K2_P("Long Back"),
-        K2_P("DISPLAY"), K2_P("Brightness"), K2_P("Dim after"), K2_P("Screen off"),
-        K2_P("HOME BOXES"), K2_P("Box 1"), K2_P("Box 2"), K2_P("Box 3"), K2_P("Reset boxes"),
-        K2_P("MEMORY"), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, K2_P("Scrub storage"),
-        K2_P("SYSTEM"), K2_P("PC link"), K2_P("Resets"), "ISRs", K2_P("Log sent"), K2_P("Log dropped"), K2_P("FUSB302"), "RX", K2_P("Poll gap"),
-        K2_P("Meter"), K2_P("Model"),
-        K2_P("Boot info")};
-    static constexpr const char *kPresets[smoothing::kPresetCount] = {"Off", "Low", K2_P("Medium"), "High"};
-    static constexpr const char *kPresetNotes[smoothing::kPresetCount] = {K2_P("Raw readings"), K2_P("Light calming"), K2_P("Balanced"), K2_P("Steady, slower")};
+    static constexpr auto kTitles = strpack::texts<
+        "USB Link", "Autorotate", "Rotate buttons",
+        "Smoothing", "Scan setup", "Long Back",
+        "DISPLAY", "Brightness", "Dim after", "Screen off",
+        "HOME BOXES", "Box 1", "Box 2", "Box 3", "Reset boxes",
+        "MEMORY", "", "", "", "", "", "", "", "", "", "Scrub storage",
+        "SYSTEM", "PC link", "Resets", "ISRs", "Log sent", "Log dropped", "FUSB302", "RX", "Poll gap",
+        "Meter", "Model",
+        "Boot info">;
+    static constexpr auto kPresets = strpack::texts<"Off", "Low", "Medium", "High">;
+    static constexpr auto kPresetNotes = strpack::texts<"Raw readings", "Light calming", "Balanced", "Steady, slower">;
     // The Charger test row's note: what its page holds (the help window there explains each value).
     static constexpr const char *kCtNote = K2_P("Level, sweep, AFC/FCP, wake");
     static_assert(fits_px_p(kLabelAdv, kCtNote, kit::kNoteMaxPx), "the Charger test note is wider than the row note");

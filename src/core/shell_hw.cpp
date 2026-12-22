@@ -834,7 +834,7 @@ const char* lab_pdstress(const lab::Cmd& c) {
         l.send();
         return nullptr;
     }
-    static constexpr const char* kStates[] = {"idle", K2_P("resuming"), K2_P("running"), K2_P("finished")};
+    static constexpr auto kStates = strpack::texts<"idle", "resuming", "running", "finished">;
     const remote::PdStressInfo i = g_st.remote->pdstress_info();
     Line l(c);
     l.s(K2_P("state"), i.state < 4 ? kStates[i.state] : "?");

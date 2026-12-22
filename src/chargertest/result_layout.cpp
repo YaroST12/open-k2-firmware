@@ -799,16 +799,10 @@ step_label::Text reach_span(const Reach& r) {
 }
 
 const char* section_name(Section s) {
-    switch (s) {
-    case Section::Huawei: return K2_P("Huawei");
-    case Section::Samsung: return K2_P("Samsung");
-    case Section::Oppo: return "OPPO";
-    case Section::Xiaomi: return K2_P("Xiaomi");
-    case Section::OemPd: return K2_P("OEM / PD");
-    case Section::UsbPd: return K2_P("USB PD");
-    case Section::Qc: return K2_P("QC/UFCS");
-    default: return "?";
-    }
+    return strpack::names<"?",
+        strpack::Of<Section::Huawei, "Huawei">, strpack::Of<Section::Samsung, "Samsung">,
+        strpack::Of<Section::Oppo, "OPPO">, strpack::Of<Section::Xiaomi, "Xiaomi">, strpack::Of<Section::OemPd, "OEM / PD">,
+        strpack::Of<Section::UsbPd, "USB PD">, strpack::Of<Section::Qc, "QC/UFCS">>(s);
 }
 Section section_of(A a) {
     switch (a) {
@@ -819,28 +813,14 @@ Section section_of(A a) {
     }
 }
 const char* display_name(A a) {
-    switch (a) {
-    case A::Pd2Fixed: return K2_P("PD2.0");
-    case A::Pd3Fixed: return K2_P("PD3.x");
-    case A::Epr: return "EPR";
-    case A::SprAvs: return K2_P("SPR AVS");
-    case A::Pps: return "PPS";
-    case A::EprAvs: return K2_P("EPR AVS");
-    case A::Qc2: return "QC2";
-    case A::Qc3: return "QC3";
-    case A::Qc3Plus: return "QC3+";
-    case A::Qc2ClassB: return "QC2B";
-    case A::Qc3ClassB: return "QC3B";
-    case A::Afc: return "AFC";
-    case A::Fcp: return "FCP";
-    case A::Scp: return "SCP";
-    case A::Vooc: return "VOOC";
-    case A::SuperVooc: return K2_P("SVOOC");
-    case A::SuperVooc65: return K2_P("SVOOC65");
-    case A::Ufcs: return "UFCS";
-    case A::Vivo: return "VIVO";
-    default: return "?";
-    }
+    return strpack::names<"?",
+        strpack::Of<A::Pd2Fixed, "PD2.0">, strpack::Of<A::Pd3Fixed, "PD3.x">, strpack::Of<A::Epr, "EPR">,
+        strpack::Of<A::SprAvs, "SPR AVS">, strpack::Of<A::Pps, "PPS">, strpack::Of<A::EprAvs, "EPR AVS">,
+        strpack::Of<A::Qc2, "QC2">, strpack::Of<A::Qc3, "QC3">, strpack::Of<A::Qc3Plus, "QC3+">,
+        strpack::Of<A::Qc2ClassB, "QC2B">, strpack::Of<A::Qc3ClassB, "QC3B">, strpack::Of<A::Afc, "AFC">,
+        strpack::Of<A::Fcp, "FCP">, strpack::Of<A::Scp, "SCP">, strpack::Of<A::Vooc, "VOOC">,
+        strpack::Of<A::SuperVooc, "SVOOC">, strpack::Of<A::SuperVooc65, "SVOOC65">, strpack::Of<A::Ufcs, "UFCS">,
+        strpack::Of<A::Vivo, "VIVO">>(a);
 }
 
 namespace {
@@ -928,7 +908,7 @@ uint8_t display_rank(A a) {
         }
     }
     if (d.divider != ct::Divider::Unknown) {
-        static constexpr const char* kDiv[] = {"", K2_P("none"), K2_P("Apple 1A"), K2_P("Apple 2.1A"), K2_P("Apple 2.4A"), K2_P("Samsung 2A"), K2_P("DCP short")};
+        static constexpr auto kDiv = strpack::texts<"", "none", "Apple 1A", "Apple 2.1A", "Apple 2.4A", "Samsung 2A", "DCP short">;
         static_assert(std::size(kDiv) == ct::kDividerMax + 1u);
         b.begin(CompactKind::Fact, K2_P("D+/D-"), Tone::Dim, A::Count);
         b.fact(FactOf::Deep);
@@ -948,7 +928,7 @@ uint8_t display_rank(A a) {
         b.word(d.switching == S::Back ? "PD" : d.switching == S::NoPd ? K2_P("no PD") : K2_P("PD ?V"), bad ? Tone::Caution : Tone::Pass);
         return;
     }
-    static constexpr const char* kWhy[] = {"", "", "", "", K2_P("no legacy"), K2_P("no PD src"), K2_P("self pwr"), K2_P("PD held"), K2_P("rebooted")};
+    static constexpr auto kWhy = strpack::texts<"", "", "", "", "no legacy", "no PD src", "self pwr", "PD held", "rebooted">;
     static_assert(std::size(kWhy) == ct::kSwitchingMax + 1u);
     b.word(kWhy[unsigned(d.switching)], Tone::Skip);
 }

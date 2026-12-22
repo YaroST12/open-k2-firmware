@@ -11,6 +11,8 @@ import re
 import struct
 from pathlib import Path
 
+import cxx_names
+
 ROOT = Path(__file__).resolve().parent.parent
 PD_DIR = ROOT / "include" / "k2" / "pdspec"
 
@@ -60,7 +62,7 @@ _cache = {}
 
 
 def _read(name):
-    return (PD_DIR / name).read_text()
+    return cxx_names.read(PD_DIR / name)
 
 
 _LIT = r'(?:K2_P\(\s*)?"([^"]*)"\s*\)?'   # a C string literal, K2_P-packed or plain
@@ -112,10 +114,10 @@ def load_tables():
     fam_txt = _case_strings(eng, "family_name", "Family")
     note_txt = _case_strings(res, "caps_note_name", "CapsNote")
     chg_txt = _case_strings(res, "chg_name", "ChgWhy")
-    sane = (ROOT / "include" / "k2" / "pd" / "caps_sane.hpp").read_text()
+    sane = cxx_names.read(ROOT / "include" / "k2" / "pd" / "caps_sane.hpp")
     fault_txt = _case_strings(sane, "caps_fault_name", "CapsFault")
     # The main-loop stage names (k2::stage::Id, stage_meter.hpp name(): one return per id in order, then the "?" fallback)
-    stg = (ROOT / "include" / "k2" / "core" / "stage_meter.hpp").read_text()
+    stg = cxx_names.read(ROOT / "include" / "k2" / "core" / "stage_meter.hpp")
     stage_names = re.findall(r'return (?:K2_P\()?"([^"]*)"\)?;', re.search(r"constexpr const char\* name\(Id id\) \{(.*?)\n\}", stg, re.S).group(1))[:-1]
     stall_us = int(re.search(r"kStallUs = (\d+)", stg).group(1))
     plan = _read("plan.hpp")
@@ -169,7 +171,7 @@ def section_tables():
     cells in grid order (the kDefs entries kOrder names), the End names, the unit steps of the quantized value and the wire size."""
     if "s" in _cache:
         return _cache["s"]
-    text = (ROOT / "include" / "k2" / "chargertest" / "spec_section.hpp").read_text()
+    text = cxx_names.read(ROOT / "include" / "k2" / "chargertest" / "spec_section.hpp")
     t = load_tables()
     by_enum = {d["enum"]: d for d in t["checks"]}
     order = re.findall(r"C::(\w+)", re.search(r"kOrder\{(.*?)\};", _strip_comments(text), re.S).group(1))
@@ -423,7 +425,7 @@ def tool_tables():
     sizes and the group names (the order the card, the QR share and the K2's Results grid use)."""
     if "tool" in _cache:
         return _cache["tool"]
-    text = (ROOT / "include" / "k2" / "chargertest" / "spec_tool.hpp").read_text()
+    text = cxx_names.read(ROOT / "include" / "k2" / "chargertest" / "spec_tool.hpp")
     clean = _strip_comments(text)
     order = re.findall(r"C::(\w+)", re.search(r"kToolOrder\{(.*?)\};", clean, re.S).group(1))
     sizes = [int(x) for x in re.search(r"kToolGroupSize\{([^}]*)\}", clean).group(1).split(",")]

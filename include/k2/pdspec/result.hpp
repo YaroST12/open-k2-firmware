@@ -521,13 +521,10 @@ constexpr const CapsWord* caps_word(Check c, std::int32_t bits, std::int32_t lo)
 // The caps note (advisory, never a verdict): PPS without AVS is allowed before PD R3.3.
 enum class CapsNote : std::uint8_t { None, PpsNoAvs, PpsAvs, AvsOnly };
 constexpr const char* caps_note_name(CapsNote n) {
-    switch (n) {
-        case CapsNote::None: return K2_P("no PPS, no AVS");
-        case CapsNote::PpsNoAvs: return K2_P("PPS without AVS: allowed before PD R3.3");
-        case CapsNote::PpsAvs: return K2_P("PPS + AVS present");
-        case CapsNote::AvsOnly: return K2_P("AVS without PPS");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<CapsNote::None, "no PPS, no AVS">,
+        strpack::Of<CapsNote::PpsNoAvs, "PPS without AVS: allowed before PD R3.3">,
+        strpack::Of<CapsNote::PpsAvs, "PPS + AVS present">, strpack::Of<CapsNote::AvsOnly, "AVS without PPS">>(n);
 }
 
 // The entry / handoff probes (T family, run by the programmable family): kEn* fault bits, a clean move is 0.
@@ -566,36 +563,22 @@ enum class Skip : std::uint8_t {
     NoAvs, NoSce
 };
 constexpr const char* skip_name(Skip s) {
-    switch (s) {
-        case Skip::None: return "-";
-        case Skip::NotOffered: return K2_P("not offered");
-        case Skip::OneLevel: return K2_P("one fixed level");
-        case Skip::NoPps: return K2_P("no PPS");
-        case Skip::NoEpr: return K2_P("no EPR");
-        case Skip::NoEprProof: return K2_P("no EPR proof");
-        case Skip::NoCapture: return K2_P("capture busy");
-        case Skip::Refused: return K2_P("level refused");
-        case Skip::Stopped: return K2_P("run stopped");
-        case Skip::NotReached: return K2_P("not reached");
-        case Skip::SelfPowered: return K2_P("self-powered");
-        case Skip::NoData: return K2_P("no data");
-        case Skip::NotSelected: return K2_P("not selected");
-        case Skip::NoAvs: return K2_P("no AVS");
-        case Skip::NoSce: return K2_P("no SCE");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Skip::None, "-">, strpack::Of<Skip::NotOffered, "not offered">,
+        strpack::Of<Skip::OneLevel, "one fixed level">, strpack::Of<Skip::NoPps, "no PPS">,
+        strpack::Of<Skip::NoEpr, "no EPR">, strpack::Of<Skip::NoEprProof, "no EPR proof">,
+        strpack::Of<Skip::NoCapture, "capture busy">, strpack::Of<Skip::Refused, "level refused">,
+        strpack::Of<Skip::Stopped, "run stopped">, strpack::Of<Skip::NotReached, "not reached">,
+        strpack::Of<Skip::SelfPowered, "self-powered">, strpack::Of<Skip::NoData, "no data">,
+        strpack::Of<Skip::NotSelected, "not selected">, strpack::Of<Skip::NoAvs, "no AVS">,
+        strpack::Of<Skip::NoSce, "no SCE">>(s);
 }
 
 enum class Verdict : std::uint8_t { Pending, Pass, Fail, Skip, Unverified };
 constexpr const char* verdict_name(Verdict v) {
-    switch (v) {
-        case Verdict::Pending: return K2_P("pending");
-        case Verdict::Pass: return "pass";
-        case Verdict::Fail: return "fail";
-        case Verdict::Skip: return "skip";
-        case Verdict::Unverified: return K2_P("unverified");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Verdict::Pending, "pending">, strpack::Of<Verdict::Pass, "pass">, strpack::Of<Verdict::Fail, "fail">,
+        strpack::Of<Verdict::Skip, "skip">, strpack::Of<Verdict::Unverified, "unverified">>(v);
 }
 
 // One measurement: value with its uncertainty (a time measured between two samples: the event lies in (value - gap, value]).
@@ -938,17 +921,11 @@ struct BlobHead {
 inline constexpr std::uint8_t kKaPpsWithdrawn = 1;
 enum class ChgWhy : std::uint8_t { None, Corrupt, Voltage, Less, Added, Removed, NeverSettled, Churn };
 constexpr const char* chg_name(ChgWhy w) {
-    switch (w) {
-        case ChgWhy::None: return "none";
-        case ChgWhy::Corrupt: return K2_P("corrupt");
-        case ChgWhy::Voltage: return K2_P("voltage");
-        case ChgWhy::Less: return K2_P("less current");
-        case ChgWhy::Added: return K2_P("PDO added");
-        case ChgWhy::Removed: return K2_P("PDO removed");
-        case ChgWhy::NeverSettled: return K2_P("never settled");
-        case ChgWhy::Churn: return K2_P("list keeps changing");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<ChgWhy::None, "none">, strpack::Of<ChgWhy::Corrupt, "corrupt">, strpack::Of<ChgWhy::Voltage, "voltage">,
+        strpack::Of<ChgWhy::Less, "less current">, strpack::Of<ChgWhy::Added, "PDO added">,
+        strpack::Of<ChgWhy::Removed, "PDO removed">, strpack::Of<ChgWhy::NeverSettled, "never settled">,
+        strpack::Of<ChgWhy::Churn, "list keeps changing">>(w);
 }
 struct CapsChange {
     ChgWhy why = ChgWhy::None;

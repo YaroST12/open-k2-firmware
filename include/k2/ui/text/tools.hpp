@@ -26,12 +26,12 @@ inline constexpr std::string_view kSections[] = {kSecCharger, kSecOther};
 static_assert(all_fit_p(kSections, kSmallAdvPx, 130), "a Tools section header is wider than its row");
 
 // The focused row's note: what the tool needs, port-neutral (never says which port).
-inline constexpr const char *kHints[kSlots] = {
+inline constexpr auto kHints = strpack::texts<
     // only the setup a tool needs; "" where the name says it (no explainer notes, user 2026-11-29)
-    K2_P("charger on top or bottom"), K2_P("PD charger, either port"), "", "",
+    "charger on top or bottom", "PD charger, either port", "", "",
     "", "", "", "",
     "", "",
-    "", "", K2_P("cable into own HID port"), K2_P("PD charger, no load"), K2_P("PD charger, no load")};
+    "", "", "cable into own HID port", "PD charger, no load", "PD charger, no load">;
 static_assert(all_fit_p(kHints, kLabelAdv, kit::kNoteMaxPx), "a Tools note is wider than its line");
 
 // Tails of a row that cannot do its full job now (lower case, kDim: only the footer carries the tone).

@@ -13,7 +13,7 @@ namespace k2::report_card {
 
 namespace {
 constexpr const char* kVerdict[] = {"none", "pass", "fail", "skip"};
-constexpr const char* kHandover[] = {K2_P("not tried"), K2_P("fell back"), K2_P("stayed PD"), K2_P("fault"), K2_P("reboot"), K2_P("in PD contract")};
+constexpr auto kHandover = strpack::texts<"not tried", "fell back", "stayed PD", "fault", "reboot", "in PD contract">;
 }  // namespace
 
 // The card name is restricted to [A-Za-z0-9 -_.] by valid_name, so it needs no escaping.

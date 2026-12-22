@@ -39,14 +39,9 @@ constexpr Fact classify(bool read, emk_attached::ReadInfo info, raclass::PullDow
 }
 
 constexpr const char *name(Fact f) {
-    switch (f) {
-    case Fact::Read: return "Read";
-    case Fact::ChipSilent: return K2_P("Chip silent");
-    case Fact::NoChip: return K2_P("No chip");
-    case Fact::VconnOcp: return K2_P("VCONN overcurrent");
-    case Fact::ChipHot: return K2_P("PD chip overtemp");
-    default: return K2_P("Not read");
-    }
+    return strpack::names<"Not read",
+        strpack::Of<Fact::Read, "Read">, strpack::Of<Fact::ChipSilent, "Chip silent">, strpack::Of<Fact::NoChip, "No chip">,
+        strpack::Of<Fact::VconnOcp, "VCONN overcurrent">, strpack::Of<Fact::ChipHot, "PD chip overtemp">>(f);
 }
 
 }  // namespace k2::cablefact

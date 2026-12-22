@@ -39,16 +39,16 @@ Group group(Algorithm a) {
     return a < Algorithm::Count ? groups[unsigned(a)] : Group::Count;
 }
 const char* name(Algorithm a) {
-    constexpr const char* names[] = {
-        K2_P("PD2.0 fixed"), K2_P("PD3.x fixed"), K2_P("PD3.1+ EPR"), K2_P("PD3.2+ SPR AVS"), K2_P("PPS (PD3.x)"),
-        "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", K2_P("VOOC 5V handshake"), K2_P("SVOOC 5V handshake"),
-        K2_P("SVOOC65 5V handshake"), "UFCS", "VIVO", K2_P("PD3.0 revision"), K2_P("PD3.1 revision"), K2_P("PD3.2 revision"), K2_P("EPR AVS"), K2_P("QC2 Class B"), K2_P("QC3 Class B")
-    };
+    constexpr auto names = strpack::texts<
+        "PD2.0 fixed", "PD3.x fixed", "PD3.1+ EPR", "PD3.2+ SPR AVS", "PPS (PD3.x)",
+        "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC 5V handshake", "SVOOC 5V handshake",
+        "SVOOC65 5V handshake", "UFCS", "VIVO", "PD3.0 revision", "PD3.1 revision", "PD3.2 revision", "EPR AVS", "QC2 Class B", "QC3 Class B"
+>;
     static_assert(std::size(names) == unsigned(Algorithm::Count));
     return a < Algorithm::Count ? names[unsigned(a)] : "?";
 }
 const char* name(Group g) {
-    static constexpr const char* names[] = {"PD", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", K2_P("SVOOC"), K2_P("SVOOC65"), "UFCS", "VIVO"};
+    static constexpr auto names = strpack::texts<"PD", "QC2", "QC3", "QC3+", "AFC", "FCP", "SCP", "VOOC", "SVOOC", "SVOOC65", "UFCS", "VIVO">;
     return g < Group::Count ? names[static_cast<unsigned>(g)] : "?";
 }
 const char* name(Verdict v) {
@@ -56,28 +56,28 @@ const char* name(Verdict v) {
     return names[static_cast<unsigned>(v)];
 }
 const char* name(Level l) {
-    static constexpr const char* names[] = {K2_P("Medium"), K2_P("Light"), "Deep", "Old"};   // Old: the retired byte 3 on an old card
+    static constexpr auto names = strpack::texts<"Medium", "Light", "Deep", "Old">;   // Old: the retired byte 3 on an old card
     static_assert(std::size(names) == unsigned(Level::Retired) + 1);
     return unsigned(l) <= unsigned(Level::Retired) ? names[unsigned(l)] : "?";
 }
 const char* name(Reason r) {
-    static constexpr const char* names[] = {
-        "", K2_P("disabled"), K2_P("not advertised"), K2_P("over voltage cap"), K2_P("not implemented"), K2_P("confirm no load"),
-        K2_P("no power monitor"), K2_P("no source"), K2_P("load attached"), K2_P("tool busy"), K2_P("fake offers"),
-        K2_P("request failed"), K2_P("timeout"), K2_P("voltage outside band"), K2_P("hard reset"), K2_P("source lost"),
-        K2_P("cancelled"), K2_P("5V release failed"), K2_P("offers changed"), K2_P("PD active: use QC port"),
-        K2_P("revision cannot be forced"), K2_P("select at least one test"), K2_P("physical cable limit"), K2_P("unsupported PDO layout"),
-        K2_P("charger stayed in PD"), K2_P("rebooted during request"), K2_P("rebooted during handover"), K2_P("EPR entry refused"),
-        K2_P("no contract"), K2_P("source shut off (needs replug)"), K2_P("no PD after re-attach"), K2_P("VBUS cut, source recovered"),
-        K2_P("blocked by PD"), K2_P("no QC3+ response"), K2_P("rebooted 3x"), K2_P("needs external power"), K2_P("PD gave up before START"),
-        K2_P("Class A only (12 V max)"), K2_P("not unlocked"), K2_P("20 V via QC3 only"), K2_P("PD only (output off)"), K2_P("capped below target"),
-        K2_P("withdrawn by source"), K2_P("wrong voltage on 5V contract"), K2_P("needs load"), K2_P("floored above target"), K2_P("step resolution"),
-        K2_P("HID-cable loop: 5V lock"), K2_P("advertised"), K2_P("light run: not asked"), K2_P("port cuts without load"),
-        K2_P("output folds back"), K2_P("Xiaomi chain"), K2_P("transition check"), K2_P("D+/D- open: flip or data cable"),   // flipping fixes a one-sided plug, a data cable fixes a charge-only one; 30 = the toast pill's cells
-        K2_P("VID not OPPO/OnePlus/vivo"), K2_P("no VBUS with OPPO cable"), K2_P("output dips"),
-        K2_P("VBUS lost, no handshake"), K2_P("no QC2 level"), K2_P("floor above QC3 min"),
-        K2_P("floor above SCP min"), K2_P("max current failed")
-    };
+    static constexpr auto names = strpack::texts<
+        "", "disabled", "not advertised", "over voltage cap", "not implemented", "confirm no load",
+        "no power monitor", "no source", "load attached", "tool busy", "fake offers",
+        "request failed", "timeout", "voltage outside band", "hard reset", "source lost",
+        "cancelled", "5V release failed", "offers changed", "PD active: use QC port",
+        "revision cannot be forced", "select at least one test", "physical cable limit", "unsupported PDO layout",
+        "charger stayed in PD", "rebooted during request", "rebooted during handover", "EPR entry refused",
+        "no contract", "source shut off (needs replug)", "no PD after re-attach", "VBUS cut, source recovered",
+        "blocked by PD", "no QC3+ response", "rebooted 3x", "needs external power", "PD gave up before START",
+        "Class A only (12 V max)", "not unlocked", "20 V via QC3 only", "PD only (output off)", "capped below target",
+        "withdrawn by source", "wrong voltage on 5V contract", "needs load", "floored above target", "step resolution",
+        "HID-cable loop: 5V lock", "advertised", "light run: not asked", "port cuts without load",
+        "output folds back", "Xiaomi chain", "transition check", "D+/D- open: flip or data cable",   // flipping fixes a one-sided plug, a data cable fixes a charge-only one; 30 = the toast pill's cells
+        "VID not OPPO/OnePlus/vivo", "no VBUS with OPPO cable", "output dips",
+        "VBUS lost, no handshake", "no QC2 level", "floor above QC3 min",
+        "floor above SCP min", "max current failed"
+>;
     static_assert(std::size(names) == unsigned(Reason::MaxRefused) + 1);
     return names[static_cast<unsigned>(r)];
 }
@@ -119,7 +119,7 @@ void Runner::note_preflight_refusal(Reason r, int vbus_mv, const char* detail) {
     }
 }
 const char* name(State s) {
-    static constexpr const char* names[] = {K2_P("Setup"), K2_P("Verify 5V"), K2_P("Negotiating"), "Hold", K2_P("Return to 5V"), K2_P("Complete"), K2_P("Stopped"), K2_P("UNSAFE: unplug source"), K2_P("Detach charger"), K2_P("Initializing..."), K2_P("SVOOC ceiling")};
+    static constexpr auto names = strpack::texts<"Setup", "Verify 5V", "Negotiating", "Hold", "Return to 5V", "Complete", "Stopped", "UNSAFE: unplug source", "Detach charger", "Initializing...", "SVOOC ceiling">;
     return names[static_cast<unsigned>(s)];
 }
 [[gnu::noinline]] const char* name(Unit u) {   // a unit below PdLow is its group (one name table)

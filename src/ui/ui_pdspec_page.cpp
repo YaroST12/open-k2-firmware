@@ -63,15 +63,15 @@ constexpr const char *kNoCharger = K2_P("none yet"), *kNoMeter = K2_P("no meter"
 static_assert(fits_px_p(kSmallAdvPx, kNoCharger, 18 * 8) && fits_px_p(kSmallAdvPx, kNoMeter, 18 * 8), "a Review word is wider than its cell");
 
 // sc::StartResult as the refusal toast (font 16, 25 characters).
-constexpr const char *kRefusal[] = {"", K2_P("Another tool holds port"), K2_P("No PD source"), K2_P("Load attached. Unplug it"), K2_P("K2 powered by charger"), K2_P("No power meter"), K2_P("Already running"), K2_P("Bad source list. Retry"), K2_P("Spoof not shown")};
+constexpr auto kRefusal = strpack::texts<"", "Another tool holds port", "No PD source", "Load attached. Unplug it", "K2 powered by charger", "No power meter", "Already running", "Bad source list. Retry", "Spoof not shown">;
 static_assert(std::size(kRefusal) == static_cast<std::size_t>(sc::StartResult::NoCable) + 1, "one refusal per StartResult");
 static_assert(all_fit_p(kRefusal, kSmallAdvPx, kFooterTextPx), "a refusal is wider than the footer line");
 
 // sc::Stop as the Results footer (font 16).
-constexpr const char *kStopFoot[] = {K2_P("Not finished"),           "Done",                      K2_P("Stopped"),
-                                     K2_P("Stopped. VBUS too high"), K2_P("Stopped. Load on output"),  K2_P("Stopped. Needs a replug"),
-                                     K2_P("Stopped. Step stuck"),    K2_P("Stopped. PD contract lost"), K2_P("Stopped. Link inline"),
-                                     K2_P("Stopped. Time cap"),      K2_P("Stopped. List changed")};
+constexpr auto kStopFoot = strpack::texts<"Not finished",           "Done",                      "Stopped",
+                                     "Stopped. VBUS too high", "Stopped. Load on output",  "Stopped. Needs a replug",
+                                     "Stopped. Step stuck",    "Stopped. PD contract lost", "Stopped. Link inline",
+                                     "Stopped. Time cap",      "Stopped. List changed">;
 static_assert(std::size(kStopFoot) == static_cast<std::size_t>(sc::Stop::CapsChanged) + 1, "one footer per Stop");
 static_assert(all_fit_p(kStopFoot, kSmallAdvPx, kFooterTextPx), "a stop footer is wider than the footer line");
 const char *stop_foot(std::size_t stop) { return kStopFoot[std::min(stop, std::size(kStopFoot) - 1)]; }
@@ -92,7 +92,7 @@ static_assert(fits_px_p(kSmallAdvPx, kNotSaved, kFooterTextPx), "the save footer
 
 
 // Running: run_layout.hpp rows (Step, Phase, the 48 px hero + mV tail, Window + the window bar, Error) and 3 live grid rows.
-constexpr const char *kFamNames[] = {K2_P("Fixed steps"), K2_P("PPS and AVS"), K2_P("PPS keep-alive"), K2_P("EPR keep-alive"), K2_P("Hard Reset"), K2_P("Detach")};
+constexpr auto kFamNames = strpack::texts<"Fixed steps", "PPS and AVS", "PPS keep-alive", "EPR keep-alive", "Hard Reset", "Detach">;
 static_assert(std::size(kFamNames) == 6, "one name per family");
 static_assert(all_fit_p(kFamNames, kSmallAdvPx, 14 * 8), "a family name is wider than its cell");
 constexpr int16_t kRunNameX = 6, kRunItemX = 122, kRunClockX = 166;
@@ -525,7 +525,7 @@ void running_chip(const sc::Engine *e, const sc::Engine::Live &lv, StrBufBase &o
         return;
     }
     if (lv.phase == PK::Probe) {
-        constexpr const char *kProbeNames[5] = {K2_P("Entry"), K2_P("Handoff"), K2_P("Zoom"), K2_P("Revisit"), K2_P("Backlash")};
+        constexpr auto kProbeNames = strpack::texts<"Entry", "Handoff", "Zoom", "Revisit", "Backlash">;
         const unsigned st = lv.cls >= 1 && lv.cls <= 5 ? lv.cls - 1u : 0u;
         out.put(kProbeNames[st]);
         if (lv.pos) out.fmt<" P%u">(lv.pos);

@@ -174,14 +174,9 @@ constexpr std::uint16_t closed_loop_reply(std::int32_t vbus_mv, std::int32_t vta
 // seen yet), Got86 (the adapter sent 0x86 next, as expected), NoGet86 (it sent something else).
 enum class Escape : std::uint8_t { Off, Armed, Sent, Got86, NoGet86 };
 constexpr const char* name(Escape e) {
-    switch (e) {
-    case Escape::Off: return "off";
-    case Escape::Armed: return K2_P("armed");
-    case Escape::Sent: return "sent";
-    case Escape::Got86: return K2_P("got 86");
-    case Escape::NoGet86: return K2_P("no 86");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Escape::Off, "off">, strpack::Of<Escape::Armed, "armed">, strpack::Of<Escape::Sent, "sent">,
+        strpack::Of<Escape::Got86, "got 86">, strpack::Of<Escape::NoGet86, "no 86">>(e);
 }
 
 struct Step {

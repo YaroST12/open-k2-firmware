@@ -21,23 +21,23 @@ constexpr unsigned kReject = 4, kWait = 12, kNotSupported = 16;   // control mes
 std::uint32_t un(std::int32_t v) { return v < 0 ? 0 : std::uint32_t(v); }
 
 // The fixed label of a finding (<= kLabelChars): the same words every time, the numbers go to the note.
-// Dynamic labels (OverDraw, Draw, SwapRefused, ModeNak) keep nullptr in kLabels and format below.
-constexpr const char* kLabels[] = {
-    K2_P("Power short"),      K2_P("Mismatch bit set"), K2_P("No mismatch bit"),  nullptr,
-    K2_P("Pinned at limit"),  nullptr,                  K2_P("Draw reduced"),     K2_P("5V contract only"),
-    K2_P("Contract missed"),  K2_P("No contract made"), K2_P("K2 is the sink"),   K2_P("Hard reset"),
-    K2_P("Soft reset"),       K2_P("Re-attached"),      K2_P("Request rejected"), K2_P("Answered Wait"),
-    K2_P("Many Requests"),    K2_P("No Accept"),        K2_P("Accept late"),      K2_P("No PS_RDY"),
-    K2_P("PS_RDY late"),      K2_P("Offer unanswered"), K2_P("VBUS low"),         K2_P("VBUS high"),
-    K2_P("VBUS lost"),        K2_P("Input cuts out"),   K2_P("Over, sustained"),  K2_P("No GoodCRC"),
-    K2_P("Retries"),          K2_P("K2 send failed"),   K2_P("Frames dropped"),   nullptr,
-    nullptr,                  K2_P("USB mode refused"), K2_P("EPR entry failed"), K2_P("Cable limit 3A"),
-    K2_P("VDM repeats"),      K2_P("Cable silent"),     K2_P("Messages missed"),
-};
+// Dynamic labels (OverDraw, Draw, SwapRefused, ModeNak) keep "" in kLabels and format below.
+constexpr auto kLabels = strpack::texts<
+    "Power short",      "Mismatch bit set", "No mismatch bit",  "",
+    "Pinned at limit",  "",                  "Draw reduced",     "5V contract only",
+    "Contract missed",  "No contract made", "K2 is the sink",   "Hard reset",
+    "Soft reset",       "Re-attached",      "Request rejected", "Answered Wait",
+    "Many Requests",    "No Accept",        "Accept late",      "No PS_RDY",
+    "PS_RDY late",      "Offer unanswered", "VBUS low",         "VBUS high",
+    "VBUS lost",        "Input cuts out",   "Over, sustained",  "No GoodCRC",
+    "Retries",          "K2 send failed",   "Frames dropped",   "",
+    "",                  "USB mode refused", "EPR entry failed", "Cable limit 3A",
+    "VDM repeats",      "Cable silent",     "Messages missed"
+>;
 static_assert(std::size(kLabels) == static_cast<std::size_t>(Code::CaptureGap) + 1);
 
 const char* label(const Finding& f) {
-    if (const char* s = kLabels[static_cast<std::size_t>(f.code)]) return s;
+    if (const char* s = kLabels[static_cast<std::size_t>(f.code)]; *s) return s;
     switch (f.code) {
     case Code::OverDraw:
         return (f.d & 3) == 3 ? K2_P("Over, fell+reset") : f.d & 1 ? K2_P("Over, VBUS fell")
@@ -92,15 +92,15 @@ enum StrId : std::uint8_t {
     S_nogc, S_retries, S_txfail, S_rxbad, S_eusb, S_cablecap, S_cablesil, S_gap,
     S_count
 };
-static constexpr const char* const kNoteStrs[] = {
-    K2_P("in its Request"), K2_P("took "), K2_P(", power short"), "at ", K2_P(" for "), K2_P("% of "),
-    " on ", K2_P("offer "), K2_P(", sink up to "), K2_P("no Accept+PS_RDY, VBUS "),
-    K2_P("CC bounce, VBUS kept"), K2_P("no Accept/Reject/Wait"), K2_P("source busy, try later"),
-    K2_P("by device, w/o PPS/AVS"), K2_P("no GoodCRC from sink"), K2_P("0mA in "), " of ",
-    K2_P(" windows"), K2_P("not acknowledged on SOP"), K2_P("message resent on SOP"),
-    K2_P("no GoodCRC to K2 on SOP"), K2_P("could not be decoded"), K2_P("Enter_USB not accepted"),
-    K2_P("e-marker 3A, needs "), K2_P("SOP' Discover_Identity "), K2_P("K2 missed. Link is fine"),
-};
+static constexpr auto kNoteStrs = strpack::texts<
+    "in its Request", "took ", ", power short", "at ", " for ", "% of ",
+    " on ", "offer ", ", sink up to ", "no Accept+PS_RDY, VBUS ",
+    "CC bounce, VBUS kept", "no Accept/Reject/Wait", "source busy, try later",
+    "by device, w/o PPS/AVS", "no GoodCRC from sink", "0mA in ", " of ",
+    " windows", "not acknowledged on SOP", "message resent on SOP",
+    "no GoodCRC to K2 on SOP", "could not be decoded", "Enter_USB not accepted",
+    "e-marker 3A, needs ", "SOP' Discover_Identity ", "K2 missed. Link is fine"
+>;
 static_assert(std::size(kNoteStrs) == S_count && S_count < 0xE0);
 
 constexpr std::uint8_t NS(StrId id) { return std::uint8_t(1 + id); }
@@ -281,16 +281,11 @@ void lanes_note(const Report& r, Out& o) {   // "PD agreed: USB4 TBT DP pin D" (
 }
 
 const char* power_word(std::uint8_t p) {   // <= 12 characters
-    switch (p) {
-    case kPowerShort: return K2_P("power short");
-    case kPowerOk: return K2_P("power OK");
-    case kPowerUnknown: return K2_P("need unknown");
-    case kPowerUnseen: return K2_P("K2 came late");
-    case kPowerNone: return K2_P("no contract");
-    case kPowerActive: return K2_P("K2 is sink");
-    case kPowerOver: return K2_P("over draw");
-    default: return "";
-    }
+    return strpack::names<"",
+        strpack::Of<kPowerShort, "power short">, strpack::Of<kPowerOk, "power OK">,
+        strpack::Of<kPowerUnknown, "need unknown">, strpack::Of<kPowerUnseen, "K2 came late">,
+        strpack::Of<kPowerNone, "no contract">, strpack::Of<kPowerActive, "K2 is sink">,
+        strpack::Of<kPowerOver, "over draw">>(p);
 }
 
 }  // namespace
@@ -379,9 +374,9 @@ void word(const Report& r, std::span<char> out, Sev& sev, std::uint16_t hide) {
         o.s(w.label.data());
         return;
     }
-    static constexpr const char* kPow[] = {
-        K2_P("Link healthy"), K2_P("Contract missed"), K2_P("No contract made"), K2_P("K2 is the sink"),
-    };
+    static constexpr auto kPow = strpack::texts<
+        "Link healthy", "Contract missed", "No contract made", "K2 is the sink"
+>;
     o.s((r.power >= kPowerUnknown && r.power <= kPowerActive) ? kPow[r.power - kPowerUnknown] : K2_P("Healthy"));
 }
 

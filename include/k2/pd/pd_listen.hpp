@@ -55,13 +55,9 @@ enum class ListenDrop : std::uint8_t {
     Skipped = 3,    // no_detach: the source is already mid-negotiation, Rd came on at once
 };
 constexpr const char* listen_drop_name(ListenDrop d) {
-    switch (d) {
-    case ListenDrop::None: return K2_P("waiting");
-    case ListenDrop::VSafe0: return K2_P("vSafe0V reached");
-    case ListenDrop::Timeout: return K2_P("timeout");
-    case ListenDrop::Skipped: return K2_P("skipped");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<ListenDrop::None, "waiting">, strpack::Of<ListenDrop::VSafe0, "vSafe0V reached">,
+        strpack::Of<ListenDrop::Timeout, "timeout">, strpack::Of<ListenDrop::Skipped, "skipped">>(d);
 }
 
 struct ListenFacts {
@@ -75,25 +71,18 @@ struct ListenFacts {
 constexpr std::uint8_t listen_secs(std::uint8_t requested) { return requested == 0 ? kListenDefaultSecs : requested; }
 
 constexpr const char* listen_refusal_name(ListenRefusal r) {
-    switch (r) {
-    case ListenRefusal::None: return "ok";
-    case ListenRefusal::BadArg: return K2_P("bad seconds or port");
-    case ListenRefusal::Busy: return K2_P("the link is busy");
-    case ListenRefusal::Inline: return K2_P("a sink sits behind the K2");
-    case ListenRefusal::Pinned: return K2_P("the K2 is powered through this port");
-    case ListenRefusal::Spoof: return K2_P("the e-marker spoof is armed");
-    case ListenRefusal::Running: return K2_P("already listening");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<ListenRefusal::None, "ok">, strpack::Of<ListenRefusal::BadArg, "bad seconds or port">,
+        strpack::Of<ListenRefusal::Busy, "the link is busy">,
+        strpack::Of<ListenRefusal::Inline, "a sink sits behind the K2">,
+        strpack::Of<ListenRefusal::Pinned, "the K2 is powered through this port">,
+        strpack::Of<ListenRefusal::Spoof, "the e-marker spoof is armed">,
+        strpack::Of<ListenRefusal::Running, "already listening">>(r);
 }
 constexpr const char* listen_end_name(ListenEnd e) {
-    switch (e) {
-    case ListenEnd::None: return "none";
-    case ListenEnd::Done: return "done";
-    case ListenEnd::Stopped: return K2_P("stopped");
-    case ListenEnd::Lost: return K2_P("lost the port");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<ListenEnd::None, "none">, strpack::Of<ListenEnd::Done, "done">,
+        strpack::Of<ListenEnd::Stopped, "stopped">, strpack::Of<ListenEnd::Lost, "lost the port">>(e);
 }
 
 class Listen {

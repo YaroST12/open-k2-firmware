@@ -1216,7 +1216,7 @@ namespace {
 using detail::Out;
 
 const char* answer_name(unsigned a) {
-    static constexpr const char* const kAns[] = {K2_P("nothing"), "ACK", "NAK", "BUSY", K2_P("Not_Supported")};
+    static constexpr auto kAns = strpack::texts<"nothing", "ACK", "NAK", "BUSY", "Not_Supported">;
     return a >= 1 && a <= 4 ? kAns[a] : kAns[0];
 }
 const char* ctl_answer(unsigned t) {
@@ -1227,10 +1227,10 @@ const char* ctl_answer(unsigned t) {
 namespace detail {
 
 const char* vdm_cmd(std::uint32_t key) {
-    static constexpr const char* const kVdm1_6[] = {
-        K2_P("Discover_Identity"), K2_P("Discover_SVIDs"), K2_P("Discover_Modes"),
-        K2_P("Enter_Mode"), K2_P("Exit_Mode"), K2_P("Attention"),
-    };
+    static constexpr auto kVdm1_6 = strpack::texts<
+        "Discover_Identity", "Discover_SVIDs", "Discover_Modes",
+        "Enter_Mode", "Exit_Mode", "Attention"
+>;
     const unsigned cmd = key & 0x1F, svid = key >> 8;
     if (cmd >= 1 && cmd <= 6) return kVdm1_6[cmd - 1];
     if (cmd == 16) return svid == kSvidDp ? K2_P("DP Status") : K2_P("VDM 16");
@@ -1273,47 +1273,47 @@ enum StrId : std::uint8_t {
 };
 
 // Copy (2026-11-28): PD spec names as written, counts as "3x", one word per thing ("missed": the K2 did not see it).
-static constexpr const char* const kStrs[] = {
-    ", ", " ", " on ", K2_P(" on a "), K2_P(" contract"), "x", "at ", " at ", " to ", K2_P("first at "),
-    K2_P(" needs "), K2_P(" gives "), " max", K2_P(" set the Capability Mismatch bit"), K2_P(" did not set the Capability Mismatch bit"),
-    K2_P(" draws above its contract: up to "), K2_P(" draws far above its contract: up to "),
-    K2_P(" drew less, with PD traffic around it"), K2_P(" reduced its draw, contract unchanged"),
-    K2_P("'s input cuts out repeatedly"), K2_P(" stays over its contract, at "),
-    K2_P("Draw pinned at the "), K2_P(" contract limit"), K2_P("Contract "), K2_P(", draws "),
-    K2_P("Contract missed: made before the K2 attached"), K2_P("No contract made, VBUS "),
-    K2_P("Hard reset "), K2_P("Soft reset on SOP "), K2_P("Re-attached "), K2_P("x, VBUS kept"), K2_P("Request rejected "),
-    K2_P("Request answered Wait "), K2_P("Many Requests: "), K2_P("x in one session"), K2_P("Request not answered "),
-    K2_P("Accept late: "), K2_P(" ms after the Request"), K2_P("No PS_RDY after Accept "),
-    K2_P("PS_RDY late: "), K2_P(" ms after Accept"), K2_P("Sink never answered the offer"),
-    K2_P("VBUS fell to "), K2_P("VBUS rose to "), K2_P("VBUS lost with the contract up"),
-    K2_P("No GoodCRC on SOP "), K2_P("Retries on SOP "), K2_P("K2 send failed "), K2_P("Frames dropped "),
-    K2_P("Enter_USB refused"), K2_P("EPR entry failed"), K2_P("Cable limits the offer to 3 A"),
-    K2_P(" asked "), K2_P("Cable plug never answered on SOP'"), K2_P("Messages missed "),
-    K2_P("in its Request at "), K2_P("its Request took "), K2_P(" while short of power"),
-    K2_P(">= 95 % of it for "), K2_P(" % of "), K2_P("observed "), K2_P(", peak "),
-    K2_P("the offer goes to "), K2_P(", the device's sink caps to "),
-    K2_P("an offer on this leg, no Accept and PS_RDY after it"), K2_P("no load on the K2, so no draw to judge"),
-    K2_P("CC bounced and came back, first at "), K2_P("the source is busy; the sink should retry later"),
-    K2_P("from the device; PPS/AVS keep-alives and the K2's own not counted"),
-    K2_P("no Accept, Reject or Wait, first at "), K2_P("Source_Capabilities "), K2_P("x, no GoodCRC, no Request"),
-    K2_P("0 mA in "), " of ", K2_P(" windows from "), K2_P("; VBUS stayed up: the device let go"),
-    K2_P("the partner did not acknowledge these messages"), K2_P("the same message sent again"),
-    K2_P("no GoodCRC from the partner on SOP"), K2_P("unknown FIFO token; the frame was dropped"),
-    K2_P("not accepted by the partner"), K2_P("EPR_Mode Enter Failed: "),
-    K2_P("e-marker says 3 A, the device asks up to "), K2_P("answered "), K2_P("; harmless to power"),
-    K2_P("Discover_Identity "), "x (",
-    K2_P(" frames with retries); no cable chip on this leg"),
-    K2_P("shown by a GoodCRC or the next MessageID; a K2 capture gap, not a link fault"),
-    K2_P("Draws "), K2_P("5 V contract, "), K2_P(" can use "), K2_P("K2 is the sink: "), K2_P("contract on PDO "),
-    K2_P("VBUS "), K2_P(" when the K2 saw it"), K2_P("no VBUS reading in this capture"), K2_P(" sent by the K2"),
-    K2_P("limit "), " ms",
-    K2_P("; no PD message, VBUS kept"), K2_P("; PD messages around it"),
-    K2_P(" above "), K2_P(" from "), K2_P("; offer "),
-    K2_P(", CC kept attached"), K2_P("; drew "), K2_P(": over-current signature"),
-    K2_P("Enter_Mode NAK on SOP' at "), K2_P("Enter_Mode NAK at "), K2_P("; the cable plug only, not the port"),
-    " %, ",
-};
-static_assert(sizeof(kStrs) / sizeof(kStrs[0]) == S_count);
+static constexpr auto kStrs = strpack::texts<
+    ", ", " ", " on ", " on a ", " contract", "x", "at ", " at ", " to ", "first at ",
+    " needs ", " gives ", " max", " set the Capability Mismatch bit", " did not set the Capability Mismatch bit",
+    " draws above its contract: up to ", " draws far above its contract: up to ",
+    " drew less, with PD traffic around it", " reduced its draw, contract unchanged",
+    "'s input cuts out repeatedly", " stays over its contract, at ",
+    "Draw pinned at the ", " contract limit", "Contract ", ", draws ",
+    "Contract missed: made before the K2 attached", "No contract made, VBUS ",
+    "Hard reset ", "Soft reset on SOP ", "Re-attached ", "x, VBUS kept", "Request rejected ",
+    "Request answered Wait ", "Many Requests: ", "x in one session", "Request not answered ",
+    "Accept late: ", " ms after the Request", "No PS_RDY after Accept ",
+    "PS_RDY late: ", " ms after Accept", "Sink never answered the offer",
+    "VBUS fell to ", "VBUS rose to ", "VBUS lost with the contract up",
+    "No GoodCRC on SOP ", "Retries on SOP ", "K2 send failed ", "Frames dropped ",
+    "Enter_USB refused", "EPR entry failed", "Cable limits the offer to 3 A",
+    " asked ", "Cable plug never answered on SOP'", "Messages missed ",
+    "in its Request at ", "its Request took ", " while short of power",
+    ">= 95 % of it for ", " % of ", "observed ", ", peak ",
+    "the offer goes to ", ", the device's sink caps to ",
+    "an offer on this leg, no Accept and PS_RDY after it", "no load on the K2, so no draw to judge",
+    "CC bounced and came back, first at ", "the source is busy; the sink should retry later",
+    "from the device; PPS/AVS keep-alives and the K2's own not counted",
+    "no Accept, Reject or Wait, first at ", "Source_Capabilities ", "x, no GoodCRC, no Request",
+    "0 mA in ", " of ", " windows from ", "; VBUS stayed up: the device let go",
+    "the partner did not acknowledge these messages", "the same message sent again",
+    "no GoodCRC from the partner on SOP", "unknown FIFO token; the frame was dropped",
+    "not accepted by the partner", "EPR_Mode Enter Failed: ",
+    "e-marker says 3 A, the device asks up to ", "answered ", "; harmless to power",
+    "Discover_Identity ", "x (",
+    " frames with retries); no cable chip on this leg",
+    "shown by a GoodCRC or the next MessageID; a K2 capture gap, not a link fault",
+    "Draws ", "5 V contract, ", " can use ", "K2 is the sink: ", "contract on PDO ",
+    "VBUS ", " when the K2 saw it", "no VBUS reading in this capture", " sent by the K2",
+    "limit ", " ms",
+    "; no PD message, VBUS kept", "; PD messages around it",
+    " above ", " from ", "; offer ",
+    ", CC kept attached", "; drew ", ": over-current signature",
+    "Enter_Mode NAK on SOP' at ", "Enter_Mode NAK at ", "; the cable plug only, not the port",
+    " %, "
+>;
+static_assert(kStrs.size() == S_count);
 static_assert(S_count < 0xC0);
 
 constexpr std::uint8_t S(StrId id) { return std::uint8_t(1 + id); }
@@ -1628,11 +1628,11 @@ void lanes_note(const Report& r, Out& o) {
 }
 
 const char* head_power(std::uint8_t p) {
-    static constexpr const char* const kPow[] = {
-        "", K2_P("power short"), K2_P("power OK"), K2_P("need not known"), K2_P("contract missed"),
-        K2_P("no contract made"), K2_P("K2 is the sink"), "", K2_P("draw over contract"),
-    };
-    return p < (sizeof(kPow) / sizeof(kPow[0])) ? kPow[p] : "";
+    static constexpr auto kPow = strpack::texts<
+        "", "power short", "power OK", "need not known", "contract missed",
+        "no contract made", "K2 is the sink", "", "draw over contract"
+>;
+    return p < kPow.size() ? kPow[p] : "";
 }
 
 void head(const Report& r, Out& o) {

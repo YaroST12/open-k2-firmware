@@ -147,7 +147,7 @@ void Wizard::title(const pd::SourceCaps &caps, StrBuf<24> &out) const {
         out.fmt<"LIVE">();
         return;
     }
-    static constexpr const char *kNames[] = {K2_P("OFFER"), K2_P("VOLTAGE"), K2_P("CURRENT"), K2_P("CONFIRM")};
+    static constexpr auto kNames = strpack::texts<"OFFER", "VOLTAGE", "CURRENT", "CONFIRM">;
     out.fmt<"Step %u/%u: %s">(uint32_t(number(caps)), uint32_t(total(caps)), kNames[uint8_t(step)]);
 }
 
@@ -215,17 +215,11 @@ LiveState live_state(const pd::SinkStatus &s) {
 }
 
 const char *live_name(LiveState s) {
-    switch (s) {
-        case LiveState::Requesting: return K2_P("Requesting");
-        case LiveState::Accepted: return K2_P("Accepted");
-        case LiveState::PsRdy: return K2_P("PS_RDY");
-        case LiveState::Rejected: return K2_P("Rejected");
-        case LiveState::HardReset: return K2_P("Hard reset");
-        case LiveState::Failed: return K2_P("Failed");
-        case LiveState::Dropping: return K2_P("Back to 5V");
-        case LiveState::Released: return K2_P("Released");
-    }
-    return "";
+    return strpack::names<"",
+        strpack::Of<LiveState::Requesting, "Requesting">, strpack::Of<LiveState::Accepted, "Accepted">,
+        strpack::Of<LiveState::PsRdy, "PS_RDY">, strpack::Of<LiveState::Rejected, "Rejected">,
+        strpack::Of<LiveState::HardReset, "Hard reset">, strpack::Of<LiveState::Failed, "Failed">,
+        strpack::Of<LiveState::Dropping, "Back to 5V">, strpack::Of<LiveState::Released, "Released">>(s);
 }
 
 bool live_good(LiveState s) { return s == LiveState::PsRdy; }

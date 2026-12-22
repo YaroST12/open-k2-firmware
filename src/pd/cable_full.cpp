@@ -113,7 +113,7 @@ bool read(emk_learn::ExchangeFn fn, void* ctx, emk_variant::Variant var, bool ac
 }
 
 const char* u3_power_text(std::uint8_t code) {
-    static constexpr const char* kText[] = {K2_P(">10mW"), K2_P("5-10mW"), K2_P("1-5mW"), K2_P("0.5-1mW"), K2_P("0.2-0.5mW"), K2_P("50-200uW"), K2_P("<50uW")};
+    static constexpr auto kText = strpack::texts<">10mW", "5-10mW", "1-5mW", "0.5-1mW", "0.2-0.5mW", "50-200uW", "<50uW">;
     return code < 7 ? kText[code] : "?";
 }
 
@@ -169,7 +169,7 @@ const char* dp_rate_text(const Dp& d) {
 }
 
 const char* dp_cable_text(std::uint8_t cable) {
-    static constexpr const char* kText[] = {K2_P("passive"), K2_P("retimer"), K2_P("redriver"), K2_P("optical")};
+    static constexpr auto kText = strpack::texts<"passive", "retimer", "redriver", "optical">;
     return kText[cable & 3];
 }
 

@@ -25,23 +25,23 @@ constexpr uint32_t kNoteMs = 2500;   // a refusal holds the footer this long
 
 // The focused rows' notes (font 12, <= kNoteMaxPx): only the wiring a row needs and what a value is; a row that only
 // restates its name has none (user, 2026-11-29).
-constexpr const char *kNotes[] = {
-    K2_P("charger in, bank on output"),        // StartCharge
-    K2_P("bank on output, load on input"),     // StartDischarge, same port
-    K2_P("bank on input, load on output"),     // StartDischarge, moved
-    K2_P("the bank stays on the output"),      // Wiring, same port
-    K2_P("the bank moves to the input"),       // Wiring, moved
-    K2_P("Wh out / Wh in, so far"),            // Eff, running
-    K2_P("Wh out / Wh in"),                    // Eff, final
-};
+constexpr auto kNotes = strpack::texts<
+    "charger in, bank on output",        // StartCharge
+    "bank on output, load on input",     // StartDischarge, same port
+    "bank on input, load on output",     // StartDischarge, moved
+    "the bank stays on the output",      // Wiring, same port
+    "the bank moves to the input",       // Wiring, moved
+    "Wh out / Wh in, so far",            // Eff, running
+    "Wh out / Wh in"                    // Eff, final
+>;
 static_assert(all_fit_p(kNotes, kLabelAdv, kit::kNoteMaxPx), "a Battery note is wider than the note box");
 
 // Rows without a tail run to the tail's edge; a row with one leaves the gap and the widest tail ("123.4Wh"; Wiring's
 // "Same port" sits beside a six-letter name).
-constexpr const char *kBareRows[] = {K2_P("Start round trip"), K2_P("Start discharge"), K2_P("End discharge"), K2_P("Finish run"), K2_P("Share as QR"),
-                                     K2_P("No saved runs"), K2_P("Continue run")};
+constexpr auto kBareRows = strpack::texts<"Start round trip", "Start discharge", "End discharge", "Finish run", "Share as QR",
+                                     "No saved runs", "Continue run">;
 static_assert(all_fit_p(kBareRows, kSmallAdvPx, kit::kTailX - kit::kTextX), "a Battery row runs into the tail");
-constexpr const char *kTailRows[] = {K2_P("Efficiency"), K2_P("End below"), K2_P("End after"), K2_P("#999 Dischg"), K2_P("#999 Round")};
+constexpr auto kTailRows = strpack::texts<"Efficiency", "End below", "End after", "#999 Dischg", "#999 Round">;
 static_assert(all_fit_p(kTailRows, kSmallAdvPx, kit::kTailX - kit::kTextX - kit::kTailGap - 7 * static_cast<int>(kSmallAdvPx)),
               "a Battery row and its tail do not fit one row");
 
@@ -374,8 +374,8 @@ void BatteryPage::ok() {
         if (a == Act::EndPhase) sv.rec().end_phase();
         else if (a == Act::Finish) sv.rec().finish();
         else {
-            static constexpr const char *kCont[] = {K2_P("Run continues"), K2_P("A run is measuring"), K2_P("No power monitor"),
-                                                    K2_P("No run to continue"), K2_P("Only the newest run")};   // Service::Cont
+            static constexpr auto kCont = strpack::texts<"Run continues", "A run is measuring", "No power monitor",
+                                                    "No run to continue", "Only the newest run">;   // Service::Cont
             const auto c = sv.continue_run(shown_.id, bt::hw::monitor_online());
             refuse(kCont[static_cast<int>(c)], c == bt::Service::Cont::Ok ? FooterTone::Ok : FooterTone::Caution);
             if (c != bt::Service::Cont::Ok) return;

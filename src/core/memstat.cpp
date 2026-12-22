@@ -33,8 +33,8 @@ struct Out {
     }
 };
 
-constexpr const char* kLabels[kRows] = {K2_P("Stack now"), K2_P("Stack low"), K2_P("IRQ low"), K2_P("RAM static"), K2_P("FS used"),
-                                        K2_P("FS free"),   K2_P("Image"),     K2_P("Image free"), "Heap"};
+constexpr auto kLabels = strpack::texts<"Stack now", "Stack low", "IRQ low", "RAM static", "FS used",
+                                        "FS free",   "Image",     "Image free", "Heap">;
 constexpr bool labels_fit() {
     for (int i = 0; i < kRows; i++)
         if (strpack::cells_packed(kLabels[i]) > int(kLabelMax)) return false;

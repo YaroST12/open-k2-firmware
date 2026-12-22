@@ -198,63 +198,33 @@ Protocol classify(const Ring& ring, int dp_mv, int dm_mv, int vbus_mv, bool pd_a
 }
 
 const char* name(Protocol p) {
-    switch (p) {
-        case Protocol::Pending:   return "...";
-        case Protocol::NoInput:   return K2_P("NO INPUT");
-        case Protocol::NoQuick:   return K2_P("NO QUICK");
-        case Protocol::Dcp5V:     return K2_P("DCP 5V");
-        case Protocol::Qc3:       return K2_P("QC3.0");
-        case Protocol::Qc2_5V:    return K2_P("QC2.0 5V");
-        case Protocol::Qc2_9V:    return K2_P("QC2.0 9V");
-        case Protocol::Qc2_12V:   return K2_P("QC2.0 12V");
-        case Protocol::Qc2_20V:   return K2_P("QC2.0 20V");
-        case Protocol::AfcFcp:    return K2_P("AFC FCP");
-        case Protocol::Scp:       return "SCP";
-        case Protocol::Apple24:   return K2_P("APPLE 2.4A");
-        case Protocol::Apple21:   return K2_P("APPLE 2.1A");
-        case Protocol::Apple10:   return K2_P("APPLE 1.0A");
-        case Protocol::Usb2Hi:    return K2_P("USB2.0 HI");
-        case Protocol::Usb11Low:  return K2_P("USB1.1 LOW");
-        case Protocol::Sam20:     return K2_P("SAM 2.0A");
-        case Protocol::VoocWarp:  return K2_P("VOOC WARP");
-        case Protocol::Svooc:     return K2_P("SVOOC");
-        case Protocol::PdPe:      return K2_P("PD PE");
-        case Protocol::PdMtk:     return K2_P("PD MTK");
-        case Protocol::Pd:        return "PD";
-        case Protocol::UsbData:   return K2_P("USB DATA");
-        case Protocol::PdLikely:  return "PD?";
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Protocol::Pending, "...">, strpack::Of<Protocol::NoInput, "NO INPUT">,
+        strpack::Of<Protocol::NoQuick, "NO QUICK">, strpack::Of<Protocol::Dcp5V, "DCP 5V">,
+        strpack::Of<Protocol::Qc3, "QC3.0">, strpack::Of<Protocol::Qc2_5V, "QC2.0 5V">,
+        strpack::Of<Protocol::Qc2_9V, "QC2.0 9V">, strpack::Of<Protocol::Qc2_12V, "QC2.0 12V">,
+        strpack::Of<Protocol::Qc2_20V, "QC2.0 20V">, strpack::Of<Protocol::AfcFcp, "AFC FCP">,
+        strpack::Of<Protocol::Scp, "SCP">, strpack::Of<Protocol::Apple24, "APPLE 2.4A">,
+        strpack::Of<Protocol::Apple21, "APPLE 2.1A">, strpack::Of<Protocol::Apple10, "APPLE 1.0A">,
+        strpack::Of<Protocol::Usb2Hi, "USB2.0 HI">, strpack::Of<Protocol::Usb11Low, "USB1.1 LOW">,
+        strpack::Of<Protocol::Sam20, "SAM 2.0A">, strpack::Of<Protocol::VoocWarp, "VOOC WARP">,
+        strpack::Of<Protocol::Svooc, "SVOOC">, strpack::Of<Protocol::PdPe, "PD PE">, strpack::Of<Protocol::PdMtk, "PD MTK">,
+        strpack::Of<Protocol::Pd, "PD">, strpack::Of<Protocol::UsbData, "USB DATA">, strpack::Of<Protocol::PdLikely, "PD?">>(p);
 }
 
 const char* short_name(Protocol p) {
-    switch (p) {
-        case Protocol::Pending:   return "...";
-        case Protocol::NoInput:   return K2_P("NO INPUT");
-        case Protocol::NoQuick:   return K2_P("NO QUICK");
-        case Protocol::Dcp5V:     return K2_P("DCP 5V");
-        case Protocol::Qc3:       return K2_P("QC3.0");
-        case Protocol::Qc2_5V:    return K2_P("QC2 5V");
-        case Protocol::Qc2_9V:    return K2_P("QC2 9V");
-        case Protocol::Qc2_12V:   return K2_P("QC2 12V");
-        case Protocol::Qc2_20V:   return K2_P("QC2 20V");
-        case Protocol::AfcFcp:    return K2_P("AFC FCP");
-        case Protocol::Scp:       return "SCP";
-        case Protocol::Apple24:   return K2_P("APL 2.4A");
-        case Protocol::Apple21:   return K2_P("APL 2.1A");
-        case Protocol::Apple10:   return K2_P("APL 1.0A");
-        case Protocol::Usb2Hi:    return K2_P("USB2 HI");
-        case Protocol::Usb11Low:  return K2_P("USB1 LOW");
-        case Protocol::Sam20:     return K2_P("SAM 2.0A");
-        case Protocol::VoocWarp:  return "WARP";
-        case Protocol::Svooc:     return K2_P("SVOOC");
-        case Protocol::PdPe:      return K2_P("PD PE");
-        case Protocol::PdMtk:     return K2_P("PD MTK");
-        case Protocol::Pd:        return "PD";
-        case Protocol::UsbData:   return K2_P("USB DATA");
-        case Protocol::PdLikely:  return "PD?";
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Protocol::Pending, "...">, strpack::Of<Protocol::NoInput, "NO INPUT">,
+        strpack::Of<Protocol::NoQuick, "NO QUICK">, strpack::Of<Protocol::Dcp5V, "DCP 5V">,
+        strpack::Of<Protocol::Qc3, "QC3.0">, strpack::Of<Protocol::Qc2_5V, "QC2 5V">,
+        strpack::Of<Protocol::Qc2_9V, "QC2 9V">, strpack::Of<Protocol::Qc2_12V, "QC2 12V">,
+        strpack::Of<Protocol::Qc2_20V, "QC2 20V">, strpack::Of<Protocol::AfcFcp, "AFC FCP">,
+        strpack::Of<Protocol::Scp, "SCP">, strpack::Of<Protocol::Apple24, "APL 2.4A">,
+        strpack::Of<Protocol::Apple21, "APL 2.1A">, strpack::Of<Protocol::Apple10, "APL 1.0A">,
+        strpack::Of<Protocol::Usb2Hi, "USB2 HI">, strpack::Of<Protocol::Usb11Low, "USB1 LOW">,
+        strpack::Of<Protocol::Sam20, "SAM 2.0A">, strpack::Of<Protocol::VoocWarp, "WARP">,
+        strpack::Of<Protocol::Svooc, "SVOOC">, strpack::Of<Protocol::PdPe, "PD PE">, strpack::Of<Protocol::PdMtk, "PD MTK">,
+        strpack::Of<Protocol::Pd, "PD">, strpack::Of<Protocol::UsbData, "USB DATA">, strpack::Of<Protocol::PdLikely, "PD?">>(p);
 }
 
 // A charger handshake on the data pair: a pulsing or high bucket on either line, a steady 0.6 V rail

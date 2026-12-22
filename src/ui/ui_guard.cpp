@@ -76,8 +76,8 @@ constexpr const char *kEndText[] = {K2_P("Output off"), K2_P("Output off"), K2_P
                                     K2_P("Off. Fuse tripped"), K2_P("Off. Power meter lost"), K2_P("Off. K2 rebooted"),
                                     K2_P("Off. Charge limit reached"), K2_P("Ended. Device took over")};
 static_assert(std::size(kEndText) == static_cast<std::size_t>(gd::End::Inline) + 1);
-constexpr const char *kStopText[] = {K2_P("Not running"), K2_P("Energy reached"), K2_P("Charge reached"), K2_P("Time is up"), K2_P("Tail reached"),
-                                     K2_P("Ended by hand"), K2_P("Ended. K2 rebooted"), K2_P("Ended. Fuse tripped")};
+constexpr auto kStopText = strpack::texts<"Not running", "Energy reached", "Charge reached", "Time is up", "Tail reached",
+                                     "Ended by hand", "Ended. K2 rebooted", "Ended. Fuse tripped">;
 static_assert(std::size(kStopText) == static_cast<std::size_t>(gd::Stop::Fuse) + 1);
 // What a cut could not do, over every other line.
 constexpr const char *kCutAt5V = K2_P("Charger stays at 5V. Unplug it"), *kCutAlarm = K2_P("K2 can't cut it. Unplug device"),
@@ -86,10 +86,10 @@ constexpr const char *kCutAt5V = K2_P("Charger stays at 5V. Unplug it"), *kCutAl
 constexpr const char *kLines[] = {kCutAt5V, kCutAlarm, kCutGaveUp, kCutFailed, kCutPause};
 static_assert(all_fit_p(kLines, kLabelAdv, kLineChars * kLabelAdv) && all_fit_p(kEndText, kLabelAdv, kLineChars * kLabelAdv) &&
               all_fit_p(kStopText, kLabelAdv, 24 * kLabelAdv), "a guard status line is wider than its box");
-constexpr const char *kTripWord[] = {"", K2_P("OVER V"), K2_P("UNDER"), K2_P("OVER A"), K2_P("OVER A"), K2_P("OVER W")};
+constexpr auto kTripWord = strpack::texts<"", "OVER V", "UNDER", "OVER A", "OVER A", "OVER W">;
 
-constexpr const char *kActs[] = {K2_P("Turn on"), K2_P("Turn off"), K2_P("Set"), K2_P("Arm fuse"), K2_P("Disarm"), K2_P("Reset fuse"),
-                                 K2_P("Start"), K2_P("End")};
+constexpr auto kActs = strpack::texts<"Turn on", "Turn off", "Set", "Arm fuse", "Disarm", "Reset fuse",
+                                 "Start", "End">;
 constexpr const char *kNoteInline[] = {K2_P("device keeps charging"), K2_P("device may charge again")};
 constexpr const char *kNotes[] = {kNoteInline[0], kNoteInline[1], K2_P("NTC is not calibrated"), K2_P("turns on again by itself"),
                                   K2_P("cuts power for a moment"), K2_P("5V, then detach"), K2_P("output stays as it is")};

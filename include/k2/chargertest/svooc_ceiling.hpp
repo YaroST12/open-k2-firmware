@@ -48,17 +48,10 @@ inline constexpr std::uint32_t kDropMs = 200;
 
 constexpr const char* name(Mode m) { return m == Mode::On ? "on" : m == Mode::UsbA ? K2_P("usb-a") : "off"; }
 constexpr const char* name(End e) {
-    switch (e) {
-    case End::None: return "none";
-    case End::Refused: return K2_P("refused");
-    case End::NoAdapter: return K2_P("no adapter");
-    case End::Aborted: return K2_P("aborted");
-    case End::Cap: return "cap";
-    case End::Judged: return K2_P("judged");
-    case End::Cancelled: return K2_P("cancelled");
-    case End::Stopped: return K2_P("stopped");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<End::None, "none">, strpack::Of<End::Refused, "refused">, strpack::Of<End::NoAdapter, "no adapter">,
+        strpack::Of<End::Aborted, "aborted">, strpack::Of<End::Cap, "cap">, strpack::Of<End::Judged, "judged">,
+        strpack::Of<End::Cancelled, "cancelled">, strpack::Of<End::Stopped, "stopped">>(e);
 }
 
 // The mA a 0x86 word stands for (100 mA per count), clamped to the 9-bit word's range.
@@ -109,23 +102,14 @@ struct Outcome {
 
 // An abort's cause in at most 10 characters for the Results row (svooc::name(Abort) is the log's longer form).
 constexpr const char* abort_word(std::uint8_t why) {
-    switch (static_cast<svooc::Abort>(why)) {
-    case svooc::Abort::None: return "";
-    case svooc::Abort::Overvoltage: return K2_P("over 12V");
-    case svooc::Abort::Current: return K2_P("current");
-    case svooc::Abort::OffScript: return K2_P("off-script");
-    case svooc::Abort::HostGone: return K2_P("host gone");
-    case svooc::Abort::NoMonitor: return K2_P("no monitor");
-    case svooc::Abort::Sink: return "sink";
-    case svooc::Abort::PdContract: return "PD";
-    case svooc::Abort::Storm: return K2_P("edge storm");
-    case svooc::Abort::NoAdapter: return K2_P("no adapter");
-    case svooc::Abort::TimeCap: return K2_P("time cap");
-    case svooc::Abort::Stopped: return K2_P("stopped");
-    case svooc::Abort::ContractLost: return K2_P("PD lost");
-    case svooc::Abort::ContractChanged: return K2_P("PD changed");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<svooc::Abort::None, "">, strpack::Of<svooc::Abort::Overvoltage, "over 12V">,
+        strpack::Of<svooc::Abort::Current, "current">, strpack::Of<svooc::Abort::OffScript, "off-script">,
+        strpack::Of<svooc::Abort::HostGone, "host gone">, strpack::Of<svooc::Abort::NoMonitor, "no monitor">,
+        strpack::Of<svooc::Abort::Sink, "sink">, strpack::Of<svooc::Abort::PdContract, "PD">,
+        strpack::Of<svooc::Abort::Storm, "edge storm">, strpack::Of<svooc::Abort::NoAdapter, "no adapter">,
+        strpack::Of<svooc::Abort::TimeCap, "time cap">, strpack::Of<svooc::Abort::Stopped, "stopped">,
+        strpack::Of<svooc::Abort::ContractLost, "PD lost">, strpack::Of<svooc::Abort::ContractChanged, "PD changed">>(static_cast<svooc::Abort>(why));
 }
 
 // The power the claim stands for: the highest VBUS the trigger saw x the ask, in whole watts (mV x mA / 1e6, rounded). A claim read

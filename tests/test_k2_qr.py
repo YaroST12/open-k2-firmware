@@ -15,6 +15,7 @@ from unittest import mock
 
 HERE = os.path.dirname(__file__)
 sys.path.insert(0, os.path.join(HERE, "..", "tools"))
+import cxx_names  # noqa: E402
 import k2_qr as q  # noqa: E402
 import report_card  # noqa: E402
 import loop_probe_rec as lp  # noqa: E402
@@ -316,7 +317,7 @@ ROOT = os.path.join(HERE, "..")
 def _switch_strings(path, marker):
     """The return strings of the switch in the function that starts with `marker`, in case order."""
     with open(os.path.join(ROOT, path)) as f:
-        src = f.read()
+        src = cxx_names.expand(f.read())
     body = src[src.index(marker):]
     body = body[:body.index("\n}\n")]
     return re.findall(r'case [\w:]+: return (?:K2_P\()?"([^"]*)"\)?;', body)

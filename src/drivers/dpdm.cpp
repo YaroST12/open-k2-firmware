@@ -110,17 +110,10 @@ Levels read() {
 }
 
 const char* name(Drive d) {
-    switch (d) {
-    case Drive::HiZ:        return "hiz";
-    case Drive::V0:         return "0";
-    case Drive::V0p6:       return "0.6";
-    case Drive::V2p0:       return "2.0";
-    case Drive::V3p3:       return "3.3";
-    case Drive::RxPulldown: return "rx";
-    case Drive::Listen:     return K2_P("listen");
-    case Drive::Sniff:      return K2_P("sniff");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Drive::HiZ, "hiz">, strpack::Of<Drive::V0, "0">, strpack::Of<Drive::V0p6, "0.6">,
+        strpack::Of<Drive::V2p0, "2.0">, strpack::Of<Drive::V3p3, "3.3">, strpack::Of<Drive::RxPulldown, "rx">,
+        strpack::Of<Drive::Listen, "listen">, strpack::Of<Drive::Sniff, "sniff">>(d);
 }
 
 namespace { bool g_clk_pb0; }

@@ -59,15 +59,10 @@ constexpr const char* name(ProbeVerdict v) {
 }
 
 constexpr const char* name(ProbeStart s) {
-    switch (s) {
-    case ProbeStart::Ok: return "ok";
-    case ProbeStart::Busy: return "busy";
-    case ProbeStart::Inline: return K2_P("inline");
-    case ProbeStart::NotFiveVolts: return K2_P("not-5v");
-    case ProbeStart::NoMonitor: return K2_P("no-monitor");
-    case ProbeStart::Resetting: return K2_P("resetting");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<ProbeStart::Ok, "ok">, strpack::Of<ProbeStart::Busy, "busy">, strpack::Of<ProbeStart::Inline, "inline">,
+        strpack::Of<ProbeStart::NotFiveVolts, "not-5v">, strpack::Of<ProbeStart::NoMonitor, "no-monitor">,
+        strpack::Of<ProbeStart::Resetting, "resetting">>(s);
 }
 
 // Limits (millivolts, milliseconds).

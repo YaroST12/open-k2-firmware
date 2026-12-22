@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
+import cxx_names
 import k2_remote as kr
 
 
@@ -209,7 +210,7 @@ class SvoocTrigger(unittest.TestCase):
         self.assertNotIn("diag:", kr.render_svooc(older))
 
     def test_recording_ends_follow_the_firmware(self):
-        text = (ROOT / "include/k2/fastcharge/edges.hpp").read_text()
+        text = cxx_names.read(ROOT / "include/k2/fastcharge/edges.hpp")
         ends = re.search(r"enum class End : std::uint8_t \{([^}]*)\}", text).group(1)
         names = [w.split("=")[0].strip().lower() for w in ends.split(",")]
         self.assertEqual(names, ["none", "full", "idle", "detach", "timeout", "cancel", "storm"])
@@ -305,7 +306,7 @@ class SvoocTrigger(unittest.TestCase):
         self.assertNotIn("timing:", kr.render_svooc(older))
 
     def test_stage_names_follow_the_firmware(self):
-        text = (ROOT / "include/k2/core/stage_meter.hpp").read_text()
+        text = cxx_names.read(ROOT / "include/k2/core/stage_meter.hpp")
         body = re.search(r"constexpr const char\* name\(Id id\) \{(.*?)\n\}", text, re.S).group(1)
         self.assertEqual(re.findall(r'return (?:K2_P\()?"([^"]*)"\)?;', body)[:-1], kr.STAGE_NAMES)
         js = re.search(r"var STAGE_NAMES = \[(.*?)\];", (ROOT / "tools/web/k2proto.js").read_text(), re.S).group(1)
@@ -363,14 +364,14 @@ class SvoocProfiles(unittest.TestCase):
         self.assertNotIn("ceiling", r["svooc"])
 
     def test_profile_names_follow_the_firmware(self):
-        text = (ROOT / "include/k2/fastcharge/svooc_script.hpp").read_text()
+        text = cxx_names.read(ROOT / "include/k2/fastcharge/svooc_script.hpp")
         body = re.search(r"constexpr const char\* name\(Profile p\) \{(.*?)\n\}", text, re.S).group(1)
         self.assertEqual(re.findall(r'return (?:K2_P\()?"([^"]*)"\)?;', body)[:-1], kr.SVOOC_PROFILES)
 
 
 class NamesMatchFirmware(unittest.TestCase):
     def names(self, enum):
-        text = (ROOT / "include/k2/fastcharge/svooc_run.hpp").read_text()
+        text = cxx_names.read(ROOT / "include/k2/fastcharge/svooc_run.hpp")
         body = re.search(r"constexpr const char\* name\(" + enum + r" \w+\) \{(.*?)\n\}", text, re.S).group(1)
         return re.findall(r'return (?:K2_P\()?"([^"]*)"\)?;', body)[:-1]   # the last return is the "?" fallback
 
@@ -388,15 +389,15 @@ class NamesMatchFirmware(unittest.TestCase):
         self.assertEqual((s["contract_start"], s["contract_end"]), ("own 5 V", "none"))
 
     def test_inline_causes_follow_the_firmware(self):
-        text = (ROOT / "include/k2/pd/inline_cause.hpp").read_text()
+        text = cxx_names.read(ROOT / "include/k2/pd/inline_cause.hpp")
         body = re.search(r"constexpr const char\* inline_cause_name\(InlineCause c\) \{(.*?)\n\}", text, re.S).group(1)
         self.assertEqual(re.findall(r'return (?:K2_P\()?"([^"]*)"\)?;', body)[:-1], kr.INLINE_CAUSES)
 
     def test_stages_and_phases(self):
-        run = (ROOT / "include/k2/fastcharge/svooc_run.hpp").read_text()
+        run = cxx_names.read(ROOT / "include/k2/fastcharge/svooc_run.hpp")
         stages = re.search(r"enum class Stage : std::uint8_t \{(.*?)\};", run, re.S).group(1)
         self.assertEqual([w.lower() for w in re.findall(r"^\s*(\w+),", stages, re.M)], kr.SVOOC_STAGES)
-        script = (ROOT / "include/k2/fastcharge/svooc_script.hpp").read_text()
+        script = cxx_names.read(ROOT / "include/k2/fastcharge/svooc_script.hpp")
         phases = re.search(r"enum class Phase : std::uint8_t \{([^}]*)\}", script).group(1)
         self.assertEqual([w.strip().lower() for w in phases.split(",")], kr.SVOOC_PHASES)
 

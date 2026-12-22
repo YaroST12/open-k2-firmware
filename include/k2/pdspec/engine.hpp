@@ -146,36 +146,22 @@ enum class CapsEv : std::uint8_t { Refused };
 struct OvWhere { std::uint8_t site = 0, phase = 0; std::uint16_t vbus_mv = 0, limit_mv = 0; };
 
 constexpr const char* stop_name(Stop s) {
-    switch (s) {
-        case Stop::None: return K2_P("running");
-        case Stop::Done: return "done";
-        case Stop::Cancelled: return K2_P("cancelled");
-        case Stop::Overvoltage: return K2_P("VBUS over the limit");
-        case Stop::Load: return K2_P("load on the output");
-        case Stop::NoRecovery: return K2_P("source did not come back");
-        case Stop::Stuck: return K2_P("step stuck");
-        case Stop::NoPd: return K2_P("no PD contract");
-        case Stop::Inline: return K2_P("link inline");
-        case Stop::Timeout: return K2_P("run time cap");
-        case Stop::CapsChanged: return K2_P("source list changed");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Stop::None, "running">, strpack::Of<Stop::Done, "done">, strpack::Of<Stop::Cancelled, "cancelled">,
+        strpack::Of<Stop::Overvoltage, "VBUS over the limit">, strpack::Of<Stop::Load, "load on the output">,
+        strpack::Of<Stop::NoRecovery, "source did not come back">, strpack::Of<Stop::Stuck, "step stuck">,
+        strpack::Of<Stop::NoPd, "no PD contract">, strpack::Of<Stop::Inline, "link inline">,
+        strpack::Of<Stop::Timeout, "run time cap">, strpack::Of<Stop::CapsChanged, "source list changed">>(s);
 }
 
 enum class StartResult : std::uint8_t { Ok, Busy, NoCaps, Inline, SelfPowered, NoMonitor, Running, BadCaps, NoCable };
 constexpr const char* start_name(StartResult r) {
-    switch (r) {
-        case StartResult::Ok: return "ok";
-        case StartResult::Busy: return K2_P("ports busy");
-        case StartResult::NoCaps: return K2_P("no PD source");
-        case StartResult::Inline: return K2_P("link inline");
-        case StartResult::SelfPowered: return K2_P("K2 powered by the charger");
-        case StartResult::NoMonitor: return K2_P("no power monitor");
-        case StartResult::Running: return K2_P("already running");
-        case StartResult::BadCaps: return K2_P("bad source list");
-        case StartResult::NoCable: return K2_P("cable not presented");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<StartResult::Ok, "ok">, strpack::Of<StartResult::Busy, "ports busy">,
+        strpack::Of<StartResult::NoCaps, "no PD source">, strpack::Of<StartResult::Inline, "link inline">,
+        strpack::Of<StartResult::SelfPowered, "K2 powered by the charger">,
+        strpack::Of<StartResult::NoMonitor, "no power monitor">, strpack::Of<StartResult::Running, "already running">,
+        strpack::Of<StartResult::BadCaps, "bad source list">, strpack::Of<StartResult::NoCable, "cable not presented">>(r);
 }
 
 // Which keep-alive the sink holds back: one kind at a time, so an EPR contract keeps its EPR_KeepAlive while the PPS timeout is timed.

@@ -34,49 +34,49 @@ namespace present = twin::present;
 // that does not fit fails the build, it is never cut.
 constexpr const char *kLearnText = K2_P("Learn from device");
 constexpr const char *kAskAgainText = K2_P("Ask charger again");
-constexpr const char *kActionText[] = {K2_P("Details"), K2_P("Prove live"), K2_P("Compat"), K2_P("Re-learn from device"), K2_P("Delete twin")};
-constexpr const char *kFooters[] = {
-    K2_P("Asks the charger. Confirm"), K2_P("Stopped. 5V back"), K2_P("Tool or test running"), K2_P("Load attached. Unplug it"),
-    K2_P("Power monitor not ready"), K2_P("No charger to run against"), K2_P("No twin yet. Learn one"), K2_P("Twin learned"), K2_P("Twin updated"),
-    K2_P("Already known"), K2_P("Plug a device in alone"), K2_P("Nothing to learn from"), K2_P("Library full"), K2_P("Twin not stored"),
-    K2_P("Reading the device"), K2_P("Device did not answer"), K2_P("Deletes this twin"), K2_P("Twin deleted"), K2_P("Saved as another twin"),
-    K2_P("Basis: its sink caps"), K2_P("Basis: sniffed Request"), K2_P("No charger. No prediction"), K2_P("Twin not deleted"),
-    K2_P("Live proof running"),
+constexpr auto kActionText = strpack::texts<"Details", "Prove live", "Compat", "Re-learn from device", "Delete twin">;
+constexpr auto kFooters = strpack::texts<
+    "Asks the charger. Confirm", "Stopped. 5V back", "Tool or test running", "Load attached. Unplug it",
+    "Power monitor not ready", "No charger to run against", "No twin yet. Learn one", "Twin learned", "Twin updated",
+    "Already known", "Plug a device in alone", "Nothing to learn from", "Library full", "Twin not stored",
+    "Reading the device", "Device did not answer", "Deletes this twin", "Twin deleted", "Saved as another twin",
+    "Basis: its sink caps", "Basis: sniffed Request", "No charger. No prediction", "Twin not deleted",
+    "Live proof running",
     // A charger that has not offered: the wake (docs/ui/UI_SYSTEM.md 9.9). The K2 presents Rd only after the confirm.
-    K2_P("Wakes charger. Confirm"), K2_P("Waking charger"), K2_P("Charger has not offered"), K2_P("Charger did not offer"),
-    K2_P("Stopped. Charger released"),
+    "Wakes charger. Confirm", "Waking charger", "Charger has not offered", "Charger did not offer",
+    "Stopped. Charger released",
     // Learning a device inline: the K2 resets the link and asks the device itself (docs/features/DEVICE_TWIN.md section 9).
-    K2_P("Resets the link. Confirm"), K2_P("Resetting the link"), K2_P("Asking the device"), K2_P("Stopped. Link reset"), K2_P("Learned. Contract changed"),
-    K2_P("K2 runs on this VBUS"), K2_P("K2 holds the contract"), K2_P("No power. Add a charger"),
+    "Resets the link. Confirm", "Resetting the link", "Asking the device", "Stopped. Link reset", "Learned. Contract changed",
+    "K2 runs on this VBUS", "K2 holds the contract", "No power. Add a charger",
     // The source Hard Resets on the first question: asking through this charger is not possible (docs/features/DEVICE_TWIN.md 9.1).
-    K2_P("Charger resets when asked"),
+    "Charger resets when asked",
     // The same through a source that re-negotiates after the first question (a laptop port).
-    K2_P("Charger restarts if asked"),
+    "Charger restarts if asked",
     // A device inline, no charger list: the Hard Reset makes the charger list again (docs/features/DEVICE_TWIN.md section 5).
-    K2_P("Asking the charger again"), K2_P("Charger offered again"), K2_P("Reset not sent"),
-    K2_P("Storage full"),
+    "Asking the charger again", "Charger offered again", "Reset not sent",
+    "Storage full",
     // A charger on the plug that is asleep (Rp, VBUS dark): Learn wakes it with the K2's own Rd, never inline.
-    K2_P("Charger asleep. Waking"),
+    "Charger asleep. Waking",
     // A dual-role device learned alone (a power bank): inline it lists what it really draws.
-    K2_P("Saved. Best done inline"),
-};
+    "Saved. Best done inline"
+>;
 constexpr int kFootWakeArm = 24, kFootWaking = 25, kFootSilent = 26, kFootNoOffer = 27, kFootWakeStop = 28;
 constexpr int kFootIqArm = 29, kFootIqReset = 30, kFootIqAsk = 31, kFootIqStop = 32, kFootIqDiffers = 33, kFootIqSelf = 34,
               kFootIqOwn = 35, kFootNoPower = 36, kFootIqResets = 37, kFootIqRestarts = 38;
 constexpr int kFootAskAgain = 39, kFootOfferedAgain = 40, kFootResetNot = 41, kFootStorageFull = 42, kFootAsleep = 43,
               kFootDrpAlone = 44;
-constexpr const char *kNotes[] = {
-    K2_P("no charger to predict from"), "", K2_P("live proof running"), "",   // 1, 3: retired explainers (indices kept)
-    K2_P("no contract, charger"), K2_P("stopped"), K2_P("charger sent no caps"), K2_P("unsafe VBUS, stopped"), K2_P("gets 100 of 240W, charger"),
-    K2_P("charger refused 20V"), K2_P("no PS_RDY at 20V"), K2_P("charger reset at 20V"), K2_P("out of band 20.0V"), K2_P("asks the charger for 20V5A"),
-    K2_P("asks for PPS 20.5V5A"),
-    K2_P("wakes the charger first"), K2_P("waking the charger"), K2_P("charger has not offered"),
-    K2_P("no charger. Device is source"),
-    K2_P("Best inline: K2 on a charger"),   // Learn / Re-learn: charger on the top plug, device on the bottom port
-};
+constexpr auto kNotes = strpack::texts<
+    "no charger to predict from", "", "live proof running", "",   // 1, 3: retired explainers (indices kept)
+    "no contract, charger", "stopped", "charger sent no caps", "unsafe VBUS, stopped", "gets 100 of 240W, charger",
+    "charger refused 20V", "no PS_RDY at 20V", "charger reset at 20V", "out of band 20.0V", "asks the charger for 20V5A",
+    "asks for PPS 20.5V5A",
+    "wakes the charger first", "waking the charger", "charger has not offered",
+    "no charger. Device is source",
+    "Best inline: K2 on a charger"   // Learn / Re-learn: charger on the top plug, device on the bottom port
+>;
 constexpr int kNoteWakes = 15, kNoteWaking = 16, kNoteSilent = 17, kNoteDevice = 18, kNoteInline = 19;
 // What limits the contract (the Limit row's value).
-constexpr const char *kLimit[] = {K2_P("none"), K2_P("device"), K2_P("charger"), K2_P("cable")};
+constexpr auto kLimit = strpack::texts<"none", "device", "charger", "cable">;
 static_assert(all_fit_p(kFooters, kSmallAdvPx, kFooterCells * static_cast<int>(kSmallAdvPx)), "a Device twins footer is wider than the footer line");
 static_assert(all_fit_p(kNotes, kLabelAdv, kit::kNoteMaxPx), "a Device twins note is wider than the note box");
 static_assert(all_fit_p(kActionText, kSmallAdvPx, 208 - ListView::kBarW - kit::kTextX), "a Device twins action runs into the scroll lane");
@@ -114,10 +114,10 @@ constexpr int ask_class(twin::Kind k) {
     default: return 0;
     }
 }
-constexpr const char *kAskNote[] = {K2_P("asks the charger for "), K2_P("asks for PPS up to "), K2_P("asks for AVS up to "),
-                                    K2_P("asks EPR AVS up to "), K2_P("asks for EPR ")};
-constexpr const char *kAskFoot[] = {K2_P("Asks the charger for "), K2_P("Asks for PPS up to "), K2_P("Asks for AVS up to "),
-                                    K2_P("Asks EPR AVS up to "), K2_P("Asks for EPR ")};
+constexpr auto kAskNote = strpack::texts<"asks the charger for ", "asks for PPS up to ", "asks for AVS up to ",
+                                    "asks EPR AVS up to ", "asks for EPR ">;
+constexpr auto kAskFoot = strpack::texts<"Asks the charger for ", "Asks for PPS up to ", "Asks for AVS up to ",
+                                    "Asks EPR AVS up to ", "Asks for EPR ">;
 static_assert(all_fit_p(kAskNote, kLabelAdv, kit::kNoteMaxPx - 7 * kLabelAdv), "an ask note with its 36V3.9A level is wider than the note box");
 static_assert(all_fit_p(kAskFoot, kSmallAdvPx, (kFooterCells - 3) * static_cast<int>(kSmallAdvPx)), "an ask footer with its level is wider than the footer line");
 // A caution row of the detail's facts (rule 12): the charger lists SPR AVS after PPS. The key and the short value of the value box.

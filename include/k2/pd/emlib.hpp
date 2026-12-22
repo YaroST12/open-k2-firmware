@@ -88,15 +88,10 @@ struct Result {
 };
 
 constexpr const char* err_name(Err e) {
-    switch (e) {
-    case Err::Ok: return "ok";
-    case Err::Full: return K2_P("library full");
-    case Err::Invalid: return K2_P("invalid record");
-    case Err::NotFound: return K2_P("no such cable");
-    case Err::Flash: return K2_P("flash error");
-    case Err::Exists: return K2_P("name in use");
-    }
-    return "?";
+    return strpack::names<"?",
+        strpack::Of<Err::Ok, "ok">, strpack::Of<Err::Full, "library full">, strpack::Of<Err::Invalid, "invalid record">,
+        strpack::Of<Err::NotFound, "no such cable">, strpack::Of<Err::Flash, "flash error">,
+        strpack::Of<Err::Exists, "name in use">>(e);
 }
 
 class Library {

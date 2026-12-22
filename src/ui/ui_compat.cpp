@@ -42,8 +42,8 @@ static_assert(kResListY == 74, "Result PDO RowList starts at y=74 with 166 px he
 // Width-checked static copy tables.
 constexpr const char *kSlotTags[3] = {K2_P("SOURCE"), K2_P("CABLE"), "SINK"};
 constexpr const char *kEmptyHints[2] = {K2_P("Pick charger"), K2_P("Pick sink")};
-constexpr const char *kVerdictWords[] = {"FULL", K2_P("LIMITED"), K2_P("5V ONLY"), K2_P("MISMATCH"), K2_P("NO MATCH")};
-constexpr const char *kLimitWords[4] = {"Full", "Sink", K2_P("Charger"), K2_P("Cable")};   // by twin::Limiter
+constexpr auto kVerdictWords = strpack::texts<"FULL", "LIMITED", "5V ONLY", "MISMATCH", "NO MATCH">;
+constexpr auto kLimitWords = strpack::texts<"Full", "Sink", "Charger", "Cable">;   // by twin::Limiter
 static_assert(int(twin::Limiter::None) == 0 && int(twin::Limiter::Device) == 1 && int(twin::Limiter::Charger) == 2 &&
               int(twin::Limiter::Cable) == 3, "kLimitWords follows twin::Limiter");
 constexpr const char *kPickEmpty[2] = {K2_P("No saved chargers"), K2_P("No saved sinks")};
