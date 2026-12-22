@@ -3,6 +3,7 @@
 // PD black box recorder, see k2/pd/pdtrace.hpp. Writers run in the main loop only (fusb302 service /
 // poll, power poll, remote), never in an interrupt, so the ring needs no lock.
 #include "k2/pd/pdtrace.hpp"
+#include "k2/chargertest/le_bytes.hpp"
 
 #include "k2/core/bbstore.hpp"
 #include "k2/core/hot.h"
@@ -156,7 +157,7 @@ std::span<const std::uint8_t> capture_data(std::size_t slot) {
 
 namespace {
 std::uint32_t first_object(std::span<const std::uint8_t> p) {
-    return p.size() >= 4 ? std::uint32_t(p[0]) | std::uint32_t(p[1]) << 8 | std::uint32_t(p[2]) << 16 | std::uint32_t(p[3]) << 24 : 0;
+    return p.size() >= 4 ? k2::le::get32(&p[0]) : 0;
 }
 }  // namespace
 void set_event_sink(EventSink s) { g_st.sink = s; }

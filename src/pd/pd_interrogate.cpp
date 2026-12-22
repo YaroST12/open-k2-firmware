@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/pd/pd_interrogate.hpp"
+#include "k2/chargertest/le_bytes.hpp"
 #include "k2/core/strpack.hpp"
 
 #include <algorithm>
@@ -730,7 +731,7 @@ void Interrogate::on_source(std::uint16_t h, std::span<const std::uint8_t> paylo
 // A chunk of EPR_Sink_Capabilities (extended, sink role). Chunk 0 is already an answer (kept, marked partial while the rest is
 // outstanding); chunk 1 completes it. A third chunk is never asked: kIqEprMaxBytes holds the two.
 void Interrogate::on_epr_chunk(std::span<const std::uint8_t> payload) {
-    const ExtHeader x = decode_ext_header(std::uint16_t(payload[0] | (payload[1] << 8)));
+    const ExtHeader x = decode_ext_header(k2::le::get16(&payload[0]));
     if (x.request || x.chunk_number > 1) return;
     const std::size_t size = x.data_size;
     const std::size_t base = std::size_t(x.chunk_number) * kChunkBytes;
@@ -784,7 +785,7 @@ void Interrogate::on_device(std::uint16_t h, std::span<const std::uint8_t> paylo
     if (ext) {
         if (payload.size() < 2) return;
         if (t == kExtEprSinkCaps) { on_epr_chunk(payload); return; }
-        const ExtHeader x = decode_ext_header(std::uint16_t(payload[0] | (payload[1] << 8)));
+        const ExtHeader x = decode_ext_header(k2::le::get16(&payload[0]));
         if (x.request || (x.chunked && x.chunk_number != 0)) return;
         const auto data = payload.subspan(2, std::min<std::size_t>(payload.size() - 2, std::min<std::size_t>(x.data_size, kChunkBytes)));
         if (t == kExtSinkCapsExt) {

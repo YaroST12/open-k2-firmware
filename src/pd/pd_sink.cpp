@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/pd/pd_sink.hpp"
+#include "k2/chargertest/le_bytes.hpp"
 #include "k2/core/strpack.hpp"
 
 #include <algorithm>
@@ -935,7 +936,7 @@ void Sink::after_ps_rdy(std::uint32_t now) {
 // was the last chunk, a chunk request itself, or not chunked.
 bool next_chunk_request(std::uint16_t header, std::span<const std::uint8_t> payload, std::uint8_t rev, TxMsg& m) {
     if (payload.size() < 2) return false;
-    const ExtHeader eh = decode_ext_header(std::uint16_t(payload[0] | (payload[1] << 8)));
+    const ExtHeader eh = decode_ext_header(k2::le::get16(&payload[0]));
     if (eh.request || !eh.chunked) return false;
     if ((unsigned(eh.chunk_number) + 1) * kChunkBytes >= eh.data_size) return false;  // that was the last chunk
     m = TxMsg{};
@@ -1010,7 +1011,7 @@ bool Sink::request_chunk(std::uint16_t header, std::span<const std::uint8_t> pay
 void Sink::on_unhandled_ext(std::uint16_t header, std::span<const std::uint8_t> payload) {
     if (!answers_requests() || payload.size() < 2) return;
     update_rev();
-    const ExtHeader eh = decode_ext_header(std::uint16_t(payload[0] | (payload[1] << 8)));
+    const ExtHeader eh = decode_ext_header(k2::le::get16(&payload[0]));
     if (eh.request) {   // the only chunked message of ours with a second chunk: a twin's EPR_Sink_Capabilities
         if ((header & 0x1F) == kExtEprSinkCaps && epr_n_ != 0 && eh.chunk_number == 1) answer_epr_sink_caps(1);
         return;
@@ -1098,7 +1099,7 @@ void Sink::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8_
     if (ext) {
         if (type == kExtPpsStatusMsg) {   // the answer to our Get_PPS_Status: extended header (2) + PPSSDB (4), one chunk
             if (pps_.ask == PpsAsk::Pending && payload.size() >= 6) {
-                pps_.mv_raw = std::uint16_t(payload[2] | payload[3] << 8);
+                pps_.mv_raw = k2::le::get16(&payload[2]);
                 pps_.ma_raw = payload[4];
                 pps_.flags = payload[5];
                 pps_.rx_us = edge_us;
@@ -1560,8 +1561,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
     note_xiaomi_exchange(now);   // any VDM once the source listed 0x2717 is the chain talking (the chain guard counts from it)
 
     // Parse first VDO (header)
-    const std::uint32_t vdm_hdr = std::uint32_t(payload[0]) | (std::uint32_t(payload[1]) << 8) |
-                                  (std::uint32_t(payload[2]) << 16) | (std::uint32_t(payload[3]) << 24);
+    const std::uint32_t vdm_hdr = k2::le::get32(&payload[0]);
     const std::uint16_t svid = vdm_hdr >> 16;
     const bool structured = (vdm_hdr >> 15) & 1;
     const std::uint8_t cmd_type = (vdm_hdr >> 6) & 3;
@@ -1626,8 +1626,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
     if (svid == 0xFF00 && structured && cmd_type == 1 && cmd == 2) {
         bool xiaomi_listed = false;
         for (std::size_t i = 1; i < num_do && i * 4 + 3 < payload.size(); i++) {
-            const std::uint32_t svid_vdo = std::uint32_t(payload[i * 4 + 0]) | (std::uint32_t(payload[i * 4 + 1]) << 8) |
-                                           (std::uint32_t(payload[i * 4 + 2]) << 16) | (std::uint32_t(payload[i * 4 + 3]) << 24);
+            const std::uint32_t svid_vdo = k2::le::get32(&payload[i * 4]);
             // OPPO's SVID is only recorded (a passive note: nothing is sent to it). A word carries two SVIDs.
             if (svid_vdo >> 16 == 0x22D9 || (svid_vdo & 0xFFFFu) == 0x22D9) st_.oppo_svid = true;
             if (svid_vdo >> 16 == 0x2717 && !xiaomi_listed) {
@@ -1650,8 +1649,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
         const unsigned n = num_do < rx.w.size() ? num_do : unsigned(rx.w.size());
         unsigned got = 0;
         for (unsigned i = 0; i < n && i * 4 + 3 < payload.size(); i++) {
-            rx.w[i] = std::uint32_t(payload[i * 4]) | (std::uint32_t(payload[i * 4 + 1]) << 8) |
-                      (std::uint32_t(payload[i * 4 + 2]) << 16) | (std::uint32_t(payload[i * 4 + 3]) << 24);
+            rx.w[i] = k2::le::get32(&payload[i * 4]);
             got++;
         }
         rx.n = std::uint8_t(got);
@@ -1727,8 +1725,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
             const bool have_rx = num_do >= 5 && payload.size() >= 20;
             if (have_rx)
                 for (unsigned w = 0; w < 4; w++)
-                    rx[w] = std::uint32_t(payload[4 + 4 * w]) | (std::uint32_t(payload[4 + 4 * w + 1]) << 8) |
-                            (std::uint32_t(payload[4 + 4 * w + 2]) << 16) | (std::uint32_t(payload[4 + 4 * w + 3]) << 24);
+                    rx[w] = k2::le::get32(&payload[4 + 4 * w]);
             std::uint8_t digest[32];
             std::uint32_t chosen = primary;
             bool matched = false;
@@ -1778,8 +1775,7 @@ void Sink::on_vdm(std::uint16_t header, std::span<const std::uint8_t> payload, s
             //    0x2717010A and answers 0x2717020A, which then finishes the auth (case 0x0A below).
             std::uint32_t w8 = 0;
             if (num_do >= 2 && payload.size() >= 8)
-                w8 = std::uint32_t(payload[4]) | (std::uint32_t(payload[5]) << 8) |
-                     (std::uint32_t(payload[6]) << 16) | (std::uint32_t(payload[7]) << 24);
+                w8 = k2::le::get32(&payload[4]);
             if (w8 == 1) {
                 xiaomi_authed_ = true;
                 st_.xiaomi_authed = true;
@@ -1854,8 +1850,7 @@ namespace {
 std::size_t objs_to_words(std::span<const std::uint8_t> payload, unsigned num_do, std::array<std::uint32_t, 7>& w) {
     const std::size_t n = std::min({std::size_t(num_do), w.size(), payload.size() / 4});
     for (std::size_t i = 0; i < n; i++)
-        w[i] = std::uint32_t(payload[4 * i]) | std::uint32_t(payload[4 * i + 1]) << 8 | std::uint32_t(payload[4 * i + 2]) << 16 |
-               std::uint32_t(payload[4 * i + 3]) << 24;
+        w[i] = k2::le::get32(&payload[4 * i]);
     return n;
 }
 }  // namespace

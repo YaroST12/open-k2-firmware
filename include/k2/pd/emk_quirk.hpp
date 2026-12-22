@@ -15,6 +15,7 @@
 //
 // Everything here is verified by host tests (tests/test_emk_quirk.cpp); the wire side is k2::emk_spoof.
 #pragma once
+#include "k2/chargertest/le_bytes.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -145,7 +146,7 @@ public:
         const unsigned n = static_cast<unsigned>(payload.size() / 4 > 7 ? 7 : payload.size() / 4);
         s.n = static_cast<std::uint8_t>(n);
         for (unsigned i = 0; i < n; i++)
-            s.w[i] = payload[4 * i] | (payload[4 * i + 1] << 8) | (payload[4 * i + 2] << 16) | (std::uint32_t(payload[4 * i + 3]) << 24);
+            s.w[i] = k2::le::get32(&payload[4 * i]);
         total_++;
     }
     std::uint32_t total() const { return total_; }                        // pushed since clear()

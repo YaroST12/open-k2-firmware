@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/core/log.hpp"
+#include "k2/chargertest/le_bytes.hpp"
 #include "k2/pd/emk_spoof.hpp"
 #include "k2/pd/xiaomi_auth.hpp"
 
@@ -31,7 +32,7 @@ MiAuthCfg g_mi_auth = kMiAuthDefault;   // a remote set replaces it until the ne
 
 std::uint32_t word(std::span<const std::uint8_t> p, unsigned i) {
     if (p.size() < 4 * (i + 1)) return 0;
-    return p[4 * i] | (p[4 * i + 1] << 8) | (p[4 * i + 2] << 16) | (std::uint32_t(p[4 * i + 3]) << 24);
+    return k2::le::get32(&p[4 * i]);
 }
 
 // True for an SOP' VDM whose header is exactly 0x27170104 (SVID 0x2717, unstructured, command 0x0104) carrying 4

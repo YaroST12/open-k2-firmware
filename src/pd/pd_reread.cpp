@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/pd/pd_reread.hpp"
+#include "k2/chargertest/le_bytes.hpp"
 
 #include "k2/pd/pd_identify.hpp"   // vdm_header
 
@@ -199,7 +200,7 @@ void Reread::on_message(Sop sop, std::uint16_t header, std::span<const std::uint
         st_.caps_rx++;
         st_.pdos_last = std::uint8_t(num_do);
         for (unsigned i = 0; i < num_do && 4 * i + 3 < payload.size(); i++) {
-            const std::uint32_t w = payload[4 * i] | (payload[4 * i + 1] << 8) | (payload[4 * i + 2] << 16) | (std::uint32_t(payload[4 * i + 3]) << 24);
+            const std::uint32_t w = k2::le::get32(&payload[4 * i]);
             if (is_spr_avs_pdo(w)) st_.avs_seen = true;
         }
     }
@@ -226,7 +227,7 @@ void Reread::on_message(Sop sop, std::uint16_t header, std::span<const std::uint
             const std::uint8_t want = modes ? kVdmDiscoverModes : st_.step == RereadStep::Identity ? kVdmDiscoverIdentity : kVdmDiscoverSvids;
             if ((payload[0] & 0x1F) != want) return;
             // The Modes answer names the SVID it is for: only the one asked now counts.
-            if (modes && std::uint16_t(payload[2] | (payload[3] << 8)) != modes_svid_[modes_i_]) return;
+            if (modes && k2::le::get16(&payload[2]) != modes_svid_[modes_i_]) return;
             const std::uint8_t ctype = (payload[0] >> 6) & 3;   // 0 is our own request echoed
             if (ctype == 1) { if (modes) query_done(Reply::Got); else step_done(true); }
             else if (ctype == 2) { if (modes) query_done(Reply::Refused); else step_done(false, true); }   // NAK

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/pd/pd_engine.hpp"
+#include "k2/chargertest/le_bytes.hpp"
 
 #include <algorithm>
 
@@ -168,8 +169,7 @@ void Engine::on_cable_message(Sop sop, std::uint16_t header, std::span<const std
     if (((header >> 15) & 1) || (header & 0x1F) != kMsgVendorDefined) return;
     const unsigned ndo = std::min<std::size_t>((header >> 12) & 7, payload.size() / 4);
     if (ndo == 0) return;
-    const std::uint32_t vh = std::uint32_t(payload[0]) | (std::uint32_t(payload[1]) << 8) |
-                             (std::uint32_t(payload[2]) << 16) | (std::uint32_t(payload[3]) << 24);
+    const std::uint32_t vh = k2::le::get32(&payload[0]);
     if (((vh >> 6) & 3) != 1) return;  // ACK only
     if ((vh >> 16) == 0x05AC) {  // Apple cable metadata chunk
         if (apple.chunks < AppleCable::kChunks && ndo >= 2) {
@@ -198,7 +198,7 @@ void Engine::on_cable_message(Sop sop, std::uint16_t header, std::span<const std
 // such as a full Manufacturer_Info, is decoded from what chunk 0 carries).
 void Engine::on_ext_message(std::uint8_t type, std::span<const std::uint8_t> payload) {
     if (payload.size() < 2) return;
-    const ExtHeader eh = decode_ext_header(std::uint16_t(payload[0] | (payload[1] << 8)));
+    const ExtHeader eh = decode_ext_header(k2::le::get16(&payload[0]));
     if (eh.request || (eh.chunked && eh.chunk_number != 0)) return;
     const auto data = payload.subspan(2, std::min<std::size_t>(payload.size() - 2, std::min<std::size_t>(eh.data_size, kChunkBytes)));
     switch (type) {
@@ -220,7 +220,7 @@ void Engine::on_ext_message(std::uint8_t type, std::span<const std::uint8_t> pay
 void Engine::on_epr_caps_chunk(std::uint16_t header, std::span<const std::uint8_t> payload,
                                std::uint8_t cc) {
     if (payload.size() < 2) return;
-    const ExtHeader eh = decode_ext_header(std::uint16_t(payload[0] | (payload[1] << 8)));
+    const ExtHeader eh = decode_ext_header(k2::le::get16(&payload[0]));
     if (eh.request) return;  // a sink asking for a chunk: no data in it
     const std::size_t chunk = eh.chunked ? eh.chunk_number : 0;
     if (chunk * kChunkBytes >= epr_buf_.size()) return;
