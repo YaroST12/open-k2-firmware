@@ -84,7 +84,7 @@ PageIf *Ui::build_base(Page p) {
     }
 }
 
-PageIf *Ui::build_menu(Menu m) {
+[[gnu::noinline]] PageIf *Ui::build_menu(Menu m) {   // its page constructors would widen push_menu, on the deepest stack path
     switch (m) {
     case Menu::Trigger: return pages_.push<TriggerPage>(ctx_);
     case Menu::Emarker: return pages_.push<EmarkerPage>(ctx_);
