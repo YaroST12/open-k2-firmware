@@ -643,6 +643,7 @@ private:
     // `entering`: the page is about to be (re)entered (set_page), so its paint is the entry stage's, not the one on screen.
     bool page_opaque(Page p, bool entering = false) const;
     static bool menu_opaque(Menu m);
+    void clear_menu_gap();   // for the incoming opaque menu, before its paint: the band under the list, when the page leaves it alone
     bool clear_for_incoming(uint32_t now_ms, PageIf &outgoing, bool incoming_opaque, bool detach_rows = true);   // returns ctx_.blank for the paint
     void erase_outgoing(uint32_t now_ms, PageIf &outgoing);
     void paint_incoming(uint32_t now_ms, uint32_t t0, bool blank);

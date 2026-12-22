@@ -10,6 +10,7 @@
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_style.hpp"
 #include "ui_nav.h"
+#include "repaint_cover.h"
 #include "ui_walk.h"
 #include "k2/ui/capture.hpp"
 #include "k2/ui/text.hpp"
@@ -240,6 +241,8 @@ static void test_screen(Ui &ui, const char *name, uint32_t now_ms) {
     snprintf(p, sizeof p, "host-build/k2_%s_direct.ppm", name); dump_ppm(p, direct.data());
     snprintf(p, sizeof p, "host-build/k2_%s_shot.ppm", name);   dump_ppm(p, s.px.data());
     check_against_oracle(ui, name, now_ms);   // last: its capture_end resyncs the panel to the next sample
+    if (ui.menu() != k2::Menu::Spoof && ui.menu() != k2::Menu::Cards)   // these two keep the clear
+        CHECK_EQ(k2::repaint_leaves(ui, name, now_ms), 0);
 }
 
 static void fill_seven() {

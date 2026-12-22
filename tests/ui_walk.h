@@ -21,16 +21,16 @@ constexpr WalkDest kWalkDests[] = {
     {"Home", 0, true}, {"Detail", 1, true}, {"Charger", 2, true}, {"Lines", 3, false}, {"Settings", static_cast<uint8_t>(Page::Settings), true},
     {"Graphs", static_cast<uint8_t>(Page::Graphs), true},
     {"Ripple", static_cast<uint8_t>(Page::Ripple), false},
-    {"Connection", kPdPage, false}, {"Diag", kDiagPage, true},
-    {"Trigger", kMenuPageBase + static_cast<uint8_t>(Menu::Trigger), false},
-    {"PdTrigger", kMenuPageBase + static_cast<uint8_t>(Menu::PdTrigger), false},
+    {"Connection", kPdPage, true}, {"Diag", kDiagPage, true},
+    {"Trigger", kMenuPageBase + static_cast<uint8_t>(Menu::Trigger), true},
+    {"PdTrigger", kMenuPageBase + static_cast<uint8_t>(Menu::PdTrigger), true},
     {"Spoof", kMenuPageBase + static_cast<uint8_t>(Menu::Spoof), false},
-    {"UsbLink", kMenuPageBase + static_cast<uint8_t>(Menu::UsbLink), false},
+    {"UsbLink", kMenuPageBase + static_cast<uint8_t>(Menu::UsbLink), true},
     {"CtSettings", kMenuPageBase + static_cast<uint8_t>(Menu::CtSettings), false},
     {"Cards", kMenuPageBase + static_cast<uint8_t>(Menu::Cards), false},
-    {"Battery", kMenuPageBase + static_cast<uint8_t>(Menu::Battery), false},     // the ring's Battery and Log places
+    {"Battery", kMenuPageBase + static_cast<uint8_t>(Menu::Battery), true},     // the ring's Battery and Log places
     {"Diagnosis", kMenuPageBase + static_cast<uint8_t>(Menu::Diagnosis), false},
-    {"Tools", kMenuPageBase + static_cast<uint8_t>(Menu::Tools), false},
+    {"Tools", kMenuPageBase + static_cast<uint8_t>(Menu::Tools), true},
 };
 constexpr unsigned kWalkN = sizeof kWalkDests / sizeof kWalkDests[0];
 

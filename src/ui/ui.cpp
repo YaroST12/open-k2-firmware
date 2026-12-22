@@ -380,7 +380,22 @@ bool Ui::page_opaque(Page p, bool entering) const {
 }
 
 bool Ui::menu_opaque(Menu m) {
-    return m == Menu::PdTrigger;   // full-body menu verified within pixel budget in all 4 rotations
+    switch (m) {
+    case Menu::Connection: case Menu::Trigger: case Menu::PdTrigger:
+    case Menu::Tools: case Menu::UsbLink: case Menu::Battery: return true;
+    default: return false;   // Spoof and Cards leave parts of their bar to the clear, CtSettings and Diagnosis paint 1.1 to 1.4x
+    }
+}
+
+// The one part these three lists do not paint is the band under their last row: cleared alone, 16 rows.
+void Ui::clear_menu_gap() {
+    if (depth_ == 0) return;
+    const Menu m = menu();
+    if (m != Menu::Tools && m != Menu::UsbLink && m != Menu::Battery) return;
+    clear_pending_ = true;
+    clear_full_lcd_ = false;
+    clear_y_ = kit::list_end(kit::kBodyY);
+    clear_y1_ = ctx_.content.h;
 }
 
 void Ui::set_page(Page p, uint32_t now_ms) {
@@ -816,6 +831,7 @@ void Ui::paint_incoming(uint32_t now_ms, uint32_t t0, bool blank) {
     BudgetScope scope(*this);
     ring_settle();
     sync_surface();
+    if (!blank) clear_menu_gap();
     last_update_ms_ = now_ms;
     current().invalidate();   // the erase pass erased everything the field caches remember; a built page has drawn nothing
     current().sample();
@@ -875,6 +891,7 @@ bool Ui::push_menu(Menu m, uint32_t now_ms) {
     stack_[depth_++] = m;
     ring_view_ = ring_landing_;
     kit::set_browse(ring_view_);
+    ctx_.now = now_ms;   // what the page samples as it enters is dated now, not at the last tick
     page->enter();
     const bool blank = clear_for_incoming(now_ms, *outgoing, menu_opaque(m));
     paint_incoming(now_ms, t0, blank);
