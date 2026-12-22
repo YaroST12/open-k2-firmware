@@ -3042,8 +3042,11 @@ B. **USB identity view**: the Link page (Source / Cable / Sink) is built; Thunde
 C. Small follow-ups: ~~the card's cable block should reflect a passing EPR step~~ (876b8329, host-tested, **not verified on
    hardware**: a run whose EPR rows pass saves 50 V 5 A for a cable nothing read); ~~the CC scan taking an Ra-level line
    beside an open Rp for the CC wire~~ (4d509c06, not verified with a cable's Ra on hardware).
-D. Flash compaction levers still open: the rest of `_sub_I_65535_0.0` (1088 B after 23bdd14d; non-zero defaults and
-   nested zero members) and cold factoring in the largest -Oz UI and charger-test files.
+D. Flash compaction levers still open (2026-12-22, none measured): the rest of `_sub_I_65535_0.0` (1088 B after
+   23bdd14d: zero stores of members beside a non-zero default, in `Evidence`, the sweep `Refiner`, `Summary`, the cable
+   list and the row list); cold factoring in the largest -Oz UI and charger-test files; the guard pages' `value`/`put`
+   switches as one offset table (`ui_guard.cpp`); other `sra-max-scalarization-size-Osize` values on the cold objects
+   alone (64 was the best of 32..256 on all objects).
 E. Self-powered boot: run T24 (HID-powered boot stays passive), then T23 (`HW_TEST_PROCEDURES.md`).
 F. Hardware-verify the Not verified list, starting with the direct PPS step-down.
 G. Apple battery/serial readers and the "PD Compat." toggle.
