@@ -126,7 +126,9 @@ class FakeK2:
     """The START screens as the firmware has them: Review -OK-> Review with the confirm window -OK-> (refuse | waiting |
     run); the run starts by itself when the wait ends (or, with `wait_fails`, the K2 is back on Review with a message).
     OK in `waiting` cancels the START (back to review, nothing started), as on the device. One stage poll = 0.5 s."""
-    def __init__(self, wait_polls=0, refuse=False, silent=False, stuck_review=False, wait_fails=False, list_warn=False):
+    def __init__(self, wait_polls=0, refuse=False, silent=False, stuck_review=False, wait_fails=False, list_warn=False,
+                 changed=0):
+        self.changed = changed          # confirms the K2 refuses because the reading changed (a re-announce under the window)
         self.stage, self.run, self.wait_left = "review", 5, 0
         self.wait_polls, self.refuse, self.silent, self.stuck_review = wait_polls, refuse, silent, stuck_review
         self.wait_fails, self.list_warn = wait_fails, list_warn
@@ -137,6 +139,8 @@ class FakeK2:
         if self.stage == "review" and not self.stuck_review:
             if not self.confirm_open:
                 self.confirm_open = True        # the first OK: the window opens, the stage stays Review
+            elif self.changed:
+                self.changed, self.confirm_open = self.changed - 1, False   # "confirm refused": back on Review, nothing done
             elif self.refuse:
                 self.stage, self.confirm_open = "refuse", False
             elif self.list_warn:
@@ -205,6 +209,13 @@ class StartRun(unittest.TestCase):
         r, _ = self.go(k2)
         self.assertEqual(r, ct_start.FAILED)
         self.assertEqual(k2.presses, 2)    # the refusal is the K2's answer: no new confirmation, no second Rd
+
+    def test_a_confirm_refused_for_a_changed_reading_is_opened_again(self):
+        # 2026-12-21: a Xiaomi chain re-announce landed inside the confirmation; the second window's confirm was never pressed
+        k2 = FakeK2(changed=1)
+        r, _ = self.go(k2)
+        self.assertEqual(r, ct_start.STARTED)
+        self.assertEqual(k2.presses, 4)
 
     def test_the_list_warning_is_printed_and_start_anyway_is_pressed(self):
         k2 = FakeK2(list_warn=True)

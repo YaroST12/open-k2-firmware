@@ -62,7 +62,7 @@ VBUS_WAIT_S = 5.0       # the wait for VBUS to come up on a dark port before STA
 # (include/k2/pd/pd_rdseek.hpp): at/above the top an open Rp / VCONN reads the 3.3 V rail, below the bottom the
 # CC2 bias net (1.69 V) or an Ra.
 CC_STANDBY_LO_MV, CC_STANDBY_HI_MV = 2800, 3150
-MAX_PRESSES = 3         # open the confirmation, confirm; one more is slack for a press lost on the way
+MAX_PRESSES = 4     # open the confirmation, confirm; again when the K2 refused it (the reading changed under the window)
 STARTED, REFUSED, FAILED = "started", "refused", "failed"
 # The same text as raguard::kRefusalText in include/k2/pd/ra_guard.hpp (the dialog's wrapped lines say it too).
 REFUSAL_TEXT = ("spoof needs the charger plugged into the K2 directly (top port); "
