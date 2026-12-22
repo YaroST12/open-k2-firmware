@@ -7,11 +7,13 @@ import http from "node:http";
 import path from "node:path";
 import { launch, root } from "./chrome.mjs";
 
-// opts: k2s = [{port, plugged, ...FakeK2 options}], names, world = World options. window.__fake = {world, k2s, hid}.
+// opts: k2s = [{port, plugged, ...FakeK2 options}], names, world = World options, speed = the page's and the world's clock run
+// this many times as fast. window.__fake = {world, k2s, hid}.
 export function stub(opts) {
   const fake = readFileSync(path.join(root, "tests/support/fakemulti.js"), "utf8");
   return fake + `
 (function (o) {
+  if (o.speed) { var real = performance.now.bind(performance); performance.now = function () { return real() * o.speed; }; }
   var F = window.FakeMulti, world = new F.World(o.world), k2s = o.k2s.map(function (x) { return new F.FakeK2(world, x); });
   var hid = F.fakeHid(k2s);
   window.__fake = { world: world, k2s: k2s, hid: hid };

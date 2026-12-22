@@ -50,6 +50,8 @@
     this.quietSteps = { attach: 0, ask: 0, detach: 0 };    // steps with another port in use that told it nothing
     this.took = {};
     this.startedAt = 0;
+    this.date = new Date().toISOString();
+    this.fine = false;               // the result is ready to show, what runs now refines it
   }
   Run.prototype.clock = function () { return this.rig.env.now(); };
   Run.prototype.slot = function (id) { return this.rig.slot(id); };
@@ -68,12 +70,13 @@
   Run.prototype.info = function () {
     return { ids: this.ids, done: this.done, tries: this.tries, repeats: this.o.repeats || 1, spent_s: (this.clock() - this.startedAt) / 1000 };
   };
+  // to the result, or, once that shows, to the end
   Run.prototype.left_s = function () {
     if (this.state !== "running") return 0;
-    if (!this.first) return S.guess(this.ids.length, [5000, 9000, 20000, 28000], this.o.repeats);
+    if (!this.first) return S.guess(this.ids.length, [5000, 9000, 20000, 28000], this.o.repeats).first;
     var t = {}, self = this;
     Object.keys(this.took).forEach(function (k) { var l = self.took[k]; t[k] = l.reduce(function (a, b) { return a + b; }, 0) / l.length / 1000; });
-    var s = S.seconds(S.todo(this.steps, Object.assign(this.info(), { guess: true })), t);
+    var fine = this.fine, s = S.seconds(S.todo(this.steps, this.info()).filter(function (c) { return fine || !c.fine; }), t);
     return this.ids.length > 2 ? Math.min(s, Math.max(30, S.CAP_S + 30 - this.info().spent_s)) : s;
   };
   Run.prototype.changed = function () { if (this.o.onChange) this.o.onChange(this); };
@@ -179,7 +182,7 @@
     if (what === "attach" && !tr.words.length) throw new Halt("error", nameOf(slot) + " got no offers. Is it plugged straight into the charger?");
     var heard = Object.keys(told).map(function (x) { return told[x]; });
     if (heard.length) seen.push(Math.max.apply(null, heard)); else if (others.length) this.quietSteps[what]++;
-    var kind = what === "ask" && mv > S.SPR_MV ? "epr" : what;
+    var kind = what === "ask" && mv > S.SPR_MV ? "epr" : what === "attach" && others.length ? "join" : what === "detach" && others.length ? "leave" : what;
     (this.took[kind] = this.took[kind] || []).push(this.clock() - from);
     var step = { act: { id: id, what: what, mv: what === "ask" ? mv : null }, settled: settled, ports: this.looks(), other: this.effects(others, mark, count) };
     if (refused) step.refused = true;
@@ -249,11 +252,13 @@
         var c = S.todo(this.steps, this.info())[0];
         if (!c) break;
         this.now = c;
+        if (c.fine && !this.fine) { this.fine = true; this.first_s = Math.round((this.clock() - this.startedAt) / 1000); this.changed(); }
         this.tries[c.key] = (this.tries[c.key] || 0) + 1;
         await this.tryCase(c);
         this.done[c.key] = (this.done[c.key] || 0) + 1;
         if (!this.identity) await this.who();
         this.first = true;
+        this.changed();
       }
       this.state = "ending";
     } catch (e) {
@@ -321,7 +326,7 @@
   Run.prototype.result = function () {
     var self = this, m = S.build(this.steps, this.ids);
     delete m.joins;
-    return { version: 1, tool: "k2multi split", date: new Date().toISOString(), complete: this.state === "done", stopped: this.error || null, took_s: this.took_s, repeats: this.o.repeats || 1,
+    return { version: 1, tool: "k2multi split", date: this.date, complete: this.fine || this.state === "done", refined: this.state === "done", stopped: this.error || null, first_s: this.first_s === undefined ? this.took_s : this.first_s, took_s: this.took_s, repeats: this.o.repeats || 1,
              identity: this.identity, notes: this.notes.slice(), ids: this.ids.slice(), names: this.ids.map(function (id) { return self.slot(id).name; }), model: m, steps: this.steps };
   };
 

@@ -97,7 +97,7 @@
   // ---- the model ----------------------------------------------------------------------------------------------------------
   // ids: the ports measured. -> {ids, levels, alone, cases, total, rule, sticky, back, times, hits}
   function build(steps, ids) {
-    var states = replay(steps).filter(function (x) { return x.settled; });
+    var all = replay(steps), states = all.filter(function (x) { return x.settled; }), open = null;
     var m = { ids: ids.slice(), levels: {}, alone: {}, cases: {}, total: {}, joins: [] };
     states.forEach(function (x) {
       if (!x.whole) return;
@@ -112,7 +112,12 @@
         var key = keyOf(x.order, x.want);
         (m.cases[key] = m.cases[key] || { order: x.order, want: x.want, seen: [] }).seen.push(x.ports);
       }
-      if (x.join && x.order.length > 1) m.joins.push(x);
+    });
+    // a plug-in counts with the first quiet look after it, which can be a later step
+    all.forEach(function (x) {
+      if (x.join) open = x.order.length > 1 ? { join: x.join, order: x.order } : null;
+      else if (open && x.order.join() !== open.order.join()) open = null;
+      if (open && x.settled && x.whole) { m.joins.push(Object.assign({}, x, open)); open = null; }
     });
     ids.forEach(function (id) {
       var asked = {};
@@ -199,6 +204,21 @@
     });
     return out;
   }
+  // the plug-ins of a second device by the highest level the first had asked for, and whether it still held it:
+  // [{high, held, n, splits: [{w: [first, second], n}]}], as tools/k2_rig_model.py counts them
+  function joinRows(m) {
+    var by = {};
+    m.joins.forEach(function (x) {
+      if (x.order.length !== 2) return;
+      var f = x.order[0], high = x.join.high[f], held = x.join.want[f] === high || high <= MID_MV, key = high + (held ? "h" : "l");
+      (by[key] = by[key] || { high: high, held: held, all: [] }).all.push(x.order.map(function (id) { return x.ports[id].w; }));
+    });
+    return Object.keys(by).map(function (k) {
+      var r = by[k];
+      return { high: r.high, held: r.held, n: r.all.length, splits: vote(r.all, function (a, b) { return Math.abs(a[0] - b[0]) <= SAME_W && Math.abs(a[1] - b[1]) <= SAME_W; })
+        .map(function (g) { return { w: g[0], n: g.length }; }) };
+    }).sort(function (a, b) { return a.high - b.high || a.held - b.held; });
+  }
   function times(states) {
     var t = { attach: [], detach: [] }, dark = [];
     states.forEach(function (x) {
@@ -233,7 +253,9 @@
     var out = { ports: {}, total: 0, via: via };
     order.forEach(function (id) {
       var look = ports[id], got = look.got && look.got.mv ? [look.got.mv, look.got.ma || 0] : null;
-      if (id === last) got = pick(look.offers, want[id]);        // the level was not asked for: the offer read for it says it
+      var o = pick(look.offers, want[id]);
+      // the level was not asked for, or the K2 went lower when its list changed: the device asks for the best it is offered
+      if (id === last || (got && o && o[0] > got[0])) got = o;
       out.ports[id] = { w: look.w, mv: got ? got[0] : null, ma: got ? got[1] : null, gets: power(got) };
       out.total += look.w;
     });
@@ -293,8 +315,9 @@
   // A case = {key, order, high: [per earlier port], want: [per earlier port], asks: [the last one's levels], change, leave}.
   function todo(steps, info) {
     var ids = info.ids, m = build(steps, ids), out = [], reps = info.repeats || 1;
-    function add(order, high, want, asks_, need) {
-      var c = { order: order, high: high, want: want, asks: asks_ };
+    // fine = a refinement: the page shows its answer without it
+    function add(order, high, want, asks_, need, fine) {
+      var c = { order: order, high: high, want: want, asks: asks_, fine: !!fine };
       c.key = order.join(">") + "|" + high.join() + "|" + want.join() + "|" + asks_.join();
       var done = info.done[c.key] || 0, tries = info.tries[c.key] || 0;
       for (var i = done; i < need && tries + i - done < need + 1; i++) out.push(c);
@@ -307,24 +330,31 @@
     // the first at its best, at 5 V, then between
     var rank = function (l) { return [l[l.length - 1], l[0]].concat(l.slice(1, -1).reverse()).filter(function (v, i, a) { return a.indexOf(v) === i; }); };
     var most = Math.max.apply(null, ids.map(function (id) { return levels(id).length; }));
-    for (var i = 0; i < most; i++) pairs.forEach(function (p) {
-      var mv = rank(levels(p[0]))[i];
-      if (mv) add(p, [mv], [mv], lastAsks(p[1]), Math.max(reps, again(m, p, mv)));
-    });
-    // went high, came back: only between levels that split differently
+    var level = function (from, to) {
+      for (var i = from; i < to; i++) pairs.forEach(function (p) {
+        var mv = rank(levels(p[0]))[i];
+        if (mv) add(p, [mv], [mv], lastAsks(p[1]), Math.max(reps, again(m, p, mv)));
+      });
+    };
+    // three ports: the third one plugs in before the finer cases of two, and the time cap may cut what comes late
+    var time = ids.length < 3 || (info.spent_s || 0) < CAP_S;
+    level(0, 2);
+    if (ids.length > 2) three(m, ids, levels, lastAsks, add, reps, false);
+    if (time) level(2, most);
+    if (time && ids.length > 2) three(m, ids, levels, lastAsks, add, reps, true);
+    // went high, came back: only between levels that split differently. A level that was kept once and forgotten once is
+    // settled ("sometimes"), and more tries would not change what is said.
     var split = function (p, mv) { var w = {}; w[p[0]] = mv; w[p[1]] = FIVE; var c = m.cases[keyOf(p, w)]; return c ? c.ports : null; };
-    if (!m.live) pairs.forEach(function (p) {
+    if (time && !m.live) pairs.forEach(function (p) {
       var l = levels(p[0]);
       for (var h = l.length - 1; h > 0; h--) for (var k = h - 1; k >= 0; k--) {
         if (k !== h - 1 && k !== 0) continue;
-        var a = split(p, l[h]), b = split(p, l[k]);
-        if (!a || !b) { if (info.guess) add(p, [l[h]], [l[k]], [], reps); continue; }   // for the time left: it may be needed
-        if (sameLook(a[p[1]], b[p[1]])) continue;
-        var tally = m.back[l[h]], torn = tally && (tally.kept > 0) + (tally.forgot > 0) + (tally.other > 0) > 1;
-        add(p, [l[h]], [l[k]], [], Math.max(reps, torn ? ENOUGH : 1));
+        var a = split(p, l[h]), b = split(p, l[k]), tally = m.back[l[h]];
+        if (!a || !b) { if (info.guess) add(p, [l[h]], [l[k]], [], reps, true); continue; }   // for the time left: it may be needed
+        if (sameLook(a[p[1]], b[p[1]]) || (tally && tally.kept && tally.forgot)) continue;
+        add(p, [l[h]], [l[k]], [], reps, true);
       }
     });
-    if (ids.length > 2 && (info.spent_s || 0) < CAP_S) three(m, ids, levels, lastAsks, add, reps);
     // the first tries of a kind also say whether the split moves later, and what a leave gives back
     out.forEach(function (c) {
       if (c.order.length < 2) return;
@@ -349,36 +379,37 @@
     if (k === "mixed") return ENOUGH;
     return 1;
   }
-  function three(m, ids, levels, lastAsks, add, reps) {
+  function three(m, ids, levels, lastAsks, add, reps, late) {
     var orders = [], simple = m.rule.kind === "even" || m.rule.kind === "fixed" || m.rule.kind === "free";
     ids.forEach(function (a) { ids.forEach(function (b) { ids.forEach(function (c) { if (a !== b && b !== c && a !== c) orders.push([a, b, c]); }); }); });
     var best = function (id) { return levels(id)[levels(id).length - 1]; };
-    if (simple) {
+    if (simple && !late) {
       add(orders[0], [best(orders[0][0]), best(orders[0][1])], [best(orders[0][0]), best(orders[0][1])], lastAsks(orders[0][2]), reps);
       add(orders[5], [FIVE, FIVE], [FIVE, FIVE], lastAsks(orders[5][2]), reps);
       add(orders[3], [FIVE, best(orders[3][1])], [FIVE, best(orders[3][1])], lastAsks(orders[3][2]), reps);
-      if (levelsAgree(m)) return;
     }
-    [[1, 1], [0, 0], [1, 0], [0, 1]].forEach(function (hi) {
-      orders.forEach(function (o) { var w = [hi[0] ? best(o[0]) : FIVE, hi[1] ? best(o[1]) : FIVE]; add(o, w, w, lastAsks(o[2]), reps); });
+    if (simple && levelsAgree(m)) return;
+    (late ? [[1, 0], [0, 1]] : [[1, 1], [0, 0]]).forEach(function (hi) {
+      orders.forEach(function (o) { var w = [hi[0] ? best(o[0]) : FIVE, hi[1] ? best(o[1]) : FIVE]; add(o, w, w, lastAsks(o[2]), reps, late); });
     });
   }
   function levelsAgree(m) {
     var all = Object.keys(m.cases).map(function (k) { return m.cases[k]; }).filter(function (c) { return c.order.length === 3; });
     return all.every(function (c) { return sameOffers(c.ports, all[0].ports, m.ids); });
   }
-  // seconds for a list of cases; t = what an action has taken so far on this charger
-  var USUAL = { attach: 2.6, ask: 1.6, epr: 3, detach: 3.5 };
+  // seconds for a list of cases; t = what an action has taken so far on this charger. The usual ones are the medians of a
+  // measurement on a 140 W charger: alone, a plug-in waits for the EPR offers, and a leave waits for a list that may still come.
+  var USUAL = { attach: 3.7, join: 1.8, ask: 1, epr: 1.1, leave: 3.6, detach: 3.6 };
   function seconds(cases, t) {
     t = Object.assign({}, USUAL, t);
     return cases.reduce(function (sum, c) {
       var ask = function (mv) { return mv <= FIVE ? 0 : mv > SPR_MV ? t.epr : t.ask; };
-      c.high.forEach(function (mv, i) { sum += ask(mv) + (c.want[i] !== mv ? t.ask : 0); });
+      c.high.forEach(function (mv, i) { sum += ask(mv) + (c.want[i] !== mv ? t.ask + (mv > SPR_MV ? 0.9 : 0) : 0); });   // out of EPR mode first
       c.asks.forEach(function (mv) { sum += ask(mv); });
-      return sum + c.order.length * t.attach + (c.change ? t.ask : 0) + (c.leave ? t.detach : 0) + t.detach;
+      return sum + t.attach + (c.order.length - 1) * t.join + (c.change ? t.ask : 0) + (c.leave ? t.leave : 0) + t.detach;
     }, 0);
   }
-  // before anything is known: a charger with these levels
+  // before anything is known, for a charger with these levels: {first: until the result shows, fine: the refinement after it}
   function guess(n, levels, repeats) {
     var ids = ["1", "2", "3"].slice(0, n), offers = levels.filter(function (mv) { return mv <= SPR_MV; }).map(function (mv) { return [mv, 3000]; });
     var steps = [];
@@ -386,9 +417,9 @@
       var ports = {}; ports[id] = { w: 60, epr: false, offers: offers, eprOffers: levels.map(function (mv) { return [mv, 5000]; }), got: null };
       steps.push({ act: { id: id, what: "attach" }, ports: ports }, { act: { id: id, what: "detach" }, ports: {} });
     });
-    var back_ = 2 * (n * (n - 1) / 2) * Math.max(0, levels.length - 2) * (repeats || 1) * 11;
-    var t = seconds(todo(steps, { ids: ids, done: {}, tries: {}, repeats: repeats }), {}) + n * 6 + back_;
-    return n > 2 ? Math.min(t, CAP_S + 60) : t;
+    var all = todo(steps, { ids: ids, done: {}, tries: {}, repeats: repeats, guess: true }), alone = n * (USUAL.attach + USUAL.detach) + 6;
+    var first = seconds(all.filter(function (c) { return !c.fine; })) + alone, fine = seconds(all.filter(function (c) { return c.fine; }));
+    return { first: first, fine: n > 2 ? Math.max(0, Math.min(fine, CAP_S + 30 - first)) : fine };
   }
   function minutes(s) { return s < 50 ? "less than a minute" : s < 90 ? "about a minute" : "about " + Math.round(s / 60) + " min"; }
 
@@ -421,6 +452,8 @@
     else if (k === "fixed") head = total + "Each port has its own share. The order does not matter.";
     else if (k === "order") head = total + "The device that was plugged in first gets " + shareOf(m, 0) + ", the second " + shareOf(m, 1) + ".";
     else if (k === "mixed") head = total + "The split changed between tries, with no clear rule.";
+    // whether it is the highest level or the one held now: only a device that went back tells
+    else if (!Object.keys(m.back).length) head = total + "The level of the first device decides the split.";
     else head = total + (k === "high" ? "The highest level the first device asked for decides the split." : "The level the first device holds when the second plugs in decides the split.");
     m.hits.slice(0, 1).forEach(function (h) {
       var when = h.what === "attach" ? " when another device plugged in" : h.what === "detach" ? " when another device left" : " when another device changed its level";
@@ -438,11 +471,12 @@
       }).join("; ") + ".");
     }
     if (m.sticky && k !== "even" && k !== "fixed" && k !== "free") facts.push("The split then stays until a device leaves, whatever either asks for.");
+    if (m.total[3]) facts.push("With three ports in use: up to " + watts(m.total[3]) + " together.");
     var torn = Object.keys(m.back).map(Number).filter(function (mv) { return m.back[mv].kept && m.back[mv].forgot; });
     var kept = Object.keys(m.back).some(function (mv) { return m.back[mv].kept; }), other = Object.keys(m.back).some(function (mv) { return m.back[mv].other; });
-    if (torn.length) facts.push("A first device that went back from " + listed(torn.map(volts)) + " before the second plugged in is sometimes forgotten.");
-    else if (kept && k === "high" && !other) facts.push("Going back to a lower level before the second device plugs in does not change that.");
-    if (m.total[3]) facts.push("With three ports in use: up to " + watts(m.total[3]) + " together.");
+    var tries = Object.keys(m.back).reduce(function (n, mv) { return n + m.back[mv].kept; }, 0), drop = "If the first device drops to a lower level before the second plugs in, ";
+    if (torn.length) facts.push(drop + "the charger sometimes treats it as if it never asked for more.");
+    else if (kept && k === "high" && !other) facts.push(drop + "the second gets the same as without the drop (" + tries + " of " + tries + " tries).");
     return { headline: head, facts: facts.slice(0, 3), timing: timing(m) };
   }
   function shareOf(m, i) { var s = splits(m)[0]; return s ? watts(s.w[i]) : "its share"; }
@@ -454,5 +488,5 @@
   }
 
   return { SPR_MV: SPR_MV, FIVE: FIVE, CAP_S: CAP_S, build: build, lookup: lookup, orderMatters: orderMatters, todo: todo, seconds: seconds, guess: guess, minutes: minutes,
-           words: words, splits: splits, levelsOf: levelsOf, pick: pick, watts: watts, volts: volts, keyOf: keyOf, listed: listed };
+           words: words, splits: splits, joinRows: joinRows, levelsOf: levelsOf, pick: pick, watts: watts, volts: volts, keyOf: keyOf, listed: listed };
 });

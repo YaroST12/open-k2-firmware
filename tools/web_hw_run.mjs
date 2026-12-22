@@ -156,11 +156,12 @@ export async function run(a, say = console.log) {
     if (why) throw new Error("the page refuses: " + why);
     await page.eval('document.getElementById("more").checked = ' + a.more + '; document.getElementById("cable").value = ' + JSON.stringify(a.cable) + '; document.getElementById("find").click()');
     const t0 = Date.now();
-    let told = "", shot = false, stopped = false;
+    let told = "", shot = false, stopped = false, first = false;
     for (;;) {
-      const s = await page.eval('({ busy: __k2multi.split.busy(), head: document.getElementById("head").textContent, lead: document.getElementById("lead").textContent })');
+      const s = await page.eval('({ busy: __k2multi.split.busy(), first: __k2multi.split.run.first_s, fine: document.getElementById("fine").textContent, head: document.getElementById("head").textContent, lead: document.getElementById("lead").textContent })');
       if (!s.busy) break;
       if (s.head !== told) { told = s.head; say(Math.round((Date.now() - t0) / 1000) + " s: " + s.head + " " + s.lead); }
+      if (!first && s.first !== undefined) { first = shot = true; say("result on show after " + s.first + " s. " + s.fine); await shots("first"); }
       if (!shot && Date.now() - t0 > 40000 / a.speed) { shot = true; await shots("running"); }
       if (!stopped && (asked || Date.now() - t0 > a.limit * 1000)) { stopped = true; say(asked ? "stopping" : "over the time limit: stopping"); await page.eval('document.getElementById("stop").click()'); }
       await sleep(300);

@@ -93,6 +93,7 @@ EMBEDS = (("script", "k2proto", "k2proto.js"), ("script", "k2kit", "k2kit.js"),
 
 # lists, not tuples: tests/test_reportpage.mjs takes every tuple of this file for a block of k2.html
 MULTI_EMBEDS = [["script", "k2proto", "k2proto.js"], ["style", "k2kit", "k2kit.css"], ["script", "rigview", "rig.js"],
+                ["script", "r-vendors", "../../docs/site/r/vendors.js"],
                 ["script", "k2split", "k2split.js"], ["script", "k2multi", "k2multi.js"], ["script", "k2measure", "k2measure.js"]]
 
 
