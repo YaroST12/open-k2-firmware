@@ -255,40 +255,28 @@ void draw_opp_slot(const Surface &s, PanelEdge opp_edge, TextDir dir, unsigned s
 
     // Inner divider (1 px along content-facing edge) + the 1 px rule across the cell: after the masthead, before slots 2 and 3.
     Box body{0, 0, s.w, s.h};
-    if (vertical) {
-        const int16_t div_x = opp_edge == PanelEdge::Left ? static_cast<int16_t>(s.w - 1) : 0;
-        gfx_fill(s, div_x, 0, 1, s.h, border_col);
-        body.x = opp_edge == PanelEdge::Left ? 0 : 1;
-        body.w = static_cast<int16_t>(s.w - 1);
-        if (cell.masthead) {
-            gfx_fill(s, body.x, at(along - 1, 1), body.w, 1, active_mast ? kFocus : kRule);
-            body.h = static_cast<int16_t>(s.h - 1);
-            if (rev) body.y = 1;
-        } else if (slot > 1) {
-            const int16_t ry = at(0, 1);
-            gfx_fill(s, body.x, ry, 2, 1, bg);
-            gfx_fill(s, static_cast<int16_t>(body.x + 2), ry, static_cast<int16_t>(body.w > 4 ? body.w - 4 : body.w), 1, kRule);
-            if (body.w > 4) gfx_fill(s, static_cast<int16_t>(body.x + body.w - 2), ry, 2, 1, bg);
-            body.h = static_cast<int16_t>(s.h - 1);
-            if (!rev) body.y = 1;
-        }
-    } else {
-        const int16_t div_y = opp_edge == PanelEdge::Top ? static_cast<int16_t>(s.h - 1) : 0;
-        gfx_fill(s, 0, div_y, s.w, 1, border_col);
-        body.y = opp_edge == PanelEdge::Top ? 0 : 1;
-        body.h = static_cast<int16_t>(s.h - 1);
-        if (cell.masthead) {
-            gfx_fill(s, at(along - 1, 1), body.y, 1, body.h, active_mast ? kFocus : kRule);
-            body.w = static_cast<int16_t>(s.w - 1);
-            if (rev) body.x = 1;
-        } else if (slot > 1) {
-            const int16_t rx = at(0, 1);
-            gfx_fill(s, rx, body.y, 1, 2, bg);
-            gfx_fill(s, rx, static_cast<int16_t>(body.y + 2), 1, static_cast<int16_t>(body.h > 4 ? body.h - 4 : body.h), kRule);
-            if (body.h > 4) gfx_fill(s, rx, static_cast<int16_t>(body.y + body.h - 2), 1, 2, bg);
-            body.w = static_cast<int16_t>(s.w - 1);
-            if (!rev) body.x = 1;
-        }
+    auto fill_uv = [&](int16_t u, int16_t v, int16_t lu, int16_t lv, uint16_t col) {
+        if (vertical) gfx_fill(s, v, u, lv, lu, col);
+        else gfx_fill(s, u, v, lu, lv, col);
+    };
+    const bool near_edge = vertical ? opp_edge == PanelEdge::Left : opp_edge == PanelEdge::Top;
+    int16_t &b_u = vertical ? body.y : body.x, &b_v = vertical ? body.x : body.y;
+    int16_t &b_lu = vertical ? body.h : body.w, &b_lv = vertical ? body.w : body.h;
+    const int16_t cross = vertical ? s.w : s.h;
+    fill_uv(0, near_edge ? static_cast<int16_t>(cross - 1) : int16_t(0), along, 1, border_col);
+    b_v = near_edge ? 0 : 1;
+    b_lv = static_cast<int16_t>(cross - 1);
+    if (cell.masthead) {
+        fill_uv(at(along - 1, 1), b_v, 1, b_lv, active_mast ? kFocus : kRule);
+        b_lu = static_cast<int16_t>(along - 1);
+        if (rev) b_u = 1;
+    } else if (slot > 1) {
+        const int16_t ru = at(0, 1);
+        fill_uv(ru, b_v, 1, 2, bg);
+        fill_uv(ru, static_cast<int16_t>(b_v + 2), 1, static_cast<int16_t>(b_lv > 4 ? b_lv - 4 : b_lv), kRule);
+        if (b_lv > 4) fill_uv(ru, static_cast<int16_t>(b_v + b_lv - 2), 1, 2, bg);
+        b_lu = static_cast<int16_t>(along - 1);
+        if (!rev) b_u = 1;
     }
 
     const uint8_t dots = cell.dot_count > 5 ? 5 : cell.dot_count;
@@ -359,13 +347,14 @@ void draw_opp_slot(const Surface &s, PanelEdge opp_edge, TextDir dir, unsigned s
     fill_except(s, body, holes, nh, bg);
     if (linked) paint_link_icon(s, link_box, cell.link, bg, cell.link == pclink::State::Power ? kInk2 : kInk, kFocus);
     if (cell.spot) gfx_fill(s, spot_box.x, spot_box.y, spot_box.w, spot_box.h, cell.spot);
-    if (tag_w > 0) {
-        if (vertical) gfx_text_rot(s, kLabelFont, tag_box.x, tag_box.y, tag_v, cell.tag_color, bg, dir);
-        else gfx_text(s, kLabelFont, tag_box.x, tag_box.y, tag_v, cell.tag_color, bg);
-    }
-    if (val_w > 0) {
-        if (vertical) gfx_text_rot(s, kLabelFont, val_box.x, val_box.y, val_v, cell.value_color, bg, dir);
-        else gfx_text(s, kLabelFont, val_box.x, val_box.y, val_v, cell.value_color, bg);
+    if (tag_w > 0 || val_w > 0) {
+        auto paint_run = [&](const Box &b, std::string_view v, uint16_t col) {
+            if (v.empty()) return;
+            if (vertical) gfx_text_rot(s, kLabelFont, b.x, b.y, v, col, bg, dir);
+            else gfx_text(s, kLabelFont, b.x, b.y, v, col, bg);
+        };
+        paint_run(tag_box, tag_v, cell.tag_color);
+        paint_run(val_box, val_v, cell.value_color);
     }
     if (dots > 0) {
         // Fill the 2 px gaps between dots inside the single dot-group hole, then paint the 3x3 dots.
