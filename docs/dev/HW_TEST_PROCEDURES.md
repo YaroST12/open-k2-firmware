@@ -1057,7 +1057,13 @@ python3 tools/k2_rig.py balance --a <id> --b <id> [--c <id>] --name-a C1 --name-
 - Below it: the splits by what decides them (evenly, a fixed port, who came first, what the first port did, what is asked, or
   no simple rule), the joins by time since the first port left its best offer, and how fast a change reaches the other
   ports. A rule needs 3 recordings of each case, nine in ten alike, before it gets the headline. A time limit needs 3
-  recordings on each side and no overlap: an overlap reads "There is no fixed time", fewer reads "not enough to tell". The findings follow; the power map, the moves and the timing rows are folded.
+  recordings on each side and no overlap: an overlap reads "There is no fixed time", fewer reads "not enough to tell".
+  For the first port the search compares the highest level it asked for since it attached with the level it holds, and names
+  the one that is right in nine of ten joins and at least 3 times more often than the other. The findings follow; the power
+  map, the moves and the timing rows are folded, and so are the K2s and the run's notes.
+- A stop "up to 20 V" is the best offer up to 20 V, where the port also got a lower one (12 V beside a port at 28 V); the
+  port's own line shows what it holds. Totals within 1 % count as one budget.
+- `view.html` holds every row. Data blocks over 200 KB are gzipped; the page unpacks them (a browser from 2023 or later).
 - `balance.json` (`schema` 3) holds what the page reads: `model` (stops, and each situation with its outcomes, counts,
   delays and step numbers) and `summary`. An older recording gets both from `report`.
 - The K2 draws no current. A charger that re-balances on measured current looks static here.

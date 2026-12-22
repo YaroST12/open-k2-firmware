@@ -281,6 +281,14 @@ Attach, Auto-CRC, Request timing and Hard Reset handling serve chargers whose ne
   - No Hard Reset within 20 s with the K2's PPS re-Requests held back (`pps_keepalive` "not seen", one try).
   The record fits one QR code (832-char link), so it does not exercise the two-part link.
 - **Repeat after the P60 change** (2026-12-12, ee7aa736, same setup, 624 s): score 40, 47 pass / 6 fail. PS_RDY on small PPS steps 31 ms (P61 note, 87 moves). Repeats: APDO 6 levels 50-90 mV off at 15.2-16.0 V (1 of 2 looks), EPR AVS toggling 410 mV at 21.2 V (2 of 2), no Hard Reset 20 s after the PPS re-Requests stop (second run in a row).
+- Two USB-C ports in use, no load (2026-12-22, two K2s, `k2_rig balance`, 97 joins with the EPR 50V 5A cable identity on both ports): a 140 W budget, split when the second port attaches and kept until a port leaves. Alone a port gets 100 W (20 V 5 A), and 140 W in EPR mode (28 V 5 A).
+  - What decides is the highest level the first port asked for since it attached (first / second port):
+    - holds 28 V: 120 / 20 W in 54 of 54. It stays in EPR mode and goes to 28 V 4.29 A.
+    - went to 28 V, lower now: 100 / 20 W in 10 of 12, 100 / 40 W in 2 of 12.
+    - 20 V at most, still held: 100 / 40 W in 13 of 13. Lower now: 100 / 40 W in 3 of 4, 70 / 70 W in 1 of 4. It forgets with time, and there is no fixed time.
+    - never above 9 V: 70 / 70 W in 14 of 14.
+  - Without a 5 A cable the same splits are capped at 60 W per port: 60 / 60 and 60 / 40 W.
+  - The other port gets its new list 0.15 to 0.18 s after a join and has the new contract 0.06 to 0.07 s later; after a leave 1.52 s, then 0.06 s. No supply cut, no Hard Reset.
 
 ### Baseus "Blade HD 100W" power bank (part number PPBLD100HD; 12000 mAh / 74 Wh; C1/C2 20 V 5 A, A1/A2 4.5 V 5 A SCP)
 - Label says 20 V 5 A; with no e-marked cable (direct plug) it offers 3 A only (60 W). The K2 cannot present Ra, so it cannot unlock 5 A on its own.
@@ -1208,6 +1216,7 @@ Ports (operator, 2026-11-10): C1 and C2 are the 120 W ports (20 V 6 A with the X
   - No shared-bus voltage and no PPS collapse behind these two chargers: `shared-bus-split` and `pps-off-at-no-load` were
     seen only behind the Baseus 140 W top port (which balances its ports by cutting power, see its section).
 - Fed by an Anker IQ4, two K2s on its outputs with no load (2026-12-22, `k2_rig` join-leave, ask-both, swap, replug): one output in use lists 35 W (5/9 V 3 A, 12 V 2.91 A, 15 V 2.33 A, 20 V 1.75 A, PPS 3.3-11 V 3.85 A); with both in use each lists 17 W (5/9 V 1.5 A, 12 V 1.41 A, 15 V 1.13 A, 20 V 0.85 A) and no PPS. An even split by count, not by request: both hold 20 V (19.7 V) at once and neither list moves. The first output's new list comes 0.32 to 0.37 s after the other K2's `pd attach`, with no VBUS cut and no Hard Reset; the 35 W list returns when the other output is free. Same result with either K2 first.
+- The same splitter and feed in the `k2_rig balance` walk (2026-12-22, no load): 35 W alone, 17 W each with both outputs in use, whichever came first. The other output gets its new list 0.14 s after a join (from the Rd on) and its contract 0.15 s later; after a leave 2.01 s, then 0.14 s. No supply cut. An output idle at 5 V dips to about 4.4 V for about 200 ms when the other one changes its level (26 of 26 dips were on an idle output).
 
 ### Huawei SuperCharge 100W HW-200500C02 (USB-C: PD 5/9/12/15 V 3 A, 20 V 2.25 A, PPS 3.6-11 V 6 A and 3.6-20 V 6 A; USB-A: QC2/QC3/QC3+, FCP, SCP, AFC)
 - 2026-12-17, 1.4.2-1094-0194b8f2, K2 HW Q7.03 (INA237), K2 top plug straight into the port, nothing else on the charger. Medium run: 38 pass / 1 fail / 17 skip. Deep run: 39 pass / 3 caution / 3 fail / 20 skip. QC2 / QC3 / FCP / AFC pass; SCP 5 / 10 / 20 / 4.5 V pass.
