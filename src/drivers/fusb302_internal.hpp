@@ -282,6 +282,7 @@ struct State {
     bool probe_log_pending{};
     bool reread_log_pending{};
     bool reread_wire = false;   // the run in flight is the survey's wire run on a contract it did not make
+    bool reread_auto = false;   // that wire run is the attach's auto read, not a Refresh's (`pd detach` ends it)
     bool reread_owns_rd = false;
     bool reread_made_contract = false;
     bool run_left_contract = false;   // pd::run_left_hold: the 5 V contract on the link is a finished run's leftover

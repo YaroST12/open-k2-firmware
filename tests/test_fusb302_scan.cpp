@@ -12,6 +12,9 @@
 //   - Sniff mode (a source is attached): CC switches, VCONN and Rd are never touched.
 #include "test_util.h"
 #include "k2/core/fmt.hpp"
+#include "k2/core/rescan.hpp"
+#include "k2/core/survey.hpp"
+#include "k2/pd/emk_spoof.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/regs.hpp"
@@ -8642,6 +8645,168 @@ void test_cmd_detach_refuses_lone_reads_and_a_run_ends_it() {
     end_start_test();
 }
 
+// ---- `pd detach` against the attach's auto read (the real core/survey.cpp) -------------------------------------------------
+// core/survey.cpp's two neighbours, neither part of these cases.
+namespace k2::rescan { bool active() { return false; } }
+namespace k2::emk_spoof { bool active() { return false; } std::uint32_t frames() { return 0; } }
+// The main loop's PD half: 10 ms passes, nothing blocking the auto read.
+void svy_loop(unsigned ms) {
+    for (unsigned i = 0; i < ms; i += 10) {
+        g_ms += 10;
+        fusb302::poll();
+        fusb302::service();
+        survey::poll(false, pd::SvWhy::None);
+    }
+}
+template <class F> bool svy_until(F done, unsigned ms) {
+    for (unsigned i = 0; i < ms && !done(); i += 10) svy_loop(10);
+    return done();
+}
+// `pd attach` to a held 5 V on an EPR-capable PD3 source that GoodCRCs all the K2 says and answers none of its questions.
+void svy_attach() {
+    g_reg[0x40] = 0x20;
+    fusb302::sink_cc(1600, 1600);
+    fusb302::sink_vbus(5000);
+    g_usb.clear();
+    fusb302::unit_attach(false);
+    for (int i = 0; i < 100 && !usb_has("Active CC detected"); i++) { g_ms += 20; fusb302::poll(); }
+    fusb302::service();
+    push_frame(0xE0, std::uint16_t(0x1001 | (2u << 6)), {0x0881912Cu});   // fixed 5 V 3 A, EPR capable
+    for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+    push_frame(0xE0, ctl_msg(3, 1), {});
+    push_frame(0xE0, ctl_msg(6, 2), {});
+    for (int i = 0; i < 30; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(int(fusb302::sink_status().state), int(pd::SinkState::Ready));
+}
+void svy_world() {
+    reset_world();
+    fusb302::init();
+    fusb302::set_proactive_discover(false);
+    for (int i = 0; i < 20; i++) { g_ms += 20; fusb302::poll(); }
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));   // the survey forgets the case before this one
+    survey::poll(false, pd::SvWhy::None);
+    g_src.gcrc_rx = true;
+    svy_attach();
+}
+// Detach now; nothing of the read survives it, nothing is sent in the 10 s that follow (or in the 2 s before a quick re-attach,
+// inside AutoRead's kAutoLostMs), and the next attach is read again.
+void svy_detach_and_reattach(unsigned off_ms) {
+    g_log.clear(); g_txfifo.clear(); g_usb.clear();
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));
+    CHECK_EQ(fusb302::reread_status().state == pd::RereadState::Running, false);
+    fusb302::sink_cc(3100, 3100);
+    fusb302::sink_vbus(0);
+    svy_loop(off_ms);
+    CHECK_EQ(survey::running(), false);
+    CHECK_EQ(survey::auto_due(), false);
+    CHECK_EQ(survey::state().got() + survey::state().silent() + survey::state().planned(), 0u);
+    CHECK_EQ(path_open(), true);
+    CHECK_EQ(sent_nothing(), true);
+    CHECK_EQ(usb_has("[SURVEY] auto read:"), false);
+    svy_attach();                                  // `pd attach` ends the detach
+    CHECK_EQ(fusb302::cmd_detached(), false);
+    g_log.clear(); g_txfifo.clear();
+    CHECK_EQ(svy_until([] { return usb_has("[SURVEY] wire started"); }, 3000), true);
+    CHECK_EQ(usb_has("[SURVEY] auto read:"), true);
+    svy_loop(100);
+    CHECK_EQ(sent_nothing(), false);
+}
+
+void test_cmd_detach_ends_the_auto_read_before_it_starts() {
+    svy_world();
+    svy_loop(300);                                 // the contract is held, the read owed (kAutoSettleMs not over)
+    CHECK_EQ(survey::auto_due(), true);
+    svy_detach_and_reattach(2000);
+    cmd_end_case();
+}
+
+void test_cmd_detach_ends_the_auto_read_before_its_first_message() {
+    svy_world();
+    g_txfifo.clear();
+    CHECK_EQ(svy_until([] { return usb_has("[SURVEY] wire started"); }, 3000), true);
+    CHECK_EQ(g_txfifo.empty(), true);
+    svy_detach_and_reattach(10000);
+    cmd_end_case();
+}
+
+void test_cmd_detach_ends_the_auto_read_waiting_for_an_answer() {
+    svy_world();
+    CHECK_EQ(svy_until([] { return usb_has("[SURVEY] wire started"); }, 3000), true);
+    g_txfifo.clear();
+    CHECK_EQ(svy_until([] { return !g_txfifo.empty(); }, 500), true);
+    CHECK_EQ(survey::running(), true);
+    CHECK_EQ(fusb302::reread_status().state == pd::RereadState::Running, true);
+    svy_detach_and_reattach(2000);                 // a quick re-attach: the cut read must not count against this one
+    CHECK_EQ(usb_has("[SURVEY] wire started"), true);
+    cmd_end_case();
+}
+
+// An earlier cut of a running read (AutoRead skips a contract that comes back within kAutoLostMs): `pd detach` clears that too.
+void test_cmd_detach_forgets_a_read_the_link_cut_before_it() {
+    svy_world();
+    CHECK_EQ(svy_until([] { return usb_has("[SURVEY] wire started"); }, 3000), true);
+    const std::uint32_t before = fusb302::session();
+    CHECK_EQ(fusb302::cc_detach(), true);           // the link is gone with a new session while the read runs: AutoRead marks it lost
+    svy_loop(20);
+    CHECK_EQ(fusb302::session() != before, true);
+    CHECK_EQ(survey::running(), false);
+    svy_detach_and_reattach(500);
+    cmd_end_case();
+}
+
+void test_cmd_detach_ends_the_auto_read_between_epr_chunks() {
+    svy_world();
+    CHECK_EQ(svy_until([] { return fusb302::sink_status().epr_info != pd::EprInfo::None; }, 20000), true);   // the wire questions timed out
+    svy_loop(20);
+    // EPR_Source_Capabilities chunk 0 of a 32-byte list: the K2 asks for chunk 1.
+    g_txfifo.clear();
+    push_frame(0xE0, std::uint16_t(0x8000u | 0x0100u | 0x11u | (2u << 6) | (3u << 9) | (7u << 12)),
+               {0x912C8020u, 0x912C0881u, 0x912C0002u, 0x912C0002u, 0x912C0002u, 0x912C0002u, 0x00000002u});
+    for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(g_txfifo.empty(), false);             // the premise: the chunk request went out
+    CHECK_EQ(survey::running(), true);
+    push_frame(0xE0, std::uint16_t(0x8000u | 0x0100u | 0x11u | (2u << 6) | (4u << 9) | (2u << 12)), {0x00028820u, 0x00000000u});   // chunk 1 lands unread
+    svy_detach_and_reattach(10000);
+    cmd_end_case();
+}
+
+void test_cmd_detach_still_refuses_what_the_user_or_host_started() {
+    svy_world();
+    CHECK_EQ(svy_until([] { return usb_has("[SURVEY] done"); }, 30000), true);   // the auto read has been and gone
+    svy_loop(3000);
+    CHECK_EQ(fusb302::reread_start(pd::kRereadDefault), true);                  // `pd-reread`
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Busy));
+    CHECK_EQ(fusb302::reread_status().state == pd::RereadState::Running, true);
+    CHECK_EQ(fusb302::cmd_detached(), false);
+    CHECK_EQ(path_open(), false);
+    CHECK_EQ(svy_until([] { return fusb302::reread_status().state != pd::RereadState::Running; }, 20000), true);
+    svy_loop(100);
+    // A Refresh's survey (the user's press) runs the same questions on the same sequencer: still refused.
+    survey::on_refresh(rescan::Result::Asked, false);
+    g_usb.clear();
+    push_frame(0xE0, std::uint16_t(0x1001 | (2u << 6) | (5u << 9)), {0x0881912Cu});   // its Get_Source_Cap answered, and Requested again
+    for (int i = 0; i < 10; i++) { g_ms += 1; fusb302::service(); }
+    push_frame(0xE0, ctl_msg(3, 6), {});
+    push_frame(0xE0, ctl_msg(6, 7), {});
+    for (int i = 0; i < 30; i++) { g_ms += 1; fusb302::service(); }
+    CHECK_EQ(svy_until([] { return usb_has("[SURVEY] wire started"); }, 3000), true);
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Busy));
+    CHECK_EQ(survey::running(), true);
+    CHECK_EQ(path_open(), false);
+    cmd_end_case();
+}
+
+void test_cmd_detach_refuses_a_read_cable_in_steps() {
+    svy_world();
+    CHECK_EQ(fusb302::cable_scan_start(true), true);
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Busy));
+    CHECK_EQ(path_open(), false);
+    for (int i = 0; i < 3000 && fusb302::cable_scan_poll() == emk_scan::State::Running; i++) { g_ms += 1; fusb302::service(); }
+    (void)fusb302::cable_scan_finish();
+    CHECK_EQ(int(fusb302::cmd_detach({})), int(pd::CmdDetach::Done));
+    cmd_end_case();
+}
+
 int main() {
     test_run_rd_survives_the_passive_scan();
     test_trigger_refused_after_a_foreign_request_without_inline();   // first: g_sink keeps state across tests
@@ -8973,6 +9138,13 @@ int main() {
     test_cmd_detach_from_epr_stops_the_keepalive();
     test_cmd_detach_refuses_lone_reads_and_a_run_ends_it();
     test_cmd_detach_survives_the_releases_that_close_a_detach_gap();
+    test_cmd_detach_ends_the_auto_read_before_it_starts();
+    test_cmd_detach_ends_the_auto_read_before_its_first_message();
+    test_cmd_detach_ends_the_auto_read_waiting_for_an_answer();
+    test_cmd_detach_forgets_a_read_the_link_cut_before_it();
+    test_cmd_detach_ends_the_auto_read_between_epr_chunks();
+    test_cmd_detach_still_refuses_what_the_user_or_host_started();
+    test_cmd_detach_refuses_a_read_cable_in_steps();
     return test_report("test_fusb302_scan");
 }
 

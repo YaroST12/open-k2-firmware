@@ -7632,7 +7632,8 @@ def build_parser():
     _add_lease_args(sp)
     spds.add_parser("detach", help="take the Rd and Ra off the charger, as a pulled cable looks, and stay off until `pd attach` (or "
                                    "a run on the K2, or a reboot). From any contract, nothing is sent. Refused inline, during a run or "
-                                   "scan, on a K2 powered from that port or with a pinned Rd (--json: result, reason); exit 5 then, and "
+                                   "scan (the K2's own read after an attach is aborted instead), on a K2 powered from that port or with a "
+                                   "pinned Rd (--json: result, reason); exit 5 then, and "
                                    "on a firmware without it (result not-supported)")
     spds.add_parser("status", help="trigger engine state")
     si = sub.add_parser("identify-device", help="ask the attached device for its identity (idle CC only)")

@@ -260,7 +260,9 @@ millis() at the instant the line opened; the log line is `[PD] detach by command
 Black Box mark 10 (`cmd-detach`, a = 1 open, 0 Rd back, b = VBUS mV) is in the `k2_stream` trace. Refused (exit 5, `result`
 `refused` with `reason`): a sink inline, a run or scan owning the ports, a K2 powered from that port, a pinned Rd. Again while
 detached: `already detached`. A firmware without the command: `result` `not-supported`. `pd status` says `detached by command`,
-`state` has `pd_detached`. While detached, Identify, the cable read, re-read, lab listen and the debug pin are refused. Do not
+`state` has `pd_detached`. The charger read the K2 starts by itself after an attach (`[SURVEY] auto read`) does not
+refuse it: the detach aborts that read, and the next attach reads again. A re-read, Refresh, Identify or cable read someone
+asked for does refuse it. While detached, Identify, the cable read, re-read, lab listen and the debug pin are refused. Do not
 hold `+` meanwhile: the key puts a hardware Rd on the port side of the CC switches. Wait 2 s before `pd attach`, so the source
 sees the detach.
 

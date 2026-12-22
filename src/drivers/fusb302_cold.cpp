@@ -1910,13 +1910,14 @@ bool reread_start(std::uint8_t mask) {
     return true;
 }
 
-bool survey_wire_start(std::uint8_t mask) {
+bool survey_wire_start(std::uint8_t mask, bool auto_read) {
     if (inline_now() || g_st.legacy_only || g_st.active_cc == 0 || ident_running() || probe_running() || reread_running() ||
         g_st.prep.active() || sink().status().state != pd::SinkState::Ready || g_st.reread_log_pending)
         return false;
     const unsigned held = g_st.engine.caps.valid ? g_st.engine.caps.num_pdos : 0;
     g_st.reread_log_pending = true;
     g_st.reread_wire = true;
+    g_st.reread_auto = auto_read;
     pd::RereadOpts opts;
     opts.survey_order = true;
     opts.pace_ms = pd::kSurveyPaceMs;
@@ -2040,8 +2041,10 @@ std::uint32_t cmd_detached_ms() { return g_st.cmd_detached_at; }
 pd::CmdDetach cmd_detach(pd::CmdDetachFacts f) {
     f.detached = g_st.cmd_detached;
     f.inline_link = f.inline_link || inline_now() || downstream_now() || trigger_refusal() != pd::TriggerRefusal::None;
+    const bool own_read = g_st.reread_wire && g_st.reread_auto;   // the K2 asks on its own: cc_detach() aborts it
+    const bool cable_read = (g_st.retry.owner == Owner::Scan && (g_st.retry_lock != emk_retry::Lock::Off || g_st.retry.wait)) || cable_gap_running();
     f.busy = f.busy || g_st.run_owner || g_st.lh || g_st.listen.running() || ident_running() || g_st.ident_wait || probe_running() ||
-             reread_running() || g_st.vconn.state() != pd::VconnState::Off;
+             (reread_running() && !own_read) || cable_read || g_st.vconn.state() != pd::VconnState::Off;
     f.pinned = f.pinned || g_st.pin_rd != 0;
     const pd::CmdDetach r = pd::cmd_detach_verdict(f);
     if (r != pd::CmdDetach::Done) {

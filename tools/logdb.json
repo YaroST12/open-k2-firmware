@@ -1106,6 +1106,7 @@
   "1109": "[PD] detach by command: %s\n",
   "1110": "[PD] detach by command at %u ms: CC%u open, VBUS was %d mV\n",
   "1111": "[PD] detach ended at %u ms: Rd back on CC%u\n",
-  "1112": "[PD] refused: detached by command, `pd attach` ends it\n"
+  "1112": "[PD] refused: detached by command, `pd attach` ends it\n",
+  "1113": "[SURVEY] read stopped: pd detach\n"
  }
 }

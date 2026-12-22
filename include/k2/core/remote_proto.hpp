@@ -314,8 +314,8 @@
 //                                    attach`, a run or a reboot, the way a pulled cable looks; nothing is sent. Ends the lease and a
 //                                    held trigger. result = pd::CmdDetach: 0 detached now, 1 already (t_ms = when, vbus_mv 0); t_ms is
 //                                    the K2's millis() at the instant the line opened, vbus_mv the VBUS then. Refused with Busy and
-//                                    that one byte, nothing changed: 2 a sink inline, 3 a run or scan owns the ports, 4 the K2 is
-//                                    powered from this port, 5 pinned Rd. An older firmware answers UnknownCmd (detach by reboot).
+//                                    that one byte, nothing changed: 2 a sink inline, 3 a run or scan owns the ports (the
+//                                    attach's own auto read does not: it is aborted), 4 the K2 is powered from this port, 5 pinned Rd. An older firmware answers UnknownCmd (detach by reboot).
 //                                    PD_TRIGGER_STATUS (byte 33) and GET_STATE (survey_flags bit 7) say "detached by command".
 //   0x46 USB_LINK    req -            rsp family(1) tbt(1) conf(1) source(1) flags(1) mbps(4) text(rest)
 //                                    USB / Thunderbolt link classified from sniffed PD (k2/pd/usb_link.hpp); see UsbLinkSnapshot.
