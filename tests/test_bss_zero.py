@@ -13,6 +13,15 @@ USE = re.compile(r"(\w+)(?:\[[^\]]*\])*\s+K2_BSS_INIT\(((?:[^()]|\([^()]*\))*)\)
 ZERO = re.compile(r"(0[uUlL]*|0\.0?f?|false|nullptr|\{\})$")
 ENUM = re.compile(r"\benum\s+(?:class\s+|struct\s+)?(\w+)?\s*(?::\s*[\w:]+\s*)?\{([^}]*)\}")
 
+# Members left unconstructed on ARM: K2_BSS_OBJ(Type, name) and "union { Type name; };".
+OBJ = re.compile(r"\bK2_BSS_OBJ\(([^;]+?),\s*(\w+)(?:\[[^\]]*\])?\)\s*;")
+UNION = re.compile(r"\bunion\s*\{\s*(?:mutable\s+)?([\w:<>, +]+?)\s+(\w+)\s*;\s*\}\s*;")
+UNREAD = {
+    "card_": "ui_charger_test.cpp: save_card assigns Card{} first",
+    "steps_": "charger_test.cpp: read below count_ only",
+    "idx_": "report_card_store.hpp: read below the entry count only",
+}
+
 # member: the code that writes it before its first read.
 WRITTEN_FIRST = {
     "pd_retry_": "charger_test.cpp: reset_run_state, begin_unit, build",
@@ -91,6 +100,17 @@ class BssZero(unittest.TestCase):
         self.assertGreater(uses, 500)
         self.assertEqual(bad, [], "0 on the device, not the written value: use a plain '= v'")
         self.assertEqual(set(WRITTEN_FIRST) - seen, set(), "stale entries of WRITTEN_FIRST")
+
+    def test_every_unconstructed_type_has_its_zero_default_checked(self):
+        checked = {t.split("::")[-1] for t in re.findall(r"\bZERO\(([\w:<>]+)\);", (ROOT / "tests/test_bss_obj_zero.cpp").read_text())}
+        used = {}
+        for path, text in self.texts.items():
+            code = re.sub(r"//[^\n]*", "", text)
+            for m in list(OBJ.finditer(code)) + list(UNION.finditer(code)):
+                used.setdefault(m.group(1).split("::")[-1], []).append((path.relative_to(ROOT), m.group(2)))
+        self.assertGreater(len(used), 15)
+        missing = [f"{p}: {name} ({t})" for t, uses in used.items() if t not in checked for p, name in uses if name not in UNREAD]
+        self.assertEqual(missing, [], "add ZERO(type) to tests/test_bss_obj_zero.cpp")
 
     def test_the_arena_memset_keeps_its_flag(self):
         push = (ROOT / "include/k2/ui/page_arena.hpp").read_text()
