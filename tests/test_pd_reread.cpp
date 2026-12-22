@@ -377,6 +377,32 @@ void test_modes_asks_at_most_the_first_three_svids() {
     CHECK_EQ(g.r.status().state == RereadState::Done, true);
 }
 
+// Thunderbolt and DisplayPort are asked first, wherever the list puts them; a silent one is named (bit 0 TB, bit 1 DP).
+void test_modes_asks_dp_and_tb_first_and_names_the_silent_ones() {
+    Rig g; RereadOpts o; o.survey_order = true;
+    g.start(kRereadModes, 2, 6, false, o);
+    g.set_svids({0x1234, 0x5678, 0x9ABC, 0x8087, 0xFF01});
+    CHECK_EQ(g.next(), true);
+    CHECK_EQ(g.sent[0].data[2], 0x01); CHECK_EQ(g.sent[0].data[3], 0xFF);
+    modes_ack(g, 0xFF01);
+    CHECK_EQ(g.next(), true);
+    CHECK_EQ(g.sent[1].data[2], 0x87); CHECK_EQ(g.sent[1].data[3], 0x80);
+    for (unsigned t = 0; t < 2 * kRereadRespMs && g.sent.size() < 3; t += 10) g.step();
+    CHECK_EQ(g.r.status().modes_silent, 1);
+    CHECK_EQ(g.sent[2].data[2], 0x34);
+    modes_ack(g, 0x1234, 2);
+    CHECK_EQ(g.r.status().state == RereadState::Done, true);
+    CHECK_EQ(g.sent.size(), 3u);
+    CHECK_EQ(g.r.status().modes_silent, 1);
+    g.start(kRereadModes, 2, 6, false, o);   // a new run starts clean
+    CHECK_EQ(g.r.status().modes_silent, 0);
+    g.set_svids({0xFF01});
+    CHECK_EQ(g.next(), true);
+    g.step();
+    for (unsigned t = 0; t < 2 * kRereadRespMs && g.r.running(); t += 10) g.step();
+    CHECK_EQ(g.r.status().modes_silent, 2);
+}
+
 void test_notsup_mask_tells_refusal_from_silence() {
     Rig g; RereadOpts o; o.survey_order = true;
     g.start(kRereadIdentity | kRereadSvids | kRereadCapsExt | kRereadMfrInfo, 2, 6, false, o);
@@ -524,6 +550,7 @@ int main() {
     test_survey_order_identity_svids_modes_capsext_mfr();
     test_modes_outcome_follows_the_svid_answers();
     test_modes_asks_at_most_the_first_three_svids();
+    test_modes_asks_dp_and_tb_first_and_names_the_silent_ones();
     test_notsup_mask_tells_refusal_from_silence();
     test_a_failed_transmit_is_silence_not_refusal();
     test_pd2_source_skips_both_extended_steps();

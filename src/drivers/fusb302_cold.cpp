@@ -2367,6 +2367,9 @@ void log_vdm(std::uint16_t header, std::span<const std::uint8_t> payload) {
     const pd::VdmInfo& v = (header >> 8) & 1 ? g_st.engine.vdm : g_st.engine.sink_vdm;
     K2LOG("[VDM] hdr=0x%08X SVID=0x%04X (%s) type=%u cmd=%u\n", unsigned(hdr), unsigned(hdr >> 16),
                 pd::svid_name(hdr >> 16).c_str(), cmd_type, cmd);
+    if (cmd_type == 1 && cmd == 3)   // Discover Modes: the mode VDOs as sent
+        for (std::size_t i = 4; i + 3 < payload.size(); i += 4)
+            K2LOG("[VDM] Mode %d=0x%08X\n", int(i / 4), unsigned(k2::le::get32(&payload[i])));
     if (cmd_type != 1 || (hdr >> 16) != pd::kSvidPd) return;
     if (cmd == 1 && v.identity.valid) {
         K2LOG("[VDM] Identity: VID=0x%04X (%s) PID=0x%04X bcd=0x%04X%s%s\n", v.identity.vid,
@@ -2453,6 +2456,7 @@ void reread_housekeeping(std::uint32_t now) {
     if (!reread_running() && g_st.reread_log_pending) {
         g_st.reread_log_pending = false;
         const pd::RereadStatus& rs = reread().status();
+        g_st.engine.usb.on_modes_silent(rs.modes_silent);
         const unsigned held = g_st.engine.caps.valid ? g_st.engine.caps.num_pdos : 0;
         pdtrace::mark(pdtrace::kMarkReread, std::uint16_t(0x8000 | (rs.skipped_mask << 8) | rs.ok_mask),
                       std::uint16_t((rs.avs_seen ? 0x8000 : 0) | (rs.caps_rx << 8) | rs.pdos_last));
