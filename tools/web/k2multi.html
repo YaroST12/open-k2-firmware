@@ -5323,6 +5323,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
       var shift = (sync.boots || []).reduce(function (a, b) { return a + b.shift_ms; }, 0);
       var items = [["K2 port", u.id], ["Chip", u.chip + (u.hw ? " (" + u.hw + ")" : "")], ["Firmware", u.firmware],
                    ["Charger", chargerText(u.charger)], ["Sync spread", num(sync.spread_ms, 1) + " ms"]];
+      if (u.cable && u.cable !== "none") items.push(["Cable presented", u.cable + (u.cable_read ? ", read by the charger" : ", not read by the charger")]);
+      else if (u.cable) items.push(["Cable presented", "none"]);
       if (u.detach_with) items.push(["Detaches with", u.detach_with]);
       if (shift && Math.abs(shift) >= sync.spread_ms) items.push(["K2 clock moved", num(shift, 0) + " ms against the PC (mapped)"]);
       s += '<section class="ucard u-' + name + '"><h2><i class="key"></i>Unit ' + esc(unitName(d, name)) + "</h2><dl>" +

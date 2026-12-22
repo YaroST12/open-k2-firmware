@@ -104,7 +104,10 @@
     if (u.length === 1) s = table(b, levels, u[0], null, {});
     else if (u.length === 2) s = table(b, levels, u[0], u[1], {});
     else levels.forEach(function (l) { var fixed = {}; fixed[u[2]] = l; s += table(b, levels, u[0], u[1], fixed); });
-    return '<div class="maps">' + s + "</div>";
+    var cables = b.cables || {}, with_ = u.some(function (x) { return cables[x] && cables[x] !== "none"; });
+    var note = with_ ? '<p class="k-note cables">Cable presented: ' +
+      esc(u.map(function (x) { return b.names[x] + " " + (cables[x] || "none"); }).join(", ")) + ".</p>" : "";
+    return note + '<div class="maps">' + s + "</div>";
   }
   // the offers behind one state, per port and variant
   function stateHtml(b, i) {

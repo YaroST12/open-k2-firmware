@@ -159,7 +159,7 @@ class Explorer(rig.Rig):
     def words_for(self, unit, action):
         """The k2_remote words of an action; an ask picks from the list the K2 holds now."""
         if action == "attach":
-            return ["pd", "attach"]
+            return self.attach_words(unit)
         if action == "release":
             return list(rig.BACK_TO_5V)
         if action == "detach":
@@ -200,6 +200,7 @@ class Explorer(rig.Rig):
                     raise
             quiet, ms = self.settle()
             extra = {"settled": quiet, "settle_ms": ms}
+            self.note_cables()
         finally:
             self.step_row(self.n, dict(step, **extra, **self.gone()), "done", cmd, rc)
         return rc == 0
@@ -360,6 +361,7 @@ class Explorer(rig.Rig):
             rc = 0
             quiet, ms = self.settle()
             extra = {"settled": quiet, "settle_ms": ms, **({"refused": refused} if refused else {})}
+            self.note_cables()
         finally:
             self.step_row(self.n, dict(step, **extra, **self.gone()), "done", [" ".join(w) for w in words], rc)
         return True

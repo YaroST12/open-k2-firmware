@@ -468,6 +468,31 @@ class Stops(unittest.TestCase):
         self.assertTrue(any("left the charger by itself" in n for n in d["notes"]), d["notes"])
         self.assertEqual(env.held, set())
 
+    def cables(self, name, *extra):
+        env = SimEnv("even")
+        env.needs_cable, env.has_cable = True, {"1-1", "1-2"}
+        rc, env, said, d, b = run("even", self.tmp / name, *extra, env=env)
+        self.assertEqual((rc, d["status"]), (0, "ok"), d["reason"])
+        return env, d, b
+
+    def test_the_cable_the_ports_presented_is_said(self):
+        env, d, b = self.cables("all", "--cable", "epr-50v")
+        self.assertEqual(b["cables"], {"A": "EPR 50V 5A", "B": "EPR 50V 5A"})
+        self.assertEqual(b["findings"][0], "Every port presented the EPR 50V 5A cable (the K2's own e-marker, no real cable). "
+                                           "The charger read it on A and B.")
+        alone = next(s for s in b["states"] if s["text"] == "A idle at 5 V")
+        self.assertIn("fixed 20 V 5 A", alone["variants"][0]["offers"]["A"])
+        self.assertEqual(set(env.cable.values()), {"none"}, "taken off at the end")
+        env, d, b = self.cables("none")
+        self.assertNotIn("cable", " ".join(b["findings"]))
+        alone = next(s for s in b["states"] if s["text"] == "A idle at 5 V")
+        self.assertIn("fixed 20 V 3 A", alone["variants"][0]["offers"]["A"])
+
+    def test_ports_with_different_cables_are_never_compared_without_saying_so(self):
+        env, d, b = self.cables("one", "--cable-a", "epr-50v")
+        self.assertTrue(b["findings"][0].startswith("The ports did not present the same cable (A: EPR 50V 5A, B: none)"),
+                        b["findings"][0])
+
     def test_a_refusal_in_a_race_is_recorded_and_the_walk_goes_on(self):
         env = SimEnv("even")
         pair, turned = env.pair, []

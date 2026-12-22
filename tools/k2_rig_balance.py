@@ -1229,6 +1229,22 @@ LIMIT = ("The K2s draw no current. A charger that re-balances on measured curren
          "what it does on attach, on a request and on a leave.")
 
 
+def _find_cables(units, names):
+    """Which built-in cable each port presented, when any did: nothing here is compared across cables without it."""
+    said = {u: (units[u].get("cable", "none"), units[u].get("cable_read")) for u in names}
+    if all(c == "none" for c, _ in said.values()):
+        return []
+    if len({c for c, _ in said.values()}) > 1:
+        each = ", ".join(f"{names[u]}: {c}" for u, (c, _) in said.items())
+        out = f"The ports did not present the same cable ({each}), so a difference between them may come from that."
+    else:
+        out = f"Every port presented the {next(iter(said.values()))[0]} cable (the K2's own e-marker, no real cable)."
+    for read, verb in ((True, "read it"), (False, "did not read it")):
+        which = [names[u] for u, (c, r) in said.items() if c != "none" and bool(r) == read]
+        out += f" The charger {verb} on {_and(which)}." if which else ""
+    return [out]
+
+
 def analyse(data, rows):
     """rig.json and the rows of rig.jsonl -> balance.json."""
     names = {u: (m.get("port_name") or u) for u, m in sorted(data.get("units", {}).items())}
@@ -1240,7 +1256,7 @@ def analyse(data, rows):
     arrows = _arrows(transitions, observations, where)
     timing = _timing(transitions, names)
     races = _races(transitions, observations, states, names)
-    findings = []
+    findings = _find_cables(data.get("units", {}), names)
     unsettled = [t for t in transitions if not t["settled"]]
     if unsettled:
         findings.append(f"{len(unsettled)} step{'s were' if len(unsettled) > 1 else ' was'} still changing after 15 s: "
@@ -1276,7 +1292,9 @@ def analyse(data, rows):
     others = [g for g in timing if g["role"] == "other"]
     if others and all(set(g["methods"]) == {"nothing"} for g in others):
         findings.append(f"No step changed anything on another port ({sum(g['n'] for g in others)} chances).")
+    cables = {u: data["units"][u].get("cable", "none") for u in names}
     return {"units": list(names), "names": names, "limit": LIMIT, "findings": findings, "run": data.get("balance_run"),
+            "cables": cables,
             "command_lag_ms": {"median": round(lag[0] * 1000), "spread": round(lag[1])},
             "states": states, "splits": splits, "arrows": arrows, "timing": timing, "races": races, "transitions": transitions}
 

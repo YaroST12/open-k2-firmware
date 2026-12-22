@@ -974,6 +974,11 @@ python3 tools/k2_rig.py watch --a <id> --b <id> --out $PWD/runs/<name> [--web]  
 python3 tools/k2_rig.py balance --a <id> --b <id> [--c <id>] --name-a C1 --name-b C2 --out $PWD/runs/<name> [--web]
 ```
 
+- A K2 straight in a charger port has no 5 A cable, so the charger offers 3 A at most. `--cable NAME` (a built-in by id or
+  name, such as `epr-50v`; `--cable-a`, `--cable-b`, `--cable-c` for one unit) makes each K2 present that e-marker on its
+  top plug at every attach (`pd attach --cable`); the default is `none`, and the end of the run takes the cable off.
+  Refused when a unit's firmware lacks it. The report, `balance.json` and the page say per unit which cable it presented
+  and whether the charger read it; compare runs only with the same cables.
 - Refused before anything is sent: one id twice, an absent, busy or inline K2, a K2 in the bootloader, one with a pinned
   CC line, an `--out` that already holds a run.
 - Every scenario starts with every unit detached, so the first offers seen are the un-split ones: `pd detach`, or on

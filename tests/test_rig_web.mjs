@@ -297,6 +297,13 @@ test("power map: a cell with two ports in use leads with the total, and a varian
   assert.doesNotMatch(B.mapHtml(b).split("</td>").find((c) => c.includes("B off")) || "", /total/);
 });
 
+test("power map: says which cable each port presented, and nothing when none did", () => {
+  const b = balance();
+  assert.doesNotMatch(B.mapHtml(b), /Cable presented/);
+  b.cables = { A: "EPR 50V 5A", B: "none" };
+  assert.match(B.mapHtml(b), /Cable presented: [^<]+ EPR 50V 5A, [^<]+ none\./);
+});
+
 test("three ports give one map per state of the third", () => {
   const b = balance();
   b.units.push("C");

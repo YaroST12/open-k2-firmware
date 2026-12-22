@@ -291,6 +291,9 @@ class FakeEnv:
         self.pinned, self.stays_powered, self.epr_list = set(), False, False
         self.held = set()                  # K2s holding a contract the host asked for: `state` says pd-hold
         self.unused = {}                   # K2s after a bare `pd release`: when the K2 takes its Rd off by itself
+        self.has_cable = set()             # K2s whose firmware presents a built-in cable
+        self.cable, self.sop = {}, set()   # the one each presents, and on which the charger has read it
+        self.reads_cable = True
 
     def list_k2s(self):
         return self.k2s
@@ -335,9 +338,32 @@ class FakeEnv:
         self.recorders.append(FakeRecorder(self, port))
         return self.recorders[-1]
 
+    def present(self, port, words):
+        """`pd attach --cable X` -> (plain words or None when refused, the cable changed)."""
+        if words[:3] != ["pd", "attach", "--cable"]:
+            return words, False
+        if port not in self.has_cable:
+            return None, False
+        want = "none" if words[3] == "none" else rig.kr.BUILTIN_LABELS[rig.kr.parse_builtin(words[3])]
+        changed = self.cable.get(port, "none") != want
+        self.cable[port] = want
+        if changed:
+            self.sop.discard(port)
+        if want != "none" and self.reads_cable:
+            self.sop.add(port)
+        return words[:2], changed
+
+    def cable_status(self, port):
+        if port not in self.has_cable:
+            return {}
+        return {"cable": self.cable.get(port, "none"), "cable_asked": int(port in self.sop)}
+
     def run(self, port, words):
         self.log.append((port, " ".join(words)))
         self.t += 0.1
+        words, changed = self.present(port, words)
+        if words is None:
+            return 5, None, "refused: --cable is not supported by this firmware"
         if port in self.mute and words[0] in ("pd", "lease"):
             return 4, None, "no reply"
         if self.fail_on and self.fail_on[:2] == (port, words[1] if len(words) > 1 else words[0]):
@@ -362,8 +388,10 @@ class FakeEnv:
         if words == ["lease"]:
             return 0, {"armed": False, "ended": "none"}, ""
         if words == ["pd", "status"]:
-            return 0, {"state": "ready", "held": True, "pos": self.pos[port], "mv": 5000, "ma": 3000, "pin": int(port in self.pinned)}, ""
-        self.holding(port, words)
+            return 0, {"state": "ready", "held": True, "pos": self.pos[port], "mv": 5000, "ma": 3000, "pin": int(port in self.pinned),
+                       **self.cable_status(port)}, ""
+        if not changed:   # another cable is a fresh attach, not a Request on the one that stands
+            self.holding(port, words)
         if words[:2] == ["pd", "request"]:
             pos = int(words[2])
             self.contract(port, pos)
@@ -425,6 +453,8 @@ class FakeEnv:
 
     def reboot(self, port):
         self.boot[port] += 1
+        self.cable.pop(port, None)
+        self.sop.discard(port)
         if not self.stays_powered:
             self.vbus[port] = 0
         self.t += 8
@@ -544,6 +574,48 @@ class Runner(unittest.TestCase):
             self.assertIn("pd request 1", words)
             self.assertEqual(words.count("pd release"), 1)
             self.assertEqual(words[-1], "pd release")
+
+    def test_a_cable_is_refused_on_firmware_without_it(self):
+        for has in (set(), {"1-1"}):   # one K2 without it is enough
+            self.env.has_cable = has
+            self.assertEqual(self.go("--cable", "epr-50v"), 2, has)
+            self.assertEqual(self.sent(), [])
+            self.assertEqual(self.env.recorders, [])
+
+    def test_a_cable_nobody_knows_is_refused(self):
+        self.env.has_cable = {"1-1", "1-2"}
+        for extra in (["--cable", "gold"], ["--cable-b", "saved:3"], ["--cable-c", "epr-50v"]):
+            self.assertEqual(self.go(*extra), 2, extra)
+        self.assertEqual(self.env.log, [])
+
+    def test_every_attach_names_the_cable_and_the_end_takes_it_off(self):
+        self.env.has_cable = self.env.has_detach = {"1-1", "1-2"}
+        self.assertEqual(self.go("--cable", "epr-50v", "--cable-b", "none", scenario="join-leave"), 0, self.rig_json()["reason"])
+        for port, cable in (("1-1", "1"), ("1-2", "none")):
+            attaches = [w for p, w in self.env.log if p == port and w.startswith("pd attach")]
+            self.assertEqual(attaches[:-1], [f"pd attach --cable {cable}"] * (len(attaches) - 1), port)
+            self.assertEqual(attaches[-1], "pd attach --cable none", port)
+            self.assertEqual(self.env.cable[port], "none")
+        self.assertEqual(self.env.held, set())
+        units = self.rig_json()["units"]
+        self.assertEqual((units["A"]["cable"], units["A"]["cable_read"]), ("EPR 50V 5A", True))
+        self.assertEqual((units["B"]["cable"], units["B"].get("cable_read")), ("none", None))
+        report = (self.out / "report.md").read_text()
+        self.assertIn("cable presented: EPR 50V 5A (the charger read it)", report)
+        self.assertIn("cable presented: none;", report)
+
+    def test_no_cable_is_said_to_firmware_that_has_them(self):
+        self.env.has_cable = {"1-1"}
+        self.assertEqual(self.go(), 0, self.rig_json()["reason"])
+        attaches = {p: {w for q, w in self.env.log if q == p and w.startswith("pd attach")} for p in ("1-1", "1-2")}
+        self.assertEqual(attaches, {"1-1": {"pd attach --cable none"}, "1-2": {"pd attach"}})
+
+    def test_a_cable_the_k2_does_not_present_fails_the_run(self):
+        self.env.has_cable = {"1-1", "1-2"}
+        status = self.env.cable_status
+        self.env.cable_status = lambda port: dict(status(port), cable="none")
+        self.assertEqual(self.go("--cable", "epr-50v"), 1)
+        self.assertIn("presents cable 'none', not EPR 50V 5A", self.rig_json()["reason"])
 
     def test_a_reboot_nobody_asked_for_fails(self):
         self.env.on_request = lambda port, pos: self.env.reboot("1-1")

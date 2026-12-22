@@ -52,6 +52,7 @@ class SimEnv(FakeEnv):
         self.vbus = {p: 0 for p in PORTS}
         self.flip = 0
         self.held = set()
+        self.needs_cable = False                       # over 3 A only with an e-marked cable on the port
         self.let_go, self.low, self.window, self.joins = {}, False, 4.0, 0   # policy "history": each release, what the join found, how long one counts
 
     # -- time --
@@ -126,7 +127,7 @@ class SimEnv(FakeEnv):
                 self.low = self.want[first] > 5000 or when - self.let_go.get(first, -1e9) < self.window
         delay = 0.3 if joined else 2.0 if self.policy == "dip" else 0.9
         for port, watts in self.watts().items():
-            words = offers(watts)
+            words = self.offers_for(port, watts)
             if port == actor and joined:
                 continue                                    # its first list comes with its attach
             changed = words != self.list[port]
@@ -146,8 +147,14 @@ class SimEnv(FakeEnv):
             return
         self.flip += 1
         for port, watts in self.watts().items():
-            self.tell(port, when, offers(watts - self.flip % 2 * 5))
+            self.tell(port, when, self.offers_for(port, watts - self.flip % 2 * 5))
         self.at(when + 0.6, self.churn)
+
+    def offers_for(self, port, watts):
+        words = offers(watts)
+        if self.needs_cable and self.cable.get(port, "none") == "none":   # no e-marked cable: 3 A at most
+            words = [fixed(mv, min(ma, 3000)) for mv, ma in map(ma_mv, words)]
+        return words
 
     def tell(self, port, when, words):
         """A new list, the K2's Request for the level it holds, and PS_RDY."""
@@ -207,7 +214,7 @@ class SimEnv(FakeEnv):
             self.want[port] = 5000
             self.rebalance(t, port, True)
             self.at(t + 0.05, lambda u: self.volts(port, u, 5000))
-            self.at(t + 0.2, lambda u: self.tell(port, u, offers(self.watts()[port])))
+            self.at(t + 0.2, lambda u: self.tell(port, u, self.offers_for(port, self.watts()[port])))
         self.k2log(port, when, "[RMT] pd attach target_mv=5000 target_ma=0")
         self.at(when + 0.4, rd_on)
 
@@ -235,6 +242,8 @@ class SimEnv(FakeEnv):
         self.rebalance(when, port, False)
 
     def reboot(self, port):
+        self.cable.pop(port, None)
+        self.sop.discard(port)
         self.unplug(port, self.t, mark=False)
 
         def back(when):
@@ -252,6 +261,13 @@ class SimEnv(FakeEnv):
 
     def run(self, port, words):
         self.flush()
+        words, changed = self.present(port, words)
+        if words is None:
+            self.log_call(port, ["pd", "attach", "--cable"])
+            return 5, None, "refused: --cable is not supported by this firmware"
+        if changed and port in self.on:   # another cable is a fresh attach
+            self.on.remove(port)
+            self.rebalance(self.t, port, False)
         if port in self.mute or (self.fail_on and self.fail_on[:2] == (port, words[1] if len(words) > 1 else words[0])):
             return super().run(port, words)
         if words == ["pdos"]:
@@ -267,7 +283,7 @@ class SimEnv(FakeEnv):
             self.holding(port, words)
         if words == ["pd", "status"]:
             self.log_call(port, words)
-            return 0, {"state": "ready", "held": False, "pos": 0, "mv": 0, "ma": 0, "pin": 0}, ""
+            return 0, {"state": "ready", "held": False, "pos": 0, "mv": 0, "ma": 0, "pin": 0, **self.cable_status(port)}, ""
         if words == ["pd", "attach"]:
             self.log_call(port, words)
             if port not in self.on or not self.vbus[port]:
