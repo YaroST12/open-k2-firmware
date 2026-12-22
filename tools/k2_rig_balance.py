@@ -1302,6 +1302,8 @@ def analyse(data, rows):
 def report_lines(b):
     """The balance part of report.md."""
     md = ["## Balance", "", f"- limit: {b['limit']}"]
+    if b.get("summary"):
+        md.append(f"- in short: {b['summary']['headline']}. {b['summary']['lead']}".rstrip())
     run = b.get("run")
     if run:
         md.append(f"- walk: seed {run['seed']}, "

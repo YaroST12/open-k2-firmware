@@ -8,8 +8,8 @@
   k2_rig.py run ... --c 1-1.4 --name-a C1 --name-b C2 --name-c A    a third unit, and the charger's port names
   k2_rig.py watch --a 1-1.2 --b 1-1.3 --out runs/rig [--web]  attach at 5 V and record until Ctrl-C
   k2_rig.py balance --a 1-1.2 --b 1-1.3 --name-a C1 --name-b C2 --out runs/bal [--web] [--dry-run]
-                    walk every port state, measure how the charger re-balances (balance.json)
-  k2_rig.py report runs/rig                  rebuilds rig.jsonl, rig.json and report.md, no hardware
+                    walk every port state, measure how the charger re-balances (balance.json, view.html)
+  k2_rig.py report runs/rig                  rebuilds rig.jsonl, rig.json, balance.json, report.md and view.html, no hardware
   k2_rig.py view runs/rig                    writes view.html: every port on one time axis, opens by double click
   k2_rig.py run ask-both ... --web [--port N]   serves that page on 127.0.0.1 while the run goes
 
@@ -36,6 +36,7 @@ if __name__ == "__main__":   # k2_rig_explore imports this module: it must get t
 import k2_lock  # noqa: E402
 import k2_remote as kr  # noqa: E402
 import k2_rig_balance as balance  # noqa: E402
+import k2_rig_model  # noqa: E402
 import k2_rig_web  # noqa: E402
 import k2_select  # noqa: E402
 import k2_stream  # noqa: E402
@@ -453,7 +454,7 @@ def collect(out, run):
     data["outline"] = outline(data)
     if run.get("balance"):
         data["balance_run"] = run["balance"]
-    data["balance"] = balance.analyse(data, merged)
+    data["balance"] = k2_rig_model.extend(balance.analyse(data, merged), data["units"])
     return data, merged
 
 
@@ -1222,6 +1223,7 @@ def main(argv=None, env=None):
             env.say(str(k2_rig_web.write_view(a.out, *collect(a.out, load_run(a.out)))))
         else:
             env.say(f"{Path(a.out) / 'report.md'}: {build(a.out)['status']}")
+            env.say(f"view: {k2_rig_web.write_view(a.out, *collect(a.out, load_run(a.out)))}")
         return 0
     if a.cmd not in ("run", "watch", "balance"):
         ap.print_help()
@@ -1304,6 +1306,11 @@ def main(argv=None, env=None):
     env.say(f"{d['status']}: {out / 'report.md'}" + (f" ({d['reason']})" if d["reason"] else ""))
     if server:
         show_end(env, server, out)
+    elif a.cmd == "balance":
+        try:
+            env.say(f"view: {k2_rig_web.write_view(out, *collect(out, load_run(out)))}")
+        except Exception as e:   # noqa: BLE001 - the run's result stands without its page
+            print(f"k2_rig: view.html not written: {type(e).__name__}: {e}", file=sys.stderr)
     return 0 if d["status"] in ("ok", "stopped") else 1
 
 
