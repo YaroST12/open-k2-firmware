@@ -1275,7 +1275,7 @@ constinit SelftestLine g_stl{};
 }  // namespace
 
 void selftest_feed(const char* p, std::uint32_t n) {
-    idle_hw::request(true, systick::millis());   // typed input is a command: wake the screen, full clock
+    idle_hw::request(true, systick::millis());   // typed input is a command: wake the screen, out of the 60 MHz clock
     for (std::uint32_t i = 0; i < n; i++) {
         const char c = p[i];
         if (c != '\r' && c != '\n') {

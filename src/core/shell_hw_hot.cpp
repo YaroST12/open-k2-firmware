@@ -52,7 +52,7 @@ void poll() {
     if (g_st.silent_until && static_cast<std::int32_t>(systick::millis() - g_st.silent_until) >= 0) silent_end();
     std::array<char, 32> buf;
     for (std::uint32_t n; (n = tud_cdc_read(buf.data(), buf.size())) > 0;) {
-        idle_hw::request(true, systick::millis());   // typed input is a command: wake the screen, full clock for the lab timing
+        idle_hw::request(true, systick::millis());   // typed input is a command: wake the screen, out of the 60 MHz clock
         for (std::uint32_t i = 0; i < n; i++) g_shell_ptr->feed(buf[i]);
     }
 #elif K2_SELFTEST

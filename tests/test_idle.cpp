@@ -656,7 +656,43 @@ static void test_backlight_write_waits_for_a_settled_panel() {
     CHECK_EQ(idle::backlight_write_due(true, 100, 30), true);
 }
 
+// The core clock: 120 MHz by default, 240 for cycle users and tools with a 2 s tail, 60 unattended, no slowdown inside PD traffic.
+static void test_clock_div() {
+    using namespace k2::idle;
+    ClockIn in;
+    in.now = kRunDiv;
+    in.since_boost_ms = 60000;
+    CHECK_EQ(clock_div(in), kRunDiv);
+    in.low_ok = true;
+    CHECK_EQ(clock_div(in), kLowDiv);
+    in.pd_negotiating = true;                 // 120 -> 60 waits for the exchange to end
+    CHECK_EQ(clock_div(in), kRunDiv);
+    in.now = kLowDiv;
+    in.low_ok = false;                        // but a raise never waits
+    CHECK_EQ(clock_div(in), kRunDiv);
+    in.busy = true;                           // a run starts
+    in.since_boost_ms = 0;
+    CHECK_EQ(clock_div(in), kFullDiv);
+    in.busy = false;
+    in.now = kFullDiv;
+    in.pd_negotiating = false;
+    in.since_boost_ms = kBoostHoldMs - 1;     // the tail
+    CHECK_EQ(clock_div(in), kFullDiv);
+    in.since_boost_ms = kBoostHoldMs;
+    in.pd_negotiating = true;                 // over, but a PD exchange is running: still 240
+    CHECK_EQ(clock_div(in), kFullDiv);
+    in.pd_negotiating = false;
+    CHECK_EQ(clock_div(in), kRunDiv);
+    in.forced = 8;                            // the bench override, also inside a run and a PD exchange
+    in.busy = true;
+    in.pd_negotiating = true;
+    CHECK_EQ(clock_div(in), 8);
+    in.cycle_user = true;                     // never over a cycle user
+    CHECK_EQ(clock_div(in), kFullDiv);
+}
+
 int main() {
+    test_clock_div();
     test_off_to_dim_on_vbus_relights_the_backlight();
     test_forced_off_then_active_at_the_same_level_relights();
     test_backlight_write_waits_for_a_settled_panel();

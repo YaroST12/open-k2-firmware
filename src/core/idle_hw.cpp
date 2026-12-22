@@ -7,10 +7,8 @@
 #include "k2/core/change_events.hpp"
 #include "k2/core/idle_cfg.hpp"
 #include "k2/core/log.hpp"
-#include "k2/core/stage_meter.hpp"
 #include "k2/drivers/fs_flash.hpp"
 #include "k2/drivers/crm.hpp"
-#include "k2/drivers/dpdm.hpp"
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/lcd.hpp"
 #include "k2/drivers/load.hpp"
@@ -43,6 +41,7 @@ struct ModuleState {
     std::uint32_t hold_until_ms{};
     std::uint32_t last_tick_ms{};
     std::uint32_t dirty_ms{};  // when it last changed
+    std::uint32_t boost_ms{};  // when the full clock was last needed
     // What /idle.cfg holds (or the defaults when it was missing). load_config() sets it at boot before anything reads it,
     // so it starts all zero (in .bss) instead of at Config's defaults.
     idle::Config saved{.dim_after_s = 0, .off_after_s = 0, .brightness = 0, .dim_brightness = 0, .wake_on_remote = false};
@@ -64,15 +63,16 @@ std::uint8_t blocked_mask(std::uint32_t now) {
     return m;
 }
 
-// The divider changes in one place: the stage meter's cycle windows restart (its microseconds assume 240 cycles each).
+// The divider changes in one place, with the LCD's wire idle. The cycle counter goes on across it (systick::cycles()).
 void apply_div(std::uint8_t n) {
     if (crm::hclk_div() == n) return;
+    lcd::finish();
     crm::set_hclk_div(n);
-    stage::meter.reset(dpdm::cycles(), systick::millis());
 }
 
-void full_clock() {
-    if (g_st.force_div == 0) apply_div(1);
+// Out of the unattended 60 MHz, at once; service() decides about the full clock.
+void run_clock() {
+    if (g_st.force_div == 0 && crm::hclk_div() > idle::kRunDiv) apply_div(idle::kRunDiv);
 }
 
 // The sink engine is mid-negotiation: Requesting, Transition, an EPR entry or an Abort (Idle, Ready and Failed are quiet).
@@ -118,13 +118,13 @@ void force_div(std::uint8_t n) {
 // A button wakes the machine and the clock goes up here, not at the next 20 ms service pass.
 bool press(std::uint32_t now) {
     const bool deliver = g_m.press(now);
-    full_clock();
+    run_clock();
     return deliver;
 }
 
 void touch(std::uint32_t now) {
     g_m.touch(now);
-    full_clock();
+    run_clock();
 }
 
 void request(bool state_changing, std::uint32_t now) {
@@ -132,12 +132,12 @@ void request(bool state_changing, std::uint32_t now) {
     g_m.remote_activity(now);
     g_st.hold = true;
     g_st.hold_until_ms = now + kClockHoldMs;
-    full_clock();
+    run_clock();
 }
 
 void pass_guard() {
-    if (crm::hclk_div() <= 1 || g_st.force_div != 0) return;
-    if (pdtrace::since_activity_ms() < kPassGuardMs || sink_in_flight()) full_clock();
+    if (crm::hclk_div() <= idle::kRunDiv || g_st.force_div != 0) return;
+    if (pdtrace::since_activity_ms() < kPassGuardMs || sink_in_flight()) run_clock();
 }
 
 Status status() {
@@ -190,7 +190,7 @@ void service(Ui& ui, bool boot_screen, std::uint32_t now) {
         g_st.waking = false;
         g_st.wait_paint = false;
     } else if (g_st.asleep && !g_st.waking) {
-        apply_div(1);
+        run_clock();
         lcd::panel_sleep(false);
         g_st.waking = true;
     }
@@ -206,14 +206,17 @@ void service(Ui& ui, bool boot_screen, std::uint32_t now) {
     if (idle::backlight_write_due(!g_st.asleep && !g_st.waking && !g_st.wait_paint && !ui.loop_probe_busy(), lcd::brightness(), target_bright))
         lcd::set_brightness(target_bright);
 
-    // The clock: the forced divider wins, else the low clock while the machine allows it and nothing needs timing. Off waits for
-    // the panel to be asleep; Dim waits for the wake repaint to finish. Ripple keeps full 240 MHz so ADC_CLK stays 15 MHz.
-    std::uint8_t want = 1;
-    if (g_st.force_div != 0) want = g_st.force_div;
-    else if (!ripple_boost && o.low_clock_ok && !g_st.waking && !g_st.wait_paint && (o.state != idle::State::Off || g_st.asleep) && blocked == 0)
-        want = kLowClockDiv;
-    if (want > 1 && ((blocked & ~kBlockHold) != 0 || ripple_boost)) want = 1;   // DWT or Ripple: never low, even forced
-    apply_div(want);
+    // The clock (idle::clock_div). The low one waits in Off for the panel to be asleep, in Dim for the wake repaint to finish.
+    idle::ClockIn ck;
+    ck.now = crm::hclk_div();
+    ck.forced = g_st.force_div;
+    ck.cycle_user = (blocked & ~kBlockHold) != 0 || ripple_boost;
+    ck.busy = in.busy;
+    if (ck.cycle_user || ck.busy) g_st.boost_ms = now;
+    ck.since_boost_ms = now - g_st.boost_ms;
+    ck.low_ok = o.low_clock_ok && !g_st.waking && !g_st.wait_paint && (o.state != idle::State::Off || g_st.asleep) && blocked == 0;
+    ck.pd_negotiating = in.pd_negotiating;
+    apply_div(idle::clock_div(ck));
 
     // Deferred save: one flash write per burst, never while a test owns the ports.
     if (g_st.dirty && !in.busy && now - g_st.dirty_ms >= kSaveDelayMs) {

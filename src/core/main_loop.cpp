@@ -343,7 +343,7 @@ void begin(Context& ctx) {
     if (k2::usbcfg::current.net) k2::http_server::service();
 #endif
     mark(Stage::Remote);
-    idle_hw::pass_guard();   // a low clock goes back to full speed at the first PD message or VBUS move
+    idle_hw::pass_guard();   // the unattended clock goes back to 120 MHz at the first PD message or VBUS move
     switch (c.remote.poll()) {
     case k2::RemoteEvent::Reboot:     c.reboot(); break;
     case k2::RemoteEvent::Screenshot:

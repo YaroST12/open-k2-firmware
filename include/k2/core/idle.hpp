@@ -25,8 +25,8 @@
 // force() pins the state for the bench (the remote "power" command): Active holds the screen awake, Dim and Off pin it down
 // until a press (which wakes and releases the pin) or force(Auto). Auto restarts the idle time.
 //
-// low_clock_ok tells the glue the HCLK divider may be raised: in Dim or Off, with no PD contract being negotiated and nothing
-// busy. Any activity above returns to Active in the same tick, so the clock is full again before the work is handled.
+// low_clock_ok tells the glue the 60 MHz clock is fine: in Dim or Off, with no PD contract being negotiated and nothing
+// busy. Any activity above returns to Active in the same tick, so the clock is up again before the work is handled (clock_div).
 //
 // All times are the 32-bit millisecond clock. The machine adds each tick's elapsed time to a saturating idle counter, so the
 // clock wrap is harmless and an idle period longer than the wrap never reads as activity. A stamp older than the last one
@@ -56,6 +56,29 @@ constexpr bool pd_settling(bool sink_in_flight, std::uint32_t since_pd_ms) { ret
 // Compare the level the PWM carries, not the one last asked for: sleeping the panel zeroes the PWM and a wake back to the same
 // level would otherwise never re-light it.
 constexpr bool backlight_write_due(bool settled, std::uint8_t on_pwm, std::uint8_t wanted) { return settled && on_pwm != wanted; }
+
+// The core clock as a divider of 240 MHz. 120 MHz is the everyday clock: the buses, the ADC and the LCD run as at 240 MHz
+// (crm.hpp), PD replies stay far inside their limits. 240 MHz is for what counts in microseconds or judges the charger's timing: a
+// D+/D- engine, a load pulse, a UART lab, Ripple, a tool that owns the ports; it stays kBoostHoldMs after the last of them, so
+// back-to-back steps never toggle it. 60 MHz is for an unattended K2 (Output::low_clock_ok).
+inline constexpr std::uint8_t kFullDiv = 1, kRunDiv = 2, kLowDiv = 4;
+inline constexpr std::uint32_t kBoostHoldMs = 2000;
+
+struct ClockIn {
+    std::uint8_t now = kFullDiv;    // the divider in force
+    std::uint8_t forced = 0;        // the bench override, 0 = automatic; a cycle user still wins
+    bool cycle_user = false;        // cycle timing or a shared timer runs (idle_hw::Block but the hold), or Ripple
+    bool busy = false;              // Inputs::busy
+    std::uint32_t since_boost_ms = 0;   // since cycle_user or busy was last seen
+    bool low_ok = false;            // Output::low_clock_ok and the glue's own conditions (panel asleep, no hold)
+    bool pd_negotiating = false;    // Inputs::pd_negotiating: a slower clock waits until it is over
+};
+constexpr std::uint8_t clock_div(const ClockIn& in) {
+    if (in.cycle_user) return kFullDiv;
+    if (in.forced != 0) return in.forced;
+    const std::uint8_t want = in.busy || in.since_boost_ms < kBoostHoldMs ? kFullDiv : in.low_ok ? kLowDiv : kRunDiv;
+    return in.pd_negotiating && want > in.now ? in.now : want;
+}
 
 struct Config {
     std::uint16_t dim_after_s = 60;        // 0 = never
