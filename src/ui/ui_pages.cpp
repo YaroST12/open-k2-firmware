@@ -984,22 +984,12 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     }
     out.tail_edit = focused && self->editing_;
     const std::span<char> tb(self->tail_, sizeof self->tail_);
-    auto set_tail = [&](std::string_view v, uint16_t color = kDim) {   // a runtime text: copied into the row's buffer
-        const std::size_t n = std::min(v.size(), tb.size());
-        std::copy_n(v.data(), n, tb.data());
-        out.tail = {tb.data(), n};
-        out.tail_color = color;
-    };
-    auto word = [&](std::string_view w, uint16_t color = kDim) {   // a constant (possibly packed) word: used in place
-        out.tail = w;
-        out.tail_color = color;
-    };
-    auto set_toggle = [&](bool on) {
-        out.tail = on ? "On"sv : "Off"sv;
-        out.tail_color = on ? kOk : kDim;
-    };
     const idle::Config &disp = idle_hw::config();
+    // The tail after the switch: a constant (possibly packed) word used in place, or a runtime text copied into the row's
+    // buffer; color goes with either.
+    std::string_view word;
     StrBuf<24> t;
+    std::uint16_t color = kDim;
     switch (row) {
     case K2Row::UsbLink:
         out.chevron = true;
@@ -1011,7 +1001,12 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
         strpack::assign_sv(out.tail, kRotNames[rotation_choice(*self->ctx_.ui)]);
         break;
     }
-    case K2Row::RotateButtons: set_toggle(self->ctx_.ui->rotate_buttons()); break;
+    case K2Row::RotateButtons: {
+        const bool on = self->ctx_.ui->rotate_buttons();
+        word = on ? "On"sv : "Off"sv;
+        if (on) color = kOk;
+        break;
+    }
     case K2Row::Smoothing: {
         const auto p = static_cast<unsigned>(power::smoothing_preset());
         const unsigned idx = p < smoothing::kPresetCount ? p : 0;
@@ -1042,38 +1037,41 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     case K2Row::Scrub: case K2Row::BootInfo: break;
     case K2Row::UsbState: {
         const usbcfg::Setting u = usbcfg::current;
-        if (!u.hid && !u.net && !u.webusb) word("off");   // the user turned USB off: nothing to configure
-        else if (self->live_.configured) word(K2_PSV("ready"));
-        else word(K2_PSV("not configured"), kCaution);
+        if (!u.hid && !u.net && !u.webusb) word = "off";   // the user turned USB off: nothing to configure
+        else if (self->live_.configured) word = K2_PSV("ready");
+        else word = K2_PSV("not configured"), color = kCaution;
         break;
     }
-    case K2Row::Resets: t.put_u32(self->live_.resets); set_tail(t.view()); break;
-    case K2Row::Isrs: t.put_u32(self->live_.isrs); set_tail(t.view()); break;
-    case K2Row::LogSent: t.put_u32(self->live_.log_sent); set_tail(t.view()); break;
-    case K2Row::LogDropped: t.put_u32(self->live_.log_dropped); set_tail(t.view(), self->live_.log_dropped ? kCaution : kDim); break;
+    case K2Row::Resets: t.put_u32(self->live_.resets); break;
+    case K2Row::Isrs: t.put_u32(self->live_.isrs); break;
+    case K2Row::LogSent: t.put_u32(self->live_.log_sent); break;
+    case K2Row::LogDropped:
+        t.put_u32(self->live_.log_dropped);
+        if (self->live_.log_dropped) color = kCaution;
+        break;
     case K2Row::Fusb: {
         // The last VCONN trip (the PD chip cut VCONN; cleared by the next VCONN cable read) holds after the subsystem faults.
         const uint8_t id = fusb302::device_id();
         const pd::VconnFault vf = fusb302::vconn_fault();
-        if (id == 0) word(K2_PSV("no answer"), kError);
-        else if (vf == pd::VconnFault::Ocp) word(K2_PSV("VCONN trip"), kError);
-        else if (vf == pd::VconnFault::OverTemp) word(K2_PSV("chip hot"), kError);
-        else { t.put(K2_P("ID 0x")).put_hex(id, 2); set_tail(t.view()); }
+        if (id == 0) word = K2_PSV("no answer");
+        else if (vf == pd::VconnFault::Ocp) word = K2_PSV("VCONN trip");
+        else if (vf == pd::VconnFault::OverTemp) word = K2_PSV("chip hot");
+        else { t.put(K2_P("ID 0x")).put_hex(id, 2); break; }
+        color = kError;
         break;
     }
     case K2Row::Rx:
         rx_row_text(self->live_.rx_count, self->live_.cc, t);
-        set_tail(t.view());
         break;
-    case K2Row::PollGap: t.put_u32(self->live_.poll_gap_max).put("ms"); set_tail(t.view()); break;
+    case K2Row::PollGap: t.put_u32(self->live_.poll_gap_max).put("ms"); break;
     case K2Row::Meter: {
         const bool on = self->ctx_.pm_online;
         if (on) strpack::assign_sv(out.tail, power::name(power::chip()));
-        else if (home::meter_starting(on, self->ctx_.now)) word("wait");   // still being found: not yet an error
-        else word(K2_PSV("missing"), kError);
+        else if (home::meter_starting(on, self->ctx_.now)) word = "wait";   // still being found: not yet an error
+        else word = K2_PSV("missing"), color = kError;
         break;
     }
-    case K2Row::Model: model_row_text(t); set_tail(t.view()); break;
+    case K2Row::Model: model_row_text(t); break;
     default: {   // a Memory row: the compact value; FS free takes the exception colour and says what to do
         const auto r = static_cast<memstat::Row>(i - static_cast<int>(K2Row::MemFirst));
         out.tail = {tb.data(), memstat::row_short(r, self->mem_, tb)};
@@ -1083,6 +1081,15 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
             out.note = {self->note_, memstat::footer_text(self->mem_, std::span<char>(self->note_, sizeof self->note_))};
         break;
     }
+    }
+    if (!t.empty()) {
+        const std::size_t n = std::min<std::size_t>(t.size(), tb.size());
+        std::copy_n(t.c_str(), n, tb.data());
+        word = {tb.data(), n};
+    }
+    if (!word.empty()) {
+        out.tail = word;
+        out.tail_color = color;
     }
 }
 
