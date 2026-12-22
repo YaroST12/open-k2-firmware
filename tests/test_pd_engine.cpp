@@ -116,6 +116,11 @@ static void test_epr_info_only() {
     CHECK_EQ(e.epr_info.pdos[10].max_mv, 48000);
     CHECK_EQ(e.caps.epr, false);
     CHECK_EQ(e.caps.num_pdos, 1);
+    e.on_message(Sop::Sop, 0x01 | (1u << 12) | (2u << 6), pl, 1);
+    CHECK_EQ(e.epr_info.num_pdos, 11);           // the same offer again keeps it
+    put_le32(pl, spr & ~(1u << 23));
+    e.on_message(Sop::Sop, 0x01 | (1u << 12) | (2u << 6), pl, 1);
+    CHECK_EQ(e.epr_info.valid, false);           // EPR withdrawn: gone
     e.epr_info_only = false;                     // the glue clears it once the sink is no longer asking
     e.on_message(Sop::Sop, hdr(kChunk0), {kChunk0 + 2, sizeof kChunk0 - 2}, 1);
     CHECK_EQ(e.caps.epr, true);                  // a list nobody asked for: the sniffer view, as before
