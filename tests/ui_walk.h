@@ -20,7 +20,7 @@ struct WalkDest {
 constexpr WalkDest kWalkDests[] = {
     {"Home", 0, true}, {"Detail", 1, true}, {"Charger", 2, true}, {"Lines", 3, false}, {"Settings", static_cast<uint8_t>(Page::Settings), true},
     {"Graphs", static_cast<uint8_t>(Page::Graphs), true},
-    {"Ripple", static_cast<uint8_t>(Page::Ripple), false},
+    {"Ripple", static_cast<uint8_t>(Page::Ripple), true},
     {"Connection", kPdPage, true}, {"Diag", kDiagPage, true},
     {"Trigger", kMenuPageBase + static_cast<uint8_t>(Menu::Trigger), true},
     {"PdTrigger", kMenuPageBase + static_cast<uint8_t>(Menu::PdTrigger), true},

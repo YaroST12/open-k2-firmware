@@ -373,7 +373,7 @@ void Ui::draw_toast_overlay(uint32_t now_ms) {
 // tests/test_ui_capture.cpp proves each entry: it compares the switch against a clean paint, in all four rotations.
 bool Ui::page_opaque(Page p, bool entering) const {
     switch (p) {
-    case Page::Home: case Page::Detail: case Page::Settings: case Page::Graphs: return true;
+    case Page::Home: case Page::Detail: case Page::Settings: case Page::Graphs: case Page::Ripple: return true;
     case Page::ChargerTest: return charger_test_.paints_opaque(entering);   // the stage decides what its paint covers
     default: return false;
     }

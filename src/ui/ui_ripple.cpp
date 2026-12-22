@@ -102,10 +102,19 @@ void RipplePage::draw_static() {
     } else {
         ContentViewport::Pause unscaled;
         const Surface &S = ctx_.screen;
-        if (!ctx_.blank) gfx_fill(S, 0, 0, S.w, S.h, kBg);
+        if (!ctx_.blank) ground_scope(S);
         reset_scope(S);
     }
     foot_elem_.invalidate();
+}
+
+// The ground of the scope view but for the plot, whose columns paint every pixel of theirs: the readout rows and the screen's edge
+// round the frame.
+void RipplePage::ground_scope(const Surface &S) {
+    gfx_fill(S, 0, 0, S.w, kFrameY, kBg);
+    gfx_fill(S, 0, kFrameY, kFrameX, static_cast<int16_t>(S.h - kFrameY), kBg);
+    gfx_fill(S, static_cast<int16_t>(S.w - 1), kFrameY, 1, static_cast<int16_t>(S.h - kFrameY), kBg);
+    gfx_fill(S, 0, static_cast<int16_t>(S.h - 1), S.w, 1, kBg);
 }
 
 void RipplePage::invalidate() {
