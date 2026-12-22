@@ -506,7 +506,11 @@ void panel_act(PanelSeq::Action a) {
 }
 }  // namespace
 
-void panel_poll() { panel_act(g_seq.poll(systick::millis())); }
+void panel_poll() {
+    const std::uint32_t now = systick::millis();
+    g_skip.heal(now);
+    panel_act(g_seq.poll(now));
+}
 
 void panel_sleep(bool sleep) {
     g_seq.request(!sleep);

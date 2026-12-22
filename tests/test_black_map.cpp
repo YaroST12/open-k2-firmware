@@ -75,6 +75,18 @@ void what_it_spares() {
     const unsigned long all = r.got.px;
     r.rect(0, 0, 240, 240, 0);
     CHECK_EQ(r.got.px - all, 57600ul);
+    // a glitch on the panel: black is sent again row by row as the map ages, the whole of it within 5 minutes
+    r.skip.heal(1000);
+    const unsigned long fresh = r.got.px;
+    r.rect(0, 0, 240, 240, 0);
+    CHECK_EQ(r.got.px - fresh, 0ul);
+    r.skip.heal(1250); r.skip.heal(1300);
+    r.rect(0, 0, 240, 240, 0);
+    CHECK_EQ(r.got.px - fresh, 240ul);
+    for (unsigned i = 2; i <= 241; i++) r.skip.heal(1250 * i);
+    r.rect(0, 0, 240, 240, 0);
+    CHECK_EQ(r.got.px - fresh, 240ul + 57600ul);
+    CHECK_COND(r.same());
 }
 
 void random_streams() {

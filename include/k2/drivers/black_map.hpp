@@ -31,6 +31,7 @@ public:
         if (y < kRows) row_[y] = static_cast<std::uint16_t>((row_[y] | black) & ~ink);
     }
     void forget() { std::fill(std::begin(row_), std::end(row_), std::uint16_t{0}); }
+    void forget_row(unsigned y) { if (y < kRows) row_[y] = 0; }
 
 private:
     std::uint16_t row_[kRows]{};   // bit c: pixels 16c..16c+15 of the row are black; zero = not known
@@ -44,6 +45,14 @@ public:
     static constexpr std::uint32_t kMinSkipPx = 64;
 
     void forget() { map_.forget(); }
+    // One row every kHealMs, so black that a glitch on the wire or the panel spoiled is sent again by a repaint within 5 minutes.
+    static constexpr std::uint32_t kHealMs = 1250;
+    void heal(std::uint32_t now_ms) {
+        if (now_ms - heal_ms_ < kHealMs) return;
+        heal_ms_ = now_ms;
+        map_.forget_row(heal_row_);
+        heal_row_ = heal_row_ + 1u < BlackMap::kRows ? heal_row_ + 1u : 0;
+    }
     const BlackMap& map() const { return map_; }
 
     template <class Wire> void begin(Wire& wire, std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uint16_t y1) {
@@ -169,6 +178,7 @@ private:
     }
 
     BlackMap map_;
+    std::uint32_t heal_ms_ = 0, heal_row_ = 0;
     std::uint16_t x0_ = 0, y0_ = 0, x1_ = 0, y1_ = 0;
     std::uint32_t w_ = 1, col_ = 0, row_ = 0;
     std::uint32_t at_ = 0, wire_ = 0;   // pixels of the window asked for, and where the wire stands
