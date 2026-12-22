@@ -148,15 +148,14 @@ void Wizard::title(const pd::SourceCaps &caps, StrBuf<24> &out) const {
         return;
     }
     static constexpr const char *kNames[] = {K2_P("OFFER"), K2_P("VOLTAGE"), K2_P("CURRENT"), K2_P("CONFIRM")};
-    out.put(K2_P("Step ")).put_u32(uint32_t(number(caps))).put_char('/').put_u32(uint32_t(total(caps)));
-    out.put(": ").put(kNames[uint8_t(step)]);
+    out.fmt<"Step %u/%u: %s">(uint32_t(number(caps)), uint32_t(total(caps)), kNames[uint8_t(step)]);
 }
 
 void Wizard::footer(const pd::SourceCaps &caps, uint32_t cap_mv, bool armed, StrBuf<32> &out) const {
     switch (step) {
         // Facts about the step, never the keys: the panel strip already names what each button does.
         case WizStep::Offer: out.put(K2_P("Pick an offer")); break;
-        case WizStep::Voltage: out.put_u32(volt_step_mv(caps)).put(K2_P("mV steps")); break;
+        case WizStep::Voltage: out.fmt<"%umV steps">(volt_step_mv(caps)); break;
         case WizStep::Current: out.put(K2_P("50mA steps")); break;
         case WizStep::Confirm:
             if (!trigger_needs_confirm(caps, choice(caps), cap_mv)) out.put(K2_P("Ready to send"));
@@ -182,15 +181,14 @@ bool wiz_summary(const pd::SourceCaps &caps, pd::Choice c, uint32_t cap_mv, WizS
     out.kind.put(d.type == pd::PdoType::Fixed ? (d.max_mv > 20000 ? "EPR" : "PD") : d.type == pd::PdoType::Pps ? "PPS"
                  : d.type == pd::PdoType::Avs ? "AVS" : d.type == pd::PdoType::Battery ? "BAT" : "VAR");
     out.offer_mw = d.max_mw ? d.max_mw : round::mv_ma_to_mw(d.max_mv, d.max_ma);
-    out.offer_w.put_u32(round::mw_to_w(out.offer_mw)).put_char('W');
+    out.offer_w.fmt<"%uW">(round::mw_to_w(out.offer_mw));
     if (p.err != pd::Err::Ok) return true;
     out.needs_confirm = p.mv > pd::kVsafe5vMv;
     out.req_mw = round::mv_ma_to_mw(p.mv, p.ma);
-    out.volts.put_fixed(int32_t(p.mv), 2).put_char('V');
-    out.amps.put_fixed(int32_t(p.ma), 2).put_char('A');
-    out.watts.put_fixed(int32_t(out.req_mw), 1).put_char('W');
-    out.line.put(K2_P("Request ")).put(out.kind.view()).put_char(' ').put(out.volts.view()).put_char(' ')
-        .put(out.amps.view()).put(" = ").put(out.watts.view());
+    out.volts.fmt<"%2V">(int32_t(p.mv));
+    out.amps.fmt<"%2A">(int32_t(p.ma));
+    out.watts.fmt<"%1W">(int32_t(out.req_mw));
+    out.line.fmt<"Request %s %s %s = %s">(out.kind.c_str(), out.volts.c_str(), out.amps.c_str(), out.watts.c_str());
     return true;
 }
 

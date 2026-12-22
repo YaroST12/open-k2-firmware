@@ -1397,8 +1397,8 @@ void PdSpecSession::update_footer() {
     foot_.clear();
     switch (kind) {
         case 1:
-            foot_.put(K2_P("PD Spec: ")).put(sc::family_name(static_cast<sc::Family>(fam)));
-            if (items > 1) foot_.put(" ").put_u32(std::min<unsigned>(item + 1u, items)).put("/").put_u32(items);
+            foot_.fmt<"PD Spec: %s">(sc::family_name(static_cast<sc::Family>(fam)));
+            if (items > 1) foot_.fmt<" %u/%u">(std::min<unsigned>(item + 1u, items), items);
             break;
         case 2: foot_.put(kPdSpecFooters[2]); break;
         default: break;

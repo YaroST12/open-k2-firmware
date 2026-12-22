@@ -329,7 +329,7 @@ inline const char *fail_short(fc::Fail f) {
     return "?";
 }
 
-inline void put_volts(StrBuf<24> &s, int mv) { s.put_fixed(mv, 1).put("V"); }
+inline void put_volts(StrBuf<24> &s, int mv) { s.fmt<"%1V">(mv); }
 
 // "IDLE", "QC2 WAIT 9.0V", "QC2 ACTIVE 9.0V", "QC2 FAIL no hs"; "Confirm: 12.0V" /
 // "Confirm: SCAN" while armed (target 0 = scan).
@@ -346,16 +346,18 @@ inline void state_text(fc::State st, fc::Proto p, fc::Fail f, int target_mv, boo
     switch (st) {
     case fc::State::Negotiating: s.put(K2_P(" WAIT ")); put_volts(s, target_mv); break;
     case fc::State::Active:      s.put(K2_P(" ACTIVE ")); put_volts(s, target_mv); break;
-    default:                     s.put((f == fc::Fail::Detected || f == fc::Fail::NoVoltage || f == fc::Fail::NoAnswer) ? " " : K2_P(" FAIL ")).put(fail_short(f)); break;
+    default:                     s.fmt<"%s%s">(
+        (f == fc::Fail::Detected || f == fc::Fail::NoVoltage || f == fc::Fail::NoAnswer) ? " " : K2_P(" FAIL "),
+        fail_short(f)); break;
     }
 }
 
 inline void meter_text(int vbus_mv, int current_ma, StrBuf<24> &s) {
-    s.put_fixed(vbus_mv, 2).put("V ").put_abs_fixed(current_ma, 2).put("A");
+    s.fmt<"%2V %a2A">(vbus_mv, current_ma);
 }
 
 inline void scan_row_text(const fc::ScanResult &r, StrBuf<24> &s) {
-    s.put(fc::name(r.proto)).put_char(' ');
+    s.fmt<"%s ">(fc::name(r.proto));
     switch (r.outcome) {
     case fc::Outcome::Accepted: s.put("OK "); put_volts(s, static_cast<int32_t>(round::snap_u32(static_cast<uint32_t>(r.mv), 100u))); break;
     case fc::Outcome::Rejected: s.put("no"); break;

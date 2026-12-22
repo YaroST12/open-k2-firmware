@@ -160,12 +160,12 @@ inline void put_int(StrBufBase& s, std::int32_t v) {
 inline void put_value(StrBufBase& s, sc::Unit u, std::int32_t v) {
     if (v >= static_cast<std::int32_t>(sc::kNever)) { s.put(K2_P("not seen")); return; }
     switch (u) {
-        case sc::Unit::Us: s.put_fixed(v, 1).put("ms"); return;
+        case sc::Unit::Us: s.fmt<"%1ms">(v); return;
         case sc::Unit::Ms: put_int(s, v); s.put("ms"); return;
-        case sc::Unit::Mv: s.put_fixed(v, 2).put_char('V'); return;
+        case sc::Unit::Mv: s.fmt<"%2V">(v); return;
         case sc::Unit::Count: put_int(s, v); return;
-        case sc::Unit::Pct: s.put_fixed(v * 10, 2).put_char('%'); return;   // hundredths of a percent
-        case sc::Unit::Mv1: s.put_fixed(v, 3).put_char('V'); return;          // a step's move: whole mV
+        case sc::Unit::Pct: s.fmt<"%2%%">(v * 10); return;   // hundredths of a percent
+        case sc::Unit::Mv1: s.fmt<"%3V">(v); return;          // a step's move: whole mV
     }
 }
 
@@ -212,7 +212,7 @@ inline void put_word(StrBufBase& s, int check, std::int32_t value, std::uint8_t 
         if (ch != '#') { s.put_char(ch); return; }
         if (w->unit == 'A') {   // 50 mA steps: "3A", "3.25A", "2.2A"
             s.put_u32(b / 20u);
-            if (const unsigned f = (b % 20u) * 5u) { s.put_char('.').put_char(char('0' + f / 10u)); if (f % 10u) s.put_char(char('0' + f % 10u)); }
+            if (const unsigned f = (b % 20u) * 5u) { s.fmt<".%c">(char('0' + f / 10u)); if (f % 10u) s.put_char(char('0' + f % 10u)); }
         } else {
             s.put_u32(b);
         }
@@ -229,11 +229,11 @@ inline void put_note(StrBufBase& s, int check, std::int32_t value, std::uint8_t 
     const unsigned rev = w && w->rev ? w->rev : is_caps(check) ? 0x32u : sc::order_rev(value);
     if (is_caps(check) && !(value & ~sc::caps_soft(c))) {   // the soft bits alone: the finding; an out of spec offer names its revision
         put_word(s, check, value, b, lo);
-        if (w && w->note) s.put(K2_P(" (R")).put_u32(rev >> 4).put_char('.').put_u32(rev & 15u).put_char(')');
+        if (w && w->note) s.fmt<" (R%u.%u)">(rev >> 4, rev & 15u);
         return;
     }
-    s.put(K2_P("note, R")).put_u32(rev >> 4).put_char('.').put_u32(rev & 15u);
-    if (w && w->until) { s.put_char('-').put_u32(w->until >> 4).put_char('.').put_u32(w->until & 15u); return; }   // a rule a later revision replaced
+    s.fmt<"note, R%u.%u">(rev >> 4, rev & 15u);
+    if (w && w->until) { s.fmt<"-%u.%u">(w->until >> 4, w->until & 15u); return; }   // a rule a later revision replaced
     s.put(K2_P(" rule"));
 }
 
@@ -245,7 +245,7 @@ constexpr bool range_check(int k) {
     return k == static_cast<int>(sc::Check::PpsRange) || k == static_cast<int>(sc::Check::AvsRange) || k == static_cast<int>(sc::Check::EAvsRange);
 }
 // Volts to one decimal ("20.9V"); a level kept at 10 mV.
-inline void put_v1(StrBufBase& s, std::int32_t mv) { s.put_fixed(mv, 1).put_char('V'); }
+inline void put_v1(StrBufBase& s, std::int32_t mv) { s.fmt<"%1V">(mv); }
 // A gain cell's finding: "+1.50%, off -0.05V", with ", units bug" for an AVS line near 0.80 or 1.25 (prog_shape.hpp units_bug).
 inline void put_gain(StrBufBase& s, int k, const specsec::Cell& c) {
     const std::int32_t e4 = specsec::dequantize(sc::Unit::Pct, c.value), off = sc::offset_of_byte(c.b);
@@ -265,12 +265,10 @@ inline void put_range(StrBufBase& s, int k, const specsec::Cell& c) {
     if (c.a & sc::kRangeK2Max) {
         s.put(K2_P("K2 max "));
     } else {
-        s.put("adv ");
-        s.put_fixed(specsec::dequantize(sc::Unit::Mv, c.hi), 1).put_char('-');
+        s.fmt<"adv %1-">(specsec::dequantize(sc::Unit::Mv, c.hi));
     }
     put_v1(s, lim + step);
-    s.put(K2_P(", eff "));
-    s.put_fixed(std::int32_t(c.b) * 100, 1).put_char('-');
+    s.fmt<", eff %1-">(std::int32_t(c.b) * 100);
     put_v1(s, specsec::dequantize(sc::Unit::Mv, c.value));
 }
 
@@ -278,25 +276,25 @@ inline void put_range(StrBufBase& s, int k, const specsec::Cell& c) {
 inline bool put_where(int k, std::uint8_t a, std::uint8_t b, StrBufBase& s) {
     if (is_order(k)) {   // a = the PDO; the order's b = the source's Revision (major << 4 | minor, 0 = no answer), a caps rule's the want
         if (!a) { s.put(K2_P("the source")); return false; }
-        s.put("PDO ").put_u32(a);
-        if (b && !is_caps(k)) s.put(K2_P(", rev ")).put_u32(b >> 4u).put_char('.').put_u32(b & 15u);
+        s.fmt<"PDO %u">(a);
+        if (b && !is_caps(k)) s.fmt<", rev %u.%u">(b >> 4u, b & 15u);
         return true;
     }
     const bool fixed_walk = k < static_cast<int>(sc::Check::PpsMonotonic);
     if (gain_check(k) || range_check(k)) {   // a whole pass: its APDO and step class (b is the offset / the effective bottom)
-        s.put(K2_P("APDO ")).put_u32(a & 0x0Fu).put(" c").put_u32((a >> 4) & 3u);
+        s.fmt<"APDO %u c%u">(a & 0x0Fu, (a >> 4) & 3u);
         return true;
     }
     if (fixed_walk && b < 16) {
-        s.put("PDO ").put_u32(a).put(" to ").put_u32(b);
+        s.fmt<"PDO %u to %u">(a, b);
     } else if (fixed_walk || k < static_cast<int>(sc::Check::PpsKeepAlive) ||
                (k >= static_cast<int>(sc::Check::PpsBand) && k <= static_cast<int>(sc::Check::AvsTransient)) ||
                k >= static_cast<int>(sc::Check::PpsTrack)) {
         // A programmable move: APDO, step class, direction and the level asked for ("APDO 5 c2 dn 10.9V").
-        s.put(K2_P("APDO ")).put_u32(a & 0x0Fu).put(" c").put_u32((a >> 4) & 7u).put(a & 0x80u ? " dn " : " up ");
-        s.put_u32(b / 10u).put(".").put_u32(b % 10u).put("V");
+        s.fmt<"APDO %u c%u%s">(a & 0x0Fu, (a >> 4) & 7u, a & 0x80u ? " dn " : " up ");
+        s.fmt<"%u.%uV">(b / 10u, b % 10u);
     } else if (a) {
-        s.put("PDO ").put_u32(a);
+        s.fmt<"PDO %u">(a);
     } else {
         s.put(K2_P("the source"));
         return false;
@@ -341,7 +339,7 @@ inline FooterTone check_toast(int check, const specsec::Cell& c, StrBufBase& s, 
     const sc::CheckDef& d = sc::kDefs[static_cast<std::size_t>(check)];
     const sc::Verdict v = c.verdict();
     s.clear();
-    if (v == sc::Verdict::Skip) { s.put(K2_P("Skipped: ")).put(sc::skip_name(c.skip())); return FooterTone::Info; }
+    if (v == sc::Verdict::Skip) { s.fmt<"Skipped: %s">(sc::skip_name(c.skip())); return FooterTone::Info; }
     if (v == sc::Verdict::Pending) { s.put(K2_P("Not reached")); return FooterTone::Info; }
     if (is_order(check) && c.measured()) {
         if (v == sc::Verdict::Unverified) put_note(s, check, c.value, c.b, c.lo);
@@ -366,13 +364,13 @@ inline FooterTone check_toast(int check, const specsec::Cell& c, StrBufBase& s, 
     }
     if (nf > 1) {   // a repeat fail: its count when it fits
         const std::size_t at = s.size();
-        s.put(", ").put_u32(nf).put(marg ? K2_P(" over") : K2_P(" fails"));
+        s.fmt<", %u%s">(nf, marg ? K2_P(" over") : K2_P(" fails"));
         if (s.size() > static_cast<std::size_t>(kToastCells)) {
             s.truncate(at);
             if (at > bare && !marg) {   // the limit and the count: the cell already reads the value
                 s.clear();
                 put_limit(s, d, c);
-                s.put(", ").put_u32(nf).put(K2_P(" fails"));
+                s.fmt<", %u fails">(nf);
             }
         }
     }
@@ -390,10 +388,11 @@ inline void range_footer(StrBufBase& f, const specsec::Apdo& p, const specsec::R
     StrBuf<48> g;
     for (int part = 2; part >= 0; --part) {
         g.clear();
-        g.put(label(c)).put(": ");
+        g.fmt<"%s: ">(label(c));
         if (part != 1) put_value(g, u, specsec::dequantize(u, cell.value));
         if (part == 2) g.put(", ");
-        if (part >= 1) g.put_u32(cell.fails).put(sc::def(c).inferred || cell.verdict() == sc::Verdict::Unverified ? K2_P(" over") : K2_P(" fail"));
+        if (part >= 1) g.fmt<"%u%s">(cell.fails,
+            sc::def(c).inferred || cell.verdict() == sc::Verdict::Unverified ? K2_P(" over") : K2_P(" fail"));
         if (text_cells(g.view()) <= 27) break;
     }
     f.put(g.view());
@@ -412,7 +411,7 @@ inline void slot_note(int check, const specsec::Cell& c, StrBufBase& s) {
     for (int part = 2; part >= 0; --part) {
         g.clear();
         put_limit(g, sc::kDefs[static_cast<std::size_t>(check)], c);
-        if (part) g.put(", ").put_u32(c.n);
+        if (part) g.fmt<", %u">(c.n);
         if (part == 2) g.put(K2_P(" measured"));
         if (text_cells(g.view()) <= static_cast<int>(kit::kNoteMaxPx / kLabelAdv)) break;
     }
@@ -446,16 +445,16 @@ inline void put_time(StrBufBase& s, std::int32_t tenths, bool plus) {
     const std::uint32_t a = neg ? 0u - static_cast<std::uint32_t>(tenths) : static_cast<std::uint32_t>(tenths);
     if (neg) s.put_char('-');
     else if (plus && a) s.put_char('+');
-    if (a < 100u) s.put_fixed(static_cast<std::int32_t>(a * 100u), 1).put("ms");
-    else if (a < 9950u) s.put_u32((a + 5u) / 10u).put("ms");
-    else s.put_fixed(static_cast<std::int32_t>((a + 500u) / 1000u * 100u), 1).put_char('s');
+    if (a < 100u) s.fmt<"%1ms">(static_cast<std::int32_t>(a * 100u));
+    else if (a < 9950u) s.fmt<"%ums">((a + 5u) / 10u);
+    else s.fmt<"%1s">(static_cast<std::int32_t>((a + 500u) / 1000u * 100u));
 }
 
 // Millivolts as volts, 'V' included, 6 cells at most.
 inline void put_volts(StrBufBase& s, std::int32_t mv, bool plus) {
     StrBuf<16> t;
     fit_fixed(t, mv, 2, kNumCells - 1, plus);
-    s.put(t.view()).put_char('V');
+    s.fmt<"%sV">(t.c_str());
 }
 
 // One level of a pair, with the decimals it has (at most `dec`): 9, 9.5, 9.25.
@@ -474,15 +473,15 @@ inline void put_row_name(const specsec::Row& r, StrBufBase& s) {
         rowtext::put_level(s, r.a, 1);
         s.put_char('-');
         rowtext::put_level(s, r.b, 1);
-        s.put_char('V').put_char(' ');
+        s.fmt<"V ">();
         const std::uint8_t cls = specsec::row_class(r);
         if (cls >= sc::kSlam) {
             s.put("slam");
         } else {
             const bool avs = row_known(r) && sc::avs_check(static_cast<sc::Check>(r.check));
             const std::int32_t mv = sc::step_mv(avs ? sc::ProgKind::Avs : sc::ProgKind::Pps, cls);
-            if (mv >= 1000) s.put_u32(static_cast<std::uint32_t>(mv / 1000)).put_char('V');
-            else s.put_u32(static_cast<std::uint32_t>(mv)).put("mV");
+            if (mv >= 1000) s.fmt<"%uV">(static_cast<std::uint32_t>(mv / 1000));
+            else s.fmt<"%umV">(static_cast<std::uint32_t>(mv));
         }
         return;
     }
@@ -540,7 +539,7 @@ inline void put_row_tail(const specsec::Row& r, StrBufBase& s) {
     if (r.flags & specsec::kRowProg) {
         const std::int32_t n = r.margin < 0 ? 0 : r.margin;
         if (n > 99) s.put(">99");
-        else if (n) s.put_u32(static_cast<std::uint32_t>(n)).put(" bad");
+        else if (n) s.fmt<"%u bad">(static_cast<std::uint32_t>(n));
         else s.put((r.flags & specsec::kRowFail) ? "bad" : "ok");
         return;
     }

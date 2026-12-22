@@ -18,6 +18,7 @@ struct Num {
     char b[14] = {};
     uint8_t n = 0;
     std::string_view view() const { return {b, n}; }
+    const char *c_str() const { return b; }   // app() leaves the last byte 0
 };
 Num wh(uint64_t uwh);        // "9.999Wh" under 10 Wh, "99.99Wh" under 100, "999.9Wh" under 1000, "1234Wh" (cut, never rounded up)
 Num mah(uint64_t uah);     // "2000mAh" up to 99999 mAh, then "123.4Ah"

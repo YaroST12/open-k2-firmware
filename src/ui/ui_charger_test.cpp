@@ -231,7 +231,7 @@ bool measured_shown(const ct::Step& s) {
 }
 // A caution by tracking (a passing sweep whose worst error passes the pass window, result_layout::deviates): the reason words, "off 450mV".
 void put_off(StrBufBase& b, const ctsweep::View& v, const ct::Step& s) {
-    b.put("off ").put_u32(result_layout::sweep_worst_mv(v, static_cast<uint8_t>(s.algorithm), s.pos)).put("mV");
+    b.fmt<"off %umV">(result_layout::sweep_worst_mv(v, static_cast<uint8_t>(s.algorithm), s.pos));
 }
 // A verdict word in sentence case ("CAUTION" -> "Caution", "NOT OFFERED" -> "Not offered"): a note or a toast, never an upper-case head.
 void put_sentence(StrBufBase& b, const char* word) {
@@ -243,10 +243,10 @@ void put_step_reason(StrBufBase& b, const ct::Step& s, const ctsweep::View& view
     const bool listing = result_layout::noted(s), none = result_layout::never_offered(s);
     char wk[28] = {};
     if (result_layout::deviates(s, view)) { b.put(": "); put_off(b, view, s); return; }
-    if (ct::caution_text(s, wk)) { b.put(": ").put(wk); return; }
+    if (ct::caution_text(s, wk)) { b.fmt<": %s">(wk); return; }
     if (!result_layout::caution(s, view) && (listing || none || (s.verdict != ct::Verdict::Fail && s.verdict != ct::Verdict::Skip))) return;
     const char* r = detail_name(s);
-    if (r && *r) b.put(": ").put(r);
+    if (r && *r) b.fmt<": %s">(r);
 }
 // pass / fail / skip by verdict; a caution (a Pass that carries Reason::Folded, a voltage fold the sweep found, or a passing sweep
 // whose worst error passes 100 mV, result_layout::deviates) is its own count: neither a pass nor a fail. A Capped step stays a fail
@@ -2331,7 +2331,7 @@ bool ChargerTestPage::foot(FooterTone tone, std::string_view text) {
 
 // The footer of the stage (no key names: the strip says what the keys do). Returns its tone; a message takes it on every stage.
 static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
-    f.put_u32(a).put(" of ").put_u32(b).put(tail);
+    f.fmt<"%u of %u%s">(a, b, tail);
 }
 
 [[gnu::noinline]] FooterTone ChargerTestPage::footer_line(StrBuf<32> &f) {
@@ -2344,7 +2344,7 @@ static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
     switch (s_.stage_) {
     case Stage::Algorithms: {
         const int pr = preset_row_of(s_.options_.selected);
-        f.put(K2_P("Picked: ")).put(pr ? kPresetNames[pr - 1] : K2_P("custom set"));
+        f.fmt<"Picked: %s">(pr ? kPresetNames[pr - 1] : K2_P("custom set"));
         return tone;
     }
     case Stage::Review: {
@@ -2389,7 +2389,7 @@ static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
         unsigned i, n;
         const char *unit;
         unit_progress(s_.runner_, std::min(s_.runner_.index(), steps.size() - 1), i, n, unit);
-        f.put(unit).put(K2_P(": step "));
+        f.fmt<"%s: step ">(unit);
         put_of(f, i, n, "");
         return tone;
     }
@@ -2398,7 +2398,7 @@ static void put_of(StrBufBase &f, unsigned a, unsigned b, const char *tail) {
         if (s_.card_off_) { msg = K2_P("Card not saved. Storage off"); tone = FooterTone::Caution; }
         else if (report_card::hw::full()) { msg = K2_P("Card waits. Storage full"); tone = FooterTone::Error; }
         break;
-    case Stage::Changes: f.put_u32(s_.delta_n_).put(K2_P(" changed, was run ")).put_u32(s_.delta_runs_); return tone;
+    case Stage::Changes: f.fmt<"%u changed, was run %u">(s_.delta_n_, s_.delta_runs_); return tone;
     case Stage::Resume: {
         const auto w = resume_words(ctx_.now);
         f.put(resumetext::footer(w));
@@ -2461,7 +2461,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
             out.tail = "PD"sv;
             note = kNoteXiaomi;
         } else {
-            row_tail_.put_u32(entries(s_.options_.selected & kFamilies[fam])).put_char('/').put_u32(entries(kFamilies[fam]));
+            row_tail_.fmt<"%u/%u">(entries(s_.options_.selected & kFamilies[fam]), entries(kFamilies[fam]));
         }
         break;
     }
@@ -2472,7 +2472,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
         if (scp_sweep_row(s_.family_, index, s_.options_.level)) {
             out.state = s_.options_.scp_sweep;
             out.text = K2_PSV("SCP sweep");
-            row_tail_.put_u32(s_.scp_sweep_points()).put(" pts");
+            row_tail_.fmt<"%u pts">(s_.scp_sweep_points());
             note = scp_sweep_note(s_.options_.sweep_depth);
             break;
         }
@@ -2498,7 +2498,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
     case Stage::Resume:
         if (index == 0) {
             const auto c = counts(s_.runner_);
-            row_text_.put("Run ").put_u32(s_.runner_.run_id()).put(": ").put_u32(c.pass + c.fail + c.skip + c.caution).put_char('/').put_u32(c.total).put(K2_P(" done"));
+            row_text_.fmt<"Run %u: %u/%u done">(s_.runner_.run_id(), c.pass + c.fail + c.skip + c.caution, c.total);
         } else if (index == 1) {
             strpack::assign_sv(out.text, ct::refusal_words(s_.runner_.reason()));
             out.text_color = kCaution;
@@ -2515,7 +2515,7 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
         using DL = report_card::DeltaLine;
         if (d.kind == DL::Group) {
             strpack::assign_sv(out.text, report_card::detail::group_label(d.index));
-            row_tail_.put(report_card::detail::gv_label(d.was)).put(" > ").put(report_card::detail::gv_label(d.now));
+            row_tail_.fmt<"%s > %s">(report_card::detail::gv_label(d.was), report_card::detail::gv_label(d.now));
             out.tail_color = d.now == report_card::GV::Pass ? kOk : kError;
         } else {
             row_text_.put(report_card::detail::alg_label(d.index));
@@ -2883,11 +2883,11 @@ void ChargerTestPage::paint_review() {
         laid_ = true;
     }
     StrBuf<48> buf;
-    buf.put_u32(s_.summary_.runnable).put(K2_P(" run, ")).put_u32(s_.summary_.skipped).put(K2_P(" skip"));
+    buf.fmt<"%u run, %u skip">(s_.summary_.runnable, s_.summary_.skipped);
     if (!review_kv(0, K2_P("Tests"), buf.view(), s_.summary_.runnable ? kText : kCaution)) return;
     buf.clear();
     buf.put(kLevelItems[level_segment(s_.options_.level)]);
-    if (s_.options_.level == ct::Level::Deep) buf.put_char(' ').put(ctsweep::depth_name(s_.options_.sweep_depth));   // the sweeps' step (QC3, UFCS, SCP: Deep only)
+    if (s_.options_.level == ct::Level::Deep) buf.fmt<" %s">(ctsweep::depth_name(s_.options_.sweep_depth));   // the sweeps' step (QC3, UFCS, SCP: Deep only)
     if (!review_kv(1, K2_P("Depth"), buf.view(), kText)) return;
 
     buf.clear();
@@ -2896,7 +2896,7 @@ void ChargerTestPage::paint_review() {
     else {
         row_ = ctx_.cables.row(ctx_.cables.index_of(sel), CableIdentityList::View::CableStep);
         buf.put(row_.text.view());
-        if (!row_.rating.empty()) buf.put_char(' ').put(row_.rating);
+        if (!row_.rating.empty()) buf.fmt<" %s">(row_.rating);
     }
     if (!review_kv(2, K2_P("Spoof"), buf.view(), kText)) return;
 
@@ -2912,7 +2912,7 @@ void ChargerTestPage::paint_review() {
         buf.put("V ");
         pg::put_volts_trim(buf, best->max_ma);
         buf.put_char('A');
-        if (best->max_mw) buf.put_char(' ').put_u32(round::mw_to_w(best->max_mw)).put_char('W');
+        if (best->max_mw) buf.fmt<" %uW">(round::mw_to_w(best->max_mw));
     } else if (s_.summary_.max_mv) {
         pg::put_volts_trim(buf, static_cast<int32_t>(s_.summary_.max_mv));
         buf.put_char('V');
@@ -2926,7 +2926,7 @@ void ChargerTestPage::paint_review() {
         const int32_t left = std::max<int32_t>(0, static_cast<int32_t>(s_.confirm_until_ - ctx_.now));
         const int permille = std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000);
         buf.clear();
-        buf.put(K2_P("closes in ")).put_u32(static_cast<uint32_t>((left + 999) / 1000)).put_char('s');
+        buf.fmt<"closes in %us">(static_cast<uint32_t>((left + 999) / 1000));
         action_.draw_armed(K2_PSV("START?"), buf.view(), permille, pbg);
     } else {
         action_.draw_idle("START",   // k2-plain: verb measured by the ticket
@@ -3068,7 +3068,8 @@ uint8_t ChargerTestPage::step_text(StrBufBase &out) {
     else if (cell[0] >= '0' && cell[0] <= '9') {
         if (layout_.rows[ln.row()].kind == result_layout::CompactKind::Pd)   // a fixed level of the PD block, on any of its lines
             kind = static_cast<uint8_t>(tk >= 0 && tk_mv > 20000 ? kit::OfferKind::Epr : kit::OfferKind::Pd);
-        else if (!rs.label.empty() && text_cells(rs.label) + 1u + text_cells(cell) <= kChipSmallCells) out.put(rs.label).put_char(' ');
+        else if (!rs.label.empty() && text_cells(rs.label) + 1u + text_cells(cell) <= kChipSmallCells) out.fmt<"%s ">(
+            rs.label);
     }
     out.put(cell);
     return kind;
@@ -3198,7 +3199,7 @@ void ChargerTestPage::paint_running(uint32_t now) {
         t.clear();
         uint16_t pc = kText;
         if (st && il == ct::Interlude::None && st->group == ct::Group::Pd && st->tries > 1 && r.state() == ct::State::Requesting) {
-            t.put(K2_P("Retry ")).put_u32(st->tries - 1u);
+            t.fmt<"Retry %u">(st->tries - 1u);
             pc = kCaution;
         } else {
             runview::put_phase(t, r.state(), il, live.active, runview::sweep_pct(live.lo_mv, live.hi_mv, live.set_mv));
@@ -3302,7 +3303,7 @@ void ChargerTestPage::grid_row(int index, kit::ResultRowSpec &out) {
     const bool results = s_.stage_ == Stage::Results;
     if (index >= static_cast<int>(line_n_)) {
         StrBuf<12> t;
-        t.put_u32(static_cast<uint32_t>(s_.delta_n_)).put(K2_P(" changed"));
+        t.fmt<"%u changed">(static_cast<uint32_t>(s_.delta_n_));
         put_clip(grid_buf_.txt[0][0], t.view());
         out.label = K2_PSV("Changes");
         out.cells[0] = {kit::Verdict::None, grid_buf_.txt[0][0], {}};
@@ -3603,21 +3604,22 @@ bool ChargerTestPage::on_event(Event e) {
     }
     if (const size_t n = ct::caution_text(s, wk)) { t.put(std::string_view(wk, n)); return tone; }
     if (result_layout::deviates(s, view)) { t.put(K2_P("Sweep ")); put_off(t, view, s); return FooterTone::Caution; }
-    if (is_capped(s)) { t.put(K2_P("Reached ")).put(result_layout::reach_span(result_layout::reach(steps, s.algorithm, s.pos)).view()); return tone; }
-    if (ct::is_mi_chain(s)) { t.put(K2_P("Auth ")).put(mi_unlock::chain_text(s.detail).view()); return tone; }
+    if (is_capped(s)) { t.fmt<"Reached %s">(
+        result_layout::reach_span(result_layout::reach(steps, s.algorithm, s.pos)).c_str()); return tone; }
+    if (ct::is_mi_chain(s)) { t.fmt<"Auth %s">(mi_unlock::chain_text(s.detail).c_str()); return tone; }
     if (result_layout::noted(s)) { put_sentence(t, result_layout::verdict_word(s, view)); return FooterTone::Info; }
     const char* r = detail_name(s);
     if (s.verdict == ct::Verdict::Skip || s.verdict == ct::Verdict::Pending) {
         t.put(K2_P("Not run"));
-        if (r && *r) t.put(": ").put(r);
+        if (r && *r) t.fmt<": %s">(r);
     } else if (const ct::PassBand b = ct::step_band(steps, si);   // the window the verdict judged (charger_test.cpp pass_band)
                s.mv && measured_shown(s) && (s.verdict == ct::Verdict::Fail) != (int(s.measured_mv) >= b.lo && int(s.measured_mv) <= b.hi)) {
         // the reading form only when the word and the span agree (a timing fail inside the band reads its reason instead)
-        t.put_fixed(s.measured_mv, 2).put_char('V').put(s.verdict == ct::Verdict::Fail ? K2_P(" out of ") : K2_P(" in "));
-        t.put_fixed(b.lo, 2).put_char('-').put_fixed(b.hi, 2).put_char('V');
+        t.fmt<"%2V%s">(s.measured_mv, s.verdict == ct::Verdict::Fail ? K2_P(" out of ") : K2_P(" in "));
+        t.fmt<"%2-%2V">(b.lo, b.hi);
     } else {
         put_sentence(t, result_layout::verdict_word(s, view));
-        if (s.verdict == ct::Verdict::Fail && r && *r) t.put(": ").put(r);
+        if (s.verdict == ct::Verdict::Fail && r && *r) t.fmt<": %s">(r);
     }
     if (t.size() > static_cast<size_t>(kToastCells)) {   // the reason alone
         const std::string_view v = t.view();

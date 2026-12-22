@@ -87,7 +87,7 @@ void put_pdo(StrBufBase &b, const pd::Pdo &p) {
     if (p.type == pd::PdoType::Fixed) home::put_level(b, p.max_mv, 'V');
     else range_v(b, p);
     b.put_char(' ');
-    if (p.type == pd::PdoType::Battery || p.type == pd::PdoType::Avs) b.put_u32(round::mw_to_w(p.max_mw)).put_char('W');
+    if (p.type == pd::PdoType::Battery || p.type == pd::PdoType::Avs) b.fmt<"%uW">(round::mw_to_w(p.max_mw));
     else home::put_level(b, p.max_ma, 'A');
 }
 
@@ -109,13 +109,13 @@ void put_skedb_pdp(StrBufBase &b, const std::uint8_t *s, std::size_t n) {
     auto sep = [&] { if (b.view().size() != at) b.put_char(' '); };
     if (spr_max) {
         b.put("SPR ");
-        if (spr_op && spr_op != spr_max && !epr_max) b.put_u32(spr_op).put_char('/');
-        b.put_u32(spr_max).put_char('W');
+        if (spr_op && spr_op != spr_max && !epr_max) b.fmt<"%u/">(spr_op);
+        b.fmt<"%uW">(spr_max);
     }
-    if (epr_max) { sep(); b.put("EPR ").put_u32(epr_max).put_char('W'); }
+    if (epr_max) { sep(); b.fmt<"EPR %uW">(epr_max); }
     if (modes & 0x01) { sep(); b.put("PPS"); }
     if (modes & 0x20) { sep(); b.put("AVS"); }
-    if (spr_max && spr_min && spr_min != spr_max && !spr_op && !epr_max) { sep(); b.put("min ").put_u32(spr_min); }
+    if (spr_max && spr_min && spr_min != spr_max && !spr_op && !epr_max) { sep(); b.fmt<"min %u">(spr_min); }
     if (b.view().size() == at) b.put(K2_P("Present"));
 }
 
@@ -154,7 +154,8 @@ int grid_row(const twin::Twin &t, int index, kit::ResultRowSpec &out, GridText &
                 a.clear();
                 if (p.type == pd::PdoType::Fixed) home::put_level(v, p.max_mv, 'V');
                 else range_v(v, p);
-                if (p.type == pd::PdoType::Battery || p.type == pd::PdoType::Avs) a.put_u32(round::mw_to_w(p.max_mw)).put_char('W');
+                if (p.type == pd::PdoType::Battery || p.type == pd::PdoType::Avs) a.fmt<"%uW">(
+                    round::mw_to_w(p.max_mw));
                 else home::put_level(a, p.max_ma, 'A');
                 out.cells[cell] = {kit::Verdict::Noted, v.view(), a.view()};
                 out.n = static_cast<uint8_t>(cell + 1);
@@ -177,7 +178,7 @@ int grid_row(const twin::Twin &t, int index, kit::ResultRowSpec &out, GridText &
                 a.clear();
                 if (p.type == pd::PdoType::Fixed) home::put_level(v, p.max_mv, 'V');
                 else range_v(v, p);
-                if (p.type == pd::PdoType::Avs) a.put_u32(round::mw_to_w(p.max_mw)).put_char('W');
+                if (p.type == pd::PdoType::Avs) a.fmt<"%uW">(round::mw_to_w(p.max_mw));
                 else home::put_level(a, p.max_ma, 'A');
                 out.cells[i] = {kit::Verdict::Noted, v.view(), a.view()};
                 out.n = static_cast<uint8_t>(i + 1);
@@ -201,8 +202,8 @@ int row(const twin::Twin &t, int index, Row &out) {
     }
     StrBuf<32> v;
     if (t.revision) {   // Revision data object: 31:28 revision major, 27:24 minor, 23:20 version major, 19:16 minor
-        v.put("rev ").put_u32(t.revision >> 28).put_char('.').put_u32((t.revision >> 24) & 15u);
-        v.put(" v").put_u32((t.revision >> 20) & 15u).put_char('.').put_u32((t.revision >> 16) & 15u);
+        v.fmt<"rev %u.%u v%u.%u">(t.revision >> 28, (t.revision >> 24) & 15u, (t.revision >> 20) & 15u,
+            (t.revision >> 16) & 15u);
         e.lines("PD", v.view());
     } else {
         e.put("PD", t.pd_rev == 2 ? K2_P("rev 3.x") : t.pd_rev == 1 ? K2_P("rev 2.0") : K2_P("not read"), t.pd_rev ? 0 : kFDim);
@@ -210,7 +211,7 @@ int row(const twin::Twin &t, int index, Row &out) {
 
     e.section();
     if (t.vid || t.pid) {
-        if (e.next(K2_P("VID:PID"))) out.val.put_hex(t.vid, 4).put_char(':').put_hex(t.pid, 4);
+        if (e.next(K2_P("VID:PID"))) out.val.fmt<"%x4:%x4">(t.vid, t.pid);
         if (const pd::VendorName v = pd::vendor_find(t.vid); t.vid && !v.empty()) e.put("", v.c_str(), kFText);
     } else {
         e.put(K2_P("VID:PID"), K2_P("not asked"), kFDim);
@@ -235,7 +236,7 @@ int row(const twin::Twin &t, int index, Row &out) {
         const bool bat = src.type == pd::PdoType::Battery;   // 19:10 operating, 9:0 maximum power in 250 mW
         if (e.next(K2_P("Asked"), kFUnits)) {
             if (bat) {
-                out.val.put_u32(((t.rdo >> 10) & 0x3FFu) / 4u).put_char('W');
+                out.val.fmt<"%uW">(((t.rdo >> 10) & 0x3FFu) / 4u);
             } else {
                 home::put_level(out.val, src.type == pd::PdoType::Fixed ? src.max_mv : r.mv, 'V');
                 out.val.put_char(' ');
@@ -244,7 +245,7 @@ int row(const twin::Twin &t, int index, Row &out) {
         }
         if (bat ? ((t.rdo >> 10) & 0x3FFu) != (t.rdo & 0x3FFu) : r.max_ma != r.op_ma) {
             if (e.next(K2_P("Max"), kFUnits)) {
-                if (bat) out.val.put_u32((t.rdo & 0x3FFu) / 4u).put_char('W');
+                if (bat) out.val.fmt<"%uW">((t.rdo & 0x3FFu) / 4u);
                 else home::put_level(out.val, r.max_ma, 'A');
             }
         }
@@ -263,8 +264,8 @@ int row(const twin::Twin &t, int index, Row &out) {
                 if (named++) sv.put_char(' ');
                 sv.put(nm.view());
             }
-        if (named < n && named) sv.put(" +").put_u32(static_cast<uint32_t>(n - named));
-        else if (named < n) sv.put_u32(static_cast<uint32_t>(n)).put(K2_P(" unnamed"));
+        if (named < n && named) sv.fmt<" +%u">(static_cast<uint32_t>(n - named));
+        else if (named < n) sv.fmt<"%u unnamed">(static_cast<uint32_t>(n));
         if (!sv.view().empty()) e.lines(K2_P("SVIDs"), sv.view());
     }
     return e.n;

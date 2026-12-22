@@ -27,8 +27,8 @@ void put_err(StrBufBase &out, int err_mv) {
     if (err_mv > 0) out.put_char('+');
     else if (err_mv < 0) out.put_char('-');
     const int a = err_mv < 0 ? -err_mv : err_mv;
-    if (a < 1000) out.put_u32(static_cast<uint32_t>(a)).put(K2_P("mV"));
-    else out.put_fixed(round10(a), 2).put_char('V');
+    if (a < 1000) out.fmt<"%umV">(static_cast<uint32_t>(a));
+    else out.fmt<"%2V">(round10(a));
 }
 
 Scale ladder_scale(int target_mv, ct::PassBand b) {
@@ -78,15 +78,15 @@ void put_bounds(Bounds &out, int target_mv, ct::PassBand b, bool offsets) {
         return;
     }
     const int dn = round10(std::max(target_mv - b.lo, 0)), up = round10(std::max(b.hi - target_mv, 0));
-    out.lo.put_char('-').put_fixed(dn, 2);
-    out.hi.put_char('+').put_fixed(up, 2);
+    out.lo.fmt<"-%2">(dn);
+    out.hi.fmt<"+%2">(up);
 }
 
 int side(int mv, ct::PassBand b) { return mv < b.lo ? -1 : mv > b.hi ? 1 : 0; }
 
 void put_clock(StrBufBase &out, uint32_t secs) {
     secs = std::min<uint32_t>(secs, kClockMaxS);   // the field holds "999:59"
-    out.put_u32(secs / 60).put_char(':');
+    out.fmt<"%u:">(secs / 60);
     if (secs % 60 < 10) out.put_char('0');
     out.put_u32(secs % 60);
 }
@@ -132,7 +132,7 @@ int sweep_pct(int lo_mv, int hi_mv, int set_mv) { return ctsweep::range_pct(lo_m
 void put_phase(StrBufBase &out, ct::State st, ct::Interlude il, bool sweep, int pct) {
     out.put(phase_word(st, il, sweep));
     if (sweep && pct >= 0 && il == ct::Interlude::None && (st == ct::State::Requesting || st == ct::State::Holding))
-        out.put_char(' ').put_u32(static_cast<uint32_t>(pct)).put_char('%');
+        out.fmt<" %u%%">(static_cast<uint32_t>(pct));
 }
 
 }  // namespace k2::runview

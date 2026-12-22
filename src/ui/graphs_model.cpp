@@ -57,11 +57,11 @@ uint32_t wh_top(uint32_t max_units, uint32_t unit_mwh) {
 
 int span_text(std::span<char> out, uint32_t seconds) {
     StrBuf<10> s;
-    if (seconds < 120) s.put_u32(seconds).put_char('s');
-    else if (seconds < 3600) s.put_u32(seconds / 60).put_char('m');
+    if (seconds < 120) s.fmt<"%us">(seconds);
+    else if (seconds < 3600) s.fmt<"%um">(seconds / 60);
     else {
-        s.put_u32(seconds / 3600).put_char('h');
-        if (const uint32_t m = seconds % 3600 / 60) s.put_u32(m).put_char('m');
+        s.fmt<"%uh">(seconds / 3600);
+        if (const uint32_t m = seconds % 3600 / 60) s.fmt<"%um">(m);
     }
     return put(out, s.view());
 }
@@ -75,7 +75,7 @@ void max_text(Band b, uint32_t max_milli, StrBuf<8> &out) {
     if (b == Band::Wh) return;
     out.put_char('/');
     if (max_milli == 0) { out.put("n/a"); return; }
-    if (b == Band::W) { out.put_u32((max_milli + 500u) / 1000u).put_char('W'); return; }
+    if (b == Band::W) { out.fmt<"%uW">((max_milli + 500u) / 1000u); return; }
     char t[12];
     const int n = home::fmt_level(t, max_milli);
     out.put({t, static_cast<size_t>(n)}).put(unit_text(b));

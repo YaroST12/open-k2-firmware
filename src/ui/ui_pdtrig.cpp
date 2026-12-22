@@ -13,8 +13,7 @@
 namespace k2 {
 
 namespace {
-template <size_t N>
-void put_volts(StrBuf<N> &s, uint32_t mv) {
+inline void put_volts(StrBufBase &s, uint32_t mv) {
     if (mv % 1000 == 0) s.put_u32(mv / 1000);
     else if (mv % 100 == 0) s.put_fixed(static_cast<int32_t>(mv), 1);
     else if (mv % 10 == 0) s.put_fixed(static_cast<int32_t>(mv), 2);
@@ -43,11 +42,11 @@ void add(IdRow *rows, int &n, RowTone tone, auto &&fill) {
 void identify_status_text(const pd::IdStatus &st, StrBuf<24> &out) {
     switch (st.state) {
         case pd::IdState::Idle: out.put(K2_P("OK: identify device")); break;
-        case pd::IdState::Running: out.put(pd::id_step_name(st.step)).put("..."); break;
+        case pd::IdState::Running: out.fmt<"%s...">(pd::id_step_name(st.step)); break;
         case pd::IdState::Done:
             if (!st.ok_mask) out.put(K2_P("Device didn't answer"));
-            else out.put(K2_P("Done, ")).put_u32(__builtin_popcount(st.ok_mask))   // of the steps it asked (PD 2.0 asks 4)
-                     .put_char('/').put_u32(__builtin_popcount(st.ok_mask | st.skipped_mask)).put(K2_P(" answered"));
+            else out.fmt<"Done, %u">(__builtin_popcount(st.ok_mask))   // of the steps it asked (PD 2.0 asks 4)
+                     .fmt<"/%u answered">(__builtin_popcount(st.ok_mask | st.skipped_mask));
             break;
         case pd::IdState::Aborted: {
             out.put(K2_P("Aborted: "));
@@ -68,7 +67,7 @@ void identify_result_text(const pd::IdStatus &st, StrBuf<64> &out) {
     bool first = true;
     for (unsigned b = 0; b < 6; b++)
         if (st.skipped_mask & (1u << b)) {
-            out.put(first ? " " : ", ").put(pd::id_step_short(static_cast<pd::IdStep>(b)));
+            out.fmt<"%s%s">(first ? " " : ", ", pd::id_step_short(static_cast<pd::IdStep>(b)));
             first = false;
         }
 }
@@ -81,10 +80,10 @@ int identify_rows(const pd::IdStatus &st, const pd::VdmInfo &vdm, IdRow *rows) {
         // "VID xxxx " leaves 13 of the row's 22 cells: a longer name takes a row of its own, never a cut.
         const std::string_view vendor = pd::vendor_known(id.vendor.view()) ? id.vendor.view() : std::string_view("n/a");
         const bool beside = vendor.size() <= 13;
-        add(rows, n, RowTone::Value, [&](auto &s) { s.put("VID ").put_hex(id.vid, 4); if (beside) s.put_char(' ').put(vendor); });
-        if (!beside) add(rows, n, RowTone::Value, [&](auto &s) { s.put(vendor); });
-        add(rows, n, RowTone::Text, [&](auto &s) { s.put("PID ").put_hex(id.pid, 4).put(K2_P(" bcd ")).put_hex(id.bcd, 4); });
-        if (id.model) add(rows, n, RowTone::Value, [&](auto &s) { s.put(id.model); });
+        add(rows, n, RowTone::Value, [&](StrBufBase &s) { s.fmt<"VID %x4">(id.vid); if (beside) s.fmt<" %s">(vendor); });
+        if (!beside) add(rows, n, RowTone::Value, [&](StrBufBase &s) { s.put(vendor); });
+        add(rows, n, RowTone::Text, [&](StrBufBase &s) { s.fmt<"PID %x4 bcd %x4">(id.pid, id.bcd); });
+        if (id.model) add(rows, n, RowTone::Value, [&](StrBufBase &s) { s.put(id.model); });
     } else if (st.state == pd::IdState::Done) {
         add(rows, n, RowTone::Dim, [](auto &s) { s.put(K2_P("No identity answer")); });
     }
@@ -92,16 +91,17 @@ int identify_rows(const pd::IdStatus &st, const pd::VdmInfo &vdm, IdRow *rows) {
     for (int i = 0; i < svids; i++) {
         const pd::VendorName nm = pd::svid_name(vdm.svids[i]);
         const bool beside = nm.view().size() <= 12;   // "SVID xxxx " leaves 12 of 22; a longer name takes its own row
-        add(rows, n, RowTone::Text, [&](auto &s) { s.put(K2_P("SVID ")).put_hex(vdm.svids[i], 4); if (beside) s.put_char(' ').put(nm.view()); });
-        if (!beside) add(rows, n, RowTone::Text, [&](auto &s) { s.put(nm.view()); });
+        add(rows, n, RowTone::Text, [&](StrBufBase &s) { s.fmt<"SVID %x4">(vdm.svids[i]); if (beside) s.fmt<" %s">(
+            nm.c_str()); });
+        if (!beside) add(rows, n, RowTone::Text, [&](StrBufBase &s) { s.put(nm.view()); });
     }
     if (st.num_sink_pdos) {
         add(rows, n, RowTone::Head, [](auto &s) { s.put(K2_P("-- Sink wants --")); });
         for (int i = 0; i < st.num_sink_pdos; i++) {
             const pd::Pdo p = pd::decode_pdo(st.sink_pdos[i]);
-            add(rows, n, RowTone::Text, [&](auto &s) {
-                s.put_u32(i + 1).put_char(' ');
-                s.put(p.type == pd::PdoType::Fixed ? "PD " : p.type == pd::PdoType::Pps ? "PPS " : p.type == pd::PdoType::Avs ? "AVS " : "VAR ");
+            add(rows, n, RowTone::Text, [&](StrBufBase &s) {
+                s.fmt<"%u %s">(i + 1,
+                    p.type == pd::PdoType::Fixed ? "PD " : p.type == pd::PdoType::Pps ? "PPS " : p.type == pd::PdoType::Avs ? "AVS " : "VAR ");
                 if (p.type == pd::PdoType::Pps || p.type == pd::PdoType::Avs) { put_volts(s, p.min_mv); s.put_char('-'); }
                 put_volts(s, p.max_mv);
                 s.put_char('V');
@@ -110,9 +110,9 @@ int identify_rows(const pd::IdStatus &st, const pd::VdmInfo &vdm, IdRow *rows) {
         }
     }
     if (st.revision) {
-        add(rows, n, RowTone::Text, [&](auto &s) {
-            s.put("PD ").put_u32(st.revision >> 28).put_char('.').put_u32((st.revision >> 24) & 0xF)
-             .put(K2_P(" ver ")).put_u32((st.revision >> 20) & 0xF).put_char('.').put_u32((st.revision >> 16) & 0xF);
+        add(rows, n, RowTone::Text, [&](StrBufBase &s) {
+            s.fmt<"PD %u.%u ver %u.%u">(st.revision >> 28, (st.revision >> 24) & 0xF, (st.revision >> 20) & 0xF,
+                (st.revision >> 16) & 0xF);
         });
     }
     if (st.ok_mask & (1u << unsigned(pd::IdStep::Status))) add(rows, n, RowTone::Text, [](auto &s) { s.put(K2_P("Status: answered")); });
@@ -120,7 +120,7 @@ int identify_rows(const pd::IdStatus &st, const pd::VdmInfo &vdm, IdRow *rows) {
         add(rows, n, RowTone::Head, [](auto &s) { s.put(K2_P("-- No reply --")); });
         for (unsigned b = 0; b < 6; b++)
             if (st.skipped_mask & (1u << b))
-                add(rows, n, RowTone::Dim, [&](auto &s) { s.put(pd::id_step_short(static_cast<pd::IdStep>(b))); });
+                add(rows, n, RowTone::Dim, [&](StrBufBase &s) { s.put(pd::id_step_short(static_cast<pd::IdStep>(b))); });
     }
     return n;
 }
@@ -144,7 +144,7 @@ bool identify_card(const pd::IdStatus &st, const pd::VdmInfo &vdm, IdCard &out) 
     if (st.state != pd::IdState::Done || !id.valid) return false;
     put_cut(out.name, id.model ? id.model : !id.vendor.empty() ? id.vendor.c_str() : K2_P("Device"), pd::kVendorMax);
     put_cut(out.vendor, id.vendor.c_str(), pd::kVendorMax);
-    if (st.revision) out.pd.put("PD ").put_u32(st.revision >> 28).put_char('.').put_u32((st.revision >> 24) & 0xF);
+    if (st.revision) out.pd.fmt<"PD %u.%u">(st.revision >> 28, (st.revision >> 24) & 0xF);
     uint32_t best = 0;
     int bi = -1;
     for (int i = 0; i < st.num_sink_pdos; i++) {
@@ -178,7 +178,7 @@ void identify_kv(const pd::IdStatus &, const pd::VdmInfo &vdm, int i, StrBuf<12>
     if (i < svids) {
         const uint16_t sv = vdm.svids[i];
         key.put("SVID");
-        val.put_hex(sv, 4).put_char(' ');
+        val.fmt<"%x4 ">(sv);
         const pd::VendorName nm = pd::svid_name(sv);
         size_t len = 0;
         while (nm.s[len] && nm.s[len] != '/' && len < 6) len++;   // "INTEL/TB" reads as "INTEL"
@@ -198,7 +198,7 @@ void pdo_text(const pd::Pdo &p, AmpsForm form, StrBuf<24> &out) {
     case pd::PdoType::Battery: type = "BAT"; break;
     default: break;
     }
-    out.put(type).put_char(' ');
+    out.fmt<"%s ">(type);
     if (p.type == pd::PdoType::Pps || p.type == pd::PdoType::Avs) {
         put_volts(out, p.min_mv ? p.min_mv : 15000);
         out.put_char('-');
@@ -223,7 +223,7 @@ static_assert(kPdoLineCells * static_cast<int>(kSmallAdvPx) <= kit::kTailX - kit
 
 void pdo_line(const pd::Pdo &p, PdoLine &out) {
     out = PdoLine{};
-    out.tail.put_u32(round::mw_to_w(p.max_mw)).put_char('W');
+    out.tail.fmt<"%uW">(round::mw_to_w(p.max_mw));
     for (AmpsForm f : {AmpsForm::Exact, AmpsForm::Short, AmpsForm::None}) {
         out.text.clear();
         pdo_text(p, f, out.text);

@@ -29,9 +29,9 @@ void latency_short(const char *s, StrBuf<20> &out) {
 }
 }  // namespace
 
-void emarker_amps_text(const pd::Emarker &e, StrBuf<8> &out) { out.put_u32(e.max_current_a).put_char('A'); }
-void emarker_volts_text(const pd::Emarker &e, StrBuf<8> &out) { out.put_u32(e.max_voltage_v).put_char('V'); }
-void emarker_watts_text(const pd::Emarker &e, StrBuf<8> &out) { out.put_u32(e.max_power_w).put_char('W'); }
+void emarker_amps_text(const pd::Emarker &e, StrBuf<8> &out) { out.fmt<"%uA">(e.max_current_a); }
+void emarker_volts_text(const pd::Emarker &e, StrBuf<8> &out) { out.fmt<"%uV">(e.max_voltage_v); }
+void emarker_watts_text(const pd::Emarker &e, StrBuf<8> &out) { out.fmt<"%uW">(e.max_power_w); }
 
 void emarker_speed_pill(const pd::Emarker &e, StrBuf<12> &out) {
     const char *s = e.speed_str ? e.speed_str : "USB 2.0";   // k2-plain: strncmp below
@@ -56,10 +56,10 @@ void emarker_kv(const pd::Emarker &e, bool tbt, int i, StrBuf<12> &key, StrBuf<2
     case Vendor: key.put(K2_P("Vendor")); val.put(pd::vendor_known(e.vendor_str.view()) ? e.vendor_str.c_str() : K2_P("n/a")); break;
     case Vid: key.put("VID"); val.put_hex(e.vid, 4); break;
     case Pid: key.put("PID"); val.put_hex(e.pid, 4); break;
-    case HwFw: key.put(K2_P("HW/FW")); val.put_u32(e.hw_rev).put(" / ").put_u32(e.fw_rev); break;
+    case HwFw: key.put(K2_P("HW/FW")); val.fmt<"%u / %u">(e.hw_rev, e.fw_rev); break;
     case Length:
         key.put(K2_P("Length"));
-        if (e.latency_code >= 1 && e.latency_code <= 7) val.put("~").put_u32(e.latency_code).put(" m");
+        if (e.latency_code >= 1 && e.latency_code <= 7) val.fmt<"~%u m">(e.latency_code);
         else if (e.latency_code == 8) val.put(">7 m");
         else val.put("n/a");
         break;
@@ -71,18 +71,18 @@ void emarker_kv(const pd::Emarker &e, bool tbt, int i, StrBuf<12> &key, StrBuf<2
     case Xid: key.put("XID"); val.put_hex(e.xid, 8); break;
     case Sop:
         key.put("SOP");
-        val.put(e.sop == 2 ? "''" : "'").put(e.spec_rev == 1 ? K2_P(" PD2.0") : K2_P(" PD3.x"));
+        val.fmt<"%s%s">(e.sop == 2 ? "''" : "'", e.spec_rev == 1 ? K2_P(" PD2.0") : K2_P(" PD3.x"));
         break;
-    case Temp: key.put("Temp"); val.put_u32(e.max_temp_c).put_char('/').put_u32(e.shutdown_temp_c).put_char('C'); break;
+    case Temp: key.put("Temp"); val.fmt<"%u/%uC">(e.max_temp_c, e.shutdown_temp_c); break;
     case Usb4:
         key.put("USB4");
-        val.put(e.usb4_supported ? "yes " : "no ").put_u32(e.usb_lanes).put("ln");
+        val.fmt<"%s%uln">(e.usb4_supported ? "yes " : "no ", e.usb_lanes);
         break;
     case Tbt: key.put("TBT"); val.put(K2_P("SVID 8087")); break;
     default: {
         int idx = 0;
         for (int j = 0; j < i; j++) if (k[j] == Vdo) idx++;
-        key.put("VDO").put_u32(static_cast<uint32_t>(idx));
+        key.fmt<"VDO%u">(static_cast<uint32_t>(idx));
         val.put_hex(e.raw_vdos[idx], 8);
     }
     }

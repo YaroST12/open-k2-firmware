@@ -41,15 +41,15 @@ inline void pair_unit(kit::ResultRowSpec &out, int half, std::string_view label,
 
 // ---- the revision claim (docs/features/PD_SPEC_RULES.md "The claim"): the Results line over the grid and the Claim first in CAPS ----------
 inline constexpr const char* kClaimFrom[] = {"", K2_P(" (header)"), K2_P(" (Revision)"), K2_P(" (EPR)")};   // by sc::ClaimFrom
-inline void put_rev(StrBufBase& s, std::uint8_t code) { s.put_char('R').put_u32(code >> 4u).put_char('.').put_u32(code & 15u); }
+inline void put_rev(StrBufBase& s, std::uint8_t code) { s.fmt<"R%u.%u">(code >> 4u, code & 15u); }
 // "Claims R3.2 (Revision): meets", "Claims R3.0 (header): 2 missed", "No claim. Caps not judged" (no caps heard, or the caps rules not
 // selected; font 12, x4 on the 208 px body).
 inline void claim_line(StrBufBase& s, const specsec::ClaimSum& c) {
     if (!c.claim.code) { s.put(K2_P("No claim. Caps not judged")); return; }
     s.put(K2_P("Claims "));
     put_rev(s, c.claim.code);
-    s.put(kClaimFrom[static_cast<std::size_t>(c.claim.from)]).put(": ");
-    if (c.missed) s.put_u32(c.missed).put(K2_P(" missed"));
+    s.fmt<"%s: ">(kClaimFrom[static_cast<std::size_t>(c.claim.from)]);
+    if (c.missed) s.fmt<"%u missed">(c.missed);
     else s.put(K2_P("meets"));
 }
 static_assert(fits_px_p(kLabelAdv, K2_P("Claims R3.3 (Revision): 99 missed"), 208 - 6), "the claim line is wider than the body");
@@ -67,7 +67,8 @@ inline FooterTone claim_toast(const specsec::ClaimSum& c, const specsec::Cell* c
     s.clear();
     if (!c.claim.code) return check_toast(static_cast<int>(sc::Check::PdoOrder), cells[0], s);   // why the order was not judged
     if (!c.missed) {
-        if (!c.caps_judged && c.caps_skip != sc::Skip::None) { s.put(K2_P("PDP rules skipped: ")).put(sc::skip_name(c.caps_skip)); return FooterTone::Info; }
+        if (!c.caps_judged && c.caps_skip != sc::Skip::None) { s.fmt<"PDP rules skipped: %s">(
+            sc::skip_name(c.caps_skip)); return FooterTone::Info; }
         s.put(K2_P("Meets every "));
         put_rev(s, c.claim.code);
         s.put(K2_P(" rule"));
@@ -75,13 +76,13 @@ inline FooterTone claim_toast(const specsec::ClaimSum& c, const specsec::Cell* c
     }
     const sc::Check k = specsec::kToolOrder[c.first];
     const specsec::Cell& cell = cells[c.first];
-    s.put(kCheckGrid[static_cast<std::size_t>(k)]).put(K2_P(" rule: "));   // the grid's label (kCheckShort is not linked on the K2)
+    s.fmt<"%s rule: ">(kCheckGrid[static_cast<std::size_t>(k)]);   // the grid's label (kCheckShort is not linked on the K2)
     const sc::CapsWord* w = sc::caps_check(k) ? sc::caps_word(k, c.first_bit) : nullptr;
     if (!w || c.first_bit == sc::caps_named_bit(k, cell.value, cell.lo)) put_word(s, static_cast<int>(k), c.first_bit, cell.b);   // b is the named bit's
-    else strpack::for_chars(w->text, [&](char ch) { if (ch == '#') s.put_char('?').put_char(w->unit); else s.put_char(ch); });
+    else strpack::for_chars(w->text, [&](char ch) { if (ch == '#') s.fmt<"?%c">(w->unit); else s.put_char(ch); });
     if (c.missed > 1) {
         const std::size_t at = s.size();
-        s.put(", +").put_u32(c.missed - 1u).put(K2_P(" more"));
+        s.fmt<", +%u more">(c.missed - 1u);
         if (s.size() > static_cast<std::size_t>(kToastCells)) s.truncate(at);
     }
     return FooterTone::Error;

@@ -137,7 +137,7 @@ std::string_view stash_str(char *dst, std::size_t cap, std::string_view s) {
 void lines_row_text(int i, const std::optional<adc::Reading> &r, fastcharge::Protocol p, StrBuf<24> &s) {
     auto mv_row = [&](const char *label, int32_t mv) {
         s.put(label);
-        if (r) s.put_u32(static_cast<uint32_t>(mv < 0 ? 0 : mv)).put("mV");
+        if (r) s.fmt<"%umV">(static_cast<uint32_t>(mv < 0 ? 0 : mv));
         else s.put("n/a");   // empty fields: a short word, never "--"
     };
     switch (i) {
@@ -147,12 +147,12 @@ void lines_row_text(int i, const std::optional<adc::Reading> &r, fastcharge::Pro
     case 3: mv_row(K2_P("CC2  "), r ? r->cc2_mv : 0); break;
     case 4:
         s.put(K2_P("AUX  "));
-        if (r) s.put_fixed(r->aux_mv, 3).put("V"); else s.put("n/a");
+        if (r) s.fmt<"%3V">(r->aux_mv); else s.put("n/a");
         break;
     case 5:
         s.put(K2_P("MCU  "));
         if (r && r->mcu.valid) {
-            s.put_fixed(r->mcu.deci_c * 100, 1).put("C");
+            s.fmt<"%1C">(r->mcu.deci_c * 100);
             if (!r->mcu.calibrated) s.put(K2_P(" uncal"));
         } else {
             s.put("n/a");
@@ -163,10 +163,10 @@ void lines_row_text(int i, const std::optional<adc::Reading> &r, fastcharge::Pro
         break;
     case 7:
         s.put(K2_P("VREF "));
-        if (r) s.put_u32(r->vref_raw).put(" ").put_fixed(r->vdd_mv, 2).put("V"); else s.put("n/a");
+        if (r) s.fmt<"%u %2V">(r->vref_raw, r->vdd_mv); else s.put("n/a");
         break;
     default:
-        s.put(K2_P("FC   ")).put(fastcharge::name(p));
+        s.fmt<"FC   %s">(fastcharge::name(p));
     }
 }
 
@@ -179,11 +179,11 @@ void temp_short_text(const std::optional<adc::Reading> &r, StrBuf<8> &s) {
     const int32_t whole = round::div10_i32(d);   // round half away from zero
     if (whole > 99) s.put(K2_P("MCU>99"));        // keep the field at 6 characters
     else if (whole < -9) s.put(K2_P("MCU<-9"));
-    else s.put("MCU").put_fixed(whole * 1000, 0).put_char('C');
+    else s.fmt<"MCU%0C">(whole * 1000);
 }
 
 void model_row_text(StrBuf<24> &s) {
-    s.put("HW ").put(hw_revision::text());
+    s.fmt<"HW %s">(hw_revision::text());
 }
 
 void rx_row_text(uint32_t rx_count, uint8_t cc, StrBuf<24> &s) {
@@ -206,7 +206,7 @@ kit::OppRailSpec PageBase::opp_rail() const {
 void pg::draw_countdown(kit::ActionCell &cell, std::string_view word, uint32_t until, uint32_t now) {
     const int32_t left = std::max<int32_t>(0, static_cast<int32_t>(until - now));
     StrBuf<24> sub;
-    sub.put(K2_P("closes in ")).put_u32(static_cast<uint32_t>((left + 999) / 1000)).put_char('s');
+    sub.fmt<"closes in %us">(static_cast<uint32_t>((left + 999) / 1000));
     cell.draw_armed(word, sub.view(), std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000));
 }
 
@@ -287,7 +287,7 @@ void home_contract_text(const pd::Contract &c, fastcharge::Protocol p, int32_t v
     StrBuf<6> name;
     fc_pill_text(p, name);
     if (name.view().empty()) return;
-    out.put(name.view()).put_char(' ').put_u32(round::mv_to_v(static_cast<uint32_t>(vbus_mv))).put_char('V');
+    out.fmt<"%s %uV">(name.c_str(), round::mv_to_v(static_cast<uint32_t>(vbus_mv)));
 }
 
 
@@ -301,12 +301,12 @@ void home_contract_short(const pd::Contract &c, fastcharge::Protocol p, int32_t 
 
 void home_cable_text(const pd::Emarker &em, StrBuf<12> &out) {
     if (!em.valid) { out.put(K2_P("no e-marker")); return; }
-    out.put_u32(em.max_current_a).put("A ").put_u32(em.max_power_w).put_char('W');
+    out.fmt<"%uA %uW">(em.max_current_a, em.max_power_w);
 }
 
 void detail_cable_text(const pd::Emarker &em, StrBuf<28> &out) {
     if (!em.valid) { out.put(K2_P("no e-marker")); return; }
-    out.put_u32(em.max_current_a).put("A ").put_u32(em.max_power_w).put("W ").put_u32(em.max_voltage_v).put_char('V');
+    out.fmt<"%uA %uW %uV">(em.max_current_a, em.max_power_w, em.max_voltage_v);
     if (em.epr_capable) out.put(" EPR");
     if (em.is_active) out.put(K2_P(" active"));
 }
@@ -315,12 +315,12 @@ void detail_offer_text(const pd::SourceCaps &caps, StrBuf<28> &out) {
     if (!caps.valid || caps.num_pdos == 0) return;
     uint32_t mw = 0;
     for (int i = 0; i < caps.num_pdos; i++) mw = caps.pdos[i].max_mw > mw ? caps.pdos[i].max_mw : mw;
-    out.put_u32(mw / 1000).put(K2_P("W max, ")).put_u32(static_cast<uint32_t>(caps.num_pdos)).put(" PDO");
+    out.fmt<"%uW max, %u PDO">(mw / 1000, static_cast<uint32_t>(caps.num_pdos));
 }
 
 
 void home_cc_text(int cc, int32_t mv, StrBuf<10> &out) {
-    out.put("CC").put_char(cc == 1 ? '1' : cc == 2 ? '2' : '-').put_char(' ');
+    out.fmt<"CC%c ">(cc == 1 ? '1' : cc == 2 ? '2' : '-');
     if (mv < 0) out.put("-.--"); else out.put_fixed(mv, 2, 0);
     out.put_char('V');
 }
@@ -334,7 +334,7 @@ const char *home_idle_note(uint8_t mode) { return mode == 1 ? K2_P("No source") 
 void contract_text(const pd::Contract &c, StrBuf<24> &out) {
     if (!c.valid) return;
     StrBuf<24> t;
-    t.put("PDO").put_u32(c.pos).put_char(' ');
+    t.fmt<"PDO%u ">(c.pos);
     if (c.mv) { put_volts(t, c.mv); t.put_char('V'); } else t.put("?V");
     t.put_char(' ');
     if (c.op_ma % 1000 == 0) t.put_u32(c.op_ma / 1000); else t.put_fixed(c.op_ma, 3 - 2, 0);
@@ -475,7 +475,7 @@ void EmarkerPage::update(uint32_t now_ms) {
     } else if (n == 0) {
         st.put(K2_P("Nothing saved yet"));
     } else {
-        st.put(K2_P("Cable ")).put_u32(static_cast<uint32_t>(idx + 1)).put(" of ").put_u32(static_cast<uint32_t>(n));
+        st.fmt<"Cable %u of %u">(static_cast<uint32_t>(idx + 1), static_cast<uint32_t>(n));
         if (menu_.view == EmView::Confirm) { st.put(K2_P(". Not deleted")); tone = FooterTone::Caution; }
     }
     if (note_until_ || menu_.view == EmView::Confirm) {
@@ -525,7 +525,7 @@ void em_detail_value(int index, const emlib::Entry &ent, StrBuf<24> &out) {
     const uint32_t id = emrec::vdo(rec, 1), prod = emrec::vdo(rec, 3), cab = emrec::vdo(rec, 4);
     switch (index) {
     case 0: out.put(ent.name.data()); break;
-    case 1: out.put_hex(id & 0xFFFF, 4).put_char(':').put_hex(prod >> 16, 4); break;
+    case 1: out.fmt<"%x4:%x4">(id & 0xFFFF, prod >> 16); break;
     case 2: {
         const pd::VendorName vn = pd::vendor_find(static_cast<uint16_t>(id & 0xFFFF));
         out.put(vn.empty() ? K2_P("n/a") : vn.c_str());
@@ -534,7 +534,7 @@ void em_detail_value(int index, const emlib::Entry &ent, StrBuf<24> &out) {
     case 3: out.put(rec[0x14] == 1 ? "2.0" : "3.x"); break;
     case 4: {   // cable VDO 1: bits 6:5 current (1 = 3 A, 2 = 5 A), bits 10:9 max VBUS (20/30/40/50 V)
         const uint32_t cur = (cab >> 5) & 3, volt = (cab >> 9) & 3;
-        out.put(cur == 2 ? "5A " : cur == 1 ? "3A " : "?A ").put_u32(20 + 10 * volt).put("V");
+        out.fmt<"%s%uV">(cur == 2 ? "5A " : cur == 1 ? "3A " : "?A ", 20 + 10 * volt);
         break;
     }
     default: {   // 5 Type, 6 Speed: the record parsed as the e-marker it copied
@@ -731,11 +731,11 @@ bool LinesPage::paint_verdict(const std::optional<adc::Reading> &r, uint32_t now
     if (!pg::put_field(cells_[5], bg, dd.text, dd.dim ? kDim : kText)) return false;
     StrBuf<16> vref;
     if (r) {
-        vref.put_fixed(r->aux_mv, 2).put("V");
+        vref.fmt<"%2V">(r->aux_mv);
         if (r->mcu.valid) {
             StrBuf<24> t;
             mcu_text(t, true, r->mcu.deci_c);
-            vref.put(" ").put(t.view());
+            vref.fmt<" %s">(t.c_str());
         }
     } else {
         vref.put("n/a");   // a dim word, never "--"
@@ -744,7 +744,7 @@ bool LinesPage::paint_verdict(const std::optional<adc::Reading> &r, uint32_t now
     const std::string_view m = v.main.view(), ex = v.extra.view();
     StrBuf<40> w;
     if (ex.empty() || ex.size() > kLnVerdictChars) w.put(m);
-    else if (m.size() + 1 + ex.size() <= kLnVerdictChars) w.put(m).put_char(' ').put(ex);
+    else if (m.size() + 1 + ex.size() <= kLnVerdictChars) w.fmt<"%s %s">(m, ex);
     else w.put(ex);
     return pg::put_field(cells_[7], bg, w.view(), tone_ink(v.tone));
 }
@@ -913,11 +913,10 @@ void SettingsPage::paint_identity() {
     StrBuf<40> line;
     line.put("up ");
     if (up_min >= 60) {
-        line.put_u32(up_min / 60).put_char('h');
+        line.fmt<"%uh">(up_min / 60);
         if (up_min % 60 < 10) line.put_char('0');
     }
-    line.put_u32(up_min % 60).put_char('m');
-    line.put(K2_P("  USB ")).put(usbcfg::describe(usbcfg::current));   // this boot's mode, the words the USB Link note uses
+    line.fmt<"%um  USB %s">(up_min % 60, usbcfg::describe(usbcfg::current));   // this boot's mode, the words the USB Link note uses
     kit::id_line_put(id.line, line.view());
     kit::paint_ident(ctx_.content, id, false, id_sig_, ctx_.budget, kit::kBelowBar);
 }
@@ -1056,14 +1055,14 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
         if (id == 0) word = K2_PSV("no answer");
         else if (vf == pd::VconnFault::Ocp) word = K2_PSV("VCONN trip");
         else if (vf == pd::VconnFault::OverTemp) word = K2_PSV("chip hot");
-        else { t.put(K2_P("ID 0x")).put_hex(id, 2); break; }
+        else { t.fmt<"ID 0x%x2">(id); break; }
         color = kError;
         break;
     }
     case K2Row::Rx:
         rx_row_text(self->live_.rx_count, self->live_.cc, t);
         break;
-    case K2Row::PollGap: t.put_u32(self->live_.poll_gap_max).put("ms"); break;
+    case K2Row::PollGap: t.fmt<"%ums">(self->live_.poll_gap_max); break;
     case K2Row::Meter: {
         const bool on = self->ctx_.pm_online;
         if (on) strpack::assign_sv(out.tail, power::name(power::chip()));
@@ -1239,7 +1238,7 @@ bool SettingsPage::on_event(Event e) {
                 ctx_.toast.show(FooterTone::Ok, K2_PSV("Storage clean"), ctx_.now);
             } else {
                 StrBuf<24> msg;
-                msg.put(K2_P("Scrubbed ")).put_u32(erased).put(erased == 1 ? K2_P(" block") : K2_P(" blocks"));
+                msg.fmt<"Scrubbed %u%s">(erased, erased == 1 ? K2_P(" block") : K2_P(" blocks"));
                 ctx_.toast.show(FooterTone::Ok, msg.view(), ctx_.now);
             }
             break;
@@ -1336,7 +1335,7 @@ void ToolsPage::list_limit_row(bool focused, kit::RowSpec &out) const {
     if (focused) {
         if (armed) {
             note_.clear();
-            note_.put(tx::kLimNoteAbove).put(tail_.view());
+            note_.fmt<"%s%s">(tx::kLimNoteAbove, tail_.c_str());
             out.note = note_.view();
         } else {
             out.note = tx::kLimNoteOff;

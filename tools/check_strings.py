@@ -5,6 +5,7 @@
 
 Scans src/ and include/k2/ (no third_party/) for plain string literals. A literal passes when it is:
   - inside K2_P(...), static_assert(...), sizeof(...), asm(...), __attribute__((...)), [[...]] or _Pragma(...)
+  - the format of StrBufBase::fmt<"...">(...) (k2/ui/text_fmt.hpp packs it)
   - the format of K2LOG(fmt, ...) (stripped from flash) or K2_TPUT(buf, fmt, ...) (packs it); other arguments are checked
   - on a preprocessor line other than #define (#include, #pragma, #error, ...), or extern "C" / operator""
   - not packable: non-ASCII bytes, an embedded NUL, a wide/char16/char32 literal
@@ -226,6 +227,8 @@ def literals(text: str) -> list[Literal]:
             return "compare"
         if re.search(r"[!=]=\s*$", s[max(0, at - 64):at]):
             return "compare"
+        if prev_ident is None and re.search(r"\bfmt\s*<\s*$", s[max(0, at - 16):at]):   # StrBufBase::fmt<"...">(...) packs it
+            return "K2_FMT"
         return ""
 
     i = 0

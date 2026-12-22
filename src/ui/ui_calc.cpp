@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/ui/ui_calc.hpp"
 
+#include <cstdarg>
+
 #include "k2/core/strpack.hpp"
 #include "k2/core/math_opt.hpp"
 #include "k2/drivers/power_calc.hpp"
@@ -277,6 +279,28 @@ StrBufBase &StrBufBase::put_age(uint32_t seconds) {
     char t[8];
     const int len = fmt_age(t, seconds);
     return put({t, static_cast<size_t>(len)});
+}
+
+StrBufBase &StrBufBase::putf(const char *coded, ...) {
+    std::va_list ap;
+    va_start(ap, coded);
+    strpack::Reader r(coded);
+    for (int c; (c = r.next()) >= 0;) {
+        if (c == textfmt::kU32) { put_u32(va_arg(ap, uint32_t)); continue; }
+        if (c == textfmt::kStr) { put(va_arg(ap, const char *)); continue; }
+        if (c == textfmt::kExt) {
+            const int k = r.next();
+            if (k == 'v') { put(va_arg(ap, std::string_view)); continue; }
+            const uint32_t v = va_arg(ap, uint32_t);
+            if (k >= 'x') { put_hex(v, k == 'x' ? 4 : k == 'y' ? 2 : 8); continue; }
+            if (k <= '3') { put_fixed(static_cast<int32_t>(v), k - '0'); continue; }
+            if (k != 'c') { put_abs_fixed(static_cast<int32_t>(v), k - 'e'); continue; }
+            c = static_cast<int>(v);
+        }
+        put_char(static_cast<char>(c));
+    }
+    va_end(ap);
+    return *this;
 }
 
 int fmt_u32(std::span<char> out, uint32_t value, int width) {

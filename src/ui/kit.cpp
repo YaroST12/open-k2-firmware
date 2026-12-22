@@ -341,7 +341,7 @@ bool paint_help(const Surface &s, int16_t y, const char *name, const char *value
                 uint32_t (&sig)[kHelpSlots], PaintBudget *bg) {
     if (n > kHelpLines) n = kHelpLines;
     StrBuf<32> head;
-    head.put(name).put(": ").put(value);
+    head.fmt<"%s: %s">(name, value);
     constexpr int16_t w = kHelpX + kHelpMaxPx;   // the ground: x0 .. the widest line's end (the page clears the rest once)
     for (int k = 0; k < kHelpSlots; k++) {
         TextRun run{kHelpX, 0, &kLabelFont, {}, kText};

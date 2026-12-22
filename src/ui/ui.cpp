@@ -330,7 +330,7 @@ void Ui::draw_rotation_notice(uint32_t now_ms) {
     ContentViewport viewport = content_viewport();
     StrBuf<24> notice;
     if (notice_) notice.put(notice_);   // a refusal note (refuse_menu) shares the toast and its timer
-    else if (rotation_lock_) notice.put(K2_P("Manual ")).put_u32(rotation() * 90).put(" deg");
+    else if (rotation_lock_) notice.fmt<"Manual %u deg">(rotation() * 90);
     else notice.put(K2_P("Autorotate: Auto"));
     if (notice_ == kCalibrationNotice && page_ == Page::Home) return;
     draw_toast(ctx_.content, notice_ == kCalibrationNotice ? FooterTone::Caution
@@ -1006,7 +1006,7 @@ void fmt_opp(StrBuf<12> &out, bool ok, uint32_t v, char unit) {
 }
 void fmt_opp_adc_v(StrBuf<12> &out, const std::optional<adc::Reading> &r, int32_t mv) {
     if (!r || mv < 0) { out.put("n/a"); return; }
-    out.put_fixed(mv, 2).put_char('V');
+    out.fmt<"%2V">(mv);
 }
 
 // The absent word in every rotation: tag + "n/a" in the narrowest unlinked slot (62 px less 4 of padding).

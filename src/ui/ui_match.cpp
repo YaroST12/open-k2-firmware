@@ -57,7 +57,7 @@ void put_v(StrBufBase &s, uint32_t mv) {
 void put_lim_chip(StrBufBase &s, const pd::LimConfig &cfg) {
     char lb[pd::kLimLabelMax + 1]{};
     const std::size_t ln = pd::lim_label(cfg, lb);
-    s.put("LIM ").put(std::string_view{lb, ln});
+    s.fmt<"LIM %s">(std::string_view{lb, ln});
 }
 #endif
 
@@ -208,7 +208,7 @@ Severity verdict_severity(Verdict v) {
 bool gone_footer(const MatchResult &r, StrBuf<32> &out) {
     out.clear();
     if (r.gone <= 0) return false;
-    out.put_u32(uint32_t(r.gone)).put(r.gone == 1 ? K2_P(" offer") : K2_P(" offers")).put(K2_P(" not sent now"));
+    out.fmt<"%u%s not sent now">(uint32_t(r.gone), r.gone == 1 ? K2_P(" offer") : K2_P(" offers"));
     return true;
 }
 
@@ -223,7 +223,7 @@ void match_footer(const MatchResult &r, StrBuf<32> &out) {
     switch (r.verdict) {
         case Verdict::NoCaps: out.put(K2_P("Waiting for Source_Caps")); break;
         case Verdict::NoRequest: out.put(K2_P("Replug device on the charger")); break;
-        case Verdict::OutsideCaps: out.put(K2_P("Request PDO")).put_u32(uint32_t(r.want_pos)).put(K2_P(" not in caps")); break;
+        case Verdict::OutsideCaps: out.fmt<"Request PDO%u not in caps">(uint32_t(r.want_pos)); break;
         case Verdict::WantsHigherV:
             out.put(K2_P("Wants "));
             put_volts(out, r.sink_max_mv);

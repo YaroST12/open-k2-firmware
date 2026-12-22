@@ -285,22 +285,22 @@ void fmt_vpp(const Readout &r, StrBuf<16> &out) {
     if constexpr (!kCalibrated) out.put("PA1 ");
     if (r.clipped) out.put(K2_P("clipped"));
     else if (r.below_floor) out.put(K2_P("< floor"));
-    else if (r.vpp_mv >= 1000) out.put_fixed(r.vpp_mv, 2).put("Vpp");
-    else out.put_u32(static_cast<std::uint32_t>(r.vpp_mv)).put("mVpp");
+    else if (r.vpp_mv >= 1000) out.fmt<"%2Vpp">(r.vpp_mv);
+    else out.fmt<"%umVpp">(static_cast<std::uint32_t>(r.vpp_mv));
 }
 
 void fmt_vrms(const Readout &r, StrBuf<16> &out) {
     out.clear();
     if (!r.valid || r.below_floor) { out.put("n/a"); return; }
-    out.put_u32(static_cast<std::uint32_t>(r.vrms_mv)).put(K2_P("mVrms"));
+    out.fmt<"%umVrms">(static_cast<std::uint32_t>(r.vrms_mv));
 }
 
 void fmt_freq(const Readout &r, StrBuf<16> &out) {
     out.clear();
     if (r.freq_hz == 0) out.put("n/a");
-    else if (r.freq_hz >= 100000u) out.put_u32((r.freq_hz + 500u) / 1000u).put("kHz");
-    else if (r.freq_hz >= 1000u) out.put_fixed(static_cast<std::int32_t>(r.freq_hz), 1).put("kHz");
-    else out.put_u32(r.freq_hz).put("Hz");
+    else if (r.freq_hz >= 100000u) out.fmt<"%ukHz">((r.freq_hz + 500u) / 1000u);
+    else if (r.freq_hz >= 1000u) out.fmt<"%1kHz">(static_cast<std::int32_t>(r.freq_hz));
+    else out.fmt<"%uHz">(r.freq_hz);
 }
 
 }  // namespace k2::ripple

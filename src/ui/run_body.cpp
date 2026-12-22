@@ -23,7 +23,7 @@ uint32_t strip_sig(const StripIn &s, const runview::Strip &sl) {
 void paint_strip(const Surface &c, int16_t y, const StripIn &s, const runview::Strip &sl) {
     gfx_fill(c, 0, y, c.w, kStripH, kBg);   // the clock's box too: a tier change moves it and changes its font
     StrBuf<16> t;
-    t.put_u32(s.done).put_char('/').put_u32(s.total);
+    t.fmt<"%u/%u">(s.done, s.total);
     gfx_text(c, sl.tier == 3 ? kLabelFont : kSmall, runlay::kMargin, static_cast<int16_t>(y + (sl.tier == 3 ? 3 : 0)), t.view(), kText, kBg);
     const kit::Verdict glyphs[runview::kStripSlots] = {kit::Verdict::Pass, s.mid_v, kit::Verdict::Fail, kit::Verdict::Skip};
     static constexpr uint16_t kInks[runview::kStripSlots] = {kOk, kCaution, kError, kDim};
@@ -174,14 +174,14 @@ bool paint_wait(const UiContext &ctx, Field &hero, uint32_t *sig, const WaitIn &
         s.clear();
         if (i < 2) {
             if (ctx.plus_key && vals[i] >= 0) {
-                s.put_u32(static_cast<uint32_t>(vals[i])).put("mV");
+                s.fmt<"%umV">(static_cast<uint32_t>(vals[i]));
                 sv = s.view();
             } else {
                 sv = cc_word(vals[i]);
                 if (vals[i] < 0 || waitplus::cc_open(vals[i])) ink = kFaint;
             }
         } else {
-            if (dv) s.put_fixed(std::max(vals[i], 0), 2).put_char('V');
+            if (dv) s.fmt<"%2V">(std::max(vals[i], 0));
             else { s.put("n/a"); ink = kFaint; }
             sv = s.view();
         }

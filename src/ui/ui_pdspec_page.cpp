@@ -299,7 +299,7 @@ void PdSpecPage::running_row(int index, kit::ResultRowSpec &out) {
             const uint16_t n = tally_[static_cast<std::size_t>(i)];
             if (i == 1 && n == 0) continue;
             const std::size_t at = run_txt_.view().size();
-            run_txt_.put_u32(n).put_char("PNFS"[i]);
+            run_txt_.fmt<"%u%c">(n, "PNFS"[i]);
             out.cells[out.n++] = {n ? kLook[i] : kit::Verdict::None, run_txt_.view().substr(at), {}};
         }
         return;
@@ -384,7 +384,7 @@ void PdSpecPage::compose_footer(uint32_t now_ms) {
         foot_text_.put(caution);
     } else if (save == PdSpecSession::Save::Same) {
         foot_tone_ = FooterTone::Ok;   // a state, not an alarm
-        foot_text_.put(kRunSame).put_u32(ss.seen());
+        foot_text_.fmt<"%s%u">(kRunSame, ss.seen());
     }
 }
 
@@ -481,11 +481,11 @@ void PdSpecPage::paint_review(uint32_t now_ms) {
     if (none) t.put(kNoCharger);
     put_kv(0, t.view(), none ? kDim : kText);
     t.clear();
-    t.put_u32(static_cast<uint32_t>(kRows)).put(K2_P(" checks"));
+    t.fmt<"%u checks">(static_cast<uint32_t>(kRows));
     put_kv(1, t.view(), kText);
     t.clear();
     const int32_t ma = ctx_.pm_online ? std::abs(ctx_.pm.current_ma) : 0;
-    if (ctx_.pm_online) t.put_fixed(ma, 2).put_char('A');
+    if (ctx_.pm_online) t.fmt<"%2A">(ma);
     else t.put(kNoMeter);
     put_kv(2, t.view(), !ctx_.pm_online ? kDim : ma > sc::kLoadAbortMa ? kCaution : kAmp);
 
@@ -531,7 +531,7 @@ void running_chip(const sc::Engine *e, const sc::Engine::Live &lv, StrBufBase &o
         constexpr const char *kProbeNames[5] = {K2_P("Entry"), K2_P("Handoff"), K2_P("Zoom"), K2_P("Revisit"), K2_P("Backlash")};
         const unsigned st = lv.cls >= 1 && lv.cls <= 5 ? lv.cls - 1u : 0u;
         out.put(kProbeNames[st]);
-        if (lv.pos) out.put(" P").put_u32(lv.pos);
+        if (lv.pos) out.fmt<" P%u">(lv.pos);
         return;
     }
     if (e->family() == sc::Family::Transitions && lv.from_mv && lv.target_mv) {
@@ -542,17 +542,17 @@ void running_chip(const sc::Engine *e, const sc::Engine::Live &lv, StrBufBase &o
         return;
     }
     if (e->family() == sc::Family::Pps && lv.pos && lv.kind != K::Fixed) {
-        out.put(lv.kind == K::Avs ? "AVS " : "PPS ").put_u32(lv.pos).put_char(' ');
+        out.fmt<"%s%u ">(lv.kind == K::Avs ? "AVS " : "PPS ", lv.pos);
         if (lv.cls >= sc::kSlam) out.put(K2_P("slam"));
         else {
             const std::int32_t mv = sc::step_mv(lv.kind == K::Avs ? sc::ProgKind::Avs : sc::ProgKind::Pps, lv.cls);
-            if (mv >= 1000) out.put_u32(static_cast<uint32_t>(mv / 1000)).put_char('V');
-            else out.put_u32(static_cast<uint32_t>(mv)).put("mV");
+            if (mv >= 1000) out.fmt<"%uV">(static_cast<uint32_t>(mv / 1000));
+            else out.fmt<"%umV">(static_cast<uint32_t>(mv));
         }
         return;
     }
     if (lv.pos > 1 && lv.target_mv) {
-        out.put("PDO").put_u32(lv.pos).put_char(' ');
+        out.fmt<"PDO%u ">(lv.pos);
         pg::put_volts_trim(out, lv.target_mv);
         out.put_char('V');
         return;
@@ -583,7 +583,7 @@ void running_phase(const sc::Engine *e, const sc::Engine::Live &lv, int32_t vbus
     }
     if (lv.lo_mv < lv.hi_mv && lv.target_mv) {
         const int pct = ctsweep::range_pct(lv.lo_mv, lv.hi_mv, lv.target_mv);
-        if (pct >= 0) out.put_char(' ').put_u32(static_cast<uint32_t>(pct)).put_char('%');
+        if (pct >= 0) out.fmt<" %u%%">(static_cast<uint32_t>(pct));
     }
 }
 
@@ -632,7 +632,7 @@ void PdSpecPage::paint_running(uint32_t now_ms) {
              e ? kFamNames[std::min<std::size_t>(static_cast<std::size_t>(e->family()), std::size(kFamNames) - 1)] : "", kText, 14 * cell16, b);
     {
         StrBuf<8> it;
-        if (e && e->items()) it.put_u32(std::min<uint32_t>(e->item() + 1u, e->items())).put_char('/').put_u32(e->items());
+        if (e && e->items()) it.fmt<"%u/%u">(std::min<uint32_t>(e->item() + 1u, e->items()), e->items());
         put_cell(c, kLabelFont, kRunItemX, static_cast<int16_t>(runlay::kStripY + 3), 6, Align::Right, sig_[1], it.view(), kDim, 6 * cell12, b);
     }
     {
@@ -750,12 +750,11 @@ void PdSpecPage::paint_results() {
         const bool stopped = res_stop_ > static_cast<uint8_t>(sc::Stop::Done);
         const uint16_t ink = stop_fault() || fails ? kError : stopped ? kCaution : kOk;
         StrBuf<32> s;
-        s.put(fails && !stop_fault() ? K2_P("FAIL") : stopped ? K2_P("STOP") : K2_P("PASS")).put("  ");
-        s.put_u32(score).put("pt  ");
+        s.fmt<"%s  %upt  ">(fails && !stop_fault() ? K2_P("FAIL") : stopped ? K2_P("STOP") : K2_P("PASS"), score);
         runview::put_clock(s, res_secs_);
         const char *cstr = (cab.id == sc::kCableUnset || cab.unread()) ? nullptr : cab.epr() ? "EPR" : cab.a5() ? "5A" : "3A";
         if (cstr && static_cast<int>(s.view().size()) + 2 + static_cast<int>(std::string_view(cstr).size()) <= kResSumChars)
-            s.put("  ").put(cstr);
+            s.fmt<"  %s">(cstr);
         kit::text_cell(c, kSmall, 6, runlay::kResBestY, kResSumChars, kit::CellAlign::Left, false, s.view(), ink);
     }
     grid_.set_count(spectext::kPairRows);
@@ -880,13 +879,13 @@ bool PdSpecPage::on_results(Event e) {
             StrBuf<32> w;
             if (spectext::put_where(check_id, cell.a, cell.b, w)) {
                 if (s.size() + 2u + w.size() <= static_cast<std::size_t>(kToastCells)) {
-                    s.put(", ").put(w.view());
+                    s.fmt<", %s">(w.c_str());
                 } else if (nf > 0) {
                     StrBuf<48> compact;
                     if (order) spectext::put_word(compact, check_id, cell.value, cell.b, cell.lo);
-                    else if (nf > 1) compact.put_u32(nf).put(K2_P(" fails"));   // the cell reads the value: how often and where
+                    else if (nf > 1) compact.fmt<"%u fails">(nf);   // the cell reads the value: how often and where
                     else put_measured(compact);
-                    compact.put(", ").put(w.view());
+                    compact.fmt<", %s">(w.c_str());
                     if (compact.size() <= static_cast<std::size_t>(kToastCells)) {
                         s.clear();
                         s.put(compact.view());
@@ -918,7 +917,7 @@ void PdSpecPage::list_row(int i, kit::RowSpec &out) {
     out.marker = kit::Marker::Verdict;
     if (r.flags & PdSpecSession::kRowSame) {
         out.state = static_cast<uint8_t>(kit::Verdict::None);
-        ltext_.put(K2_P("Same as list ")).put_u32(r.ref ? r.ref : 1u);
+        ltext_.fmt<"Same as list %u">(r.ref ? r.ref : 1u);
         lnote_.put(kSameNote);
         out.text_color = kDim;
     } else {
@@ -926,7 +925,7 @@ void PdSpecPage::list_row(int i, kit::RowSpec &out) {
         out.state = static_cast<uint8_t>(stopped ? kit::Verdict::Stopped : r.fails != 0 ? kit::Verdict::Fail : kit::Verdict::Pass);
         if (r.v != 0) {
             const int32_t ma = static_cast<int32_t>(r.a50) * 50;
-            ltext_.put_u32(r.v).put_char('V').put_char(' ');
+            ltext_.fmt<"%uV ">(r.v);
             if (ma % 1000 == 0) ltext_.put_u32(static_cast<uint32_t>(ma / 1000));
             else if (ma % 100 == 0) ltext_.put_fixed(ma / 100, 1);
             else ltext_.put_fixed(ma / 10, 2);
@@ -939,13 +938,14 @@ void PdSpecPage::list_row(int i, kit::RowSpec &out) {
         if (stopped) {
             lnote_.put(stop_foot(r.stop));
         } else {
-            if (r.pass < std::size(kPassName) && ss.unlocks()) lnote_.put(kPassName[r.pass]).put(". ");
-            if (r.fails != 0) lnote_.put_u32(r.fails).put(r.fails == 1 ? K2_P(" fail, score ") : K2_P(" fails, score "));
+            if (r.pass < std::size(kPassName) && ss.unlocks()) lnote_.fmt<"%s. ">(kPassName[r.pass]);
+            if (r.fails != 0) lnote_.fmt<"%u%s">(r.fails,
+                r.fails == 1 ? K2_P(" fail, score ") : K2_P(" fails, score "));
             else lnote_.put(K2_P("Passed, score "));
             lnote_.put_u32(r.score);
         }
         if (r.fails != 0 && !stopped) {
-            ltail_.put_u32(std::min<unsigned>(r.fails, 99u)).put_char('F');
+            ltail_.fmt<"%uF">(std::min<unsigned>(r.fails, 99u));
             out.tail_color = kError;
         }
     }
@@ -972,7 +972,7 @@ bool PdSpecPage::open_list_card(int i) {
     const PdSpecSession::RunRow &r = ss.run_row(i);
     if (r.flags & PdSpecSession::kRowSame) {
         StrBuf<48> s;
-        s.put(K2_P("Same list as list ")).put_u32(r.ref ? r.ref : 1u).put(K2_P(". Nothing measured"));
+        s.fmt<"Same list as list %u. Nothing measured">(r.ref ? r.ref : 1u);
         toast(FooterTone::Info, s.view());
         return true;
     }

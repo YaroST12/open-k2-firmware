@@ -325,7 +325,7 @@ void RipplePage::draw_chips() {
     StrBuf<12> chip;
     if (cfg.scale == 0) chip.put("A ");
     if (mv_per_div_ >= 1000) chip.put("1V");
-    else if (mv_per_div_ != 0) chip.put_u32(mv_per_div_).put("mV");
+    else if (mv_per_div_ != 0) chip.fmt<"%umV">(mv_per_div_);
     if (mv_per_div_ != 0) place_right(chip.view(), kRule, kDim);
     chip.clear();
     if (cfg.timebase == 0) chip.put("A ");

@@ -96,7 +96,7 @@ constexpr const char *kNotes[] = {kNoteInline[0], kNoteInline[1], K2_P("NTC is n
 static_assert(all_fit_p(kNotes, kLabelAdv, kit::kNoteMaxPx), "a guard note is wider than its box");
 
 void put_volts(StrBufBase &s, int32_t mv, int dec) { s.put_fixed(mv, dec).put_char('V'); }
-void put_amps(StrBufBase &s, int32_t ma) { s.put_fixed(ma, 2).put_char('A'); }
+void put_amps(StrBufBase &s, int32_t ma) { s.fmt<"%2A">(ma); }
 // Five digits' room: 3 decimals under 10, 2 under 100, 1 under 1000, none above.
 void put5(StrBufBase &s, int32_t milli) { s.put_fixed(milli, milli < 9999 ? 3 : milli < 99995 ? 2 : milli < 999950 ? 1 : 0); }
 
@@ -244,17 +244,17 @@ void GuardPage::value_text(Id id) {
     switch (it.fmt) {
     case Fmt::Mv: put_volts(tail_, v, 2); break;
     case Fmt::Ma: put_amps(tail_, v); break;
-    case Fmt::Dw: tail_.put_fixed(v * 100, 1).put_char('W'); break;
+    case Fmt::Dw: tail_.fmt<"%1W">(v * 100); break;
     case Fmt::Mwh: tail_.put_fixed(v, v >= 100000 ? 0 : 1).put("Wh"); break;
     case Fmt::Mah: tail_.put_fixed(v, v >= 100000 ? 0 : 1).put("Ah"); break;
     case Fmt::Ms:
-        if (v < 1000) tail_.put_u32(static_cast<uint32_t>(v)).put("ms");
-        else tail_.put_u32(static_cast<uint32_t>(v) / 1000u).put_char('s');
+        if (v < 1000) tail_.fmt<"%ums">(static_cast<uint32_t>(v));
+        else tail_.fmt<"%us">(static_cast<uint32_t>(v) / 1000u);
         break;
     case Fmt::Sec:
-        if (v < 60 || v % 60) tail_.put_u32(static_cast<uint32_t>(v)).put_char('s');
-        else if (v < 3600 || v % 3600) tail_.put_u32(static_cast<uint32_t>(v) / 60u).put("min");
-        else tail_.put_u32(static_cast<uint32_t>(v) / 3600u).put_char('h');
+        if (v < 60 || v % 60) tail_.fmt<"%us">(static_cast<uint32_t>(v));
+        else if (v < 3600 || v % 3600) tail_.fmt<"%umin">(static_cast<uint32_t>(v) / 60u);
+        else tail_.fmt<"%uh">(static_cast<uint32_t>(v) / 3600u);
         break;
     case Fmt::Count: tail_.put_u32(static_cast<uint32_t>(v)); break;
     case Fmt::Curve: tail_.put(v ? K2_P("Inverse") : K2_P("Fixed")); break;
@@ -304,8 +304,9 @@ void GuardPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
     if (p->edit_ && it.coarse != it.fine) {
         const int32_t st = p->fine_ ? it.fine : it.coarse;
         p->note_.put(K2_P("steps of "));
-        if (it.fmt == Fmt::Dw) p->note_.put_fixed(st * 100, 1).put_char('W');
-        else p->note_.put_fixed(st, 2).put(it.fmt == Fmt::Mv ? "V" : it.fmt == Fmt::Ma ? "A" : it.fmt == Fmt::Mwh ? "Wh" : "Ah");
+        if (it.fmt == Fmt::Dw) p->note_.fmt<"%1W">(st * 100);
+        else p->note_.fmt<"%2%s">(st,
+            it.fmt == Fmt::Mv ? "V" : it.fmt == Fmt::Ma ? "A" : it.fmt == Fmt::Mwh ? "Wh" : "Ah");
     } else if (id == Inline) p->note_.put(kNoteInline[p->value(Inline)]);
     else if (it.note) p->note_.put(it.note);
     out.note = p->note_.view();
@@ -370,7 +371,7 @@ void GuardPage::compose() {
         if (s.latched()) {
             word_.put("TRIP");
             if (cut) break;
-            line_.put(kTripWord[static_cast<int>(tripped.why())]).put(": ");
+            line_.fmt<"%s: ">(kTripWord[static_cast<int>(tripped.why())]);
             put_volts(line_, tripped.trip_mv(), 2);
             line_.put_char(' ');
             put_amps(line_, tripped.trip_ma());
@@ -379,7 +380,7 @@ void GuardPage::compose() {
         } else if (s.fuse().armed()) {
             word_.put(K2_P("ARMED"));
             if (cut) break;
-            line_.put(K2_P("Reacts in ")).put_u32(std::max<uint32_t>(gd::kSampleMs, s.fuse().gap_ms())).put(K2_P("ms at best"));
+            line_.fmt<"Reacts in %ums at best">(std::max<uint32_t>(gd::kSampleMs, s.fuse().gap_ms()));
         } else {
             word_.put("OFF");
             if (cut) break;
@@ -391,8 +392,8 @@ void GuardPage::compose() {
         word_.put(l.on() ? "ON" : l.why() == gd::Stop::None ? "OFF" : "END");
         if (cut) break;
         if (l.on()) {
-            line_.put_u32(l.uah() / 1000u).put(K2_P("mAh ")).put_hms(l.secs());
-            if (l.tail_ms() >= 1000) line_.put(K2_P(", low ")).put_u32(l.tail_ms() / 1000u).put_char('s');
+            line_.fmt<"%umAh ">(l.uah() / 1000u).put_hms(l.secs());
+            if (l.tail_ms() >= 1000) line_.fmt<", low %us">(l.tail_ms() / 1000u);
         } else {
             line_.put(kStopText[static_cast<int>(l.why())]);
             if (l.why() != gd::Stop::None) line_.put_char(' ').put_hms(l.secs());

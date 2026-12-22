@@ -349,7 +349,7 @@ void PdStressSession::update_footer() {
     footer_kind_ = kind; footer_seq_ = a; footer_total_ = b;
     foot_.clear();
     switch (kind) {
-        case 1: foot_.put("PD Stress: seq ").put_u32(a).put(" of ").put_u32(b); break;
+        case 1: foot_.fmt<"PD Stress: seq %u of %u">(a, b); break;
         case 2: foot_.put(kPdStressFooters[1]); break;
         case 3: foot_.put(kPdStressFooters[2]); break;
         default: break;

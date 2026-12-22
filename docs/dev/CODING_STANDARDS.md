@@ -44,7 +44,7 @@ status: `docs/ROADMAP.md`.
    change, when one did. Stage with explicit `git add <paths>`.
 6a. **Text literals are packed.** Every text literal of 5 or more characters in `src/` and `include/k2/` is `K2_P("...")`
    (`include/k2/core/strpack.hpp`, about 38 % smaller in flash). Sinks decode: `gfx_text` and the fit/width helpers,
-   `StrBuf::put`, `fmt`, `K2_TPUT`, K2LOG `%s` arguments, shell output, remote wire text, `strpack::for_chars` copiers.
+   `StrBuf::put`, `StrBuf::fmt<"...">` (two or more pieces of one text: one call, checked at compile time), `fmt`, `K2_TPUT`, K2LOG `%s` arguments, shell output, remote wire text, `strpack::for_chars` copiers.
    Code that reads the bytes itself (`.size()`, `[i]`, `strlen`, `memcpy`, compares) decodes first
    (`strpack::unpack`) or keeps the literal plain with `// k2-plain: <reason>` (hot paths, typed-word compares, char-array
    initialisers). Gate step 8 (`tools/check_strings.py`) fails on any other plain literal; file-level exceptions live in

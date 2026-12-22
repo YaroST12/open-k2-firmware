@@ -102,7 +102,7 @@ public:
     void flush(Emit &emit) {
         if (head_.view().empty()) return;
         StrBuf<28> v;
-        v.put(head_.view()).put_char('V');
+        v.fmt<"%sV">(head_.c_str());
         const uint8_t cut = static_cast<uint8_t>(v.view().size());
         v.put_char(' ');
         put_a(v, cur_ma_);
@@ -128,7 +128,7 @@ void range_line(const char *key, const pd::Pdo &p, bool watts, Emit &emit) {
     v.put_char('V');
     const uint8_t cut = static_cast<uint8_t>(v.view().size());
     v.put_char(' ');
-    if (watts) v.put_u32(round::mw_to_w(p.max_mw)).put_char('W');
+    if (watts) v.fmt<"%uW">(round::mw_to_w(p.max_mw));
     else put_a(v, p.max_ma);
     emit(Line{key, v.view(), cut, watts, false});
 }
@@ -304,7 +304,7 @@ inline void stack_text(const StackItem &it, std::span<const pd::Pdo> p, StrBufBa
     cut = static_cast<uint8_t>(v.view().size());
     v.put_char(' ');
     put_a(v, it.ma);
-    w.put_u32((it.mw + 500u) / 1000u).put_char('W');
+    w.fmt<"%uW">((it.mw + 500u) / 1000u);
 }
 
 }  // namespace k2::offers

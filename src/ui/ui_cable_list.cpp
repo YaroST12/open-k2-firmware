@@ -149,7 +149,7 @@ CableIdentityList::Row CableIdentityList::row(int index, View v) const {
     } else {
         const auto& slot = names_[index % kNameSlots];
         if (slot.seq == c.seq && slot.name[0]) r.text.put(slot.name);
-        else r.text.put(K2_P("Clone #")).put_u32(c.seq);   // not read (yet): the name never loads inside a paint
+        else r.text.fmt<"Clone #%u">(c.seq);   // not read (yet): the name never loads inside a paint
         r.note = "Saved from the e-marker";   // k2-plain: string_view note
         r.tail = "saved";   // k2-plain: string_view tail
         r.clone = true;

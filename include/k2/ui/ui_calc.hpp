@@ -9,6 +9,7 @@
 
 #include "k2/core/bss_zero.hpp"
 #include "k2/core/math_opt.hpp"
+#include "k2/ui/text_fmt.hpp"
 
 namespace k2 {
 
@@ -185,6 +186,11 @@ public:
     [[gnu::noinline]] StrBufBase &put_hex(uint32_t v, int digits);
     [[gnu::noinline]] StrBufBase &put_hms(uint32_t seconds);
     [[gnu::noinline]] StrBufBase &put_age(uint32_t seconds);
+    // Several pieces in one call: b.fmt<"PD %u.%u %s">(maj, min, name). The conversions: k2/ui/text_fmt.hpp.
+    template <strpack::detail::Lit F, class... A>
+    [[gnu::always_inline]] StrBufBase &fmt(A... a) {
+        return putf(strpack::detail::Store<textfmt::coded<F, A...>()>::bytes.data(), textfmt::arg(a)...);
+    }
     std::string_view view() const { return {data(), n_}; }
     const char *c_str() const { return data(); }
     uint16_t size() const { return n_; }
@@ -199,6 +205,7 @@ protected:
     [[gnu::noinline]] void init(uint16_t cap);
 
 private:
+    [[gnu::noinline]] StrBufBase &putf(const char *coded, ...);
     // The characters follow the header in the derived StrBuf<N> (its only member, char-aligned: offset sizeof(StrBufBase)).
     char *data() { return reinterpret_cast<char *>(this) + sizeof(StrBufBase); }
     const char *data() const { return reinterpret_cast<const char *>(this) + sizeof(StrBufBase); }

@@ -186,13 +186,15 @@ void BatteryPage::action_row(Act a, bool focused, kit::RowSpec &out) {
         const bool in = a == Act::In;
         tail_.put(view::wh(in ? s.sum.uwh_in : s.sum.uwh_out).view());
         out.tail_color = kDim;
-        note_row_.put(view::mah(in ? s.sum.uah_in : s.sum.uah_out).view()).put(in ? K2_P(" into the bank") : K2_P(" out of the bank"));
+        note_row_.fmt<"%s%s">(view::mah(in ? s.sum.uah_in : s.sum.uah_out).c_str(),
+            in ? K2_P(" into the bank") : K2_P(" out of the bank"));
         break;
     }
     case Act::Time:
         tail_.put(view::hms(s.secs).view());
-        if (s.gaps) note_row_.put_u32(s.gaps).put(s.gaps == 1 ? K2_P(" gap not counted") : K2_P(" gaps not counted"));
-        else if (s.phases == 2) note_row_.put(view::hms(s.secs - s.phase_secs).view()).put(K2_P(" in, ")).put(view::hms(s.phase_secs).view()).put(K2_P(" out"));
+        if (s.gaps) note_row_.fmt<"%u%s">(s.gaps, s.gaps == 1 ? K2_P(" gap not counted") : K2_P(" gaps not counted"));
+        else if (s.phases == 2) note_row_.fmt<"%s in, %s out">(view::hms(s.secs - s.phase_secs).c_str(),
+            view::hms(s.phase_secs).c_str());
         break;
     case Act::Eff:
         if (s.eff != bt::kNoRatio) tail_.put(view::pct(s.eff).view());
@@ -211,11 +213,11 @@ void BatteryPage::action_row(Act a, bool focused, kit::RowSpec &out) {
         note = same ? kNotes[3] : kNotes[4];
         break;
     case Act::EndMa:
-        tail_.put_u32(cfg.end_ma).put("mA");
+        tail_.fmt<"%umA">(cfg.end_ma);
         break;
     case Act::EndS:
-        if (cfg.end_s >= 120 && cfg.end_s % 60 == 0) tail_.put_u32(cfg.end_s / 60u).put_char('m');
-        else tail_.put_u32(cfg.end_s).put_char('s');
+        if (cfg.end_s >= 120 && cfg.end_s % 60 == 0) tail_.fmt<"%um">(cfg.end_s / 60u);
+        else tail_.fmt<"%us">(cfg.end_s);
         break;
     case Act::Runs:
         out.chevron = true;
@@ -240,7 +242,7 @@ void BatteryPage::run_row(int i, bool focused, kit::RowSpec &out) {
     }
     if (i < 0 || i >= n_runs_) return;
     const view::Shown &r = runs_[i];
-    text_.put_char('#').put_u32(r.id).put_char(' ').put(mode_name(r.mode));
+    text_.fmt<"#%u %s">(r.id, mode_name(r.mode));
     out.text = text_.view();
     out.chevron = false;
     if (r.eff_final) tail_.put(view::pct(r.eff).view());
@@ -251,10 +253,11 @@ void BatteryPage::run_row(int i, bool focused, kit::RowSpec &out) {
     if (focused) {   // both energies of a round trip; else the other unit of the tail's (the Wh of a cut one), the time
         const bool dis = r.mode == bt::Mode::Discharge;
         if (r.mode == bt::Mode::RoundTrip) {
-            note_row_.put(view::wh(r.sum.uwh_in).view()).put(K2_P(" in, ")).put(view::wh(r.sum.uwh_out).view()).put(K2_P(" out"));
+            note_row_.fmt<"%s in, %s out">(view::wh(r.sum.uwh_in).c_str(), view::wh(r.sum.uwh_out).c_str());
         } else {
-            note_row_.put(r.lost ? view::wh(dis ? r.sum.uwh_out : r.sum.uwh_in).view() : view::mah(dis ? r.sum.uah_out : r.sum.uah_in).view());
-            note_row_.put(dis ? K2_P(" out, ") : K2_P(" in, ")).put(view::hm(r.secs).view());
+            note_row_.fmt<"%s%s%s">(
+                r.lost ? view::wh(dis ? r.sum.uwh_out : r.sum.uwh_in).c_str() : view::mah(dis ? r.sum.uah_out : r.sum.uah_in).c_str(),
+                dis ? K2_P(" out, ") : K2_P(" in, "), view::hm(r.secs).c_str());
         }
         out.note = note_row_.view();
     }
@@ -273,9 +276,9 @@ void BatteryPage::update(uint32_t now_ms) {
     if (view_ == View::Runs && pair_.eff != bt::kNoRatio) {   // a charge and a discharge recorded apart: their efficiency
         id.head.put(view::pct(pair_.eff).view());
         StrBuf<12> ids;
-        ids.put_char('#').put_u32(pair_.lo).put_char('-').put_u32(pair_.hi);
+        ids.fmt<"#%u-%u">(pair_.lo, pair_.hi);
         id.add(ids.view(), pair_.eff <= 1000 ? kit::Ident::Ok : kit::Ident::Outline);   // over 100 %: a part measured
-        id.line.put(view::wh(pair_.uwh_out).view()).put(K2_P(" out / ")).put(view::wh(pair_.uwh_in).view()).put(K2_P(" in"));
+        id.line.fmt<"%s out / %s in">(view::wh(pair_.uwh_out).c_str(), view::wh(pair_.uwh_in).c_str());
     } else if (view_ == View::Runs) {
         id.head.put(K2_P("Saved runs"));
         id.dim = n_runs_ == 0;
@@ -296,7 +299,7 @@ void BatteryPage::update(uint32_t now_ms) {
         f.put(armed_text(armed_act_, shown_));
         tone = FooterTone::Caution;
     } else if (view_ == View::Runs) {
-        f.put_u32(static_cast<uint32_t>(n_runs_)).put(" of ").put_u32(bt::store::kKeep).put(K2_P(" kept on flash"));
+        f.fmt<"%u of %u kept on flash">(static_cast<uint32_t>(n_runs_), bt::store::kKeep);
     } else if (view_ == View::Stored) {
         tone = view::footer(shown_, true, false, false, false, f);
     } else {

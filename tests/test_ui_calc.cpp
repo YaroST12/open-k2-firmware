@@ -433,7 +433,32 @@ static void test_home_decimals() {
     fmt_home(t, -240000, 1, 5); CHECK_STR(t, "240.0");
 }
 
+// StrBufBase::fmt<> writes what the put calls it stands for write, cut included.
+static void test_fmt() {
+    const char *name = "Anker";
+    const char *packed = K2_P("Baseus");
+    StrBuf<8> in;
+    in.put("inner");
+    StrBuf<80> a, b;
+    a.fmt<"PD %u.%u %s, %s/%s %c 100%%">(3u, uint8_t{1}, name, packed, std::string_view("ab|cd").substr(0, 2), 'x');
+    b.put("PD ").put_u32(3).put_char('.').put_u32(1).put(" ").put(name).put(", ").put(packed).put("/ab x 100%");
+    CHECK_STR(a.c_str(), b.c_str());
+    CHECK_STR(a.c_str(), "PD 3.1 Anker, Baseus/ab x 100%");
+    a.clear();
+    a.fmt<"%0V %1V %2V %3V|%a1A %a3A|%x2 %x4 %x8|%s">(int32_t{-5400}, 5449, 5449, 5449, -1250, -1250, 0xAu, uint16_t{0x291A}, 0xFF01u,
+                                                     in.c_str());
+    CHECK_STR(a.c_str(), "-5V 5.4V 5.45V 5.449V|1.3A 1.250A|0A 291A 0000FF01|inner");
+    a.clear();
+    a.fmt<"%u%u">(0u, UINT32_MAX).fmt<"!">();
+    CHECK_STR(a.c_str(), "04294967295!");
+    StrBuf<6> t;   // cut at the capacity, terminated
+    K2_TRUNC_PAUSE;
+    t.fmt<"ab%ucd">(12345u);
+    CHECK_STR(t.c_str(), "ab123");
+}
+
 int main() {
+    test_fmt();
     test_home_decimals();
     test_energy_never_goes_down();
     test_abs_formatters();

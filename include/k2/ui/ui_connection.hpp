@@ -336,11 +336,11 @@ inline constexpr std::size_t kStatusCells = 27;                            // th
 // "Read: 5 got, 2 unsupported": the footer holds 27 cells, "2 not supported" would make the line 28, so the short word. A
 // ", 1 no answer" follows only while it still fits.
 inline void read_summary(const pd::Survey &s, StrBufBase &out) {
-    out.put(K2_P("Read: ")).put_u32(s.got()).put(" got");
-    if (s.refused()) out.put(", ").put_u32(s.refused()).put(K2_P(" unsupported"));
+    out.fmt<"Read: %u got">(s.got());
+    if (s.refused()) out.fmt<", %u unsupported">(s.refused());
     if (s.silent()) {
         StrBuf<24> t;
-        t.put(", ").put_u32(s.silent()).put(K2_P(" no answer"));
+        t.fmt<", %u no answer">(s.silent());
         if (out.view().size() + t.view().size() <= kStatusCells) out.put(t.view());
     }
 }
@@ -378,7 +378,7 @@ inline void status_text(const StatusIn &s, StrBufBase &out) {
     out.clear();
     if (!s.op.empty()) { out.put(s.op); return; }
     if (s.spoof_armed && s.f.charger) { out.put(tx::kArmedBar); return; }
-    if (s.sv && s.sv->running()) { out.put(tx::kReadingCharger).put_u32(s.sv->resolved()).put_char('/').put_u32(s.sv->planned()); return; }
+    if (s.sv && s.sv->running()) { out.fmt<"%s%u/%u">(tx::kReadingCharger, s.sv->resolved(), s.sv->planned()); return; }
     if (s.tab == Tab::Source && !s.diag.empty()) { out.put(s.diag); return; }
     if (s.sv) {
         if (!s.no_pd && !tab_empty(s.tab, s.f) && tab_unasked(s.tab, *s.sv)) { out.put(unread_text(s.tab)); return; }
@@ -390,13 +390,13 @@ inline void status_text(const StatusIn &s, StrBufBase &out) {
         char da[20], db[20];
         const std::string_view a = strpack::unpack(s.tab == Tab::Source ? sink_word(s.f) : source_word(s.f), da);
         const std::string_view b = strpack::unpack(s.tab == Tab::Cable ? sink_word(s.f) : cable_word(s.f), db);
-        out.put_char(static_cast<char>(a[0] - ('a' - 'A'))).put(a.substr(1));
-        if (a.size() + 2 + b.size() <= kStatusCells) out.put(", ").put(b);
+        out.fmt<"%c%s">(static_cast<char>(a[0] - ('a' - 'A')), a.substr(1));
+        if (a.size() + 2 + b.size() <= kStatusCells) out.fmt<", %s">(b);
         return;
     }
     out.put(s.tab == Tab::Source ? K2_P("Charger") : s.tab == Tab::Cable ? K2_P("Cable read") : s.f.inline_sink ? K2_P("Device inline") : K2_P("Sink seen on CC"));
     const char *w = topology_word(s.f.topo);
-    if (w[0]) out.put(", ").put(w);
+    if (w[0]) out.fmt<", %s">(w);
 }
 
 // ---- action pop-up ----------------------------------------------------------------------------------
@@ -593,15 +593,13 @@ bool protocol_text(std::span<const std::uint16_t> svids, StrBuf<N> &out) {
 // on the wire - an inline K2 never asks, so the phone's answer to the charger's own Discover
 // Identity is shown as sniffed. `val_cells` is the value column's width; the mark and the name are
 // kept whole or left out, never cut.
-template <std::size_t N>
-void id_value(StrBuf<N> &out, int val_cells, bool asked, std::uint16_t vid, std::uint16_t pid, const char *vendor) {
+inline void id_value(StrBufBase &out, int val_cells, bool asked, std::uint16_t vid, std::uint16_t pid, const char *vendor) {
     out.clear();
     if (!asked && out.view().size() + 6 + 9 <= static_cast<std::size_t>(val_cells)) out.put(K2_P("sniff "));
-    out.put_hex(vid, 4).put_char(':').put_hex(pid, 4);
+    out.fmt<"%x4:%x4">(vid, pid);
     if (asked && vendor && pd::vendor_known(vendor) &&
         out.view().size() + 1 + std::string_view(vendor).size() <= static_cast<std::size_t>(val_cells)) {
-        out.put_char(' ');
-        out.put(vendor);
+        out.fmt<" %s">(vendor);
     }
 }
 

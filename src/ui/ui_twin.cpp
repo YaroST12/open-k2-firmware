@@ -128,7 +128,7 @@ static_assert(fits_px_p(kLabelAdv, K2_P("AVS after PPS: may be unused"), kit::kN
 
 using home::put_level;
 void put_w(StrBufBase &b, uint32_t mw) {
-    b.put_u32(round::mw_to_w(mw)).put_char('W');
+    b.fmt<"%uW">(round::mw_to_w(mw));
 }
 constexpr uint32_t kNoDraw = 0xFFFFFFFFu;   // no power monitor: the live draw is unknown
 const char *limiter_word(twin::Limiter l) {
@@ -320,8 +320,7 @@ void TwinPage::entry_note(const Entry &e, bool running_this, StrBuf<40> &out) co
         case live::Verdict::OutOfBand:
             out.put(K2_P("out of band"));
             if (slot.measured_mv) {
-                out.put_char(' ');
-                out.put_fixed(slot.measured_mv, 1).put_char('V');
+                out.fmt<" %1V">(slot.measured_mv);
             }
             return;
         case live::Verdict::Refused: out.put(K2_P("charger refused ")); break;
@@ -335,17 +334,17 @@ void TwinPage::entry_note(const Entry &e, bool running_this, StrBuf<40> &out) co
     if (o.kind == twin::Kind::None) {
         out.put(kNotes[4]);
     } else if (o.kind == twin::Kind::FiveV) {
-        out.put(K2_P("5V only, ")).put(limiter_word(o.limiter));
+        out.fmt<"5V only, %s">(limiter_word(o.limiter));
     } else {
         // observed: from the device's own Request, what it asked for. A predicted PPS contract is a range, so it says "up to":
         // the device picks its own voltage inside the overlap, the K2 does not claim one.
         const char *pw = present::prog_word(o.kind);
         if (o.observed) out.put(K2_P("asked "));
-        else if (pw) out.put(pw).put(K2_P(" up to "));
+        else if (pw) out.fmt<"%s up to ">(pw);
         else out.put(K2_P("gets "));
         const uint32_t got = round::mw_to_w(o.mw), want = round::mw_to_w(o.want_mw);
-        if (want > got) out.put_u32(got).put(" of ").put_u32(want).put("W, ").put(limiter_word(o.limiter));
-        else out.put_u32(got).put(o.limiter == twin::Limiter::Device ? K2_P("W, device max") : K2_P("W, full"));
+        if (want > got) out.fmt<"%u of %uW, %s">(got, want, limiter_word(o.limiter));
+        else out.fmt<"%u%s">(got, o.limiter == twin::Limiter::Device ? K2_P("W, device max") : K2_P("W, full"));
         // The longest forms ("EPR AVS up to 140W, device max") pass the note box: the limiter goes, the watts stay.
         const std::size_t cut = out.view().rfind(", ");
         if (out.view().size() > kit::kNoteMaxPx / kLabelAdv && cut != std::string_view::npos) out.truncate(cut);
@@ -546,7 +545,7 @@ void TwinPage::compose_footer() {
             return;
         }
         const live::Runner &r = twin_hw::live();
-        foot_text_.put(K2_P("Live proof ")).put_u32(std::min<unsigned>(r.done_count() + 1, r.count())).put(" of ").put_u32(r.count());
+        foot_text_.fmt<"Live proof %u of %u">(std::min<unsigned>(r.done_count() + 1, r.count()), r.count());
         return;
     }
     if (arm_ == Arm::Prove) {
@@ -582,11 +581,11 @@ void TwinPage::compose_footer() {
     }
     if (ran > 0) {
         foot_tone_ = granted == ran ? FooterTone::Ok : FooterTone::Caution;
-        foot_text_.put_u32(granted).put(" of ").put_u32(ran).put(K2_P(" proved"));
+        foot_text_.fmt<"%u of %u proved">(granted, ran);
         return;
     }
     if (n_ > 0 && have_caps_ && offer_.view().size()) {
-        foot_text_.put(offer_.view()).put(": ").put_u32(static_cast<uint32_t>(full_)).put(" of ").put_u32(static_cast<uint32_t>(n_)).put(K2_P(" full"));
+        foot_text_.fmt<"%s: %u of %u full">(offer_.c_str(), static_cast<uint32_t>(full_), static_cast<uint32_t>(n_));
         return;
     }
     if (n_ > 0 && !have_caps_ && wake_ok_) {   // a charger waits on the plug: it has not offered yet, not "no charger"
@@ -967,7 +966,7 @@ void TwinPage::paint_line(int i, int16_t y) {
         const bool unknown = det_pdos_ == 0;
         if (!unknown) put_w(v, det_want_mw_);
         else if (draw_mw_ == kNoDraw) { v.put("none"); ink = kDim; }
-        else if (draw_mw_ < 10000) v.put_fixed(static_cast<int32_t>(draw_mw_), 1).put_char('W');
+        else if (draw_mw_ < 10000) v.fmt<"%1W">(static_cast<int32_t>(draw_mw_));
         else put_w(v, draw_mw_);
         kit::kv_row(s, kTwKv, y, unknown ? K2_P("Draws") : K2_P("Wants"), v.view(), ink, true);
         return;

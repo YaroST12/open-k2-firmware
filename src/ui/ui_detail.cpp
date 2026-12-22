@@ -203,7 +203,7 @@ void DetailPage::paint_flow(bool live, power::Flow flow) {
     std::string_view s = "none";   // no direction decided: a dim word, never "--"
     if (sig != 0x80) {
         const bool fwd = flow == power::Flow::Forward;
-        t.put(kArrow[home::arrow_dir(fwd, ctx_.rotation)]).put(fwd ? K2_P(" to top") : K2_P(" bottom"));
+        t.fmt<"%s%s">(kArrow[home::arrow_dir(fwd, ctx_.rotation)], fwd ? K2_P(" to top") : K2_P(" bottom"));
         s = t.view();
     }
     const int16_t w = static_cast<int16_t>(text_width(kSmall, s));
@@ -255,7 +255,7 @@ void DetailPage::update(uint32_t now_ms) {
         uint32_t mw = 0;
         for (int i = 0; i < caps.num_pdos && caps.valid; i++) mw = caps.pdos[i].max_mw > mw ? caps.pdos[i].max_mw : mw;
         s.clear();
-        if (caps.valid && mw >= 1000) s.put_u32(round::mw_to_w(mw)).put_char('W');
+        if (caps.valid && mw >= 1000) s.fmt<"%uW">(round::mw_to_w(mw));
         if (!put_opt(SMaxW, s.view(), "n/a", live_col)) return;
     }
 
@@ -264,8 +264,8 @@ void DetailPage::update(uint32_t now_ms) {
         const pd::Emarker &em = fusb302::emarker();
         s.clear();
         if (em.valid && em.max_current_a) {
-            s.put_u32(em.max_current_a).put_char('A');
-            if (em.max_power_w) s.put_char(' ').put_u32(em.max_power_w).put_char('W');
+            s.fmt<"%uA">(em.max_current_a);
+            if (em.max_power_w) s.fmt<" %uW">(em.max_power_w);
         }
         if (!put_opt(SCable, s.view(), "none", em.valid ? live_col : kDim)) return;
     }
@@ -284,9 +284,9 @@ void DetailPage::update(uint32_t now_ms) {
     {   // Energy and charge, each with its unit.
         char whb[16], ahb[16];
         fmt_energy_pair(whb, ahb, ctx_.meter.mwh(), ctx_.meter.mah(), 5);
-        s.clear(); s.put(pg::trim_left(whb)).put("Wh");
+        s.clear(); s.fmt<"%sWh">(pg::trim_left(whb));
         if (!put_s(SWh, kText)) return;
-        s.clear(); s.put(pg::trim_left(ahb)).put("Ah");
+        s.clear(); s.fmt<"%sAh">(pg::trim_left(ahb));
         if (!put_s(SAh, kText)) return;
     }
 
@@ -313,7 +313,7 @@ void DetailPage::update(uint32_t now_ms) {
             char r[16];
             const int n = fmt_ohms(r, pm.vbus_mv, pm.current_ma);
             std::string_view rv = pg::trim_left({r, static_cast<size_t>(n)});
-            if (rv != "--") s.put(rv).put_char('R');
+            if (rv != "--") s.fmt<"%sR">(rv);
         }
         if (!put_opt(SOhm, s.view(), "open", kText)) return;
     }

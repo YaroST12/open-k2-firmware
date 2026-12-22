@@ -87,7 +87,7 @@ void GraphsPage::sample_shown(Shown &s, uint32_t now_ms) {
         s.max[2] = p.ma;
         hm::ProtoText pt;
         hm::format_proto(p, pt);
-        if (!pt.tag.view().empty()) s.proto.put(pt.tag.view()).put_char(' ');
+        if (!pt.tag.view().empty()) s.proto.fmt<"%s ">(pt.tag.c_str());
         s.proto.put(pt.value.view());
         s.elapsed_s = live ? ctx_.meter.elapsed_s(now_ms) : ctx_.last.elapsed_s;
         s.has_elapsed = true;

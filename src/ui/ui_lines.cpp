@@ -27,7 +27,7 @@ void rp_text(StrBuf<24> &s, bool have, std::uint8_t active_cc, int32_t cc1, int3
 void mcu_text(StrBuf<24> &s, bool valid, int32_t d) {
     if (!valid) { s.put("n/a"); return; }
     const int32_t whole = round::div10_i32(d);
-    s.put_fixed(whole * 1000, 0).put_char('C');   // plain C, as every other temperature
+    s.fmt<"%0C">(whole * 1000);   // plain C, as every other temperature
 }
 
 namespace {

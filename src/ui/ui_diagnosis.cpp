@@ -139,7 +139,7 @@ void DiagnosisPage::fact_row(Fact f, kit::RowSpec &out) {
         home::ProtoText t;
         home::format_proto(home::live_proto(ctx_, ctx_.pm), t);
         StrBuf<32> s;
-        s.put(t.tag.view()).put_char(' ').put(t.value.view());
+        s.fmt<"%s %s">(t.tag.c_str(), t.value.c_str());
         n = s.view().copy(row_.note.data(), row_.note.size());
     } else {
         strpack::assign_sv(out.text, K2_P("Session"));
