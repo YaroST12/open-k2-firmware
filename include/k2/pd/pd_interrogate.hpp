@@ -298,31 +298,32 @@ private:
     bool asking(IqStep s, std::uint16_t svid = 0) const;   // the question in flight is this one
     std::uint8_t modes_wanted() const;
 
-    IqStatus st_{};
-    IqWatch watch_{};
-    std::uint32_t now_ = 0;                  // the latest time any entry point was given
-    std::uint32_t phase_at_ = 0;
-    std::uint32_t deadline_ = 0;
-    std::uint32_t tx_at_ = 0;                // when the last question left
-    IqQuestion cur_{};                       // the question in flight and what the wire showed since
+    // Scalars grouped by access width (u8/bool < 32 B, u16 < 64 B, u32 < 128 B) for Thumb-1 offsets; big structs/arrays last.
     bool q_open_ = false;
     std::uint8_t order_idx_ = 0;             // position in kIqAskOrder
     std::uint8_t attempts_ = 0, mode_idx_ = 0, sent_id_ = 0;
-    std::uint16_t cur_svid_ = 0;
     bool awaiting_ = false, acked_ = false, tx_pending_ = false;
     bool dirty_ = false;                     // a question went out since the last reset: the final reset is owed
     bool soft_since_tx_ = false;             // the charger sent a Soft_Reset since our last question
     bool peer_spoke_since_tx_ = false;       // the device began a conversation of its own (VCONN_Swap...) since our last question
     std::uint8_t foreign_mask_ = 0;          // bit per VDM command (Identity, SVIDs, Modes) the charger asked and the device owes
-    std::array<std::uint32_t, 3> foreign_at_{};
     IqWhy why_pending_ = IqWhy::None;        // a stop that waits for the final reset
-    TxMsg tx_{};
     bool tx_chunk_ = false;                  // tx_ is a chunk request of the question in flight, not a new question
     bool chunk_pending_ = false;             // the first EPR chunk said more follows: the request for it is due
-    std::array<std::uint8_t, kIqEprMaxBytes> epr_raw_{};
-    std::uint16_t epr_size_ = 0, epr_have_ = 0;   // the data size the device announced, the bytes kept so far
-    std::uint32_t sopp_until_ = 0, sopp_first_ = 0;   // the spoof window end; the first query since the last Hard Reset (its budget)
     bool sopp_started_ = false;                       // a query came since the last Hard Reset (sopp_first_ is valid)
+    std::uint16_t cur_svid_ = 0;
+    std::uint16_t epr_size_ = 0, epr_have_ = 0;   // the data size the device announced, the bytes kept so far
+    std::uint32_t now_ = 0;                  // the latest time any entry point was given
+    std::uint32_t phase_at_ = 0;
+    std::uint32_t deadline_ = 0;
+    std::uint32_t tx_at_ = 0;                // when the last question left
+    std::uint32_t sopp_until_ = 0, sopp_first_ = 0;   // the spoof window end; the first query since the last Hard Reset (its budget)
+    std::array<std::uint32_t, 3> foreign_at_{};
+    IqQuestion cur_{};                       // the question in flight and what the wire showed since
+    TxMsg tx_{};
+    IqWatch watch_{};
+    IqStatus st_{};
+    std::array<std::uint8_t, kIqEprMaxBytes> epr_raw_{};
 };
 
 }  // namespace k2::pd
