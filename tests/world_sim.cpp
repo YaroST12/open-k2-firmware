@@ -1181,7 +1181,7 @@ namespace idle_hw {
 void service(Ui&, bool, std::uint32_t) {}
 bool press(std::uint32_t) { return !std::exchange(world::idle_swallow_next, false); }
 void touch(std::uint32_t) { world::idle_touches++; }
-void pass_guard() {}
+void pass_guard(const Ui&, std::uint32_t) {}
 }  // namespace idle_hw
 #ifndef K2_WORLD_SVOOC   // the SuperVOOC world's stall injection rides this poll (tests/world_svooc.cpp)
 namespace shell_hw { void poll() {} }

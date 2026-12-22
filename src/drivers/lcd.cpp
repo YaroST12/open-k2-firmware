@@ -233,8 +233,11 @@ void pwm_apply(std::uint8_t pct) {
     g_st.applied = pct;
 }
 
-void pwm_clock_change() {
+void spi_apply();   // below: SPI3's divider for APB1 as it is now
+
+void clock_change() {
     if (g_st.pwm_on) pwm_apply(g_st.applied);
+    spi_apply();
 }
 
 void pwm_start(std::uint8_t pct) {
@@ -248,7 +251,7 @@ void pwm_start(std::uint8_t pct) {
     pwm_apply(pct);
     t.CTRL1 = Tmr4::CTRL1_PRBEN | Tmr4::CTRL1_TMREN;
     p::lcd_bl.mode(Mode::AfPp50);
-    crm::on_hclk_change(pwm_clock_change);
+    crm::on_hclk_change(clock_change);
     g_st.pwm_on = true;
 }
 
@@ -536,15 +539,25 @@ DmaInfo dma_info() { return {kLcdDma, kLcdDma && !g_st.dma_off, g_st.dma_done, g
 
 unsigned spi_div() { return static_cast<unsigned>(g_st.div_x ^ static_cast<std::uint8_t>(kBootSpiDiv)); }
 
+void finish() {
+    close_frame();
+    spi_wait_idle();
+}
+
+namespace {
+void spi_apply() {
+    g_ctrl1 = ctrl1_for(spi_div_at(static_cast<SpiDiv>(spi_div()), kApb1Hz / crm::apb1_hz()));
+    spi3().CTRL1 = g_ctrl1 & ~Spi::CTRL1_SPIEN;   // BR only changes with SPE clear
+    spi3().CTRL1 = g_ctrl1;
+}
+}  // namespace
+
 bool set_spi_div(unsigned divider) {
     SpiDiv d;
     if (!lab_spi_div(divider, d) || g_st.stream_open || g_st.sink) return false;
-    close_frame();      // an in-flight transfer and the last stream's open frame still own the wire
-    spi_wait_idle();
+    finish();           // an in-flight transfer and the last stream's open frame still own the wire
     g_st.div_x = static_cast<std::uint8_t>(d) ^ static_cast<std::uint8_t>(kBootSpiDiv);
-    g_ctrl1 = ctrl1_for(d);
-    spi3().CTRL1 = g_ctrl1 & ~Spi::CTRL1_SPIEN;   // BR only changes with SPE clear
-    spi3().CTRL1 = g_ctrl1;
+    spi_apply();
     K2LOG("[LCD] SPI3 divider /%u (CTRL1=%04x)\n", divider, unsigned(g_ctrl1));
     return true;
 }

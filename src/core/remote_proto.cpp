@@ -533,6 +533,7 @@ size_t encode_stages(std::span<uint8_t> out, const StageSnapshot &s) {
     w.fields(&s, kPack<K2_F(StageSnapshot, peak_id, 1), K2_F(StageSnapshot, peak_us, 4), K2_F(StageSnapshot, stalls, 4)>);
     w.u8(static_cast<uint8_t>(n));
     w.rows(s.over20.data(), n, kU8);
+    w.fields(&s, kPack<K2_F(StageSnapshot, idle_ms, 4)>);
     return w.size();
 }
 

@@ -5,6 +5,8 @@
 #include "k2/drivers/i2c_timing.hpp"
 #include "test_util.h"
 
+#include <initializer_list>
+
 using namespace k2::i2c::timing;
 
 int main() {
@@ -51,5 +53,11 @@ int main() {
     CHECK_EQ(ina_khz <= 400 && ina_khz >= 350, true);
     CHECK_EQ(ns_floor(kInaLowCycles - kSkewCycles - 1) < kInaLowNeedNs, true);
     CHECK_EQ(ns_floor(kInaHighCycles - kSkewCycles - 1) < kInaHighNeedNs, true);
+    // At a lower core clock every delay lasts at least as long as at 240 MHz and at most one core cycle more.
+    for (const std::uint32_t div : {1u, 2u, 4u, 8u})
+        for (const std::uint32_t full : {kLowCycles, kHighCycles, kHalfBitCycles, kInaLowCycles, kInaHighCycles}) {
+            CHECK_EQ(cycles_at(full, div) * div >= full, true);
+            CHECK_EQ(cycles_at(full, div) * div < full + div, true);
+        }
     return test_report("test_i2c_timing");
 }

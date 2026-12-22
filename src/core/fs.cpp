@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Yaraslau Furman
 // k2::fs over littlefs: see include/k2/core/fs.hpp. Pure code over a BlockDevice, host-tested (tests/test_fs.cpp).
 #include "k2/core/fs.hpp"
+#include "k2/drivers/systick.hpp"
 #include "k2/core/hot.h"
 #include "k2/core/strpack.hpp"
 
@@ -34,7 +35,7 @@ std::uint32_t k2_lfs_read_bytes = 0;                       // bytes littlefs rea
 [[gnu::noinline]] std::uint32_t k2_lfs_crc(std::uint32_t crc, const void* buffer, std::size_t size) {
     k2_lfs_crc_bytes += std::uint32_t(size);
 #if defined(__arm__)
-    const std::uint32_t c0 = *reinterpret_cast<volatile const std::uint32_t*>(0xE0001004u);   // DWT CYCCNT
+    const std::uint32_t c0 = k2::systick::cycles();
 #endif
     const auto* p = static_cast<const std::uint8_t*>(buffer);   // no p + size: littlefs passes (NULL, 0)
     for (; size; --size, ++p) {
@@ -43,7 +44,7 @@ std::uint32_t k2_lfs_read_bytes = 0;                       // bytes littlefs rea
         crc = (crc >> 4) ^ kCrcNib[crc & 0xFu];
     }
 #if defined(__arm__)
-    k2_lfs_crc_cyc += *reinterpret_cast<volatile const std::uint32_t*>(0xE0001004u) - c0;
+    k2_lfs_crc_cyc += k2::systick::cycles() - c0;
 #endif
     return crc;
 }
@@ -604,12 +605,12 @@ std::uint32_t Fs::used_blocks() {
     if (!mounted_) return 0;
     if (used_known_) return used_;
 #if defined(__arm__)
-    const std::uint32_t c0 = *reinterpret_cast<volatile const std::uint32_t*>(0xE0001004u);   // DWT CYCCNT
+    const std::uint32_t c0 = k2::systick::cycles();
 #endif
     const lfs_ssize_t n = lfs_fs_size(&lfs_);
     ++k2_lfs_walks;
 #if defined(__arm__)
-    k2_lfs_walk_cyc += *reinterpret_cast<volatile const std::uint32_t*>(0xE0001004u) - c0;
+    k2_lfs_walk_cyc += k2::systick::cycles() - c0;
 #endif
     if (n < 0) return 0;                          // a failed walk is not cached
     used_ = std::uint32_t(n);

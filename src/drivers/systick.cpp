@@ -15,14 +15,14 @@ constexpr std::uintptr_t kDemcr = 0xE000EDFC, kDwtCtrl = 0xE0001000, kDwtCyccnt 
 // The module state in one object (one literal-pool base per function); zero-initialised and constinit, so it stays in .bss.
 struct ModuleState {
     volatile std::uint32_t millis = 0;
-    std::uint32_t div_m1 = 0;   // the AHB divider SysTick was last programmed for (crm::set_hclk_div), minus 1 so zero is /1
+    CycleScale scale;           // div_m1: the AHB divider SysTick was last programmed for (crm::set_hclk_div), minus 1 so zero is /1
     void (*hook)() = nullptr;
     void (*wait_hook)() = nullptr;
     void (*tick_hook)() = nullptr;
     bool dwt = false;   // the DWT cycle counter runs (checked in init()): the delays' time base
 };
 constinit ModuleState g_st;
-inline std::uint32_t cur_div() { return g_st.div_m1 + 1; }
+inline std::uint32_t cur_div() { return g_st.scale.div_m1 + 1; }
 inline std::uint32_t cyc() { return *reinterpret_cast<volatile std::uint32_t*>(kDwtCyccnt); }
 
 // The pre-2026-12-07 nop loop, kept only for a part whose DWT does not count: 60 passes per nominal us, always long.
@@ -73,7 +73,7 @@ Sample sample() {
 
 std::uint32_t ticks() {
     const Sample s = sample();
-    if (g_st.div_m1 == 0) [[likely]] {
+    if (g_st.scale.div_m1 == 0) [[likely]] {
         return (s.ms + (s.pending ? 1u : 0u)) * kReload + (kReload - 1u - s.val);
     }
     return ticks_of(s, cur_div());
@@ -81,7 +81,7 @@ std::uint32_t ticks() {
 
 std::uint32_t micros() {
     const Sample s = sample();
-    if (g_st.div_m1 == 0) [[likely]] {
+    if (g_st.scale.div_m1 == 0) [[likely]] {
         return (s.ms + (s.pending ? 1u : 0u)) * 1000u + div240_fast(kReload - 1u - s.val);
     }
     return micros_of(s, cur_div());
@@ -98,13 +98,14 @@ void wait_reload() {
 }
 
 void set_div(std::uint32_t div) {
-    g_st.div_m1 = div - 1;
+    g_st.scale.switch_to(div, cyc());
     auto& st = reg::systick();
     st.LOAD = reload_for(div) - 1;
     st.VAL = 0;   // the next clock reloads: a full millisecond of the new period starts now
 }
 
 std::uint32_t div() { return cur_div(); }
+std::uint32_t cycles() { return g_st.scale.at(cyc()); }
 
 void delay_us(std::uint32_t us) {
     if (!g_st.dwt) { delay_us_loop(us); return; }

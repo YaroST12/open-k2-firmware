@@ -97,6 +97,7 @@ Abort start(uint8_t duty_pct, uint32_t ms) {
     const uint32_t now = systick::millis();
     const Abort a = g_st.pulse.begin(duty_pct, ms, now, inputs());
     if (a != Abort::None) { g_st.last = a; return a; }
+    crm::full_clock();
     // Pin on first, guard armed last: a SysTick hw_off() between the two must find the pin
     // already on, never be undone by a later hw_on() with the guard disarmed (all volatile, so
     // the compiler keeps this order).

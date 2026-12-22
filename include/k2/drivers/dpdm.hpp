@@ -127,7 +127,7 @@ void play(std::span<const Step> steps);
 
 // Busy-wait `us` microseconds from the core cycle counter (systick::delay_us when it is missing).
 void delay_us(std::uint32_t us);
-// Free-running 240 MHz core cycle counter (DWT), the time base of the edge capture.
+// Free-running cycle counter in nominal 240 MHz cycles at every core clock (systick::cycles()), the time base of the edge capture.
 std::uint32_t cycles();
 
 // D- read as a digital bit (PB2), meaningful in the RxPulldown state.

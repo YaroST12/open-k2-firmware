@@ -13,6 +13,7 @@
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "ui_stubs.h"
+#include "repaint_cover.h"
 #include "k2/core/held.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/kit.hpp"
@@ -4719,6 +4720,7 @@ static void dump_cable_place_rotations(Ui &ui, uint32_t &t, const char *name) {
         char n[64];
         std::snprintf(n, sizeof n, "%s_rot%d", name, r);
         dump_panel(n);
+        CHECK_EQ(repaint_leaves(ui, n, t), 0);
     }
     ui.set_rotation(0, t += 100);
     settle(ui, t);
@@ -5218,6 +5220,7 @@ static void slice_dump(Ui &ui, uint32_t &t, const char *state, bool all_rot = fa
         char name[64];
         std::snprintf(name, sizeof name, "k2_slice_%s_rot%d", state, r);
         dump_panel(name);
+        CHECK_EQ(repaint_leaves(ui, name, t), 0);
     }
     if (all_rot) {
         ui.set_rotation(0, t += 100);

@@ -25,6 +25,13 @@ constexpr std::uint16_t br_field(SpiDiv div) {
     }
 }
 
+// The divider that keeps a clock chosen at the full APB1 when the AHB divider has lowered APB1 to 120 MHz / down (1, 2 or 4):
+// the same rate while /2 reaches it, else the fastest there is.
+constexpr SpiDiv spi_div_at(SpiDiv full, unsigned down) {
+    const unsigned d = static_cast<unsigned>(full) / down;
+    return d >= 8 ? SpiDiv::Div8 : d >= 4 ? SpiDiv::Div4 : SpiDiv::Div2;
+}
+
 // Time on the wire for `px` RGB565 pixels, in microseconds: one pixel is one 16-bit SPI frame
 // (16 * divider APB1 cycles). Command and window overhead is not included.
 constexpr std::uint32_t wire_us(std::uint32_t px, SpiDiv div) {
