@@ -57,13 +57,19 @@ private:
     int rows() const;                     // the listed screen rows (less a finding the stamp names), or the one waiting row
     unsigned skip() const;                // screen rows the stamp already shows: 0, or 1 in the Log place
     int list_rows() const { return rows(); }
+    // The Log place's fact rows between the findings and the healthy lines: the contract in force (an open session), the session's length.
+    enum class Fact : uint8_t { Contract, Session };
+    int facts() const;                    // how many show (0..2)
+    bool contract_row() const;
+    int findings() const;                 // listed findings: the facts start after them
+    void fact_row(Fact f, kit::RowSpec &out);
     void paint_stamp();
 
     int sel_ = 0;
     bool place_ = false;
     Elem stamp_;                          // the stamp on screen
     pd::diag::screen::Row row_{};         // the row row_fn is building (the RowSpec views point into it)
-    uint32_t toast_sig_ = 0;              // the Ok / Info verdict last floated as a toast (status_toast)
+    uint32_t toast_sig_ = 0;              // the verdict last floated as a toast (status_toast); the Log place has none, its stamp says it
     uint8_t static_step_ = 0;
 };
 

@@ -2241,7 +2241,7 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
         if (d.stale_cable) { id.add("LAST", Ident::Last); return; }
         StrBuf<12> w;
         w.put_u32(em.max_power_w).put_char('W');
-        id.add(w.view(), Ident::Solid);
+        id.add(w.view(), Ident::Plain);
         if (em.epr_capable) id.add("EPR", Ident::Outline);
         if (em.speed_str && em.speed_str[0]) {
             char sb[24];
@@ -2802,7 +2802,7 @@ void add_pd_rev(Section &s, uint32_t irev) {
     }
     if (d.k2_sink) {
         t.head.put("K2");
-        s.add("SELF", Ident::Solid);
+        s.add("SELF", Ident::Outline);
         if (d.live_vbus_mv >= 1000 && d.ibus_ma >= 0) {
             t.head.put_char(' ');
             put_va(t.head, static_cast<uint32_t>(d.live_vbus_mv), static_cast<uint32_t>(d.ibus_ma));
@@ -2856,7 +2856,7 @@ void sec_sink(Section &s, SecOut &o, const void *p) {
     state_rows(o, s, t, x.slots);
 }
 
-// The contract: the PDO in use (a range and its current, a fixed level) and what the line carries now; the heading reads
+// The contract: a fixed level with the agreed current (as Home, Numbers and Trends), or the range in use and its current, and what the line carries now; the heading reads
 // the negotiated and the actual watts. No contract: the reading alone, else "none".
 [[gnu::noinline]] void sec_contract(Section &s, SecOut &o, const void *p) {
     const TabData &d = *static_cast<const LinkSec *>(p)->d;
@@ -2877,8 +2877,8 @@ void sec_sink(Section &s, SecOut &o, const void *p) {
         const uint32_t mv = r.want_mv ? r.want_mv : own ? sk.mv : ct.mv;
         const uint32_t ma = r.want_ma ? r.want_ma : own ? sk.ma : ct.op_ma ? ct.op_ma : ct.max_ma;
         const uint8_t pos = own ? sk.pos : ct.pos;
-        const uint32_t mw = r.want_mw ? r.want_mw : round::mv_ma_to_mw(mv, ma);
-        neg_mw = mw;
+        uint32_t mw = r.want_mw ? r.want_mw : round::mv_ma_to_mw(mv, ma);
+        neg_mw = mw;   // the alarm keeps the rating, as Home's
         const pd::SourceCaps &caps = *d.caps;
         const std::size_t np = std::min<std::size_t>(caps.num_pdos, caps.pdos.size());
         const std::span<const pd::Pdo> cp(caps.pdos.data(), np);
@@ -2886,6 +2886,11 @@ void sec_sink(Section &s, SecOut &o, const void *p) {
         if (pos > 0 && std::size_t(pos) <= np) {
             const pd::Pdo &x = cp[std::size_t(pos - 1)];
             it = {offers::stack_kind(x), uint16_t(1u << (pos - 1)), x.max_ma, x.max_mv, offers::pdo_mw(x), true};
+            if (x.type == pd::PdoType::Fixed) {
+                const uint32_t used = own ? sk.ma : ct.op_ma ? ct.op_ma : ma;
+                it.ma = uint16_t(x.max_ma && used > x.max_ma ? x.max_ma : used);
+                it.mw = mw = round::mv_ma_to_mw(x.max_mv, it.ma);
+            }
         }
         static constexpr const char *kKey[4] = {"PD", "PPS", "AVS", "EPR"};
         row.badge = static_cast<SecRow::Badge>(int(it.kind) + 1);

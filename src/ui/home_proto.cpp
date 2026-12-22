@@ -70,6 +70,7 @@ ProtoInfo from_pd(const ProtoSource &s) {
         p.kind = (s.ctr.pos >= 8 || s.ctr.mv > 20000) ? ProtoKind::PdEpr : ProtoKind::PdFixed;
         if (!p.mv) p.mv = o.max_mv;
         if (o.max_ma) p.ma = o.max_ma;
+        p.used_ma = p.ma && s.ctr.op_ma > p.ma ? p.ma : s.ctr.op_ma;
         break;
     }
     return p;

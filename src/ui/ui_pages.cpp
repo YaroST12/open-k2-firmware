@@ -650,17 +650,23 @@ bool PageBase::kv_below(const kit::KvLayout &L, int rows, bool admit_last) {
 // ---------------------------------------------------------------------------------------
 
 namespace {
-// Meter > Lines (KvTable, 208x240): the four line volts, then Rp, the D+/D- classifier, VREF + MCU temp and the verdict, one
-// 26 px row each from y 4 (ends y 212). Values right-aligned to x 202 in 12 cells after a dot leader; the verdict row
-// (the last) takes 18 cells and no leader (kLnKvWide).
-constexpr int kLnRows = 8;
+// Meter > Lines (KvTable, 208x240): the four line volts as a 2x2 block (D+ D-, CC1 CC2, each cell a half-width table), then Rp,
+// the D+/D- classifier, VREF + MCU temp and the verdict, one 26 px row each from y 4 (ends y 160). Values right-aligned to x 202
+// in 12 cells after a dot leader; the verdict row (the last) takes 18 cells and no leader (kLnKvWide).
+constexpr int kLnRows = 6, kLnPairRows = 2, kLnVolts = 4;
+constexpr int16_t kLnHalfW = 104;
+constexpr kit::KvLayout ln_pair(int row) {   // on a half surface (ln_half)
+    return {static_cast<int16_t>(4 + row * 26), 26, 6, nullptr, nullptr, static_cast<int16_t>(98 - 5 * 8), 5, Align::Right};
+}
+constexpr Surface ln_half(const Surface &c, int col) { return {static_cast<int16_t>(c.x + col * kLnHalfW), c.y, static_cast<int16_t>(col ? c.w - kLnHalfW : kLnHalfW), c.h}; }
 constexpr kit::KvLayout kLnKv{4, 26, 6, nullptr, nullptr, static_cast<int16_t>(202 - 12 * 8), 12, Align::Right};
 constexpr kit::KvLayout kLnKvWide{4, 26, 6, nullptr, nullptr, static_cast<int16_t>(202 - 18 * 8), 18, Align::Right};
 constexpr kit::KvLayout kLnKvLast{kit::kv_row_y(kLnKvWide, kLnRows - 1), 26, 6, nullptr, nullptr, kLnKvWide.value_x, 18, Align::Right};
 static_assert(kit::kv_row_y(kLnKv, kLnRows) <= 240, "the Lines rows fit the 240 px body");
 static_assert(6 + 6 * 8 < kLnKvWide.value_x, "the verdict key (Result) ends before its value box");
-constexpr const char *kLnLabels[kLnRows] = {"D+", "D-", "CC1", "CC2", "Rp", K2_P("D+/D-"), "VREF", K2_P("Result")};
-constexpr uint8_t kLnChars[kLnRows] = {5, 5, 5, 5, 12, 12, 12, 18};
+constexpr const char *kLnVoltKeys[kLnVolts] = {"D+", "D-", "CC1", "CC2"};
+constexpr const char *kLnLabels[kLnRows - kLnPairRows] = {"Rp", K2_P("D+/D-"), "VREF", K2_P("Result")};
+constexpr uint8_t kLnVerdictChars = 18;
 constexpr int32_t kLnFaintMv = 100;                         // a line under 0.1 V reads as nothing on it
 
 uint16_t tone_ink(Tone t) { return t == Tone::Caution ? kCaution : t == Tone::Dim ? kDim : kText; }
@@ -673,16 +679,31 @@ void LinesPage::draw_static() {
         if (bg && !bg->admit(140 * kBarH, true)) return;
         title_bar();
         if (!ctx_.blank) gfx_fill(c, 0, 0, c.w, kLnKv.y0, kBg);
-        kit::kv_cells(c, kLnKv, cells_, kLnRows - 1, kLnChars);
-        kit::kv_cells(c, kLnKvLast, &cells_[kLnRows - 1], 1);
+        for (int i = 0; i < kLnVolts; i++) kit::kv_cells(ln_half(c, i & 1), ln_pair(i >> 1), &cells_[i], 1);
+        for (int r = kLnPairRows; r < kLnRows; r++) {
+            const bool last = r == kLnRows - 1;
+            kit::KvLayout l = last ? kLnKvLast : kLnKv;
+            if (!last) l.y0 = kit::kv_row_y(kLnKv, r);
+            kit::kv_cells(c, l, &cells_[kLnVolts + r - kLnPairRows], 1);
+        }
         static_step_ = 1;
     }
     while (static_step_ >= 1 && static_step_ <= kLnRows) {
         const int r = static_step_ - 1;
         if (bg && !bg->admit(ctx_.blank ? 600 : 3800, true)) return;
-        const kit::KvLayout &l = r == kLnRows - 1 ? kLnKvWide : kLnKv;
-        if (!ctx_.blank) kit::kv_ground_row(c, l, kLnLabels[r], r, kLnChars, 0);
-        kit::kv_static_row(c, l, kLnLabels[r], r, r == kLnRows - 1);
+        if (r < kLnPairRows) {
+            for (int col = 0; col < 2; col++) {
+                const Surface half = ln_half(c, col);
+                const char *key = kLnVoltKeys[r * 2 + col];
+                if (!ctx_.blank) kit::kv_ground_row(half, ln_pair(r), key, 0, nullptr, 0);
+                kit::kv_static_row(half, ln_pair(r), key, 0, false);
+            }
+        } else {
+            const kit::KvLayout &l = r == kLnRows - 1 ? kLnKvWide : kLnKv;
+            const char *key = kLnLabels[r - kLnPairRows];
+            if (!ctx_.blank) kit::kv_ground_row(c, l, key, r, nullptr, 0);
+            kit::kv_static_row(c, l, key, r, r == kLnRows - 1);
+        }
         static_step_++;
     }
     if (static_step_ == kLnRows + 1) {
@@ -722,8 +743,8 @@ bool LinesPage::paint_verdict(const std::optional<adc::Reading> &r, uint32_t now
     if (!pg::put_field(cells_[6], bg, vref.view(), r ? kText : kDim)) return false;
     const std::string_view m = v.main.view(), ex = v.extra.view();
     StrBuf<40> w;
-    if (ex.empty() || ex.size() > kLnChars[7]) w.put(m);
-    else if (m.size() + 1 + ex.size() <= kLnChars[7]) w.put(m).put_char(' ').put(ex);
+    if (ex.empty() || ex.size() > kLnVerdictChars) w.put(m);
+    else if (m.size() + 1 + ex.size() <= kLnVerdictChars) w.put(m).put_char(' ').put(ex);
     else w.put(ex);
     return pg::put_field(cells_[7], bg, w.view(), tone_ink(v.tone));
 }
@@ -828,6 +849,13 @@ int SettingsPage::alias_row(Menu m) {
     }
 }
 
+void SettingsPage::bind_list() {
+    laid_headed_ = headed();
+    ctx_.rows.init(ctx_.content, list_y(), row_fn, this);
+    ctx_.rows.set_count(kK2Rows);
+    ctx_.rows.select(sel_);
+}
+
 void SettingsPage::enter() {
     if (editing_) commit();
     armed_at_ = 0;
@@ -835,9 +863,7 @@ void SettingsPage::enter() {
     if (is_head(static_cast<K2Row>(sel_))) sel_++;   // a heading is never focused (the last row is not one)
     epoch_ = settings::remote_epoch;
     sample();
-    ctx_.rows.init(ctx_.content, kListY, row_fn, this);
-    ctx_.rows.set_count(kK2Rows);
-    ctx_.rows.select(sel_);
+    bind_list();
     if (sel_ > 0 && is_head(static_cast<K2Row>(sel_ - 1))) ctx_.rows.show_from(sel_ - 1);   // a section's first row: its heading on top
     ctx_.rows.invalidate();
     static_step_ = 0;
@@ -854,15 +880,13 @@ void SettingsPage::draw_static() {
     if (static_step_ == 0) {
         if (bg && !bg->admit(140 * kBarH, true)) return;
         title_bar();
-        ctx_.rows.init(ctx_.content, kListY, row_fn, this);
-        ctx_.rows.set_count(kK2Rows);
-        ctx_.rows.select(sel_);
+        bind_list();
         foot_.invalidate();
         id_sig_ = 0;
         static_step_ = 1;
     }
     if (static_step_ == 1) {
-        const int16_t end = kit::list_end(kListY);
+        const int16_t end = kit::list_end(list_y());
         if (!ctx_.blank && end < ctx_.content.h) {
             const int cost = static_cast<int>(ctx_.content.w) * (ctx_.content.h - end);
             if (bg && !bg->admit(cost, true, true)) return;
@@ -937,7 +961,7 @@ void SettingsPage::row_fn(void *ctx, int i, bool focused, kit::RowSpec &out) {
     using namespace std::string_view_literals;
     static constexpr const char *kTitles[kK2Rows] = {
         K2_P("USB Link"), K2_P("Autorotate"), K2_P("Rotate buttons"),
-        K2_P("Smoothing"), text::kTestChg, K2_P("Long Back"),
+        K2_P("Smoothing"), K2_P("Scan setup"), K2_P("Long Back"),
         K2_P("DISPLAY"), K2_P("Brightness"), K2_P("Dim after"), K2_P("Screen off"),
         K2_P("HOME BOXES"), K2_P("Box 1"), K2_P("Box 2"), K2_P("Box 3"), K2_P("Reset boxes"),
         K2_P("MEMORY"), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, K2_P("Scrub storage"),
@@ -1074,7 +1098,13 @@ void SettingsPage::update(uint32_t now_ms) {
     if (armed_at_ && now_ms - armed_at_ >= Ui::kConfirmWindowMs) disarm();
     title_badge(false);
     if (bg && bg->more) return;
-    paint_identity();
+    if (laid_headed_ != headed()) {   // the cursor crossed DISPLAY: the header goes or comes back, the rows move
+        bind_list();
+        ctx_.rows.invalidate();
+        id_sig_ = 0;
+        kit::fill_list_gap(ctx_.content, list_y());
+    }
+    if (headed()) paint_identity();
     if (bg && bg->more) return;
     ctx_.rows.select(sel_);
     ctx_.rows.draw(ctx_.now, bg);
@@ -1227,13 +1257,13 @@ Strip SettingsPage::labels() const {
 }
 
 // ---------------------------------------------------------------------------------------
-// Ring position 7 TOOLS: PD tools (PD Trigger, PD Limit, PD Spec, PD Stress) and Other tools (FC Trigger, Battery, ...)
+// Ring position 7 TOOLS: charger tools (Scan protocols, Trigger, PD Limit, PD Spec, PD Stress) and Other tools (Battery, ...)
 // ---------------------------------------------------------------------------------------
 
-int ToolsPage::items() const { return bench::tools().n + kLimRows; }   // PD Trigger, PD Limit (item 1, K2_PDLIMIT=1), then the remaining tools
+int ToolsPage::items() const { return bench::tools().n + kLimRows; }   // Scan protocols, Trigger, PD Limit (K2_PDLIMIT=1), then the remaining tools
 static_assert(ToolsPage::tool_index(0) == 0 && ToolsPage::tool_index(ToolsPage::kPdItems) == bench::kToolsPdBase,
               "the Tools list maps around the PD Limit row only when it is built");
-int ToolsPage::rows() const { return items() + 2; }             // +2 non-selectable section header rows ("PD", "Other")
+int ToolsPage::rows() const { return items() + 2; }             // +2 non-selectable section header rows (CHARGER, OTHER)
 
 void ToolsPage::enter() {
     view_ = View::List;
@@ -1312,7 +1342,7 @@ void ToolsPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &out) {
     if (index == 0 || index == kPdItems + 1) {
         out.section_before = (index > 0);
         out.marker = kit::Marker::None;
-        out.text = index == 0 ? text::tools::kSecPd : text::tools::kSecOther;
+        out.text = index == 0 ? text::tools::kSecCharger : text::tools::kSecOther;
         out.head = true;
         return;
     }

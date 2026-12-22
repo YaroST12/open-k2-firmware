@@ -247,13 +247,13 @@ void ident(const Shown &s, kit::Ident &out) {
     switch (s.state) {
     case RunState::Measuring:
         out.head.put(s.kind == Kind::Charge ? K2_P("Charging") : K2_P("Discharging"));
-        if (trip) out.add(s.phases == 1 ? K2_P("1 of 2") : K2_P("2 of 2"), K::Solid);
+        if (trip) out.add(s.phases == 1 ? K2_P("1 of 2") : K2_P("2 of 2"), K::Plain);
         // no "in"/"out": the head says it; "Same port, 99h59m59s, 123.4Wh" stays inside kit::kIdLineCells
         out.line.put(wiring_word(s.wiring)).put(", ").put(hms(s.phase_secs).view()).put(", ").put(wh(s.phase_uwh).view());
         return;
     case RunState::Between:
         out.head.put(K2_P("Charged"));
-        out.add(K2_P("1 of 2"), K::Solid);
+        out.add(K2_P("1 of 2"), K::Plain);
         out.line.put(s.wiring == Wiring::Moved ? K2_P("Move the bank to the input port") : K2_P("Unplug charger, load the bank"));
         return;
     case RunState::Done:
@@ -265,7 +265,7 @@ void ident(const Shown &s, kit::Ident &out) {
     } else {
         out.head.put(wh(s.mode == Mode::Discharge ? s.sum.uwh_out : s.sum.uwh_in).view());
         if (s.lost) out.add(K2_P("Cut short"), K::Outline);
-        else out.add(s.mode == Mode::Charge ? K2_P("Charged") : s.mode == Mode::Discharge ? K2_P("Discharged") : K2_P("Round trip"), K::Solid);
+        else out.add(s.mode == Mode::Charge ? K2_P("Charged") : s.mode == Mode::Discharge ? K2_P("Discharged") : K2_P("Round trip"), K::Plain);
     }
     out.line.put("Run ").put_u32(s.id).put(", ").put(hms(s.secs).view()).put(", ").put(wiring_word(s.wiring));
 }

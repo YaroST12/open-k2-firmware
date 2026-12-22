@@ -1372,8 +1372,10 @@ public:
     static constexpr int kBootRow = 37;
     // The row a retired menu id opens the K2 page on (Autorotate, Display, Home boxes, Memory, Diag); -1 for any other menu.
     static int alias_row(Menu m);
-    // The kit identity section (K2, the version, the uptime/USB line) y0..47, the list under it.
-    static constexpr int16_t kListY = kit::kPlaceListY;
+    // The kit identity section (K2, the version, the uptime/USB line) y0..47 and the list under it, while the cursor is on the settings
+    // above DISPLAY; further down the header scrolls away and the list has the whole body (two more rows).
+    bool headed() const { return sel_ <= kLongBackRow; }
+    int16_t list_y() const { return headed() ? kit::kPlaceListY : kit::kBodyY; }
 private:
     // The USB and PD counters move while a screenshot is being sent (every report bumps TX), and a capture draws the page once
     // per strip: the System rows read this copy, taken once per frame, or a digit would be cut from two different values.
@@ -1400,6 +1402,8 @@ private:
     memstat::Snapshot mem_{};
     uint32_t armed_at_ = 0;               // Reset boxes armed (the CONFIRM pill) since then; 0 = not armed
     uint8_t static_step_ = 0;
+    bool laid_headed_ = true;             // the list on screen is bound under the header
+    void bind_list();                     // binds the rows at list_y()
     uint8_t epoch_ = 0;                   // settings::remote_epoch at the last paint: a remote write repaints the rows
     bool editing_ = false;                // the focused value row is open
     void sync_stored();                   // repaints the rows after a remote write (update and on_event)
@@ -1468,13 +1472,13 @@ private:
     Elem foot_;                  // footer element cache (draw_footer_cached)
 };
 
-// Ring position 7 TOOLS: PD tools (Trigger, PD Limit, PD Spec, PD Stress) and Other tools (Battery, ...).
+// Ring position 7 TOOLS: charger tools (Scan protocols, Trigger, PD Limit, PD Spec, PD Stress) and Other tools (Battery, ...).
 class ToolsPage final : public PageBase {
 public:
-    // PD Limit is item 1 (right after Trigger) only in a K2_PDLIMIT=1 build; otherwise there is no such row (kLimitRow -1).
+    // PD Limit is item 2 (right after Trigger) only in a K2_PDLIMIT=1 build; otherwise there is no such row (kLimitRow -1).
     static constexpr int kLimRows = K2_PDLIMIT ? 1 : 0;
-    static constexpr int kLimitRow = K2_PDLIMIT ? 1 : -1;
-    static constexpr int kPdItems = bench::kToolsPdBase + kLimRows;    // Trigger [+ PD Limit] + PD Spec + PD Stress
+    static constexpr int kLimitRow = K2_PDLIMIT ? 2 : -1;
+    static constexpr int kPdItems = bench::kToolsPdBase + kLimRows;    // Scan protocols + Trigger [+ PD Limit] + PD Spec + PD Stress
     static constexpr int tool_index(int item) { return item > kLimitRow ? item - kLimRows : item; }   // list item -> bench::tools() index
     static constexpr int visual_row(int item) { return item < kPdItems ? item + 1 : item + 2; }
     static constexpr int row_to_item(int row) { return row == 0 || row == kPdItems + 1 ? -1 : row < kPdItems + 1 ? row - 1 : row - 2; }

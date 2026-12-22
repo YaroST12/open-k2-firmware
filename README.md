@@ -141,7 +141,7 @@ Start it from **Link > Charger > Scan protocols**, with **nothing on the output*
 </tr>
 </table>
 
-- **Tests** picks a preset (All tests, PD only, Legacy only, Vendor modes, Custom...) and opens Last results and Settings. The depth comes from K2 > Scan protocols > Test level: **Light** lists what the charger advertises and keeps VBUS at 5 V, **Medium** tests every level, **Deep** adds the QC3, UFCS and SCP sweeps. The PPS and AVS sweeps belong to Validate PD Spec.
+- **Tests** picks a preset (All tests, PD only, Legacy only, Vendor modes, Custom...) and opens Last results and Settings. The depth comes from K2 > Scan setup > Test level: **Light** lists what the charger advertises and keeps VBUS at 5 V, **Medium** tests every level, **Deep** adds the QC3, UFCS and SCP sweeps. The PPS and AVS sweeps belong to Validate PD Spec.
 - **Spoof cable** picks the cable identity presented to the charger (default: the built-in EPR 5 A cable).
 - **Review** shows the plan; the first **OK** arms START (orange CONFIRM, a 5 s bar), the second starts the run.
 
@@ -253,7 +253,7 @@ One card per charger and offer list (a charger whose list changes with the cable
 </table>
 
 - **Log** shows the PD diagnosis of the session (resets, refusals, data lanes). The Black Box captures are read on the web dashboard or with `k2_remote.py blackbox`.
-- **K2** shows the firmware version, uptime and USB mode, then the settings: USB Link, Autorotate, Rotate buttons, Smoothing, Scan protocols (Test level, Sweep step, Huawei/Samsung, which shows the FCP, SCP and AFC tests, and Wake port), Long Back, Display (brightness, dim and screen-off times) and Home boxes, then Memory, Scrub storage, System state and Boot info.
+- **K2** shows the firmware version, uptime and USB mode, then the settings: USB Link, Autorotate, Rotate buttons, Smoothing, Scan setup (Test level, Sweep step, Huawei/Samsung, which shows the FCP, SCP and AFC tests, and Wake port), Long Back, Display (brightness, dim and screen-off times) and Home boxes, then Memory, Scrub storage, System state and Boot info.
 - **USB Link** turns HID and WebUSB on; the change applies after a replug.
 
 ### Regenerating the pictures

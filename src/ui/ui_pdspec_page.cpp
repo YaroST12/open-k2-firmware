@@ -368,10 +368,14 @@ void PdSpecPage::running_row(int index, kit::ResultRowSpec &out) {
 
 void PdSpecPage::result_row(int i, kit::ResultRowSpec &out) {
     if (stage_ == Stage::Running) { running_row(i, out); return; }
-    if (i == 0) { spectext::claim_row(claim_, res_sel_ == 0, row_text_, out); return; }   // the Claim row opens CAPS
-    const int t = spectext::view_tool(i - 1);   // the rows are grouped for reading; the cells keep the record's order
-    spectext::tool_row(i - 1, cell_at(t), i == res_sel_, row_text_, out, fails_at(t));
-    if (i == 1) out.section = false;   // CAPS opened on the Claim row
+    spectext::pair_head(i, out);
+    for (int h = 0; h < 2; h++) {
+        const int item = spectext::pair_item(i, h, true);
+        if (item < 0) return;
+        if (item == 0) { spectext::claim_unit(claim_, res_sel_ == 0, row_text_[h], out); continue; }
+        const int t = spectext::view_tool(item - 1);   // grouped for reading; the cells keep the record's order
+        spectext::tool_unit(item - 1, cell_at(t), item == res_sel_, row_text_[h], out, h, fails_at(t));
+    }
 }
 
 void PdSpecPage::result_row_fn(void *ctx, int index, kit::ResultRowSpec &out) { static_cast<PdSpecPage *>(ctx)->result_row(index, out); }
@@ -819,8 +823,8 @@ void PdSpecPage::paint_results() {
             s.put("  ").put(cstr);
         kit::text_cell(c, kSmall, 6, runlay::kResBestY, kResSumChars, kit::CellAlign::Left, false, s.view(), ink);
     }
-    grid_.set_count(kGridRows);
-    grid_.show(res_sel_);
+    grid_.set_count(spectext::kPairRows);
+    grid_.show(spectext::pair_pos(res_sel_, true).row);
     grid_.draw();
 }
 
@@ -925,7 +929,7 @@ bool PdSpecPage::on_results(Event e) {
         if (res_sel_ > 0) res_sel_--;
         return true;
     case Button::Plus:
-        if (res_sel_ + 1 < kGridRows) res_sel_++;
+        if (res_sel_ + 1 < kItems) res_sel_++;
         return true;
     case Button::Ok: {   // the check's value and limit, over the counter strip; the Claim row: the first rule missed
         if (res_sel_ == 0) {
@@ -967,6 +971,8 @@ bool PdSpecPage::on_results(Event e) {
                     StrBuf<48> compact;
                     if (spectext::is_order(check_id)) {
                         spectext::put_word(compact, check_id, cell.value, cell.b, cell.lo);
+                    } else if (nf > 1) {   // the cell reads the value: how often and where
+                        compact.put_u32(nf).put(K2_P(" fails"));
                     } else {
                         spectext::put_value(compact, d.unit, specsec::dequantize(d.unit, cell.value));
                     }
@@ -1228,7 +1234,7 @@ Strip PdSpecPage::labels() const {
         l[Button::Minus] = l[Button::Plus] = l[Button::Ok] = sl::None;
         break;
     case Stage::Results:
-        l = list_strip(l, res_sel_, kGridRows);
+        l = list_strip(l, res_sel_, kItems);
         l[Button::Ok] = sl::ViewShare;   // OK toasts the value and limit, Long OK the share (held OK reads "Share")
         break;
     case Stage::Detail: break;

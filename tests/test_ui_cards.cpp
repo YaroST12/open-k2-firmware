@@ -433,8 +433,8 @@ static void test_spec_v7_section() {
             const int t = k2::spectext::view_tool(row);
             StrBuf<32> ta, tb;
             kit::ResultRowSpec oa, ob;
-            k2::spectext::tool_row(row, specsec::get_cell(a.data(), a.size(), std::size_t(t)), false, ta, oa, specsec::get_fails(a.data(), a.size(), std::size_t(t)));
-            k2::spectext::tool_row(row, specsec::get_cell(b.data(), b.size(), std::size_t(t)), false, tb, ob, specsec::get_fails(b.data(), b.size(), std::size_t(t)));
+            k2::spectext::tool_unit(row, specsec::get_cell(a.data(), a.size(), std::size_t(t)), false, ta, oa, 0, specsec::get_fails(a.data(), a.size(), std::size_t(t)));
+            k2::spectext::tool_unit(row, specsec::get_cell(b.data(), b.size(), std::size_t(t)), false, tb, ob, 0, specsec::get_fails(b.data(), b.size(), std::size_t(t)));
             for (std::size_t k = 0; k < std::size(oa.cells); ++k) CHECK_STR(std::string(oa.cells[k].label).c_str(), std::string(ob.cells[k].label).c_str());
         }
     }
@@ -470,13 +470,12 @@ static void test_spec_true_count() {
     for (std::size_t i = 0; i < specsec::kToolCells; ++i)
         if (specsec::get_cell(w.data(), w.size(), i).verdict() == sc::Verdict::Fail) { fi = int(i); break; }
     CHECK_EQ(fi >= 0, true);
-    StrBuf<32> text;
-    kit::ResultRowSpec out;
+    StrBuf<48> text;
     int fv = 0;   // its Results row (the rows are grouped)
     while (k2::spectext::view_tool(fv) != fi) ++fv;
-    k2::spectext::tool_row(fv, specsec::get_cell(w.data(), w.size(), std::size_t(fi)), false, text, out,
-                       specsec::get_fails(w.data(), w.size(), std::size_t(fi)));
-    CHECK_COND(out.cells[0].label.find("1234 fail") != std::string_view::npos);
+    k2::spectext::check_toast(int(k2::spectext::view_check(std::size_t(fv))), specsec::get_cell(w.data(), w.size(), std::size_t(fi)), text,
+                              specsec::get_fails(w.data(), w.size(), std::size_t(fi)));
+    CHECK_COND(text.view().find("1234 fail") != std::string_view::npos);
     unsigned n[3];
     cards_spec_counts(w.data(), w.size(), n);
     CHECK_EQ(n[1], 1u);   // one failing check, however often it failed

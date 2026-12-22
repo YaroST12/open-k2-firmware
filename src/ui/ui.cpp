@@ -1286,7 +1286,10 @@ UiAction Ui::dispatch_button(Event event, uint32_t now_ms) {
     // The place pages are menus over Lines (depth 1 is their top level); a menu over any other page is one level down from it.
     const bool top_level = depth_ <= (page_ == Page::Lines || (depth_ == 1 && stack_[0] == Menu::Tools) ? 1 : 0);
     if (d.route == Route::Pop && ring::entered_back(Press::Short, top_level) == ring::Do::None) pop_menu(now_ms);
-    else if (page_ == Page::ChargerTest && !depth_ && d.route == Route::Unhandled && short_back) open_place_actions(bench::Place::Charger, now_ms);   // up one level: the place's Actions
+    else if (page_ == Page::ChargerTest && !depth_ && d.route == Route::Unhandled && short_back) {   // up one level: the list it was opened from
+        if (!ct_from_tools_) open_place_actions(bench::Place::Charger, now_ms);
+        else if (ring_show(ring::Pos::Tools, now_ms)) ring_enter(now_ms);
+    }
     else if (!depth_ && d.route == Route::Unhandled && ring::view_flip(page_, event) != Page::Count) view_switch(ring::view_flip(page_, event), now_ms);
     else if (d.route == Route::Pop || d.global == Global::ToMeter || (d.route == Route::Unhandled && short_back && !depth_)) ring_leave(now_ms);
     else {
@@ -1311,6 +1314,7 @@ UiAction Ui::dispatch_button(Event event, uint32_t now_ms) {
 ring::Pos Ui::ring_position() const {
     const Menu first = depth_ ? stack_[0] : Menu::Count;
     const uint8_t tab = first == Menu::Connection ? static_cast<uint8_t>(connection_page().tab()) : 0;
+    if (page_ == Page::ChargerTest && !depth_ && ct_from_tools_) return ring::Pos::Tools;
     return ring::owner(page_, first, tab);
 }
 
@@ -2119,6 +2123,7 @@ ChargerTestSession::Stopped Ui::charger_test_stop(uint32_t now_ms) {
 bool Ui::goto_page(uint8_t page, uint32_t now_ms) {
     BudgetScope scope(*this);
     if (page < static_cast<uint8_t>(Page::Count)) {
+        if (page == static_cast<uint8_t>(Page::ChargerTest)) ct_from_tools_ = menu() == Menu::Tools;
         views_ = ring::note_view(views_, static_cast<Page>(page));   // "lines" / "ripple" are the views of their stops
         ring_landing_ = page == static_cast<uint8_t>(Page::Lines) || page == static_cast<uint8_t>(Page::Detail);   // asked for by name: the ring view; OK enters
         set_page(static_cast<Page>(page), now_ms);

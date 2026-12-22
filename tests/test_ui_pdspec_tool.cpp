@@ -184,19 +184,25 @@ void test_rows_cover_every_check() {
     PdSpecPage &p = open(ui);
     run_to_results(ui);
     CHECK_EQ(int(p.stage()), int(Stage::Results));
-    int sections = 0;
-    for (int i = 0; i < PdSpecPage::kGridRows; i++) {
+    int sections = 0, units = 0;
+    for (int i = 0; i < spectext::kPairRows; i++) {
         kit::ResultRowSpec r;
         p.result_row(i, r);
-        CHECK_EQ(r.n, 1);
-        CHECK_EQ(r.label.empty(), false);
-        CHECK_EQ(r.label.size() <= 9, true);
-        CHECK_EQ(r.focus, i == p.result_selected());
+        CHECK_EQ(r.n >= 1 && r.n <= 2, true);
+        for (int h = 0; h < r.n; h++) {
+            const std::string_view label = h ? r.label2 : r.label;
+            CHECK_EQ(label.empty(), false);
+            CHECK_EQ(int(label.size()) * 6 <= kit::kResultPairLabelW - 6, true);
+            CHECK_EQ(int(r.cells[h].label.size()) * 6 <= 104 - kit::kResultPairLabelW - 2, true);
+            CHECK_EQ(h ? r.focus2 : r.focus, spectext::pair_item(i, h, true) == p.result_selected());
+            units++;
+        }
         if (r.section) sections++;
     }
+    CHECK_EQ(units, PdSpecPage::kItems);
     CHECK_EQ(sections, 6);                          // six groups (CAPS .. EPR), a heading on each
     kit::ResultRowSpec r;
-    p.result_row(PdSpecPage::kGridRows - 1, r);
+    p.result_row(spectext::kPairRows - 1, r);
     CHECK_STR(std::string(r.heading).c_str(), "EPR");
 }
 
@@ -218,8 +224,8 @@ void test_results_navigation_and_toast() {
     CHECK_EQ(ui.context().toast.view().empty(), false);
     press(ui, Button::Plus);
     CHECK_EQ(p.result_selected(), 3);
-    for (int i = 0; i < PdSpecPage::kGridRows + 3; i++) press(ui, Button::Plus);
-    CHECK_EQ(p.result_selected(), PdSpecPage::kGridRows - 1);
+    for (int i = 0; i < PdSpecPage::kItems + 3; i++) press(ui, Button::Plus);
+    CHECK_EQ(p.result_selected(), PdSpecPage::kItems - 1);
 }
 
 // Long OK on Results opens the Share view with the run as a PD Spec record (the header from the session, the cells walked to the last
@@ -441,7 +447,7 @@ void test_dump_renders() {
         }
         for (int i = 0; i < 16; i++) press(ui, Button::Plus);   // the PPS group: P60 and the P61 note row under it
         settle(ui); dump("results_pps", rot);
-        {   // a large step 1 ms over 277.0 ms, inside the 2 ms wire allowance: a marginal note ("marginal 278.0ms"), never a fail
+        {   // a large step 1 ms over 277.0 ms, inside the 2 ms wire allowance: a marginal note ("278ms"), never a fail
             auto& rdy = const_cast<sc::Agg&>(ui.pd_spec().engine()->agg(sc::Check::PpsPsRdy));
             rdy = {}; rdy.n = 508; rdy.fails = 3; rdy.worst = 278000; rdy.worst_failed = true; rdy.hi = 277000; rdy.skip = sc::Skip::None;
             CHECK_COND(specsec::cell_of(sc::Check::PpsPsRdy, rdy).verdict() == sc::Verdict::Unverified);
@@ -450,9 +456,9 @@ void test_dump_renders() {
             trunc::set_text_hook(on_text);
             PdSpecPage& pm = open(ui);
             settle(ui);
-            for (int i = 0; i < 60 && g_text.find("marginal 278.0ms") == std::string::npos; i++) { press(ui, Button::Plus); settle(ui); }
+            for (int i = 0; i < 60 && g_text.find("278ms") == std::string::npos; i++) { press(ui, Button::Plus); settle(ui); }
             trunc::set_text_hook(nullptr);
-            CHECK_COND(g_text.find("marginal 278.0ms") != std::string::npos);
+            CHECK_COND(g_text.find("278ms") != std::string::npos);
             CHECK_COND(pm.tally_note() > 0);
             dump("results_marginal", rot);
         }

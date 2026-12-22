@@ -35,7 +35,7 @@ public:
     enum class Stage : uint8_t { Review, Waiting, Running, Results, Detail, Warning, Lists };
 
     static constexpr int kRows = static_cast<int>(specsec::kToolCells);
-    static constexpr int kGridRows = kRows + 1;   // Results: the Claim row first, then a row per check
+    static constexpr int kItems = kRows + 1;   // Results: the Claim first, then the checks, two to a row
     // Running paints at most kRunBudgetPx a tick after its layout (docs/ui/UI_DESIGN.md paint budgets).
     static constexpr int kRunBudgetPx = 6000;
 
@@ -112,7 +112,7 @@ private:
     bool hero_fine_ = false;
     bool foot_shown_ = false;            // a Caution / Error footer is on screen (its end repaints the stage)
     uint32_t clock_s_ = 0xFFFFFFFF;      // Running: the elapsed second last painted
-    int res_sel_ = 0;                    // Results: the grid's row
+    int res_sel_ = 0;                    // Results: the unit under the cursor (spectext::pair_item)
     std::array<uint16_t, 3> tally_{};    // pass, fail, skip
     uint16_t tally_note_ = 0;            // unverified + caps notes
     uint16_t res_done_ = 0;              // checks with a verdict (the Results strip's done of kRows)
@@ -129,7 +129,7 @@ private:
     FooterTone foot_tone_ = FooterTone::Info;
     Elem foot_;
 
-    StrBuf<24> row_text_;                // a grid row's value text (valid until the next callback)
+    StrBuf<12> row_text_[2];             // a grid row's value texts (valid until the next callback)
     std::array<char[8], 4> run_txt_{};   // Running: live tally cell labels ("12P", "0F", "60S", "2N")
 
     uint16_t last_no_ = 0;               // "Last result": the card number (0 = no card has a section: no row)
