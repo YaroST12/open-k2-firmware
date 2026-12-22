@@ -720,8 +720,7 @@ void ident_rows(Section &s, SecOut &o, const void *ctx) {
     SecRow r;
     r.v.put(id.head.view());
     o.row(r);
-    r.v.clear();
-    r.v.put(id.line.view());
+    r.v.set<"%s">(id.line.view());
     r.ink = SecRow::Dim;
     o.row(r);
 }

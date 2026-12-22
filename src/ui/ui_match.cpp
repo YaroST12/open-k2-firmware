@@ -237,8 +237,7 @@ void match_footer(const MatchResult &r, StrBuf<32> &out) {
             out.put(K2_P(", wants "));
             put_amps(out, r.need_ma);
             if (out.view().size() > 30) {
-                out.clear();
-                out.put(K2_P("Gives "));
+                out.set<"Gives ">();
                 put_amps(out, r.have_ma);
                 out.put(K2_P(", wants "));
                 put_amps(out, r.need_ma);

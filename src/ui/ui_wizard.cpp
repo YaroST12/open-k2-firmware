@@ -181,7 +181,7 @@ bool wiz_summary(const pd::SourceCaps &caps, pd::Choice c, uint32_t cap_mv, WizS
     out.kind.put(d.type == pd::PdoType::Fixed ? (d.max_mv > 20000 ? "EPR" : "PD") : d.type == pd::PdoType::Pps ? "PPS"
                  : d.type == pd::PdoType::Avs ? "AVS" : d.type == pd::PdoType::Battery ? "BAT" : "VAR");
     out.offer_mw = d.max_mw ? d.max_mw : round::mv_ma_to_mw(d.max_mv, d.max_ma);
-    out.offer_w.fmt<"%uW">(round::mw_to_w(out.offer_mw));
+    out.offer_w.fmt<"%wW">(out.offer_mw);
     if (p.err != pd::Err::Ok) return true;
     out.needs_confirm = p.mv > pd::kVsafe5vMv;
     out.req_mw = round::mv_ma_to_mw(p.mv, p.ma);

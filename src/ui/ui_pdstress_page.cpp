@@ -393,14 +393,12 @@ void PdStressPage::setup_row(int i, bool, kit::RowSpec &out) {
     const Saved &sv = saved_[static_cast<std::size_t>(s)];
     out.marker = kit::Marker::Icon;
     out.icon = Icon::Report;
-    row_text_.clear();
-    row_text_.fmt<"Result #%u">(sv.id);
+    row_text_.set<"Result #%u">(sv.id);
     out.text = row_text_.view();
     row_tail_.put("score ");
     put_score(row_tail_, sv.score_cp);
     out.tail = row_tail_.view();
-    row_note_.clear();
-    row_note_.fmt<"%u%s%s">(sv.n, sv.n == 1 ? " sequence, " : " sequences, ",
+    row_note_.set<"%u%s%s">(sv.n, sv.n == 1 ? " sequence, " : " sequences, ",
         kStopShort[std::min<std::size_t>(sv.stop, std::size(kStopShort) - 1)]);
     out.note = row_note_.view();
 }
@@ -447,8 +445,7 @@ void PdStressPage::result_row_fn(void *ctx, int index, kit::ResultRowSpec &out) 
 // ---- footer -------------------------------------------------------------------------------------------------------------------------
 
 void PdStressPage::say(std::string_view text, uint16_t color) {
-    note_.clear();
-    note_.put(text);
+    note_.set<"%s">(text);
     note_color_ = color;
     note_until_ = ctx_.now + kNoteMs;
     if (note_until_ == 0) note_until_ = 1;
@@ -536,8 +533,7 @@ void PdStressPage::paint_review(uint32_t now_ms) {
     const unsigned n = static_cast<unsigned>(std::popcount(static_cast<unsigned>(k.mask & ps::kAllSeqMask)));
     t.fmt<"%u%s">(n, n == 1 ? " sequence" : " sequences");
     put_kv(kReviewKv, 0, 0, t.view(), kText, 0, spent, kUnbounded);
-    t.clear();
-    t.fmt<"%u %%">(kCyclesPct[std::min<std::size_t>(k.cycles, kCyclesPct.size() - 1)]);
+    t.set<"%u %%">(kCyclesPct[std::min<std::size_t>(k.cycles, kCyclesPct.size() - 1)]);
     put_kv(kReviewKv, 1, 1, t.view(), kText, 0, spent, kUnbounded);
     put_kv(kReviewKv, 2, 2, kPaceNames[std::min<unsigned>(k.pace, 2)], kText, 0, spent, kUnbounded);
     t.clear();

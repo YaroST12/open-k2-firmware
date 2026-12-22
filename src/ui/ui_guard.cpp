@@ -95,8 +95,6 @@ constexpr const char *kNotes[] = {kNoteInline[0], kNoteInline[1], K2_P("NTC is n
                                   K2_P("cuts power for a moment"), K2_P("5V, then detach"), K2_P("output stays as it is")};
 static_assert(all_fit_p(kNotes, kLabelAdv, kit::kNoteMaxPx), "a guard note is wider than its box");
 
-void put_volts(StrBufBase &s, int32_t mv, int dec) { s.put_fixed(mv, dec).put_char('V'); }
-void put_amps(StrBufBase &s, int32_t ma) { s.fmt<"%2A">(ma); }
 // Five digits' room: 3 decimals under 10, 2 under 100, 1 under 1000, none above.
 void put5(StrBufBase &s, int32_t milli) { s.put_fixed(milli, milli < 9999 ? 3 : milli < 99995 ? 2 : milli < 999950 ? 1 : 0); }
 
@@ -242,8 +240,8 @@ void GuardPage::value_text(Id id) {
     const Item &it = kItems[id - Volts];
     if (!v && (it.first || id == Time || id == Blank)) { tail_.put("Off"); return; }
     switch (it.fmt) {
-    case Fmt::Mv: put_volts(tail_, v, 2); break;
-    case Fmt::Ma: put_amps(tail_, v); break;
+    case Fmt::Mv: tail_.fmt<"%2V">(v); break;
+    case Fmt::Ma: tail_.fmt<"%2A">(v); break;
     case Fmt::Dw: tail_.fmt<"%1W">(v * 100); break;
     case Fmt::Mwh: tail_.put_fixed(v, v >= 100000 ? 0 : 1).put("Wh"); break;
     case Fmt::Mah: tail_.put_fixed(v, v >= 100000 ? 0 : 1).put("Ah"); break;
@@ -282,13 +280,13 @@ void GuardPage::row_fn(void *self, int index, bool focused, kit::RowSpec &out) {
     if (id < Volts) {
         const bool ask = focused && p->armed_until_;
         p->text_.put(kActs[id]);
-        if (id == On || id == Apply) { p->text_.put_char(' '); put_volts(p->text_, p->mv_, 2); p->text_.put_char(' '); put_amps(p->text_, p->ma_); }
+        if (id == On || id == Apply) { p->text_.fmt<" %2V %2A">(p->mv_, p->ma_); }
         if (ask) { p->text_.put_char('?'); out.text_color = kCaution; }
         out.text = p->text_.view();
         if (!focused) return;
         if (id == Off) p->note_.put(kNotes[5]);
         else if (id == EndRun || id == Disarm) p->note_.put(kNotes[6]);
-        else if (ask && p->kind_ == Kind::Supply) { p->note_.put(K2_P("The load must stand ")); put_volts(p->note_, p->mv_, 2); }
+        else if (ask && p->kind_ == Kind::Supply) { p->note_.fmt<"The load must stand %2V">(p->mv_); }
         else if (ask) p->note_.put(kNotes[p->value(Inline) ? 4 : 3]);
         out.note = p->note_.view();
         return;
@@ -361,21 +359,20 @@ void GuardPage::compose() {
         } else if (p.state() != gd::SupplyState::On) {
             line_.put(K2_P("Asking the charger"));
         } else {
-            line_.put(p.level().step == 0 ? K2_P("Fixed ") : p.level().type == pd::PdoType::Pps ? "PPS " : "AVS ");
-            put_volts(line_, p.req_mv(), 2);
+            line_.fmt<"%s%2V">(
+                p.level().step == 0 ? K2_P("Fixed ") : p.level().type == pd::PdoType::Pps ? "PPS " : "AVS ",
+                p.req_mv());
             if (p.level().step == 0) line_.put(p.goal_mv() == p.set_mv() ? K2_P(". Fuse is the amps limit") : K2_P(". Nearest below"));
-            else if (p.mode() == gd::Mode::Cc) line_.put(K2_P(" held at ")), put_amps(line_, p.set_ma());
+            else if (p.mode() == gd::Mode::Cc) line_.put(K2_P(" held at ")), line_.fmt<"%2A">(p.set_ma());
         }
         break;
     case Kind::Fuse:
         if (s.latched()) {
             word_.put("TRIP");
             if (cut) break;
-            line_.fmt<"%s: ">(kTripWord[static_cast<int>(tripped.why())]);
-            put_volts(line_, tripped.trip_mv(), 2);
-            line_.put_char(' ');
-            put_amps(line_, tripped.trip_ma());
-            line_.put(s.retry_waiting() ? K2_P(". Retrying") : s.cut().state() == gd::CutState::Off ? K2_P(". Off") : "");
+            line_.fmt<"%s: %2V %2A%s">(kTripWord[static_cast<int>(tripped.why())], tripped.trip_mv(),
+                tripped.trip_ma(),
+                s.retry_waiting() ? K2_P(". Retrying") : s.cut().state() == gd::CutState::Off ? K2_P(". Off") : "");
             ink = kError;
         } else if (s.fuse().armed()) {
             word_.put(K2_P("ARMED"));

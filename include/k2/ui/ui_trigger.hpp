@@ -338,14 +338,14 @@ inline void state_text(fc::State st, fc::Proto p, fc::Fail f, int target_mv, boo
     if (armed && override_load) { s.put(K2_P("OVERRIDE LOAD?")); return; }
     if (armed) {
         s.put(K2_P("Confirm: "));
-        if (target_mv <= 0) s.put("SCAN"); else put_volts(s, target_mv);
+        if (target_mv <= 0) s.put("SCAN"); else s.fmt<"%1V">(target_mv);
         return;
     }
     if (st == fc::State::Idle) { s.put("IDLE"); return; }
     s.put(fc::name(p));
     switch (st) {
-    case fc::State::Negotiating: s.put(K2_P(" WAIT ")); put_volts(s, target_mv); break;
-    case fc::State::Active:      s.put(K2_P(" ACTIVE ")); put_volts(s, target_mv); break;
+    case fc::State::Negotiating: s.put(K2_P(" WAIT ")); s.fmt<"%1V">(target_mv); break;
+    case fc::State::Active:      s.put(K2_P(" ACTIVE ")); s.fmt<"%1V">(target_mv); break;
     default:                     s.fmt<"%s%s">(
         (f == fc::Fail::Detected || f == fc::Fail::NoVoltage || f == fc::Fail::NoAnswer) ? " " : K2_P(" FAIL "),
         fail_short(f)); break;
@@ -359,7 +359,7 @@ inline void meter_text(int vbus_mv, int current_ma, StrBuf<24> &s) {
 inline void scan_row_text(const fc::ScanResult &r, StrBuf<24> &s) {
     s.fmt<"%s ">(fc::name(r.proto));
     switch (r.outcome) {
-    case fc::Outcome::Accepted: s.put("OK "); put_volts(s, static_cast<int32_t>(round::snap_u32(static_cast<uint32_t>(r.mv), 100u))); break;
+    case fc::Outcome::Accepted: s.put("OK "); s.fmt<"%1V">(static_cast<int32_t>(round::snap_u32(static_cast<uint32_t>(r.mv), 100u))); break;
     case fc::Outcome::Rejected: s.put("no"); break;
     case fc::Outcome::Skipped:  s.put(K2_P("skipped")); break;
     default:                    s.put("-"); break;

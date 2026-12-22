@@ -343,7 +343,6 @@ struct HomePage::QtyHead {
 
 namespace {
 // A compact peak/max value without trailing zeros ("20V", "20.05V", "3.4A").
-void put_compact_val(StrBuf<20> &out, uint32_t milli, char unit) { hm::put_level(out, milli, unit); }
 }  // namespace
 
 // At most 4 head items: the warning triangle and the alarm line (or the letter W/V/A), then the pill's plate and
@@ -411,30 +410,9 @@ uint32_t HomePage::qty_head(int si, hm::Qty q, const Frame &f, QtyHead &h, hm::I
     if (pill == hm::Pill::None && al == hm::Alarm::None && shown) {
         const bool has_max = live && shown_max > 0;
         const bool has_pk = shown_pk > 0;
-        if (hero) {
-            if (has_max && has_pk) {
-                mtxt.put(K2_P("Max/Peak "));
-                put_compact_val(mtxt, shown_max, uc);
-                mtxt.put_char('/');
-                put_compact_val(mtxt, shown_pk, uc);
-            } else if (has_pk) {
-                mtxt.put(K2_P("Peak "));
-                put_compact_val(mtxt, shown_pk, uc);
-            } else if (has_max) {
-                mtxt.put("Max ");
-                put_compact_val(mtxt, shown_max, uc);
-            }
-        } else {
-            if (has_max && has_pk) {
-                put_compact_val(mtxt, shown_max, uc);
-                mtxt.put_char('/');
-                put_compact_val(mtxt, shown_pk, uc);
-            } else if (has_pk) {
-                put_compact_val(mtxt, shown_pk, uc);
-            } else if (has_max) {
-                put_compact_val(mtxt, shown_max, uc);
-            }
-        }
+        if (has_max && has_pk) mtxt.fmt<"%s%l%c/%l%c">(hero ? K2_P("Max/Peak ") : "", shown_max, uc, shown_pk, uc);
+        else if (has_pk) mtxt.fmt<"%s%l%c">(hero ? K2_P("Peak ") : "", shown_pk, uc);
+        else if (has_max) mtxt.fmt<"%s%l%c">(hero ? "Max " : "", shown_max, uc);
         if (!mtxt.view().empty()) {
             const int16_t mn = static_cast<int16_t>(mtxt.view().size());
             hm::set_text(it[n++], kLabelFont, static_cast<int16_t>(right_x + 1 - 6 * mn), ly, mtxt.view(),
@@ -885,8 +863,8 @@ void HomePage::box_row2(hm::BoxKind box, BoxPen &pen, const Frame &f) {
             const uint32_t req_mv = ctr.valid && ctr.mv ? ctr.mv : p.mv;
             const uint32_t req_ma = ctr.valid && ctr.op_ma ? ctr.op_ma : p.ma;
             if (p.kind == hm::ProtoKind::Pps && req_mv) pen.sb[1].fmt<"%2V">(static_cast<int32_t>(req_mv));
-            else if (req_mv) put_compact_val(pen.sb[1], req_mv, 'V');
-            if (req_ma) { if (!pen.sb[1].view().empty()) pen.sb[1].put_char(' '); put_compact_val(pen.sb[1], req_ma, 'A'); }
+            else if (req_mv) pen.sb[1].fmt<"%lV">(req_mv);
+            if (req_ma) pen.sb[1].fmt<"%s%lA">(pen.sb[1].view().empty() ? "" : " ", req_ma);
             pen.fit_right(1, pen.sb[1].view(), live ? kAccent : kDim);
         } else if (shown && p.kind != hm::ProtoKind::None) {
             pen.right(kLabelFont, 46, "no PD", kFaint);   // k2-plain: pen.right() measures size()

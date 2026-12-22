@@ -846,8 +846,7 @@ void TriggerPage::paint_scan() {
             label.fmt<"STOPPED, %u OF %u RUN">(static_cast<uint32_t>(res_n_), fc::kScanSteps);
         } else if (acc > 0) {
             sv = kit::Verdict::Pass;
-            label.fmt<"%u OF %u  MAX ">(static_cast<uint32_t>(acc), fc::kScanSteps);
-            trig::put_volts(label, maxmv);
+            label.fmt<"%u OF %u  MAX %1V">(static_cast<uint32_t>(acc), fc::kScanSteps, maxmv);
         } else {
             label.put(K2_P("NONE ANSWERED"));
         }

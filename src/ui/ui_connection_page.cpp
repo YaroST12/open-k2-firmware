@@ -521,8 +521,7 @@ bool ConnectionPage::on_event(Event e) {
 }
 
 void ConnectionPage::set_op(const char *text, uint32_t now_ms, uint32_t ms) {
-    op_.clear();
-    op_.put(text);
+    op_.set<"%s">(text);
     op_until_ = now_ms + ms;
     if (op_until_ == 0) op_until_ = 1;
     const std::string_view sv = op_.view();
@@ -1245,7 +1244,7 @@ void put_request(StrBuf<28> &v, const MatchResult &r, const pd::SourceCaps &caps
     if (ty != pd::PdoType::Fixed) v.put(ty == pd::PdoType::Pps ? "PPS " : ty == pd::PdoType::Avs ? "AVS " : "BAT ");
     put_v(v, r.want_mv);
     v.put("V ");
-    if (ty == pd::PdoType::Battery) v.fmt<"%uW">(round::mw_to_w(r.want_mw));
+    if (ty == pd::PdoType::Battery) v.fmt<"%wW">(r.want_mw);
     else put_a(v, r.want_ma);
 }
 
@@ -1492,7 +1491,7 @@ void sink_pdo_rows(Rows &R, std::span<const uint32_t> sink) {
         StrBuf<28> &v = R.add(K2_P("BatPDO"), kVolt);
         if (p.min_mv != p.max_mv) { put_v(v, p.min_mv); v.put_char('-'); }
         put_v(v, p.max_mv);
-        v.fmt<"V %uW">(round::mw_to_w(p.max_mw));
+        v.fmt<"V %wW">(p.max_mw);
     }
 }
 
@@ -1881,7 +1880,7 @@ static_assert(charger_log_rows_fit(), "Charger Log keys and summary lines fit th
             if (d.caps && d.caps->valid && d.caps->num_pdos > 0) {
                 StrBuf<28> &v = R.add(K2_P("Caps"), kOk);
                 v.fmt<"%u%s">(d.caps->num_pdos, d.caps->num_pdos == 1 ? K2_P(" PDO") : K2_P(" PDOs"));
-                if (d.r && d.r->src_max_mw) v.fmt<", %uW">(round::mw_to_w(d.r->src_max_mw));
+                if (d.r && d.r->src_max_mw) v.fmt<", %wW">(d.r->src_max_mw);
             } else {
                 R.add(K2_P("Caps"), kOk).put(K2_P("replied"));
             }
@@ -2310,7 +2309,7 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
                 put_line_id(id.line, pid.vid, pid.pid, has_vendor ? nullptr : pid.vendor.c_str());
                 // A name that did not fit the head sits on the line; it wins over the tag (whole or not at all).
                 if (id.line.size() + tag.size() <= kit::kIdLineCells) id.line.put(tag);
-                else if (has_vendor || pid.vendor.empty()) { id.line.clear(); id.line.put(fallback); }
+                else if (has_vendor || pid.vendor.empty()) { id.line.set<"%s">(fallback); }
             } else {
                 id.line.put(fallback);
             }
@@ -2332,7 +2331,7 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
             const pd::BatteryStatus &bst = iq.battery_status.valid ? iq.battery_status : ext.battery_status;
             add_soc_chip(id, bat, bst, false);
         }
-        id.line.fmt<"Asks %uW of %uW offered">(round::mw_to_w(r.want_mw), round::mw_to_w(r.src_max_mw));
+        id.line.fmt<"Asks %wW of %wW offered">(r.want_mw, r.src_max_mw);
         return;
     }
     }
@@ -2576,7 +2575,7 @@ void state_rows(SecOut &o, const Section &s, const StateRows &t, int slots) {
     offer_rows(o, m, p, now_row ? slots - 1 : slots, false);
     if (now_row) {
         SecRow row;
-        row.v.fmt<"Now offering %uW">(round::mw_to_w(held::live_offer_mw()));
+        row.v.fmt<"Now offering %wW">(held::live_offer_mw());
         row.ink = SecRow::Warn;
         o.row(row);
     }
@@ -2937,9 +2936,10 @@ void sec_sink(Section &s, SecOut &o, const void *p) {
         row.ink = SecRow::Dim;
     }
     if (reading) {   // two decimals, as the rail: "20.04V 1.83A", so the longest range and reading share the row (28 cells)
-        row.v.put(" \xE2\x86\x92 ");
-        row.v.fmt<"%2V ">(int32_t(round::snap_u32(static_cast<uint32_t>(d.live_vbus_mv), 10u)));
-        row.v.fmt<"%2A">(int32_t(round::snap_u32(static_cast<uint32_t>(d.ibus_ma), 10u)));
+        row.v.put(" \xE2\x86\x92 ")
+            .fmt<"%2V %2A">(
+            int32_t(round::snap_u32(static_cast<uint32_t>(d.live_vbus_mv), 10u)),
+            int32_t(round::snap_u32(static_cast<uint32_t>(d.ibus_ma), 10u)));
         char w[12];
         readout::short_watts(w, d.live_mw);
         StrBuf<12> act;

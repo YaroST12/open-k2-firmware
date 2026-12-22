@@ -13,8 +13,7 @@ namespace k2::twin_rows {
 namespace {
 
 void range_v(StrBufBase &b, const pd::Pdo &p) {
-    home::put_level(b, p.min_mv, '-');
-    home::put_level(b, p.max_mv, 'V');
+    b.fmt<"%l-%lV">(p.min_mv, p.max_mv);
 }
 
 // Walks the rows in order and fills the one asked for; the rest only count.
@@ -84,11 +83,11 @@ const char *tag(pd::PdoType t) {
 }
 
 void put_pdo(StrBufBase &b, const pd::Pdo &p) {
-    if (p.type == pd::PdoType::Fixed) home::put_level(b, p.max_mv, 'V');
+    if (p.type == pd::PdoType::Fixed) b.fmt<"%lV">(p.max_mv);
     else range_v(b, p);
     b.put_char(' ');
-    if (p.type == pd::PdoType::Battery || p.type == pd::PdoType::Avs) b.fmt<"%uW">(round::mw_to_w(p.max_mw));
-    else home::put_level(b, p.max_ma, 'A');
+    if (p.type == pd::PdoType::Battery || p.type == pd::PdoType::Avs) b.fmt<"%wW">(p.max_mw);
+    else b.fmt<"%lA">(p.max_ma);
 }
 
 void put_range(StrBufBase &b, const pd::Pdo &p, std::size_t max_cells) {
@@ -152,11 +151,11 @@ int grid_row(const twin::Twin &t, int index, kit::ResultRowSpec &out, GridText &
                 StrBuf<12> &v = txt.v[static_cast<std::size_t>(cell)], &a = txt.a[static_cast<std::size_t>(cell)];
                 v.clear();
                 a.clear();
-                if (p.type == pd::PdoType::Fixed) home::put_level(v, p.max_mv, 'V');
+                if (p.type == pd::PdoType::Fixed) v.fmt<"%lV">(p.max_mv);
                 else range_v(v, p);
-                if (p.type == pd::PdoType::Battery || p.type == pd::PdoType::Avs) a.fmt<"%uW">(
-                    round::mw_to_w(p.max_mw));
-                else home::put_level(a, p.max_ma, 'A');
+                if (p.type == pd::PdoType::Battery || p.type == pd::PdoType::Avs) a.fmt<"%wW">(
+                    p.max_mw);
+                else a.fmt<"%lA">(p.max_ma);
                 out.cells[cell] = {kit::Verdict::Noted, v.view(), a.view()};
                 out.n = static_cast<uint8_t>(cell + 1);
             }
@@ -176,10 +175,10 @@ int grid_row(const twin::Twin &t, int index, kit::ResultRowSpec &out, GridText &
                 StrBuf<12> &v = txt.v[i], &a = txt.a[i];
                 v.clear();
                 a.clear();
-                if (p.type == pd::PdoType::Fixed) home::put_level(v, p.max_mv, 'V');
+                if (p.type == pd::PdoType::Fixed) v.fmt<"%lV">(p.max_mv);
                 else range_v(v, p);
-                if (p.type == pd::PdoType::Avs) a.fmt<"%uW">(round::mw_to_w(p.max_mw));
-                else home::put_level(a, p.max_ma, 'A');
+                if (p.type == pd::PdoType::Avs) a.fmt<"%wW">(p.max_mw);
+                else a.fmt<"%lA">(p.max_ma);
                 out.cells[i] = {kit::Verdict::Noted, v.view(), a.view()};
                 out.n = static_cast<uint8_t>(i + 1);
             }
@@ -238,15 +237,13 @@ int row(const twin::Twin &t, int index, Row &out) {
             if (bat) {
                 out.val.fmt<"%uW">(((t.rdo >> 10) & 0x3FFu) / 4u);
             } else {
-                home::put_level(out.val, src.type == pd::PdoType::Fixed ? src.max_mv : r.mv, 'V');
-                out.val.put_char(' ');
-                home::put_level(out.val, r.op_ma, 'A');
+                out.val.fmt<"%lV %lA">(src.type == pd::PdoType::Fixed ? src.max_mv : r.mv, r.op_ma);
             }
         }
         if (bat ? ((t.rdo >> 10) & 0x3FFu) != (t.rdo & 0x3FFu) : r.max_ma != r.op_ma) {
             if (e.next(K2_P("Max"), kFUnits)) {
                 if (bat) out.val.fmt<"%uW">((t.rdo & 0x3FFu) / 4u);
-                else home::put_level(out.val, r.max_ma, 'A');
+                else out.val.fmt<"%lA">(r.max_ma);
             }
         }
         v.clear();

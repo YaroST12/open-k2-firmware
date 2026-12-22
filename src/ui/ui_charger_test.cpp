@@ -2013,7 +2013,7 @@ __attribute__((noinline)) void ChargerTestPage::compose_best() {
     best_.put(line);
 }
 void ChargerTestSession::message(const char* s) {
-    message_.clear(); message_.put(s); invalidate_confirmation();
+    message_.set<"%s">(s); invalidate_confirmation();
     if (view_) view_->on_message();
 }
 // The algorithm a Group row stands for (rows are 0-based: the family's own entries, nothing else).
@@ -2521,12 +2521,9 @@ void ChargerTestPage::list_row(int index, bool focused, kit::RowSpec &out) {
             row_text_.put(report_card::detail::alg_label(d.index));
             if (d.kind == DL::RangeMax || (d.was_dv && d.now_dv)) {
                 row_text_.put(d.kind == DL::RangeMax ? " max" : K2_P(" fail"));
-                pg::put_dv(row_tail_, d.was_dv);
-                row_tail_.put(" > ");
-                pg::put_dv(row_tail_, d.now_dv);
+                row_tail_.fmt<"%dV > %dV">(d.was_dv, d.now_dv);
             } else {
-                row_text_.put_char(' ');
-                pg::put_dv(row_text_, d.was_dv ? d.was_dv : d.now_dv);
+                row_text_.fmt<" %dV">(d.was_dv ? d.was_dv : d.now_dv);
                 row_tail_.put(d.was_dv ? K2_P("FAIL > PASS") : K2_P("PASS > FAIL"));
             }
             out.tail_color = (d.was_dv && !d.now_dv) ? kOk : kCaution;
@@ -2885,8 +2882,7 @@ void ChargerTestPage::paint_review() {
     StrBuf<48> buf;
     buf.fmt<"%u run, %u skip">(s_.summary_.runnable, s_.summary_.skipped);
     if (!review_kv(0, K2_P("Tests"), buf.view(), s_.summary_.runnable ? kText : kCaution)) return;
-    buf.clear();
-    buf.put(kLevelItems[level_segment(s_.options_.level)]);
+    buf.set<"%s">(kLevelItems[level_segment(s_.options_.level)]);
     if (s_.options_.level == ct::Level::Deep) buf.fmt<" %s">(ctsweep::depth_name(s_.options_.sweep_depth));   // the sweeps' step (QC3, UFCS, SCP: Deep only)
     if (!review_kv(1, K2_P("Depth"), buf.view(), kText)) return;
 
@@ -2912,7 +2908,7 @@ void ChargerTestPage::paint_review() {
         buf.put("V ");
         pg::put_volts_trim(buf, best->max_ma);
         buf.put_char('A');
-        if (best->max_mw) buf.fmt<" %uW">(round::mw_to_w(best->max_mw));
+        if (best->max_mw) buf.fmt<" %wW">(best->max_mw);
     } else if (s_.summary_.max_mv) {
         pg::put_volts_trim(buf, static_cast<int32_t>(s_.summary_.max_mv));
         buf.put_char('V');
@@ -2925,8 +2921,7 @@ void ChargerTestPage::paint_review() {
     if (s_.confirming_) {
         const int32_t left = std::max<int32_t>(0, static_cast<int32_t>(s_.confirm_until_ - ctx_.now));
         const int permille = std::clamp<int>(left * 1000 / static_cast<int32_t>(Ui::kConfirmWindowMs), 0, 1000);
-        buf.clear();
-        buf.fmt<"closes in %us">(static_cast<uint32_t>((left + 999) / 1000));
+        buf.set<"closes in %us">(static_cast<uint32_t>((left + 999) / 1000));
         action_.draw_armed(K2_PSV("START?"), buf.view(), permille, pbg);
     } else {
         action_.draw_idle("START",   // k2-plain: verb measured by the ticket
@@ -3628,8 +3623,7 @@ bool ChargerTestPage::on_event(Event e) {
             char tmp[48];
             const size_t n = v.size() - (at + 2);
             std::memcpy(tmp, v.data() + at + 2, n);
-            t.clear();
-            t.put(std::string_view(tmp, n));
+            t.set<"%s">(std::string_view(tmp, n));
         }
     }
     return tone;

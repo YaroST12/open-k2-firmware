@@ -448,6 +448,9 @@ static void test_fmt() {
     a.fmt<"%0V %1V %2V %3V|%a1A %a3A|%x2 %x4 %x8|%s">(int32_t{-5400}, 5449, 5449, 5449, -1250, -1250, 0xAu, uint16_t{0x291A}, 0xFF01u,
                                                      in.c_str());
     CHECK_STR(a.c_str(), "-5V 5.4V 5.45V 5.449V|1.3A 1.250A|0A 291A 0000FF01|inner");
+    // a level keeps the decimals it has, two at most, rounded; tenths; whole watts, rounded
+    a.set<"%l %l %l %l|%d %d|%wW">(5000u, 9500u, 3250u, 19419u, 95u, 200u, 64999u);
+    CHECK_STR(a.c_str(), "5 9.5 3.25 19.42|9.5 20|65W");
     a.clear();
     a.fmt<"%u%u">(0u, UINT32_MAX).fmt<"!">();
     CHECK_STR(a.c_str(), "04294967295!");

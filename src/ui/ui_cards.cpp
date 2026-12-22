@@ -150,12 +150,11 @@ void cards_list_title_text(const rc::Card &c, bool multi, StrBuf<32> &out) {
 void cards_range_text(const rc::Range &r, StrBuf<32> &out) {
     out.put_u32(r.lo_dv / 10);
     if (r.lo_dv % 10) out.fmt<".%u">(r.lo_dv % 10);
-    out.put_char('-');
-    put_volts(out, r.hi_dv);
+    out.fmt<"-%dV">(r.hi_dv);
 }
 
 void cards_amps_text(unsigned ma, StrBuf<8> &out) {
-    if (ma) put_amps(out, ma);
+    if (ma) out.fmt<"%lA">(ma);
 }
 
 void cards_fold_text(const rc::Card &c, const rc::Range &r, StrBuf<32> &out) {
@@ -164,29 +163,24 @@ void cards_fold_text(const rc::Card &c, const rc::Range &r, StrBuf<32> &out) {
     // "folds to 19.4V above 19.9V": the level it fell to, the last good setpoint (one 0.1 V step under the first folded one); the
     // device's note (ctsweep::format_fold) reads the same, both at the nearest 0.1 V
     out.put(K2_P("folds to "));
-    put_volts(out, c.sweep[i].fold_dv);
-    out.put(K2_P(" above "));
-    put_volts(out, unsigned(c.sweep[i].fold_from_dv > 1 ? c.sweep[i].fold_from_dv - 1 : 0));
+    out.fmt<"%dV above %dV">(c.sweep[i].fold_dv,
+        unsigned(c.sweep[i].fold_from_dv > 1 ? c.sweep[i].fold_from_dv - 1 : 0));
 }
 
 void cards_range_status_text(const rc::Card &c, const rc::Range &r, StrBuf<16> &out) {
     if (tone::folded(c, r)) {   // a fold is a caution: the row says what it fell to ("folds to 19.4V"), the sheet the whole note
-        out.put(K2_P("folds to "));
-        put_volts(out, c.sweep[std::size_t(&r - c.range.data())].fold_dv);
+        out.fmt<"folds to %dV">(c.sweep[std::size_t(&r - c.range.data())].fold_dv);
         return;
     }
     if (tone::deviates(c, r)) { out.put(K2_P("off >100mV")); return; }   // a sweep that tracked worse than the pass window: a caution
     if (r.fail_dv) {
         if (r.max_dv && tone::capped(c)) {
-            out.put(K2_P("caps "));
-            put_volts(out, r.max_dv);
+            out.fmt<"caps %dV">(r.max_dv);
         } else {
-            out.put("at ");
-            put_volts(out, r.fail_dv);
+            out.fmt<"at %dV">(r.fail_dv);
         }
     } else if (tone::range(c, r) == tone::Tone::Partial) {
-        out.put(K2_P("reached "));
-        put_volts(out, r.max_dv);
+        out.fmt<"reached %dV">(r.max_dv);
     }
 }
 
@@ -370,9 +364,9 @@ FooterTone cards_range_toast(const rc::Card &c, unsigned i, StrBuf<48> &out) {
         return FooterTone::Caution;
     }
     if (tone::deviates(c, r)) { out.fmt<"Sweep off >100mV on %s">(span.c_str()); return FooterTone::Caution; }
-    if (r.fail_dv && r.max_dv && tone::capped(c)) { out.put(K2_P("Caps at ")); put_volts(out, r.max_dv); out.put(K2_P(" of ")); }
-    else if (r.fail_dv) { out.put(K2_P("Failed at ")); put_volts(out, r.fail_dv); out.put(K2_P(" of ")); }
-    else if (r.max_dv) { put_volts(out, r.max_dv); out.put(K2_P(" max of ")); }
+    if (r.fail_dv && r.max_dv && tone::capped(c)) { out.fmt<"Caps at %dV of ">(r.max_dv); }
+    else if (r.fail_dv) { out.fmt<"Failed at %dV of ">(r.fail_dv); }
+    else if (r.max_dv) { out.fmt<"%dV max of ">(r.max_dv); }
     else if (tone::range(c, r) == tone::Tone::Pass || c.level == charger_test::Level::Light) out.put(K2_P("Advertised "));
     else out.put(K2_P("Not run: "));
     out.put(span.view());
@@ -398,14 +392,12 @@ FooterTone cards_group_toast(const rc::Card &c, unsigned g, StrBuf<48> &out) {
         why.put(rc::group_why(g, r));
         if (!why.size()) why.put(r.verdict == rc::GV::Fail ? K2_P("failed") : K2_P("skipped"));
         if (top) {   // answered, then a higher level failed: "12V max, failed at 20V", else the reason
-            put_volts(out, top);
-            out.put(K2_P(" max"));
-            if (fail) { out.put(K2_P(", failed at ")); put_volts(out, fail); }
+            out.fmt<"%dV max">(top);
+            if (fail) { out.fmt<", failed at %dV">(fail); }
             return tn;
         }
         if (fail) {   // "20V: no PS_RDY", else the words alone
-            put_volts(out, fail);
-            out.fmt<": %s">(why.c_str());
+            out.fmt<"%dV: %s">(fail, why.c_str());
             if (toast_fits(out.size())) return tn;
             out.clear();
         }
@@ -426,8 +418,7 @@ FooterTone cards_group_toast(const rc::Card &c, unsigned g, StrBuf<48> &out) {
     }
     if (g == 0 && c.level == charger_test::Level::Light && !top) { out.put(K2_P("Advertised")); return tn; }
     if (top) {
-        out.put(K2_P("Max "));
-        put_volts(out, top);
+        out.fmt<"Max %dV">(top);
         StrBuf<8> a;
         if (g == 0) cards_amps_text(c.pd_ma, a);
         if (a.size()) out.fmt<" at %s">(a.c_str());
@@ -474,10 +465,9 @@ FooterTone cards_note_toast(NoteKind k, const rc::deep::MiSection &mi, StrBuf<48
             w.fmt<"%uW %s">(rc::deep::mi_watts(mi.mode[i]),
                 v == kit::Verdict::Pass ? "pass" : v == kit::Verdict::Fail ? "fail" : "skip");
         }
-        if (toast_fits(w.size())) { out.clear(); out.put(w.view()); }
+        if (toast_fits(w.size())) { out.set<"%s">(w.view()); }
         else {   // the counts
-            out.clear();
-            out.fmt<"Xiaomi %u modes, %u pass">(mi.n, pass);
+            out.set<"Xiaomi %u modes, %u pass">(mi.n, pass);
             if (fail) out.fmt<", %u fail">(fail);
         }
         return fail ? FooterTone::Error : pass ? FooterTone::Ok : FooterTone::Info;
@@ -530,7 +520,7 @@ struct GridBuild {
     }
     GridCell *add_dv(kit::Verdict v, unsigned dv) {
         StrBuf<12> t;
-        put_volts(t, dv);
+        t.fmt<"%dV">(dv);
         return add(v, t.view());
     }
     // A unit that never ran, or ran with no level to show: one cell, its words (or `fallback` when they are wider than the line).
@@ -959,8 +949,7 @@ bool CardsPage::on_event(Event e) {
             const bool ok = n_ > 0 && rc::hw::remove(nums_[idx_]) == rc::Err::Ok;
             refresh();
             from_spec_ = from_ct_ = false;
-            note_.clear();
-            note_.put(ok ? (more ? K2_P("List deleted") : K2_P("Card deleted")) : K2_P("Delete failed"));
+            note_.set<"%s">(ok ? (more ? K2_P("List deleted") : K2_P("Card deleted")) : K2_P("Delete failed"));
             note_color_ = ok ? kOk : kError;
             note_until_ = ctx_.now + 2500;
             return go(Mode::List);

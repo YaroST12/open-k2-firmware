@@ -387,8 +387,7 @@ inline void range_footer(StrBufBase& f, const specsec::Apdo& p, const specsec::R
     const sc::Unit u = sc::def(c).unit;
     StrBuf<48> g;
     for (int part = 2; part >= 0; --part) {
-        g.clear();
-        g.fmt<"%s: ">(label(c));
+        g.set<"%s: ">(label(c));
         if (part != 1) put_value(g, u, specsec::dequantize(u, cell.value));
         if (part == 2) g.put(", ");
         if (part >= 1) g.fmt<"%u%s">(cell.fails,

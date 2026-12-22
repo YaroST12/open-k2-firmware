@@ -327,8 +327,7 @@ void BatteryPage::update(uint32_t now_ms) {
 // ---- events ---------------------------------------------------------------------------------------------------------------
 
 void BatteryPage::refuse(const char *text, FooterTone tone) {
-    note_.clear();
-    note_.put(text);
+    note_.set<"%s">(text);
     note_tone_ = tone;
     note_until_ = ctx_.now + kNoteMs;
     if (!note_until_) note_until_ = 1;

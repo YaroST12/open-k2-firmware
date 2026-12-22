@@ -157,8 +157,7 @@ bool LoopProbePage::share(uint32_t now_ms) {
 // ---- texts --------------------------------------------------------------------------------------------------------------------
 
 void LoopProbePage::say(std::string_view text, uint16_t color) {
-    note_.clear();
-    note_.put(text);
+    note_.set<"%s">(text);
     note_color_ = color;
     note_until_ = ctx_.now + kNoteMs;
     if (note_until_ == 0) note_until_ = 1;
@@ -418,8 +417,7 @@ void LoopProbePage::compose_host() {
     std::array<char, lph::kRowChars + 1> b{};
     for (std::size_t i = 0; i < lph::kRows; i++) {
         lph::row_text(r, i, b);
-        val_[i].clear();
-        val_[i].put(b.data());
+        val_[i].set<"%s">(b.data());
         col_[i] = i == 0 && lph::hw::active() ? kFocus : kText;
     }
 }

@@ -223,7 +223,7 @@ static_assert(kPdoLineCells * static_cast<int>(kSmallAdvPx) <= kit::kTailX - kit
 
 void pdo_line(const pd::Pdo &p, PdoLine &out) {
     out = PdoLine{};
-    out.tail.fmt<"%uW">(round::mw_to_w(p.max_mw));
+    out.tail.fmt<"%wW">(p.max_mw);
     for (AmpsForm f : {AmpsForm::Exact, AmpsForm::Short, AmpsForm::None}) {
         out.text.clear();
         pdo_text(p, f, out.text);

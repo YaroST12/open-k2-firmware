@@ -352,8 +352,7 @@ void PdSpecPage::result_row_fn(void *ctx, int index, kit::ResultRowSpec &out) { 
 // ---- footer -------------------------------------------------------------------------------------------------------------------------
 
 void PdSpecPage::say(const char *text) {
-    note_.clear();
-    note_.put(text);
+    note_.set<"%s">(text);
     note_until_ = ctx_.now + kNoteMs;
     if (note_until_ == 0) note_until_ = 1;
 }
@@ -426,8 +425,7 @@ void PdSpecPage::sync_last() {
     last_gen_ = gen;
     if (no == last_no_ && name.view() == last_name_.view()) return;
     last_no_ = no;
-    last_name_.clear();
-    last_name_.put(name.view());
+    last_name_.set<"%s">(name.view());
     if (no == 0 && focus_ == kFocusLast) focus_ = kFocusStart;
     laid_ = false;
 }
@@ -480,8 +478,7 @@ void PdSpecPage::paint_review(uint32_t now_ms) {
     const bool none = t.empty();
     if (none) t.put(kNoCharger);
     put_kv(0, t.view(), none ? kDim : kText);
-    t.clear();
-    t.fmt<"%u checks">(static_cast<uint32_t>(kRows));
+    t.set<"%u checks">(static_cast<uint32_t>(kRows));
     put_kv(1, t.view(), kText);
     t.clear();
     const int32_t ma = ctx_.pm_online ? std::abs(ctx_.pm.current_ma) : 0;
@@ -887,16 +884,14 @@ bool PdSpecPage::on_results(Event e) {
                     else put_measured(compact);
                     compact.fmt<", %s">(w.c_str());
                     if (compact.size() <= static_cast<std::size_t>(kToastCells)) {
-                        s.clear();
-                        s.put(compact.view());
+                        s.set<"%s">(compact.view());
                     }
                 }
             }
         }
         // The PPS timeout's finding: the source withdrew its PPS until the re-attach (the timeout itself passed or failed on its own).
         if (check_id == static_cast<int>(sc::Check::PpsKeepAlive) && cell.measured() && (cell.b & sc::kKaPpsWithdrawn)) {
-            s.clear();
-            s.put(K2_P("PPS withdrawn until re-attach"));
+            s.set<"PPS withdrawn until re-attach">();
             tone = FooterTone::Caution;
         }
         toast(tone, s.view());

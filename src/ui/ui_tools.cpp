@@ -211,8 +211,8 @@ Row row(Place p, const Facts &f) {
     case Place::Charger:
         r.known = f.caps || f.fc;
         if (f.caps) {
-            s.fmt<"%s%uW, %u%s">(f.spec_rev >= 2 ? K2_P("PD3.x ") : f.spec_rev == 1 ? K2_P("PD2.0 ") : "PD ",
-                round::mw_to_w(f.max_mw), f.offers, f.offers == 1 ? K2_P(" offer") : K2_P(" offers"));
+            s.fmt<"%s%wW, %u%s">(f.spec_rev >= 2 ? K2_P("PD3.x ") : f.spec_rev == 1 ? K2_P("PD2.0 ") : "PD ",
+                f.max_mw, f.offers, f.offers == 1 ? K2_P(" offer") : K2_P(" offers"));
         } else if (f.fc) {
             s.fmt<"%s on the lines">(f.fc);
         } else {
@@ -232,7 +232,7 @@ Row row(Place p, const Facts &f) {
         put_volts(s, f.ctr_mv);
         s.put_char(' ');
         put_amps(s, f.ctr_ma);
-        if (f.vbus && f.mw >= 1000) s.fmt<", gets %uW">(round::mw_to_w(static_cast<uint32_t>(f.mw)));
+        if (f.vbus && f.mw >= 1000) s.fmt<", gets %wW">(static_cast<uint32_t>(f.mw));
         break;
     case Place::Battery:
         r.known = f.batt;

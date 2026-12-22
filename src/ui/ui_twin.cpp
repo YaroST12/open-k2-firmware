@@ -126,10 +126,6 @@ constexpr const char *kAvsLate = K2_P("AVS after PPS");
 static_assert(fits_px_p(kSmallAdvPx, kAvsLate, 17 * 8), "the AVS order caution fits the value box");
 static_assert(fits_px_p(kLabelAdv, K2_P("AVS after PPS: may be unused"), kit::kNoteMaxPx), "the AVS order note fits the note box");
 
-using home::put_level;
-void put_w(StrBufBase &b, uint32_t mw) {
-    b.fmt<"%uW">(round::mw_to_w(mw));
-}
 constexpr uint32_t kNoDraw = 0xFFFFFFFFu;   // no power monitor: the live draw is unknown
 const char *limiter_word(twin::Limiter l) {
     switch (l) {
@@ -148,10 +144,7 @@ void put_top_offer(StrBufBase &b, const pd::SourceCaps &caps) {
         if (!best || p.max_mw > best->max_mw || (p.max_mw == best->max_mw && p.max_mv > best->max_mv)) best = &p;
     }
     if (!best) return;
-    b.put(best->max_mv > 20000 ? "EPR " : "PD ");
-    put_level(b, best->max_mv, 'V');
-    b.put_char(' ');
-    put_level(b, best->max_ma, 'A');
+    b.fmt<"%s%lV %lA">(best->max_mv > 20000 ? "EPR " : "PD ", best->max_mv, best->max_ma);
 }
 
 // The ink of a prediction (present::rating, the list marker's rule too): green all it needs, amber from 60 %, red below.
@@ -290,8 +283,7 @@ void TwinPage::leave() {
 }
 
 void TwinPage::say(const char *text, uint16_t color) {
-    note_.clear();
-    note_.put(text);
+    note_.set<"%s">(text);
     note_color_ = color;
     note_until_ = ctx_.now + 2500;
 }
@@ -313,7 +305,7 @@ void TwinPage::entry_note(const Entry &e, bool running_this, StrBuf<40> &out) co
     const twin::Outcome &o = e.out;
     if (!hide_proof_ && cell_of(slot.verdict) != kit::Verdict::None) {
         switch (slot.verdict) {
-        case live::Verdict::Granted: out.put(K2_P("proved ")); put_w(out, o.mw); return;
+        case live::Verdict::Granted: out.put(K2_P("proved ")); out.fmt<"%wW">(o.mw); return;
         case live::Verdict::Cancelled: out.put(kNotes[5]); return;
         case live::Verdict::NoCaps: out.put(kNotes[6]); return;
         case live::Verdict::Unsafe: out.put(kNotes[7]); return;
@@ -328,7 +320,7 @@ void TwinPage::entry_note(const Entry &e, bool running_this, StrBuf<40> &out) co
         case live::Verdict::Reset: out.put(K2_P("charger reset at ")); break;
         default: out.put(live::name(slot.verdict)); return;
         }
-        put_level(out, o.mv, 'V');
+        out.fmt<"%lV">(o.mv);
         return;
     }
     if (o.kind == twin::Kind::None) {
@@ -495,9 +487,7 @@ void TwinPage::build_action_row(int index, bool focused, kit::RowSpec &out) {
             entry_note(*e, false, row_note_);
         } else if (provable) {
             row_note_.put(kAskNote[ask_class(e->out.kind)]);   // a range: the proof asks for its top, the device would pick lower
-            put_level(row_note_, e->out.mv, 'V');
-            row_note_.put_char(' ');
-            put_level(row_note_, e->out.ma, 'A');
+            row_note_.fmt<"%lV %lA">(e->out.mv, e->out.ma);
         } else {
             entry_note(*e, false, row_note_);
         }
@@ -552,8 +542,7 @@ void TwinPage::compose_footer() {
         foot_tone_ = FooterTone::Caution;
         const Entry *e = det_entry();
         if (e && e->have) {
-            foot_text_.put(kAskFoot[ask_class(e->out.kind)]);
-            put_level(foot_text_, e->out.mv, 'V');
+            foot_text_.fmt<"%s%lV">(kAskFoot[ask_class(e->out.kind)], e->out.mv);
         } else {
             foot_text_.put(wake_ok_ ? kFooters[kFootWakeArm] : kFooters[0]);
         }
@@ -837,11 +826,7 @@ void TwinPage::build_info(const twin::Twin &det) {
         info_n_++;
     };
     auto range = [](StrBuf<24> &b, const char *tag, uint32_t lo, uint32_t hi, uint32_t ma) {
-        b.put(tag);
-        put_level(b, lo, '-');
-        put_level(b, hi, 'V');
-        b.put_char(' ');
-        put_level(b, ma, 'A');
+        b.fmt<"%s%l-%lV %lA">(tag, lo, hi, ma);
     };
     // Right column, wants: the device's sink PDOs. The range row takes its PPS range, else its first variable or battery one.
     StrBuf<24> wfixed, wpps, fixed, pps;
@@ -850,7 +835,7 @@ void TwinPage::build_info(const twin::Twin &det) {
         const pd::Pdo p = pd::decode_pdo(det.pdos[i]);
         if (p.type == pd::PdoType::Fixed) {
             if (wfixed.view().size()) wfixed.put_char(' ');
-            put_level(wfixed, p.max_mv, 'V');
+            wfixed.fmt<"%lV">(p.max_mv);
         } else if (wr.type == pd::PdoType::Unknown || (p.type == pd::PdoType::Pps && wr.type != pd::PdoType::Pps)) {
             wr = p;
         }
@@ -868,18 +853,13 @@ void TwinPage::build_info(const twin::Twin &det) {
             ma = std::max<uint32_t>(ma, p.max_ma);
             mw = std::max<uint32_t>(mw, p.max_mw);
             nfixed++;
-            char t[12];
-            const int n = home::fmt_level(t, p.max_mv);
-            if (levels.view().size()) levels.put_char(' ');
-            levels.put(std::string_view(t, static_cast<std::size_t>(n)));
+            levels.fmt<"%s%l">(levels.view().size() ? " " : "", p.max_mv);
         } else if (p.type == pd::PdoType::Pps && static_cast<uint32_t>(p.max_mv - p.min_mv) > phi - plo) {
             plo = p.min_mv, phi = p.max_mv, pma = p.max_ma;
         }
     }
     if (nfixed == 1) {                                       // one level: it and its own current
-        put_level(fixed, hi, 'V');
-        fixed.put_char(' ');
-        put_level(fixed, ma, 'A');
+        fixed.fmt<"%lV %lA">(hi, ma);
     } else if (nfixed > 1) {
         levels.put_char('V');
         // The list when it fits the value box; else a span with the best power. Never the largest current: no
@@ -887,10 +867,7 @@ void TwinPage::build_info(const twin::Twin &det) {
         if (levels.view().size() <= kTwKv.value_chars) {   // at most 17 characters: fits the 23 of the buffer
             fixed.put(levels.view());
         } else {
-            put_level(fixed, lo, '-');
-            put_level(fixed, hi, 'V');
-            fixed.put_char(' ');
-            put_w(fixed, mw);
+            fixed.fmt<"%l-%lV %wW">(lo, hi, mw);
         }
     }
     if (phi) range(pps, "PPS ", plo, phi, pma);
@@ -946,15 +923,12 @@ void TwinPage::paint_line(int i, int16_t y) {
         const bool asked = e && e->have && e->out.observed;
         const char *word = proved ? K2_P("Proved") : asked ? K2_P("Asked") : "Gets";
         StrBuf<8> v;
-        if (have) put_w(v, e->out.mw);
+        if (have) v.fmt<"%wW">(e->out.mw);
         else v.put(empty_word(1));
         kit::kv_row(s, kTwKv, y, word, v.view(), have ? grade_ink(e->out) : kDim, true);
         if (have) {
             StrBuf<16> lv;
-            lv.put_char(' ');
-            put_level(lv, e->out.mv, 'V');
-            lv.put_char(' ');
-            put_level(lv, e->out.ma, 'A');
+            lv.fmt<" %lV %lA">(e->out.mv, e->out.ma);
             kit::draw_units_text(s, kSmall, static_cast<int16_t>(kTwKv.value_x + text_width(kSmall, v.view())),
                                  static_cast<int16_t>(y + kit::row_text_y(kTwKv.pitch, kSmall.height)), lv.view(), kText, kBg);
         }
@@ -964,10 +938,10 @@ void TwinPage::paint_line(int i, int16_t y) {
         uint16_t ink = e && e->have && det_pdos_ ? grade_ink(e->out) : kText;
         StrBuf<8> v;
         const bool unknown = det_pdos_ == 0;
-        if (!unknown) put_w(v, det_want_mw_);
+        if (!unknown) v.fmt<"%wW">(det_want_mw_);
         else if (draw_mw_ == kNoDraw) { v.put("none"); ink = kDim; }
         else if (draw_mw_ < 10000) v.fmt<"%1W">(static_cast<int32_t>(draw_mw_));
-        else put_w(v, draw_mw_);
+        else v.fmt<"%wW">(draw_mw_);
         kit::kv_row(s, kTwKv, y, unknown ? K2_P("Draws") : K2_P("Wants"), v.view(), ink, true);
         return;
     }
@@ -1069,9 +1043,7 @@ void TwinPage::paint_detail(uint32_t now_ms) {
             if (waking) {
                 asked.put(kFooters[kFootWaking]);
             } else if (e && e->have) {
-                put_level(asked, e->out.mv, 'V');
-                asked.put_char(' ');
-                put_level(asked, e->out.ma, 'A');
+                asked.fmt<"%lV %lA">(e->out.mv, e->out.ma);
             }
             static constexpr kit::KvLayout kInfoKv{0, kit::kInfoPitch, kit::kInfoTagX, nullptr, nullptr, kit::kInfoValueX, 21, Align::Left, true};
             const uint32_t ss = pg::mix_str(asked.view()) | 1u;

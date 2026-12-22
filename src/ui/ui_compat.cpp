@@ -75,11 +75,10 @@ void format_card_name(const rc::Card &c, char *out, std::size_t cap) {
 // An offer's kind word (offers::stack_kind) and value: "PD 20V 5A", "PPS 3.3-21V 5A", "AVS 15-28V 140W".
 void format_pdo_text(const pd::Pdo &p, StrBufBase &b) {
     b.fmt<"%s ">(kit::kind_word(static_cast<kit::OfferKind>(static_cast<int>(offers::stack_kind(p)) + 1)));
-    if (p.min_mv != p.max_mv && p.type != pd::PdoType::Fixed) home::put_level(b, p.min_mv, '-');
-    home::put_level(b, p.max_mv, 'V');
-    b.put_char(' ');
-    if (p.type == pd::PdoType::Avs && p.max_mw > 0) b.fmt<"%uW">(round::mw_to_w(p.max_mw));
-    else home::put_level(b, p.max_ma, 'A');
+    if (p.min_mv != p.max_mv && p.type != pd::PdoType::Fixed) b.fmt<"%l-">(p.min_mv);
+    b.fmt<"%lV ">(p.max_mv);
+    if (p.type == pd::PdoType::Avs && p.max_mw > 0) b.fmt<"%wW">(p.max_mw);
+    else b.fmt<"%lA">(p.max_ma);
 }
 
 // The card's PD list: 1 = the saved one (with its PDP), 2 = the live one when the card is the charger on the port, 0 = none.
@@ -609,11 +608,10 @@ void CompatPage::fill_section(kit::Section &s, kit::SecOut &o, const void *ctx) 
         if (o.kind == twin::Kind::None) {
             kv.put("none");
         } else {
-            kv.put(o.kind == twin::Kind::Pps ? "PPS " : o.kind == twin::Kind::Avs ? "AVS " : o.kind == twin::Kind::EprAvs ? K2_P("EPR AVS ")
-                   : o.kind == twin::Kind::EprFixed ? "EPR " : "PD ");
-            home::put_level(kv, o.mv, 'V');
-            kv.put_char(' ');
-            home::put_level(kv, o.ma, 'A');
+            kv.fmt<"%s%lV %lA">(
+                o.kind == twin::Kind::Pps ? "PPS " : o.kind == twin::Kind::Avs ? "AVS " : o.kind == twin::Kind::EprAvs ? K2_P("EPR AVS ")
+                   : o.kind == twin::Kind::EprFixed ? "EPR " : "PD ",
+                o.mv, o.ma);
         }
         kit::kv_row_units(c, kResKv, kit::kv_row_y(kResKv, 0), "Pick", kv.view(), o.kind == twin::Kind::None ? kDim : kText);
 

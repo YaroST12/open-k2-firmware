@@ -446,8 +446,7 @@ struct Ident {
     StrBuf<40> line;
     void add(std::string_view t, Kind k) {
         if (n >= 3 || t.empty()) return;
-        chip[n].t.clear();
-        chip[n].t.put(t);
+        chip[n].t.set<"%s">(t);
         chip[n++].k = k;
     }
     [[gnu::noinline]] void add(const char *t, Kind k) { add(strpack::sv_of(t), k); }   // one strlen here, not per call site
@@ -502,8 +501,7 @@ struct Section {
     int8_t icon = -1;     // an Icon before the name (-1 = none)
     void add(std::string_view t, Ident::Kind k) {
         if (n >= kSecChips || t.empty()) return;
-        chip[n].t.clear();
-        chip[n].t.put(t);
+        chip[n].t.set<"%s">(t);
         chip[n++].k = k;
     }
     [[gnu::noinline]] void add(const char *t, Ident::Kind k) { add(strpack::sv_of(t), k); }

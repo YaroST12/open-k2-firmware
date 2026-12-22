@@ -233,7 +233,7 @@ void DetailPage::update(uint32_t now_ms) {
     if (online) {
         s.put_fixed(pm.vbus_mv, 2);
         if (!put_s(SV, live_col)) return;
-        s.clear(); s.put_abs_fixed(pm.current_ma, 3);
+        s.set<"%a3">(pm.current_ma);
         if (!put_s(SA, live_col)) return;
         // Five cells: "99.99" is the last two-decimal reading, from 100 W on one decimal ("180.0").
         s.clear(); s.put_abs_fixed(pm.power_mw, pm.power_mw >= 99995 ? 1 : 2);
@@ -255,7 +255,7 @@ void DetailPage::update(uint32_t now_ms) {
         uint32_t mw = 0;
         for (int i = 0; i < caps.num_pdos && caps.valid; i++) mw = caps.pdos[i].max_mw > mw ? caps.pdos[i].max_mw : mw;
         s.clear();
-        if (caps.valid && mw >= 1000) s.fmt<"%uW">(round::mw_to_w(mw));
+        if (caps.valid && mw >= 1000) s.fmt<"%wW">(mw);
         if (!put_opt(SMaxW, s.view(), "n/a", live_col)) return;
     }
 
@@ -284,9 +284,9 @@ void DetailPage::update(uint32_t now_ms) {
     {   // Energy and charge, each with its unit.
         char whb[16], ahb[16];
         fmt_energy_pair(whb, ahb, ctx_.meter.mwh(), ctx_.meter.mah(), 5);
-        s.clear(); s.fmt<"%sWh">(pg::trim_left(whb));
+        s.set<"%sWh">(pg::trim_left(whb));
         if (!put_s(SWh, kText)) return;
-        s.clear(); s.fmt<"%sAh">(pg::trim_left(ahb));
+        s.set<"%sAh">(pg::trim_left(ahb));
         if (!put_s(SAh, kText)) return;
     }
 

@@ -76,9 +76,7 @@ void max_text(Band b, uint32_t max_milli, StrBuf<8> &out) {
     out.put_char('/');
     if (max_milli == 0) { out.put("n/a"); return; }
     if (b == Band::W) { out.fmt<"%uW">((max_milli + 500u) / 1000u); return; }
-    char t[12];
-    const int n = home::fmt_level(t, max_milli);
-    out.put({t, static_cast<size_t>(n)}).put(unit_text(b));
+    out.fmt<"%l%s">(max_milli, unit_text(b));
 }
 
 uint32_t limit_mw(const home::ProtoInfo &p) {

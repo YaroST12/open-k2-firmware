@@ -53,15 +53,6 @@ namespace k2 {
 [[gnu::noinline]] PageBase::PageBase(UiContext &c, Page id, const rail::Title &title, Icon)
     : ctx_(c), id_(id), title_(title) {}
 
-namespace {
-
-// Whole volts without a decimal, otherwise one decimal: 5, 20, 3.3, 9.5.
-void put_volts(StrBufBase &s, uint32_t mv) {
-    pg::put_exact_unit(s, (mv / 100u) * 100u, 0);
-}
-
-}  // namespace
-
 namespace pg {
 bool put_field_buf(FieldBase &f, char *cur, PaintBudget *bg, std::string_view s, uint16_t fg, uint16_t bg_col) {
     if (bg && !f.valid() && !bg->admit(f.box_px(), true)) return false;
@@ -276,7 +267,7 @@ void home_contract_text(const pd::Contract &c, fastcharge::Protocol p, int32_t v
     if (vbus_mv < 1000) return;
     if (c.valid) {
         out.put("PD ");
-        if (c.mv) { put_volts(out, c.mv); out.put_char('V'); } else out.put("?V");
+        if (c.mv) { out.fmt<"%dV">(round::milli_to_tenths(c.mv)); } else out.put("?V");
         if (!c.ready) { out.put(" .."); return; }
         out.put_char(' ');
         if (c.op_ma % 1000 == 0) out.put_u32(c.op_ma / 1000); else out.put_fixed(static_cast<int32_t>(c.op_ma), 1, 0);
@@ -335,7 +326,7 @@ void contract_text(const pd::Contract &c, StrBuf<24> &out) {
     if (!c.valid) return;
     StrBuf<24> t;
     t.fmt<"PDO%u ">(c.pos);
-    if (c.mv) { put_volts(t, c.mv); t.put_char('V'); } else t.put("?V");
+    if (c.mv) { t.fmt<"%dV">(round::milli_to_tenths(c.mv)); } else t.put("?V");
     t.put_char(' ');
     if (c.op_ma % 1000 == 0) t.put_u32(c.op_ma / 1000); else t.put_fixed(c.op_ma, 3 - 2, 0);
     t.put_char('A');
@@ -562,8 +553,7 @@ void EmarkerPage::run_cmd(EmCmd cmd) {
     const int i = menu_.idx;
     if (i >= 0 && i < n_seqs_) {
         const bool ok = storage::lib_remove(seqs_[i]) == emlib::Err::Ok;
-        note_.clear();
-        note_.put(ok ? K2_P("Deleted") : K2_P("Flash error"));
+        note_.set<"%s">(ok ? K2_P("Deleted") : K2_P("Flash error"));
         note_caution_ = !ok;
         note_until_ = ctx_.now + 2500;
         if (note_until_ == 0) note_until_ = 1;
@@ -1334,8 +1324,7 @@ void ToolsPage::list_limit_row(bool focused, kit::RowSpec &out) const {
     out.tail = tail_.view();
     if (focused) {
         if (armed) {
-            note_.clear();
-            note_.fmt<"%s%s">(tx::kLimNoteAbove, tail_.c_str());
+            note_.set<"%s%s">(tx::kLimNoteAbove, tail_.c_str());
             out.note = note_.view();
         } else {
             out.note = tx::kLimNoteOff;

@@ -31,8 +31,7 @@ void paint_strip(const Surface &c, int16_t y, const StripIn &s, const runview::S
     for (int i = 0; i < runview::kStripSlots; ++i) {
         if (sl.glyph_x[i] < 0) continue;
         kit::draw_verdict(c, sl.glyph_x[i], static_cast<int16_t>(y + 2), 12, 12, glyphs[i], {}, kBg);
-        t.clear();
-        t.put_u32(s.n[i]);
+        t.set<"%u">(s.n[i]);
         gfx_text(c, f, sl.num_x[i], static_cast<int16_t>(y + (sl.tier ? 3 : 0)), t.view(), s.n[i] ? kInks[i] : kDim, kBg);
     }
 }

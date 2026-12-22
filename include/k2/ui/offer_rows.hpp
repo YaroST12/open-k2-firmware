@@ -128,7 +128,7 @@ void range_line(const char *key, const pd::Pdo &p, bool watts, Emit &emit) {
     v.put_char('V');
     const uint8_t cut = static_cast<uint8_t>(v.view().size());
     v.put_char(' ');
-    if (watts) v.fmt<"%uW">(round::mw_to_w(p.max_mw));
+    if (watts) v.fmt<"%wW">(p.max_mw);
     else put_a(v, p.max_ma);
     emit(Line{key, v.view(), cut, watts, false});
 }

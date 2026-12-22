@@ -6,6 +6,7 @@
 
 #include "k2/core/strpack.hpp"
 #include "k2/core/math_opt.hpp"
+#include "k2/core/round.hpp"
 #include "k2/drivers/power_calc.hpp"
 #include "k2/ui/ui_elem.hpp"
 #include "k2/ui/trunc.hpp"
@@ -286,21 +287,37 @@ StrBufBase &StrBufBase::putf(const char *coded, ...) {
     va_start(ap, coded);
     strpack::Reader r(coded);
     for (int c; (c = r.next()) >= 0;) {
-        if (c == textfmt::kU32) { put_u32(va_arg(ap, uint32_t)); continue; }
+        if (c != textfmt::kU32 && c != textfmt::kStr && c != textfmt::kExt) { put_char(static_cast<char>(c)); continue; }
         if (c == textfmt::kStr) { put(va_arg(ap, const char *)); continue; }
-        if (c == textfmt::kExt) {
-            const int k = r.next();
-            if (k == 'v') { put(va_arg(ap, std::string_view)); continue; }
-            const uint32_t v = va_arg(ap, uint32_t);
-            if (k >= 'x') { put_hex(v, k == 'x' ? 4 : k == 'y' ? 2 : 8); continue; }
-            if (k <= '3') { put_fixed(static_cast<int32_t>(v), k - '0'); continue; }
-            if (k != 'c') { put_abs_fixed(static_cast<int32_t>(v), k - 'e'); continue; }
-            c = static_cast<int>(v);
+        const int k = c == textfmt::kExt ? r.next() : 'u';
+        if (k == 'n') { clear(); continue; }
+        if (k == 'v') { put(va_arg(ap, std::string_view)); continue; }
+        uint32_t v = va_arg(ap, uint32_t);
+        switch (k) {
+        case 'c': put_char(static_cast<char>(v)); break;
+        case 'x': put_hex(v, 4); break;
+        case 'y': put_hex(v, 2); break;
+        case 'z': put_hex(v, 8); break;
+        case 'd': v *= 100u; [[fallthrough]];
+        case 'l': put_level(v); break;
+        case 'w': v = round::mw_to_w(v); [[fallthrough]];
+        case 'u': put_u32(v); break;
+        default:
+            if (k >= 'e') put_abs_fixed(static_cast<int32_t>(v), k - 'e');
+            else put_fixed(static_cast<int32_t>(v), k - '0');
+            break;
         }
-        put_char(static_cast<char>(c));
     }
     va_end(ap);
     return *this;
+}
+void StrBufBase::put_level(uint32_t milli) {
+    const uint32_t h = round::milli_to_hundredths(milli), f = h % 100;
+    put_u32(h / 100);
+    if (f == 0) return;
+    put_char('.');
+    put_char(static_cast<char>('0' + f / 10));
+    if (f % 10 != 0) put_char(static_cast<char>('0' + f % 10));
 }
 
 int fmt_u32(std::span<char> out, uint32_t value, int width) {
