@@ -3,6 +3,7 @@
 // Host stand-in for src/drivers/lcd.cpp: the same sink diversion, with a 240x240 "panel" RAM behind it.
 #include "fake_lcd.h"
 #include "k2/core/paint_meter.hpp"
+#include "k2/drivers/black_map.hpp"
 #include "k2/drivers/lcd_timing.hpp"
 #include "k2/ui/pixel_sink.hpp"
 #include <algorithm>
@@ -190,9 +191,7 @@ void t_fill(std::uint32_t n) {   // lcd.cpp stream_fill() on the panel
         t_stream_service();
     }
 }
-void t_pixels(std::uint32_t n, bool erase) {   // lcd.cpp stream_pixels() on the panel
-    t_spend(n * g_lcd_timing->px_cpu_us);
-    if (erase) return t_fill(n);
+void t_pixels(std::uint32_t n) {   // lcd.cpp stream_pixels() on the panel
     t_spend(g_lcd_timing->call_us);
     t_open();
     t_dma_wait();
@@ -207,6 +206,51 @@ void t_pixels(std::uint32_t n, bool erase) {   // lcd.cpp stream_pixels() on the
 }  // namespace
 
 const LcdTiming *g_lcd_timing = nullptr;
+unsigned long g_lcd_wire_px, g_lcd_wire_windows;
+
+// ---- the driver's filter (black_map.hpp) on the way to the panel ----
+// g_panel takes every pixel as asked. A second panel takes only what the filter lets onto the wire; after each window the two
+// must agree in it, on every test that paints. Its window runs as the ST7789's does.
+namespace {
+std::uint16_t g_asked[LCD_WIDTH * LCD_HEIGHT], g_wired[LCD_WIDTH * LCD_HEIGHT];
+struct WirePanel {
+    unsigned x0 = 0, y0 = 0, x1 = 0, y1 = 0, cx = 0, cy = 0;
+    bool pending = false;
+    void window(std::uint16_t a, std::uint16_t b, std::uint16_t c, std::uint16_t d) {
+        x0 = cx = a; y0 = cy = b; x1 = c; y1 = d;
+        pending = true;
+        g_twin_pending = true;
+    }
+    void put(const std::uint16_t *px, std::uint16_t color, std::uint32_t n) {
+        if (pending) { pending = false; ++g_lcd_wire_windows; }
+        g_lcd_wire_px += n;
+        for (std::uint32_t i = 0; i < n; ++i) {
+            if (cx < unsigned(LCD_WIDTH) && cy < unsigned(LCD_HEIGHT)) g_wired[cy * LCD_WIDTH + cx] = px ? px[i] : color;
+            if (++cx > x1) { cx = x0; if (++cy > y1) cy = y0; }
+        }
+    }
+    void pixels(const std::uint16_t *px, std::uint32_t n) { if (g_lcd_timing) t_pixels(n); put(px, 0, n); }
+    void fill(std::uint16_t color, std::uint32_t n) { if (g_lcd_timing) t_fill(n); put(nullptr, color, n); }
+} g_wire;
+k2::lcd::BlackSkip g_skip;
+WirePanel g_ask;   // the asked window, for g_asked
+void check_wired() {
+    for (unsigned y = g_ask.y0; y <= g_ask.y1 && y < unsigned(LCD_HEIGHT); ++y)
+        for (unsigned x = g_ask.x0; x <= g_ask.x1 && x < unsigned(LCD_WIDTH); ++x)
+            if (g_asked[y * LCD_WIDTH + x] != g_wired[y * LCD_WIDTH + x]) {
+                std::printf("FAIL fake_lcd: x=%u y=%u asked %04x, on the panel %04x (window %u,%u..%u,%u)\n", x, y, unsigned(g_asked[y * LCD_WIDTH + x]),
+                            unsigned(g_wired[y * LCD_WIDTH + x]), g_ask.x0, g_ask.y0, g_ask.x1, g_ask.y1);
+                std::abort();
+            }
+}
+void filtered(const std::uint16_t *px, std::uint16_t color, std::uint32_t n) {
+    for (std::uint32_t i = 0; i < n; ++i) {
+        if (g_ask.cx < unsigned(LCD_WIDTH) && g_ask.cy < unsigned(LCD_HEIGHT)) g_asked[g_ask.cy * LCD_WIDTH + g_ask.cx] = px ? px[i] : color;
+        if (++g_ask.cx > g_ask.x1) { g_ask.cx = g_ask.x0; if (++g_ask.cy > g_ask.y1) g_ask.cy = g_ask.y0; }
+    }
+    g_skip.put(g_wire, px, color, n);
+}
+}  // namespace
 LcdIdleHook lcd_idle_hook() { return g_idle_hook; }
 
 namespace k2::lcd {
@@ -225,8 +269,11 @@ void stream_begin(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uin
     k2::paint::meter.panel_window(x0, y0, x1, y1);
     if (g_lcd_timing) {
         if (g_lcd_timing->serial) { t_dma_wait(); t_spend(g_lcd_timing->call_us + g_lcd_timing->window_us); }
-        else g_twin_pending = true;   // recorded only, as lcd.cpp does
     }
+    check_wired();
+    g_skip.begin(g_wire, x0, y0, x1, y1);   // recorded only, as lcd.cpp does
+    if (g_lcd_timing && g_lcd_timing->serial) g_twin_pending = false;
+    g_ask.window(x0, y0, x1, y1);
     ensure_panel();
     g_panel_sink.window(x0, y0, x1, y1);
     g_wx0 = g_cx = x0; g_wy0 = g_cy = y0; g_wx1 = x1; g_wy1 = y1;
@@ -247,7 +294,8 @@ void stream_pixels(std::span<const std::uint16_t> px) {
         g_sink->pixels(px.data(), static_cast<std::uint32_t>(px.size()));
         return;
     }
-    if (g_lcd_timing) t_pixels(static_cast<std::uint32_t>(px.size()), g_erase);
+    if (g_lcd_timing) t_spend(static_cast<double>(px.size()) * g_lcd_timing->px_cpu_us);   // the caller rendered them, sent or not
+    filtered(g_erase ? nullptr : px.data(), 0, static_cast<std::uint32_t>(px.size()));
     g_lcd_pixels += static_cast<unsigned>(px.size());
     meter_write(static_cast<std::uint32_t>(px.size()), px.data());
     if (g_erase) {
@@ -266,7 +314,7 @@ void stream_fill(std::uint16_t color, std::uint32_t count) {
         g_sink->fill(color, count);
         return;
     }
-    if (g_lcd_timing) t_fill(count);
+    filtered(nullptr, g_erase ? std::uint16_t{0} : color, count);
     g_lcd_pixels += count;
     meter_write(count, nullptr, color);
     if (g_erase) color = 0;
@@ -302,7 +350,7 @@ void clear_strip(std::uint16_t y, std::uint16_t h, std::uint16_t color) {
     fill_rect(0, y, kWidth, h, color);
     g_clearing = false;
 }
-void set_rotation(std::uint8_t) {}
+void set_rotation(std::uint8_t) { g_skip.forget(); }
 void set_idle_hook(void (*hook)()) { g_idle_hook = hook; }
 void pump() {
     g_lcd_pumps++;

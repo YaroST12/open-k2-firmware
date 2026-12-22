@@ -63,6 +63,7 @@ constexpr double kOpaqueMaxX = 1.05;
 // switch is still the cheaper one (hardware-free host walk: Home -> Detail 1.34x opaque against 1.44x with the erase pass,
 // Detail -> Home 1.00x against 2.26x).
 constexpr double kScaledFullSlack = 1.25;
+constexpr double kLinesWireMaxX = 1.10;
 // A page that floats a toast over its body (the Log verdict) pays the toast's pixels twice on entry and again to erase it on the
 // way out; a switch away from it may exceed the opaque bound by that much (16 px x ~170 px = 0.05 of the screen, 0.08 in rotation 2).
 constexpr double kToastSlackX = 0.09;
@@ -73,6 +74,7 @@ struct Row { unsigned sent, unique; };
 
 Row g_full[kN];
 Row g_sw[kN][kN];   // [from][to]
+unsigned g_wire[kN][kN];   // of g_sw, what the driver's black map let onto the wire
 int g_diff[kN][kN]; // pixels that differ from a clean paint of the destination
 
 uint32_t g_now = 1000;
@@ -145,9 +147,11 @@ void walk() {
             ui.goto_page(kDests[a].index, g_now += 10);
             settle(ui);
             lcd_meter_reset();
+            const unsigned long wire0 = g_lcd_wire_px;
             ui.goto_page(kDests[b].index, g_now += 10);
             settle(ui);
             g_sw[a][b] = meter();
+            g_wire[a][b] = static_cast<unsigned>(g_lcd_wire_px - wire0);
             // Pixel-exact: the switch must leave what a clean paint of B leaves (same instant, same data).
             const std::vector<uint16_t> got(g_panel, g_panel + size_t(LCD_WIDTH) * LCD_HEIGHT);
             lcd::fill(0);   // kBg, as above
@@ -195,6 +199,15 @@ void print_tables(double worst) {
         std::printf("\n");
     }
     std::printf("  worst switch %.2fx the screen\n", worst);
+    std::printf("Page switch, px on the wire (black over black left out, include/k2/drivers/black_map.hpp), as multiples of the screen:\n");
+    for (unsigned a = 0; a < kN; ++a) {
+        std::printf("  %-11s", kDests[a].name);
+        for (unsigned b = 0; b < kN; ++b) {
+            if (a == b) std::printf(" %6s", "-");
+            else std::printf(" %6.2f", double(g_wire[a][b]) / kScreenPx);
+        }
+        std::printf("\n");
+    }
     std::printf("Page switch, sent / unique:\n");
     for (unsigned a = 0; a < kN; ++a) {
         std::printf("  %-11s", kDests[a].name);
@@ -235,6 +248,8 @@ void check_rotation(uint8_t rotation, bool print) {
             if (a == b) continue;
             if (g_diff[a][b]) std::printf("  NOT EXACT %s -> %s: %d px differ from a clean paint\n", kDests[a].name, kDests[b].name, g_diff[a][b]);
             CHECK_EQ(g_diff[a][b], 0);
+            // What the black map leaves out of a switch: into Lines, which clears first, that is most of the clear.
+            if (std::strcmp(kDests[b].name, "Lines") == 0 && walk_one_switch(a, b)) CHECK_EQ(g_wire[a][b] <= kLinesWireMaxX * kScreenPx, true);
             if (kDests[b].opaque && walk_one_switch(a, b)) {
                 const double x = double(g_sw[a][b].sent) / kScreenPx;
                 const double bound = opaque_max + own_ground(b) + (std::strcmp(kDests[a].name, "Diagnosis") == 0 ? kToastSlackX : 0.0);

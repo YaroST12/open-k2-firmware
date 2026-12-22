@@ -975,12 +975,12 @@ static void test_home_idle_tick() {
 // The LCD pipeline under the world replay's cost model (tests/fake_lcd.h LcdTiming: wire at the boot divider, the calibrated
 // 1.65 us CPU per streamed glyph pixel, 2 us per call, 8 us per window): a +/- cycle through the six rotation pages, timed
 // with the driver as it was (serial: each pixel run waited for, windows sent at once, stream_end waited) and as it is
-// (transfers left on the wire, windows sent with their first run). The wire floor is the pixels times the wire time.
+// (transfers left on the wire, windows sent with their first run). The wire floor is the pixels sent times the wire time.
 namespace pipe_model {
 double g_us = 0;
 void spend(double us) { g_us += us; }
 double now() { return g_us; }
-double cycle_ms(bool serial, unsigned &px) {
+double cycle_ms(bool serial, unsigned &px, unsigned long &wire) {
     fixture();
     Ui ui;
     ui.init(1000);
@@ -990,21 +990,24 @@ double cycle_ms(bool serial, unsigned &px) {
     g_lcd_timing = &t;
     const double t0 = g_us;
     const unsigned px0 = g_lcd_pixels;
+    const unsigned long wire0 = g_lcd_wire_px;
     uint32_t ms = 2000;
     for (uint8_t p : {1, 2, 3, 4, 5, 0}) { ui.goto_page(p, ms += 10); lcd::flush(); }
     g_lcd_timing = nullptr;
     px = g_lcd_pixels - px0;
+    wire = g_lcd_wire_px - wire0;
     return (g_us - t0) / 1000.0;
 }
 }  // namespace pipe_model
 
 static void test_pipeline_model() {
     unsigned px_serial = 0, px_pipe = 0;
-    const double serial = pipe_model::cycle_ms(true, px_serial);
-    const double pipe = pipe_model::cycle_ms(false, px_pipe);
-    const double floor_ms = px_pipe * (lcd::wire_us(1000, lcd::kBootSpiDiv) / 1000.0) / 1000.0;
-    std::printf("pipeline model, 6 page switches %u px: serial %.1f ms (%.3f us/px), pipelined %.1f ms (%.3f us/px), wire "
-                "floor %.1f ms\n", px_pipe, serial, serial * 1000 / px_serial, pipe, pipe * 1000 / px_pipe, floor_ms);
+    unsigned long wire_serial = 0, wire_pipe = 0;   // what the black map lets through
+    const double serial = pipe_model::cycle_ms(true, px_serial, wire_serial);
+    const double pipe = pipe_model::cycle_ms(false, px_pipe, wire_pipe);
+    const double floor_ms = double(wire_pipe) * (lcd::wire_us(1000, lcd::kBootSpiDiv) / 1000.0) / 1000.0;
+    std::printf("pipeline model, 6 page switches %u px, %lu on the wire: serial %.1f ms (%.3f us/px), pipelined %.1f ms (%.3f us/px), wire "
+                "floor %.1f ms\n", px_pipe, wire_pipe, serial, serial * 1000 / px_serial, pipe, pipe * 1000 / px_pipe, floor_ms);
     CHECK_EQ(px_serial, px_pipe);              // the same pixels either way
     CHECK_EQ(pipe < serial * 0.975, true);     // the overlap still saves 2.5 % under the model (measured 3.1 % over Detail..Graphs..Home)
     CHECK_EQ(pipe >= floor_ms, true);          // and never beats the wire
