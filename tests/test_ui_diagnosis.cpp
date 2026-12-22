@@ -173,6 +173,21 @@ static void test_place_stamp_replaces_top() {
     healthy.empty = false; healthy.link = 0; healthy.power = diag::kPowerOk;
     healthy.quiet_contract = healthy.quiet_link = true;
     CHECK(!diag::screen::names_top_finding(healthy));
+    diag::Report sink = healthy;   // the K2 as the sink: an info finding whose label is the word
+    sink.power = diag::kPowerActive;
+    sink.n = 1;
+    sink.f[0] = {};
+    sink.f[0].code = diag::Code::ActiveSink;
+    sink.f[0].sev = diag::Sev::Info;
+    CHECK(diag::screen::names_top_finding(sink));
+    char w[24];
+    diag::Sev sev;
+    diag::screen::word(sink, w, sev);
+    diag::screen::Row top;
+    CHECK(diag::screen::row(sink, 0, top));
+    CHECK_STR(w, top.label.data());
+    sink.f[0].code = diag::Code::Retries;   // another info finding leads: the word does not name it
+    CHECK(!diag::screen::names_top_finding(sink));
     g_stub.diag_report = healthy;
     ui.tick(t += 100);
     ui.tick(t += 100);

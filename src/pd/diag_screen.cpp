@@ -273,7 +273,13 @@ Sev worst(const Report& r) {
     return w;
 }
 
-bool names_top_finding(const Report& r) { return !r.empty && !r.no_pd && r.n && r.f[0].sev <= Sev::Warn; }
+bool names_top_finding(const Report& r) {
+    if (r.empty || r.no_pd || !r.n) return false;
+    if (r.f[0].sev <= Sev::Warn) return true;
+    static_assert(unsigned(Code::ActiveSink) - unsigned(Code::ContractUnseen) == kPowerActive - kPowerUnseen);   // word()'s kPow, in the codes' order
+    return r.power >= kPowerUnseen && r.power <= kPowerActive &&
+           unsigned(r.f[0].code) == unsigned(Code::ContractUnseen) + (r.power - kPowerUnseen);
+}
 
 bool is_event(Code c) {
     constexpr std::uint32_t kLo =

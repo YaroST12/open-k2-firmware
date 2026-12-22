@@ -45,7 +45,8 @@ void word(const Report& r, std::span<char> out, Sev& sev, std::uint16_t hide = 0
 // event's word for one dwell after it first appears (home::DiagDwell); a condition's word stays while it holds. The Diag
 // page lists both, always.
 bool is_event(Code c);
-// True when word() is the top finding's label (a Fail or a Warn leads a session that saw PD), so a page that shows the word
+// True when word() is the top finding's label (a Fail or a Warn leads a session that saw PD, or the state's own info finding: K2 is the
+// sink, no contract made, contract missed), so a page that shows the word
 // as a stamp must not list that finding again.
 bool names_top_finding(const Report& r);
 // The worst severity of the findings (Ok when none).
