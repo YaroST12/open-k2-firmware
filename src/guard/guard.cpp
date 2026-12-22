@@ -311,9 +311,16 @@ Act Service::poll(const Facts& f) {
             const FuseCfg c = fuse_.cfg();
             fuse_.arm(c, f.now);
             trip_n_ = n_ = 0;              // the trace follows the next trip
+            raise_ = held_mv_ > 5200;
             return {Act::K::Attach, 0, held_mv_, held_ma_};
         }
     }
+    // From an open Rd an attach ends at 5 V whatever its target: ask once more for the held level when the contract stands.
+    if (raise_ && (f.ready || f.now - retry_at_ >= fuse_.cfg().retry_s * 1000u + 5000u)) {
+        raise_ = false;
+        if (f.ready && f.c_mv < held_mv_ && fuse_.armed()) return {Act::K::Attach, 0, held_mv_, held_ma_};
+    }
+    if (cut_.state() == CutState::Off && live && f.ready && own == Own::Pd && !latched()) cut_.clear();   // a new contract: the last cut is history
     if (sup) {
         const Act a = supply_.poll(f);
         if (!supply_.on()) {               // it ended by itself: the output goes off
@@ -334,15 +341,16 @@ Res Service::fuse_arm(const FuseCfg& c, bool confirm) {
     if (((c.flags & kFuseResetInline) || c.retries) && !confirm) return Res::NeedConfirm;
     fuse_.arm(c, f_.now);
     retries_ = trip_n_ = n_ = 0;
-    reboot_fuse_ = retry_wait_ = false;
+    reboot_fuse_ = retry_wait_ = raise_ = false;
     seen_at_ = f_.now;
+    cut_.clear();
     return Res::Ok;
 }
 
 void Service::fuse_off() {
     fuse_.off();
     if (sfuse_.state() == Fuse::State::Tripped) sfuse_.off();
-    retry_wait_ = reboot_fuse_ = false;
+    retry_wait_ = reboot_fuse_ = raise_ = false;
 }
 
 void Service::fuse_reset() {
@@ -362,6 +370,7 @@ Res Service::limit_arm(const LimitCfg& c, bool confirm) {
     if (!f_.meter) return Res::NoMeter;
     if (c.flags && !confirm) return Res::NeedConfirm;
     lim_.arm(c, f_.now);
+    if (!latched()) cut_.clear();
     return Res::Ok;
 }
 

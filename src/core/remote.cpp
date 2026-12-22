@@ -899,8 +899,8 @@ void Remote::lease_tick() {
     const bool safe_5v = lease::safe_5v(f) && !guard::hw::service().supply().on();   // a supply at 5 V is still the host's
     switch (lease_.tick(now, usb::configured(), safe_5v, ui_.run_busy())) {   // a charger test or a PD Stress run
     case lease::Event::None: break;
-    case lease::Event::Expired: K2LOG("[RMT] lease expired: stop\n"); stop(); break;
-    case lease::Event::HostGone: K2LOG("[RMT] host gone: stop\n"); stop(); break;
+    case lease::Event::Expired: K2LOG("[RMT] lease expired: stop\n"); guard::hw::service().supply_off(guard::End::HostGone); stop(); break;
+    case lease::Event::HostGone: K2LOG("[RMT] host gone: stop\n"); guard::hw::service().supply_off(guard::End::HostGone); stop(); break;
     }
 }
 

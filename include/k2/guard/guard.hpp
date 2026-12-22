@@ -194,7 +194,7 @@ private:
     void end_supply(End why);              // the state and its fuse only, no cut
     void push(std::uint32_t now, std::int32_t mv, std::int32_t ma);
     Trip judge(std::uint32_t now, std::int32_t mv, std::int32_t ma);
-    bool pending_ = false, retry_wait_ = false, reboot_fuse_ = false, host_ = false, live_ = false, own_trip_ = false;
+    bool pending_ = false, retry_wait_ = false, raise_ = false, reboot_fuse_ = false, host_ = false, live_ = false, own_trip_ = false;
     std::uint8_t retries_ = 0, n_ = 0, head_ = 0, post_ = 0, trip_n_ = 0;
     std::uint16_t r_mv_ = 0, held_mv_ = 0, held_ma_ = 0, goal_ = 0;
     std::uint32_t retry_at_ = 0, seen_at_ = 0, meter_at_ = 0;

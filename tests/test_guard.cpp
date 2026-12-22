@@ -301,6 +301,27 @@ void test_retry_is_limited_and_never_after_an_overvoltage() {
     CHECK_EQ(d.count(Act::K::Attach), 0);
 }
 
+// From an open Rd the attach ends at 5 V: the held level is asked for once the contract stands. Then the old cut is history.
+void test_retry_raises_to_the_held_level() {
+    Bench b;
+    FuseCfg c = oc(1000, 100); c.retries = 1; c.retry_s = 5;
+    b.s.fuse_arm(c, true);
+    b.f.ma = 1500; b.go(700);
+    b.f.detached = true; b.f.ready = false; b.f.mv = 0; b.f.ma = 0; b.go(1000);
+    CHECK_COND(b.s.cut().state() == CutState::Off);
+    b.go(5000);
+    CHECK_EQ(b.count(Act::K::Attach), 1);
+    b.f.detached = false; b.go(400);
+    CHECK_EQ(b.count(Act::K::Attach), 1);
+    b.f.mv = b.f.c_mv = b.f.r_mv = 5000; b.f.ready = true; b.go(1000);
+    CHECK_EQ(b.count(Act::K::Attach), 2);
+    CHECK_EQ(b.last.mv, 9000);
+    CHECK_COND(b.s.cut().state() == CutState::Idle);
+    b.f.mv = b.f.c_mv = b.f.r_mv = 9000; b.go(20000);
+    CHECK_EQ(b.count(Act::K::Attach), 2);
+    CHECK_COND(b.s.fuse().armed());
+}
+
 void test_a_run_stands_the_guard_down_and_marks() {
     Bench b;
     FuseCfg c; c.ov_mv = 9500;
@@ -404,6 +425,7 @@ int main() {
     test_cut_fast_charge();
     test_cut_inline_alarm_is_silent_and_reset_is_limited();
     test_retry_is_limited_and_never_after_an_overvoltage();
+    test_retry_raises_to_the_held_level();
     test_a_run_stands_the_guard_down_and_marks();
     test_fast_path_and_trace();
     test_a_level_change_opens_the_inrush_window_a_trim_does_not();
