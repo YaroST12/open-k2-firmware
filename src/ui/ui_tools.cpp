@@ -125,6 +125,9 @@ constexpr Act kTools[] = {
 #endif
     // Other section
     {K2_P("Battery"), K::Menu, static_cast<uint8_t>(Menu::Battery), nullptr},
+    {K2_P("Bench supply"), K::Menu, static_cast<uint8_t>(Menu::Supply), K2_P("volts and amps, PPS or AVS")},
+    {K2_P("Fuse"), K::Menu, static_cast<uint8_t>(Menu::Fuse), K2_P("cuts output over a limit")},
+    {K2_P("Charge limit"), K::Menu, static_cast<uint8_t>(Menu::ChargeLimit), K2_P("ends at Wh, Ah, time, tail")},
     {K2_P("Spoof"), K::Tool, 2, nullptr},
     {K2_P("Charger library"), K::Tool, 9, nullptr},   // the libraries side by side
 #if K2_TWIN

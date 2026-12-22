@@ -229,6 +229,7 @@ public:
     void push_events();
     size_t cdc_stream(std::span<const uint8_t> req, std::span<uint8_t> out);  // CDC stream and log tap (src/core/shell_hw.cpp)
     size_t battery(std::span<const uint8_t> req, std::span<uint8_t> out);    // battery recorder (k2::battery::wire over battery::hw)
+    size_t guard(std::span<const uint8_t> req, std::span<uint8_t> out);      // fuse, limiter, bench supply (k2::guard::wire over guard::hw)
     uint8_t screenshot_seq() const { return shot_seq_; }
     bool log_enabled();
     void set_log(bool on);

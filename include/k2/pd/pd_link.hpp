@@ -77,6 +77,8 @@ struct LinkInput {
 
 // Allowance for the K2's own supply current while it runs on the measured VBUS (no USB host enumerated).
 inline constexpr std::int32_t kSelfSupplyAllowanceMa = 150;
+// The same allowance while the K2 feeds a load from its own guarded output (link::set_own_output): no current is a far sink's.
+inline constexpr std::int32_t kOwnOutputMa = 100000;
 
 inline constexpr std::int32_t kInlineCurrentMa = 50;
 // A flip back to "standalone" needs proof, never a missed sample: no Request and below 50 mA for this long. A phone that sips

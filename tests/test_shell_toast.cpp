@@ -122,6 +122,9 @@ static void test_sub_ops_split_by_op_byte() {
     CHECK_EQ(ctl(Cmd::Battery, {1}), true);                       // start
     CHECK_EQ(ctl(Cmd::Battery, {2}), true);
     CHECK_EQ(ctl(Cmd::Battery, {4}), true);
+    CHECK_EQ(ctl(Cmd::Guard, {0, 2}), false);                     // status
+    CHECK_EQ(ctl(Cmd::Guard, {8, 0}), false);                     // trace
+    for (const uint8_t op : {1, 2, 3, 4, 5, 6, 7}) CHECK_EQ(ctl(Cmd::Guard, {op}), true);
 }
 
 // FC: the status, the VOOC monitor and the SVOOC status / log are reads; the triggers and the SVOOC start / stop drive.

@@ -1114,6 +1114,11 @@
   "1117": "[RMT] pd attach refused: cable %u: %s\n",
   "1118": "[CT] pd row %u: %u mA failed, asking 1 A\n",
   "1119": "[CT] 5V release failed vbus=%d: CC open %u\n",
-  "1120": "[VDM] Mode %d=0x%08X\n"
+  "1120": "[VDM] Mode %d=0x%08X\n",
+  "1121": "[GUARD] cut=%u resets=%u ms=%u fuse=%u mv=%d ma=%d over_ms=%u gap_ms=%u\n",
+  "1122": "[SUPPLY] state=%u mode=%u end=%u set=%u/%u pos=%u req=%u\n",
+  "1123": "[LIMIT] on=%u why=%u uwh=%u uah=%u s=%u\n",
+  "1124": "[GUARD] a reset ended marks=%u\n",
+  "1125": "[GUARD] PD request refused: supply on or fuse tripped\n"
  }
 }

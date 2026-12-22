@@ -16,6 +16,11 @@ bool pd_active();
 // `cause` is pd::Link::inline_cause() (None while not inline): the SuperVOOC trigger reads it from the probe.
 void set_inline_mode(bool on, pd::InlineCause cause = pd::InlineCause::None);
 
+// The guard's supply, fuse or limit runs over the K2's own contract: the current is a load on that output, no far sink.
+void set_own_output(bool on);
+// The current that is not a far sink's (pd::LinkInput::self_supply_ma): the K2's own supply without a USB host, or its output.
+int own_ma();
+
 // Live probe of the FUSB302 and the power monitor.
 Probe probe_now();
 
