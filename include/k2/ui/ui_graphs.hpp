@@ -54,26 +54,27 @@ private:
         return x < last ? x : last;
     }
 
-    graphs::Geom g_{};
+    // StackArena::push zeroes page storage under -flifetime-dse=1; only zero-default members use K2_BSS_*.
+    graphs::Geom g_ K2_BSS_ZERO;
     Throttle thr_{250};                      // the digits change at most 4 times a second
-    int32_t v_mv_ = 0, a_ma_ = 0, w_mw_ = 0;  // |values| as shown
+    int32_t v_mv_ K2_BSS_INIT(0), a_ma_ K2_BSS_INIT(0), w_mw_ K2_BSS_INIT(0); // |values| as shown
     uint8_t mode_ = 0xFF;                    // home::Mode last seen; 0xFF = none yet
-    trend::Window shown_w_ = trend::Window::S10;
+    trend::Window shown_w_ K2_BSS_INIT(trend::Window::S10);
     trend::Window &window_ = ctx_.keep.home_window;   // the span, shared with Home's trends (OK = Zoom on both)
-    bool frame_ok_ = false;                  // rules, margins and ground rows
-    bool head_ok_[graphs::kBands] = {};
-    uint32_t head_sig_[graphs::kBands] = {};
-    bool info_ok_ = false;
-    uint32_t info_sig_ = 0;
-    bool el_shown_ = false;
-    SmallField<6> val_[graphs::kBands];
-    SmallField<6> el_;
-    uint32_t seq_seen_ = 0;
+    bool frame_ok_ K2_BSS_INIT(false);       // rules, margins and ground rows
+    bool head_ok_[graphs::kBands] K2_BSS_ZERO;
+    uint32_t head_sig_[graphs::kBands] K2_BSS_ZERO;
+    bool info_ok_ K2_BSS_INIT(false);
+    uint32_t info_sig_ K2_BSS_INIT(0);
+    bool el_shown_ K2_BSS_INIT(false);
+    K2_BSS_OBJ(SmallField<6>, val_[graphs::kBands]);
+    K2_BSS_OBJ(SmallField<6>, el_);
+    uint32_t seq_seen_ K2_BSS_INIT(0);
     [[gnu::noinline]] void forget_cols();
     bool graph_dirty_ = true;                // columns left for the next pass (budget) or a full repaint pending
-    uint8_t rr_ = 0;                         // the band whose columns go first (a sliced pass starves none)
+    uint8_t rr_ K2_BSS_INIT(0);              // the band whose columns go first (a sliced pass starves none)
     Col col_[graphs::kBands][graphs::kCols];
-    uint8_t lim_[graphs::kCols / 2] = {};    // W-band limit row at odd columns (c >> 1)
+    uint8_t lim_[graphs::kCols / 2] K2_BSS_ZERO; // W-band limit row at odd columns (c >> 1)
     uint8_t dot_row_[graphs::kBands] = {kNoRow, kNoRow, kNoRow, kNoRow};
 };
 

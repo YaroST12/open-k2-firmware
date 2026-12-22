@@ -38,7 +38,8 @@ namespace {
 using pdtrace::Type;
 
 constexpr std::uint32_t rd32(const std::uint8_t* p) {
-    return p[0] | p[1] << 8 | p[2] << 16 | std::uint32_t(p[3]) << 24;
+    if consteval { return p[0] | p[1] << 8 | p[2] << 16 | std::uint32_t(p[3]) << 24; }
+    std::uint32_t v; __builtin_memcpy(&v, p, 4); return v;
 }
 
 // Message types (header bits 4:0) the rules read.
@@ -49,7 +50,8 @@ enum : std::uint8_t {
 enum : std::uint8_t { kSrcCaps = 1, kRequest = 2, kSnkCaps = 4, kEnterUsb = 8, kEprRequest = 9, kEprMode = 10, kVdm = 15 };
 enum : std::uint8_t { kExtSkedb = 15 };
 constexpr std::uint16_t rd16(const std::uint8_t* p) {
-    return std::uint16_t(p[0] | p[1] << 8);
+    if consteval { return std::uint16_t(p[0] | p[1] << 8); }
+    std::uint16_t v; __builtin_memcpy(&v, p, 2); return v;
 }
 
 // A request waiting for its answer.
@@ -1287,6 +1289,10 @@ enum StrId : std::uint8_t {
     S_retry_n_note, S_txfail_n, S_rxbad_n_note, S_eusb_n, S_epr_n, S_cablecap_n,
     S_vdmloop_n1, S_vdmloop_n2, S_cablesil_n1, S_x_paren,
     S_cablesil_n2, S_gap_n_note,
+    S_draws, S_5v_t1, S_5v_t2, S_active_t, S_active_pdo,
+    S_vbus_sp, S_seen_k2, S_no_vbus_cap, S_sent_k2, S_limit_sp, S_ms_u,
+    S_no_pd_kept, S_pd_around, S_above_sp, S_from_sp, S_semi_offer,
+    S_cc_kept, S_drew_sp, S_oc_sig, S_e_nak_sop, S_e_nak, S_cable_only, S_pct_c,
     S_count
 };
 
@@ -1322,6 +1328,14 @@ static constexpr const char* const kStrs[] = {
     K2_P("Discover_Identity "), "x (",
     K2_P(" frames with retries); no cable chip on this leg"),
     K2_P("shown by a GoodCRC or the next MessageID; a K2 capture gap, not a link fault"),
+    K2_P("Draws "), K2_P("5 V contract, "), K2_P(" can use "), K2_P("K2 is the sink: "), K2_P("contract on PDO "),
+    K2_P("VBUS "), K2_P(" when the K2 saw it"), K2_P("no VBUS reading in this capture"), K2_P(" sent by the K2"),
+    K2_P("limit "), " ms",
+    K2_P("; no PD message, VBUS kept"), K2_P("; PD messages around it"),
+    K2_P(" above "), K2_P(" from "), K2_P("; offer "),
+    K2_P(", CC kept attached"), K2_P("; drew "), K2_P(": over-current signature"),
+    K2_P("Enter_Mode NAK on SOP' at "), K2_P("Enter_Mode NAK at "), K2_P("; the cable plug only, not the port"),
+    " %, ",
 };
 static_assert(sizeof(kStrs) / sizeof(kStrs[0]) == S_count);
 static_assert(S_count < 0xC0);
@@ -1348,21 +1362,33 @@ enum Op : std::uint8_t {
     OP_VDM,
     OP_ANS,
     OP_SEL_D_BIT,
+    OP_IF_SKIP,
+    OP_WATTS_C,
+    OP_VOLTS_VBUS,
+    OP_VOLTS_MIN_AB,
+    OP_U_C,
+    OP_U_C_HI,
+    OP_AMPS_C_LO,
+    OP_SNK_DEV,
+    OP_LIMIT_B,
+    OP_EPR_REASON,
+    OP_OVER_LIM_B,
+    OP_PCT_AB,
 };
 
 struct ProgEntry {
     Code code;
-    std::uint8_t ops[10];
+    std::uint8_t ops[24];
 };
 struct ProgTable {
-    std::array<std::uint8_t, std::size_t(Code::CaptureGap) + 1> off{};
-    std::array<std::uint8_t, 254> data{};
-    std::uint8_t len = 0;
+    std::array<std::uint16_t, std::size_t(Code::CaptureGap) + 1> off{};
+    std::array<std::uint8_t, 512> data{};
+    std::uint16_t len = 0;
 };
 
 consteval ProgTable build_prog(std::span<const ProgEntry> entries) {
     ProgTable t;
-    t.off.fill(0xFF);
+    t.off.fill(0xFFFF);
     for (const auto& e : entries) {
         t.off[std::size_t(e.code)] = t.len;
         for (std::size_t i = 0; i < sizeof(e.ops); ++i) {
@@ -1387,6 +1413,11 @@ consteval ProgTable make_title_tbl() {
         {Code::NoMismatchFlag, {OP_CAP_SNK, S(S_no_mm), 0}},
         {Code::OverDraw, {OP_CAP_SNK, OP_SEL_D_BIT, 22, S_draws_over, OP_AMPS_A, S(S_on_a), OP_AMPS_B, S(S_contract), 0}},
         {Code::Pinned, {S(S_pinned_t), OP_AMPS_A, S(S_contract_lim), 0}},
+        {Code::Draw, {OP_IF_SKIP, 1, 6, S(S_contract_cap), OP_VOLTS_A, S(S_space), OP_AMPS_B, S(S_draws_c), OP_WATTS_C,
+                      OP_IF_SKIP, 2, 4, S(S_draws), OP_WATTS_C, S(S_sp_at), OP_VOLTS_VBUS, 0}},
+        {Code::FiveVoltOnly, {S(S_5v_t1), OP_SNK_DEV, S(S_5v_t2), OP_VOLTS_MIN_AB, 0}},
+        {Code::ActiveSink, {S(S_active_t), OP_IF_SKIP, 1, 4, OP_VOLTS_A, S(S_space), OP_AMPS_B, S(S_contract),
+                            OP_IF_SKIP, 2, 2, S(S_active_pdo), OP_U_C, 0}},
         {Code::DrawReduced, {OP_CAP_SNK, OP_SEL_D_BIT, 0xFF, S_drew_less, 0}},
         {Code::ContractUnseen, {S(S_unseen_t), 0}},
         {Code::NoContract, {S(S_nocontract_t), OP_VOLTS_A, 0}},
@@ -1426,24 +1457,36 @@ consteval ProgTable make_note_tbl() {
         {Code::NoMismatchFlag, {S(S_nomm_n1), OP_VOLTS_A, S(S_space), OP_AMPS_B, S(S_nomm_n2), 0}},
         {Code::Pinned, {S(S_pinned_n1), OP_U_B, S(S_pct_of), OP_DUR_C, 0}},
         {Code::Draw, {S(S_observed), OP_DUR_D, S(S_peak), OP_AMPS_PEAK, 0}},
+        {Code::DrawReduced, {OP_AMPS_A, S(S_to), OP_AMPS_B, S(S_sp_at), OP_CLOCK, OP_IF_SKIP, 5, 3, S(S_comma), OP_U_C, S(S_x),
+                             OP_IF_SKIP, 8, 1, S(S_no_pd_kept), OP_IF_SKIP, 9, 1, S(S_pd_around), 0}},
         {Code::FiveVoltOnly, {S(S_5v_n1), OP_VOLTS_A, S(S_5v_n2), OP_VOLTS_B, 0}},
+        {Code::ContractUnseen, {OP_IF_SKIP, 3, 3, S(S_vbus_sp), OP_VOLTS_A, S(S_seen_k2), OP_IF_SKIP, 4, 1, S(S_no_vbus_cap), 0}},
         {Code::NoContract, {S(S_nocontract_n), 0}},
         {Code::ActiveSink, {S(S_active_n), 0}},
         {Code::HardReset, {S(S_first_at), OP_CLOCK, 0}},
+        {Code::SoftReset, {S(S_first_at), OP_CLOCK, OP_IF_SKIP, 3, 3, S(S_comma), OP_U_B, S(S_sent_k2), 0}},
         {Code::Reattach, {S(S_reattach_n), OP_CLOCK, 0}},
         {Code::Rejected, {S(S_first_at), OP_CLOCK, 0}},
         {Code::WaitLoop, {S(S_wait_n), 0}},
         {Code::ManyRequests, {S(S_many_req_n), 0}},
         {Code::NoAccept, {S(S_no_acc_n), OP_CLOCK, 0}},
+        {Code::LateAccept, {S(S_limit_sp), OP_LIMIT_B, S(S_ms_u), 0}},
         {Code::NoPsRdy, {S(S_first_at), OP_CLOCK, 0}},
+        {Code::LatePsRdy, {S(S_limit_sp), OP_LIMIT_B, S(S_ms_u), 0}},
         {Code::CapsUnanswered, {S(S_caps_unans_n0), OP_U_A, S(S_caps_unans_n), 0}},
+        {Code::VbusLow, {OP_IF_SKIP, 3, 2, OP_PCT_AB, S(S_pct_c), S(S_at), OP_AMPS_C_LO, S(S_comma), OP_CLOCK, 0}},
         {Code::VbusHigh, {S(S_at), OP_CLOCK, 0}},
+        {Code::VbusLost, {S(S_at), OP_CLOCK, S(S_cc_kept), OP_IF_SKIP, 7, 5, S(S_drew_sp), OP_AMPS_B, S(S_on), OP_AMPS_C_LO, S(S_oc_sig), 0}},
         {Code::InputCuts, {S(S_cuts_n1), OP_U_A, S(S_of), OP_U_B, S(S_cuts_n2), OP_CLOCK, S(S_cuts_n3), 0}},
+        {Code::OverSustained, {OP_U_C_HI, S(S_pct_of), OP_DUR_D, S(S_above_sp), OP_OVER_LIM_B, S(S_from_sp), OP_CLOCK,
+                               OP_IF_SKIP, 6, 2, S(S_semi_offer), OP_AMPS_C_LO, 0}},
         {Code::NoGoodCrc, {S(S_nogc_n_note), 0}},
         {Code::Retries, {S(S_retry_n_note), 0}},
         {Code::TxFail, {S(S_txfail_n), 0}},
         {Code::RxBad, {S(S_rxbad_n_note), 0}},
+        {Code::ModeNak, {OP_IF_SKIP, 3, 1, S(S_e_nak_sop), OP_IF_SKIP, 4, 1, S(S_e_nak), OP_CLOCK, OP_IF_SKIP, 3, 1, S(S_cable_only), 0}},
         {Code::EnterUsbRefused, {S(S_eusb_n), 0}},
+        {Code::EprFailed, {S(S_epr_n), OP_EPR_REASON, 0}},
         {Code::CableCap, {S(S_cablecap_n), OP_AMPS_A, 0}},
         {Code::VdmLoop, {S(S_vdmloop_n1), OP_ANS, S(S_vdmloop_n2), 0}},
         {Code::CableSilent, {S(S_cablesil_n1), OP_U_B, S(S_x_paren), OP_U_A, S(S_cablesil_n2), 0}},   // b: requests, a: frames
@@ -1454,7 +1497,6 @@ consteval ProgTable make_note_tbl() {
 
 constexpr ProgTable kTitleTbl = make_title_tbl();
 constexpr ProgTable kNoteTbl = make_note_tbl();
-static_assert(kTitleTbl.len <= 254 && kNoteTbl.len <= 254);
 static constexpr auto kTitleOff = kTitleTbl.off;
 static constexpr auto kNoteOff = kNoteTbl.off;
 static constexpr auto kTitleProg = trim_prog<kTitleTbl>();
@@ -1468,23 +1510,52 @@ static constexpr auto kNoteProg = trim_prog<kNoteTbl>();
         case OP_SRC: o.s(r.src_noun); break;
         case OP_WATTS_A: o.watts(f.a); break;
         case OP_WATTS_B: o.watts(f.b); break;
+        case OP_WATTS_C: o.watts(f.c); break;
         case OP_AMPS_A: o.amps(f.a); break;
         case OP_AMPS_B: o.amps(f.b); break;
+        case OP_AMPS_C_LO: o.amps(f.code == Code::OverSustained ? (f.c & 0xFFFF) : f.c); break;
         case OP_AMPS_PEAK: o.amps(r.peak_ma); break;
         case OP_VOLTS_A: o.volts(f.a); break;
         case OP_VOLTS_B: o.volts(f.b); break;
+        case OP_VOLTS_VBUS: o.volts(r.vbus_mv); break;
+        case OP_VOLTS_MIN_AB: o.volts(f.b > f.a ? f.a : f.b); break;
         case OP_VOLTS2_A: o.volts2(f.a); break;
         case OP_U_A: o.u(std::uint32_t(f.a)); break;
         case OP_U_B: o.u(std::uint32_t(f.b)); break;
+        case OP_U_C: o.u(std::uint32_t(f.c)); break;
+        case OP_U_C_HI: o.u(std::uint32_t(f.c) >> 16); break;
         case OP_DUR_C: o.dur(std::uint32_t(f.c)); break;
         case OP_DUR_D: o.dur(std::uint32_t(f.d)); break;
         case OP_CLOCK: o.clock(f.t_ms); break;
         case OP_VDM: o.s(vdm_cmd(std::uint32_t(f.a))); break;
         case OP_ANS: o.s(answer_name(std::uint32_t(f.c))); break;
+        case OP_SNK_DEV: o.s(r.snk_noun[0] == 'K' ? "K2" : K2_P("the device")); break;
+        case OP_LIMIT_B: o.u(f.code == Code::LateAccept ? spec::kAcceptLimitMs : f.b ? spec::kPsTransitionEprMaxMs : spec::kPsTransitionMaxMs); break;
+        case OP_EPR_REASON: detail::epr_reason(o, std::uint32_t(f.a)); break;
+        case OP_OVER_LIM_B: o.amps(std::int32_t(over_limit_ma(std::uint32_t(f.b)))); break;
+        case OP_PCT_AB: o.c('-'); o.u(std::uint32_t((f.b - f.a) * 100 + f.b / 2) / std::uint32_t(f.b)); break;
         case OP_SEL_D_BIT: {
             const std::uint8_t bit = *p++, idx = *p++;
             const bool set = bit >= 32 ? f.d != 0 : (std::uint32_t(f.d) >> bit & 1) != 0;
             o.s(kStrs[idx + (set ? 1 : 0)]);
+            break;
+        }
+        case OP_IF_SKIP: {
+            const std::uint8_t cond = *p++, skip = *p++;
+            bool ok = false;
+            switch (cond) {
+            case 1: ok = f.a != 0; break;
+            case 2: ok = f.a == 0; break;
+            case 3: ok = f.b != 0; break;
+            case 4: ok = f.b == 0; break;
+            case 5: ok = f.c > 1; break;
+            case 6: ok = (f.c & 0xFFFF) != 0; break;
+            case 7: ok = f.c && f.b * 1000 > f.c * 1050; break;
+            case 8: ok = f.d != 0; break;
+            case 9: ok = f.d == 0; break;
+            default: break;
+            }
+            if (!ok) p += skip;
             break;
         }
         default: break;
@@ -1493,19 +1564,9 @@ static constexpr auto kNoteProg = trim_prog<kNoteTbl>();
 }
 
 void title(const Report& r, const Finding& f, Out& o) {
-    const std::uint8_t off = kTitleOff[std::size_t(f.code)];
-    if (off != 0xFF) { emit_prog(r, f, o, &kTitleProg[off]); return; }
+    const std::uint16_t off = kTitleOff[std::size_t(f.code)];
+    if (off != 0xFFFF) { emit_prog(r, f, o, &kTitleProg[off]); return; }
     switch (f.code) {
-    case Code::Draw:
-        if (f.a) { o.s(kStrs[S_contract_cap]); o.volts(f.a); o.c(' '); o.amps(f.b); o.s(kStrs[S_draws_c]); o.watts(f.c); }
-        else { o.s(K2_P("Draws ")); o.watts(f.c); o.s(kStrs[S_sp_at]); o.volts(r.vbus_mv); }
-        break;
-    case Code::FiveVoltOnly: o.s(K2_P("5 V contract, ")); o.s(r.snk_noun[0] == 'K' ? "K2" : K2_P("the device")); o.s(K2_P(" can use ")); o.volts(f.b > f.a ? f.a : f.b); break;
-    case Code::ActiveSink:
-        o.s(K2_P("K2 is the sink: "));
-        if (f.a) { o.volts(f.a); o.c(' '); o.amps(f.b); o.s(kStrs[S_contract]); }
-        else { o.s(K2_P("contract on PDO ")); o.u(std::uint32_t(f.c)); }   // its PDO is not in the captured offer
-        break;
     case Code::SwapRefused: {
         const char* who = f.b ? r.src_noun : r.snk_noun;
         o.cap(who);
@@ -1526,8 +1587,8 @@ void title(const Report& r, const Finding& f, Out& o) {
 }
 
 void note(const Report& r, const Finding& f, Out& o) {
-    const std::uint8_t off = kNoteOff[std::size_t(f.code)];
-    if (off != 0xFF) { emit_prog(r, f, o, &kNoteProg[off]); return; }
+    const std::uint16_t off = kNoteOff[std::size_t(f.code)];
+    if (off != 0xFFFF) { emit_prog(r, f, o, &kNoteProg[off]); return; }
     switch (f.code) {
     case Code::PowerShort:
         o.s(K2_P("need: "));
@@ -1563,38 +1624,6 @@ void note(const Report& r, const Finding& f, Out& o) {
         else if (f.d & 2) o.s(K2_P("; then a hard reset"));
         break;
     }
-    case Code::DrawReduced:
-        o.amps(f.a); o.s(kStrs[S_to]); o.amps(f.b); o.s(kStrs[S_sp_at]); o.clock(f.t_ms);
-        if (f.c > 1) { o.s(kStrs[S_comma]); o.u(std::uint32_t(f.c)); o.s(kStrs[S_x]); }
-        o.s(f.d ? K2_P("; no PD message, VBUS kept") : K2_P("; PD messages around it"));
-        break;
-    case Code::ContractUnseen:
-        if (f.b) { o.s(K2_P("VBUS ")); o.volts(f.a); o.s(K2_P(" when the K2 saw it")); }
-        else o.s(K2_P("no VBUS reading in this capture"));
-        break;
-    case Code::SoftReset:
-        o.s(kStrs[S_first_at]); o.clock(f.t_ms);
-        if (f.b) { o.s(kStrs[S_comma]); o.u(std::uint32_t(f.b)); o.s(K2_P(" sent by the K2")); }
-        break;
-    case Code::LateAccept:
-    case Code::LatePsRdy:
-        o.s(K2_P("limit "));
-        o.u(f.code == Code::LateAccept ? spec::kAcceptLimitMs : f.b ? spec::kPsTransitionEprMaxMs : spec::kPsTransitionMaxMs);
-        o.s(" ms");
-        break;
-    case Code::VbusLow:
-        if (f.b) { o.c('-'); o.u(std::uint32_t((f.b - f.a) * 100 + f.b / 2) / std::uint32_t(f.b)); o.s(" %, "); }
-        o.s(kStrs[S_at]); o.amps(f.c); o.s(kStrs[S_comma]); o.clock(f.t_ms);
-        break;
-    case Code::OverSustained:
-        o.u(std::uint32_t(f.c) >> 16); o.s(kStrs[S_pct_of]); o.dur(std::uint32_t(f.d)); o.s(K2_P(" above "));
-        o.amps(std::int32_t(over_limit_ma(std::uint32_t(f.b)))); o.s(K2_P(" from ")); o.clock(f.t_ms);
-        if (f.c & 0xFFFF) { o.s(K2_P("; offer ")); o.amps(f.c & 0xFFFF); }
-        break;
-    case Code::VbusLost:
-        o.s(kStrs[S_at]); o.clock(f.t_ms); o.s(K2_P(", CC kept attached"));
-        if (f.c && f.b * 1000 > f.c * 1050) { o.s(K2_P("; drew ")); o.amps(f.b); o.s(kStrs[S_on]); o.amps(f.c); o.s(K2_P(": over-current signature")); }
-        break;
     case Code::SwapRefused:
         if (f.a == 1) {
             o.s(K2_P("PR_Swap ")); o.s(ctl_answer(std::uint32_t(f.c)));
@@ -1604,11 +1633,6 @@ void note(const Report& r, const Finding& f, Out& o) {
         } else {
             o.s(f.a == 2 ? K2_P("DR_Swap") : f.a == 4 ? K2_P("VCONN_Swap") : K2_P("FR_Swap")); o.s(K2_P(" not accepted"));
         }
-        break;
-    case Code::EprFailed: o.s(kStrs[S_epr_n]); detail::epr_reason(o, std::uint32_t(f.a)); break;
-    case Code::ModeNak:
-        o.s(f.b ? K2_P("Enter_Mode NAK on SOP' at ") : K2_P("Enter_Mode NAK at ")); o.clock(f.t_ms);
-        if (f.b) o.s(K2_P("; the cable plug only, not the port"));
         break;
     default: break;
     }

@@ -619,6 +619,13 @@ class HotBlock(unittest.TestCase):
         self.assertIn("_ZN2k23barEv", errs[0])
         self.assertEqual(g.list_errors(nm, "P 5.0 64 _ZN2k23fooEv\n")[0], [])
 
+    def test_a_pin_that_matches_no_function_is_fatal(self):
+        nm = self.HOT_SYMS + "08004500 00000040 t _ZN2k23fooEv\n"
+        errs, _ = g.list_errors(nm, "P 5.0 64 _ZN2k23fooEv\nP 0.0 16 _ZN2k23oldEv\nH 1.0 16 _ZN2k24old2Ev\n")
+        self.assertEqual(len(errs), 1)
+        self.assertIn("_ZN2k23oldEv", errs[0])
+        self.assertNotIn("old2", errs[0])                  # a sampled name is only stale
+
     def test_a_sampled_function_past_the_window_is_fatal_and_named(self):
         nm = (self.HOT_SYMS + "08010001 00000020 t _ZN2k23hotEv\n0803fff1 00000020 t _ZN2k23edgeEv\n"
               "08050001 00000030 t _ZN2k23lateEv.isra.0\n08051001 00000010 t _ZN2k23lateEv.cold\n")

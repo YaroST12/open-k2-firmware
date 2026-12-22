@@ -33,7 +33,8 @@ const char* id_usb_role(std::uint32_t h) {
 namespace {
 
 constexpr std::uint32_t le32(const std::uint8_t* p) {
-    return p[0] | (p[1] << 8) | (p[2] << 16) | (std::uint32_t(p[3]) << 24);
+    if consteval { return p[0] | (p[1] << 8) | (p[2] << 16) | (std::uint32_t(p[3]) << 24); }
+    std::uint32_t v; __builtin_memcpy(&v, p, 4); return v;
 }
 
 struct Named { std::uint16_t id; const char* name; };

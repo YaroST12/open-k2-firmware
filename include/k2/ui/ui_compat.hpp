@@ -73,33 +73,34 @@ private:
     static void pick_row_fn(void *self, int index, bool focused, kit::RowSpec &out);
     static void res_row_fn(void *self, int index, bool focused, kit::RowSpec &out);
 
-    CompatSeed seed_{};
-    View view_ = View::Setup;
-    std::uint8_t slot_ = 0;        // Setup focus: 0 = Source, 1 = Cable, 2 = Sink
-    std::uint8_t pick_slot_ = 0;   // Active picker slot
-    std::uint8_t pick_sel_ = 0;    // Picker cursor
-    std::uint8_t pick_n_ = 0;      // Picker total rows (for Cable includes 3 built-ins)
-    std::uint8_t res_sel_ = 0;     // Result PDO list cursor
-    bool src_has_caps_ = false;
+    // StackArena::push zeroes page storage under -flifetime-dse=1; only zero-default members use K2_BSS_*.
+    CompatSeed seed_ K2_BSS_ZERO;
+    View view_ K2_BSS_INIT(View::Setup);
+    std::uint8_t slot_ K2_BSS_INIT(0);        // Setup focus: 0 = Source, 1 = Cable, 2 = Sink
+    std::uint8_t pick_slot_ K2_BSS_INIT(0);   // Active picker slot
+    std::uint8_t pick_sel_ K2_BSS_INIT(0);    // Picker cursor
+    std::uint8_t pick_n_ K2_BSS_INIT(0);      // Picker total rows (for Cable includes 3 built-ins)
+    std::uint8_t res_sel_ K2_BSS_INIT(0);     // Result PDO list cursor
+    bool src_has_caps_ K2_BSS_INIT(false);
 
-    std::uint16_t src_no_ = 0;
-    std::uint16_t cab_seq_ = 0;
-    std::uint8_t cab_builtin_ = 0;  // 0 = Plain 3A, 1 = 5A 20V, 2 = 5A 50V EPR
-    std::uint8_t sink_seq_ = 0;
+    std::uint16_t src_no_ K2_BSS_INIT(0);
+    std::uint16_t cab_seq_ K2_BSS_INIT(0);
+    std::uint8_t cab_builtin_ K2_BSS_INIT(0); // 0 = Plain 3A, 1 = 5A 20V, 2 = 5A 50V EPR
+    std::uint8_t sink_seq_ K2_BSS_INIT(0);
 
-    std::uint16_t src_w_ = 0;
+    std::uint16_t src_w_ K2_BSS_INIT(0);
     std::uint16_t cab_mv_ = 20000;
     std::uint16_t cab_ma_ = 3000;
-    std::uint16_t sink_w_ = 0;
+    std::uint16_t sink_w_ K2_BSS_INIT(0);
 
-    char src_name_[kTitleBytes]{};
-    char cab_name_[kNameBytes]{};
-    char sink_name_[kNameBytes]{};
+    char src_name_[kTitleBytes] K2_BSS_ZERO;
+    char cab_name_[kNameBytes] K2_BSS_ZERO;
+    char sink_name_[kNameBytes] K2_BSS_ZERO;
 
-    std::uint32_t slice_sig_[3]{};
-    std::uint32_t end_sig_ = 0;   // the ground under the sections: their end + 1
-    Elem head_elem_{};
-    std::uint32_t view_sig_ = 0;
+    std::uint32_t slice_sig_[3] K2_BSS_ZERO;
+    std::uint32_t end_sig_ K2_BSS_INIT(0);    // the ground under the sections: their end + 1
+    K2_BSS_OBJ(Elem, head_elem_);
+    std::uint32_t view_sig_ K2_BSS_INIT(0);
 
     // Picker IDs and Result rows are mutually exclusive views, so they share one union along with their row_fn backing buffers.
     // A visible saved row, read once in update() (never in row_fn: the RowList calls it ~10 times per repaint). Slot

@@ -84,7 +84,17 @@ struct BootInfo {
 };
 
 // What the firmware knows and the pure code does not: the clock, the readings, the boot header.
+// The firmware has one Probe (dbg_hw::HwProbe) and calls it directly on ARM (no vtable); host tests keep virtual dispatch.
 struct Probe {
+#ifdef __arm__
+    std::uint32_t now_ms();
+    bool power(PowerSample& s);
+    void beat(BeatInfo& b);
+    std::size_t boot_len();
+    void boot_read(std::size_t off, std::span<std::uint8_t> out);
+    std::string_view hash();
+    void boot(BootInfo& b);
+#else
     virtual std::uint32_t now_ms() = 0;
     virtual bool power(PowerSample& s) = 0;                       // the latest readings, false when there are none
     virtual void beat(BeatInfo& b) = 0;
@@ -92,6 +102,7 @@ struct Probe {
     virtual void boot_read(std::size_t off, std::span<std::uint8_t> out) = 0;
     virtual std::string_view hash() = 0;
     virtual void boot(BootInfo& b) = 0;                           // boot id and reset cause, for the Boot frame
+#endif
 
 protected:
     ~Probe() = default;
@@ -155,53 +166,64 @@ public:
         }
         std::array<std::uint8_t, kFrameMax> f;
         unsigned n = 0;
-        const auto can = [&] { return room >= kFrameMax && n < kMaxFramesPerPass; };
-        const auto emit = [&](std::size_t len) {
-            if (len == 0) return false;
-            write(std::span<const std::uint8_t>(f.data(), len));
-            room -= len;
-            n++;
-            stats_.frames++;
-            return true;
-        };
-
-        // control: Hello, then the boot header; nothing else moves before it is out
-        if (!hello_ && can()) {
-            hello_ = emit(hello(f, now, pr));
-        }
-        if (hello_ && !boot_sent_ && can()) boot_sent_ = emit(boot_frame(f, pr));
-        if (!hello_ || !boot_sent_) return n;
-        for (const std::size_t total = pr.boot_len(); text_off_ < total && can();) {
-            const std::size_t k = total - text_off_ < kTextChunk ? total - text_off_ : kTextChunk;
-            trace_stream::put32(f.data() + 3, now);
-            f[7] = 1;
-            pr.boot_read(text_off_, std::span<std::uint8_t>(f.data() + 8, k));
-            text_off_ += k;
-            emit(trace_stream::seal_frame(f, Kind::Text, 5 + k));
-        }
-        if (text_off_ < pr.boot_len()) return n;
-
-        if (mask_ & kRun)
-            for (unsigned i = 0; i < kKindFramesPerPass && can(); i++)
-                if (!emit(run_frame(f, rq))) break;
-        if ((mask_ & kPower) && can() && send_due(now) && now - last_power_ms_ >= kPowerStaleMs) emit(power_frame(f, now));
-        // trace and log take turns at going first, so a flooding trace cannot starve the log of the FIFO room
-        for (int turn = 0; turn < 2; turn++) {
-            if ((turn == 0) != log_first_) {
-                if (mask_ & kTrace)
-                    for (unsigned i = 0; i < kKindFramesPerPass && can(); i++)
-                        if (!emit(trace_.next(tr, f))) break;
-            } else if (mask_ & kLog) {
-                for (unsigned i = 0; i < kKindFramesPerPass && can(); i++)
-                    if (!emit(log_frame(f, lg))) break;
+        // The steps of a pass in their order (file comment). A step repeats while it has frames, the ring kinds at most
+        // kKindFramesPerPass times; nothing moves past Text before the boot header is out, and a pass after that starts at Run.
+        enum Step : unsigned { Hi, Boot, Text, Run, StalePower, First, Second, Beat, Power, Done };
+        const std::size_t total = pr.boot_len();
+        for (unsigned step = text_off_ && text_off_ >= total ? Run : Hi, sent = 0; step != Done && room >= kFrameMax && n < kMaxFramesPerPass;) {
+            std::size_t len = 0;
+            switch (step) {
+            case Hi:
+                if (!hello_) len = hello(f, now, pr);
+                hello_ = true;
+                break;
+            case Boot:
+                if (!boot_sent_) len = boot_frame(f, pr);
+                boot_sent_ = true;
+                break;
+            case Text:
+                if (text_off_ < total) {
+                    const std::size_t k = total - text_off_ < kTextChunk ? total - text_off_ : kTextChunk;
+                    trace_stream::put32(f.data() + 3, now);
+                    f[7] = 1;
+                    pr.boot_read(text_off_, std::span<std::uint8_t>(f.data() + 8, k));
+                    text_off_ += k;
+                    len = trace_stream::seal_frame(f, Kind::Text, 5 + k);
+                    sent = 0;
+                }
+                break;
+            case Run:
+                if (mask_ & kRun) len = run_frame(f, rq);
+                break;
+            case First:
+            case Second:   // trace and log take turns at going first, so a flooding trace cannot starve the log of the FIFO room
+                if ((step == First) != log_first_) {
+                    if (mask_ & kTrace) len = trace_.next(tr, f);
+                } else if (mask_ & kLog) {
+                    len = log_frame(f, lg);
+                }
+                break;
+            case Beat:
+                if (now - beat_at_ >= kBeatMs) {
+                    beat_at_ = now;
+                    len = beat(f, now, pr);
+                }
+                break;
+            default:   // StalePower, Power
+                if ((mask_ & kPower) && send_due(now) && (step == Power || now - last_power_ms_ >= kPowerStaleMs)) len = power_frame(f, now);
+                break;
             }
+            if (len) {
+                write(std::span<const std::uint8_t>(f.data(), len));
+                room -= len;
+                n++;
+                stats_.frames++;
+            }
+            if (len && ++sent < kKindFramesPerPass) continue;
+            step++;
+            sent = 0;
         }
-        log_first_ = !log_first_;
-        if (can() && now - beat_at_ >= kBeatMs) {
-            beat_at_ = now;
-            emit(beat(f, now, pr));
-        }
-        if ((mask_ & kPower) && can() && send_due(now)) emit(power_frame(f, now));
+        if (hello_ && boot_sent_ && text_off_ >= total) log_first_ = !log_first_;
         return n;
     }
 
@@ -289,12 +311,8 @@ private:
         }
         if (run_cursor_ >= rq.pushed()) return 0;
         const runev::Event& e = rq.at(run_cursor_++);
-        trace_stream::put32(p, e.ms);
-        p[4] = static_cast<std::uint8_t>(e.code);
-        p[5] = e.a;
-        trace_stream::put16(p + 6, e.b);
-        trace_stream::put16(p + 8, e.c);
-        trace_stream::put16(p + 10, e.d);
+        static_assert(sizeof(e) == 12 && offsetof(runev::Event, code) == 4 && offsetof(runev::Event, b) == 6);
+        __builtin_memcpy(p, &e, 12);   // the frame is the record
         stats_.run_events++;
         return trace_stream::seal_frame(f, Kind::Run, 12);
     }
@@ -334,20 +352,14 @@ private:
         trace_stream::put32(p, s.ms);
         trace_stream::put16(p + 4, win_.n);
         p[6] = s.valid ? 1 : 0;
-        trace_stream::put16(p + 7, s.vbus);
-        trace_stream::put16(p + 9, static_cast<std::uint16_t>(s.ibus));
-        trace_stream::put16(p + 11, s.cc1);
-        trace_stream::put16(p + 13, s.cc2);
-        trace_stream::put16(p + 15, s.dp);
-        trace_stream::put16(p + 17, s.dm);
+        static_assert(offsetof(PowerSample, dm) == offsetof(PowerSample, vbus) + 10, "vbus..dm go out as they lie");
+        __builtin_memcpy(p + 7, reinterpret_cast<const std::uint8_t*>(&s) + offsetof(PowerSample, vbus), 12);
         std::size_t len = 19;
         if (win_.n > 1) {
             const std::uint32_t span = s.ms - win_.first_ms;
             trace_stream::put16(p + 19, static_cast<std::uint16_t>(span > 0xFFFF ? 0xFFFF : span));
-            trace_stream::put16(p + 21, win_.vmin);
-            trace_stream::put16(p + 23, win_.vmax);
-            trace_stream::put16(p + 25, static_cast<std::uint16_t>(win_.imin));
-            trace_stream::put16(p + 27, static_cast<std::uint16_t>(win_.imax));
+            static_assert(offsetof(Window, imax) == offsetof(Window, vmin) + 6, "vmin..imax go out as they lie");
+            __builtin_memcpy(p + 21, reinterpret_cast<const std::uint8_t*>(&win_) + offsetof(Window, vmin), 8);
             len = 29;
         }
         sent_ = s;
@@ -370,9 +382,9 @@ private:
         p[8] = b.page;
         p[9] = b.flags;
         trace_stream::put32(p + 10, b.usb_dropped);
-        const std::uint32_t c[9] = {s.trace_records, s.trace_lost, s.log_entries, s.log_lost, s.run_events,
-                                    s.run_lost, s.power_frames, s.power_folded, s.stalls};
-        for (std::size_t i = 0; i < 9; i++) trace_stream::put32(p + 14 + 4 * i, c[i]);
+        static_assert(offsetof(Stats, power_folded) == offsetof(Stats, trace_records) + 28, "trace_records..power_folded go out as they lie");
+        __builtin_memcpy(p + 14, reinterpret_cast<const std::uint8_t*>(&s) + offsetof(Stats, trace_records), 32);
+        trace_stream::put32(p + 46, s.stalls);
         return trace_stream::seal_frame(f, Kind::Beat, 50);
     }
 

@@ -47,12 +47,12 @@ struct ModuleState {
     bool vendor_pending = false;        // frames written to the TX FIFO and not yet handed to the endpoint
     bool log_off{};                     // log_enable(false); stored inverted so zero = on
     bool hid_off{};                     // the build's mode has no HID function (init() copies !usbcfg::current.hid)
-    TxQueue<kQueueSize, kSlotSize> queue{};
     Route route = Route::Hid; // where remote frames go (set_reply_route)
+    Tap bus_tap = nullptr;
+    TxQueue<kQueueSize, kSlotSize> queue{};
 #if K2_WEBUSB
     remote::FrameAssembler assembler{};   // bulk OUT byte stream -> 64-byte request frames
 #endif
-    Tap bus_tap = nullptr;
     LogRing<2048> ring{};            // the big buffers last: every member starts inside one ldr/str offset (4 KB)
     BinLog<kLogBinBytes> bin{};
 };

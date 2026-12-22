@@ -73,6 +73,7 @@
 
 #include "k2/core/bbstore.hpp"
 #include "k2/chargertest/charger_test.hpp"
+#include "k2/chargertest/le_bytes.hpp"
 #include "k2/chargertest/oem_watts.hpp"
 #include "k2/pd/emlib.hpp"
 #include "k2/fastcharge/fc_engine.hpp"
@@ -190,12 +191,28 @@ struct Counts { unsigned pass = 0, fail = 0, skip = 0; };
 struct Card {
     // Out of line (report_card.cpp): the zeroed arrays and the spread_none() fill are about 130 B, and nine pages and
     // stores each built a Card inline.
-    Card();
+    [[gnu::noinline]] Card();
     Identity id;
+    // Member order is flash: the scalars before the arrays, where a load or store takes 2 bytes.
     uint8_t num_pdos = 0, spec_rev = 0, ev_flags = 0;
-    std::array<GroupResult, kGroups> group{};
     uint8_t n_ranges = 0;
+    uint8_t format = kFormat;   // payload byte 33 this card was decoded from (kFormat when built): renderers gate v4/v5 fields on it
+    ct::Level level = ct::Level::Medium;   // the run's level (v8 byte 197, the block's spare byte: 0 = Medium on every older card; no format bump)
+    uint8_t src_flags = 0;     // what the source's own messages showed (cable block byte 15; 0 on older cards): kSrcOppoSvid, bits 1..7 the SCP limit (scp_cap_ma)
+    ct::State state = ct::State::Done;
     uint16_t pd_ma = 0;      // highest current of any fixed PDO, mA in 50 mA steps (0 = unknown, older card)
+    uint16_t handover_ds = 0;
+    uint16_t last_boots = 0;     // v7: the newest of those runs (valid when times > 1)
+    uint16_t card_no = 0, runs = 0;
+    ct::Reason reason = ct::Reason::None;
+    ct::HandoverOutcome handover = ct::HandoverOutcome::NotTried;
+    uint8_t times = 1;           // v7: runs that gave exactly these results (1 = once); boots / uptime_s are the first of them
+    uint8_t resumed = 0;       // times the run lost power and resumed (cable block byte 14; 0 on older cards)
+    uint8_t rebalanced = 0;    // how often the source re-announced mid-run and the PD rows were re-planned (v8 byte 196; 0 on older cards): the "SOURCE rebalanced Nx" note
+    bool name_auto = false;   // name came from auto_name(), not from the user
+    uint32_t fw = 0, boots = 0, uptime_s = 0;
+    uint32_t last_uptime_s = 0;  // v7: its uptime, 24 bits on the card
+    std::array<GroupResult, kGroups> group{};
     std::array<Range, kMaxRanges> range{};
     // V9: the setpoint error in mV (measured - target, saturated to +-127) of each passed level of the range, sorted low to
     // high; kSpreadNone in the slots past the levels the run reached. Indexed like `range`.
@@ -211,22 +228,7 @@ struct Card {
     std::array<EprLevel, kEprLevels> epr{};   // per-EPR-level verdicts (v4 only; older cards decode to all GV::None)
     std::array<UfcsRange, kMaxUfcs> ufcs{};   // the charger's UFCS modes, planner order, unused slots last (v6 only; see ufcs_modes())
     Cable cable{};             // the cable of the run (v5 only; older cards decode to an empty cable)
-    uint8_t resumed = 0;       // times the run lost power and resumed (cable block byte 14; 0 on older cards)
-    uint8_t rebalanced = 0;    // how often the source re-announced mid-run and the PD rows were re-planned (v8 byte 196; 0 on older cards): the "SOURCE rebalanced Nx" note
-    ct::Level level = ct::Level::Medium;   // the run's level (v8 byte 197, the block's spare byte: 0 = Medium on every older card; no format bump)
-    uint8_t src_flags = 0;     // what the source's own messages showed (cable block byte 15; 0 on older cards): kSrcOppoSvid, bits 1..7 the SCP limit (scp_cap_ma)
-    uint8_t format = kFormat;   // payload byte 33 this card was decoded from (kFormat when built): renderers gate v4/v5 fields on it
-    ct::HandoverOutcome handover = ct::HandoverOutcome::NotTried;
-    uint16_t handover_ds = 0;
-    ct::State state = ct::State::Done;
-    ct::Reason reason = ct::Reason::None;
-    uint32_t fw = 0, boots = 0, uptime_s = 0;
-    uint16_t card_no = 0, runs = 0;
-    uint8_t times = 1;           // v7: runs that gave exactly these results (1 = once); boots / uptime_s are the first of them
-    uint16_t last_boots = 0;     // v7: the newest of those runs (valid when times > 1)
-    uint32_t last_uptime_s = 0;  // v7: its uptime, 24 bits on the card
     char name[kNameMax + 1] = {};
-    bool name_auto = false;   // name came from auto_name(), not from the user
     // A card worth joining: the user named it (or an auto name was built) or a charger test left group results on it.
     bool worth() const { return name[0] != 0 || tested(); }
     // A charger test left group results on it (a card the PD Spec tool made from an identity has none).
@@ -394,10 +396,7 @@ void fold_repeat(const Card& prev, Card& c);
 
 namespace detail {
 constexpr uint16_t dv_round(unsigned mv) { return uint16_t((mv + 50) / 100); }
-constexpr void put16(uint8_t* p, uint32_t v) { p[0] = uint8_t(v); p[1] = uint8_t(v >> 8); }
-constexpr void put32(uint8_t* p, uint32_t v) { put16(p, v); put16(p + 2, v >> 16); }
-constexpr uint16_t get16(const uint8_t* p) { return uint16_t(p[0] | (p[1] << 8)); }
-constexpr uint32_t get32(const uint8_t* p) { return get16(p) | (uint32_t(get16(p + 2)) << 16); }
+using le::get16, le::get32, le::put16, le::put32;
 }  // namespace detail
 
 namespace detail {

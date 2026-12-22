@@ -327,7 +327,8 @@ struct State {
 #endif
     bool boot_notes_logged = false;        // poll(): the boot notes went to the log once the 3 s readback closed them
     bool rx_wait_on = false;        // rx_take(): a frame with CRC_CHK still clear is waiting, since rx_wait_ms
-    std::uint8_t scan_id = 0;       // MessageID of the next e-marker re-ask; the cable session continues after it
+    std::uint8_t scan_id = 0;
+    std::uint8_t ident_num_svids = 0;       // MessageID of the next e-marker re-ask; the cable session continues after it
     bool cable_open = false;
     std::uint8_t cable_id = 0, cable_id2 = 0;   // MessageID counters, one per cable plug (SOP', SOP'')
     bool drp_seen = false;          // the port toggled as a dual-role one since it was last empty or a steady Rp (set_wait_kind)
@@ -373,6 +374,7 @@ struct State {
     std::uint32_t lim_logged_rdo = 0;
 #endif
     std::uint32_t ident_gone_since = 0;
+    std::uint32_t sink_traced{};   // trace_sink(): packed last sink state sent to the black box (bit 31 set; 0 = untraced)
     pd::DetachTracker detach{};
     pd::LineFallback linefb{};
     pd::CutHold cut{};   // pattern vbus-cut-rp-stays: the re-attach after a VBUS cut keeps the line
@@ -407,11 +409,9 @@ struct State {
     std::array<BootNote, kBootReadbacks> readbacks{};
     std::array<pd::CcSample, 6> scan_samples{};   // the last attach scan's comparator samples, for the Rd-window re-check
     HeldRx rx_held{};
-    std::uint32_t sink_traced{};   // trace_sink(): packed last sink state sent to the black box (bit 31 set; 0 = untraced)
     pd::Identity ident_identity{};
     pd::ExtInfo ident_ext{};
     std::array<std::uint16_t, pd::kMaxSvids> ident_svids{};
-    std::uint8_t ident_num_svids = 0;
     // The pure transmit-side state machines, placement-constructed on first use (their constructors must not run at boot);
     // last in State, hottest first: only their addresses are taken, and each start stays below 4 KB.
     // The Rd seek (k2/pd/pd_rdseek.hpp): the line was picked by a scan that had no Rd on any line, so our later Rd on it may be on the

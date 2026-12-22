@@ -19,6 +19,8 @@
 #include "k2/pd/pd_sink.hpp"
 #include "k2/core/strpack.hpp"
 
+namespace k2 { class ChargerTestSession; }
+
 namespace k2::charger_test {
 
 enum class Group : uint8_t { Pd, Qc2, Qc3, Qc3Plus, Afc, Fcp, Scp, Vooc, SuperVooc, SuperVooc65, Ufcs, Vivo, Count };
@@ -250,7 +252,7 @@ constexpr SelfPath self_path(Unit u) {
 struct UnitList {
     std::array<Unit, kMaxUnits> u{};
     uint8_t n = 0;
-    bool add(Unit x) { if (n >= u.size() || x >= Unit::Count) return false; u[n++] = x; return true; }
+    [[gnu::noinline]] bool add(Unit x) { if (n >= u.size() || x >= Unit::Count) return false; u[n++] = x; return true; }
 };
 // Legacy attach: the quiet_ms knob defaults to 0 (start inside the source's announcement); set to kLegacyQuietMs (longer than the
 // ~1 s a source stays silent around its own hard reset) it waits for that much PD quiet, plus
@@ -408,7 +410,7 @@ struct Options {
 // and Deep run it after a detected VOOC family, Light stops at the detection and its ident (the Runner follows the level, not
 // svooc_cap; the switch stays for the wire and the card). Medium / Deep turn it on, keeping the mode the operator set (UsbA is
 // the retired waiver and runs as On).
-constexpr Options with_level(Options o, Level l) {
+[[gnu::noinline]] constexpr Options with_level(Options o, Level l) {
     o.level = l;
     o.scp_sweep = l == Level::Deep;
     if (l == Level::Light) o.svooc_cap = svooc_ceiling::Mode::Off;
@@ -461,6 +463,7 @@ constexpr bool is_scp_sweep(const Step& s) { return s.group == Group::Scp && s.d
 inline constexpr bool kQc3Sweep = K2_CT_QC3_SWEEP != 0, kUfcsSweep = K2_CT_UFCS_SWEEP != 0;
 // QC3 from 3.6 V (5 V on a self-powered K2) in 200 mV steps up to the top: a planner parameter, 12 V (Class A) until Q5 picks it.
 inline constexpr unsigned kQc3SweepLoMv = 3600, kQc3SweepTopMv = 12000;
+constexpr bool is_epr(Algorithm a) { return a == Algorithm::Epr || a == Algorithm::EprAvs; }
 constexpr bool is_qc3_sweep(const Step& s) { return s.group == Group::Qc3 && s.detail == kDetailSweep; }
 constexpr bool is_ufcs_sweep(const Step& s) { return s.group == Group::Ufcs && s.detail == kDetailSweep; }
 constexpr bool is_fc_sweep(const Step& s) { return is_scp_sweep(s) || is_qc3_sweep(s) || is_ufcs_sweep(s); }
@@ -514,6 +517,23 @@ constexpr bool ufcs_mode_of(const Step& s, UfcsMode& out) {
     return true;
 }
 struct Input {
+    // Member order is flash: the bytes the runner reads most, then the PD status, sit under offset 32 where a byte load takes 2 bytes.
+    fc::State fc_state = fc::State::Idle;
+    fc::Fail fc_fail = fc::Fail::None;
+    bool fc_held = false;   // fctrig::Status::held: an SCP session whose row ended is kept alive for the next one
+    bool loop_lock = false;   // k2::loopguard::locked(): the HID-cable loop 5 V lock (Reason::Loop)
+    bool inline_load = false, fake = false, cable_observed = false, spoof_on = false;
+    // The K2 runs on the source's own VBUS through a pinned Rd (fusb302::self_powered()). start() and resume() latch it for the
+    // run: a unit boundary must not drop VBUS (the K2 would die), and a VBUS loss suspends the run instead of ending it.
+    bool self_powered = false;
+    // The source sent PD messages at some point since this attach (fusb302::pd_seen_attach()). With self_powered and no source
+    // list at START it means the source gave PD up (a silent K2 never GoodCRC'd its caps): the PD rows say "PD gave up before START".
+    bool pd_seen_attach = false;
+    // pattern ra-on-the-cable-cc (user 2026-12-17): the run's identity was dropped on a one-wire cable. The spoof's limits never count
+    // (spoof_on is false); a mode the Xiaomi chain unlocked runs at its offered level, since nobody can read such a cable (Q3).
+    bool one_wire = false;
+    pd::Revision reported{};
+    pd::SinkStatus pd{};
     uint32_t now = 0, session = 0, cap_mv = 0;
     uint16_t cable_mv = 20000, cable_ma = 3000;
     // The cable VDO limits of the identity the K2 itself presents (an armed spoof; 0 = unknown). When nothing physical was read they are
@@ -523,7 +543,7 @@ struct Input {
     uint16_t spoof_mv = 0, spoof_ma = 0;
     int vbus_mv = -1, ibus_ma = 0;   // ibus_ma: magnitude; above kLoadAbortMa during a raised row means a load
     uint32_t pd_quiet_ms = UINT32_MAX;   // ms since the last PD frame was received (since the handover began)
-    bool inline_load = false, fake = false, busy = false, cable_observed = false, pd_traffic = false, spoof_on = false;
+    bool busy = false, pd_traffic = false;
     // The cable-gated list (pd/caps_ask.hpp): the source read the presented cable identity on this attach (its SOP' Discover Identity
     // was answered), its cable talk is over (no SOP' to the spoof for pd::kSopQuietMs), and the count of
     // Source_Capabilities received (fusb302::caps_count()) that tells an answer apart.
@@ -531,25 +551,10 @@ struct Input {
     uint32_t caps_rx = 0;
     // At START: VBUS is up and no Rp is on the line, a port with no CC (USB-A). It never goes dark on a detach, so START does not wait for it.
     bool no_cc = false;
-    // pattern ra-on-the-cable-cc (user 2026-12-17): the run's identity was dropped on a one-wire cable. The spoof's limits never count
-    // (spoof_on is false); a mode the Xiaomi chain unlocked runs at its offered level, since nobody can read such a cable (Q3).
-    bool one_wire = false;
-    bool loop_lock = false;   // k2::loopguard::locked(): the HID-cable loop 5 V lock (Reason::Loop)
-    // The K2 runs on the source's own VBUS through a pinned Rd (fusb302::self_powered()). start() and resume() latch it for the
-    // run: a unit boundary must not drop VBUS (the K2 would die), and a VBUS loss suspends the run instead of ending it.
-    bool self_powered = false;
-    // The source sent PD messages at some point since this attach (fusb302::pd_seen_attach()). With self_powered and no source
-    // list at START it means the source gave PD up (a silent K2 never GoodCRC'd its caps): the PD rows say "PD gave up before START".
-    bool pd_seen_attach = false;
-    pd::Revision reported{};
-    pd::SinkStatus pd{};
-    fc::State fc_state = fc::State::Idle;
-    fc::Fail fc_fail = fc::Fail::None;
     uint8_t fc_tries = 0;   // fctrig::Status::tries
     uint16_t src_vid = 0;   // the source's USB VID decoded before START (Discover Identity, Source_Capabilities_Extended); 0 = unknown
     uint8_t fc_ident = 0;   // fctrig::Status::ident: the VOOC family's ident command of a Detected session (0 = none)
     bool fc_exiting = false;   // fctrig::ufcs_exiting(): the session left (state Idle) but still holds the lines (UFCS exit, ACCP timeout exit)
-    bool fc_held = false;   // fctrig::Status::held: an SCP session whose row ended is kept alive for the next one
     int fc_floor_mv = 0;    // fctrig::Status::floor_mv: the QC3 floor of this session (0 = none)
     int fc_plus_coarse_mv = 0;   // fctrig::Status::plus_coarse_mv: QC3+ moved in ~200 mV steps this session (0 = 20 mV steps)
     int fc_adapter_mv = 0;  // fctrig::Status::adapter_mv: the SCP adapter's own voltage readback of this session (0 = not read / not SCP)
@@ -725,7 +730,7 @@ struct Summary {
 pd::SourceCaps nominal_caps();
 // How many tests a run of `o` would make: the rows that run, the Review's "N run". Without a source list
 // (caps.valid false) it plans the nominal one, so the count still scales with the depth.
-unsigned planned_tests(const pd::SourceCaps&, Options, Input);
+unsigned planned_tests(const pd::SourceCaps&, const Options&, const Input&);
 // A failed row whose VBUS ended above the spec's own ceiling for its level (pd::spec::over_spec_mv: +5 % and vSrcValid; PPS vPpsValid):
 // Reason::Voltage with measured_mv over it, shown as "over spec". Derived from the row alone, so old and new cards read the same.
 bool over_spec(const Step& s);
@@ -814,94 +819,109 @@ static_assert(std::size(kPlanOrder) == unsigned(Algorithm::Count));
 UnitList unit_order(const Options&);
 // One verdict for a unit's rows: Pending (something left), Fail (any), Pass (any, no fail), Skip (nothing ran).
 Verdict unit_outcome(std::span<const Step>, Unit);
+// The Runner's seam. The firmware has one Env, ChargerTestSession, and calls it directly (no vtable);
+// host tests derive their own and call through the interface.
+#ifdef __arm__
+#define K2_CT_ENV_VIRTUAL
+#define K2_CT_ENV_PURE
+#define K2_CT_ENV_OVERRIDE
+using EnvT = ChargerTestSession;
+#else
+#define K2_CT_ENV_VIRTUAL virtual
+#define K2_CT_ENV_PURE = 0
+#define K2_CT_ENV_OVERRIDE override
+struct Env;
+using EnvT = Env;
+#endif
+
 struct Env {
-    virtual pd::Err request_pd(pd::Choice) = 0;
+    K2_CT_ENV_VIRTUAL pd::Err request_pd(pd::Choice) K2_CT_ENV_PURE;
     // `ma`: the row's current (SCP: the limit to write; 0 = detect only). Other protocols ignore it.
-    virtual fc::Fail request_fc(fc::Proto, int mv, bool retarget, int ma) = 0;
+    K2_CT_ENV_VIRTUAL fc::Fail request_fc(fc::Proto, int mv, bool retarget, int ma) K2_CT_ENV_PURE;
     // After a request_fc that started or retargeted an SCP row: whether the session outlives a detect / "no change" end (a row follows).
-    virtual void fc_keep(bool) {}
+    K2_CT_ENV_VIRTUAL void fc_keep(bool) {}
     // The SCP unit's first row on the FCP unit's live session (Chain level 2, fc::Engine::join_scp). Anything but None: not joinable,
     // the Runner opens the row's own session with request_fc as before.
-    virtual fc::Fail join_fc(fc::Proto, int /*mv*/, int /*ma*/) { return fc::Fail::Unsupported; }
-    virtual void release(bool pd) = 0;
+    K2_CT_ENV_VIRTUAL fc::Fail join_fc(fc::Proto, int /*mv*/, int /*ma*/) { return fc::Fail::Unsupported; }
+    K2_CT_ENV_VIRTUAL void release(bool pd) K2_CT_ENV_PURE;
     // One unit's attach (docs/features/CHARGER_TEST_FLOW.md). detach(): Rd off, the 5 V default, the source sees a detach and drops its
     // output. attach(mode): Rd on again as a fresh attach, the sink PD-active (Pd: caps, an immediate PDO 1 request) or PD-silent
     // (Legacy: caps are heard, never acknowledged). The runner watches VBUS itself.
-    virtual void detach() {}
-    virtual void attach(Mode) {}
+    K2_CT_ENV_VIRTUAL void detach() {}
+    K2_CT_ENV_VIRTUAL void attach(Mode) {}
     // The cable identity (the run's Ra mode + e-marker spoof, when the user picked one) for the NEXT attach: on before a Pd-mode
     // unit's attach, off before a Legacy one, called while detached (Rd off). The Ra mode makes a charger ask for the cable and
     // some (Baseus 70W) then ignore every D+/D- handshake, so only the PD units run under it. Never called on a self-powered run:
     // its pinned Rd cannot be opened, so the boot-time Ra stays for the whole run.
-    virtual void identity(bool on) { (void)on; }
+    K2_CT_ENV_VIRTUAL void identity(bool on) { (void)on; }
     // The OPPO test's cable identity (user decision 2026-11-29): the units of the VOOC family present the built-in OnePlus cable
     // (Ra mode + the SOP' e-marker spoof) whatever the run picked, from their attach on; the next unit's identity(bool) restores
     // the run's own choice. Called instead of identity() before a VOOC-family attach, while detached. False = refused (a live sink
     // inline, a build without the spoof): the Runner then asks for the Legacy "off" as before. Resets the count of the source's
     // unanswered cable challenges (Input::oppo_auth) when it arms. Never called on a self-powered run.
-    virtual bool identity_oppo() { return false; }
+    K2_CT_ENV_VIRTUAL bool identity_oppo() { return false; }
     // Whether identity_oppo() can arm at all (the e-marker spoof is built in and no sink is inline). The Runner re-attaches at the
     // border of the VOOC family only then (the identity changes at an attach); otherwise the legacy session carries on as before.
-    virtual bool oppo_available() const { return false; }
+    K2_CT_ENV_VIRTUAL bool oppo_available() const { return false; }
     // A self-powered K2's unit boundary (the run latched Input::self_powered): the pinned Rd stays, CC is never opened and VBUS
     // never drops. hold(Pd) = PD Soft_Reset, the sink PD-active again (fresh caps, PDO 1 request); hold(Legacy) = the sink goes
     // PD-silent. The runner never calls detach() or pd_rescan() on such a run.
-    virtual void hold(Mode) {}
+    K2_CT_ENV_VIRTUAL void hold(Mode) {}
     // The sink policy comes back when a run leaves a Legacy attach (done, stopped, unsafe): legacy_only(false), then pd_rescan().
-    virtual void legacy_only(bool on) { (void)on; }
-    virtual void pd_rescan() {}
+    K2_CT_ENV_VIRTUAL void legacy_only(bool on) { (void)on; }
+    K2_CT_ENV_VIRTUAL void pd_rescan() {}
     // Called before an above-5 V request (Phase::Request, step index) and before a Legacy unit's attach (Phase::Handover,
     // index of the unit's first row). The journal writes its marker here, from the main loop.
-    virtual void phase(Phase, size_t index) { (void)index; }
+    K2_CT_ENV_VIRTUAL void phase(Phase, size_t index) { (void)index; }
     // restore() charges one power loss to a unit (`unit` = its Unit number, count = losses so far in this run): the journal keeps
     // it, so the budget survives every further loss.
-    virtual void attempt(size_t unit, uint8_t count) { (void)unit; (void)count; }
+    K2_CT_ENV_VIRTUAL void attempt(size_t unit, uint8_t count) { (void)unit; (void)count; }
     // Asked once per run, in the settled 5 V contract when the first Pd unit is over: true starts a source probe (identity
     // questions to the charger) and the runner then waits for Input::probe_done or kProbeMaxMs; false = no probe,
     // nothing to wait for. probe_identity(false) ends it (the runner calls it after the wait, on cancel and on a fault).
-    virtual bool probe_identity(bool on) { (void)on; return false; }
+    K2_CT_ENV_VIRTUAL bool probe_identity(bool on) { (void)on; return false; }
     // The cable check's identity (kCableCheck) for the NEXT attach, called while detached (a self-powered run: before its hold): None =
     // no e-marker (Ra off, no spoof), else the 3 A 20 V or the 5 A 50 V EPR cable on SOP' with the Ra mode. Ran = armed; anything
     // else says why the K2 cannot present it (that read is skipped). The run's own identity comes back with identity(true).
-    virtual CableSkip cable_identity(CableId) { return CableSkip::NoSpoof; }
+    K2_CT_ENV_VIRTUAL CableSkip cable_identity(CableId) { return CableSkip::NoSpoof; }
     // Ask the source for its EPR source list while the sink stays in SPR mode (no EPR entry): Ok = asked (the answer arrives as
     // Input::pd.epr_info and Input::epr_info), Busy = the line is occupied (the runner retries briefly), anything else = no answer
     // to wait for.
-    virtual pd::Err epr_info_ask() { return pd::Err::NoCaps; }
+    K2_CT_ENV_VIRTUAL pd::Err epr_info_ask() { return pd::Err::NoCaps; }
     // One Get_Source_Cap on a Pd attach whose source read the cable (Input::cable_read): a cable-gated list answers only that (OnePlus
     // 120W, 2026-12-12). Ok = queued (the answer moves Input::caps_rx), Busy = retried, BadChoice = nothing to ask (the default).
-    virtual pd::Err ask_caps() { return pd::Err::BadChoice; }
+    K2_CT_ENV_VIRTUAL pd::Err ask_caps() { return pd::Err::BadChoice; }
     // The PD rows were planned again from a list heard later and the row layout changed (rows after the PD block moved, or the
     // count differs): a journal that already holds the plan has to be written again. Not called for an identical re-plan.
-    virtual void plan_changed() {}
+    K2_CT_ENV_VIRTUAL void plan_changed() {}
     // False while the journal still has to write the plan's SHAPE (a replan's section files and the header that names them): the
     // phase marker names a row by place in those files, so an above-5 V request waits in the Baseline until this is true, the
     // page writing one file per tick meanwhile. Never blocks: the Runner asks again at every poll. Result changes of finished
     // rows do not count (a stale verdict only makes a resumed run repeat that row).
-    virtual bool journal_ready() { return true; }
+    K2_CT_ENV_VIRTUAL bool journal_ready() { return true; }
     // The wait above ended after `ms` (logged by the page as [CJRN] wait-for-replan).
-    virtual void journal_waited(uint32_t ms) { (void)ms; }
+    K2_CT_ENV_VIRTUAL void journal_waited(uint32_t ms) { (void)ms; }
     // The run ends for good (a verdict, a cancel, a fault, a lost source on a K2 that cannot wait): called ONCE, before the rows
     // that are still pending are skipped. The journal is closed here, first, so a reset between the skip rows cannot leave a
     // stopped run behind that the next boot resumes. Not called for a suspended run (that one is only interrupted).
-    virtual void closing(Reason) {}
-    virtual void record(const Step&) = 0;
+    K2_CT_ENV_VIRTUAL void closing(Reason) {}
+    K2_CT_ENV_VIRTUAL void record(const Step&) K2_CT_ENV_PURE;
     // A finished row's reason changed after its record (the caution of a fold the APDO's sweep found, Reason::Folded): the journal
     // mirrors it, no event and no log line (the row's own record() ran when it finished).
-    virtual void amend(const Step&) {}
+    K2_CT_ENV_VIRTUAL void amend(const Step&) {}
     // pattern budget-reannounce-mid-run: the source announced its list again mid-run (same wire revision, none of the excluded
     // cases) and the PD rows were re-planned per row instead of the unit ending as "offers changed": `follow` rows take the new
     // slot and PDO word, `withdrawn` rows have no offer any more (Reason::Withdrawn), `back` rows a PDO came back for. Called once
     // per re-plan; the page logs it and the count is noted on the results card (Evidence::rebalanced).
-    virtual void replan(unsigned follow, unsigned withdrawn, unsigned back) { (void)follow; (void)withdrawn; (void)back; }
+    K2_CT_ENV_VIRTUAL void replan(unsigned follow, unsigned withdrawn, unsigned back) { (void)follow; (void)withdrawn; (void)back; }
     // The SVOOC ceiling stage (svooc_ceiling.hpp). ceiling_start starts the guarded trigger with the Probe profile and the
     // stage's cap: 0 = started, else the trigger's svooc::Refusal (never 0 for a refusal), 255 = no trigger on this build.
     // ceiling_stop ends it (idempotent, the exit watch follows). The stage reads the rest from Input::svooc.
-    virtual uint8_t ceiling_start() { return 255; }
-    virtual void ceiling_stop() {}
+    K2_CT_ENV_VIRTUAL uint8_t ceiling_start() { return 255; }
+    K2_CT_ENV_VIRTUAL void ceiling_stop() {}
     // The hold of a PD row begins: the page freezes the row's capture, so a reader attached live gets each row's curve after the
     // row. Nothing is judged on it (the Deep transition checks went to PD Spec, user 2026-12-19; Reason::ProgCheck stays for old cards).
-    virtual void hold_begin(const Step&) {}
+    K2_CT_ENV_VIRTUAL void hold_begin(const Step&) {}
 protected:
     ~Env() = default;
 };
@@ -1011,8 +1031,8 @@ private:
 
 class Runner {
 public:
-    explicit Runner(Env& env) : env_(env) {}
-    static Summary preview(const pd::SourceCaps&, Options, Input);
+    explicit Runner(EnvT& env) : env_(env) {}
+    static Summary preview(const pd::SourceCaps&, const Options&, const Input&);
     [[gnu::noinline]] Reason start(const pd::SourceCaps&, Options, Input, bool confirmed);
     void poll(Input, const pd::SourceCaps&);
     // A START the preflight refused (no run began; the run id stays where it was): one [TEST] log line with the
@@ -1031,7 +1051,7 @@ public:
     // The next above-5 V request is parked in the Baseline until Env::journal_ready() (no contract held, so nothing is in danger
     // meanwhile); the page pumps its journal faster then.
     bool waiting_journal() const { return jwait_ms_ != 0 && state_ == State::Baseline; }
-    void cancel(Input);
+    void cancel(const Input&);
     // Reboot resume. restore() rebuilds a journaled run into State::Stopped (nothing is requested). The interrupted step
     // (an open Request / Handover marker) is not a verdict on the charger: it stays Pending and is run again, and the loss is
     // charged to its unit through Env::attempt(). `attempts` = losses already charged to unit `attempt_unit`: when this loss is the
@@ -1048,7 +1068,7 @@ public:
     // A self-powered run that lost VBUS: Stopped, every unfinished row still Pending (nothing skipped, no verdict), resumable
     // from memory when the power comes back, and from the journal after a reboot. The page must not close the journal then.
     bool suspended() const { return suspended_; }
-    Reason resume(Input, bool confirmed);
+    Reason resume(const Input&, bool confirmed);
     uint8_t resumed() const { return resumed_; }
     ctsweep::Depth sweep_depth() const { return opts_.sweep_depth; }   // the step of the run in hand (the card names it)
     Level level() const { return opts_.level; }   // the level of the run in hand (started or restored)
@@ -1128,11 +1148,11 @@ public:
         return l;
     }
 private:
-    void add(Step);
+    void add(const Step&);
     void dropped(const Step&);
-    void build(const pd::SourceCaps&, Options, Input);
+    void build(const pd::SourceCaps&, const Options&, Input);
     void caps_evidence(const pd::SourceCaps&);
-    void replan_pd(const pd::SourceCaps&, Input, bool refresh_evidence);
+    void replan_pd(const pd::SourceCaps&, const Input&, bool refresh_evidence);
     void replan_fc(const Input&);   // the SCP / UFCS rows still to run, planned again from what the unit's first row read (fc::Caps)
     [[gnu::noinline]] size_t replan_fc_rows(const Input&, size_t& first);   // its planning half: rows replaced (0 = none)
     void regrow_plan(const pd::SourceCaps&, const Input&);
@@ -1173,6 +1193,10 @@ private:
     void suspend();
     bool unfinished() const;   // a row is still Pending or Running
     void skip_unit(Reason);
+    void skip_rows(unsigned units, Reason, size_t from = 0);
+    void end_rows(unsigned units, Verdict, Reason, int mv);
+    unsigned count_rows(unsigned units, unsigned verdicts, int reason = -1) const;   // reason -1: any
+    void unrun_rows();                // the Running row is Pending again
     void skip_legacy_units(Reason);   // every Legacy unit's pending rows (the PD-only answer: no later PD-silent attach)
     bool legacy_row_ran() const;      // a Legacy row of the run has a protocol verdict (Pass/Fail)
     bool unit_row_ran() const;        // a row of the running unit has a protocol verdict (Pass/Fail)
@@ -1190,6 +1214,9 @@ private:
     void begin_unit(Unit, const Input&);
     void continue_legacy(Unit, const Input&);
     void begin_detach(const Input&);
+    void end_detach(const Input&);
+    void mark_link(const Input&);                    // the session and Hard Reset count later drops are judged against
+    void enter_baseline(const Input&, bool stable);
     [[gnu::noinline]] void poll_detach(const Input&);
     [[gnu::noinline]] void poll_attach(const Input&, const pd::SourceCaps&, uint32_t gap);
     // The legacy exit (kLegacyExitMs): lx_ = the unit's PD-silent attach is being turned PD-active before its Rd-off (State::Attach, mode_ stays Legacy).
@@ -1230,7 +1257,44 @@ private:
     [[gnu::noinline]] void poll_ceiling(const Input&);
     void end_ceiling(const Input&, svooc_ceiling::End);
     void note_ceiling(const Input&, svooc_ceiling::End);
-    svooc_ceiling::End ceil_end_ = svooc_ceiling::End::None;
+    // Member order is flash: Thumb-2 reaches a byte under offset 32, a halfword under 64 and a word under 128 in a 2-byte instruction,
+    // anything else up to 4095 in 4 bytes, and needs an extra add past that. So the most used members come first and the big arrays last.
+    State state_ K2_BSS_INIT(State::Idle);
+    Reason reason_ K2_BSS_INIT(Reason::None);
+    Unit unit_ = Unit::Count;                // the running unit of order_
+    Mode mode_ K2_BSS_INIT(Mode::Pd);
+    bool recover_ K2_BSS_INIT(false), hot_ K2_BSS_INIT(false), stable_ K2_BSS_INIT(false), stopping_ K2_BSS_INIT(false), pd_owned_ K2_BSS_INIT(false), fc_owned_ K2_BSS_INIT(false);
+    bool attached_ K2_BSS_INIT(false);       // the unit's attach is done: its rows may run
+    bool detached_ K2_BSS_INIT(false);       // the last act was a detach (Rd off): the next unit attaches without detaching again
+    bool ending_ K2_BSS_INIT(false);         // the running detach ends the unit (not a Legacy retry)
+    bool silent_ K2_BSS_INIT(false);         // a Legacy attach was verified PD-quiet (a resumed run has no such proof)
+    bool legacy_active_ K2_BSS_INIT(false);  // the last attach was Legacy: legacy_only(false) + pd_rescan() restore the sink at the end
+    bool late_pd_ K2_BSS_INIT(false);        // no source caps at START: the PD rows are planned from the first list heard
+    bool selfpwr_ K2_BSS_INIT(false);        // latched from Input::self_powered at start()/resume(): fusb302::self_powered() flips with a detach
+    bool flight_restart_ K2_BSS_INIT(false); // the row in flight was re-placed by follow_list: re-ask at the new slot/word once the list settles
+    bool cut_wait_ K2_BSS_INIT(false), race_wait_ K2_BSS_INIT(false), restart_wait_ K2_BSS_INIT(false), own_rel_ K2_BSS_INIT(false);   // the waits of a release, see their clocks below
+    bool sag_cut_ K2_BSS_INIT(false), sag_open_ K2_BSS_INIT(false), dip_open_ K2_BSS_INIT(false);                                    // ... and of a source that cut its output
+    // Caps: the list; Contract: the 5 V contract on it; Ask: the cable-gated list's Get_Source_Cap (attach_ask); Asked: the contract
+    // checked again after it.
+    enum class Att : uint8_t { Caps, Contract, Ask, Asked } att_ K2_BSS_INIT(Att::Caps);
+    enum class Probe : uint8_t { Off, Pending, Closing, Running } probe_ K2_BSS_INIT(Probe::Off);
+    uint8_t epr_stage_ K2_BSS_INIT(0), info_ K2_BSS_INIT(0);               // the EPR entry and the informational EPR list, see epr_ms_ / info_ms_
+    uint8_t cc_next_ K2_BSS_INIT(0); bool cc_active_ K2_BSS_INIT(false);   // the cable check: the next identity; an attach of it in flight
+    uint8_t n_order_ K2_BSS_INIT(0);
+    uint16_t sweep_mv_ K2_BSS_INIT(0), sweep_lo_ K2_BSS_INIT(0), sweep_hi_ K2_BSS_INIT(0);   // the Request out (a point or a step-back one) / the row's cell range
+    uint16_t plat_mv_ K2_BSS_INIT(0);        // the level a Requesting programmable row's samples have stayed within 1 % of (0 = none yet)
+    EnvT& env_;
+    size_t count_ K2_BSS_INIT(0), index_ K2_BSS_INIT(0), pd_retry_ K2_BSS_INIT(SIZE_MAX);
+    size_t cut_index_ K2_BSS_INIT(SIZE_MAX);   // a low programmable row whose source went dark: Releasing decides replug-or-carry-on
+    uint32_t phase_ms_ K2_BSS_INIT(0), stable_ms_ K2_BSS_INIT(0), session_ K2_BSS_INIT(0), resets_ K2_BSS_INIT(0), revision_ K2_BSS_INIT(0);
+    uint32_t att_ms_ K2_BSS_INIT(0);         // this attach phase began
+    uint32_t pre_ms_ K2_BSS_INIT(0);         // extra quiet before the unit's first handshake, on top of the 500 ms baseline settle
+    uint32_t busy_retry_at_ K2_BSS_INIT(0);  // a PD request refused Busy (identify/probe/prep running) is retried, not failed
+    uint32_t caps_gone_ms_ K2_BSS_INIT(0);   // when the source caps went invalid (a hard reset re-announces them); 0 = valid
+    uint32_t jwait_ms_ K2_BSS_INIT(0);       // request() parked since this time (now | 1) because the journal was not ready; 0 = not waiting
+    int attach_max_mv_ K2_BSS_INIT(0);       // the highest VBUS seen during the current attach wait (WrongVoltage records this, not the timeout reading)
+    Options opts_{};
+    svooc_ceiling::End ceil_end_ K2_BSS_INIT(svooc_ceiling::End::None);
     bool ceiling_pending_ K2_BSS_INIT(false), ceiling_done_ K2_BSS_INIT(false), ceil_stopping_ K2_BSS_INIT(false);
     // ceil_recover_: the release after the stage watches for the adapter dropping VBUS (an Rd cycle brings it back);
     // ceil_low_ms_: when VBUS went under vSafe5V in that release (0 = it is not).
@@ -1238,10 +1302,7 @@ private:
     bool ceil_cycled_ K2_BSS_INIT(false);   // that Rd cycle ran: an attach after it that never sees VBUS is a lost source (poll_attach)
     uint8_t ceil_why_ K2_BSS_INIT(0);   // the Runner's own guard that stopped the trigger, as a svooc::Abort (0 = the trigger's own end)
     uint32_t ceil_ms_ K2_BSS_INIT(0), ceil_stop_ms_ K2_BSS_INIT(0), ceil_low_ms_ K2_BSS_INIT(0);
-    Env& env_;
     Evidence evidence_;
-    std::array<Step, kMaxSteps> steps_ K2_BSS_ZERO;
-    size_t count_ K2_BSS_INIT(0), index_ K2_BSS_INIT(0), pd_retry_ = SIZE_MAX;
     uint8_t retries_ K2_BSS_INIT(0);         // retries the row pd_retry_ has had (a source Hard Reset or loss in the row)
     uint8_t epr_tries_ K2_BSS_INIT(0);       // retries of the baseline EPR entry (a source Hard Reset in the entry)
     uint32_t settle_ms_ K2_BSS_INIT(0);      // extra steady 5 V a retry waits for in Releasing (kEprSettleMs + backoff)
@@ -1269,20 +1330,13 @@ private:
     bool floored(const Step&, const Input&, bool ready) const;  // ... or a floor: a low row whose output sits steady above the band ceiling
     void track_plateau(const Input&, bool ready, bool renewing, uint32_t gap);
     int from_mv_ K2_BSS_INIT(0);          // VBUS when the Requesting row's level was asked (0 = unknown): a programmable row going up gets the tight band
-    uint16_t plat_mv_ K2_BSS_INIT(0);     // the level a Requesting programmable row's samples have stayed within 1 % of (0 = none yet)
     uint16_t plat_nr_ms_ K2_BSS_INIT(0);  // how long the sink's keep-alive Request has been unanswered inside that plateau (kPlateauRenewMs)
     uint32_t plat_ms_ K2_BSS_INIT(0);     // since when
     // Since when a Requesting QC Class B 20 V row's VBUS has stayed inside the 12 V band (kClassAStuck*; 0 = outside); reset by request().
     uint32_t a_band_ms_ K2_BSS_INIT(0);
-    // A sweep point's VBUS samples (sweep_settled): kept the walk's name, the step walk left 2026-12-19 (PD Spec's).
-    WalkSteady walk_steady_;
-    // The deep-sweep row in flight (is_sweep). The record: one int16 error (measured - setpoint) per point, no heap;
-    // sweep_.rows holds one RowView per APDO part (ctsweep::part_range), filled when the row closes (sweep_close in finish()).
-    ctsweep::Store sweep_ K2_BSS_ZERO;   // .err: the point record; .rows: the finished rows (lent whole: claim_sweep_store)
     uint8_t n_sweep_rows_ K2_BSS_INIT(0);
     uint16_t sweep_used_ K2_BSS_INIT(0);                 // points recorded so far, all sweep rows together
     uint16_t sweep_first_ K2_BSS_INIT(0), sweep_n_ K2_BSS_INIT(0);   // the row in flight: first slot in sweep_.err, cells spanned so far
-    uint16_t sweep_mv_ K2_BSS_INIT(0), sweep_lo_ K2_BSS_INIT(0), sweep_hi_ K2_BSS_INIT(0);   // the Request out (a point or a step-back one) / the row's cell range
     // The row's depth plan and the points it measured (the record holds the on-grid ones only). The fold rule runs live over every point
     // (sweep_scan_); a finding is stepped back from once (sweep_ref_; again after the scan withdraws it), the located fold goes into
     // the row's summary.
@@ -1307,36 +1361,29 @@ private:
     void sweep_close(Step&);                // finish(): summarize the row's points into sweep_.rows (and mark a fold, fold_caution)
     void fold_caution(Step& sweep, const ctsweep::Summary&);   // a fold: the sweep row and the APDO's fixed rows above it read Reason::Folded
     uint8_t drop_other_ K2_BSS_INIT(0), drop_pd_ K2_BSS_INIT(0), add_floor_ K2_BSS_INIT(0);   // rows dropped at kMaxSteps (PD rows: this plan pass)
-    uint8_t cc_next_ K2_BSS_INIT(0); bool cc_active_ K2_BSS_INIT(false);   // the cable check: the next identity; an attach of it in flight
     uint8_t sw_mark_ K2_BSS_INIT(0); bool sw_armed_ K2_BSS_INIT(false);   // the switching check: legacy passes at the last Pd attach; armed
     bool xiaomi_seen_ K2_BSS_INIT(false), xiaomi_reset_ K2_BSS_INIT(false), x_svid_ K2_BSS_INIT(false), x_authed_ K2_BSS_INIT(false); uint32_t tail_at_ K2_BSS_INIT(0), hr_count_ K2_BSS_INIT(0);
-    size_t cut_index_ = SIZE_MAX;   // a low programmable row whose source went dark: Releasing decides replug-or-carry-on
-    State state_ K2_BSS_INIT(State::Idle);
-    Reason reason_ K2_BSS_INIT(Reason::None);
     uint16_t refusal_mv_ K2_BSS_INIT(0);   // the measured VBUS of the last preflight refusal (note_preflight_refusal)
-    uint32_t release_ms_ K2_BSS_INIT(0), phase_ms_ K2_BSS_INIT(0), stable_ms_ K2_BSS_INIT(0), last_ms_ K2_BSS_INIT(0), session_ K2_BSS_INIT(0), resets_ K2_BSS_INIT(0);
-    uint32_t run_id_ K2_BSS_INIT(0), revision_ K2_BSS_INIT(0);
+    uint32_t release_ms_ K2_BSS_INIT(0), last_ms_ K2_BSS_INIT(0);
+    uint32_t run_id_ K2_BSS_INIT(0);
     uint8_t resumed_ K2_BSS_INIT(0);
     uint8_t reattach_ K2_BSS_INIT(0);        // planned re-attaches this run went through (not counted in resumed_)
     bool reattach_planned_ K2_BSS_INIT(false);   // latched from restore(): this boot came back from the planned re-attach
     bool loaded_ K2_BSS_INIT(false);
-    bool selfpwr_ K2_BSS_INIT(false);     // latched from Input::self_powered at start()/resume(): fusb302::self_powered() flips with a detach
     bool suspended_ K2_BSS_INIT(false);   // a self-powered VBUS loss ended the run without a verdict (see suspended())
     bool adopt_ K2_BSS_INIT(false);       // a resumed Baseline: the page arms the spoof/cable after resume(), a new session there is not a loss
     bool held_ K2_BSS_INIT(false);        // hold(): a fresh run waits in its first Baseline (the page is writing the journal's plan)
-    uint32_t jwait_ms_ K2_BSS_INIT(0);    // request() parked since this time (now | 1) because the journal was not ready; 0 = not waiting
     // pattern usb-a-cuts-on-low-dpdm (see kSagAdoptMs): sag_cut_ = a legacy row failed as Lost and its recovery is running;
     // sag_open_ = that recovery ended at sag_ms_ and a new attach session within kSagAdoptMs is adopted.
-    // gone_ = Unsafe is timing the unplug (VBUS under 1 V since stable_ms_, see kUnsafeGoneMs); fits the padding before sag_ms_.
+    // gone_ = Unsafe is timing the unplug (VBUS under 1 V since stable_ms_, see kUnsafeGoneMs).
     // own_cut_ = the window above was opened by the running unit's Baseline finding VBUS under vSafe5V before any row of the unit ran
     // (the source cut its own output); cleared at every unit start. VBUS then dark past the window ends that unit, not the run.
-    bool sag_cut_ K2_BSS_INIT(false), sag_open_ K2_BSS_INIT(false), gone_ K2_BSS_INIT(false), own_cut_ K2_BSS_INIT(false); uint32_t sag_ms_ K2_BSS_INIT(0);
-    bool recover_ K2_BSS_INIT(false), hot_ K2_BSS_INIT(false), stable_ K2_BSS_INIT(false), stopping_ K2_BSS_INIT(false), pd_owned_ K2_BSS_INIT(false), fc_owned_ K2_BSS_INIT(false);
-    bool restart_dark_ K2_BSS_INIT(false), restart_wait_ K2_BSS_INIT(false);   // a silent Legacy release: the source's output went dark / came back
+    bool gone_ K2_BSS_INIT(false), own_cut_ K2_BSS_INIT(false); uint32_t sag_ms_ K2_BSS_INIT(0);
+    bool restart_dark_ K2_BSS_INIT(false);   // a silent Legacy release: the source's output went dark (restart_wait_: it came back)
     uint32_t restart_ms_ K2_BSS_INIT(0);                             // when it came back (restart_wait_)
     // own_rel_ = the last fc release of a silent Legacy attach is watched (kOwnReleaseCapsMs), own_rel_ms_ = its time; reann_ = what this
     // attach's source did after a release: 0 not seen yet, 1 quiet (not watched again), 2 announces (every release is waited out).
-    bool own_rel_ K2_BSS_INIT(false); uint8_t reann_ K2_BSS_INIT(0); uint32_t own_rel_ms_ K2_BSS_INIT(0);
+    uint8_t reann_ K2_BSS_INIT(0); uint32_t own_rel_ms_ K2_BSS_INIT(0);
     uint32_t fc_rel_ms_ K2_BSS_INIT(0);
     bool lx_ K2_BSS_INIT(false); uint32_t lx_ms_ K2_BSS_INIT(0);   // the legacy exit and its start
     uint32_t lx_hr_ K2_BSS_INIT(0), lx_hr_ms_ K2_BSS_INIT(0), lx_dark_ms_ K2_BSS_INIT(0);   // link_resets() at the start, the last Hard Reset's time (0 = none), VBUS dark since
@@ -1347,48 +1394,38 @@ private:
     // cut_onsets_ = the onsets of the cuts that came back inside kCutWindowMs (the period is read from them), cut_retry_idx_ = the row
     // asked again after a cut (up to kCutRetries per row).
     // cut_dark_ / cut_dark_ms_ / cut_last_mv_ = a fall under kCutMv in progress, its first sample, the sample before it.
-    uint32_t cut_start_ms_ K2_BSS_INIT(0), cut_back_ms_ K2_BSS_INIT(0), cut_dark_ms_ K2_BSS_INIT(0); int row_hi_ K2_BSS_INIT(0), cut_last_mv_ = -1; bool cut_dark_ K2_BSS_INIT(false);
+    uint32_t cut_start_ms_ K2_BSS_INIT(0), cut_back_ms_ K2_BSS_INIT(0), cut_dark_ms_ K2_BSS_INIT(0); int row_hi_ K2_BSS_INIT(0), cut_last_mv_ K2_BSS_INIT(-1); bool cut_dark_ K2_BSS_INIT(false);
     std::array<uint32_t, kCutOnsets> cut_onsets_ K2_BSS_ZERO; uint8_t n_cut_onsets_ K2_BSS_INIT(0);
-    size_t cut_retry_idx_ = SIZE_MAX; uint8_t cut_tries_ K2_BSS_INIT(0);   // the row asked again, and how many times (kCutRetries at most)
+    size_t cut_retry_idx_ K2_BSS_INIT(SIZE_MAX); uint8_t cut_tries_ K2_BSS_INIT(0);   // the row asked again, and how many times (kCutRetries at most)
     // kDipMinMv: dip_open_ = VBUS has been in the dip range since dip_ms_; dip_back_ = it came back to vSafe5V at dip_back_ms_ (its tail
     // session is adopted for kDipTailMs); dips_ = the dips that came back since the last row ran (kCutRetries are waited for).
-    uint32_t dip_ms_ K2_BSS_INIT(0), dip_back_ms_ K2_BSS_INIT(0); bool dip_open_ K2_BSS_INIT(false), dip_back_ K2_BSS_INIT(false); uint8_t dips_ K2_BSS_INIT(0);
+    uint32_t dip_ms_ K2_BSS_INIT(0), dip_back_ms_ K2_BSS_INIT(0); bool dip_back_ K2_BSS_INIT(false); uint8_t dips_ K2_BSS_INIT(0);
     // A casualty whose cut is still in progress waits in Releasing (cut_wait_) for VBUS to come back: the row is Pending, the verdict it
     // would have had is kept here (cut_v_ / cut_why_ / cut_detail_ / cut_mv_ = the VBUS of that moment), cut_final_ = the retries of this row are used up.
-    bool cut_wait_ K2_BSS_INIT(false), cut_final_ K2_BSS_INIT(false); Verdict cut_v_ = Verdict::Fail; Reason cut_why_ K2_BSS_INIT(Reason::None); uint8_t cut_detail_ K2_BSS_INIT(0); int cut_mv_ K2_BSS_INIT(0);
+    bool cut_final_ K2_BSS_INIT(false); Verdict cut_v_ K2_BSS_INIT(Verdict::Fail); Reason cut_why_ K2_BSS_INIT(Reason::None); uint8_t cut_detail_ K2_BSS_INIT(0); int cut_mv_ K2_BSS_INIT(0);
     // pattern legacy-start-races-announcement: a unit that started inside the source's announcement (PD quiet under kLegacyQuietMs at its
     // first fast-charge request) asks its first step once more after real quiet when it fails with a race-type reason (race_hold).
     // race_seen_ = the unit's first request was made, race_idx_ its row, race_tried_ = the one retry is used, race_wait_ = the retry's
     // Releasing wait (for kLegacyQuietMs of quiet, at most kRestartSettleMs from race_ms_).
-    bool race_seen_ K2_BSS_INIT(false), race_fast_ K2_BSS_INIT(false), race_tried_ K2_BSS_INIT(false), race_wait_ K2_BSS_INIT(false);
-    size_t race_idx_ = SIZE_MAX; uint32_t race_ms_ K2_BSS_INIT(0);
+    bool race_seen_ K2_BSS_INIT(false), race_fast_ K2_BSS_INIT(false), race_tried_ K2_BSS_INIT(false);
+    size_t race_idx_ K2_BSS_INIT(SIZE_MAX); uint32_t race_ms_ K2_BSS_INIT(0);
     bool race_hold(const Input&, Verdict, Reason, uint8_t detail);   // finish(): a first step the announcement spoiled is asked again (true)
     void race_reset() { race_seen_ = race_fast_ = race_tried_ = race_wait_ = false; race_idx_ = SIZE_MAX; }
-    bool fc_join_ = false;   // the next SCP request joins the FCP unit's live session (join_scp_unit)
+    bool fc_join_ K2_BSS_INIT(false);   // the next SCP request joins the FCP unit's live session (join_scp_unit)
     void track_cut(const Input&);
     void track_dip(const Input&);                            // the dip clocks above (every poll)
     bool dip_wait(const Input&) const;                       // VBUS is in a dip that may still come back: the 5 V check waits
     bool dip_adopts(const Input&) const;                     // a session change is the dip's (during it, or its tail after the comeback)
     bool cut_hold(const Input&, Verdict, Reason, uint8_t detail);   // finish(): a casualty of a port cut is asked again (true) instead of failed
-    void cut_resolve(Input);                                 // Releasing: the held casualty's cut came back (retry or skip) or the window ran out (it fails)
+    void cut_resolve(const Input&);                          // Releasing: the held casualty's cut came back (retry or skip) or the window ran out (it fails)
     // Sink Hard Resets sent when the release started: a later one is the sink's own last resort for a release that did not
     // bring VBUS down (pattern budget-reannounce-mid-run), a recovery and not a lost source.
     uint32_t rel_hr_ K2_BSS_INIT(0);
-    uint32_t busy_retry_at_ K2_BSS_INIT(0);   // a PD request refused Busy (identify/probe/prep running) is retried, not failed
     HandoverInfo handover_ K2_BSS_ZERO;
     // The units of the run in execution order (the rows are laid out in the same order) and the one running.
     std::array<Unit, kMaxUnits> order_ K2_BSS_ZERO;
-    uint8_t n_order_ K2_BSS_INIT(0);
-    Unit unit_ = Unit::Count;
-    Mode mode_ K2_BSS_INIT(Mode::Pd);
-    bool attached_ K2_BSS_INIT(false);       // the unit's attach is done: its rows may run
-    bool detached_ K2_BSS_INIT(false);       // the last act was a detach (Rd off): the next unit attaches without detaching again
-    bool ending_ K2_BSS_INIT(false);         // the running detach ends the unit (not a Legacy retry)
-    bool silent_ K2_BSS_INIT(false);         // a Legacy attach was verified PD-quiet (a resumed run has no such proof)
-    bool legacy_active_ K2_BSS_INIT(false);  // the last attach was Legacy: legacy_only(false) + pd_rescan() restore the sink at the end
     bool rel_rd_ K2_BSS_INIT(false);         // the Rd off that answers a D+/D- release which left VBUS up: its end checks VBUS before going on
     bool sagged_ K2_BSS_INIT(false);         // VBUS left vSafe5V at any sample during this detach (a charger on its way down)
-    bool late_pd_ K2_BSS_INIT(false);        // no source caps at START: the PD rows are planned from the first list heard
     uint32_t plan_sig_ K2_BSS_INIT(0);       // caps_sig() of the list the PD rows were last planned from
     // Restart rules for a mid-run re-announce (2026-11-09): every new list opens a settle window (list_ms_ = when the
     // list in hand first arrived, list_sig_ = its caps_sig; an invalid->valid transition is a new list too). No Request
@@ -1396,32 +1433,34 @@ private:
     // settle the list on their own - and is seeded (not opened) by the first run-state poll after start()/restore().
     uint32_t list_ms_ K2_BSS_INIT(0), list_sig_ K2_BSS_INIT(0);
     bool list_valid_ K2_BSS_INIT(false), list_tracking_ K2_BSS_INIT(false);
-    bool flight_restart_ K2_BSS_INIT(false);   // the row in flight was re-placed by follow_list: re-ask at the new slot/word once the list settles
+#ifdef __arm__
+    union { pd::SourceCaps caps_now_; };   // all-zero default state (.bss already zeroed)
+#else
     pd::SourceCaps caps_now_ K2_BSS_ZERO;     // the list of the last poll (the end-of-unit sweep re-checks the Withdrawn rows against it)
+#endif
     bool wd_wait_ K2_BSS_INIT(false);          // the unit is held open for a withdrawn offer to return (next(), kWithdrawnWaitMs from wd_wait_ms_)
     uint32_t wd_wait_ms_ K2_BSS_INIT(0);
     bool plan_frozen_ K2_BSS_INIT(false);    // a restored run: the journaled rows are the plan, a later list does not replan them
     uint8_t fc_replanned_ K2_BSS_INIT(0);    // bit 0: the SCP rows follow the adapter's limits already, bit 1: the UFCS rows follow its modes
-    bool pd_skips_recorded_ = true;
+    bool pd_skips_recorded_ K2_BSS_INIT(true);
     // alignas(2): pd_skips_held_ + attach_try_ stay one aligned halfword (reset_run_state clears both in one store)
     alignas(2) bool pd_skips_held_ K2_BSS_INIT(false);   // record_pd_skips kept provisional EPR "not offered" rows back (the entry has not decided them yet)
     uint8_t attach_try_ K2_BSS_INIT(0);
-    uint32_t unit_ms_ K2_BSS_INIT(0), att_ms_ K2_BSS_INIT(0);   // the unit's detach began; this attach phase began
+    uint32_t unit_ms_ K2_BSS_INIT(0);   // the unit's detach began
     std::array<uint32_t, size_t(Unit::Count)> unit_time_ K2_BSS_ZERO;   // busy ms per unit this run (the end-of-run [CT] split)
     uint32_t time_ms_ K2_BSS_INIT(0);                                    // the poll the split last counted to (0 = idle)
     bool time_pending_ K2_BSS_INIT(false);                               // a run started and its split is not logged yet
-    uint32_t pre_ms_ K2_BSS_INIT(0);                 // extra quiet before the unit's first handshake, on top of the 500 ms baseline settle
-    // Caps: the list; Contract: the 5 V contract on it; Ask: the cable-gated list's Get_Source_Cap (attach_ask); Asked: the contract
-    // checked again after it.
-    enum class Att : uint8_t { Caps, Contract, Ask, Asked } att_ K2_BSS_INIT(Att::Caps);
+#ifdef __arm__
+    union { pd::CapsAsk ask_; };   // all-zero default state (.bss already zeroed)
+#else
     pd::CapsAsk ask_{};
+#endif
     bool attach_ask(const Input&, const pd::SourceCaps&);   // true = the ask is over (or there was none)
     bool rp_restart_ K2_BSS_INIT(false);   // the attach wait was restarted once after a source-side Rp drop (pattern slow-rp-wake)
     bool one_wire_ K2_BSS_INIT(false);     // Input::one_wire seen this run (its first poll restarts a Pd attach's caps wait)
     bool contract_wrong_ K2_BSS_INIT(false);   // latched in poll_attach: PS_RDY at PDO 1 was seen during this attach wait with VBUS outside vSafe5V
                                     // (pattern shared-bus-split). The source may tear the port down before the timeout, so the
                                     // fail sites cannot re-ask the sink state - they read this latch.
-    int attach_max_mv_ K2_BSS_INIT(0);     // the highest VBUS seen during the current attach wait (WrongVoltage records this, not the timeout reading)
     // Latched per PD row (reset in request()), read where a lost programmable row ends: pattern pps-off-at-no-load = accepted (the
     // sink waited in Transition), never PS_RDY (Ready with this row's PDO), the port drew under kNeedsLoadMaxMa the whole row.
     bool row_accepted_ K2_BSS_INIT(false), row_ps_rdy_ K2_BSS_INIT(false); int row_max_ma_ K2_BSS_INIT(0);
@@ -1432,17 +1471,25 @@ private:
     void latch_row(const Input&);
     void note_ps_rdy(const Input&, const Step&);
     bool needs_load(const Input&) const;
-    enum class Probe : uint8_t { Off, Pending, Closing, Running } probe_ K2_BSS_INIT(Probe::Off);
     uint32_t probe_ms_ K2_BSS_INIT(0);
-    Options opts_{};
-    uint32_t caps_gone_ms_ K2_BSS_INIT(0);   // when the source caps went invalid (a hard reset re-announces them); 0 = valid
-    uint8_t epr_stage_ K2_BSS_INIT(0);   // 0 none, 1 enter EPR when the Pd unit's 5 V contract is live, 2 waiting for EnterSucceeded + EPR caps, 3 wanted (decided at the Pd attach), 4 cable unfit: ask the EPR list only
+    // epr_stage_: 0 none, 1 enter EPR when the Pd unit's 5 V contract is live, 2 waiting for EnterSucceeded + EPR caps, 3 wanted (decided at the Pd attach), 4 cable unfit: ask the EPR list only
     uint32_t epr_ms_ K2_BSS_INIT(0);
-    uint8_t info_ K2_BSS_INIT(0);        // the informational EPR list (SPR-mode EPR_Get_Source_Cap): 0 not started, 1 asking (line busy), 2 asked / waiting, 3 done (once per Pd attach)
+    // info_: the informational EPR list (SPR-mode EPR_Get_Source_Cap): 0 not started, 1 asking (line busy), 2 asked / waiting, 3 done (once per Pd attach)
     uint32_t info_ms_ K2_BSS_INIT(0);
     bool info_rows_ K2_BSS_INIT(false);  // the EPR rows are laid out from Input::epr_info (the levels the charger offers) instead of one row per algorithm
     bool epr_proof_ K2_BSS_INIT(false);   // the source accepted EPR entry in this run: it checked the cable (50 V / 5 A) itself
     pd::VbusWait wait_;
     pd::DarkWait dark_wait_;   // Detach: the shared detach rule (pd_ccmode.hpp), it also remembers a source that never lets go
+    // A sweep point's VBUS samples (sweep_settled): kept the walk's name, the step walk left 2026-12-19 (PD Spec's).
+    WalkSteady walk_steady_;
+    // The big arrays last: see the member order note above.
+#ifdef __arm__
+    union { std::array<Step, kMaxSteps> steps_; };   // unread while count_ == 0; start()/restore() populate steps_[0..count_-1]
+#else
+    std::array<Step, kMaxSteps> steps_ K2_BSS_ZERO;
+#endif
+    // The deep-sweep row in flight (is_sweep). The record: one int16 error (measured - setpoint) per point, no heap;
+    // sweep_.rows holds one RowView per APDO part (ctsweep::part_range), filled when the row closes (sweep_close in finish()).
+    ctsweep::Store sweep_ K2_BSS_ZERO;   // .err: the point record; .rows: the finished rows (lent whole: claim_sweep_store)
 };
 }  // namespace k2::charger_test

@@ -136,7 +136,7 @@ RemoteEvent Remote::poll() {
     while (tail_ != head_) {
         const Slot &s = queue_[tail_];
         usb::set_reply_route(s.route);
-        std::array<uint8_t, remote::kFrameSize> out{};
+        std::array<uint8_t, remote::kFrameSize> out;
         const bool answer = remote::handle_request(std::span<const uint8_t>(s.data, s.len), *this, out);
         if (answer) {
             if (out[4] != 0) {
@@ -1318,6 +1318,20 @@ eeprom::CalResult Remote::eeprom_cal_clear(std::span<const uint8_t, eeprom::kCal
 }
 #endif
 
+// Copy members first..last of a driver struct into the same run of a reply struct as one block: the run must have the same
+// length and its last member the same place in both, which the asserts hold (members between them share names and types).
+#define K2_COPY_RUN(dst, d_first, d_last, src, s_first, s_last)                                                          \
+    do {                                                                                                                 \
+        using D_ = std::remove_cvref_t<decltype(dst)>;                                                                   \
+        using S_ = std::remove_cvref_t<decltype(src)>;                                                                   \
+        constexpr size_t n_ = offsetof(D_, d_last) + sizeof(D_::d_last) - offsetof(D_, d_first);                         \
+        static_assert(n_ == offsetof(S_, s_last) + sizeof(S_::s_last) - offsetof(S_, s_first));                          \
+        __builtin_memcpy(reinterpret_cast<uint8_t*>(&(dst)) + offsetof(D_, d_first),                                     \
+                         reinterpret_cast<const uint8_t*>(&(src)) + offsetof(S_, s_first), n_);                          \
+    } while (0)
+
+bool Remote::fc_ports_busy() { return ui_.ports_busy() || fctrig::status().state != fc::State::Idle; }
+
 remote::VconnSnapshot Remote::debug_vconn(uint8_t op) {
     remote::VconnSnapshot s;
     s.ok = 1;
@@ -1327,8 +1341,8 @@ remote::VconnSnapshot Remote::debug_vconn(uint8_t op) {
     else if (op == 3) s.ok = fusb302::vconn_roundtrip() ? 1 : 0;
     else if (op == 4) s.ok = fusb302::data_reset() ? 1 : 0;
     const fusb302::VconnInfo v = fusb302::vconn_info();
-    s.state = v.state; s.why = v.why; s.applied = v.applied; s.swaps_rx = v.swaps_rx; s.active_cc = v.active_cc;
-    s.cc1_mv = v.cc1_mv; s.cc2_mv = v.cc2_mv;
+    K2_COPY_RUN(s, state, active_cc, v, state, active_cc);
+    K2_COPY_RUN(s, cc1_mv, cc2_mv, v, cc1_mv, cc2_mv);
     K2LOG("[RMT] debug vconn op=%u ok=%u state=%u\n", op, s.ok, s.state);
     return s;
 }
@@ -1365,14 +1379,7 @@ remote::LcdSnapshot Remote::debug_lcd() {
     s.spi_div = static_cast<uint8_t>(lcd::spi_div());
     s.blocked_ms = static_cast<uint16_t>(std::min<uint32_t>(gap::blocked.run_peak(systick::millis()), 0xFFFFu));
     const flash::Stats fl = flash::stats();
-    s.erases = fl.erases;
-    s.erase_ms = fl.erase_ms;
-    s.erase_max_us = fl.erase_max_us;
-    s.prog_hw = fl.prog_hw;
-    s.prog_ms = fl.prog_ms;
-    s.prog_max_us = fl.prog_max_us;
-    s.lost_ms = fl.lost_ms;
-    s.prog_words = fl.prog_words;
+    K2_COPY_RUN(s, erases, prog_words, fl, erases, prog_words);
     s.bank = flash::store_bank();
     s.irq_wait = flash::irq_wait();
     K2LOG("[RMT] debug lcd flags=%u transfers=%u stalls=%u\n", s.flags, unsigned(s.transfers), unsigned(s.stalls));
@@ -1389,7 +1396,7 @@ remote::FlashSnapshot Remote::debug_flash(uint8_t op, uint8_t flags) {
     } else if (op == remote::kFlashOpIrq) {
         flash::set_irq_wait(flags);
     } else if (remote::flash_op_writes(op) && (flags & 1)) {
-        if (ui_.ports_busy() || fctrig::status().state != fc::State::Idle || fctrig::scan_running() ||
+        if (fc_ports_busy() || fctrig::scan_running() ||
             fctrig::ufcs_probe_running() || dpsniff::armed() || dpsniff::streaming()) {
             s.err = static_cast<uint8_t>(fs::BenchErr::Busy);   // a test, a port owner or a sniff: no flash bench under it
         } else {
@@ -1397,12 +1404,7 @@ remote::FlashSnapshot Remote::debug_flash(uint8_t op, uint8_t flags) {
             s.err = static_cast<uint8_t>(b.err);
             s.status = static_cast<uint8_t>(b.flash);
             s.sector = b.sector;
-            s.prog_us = b.prog_us;
-            s.erase_us = b.erase_us;
-            s.lost_ms = b.lost_ms;
-            s.units = b.units;
-            s.bad = b.bad;
-            s.wait_spins = b.wait_spins;
+            K2_COPY_RUN(s, prog_us, wait_spins, b, prog_us, wait_spins);
         }
     }
     s.irq_wait = flash::irq_wait();
@@ -1550,7 +1552,7 @@ remote::StoreInfo Remote::store_cmd(uint8_t op, uint8_t /*slot*/) {
 // PA8 load probe (k2/drivers/load.hpp). Refused while a trigger, scan or test owns the ports.
 remote::LabResult Remote::lab_load(uint8_t duty, uint16_t ms) {
     remote::LabResult out;
-    if (ui_.ports_busy() || fctrig::status().state != fc::State::Idle || dpsniff::armed() || fctrig::svooc_running()) { out.status = static_cast<uint8_t>(remote::Status::Busy); return out; }
+    if (fc_ports_busy() || dpsniff::armed() || fctrig::svooc_running()) { out.status = static_cast<uint8_t>(remote::Status::Busy); return out; }
     if (duty == 0 || duty > load::kMaxDutyPct || ms == 0 || ms > load::kMaxMs) { out.status = static_cast<uint8_t>(remote::Status::BadArg); return out; }
     const load::Result r = load::probe(duty, ms);
     K2LOG("[LOAD] pin=%u%% duty=%u ms=%u reason=%u idle=%d peak=%d vmin=%d t=%d>%d\n", r.pin_high_pct, r.duty, r.ms,
@@ -1572,7 +1574,7 @@ remote::SniffInfo Remote::lab_sniff(uint8_t sub) {
             out.refusal = static_cast<uint8_t>(why);
             return out;
         };
-        if (ui_.ports_busy() || fctrig::status().state != fc::State::Idle || fctrig::scan_running() || fctrig::ufcs_exiting())
+        if (fc_ports_busy() || fctrig::scan_running() || fctrig::ufcs_exiting())
             return refuse(remote::SniffRefusal::Ports);
         switch (dpsniff::arm()) {
         case dpsniff::ArmResult::Ok: break;
@@ -1629,7 +1631,7 @@ bool Remote::shot_busy() { return ui_.pd_timing_live() || fusb302::listen_active
 remote::ListenInfo Remote::lab_listen(uint8_t sub, uint8_t secs, uint8_t port, uint8_t flags) {
     remote::ListenInfo out;
     if (sub == 1) {
-        const pd::ListenFacts facts{ui_.ports_busy() || fctrig::status().state != fc::State::Idle || fctrig::scan_running() ||
+        const pd::ListenFacts facts{fc_ports_busy() || fctrig::scan_running() ||
                                         fctrig::ufcs_exiting() || fctrig::svooc_running() || dpsniff::armed(),
                                     ui_.link().inline_mode() || fusb302::inline_mode(), false, false};
         const pd::ListenRefusal why = fusb302::listen_start(secs, port, facts, (flags & 1) == 0);
@@ -1677,7 +1679,7 @@ uint32_t Remote::ufcs_get(uint8_t field) {
 }
 
 remote::Status Remote::ufcs_set(uint8_t field, uint32_t value) {
-    if (ui_.ports_busy() || fctrig::status().state != fc::State::Idle) return remote::Status::Busy;
+    if (fc_ports_busy()) return remote::Status::Busy;
     switch (fctrig::ufcs_set(static_cast<ufcs::Field>(field), value)) {
     case fctrig::TuneSet::Ok: return remote::Status::Ok;
     case fctrig::TuneSet::Range: return remote::Status::BadArg;
@@ -1690,7 +1692,7 @@ remote::Status Remote::ufcs_op(uint8_t op) {
         fctrig::ufcs_probe_stop();
         return remote::Status::Ok;
     }
-    if (ui_.ports_busy() || fctrig::status().state != fc::State::Idle) return remote::Status::Busy;
+    if (fc_ports_busy()) return remote::Status::Busy;
     if (op == remote::kUfcsReset) return fctrig::ufcs_tuner_reset() ? remote::Status::Ok : remote::Status::Busy;
     if (op != remote::kUfcsProbe) return remote::Status::BadArg;
     ufcs_start_ = static_cast<uint8_t>(fctrig::ufcs_probe_start());
@@ -1742,12 +1744,7 @@ static_assert(remote::kPdSpecFamilyMaskX == pdspec::kFamAll, "the wire's 1.4 fam
 remote::PdSpecInfo Remote::pdspec_info() {
     const PdSpecSession::Status s = ui_.pd_spec().status(systick::millis());
     remote::PdSpecInfo i;
-    i.state = static_cast<uint8_t>(s.state);   // Idle 0, Running 1, Finished 2: the wire values
-    i.stop = s.stop; i.start = s.start;
-    i.family = s.family; i.item = s.item; i.items = s.items; i.families = s.families;
-    i.fails = s.fails; i.passes = s.passes; i.skips = s.skips; i.flags = s.flags;
-    i.score = s.score; i.elapsed_s = s.elapsed_s; i.blob_len = s.blob_len;
-    i.save = s.save; i.seen = s.seen; i.chained = s.chained;
+    K2_COPY_RUN(i, state, chained, s, state, chained);   // state: Idle 0, Running 1, Finished 2, the wire values
     return i;
 }
 
@@ -2029,7 +2026,9 @@ size_t Remote::battery(std::span<const uint8_t> p, std::span<uint8_t> out) {
     namespace tc = k2::transcap;
     using remote::detail::wr16;
     using remote::detail::wr32;
-    std::array<tc::Meta, tc::kMaxStored> m{};
+    if (scratch::held()) { out[0] = 0; return 1; }
+    const scratch::Lease lease("tc");
+    auto &m = scratch::make<std::array<tc::Meta, tc::kMaxStored>>();
     const size_t n = std::min(tc::list_stored(m), remote::kMaxRspPayload / remote::kTcListEntry);
     out[0] = static_cast<uint8_t>(n);
     for (size_t i = 0; i < n; i++) {

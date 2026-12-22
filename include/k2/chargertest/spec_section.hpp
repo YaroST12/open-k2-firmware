@@ -42,7 +42,7 @@ inline constexpr std::uint8_t kEndMax = static_cast<std::uint8_t>(End::Refused);
 // The worst measurement as the cell keeps it: the check's unit at the precision the grid shows (us in 0.1 ms, mV in 10 mV, ms and
 // counts whole), rounded half away from zero, in 16 bits. kUnseen = the event never came (pdspec::kNever and above).
 inline constexpr std::int16_t kUnseen = 32767;
-constexpr std::int32_t unit_step(sc::Unit u) { return u == sc::Unit::Us ? 100 : u == sc::Unit::Mv ? 10 : 1; }
+[[gnu::noinline]] constexpr std::int32_t unit_step(sc::Unit u) { return u == sc::Unit::Us ? 100 : u == sc::Unit::Mv ? 10 : 1; }
 constexpr std::int16_t quantize(sc::Unit u, std::int32_t v) {
     if (v >= sc::kNever) return kUnseen;
     const std::int32_t q = unit_step(u), h = q / 2;

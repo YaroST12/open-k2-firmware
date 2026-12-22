@@ -7,12 +7,8 @@
 namespace k2::emk_quirk {
 namespace {
 
-void put32(std::uint8_t* p, std::uint32_t v) {
-    for (int i = 0; i < 4; i++) p[i] = static_cast<std::uint8_t>(v >> (8 * i));
-}
-std::uint32_t get32(const std::uint8_t* p) {
-    return p[0] | (p[1] << 8) | (p[2] << 16) | (std::uint32_t(p[3]) << 24);
-}
+void put32(std::uint8_t* p, std::uint32_t v) { __builtin_memcpy(p, &v, 4); }
+std::uint32_t get32(const std::uint8_t* p) { std::uint32_t v; __builtin_memcpy(&v, p, 4); return v; }
 
 bool row_valid(const Row& r) {
     if ((r.sop & ~(kSopP | kSopPP)) != 0 || r.sop == 0) return false;

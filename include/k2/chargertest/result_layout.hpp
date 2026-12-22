@@ -137,10 +137,10 @@ struct Row {
 };
 inline constexpr size_t kMaxTokens = 80, kMaxRows = 24, kMaxLines = 48;
 struct Layout {
+    size_t token_count = 0, row_count = 0;   // before the arrays: member order is flash
+    uint8_t cuts = 0;   // texts build() had to shorten to fit a Row label (8) or a Token (15): always 0, a gate failure otherwise
     std::array<Token, kMaxTokens> tokens{};
     std::array<Row, kMaxRows> rows{};
-    size_t token_count = 0, row_count = 0;
-    uint8_t cuts = 0;   // texts build() had to shorten to fit a Row label (8) or a Token (15): always 0, a gate failure otherwise
 };
 struct Line {
     uint8_t row = 0, first = 0, count = 0;   // tokens first .. first+count of the layout
@@ -292,13 +292,14 @@ struct CompactLine {
     bool head() const { return (raw & 0x8000u) != 0; }
 };
 struct CompactGrid {
+    uint8_t row_count = 0, fact_count = 0, pool_used = 0, cuts = 0;   // before the arrays: member order is flash
     std::array<CompactRow, kMaxRows> rows{};
     std::array<FactToken, kMaxFactTokens> fact_toks{};
     std::array<char, kCompactPoolBytes> pool{};
     std::array<uint32_t, 4> collapsed_masks{};   // [0]=absent, [1]=skipped, [2]=lines open, [3]=not offered (PD steps only: 0)
-    uint8_t row_count = 0, fact_count = 0, pool_used = 0, cuts = 0;
 };
 struct RowTokens {
+    [[gnu::noinline]] RowTokens();   // seven places make one; on the definition alone GCC ignores it for a constructor
     char label[10] = {};
     Tone label_tone = Tone::Dim;
     bool label_sweep = false;   // as Row::label_sweep

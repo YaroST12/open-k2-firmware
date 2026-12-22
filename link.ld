@@ -117,9 +117,6 @@ SECTIONS
     *(.text*)
     *(.rodata)
     *(.rodata*)
-    __start_k2_strpack = .;
-    *(k2_strpack k2_strpack.*)
-    __stop_k2_strpack = .;
     *(.glue_7)
     *(.glue_7t)
     *(.eh_frame)
@@ -131,6 +128,16 @@ SECTIONS
     KEEP(*(.cold_probe.data))   /* the data-read canary's table (math_selftest.cpp, rd_slow) */
     . = ALIGN(4);
     _etext = .;
+  } > FLASH
+
+  /* Packed constant strings (include/k2/core/strpack.hpp): separate output section so SHF_MERGE|SHF_STRINGS
+   * tail-merges packed strings only with each other and never merges them into .rodata.str1.1 outside the bounds. */
+  .k2_strpack :
+  {
+    __start_k2_strpack = .;
+    *(k2_strpack k2_strpack.*)
+    __stop_k2_strpack = .;
+    . = ALIGN(4);
   } > FLASH
 
   /* C++ static constructors: Reset_Handler walks these after .bss is zeroed, before main */

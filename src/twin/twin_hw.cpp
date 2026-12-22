@@ -37,6 +37,64 @@ struct ModuleState {
 };
 constinit ModuleState g_st;
 
+#ifdef __arm__
+}  // namespace
+
+bool HwEnv::load(std::uint8_t seq, twin::Twin& out) { return storage::twin_get(seq, out); }
+
+void HwEnv::impersonate(const twin::Twin* t) {
+    if (t == nullptr || t->num_pdos == 0) {   // a twin made from a sniffed Request has no sink PDOs: the K2's own go out
+        fusb302::sink_cap_override(nullptr, 0);
+        return;
+    }
+    g_st.words = t->pdos;
+    g_st.epr_words = t->epr;
+    fusb302::sink_cap_override(g_st.words.data(), t->num_pdos, g_st.epr_words.data(), t->num_epr);
+}
+
+void HwEnv::detach() { fusb302::unit_detach(); }
+void HwEnv::attach() { fusb302::unit_attach(false); }
+void HwEnv::hold() { fusb302::unit_hold(false); }
+pd::Err HwEnv::request(pd::Choice c) { return fusb302::sink_request(c, true); }
+pd::Err HwEnv::ask_epr_list() { return fusb302::epr_info_request(false); }
+pd::Err HwEnv::ask_claim() { return fusb302::request_source_cap_ext(); }
+void HwEnv::release() { fusb302::sink_release(); }
+void HwEnv::vendor_chain(bool allowed) { fusb302::set_proactive_discover(allowed); }
+
+void HwEnv::record(std::uint8_t seq, const twin::live::Slot& s) {
+    K2LOG("[TWIN] live #%u %s %u mV skip=%u\n", unsigned(seq), twin::live::name(s.verdict), unsigned(s.measured_mv),
+          unsigned(s.skip));
+}
+
+bool HwEnv::wake() {
+    if (!fusb302::rd_for_run(true)) return false;
+    woke_ = true;
+    K2LOG("[TWIN] wake: Rd presented to a silent charger\n");
+    return true;
+}
+void HwEnv::unwake() {
+    if (!woke_) return;
+    woke_ = false;
+    fusb302::rd_for_run(false);
+    K2LOG("[TWIN] wake: Rd released\n");
+}
+
+void HwEnv::finished(twin::live::Reason why) {
+    fusb302::set_run_owner(false);   // the sleeping-port wake may act again
+    fusb302::ra_run_release();       // the Ra mode stays on; a later real detach drops it
+    K2LOG("[TWIN] live end %s\n", twin::live::name(why));
+    if (!woke_) return;   // no Rd of ours (never woken, or unwake() gave it back already)
+    woke_ = false;
+    if (keep_wake_ && (why == twin::live::Reason::Done || why == twin::live::Reason::Cancelled)) {
+        held_ = true;   // the page keeps the list on screen until wake_release()
+        return;
+    }
+    fusb302::rd_for_run(false);
+    K2LOG("[TWIN] wake: Rd released\n");
+}
+
+namespace {
+#else
 class HwEnv final : public twin::live::Env {
 public:
     bool load(std::uint8_t seq, twin::Twin& out) override { return storage::twin_get(seq, out); }
@@ -105,6 +163,7 @@ private:
     bool keep_wake_ = false;   // the starter (the page) takes the Rd over when the run ends
     bool held_ = false;        // the run ended and left the Rd to the page
 };
+#endif
 
 HwEnv g_env;
 alignas(twin::live::Runner) std::uint8_t g_run_raw[sizeof(twin::live::Runner)];

@@ -60,6 +60,9 @@ private:
 
 class ListView {
 public:
+#ifdef __arm__
+    ListView() {}   // K2_BSS_OBJ(Field, row_) deletes the implicit default ctor
+#endif
     static constexpr int kMaxRows = 14;   // the dense lists (16 px, 14 px timeline) show up to 14 rows
     static constexpr int kBarW = 3;   // scrollbar width: the right-most px of the list surface
     // Draws row `index` into `f`, which sits at `r` (surface coordinates) and is already
@@ -137,7 +140,7 @@ private:
     void *ctx_ K2_BSS_ZERO;
     int highlight_ = -1;
     ListState st_;
-    Field row_[kMaxRows];
+    K2_BSS_OBJ(Field, row_[kMaxRows]);
     // Per-slot paint cache: state_ = highlight the slot's background was last painted for
     // (-1 = never), last_index_ = row index the slot last showed. A slot whose (index, hi)
     // pair is unchanged is not repainted at all; the base row fill (kBg) happens only when

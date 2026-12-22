@@ -356,12 +356,13 @@ inline FooterTone check_toast(int check, const specsec::Cell& c, StrBufBase& s, 
     else if (shape) put_range(s, check, c);
     else put_value(s, d.unit, specsec::dequantize(d.unit, c.value));
     const std::size_t bare = s.size();
+    auto clip = [&](std::size_t to) { if (s.size() > static_cast<std::size_t>(kToastCells)) s.truncate(to); };
     if (c.detailed() && !shape) {
         const std::int32_t lo = specsec::dequantize_limit(d.unit, c.lo, false), hi = specsec::dequantize_limit(d.unit, c.hi, true);
         s.put(", ");
         if (d.kind == sc::Kind::Range && lo > -sc::kOpenLimit && hi < sc::kOpenLimit) s.put(K2_P("wants "));
         put_limit(s, d, lo, hi);
-        if (s.size() > static_cast<std::size_t>(kToastCells)) s.truncate(bare);
+        clip(bare);
     }
     if (nf > 1) {   // a repeat fail: its count when it fits
         const std::size_t at = s.size();

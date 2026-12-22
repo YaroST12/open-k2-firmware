@@ -54,8 +54,8 @@ static_assert(3 + kCapacity <= kMaxRsp);
 static_assert(kMaxParts * kChunk >= kMaxFileBytes);
 
 namespace detail {
-inline void le16(std::uint8_t* p, std::uint16_t v) { p[0] = std::uint8_t(v); p[1] = std::uint8_t(v >> 8); }
-inline void le32(std::uint8_t* p, std::uint32_t v) { for (int i = 0; i < 4; ++i) p[i] = std::uint8_t(v >> (8 * i)); }
+inline void le16(std::uint8_t* p, std::uint16_t v) { __builtin_memcpy(p, &v, 2); }
+inline void le32(std::uint8_t* p, std::uint32_t v) { __builtin_memcpy(p, &v, 4); }
 struct Wr {
     std::uint8_t* b;
     std::size_t n = 0;

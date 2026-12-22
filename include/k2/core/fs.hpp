@@ -48,15 +48,23 @@ inline constexpr std::uint32_t kJournalFloor = 7;
 const char* err_name(Err e);
 
 // Block device seam. Return 0 on success, kIoFail or kIoCorrupt (a bad block: littlefs relocates it).
+// The firmware has one BlockDevice (fs_flash FlashDevice) and calls it directly on ARM (no vtable); host tests keep virtual dispatch.
 inline constexpr int kIoFail = -5, kIoCorrupt = -84;
 class BlockDevice {
 public:
+#ifdef __arm__
+    int read(std::uint32_t block, std::uint32_t off, void* buf, std::uint32_t n);
+    int prog(std::uint32_t block, std::uint32_t off, const void* buf, std::uint32_t n);
+    int erase(std::uint32_t block);
+    const std::uint8_t* mapped();
+#else
     virtual int read(std::uint32_t block, std::uint32_t off, void* buf, std::uint32_t n) = 0;
     virtual int prog(std::uint32_t block, std::uint32_t off, const void* buf, std::uint32_t n) = 0;
     virtual int erase(std::uint32_t block) = 0;
     // The volume mapped into memory (block b at mapped() + b * kBlockSize, every block below the grown size), or nullptr.
     // With a map littlefs copies and CRCs straight from it and read() goes unused (third_party/littlefs/K2_PATCHES.md).
     virtual const std::uint8_t* mapped() { return nullptr; }
+#endif
 protected:
     ~BlockDevice() = default;
 };
@@ -199,32 +207,33 @@ private:
     static int io_prog(const lfs_config* c, lfs_block_t b, lfs_off_t o, const void* buf, lfs_size_t n);
     static int io_erase(const lfs_config* c, lfs_block_t b);
 
+    // Thumb-1 low-offset layout: u8 flags in 0..3 (<32 B for 16-bit ldrb/strb), u32 scalars in 4..55 (<128 B for 16-bit ldr/str),
+    // big littlefs structs and 256 B caches last.
+    bool mounted_ K2_BSS_INIT(false);
+    bool used_known_ K2_BSS_INIT(false);
+    Flight fl_phase_ K2_BSS_INIT(Flight::Idle);
+    bool fl_rename_ K2_BSS_ZERO;   // a new file: written as its .tmp, renamed after the close
     BlockDevice& dev_;
     std::uint32_t blocks_;
     std::uint32_t grown_;
-    bool mounted_ K2_BSS_INIT(false);
-    bool used_known_ K2_BSS_INIT(false);
     std::uint32_t used_ K2_BSS_INIT(0);
     std::uint32_t erases_ K2_BSS_INIT(0);
     std::uint32_t prog_bytes_ K2_BSS_INIT(0);
     std::uint32_t version_ K2_BSS_INIT(0);
     std::uint32_t pre_erases_ K2_BSS_INIT(0);
     std::uint32_t skipped_ K2_BSS_INIT(0);
+    std::uint32_t fl_path_ K2_BSS_INIT(0), fl_sum_ K2_BSS_INIT(0), fl_total_ K2_BSS_INIT(0), fl_off_ K2_BSS_INIT(0);
     std::array<std::uint8_t, kPreEraseMax / 8> blank_ K2_BSS_ZERO;   // pre_erase_step's marks: blank since, nothing programmed
     lfs_t lfs_ K2_BSS_ZERO;
     lfs_config cfg_ K2_BSS_ZERO;
     lfs_file_config fcfg_ K2_BSS_ZERO;
+    lfs_file_t fl_file_ K2_BSS_ZERO;
+    lfs_file_config fl_cfg_ K2_BSS_ZERO;
     alignas(4) std::uint8_t rcache_[kCache] K2_BSS_ZERO;
     alignas(4) std::uint8_t pcache_[kCache] K2_BSS_ZERO;
     alignas(4) std::uint8_t fcache_[kCache] K2_BSS_ZERO;
-    alignas(4) std::uint8_t look_[kLookahead] K2_BSS_ZERO;
-    // the file in flight (flight()): its own handle and cache, the hashes of its path and content, its size and how far it got
-    lfs_file_t fl_file_ K2_BSS_ZERO;
-    lfs_file_config fl_cfg_ K2_BSS_ZERO;
     alignas(4) std::uint8_t fl_cache_[kCache] K2_BSS_ZERO;
-    std::uint32_t fl_path_ K2_BSS_INIT(0), fl_sum_ K2_BSS_INIT(0), fl_total_ K2_BSS_INIT(0), fl_off_ K2_BSS_INIT(0);
-    Flight fl_phase_ K2_BSS_INIT(Flight::Idle);
-    bool fl_rename_ K2_BSS_ZERO;   // a new file: written as its .tmp, renamed after the close
+    alignas(4) std::uint8_t look_[kLookahead] K2_BSS_ZERO;
 };
 
 }  // namespace k2::fs

@@ -67,7 +67,7 @@ struct BandRow {
         if (y < top || y >= top + kIconSize) return;
         uint16_t pal[4];
         icon_palette(fg, bg, pal);
-        const uint32_t bits = kIconBits[static_cast<int>(icon)][y - top];
+        const uint32_t bits = icon_row(icon, y - top);
         for (int c = 0; c < kIconSize; c++)
             fill(x + c, 1, pal[icon_alpha_row(bits, c)]);
     }
@@ -218,13 +218,12 @@ void draw_icon(const Surface &s, int16_t x, int16_t y, Icon icon, uint16_t fg, u
     if (!lcd::clip_to_band(band_y, band_h)) return;
     uint16_t pal[4];
     icon_palette(fg, bg, pal);
-    const uint32_t *rows = kIconBits[static_cast<int>(icon)];
     const int r0 = band_y - m.y;
     uint16_t line[kIconSize];
     lcd::stream_begin(static_cast<uint16_t>(m.x), band_y, static_cast<uint16_t>(m.x + kIconSize - 1),
                       static_cast<uint16_t>(band_y + band_h - 1));
     for (int r = r0; r < r0 + band_h; r++) {
-        const uint32_t bits = rows[r];
+        const uint32_t bits = icon_row(icon, r);
         for (int c = 0; c < kIconSize; c++) line[c] = pal[icon_alpha_row(bits, c)];
         lcd::stream_pixels({line, static_cast<std::size_t>(kIconSize)});
     }

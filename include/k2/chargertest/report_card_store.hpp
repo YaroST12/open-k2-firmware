@@ -43,6 +43,7 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include "k2/core/bss_zero.hpp"
 #include <string_view>
 
 #include "k2/chargertest/list_tag.hpp"
@@ -249,31 +250,41 @@ private:
         std::uint32_t fp, stamp; std::uint16_t card_no;
         bool deep : 1, steps : 1, staged : 1, spec : 1, worth : 1, tested : 1 = false, listed : 1 = false, merged : 1 = false;
         std::uint32_t sid = 0; std::uint16_t lh = 0, w = 0; std::uint8_t cls = 0; std::uint16_t vk = 0, vid0 = 0;
+        // The sidecar's tag: the charger's id and what the index keeps of its list. True when it changed.
+        bool tag_as(std::uint32_t id, const ListTag& t);
     };   // listed: the sidecar's EPR list was heard only (ListTag::listed); vk: vid_key of the card's own VID:PID (0 = none); 28 B as before
     static_assert(sizeof(Ent) <= 28, "the index stays 65 x 28 B");
+    enum class Have : std::uint8_t { Card, Deep, Steps, Spec };   // what a cap counts: every card, or those with this record
+    static bool has(const Ent& e, Have what) { return !e.staged && (what == Have::Card || (what == Have::Deep ? e.deep : what == Have::Steps ? e.steps : e.spec)); }
     struct Order { std::array<std::uint8_t, kMaxCards + 1> at; unsigned n = 0; };
 
     fs::Fs& fs_;
     Work work_;
-    mutable packstore::Store db_;
-    mutable std::array<Ent, kMaxCards + 1> idx_;   // + 1: the staged card of a new charger before its merge
-    mutable unsigned n_ = 0;
-    mutable bool valid_ = false;
-    mutable std::uint16_t merge_no_ = 0;   // the card a stepped merge has committed (0: none); its steps and run file are next
-    mutable std::uint8_t merge_ph_ = 0;    // 1: the card caps, then the steps; 2: the steps cap, then the run file's removal
-    mutable std::uint16_t last_spec_no_ = 0, last_spec_seq_ = 0;   // the newest section's card and its sequence number (ensure() finds them)
-    std::size_t adopt_n_ = 0;   // bytes of the file adopt() is packing in pack_work()
+    // Member order is flash: the small state before the database and the index.
+    // The firmware instance is a .bss singleton: zero-default fields elide redundant stores in _sub_I_65535_0.0.
+    mutable bool valid_ K2_BSS_INIT(false);
+    bool stepped_ K2_BSS_INIT(false);
+    bool tag_pending_ K2_BSS_INIT(false);   // the staged tag's sidecar and group cap are not written yet (flush_tag)
+    bool tag_side_done_ K2_BSS_INIT(false); // flush_tag: the sidecar is written, the group cap goes on (stepped mode)
+    bool defer_caps_ K2_BSS_INIT(false);    // commit() leaves the card cap to trim_step (spec_card of a stepped save)
+    bool prov_on_ K2_BSS_INIT(false);       // prov_ is the saved run's provenance, written with its sidecar (a charger with no stable id: its list untagged, sid 0)
+    std::uint8_t prov_n_ K2_BSS_INIT(0);    // kSideProv, or kSideTail with the identity record behind it
+    mutable std::uint8_t merge_ph_ K2_BSS_INIT(0);    // 1: the card caps, then the steps; 2: the steps cap, then the run file's removal
+    mutable std::uint16_t merge_no_ K2_BSS_INIT(0);   // the card a stepped merge has committed (0: none); its steps and run file are next
+    mutable std::uint16_t last_spec_no_ K2_BSS_INIT(0), last_spec_seq_ K2_BSS_INIT(0); // the newest section's card and its sequence number (ensure() finds them)
+    std::uint16_t tag_no_ K2_BSS_INIT(0);
+    mutable unsigned n_ K2_BSS_INIT(0);
+    std::uint32_t tag_sid_ K2_BSS_INIT(0);
+    std::size_t adopt_n_ K2_BSS_INIT(0);    // bytes of the file adopt() is packing in pack_work()
     // The list of the run being saved (prepare()/put_spec() take it from Identity::list), written as the entry's sidecar once its record is.
-    ListTag tag_;
-    std::uint32_t tag_sid_ = 0;
-    std::uint16_t tag_no_ = 0;
-    bool tag_pending_ = false;
-    bool stepped_ = false;
-    bool tag_side_done_ = false;   // flush_tag: the sidecar is written, the group cap goes on (stepped mode)
-    bool defer_caps_ = false;    // commit() leaves the card cap to trim_step (spec_card of a stepped save)   // the staged tag's sidecar and group cap are not written yet (flush_tag)
-    bool prov_on_ = false;       // prov_ is the saved run's provenance, written with its sidecar (a charger with no stable id: its list untagged, sid 0)
-    std::uint8_t prov_n_ = 0;    // kSideProv, or kSideTail with the identity record behind it
-    std::array<std::uint8_t, kSideTail> prov_{};
+    K2_BSS_OBJ(ListTag, tag_);
+    mutable packstore::Store db_;
+#ifdef __arm__
+    union { mutable std::array<Ent, kMaxCards + 1> idx_; };   // + 1: the staged card of a new charger before its merge
+#else
+    mutable std::array<Ent, kMaxCards + 1> idx_;              // + 1: the staged card of a new charger before its merge
+#endif
+    std::array<std::uint8_t, kSideTail> prov_ K2_BSS_ZERO;
     std::span<const std::uint8_t> prov_tail() const { return std::span<const std::uint8_t>(prov_).first(prov_n_); }
 
     std::span<std::uint8_t> pack_work() const { return work_().first(packstore::kWork); }
@@ -316,8 +327,14 @@ private:
     [[gnu::noinline]] bool v1_side(unsigned i) const;   // entry i's sidecar is a legacy v1 list (3 A clamped)
     Err rename_one(std::uint16_t card_no, std::string_view name);
     Err rewrite(unsigned i, const Card& c);   // re-encode card idx_[i] in place: the stamp and the block stay
-    // The entry with the lowest stamp among those that hold what the flags ask for (n_ when none); card `keep` is never the one.
-    unsigned lowest(bool deep_only, bool steps_only = false, bool spec_only = false, std::uint16_t keep = 0) const;
+    // The entry with the lowest stamp among those that have `what` (n_ when none); card `keep` is never the one.
+    unsigned lowest(Have what, std::uint16_t keep = 0) const;
+    unsigned count(Have what) const;
+    // One step of a record cap (steps, PD Spec sections): the oldest cards over `cap` lose the record, one database write a call.
+    [[gnu::noinline]] bool record_cap_step(Have what, unsigned cap, std::uint16_t keep = 0);
+    // Card `no`'s sidecar, read into steps_buf(); empty when it has none.
+    [[gnu::noinline]] std::span<const std::uint8_t> side(std::uint16_t no) const;
+    Err db_put(unsigned key, std::span<const std::uint8_t> rec);
     Order order() const;
     // Reads the record of e into rec_buf(); its length (0 when it does not read).
     std::size_t raw(const Ent& e) const;

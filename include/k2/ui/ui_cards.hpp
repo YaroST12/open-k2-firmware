@@ -22,6 +22,8 @@
 
 namespace k2 {
 
+int clamp_row(int row, int last);   // a cursor kept on rows 0..last
+
 // Host-tested text. A card is named by its user name, else "<vendor> <PDP>W N<card no>" ("Anker 100W N3": its auto name, or the
 // vendor of its VID, else "VVVV:PPPP"; "Charger N3" with neither). At most 27 characters.
 void cards_title_text(const report_card::Card &c, StrBuf<32> &out);
@@ -97,8 +99,8 @@ struct GridLine {
     bool heading = false;                 // the first note's line: the NOTES heading replaces the rule
 };
 struct CardGrid {
+    uint8_t lines = 0, units = 0;   // before the array: member order is flash
     GridLine line[kGridLines];
-    uint8_t lines = 0, units = 0;
     int first_line(int unit) const;
     int last_line(int unit) const;
 };
@@ -148,53 +150,59 @@ private:
     void clear_body();
     static void row_fn(void *self, int index, bool focused, kit::RowSpec &out);   // the kit RowList: one saved charger
 
-    // The list holds only the card numbers (a charger's lead, then its other lists; chargers newest first); a card is read from the store
-    // when it is drawn. multi_: bit i = row i is one of several lists of a charger.
-    std::array<std::uint16_t, report_card::kMaxCards> nums_{};
-    std::uint64_t multi_ = 0;
-    report_card::Card cur_{};       // the card at idx_ (see load_cur); in List mode also a list row's read (cur_no_ tracks it)
-    report_card::deep::MiSection mi_{};   // the open card's Xiaomi section (chain 0: none)
-    CardNotes notes_;               // the open card's NOTES rows
+    // Member order is flash: the small state first, where a load or store takes 2 bytes, the arrays last.
+    // StackArena::push zeroes page storage under -flifetime-dse=1; only zero-default members use K2_BSS_*.
+    bool painted_ K2_BSS_INIT(false);
+    Mode mode_ K2_BSS_INIT(Mode::List);
+    Mode back_mode_ = Mode::Detail; // where the Delete page came from (Detail or Spec)
+    bool steps_clobbered_ K2_BSS_INIT(false);  // load_spec overwrote steps_
+    bool cur_has_spec_ K2_BSS_INIT(false);     // the open card (grid_no_) has a PD Spec section
+    bool spec_run_ K2_BSS_INIT(false);         // spec_no_ keeps its run file; spec_seen_ its seen record (read with the section)
+    bool rows_ok_ K2_BSS_INIT(false);          // the row records are current (store generation cache_gen_)
+    bool from_ct_ K2_BSS_INIT(false);          // opened on one card's charger test results (the charger test's "Last result"): BACK leaves the page
+    bool from_spec_ K2_BSS_INIT(false);        // opened on one card's PD SPEC section ("Last result"): BACK leaves the page, no list or Detail
+    uint16_t spec_no_ K2_BSS_INIT(0);          // the card spec_w() belongs to (0: none)
+    uint16_t spec_n_ K2_BSS_INIT(0);           // the bytes of its section (the long fail counts ride in the tail)
+    uint16_t cur_no_ K2_BSS_INIT(0);           // the card cur_ holds (0: none or unknown)
+    uint16_t grid_no_ K2_BSS_INIT(0);          // the card mi_, notes_ and grid_data_ were built from: load_cur reads only when the selection moves
+    uint16_t note_color_ K2_BSS_INIT(0);
+    int n_ K2_BSS_INIT(0);
+    int idx_ K2_BSS_INIT(0);
+    int row_ K2_BSS_INIT(0);
+    std::size_t steps_n_ K2_BSS_INIT(0);       // > 0 when per-step results are stored for cur_
+    std::size_t compact_line_n_ K2_BSS_INIT(0);
+    uint32_t confirm_until_ K2_BSS_INIT(0);    // the Delete cell is armed until then (0: not armed)
+    uint32_t sig_ K2_BSS_INIT(0);              // move signature (mode/row/idx): navigation-only repaints
+    uint32_t content_sig_ K2_BSS_INIT(0);      // content signature (mode/count/store generation/note): full rebuild
+    uint32_t note_until_ K2_BSS_INIT(0);
+    uint32_t cache_gen_ K2_BSS_INIT(0);        // hw::generation() the caches were filled at
     void load_cur();
     void cur_title(StrBuf<32> &out) const;   // the open card's title as the list names it
     void share_cur();
-    int n_ = 0;
-    int idx_ = 0;
-    int row_ = 0;
-    Mode mode_ = Mode::List;
-    Mode back_mode_ = Mode::Detail; // where the Delete page came from (Detail or Spec)
-    uint32_t confirm_until_ = 0;    // the Delete cell is armed until then (0: not armed)
     kit::ActionCell action_;
-    bool from_ct_ = false;          // opened on one card's charger test results (the charger test's "Last result"): BACK leaves the page
-    bool from_spec_ = false;        // opened on one card's PD SPEC section ("Last result"): BACK leaves the page, no list or Detail
-    uint32_t sig_ = 0;              // move signature (mode/row/idx): navigation-only repaints
-    uint32_t content_sig_ = 0;      // content signature (mode/count/store generation/note): full rebuild
-    bool painted_ = false;
-    uint16_t note_color_ = 0;
     StrBuf<24> note_;
-    uint32_t note_until_ = 0;
-    Elem foot_;                     // the footer band
+    K2_BSS_OBJ(Elem, foot_);        // the footer band
     CardGrid grid_data_;            // the open card's summary grid lines (cards_grid), when no steps are stored
     UnitCells cells_;               // the cells of the line grid_row_fn hands the grid (the row spec views them)
-    std::array<charger_test::Step, charger_test::kMaxSteps> steps_{};
-    std::size_t steps_n_ = 0;       // > 0 when per-step results are stored for cur_
-    charger_test::DeepChecks deep_{};   // the Deep-only checks the steps blob carries (format 5): the Cable, D+/D-, Switch rows
-    result_layout::CompactGrid compact_{};
-    std::array<result_layout::CompactLine, result_layout::kMaxLines> compact_lines_{};
-    std::size_t compact_line_n_ = 0;
     // The section of spec_no_ lives in steps_ (a card is read as steps or as a section, never both: no extra page RAM). List rows read it
     // too, for the tally; steps_clobbered_ makes load_cur read the steps again.
     std::uint8_t *spec_w() { return reinterpret_cast<std::uint8_t *>(steps_.data()); }
-    uint16_t spec_no_ = 0;          // the card spec_w() belongs to (0: none)
-    uint16_t spec_n_ = 0;           // the bytes of its section (the long fail counts ride in the tail)
-    bool steps_clobbered_ = false;  // load_spec overwrote steps_
-    bool cur_has_spec_ = false;     // the open card (grid_no_) has a PD Spec section
-    bool spec_run_ = false;         // spec_no_ keeps its run file; spec_seen_ its seen record (read with the section)
-    report_card::RunSeen spec_seen_{};
-    report_card::Context spec_now_{};   // the K2's boots / uptime when the section was read: the seen line's age holds still across repaints
+    report_card::RunSeen spec_seen_ K2_BSS_ZERO;
+    report_card::Context spec_now_ K2_BSS_ZERO;   // the K2's boots / uptime when the section was read: the seen line's age holds still across repaints
     StrBuf<12> spec_text_[2];       // a spec row's value texts (valid until the next row callback)
-    GridRowBuf grid_buf_{};
     kit::ResultGrid grid_;
+    report_card::deep::MiSection mi_ K2_BSS_ZERO;   // the open card's Xiaomi section (chain 0: none)
+    CardNotes notes_;               // the open card's NOTES rows
+    charger_test::DeepChecks deep_ K2_BSS_ZERO;   // the Deep-only checks the steps blob carries (format 5): the Cable, D+/D-, Switch rows
+    report_card::Card cur_ K2_BSS_ZERO;           // the card at idx_ (see load_cur); in List mode also a list row's read (cur_no_ tracks it)
+    // The list holds only the card numbers (a charger's lead, then its other lists; chargers newest first); a card is read from the store
+    // when it is drawn. multi_: bit i = row i is one of several lists of a charger.
+    std::array<std::uint16_t, report_card::kMaxCards> nums_ K2_BSS_ZERO;
+    std::uint64_t multi_ K2_BSS_INIT(0);
+    result_layout::CompactGrid compact_ K2_BSS_ZERO;
+    std::array<result_layout::CompactLine, result_layout::kMaxLines> compact_lines_ K2_BSS_ZERO;
+    GridRowBuf grid_buf_ K2_BSS_ZERO;
+    std::array<charger_test::Step, charger_test::kMaxSteps> steps_ K2_BSS_ZERO;
     // What every list row draws, one kRowBytes record per list index, filled by one pass over the store (rc::hw::each_row): a
     // cursor move (and each screenshot strip) reads no flash. The records live in steps_' bytes (List mode has no open card):
     // load_cur / load_spec drop them, a refill drops the open card's steps. Byte layout: [0] T icon, [1] S icon, [2] flags,
@@ -204,17 +212,17 @@ private:
     std::uint8_t *row_rec(int index) { return spec_w() + std::size_t(index) * kRowBytes; }
     bool fill_rows();               // the row records of nums_ (true: filled; false: the arena is held, rows draw nothing)
     static void row_visit(void *self, std::uint16_t no, const report_card::Card *card, std::span<const std::uint8_t> spec);
-    bool rows_ok_ = false;          // the row records are current (store generation cache_gen_)
-    char note_text_[32] = {};       // the focused row's note (valid until the next row callback)
-    uint16_t cur_no_ = 0;           // the card cur_ holds (0: none or unknown)
-    uint16_t grid_no_ = 0;          // the card mi_, notes_ and grid_data_ were built from: load_cur reads only when the selection moves
-    uint32_t cache_gen_ = 0;        // hw::generation() the caches were filled at
+    char note_text_[32] K2_BSS_ZERO; // the focused row's note (valid until the next row callback)
     bool spec_only();               // the open card has a section and no test: Detail has nothing to show
     // The Compat stop between the last row and Delete: only where Compat can open (Device twins built, a menu level left; a card
     // opened from PD Spec > Last result is already the third menu).
     bool compat_stop() const;
     void drop_caches();
     void check_gen();
+    bool select(uint16_t no, Mode m);
+    bool go(Mode m);         // show `m` and repaint; true: the key is consumed
+    bool go_tail(Mode from);
+    bool leave_tail();
 };
 
 }  // namespace k2

@@ -306,14 +306,12 @@ def test_group_why_prefers_the_engine_code_and_falls_back_to_the_reason():
 
 def test_epr_detail_names_match_the_firmware_and_the_tools():
     src = _plain((ROOT / "src" / "chargertest" / "charger_test.cpp").read_text())
-    body = src[src.index("const char* epr_detail_name"):]
-    body = body[:body.index("default:")]
-    base = {"kDetailEprFail": 136, "kDetailMonitor36": 144, "kDetailMonitor48": 145, "kDetailMonitorOther": 146,
-            "kDetailEprOffered": 147, "kDetailEprWithheld": 148,
-            "kDetailEprOfferedRefused": 149, "kDetailNoChain": 155, "kDetailChainUnfinished": 156, "kDetailCableCap": 157,
-            "kDetailVendorRefused": 158, "kDetailSourceReset": 159}
-    cpp = {base[m.group(1)] + int(m.group(2) or 0): m.group(3)
-           for m in re.finditer(r'case (kDetail\w+?)(?: \+ (\d+))?: return "([^"]*)";', body)}
+    tbl = src[src.index("kEprTexts[] = {"):]
+    tbl = tbl[:tbl.index("};")]
+    fulls = re.findall(r'\{\s*"([^"]*)"\s*,\s*"[^"]*"\s*\}', tbl)
+    assert len(fulls) == 10
+    codes = list(range(144, 149)) + list(range(155, 160))
+    cpp = dict(zip(codes, fulls))
     # the Enter_Failed data (kDetailEprFail + 0..7, kDetailEprOfferedRefused + 0..5) reads pd::epr_fail_name, Diag's decoder
     sink = _plain((ROOT / "src" / "pd" / "diag.cpp").read_text())
     sink = sink[sink.index("kEprFailNames[] = {"):]

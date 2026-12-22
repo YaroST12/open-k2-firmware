@@ -27,6 +27,8 @@
 #include "k2/fastcharge/vivo.hpp"
 #include "k2/fastcharge/vooc.hpp"
 
+namespace k2::fctrig { struct HwEnv; }
+
 namespace k2::fc {
 
 inline constexpr std::uint32_t kQc2TransitionMs = 12000;
@@ -92,76 +94,90 @@ const char* log_name(State s, Fail f);
 
 // Everything the engine touches. The firmware glue (k2::fctrig) and the host fakes implement it;
 // the defaults do nothing so a test only overrides what it needs.
+// The firmware has one Env, fctrig::HwEnv, and calls it directly (no vtable); host tests keep virtual dispatch.
+#ifdef __arm__
+#define K2_FC_ENV_VIRTUAL
+#define K2_FC_ENV_PURE
+#define K2_FC_ENV_OVERRIDE
+using EnvT = fctrig::HwEnv;
+#else
+#define K2_FC_ENV_VIRTUAL virtual
+#define K2_FC_ENV_PURE = 0
+#define K2_FC_ENV_OVERRIDE override
+struct Env;
+using EnvT = Env;
+#endif
+
 struct Env {
-    virtual std::uint32_t now_ms() { return 0; }
-    virtual int vbus_mv() { return -1; }       // measured VBUS, < 0 when unknown
-    virtual int dp_mv() { return -1; }
-    virtual int dm_mv() { return -1; }
-    virtual int ceiling_mv() { return 0; }     // power::max_request_mv(); 0 = nothing may be triggered
-    virtual link::Reason inline_reason() { return link::Reason::None; }   // k2::link::inline_now()
+    K2_FC_ENV_VIRTUAL std::uint32_t now_ms() { return 0; }
+    K2_FC_ENV_VIRTUAL int vbus_mv() { return -1; }       // measured VBUS, < 0 when unknown
+    K2_FC_ENV_VIRTUAL int dp_mv() { return -1; }
+    K2_FC_ENV_VIRTUAL int dm_mv() { return -1; }
+    K2_FC_ENV_VIRTUAL int ceiling_mv() { return 0; }     // power::max_request_mv(); 0 = nothing may be triggered
+    K2_FC_ENV_VIRTUAL link::Reason inline_reason() { return link::Reason::None; }   // k2::link::inline_now()
     // Only the source's own unanswered caps behind the K2 (k2::link::silent_caps_only_now()): the one inline case a VOOC-family
     // start may override, and only when its caller allowed inline.
-    virtual bool silent_caps_only() { return false; }
+    K2_FC_ENV_VIRTUAL bool silent_caps_only() { return false; }
     // The HID-cable loop 5 V lock (k2::loopguard::locked()): no target above kLockMv starts or is retargeted to (OverLimit),
     // and a running session above it, or with VBUS above kLockVbusMv, is aborted with OverLimit (both lines to 0 V).
-    virtual bool hv_locked() { return false; }
-    virtual void set_dp(Drive) {}
-    virtual void set_dm(Drive) {}
-    virtual void play(std::span<const Step>) {}   // blocking timed list
+    K2_FC_ENV_VIRTUAL bool hv_locked() { return false; }
+    K2_FC_ENV_VIRTUAL void set_dp(Drive) {}
+    K2_FC_ENV_VIRTUAL void set_dm(Drive) {}
+    K2_FC_ENV_VIRTUAL void play(std::span<const Step>) {}   // blocking timed list
     // One ACCP/AFC wire exchange: ping, tx bytes, ping, rx bytes (rx may be empty). False when the
     // charger did not answer the ping or the reply failed its checks.
-    virtual bool xfer(std::span<const std::uint8_t>, std::span<std::uint8_t>) { return false; }
+    K2_FC_ENV_VIRTUAL bool xfer(std::span<const std::uint8_t>, std::span<std::uint8_t>) { return false; }
     // The same exchange tried exactly once (the hardware xfer() repeats it up to three times back to back). AFC uses this one: a
     // missed slave ping is retried by the engine after the lines have sat low, not in a tight loop.
-    virtual bool xfer_once(std::span<const std::uint8_t> tx, std::span<std::uint8_t> rx) { return xfer(tx, rx); }
+    K2_FC_ENV_VIRTUAL bool xfer_once(std::span<const std::uint8_t> tx, std::span<std::uint8_t> rx) { return xfer(tx, rx); }
     // One line per AFC exchange: n counts the session's exchanges from 1, tx is the command byte, rx the byte heard (-1 when the
     // exchange failed), vbus_mv the VBUS sample right after it.
-    virtual void log_afc(int /*n*/, std::uint8_t /*tx*/, int /*rx*/, int /*vbus_mv*/) {}
+    K2_FC_ENV_VIRTUAL void log_afc(int /*n*/, std::uint8_t /*tx*/, int /*rx*/, int /*vbus_mv*/) {}
     // The AFC settle ended: the highest D- level read while D+ sat at 0.6 V (0 = no BC1.2 short seen), D- now, ms waited.
-    virtual void log_afc_settle(int /*short_mv*/, int /*dm_mv*/, int /*waited_ms*/) {}
-    virtual void log_reg(std::uint8_t /*reg*/, std::uint8_t /*value*/) {}   // informational register reads
-    virtual void log_qc3(int /*vbus_mv*/, int /*pending_mv*/, int /*step_mv*/, int /*n*/) {}   // one line per QC3 pulse batch
-    virtual void log_qc3_floor(int /*floor_mv*/, int /*target_mv*/) {}   // QC3 down pulses stopped moving VBUS above the target
-    virtual void log_qc3_coarse(int /*step_mv*/) {}   // a QC3+ session whose pulses move VBUS by QC3-sized steps (ends as no response)
-    virtual void log_write(std::uint8_t /*reg*/, std::uint8_t /*value*/, bool /*acked*/) {}   // each register write and whether it was ACKed
-    virtual void log_scp_join(bool /*fell_back*/, int /*vbus_mv*/) {}   // join_scp() began (false) / fell back to a fresh start (true)
-    virtual void log_scp_floor(int /*floor_mv*/, int /*target_mv*/) {}
-    virtual void log_plus_coarse(int /*step_mv*/) {}   // a QC3+ session's charger moved in a QC3-sized step (the smallest one so far)   // an SCP down set held above its band: the output's floor
+    K2_FC_ENV_VIRTUAL void log_afc_settle(int /*short_mv*/, int /*dm_mv*/, int /*waited_ms*/) {}
+    K2_FC_ENV_VIRTUAL void log_reg(std::uint8_t /*reg*/, std::uint8_t /*value*/) {}   // informational register reads
+    K2_FC_ENV_VIRTUAL void log_qc3(int /*vbus_mv*/, int /*pending_mv*/, int /*step_mv*/, int /*n*/) {}   // one line per QC3 pulse batch
+    K2_FC_ENV_VIRTUAL void log_qc3_floor(int /*floor_mv*/, int /*target_mv*/) {}   // QC3 down pulses stopped moving VBUS above the target
+    K2_FC_ENV_VIRTUAL void log_qc3_coarse(int /*step_mv*/) {}   // a QC3+ session whose pulses move VBUS by QC3-sized steps (ends as no response)
+    K2_FC_ENV_VIRTUAL void log_write(std::uint8_t /*reg*/, std::uint8_t /*value*/, bool /*acked*/) {}   // each register write and whether it was ACKed
+    K2_FC_ENV_VIRTUAL void log_scp_join(bool /*fell_back*/, int /*vbus_mv*/) {}   // join_scp() began (false) / fell back to a fresh start (true)
+    K2_FC_ENV_VIRTUAL void log_scp_floor(int /*floor_mv*/, int /*target_mv*/) {}
+    K2_FC_ENV_VIRTUAL void log_plus_coarse(int /*step_mv*/) {}   // a QC3+ session's charger moved in a QC3-sized step (the smallest one so far)   // an SCP down set held above its band: the output's floor
     // VOOC: one adapter command frame (9 bits: 8 command bits + a trailing 0, D+ clocked) or -1 when none
     // arrived within the timeout. There is no transmit: the engine answers nothing (operator rule 2026-11-11).
-    virtual int vooc_rx(std::uint32_t /*timeout_us*/) { return -1; }
+    K2_FC_ENV_VIRTUAL int vooc_rx(std::uint32_t /*timeout_us*/) { return -1; }
     // UFCS over USART2: ufcs_open() runs the D+/D- handshake and claims the UART (false when the
     // handshake got no answer); ufcs_send() writes one frame; ufcs_recv() moves the bytes received so
     // far into the buffer without blocking; ufcs_close() releases the UART. reset_bus() also closes it.
-    virtual bool ufcs_open() { return false; }
+    K2_FC_ENV_VIRTUAL bool ufcs_open() { return false; }
     // The same open as steps (k2/fastcharge/ufcs_hs.hpp), one per poll while the engine sits in UfcsOpen: `begin` on the first
     // call of a session, Pending until the handshake is up and the UART claimed (Up) or every attempt failed (Failed).
     // ufcs_open_cancel() drops a handshake still running (the session ended under it). The default runs ufcs_open() at once.
-    virtual ufcs::HsStep ufcs_open_step(bool /*begin*/) { return ufcs_open() ? ufcs::HsStep::Up : ufcs::HsStep::Failed; }
-    virtual void ufcs_open_cancel() {}
-    virtual bool ufcs_send(std::span<const std::uint8_t>) { return false; }
-    virtual std::size_t ufcs_recv(std::span<std::uint8_t>) { return 0; }
-    virtual void ufcs_close() {}
+    K2_FC_ENV_VIRTUAL ufcs::HsStep ufcs_open_step(bool /*begin*/) { return ufcs_open() ? ufcs::HsStep::Up : ufcs::HsStep::Failed; }
+    K2_FC_ENV_VIRTUAL void ufcs_open_cancel() {}
+    K2_FC_ENV_VIRTUAL bool ufcs_send(std::span<const std::uint8_t>) { return false; }
+    K2_FC_ENV_VIRTUAL std::size_t ufcs_recv(std::span<std::uint8_t>) { return 0; }
+    K2_FC_ENV_VIRTUAL void ufcs_close() {}
     // The runtime frame/timing tuner (k2/fastcharge/ufcs_tune.hpp); the default is the published standard format.
-    virtual const ufcs::Tuner& ufcs_tuner() { return ufcs::kDefaultTuner; }
+    K2_FC_ENV_VIRTUAL const ufcs::Tuner& ufcs_tuner() { return ufcs::kDefaultTuner; }
     // UFCS wire diagnostics (log only, they never change what the engine decides): bytes the receiver
     // dropped (`held` is the whole accumulator, `used` how many of it went, `why` the parse verdict),
     // each decoded frame, and each retransmit (`what` names the phase, `pending` is the partial
     // frame still waiting in the accumulator).
-    virtual void log_ufcs_drop(std::span<const std::uint8_t> /*held*/, std::size_t /*used*/, ufcs::Why /*why*/) {}
-    virtual void log_ufcs_frame(const ufcs::Frame&) {}
-    virtual void log_ufcs_echo() {}   // the session ends: only our own frames came back (D+/D- shorted)
-    virtual void log_ufcs_retry(const char* /*what*/, int /*try_no*/, std::span<const std::uint8_t> /*pending*/) {}
-    virtual void log_ufcs_exit(bool /*acked*/, std::uint32_t /*ms*/, int /*vbus_mv*/) {}   // the Exit_UFCS_Mode wait ended
-    virtual void log_ufcs_busy_retry(std::uint32_t /*ms*/) {}   // a Request refused as busy goes out again after this wait
+    K2_FC_ENV_VIRTUAL void log_ufcs_drop(std::span<const std::uint8_t> /*held*/, std::size_t /*used*/, ufcs::Why /*why*/) {}
+    K2_FC_ENV_VIRTUAL void log_ufcs_frame(const ufcs::Frame&) {}
+    K2_FC_ENV_VIRTUAL void log_ufcs_echo() {}   // the session ends: only our own frames came back (D+/D- shorted)
+    K2_FC_ENV_VIRTUAL void log_ufcs_retry(const char* /*what*/, int /*try_no*/, std::span<const std::uint8_t> /*pending*/) {}
+    K2_FC_ENV_VIRTUAL void log_ufcs_exit(bool /*acked*/, std::uint32_t /*ms*/, int /*vbus_mv*/) {}   // the Exit_UFCS_Mode wait ended
+    K2_FC_ENV_VIRTUAL void log_ufcs_busy_retry(std::uint32_t /*ms*/) {}   // a Request refused as busy goes out again after this wait
     // VIVO uses the same UART calls; vivo_open() only claims the UART with D+/D- high-Z (there
     // is no D+/D- handshake for it). False when the UART could not be claimed.
-    virtual bool vivo_open() { return false; }
-    virtual void reset_bus() {}                   // both lines to 0 V now, passive idle after 500 ms
-    virtual bool reset_busy() { return false; }
-    virtual void idle_bus() {}                    // both lines to the passive idle now (the ACCP timeout exit: no 0 V step)
+    K2_FC_ENV_VIRTUAL bool vivo_open() { return false; }
+    K2_FC_ENV_VIRTUAL void reset_bus() {}                   // both lines to 0 V now, passive idle after 500 ms
+    K2_FC_ENV_VIRTUAL bool reset_busy() { return false; }
+    K2_FC_ENV_VIRTUAL void idle_bus() {}                    // both lines to the passive idle now (the ACCP timeout exit: no 0 V step)
     // One line per ACCP (FCP / SCP) session exit: the 700 ms timeout exit or the 0 V bus reset, VBUS now, ms since the stop.
-    virtual void log_accp_exit(bool /*timeout*/, int /*vbus_mv*/, std::uint32_t /*ms*/) {}
+    K2_FC_ENV_VIRTUAL void log_accp_exit(bool /*timeout*/, int /*vbus_mv*/, std::uint32_t /*ms*/) {}
 
 protected:
     ~Env() = default;
@@ -180,9 +196,59 @@ struct Caps {
 void accp_exit_set(std::uint8_t mode);
 std::uint8_t accp_exit_mode();
 
+#ifdef __arm__
+}  // namespace k2::fc
+namespace k2::fctrig {
+struct HwEnv final {
+    const ufcs::Tuner& ufcs_tuner();
+    std::uint32_t now_ms();
+    int vbus_mv();
+    int dp_mv();
+    int dm_mv();
+    int ceiling_mv();
+    link::Reason inline_reason();
+    bool silent_caps_only();
+    bool hv_locked();
+    void set_dp(fc::Drive d);
+    void set_dm(fc::Drive d);
+    void play(std::span<const fc::Step> s);
+    bool xfer(std::span<const std::uint8_t> tx, std::span<std::uint8_t> rx);
+    bool xfer_once(std::span<const std::uint8_t> tx, std::span<std::uint8_t> rx);
+    void log_afc(int n, std::uint8_t tx, int rx, int vbus_mv);
+    void log_afc_settle(int short_mv, int dm_mv, int waited_ms);
+    void log_reg(std::uint8_t reg, std::uint8_t value);
+    void log_qc3(int vbus_mv, int pending_mv, int step_mv, int n);
+    void log_qc3_floor(int floor_mv, int target_mv);
+    void log_qc3_coarse(int step_mv);
+    void log_plus_coarse(int step_mv);
+    void log_scp_floor(int floor_mv, int target_mv);
+    void log_scp_join(bool fell_back, int vbus_mv);
+    void log_write(std::uint8_t reg, std::uint8_t value, bool acked);
+    int vooc_rx(std::uint32_t timeout_us);
+    ufcs::HsStep ufcs_open_step(bool begin);
+    void ufcs_open_cancel();
+    bool vivo_open();
+    bool ufcs_send(std::span<const std::uint8_t> tx);
+    std::size_t ufcs_recv(std::span<std::uint8_t> out);
+    void ufcs_close();
+    void log_ufcs_drop(std::span<const std::uint8_t> held, std::size_t used, ufcs::Why why);
+    void log_ufcs_frame(const ufcs::Frame& f);
+    void log_ufcs_busy_retry(std::uint32_t ms);
+    void log_ufcs_exit(bool acked, std::uint32_t ms, int vbus_mv);
+    void log_ufcs_echo();
+    void log_ufcs_retry(const char* what, int try_no, std::span<const std::uint8_t> pending);
+    void reset_bus();
+    bool reset_busy();
+    void idle_bus();
+    void log_accp_exit(bool timeout, int vbus_mv, std::uint32_t ms);
+};
+}  // namespace k2::fctrig
+namespace k2::fc {
+#endif
+
 class Engine {
 public:
-    explicit Engine(Env& env) : env_(env) {}
+    explicit Engine(EnvT& env) : env_(env) {}
 
     // Begin a trigger; Fail::None when accepted. Refusals leave the pins untouched. `allow_inline`
     // overrides the guard against a PD contract or a load behind the K2; it never replaces `confirmed`.
@@ -348,72 +414,80 @@ private:
     Fail admit(Proto p, int& target_mv, bool confirmed) const;   // start()'s first refusals: busy, then validate()
     int guard_mv() const;
 
-    Env& env_;
+    EnvT& env_;
+    // Scalars grouped by access width (u8/bool < 32 B, u32/int < 128 B) for 16-bit Thumb-1 offsets; arrays/structs last.
     bool busy_ K2_BSS_INIT(false);           // poll() or service_hs() is running: the other one (reached through a draw) does nothing
     State state_ K2_BSS_INIT(State::Idle);
     Proto proto_ K2_BSS_INIT(Proto::Qc2);
     Fail fail_ K2_BSS_INIT(Fail::None);
     Phase phase_ K2_BSS_INIT(Phase::Off);
-    std::array<Action, 24> script_ K2_BSS_ZERO;
-    std::size_t script_n_ K2_BSS_INIT(0), script_i_ K2_BSS_INIT(0);
-    int afc_n_ K2_BSS_INIT(0);               // AFC exchanges of this session (the log's n)
     bool afc_retried_ K2_BSS_INIT(false);    // the one retry of an unanswered first AFC exchange was used
     bool afc_short_seen_ K2_BSS_INIT(false); // the settle has judged D- once (qc::afc_ping_due)
-    int sends_ K2_BSS_INIT(0), ok_sends_ K2_BSS_INIT(0), wake_i_ K2_BSS_INIT(0), keep_fail_ K2_BSS_INIT(0), adapter_mv_ K2_BSS_INIT(0), adapter_ma_ K2_BSS_INIT(0);
-    // AFC / FCP / SCP: the charger answered the protocol itself (a CRC-valid ACCP frame or an AFC byte exchange). Until it has,
-    // a failure of the session says "this charger does not speak it" (see abort()), whatever VBUS did: QC-only banks move VBUS
-    // on the D+/D- levels alone.
     bool acked_ K2_BSS_INIT(false);
-    bool unacked_handshake() const { return !acked_ && (proto_ == Proto::Afc || proto_ == Proto::Fcp || proto_ == Proto::Scp); }
-    int scp_ma_ = accp::kScpInitMa;
-    int ufcs_ma_ K2_BSS_INIT(0);   // UFCS Request current, 0 = ufcs::kNoCableMa
-    int keep_i_ K2_BSS_INIT(0), vooc_tries_ K2_BSS_INIT(0), vooc_frames_ K2_BSS_INIT(0);
     std::uint8_t vooc_ident_ K2_BSS_INIT(0);   // VOOC: wakes sent, frames heard (not all ones)
-    std::array<std::uint8_t, ufcs::kFrameMax> ux_ K2_BSS_ZERO;          // UFCS receive accumulator
     std::uint8_t ux_n_ K2_BSS_INIT(0), ux_drop_ K2_BSS_INIT(0);        // bytes held / bytes to drop (both below ufcs::kFrameMax)
-    Caps caps_ K2_BSS_ZERO;                                // what the adapter / source said about itself (see caps())
-    std::array<std::uint8_t, 8> scp_lim_ K2_BSS_ZERO;      // SCP limit registers 0x90..0x97 as read in this session
-    void patch_scp_current();
     bool inline_ok_ K2_BSS_INIT(false);   // start() was allowed to run inline (the charger test's own PD-silent start)
     bool rb_seen_ K2_BSS_INIT(false);   // SCP: the set readback was read since the level's writes (the band waits for it)
     bool keep_ K2_BSS_INIT(false), held_ K2_BSS_INIT(false);   // keep(): hold an SCP session at its Detected / NoChange / SetIgnored end; held_: it is held now
     bool scp_read_ K2_BSS_INIT(false), scp_on_ K2_BSS_INIT(false);   // this session read the adapter's registers / wrote the enable and init
     bool joined_ K2_BSS_INIT(false);   // an SCP session joined from FCP whose type read has not answered yet (join_scp)
     std::uint8_t join_w_ K2_BSS_INIT(0);   // FCP writes (Vout 5 V, enable) still to go before the joined SCP script
-    void scp_fresh_start();
-    int scp_iset_ma_ K2_BSS_INIT(0);                                  // the current limit written last
-    std::uint32_t hold_ms_ K2_BSS_INIT(0);                            // when the hold began
-    std::uint32_t exit_ms_ K2_BSS_INIT(0);                            // when the ACCP timeout exit began (the log's "after")
     bool accp_quiet_ K2_BSS_INIT(false);   // the last release was the timeout exit: the lines sit passive, a repeated stop() must not reset them
-    std::uint32_t join_base_ms_ K2_BSS_INIT(0);   // when the join's output came back to vSafe5V (0 = not there): the baseline before SCP
-    void hold_poll(std::uint32_t now);
     std::uint8_t uid_ K2_BSS_INIT(0);                       // message number of our next message (0..15); the source's ACK moves it on
-    std::array<std::uint8_t, 14> utx_ K2_BSS_ZERO;         // the message sent last that is still waiting for its ACK (kept for the retransmit; a Request is the longest, 14 bytes)
     std::uint8_t utx_n_ K2_BSS_INIT(0);                     // its length, 0 = nothing outstanding
     UKind utx_kind_ K2_BSS_INIT(UKind::Main);
     std::uint8_t utx_id_ K2_BSS_INIT(0);
-    std::uint32_t utx_ms_ K2_BSS_INIT(0);                   // when it went out (last time)
     std::uint8_t uretx_ K2_BSS_INIT(0);                     // retransmits of it so far
     bool uwait_ K2_BSS_INIT(false);                         // the main message was ACKed: its answer is due at due_ms_
     bool usoft_ K2_BSS_INIT(false);                         // a Soft_Reset was already spent on this negotiation
     bool usrst_ K2_BSS_INIT(false);                         // the source's Soft_Reset was already answered with a new opening since the last Power_Ready
     UPend upend_ K2_BSS_INIT(UPend::None);
-    std::uint32_t upend_ms_ K2_BSS_INIT(0);
-    ufcs::Pick upk_ K2_BSS_ZERO;                           // the Request (re)sent by the engine
     bool uref_ K2_BSS_INIT(false);                          // a Refuse is owed to the source (unsupported request)
     std::uint8_t uref_id_ K2_BSS_INIT(0), uref_type_ K2_BSS_INIT(0), uref_cmd_ K2_BSS_INIT(0), uref_reason_ K2_BSS_INIT(0);
-    std::uint32_t uref_ms_ K2_BSS_INIT(0);
     bool usrc_valid_ K2_BSS_INIT(false), usrc_data_ K2_BSS_INIT(false);   // the last source message handled, to tell a retransmission from a new message
     std::uint8_t usrc_id_ K2_BSS_INIT(0), usrc_cmd_ K2_BSS_INIT(0);
-    std::size_t vi_ K2_BSS_INIT(0);                       // VIVO: next sequence frame
-    int vreq_ K2_BSS_INIT(0);                               // VIVO: voltage in the last command-3 frame
     bool vheard_ K2_BSS_INIT(false);
-    int utries_ K2_BSS_INIT(0);
     bool ubusy_retried_ K2_BSS_INIT(false);                 // this Request was already refused as busy once and sent again
     bool uart_up_ K2_BSS_INIT(false);
     bool uopen_ K2_BSS_INIT(false);   // a stepped UFCS handshake is running (ufcs_open_step): an end of the session cancels it
     bool uecho_ K2_BSS_INIT(false), uheard_ K2_BSS_INIT(false);        // UFCS: our own last frame came back verbatim / a frame addressed to the sink arrived
+    bool qc3_learned_ K2_BSS_INIT(false);
+    bool qc3_down_seen_ K2_BSS_INIT(false);                 // a down batch of this session moved VBUS (the charger answers down pulses)
+    bool reset_seen_ K2_BSS_INIT(false);
+    std::uint32_t due_ms_ K2_BSS_INIT(0), phase_ms_ K2_BSS_INIT(0), change_ms_ K2_BSS_INIT(0), band_ms_ K2_BSS_INIT(0), lost_ms_ K2_BSS_INIT(0);
+    std::size_t script_n_ K2_BSS_INIT(0), script_i_ K2_BSS_INIT(0);
+    int afc_n_ K2_BSS_INIT(0);               // AFC exchanges of this session (the log's n)
+    int sends_ K2_BSS_INIT(0), ok_sends_ K2_BSS_INIT(0), wake_i_ K2_BSS_INIT(0), keep_fail_ K2_BSS_INIT(0), adapter_mv_ K2_BSS_INIT(0), adapter_ma_ K2_BSS_INIT(0);
+    int scp_ma_ = accp::kScpInitMa;
+    int ufcs_ma_ K2_BSS_INIT(0);   // UFCS Request current, 0 = ufcs::kNoCableMa
+    int keep_i_ K2_BSS_INIT(0), vooc_tries_ K2_BSS_INIT(0), vooc_frames_ K2_BSS_INIT(0);
+    int scp_iset_ma_ K2_BSS_INIT(0);                                  // the current limit written last
+    std::uint32_t hold_ms_ K2_BSS_INIT(0);                            // when the hold began
+    std::uint32_t exit_ms_ K2_BSS_INIT(0);                            // when the ACCP timeout exit began (the log's "after")
+    std::uint32_t join_base_ms_ K2_BSS_INIT(0);   // when the join's output came back to vSafe5V (0 = not there): the baseline before SCP
+    std::uint32_t utx_ms_ K2_BSS_INIT(0);                   // when it went out (last time)
+    std::uint32_t upend_ms_ K2_BSS_INIT(0);
+    std::uint32_t uref_ms_ K2_BSS_INIT(0);
+    std::size_t vi_ K2_BSS_INIT(0);                       // VIVO: next sequence frame
+    int vreq_ K2_BSS_INIT(0);                               // VIVO: voltage in the last command-3 frame
+    int utries_ K2_BSS_INIT(0);
     std::uint32_t ulast_rx_ K2_BSS_INIT(0);
+    int target_mv_ K2_BSS_INIT(0), applied_mv_ = 5000, prev_mv_ = 5000, entry_mv_ K2_BSS_INIT(0), reached_mv_ K2_BSS_INIT(0), dm0_mv_ K2_BSS_INIT(0), qc3_pending_mv_ K2_BSS_INIT(0), qc3_seen_mv_ K2_BSS_INIT(0), qc3_step_mv_ K2_BSS_INIT(0), qc3_base_mv_ K2_BSS_INIT(0), qc3_cmd_n_ K2_BSS_INIT(0);
+    int qc3_down_mv_ K2_BSS_INIT(0);                        // QC3+: the step learnt from down batches (0 = none yet)
+    int plus_coarse_mv_ K2_BSS_INIT(0);                     // QC3+: the smallest QC3-sized move seen this session (0 = 20 mV steps)
+    int qc3_floor_mv_ K2_BSS_INIT(0), qc3_step_prev_ K2_BSS_INIT(0);   // the floor found (0 = none); the step before the last learn
+    int qc3_nomove_ K2_BSS_INIT(0);                         // pulses commanded in a row without VBUS moving (QC3+ "no response")
+    int qc3_dead_ K2_BSS_INIT(0);                           // settled up batches in a row that left VBUS in the 12 V band unmoved (a Class A top)
+    std::uint32_t qc3_sent_ms_ K2_BSS_INIT(0);              // the last batch, or the last move of 2 x kQc3MoveMv off qc3_still_mv_
+    int qc3_still_mv_ K2_BSS_INIT(0);                       // where VBUS sat at qc3_sent_ms_ (wander inside +-30 mV is no move)
+    int scp_floor_mv_ K2_BSS_INIT(0), scp_still_mv_ K2_BSS_INIT(0);   // SCP: the output floor found (0 = none); where VBUS has sat since
+    std::uint32_t scp_still_ms_ K2_BSS_INIT(0);             // ... this time (0 = not above a down target)
+    std::uint32_t reset_ms_ K2_BSS_INIT(0);                 // when the last session released the lines (both at 0 V)
+    bool unacked_handshake() const { return !acked_ && (proto_ == Proto::Afc || proto_ == Proto::Fcp || proto_ == Proto::Scp); }
+    bool below_floor() const { return qc3_floor_mv_ && target_mv_ < qc3_floor_mv_ - qc::kBandBelowMv; }   // held at the QC3 floor
+    void patch_scp_current();
+    void scp_fresh_start();
+    void hold_poll(std::uint32_t now);
     void rx_shift(std::size_t n);
     void hsb_poll(std::uint32_t now);
     void afc_poll(std::uint32_t now);
@@ -423,25 +497,15 @@ private:
     void qc3_name_floor(int vbus);
     int qc3plus_down(int vbus, int total);
     void plus_coarse(int mv);
-    bool below_floor() const { return qc3_floor_mv_ && target_mv_ < qc3_floor_mv_ - qc::kBandBelowMv; }   // held at the QC3 floor
     void vooc_wake();
     std::array<std::uint8_t, 4> keep_raw_ K2_BSS_ZERO;
-    int target_mv_ K2_BSS_INIT(0), applied_mv_ = 5000, prev_mv_ = 5000, entry_mv_ K2_BSS_INIT(0), reached_mv_ K2_BSS_INIT(0), dm0_mv_ K2_BSS_INIT(0), qc3_pending_mv_ K2_BSS_INIT(0), qc3_seen_mv_ K2_BSS_INIT(0), qc3_step_mv_ K2_BSS_INIT(0), qc3_base_mv_ K2_BSS_INIT(0), qc3_cmd_n_ K2_BSS_INIT(0);
-    bool qc3_learned_ K2_BSS_INIT(false);
-    bool qc3_down_seen_ K2_BSS_INIT(false);                 // a down batch of this session moved VBUS (the charger answers down pulses)
-    int qc3_down_mv_ K2_BSS_INIT(0);                        // QC3+: the step learnt from down batches (0 = none yet)
-    int plus_coarse_mv_ K2_BSS_INIT(0);                     // QC3+: the smallest QC3-sized move seen this session (0 = 20 mV steps)
-    int qc3_floor_mv_ K2_BSS_INIT(0), qc3_step_prev_ K2_BSS_INIT(0);   // the floor found (0 = none); the step before the last learn
+    std::array<std::uint8_t, 8> scp_lim_ K2_BSS_ZERO;      // SCP limit registers 0x90..0x97 as read in this session
+    std::array<std::uint8_t, 14> utx_ K2_BSS_ZERO;         // the message sent last that is still waiting for its ACK (kept for the retransmit; a Request is the longest, 14 bytes)
+    ufcs::Pick upk_ K2_BSS_ZERO;                           // the Request (re)sent by the engine
     qc::Settle qc3_settle_;                      // is VBUS stable since the last batch?
-    int qc3_nomove_ K2_BSS_INIT(0);                         // pulses commanded in a row without VBUS moving (QC3+ "no response")
-    int qc3_dead_ K2_BSS_INIT(0);                           // settled up batches in a row that left VBUS in the 12 V band unmoved (a Class A top)
-    std::uint32_t qc3_sent_ms_ K2_BSS_INIT(0);              // the last batch, or the last move of 2 x kQc3MoveMv off qc3_still_mv_
-    int qc3_still_mv_ K2_BSS_INIT(0);                       // where VBUS sat at qc3_sent_ms_ (wander inside +-30 mV is no move)
-    int scp_floor_mv_ K2_BSS_INIT(0), scp_still_mv_ K2_BSS_INIT(0);   // SCP: the output floor found (0 = none); where VBUS has sat since
-    std::uint32_t scp_still_ms_ K2_BSS_INIT(0);             // ... this time (0 = not above a down target)
-    std::uint32_t reset_ms_ K2_BSS_INIT(0);                 // when the last session released the lines (both at 0 V)
-    bool reset_seen_ K2_BSS_INIT(false);
-    std::uint32_t due_ms_ K2_BSS_INIT(0), phase_ms_ K2_BSS_INIT(0), change_ms_ K2_BSS_INIT(0), band_ms_ K2_BSS_INIT(0), lost_ms_ K2_BSS_INIT(0);
+    std::array<std::uint8_t, ufcs::kFrameMax> ux_ K2_BSS_ZERO;          // UFCS receive accumulator
+    Caps caps_ K2_BSS_ZERO;                                // what the adapter / source said about itself (see caps())
+    std::array<Action, 24> script_ K2_BSS_ZERO;
 };
 
 }  // namespace k2::fc

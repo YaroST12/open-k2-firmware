@@ -586,21 +586,10 @@ private:
 #endif
     void on_unhandled_ext(std::uint16_t header, std::span<const std::uint8_t> payload);
 
+    // Scalars grouped by access width (u8/bool < 32 B, u32/ptr < 128 B) for Thumb-1 offsets; big structs last.
     bool never_hard_reset_ = false;
     bool hv_lock_ = false;
-    const SourceCaps* caps_ = nullptr;
-    const SourceCaps* info_ = nullptr;      // informational EPR list target (never the live caps)
-    std::uint32_t info_deadline_ = 0;
-    std::uint32_t pps_deadline_ = 0;        // request_pps_status(): the answer window's end
-    std::uint32_t cap_mv_ = kVsafe5vMv;
-    SinkStatus st_;
-    PpsAnswer pps_;
-    Choice want_;               // the held choice
-    Plan plan_;                 // the request in flight / the contract
-    Plan contract_plan_;        // the last accepted contract (PS_RDY): plan_ again when a new level is refused (fail_keep_release)
     std::uint8_t rev_ = 2;
-    std::uint32_t deadline_ = 0, next_keepalive_ = 0, ready_at_ = 0, retry_at_ = 0, abort_at_ = 0;
-    std::uint32_t descent_ms_ = kDescentMs;   // the hold guard's descent window for the contract set at ready_at_
     std::uint8_t wait_retries_ = 0, tx_retries_ = 0;
     bool retry_pending_ = false;
     bool epr_get_sent_ = false;
@@ -608,86 +597,83 @@ private:
     bool sce_ask_ = false;      // our Get_Source_Cap_Extended is the last ask: a Not_Supported answers it (SinkStatus::sce_refusals)
     bool get_cap_sent_ = false; // our Get_Source_Cap is out: the next Source_Capabilities answers it (not unsolicited in EPR mode)
     bool refresh_pending_ = false;   // request_source_caps(): its answer window is open until refresh_deadline_ (get_cap_sent_ is set with it)
-    std::uint32_t refresh_deadline_ = 0;
     bool contract_ = false;     // a PS_RDY was seen for plan_
     bool sr_wait_ = false;      // a Soft_Reset is out: ask for the caps at sr_at_ if the source has not sent them
-    std::uint32_t sr_at_ = 0;
     SinkResult abort_result_ = SinkResult::Ok;
     bool accepted_ = false;      // Accept seen for the abort request
-    // A release arrived while another Request was in flight: one Request at a time (USB PD forbids a second before the
-    // PS_RDY / Reject), so the release waits and goes out when that one is over (settle_release).
     bool release_pending_ = false;
     bool verify_ = false;                  // a release's PS_RDY is in and VBUS is still to be confirmed (status().verifying)
     std::uint8_t verify_tries_ = 0;        // 5 V Requests repeated so far because VBUS stayed up
-    std::uint32_t verify_at_ = 0;          // the PS_RDY the window counts from
-    std::int32_t vref_mv_ = 0;             // lowest sample of the verify descent
-    std::uint32_t vref_at_ = 0;            // when vref_mv_ last improved by kFallStepMv
     bool vref_set_ = false;
-    std::int32_t vbus_mv_ = 0;             // latest sample from on_vbus
-    std::uint32_t vbus_at_ = 0;
     bool vbus_seen_ = false;
-    std::int32_t ref_mv_ = 0;    // lowest VBUS sample of the current descent
-    std::uint32_t ref_at_ = 0;   // when ref_mv_ last improved by kFallStepMv
     bool tracking_ = false;
     bool vbus_external_ = false;   // set_vbus_external()
-    std::int32_t down_ref_mv_ = 0;   // the down-step band dwell: the first in-band sample, and when the dwell began
-    std::uint32_t down_at_ = 0;
     bool down_set_ = false;
     bool fresh_ = false;         // a new target: the settle timer restarts at PS_RDY
     bool epr_caps_seen_ = false;
-    std::uint32_t next_epr_ka_ = 0, get_cap_at_ = 0, retx_at_ = 0;
     KaSilence ka_silence_ = KaSilence::Off;   // silence_keepalive()
-    std::uint32_t ka_silence_until_ = 0;
     bool retx_pending_ = false;
-    TxMsg last_tx_;
-    TxMsg tx_;
     bool tx_pending_ = false;
     bool gives_sink_cap_ = true;
     bool answers_sop_ = true;
     bool sink_cap_pending_ = false;   // a Get_Sink_Cap answer waits; it has its own slot so it never displaces a Request
     std::uint8_t override_n_ = 0;               // words in override_pdos_ (set_sink_cap_override)
-    const std::uint32_t* override_pdos_ = nullptr;
-    const std::uint32_t* epr_pdos_ = nullptr;   // the twin's EPR objects (set_sink_epr_override)
     std::uint8_t epr_n_ = 0;
     SinkCapExtMode sink_cap_ext_mode_ = SinkCapExtMode::Skedb;
     bool skedb_sent_ = false, caps_after_skedb_ = false;
     bool sink_cap_ext_pending_ = false;   // a Get_Sink_Cap_Extended answer waits (own slot, as above)
-    // The answer to a source's request (a swap's Reject, Not_Supported, Revision, EPR_Sink_Capabilities, a VDM NAK) waits in its
-    // own slot, as above: one request is answered at a time, and the answer never displaces a queued Request.
-    TxMsg ans_;
     bool ans_pending_ = false;
-    std::array<std::uint8_t, 3> swaps_rx_{};
-
-    // Xiaomi Mi Turbo Charge authentication (SVID 0x2717) state
     bool xiaomi_authed_ = false;      // auth completed, 20V+ PPS should be available
-    bool source_has_xiaomi_svid_ = false;  // the SOURCE is Xiaomi-family: its SVIDs ACK listed 0x2717 or it sent a 0x2717 VDM (never its Discover SVIDs REQUEST)
+    bool source_has_xiaomi_svid_ = false;  // the SOURCE is Xiaomi-family: its SVIDs ACK listed 0x2717 or it sent a 0x2717 VDM
     std::uint8_t xiaomi_cmd_ = 0;     // current Xiaomi command being processed
     std::uint8_t mi_key_ = mi::kActiveKeyIndex;   // active usbpd_secret index (preserved across detach/resets)
-    bool source_asked_identity_ = false;   // the source sent a Discover Identity REQ: our ACK's product VDO feeds the auth digest's adapter_id
-    std::uint32_t xiaomi_adapter_id_ = 0;  // adapter_id picked from the charger's 0x27170205 answer (primary until one matches)
+    bool source_asked_identity_ = false;   // the source sent a Discover Identity REQ
     bool discover_svids_sent_ = false;    // we have sent Discover SVIDs REQ in this session
-    // send Discover SVIDs once after the contract settles; default ON since the sink-initiated
-    // Xiaomi opener (2026-11-04, CUKTECH C1) broke the old deadlock - the SVIDs ACK now arms
-    // the auth chain instead of leaving both sides waiting
     bool proactive_discover_ = true;
-    // Sink-initiated chain opener: 1-DO 0x27170101,
-    // queued on the SVIDs exchange that showed 0x2717, paced, sent on SOP once per contract.
     bool xiaomi_opener_pending_ = false;  // waiting for the pacing delay
     bool xiaomi_opener_sent_ = false;     // the opener went out this contract
+    enum class Deferred : std::uint8_t { None, Request, EprEnter } deferred_ = Deferred::None;
+    bool discover_svids_pending_ = false;  // proactive SVIDs REQ waiting for its pacing delay
+    std::array<std::uint8_t, 3> swaps_rx_{};
+    const SourceCaps* caps_ = nullptr;
+    const SourceCaps* info_ = nullptr;      // informational EPR list target (never the live caps)
+    const std::uint32_t* override_pdos_ = nullptr;
+    const std::uint32_t* epr_pdos_ = nullptr;   // the twin's EPR objects (set_sink_epr_override)
+    std::uint32_t info_deadline_ = 0;
+    std::uint32_t pps_deadline_ = 0;        // request_pps_status(): the answer window's end
+    std::uint32_t cap_mv_ = kVsafe5vMv;
+    std::uint32_t deadline_ = 0, next_keepalive_ = 0, ready_at_ = 0, retry_at_ = 0, abort_at_ = 0;
+    std::uint32_t descent_ms_ = kDescentMs;   // the hold guard's descent window for the contract set at ready_at_
+    std::uint32_t refresh_deadline_ = 0;
+    std::uint32_t sr_at_ = 0;
+    std::uint32_t verify_at_ = 0;          // the PS_RDY the window counts from
+    std::int32_t vref_mv_ = 0;             // lowest sample of the verify descent
+    std::uint32_t vref_at_ = 0;            // when vref_mv_ last improved by kFallStepMv
+    std::int32_t vbus_mv_ = 0;             // latest sample from on_vbus
+    std::uint32_t vbus_at_ = 0;
+    std::int32_t ref_mv_ = 0;    // lowest VBUS sample of the current descent
+    std::uint32_t ref_at_ = 0;   // when ref_mv_ last improved by kFallStepMv
+    std::int32_t down_ref_mv_ = 0;   // the down-step band dwell: the first in-band sample, and when the dwell began
+    std::uint32_t down_at_ = 0;
+    std::uint32_t next_epr_ka_ = 0, get_cap_at_ = 0, retx_at_ = 0;
+    std::uint32_t ka_silence_until_ = 0;
+    std::uint32_t xiaomi_adapter_id_ = 0;  // adapter_id picked from the charger's 0x27170205 answer
     std::uint32_t xiaomi_opener_at_ = 0;
     std::uint32_t chain_start_ = 0;   // when the source listed 0x2717 (the bound counts from here)
     std::uint32_t chain_at_ = 0;      // the last 0x2717-session VDM exchange (either direction)
-    XiaomiTrace xm_;                  // diagnostics only: nothing in the sink reads it back
-    // A sink-initiated message held back by the chain guard or by SinkTxNG: the Request / EPR entry goes out when both clear.
-    enum class Deferred : std::uint8_t { None, Request, EprEnter } deferred_ = Deferred::None;
     std::uint32_t stamp_us_ = 0;           // set_stamp_us(), consumed by the next on_message / on_tx_result
-    TxOkGate txok_;                       // SinkTxOK / SinkTxNG: fed by on_rp, asked before every sink-initiated message
-    bool discover_svids_pending_ = false;  // proactive SVIDs REQ waiting for its pacing delay
     std::uint32_t discover_svids_at_ = 0;
-
-    // Lab-only Apple charger readout (0x05AC), off by default; reset with the rest of the attach state.
+    Choice want_;               // the held choice
+    Plan plan_;                 // the request in flight / the contract
+    Plan contract_plan_;        // the last accepted contract (PS_RDY): plan_ again when a new level is refused (fail_keep_release)
+    PpsAnswer pps_;
+    TxOkGate txok_;                       // SinkTxOK / SinkTxNG: fed by on_rp, asked before every sink-initiated message
+    TxMsg last_tx_;
+    TxMsg tx_;
+    TxMsg ans_;
+    XiaomiTrace xm_;                  // diagnostics only: nothing in the sink reads it back
+    SinkStatus st_;
     AppleReadout ap_;
-
 #if K2_OPPO_PROBE
     // Sink-initiated DR_Swap and the data role (request_dr_swap), and the OPPO lab probe that drives it (oppo_start).
     bool dfp_ = false;

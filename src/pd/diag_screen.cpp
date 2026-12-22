@@ -86,28 +86,114 @@ const char* vdm_answer(std::uint32_t a) {
 // The count: "3x" (the tail shows the first time, so the note does not repeat it).
 void times(Out& o, const Finding& f) { o.u(un(f.a)); o.c('x'); }
 
+enum StrId : std::uint8_t {
+    S_mm, S_took, S_pshort, S_at, S_for, S_pct_of, S_on, S_offer, S_sink_up,
+    S_nocontract, S_reattach, S_noacc, S_wait, S_many, S_caps_unans, S_cuts0, S_of, S_cuts1,
+    S_nogc, S_retries, S_txfail, S_rxbad, S_eusb, S_cablecap, S_cablesil, S_gap,
+    S_count
+};
+static constexpr const char* const kNoteStrs[] = {
+    K2_P("in its Request"), K2_P("took "), K2_P(", power short"), "at ", K2_P(" for "), K2_P("% of "),
+    " on ", K2_P("offer "), K2_P(", sink up to "), K2_P("no Accept+PS_RDY, VBUS "),
+    K2_P("CC bounce, VBUS kept"), K2_P("no Accept/Reject/Wait"), K2_P("source busy, try later"),
+    K2_P("by device, w/o PPS/AVS"), K2_P("no GoodCRC from sink"), K2_P("0mA in "), " of ",
+    K2_P(" windows"), K2_P("not acknowledged on SOP"), K2_P("message resent on SOP"),
+    K2_P("no GoodCRC to K2 on SOP"), K2_P("could not be decoded"), K2_P("Enter_USB not accepted"),
+    K2_P("e-marker 3A, needs "), K2_P("SOP' Discover_Identity "), K2_P("K2 missed. Link is fine"),
+};
+static_assert(std::size(kNoteStrs) == S_count && S_count < 0xE0);
+
+constexpr std::uint8_t NS(StrId id) { return std::uint8_t(1 + id); }
+enum NOp : std::uint8_t {
+    N_END = 0, N_TIMES = 0xE0, N_VOLTS_A, N_VOLTS_B, N_AMPS_A, N_AMPS_B, N_U_A, N_U_B, N_DUR_C, N_X,
+};
+struct NEntry { Code code; std::uint8_t ops[8]; };
+struct NTable {
+    std::array<std::uint8_t, std::size_t(Code::CaptureGap) + 1> off{};
+    std::array<std::uint8_t, 128> data{};
+    std::uint8_t len = 0;
+};
+consteval NTable build_note_tbl() {
+    constexpr NEntry kEntries[] = {
+        {Code::MismatchFlag, {NS(S_mm), 0}},
+        {Code::NoMismatchFlag, {NS(S_took), N_VOLTS_A, N_AMPS_B, NS(S_pshort), 0}},
+        {Code::Pinned, {NS(S_at), N_AMPS_A, NS(S_for), N_U_B, NS(S_pct_of), N_DUR_C, 0}},
+        {Code::FiveVoltOnly, {NS(S_offer), N_VOLTS_A, NS(S_sink_up), N_VOLTS_B, 0}},
+        {Code::NoContract, {NS(S_nocontract), N_VOLTS_A, 0}},
+        {Code::HardReset, {N_TIMES, 0}},
+        {Code::Rejected, {N_TIMES, 0}},
+        {Code::NoPsRdy, {N_TIMES, 0}},
+        {Code::Reattach, {N_TIMES, NS(S_reattach), 0}},
+        {Code::NoAccept, {N_TIMES, NS(S_noacc), 0}},
+        {Code::WaitLoop, {N_TIMES, NS(S_wait), 0}},
+        {Code::ManyRequests, {N_TIMES, NS(S_many), 0}},
+        {Code::CapsUnanswered, {N_TIMES, NS(S_caps_unans), 0}},
+        {Code::InputCuts, {NS(S_cuts0), N_U_A, NS(S_of), N_U_B, NS(S_cuts1), 0}},
+        {Code::NoGoodCrc, {N_TIMES, NS(S_nogc), 0}},
+        {Code::Retries, {N_TIMES, NS(S_retries), 0}},
+        {Code::TxFail, {N_TIMES, NS(S_txfail), 0}},
+        {Code::RxBad, {N_TIMES, NS(S_rxbad), 0}},
+        {Code::EnterUsbRefused, {NS(S_eusb), 0}},
+        {Code::CableCap, {NS(S_cablecap), N_AMPS_A, 0}},
+        {Code::CableSilent, {NS(S_cablesil), N_U_B, N_X, 0}},
+        {Code::CaptureGap, {N_TIMES, NS(S_gap), 0}},
+    };
+    NTable t;
+    t.off.fill(0xFF);
+    for (const auto& e : kEntries) {
+        t.off[std::size_t(e.code)] = t.len;
+        for (std::uint8_t op : e.ops) { t.data[t.len++] = op; if (!op) break; }
+    }
+    return t;
+}
+constexpr NTable kNoteTbl = build_note_tbl();
+static_assert(kNoteTbl.len <= 128);
+static constexpr auto kNoteOff = kNoteTbl.off;
+template <NTable T> consteval auto trim_note() {
+    std::array<std::uint8_t, T.len> out{};
+    for (std::size_t i = 0; i < T.len; ++i) out[i] = T.data[i];
+    return out;
+}
+static constexpr auto kNoteProg = trim_note<kNoteTbl>();
+
 // `n`: the count beside the label (times()), apart from the note.
 void note(const Report& r, const Finding& f, Out& o, Out& n) {
+    if (const std::uint8_t off = kNoteOff[std::size_t(f.code)]; off != 0xFF) {
+        const std::uint8_t* p = &kNoteProg[off];
+        while (const std::uint8_t op = *p++) {
+            if (op < 0xE0) { o.s(kNoteStrs[op - 1]); continue; }
+            switch (op) {
+            case N_TIMES: times(n, f); break;
+            case N_VOLTS_A: o.volts(f.a); break;
+            case N_VOLTS_B: o.volts(f.b); break;
+            case N_AMPS_A: o.amps(f.a); break;
+            case N_AMPS_B: o.amps(f.b); break;
+            case N_U_A: o.u(un(f.a)); break;
+            case N_U_B: o.u(un(f.b)); break;
+            case N_DUR_C: o.dur(un(f.c)); break;
+            case N_X: o.c('x'); break;
+            default: break;
+            }
+        }
+        return;
+    }
     switch (f.code) {
     case Code::PowerShort:   // "needs 65W (twin), gets 60W" (the offer's top)
         o.s(K2_P("needs ")); o.watts(f.a);
         o.s(r.need_from == NeedFrom::SinkCaps ? K2_P(" (caps)") : r.need_from == NeedFrom::Skedb ? K2_P(" (PDP)") : K2_P(" (twin)"));
         o.s(K2_P(", offer ")); o.watts(f.b);
         break;
-    case Code::MismatchFlag: o.s(K2_P("in its Request")); break;
-    case Code::NoMismatchFlag: o.s(K2_P("took ")); o.volts(f.a); o.amps(f.b); o.s(K2_P(", power short")); break;
     case Code::OverDraw: {   // "6.05A on 3.25A, 48 bursts" / "for 7.9s" / ", 40% of time"
-        o.amps(f.a); o.s(" on "); o.amps(f.b);
+        o.amps(f.a); o.s(kNoteStrs[S_on]); o.amps(f.b);
         const unsigned bursts = un(f.c) >> 8 & 0xFF, hi = un(f.d) >> 12 & 0x3FF;
         if (bursts > 1) { o.s(", "); o.u(bursts); o.s(K2_P(" bursts")); }
-        else if (bursts) { o.s(K2_P(" for ")); o.u(hi / 10); o.c('.'); o.u(hi % 10); o.c('s'); }
+        else if (bursts) { o.s(kNoteStrs[S_for]); o.u(hi / 10); o.c('.'); o.u(hi % 10); o.c('s'); }
         else { o.s(", "); o.u(un(f.c) & 0xFF); o.s(K2_P("% of time")); }
         break;
     }
-    case Code::Pinned: o.s("at "); o.amps(f.a); o.s(K2_P(" for ")); o.u(un(f.b)); o.s(K2_P("% of ")); o.dur(un(f.c)); break;
     case Code::Draw:
         if (f.a) { o.s("on "); o.volts(f.a); o.amps(f.b); }
-        else { o.s("at "); o.volts(r.vbus_mv); }
+        else { o.s(kNoteStrs[S_at]); o.volts(r.vbus_mv); }
         o.s(K2_P(", peak ")); o.amps(r.peak_ma);
         break;
     case Code::DrawReduced:
@@ -115,53 +201,45 @@ void note(const Report& r, const Finding& f, Out& o, Out& n) {
         if (f.c > 1) { o.s(", "); o.u(un(f.c)); o.c('x'); }
         o.s(f.d ? K2_P(", no PD") : K2_P(", with PD"));
         break;
-    case Code::FiveVoltOnly: o.s(K2_P("offer ")); o.volts(f.a); o.s(K2_P(", sink up to ")); o.volts(f.b); break;
     case Code::ContractUnseen:   // made before the K2 attached
         o.s(K2_P("made before K2, "));
         if (f.b) { o.s(K2_P("VBUS ")); o.volts(f.a); }
         else o.s(K2_P("no VBUS"));
         break;
-    case Code::NoContract: o.s(K2_P("no Accept+PS_RDY, VBUS ")); o.volts(f.a); break;
     case Code::ActiveSink:   // the K2 itself draws: no device draw to judge
         if (f.a) { o.volts(f.a); o.amps(f.b); }
         else { o.s("PDO "); o.u(un(f.c)); }
         o.s(K2_P(", no draw to judge"));
         break;
-    case Code::HardReset: case Code::Rejected: case Code::NoPsRdy: times(n, f); break;
     case Code::SoftReset:
         times(n, f);
         if (f.b) { o.u(un(f.b)); o.s(K2_P(" sent by K2")); }
         break;
-    case Code::Reattach: times(n, f); o.s(K2_P("CC bounce, VBUS kept")); break;
-    case Code::NoAccept: times(n, f); o.s(K2_P("no Accept/Reject/Wait")); break;
-    case Code::WaitLoop: times(n, f); o.s(K2_P("source busy, try later")); break;
-    case Code::ManyRequests: times(n, f); o.s(K2_P("by device, w/o PPS/AVS")); break;
-    case Code::LateAccept: o.u(un(f.a)); o.s(K2_P("ms, limit ")); o.u(spec::kAcceptLimitMs); o.s("ms"); break;
+    case Code::LateAccept:
     case Code::LatePsRdy:
-        o.u(un(f.a)); o.s(K2_P("ms, limit ")); o.u(f.b ? spec::kPsTransitionEprMaxMs : spec::kPsTransitionMaxMs); o.s("ms");
+        o.u(un(f.a)); o.s(K2_P("ms, limit "));
+        o.u(f.code == Code::LateAccept ? spec::kAcceptLimitMs : f.b ? spec::kPsTransitionEprMaxMs : spec::kPsTransitionMaxMs);
+        o.s("ms");
         break;
-    case Code::CapsUnanswered: times(n, f); o.s(K2_P("no GoodCRC from sink")); break;
     case Code::VbusLow:   // "18.45V on 20V -8% at 0.89A"
-        o.volts2(f.a); o.s(" on "); o.volts(f.b);
-        if (f.b > 0) { o.s(" -"); o.u((un(f.b - f.a) * 100 + un(f.b) / 2) / un(f.b)); o.c('%'); }
-        o.s(o.n + 10 <= kNoteChars ? " at " : " "); o.amps(f.c);   // "at" only while the widest current still fits
+    case Code::VbusHigh: { // "21.4V on 20V +7%", as VbusLow
+        o.volts2(f.a); o.s(kNoteStrs[S_on]); o.volts(f.b);
+        const bool lo = f.code == Code::VbusLow;
+        if (f.b > 0 && (lo || f.a > f.b)) {
+            o.s(lo ? " -" : " +");
+            o.u((un(lo ? f.b - f.a : f.a - f.b) * 100 + un(f.b) / 2) / un(f.b));
+            o.c('%');
+        }
+        if (lo) { o.s(o.n + 10 <= kNoteChars ? " at " : " "); o.amps(f.c); }
         break;
-    case Code::VbusHigh:   // "21.4V on 20V +7%", as VbusLow
-        o.volts2(f.a); o.s(" on "); o.volts(f.b);
-        if (f.b > 0 && f.a > f.b) { o.s(" +"); o.u((un(f.a - f.b) * 100 + un(f.b) / 2) / un(f.b)); o.c('%'); }
-        break;
+    }
     case Code::VbusLost:   // the source cut out: CC stayed attached
-        if (f.c && f.b * 1000 > f.c * 1050) { o.s(K2_P("CC kept, drew ")); o.amps(f.b); o.s(" on "); o.amps(f.c); }
+        if (f.c && f.b * 1000 > f.c * 1050) { o.s(K2_P("CC kept, drew ")); o.amps(f.b); o.s(kNoteStrs[S_on]); o.amps(f.c); }
         else o.s(K2_P("CC kept attached"));
         break;
-    case Code::InputCuts: o.s(K2_P("0mA in ")); o.u(un(f.a)); o.s(" of "); o.u(un(f.b)); o.s(K2_P(" windows")); break;
     case Code::OverSustained:   // "3.89A on 3.25A, 83% of 20s"
-        o.amps(f.a); o.s(" on "); o.amps(f.b); o.s(", "); o.u(un(f.c) >> 16); o.s(o.n + 10 <= kNoteChars ? K2_P("% of ") : "% "); o.dur(un(f.d));
+        o.amps(f.a); o.s(kNoteStrs[S_on]); o.amps(f.b); o.s(", "); o.u(un(f.c) >> 16); o.s(o.n + 10 <= kNoteChars ? K2_P("% of ") : "% "); o.dur(un(f.d));
         break;
-    case Code::NoGoodCrc: times(n, f); o.s(K2_P("not acknowledged on SOP")); break;
-    case Code::Retries: times(n, f); o.s(K2_P("message resent on SOP")); break;
-    case Code::TxFail: times(n, f); o.s(K2_P("no GoodCRC to K2 on SOP")); break;
-    case Code::RxBad: times(n, f); o.s(K2_P("could not be decoded")); break;
     case Code::SwapRefused:
         if (f.a == 1) {   // the partner's answer by its message name: "Reject; source at 20V" / "no answer; stays sink"
             const unsigned t = un(f.c);
@@ -173,17 +251,14 @@ void note(const Report& r, const Finding& f, Out& o, Out& n) {
         }
         break;
     case Code::ModeNak: o.s(K2_P("Enter_Mode NAK")); if (f.b) o.s(K2_P(" on SOP'")); break;
-    case Code::EnterUsbRefused: o.s(K2_P("Enter_USB not accepted")); break;
     case Code::EprFailed: detail::epr_reason(o, un(f.a)); break;
-    case Code::CableCap: o.s(K2_P("e-marker 3A, needs ")); o.amps(f.a); break;
     case Code::VdmLoop: {   // "Discover_SVIDs 5x, ACK" (the answer only when it fits)
         o.s(detail::vdm_cmd(un(f.a))); o.c(' '); o.u(un(f.b)); o.c('x');
         const char* a = vdm_answer(un(f.c));
         if (o.n + 2 + std::strlen(a) <= kNoteChars) { o.s(", "); o.s(a); }
         break;
     }
-    case Code::CableSilent: o.s(K2_P("SOP' Discover_Identity ")); o.u(un(f.b)); o.c('x'); break;   // b: the requests, a: frames
-    case Code::CaptureGap: times(n, f); o.s(K2_P("K2 missed. Link is fine")); break;
+    default: break;
     }
 }
 

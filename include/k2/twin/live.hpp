@@ -65,6 +65,8 @@
 #include "k2/twin/twin.hpp"
 #include "k2/core/strpack.hpp"
 
+namespace k2::twin_hw { class HwEnv; }
+
 namespace k2::twin::live {
 
 inline constexpr std::uint32_t kDarkMs = pd::kDetachDarkMs, kDarkHoldMs = pd::kDetachDarkHoldMs, kDetachQuickMs = pd::kDetachQuickMs;   // the charger test's detach rule (pd::DarkWait)
@@ -175,44 +177,89 @@ struct Input {
     bool wakeable = false;                    // may_wake(): a silent charger the K2 may wake with its own Rd (only read without a list)
 };
 
+// The firmware has one Env, twin_hw::HwEnv, and calls it directly (no vtable); host tests keep virtual dispatch.
+#ifdef __arm__
+#define K2_TWIN_ENV_VIRTUAL
+#define K2_TWIN_ENV_PURE
+#define K2_TWIN_ENV_OVERRIDE
+using EnvT = twin_hw::HwEnv;
+#else
+#define K2_TWIN_ENV_VIRTUAL virtual
+#define K2_TWIN_ENV_PURE = 0
+#define K2_TWIN_ENV_OVERRIDE override
+class Env;
+using EnvT = Env;
+#endif
+
 class Env {
 public:
-    virtual bool load(std::uint8_t seq, Twin& out) = 0;
+    K2_TWIN_ENV_VIRTUAL bool load(std::uint8_t seq, Twin& out) K2_TWIN_ENV_PURE;
     // The sink answers Get_Sink_Cap with this twin's PDOs until the next call; nullptr = the K2's own. The Env keeps the words
     // (pd::Sink does not copy them).
-    virtual void impersonate(const Twin* t) = 0;
-    virtual void detach() = 0;                // Rd off, 5 V default, VBUS dark (charger test unit_detach)
-    virtual void attach() = 0;                // Rd on as a fresh PD attach (unit_attach(false))
-    virtual void hold() = 0;                  // a self-powered K2's boundary: Soft_Reset, Rd kept (unit_hold(false))
-    virtual pd::Err request(pd::Choice c) = 0;
+    K2_TWIN_ENV_VIRTUAL void impersonate(const Twin* t) K2_TWIN_ENV_PURE;
+    K2_TWIN_ENV_VIRTUAL void detach() K2_TWIN_ENV_PURE;                // Rd off, 5 V default, VBUS dark (charger test unit_detach)
+    K2_TWIN_ENV_VIRTUAL void attach() K2_TWIN_ENV_PURE;                // Rd on as a fresh PD attach (unit_attach(false))
+    K2_TWIN_ENV_VIRTUAL void hold() K2_TWIN_ENV_PURE;                  // a self-powered K2's boundary: Soft_Reset, Rd kept (unit_hold(false))
+    K2_TWIN_ENV_VIRTUAL pd::Err request(pd::Choice c) K2_TWIN_ENV_PURE;
     // Ask the charger's EPR list beside the SPR one (EPR_Get_Source_Cap in SPR mode, informational, no EPR entry): the answer shows in
     // Input::epr and Input::sink.epr_info. Busy = the sink's one-message gate is taken now (asked again on the next poll).
-    virtual pd::Err ask_epr_list() { return pd::Err::Busy; }
-    virtual void release() = 0;               // back to 5 V
+    K2_TWIN_ENV_VIRTUAL pd::Err ask_epr_list() { return pd::Err::Busy; }
+    K2_TWIN_ENV_VIRTUAL void release() K2_TWIN_ENV_PURE;               // back to 5 V
     // Ask the source's power claim again (Get_Source_Cap_Extended): an attach drops it and the limiter of a prediction reads it. The answer
     // shows in Input::facts.claim_w. Busy = refused now (asked again on the next poll).
-    virtual pd::Err ask_claim() { return pd::Err::Busy; }
+    K2_TWIN_ENV_VIRTUAL pd::Err ask_claim() { return pd::Err::Busy; }
     // The K2's own vendor chain (the proactive Discover SVIDs and the Xiaomi 0x2717 chain it opens) is no behaviour of the device being
     // proven. false = the sink starts none of its own while the twin is impersonated (a charger's own requests are answered as always);
     // true = back to normal. Called with false before the first attach of a twin that does not declare SVID 0x2717, and with true on
     // every way out (the K2's own words restored, cancel, ports taken), so a run never leaves it off.
-    virtual void vendor_chain(bool allowed) { (void)allowed; }
-    virtual void record(std::uint8_t seq, const Slot& s) = 0;   // a twin ended
+    K2_TWIN_ENV_VIRTUAL void vendor_chain(bool allowed) { (void)allowed; }
+    K2_TWIN_ENV_VIRTUAL void record(std::uint8_t seq, const Slot& s) K2_TWIN_ENV_PURE;   // a twin ended
     // Wake a charger that has not offered: present Rd (rd_for_run(true)); the START path then takes its 5 V contract. False = the
     // driver refused (a sink is inline): nothing was changed.
-    virtual bool wake() { return false; }
+    K2_TWIN_ENV_VIRTUAL bool wake() { return false; }
     // Give the Rd back after a wake that failed or was cut short (cancel, ports taken). A run that finished (Reason::Done) does not
     // call this: finished() is the owner's moment to keep or release it.
-    virtual void unwake() {}
-    virtual void finished(Reason) {}
+    K2_TWIN_ENV_VIRTUAL void unwake() {}
+    K2_TWIN_ENV_VIRTUAL void finished(Reason) {}
 protected:
     ~Env() = default;
 };
 
+#ifdef __arm__
+}  // namespace k2::twin::live
+namespace k2::twin_hw {
+class HwEnv final {
+public:
+    bool load(std::uint8_t seq, twin::Twin& out);
+    void impersonate(const twin::Twin* t);
+    void detach();
+    void attach();
+    void hold();
+    pd::Err request(pd::Choice c);
+    pd::Err ask_epr_list();
+    pd::Err ask_claim();
+    void release();
+    void vendor_chain(bool allowed);
+    void record(std::uint8_t seq, const twin::live::Slot& s);
+    bool wake();
+    void unwake();
+    void finished(twin::live::Reason why);
+    void keep_wake(bool keep) { keep_wake_ = keep; }
+    bool held() const { return held_; }
+    void drop_held() { held_ = false; }
+private:
+    bool woke_ = false;
+    bool keep_wake_ = false;
+    bool held_ = false;
+};
+}  // namespace k2::twin_hw
+namespace k2::twin::live {
+#endif
+
 class Runner {
 public:
     // Starts a run over `seqs` (twin numbers, in this order, at most kCapacity). Needs the confirm: the run changes the contract.
-    Refusal start(Env& env, std::span<const std::uint8_t> seqs, const Input& in, bool confirmed) {
+    Refusal start(EnvT& env, std::span<const std::uint8_t> seqs, const Input& in, bool confirmed) {
         if (running()) return Refusal::Busy;
         if (seqs.empty()) return Refusal::NoTwins;
         if (in.busy) return Refusal::Busy;
@@ -603,24 +650,25 @@ private:
 
     static std::uint16_t clamp_mv(int mv) { return static_cast<std::uint16_t>(std::clamp(mv, 0, 65535)); }
 
-    Env* env_ = nullptr;
-    std::array<Slot, kCapacity + 1> slots_{};
-    std::array<std::uint8_t, kCapacity> order_{};
+    // Member order is flash: 1-byte flags/enums, 2-byte, 4-byte/ptrs first (Thumb-1 ldrb/ldrh/ldr), arrays/structs last.
     std::uint8_t n_ = 0, idx_ = 0;
     Phase phase_ = Phase::Idle;
     Reason reason_ = Reason::Done;
-    pd::DarkWait dark_;   // the detach rule shared with the charger test; also remembers a source that never lets go
+    Kind kind_ = Kind::None;
     bool detached_ = false, restoring_ = false, requested_above_5v_ = false, impersonating_ = false, woke_ = false;
     bool twin_epr_ = false, epr_waiting_ = false, epr_settled_ = false, epr_before_ = false;
     bool claim_before_ = false, claim_asked_ = false;   // the source's claim was known at start; asked again after the last attach (claim_wait)
+    std::uint16_t target_mv_ = 0;
+    EnvT* env_ = nullptr;
     std::uint32_t claim_at_ = 0, claim_ask_at_ = 0;   // the EPR list wait of the twin being proven (epr_list_wait)
     std::uint32_t phase_at_ = 0, ready_at_ = 0, in_since_ = 0, last_t_ = 0, caps_seq0_ = 0, epr_at_ = 0;
     std::uint32_t reneg_at_ = 0;   // the hold's sink is renegotiating the same position since then (poll_hold), 0 = not
-    pd::Choice want_{};
-    Kind kind_ = Kind::None;
-    std::uint16_t target_mv_ = 0;
     int from_mv_ = 0;
+    pd::Choice want_{};
+    pd::DarkWait dark_;   // the detach rule shared with the charger test; also remembers a source that never lets go
     charger_test::VbusMean band_;
+    std::array<std::uint8_t, kCapacity> order_{};
+    std::array<Slot, kCapacity + 1> slots_{};
 };
 
 }  // namespace k2::twin::live

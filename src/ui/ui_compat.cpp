@@ -381,7 +381,7 @@ void CompatPage::show_filled() {
 namespace {
 // A list cursor moved by -/+ inside 0..n-1 (unchanged when n = 0).
 [[gnu::noinline]] void step(uint8_t &sel, Button b, int n) {
-    if (n > 0) sel = static_cast<uint8_t>(std::clamp<int>(sel + (b == Button::Plus ? 1 : -1), 0, n - 1));
+    if (n > 0) sel = static_cast<uint8_t>(clamp_row(sel + (b == Button::Plus ? 1 : -1), n - 1));
 }
 }  // namespace
 

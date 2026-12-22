@@ -183,7 +183,8 @@ static void test_text() {
     CHECK_EQ(int(notes.n), 0);
     cards_notes(true, notes);
     CHECK_EQ(int(notes.n), 1);
-    CHECK_STR(std::string(cards_note_label(notes.kind[0])).c_str(), "Xiaomi");
+    char d[32];
+    CHECK_STR(std::string(strpack::unpack(cards_note_label(notes.kind[0]), d)).c_str(), "Xiaomi");
     CHECK_STR(ct::handover_warning(ct::HandoverOutcome::Fault), "Handover fault");
     CHECK_STR(ct::handover_warning(ct::HandoverOutcome::Reboot), "Rebooted in the handover");
     for (const auto o : {ct::HandoverOutcome::NotTried, ct::HandoverOutcome::FellBack, ct::HandoverOutcome::StayedPd, ct::HandoverOutcome::InContract})

@@ -832,12 +832,7 @@ constexpr std::uint32_t kPdoSprAvs15 = (3u << 30) | (2u << 28) | (300u << 10);
 constexpr std::uint32_t kPdoSprAvs20 = (3u << 30) | (2u << 28) | (300u << 10) | 500u;
 constexpr std::uint32_t kFivePdos[5] = {kPdoFixed5, kPdoFixed9, kPdoFixed15, kPdoFixed20, kPdoPps};
 
-inline void put32(std::uint8_t* p, std::uint32_t v) {
-    p[0] = static_cast<std::uint8_t>(v);
-    p[1] = static_cast<std::uint8_t>(v >> 8);
-    p[2] = static_cast<std::uint8_t>(v >> 16);
-    p[3] = static_cast<std::uint8_t>(v >> 24);
-}
+inline void put32(std::uint8_t* p, std::uint32_t v) { __builtin_memcpy(p, &v, 4); }
 
 // A SourceCaps of the first n of kFivePdos, laid out the way the engine's decoder leaves it (that decoder, decode_source_caps,
 // ships inlined into the engine's clone bound to the live link): each PDO through the out-of-line pd::decode_pdo.

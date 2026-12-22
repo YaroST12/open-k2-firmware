@@ -20,6 +20,7 @@ namespace k2::shell_hw {
 void init(Remote& remote, Ui& ui);
 
 // Call every main-loop iteration: reads typed bytes, runs complete lines, supervises the session.
-void poll();
+// Out of line: inlined into the main-loop pass its frame would sit under every page paint (the worst stack path).
+[[gnu::noinline]] void poll();
 
 }  // namespace k2::shell_hw

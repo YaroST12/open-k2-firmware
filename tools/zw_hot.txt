@@ -69,14 +69,9 @@ P 0.0 130 _ZN2k24ufcs11encode_dataESt4spanIhLj4294967295EEhS1_IKhLj4294967295EEh
 P 0.0 90 _ZN2k24ufcs14encode_controlESt4spanIhLj4294967295EEhhRKNS0_5TunerE
 P 0.0 302 _ZN2k24ufcs6decodeESt4spanIKhLj4294967295EERNS0_5FrameERjPNS0_3WhyERKNS0_5TunerE
 P 0.0 106 _ZN2k24ufcs9frame_crcESt4spanIKhLj4294967295EERKNS0_5TunerE
-P 0.0 28 _ZN2k26fctrig12_GLOBAL__N_14HsHw2dpEv
-P 0.0 8 _ZN2k26fctrig12_GLOBAL__N_14HsHw6now_usEv
-P 0.0 10 _ZN2k26fctrig12_GLOBAL__N_14HsHw6set_dmENS_4dpdm5DriveE
-P 0.0 10 _ZN2k26fctrig12_GLOBAL__N_14HsHw6set_dpENS_4dpdm5DriveE
-P 0.0 12 _ZN2k26fctrig12_GLOBAL__N_14HsHw7wait_dpEbm
-P 0.0 10 _ZN2k26fctrig12_GLOBAL__N_14HsHw8delay_usEm
-P 0.0 244 _ZN2k26fctrig12_GLOBAL__N_15HwEnv9ufcs_recvESt4spanIhLj4294967295EE
-P 10.0 196 _ZN2k26fctrig12_GLOBAL__N_15HwEnv9ufcs_sendESt4spanIKhLj4294967295EE
+P 0.0 28 _ZN2k26fctrig12_GLOBAL__N_15hs_dpEv
+P 0.0 244 _ZN2k26fctrig5HwEnv9ufcs_recvESt4spanIhLj4294967295EE
+P 10.0 204 _ZN2k26fctrig5HwEnv9ufcs_sendESt4spanIKhLj4294967295EE
 P 0.0 4348 _ZN2k27fusb30212_GLOBAL__N_112handle_frameENS_2pd3SopEtSt4spanIKhLj4294967295EEb
 P 0.0 40 _ZN2k27fusb30212_GLOBAL__N_17gap_endEv
 P 0.0 1120 _ZN2k27fusb30212_GLOBAL__N_18transmitERKNS_2pd5TxMsgE
@@ -117,9 +112,7 @@ P 0.0 50 fillRectangle
 P 0.0 44 finiteFieldMultiply
 P 0.0 68 getAlignmentPatternPositions
 P 0.0 24 getModule
-P 0.0 52 getNumDataCodewords
 P 0.0 44 getNumRawDataModules
-P 0.0 66 hasFinderLikePattern
 P 0.0 230 initializeFunctionModules
 P 3.0 396 lfs_bd_read
 P 23.0 76 lfs_bd_read4
@@ -130,10 +123,8 @@ P 1.0 58 lfs_dir_find_match
 P 0.0 24 lfs_dir_get
 P 12.0 288 lfs_dir_getslice
 P 0.0 104 lfs_dir_traverse_filter
-P 0.0 212 lfs_file_flushedread
 P 9.0 26 lfs_k2_map
 P 1.0 20 lfs_tag_dsize
-P 0.0 72 numCharCountBits
 P 0.0 40 setModule
 P 0.0 236 _ZN2k212trace_stream8Streamer9next_bodyILj4096EEENS1_4BodyERKNS_7pdtrace4RingIXT_EEEPhj
 P 0.0 608 _ZN2k27pdtrace12_GLOBAL__N_14pushENS0_4TypeESt4spanIKhLj4294967295EE
@@ -165,7 +156,7 @@ H 31.0 28 _ZN2k27fusb3026detail14reread_runningEv
 H 24.0 24 _ZN2k27fusb30213far_sink_seenEv
 H 12.0 12 _ZNK2k23reg3Pin3setEv
 H 31.0 32 _ZN2k27fusb3026detail10iq_runningEv
-H 24.0 26 _ZZN2k23dbg3Mux7serviceILj4096ELj1024ELj16EZNS_6dbg_hw7serviceEjPFvSt4spanIKhLj4294967295EEEEUlS6_E_EEjRKNS_7pdtrace4RingIXT_EEERKNS_6BinLogIXT0_EEERKNS_5runev5QueueIXT1_EEERNS0_5ProbeEjOT2_ENKUlvE_clEv
+H 54.0 508 _ZN2k23dbg3Mux6sampleEmRNS0_5ProbeE
 H 31.0 34 _ZN2k212_GLOBAL__N_13Pix4skipEi
 H 60.0 68 _ZN2k213result_layout12_GLOBAL__N_110next_fixedESt4spanIKNS_12charger_test4StepELj4294967295EEbmPPS5_
 H 35.0 40 _ZN2k25power12vbus_fast_mvEv
@@ -182,7 +173,6 @@ H 56.0 106 _ZN2k22Ui10update_litEibm
 H 11.0 22 _ZN2k26logfmt12_GLOBAL__N_13Out3putEc
 H 23.0 46 _ZNK2k23reg3Pin4modeENS0_4ModeE
 H 7.0 14 _ZNK2k23reg3Pin7pull_upEv
-H 30.0 60 _ZZN2k23dbg3Mux7serviceILj4096ELj1024ELj16EZNS_6dbg_hw7serviceEjPFvSt4spanIKhLj4294967295EEEEUlS6_E_EEjRKNS_7pdtrace4RingIXT_EEERKNS_6BinLogIXT0_EEERKNS_5runev5QueueIXT1_EEERNS0_5ProbeEjOT2_ENKUljE_clEj
 H 9.0 22 _ZN2k212charger_test8is_sweepERKNS0_4StepE
 H 7.0 18 _ZNK2k22Ui14twin_live_busyEv
 H 22.0 60 _ZN2k27fusb3026detail5identEv
@@ -446,7 +436,7 @@ H 0.3 28 _ZN2k215ContentViewport9stretchedEv
 H 0.3 28 _ZN2k22fs12_GLOBAL__N_13fnvEmPKvj
 H 1.0 84 _ZN2k23lcd12clip_to_bandERtS1_
 H 0.7 56 _ZN2k24home9put_levelERNS_10StrBufBaseEmc
-H 0.3 28 _ZN2k26fctrig12_GLOBAL__N_15HwEnv7vbus_mvEv
+H 0.3 28 _ZN2k26fctrig5HwEnv7vbus_mvEv
 H 0.7 56 _ZN2k27scratch7acquireEPKc
 H 0.3 28 _ZNK2k210GraphsPage8opp_railEv
 H 2.0 172 _ZN2k212charger_test12_GLOBAL__N_110find_offerERKNS_2pd10SourceCapsERKNS0_4StepE
@@ -551,7 +541,7 @@ H 1.3 278 _ZN2k27runview12strip_layoutEjjRA4_Kjib
 H 2.9 640 _ZN2k23kit10ResultGrid9sync_dotsEv
 H 1.0 226 _ZN2k23kit12_GLOBAL__N_18row_hashERKNS0_13ResultRowSpecEssb
 H 1.0 228 _ZN2k215ChargerTestPage12paint_windowElRNS_10PaintSliceERb
-H 1.0 232 _ZN2k212charger_test12_GLOBAL__N_110plan_unitsERKNS_2pd10SourceCapsENS0_7OptionsERKNS0_5InputERKNS0_8UnitListENS1_6AddRefEb
+H 1.0 142 _ZN2k212charger_test12_GLOBAL__N_110plan_unitsERKNS_2pd10SourceCapsERKNS0_7OptionsERKNS0_5InputERKNS0_8UnitListENS1_6AddRefEb
 H 3.0 696 _ZNK2k218ChargerTestSession5inputEm
 H 0.3 76 _ZN2k24home12_GLOBAL__N_111fit_trimmedESt4spanIcLj4294967295EElii
 H 1.0 236 _ZN2k28mainloop9idle_hookEv
@@ -576,7 +566,6 @@ H 0.3 102 _ZN2k22pd15resolve_vid_pidERKNS0_8IdentityERKNS0_7ExtInfoE
 H 0.3 106 _ZZN2k215charger_journal7Staging4viewEimSt4spanIhLj4294967295EEENKUlvE_clEv
 H 3.0 994 _ZN2k212charger_test6Runner11follow_listERKNS_2pd10SourceCapsERKNS0_5InputE
 H 0.3 110 _ZNK2k27ringlog4Ring4fitsESt16initializer_listImE
-H 0.3 112 _ZZN2k212charger_test12_GLOBAL__N_19plan_unitENS0_4UnitEPKNS_2pd10SourceCapsENS0_7OptionsERKNS0_5InputENS1_6AddRefEENKUlvE_clEv
 H 1.0 348 _ZN2k210rdcomeback4pollEv
 H 1.0 348 _ZN2k25flash11store_eraseEm
 H 2.6 924 _ZN2k28HomePage8box_row2ENS_4home7BoxKindERNS0_6BoxPenERKNS0_5FrameE
@@ -585,7 +574,7 @@ H 0.7 232 _ZN2k26detail11stream_monoERKNS_7SurfaceEssiiPKtitt
 H 4.0 1464 _ZN2k26survey4pollEbNS_2pd5SvWhyE
 H 1.0 368 _ZZN2k212charger_test12_GLOBAL__N_16AddRefC4IRZNS0_6Runner7previewERKNS_2pd10SourceCapsENS0_7OptionsENS0_5InputEEUlRKNS0_4StepEE_vEEOT_ENUlPvSD_E_4_FUNESI_SD_
 H 0.3 120 _ZN2k24ufcs3hexESt4spanIKhLj4294967295EES1_IcLj4294967295EE
-H 0.3 120 _ZN2k26remote12_GLOBAL__N_16Writer6fieldsEPKvPKhj
+H 0.3 174 _ZN2k26remote12_GLOBAL__N_16Writer6fieldsEPKvPKh
 H 0.7 240 _ZN2k28HomePage6BoxPen7dec_rowEiSt17basic_string_viewIcSt11char_traitsIcEES5_t
 H 2.0 744 _ZN2k210fastcharge8classifyERKNS0_4RingEiiibbbbbb
 H 1.0 374 _ZN2k22pd4diag8Analyzer6timersEv
@@ -617,7 +606,7 @@ H 3.0 1648 _ZN2k212SettingsPage6row_fnEPvibRNS_3kit7RowSpecE
 H 2.0 1104 _ZN2k213PdSpecSession9save_pollEmb
 H 0.3 180 lfs_alloc
 H 2.0 1112 _ZNK2k213PdSpecSession11result_readEjSt4spanIhLj4294967295EE
-H 1.0 572 _ZN2k212charger_test6Runner9replan_pdERKNS_2pd10SourceCapsENS0_5InputEb
+H 1.0 472 _ZN2k212charger_test6Runner9replan_pdERKNS_2pd10SourceCapsERKNS0_5InputEb
 H 1.0 580 _ZN2k27dpsniff12_GLOBAL__N_113storm_serviceEm
 H 2.0 1152 _ZN2k22fc6Engine8qc3_pollEmiRb
 H 0.3 196 _ZN2k22Ui13draw_opp_slotEj
@@ -650,7 +639,7 @@ H 0.3 376 _ZN2k214ConnectionPage11build_itemsEv
 H 2.0 2392 _ZN2k215ChargerTestPage13paint_runningEm
 H 0.7 834 _ZN2k213match_computeERKNS_10MatchInputE
 H 0.3 444 _ZN2k23kit11draw_markerERKNS_7SurfaceEssRKNS0_7RowSpecEts
-H 2.0 2824 _ZN2k212charger_test12_GLOBAL__N_19plan_unitENS0_4UnitEPKNS_2pd10SourceCapsENS0_7OptionsERKNS0_5InputENS1_6AddRefE
+H 2.0 2584 _ZN2k212charger_test12_GLOBAL__N_19plan_unitENS0_4UnitEPKNS_2pd10SourceCapsERKNS0_7OptionsERKNS0_5InputENS1_6AddRefE
 H 0.7 1036 _ZN2k210GraphsPage10paint_headEiRKNS0_5ShownEb
 H 1.3 2080 _ZN2k23kit7RowList11draw_row_cbEPviRKNS_4RectEbRNS_10SmallFieldILh32EEE
 H 1.0 1732 _ZN2k213result_layout13build_compactERNS0_11CompactGridERKNS0_7MetricsESt4spanINS0_11CompactLineELj4294967295EES6_IKNS_12charger_test4StepELj4294967295EERKNS0_8OemNotesERKNS_7ctsweep4ViewE

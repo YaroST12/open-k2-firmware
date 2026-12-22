@@ -34,23 +34,29 @@ int status_to_io(flash::Status st) {
     return st == flash::Status::VerifyFailed ? kIoCorrupt : kIoFail;   // corrupt: littlefs relocates the block
 }
 
+#ifdef __arm__
+#define K2_FS_OV
+#else
+#define K2_FS_OV override
+#endif
+
 class FlashDevice final : public BlockDevice {
 public:
-    int read(std::uint32_t block, std::uint32_t off, void* buf, std::uint32_t n) override {   // unused: mapped()
+    int read(std::uint32_t block, std::uint32_t off, void* buf, std::uint32_t n) K2_FS_OV {   // unused: mapped()
         if (block >= kFlashBlocks || off + n > kBlockSize) return kIoFail;
         std::memcpy(buf, flash::store_view(addr(block) + off), n);
         k2_lfs_read_bytes += n;
         return 0;
     }
-    int prog(std::uint32_t block, std::uint32_t off, const void* buf, std::uint32_t n) override {
+    int prog(std::uint32_t block, std::uint32_t off, const void* buf, std::uint32_t n) K2_FS_OV {
         if (block >= kFlashBlocks || off + n > kBlockSize) return kIoFail;
         const std::uint32_t t0 = dpdm::cycles();
         const int rc = status_to_io(flash::store_program(addr(block) + off, {static_cast<const std::uint8_t*>(buf), n}));
         paint::meter.add_fs(dpdm::cycles() - t0);   // time inside the flash write (the main loop waits for it)
         return rc;
     }
-    const std::uint8_t* mapped() override { return flash::store_view(addr(0)); }
-    int erase(std::uint32_t block) override {
+    const std::uint8_t* mapped() K2_FS_OV { return flash::store_view(addr(0)); }
+    int erase(std::uint32_t block) K2_FS_OV {
         if (block >= kFlashBlocks) return kIoFail;
         const std::uint32_t t0 = dpdm::cycles();
         const int rc = status_to_io(flash::store_erase(addr(block)));
@@ -64,20 +70,43 @@ private:
 
 class FlashIo final : public ringlog::Io {
 public:
-    const std::uint8_t* view(std::uint32_t a) override { return flash::store_view(a); }
-    bool program(std::uint32_t a, std::span<const std::uint8_t> d) override {
+    const std::uint8_t* view(std::uint32_t a) K2_FS_OV { return flash::store_view(a); }
+    bool program(std::uint32_t a, std::span<const std::uint8_t> d) K2_FS_OV {
         const std::uint32_t t0 = dpdm::cycles();
         const bool ok = flash::store_program(a, d) == flash::Status::Ok;
         paint::meter.add_fs(dpdm::cycles() - t0);
         return ok;
     }
-    bool erase_sector(std::uint32_t a) override {
+    bool erase_sector(std::uint32_t a) K2_FS_OV {
         const std::uint32_t t0 = dpdm::cycles();
         const bool ok = flash::store_erase(a) == flash::Status::Ok;
         paint::meter.add_fs(dpdm::cycles() - t0);
         return ok;
     }
 };
+
+#ifdef __arm__
+int dev_read(std::uint32_t block, std::uint32_t off, void* buf, std::uint32_t n) { return FlashDevice{}.read(block, off, buf, n); }
+int dev_prog(std::uint32_t block, std::uint32_t off, const void* buf, std::uint32_t n) { return FlashDevice{}.prog(block, off, buf, n); }
+int dev_erase(std::uint32_t block) { return FlashDevice{}.erase(block); }
+const std::uint8_t* dev_mapped() { return FlashDevice{}.mapped(); }
+const std::uint8_t* io_view(std::uint32_t a) { return FlashIo{}.view(a); }
+bool io_prog(std::uint32_t a, std::span<const std::uint8_t> d) { return FlashIo{}.program(a, d); }
+bool io_erase(std::uint32_t a) { return FlashIo{}.erase_sector(a); }
+}  // namespace
+int BlockDevice::read(std::uint32_t block, std::uint32_t off, void* buf, std::uint32_t n) { return dev_read(block, off, buf, n); }
+int BlockDevice::prog(std::uint32_t block, std::uint32_t off, const void* buf, std::uint32_t n) { return dev_prog(block, off, buf, n); }
+int BlockDevice::erase(std::uint32_t block) { return dev_erase(block); }
+const std::uint8_t* BlockDevice::mapped() { return dev_mapped(); }
+}  // namespace k2::fs
+namespace k2::ringlog {
+const std::uint8_t* Io::view(std::uint32_t a) { return fs::io_view(a); }
+bool Io::program(std::uint32_t a, std::span<const std::uint8_t> d) { return fs::io_prog(a, d); }
+bool Io::erase_sector(std::uint32_t a) { return fs::io_erase(a); }
+}  // namespace k2::ringlog
+namespace k2::fs {
+namespace {
+#endif
 
 FlashDevice g_dev;
 Fs g_fs(g_dev, kFlashBlocks);

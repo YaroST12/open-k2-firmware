@@ -46,10 +46,15 @@ dbg::Mux& mux() {
 std::uint16_t clamp16(std::int32_t v) { return static_cast<std::uint16_t>(std::clamp<std::int32_t>(v, 0, 0xFFFE)); }
 
 // A stack object per service() pass: it holds no state, so it adds nothing to .data/.bss.
+#ifdef __arm__
+#define K2_DBG_OV
+#else
+#define K2_DBG_OV override
+#endif
 struct HwProbe final : dbg::Probe {
-    std::uint32_t now_ms() override { return systick::millis(); }
+    std::uint32_t now_ms() K2_DBG_OV { return systick::millis(); }
 
-    bool power(dbg::PowerSample& s) override {
+    bool power(dbg::PowerSample& s) K2_DBG_OV {
         s.ms = systick::millis();
         const auto pm = power::read_raw();
         s.valid = pm.has_value();
@@ -66,23 +71,46 @@ struct HwProbe final : dbg::Probe {
         return true;
     }
 
-    void beat(dbg::BeatInfo& b) override {
+    void beat(dbg::BeatInfo& b) K2_DBG_OV {
         b.stack_free = static_cast<std::uint16_t>(std::min<std::uint32_t>(k2_stack_free_bytes(), 0xFFFF));
         b.msp_free = static_cast<std::uint16_t>(std::min<std::uint32_t>(k2_msp_free_bytes(), 0xFFFF));
         b.page = g_st.ui ? g_st.ui->page_index() : 0;
         b.usb_dropped = usb::stats_snapshot().log_dropped;
     }
 
-    std::size_t boot_len() override { return g_st.boot_len; }
-    void boot_read(std::size_t off, std::span<std::uint8_t> out) override {
+    std::size_t boot_len() K2_DBG_OV { return g_st.boot_len; }
+    void boot_read(std::size_t off, std::span<std::uint8_t> out) K2_DBG_OV {
         if (g_st.remote) g_st.remote->boot_text_read(static_cast<std::uint16_t>(off), out);
     }
-    std::string_view hash() override { return kGitHash; }
-    void boot(dbg::BootInfo& b) override {
+    std::string_view hash() K2_DBG_OV { return kGitHash; }
+    void boot(dbg::BootInfo& b) K2_DBG_OV {
         b.boots = session::boots();
         b.reset_flags = sysreset::reset_flags();
     }
 };
+
+#ifdef __arm__
+std::uint32_t probe_now_ms() { return HwProbe{}.now_ms(); }
+bool probe_power(dbg::PowerSample& s) { return HwProbe{}.power(s); }
+void probe_beat(dbg::BeatInfo& b) { HwProbe{}.beat(b); }
+std::size_t probe_boot_len() { return HwProbe{}.boot_len(); }
+void probe_boot_read(std::size_t off, std::span<std::uint8_t> out) { HwProbe{}.boot_read(off, out); }
+std::string_view probe_hash() { return HwProbe{}.hash(); }
+void probe_boot(dbg::BootInfo& b) { HwProbe{}.boot(b); }
+}  // namespace
+}  // namespace k2::dbg_hw
+namespace k2::dbg {
+std::uint32_t Probe::now_ms() { return dbg_hw::probe_now_ms(); }
+bool Probe::power(PowerSample& s) { return dbg_hw::probe_power(s); }
+void Probe::beat(BeatInfo& b) { dbg_hw::probe_beat(b); }
+std::size_t Probe::boot_len() { return dbg_hw::probe_boot_len(); }
+void Probe::boot_read(std::size_t off, std::span<std::uint8_t> out) { dbg_hw::probe_boot_read(off, out); }
+std::string_view Probe::hash() { return dbg_hw::probe_hash(); }
+void Probe::boot(BootInfo& b) { dbg_hw::probe_boot(b); }
+}  // namespace k2::dbg
+namespace k2::dbg_hw {
+namespace {
+#endif
 
 }  // namespace
 

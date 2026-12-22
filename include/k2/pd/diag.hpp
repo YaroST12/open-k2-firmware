@@ -324,16 +324,17 @@ private:
         std::uint32_t crc = 0;
         std::uint16_t hdr = 0, ms16 = 0;
     };
-    Session cur_, last_;
-    std::array<Frame, 3> frame_{};         // SOP, SOP', SOP''
-    std::array<std::uint32_t, 7> src_pdos_{};   // the offer, for the contract at PS_RDY
-    std::uint32_t pend_ms_ = 0, accept_ms_ = 0, v_ms_ = 0, gap_ms_ = 0;
-    std::uint32_t plow_ms_ = 0;            // a VBUS reading under the band, waiting kUnplugMs for a detach (plow_)
-    std::uint32_t lost_pend_ms_ = 0, last_pwr_ms_ = 0;
-    std::uint32_t over_on_ms_ = 0, over_last_ms_ = 0;   // the open over-draw burst: first and last sample above
-    std::uint32_t blk_ms_ = 0, blk_over_ms_ = 0, blk_over_mas_ = 0;   // the open kSustainMs block: settled time, the
-                                                                       // time above the limit, mA x ms above it
-    std::uint32_t last_us_ = 0, now_ms_ = 0, frac_us_ = 0;
+    // Scalars grouped by access width (u8/bool < 32 B, u16 < 64 B, u32 < 128 B) for Thumb-1 offsets; big structs last.
+    std::uint8_t frame_open_ = 0;          // bit per SOP type: a frame waits for its GoodCRC; bit 4 + SOP: it was retried
+    std::uint8_t pend_ = 0, pend_from_src_ = 0;
+    bool wait_psrdy_ = false;
+    bool lost_pend_ = false, low_ = false;
+    bool unplug_ = false;                  // VBUS went away around the detach: a new attach is a new session
+    bool plow_ = false;
+    bool over_on_ = false;
+    bool win_ = false;                     // this session has power windows
+    bool cc_any_ = false;                  // a CC record was seen (else the trace started mid-session)
+    bool have_last_ = false, have_clock_ = false, pre_have_ = false;
     std::uint16_t v_mv_ = 0;
     std::int16_t i_ma_ = 0;
     std::uint16_t plow_mv_ = 0, plow_c_ = 0, plow_ma_ = 0;
@@ -345,16 +346,16 @@ private:
     std::int16_t prev_imax_ = 0;           // the previous power window's IBUS maximum (a cut-out across windows)
     std::uint16_t pre_mv_ = 0;            // VBUS before any session opened (seeds the next one)
     std::int16_t pre_ma_ = 0;
-    std::uint8_t frame_open_ = 0;          // bit per SOP type: a frame waits for its GoodCRC; bit 4 + SOP: it was retried
-    std::uint8_t pend_ = 0, pend_from_src_ = 0;
-    bool wait_psrdy_ = false;
-    bool lost_pend_ = false, low_ = false;
-    bool unplug_ = false;                  // VBUS went away around the detach: a new attach is a new session
-    bool plow_ = false;
-    bool over_on_ = false;
-    bool win_ = false;                     // this session has power windows
-    bool cc_any_ = false;                  // a CC record was seen (else the trace started mid-session)
-    bool have_last_ = false, have_clock_ = false, pre_have_ = false;
+    std::uint32_t pend_ms_ = 0, accept_ms_ = 0, v_ms_ = 0, gap_ms_ = 0;
+    std::uint32_t plow_ms_ = 0;            // a VBUS reading under the band, waiting kUnplugMs for a detach (plow_)
+    std::uint32_t lost_pend_ms_ = 0, last_pwr_ms_ = 0;
+    std::uint32_t over_on_ms_ = 0, over_last_ms_ = 0;   // the open over-draw burst: first and last sample above
+    std::uint32_t blk_ms_ = 0, blk_over_ms_ = 0, blk_over_mas_ = 0;   // the open kSustainMs block: settled time, the
+                                                                       // time above the limit, mA x ms above it
+    std::uint32_t last_us_ = 0, now_ms_ = 0, frac_us_ = 0;
+    std::array<Frame, 3> frame_{};         // SOP, SOP', SOP''
+    std::array<std::uint32_t, 7> src_pdos_{};   // the offer, for the contract at PS_RDY
+    Session cur_, last_;
 };
 
 // The findings of one session. `twin` is optional (matched or assumed); `now_ms` closes a live session's clock.

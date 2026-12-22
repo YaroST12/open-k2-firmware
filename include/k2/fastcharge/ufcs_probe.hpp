@@ -28,6 +28,8 @@
 #include "k2/fastcharge/ufcs_tune.hpp"
 #include "k2/core/strpack.hpp"
 
+namespace k2::fctrig { struct ProbeHw; }
+
 namespace k2::ufcs {
 
 using UartErrors = uart2::Errors;
@@ -97,24 +99,53 @@ struct ProbeResult {
     bool truncated K2_BSS_INIT(false);
 };
 
+#ifdef __arm__
+#define K2_UP_ENV_VIRTUAL
+#define K2_UP_ENV_PURE
+using ProbeEnvT = fctrig::ProbeHw;
+#else
+#define K2_UP_ENV_VIRTUAL virtual
+#define K2_UP_ENV_PURE = 0
+struct ProbeEnv;
+using ProbeEnvT = ProbeEnv;
+#endif
+
 struct ProbeEnv {
-    virtual std::uint32_t now_ms() = 0;
-    virtual int vbus_mv() = 0;          // latest fast sample, -1 when there is no monitor
-    virtual bool inline_now() = 0;      // a PD contract or a load behind the K2
-    virtual bool open(Handshake& hs) = 0;   // handshake, then the UART with the tuner's line settings; false = no handshake
-    virtual bool send(std::span<const std::uint8_t> bytes) = 0;
-    virtual std::size_t recv(std::span<std::uint8_t> out) = 0;
-    virtual UartErrors errors() = 0;
-    virtual void close() = 0;           // UART off, lines to the tuner's idle
-    virtual void reset_bus() = 0;       // start the bus reset hold
+    K2_UP_ENV_VIRTUAL std::uint32_t now_ms() K2_UP_ENV_PURE;
+    K2_UP_ENV_VIRTUAL int vbus_mv() K2_UP_ENV_PURE;          // latest fast sample, -1 when there is no monitor
+    K2_UP_ENV_VIRTUAL bool inline_now() K2_UP_ENV_PURE;      // a PD contract or a load behind the K2
+    K2_UP_ENV_VIRTUAL bool open(Handshake& hs) K2_UP_ENV_PURE;   // handshake, then the UART with the tuner's line settings; false = no handshake
+    K2_UP_ENV_VIRTUAL bool send(std::span<const std::uint8_t> bytes) K2_UP_ENV_PURE;
+    K2_UP_ENV_VIRTUAL std::size_t recv(std::span<std::uint8_t> out) K2_UP_ENV_PURE;
+    K2_UP_ENV_VIRTUAL UartErrors errors() K2_UP_ENV_PURE;
+    K2_UP_ENV_VIRTUAL void close() K2_UP_ENV_PURE;           // UART off, lines to the tuner's idle
+    K2_UP_ENV_VIRTUAL void reset_bus() K2_UP_ENV_PURE;       // start the bus reset hold
 
 protected:
     ~ProbeEnv() = default;   // not virtual: a virtual destructor would link operator delete and the heap (no allocation here)
 };
 
+#ifdef __arm__
+}  // namespace k2::ufcs
+namespace k2::fctrig {
+struct ProbeHw final {
+    std::uint32_t now_ms();
+    int vbus_mv();
+    bool inline_now();
+    bool open(ufcs::Handshake& hs);
+    bool send(std::span<const std::uint8_t> b);
+    std::size_t recv(std::span<std::uint8_t> out);
+    ufcs::UartErrors errors();
+    void close();
+    void reset_bus();
+};
+}  // namespace k2::fctrig
+namespace k2::ufcs {
+#endif
+
 class Prober {
 public:
-    explicit Prober(ProbeEnv& env) : env_(env) {}
+    explicit Prober(ProbeEnvT& env) : env_(env) {}
 
     void set_tuner(const Tuner& t) { tuner_ = t; }
     const Tuner& tuner() const { return tuner_; }
@@ -302,7 +333,7 @@ private:
         done_ = true;
     }
 
-    ProbeEnv& env_;
+    ProbeEnvT& env_;
     Tuner tuner_{};
     Tuner used_tuner_{};
     ProbeResult res_ K2_BSS_ZERO;

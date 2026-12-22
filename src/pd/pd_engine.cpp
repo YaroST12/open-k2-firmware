@@ -10,9 +10,7 @@ namespace k2::pd {
 
 namespace {
 
-std::uint32_t le32(const std::uint8_t* p) {
-    return p[0] | (p[1] << 8) | (p[2] << 16) | (std::uint32_t(p[3]) << 24);
-}
+std::uint32_t le32(const std::uint8_t* p) { std::uint32_t v; __builtin_memcpy(&v, p, 4); return v; }
 
 // A lone PDO with one of these halfwords is receiver noise, not a charger.
 bool is_noise_frame(std::uint16_t header, std::span<const std::uint8_t> payload) {

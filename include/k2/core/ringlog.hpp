@@ -78,11 +78,18 @@ constexpr std::uint32_t record_bytes(std::uint32_t len) { return kRecordOverhead
 // Records of `len` payload bytes that fit one sector.
 constexpr unsigned per_sector(std::uint32_t len) { return (kSector - kSectorHeader) / record_bytes(len); }
 
+// The firmware has one Io (fs_flash FlashIo) and calls it directly on ARM (no vtable); host tests keep virtual dispatch.
 class Io {
 public:
+#ifdef __arm__
+    const std::uint8_t* view(std::uint32_t addr);
+    bool program(std::uint32_t addr, std::span<const std::uint8_t> d);
+    bool erase_sector(std::uint32_t sector);
+#else
     virtual const std::uint8_t* view(std::uint32_t addr) = 0;                          // memory-mapped read
     virtual bool program(std::uint32_t addr, std::span<const std::uint8_t> d) = 0;     // even addr and length
     virtual bool erase_sector(std::uint32_t sector) = 0;                                // 2 KB, reads blank after
+#endif
 protected:
     ~Io() = default;
 };

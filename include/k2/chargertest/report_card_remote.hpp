@@ -25,6 +25,7 @@
 // err: report_card::Err (0 Ok, 1 Invalid, 2 NotFound, 3 Flash, 4 Full) or kCardsErrBusy (a charger test runs).
 #pragma once
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -33,6 +34,7 @@
 #include "k2/chargertest/report_card.hpp"
 #include "k2/chargertest/list_tag.hpp"
 #include "k2/chargertest/report_card_store.hpp"
+#include "k2/core/scratch.hpp"
 
 namespace k2::report_card::remote {
 
@@ -47,102 +49,119 @@ inline constexpr unsigned kChunks = (kPayload + kChunk - 1) / kChunk;
 static_assert(kChunk + 2 <= 58, "a chunk fits one response payload (kMaxRspPayload)");
 static_assert(kSideMax <= 58, "a sidecar (without its version byte, behind the status byte) fits one response payload");
 
+namespace detail {
+inline std::uint16_t le16(const std::uint8_t* q) { std::uint16_t v; __builtin_memcpy(&v, q, 2); return v; }
+inline std::size_t err_rsp(std::uint8_t* out, unsigned e) { out[0] = std::uint8_t(e); return 1; }
+
+template <class Api>
+[[gnu::noinline]] std::size_t handle_list(Api& api, std::span<const std::uint8_t> p, std::uint8_t* out) {
+    static_assert(std::endian::native == std::endian::little);
+    std::array<std::uint16_t, kMaxCards> all{};
+    const std::size_t total = api.numbers(all, p.size() > 2 && (p[2] & 1));
+    const std::size_t off = p.size() > 1 ? p[1] : 0;
+    const std::size_t n = off >= total ? 0 : (total - off < kListPage ? total - off : kListPage);
+    out[0] = 0; out[1] = std::uint8_t(total); out[2] = std::uint8_t(n);
+    if (n) __builtin_memcpy(out + 3, &all[off], 2 * n);
+    return 3 + 2 * n;
+}
+
+// kGet and kTag share one Card frame (and one api.get call) so Card never duplicates on the stack.
+// kGet encodes the record into k2::scratch after api.get() releases its own scratch lease.
+template <class Api>
+[[gnu::noinline]] std::size_t handle_card_read(Api& api, std::span<const std::uint8_t> p, std::span<std::uint8_t> out) {
+    if (p[0] == kGet && p[3] >= kChunks) return err_rsp(out.data(), unsigned(Err::Invalid));
+    if (p[0] == kTag) {
+        if constexpr (!requires { api.list_of(std::uint16_t{}, std::declval<std::uint32_t&>(), std::declval<ListTag&>()); })
+            return err_rsp(out.data(), unsigned(Err::NotFound));
+    }
+    Card c;
+    const std::uint16_t no = le16(&p[1]);
+    if (!api.get(no, c)) return err_rsp(out.data(), unsigned(Err::NotFound));
+    if (p[0] == kGet) {
+        const scratch::Lease lease("rc");
+        auto& rec = scratch::as<std::array<std::uint8_t, kMaxRecord>>();
+        encode_card(rec, c);
+        const std::size_t at = std::size_t(p[3]) * kChunk;
+        const std::size_t n = kPayload - at < kChunk ? kPayload - at : kChunk;
+        out[0] = 0; out[1] = p[3];
+        __builtin_memcpy(out.data() + 2, rec.data() + 4 + at, n);
+        return 2 + n;
+    }
+    if constexpr (requires { api.list_of(std::uint16_t{}, std::declval<std::uint32_t&>(), std::declval<ListTag&>()); }) {
+        std::uint32_t sid = 0;
+        ListTag t;
+        if (!api.list_of(no, sid, t)) return err_rsp(out.data(), unsigned(Err::NotFound));
+        const std::size_t n = side_encode(c.id.fp, sid, t, out.first<kSideMax>());
+        out[0] = 0;
+        return n;
+    }
+    return err_rsp(out.data(), unsigned(Err::NotFound));
+}
+}  // namespace detail
+
 // Api: size_t numbers(span<uint16_t>, bool every) (every entry: Store::all_numbers; else the leads: Store::numbers), bool list_of(uint16_t, uint32_t& sid, ListTag&) (optional: TAG), bool get(uint16_t, Card&), Err rename(uint16_t, string_view), Err remove(uint16_t),
 // Err set_id(uint16_t, uint16_t vid, uint16_t pid), Err merge_into(uint16_t src, uint16_t dst) (optional: MERGE).
 // `p` was length-checked by the dispatcher; `out` holds at least 58 bytes. Returns the response size.
 template <class Api>
 std::size_t handle(Api& api, std::span<const std::uint8_t> p, std::span<std::uint8_t> out) {
-    auto le16 = [](const std::uint8_t* q) { return std::uint16_t(q[0] | (q[1] << 8)); };
-    auto err = [&out](unsigned e) { out[0] = std::uint8_t(e); return std::size_t{1}; };
+    using detail::le16;
+    using detail::err_rsp;
+    const std::uint16_t no = p.size() >= 3 ? le16(&p[1]) : std::uint16_t{0};
     switch (p[0]) {
-    case kList: {
-        std::array<std::uint16_t, kMaxCards> all{};
-        const std::size_t total = api.numbers(all, p.size() > 2 && (p[2] & 1));   // flags bit0: every list of a charger, else its lead only
-        const std::size_t off = p.size() > 1 ? p[1] : 0;
-        const std::size_t n = off >= total ? 0 : (total - off < kListPage ? total - off : kListPage);
-        out[0] = 0; out[1] = std::uint8_t(total); out[2] = std::uint8_t(n);
-        for (std::size_t i = 0; i < n; ++i) { out[3 + 2 * i] = std::uint8_t(all[off + i]); out[4 + 2 * i] = std::uint8_t(all[off + i] >> 8); }
-        return 3 + 2 * n;
-    }
-    case kGet: {
-        Card c;
-        if (p[3] >= kChunks) return err(unsigned(Err::Invalid));
-        if (!api.get(le16(&p[1]), c)) return err(unsigned(Err::NotFound));
-        std::array<std::uint8_t, kMaxRecord> rec{};
-        encode_card(rec, c);
-        const std::size_t at = std::size_t(p[3]) * kChunk, n = kPayload - at < kChunk ? kPayload - at : kChunk;
-        out[0] = 0; out[1] = p[3];
-        for (std::size_t i = 0; i < n; ++i) out[2 + i] = rec[4 + at + i];
-        return 2 + n;
-    }
+    case kList:
+        return detail::handle_list(api, p, out.data());
+    case kGet:
+    case kTag:
+        return detail::handle_card_read(api, p, out);
     case kRename: {
-        const Err e = api.rename(le16(&p[1]), std::string_view(reinterpret_cast<const char*>(&p[3]), p.size() - 3));
-        out[0] = std::uint8_t(e); out[1] = p[1]; out[2] = p[2];
+        out[0] = std::uint8_t(api.rename(no, std::string_view(reinterpret_cast<const char*>(&p[3]), p.size() - 3)));
+        out[1] = p[1]; out[2] = p[2];
         return 3;
     }
     case kSetId:
-        out[0] = std::uint8_t(api.set_id(le16(&p[1]), le16(&p[3]), le16(&p[5]))); out[1] = p[1]; out[2] = p[2];
+        out[0] = std::uint8_t(api.set_id(no, le16(&p[3]), le16(&p[5]))); out[1] = p[1]; out[2] = p[2];
         return 3;
     case kSteps:
     case kDeep: {   // one chunk of the card's Steps or Deep blob
         std::size_t n = 0;
         Err e = Err::NotFound;
-        const std::uint16_t no = le16(&p[1]);
         const auto dst = out.subspan(2, kChunk);
         if (p[0] == kSteps) {
             if constexpr (requires { api.steps_chunk(no, p[3], kChunk, dst, n); }) e = api.steps_chunk(no, p[3], kChunk, dst, n);
         } else {
             if constexpr (requires { api.deep_chunk(no, p[3], kChunk, dst, n); }) e = api.deep_chunk(no, p[3], kChunk, dst, n);
         }
-        if (e != Err::Ok) return err(unsigned(e));
+        if (e != Err::Ok) return err_rsp(out.data(), unsigned(e));
         out[0] = 0; out[1] = p[3];
         return 2 + n;
     }
-    case kTag: {
-        if constexpr (requires { api.list_of(std::uint16_t{}, std::declval<std::uint32_t&>(), std::declval<ListTag&>()); }) {
-            Card c;
-            std::uint32_t sid = 0;
-            ListTag t;
-            const std::uint16_t no = le16(&p[1]);
-            if (!api.get(no, c) || !api.list_of(no, sid, t)) return err(unsigned(Err::NotFound));
-            std::array<std::uint8_t, kSideMax> b{};
-            const std::size_t n = side_encode(c.id.fp, sid, t, b);
-            out[0] = 0;
-            for (std::size_t i = 1; i < n; ++i) out[i] = b[i];
-            return n;
-        }
-        return err(unsigned(Err::NotFound));
-    }
     case kProv: {
         if constexpr (requires { api.prov_of(std::uint16_t{}, std::declval<std::span<std::uint8_t, kSideProv>>(), bool{}); }) {
-            std::array<std::uint8_t, kSideProv> b{};
-            if (!api.prov_of(le16(&p[1]), b, p[3] != 0)) return err(unsigned(Err::NotFound));
+            const auto dst = out.subspan(1).first<kSideProv>();
+            if (!api.prov_of(no, dst, p[3] != 0)) return err_rsp(out.data(), unsigned(Err::NotFound));
             out[0] = 0;
-            for (std::size_t i = 0; i < kSideProv; ++i) out[1 + i] = b[i];
             std::size_t n = 1 + kSideProv;
-            if constexpr (requires { api.spoof_name(b, out.subspan(n, kProvName)); }) n += api.spoof_name(b, out.subspan(n, kProvName));
+            if constexpr (requires { api.spoof_name(dst, out.subspan(n, kProvName)); }) n += api.spoof_name(dst, out.subspan(n, kProvName));
             return n;
         }
-        return err(unsigned(Err::NotFound));
+        return err_rsp(out.data(), unsigned(Err::NotFound));
     }
     case kIdent: {
         if constexpr (requires { api.ident_of(std::uint16_t{}, std::declval<std::span<std::uint8_t, kSideIdent>>()); }) {
-            std::array<std::uint8_t, kSideIdent> b{};
-            if (!api.ident_of(le16(&p[1]), b)) return err(unsigned(Err::NotFound));
+            if (!api.ident_of(no, out.subspan(1).first<kSideIdent>())) return err_rsp(out.data(), unsigned(Err::NotFound));
             out[0] = 0;
-            for (std::size_t i = 0; i < kSideIdent; ++i) out[1 + i] = b[i];
             return 1 + kSideIdent;
         }
-        return err(unsigned(Err::NotFound));
+        return err_rsp(out.data(), unsigned(Err::NotFound));
     }
     case kMerge:
         if constexpr (requires { api.merge_into(std::uint16_t{}, std::uint16_t{}); }) {
-            out[0] = std::uint8_t(api.merge_into(le16(&p[1]), le16(&p[3]))); out[1] = p[3]; out[2] = p[4];
+            out[0] = std::uint8_t(api.merge_into(no, le16(&p[3]))); out[1] = p[3]; out[2] = p[4];
             return 3;
         }
-        return err(unsigned(Err::Invalid));
+        return err_rsp(out.data(), unsigned(Err::Invalid));
     default:   // kDelete
-        return err(unsigned(api.remove(le16(&p[1]))));
+        return err_rsp(out.data(), unsigned(api.remove(no)));
     }
 }
 

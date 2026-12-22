@@ -360,8 +360,13 @@ LDFLAGS += $(STACK_PARAMS)
 # (max-inline-insns-single/auto, inline-unit-growth, -finline-limit) and -fno-inline-small-functions grow the
 # text; -fno-inline-functions-called-once is +1.3 KB but cuts the main-loop worst case by 340 B and the fault
 # path by 150 B (the option to take if the stack budget gets tight).
-SIZE_FLAGS = -fno-schedule-insns2 -fno-partial-inlining
+SIZE_FLAGS = -fno-schedule-insns2 -fno-partial-inlining -fipa-pta -fno-tree-tail-merge
 CFLAGS += $(SIZE_FLAGS)
+# StackArena::push (include/k2/ui/page_arena.hpp) zeroes a page's slot before constructing it. That memset
+# is dead to GCC unless the lifetime DSE is limited to 1: dropping this flag silently leaves garbage in
+# page members on ARM, with host tests green.
+CFLAGS += -flifetime-dse=1
+LDFLAGS += -flifetime-dse=1
 # --sort-section=alignment compacts cold text/.bss; safe because hot-path callees (lz, ctsweep, fmt/StrBufBase, fonts, live UI)
 # are explicitly pinned inside the zero-wait hot block in link.ld.
 LDFLAGS += $(SIZE_FLAGS) -flto-partition=one -Wl,--sort-section=alignment
@@ -448,7 +453,7 @@ FW_CC_CMD    = $(CC) $(CFLAGS) $(LTO) $(OWN_WERROR) -c $< -o $@
 FW_CXX_CMD   = $(CXX) $(CXXFLAGS) $(LTO) $(OWN_WERROR) -c $< -o $@
 TP_CC_CMD    = $(CC) $(CFLAGS) $(LTO) -Wno-unused-parameter -c $< -o $@
 LFS_CC_CMD   = $(CC) $(CFLAGS) $(LTO) -Wno-unused-parameter -Wno-cast-function-type -include k2/core/lfs_cfg.h -c $< -o $@
-QR_CC_CMD    = $(CC) $(CFLAGS) $(LTO) -DNDEBUG -Wno-unused-parameter -c $< -o $@
+QR_CC_CMD    = $(CC) $(CFLAGS) $(LTO) -DNDEBUG -DK2_QR_SLIM -Wno-unused-parameter -c $< -o $@
 
 $(BUILD_DIR)/%.o: $(SRC_DIR)/%.c $(CFG_STAMP) | $(BUILD_DIR) $(LOGDB_HDR)
 	@echo "  CC    $<"
@@ -658,7 +663,7 @@ TEST_CXX_BINS  = $(patsubst tests/%.cpp, $(HOST_DIR)/%, $(TEST_CXX_SRCS))
 OBJ_DIR        = $(HOST_DIR)/obj
 LIB_OBJS       = $(patsubst %.cpp, $(OBJ_DIR)/lib/%.o, $(TEST_CXX_LIB)) $(patsubst %.c, $(OBJ_DIR)/ext/%.o, $(LFS_SRCS)) $(patsubst %.c, $(OBJ_DIR)/ext/%.o, $(QR_SRCS))
 # The QR generator is C as well, built the same way (its asserts off, as on the device).
-HOST_QR_CMD    = $(HOST_CC) -c -O0 -g -w -DNDEBUG -MMD -MP -I$(QR_DIR) $< -o $@
+HOST_QR_CMD    = $(HOST_CC) -c -O0 -g -w -DNDEBUG -DK2_QR_SLIM -MMD -MP -I$(QR_DIR) $< -o $@
 # littlefs is third-party and the tests' slowest code (test_emlib lists and reads whole directories at capacity): -O2 there
 # (49 s instead of 90 s for test_fill_to_capacity before its churn cut); the firmware's own code stays -O0 for the sanitizers and debuggers.
 # make does not see a change of flags, so the third-party C objects live in their own set, ext (formerly lfs, built at -O0): an

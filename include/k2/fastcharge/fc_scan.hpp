@@ -35,7 +35,7 @@ int scan_target_mv(Proto p);
 
 class Scanner {
 public:
-    Scanner(Engine& e, Env& env) : eng_(e), env_(env) {}
+    Scanner(Engine& e, EnvT& env) : eng_(e), env_(env) {}
 
     // Needs `confirmed` (the steps reach 9 V), a VBUS ceiling and >= 4 V on VBUS.
     // `allow_inline` overrides the PD-contract / load guard once for the whole scan.
@@ -57,7 +57,7 @@ private:
     void finish_step(Outcome o, int mv, Fail reason = Fail::None);
 
     Engine& eng_;
-    Env& env_;
+    EnvT& env_;
     Phase phase_ K2_BSS_INIT(Phase::Off);
     bool done_ K2_BSS_INIT(false);
     bool allow_inline_ K2_BSS_INIT(false);

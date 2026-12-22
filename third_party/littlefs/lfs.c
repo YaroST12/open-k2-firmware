@@ -1172,6 +1172,7 @@ popped:
             begin = fromid;
             end = fromid+1;
             diff = toid-fromid+diff;
+#ifndef LFS_K2_SLIM
         } else if (lfs_tag_type3(tag) == LFS_FROM_USERATTRS) {
             for (unsigned i = 0; i < lfs_tag_size(tag); i++) {
                 const struct lfs_attr *a = buffer;
@@ -1185,6 +1186,7 @@ popped:
                     break;
                 }
             }
+#endif
         } else {
             res = cb(data, tag + LFS_MKTAG(0, diff, 0), buffer);
             if (res < 0) {
@@ -3313,9 +3315,11 @@ static int lfs_file_opencfg_(lfs_t *lfs, lfs_file_t *file,
         }
 
         tag = LFS_MKTAG(LFS_TYPE_INLINESTRUCT, 0, 0);
+#ifndef LFS_K2_SLIM
     } else if (flags & LFS_O_EXCL) {
         err = LFS_ERR_EXIST;
         goto cleanup;
+#endif
 #endif
     } else if (lfs_tag_type3(tag) != LFS_TYPE_REG) {
         err = LFS_ERR_ISDIR;
@@ -3337,6 +3341,7 @@ static int lfs_file_opencfg_(lfs_t *lfs, lfs_file_t *file,
         lfs_ctz_fromle32(&file->ctz);
     }
 
+#ifndef LFS_K2_SLIM
     // fetch attrs
     for (unsigned i = 0; i < file->cfg->attr_count; i++) {
         // if opened for read / read-write operations
@@ -3364,6 +3369,7 @@ static int lfs_file_opencfg_(lfs_t *lfs, lfs_file_t *file,
         }
 #endif
     }
+#endif
 
     // allocate buffer if needed
     if (file->cfg->buffer) {
@@ -3539,6 +3545,7 @@ static int lfs_file_flush(lfs_t *lfs, lfs_file_t *file) {
         lfs_off_t pos = file->pos;
 
         if (!(file->flags & LFS_F_INLINE)) {
+#ifndef LFS_K2_SLIM
             // copy over anything after current branch
             lfs_file_t orig = {
                 .ctz.head = file->ctz.head,
@@ -3569,6 +3576,7 @@ static int lfs_file_flush(lfs_t *lfs, lfs_file_t *file) {
                     lfs_cache_drop(lfs, &lfs->rcache);
                 }
             }
+#endif
 
             // write out what we have
             while (true) {
@@ -3652,10 +3660,15 @@ static int lfs_file_sync_(lfs_t *lfs, lfs_file_t *file) {
         }
 
         // commit file data and attributes
+#ifdef LFS_K2_SLIM
+        err = lfs_dir_commit(lfs, &file->m, LFS_MKATTRS(
+                {LFS_MKTAG(type, file->id, size), buffer}));
+#else
         err = lfs_dir_commit(lfs, &file->m, LFS_MKATTRS(
                 {LFS_MKTAG(type, file->id, size), buffer},
                 {LFS_MKTAG(LFS_FROM_USERATTRS, file->id,
                     file->cfg->attr_count), file->cfg->attrs}));
+#endif
         if (err) {
             file->flags |= LFS_F_ERRED;
             return err;
@@ -3733,7 +3746,7 @@ static lfs_ssize_t lfs_file_read_(lfs_t *lfs, lfs_file_t *file,
         void *buffer, lfs_size_t size) {
     LFS_ASSERT((file->flags & LFS_O_RDONLY) == LFS_O_RDONLY);
 
-#ifndef LFS_READONLY
+#if !defined(LFS_READONLY) && !defined(LFS_K2_SLIM)
     if (file->flags & LFS_F_WRITING) {
         // flush out any writes
         int err = lfs_file_flush(lfs, file);
@@ -3836,6 +3849,7 @@ static lfs_ssize_t lfs_file_write_(lfs_t *lfs, lfs_file_t *file,
         const void *buffer, lfs_size_t size) {
     LFS_ASSERT((file->flags & LFS_O_WRONLY) == LFS_O_WRONLY);
 
+#ifndef LFS_K2_SLIM
     if (file->flags & LFS_F_READING) {
         // drop any reads
         int err = lfs_file_flush(lfs, file);
@@ -3843,6 +3857,7 @@ static lfs_ssize_t lfs_file_write_(lfs_t *lfs, lfs_file_t *file,
             return err;
         }
     }
+#endif
 
     if ((file->flags & LFS_O_APPEND) && file->pos < file->ctz.size) {
         file->pos = file->ctz.size;
@@ -3853,6 +3868,7 @@ static lfs_ssize_t lfs_file_write_(lfs_t *lfs, lfs_file_t *file,
         return LFS_ERR_FBIG;
     }
 
+#ifndef LFS_K2_SLIM
     if (!(file->flags & LFS_F_WRITING) && file->pos > file->ctz.size) {
         // fill with zeros
         lfs_off_t pos = file->pos;
@@ -3865,6 +3881,7 @@ static lfs_ssize_t lfs_file_write_(lfs_t *lfs, lfs_file_t *file,
             }
         }
     }
+#endif
 
     lfs_ssize_t nsize = lfs_file_flushedwrite(lfs, file, buffer, size);
     if (nsize < 0) {
@@ -3885,10 +3902,12 @@ static lfs_soff_t lfs_file_seek_(lfs_t *lfs, lfs_file_t *file,
     lfs_off_t npos = file->pos;
     if (whence == LFS_SEEK_SET) {
         npos = off;
+#ifndef LFS_K2_SLIM
     } else if (whence == LFS_SEEK_CUR) {
         npos = file->pos + (lfs_off_t)off;
     } else if (whence == LFS_SEEK_END) {
         npos = (lfs_off_t)lfs_file_size_(lfs, file) + (lfs_off_t)off;
+#endif
     }
 
     if (npos > lfs->file_max) {
@@ -3901,6 +3920,7 @@ static lfs_soff_t lfs_file_seek_(lfs_t *lfs, lfs_file_t *file,
         return npos;
     }
 
+#ifndef LFS_K2_SLIM
     // if we're only reading and our new offset is still in the file's cache
     // we can avoid flushing and needing to reread the data
     if ((file->flags & LFS_F_READING)
@@ -3916,6 +3936,7 @@ static lfs_soff_t lfs_file_seek_(lfs_t *lfs, lfs_file_t *file,
             return npos;
         }
     }
+#endif
 
     // write out everything beforehand, may be noop if rdonly
     int err = lfs_file_flush(lfs, file);

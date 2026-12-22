@@ -104,11 +104,11 @@ public:
 
 private:
     Backend& b_;
-    std::array<char, kLineMax> buf_;
-    std::size_t len_ = 0;
     bool overflow_ = false;
     bool last_cr_ = false;
     std::uint8_t esc_ = 0;   // VT100 key sequence being dropped: 0 none, 1 after ESC, 2 CSI, 3 SS3
+    std::size_t len_ = 0;
+    std::array<char, kLineMax> buf_;
 };
 
 }  // namespace k2::shell

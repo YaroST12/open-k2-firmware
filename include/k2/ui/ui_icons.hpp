@@ -11,14 +11,22 @@ enum class Icon : uint8_t { Bolt, Cable, Warn, Check, Cross, Phone, Chip, Plug, 
 // Socket..Sand: the PC-link icon (Glass is the hourglass outline, Sand its fill).
 constexpr int kIconSize = 12;
 constexpr int kIconCount = 25;
-extern const uint32_t kIconBits[kIconCount][kIconSize];   // 2 bits/px, bits 23..22 = leftmost pixel
+// One row is 12 pixels of 2 bits in 3 bytes, low byte first (a row in 4 bytes wastes one in four).
+constexpr int kIconRowBytes = 3;
+extern const uint8_t kIconBits[kIconCount][kIconSize * kIconRowBytes];
+
+// Row r of an icon: bits 23..22 = leftmost pixel.
+inline uint32_t icon_row(Icon icon, int r) {
+    const uint8_t *p = kIconBits[static_cast<int>(icon)] + r * kIconRowBytes;
+    return p[0] | static_cast<uint32_t>(p[1]) << 8 | static_cast<uint32_t>(p[2]) << 16;
+}
 
 constexpr uint8_t icon_alpha_row(uint32_t row_bits, int c) {
     return static_cast<uint8_t>((row_bits >> (22 - 2 * c)) & 3u);
 }
 
-constexpr uint8_t icon_alpha(Icon icon, int r, int c) {
-    return icon_alpha_row(kIconBits[static_cast<int>(icon)][r], c);
+inline uint8_t icon_alpha(Icon icon, int r, int c) {
+    return icon_alpha_row(icon_row(icon, r), c);
 }
 
 inline void icon_palette(uint16_t fg, uint16_t bg, uint16_t out[4]) {

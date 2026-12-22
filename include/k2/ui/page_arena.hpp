@@ -48,6 +48,10 @@ public:
         static_assert(alignof(T) <= alignof(std::max_align_t), "arena objects must not be over-aligned");
         void *mem = (alignof(T) <= 4) ? alloc_slot4(sizeof(T)) : alloc_slot(sizeof(T), alignof(T));
         if (!mem) return nullptr;
+        // Page constructors rely on zeroed storage (their zero stores go). GCC keeps this memset only
+        // under -flifetime-dse=1 (Makefile): without the flag it is deleted and members start with the
+        // previous page's bytes on ARM, host tests still green. K2_BSS_INIT with a non-zero value stays wrong.
+        __builtin_memset(mem, 0, sizeof(T));
         T *obj = ::new (mem) T(std::forward<A>(a)...);
         if constexpr (std::is_trivially_destructible_v<T>) {
             commit_slot(obj);
