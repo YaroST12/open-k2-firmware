@@ -485,9 +485,16 @@ test("a cable the K2 does not take, and a refusal this page does not know, are s
   s.a.takes = false;
   assert.match((await s.rig.act("1", "cable", { cable: 1 })).error, /did not take the cable/);
   assert.equal(s.slot.cable, null);
+  s.a.takes = true;
+  s.a.drops = true;
+  assert.match((await s.rig.act("1", "cable", { cable: 1 })).error, /dropped the cable/);
+  assert.equal(s.slot.cable, null);
+  s.a.drops = false;
+  s.a.refuse[P.CMD.PD_ATTACH] = [P.STATUS.BUSY, [8]];
+  assert.match((await s.rig.act("1", "cable", { cable: 1 })).error, /e-marker spoof is on/);
   s.a.refuse[P.CMD.PD_ATTACH] = [P.STATUS.BUSY, [42]];
   assert.match((await s.rig.act("1", "cable", { cable: 1 })).error, /reason 42/);
-  assert.equal(s.rig.changes().length, 0);
+  assert.equal(s.rig.actions.length, 0, "a failed change is not an action of the page");
 });
 
 test("clock: the least late report maps K2 time, a ping bounds the error", () => {

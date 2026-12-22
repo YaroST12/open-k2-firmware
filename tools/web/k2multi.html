@@ -5464,6 +5464,11 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
   var CABLES = [{ id: null, label: "None" }, { id: 1, label: "EPR 50V 5A" }, { id: 0, label: "generic 20V 5A" },
                 { id: 2, label: "Xiaomi 6A" }, { id: 4, label: "OnePlus 100W" }];
   var SAVED = 0xFF, STATUS_CABLE = DETACH_LEN, STATUS_ASKED = DETACH_LEN + 1;
+  var CABLE_REFUSALS = {            // pd::Err after k2proto's last
+    8: "An e-marker spoof is on at the K2. Stop it on the K2 first.",
+    9: "The K2 sees a real cable. Plug the K2 straight into the charger.",
+    10: "The K2 is powered from this port, so it cannot present a cable.",
+    11: "The K2 holds a pinned Rd, so it cannot present a cable." };
   function cableLabel(id) {
     if (id === "saved") return "saved cable";
     var c = CABLES.filter(function (x) { return x.id === id; })[0];
@@ -6185,14 +6190,20 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
   };
 
   // ---- actions ----------------------------------------------------------------------------------------------------------
-  // The reply to a cable change may come before the K2 has attached again: watch until it has.
+  // The reply to a cable change may come before the K2 has attached again: watch until it has. A K2 behind a real cable
+  // finds it out half a second after that attach and drops the identity, so a cable is read once more. -> null or why not
   Rig.prototype.presented = async function (u, cable) {
-    for (var i = 0; i < 12; i++) {
+    var there = false;
+    for (var i = 0; i < 12 && !there; i++) {
       await this.env.sleep(400);          // a few polls: the K2 negotiates meanwhile
       await u.pd();
-      if (u.cable === cable && !u.status.detached) return true;
+      there = u.cable === cable && !u.status.detached;
     }
-    return false;
+    if (!there) return u.status.detached ? "The port is still detached." : "The K2 did not take the cable.";
+    if (cable === null) return null;
+    await this.env.sleep(1000);
+    await u.pd();
+    return u.cable === cable ? null : "The K2 dropped the cable. Plug the K2 straight into the charger, without a cable.";
   };
   // what: "attach" | "cable" (arg = {cable}: present it, re-attaching) | "detach" | "request" (arg = offer {pos, mv}) |
   // "release". Resolves {ok} or {error}. An attach presents the slot's cable where the firmware can.
@@ -6214,7 +6225,8 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
           // a plain attach keeps the port's cable; the byte goes along only to change it
           var change = what === "cable" || (cable !== u.cable && cable !== "saved");
           await u.link.call(P.CMD.PD_ATTACH, attachPayload(5000, change ? cable : undefined));
-          if (change && !(await this.presented(u, cable))) { tr.mark = null; return { error: "The K2 did not take the cable." }; }
+          var why = change ? await this.presented(u, cable) : null;
+          if (why) { tr.mark = null; return { error: why }; }
           if (change) s.cable = cable;
           else await u.pd();
         }
@@ -6232,9 +6244,9 @@ if (typeof module !== "undefined" && module.exports) module.exports = K2Proto;
       tr.mark = null;
       var why = ["", "", "a device is inline", "a run or scan owns the port", "this K2 is powered from that port", "the K2 holds its Rd fixed"];
       if (what === "detach" && e instanceof P.RemoteError && e.status === P.STATUS.BUSY && why[e.payload[0]]) return { error: "Detach refused: " + why[e.payload[0]] + "." };
-      // a reason this page does not know yet is shown as its number
-      var reason = e instanceof P.RemoteError && e.payload && e.payload.length && e.payload[0] >= P.PD_ERRS.length;
-      return { error: e.message + (reason ? " (reason " + e.payload[0] + ")" : "") };
+      // the port cable's refusals have their own words; a reason this page does not know is shown as its number
+      var reason = e instanceof P.RemoteError && e.payload && e.payload.length && e.payload[0] >= P.PD_ERRS.length ? e.payload[0] : 0;
+      return { error: CABLE_REFUSALS[reason] || e.message + (reason ? " (reason " + reason + ")" : "") };
     }
     this.actions.push(mark);
     if (this.actions.length > 500) this.actions.shift();

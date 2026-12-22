@@ -111,6 +111,7 @@
     this.cable = null;                 // the cable the port presents: null, a built-in id, "saved"
     this.epr = [];                     // the EPR list the K2 read on this attach
     this.takes = true;                 // false: the K2 answers Ok to a cable and keeps the old one
+    this.drops = false;                // true: the K2 finds a real cable after the attach and drops the identity
     this.inline = false;
     this.refuse = {};                  // cmd -> [status, payload]
     this.vendorId = 0x0716; this.productId = 0x5060; this.productName = "Open-K2";
@@ -297,7 +298,10 @@
           this.detached = true;
           this.cable = want;
           this.unplug();
-          this.world.later(300, function () { self.plug(); });
+          this.world.later(300, function () {
+            self.plug();
+            if (self.drops) self.world.later(500, function () { self.cable = null; });
+          });
           return ok(this.pdStatus());
         }
         if (!this.world.ports[this.port]) this.world.later(1, function () { self.plug(); });
