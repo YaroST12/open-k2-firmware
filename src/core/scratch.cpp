@@ -43,7 +43,7 @@ void acquire(const char* owner_tag) {
 }
 
 [[gnu::noinline]] void release() { g_owner = nullptr; }   // one copy: ~70 leases end here
-bool held() { return g_owner != nullptr; }
+[[gnu::noinline]] bool held() { return g_owner != nullptr; }
 std::uint32_t epoch() { return g_epoch; }
 const char* owner() { return g_owner; }
 
