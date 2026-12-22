@@ -1119,6 +1119,7 @@
   "1122": "[SUPPLY] state=%u mode=%u end=%u set=%u/%u pos=%u req=%u\n",
   "1123": "[LIMIT] on=%u why=%u uwh=%u uah=%u s=%u\n",
   "1124": "[GUARD] a reset ended marks=%u\n",
-  "1125": "[GUARD] PD request refused: supply on or fuse tripped\n"
+  "1125": "[GUARD] PD request refused: supply on or fuse tripped\n",
+  "1126": "[PD] Dual-role port on CC: its Rp comes and goes\n"
  }
 }

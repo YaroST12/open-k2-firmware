@@ -2624,7 +2624,13 @@ void set_inline(bool on) {
 void set_wait_kind(raguard::WaitKind kind) {
     g_st.wait_kind = kind;
     // The toggle outlives the attach (our Rd voids the trace: Unknown); an empty port or a steady Rp ends it.
-    if (kind == raguard::WaitKind::DualRolePort) g_st.drp_seen = true;
+    if (kind == raguard::WaitKind::DualRolePort) {
+        // the verdict flaps to NoSource while a probed line is blanked: named again only after 10 s without it
+        const std::uint32_t now = systick::millis();
+        if (g_st.drp_ms == 0 || now - g_st.drp_ms >= 10000) K2LOG("[PD] Dual-role port on CC: its Rp comes and goes\n");
+        g_st.drp_ms = now | 1;
+        g_st.drp_seen = true;
+    }
     else if (kind == raguard::WaitKind::NoSource || kind == raguard::WaitKind::ChargerWaiting) g_st.drp_seen = false;
     ident_result_gate(systick::millis());
 }
@@ -3263,7 +3269,9 @@ void detect_cc_orientation() {
         K2LOG("[EMKRA] source on CC1 under the Ra, no Rp on CC2 for %u ms: a one-CC cable (VBUS %d mV)\n", unsigned(emkra::kUnderRaMs),
               int(g_st.vbus_mv.get()));
     }
-    if (floating != g_st.float_cc && floating != 0)
+    // Named after three equal scans: a toggling dual-role port's Rd phase lands under the probe now and then (set_wait_kind names it).
+    g_st.float_n = floating != g_st.float_cc ? 1 : std::uint8_t(std::min(g_st.float_n + 1, 4));
+    if (floating != 0 && g_st.float_n == 3 && !g_st.drp_seen)
         K2LOG("[FUSB302] Floating CC (lines %u): high with no Rd, nothing under our Rd; not a source, not attached (adc cc1=%d cc2=%d mV)\n",
               unsigned(floating), int(g_st.cc1_mv.get()), int(g_st.cc2_mv.get()));
     g_st.float_cc = floating;
