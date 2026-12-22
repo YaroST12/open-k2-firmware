@@ -14,6 +14,7 @@
   var TRACE_SYNC = 0xA7, TRACE_DATA = 2, TRACE_LOST = 3, TRACE_END = 0x10;
   var REPEAT_TYPE = "16";          // RxRepeat, a list received again unchanged (P.parseBbRecords leaves it as its number)
   var TH_STOP = 0, TH_START = 1, TH_KEEP = 2, TRACE_TIMEOUT_MS = 10000;
+  var OWN_MS = 10000, FOREIGN = 3, SHARED_MS = 10000;   // one stray answer can be left over from a page that was reloaded
   var CMD_TRACE_HID = P.CMD.TRACE_HID || 0x73;
   var CMD_PD_DETACH = P.CMD.PD_DETACH || 0x4F;
   var DETACH_LEN = 34;             // PD_TRIGGER_STATUS this long carries "detached by command": the firmware has pd detach
@@ -499,13 +500,27 @@
     this.closed = false;
     this.lastError = "";
     this.early = [];
+    this.sent = {};                  // request number -> {cmd, at}: answers to anything else belong to another program
+    this.foreign = [];               // page ms of those
+    var once = this.link._once.bind(this.link);
+    this.link._once = function (cmd, payload, o) {
+      var p = once(cmd, payload, o);
+      self.sent[self.link.seq] = { cmd: cmd, at: env.now() };
+      return p;
+    };
     var feed = this.link.feed.bind(this.link);
     this.link.feed = function (raw) {
       if (raw.length && raw[0] === TRACE_SYNC) { self.trace(raw, env.now()); return; }
       self.heard = env.now();
+      if (P.classify(raw) === "response") {
+        var own = self.sent[raw[3]];
+        if (!own || own.cmd !== raw[2] || self.heard - own.at > OWN_MS) self.foreign = self.foreign.concat(self.heard).slice(-FOREIGN);
+      }
       feed(raw);
     };
   }
+  // every program that has the K2 open gets every answer: some that this page did not ask for = another program drives it too
+  Unit.prototype.shared = function () { return this.foreign.length === FOREIGN && this.env.now() - this.foreign[0] < SHARED_MS; };
   // the K2's millis now, from the last ping
   Unit.prototype.k2Now = function () { return this.info.uptime_ms + (this.env.now() - this.pingedAt); };
   Unit.prototype.ping = async function () {

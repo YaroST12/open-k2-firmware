@@ -113,6 +113,35 @@ class Listing(Fake):
         self.assertEqual({k["port"]: k["mode"] for k in sel.list_k2s()}, {"3-2": "bootloader", "7-1.4": "app"})
 
 
+class Holders(unittest.TestCase):
+    """Who has a K2 open, on a fake /proc: the lock does not show a browser."""
+
+    def test_names_the_programs_on_the_hidraw_and_the_usb_node(self):
+        k = {"hidraw": ["/dev/hidraw3"], "bus": 3, "devnum": 7}
+        with tempfile.TemporaryDirectory() as d:
+            for pid, comm, target in ((12, "chrome", "/dev/hidraw3"), (13, "browser", "/dev/bus/usb/003/007"),
+                                      (14, "other", "/dev/hidraw4"), (os.getpid(), "me", "/dev/hidraw3")):
+                fds = Path(d) / str(pid) / "fd"
+                fds.mkdir(parents=True)
+                os.symlink("/dev/null", fds / "0")
+                os.symlink(target, fds / "5")
+                put(Path(d) / str(pid) / "comm", comm)
+            (Path(d) / "15").mkdir()      # gone meanwhile, or another user's
+            self.assertEqual(sel.holders(k, d), ["chrome (pid 12)", "browser (pid 13)"])
+            self.assertEqual(sel.holders({"hidraw": ["/dev/hidraw9"], "bus": None, "devnum": None}, d), [])
+
+    def test_the_bridge_refuses_and_names_it(self):
+        import web_hid_bridge as bridge
+        k = {"port": "3-2", "mode": "app", "hidraw": ["/dev/null"], "product": "Open-K2", "bus": 3, "devnum": 7}
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, {"K2_LOCK_FILE": os.path.join(d, "lock"), "K2_LOCK_OWNER_PID": ""}), \
+                patch.object(sel, "apply_cli", return_value=None), patch.object(sel, "current", return_value="3-2"), \
+                patch.object(sel, "find", return_value=k), patch.object(sel, "holders", return_value=["chrome (pid 12)"]), \
+                patch.object(bridge, "pump", side_effect=AssertionError("the K2 was opened")), redirect_stderr(err):
+            self.assertEqual(bridge.main(["--k2", "3-2"]), 2)
+        self.assertIn("chrome (pid 12) has the K2 on 3-2 open", err.getvalue())
+
+
 class Apply(Fake):
     def test_two_k2s_and_no_selector_refuse_with_the_list(self):
         with self.assertRaises(sel.AmbiguousK2) as cm:

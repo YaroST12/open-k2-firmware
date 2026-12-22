@@ -203,6 +203,25 @@ test("a K2 lost half way ends the run, the other one goes to 5 V", async () => {
   down(r);
 });
 
+test("another program on the same K2: refused before the start, said during the run", async () => {
+  const chatter = (d) => { for (let i = 0; i < 3; i++) d.deliver([0xA6, 0x4B, 3, 200 + i, 0, 0]); };
+  const mid = await measure("baseus", 2, { during: ({ run, devs }) => { if (Object.keys(run.done).length === 2) chatter(devs[1]); } });
+  assert.equal(mid.run.state, "failed");
+  assert.equal(mid.run.error, "Port 2: another program is using this K2. Close it first.");
+  down(mid);
+  assert.match(X.refusal(mid.rig.slots.filter((s) => s.unit)), /^Port 2: another program is using this K2/);
+  // one that answers elsewhere (the vendor pipe) shows by what it did
+  let once = false;
+  const pulled = await measure("baseus", 2, { during: ({ run, devs }) => { if (!once && run.doing && run.doing.what === "attach" && devs[0].detached === false) { once = true; devs[0].answer(0x4F, []); } } });
+  assert.equal(pulled.run.state, "failed");
+  assert.match(pulled.run.error, /another program or a key press detached this K2/);
+  down(pulled);
+  // a stray answer or two, left over from a page that was reloaded, is nothing
+  let few = 0;
+  const calm = await measure("even", 2, { during: ({ devs }) => { if (few++ < 2) devs[0].deliver([0xA6, 0x4B, 3, 250, 0, 0]); } });
+  assert.equal(calm.run.state, "done", calm.run.error);
+});
+
 test("refused with a reason; without the port cable it measures at 3 A and says so", async () => {
   assert.match((await measure("even", 1)).why, /Connect two or three K2s/);
   assert.match((await measure("even", 2, { features: { detach: false } })).why, /too old/);

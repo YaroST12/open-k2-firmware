@@ -1083,6 +1083,8 @@ node tools/web_hw_run.mjs --k2 1-1.2 --k2 1-1.3 --fake baseus --speed 4 --out <d
   level, 28 V on an EPR charger. The K2s present the built-in EPR 50 V 5 A cable; `--cable keep` leaves the cable as it is.
 - `tools/web_hid_bridge.py` holds each K2's lock for the whole run, so a `k2_stream.py` recorder on the same K2 is refused.
   `session.json` holds every PD event and VBUS sample the page read.
+- A browser takes no lock. The script refuses a K2 whose hidraw or USB node another program has open, and names it. A program
+  that opens the K2 later ends the run with "another program is using this K2".
 - Order of the cases: each port alone, then each order of two ports with the first at its best, 5 V, up to 20 V and the
   middle level. The result shows here, about 2 min for two ports. The cases where the first device goes back to a lower
   level follow, at most 2 min more. With three ports, the third joins in every order first. Finer cases stop after 10 min.

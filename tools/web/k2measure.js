@@ -18,6 +18,7 @@
   var WAIT = { attach: { first: 2000, min: 1000, max: 6000, none: 1500 }, ask: { first: 1200, min: 700, max: 4000, none: 700 }, detach: { first: 3500, min: 1500, max: 8000, none: 2500 } };
   var LEARNT = 2;
 
+  var SHARED = "another program is using this K2. Close it first.";
   function nameOf(s) { return s.name || "Port " + s.id; }
   function Halt(why, text) { this.why = why; this.message = text; }   // why: "stopped" | "lost" | "error"
 
@@ -27,6 +28,7 @@
     for (var i = 0; i < slots.length; i++) {
       var u = slots[i].unit, who = nameOf(slots[i]);
       if (u.inline()) return who + ": a device is attached through this K2. Take it off first.";
+      if (u.shared()) return who + ": " + SHARED;
       if (!u.has.detach || !u.has.trace) return who + ": this firmware is too old. Update the K2.";
     }
     return null;
@@ -62,6 +64,7 @@
       var s = this.slot(this.ids[i]);
       if (!s.unit) throw new Halt("lost", nameOf(s) + " is gone. Connect it again to measure more.");
       if (s.unit.inline()) throw new Halt("error", nameOf(s) + ": a device was attached through this K2.");
+      if (s.unit.shared()) throw new Halt("error", nameOf(s) + ": " + SHARED);
       var v = s.track.vbus[s.track.vbus.length - 1], limit = s.unit.ceilingMv() > 36000 ? 55000 : 37800;    // the PC tool's limits
       if (v && v.mv > limit) throw new Halt("error", nameOf(s) + ": " + S.volts(v.mv) + " is over the " + S.volts(limit) + " limit.");
       if (s.track.clocks.length !== this.boots[s.id]) throw new Halt("lost", nameOf(s) + " restarted.");
@@ -179,6 +182,7 @@
       if (own && !dark && now - active >= QUIET_MS && (all || now - t0 >= hold)) { settled = true; break; }
       if (now - t0 >= CAP_MS) break;
     }
+    if (what === "attach" && !tr.words.length) await this.untouched();     // detached by another hand is not "no offers"
     if (what === "attach" && !tr.words.length) throw new Halt("error", nameOf(slot) + " got no offers. Is it plugged straight into the charger?");
     var heard = Object.keys(told).map(function (x) { return told[x]; });
     if (heard.length) seen.push(Math.max.apply(null, heard)); else if (others.length) this.quietSteps[what]++;
@@ -208,6 +212,15 @@
     return out;
   };
 
+  // The K2s are as this run left them: off the charger until a case attaches them.
+  Run.prototype.untouched = async function () {
+    for (var i = 0; i < this.ids.length; i++) {
+      var s = this.slot(this.ids[i]), off = !this.on[s.id];
+      this.check();
+      if ((await s.unit.pd()).detached !== off) throw new Halt("error", nameOf(s) + ": another program or a key press " + (off ? "attached" : "detached") + " this K2. Close other programs that use it.");
+    }
+  };
+
   // ---- one case -----------------------------------------------------------------------------------------------------------------
   Run.prototype.clear = async function () {
     var ids = this.ids.filter(function (id) { return this.on[id]; }, this);
@@ -219,6 +232,7 @@
   };
   Run.prototype.tryCase = async function (c) {
     var order = c.order;
+    await this.untouched();
     try {
       for (var i = 0; i < order.length; i++) {
         await this.step(order[i], "attach");

@@ -6,7 +6,7 @@
     python3 tools/web_hid_bridge.py --k2 <port path>
 
 Prints "ready <product>" once the K2 is open, then one line of hex for each 64-byte input report; each line of hex on stdin
-is one 64-byte output report. Ends when stdin closes or the K2 goes away. --socket PATH stands in for the hidraw node (tests).
+is one 64-byte output report. Refuses a K2 that another program has open: a browser does not take the lock. Ends when stdin closes or the K2 goes away. --socket PATH stands in for the hidraw node (tests).
 """
 import argparse
 import os
@@ -77,6 +77,10 @@ def main(argv=None):
                 k2 = k2_select.find(port)
                 if k2["mode"] != "app" or not k2["hidraw"]:
                     print(f"the K2 on {port} is not running the app: {k2_select.describe(k2)}", file=sys.stderr)
+                    return 2
+                others = k2_select.holders(k2)
+                if others:
+                    print(f"{', '.join(others)} has the K2 on {port} open. Close it (a browser: disconnect the K2 or close its tab)", file=sys.stderr)
                     return 2
                 fd, product = os.open(k2["hidraw"][0], os.O_RDWR), k2["product"]
             sys.stdout.write(f"ready {product}\n")

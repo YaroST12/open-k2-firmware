@@ -119,6 +119,29 @@ def list_k2s(root=None):
     return out
 
 
+def holders(k, proc="/proc"):
+    """The other programs that have this K2 open, which no lock shows (a browser over WebHID or WebUSB): ["chrome (pid 12)"].
+    Only processes of this user can be read."""
+    nodes = set(k["hidraw"]) | ({f"/dev/bus/usb/{k['bus']:03d}/{k['devnum']:03d}"} if k["bus"] and k["devnum"] else set())
+    out = []
+    for pid in sorted((p for p in os.listdir(proc) if p.isdigit()), key=int):
+        if int(pid) == os.getpid():
+            continue
+        fds = os.path.join(proc, pid, "fd")
+        try:
+            links = [os.path.join(fds, fd) for fd in os.listdir(fds)]
+        except OSError:
+            continue
+        for link in links:
+            try:
+                if os.readlink(link) in nodes:
+                    out.append(f"{_read(os.path.join(proc, pid, 'comm')) or 'a program'} (pid {pid})")
+                    break
+            except OSError:
+                continue       # closed meanwhile
+    return out
+
+
 def describe(k, fw=None):
     parts = [k["port"], k["mode"]]
     if fw:
