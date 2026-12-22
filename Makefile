@@ -407,7 +407,7 @@ $(LFS_OBJS) $(QR_OBJS): CFLAGS += $(COLD_SIZE_FLAGS)
 
 DOCKER_IMG = open-k2-builder:latest
 
-.PHONY: all clean flash probe reboot nav-headers docker-build docker-flash test web web-sync webhid gate gate-quick hard-gate smoke stack-report docker-test-xiaomi
+.PHONY: all boot-emu clean flash probe reboot nav-headers docker-build docker-flash test web web-sync webhid gate gate-quick hard-gate smoke stack-report docker-test-xiaomi
 
 all: $(BUILD_DIR)/$(TARGET).k2
 	@$(COMPDB)
@@ -951,6 +951,10 @@ gate-quick:
 # a flash this runs just that step (on-device selftest vs tools/perf_baseline.json, 3 runs). perf-baseline re-takes the
 # baseline (5 runs, minimum) from a K2 that runs the selftest image of this tree. Both take the device lock.
 .PHONY: perf-check perf-baseline
+# Boots build/open_k2.elf in the CPU emulator of the builder image (gate step "boot"); make docker-build first.
+boot-emu:
+	docker run --rm --init -v $(CURDIR):/workspace:ro -w /workspace $(DOCKER_IMG) python3 tools/boot_emu.py $(BUILD_DIR)/open_k2.elf $(BOOT_ARGS)
+
 perf-check:
 	@$(PYTHON) tools/gate.py --perf-only
 

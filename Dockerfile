@@ -28,6 +28,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && pip3 install --no-cache-dir --break-system-packages hidapi
 
+# The CPU emulator of the gate's boot step (tools/boot_emu.py). A layer of its own: adding it left the toolchain above as it was.
+RUN pip3 install --no-cache-dir --break-system-packages unicorn==2.1.4
+
 WORKDIR /workspace
 
 CMD ["make"]

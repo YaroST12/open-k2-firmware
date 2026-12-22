@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/pd/pd_probe.hpp"
+#include "k2/chargertest/le_bytes.hpp"
 
 #include <algorithm>
 
@@ -36,7 +37,7 @@ void Probe::build() {
             const std::uint32_t h = vdm_header(kPdSvid, kVdmDiscoverIdentity, rev_);
             m.header = make_header(kMsgVendorDefined, 1, rev_);
             m.len = 4;
-            for (int i = 0; i < 4; i++) m.data[i] = std::uint8_t(h >> (8 * i));
+            k2::le::put32(&m.data[0], h);
             break;
         }
         case ProbeStep::MfrInfo: m = get_manufacturer_info_msg(rev_); break;
@@ -106,7 +107,7 @@ void Probe::on_message(Sop sop, std::uint16_t header, std::span<const std::uint8
                 st_.id_n = std::uint8_t(std::min<std::size_t>(payload.size() / 4 - 1, kIdVdos));
                 for (unsigned i = 0; i < st_.id_n; ++i) {
                     const std::uint8_t* v = &payload[4 + 4 * i];
-                    st_.id_vdo[i] = v[0] | unsigned(v[1]) << 8 | unsigned(v[2]) << 16 | std::uint32_t(v[3]) << 24;
+                    st_.id_vdo[i] = k2::le::get32(v);
                 }
                 step_done(true);
             } else if (ctype != 0) {   // NAK or BUSY

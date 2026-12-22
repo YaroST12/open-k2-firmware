@@ -470,7 +470,7 @@ private:
     };
     static Scratch& scratch() { return scratch::as<Scratch>(); }
 
-    static void make_path(std::uint8_t seq, char (&p)[kPathLen]) {
+    [[gnu::noinline]] static void make_path(std::uint8_t seq, char (&p)[kPathLen]) {
         std::memcpy(p, "/twin/00.twn", 13);
         p[6] = char('0' + seq / 10);
         p[7] = char('0' + seq % 10);

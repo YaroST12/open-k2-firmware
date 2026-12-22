@@ -154,7 +154,7 @@ bool Engine::pps_withdrawn(const pd::SourceCaps& c) const {
 }
 
 // The run ends on a list it cannot stand on: the run's list, the new one, and where the run was, kept for the result.
-void Engine::fill_chg(ChgWhy why, const pd::SourceCaps& nw, std::uint8_t fault, std::uint8_t pos, bool epr, std::uint32_t now) {
+[[gnu::noinline]] void Engine::fill_chg(ChgWhy why, const pd::SourceCaps& nw, std::uint8_t fault, std::uint8_t pos, bool epr, std::uint32_t now) {
     chg_ = {};
     chg_.why = why;
     chg_.fault = fault;

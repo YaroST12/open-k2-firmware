@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/core/strpack.hpp"
+#include "k2/chargertest/le_bytes.hpp"
 #include "k2/pd/emname.hpp"
 
 #include <algorithm>
@@ -42,7 +43,7 @@ std::array<char, kMaxLen + 1> make(const emrec::Record& rec, unsigned ordinal) {
     const auto vid = static_cast<std::uint16_t>(id & 0xFFFF);
     std::array<std::uint8_t, 6 * 4> raw{};
     for (unsigned i = 0; i < 5; i++)
-        for (unsigned b = 0; b < 4; b++) raw[4 * i + b] = static_cast<std::uint8_t>(emrec::vdo(rec, i) >> (8 * b));
+        k2::le::put32(&raw[4 * i], emrec::vdo(rec, i));
     const pd::Emarker em = pd::parse_emarker(raw, 5);
 
     const pd::VendorName brand = pd::vendor_find(vid);

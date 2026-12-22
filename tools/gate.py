@@ -14,6 +14,9 @@
             headroom; fails on a lambda of a hot-block function that landed past the window; SKIPPED with
             K2_HOT_BLOCK=0. Also prints, as info only, the fill and what the hot list still covers: names matched,
             listed bytes kept in the window and the share of the profile's samples they hold (drift since the profile)
+    boot    the image boots in a CPU emulator (tools/boot_emu.py): reset vector to the main loop and usb::init(), then a
+            random key walk; fails on a CPU exception, an access outside the memory map or a reset. The host tests never run
+            the ARM image, so a mistake only it has (an elided initialiser, an #ifdef __arm__ path) shows here
   6 ids     remote command ids unique across remote_proto.hpp, k2_remote.py, k2proto.js
   7 64bit   no unallowlisted 64-bit integer types in src/ or include/k2/ (tools/check_64bit.py)
   8 strings no plain text literal in src/ or include/k2/ outside K2_P(...), a `// k2-plain: <reason>` mark or
@@ -60,10 +63,10 @@
             cppcheck, counts printed (report only, never a failure)
 
   --ci      (the GitHub runner, .github/actions/build-firmware) only the image steps: build, invariants, stack, map,
-            hot, size (image free and the release reference; no last-gate or snapshot files). No host tests: the
+            hot, boot, size (image free and the release reference; no last-gate or snapshot files). No host tests: the
             coordinator runs the full gate before every push
 
-The printed `== gate i/N` lines count the steps that run (N = 14 on make gate, 12 on make gate-quick), not the numbers above.
+The printed `== gate i/N` lines count the steps that run (N = 15 on make gate, 13 on make gate-quick), not the numbers above.
 
 `python3 tools/gate.py --update-baseline` rewrites the baseline from the current build."""
 import json
@@ -840,6 +843,19 @@ def step_hot(build="build"):
         raise GateError("hot block:\n  " + "\n  ".join(errs))
 
 
+def step_boot(build="build"):
+    """The linked image boots in the CPU emulator (tools/boot_emu.py): the host tests never run the ARM image."""
+    r = run(["docker", "run", "--rm", "--init", "-v", f"{ROOT}:/workspace:ro", "-w", "/workspace", IMAGE,
+             "python3", "tools/boot_emu.py", f"{build}/open_k2.elf"])
+    out = (r.stdout + r.stderr).strip()
+    if "No module named 'unicorn'" in out:
+        raise GateError("the builder image has no CPU emulator: rebuild it with make docker-image")
+    if r.returncode:
+        raise GateError("the image does not boot in the emulator (do not flash it; tools/boot_emu.py -v lists the functions "
+                        "reached):\n  " + out.replace("\n", "\n  "))
+    print("  " + out)
+
+
 def step_ids():
     r = run([sys.executable, "tools/check_cmd_ids.py"])
     if r.returncode:
@@ -1176,7 +1192,8 @@ PERF_ONLY = "--perf-only" in sys.argv        # make perf-check: only this step, 
 
 STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invariants", step_invariants),
          ("stack budget", step_stack), ("map: no malloc / operator new / __cxa_ / 64-bit divmod", step_map),
-         ("hot block inside the zero-wait flash window", step_hot), ("remote command ids", step_ids),
+         ("hot block inside the zero-wait flash window", step_hot), ("boot in the CPU emulator", step_boot),
+         ("remote command ids", step_ids),
          ("plain string literal guard", step_strings), ("doc links", step_doclinks),
          ("quirk guards (CHARGER_QUIRKS.md Guard cells; every test_ function runs)", step_quirkguards),
          ("tests (C++, Python, node)", step_tests),
@@ -1189,7 +1206,7 @@ STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invar
          [("K2_LAB=1 variant (-Werror, layout, stack, map)", step_lab_variant)] if LAB else []) + (
          [("K2_TWIN_IMPORT=1 variant (-Werror, layout, stack, map)", step_twinimport_variant)] if TWINIMPORT else [])
 
-CI_STEPS = (step_build, step_invariants, step_stack, step_map, step_hot, step_size)
+CI_STEPS = (step_build, step_invariants, step_stack, step_map, step_hot, step_boot, step_size)
 
 
 def main():

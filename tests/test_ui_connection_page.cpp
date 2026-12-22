@@ -5839,6 +5839,43 @@ static void test_link_pinned_contract_is_never_focused() {
     g_stub.caps = {}; g_stub.contract = {};
 }
 
+// set_op's toast tone by message text, every toned message and a few plain ones (a table in the page).
+using SetOp = void (ConnectionPage::*)(const char *, uint32_t, uint32_t);
+SetOp grab_set_op();
+template <SetOp M> struct GrabSetOp { friend SetOp grab_set_op() { return M; } };
+template struct GrabSetOp<&ConnectionPage::set_op>;
+using ViewMember = ConnectionPage::View ConnectionPage::*;
+ViewMember grab_view();
+template <ViewMember M> struct GrabView { friend ViewMember grab_view() { return M; } };
+template struct GrabView<&ConnectionPage::view_>;
+
+static void test_op_message_tones() {
+    struct Want { const char *text; k2::FooterTone tone; };
+    using T = k2::FooterTone;
+    const Want want[] = {
+        {"Cable saved", T::Ok}, {"Device read", T::Ok}, {"Rescanned (rebooted)", T::Ok},
+        {"Flash error", T::Error}, {"Library full", T::Error}, {"Storage full", T::Error}, {"Failed to read", T::Error},
+        {"Power K2 via USB port", T::Caution}, {"OK again resets the link", T::Caution},
+        {"Reboot refused. Read again", T::Caution}, {"Replug charger to read", T::Caution},
+        {"Cancelled", T::Info}, {"Already saved", T::Info}, {"Cable save", T::Info}, {"Busy, retry", T::Info}, {"", T::Info},
+    };
+    Ui &ui = fresh_ui();
+    const uint32_t t = open_and_settle(ui, kConnTabAlias, 20000);
+    ConnectionPage &page = const_cast<ConnectionPage &>(cp(ui));
+    // "Device read" only toasts over the actions list.
+    ui.context().toast.show(T::Error, "-", t, 0);
+    page.*grab_view() = ConnectionPage::View::Overview;
+    (page.*grab_set_op())("Device read", t, 500);
+    CHECK_STR(ui.context().toast.view().data(), "-");
+    page.*grab_view() = ConnectionPage::View::Actions;
+    for (const Want &w : want) {
+        ui.context().toast.show(T::Error, "-", t, 0);
+        (page.*grab_set_op())(w.text, t, 500);
+        CHECK_STR(ui.context().toast.view().data(), w.text);
+        CHECK_EQ(int(ui.context().toast.tone), int(w.tone));
+    }
+}
+
 int main() {
     test_link_contract_is_pinned_to_the_bottom();
     test_link_pinned_contract_is_never_focused();
@@ -5847,6 +5884,7 @@ int main() {
     test_contract_section_k2_sink_and_inline();
     test_contract_row_worst_case_fits();
     test_replug_hint_on_the_sink_slice();
+    test_op_message_tones();
     test_emarker_reboot_alert();
     test_emarker_read_is_stepped();
     test_sink_twin_save_row();

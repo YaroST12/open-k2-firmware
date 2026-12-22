@@ -39,7 +39,7 @@ constexpr std::uint32_t snap_u32(std::uint32_t x, std::uint32_t step) {
 }
 
 // Unit helpers
-constexpr std::uint32_t mw_to_w(std::uint32_t mw) { return div_u32(mw, 1000u); }
+[[gnu::noinline]] constexpr std::uint32_t mw_to_w(std::uint32_t mw) { return div_u32(mw, 1000u); }
 constexpr std::uint32_t mw_to_dw(std::uint32_t mw) { return div_u32(mw, 100u); }
 constexpr std::uint32_t mv_ma_to_mw(std::uint32_t mv, std::uint32_t ma) { return mul_div_u32(mv, ma, 1000u); }
 constexpr std::uint32_t mv_ma_to_w(std::uint32_t mv, std::uint32_t ma) { return mul_div_u32(mv, ma, 1000000u); }

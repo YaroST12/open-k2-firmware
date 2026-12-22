@@ -13,6 +13,7 @@
 #include <memory>
 #include <span>
 
+#include "k2/chargertest/le_bytes.hpp"
 #include "k2/pd/pd.hpp"
 #include "k2/pd/pd_ext.hpp"
 #include "k2/pd/pd_vdm.hpp"
@@ -39,7 +40,7 @@ inline constexpr std::size_t kChunkBytes = 26;           // payload of a full ch
 // data size. Empty for a chunk request, a later chunk or a header-only payload.
 inline std::span<const std::uint8_t> ext_chunk0_data(std::span<const std::uint8_t> payload) {
     if (payload.size() < 2) return {};
-    const ExtHeader x = decode_ext_header(std::uint16_t(payload[0] | (payload[1] << 8)));
+    const ExtHeader x = decode_ext_header(k2::le::get16(&payload[0]));
     if (x.request || (x.chunked && x.chunk_number != 0)) return {};
     return payload.subspan(2, std::min<std::size_t>(payload.size() - 2, std::min<std::size_t>(x.data_size, kChunkBytes)));
 }

@@ -1000,7 +1000,8 @@ static void downstream_edge() {
     g_st.down_prev = down;
 }
 
-void active_tick() {
+// Kept in service(): the pinned service path. Left to LTO's growth budget it moved past the zero-wait window.
+[[gnu::always_inline]] inline void active_tick() {
     const std::uint32_t now = systick::millis();
     downstream_edge();
     sync_hard_reset_policy();

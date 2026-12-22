@@ -3,6 +3,7 @@
 // Black Box diagnosis, see k2/pd/diag.hpp. Pure logic over records: no I/O, no heap.
 #include "k2/pd/diag.hpp"
 
+#include "k2/core/math_opt.hpp"
 #include "k2/core/round.hpp"
 #include "k2/core/strpack.hpp"
 
@@ -35,6 +36,7 @@ const char* epr_fail_name(std::uint8_t code) { return kEprFailNames[code < 6 ? c
 namespace k2::pd::diag {
 namespace {
 
+using math::mul_div_u32;
 using pdtrace::Type;
 
 constexpr std::uint32_t rd32(const std::uint8_t* p) {
@@ -86,44 +88,14 @@ std::uint64_t udivmod64_by_1000(std::uint64_t x, std::uint16_t& rem_out) {
     return (std::uint64_t(q_hi) << 32) | (std::uint64_t(q2) << 16) | q1;
 }
 
-std::uint64_t udiv64(std::uint64_t num, std::uint64_t den) {
-    if (den == 0 || num < den) return 0;
-    if ((num >> 32) == 0 && (den >> 32) == 0) {
-        return std::uint32_t(num) / std::uint32_t(den);
-    }
-    int shift = __builtin_clzll(den) - __builtin_clzll(num);
-    den <<= shift;
-    std::uint64_t q = 0;
-    for (; shift >= 0; --shift) {
-        q <<= 1;
-        if (num >= den) {
-            num -= den;
-            q |= 1;
-        }
-        den >>= 1;
-    }
-    return q;
-}
-
-std::uint32_t mul_div_u32(std::uint32_t a, std::uint32_t k, std::uint32_t b) {
-    if (b == 0) return 0;
-    if (a <= 0xFFFFFFFFu / k) return (a * k) / b;
-    const std::uint32_t q = a / b;
-    const std::uint32_t r = a % b;
-    const std::uint32_t rem_q = (r <= 0xFFFFFFFFu / k)
-                                    ? (r * k) / b
-                                    : std::uint32_t(udiv64(std::uint64_t(r) * k, b));
-    return q * k + rem_q;
-}
-
 // sum += prod / 1000, carrying the remainder (milli-units of the product). The sum is 64 bit: it only grows by addition.
 void acc(std::uint64_t& sum, std::uint16_t& frac, std::uint64_t prod) {
     sum += udivmod64_by_1000(prod + frac, frac);
 }
 
-// The mean per second of a 64-bit sum over `ms` milliseconds: sum * 1000 / ms (no 64-bit division: udiv64 shifts).
+// The mean per second of a 64-bit sum over `ms` milliseconds: sum * 1000 / ms (no 64-bit division: math::div_u64_u32 shifts).
 std::uint32_t mean_of(std::uint64_t sum, std::uint32_t ms) {
-    return ms ? std::uint32_t(udiv64(sum * 1000u, ms)) : 0;
+    return std::uint32_t(math::div_u64_u32(sum * 1000u, ms));
 }
 
 // The best PDO of a set: its power, voltage and current, plus the highest voltage in the set.

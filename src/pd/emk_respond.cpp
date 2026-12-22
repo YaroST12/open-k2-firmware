@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Yaraslau Furman
 #include "k2/pd/emk_spoof.hpp"
+#include "k2/chargertest/le_bytes.hpp"
 
 namespace k2::emk_spoof {
 namespace {
@@ -22,7 +23,7 @@ Frame make_frame(std::uint8_t sop, std::uint16_t header, std::span<const std::ui
     f.t[n++] = static_cast<std::uint8_t>(header);
     f.t[n++] = static_cast<std::uint8_t>(header >> 8);
     for (std::uint32_t w : words)
-        for (int i = 0; i < 4; i++) f.t[n++] = static_cast<std::uint8_t>(w >> (8 * i));
+        { k2::le::put32(&f.t[n], w); n += 4; }
     f.t[n++] = 0xFF;   // JAM_CRC
     f.t[n++] = 0x14;   // EOP
     f.t[n++] = 0xFE;   // TXOFF
@@ -68,7 +69,7 @@ Outcome respond(const emrec::Record& rec, const emk_quirk::Quirks& quirks, std::
     std::array<std::uint32_t, 7> words{};
     const std::size_t n = payload.size() / 4 > words.size() ? words.size() : payload.size() / 4;
     for (std::size_t i = 0; i < n; i++)
-        words[i] = payload[4 * i] | (payload[4 * i + 1] << 8) | (payload[4 * i + 2] << 16) | (std::uint32_t(payload[4 * i + 3]) << 24);
+        words[i] = k2::le::get32(&payload[4 * i]);
 
     const bool ext = (header & 0x8000) != 0;
     const std::uint8_t type = header & 0x1F;
