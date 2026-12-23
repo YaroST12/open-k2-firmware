@@ -10,6 +10,7 @@
 #include "k2/ui/blend.hpp"
 #include "k2/ui/font_aa.hpp"
 #include "k2/ui/home_cell.hpp"
+#include "k2/ui/pixel_sink.hpp"
 #include "k2/ui/text.hpp"
 #include "k2/ui/ui_viewport.hpp"
 
@@ -391,6 +392,55 @@ static void test_solid_rows_stream_as_fills() {
     CHECK_EQ(slice_rows(c, 0, 9, 100, 19, 1, cost), 1);        // never fewer than one
 }
 
+// A screenshot renders the page once per 6-row strip: the stretched cell composes the rows the strip keeps, not all of them
+// (Home at 90 deg blocked the loop 4.9 s a screenshot), and each strip equals those rows of the panel paint.
+namespace {
+uint16_t g_shot_rows[LCD_WIDTH * 6];
+PixelSink g_shot;
+uint32_t g_shot_px;
+void shot_begin(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1) { g_shot.window(x0, y0, x1, y1); }
+void shot_pixels(const uint16_t *px, uint32_t n) { g_shot_px += n; g_shot.push(px, n); }
+void shot_fill(uint16_t c, uint32_t n) { g_shot_px += n; g_shot.fill(c, n); }
+void shot_band(uint16_t *first, uint16_t *last) {
+    *first = static_cast<uint16_t>(g_shot.first_row());
+    *last = static_cast<uint16_t>(g_shot.last_row());
+}
+constexpr lcd::Sink kShot = {shot_begin, shot_pixels, shot_fill, shot_band};
+}  // namespace
+
+static void test_stretched_paint_keeps_to_the_capture_band() {
+    const Item items[] = {fill(10, 5, 30, 3, 0x1234), text(font_16, 8, 20, "20V", kInk), badge_text(font_16, 120, 40, 40, 14, "OK", 0x5555),
+                          arrow(180, 45, 1, 0x07E0, 16), warn(60, 58, 0xF800, 0x0001), link(200, 2, 2, 0x1111, 0x2222)};
+    Cell c;
+    c.geom = kVoltCell;
+    c.bg = 0x0ABC;
+    c.items = items;
+    for (auto &p : g_panel) p = 0xAAAA;
+    {
+        ContentViewport viewport({0, 16, 240, 224});
+        paint(c, 0, 0, 223, 69);
+    }
+    int bad = 0, over = 0;
+    uint32_t sent = 0;
+    for (int y0 = 0; y0 < LCD_HEIGHT; y0 += 6) {
+        for (auto &p : g_shot_rows) p = 0xAAAA;
+        g_shot.attach(g_shot_rows, LCD_WIDTH, y0, 6);
+        g_shot_px = 0;
+        lcd::set_sink(&kShot);
+        {
+            ContentViewport viewport({0, 16, 240, 224});
+            paint(c, 0, 0, 223, 69);
+        }
+        lcd::set_sink(nullptr);
+        over += g_shot_px > LCD_WIDTH * 6u;
+        sent += g_shot_px;
+        for (int i = 0; i < LCD_WIDTH * 6; i++) bad += g_shot_rows[i] != g_panel[y0 * LCD_WIDTH + i];
+    }
+    CHECK_EQ(bad, 0);
+    CHECK_EQ(over, 0);
+    CHECK_EQ(sent > 0, true);
+}
+
 // 2c: a ledger row's sweep uses 66 columns (x4..135), a smaller arrow samples the 22 px mask, and a narrow cell never
 // paints outside its columns.
 static void test_ledger_sweep_and_narrow_cell() {
@@ -504,6 +554,7 @@ int main() {
     test_link_item_native_in_landscape();
     test_paint_streams_the_composed_rows();
     test_solid_rows_stream_as_fills();
+    test_stretched_paint_keeps_to_the_capture_band();
     test_ledger_sweep_and_narrow_cell();
     test_digit_field_changed_range();
     return test_report("test_home_cell");

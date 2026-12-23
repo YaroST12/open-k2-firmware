@@ -277,6 +277,13 @@ void paint_stretched(const Cell &c, int x0, int y0, int x1, int y1, uint16_t *ro
     if (ry1 > cp.y + cp.h - 1) ry1 = cp.y + cp.h - 1;
     const int w = rx1 - rx0 + 1;
     if (w <= 0 || w > 240 || ry0 > ry1) return;
+    {   // a capture strip keeps a few panel rows: every pixel depends on its own state only, so compose just those
+        ContentViewport::Pause unscaled;
+        uint16_t by = static_cast<uint16_t>(ry0), bh = static_cast<uint16_t>(ry1 - ry0 + 1);
+        if (!lcd::clip_to_band(by, bh)) return;
+        ry0 = by;
+        ry1 = by + bh - 1;
+    }
     const int lx0 = ContentViewport::source_x(rx0), lx1 = ContentViewport::source_x(rx1);
     if (lx0 < 0 || lx1 < lx0) return;
     InkRows ink;   // the logical rows a non-text item inks; a panel row of none and no glyph box is one solid run
