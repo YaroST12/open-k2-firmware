@@ -491,6 +491,89 @@ static void qc3_wide_swing_is_not_a_level() {
     CHECK(c.pulses_up - before == 1);
 }
 
+// Every point of the QC3 sweep reads the charger's own nearest level (its levels here sit 100 mV off the 200 mV grid, as the UGREEN
+// 65W's): no point trails by a pulse, and each is reached at once.
+static void qc3_sweep_points_read_the_nearest_level() {
+    for (const int base : {5000, 5095, 5100, 5105, 4880}) {
+        FakeCharger c;
+        Engine e(c);
+        CHECK(e.start(Proto::Qc3, 5000, true) == Fail::None);
+        c.run(e, 3000);
+        c.vbus = c.vbus_pending = base; c.apply_at = 0;
+        c.run(e, 500);
+        int worst = 0;
+        for (int mv = 3600; mv <= 12000; mv += 200) {
+            CHECK(e.set_target(mv, true) == Fail::None);
+            c.run(e, mv == 3600 ? 6000 : 1500);
+            CHECK(e.state() == State::Active);
+            if (std::abs(c.vbus - mv) > worst) worst = std::abs(c.vbus - mv);
+        }
+        if (worst > 115) std::printf("  qc3 sweep base %d: worst error %d mV\n", base, worst);
+        CHECK(worst <= 115);
+    }
+}
+
+static void qc3_fixed_levels_land_on_the_target() {
+    for (const int mv : {9000, 12000}) {
+        FakeCharger c;
+        Engine e(c);
+        CHECK(e.start(Proto::Qc3, mv, true) == Fail::None);
+        c.run(e, 8000);
+        CHECK(e.state() == State::Active);
+        CHECK(c.vbus == mv);
+        CHECK(c.pulses_up == (mv - 5000) / 200 && c.pulses_down == 0);
+    }
+}
+
+// A floor inside the band: the one pulse toward the target moves nothing; three such pulses end the asking and the level is held
+// (graded by its own error). A floor above the band is named as the floor it is, inside the 12 s.
+static void qc3_floor_ends_the_pulses_in_bounded_time() {
+    for (const int floor_mv : {3750, 3800, 5025}) {
+        const int target = floor_mv == 5025 ? 4800 : 3600;
+        FakeCharger c;
+        Engine e(c);
+        CHECK(e.start(Proto::Qc3, 9000, true) == Fail::None);
+        c.run(e, 8000);
+        c.floor_mv = floor_mv;
+        CHECK(e.set_target(target, true) == Fail::None);
+        c.run(e, 6000);
+        CHECK(e.state() == State::Active);
+        CHECK(c.vbus == floor_mv);
+        const int down = c.pulses_down;
+        c.run(e, 3000);
+        CHECK(e.state() == State::Active && c.pulses_down == down);
+    }
+}
+
+// The same at the top: a charger that stops at 11.8 V holds it; one that stops at 11.6 V, out of the band, ends as "voltage not
+// reached" within two dead pulses, not on the 12 s timeout.
+static void qc3_top_ends_the_pulses_in_bounded_time() {
+    {
+        FakeCharger c; c.qc3_max_mv = 11800;
+        Engine e(c);
+        CHECK(e.start(Proto::Qc3, 11800, true) == Fail::None);
+        c.run(e, 9000);
+        CHECK(e.set_target(12000, true) == Fail::None);
+        c.run(e, 3000);
+        CHECK(e.state() == State::Active && c.vbus == 11800);
+        const int up = c.pulses_up;
+        c.run(e, 3000);
+        CHECK(e.state() == State::Active && c.pulses_up == up);
+    }
+    {
+        FakeCharger c; c.qc3_max_mv = 11600;
+        Engine e(c);
+        CHECK(e.start(Proto::Qc3, 11600, true) == Fail::None);
+        c.run(e, 9000);
+        CHECK(e.state() == State::Active);
+        const int up = c.pulses_up;
+        CHECK(e.set_target(12000, true) == Fail::None);
+        c.run(e, 3000);
+        CHECK(e.state() == State::Failed && e.fail() == Fail::NoBand);
+        CHECK(c.pulses_up - up <= 3);
+    }
+}
+
 static void qc3_last_steps_are_single_pulses() {
     FakeCharger c;
     Engine e(c);
@@ -2657,6 +2740,10 @@ int main() {
     qc3plus_realistic_chargers();
     qc3_coarse_step_chargers();
     qc3_waits_for_a_stable_vbus_near_the_target();
+    qc3_sweep_points_read_the_nearest_level();
+    qc3_fixed_levels_land_on_the_target();
+    qc3_floor_ends_the_pulses_in_bounded_time();
+    qc3_top_ends_the_pulses_in_bounded_time();
     qc3_toggling_level_does_not_stall_the_climb();
     qc3_toggling_level_reached_from_above();
     qc3plus_toggling_level_counts_as_arrived();

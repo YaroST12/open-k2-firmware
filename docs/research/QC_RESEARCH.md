@@ -116,7 +116,7 @@ when PPS and the HVDCP flag coincide.
 | # | Item | Suggestion | Basis |
 |---|---|---|---|
 | 1 | QC3 loop confirmation | after each batch wait until VBUS is stable (e.g. 3 samples within 50 mV) before the next batch, not a fixed 40 ms | inferred |
-| 2 | QC3 final approach | single pulses for the last 1-2 steps, stop at target - 100 mV | inferred |
+| 2 | QC3 final approach | single pulses for the last 1-2 steps, QC3 at the nearest level, QC3+ at target - 100 mV | inferred |
 | 3 | Pass band | asymmetric, wider on undershoot (e.g. -300/+150 mV) instead of +-300 mV | inferred |
 | 4 | Cross-check | expected pulse count (target - 5000) / learned step as an open-loop bound; abort if VBUS exceeds it by more than 1 step | RE |
 | 5 | Re-detect after QC | return to 5 V, hold 500 ms before any further detection | RE |

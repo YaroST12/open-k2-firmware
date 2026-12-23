@@ -19,7 +19,7 @@ to finish before deciding again:
 - QC3 sends full batches (4 pulses) while more than two pulses remain, then single pulses so each of the last
   steps is measured. QC3+ sends full batches (up to 50 pulses) far from the target, then half of what is left (at
   least 10), so the last ~200 mV come in one small batch.
-- The aim is target - 100 mV (stop short, approach from below). The pass band is -300 / +150 mV around the target.
+- QC3 aims at the nearest level its steps reach to the target (another pulse only when it gets more than 30 mV closer); QC3+ aims at target - 100 mV. The pass band is -300 / +150 mV around the target.
   Steps of 600 mV or more cannot land inside that band.
 - The step is learned from the first probe batch (10 pulses) and then used for the expected pulse count; a level
   above (entry + expected pulses x step + one step, at least 100 mV) is `Overvoltage`, aborted.

@@ -1131,6 +1131,7 @@
   "1134": "[PDSPEC] cable: e-marker read on this attach, %u mA %u mV\n",
   "1135": "[RESCAN] nothing done: %s\n",
   "1136": "[UI] attaching again after pd detach\n",
-  "1137": "[PD] Soft_Reset during the attach sniff had no GoodCRC: dropped, waiting for the resend\n"
+  "1137": "[PD] Soft_Reset during the attach sniff had no GoodCRC: dropped, waiting for the resend\n",
+  "1138": "[QC3] holds %d mV: pulses move nothing (asked %d mV)\n"
  }
 }

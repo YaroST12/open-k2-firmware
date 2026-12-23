@@ -5792,6 +5792,36 @@ static void running_states_in(uint8_t rot, bool no_reply) {
     else CHECK_EQ(done & 0xCFCu, 0xCCCu);   // every scene but the EPR AVS hold (bit 8) came up; no PPS / AVS sweep (bits 4, 5): PD Spec's
     ct::legacy_tune_reset();
 }
+// The Running view's pass window of a sweep point: +-150 mV for the QC3 sweep (its levels sit up to half a 200 mV pulse off the
+// request), +-100 mV for every other sweep.
+static void test_qc3_sweep_window_is_150mv() {
+    six_pdo_fixture();
+    constexpr uint8_t kUnits[] = {uint8_t(ct::Unit::Qc3)};
+    Ui ui; open(ui); settle(ui, 1050);
+    CHECK_EQ(ui.charger_test_set_units(kUnits), true);
+    CHECK_EQ(ui.charger_test_set_level(uint8_t(ct::Level::Deep)), true);
+    review(ui);
+    start_press(ui, 1300); press(ui, Button::Ok, 1400);
+    unsigned seen = 0, wrong = 0;
+    for (uint32_t t = 1500; t <= 900000 && ui.charger_test_busy() && seen < 40; t += 100) {
+        const auto& r = ui.charger_test_results();
+        const ctsweep::Live live = r.sweep_live();
+        if (live.active && live.set_mv) g_stub.pm.vbus_mv = live.set_mv + 30;
+        else if (!r.steps().empty() && r.index() < r.steps().size() && r.steps()[r.index()].mv &&
+                 (r.state() == ct::State::Requesting || r.state() == ct::State::Holding))
+            g_stub.pm.vbus_mv = r.steps()[r.index()].mv;
+        else g_stub.pm.vbus_mv = 5000;
+        ui.tick(t);
+        const ctsweep::Live now = r.sweep_live();
+        const kit::BarModel* m = ui.charger_test_bar();
+        if (!m || ui.painting() || !now.active || !now.set_mv || now.set_mv != live.set_mv || m->band_hi < m->band_lo) continue;
+        if (m->lo_mv >= now.set_mv || m->hi_mv <= now.set_mv) continue;   // the scale of the point before: latched a beat later
+        ++seen;
+        wrong += m->band_lo != now.set_mv - 150 || m->band_hi != now.set_mv + 150;
+    }
+    CHECK_EQ(seen > 10, true);
+    CHECK_EQ(wrong, 0u);
+}
 // The window bar keeps its scale through a row: it rescales only when the row (or interlude) changes, when a walk starts and once when
 // its base is reached, never on a reading. A Deep run on the 9-PDO EPR offer, VBUS on every target, and again 1.5 V below them.
 static void bar_rescales_by_row(int offset) {
@@ -8808,6 +8838,7 @@ int main() {
     test_vooc_family_silent_reads_no_answer();
     test_silent_vivo_reads_no_reply_not_a_fail();
     test_silent_qc_reads_no_reply_not_a_fail();
+    test_qc3_sweep_window_is_150mv();
     test_open_dpdm_lines_read_one_cause();
     test_xiaomi_unit_scenes();
     test_transient_current_spike_does_not_abort_run();

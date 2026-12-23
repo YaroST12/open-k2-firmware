@@ -180,9 +180,12 @@ void merge_extrema(Summary& dst, const Summary& src);
 // one-sided (above the setpoint is the ceiling's business, not the point's); the summary and the live line share it.
 bool out_of_band(unsigned set_mv, int measured_mv);
 
-// How the Running view grades the live error (reading - setpoint) of a sweep row: green up to kErrOkMv, amber up to kErrCautionMv, red
-// above. kErrOkMv is the Results chip's pass window (result_layout::kSweepPassMv; a static_assert in the view keeps them one number).
-inline constexpr unsigned kErrOkMv = 100;
+// How the Running view grades the live error (reading - setpoint) of a sweep row: green up to err_ok_mv(kind), amber up to
+// kErrCautionMv, red above. kErrOkMv is the Results chip's pass window (result_layout::kSweepPassMv; a static_assert in the view keeps
+// them one number). The QC3 sweep keeps no record and no chip: its window is wider, a level sits up to half a ~200 mV pulse off its
+// request.
+inline constexpr unsigned kErrOkMv = 100, kQc3ErrOkMv = 150;
+constexpr unsigned err_ok_mv(Kind k) { return k == Kind::Qc3 ? kQc3ErrOkMv : kErrOkMv; }
 inline constexpr unsigned kErrCautionMv = 300;
 
 // The set point's place in [lo, hi] in whole percent (0..100, clamped), -1 with no set point; a one-point range is 100. The Running

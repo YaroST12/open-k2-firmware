@@ -70,8 +70,8 @@ another. The runner does this:
   least 500 ms after the previous session's release. The engine itself stamps the release and lengthens the discharge
   wait, so this does not depend on the runner's gap.
 - QC3 / QC3+ rows run a closed loop (docs/protocols/FASTCHARGE_PROTOCOLS.md section 1): VBUS must be stable after each batch,
-  the last QC3 steps use single pulses, the aim is target - 100 mV, the pass band is -300 / +150 mV, and a level above the
-  expected pulse count is an overvoltage abort. Every batch writes a Black Box `qc3-batch` mark.
+  the last QC3 steps use single pulses, QC3 aims at the nearest level its steps reach (QC3+ at target - 100 mV), the pass
+  band is -300 / +150 mV, and a level above the expected pulse count is an overvoltage abort. Every batch writes a Black Box `qc3-batch` mark.
 - A QC3+ attempt where VBUS never leaves ~5 V (100 pulses, still within 150 mV of the entry level) is "no QC3+
   response". The row and the group are `Skip` (`Reason::NoQc3Plus`), not `Fail`, and the group verdict is "skip, no
   response". Every reason table (card, JSON, k2_remote, web) carries the name.
