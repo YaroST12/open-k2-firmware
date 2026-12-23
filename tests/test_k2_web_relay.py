@@ -75,6 +75,32 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(s["events"], 1)
         self.assertGreater(s["injected"], 1)
 
+    def test_a_streamed_reply_goes_to_the_command_with_its_data_frames(self):
+        # ripple: the answer to 0x22 names the capture, its samples follow as 0x8B frames under the same sequence number
+        real = self.dev._answer
+
+        def answer(cmd, seq, p):
+            if cmd != 0x22:
+                return real(cmd, seq, p)
+            info = bytes([0]) + (933).to_bytes(4, "little") + b"".join(v.to_bytes(2, "little") for v in (512, 2040, 2060, 2050))
+            out = [k2_fake_wire.response(0x22, seq, 0, info)]
+            for off in range(0, 512, 27):
+                data = b"".join((2050).to_bytes(2, "little") for _ in range(min(27, 512 - off)))
+                out.append(k2_fake_wire.response(0x8B, seq, 0, off.to_bytes(2, "little") + data))
+            return out
+
+        self.dev._answer = answer
+        r = self.relay.command(["--timeout", "0.3", "ripple", "--code", "0"])
+        self.assertEqual(r["rc"], 0, r)
+        self.assertEqual(len(r["result"]["samples"]), 512)
+        self.assertEqual(self.relay.recv(0, wait_s=0.1)["frames"], [], "none of it reaches the page")
+
+    def test_a_refused_command_is_an_answer_not_a_dead_request(self):
+        # k2_remote refuses with SystemExit (a missing --confirm, the power guard's "a fuse is tripped"): the caller gets rc 1
+        r = self.relay.command(["pd-stress", "start"])
+        self.assertEqual(r["rc"], 1, r)
+        self.assertIn("--confirm", r["error"])
+
     def test_page_frames_wait_for_a_command(self):
         self.relay.inj = {"cmd": None, "seq": None, "q": None}
         self.relay.send(req(0x01, 4))
