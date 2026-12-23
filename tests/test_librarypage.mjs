@@ -4,7 +4,7 @@
 // (tests/support/fakepages.js + fakedash.js): a PD charger's card with its saved PD Spec run, the legacy group, and no repaint while
 // nothing on the K2 changes (user 2026-12-10: the library visibly refreshed every few seconds). The K2's change events are stubbed
 // here (K2Remote.onChange, k2/push-events): __fake.fire(bits) sends one. Skips without Chrome.
-import { test, before, after } from "node:test";
+import { describe, test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, mkdirSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -106,6 +106,8 @@ async function pickCard(page, no) {
   await page.eval(`document.querySelector('#cards [data-id="${no}"]').click()`);
 }
 
+// Each test below drives its own page and mostly waits for it, so four run at a time.
+describe("library page", { concurrency: 4 }, () => {
 test("idle library: no DOM change in the library while nothing on the K2 changes", { skip, timeout: 90000 }, async () => {
   const page = await open(1280, 1400);
   try {
@@ -233,4 +235,5 @@ test("a K2 without change events: the list is read once and the status says to r
     await sleep(3000);
     assert.equal(await page.eval("__fake.listReads"), reads, "no timer and no re-read on page entry");
   } finally { await page.close(); }
+});
 });

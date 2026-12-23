@@ -541,6 +541,100 @@ class SanitizeStep(unittest.TestCase):
         self.assertNotIn("sanitize", all_line)
 
 
+class Lanes(unittest.TestCase):
+    """run_steps: independent steps run at the same time, the variants after the build, one failure stops them all."""
+
+    def run_steps(self, steps, lanes, build=None):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            failed = g.run_steps([(fn.__name__, fn) for fn in steps], lanes, build)
+        return failed, out.getvalue()
+
+    def test_lanes_run_at_the_same_time_and_each_keeps_its_output_together(self):
+        import threading
+        a_in, b_in = threading.Event(), threading.Event()
+
+        def a():
+            print("a first")
+            a_in.set()
+            if not b_in.wait(5):
+                raise g.GateError("b never ran beside a")
+            print("a second")
+
+        def b():
+            print("b first")
+            b_in.set()
+            if not a_in.wait(5):
+                raise g.GateError("a never ran beside b")
+            print("b second")
+
+        failed, out = self.run_steps([a, b], {a: "one", b: "two"})
+        self.assertIsNone(failed)
+        for name, n in (("a", 1), ("b", 2)):
+            self.assertRegex(out, rf"== gate {n}/2: {name}\n{name} first\n{name} second\n  \(\d+ s\)\n")
+
+    def test_variants_wait_for_the_build_and_serial_steps_run_last(self):
+        import time
+        order = []
+
+        def build():
+            time.sleep(0.2)
+            order.append("build")
+
+        def variant():
+            order.append("variant")
+
+        def other():
+            order.append("other")
+
+        def device():
+            order.append("device")
+
+        failed, _ = self.run_steps([build, device, variant, other], {variant: "variants", other: "x", device: None}, build)
+        self.assertIsNone(failed)
+        self.assertEqual(order, ["other", "build", "variant", "device"])
+
+    def test_a_failure_stops_the_other_lanes_and_their_children(self):
+        import threading
+        import time
+        started = threading.Event()
+        ran = []
+        marker = f"k2gate-lane-{os.getpid()}"
+
+        def slow():
+            started.set()
+            g.run(["bash", "-c", f"exec -a {marker} sleep 60"])
+            ran.append("after the child")
+
+        def bad():
+            started.wait(5)
+            time.sleep(0.3)
+            raise g.GateError("broken")
+
+        def never():
+            ran.append("never")
+
+        t0 = time.monotonic()
+        failed, out = self.run_steps([slow, bad, never], {slow: "one", bad: "two", never: "two"})
+        self.assertLess(time.monotonic() - t0, 20)
+        self.assertEqual((failed[0], failed[1], str(failed[2])), (2, "bad", "broken"))
+        self.assertEqual(ran, [])
+        left = subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout.split("\n")
+        self.assertEqual([l for l in left if l.startswith(marker)], [])
+        self.assertEqual(g.run(["true"]).returncode, 0)      # the stop flag is cleared for the next run
+
+    def test_the_gate_puts_every_long_step_in_its_own_lane(self):
+        lane = {fn: g.LANES.get(fn, "image") for _, fn in g.STEPS}
+        self.assertEqual(lane[g.step_build], "image")
+        self.assertEqual({lane[g.step_tests], lane[g.step_sanitize], lane[g.step_selftest_variant]},
+                         {"tests", "sanitize", "variants"})
+        self.assertEqual(lane[g.step_nowebusb_variant], "variants")
+        for fn in (g.step_web_tests, g.step_perf, g.step_static):   # wall-clock waits, a device, a report: alone, at the end
+            self.assertIsNone(g.LANES[fn])
+
+
 class StopRun(unittest.TestCase):
     def test_a_stopped_gate_takes_its_whole_process_group_down(self):
         """run() is what every step calls: a signal while it waits must leave no child (or grandchild) behind."""

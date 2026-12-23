@@ -77,7 +77,9 @@ test("long work shows its elapsed seconds; a stall turns amber and the next user
     await page.shot(path.join(png, "charger-elapsed-1280.png"), { full: false });
     await page.eval("__slowMs = 0");
     await page.until(`!/k-bz-on/.test(${cls("c-pd")})`, 6000, "clear");
-    await page.eval('__stall = "pdos"');
+    // Nothing else may answer while the amber is checked: a page poll that succeeds ends the stall (busyEnd), and on a
+    // loaded machine one lands inside the check. The stalled call itself still fails after 300 ms.
+    await page.eval('__stall = "pdos"; __slowMs = 60000');
     await page.eval(press("readoffers"));
     await page.until(`/k-bz-err/.test(${cls("c-pd")})`, 4000, "amber on the stall");
     assert.equal(await page.eval('document.getElementById("c-pd").getAttribute("data-bz")'), "No answer from the K2");

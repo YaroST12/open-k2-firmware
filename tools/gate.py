@@ -25,8 +25,9 @@
             host test is defined in its file and reached from that test binary's main(); every test_* function of a C/C++
             test is reached from its main() in the default host pass, or tools/check_quirk_guards_allow.txt names the flag
             pass that runs it (tools/check_quirk_guards.py)
- 11 tests   make test (C++, Python, node; the web page tests always run), then make test-specrows (the K2_SPECROWS=1 host pass: the
-            per-transition row tests that the default pass compiles out)
+ 11 tests   make test-host (C++, then Python), then on hard-gate make test-specrows (the K2_SPECROWS=1 host pass: the
+            per-transition row tests that the default pass compiles out); and make node-tests (the web tests, always run), alone
+            after every other step
  12 sanitizers  tools/static_check.sh sanitize: every host test under ASan + UBSan in the builder image, once with
             g++ and once with clang (extras: float casts, local bounds, sign change); any report from our code or any
             failed test fails; incremental in build/san-gcc and build/san-clang
@@ -66,15 +67,22 @@
             hot, boot, size (image free and the release reference; no last-gate or snapshot files). No host tests: the
             coordinator runs the full gate before every push
 
-The printed `== gate i/N` lines count the steps that run (N = 15 on make gate, 13 on make gate-quick), not the numbers above.
+The printed `== gate i/N` lines count the steps that run (N = 16 on make gate, 14 on make gate-quick), not the numbers above.
+
+The steps run in lanes at the same time (LANES): build and the checks of build/; the text checks; the tests; the sanitizers;
+and, once the build is done, the variant builds one after another. The web tests, perf and --static run alone at the end. Each step's output
+is one block, printed when the step ends, so the numbers come out of order. The first failure stops every other lane. Every
+lane builds with K2_J jobs, so the default K2_J=4 already fills a 16-thread machine.
 
 `python3 tools/gate.py --update-baseline` rewrites the baseline from the current build."""
+import io
 import json
 import os
 import re
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -689,23 +697,57 @@ def release_report(now, base):
 
 # ---- steps ---------------------------------------------------------------------------------------
 
+LIVE = set()                  # the running children of run(), so that a failing lane or a signal can stop all of them
+LIVE_LOCK = threading.Lock()
+STOP = threading.Event()      # set while the lanes are being stopped: no step starts another child
+
+
+def kill_groups(procs):
+    """SIGTERM to each child's process group, then SIGKILL after 10 s."""
+    for sig, wait_s in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
+        for p in procs:
+            try:
+                os.killpg(p.pid, sig)
+            except ProcessLookupError:
+                pass
+        end = time.monotonic() + wait_s
+        for p in procs:
+            try:
+                p.wait(max(0, end - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                pass
+        procs = [p for p in procs if p.returncode is None]
+
+
+def stop_all():
+    with LIVE_LOCK:
+        STOP.set()
+        procs = list(LIVE)
+    kill_groups(procs)
+
+
 def run(cmd, **kw):
-    """subprocess.run in its own process group: when the gate is stopped (Ctrl-C, SIGTERM, SIGHUP) the whole group gets
-    SIGTERM, then SIGKILL after 10 s, so no make, static_check.sh or docker client is left running behind it (the
-    containers stop with their client: every docker run here uses --init)."""
-    with subprocess.Popen(cmd, cwd=ROOT, text=True, errors="replace", stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          start_new_session=True, **kw) as p:
-        try:
-            out, err = p.communicate()
-        except BaseException:
-            for sig, wait_s in ((signal.SIGTERM, 10), (signal.SIGKILL, 5)):
-                try:
-                    os.killpg(p.pid, sig)
-                    p.wait(wait_s)
-                    break
-                except (ProcessLookupError, subprocess.TimeoutExpired):
-                    continue
-            raise
+    """subprocess.run in its own process group: when the gate is stopped (Ctrl-C, SIGTERM, SIGHUP, a failed step in another
+    lane) the whole group gets SIGTERM, then SIGKILL after 10 s, so no make, static_check.sh or docker client is left
+    running behind it (the containers stop with their client: every docker run here uses --init)."""
+    with LIVE_LOCK:
+        if STOP.is_set():
+            raise GateError("stopped")
+        p = subprocess.Popen(cmd, cwd=ROOT, text=True, errors="replace", stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             start_new_session=True, **kw)
+        LIVE.add(p)
+    try:
+        with p:
+            try:
+                out, err = p.communicate()
+            except BaseException:
+                kill_groups([p])
+                raise
+    finally:
+        with LIVE_LOCK:
+            LIVE.discard(p)
+    if STOP.is_set():          # killed by stop_all(): the step goes no further
+        raise GateError("stopped")
     return subprocess.CompletedProcess(cmd, p.returncode, out, err)
 
 
@@ -888,13 +930,21 @@ CI = "--ci" in sys.argv         # the GitHub runner: image steps only (no host t
 HARD = "--hard" in sys.argv     # make hard-gate: pre-release full pass (gcc+clang sanitizers, specrows, variants, static)
 
 
+def make_target(target):
+    r = run(["make", f"-j{os.environ.get('K2_J', '4')}", "-Otarget", target])
+    if r.returncode:
+        (ROOT / "build").mkdir(exist_ok=True)
+        (ROOT / "build" / f"gate_{target}.log").write_text(r.stdout + r.stderr)   # the assertion text
+        raise GateError(f"make {target} failed (full log build/gate_{target}.log):\n" + failed_tests(r.stdout + r.stderr))
+
+
 def step_tests():
-    for target in ("test", "test-specrows") if HARD else ("test",):
-        r = run(["make", f"-j{os.environ.get('K2_J', '4')}", "-Otarget", target])
-        if r.returncode:
-            (ROOT / "build").mkdir(exist_ok=True)
-            (ROOT / "build" / f"gate_{target}.log").write_text(r.stdout + r.stderr)   # the assertion text; CI keeps it as an artifact
-            raise GateError(f"make {target} failed (full log build/gate_{target}.log):\n" + failed_tests(r.stdout + r.stderr))
+    for target in ("test-host", "test-specrows") if HARD else ("test-host",):
+        make_target(target)
+
+
+def step_web_tests():
+    make_target("node-tests")
 
 
 def failed_tests(log):
@@ -1196,7 +1246,7 @@ STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invar
          ("remote command ids", step_ids),
          ("plain string literal guard", step_strings), ("doc links", step_doclinks),
          ("quirk guards (CHARGER_QUIRKS.md Guard cells; every test_ function runs)", step_quirkguards),
-         ("tests (C++, Python, node)", step_tests),
+         ("tests (C++, Python)", step_tests), ("web tests (node, alone)", step_web_tests),
          ("sanitizers: host tests under ASan/UBSan (docker)", step_sanitize), ("size report", step_size),
          ("K2_SELFTEST=1 variant (-Werror, layout, stack, map, hot, placement, free)", step_selftest_variant),
          ("K2_WEBUSB=0 variant (-Werror build, layout)", step_nowebusb_variant)] + (
@@ -1207,6 +1257,100 @@ STEPS = [("build (-Werror, docker as host uid)", step_build), ("bootloader invar
          [("K2_TWIN_IMPORT=1 variant (-Werror, layout, stack, map)", step_twinimport_variant)] if TWINIMPORT else [])
 
 CI_STEPS = (step_build, step_invariants, step_stack, step_map, step_hot, step_boot, step_size)
+
+# Steps run in lanes that go at the same time, the steps of one lane one after another: what is not listed reads build/ and
+# follows the build step ("image"). The "variants" lane starts when the build is done (the selftest image copies its
+# placement). None: alone after every lane (the web tests, whose wall-clock waits a full machine misses; a device or report step).
+LANES = {step_ids: "text", step_strings: "text", step_doclinks: "text", step_quirkguards: "text", step_tests: "tests",
+         step_sanitize: "sanitize", step_web_tests: None, step_perf: None, step_static: None,
+         **dict.fromkeys((step_selftest_variant, step_nowebusb_variant, step_net_variant, step_specrows_variant,
+                          step_lab_variant, step_twinimport_variant), "variants")}
+
+
+class LaneOutput:
+    """sys.stdout while lanes run: a lane thread's prints collect in its step's buffer, the rest goes straight out."""
+
+    def __init__(self, real):
+        self.real = real
+        self.local = threading.local()
+
+    def write(self, text):
+        return (getattr(self.local, "buf", None) or self.real).write(text)
+
+    def flush(self):
+        self.real.flush()
+
+
+def run_steps(steps, lanes=LANES, build=step_build):
+    """Run the (name, fn) steps, each lane of `lanes` in its own thread, and print each step's output in one block when it
+    ends. Returns None, or (number, name, exception) of the first step that failed; the other lanes are then stopped."""
+    todo, alone = {}, []
+    for i, (name, fn) in enumerate(steps, 1):
+        lane = lanes.get(fn, "image")
+        (alone if lane is None else todo.setdefault(lane, [])).append((i, name, fn))
+    built = threading.Event()
+    if all(fn is not build for _, fn in steps):
+        built.set()
+    out = LaneOutput(sys.stdout)
+    lock = threading.Lock()
+    failed = []
+
+    def one(i, name, fn):
+        out.local.buf = buf = io.StringIO()
+        t0, error = time.monotonic(), None
+        try:
+            fn()
+        except BaseException as e:
+            error = e
+        finally:
+            out.local.buf = None
+        with lock:
+            if STOP.is_set():      # stopped because of another step: what this one says means nothing
+                return False
+            took = f"  ({time.monotonic() - t0:.0f} s)\n" if error is None else ""
+            out.real.write(f"== gate {i}/{len(steps)}: {name}\n{buf.getvalue()}{took}")
+            out.real.flush()
+            if error is None:
+                return True
+            failed.append((i, name, error))
+            STOP.set()
+        stop_all()
+        return False
+
+    def lane(name, rows):
+        try:
+            if name == "variants":
+                built.wait()
+            for i, step_name, fn in rows:
+                if STOP.is_set() or not one(i, step_name, fn):
+                    break
+                if fn is build:
+                    built.set()
+        finally:
+            if any(fn is build for _, _, fn in rows):
+                built.set()        # a failed build still releases its waiters; they see STOP
+
+    real, sys.stdout = sys.stdout, out
+    threads = [threading.Thread(target=lane, args=item) for item in todo.items()]
+    try:
+        for t in threads:
+            t.start()
+        while any(t.is_alive() for t in threads):      # a timed join: signals reach this thread
+            for t in threads:
+                t.join(0.2)
+        for step in alone:
+            if failed or not one(*step):
+                break
+    except BaseException:
+        stop_all()
+        built.set()
+        for t in threads:
+            t.join()
+        raise
+    finally:
+        sys.stdout = real
+        STOP.clear()
+    return failed[0] if failed else None
 
 
 def main():
@@ -1223,15 +1367,18 @@ def main():
     if CI:
         steps = [s for s in steps if s[1] in CI_STEPS]
     steps = steps + ([("static analysers (report only: tidy, -fanalyzer, cppcheck)", step_static)] if ("--static" in sys.argv or HARD) else [])
-    for i, (name, fn) in enumerate(steps, 1):
-        print(f"== gate {i}/{len(steps)}: {name}", flush=True)
-        t0 = time.monotonic()
-        try:
-            fn()
-            print(f"  ({time.monotonic() - t0:.0f} s)", flush=True)
-        except GateError as e:
-            print(f"\nGATE FAILED at step {i} ({name}):\n{e}", file=sys.stderr)
-            return 1
+    t0 = time.monotonic()
+    if any(fn is step_tests for _, fn in steps):
+        # The host tests run beside the build, so the K2LOG table is brought up to date first, as the build would.
+        run([sys.executable, "tools/logdb.py", "gen", "build/gen/k2_logdb.hpp"])
+    failed = run_steps(steps)
+    if failed:
+        i, name, e = failed
+        if not isinstance(e, GateError):
+            raise e
+        print(f"\nGATE FAILED at step {i} ({name}):\n{e}", file=sys.stderr)
+        return 1
+    print(f"\nwall {time.monotonic() - t0:.0f} s", end="")
     print("\nPERF CHECK DONE" if "--perf-only" in sys.argv else
           "\nQUICK GATE PASSED (not a gate: run make gate before a merge)" if QUICK else
           "\nCI IMAGE CHECKS PASSED (image steps only)" if CI else "\nGATE PASSED")
