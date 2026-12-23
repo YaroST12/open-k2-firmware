@@ -2596,17 +2596,19 @@ void Runner::open_port(const Input& in) {
     const bool ok = env_.port_off();
     K2LOG("[CT] 5V release failed vbus=%d: CC open %u\n", int(in.vbus_mv), unsigned(ok));
 }
-// Whatever way a run ends, the sink comes back as a normal attach: Rd on and the PD policy after a detach; the PD policy and a
-// rescan after a Legacy attach.
+// Whatever way a run ends, the sink comes back as a normal attach: Rd on and the PD policy after a detach; the PD policy and,
+// where the Rd stays, a rescan after a Legacy attach.
 // A self-powered K2 never detached: the PD policy comes back with a Soft_Reset hold (no CC open, no rescan).
 // rd_back false (Done and Stopped, end_run / stop_run): the run's owner releases the Rd the moment the run is over, so a detached run
 // has no Rd to give back. The unit detach already restored the PD policy; an attach here would present the Rd only to have it dropped
 // ~9 ms later, a pulse under a CC debounce into a charger still draining VBUS (Anker A120M, 2026-12-20, suspected latch trigger).
 // Never present the Rd for less than a CC debounce only to remove it. Unsafe keeps the Rd: it stays up until the user unplugs.
+// A Legacy attach that ends with rd_back false needs no rescan either: the Rd off is the source's detach, and the rescan cycles CC
+// and presents the Rd again first, waiting out its plan on the main loop (453 ms on a source lost mid QC3 sweep, 2026-12-20).
 void Runner::end_legacy(bool rd_back) {
     if (selfpwr_) { if (legacy_active_) env_.hold(Mode::Pd); detached_ = false; }
     else if (detached_) { detached_ = false; if (rd_back) env_.attach(Mode::Pd); }
-    else if (legacy_active_) { env_.legacy_only(false); env_.pd_rescan(); }
+    else if (legacy_active_) { env_.legacy_only(false); if (rd_back) env_.pd_rescan(); }
     legacy_active_ = false; ending_ = false;
 }
 // The switching check (kSwitchCheck): the legacy rows that passed so far. A Pd attach arms the check when more have passed since the

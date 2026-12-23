@@ -8,6 +8,7 @@
 #include "k2/chargertest/step_label.hpp"
 #include "k2/chargertest/result_layout.hpp"
 #include "k2/core/rd_intent.hpp"
+#include "k2/pd/pd_rescan.hpp"
 #include "k2/pd/transcap_reason.hpp"
 #include "ramdisk.hpp"
 #include "ui_stubs.h"
@@ -630,7 +631,11 @@ struct Fake final : ct::Env {
         ++probe_stops; probe_stop_at = in.now; probing = false; return false;
     }
     bool rescan_low = false, low_now = false;   // a source that sags below vSafe5V after the attach and never settles
-    void pd_rescan() override { ++rescans; }
+    unsigned blocked_ms = 0;   // what the driver's rescan would hold the main loop for
+    void pd_rescan() override {
+        ++rescans;
+        for (const pd::Op& op : pd::rescan_plan(false)) blocked_ms += op.kind == pd::OpKind::Delay ? op.value : 0u;
+    }
     Fake() {
         ct::legacy_tune_reset();
         in.vbus_mv = 5000; in.cap_mv = 36000; in.session = 1; in.xm = &xm;
@@ -6276,7 +6281,7 @@ static void test_a_legacy_exit_on_a_non_pd_source_is_unchanged() {
     CHECK_STR(std::string(f.seq.begin(), f.seq.end()).c_str(), "DLD");
 }
 // A cancel while the exit contract is awaited ends the run at once (Stopped, no wait, no detach of the runner's own: the owner drops
-// the Rd); a cancel inside the legacy attach, before the exit, keeps the old end (PD policy back and the rescan, the owner drops the Rd).
+// the Rd); a cancel inside the legacy attach, before the exit, hands the PD policy back and leaves the Rd to the owner (no rescan).
 static void test_a_cancel_around_the_legacy_exit() {
     {   // during the wait: the contract comes 10 s late, so the wait is still open
         Fake f; f.step_ms = 10; f.contract_delay_ms = 10000; ct::Runner r(f);
@@ -6299,7 +6304,7 @@ static void test_a_cancel_around_the_legacy_exit() {
         r.cancel(f.in); f.tick(r, 3000);
         CHECK_EQ(r.state(), ct::State::Stopped);
         CHECK_EQ(f.holds, 0);
-        CHECK_EQ(f.restores, 1); CHECK_EQ(f.rescans, 1);
+        CHECK_EQ(f.restores, 1); CHECK_EQ(f.rescans, 0);
     }
 }
 // A run that ends attached is unchanged: no unit boundary was crossed, so no detach and no attach are added; the contract lingers.
@@ -7349,7 +7354,21 @@ static void test_source_gone_in_a_unit_skips_the_remaining_units() {
     CHECK_EQ(count_reason(r, ct::Group::Afc, ct::Reason::Lost) > 0, true);
     for (const auto& s : r.steps()) CHECK_EQ(s.verdict == ct::Verdict::Pending || s.verdict == ct::Verdict::Running, false);
 }
-// Cancelling in the middle of a Legacy unit hands the sink back to the PD policy (restore + rescan) and records the row.
+// A source lost inside a QC3 sweep: the run stops inside a Legacy attach and its owner takes the Rd off at once, so the end must
+// not cycle CC. fusb302::rescan() waits out its plan on the main loop (453 ms in the pass that stopped the run, 48 V K2 with an
+// Anker A120M, 2026-12-20).
+static void test_a_source_lost_mid_sweep_ends_without_blocking_the_loop() {
+    Fake f; ct::Runner r(f);
+    const auto o = ct::with_level(with_units(ct::bit(A::Qc3), {ct::Unit::Qc3}), ct::Level::Deep);
+    CHECK_EQ(r.start(f.caps, o, f.in, true), ct::Reason::None);
+    CHECK_EQ(run_until(f, r, [&] { return r.sweep_live().active; }, 900000), true);
+    for (unsigned n = 0; n < 6000 && r.busy(); ++n) { f.in.vbus_mv = 0; f.tick(r, 100); }
+    CHECK_EQ(r.state(), ct::State::Stopped);
+    CHECK_EQ(r.reason(), ct::Reason::Lost);
+    CHECK_EQ(f.restores, 1);          // the PD policy is handed back
+    CHECK_EQ(f.blocked_ms, 0u);       // and no wait on the loop
+}
+// Cancelling in the middle of a Legacy unit hands the sink back to the PD policy (the owner drops the Rd) and records the row.
 static void test_cancel_during_a_unit_restores_the_pd_policy() {
     Fake f; ct::Runner r(f);
     const auto o = with_units(ct::bit(A::Qc2), {ct::Unit::Qc2});
@@ -7358,7 +7377,7 @@ static void test_cancel_during_a_unit_restores_the_pd_policy() {
     r.cancel(f.in);
     f.tick(r, 20000);
     CHECK_EQ(r.state(), ct::State::Stopped);
-    CHECK_EQ(f.restores, 1); CHECK_EQ(f.rescans, 1);
+    CHECK_EQ(f.restores, 1); CHECK_EQ(f.rescans, 0);
     CHECK_EQ(f.in.vbus_mv, 5000);
 }
 
@@ -10484,6 +10503,7 @@ int main() {
     test_pd_attach_without_any_caps_stays_no_reattach();
     test_pd_attach_rp_drop_restarts_the_wait_once();
     test_preflight_pdo1_contract_at_wrong_voltage_refuses_wrong_voltage();
+    test_a_source_lost_mid_sweep_ends_without_blocking_the_loop();
     test_cancel_during_a_unit_restores_the_pd_policy();
     test_resume_reboot_in_request(); test_resume_after_planned_reattach_is_not_counted(); test_pd_replan_rewrites_the_journal(); test_resume_in_a_vendor_unit_goes_on_in_the_default_order(); test_resume_in_the_pd_unit_runs_the_legacy_units_after_it(); test_resume_refusals_and_abandon();
     test_reboot_budget_skips_the_unit_on_the_third_loss(); test_reboot_budget_covers_the_ufcs_unit(); test_legacy_preset_plans_no_pd_rows();
