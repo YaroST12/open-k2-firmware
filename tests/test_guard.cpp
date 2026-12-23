@@ -201,6 +201,7 @@ struct Bench {
         }
     }
     int count(Act::K k) const { return n[int(k)]; }
+    void dip() { const std::int32_t was = f.mv; f.mv = 0; go(200); f.mv = was; }   // VBUS away for 0.2 s
 };
 
 void test_cut_own_pd_releases_then_detaches_and_proves_it() {
@@ -266,11 +267,15 @@ void test_cut_inline_alarm_is_silent_and_reset_is_limited() {
     CHECK_EQ(int(b.s.limit_arm(l, false)), int(Res::NeedConfirm));
     CHECK_EQ(int(b.s.limit_arm(l, true)), int(Res::Ok));
     b.go(1000); CHECK_EQ(b.count(Act::K::HardReset), 1);
-    b.go(9900); CHECK_EQ(b.count(Act::K::HardReset), 1);
+    b.dip();                                                      // the Hard Reset takes VBUS away for a moment
+    b.go(9700); CHECK_EQ(b.count(Act::K::HardReset), 1);
     b.go(200); CHECK_EQ(b.count(Act::K::HardReset), 2);
-    b.go(29800); CHECK_EQ(b.count(Act::K::HardReset), 2);         // a growing pause
+    b.dip();
+    b.go(29600); CHECK_EQ(b.count(Act::K::HardReset), 2);         // a growing pause
     b.go(400); CHECK_EQ(b.count(Act::K::HardReset), 3);
+    b.dip();
     b.go(200000); CHECK_EQ(b.count(Act::K::HardReset), 3);
+    CHECK_EQ(b.count(Act::K::Clamp), 0);
     CHECK_COND(b.s.cut().state() == CutState::GaveUp);
     Bench d; d.f.own = Own::InlineDpdm; d.f.ma = 2000;
     d.s.limit_arm(l, true);
@@ -278,6 +283,104 @@ void test_cut_inline_alarm_is_silent_and_reset_is_limited() {
     d.f.ma = 10; d.go(10000);
     CHECK_EQ(d.count(Act::K::Clamp), 1);
     CHECK_COND(d.s.cut().state() == CutState::Off);               // it stayed away
+}
+
+// A K2 reboot under a running charge knows no contract. A CC line in Rp still takes a Hard Reset (unanswered, it harms
+// nothing); D+/D- is clamped where a fast-charge session is seen, where no CC line could carry one, or after a Hard Reset
+// that changed nothing.
+void test_inline_owner() {
+    CHECK_COND(inline_own(true, false, false) == Own::InlinePd);
+    CHECK_COND(inline_own(false, false, true) == Own::InlinePd);
+    CHECK_COND(inline_own(false, true, true) == Own::InlineDpdm);
+    CHECK_COND(inline_own(false, false, false) == Own::InlineDpdm);
+    CHECK_COND(inline_own(true, true, true) == Own::InlinePd);
+}
+
+void test_a_hard_reset_that_changes_nothing_clamps() {
+    LimitCfg l; l.secs = 1; l.flags = kFuseResetInline;
+    Bench b; b.f.own = Own::InlinePd; b.f.ma = 2000;
+    b.s.limit_arm(l, true);
+    b.go(1100); CHECK_EQ(b.count(Act::K::HardReset), 1);
+    b.go(10200);                                                  // VBUS never moved
+    CHECK_EQ(b.count(Act::K::HardReset), 1);
+    CHECK_EQ(b.count(Act::K::Clamp), 1);
+}
+
+// "Off" (shell, web or key) sends no more inline resets; a cut of the K2's own output still finishes.
+void test_off_ends_the_remaining_resets() {
+    LimitCfg l; l.secs = 1; l.flags = kFuseResetInline;
+    for (const bool by_fuse : {false, true}) {
+        Bench b; b.f.own = Own::InlinePd; b.f.ma = 2000;
+        b.s.limit_arm(l, true);
+        b.go(1100); CHECK_EQ(b.count(Act::K::HardReset), 1);
+        b.dip();
+        if (by_fuse) b.s.fuse_off();
+        else b.s.limit_off();
+        CHECK_COND(!b.s.cut().busy());
+        b.go(200000);
+        CHECK_EQ(b.count(Act::K::HardReset), 1);
+        CHECK_EQ(b.count(Act::K::Clamp), 0);
+    }
+    Bench f;                                                      // a fuse's trip, the resets on D+/D-
+    FuseCfg c = oc(1000, 100); c.flags = kFuseResetInline;
+    f.f.own = Own::InlineDpdm;
+    f.s.fuse_arm(c, true);
+    f.go(600); f.f.ma = 1500; f.go(400);
+    CHECK_EQ(f.count(Act::K::Clamp), 1);
+    f.s.fuse_off();
+    f.go(200000);
+    CHECK_EQ(f.count(Act::K::Clamp), 1);
+    Bench g; g.f.own = Own::InlinePd; g.f.ma = 2000;              // during the pause
+    g.s.limit_arm(l, true);
+    g.go(1100);
+    CHECK_EQ(int(g.s.limit_arm(l, true)), int(Res::Busy));
+    CHECK_EQ(int(g.s.fuse_arm(c, true)), int(Res::Busy));
+    CHECK_EQ(int(g.s.supply_set(5000, 1000, true)), int(Res::Busy));
+    g.s.supply_off();                                             // no supply runs: nothing of the cut's
+    CHECK_COND(g.s.cut().busy());
+    g.s.limit_off();
+    CHECK_EQ(int(g.s.supply_set(5000, 1000, true)), int(Res::Inline));
+    CHECK_EQ(int(g.s.limit_arm(l, true)), int(Res::Ok));
+    Bench h;                                                      // the K2's own contract
+    FuseCfg ov; ov.ov_mv = 9500;
+    h.s.fuse_arm(ov, false);
+    h.f.mv = 9700; h.go(20);
+    h.s.fuse_off();
+    h.f.mv = 5100; h.go(800);
+    CHECK_COND(h.count(Act::K::Detach) >= 1);
+}
+
+// What the banner may claim of a finished cut, true of the ports as they are.
+void test_say_of_a_finished_cut() {
+    CHECK_COND(say_of(CutState::Off, 0, 0) == Say::Off);
+    CHECK_COND(say_of(CutState::Off, 2, 10) == Say::Stopped);      // behind a reset link: the K2 switched no output off
+    CHECK_COND(say_of(CutState::At5V, 0, 500) == Say::At5V);
+    CHECK_COND(say_of(CutState::Alarm, 0, 2000) == Say::Unplug);
+    CHECK_COND(say_of(CutState::Alarm, 0, 20) == Say::Nothing);
+    CHECK_COND(say_of(CutState::GaveUp, 3, 2000) == Say::Unplug);
+    CHECK_COND(say_of(CutState::Failed, 0, 0) == Say::Unplug);
+    Bench b;                                                      // whose words the banner opens with
+    CHECK_COND(ended_rule(b.s) == Rule::None);
+    LimitCfg l; l.secs = 1;
+    b.s.limit_arm(l, false); b.go(1100);
+    CHECK_COND(ended_rule(b.s) == Rule::Limit);
+    static pd::SourceCaps caps;
+    caps = {};
+    caps.valid = true; caps.num_pdos = 1;
+    caps.pdos[0] = {pd::PdoType::Fixed, 0x0801912C, 5000, 5000, 3000, 15000};
+    static pd::SourceCaps no_epr;
+    Bench u; u.f.caps = &caps; u.f.info = &no_epr; u.f.mv = u.f.c_mv = u.f.r_mv = 5000; u.f.pos = 1; u.go(20);
+    CHECK_EQ(int(u.s.supply_set(5000, 1000, false)), int(Res::Ok)); u.go(200);
+    u.s.supply_off(); u.go(200);
+    CHECK_COND(ended_rule(u.s) == Rule::None);                    // switched off by hand: no banner
+    Bench g; g.f.caps = &caps; g.f.info = &no_epr; g.f.mv = g.f.c_mv = g.f.r_mv = 5000; g.f.pos = 1; g.go(20);
+    CHECK_EQ(int(g.s.supply_set(5000, 1000, false)), int(Res::Ok)); g.go(200);
+    g.f.busy = true; g.go(100);
+    CHECK_COND(ended_rule(g.s) == Rule::Supply);                  // stopped by itself, not by a limit
+    Bench t;
+    FuseCfg c; c.ov_mv = 9500;
+    t.s.fuse_arm(c, false); t.f.mv = 9700; t.go(20);
+    CHECK_COND(ended_rule(t.s) == Rule::Fuse);
 }
 
 void test_retry_is_limited_and_never_after_an_overvoltage() {
@@ -433,6 +536,21 @@ void test_wire() {
     CHECK_EQ(handle(b.s, on, out), kSupplyBytes);
     CHECK_EQ(int(out[1]), int(Res::Tripped));
     for (const std::uint8_t op : {9, 255}) CHECK_EQ(req_len(op), 0);
+    // cut_ms is said only for a cut that ended with the output down or at 5 V, and only when it fits its field.
+    const std::uint8_t lst[2] = {kStatus, kLimit};
+    LimitCfg l; l.secs = 1; l.flags = kFuseResetInline;
+    Bench off; off.f.own = Own::InlinePd; off.f.ma = 2000;
+    off.s.limit_arm(l, true);
+    off.go(1100); off.dip(); off.f.ma = 0; off.go(10000);
+    handle(off.s, lst, out);
+    CHECK_EQ(int(out[4]), int(CutState::Off));
+    CHECK_COND((out[6] | out[7] << 8) > 9000);
+    Bench up; up.f.own = Own::InlinePd; up.f.ma = 2000;
+    up.s.limit_arm(l, true);
+    up.go(1100); for (int i = 0; i < 3; i++) { up.dip(); up.go(95000); }
+    handle(up.s, lst, out);
+    CHECK_EQ(int(out[4]), int(CutState::GaveUp));
+    CHECK_EQ(out[6] | out[7] << 8, 0);
 }
 
 }  // namespace
@@ -452,6 +570,10 @@ int main() {
     test_cut_that_the_source_ignores_and_a_refused_detach();
     test_cut_fast_charge();
     test_cut_inline_alarm_is_silent_and_reset_is_limited();
+    test_inline_owner();
+    test_a_hard_reset_that_changes_nothing_clamps();
+    test_off_ends_the_remaining_resets();
+    test_say_of_a_finished_cut();
     test_retry_is_limited_and_never_after_an_overvoltage();
     test_retry_raises_to_the_held_level();
     test_own_output_exempts_the_load_only_while_the_guard_owns_it();

@@ -196,6 +196,7 @@ Act Cut::poll(const Facts& f) {
     case CutState::Clamp:   // the last means of a fast-charge source, the only one of an inline link
         if (!sent_) {
             sent_ = true;
+            dipped_ = false;
             if (own_ != Own::Fc) tries_++;
             return {own_ == Own::InlinePd ? Act::K::HardReset : Act::K::Clamp};
         }
@@ -204,16 +205,28 @@ Act Cut::poll(const Facts& f) {
         else if (in >= kClampMs) done(CutState::Failed, f.now);
         return {};
     case CutState::Pause:
+        dipped_ = dipped_ || (f.meter && f.mv < kOffMv);
         if (in < kPauseS[tries_ - 1] * 1000u) return {};
         if (f.ma < kFlowMa) done(CutState::Off, f.now);
         else if (tries_ >= kResets) done(CutState::GaveUp, f.now);
-        else go(CutState::Clamp, f.now);
+        else {
+            if (!dipped_ && own_ == Own::InlinePd) own_ = Own::InlineDpdm;   // the Hard Reset changed nothing
+            go(CutState::Clamp, f.now);
+        }
         return {};
     default: return {};
     }
 }
 
 // ---- The service -----------------------------------------------------------------------------------------------------------
+Rule ended_rule(const Service& s) {
+    if (s.latched()) return Rule::Fuse;
+    const Stop l = s.limiter().why();
+    const End e = s.supply().why();
+    if (e == End::Limit || (l >= Stop::Energy && l <= Stop::Tail && e <= End::User)) return Rule::Limit;
+    return e > End::User ? Rule::Supply : Rule::None;
+}
+
 void Service::push(std::uint32_t now, std::int32_t mv, std::int32_t ma) {
     if (trip_n_ && post_ == 0) return;   // frozen around the last trip
     if (trip_n_) post_--;
@@ -361,6 +374,7 @@ Res Service::fuse_arm(const FuseCfg& c, bool confirm) {
 }
 
 void Service::fuse_off() {
+    cut_.stop();
     fuse_.off();
     if (sfuse_.state() == Fuse::State::Tripped) sfuse_.off();
     retry_wait_ = reboot_fuse_ = raise_ = false;
@@ -388,6 +402,7 @@ Res Service::limit_arm(const LimitCfg& c, bool confirm) {
 }
 
 void Service::limit_off() {
+    cut_.stop();
     if (lim_.on()) lim_.end(Stop::User);
 }
 

@@ -114,6 +114,13 @@ private:
 };
 
 // ---- Cut -------------------------------------------------------------------------------------------------------------------
+// Who holds a link the K2 sits inline on (or may): a decoded contract, or a CC line in Rp that no fast-charge session
+// explains, is PD and takes a Hard Reset (an unanswered one harms nothing). D+/D- is clamped where a fast-charge session
+// is seen or no CC line could carry a reset, and by Cut after a Hard Reset that left VBUS up.
+constexpr Own inline_own(bool contract, bool fc_session, bool cc_rp) {
+    return contract || (cc_rp && !fc_session) ? Own::InlinePd : Own::InlineDpdm;
+}
+
 // Off: no voltage and no current. At5V: the source is at 5 V and cannot be cut further. Alarm: nothing was sent (inline).
 // GaveUp: the inline resets are used up and current still flows. Failed: VBUS stayed above 5.5 V.
 enum class CutState : std::uint8_t { Idle, Release, Detach, FcRelease, Clamp, Pause, Off, At5V, Alarm, GaveUp, Failed };
@@ -122,6 +129,11 @@ class Cut {
 public:
     void start(Own own, bool reset_inline, bool dead, std::uint32_t now);   // dead: no voltage and no current already
     void clear() { state_ = CutState::Idle; }
+    // The rule was switched off: an inline cycle sends no more resets. A cut of the K2's own output finishes.
+    void stop() { if (resetting()) clear(); }
+    bool resetting() const {
+        return (state_ == CutState::Clamp || state_ == CutState::Pause) && (own_ == Own::InlinePd || own_ == Own::InlineDpdm);
+    }
     Act poll(const Facts& f);
     bool busy() const { return state_ >= CutState::Release && state_ <= CutState::Pause; }
     CutState state() const { return state_; }
@@ -139,10 +151,24 @@ private:
     bool proven(bool ok, std::uint32_t now);
     CutState state_ = CutState::Idle;
     Own own_ = Own::None;
-    bool sent_ = false, proof_ = false;
+    bool sent_ = false, proof_ = false, dipped_ = false;   // dipped_: VBUS went away since the last inline reset
     std::uint8_t tries_ = 0;
     std::uint32_t at_ = 0, start_ = 0, sent_at_ = 0, proof_at_ = 0, took_ = 0;
 };
+
+// What the banner may claim of a finished cut, true of the ports as they are: Stopped = behind a reset link the current
+// stayed away (the K2 switched nothing off); Nothing = nothing is left to do.
+enum class Say : std::uint8_t { Off, Stopped, At5V, Unplug, Nothing };
+constexpr Say say_of(CutState s, std::uint8_t resets, std::int32_t ma) {
+    if (s == CutState::Off) return resets ? Say::Stopped : Say::Off;
+    if (s == CutState::At5V) return Say::At5V;
+    return s != CutState::Failed && ma < Cut::kFlowMa ? Say::Nothing : Say::Unplug;
+}
+
+// Which rule ended the output by itself: what the banner opens with. None = nothing to say (the user's own "off").
+enum class Rule : std::uint8_t { None, Fuse, Limit, Supply };
+class Service;
+Rule ended_rule(const Service& s);
 
 // ---- The service -----------------------------------------------------------------------------------------------------------
 enum class Res : std::uint8_t { Ok, Busy, BadArg, NeedConfirm, Tripped, NoMeter, Inline, NotOn };
@@ -161,7 +187,7 @@ public:
     void refused(bool busy) { supply_.refused(busy); }
 
     Res fuse_arm(const FuseCfg& c, bool confirm);
-    void fuse_off();                       // disarms, and clears a trip
+    void fuse_off();                       // disarms, clears a trip and ends the inline resets still to come
     void fuse_reset();                     // clears a trip of either fuse; the user's fuse is armed again
     Res limit_arm(const LimitCfg& c, bool confirm);
     void limit_off();

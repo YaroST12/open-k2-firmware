@@ -175,7 +175,7 @@ void GuardPage::build() {
         add(Temp);
         break;
     case Kind::Limit:
-        add(s.limiter().on() ? EndRun : Start);
+        add(s.limiter().on() || s.cut().resetting() ? EndRun : Start);   // End: no more resets
         range(Wh, StartA);
         add(Inline);
         break;
@@ -370,10 +370,11 @@ void GuardPage::compose() {
 
     const gd::Fuse &tripped = s.supply_latched() ? s.supply_fuse() : s.fuse();
     const char *cut = nullptr;
+    const bool flows = x.ma >= gd::Cut::kFlowMa;                 // "Unplug" only while it is true
     switch (s.cut().state()) {
     case gd::CutState::At5V: cut = kCutAt5V; break;
-    case gd::CutState::Alarm: cut = kCutAlarm; break;
-    case gd::CutState::GaveUp: cut = kCutGaveUp; break;
+    case gd::CutState::Alarm: cut = flows ? kCutAlarm : nullptr; break;
+    case gd::CutState::GaveUp: cut = flows ? kCutGaveUp : nullptr; break;
     case gd::CutState::Failed: cut = kCutFailed; break;
     case gd::CutState::Pause: cut = kCutPause; break;
     default: break;

@@ -132,6 +132,18 @@ test("power guard: the charge limit sends its stops; a refusal reads in the foot
   await page.eval("__fake.guard.refuse = {}");
 });
 
+test("power guard: STOP ends the inline resets still to come; a reset link never reads as output off", { skip }, async () => {
+  await clear();
+  await page.eval("Object.assign(__fake.guard.lim, { on: 0, why: 3 }); __fake.guard.head = { owner: 3, cut: 5, resets: 1 }");
+  await until("!document.querySelector('.k-act[data-act=chgoff]').disabled", "STOP stays live during the pause");
+  await press("chgoff");
+  await until("__fake.guard.ops.some(function (o) { return o[0] === 5; })", "limit-off sent");
+  await page.eval("__fake.guard.head = { owner: 3, cut: 6, resets: 1 }");
+  await has("gd-chg", "the link was reset, the current stopped");
+  await page.eval("__fake.guard.head = { owner: 0, cut: 0, resets: 0 }");
+  await until("document.querySelector('.k-act[data-act=chgoff]').disabled", "nothing left to stop");
+});
+
 test("power guard: the card at 1280 and 380 px, nothing spills or wraps a button", { skip }, async () => {
   await type("gd-v", "9");
   await page.eval("__fake.guard.sup.state = 0");

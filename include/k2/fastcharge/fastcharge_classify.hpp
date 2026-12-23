@@ -111,6 +111,13 @@ bool handshake_pattern(const Ring& ring, int dp_mv, int dm_mv);
 // that is not an equal bias-window pair.
 bool update_handshake_latch(bool latched, const Ring& ring, int dp_mv, int dm_mv);
 
+// A verdict only a fast-charge handshake on D+/D- makes: with VBUS above 5 V the source holds it for that sink, not for a
+// PD contract (the power guard's inline reset).
+constexpr bool raised_by_dpdm(Protocol p) {
+    return p == Protocol::Qc3 || (p >= Protocol::Qc2_9V && p <= Protocol::Qc2_20V) || p == Protocol::AfcFcp ||
+           p == Protocol::Scp || p == Protocol::VoocWarp || p == Protocol::Svooc;
+}
+
 // A live, proven VOOC session counts only with VBUS present: without it nothing is live. The one rule behind both the
 // remote/shell label (report_label) and the Home protocol row (home::derive_proto).
 constexpr bool vooc_session_live(Protocol verdict, bool vooc_live) {

@@ -13,6 +13,7 @@
 #include "k2/drivers/fusb302.hpp"
 #include "k2/drivers/power_monitor.hpp"
 #include "k2/drivers/usb.hpp"
+#include "k2/fastcharge/fastcharge.hpp"
 #include "k2/fastcharge/fctrig.hpp"
 #include "k2/pd/link.hpp"
 #include "k2/pd/pd_source.hpp"
@@ -36,29 +37,35 @@ struct State {
 };
 constinit State g_st{};
 
-Own owner(const pd::SinkStatus& sk, Ui& ui) {
+// Behind a sink: what an inline reset would reach (inline_own). A K2 that rebooted under a running charge holds no
+// contract, but its CC line still reads Rp.
+Own inline_link(std::int32_t mv) {
+    const bool session = fastcharge::vooc_live().seen || (mv > 5500 && fastcharge::raised_by_dpdm(fastcharge::lines()));
+    return inline_own(fusb302::contract().valid, session, fusb302::active_cc() != 0);
+}
+
+Own owner(const pd::SinkStatus& sk, Ui& ui, std::int32_t mv) {
     if (fctrig::status().state != fc::State::Idle) return Own::Fc;
-    if (ui.link().inline_mode() || fusb302::trigger_refusal() != pd::TriggerRefusal::None)
-        return fusb302::contract().valid ? Own::InlinePd : Own::InlineDpdm;
+    if (ui.link().inline_mode() || fusb302::trigger_refusal() != pd::TriggerRefusal::None) return inline_link(mv);
     if (fusb302::cmd_detached()) return Own::None;
     return sk.state == pd::SinkState::Ready || sk.held || fusb302::own_rd() ? Own::Pd : Own::None;
 }
 
 // The guard cut the output by itself: said on whatever page is up.
 void tell(const Service& s, Ui& ui, std::uint32_t now) {
-    const Stop l = s.limiter().why();
+    const Rule rule = ended_rule(s);
     StrBuf<32> t;
-    if (s.latched()) t.put(K2_R("Fuse tripped"));
-    else if (l >= Stop::Energy && l <= Stop::Tail && s.supply().why() <= End::User) t.put(K2_R("Charge limit"));
-    else if (s.supply().why() == End::Limit) t.put(K2_R("Charge limit"));
-    else if (s.supply().why() > End::User) t.put(K2_R("Supply stopped"));
-    else return;
-    switch (s.cut().state()) {
-    case CutState::Off: t.put(K2_R(". Output off")); break;
-    case CutState::At5V: t.put(K2_R(". Still 5V")); break;
-    default: t.put(K2_R(". Unplug it")); break;
+    if (rule == Rule::None) return;
+    t.put(rule == Rule::Fuse ? K2_R("Fuse tripped") : rule == Rule::Limit ? K2_R("Charge limit") : K2_R("Supply stopped"));
+    const Say say = say_of(s.cut().state(), s.cut().resets(), s.facts().ma);
+    switch (say) {
+    case Say::Off: t.put(K2_R(". Output off")); break;
+    case Say::Stopped: t.put(K2_R(". Current stopped")); break;
+    case Say::At5V: t.put(K2_R(". Still 5V")); break;
+    case Say::Unplug: t.put(K2_R(". Unplug it")); break;
+    case Say::Nothing: if (rule == Rule::Limit) t.put(K2_R(" reached")); break;
     }
-    ui.note_guard(s.cut().state() == CutState::Off ? FooterTone::Caution : FooterTone::Error, t.view(), now);
+    ui.note_guard(say == Say::At5V || say == Say::Unplug ? FooterTone::Error : FooterTone::Caution, t.view(), now);
 }
 
 void log_changes(const Service& s, Ui& ui, std::uint32_t now) {
@@ -120,7 +127,7 @@ void poll(std::uint32_t now, Remote& remote, Ui& ui) {
     if (const auto m = power::read_raw()) { f.meter = true; f.mv = m->vbus_mv; f.ma = std::abs(m->current_ma); }
     f.busy = ui.run_busy() || ui.twin_live_busy() || fctrig::scan_running() || fctrig::svooc_running() || fusb302::listen_active();
     f.host = usb::configured();
-    f.own = owner(sk, ui);
+    f.own = owner(sk, ui, f.mv);
     f.detached = fusb302::cmd_detached();
     f.ready = sk.state == pd::SinkState::Ready;
     f.negotiating = !f.ready && sk.state != pd::SinkState::Idle && sk.state != pd::SinkState::Failed;
