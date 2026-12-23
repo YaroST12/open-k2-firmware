@@ -228,6 +228,18 @@ static void test_frame_bridge() {
     CHECK_EQ(r.r.status, 403); CHECK_EQ(f.calls, 0);
     r = run(f, ("POST /api/frame?hex=" + act_scan + "&confirm=1 HTTP/1.1" X).c_str());
     CHECK_EQ(r.r.status, 200); CHECK_EQ(f.last_action, 4);
+    // GUARD supply-set switches the bench supply on: the same gate (the payload confirm byte is not the deliberate call)
+    const std::string sup = frame_hex({0xA5, 0x4B, 0x5F, 0x06, 0x06, 6, 1, 0x88, 0x13, 0xD0, 0x07});
+    f.calls = 0;
+    r = run(f, ("POST /api/frame?hex=" + sup + " HTTP/1.1" X).c_str());
+    CHECK_EQ(r.r.status, 403); CHECK_EQ(f.calls, 0);
+    r = run(f, ("POST /api/frame?hex=" + sup + "&confirm=1 HTTP/1.1" X).c_str());
+    CHECK_EQ(r.r.status, 200);
+    // supply off and the status read move nothing up: no confirm=1
+    r = run(f, ("POST /api/frame?hex=" + frame_hex({0xA5, 0x4B, 0x5F, 0x07, 0x01, 7}) + " HTTP/1.1" X).c_str());
+    CHECK_EQ(r.r.status, 200);
+    r = run(f, ("POST /api/frame?hex=" + frame_hex({0xA5, 0x4B, 0x5F, 0x08, 0x02, 0, 2}) + " HTTP/1.1" X).c_str());
+    CHECK_EQ(r.r.status, 200);
     // an action that never raises VBUS needs no confirm=1 (PdRescan)
     f.calls = 0;
     r = run(f, ("POST /api/frame?hex=" + frame_hex({0xA5, 0x4B, 0x06, 0x05, 0x01, 1}) + " HTTP/1.1" X).c_str());
