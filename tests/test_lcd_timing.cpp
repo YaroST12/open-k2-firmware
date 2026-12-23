@@ -29,27 +29,6 @@ static void test_divider_field() {
     CHECK_EQ(br_field(SpiDiv::Div8), 0x10);
 }
 
-static void test_dma_chunks() {
-    // The DMA count register is 16 bit: a transfer is cut into pieces of at most 65535 units.
-    CHECK_EQ(dma_chunk(0), 0u);
-    CHECK_EQ(dma_chunk(1), 1u);
-    CHECK_EQ(dma_chunk(57600), 57600u);       // a full screen fits one chunk
-    CHECK_EQ(dma_chunk(65535), 65535u);
-    CHECK_EQ(dma_chunk(65536), 65535u);
-    CHECK_EQ(dma_chunk(200000), 65535u);
-    // Walking a count down chunk by chunk sums back to the count and never exceeds the limit.
-    for (std::uint32_t total : {1u, 255u, 65535u, 65536u, 131070u, 131071u, 400000u}) {
-        std::uint32_t left = total, sum = 0, pieces = 0;
-        while (left) {
-            const std::uint32_t n = dma_chunk(left);
-            CHECK_EQ(n >= 1 && n <= 0xFFFF, true);
-            left -= n; sum += n; pieces++;
-        }
-        CHECK_EQ(sum, total);
-        CHECK_EQ(pieces, (total + 0xFFFE) / 0xFFFF);
-    }
-}
-
 static void test_dma_threshold() {
     // Tiny runs stay on the polled path: the DMA setup is ~10 register writes, about the cost of
     // pushing a handful of pixels.
@@ -196,7 +175,6 @@ int main() {
     test_panel_sequence();
     test_wire_time();
     test_divider_field();
-    test_dma_chunks();
     test_dma_threshold();
     return test_report("test_lcd_timing");
 }

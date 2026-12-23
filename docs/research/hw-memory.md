@@ -295,7 +295,7 @@ Top 20 objects:
 | `usb::g_st` | 4 236 | USB stack | always live |
 | `scratch::g_arena` | 3 432 | shared transient pool | is the share target |
 | `report_card::hw::g_store` | 2 072 | card store | live during a test and its save; candidate for the scratch arena only if the arena grows, check the lease overlap first |
-| `lcd::g_ping` | 2 048 | LCD DMA ping-pong | live during paints only; could share with the paint line buffers below (lifetime to verify) |
+| `lcd::g_queue` (until 2026-12-23 `g_ping`, 2 048) | 1 756 | pixels, windows and fills on their way to the LCD | live during paints only; could share with the paint line buffers below (lifetime to verify) |
 | `adc::g_dma` | 1 600 | ADC DMA ring | always live |
 | `pd::diag::live::g_st` | 1 528 | PD diag page data | live with the page; candidate for the page arena (about -1.5 KB) |
 | `fs::g_fs` | 1 436 | littlefs caches | always live |

@@ -1,6 +1,6 @@
 # Main-loop architecture rework
 
-Updated 2026-12-13: prose pass. 2026-12-23: core clock and page switches, before and after; black over black measured on a K2.
+Updated 2026-12-13: prose pass. 2026-12-23: core clock and page switches, before and after; black over black measured on a K2; painting beside the wire, predicted.
 
 > **Status (2026-12-13):** phase 1, E1, E2 and step 4 (overdraw) are done (`k2/arch-e1`); E3's key queue is in
 > `src/core/main_loop.cpp`. Steps 5 to 7 are open.
@@ -487,6 +487,33 @@ Loop survey, three rounds of 10 s per page, the worst of each (worst paint pass 
 - The busy share did not move: 13 to 16 %, Ripple 19 %.
 - Stack over the whole session (40 attaches, the surveys, one protocol scan): 3888 B free of 7744 at the deepest, interrupt stack 1096 of 1344.
   The scan: 1 pass, 0 fail, 28 skip.
+
+#### Painting beside the wire, 2026-12-23: predicted
+
+`tools/page_emu.py` times the linked image in an emulator. It says why the estimates above were too good: every new window waited for the transfer
+before it, so CPU and wire time added up. A Home switch was 28 ms of CPU and 23 ms of wire and took 41. Whole-page paint in ms, emulator, contract
+not modelled:
+
+| Page | Before | Now | On a K2, before | Expected on a K2 | 30 % under 1.4.3-73 | What bounds it now |
+|---|---|---|---|---|---|---|
+| Home | 44.4 | 28.2 to 29.0 | 55.3 | 39 to 40 | 39.7 | wire 22 ms, then text composition |
+| Link | 31.9 | 24.7 | 58.5 | 51 | 59.3 | wire 22 ms |
+| Graphs | 33.5 | 11.9 | 49.6 | 28 flat trace, up to 35 noisy | 37.2 | windows, one per column of a noisy trace |
+| Charger test | 36.6 | 20.6 | 45.0 | 29 | 29.9 | wire 15 ms, the page's first update 8 ms |
+| Detail | 25.8 | 17.8 | 32.2 | 24 | 31.6 | wire 15 ms |
+| Lines | 36.9 | 21.1 | 36.1 | 20 | 33.5 | wire 19 ms |
+| Settings | 26.9 | 16.9 | 36.9 | 27 | 32.0 | wire 12 ms |
+
+- "Expected" is the K2 figure less what the emulator saves. A K2 took 0 to 16 ms more than the emulator before (Link 27): the contract, real traces and
+  USB polling are not modelled.
+- What changed: a queue of windows and runs in front of the DMA (`include/k2/drivers/wire_queue.hpp`), black laid in pieces is learned, a wide row goes out from its
+  first to its last cell with news, strip and rail slots that stay the same stay, Graphs lays its ground once, the charger test plans once per tick.
+- Pages opened over USB now start at 240 MHz. They lost about 3 ms to a first slice at 120; a button press never did. So about 3 ms of each
+  gain above is not there for a button.
+- Worst pass in the emulator 8.7 ms (Ripple), 8.3 elsewhere. Main-loop stack 6320 to 6232 B, RAM -284 B, flash +2092 B. The queue holds 704 px: 1024
+  took 640 B from the stack region, which the gate refuses, and saved at most 1.4 ms (Link).
+- Ripple is not faster: 33.8 ms from USB link (35.3 before), 45.7 from Detail (43.9 before). It repaints one-pixel columns over whatever ink was there.
+- The panel after each of 13 page switches is pixel-identical to the build before, in the emulator.
 
 Two differences from the host:
 

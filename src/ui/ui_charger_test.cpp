@@ -3405,6 +3405,8 @@ void ChargerTestPage::sync_proposal(uint32_t now) {
             invalidate_confirmation();
         }
     } else if (s_.confirming_) invalidate_confirmation();
+    if (ctx_.slice && now - s_.summary_ms_ < 20) return;   // the plan again, for each slice of one paint, was a third of the page switch
+    s_.summary_ms_ = now;
     s_.update_summary(in);
 }
 

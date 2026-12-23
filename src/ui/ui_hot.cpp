@@ -66,6 +66,7 @@ void Ui::pump_paint(uint32_t now_ms) {
                 const int cost = static_cast<int>(lcd::kWidth) * rows;
                 if (bg && !bg->admit(cost, true, true)) { paint_pending_ = true; return; }   // a solid fill: wire time only
                 lcd::clear_strip(static_cast<uint16_t>(clear_y_), static_cast<uint16_t>(rows), kBg);
+                forget_chrome();   // a key press between two slices may have drawn a slot already
                 clear_y_ = static_cast<int16_t>(clear_y_ + rows);
             }
         } else {
@@ -113,6 +114,7 @@ void Ui::pump_paint(uint32_t now_ms) {
     if (panel_pending_) {
         for (unsigned i = 0; i < 4; i++) {
             if (!(panel_mask_ & (1u << i))) continue;
+            if (slot_sig(i) == slot_sig_[i]) continue;   // the page before showed the same here
             if (!current().hides_strip() && layout_.slot[i].w > 0 && layout_.slot[i].h > 0) {
                 const int cost = static_cast<int>(layout_.slot[i].w) * layout_.slot[i].h;
                 if (bg && !bg->admit(cost, true)) { paint_pending_ = true; return; }
@@ -125,7 +127,7 @@ void Ui::pump_paint(uint32_t now_ms) {
     if (opp_pending_) {
         if (uses_opp_rail()) {
             for (unsigned i = 0; i < 4; i++) {
-                if (!(opp_mask_ & (1u << i))) continue;
+                if (!(opp_mask_ & (1u << i)) || opp_shown(i)) continue;
                 const int cost = kOppRailThickness * 64;
                 if (bg && !bg->admit(cost, true)) { paint_pending_ = true; return; }
                 draw_opp_slot(i);
@@ -167,6 +169,7 @@ void Ui::pump_paint(uint32_t now_ms) {
     if (uses_opp_rail()) sync_opp_rail();
     if (timing_in_flight_) {
         timing_in_flight_ = false;
+        lcd::flush();   // the page is there when its last pixel is
         full_px_ = static_cast<uint32_t>(paint::meter.px_count() - paint_px0_);
         full_us_ = now_us() - paint_t0_us_;
         field_max_us_ = 0;
@@ -193,12 +196,15 @@ void Ui::draw_slot(unsigned slot) {
 // What the current page shows in this slot: its pool id (the pool holds each distinct text once), offset so it is never 0.
 uint32_t Ui::slot_sig(unsigned slot) {
     const Button physical = slot_button(orient_, slot);
-    return 0x100u | (ring_view_ ? 0u : 0x200u) | strip_now()[oriented_button(physical, orient_.rotation, rotate_buttons_)];
+    const Button action = oriented_button(physical, orient_.rotation, rotate_buttons_);
+    return 0x100u | (ring_view_ ? 0u : 0x200u) | (pressed_[static_cast<int>(physical)] ? 0x400u : 0u) | (action == Button::Ok ? 0x800u : 0u) |
+           strip_now()[action];
 }
 
 void Ui::repaint(uint32_t now_ms) {
     BudgetScope scope(*this);
     hold_shown_ = false;
+    forget_chrome();   // the panel may have slept: nothing on it counts
     // An opaque page paints every pixel of the content and the strip every pixel of its slots (the switch into one skips the
     // erase for the same reason, test_ui_capture checks both pixel for pixel): the full-screen clear would only be overdraw.
     if (depth_ == 0 ? page_opaque(page_) : menu_opaque(menu())) {

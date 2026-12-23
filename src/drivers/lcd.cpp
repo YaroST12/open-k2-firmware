@@ -18,6 +18,7 @@
 #include "k2/drivers/regs.hpp"
 #include "k2/drivers/systick.hpp"
 #include "k2/drivers/usb.hpp"
+#include "k2/drivers/wire_queue.hpp"
 
 namespace k2::lcd {
 
@@ -46,7 +47,6 @@ struct ModuleState {
     std::uint8_t applied = 0;     // what the compare register carries now
     bool pwm_on{};
     bool drop{};                    // the stream now open was begun while the panel was not awake: its pixels go nowhere
-    bool win_pending{};                      // stream_begin recorded a window that is not on the wire yet
     bool frame_open{};                       // a pixel stream's frame is still open on the wire (stream_end left it)
     bool dma_busy{};
     bool dma_proven{};                // first completed transfer logged
@@ -54,21 +54,20 @@ struct ModuleState {
     bool dma_off{};                   // set for good by a stalled transfer (inverted dma_ok, so it starts at zero)
     std::uint8_t div_x{};             // the SPI divider XOR kBootSpiDiv (zero = the boot divider)
     std::uint16_t x_off{}, y_off{};
-    volatile std::uint16_t fill_word{};
     const Sink* sink{};  // non-null while a screenshot is being rendered
     std::uint32_t spi_timeouts{};
-    std::uint32_t ping_used{};               // pixels staged in g_ping[ping_next] awaiting DMA or stream_end
-    unsigned ping_next{};                    // the buffer the next run is copied into (the other one may be on the wire)
-    const std::uint16_t* dma_src{};   // nullptr: fixed source word (fill)
+    const std::uint16_t* dma_src{};
+    bool dma_inc{};                   // dma_src is a run, not one word sent dma_n times
     std::uint32_t dma_n{};            // units in the in-flight transfer
+    std::uint32_t dma_left{}, dma_moved_ms{};   // the count when it was last seen to move
     std::uint32_t dma_done{}, dma_stalls{};   // completed / abandoned transfers since boot (dma_info)
     int paint_depth = 0;
-    std::uint16_t win[4]{};
     std::uint16_t last_x0{}, last_x1{}, last_y0{}, last_y1{};
     bool win_cached{};
 };
 constinit ModuleState g_st;
 constinit BlackSkip g_skip;   // black over black stays off the wire
+constinit WireQueue g_queue;  // and what goes out waits here while the caller composes the next runs
 static_assert(br_field(SpiDiv::Div2) == Spi::CTRL1_BR_DIV2 && br_field(SpiDiv::Div4) == Spi::CTRL1_BR_DIV4 &&
               br_field(SpiDiv::Div8) == Spi::CTRL1_BR_DIV8, "divider table matches the register bits");
 static_assert(ctrl1_for(SpiDiv::Div2) == 0xC347, "CTRL1 /2 encoding");
@@ -145,8 +144,15 @@ void spi_frame_16bit(bool on) {
     spi.CTRL1 = on ? (g_ctrl1 | Spi::CTRL1_DSIZE) : g_ctrl1;
 }
 
-void dma_wait();     // below: finishes an in-flight pixel transfer, serving PD/USB meanwhile
-void close_frame();  // below: dma_wait, then ends a pixel stream's frame left open by stream_end (CS high, 8-bit frames)
+// Ends the frame of the pixels sent last: CS high, back to 8-bit frames for commands. Their transfer is over.
+void end_frame() {
+    if (!g_st.frame_open) return;
+    spi_wait_idle();     // BF clear: the last frame has left the shift register before CS rises
+    p::lcd_cs.set();
+    spi_frame_16bit(false);
+    g_st.frame_open = false;
+}
+void close_frame();  // below: everything queued goes out (serving PD/USB meanwhile), then end_frame
 
 // One chip-select frame: DC low for a command byte, then (separately framed) DC high data.
 void command(Cmd cmd) {
@@ -179,7 +185,7 @@ void set_window(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uint1
     y0 += g_st.y_off; y1 += g_st.y_off;
     const bool send_x = !g_st.win_cached || x0 != g_st.last_x0 || x1 != g_st.last_x1;
     const bool send_y = !g_st.win_cached || y0 != g_st.last_y0 || y1 != g_st.last_y1;
-    close_frame();
+    end_frame();
     p::lcd_cs.clear();
     if (send_x) {
         g_st.last_x0 = x0; g_st.last_x1 = x1;
@@ -291,143 +297,97 @@ void stream_service() {
 void push_pixel(std::uint16_t c) { spi_write16(c); }
 
 // ---- DMA pixel transfer ----------------------------------------------------------------------
-// One transfer is in flight at most, and every one is left running when the stream call returns, so the caller's CPU work
-// (rendering the next run of glyph pixels, laying out the next box) overlaps the wire time:
-//  - stream_fill sends the static g_st.fill_word;
-//  - stream_pixels copies the caller's run (it may live on the stack) into one of two driver buffers (ping-pong): the copy
-//    goes into the buffer that is NOT on the wire, then the call waits for the previous transfer and starts its own;
-//  - stream_begin only records the window; the first pixels or fill of the stream send CASET / RASET / RAMWR (open_window),
-//    so the window's own setup and the caller's first run are composed while the previous stream is still on the wire;
-//  - stream_end leaves the frame open (CS low, 16-bit frames, the last transfer running); whatever touches SPI3, DC or CS
-//    next closes it first (close_frame: dma_wait, BF clear, CS high, 8-bit frames).
-// dma_wait() is where usb::service() and the idle hook keep running while the CPU has nothing else to do.
-constexpr std::uint32_t kPingPx = 512;   // 2 x 1 KB ping-pong: batches small text/column runs into full DMA bursts
-std::uint16_t g_ping[2][kPingPx];
-
-void dma_start(const std::uint16_t* src, std::uint32_t n) {
+// Stream calls put windows, runs and fills into g_queue (wire_queue.hpp) and return, so the caller's CPU work (rendering the next
+// run of glyph pixels, laying out the next box) overlaps the wire time of several windows. The queue goes on whenever it is looked
+// at: in every stream call and between two passes of the main loop (advance). One transfer is in flight at most. Whatever else
+// touches SPI3, DC or CS closes the frame first (close_frame: the queue runs empty, BF clear, CS high, 8-bit frames).
+// Wire::idle is where usb::service() and the idle hook keep running while the CPU has nothing else to do.
+void dma_start(const std::uint16_t* src, std::uint32_t n, bool inc) {
     DmaRegs& d = dma2();
     DmaChannel& ch = d.ch[kDmaCh];
     ch.CTRL = 0;
     d.CLR = kDmaClearCh;
     ch.PADDR = reinterpret_cast<std::uintptr_t>(&spi3().DT);
-    ch.MADDR = src ? reinterpret_cast<std::uintptr_t>(src) : reinterpret_cast<std::uintptr_t>(&g_st.fill_word);
+    ch.MADDR = reinterpret_cast<std::uintptr_t>(src);
     ch.DTCNT = n;
     spi3().CTRL2 = spi3().CTRL2 | Spi::CTRL2_TXDMAEN;
     __asm volatile("dsb" ::: "memory");  // source words are in RAM before the channel reads them
     ch.CTRL = DmaRegs::CTRL_EN | DmaRegs::CTRL_DIR_MEM2PER | DmaRegs::CTRL_PSIZE16 | DmaRegs::CTRL_MSIZE16 |
-              DmaRegs::CTRL_PRIO_HIGH | (src ? DmaRegs::CTRL_MINC : 0u);
+              DmaRegs::CTRL_PRIO_HIGH | (inc ? DmaRegs::CTRL_MINC : 0u);
     g_st.dma_src = src;
+    g_st.dma_inc = inc;
     g_st.dma_n = n;
+    g_st.dma_left = 0;   // not a count that a running transfer shows: the first look takes the time
     g_st.dma_busy = true;
 }
 
+void push_run(const std::uint16_t* src, std::uint32_t n, bool inc) {
+    for (; n; --n) {
+        push_pixel(*src);
+        if (inc) ++src;
+    }
+}
+
 // A stalled channel: stop it, send what is left polled, and keep DMA off from now on.
-void dma_abandon(std::uint32_t left) {
+[[gnu::noinline, gnu::cold]] void dma_abandon(std::uint32_t left) {
     dma2().ch[kDmaCh].CTRL = 0;
     spi3().CTRL2 = spi3().CTRL2 & ~Spi::CTRL2_TXDMAEN;
+    g_st.dma_busy = false;
     g_st.dma_off = true;
     g_st.dma_stalls++;
     K2LOG("[LCD] DMA stalled left=%u of %u STS=%04x, polled path from now on\n", unsigned(left), unsigned(g_st.dma_n),
           unsigned(spi3().STS));
-    for (std::uint32_t i = g_st.dma_n - left; i < g_st.dma_n; i++) push_pixel(g_st.dma_src ? g_st.dma_src[i] : g_st.fill_word);
+    push_run(g_st.dma_src + (g_st.dma_inc ? g_st.dma_n - left : 0), left, g_st.dma_inc);
 }
 
-void dma_wait() {
-    if (!g_st.dma_busy) return;
-    DmaChannel& ch = dma2().ch[kDmaCh];
-    const std::uint32_t total = g_st.dma_n;
-    std::uint32_t left = ch.DTCNT, last = left;
-    std::uint32_t moved_ms = systick::millis();
-    bool stalled = false;
-    while (left) {
-        if (left != last) { last = left; moved_ms = systick::millis(); }
-        else if (systick::millis() - moved_ms >= kDmaStallMs) { stalled = true; break; }
-        stream_service();   // the CPU only waits here: serve on the same elapsed-time cadence
-        left = ch.DTCNT;
-    }
-    g_st.dma_busy = false;
-    if (stalled) {
-        dma_abandon(left);
-        return;
-    }
-    ch.CTRL = 0;
-    dma2().CLR = kDmaClearCh;
-    spi3().CTRL2 = spi3().CTRL2 & ~Spi::CTRL2_TXDMAEN;
-    g_st.dma_done++;
-    if (!g_st.dma_proven) {
-        g_st.dma_proven = true;
-        K2LOG("[LCD] DMA ok n=%u\n", unsigned(total));
-    }
-    stream_service();
-}
-
-// A fill of `count` g_st.fill_word units through DMA in <=65535-unit pieces; the last piece stays in flight.
-void dma_fill(std::uint32_t count) {
-    while (count) {
-        dma_wait();
-        if (g_st.dma_off) {   // a piece stalled and DMA is off: finish the rest polled
-            for (std::uint32_t i = 0; i < count; i++) push_pixel(g_st.fill_word);
-            return;
+// SPI3 as g_queue sees it.
+struct Wire {
+    static bool done() {
+        if (!g_st.dma_busy) return true;
+        DmaChannel& ch = dma2().ch[kDmaCh];
+        if (const std::uint32_t left = ch.DTCNT) {
+            if (left != g_st.dma_left) {
+                g_st.dma_left = left;
+                g_st.dma_moved_ms = systick::millis();
+            } else if (systick::millis() - g_st.dma_moved_ms >= kDmaStallMs) {
+                dma_abandon(left);
+                return true;
+            }
+            return false;
         }
-        const std::uint32_t n = dma_chunk(count);
-        dma_start(nullptr, n);
-        count -= n;
-    }
-}
-
-// Flush any pixels staged in g_ping[g_st.ping_next] via DMA (if >= kDmaMinPixels) or polled.
-void flush_ping() {
-    const std::uint32_t n = g_st.ping_used;
-    if (n == 0) return;
-    g_st.ping_used = 0;
-    std::uint16_t* const buf = g_ping[g_st.ping_next];
-    if (kLcdDma && !g_st.dma_off && use_dma(n)) {
-        g_st.ping_next ^= 1u;
-        dma_wait();
-        if (g_st.dma_off) {   // stalled before: finish polled
-            for (std::uint32_t i = 0; i < n; i++) push_pixel(buf[i]);
-            stream_service();
-            return;
+        g_st.dma_busy = false;
+        ch.CTRL = 0;
+        dma2().CLR = kDmaClearCh;
+        spi3().CTRL2 = spi3().CTRL2 & ~Spi::CTRL2_TXDMAEN;
+        g_st.dma_done++;
+        if (!g_st.dma_proven) {
+            g_st.dma_proven = true;
+            K2LOG("[LCD] DMA ok n=%u\n", unsigned(g_st.dma_n));
         }
-        dma_start(buf, n);
-        return;
+        return true;
     }
-    dma_wait();
-    for (std::uint32_t i = 0; i < n; i++) push_pixel(buf[i]);
-    stream_service();
-}
-
-// Batch a pixel run into the staging ping-pong buffer, launching a DMA transfer each time a buffer fills.
-void buffer_pixels(const std::uint16_t* src, std::uint32_t count) {
-    while (count) {
-        const std::uint32_t room = kPingPx - g_st.ping_used;
-        const std::uint32_t n = count < room ? count : room;
-        std::copy(src, src + n, g_ping[g_st.ping_next] + g_st.ping_used);
-        g_st.ping_used += n;
-        src += n;
-        count -= n;
-        if (g_st.ping_used == kPingPx) flush_ping();
+    static void window(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uint16_t y1) {
+        set_window(x0, y0, x1, y1);   // ends the previous frame; leaves CS low, DC high
+        spi_frame_16bit(true);        // 16-bit pixel frames until the frame ends
+        g_st.frame_open = true;
     }
-    if (g_st.ping_used) stream_service();
-}
+    static void start(const std::uint16_t* px, std::uint32_t n, bool inc) {
+        if (!g_st.frame_open) {   // a clock change in the middle of a window (finish): the panel goes on where it was
+            p::lcd_dc.set();
+            p::lcd_cs.clear();
+            spi_frame_16bit(true);
+            g_st.frame_open = true;
+        }
+        if (kLcdDma && !g_st.dma_off) dma_start(px, n, inc);
+        else push_run(px, n, inc);
+    }
+    static void idle() { stream_service(); }   // the CPU only waits here: serve on the same elapsed-time cadence
+};
+Wire g_hw;
 
 void close_frame() {
-    flush_ping();
-    dma_wait();
-    if (!g_st.frame_open) return;
-    spi_wait_idle();     // BF clear: the last frame has left the shift register before CS rises
-    p::lcd_cs.set();
-    spi_frame_16bit(false);  // back to 8-bit frames for commands
-    g_st.frame_open = false;
-}
-
-// The recorded window goes on the wire (closing the previous frame first) and the pixel frames start.
-void open_window() {
-    if (!g_st.win_pending) return;
-    g_st.win_pending = false;
-    set_window(g_st.win[0], g_st.win[1], g_st.win[2], g_st.win[3]);   // closes the previous frame; leaves CS low, DC high
-    spi_frame_16bit(true);   // 16-bit pixel frames until the frame is closed
-    g_st.frame_open = true;
+    g_queue.drain(g_hw);
+    end_frame();
 }
 
 }  // namespace
@@ -523,6 +483,7 @@ bool panel_awake() { return g_seq.awake(); }
 
 void set_rotation(std::uint8_t rotation) {
     rotation &= 3;
+    close_frame();   // what is queued belongs to the old window origin
     g_st.x_off = rotation == 3 ? kRamOffset : 0;
     g_st.y_off = rotation == 2 ? kRamOffset : 0;
     g_st.win_cached = false;
@@ -570,6 +531,8 @@ bool set_spi_div(unsigned divider) {
     return true;
 }
 
+bool advance() { return g_queue.poll(g_hw); }
+
 void set_erase(bool erase) { g_st.erase = erase; }
 bool get_erase() { return g_st.erase; }
 
@@ -595,38 +558,16 @@ private:
     std::uint32_t t0_;
 };
 
-// What is left of a stream after g_skip: the window is only recorded, the first pixels or fill send it (open_window), so the
-// previous stream's last transfer keeps the wire while the caller composes this one's first run.
+// What is left of a stream after g_skip goes into the queue.
 struct PanelWire {
-    static void window(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uint16_t y1) {
-        flush_ping();   // staged pixels belong to the window before
-        g_st.win[0] = x0; g_st.win[1] = y0; g_st.win[2] = x1; g_st.win[3] = y1;
-        g_st.win_pending = true;
-    }
+    static void window(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uint16_t y1) { g_queue.window(x0, y0, x1, y1); }
     static void pixels(const std::uint16_t* px, std::uint32_t n) {
-        open_window();
-        if (kLcdDma && !g_st.dma_off) return buffer_pixels(px, n);
-        flush_ping();
-        dma_wait();   // the previous run or fill may still be on the wire
-        for (; n; --n) push_pixel(*px++);
+        g_queue.pixels(g_hw, px, n);
         stream_service();
     }
-    static void fill(std::uint16_t color, std::uint32_t count) {
-        open_window();
-        flush_ping();
-        if (kLcdDma && !g_st.dma_off && use_dma(count)) {
-            dma_wait();                 // the source word is shared: the previous fill must be done
-            g_st.fill_word = color;
-            dma_fill(count);            // the last piece is left running; the next call or close_frame waits
-            return;
-        }
-        dma_wait();
-        while (count) {
-            const std::uint32_t n = count < 256 ? count : 256;
-            for (std::uint32_t i = 0; i < n; i++) push_pixel(color);
-            count -= n;
-            stream_service();
-        }
+    static void fill(std::uint16_t color, std::uint32_t n) {
+        g_queue.fill(g_hw, color, n);
+        stream_service();
     }
 };
 PanelWire g_wire;
@@ -662,10 +603,7 @@ void stream_fill(std::uint16_t color, std::uint32_t count) {
 void stream_end() {
     if (g_st.sink) return;  // the panel CS was never asserted
     if (g_st.drop) { g_st.drop = false; return; }
-    flush_ping();        // kick off any staged pixels via DMA while leaving the frame open
-    // A window that got no pixels never went on the wire; otherwise the frame stays open, its last transfer running, until
-    // the next window or command closes it (close_frame).
-    g_st.win_pending = false;
+    g_queue.seal(g_hw);   // the frame stays open, until the next window or command
     g_st.stream_open = false;
 }
 

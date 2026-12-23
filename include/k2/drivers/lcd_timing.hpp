@@ -87,14 +87,8 @@ constexpr bool lab_spi_div(unsigned value, SpiDiv& out) {
     return false;
 }
 
-// DMA transfer size: the count register is 16 bit, so a longer run goes out in pieces.
-inline constexpr std::uint32_t kDmaMaxCount = 0xFFFF;
-constexpr std::uint32_t dma_chunk(std::uint32_t remaining) {
-    return remaining < kDmaMaxCount ? remaining : kDmaMaxCount;
-}
-
 // Below this many pixels the DMA setup (about ten register writes) costs as much as pushing the
-// pixels by hand, so short runs stay polled.
+// pixels by hand, so short runs stay polled: the host paint model (tests/fake_lcd.cpp). The driver sends every run by DMA (wire_queue.hpp).
 inline constexpr std::uint32_t kDmaMinPixels = 32;
 constexpr bool use_dma(std::uint32_t px) { return px >= kDmaMinPixels; }
 

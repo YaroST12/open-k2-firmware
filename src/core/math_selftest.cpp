@@ -1340,8 +1340,8 @@ K2_ST_COLD("fusb_read") bool check_fusb_read(Out& o) {
 }
 
 // lcd_paint: one full-panel lcd::fill_rect over SPI3 + DMA, then Ui::repaint(), which puts the current page back the way the
-// main loop paints it (lcd::stream_pixels / stream_fill, dma_wait). Runs with IRQs on: dma_wait serves USB and the idle hook
-// while the wire runs, and its stall timeout reads millis(). The screen flickers once. The time is the wire's (about 31 ms for
+// main loop paints it (lcd::stream_pixels / stream_fill, the queue behind them). Runs with IRQs on: a full queue serves USB and the
+// idle hook while the wire runs, and the stall timeout reads millis(). The screen flickers once. The time is the wire's (about 31 ms for
 // the fill at the 30 MHz SPI clock) plus ISRs and idle-hook rounds: class io, a placement guard (zw), never a cycle limit.
 K2_ST_COLD("lcd_paint") bool check_lcd_paint(Out& o) {
     mainloop::Context* const ctx = mainloop::detail::g_ctx;

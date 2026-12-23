@@ -78,10 +78,16 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
   Lines and Detail switch 23 to 24 % faster than on 1.4.3-160, Settings 14 %, Graphs 8 %, Home 6 %, Link 3 %, the charger test no faster
   (docs/research/ARCH_REWORK.md). Validate: 30 page switches in every rotation, then dim, off and wake, and look for leftovers on the panel itself (a
   screenshot renders again and cannot show them).
+- **Page switches 30 % under the 240 MHz build: predicted, not measured** (2026-12-23, da604f1d and the seven perf commits after it, **not verified** on a K2). Expected
+  whole-page paint with a contract, opened over USB: Home 39 to 40 ms (aim 39.7), Graphs 28 to 35 (37.2), charger test 29 (29.9), Settings 27 (32.0), Lines 20
+  (33.5), Detail 24 (31.6), Link 51 (59.3). Home is on the line and the charger test has under 1 ms to spare. A button had the full clock before, so it gains about 3 ms
+  less. New code to watch: the queue in front of the LCD DMA, polled without an interrupt, and strip and rail slots that stay from page to page
+  (drawn again after 60 s at the latest). Model and bounds: docs/research/ARCH_REWORK.md. Validate: the paint times and loop survey per page
+  as on 1.4.3-181; worst pass under 20 ms, PD service gap under 10 ms; then the panel check of the entry above, with a key held during a switch.
 - ~~**A pass of 15 to 21 ms while nothing is attached**~~ (2026-12-22, 48 V K2, loop survey on Lines and Settings, at 240, 120 and 60 MHz alike). **Fixed** 9142763e (host-tested, **not verified on hardware**): the unattached CC scan runs as steps, one a pass, and each measurement's wait falls between passes. No Rd stands on the line between two steps and the Rd probe (5 ms) stays inside one, so the charger sees the same pulses; only the gaps between samples can grow by a pass. Validate: nothing attached, `debug loop --reset` then `debug stages`: no `fusb302` pass of 15 ms or more; then a charger attach, `pd attach` and a direct plug behave as before.
   Not the page: on 1.4.3-181 (2026-12-23) the PD service gap was 16 to 23 ms on each of the 10 pages surveyed while detached, about two
   passes a second, and the meter names the `fusb302` stage (19.0 ms of a 20.2 ms pass). With the contract held the same pages read 2 to 5 ms
-  (Ripple 11). So it is the driver's detached work, by the code the CC scan. Not fixed.
+  (Ripple 11). So it was the driver's detached work, by the code the CC scan.
 - **Battery: one paint pass over 20 ms** (2026-12-23, 48 V K2, 1.4.3-181, contract held: worst 19.6, 19.7 and 21.1 ms in three 10 s surveys;
   PD service gap 3 ms). **Ripple: PD service gap 11 ms** in the same surveys, 1 ms over the ceiling. No older numbers. Causes, read from
   the code and not traced on a K2. Battery: each second of a measuring run repaints the identity block outside the paint budget, on top of
