@@ -3015,6 +3015,42 @@ static void test_held_offers_survive_own_reattach() {
     g_stub.session = 0;
 }
 
+// Inside a run every unit re-attach is a new driver session (hardware 2026-12-23: a PD + SCP run lost the EPR list). The charger is
+// the same one: its offers and EPR words stay, also when the plain attach of a legacy unit's exit lists lower currents. A list of
+// another shape is another charger.
+static void test_held_epr_survives_a_runs_reattaches() {
+    held::reset();
+    g_stub.session = 7;
+    held::reset();
+    fill_pdos(6);
+    g_stub.epr_info_caps = g_stub.caps;
+    g_stub.epr_info_caps.num_pdos = 9;
+    for (int i = 6; i < 9; i++) g_stub.epr_info_caps.pdos[i].raw = 0xD2300000u + static_cast<uint32_t>(i);
+    held::poll(1000, false);
+    std::array<uint32_t, pd::kMaxPdos> epr{};
+    CHECK_EQ(int(held::held_epr(epr)), 9);
+    uint32_t now = 1000;
+    for (const bool plain : {true, false}) {   // the legacy exit's plain attach (lower currents), then the run's cable again
+        g_stub.caps = {}; g_stub.epr_info_caps = {};
+        g_stub.session++;
+        held::attach_edge(false, true, true);
+        fill_pdos(6);
+        if (plain)
+            for (int i = 0; i < 6; i++) { g_stub.caps.pdos[i].max_mw /= 2; g_stub.caps.pdos[i].raw ^= 1; }
+        for (int i = 0; i < 20; i++) held::poll(now += 200, false);
+        CHECK_EQ(int(held::held_epr(epr)), 9);
+    }
+    g_stub.caps = {};
+    g_stub.session++;
+    held::attach_edge(false, true, true);
+    fill_pdos(4);                      // swapped mid-run
+    held::poll(now += 200, false);
+    CHECK_EQ(int(held::shown_caps().num_pdos), 4);
+    CHECK_EQ(int(held::held_epr(epr)), 0);
+    held::reset();
+    g_stub.session = 0;
+}
+
 static uint32_t open_limit_row(Ui &ui, uint32_t t) {
     g_stub.lim = {}; g_stub.lim_refusal = pd::LimRefusal::None; g_stub.lim_arms = g_stub.lim_offs = 0; g_stub.lim_arm_mw = 0;
     ui.context().toast.clear();
@@ -4344,6 +4380,7 @@ int main() {
     test_pd_trigger_wake_without_answer();
     test_opp_rail_stale_is_dim();
     test_held_offers_survive_own_reattach();
+    test_held_epr_survives_a_runs_reattaches();
     test_pd_trigger_refusals();
     test_emarker_listen_window();
     test_emarker_sniff_stale_data();

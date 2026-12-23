@@ -11,26 +11,34 @@
 
 namespace k2::held {
 namespace {
-pd::HeldOffers g_held;
-pd::HeldCable g_cable;
-std::uint32_t g_session = 0;
-}
+struct State {
+    bool verify = false;   // a run re-attached: the next list says whether it is still the held charger
+    std::uint32_t session = 0;
+    pd::HeldOffers held;
+    pd::HeldCable cable;
+};
+constinit State g_st;
+}  // namespace
 
 void poll(std::uint32_t now_ms, bool inline_mode, bool probed) {
     if (!fusb302::identify_alone_active()) {
         const pd::SourceCaps &live = fusb302::caps();
         const pd::SourceCaps &epr_live = fusb302::epr_info_list();
         const std::uint32_t sess = fusb302::session();
-        if (live.valid && live.num_pdos > 0 && sess != g_session) {
-            if (!g_held.in_rebalance_grace(now_ms))
-                g_held.clear();   // a brand-new attach session outside rebalance grace: drop previous charger's peak
-            g_session = sess;
+        if (live.valid && live.num_pdos > 0 && sess != g_st.session) {
+            if (!g_st.held.in_rebalance_grace(now_ms))
+                g_st.held.clear();   // a brand-new attach session outside rebalance grace: drop previous charger's peak
+            g_st.session = sess;
+        }
+        if (g_st.verify && live.valid && live.num_pdos > 0) {
+            g_st.verify = false;
+            if (!pd::same_charger(g_st.held.caps(), live)) g_st.held.clear();
         }
         const bool epr_pending = live.valid && live.num_pdos > 0 && ((live.pdos[0].raw >> 23) & 1u) != 0 &&
                                  !(epr_live.valid && epr_live.num_pdos > 0);
-        g_held.capture_settled(live, epr_live, now_ms, inline_mode, probed, epr_pending);
+        g_st.held.capture_settled(live, epr_live, now_ms, inline_mode, probed, epr_pending);
     }
-    g_cable.capture(fusb302::emarker(), fusb302::cable_extra(), fusb302::cable_answered(), probed);
+    g_st.cable.capture(fusb302::emarker(), fusb302::cable_extra(), fusb302::cable_answered(), probed);
 }
 
 void poll() {
@@ -38,15 +46,15 @@ void poll() {
 }
 
 bool showing_held() {
-    return g_held.caps().valid && !pd::is_fake() && !pd::active_caps().valid &&
-           !g_held.in_rebalance_grace(systick::millis());
+    return g_st.held.caps().valid && !pd::is_fake() && !pd::active_caps().valid &&
+           !g_st.held.in_rebalance_grace(systick::millis());
 }
 
 const pd::SourceCaps &shown_caps() {
     const pd::SourceCaps &live = pd::active_caps();
     if (pd::is_fake()) return live;
-    if (g_held.caps().valid && (!live.valid || fusb302::session() == g_session)) return g_held.caps();
-    return live.valid ? live : g_held.caps();
+    if (g_st.held.caps().valid && (!live.valid || fusb302::session() == g_st.session)) return g_st.held.caps();
+    return live.valid ? live : g_st.held.caps();
 }
 
 std::span<const std::uint32_t> epr_raw() {
@@ -57,7 +65,7 @@ std::span<const std::uint32_t> epr_raw() {
         for (std::size_t i = 0; i < l.num_pdos && i < pd::kMaxPdos; i++) live[n++] = l.pdos[i].raw;
         return {live, n};
     }
-    return g_held.epr();
+    return g_st.held.epr();
 }
 
 std::size_t held_epr(std::span<std::uint32_t> out) {
@@ -70,42 +78,39 @@ std::size_t held_epr(std::span<std::uint32_t> out) {
     return n;
 }
 
-pd::OfferSource offer_source() { return g_held.source(); }
-bool offer_throttled() { return g_held.throttled(); }
-std::uint32_t live_offer_mw() { return g_held.live_mw(); }
-void mark_charger_probed() { g_held.mark_probed(); }
+pd::OfferSource offer_source() { return g_st.held.source(); }
+bool offer_throttled() { return g_st.held.throttled(); }
+std::uint32_t live_offer_mw() { return g_st.held.live_mw(); }
+void mark_charger_probed() { g_st.held.mark_probed(); }
 
 void reset() {
-    g_held.clear();
-    g_cable.clear();
-    g_session = fusb302::session();
+    g_st.cable.clear();
+    clear_source_for_reset();
 }
 
-void clear_for_reset() {
-    g_held.clear();
-    g_cable.clear();
-    g_session = fusb302::session();
-}
+void clear_for_reset() { reset(); }
 
 void clear_source_for_reset() {
-    g_held.clear();
-    g_session = fusb302::session();
+    g_st.held.clear();
+    g_st.verify = false;
+    g_st.session = fusb302::session();
 }
 
-void attach_edge(bool cable_stale, bool run_tail) {
-    // A charger test's own last re-attach (run_tail) in the same driver session: the same charger, its offers stay. A replug
-    // changes the session (the driver's VBUS-low detach); any other attach drops them at once.
-    if (!run_tail || fusb302::session() != g_session) g_held.clear();
-    if (cable_stale) g_cable.clear();
-    g_session = fusb302::session();
+void attach_edge(bool cable_stale, bool run_tail, bool run_busy) {
+    // A charger test re-attaches its own charger, a new driver session each time: the offers stay, the next list checks them.
+    // Its last attach may come just after it: the same session, the same charger. Any other attach drops them at once.
+    if (run_busy) g_st.verify = true;
+    else if (!run_tail || fusb302::session() != g_st.session) { g_st.held.clear(); g_st.verify = false; }
+    if (cable_stale) g_st.cable.clear();
+    g_st.session = fusb302::session();
 }
 
-const pd::Emarker &cable_em() { return g_cable.em(); }
-const cable_full::Full &cable_extra() { return g_cable.full(); }
-emk_variant::Answered cable_answered() { return g_cable.answered(); }
-bool cable_thunderbolt() { return g_cable.thunderbolt(); }
-pd::CableSource cable_source() { return g_cable.source(); }
-void mark_cable_probed() { g_cable.mark_probed(); }
-void clear_cable() { g_cable.clear(); }
+const pd::Emarker &cable_em() { return g_st.cable.em(); }
+const cable_full::Full &cable_extra() { return g_st.cable.full(); }
+emk_variant::Answered cable_answered() { return g_st.cable.answered(); }
+bool cable_thunderbolt() { return g_st.cable.thunderbolt(); }
+pd::CableSource cable_source() { return g_st.cable.source(); }
+void mark_cable_probed() { g_st.cable.mark_probed(); }
+void clear_cable() { g_st.cable.clear(); }
 
 }  // namespace k2::held

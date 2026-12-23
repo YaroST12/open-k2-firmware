@@ -60,6 +60,15 @@ inline bool spr_same(const SourceCaps &a, const SourceCaps &b) {
     return true;
 }
 
+// The same offers with the currents aside: a charger test re-attaches one charger through another cable identity, or none.
+inline bool same_charger(const SourceCaps &a, const SourceCaps &b) {
+    const std::size_t na = std::min<std::size_t>(a.num_pdos, kSprPdos), nb = std::min<std::size_t>(b.num_pdos, kSprPdos);
+    if (na != nb) return false;
+    for (std::size_t i = 0; i < na; i++)
+        if (a.pdos[i].type != b.pdos[i].type || a.pdos[i].min_mv != b.pdos[i].min_mv || a.pdos[i].max_mv != b.pdos[i].max_mv) return false;
+    return true;
+}
+
 class HeldOffers {
 public:
     // `live`: the source's current caps, `epr_live`: its EPR list (valid only when it was read). Call on every pass.

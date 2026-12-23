@@ -21,7 +21,7 @@ void clear_for_reset();
 void clear_source_for_reset();   // keeps the held cable when a live Hard Reset re-announces caps on the same CC attach
 // A new attach ends the last session: its offers go at once (not at the first new caps), its cable too unless a cable
 // read since the detach is fresher (the link's cable_stale).
-void attach_edge(bool cable_stale, bool run_tail = false);
+void attach_edge(bool cable_stale, bool run_tail = false, bool run_busy = false);
 
 // The live caps when there are any, else the held ones (the debug fake list always wins).
 const pd::SourceCaps &shown_caps();
