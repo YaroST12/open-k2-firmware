@@ -275,7 +275,7 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
   As documented ("a different outcome replaces the run"), but a narrower run then hides known fails. Open for the user: keep the full run and drop a narrower one, or merge per family.
 - **Minor, seen on the same walk** (2026-12-24, 1.4.3-357, 48 V K2):
   - ~~Proving a second sink takes the first one's check mark off the list.~~ **Fixed** (`k2/bugs-1224`, host-tested `test_twin_live`, **not verified on hardware**): every run started with an empty verdict table. A sink keeps its verdict while the charger is still on the attach the last run ended on; a detach, or a charger that has to be woken first, clears them all. Validate: prove sink A, then sink B on one attach: both rows wear a mark and the footer reads `2 of 2 proved`; replug, prove B: A's mark is gone.
-  - A held Back on the Home ring fills an empty cyan rail cell (open).
+  - ~~A held Back on the Home ring fills an empty cyan rail cell.~~ **Fixed** (`k2/bugs-1224`, host-tested `test_kit`, **not verified on hardware**): a strip cell without a word no longer lights while its key is held. Validate: Home, hold Back: the cell stays grey; hold Down: it lights.
   - Compat cuts the charger name to "ISMARTWARE 65..." (open).
 - ~~**`make perf-check` failed on code that had not changed: `tu_fifo` +139 %, `ufcs_codec` +2.4 %, `buttons` +2.6 %**~~ (2026-12-23,
   selftest image of 1.4.3-357, 48 V K2, 3 runs; 1.4.3-307 passed). **Fixed** (`k2/size-1224`), **not verified on hardware**. The shipping

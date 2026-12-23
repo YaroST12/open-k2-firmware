@@ -169,7 +169,7 @@ void draw_key_slot(const Surface &s, PanelEdge edge, TextDir dir, unsigned slot,
     const unsigned chars = tri ? 0 : label_text(text, lab, zone.max_chars);
     const std::string_view label(text, chars);
     const bool cap = is_ok && chars > 0 && !down && !lab.dim;   // a dim OK is unavailable: plain dim text, no cap
-    const uint16_t ground = down ? kCap : (active ? kFocusFill : kBg2);
+    const uint16_t ground = down && chars > 0 ? kCap : (active ? kFocusFill : kBg2);   // a blank cell has nothing to light
     const uint16_t cap_fill = armed ? kCaution : kCap;
     const uint16_t bg = cap ? (active ? cap_fill : kBar) : ground;
     const uint16_t idle_fg = active ? kOnFocusDim : kInk2;

@@ -1678,6 +1678,21 @@ static void test_draw_key_slot_arrows() {
     }
 }
 
+// A key with nothing to do here has a blank cell: holding it lights nothing (a held Back on the Home ring).
+static void test_blank_key_slot_does_not_light() {
+    const Surface cell{224, 186, 16, 54};
+    const SlotLabel blank{"", "", "", false}, back{"Back", "", "", false};
+    for (const bool active : {true, false}) {
+        lcd::fill(kBase);
+        kit::draw_key_slot(cell, PanelEdge::Right, TextDir::Ccw, 3, blank, false, false, active);
+        const auto idle = snap();
+        kit::draw_key_slot(cell, PanelEdge::Right, TextDir::Ccw, 3, blank, false, true, active);
+        CHECK_EQ(changed_in(idle, snap(), 0, 240), 0);
+        kit::draw_key_slot(cell, PanelEdge::Right, TextDir::Ccw, 3, back, false, true, active);
+        CHECK_EQ(px(230, 188), kCap);   // a key with a word still lights
+    }
+}
+
 static void test_option_c_active_states() {
     auto count_col = [](int xa, int xb, int ya, int yb, uint16_t col) {
         int n = 0;
@@ -2148,6 +2163,7 @@ int main() {
     test_rail_link_icon_upright();
     test_rail_link_cell_fits();
     test_draw_key_slot_arrows();
+    test_blank_key_slot_does_not_light();
     test_option_c_active_states();
     test_col2_and_pill();
     test_result_row();
