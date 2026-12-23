@@ -417,6 +417,80 @@ static void qc3_waits_for_a_stable_vbus_near_the_target() {
     CHECK(near >= 1);
 }
 
+// The output of one level toggles 8.00 <-> 8.10 V and the pulse that reached it was the climb's last but one (48 V K2, UGREEN 65W,
+// 2026-12-23: target 8.4 V, one pulse from 7.9 V, then 12 s and "voltage not reached"). It counts as arrived, the next pulse goes
+// out, and the pulse count is the same whatever phase the samples fall on. 8.10 V alone is inside the 8.4 V band.
+static void qc3_toggling_level_does_not_stall_the_climb() {
+    for (const std::uint32_t half : {0u, 80u, 100u, 200u, 400u}) {
+        for (std::uint32_t t0 = 0; t0 < 800; t0 += 20) {
+            for (const std::uint32_t delay : {20u, 200u}) {   // 200: Baseus starts slewing late
+                FakeCharger c; c.qc3_delay_ms = int(delay); c.slew_mv_per_s = delay > 20 ? 1000 : 0;
+                Engine e(c);
+                CHECK(e.start(Proto::Qc3, 8000, true) == Fail::None);
+                c.run(e, 8000);
+                c.vbus = c.vbus_pending = 7900; c.apply_at = 0;
+                c.run(e, 1000);
+                CHECK(e.state() == State::Active);
+                c.toggle_at_mv = 8100; c.toggle_half = half; c.toggle_t0 = t0;
+                const int before = c.pulses_up;
+                CHECK(e.set_target(8400, true) == Fail::None);
+                c.run(e, 5000);
+                CHECK(e.state() == State::Active);
+                CHECK(c.vbus_mv() == 8300);
+                CHECK(c.pulses_up - before == 2 && c.pulses_down == 0);
+            }
+        }
+    }
+}
+
+// The same toggle reached from above (target 8.0 V from 8.3 V): one down pulse, and both phases are in the band.
+static void qc3_toggling_level_reached_from_above() {
+    for (std::uint32_t t0 = 0; t0 < 560; t0 += 20) {
+        FakeCharger c;
+        Engine e(c);
+        CHECK(e.start(Proto::Qc3, 8400, true) == Fail::None);
+        c.run(e, 8000);
+        c.vbus = c.vbus_pending = 8300; c.apply_at = 0;
+        c.run(e, 1000);
+        CHECK(e.state() == State::Active);
+        c.toggle_at_mv = 8100; c.toggle_t0 = t0; c.toggle_half = t0 % 40 ? 80 : 0;
+        CHECK(e.set_target(8000, true) == Fail::None);
+        c.run(e, 3000);
+        CHECK(e.state() == State::Active);
+        CHECK(c.pulses_down == 1);
+        const int up = c.pulses_up;
+        c.run(e, 3000);   // and it stays: no pulse chases the toggle
+        CHECK(e.state() == State::Active && c.pulses_down == 1 && c.pulses_up == up);
+    }
+}
+
+// QC3+ on the same output: 8.10 V toggling is judged at 8.05 V, under the 8.10 V aim, so the climb takes two more 20 mV pulses.
+static void qc3plus_toggling_level_counts_as_arrived() {
+    for (std::uint32_t t0 = 0; t0 < 160; t0 += 20) {
+        FakeCharger c; c.toggle_at_mv = 8100; c.toggle_half = 80; c.toggle_t0 = t0;
+        Engine e(c);
+        CHECK(e.start(Proto::Qc3Plus, 8200, true) == Fail::None);
+        c.run(e, 11000);
+        CHECK(e.state() == State::Active);
+        CHECK(c.vbus_pending == 8140);    }
+}
+
+// A swing of two steps is no level: nothing counts as arrived, no further pulse goes out and the row ends on its bound.
+static void qc3_wide_swing_is_not_a_level() {
+    FakeCharger c;
+    Engine e(c);
+    CHECK(e.start(Proto::Qc3, 8000, true) == Fail::None);
+    c.run(e, 8000);
+    c.vbus = c.vbus_pending = 7900; c.apply_at = 0;
+    c.run(e, 1000);
+    c.toggle_at_mv = 8100; c.toggle_mv = 400; c.toggle_half = 100;
+    const int before = c.pulses_up;
+    CHECK(e.set_target(8400, true) == Fail::None);
+    c.run(e, 13000);
+    CHECK(e.state() == State::Failed && e.fail() == Fail::NoBand);
+    CHECK(c.pulses_up - before == 1);
+}
+
 static void qc3_last_steps_are_single_pulses() {
     FakeCharger c;
     Engine e(c);
@@ -2583,6 +2657,10 @@ int main() {
     qc3plus_realistic_chargers();
     qc3_coarse_step_chargers();
     qc3_waits_for_a_stable_vbus_near_the_target();
+    qc3_toggling_level_does_not_stall_the_climb();
+    qc3_toggling_level_reached_from_above();
+    qc3plus_toggling_level_counts_as_arrived();
+    qc3_wide_swing_is_not_a_level();
     qc3_last_steps_are_single_pulses();
     qc3_open_loop_bound_aborts_a_runaway();
     qc3plus_without_response_is_no_response();

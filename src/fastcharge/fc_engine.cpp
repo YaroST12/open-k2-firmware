@@ -23,6 +23,7 @@ constexpr std::uint32_t kQc3TransitionMs = 12000;
 constexpr std::uint32_t kQc3GapMs = 20;     // least time between two polls of the pulse loop
 constexpr std::uint32_t kQc3StillMs = 500;  // Baseus starts slewing ~200 ms after the pulses
 constexpr std::uint32_t kQc3StableQuietMs = 100;   // no movement of kQc3MoveMv for this long before "stable" counts
+constexpr int kQc3SwingMv = 250;              // two rest values at most this far apart (one QC3 step) can be one level swinging
 constexpr int kQc3NoResponsePulses = 50;    // QC3+ pulses (about 1 V worth) that left VBUS where it was
 // QC3 entry: 1000 ms after the handshake, then D+ 0.6 V / D- 3.3 V and 200 ms before pulsing.
 // QC2 5 V state (D- low) before the continuous-mode levels. 1000 ms had no recorded reason; settle times are unknown (QC_RESEARCH 2).
@@ -957,7 +958,8 @@ Fail Engine::join_qc3(Proto p, int target_mv) {
     proto_ = p;
     qc3_pending_mv_ = qc3_cmd_n_ = 0;
     qc3_sent_ms_ = change_ms_ = band_ms_ = now;
-    qc3_seen_mv_ = qc3_base_mv_ = qc3_still_mv_ = entry_mv_ = vbus;
+    qc3_seen_mv_ = qc3_base_mv_ = entry_mv_ = vbus;
+    qc3_rest_at(vbus);
     qc3_learned_ = qc3_down_seen_ = false;
     qc3_nomove_ = qc3_dead_ = qc3_floor_mv_ = qc3_step_prev_ = qc3_down_mv_ = plus_coarse_mv_ = 0;
     qc3_settle_.reset();
@@ -1408,7 +1410,7 @@ void Engine::poll() {
     qc::pulse_train(list, m, dir, sent);
     env_.play(list.span());
     qc3_sent_ms_ = env_.now_ms();
-    qc3_still_mv_ = vbus;
+    qc3_rest_at(vbus);
     qc3_settle_.reset();
     qc3_pending_mv_ += signed_sent * (signed_sent < 0 && qc3_down_mv_ ? qc3_down_mv_ : qc3_step_mv_);
     qc3_cmd_n_ += signed_sent;
@@ -1449,7 +1451,8 @@ void Engine::qc3_name_floor(int vbus) {
             env_.set_dm(Drive::V3p3);
             qc3_pending_mv_ = 0;
             qc3_sent_ms_ = now;
-            qc3_seen_mv_ = qc3_base_mv_ = qc3_still_mv_ = env_.vbus_mv();
+            qc3_seen_mv_ = qc3_base_mv_ = env_.vbus_mv();
+            qc3_rest_at(qc3_seen_mv_);
             qc3_cmd_n_ = 0;
             qc3_learned_ = qc3_down_seen_ = false;
             qc3_nomove_ = qc3_dead_ = qc3_floor_mv_ = qc3_step_prev_ = qc3_down_mv_ = plus_coarse_mv_ = 0;
@@ -1462,20 +1465,33 @@ void Engine::qc3_name_floor(int vbus) {
     if (now < due_ms_) return true;
     const qc::Mode m = proto_ == Proto::Qc3 ? qc::Mode::Qc3 : qc::Mode::Qc3Plus;
     qc3_settle_.feed(now, vbus);
+    const int prev = qc3_prev_mv_, still = qc3_still_mv_;
+    const bool narrow = std::abs(still - prev) <= kQc3SwingMv;
     const int moved = vbus - qc3_seen_mv_;
     if (moved <= -kQc3MoveMv || moved >= kQc3MoveMv) {
         qc3_seen_mv_ = vbus;
         // The still clock restarts on a real move only: a charger at its floor wanders +-10 mV (Huawei 100W, 2026-12-17), and
         // restarting on every 15 mV swing held one up pulse off the floor for 9.8 s.
-        if (vbus - qc3_still_mv_ <= -2 * kQc3MoveMv || vbus - qc3_still_mv_ >= 2 * kQc3MoveMv) {
+        // A ramp or a late slew leaves the span of the last two rest values on every step; a swing between two levels (8.00 <->
+        // 8.10 V, CHARGER_QUIRKS pps-100mv-toggle-near-8v) stays inside it and goes quiet. A span over one step is no swing.
+        const bool out = narrow ? vbus <= std::min(prev, still) - 2 * kQc3MoveMv || vbus >= std::max(prev, still) + 2 * kQc3MoveMv
+                                : std::abs(vbus - still) >= 2 * kQc3MoveMv;
+        if (out) {
+            qc3_prev_mv_ = static_cast<std::uint16_t>(still);
             qc3_still_mv_ = vbus;
+            qc3_swing_ = 0;
             qc3_sent_ms_ = now;
         }
         if (qc3_pending_mv_ > 0) qc3_pending_mv_ = std::max(0, qc3_pending_mv_ - moved);
         else if (qc3_pending_mv_ < 0) qc3_pending_mv_ = std::min(0, qc3_pending_mv_ - moved);
     }
+    // Swinging: after the newest rest value, back to the one before it and on to the newest again.
+    if (narrow && std::abs(still - prev) >= 2 * kQc3MoveMv && qc3_still_mv_ == still && qc3_swing_ < 2 &&
+        (std::abs(vbus - prev) < std::abs(vbus - still)) == (qc3_swing_ == 0))
+        ++qc3_swing_;
+    const int at = qc3_level(vbus);
     if (qc3_cmd_n_ != 0) {
-        const int dv = vbus - qc3_base_mv_;
+        const int dv = at - qc3_base_mv_;
         const int adv = dv < 0 ? -dv : dv;
         const int n = qc3_cmd_n_ < 0 ? -qc3_cmd_n_ : qc3_cmd_n_;
         const bool shown = (dv > 0) == (qc3_cmd_n_ > 0) && adv >= n * qc3_step_mv_ / 2;
@@ -1510,35 +1526,35 @@ void Engine::qc3_name_floor(int vbus) {
             }
             qc3_nomove_ = adv < 2 * kQc3MoveMv ? qc3_nomove_ + n : 0;
             if (m == qc::Mode::Qc3 && qc3_cmd_n_ < 0 && !qc3_floor_mv_ && qc3_nomove_ >= kQc3FloorPulses &&
-                target_mv_ < vbus - qc::kBandBelowMv && (qc3_down_seen_ || pd::is_vsafe5(vbus))) {
-                qc3_name_floor(vbus);
+                target_mv_ < at - qc::kBandBelowMv && (qc3_down_seen_ || pd::is_vsafe5(vbus))) {
+                qc3_name_floor(at);
             }
             if (m == qc::Mode::Qc3Plus && qc3_nomove_ >= kQc3NoResponsePulses && vbus - entry_mv_ < 150) {
                 abort(Fail::NoResponse);
                 return true;
             }
-            qc3_dead_ = qc3_cmd_n_ > 0 && adv < 2 * kQc3MoveMv && vbus >= kQc3ClassABandMv ? qc3_dead_ + 1 : 0;
+            qc3_dead_ = qc3_cmd_n_ > 0 && adv < 2 * kQc3MoveMv && at >= kQc3ClassABandMv ? qc3_dead_ + 1 : 0;
             if (target_mv_ > kQc3ClassAMaxMv && qc3_dead_ >= kQc3DeadBatches) {
                 abort(Fail::NoBand);
                 return true;
             }
-            qc3_base_mv_ = vbus;
+            qc3_base_mv_ = at;
             qc3_seen_mv_ = vbus;
             qc3_cmd_n_ = 0;
         }
     }
     rests_at_5v = target_mv_ == 5000 && qc3_cmd_n_ == 0 && qc3_nomove_ > 0 && pd::is_vsafe5(vbus);
     const int cap = m == qc::Mode::Qc3 ? kQc3BatchPulses : kQc3PlusBatchPulses;
-    int total = rests_at_5v || below_floor() ? 0 : qc::plan_pulses(m, vbus + qc3_pending_mv_, target_mv_, qc3_step_mv_);
+    int total = rests_at_5v || below_floor() ? 0 : qc::plan_pulses(m, at + qc3_pending_mv_, target_mv_, qc3_step_mv_);
     const int mag_total = total < 0 ? -total : total;
     if (total != 0 && !qc3_learned_) {
         if (qc3_cmd_n_ != 0) total = 0;
         else total = total < 0 ? -std::min(mag_total, kQc3ProbePulses) : std::min(mag_total, kQc3ProbePulses);
     }
     if (total != 0 && qc3_cmd_n_ != 0 && (mag_total <= cap || (total < 0) != (qc3_cmd_n_ < 0))) total = 0;
-    if (total < 0 && m == qc::Mode::Qc3Plus) total = qc3plus_down(vbus, total);
+    if (total < 0 && m == qc::Mode::Qc3Plus) total = qc3plus_down(at, total);
     if (total != 0) {
-        qc3_send_pulses(m, total, cap, vbus);
+        qc3_send_pulses(m, total, cap, at);
         return true;
     }
     due_ms_ = now + kQc3GapMs;
@@ -1676,7 +1692,7 @@ void Engine::poll_step() {
     }
 
     const bool band = phase_ == Phase::Qc3Loop
-                          ? (qc3_cmd_n_ == 0 && (qc::in_pass_band(vbus, target_mv_) || rests_at_5v || below_floor()))
+                          ? (qc3_cmd_n_ == 0 && (qc::in_pass_band(qc3_level(vbus), target_mv_) || rests_at_5v || below_floor()))
                           : in_band(target_mv_, vbus);
     // Phases that get here: Qc2Settle / Qc3Loop / ScpKeep wait kQc2TransitionMs (12 s) for the band, Band waits kBandTimeoutMs.
     static_assert(kQc2TransitionMs == 12000);
