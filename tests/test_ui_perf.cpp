@@ -298,7 +298,6 @@ void begin(uint16_t a, uint16_t b, uint16_t c, uint16_t d) {
     static bool attached;
     if (!attached) { panel.attach(g_panel, 240, 0, 240); attached = true; }
     panel.window(a, b, c, d);
-    k2::paint::meter.panel_window(a, b, c, d);   // the toast's overlap watch, as the fake panel's own stream feeds it
     x0 = cx = a; y0 = cy = b; x1 = c; y1 = d;
 }
 void put(uint32_t k) {

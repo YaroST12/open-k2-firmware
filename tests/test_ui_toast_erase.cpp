@@ -8,6 +8,7 @@
 #include "test_util.h"
 #include "fake_lcd.h"
 #include "ui_stubs.h"
+#include "k2/drivers/pill_hold.hpp"
 #include "k2/ui/ui.hpp"
 #include "k2/ui/ui_style.hpp"
 using namespace k2;
@@ -33,7 +34,8 @@ static Ui &fresh_ui(uint8_t rotation) {
     return *ui;
 }
 
-enum class Where { ChargerOverview, ChargerAttached, CableOverview, DeviceOverview, Settings, Lines, Graphs, Detail, Home, ToolsMenu, DisplayMenu, DiagnosisMenu };
+enum class Where { ChargerOverview, ChargerAttached, CableOverview, DeviceOverview, Settings, Lines, Graphs, Detail, Home, ToolsMenu, DisplayMenu, DiagnosisMenu,
+                   Library, PdSpec, ChargerTest, Cards };
 
 // A PD charger behind a plain attach: the overview has live rows.
 static void attach_charger(Ui &ui, uint32_t &t) {
@@ -60,6 +62,10 @@ static void open(Ui &ui, Where w, uint32_t &t) {
     case Where::ToolsMenu: ui.push_menu(Menu::Tools, t); break;
     case Where::DisplayMenu: ui.push_menu(Menu::Display, t); break;
     case Where::DiagnosisMenu: ui.push_menu(Menu::Diagnosis, t); break;
+    case Where::Library: ui.push_menu(Menu::Twin, t); break;
+    case Where::PdSpec: ui.push_menu(Menu::PdSpec, t); break;
+    case Where::ChargerTest: ui.goto_page(static_cast<uint8_t>(Page::ChargerTest), t); break;
+    case Where::Cards: ui.push_menu(Menu::Cards, t); break;
     }
     settle(ui, t);
 }
@@ -139,6 +145,146 @@ static void run_replace(Where w, const char *name, uint8_t rot, const char *firs
         if (seq[static_cast<size_t>(i)] != alone[static_cast<size_t>(i)]) { if (fy < 0) fy = i / LCD_WIDTH; n++; }
     if (n) printf("%s rot %u replace \"%s\" -> \"%s\": %d px differ from the toast shown alone (first y=%d)\n", name, rot, first, second, n, fy);
     CHECK_EQ(n, 0);
+}
+
+// The panel rows and columns a toast covers: where a static page's frame changes when it goes up.
+struct Band {
+    int x0 = LCD_WIDTH, y0 = LCD_HEIGHT, x1 = -1, y1 = -1;
+    bool has(int x, int y) const { return x >= x0 && x <= x1 && y >= y0 && y <= y1; }
+};
+struct Writes { unsigned inside = 0, outside = 0; };
+static Writes writes(const Band &b) {
+    Writes w;
+    const uint8_t *m = lcd_meter_writes();
+    for (int y = 0; y < LCD_HEIGHT; y++)
+        for (int x = 0; x < LCD_WIDTH; x++)
+            if (m[y * LCD_WIDTH + x]) (b.has(x, y) ? w.inside : w.outside)++;
+    return w;
+}
+
+// While a toast is up nothing of the page goes into its band, whatever repaints under it, and when it goes the band alone is
+// written: the page under it comes back in the pass that takes the pill off, and nothing else is touched.
+static void run_band(Where w, const char *name, uint8_t rot, bool top) {
+    Ui &ui = fresh_ui(rot);
+    uint32_t t = 20000;
+    open(ui, w, t);
+    for (int i = 0; i < 40; i++) ui.tick(t += 100);
+    while (ui.painting()) ui.tick(t += 2);
+    const std::vector<uint16_t> base = frame();
+    lcd_meter_reset();
+    for (int i = 0; i < 40; i++) ui.tick(t += 100);
+    while (ui.painting()) ui.tick(t += 2);
+    int cy = -1;
+    if (diff_px(base, cy) || g_meter_sent) { printf("%s rot %u: page not static, band case skipped\n", name, rot); return; }
+    lcd_meter_reset();
+    ui.context().toast.show(FooterTone::Info, "Reading charger 2/3", t, 3000, top);
+    ui.tick(t += 100);
+    while (ui.painting()) ui.tick(t += 2);
+    const std::vector<uint16_t> up = frame();
+    Band b;   // the page is static: what was written while the toast went up is the pill
+    for (int y = 0; y < LCD_HEIGHT; y++)
+        for (int x = 0; x < LCD_WIDTH; x++)
+            if (lcd_meter_writes()[y * LCD_WIDTH + x]) {
+                b.x0 = std::min(b.x0, x); b.x1 = std::max(b.x1, x); b.y0 = std::min(b.y0, y); b.y1 = std::max(b.y1, y);
+            }
+    CHECK_EQ(b.y1 >= 0 && b.y1 - b.y0 < 24, true);
+    lcd_meter_reset();
+    ui.resync(t);   // every row of the page paints again, the ones under the pill too
+    for (int i = 0; i < 5; i++) ui.tick(t += 100);
+    while (ui.painting()) ui.tick(t += 2);
+    const Writes held = writes(b);
+    int broken = 0;
+    for (int y = b.y0; y <= b.y1; y++)
+        for (int x = b.x0; x <= b.x1; x++) broken += g_panel[y * LCD_WIDTH + x] != up[static_cast<size_t>(y * LCD_WIDTH + x)];
+    if (held.inside || broken)
+        printf("%s rot %u %s: %u px written into the band under the toast, %d px of the pill changed (band x %d..%d y %d..%d)\n",
+               name, rot, top ? "top" : "bottom", held.inside, broken, b.x0, b.x1, b.y0, b.y1);
+    CHECK_EQ(held.inside, 0u);
+    CHECK_EQ(broken, 0);
+    lcd_meter_reset();
+    const unsigned long wire0 = g_lcd_wire_px;
+    ui.tick(t += 4000);   // the lapse: one pass
+    while (ui.painting()) ui.tick(t += 2);
+    const Writes close = writes(b);
+    int first_y = -1;
+    const int left = diff_px(base, first_y);
+    if (rot == 0 && !top) printf("close %s rot 0: %u px in the band, %u outside, %lu px on the wire\n", name, close.inside, close.outside, g_lcd_wire_px - wire0);
+    if (close.outside || left)
+        printf("%s rot %u %s close: %u px written outside the band, %d px differ from the page (first y=%d)\n",
+               name, rot, top ? "top" : "bottom", close.outside, left, first_y);
+    CHECK_EQ(close.outside, 0u);
+    CHECK_EQ(left, 0);
+}
+
+// What the page changes under a pill is owed to it: the cursor walks a list to its last row and back up while the pill stays,
+// the pill keeps its pixels, and after the lapse the frame is the one a full repaint draws.
+static int vs_repaint(Ui &ui, uint32_t &t, const char *what, uint8_t rot);
+static void run_moves(Where w, const char *name, uint8_t rot, bool top) {
+    Ui &ui = fresh_ui(rot);
+    uint32_t t = 20000;
+    open(ui, w, t);
+    ui.context().toast.show(FooterTone::Info, "Reading charger 2/3", t, 30000, top);
+    ui.tick(t += 100);
+    while (ui.painting()) ui.tick(t += 2);
+    lcd_meter_reset();
+    ui.context().toast.drawn = false;
+    ui.tick(t += 100);
+    while (ui.painting()) ui.tick(t += 2);
+    const std::vector<uint16_t> up = frame();
+    std::vector<int> pill;
+    for (int i = 0; i < LCD_WIDTH * LCD_HEIGHT; i++)
+        if (lcd_meter_writes()[i]) pill.push_back(i);
+    for (int i = 0; i < 12; i++) {
+        ui.on_remote_button(i < 8 ? Button::Plus : Button::Minus, ButtonEvent::Short, t += 50);
+        ui.tick(t += 100);
+        while (ui.painting()) ui.tick(t += 2);
+    }
+    CHECK_EQ(ui.context().toast.active(t), true);
+    int broken = 0;
+    for (const int i : pill) broken += g_panel[i] != up[static_cast<size_t>(i)];
+    ui.tick(t += 30000);   // the lapse
+    for (int i = 0; i < 5; i++) ui.tick(t += 100);
+    while (ui.painting()) ui.tick(t += 2);
+    const int left = vs_repaint(ui, t, name, rot);
+    if (broken || left) printf("%s rot %u %s moves: %d px of the pill changed while up, %d px owed after\n", name, rot, top ? "top" : "bottom", broken, left);
+    CHECK_EQ(broken, 0);
+    CHECK_EQ(left, 0);
+}
+
+// Another page under a toast, a toast that changes edge and a rotation under one: each ends on the frame a full repaint draws.
+static void run_switch(uint8_t rot) {
+    Ui &ui = fresh_ui(rot);
+    uint32_t t = 20000;
+    const auto settle_short = [&] {
+        for (int i = 0; i < 4; i++) ui.tick(t += 100);
+        while (ui.painting()) ui.tick(t += 2);
+    };
+    for (const bool top : {false, true}) {
+        open(ui, Where::Lines, t);
+        ui.context().toast.show(FooterTone::Info, "Reading charger 2/3", t, 30000, top);
+        settle_short();
+        ui.goto_page(static_cast<uint8_t>(Page::Settings), t);
+        settle(ui, t);
+        CHECK_EQ(vs_repaint(ui, t, top ? "page change under a top toast" : "page change under a toast", rot), 0);
+    }
+    for (const bool top : {false, true}) {
+        open(ui, Where::ToolsMenu, t);
+        ui.context().toast.show(FooterTone::Info, "Reading charger 2/3", t, 30000, top);
+        settle_short();
+        ui.context().toast.show(FooterTone::Ok, "Read: 12 PDOs", t, 1500, !top);   // the other edge: the old band comes back now
+        settle_short();
+        ui.context().toast.clear();
+        settle_short();
+        CHECK_EQ(vs_repaint(ui, t, top ? "top toast moved down" : "toast moved to the top", rot), 0);
+    }
+    open(ui, Where::ToolsMenu, t);
+    ui.context().toast.show(FooterTone::Info, "Reading charger 2/3", t, 1500);
+    settle_short();
+    ui.set_rotation(static_cast<uint8_t>((rot + 1) & 3), t);
+    settle(ui, t);
+    for (int i = 0; i < 40; i++) ui.tick(t += 100);
+    while (ui.painting()) ui.tick(t += 2);
+    CHECK_EQ(vs_repaint(ui, t, "rotation under a toast", rot), 0);
 }
 
 // The page the full repaint draws is the truth: whatever the incremental paints left must equal it.
@@ -261,11 +407,69 @@ static void run_status_loop(uint8_t rot) {
     CHECK_EQ(raised <= 1, true);
 }
 
+// The filter's own geometry: windows wider and taller than a pill, pixels fed in chunks that end mid-row, both passes.
+static void run_hold_geometry() {
+    auto &h = lcd::pill_hold;
+    h.forget();
+    lcd::fill(0x1111);
+    const auto rect = [](int x, int y, int w, int hgt, uint16_t c) {
+        lcd::fill_rect(static_cast<uint16_t>(x), static_cast<uint16_t>(y), static_cast<uint16_t>(w), static_cast<uint16_t>(hgt), c);
+    };
+    h.pill_begin();
+    rect(16, 220, 208, 16, 0x2222);   // the bottom pill, then the top one, both narrower than the panel
+    h.pill_end(false);
+    h.pill_begin();
+    rect(16, 4, 208, 16, 0x3333);
+    h.pill_end(true);
+    static uint16_t px[97];
+    const auto in = [](int x, int y, int y0) { return x >= 16 && x < 224 && y >= y0 && y < y0 + 16; };
+    const auto page = [&](uint16_t c) {   // a pattern over the whole panel in chunks of 97
+        for (uint16_t &p : px) p = c;
+        lcd::stream_begin(0, 0, LCD_WIDTH - 1, LCD_HEIGHT - 1);
+        for (int left = LCD_WIDTH * LCD_HEIGHT; left > 0; left -= 97) lcd::stream_pixels({px, static_cast<size_t>(std::min(left, 97))});
+        lcd::stream_end();
+    };
+    const auto wrong = [&](uint16_t rest, uint16_t bottom, uint16_t top) {
+        int n = 0;
+        for (int y = 0; y < LCD_HEIGHT; y++)
+            for (int x = 0; x < LCD_WIDTH; x++) n += g_panel[y * LCD_WIDTH + x] != (in(x, y, 220) ? bottom : in(x, y, 4) ? top : rest);
+        return n;
+    };
+    page(0x4444);
+    CHECK_EQ(wrong(0x4444, 0x2222, 0x3333), 0);
+    h.drop(false, lcd::Pill::Status);
+    CHECK_EQ(h.restore_begin(), true);   // only the dropped rectangle takes pixels now, the other pill stays
+    page(0x5555);
+    h.restore_end();
+    CHECK_EQ(wrong(0x4444, 0x5555, 0x3333), 0);
+    h.drop(false, lcd::Pill::Status);
+    CHECK_EQ(h.restore_begin(), false);   // nothing held there any more
+    // A higher pill keeps its rectangle from a lower one.
+    { const lcd::PillHold::As as(h, lcd::Pill::Toast); h.pill_begin(); rect(16, 220, 208, 16, 0x6666); h.pill_end(false); }
+    h.pill_begin();
+    rect(16, 220, 208, 16, 0x7777);
+    h.pill_end(false);
+    CHECK_EQ(wrong(0x4444, 0x6666, 0x3333), 0);
+    h.forget();
+}
+
 int main() {
+    run_hold_geometry();
     for (uint8_t rot = 0; rot < 4; rot++) {
         run_survey(rot, false);
         run_survey(rot, true);
         run_status_loop(rot);
+        run_switch(rot);
+        for (const bool top : {false, true}) {
+            run_moves(Where::ToolsMenu, "tools", rot, top);
+            run_moves(Where::Settings, "settings", rot, top);
+            run_moves(Where::ChargerAttached, "charger", rot, top);
+            run_moves(Where::Library, "library", rot, top);
+            run_moves(Where::Cards, "cards", rot, top);
+            run_moves(Where::PdSpec, "pd spec", rot, top);
+            run_moves(Where::ChargerTest, "charger test", rot, top);
+            run_moves(Where::DisplayMenu, "display", rot, top);
+        }
         run_cost(Where::ChargerAttached, "charger", rot);
         run_cost(Where::Lines, "lines", rot);
     }
@@ -273,11 +477,13 @@ int main() {
         {Where::ChargerOverview, "charger overview"}, {Where::ChargerAttached, "charger attached"},
         {Where::CableOverview, "cable"}, {Where::DeviceOverview, "device"}, {Where::Settings, "settings"}, {Where::Lines, "lines"},
         {Where::Graphs, "graphs"}, {Where::Detail, "detail"}, {Where::Home, "home"}, {Where::ToolsMenu, "tools"},
-        {Where::DisplayMenu, "display"}, {Where::DiagnosisMenu, "diagnosis"},
+        {Where::DisplayMenu, "display"}, {Where::DiagnosisMenu, "diagnosis"}, {Where::Library, "library"}, {Where::PdSpec, "pd spec"},
+        {Where::ChargerTest, "charger test"}, {Where::Cards, "cards"},
     };
     for (const auto &c : cases)
         for (uint8_t rot = 0; rot < 4; rot++)
         {
+            for (bool top : {false, true}) run_band(c.w, c.name, rot, top);
             for (End e : {End::Expire, End::Clear}) run_case(c.w, c.name, rot, e);
             run_replace(c.w, c.name, rot, "Reading charger 2/3", "Read: 12 PDOs");
             run_replace(c.w, c.name, rot, "Read: 12 PDOs", "Reading charger 2/3");

@@ -17,6 +17,7 @@
 #include "k2/core/held.hpp"
 #include "k2/core/rd_intent.hpp"
 #include "k2/core/survey.hpp"
+#include "k2/guard/guard_hw.hpp"
 #include "k2/pd/cable_full.hpp"
 #include "k2/pd/emk_ra.hpp"
 #include "k2/pd/emk_spoof.hpp"
@@ -782,14 +783,19 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
         break;
     }
     case conn::Act::ReadEpr:
-        switch (ctx_.ui->present_cable({ctcable::Kind::Builtin, 1}, now_ms)) {   // the built-in EPR 50V 5A, the CT dialog's default
+        switch (ctx_.ui->ask_epr_offers(now_ms)) {
         case Ui::PresentResult::Started:
         case Ui::PresentResult::Comeback:
             enter_overview(tab_);
             set_op(K2_R("Asking for 5A/EPR offers"), now_ms, 6000);
             break;
         case Ui::PresentResult::Inline: set_op(conn::kWhyLiveSink, now_ms); break;
-        case Ui::PresentResult::Busy: set_op(K2_R("Busy, retry"), now_ms, 1500); break;
+        case Ui::PresentResult::Busy: {   // an owner is named: the supply or its fuse, a trigger, a run
+            const guard::Service &g = guard::hw::service();
+            const char *why = g.latched() ? K2_P("Fuse tripped. Reset it") : g.holds() ? K2_P("Supply on. Stop it") : ctx_.ui->busy_reason();
+            set_op(why ? why : K2_P("Busy, retry"), now_ms, why ? kToastDefaultMs : 1500);
+            break;
+        }
         case Ui::PresentResult::Refused:   // a K2 the charger powers on CC1 cannot put the Ra there: the driver was never asked
             set_op(emkra::refuse_footer(fusb302::pin_rd() == 1 ? emkra::Refuse::PinnedRd : fusb302::ra_refusal()), now_ms);
             break;

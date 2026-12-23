@@ -78,7 +78,7 @@ Home > Numbers (Readings | Lines) > Graph (Trends | Ripple) > Link > Tools > Log
   replacing the chips, no amber or green) until the next attach, which drops the old offers, e-marker and Request at once. A
   sink that leaves while the charger stays shows its Sink slice stale the same way. `PEAK`-style peak latches live within a session only.
 - Slice Actions (`View::Actions`): compact slice header (`y 2..44`), then a pinned top `Reset & re-read` section (`Act::ResetLink`, separated by a 2 px `RowSpec::section_before` rule; it merges `Read again` on Charger).
-  - On Charger, `Ask for 5A/EPR offers` (strip `Ask`) leads them when nothing is offered above 3 A and the cable may be why (`rdintent::link_cable`): PDO1's EPR bit, a charger rating (SCEDB PDP) above the best offer, or a top fixed level of 20 V at exactly 3 A. One press, never by itself: the K2 re-attaches as a 5 A EPR cable. Note `As a 5A cable. VBUS drops`, or `As a 5A cable. K2 reboots` when the charger powers the K2. Inline it is blocked (`Live sink. Unplug load`).
+  - On Charger, `Ask for 5A/EPR offers` (strip `Ask`) leads them when nothing is offered above 3 A and the cable may be why (`rdintent::link_cable`): PDO1's EPR bit, a charger rating (SCEDB PDP) above the best offer, or a top fixed level of 20 V at exactly 3 A. One press, never by itself: the K2 re-attaches as a 5 A EPR cable. Note `As a 5A cable. VBUS drops`, or `As a 5A cable. K2 reboots` when the charger powers the K2. Inline it is blocked (`Live sink. Unplug load`). Because the note says VBUS drops, the press takes over any 5 V PDO 1, non-EPR contract of the K2's own, held or not; a level above 5 V, EPR, the supply or its fuse, a trigger or a run refuse it with their reason, and a refusal leaves the spoof as it was.
   - The `CABLE 3A` chip needs certain evidence: the EPR bit, or a rating above 60 W over a 20 V 3 A top. Once a 5 A identity was presented and the charger kept 3 A (toast `Charger kept 3A`), the chip goes for that attach; the row stays.
   - Inline links, including mid-session links, arm a 2-press Hard Reset confirm, refused when bus-powered.
   - Standalone K2-owned contracts send sink Hard Reset when host-powered.
@@ -239,6 +239,12 @@ Design standard pages in 208 x 240. Home keeps 224 x 240. Check all four rotatio
 | floating near bottom | 16 | transient action/error toast, 4 px from the edge | `draw_toast` |
 
 There is no permanent horizontal TopBar or Footer. Page names, wizard dots and live telemetry live on `OppRail`.
+
+A floating pill (a toast, a notice, a page's status pill) owns its panel rectangle while it is up
+(`k2/drivers/pill_hold.hpp`, in front of the black map): what the page draws under it stays off the panel. When the pill
+goes, the page is painted once more with only that rectangle open (`Ui::restore_pills`): wiped and drawn in one pass,
+nothing outside it. No page erases a pill; a page that owns one reports its going with `pill_hold.drop`. The FC release
+line is a safety line: no toast or notice is drawn over it.
 
 The rail stays physically anchored to the K2 bezel in every rotation: title (54 px) at the female-port end, then three telemetry
 cells (62 px each) toward the male-plug end, and the PC-link icon at the male-plug corner of the last cell (`kOppSlotLen`,

@@ -242,13 +242,13 @@ __attribute__((noinline)) CableIdentityList::ArmErr CableIdentityList::arm(ctcab
 }
 
 __attribute__((noinline)) CableIdentityList::ArmErr CableIdentityList::present(ctcable::Choice c, ctcable::Facts& facts,
-                                                                            char (&name)[emlib::kNameMax + 1], bool& already, bool& ra_ok) {
+                                                                            char (&name)[emlib::kNameMax + 1], bool& already, bool& ra_ok, bool take_over) {
     c = ctcable::canonical(c);
     already = armed_choice() == c;
     ra_ok = true;
     const ArmErr r = arm(c, facts, name);
     if (r != ArmErr::Ok) return r;
-    if (!fusb302::ra_set(true)) {
+    if (!fusb302::ra_set(true, take_over)) {
         if (!already) disarm();
         ra_ok = false;
     }

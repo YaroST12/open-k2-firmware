@@ -317,15 +317,15 @@ struct SinkStatus {
 
 // A hold somebody asked for (a trigger, `pd attach`, a run's step): held, and not the driver's own PDO 1 answer.
 constexpr bool user_hold(const SinkStatus& s) { return s.held && !s.auto_hold; }
+// A settled 5 V PDO 1 contract outside EPR mode: what the K2 may drop without taking power from anything it set up.
+constexpr bool plain_5v(const SinkStatus& s) { return s.state == SinkState::Ready && s.pos == 1 && s.mv <= kVsafe5vMv && !s.epr_mode; }
 // The driver's own PDO 1 answer, settled at vSafe5V: the K2's own contract, take-over-able by a run or a spoof like the
 // self-hold and pd::reread_own_hold (hardware 2026-11-11: after a twin run `run start: request PDO 1` left held=True).
-constexpr bool auto_own_hold(const SinkStatus& s) {
-    return s.held && s.auto_hold && s.state == SinkState::Ready && s.pos == 1 && s.mv <= kVsafe5vMv && !s.epr_mode;
-}
+constexpr bool auto_own_hold(const SinkStatus& s) { return s.held && s.auto_hold && plain_5v(s); }
 // A finished charger-test run's own 5 V contract, left on the link for the linger after its Rd went (`run_left`: the driver's
 // mark, set at the run's end, cleared by the next run's Rd, a user Request or a detach). The next START takes it over like the self-hold (hardware 2026-11-27).
 constexpr bool run_left_hold(const SinkStatus& s, bool run_left) {
-    return run_left && !user_hold(s) && s.state == SinkState::Ready && s.pos == 1 && s.mv <= kVsafe5vMv && !s.epr_mode;
+    return run_left && !user_hold(s) && plain_5v(s);
 }
 
 // The list the chain replaced is the one the source sent another for within this long of the chain's last command (hardware
