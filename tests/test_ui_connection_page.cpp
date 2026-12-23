@@ -966,6 +966,45 @@ static void test_charger_tab_keeps_the_offers() {
     g_stub.caps = {};
 }
 
+// A source that answers the sink's vendor chain with another list, one of less power: that list is what it offers now, so
+// the one from before the chain is no peak to keep.
+static void test_charger_tab_shows_the_list_after_the_vendor_chain() {
+    Ui &ui = fresh_ui();
+    g_stub.pm_online = true;
+    g_stub.pm.vbus_mv = 5000;
+    const uint32_t before[] = {0x0A01912Cu, 0x0006412Cu, 0xC9A45A3Cu};   // 5 V, 20 V 3 A, PPS 4.5-21 V 3 A (63 W)
+    const uint32_t after[] = {0x0A01912Cu, 0x0006412Cu, 0xC9902D37u};    // PPS 4.5-20 V 2.75 A (55 W)
+    const auto offer = [](const uint32_t (&raw)[3]) {
+        g_stub.caps = {};
+        g_stub.caps.valid = true; g_stub.caps.spec_rev = 2; g_stub.caps.active_cc = 1; g_stub.caps.num_pdos = 3;
+        for (std::size_t i = 0; i < 3; i++) g_stub.caps.pdos[i] = pd::decode_pdo(raw[i]);
+    };
+    offer(before);
+    g_stub.pd_seen_attach = true;
+    uint32_t t = 57000;
+    ui.tick(t);
+    show(ui, 0, t);
+    CHECK_EQ(held::shown_caps().pdos[2].raw, before[2]);
+    g_stub.xm.authed = true;                 // the chain finished; the source has not sent its list again yet
+    for (std::size_t i = 0; i < 3; i++) g_stub.xm.pre[i] = before[i];
+    g_stub.xm.n_pre = 3;
+    show(ui, 0, t);
+    CHECK_EQ(held::shown_caps().pdos[2].raw, before[2]);
+    offer(after);
+    g_stub.xm.reannounced = true;
+    show(ui, 0, t);
+    CHECK_EQ(held::shown_caps().pdos[2].raw, after[2]);
+    CHECK_EQ(held::offer_throttled(), false);
+    // A later, smaller list of the same attach is a throttle again: the peak is the list after the chain.
+    g_stub.caps.num_pdos = 2;
+    g_stub.caps.pdos[1] = pd::decode_pdo(0x0004B12Cu);   // 15 V 3 A
+    show(ui, 0, t);
+    CHECK_EQ(held::shown_caps().num_pdos, 3);
+    CHECK_EQ(held::offer_throttled(), true);
+    g_stub.caps = {};
+    g_stub.xm = {};
+}
+
 // The Charger and Cable pages with nothing held, as a charger waits on the line and as nothing is plugged: all four rotations
 // (K2_DUMP writes the panels).
 static void test_empty_pages_say_what_fills_them() {
@@ -6158,6 +6197,7 @@ int main() {
     test_cable_tab_answered_row();
     test_cable_full_rows();
     test_charger_tab_keeps_the_offers();
+    test_charger_tab_shows_the_list_after_the_vendor_chain();
     test_held_epr_list_outlives_the_live_one();
     test_cable_tab_keeps_a_read_cable();
     test_empty_pages_say_what_fills_them();

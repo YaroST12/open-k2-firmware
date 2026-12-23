@@ -34,6 +34,9 @@ void poll(std::uint32_t now_ms, bool inline_mode, bool probed) {
             g_st.verify = false;
             if (!pd::same_charger(g_st.held.caps(), live)) g_st.held.clear();
         }
+        // The sink's own vendor chain ran and the source sent a list again: the one from before it goes, if held.
+        if (const pd::XiaomiTrace &xm = fusb302::xiaomi_trace(); xm.authed && xm.reannounced)
+            g_st.held.superseded(std::span(xm.pre).first(std::min<std::size_t>(xm.n_pre, xm.pre.size())), live);
         const bool epr_pending = live.valid && live.num_pdos > 0 && ((live.pdos[0].raw >> 23) & 1u) != 0 &&
                                  !(epr_live.valid && epr_live.num_pdos > 0);
         g_st.held.capture_settled(live, epr_live, now_ms, inline_mode, probed, epr_pending);

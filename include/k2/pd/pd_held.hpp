@@ -152,6 +152,15 @@ public:
         return caps_.valid && had_live_ && static_cast<std::uint32_t>(now_ms - last_live_ms_) < kRebalanceGraceMs;
     }
 
+    // The source answered the sink's own vendor chain with another list: `was`, the words of the list from before it, is
+    // then no peak to keep, however much more power it offered. A list the source throttles to is still held against.
+    void superseded(std::span<const std::uint32_t> was, const SourceCaps &live) {
+        SourceCaps old;
+        old.num_pdos = static_cast<std::uint8_t>(std::min<std::size_t>(was.size(), kSprPdos));
+        for (std::size_t i = 0; i < old.num_pdos; i++) old.pdos[i].raw = was[i];
+        if (old.num_pdos && caps_.valid && live.valid && spr_same(caps_, old) && !spr_same(live, old)) clear();
+    }
+
     const SourceCaps &caps() const { return caps_; }
     std::span<const std::uint32_t> epr() const { return {epr_, epr_n_}; }
     OfferSource source() const { return source_; }
