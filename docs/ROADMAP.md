@@ -150,7 +150,7 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
   `nothing done: detached by command`; **the stepped CC cycle not verified**: with a contract a Refresh asks for the offers, and on this dark dock it presents Rd,
   so none of 6 Refreshes cycled CC): detached by command, a rescan does nothing and says so; else its CC cycle (300 ms open, 150 ms settle, as before) runs in
   steps from the main loop, and whoever takes the chip meanwhile waits the rest out first. Still blocking, on purpose: the cycle of a K2 that lives on the
-  charger's VBUS (Refresh, Read as EPR cable, the attached cable read), which dies in it, and the lab shell's `pd silent` and `cc open`. Validate:
+  charger's VBUS (Refresh, Ask for 5A/EPR offers, the attached cable read), which dies in it, and the lab shell's `pd silent` and `cc open`. Validate:
   `pd detach`, `page trigger`, `debug loop`: no pass over 20 ms; then a Refresh that logs `Cycling CC lines` brings the contract back.
 - **The pass that finds a charger takes about 20 ms** (2026-12-23, 48 V K2, 1.4.3-240-d59318c4). Trigger had just woken the charger: worst pass 23.2 ms, PD
   service gap 11 ms. The log puts the attach there: page open at 2384907 ms, scan "live" at 4917, active CC at 4923, Rd at 4924. A scan step that sees a source
@@ -268,6 +268,10 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 - **`K2_PDSTRESS=1` does not pass the gate**: the PD Stress build was 152 B short of main-loop stack; `make gate K2_PDSTRESS=1` passed 15/15 (d0629093). It leaves 3584 B of image free, under the 4096 B warning.
 
 ## Current bugs
+- ~~**The Link's EPR-cable read did nothing on a K2 the charger powers**~~ (2026-12-23, found in the code). `rescan::present` reads its Rescan marker back
+  before it opens CC, and `rdintent::decode` rejected a cable identity on that kind, so the cycle was refused (a Refresh with a spoof armed too). The host
+  stubs replace `rescan::present`. **Fixed** ea0b3238 (`test_rd_intent`; **not verified on hardware**). Validate: with the entry "Ask for 5A/EPR offers"
+  under "Not verified on hardware", step 2.
 
 - ~~**After the legacy exit the source answers neither the K2's Soft_Reset nor its Get_Source_Cap**~~ (2026-12-23, 36 V K2 HW Q6.03, Anker Nano Neo 65W). The source GoodCRCs both and answers neither for 3 s; on 1.4.3-254 every Medium and Deep run (4 of 4) logged "[CT] legacy exit: no contract in 3000..3004ms (no caps), Rd off". Not fixed. Validate: a Medium run on this charger: the legacy exit ends with a 5 V contract.
   - **Verified on hardware** (2026-12-23, 1.4.3-292, 48 V K2 HW Q7.03, Anker Nano Neo 65W top plug, no load): one Medium run (pd, qc2, qc3, qc3+, ufcs): "[CT] legacy exit: 5V contract in 80ms, Rd off", the Validate above, after 8a8fd4ca.
@@ -1901,6 +1905,17 @@ The last verification run: 2026-12-23, 1.4.3-214-2c32dc0e, 48 V K2 HW Q7.03, a T
 - **Eyes on the panel** (3): Black band left over the page after a toast (bug); Shared column/rect streaming API + 2-bit AA 12x12 icons; Draw protocol: damage boxes.
 
 ### Entries
+
+- **Link > Charger: "Ask for 5A/EPR offers" and the CABLE 3A tag on a charger held at 3 A** (user decision 2026-12-23; built 2026-12-23 on `k2/link-5a`;
+  host tests; **not verified on hardware**). Seen 2026-12-23, Anker Nano Neo 65W on a direct plug: 20 V 3 A (hero 60W) with a rating of 65 W and no EPR
+  bit, 20 V 3.25 A behind a 5 A cable identity; the old rule wanted the EPR bit or a rating 10 W above the best offer, so it showed neither tag nor
+  action. Now `rdintent::link_cable`: the action on any list with nothing above 3 A and the EPR bit, a rating above the list, or a top fixed level of
+  20 V 3 A; the tag only on the EPR bit or a rating above 60 W over 20 V 3 A; after a 5 A read that kept 3 A the tag goes for that attach. The charger
+  test's planned re-attach keeps its own rule. Validate on a UGREEN 65W, plugged in with no 5 A cable, no load: (1) Host-powered K2: Link > Charger shows
+  `CABLE 3A`; its Actions lead with `Ask for 5A/EPR offers`, note `As a 5A cable. VBUS drops`; OK: VBUS drops once, then either 20 V above 3 A with the
+  toast `EPR cable read` and no tag, or `Charger kept 3A`, no tag, the row still there; unplug and replug the charger: the tag is back. (2) The same on a
+  K2 the charger powers (PLUS boot, no USB host): the note reads `As a 5A cable. K2 reboots`; OK: the K2 reboots once, lands on Link with the same two
+  outcomes and keeps its Rd.
 
 - **Firmware size: 10.5 KB back by structure** (2026-12-23, `k2/size-1223`, 435d6991..ddf640c2; ARM build, host tests and boot emulator
   only). Image 791788 -> 781296 B (-10492) against 45b113ea, 35856 B of the app region free; .bss and the main-loop stack (6328 B) are those

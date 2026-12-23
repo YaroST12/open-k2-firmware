@@ -687,21 +687,26 @@ test("fixed PDO 1 bits: unconstrained (B27) and EPR capable (B23)", () => {
   assert.equal(K.eprText([PD8[1]]), "no");
   assert.equal(K.eprText([]), null);
   const pps21 = { type: "pps", min_mv: 5000, max_mv: 21000, max_ma: 3000, max_mw: 63000 };
-  // CABLE 3A: the K2's rule (rdintent::link_cable_limited) on a bare-plug 140 W list, a 5 A one and a plain 60 W charger.
+  // The Link rule, the K2's (rdintent::link_cable): "held" tags CABLE 3A and offers the action, "ask" offers it alone.
   const fx = (mv, ma, raw) => ({ type: "fixed", raw: raw !== undefined ? raw : (mv / 50) << 10 | ma / 10, min_mv: mv, max_mv: mv, max_ma: ma, max_mw: mv * ma / 1000 });
   const bare = [fx(5000, 3000, ((100 << 10) | 300 | (1 << 23)) >>> 0), fx(20000, 3000), pps21];
-  assert.equal(K.cableLimited(bare, null), true, "the EPR bit with nothing above 3 A");
-  assert.equal(K.cableLimited([fx(5000, 3000), fx(20000, 3000)], { pdp_w: 100 }), true, "a claim 40 W over the best offer");
-  assert.equal(K.cableLimited([fx(5000, 3000), fx(20000, 3000)], { pdp_w: 65 }), false, "65 W over 60 W is not clearly above");
-  assert.equal(K.cableLimited([fx(5000, 3000), fx(20000, 3000)], null), false, "a plain 60 W charger");
-  assert.equal(K.cableLimited([bare[0], fx(20000, 5000)], { pdp_w: 100, epr_pdp_w: 140 }), false, "a 5 A offer: nothing held");
+  const ugreen = [fx(5000, 3000), fx(20000, 3000), pps21];   // fixed 60 W, PPS 63 W
+  assert.equal(K.linkCable(bare, null), "held", "the EPR bit with nothing above 3 A");
+  assert.equal(K.linkCable(ugreen, { pdp_w: 65 }), "held", "65 W over the 60 W fixed top (the Neo, the UGREEN 65W)");
+  assert.equal(K.linkCable(ugreen, { pdp_w: 61 }), "held", "against the fixed offer, not the 63 W PPS");
+  assert.equal(K.linkCable(ugreen, { pdp_w: 60 }), "ask", "a true 60 W charger: no certain claim");
+  assert.equal(K.linkCable(ugreen, null), "ask", "no rating read: the shape alone");
+  assert.equal(K.linkCable([fx(5000, 3000), fx(20000, 1500)], { pdp_w: 30 }), "free", "a 30 W charger");
+  assert.equal(K.linkCable([fx(5000, 3000), fx(15000, 3000)], { pdp_w: 45 }), "free");
+  assert.equal(K.linkCable([fx(5000, 3000), fx(15000, 3000)], { pdp_w: 65 }), "ask", "a claim above the list, not the 20 V shape");
+  assert.equal(K.linkCable([bare[0], fx(20000, 5000)], { pdp_w: 100, epr_pdp_w: 140 }), "free", "a 5 A offer: nothing held");
   // HW 2026-12-03 (1.3.0-813, Baseus 140W bare plug): `pdos --json` is the SPR list only (the EPR list with 28V 5A is S.eprPdos).
   const hw = [[176263468, 5000, 5000, 3000, "fixed"], [184620, 9000, 9000, 3000, "fixed"], [307500, 15000, 15000, 3000, "fixed"],
     [410100 - 0x1F4 + 0x12C, 20000, 20000, 3000, "fixed"], [3369874020 - 0x64 + 0x3C, 5000, 11000, 3000, "pps"],
     [3382981220 - 0x64 + 0x3C, 5000, 21000, 3000, "pps"]].map(([raw, lo, hi, ma, type]) => ({ type, raw, min_mv: lo, max_mv: hi, max_ma: ma, max_mw: hi * ma / 1000 }));
-  assert.equal(K.cableLimited(hw, { pdp_w: 100, pdp_src: "sce", epr_pdp_w: 140 }), true, "the 813 bare-plug list");
+  assert.equal(K.linkCable(hw, { pdp_w: 100, pdp_src: "sce", epr_pdp_w: 140 }), "held", "the 813 bare-plug list");
   assert.equal(K.maxOfferW(hw), 63, "its hero: the 21V 3A PPS");
-  assert.equal(K.cableLimited([], { pdp_w: 140 }), false);
+  assert.equal(K.linkCable([], { pdp_w: 140 }), "free");
   assert.equal(K.isEprPdo(pps21), false);
   assert.equal(K.isEprPdo(PD8[4]), true);
   assert.equal(K.capsText([PD8[0], pps21]), "2 PDO, PPS");

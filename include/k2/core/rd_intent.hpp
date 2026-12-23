@@ -171,12 +171,18 @@ constexpr bool cable_limited_no_claim(const pd::SourceCaps& caps) {
     }
     return top != nullptr && top->max_mv == 20000 && top->max_ma == kCableCeilingMa;
 }
-// The Link's "CABLE 3A" pill (Charger slice, web #charger / #link): nothing above 3 A while the source is EPR-capable (PDO1 bit 23: a
-// 140 W class charger), or the claim clearly above the best offer. Offer shape only: who owns the contract is the caller's question.
-constexpr bool link_cable_limited(const pd::SourceCaps& caps, std::uint32_t claim_w) {
-    if (!caps.valid || caps.num_pdos == 0 || offers_above_ceiling(caps)) return false;
+// Link > Charger (and web #charger / #link): may the cable be what holds this list at 3 A? Offer shape only: who owns the contract
+// is the caller's question. Its own rule: the charger test's below (offer_held_by_cable) reboots the K2 by itself, so it asks more.
+//   Free  something above 3 A, or nothing says the cable holds it
+//   Ask   offer "Ask for 5A/EPR offers": a claim above what the list gives, or a 20 V 3 A top with no claim above its 60 W
+//   Held  certain: offer it and tag CABLE 3A. EPR capable (PDO1 bit 23), or a claim above the 60 W of a 20 V 3 A top
+enum class LinkCable : std::uint8_t { Free, Ask, Held };
+constexpr LinkCable link_cable(const pd::SourceCaps& caps, std::uint32_t claim_w) {
+    if (!caps.valid || caps.num_pdos == 0 || offers_above_ceiling(caps)) return LinkCable::Free;
     const pd::Pdo& p0 = caps.pdos[0];
-    return (p0.type == pd::PdoType::Fixed && (p0.raw & (1u << 23)) != 0) || cable_limited(caps, claim_w);
+    if (p0.type == pd::PdoType::Fixed && (p0.raw & (1u << 23)) != 0) return LinkCable::Held;
+    if (cable_limited_no_claim(caps)) return claim_w > 20u * kCableCeilingMa / 1000u ? LinkCable::Held : LinkCable::Ask;
+    return claim_w > best_power_w(caps) ? LinkCable::Ask : LinkCable::Free;
 }
 // The planning rule: a known claim decides alone, the fallback only speaks when no claim is in hand.
 constexpr bool offer_held_by_cable(const pd::SourceCaps& caps, std::uint32_t claim_w) {

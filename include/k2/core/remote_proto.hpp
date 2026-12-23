@@ -861,7 +861,7 @@ constexpr uint8_t kActionTwinSave = 7;
 // K2 asks for the second press (an inline Hard Reset): NeedConfirm then; otherwise Ok + [Ui::LinkResetResult].
 constexpr uint8_t kActionLinkReset = 8;
 constexpr uint8_t kLinkResetNeedConfirm = 2;   // Ui::LinkResetResult::NeedConfirm (static_assert in remote.cpp)
-// 9 EprRead: Link > Charger "Read as EPR cable" (Ui::present_cable with the built-in EPR 50V 5A): Ok + [Ui::PresentResult]
+// 9 EprRead: Link > Charger "Ask for 5A/EPR offers" (Ui::present_cable with the built-in EPR 50V 5A): Ok + [Ui::PresentResult]
 // (0 started, 1 comeback: the K2 reboots, 2 inline, 3 busy, 4 refused). Inline nothing is sent; the outcome is the page's toast
 // and the pdos read after it.
 constexpr uint8_t kActionEprRead = 9;
@@ -1301,9 +1301,10 @@ struct StateInfo {
     uint32_t cable_age_s = 0; // seconds since the e-marker scan
     uint32_t reset_flags = 0; // CRM CTRLSTS reset flags of this boot (bits 26..31: PIN POR SW IWDG WWDG LPWR)
     uint8_t inline_cause = 0; // pd::InlineCause of the inline latch (0 = none / not inline), appended after reset_flags
-    uint8_t survey_flags = 0, survey_resolved = 0, survey_planned = 0;   // survey::state(): bit0 running, bit1 auto read due, bit7 kStatePdDetached; fields done / asked
+    uint8_t survey_flags = 0, survey_resolved = 0, survey_planned = 0;   // survey::state(): bit0 running, bit1 auto read due, bit2 kStateCableKept3a, bit7 kStatePdDetached; fields done / asked
 };
 constexpr uint8_t kStatePdDetached = 0x80;   // in StateInfo::survey_flags (link_flags is full): detached by `pd detach`
+constexpr uint8_t kStateCableKept3a = 0x04;  // there too: asked as a 5 A cable, the charger kept 3 A on this attach
 constexpr uint8_t kLinkStale = 1 << 0, kLinkWaiting = 1 << 1, kLinkInline = 1 << 2,
                   kLinkCableStale = 1 << 3, kLinkCableScanned = 1 << 4,
                   kLinkCrossed = 1 << 5,    // crossed CC through the K2 (pd::Link::cc_cross == Crossed): flip one cable

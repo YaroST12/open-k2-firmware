@@ -1888,14 +1888,14 @@ static void settle(Ui &ui, uint32_t &t) {
     while (ui.painting()) ui.tick(t += 2);
 }
 
-// Link "Read as EPR cable" on a host-powered K2: the identity and the Ra, the Rd-off gap with the path open, the re-read's attach,
+// Link "Ask for 5A/EPR offers" on a host-powered K2: the identity and the Ra, the Rd-off gap with the path open, the re-read's attach,
 // then the Ra and the forced line go and the Refresh survey reads the new contract; the toast says what the charger did.
 // talk: 1 = the charger keeps talking to the spoofed cable for a while (the Refresh waits), 2 = it never stops (no Refresh).
-static void present_run(Ui &ui, uint32_t &t, bool asked, bool epr_bit, const char *want, int talk = 0) {
+// five: the charger lists a 5 A level once it has read the cable.
+static void present_run(Ui &ui, uint32_t &t, bool asked, bool five, const char *want, int talk = 0) {
     attach_charger(ui, t);
     g_stub.sink.state = pd::SinkState::Ready;
     g_stub.caps_this_attach = true;
-    if (epr_bit) g_stub.caps.pdos[0].raw = 0x0A01912Cu | (1u << 23);
     ui.open_connection(conn::Tab::Source, false, t);
     settle(ui, t);
     const int gaps = g_stub.gap_begins, ends = g_stub.gap_ends, rr = g_stub.reread_starts, req = g_stub.rescan_requests;
@@ -1913,6 +1913,7 @@ static void present_run(Ui &ui, uint32_t &t, bool asked, bool epr_bit, const cha
     CHECK_EQ(g_stub.gap_ends, ends + 1);
     CHECK_EQ(g_stub.reread_starts, rr + 1);
     if (asked) g_stub.spoof_requests++;   // the charger's SOP' Discover Identity at its fresh attach
+    if (five) g_stub.caps.pdos[1].max_ma = 5000;
     if (talk) {
         g_stub.sop_quiet = false;
         const uint32_t t1 = t;
@@ -1963,11 +1964,11 @@ static void test_refresh_refused_present_says_why() {
 }
 
 static void test_present_read() {
-    { Ui &ui = fresh_ui(); uint32_t t = 30000; present_run(ui, t, true, false, "EPR cable read"); }
-    { Ui &ui = fresh_ui(); uint32_t t = 30000; present_run(ui, t, true, true, "Charger kept 3A"); }
-    { Ui &ui = fresh_ui(); uint32_t t = 30000; present_run(ui, t, false, false, "Cable not asked"); }
-    { Ui &ui = fresh_ui(); uint32_t t = 30000; present_run(ui, t, true, false, "EPR cable read", 1); }
-    { Ui &ui = fresh_ui(); uint32_t t = 30000; present_run(ui, t, true, false, "Cable busy. Retry", 2); }
+    { Ui &ui = fresh_ui(); uint32_t t = 30000; present_run(ui, t, true, true, "EPR cable read"); }
+    { Ui &ui = fresh_ui(); uint32_t t = 30000; present_run(ui, t, true, false, "Charger kept 3A"); CHECK(ui.cable_kept_3a()); }
+    { Ui &ui = fresh_ui(); uint32_t t = 30000; present_run(ui, t, false, false, "Cable not asked"); CHECK(!ui.cable_kept_3a()); }
+    { Ui &ui = fresh_ui(); uint32_t t = 30000; present_run(ui, t, true, true, "EPR cable read", 1); CHECK(!ui.cable_kept_3a()); }
+    { Ui &ui = fresh_ui(); uint32_t t = 30000; present_run(ui, t, true, false, "Cable busy. Retry", 2); CHECK(!ui.cable_kept_3a()); }
     {   // inline: nothing armed, nothing sent
         Ui &ui = fresh_ui();
         uint32_t t = 30000;
@@ -1991,6 +1992,156 @@ static void test_present_read() {
         CHECK_EQ(g_stub.gap_begins, gaps);
         emk_spoof::disarm();
     }
+}
+
+// ---- Link > Charger on a charger the cable may hold at 3 A: the action, and the CABLE 3A tag -----------------------------
+static std::string g_ask_drawn;
+static void ask_capture(bool on) {
+    if (!on) { trunc::set_text_hook(nullptr); return; }
+    g_ask_drawn.clear();
+    trunc::set_text_hook([](const Font *, std::string_view text, int, int, int, int, int, int, int, bool, unsigned) {
+        g_ask_drawn += text;
+        g_ask_drawn += '\n';
+    });
+}
+static bool ask_drew(const char *s) { return g_ask_drawn.find(s) != std::string::npos; }
+
+// A charger of fixed 5/9/top V at `ma` (the top fixed level at `top_ma`) claiming `claim` W (0: not read).
+static void held_charger(Ui &ui, uint32_t &t, uint16_t top_mv, uint16_t top_ma, uint8_t claim) {
+    attach_charger(ui, t);
+    g_stub.caps.num_pdos = 3;
+    g_stub.caps.pdos[2] = {pd::PdoType::Fixed, 0, top_mv, top_mv, top_ma, uint32_t(top_mv) * top_ma / 1000u};
+    g_stub.caps.rx_count++;
+    g_stub.ext.caps_ext = {};
+    g_stub.ext.caps_ext.valid = claim != 0;
+    g_stub.ext.caps_ext.pdp_w = claim;
+    g_stub.sink.state = pd::SinkState::Ready;
+    g_stub.caps_this_attach = true;
+}
+
+// The Charger overview's tag and the first Actions row, painted afresh in the current rotation.
+struct Shown { bool tag, action, enabled; };
+static Shown ask_shown(Ui &ui, uint32_t &t, const char *dump = nullptr) {
+    ui.goto_page(uint8_t(Page::Home), t += 100);
+    settle(ui, t);
+    ask_capture(true);
+    t = open_overview(ui, t += 100);
+    ask_capture(false);
+    Shown s{ask_drew("CABLE 3A"), false, false};
+    char name[64];
+    if (dump) { std::snprintf(name, sizeof name, "k2_ask_%s", dump); dump_panel(name); }
+    ask_capture(true);
+    ui.open_place_actions(bench::Place::Charger, t += 100);
+    settle(ui, t);
+    ask_capture(false);
+    if (dump) { std::snprintf(name, sizeof name, "k2_ask_%s_actions", dump); dump_panel(name); }
+    s.action = cp(ui).item(0).act == conn::Act::ReadEpr;
+    s.enabled = s.action && cp(ui).item(0).enabled;
+    CHECK_EQ(ask_drew("Ask for 5A/EPR offers"), s.action);   // whole, never cut
+    return s;
+}
+#define CHECK_SHOWN(s, tag_, action_) do { const Shown got_ = (s); CHECK_EQ(got_.tag, tag_); CHECK_EQ(got_.action, action_); } while (0)
+
+static const char *ok_label(Ui &ui);
+static void test_ask_for_5a_offers() {
+    for (int rot = 0; rot < 4; rot++) {
+        Ui &ui = fresh_ui();
+        uint32_t t = 30000;
+        held_charger(ui, t, 20000, 3000, 65);   // the Neo, the UGREEN 65W: fixed 20 V 3 A, rated 65 W
+        ui.set_rotation(rot, t += 100);
+        char dump[16];
+        std::snprintf(dump, sizeof dump, "neo_rot%d", rot);
+        CHECK_SHOWN(ask_shown(ui, t, dump), true, true);
+        CHECK(cp(ui).item(0).enabled);
+        CHECK_STR(ok_label(ui), "Ask");
+        CHECK(ask_drew("As a 5A cable. VBUS drops"));
+        g_stub.usb_configured = false;   // the charger powers the K2: it dies in the gap
+        g_stub.self_powered = true;
+        std::snprintf(dump, sizeof dump, "self_rot%d", rot);
+        CHECK_SHOWN(ask_shown(ui, t, dump), true, true);
+        CHECK(ask_drew("As a 5A cable. K2 reboots"));
+        ui.set_rotation(0, t += 100);
+    }
+    {   // a true 60 W charger, and no rating read: the action alone
+        for (const uint8_t claim : {uint8_t(60), uint8_t(0)}) {
+            Ui &ui = fresh_ui();
+            uint32_t t = 30000;
+            held_charger(ui, t, 20000, 3000, claim);
+            CHECK_SHOWN(ask_shown(ui, t, claim ? "60w" : "noclaim"), false, true);
+        }
+    }
+    {   // a 140 W class charger (the EPR bit)
+        Ui &ui = fresh_ui();
+        uint32_t t = 30000;
+        held_charger(ui, t, 20000, 3000, 0);
+        g_stub.caps.pdos[0].raw |= 1u << 23;
+        g_stub.caps.rx_count++;
+        CHECK_SHOWN(ask_shown(ui, t, "epr"), true, true);
+    }
+    {   // 30 W: neither
+        Ui &ui = fresh_ui();
+        uint32_t t = 30000;
+        held_charger(ui, t, 20000, 1500, 30);
+        CHECK_SHOWN(ask_shown(ui, t, "30w"), false, false);
+    }
+    {   // inline: the action stays, blocked; no tag
+        Ui &ui = fresh_ui();
+        uint32_t t = 30000;
+        held_charger(ui, t, 20000, 3000, 65);
+        make_inline(ui, t += 100);
+        t = run_ticks(ui, t, 5);
+        const Shown s = ask_shown(ui, t, "inline");
+        CHECK_EQ(s.tag, false);
+        CHECK_EQ(s.action, true);
+        CHECK_EQ(s.enabled, false);
+        for (int rot = 1; rot < 4; rot++) {
+            ui.set_rotation(rot, t += 100);
+            CHECK_EQ(ask_shown(ui, t).enabled, false);
+        }
+        ui.set_rotation(0, t += 100);
+    }
+    {   // the charger is gone, its offers held as LAST: no tag
+        Ui &ui = fresh_ui();
+        uint32_t t = 30000;
+        held_charger(ui, t, 20000, 3000, 65);
+        t = open_overview(ui, t);
+        g_stub.caps.valid = false;
+        g_stub.sink.state = pd::SinkState::Idle;
+        g_stub.caps_this_attach = false;
+        asleep_port(ui);
+        t = run_ticks(ui, t, 20);
+        CHECK(held::showing_held());
+        CHECK_EQ(ask_shown(ui, t, "stale").tag, false);
+    }
+    {   // asked, and the charger kept 3 A: the cable was not the limit, the tag goes for this attach; the action stays
+        Ui &ui = fresh_ui();
+        uint32_t t = 30000;
+        held_charger(ui, t, 20000, 3000, 65);
+        t = open_overview(ui, t);
+        const auto kept_read = [&](bool three_a) {
+            const int ends = g_stub.gap_ends;
+            CHECK_EQ(int(ui.present_cable({ctcable::Kind::Builtin, 1}, t)), int(Ui::PresentResult::Started));
+            if (three_a) g_stub.spoof_record[0x25] = uint8_t((g_stub.spoof_record[0x25] & ~0x60) | 0x20);   // cable VDO: 3 A
+            for (int i = 0; i < 60 && g_stub.gap_ends == ends; i++) ui.tick(t += 100);
+            g_stub.spoof_requests++;
+            for (int i = 0; i < 20; i++) ui.tick(t += 100);
+            settle(ui, t);
+            CHECK(!ui.present_active());
+            CHECK_STR(std::string(cp(ui).status_line()).c_str(), "Charger kept 3A");
+        };
+        kept_read(true);   // a 3 A identity proves nothing about the cable
+        CHECK_EQ(ctcable::facts(g_stub.spoof_record).max_ma, 3000);
+        CHECK_SHOWN(ask_shown(ui, t), true, true);
+        kept_read(false);
+        CHECK_SHOWN(ask_shown(ui, t, "kept"), false, true);
+        g_stub.session++;   // another attach: asked afresh
+        g_stub.caps.rx_count++;
+        t = run_ticks(ui, t, 5);
+        CHECK_SHOWN(ask_shown(ui, t), true, true);
+        emk_spoof::disarm();
+        g_stub.eekeep_user = {};
+    }
+    g_stub.ext.caps_ext = {};
 }
 
 // Opening the place pages never asks the charger anything: only Refresh does.
@@ -6436,6 +6587,7 @@ int main() {
         CHECK(h140 == h105);   // the top mode, never the PDP (user 2026-12-05)
     }
     test_present_read();
+    test_ask_for_5a_offers();
     test_charger_header_pd_label_matches_slice();
     test_charger_header_hero_matches_slice();
     test_refresh_refused_present_says_why();

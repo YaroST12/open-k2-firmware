@@ -879,12 +879,15 @@ var K2Kit = (function () {
     if (w) return "yes " + w + "W";
     return cap === null ? null : cap ? "capable" : "no";
   }
-  // The K2's CABLE 3A rule (rdintent::link_cable_limited) on the SPR list: nothing above 3 A, and PDO1's EPR bit or the SCEDB claim at
-  // least 10 W over the best offer. Offer shape only: the caller leaves out an inline link.
-  function cableLimited(pdos, meta) {
-    var p = pdos || [], best = maxOfferW(p) || 0, claim = meta ? Math.max(meta.epr_pdp_w || 0, meta.pdp_w || 0) : 0;
-    if (!p.length || p.some(function (x) { return (x.max_ma || 0) > 3000; })) return false;
-    return pdo1Bit(p, 23) === true || (claim > 0 && best > 0 && claim >= best + 10);
+  // The K2's Link rule (rdintent::link_cable) on the SPR list: "free", "ask" (offer "Ask for 5A/EPR offers") or "held" (offer it and
+  // tag CABLE 3A: PDO1's EPR bit, or a SCEDB claim above the 60 W of a 20 V 3 A top). Offer shape only: the caller leaves out inline.
+  function linkCable(pdos, meta) {
+    var p = pdos || [], claim = meta ? Math.max(meta.epr_pdp_w || 0, meta.pdp_w || 0) : 0, top = null;
+    if (!p.length || p.some(function (x) { return (x.max_ma || 0) > 3000; })) return "free";
+    if (pdo1Bit(p, 23) === true) return "held";
+    p.forEach(function (x) { if (x.type === "fixed" && (!top || x.max_mv > top.max_mv)) top = x; });
+    if (top && top.max_mv === 20000 && top.max_ma === 3000) return claim > 60 ? "held" : "ask";
+    return claim > (maxOfferW(p) || 0) ? "ask" : "free";
   }
   // The contract from PD_TRIGGER_STATUS: the K2's own (held, or standing after a release: the sink reads ready), or the one it saw
   // inline. null when there is none.
@@ -1017,7 +1020,7 @@ var K2Kit = (function () {
     sliceHtml: sliceHtml, itemRowsHtml: itemRowsHtml, verdictBandHtml: verdictBandHtml, trendRange: trendRange, trendSvg: trendSvg, kvHtml: kvHtml,
     sinkPdo: sinkPdo, pdoWordCell: pdoWordCell, twinNote: twinNote, TWIN_PROG_WORDS: TWIN_PROG_WORDS, TWIN_AVS_LATE: TWIN_AVS_LATE, twinListRows: twinListRows, twinGridLines: twinGridLines, twinDetailRows: twinDetailRows,
     lvl: lvl, isEprPdo: isEprPdo, pdoLabel: pdoLabel, pdoKind: pdoKind, pdoBody: pdoBody, kindOfWord: kindOfWord, kindBadgeHtml: kindBadgeHtml, kindTextHtml: kindTextHtml, fcBadgeHtml: fcBadgeHtml, fcTextHtml: fcTextHtml,
-    offerLabelHtml: offerLabelHtml, maxOfferHtml: maxOfferHtml, capsHtml: capsHtml, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, heroOfferW: heroOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText, cableLimited: cableLimited,
+    offerLabelHtml: offerLabelHtml, maxOfferHtml: maxOfferHtml, capsHtml: capsHtml, offerRows: offerRows, offerGridLines: offerGridLines, maxOffer: maxOffer, maxOfferW: maxOfferW, heroOfferW: heroOfferW, capsText: capsText, pdo1Bit: pdo1Bit, eprText: eprText, linkCable: linkCable,
     contractOf: contractOf, contractFill: contractFill, loadText: loadText, sessionNew: sessionNew, sessionAdd: sessionAdd, sessionRows: sessionRows,
     BUSY_DELAY_MS: BUSY_DELAY_MS, BUSY_MIN_MS: BUSY_MIN_MS, BUSY_LONG_MS: BUSY_LONG_MS, busyNew: busyNew, busyBegin: busyBegin, busyEnd: busyEnd,
     busyProgress: busyProgress, busyFail: busyFail, busyClear: busyClear, busyShown: busyShown, busyNextMs: busyNextMs, busyText: busyText, busyView: busyView, busyAttrs: busyAttrs

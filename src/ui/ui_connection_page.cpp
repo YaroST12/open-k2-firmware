@@ -568,7 +568,7 @@ void ConnectionPage::build_items() {
     a.drp_source = fusb302::source_is_drp();
     a.caps_valid = held::shown_caps().valid;
     a.cable_valid = held::cable_em().valid;
-    a.cable_limited = rdintent::link_cable_limited(held::shown_caps(), claim_w());
+    a.ask_5a = rdintent::link_cable(held::shown_caps(), claim_w()) != rdintent::LinkCable::Free;
     // The no-PD gate (ROADMAP 2026-11-10, Row C): with the settled verdict "no PD" a device on the line
     // cannot be identified. The alone path (a dual-role phone) is PD-capable and stays offered.
     a.pd_none = verdict_ == pd::PdVerdict::None && (facts_.inline_sink || facts_.sink_seen) && !a.alone;
@@ -786,11 +786,13 @@ void ConnectionPage::activate(const conn::Item &it, uint32_t now_ms) {
         case Ui::PresentResult::Started:
         case Ui::PresentResult::Comeback:
             enter_overview(tab_);
-            set_op(K2_R("Reading as EPR cable"), now_ms, 6000);
+            set_op(K2_R("Asking for 5A/EPR offers"), now_ms, 6000);
             break;
         case Ui::PresentResult::Inline: set_op(conn::kWhyLiveSink, now_ms); break;
         case Ui::PresentResult::Busy: set_op(K2_R("Busy, retry"), now_ms, 1500); break;
-        case Ui::PresentResult::Refused: set_op(emkra::refuse_footer(fusb302::ra_refusal()), now_ms); break;
+        case Ui::PresentResult::Refused:   // a K2 the charger powers on CC1 cannot put the Ra there: the driver was never asked
+            set_op(emkra::refuse_footer(fusb302::pin_rd() == 1 ? emkra::Refuse::PinnedRd : fusb302::ra_refusal()), now_ms);
+            break;
         }
         break;
     case conn::Act::Refresh:
@@ -1208,6 +1210,7 @@ struct TabData {
     // sink that sent the Request left. The slices show it grey with a LAST pill.
     bool stale_charger = false, stale_cable = false, stale_sink = false;
     bool req_ready = false;   // contract.ready or within the post-Ready PPS/AVS transition grace window
+    bool kept_3a = false;     // Ui::cable_kept_3a
 };
 
 // The Type-C row's VBUS: the un-averaged reading, 100 mV steps (the row's resolution), -1 when the
@@ -2249,7 +2252,8 @@ uint32_t charger_hero_mw(const TabData &d, std::span<const pd::Pdo> p, bool limi
         {   // the slice's rules: one hero and one version label on both views
             std::array<pd::Pdo, pd::kMaxPdos> all{};
             const std::span<const pd::Pdo> p = link_offers(caps, r.rows, all);
-            const bool lim = !d.in_use && !d.stale_charger && rdintent::link_cable_limited(caps, claim_w());
+            // Held at 3 A the EPR list is out of reach, kept after asking or not.
+            const bool lim = !d.in_use && !d.stale_charger && rdintent::link_cable(caps, claim_w()) == rdintent::LinkCable::Held;
             char hw[12];
             readout::short_watts(hw, charger_hero_mw(d, p, lim));
             id.head.put(hw);
@@ -2571,8 +2575,10 @@ void state_rows(SecOut &o, const Section &s, const StateRows &t, int slots) {
         s.add(lim.view(), Ident::Warn);
     }
 #endif
-    // The charger holds its offers at 3 A for the cable (the K2's own contract: inline the offers are the sink's business).
-    if (!f.inline_sink && !d.stale_charger && rdintent::link_cable_limited(caps, claim_w())) s.add(K2_P("CABLE 3A"), Ident::Warn);
+    // The charger holds its offers at 3 A for the cable (the K2's own contract: inline the offers are the sink's business). Asked
+    // with a 5 A identity and still at 3 A on this attach: the cable was not the limit.
+    if (!f.inline_sink && !d.stale_charger && !d.kept_3a && rdintent::link_cable(caps, claim_w()) == rdintent::LinkCable::Held)
+        s.add(K2_P("CABLE 3A"), Ident::Warn);
     const bool throttled = held::offer_throttled() && !d.stale_charger;
     if (throttled) s.add("PEAK", Ident::Ok);
     uint32_t max_ma = 0;
@@ -3018,6 +3024,7 @@ void ConnectionPage::fill_tab_data(void *tab_data, const MatchResult &r, const p
     // A detach (VBUS gone, charger asleep) ends the session: the held contract stays readable, grey with one LAST pill, on the
     // Overview slices and on the Charger / Device places alike, until the next attach.
     d.stale_charger = !link.attached() && r.caps_seen;
+    d.kept_3a = ctx_.ui->cable_kept_3a();
     d.stale_sink = link.sink_left() && r.request_seen && !d.k2_sink;
     d.req_ready = req_ready_ || fusb302::contract().ready;
 }
@@ -3193,7 +3200,7 @@ void ConnectionPage::row_fn(void *ctx, int index, bool focused, kit::RowSpec &ou
         if ((!it.enabled || it.caution) && it.why && it.why[0]) {
             strpack::assign_sv(out.note, it.why);
         } else if (it.act == conn::Act::ReadEpr) {
-            out.note = text::conn::kNoteReadEpr;
+            out.note = Ui::present_reboots() ? text::conn::kNoteReadEprSelf : text::conn::kNoteReadEpr;
         } else if (it.act == conn::Act::Details && p->tab_ == conn::Tab::Source) {
             out.note = text::conn::kNoteSpecOffers;
         } else if (it.act == conn::Act::ProbeLog) {

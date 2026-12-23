@@ -871,7 +871,7 @@ int main() {
         open_link(nu, ts, "link_compat_none");
         pd::set_fake(0);
 
-        // The cable-limited charger (Link "Read as EPR cable"): a Baseus 140 W on the bare top plug offers 3 A only, PDO1 EPR bit,
+        // The cable-limited charger (Link "Ask for 5A/EPR offers"): a Baseus 140 W on the bare top plug offers 3 A only, PDO1 EPR bit,
         // SCEDB PDP 100/140 W: the CABLE 3A pill and the best real offer as hero; the worst chip row with the PD limit armed; a spoof
         // presented that the charger still holds at 3 A; the read that worked (20 V 5 A, PPS 5 A, EPR 28 V and AVS); the Actions
         // with the read row on top. Frames: link_epr_bare, link_epr_bare_lim, link_epr_kept, link_epr_read, link_epr_actions.
