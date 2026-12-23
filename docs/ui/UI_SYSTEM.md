@@ -1033,7 +1033,7 @@ nothing asked reads `not asked`. An aborted read leaves `Inline: blocked` / `Cha
 
 The Source tab (the Charger place) leads with the offers. The logic is pure, in `include/k2/ui/offer_rows.hpp` (`test_offer_rows`).
 
-- The hero is the Source_Capabilities_Extended PDP (EPR PDP when set), else the best offer's watts. The sub-line counts the real offers (EPR survey
+- The hero is the largest offer of the live list in watts (the EPR list merged in; the SPR list only when the cable limits the link), never the Source_Capabilities_Extended PDP. The sub-line counts the real offers (EPR survey
   included, gap slots not) and the identity state.
 - PD (the SPR fixed offers), EPR, PPS and AVS follow, always in that order, each keyed by its kind badge (5.18). A kind with no PDO is a dim `none` under a grey badge
   (EPR on an EPR-capable charger whose list was not read shows the survey word).
