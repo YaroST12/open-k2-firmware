@@ -174,7 +174,8 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
   `Wake`; **verified on hardware** 2026-12-23, 1.4.3-212, same setup).
 - ~~**A charger test stopped in a legacy row took 8 s to end and read "source lost"**~~ (2026-12-23, 48 V K2, 1.4.3-212, a Thunderbolt 3
   dock that drops VBUS 1.0 s after the Stop): the release waited for 5 V, `pd attach` was refused busy meanwhile. **Fixed** 68f3915b (ends
-  2 s after the Stop, as cancelled; host-tested, **not verified on hardware**).
+  2 s after the Stop, as cancelled; **verified on hardware** 2026-12-23, 1.4.3-214, same setup: stopped at step 4 of 17, `stopped
+  (cancelled)` after 2.7 s, the next `pd attach` got 5 V 3 A).
 - ~~**The host render drivers cut a long `K2_DUMP` path**~~ (seen 2026-12-23): under a directory of about 90 characters file names
   lost their tail and frames overwrote each other without a word (3459 files instead of 3846). **Fixed** 176cc97e: every test's
   dump path buffer is 4096 bytes and `tests/test_dump_paths.py` refuses a shorter one.
