@@ -204,8 +204,65 @@ static void hv_lock_guard() {
     CHECK(e.state() != State::Negotiating && e.state() != State::Active);
 }
 
+// A charger that cuts its output in the middle of the scan (VID 0x2717, 65 W, at the AFC step after the SCP exit,
+// 2026-12-22) and comes back: the scan waits, asks that step again and runs the rest.
+static void source_cut_waits_and_goes_on() {
+    FakeCharger c;
+    Engine e(c);
+    Scanner s(e, c);
+    CHECK(s.start(true) == Fail::None);
+    for (int i = 0; i < 200000 && s.step() != 2; i++) run(c, e, s, 1);
+    CHECK(s.step() == 2);                        // AFC
+    run(c, e, s, 30);
+    c.cut_until = c.now + 3000;
+    run(c, e, s, 2000);
+    CHECK(s.running() && s.fail() == Fail::None);
+    run(c, e, s, 400000);
+    CHECK(s.done());
+    CHECK(s.results().size() == kScanSteps);
+    CHECK(find(s, Proto::Afc) && find(s, Proto::Afc)->outcome == Outcome::Accepted);
+    CHECK(find(s, Proto::Qc2) && find(s, Proto::Qc2)->outcome == Outcome::Accepted);
+}
+
+// The same step cuts the output a second time: it is that step's result, and the scan goes on.
+static void a_step_that_cuts_twice_is_rejected() {
+    FakeCharger c;
+    Engine e(c);
+    Scanner s(e, c);
+    CHECK(s.start(true) == Fail::None);
+    int cuts = 0;
+    for (std::uint32_t i = 0; i < 400000 && s.running(); i++) {
+        if (s.step() == 2 && e.state() == State::Negotiating && c.now >= c.cut_until) { c.cut_until = c.now + 500; cuts++; }
+        run(c, e, s, 1);
+    }
+    CHECK(cuts == 2);
+    CHECK(s.done());
+    CHECK(s.results().size() == kScanSteps);
+    const ScanResult* afc = find(s, Proto::Afc);
+    CHECK(afc && afc->outcome == Outcome::Rejected && afc->reason == Fail::SourceLost);
+}
+
+// Not back within kScanRecoverMs: the scan ends as source lost.
+static void source_gone_ends_the_scan() {
+    FakeCharger c;
+    Engine e(c);
+    Scanner s(e, c);
+    CHECK(s.start(true) == Fail::None);
+    run(c, e, s, 200);
+    c.cut_until = c.now + 1000000;
+    run(c, e, s, 9000);
+    CHECK(s.running());
+    run(c, e, s, 1500);
+    CHECK(!s.running() && !s.done());
+    CHECK(s.fail() == Fail::SourceLost);
+    CHECK(e.state() == State::Idle);
+}
+
 int main() {
     hv_lock_guard();
+    source_cut_waits_and_goes_on();
+    a_step_that_cuts_twice_is_rejected();
+    source_gone_ends_the_scan();
     order_and_refusals();
     inline_guard();
     qc_only_charger();

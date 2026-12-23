@@ -103,8 +103,10 @@ struct FakeCharger : k2::fc::Env {
     std::uint32_t reset_until = 0;
 
     std::uint32_t now_ms() override { return now; }
+    std::uint32_t cut_until = 0;   // the charger cuts its own output until then
     int vbus_mv() override {
         if (!vbus_known) return -1;
+        if (now < cut_until) return 0;
         if (now >= apply_at) {
             const int rate = down_slew_mv_per_s > 0 && vbus > vbus_pending ? down_slew_mv_per_s : slew_mv_per_s;
             if (rate > 0 && (continuous || scp_on)) {

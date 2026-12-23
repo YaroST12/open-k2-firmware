@@ -1520,6 +1520,30 @@ static void test_fc_pd_exit_session_change_goes_on() {
     CHECK_EQ(g_stub.fc_stops, 1);
 }
 
+// A charger that cuts its own output mid-scan drops CC and comes back as a new attach session: the scan waits for it
+// (fc::Scanner), so the page keeps the run. A scan that gives up says the charger was lost.
+static void test_fc_scan_outlives_a_session_change() {
+    Ui ui; g_stub = {};
+    g_stub.pm_online = true; g_stub.pm.vbus_mv = 5000;
+    ui.init(0); ui.tick(6000);
+    uint32_t t = 6100;
+    open_trigger(ui, t);
+    press(ui, Button::Minus, ButtonEvent::Short, t += 100);    // QC2 -> SCAN
+    for (int i = 0; i < 3; i++) press(ui, Button::Ok, ButtonEvent::Short, t += 100);
+    CHECK_EQ(g_stub.fc_scans, 1);
+    g_stub.fc_scanning = true;
+    ui.tick(t += 100);
+    ++g_stub.session;                                          // the cut's detach
+    ui.tick(t += 100);
+    CHECK_EQ(g_stub.fc_stops, 0);
+    g_stub.fc_scanning = false;                                // not back in time
+    g_stub.fc_scan_fail = int(fc::Fail::SourceLost);
+    ui.tick(t += 100);
+    CHECK_EQ(g_stub.fc_stops, 1);
+    for (int i = 0; i < 24; i++) ui.tick(t += 100);             // the release measures 5 V and ends
+    CHECK_STR(std::string(ui.context().toast.view()).c_str(), trig::fail_long(fc::Fail::SourceLost));
+}
+
 // A PD exit that refuses (VBUS stayed up, a load showed up) ends Idle with its reason: the page says so, never a silent drop.
 static void test_fc_pd_exit_refusal_shown() {
     Ui ui; g_stub = {};
@@ -4295,6 +4319,7 @@ int main() {
     test_trigger_scan();
     test_fc_session_change_stops_running();
     test_fc_pd_exit_session_change_goes_on();
+    test_fc_scan_outlives_a_session_change();
     test_fc_pd_exit_refusal_shown();
     test_fc_retarget_refuses_new_load();
     test_diag_model_row();

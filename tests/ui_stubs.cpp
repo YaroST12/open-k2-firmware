@@ -1266,7 +1266,7 @@ link::Reason guard_reason() { return g_stub.fc_guard_none ? link::Reason::None :
 bool pd_exit_active() { return g_stub.fc_pd_exit; }
 bool scan_done() { return g_stub.reader_scanner && g_stub.reader_scanner->done(); }
 std::size_t scan_step() { return g_stub.reader_scanner ? g_stub.reader_scanner->step() : static_cast<std::size_t>(g_stub.fc_scan_step); }
-Fail scan_fail() { return g_stub.reader_scanner ? g_stub.reader_scanner->fail() : Fail::None; }
+Fail scan_fail() { return g_stub.reader_scanner ? g_stub.reader_scanner->fail() : static_cast<Fail>(g_stub.fc_scan_fail); }
 std::span<const fc::ScanResult> scan_results() { return g_stub.reader_scanner ? g_stub.reader_scanner->results() : std::span<const fc::ScanResult>(g_stub.fc_scan_res); }
 Status status() {
     g_status.state = static_cast<State>(g_stub.fc_state);

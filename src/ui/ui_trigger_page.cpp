@@ -228,9 +228,10 @@ void TriggerPage::poll() {
     const auto state = status.state;
     const bool running = fctrig::scan_running() || state == fc::State::Active || state == fc::State::Negotiating;
     // The FC request leaving the K2's own PD session detaches and re-attaches the charger itself: that new session is no source lost.
-    const bool lost = id != session_ && !fctrig::pd_exit_active();
+    // Nor while a scan runs: it waits out a charger's own VBUS cut, which drops CC, and judges the loss itself.
+    const bool lost = id != session_ && !fctrig::pd_exit_active() && !fctrig::scan_running();
     if (dirty_ && (lost || state == fc::State::Failed || (was_running_ && !running))) {
-        if (lost) refused_ = fc::Fail::SourceLost;
+        if (lost || (show_scan_ && fctrig::scan_fail() == fc::Fail::SourceLost)) refused_ = fc::Fail::SourceLost;
         else if (state == fc::State::Failed || status.fail != fc::Fail::None) refused_ = status.fail;   // also a refused PD exit (Idle)
         ctx_.ui->stop_fc(ctx_.now);
         model_.cancel();

@@ -30,6 +30,9 @@ inline constexpr std::array<Proto, kScanSteps> kScanOrder = {Proto::Fcp, Proto::
 inline constexpr int kScanMaxMv = 9000;      // highest voltage any step asks for
 inline constexpr int kScanQc3Mv = 6000;      // proves the continuous QC3 mode without going to 9 V
 inline constexpr int kScanMinSourceMv = 4000;
+// A charger that cuts its own output mid-scan has this long to be back at 5 V (the charger test's bound), and steady there for
+// kScanBackSettleMs before the next handshake.
+inline constexpr std::uint32_t kScanRecoverMs = 10000, kScanBackSettleMs = 1000;
 
 int scan_target_mv(Proto p);
 
@@ -52,7 +55,8 @@ public:
     std::span<const ScanResult> results() const { return {res_.data(), done_n_}; }
 
 private:
-    enum class Phase : std::uint8_t { Off, Running, Hold, Return };
+    enum class Phase : std::uint8_t { Off, Running, Hold, Return, Lost, Back };   // Lost / Back: the source cut VBUS
+    void source_cut(std::uint32_t now);
     void begin_step();
     void finish_step(Outcome o, int mv, Fail reason = Fail::None);
 
@@ -62,6 +66,7 @@ private:
     bool done_ K2_BSS_INIT(false);
     bool allow_inline_ K2_BSS_INIT(false);
     Fail fail_ K2_BSS_INIT(Fail::None);
+    std::uint8_t cut_mask_ K2_BSS_INIT(0);   // bit per step: it cut VBUS once already
     std::size_t step_ K2_BSS_INIT(0), done_n_ K2_BSS_INIT(0);
     std::array<ScanResult, kScanSteps> res_ K2_BSS_ZERO;
     std::uint32_t t_ms_ K2_BSS_INIT(0), step_ms_ K2_BSS_INIT(0);

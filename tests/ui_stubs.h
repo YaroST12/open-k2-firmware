@@ -294,6 +294,7 @@ struct StubState {
     bool fc_pd_exit = false;     // fctrig::pd_exit_active: the FC request is leaving the K2's own PD session (the attach session changes)
     bool fc_guard_none = false;  // fctrig::guard_reason: the PD exit's own PD-silent attach reads as no contract
     int fc_scan_step = 0;
+    int fc_scan_fail = 0;        // k2::fc::Fail returned by fctrig::scan_fail()
     k2::ufcs::Tuner ufcs_tuner{};            // fctrig::ufcs_tuner(): the stub's RAM tuner
     bool ufcs_probe_run = false;             // fctrig::ufcs_probe_running(): a probe "runs" until the test clears it
     int ufcs_probe_starts = 0, ufcs_probe_stops = 0;
