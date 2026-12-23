@@ -40,8 +40,9 @@
 namespace k2::rdintent {
 
 // Rescan: the Connection page's Refresh had to cycle CC on a self-powered K2 (the source did not answer a Get_Source_Cap). The cycle
-// drops VBUS, the K2 dies and comes back cold. The comeback keeps its Rd (either pin) and lands on the page again. It carries no
-// identity, and it is never a charger-test resume (that is the run journal's business, not the marker's).
+// drops VBUS, the K2 dies and comes back cold. The comeback keeps its Rd (either pin) and lands on the page again. It carries an
+// identity only for the Link's presented read (rescan::present, the Ra and so CC2), and it is never a charger-test resume (that is
+// the run journal's business, not the marker's).
 enum class IntentKind : std::uint8_t { None = 0, Session = 1, Reattach = 2, Rescan = 3, EmarkerRead = 4 };
 
 struct Intent {
@@ -78,9 +79,7 @@ constexpr Intent decode(const std::array<std::uint8_t, kSize>& r) {
     const ctcable::Choice c{static_cast<ctcable::Kind>(r[6]), static_cast<std::uint16_t>(r[7] | (r[8] << 8))};
     if (!ctcable::valid(c)) return {};
     if (c.kind != ctcable::Kind::Off && r[5] != 2) return {};
-    if (c.kind != ctcable::Kind::Off &&
-        (r[4] == static_cast<std::uint8_t>(IntentKind::Rescan) || r[4] == static_cast<std::uint8_t>(IntentKind::EmarkerRead)))
-        return {};   // rescan and e-marker read carry no identity
+    if (c.kind != ctcable::Kind::Off && r[4] == static_cast<std::uint8_t>(IntentKind::EmarkerRead)) return {};   // e-marker read: none
     return {static_cast<IntentKind>(r[4]), r[5], ctcable::canonical(c)};
 }
 

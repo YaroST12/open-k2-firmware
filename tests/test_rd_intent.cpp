@@ -365,8 +365,11 @@ void test_the_rescan_kind() {
     CHECK_EQ(encode(kRescan2) == rescan2, 1);
     CHECK_EQ(decode(rescan2) == kRescan2, 1);
     CHECK_EQ(decode(encode(kRescan1)) == kRescan1, 1);
-    // no identity rides in it, no unknown kind after it
-    CHECK_EQ(decode(encode({IntentKind::Rescan, 2, kB2})) == kNone, 1);
+    // The Link's presented read on a K2 the charger powers (rescan::present) rides an identity: it must survive the flash record, or the
+    // K2 reads its own marker back as none and refuses the cycle. No unknown kind after it.
+    CHECK_EQ(decode(encode({IntentKind::Rescan, 2, kB2})) == (Intent{IntentKind::Rescan, 2, kB2}), 1);
+    CHECK_EQ(decode(encode({IntentKind::Rescan, 1, kB2})) == kNone, 1);   // the Ra sits on CC1
+    CHECK_EQ(int(boot_mode(bootmode::Mode::Plain, false, {IntentKind::Rescan, 2, kB2})), int(bootmode::Mode::PlusRdCc2));
     CHECK_EQ(decode(encode({IntentKind::Rescan, 0, kOff})) == kNone, 1);
     constexpr Intent kEmk1{IntentKind::EmarkerRead, 1, kOff};
     constexpr Intent kEmk2{IntentKind::EmarkerRead, 2, kOff};
