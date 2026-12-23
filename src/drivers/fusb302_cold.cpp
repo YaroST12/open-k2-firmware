@@ -820,7 +820,7 @@ LineTrial line_trial() {
     t.moves = g_st.linefb.moves();
     t.live = g_st.active_cc != 0 && g_st.linefb.live(systick::millis());
     t.line = t.live ? g_st.active_cc : 0;
-    t.cut = g_st.active_cc != 0 ? g_st.cut.held() : 0;
+    t.cut = g_st.active_cc != 0 && (g_st.sw0 & (kPdwn1 | kPdwn2)) != 0 ? g_st.cut.held() : 0;   // "Rd held": only with an Rd on
     return t;
 }
 

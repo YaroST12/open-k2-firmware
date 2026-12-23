@@ -5829,6 +5829,11 @@ static void sp_hold_check(bool idle_wake) {
     CHECK_EQ(int(fusb302::line_trial().cut), int(s.line));   // the held line, for the UI and `pd status`
     CHECK_EQ(fusb302::line_trial().live, false);
     CHECK_EQ(usb_has("dark attach"), false);                 // the idle wake never takes a held line (kDarkAttachMs is 3 s)
+    fusb302::rd_for_run(false);                               // the Rd goes off with the line still attached: nothing is held
+    for (int i = 0; i < 300 && fusb302::own_rd(); i++) { g_ms += 20; fusb302::poll(); fusb302::service(); }
+    CHECK_EQ(int(fusb302::active_cc()), int(s.line));
+    CHECK_EQ(fusb302::own_rd(), false);
+    CHECK_EQ(int(fusb302::line_trial().cut), 0);
     fusb302::set_idle_wake(false);
     dp_end();
     CHECK_EQ(int(fusb302::line_trial().cut), 0);
