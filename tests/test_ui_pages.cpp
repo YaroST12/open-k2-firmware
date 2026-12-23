@@ -2688,14 +2688,14 @@ static void test_detail_is_live_while_home_holds_last() {
         return h;
     };
     CHECK_EQ(count(16, 0, 224, 240, kStale), 0);                         // no frozen grey, no LAST pill
-    // Readings holds no line volts (the Lines view does, user 2026-12-05 Q6 B): six receipt rows, kBg below them (y 191..).
-    CHECK_EQ(count(16, 192, 224, 240, kBg), (224 - 16) * (240 - 192));
+    // Readings holds no line volts (the Lines view does, user 2026-12-05 Q6 B): seven receipt rows, kBg below them (y 215..).
+    CHECK_EQ(count(16, 216, 224, 240, kBg), (224 - 16) * (240 - 216));
     a.cc1_mv = 3300; a.cc2_mv = 0; a.dp_mv = 600; a.dm_mv = 600;        // a charger's Rp appears: only the Lines view moves
     g_stub.adc = a;
     ui.tick(83000);
     ui.tick(83200);
     settle(ui, 83200);
-    CHECK_EQ(count(16, 192, 224, 240, kBg), (224 - 16) * (240 - 192));    // no line cell appears under the receipt
+    CHECK_EQ(count(16, 216, 224, 240, kBg), (224 - 16) * (240 - 216));    // no line cell appears under the receipt
     CHECK_EQ(count(16, 0, 224, 240, kStale), 0);
     ui.on_button(Button::Ok, ButtonEvent::Short, 83250);                // entered, + the Lines view: it follows the lines live
     ui.on_button(Button::Plus, ButtonEvent::Short, 83260);
@@ -3901,6 +3901,35 @@ static void test_lines_numbers_entered_renders() {
     }
 }
 
+// Numbers > Readings holds the longest USB and Alt values whole in every rotation (a cut fails test_report).
+static void test_numbers_usb_alt_whole() {
+    struct { usblink::Family family; std::uint32_t mbps; bool dp; usblink::Tbt tbt; } static const kLinks[] = {
+        {usblink::Family::Usb32, 10000, true, usblink::Tbt::Tbt3},    // "3.2 Gen2 10G", "DP 4-lane, TB3/4"
+        {usblink::Family::Usb32, 5000, true, usblink::Tbt::Tbt5},     // "3.2 Gen1 5G", "DP 4-lane, TBT5"
+        {usblink::Family::Usb4v2, 80000, false, usblink::Tbt::None},  // "USB4v2 80G"
+    };
+    for (int rot = 0; rot < 4; rot++) {
+        int n = 0;
+        for (const auto &k : kLinks) {
+            Ui &ui = fresh_ui();
+            uint32_t t = 41000;
+            g_stub.ul.family = k.family;
+            g_stub.ul.mbps = k.mbps;
+            g_stub.ul.conf = usblink::Confidence::Negotiated;
+            g_stub.ul.dp = g_stub.ul.dp_4lane = k.dp;
+            g_stub.ul.tbt = k.tbt;
+            ui.set_rotation(uint8_t(rot), t);
+            ui.goto_page(static_cast<uint8_t>(Page::Detail), t += 100);
+            for (int i = 0; i < 4; i++) ui.tick(t += 100);
+            t = settle(ui, t);
+            char name[24];
+            std::snprintf(name, sizeof name, "numbers_usb%d", n++);
+            dump_ui(name, rot);
+        }
+    }
+    g_stub.ul = {};
+}
+
 static void test_strip_fix_renders() {
     if (!std::getenv("K2_DUMP")) return;
     for (int rot = 0; rot < 4; rot++) {
@@ -4102,6 +4131,7 @@ int main() {
     test_pd_limit_renders();
     test_strip_fix_renders();
     test_lines_numbers_entered_renders();
+    test_numbers_usb_alt_whole();
     test_list_end_renders();
     test_pd_limit_live_contract_resets_then_arms();
     test_pd_limit_confirm_window();
