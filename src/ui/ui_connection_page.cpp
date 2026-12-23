@@ -3060,7 +3060,8 @@ bool ConnectionPage::paint_overview(const MatchResult &r, const pd::SourceCaps &
     // The contract at its fixed place, its own signature: a reading repaints this box alone.
     int16_t h = 0;
     sec_y_[4] = kPinY;
-    if (!kit::paint_section(ctx_.content, kBuild[3], &x, kPinY, false, stale[3], h, slice_sig_[3], ctx_.budget)) return false;
+    if (!kit::paint_section(ctx_.content, kBuild[3], &x, kPinY, false, stale[3], h, slice_sig_[3], ctx_.budget, false, &contract_))
+        return false;
     g_conn_body_passes++;
     return true;
 }

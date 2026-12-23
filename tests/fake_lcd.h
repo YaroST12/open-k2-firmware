@@ -46,6 +46,19 @@ void lcd_census_label(const char *label);   // must outlive the run (a string li
 void lcd_census_frame();
 void lcd_census_dump(std::FILE *out);       // CENSUS / FRAMES lines (stack offsets into the binary), then clears
 
+// Wire meter (tests/test_ui_redraw.cpp): what the driver put on the wire, frame by frame. A frame is what the caller closes with
+// lcd_wire_frame() (one tick, or the ticks of one paint pass). sent: pixels on the wire; same: the panel already showed that
+// colour; twice: the pixel had been written earlier in this frame; waste: same or twice; flash: pixels that showed, inside a
+// frame, a colour that is neither what they had before it nor what they have after it (a wipe, an erase-then-draw).
+struct WireUse {
+    unsigned long long sent = 0, same = 0, twice = 0, waste = 0, flash = 0, windows = 0;
+};
+void lcd_wire_meter(bool on);   // on: forgets the frame in the making
+// K2_WIRE_TRACE=1: the wasted pixels by the call stack of their stream window, as TRACE lines for tools/overdraw_where.py
+// (its "rewritten" column is the waste here). Prints and clears.
+void lcd_wire_trace_dump(const char *label);
+WireUse lcd_wire_frame();       // the frame since the last call
+
 // Optional paint timing, off (nullptr) for every test but the world replay (tests/test_world_replay.cpp). When set, the fake
 // spends virtual time the way src/drivers/lcd.cpp did before its queue (wire_queue.hpp), an upper bound of what it takes now: runs of kDmaMinPixels or more go out by "DMA" (a fill
 // returns with its transfer in flight, the next call waits for it), the idle hook runs on the driver's elapsed-time cadence

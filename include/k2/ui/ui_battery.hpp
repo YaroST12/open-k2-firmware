@@ -83,6 +83,7 @@ private:
     bool full_ = true;                 // the next paint lays the identity block whole
     K2_BSS_OBJ(Elem, foot_);           // footer element cache (draw_footer_cached)
     StrBuf<28> pill_;                  // the toast pill on screen (empty = none): a change repaints the rows under the old one
+    bool pill_up_ = false;             // it is on the panel (false after invalidate: draw it again)
 };
 
 }  // namespace k2

@@ -675,6 +675,7 @@ private:
     bool pop_to(unsigned keep_depth, uint32_t now_ms);
     void draw_opp_slot(unsigned slot);
     bool opp_shown(unsigned slot) const;   // the rail slot on the panel is up to date
+    void paint_opp(unsigned i, const Surface &s, PanelEdge opp_edge, TextDir dir, const kit::OppCell &c, uint32_t sig);
     void draw_toast_overlay(uint32_t now_ms);
     bool restore_under_toast();   // false: only the band was wiped (no page repaint queued)
     void draw_release_notice();   // the toast notices every page shares, and the battery recorder's running dot
@@ -837,6 +838,8 @@ private:
     uint64_t paint_px0_ K2_BSS_INIT(0);
     uint32_t slot_sig_[4] K2_BSS_ZERO;
     uint32_t opp_sig_[4] K2_BSS_ZERO;           // what each slot of the strip and the rail shows on the panel now; 0 = not known
+    struct RailText { uint32_t layout; char value[8]; };
+    RailText opp_text_[3] K2_BSS_ZERO;          // the readings on the rail now (slots 1..3), and all but them as one signature
     static constexpr uint32_t kChromeKeepMs = 60'000;
     uint32_t chrome_ms_ K2_BSS_INIT(0);         // both drawn from scratch
     bool chrome_covered_ K2_BSS_INIT(false);    // the page on the panel draws over both (hides_strip)

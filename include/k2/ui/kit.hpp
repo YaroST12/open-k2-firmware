@@ -107,7 +107,9 @@ struct OppCell {
 // Draws one slot (0..3) of the Opposite Telemetry Rail on its own surface `s` (single-pass via fill_except). A cell with a
 // `link` keeps kLinkIconPx + 2 px of its far end for the icon (turned with the text on a side rail); its text centres in the
 // rest and drops the tag's trailing space before it would drop the value.
-void draw_opp_slot(const Surface &s, PanelEdge opp_edge, TextDir dir, unsigned slot, const OppCell &cell);
+// `was`: the cell on the panel differs from this one in its value's characters only (empty: paint the whole cell).
+void draw_opp_slot(const Surface &s, PanelEdge opp_edge, TextDir dir, unsigned slot, const OppCell &cell,
+                   std::string_view was = {});
 
 // A text line of a ground: its origin, font, text and ink (the bg is the ground's).
 struct TextRun {
@@ -518,7 +520,7 @@ public:
 
 private:
     friend bool paint_section(const Surface &, void (*)(Section &, SecOut &, const void *), const void *, int16_t, bool, bool,
-                              int16_t &, uint32_t &, PaintBudget *, bool);
+                              int16_t &, uint32_t &, PaintBudget *, bool, uint32_t *);
     const Surface *c_ = nullptr;   // null: the hash pass
     bool dim_ = false;             // the section's grey (stale) rows
     uint32_t h_ = 0;
@@ -528,10 +530,11 @@ private:
 };
 using SecBuild = void (*)(Section &s, SecOut &o, const void *ctx);
 constexpr int16_t kPlaceListY = kIdY + section_h(2);   // under an identity section (heading, headline, line)
+// `head` (a section whose reading moves, the Link contract box) holds its heading's hash: while that stands only the rows paint.
 // Builds the section (`stale`: make_stale after the build) and paints it at y when its content, place, size or focus moved
 // from `sig` (or `full`); h = its height. False: the budget ran out, nothing painted.
 bool paint_section(const Surface &c, SecBuild fn, const void *ctx, int16_t y, bool focused, bool stale, int16_t &h,
-                   uint32_t &sig, PaintBudget *bg, bool full = false);
+                   uint32_t &sig, PaintBudget *bg, bool full = false, uint32_t *head = nullptr);
 // An identity as a two-row section at y (kIdY: a place's band), painted when it moved from `sig` (or `full`).
 bool paint_ident(const Surface &c, const Ident &id, bool full, uint32_t &sig, PaintBudget *bg = nullptr, int16_t y = kIdY);
 // Initialises n value cells (white on kBg) at the layout's value box of each row.
@@ -544,9 +547,9 @@ void kv_cells(const Surface &s, const KvLayout &l, Field *cells, int n, const ui
 void kv_ground(const Surface &s, const KvLayout &l, const char *const *labels, int n, const uint8_t *chars = nullptr, uint32_t marks = 0);
 // One static key/value row at y (no cache): the key at label_x, the value clipped to the box, then the hairline.
 // `ours`: the value is firmware text (fit_text: a cut fails the host gate); default false = it may be a name or a vendor string
-// (fit_data: cut by design, only counted).
+// (fit_data: cut by design, only counted). `units` follows the value, each run in its unit colour.
 void kv_row(const Surface &s, const KvLayout &l, int16_t y, std::string_view key, std::string_view value, uint16_t value_color,
-            bool ours = false K2_TRUNC_DECL);
+            bool ours = false, std::string_view units = {} K2_TRUNC_DECL);
 
 // ---- AlertBand -----------------------------------------------------------------------------------------------------------
 // Full-width band, kCaution or kError fill: a 20 px black triangle and the word in S24 (black ink). Short lines below it
@@ -780,7 +783,7 @@ public:
     void bind(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h);   // the box in logical coordinates; repaints whole
     void set(const BarModel &m);          // a new scale counts in rescales()
     void needle(int mv, uint16_t ink);    // the live reading, -1 = none
-    int paint(int budget_px);             // the whole bar when it changed and budget_px covers it; returns the pixels painted
+    int paint(int budget_px);             // what changed (the needle's columns, or the bar) when budget_px covers it; returns the pixels
     bool pending() const { return sig() != shown_; }
     void invalidate() { shown_ = 0; }     // something else painted over the box (a toast's erase)
     unsigned rescales() const { return rescales_; }
@@ -788,6 +791,9 @@ public:
 
 private:
     uint32_t sig() const;
+    uint32_t scale_sig() const;           // the scale, the band and the ticks: all but the needle
+    uint32_t look_ = 0;                   // scale_sig() on the panel
+    int16_t at_ = -kNeedleW;              // the needle's column there
     Surface surf_{};
     int16_t x_ = 0, y_ = 0, w_ = 0, h_ = 0;
     BarModel m_{};

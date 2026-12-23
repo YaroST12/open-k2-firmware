@@ -235,7 +235,8 @@ void draw_key_slot(const Surface &s, PanelEdge edge, TextDir dir, unsigned slot,
     }
 }
 
-void draw_opp_slot(const Surface &s, PanelEdge opp_edge, TextDir dir, unsigned slot, const OppCell &cell) {
+void draw_opp_slot(const Surface &s, PanelEdge opp_edge, TextDir dir, unsigned slot, const OppCell &cell,
+                   std::string_view was) {
     if (s.w <= 0 || s.h <= 0) return;
     {
         uint16_t by = static_cast<uint16_t>(s.y), bh = static_cast<uint16_t>(s.h);
@@ -256,6 +257,7 @@ void draw_opp_slot(const Surface &s, PanelEdge opp_edge, TextDir dir, unsigned s
     // Inner divider (1 px along content-facing edge) + the 1 px rule across the cell: after the masthead, before slots 2 and 3.
     Box body{0, 0, s.w, s.h};
     auto fill_uv = [&](int16_t u, int16_t v, int16_t lu, int16_t lv, uint16_t col) {
+        if (!was.empty()) return;   // (the rules are on the panel)
         if (vertical) gfx_fill(s, v, u, lv, lu, col);
         else gfx_fill(s, u, v, lu, lv, col);
     };
@@ -338,6 +340,10 @@ void draw_opp_slot(const Surface &s, PanelEdge opp_edge, TextDir dir, unsigned s
         link_box = vertical ? Box{ac, oa, kLinkIconPx, kLinkIconPx} : Box{oa, ac, kLinkIconPx, kLinkIconPx};
         holes[nh++] = link_box;
     }
+    // Only the reading's digits moved: the ground, the tag and the icon are on the panel already.
+    if (!was.empty() && val_v.size() == cell.value.size() &&
+        gfx_text_change(s, kLabelFont, val_box.x, val_box.y, was, val_v, cell.value_color, bg, vertical, dir))
+        return;
     if (active_mast) {   // close the border where the body meets the cell's edge (divider and end rule are already kFocus)
         if (body.x == 0) { gfx_fill(s, 0, body.y, 1, body.h, kFocus); body.x = 1; body.w--; }
         if (body.x + body.w == s.w) { gfx_fill(s, static_cast<int16_t>(s.w - 1), body.y, 1, body.h, kFocus); body.w--; }

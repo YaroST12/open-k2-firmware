@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "k2/battery/battery_hw.hpp"
+#include "k2/core/paint_meter.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/ui/qrshare.hpp"
 #include "k2/ui/trunc.hpp"
@@ -158,6 +159,7 @@ void BatteryPage::draw_static() {
 void BatteryPage::invalidate() {
     foot_.invalidate();
     full_ = true;
+    pill_up_ = false;
     ctx_.rows.invalidate();
 }
 
@@ -309,7 +311,8 @@ void BatteryPage::update(uint32_t now_ms) {
     }
     const bool pill = tone != FooterTone::Info && !f.view().empty();
     // A pill floats over the rows and a new one never covers the old one's ends: repaint the rows under it first.
-    if (!pill ? !pill_.view().empty() : pill_.view() != f.view()) {
+    const bool changed = !pill ? !pill_.view().empty() : pill_.view() != f.view();
+    if (changed) {
         if (!pill_.view().empty()) {
             const int16_t gap = kit::list_end(kit::kPlaceListY);   // under the list nothing else paints
             gfx_fill(ctx_.content, 0, gap, ctx_.content.w, static_cast<int16_t>(kFooterY - gap), kBg);
@@ -322,7 +325,9 @@ void BatteryPage::update(uint32_t now_ms) {
     ctx_.rows.set_count(count());
     ctx_.rows.select(sel_);
     ctx_.rows.draw(now_ms, ctx_.budget);
-    if (pill) draw_toast(ctx_.content, tone, f.view());
+    // Drawn when new, and again only over paint that crossed it.
+    if (pill && (changed || !pill_up_ || paint::meter.watch_hit())) draw_toast(ctx_.content, tone, f.view());
+    pill_up_ = pill;
 }
 
 // ---- events ---------------------------------------------------------------------------------------------------------------
