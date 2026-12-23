@@ -54,7 +54,7 @@ static emlib::Entry saved(unsigned seq) {
 }
 static void dump(const char* name) {
     if (const char* d = std::getenv("K2_DUMP")) {
-        char p[256]; std::snprintf(p, sizeof p, "%s/k2_ctframe_%s.panel", d, name);
+        char p[4096]; std::snprintf(p, sizeof p, "%s/k2_ctframe_%s.panel", d, name);
         if (FILE* f = fopen(p, "wb")) { fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); fclose(f); }
     }
 }

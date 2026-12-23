@@ -328,7 +328,7 @@ void test_details_kind_badges() {
             for (int k = 1; k < 5; k++) n[k] += g_panel[i] == kit::kKindFill[k];
         CHECK_EQ(n[1] + n[2] + n[3] + n[4], 0);   // no kind fill anywhere
         if (const char *dir = std::getenv("K2_DUMP")) {
-            char path[256];
+            char path[4096];
             std::snprintf(path, sizeof path, "%s/k2_twin_details_grid_rot%d.panel", dir, r);
             if (FILE *fp = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, fp); std::fclose(fp); }
         }
@@ -351,7 +351,7 @@ void test_details_bank_pdp() {
     step(ui, 50);
     auto dump = [&](const char *what, int rot) {
         if (const char *dir = std::getenv("K2_DUMP")) {
-            char path[256];
+            char path[4096];
             std::snprintf(path, sizeof path, "%s/k2_twin_bank_%s_rot%d.panel", dir, what, rot);
             if (FILE *fp = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, fp); std::fclose(fp); }
         }
@@ -639,7 +639,7 @@ void test_learn_inline_hint() {
     CHECK_STR(note_of(ui, 0).c_str(), "Best inline: K2 on a charger");
     auto dump = [](const char *what) {
         if (const char *dir = std::getenv("K2_DUMP")) {
-            char path[256];
+            char path[4096];
             std::snprintf(path, sizeof path, "%s/k2_twin_learn_%s.panel", dir, what);
             if (FILE *fp = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, fp); std::fclose(fp); }
         }

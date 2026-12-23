@@ -84,7 +84,7 @@ std::array<Col, 204> trace() {
 void dump(const char *name, int rot) {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
-    char p[512];
+    char p[4096];
     std::snprintf(p, sizeof p, "%s/k2_ripple_%s_r%d.panel", dir, name, rot);
     if (FILE *f = std::fopen(p, "wb")) { std::fwrite(g_panel, 2, 240 * 240, f); std::fclose(f); }
 }

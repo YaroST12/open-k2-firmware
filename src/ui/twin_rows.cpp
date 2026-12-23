@@ -6,6 +6,7 @@
 #include "k2/core/strpack.hpp"
 #include "k2/ui/home_model.hpp"
 #include "k2/pd/pd_vdm.hpp"
+#include "k2/pd/pd_probe.hpp"
 #include <algorithm>
 
 namespace k2::twin_rows {
@@ -204,11 +205,11 @@ int row(const twin::Twin &t, int index, Row &out) {
     }
 
     e.section();
-    if (t.vid || t.pid) {
+    if (pd::real_vid(t.vid)) {
         if (e.next(K2_P("VID:PID"))) out.val.fmt<"%x4:%x4">(t.vid, t.pid);
-        if (const pd::VendorName v = pd::vendor_find(t.vid); t.vid && !v.empty()) e.put("", v.c_str(), kFText);
+        if (const pd::VendorName v = pd::vendor_find(t.vid); !v.empty()) e.put("", v.c_str(), kFText);
     } else {
-        e.put(K2_P("VID:PID"), K2_P("not asked"), kFDim);
+        e.put(K2_P("VID:PID"), t.vid || t.pid ? K2_P("none") : K2_P("not asked"), kFDim);
     }
     if (const char *w = ufp_word(t.ufp_type())) e.put("UFP", w);
     if (const char *w = dfp_word(t.dfp_type())) e.put("DFP", w);

@@ -308,7 +308,7 @@ var K2Kit = (function () {
     var rows = [], ufp = ["", "hub", "peripheral", "power bank"][t.id_hi >> 4 & 7], dfp = ["", "hub", "host", "charger"][t.id_hi & 7];
     rows.push({ label: "Learned", value: t.learned });
     rows.push({ label: "PD", value: t.revision ? revText(t.revision) : t.pd_rev === 2 ? "rev 3.x" : t.pd_rev === 1 ? "rev 2.0" : "not read" });
-    rows.push({ label: "VID:PID", value: t.vid || t.pid ? hexw(t.vid, 4) + ":" + hexw(t.pid, 4) : "not asked" });
+    rows.push({ label: "VID:PID", value: realVid(t.vid) ? hexw(t.vid, 4) + ":" + hexw(t.pid, 4) : t.vid || t.pid ? "none" : "not asked" });
     if (t.vid && vendors && vendors[t.vid]) rows.push({ label: "Vendor", value: vendors[t.vid] });
     if (ufp) rows.push({ label: "UFP", value: ufp });
     if (dfp) rows.push({ label: "DFP", value: dfp });
@@ -622,7 +622,7 @@ var K2Kit = (function () {
   function cardRows(list, title) {
     return list.map(function (c) {
       return { id: String(c.no), label: title ? title(c) : "#" + c.no + " " + (c.name || "(unnamed)"), value: c.pass + "P " + c.fail + "F " + c.skip + "S",
-               note: "#" + c.no + ", " + hexw(c.vid, 4) + ":" + hexw(c.pid, 4) + ", " + c.pdos + " PDOs, " + c.runs + " runs, " + c.state };
+               note: "#" + c.no + ", " + (realVid(c.vid) ? hexw(c.vid, 4) + ":" + hexw(c.pid, 4) + ", " : "") + c.pdos + " PDOs, " + c.runs + " runs, " + c.state };
     });
   }
   // pd::real_vid: 0 and FFFF are "no vendor" placeholders, never shown as an id.

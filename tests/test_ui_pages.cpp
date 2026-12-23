@@ -834,7 +834,7 @@ static void test_spoof_tool() {
     {   // K2_DUMP=dir: the Spoof page disarmed, the charger test's pick on row 2 (tools/panel2png.py)
         ui.tick(30705); ui.tick(30706);
         if (const char *dir = std::getenv("K2_DUMP")) {
-            char p[256]; std::snprintf(p, sizeof p, "%s/k2_spoof_disarmed.panel", dir);
+            char p[4096]; std::snprintf(p, sizeof p, "%s/k2_spoof_disarmed.panel", dir);
             if (FILE *f = std::fopen(p, "wb")) { std::fwrite(g_panel, 2, 240 * 240, f); std::fclose(f); }
         }
         int amber = 0;   // the State row reads OFF alone: no amber left of the ARMED it replaced
@@ -852,7 +852,7 @@ static void test_spoof_tool() {
         ui.context().cables.select(builtin(1));
         ui.tick(30725); ui.tick(30726);
         if (const char *dir = std::getenv("K2_DUMP")) {
-            char p[256]; std::snprintf(p, sizeof p, "%s/k2_spoof_armed.panel", dir);
+            char p[4096]; std::snprintf(p, sizeof p, "%s/k2_spoof_armed.panel", dir);
             if (FILE *f = std::fopen(p, "wb")) { std::fwrite(g_panel, 2, 240 * 240, f); std::fclose(f); }
         }
         ui.context().cables.select(keep);
@@ -894,6 +894,18 @@ static void test_em_row_text() {
         StrBuf<24> s;
         em_detail_value(i, r, s);
         CHECK_STR(std::string(s.view()).c_str(), kWant[i]);
+    }
+}
+
+// A saved cable whose e-marker declares VID 0 or FFFF shows no ids.
+static void test_em_detail_of_a_placeholder_vid() {
+    for (const std::uint32_t vid : {0u, 0xFFFFu}) {
+        const std::uint32_t v[5] = {0xFF00A041, 0x1C000000u | vid, 0, 0, 0x00082052};
+        emlib::Entry r;
+        r.rec = emrec::make(v, 2);
+        StrBuf<24> s;
+        em_detail_value(1, r, s);
+        CHECK_STR(std::string(s.view()).c_str(), "none");
     }
 }
 
@@ -2234,7 +2246,7 @@ static void test_ct_settings_dump() {
     open_ct_settings(ui, kT0);
     auto shot = [&](const char *name, uint32_t t) {
         for (uint32_t k = 0; k < 15; k++) ui.tick(t + k);
-        char p[256]; std::snprintf(p, sizeof p, "%s/k2_%s.panel", dir, name);
+        char p[4096]; std::snprintf(p, sizeof p, "%s/k2_%s.panel", dir, name);
         if (FILE *f = std::fopen(p, "wb")) { std::fwrite(g_panel, 2, 240 * 240, f); std::fclose(f); }
     };
     char nm[32];
@@ -3844,7 +3856,7 @@ static void test_pd_limit_picker_offers_held_and_reset_row() {
 static void dump_panel(const char *name, int rot) {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
-    char p[256];
+    char p[4096];
     std::snprintf(p, sizeof p, "%s/k2_limit_%s_r%d.panel", dir, name, rot);
     if (FILE *f = std::fopen(p, "wb")) {
         std::fwrite(g_panel, 2, 240 * 240, f);
@@ -3856,7 +3868,7 @@ static void dump_panel(const char *name, int rot) {
 static void dump_ui(const char *name, int rot) {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
-    char p[256];
+    char p[4096];
     std::snprintf(p, sizeof p, "%s/k2_ui_%s_r%d.panel", dir, name, rot);
     if (FILE *f = std::fopen(p, "wb")) {
         std::fwrite(g_panel, 2, 240 * 240, f);
@@ -4251,6 +4263,7 @@ int main() {
     test_spoof_tool();
     test_spoof_external_identity();
     test_em_row_text();
+    test_em_detail_of_a_placeholder_vid();
     test_inline_gates_emarker_scan();
     test_emarker_mode_by_link();
     test_contract_text();

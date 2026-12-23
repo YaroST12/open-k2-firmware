@@ -862,7 +862,7 @@ static void test_trigger_offers_after_wake() {
         for (int i = 0; i < 4; i++) ui.tick(now += 100);
         while (ui.painting()) ui.tick(now);
         if (const char *dir = std::getenv("K2_DUMP")) {   // tools/panel2png.py
-            char path[256];
+            char path[4096];
             std::snprintf(path, sizeof path, "%s/k2_trigger_woken_r%u.panel", dir, unsigned(rotation));
             if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, 240 * 240, f); std::fclose(f); }
         }

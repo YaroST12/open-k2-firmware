@@ -32,7 +32,7 @@ namespace {
 
 void dump(const char* name) {
     if (const char* dir = std::getenv("K2_DUMP")) {
-        char path[256];
+        char path[4096];
         std::snprintf(path, sizeof path, "%s/k2_%s.panel", dir, name);
         if (FILE* f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
     }

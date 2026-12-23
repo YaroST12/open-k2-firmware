@@ -654,6 +654,23 @@ class Decoders(unittest.TestCase):
         self.assertTrue(i["epr"] and i["cuktech"] and not i["xiaomi"])
         self.assertIn("iPad", kr.render("identity", i))
 
+    def test_placeholder_vid_prints_no_ids(self):
+        for vid in (0, 0xFFFF):
+            zero = "0000:0000" if vid == 0 else "FFFF:FFFF"
+            i = {"valid": True, "vid": vid, "pid": vid, "bcd": 0x100, "vendor": "", "model": "", "svids": [], "epr": False,
+                 "epr_partial": False, "cuktech": False, "xiaomi": False, "usb": None}
+            text = kr.render("identity", i)
+            self.assertIn("source vid=none pid=none", text)
+            twin = {"seq": 1, "name": "Phone", "vid": vid, "pid": vid, "pdos": [], "epr": [], "bytes": 10,
+                    "request": False, "declared": False, "observed": False}
+            text = kr.render("twin", {"twin": "list", "list": [twin]})
+            self.assertNotIn(zero, text)
+            text = kr.render("cards", {"cards": "set-id", "no": 3, "card": {"name": "x", "vid": vid, "pid": vid}})
+            self.assertEqual(text, "card 3 charger id none (x)")
+            text = kr.render("cards", {"cards": "list", "list": [{"no": 1, "name": "x", "fp": "00", "vid": vid, "pid": vid, "runs": 1,
+                                                                 "pass": 0, "fail": 0, "skip": 0, "state": "ok"}]})
+            self.assertNotIn(zero, text)
+
     PART0 = bytes([1, 1, 0xAC, 0x05, 0x34, 0x12, 0, 0, 0, 0, 2, 3, 5, 50, 240, 0, 0]) + b"Apple\x00USB4"
     P2_OLD = bytes([1, 2, 1, 3, 3, 0x8C, 60, 70, 2, 2])
 

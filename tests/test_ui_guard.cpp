@@ -91,7 +91,7 @@ const GuardPage* open(Ui& ui, Menu m) {
 
 void dump(const char* name, int rot) {
     if (const char* dir = std::getenv("K2_DUMP")) {
-        char path[256];
+        char path[4096];
         std::snprintf(path, sizeof path, "%s/k2_guard_%s_r%d.panel", dir, name, rot);
         if (FILE* f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
     }

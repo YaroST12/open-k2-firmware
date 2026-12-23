@@ -266,7 +266,7 @@ static std::vector<uint16_t> show(Ui &ui, uint8_t tab, uint32_t &t) {
     while (ui.painting()) ui.tick(t += 2);
     if (const char *dir = std::getenv("K2_DUMP")) {
         static int n = 0;
-        char path[256];
+        char path[4096];
         std::snprintf(path, sizeof path, "%s/k2_side%02d_tab%d.panel", dir, n++, tab);
         if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
     }
@@ -856,7 +856,7 @@ static void test_cable_full_rows() {
     auto tick_paint = [&]() { for (int i = 0; i < 12; i++) ui.tick(t += 100); while (ui.painting()) ui.tick(t += 2); };
     auto dump = [&](int n) {   // K2_DUMP: the windows as panel files (tools/panel2png.py)
         if (const char *dir = std::getenv("K2_DUMP")) {
-            char path[256];
+            char path[4096];
             std::snprintf(path, sizeof path, "%s/k2_cable_full_%02d.panel", dir, n);
             if (FILE *fp = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, fp); std::fclose(fp); }
         }
@@ -981,7 +981,7 @@ static void test_empty_pages_say_what_fills_them() {
                 show(ui, tab, t);
                 CHECK_EQ(cp(ui).result_rows(), 0);                          // the identity block alone, no fact rows
                 if (const char *dir = std::getenv("K2_DUMP")) {
-                    char path[256];
+                    char path[4096];
                     std::snprintf(path, sizeof path, "%s/k2_empty_%s_%s_rot%u.panel", dir, sc.name, tab ? "cable" : "charger", unsigned(rot));
                     if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
                 }
@@ -2105,7 +2105,7 @@ static void test_identify_log_keeps_fixed_text_in_the_format() {
 
 static void dump_panel(const char *name) {
     if (const char *dir = std::getenv("K2_DUMP")) {
-        char path[256];
+        char path[4096];
         std::snprintf(path, sizeof path, "%s/%s.panel", dir, name);
         if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, f); std::fclose(f); }
     }
@@ -2807,7 +2807,7 @@ static void test_device_place_standalone_and_self_powered_identify() {
         };
         auto dump = [&](int n) {   // K2_DUMP: the Sink tab of the bank as panel files (tools/panel2png.py)
             if (const char *dir = std::getenv("K2_DUMP")) {
-                char path[256];
+                char path[4096];
                 std::snprintf(path, sizeof path, "%s/k2_drp_bank_%d.panel", dir, n);
                 if (FILE *fp = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, fp); std::fclose(fp); }
             }
@@ -2876,7 +2876,7 @@ static void test_device_place_standalone_and_self_powered_identify() {
         CHECK(row_value_is(5 - cp(ui).window_first(), "SPR 27/45W"));
         CHECK(row_value_is(6 - cp(ui).window_first(), "VBUS"));
         if (const char *dir = std::getenv("K2_DUMP")) {
-            char path[256];
+            char path[4096];
             std::snprintf(path, sizeof path, "%s/k2_drp_selfpwr.panel", dir);
             if (FILE *fp = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, fp); std::fclose(fp); }
         }
@@ -3085,6 +3085,38 @@ static void test_cable_with_vid_0_shows_no_zero_ids() {
     CHECK(row_value_is(0, "none", kFaint));
     dump_panel("k2_cable_vid0_rows");
     g_stub.em = {};
+}
+
+// An identified device with VID 0 or FFFF shows no ids anywhere: the two placeholders paint the same frames, on the
+// overview and on the device's own place.
+static void test_device_with_a_placeholder_vid_shows_no_ids() {
+    std::vector<uint16_t> seen[2];
+    for (int k = 0; k < 2; k++) {
+        Ui &ui = fresh_ui();
+        g_stub.cc = 1; g_stub.pm_online = true; g_stub.pm.vbus_mv = 0;
+        g_stub.caps.valid = false; g_stub.caps_this_attach = false;
+        uint32_t t = 12000;
+        for (; t <= 13400; t += 100) {
+            set_cc(0, (t / 100) % 2 == 0 ? 3300 : 0);
+            ui.tick(t);
+        }
+        g_stub.ident_current = true;
+        g_stub.ident.state = pd::IdState::Done;
+        g_stub.ident.ok_mask = uint16_t(1u << int(pd::IdStep::Identity));
+        const uint16_t vid = k ? 0xFFFF : 0;
+        g_stub.ident_identity.valid = true; g_stub.ident_identity.vid = vid; g_stub.ident_identity.pid = vid;
+        g_stub.ident_identity.vendor = "";
+        g_stub.ident.revision = 0x31200000u;
+        for (const int tab : {0, 2}) {
+            ui.goto_page(kConnTabAlias + tab, t += 100);
+            settle(ui, t);
+            const auto f = frame();
+            seen[k].insert(seen[k].end(), f.begin(), f.end());
+        }
+    }
+    CHECK(seen[0] == seen[1]);
+    g_stub.ident_identity = {};
+    g_stub.ident_current = false;
 }
 
 static void test_device_place_telemetry_rows_and_live_repaints() {
@@ -6106,6 +6138,7 @@ int main() {
     test_place_two_page_info_and_actions();
     test_cable_identity_positive_chips_and_no_trunc();
     test_cable_with_vid_0_shows_no_zero_ids();
+    test_device_with_a_placeholder_vid_shows_no_ids();
     test_device_place_telemetry_rows_and_live_repaints();
     test_cable_read_emarker_ux_paths();
     test_cable_alone_miss_retries_until_back();

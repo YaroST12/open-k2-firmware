@@ -114,10 +114,12 @@
 .r-cmn > .r-td:has(.r-sp2) { grid-column: 1 / -1; min-height: 24px; font-size: 12px; color: var(--k-dim); }
 .r-c2w { grid-template-columns: minmax(0, 1fr) 140px 140px 140px; }
 .r-c2n { grid-template-columns: minmax(0, 1fr) 110px 110px; }
-.r-hrw { grid-template-columns: 170px 170px minmax(0, 1fr) 140px 236px; }
+.r-hrw { grid-template-columns: 170px minmax(0, .8fr) 224px minmax(0, 1fr) 236px; }   /* the name column holds "PD Spec, PD not heard" on one line */
 .r-hrw > .r-td:nth-child(5n+2), .r-hrw > .r-td:nth-child(5n+3), .r-hrw > .r-td:nth-child(5n+4) { white-space: normal; }
 .r-tb .r-lnk { white-space: normal; overflow-wrap: anywhere; }
-.r-hrn { grid-template-columns: minmax(0, 1fr) 236px; }
+.r-hrn { grid-template-columns: minmax(0, 1fr); }   /* narrow: a run's buttons sit under its name, which keeps the whole width */
+.r-hrn > .r-th:nth-child(2) { display: none; }
+.r-hrn > .r-td:nth-child(2n+4) { border-top: 0; padding-bottom: 4px; }
 .r-hrn > .r-t0 { white-space: normal; flex-direction: column; align-items: flex-start; justify-content: center; padding-top: 4px; padding-bottom: 4px; }
 .r-lnk { background: none; border: 0; padding: 0; color: var(--k-ink); font: inherit; cursor: pointer; text-align: left; white-space: nowrap; }
 .r-lnk:hover { color: var(--k-focus); }
@@ -148,6 +150,8 @@
 .r-mx-na { border: 1px dotted var(--k-rule); }
 .r-mx-foc, .r-mxc[data-mx]:focus-visible { outline: 2px solid var(--k-focus); outline-offset: -2px; }
 .r-mx-chg { box-shadow: inset 0 0 0 2px var(--k-caution); }
+/* the history beside its charger list needs a full window: under it the runs go below the list and take the whole width */
+@container (min-width: 1024px) and (max-width: 1259px) { .r-g38.r-hg { grid-template-columns: minmax(0, 1fr); } }
 /* the wide layout between a phone and a full window: the column sets above give way to their content, the check rows and the
    history take the whole width, long names wrap */
 @container (min-width: 700px) and (max-width: 1023px) {

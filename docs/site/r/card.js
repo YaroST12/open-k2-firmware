@@ -1371,7 +1371,7 @@ var K2Card = (function () {
       row("K2 uptime", duration(card.uptime_s)), row("Firmware", card.fw || card.fw_hash || "unknown"), row("Fingerprint", card.fp));
     // Identical re-runs are counted on this card, not stored again: say how many and when the newest one was.
     if (card.times > 1) run.splice(run.length - 3, 0, row("Same result", card.times + " runs, last at boot " + card.last_boots + ", up " + duration(card.last_uptime_s)));
-    if (card.vid || card.pid) run.splice(2, 0, row("USB ID", hex4(card.vid) + ":" + hex4(card.pid) + (card.brand ? " (" + card.brand + ")" : "")));
+    if (card.vid && card.vid !== 0xFFFF) run.splice(2, 0, row("USB ID", hex4(card.vid) + ":" + hex4(card.pid) + (card.brand ? " (" + card.brand + ")" : "")));
     out.push({title: "Run", groups: [{title: "The test run", tone: "", rows: run}]});
     return out;
   }

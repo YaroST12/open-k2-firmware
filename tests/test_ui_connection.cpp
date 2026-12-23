@@ -730,6 +730,10 @@ static void test_id_value() {
     CHECK_STR(s.c_str(), "sniff 05C6:209E");
     conn::id_value(s, 14, false, 0x05C6, 0x209E, nullptr);                     // a narrow column: no room for the mark
     CHECK_STR(s.c_str(), "05C6:209E");
+    conn::id_value(s, 19, true, 0x0000, 0x0000, "Unknown");                    // a placeholder VID is no identity
+    CHECK_STR(s.c_str(), "none");
+    conn::id_value(s, 19, false, 0xFFFF, 0x1234, nullptr);
+    CHECK_STR(s.c_str(), "none");
 }
 
 static void test_place_actions() {

@@ -2664,6 +2664,7 @@ void put_cable_kind(StrBufBase &v, const pd::Emarker &em) {
 void add_device_name(Section &s, const pd::Identity &id) {
     if (!id.valid) return;
     if (!id.vendor.empty()) { add_name(s, id.vendor.c_str()); return; }
+    if (!pd::real_vid(id.vid)) return;
     StrBuf<10> v;
     v.fmt<"%x4:%x4">(id.vid, id.pid);
     s.add(v.view(), Ident::Plain);
@@ -2832,7 +2833,7 @@ void add_pd_rev(Section &s, uint32_t irev) {
         const pd::Identity &pid = fusb302::identify_identity();
         add_pd_rev(s, fusb302::identify_status().revision);
         t.head.fmt<"Device read">();
-        if (pid.valid) {
+        if (pid.valid && pd::real_vid(pid.vid)) {
             t.line.fmt<"%x4:%x4">(pid.vid, pid.pid);
             if (!pid.vendor.empty()) {
                 StrBuf<36> seg;

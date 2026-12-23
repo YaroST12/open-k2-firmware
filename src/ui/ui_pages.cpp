@@ -515,7 +515,10 @@ void em_detail_value(int index, const emlib::Entry &ent, StrBuf<24> &out) {
     const uint32_t id = emrec::vdo(rec, 1), prod = emrec::vdo(rec, 3), cab = emrec::vdo(rec, 4);
     switch (index) {
     case 0: out.put(ent.name.data()); break;
-    case 1: out.fmt<"%x4:%x4">(id & 0xFFFF, prod >> 16); break;
+    case 1:
+        if (pd::real_vid(static_cast<uint16_t>(id))) out.fmt<"%x4:%x4">(id & 0xFFFF, prod >> 16);
+        else out.put(K2_P("none"));
+        break;
     case 2: {
         const pd::VendorName vn = pd::vendor_find(static_cast<uint16_t>(id & 0xFFFF));
         out.put(vn.empty() ? K2_P("n/a") : vn.c_str());

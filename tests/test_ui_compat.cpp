@@ -43,7 +43,7 @@ Ui &fresh_ui() {
 void dump(const char *what, int rot) {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
-    char path[256];
+    char path[4096];
     std::snprintf(path, sizeof path, "%s/k2_compat_%s_rot%d.panel", dir, what, rot);
     if (FILE *fp = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, LCD_WIDTH * LCD_HEIGHT, fp); std::fclose(fp); }
 }

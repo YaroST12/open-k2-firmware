@@ -234,6 +234,22 @@ test("Cables: a cable whose e-marker declares VID 0 shows no zeros on the Cable 
   assert.deepEqual([...await page.errors], []);
 });
 
+test("a source that answers Discover Identity with VID 0 shows no zero ids", { skip }, async () => {
+  await page.eval("__fake.realIdentity = K2Proto.K2Remote.prototype.identity");
+  await page.eval(`K2Proto.K2Remote.prototype.identity = async function () {
+    return { valid: true, epr: false, epr_partial: false, cuktech: false, xiaomi: false, vid: 0, pid: 0, bcd: 0x100, svids: [], vendor: "", model: "" };
+  }`);
+  await go("sink");
+  await page.until(`/VID:PID\\s*none/.test(${$("id-body")}.textContent)`, 12000, "the identity row reads none");
+  for (const [route, id] of [["charger", "chg-info"], ["link", "lk-chg"], ["home", "main"]]) {
+    await go(route);
+    await page.until(`document.getElementById(${JSON.stringify(id)}).textContent.length > 0`, 6000, route);
+    const text = await page.eval(`document.getElementById(${JSON.stringify(id)}).textContent`);
+    assert.doesNotMatch(text.replace(/XID0x0{8}/g, ""), /0000:0000|0x0000/, route);   // the cable's XID word is not an identity
+  }
+  await page.eval("K2Proto.K2Remote.prototype.identity = __fake.realIdentity");
+});
+
 test("Cables: DELETE of a saved cable and of a report card each need two presses; rename is one", { skip }, async () => {
   await go("cable");
   await page.until('document.querySelectorAll("#saved .k-rl-row").length === 4', 6000, "saved + built-in list");

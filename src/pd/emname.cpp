@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "k2/pd/pd.hpp"
+#include "k2/pd/pd_probe.hpp"
 
 namespace k2::emname {
 
@@ -48,8 +49,8 @@ std::array<char, kMaxLen + 1> make(const emrec::Record& rec, unsigned ordinal) {
 
     const pd::VendorName brand = pd::vendor_find(vid);
     const bool known = !brand.empty();
-    char mfg[16];
-    if (!known) {   // unlisted: hex VID, and the speed in the name so two unknown makers still differ
+    char mfg[16] = "Cable";   // k2-plain: char array. A placeholder VID names no maker: never "0x0000"
+    if (!known && pd::real_vid(vid)) {   // unlisted: hex VID, and the speed in the name so two unknown makers still differ
         const char hex[] = "0123456789ABCDEF";   // k2-plain: indexed digits
         mfg[0] = '0'; mfg[1] = 'x';
         for (int k = 0; k < 4; k++) mfg[2 + k] = hex[(vid >> (12 - 4 * k)) & 0xF];

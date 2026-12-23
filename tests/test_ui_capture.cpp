@@ -78,7 +78,7 @@ static void dump_ppm(const char *path, const uint16_t *px) {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
     const char *base = std::strrchr(path, '/');
-    char output[256];
+    char output[4096];
     std::snprintf(output, sizeof output, "%s/%s", dir, base ? base + 1 : path);
     FILE *f = fopen(output, "wb");
     if (!f) return;
@@ -210,14 +210,14 @@ static void test_screen(Ui &ui, const char *name, uint32_t now_ms) {
     printf("%s: capture asked the sink for %u windows, %u pixel calls (%llu px), %u fills (%llu px)\n", name, work.begins,
            work.pixel_calls, work.pixels, work.fill_calls, work.fill_pixels);
     if (const char *d = std::getenv("K2_DUMP")) {
-        char rp[96]; snprintf(rp, sizeof rp, "%s/k2_%s.raw", d, name);
+        char rp[4096]; snprintf(rp, sizeof rp, "%s/k2_%s.raw", d, name);
         if (FILE *f = fopen(rp, "wb")) {
             for (auto &r : g_stub.reports) fwrite(r.data(), 1, 64, f);
             fclose(f);
         }
     }
     if (const char *d = std::getenv("K2_DUMP")) {       // expected pixels, for tests/test_k2_remote.py
-        char pp[96]; snprintf(pp, sizeof pp, "%s/k2_%s.panel", d, name);
+        char pp[4096]; snprintf(pp, sizeof pp, "%s/k2_%s.panel", d, name);
         if (FILE *f = fopen(pp, "wb")) { fwrite(direct.data(), 2, direct.size(), f); fclose(f); }
     }
     Shot s = decode_reports(7, ui.capture_needs_scratch() ? 1 : kScreenStripRows);
@@ -985,7 +985,7 @@ void link_dump(unsigned rot, const char *page, int st, const char *extra) {
     const char *d = std::getenv("K2_DUMP");
     if (!d) return;
     static const char *kName[4] = {"none", "power", "host", "shell"};
-    char path[256];
+    char path[4096];
     std::snprintf(path, sizeof path, "%s/k2_pclink_%s%s_r%u_%s.panel", d, page, extra, rot, kName[st]);
     if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, 240 * 240, f); std::fclose(f); }
 }

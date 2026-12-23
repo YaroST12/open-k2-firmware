@@ -22,7 +22,7 @@ static void settle(Ui& ui) { for (int i = 0; i < 3; ++i) ui.tick(g_t += 50); }
 static void dump(const char* name) {
     const char* dir = std::getenv("K2_DUMP");
     if (!dir) return;
-    char p[256];
+    char p[4096];
     std::snprintf(p, sizeof p, "%s/k2_wizard_%s.panel", dir, name);
     if (FILE* f = std::fopen(p, "wb")) { std::fwrite(g_panel, 2, 240 * 240, f); std::fclose(f); }
 }

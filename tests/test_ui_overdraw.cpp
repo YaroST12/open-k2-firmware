@@ -99,7 +99,7 @@ Row meter() { return {g_meter_sent, g_meter_unique}; }
 void dump_panel(const char *tag, const char *name) {
     const char *dir = std::getenv("K2_DUMP");
     if (!dir) return;
-    char path[200];
+    char path[4096];
     std::snprintf(path, sizeof path, "%s/k2_%s_%s.panel", dir, tag, name);
     if (FILE *f = std::fopen(path, "wb")) { std::fwrite(g_panel, 2, size_t(LCD_WIDTH) * LCD_HEIGHT, f); std::fclose(f); }
 }

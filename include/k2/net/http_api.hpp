@@ -20,6 +20,7 @@
 #include <string_view>
 
 #include "k2/core/math_opt.hpp"
+#include "k2/guard/guard_wire.hpp"
 #include "k2/core/remote_proto.hpp"
 
 namespace k2::http {
@@ -590,6 +591,10 @@ Reply route(const RequestLine& rl, B& b, std::span<char> out) {
                 break;
             case Cmd::ChargerTest:   // START raises the output (the run walks every level the charger offers)
                 if (!pr.payload.empty() && pr.payload[0] == remote::kChargerTestStartReq && !confirmed(rl))
+                    return error(out, 403, "confirm required: add confirm=1");
+                break;
+            case Cmd::Guard:    // supply-set switches the bench supply on: the deliberate-call gate as for a PD attach
+                if (!pr.payload.empty() && pr.payload[0] == guard::wire::kSupplySet && !confirmed(rl))
                     return error(out, 403, "confirm required: add confirm=1");
                 break;
             case Cmd::Events:   // change events are pushed on a USB pipe; an HTTP host would arm someone else's
