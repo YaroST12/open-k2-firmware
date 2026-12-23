@@ -1119,8 +1119,39 @@ void test_rail_reading_order() {
 }
 }  // namespace
 
+// The strip and the rail keep a slot that shows the same on the next page: whatever led to a page (a switch in the middle of a paint,
+// a rotation, a key held down, a full-panel page), the panel shows what a fresh render shows.
+static void test_chrome_walk() {
+    static Ui ui;
+    uint32_t now = 1000, seed = 20261223;
+    const auto pick = [&](unsigned n) { seed = seed * 1103515245u + 12345u; return (seed >> 16) % n; };
+    ui.init(now);
+    for (int i = 0; i < 120; i++) {
+        now += 40 + pick(300);
+        if (pick(20) == 0) now += 61'000;
+        const auto b = static_cast<Button>(pick(4));
+        switch (pick(8)) {
+        case 0: ui.set_rotation(static_cast<uint8_t>(pick(4)), now); break;
+        case 1: ui.set_pressed(b, true, now); break;
+        case 2: ui.repaint(now); break;
+        case 3: ui.on_remote_button(b, pick(4) ? ButtonEvent::Short : ButtonEvent::Long, now); break;
+        default: ui.goto_page(static_cast<uint8_t>(pick(kMenuPageBase + static_cast<unsigned>(Menu::Count))), now); break;
+        }
+        if (pick(3)) {   // the next event cuts this paint short
+            for (unsigned k = pick(4); k; --k) ui.tick(now += 5);
+            continue;
+        }
+        for (int k = 0; k < 4; k++) ui.set_pressed(static_cast<Button>(k), false, now);
+        now += 300;
+        ui.tick(now);
+        now += 100;
+        test_screen(ui, "walk", now);
+    }
+}
+
 int main() {
     setup_stubs();
+    test_chrome_walk();
     uiprefs::legacy_units_shown = true;   // the capture scenes walk the full unit list (FCP, SCP and AFC rows included)
     k2::g_missing_glyphs = 0;
     g_stub.pm.vbus_mv = 20000;                       // a live charger, so the link stays attached

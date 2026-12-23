@@ -767,8 +767,14 @@ void Ui::reset_paint_pipeline() {
     opp_mask_ = 0;
 }
 
+void Ui::forget_chrome() {
+    for (uint32_t &s : slot_sig_) s = 0;
+    for (uint32_t &s : opp_sig_) s = 0;
+}
+
 void Ui::start_full_clear() {
     reset_paint_pipeline();
+    forget_chrome();
     if (ctx_.toast.active(ctx_.now)) ctx_.toast.drawn = false;   // the full clear below erases the old pill
     clear_pending_ = true;
     clear_full_lcd_ = true;
@@ -842,7 +848,15 @@ void Ui::paint_incoming(uint32_t now_ms, uint32_t t0, bool blank) {
     panel_mask_ = 0x0Fu;
     opp_pending_ = uses_opp_rail();
     opp_mask_ = opp_pending_ ? 0x0Fu : 0u;
-    for (uint32_t &s : opp_sig_) s = 0;
+    // The strip and the rail hold what their signatures say: a slot that shows the same on this page stays. Not after a full clear,
+    // a page that covered them, or a minute (a glitch on the wire does not stay for good).
+    if (chrome_covered_ || now_ms - chrome_ms_ >= kChromeKeepMs) {
+        forget_chrome();
+        chrome_ms_ = now_ms;
+    }
+    chrome_covered_ = current().hides_strip();
+    if (!opp_pending_)
+        for (uint32_t &s : opp_sig_) s = 0;   // the page paints where the rail was
     paint_t0_us_ = t0;
     paint_px0_ = paint::meter.px_count();
     full_px_ = static_cast<uint32_t>(ctx_.content.w) * static_cast<uint32_t>(ctx_.content.h);
@@ -1112,6 +1126,14 @@ void Ui::draw_opp_slot(unsigned slot) {
     const Rect sr = opp_slot_rect(layout_.opp_rail, opp_edge, dir, slot);   // slot 0 is the title in every rotation
     opp_sig_[slot] = opp_cell_sig(opp_edge, panel_is_column(opp_edge) ? sr.y : sr.x, oc.c[slot]);
     kit::draw_opp_slot(surface_of(sr), opp_edge, dir, slot, oc.c[slot]);
+}
+
+bool Ui::opp_shown(unsigned slot) const {
+    if (opp_sig_[slot] == 0) return false;
+    const PanelEdge opp_edge = opposite_edge(orient_.edge);
+    const OppCells oc = build_opp_cells(ctx_, opp_spec(), !ring_view_, pc_state_);
+    const Rect sr = opp_slot_rect(layout_.opp_rail, opp_edge, rail_text_dir(orient_.edge), slot);
+    return opp_sig_[slot] == opp_cell_sig(opp_edge, panel_is_column(opp_edge) ? sr.y : sr.x, oc.c[slot]);
 }
 
 void Ui::draw_opp_rail() {

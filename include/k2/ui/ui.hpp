@@ -670,6 +670,7 @@ private:
     void ring_key(Event e, uint32_t now_ms);
     bool pop_to(unsigned keep_depth, uint32_t now_ms);
     void draw_opp_slot(unsigned slot);
+    bool opp_shown(unsigned slot) const;   // the rail slot on the panel is up to date
     void draw_toast_overlay(uint32_t now_ms);
     bool restore_under_toast();   // false: only the band was wiped (no page repaint queued)
     void draw_release_notice();   // the toast notices every page shares, and the battery recorder's running dot
@@ -701,6 +702,7 @@ private:
     [[gnu::noinline]] bool emk_cycle_allowed_now() const;   // rescanbridge::emk_cycle_allowed on the facts of now
     [[gnu::noinline]] bool emk_ask_now() const;             // rescanbridge::emk_ask_first on the facts of now
     void start_full_clear();
+    void forget_chrome();   // the strip and the rail are drawn from scratch next time
     void reset_paint_pipeline();
     void pump_paint(uint32_t now_ms);
     void hr_recover_poll(uint32_t now_ms);
@@ -829,7 +831,10 @@ private:
 #endif
     uint64_t paint_px0_ K2_BSS_INIT(0);
     uint32_t slot_sig_[4] K2_BSS_ZERO;
-    uint32_t opp_sig_[4] K2_BSS_ZERO;
+    uint32_t opp_sig_[4] K2_BSS_ZERO;           // what each slot of the strip and the rail shows on the panel now; 0 = not known
+    static constexpr uint32_t kChromeKeepMs = 60'000;
+    uint32_t chrome_ms_ K2_BSS_INIT(0);         // both drawn from scratch
+    bool chrome_covered_ K2_BSS_INIT(false);    // the page on the panel draws over both (hides_strip)
     uint32_t lit_since_[4] K2_BSS_ZERO;
     Layout layout_ K2_BSS_ZERO;
 #ifdef __arm__
