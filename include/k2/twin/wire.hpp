@@ -202,7 +202,7 @@ inline bool parse_run(std::span<const std::uint8_t> p, RunReq& out) {
 }
 
 inline constexpr std::size_t kStatusBytes = 10;   // byte 9 waking appended after the verdict mask
-// One bit per twin number 1..kCapacity (bit seq-1) whose slot holds a verdict from the last run.
+// One bit per twin number 1..kCapacity (bit seq-1) whose slot holds a verdict (the last run's, and earlier ones on the same attach).
 inline std::uint16_t verdict_mask(const live::Runner& r) {
     std::uint16_t m = 0;
     for (unsigned s = 1; s <= kCapacity; ++s)

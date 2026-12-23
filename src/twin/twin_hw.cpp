@@ -184,6 +184,7 @@ twin::live::Input make_input(const LiveCtx& c) {
     in.before_chain = fusb302::xiaomi_trace().replaced();
     in.epr = &fusb302::epr_info_list();   // the EPR list read beside it (invalid until asked: the run asks after each attach)
     in.caps_seq = fusb302::caps_count();
+    in.session = fusb302::session();
     in.sink = fusb302::sink_status();
     in.facts = facts_now();
     in.cap_mv = c.cap_mv;

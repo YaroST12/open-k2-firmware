@@ -1335,6 +1335,7 @@ y239 +--------------------------------------------------------+
 | No contract | a dim 2 px dash **(system default: the None glyph)** |
 | No charger | no marker; note `no charger to predict from` **(system default)** |
 | After a live proof on this charger | a kit VerdictCell: pass (`kOkT`, check), fail (`kError`, cross), stopped and skipped (dim dash); the note names the reason |
+| Another sink proved on the same attach | each row keeps its own verdict (2026-12-24) |
 | Another charger attached | the proofs no longer apply; markers return to shapes (today's `hide_proof_`) |
 | Kit change | one new marker, `Marker::Level` with state 0 hollow, 1 half, 2 solid. Every state rewrites the 12 x 12 box |
 

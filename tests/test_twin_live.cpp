@@ -69,7 +69,7 @@ struct Sim : Env {
     std::vector<std::uint32_t> before;   // the list from before the K2's own vendor chain (Input::before_chain)
     pd::Err req_err = pd::Err::Ok;
     Mode mode = Mode::Grant;
-    std::uint32_t now = 1000, seq = 1, cap_mv = 36000;
+    std::uint32_t now = 1000, seq = 1, cap_mv = 36000, session = 7;   // session: moves on every detach and every attach, as the driver's
     int vbus = 5000;
     pd::SinkStatus sink;
     Ev ev = Ev::None;
@@ -156,8 +156,9 @@ struct Sim : Env {
         const Ev e = ev;
         ev = Ev::None;
         switch (e) {
-            case Ev::Dark: vbus = never_dark ? 5000 : 0; break;
+            case Ev::Dark: vbus = never_dark ? 5000 : 0; ++session; break;
             case Ev::Attach:
+                ++session;
                 if (swap_caps) caps = caps_after;
                 if (!no_caps) { ++seq; sink.state = pd::SinkState::Ready; sink.pos = 1; sink.result = pd::SinkResult::None; vbus = 5000; }
                 if (epr_drops) { epr_shown = false; sink.epr_info = pd::EprInfo::None; }
@@ -199,6 +200,7 @@ struct Sim : Env {
         in.epr = epr_list.valid && epr_shown ? &epr_list : nullptr;
         in.facts = facts;
         in.caps_seq = seq;
+        in.session = session;
         in.sink = sink;
         in.cap_mv = cap_mv;
         in.self_powered = self_powered;
@@ -1163,7 +1165,38 @@ static void test_a_twin_is_planned_on_the_list_from_before_the_chain() {
     CHECK_EQ(s.last.mv, 15000u);
 }
 
+// A proof of one twin after another on the same attach: each keeps its verdict until the charger changes.
+static void test_a_second_proof_keeps_the_first_verdict() {
+    Sim s;
+    s.start({1});
+    s.run();
+    s.mode = Mode::Reject;
+    CHECK_EQ(int(s.start({3})), int(Refusal::None));
+    CHECK_EQ(int(s.r.slot(1).verdict), int(Verdict::Granted));   // while the second one runs too
+    s.run();
+    CHECK_EQ(int(s.r.slot(1).verdict), int(Verdict::Granted));
+    CHECK_EQ(int(s.r.slot(3).verdict), int(Verdict::Refused));
+    // proven again: its own old verdict goes at the start, the other stays
+    s.mode = Mode::Grant;
+    s.start({3});
+    CHECK_EQ(int(s.r.slot(3).verdict), int(Verdict::None));
+    s.run();
+    CHECK_EQ(int(s.r.slot(3).verdict), int(Verdict::Granted));
+    CHECK_EQ(int(s.r.slot(1).verdict), int(Verdict::Granted));
+    // another attach since: nothing said about the last charger is left
+    s.session += 2;
+    s.start({2});
+    CHECK_EQ(int(s.r.slot(1).verdict), int(Verdict::None));
+    CHECK_EQ(int(s.r.slot(3).verdict), int(Verdict::None));
+    s.run();
+    // a charger that has to be woken has not listed: it may be another one
+    s.waiting();
+    CHECK_EQ(int(s.start({1})), int(Refusal::None));
+    CHECK_EQ(int(s.r.slot(2).verdict), int(Verdict::None));
+}
+
 int main() {
+    test_a_second_proof_keeps_the_first_verdict();
     test_a_twin_is_planned_on_the_list_from_before_the_chain();
     test_claim_comes_back_after_the_proof();
     test_epr_list_comes_back_after_the_proof();

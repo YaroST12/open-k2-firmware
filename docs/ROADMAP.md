@@ -273,7 +273,10 @@ Fixed or closed entries that no K2 check applies to: host tools, tests, the buil
 
 - **A PD Spec run of one family replaces the saved full run** (2026-12-24, 1.4.3-357-218dde4a, 48 V K2, UGREEN 65W): after a Transitions-only run the card's section holds that run (10 pass, 62 skip, score 0) and the earlier full one (43 pass, 11 fail, score 146) is gone.
   As documented ("a different outcome replaces the run"), but a narrower run then hides known fails. Open for the user: keep the full run and drop a narrower one, or merge per family.
-- **Minor, seen on the same walk** (open): a held Back on the Home ring fills an empty cyan rail cell; Compat cuts the charger name to "ISMARTWARE 65..."; proving a second sink takes the first one's check mark off the list.
+- **Minor, seen on the same walk** (2026-12-24, 1.4.3-357, 48 V K2):
+  - ~~Proving a second sink takes the first one's check mark off the list.~~ **Fixed** (`k2/bugs-1224`, host-tested `test_twin_live`, **not verified on hardware**): every run started with an empty verdict table. A sink keeps its verdict while the charger is still on the attach the last run ended on; a detach, or a charger that has to be woken first, clears them all. Validate: prove sink A, then sink B on one attach: both rows wear a mark and the footer reads `2 of 2 proved`; replug, prove B: A's mark is gone.
+  - A held Back on the Home ring fills an empty cyan rail cell (open).
+  - Compat cuts the charger name to "ISMARTWARE 65..." (open).
 - ~~**`make perf-check` failed on code that had not changed: `tu_fifo` +139 %, `ufcs_codec` +2.4 %, `buttons` +2.6 %**~~ (2026-12-23,
   selftest image of 1.4.3-357, 48 V K2, 3 runs; 1.4.3-307 passed). **Fixed** (`k2/size-1224`), **not verified on hardware**. The shipping
   image was not slower: `tu_fifo_read_n` / `write_n`, `memcpy`, `memset`, the UFCS framing and CRC and `ButtonDetector::update` have the

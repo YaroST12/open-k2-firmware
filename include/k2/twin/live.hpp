@@ -169,6 +169,7 @@ struct Input {
     std::span<const std::uint32_t> before_chain{};   // XiaomiTrace::replaced(): the list a device without that SVID is offered
     const pd::SourceCaps* epr = nullptr;      // the EPR list read beside it (EPR_Get_Source_Cap), nullptr = none: no EPR level is planned
     std::uint32_t caps_seq = 0;               // fusb302::caps_count(): moves with every Source_Capabilities
+    std::uint32_t session = 0;                // fusb302::session(): moves with every attach and detach
     pd::SinkStatus sink{};
     Facts facts{};                            // the source's power claim and the cable in the path
     std::uint32_t cap_mv = 0;                 // the monitor ceiling (pd::request_cap_mv)
@@ -272,9 +273,15 @@ public:
         if (listed ? in.vbus_mv < 1000 : !in.wakeable) return Refusal::NoSource;
         if (!confirmed) return Refusal::NeedConfirm;
         env_ = &env;
-        slots_ = {};
         n_ = static_cast<std::uint8_t>(std::min<std::size_t>(seqs.size(), order_.size()));
-        for (std::size_t i = 0; i < n_; ++i) order_[i] = seqs[i];
+        // The other twins keep what this charger showed for them while it is still the attach the last run ended on. Without a list the
+        // charger may be another one.
+        if (!listed || in.session != session_) slots_ = {};
+        session_ = in.session;
+        for (std::size_t i = 0; i < n_; ++i) {
+            order_[i] = seqs[i];
+            slots_[order_[i]] = {};
+        }
         idx_ = 0;
         dark_.reset();
         detached_ = false;
@@ -321,6 +328,7 @@ public:
 
     void poll(const Input& in) {
         if (!running()) return;
+        session_ = in.session;
         if (in.busy || in.inline_link) { cancel(Reason::Busy); return; }
         switch (phase_) {
             case Phase::Wake: poll_wake(in); break;
@@ -673,6 +681,7 @@ private:
     charger_test::VbusMean band_;
     std::array<std::uint8_t, kCapacity> order_{};
     std::array<Slot, kCapacity + 1> slots_{};
+    std::uint32_t session_ = 0;   // the attach the slots are about (Input::session, the last one a run saw)
 };
 
 }  // namespace k2::twin::live
