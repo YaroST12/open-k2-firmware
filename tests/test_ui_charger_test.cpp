@@ -6,6 +6,7 @@
 #include "k2/pd/pdtrace.hpp"
 #include <string>
 #include "test_util.h"
+#include "k2/core/held.hpp"
 #include "k2/core/scratch.hpp"
 #include "fake_lcd.h"
 #include "ui_stubs.h"
@@ -3868,6 +3869,42 @@ static void test_cable_identity_is_dropped_for_a_legacy_unit_and_back_for_the_pd
     CHECK_EQ(g_stub.ra_on, false); CHECK_EQ(g_stub.spoof_on, false); CHECK_EQ(g_stub.rd_run, false);
     CHECK_EQ(g_stub.spoof_disarms, 2);
     CHECK_EQ(ui.charger_test_cable_info().run == kBuiltin, true);
+}
+// The offers a run leaves held (Connection LAST) are the ones its own identity heard (UGREEN 65W, 2026-12-23: after a Deep run
+// with the cable Off, LAST showed the 5 A list while the card said 63 W plain). The held store keeps the highest list of one charger,
+// so a list from an earlier read, or from the Deep cable check's 5 A identity, stayed for good.
+static void test_a_run_holds_the_list_its_own_identity_heard() {
+    for (const auto level : {ct::Level::Medium, ct::Level::Deep}) {
+        rd_fixture(); stub_cards_reset();
+        const auto list = [](unsigned ma10) {
+            g_stub.caps.valid = true; g_stub.caps.num_pdos = 2;
+            g_stub.caps.pdos[1] = pd::decode_pdo((400u << 10) | ma10);
+        };
+        static constexpr uint8_t kPd[] = {uint8_t(ct::Unit::Pd)};
+        Ui ui; open(ui);
+        CHECK_EQ(ui.charger_test_set_level(uint8_t(level)), true);
+        CHECK_EQ(ui.charger_test_set_units(kPd), true);
+        review_with(ui, kOffRow);
+        held::reset();
+        list(325);   // an earlier read heard the 5 A list
+        for (uint32_t now = 100; now <= 1100; now += 100) held::poll(now, false);
+        CHECK_EQ(held::shown_caps().pdos[1].max_ma, 3250);
+        list(300);
+        start_press(ui, 1400);
+        confirm_press_nowait(ui, 1400);
+        finish_wait(ui, 1400);
+        CHECK_EQ(ui.charger_test_busy(), true);
+        bool five_amp = false;
+        for (uint32_t now = g_wait_end + 100; now <= 900000 && ui.charger_test_busy(); now += 100) {
+            ui.tick(now);
+            list(g_stub.spoof_on ? 325 : 300);   // the charger raises its list for the cable check's identity only
+            five_amp |= g_stub.spoof_on;
+            held::poll(now, false);
+        }
+        CHECK_EQ(ui.charger_test_busy(), false);
+        CHECK_EQ(five_amp, level == ct::Level::Deep);
+        CHECK_EQ(held::shown_caps().pdos[1].max_ma, 3000);
+    }
 }
 // pattern ra-on-the-cable-cc (Xiaomi 120W USB-A port, A-to-C cable, 2026-12-17 runs 3 and 5; user 2026-12-17 Q1/Q2): the run's identity
 // puts its Ra on a one-wire cable. Before: every Pd unit ended "no PD after re-attach" and the VOOC unit wore the OnePlus identity on the
@@ -8681,6 +8718,7 @@ int main() {
     test_cable_list_rows_and_default();
     test_cable_dialog_off_is_todays_start();
     test_cable_dialog_builtin_run_owns_ra_and_spoof(); test_cable_identity_is_dropped_for_a_legacy_unit_and_back_for_the_pd_unit();
+    test_a_run_holds_the_list_its_own_identity_heard();
     test_a_one_wire_cable_drops_the_identity_for_the_run(); test_a_one_wire_cable_on_a_pinned_k2_only_warns();
     test_run_identity_is_released_when_the_run_ends(); test_run_identity_survives_no_run_in_a_session();
     test_abandoned_resume_releases_the_runs_identity();

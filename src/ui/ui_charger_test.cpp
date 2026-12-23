@@ -13,6 +13,7 @@
 #include "k2/ui/ui_viewport.hpp"
 #include "k2/ui/text.hpp"
 #include "k2/core/gap_meter.hpp"
+#include "k2/core/held.hpp"
 #include "k2/core/log.hpp"
 #include "k2/core/strpack.hpp"
 #include "k2/core/survey.hpp"
@@ -1435,6 +1436,9 @@ void ChargerTestSession::drop_identity() {
 // while detached (Rd off), so the Ra and the spoof are in place before the Rd of the next attach. No identity selected = no-op.
 // Re-arming fails only when a tool or the 5 V handover is busy (footer message): the Pd unit then runs without the identity.
 void ChargerTestSession::identity(bool on) {
+    // Called detached, before a unit's own attach. The held offers keep the highest list of one charger, so a list read before
+    // the run, or by the cable check's 5 A identity, stays for good: it goes, and LAST shows what this run heard.
+    if (list_old_) { list_old_ = false; held::clear_source_for_reset(); }
     if (cc_armed_) { cc_armed_ = false; drop_identity(); }   // the cable check's last read: its identity goes before the run's own
     if (one_wire()) { if (dialog_ra_ || dialog_spoof_ || oppo_forced_) drop_identity(); return; }   // gone for the run (one_wire_step)
     if (run_cable_.kind == ctcable::Kind::Off && !oppo_forced_) return;
@@ -1480,6 +1484,7 @@ ct::CableSkip ChargerTestSession::cable_identity(ct::CableId k) {
     if (one_wire() && k != ct::CableId::None) return ct::CableSkip::OneWire;   // its Ra would land on the cable's only wire again
     drop_identity();
     cc_armed_ = false;
+    list_old_ = true;   // this read's list is not the run's
     const bool pinned = self_supplied();
     if (k == ct::CableId::None) {
         if (physical_cable().observed) return ct::CableSkip::EMarker;   // the cable's own e-marker would answer
@@ -1814,6 +1819,7 @@ void ChargerTestSession::begin_run() {
     ctx_.ui->pd_spec().yield_record();
 #endif
     seen_cable_ = false;   // a new run reads its own cable
+    list_old_ = true;      // and holds the offers its own identity hears (identity())
     oppo_seen_ = 0;        // the OPPO challenge count is per run
     att_req0_ = 0;         // until the first unit attach: the reads since the arm
     auto in = input(ctx_.now);

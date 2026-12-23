@@ -600,6 +600,7 @@ private:
     bool spoof_user_ K2_BSS_INIT(false);             // ... but the user had armed that very identity in Tools first: release_run leaves it armed
     bool dialog_ra_ K2_BSS_INIT(false);              // the dialog turned the Ra mode on (release_run turns it off)
     bool cc_armed_ K2_BSS_INIT(false);               // the armed identity is a cable check read's, not the run's choice
+    bool list_old_ K2_BSS_INIT(false);               // the held offers were heard with another identity than the run's next attach
     bool oppo_forced_ K2_BSS_INIT(false);            // the armed identity is the OPPO units' OnePlus cable, not the run's choice
     bool oppo_user_ K2_BSS_INIT(false);              // ... and the user's own Tools spoof (the run's pick) was armed when the OPPO window began: it comes back after
     bool list_ok_ K2_BSS_INIT(false);                // "Start anyway" on the list warning (OK, or a remote START while it shows): launch() skips the check once
