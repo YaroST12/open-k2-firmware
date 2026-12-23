@@ -114,10 +114,6 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 - **Standalone VCONN rail boost (`PB15` high + `PC14`/`PC15` analog float) & `0x65` Orientation-A revert** (2026-12-06, `k2/integ`, HW `1.4.1-5-ce80364f-dirty`). Reverted the `0x65` (`PU_EN1 | PDWN1`, `HOST_CUR=180uA`) Orientation-A bias experiment (`emk_attached.hpp`, `pd_phy.hpp`, `test_emk_attached.cpp`, `test_fusb302_scan.cpp`). In `read_emarker_impl()` (`src/drivers/fusb302_cold.cpp`), standalone (`!plan.attached`) VCONN scans now drive `PB15` HIGH (`OutPp50`) and float `PC14`/`PC15` (`Mode::Analog`) so the 3.3 V push-pull drivers do not clamp the CC switch gates, restoring `PB15 = Analog` and `PC14`/`PC15 = OutPp50` afterward. Verified on HW: raised measured VCONN by `+405 mV` (`VCONN_CC2` `2.64 V -> 3.04 V` (`cc2_raw=3775`), `VCONN_CC1` `2.87 V -> 3.28 V` (`cc1_raw=4067`)). Note: several `Ra`-on-`CC2` cables (including a cable whose e-marker answered on this K2 in the bottom port with HID connected) still return `SOP' RETRYFAIL` on standalone reads — tracked under `## Current bugs
 
-- **Two `test_k2_usb.py` tests read the real USB bus** (2026-12-23, seen once in a gate run): `k2_remote.open_transport` asks
-  `ENUMERATE()` for a K2 in DFU and the tests fake only the vendor device, so `RemoteOpen` and `DfuOverVendor` raise
-  `BootloaderDetected`. A K2 sitting in the bootloader on the host fails them (inferred from the traceback). Open.
-
 - **The first Source_Capabilities after the cable's answer was dropped although the chip had GoodCRC'd it** (2026-12-22, 48 V K2, Thunderbolt 3
   dock, 1.4.3-121). No Request, and the source's Hard Reset ~28 ms later: 1 of 20 attaches at 240 MHz, 5 of 20 at 120, 4 of 4 at 60. The
   mark for frames that landed before Auto-CRC came on also covered caps right behind them. **Fixed** 85739bc8, 257e92d3. **Verified
@@ -232,6 +228,7 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
 
 Fixed or closed entries that no K2 check applies to: host tools, tests, the build, documents and decisions.
 
+- **Two `test_k2_usb.py` tests read the real USB bus** (2026-12-23): a K2 sitting in the bootloader on the host failed them. The module now fakes the whole bus (HID list, sysfs, `K2_DEVICE`); with a fake bootloader K2 on the host's HID bus the two failed before and pass now (`test_k2_usb`, 36 tests).
 - **The host render drivers cut a long `K2_DUMP` path**: every test dump path buffer is 4096 bytes (176cc97e, `test_dump_paths.py`).
 - **/r/ history: the "PD Spec, PD not heard" button wraps at 1280 and 420 px**: the /r/ history button no longer wraps at 1280 and 420 px (cbf11286, `test_reportpage.mjs`).
 - **`emarker_kv` (`src/ui/ui_emarker.cpp`) has no firmware caller**: `emarker_kv` removed with its tests (810e7232).

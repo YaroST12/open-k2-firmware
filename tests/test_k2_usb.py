@@ -12,7 +12,9 @@ from unittest import mock
 
 TOOLS = Path(__file__).resolve().parent.parent / "tools"
 sys.path.insert(0, str(TOOLS))
+import k2_flasher  # noqa: E402
 import k2_lock  # noqa: E402
+import k2_remote  # noqa: E402
 import k2_usb  # noqa: E402
 
 TIMEOUT_ERRNO = 110
@@ -95,14 +97,23 @@ def install(devs):
 
 
 class Base(unittest.TestCase):
+    """A fake USB bus: the HID list is self.hid_bus, the vendor devices come from install(), sysfs is empty. The PC's own
+    K2s must not decide a test: one in the bootloader on the real bus failed two of them."""
+
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
-        env = mock.patch.dict(os.environ, {"K2_LOCK_FILE": str(Path(self.dir.name) / "k2.lock")})
+        env = mock.patch.dict(os.environ, {"K2_LOCK_FILE": str(Path(self.dir.name) / "k2.lock"),
+                                           "K2_SYSFS": str(Path(self.dir.name) / "sys")})
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop("K2_LOCK_OWNER_PID", None)
-        os.environ.pop("K2_TRANSPORT", None)
+        for name in ("K2_LOCK_OWNER_PID", "K2_TRANSPORT", "K2_DEVICE"):
+            os.environ.pop(name, None)
+        self.hid_bus = []
+        hid = mock.patch.object(k2_flasher.LinuxHidTransport, "enumerate_k2",
+                                classmethod(lambda cls, scoped=True: list(self.hid_bus)))
+        hid.start()
+        self.addCleanup(hid.stop)
 
 
 def frame(first=0xA6):
@@ -318,17 +329,19 @@ class Pick(Base):
 class RemoteOpen(Base):
     """k2_remote.open_transport and k2_flasher.RealDfuEnv use the pick."""
 
-    def setUp(self):
-        super().setUp()
-        import k2_remote
-        self.kr = k2_remote
-
     def test_open_transport_returns_the_vendor_transport(self):
         patch, _ = install([vendor_dev()])
         with patch:
-            t = self.kr.open_transport()
+            t = k2_remote.open_transport()
             self.addCleanup(t.close)
         self.assertIsInstance(t, k2_usb.UsbVendorTransport)
+
+    def test_open_transport_refuses_a_k2_in_the_bootloader(self):
+        self.hid_bus = [{"path": b"/dev/hidraw0", "product_string": k2_flasher.BOOT_PRODUCT, "serial_number": ""}]
+        patch, _ = install([])
+        with patch, mock.patch.dict(os.environ, {"K2_TRANSPORT": "usb"}):
+            with self.assertRaises(k2_remote.BootloaderDetected):
+                k2_remote.open_transport()
 
     def test_open_transport_falls_back_to_hid(self):
         made = []
@@ -338,24 +351,22 @@ class RemoteOpen(Base):
                 made.append((path, wait_sec))
 
         patch, _ = install([hid_only_dev()])
-        with patch, mock.patch.object(self.kr, "LinuxHidTransport", FakeHid):
-            t = self.kr.open_transport("/dev/hidraw1", wait_sec=2.0)
+        with patch, mock.patch.object(k2_remote, "LinuxHidTransport", FakeHid):
+            t = k2_remote.open_transport("/dev/hidraw1", wait_sec=2.0)
         self.assertIsInstance(t, FakeHid)
         self.assertEqual(made, [("/dev/hidraw1", 2.0)])
 
     def test_dfu_env_enumeration_is_the_union_and_classifies_app(self):
-        import k2_flasher
         patch, _ = install([vendor_dev(product="Open-K2 Logger")])
-        with patch, mock.patch.object(k2_flasher.LinuxHidTransport, "enumerate_k2", classmethod(lambda cls: [])):
+        with patch:
             env = k2_flasher.RealDfuEnv(enumerate_fn=None)
             devs = env.enumerate_fn()
         self.assertEqual(k2_flasher.classify_enumeration(devs), "app")
 
     def test_dfu_env_bootloader_is_seen_on_hid_even_with_pyusb(self):
-        import k2_flasher
-        boot = {"path": b"/dev/hidraw0", "product_string": k2_flasher.BOOT_PRODUCT, "serial_number": ""}
+        self.hid_bus = [{"path": b"/dev/hidraw0", "product_string": k2_flasher.BOOT_PRODUCT, "serial_number": ""}]
         patch, _ = install([])
-        with patch, mock.patch.object(k2_flasher.LinuxHidTransport, "enumerate_k2", classmethod(lambda cls: [boot])):
+        with patch:
             env = k2_flasher.RealDfuEnv()
             self.assertEqual(k2_flasher.classify_enumeration(env.enumerate_fn()), "bootloader")
 
@@ -364,8 +375,6 @@ class DfuOverVendor(Base):
     """The DFU_ENTER request travels over the vendor pipe exactly as over HID."""
 
     def test_request_dfu_writes_the_confirmed_frame_on_bulk_out(self):
-        import k2_flasher
-        import k2_remote
         dev = vendor_dev()
         patch, _ = install([dev])
         with patch:
