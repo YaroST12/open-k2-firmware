@@ -1908,6 +1908,9 @@ static void present_run(Ui &ui, uint32_t &t, bool asked, bool five, const char *
     CHECK_EQ(int(g_stub.eekeep_armed.kind), int(ctcable::Kind::Builtin));   // remembered like a Spoof-page pick
     CHECK_EQ(int(ui.auto_read_block()), int(pd::SvWhy::ChargerTest));
     CHECK_EQ(int(ui.present_cable({ctcable::Kind::Builtin, 1}, t)), int(Ui::PresentResult::Busy));
+    g_stub.log_text.clear();
+    CHECK(!ui.run_action(Action::PdRescan, t));   // Busy to the remote, and the log names what runs (hardware 2026-12-19: status 4 alone)
+    CHECK(g_stub.log_text.find("[LINK] present refused: a re-read runs") != std::string::npos);
     const uint32_t t0 = t;
     while (t - t0 < pd::kRdOffGapMs - 100) ui.tick(t += 100);
     CHECK_EQ(g_stub.gap_ends, ends);

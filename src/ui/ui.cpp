@@ -2100,9 +2100,15 @@ Ui::PresentResult Ui::ask_epr_offers(uint32_t now_ms) {
 
 Ui::PresentResult Ui::present_cable(ctcable::Choice c, uint32_t now_ms, bool take_over) {
     if (link_reset_inline() || link_.inline_mode() || ctx_.inline_mode) return PresentResult::Inline;   // inline never transmits
-    if (ports_busy() || port_owner_busy() || present_.active() || survey::running() || fusb302::reread_status().state == pd::RereadState::Running)
+    const char *const busy = port_owner_busy()   ? K2_P("a run or a tool has the port")
+                             : survey::running() ? K2_P("the charger read runs")
+                             : present_.active() || fusb302::reread_status().state == pd::RereadState::Running ? K2_P("a re-read runs")
+                             : take_over && guard::hw::service().holds() ? K2_P("the supply is on")   // its 5 V is not the K2's to drop
+                                                                         : nullptr;
+    if (busy) {   // a remote caller sees only the status
+        K2LOG("[LINK] present refused: %s\n", busy);
         return PresentResult::Busy;
-    if (take_over && guard::hw::service().holds()) return PresentResult::Busy;   // the supply's 5 V is not the K2's to drop
+    }
     present_why_ = emkra::Refuse::None;
     ctcable::Facts f{};
     char name[emlib::kNameMax + 1] = {};
