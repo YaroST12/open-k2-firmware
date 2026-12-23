@@ -493,6 +493,7 @@ class Baseline:
         self.label = None   # the presentation at the last baseline
         self.caps_list = []   # the caps the last baseline read, as caps_of() tuples (the plan draws from them)
         self.up = self.host = None
+        self.asked = (0.0, 0.0)   # the host clock before and after the last ping
 
     def ref_caps(self, kind=None):
         """The caps reference (text) of the presentation the last baseline saw, or None: the one a test of kind reads its
@@ -504,8 +505,9 @@ class Baseline:
         return self.caps.ref_for(self.label, "attach" if kind in ATTACH_KINDS else None)
 
     def uptime_check(self, up_ms):
-        """None, or why the uptime says the K2 rebooted since the last check (back, or behind the host clock)."""
-        now = self.dev.clock()
+        """None, or why the uptime says the K2 rebooted since the last check (back, or behind the host clock). The host time is
+        the ping's own, not the end of the whole read: a busy host takes seconds over the other reads."""
+        now, answered = self.asked
         why = None
         if self.up is not None and up_ms is not None:
             if up_ms < self.up:
@@ -513,13 +515,16 @@ class Baseline:
             elif up_ms < self.up + (now - self.host) * 1000 * 0.8 - 5000:
                 why = f"uptime {up_ms} ms is behind the host clock (last {self.up} ms, {now - self.host:.0f} s ago)"
         if up_ms is not None:
-            self.up, self.host = up_ms, now
+            self.up, self.host = up_ms, answered
         return why
 
     def read_one(self, name):
+        asked = self.dev.clock()
         r = self.dev.k2(*READS[name])
         if r.lock:
             raise DeviceAway(r.err)
+        if name == "ping":
+            self.asked = (asked, self.dev.clock())
         return r
 
     def read(self):
