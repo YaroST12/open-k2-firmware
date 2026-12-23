@@ -81,7 +81,7 @@ void the_caller_goes_on() {
     static WireQueue q;
     hw.step = 0;   // a wire that never ends by itself
     const std::uint16_t px[40]{};
-    for (unsigned i = 0; i < 20; ++i) {   // twenty short windows, as text fields are
+    for (unsigned i = 0; i < 16; ++i) {   // sixteen short windows, as text fields are
         q.window(0, static_cast<std::uint16_t>(i), 39, static_cast<std::uint16_t>(i));
         q.pixels(hw, px, 40);
         q.seal(hw);
@@ -92,7 +92,7 @@ void the_caller_goes_on() {
     q.window(0, 0, 239, 239);
     q.fill(hw, 1, 57600);
     CHECK_COND(hw.idles > 0);
-    CHECK_COND(hw.idles * 7 + WireQueue::kLead + 7 >= 57600 + 800);
+    CHECK_COND(hw.idles * 7 + WireQueue::kLead + 7 >= 57600 + 640);
     q.drain(hw);
     CHECK_COND(!hw.overlap);
 }

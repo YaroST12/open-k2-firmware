@@ -18,7 +18,7 @@ namespace k2::lcd {
 
 class WireQueue {
 public:
-    static constexpr std::uint32_t kPx = 1024;     // pixels waiting (2 KB)
+    static constexpr std::uint32_t kPx = 704;      // pixels waiting (1408 B)
     static constexpr std::uint32_t kOps = 32;      // runs waiting
     static constexpr std::uint32_t kLead = 4096;   // pixels of wire time (2.2 ms) a caller may be ahead: bounds the wait of the next one
     static constexpr std::uint32_t kInline = 32;   // a shorter fill joins the run before it, as pixels

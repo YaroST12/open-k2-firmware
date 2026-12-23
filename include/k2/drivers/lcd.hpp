@@ -50,7 +50,7 @@ void fill_rect(std::uint16_t x, std::uint16_t y, std::uint16_t w, std::uint16_t 
 
 // Streamed write into the window (x0,y0)-(x1,y1) inclusive. usb::service() and the idle hook run once 1 ms has passed
 // since their last round (lcd_timing.hpp kServiceUs, elapsed time across windows, checked after every call's pixels and
-// inside DMA waits), so that a paint cannot starve the USB stack or PD. The calls copy into a queue (wire_queue.hpp: up to 1024
+// inside DMA waits), so that a paint cannot starve the USB stack or PD. The calls copy into a queue (wire_queue.hpp: up to 704
 // pixels, 32 windows and runs, 4096 px of fills) that goes out by DMA (SPI3 TX) while the caller works on: they wait only when
 // it is full, and the caller's buffer is free on return.
 // -DK2_LCD_DMA=0 builds the polled-only driver.
