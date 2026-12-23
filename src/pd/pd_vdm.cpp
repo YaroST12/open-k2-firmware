@@ -117,6 +117,36 @@ const char* apple_model(std::uint16_t pid) {
     return find(kApple, pid);
 }
 
+namespace {
+
+[[gnu::noipa]] void on_vendor_vdm(VdmInfo& info, std::span<const std::uint32_t> vdos) {
+    const std::uint32_t hdr = vdos[0];
+    const std::uint16_t svid = hdr >> 16;
+    const bool structured = (hdr >> 15) & 1u;
+    const unsigned cmd = hdr & 0x1Fu;
+    info.vendor_svids |= svid_bit(svid);
+    if (svid == moto::kSvid && !structured && vdos.size() >= 3 && vdos[0] == moto::kCapAck &&
+        vdos[1] == moto::kMotoMagic) {
+        info.moto = true;
+        info.moto_rating_raw = vdos[2];
+    }
+    if (svid == rtdc::kSvid && (hdr == rtdc::kPd2RxHdr || rtdc::is_pd3_rx_hdr(hdr))) info.rtdc = true;
+    if (svid == 0x22D9) {
+        if (!structured && hdr == 0x22D90001u && vdos.size() >= 2 && vdos[1] != 0) {
+            info.oppo_vdm = true;
+            info.oppo_imax_ma = std::uint16_t((vdos[1] & 0xFFu) * 50u);
+            info.oppo_vmax_mv = std::uint16_t(((vdos[1] >> 16) & 0xFFFFu) * 10u);
+        } else if (!structured && hdr == 0x22D90002u && vdos.size() >= 2 && vdos[1] != 0) {
+            info.oppo_vdm = true;
+            info.oppo_extra_pps = ((vdos[1] >> 30) & 3u) == 1u && ((vdos[1] >> 24) & 0x1Fu) == 7u;
+        } else if (structured && cmd == 0x1Fu) {
+            info.oppo_vdm = true;
+        }
+    }
+}
+
+}  // namespace
+
 void parse_vdm(VdmInfo& info, std::span<const std::uint8_t> payload) {
     if (payload.size() < 4) return;
     std::array<std::uint32_t, 7> v{};
@@ -134,24 +164,7 @@ void parse_vdm(VdmInfo& info, std::span<const std::uint8_t> payload) {
         info.xiaomi_cmd = std::uint8_t(cmd);
     }
     if (svid == 0x2E87 && n >= 3 && v[1] == 0x30383041 && v[2] == 0x424E0000) info.cuktech = true;
-    info.vendor_svids |= svid_bit(svid);
-    if (svid == moto::kSvid && !structured && vdos.size() >= 3 && vdos[0] == moto::kCapAck && vdos[1] == moto::kMotoMagic) {
-        info.moto = true;
-        info.moto_rating_raw = vdos[2];
-    }
-    if (svid == rtdc::kSvid && (hdr == rtdc::kPd2RxHdr || rtdc::is_pd3_rx_hdr(hdr))) info.rtdc = true;
-    if (svid == 0x22D9) {
-        if (!structured && hdr == 0x22D90001u && n >= 2 && v[1] != 0) {
-            info.oppo_vdm = true;
-            info.oppo_imax_ma = std::uint16_t((v[1] & 0xFFu) * 50u);
-            info.oppo_vmax_mv = std::uint16_t(((v[1] >> 16) & 0xFFFFu) * 10u);
-        } else if (!structured && hdr == 0x22D90002u && n >= 2 && v[1] != 0) {
-            info.oppo_vdm = true;
-            info.oppo_extra_pps = ((v[1] >> 30) & 3u) == 1u && ((v[1] >> 24) & 0x1Fu) == 7u;
-        } else if (structured && cmd == 0x1Fu) {
-            info.oppo_vdm = true;
-        }
-    }
+    on_vendor_vdm(info, vdos);
 
     if (!structured) return;
     if (cmd_type == 0) {  // REQ from the source: count it, we do not reply
