@@ -167,6 +167,7 @@ void Ui::pump_paint(uint32_t now_ms) {
     if (uses_opp_rail()) sync_opp_rail();
     if (timing_in_flight_) {
         timing_in_flight_ = false;
+        lcd::flush();   // the page is there when its last pixel is
         full_px_ = static_cast<uint32_t>(paint::meter.px_count() - paint_px0_);
         full_us_ = now_us() - paint_t0_us_;
         field_max_us_ = 0;

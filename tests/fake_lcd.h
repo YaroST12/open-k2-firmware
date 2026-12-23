@@ -47,7 +47,7 @@ void lcd_census_frame();
 void lcd_census_dump(std::FILE *out);       // CENSUS / FRAMES lines (stack offsets into the binary), then clears
 
 // Optional paint timing, off (nullptr) for every test but the world replay (tests/test_world_replay.cpp). When set, the fake
-// spends virtual time the way src/drivers/lcd.cpp does on the panel: runs of kDmaMinPixels or more go out by "DMA" (a fill
+// spends virtual time the way src/drivers/lcd.cpp did before its queue (wire_queue.hpp), an upper bound of what it takes now: runs of kDmaMinPixels or more go out by "DMA" (a fill
 // returns with its transfer in flight, the next call waits for it), the idle hook runs on the driver's elapsed-time cadence
 // (lcd_timing.hpp ServicePacer, kServiceUs since the last round ended: checked after every call's pixels and while a DMA
 // wait spins), and every pixel costs its wire time. The CPU work that produces the pixels (glyph rendering, layout) is not

@@ -50,15 +50,17 @@ void fill_rect(std::uint16_t x, std::uint16_t y, std::uint16_t w, std::uint16_t 
 
 // Streamed write into the window (x0,y0)-(x1,y1) inclusive. usb::service() and the idle hook run once 1 ms has passed
 // since their last round (lcd_timing.hpp kServiceUs, elapsed time across windows, checked after every call's pixels and
-// inside DMA waits), so that a paint cannot starve the USB stack or PD. Runs of 32+ pixels go out by DMA (SPI3 TX), and
-// every call returns with its last transfer still on the wire so the caller's next CPU work overlaps it: stream_pixels
-// copies the run into a driver buffer first (the caller's buffer is free on return), stream_begin only records the window
-// (the first pixels or fill send it), stream_end leaves the frame open. The next call that needs the wire waits for it.
+// inside DMA waits), so that a paint cannot starve the USB stack or PD. The calls copy into a queue (wire_queue.hpp: up to 1024
+// pixels, 32 windows and runs, 4096 px of fills) that goes out by DMA (SPI3 TX) while the caller works on: they wait only when
+// it is full, and the caller's buffer is free on return.
 // -DK2_LCD_DMA=0 builds the polled-only driver.
 void stream_begin(std::uint16_t x0, std::uint16_t y0, std::uint16_t x1, std::uint16_t y1);
 void stream_pixels(std::span<const std::uint16_t> px);
 void stream_fill(std::uint16_t color, std::uint32_t count);
 void stream_end();
+// Keeps the queue behind the stream calls moving when none of them runs: the main loop calls it between two passes and does not
+// sleep while it returns true (pixels are left).
+bool advance();
 // Waits until everything streamed so far is on the panel and the frame is closed (CS high). Nothing needs it for
 // correctness (every command closes the frame first); it is for timing a paint to its last pixel.
 void flush();

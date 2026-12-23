@@ -170,7 +170,7 @@ H 113.0 164 memset
 H 11.0 16 strlen
 H 18.0 30 _ZN2k22pd9rd_demandERKNS0_9CrcDemandE
 H 35.0 60 _ZN2k27fusb3026detail5probeEv
-H 127.0 220 _ZN2k23lcd12_GLOBAL__N_18dma_waitEv
+H 127.0 456 _ZN2k23lcd9WireQueue4pollINS0_12_GLOBAL__N_14WireEEEbRT_.constprop.0
 H 56.0 106 _ZN2k22Ui10update_litEibm
 H 11.0 22 _ZN2k26logfmt12_GLOBAL__N_13Out3putEc
 H 23.0 46 _ZNK2k23reg3Pin4modeENS0_4ModeE
@@ -182,7 +182,6 @@ H 16.0 44 _ZN2k215ContentViewport8source_xEi
 H 42.0 116 _ZN2k22Ui10feed_chordEm
 H 48.0 136 _ZNK2k25power7Average4meanEv
 H 30.0 88 k2_stack_free_bytes
-H 12.0 36 _ZN2k23lcd12_GLOBAL__N_111spi_write16Et
 H 4.0 12 _ZNK2k22Ui17charger_test_busyEv
 H 0.7 2 _ZN2k26PageIf6sampleEv
 H 3.0 10 _ZNK2k218ChargerTestSession4busyEv
@@ -279,11 +278,11 @@ H 3.0 52 _ZNK2k211report_card5Store6stagedEv
 H 11.0 198 _ZN2k212_GLOBAL__N_16countsERKNS_12charger_test6RunnerEPKNS_13result_layout10CompactRowEiPKNS5_8LinePickE
 H 2.0 36 _ZN2k23adc4readEv
 H 11.0 200 _ZN2k23lcd13stream_pixelsESt4spanIKtLj4294967295EE
-H 11.0 152 _ZN2k23lcd12_GLOBAL__N_19PanelWire6pixelsEPKtm
 H 11.0 1016 _ZN2k23lcd9BlackSkip3putINS0_12_GLOBAL__N_19PanelWireEEEvRT_PKttm.constprop.0
 H 5.0 168 _ZN2k23lcd9BlackSkip4sendINS0_12_GLOBAL__N_19PanelWireEEEvRT_PKttmmm.constprop.0
+H 11.0 48 _ZN2k23lcd12_GLOBAL__N_19PanelWire6pixelsEPKtm
 H 3.0 38 _ZZN2k23lcd9BlackSkip7columnsINS0_12_GLOBAL__N_19PanelWireEEEvRT_PKtmENKUlmE_clEm
-H 3.0 108 _ZN2k23lcd12_GLOBAL__N_110flush_pingEv
+H 11.0 80 _ZN2k23lcd9WireQueue6pixelsINS0_12_GLOBAL__N_14WireEEEvRT_PKtm.constprop.0
 H 2.0 36 _ZN2k210fastcharge5labelEv
 H 2.0 38 _ZN2k22Ui11BudgetScopeD2Ev
 H 12.0 228 _ZN2k27specsec3rec12_GLOBAL__N_19read_cellERNS2_2RdEjPt
@@ -302,7 +301,10 @@ H 2.0 44 _ZN2k212_GLOBAL__N_14emitESt4spanIcLj4294967295EEPKci
 H 1.0 22 _ZN2k213result_layout7cautionERKNS_12charger_test4StepERKNS_7ctsweep4ViewE
 H 1.0 22 _ZN2k24link10inline_nowEv
 H 3.0 66 _ZN2k27readout6detail3Out6digitsEmi
-H 3.0 68 _ZN2k23lcd12_GLOBAL__N_111open_windowEv
+H 11.0 168 _ZN2k23lcd9WireQueue4roomINS0_12_GLOBAL__N_14WireEEEmRT_mRPt.constprop.0
+H 11.0 112 _ZN2k23lcd9WireQueue3addINS0_12_GLOBAL__N_14WireEEERNS1_2OpERT_m.constprop.0
+H 5.0 108 _ZN2k23lcd9WireQueue4fillINS0_12_GLOBAL__N_14WireEEEvRT_tm.constprop.0
+H 8.0 64 _ZN2k23lcd12_GLOBAL__N_19end_frameEv
 H 1.0 24 _ZN2k212charger_test12_GLOBAL__N_114cable_limit_mvERKNS0_5InputENS0_9AlgorithmE
 H 1.0 24 _ZN2k213result_layout12_GLOBAL__N_18put_textERNS0_5TokenEPKc
 H 1.0 24 _ZN2k213result_layout5notedERKNS_12charger_test4StepE
@@ -346,7 +348,6 @@ H 1.0 32 _ZNK2k211report_card5Store4busyEv
 H 1.0 32 _ZNK2k213PdSpecSession6activeEv
 H 1.0 32 _ZNKSt17basic_string_viewIcSt11char_traitsIcEE4findEcj
 H 5.0 168 _ZN2k23lcd11stream_fillEtm
-H 5.0 124 _ZN2k23lcd12_GLOBAL__N_19PanelWire4fillEtm
 H 2.0 68 _ZN2k26dbg_hw12_GLOBAL__N_13muxEv
 H 1.0 34 _ZNK2k212charger_test6Runner10sweep_viewEv
 H 3.0 104 _ZN2k211report_card2hw12_GLOBAL__N_110locked_outEv
