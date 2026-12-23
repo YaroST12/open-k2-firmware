@@ -78,6 +78,12 @@ Everything is C++23; there are no C files left in `src/` (TinyUSB and lwIP under
   Lines and Detail switch 23 to 24 % faster than on 1.4.3-160, Settings 14 %, Graphs 8 %, Home 6 %, Link 3 %, the charger test no faster
   (docs/research/ARCH_REWORK.md). Validate: 30 page switches in every rotation, then dim, off and wake, and look for leftovers on the panel itself (a
   screenshot renders again and cannot show them).
+- **Page switches 30 % under the 240 MHz build: predicted, not measured** (2026-12-23, da604f1d..0f6bd524, **not verified** on a K2). Expected
+  whole-page paint with a contract, opened over USB: Home 39 ms (aim 39.7), Graphs 28 to 35 (37.2), charger test 29 (29.9), Settings 27 (32.0), Lines 20
+  (33.5), Detail 24 (31.6), Link 50 (59.3). Home and the charger test have under 1 ms to spare. A button had the full clock before, so it gains about 3 ms
+  less. New code to watch: the queue in front of the LCD DMA, polled without an interrupt, and strip and rail slots that stay from page to page
+  (drawn again after 60 s at the latest). Model and bounds: docs/research/ARCH_REWORK.md. Validate: the paint times and loop survey per page
+  as on 1.4.3-181; worst pass under 20 ms, PD service gap under 10 ms; then the panel check of the entry above, with a key held during a switch.
 - **A pass of 15 to 21 ms while nothing is attached** (2026-12-22, 48 V K2, loop survey on Lines and Settings, at 240, 120 and 60 MHz alike).
   Not the page: on 1.4.3-181 (2026-12-23) the PD service gap was 16 to 23 ms on each of the 10 pages surveyed while detached, about two
   passes a second, and the meter names the `fusb302` stage (19.0 ms of a 20.2 ms pass). With the contract held the same pages read 2 to 5 ms

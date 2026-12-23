@@ -13,7 +13,7 @@ passes, slow tasks, SysTick, the DMA and the black map included. Time is modelle
   - code past the zero-wait window costs COLD times that (data reads from that flash are not told apart: a hook on them breaks Unicorn's IT blocks);
   - SPI3 moves 16 bits in 128 cycles of 240 MHz, whatever the core clock; the core clock follows CRM CFG.
 --calibrate holds the CPU cost against the selftest cycles of a K2 (within 18 % on the text and fill checks). No USB traffic, no PD
-contract, no core load of an attached host: a K2 needs 6 to 16 ms more per page, so compare two images, not a page with a K2."""
+contract, no core load of an attached host: a K2 needed 0 to 16 ms more per page (Link 27), so compare two images, not a page with a K2."""
 import argparse
 import bisect
 import collections
