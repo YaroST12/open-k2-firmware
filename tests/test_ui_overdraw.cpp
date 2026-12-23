@@ -230,8 +230,9 @@ void check_rotation(uint8_t rotation, bool print) {
     if (print) print_tables(worst);
     const bool scaled = rotation & 1;
     const double opaque_max = scaled ? kScaledOpaqueMaxX : kOpaqueMaxX;
-    // Ripple lays the ground of its 45 readout rows under the glyphs: 1.13x, against 1.82x with the clear.
-    const auto own_ground = [](unsigned i) { return std::strcmp(kDests[i].name, "Ripple") == 0 ? 0.09 : 0.0; };
+    // Ripple lays its whole ground first, then the glyphs, the frame, the grid and the trace: 1.17x asked for, but the ground that is
+    // black already stays off the wire and the columns are the trace alone (1.13x and full columns until 2026-12-23).
+    const auto own_ground = [](unsigned i) { return std::strcmp(kDests[i].name, "Ripple") == 0 ? 0.14 : 0.0; };
     for (unsigned i = 0; i < kN; ++i) {
         CHECK_EQ(g_full[i].unique > 0, true);
         const unsigned budget = kDests[i].opaque ? static_cast<unsigned>((opaque_max + own_ground(i)) * kScreenPx)

@@ -21,6 +21,8 @@ void gfx_fill(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h, uint
 
 // Single-burst band-clipped column stream (1 px wide, h px tall) in native surface coordinates.
 void gfx_stream_col(const Surface &s, int16_t x, int16_t y, int16_t h, const uint16_t *px);
+// The same for a row (1 px tall, w px wide).
+void gfx_stream_row(const Surface &s, int16_t x, int16_t y, int16_t w, const uint16_t *px);
 // Clip a native-coordinate rect [x, y, w, h] to the active screenshot band; returns false if outside.
 bool gfx_clip_rect(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h,
                    uint16_t &px0, uint16_t &py0, uint16_t &ph, int &r0);

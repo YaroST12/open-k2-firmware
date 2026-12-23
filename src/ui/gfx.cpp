@@ -82,6 +82,15 @@ void gfx_stream_col(const Surface &s, int16_t x, int16_t y, int16_t h, const uin
     lcd::stream_end();
 }
 
+void gfx_stream_row(const Surface &s, int16_t x, int16_t y, int16_t w, const uint16_t *px) {
+    uint16_t px0 = 0, py0 = 0, ph = 0;
+    int r0 = 0;
+    if (!gfx_clip_rect(s, x, y, w, 1, px0, py0, ph, r0)) return;
+    lcd::stream_begin(px0, py0, static_cast<uint16_t>(px0 + w - 1), py0);
+    lcd::stream_pixels({px, static_cast<std::size_t>(w)});
+    lcd::stream_end();
+}
+
 Rect gfx_native_rect(const Surface &s, int16_t x, int16_t y, int16_t w, int16_t h) {
     if (x < 0 || y < 0) return {0, 0, 0, 0};
     if (x + w > s.w) w = static_cast<int16_t>(s.w - x);
