@@ -1070,6 +1070,7 @@ struct Drawn {
     int y;
 };
 static std::vector<Drawn> g_drawn;
+static void dump_ui(const char *name, int rot);
 static void on_drawn(const Font *, std::string_view s, int, int ky, int, int, int, int, int, bool, unsigned) {
     g_drawn.push_back({std::string(s), ky});
 }
@@ -1090,6 +1091,7 @@ static void test_lines_dpdm_row_is_the_lines() {
     ui.goto_page(static_cast<uint8_t>(Page::Lines), 20000);
     settle(ui, 20500);
     trunc::set_text_hook(nullptr);
+    if (std::getenv("K2_DUMP")) dump_ui("lines_pd", 0);
     bool lines_word = false;
     for (const Drawn &d : g_drawn) CHECK_COND(d.text.find("PD PD") == std::string::npos);   // the summary names PD itself
     int pd_rows = 0, pd_y = -1;
@@ -1869,12 +1871,14 @@ static void test_pd_trigger_wake_without_answer() {
     t = settle(ui, t);
     CHECK_EQ(g_stub.rescan_requests + g_stub.reread_starts, asks + 1);
     CHECK_EQ(ui.labels().b[int(Button::Ok)].dim, true);
+    if (std::getenv("K2_DUMP")) dump_ui("trigger_waking", 0);
     CHECK_EQ(drawn("Waking charger"), true);
     CHECK_EQ(drawn("OK wakes it"), false);
     g_drawn.clear();
     for (int i = 0; i < 100; i++) ui.tick(t += 100);   // 10 s, no offers
     t = settle(ui, t);
     trunc::set_text_hook(nullptr);
+    if (std::getenv("K2_DUMP")) dump_ui("trigger_woke_nothing", 0);
     CHECK_EQ(ui.labels().b[int(Button::Ok)].dim, false);
     CHECK_EQ(drawn("OK wakes it"), true);
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 10);

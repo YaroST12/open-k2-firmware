@@ -2674,6 +2674,7 @@ static void test_device_place_inline_interrogate_and_readout() {
     CHECK(row_visible_is(before_rows + 3, "FW1 HW2 VBUS 1bat"));
     CHECK(row_visible_is(before_rows + 6, "18D1:0001"));
     CHECK(row_visible_is(before_rows + 7, "ATL-4800mAh"));
+    dump_panel("device_mfr_rows");
     CHECK(row_visible_is(before_rows + 8, "34C Ext"));
 #ifdef K2_TRUNC_LOG
     CHECK_EQ(k2::trunc::failures(), 0);
