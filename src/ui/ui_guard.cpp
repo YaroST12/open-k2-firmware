@@ -501,6 +501,10 @@ bool GuardPage::on_event(Event e) {
     if (e.press != Press::Short) return false;
     sync();                                              // act on what the service holds now
     const bool item = cur() >= Volts && cur() != Temp;
+    // Locked under an open editor (armed from the shell or the web): a key that would change the value says so.
+    const auto locked_note = [this] {
+        ctx_.toast.show(FooterTone::Caution, kind_ == Kind::Fuse ? K2_PSV("Armed. Disarm to edit") : K2_PSV("Running. End it to edit"), ctx_.now);
+    };
     switch (e.button) {
     case Button::Back:
         if (armed_until_ || edit_) { armed_until_ = 0; edit_ = false; break; }
@@ -512,10 +516,7 @@ bool GuardPage::on_event(Event e) {
             if (cur() != Temp) act(armed_until_ != 0);
             break;
         }
-        if (locked()) {
-            ctx_.toast.show(FooterTone::Caution, kind_ == Kind::Fuse ? K2_PSV("Armed. Disarm to edit") : K2_PSV("Running. End it to edit"), ctx_.now);
-            break;
-        }
+        if (locked()) { locked_note(); break; }
         const Item &it = kItems[cur() - Volts];
         if (it.fmt == Fmt::Curve || it.fmt == Fmt::Inline) put(cur(), !value(cur()));   // two values: a plain toggle
         else if (!edit_) { edit_ = true; fine_ = false; }
@@ -525,7 +526,8 @@ bool GuardPage::on_event(Event e) {
     }
     default:
         armed_until_ = 0;
-        if (edit_) step(e.button == Button::Plus ? 1 : -1);
+        if (edit_ && locked()) locked_note();
+        else if (edit_) step(e.button == Button::Plus ? 1 : -1);
         else sel_ = std::clamp(sel_ + (e.button == Button::Plus ? 1 : -1), 0, n_ - 1);
         break;
     }

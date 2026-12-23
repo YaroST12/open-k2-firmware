@@ -271,6 +271,7 @@ void test_outside_settings() {
     c.ov_mv = 20000; c.oc_ma = 5000;
     CHECK_EQ(int(sv().fuse_arm(c, false)), int(gd::Res::Ok));
     settle(ui);
+    press(ui, Button::Plus);                                      // armed: the key says so, the value stays 3.5 A (checked below)
     sv().fuse_off();
     settle(ui);
     press(ui, Button::Ok, 2);

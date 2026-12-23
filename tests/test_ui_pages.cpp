@@ -1881,6 +1881,7 @@ static void test_pd_trigger_wake_without_answer() {
     if (std::getenv("K2_DUMP")) dump_ui("trigger_woke_nothing", 0);
     CHECK_EQ(ui.labels().b[int(Button::Ok)].dim, false);
     CHECK_EQ(drawn("OK wakes it"), true);
+    CHECK_STR(ui.labels().b[int(Button::Ok)].shrt, "Wake");
     ui.on_button(Button::Ok, ButtonEvent::Short, t += 10);
     CHECK_EQ(g_stub.rescan_requests + g_stub.reread_starts, asks + 2);
     ui.pop_menu(t += 10);

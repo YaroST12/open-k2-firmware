@@ -438,7 +438,7 @@ Strip TriggerPage::labels() const {
     const int n = pdos(), row = trig::row_of(pick_, n);
     l[Button::Minus] = row == 0 ? sl::UpDim : sl::Up;
     l[Button::Plus] = row == trig::list_rows(n) - 1 ? sl::DnDim : sl::Dn;
-    l[Button::Ok] = row_blocked(pick_) ? sl::NextDim : sl::Next;
+    l[Button::Ok] = row_blocked(pick_) ? sl::NextDim : pick_.kind == trig::Pick::NoPd ? sl::Wake : sl::Next;
     return l;
 }
 
